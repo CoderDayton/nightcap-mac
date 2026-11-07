@@ -1,0 +1,259 @@
+// Modified by vii from komaruworld/mocktail. See README "About this fork".
+#ifndef MOCKTAIL_RUNTIME_RUNTIME_CONFIG_H_
+#define MOCKTAIL_RUNTIME_RUNTIME_CONFIG_H_
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "runtime/device_profile.h"
+#include "runtime/environment.h"
+#include "runtime/frame_rate_policy.h"
+#include "runtime/performance_policy.h"
+
+namespace mocktail {
+namespace runtime {
+
+enum class GraphicsBackend {
+  kAuto,
+  kSystem,
+  kVulkan,
+  kAngleVulkan,
+  kAngleSwiftShader,
+  kUnknown,
+};
+
+struct WindowConfig {
+  int width = 1280;
+  int height = 720;
+  std::string title = "Roblox";
+  // GNOME desktop dimensions are logical units; keep the render surface at
+  // that size unless the user explicitly requests high-density rendering.
+  bool high_dpi = false;
+  bool high_dpi_valid = true;
+};
+
+struct InputCapabilityConfig {
+  bool touch_enabled = false;
+  bool mouse_enabled = true;
+  bool keyboard_enabled = true;
+  // Mouse look deltas keep their host units instead of being scaled into guest
+  // surface units. The two differ only when the desktop display scale and the
+  // window's pixel density disagree, as under fractional scaling.
+  bool raw_mouse = false;
+  // Show the desktop theme's arrow, hand and text cursors in place of the
+  // stock ones Roblox draws.
+  bool system_cursor = false;
+  // Have the desktop draw the cursor pictures Roblox would draw into the
+  // game, a game's own included. The mouse-lock cursor stays Roblox's.
+  bool hardware_cursor = false;
+};
+
+enum class OverlayPosition {
+  kTopCenter,
+  kTopRight,
+  kBottomLeft,
+  kBottomCenter,
+  kBottomRight,
+};
+
+inline constexpr int kMaximumOverlayLocationOffset = 200;
+
+struct OverlayConfig {
+  bool location = false;
+  int location_offset = 12;
+  bool fps = false;
+  bool ping = false;
+  OverlayPosition position = OverlayPosition::kBottomLeft;
+  bool valid = true;
+};
+
+std::optional<int> ParseOverlayLocationOffset(std::string_view value);
+
+std::optional<OverlayPosition> ParseOverlayPosition(std::string_view name);
+std::string_view OverlayPositionName(OverlayPosition position);
+
+struct NetworkProxyConfig {
+  std::string scheme = "http";
+  std::string host;
+  int port = 0;
+  std::string username;
+  std::string password;
+};
+
+// Text and image fields expand {place_name}, {place_icon}, and
+// {creator_name}. A field that expands an empty placeholder, or renders
+// empty, is left out of the activity.
+struct DiscordRpcTextConfig {
+  std::string title = "Roblox";
+  std::string browsing = "Browsing experiences";
+  std::string joining = "Joining an experience";
+  std::string playing = "Playing {place_name}";
+  std::string state = "by {creator_name}";
+  std::string unknown_place = "Unknown experience";
+};
+
+// Images are an https URL or a Discord application asset key. Discord shows
+// the small image only next to a large one.
+struct DiscordRpcImagesConfig {
+  std::string large = "{place_icon}";
+  std::string large_text = "{place_name}";
+  std::string small = "roblox_small";
+  std::string small_text = "Roblox";
+};
+
+struct DiscordRpcConfig {
+  bool enabled = true;
+  bool show_place_name = true;
+  bool show_elapsed_time = true;
+  bool join_enabled = true;
+  bool public_servers_only = true;
+  std::string join_button_label = "Join Server";
+  std::string application_id;
+  DiscordRpcTextConfig text;
+  DiscordRpcImagesConfig images;
+};
+
+std::optional<NetworkProxyConfig> ParseNetworkProxyConfig(
+    std::string_view host, std::string_view port,
+    std::string_view scheme = "http", std::string_view username = {},
+    std::string_view password = {});
+std::optional<NetworkProxyConfig> ReadNetworkProxy(const Environment& environment);
+std::string BuildNetworkProxyUrl(const NetworkProxyConfig& proxy,
+                                 bool include_credentials = false);
+
+// Immutable, supported runtime options. Advanced MOCKTAIL_PATCH_* controls
+// intentionally do not belong here; they remain isolated in the legacy path.
+class RuntimeConfig {
+ public:
+  static RuntimeConfig FromEnvironment(const Environment& environment);
+
+  bool headless() const { return headless_; }
+  bool use_libsecret() const { return use_libsecret_; }
+  const std::filesystem::path& roblox_library_path() const {
+    return roblox_library_path_;
+  }
+  GraphicsBackend graphics_backend() const { return graphics_backend_; }
+  const std::string& graphics_backend_name() const {
+    return graphics_backend_name_;
+  }
+  const WindowConfig& window() const { return window_; }
+  const std::string& theme_mode() const { return theme_mode_; }
+  bool theme_mode_valid() const {
+    return theme_mode_ == "roblox" || theme_mode_ == "system" ||
+           theme_mode_ == "light" || theme_mode_ == "dark";
+  }
+  const InputCapabilityConfig& input_capabilities() const {
+    return input_capabilities_;
+  }
+  const DeviceProfile& device_profile() const { return device_profile_; }
+  bool device_profile_valid() const { return device_profile_valid_; }
+  bool desktop_playability() const {
+    return device_profile_.device_class == DeviceClass::kPc;
+  }
+  const std::optional<std::string>& roblox_http_user_agent() const {
+    return roblox_http_user_agent_;
+  }
+  const FrameRatePolicy& frame_rate() const { return frame_rate_; }
+  const std::string& vsync_mode() const { return vsync_mode_; }
+  // Keep ETC2/EAC textures compressed as BC7/BC4/BC5 on the GPU.
+  bool texture_compression() const { return texture_compression_; }
+  // Budget BC encodes, switching to the fast encoder when it runs dry.
+  bool smooth_texture_loading() const { return smooth_texture_loading_; }
+  // Off, the asset_overlay folder and the texture override PNGs are ignored.
+  bool asset_overlay() const { return asset_overlay_; }
+  bool texture_overrides() const { return texture_overrides_; }
+  const std::string& present_mode() const { return present_mode_; }
+  static bool IsValidPresentMode(std::string_view mode) {
+    return mode == "auto" || mode == "fifo" || mode == "mailbox" ||
+           mode == "immediate";
+  }
+  const PerformancePolicy& performance() const { return performance_; }
+  bool mangohud() const { return mangohud_; }
+  const std::string& audio_output_device() const {
+    return audio_output_device_;
+  }
+  bool audio_output_device_valid() const { return audio_output_device_valid_; }
+  const std::string& audio_input_device() const { return audio_input_device_; }
+  bool audio_input_device_valid() const { return audio_input_device_valid_; }
+  bool microphone_enabled() const { return audio_input_device_ != "disabled"; }
+  const std::optional<NetworkProxyConfig>& network_proxy() const {
+    return network_proxy_;
+  }
+  const std::optional<std::filesystem::path>& ca_bundle() const {
+    return ca_bundle_;
+  }
+  bool ca_bundle_valid() const { return ca_bundle_valid_; }
+  bool use_system_proxy() const { return use_system_proxy_; }
+  bool fleasion_enabled() const { return fleasion_enabled_; }
+  bool fleasion_valid() const { return fleasion_valid_; }
+  const std::string& fleasion_proxy_mode() const { return fleasion_proxy_mode_; }
+  int fleasion_proxy_port() const { return fleasion_proxy_port_; }
+  bool fleasion_clear_cache_on_launch() const {
+    return fleasion_clear_cache_on_launch_;
+  }
+  const std::optional<std::filesystem::path>& fleasion_ca_certificate() const {
+    return fleasion_ca_certificate_;
+  }
+  const DiscordRpcConfig& discord_rpc() const { return discord_rpc_; }
+  bool discord_rpc_valid() const { return discord_rpc_valid_; }
+  const OverlayConfig& overlay() const { return overlay_; }
+
+  // These legacy opt-ins create workers that do not own their VM/JNI state.
+  // Empty and "0" values are disabled; every other non-empty value is unsafe.
+  bool has_unsafe_detached_thread_overrides() const {
+    return !unsafe_detached_thread_overrides_.empty();
+  }
+  const std::vector<std::string>& unsafe_detached_thread_overrides() const {
+    return unsafe_detached_thread_overrides_;
+  }
+
+  static GraphicsBackend ParseGraphicsBackend(std::string_view name);
+
+ private:
+  bool headless_ = false;
+  bool use_libsecret_ = false;
+  std::filesystem::path roblox_library_path_ = "rbx_bin/libroblox.so";
+  GraphicsBackend graphics_backend_ = GraphicsBackend::kVulkan;
+  std::string graphics_backend_name_ = "direct-vulkan";
+  WindowConfig window_;
+  std::string theme_mode_ = "roblox";
+  InputCapabilityConfig input_capabilities_;
+  DeviceProfile device_profile_ = *FindDeviceProfile(kDefaultDeviceProfileName);
+  bool device_profile_valid_ = true;
+  std::optional<std::string> roblox_http_user_agent_;
+  FrameRatePolicy frame_rate_;
+  std::string vsync_mode_ = "auto";
+  bool texture_compression_ = true;
+  bool smooth_texture_loading_ = true;
+  bool asset_overlay_ = true;
+  bool texture_overrides_ = true;
+  std::string present_mode_ = "auto";
+  PerformancePolicy performance_;
+  bool mangohud_ = false;
+  std::string audio_output_device_ = "default";
+  bool audio_output_device_valid_ = true;
+  std::string audio_input_device_ = "default";
+  bool audio_input_device_valid_ = true;
+  bool use_system_proxy_ = false;
+  bool fleasion_enabled_ = false;
+  bool fleasion_valid_ = true;
+  std::string fleasion_proxy_mode_ = "env";
+  int fleasion_proxy_port_ = 58443;
+  bool fleasion_clear_cache_on_launch_ = false;
+  std::optional<std::filesystem::path> fleasion_ca_certificate_;
+  std::optional<NetworkProxyConfig> network_proxy_;
+  std::optional<std::filesystem::path> ca_bundle_;
+  bool ca_bundle_valid_ = true;
+  OverlayConfig overlay_;
+  DiscordRpcConfig discord_rpc_;
+  bool discord_rpc_valid_ = true;
+  std::vector<std::string> unsafe_detached_thread_overrides_;
+};
+
+}  // namespace runtime
+}  // namespace mocktail
+
+#endif  // MOCKTAIL_RUNTIME_RUNTIME_CONFIG_H_
