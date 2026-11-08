@@ -1,0 +1,79 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// nightcap-loader-probe: loads a Mach-O executable and its dependencies with
+// every unresolved import stubbed, without running any of its code, and
+// reports what is still missing. It shows what the next host library needs.
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "nightcap/loader/linker.h"
+
+namespace {
+
+constexpr std::string_view kUsage =
+    "usage: nightcap-loader-probe [--list] [--system-root DIR] <executable>\n";
+
+}
+
+int main(int argc, char** argv) {
+  bool list = false;
+  nightcap::loader::LoadOptions options;
+  options.unresolved = nightcap::loader::UnresolvedPolicy::kStub;
+  const char* executable = nullptr;
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg = argv[i];
+    if (arg == "--list") {
+      list = true;
+    } else if (arg == "--system-root" && i + 1 < argc) {
+      options.system_root = argv[++i];
+    } else if (executable == nullptr && !arg.starts_with("--")) {
+      executable = argv[i];
+    } else {
+      std::fputs(kUsage.data(), stderr);
+      return 2;
+    }
+  }
+  if (executable == nullptr) {
+    std::fputs(kUsage.data(), stderr);
+    return 2;
+  }
+
+  nightcap::loader::Linker linker(options);
+  const auto started = std::chrono::steady_clock::now();
+  const nightcap::Result<void> loaded = linker.load_executable(executable);
+  const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started);
+  if (!loaded) {
+    std::fprintf(stderr, "nightcap-loader-probe: %s\n", loaded.error().message.c_str());
+    return 1;
+  }
+
+  std::printf("loaded in %.1f ms\n", elapsed.count());
+  for (const nightcap::loader::ImageInfo& image : linker.images()) {
+    std::printf("image\t0x%llx\t%s\n", static_cast<unsigned long long>(image.header_address),
+                image.path.c_str());
+  }
+
+  const auto unbound = linker.unbound_imports();
+  std::map<std::string, std::size_t> by_library;
+  for (const auto& import : unbound) ++by_library[import.library];
+  std::vector<std::pair<std::string, std::size_t>> rows(by_library.begin(), by_library.end());
+  std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
+    return a.second != b.second ? a.second > b.second : a.first < b.first;
+  });
+  std::printf("unbound\t%zu symbols\t%zu libraries\n", unbound.size(), rows.size());
+  for (const auto& [library, count] : rows) std::printf("%zu\t%s\n", count, library.c_str());
+  if (list) {
+    for (const auto& import : unbound) {
+      std::printf("symbol\t%s\t%s\n", import.library.c_str(), import.symbol.c_str());
+    }
+  }
+  return 0;
+}

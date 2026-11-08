@@ -12,8 +12,8 @@
 #include <string_view>
 #include <vector>
 
+#include "nightcap/base/result.h"
 #include "nightcap/macho/format.h"
-#include "nightcap/macho/result.h"
 
 namespace nightcap::macho {
 

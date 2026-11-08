@@ -3,7 +3,6 @@
 
 add_library(nightcap_macho STATIC
   byte_reader.h
-  try.h
   image.cc
   slice.cc
   symbols.cc

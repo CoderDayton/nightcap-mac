@@ -81,6 +81,11 @@ inline constexpr std::uint32_t kThreadLocalZeroFill = 0x12;
 inline constexpr std::uint32_t kThreadLocalVariables = 0x13;
 inline constexpr std::uint32_t kThreadLocalVariablePointers = 0x14;
 inline constexpr std::uint32_t kThreadLocalInitFunctionPointers = 0x15;
+inline constexpr std::uint32_t kInitFuncOffsets = 0x16;
+}
+
+namespace segment_flag {
+inline constexpr std::uint32_t kReadOnlyAfterFixups = 0x10;
 }
 
 namespace protection {

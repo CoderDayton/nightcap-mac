@@ -32,9 +32,9 @@ TEST(MachOExports, DecodesDylibExportTrie) {
   ASSERT_TRUE(exports) << exports.error().message;
 
   const std::map<std::string, Export> named = by_name(*exports);
-  ASSERT_EQ(named.size(), 4u);
+  ASSERT_EQ(named.size(), 5u);
 
-  for (const char* name : {"_fixture_add", "_fixture_value"}) {
+  for (const char* name : {"_fixture_add", "_fixture_value", "_fixture_tls_bump"}) {
     const Export& e = named.at(name);
     EXPECT_EQ(e.kind, ExportKind::kRegular) << name;
     EXPECT_FALSE(e.weak_definition) << name;

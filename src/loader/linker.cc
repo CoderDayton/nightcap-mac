@@ -1,0 +1,584 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include "nightcap/loader/linker.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <utility>
+
+#include "mapped_file.h"
+#include "nightcap/macho/exports.h"
+#include "nightcap/macho/fixups.h"
+#include "nightcap/macho/image.h"
+#include "path_resolution.h"
+#include "segment_mapping.h"
+#include "thread_locals.h"
+#include "unbound_stubs.h"
+
+namespace nightcap::loader {
+namespace {
+
+namespace fs = std::filesystem;
+using detail::MappedFile;
+using detail::SegmentMapping;
+
+constexpr std::string_view kLibSystem = "/usr/lib/libSystem.B.dylib";
+constexpr int kMaxReexportDepth = 32;
+
+struct StringHash {
+  using is_transparent = void;
+  std::size_t operator()(std::string_view text) const { return std::hash<std::string_view>{}(text); }
+};
+using ExportTable = std::unordered_map<std::string, macho::Export, StringHash, std::equal_to<>>;
+
+struct LoadedImage;
+
+// A loaded Mach-O image or a host library; neither means a missing one.
+struct Library {
+  LoadedImage* image = nullptr;
+  const HostLibrary* host = nullptr;
+
+  bool missing() const { return image == nullptr && host == nullptr; }
+};
+
+struct Dependency {
+  std::string install_name;
+  macho::DylibKind kind = macho::DylibKind::kLoad;
+  Library library;
+};
+
+struct LoadedImage {
+  fs::path path;
+  std::string install_name;
+  MappedFile file;
+  macho::Image image;
+  SegmentMapping mapping;
+  ExportTable exports;
+  std::vector<detail::SearchPath> rpaths;
+  std::vector<Dependency> dependencies;
+  LoadedImage* parent = nullptr;
+  std::uintptr_t header_address = 0;
+  bool initialized = false;
+};
+
+struct Definition {
+  std::uintptr_t address = 0;
+  bool weak = false;
+};
+
+// Mach-O initializers get the classic dyld arguments.
+struct ProgramVars {
+  const void* mh;
+  int* argc;
+  char*** argv;
+  char*** environ;
+  char** progname;
+};
+using Initializer = void (*)(int, char**, char**, char**, const ProgramVars*);
+
+struct CandidateSearch {
+  LoadedImage* image = nullptr;
+  std::string rejected;  // why the last candidate file could not be loaded
+};
+
+[[noreturn]] void tlv_bootstrap_called() {
+  std::fputs("nightcap: thread-local variable used before the loader set it up\n", stderr);
+  std::abort();
+}
+
+[[noreturn]] void stub_binder_called() {
+  std::fputs("nightcap: dyld_stub_binder called; Nightcap binds every import at load\n", stderr);
+  std::abort();
+}
+
+std::optional<Definition> host_definition(const HostLibrary& host, std::string_view name) {
+  if (auto address = host.find(name)) return Definition{*address, false};
+  return std::nullopt;
+}
+
+// The definition a non-re-export export names.
+Definition definition_of(const LoadedImage& image, const macho::Export& e) {
+  if (e.kind == macho::ExportKind::kAbsolute) {
+    return Definition{static_cast<std::uintptr_t>(e.address), e.weak_definition};
+  }
+  return Definition{image.header_address + static_cast<std::uintptr_t>(e.address), e.weak_definition};
+}
+
+}  // namespace
+
+struct Linker::State {
+  LoadOptions options;
+  std::deque<HostLibrary> hosts;
+  // libdyld symbols that libSystem re-exports on macOS.
+  HostLibrary builtins{"/usr/lib/system/libdyld.dylib"};
+  std::vector<std::unique_ptr<LoadedImage>> images;
+  // The order flat and weak lookups search.
+  std::vector<Library> load_order;
+  std::set<const HostLibrary*> hosts_in_order;
+  std::vector<UnboundImport> unbound;
+  std::map<std::string, std::uintptr_t> stub_by_key;
+  detail::UnboundStubs stubs;
+  detail::ThreadLocals thread_locals;
+  fs::path executable_dir;
+  std::optional<fs::path> canonical_root;
+  bool loaded = false;
+  bool initialized = false;
+
+  // Kept alive for ProgramVars, which images may read after initializers.
+  int argc = 0;
+  char** argv = nullptr;
+  char** envp = nullptr;
+  char* progname = nullptr;
+  std::string apple_executable_path;
+  std::vector<char*> apple;
+  ProgramVars vars{};
+
+  Result<LoadedImage*> open_image(const fs::path& path, LoadedImage* parent);
+  Result<void> resolve_dependencies(LoadedImage& image);
+  Result<CandidateSearch> load_from_candidates(LoadedImage& image, std::string_view install_name,
+                                               const detail::PathRoots& roots,
+                                               const std::vector<detail::SearchPath>& rpaths);
+  Result<void> apply_rebases(LoadedImage& image);
+  Result<void> bind_image(LoadedImage& image);
+  Result<std::uint64_t> resolve_bind(const LoadedImage& image, const macho::Bind& bind);
+  Result<void> coalesce_weak_definitions();
+  Result<void> run_initializers_of(LoadedImage& image);
+
+  std::optional<Definition> lookup_in_image(const LoadedImage& image, std::string_view name,
+                                            int depth) const;
+  std::optional<Definition> lookup_in(const Library& library, std::string_view name, int depth) const;
+  std::optional<Definition> lookup_in_dependency(const Dependency& dependency, std::string_view name,
+                                                 int depth) const;
+  std::optional<Definition> flat_lookup(std::string_view name) const;
+  std::optional<Definition> coalesced_lookup(std::string_view name) const;
+
+  Result<std::uintptr_t> unbound_stub(const LoadedImage& image, std::string library,
+                                      std::string symbol);
+  Result<std::byte*> pointer_at(const LoadedImage& image, std::uint64_t vm_address) const;
+  Result<void> write_pointer(const LoadedImage& image, std::uint64_t vm_address, std::uint64_t value);
+
+  const HostLibrary* find_host(std::string_view install_name) const {
+    for (const HostLibrary& host : hosts) {
+      if (host.install_name() == install_name) return &host;
+    }
+    return nullptr;
+  }
+
+  LoadedImage* find_by_install_name(std::string_view install_name) const {
+    for (const auto& image : images) {
+      if (!image->install_name.empty() && image->install_name == install_name) return image.get();
+    }
+    return nullptr;
+  }
+
+  LoadedImage* find_by_path(const fs::path& path) const {
+    for (const auto& image : images) {
+      if (image->path == path) return image.get();
+    }
+    return nullptr;
+  }
+};
+
+Result<LoadedImage*> Linker::State::open_image(const fs::path& path, LoadedImage* parent) {
+  const std::string where = path.string();
+  auto entry = std::make_unique<LoadedImage>();
+  entry->path = path;
+  entry->parent = parent;
+  NIGHTCAP_TRY(file, MappedFile::open(path));
+  entry->file = std::move(file);
+
+  const std::span<const std::byte> bytes = entry->file.bytes();
+  NIGHTCAP_TRY_IN(slice, macho::select_slice(bytes, macho::CpuType::kX86_64), where);
+  NIGHTCAP_TRY_IN(parsed, macho::parse_image(slice), where);
+  entry->image = std::move(parsed);
+  const macho::Image& image = entry->image;
+  if (!image.chained_fixups.empty()) return fail(where + ": chained fixups are not supported");
+  for (const macho::Segment& segment : image.segments) {
+    for (const macho::Section& section : segment.sections) {
+      if (section.type() == macho::section_type::kInitFuncOffsets) {
+        return fail(where + ": __init_offsets initializers are not supported");
+      }
+    }
+  }
+  entry->install_name = image.install_name.value_or("");
+
+  const auto slice_offset = static_cast<std::uint64_t>(slice.data() - bytes.data());
+  NIGHTCAP_TRY_IN(mapping, SegmentMapping::map(image, entry->file.fd(), slice_offset), where);
+  entry->mapping = std::move(mapping);
+  for (const macho::Segment& segment : image.segments) {
+    if (segment.file_offset == 0 && segment.file_size > 0) {
+      entry->header_address = entry->mapping.live(segment.vm_address);
+    }
+  }
+  if (entry->header_address == 0) return fail(where + ": no segment maps the Mach-O header");
+
+  NIGHTCAP_TRY_IN(exports, macho::decode_exports(image), where);
+  for (macho::Export& e : exports) {
+    std::string name = e.name;
+    entry->exports.emplace(std::move(name), std::move(e));
+  }
+
+  const detail::PathRoots roots{executable_dir, path.parent_path(), options.system_root};
+  for (const std::string& rpath : image.rpaths) {
+    if (auto resolved = detail::resolve_path(rpath, roots)) entry->rpaths.push_back(std::move(*resolved));
+  }
+
+  images.push_back(std::move(entry));
+  LoadedImage* result = images.back().get();
+  load_order.push_back(Library{result, nullptr});
+  return result;
+}
+
+Result<CandidateSearch> Linker::State::load_from_candidates(
+    LoadedImage& image, std::string_view install_name, const detail::PathRoots& roots,
+    const std::vector<detail::SearchPath>& rpaths) {
+  CandidateSearch search;
+  for (const detail::SearchPath& candidate : detail::candidate_paths(install_name, roots, rpaths)) {
+    std::error_code error;
+    if (!fs::is_regular_file(candidate.path, error)) continue;
+    const fs::path canonical = fs::canonical(candidate.path, error);
+    if (error) continue;
+    if (candidate.in_system_root && !detail::is_within(canonical, *canonical_root)) {
+      search.rejected = candidate.path.string() + " resolves outside the system root";
+      continue;
+    }
+    if (LoadedImage* existing = find_by_path(canonical)) {
+      search.image = existing;
+      return search;
+    }
+    auto opened = open_image(canonical, &image);
+    if (!opened) {
+      search.rejected = opened.error().message;
+      continue;
+    }
+    if ((*opened)->image.file_type != macho::FileType::kDylib) {
+      return fail(canonical.string() + ": dependency is not a dylib");
+    }
+    search.image = *opened;
+    return search;
+  }
+  return search;
+}
+
+Result<void> Linker::State::resolve_dependencies(LoadedImage& image) {
+  std::vector<detail::SearchPath> rpaths;
+  for (const LoadedImage* chain = &image; chain != nullptr; chain = chain->parent) {
+    rpaths.insert(rpaths.end(), chain->rpaths.begin(), chain->rpaths.end());
+  }
+  const detail::PathRoots roots{executable_dir, image.path.parent_path(), options.system_root};
+
+  for (const macho::DylibReference& reference : image.image.dylibs) {
+    Dependency dependency{reference.path, reference.kind, {}};
+    std::string rejected;
+    if (const HostLibrary* host = find_host(reference.path)) {
+      dependency.library.host = host;
+      if (hosts_in_order.insert(host).second) load_order.push_back(Library{nullptr, host});
+    } else if (LoadedImage* existing = find_by_install_name(reference.path)) {
+      dependency.library.image = existing;
+    } else {
+      NIGHTCAP_TRY(search, load_from_candidates(image, reference.path, roots, rpaths));
+      dependency.library.image = search.image;
+      rejected = std::move(search.rejected);
+    }
+    if (dependency.library.missing() && reference.kind != macho::DylibKind::kWeak &&
+        options.unresolved == UnresolvedPolicy::kFail) {
+      return fail(image.path.string() + ": cannot find dependency " + reference.path +
+                  (rejected.empty() ? "" : " (" + rejected + ")"));
+    }
+    image.dependencies.push_back(std::move(dependency));
+  }
+  return {};
+}
+
+std::optional<Definition> Linker::State::lookup_in_image(const LoadedImage& image,
+                                                         std::string_view name, int depth) const {
+  if (depth > kMaxReexportDepth) return std::nullopt;
+  const auto it = image.exports.find(name);
+  if (it != image.exports.end()) {
+    const macho::Export& e = it->second;
+    if (!e.reexport) return definition_of(image, e);
+    const int ordinal = e.reexport->library_ordinal;
+    if (ordinal < 1 || static_cast<std::size_t>(ordinal) > image.dependencies.size()) return std::nullopt;
+    const std::string_view target =
+        e.reexport->imported_name.empty() ? name : std::string_view(e.reexport->imported_name);
+    return lookup_in_dependency(image.dependencies[static_cast<std::size_t>(ordinal - 1)], target,
+                                depth + 1);
+  }
+  for (const Dependency& dependency : image.dependencies) {
+    if (dependency.kind != macho::DylibKind::kReexport) continue;
+    if (auto found = lookup_in_dependency(dependency, name, depth + 1)) return found;
+  }
+  return std::nullopt;
+}
+
+std::optional<Definition> Linker::State::lookup_in(const Library& library, std::string_view name,
+                                                   int depth) const {
+  if (library.host != nullptr) return host_definition(*library.host, name);
+  if (library.image != nullptr) return lookup_in_image(*library.image, name, depth);
+  return std::nullopt;
+}
+
+std::optional<Definition> Linker::State::lookup_in_dependency(const Dependency& dependency,
+                                                              std::string_view name,
+                                                              int depth) const {
+  if (auto found = lookup_in(dependency.library, name, depth)) return found;
+  if (dependency.install_name == kLibSystem) return host_definition(builtins, name);
+  return std::nullopt;
+}
+
+std::optional<Definition> Linker::State::flat_lookup(std::string_view name) const {
+  for (const Library& library : load_order) {
+    if (auto found = lookup_in(library, name, 0)) return found;
+  }
+  return host_definition(builtins, name);
+}
+
+// dyld's rule: the first non-weak definition in load order, else the first weak one.
+std::optional<Definition> Linker::State::coalesced_lookup(std::string_view name) const {
+  std::optional<Definition> first_weak;
+  for (const Library& library : load_order) {
+    if (library.host != nullptr) {
+      if (auto found = host_definition(*library.host, name)) return found;
+      continue;
+    }
+    const auto it = library.image->exports.find(name);
+    if (it == library.image->exports.end() || it->second.reexport) continue;
+    const Definition found = definition_of(*library.image, it->second);
+    if (!found.weak) return found;
+    if (!first_weak) first_weak = found;
+  }
+  return first_weak;
+}
+
+Result<std::uintptr_t> Linker::State::unbound_stub(const LoadedImage& image, std::string library,
+                                                   std::string symbol) {
+  std::string key = library + '\n' + symbol;
+  if (const auto it = stub_by_key.find(key); it != stub_by_key.end()) return it->second;
+  NIGHTCAP_TRY(address, stubs.create("unbound import " + symbol + " from " + library +
+                                     " (imported by " + image.path.string() + ")"));
+  unbound.push_back(UnboundImport{image.path.string(), std::move(library), std::move(symbol)});
+  stub_by_key.emplace(std::move(key), address);
+  return address;
+}
+
+Result<std::byte*> Linker::State::pointer_at(const LoadedImage& image, std::uint64_t vm_address) const {
+  const std::uintptr_t at = image.mapping.live(vm_address);
+  if (!image.mapping.contains(at, sizeof(std::uint64_t))) {
+    return fail(image.path.string() + ": fixup at " + std::to_string(vm_address) + " is not mapped");
+  }
+  return reinterpret_cast<std::byte*>(at);
+}
+
+Result<void> Linker::State::write_pointer(const LoadedImage& image, std::uint64_t vm_address,
+                                          std::uint64_t value) {
+  NIGHTCAP_TRY(slot, pointer_at(image, vm_address));
+  std::memcpy(slot, &value, sizeof value);
+  return {};
+}
+
+Result<void> Linker::State::apply_rebases(LoadedImage& image) {
+  const auto slide = static_cast<std::uint64_t>(image.mapping.slide());
+  NIGHTCAP_TRY(rebases, macho::decode_rebases(image.image));
+  for (const macho::Rebase& rebase : rebases) {
+    if (rebase.type != macho::FixupType::kPointer) {
+      return fail(image.path.string() + ": only pointer rebases are supported");
+    }
+    NIGHTCAP_TRY(slot, pointer_at(image, rebase.address));
+    std::uint64_t value = 0;
+    std::memcpy(&value, slot, sizeof value);
+    value += slide;
+    std::memcpy(slot, &value, sizeof value);
+  }
+  return {};
+}
+
+Result<std::uint64_t> Linker::State::resolve_bind(const LoadedImage& image, const macho::Bind& bind) {
+  std::optional<Definition> found;
+  std::string library;
+  bool missing_weak_library = false;
+  if (bind.library_ordinal > 0) {
+    const auto index = static_cast<std::size_t>(bind.library_ordinal - 1);
+    if (index >= image.dependencies.size()) {
+      return fail(image.path.string() + ": bind to " + bind.symbol + " uses ordinal " +
+                  std::to_string(bind.library_ordinal) + " past its dylib list");
+    }
+    const Dependency& dependency = image.dependencies[index];
+    library = dependency.install_name;
+    found = lookup_in_dependency(dependency, bind.symbol, 0);
+    missing_weak_library = dependency.library.missing() && dependency.kind == macho::DylibKind::kWeak;
+  } else if (bind.library_ordinal == macho::kOrdinalSelf) {
+    library = "self";
+    found = lookup_in_image(image, bind.symbol, 0);
+  } else if (bind.library_ordinal == macho::kOrdinalMainExecutable) {
+    library = "main-executable";
+    found = lookup_in_image(*images.front(), bind.symbol, 0);
+  } else {
+    library = "flat-namespace";
+    found = flat_lookup(bind.symbol);
+  }
+  // dyld coalesces a weak definition, wherever the bind found it.
+  if (found && found->weak) {
+    if (auto coalesced = coalesced_lookup(bind.symbol)) found = coalesced;
+  }
+
+  if (found) return found->address + static_cast<std::uint64_t>(bind.addend);
+  if (bind.weak_import || missing_weak_library) return std::uint64_t{0};
+  if (options.unresolved == UnresolvedPolicy::kStub) {
+    NIGHTCAP_TRY(stub, unbound_stub(image, library, bind.symbol));
+    return std::uint64_t{stub};
+  }
+  return fail(image.path.string() + ": symbol " + bind.symbol + " not found in " + library);
+}
+
+Result<void> Linker::State::bind_image(LoadedImage& image) {
+  NIGHTCAP_TRY_VOID(apply_rebases(image));
+  for (macho::BindKind kind : {macho::BindKind::kRegular, macho::BindKind::kLazy}) {
+    NIGHTCAP_TRY_IN(table, macho::decode_binds(image.image, kind), image.path.string());
+    for (const macho::Bind& bind : table.binds) {
+      if (bind.type != macho::FixupType::kPointer) {
+        return fail(image.path.string() + ": only pointer binds are supported");
+      }
+      NIGHTCAP_TRY(value, resolve_bind(image, bind));
+      NIGHTCAP_TRY_VOID(write_pointer(image, bind.address, value));
+    }
+  }
+  return {};
+}
+
+Result<void> Linker::State::coalesce_weak_definitions() {
+  for (const auto& image : images) {
+    NIGHTCAP_TRY_IN(table, macho::decode_binds(image->image, macho::BindKind::kWeak), image->path.string());
+    for (const macho::Bind& bind : table.binds) {
+      if (bind.type != macho::FixupType::kPointer) {
+        return fail(image->path.string() + ": only pointer weak binds are supported");
+      }
+      // No definition anywhere leaves the image's own value in place.
+      const std::optional<Definition> found = coalesced_lookup(bind.symbol);
+      if (!found) continue;
+      NIGHTCAP_TRY_VOID(
+          write_pointer(*image, bind.address, found->address + static_cast<std::uint64_t>(bind.addend)));
+    }
+  }
+  return {};
+}
+
+Result<void> Linker::State::run_initializers_of(LoadedImage& image) {
+  if (image.initialized) return {};
+  image.initialized = true;  // set first: dependency cycles end here
+  for (const Dependency& dependency : image.dependencies) {
+    if (dependency.library.image != nullptr && dependency.kind != macho::DylibKind::kUpward) {
+      NIGHTCAP_TRY_VOID(run_initializers_of(*dependency.library.image));
+    }
+  }
+  for (const macho::Segment& segment : image.image.segments) {
+    for (const macho::Section& section : segment.sections) {
+      if (section.type() != macho::section_type::kModInitFuncPointers) continue;
+      const std::uintptr_t first = image.mapping.live(section.address);
+      if (section.size % 8 != 0 || !image.mapping.contains(first, static_cast<std::size_t>(section.size))) {
+        return fail(image.path.string() + ": bad __mod_init_func section");
+      }
+      for (std::uint64_t offset = 0; offset < section.size; offset += 8) {
+        Initializer initializer = nullptr;
+        std::memcpy(&initializer, reinterpret_cast<const void*>(first + offset), 8);
+        initializer(argc, argv, envp, apple.data(), &vars);
+      }
+    }
+  }
+  return {};
+}
+
+Linker::Linker(LoadOptions options) : state_(std::make_unique<State>()) {
+  state_->options = std::move(options);
+  state_->builtins.define("__tlv_bootstrap", reinterpret_cast<const void*>(&tlv_bootstrap_called))
+      .define("dyld_stub_binder", reinterpret_cast<const void*>(&stub_binder_called));
+}
+
+Linker::~Linker() = default;
+
+void Linker::add_host_library(HostLibrary library) { state_->hosts.push_back(std::move(library)); }
+
+Result<void> Linker::load_executable(const fs::path& path) {
+  State& s = *state_;
+  if (s.loaded || !s.images.empty()) return fail("load_executable called twice");
+  std::error_code error;
+  const fs::path canonical = fs::canonical(path, error);
+  if (error) return fail(path.string() + ": " + error.message());
+  s.executable_dir = canonical.parent_path();
+  if (s.options.system_root) {
+    s.canonical_root = fs::canonical(*s.options.system_root, error);
+    if (error) return fail("system root " + s.options.system_root->string() + ": " + error.message());
+  }
+
+  NIGHTCAP_TRY(main, s.open_image(canonical, nullptr));
+  if (main->image.file_type != macho::FileType::kExecute) {
+    return fail(canonical.string() + ": not an executable");
+  }
+  // images grows as dependencies load, giving breadth-first load order.
+  for (std::size_t i = 0; i < s.images.size(); ++i) {
+    NIGHTCAP_TRY_VOID(s.resolve_dependencies(*s.images[i]));
+  }
+  for (const auto& image : s.images) NIGHTCAP_TRY_VOID(s.bind_image(*image));
+  NIGHTCAP_TRY_VOID(s.coalesce_weak_definitions());
+  for (const auto& image : s.images) {
+    NIGHTCAP_TRY_VOID_IN(s.thread_locals.register_image(image->image, image->mapping), image->path.string());
+    NIGHTCAP_TRY_VOID_IN(image->mapping.protect(image->image), image->path.string());
+  }
+  NIGHTCAP_TRY_VOID(s.stubs.seal());
+  s.loaded = true;
+  return {};
+}
+
+Result<void> Linker::run_initializers(int argc, char** argv, char** envp) {
+  State& s = *state_;
+  if (!s.loaded) return fail("run_initializers before load_executable");
+  if (s.initialized) return fail("run_initializers called twice");
+  s.initialized = true;
+  s.argc = argc;
+  s.argv = argv;
+  s.envp = envp;
+  s.progname = argc > 0 ? argv[0] : nullptr;
+  s.apple_executable_path = "executable_path=" + s.images.front()->path.string();
+  s.apple = {s.apple_executable_path.data(), nullptr};
+  // ProgramVars describes the program: mh is always the main executable.
+  s.vars = ProgramVars{reinterpret_cast<const void*>(s.images.front()->header_address), &s.argc,
+                       &s.argv, &s.envp, &s.progname};
+  // Images reached only through upward links are initialized too; main runs last.
+  for (std::size_t i = 1; i < s.images.size(); ++i) {
+    NIGHTCAP_TRY_VOID(s.run_initializers_of(*s.images[i]));
+  }
+  return s.run_initializers_of(*s.images.front());
+}
+
+std::optional<std::uintptr_t> Linker::entry_address() const {
+  if (state_->images.empty()) return std::nullopt;
+  const LoadedImage& main = *state_->images.front();
+  if (!main.image.entry_point) return std::nullopt;
+  return main.header_address + static_cast<std::uintptr_t>(main.image.entry_point->file_offset);
+}
+
+std::optional<std::uintptr_t> Linker::find_symbol(std::string_view name) const {
+  auto found = state_->coalesced_lookup(name);
+  if (!found) found = state_->flat_lookup(name);
+  if (!found) return std::nullopt;
+  return found->address;
+}
+
+std::vector<ImageInfo> Linker::images() const {
+  std::vector<ImageInfo> out;
+  for (const auto& image : state_->images) {
+    out.push_back(ImageInfo{image->path.string(), image->install_name, image->header_address,
+                            image->mapping.slide()});
+  }
+  return out;
+}
+
+std::span<const UnboundImport> Linker::unbound_imports() const { return state_->unbound; }
+
+}  // namespace nightcap::loader

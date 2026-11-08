@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "nightcap/macho/image.h"
-#include "nightcap/macho/result.h"
+#include "nightcap/base/result.h"
 
 namespace nightcap::macho {
 

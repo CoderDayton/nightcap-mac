@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-#include "nightcap/macho/result.h"
+#include "nightcap/base/result.h"
 
 namespace nightcap::macho::detail {
 

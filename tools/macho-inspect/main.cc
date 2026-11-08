@@ -19,6 +19,7 @@
 namespace {
 
 using namespace nightcap::macho;
+using nightcap::Result;
 
 constexpr std::string_view kUsage =
     "usage: nightcap-macho-inspect [--summary|--dylibs|--rebases|--binds|--exports] <file>\n";

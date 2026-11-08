@@ -8,7 +8,6 @@
 #include <utility>
 
 #include "byte_reader.h"
-#include "try.h"
 
 namespace nightcap::macho {
 

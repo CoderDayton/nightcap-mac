@@ -23,7 +23,9 @@ list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(NightcapCompileOptions)
 
 add_subdirectory(src/macho)
+add_subdirectory(src/loader)
 add_subdirectory(tools/macho-inspect)
+add_subdirectory(tools/loader-probe)
 
 include(CTest)
 if(BUILD_TESTING)

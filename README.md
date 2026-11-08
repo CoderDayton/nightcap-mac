@@ -12,15 +12,17 @@ Early development. Nothing runs the client yet.
 | Milestone | State |
 |---|---|
 | Mach-O parsing: headers, load commands, symbols, rebases, binds, exports | Done; matches `llvm-objdump` on RobloxPlayer |
-| Loader: map segments, apply fixups, resolve imports | Next |
-| libSystem, Foundation, AppKit, Metal/OpenGL | Planned; see `docs/MAC_LAYER_MAP.md` |
+| Loader: segments, fixups, imports, weak coalescing, thread-locals, initializers | Done; loads RobloxPlayer in about 22 ms |
+| Host libSystem and libc++ (954 of RobloxPlayer's 1,559 unbound imports) | Next |
+| Foundation, AppKit, Metal/OpenGL | Planned; see `docs/MAC_LAYER_MAP.md` |
 
 ## Layout
 
 ```text
 include/nightcap/   public headers, by module
 src/macho/          Mach-O parser (Nightcap::MachO)
-tools/              developer tools (nightcap-macho-inspect)
+src/loader/         dyld-style loader (Nightcap::Loader)
+tools/              nightcap-macho-inspect, nightcap-loader-probe
 tests/              GoogleTest suites and Mach-O fixtures
 cmake/              shared build settings
 docs/               design notes and the client's needs map
@@ -43,6 +45,12 @@ cross-check:
 
 ```sh
 cmake -B build -DNIGHTCAP_MACHO_SAMPLES="/path/to/RobloxPlayer;/path/to/libmimalloc.3.dylib"
+```
+
+To see what a client build still needs, load it without running it:
+
+```sh
+build/tools/loader-probe/nightcap-loader-probe [--list] /path/to/RobloxPlayer
 ```
 
 ## Credits

@@ -16,6 +16,16 @@ target_link_libraries(macho_test PRIVATE
   GTest::gtest_main)
 target_include_directories(macho_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
+add_executable(loader_test
+  loader/path_resolution_test.cc
+  loader/linker_test.cc)
+target_link_libraries(loader_test PRIVATE
+  Nightcap::Loader
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+# Unit tests reach internal headers such as loader/path_resolution.h.
+target_include_directories(loader_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+
 if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   set(fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
   nightcap_macho_fixture(macho_fixture_dylib
@@ -28,12 +38,26 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LDFLAGS -rpath @executable_path -rpath @loader_path/../lib
     OUTPUT "${fixture_dir}/fixture")
   add_dependencies(macho_fixture_executable macho_fixture_dylib)
+  # The same program depending on an absolute install name, for system-root tests.
+  nightcap_macho_fixture(macho_fixture_absolute_dylib
+    DYLIB INSTALL_NAME /usr/lib/libfixture_absolute.dylib
+    SOURCES macho/fixtures/libfixture.c
+    OUTPUT "${fixture_dir}/libfixture_absolute.dylib")
+  nightcap_macho_fixture(macho_fixture_absolute_executable
+    SOURCES macho/fixtures/main.c
+    LINK "${fixture_dir}/libfixture_absolute.dylib"
+    OUTPUT "${fixture_dir}/fixture_absolute")
+  add_dependencies(macho_fixture_absolute_executable macho_fixture_absolute_dylib)
   add_dependencies(macho_test macho_fixture_executable)
+  add_dependencies(loader_test macho_fixture_executable macho_fixture_absolute_executable)
   target_compile_definitions(macho_test PRIVATE
+    NIGHTCAP_MACHO_FIXTURE_DIR="${fixture_dir}")
+  target_compile_definitions(loader_test PRIVATE
     NIGHTCAP_MACHO_FIXTURE_DIR="${fixture_dir}")
 endif()
 
 gtest_discover_tests(macho_test)
+gtest_discover_tests(loader_test)
 
 # Cross-check against llvm-objdump. Set NIGHTCAP_MACHO_SAMPLES to a list of
 # real Mach-O files (for example the client's RobloxPlayer) to include them.

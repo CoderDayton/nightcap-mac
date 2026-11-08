@@ -1,0 +1,178 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include "thread_locals.h"
+
+#include <pthread.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <mutex>
+#include <string>
+#include <unordered_set>
+
+namespace nightcap::loader::detail {
+
+// Each block is prefixed by `alignment` bytes whose last 8 hold the owning
+// Template, so the pthread key destructor can find it from the block alone.
+struct ThreadLocals::Template {
+  pthread_key_t key{};
+  const std::byte* initial = nullptr;  // in the mapped image
+  std::size_t size = 0;
+  std::size_t alignment = 16;
+  std::mutex mutex;
+  std::unordered_set<std::byte*> live;
+
+  std::byte* allocate() {
+    const std::size_t rounded = (size + alignment - 1) / alignment * alignment;
+    auto* base = static_cast<std::byte*>(std::aligned_alloc(alignment, alignment + std::max(rounded, alignment)));
+    if (base == nullptr) std::abort();
+    std::byte* block = base + alignment;
+    Template* self = this;
+    std::memcpy(block - sizeof self, &self, sizeof self);
+    if (size > 0) std::memcpy(block, initial, size);
+    const std::lock_guard lock(mutex);
+    live.insert(block);
+    return block;
+  }
+
+  void release(std::byte* block) {
+    {
+      const std::lock_guard lock(mutex);
+      live.erase(block);
+    }
+    std::free(block - alignment);
+  }
+
+  static void thread_exited(void* value) {
+    auto* block = static_cast<std::byte*>(value);
+    Template* owner = nullptr;
+    std::memcpy(&owner, block - sizeof owner, sizeof owner);
+    owner->release(block);
+  }
+};
+
+namespace {
+
+struct Descriptor {
+  std::uint64_t thunk;
+  std::uint64_t key;
+  std::uint64_t offset;
+};
+static_assert(sizeof(Descriptor) == 24);
+
+}
+
+extern "C" __attribute__((visibility("hidden"))) void* nightcap_tlv_resolve(Descriptor* descriptor) {
+  auto* image = reinterpret_cast<ThreadLocals::Template*>(descriptor->key);
+  void* block = pthread_getspecific(image->key);
+  if (block == nullptr) {
+    block = image->allocate();
+    pthread_setspecific(image->key, block);
+  }
+  return static_cast<std::byte*>(block) + descriptor->offset;
+}
+
+extern "C" void nightcap_tlv_get_addr();
+
+// Darwin's thunk contract (clang's TLS call convention on x86-64): only
+// %rax, %rdi and flags may change, so the caller-saved GPRs the C++ resolver
+// may clobber are saved here. Seven pushes realign the stack to 16 bytes.
+asm(R"(
+  .text
+  .p2align 4
+  .globl nightcap_tlv_get_addr
+  .hidden nightcap_tlv_get_addr
+  .type nightcap_tlv_get_addr, @function
+nightcap_tlv_get_addr:
+  pushq %rcx
+  pushq %rdx
+  pushq %rsi
+  pushq %r8
+  pushq %r9
+  pushq %r10
+  pushq %r11
+  call nightcap_tlv_resolve
+  popq %r11
+  popq %r10
+  popq %r9
+  popq %r8
+  popq %rsi
+  popq %rdx
+  popq %rcx
+  ret
+  .size nightcap_tlv_get_addr, . - nightcap_tlv_get_addr
+)");
+
+ThreadLocals::ThreadLocals() = default;
+
+// After pthread_key_delete, exiting threads skip the key destructor, so the
+// blocks of threads still alive are freed here.
+ThreadLocals::~ThreadLocals() {
+  for (const auto& image : templates_) {
+    pthread_key_delete(image->key);
+    const std::lock_guard lock(image->mutex);
+    for (std::byte* block : image->live) std::free(block - image->alignment);
+    image->live.clear();
+  }
+}
+
+Result<void> ThreadLocals::register_image(const macho::Image& image, const SegmentMapping& mapping) {
+  std::vector<const macho::Section*> descriptors;
+  std::uint64_t start = std::numeric_limits<std::uint64_t>::max();
+  std::uint64_t end = 0;
+  std::size_t alignment = 16;
+  for (const macho::Segment& segment : image.segments) {
+    for (const macho::Section& section : segment.sections) {
+      switch (section.type()) {
+        case macho::section_type::kThreadLocalVariables:
+          descriptors.push_back(&section);
+          break;
+        case macho::section_type::kThreadLocalRegular:
+        case macho::section_type::kThreadLocalZeroFill:
+          start = std::min(start, section.address);
+          end = std::max(end, section.address + section.size);
+          if (section.alignment_log2 > 12) return fail("thread-local section aligned past a page");
+          alignment = std::max(alignment, std::size_t{1} << section.alignment_log2);
+          break;
+        case macho::section_type::kThreadLocalInitFunctionPointers:
+          return fail("thread-local initializer sections are not supported");
+        default:
+          break;
+      }
+    }
+  }
+  if (descriptors.empty()) return {};
+
+  auto entry = std::make_unique<Template>();
+  if (start < end) {
+    entry->initial = reinterpret_cast<const std::byte*>(mapping.live(start));
+    entry->size = static_cast<std::size_t>(end - start);
+    if (!mapping.contains(mapping.live(start), entry->size)) return fail("thread-local template is not mapped");
+  }
+  entry->alignment = alignment;
+  if (pthread_key_create(&entry->key, &Template::thread_exited) != 0) return fail("pthread_key_create failed");
+
+  for (const macho::Section* section : descriptors) {
+    if (section->size % sizeof(Descriptor) != 0) return fail("__thread_vars size is not a multiple of 24");
+    const std::uintptr_t first = mapping.live(section->address);
+    if (!mapping.contains(first, static_cast<std::size_t>(section->size))) {
+      return fail("__thread_vars is not mapped");
+    }
+    auto* items = reinterpret_cast<Descriptor*>(first);
+    for (std::size_t i = 0; i < section->size / sizeof(Descriptor); ++i) {
+      if (items[i].offset >= std::max<std::size_t>(entry->size, 1)) {
+        return fail("thread-local descriptor " + std::to_string(i) + " points past the template");
+      }
+      items[i].thunk = reinterpret_cast<std::uint64_t>(&nightcap_tlv_get_addr);
+      items[i].key = reinterpret_cast<std::uint64_t>(entry.get());
+    }
+  }
+  templates_.push_back(std::move(entry));
+  return {};
+}
+
+}
