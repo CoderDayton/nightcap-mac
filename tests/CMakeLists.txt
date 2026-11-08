@@ -26,6 +26,16 @@ target_link_libraries(loader_test PRIVATE
 # Unit tests reach internal headers such as loader/path_resolution.h.
 target_include_directories(loader_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
+add_executable(darwin_test
+  darwin/file_test.cc
+  darwin/libsystem_test.cc
+  darwin/pthread_test.cc)
+target_link_libraries(darwin_test PRIVATE
+  Nightcap::Darwin
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+
 if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   set(fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
   nightcap_macho_fixture(macho_fixture_dylib
@@ -50,6 +60,29 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   add_dependencies(macho_fixture_absolute_executable macho_fixture_absolute_dylib)
   add_dependencies(macho_test macho_fixture_executable)
   add_dependencies(loader_test macho_fixture_executable macho_fixture_absolute_executable)
+  # Linking against the generated stub makes libSystem binds two-level, as in the client.
+  set(libsystem_tbd "${fixture_dir}/libSystem.tbd")
+  add_custom_command(
+    OUTPUT "${libsystem_tbd}"
+    COMMAND nightcap-darwin-tbd > "${libsystem_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating libSystem.tbd")
+  nightcap_macho_fixture(darwin_fixture_libsystem_probe
+    SOURCES darwin/fixtures/libsystem_probe.c
+    LINK "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/libsystem_probe")
+  nightcap_macho_fixture(darwin_fixture_pthread_probe
+    SOURCES darwin/fixtures/pthread_probe.c
+    LINK "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/pthread_probe")
+  nightcap_macho_fixture(darwin_fixture_file_probe
+    SOURCES darwin/fixtures/file_probe.c
+    LINK "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/file_probe")
+  add_dependencies(darwin_test
+    darwin_fixture_libsystem_probe darwin_fixture_pthread_probe darwin_fixture_file_probe)
+  target_compile_definitions(darwin_test PRIVATE
+    NIGHTCAP_DARWIN_FIXTURE_DIR="${fixture_dir}")
   target_compile_definitions(macho_test PRIVATE
     NIGHTCAP_MACHO_FIXTURE_DIR="${fixture_dir}")
   target_compile_definitions(loader_test PRIVATE
@@ -58,6 +91,7 @@ endif()
 
 gtest_discover_tests(macho_test)
 gtest_discover_tests(loader_test)
+gtest_discover_tests(darwin_test)
 
 # Cross-check against llvm-objdump. Set NIGHTCAP_MACHO_SAMPLES to a list of
 # real Mach-O files (for example the client's RobloxPlayer) to include them.
@@ -69,4 +103,12 @@ if(NIGHTCAP_LLVM_OBJDUMP AND Python3_Interpreter_FOUND AND NIGHTCAP_MACHO_FIXTUR
     COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/macho/compare_with_objdump.py"
             $<TARGET_FILE:nightcap-macho-inspect> "${NIGHTCAP_LLVM_OBJDUMP}"
             "${fixture_dir}/fixture" "${fixture_dir}/libfixture.dylib" ${NIGHTCAP_MACHO_SAMPLES})
+endif()
+
+# src/darwin/generated must match a fresh run of the generator. Skips (77)
+# without the fetched Apple headers or clang.
+if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.11)
+  add_test(NAME darwin_generated_is_current
+    COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/darwin-gen/darwin_gen.py" check)
+  set_tests_properties(darwin_generated_is_current PROPERTIES SKIP_RETURN_CODE 77)
 endif()

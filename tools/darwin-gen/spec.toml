@@ -1,0 +1,154 @@
+# Copyright 2026 CoderDayton and Nightcap contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# What darwin_gen.py reads from Apple's headers. After editing:
+#   tools/darwin-gen/darwin_gen.py fetch      (once)
+#   tools/darwin-gen/darwin_gen.py generate
+
+[target]
+triple = "x86_64-apple-macos13"
+# Darwin member names that are macros here get a trailing underscore.
+host_headers = ["dirent.h", "errno.h", "fcntl.h", "poll.h", "signal.h", "sys/mman.h", "sys/stat.h",
+                "sys/statfs.h", "sys/time.h", "sys/xattr.h", "unistd.h"]
+
+# enum: matched to host constants by name; for two names with one value, the first wins.
+[[enum]]
+name = "errno"
+headers = ["sys/errno.h"]
+match = "^E[A-Z0-9]+$"
+exclude = ["ELAST"]
+
+[[enum]]
+name = "fcntl_lock"
+headers = ["fcntl.h"]
+names = ["F_RDLCK", "F_UNLCK", "F_WRLCK"]
+
+[[enum]]
+name = "fcntl"
+headers = ["fcntl.h"]
+names = ["F_DUPFD", "F_GETFD", "F_SETFD", "F_GETFL", "F_SETFL", "F_GETOWN", "F_SETOWN", "F_GETLK",
+         "F_SETLK", "F_SETLKW", "F_DUPFD_CLOEXEC", "F_NOCACHE", "F_GETPATH", "F_FULLFSYNC",
+         "F_SETNOSIGPIPE", "F_GETNOSIGPIPE", "F_BARRIERFSYNC"]
+
+# translate = false: Darwin values only, no host constant of that name.
+[[enum]]
+name = "ioctl"
+headers = ["sys/ioctl.h"]
+names = ["FIONBIO", "FIONREAD", "TIOCGWINSZ", "TIOCPTYGNAME"]
+translate = false
+
+[[enum]]
+name = "at"
+headers = ["fcntl.h"]
+names = ["AT_FDCWD", "AT_SYMLINK_NOFOLLOW"]
+translate = false
+
+[[enum]]
+name = "open_darwin"
+headers = ["fcntl.h"]
+names = ["O_SHLOCK", "O_EXLOCK", "O_SYMLINK", "O_NOFOLLOW_ANY", "O_ACCMODE"]
+translate = false
+
+[[enum]]
+name = "madvise"
+headers = ["sys/mman.h"]
+match = "^MADV_"
+translate = false
+
+[[flags]]
+name = "xattr"
+headers = ["sys/xattr.h"]
+names = ["XATTR_NOFOLLOW", "XATTR_CREATE", "XATTR_REPLACE"]
+
+[[enum]]
+name = "seek"
+headers = ["unistd.h"]
+names = ["SEEK_SET", "SEEK_CUR", "SEEK_END", "SEEK_HOLE", "SEEK_DATA"]
+
+[[enum]]
+name = "pathconf"
+headers = ["unistd.h"]
+match = "^_PC_"
+
+[[flags]]
+name = "open"
+headers = ["fcntl.h"]
+names = ["O_NONBLOCK", "O_APPEND", "O_ASYNC", "O_SYNC", "O_NOFOLLOW", "O_CREAT", "O_TRUNC", "O_EXCL",
+         "O_NOCTTY", "O_DIRECTORY", "O_DSYNC", "O_CLOEXEC"]
+
+[[flags]]
+name = "poll"
+headers = ["poll.h"]
+names = ["POLLIN", "POLLPRI", "POLLOUT", "POLLRDNORM", "POLLRDBAND", "POLLWRNORM", "POLLWRBAND", "POLLERR",
+         "POLLHUP", "POLLNVAL"]
+
+[[flags]]
+name = "msync"
+headers = ["sys/mman.h"]
+names = ["MS_ASYNC", "MS_INVALIDATE", "MS_SYNC"]
+
+[[flags]]
+name = "mmap"
+headers = ["sys/mman.h"]
+names = ["MAP_SHARED", "MAP_PRIVATE", "MAP_FIXED", "MAP_NORESERVE", "MAP_ANON"]
+
+[[flags]]
+name = "statfs"
+headers = ["sys/mount.h"]
+names = ["MNT_RDONLY", "MNT_NOEXEC", "MNT_NOSUID", "MNT_NODEV", "MNT_LOCAL"]
+translate = false
+
+[[struct]]
+name = "stat"
+type = "struct stat"
+headers = ["sys/stat.h"]
+
+[[struct]]
+name = "statfs"
+type = "struct statfs"
+headers = ["sys/mount.h"]
+
+[[struct]]
+name = "dirent"
+type = "struct dirent"
+headers = ["dirent.h"]
+
+[[struct]]
+name = "flock"
+type = "struct flock"
+headers = ["fcntl.h"]
+
+[[struct]]
+name = "timeval"
+type = "struct timeval"
+headers = ["sys/time.h"]
+
+[[struct]]
+name = "iovec"
+type = "struct iovec"
+headers = ["sys/uio.h"]
+same_as_host = true
+
+[[struct]]
+name = "pollfd"
+type = "struct pollfd"
+headers = ["poll.h"]
+
+# Forwarders: builtin-typed signatures only, read from the Darwin
+# declaration. errno: Darwin's errno gets any error the call sets.
+[functions]
+headers = ["string.h", "strings.h", "stdlib.h", "unistd.h", "fcntl.h", "sys/stat.h", "sys/uio.h",
+           "sys/file.h", "stdio.h", "wchar.h"]
+pass = ["memcmp", "memcpy", "memmove", "memset", "bzero", "strlen", "strnlen", "strcmp", "strncmp",
+        "strcasecmp", "strncasecmp", "strcpy", "strncpy", "strcat", "strncat", "strlcpy", "strlcat",
+        "strchr", "strrchr", "strstr", "strpbrk", "strspn", "strcspn", "strtok", "strtok_r", "memchr",
+        "wcslen", "wcscmp", "wcscpy", "wcsncpy", "wmemcmp",
+        "atoi", "atol", "atoll", "atof", "abs", "labs", "llabs", "qsort", "bsearch", "getenv",
+        "arc4random", "arc4random_buf", "arc4random_uniform", "free", "exit", "_exit", "_Exit", "abort",
+        "atexit"]
+errno = ["strdup", "strndup", "malloc", "calloc", "valloc", "aligned_alloc",
+         "strtol", "strtoll", "strtoul", "strtoull", "strtof", "strtod", "strtold", "setenv", "unsetenv",
+         "isatty",
+         "close", "read", "write", "pread", "pwrite", "readv", "writev", "dup2", "pipe", "fsync", "flock",
+         "ftruncate", "truncate", "access", "chdir", "getcwd", "mkdir", "rmdir", "unlink", "remove", "rename",
+         "link", "symlink", "readlink", "chmod", "fchmod", "chown", "fchown", "lchown", "mkstemp", "mkdtemp"]

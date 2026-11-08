@@ -1,0 +1,141 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include <gtest/gtest.h>
+
+#include <cerrno>
+#include <cstring>
+
+#include "darwin/errno.h"
+#ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
+#include "probe_image.h"
+#endif
+
+namespace nightcap::darwin {
+namespace {
+
+TEST(DarwinErrno, MapsHostNumbersToDarwin) {
+  EXPECT_EQ(to_darwin_errno(ENOENT), 2);
+  EXPECT_EQ(to_darwin_errno(ERANGE), 34);
+  EXPECT_EQ(to_darwin_errno(EAGAIN), 35);
+  EXPECT_EQ(to_darwin_errno(EDEADLK), 11);
+  EXPECT_EQ(to_darwin_errno(ENOTSUP), 45);
+  EXPECT_EQ(to_darwin_errno(ENOBUFS), 55);
+  EXPECT_EQ(to_darwin_errno(ENOSYS), 78);
+  EXPECT_EQ(to_darwin_errno(EOVERFLOW), 84);
+  EXPECT_EQ(to_darwin_errno(ECANCELED), 89);
+  EXPECT_EQ(to_darwin_errno(EOWNERDEAD), 105);
+  EXPECT_EQ(to_darwin_errno(0), 0);
+  EXPECT_EQ(to_darwin_errno(ECHRNG), 5) << "host-only errors become EIO";
+}
+
+TEST(DarwinErrno, MapsDarwinNumbersToHost) {
+  EXPECT_EQ(to_host_errno(35), EAGAIN);
+  EXPECT_EQ(to_host_errno(11), EDEADLK);
+  EXPECT_EQ(to_host_errno(45), ENOTSUP);
+  EXPECT_EQ(to_host_errno(102), EOPNOTSUPP);
+  EXPECT_EQ(to_host_errno(88), 0) << "EBADMACHO has no host equivalent";
+}
+
+#ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
+
+class LibSystem : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() { linker_ = testing::load_probe("libsystem_probe"); }
+
+  template <typename F>
+  static F probe(const char* name) {
+    return testing::probe<F>(linker_, name);
+  }
+
+  static loader::Linker* linker_;
+};
+
+loader::Linker* LibSystem::linker_ = nullptr;
+
+TEST_F(LibSystem, StrtolSetsDarwinErrno) {
+  EXPECT_EQ(probe<int (*)()>("_probe_strtol_errno")(), 34);
+  EXPECT_EQ(probe<int (*)()>("_probe_errno_kept_on_success")(), 7);
+}
+
+TEST_F(LibSystem, BsdStringFunctions) {
+  const auto strlcpy_probe = probe<long (*)(char*, std::size_t)>("_probe_strlcpy");
+  char small[6] = {};
+  EXPECT_EQ(strlcpy_probe(small, sizeof small), 508);
+  EXPECT_STREQ(small, "night");
+  char large[16] = {};
+  EXPECT_EQ(strlcpy_probe(large, sizeof large), 508);
+  EXPECT_STREQ(large, "nightcap");
+
+  unsigned char filled[20] = {};
+  probe<void (*)(unsigned char*, std::size_t)>("_probe_pattern")(filled, sizeof filled);
+  for (std::size_t i = 0; i < sizeof filled; ++i) EXPECT_EQ(filled[i], i % 16) << i;
+
+  unsigned char bytes[8] = {};
+  const auto memset_s_probe = probe<int (*)(unsigned char*, std::size_t, std::size_t)>("_probe_memset_s");
+  EXPECT_EQ(memset_s_probe(bytes, 4, 8), 84) << "EOVERFLOW, in Darwin numbering";
+  EXPECT_EQ(bytes[3], 0xab);
+  EXPECT_EQ(bytes[4], 0);
+  EXPECT_EQ(memset_s_probe(bytes, 8, 8), 0);
+  EXPECT_EQ(bytes[7], 0xab);
+}
+
+TEST_F(LibSystem, Malloc) { EXPECT_EQ(probe<int (*)()>("_probe_malloc")(), 1); }
+
+TEST_F(LibSystem, StrerrorTakesDarwinNumbers) {
+  const auto message = probe<const char* (*)(int)>("_probe_strerror");
+  EXPECT_STREQ(message(35), std::strerror(EAGAIN));
+  EXPECT_STREQ(message(93), "Attribute not found");
+  EXPECT_STREQ(message(1000), "Unknown error: 1000");
+
+  const auto message_r = probe<int (*)(int, char*, std::size_t)>("_probe_strerror_r");
+  char buffer[64];
+  EXPECT_EQ(message_r(11, buffer, sizeof buffer), 0);
+  EXPECT_STREQ(buffer, std::strerror(EDEADLK));
+  EXPECT_EQ(message_r(1000, buffer, sizeof buffer), 22);
+  EXPECT_STREQ(buffer, "Unknown error: 1000");
+  EXPECT_EQ(message_r(35, buffer, 4), 34) << "ERANGE when truncated";
+}
+
+TEST_F(LibSystem, RuneLocaleMatchesDarwinCtypeBits) {
+  const auto runetype = probe<unsigned (*)(int)>("_probe_runetype");
+  EXPECT_NE(runetype('A') & 0x8000u, 0u) << "upper";
+  EXPECT_EQ(runetype('a') & 0x8000u, 0u);
+  EXPECT_NE(runetype('a') & 0x1000u, 0u) << "lower";
+  EXPECT_NE(runetype('7') & 0x400u, 0u) << "digit";
+  EXPECT_EQ(runetype('7') & 0xffu, 7u) << "digit value";
+  EXPECT_EQ(runetype('f') & 0xffu, 15u) << "hex digit value";
+  EXPECT_NE(runetype(' ') & 0x4000u, 0u) << "space";
+  EXPECT_NE(runetype(' ') & 0x20000u, 0u) << "blank";
+  EXPECT_NE(runetype('!') & 0x2000u, 0u) << "punct";
+  EXPECT_NE(runetype('\n') & 0x200u, 0u) << "control";
+  EXPECT_EQ(runetype('\n') & 0x40000u, 0u) << "not print";
+  EXPECT_EQ(runetype(200), 0u) << "C locale has no characters past ASCII";
+
+  const auto maskrune = probe<int (*)(int, unsigned long)>("_probe_maskrune");
+  EXPECT_EQ(maskrune('Z', 0x8000), 0x8000);
+  EXPECT_EQ(maskrune(0x4e00, 0x100), 0);
+  EXPECT_EQ(probe<int (*)(int)>("_probe_tolower")('Q'), 'q');
+  EXPECT_EQ(probe<int (*)(int)>("_probe_tolower")(0x4e00), 0x4e00);
+}
+
+TEST_F(LibSystem, StackGuardIsRandomized) {
+  EXPECT_NE(probe<unsigned long (*)()>("_probe_guard")(), 0u);
+}
+
+TEST_F(LibSystem, AssertUsesDarwinFormat) {
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  const auto fn = probe<void (*)()>("_probe_assert");
+  EXPECT_DEATH(fn(), "Assertion failed: \\(x > 0\\), function probe_assert, file probe.c, line 12\\.");
+}
+
+TEST_F(LibSystem, StackCheckFailureAborts) {
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  const auto fn = probe<void (*)()>("_probe_stack_chk_fail");
+  EXPECT_DEATH(fn(), "stack buffer overflow");
+}
+
+#endif
+
+}  // namespace
+}  // namespace nightcap::darwin

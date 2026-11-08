@@ -3,7 +3,7 @@
 
 // nightcap-loader-probe: loads a Mach-O executable and its dependencies with
 // every unresolved import stubbed, without running any of its code, and
-// reports what is still missing. It shows what the next host library needs.
+// reports what Nightcap's host libraries still miss.
 
 #include <algorithm>
 #include <chrono>
@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "nightcap/darwin/libsystem.h"
 #include "nightcap/loader/linker.h"
 
 namespace {
@@ -47,6 +48,7 @@ int main(int argc, char** argv) {
   }
 
   nightcap::loader::Linker linker(options);
+  linker.add_host_library(nightcap::darwin::make_libsystem());
   const auto started = std::chrono::steady_clock::now();
   const nightcap::Result<void> loaded = linker.load_executable(executable);
   const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started);

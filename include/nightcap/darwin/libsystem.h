@@ -1,0 +1,24 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#pragma once
+
+#include <string_view>
+
+#include "nightcap/loader/host_library.h"
+
+namespace nightcap::darwin {
+
+inline constexpr std::string_view kLibSystemInstallName = "/usr/lib/libSystem.B.dylib";
+
+// Nightcap's libSystem: what Mach-O code imports from it, with Darwin's ABI.
+// Where Darwin and glibc differ (errno numbers, struct layouts, flag values)
+// the functions translate; elsewhere they are the host's own.
+loader::HostLibrary make_libsystem();
+
+// Gives the calling host thread Darwin's per-thread state: GS points at a
+// TSD block whose slot 0 is pthread_self(). Call it on every thread before
+// it runs Mach-O code; threads from Darwin pthread_create attach themselves.
+void attach_thread();
+
+}

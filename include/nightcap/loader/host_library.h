@@ -33,6 +33,7 @@ class HostLibrary {
   }
 
   std::size_t size() const { return symbols_.size(); }
+  const std::map<std::string, std::uintptr_t, std::less<>>& symbols() const { return symbols_; }
 
  private:
   std::string install_name_;

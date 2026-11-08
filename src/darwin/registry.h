@@ -1,0 +1,28 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#pragma once
+
+#include <string>
+
+#include "nightcap/loader/host_library.h"
+
+namespace nightcap::darwin {
+
+// Names are Mach-O names, with the leading underscore.
+template <typename T>
+void define(loader::HostLibrary& library, std::string name, T* address) {
+  library.define(std::move(name), reinterpret_cast<const void*>(address));
+}
+
+void register_errno(loader::HostLibrary& library);
+void register_string(loader::HostLibrary& library);
+void register_stdlib(loader::HostLibrary& library);
+void register_ctype(loader::HostLibrary& library);
+void register_thread(loader::HostLibrary& library);
+void register_sync(loader::HostLibrary& library);
+void register_math(loader::HostLibrary& library);
+void register_file(loader::HostLibrary& library);
+void register_memory(loader::HostLibrary& library);
+
+}

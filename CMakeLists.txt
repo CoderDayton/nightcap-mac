@@ -24,8 +24,10 @@ include(NightcapCompileOptions)
 
 add_subdirectory(src/macho)
 add_subdirectory(src/loader)
+add_subdirectory(src/darwin)
 add_subdirectory(tools/macho-inspect)
 add_subdirectory(tools/loader-probe)
+add_subdirectory(tools/darwin-tbd)
 
 include(CTest)
 if(BUILD_TESTING)
