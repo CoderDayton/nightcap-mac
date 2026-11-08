@@ -24,5 +24,6 @@ void register_sync(loader::HostLibrary& library);
 void register_math(loader::HostLibrary& library);
 void register_file(loader::HostLibrary& library);
 void register_memory(loader::HostLibrary& library);
+void register_resource(loader::HostLibrary& library);
 
 }

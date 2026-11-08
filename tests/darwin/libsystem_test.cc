@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <gtest/gtest.h>
+#include <sys/resource.h>
 
 #include <cerrno>
 #include <cstring>
@@ -117,6 +118,22 @@ TEST_F(LibSystem, RuneLocaleMatchesDarwinCtypeBits) {
   EXPECT_EQ(maskrune(0x4e00, 0x100), 0);
   EXPECT_EQ(probe<int (*)(int)>("_probe_tolower")('Q'), 'q');
   EXPECT_EQ(probe<int (*)(int)>("_probe_tolower")(0x4e00), 0x4e00);
+}
+
+TEST_F(LibSystem, DerivedForwardersMapDarwinConstants) {
+  // Uptime started long after 1970; an unmapped 8 would read the wall clock.
+  EXPECT_GT(probe<long (*)()>("_probe_uptime_vs_realtime")(), 1'000'000'000);
+  EXPECT_EQ(probe<int (*)()>("_probe_kill_zero")(), 0);
+  EXPECT_GE(probe<long (*)()>("_probe_online_cpus")(), 1);
+  EXPECT_EQ(probe<int (*)()>("_probe_inet6")(), 1);
+}
+
+TEST_F(LibSystem, UnlimitedRlimitIsDarwinInfinity) {
+  rlimit host{};
+  ASSERT_EQ(getrlimit(RLIMIT_AS, &host), 0);
+  if (host.rlim_max != RLIM_INFINITY) GTEST_SKIP() << "RLIMIT_AS has a hard limit here";
+  // Darwin's RLIM_INFINITY; Linux's ~0 would read as -1 there.
+  EXPECT_EQ(probe<unsigned long long (*)()>("_probe_address_space_limit")(), (1ull << 63) - 1);
 }
 
 TEST_F(LibSystem, StackGuardIsRandomized) {

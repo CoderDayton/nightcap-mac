@@ -7,6 +7,7 @@
   darwin_gen.py fetch      clone the pinned headers into ~/.cache/nightcap/apple-oss
   darwin_gen.py generate   write src/darwin/generated/ from spec.toml
   darwin_gen.py check      exit 1 if src/darwin/generated/ is out of date
+  darwin_gen.py imports F  refresh imports.txt from the client's Mach-O files
 
 Apple's headers (APSL-2.0) are read here and never copied into the repo; the
 output holds only numbers, layouts and names. clang parses them as
@@ -26,11 +27,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 OUT = ROOT / "src" / "darwin" / "generated"
+IMPORTS = HERE / "imports.txt"
+sys.path.insert(0, str(HERE))
+import derive
 CACHE = Path(os.environ.get("NIGHTCAP_APPLE_OSS", Path.home() / ".cache" / "nightcap" / "apple-oss"))
 
 REPOS = {
-    "xnu": ("xnu-12377.121.6", ["bsd", "osfmk", "libkern", "EXTERNAL_HEADERS"],
-            ["bsd", "osfmk", "libkern", "EXTERNAL_HEADERS"]),
+    "xnu": ("xnu-12377.121.6", ["bsd", "osfmk", "libkern", "EXTERNAL_HEADERS", "libsyscall"],
+            ["libsyscall/mach", "libsyscall/wrappers/spawn", "libsyscall/wrappers/libproc",
+             "bsd", "osfmk", "libkern", "EXTERNAL_HEADERS"]),
     "Libc": ("Libc-1752.120.2", ["include"], ["include"]),
     "libpthread": ("libpthread-539.100.4", ["include"], ["include/pthread", "include"]),
     "Libinfo": ("Libinfo-600", ["lookup.subproj", "gen.subproj"], ["lookup.subproj", "gen.subproj"]),
@@ -99,6 +104,9 @@ class Clang:
                 path = CACHE / tag / include
                 if repo == "Libc":
                     path = self._install_libc(path)
+                elif include == "include/pthread":
+                    # Apple installs this spawn.h only as <pthread/spawn.h>; xnu's is <spawn.h>.
+                    path = self._install_filtered(path, "pthread-include", {"spawn.h"})
                 self.flags += ["-isystem", str(path)]
         self.flags += ["-isystem", f"{resource}/include", "-include", str(self.shim / "prelude.h")]
 
@@ -112,6 +120,14 @@ class Clang:
                 out.parent.mkdir(parents=True, exist_ok=True)
                 text = path.read_text(errors="replace")
                 out.write_text(re.sub(r"(?ms)^//Begin-Libc$.*?^//End-Libc$\n?", "", text))
+        return target
+
+    def _install_filtered(self, source, name, exclude):
+        target = self.work / name
+        for path in source.iterdir():
+            if path.is_file() and path.name not in exclude:
+                target.mkdir(parents=True, exist_ok=True)
+                (target / path.name).write_bytes(path.read_bytes())
         return target
 
     def _write_shims(self):
@@ -129,7 +145,11 @@ class Clang:
         (self.shim / "prelude.h").write_text("#include <Availability.h>\n" + "".join(
             f"#undef {m}\n#define {m}(...)\n" for m in [
                 "__API_AVAILABLE", "__API_UNAVAILABLE", "__API_DEPRECATED", "__API_DEPRECATED_WITH_REPLACEMENT",
-                "__API_AVAILABLE_BEGIN", "__SPI_AVAILABLE"]) + "#undef __API_AVAILABLE_END\n#define __API_AVAILABLE_END\n")
+                "__API_AVAILABLE_BEGIN", "__SPI_AVAILABLE", "__SPI_DEPRECATED", "__SPI_DEPRECATED_WITH_REPLACEMENT",
+                "API_AVAILABLE", "API_UNAVAILABLE", "API_DEPRECATED", "API_DEPRECATED_WITH_REPLACEMENT",
+                "SPI_AVAILABLE", "SPI_DEPRECATED"]) + "#undef __API_AVAILABLE_END\n#define __API_AVAILABLE_END\n"
+            # dyld.h uses this without defining it; Apple's build supplies it.
+            + "#define DYLD_EXCLAVEKIT_UNAVAILABLE\n")
         # Apple generates these from its version lists. Every alias applies,
         # since the deployment target is newer than any version they name.
         versions, posix = set(), set()
@@ -145,6 +165,12 @@ class Clang:
         (self.shim / "gethostuuid.h").write_text(
             "#include <sys/_types/_uuid_t.h>\n#include <sys/_types/_timespec.h>\n"
             "int gethostuuid(uuid_t, const struct timespec *);\n")
+        (self.shim / "os").mkdir(exist_ok=True)
+        (self.shim / "os" / "availability.h").write_text("#include <Availability.h>\n" + "".join(
+            f"#define {m}(...)\n" for m in [
+                "API_AVAILABLE", "API_UNAVAILABLE", "API_DEPRECATED", "API_DEPRECATED_WITH_REPLACEMENT",
+                "SPI_AVAILABLE", "SPI_DEPRECATED", "API_AVAILABLE_BEGIN", "API_UNAVAILABLE_BEGIN"])
+            + "#define API_AVAILABLE_END\n#define API_UNAVAILABLE_END\n")
         (self.shim / "sys" / "_posix_availability.h").write_text("".join(
             f"#define ___POSIX_C_DEPRECATED_STARTING_{v}\n" for v in sorted(posix)))
 
@@ -161,28 +187,6 @@ class Clang:
                 if node.get("kind") == "TypedefDecl":
                     self.typedefs[key] = node["type"].get("desugaredQualType", name)
         return self.typedefs[key]
-
-    def canonical(self, headers, spelling):
-        """Replaces typedef names with builtin types; struct names stay."""
-        spelling = re.sub(r"\b(_Nonnull|_Nullable_result|_Nullable|_Null_unspecified|__restrict|restrict)\b\s*",
-                          "", spelling)
-        while (start := spelling.find("__attribute__((")) >= 0:
-            depth, end = 0, start + len("__attribute__")
-            for end in range(end, len(spelling)):
-                depth += {"(": 1, ")": -1}.get(spelling[end], 0)
-                if depth == 0:
-                    break
-            spelling = (spelling[:start] + spelling[end + 1:]).replace("  ", " ").strip()
-        spelling = re.sub(r"\(\*\s+\)", "(*)", spelling)
-        for _ in range(8):
-            words = [w for w in re.findall(r"[A-Za-z_]\w*", spelling)
-                     if w not in TYPE_WORDS and w not in ("struct", "union", "enum")]
-            words = [w for w in words if not re.search(rf"\b(struct|union|enum) {w}\b", spelling)]
-            if not words:
-                break
-            for word in dict.fromkeys(words):
-                spelling = re.sub(rf"\b{word}\b", self.resolve_typedef(headers, word), spelling)
-        return spelling
 
     def source(self, headers, body=""):
         path = self.work / f"probe{len(list(self.work.glob('probe*.c')))}.c"
@@ -207,6 +211,17 @@ class Clang:
             node, i = decoder.raw_decode(text, i)
             nodes.append(node)
         return nodes
+
+
+class HostClang(Clang):
+    """clang over the host's own headers, the ones Nightcap compiles against."""
+
+    def __init__(self, work):
+        self.triple = "x86_64-linux-gnu"
+        self.work = Path(work) / "host"
+        self.work.mkdir(parents=True, exist_ok=True)
+        self.typedefs = {}
+        self.flags = [f"--target={self.triple}", "-D_GNU_SOURCE", "-fno-builtin"]
 
 
 def macro_names(clang, headers):
@@ -388,118 +403,27 @@ def parse_layout(text, canonical):
     fail(f"no layout for {canonical}")
 
 
-# wchar_t is a typedef of int in Darwin's C headers and a distinct C++ type
-# here, but 32-bit and signed on both.
-TYPE_WORDS = {"const", "volatile", "unsigned", "signed", "char", "short", "int", "long", "float", "double",
-              "void", "_Bool", "__int128", "restrict", "__restrict", "wchar_t"}
+def write_imports(binaries):
+    """imports.txt: the libSystem symbols the given Mach-O files bind to."""
+    inspect = Path(os.environ.get("NIGHTCAP_MACHO_INSPECT", ROOT / "build/tools/macho-inspect/nightcap-macho-inspect"))
+    symbols = set()
+    for binary in binaries:
+        result = run([str(inspect), "--binds", binary])
+        if result.returncode != 0:
+            fail(f"{inspect} --binds {binary}: {result.stderr.strip()}")
+        for line in result.stdout.splitlines():
+            fields = line.split("\t")
+            if len(fields) > 3 and fields[2] == "/usr/lib/libSystem.B.dylib":
+                symbols.add(fields[3])
+    IMPORTS.write_text("".join(f"{s}\n" for s in sorted(symbols)))
+    print(f"wrote {IMPORTS}: {len(symbols)} symbols")
 
 
-def split_params(text):
-    depth, start, parts = 0, 0, []
-    for i, c in enumerate(text):
-        if c == "(":
-            depth += 1
-        elif c == ")":
-            depth -= 1
-        elif c == "," and depth == 0:
-            parts.append(text[start:i].strip())
-            start = i + 1
-    tail = text[start:].strip()
-    if tail:
-        parts.append(tail)
-    return parts
+def hand_symbols():
+    """Symbols the hand-written sources define; derived forwarders skip them."""
+    text = "".join(p.read_text() for p in sorted((ROOT / "src" / "darwin").glob("*.cc")))
+    return set(re.findall(r'define(?:<[^>]*>)?\(\s*\w+,\s*"([^"]+)"', text))
 
-
-def builtin_only(spelling, same_layout):
-    for record in same_layout:
-        spelling = re.sub(rf"\b{record}\b", "", spelling)
-    words = re.findall(r"[A-Za-z_]\w*", spelling)
-    return all(w in TYPE_WORDS for w in words)
-
-
-def parse_function_type(spelling):
-    """Splits `R (P1, P2)` into R and [P1, P2]."""
-    spelling = spelling.strip()
-    if not spelling.endswith(")"):
-        return None
-    depth = 0
-    for i in range(len(spelling) - 1, -1, -1):
-        depth += {")": 1, "(": -1}.get(spelling[i], 0)
-        if depth == 0:
-            break
-    params = split_params(spelling[i + 1:-1])
-    if params == ["void"]:
-        params = []
-    return spelling[:i].strip(), params
-
-
-def declarator(type_text, name):
-    """Places name inside a C type spelling: `int (*)(int)` -> `int (*name)(int)`."""
-    if "(*)" in type_text:
-        return type_text.replace("(*)", f"(*{name})", 1)
-    return f"{type_text} {name}"
-
-
-def functions(clang, spec, same_layout):
-    headers = spec["headers"]
-    host_names = spec.get("host", {})
-    entries = [(n, "errno") for n in spec.get("errno", [])] + [(n, "pass") for n in spec.get("pass", [])]
-    types, symbols = {}, {}
-    path = clang.source(headers)
-    for name, _ in entries:
-        for node in clang.ast(path, name):
-            # Skip clang's implicit builtin declarations, which spell types canonically.
-            if (node.get("kind") == "FunctionDecl" and node.get("name") == name and "mangledName" in node
-                    and not node.get("isImplicit")):
-                symbols[name] = node["mangledName"]
-                types[name] = node["type"]["qualType"]
-    out = []
-    for name, mode in entries:
-        if name not in types:
-            fail(f"function {name}: not declared by {headers}")
-        parsed = parse_function_type(clang.canonical(headers, types[name]))
-        if parsed is None:
-            fail(f"function {name}: cannot parse {types[name]}")
-        result, params = parsed
-        if "..." in params:
-            fail(f"function {name}: variadic; write it by hand")
-        for t in [result, *params]:
-            if not builtin_only(t.replace("(*)", ""), same_layout):
-                fail(f"function {name}: `{t}` is not a builtin type, so the layout may differ; write it by hand")
-        out.append((name, symbols[name], host_names.get(name, name), mode, result, params))
-    return out
-
-
-def emit_functions(entries, same_layout, pins):
-    lines = [HEADER.format(pins=pins), "", '#include "forward.h"', '#include "abi.h"', "",
-             "namespace nightcap::darwin::generated {", "namespace {", "",
-             "// Forwarders pass these structs through, so the host's must match."]
-    for spelling, (cxx_name, members) in same_layout.items():
-        lines.append(f"static_assert(sizeof({spelling}) == sizeof(abi::{cxx_name}));")
-        lines += [f"static_assert(offsetof({spelling}, {m}) == offsetof(abi::{cxx_name}, {m}));" for m in members]
-    lines.append("")
-    for name, _, host, mode, result, params in entries:
-        args = [f"a{i}" for i in range(len(params))]
-        signature = ", ".join(declarator(p.replace("__restrict", "").replace("restrict", "").strip(), a)
-                              for p, a in zip(params, args))
-        call = f"(::{host})({', '.join(args)})"
-        fn = f"f_{name}"
-        ret = result.replace("__restrict", "").strip()
-        lines.append(f"{declarator(ret, fn)}({signature}) {{")
-        if mode == "errno":
-            lines.append("  errno = 0;")
-            if ret == "void":
-                lines += [f"  {call};", "  store_host_errno();"]
-            else:
-                lines += [f"  auto result = {call};", "  store_host_errno();", f"  return forward<{ret}>(result);"]
-        else:
-            lines.append(f"  {'' if ret == 'void' else f'return forward<{ret}>('}{call}{'' if ret == 'void' else ')'};")
-        lines += ["}", ""]
-    lines += ["}  // namespace", "", "void register_functions(loader::HostLibrary& library) {"]
-    for name, symbol, *_ in entries:
-        lines.append(f'  define(library, "{symbol}", &f_{name});')
-    lines += ["}", "", "}  // namespace nightcap::darwin::generated", ""]
-    return "\n".join(lines)
 
 
 def emit_translate(groups, values, pins, host_headers):
@@ -510,29 +434,37 @@ def emit_translate(groups, values, pins, host_headers):
     for group in groups:
         if not group.get("translate", True):
             continue
-        name, kind, entries = group["name"], group["kind"], values[group["name"]]
-        guard = not group.get("host_always", False)
+        name, kind = group["name"], group["kind"]
+        aliases, keep = group.get("aliases", {}), group.get("keep", [])
+        # (Darwin name, value, host name); aliased entries last, so a host value maps back to its own name first.
+        entries = sorted(((n, v, aliases.get(n, n)) for n, v in values[name]), key=lambda e: e[0] in aliases)
+
+        def case(host, line):
+            return [f"#ifdef {host}", line, "#endif"]
+
         if kind == "enum":
             seen, forward = set(), []
-            for n, v in entries:
+            for n, v, host in entries:
                 if v not in seen:
                     seen.add(v)
-                    forward.append((n, v))
+                    forward.append((v, host))
             lines.append(f"inline int {name}_to_host(int darwin, int fallback) {{")
-            for n, v in forward:
-                lines += ([f"#ifdef {n}"] if guard else []) + [f"  if (darwin == {v}) return {n};"] + (["#endif"] if guard else [])
+            lines += [f"  if (darwin == {v}) return {v};" for v in keep]
+            for v, host in forward:
+                lines += case(host, f"  if (darwin == {v}) return {host};")
             lines += ["  return fallback;", "}", ""]
             lines.append(f"inline int {name}_to_darwin(int host, int fallback) {{")
-            for n, v in entries:
-                lines += ([f"#ifdef {n}"] if guard else []) + [f"  if (host == {n}) return {v};"] + (["#endif"] if guard else [])
+            lines += [f"  if (host == {v}) return {v};" for v in keep]
+            for n, v, host in entries:
+                lines += case(host, f"  if (host == {host}) return {v};")
             lines += ["  return fallback;", "}", ""]
         else:
             for direction, src, dst in (("to_host", "darwin", "host"), ("to_darwin", "host", "darwin")):
                 lines += [f"inline int {name}_{direction}(int {src}) {{", f"  int {dst} = 0;"]
-                for n, v in entries:
-                    test = f"{src} & {v}" if direction == "to_host" else f"({src} & {n}) == {n}"
-                    out = n if direction == "to_host" else str(v)
-                    lines += ([f"#ifdef {n}"] if guard else []) + [f"  if ({test}) {dst} |= {out};"] + (["#endif"] if guard else [])
+                for n, v, host in entries:
+                    test = f"{src} & {v}" if direction == "to_host" else f"({src} & {host}) == {host}"
+                    out = host if direction == "to_host" else str(v)
+                    lines += case(host, f"  if ({test}) {dst} |= {out};")
                 lines += [f"  return {dst};", "}", ""]
     lines += ["}  // namespace nightcap::darwin::generated", ""]
     return "\n".join(lines)
@@ -577,19 +509,68 @@ def generate():
         abi += ["}  // namespace nightcap::darwin::abi", ""]
         files["abi.h"] = "\n".join(abi)
         files["translate.h"] = emit_translate(groups, values, pins, spec["target"]["host_headers"])
-        same_layout = {s["type"]: (s["name"], structs.members[s["name"]])
-                       for s in spec.get("struct", []) if s.get("same_as_host")}
-        entries = functions(clang, spec["functions"], same_layout)
-        files["functions.cc"] = emit_functions(entries, same_layout, pins)
+        files.update(derive_functions(clang, HostClang(work), spec["derive"], groups, values, pins))
     return files
+
+
+def derive_functions(clang, host_clang, spec, groups, values, pins):
+    # Each side compiles all its headers at once, so a header missing on this host fails here.
+    darwin = derive.Side(clang, spec["headers"], fail)
+    host = derive.Side(host_clang, [h for h in spec["headers"] if h not in spec["darwin_only"]], fail)
+    imports = IMPORTS.read_text().split()
+    classifier = derive.Classifier(darwin, host, hand_symbols(), spec)
+    results = [classifier.classify(symbol) for symbol in imports]
+    kinds = {g["name"]: g["kind"] for g in groups}
+    same = {}
+    for r in results:
+        for i, group in list(r.groups.items()):
+            if group not in kinds:
+                fail(f"[derive.params] names unknown group {group}")
+            if group not in same:
+                same[group] = same_constants(host_clang, host.headers, values[group],
+                                             next(g for g in groups if g["name"] == group).get("aliases", {}))
+            if same[group]:
+                del r.groups[i]
+    includes = [f"#include <{h}>" for h in host.headers]
+    header = HEADER.format(pins=pins)
+    return {"functions.cc": derive.emit(results, kinds, host, header, includes),
+            "coverage.txt": derive.report(results, header)}
+
+
+def lost_coverage(old_path, new_text):
+    """Imports provided before that the new coverage.txt leaves to hand code."""
+    if not old_path.exists():
+        return []
+
+    def statuses(text):
+        return dict(line.split("\t")[1::-1][:2] for line in text.splitlines() if line and not line.startswith("#"))
+
+    old, new = statuses(old_path.read_text()), statuses(new_text)
+    return sorted(f"{s}: {old[s]} -> {new.get(s, 'gone')}" for s in old
+                  if old[s] != "needs code" and new.get(s) in (None, "needs code"))
+
+
+def same_constants(host_clang, headers, darwin_values, aliases):
+    """True when the host gives every constant of a group the Darwin value."""
+    names = [aliases.get(n, n) for n, _ in darwin_values]
+    host_values = evaluate(host_clang, headers, names)
+    return all(host_values.get(aliases.get(n, n)) == v for n, v in darwin_values)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["fetch", "generate", "check"])
-    command = parser.parse_args().command
+    parser.add_argument("command", choices=["fetch", "generate", "check", "imports"])
+    parser.add_argument("binaries", nargs="*", help="for imports: the client's Mach-O files")
+    parser.add_argument("--accept-loss", action="store_true", help="generate even if imports lose coverage")
+    args = parser.parse_args()
+    command = args.command
+    if (command == "imports") != bool(args.binaries):
+        parser.error("imports takes the client's Mach-O files; other commands take none")
     if command == "fetch":
         fetch()
+        return
+    if command == "imports":
+        write_imports(args.binaries)
         return
     if command == "check":
         import shutil
@@ -602,6 +583,10 @@ def main():
         if stale:
             sys.exit(f"darwin_gen: out of date: {', '.join(stale)}")
         return
+    lost = lost_coverage(OUT / "coverage.txt", files["coverage.txt"])
+    if lost and not args.accept_loss:
+        sys.exit("darwin_gen: these imports would lose their forwarder (an older host libc?); "
+                 "--accept-loss writes anyway:\n  " + "\n  ".join(lost))
     OUT.mkdir(parents=True, exist_ok=True)
     for name in stale:
         (OUT / name).write_text(files[name])

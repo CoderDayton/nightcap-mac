@@ -8,8 +8,9 @@
 [target]
 triple = "x86_64-apple-macos13"
 # Darwin member names that are macros here get a trailing underscore.
-host_headers = ["dirent.h", "errno.h", "fcntl.h", "poll.h", "signal.h", "sys/mman.h", "sys/stat.h",
-                "sys/statfs.h", "sys/time.h", "sys/xattr.h", "unistd.h"]
+host_headers = ["dirent.h", "errno.h", "fcntl.h", "locale.h", "netdb.h", "poll.h", "signal.h", "sys/file.h",
+                "sys/mman.h", "sys/resource.h", "sys/socket.h", "sys/stat.h", "sys/statfs.h", "sys/time.h",
+                "sys/wait.h", "sys/xattr.h", "time.h", "unistd.h"]
 
 # enum: matched to host constants by name; for two names with one value, the first wins.
 [[enum]]
@@ -127,28 +128,151 @@ headers = ["sys/time.h"]
 name = "iovec"
 type = "struct iovec"
 headers = ["sys/uio.h"]
-same_as_host = true
 
 [[struct]]
 name = "pollfd"
 type = "struct pollfd"
 headers = ["poll.h"]
 
-# Forwarders: builtin-typed signatures only, read from the Darwin
-# declaration. errno: Darwin's errno gets any error the call sets.
-[functions]
-headers = ["string.h", "strings.h", "stdlib.h", "unistd.h", "fcntl.h", "sys/stat.h", "sys/uio.h",
-           "sys/file.h", "stdio.h", "wchar.h"]
-pass = ["memcmp", "memcpy", "memmove", "memset", "bzero", "strlen", "strnlen", "strcmp", "strncmp",
-        "strcasecmp", "strncasecmp", "strcpy", "strncpy", "strcat", "strncat", "strlcpy", "strlcat",
-        "strchr", "strrchr", "strstr", "strpbrk", "strspn", "strcspn", "strtok", "strtok_r", "memchr",
-        "wcslen", "wcscmp", "wcscpy", "wcsncpy", "wmemcmp",
-        "atoi", "atol", "atoll", "atof", "abs", "labs", "llabs", "qsort", "bsearch", "getenv",
-        "arc4random", "arc4random_buf", "arc4random_uniform", "free", "exit", "_exit", "_Exit", "abort",
-        "atexit"]
-errno = ["strdup", "strndup", "malloc", "calloc", "valloc", "aligned_alloc",
-         "strtol", "strtoll", "strtoul", "strtoull", "strtof", "strtod", "strtold", "setenv", "unsetenv",
-         "isatty",
-         "close", "read", "write", "pread", "pwrite", "readv", "writev", "dup2", "pipe", "fsync", "flock",
-         "ftruncate", "truncate", "access", "chdir", "getcwd", "mkdir", "rmdir", "unlink", "remove", "rename",
-         "link", "symlink", "readlink", "chmod", "fchmod", "chown", "fchown", "lchown", "mkstemp", "mkdtemp"]
+# aliases: the host constant a Darwin one maps to when the names differ.
+# keep: values passed through as they are.
+[[enum]]
+name = "clock"
+headers = ["time.h"]
+names = ["CLOCK_REALTIME", "CLOCK_MONOTONIC", "CLOCK_MONOTONIC_RAW", "CLOCK_MONOTONIC_RAW_APPROX",
+         "CLOCK_UPTIME_RAW", "CLOCK_UPTIME_RAW_APPROX", "CLOCK_PROCESS_CPUTIME_ID", "CLOCK_THREAD_CPUTIME_ID"]
+# Darwin's CLOCK_MONOTONIC keeps counting during sleep; CLOCK_UPTIME_RAW does not.
+aliases = { CLOCK_MONOTONIC = "CLOCK_BOOTTIME", CLOCK_MONOTONIC_RAW_APPROX = "CLOCK_MONOTONIC_COARSE",
+            CLOCK_UPTIME_RAW = "CLOCK_MONOTONIC_RAW", CLOCK_UPTIME_RAW_APPROX = "CLOCK_MONOTONIC_COARSE" }
+
+[[flags]]
+name = "access"
+headers = ["unistd.h"]
+names = ["F_OK", "R_OK", "W_OK", "X_OK"]
+
+[[flags]]
+name = "lock"
+headers = ["sys/file.h"]
+names = ["LOCK_SH", "LOCK_EX", "LOCK_NB", "LOCK_UN"]
+
+[[enum]]
+name = "prio"
+headers = ["sys/resource.h"]
+names = ["PRIO_PROCESS", "PRIO_PGRP", "PRIO_USER"]
+
+[[enum]]
+name = "rlimit"
+headers = ["sys/resource.h"]
+names = ["RLIMIT_CPU", "RLIMIT_FSIZE", "RLIMIT_DATA", "RLIMIT_STACK", "RLIMIT_CORE", "RLIMIT_AS",
+         "RLIMIT_RSS", "RLIMIT_MEMLOCK", "RLIMIT_NPROC", "RLIMIT_NOFILE"]
+
+[[enum]]
+name = "rlim"
+headers = ["sys/resource.h"]
+names = ["RLIM_INFINITY"]
+translate = false
+
+[[enum]]
+name = "sysconf"
+headers = ["unistd.h"]
+match = "^_SC_"
+
+[[enum]]
+name = "confstr"
+headers = ["unistd.h"]
+match = "^_CS_"
+
+[[enum]]
+name = "eai"
+headers = ["netdb.h"]
+match = "^EAI_"
+exclude = ["EAI_MAX"]
+
+[[enum]]
+name = "af"
+headers = ["sys/socket.h"]
+match = "^AF_"
+exclude = ["AF_MAX"]
+
+[[enum]]
+name = "sock"
+headers = ["sys/socket.h"]
+names = ["SOCK_STREAM", "SOCK_DGRAM", "SOCK_RAW", "SOCK_RDM", "SOCK_SEQPACKET"]
+
+[[enum]]
+name = "shut"
+headers = ["sys/socket.h"]
+names = ["SHUT_RD", "SHUT_WR", "SHUT_RDWR"]
+
+[[flags]]
+name = "msg"
+headers = ["sys/socket.h"]
+names = ["MSG_OOB", "MSG_PEEK", "MSG_DONTROUTE", "MSG_EOR", "MSG_TRUNC", "MSG_CTRUNC", "MSG_WAITALL",
+         "MSG_DONTWAIT", "MSG_NOSIGNAL"]
+
+# Signal 0 only checks that the process exists.
+[[enum]]
+name = "signal"
+headers = ["signal.h"]
+match = "^SIG[A-Z0-9]+$"
+exclude = ["SIGSTKSZ"]
+keep = [0]
+
+[[enum]]
+name = "locale"
+headers = ["locale.h"]
+names = ["LC_ALL", "LC_COLLATE", "LC_CTYPE", "LC_MONETARY", "LC_NUMERIC", "LC_TIME", "LC_MESSAGES"]
+
+[[flags]]
+name = "wait"
+headers = ["sys/wait.h"]
+names = ["WNOHANG", "WUNTRACED", "WCONTINUED", "WNOWAIT", "WEXITED", "WSTOPPED"]
+
+[derive]
+headers = ["arpa/inet.h", "assert.h", "ctype.h", "dirent.h", "dlfcn.h", "errno.h", "fcntl.h", "glob.h", "grp.h",
+           "ifaddrs.h", "inttypes.h", "langinfo.h", "libgen.h", "libproc.h", "limits.h", "locale.h",
+           "mach-o/dyld.h", "mach/mach_time.h", "malloc/malloc.h", "net/if.h", "netdb.h", "netinet/in.h", "poll.h",
+           "pthread.h", "pwd.h", "sched.h", "semaphore.h", "setjmp.h", "signal.h", "spawn.h", "stdio.h",
+           "stdlib.h", "string.h", "strings.h", "sys/event.h", "sys/file.h", "sys/ioctl.h", "sys/mman.h",
+           "sys/mount.h", "sys/resource.h", "sys/select.h", "sys/socket.h", "sys/stat.h", "sys/statvfs.h",
+           "sys/sysctl.h", "sys/time.h", "sys/times.h", "sys/types.h", "sys/uio.h", "sys/un.h", "sys/utsname.h",
+           "sys/wait.h", "sys/xattr.h", "termios.h", "time.h", "unistd.h", "wchar.h", "wctype.h"]
+# Headers with no host counterpart; any other header must compile on both sides.
+darwin_only = ["libproc.h", "mach-o/dyld.h", "mach/mach_time.h", "malloc/malloc.h", "sys/event.h", "sys/sysctl.h"]
+# Same ABI, different meaning.
+deny = { dlopen = "loads Mach-O images, not host libraries", dlsym = "looks up Mach-O images",
+         dlclose = "unloads Mach-O images", dlerror = "reports Mach-O loading errors",
+         getsockopt = "option numbers depend on the level", setsockopt = "option numbers depend on the level" }
+no_errno = "^(mem(cmp|cpy|move|set|chr)|str(len|nlen|cmp|ncmp|casecmp|ncasecmp|cpy|ncpy|cat|ncat|lcpy|lcat|chr|rchr|str|pbrk|spn|cspn|tok|tok_r)|wcs\\w*|wmem\\w*|bzero|abs|labs|llabs|qsort|bsearch|arc4random\\w*|getenv|free)$"
+# Unmapped integer parameters with these names are refused, not forwarded.
+constant_names = "^(type|which|resource|level|optname|af|sig|signo|signum|flags|category|name|options|how|domain|protocol|clock_id|operation|ecode|cmd|request|op|whence|advice|prot|family)$"
+
+# "function.parameter" = constant group; "" means equal by definition (IANA
+# protocol numbers). Groups equal on both sides need no mapper.
+[derive.params]
+"access.type" = "access"
+"clock_gettime.clock_id" = "clock"
+"confstr.name" = "confstr"
+"flock.operation" = "lock"
+"gai_strerror.ecode" = "eai"
+"getpriority.which" = "prio"
+"setpriority.which" = "prio"
+"getrlimit.resource" = "rlimit"
+"setrlimit.resource" = "rlimit"
+"inet_ntop.af" = "af"
+"inet_pton.af" = "af"
+"kill.sig" = "signal"
+"raise.sig" = "signal"
+"strsignal.sig" = "signal"
+"recv.flags" = "msg"
+"send.flags" = "msg"
+"setlocale.category" = "locale"
+"shutdown.how" = "shut"
+"socket.domain" = "af"
+"socket.type" = "sock"
+"socket.protocol" = ""
+"socketpair.domain" = "af"
+"socketpair.type" = "sock"
+"socketpair.protocol" = ""
+"sysconf.name" = "sysconf"
+"waitpid.options" = "wait"

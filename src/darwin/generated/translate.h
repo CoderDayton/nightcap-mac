@@ -10,17 +10,633 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <locale.h>
+#include <netdb.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #include <sys/xattr.h>
+#include <time.h>
 #include <unistd.h>
 
 // Host constants are named, not numbered; a name the host lacks drops its case.
 namespace nightcap::darwin::generated {
+
+inline int access_to_host(int darwin) {
+  int host = 0;
+#ifdef F_OK
+  if (darwin & 0) host |= F_OK;
+#endif
+#ifdef R_OK
+  if (darwin & 4) host |= R_OK;
+#endif
+#ifdef W_OK
+  if (darwin & 2) host |= W_OK;
+#endif
+#ifdef X_OK
+  if (darwin & 1) host |= X_OK;
+#endif
+  return host;
+}
+
+inline int access_to_darwin(int host) {
+  int darwin = 0;
+#ifdef F_OK
+  if ((host & F_OK) == F_OK) darwin |= 0;
+#endif
+#ifdef R_OK
+  if ((host & R_OK) == R_OK) darwin |= 4;
+#endif
+#ifdef W_OK
+  if ((host & W_OK) == W_OK) darwin |= 2;
+#endif
+#ifdef X_OK
+  if ((host & X_OK) == X_OK) darwin |= 1;
+#endif
+  return darwin;
+}
+
+inline int af_to_host(int darwin, int fallback) {
+#ifdef AF_APPLETALK
+  if (darwin == 16) return AF_APPLETALK;
+#endif
+#ifdef AF_CCITT
+  if (darwin == 10) return AF_CCITT;
+#endif
+#ifdef AF_CHAOS
+  if (darwin == 5) return AF_CHAOS;
+#endif
+#ifdef AF_CNT
+  if (darwin == 21) return AF_CNT;
+#endif
+#ifdef AF_COIP
+  if (darwin == 20) return AF_COIP;
+#endif
+#ifdef AF_DATAKIT
+  if (darwin == 9) return AF_DATAKIT;
+#endif
+#ifdef AF_DECnet
+  if (darwin == 12) return AF_DECnet;
+#endif
+#ifdef AF_DLI
+  if (darwin == 13) return AF_DLI;
+#endif
+#ifdef AF_E164
+  if (darwin == 28) return AF_E164;
+#endif
+#ifdef AF_ECMA
+  if (darwin == 8) return AF_ECMA;
+#endif
+#ifdef AF_HYLINK
+  if (darwin == 15) return AF_HYLINK;
+#endif
+#ifdef AF_IEEE80211
+  if (darwin == 37) return AF_IEEE80211;
+#endif
+#ifdef AF_IMPLINK
+  if (darwin == 3) return AF_IMPLINK;
+#endif
+#ifdef AF_INET
+  if (darwin == 2) return AF_INET;
+#endif
+#ifdef AF_INET6
+  if (darwin == 30) return AF_INET6;
+#endif
+#ifdef AF_IPX
+  if (darwin == 23) return AF_IPX;
+#endif
+#ifdef AF_ISO
+  if (darwin == 7) return AF_ISO;
+#endif
+#ifdef AF_LAT
+  if (darwin == 14) return AF_LAT;
+#endif
+#ifdef AF_LINK
+  if (darwin == 18) return AF_LINK;
+#endif
+#ifdef AF_LOCAL
+  if (darwin == 1) return AF_LOCAL;
+#endif
+#ifdef AF_NATM
+  if (darwin == 31) return AF_NATM;
+#endif
+#ifdef AF_NDRV
+  if (darwin == 27) return AF_NDRV;
+#endif
+#ifdef AF_NETBIOS
+  if (darwin == 33) return AF_NETBIOS;
+#endif
+#ifdef AF_NS
+  if (darwin == 6) return AF_NS;
+#endif
+#ifdef AF_PPP
+  if (darwin == 34) return AF_PPP;
+#endif
+#ifdef AF_PUP
+  if (darwin == 4) return AF_PUP;
+#endif
+#ifdef AF_RESERVED_36
+  if (darwin == 36) return AF_RESERVED_36;
+#endif
+#ifdef AF_ROUTE
+  if (darwin == 17) return AF_ROUTE;
+#endif
+#ifdef AF_SIP
+  if (darwin == 24) return AF_SIP;
+#endif
+#ifdef AF_SNA
+  if (darwin == 11) return AF_SNA;
+#endif
+#ifdef AF_SYSTEM
+  if (darwin == 32) return AF_SYSTEM;
+#endif
+#ifdef AF_UNSPEC
+  if (darwin == 0) return AF_UNSPEC;
+#endif
+#ifdef AF_UTUN
+  if (darwin == 38) return AF_UTUN;
+#endif
+#ifdef AF_VSOCK
+  if (darwin == 40) return AF_VSOCK;
+#endif
+  return fallback;
+}
+
+inline int af_to_darwin(int host, int fallback) {
+#ifdef AF_APPLETALK
+  if (host == AF_APPLETALK) return 16;
+#endif
+#ifdef AF_CCITT
+  if (host == AF_CCITT) return 10;
+#endif
+#ifdef AF_CHAOS
+  if (host == AF_CHAOS) return 5;
+#endif
+#ifdef AF_CNT
+  if (host == AF_CNT) return 21;
+#endif
+#ifdef AF_COIP
+  if (host == AF_COIP) return 20;
+#endif
+#ifdef AF_DATAKIT
+  if (host == AF_DATAKIT) return 9;
+#endif
+#ifdef AF_DECnet
+  if (host == AF_DECnet) return 12;
+#endif
+#ifdef AF_DLI
+  if (host == AF_DLI) return 13;
+#endif
+#ifdef AF_E164
+  if (host == AF_E164) return 28;
+#endif
+#ifdef AF_ECMA
+  if (host == AF_ECMA) return 8;
+#endif
+#ifdef AF_HYLINK
+  if (host == AF_HYLINK) return 15;
+#endif
+#ifdef AF_IEEE80211
+  if (host == AF_IEEE80211) return 37;
+#endif
+#ifdef AF_IMPLINK
+  if (host == AF_IMPLINK) return 3;
+#endif
+#ifdef AF_INET
+  if (host == AF_INET) return 2;
+#endif
+#ifdef AF_INET6
+  if (host == AF_INET6) return 30;
+#endif
+#ifdef AF_IPX
+  if (host == AF_IPX) return 23;
+#endif
+#ifdef AF_ISDN
+  if (host == AF_ISDN) return 28;
+#endif
+#ifdef AF_ISO
+  if (host == AF_ISO) return 7;
+#endif
+#ifdef AF_LAT
+  if (host == AF_LAT) return 14;
+#endif
+#ifdef AF_LINK
+  if (host == AF_LINK) return 18;
+#endif
+#ifdef AF_LOCAL
+  if (host == AF_LOCAL) return 1;
+#endif
+#ifdef AF_NATM
+  if (host == AF_NATM) return 31;
+#endif
+#ifdef AF_NDRV
+  if (host == AF_NDRV) return 27;
+#endif
+#ifdef AF_NETBIOS
+  if (host == AF_NETBIOS) return 33;
+#endif
+#ifdef AF_NS
+  if (host == AF_NS) return 6;
+#endif
+#ifdef AF_OSI
+  if (host == AF_OSI) return 7;
+#endif
+#ifdef AF_PPP
+  if (host == AF_PPP) return 34;
+#endif
+#ifdef AF_PUP
+  if (host == AF_PUP) return 4;
+#endif
+#ifdef AF_RESERVED_36
+  if (host == AF_RESERVED_36) return 36;
+#endif
+#ifdef AF_ROUTE
+  if (host == AF_ROUTE) return 17;
+#endif
+#ifdef AF_SIP
+  if (host == AF_SIP) return 24;
+#endif
+#ifdef AF_SNA
+  if (host == AF_SNA) return 11;
+#endif
+#ifdef AF_SYSTEM
+  if (host == AF_SYSTEM) return 32;
+#endif
+#ifdef AF_UNIX
+  if (host == AF_UNIX) return 1;
+#endif
+#ifdef AF_UNSPEC
+  if (host == AF_UNSPEC) return 0;
+#endif
+#ifdef AF_UTUN
+  if (host == AF_UTUN) return 38;
+#endif
+#ifdef AF_VSOCK
+  if (host == AF_VSOCK) return 40;
+#endif
+  return fallback;
+}
+
+inline int clock_to_host(int darwin, int fallback) {
+#ifdef CLOCK_REALTIME
+  if (darwin == 0) return CLOCK_REALTIME;
+#endif
+#ifdef CLOCK_MONOTONIC_RAW
+  if (darwin == 4) return CLOCK_MONOTONIC_RAW;
+#endif
+#ifdef CLOCK_PROCESS_CPUTIME_ID
+  if (darwin == 12) return CLOCK_PROCESS_CPUTIME_ID;
+#endif
+#ifdef CLOCK_THREAD_CPUTIME_ID
+  if (darwin == 16) return CLOCK_THREAD_CPUTIME_ID;
+#endif
+#ifdef CLOCK_BOOTTIME
+  if (darwin == 6) return CLOCK_BOOTTIME;
+#endif
+#ifdef CLOCK_MONOTONIC_COARSE
+  if (darwin == 5) return CLOCK_MONOTONIC_COARSE;
+#endif
+#ifdef CLOCK_MONOTONIC_RAW
+  if (darwin == 8) return CLOCK_MONOTONIC_RAW;
+#endif
+#ifdef CLOCK_MONOTONIC_COARSE
+  if (darwin == 9) return CLOCK_MONOTONIC_COARSE;
+#endif
+  return fallback;
+}
+
+inline int clock_to_darwin(int host, int fallback) {
+#ifdef CLOCK_REALTIME
+  if (host == CLOCK_REALTIME) return 0;
+#endif
+#ifdef CLOCK_MONOTONIC_RAW
+  if (host == CLOCK_MONOTONIC_RAW) return 4;
+#endif
+#ifdef CLOCK_PROCESS_CPUTIME_ID
+  if (host == CLOCK_PROCESS_CPUTIME_ID) return 12;
+#endif
+#ifdef CLOCK_THREAD_CPUTIME_ID
+  if (host == CLOCK_THREAD_CPUTIME_ID) return 16;
+#endif
+#ifdef CLOCK_BOOTTIME
+  if (host == CLOCK_BOOTTIME) return 6;
+#endif
+#ifdef CLOCK_MONOTONIC_COARSE
+  if (host == CLOCK_MONOTONIC_COARSE) return 5;
+#endif
+#ifdef CLOCK_MONOTONIC_RAW
+  if (host == CLOCK_MONOTONIC_RAW) return 8;
+#endif
+#ifdef CLOCK_MONOTONIC_COARSE
+  if (host == CLOCK_MONOTONIC_COARSE) return 9;
+#endif
+  return fallback;
+}
+
+inline int confstr_to_host(int darwin, int fallback) {
+#ifdef _CS_DARWIN_USER_CACHE_DIR
+  if (darwin == 65538) return _CS_DARWIN_USER_CACHE_DIR;
+#endif
+#ifdef _CS_DARWIN_USER_DIR
+  if (darwin == 65536) return _CS_DARWIN_USER_DIR;
+#endif
+#ifdef _CS_DARWIN_USER_TEMP_DIR
+  if (darwin == 65537) return _CS_DARWIN_USER_TEMP_DIR;
+#endif
+#ifdef _CS_PATH
+  if (darwin == 1) return _CS_PATH;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFF32_CFLAGS
+  if (darwin == 2) return _CS_POSIX_V6_ILP32_OFF32_CFLAGS;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFF32_LDFLAGS
+  if (darwin == 3) return _CS_POSIX_V6_ILP32_OFF32_LDFLAGS;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFF32_LIBS
+  if (darwin == 4) return _CS_POSIX_V6_ILP32_OFF32_LIBS;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFFBIG_CFLAGS
+  if (darwin == 5) return _CS_POSIX_V6_ILP32_OFFBIG_CFLAGS;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFFBIG_LDFLAGS
+  if (darwin == 6) return _CS_POSIX_V6_ILP32_OFFBIG_LDFLAGS;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFFBIG_LIBS
+  if (darwin == 7) return _CS_POSIX_V6_ILP32_OFFBIG_LIBS;
+#endif
+#ifdef _CS_POSIX_V6_LP64_OFF64_CFLAGS
+  if (darwin == 8) return _CS_POSIX_V6_LP64_OFF64_CFLAGS;
+#endif
+#ifdef _CS_POSIX_V6_LP64_OFF64_LDFLAGS
+  if (darwin == 9) return _CS_POSIX_V6_LP64_OFF64_LDFLAGS;
+#endif
+#ifdef _CS_POSIX_V6_LP64_OFF64_LIBS
+  if (darwin == 10) return _CS_POSIX_V6_LP64_OFF64_LIBS;
+#endif
+#ifdef _CS_POSIX_V6_LPBIG_OFFBIG_CFLAGS
+  if (darwin == 11) return _CS_POSIX_V6_LPBIG_OFFBIG_CFLAGS;
+#endif
+#ifdef _CS_POSIX_V6_LPBIG_OFFBIG_LDFLAGS
+  if (darwin == 12) return _CS_POSIX_V6_LPBIG_OFFBIG_LDFLAGS;
+#endif
+#ifdef _CS_POSIX_V6_LPBIG_OFFBIG_LIBS
+  if (darwin == 13) return _CS_POSIX_V6_LPBIG_OFFBIG_LIBS;
+#endif
+#ifdef _CS_POSIX_V6_WIDTH_RESTRICTED_ENVS
+  if (darwin == 14) return _CS_POSIX_V6_WIDTH_RESTRICTED_ENVS;
+#endif
+#ifdef _CS_XBS5_ILP32_OFF32_CFLAGS
+  if (darwin == 20) return _CS_XBS5_ILP32_OFF32_CFLAGS;
+#endif
+#ifdef _CS_XBS5_ILP32_OFF32_LDFLAGS
+  if (darwin == 21) return _CS_XBS5_ILP32_OFF32_LDFLAGS;
+#endif
+#ifdef _CS_XBS5_ILP32_OFF32_LIBS
+  if (darwin == 22) return _CS_XBS5_ILP32_OFF32_LIBS;
+#endif
+#ifdef _CS_XBS5_ILP32_OFF32_LINTFLAGS
+  if (darwin == 23) return _CS_XBS5_ILP32_OFF32_LINTFLAGS;
+#endif
+#ifdef _CS_XBS5_ILP32_OFFBIG_CFLAGS
+  if (darwin == 24) return _CS_XBS5_ILP32_OFFBIG_CFLAGS;
+#endif
+#ifdef _CS_XBS5_ILP32_OFFBIG_LDFLAGS
+  if (darwin == 25) return _CS_XBS5_ILP32_OFFBIG_LDFLAGS;
+#endif
+#ifdef _CS_XBS5_ILP32_OFFBIG_LIBS
+  if (darwin == 26) return _CS_XBS5_ILP32_OFFBIG_LIBS;
+#endif
+#ifdef _CS_XBS5_ILP32_OFFBIG_LINTFLAGS
+  if (darwin == 27) return _CS_XBS5_ILP32_OFFBIG_LINTFLAGS;
+#endif
+#ifdef _CS_XBS5_LP64_OFF64_CFLAGS
+  if (darwin == 28) return _CS_XBS5_LP64_OFF64_CFLAGS;
+#endif
+#ifdef _CS_XBS5_LP64_OFF64_LDFLAGS
+  if (darwin == 29) return _CS_XBS5_LP64_OFF64_LDFLAGS;
+#endif
+#ifdef _CS_XBS5_LP64_OFF64_LIBS
+  if (darwin == 30) return _CS_XBS5_LP64_OFF64_LIBS;
+#endif
+#ifdef _CS_XBS5_LP64_OFF64_LINTFLAGS
+  if (darwin == 31) return _CS_XBS5_LP64_OFF64_LINTFLAGS;
+#endif
+#ifdef _CS_XBS5_LPBIG_OFFBIG_CFLAGS
+  if (darwin == 32) return _CS_XBS5_LPBIG_OFFBIG_CFLAGS;
+#endif
+#ifdef _CS_XBS5_LPBIG_OFFBIG_LDFLAGS
+  if (darwin == 33) return _CS_XBS5_LPBIG_OFFBIG_LDFLAGS;
+#endif
+#ifdef _CS_XBS5_LPBIG_OFFBIG_LIBS
+  if (darwin == 34) return _CS_XBS5_LPBIG_OFFBIG_LIBS;
+#endif
+#ifdef _CS_XBS5_LPBIG_OFFBIG_LINTFLAGS
+  if (darwin == 35) return _CS_XBS5_LPBIG_OFFBIG_LINTFLAGS;
+#endif
+  return fallback;
+}
+
+inline int confstr_to_darwin(int host, int fallback) {
+#ifdef _CS_DARWIN_USER_CACHE_DIR
+  if (host == _CS_DARWIN_USER_CACHE_DIR) return 65538;
+#endif
+#ifdef _CS_DARWIN_USER_DIR
+  if (host == _CS_DARWIN_USER_DIR) return 65536;
+#endif
+#ifdef _CS_DARWIN_USER_TEMP_DIR
+  if (host == _CS_DARWIN_USER_TEMP_DIR) return 65537;
+#endif
+#ifdef _CS_PATH
+  if (host == _CS_PATH) return 1;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFF32_CFLAGS
+  if (host == _CS_POSIX_V6_ILP32_OFF32_CFLAGS) return 2;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFF32_LDFLAGS
+  if (host == _CS_POSIX_V6_ILP32_OFF32_LDFLAGS) return 3;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFF32_LIBS
+  if (host == _CS_POSIX_V6_ILP32_OFF32_LIBS) return 4;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFFBIG_CFLAGS
+  if (host == _CS_POSIX_V6_ILP32_OFFBIG_CFLAGS) return 5;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFFBIG_LDFLAGS
+  if (host == _CS_POSIX_V6_ILP32_OFFBIG_LDFLAGS) return 6;
+#endif
+#ifdef _CS_POSIX_V6_ILP32_OFFBIG_LIBS
+  if (host == _CS_POSIX_V6_ILP32_OFFBIG_LIBS) return 7;
+#endif
+#ifdef _CS_POSIX_V6_LP64_OFF64_CFLAGS
+  if (host == _CS_POSIX_V6_LP64_OFF64_CFLAGS) return 8;
+#endif
+#ifdef _CS_POSIX_V6_LP64_OFF64_LDFLAGS
+  if (host == _CS_POSIX_V6_LP64_OFF64_LDFLAGS) return 9;
+#endif
+#ifdef _CS_POSIX_V6_LP64_OFF64_LIBS
+  if (host == _CS_POSIX_V6_LP64_OFF64_LIBS) return 10;
+#endif
+#ifdef _CS_POSIX_V6_LPBIG_OFFBIG_CFLAGS
+  if (host == _CS_POSIX_V6_LPBIG_OFFBIG_CFLAGS) return 11;
+#endif
+#ifdef _CS_POSIX_V6_LPBIG_OFFBIG_LDFLAGS
+  if (host == _CS_POSIX_V6_LPBIG_OFFBIG_LDFLAGS) return 12;
+#endif
+#ifdef _CS_POSIX_V6_LPBIG_OFFBIG_LIBS
+  if (host == _CS_POSIX_V6_LPBIG_OFFBIG_LIBS) return 13;
+#endif
+#ifdef _CS_POSIX_V6_WIDTH_RESTRICTED_ENVS
+  if (host == _CS_POSIX_V6_WIDTH_RESTRICTED_ENVS) return 14;
+#endif
+#ifdef _CS_XBS5_ILP32_OFF32_CFLAGS
+  if (host == _CS_XBS5_ILP32_OFF32_CFLAGS) return 20;
+#endif
+#ifdef _CS_XBS5_ILP32_OFF32_LDFLAGS
+  if (host == _CS_XBS5_ILP32_OFF32_LDFLAGS) return 21;
+#endif
+#ifdef _CS_XBS5_ILP32_OFF32_LIBS
+  if (host == _CS_XBS5_ILP32_OFF32_LIBS) return 22;
+#endif
+#ifdef _CS_XBS5_ILP32_OFF32_LINTFLAGS
+  if (host == _CS_XBS5_ILP32_OFF32_LINTFLAGS) return 23;
+#endif
+#ifdef _CS_XBS5_ILP32_OFFBIG_CFLAGS
+  if (host == _CS_XBS5_ILP32_OFFBIG_CFLAGS) return 24;
+#endif
+#ifdef _CS_XBS5_ILP32_OFFBIG_LDFLAGS
+  if (host == _CS_XBS5_ILP32_OFFBIG_LDFLAGS) return 25;
+#endif
+#ifdef _CS_XBS5_ILP32_OFFBIG_LIBS
+  if (host == _CS_XBS5_ILP32_OFFBIG_LIBS) return 26;
+#endif
+#ifdef _CS_XBS5_ILP32_OFFBIG_LINTFLAGS
+  if (host == _CS_XBS5_ILP32_OFFBIG_LINTFLAGS) return 27;
+#endif
+#ifdef _CS_XBS5_LP64_OFF64_CFLAGS
+  if (host == _CS_XBS5_LP64_OFF64_CFLAGS) return 28;
+#endif
+#ifdef _CS_XBS5_LP64_OFF64_LDFLAGS
+  if (host == _CS_XBS5_LP64_OFF64_LDFLAGS) return 29;
+#endif
+#ifdef _CS_XBS5_LP64_OFF64_LIBS
+  if (host == _CS_XBS5_LP64_OFF64_LIBS) return 30;
+#endif
+#ifdef _CS_XBS5_LP64_OFF64_LINTFLAGS
+  if (host == _CS_XBS5_LP64_OFF64_LINTFLAGS) return 31;
+#endif
+#ifdef _CS_XBS5_LPBIG_OFFBIG_CFLAGS
+  if (host == _CS_XBS5_LPBIG_OFFBIG_CFLAGS) return 32;
+#endif
+#ifdef _CS_XBS5_LPBIG_OFFBIG_LDFLAGS
+  if (host == _CS_XBS5_LPBIG_OFFBIG_LDFLAGS) return 33;
+#endif
+#ifdef _CS_XBS5_LPBIG_OFFBIG_LIBS
+  if (host == _CS_XBS5_LPBIG_OFFBIG_LIBS) return 34;
+#endif
+#ifdef _CS_XBS5_LPBIG_OFFBIG_LINTFLAGS
+  if (host == _CS_XBS5_LPBIG_OFFBIG_LINTFLAGS) return 35;
+#endif
+  return fallback;
+}
+
+inline int eai_to_host(int darwin, int fallback) {
+#ifdef EAI_ADDRFAMILY
+  if (darwin == 1) return EAI_ADDRFAMILY;
+#endif
+#ifdef EAI_AGAIN
+  if (darwin == 2) return EAI_AGAIN;
+#endif
+#ifdef EAI_BADFLAGS
+  if (darwin == 3) return EAI_BADFLAGS;
+#endif
+#ifdef EAI_BADHINTS
+  if (darwin == 12) return EAI_BADHINTS;
+#endif
+#ifdef EAI_FAIL
+  if (darwin == 4) return EAI_FAIL;
+#endif
+#ifdef EAI_FAMILY
+  if (darwin == 5) return EAI_FAMILY;
+#endif
+#ifdef EAI_MEMORY
+  if (darwin == 6) return EAI_MEMORY;
+#endif
+#ifdef EAI_NODATA
+  if (darwin == 7) return EAI_NODATA;
+#endif
+#ifdef EAI_NONAME
+  if (darwin == 8) return EAI_NONAME;
+#endif
+#ifdef EAI_OVERFLOW
+  if (darwin == 14) return EAI_OVERFLOW;
+#endif
+#ifdef EAI_PROTOCOL
+  if (darwin == 13) return EAI_PROTOCOL;
+#endif
+#ifdef EAI_SERVICE
+  if (darwin == 9) return EAI_SERVICE;
+#endif
+#ifdef EAI_SOCKTYPE
+  if (darwin == 10) return EAI_SOCKTYPE;
+#endif
+#ifdef EAI_SYSTEM
+  if (darwin == 11) return EAI_SYSTEM;
+#endif
+  return fallback;
+}
+
+inline int eai_to_darwin(int host, int fallback) {
+#ifdef EAI_ADDRFAMILY
+  if (host == EAI_ADDRFAMILY) return 1;
+#endif
+#ifdef EAI_AGAIN
+  if (host == EAI_AGAIN) return 2;
+#endif
+#ifdef EAI_BADFLAGS
+  if (host == EAI_BADFLAGS) return 3;
+#endif
+#ifdef EAI_BADHINTS
+  if (host == EAI_BADHINTS) return 12;
+#endif
+#ifdef EAI_FAIL
+  if (host == EAI_FAIL) return 4;
+#endif
+#ifdef EAI_FAMILY
+  if (host == EAI_FAMILY) return 5;
+#endif
+#ifdef EAI_MEMORY
+  if (host == EAI_MEMORY) return 6;
+#endif
+#ifdef EAI_NODATA
+  if (host == EAI_NODATA) return 7;
+#endif
+#ifdef EAI_NONAME
+  if (host == EAI_NONAME) return 8;
+#endif
+#ifdef EAI_OVERFLOW
+  if (host == EAI_OVERFLOW) return 14;
+#endif
+#ifdef EAI_PROTOCOL
+  if (host == EAI_PROTOCOL) return 13;
+#endif
+#ifdef EAI_SERVICE
+  if (host == EAI_SERVICE) return 9;
+#endif
+#ifdef EAI_SOCKTYPE
+  if (host == EAI_SOCKTYPE) return 10;
+#endif
+#ifdef EAI_SYSTEM
+  if (host == EAI_SYSTEM) return 11;
+#endif
+  return fallback;
+}
 
 inline int errno_to_host(int darwin, int fallback) {
 #ifdef E2BIG
@@ -811,6 +1427,90 @@ inline int fcntl_lock_to_darwin(int host, int fallback) {
   return fallback;
 }
 
+inline int locale_to_host(int darwin, int fallback) {
+#ifdef LC_ALL
+  if (darwin == 0) return LC_ALL;
+#endif
+#ifdef LC_COLLATE
+  if (darwin == 1) return LC_COLLATE;
+#endif
+#ifdef LC_CTYPE
+  if (darwin == 2) return LC_CTYPE;
+#endif
+#ifdef LC_MONETARY
+  if (darwin == 3) return LC_MONETARY;
+#endif
+#ifdef LC_NUMERIC
+  if (darwin == 4) return LC_NUMERIC;
+#endif
+#ifdef LC_TIME
+  if (darwin == 5) return LC_TIME;
+#endif
+#ifdef LC_MESSAGES
+  if (darwin == 6) return LC_MESSAGES;
+#endif
+  return fallback;
+}
+
+inline int locale_to_darwin(int host, int fallback) {
+#ifdef LC_ALL
+  if (host == LC_ALL) return 0;
+#endif
+#ifdef LC_COLLATE
+  if (host == LC_COLLATE) return 1;
+#endif
+#ifdef LC_CTYPE
+  if (host == LC_CTYPE) return 2;
+#endif
+#ifdef LC_MONETARY
+  if (host == LC_MONETARY) return 3;
+#endif
+#ifdef LC_NUMERIC
+  if (host == LC_NUMERIC) return 4;
+#endif
+#ifdef LC_TIME
+  if (host == LC_TIME) return 5;
+#endif
+#ifdef LC_MESSAGES
+  if (host == LC_MESSAGES) return 6;
+#endif
+  return fallback;
+}
+
+inline int lock_to_host(int darwin) {
+  int host = 0;
+#ifdef LOCK_SH
+  if (darwin & 1) host |= LOCK_SH;
+#endif
+#ifdef LOCK_EX
+  if (darwin & 2) host |= LOCK_EX;
+#endif
+#ifdef LOCK_NB
+  if (darwin & 4) host |= LOCK_NB;
+#endif
+#ifdef LOCK_UN
+  if (darwin & 8) host |= LOCK_UN;
+#endif
+  return host;
+}
+
+inline int lock_to_darwin(int host) {
+  int darwin = 0;
+#ifdef LOCK_SH
+  if ((host & LOCK_SH) == LOCK_SH) darwin |= 1;
+#endif
+#ifdef LOCK_EX
+  if ((host & LOCK_EX) == LOCK_EX) darwin |= 2;
+#endif
+#ifdef LOCK_NB
+  if ((host & LOCK_NB) == LOCK_NB) darwin |= 4;
+#endif
+#ifdef LOCK_UN
+  if ((host & LOCK_UN) == LOCK_UN) darwin |= 8;
+#endif
+  return darwin;
+}
+
 inline int mmap_to_host(int darwin) {
   int host = 0;
 #ifdef MAP_SHARED
@@ -847,6 +1547,70 @@ inline int mmap_to_darwin(int host) {
 #endif
 #ifdef MAP_ANON
   if ((host & MAP_ANON) == MAP_ANON) darwin |= 4096;
+#endif
+  return darwin;
+}
+
+inline int msg_to_host(int darwin) {
+  int host = 0;
+#ifdef MSG_OOB
+  if (darwin & 1) host |= MSG_OOB;
+#endif
+#ifdef MSG_PEEK
+  if (darwin & 2) host |= MSG_PEEK;
+#endif
+#ifdef MSG_DONTROUTE
+  if (darwin & 4) host |= MSG_DONTROUTE;
+#endif
+#ifdef MSG_EOR
+  if (darwin & 8) host |= MSG_EOR;
+#endif
+#ifdef MSG_TRUNC
+  if (darwin & 16) host |= MSG_TRUNC;
+#endif
+#ifdef MSG_CTRUNC
+  if (darwin & 32) host |= MSG_CTRUNC;
+#endif
+#ifdef MSG_WAITALL
+  if (darwin & 64) host |= MSG_WAITALL;
+#endif
+#ifdef MSG_DONTWAIT
+  if (darwin & 128) host |= MSG_DONTWAIT;
+#endif
+#ifdef MSG_NOSIGNAL
+  if (darwin & 524288) host |= MSG_NOSIGNAL;
+#endif
+  return host;
+}
+
+inline int msg_to_darwin(int host) {
+  int darwin = 0;
+#ifdef MSG_OOB
+  if ((host & MSG_OOB) == MSG_OOB) darwin |= 1;
+#endif
+#ifdef MSG_PEEK
+  if ((host & MSG_PEEK) == MSG_PEEK) darwin |= 2;
+#endif
+#ifdef MSG_DONTROUTE
+  if ((host & MSG_DONTROUTE) == MSG_DONTROUTE) darwin |= 4;
+#endif
+#ifdef MSG_EOR
+  if ((host & MSG_EOR) == MSG_EOR) darwin |= 8;
+#endif
+#ifdef MSG_TRUNC
+  if ((host & MSG_TRUNC) == MSG_TRUNC) darwin |= 16;
+#endif
+#ifdef MSG_CTRUNC
+  if ((host & MSG_CTRUNC) == MSG_CTRUNC) darwin |= 32;
+#endif
+#ifdef MSG_WAITALL
+  if ((host & MSG_WAITALL) == MSG_WAITALL) darwin |= 64;
+#endif
+#ifdef MSG_DONTWAIT
+  if ((host & MSG_DONTWAIT) == MSG_DONTWAIT) darwin |= 128;
+#endif
+#ifdef MSG_NOSIGNAL
+  if ((host & MSG_NOSIGNAL) == MSG_NOSIGNAL) darwin |= 524288;
 #endif
   return darwin;
 }
@@ -1201,6 +1965,97 @@ inline int poll_to_darwin(int host) {
   return darwin;
 }
 
+inline int prio_to_host(int darwin, int fallback) {
+#ifdef PRIO_PROCESS
+  if (darwin == 0) return PRIO_PROCESS;
+#endif
+#ifdef PRIO_PGRP
+  if (darwin == 1) return PRIO_PGRP;
+#endif
+#ifdef PRIO_USER
+  if (darwin == 2) return PRIO_USER;
+#endif
+  return fallback;
+}
+
+inline int prio_to_darwin(int host, int fallback) {
+#ifdef PRIO_PROCESS
+  if (host == PRIO_PROCESS) return 0;
+#endif
+#ifdef PRIO_PGRP
+  if (host == PRIO_PGRP) return 1;
+#endif
+#ifdef PRIO_USER
+  if (host == PRIO_USER) return 2;
+#endif
+  return fallback;
+}
+
+inline int rlimit_to_host(int darwin, int fallback) {
+#ifdef RLIMIT_CPU
+  if (darwin == 0) return RLIMIT_CPU;
+#endif
+#ifdef RLIMIT_FSIZE
+  if (darwin == 1) return RLIMIT_FSIZE;
+#endif
+#ifdef RLIMIT_DATA
+  if (darwin == 2) return RLIMIT_DATA;
+#endif
+#ifdef RLIMIT_STACK
+  if (darwin == 3) return RLIMIT_STACK;
+#endif
+#ifdef RLIMIT_CORE
+  if (darwin == 4) return RLIMIT_CORE;
+#endif
+#ifdef RLIMIT_AS
+  if (darwin == 5) return RLIMIT_AS;
+#endif
+#ifdef RLIMIT_MEMLOCK
+  if (darwin == 6) return RLIMIT_MEMLOCK;
+#endif
+#ifdef RLIMIT_NPROC
+  if (darwin == 7) return RLIMIT_NPROC;
+#endif
+#ifdef RLIMIT_NOFILE
+  if (darwin == 8) return RLIMIT_NOFILE;
+#endif
+  return fallback;
+}
+
+inline int rlimit_to_darwin(int host, int fallback) {
+#ifdef RLIMIT_CPU
+  if (host == RLIMIT_CPU) return 0;
+#endif
+#ifdef RLIMIT_FSIZE
+  if (host == RLIMIT_FSIZE) return 1;
+#endif
+#ifdef RLIMIT_DATA
+  if (host == RLIMIT_DATA) return 2;
+#endif
+#ifdef RLIMIT_STACK
+  if (host == RLIMIT_STACK) return 3;
+#endif
+#ifdef RLIMIT_CORE
+  if (host == RLIMIT_CORE) return 4;
+#endif
+#ifdef RLIMIT_AS
+  if (host == RLIMIT_AS) return 5;
+#endif
+#ifdef RLIMIT_RSS
+  if (host == RLIMIT_RSS) return 5;
+#endif
+#ifdef RLIMIT_MEMLOCK
+  if (host == RLIMIT_MEMLOCK) return 6;
+#endif
+#ifdef RLIMIT_NPROC
+  if (host == RLIMIT_NPROC) return 7;
+#endif
+#ifdef RLIMIT_NOFILE
+  if (host == RLIMIT_NOFILE) return 8;
+#endif
+  return fallback;
+}
+
 inline int seek_to_host(int darwin, int fallback) {
 #ifdef SEEK_SET
   if (darwin == 0) return SEEK_SET;
@@ -1237,6 +2092,1094 @@ inline int seek_to_darwin(int host, int fallback) {
   if (host == SEEK_DATA) return 4;
 #endif
   return fallback;
+}
+
+inline int shut_to_host(int darwin, int fallback) {
+#ifdef SHUT_RD
+  if (darwin == 0) return SHUT_RD;
+#endif
+#ifdef SHUT_WR
+  if (darwin == 1) return SHUT_WR;
+#endif
+#ifdef SHUT_RDWR
+  if (darwin == 2) return SHUT_RDWR;
+#endif
+  return fallback;
+}
+
+inline int shut_to_darwin(int host, int fallback) {
+#ifdef SHUT_RD
+  if (host == SHUT_RD) return 0;
+#endif
+#ifdef SHUT_WR
+  if (host == SHUT_WR) return 1;
+#endif
+#ifdef SHUT_RDWR
+  if (host == SHUT_RDWR) return 2;
+#endif
+  return fallback;
+}
+
+inline int signal_to_host(int darwin, int fallback) {
+  if (darwin == 0) return 0;
+#ifdef SIGABRT
+  if (darwin == 6) return SIGABRT;
+#endif
+#ifdef SIGALRM
+  if (darwin == 14) return SIGALRM;
+#endif
+#ifdef SIGBUS
+  if (darwin == 10) return SIGBUS;
+#endif
+#ifdef SIGCHLD
+  if (darwin == 20) return SIGCHLD;
+#endif
+#ifdef SIGCONT
+  if (darwin == 19) return SIGCONT;
+#endif
+#ifdef SIGEMT
+  if (darwin == 7) return SIGEMT;
+#endif
+#ifdef SIGFPE
+  if (darwin == 8) return SIGFPE;
+#endif
+#ifdef SIGHUP
+  if (darwin == 1) return SIGHUP;
+#endif
+#ifdef SIGILL
+  if (darwin == 4) return SIGILL;
+#endif
+#ifdef SIGINFO
+  if (darwin == 29) return SIGINFO;
+#endif
+#ifdef SIGINT
+  if (darwin == 2) return SIGINT;
+#endif
+#ifdef SIGIO
+  if (darwin == 23) return SIGIO;
+#endif
+#ifdef SIGKILL
+  if (darwin == 9) return SIGKILL;
+#endif
+#ifdef SIGPIPE
+  if (darwin == 13) return SIGPIPE;
+#endif
+#ifdef SIGPROF
+  if (darwin == 27) return SIGPROF;
+#endif
+#ifdef SIGQUIT
+  if (darwin == 3) return SIGQUIT;
+#endif
+#ifdef SIGSEGV
+  if (darwin == 11) return SIGSEGV;
+#endif
+#ifdef SIGSTOP
+  if (darwin == 17) return SIGSTOP;
+#endif
+#ifdef SIGSYS
+  if (darwin == 12) return SIGSYS;
+#endif
+#ifdef SIGTERM
+  if (darwin == 15) return SIGTERM;
+#endif
+#ifdef SIGTRAP
+  if (darwin == 5) return SIGTRAP;
+#endif
+#ifdef SIGTSTP
+  if (darwin == 18) return SIGTSTP;
+#endif
+#ifdef SIGTTIN
+  if (darwin == 21) return SIGTTIN;
+#endif
+#ifdef SIGTTOU
+  if (darwin == 22) return SIGTTOU;
+#endif
+#ifdef SIGURG
+  if (darwin == 16) return SIGURG;
+#endif
+#ifdef SIGUSR1
+  if (darwin == 30) return SIGUSR1;
+#endif
+#ifdef SIGUSR2
+  if (darwin == 31) return SIGUSR2;
+#endif
+#ifdef SIGVTALRM
+  if (darwin == 26) return SIGVTALRM;
+#endif
+#ifdef SIGWINCH
+  if (darwin == 28) return SIGWINCH;
+#endif
+#ifdef SIGXCPU
+  if (darwin == 24) return SIGXCPU;
+#endif
+#ifdef SIGXFSZ
+  if (darwin == 25) return SIGXFSZ;
+#endif
+  return fallback;
+}
+
+inline int signal_to_darwin(int host, int fallback) {
+  if (host == 0) return 0;
+#ifdef SIGABRT
+  if (host == SIGABRT) return 6;
+#endif
+#ifdef SIGALRM
+  if (host == SIGALRM) return 14;
+#endif
+#ifdef SIGBUS
+  if (host == SIGBUS) return 10;
+#endif
+#ifdef SIGCHLD
+  if (host == SIGCHLD) return 20;
+#endif
+#ifdef SIGCONT
+  if (host == SIGCONT) return 19;
+#endif
+#ifdef SIGEMT
+  if (host == SIGEMT) return 7;
+#endif
+#ifdef SIGFPE
+  if (host == SIGFPE) return 8;
+#endif
+#ifdef SIGHUP
+  if (host == SIGHUP) return 1;
+#endif
+#ifdef SIGILL
+  if (host == SIGILL) return 4;
+#endif
+#ifdef SIGINFO
+  if (host == SIGINFO) return 29;
+#endif
+#ifdef SIGINT
+  if (host == SIGINT) return 2;
+#endif
+#ifdef SIGIO
+  if (host == SIGIO) return 23;
+#endif
+#ifdef SIGIOT
+  if (host == SIGIOT) return 6;
+#endif
+#ifdef SIGKILL
+  if (host == SIGKILL) return 9;
+#endif
+#ifdef SIGPIPE
+  if (host == SIGPIPE) return 13;
+#endif
+#ifdef SIGPROF
+  if (host == SIGPROF) return 27;
+#endif
+#ifdef SIGQUIT
+  if (host == SIGQUIT) return 3;
+#endif
+#ifdef SIGSEGV
+  if (host == SIGSEGV) return 11;
+#endif
+#ifdef SIGSTOP
+  if (host == SIGSTOP) return 17;
+#endif
+#ifdef SIGSYS
+  if (host == SIGSYS) return 12;
+#endif
+#ifdef SIGTERM
+  if (host == SIGTERM) return 15;
+#endif
+#ifdef SIGTRAP
+  if (host == SIGTRAP) return 5;
+#endif
+#ifdef SIGTSTP
+  if (host == SIGTSTP) return 18;
+#endif
+#ifdef SIGTTIN
+  if (host == SIGTTIN) return 21;
+#endif
+#ifdef SIGTTOU
+  if (host == SIGTTOU) return 22;
+#endif
+#ifdef SIGURG
+  if (host == SIGURG) return 16;
+#endif
+#ifdef SIGUSR1
+  if (host == SIGUSR1) return 30;
+#endif
+#ifdef SIGUSR2
+  if (host == SIGUSR2) return 31;
+#endif
+#ifdef SIGVTALRM
+  if (host == SIGVTALRM) return 26;
+#endif
+#ifdef SIGWINCH
+  if (host == SIGWINCH) return 28;
+#endif
+#ifdef SIGXCPU
+  if (host == SIGXCPU) return 24;
+#endif
+#ifdef SIGXFSZ
+  if (host == SIGXFSZ) return 25;
+#endif
+  return fallback;
+}
+
+inline int sock_to_host(int darwin, int fallback) {
+#ifdef SOCK_STREAM
+  if (darwin == 1) return SOCK_STREAM;
+#endif
+#ifdef SOCK_DGRAM
+  if (darwin == 2) return SOCK_DGRAM;
+#endif
+#ifdef SOCK_RAW
+  if (darwin == 3) return SOCK_RAW;
+#endif
+#ifdef SOCK_RDM
+  if (darwin == 4) return SOCK_RDM;
+#endif
+#ifdef SOCK_SEQPACKET
+  if (darwin == 5) return SOCK_SEQPACKET;
+#endif
+  return fallback;
+}
+
+inline int sock_to_darwin(int host, int fallback) {
+#ifdef SOCK_STREAM
+  if (host == SOCK_STREAM) return 1;
+#endif
+#ifdef SOCK_DGRAM
+  if (host == SOCK_DGRAM) return 2;
+#endif
+#ifdef SOCK_RAW
+  if (host == SOCK_RAW) return 3;
+#endif
+#ifdef SOCK_RDM
+  if (host == SOCK_RDM) return 4;
+#endif
+#ifdef SOCK_SEQPACKET
+  if (host == SOCK_SEQPACKET) return 5;
+#endif
+  return fallback;
+}
+
+inline int sysconf_to_host(int darwin, int fallback) {
+#ifdef _SC_2_CHAR_TERM
+  if (darwin == 20) return _SC_2_CHAR_TERM;
+#endif
+#ifdef _SC_2_C_BIND
+  if (darwin == 18) return _SC_2_C_BIND;
+#endif
+#ifdef _SC_2_C_DEV
+  if (darwin == 19) return _SC_2_C_DEV;
+#endif
+#ifdef _SC_2_FORT_DEV
+  if (darwin == 21) return _SC_2_FORT_DEV;
+#endif
+#ifdef _SC_2_FORT_RUN
+  if (darwin == 22) return _SC_2_FORT_RUN;
+#endif
+#ifdef _SC_2_LOCALEDEF
+  if (darwin == 23) return _SC_2_LOCALEDEF;
+#endif
+#ifdef _SC_2_PBS
+  if (darwin == 59) return _SC_2_PBS;
+#endif
+#ifdef _SC_2_PBS_ACCOUNTING
+  if (darwin == 60) return _SC_2_PBS_ACCOUNTING;
+#endif
+#ifdef _SC_2_PBS_CHECKPOINT
+  if (darwin == 61) return _SC_2_PBS_CHECKPOINT;
+#endif
+#ifdef _SC_2_PBS_LOCATE
+  if (darwin == 62) return _SC_2_PBS_LOCATE;
+#endif
+#ifdef _SC_2_PBS_MESSAGE
+  if (darwin == 63) return _SC_2_PBS_MESSAGE;
+#endif
+#ifdef _SC_2_PBS_TRACK
+  if (darwin == 64) return _SC_2_PBS_TRACK;
+#endif
+#ifdef _SC_2_SW_DEV
+  if (darwin == 24) return _SC_2_SW_DEV;
+#endif
+#ifdef _SC_2_UPE
+  if (darwin == 25) return _SC_2_UPE;
+#endif
+#ifdef _SC_2_VERSION
+  if (darwin == 17) return _SC_2_VERSION;
+#endif
+#ifdef _SC_ADVISORY_INFO
+  if (darwin == 65) return _SC_ADVISORY_INFO;
+#endif
+#ifdef _SC_AIO_LISTIO_MAX
+  if (darwin == 42) return _SC_AIO_LISTIO_MAX;
+#endif
+#ifdef _SC_AIO_MAX
+  if (darwin == 43) return _SC_AIO_MAX;
+#endif
+#ifdef _SC_AIO_PRIO_DELTA_MAX
+  if (darwin == 44) return _SC_AIO_PRIO_DELTA_MAX;
+#endif
+#ifdef _SC_ARG_MAX
+  if (darwin == 1) return _SC_ARG_MAX;
+#endif
+#ifdef _SC_ASYNCHRONOUS_IO
+  if (darwin == 28) return _SC_ASYNCHRONOUS_IO;
+#endif
+#ifdef _SC_ATEXIT_MAX
+  if (darwin == 107) return _SC_ATEXIT_MAX;
+#endif
+#ifdef _SC_BARRIERS
+  if (darwin == 66) return _SC_BARRIERS;
+#endif
+#ifdef _SC_BC_BASE_MAX
+  if (darwin == 9) return _SC_BC_BASE_MAX;
+#endif
+#ifdef _SC_BC_DIM_MAX
+  if (darwin == 10) return _SC_BC_DIM_MAX;
+#endif
+#ifdef _SC_BC_SCALE_MAX
+  if (darwin == 11) return _SC_BC_SCALE_MAX;
+#endif
+#ifdef _SC_BC_STRING_MAX
+  if (darwin == 12) return _SC_BC_STRING_MAX;
+#endif
+#ifdef _SC_CHILD_MAX
+  if (darwin == 2) return _SC_CHILD_MAX;
+#endif
+#ifdef _SC_CLK_TCK
+  if (darwin == 3) return _SC_CLK_TCK;
+#endif
+#ifdef _SC_CLOCK_SELECTION
+  if (darwin == 67) return _SC_CLOCK_SELECTION;
+#endif
+#ifdef _SC_COLL_WEIGHTS_MAX
+  if (darwin == 13) return _SC_COLL_WEIGHTS_MAX;
+#endif
+#ifdef _SC_CPUTIME
+  if (darwin == 68) return _SC_CPUTIME;
+#endif
+#ifdef _SC_DELAYTIMER_MAX
+  if (darwin == 45) return _SC_DELAYTIMER_MAX;
+#endif
+#ifdef _SC_EXPR_NEST_MAX
+  if (darwin == 14) return _SC_EXPR_NEST_MAX;
+#endif
+#ifdef _SC_FILE_LOCKING
+  if (darwin == 69) return _SC_FILE_LOCKING;
+#endif
+#ifdef _SC_FSYNC
+  if (darwin == 38) return _SC_FSYNC;
+#endif
+#ifdef _SC_GETGR_R_SIZE_MAX
+  if (darwin == 70) return _SC_GETGR_R_SIZE_MAX;
+#endif
+#ifdef _SC_GETPW_R_SIZE_MAX
+  if (darwin == 71) return _SC_GETPW_R_SIZE_MAX;
+#endif
+#ifdef _SC_HOST_NAME_MAX
+  if (darwin == 72) return _SC_HOST_NAME_MAX;
+#endif
+#ifdef _SC_IOV_MAX
+  if (darwin == 56) return _SC_IOV_MAX;
+#endif
+#ifdef _SC_IPV6
+  if (darwin == 118) return _SC_IPV6;
+#endif
+#ifdef _SC_JOB_CONTROL
+  if (darwin == 6) return _SC_JOB_CONTROL;
+#endif
+#ifdef _SC_LINE_MAX
+  if (darwin == 15) return _SC_LINE_MAX;
+#endif
+#ifdef _SC_LOGIN_NAME_MAX
+  if (darwin == 73) return _SC_LOGIN_NAME_MAX;
+#endif
+#ifdef _SC_MAPPED_FILES
+  if (darwin == 47) return _SC_MAPPED_FILES;
+#endif
+#ifdef _SC_MEMLOCK
+  if (darwin == 30) return _SC_MEMLOCK;
+#endif
+#ifdef _SC_MEMLOCK_RANGE
+  if (darwin == 31) return _SC_MEMLOCK_RANGE;
+#endif
+#ifdef _SC_MEMORY_PROTECTION
+  if (darwin == 32) return _SC_MEMORY_PROTECTION;
+#endif
+#ifdef _SC_MESSAGE_PASSING
+  if (darwin == 33) return _SC_MESSAGE_PASSING;
+#endif
+#ifdef _SC_MONOTONIC_CLOCK
+  if (darwin == 74) return _SC_MONOTONIC_CLOCK;
+#endif
+#ifdef _SC_MQ_OPEN_MAX
+  if (darwin == 46) return _SC_MQ_OPEN_MAX;
+#endif
+#ifdef _SC_MQ_PRIO_MAX
+  if (darwin == 75) return _SC_MQ_PRIO_MAX;
+#endif
+#ifdef _SC_NGROUPS_MAX
+  if (darwin == 4) return _SC_NGROUPS_MAX;
+#endif
+#ifdef _SC_NPROCESSORS_CONF
+  if (darwin == 57) return _SC_NPROCESSORS_CONF;
+#endif
+#ifdef _SC_NPROCESSORS_ONLN
+  if (darwin == 58) return _SC_NPROCESSORS_ONLN;
+#endif
+#ifdef _SC_OPEN_MAX
+  if (darwin == 5) return _SC_OPEN_MAX;
+#endif
+#ifdef _SC_PAGESIZE
+  if (darwin == 29) return _SC_PAGESIZE;
+#endif
+#ifdef _SC_PASS_MAX
+  if (darwin == 131) return _SC_PASS_MAX;
+#endif
+#ifdef _SC_PHYS_PAGES
+  if (darwin == 200) return _SC_PHYS_PAGES;
+#endif
+#ifdef _SC_PRIORITIZED_IO
+  if (darwin == 34) return _SC_PRIORITIZED_IO;
+#endif
+#ifdef _SC_PRIORITY_SCHEDULING
+  if (darwin == 35) return _SC_PRIORITY_SCHEDULING;
+#endif
+#ifdef _SC_RAW_SOCKETS
+  if (darwin == 119) return _SC_RAW_SOCKETS;
+#endif
+#ifdef _SC_READER_WRITER_LOCKS
+  if (darwin == 76) return _SC_READER_WRITER_LOCKS;
+#endif
+#ifdef _SC_REALTIME_SIGNALS
+  if (darwin == 36) return _SC_REALTIME_SIGNALS;
+#endif
+#ifdef _SC_REGEXP
+  if (darwin == 77) return _SC_REGEXP;
+#endif
+#ifdef _SC_RE_DUP_MAX
+  if (darwin == 16) return _SC_RE_DUP_MAX;
+#endif
+#ifdef _SC_RTSIG_MAX
+  if (darwin == 48) return _SC_RTSIG_MAX;
+#endif
+#ifdef _SC_SAVED_IDS
+  if (darwin == 7) return _SC_SAVED_IDS;
+#endif
+#ifdef _SC_SEMAPHORES
+  if (darwin == 37) return _SC_SEMAPHORES;
+#endif
+#ifdef _SC_SEM_NSEMS_MAX
+  if (darwin == 49) return _SC_SEM_NSEMS_MAX;
+#endif
+#ifdef _SC_SEM_VALUE_MAX
+  if (darwin == 50) return _SC_SEM_VALUE_MAX;
+#endif
+#ifdef _SC_SHARED_MEMORY_OBJECTS
+  if (darwin == 39) return _SC_SHARED_MEMORY_OBJECTS;
+#endif
+#ifdef _SC_SHELL
+  if (darwin == 78) return _SC_SHELL;
+#endif
+#ifdef _SC_SIGQUEUE_MAX
+  if (darwin == 51) return _SC_SIGQUEUE_MAX;
+#endif
+#ifdef _SC_SPAWN
+  if (darwin == 79) return _SC_SPAWN;
+#endif
+#ifdef _SC_SPIN_LOCKS
+  if (darwin == 80) return _SC_SPIN_LOCKS;
+#endif
+#ifdef _SC_SPORADIC_SERVER
+  if (darwin == 81) return _SC_SPORADIC_SERVER;
+#endif
+#ifdef _SC_SS_REPL_MAX
+  if (darwin == 126) return _SC_SS_REPL_MAX;
+#endif
+#ifdef _SC_STREAM_MAX
+  if (darwin == 26) return _SC_STREAM_MAX;
+#endif
+#ifdef _SC_SYMLOOP_MAX
+  if (darwin == 120) return _SC_SYMLOOP_MAX;
+#endif
+#ifdef _SC_SYNCHRONIZED_IO
+  if (darwin == 40) return _SC_SYNCHRONIZED_IO;
+#endif
+#ifdef _SC_THREADS
+  if (darwin == 96) return _SC_THREADS;
+#endif
+#ifdef _SC_THREAD_ATTR_STACKADDR
+  if (darwin == 82) return _SC_THREAD_ATTR_STACKADDR;
+#endif
+#ifdef _SC_THREAD_ATTR_STACKSIZE
+  if (darwin == 83) return _SC_THREAD_ATTR_STACKSIZE;
+#endif
+#ifdef _SC_THREAD_CPUTIME
+  if (darwin == 84) return _SC_THREAD_CPUTIME;
+#endif
+#ifdef _SC_THREAD_DESTRUCTOR_ITERATIONS
+  if (darwin == 85) return _SC_THREAD_DESTRUCTOR_ITERATIONS;
+#endif
+#ifdef _SC_THREAD_KEYS_MAX
+  if (darwin == 86) return _SC_THREAD_KEYS_MAX;
+#endif
+#ifdef _SC_THREAD_PRIORITY_SCHEDULING
+  if (darwin == 89) return _SC_THREAD_PRIORITY_SCHEDULING;
+#endif
+#ifdef _SC_THREAD_PRIO_INHERIT
+  if (darwin == 87) return _SC_THREAD_PRIO_INHERIT;
+#endif
+#ifdef _SC_THREAD_PRIO_PROTECT
+  if (darwin == 88) return _SC_THREAD_PRIO_PROTECT;
+#endif
+#ifdef _SC_THREAD_PROCESS_SHARED
+  if (darwin == 90) return _SC_THREAD_PROCESS_SHARED;
+#endif
+#ifdef _SC_THREAD_SAFE_FUNCTIONS
+  if (darwin == 91) return _SC_THREAD_SAFE_FUNCTIONS;
+#endif
+#ifdef _SC_THREAD_SPORADIC_SERVER
+  if (darwin == 92) return _SC_THREAD_SPORADIC_SERVER;
+#endif
+#ifdef _SC_THREAD_STACK_MIN
+  if (darwin == 93) return _SC_THREAD_STACK_MIN;
+#endif
+#ifdef _SC_THREAD_THREADS_MAX
+  if (darwin == 94) return _SC_THREAD_THREADS_MAX;
+#endif
+#ifdef _SC_TIMEOUTS
+  if (darwin == 95) return _SC_TIMEOUTS;
+#endif
+#ifdef _SC_TIMERS
+  if (darwin == 41) return _SC_TIMERS;
+#endif
+#ifdef _SC_TIMER_MAX
+  if (darwin == 52) return _SC_TIMER_MAX;
+#endif
+#ifdef _SC_TRACE
+  if (darwin == 97) return _SC_TRACE;
+#endif
+#ifdef _SC_TRACE_EVENT_FILTER
+  if (darwin == 98) return _SC_TRACE_EVENT_FILTER;
+#endif
+#ifdef _SC_TRACE_EVENT_NAME_MAX
+  if (darwin == 127) return _SC_TRACE_EVENT_NAME_MAX;
+#endif
+#ifdef _SC_TRACE_INHERIT
+  if (darwin == 99) return _SC_TRACE_INHERIT;
+#endif
+#ifdef _SC_TRACE_LOG
+  if (darwin == 100) return _SC_TRACE_LOG;
+#endif
+#ifdef _SC_TRACE_NAME_MAX
+  if (darwin == 128) return _SC_TRACE_NAME_MAX;
+#endif
+#ifdef _SC_TRACE_SYS_MAX
+  if (darwin == 129) return _SC_TRACE_SYS_MAX;
+#endif
+#ifdef _SC_TRACE_USER_EVENT_MAX
+  if (darwin == 130) return _SC_TRACE_USER_EVENT_MAX;
+#endif
+#ifdef _SC_TTY_NAME_MAX
+  if (darwin == 101) return _SC_TTY_NAME_MAX;
+#endif
+#ifdef _SC_TYPED_MEMORY_OBJECTS
+  if (darwin == 102) return _SC_TYPED_MEMORY_OBJECTS;
+#endif
+#ifdef _SC_TZNAME_MAX
+  if (darwin == 27) return _SC_TZNAME_MAX;
+#endif
+#ifdef _SC_V6_ILP32_OFF32
+  if (darwin == 103) return _SC_V6_ILP32_OFF32;
+#endif
+#ifdef _SC_V6_ILP32_OFFBIG
+  if (darwin == 104) return _SC_V6_ILP32_OFFBIG;
+#endif
+#ifdef _SC_V6_LP64_OFF64
+  if (darwin == 105) return _SC_V6_LP64_OFF64;
+#endif
+#ifdef _SC_V6_LPBIG_OFFBIG
+  if (darwin == 106) return _SC_V6_LPBIG_OFFBIG;
+#endif
+#ifdef _SC_VERSION
+  if (darwin == 8) return _SC_VERSION;
+#endif
+#ifdef _SC_XBS5_ILP32_OFF32
+  if (darwin == 122) return _SC_XBS5_ILP32_OFF32;
+#endif
+#ifdef _SC_XBS5_ILP32_OFFBIG
+  if (darwin == 123) return _SC_XBS5_ILP32_OFFBIG;
+#endif
+#ifdef _SC_XBS5_LP64_OFF64
+  if (darwin == 124) return _SC_XBS5_LP64_OFF64;
+#endif
+#ifdef _SC_XBS5_LPBIG_OFFBIG
+  if (darwin == 125) return _SC_XBS5_LPBIG_OFFBIG;
+#endif
+#ifdef _SC_XOPEN_CRYPT
+  if (darwin == 108) return _SC_XOPEN_CRYPT;
+#endif
+#ifdef _SC_XOPEN_ENH_I18N
+  if (darwin == 109) return _SC_XOPEN_ENH_I18N;
+#endif
+#ifdef _SC_XOPEN_LEGACY
+  if (darwin == 110) return _SC_XOPEN_LEGACY;
+#endif
+#ifdef _SC_XOPEN_REALTIME
+  if (darwin == 111) return _SC_XOPEN_REALTIME;
+#endif
+#ifdef _SC_XOPEN_REALTIME_THREADS
+  if (darwin == 112) return _SC_XOPEN_REALTIME_THREADS;
+#endif
+#ifdef _SC_XOPEN_SHM
+  if (darwin == 113) return _SC_XOPEN_SHM;
+#endif
+#ifdef _SC_XOPEN_STREAMS
+  if (darwin == 114) return _SC_XOPEN_STREAMS;
+#endif
+#ifdef _SC_XOPEN_UNIX
+  if (darwin == 115) return _SC_XOPEN_UNIX;
+#endif
+#ifdef _SC_XOPEN_VERSION
+  if (darwin == 116) return _SC_XOPEN_VERSION;
+#endif
+#ifdef _SC_XOPEN_XCU_VERSION
+  if (darwin == 121) return _SC_XOPEN_XCU_VERSION;
+#endif
+  return fallback;
+}
+
+inline int sysconf_to_darwin(int host, int fallback) {
+#ifdef _SC_2_CHAR_TERM
+  if (host == _SC_2_CHAR_TERM) return 20;
+#endif
+#ifdef _SC_2_C_BIND
+  if (host == _SC_2_C_BIND) return 18;
+#endif
+#ifdef _SC_2_C_DEV
+  if (host == _SC_2_C_DEV) return 19;
+#endif
+#ifdef _SC_2_FORT_DEV
+  if (host == _SC_2_FORT_DEV) return 21;
+#endif
+#ifdef _SC_2_FORT_RUN
+  if (host == _SC_2_FORT_RUN) return 22;
+#endif
+#ifdef _SC_2_LOCALEDEF
+  if (host == _SC_2_LOCALEDEF) return 23;
+#endif
+#ifdef _SC_2_PBS
+  if (host == _SC_2_PBS) return 59;
+#endif
+#ifdef _SC_2_PBS_ACCOUNTING
+  if (host == _SC_2_PBS_ACCOUNTING) return 60;
+#endif
+#ifdef _SC_2_PBS_CHECKPOINT
+  if (host == _SC_2_PBS_CHECKPOINT) return 61;
+#endif
+#ifdef _SC_2_PBS_LOCATE
+  if (host == _SC_2_PBS_LOCATE) return 62;
+#endif
+#ifdef _SC_2_PBS_MESSAGE
+  if (host == _SC_2_PBS_MESSAGE) return 63;
+#endif
+#ifdef _SC_2_PBS_TRACK
+  if (host == _SC_2_PBS_TRACK) return 64;
+#endif
+#ifdef _SC_2_SW_DEV
+  if (host == _SC_2_SW_DEV) return 24;
+#endif
+#ifdef _SC_2_UPE
+  if (host == _SC_2_UPE) return 25;
+#endif
+#ifdef _SC_2_VERSION
+  if (host == _SC_2_VERSION) return 17;
+#endif
+#ifdef _SC_ADVISORY_INFO
+  if (host == _SC_ADVISORY_INFO) return 65;
+#endif
+#ifdef _SC_AIO_LISTIO_MAX
+  if (host == _SC_AIO_LISTIO_MAX) return 42;
+#endif
+#ifdef _SC_AIO_MAX
+  if (host == _SC_AIO_MAX) return 43;
+#endif
+#ifdef _SC_AIO_PRIO_DELTA_MAX
+  if (host == _SC_AIO_PRIO_DELTA_MAX) return 44;
+#endif
+#ifdef _SC_ARG_MAX
+  if (host == _SC_ARG_MAX) return 1;
+#endif
+#ifdef _SC_ASYNCHRONOUS_IO
+  if (host == _SC_ASYNCHRONOUS_IO) return 28;
+#endif
+#ifdef _SC_ATEXIT_MAX
+  if (host == _SC_ATEXIT_MAX) return 107;
+#endif
+#ifdef _SC_BARRIERS
+  if (host == _SC_BARRIERS) return 66;
+#endif
+#ifdef _SC_BC_BASE_MAX
+  if (host == _SC_BC_BASE_MAX) return 9;
+#endif
+#ifdef _SC_BC_DIM_MAX
+  if (host == _SC_BC_DIM_MAX) return 10;
+#endif
+#ifdef _SC_BC_SCALE_MAX
+  if (host == _SC_BC_SCALE_MAX) return 11;
+#endif
+#ifdef _SC_BC_STRING_MAX
+  if (host == _SC_BC_STRING_MAX) return 12;
+#endif
+#ifdef _SC_CHILD_MAX
+  if (host == _SC_CHILD_MAX) return 2;
+#endif
+#ifdef _SC_CLK_TCK
+  if (host == _SC_CLK_TCK) return 3;
+#endif
+#ifdef _SC_CLOCK_SELECTION
+  if (host == _SC_CLOCK_SELECTION) return 67;
+#endif
+#ifdef _SC_COLL_WEIGHTS_MAX
+  if (host == _SC_COLL_WEIGHTS_MAX) return 13;
+#endif
+#ifdef _SC_CPUTIME
+  if (host == _SC_CPUTIME) return 68;
+#endif
+#ifdef _SC_DELAYTIMER_MAX
+  if (host == _SC_DELAYTIMER_MAX) return 45;
+#endif
+#ifdef _SC_EXPR_NEST_MAX
+  if (host == _SC_EXPR_NEST_MAX) return 14;
+#endif
+#ifdef _SC_FILE_LOCKING
+  if (host == _SC_FILE_LOCKING) return 69;
+#endif
+#ifdef _SC_FSYNC
+  if (host == _SC_FSYNC) return 38;
+#endif
+#ifdef _SC_GETGR_R_SIZE_MAX
+  if (host == _SC_GETGR_R_SIZE_MAX) return 70;
+#endif
+#ifdef _SC_GETPW_R_SIZE_MAX
+  if (host == _SC_GETPW_R_SIZE_MAX) return 71;
+#endif
+#ifdef _SC_HOST_NAME_MAX
+  if (host == _SC_HOST_NAME_MAX) return 72;
+#endif
+#ifdef _SC_IOV_MAX
+  if (host == _SC_IOV_MAX) return 56;
+#endif
+#ifdef _SC_IPV6
+  if (host == _SC_IPV6) return 118;
+#endif
+#ifdef _SC_JOB_CONTROL
+  if (host == _SC_JOB_CONTROL) return 6;
+#endif
+#ifdef _SC_LINE_MAX
+  if (host == _SC_LINE_MAX) return 15;
+#endif
+#ifdef _SC_LOGIN_NAME_MAX
+  if (host == _SC_LOGIN_NAME_MAX) return 73;
+#endif
+#ifdef _SC_MAPPED_FILES
+  if (host == _SC_MAPPED_FILES) return 47;
+#endif
+#ifdef _SC_MEMLOCK
+  if (host == _SC_MEMLOCK) return 30;
+#endif
+#ifdef _SC_MEMLOCK_RANGE
+  if (host == _SC_MEMLOCK_RANGE) return 31;
+#endif
+#ifdef _SC_MEMORY_PROTECTION
+  if (host == _SC_MEMORY_PROTECTION) return 32;
+#endif
+#ifdef _SC_MESSAGE_PASSING
+  if (host == _SC_MESSAGE_PASSING) return 33;
+#endif
+#ifdef _SC_MONOTONIC_CLOCK
+  if (host == _SC_MONOTONIC_CLOCK) return 74;
+#endif
+#ifdef _SC_MQ_OPEN_MAX
+  if (host == _SC_MQ_OPEN_MAX) return 46;
+#endif
+#ifdef _SC_MQ_PRIO_MAX
+  if (host == _SC_MQ_PRIO_MAX) return 75;
+#endif
+#ifdef _SC_NGROUPS_MAX
+  if (host == _SC_NGROUPS_MAX) return 4;
+#endif
+#ifdef _SC_NPROCESSORS_CONF
+  if (host == _SC_NPROCESSORS_CONF) return 57;
+#endif
+#ifdef _SC_NPROCESSORS_ONLN
+  if (host == _SC_NPROCESSORS_ONLN) return 58;
+#endif
+#ifdef _SC_OPEN_MAX
+  if (host == _SC_OPEN_MAX) return 5;
+#endif
+#ifdef _SC_PAGESIZE
+  if (host == _SC_PAGESIZE) return 29;
+#endif
+#ifdef _SC_PAGE_SIZE
+  if (host == _SC_PAGE_SIZE) return 29;
+#endif
+#ifdef _SC_PASS_MAX
+  if (host == _SC_PASS_MAX) return 131;
+#endif
+#ifdef _SC_PHYS_PAGES
+  if (host == _SC_PHYS_PAGES) return 200;
+#endif
+#ifdef _SC_PRIORITIZED_IO
+  if (host == _SC_PRIORITIZED_IO) return 34;
+#endif
+#ifdef _SC_PRIORITY_SCHEDULING
+  if (host == _SC_PRIORITY_SCHEDULING) return 35;
+#endif
+#ifdef _SC_RAW_SOCKETS
+  if (host == _SC_RAW_SOCKETS) return 119;
+#endif
+#ifdef _SC_READER_WRITER_LOCKS
+  if (host == _SC_READER_WRITER_LOCKS) return 76;
+#endif
+#ifdef _SC_REALTIME_SIGNALS
+  if (host == _SC_REALTIME_SIGNALS) return 36;
+#endif
+#ifdef _SC_REGEXP
+  if (host == _SC_REGEXP) return 77;
+#endif
+#ifdef _SC_RE_DUP_MAX
+  if (host == _SC_RE_DUP_MAX) return 16;
+#endif
+#ifdef _SC_RTSIG_MAX
+  if (host == _SC_RTSIG_MAX) return 48;
+#endif
+#ifdef _SC_SAVED_IDS
+  if (host == _SC_SAVED_IDS) return 7;
+#endif
+#ifdef _SC_SEMAPHORES
+  if (host == _SC_SEMAPHORES) return 37;
+#endif
+#ifdef _SC_SEM_NSEMS_MAX
+  if (host == _SC_SEM_NSEMS_MAX) return 49;
+#endif
+#ifdef _SC_SEM_VALUE_MAX
+  if (host == _SC_SEM_VALUE_MAX) return 50;
+#endif
+#ifdef _SC_SHARED_MEMORY_OBJECTS
+  if (host == _SC_SHARED_MEMORY_OBJECTS) return 39;
+#endif
+#ifdef _SC_SHELL
+  if (host == _SC_SHELL) return 78;
+#endif
+#ifdef _SC_SIGQUEUE_MAX
+  if (host == _SC_SIGQUEUE_MAX) return 51;
+#endif
+#ifdef _SC_SPAWN
+  if (host == _SC_SPAWN) return 79;
+#endif
+#ifdef _SC_SPIN_LOCKS
+  if (host == _SC_SPIN_LOCKS) return 80;
+#endif
+#ifdef _SC_SPORADIC_SERVER
+  if (host == _SC_SPORADIC_SERVER) return 81;
+#endif
+#ifdef _SC_SS_REPL_MAX
+  if (host == _SC_SS_REPL_MAX) return 126;
+#endif
+#ifdef _SC_STREAM_MAX
+  if (host == _SC_STREAM_MAX) return 26;
+#endif
+#ifdef _SC_SYMLOOP_MAX
+  if (host == _SC_SYMLOOP_MAX) return 120;
+#endif
+#ifdef _SC_SYNCHRONIZED_IO
+  if (host == _SC_SYNCHRONIZED_IO) return 40;
+#endif
+#ifdef _SC_THREADS
+  if (host == _SC_THREADS) return 96;
+#endif
+#ifdef _SC_THREAD_ATTR_STACKADDR
+  if (host == _SC_THREAD_ATTR_STACKADDR) return 82;
+#endif
+#ifdef _SC_THREAD_ATTR_STACKSIZE
+  if (host == _SC_THREAD_ATTR_STACKSIZE) return 83;
+#endif
+#ifdef _SC_THREAD_CPUTIME
+  if (host == _SC_THREAD_CPUTIME) return 84;
+#endif
+#ifdef _SC_THREAD_DESTRUCTOR_ITERATIONS
+  if (host == _SC_THREAD_DESTRUCTOR_ITERATIONS) return 85;
+#endif
+#ifdef _SC_THREAD_KEYS_MAX
+  if (host == _SC_THREAD_KEYS_MAX) return 86;
+#endif
+#ifdef _SC_THREAD_PRIORITY_SCHEDULING
+  if (host == _SC_THREAD_PRIORITY_SCHEDULING) return 89;
+#endif
+#ifdef _SC_THREAD_PRIO_INHERIT
+  if (host == _SC_THREAD_PRIO_INHERIT) return 87;
+#endif
+#ifdef _SC_THREAD_PRIO_PROTECT
+  if (host == _SC_THREAD_PRIO_PROTECT) return 88;
+#endif
+#ifdef _SC_THREAD_PROCESS_SHARED
+  if (host == _SC_THREAD_PROCESS_SHARED) return 90;
+#endif
+#ifdef _SC_THREAD_SAFE_FUNCTIONS
+  if (host == _SC_THREAD_SAFE_FUNCTIONS) return 91;
+#endif
+#ifdef _SC_THREAD_SPORADIC_SERVER
+  if (host == _SC_THREAD_SPORADIC_SERVER) return 92;
+#endif
+#ifdef _SC_THREAD_STACK_MIN
+  if (host == _SC_THREAD_STACK_MIN) return 93;
+#endif
+#ifdef _SC_THREAD_THREADS_MAX
+  if (host == _SC_THREAD_THREADS_MAX) return 94;
+#endif
+#ifdef _SC_TIMEOUTS
+  if (host == _SC_TIMEOUTS) return 95;
+#endif
+#ifdef _SC_TIMERS
+  if (host == _SC_TIMERS) return 41;
+#endif
+#ifdef _SC_TIMER_MAX
+  if (host == _SC_TIMER_MAX) return 52;
+#endif
+#ifdef _SC_TRACE
+  if (host == _SC_TRACE) return 97;
+#endif
+#ifdef _SC_TRACE_EVENT_FILTER
+  if (host == _SC_TRACE_EVENT_FILTER) return 98;
+#endif
+#ifdef _SC_TRACE_EVENT_NAME_MAX
+  if (host == _SC_TRACE_EVENT_NAME_MAX) return 127;
+#endif
+#ifdef _SC_TRACE_INHERIT
+  if (host == _SC_TRACE_INHERIT) return 99;
+#endif
+#ifdef _SC_TRACE_LOG
+  if (host == _SC_TRACE_LOG) return 100;
+#endif
+#ifdef _SC_TRACE_NAME_MAX
+  if (host == _SC_TRACE_NAME_MAX) return 128;
+#endif
+#ifdef _SC_TRACE_SYS_MAX
+  if (host == _SC_TRACE_SYS_MAX) return 129;
+#endif
+#ifdef _SC_TRACE_USER_EVENT_MAX
+  if (host == _SC_TRACE_USER_EVENT_MAX) return 130;
+#endif
+#ifdef _SC_TTY_NAME_MAX
+  if (host == _SC_TTY_NAME_MAX) return 101;
+#endif
+#ifdef _SC_TYPED_MEMORY_OBJECTS
+  if (host == _SC_TYPED_MEMORY_OBJECTS) return 102;
+#endif
+#ifdef _SC_TZNAME_MAX
+  if (host == _SC_TZNAME_MAX) return 27;
+#endif
+#ifdef _SC_V6_ILP32_OFF32
+  if (host == _SC_V6_ILP32_OFF32) return 103;
+#endif
+#ifdef _SC_V6_ILP32_OFFBIG
+  if (host == _SC_V6_ILP32_OFFBIG) return 104;
+#endif
+#ifdef _SC_V6_LP64_OFF64
+  if (host == _SC_V6_LP64_OFF64) return 105;
+#endif
+#ifdef _SC_V6_LPBIG_OFFBIG
+  if (host == _SC_V6_LPBIG_OFFBIG) return 106;
+#endif
+#ifdef _SC_VERSION
+  if (host == _SC_VERSION) return 8;
+#endif
+#ifdef _SC_XBS5_ILP32_OFF32
+  if (host == _SC_XBS5_ILP32_OFF32) return 122;
+#endif
+#ifdef _SC_XBS5_ILP32_OFFBIG
+  if (host == _SC_XBS5_ILP32_OFFBIG) return 123;
+#endif
+#ifdef _SC_XBS5_LP64_OFF64
+  if (host == _SC_XBS5_LP64_OFF64) return 124;
+#endif
+#ifdef _SC_XBS5_LPBIG_OFFBIG
+  if (host == _SC_XBS5_LPBIG_OFFBIG) return 125;
+#endif
+#ifdef _SC_XOPEN_CRYPT
+  if (host == _SC_XOPEN_CRYPT) return 108;
+#endif
+#ifdef _SC_XOPEN_ENH_I18N
+  if (host == _SC_XOPEN_ENH_I18N) return 109;
+#endif
+#ifdef _SC_XOPEN_LEGACY
+  if (host == _SC_XOPEN_LEGACY) return 110;
+#endif
+#ifdef _SC_XOPEN_REALTIME
+  if (host == _SC_XOPEN_REALTIME) return 111;
+#endif
+#ifdef _SC_XOPEN_REALTIME_THREADS
+  if (host == _SC_XOPEN_REALTIME_THREADS) return 112;
+#endif
+#ifdef _SC_XOPEN_SHM
+  if (host == _SC_XOPEN_SHM) return 113;
+#endif
+#ifdef _SC_XOPEN_STREAMS
+  if (host == _SC_XOPEN_STREAMS) return 114;
+#endif
+#ifdef _SC_XOPEN_UNIX
+  if (host == _SC_XOPEN_UNIX) return 115;
+#endif
+#ifdef _SC_XOPEN_VERSION
+  if (host == _SC_XOPEN_VERSION) return 116;
+#endif
+#ifdef _SC_XOPEN_XCU_VERSION
+  if (host == _SC_XOPEN_XCU_VERSION) return 121;
+#endif
+  return fallback;
+}
+
+inline int wait_to_host(int darwin) {
+  int host = 0;
+#ifdef WNOHANG
+  if (darwin & 1) host |= WNOHANG;
+#endif
+#ifdef WUNTRACED
+  if (darwin & 2) host |= WUNTRACED;
+#endif
+#ifdef WCONTINUED
+  if (darwin & 16) host |= WCONTINUED;
+#endif
+#ifdef WNOWAIT
+  if (darwin & 32) host |= WNOWAIT;
+#endif
+#ifdef WEXITED
+  if (darwin & 4) host |= WEXITED;
+#endif
+#ifdef WSTOPPED
+  if (darwin & 8) host |= WSTOPPED;
+#endif
+  return host;
+}
+
+inline int wait_to_darwin(int host) {
+  int darwin = 0;
+#ifdef WNOHANG
+  if ((host & WNOHANG) == WNOHANG) darwin |= 1;
+#endif
+#ifdef WUNTRACED
+  if ((host & WUNTRACED) == WUNTRACED) darwin |= 2;
+#endif
+#ifdef WCONTINUED
+  if ((host & WCONTINUED) == WCONTINUED) darwin |= 16;
+#endif
+#ifdef WNOWAIT
+  if ((host & WNOWAIT) == WNOWAIT) darwin |= 32;
+#endif
+#ifdef WEXITED
+  if ((host & WEXITED) == WEXITED) darwin |= 4;
+#endif
+#ifdef WSTOPPED
+  if ((host & WSTOPPED) == WSTOPPED) darwin |= 8;
+#endif
+  return darwin;
 }
 
 inline int xattr_to_host(int darwin) {

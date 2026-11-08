@@ -65,6 +65,7 @@ void register_math(loader::HostLibrary& l) {
   define<D1>(l, "_cbrt", &::cbrt);
   define<F1>(l, "_cbrtf", &::cbrtf);
   define<F1>(l, "_ceilf", &::ceilf);
+  define<F1>(l, "_floorf", &::floorf);
   define<D1>(l, "_cos", &::cos);
   define<F1>(l, "_cosf", &::cosf);
   define<D1>(l, "_cosh", &::cosh);

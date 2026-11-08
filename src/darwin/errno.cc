@@ -75,6 +75,16 @@ int darwin_strerror_r(int darwin, char* buffer, std::size_t size) {
   return text == unknown ? abi::DARWIN_EINVAL : 0;
 }
 
+// Reports Darwin's errno, which the host perror can't see.
+void darwin_perror(const char* prefix) {
+  const char* text = darwin_strerror(darwin_errno);
+  if (prefix != nullptr && *prefix != '\0') {
+    std::fprintf(stderr, "%s: %s\n", prefix, text);
+  } else {
+    std::fprintf(stderr, "%s\n", text);
+  }
+}
+
 }  // namespace
 
 int* darwin_errno_location() { return &darwin_errno; }
@@ -88,6 +98,7 @@ void register_errno(loader::HostLibrary& library) {
   define(library, "___error", &error_location);
   define(library, "_strerror", &darwin_strerror);
   define(library, "_strerror_r", &darwin_strerror_r);
+  define(library, "_perror", &darwin_perror);
 }
 
 }  // namespace nightcap::darwin

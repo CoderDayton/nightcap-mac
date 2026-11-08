@@ -22,6 +22,15 @@ int __maskrune(int, unsigned long);
 int __tolower(int);
 __attribute__((noreturn)) void __assert_rtn(const char*, const char*, int, const char*);
 __attribute__((noreturn)) void __stack_chk_fail(void);
+struct timespec { long tv_sec; long tv_nsec; };
+int clock_gettime(int, struct timespec*);
+int kill(int, int);
+int getpid(void);
+long sysconf(int);
+int inet_pton(int, const char*, void*);
+struct rlimit { unsigned long long cur, max; };
+int getrlimit(int, struct rlimit*);
+int setrlimit(int, const struct rlimit*);
 extern unsigned long __stack_chk_guard;
 extern unsigned char _DefaultRuneLocale[];
 
@@ -74,5 +83,24 @@ int probe_tolower(int c) { return __tolower(c); }
 unsigned long probe_guard(void) { return __stack_chk_guard; }
 void probe_assert(void) { __assert_rtn("probe_assert", "probe.c", 12, "x > 0"); }
 void probe_stack_chk_fail(void) { __stack_chk_fail(); }
+
+// Darwin constant values, which the derived forwarders map.
+long probe_uptime_vs_realtime(void) {
+  struct timespec uptime, real;
+  if (clock_gettime(8 /* CLOCK_UPTIME_RAW */, &uptime) != 0 || clock_gettime(0, &real) != 0) return -1;
+  return real.tv_sec - uptime.tv_sec;
+}
+int probe_kill_zero(void) { return kill(getpid(), 0); }
+long probe_online_cpus(void) { return sysconf(58 /* _SC_NPROCESSORS_ONLN */); }
+int probe_inet6(void) {
+  unsigned char address[16];
+  return inet_pton(30 /* AF_INET6 */, "::1", address) == 1 && address[15] == 1;
+}
+// RLIMIT_AS (5); returns the hard limit Darwin code sees, after a set round trip.
+unsigned long long probe_address_space_limit(void) {
+  struct rlimit limit;
+  if (getrlimit(5, &limit) != 0 || setrlimit(5, &limit) != 0 || getrlimit(5, &limit) != 0) return 0;
+  return limit.max;
+}
 
 int main(void) { return 0; }

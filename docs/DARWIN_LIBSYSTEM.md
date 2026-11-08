@@ -39,16 +39,28 @@ script, and writes `src/darwin/generated/`:
 - `abi.h`: Darwin constants and struct layouts, with `static_assert`s.
 - `translate.h`: Darwin-to-host mappers for each enum and flag group. Host
   constants are matched by name, so a name the host lacks drops out.
-- `functions.cc`: forwarders for functions whose signatures use only builtin
-  types or layouts identical on both, each with errno translation where the
-  spec asks for it. Variadic functions and translated structs stay hand-written.
+- `functions.cc`: a forwarder for each of the client's libSystem imports
+  (`imports.txt`) that the hand-written code doesn't define and whose Darwin
+  and glibc declarations have the same ABI. `derive.py` compares scalar kinds
+  and the layout of every record reached through a pointer. A variadic
+  function forwards to its `v` variant.
+- `coverage.txt`: every import, how it is provided, and why the rest need
+  code.
 
-`spec.toml` lists what to generate. The headers are never committed; only the
-numbers and layouts taken from them are.
+Types can't show which integer parameters carry constants. `[derive.params]`
+maps those to constant groups. When both sides give every constant in a group
+the same value, the forwarder passes it through; otherwise it calls the
+group's mapper. An unmapped parameter whose name looks like a constant
+(`flags`, `sig`, `which`) is refused. `deny` lists functions that match in ABI
+but not in meaning, such as `dlopen`.
+
+The headers are never committed; only the numbers and layouts taken from them
+are.
 
 ```sh
 python3 -I tools/darwin-gen/darwin_gen.py fetch     # once; ~/.cache/nightcap/apple-oss
 python3 -I tools/darwin-gen/darwin_gen.py generate
+python3 -I tools/darwin-gen/darwin_gen.py imports RobloxPlayer libmimalloc.3.dylib   # new client build
 ```
 
 The `darwin_generated_is_current` test fails when the generated files are
@@ -60,10 +72,22 @@ stale. It is skipped without clang or the fetched headers.
 against it binds two-level to libSystem, as the client does, and can only
 import symbols that Nightcap provides.
 
-Coverage: 288 of RobloxPlayer's 574 libSystem imports (errno, string, stdlib,
-ctype, math, pthread, file I/O, mmap). Check it with
-`nightcap-loader-probe --list`. Still missing: mach, dispatch, stdio, sockets,
-signals, time, processes, `dl*`, Blocks, os_log, malloc zones.
+Coverage: 358 of the client's 583 libSystem imports; `coverage.txt` lists the
+rest by reason. Check it against the client with `nightcap-loader-probe --list`.
+What remains is Darwin-only (mach, dispatch, Blocks, os_log, malloc zones,
+`dl*`) or has a different layout on Darwin (`FILE`, `sockaddr`, `sigset_t`,
+`sigaction`, `jmp_buf`, `termios`, `posix_spawn` objects).
+
+`printf`, `puts` and `putchar` are forwarded, so they write through glibc's
+`stdout` buffer. Darwin's `__stdoutp` and `__stderrp` must therefore wrap
+glibc's `stdout` and `stderr` rather than keep buffers of their own. Otherwise
+mixed `printf` and `fputs` output comes out of order, and `fflush` misses the
+`printf` part.
+
+`generate` refuses to drop a forwarder that `coverage.txt` already lists, for
+example on a host whose glibc lacks `strlcpy`; `--accept-loss` overrides that.
+`[derive] darwin_only` names the headers that have no host counterpart. Any
+other header that doesn't compile is an error.
 
 ## libc++ (planned)
 

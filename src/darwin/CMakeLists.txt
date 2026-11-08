@@ -14,6 +14,7 @@ add_library(nightcap_darwin STATIC
   libsystem.cc
   math.cc
   memory.cc
+  resource.cc
   registry.h
   stdlib.cc
   string.cc
