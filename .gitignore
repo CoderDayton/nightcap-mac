@@ -1,6 +1,6 @@
 # Build
 /build/
-/build-test/
+/build-*/
 /build_*/
 /build-flatpak/
 /build-anylinux*/

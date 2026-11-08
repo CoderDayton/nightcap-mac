@@ -1,6 +1,51 @@
-# nightcap-rosemary
+# Nightcap 1.0 (nightcap-next)
 
-Runs Roblox's macOS client on Linux, using Rosemary as the translation layer.
+Runs Roblox's macOS client on Linux through Nightcap's own Darwin
+compatibility layer. macOS and Linux share the x86-64 System V calling
+convention, so the client's code runs natively; the layer loads its Mach-O
+images and supplies the system libraries and frameworks it imports.
+
+Early development. Nothing runs the client yet.
+
+## Status
+
+| Milestone | State |
+|---|---|
+| Mach-O parsing: headers, load commands, symbols, rebases, binds, exports | Done; matches `llvm-objdump` on RobloxPlayer |
+| Loader: map segments, apply fixups, resolve imports | Next |
+| libSystem, Foundation, AppKit, Metal/OpenGL | Planned; see `docs/MAC_LAYER_MAP.md` |
+
+## Layout
+
+```text
+include/nightcap/   public headers, by module
+src/macho/          Mach-O parser (Nightcap::MachO)
+tools/              developer tools (nightcap-macho-inspect)
+tests/              GoogleTest suites and Mach-O fixtures
+cmake/              shared build settings
+docs/               design notes and the client's needs map
+carryover/          Nightcap 0.x code kept for porting; not built
+```
+
+## Building
+
+Needs CMake 3.24+, Ninja, a C++23 compiler and GoogleTest. The Mach-O test
+fixtures also need `clang` and `ld64.lld`; without them those tests skip.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+ctest --test-dir build
+```
+
+To check the parser against real binaries, pass them to the objdump
+cross-check:
+
+```sh
+cmake -B build -DNIGHTCAP_MACHO_SAMPLES="/path/to/RobloxPlayer;/path/to/libmimalloc.3.dylib"
+```
+
+## Credits
 
 Based on [Nightcap](https://github.com/CoderDayton/nightcap), which is a fork of
 [Mocktail](https://github.com/komaruworld/mocktail). Code taken from them keeps
