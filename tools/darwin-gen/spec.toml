@@ -10,7 +10,8 @@ triple = "x86_64-apple-macos13"
 # Darwin member names that are macros here get a trailing underscore.
 host_headers = ["dirent.h", "errno.h", "fcntl.h", "locale.h", "netdb.h", "poll.h", "signal.h", "sys/file.h",
                 "sys/mman.h", "sys/resource.h", "sys/socket.h", "sys/stat.h", "sys/statfs.h", "sys/time.h",
-                "sys/wait.h", "sys/xattr.h", "time.h", "unistd.h"]
+                "sys/wait.h", "sys/xattr.h", "time.h", "unistd.h", "ifaddrs.h", "net/if.h", "netinet/in.h",
+                "netinet/tcp.h", "sys/un.h"]
 
 # enum: matched to host constants by name; for two names with one value, the first wins.
 [[enum]]
@@ -130,6 +131,46 @@ type = "struct iovec"
 headers = ["sys/uio.h"]
 
 [[struct]]
+name = "file"
+type = "struct __sFILE"
+headers = ["stdio.h"]
+
+[[struct]]
+name = "sockaddr"
+type = "struct sockaddr"
+headers = ["sys/socket.h"]
+
+[[struct]]
+name = "sockaddr_un"
+type = "struct sockaddr_un"
+headers = ["sys/un.h"]
+
+[[struct]]
+name = "sockaddr_dl"
+type = "struct sockaddr_dl"
+headers = ["sys/types.h", "net/if_dl.h"]
+
+[[struct]]
+name = "msghdr"
+type = "struct msghdr"
+headers = ["sys/socket.h"]
+
+[[struct]]
+name = "cmsghdr"
+type = "struct cmsghdr"
+headers = ["sys/socket.h"]
+
+[[struct]]
+name = "addrinfo"
+type = "struct addrinfo"
+headers = ["netdb.h"]
+
+[[struct]]
+name = "ifaddrs"
+type = "struct ifaddrs"
+headers = ["ifaddrs.h"]
+
+[[struct]]
 name = "pollfd"
 type = "struct pollfd"
 headers = ["poll.h"]
@@ -165,6 +206,12 @@ name = "rlimit"
 headers = ["sys/resource.h"]
 names = ["RLIMIT_CPU", "RLIMIT_FSIZE", "RLIMIT_DATA", "RLIMIT_STACK", "RLIMIT_CORE", "RLIMIT_AS",
          "RLIMIT_RSS", "RLIMIT_MEMLOCK", "RLIMIT_NPROC", "RLIMIT_NOFILE"]
+
+[[enum]]
+name = "stdio"
+headers = ["stdio.h"]
+names = ["_IOFBF", "_IOLBF", "_IONBF", "EOF", "__SEOF", "__SERR"]
+translate = false
 
 [[enum]]
 name = "rlim"
@@ -204,6 +251,65 @@ name = "shut"
 headers = ["sys/socket.h"]
 names = ["SHUT_RD", "SHUT_WR", "SHUT_RDWR"]
 
+[[enum]]
+name = "net"
+headers = ["sys/socket.h", "netinet/in.h", "net/if_types.h"]
+names = ["SOL_SOCKET", "IPPROTO_IP", "IPPROTO_TCP", "IPPROTO_UDP", "IPPROTO_IPV6", "SO_NOSIGPIPE",
+         "IFT_OTHER", "IFT_ETHER", "IFT_LOOP"]
+translate = false
+
+# Socket options, by level. Darwin's SO_LINGER counts ticks, SO_LINGER_SEC seconds; Linux has only seconds.
+[[enum]]
+name = "so"
+headers = ["sys/socket.h"]
+names = ["SO_DEBUG", "SO_ACCEPTCONN", "SO_REUSEADDR", "SO_KEEPALIVE", "SO_DONTROUTE", "SO_BROADCAST",
+         "SO_LINGER", "SO_LINGER_SEC", "SO_OOBINLINE", "SO_REUSEPORT", "SO_SNDBUF", "SO_RCVBUF", "SO_SNDLOWAT",
+         "SO_RCVLOWAT", "SO_SNDTIMEO", "SO_RCVTIMEO", "SO_ERROR", "SO_TYPE", "SO_TIMESTAMP"]
+aliases = { SO_LINGER_SEC = "SO_LINGER" }
+
+[[enum]]
+name = "tcp"
+headers = ["netinet/tcp.h"]
+names = ["TCP_NODELAY", "TCP_MAXSEG", "TCP_KEEPALIVE", "TCP_KEEPINTVL", "TCP_KEEPCNT", "TCP_FASTOPEN",
+         "TCP_NOTSENT_LOWAT"]
+aliases = { TCP_KEEPALIVE = "TCP_KEEPIDLE" }
+
+[[enum]]
+name = "ip"
+headers = ["netinet/in.h"]
+names = ["IP_TOS", "IP_TTL", "IP_HDRINCL", "IP_RECVTOS", "IP_PKTINFO", "IP_RECVPKTINFO", "IP_MULTICAST_IF",
+         "IP_MULTICAST_TTL", "IP_MULTICAST_LOOP", "IP_ADD_MEMBERSHIP", "IP_DROP_MEMBERSHIP", "IP_BOUND_IF"]
+aliases = { IP_RECVPKTINFO = "IP_PKTINFO" }
+
+[[enum]]
+name = "ipv6"
+headers = ["netinet/in.h"]
+names = ["IPV6_V6ONLY", "IPV6_UNICAST_HOPS", "IPV6_MULTICAST_IF", "IPV6_MULTICAST_HOPS", "IPV6_MULTICAST_LOOP",
+         "IPV6_JOIN_GROUP", "IPV6_LEAVE_GROUP", "IPV6_TCLASS", "IPV6_RECVTCLASS"]
+
+[[enum]]
+name = "scm"
+headers = ["sys/socket.h"]
+names = ["SCM_RIGHTS"]
+
+[[flags]]
+name = "ai"
+headers = ["netdb.h"]
+names = ["AI_PASSIVE", "AI_CANONNAME", "AI_NUMERICHOST", "AI_NUMERICSERV", "AI_ADDRCONFIG", "AI_V4MAPPED",
+         "AI_ALL", "AI_V4MAPPED_CFG"]
+aliases = { AI_V4MAPPED_CFG = "AI_V4MAPPED" }
+
+[[flags]]
+name = "ni"
+headers = ["netdb.h"]
+names = ["NI_NOFQDN", "NI_NUMERICHOST", "NI_NAMEREQD", "NI_NUMERICSERV", "NI_DGRAM", "NI_NUMERICSCOPE"]
+
+[[flags]]
+name = "iff"
+headers = ["net/if.h"]
+names = ["IFF_UP", "IFF_BROADCAST", "IFF_DEBUG", "IFF_LOOPBACK", "IFF_POINTOPOINT", "IFF_NOTRAILERS",
+         "IFF_RUNNING", "IFF_NOARP", "IFF_PROMISC", "IFF_ALLMULTI", "IFF_MULTICAST"]
+
 [[flags]]
 name = "msg"
 headers = ["sys/socket.h"]
@@ -241,8 +347,7 @@ headers = ["arpa/inet.h", "assert.h", "ctype.h", "dirent.h", "dlfcn.h", "errno.h
 darwin_only = ["libproc.h", "mach-o/dyld.h", "mach/mach_time.h", "malloc/malloc.h", "sys/event.h", "sys/sysctl.h"]
 # Same ABI, different meaning.
 deny = { dlopen = "loads Mach-O images, not host libraries", dlsym = "looks up Mach-O images",
-         dlclose = "unloads Mach-O images", dlerror = "reports Mach-O loading errors",
-         getsockopt = "option numbers depend on the level", setsockopt = "option numbers depend on the level" }
+         dlclose = "unloads Mach-O images", dlerror = "reports Mach-O loading errors" }
 no_errno = "^(mem(cmp|cpy|move|set|chr)|str(len|nlen|cmp|ncmp|casecmp|ncasecmp|cpy|ncpy|cat|ncat|lcpy|lcat|chr|rchr|str|pbrk|spn|cspn|tok|tok_r)|wcs\\w*|wmem\\w*|bzero|abs|labs|llabs|qsort|bsearch|arc4random\\w*|getenv|free)$"
 # Unmapped integer parameters with these names are refused, not forwarded.
 constant_names = "^(type|which|resource|level|optname|af|sig|signo|signum|flags|category|name|options|how|domain|protocol|clock_id|operation|ecode|cmd|request|op|whence|advice|prot|family)$"

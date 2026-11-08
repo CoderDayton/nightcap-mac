@@ -25,6 +25,11 @@
 #include <sys/xattr.h>
 #include <time.h>
 #include <unistd.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/un.h>
 
 // Host constants are named, not numbered; a name the host lacks drops its case.
 namespace nightcap::darwin::generated {
@@ -282,6 +287,64 @@ inline int af_to_darwin(int host, int fallback) {
   if (host == AF_VSOCK) return 40;
 #endif
   return fallback;
+}
+
+inline int ai_to_host(int darwin) {
+  int host = 0;
+#ifdef AI_PASSIVE
+  if (darwin & 1) host |= AI_PASSIVE;
+#endif
+#ifdef AI_CANONNAME
+  if (darwin & 2) host |= AI_CANONNAME;
+#endif
+#ifdef AI_NUMERICHOST
+  if (darwin & 4) host |= AI_NUMERICHOST;
+#endif
+#ifdef AI_NUMERICSERV
+  if (darwin & 4096) host |= AI_NUMERICSERV;
+#endif
+#ifdef AI_ADDRCONFIG
+  if (darwin & 1024) host |= AI_ADDRCONFIG;
+#endif
+#ifdef AI_V4MAPPED
+  if (darwin & 2048) host |= AI_V4MAPPED;
+#endif
+#ifdef AI_ALL
+  if (darwin & 256) host |= AI_ALL;
+#endif
+#ifdef AI_V4MAPPED
+  if (darwin & 512) host |= AI_V4MAPPED;
+#endif
+  return host;
+}
+
+inline int ai_to_darwin(int host) {
+  int darwin = 0;
+#ifdef AI_PASSIVE
+  if ((host & AI_PASSIVE) == AI_PASSIVE) darwin |= 1;
+#endif
+#ifdef AI_CANONNAME
+  if ((host & AI_CANONNAME) == AI_CANONNAME) darwin |= 2;
+#endif
+#ifdef AI_NUMERICHOST
+  if ((host & AI_NUMERICHOST) == AI_NUMERICHOST) darwin |= 4;
+#endif
+#ifdef AI_NUMERICSERV
+  if ((host & AI_NUMERICSERV) == AI_NUMERICSERV) darwin |= 4096;
+#endif
+#ifdef AI_ADDRCONFIG
+  if ((host & AI_ADDRCONFIG) == AI_ADDRCONFIG) darwin |= 1024;
+#endif
+#ifdef AI_V4MAPPED
+  if ((host & AI_V4MAPPED) == AI_V4MAPPED) darwin |= 2048;
+#endif
+#ifdef AI_ALL
+  if ((host & AI_ALL) == AI_ALL) darwin |= 256;
+#endif
+#ifdef AI_V4MAPPED
+  if ((host & AI_V4MAPPED) == AI_V4MAPPED) darwin |= 512;
+#endif
+  return darwin;
 }
 
 inline int clock_to_host(int darwin, int fallback) {
@@ -1427,6 +1490,221 @@ inline int fcntl_lock_to_darwin(int host, int fallback) {
   return fallback;
 }
 
+inline int iff_to_host(int darwin) {
+  int host = 0;
+#ifdef IFF_UP
+  if (darwin & 1) host |= IFF_UP;
+#endif
+#ifdef IFF_BROADCAST
+  if (darwin & 2) host |= IFF_BROADCAST;
+#endif
+#ifdef IFF_DEBUG
+  if (darwin & 4) host |= IFF_DEBUG;
+#endif
+#ifdef IFF_LOOPBACK
+  if (darwin & 8) host |= IFF_LOOPBACK;
+#endif
+#ifdef IFF_POINTOPOINT
+  if (darwin & 16) host |= IFF_POINTOPOINT;
+#endif
+#ifdef IFF_NOTRAILERS
+  if (darwin & 32) host |= IFF_NOTRAILERS;
+#endif
+#ifdef IFF_RUNNING
+  if (darwin & 64) host |= IFF_RUNNING;
+#endif
+#ifdef IFF_NOARP
+  if (darwin & 128) host |= IFF_NOARP;
+#endif
+#ifdef IFF_PROMISC
+  if (darwin & 256) host |= IFF_PROMISC;
+#endif
+#ifdef IFF_ALLMULTI
+  if (darwin & 512) host |= IFF_ALLMULTI;
+#endif
+#ifdef IFF_MULTICAST
+  if (darwin & 32768) host |= IFF_MULTICAST;
+#endif
+  return host;
+}
+
+inline int iff_to_darwin(int host) {
+  int darwin = 0;
+#ifdef IFF_UP
+  if ((host & IFF_UP) == IFF_UP) darwin |= 1;
+#endif
+#ifdef IFF_BROADCAST
+  if ((host & IFF_BROADCAST) == IFF_BROADCAST) darwin |= 2;
+#endif
+#ifdef IFF_DEBUG
+  if ((host & IFF_DEBUG) == IFF_DEBUG) darwin |= 4;
+#endif
+#ifdef IFF_LOOPBACK
+  if ((host & IFF_LOOPBACK) == IFF_LOOPBACK) darwin |= 8;
+#endif
+#ifdef IFF_POINTOPOINT
+  if ((host & IFF_POINTOPOINT) == IFF_POINTOPOINT) darwin |= 16;
+#endif
+#ifdef IFF_NOTRAILERS
+  if ((host & IFF_NOTRAILERS) == IFF_NOTRAILERS) darwin |= 32;
+#endif
+#ifdef IFF_RUNNING
+  if ((host & IFF_RUNNING) == IFF_RUNNING) darwin |= 64;
+#endif
+#ifdef IFF_NOARP
+  if ((host & IFF_NOARP) == IFF_NOARP) darwin |= 128;
+#endif
+#ifdef IFF_PROMISC
+  if ((host & IFF_PROMISC) == IFF_PROMISC) darwin |= 256;
+#endif
+#ifdef IFF_ALLMULTI
+  if ((host & IFF_ALLMULTI) == IFF_ALLMULTI) darwin |= 512;
+#endif
+#ifdef IFF_MULTICAST
+  if ((host & IFF_MULTICAST) == IFF_MULTICAST) darwin |= 32768;
+#endif
+  return darwin;
+}
+
+inline int ip_to_host(int darwin, int fallback) {
+#ifdef IP_TOS
+  if (darwin == 3) return IP_TOS;
+#endif
+#ifdef IP_TTL
+  if (darwin == 4) return IP_TTL;
+#endif
+#ifdef IP_HDRINCL
+  if (darwin == 2) return IP_HDRINCL;
+#endif
+#ifdef IP_RECVTOS
+  if (darwin == 27) return IP_RECVTOS;
+#endif
+#ifdef IP_PKTINFO
+  if (darwin == 26) return IP_PKTINFO;
+#endif
+#ifdef IP_MULTICAST_IF
+  if (darwin == 9) return IP_MULTICAST_IF;
+#endif
+#ifdef IP_MULTICAST_TTL
+  if (darwin == 10) return IP_MULTICAST_TTL;
+#endif
+#ifdef IP_MULTICAST_LOOP
+  if (darwin == 11) return IP_MULTICAST_LOOP;
+#endif
+#ifdef IP_ADD_MEMBERSHIP
+  if (darwin == 12) return IP_ADD_MEMBERSHIP;
+#endif
+#ifdef IP_DROP_MEMBERSHIP
+  if (darwin == 13) return IP_DROP_MEMBERSHIP;
+#endif
+#ifdef IP_BOUND_IF
+  if (darwin == 25) return IP_BOUND_IF;
+#endif
+  return fallback;
+}
+
+inline int ip_to_darwin(int host, int fallback) {
+#ifdef IP_TOS
+  if (host == IP_TOS) return 3;
+#endif
+#ifdef IP_TTL
+  if (host == IP_TTL) return 4;
+#endif
+#ifdef IP_HDRINCL
+  if (host == IP_HDRINCL) return 2;
+#endif
+#ifdef IP_RECVTOS
+  if (host == IP_RECVTOS) return 27;
+#endif
+#ifdef IP_PKTINFO
+  if (host == IP_PKTINFO) return 26;
+#endif
+#ifdef IP_MULTICAST_IF
+  if (host == IP_MULTICAST_IF) return 9;
+#endif
+#ifdef IP_MULTICAST_TTL
+  if (host == IP_MULTICAST_TTL) return 10;
+#endif
+#ifdef IP_MULTICAST_LOOP
+  if (host == IP_MULTICAST_LOOP) return 11;
+#endif
+#ifdef IP_ADD_MEMBERSHIP
+  if (host == IP_ADD_MEMBERSHIP) return 12;
+#endif
+#ifdef IP_DROP_MEMBERSHIP
+  if (host == IP_DROP_MEMBERSHIP) return 13;
+#endif
+#ifdef IP_BOUND_IF
+  if (host == IP_BOUND_IF) return 25;
+#endif
+#ifdef IP_PKTINFO
+  if (host == IP_PKTINFO) return 26;
+#endif
+  return fallback;
+}
+
+inline int ipv6_to_host(int darwin, int fallback) {
+#ifdef IPV6_V6ONLY
+  if (darwin == 27) return IPV6_V6ONLY;
+#endif
+#ifdef IPV6_UNICAST_HOPS
+  if (darwin == 4) return IPV6_UNICAST_HOPS;
+#endif
+#ifdef IPV6_MULTICAST_IF
+  if (darwin == 9) return IPV6_MULTICAST_IF;
+#endif
+#ifdef IPV6_MULTICAST_HOPS
+  if (darwin == 10) return IPV6_MULTICAST_HOPS;
+#endif
+#ifdef IPV6_MULTICAST_LOOP
+  if (darwin == 11) return IPV6_MULTICAST_LOOP;
+#endif
+#ifdef IPV6_JOIN_GROUP
+  if (darwin == 12) return IPV6_JOIN_GROUP;
+#endif
+#ifdef IPV6_LEAVE_GROUP
+  if (darwin == 13) return IPV6_LEAVE_GROUP;
+#endif
+#ifdef IPV6_TCLASS
+  if (darwin == 36) return IPV6_TCLASS;
+#endif
+#ifdef IPV6_RECVTCLASS
+  if (darwin == 35) return IPV6_RECVTCLASS;
+#endif
+  return fallback;
+}
+
+inline int ipv6_to_darwin(int host, int fallback) {
+#ifdef IPV6_V6ONLY
+  if (host == IPV6_V6ONLY) return 27;
+#endif
+#ifdef IPV6_UNICAST_HOPS
+  if (host == IPV6_UNICAST_HOPS) return 4;
+#endif
+#ifdef IPV6_MULTICAST_IF
+  if (host == IPV6_MULTICAST_IF) return 9;
+#endif
+#ifdef IPV6_MULTICAST_HOPS
+  if (host == IPV6_MULTICAST_HOPS) return 10;
+#endif
+#ifdef IPV6_MULTICAST_LOOP
+  if (host == IPV6_MULTICAST_LOOP) return 11;
+#endif
+#ifdef IPV6_JOIN_GROUP
+  if (host == IPV6_JOIN_GROUP) return 12;
+#endif
+#ifdef IPV6_LEAVE_GROUP
+  if (host == IPV6_LEAVE_GROUP) return 13;
+#endif
+#ifdef IPV6_TCLASS
+  if (host == IPV6_TCLASS) return 36;
+#endif
+#ifdef IPV6_RECVTCLASS
+  if (host == IPV6_RECVTCLASS) return 35;
+#endif
+  return fallback;
+}
+
 inline int locale_to_host(int darwin, int fallback) {
 #ifdef LC_ALL
   if (darwin == 0) return LC_ALL;
@@ -1639,6 +1917,52 @@ inline int msync_to_darwin(int host) {
 #endif
 #ifdef MS_SYNC
   if ((host & MS_SYNC) == MS_SYNC) darwin |= 16;
+#endif
+  return darwin;
+}
+
+inline int ni_to_host(int darwin) {
+  int host = 0;
+#ifdef NI_NOFQDN
+  if (darwin & 1) host |= NI_NOFQDN;
+#endif
+#ifdef NI_NUMERICHOST
+  if (darwin & 2) host |= NI_NUMERICHOST;
+#endif
+#ifdef NI_NAMEREQD
+  if (darwin & 4) host |= NI_NAMEREQD;
+#endif
+#ifdef NI_NUMERICSERV
+  if (darwin & 8) host |= NI_NUMERICSERV;
+#endif
+#ifdef NI_DGRAM
+  if (darwin & 16) host |= NI_DGRAM;
+#endif
+#ifdef NI_NUMERICSCOPE
+  if (darwin & 256) host |= NI_NUMERICSCOPE;
+#endif
+  return host;
+}
+
+inline int ni_to_darwin(int host) {
+  int darwin = 0;
+#ifdef NI_NOFQDN
+  if ((host & NI_NOFQDN) == NI_NOFQDN) darwin |= 1;
+#endif
+#ifdef NI_NUMERICHOST
+  if ((host & NI_NUMERICHOST) == NI_NUMERICHOST) darwin |= 2;
+#endif
+#ifdef NI_NAMEREQD
+  if ((host & NI_NAMEREQD) == NI_NAMEREQD) darwin |= 4;
+#endif
+#ifdef NI_NUMERICSERV
+  if ((host & NI_NUMERICSERV) == NI_NUMERICSERV) darwin |= 8;
+#endif
+#ifdef NI_DGRAM
+  if ((host & NI_DGRAM) == NI_DGRAM) darwin |= 16;
+#endif
+#ifdef NI_NUMERICSCOPE
+  if ((host & NI_NUMERICSCOPE) == NI_NUMERICSCOPE) darwin |= 256;
 #endif
   return darwin;
 }
@@ -2056,6 +2380,20 @@ inline int rlimit_to_darwin(int host, int fallback) {
   return fallback;
 }
 
+inline int scm_to_host(int darwin, int fallback) {
+#ifdef SCM_RIGHTS
+  if (darwin == 1) return SCM_RIGHTS;
+#endif
+  return fallback;
+}
+
+inline int scm_to_darwin(int host, int fallback) {
+#ifdef SCM_RIGHTS
+  if (host == SCM_RIGHTS) return 1;
+#endif
+  return fallback;
+}
+
 inline int seek_to_host(int darwin, int fallback) {
 #ifdef SEEK_SET
   if (darwin == 0) return SEEK_SET;
@@ -2315,6 +2653,128 @@ inline int signal_to_darwin(int host, int fallback) {
 #endif
 #ifdef SIGXFSZ
   if (host == SIGXFSZ) return 25;
+#endif
+  return fallback;
+}
+
+inline int so_to_host(int darwin, int fallback) {
+#ifdef SO_DEBUG
+  if (darwin == 1) return SO_DEBUG;
+#endif
+#ifdef SO_ACCEPTCONN
+  if (darwin == 2) return SO_ACCEPTCONN;
+#endif
+#ifdef SO_REUSEADDR
+  if (darwin == 4) return SO_REUSEADDR;
+#endif
+#ifdef SO_KEEPALIVE
+  if (darwin == 8) return SO_KEEPALIVE;
+#endif
+#ifdef SO_DONTROUTE
+  if (darwin == 16) return SO_DONTROUTE;
+#endif
+#ifdef SO_BROADCAST
+  if (darwin == 32) return SO_BROADCAST;
+#endif
+#ifdef SO_LINGER
+  if (darwin == 128) return SO_LINGER;
+#endif
+#ifdef SO_OOBINLINE
+  if (darwin == 256) return SO_OOBINLINE;
+#endif
+#ifdef SO_REUSEPORT
+  if (darwin == 512) return SO_REUSEPORT;
+#endif
+#ifdef SO_SNDBUF
+  if (darwin == 4097) return SO_SNDBUF;
+#endif
+#ifdef SO_RCVBUF
+  if (darwin == 4098) return SO_RCVBUF;
+#endif
+#ifdef SO_SNDLOWAT
+  if (darwin == 4099) return SO_SNDLOWAT;
+#endif
+#ifdef SO_RCVLOWAT
+  if (darwin == 4100) return SO_RCVLOWAT;
+#endif
+#ifdef SO_SNDTIMEO
+  if (darwin == 4101) return SO_SNDTIMEO;
+#endif
+#ifdef SO_RCVTIMEO
+  if (darwin == 4102) return SO_RCVTIMEO;
+#endif
+#ifdef SO_ERROR
+  if (darwin == 4103) return SO_ERROR;
+#endif
+#ifdef SO_TYPE
+  if (darwin == 4104) return SO_TYPE;
+#endif
+#ifdef SO_TIMESTAMP
+  if (darwin == 1024) return SO_TIMESTAMP;
+#endif
+#ifdef SO_LINGER
+  if (darwin == 4224) return SO_LINGER;
+#endif
+  return fallback;
+}
+
+inline int so_to_darwin(int host, int fallback) {
+#ifdef SO_DEBUG
+  if (host == SO_DEBUG) return 1;
+#endif
+#ifdef SO_ACCEPTCONN
+  if (host == SO_ACCEPTCONN) return 2;
+#endif
+#ifdef SO_REUSEADDR
+  if (host == SO_REUSEADDR) return 4;
+#endif
+#ifdef SO_KEEPALIVE
+  if (host == SO_KEEPALIVE) return 8;
+#endif
+#ifdef SO_DONTROUTE
+  if (host == SO_DONTROUTE) return 16;
+#endif
+#ifdef SO_BROADCAST
+  if (host == SO_BROADCAST) return 32;
+#endif
+#ifdef SO_LINGER
+  if (host == SO_LINGER) return 128;
+#endif
+#ifdef SO_OOBINLINE
+  if (host == SO_OOBINLINE) return 256;
+#endif
+#ifdef SO_REUSEPORT
+  if (host == SO_REUSEPORT) return 512;
+#endif
+#ifdef SO_SNDBUF
+  if (host == SO_SNDBUF) return 4097;
+#endif
+#ifdef SO_RCVBUF
+  if (host == SO_RCVBUF) return 4098;
+#endif
+#ifdef SO_SNDLOWAT
+  if (host == SO_SNDLOWAT) return 4099;
+#endif
+#ifdef SO_RCVLOWAT
+  if (host == SO_RCVLOWAT) return 4100;
+#endif
+#ifdef SO_SNDTIMEO
+  if (host == SO_SNDTIMEO) return 4101;
+#endif
+#ifdef SO_RCVTIMEO
+  if (host == SO_RCVTIMEO) return 4102;
+#endif
+#ifdef SO_ERROR
+  if (host == SO_ERROR) return 4103;
+#endif
+#ifdef SO_TYPE
+  if (host == SO_TYPE) return 4104;
+#endif
+#ifdef SO_TIMESTAMP
+  if (host == SO_TIMESTAMP) return 1024;
+#endif
+#ifdef SO_LINGER
+  if (host == SO_LINGER) return 4224;
 #endif
   return fallback;
 }
@@ -3132,6 +3592,56 @@ inline int sysconf_to_darwin(int host, int fallback) {
 #endif
 #ifdef _SC_XOPEN_XCU_VERSION
   if (host == _SC_XOPEN_XCU_VERSION) return 121;
+#endif
+  return fallback;
+}
+
+inline int tcp_to_host(int darwin, int fallback) {
+#ifdef TCP_NODELAY
+  if (darwin == 1) return TCP_NODELAY;
+#endif
+#ifdef TCP_MAXSEG
+  if (darwin == 2) return TCP_MAXSEG;
+#endif
+#ifdef TCP_KEEPINTVL
+  if (darwin == 257) return TCP_KEEPINTVL;
+#endif
+#ifdef TCP_KEEPCNT
+  if (darwin == 258) return TCP_KEEPCNT;
+#endif
+#ifdef TCP_FASTOPEN
+  if (darwin == 261) return TCP_FASTOPEN;
+#endif
+#ifdef TCP_NOTSENT_LOWAT
+  if (darwin == 513) return TCP_NOTSENT_LOWAT;
+#endif
+#ifdef TCP_KEEPIDLE
+  if (darwin == 16) return TCP_KEEPIDLE;
+#endif
+  return fallback;
+}
+
+inline int tcp_to_darwin(int host, int fallback) {
+#ifdef TCP_NODELAY
+  if (host == TCP_NODELAY) return 1;
+#endif
+#ifdef TCP_MAXSEG
+  if (host == TCP_MAXSEG) return 2;
+#endif
+#ifdef TCP_KEEPINTVL
+  if (host == TCP_KEEPINTVL) return 257;
+#endif
+#ifdef TCP_KEEPCNT
+  if (host == TCP_KEEPCNT) return 258;
+#endif
+#ifdef TCP_FASTOPEN
+  if (host == TCP_FASTOPEN) return 261;
+#endif
+#ifdef TCP_NOTSENT_LOWAT
+  if (host == TCP_NOTSENT_LOWAT) return 513;
+#endif
+#ifdef TCP_KEEPIDLE
+  if (host == TCP_KEEPIDLE) return 16;
 #endif
   return fallback;
 }

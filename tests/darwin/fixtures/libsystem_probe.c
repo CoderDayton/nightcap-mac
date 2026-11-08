@@ -31,6 +31,56 @@ int inet_pton(int, const char*, void*);
 struct rlimit { unsigned long long cur, max; };
 int getrlimit(int, struct rlimit*);
 int setrlimit(int, const struct rlimit*);
+// The leading fields of Darwin's FILE, which its inline getc/putc macros use.
+typedef struct { unsigned char* p; int r; int w; } FILE;
+extern FILE* __stdoutp;
+FILE* fopen(const char*, const char*);
+int fclose(FILE*);
+int fprintf(FILE*, const char*, ...);
+int fputs(const char*, FILE*);
+char* fgets(char*, int, FILE*);
+int fseek(FILE*, long, int);
+long ftell(FILE*);
+int feof(FILE*);
+int fileno(FILE*);
+int __srget(FILE*);
+int __swbuf(int, FILE*);
+int strcmp(const char*, const char*);
+// Darwin's __sgetc and the buffered half of __sputc.
+#define darwin_getc(f) (--(f)->r < 0 ? __srget(f) : (int)(*(f)->p++))
+#define darwin_putc(c, f) (--(f)->w >= 0 ? (int)(*(f)->p++ = (c)) : __swbuf((c), (f)))
+// Darwin socket layouts and numbers.
+struct sockaddr_in6 { unsigned char len, family; unsigned short port; unsigned flowinfo; unsigned char addr[16];
+                      unsigned scope; };
+struct iovec { void* base; size_t len; };
+struct msghdr { void* name; unsigned namelen; struct iovec* iov; int iovlen; void* control; unsigned controllen;
+                int flags; };
+struct cmsghdr { unsigned len; int level, type; };
+struct addrinfo { int flags, family, socktype, protocol; unsigned addrlen; char* canonname;
+                  unsigned char* addr; struct addrinfo* next; };
+struct ifaddrs { struct ifaddrs* next; char* name; unsigned flags; unsigned char* addr, *netmask, *dstaddr;
+                 void* data; };
+struct darwin_timeval { long sec; int usec; int padding; };
+enum { D_AF_UNIX = 1, D_AF_INET = 2, D_AF_LINK = 18, D_AF_INET6 = 30, D_SOCK_STREAM = 1, D_SOCK_DGRAM = 2,
+       D_SOL_SOCKET = 0xffff, D_SO_RCVTIMEO = 0x1006, D_SO_TYPE = 0x1008, D_SO_NOSIGPIPE = 0x1022,
+       D_SCM_RIGHTS = 1, D_IFF_LOOPBACK = 8, D_IFT_LOOP = 24 };
+int socket(int, int, int);
+int socketpair(int, int, int, int*);
+int bind(int, const void*, unsigned);
+int getsockname(int, void*, unsigned*);
+int setsockopt(int, int, int, const void*, unsigned);
+int getsockopt(int, int, int, void*, unsigned*);
+long sendto(int, const void*, size_t, int, const void*, unsigned);
+long sendmsg(int, const struct msghdr*, int);
+long recvmsg(int, struct msghdr*, int);
+int close(int);
+int dup2(int, int);
+long write(int, const void*, size_t);
+int getaddrinfo(const char*, const char*, const struct addrinfo*, struct addrinfo**);
+void freeaddrinfo(struct addrinfo*);
+int getnameinfo(const void*, unsigned, char*, unsigned, char*, unsigned, int);
+int getifaddrs(struct ifaddrs**);
+void freeifaddrs(struct ifaddrs*);
 extern unsigned long __stack_chk_guard;
 extern unsigned char _DefaultRuneLocale[];
 
@@ -101,6 +151,154 @@ unsigned long long probe_address_space_limit(void) {
   struct rlimit limit;
   if (getrlimit(5, &limit) != 0 || setrlimit(5, &limit) != 0 || getrlimit(5, &limit) != 0) return 0;
   return limit.max;
+}
+// Writes through every path, reads it back; 0 on success, else the failing step.
+int probe_stdio_round_trip(const char* path) {
+  FILE* f = fopen(path, "w+");
+  if (!f) return 1;
+  if (fprintf(f, "%d-%s", 42, "ab") != 5 || fputs("cd", f) < 0) return 2;
+  darwin_putc('\n', f);
+  if (ftell(f) != 8 || fseek(f, 0, 0) != 0) return 3;
+  char line[16];
+  if (!fgets(line, sizeof line, f) || strcmp(line, "42-abcd\n") != 0) return 4;
+  if (fseek(f, 0, 0) != 0 || darwin_getc(f) != '4' || darwin_getc(f) != '2') return 5;
+  fseek(f, 0, 2);
+  if (darwin_getc(f) != -1 || !feof(f)) return 6;
+  if (fclose(f) != 0) return 7;
+  return fileno(__stdoutp) == 1 ? 0 : 8;
+}
+// UDP to itself over ::1; 0 on success, else the failing step.
+int probe_udp6_loopback(void) {
+  int s = socket(D_AF_INET6, D_SOCK_DGRAM, 0);
+  if (s < 0) return 1;
+  struct sockaddr_in6 self = {28, D_AF_INET6};
+  self.addr[15] = 1;
+  if (bind(s, &self, 28) != 0) return 2;
+  unsigned length = sizeof self;
+  if (getsockname(s, &self, &length) != 0 || length != 28 || self.len != 28 || self.family != D_AF_INET6) return 3;
+  // Garbage in the padding after tv_usec must not reach the host.
+  struct darwin_timeval timeout = {1, 0, 0x7fffffff};
+  if (setsockopt(s, D_SOL_SOCKET, D_SO_RCVTIMEO, &timeout, sizeof timeout) != 0) return 4;
+  struct darwin_timeval read_back = {0, -1, 0};
+  length = sizeof read_back;
+  if (getsockopt(s, D_SOL_SOCKET, D_SO_RCVTIMEO, &read_back, &length) != 0 || read_back.sec != 1 ||
+      read_back.usec != 0)
+    return 5;
+  int on = 1, type = 0;
+  length = sizeof type;
+  if (setsockopt(s, D_SOL_SOCKET, D_SO_NOSIGPIPE, &on, sizeof on) != 0) return 6;
+  if (getsockopt(s, D_SOL_SOCKET, D_SO_TYPE, &type, &length) != 0 || type != D_SOCK_DGRAM) return 7;
+  if (sendto(s, "hi", 2, 0, &self, 28) != 2) return 8;
+  char buffer[4];
+  struct iovec iov = {buffer, sizeof buffer};
+  struct sockaddr_in6 from = {0};
+  struct msghdr message = {&from, sizeof from, &iov, 1, 0, 0, 0};
+  if (recvmsg(s, &message, 0) != 2 || message.namelen != 28 || from.family != D_AF_INET6 || from.port != self.port)
+    return 9;
+  close(s);
+  return 0;
+}
+
+// SO_NOSIGPIPE belongs to the socket, so a duplicate shares it and a new
+// socket on a reused descriptor doesn't. Returns the write's Darwin errno
+// (EPIPE is 32, with no SIGPIPE), else a negative step.
+int probe_nosigpipe_dup(void) {
+  int pair[2], on = 1, read_back = 0;
+  unsigned length = sizeof read_back;
+  if (socketpair(D_AF_UNIX, D_SOCK_STREAM, 0, pair) != 0) return -1;
+  if (setsockopt(pair[0], D_SOL_SOCKET, D_SO_NOSIGPIPE, &on, sizeof on) != 0) return -2;
+  const int copy = dup2(pair[0], 200);
+  if (copy != 200) return -3;
+  if (getsockopt(copy, D_SOL_SOCKET, D_SO_NOSIGPIPE, &read_back, &length) != 0 || read_back != 1) return -4;
+  close(pair[1]);
+  *__error() = 0;
+  const long written = write(copy, "x", 1);
+  const int error = *__error();
+  close(copy);
+  close(pair[0]);
+  if (socketpair(D_AF_UNIX, D_SOCK_STREAM, 0, pair) != 0 || dup2(pair[0], 200) != 200) return -5;
+  length = sizeof read_back;
+  if (getsockopt(200, D_SOL_SOCKET, D_SO_NOSIGPIPE, &read_back, &length) != 0 || read_back != 0) return -6;
+  close(200);
+  close(pair[0]);
+  close(pair[1]);
+  return written == -1 ? error : -7;
+}
+
+// Closed sockets' entries are pruned once 64 accumulate; a live one keeps its
+// setting through that. 0 on success.
+int probe_nosigpipe_prune(void) {
+  int keep[2], on = 1, read_back = 0;
+  unsigned length = sizeof read_back;
+  if (socketpair(D_AF_UNIX, D_SOCK_STREAM, 0, keep) != 0) return 1;
+  if (setsockopt(keep[0], D_SOL_SOCKET, D_SO_NOSIGPIPE, &on, sizeof on) != 0) return 2;
+  for (int i = 0; i < 200; ++i) {
+    int pair[2];
+    if (socketpair(D_AF_UNIX, D_SOCK_STREAM, 0, pair) != 0) return 3;
+    if (setsockopt(pair[0], D_SOL_SOCKET, D_SO_NOSIGPIPE, &on, sizeof on) != 0) return 4;
+    close(pair[0]);
+    close(pair[1]);
+  }
+  if (getsockopt(keep[0], D_SOL_SOCKET, D_SO_NOSIGPIPE, &read_back, &length) != 0 || read_back != 1) return 5;
+  close(keep[0]);
+  close(keep[1]);
+  return 0;
+}
+
+// Sends a descriptor over a socket pair with a Darwin SCM_RIGHTS message.
+int probe_pass_fd(void) {
+  int pair[2];
+  if (socketpair(D_AF_UNIX, D_SOCK_STREAM, 0, pair) != 0) return 1;
+  struct { struct cmsghdr header; int fd; } out = {{16, D_SOL_SOCKET, D_SCM_RIGHTS}, pair[0]}, in = {{0}, -1};
+  char byte = 'x';
+  struct iovec iov = {&byte, 1};
+  struct msghdr message = {0, 0, &iov, 1, &out, sizeof out, 0};
+  if (sendmsg(pair[0], &message, 0) != 1) return 2;
+  message.control = &in;
+  message.controllen = sizeof in;
+  if (recvmsg(pair[1], &message, 0) != 1) return 3;
+  if (message.controllen != 16 || in.header.len != 16 || in.header.level != D_SOL_SOCKET ||
+      in.header.type != D_SCM_RIGHTS)
+    return 4;
+  if (in.fd < 0 || in.fd == pair[0]) return 5;
+  close(in.fd);
+  close(pair[0]);
+  close(pair[1]);
+  return 0;
+}
+
+int probe_numeric_lookup(void) {
+  struct addrinfo hints = {4 | 0x1000, D_AF_INET, D_SOCK_STREAM};  // AI_NUMERICHOST | AI_NUMERICSERV
+  struct addrinfo* result = 0;
+  if (getaddrinfo("127.0.0.1", "80", &hints, &result) != 0 || !result) return 1;
+  const unsigned char* a = result->addr;
+  if (result->family != D_AF_INET || result->socktype != D_SOCK_STREAM || result->addrlen != 16 || a[0] != 16 ||
+      a[1] != D_AF_INET || a[2] != 0 || a[3] != 80 || result->canonname)
+    return 2;
+  char host[32], service[8];
+  // NI_NUMERICHOST | NI_NUMERICSERV
+  if (getnameinfo(a, 16, host, sizeof host, service, sizeof service, 2 | 8) != 0) return 3;
+  freeaddrinfo(result);
+  if (strcmp(host, "127.0.0.1") != 0 || strcmp(service, "80") != 0) return 4;
+  // A zero socktype means any.
+  hints.socktype = 0;
+  if (getaddrinfo("127.0.0.1", "80", &hints, &result) != 0 || !result) return 5;
+  freeaddrinfo(result);
+  return 0;
+}
+
+// Bit 0: a loopback IPv4 address; bit 1: a loopback AF_LINK entry.
+int probe_loopback_interfaces(void) {
+  struct ifaddrs* list;
+  if (getifaddrs(&list) != 0) return -1;
+  int found = 0;
+  for (struct ifaddrs* i = list; i; i = i->next) {
+    if (!(i->flags & D_IFF_LOOPBACK) || !i->addr) continue;
+    if (i->addr[1] == D_AF_INET && i->addr[0] == 16) found |= 1;
+    if (i->addr[1] == D_AF_LINK && i->addr[4] == D_IFT_LOOP) found |= 2;
+  }
+  freeifaddrs(list);
+  return found;
 }
 
 int main(void) { return 0; }

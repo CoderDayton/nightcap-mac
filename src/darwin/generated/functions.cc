@@ -713,13 +713,6 @@ int f_sem_unlink(const char * a0) {
   return forward<int>(result);
 }
 
-long f_send(int a0, const void * a1, unsigned long a2, int a3) {
-  errno = 0;
-  auto result = (::send)(a0, a1, a2, msg_to_host(a3));
-  store_host_errno();
-  return forward<long>(result);
-}
-
 int f_setenv(const char * a0, const char * a1, int a2) {
   errno = 0;
   auto result = (::setenv)(a0, a1, a2);
@@ -1114,20 +1107,6 @@ int f_wmemcmp(const wchar_t * a0, const wchar_t * a1, unsigned long a2) {
   return forward<int>(result);
 }
 
-long f_write(int a0, const void * a1, unsigned long a2) {
-  errno = 0;
-  auto result = (::write)(a0, a1, a2);
-  store_host_errno();
-  return forward<long>(result);
-}
-
-long f_writev(int a0, const struct iovec * a1, int a2) {
-  errno = 0;
-  auto result = (::writev)(a0, a1, a2);
-  store_host_errno();
-  return forward<long>(result);
-}
-
 }  // namespace
 
 void register_functions(loader::HostLibrary& library) {
@@ -1222,7 +1201,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_rename", &f_rename);
   define(library, "_rmdir", &f_rmdir);
   define(library, "_sem_unlink", &f_sem_unlink);
-  define(library, "_send", &f_send);
   define(library, "_setenv", &f_setenv);
   define(library, "_setgid", &f_setgid);
   define(library, "_setgroups", &f_setgroups);
@@ -1285,8 +1263,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_wcslen", &f_wcslen);
   define(library, "_wcsncpy", &f_wcsncpy);
   define(library, "_wmemcmp", &f_wmemcmp);
-  define(library, "_write", &f_write);
-  define(library, "_writev", &f_writev);
 }
 
 }  // namespace nightcap::darwin::generated

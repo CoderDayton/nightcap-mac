@@ -56,6 +56,15 @@ inline constexpr int DARWIN_AF_UNSPEC = 0;
 inline constexpr int DARWIN_AF_UTUN = 38;
 inline constexpr int DARWIN_AF_VSOCK = 40;
 
+inline constexpr int DARWIN_AI_PASSIVE = 1;
+inline constexpr int DARWIN_AI_CANONNAME = 2;
+inline constexpr int DARWIN_AI_NUMERICHOST = 4;
+inline constexpr int DARWIN_AI_NUMERICSERV = 0x1000;
+inline constexpr int DARWIN_AI_ADDRCONFIG = 0x400;
+inline constexpr int DARWIN_AI_V4MAPPED = 0x800;
+inline constexpr int DARWIN_AI_ALL = 0x100;
+inline constexpr int DARWIN_AI_V4MAPPED_CFG = 0x200;
+
 inline constexpr int DARWIN_AT_FDCWD = -2;
 inline constexpr int DARWIN_AT_SYMLINK_NOFOLLOW = 32;
 
@@ -248,10 +257,45 @@ inline constexpr int DARWIN_F_RDLCK = 1;
 inline constexpr int DARWIN_F_UNLCK = 2;
 inline constexpr int DARWIN_F_WRLCK = 3;
 
+inline constexpr int DARWIN_IFF_UP = 1;
+inline constexpr int DARWIN_IFF_BROADCAST = 2;
+inline constexpr int DARWIN_IFF_DEBUG = 4;
+inline constexpr int DARWIN_IFF_LOOPBACK = 8;
+inline constexpr int DARWIN_IFF_POINTOPOINT = 16;
+inline constexpr int DARWIN_IFF_NOTRAILERS = 32;
+inline constexpr int DARWIN_IFF_RUNNING = 64;
+inline constexpr int DARWIN_IFF_NOARP = 128;
+inline constexpr int DARWIN_IFF_PROMISC = 0x100;
+inline constexpr int DARWIN_IFF_ALLMULTI = 0x200;
+inline constexpr int DARWIN_IFF_MULTICAST = 0x8000;
+
 inline constexpr unsigned DARWIN_FIONBIO = 0x8004667eu;
 inline constexpr int DARWIN_FIONREAD = 0x4004667f;
 inline constexpr int DARWIN_TIOCGWINSZ = 0x40087468;
 inline constexpr int DARWIN_TIOCPTYGNAME = 0x40807453;
+
+inline constexpr int DARWIN_IP_TOS = 3;
+inline constexpr int DARWIN_IP_TTL = 4;
+inline constexpr int DARWIN_IP_HDRINCL = 2;
+inline constexpr int DARWIN_IP_RECVTOS = 27;
+inline constexpr int DARWIN_IP_PKTINFO = 26;
+inline constexpr int DARWIN_IP_RECVPKTINFO = 26;
+inline constexpr int DARWIN_IP_MULTICAST_IF = 9;
+inline constexpr int DARWIN_IP_MULTICAST_TTL = 10;
+inline constexpr int DARWIN_IP_MULTICAST_LOOP = 11;
+inline constexpr int DARWIN_IP_ADD_MEMBERSHIP = 12;
+inline constexpr int DARWIN_IP_DROP_MEMBERSHIP = 13;
+inline constexpr int DARWIN_IP_BOUND_IF = 25;
+
+inline constexpr int DARWIN_IPV6_V6ONLY = 27;
+inline constexpr int DARWIN_IPV6_UNICAST_HOPS = 4;
+inline constexpr int DARWIN_IPV6_MULTICAST_IF = 9;
+inline constexpr int DARWIN_IPV6_MULTICAST_HOPS = 10;
+inline constexpr int DARWIN_IPV6_MULTICAST_LOOP = 11;
+inline constexpr int DARWIN_IPV6_JOIN_GROUP = 12;
+inline constexpr int DARWIN_IPV6_LEAVE_GROUP = 13;
+inline constexpr int DARWIN_IPV6_TCLASS = 36;
+inline constexpr int DARWIN_IPV6_RECVTCLASS = 35;
 
 inline constexpr int DARWIN_LC_ALL = 0;
 inline constexpr int DARWIN_LC_COLLATE = 1;
@@ -298,6 +342,23 @@ inline constexpr int DARWIN_MSG_NOSIGNAL = 0x80000;
 inline constexpr int DARWIN_MS_ASYNC = 1;
 inline constexpr int DARWIN_MS_INVALIDATE = 2;
 inline constexpr int DARWIN_MS_SYNC = 16;
+
+inline constexpr int DARWIN_SOL_SOCKET = 0xffff;
+inline constexpr int DARWIN_IPPROTO_IP = 0;
+inline constexpr int DARWIN_IPPROTO_TCP = 6;
+inline constexpr int DARWIN_IPPROTO_UDP = 17;
+inline constexpr int DARWIN_IPPROTO_IPV6 = 41;
+inline constexpr int DARWIN_SO_NOSIGPIPE = 0x1022;
+inline constexpr int DARWIN_IFT_OTHER = 1;
+inline constexpr int DARWIN_IFT_ETHER = 6;
+inline constexpr int DARWIN_IFT_LOOP = 24;
+
+inline constexpr int DARWIN_NI_NOFQDN = 1;
+inline constexpr int DARWIN_NI_NUMERICHOST = 2;
+inline constexpr int DARWIN_NI_NAMEREQD = 4;
+inline constexpr int DARWIN_NI_NUMERICSERV = 8;
+inline constexpr int DARWIN_NI_DGRAM = 16;
+inline constexpr int DARWIN_NI_NUMERICSCOPE = 0x100;
 
 inline constexpr int DARWIN_O_NONBLOCK = 4;
 inline constexpr int DARWIN_O_APPEND = 8;
@@ -374,6 +435,8 @@ inline constexpr int DARWIN_RLIMIT_MEMLOCK = 6;
 inline constexpr int DARWIN_RLIMIT_NPROC = 7;
 inline constexpr int DARWIN_RLIMIT_NOFILE = 8;
 
+inline constexpr int DARWIN_SCM_RIGHTS = 1;
+
 inline constexpr int DARWIN_SEEK_SET = 0;
 inline constexpr int DARWIN_SEEK_CUR = 1;
 inline constexpr int DARWIN_SEEK_END = 2;
@@ -417,6 +480,26 @@ inline constexpr int DARWIN_SIGWINCH = 28;
 inline constexpr int DARWIN_SIGXCPU = 24;
 inline constexpr int DARWIN_SIGXFSZ = 25;
 
+inline constexpr int DARWIN_SO_DEBUG = 1;
+inline constexpr int DARWIN_SO_ACCEPTCONN = 2;
+inline constexpr int DARWIN_SO_REUSEADDR = 4;
+inline constexpr int DARWIN_SO_KEEPALIVE = 8;
+inline constexpr int DARWIN_SO_DONTROUTE = 16;
+inline constexpr int DARWIN_SO_BROADCAST = 32;
+inline constexpr int DARWIN_SO_LINGER = 128;
+inline constexpr int DARWIN_SO_LINGER_SEC = 0x1080;
+inline constexpr int DARWIN_SO_OOBINLINE = 0x100;
+inline constexpr int DARWIN_SO_REUSEPORT = 0x200;
+inline constexpr int DARWIN_SO_SNDBUF = 0x1001;
+inline constexpr int DARWIN_SO_RCVBUF = 0x1002;
+inline constexpr int DARWIN_SO_SNDLOWAT = 0x1003;
+inline constexpr int DARWIN_SO_RCVLOWAT = 0x1004;
+inline constexpr int DARWIN_SO_SNDTIMEO = 0x1005;
+inline constexpr int DARWIN_SO_RCVTIMEO = 0x1006;
+inline constexpr int DARWIN_SO_ERROR = 0x1007;
+inline constexpr int DARWIN_SO_TYPE = 0x1008;
+inline constexpr int DARWIN_SO_TIMESTAMP = 0x400;
+
 inline constexpr int DARWIN_SOCK_STREAM = 1;
 inline constexpr int DARWIN_SOCK_DGRAM = 2;
 inline constexpr int DARWIN_SOCK_RAW = 3;
@@ -428,6 +511,13 @@ inline constexpr int DARWIN_MNT_NOEXEC = 4;
 inline constexpr int DARWIN_MNT_NOSUID = 8;
 inline constexpr int DARWIN_MNT_NODEV = 16;
 inline constexpr int DARWIN_MNT_LOCAL = 0x1000;
+
+inline constexpr int DARWIN__IOFBF = 0;
+inline constexpr int DARWIN__IOLBF = 1;
+inline constexpr int DARWIN__IONBF = 2;
+inline constexpr int DARWIN_EOF = -1;
+inline constexpr int DARWIN___SEOF = 32;
+inline constexpr int DARWIN___SERR = 64;
 
 inline constexpr int DARWIN__SC_2_CHAR_TERM = 20;
 inline constexpr int DARWIN__SC_2_C_BIND = 18;
@@ -558,6 +648,14 @@ inline constexpr int DARWIN__SC_XOPEN_STREAMS = 114;
 inline constexpr int DARWIN__SC_XOPEN_UNIX = 115;
 inline constexpr int DARWIN__SC_XOPEN_VERSION = 116;
 inline constexpr int DARWIN__SC_XOPEN_XCU_VERSION = 121;
+
+inline constexpr int DARWIN_TCP_NODELAY = 1;
+inline constexpr int DARWIN_TCP_MAXSEG = 2;
+inline constexpr int DARWIN_TCP_KEEPALIVE = 16;
+inline constexpr int DARWIN_TCP_KEEPINTVL = 0x101;
+inline constexpr int DARWIN_TCP_KEEPCNT = 0x102;
+inline constexpr int DARWIN_TCP_FASTOPEN = 0x105;
+inline constexpr int DARWIN_TCP_NOTSENT_LOWAT = 0x201;
 
 inline constexpr int DARWIN_WNOHANG = 1;
 inline constexpr int DARWIN_WUNTRACED = 2;
@@ -715,6 +813,173 @@ static_assert(sizeof(iovec) == 16);
 static_assert(alignof(iovec) == 8);
 static_assert(offsetof(iovec, iov_base) == 0);
 static_assert(offsetof(iovec, iov_len) == 8);
+
+struct sbuf {
+  void* _base;
+  std::int32_t _size;
+};
+static_assert(sizeof(sbuf) == 16);
+static_assert(alignof(sbuf) == 8);
+static_assert(offsetof(sbuf, _base) == 0);
+static_assert(offsetof(sbuf, _size) == 8);
+
+struct file {
+  void* _p;
+  std::int32_t _r;
+  std::int32_t _w;
+  std::int16_t _flags;
+  std::int16_t _file;
+  sbuf _bf;
+  std::int32_t _lbfsize;
+  void* _cookie;
+  void* _close;
+  void* _read;
+  void* _seek;
+  void* _write;
+  sbuf _ub;
+  void* _extra;
+  std::int32_t _ur;
+  std::uint8_t _ubuf[3];
+  std::uint8_t _nbuf[1];
+  sbuf _lb;
+  std::int32_t _blksize;
+  std::int64_t _offset;
+};
+static_assert(sizeof(file) == 152);
+static_assert(alignof(file) == 8);
+static_assert(offsetof(file, _p) == 0);
+static_assert(offsetof(file, _r) == 8);
+static_assert(offsetof(file, _w) == 12);
+static_assert(offsetof(file, _flags) == 16);
+static_assert(offsetof(file, _file) == 18);
+static_assert(offsetof(file, _bf) == 24);
+static_assert(offsetof(file, _lbfsize) == 40);
+static_assert(offsetof(file, _cookie) == 48);
+static_assert(offsetof(file, _close) == 56);
+static_assert(offsetof(file, _read) == 64);
+static_assert(offsetof(file, _seek) == 72);
+static_assert(offsetof(file, _write) == 80);
+static_assert(offsetof(file, _ub) == 88);
+static_assert(offsetof(file, _extra) == 104);
+static_assert(offsetof(file, _ur) == 112);
+static_assert(offsetof(file, _ubuf) == 116);
+static_assert(offsetof(file, _nbuf) == 119);
+static_assert(offsetof(file, _lb) == 120);
+static_assert(offsetof(file, _blksize) == 136);
+static_assert(offsetof(file, _offset) == 144);
+
+struct sockaddr {
+  std::uint8_t sa_len;
+  std::uint8_t sa_family;
+  char sa_data[14];
+};
+static_assert(sizeof(sockaddr) == 16);
+static_assert(alignof(sockaddr) == 1);
+static_assert(offsetof(sockaddr, sa_len) == 0);
+static_assert(offsetof(sockaddr, sa_family) == 1);
+static_assert(offsetof(sockaddr, sa_data) == 2);
+
+struct sockaddr_un {
+  std::uint8_t sun_len;
+  std::uint8_t sun_family;
+  char sun_path[104];
+};
+static_assert(sizeof(sockaddr_un) == 106);
+static_assert(alignof(sockaddr_un) == 1);
+static_assert(offsetof(sockaddr_un, sun_len) == 0);
+static_assert(offsetof(sockaddr_un, sun_family) == 1);
+static_assert(offsetof(sockaddr_un, sun_path) == 2);
+
+struct sockaddr_dl {
+  std::uint8_t sdl_len;
+  std::uint8_t sdl_family;
+  std::uint16_t sdl_index;
+  std::uint8_t sdl_type;
+  std::uint8_t sdl_nlen;
+  std::uint8_t sdl_alen;
+  std::uint8_t sdl_slen;
+  char sdl_data[12];
+};
+static_assert(sizeof(sockaddr_dl) == 20);
+static_assert(alignof(sockaddr_dl) == 2);
+static_assert(offsetof(sockaddr_dl, sdl_len) == 0);
+static_assert(offsetof(sockaddr_dl, sdl_family) == 1);
+static_assert(offsetof(sockaddr_dl, sdl_index) == 2);
+static_assert(offsetof(sockaddr_dl, sdl_type) == 4);
+static_assert(offsetof(sockaddr_dl, sdl_nlen) == 5);
+static_assert(offsetof(sockaddr_dl, sdl_alen) == 6);
+static_assert(offsetof(sockaddr_dl, sdl_slen) == 7);
+static_assert(offsetof(sockaddr_dl, sdl_data) == 8);
+
+struct msghdr {
+  void* msg_name;
+  std::uint32_t msg_namelen;
+  void* msg_iov;
+  std::int32_t msg_iovlen;
+  void* msg_control;
+  std::uint32_t msg_controllen;
+  std::int32_t msg_flags;
+};
+static_assert(sizeof(msghdr) == 48);
+static_assert(alignof(msghdr) == 8);
+static_assert(offsetof(msghdr, msg_name) == 0);
+static_assert(offsetof(msghdr, msg_namelen) == 8);
+static_assert(offsetof(msghdr, msg_iov) == 16);
+static_assert(offsetof(msghdr, msg_iovlen) == 24);
+static_assert(offsetof(msghdr, msg_control) == 32);
+static_assert(offsetof(msghdr, msg_controllen) == 40);
+static_assert(offsetof(msghdr, msg_flags) == 44);
+
+struct cmsghdr {
+  std::uint32_t cmsg_len;
+  std::int32_t cmsg_level;
+  std::int32_t cmsg_type;
+};
+static_assert(sizeof(cmsghdr) == 12);
+static_assert(alignof(cmsghdr) == 4);
+static_assert(offsetof(cmsghdr, cmsg_len) == 0);
+static_assert(offsetof(cmsghdr, cmsg_level) == 4);
+static_assert(offsetof(cmsghdr, cmsg_type) == 8);
+
+struct addrinfo {
+  std::int32_t ai_flags;
+  std::int32_t ai_family;
+  std::int32_t ai_socktype;
+  std::int32_t ai_protocol;
+  std::uint32_t ai_addrlen;
+  char* ai_canonname;
+  void* ai_addr;
+  void* ai_next;
+};
+static_assert(sizeof(addrinfo) == 48);
+static_assert(alignof(addrinfo) == 8);
+static_assert(offsetof(addrinfo, ai_flags) == 0);
+static_assert(offsetof(addrinfo, ai_family) == 4);
+static_assert(offsetof(addrinfo, ai_socktype) == 8);
+static_assert(offsetof(addrinfo, ai_protocol) == 12);
+static_assert(offsetof(addrinfo, ai_addrlen) == 16);
+static_assert(offsetof(addrinfo, ai_canonname) == 24);
+static_assert(offsetof(addrinfo, ai_addr) == 32);
+static_assert(offsetof(addrinfo, ai_next) == 40);
+
+struct ifaddrs {
+  void* ifa_next;
+  char* ifa_name;
+  std::uint32_t ifa_flags;
+  void* ifa_addr;
+  void* ifa_netmask;
+  void* ifa_dstaddr_;
+  void* ifa_data;
+};
+static_assert(sizeof(ifaddrs) == 56);
+static_assert(alignof(ifaddrs) == 8);
+static_assert(offsetof(ifaddrs, ifa_next) == 0);
+static_assert(offsetof(ifaddrs, ifa_name) == 8);
+static_assert(offsetof(ifaddrs, ifa_flags) == 16);
+static_assert(offsetof(ifaddrs, ifa_addr) == 24);
+static_assert(offsetof(ifaddrs, ifa_netmask) == 32);
+static_assert(offsetof(ifaddrs, ifa_dstaddr_) == 40);
+static_assert(offsetof(ifaddrs, ifa_data) == 48);
 
 struct pollfd {
   std::int32_t fd;

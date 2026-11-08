@@ -316,11 +316,10 @@ constexpr std::uint32_t kUlfWakeAll = 0x100;
 constexpr std::uint32_t kUlfWakeThread = 0x200;
 constexpr std::uint32_t kUlfNoErrno = 0x01000000;
 
-int ulock_result(std::uint32_t operation, int darwin_error) {
-  if (darwin_error == 0) return 0;
-  if (operation & kUlfNoErrno) return -darwin_error;
-  *darwin_errno_location() = darwin_error;
-  return -1;
+int ulock_result(std::uint32_t operation, int error) {
+  if (error == 0) return 0;
+  if (operation & kUlfNoErrno) return -error;
+  return darwin_error(error);
 }
 
 // A 64-bit wait sleeps on the low word. That misses a wake only if just the

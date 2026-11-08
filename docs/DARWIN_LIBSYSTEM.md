@@ -26,6 +26,20 @@ in its place.
   objects work. They are built on futexes. The rwlock embeds glibc's, whose
   all-zero state is its initializer. `__ulock_wait`/`__ulock_wake` map to
   futexes.
+- **stdio.** A Darwin `FILE` (152 bytes) wraps a glibc stream held in
+  `_cookie`, and glibc does the buffering. `_r` and `_w` stay 0, so Darwin's
+  inline `getc`/`putc` call `__srget`/`__swbuf` on every character. The
+  standard streams wrap glibc's own, so forwarded `printf` and `puts` share
+  their buffer.
+- **Sockets.** Darwin's `sockaddr` starts with a length byte and a one-byte
+  family; addresses are converted both ways at every call. `msghdr`,
+  control messages (4-byte padding, 12-byte header), `addrinfo` and `ifaddrs`
+  are rebuilt in Darwin layout. Linux's `AF_PACKET` interface entries become
+  `AF_LINK` ones, and `ifa_data` is null. Socket options map by level; the
+  timeouts convert `timeval`, and `SO_ERROR` and `SO_TYPE` values are
+  translated. `SO_NOSIGPIPE` is kept per socket, by its `SO_COOKIE`, so
+  duplicates share it. Sends, `write` and `writev` to such a socket use
+  `MSG_NOSIGNAL`, at one extra `getsockopt` per call while any socket has it.
 - **Files.** `stat`, `statfs` and `dirent` use the `$INODE64` layouts.
   `open`, `fcntl`, `poll`, `lseek`, `pathconf`, `mmap` and `msync` translate
   their flags and commands. Paths have a 1,024-byte limit. xattr names get a
@@ -72,17 +86,12 @@ stale. It is skipped without clang or the fetched headers.
 against it binds two-level to libSystem, as the client does, and can only
 import symbols that Nightcap provides.
 
-Coverage: 358 of the client's 583 libSystem imports; `coverage.txt` lists the
+Coverage: 402 of the client's 583 libSystem imports; `coverage.txt` lists the
 rest by reason. Check it against the client with `nightcap-loader-probe --list`.
 What remains is Darwin-only (mach, dispatch, Blocks, os_log, malloc zones,
-`dl*`) or has a different layout on Darwin (`FILE`, `sockaddr`, `sigset_t`,
+`dl*`) or has a different layout on Darwin (`sigset_t`,
 `sigaction`, `jmp_buf`, `termios`, `posix_spawn` objects).
 
-`printf`, `puts` and `putchar` are forwarded, so they write through glibc's
-`stdout` buffer. Darwin's `__stdoutp` and `__stderrp` must therefore wrap
-glibc's `stdout` and `stderr` rather than keep buffers of their own. Otherwise
-mixed `printf` and `fputs` output comes out of order, and `fflush` misses the
-`printf` part.
 
 `generate` refuses to drop a forwarder that `coverage.txt` already lists, for
 example on a host whose glibc lacks `strlcpy`; `--accept-loss` overrides that.

@@ -30,8 +30,7 @@ rlim_t to_host(std::uint64_t darwin) { return darwin >= kDarwinInfinity ? RLIM_I
 
 int host_resource(int darwin) {
   const int host = generated::rlimit_to_host(darwin, -1);
-  if (host < 0) *darwin_errno_location() = abi::DARWIN_EINVAL;
-  return host;
+  return host < 0 ? darwin_error(abi::DARWIN_EINVAL) : host;
 }
 
 int darwin_getrlimit(int resource, DarwinRlimit* out) {

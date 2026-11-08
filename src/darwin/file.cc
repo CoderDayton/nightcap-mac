@@ -44,23 +44,9 @@ namespace {
 // Darwin callers size path buffers at 1024, not glibc's 4096.
 constexpr std::size_t kPathMax = sizeof(abi::statfs::f_mntonname);
 
-int fail(int darwin) {
-  *darwin_errno_location() = darwin;
-  return -1;
-}
-
 int fail_host() {
   store_host_errno();
   return -1;
-}
-
-// Calls a host function returning -1 and errno.
-template <typename F>
-auto check(F&& call) {
-  errno = 0;
-  auto result = call();
-  if (result == -1) store_host_errno();
-  return result;
 }
 
 int host_open_flags(int darwin) {
@@ -74,7 +60,7 @@ int darwin_open_flags(int host) { return (host & O_ACCMODE) | generated::open_to
 
 // O_SHLOCK and O_EXLOCK take a flock(2) lock as part of the open.
 int darwin_open(const char* path, int flags, unsigned mode) {
-  const int fd = check([&] { return ::open(path, host_open_flags(flags), mode); });
+  const int fd = host_call([&] { return ::open(path, host_open_flags(flags), mode); });
   if (fd < 0 || (flags & (abi::DARWIN_O_SHLOCK | abi::DARWIN_O_EXLOCK)) == 0) return fd;
   int operation = flags & abi::DARWIN_O_EXLOCK ? LOCK_EX : LOCK_SH;
   if (flags & abi::DARWIN_O_NONBLOCK) operation |= LOCK_NB;
@@ -89,13 +75,13 @@ int darwin_open(const char* path, int flags, unsigned mode) {
 
 int lock_command(int fd, int host_command, abi::flock* lock) {
   const int type = generated::fcntl_lock_to_host(lock->l_type, -1);
-  if (type < 0) return fail(abi::DARWIN_EINVAL);
+  if (type < 0) return darwin_error(abi::DARWIN_EINVAL);
   struct flock host{};
   host.l_type = static_cast<short>(type);
   host.l_whence = lock->l_whence;
   host.l_start = lock->l_start;
   host.l_len = lock->l_len;
-  const int result = check([&] { return ::fcntl(fd, host_command, &host); });
+  const int result = host_call([&] { return ::fcntl(fd, host_command, &host); });
   if (result == 0 && host_command == F_GETLK) {
     lock->l_type = static_cast<std::int16_t>(generated::fcntl_lock_to_darwin(host.l_type, abi::DARWIN_F_UNLCK));
     lock->l_whence = host.l_whence;
@@ -110,9 +96,9 @@ int get_path(int fd, char* out) {
   char link[32];
   std::snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
   char buffer[PATH_MAX];
-  const ssize_t length = check([&] { return ::readlink(link, buffer, sizeof buffer); });
+  const ssize_t length = host_call([&] { return ::readlink(link, buffer, sizeof buffer); });
   if (length < 0) return -1;
-  if (static_cast<std::size_t>(length) >= kPathMax) return fail(abi::DARWIN_ENAMETOOLONG);
+  if (static_cast<std::size_t>(length) >= kPathMax) return darwin_error(abi::DARWIN_ENAMETOOLONG);
   std::memcpy(out, buffer, static_cast<std::size_t>(length));
   out[length] = '\0';
   return 0;
@@ -122,38 +108,38 @@ int darwin_fcntl(int fd, int command, long argument) {
   const int int_argument = static_cast<int>(argument);
   switch (command) {
     case abi::DARWIN_F_GETFL: {
-      const int flags = check([&] { return ::fcntl(fd, F_GETFL); });
+      const int flags = host_call([&] { return ::fcntl(fd, F_GETFL); });
       return flags < 0 ? flags : darwin_open_flags(flags);
     }
-    case abi::DARWIN_F_SETFL: return check([&] { return ::fcntl(fd, F_SETFL, host_open_flags(int_argument)); });
+    case abi::DARWIN_F_SETFL: return host_call([&] { return ::fcntl(fd, F_SETFL, host_open_flags(int_argument)); });
     case abi::DARWIN_F_GETLK:
     case abi::DARWIN_F_SETLK:
     case abi::DARWIN_F_SETLKW:
       return lock_command(fd, generated::fcntl_to_host(command, -1), reinterpret_cast<abi::flock*>(argument));
-    case abi::DARWIN_F_FULLFSYNC: return check([&] { return ::fsync(fd); });
-    case abi::DARWIN_F_BARRIERFSYNC: return check([&] { return ::fdatasync(fd); });
+    case abi::DARWIN_F_FULLFSYNC: return host_call([&] { return ::fsync(fd); });
+    case abi::DARWIN_F_BARRIERFSYNC: return host_call([&] { return ::fdatasync(fd); });
     case abi::DARWIN_F_NOCACHE:
     case abi::DARWIN_F_SETNOSIGPIPE:
     case abi::DARWIN_F_GETNOSIGPIPE: return 0;
     case abi::DARWIN_F_GETPATH: return get_path(fd, reinterpret_cast<char*>(argument));
     default: {
       const int host = generated::fcntl_to_host(command, -1);
-      if (host < 0) return fail(abi::DARWIN_EINVAL);
-      return check([&] { return ::fcntl(fd, host, int_argument); });
+      if (host < 0) return darwin_error(abi::DARWIN_EINVAL);
+      return host_call([&] { return ::fcntl(fd, host, int_argument); });
     }
   }
 }
 
 int darwin_ioctl(int fd, unsigned long request, void* argument) {
   switch (request) {
-    case abi::DARWIN_FIONBIO: return check([&] { return ::ioctl(fd, FIONBIO, argument); });
-    case abi::DARWIN_FIONREAD: return check([&] { return ::ioctl(fd, FIONREAD, argument); });
-    case abi::DARWIN_TIOCGWINSZ: return check([&] { return ::ioctl(fd, TIOCGWINSZ, argument); });
+    case abi::DARWIN_FIONBIO: return host_call([&] { return ::ioctl(fd, FIONBIO, argument); });
+    case abi::DARWIN_FIONREAD: return host_call([&] { return ::ioctl(fd, FIONREAD, argument); });
+    case abi::DARWIN_TIOCGWINSZ: return host_call([&] { return ::ioctl(fd, TIOCGWINSZ, argument); });
     case abi::DARWIN_TIOCPTYGNAME: {  // a 128-byte name buffer
       const int result = ::ptsname_r(fd, static_cast<char*>(argument), 128);
-      return result == 0 ? 0 : fail(to_darwin_errno(result));
+      return result == 0 ? 0 : darwin_error(to_darwin_errno(result));
     }
-    default: return fail(abi::DARWIN_ENOTTY);
+    default: return darwin_error(abi::DARWIN_ENOTTY);
   }
 }
 
@@ -176,7 +162,7 @@ abi::timespec darwin_time(const statx_timestamp& t) { return {t.tv_sec, t.tv_nse
 int stat_impl(int dirfd, const char* path, int flags, abi::stat* out) {
   struct statx host{};
   const int result =
-      check([&] { return ::statx(dirfd, path, flags, STATX_BASIC_STATS | STATX_BTIME, &host); });
+      host_call([&] { return ::statx(dirfd, path, flags, STATX_BASIC_STATS | STATX_BTIME, &host); });
   if (result != 0) return result;
   *out = abi::stat{};
   out->st_dev = darwin_dev(host.stx_dev_major, host.stx_dev_minor);
@@ -247,14 +233,14 @@ void fill_statfs(const struct statfs& host, abi::statfs* out) {
 
 int darwin_statfs(const char* path, abi::statfs* out) {
   struct statfs host{};
-  const int result = check([&] { return ::statfs(path, &host); });
+  const int result = host_call([&] { return ::statfs(path, &host); });
   if (result == 0) fill_statfs(host, out);
   return result;
 }
 
 int darwin_fstatfs(int fd, abi::statfs* out) {
   struct statfs host{};
-  const int result = check([&] { return ::fstatfs(fd, &host); });
+  const int result = host_call([&] { return ::fstatfs(fd, &host); });
   if (result == 0) fill_statfs(host, out);
   return result;
 }
@@ -286,7 +272,7 @@ DarwinDir* darwin_opendir(const char* path) {
   auto* dir = new (std::nothrow) DarwinDir{host, {}};
   if (dir == nullptr) {
     ::closedir(host);
-    fail(abi::DARWIN_ENOMEM);
+    darwin_error(abi::DARWIN_ENOMEM);
   }
   return dir;
 }
@@ -319,8 +305,8 @@ int darwin_readdir_r(DarwinDir* dir, abi::dirent* entry, abi::dirent** result) {
 }
 
 int darwin_closedir(DarwinDir* dir) {
-  if (dir == nullptr) return fail(abi::DARWIN_EBADF);
-  const int result = check([&] { return ::closedir(dir->host); });
+  if (dir == nullptr) return darwin_error(abi::DARWIN_EBADF);
+  const int result = host_call([&] { return ::closedir(dir->host); });
   delete dir;
   return result;
 }
@@ -354,7 +340,7 @@ int darwin_scandir(const char* path, abi::dirent*** out, int (*select)(const abi
     if (copy == nullptr) {
       release();
       darwin_closedir(dir);
-      return fail(abi::DARWIN_ENOMEM);
+      return darwin_error(abi::DARWIN_ENOMEM);
     }
     std::memcpy(copy, entry, sizeof *copy);
     entries.push_back(copy);
@@ -368,7 +354,7 @@ int darwin_scandir(const char* path, abi::dirent*** out, int (*select)(const abi
   auto** list = static_cast<abi::dirent**>(std::malloc(std::max<std::size_t>(entries.size(), 1) * sizeof(void*)));
   if (list == nullptr) {
     release();
-    return fail(abi::DARWIN_ENOMEM);
+    return darwin_error(abi::DARWIN_ENOMEM);
   }
   std::copy(entries.begin(), entries.end(), list);
   *out = list;
@@ -387,7 +373,7 @@ char* darwin_realpath(const char* path, char* resolved) {
   const std::size_t length = std::strlen(full);
   if (length >= kPathMax) {
     std::free(full);
-    fail(abi::DARWIN_ENAMETOOLONG);
+    darwin_error(abi::DARWIN_ENAMETOOLONG);
     return nullptr;
   }
   std::memcpy(resolved, full, length + 1);
@@ -397,8 +383,8 @@ char* darwin_realpath(const char* path, char* resolved) {
 
 long darwin_pathconf(const char* path, int name) {
   const int host = generated::pathconf_to_host(name, -1);
-  if (host < 0) return fail(abi::DARWIN_EINVAL);
-  const long result = check([&] { return ::pathconf(path, host); });
+  if (host < 0) return darwin_error(abi::DARWIN_EINVAL);
+  const long result = host_call([&] { return ::pathconf(path, host); });
   const bool path_max = name == abi::DARWIN__PC_PATH_MAX;
   return path_max && result > static_cast<long>(kPathMax) ? static_cast<long>(kPathMax) : result;
 }
@@ -406,13 +392,13 @@ long darwin_pathconf(const char* path, int name) {
 int darwin_fchmodat(int dirfd, const char* path, mode_t mode, int flags) {
   const int host_dirfd = dirfd == abi::DARWIN_AT_FDCWD ? AT_FDCWD : dirfd;
   const int host_flags = flags & abi::DARWIN_AT_SYMLINK_NOFOLLOW ? AT_SYMLINK_NOFOLLOW : 0;
-  return check([&] { return ::fchmodat(host_dirfd, path, mode, host_flags); });
+  return host_call([&] { return ::fchmodat(host_dirfd, path, mode, host_flags); });
 }
 
 off_t darwin_lseek(int fd, off_t offset, int whence) {
   const int host = generated::seek_to_host(whence, -1);
-  if (host < 0) return fail(abi::DARWIN_EINVAL);
-  return check([&] { return ::lseek(fd, offset, host); });
+  if (host < 0) return darwin_error(abi::DARWIN_EINVAL);
+  return host_call([&] { return ::lseek(fd, offset, host); });
 }
 
 // The 4 bytes after tv_usec are padding the caller may not have initialized.
@@ -424,17 +410,17 @@ const timespec* to_timespecs(const abi::timeval* times, timespec* out) {
 
 int darwin_utimes(const char* path, const abi::timeval* times) {
   timespec converted[2];
-  return check([&] { return ::utimensat(AT_FDCWD, path, to_timespecs(times, converted), 0); });
+  return host_call([&] { return ::utimensat(AT_FDCWD, path, to_timespecs(times, converted), 0); });
 }
 
 int darwin_lutimes(const char* path, const abi::timeval* times) {
   timespec converted[2];
-  return check([&] { return ::utimensat(AT_FDCWD, path, to_timespecs(times, converted), AT_SYMLINK_NOFOLLOW); });
+  return host_call([&] { return ::utimensat(AT_FDCWD, path, to_timespecs(times, converted), AT_SYMLINK_NOFOLLOW); });
 }
 
 int darwin_futimes(int fd, const abi::timeval* times) {
   timespec converted[2];
-  return check([&] { return ::futimens(fd, to_timespecs(times, converted)); });
+  return host_call([&] { return ::futimens(fd, to_timespecs(times, converted)); });
 }
 
 // Darwin's nfds_t is 32 bits; the caller leaves the register's high half undefined.
@@ -449,7 +435,7 @@ int darwin_poll(abi::pollfd* fds, std::uint32_t count, int timeout) {
   for (std::uint32_t i = 0; i < count; ++i) {
     host[i] = {fds[i].fd, static_cast<short>(generated::poll_to_host(fds[i].events)), 0};
   }
-  const int result = check([&] { return ::poll(host, count, timeout); });
+  const int result = host_call([&] { return ::poll(host, count, timeout); });
   if (result >= 0) {
     for (std::uint32_t i = 0; i < count; ++i) {
       fds[i].revents = static_cast<std::int16_t>(generated::poll_to_darwin(host[i].revents));
@@ -462,7 +448,7 @@ int darwin_poll(abi::pollfd* fds, std::uint32_t count, int timeout) {
 int darwin_select(int count, fd_set* read, fd_set* write, fd_set* error, abi::timeval* timeout) {
   timeval host{};
   if (timeout != nullptr) host = {timeout->tv_sec, timeout->tv_usec};
-  return check([&] { return ::select(count, read, write, error, timeout != nullptr ? &host : nullptr); });
+  return host_call([&] { return ::select(count, read, write, error, timeout != nullptr ? &host : nullptr); });
 }
 
 // Darwin attribute names have no namespace; Linux needs one.
@@ -471,7 +457,7 @@ std::string host_xattr_name(const char* name) { return std::string("user.") + na
 // Linux reports a missing attribute as ENODATA; Darwin as ENOATTR.
 long xattr_result(long result) {
   if (result >= 0) return result;
-  return fail(errno == ENODATA ? abi::DARWIN_ENOATTR : to_darwin_errno(errno));
+  return darwin_error(errno == ENODATA ? abi::DARWIN_ENOATTR : to_darwin_errno(errno));
 }
 
 ssize_t darwin_getxattr(const char* path, const char* name, void* value, std::size_t size, std::uint32_t,
@@ -502,7 +488,7 @@ int darwin_removexattr(const char* path, const char* name, int options) {
   return static_cast<int>(xattr_result(result));
 }
 
-int darwin_fsctl(const char*, unsigned long, void*, unsigned) { return fail(abi::DARWIN_ENOTSUP); }
+int darwin_fsctl(const char*, unsigned long, void*, unsigned) { return darwin_error(abi::DARWIN_ENOTSUP); }
 
 }  // namespace
 

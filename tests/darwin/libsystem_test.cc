@@ -2,10 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <gtest/gtest.h>
+#include <netinet/in.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <cerrno>
+#include <cstdlib>
+#include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "darwin/errno.h"
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
@@ -134,6 +140,33 @@ TEST_F(LibSystem, UnlimitedRlimitIsDarwinInfinity) {
   if (host.rlim_max != RLIM_INFINITY) GTEST_SKIP() << "RLIMIT_AS has a hard limit here";
   // Darwin's RLIM_INFINITY; Linux's ~0 would read as -1 there.
   EXPECT_EQ(probe<unsigned long long (*)()>("_probe_address_space_limit")(), (1ull << 63) - 1);
+}
+
+TEST_F(LibSystem, StdioRoundTripsThroughDarwinFile) {
+  std::string path = ::testing::TempDir() + "nightcap_stdio_XXXXXX";
+  const int fd = ::mkstemp(path.data());
+  ASSERT_GE(fd, 0);
+  ::close(fd);
+  EXPECT_EQ(probe<int (*)(const char*)>("_probe_stdio_round_trip")(path.c_str()), 0);
+  std::remove(path.c_str());
+}
+
+TEST_F(LibSystem, SocketsUseDarwinLayouts) {
+  const int s = ::socket(AF_INET6, SOCK_DGRAM, 0);
+  sockaddr_in6 loopback{};
+  loopback.sin6_family = AF_INET6;
+  loopback.sin6_addr = in6addr_loopback;
+  const bool ipv6 = s >= 0 && ::bind(s, reinterpret_cast<sockaddr*>(&loopback), sizeof loopback) == 0;
+  if (s >= 0) ::close(s);
+  if (ipv6) {
+    EXPECT_EQ(probe<int (*)()>("_probe_udp6_loopback")(), 0);
+  }
+  EXPECT_EQ(probe<int (*)()>("_probe_pass_fd")(), 0);
+  EXPECT_EQ(probe<int (*)()>("_probe_numeric_lookup")(), 0);
+  EXPECT_EQ(probe<int (*)()>("_probe_loopback_interfaces")(), 3);
+  EXPECT_EQ(probe<int (*)()>("_probe_nosigpipe_dup")(), 32);
+  EXPECT_EQ(probe<int (*)()>("_probe_nosigpipe_prune")(), 0);
+  if (!ipv6) GTEST_SKIP() << "no IPv6 loopback here";
 }
 
 TEST_F(LibSystem, StackGuardIsRandomized) {
