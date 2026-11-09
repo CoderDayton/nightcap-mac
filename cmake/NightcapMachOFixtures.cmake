@@ -29,18 +29,32 @@ set(_nightcap_fixture_ldflags
 
 # nightcap_macho_fixture(<name> SOURCES <c files> OUTPUT <file>
 #                        [DYLIB INSTALL_NAME <name>] [LINK <fixture outputs>]
-#                        [LDFLAGS <flags>])
+#                        [LDFLAGS <flags>] [CXX])
+# CXX compiles C++ against the Mach-O libc++ and the Darwin sysroot
+# (NightcapLibcxx.cmake), which must be found.
 function(nightcap_macho_fixture name)
-  cmake_parse_arguments(ARG "DYLIB" "OUTPUT;INSTALL_NAME" "SOURCES;LINK;LDFLAGS" ${ARGN})
+  cmake_parse_arguments(ARG "DYLIB;CXX" "OUTPUT;INSTALL_NAME" "SOURCES;LINK;LDFLAGS" ${ARGN})
+  set(compiler "${NIGHTCAP_FIXTURE_CC}")
+  set(cflags ${_nightcap_fixture_cflags})
+  set(ldflags ${_nightcap_fixture_ldflags})
+  set(depends)
+  if(ARG_CXX)
+    set(compiler "${NIGHTCAP_CLANGXX}")
+    list(TRANSFORM ldflags REPLACE "^${NIGHTCAP_FIXTURE_MIN_OS}$" 10.15)
+    # libc++'s headers wrap the C ones, so they are searched first.
+    set(cflags --target=x86_64-apple-macos10.15 -O1 -fno-stack-protector -std=c++20
+               -isystem "${NIGHTCAP_LIBCXX_INCLUDE}" "@${NIGHTCAP_DARWIN_SDK}/flags.txt")
+    set(depends nightcap_libcxx)
+  endif()
   set(objects)
   foreach(src IN LISTS ARG_SOURCES)
     get_filename_component(stem "${src}" NAME_WE)
     set(obj "${CMAKE_CURRENT_BINARY_DIR}/fixtures/${name}-${stem}.o")
     add_custom_command(
       OUTPUT "${obj}"
-      COMMAND "${NIGHTCAP_FIXTURE_CC}" ${_nightcap_fixture_cflags}
+      COMMAND "${compiler}" ${cflags}
               -c "${CMAKE_CURRENT_SOURCE_DIR}/${src}" -o "${obj}"
-      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${src}"
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${src}" ${depends}
       COMMENT "Compiling Mach-O fixture ${name}: ${src}"
       VERBATIM)
     list(APPEND objects "${obj}")
@@ -53,7 +67,7 @@ function(nightcap_macho_fixture name)
 
   add_custom_command(
     OUTPUT "${ARG_OUTPUT}"
-    COMMAND "${NIGHTCAP_FIXTURE_LD}" ${_nightcap_fixture_ldflags} ${kind_flags}
+    COMMAND "${NIGHTCAP_FIXTURE_LD}" ${ldflags} ${kind_flags}
             ${ARG_LDFLAGS} ${objects} ${ARG_LINK} -o "${ARG_OUTPUT}"
     DEPENDS ${objects} ${ARG_LINK}
     COMMENT "Linking Mach-O fixture ${name}"

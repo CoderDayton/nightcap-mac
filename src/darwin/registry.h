@@ -18,7 +18,9 @@ void define(loader::HostLibrary& library, std::string name, T* address) {
 void register_errno(loader::HostLibrary& library);
 void register_string(loader::HostLibrary& library);
 void register_stdlib(loader::HostLibrary& library);
+void register_sort(loader::HostLibrary& library);
 void register_ctype(loader::HostLibrary& library);
+void register_locale(loader::HostLibrary& library);
 void register_thread(loader::HostLibrary& library);
 void register_sync(loader::HostLibrary& library);
 void register_math(loader::HostLibrary& library);

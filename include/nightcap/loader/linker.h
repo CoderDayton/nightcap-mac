@@ -50,6 +50,15 @@ struct AddressInfo {
   std::uintptr_t symbol_address = 0;
 };
 
+// An image's unwind tables, as dyld hands them to libunwind; 0 when absent.
+struct UnwindSections {
+  std::uintptr_t header_address = 0;
+  std::uintptr_t eh_frame = 0;
+  std::size_t eh_frame_size = 0;
+  std::uintptr_t unwind_info = 0;
+  std::size_t unwind_info_size = 0;
+};
+
 // Unloading is not supported while loaded code may still run: destroy a
 // Linker only after its code has finished.
 class Linker {
@@ -78,6 +87,8 @@ class Linker {
 
   // Host libraries match exact symbol addresses; images the nearest export below.
   std::optional<AddressInfo> describe_address(std::uintptr_t address) const;
+  // The tables of the Mach-O image that maps address.
+  std::optional<UnwindSections> find_unwind_sections(std::uintptr_t address) const;
 
   std::vector<ImageInfo> images() const;
   std::span<const UnboundImport> unbound_imports() const;

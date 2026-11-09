@@ -13,7 +13,7 @@ Early development. Nothing runs the client yet.
 |---|---|
 | Mach-O parsing: headers, load commands, symbols, rebases, binds, exports | Done; matches `llvm-objdump` on RobloxPlayer |
 | Loader: segments, fixups, imports, weak coalescing, thread-locals, initializers | Done; loads RobloxPlayer in about 22 ms |
-| Host libSystem and libc++ (954 of RobloxPlayer's 1,559 unbound imports) | Next |
+| Host libSystem and a Mach-O libc++ | Done; RobloxPlayer has 605 unbound imports left, in frameworks, libobjc, libresolv and libbsm |
 | Foundation, AppKit, Metal/OpenGL | Planned; see `docs/MAC_LAYER_MAP.md` |
 
 ## Layout

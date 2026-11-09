@@ -295,9 +295,12 @@ class Compare:
         hsize, halign, hfields = self.host.records[h]
         if (dsize, dalign, len(dfields)) != (hsize, halign, len(hfields)):
             return f"{d} layout differs ({dsize} vs {hsize} bytes)"
-        for (doff, dtype, dname), (hoff, htype, _) in zip(dfields, hfields):
+        for (doff, dtype, dname), (hoff, htype, hname) in zip(dfields, hfields):
             if doff != hoff:
                 return f"{d}.{dname} at {doff} vs {hoff}"
+            # Same offsets and types can still hold the fields in another order (struct lconv).
+            if dname.lstrip("_") != hname.lstrip("_"):
+                return f"{d} field at {doff} is {dname} vs {hname}"
             why = self.same_tokens(tokens(dtype), tokens(htype))
             if why:
                 return f"{d}.{dname}: {why}"
@@ -307,7 +310,7 @@ class Compare:
 @dataclass
 class Result:
     symbol: str
-    status: str               # forward, variadic, data, hand-written, needs code
+    status: str               # forward, variadic, data, hand-written, re-exported, needs code
     reason: str = ""
     darwin: Decl = None
     host: Decl = None
@@ -325,10 +328,13 @@ class Classifier:
         self.no_errno = re.compile(spec.get("no_errno", "$^"))
         self.constant_names = re.compile(spec.get("constant_names", "$^"))
         self.params = spec.get("params", {})
+        self.reexported = re.compile(spec.get("reexported", "$^"))
 
     def classify(self, symbol):
         if symbol in self.hand:
             return Result(symbol, "hand-written")
+        if self.reexported.search(symbol):
+            return Result(symbol, "re-exported", "the Linker binds it to libunwind in the Mach-O libc++")
         name = symbol[1:].split("$")[0]
         d = self.by_symbol.get(symbol) or self.darwin.decls.get(name)
         h = self.host.decls.get(name)
@@ -471,7 +477,7 @@ def report(results, header):
         counts[r.status] = counts.get(r.status, 0) + 1
     lines = [header.replace("// ", "# ").replace("//", "#"), f"# {len(results)} libSystem imports: "
              + ", ".join(f"{n} {s}" for s, n in sorted(counts.items(), key=lambda x: -x[1])), ""]
-    order = {"needs code": 0, "hand-written": 1, "forward": 2, "variadic": 3, "data": 4}
+    order = {"needs code": 0, "hand-written": 1, "re-exported": 2, "forward": 3, "variadic": 4, "data": 5}
     for r in sorted(results, key=lambda r: (order[r.status], r.reason, r.symbol)):
         lines.append(f"{r.status}\t{r.symbol}" + (f"\t{r.reason}" if r.reason else ""))
     return "\n".join(lines) + "\n"

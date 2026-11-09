@@ -8,6 +8,7 @@
   darwin_gen.py generate   write src/darwin/generated/ from spec.toml
   darwin_gen.py check      exit 1 if src/darwin/generated/ is out of date
   darwin_gen.py imports F  refresh imports.txt from the client's Mach-O files
+  darwin_gen.py sysroot D  copy the same headers to D/include, with D/flags.txt, to build Mach-O code against
 
 Apple's headers (APSL-2.0) are read here and never copied into the repo; the
 output holds only numbers, layouts and names. clang parses them as
@@ -28,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 OUT = ROOT / "src" / "darwin" / "generated"
 IMPORTS = HERE / "imports.txt"
+RUNTIME_IMPORTS = HERE / "runtime-imports.txt"
 sys.path.insert(0, str(HERE))
 import derive
 CACHE = Path(os.environ.get("NIGHTCAP_APPLE_OSS", Path.home() / ".cache" / "nightcap" / "apple-oss"))
@@ -91,6 +93,7 @@ class Clang:
         self.typedefs = {}
         self.shim = self.work / "shim"
         self._write_shims()
+        self.include_dirs = [self.shim]
         resource = run(["clang", "-print-resource-dir"]).stdout.strip()
         self.flags = [f"--target={triple}", "-nostdinc", "-D_LIBC_NO_FEATURE_VERIFICATION",
                       # Apple's header install fixes the platform; without it symbol suffixes are i386's.
@@ -108,6 +111,10 @@ class Clang:
                     # Apple installs this spawn.h only as <pthread/spawn.h>; xnu's is <spawn.h>.
                     path = self._install_filtered(path, "pthread-include", {"spawn.h"})
                 self.flags += ["-isystem", str(path)]
+                self.include_dirs.append(path)
+        # Ours, for the headers Apple doesn't publish (Libm's, nl_types.h).
+        self.flags += ["-isystem", str(HERE / "sysroot")]
+        self.include_dirs.append(HERE / "sysroot")
         self.flags += ["-isystem", f"{resource}/include", "-include", str(self.shim / "prelude.h")]
 
     def _install_libc(self, source):
@@ -421,8 +428,10 @@ def parse_layout(text, canonical):
     fail(f"no layout for {canonical}")
 
 
-def write_imports(binaries):
-    """imports.txt: the libSystem symbols the given Mach-O files bind to."""
+def write_imports(binaries, out=IMPORTS):
+    """imports.txt: the libSystem symbols the given Mach-O files bind to.
+    Flat-namespace binds count too: a runtime linked with
+    -undefined dynamic_lookup lists what it still needs that way."""
     inspect = Path(os.environ.get("NIGHTCAP_MACHO_INSPECT", ROOT / "build/tools/macho-inspect/nightcap-macho-inspect"))
     symbols = set()
     for binary in binaries:
@@ -431,10 +440,22 @@ def write_imports(binaries):
             fail(f"{inspect} --binds {binary}: {result.stderr.strip()}")
         for line in result.stdout.splitlines():
             fields = line.split("\t")
-            if len(fields) > 3 and fields[2] == "/usr/lib/libSystem.B.dylib":
+            if len(fields) > 3 and fields[2] in ("/usr/lib/libSystem.B.dylib", "flat-namespace"):
                 symbols.add(fields[3])
-    IMPORTS.write_text("".join(f"{s}\n" for s in sorted(symbols)))
-    print(f"wrote {IMPORTS}: {len(symbols)} symbols")
+    if out == RUNTIME_IMPORTS:
+        symbols -= set(IMPORTS.read_text().split())
+    out.write_text("".join(f"{s}\n" for s in sorted(symbols)))
+    print(f"wrote {out}: {len(symbols)} symbols")
+
+
+def unwinder_pattern():
+    """The imports the Linker takes from libunwind, from is_unwinder_symbol."""
+    text = (ROOT / "src" / "loader" / "linker.cc").read_text()
+    body = re.search(r"bool is_unwinder_symbol\(.*?\n}", text, re.S)
+    prefixes = re.findall(r'starts_with\("([^"]+)"\)', body.group(0)) if body else []
+    if not prefixes:
+        fail("no prefixes in is_unwinder_symbol (src/loader/linker.cc)")
+    return "^(" + "|".join(map(re.escape, prefixes)) + ")"
 
 
 def hand_symbols():
@@ -537,8 +558,8 @@ def derive_functions(clang, host_clang, spec, groups, values, pins):
     # Each side compiles all its headers at once, so a header missing on this host fails here.
     darwin = derive.Side(clang, spec["headers"], fail)
     host = derive.Side(host_clang, [h for h in spec["headers"] if h not in spec["darwin_only"]], fail)
-    imports = IMPORTS.read_text().split()
-    classifier = derive.Classifier(darwin, host, hand_symbols(), spec)
+    imports = sorted(set(IMPORTS.read_text().split()) | set(RUNTIME_IMPORTS.read_text().split()))
+    classifier = derive.Classifier(darwin, host, hand_symbols(), dict(spec, reexported=unwinder_pattern()))
     results = [classifier.classify(symbol) for symbol in imports]
     kinds = {g["name"]: g["kind"] for g in groups}
     same = {}
@@ -577,20 +598,55 @@ def same_constants(host_clang, headers, darwin_values, aliases):
     return all(host_values.get(aliases.get(n, n)) == v for n, v in darwin_values)
 
 
+SYSROOT_FLAGS = ["-D_LIBC_NO_FEATURE_VERIFICATION", "-DXNU_PLATFORM_MacOSX"]
+
+
+def sysroot(out):
+    # Each include directory stays a layer of its own, searched in the
+    # generator's order: Libc's headers #include_next xnu's.
+    import shutil
+    spec = tomllib.loads((HERE / "spec.toml").read_text())
+    layers = Path(out) / "include"
+    if layers.exists():
+        shutil.rmtree(layers)
+    flags = ["-nostdinc"]
+    with tempfile.TemporaryDirectory(prefix="darwin-gen-") as work:
+        clang = Clang(spec["target"]["triple"], work)
+        for index, source in enumerate(clang.include_dirs):
+            layer = layers / f"{index:02d}"
+            for path in source.rglob("*.h"):
+                if path.is_file():
+                    target = layer / path.relative_to(source)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, target)
+            flags += ["-isystem", str(layer)]
+    resource = run(["clang", "-print-resource-dir"]).stdout.strip()
+    flags += ["-isystem", f"{resource}/include", *SYSROOT_FLAGS, "-include", str(layers / "00" / "prelude.h")]
+    (Path(out) / "flags.txt").write_text(" ".join(flags) + "\n")
+    print(layers)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["fetch", "generate", "check", "imports"])
-    parser.add_argument("binaries", nargs="*", help="for imports: the client's Mach-O files")
+    parser.add_argument("command", choices=["fetch", "generate", "check", "imports", "sysroot"])
+    parser.add_argument("binaries", nargs="*", help="for imports: the client's Mach-O files; for sysroot: the directory")
     parser.add_argument("--accept-loss", action="store_true", help="generate even if imports lose coverage")
+    parser.add_argument("--runtime", action="store_true",
+                        help="for imports: the files are our libc++ build; write runtime-imports.txt")
     args = parser.parse_args()
     command = args.command
+    if command == "sysroot":
+        if len(args.binaries) != 1:
+            parser.error("sysroot takes one directory")
+        sysroot(args.binaries[0])
+        return
     if (command == "imports") != bool(args.binaries):
         parser.error("imports takes the client's Mach-O files; other commands take none")
     if command == "fetch":
         fetch()
         return
     if command == "imports":
-        write_imports(args.binaries)
+        write_imports(args.binaries, RUNTIME_IMPORTS if args.runtime else IMPORTS)
         return
     if command == "check":
         import shutil

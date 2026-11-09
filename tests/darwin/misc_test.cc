@@ -6,9 +6,7 @@
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
 
 #include <unistd.h>
-#include <unwind.h>
 
-#include <array>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -16,13 +14,6 @@
 #include <vector>
 
 #include "probe_image.h"
-
-struct dwarf_eh_bases {
-  void* tbase;
-  void* dbase;
-  void* func;
-};
-extern "C" const void* _Unwind_Find_FDE(void* pc, dwarf_eh_bases* bases);
 
 namespace nightcap::darwin {
 namespace {
@@ -146,31 +137,6 @@ TEST_F(DarwinMisc, TlvAtexitRunsAtThreadExitWithStorageAlive) {
   EXPECT_EQ(record(1), 242);
   EXPECT_EQ(record(2), 942);
   EXPECT_EQ(record(3), 142);
-}
-
-TEST_F(DarwinMisc, UnwinderEntriesAreTheHosts) {
-  EXPECT_EQ(address("_probe_unwind_resume"), reinterpret_cast<std::uintptr_t>(&::_Unwind_Resume));
-
-  // A CIE and one FDE covering `code`, absolute pointers, then the terminator.
-  alignas(8) static unsigned char code[64];
-  alignas(8) std::array<unsigned char, 56> eh_frame{};
-  const unsigned char cie[] = {20, 0, 0, 0, 0, 0, 0, 0, 1, 'z', 'R', 0, 1, 0x78, 16, 1, 0x00, 0x0c, 7, 8, 0x90, 1, 0, 0};
-  std::memcpy(eh_frame.data(), cie, sizeof cie);
-  unsigned char* fde = eh_frame.data() + sizeof cie;
-  const std::uint32_t fde_length = 24, cie_pointer = sizeof cie + 4;
-  const std::uint64_t begin = reinterpret_cast<std::uintptr_t>(code), range = sizeof code;
-  std::memcpy(fde, &fde_length, 4);
-  std::memcpy(fde + 4, &cie_pointer, 4);
-  std::memcpy(fde + 8, &begin, 8);
-  std::memcpy(fde + 16, &range, 8);
-
-  dwarf_eh_bases bases{};
-  ASSERT_EQ(_Unwind_Find_FDE(code + 10, &bases), nullptr);
-  fn<void (*)(void*)>("_probe_register_frame")(eh_frame.data());
-  EXPECT_EQ(_Unwind_Find_FDE(code + 10, &bases), fde);
-  EXPECT_EQ(bases.func, code);
-  fn<void (*)(void*)>("_probe_deregister_frame")(eh_frame.data());
-  EXPECT_EQ(_Unwind_Find_FDE(code + 10, &bases), nullptr);
 }
 
 }  // namespace

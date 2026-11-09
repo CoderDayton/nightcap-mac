@@ -29,6 +29,9 @@ add_subdirectory(tools/macho-inspect)
 add_subdirectory(tools/loader-probe)
 add_subdirectory(tools/darwin-tbd)
 
+include(NightcapMachOFixtures)
+include(NightcapLibcxx)
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)

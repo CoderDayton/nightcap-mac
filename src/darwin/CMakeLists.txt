@@ -28,6 +28,7 @@ add_library(nightcap_darwin STATIC
   ipc_rights.cc
   ipc_state.cc
   libsystem.cc
+  locale.cc
   malloc_zone.cc
   mach.cc
   mach.h
@@ -41,6 +42,7 @@ add_library(nightcap_darwin STATIC
   net.cc
   registry.h
   signal.cc
+  sort.cc
   spawn.cc
   stdlib.cc
   string.cc

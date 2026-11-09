@@ -17,5 +17,6 @@ std::string executable_path();
 
 // What set_linker's Linker knows about an address; nothing before it is set.
 std::optional<loader::AddressInfo> describe_address(std::uintptr_t address);
+std::optional<loader::UnwindSections> find_unwind_sections(std::uintptr_t address);
 
 }

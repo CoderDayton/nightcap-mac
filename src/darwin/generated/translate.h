@@ -10,6 +10,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <langinfo.h>
 #include <locale.h>
 #include <netdb.h>
 #include <poll.h>
@@ -1912,6 +1913,356 @@ constexpr int ipv6_to_darwin(int host, int fallback) {
   return fallback;
 }
 
+constexpr int langinfo_to_host(int darwin, int fallback) {
+#ifdef ABDAY_1
+  if (darwin == 14) return ABDAY_1;
+#endif
+#ifdef ABDAY_2
+  if (darwin == 15) return ABDAY_2;
+#endif
+#ifdef ABDAY_3
+  if (darwin == 16) return ABDAY_3;
+#endif
+#ifdef ABDAY_4
+  if (darwin == 17) return ABDAY_4;
+#endif
+#ifdef ABDAY_5
+  if (darwin == 18) return ABDAY_5;
+#endif
+#ifdef ABDAY_6
+  if (darwin == 19) return ABDAY_6;
+#endif
+#ifdef ABDAY_7
+  if (darwin == 20) return ABDAY_7;
+#endif
+#ifdef ABMON_1
+  if (darwin == 33) return ABMON_1;
+#endif
+#ifdef ABMON_10
+  if (darwin == 42) return ABMON_10;
+#endif
+#ifdef ABMON_11
+  if (darwin == 43) return ABMON_11;
+#endif
+#ifdef ABMON_12
+  if (darwin == 44) return ABMON_12;
+#endif
+#ifdef ABMON_2
+  if (darwin == 34) return ABMON_2;
+#endif
+#ifdef ABMON_3
+  if (darwin == 35) return ABMON_3;
+#endif
+#ifdef ABMON_4
+  if (darwin == 36) return ABMON_4;
+#endif
+#ifdef ABMON_5
+  if (darwin == 37) return ABMON_5;
+#endif
+#ifdef ABMON_6
+  if (darwin == 38) return ABMON_6;
+#endif
+#ifdef ABMON_7
+  if (darwin == 39) return ABMON_7;
+#endif
+#ifdef ABMON_8
+  if (darwin == 40) return ABMON_8;
+#endif
+#ifdef ABMON_9
+  if (darwin == 41) return ABMON_9;
+#endif
+#ifdef ALT_DIGITS
+  if (darwin == 49) return ALT_DIGITS;
+#endif
+#ifdef AM_STR
+  if (darwin == 5) return AM_STR;
+#endif
+#ifdef CODESET
+  if (darwin == 0) return CODESET;
+#endif
+#ifdef CRNCYSTR
+  if (darwin == 56) return CRNCYSTR;
+#endif
+#ifdef DAY_1
+  if (darwin == 7) return DAY_1;
+#endif
+#ifdef DAY_2
+  if (darwin == 8) return DAY_2;
+#endif
+#ifdef DAY_3
+  if (darwin == 9) return DAY_3;
+#endif
+#ifdef DAY_4
+  if (darwin == 10) return DAY_4;
+#endif
+#ifdef DAY_5
+  if (darwin == 11) return DAY_5;
+#endif
+#ifdef DAY_6
+  if (darwin == 12) return DAY_6;
+#endif
+#ifdef DAY_7
+  if (darwin == 13) return DAY_7;
+#endif
+#ifdef D_FMT
+  if (darwin == 2) return D_FMT;
+#endif
+#ifdef D_T_FMT
+  if (darwin == 1) return D_T_FMT;
+#endif
+#ifdef ERA
+  if (darwin == 45) return ERA;
+#endif
+#ifdef ERA_D_FMT
+  if (darwin == 46) return ERA_D_FMT;
+#endif
+#ifdef ERA_D_T_FMT
+  if (darwin == 47) return ERA_D_T_FMT;
+#endif
+#ifdef ERA_T_FMT
+  if (darwin == 48) return ERA_T_FMT;
+#endif
+#ifdef MON_1
+  if (darwin == 21) return MON_1;
+#endif
+#ifdef MON_10
+  if (darwin == 30) return MON_10;
+#endif
+#ifdef MON_11
+  if (darwin == 31) return MON_11;
+#endif
+#ifdef MON_12
+  if (darwin == 32) return MON_12;
+#endif
+#ifdef MON_2
+  if (darwin == 22) return MON_2;
+#endif
+#ifdef MON_3
+  if (darwin == 23) return MON_3;
+#endif
+#ifdef MON_4
+  if (darwin == 24) return MON_4;
+#endif
+#ifdef MON_5
+  if (darwin == 25) return MON_5;
+#endif
+#ifdef MON_6
+  if (darwin == 26) return MON_6;
+#endif
+#ifdef MON_7
+  if (darwin == 27) return MON_7;
+#endif
+#ifdef MON_8
+  if (darwin == 28) return MON_8;
+#endif
+#ifdef MON_9
+  if (darwin == 29) return MON_9;
+#endif
+#ifdef NOEXPR
+  if (darwin == 53) return NOEXPR;
+#endif
+#ifdef NOSTR
+  if (darwin == 55) return NOSTR;
+#endif
+#ifdef PM_STR
+  if (darwin == 6) return PM_STR;
+#endif
+#ifdef RADIXCHAR
+  if (darwin == 50) return RADIXCHAR;
+#endif
+#ifdef THOUSEP
+  if (darwin == 51) return THOUSEP;
+#endif
+#ifdef T_FMT
+  if (darwin == 3) return T_FMT;
+#endif
+#ifdef T_FMT_AMPM
+  if (darwin == 4) return T_FMT_AMPM;
+#endif
+#ifdef YESEXPR
+  if (darwin == 52) return YESEXPR;
+#endif
+#ifdef YESSTR
+  if (darwin == 54) return YESSTR;
+#endif
+  return fallback;
+}
+
+constexpr int langinfo_to_darwin(int host, int fallback) {
+#ifdef ABDAY_1
+  if (host == ABDAY_1) return 14;
+#endif
+#ifdef ABDAY_2
+  if (host == ABDAY_2) return 15;
+#endif
+#ifdef ABDAY_3
+  if (host == ABDAY_3) return 16;
+#endif
+#ifdef ABDAY_4
+  if (host == ABDAY_4) return 17;
+#endif
+#ifdef ABDAY_5
+  if (host == ABDAY_5) return 18;
+#endif
+#ifdef ABDAY_6
+  if (host == ABDAY_6) return 19;
+#endif
+#ifdef ABDAY_7
+  if (host == ABDAY_7) return 20;
+#endif
+#ifdef ABMON_1
+  if (host == ABMON_1) return 33;
+#endif
+#ifdef ABMON_10
+  if (host == ABMON_10) return 42;
+#endif
+#ifdef ABMON_11
+  if (host == ABMON_11) return 43;
+#endif
+#ifdef ABMON_12
+  if (host == ABMON_12) return 44;
+#endif
+#ifdef ABMON_2
+  if (host == ABMON_2) return 34;
+#endif
+#ifdef ABMON_3
+  if (host == ABMON_3) return 35;
+#endif
+#ifdef ABMON_4
+  if (host == ABMON_4) return 36;
+#endif
+#ifdef ABMON_5
+  if (host == ABMON_5) return 37;
+#endif
+#ifdef ABMON_6
+  if (host == ABMON_6) return 38;
+#endif
+#ifdef ABMON_7
+  if (host == ABMON_7) return 39;
+#endif
+#ifdef ABMON_8
+  if (host == ABMON_8) return 40;
+#endif
+#ifdef ABMON_9
+  if (host == ABMON_9) return 41;
+#endif
+#ifdef ALT_DIGITS
+  if (host == ALT_DIGITS) return 49;
+#endif
+#ifdef AM_STR
+  if (host == AM_STR) return 5;
+#endif
+#ifdef CODESET
+  if (host == CODESET) return 0;
+#endif
+#ifdef CRNCYSTR
+  if (host == CRNCYSTR) return 56;
+#endif
+#ifdef DAY_1
+  if (host == DAY_1) return 7;
+#endif
+#ifdef DAY_2
+  if (host == DAY_2) return 8;
+#endif
+#ifdef DAY_3
+  if (host == DAY_3) return 9;
+#endif
+#ifdef DAY_4
+  if (host == DAY_4) return 10;
+#endif
+#ifdef DAY_5
+  if (host == DAY_5) return 11;
+#endif
+#ifdef DAY_6
+  if (host == DAY_6) return 12;
+#endif
+#ifdef DAY_7
+  if (host == DAY_7) return 13;
+#endif
+#ifdef D_FMT
+  if (host == D_FMT) return 2;
+#endif
+#ifdef D_T_FMT
+  if (host == D_T_FMT) return 1;
+#endif
+#ifdef ERA
+  if (host == ERA) return 45;
+#endif
+#ifdef ERA_D_FMT
+  if (host == ERA_D_FMT) return 46;
+#endif
+#ifdef ERA_D_T_FMT
+  if (host == ERA_D_T_FMT) return 47;
+#endif
+#ifdef ERA_T_FMT
+  if (host == ERA_T_FMT) return 48;
+#endif
+#ifdef MON_1
+  if (host == MON_1) return 21;
+#endif
+#ifdef MON_10
+  if (host == MON_10) return 30;
+#endif
+#ifdef MON_11
+  if (host == MON_11) return 31;
+#endif
+#ifdef MON_12
+  if (host == MON_12) return 32;
+#endif
+#ifdef MON_2
+  if (host == MON_2) return 22;
+#endif
+#ifdef MON_3
+  if (host == MON_3) return 23;
+#endif
+#ifdef MON_4
+  if (host == MON_4) return 24;
+#endif
+#ifdef MON_5
+  if (host == MON_5) return 25;
+#endif
+#ifdef MON_6
+  if (host == MON_6) return 26;
+#endif
+#ifdef MON_7
+  if (host == MON_7) return 27;
+#endif
+#ifdef MON_8
+  if (host == MON_8) return 28;
+#endif
+#ifdef MON_9
+  if (host == MON_9) return 29;
+#endif
+#ifdef NOEXPR
+  if (host == NOEXPR) return 53;
+#endif
+#ifdef NOSTR
+  if (host == NOSTR) return 55;
+#endif
+#ifdef PM_STR
+  if (host == PM_STR) return 6;
+#endif
+#ifdef RADIXCHAR
+  if (host == RADIXCHAR) return 50;
+#endif
+#ifdef THOUSEP
+  if (host == THOUSEP) return 51;
+#endif
+#ifdef T_FMT
+  if (host == T_FMT) return 3;
+#endif
+#ifdef T_FMT_AMPM
+  if (host == T_FMT_AMPM) return 4;
+#endif
+#ifdef YESEXPR
+  if (host == YESEXPR) return 52;
+#endif
+#ifdef YESSTR
+  if (host == YESSTR) return 54;
+#endif
+  return fallback;
+}
+
 constexpr int locale_to_host(int darwin, int fallback) {
 #ifdef LC_ALL
   if (darwin == 0) return LC_ALL;
@@ -1960,6 +2311,52 @@ constexpr int locale_to_darwin(int host, int fallback) {
   if (host == LC_MESSAGES) return 6;
 #endif
   return fallback;
+}
+
+constexpr int locale_mask_to_host(int darwin) {
+  int host = 0;
+#ifdef LC_COLLATE_MASK
+  if (darwin & 1) host |= static_cast<int>(LC_COLLATE_MASK);
+#endif
+#ifdef LC_CTYPE_MASK
+  if (darwin & 2) host |= static_cast<int>(LC_CTYPE_MASK);
+#endif
+#ifdef LC_MESSAGES_MASK
+  if (darwin & 4) host |= static_cast<int>(LC_MESSAGES_MASK);
+#endif
+#ifdef LC_MONETARY_MASK
+  if (darwin & 8) host |= static_cast<int>(LC_MONETARY_MASK);
+#endif
+#ifdef LC_NUMERIC_MASK
+  if (darwin & 16) host |= static_cast<int>(LC_NUMERIC_MASK);
+#endif
+#ifdef LC_TIME_MASK
+  if (darwin & 32) host |= static_cast<int>(LC_TIME_MASK);
+#endif
+  return host;
+}
+
+constexpr int locale_mask_to_darwin(int host) {
+  int darwin = 0;
+#ifdef LC_COLLATE_MASK
+  if ((host & static_cast<int>(LC_COLLATE_MASK)) == static_cast<int>(LC_COLLATE_MASK)) darwin |= 1;
+#endif
+#ifdef LC_CTYPE_MASK
+  if ((host & static_cast<int>(LC_CTYPE_MASK)) == static_cast<int>(LC_CTYPE_MASK)) darwin |= 2;
+#endif
+#ifdef LC_MESSAGES_MASK
+  if ((host & static_cast<int>(LC_MESSAGES_MASK)) == static_cast<int>(LC_MESSAGES_MASK)) darwin |= 4;
+#endif
+#ifdef LC_MONETARY_MASK
+  if ((host & static_cast<int>(LC_MONETARY_MASK)) == static_cast<int>(LC_MONETARY_MASK)) darwin |= 8;
+#endif
+#ifdef LC_NUMERIC_MASK
+  if ((host & static_cast<int>(LC_NUMERIC_MASK)) == static_cast<int>(LC_NUMERIC_MASK)) darwin |= 16;
+#endif
+#ifdef LC_TIME_MASK
+  if ((host & static_cast<int>(LC_TIME_MASK)) == static_cast<int>(LC_TIME_MASK)) darwin |= 32;
+#endif
+  return darwin;
 }
 
 constexpr int lock_to_host(int darwin) {

@@ -8,7 +8,7 @@
 [target]
 triple = "x86_64-apple-macos13"
 # Darwin member names that are macros here get a trailing underscore.
-host_headers = ["dirent.h", "errno.h", "fcntl.h", "locale.h", "netdb.h", "poll.h", "signal.h", "sys/file.h",
+host_headers = ["dirent.h", "errno.h", "fcntl.h", "langinfo.h", "locale.h", "netdb.h", "poll.h", "signal.h", "sys/file.h",
                 "sys/mman.h", "sys/resource.h", "sys/socket.h", "sys/stat.h", "sys/statfs.h", "sys/time.h",
                 "sys/wait.h", "sys/xattr.h", "time.h", "unistd.h", "ifaddrs.h", "net/if.h", "netinet/in.h",
                 "netinet/tcp.h", "sys/un.h", "termios.h"]
@@ -607,6 +607,36 @@ headers = ["locale.h"]
 names = ["LC_ALL", "LC_COLLATE", "LC_CTYPE", "LC_MONETARY", "LC_NUMERIC", "LC_TIME", "LC_MESSAGES"]
 
 [[flags]]
+name = "locale_mask"
+headers = ["xlocale.h"]
+names = ["LC_COLLATE_MASK", "LC_CTYPE_MASK", "LC_MESSAGES_MASK", "LC_MONETARY_MASK", "LC_NUMERIC_MASK",
+         "LC_TIME_MASK"]
+
+# __maskrune_l's class bits; no host counterpart.
+[[flags]]
+name = "ctype_class"
+headers = ["ctype.h"]
+translate = false
+names = ["_CTYPE_A", "_CTYPE_C", "_CTYPE_D", "_CTYPE_G", "_CTYPE_L", "_CTYPE_P", "_CTYPE_S", "_CTYPE_U",
+         "_CTYPE_X", "_CTYPE_B", "_CTYPE_R", "_CTYPE_SWM", "_CTYPE_SWS", "_CTYPE_SW0", "_CTYPE_SW1",
+         "_CTYPE_SW2", "_CTYPE_SW3"]
+
+[[enum]]
+name = "langinfo"
+headers = ["langinfo.h"]
+match = "^(CODESET|D_T_FMT|D_FMT|T_FMT|T_FMT_AMPM|AM_STR|PM_STR|(AB)?DAY_\\d|(AB)?MON_\\d+|ERA\\w*|ALT_DIGITS|RADIXCHAR|THOUSEP|YESEXPR|NOEXPR|YESSTR|NOSTR|CRNCYSTR)$"
+
+[[struct]]
+name = "lconv"
+type = "struct lconv"
+headers = ["locale.h"]
+
+[[struct]]
+name = "dyld_unwind_sections"
+type = "struct dyld_unwind_sections"
+headers = ["mach-o/dyld_priv.h"]
+
+[[flags]]
 name = "wait"
 headers = ["sys/wait.h"]
 names = ["WNOHANG", "WUNTRACED", "WCONTINUED", "WNOWAIT", "WEXITED", "WSTOPPED"]
@@ -760,7 +790,7 @@ headers = ["mach/message.h", "mach/port.h", "mach/notify.h", "mach/exception_typ
            "mach/ndr.h", "mach/mig_errors.h"]
 [derive]
 headers = ["arpa/inet.h", "assert.h", "ctype.h", "dirent.h", "dlfcn.h", "errno.h", "fcntl.h", "glob.h", "grp.h",
-           "ifaddrs.h", "inttypes.h", "langinfo.h", "libgen.h", "libproc.h", "limits.h", "locale.h",
+           "ifaddrs.h", "inttypes.h", "langinfo.h", "nl_types.h", "libgen.h", "libproc.h", "limits.h", "locale.h",
            "mach-o/dyld.h", "mach/mach_time.h", "malloc/malloc.h", "net/if.h", "netdb.h", "netinet/in.h", "poll.h",
            "pthread.h", "pwd.h", "sched.h", "semaphore.h", "setjmp.h", "signal.h", "spawn.h", "stdio.h",
            "stdlib.h", "string.h", "strings.h", "sys/event.h", "sys/file.h", "sys/ioctl.h", "sys/mman.h",
@@ -772,7 +802,7 @@ darwin_only = ["libproc.h", "mach-o/dyld.h", "mach/mach_time.h", "malloc/malloc.
 # Same ABI, different meaning.
 deny = { dlopen = "loads Mach-O images, not host libraries", dlsym = "looks up Mach-O images",
          dlclose = "unloads Mach-O images", dlerror = "reports Mach-O loading errors" }
-no_errno = "^(mem(cmp|cpy|move|set|chr)|str(len|nlen|cmp|ncmp|casecmp|ncasecmp|cpy|ncpy|cat|ncat|lcpy|lcat|chr|rchr|str|pbrk|spn|cspn|tok|tok_r)|wcs\\w*|wmem\\w*|bzero|abs|labs|llabs|qsort|bsearch|arc4random\\w*|getenv|free)$"
+no_errno = "^(mem(cmp|cpy|move|set|chr)|str(len|nlen|cmp|ncmp|casecmp|ncasecmp|cpy|ncpy|cat|ncat|lcpy|lcat|chr|rchr|str|pbrk|spn|cspn|tok|tok_r)|wcs(?!to)\\w*|wmem\\w*|bzero|abs|labs|llabs|qsort|bsearch|arc4random\\w*|getenv|free)$"
 # Unmapped integer parameters with these names are refused, not forwarded.
 constant_names = "^(type|which|resource|level|optname|af|sig|signo|signum|flags|category|name|options|how|domain|protocol|clock_id|operation|ecode|cmd|request|op|whence|advice|prot|family)$"
 

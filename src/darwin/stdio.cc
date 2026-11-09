@@ -13,6 +13,7 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
+#include <cwchar>
 
 #include "errno.h"
 #include "generated/abi.h"
@@ -106,6 +107,39 @@ int darwin_fputc(int c, DarwinFile* file) {
   return result;
 }
 
+int darwin_getc(DarwinFile* file) {
+  const int result = host_call([&] { return ::getc(host(file)); });
+  sync_flags(file);
+  return result;
+}
+
+int darwin_ungetc(int c, DarwinFile* file) {
+  const int result = host_call([&] { return ::ungetc(c, host(file)); });
+  sync_flags(file);
+  return result;
+}
+
+// Wide calls fail with WEOF, which is unsigned here.
+constexpr auto weof = [](wint_t result) { return result == WEOF; };
+
+wint_t darwin_getwc(DarwinFile* file) {
+  const wint_t result = host_call([&] { return ::getwc(host(file)); }, weof);
+  sync_flags(file);
+  return result;
+}
+
+wint_t darwin_ungetwc(wint_t c, DarwinFile* file) {
+  const wint_t result = host_call([&] { return ::ungetwc(c, host(file)); }, weof);
+  sync_flags(file);
+  return result;
+}
+
+wint_t darwin_fputwc(wchar_t c, DarwinFile* file) {
+  const wint_t result = host_call([&] { return ::fputwc(c, host(file)); }, weof);
+  sync_flags(file);
+  return result;
+}
+
 int darwin_vfprintf(DarwinFile* file, const char* format, va_list args) {
   const int result = host_call([&] { return ::vfprintf(host(file), format, args); });
   sync_flags(file);
@@ -189,6 +223,11 @@ void register_stdio(loader::HostLibrary& library) {
   define(library, "_fgets", &darwin_fgets);
   define(library, "_fputs", &darwin_fputs);
   define(library, "_fputc", &darwin_fputc);
+  define(library, "_getc", &darwin_getc);
+  define(library, "_ungetc", &darwin_ungetc);
+  define(library, "_getwc", &darwin_getwc);
+  define(library, "_ungetwc", &darwin_ungetwc);
+  define(library, "_fputwc", &darwin_fputwc);
   define(library, "_fprintf", &darwin_fprintf);
   define(library, "_vfprintf", &darwin_vfprintf);
   define(library, "___srget", &darwin_srget);

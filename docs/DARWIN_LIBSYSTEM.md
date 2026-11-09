@@ -16,6 +16,13 @@ in its place.
 - **ctype.** Darwin's `<ctype.h>` macros compile to inline reads of
   `_DefaultRuneLocale` at offset 0x3c, so the client depends on the table's
   layout. Nightcap provides a C-locale `_RuneLocale` with Darwin's class bits.
+- **xlocale.** A Darwin `locale_t` points to an object holding a glibc
+  locale; null is the C locale and `LC_GLOBAL_LOCALE` (-1) the global one.
+  The `_l` functions run their glibc counterparts under `uselocale`.
+  `__maskrune_l` answers Darwin's class and width bits from the host's wide
+  classifiers. `localeconv` copies into Darwin's `struct lconv`, whose
+  `int_n_cs_precedes` and `int_p_sep_by_space` are in the opposite order from
+  glibc's.
 - **Threads.** Darwin code reaches its thread-specific data through `%gs`
   (libmimalloc reads `%gs:0`). `attach_thread()` points GS at a per-thread
   block whose slot 0 is `pthread_self()` and slot 1 is the errno location. Call
@@ -178,11 +185,20 @@ in its place.
   format, naming Mach-O frames by image and nearest export and host frames
   by the host's `dladdr`. `__tlv_atexit` destructors run at thread
   exit and `exit()`, before the loader frees the thread's TLV blocks. `__res`
-  stays zeroed until a libresolv `res_9_init` fills it. `_Unwind_Resume` and
-  `__register_frame` are libgcc's, and Mach-O images' unwind info isn't
-  registered, so unwinding through Mach-O frames doesn't work yet. Keep
-  `__unw_add_dynamic_fde` undefined: while it is null, the client registers
-  whole `.eh_frame` sections, as libgcc expects.
+  stays zeroed until a libresolv `res_9_init` fills it.
+- **Unwinding.** libSystem re-exports libunwind on macOS. Here the Linker
+  binds libSystem's `_Unwind_*`, `__unw_*` and `__register_frame` imports to
+  the libunwind inside the Mach-O libc++, so one unwinder serves every
+  image. `_dyld_find_unwind_sections` hands it each image's `__unwind_info`
+  and `__eh_frame`. With `__unw_add_dynamic_fde` bound, the client registers
+  its generated code one FDE at a time, as on macOS. For a host address it
+  hands over the host object's `.eh_frame` (found with `_dl_find_object`), so
+  an exception can cross a host function that calls back into Mach-O code.
+  The exception is a host frame whose CIE names a personality routine:
+  libgcc's and libstdc++'s can't read libunwind's context, so the lookup
+  refuses it and the throw ends in `std::terminate`. glibc's `qsort` has such
+  frames, so `qsort` and `bsearch` are Nightcap's own (`sort.cc`), whose frames
+  need no cleanup.
 
 ## Generator (`tools/darwin-gen`)
 
@@ -192,11 +208,12 @@ script, and writes `src/darwin/generated/`:
 - `abi.h`: Darwin constants and struct layouts, with `static_assert`s.
 - `translate.h`: Darwin-to-host mappers for each enum and flag group. Host
   constants are matched by name, so a name the host lacks drops out.
-- `functions.cc`: a forwarder for each of the client's libSystem imports
-  (`imports.txt`) that the hand-written code doesn't define and whose Darwin
-  and glibc declarations have the same ABI. `derive.py` compares scalar kinds
-  and the layout of every record reached through a pointer. A variadic
-  function forwards to its `v` variant.
+- `functions.cc`: a forwarder for each libSystem import that the hand-written
+  code doesn't define and whose Darwin and glibc declarations have the same
+  ABI. The imports are the client's (`imports.txt`) and those of the Mach-O
+  libc++ (`runtime-imports.txt`). `derive.py` compares scalar kinds and the
+  layout of every record reached through a pointer, field names included. A
+  variadic function forwards to its `v` variant.
 - `coverage.txt`: every import, how it is provided, and why the rest need
   code.
 
@@ -205,7 +222,8 @@ maps those to constant groups. When both sides give every constant in a group
 the same value, the forwarder passes it through; otherwise it calls the
 group's mapper. An unmapped parameter whose name looks like a constant
 (`flags`, `sig`, `which`) is refused. `deny` lists functions that match in ABI
-but not in meaning, such as `dlopen`.
+but not in meaning, such as `dlopen`. Imports the Linker takes from libunwind
+are read from `is_unwinder_symbol` in `src/loader/linker.cc`.
 
 A `NAME=VALUE` entry in a header list is a `#define` (`<ucontext.h>` needs
 `_XOPEN_SOURCE`). Records with bit-fields, and members of an unnamed record
@@ -214,12 +232,16 @@ alignment. Packed records (`#pragma pack(4)` in the mach info headers) are
 emitted under the same packing.
 
 The headers are never committed; only the numbers and layouts taken from them
-are.
+are. `tools/darwin-gen/sysroot/` holds Nightcap's own versions of the few
+headers Apple doesn't publish (Libm's `<math.h>` and `<fenv.h>`,
+`<nl_types.h>`).
 
 ```sh
 python3 -I tools/darwin-gen/darwin_gen.py fetch     # once; ~/.cache/nightcap/apple-oss
 python3 -I tools/darwin-gen/darwin_gen.py generate
 python3 -I tools/darwin-gen/darwin_gen.py imports RobloxPlayer libmimalloc.3.dylib   # new client build
+# After an LLVM bump: link libc++ with -undefined dynamic_lookup, then
+python3 -I tools/darwin-gen/darwin_gen.py imports --runtime libc++.1.dylib
 ```
 
 The `darwin_generated_is_current` test fails when the generated files are
@@ -232,22 +254,39 @@ against it binds two-level to libSystem, as the client does, and can only
 import symbols that Nightcap provides.
 
 Coverage: `nightcap-loader-probe --list` shows no libSystem import of the
-client unbound. `coverage.txt` still lists 7 entries as needing code; the
-loader supplies two of them (`dyld_stub_binder`, `__tlv_bootstrap`) and the
-client binds the others weakly or not at all.
+client unbound. `coverage.txt` still lists 6 entries as needing code; the
+loader supplies two of them (`dyld_stub_binder`, `__tlv_bootstrap`, which the
+TBD stub lists too) and the client binds the others weakly or not at all.
 
 `generate` refuses to drop a forwarder that `coverage.txt` already lists, for
 example on a host whose glibc lacks `strlcpy`; `--accept-loss` overrides that.
 `[derive] darwin_only` names the headers that have no host counterpart. Any
 other header that doesn't compile is an error.
 
-## libc++ (planned)
+## libc++ (`cmake/NightcapLibcxx.cmake`)
 
-libc++, libc++abi and libunwind will be built from pinned LLVM source as x86-64
-Mach-O dylibs, using clang and ld64.lld. They will compile against Nightcap's
-own Darwin C headers and link against the generated `libSystem.tbd`. They
-can't map onto the host's libstdc++, for three reasons:
+The client's `/usr/lib/libc++.1.dylib` is LLVM's libc++ with libc++abi and
+libunwind linked in, built as x86-64 Mach-O with clang and ld64.lld. It
+exports all 380 symbols the client imports from it. The host's libstdc++
+can't stand in, for three reasons:
 
 - C++ exceptions unwind through Mach-O compact unwind (`__unwind_info`).
 - libc++'s inline code embeds macOS pthread layouts.
 - The client calls the `std::__1` ABI.
+
+Configure fetches llvm-project at `llvmorg-23.1.4` into
+`~/.cache/nightcap-llvm/src` (`NIGHTCAP_LLVM_SOURCE_DIR`): a shallow, sparse
+clone checked against its pinned commit. It also runs `darwin_gen.py fetch`.
+The build writes a sysroot with `darwin_gen.py sysroot` (Apple's headers, one
+directory per include path so `#include_next` chains work, plus
+`flags.txt`) and the generated `libSystem.tbd`. It then builds the runtimes
+with `cmake/NightcapDarwinToolchain.cmake` and copies the dylib to
+`build/darwin-root/usr/lib/`, a system root for the Linker. Filesystem and
+the time-zone database are off; the client imports neither.
+`-DNIGHTCAP_BUILD_LIBCXX=OFF` skips all of it.
+
+The build is about 90 compiles, 16 seconds on 32 cores.
+
+```sh
+nightcap-loader-probe --system-root build/darwin-root RobloxPlayer
+```

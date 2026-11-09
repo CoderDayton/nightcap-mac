@@ -208,6 +208,12 @@ std::optional<loader::AddressInfo> describe_address(std::uintptr_t address) {
   return source->describe_address(address);
 }
 
+std::optional<loader::UnwindSections> find_unwind_sections(std::uintptr_t address) {
+  const loader::Linker* source = linker.load();
+  if (source == nullptr) return std::nullopt;
+  return source->find_unwind_sections(address);
+}
+
 void register_dl(loader::HostLibrary& library) {
   define(library, "_dlopen", &dlopen_impl);
   define(library, "_dlclose", &dlclose_impl);

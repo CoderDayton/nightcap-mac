@@ -2,11 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <dlfcn.h>
-#include <locale.h>
 #include <pthread.h>
-#include <unwind.h>
 
-#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -20,9 +17,6 @@
 
 #include "images.h"
 #include "registry.h"
-
-extern "C" void __register_frame(void* begin);
-extern "C" void __deregister_frame(void* begin);
 
 namespace nightcap::darwin {
 namespace {
@@ -173,19 +167,6 @@ char** darwin_backtrace_symbols(void* const* buffer, int size) {
   return result;
 }
 
-// A null locale is the C locale on Darwin. Darwin locale objects are not
-// modelled, so any other one means the current locale.
-int darwin_sscanf_l(const char* text, void* locale, const char* format, ...) {
-  static const locale_t c_locale = newlocale(LC_ALL_MASK, "C", nullptr);
-  const locale_t previous = locale == nullptr && c_locale != nullptr ? uselocale(c_locale) : nullptr;
-  va_list args;
-  va_start(args, format);
-  const int result = std::vsscanf(text, format, args);
-  va_end(args);
-  if (previous != nullptr) uselocale(previous);
-  return result;
-}
-
 // x86 keeps instruction caches coherent.
 void darwin_sys_icache_invalidate(void*, std::size_t) {}
 
@@ -250,9 +231,8 @@ void darwin_tlv_atexit(void (*function)(void*), void* object) {
 
 }  // namespace
 
-// The unwinder entries are libgcc's. That unwinds host frames and frames
-// whose .eh_frame is registered with __register_frame; Mach-O images'
-// unwind info is not registered.
+// The unwinder entries (_Unwind_*, __register_frame) aren't here: the Linker
+// takes them from the libunwind built into the Mach-O libc++.
 void register_misc(loader::HostLibrary& library) {
   define(library, "_os_log_create", &darwin_os_log_create);
   define(library, "__os_log_default", &default_log);
@@ -261,13 +241,9 @@ void register_misc(loader::HostLibrary& library) {
   define(library, "_os_release", &darwin_os_release);
   define(library, "_backtrace", &darwin_backtrace);
   define(library, "_backtrace_symbols", &darwin_backtrace_symbols);
-  define(library, "_sscanf_l", &darwin_sscanf_l);
   define(library, "_sys_icache_invalidate", &darwin_sys_icache_invalidate);
   define(library, "__res", &res_state);
   define(library, "__tlv_atexit", &darwin_tlv_atexit);
-  define(library, "___register_frame", &::__register_frame);
-  define(library, "___deregister_frame", &::__deregister_frame);
-  define(library, "__Unwind_Resume", &::_Unwind_Resume);
 }
 
 }  // namespace nightcap::darwin

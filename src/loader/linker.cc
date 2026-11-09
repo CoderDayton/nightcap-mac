@@ -32,6 +32,13 @@ using detail::MappedFile;
 using detail::SegmentMapping;
 
 constexpr std::string_view kLibSystem = "/usr/lib/libSystem.B.dylib";
+// libSystem re-exports libunwind, which Nightcap builds into its Mach-O libc++.
+constexpr std::string_view kUnwinder = "/usr/lib/libc++.1.dylib";
+
+bool is_unwinder_symbol(std::string_view name) {
+  return name.starts_with("__Unwind_") || name.starts_with("___unw_") || name.starts_with("___register_frame") ||
+         name.starts_with("___deregister_frame");
+}
 constexpr int kMaxReexportDepth = 32;
 
 struct StringHash {
@@ -67,6 +74,7 @@ struct LoadedImage {
   std::vector<Dependency> dependencies;
   LoadedImage* parent = nullptr;
   std::uintptr_t header_address = 0;
+  UnwindSections unwind;  // found once at load; libunwind asks on every frame
   bool initialized = false;
 };
 
@@ -167,6 +175,8 @@ struct Linker::State {
   std::optional<Definition> lookup_in_dependency(const Dependency& dependency, std::string_view name,
                                                  int depth) const;
   std::optional<Definition> flat_lookup(std::string_view name) const;
+  // What libSystem holds beyond its host library: the loader's builtins and libunwind.
+  std::optional<Definition> libsystem_extra(std::string_view name) const;
   std::optional<Definition> coalesced_lookup(std::string_view name) const;
 
   Result<std::uintptr_t> unbound_stub(const LoadedImage& image, std::string library,
@@ -228,6 +238,19 @@ Result<LoadedImage*> Linker::State::open_image(const fs::path& path, LoadedImage
     }
   }
   if (entry->header_address == 0) return fail(where + ": no segment maps the Mach-O header");
+  entry->unwind.header_address = entry->header_address;
+  for (const macho::Segment& segment : image.segments) {
+    for (const macho::Section& section : segment.sections) {
+      if (section.segment_name != "__TEXT") continue;
+      if (section.name == "__eh_frame") {
+        entry->unwind.eh_frame = entry->mapping.live(section.address);
+        entry->unwind.eh_frame_size = static_cast<std::size_t>(section.size);
+      } else if (section.name == "__unwind_info") {
+        entry->unwind.unwind_info = entry->mapping.live(section.address);
+        entry->unwind.unwind_info_size = static_cast<std::size_t>(section.size);
+      }
+    }
+  }
 
   NIGHTCAP_TRY_IN(exports, macho::decode_exports(image), where);
   for (macho::Export& e : exports) {
@@ -339,8 +362,15 @@ std::optional<Definition> Linker::State::lookup_in_dependency(const Dependency& 
                                                               std::string_view name,
                                                               int depth) const {
   if (auto found = lookup_in(dependency.library, name, depth)) return found;
-  if (dependency.install_name == kLibSystem) return host_definition(builtins, name);
+  if (dependency.install_name == kLibSystem) return libsystem_extra(name);
   return std::nullopt;
+}
+
+std::optional<Definition> Linker::State::libsystem_extra(std::string_view name) const {
+  if (auto found = host_definition(builtins, name)) return found;
+  if (!is_unwinder_symbol(name)) return std::nullopt;
+  const LoadedImage* unwinder = find_by_install_name(kUnwinder);
+  return unwinder == nullptr ? std::nullopt : lookup_in_image(*unwinder, name, 0);
 }
 
 std::optional<Definition> Linker::State::flat_lookup(std::string_view name) const {
@@ -599,7 +629,7 @@ std::optional<std::uintptr_t> Linker::find_symbol_in(std::string_view library,
   const State& s = *state_;
   if (const HostLibrary* host = s.find_host(library)) {
     auto found = host_definition(*host, name);
-    if (!found && library == kLibSystem) found = host_definition(s.builtins, name);
+    if (!found && library == kLibSystem) found = s.libsystem_extra(name);
     if (!found) return std::nullopt;
     return found->address;
   }
@@ -663,6 +693,14 @@ std::optional<AddressInfo> Linker::describe_address(std::uintptr_t address) cons
   }
   if (const auto it = s.host_addresses.find(address); it != s.host_addresses.end()) {
     return AddressInfo{it->second.first->install_name(), 0, std::string(it->second.second), address};
+  }
+  return std::nullopt;
+}
+
+// Unlocked: libunwind asks on every frame, and the image list is fixed once loaded.
+std::optional<UnwindSections> Linker::find_unwind_sections(std::uintptr_t address) const {
+  for (const auto& image : state_->images) {
+    if (image->mapping.contains(address, 1)) return image->unwind;
   }
   return std::nullopt;
 }

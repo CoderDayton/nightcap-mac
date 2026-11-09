@@ -1,8 +1,8 @@
 // Copyright 2026 CoderDayton and Nightcap contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Mach-O callers of os_log, backtrace, sscanf_l, _res, _tlv_atexit and the
-// unwinder entry points; the host test checks the results.
+// Mach-O callers of os_log, backtrace, sscanf_l, _res and _tlv_atexit; the
+// host test checks the results.
 
 typedef unsigned long size_t;
 
@@ -19,9 +19,6 @@ int sscanf_l(const char*, void*, const char*, ...);
 void sys_icache_invalidate(void*, size_t);
 extern char _res[];
 void _tlv_atexit(void (*)(void*), void*);
-void __register_frame(void*);
-void __deregister_frame(void*);
-void _Unwind_Resume(void*);
 void free(void*);
 
 void* probe_default_log(void) { return &_os_log_default; }
@@ -78,9 +75,5 @@ void probe_tlv_setup(int value) {
 int probe_tlv_count(void) { return record_count; }
 int probe_tlv_record(int i) { return records[i]; }
 void probe_tlv_reset(void) { record_count = 0; }
-
-void probe_register_frame(void* eh_frame) { __register_frame(eh_frame); }
-void probe_deregister_frame(void* eh_frame) { __deregister_frame(eh_frame); }
-void* probe_unwind_resume(void) { return (void*)_Unwind_Resume; }
 
 int main(void) { return 0; }

@@ -63,8 +63,8 @@ Counts are for the main binary. "C" is imported C symbols; "cls" is ObjC classes
   `__unwind_info`/`__eh_frame`, which the host's libgcc unwinder cannot.
   Rosemary loads Mach-O builds of libc++, libc++abi and libunwind from the
   MiniDarwin base (MIT) instead of mapping them onto host libraries
-  (`crates/rosemary/src/cxxlib.rs`). Options for us: do the same, or
-  build LLVM's libc++/libunwind as Mach-O ourselves.
+  (`crates/rosemary/src/cxxlib.rs`). Nightcap builds LLVM's libc++,
+  libc++abi and libunwind as Mach-O itself (`docs/DARWIN_LIBSYSTEM.md`).
 - Objective-C runtime, `libobjc` (34 C, 1 cls): `objc_msgSend` (+ `_stret`,
   `Super2`), class registration from `__objc_classlist`, categories,
   protocols, `NSSelectorFromString`, blocks (`_NSConcreteGlobalBlock`/`Stack`).

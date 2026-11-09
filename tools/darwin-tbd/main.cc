@@ -24,6 +24,8 @@ int main() {
     std::printf("%s'%s'", separator, name.c_str());
     separator = ", ";
   }
+  // The loader answers these libSystem binds itself.
+  for (const char* name : {"__tlv_bootstrap", "dyld_stub_binder"}) std::printf(", '%s'", name);
   std::printf(" ]\n...\n");
   return 0;
 }

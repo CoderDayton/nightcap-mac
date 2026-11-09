@@ -16,7 +16,9 @@ loader::HostLibrary make_libsystem() {
   register_errno(library);
   register_string(library);
   register_stdlib(library);
+  register_sort(library);
   register_ctype(library);
+  register_locale(library);
   register_thread(library);
   register_sync(library);
   register_math(library);
