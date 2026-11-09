@@ -226,4 +226,18 @@ int probe_xattr(const char* dir) {
   return 0;
 }
 
+int ioctl(int, unsigned long, ...);
+
+// libuv sets close-on-exec this way.
+int probe_fioclex(void) {
+  int fds[2];
+  if (pipe(fds) != 0) return 1;
+  if (fcntl(fds[0], F_GETFD) != 0) return 2;
+  if (ioctl(fds[0], 0x20006601) != 0) return 3;
+  if (fcntl(fds[0], F_GETFD) != 1) return 4;
+  if (ioctl(fds[0], 0x20006602) != 0) return 5;
+  if (fcntl(fds[0], F_GETFD) != 0) return 6;
+  return 0;
+}
+
 int main(void) { return 0; }

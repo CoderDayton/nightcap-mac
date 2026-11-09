@@ -3,12 +3,19 @@
 
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <string>
+
+#include "nightcap/loader/linker.h"
 
 namespace nightcap::darwin {
 
 // The main executable: the Mach-O file once set_loaded_images has run, the
 // host program before that.
 std::string executable_path();
+
+// What set_linker's Linker knows about an address; nothing before it is set.
+std::optional<loader::AddressInfo> describe_address(std::uintptr_t address);
 
 }

@@ -30,6 +30,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/un.h>
+#include <termios.h>
 
 // Host constants are named, not numbered; a name the host lacks drops its case.
 namespace nightcap::darwin::generated {
@@ -4058,6 +4059,478 @@ constexpr int tcp_to_darwin(int host, int fallback) {
   if (host == TCP_KEEPIDLE) return 16;
 #endif
   return fallback;
+}
+
+constexpr int termios_action_to_host(int darwin, int fallback) {
+#ifdef TCSANOW
+  if (darwin == 0) return TCSANOW;
+#endif
+#ifdef TCSADRAIN
+  if (darwin == 1) return TCSADRAIN;
+#endif
+#ifdef TCSAFLUSH
+  if (darwin == 2) return TCSAFLUSH;
+#endif
+  return fallback;
+}
+
+constexpr int termios_action_to_darwin(int host, int fallback) {
+#ifdef TCSANOW
+  if (host == TCSANOW) return 0;
+#endif
+#ifdef TCSADRAIN
+  if (host == TCSADRAIN) return 1;
+#endif
+#ifdef TCSAFLUSH
+  if (host == TCSAFLUSH) return 2;
+#endif
+  return fallback;
+}
+
+constexpr int termios_cc_to_host(int darwin, int fallback) {
+#ifdef VEOF
+  if (darwin == 0) return VEOF;
+#endif
+#ifdef VEOL
+  if (darwin == 1) return VEOL;
+#endif
+#ifdef VEOL2
+  if (darwin == 2) return VEOL2;
+#endif
+#ifdef VERASE
+  if (darwin == 3) return VERASE;
+#endif
+#ifdef VWERASE
+  if (darwin == 4) return VWERASE;
+#endif
+#ifdef VKILL
+  if (darwin == 5) return VKILL;
+#endif
+#ifdef VREPRINT
+  if (darwin == 6) return VREPRINT;
+#endif
+#ifdef VINTR
+  if (darwin == 8) return VINTR;
+#endif
+#ifdef VQUIT
+  if (darwin == 9) return VQUIT;
+#endif
+#ifdef VSUSP
+  if (darwin == 10) return VSUSP;
+#endif
+#ifdef VDSUSP
+  if (darwin == 11) return VDSUSP;
+#endif
+#ifdef VSTART
+  if (darwin == 12) return VSTART;
+#endif
+#ifdef VSTOP
+  if (darwin == 13) return VSTOP;
+#endif
+#ifdef VLNEXT
+  if (darwin == 14) return VLNEXT;
+#endif
+#ifdef VDISCARD
+  if (darwin == 15) return VDISCARD;
+#endif
+#ifdef VMIN
+  if (darwin == 16) return VMIN;
+#endif
+#ifdef VTIME
+  if (darwin == 17) return VTIME;
+#endif
+#ifdef VSTATUS
+  if (darwin == 18) return VSTATUS;
+#endif
+  return fallback;
+}
+
+constexpr int termios_cc_to_darwin(int host, int fallback) {
+#ifdef VEOF
+  if (host == VEOF) return 0;
+#endif
+#ifdef VEOL
+  if (host == VEOL) return 1;
+#endif
+#ifdef VEOL2
+  if (host == VEOL2) return 2;
+#endif
+#ifdef VERASE
+  if (host == VERASE) return 3;
+#endif
+#ifdef VWERASE
+  if (host == VWERASE) return 4;
+#endif
+#ifdef VKILL
+  if (host == VKILL) return 5;
+#endif
+#ifdef VREPRINT
+  if (host == VREPRINT) return 6;
+#endif
+#ifdef VINTR
+  if (host == VINTR) return 8;
+#endif
+#ifdef VQUIT
+  if (host == VQUIT) return 9;
+#endif
+#ifdef VSUSP
+  if (host == VSUSP) return 10;
+#endif
+#ifdef VDSUSP
+  if (host == VDSUSP) return 11;
+#endif
+#ifdef VSTART
+  if (host == VSTART) return 12;
+#endif
+#ifdef VSTOP
+  if (host == VSTOP) return 13;
+#endif
+#ifdef VLNEXT
+  if (host == VLNEXT) return 14;
+#endif
+#ifdef VDISCARD
+  if (host == VDISCARD) return 15;
+#endif
+#ifdef VMIN
+  if (host == VMIN) return 16;
+#endif
+#ifdef VTIME
+  if (host == VTIME) return 17;
+#endif
+#ifdef VSTATUS
+  if (host == VSTATUS) return 18;
+#endif
+  return fallback;
+}
+
+constexpr int termios_cflag_to_host(int darwin) {
+  int host = 0;
+#ifdef CSTOPB
+  if (darwin & 1024) host |= static_cast<int>(CSTOPB);
+#endif
+#ifdef CREAD
+  if (darwin & 2048) host |= static_cast<int>(CREAD);
+#endif
+#ifdef PARENB
+  if (darwin & 4096) host |= static_cast<int>(PARENB);
+#endif
+#ifdef PARODD
+  if (darwin & 8192) host |= static_cast<int>(PARODD);
+#endif
+#ifdef HUPCL
+  if (darwin & 16384) host |= static_cast<int>(HUPCL);
+#endif
+#ifdef CLOCAL
+  if (darwin & 32768) host |= static_cast<int>(CLOCAL);
+#endif
+#ifdef CRTSCTS
+  if (darwin & 196608) host |= static_cast<int>(CRTSCTS);
+#endif
+  return host;
+}
+
+constexpr int termios_cflag_to_darwin(int host) {
+  int darwin = 0;
+#ifdef CSTOPB
+  if ((host & static_cast<int>(CSTOPB)) == static_cast<int>(CSTOPB)) darwin |= 1024;
+#endif
+#ifdef CREAD
+  if ((host & static_cast<int>(CREAD)) == static_cast<int>(CREAD)) darwin |= 2048;
+#endif
+#ifdef PARENB
+  if ((host & static_cast<int>(PARENB)) == static_cast<int>(PARENB)) darwin |= 4096;
+#endif
+#ifdef PARODD
+  if ((host & static_cast<int>(PARODD)) == static_cast<int>(PARODD)) darwin |= 8192;
+#endif
+#ifdef HUPCL
+  if ((host & static_cast<int>(HUPCL)) == static_cast<int>(HUPCL)) darwin |= 16384;
+#endif
+#ifdef CLOCAL
+  if ((host & static_cast<int>(CLOCAL)) == static_cast<int>(CLOCAL)) darwin |= 32768;
+#endif
+#ifdef CRTSCTS
+  if ((host & static_cast<int>(CRTSCTS)) == static_cast<int>(CRTSCTS)) darwin |= 196608;
+#endif
+  return darwin;
+}
+
+constexpr int termios_csize_to_host(int darwin, int fallback) {
+#ifdef CS5
+  if (darwin == 0) return CS5;
+#endif
+#ifdef CS6
+  if (darwin == 256) return CS6;
+#endif
+#ifdef CS7
+  if (darwin == 512) return CS7;
+#endif
+#ifdef CS8
+  if (darwin == 768) return CS8;
+#endif
+  return fallback;
+}
+
+constexpr int termios_csize_to_darwin(int host, int fallback) {
+#ifdef CS5
+  if (host == CS5) return 0;
+#endif
+#ifdef CS6
+  if (host == CS6) return 256;
+#endif
+#ifdef CS7
+  if (host == CS7) return 512;
+#endif
+#ifdef CS8
+  if (host == CS8) return 768;
+#endif
+  return fallback;
+}
+
+constexpr int termios_iflag_to_host(int darwin) {
+  int host = 0;
+#ifdef IGNBRK
+  if (darwin & 1) host |= static_cast<int>(IGNBRK);
+#endif
+#ifdef BRKINT
+  if (darwin & 2) host |= static_cast<int>(BRKINT);
+#endif
+#ifdef IGNPAR
+  if (darwin & 4) host |= static_cast<int>(IGNPAR);
+#endif
+#ifdef PARMRK
+  if (darwin & 8) host |= static_cast<int>(PARMRK);
+#endif
+#ifdef INPCK
+  if (darwin & 16) host |= static_cast<int>(INPCK);
+#endif
+#ifdef ISTRIP
+  if (darwin & 32) host |= static_cast<int>(ISTRIP);
+#endif
+#ifdef INLCR
+  if (darwin & 64) host |= static_cast<int>(INLCR);
+#endif
+#ifdef IGNCR
+  if (darwin & 128) host |= static_cast<int>(IGNCR);
+#endif
+#ifdef ICRNL
+  if (darwin & 256) host |= static_cast<int>(ICRNL);
+#endif
+#ifdef IXON
+  if (darwin & 512) host |= static_cast<int>(IXON);
+#endif
+#ifdef IXOFF
+  if (darwin & 1024) host |= static_cast<int>(IXOFF);
+#endif
+#ifdef IXANY
+  if (darwin & 2048) host |= static_cast<int>(IXANY);
+#endif
+#ifdef IMAXBEL
+  if (darwin & 8192) host |= static_cast<int>(IMAXBEL);
+#endif
+#ifdef IUTF8
+  if (darwin & 16384) host |= static_cast<int>(IUTF8);
+#endif
+  return host;
+}
+
+constexpr int termios_iflag_to_darwin(int host) {
+  int darwin = 0;
+#ifdef IGNBRK
+  if ((host & static_cast<int>(IGNBRK)) == static_cast<int>(IGNBRK)) darwin |= 1;
+#endif
+#ifdef BRKINT
+  if ((host & static_cast<int>(BRKINT)) == static_cast<int>(BRKINT)) darwin |= 2;
+#endif
+#ifdef IGNPAR
+  if ((host & static_cast<int>(IGNPAR)) == static_cast<int>(IGNPAR)) darwin |= 4;
+#endif
+#ifdef PARMRK
+  if ((host & static_cast<int>(PARMRK)) == static_cast<int>(PARMRK)) darwin |= 8;
+#endif
+#ifdef INPCK
+  if ((host & static_cast<int>(INPCK)) == static_cast<int>(INPCK)) darwin |= 16;
+#endif
+#ifdef ISTRIP
+  if ((host & static_cast<int>(ISTRIP)) == static_cast<int>(ISTRIP)) darwin |= 32;
+#endif
+#ifdef INLCR
+  if ((host & static_cast<int>(INLCR)) == static_cast<int>(INLCR)) darwin |= 64;
+#endif
+#ifdef IGNCR
+  if ((host & static_cast<int>(IGNCR)) == static_cast<int>(IGNCR)) darwin |= 128;
+#endif
+#ifdef ICRNL
+  if ((host & static_cast<int>(ICRNL)) == static_cast<int>(ICRNL)) darwin |= 256;
+#endif
+#ifdef IXON
+  if ((host & static_cast<int>(IXON)) == static_cast<int>(IXON)) darwin |= 512;
+#endif
+#ifdef IXOFF
+  if ((host & static_cast<int>(IXOFF)) == static_cast<int>(IXOFF)) darwin |= 1024;
+#endif
+#ifdef IXANY
+  if ((host & static_cast<int>(IXANY)) == static_cast<int>(IXANY)) darwin |= 2048;
+#endif
+#ifdef IMAXBEL
+  if ((host & static_cast<int>(IMAXBEL)) == static_cast<int>(IMAXBEL)) darwin |= 8192;
+#endif
+#ifdef IUTF8
+  if ((host & static_cast<int>(IUTF8)) == static_cast<int>(IUTF8)) darwin |= 16384;
+#endif
+  return darwin;
+}
+
+constexpr int termios_lflag_to_host(int darwin) {
+  int host = 0;
+#ifdef ECHOKE
+  if (darwin & 1) host |= static_cast<int>(ECHOKE);
+#endif
+#ifdef ECHOE
+  if (darwin & 2) host |= static_cast<int>(ECHOE);
+#endif
+#ifdef ECHOK
+  if (darwin & 4) host |= static_cast<int>(ECHOK);
+#endif
+#ifdef ECHO
+  if (darwin & 8) host |= static_cast<int>(ECHO);
+#endif
+#ifdef ECHONL
+  if (darwin & 16) host |= static_cast<int>(ECHONL);
+#endif
+#ifdef ECHOPRT
+  if (darwin & 32) host |= static_cast<int>(ECHOPRT);
+#endif
+#ifdef ECHOCTL
+  if (darwin & 64) host |= static_cast<int>(ECHOCTL);
+#endif
+#ifdef ISIG
+  if (darwin & 128) host |= static_cast<int>(ISIG);
+#endif
+#ifdef ICANON
+  if (darwin & 256) host |= static_cast<int>(ICANON);
+#endif
+#ifdef IEXTEN
+  if (darwin & 1024) host |= static_cast<int>(IEXTEN);
+#endif
+#ifdef EXTPROC
+  if (darwin & 2048) host |= static_cast<int>(EXTPROC);
+#endif
+#ifdef TOSTOP
+  if (darwin & 4194304) host |= static_cast<int>(TOSTOP);
+#endif
+#ifdef FLUSHO
+  if (darwin & 8388608) host |= static_cast<int>(FLUSHO);
+#endif
+#ifdef PENDIN
+  if (darwin & 536870912) host |= static_cast<int>(PENDIN);
+#endif
+  return host;
+}
+
+constexpr int termios_lflag_to_darwin(int host) {
+  int darwin = 0;
+#ifdef ECHOKE
+  if ((host & static_cast<int>(ECHOKE)) == static_cast<int>(ECHOKE)) darwin |= 1;
+#endif
+#ifdef ECHOE
+  if ((host & static_cast<int>(ECHOE)) == static_cast<int>(ECHOE)) darwin |= 2;
+#endif
+#ifdef ECHOK
+  if ((host & static_cast<int>(ECHOK)) == static_cast<int>(ECHOK)) darwin |= 4;
+#endif
+#ifdef ECHO
+  if ((host & static_cast<int>(ECHO)) == static_cast<int>(ECHO)) darwin |= 8;
+#endif
+#ifdef ECHONL
+  if ((host & static_cast<int>(ECHONL)) == static_cast<int>(ECHONL)) darwin |= 16;
+#endif
+#ifdef ECHOPRT
+  if ((host & static_cast<int>(ECHOPRT)) == static_cast<int>(ECHOPRT)) darwin |= 32;
+#endif
+#ifdef ECHOCTL
+  if ((host & static_cast<int>(ECHOCTL)) == static_cast<int>(ECHOCTL)) darwin |= 64;
+#endif
+#ifdef ISIG
+  if ((host & static_cast<int>(ISIG)) == static_cast<int>(ISIG)) darwin |= 128;
+#endif
+#ifdef ICANON
+  if ((host & static_cast<int>(ICANON)) == static_cast<int>(ICANON)) darwin |= 256;
+#endif
+#ifdef IEXTEN
+  if ((host & static_cast<int>(IEXTEN)) == static_cast<int>(IEXTEN)) darwin |= 1024;
+#endif
+#ifdef EXTPROC
+  if ((host & static_cast<int>(EXTPROC)) == static_cast<int>(EXTPROC)) darwin |= 2048;
+#endif
+#ifdef TOSTOP
+  if ((host & static_cast<int>(TOSTOP)) == static_cast<int>(TOSTOP)) darwin |= 4194304;
+#endif
+#ifdef FLUSHO
+  if ((host & static_cast<int>(FLUSHO)) == static_cast<int>(FLUSHO)) darwin |= 8388608;
+#endif
+#ifdef PENDIN
+  if ((host & static_cast<int>(PENDIN)) == static_cast<int>(PENDIN)) darwin |= 536870912;
+#endif
+  return darwin;
+}
+
+constexpr int termios_oflag_to_host(int darwin) {
+  int host = 0;
+#ifdef OPOST
+  if (darwin & 1) host |= static_cast<int>(OPOST);
+#endif
+#ifdef ONLCR
+  if (darwin & 2) host |= static_cast<int>(ONLCR);
+#endif
+#ifdef OCRNL
+  if (darwin & 16) host |= static_cast<int>(OCRNL);
+#endif
+#ifdef ONOCR
+  if (darwin & 32) host |= static_cast<int>(ONOCR);
+#endif
+#ifdef ONLRET
+  if (darwin & 64) host |= static_cast<int>(ONLRET);
+#endif
+#ifdef OFILL
+  if (darwin & 128) host |= static_cast<int>(OFILL);
+#endif
+#ifdef OFDEL
+  if (darwin & 131072) host |= static_cast<int>(OFDEL);
+#endif
+#ifdef XTABS
+  if (darwin & 4) host |= static_cast<int>(XTABS);
+#endif
+  return host;
+}
+
+constexpr int termios_oflag_to_darwin(int host) {
+  int darwin = 0;
+#ifdef OPOST
+  if ((host & static_cast<int>(OPOST)) == static_cast<int>(OPOST)) darwin |= 1;
+#endif
+#ifdef ONLCR
+  if ((host & static_cast<int>(ONLCR)) == static_cast<int>(ONLCR)) darwin |= 2;
+#endif
+#ifdef OCRNL
+  if ((host & static_cast<int>(OCRNL)) == static_cast<int>(OCRNL)) darwin |= 16;
+#endif
+#ifdef ONOCR
+  if ((host & static_cast<int>(ONOCR)) == static_cast<int>(ONOCR)) darwin |= 32;
+#endif
+#ifdef ONLRET
+  if ((host & static_cast<int>(ONLRET)) == static_cast<int>(ONLRET)) darwin |= 64;
+#endif
+#ifdef OFILL
+  if ((host & static_cast<int>(OFILL)) == static_cast<int>(OFILL)) darwin |= 128;
+#endif
+#ifdef OFDEL
+  if ((host & static_cast<int>(OFDEL)) == static_cast<int>(OFDEL)) darwin |= 131072;
+#endif
+#ifdef XTABS
+  if ((host & static_cast<int>(XTABS)) == static_cast<int>(XTABS)) darwin |= 4;
+#endif
+  return darwin;
 }
 
 constexpr int trap_to_host(int darwin, int fallback) {

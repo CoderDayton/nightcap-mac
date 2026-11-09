@@ -2,10 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
 add_library(nightcap_darwin STATIC
+  blocks.cc
+  clock.h
   ctype.cc
+  dispatch.cc
+  dl.cc
   dyld.cc
   errno.cc
   errno.h
+  event.cc
   file.cc
   futex.h
   generated/abi.h
@@ -15,17 +20,28 @@ add_library(nightcap_darwin STATIC
   identity.cc
   identity.h
   images.h
+  ipc.cc
+  ipc_exception.cc
+  ipc_msg.cc
+  ipc_port.h
+  ipc_ports.cc
+  ipc_rights.cc
+  ipc_state.cc
   libsystem.cc
+  malloc_zone.cc
   mach.cc
   mach.h
   mach_info.cc
   math.cc
   memory.cc
+  misc.cc
+  open_flags.h
   resource.cc
   stdio.cc
   net.cc
   registry.h
   signal.cc
+  spawn.cc
   stdlib.cc
   string.cc
   sync.cc

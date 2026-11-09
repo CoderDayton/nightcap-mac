@@ -1,0 +1,61 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Thin Mach-O callers of kqueue, named semaphores, termios, sendfile and
+// connectx; the host test builds the Darwin structs and checks the results.
+
+typedef long off_t;
+typedef unsigned long size_t;
+struct kevent;
+struct timespec;
+struct termios;
+struct sf_hdtr;
+struct sa_endpoints;
+struct iovec;
+
+int* __error(void);
+int close(int);
+int kqueue(void);
+int kevent(int, const struct kevent*, int, struct kevent*, int, const struct timespec*);
+void* sem_open(const char*, int, ...);
+int sem_close(void*);
+int sem_post(void*);
+int sem_wait(void*);
+int sem_unlink(const char*);
+int tcgetattr(int, struct termios*);
+int tcsetattr(int, int, const struct termios*);
+void cfmakeraw(struct termios*);
+int sendfile(int, int, off_t, off_t*, struct sf_hdtr*, int);
+int connectx(int, const struct sa_endpoints*, unsigned, unsigned, const struct iovec*, unsigned, size_t*, unsigned*);
+
+int probe_errno(void) { return *__error(); }
+int probe_close(int fd) { return close(fd); }
+int probe_kqueue(void) { return kqueue(); }
+int probe_kevent(int kq, const struct kevent* changes, int nchanges, struct kevent* events, int nevents,
+                 const struct timespec* timeout) {
+  return kevent(kq, changes, nchanges, events, nevents, timeout);
+}
+
+void* probe_sem_create(const char* name, int oflag, unsigned mode, unsigned value) {
+  return sem_open(name, oflag, mode, value);
+}
+void* probe_sem_open(const char* name) { return sem_open(name, 0); }
+int probe_sem_close(void* sem) { return sem_close(sem); }
+int probe_sem_post(void* sem) { return sem_post(sem); }
+int probe_sem_wait(void* sem) { return sem_wait(sem); }
+int probe_sem_unlink(const char* name) { return sem_unlink(name); }
+
+int probe_tcgetattr(int fd, struct termios* t) { return tcgetattr(fd, t); }
+int probe_tcsetattr(int fd, int action, const struct termios* t) { return tcsetattr(fd, action, t); }
+void probe_cfmakeraw(struct termios* t) { cfmakeraw(t); }
+
+int probe_sendfile(int fd, int s, off_t offset, off_t* len, struct sf_hdtr* hdtr) {
+  return sendfile(fd, s, offset, len, hdtr, 0);
+}
+
+int probe_connectx(int s, const struct sa_endpoints* endpoints, unsigned associd, unsigned flags,
+                   const struct iovec* iov, unsigned iovcnt, size_t* len, unsigned* connid) {
+  return connectx(s, endpoints, associd, flags, iov, iovcnt, len, connid);
+}
+
+int main(void) { return 0; }

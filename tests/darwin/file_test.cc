@@ -46,6 +46,7 @@ TEST_F(DarwinFile, OpenFlagsAndFcntl) { EXPECT_EQ(run("_probe_open_and_fcntl"), 
 TEST_F(DarwinFile, StatLayout) { EXPECT_EQ(run("_probe_stat"), 0); }
 TEST_F(DarwinFile, DirectoryEntries) { EXPECT_EQ(run("_probe_directory"), 0); }
 TEST_F(DarwinFile, PollEvents) { EXPECT_EQ(probe<int (*)()>(linker_, "_probe_poll")(), 0); }
+TEST_F(DarwinFile, IoctlSetsCloseOnExec) { EXPECT_EQ(probe<int (*)()>(linker_, "_probe_fioclex")(), 0); }
 TEST_F(DarwinFile, AnonymousMmapAndDontneed) { EXPECT_EQ(probe<int (*)()>(linker_, "_probe_mmap")(), 0); }
 
 TEST_F(DarwinFile, ExtendedAttributes) {

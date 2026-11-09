@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Mach names, semaphores, clocks and VM for the calls the client makes.
-// Message passing and port rights are not here.
+// Message passing and port rights are in ipc_*.cc.
 
 #include "mach.h"
 
@@ -116,6 +116,11 @@ class Table {
     return it->second;
   }
 
+  void remove(Name name) {
+    std::unique_lock lock(mutex_);
+    entries_.erase(name);
+  }
+
   std::shared_ptr<Semaphore> remove_semaphore(Name name) {
     std::unique_lock lock(mutex_);
     const auto it = entries_.find(name);
@@ -191,7 +196,10 @@ Name darwin_pthread_mach_thread_np(pthread_t thread) {
 Return darwin_mach_port_deallocate(Name task, Name name) {
   if (task != kTaskPort) return abi::DARWIN_KERN_INVALID_TASK;
   if (!valid(name)) return abi::DARWIN_KERN_SUCCESS;
-  return find_port(name) ? abi::DARWIN_KERN_SUCCESS : abi::DARWIN_KERN_INVALID_NAME;
+  const std::optional<Port> port = find_port(name);
+  if (!port) return abi::DARWIN_KERN_INVALID_NAME;
+  if (port->kind == Kind::kRight || port->kind == Kind::kPortSet) return deallocate_right(name);
+  return abi::DARWIN_KERN_SUCCESS;
 }
 
 Return darwin_host_page_size(Name host, std::uintptr_t* out) {
@@ -336,6 +344,12 @@ std::optional<Port> find_port(Name name) {
 }
 
 Name thread_port(pid_t tid) { return table().thread(tid); }
+
+const char* error_string(Return error) { return darwin_mach_error_string(error); }
+
+Name add_name(Kind kind) { return table().add({{kind, 0}, nullptr}); }
+
+void drop_name(Name name) { table().remove(name); }
 
 Return allocate_pages(std::uintptr_t* address, std::size_t size, bool anywhere) {
   if (address == nullptr) return abi::DARWIN_KERN_INVALID_ARGUMENT;

@@ -20,6 +20,7 @@
 #include <optional>
 #include <vector>
 
+#include "clock.h"
 #include "errno.h"
 #include "generated/abi.h"
 #include "generated/translate.h"
@@ -123,9 +124,6 @@ int darwin_gettimeofday(abi::timeval* out, struct timezone* zone) {
   if (out != nullptr) *out = to_darwin(host);
   return 0;
 }
-
-// mach_absolute_time counts nanoseconds on Intel Macs and stops during sleep.
-constexpr clockid_t kUptimeClock = generated::clock_to_host(abi::DARWIN_CLOCK_UPTIME_RAW, CLOCK_MONOTONIC_RAW);
 
 std::uint64_t nanoseconds(clockid_t clock) {
   timespec now{};

@@ -27,10 +27,19 @@ target_link_libraries(loader_test PRIVATE
 target_include_directories(loader_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
 add_executable(darwin_test
+  darwin/dispatch_test.cc
+  darwin/dl_test.cc
+  darwin/event_test.cc
   darwin/file_test.cc
+  darwin/ipc_exception_test.cc
+  darwin/ipc_notify_test.cc
+  darwin/ipc_test.cc
   darwin/libsystem_test.cc
   darwin/mach_test.cc
+  darwin/malloc_test.cc
+  darwin/misc_test.cc
   darwin/pthread_test.cc
+  darwin/spawn_test.cc
   darwin/system_test.cc)
 target_link_libraries(darwin_test PRIVATE
   Nightcap::Darwin
@@ -89,6 +98,13 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     SOURCES darwin/fixtures/mach_probe.c
     LINK "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/mach_probe")
+  foreach(probe dispatch malloc misc ipc spawn event dl)
+    nightcap_macho_fixture(darwin_fixture_${probe}_probe
+      SOURCES darwin/fixtures/${probe}_probe.c
+      LINK "${libsystem_tbd}"
+      OUTPUT "${fixture_dir}/${probe}_probe")
+    add_dependencies(darwin_test darwin_fixture_${probe}_probe)
+  endforeach()
   add_dependencies(darwin_test
     darwin_fixture_libsystem_probe darwin_fixture_pthread_probe darwin_fixture_file_probe
     darwin_fixture_system_probe darwin_fixture_mach_probe)

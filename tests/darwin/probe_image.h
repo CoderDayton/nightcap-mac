@@ -25,6 +25,7 @@ inline loader::Linker* load_probe(const char* name) {
   EXPECT_TRUE(loaded) << loaded.error().message;
   if (!loaded) return nullptr;
   set_loaded_images(linker->images());
+  set_linker(linker);
   char* argv[] = {const_cast<char*>(name), nullptr};
   char* envp[] = {nullptr};
   const Result<void> initialized = linker->run_initializers(1, argv, envp);

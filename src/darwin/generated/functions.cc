@@ -239,13 +239,6 @@ int f_clock_gettime(int a0, struct timespec * a1) {
   return forward<int>(result);
 }
 
-int f_close(int a0) {
-  errno = 0;
-  auto result = (::close)(a0);
-  store_host_errno();
-  return forward<int>(result);
-}
-
 unsigned long f_confstr(int a0, char * a1, unsigned long a2) {
   errno = 0;
   auto result = (::confstr)(confstr_to_host(a0, -1), a1, a2);
@@ -1129,7 +1122,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_chown", &f_chown);
   define(library, "_clock", &f_clock);
   define(library, "_clock_gettime", &f_clock_gettime);
-  define(library, "_close", &f_close);
   define(library, "_confstr", &f_confstr);
   define(library, "_difftime", &f_difftime);
   define(library, "_dup2", &f_dup2);

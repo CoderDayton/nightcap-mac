@@ -43,6 +43,13 @@ struct ImageInfo {
   std::intptr_t slide = 0;
 };
 
+struct AddressInfo {
+  std::string library;
+  std::uintptr_t base = 0;  // 0 for a host library
+  std::string symbol;
+  std::uintptr_t symbol_address = 0;
+};
+
 // Unloading is not supported while loaded code may still run: destroy a
 // Linker only after its code has finished.
 class Linker {
@@ -61,6 +68,16 @@ class Linker {
   std::optional<std::uintptr_t> entry_address() const;
 
   std::optional<std::uintptr_t> find_symbol(std::string_view name) const;
+
+  // `library` is a host install name, an image's install name or path, or
+  // empty for the main executable. Never loads anything.
+  std::optional<std::uintptr_t> find_symbol_in(std::string_view library, std::string_view name) const;
+  bool has_library(std::string_view library) const;
+  // dyld's RTLD_NEXT: the libraries after the one holding `caller`, in load order.
+  std::optional<std::uintptr_t> find_symbol_after(std::uintptr_t caller, std::string_view name) const;
+
+  // Host libraries match exact symbol addresses; images the nearest export below.
+  std::optional<AddressInfo> describe_address(std::uintptr_t address) const;
 
   std::vector<ImageInfo> images() const;
   std::span<const UnboundImport> unbound_imports() const;

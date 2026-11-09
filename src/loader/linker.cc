@@ -7,7 +7,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <algorithm>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -139,6 +141,14 @@ struct Linker::State {
   std::string apple_executable_path;
   std::vector<char*> apple;
   ProgramVars vars{};
+
+  // describe_address indexes, built on first use. Names point into exports
+  // and host symbol tables, which don't change once loaded.
+  using AddressIndex = std::vector<std::pair<std::uintptr_t, std::string_view>>;
+  mutable std::mutex address_mutex;
+  mutable std::unordered_map<const LoadedImage*, AddressIndex> image_addresses;
+  mutable std::unordered_map<std::uintptr_t, std::pair<const HostLibrary*, std::string_view>> host_addresses;
+  mutable std::size_t indexed_hosts = 0;
 
   Result<LoadedImage*> open_image(const fs::path& path, LoadedImage* parent);
   Result<void> resolve_dependencies(LoadedImage& image);
@@ -568,6 +578,93 @@ std::optional<std::uintptr_t> Linker::find_symbol(std::string_view name) const {
   if (!found) found = state_->flat_lookup(name);
   if (!found) return std::nullopt;
   return found->address;
+}
+
+namespace {
+
+const LoadedImage* image_named(const std::vector<std::unique_ptr<LoadedImage>>& images,
+                               std::string_view library) {
+  if (images.empty()) return nullptr;
+  if (library.empty()) return images.front().get();
+  for (const auto& image : images) {
+    if (image->install_name == library || image->path.string() == library) return image.get();
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+std::optional<std::uintptr_t> Linker::find_symbol_in(std::string_view library,
+                                                     std::string_view name) const {
+  const State& s = *state_;
+  if (const HostLibrary* host = s.find_host(library)) {
+    auto found = host_definition(*host, name);
+    if (!found && library == kLibSystem) found = host_definition(s.builtins, name);
+    if (!found) return std::nullopt;
+    return found->address;
+  }
+  const LoadedImage* image = image_named(s.images, library);
+  if (image == nullptr) return std::nullopt;
+  const auto found = s.lookup_in_image(*image, name, 0);
+  if (!found) return std::nullopt;
+  return found->address;
+}
+
+std::optional<std::uintptr_t> Linker::find_symbol_after(std::uintptr_t caller, std::string_view name) const {
+  const State& s = *state_;
+  std::size_t start = 0;
+  for (std::size_t i = 0; i < s.load_order.size(); ++i) {
+    const LoadedImage* image = s.load_order[i].image;
+    if (image != nullptr && image->mapping.contains(caller, 1)) {
+      start = i + 1;
+      break;
+    }
+  }
+  for (std::size_t i = start; i < s.load_order.size(); ++i) {
+    if (auto found = s.lookup_in(s.load_order[i], name, 0)) return found->address;
+  }
+  if (auto found = host_definition(s.builtins, name)) return found->address;
+  return std::nullopt;
+}
+
+bool Linker::has_library(std::string_view library) const {
+  const State& s = *state_;
+  return (!library.empty() && s.find_host(library) != nullptr) || image_named(s.images, library) != nullptr;
+}
+
+std::optional<AddressInfo> Linker::describe_address(std::uintptr_t address) const {
+  const State& s = *state_;
+  const std::lock_guard guard(s.address_mutex);
+  for (const auto& image : s.images) {
+    if (!image->mapping.contains(address, 1)) continue;
+    auto [slot, fresh] = s.image_addresses.try_emplace(image.get());
+    State::AddressIndex& index = slot->second;
+    if (fresh) {
+      for (const auto& [name, e] : image->exports) {
+        if (!e.reexport) index.emplace_back(definition_of(*image, e).address, name);
+      }
+      std::sort(index.begin(), index.end());
+    }
+    AddressInfo info{image->path.string(), image->header_address, {}, 0};
+    const auto above = std::upper_bound(index.begin(), index.end(), address,
+                                        [](std::uintptr_t a, const auto& entry) { return a < entry.first; });
+    if (above != index.begin()) {
+      info.symbol = std::prev(above)->second;
+      info.symbol_address = std::prev(above)->first;
+    }
+    return info;
+  }
+  if (s.indexed_hosts != s.hosts.size()) {
+    s.host_addresses.clear();
+    for (const HostLibrary& host : s.hosts) {
+      for (const auto& [name, at] : host.symbols()) s.host_addresses.try_emplace(at, &host, name);
+    }
+    s.indexed_hosts = s.hosts.size();
+  }
+  if (const auto it = s.host_addresses.find(address); it != s.host_addresses.end()) {
+    return AddressInfo{it->second.first->install_name(), 0, std::string(it->second.second), address};
+  }
+  return std::nullopt;
 }
 
 std::vector<ImageInfo> Linker::images() const {

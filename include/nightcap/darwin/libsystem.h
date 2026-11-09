@@ -29,4 +29,8 @@ void attach_thread();
 // Mach-O code runs.
 void set_loaded_images(std::span<const loader::ImageInfo> images);
 
+// Lets dlopen, dlsym and dladdr search what the linker loaded. The Linker
+// must outlive Mach-O code; pass nullptr to detach.
+void set_linker(const loader::Linker* linker);
+
 }

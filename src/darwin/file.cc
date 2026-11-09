@@ -35,6 +35,7 @@
 
 #include "errno.h"
 #include "generated/abi.h"
+#include "open_flags.h"
 #include "generated/translate.h"
 #include "registry.h"
 
@@ -47,13 +48,6 @@ constexpr std::size_t kPathMax = sizeof(abi::statfs::f_mntonname);
 int fail_host() {
   store_host_errno();
   return -1;
-}
-
-int host_open_flags(int darwin) {
-  int host = (darwin & abi::DARWIN_O_ACCMODE) | generated::open_to_host(darwin);
-  if (darwin & abi::DARWIN_O_SYMLINK) host |= O_PATH | O_NOFOLLOW;
-  if (darwin & abi::DARWIN_O_NOFOLLOW_ANY) host |= O_NOFOLLOW;
-  return host;
 }
 
 int darwin_open_flags(int host) { return (host & O_ACCMODE) | generated::open_to_darwin(host); }
@@ -132,6 +126,8 @@ int darwin_fcntl(int fd, int command, long argument) {
 
 int darwin_ioctl(int fd, unsigned long request, void* argument) {
   switch (request) {
+    case abi::DARWIN_FIOCLEX: return host_call([&] { return ::ioctl(fd, FIOCLEX); });
+    case abi::DARWIN_FIONCLEX: return host_call([&] { return ::ioctl(fd, FIONCLEX); });
     case abi::DARWIN_FIONBIO: return host_call([&] { return ::ioctl(fd, FIONBIO, argument); });
     case abi::DARWIN_FIONREAD: return host_call([&] { return ::ioctl(fd, FIONREAD, argument); });
     case abi::DARWIN_TIOCGWINSZ: return host_call([&] { return ::ioctl(fd, TIOCGWINSZ, argument); });
@@ -494,7 +490,6 @@ int darwin_fsctl(const char*, unsigned long, void*, unsigned) { return darwin_er
 
 void register_file(loader::HostLibrary& library) {
   define(library, "_open", &darwin_open);
-  define(library, "_close$NOCANCEL", &ErrnoCall<&::close>::call);
   define(library, "_lseek", &darwin_lseek);
   define(library, "_fcntl", &darwin_fcntl);
   define(library, "_ioctl", &darwin_ioctl);

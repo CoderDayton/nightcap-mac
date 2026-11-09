@@ -88,9 +88,9 @@ in its place.
   images, main executable first; `_NSGetExecutablePath` gives its path, or
   the size it needs when the buffer is short.
 - **Mach.** Port names cover the task, host, clocks, threads and
-  semaphores; rights aren't counted, so `mach_port_deallocate` on a known
-  name only succeeds, and names are never reused. A thread's name dies with
-  the thread. `task_info` (`TASK_BASIC_INFO_64`, `MACH_TASK_BASIC_INFO`,
+  semaphores; rights to those aren't counted, so `mach_port_deallocate` on a
+  known name only succeeds, and names are never reused. A thread's name dies
+  with the thread. `task_info` (`TASK_BASIC_INFO_64`, `MACH_TASK_BASIC_INFO`,
   `TASK_THREAD_TIMES_INFO`, `TASK_VM_INFO`), `thread_info` (basic and
   identifier), `host_statistics(64)` (`HOST_VM_INFO`, `HOST_VM_INFO64`,
   `HOST_CPU_LOAD_INFO`) and `host_processor_info` read `/proc` and
@@ -101,8 +101,88 @@ in its place.
   `semaphore_*` hand a signal straight to a waiter, `signal_all` wakes only
   current waiters, and destroying one ends its waits with `KERN_TERMINATED`.
   `vm_allocate` maps zeroed pages (`VM_FLAGS_FIXED` never replaces a
-  mapping). Message passing, port rights and bootstrap (the crash reporter's
-  calls) are not here yet.
+  mapping).
+- **Mach IPC.** Message ports live in one in-process space
+  (`ipc_*.cc`): a name holds a port's receive and send rights together, each
+  send-once right has its own name, and send rights are counted, with
+  no-senders, dead-name, send-once, port-deleted and port-destroyed
+  notifications. `mach_msg` copies messages into per-port queues (limit 5,
+  send-once exempt), carries port and out-of-line descriptors, honours send
+  and receive timeouts in milliseconds, `MACH_RCV_LARGE` and trailer requests,
+  and receives from port sets (a port is in at most one set). Kernel-object
+  ports and the bootstrap port aren't queues, so a send to one fails with
+  `MACH_SEND_INVALID_DEST`. The process is its own launchd:
+  `bootstrap_check_in` creates a service that `bootstrap_look_up` then finds;
+  anything else is `BOOTSTRAP_UNKNOWN_SERVICE`. Exception ports keep xnu's 14
+  slots per task, host and thread; nothing raises exceptions into them. The
+  client's Crashpad registers its handler only after a handshake with
+  `RobloxCrashHandler`, which can't reach an in-process port, so it starts
+  without one. `thread_get_state` reads the calling thread only (the one
+  caller is `SimulateCrash`); for another thread it returns `KERN_FAILURE`.
+- **Blocks and dispatch.** Blocks follow Darwin's layout: refcounts live in
+  the flags word, and a `__block` variable moves to the heap on its first
+  copy and stays shared through `forwarding`. Captured objects go through
+  hooks (`set_block_object_hooks`); until libobjc installs its own, only
+  dispatch objects are retained. Dispatch objects start with an isa word and
+  a refcount; the main and global queues are static. One worker pool runs
+  all five global queues in FIFO order, ignoring QoS. A serial queue runs on
+  its target by queuing its drain there, so pending items and `dispatch_after`
+  timers keep it alive; created queues are always serial. Workers start on
+  demand up to the core count, not counting workers blocked in dispatch
+  waits; past that a manager thread adds one every 20 ms while work waits and
+  fewer than the core count are running, up to 64. Workers have 1 MiB stacks
+  and exit after 10 s idle. `dispatch_time` uses `mach_absolute_time`'s
+  clock. Finalizers run asynchronously on the target queue. `dispatch_data`
+  is contiguous (`data_bytes()`). Only the host runs the main queue, through
+  `drain_main_queue()` in `nightcap/darwin/dispatch.h`;
+  `set_main_queue_wakeup()` tells a run loop when it becomes non-empty. A
+  `dispatch_sync` onto a queue the caller already runs aborts, as it crashes
+  on Darwin.
+- **Malloc zones.** The default zone (`DefaultMallocZone`) is a version-10
+  `malloc_zone_t` over the host malloc family, the allocator `_malloc` uses.
+  Zones Mach-O code registers (libmimalloc's) are called through their own
+  function pointers, and members past a zone's version are never read.
+  `malloc_zone_from_ptr` asks Mach-O zones in registration order
+  (`claimed_address`, then `size`); glibc can't size a foreign pointer, so the
+  host zones answer last, for any 16-byte-aligned pointer nobody else claims.
+  Destroying a created zone keeps its memory valid. libmimalloc interposes
+  this whole API on Darwin; the loader has no interposition, so Mach-O code
+  gets this implementation.
+- **Processes and events.** `posix_spawn` attribute and file-action objects
+  are heap objects behind Darwin's pointer types, translated to host ones at
+  each spawn; `POSIX_SPAWN_CLOEXEC_DEFAULT` closes every descriptor the
+  actions don't name, and SETEXEC and START_SUSPENDED give `ENOTSUP`.
+  Children are host executables; a Mach-O path fails with `ENOEXEC`. A kqueue
+  is an epoll descriptor: READ and WRITE register the descriptor, TIMER,
+  SIGNAL and PROC knotes own a timerfd, signalfd or pidfd, VNODE knotes share
+  one inotify descriptor, and an eventfd wakes waiters for EVFILT_USER.
+  `close` drops a descriptor's knotes, visiting only the kqueues that hold
+  some. EVFILT_SIGNAL sees only signals
+  blocked in the receiving thread and consumes them. Named semaphores are the
+  host's, with Darwin's `SEM_FAILED` and 31-byte name limit. `termios` is
+  translated both ways (72-byte layout, own `c_cc` indexes). `sendfile` sends
+  headers, file and trailers with Darwin's `len` accounting and never raises
+  SIGPIPE. `connectx` binds and connects; `CONNECT_RESUME_ON_READ_WRITE` is
+  `TCP_FASTOPEN_CONNECT`.
+- **dl.** The host calls `set_linker(&linker)`. `dlopen` finds host libraries
+  by install name (framework shorthand, bare names and `libSystem.dylib`
+  resolve as dyld's defaults do) and already loaded images by path or
+  install name; it never loads a new image, and a miss sets `dlerror`.
+  `dlsym` handles `RTLD_DEFAULT`, `RTLD_SELF`, `RTLD_MAIN_ONLY`, `dlopen(NULL)`
+  and `RTLD_NEXT`, which searches the libraries loaded after the caller's
+  image, found from the return address. `dladdr` names the image and nearest export, without the
+  Mach-O underscore; host libraries match exact symbol addresses only.
+- **Small entries.** os_log is a sink: `os_log_type_enabled` says yes to
+  default, error and fault, and messages are dropped. `backtrace` walks frame
+  pointers within the thread's stack; `backtrace_symbols` writes Darwin's line
+  format, naming Mach-O frames by image and nearest export and host frames
+  by the host's `dladdr`. `__tlv_atexit` destructors run at thread
+  exit and `exit()`, before the loader frees the thread's TLV blocks. `__res`
+  stays zeroed until a libresolv `res_9_init` fills it. `_Unwind_Resume` and
+  `__register_frame` are libgcc's, and Mach-O images' unwind info isn't
+  registered, so unwinding through Mach-O frames doesn't work yet. Keep
+  `__unw_add_dynamic_fde` undefined: while it is null, the client registers
+  whole `.eh_frame` sections, as libgcc expects.
 
 ## Generator (`tools/darwin-gen`)
 
@@ -151,11 +231,10 @@ stale. It is skipped without clang or the fetched headers.
 against it binds two-level to libSystem, as the client does, and can only
 import symbols that Nightcap provides.
 
-Coverage: 453 of the client's 583 libSystem imports; `coverage.txt` lists the
-rest by reason. Check it against the client with `nightcap-loader-probe --list`.
-What remains is Darwin-only (mach messages and port rights, bootstrap,
-dispatch, Blocks, os_log, malloc zones, `dl*`) or has a different layout on
-Darwin (`termios`, `posix_spawn` objects, named semaphores).
+Coverage: `nightcap-loader-probe --list` shows no libSystem import of the
+client unbound. `coverage.txt` still lists 7 entries as needing code; the
+loader supplies two of them (`dyld_stub_binder`, `__tlv_bootstrap`) and the
+client binds the others weakly or not at all.
 
 `generate` refuses to drop a forwarder that `coverage.txt` already lists, for
 example on a host whose glibc lacks `strlcpy`; `--accept-loss` overrides that.

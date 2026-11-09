@@ -33,5 +33,13 @@ void register_system(loader::HostLibrary& library);
 void register_dyld(loader::HostLibrary& library);
 void register_mach(loader::HostLibrary& library);
 void register_mach_info(loader::HostLibrary& library);
+void register_blocks(loader::HostLibrary& library);
+void register_dispatch(loader::HostLibrary& library);
+void register_malloc_zone(loader::HostLibrary& library);
+void register_misc(loader::HostLibrary& library);
+void register_ipc(loader::HostLibrary& library);
+void register_spawn(loader::HostLibrary& library);
+void register_event(loader::HostLibrary& library);
+void register_dl(loader::HostLibrary& library);
 
 }
