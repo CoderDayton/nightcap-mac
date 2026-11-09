@@ -175,6 +175,22 @@ name = "pollfd"
 type = "struct pollfd"
 headers = ["poll.h"]
 
+[[struct]]
+name = "sigaction"
+type = "struct sigaction"
+headers = ["signal.h"]
+
+[[struct]]
+name = "siginfo"
+type = "siginfo_t"
+headers = ["signal.h"]
+
+# NAME=VALUE entries in headers are #defines; <ucontext.h> needs _XOPEN_SOURCE, which adds __mcontext_data.
+[[struct]]
+name = "ucontext"
+type = "ucontext_t"
+headers = ["_XOPEN_SOURCE=700", "ucontext.h"]
+
 # aliases: the host constant a Darwin one maps to when the names differ.
 # keep: values passed through as they are.
 [[enum]]
@@ -323,6 +339,68 @@ headers = ["signal.h"]
 match = "^SIG[A-Z0-9]+$"
 exclude = ["SIGSTKSZ"]
 keep = [0]
+
+[[enum]]
+name = "signal_limits"
+headers = ["signal.h", "setjmp.h"]
+names = ["NSIG", "_JBLEN"]
+translate = false
+
+[[enum]]
+name = "sighow"
+headers = ["signal.h"]
+names = ["SIG_BLOCK", "SIG_UNBLOCK", "SIG_SETMASK"]
+
+[[flags]]
+name = "sa"
+headers = ["signal.h"]
+names = ["SA_ONSTACK", "SA_RESTART", "SA_RESETHAND", "SA_NOCLDSTOP", "SA_NODEFER", "SA_NOCLDWAIT", "SA_SIGINFO"]
+
+[[flags]]
+name = "ss"
+headers = ["signal.h"]
+names = ["SS_ONSTACK", "SS_DISABLE"]
+
+# siginfo si_code values: SI_* for any signal, the rest per signal.
+[[enum]]
+name = "si"
+headers = ["signal.h"]
+names = ["SI_USER", "SI_QUEUE", "SI_TIMER", "SI_ASYNCIO", "SI_MESGQ"]
+
+[[enum]]
+name = "ill"
+headers = ["signal.h"]
+match = "^ILL_"
+
+[[enum]]
+name = "fpe"
+headers = ["signal.h"]
+match = "^FPE_"
+
+[[enum]]
+name = "segv"
+headers = ["signal.h"]
+match = "^SEGV_"
+
+[[enum]]
+name = "bus"
+headers = ["signal.h"]
+match = "^BUS_"
+
+[[enum]]
+name = "trap"
+headers = ["signal.h"]
+match = "^TRAP_"
+
+[[enum]]
+name = "cld"
+headers = ["signal.h"]
+match = "^CLD_"
+
+[[enum]]
+name = "poll_code"
+headers = ["signal.h"]
+match = "^POLL_"
 
 [[enum]]
 name = "locale"

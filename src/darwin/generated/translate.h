@@ -34,41 +34,41 @@
 // Host constants are named, not numbered; a name the host lacks drops its case.
 namespace nightcap::darwin::generated {
 
-inline int access_to_host(int darwin) {
+constexpr int access_to_host(int darwin) {
   int host = 0;
 #ifdef F_OK
-  if (darwin & 0) host |= F_OK;
+  if (darwin & 0) host |= static_cast<int>(F_OK);
 #endif
 #ifdef R_OK
-  if (darwin & 4) host |= R_OK;
+  if (darwin & 4) host |= static_cast<int>(R_OK);
 #endif
 #ifdef W_OK
-  if (darwin & 2) host |= W_OK;
+  if (darwin & 2) host |= static_cast<int>(W_OK);
 #endif
 #ifdef X_OK
-  if (darwin & 1) host |= X_OK;
+  if (darwin & 1) host |= static_cast<int>(X_OK);
 #endif
   return host;
 }
 
-inline int access_to_darwin(int host) {
+constexpr int access_to_darwin(int host) {
   int darwin = 0;
 #ifdef F_OK
-  if ((host & F_OK) == F_OK) darwin |= 0;
+  if ((host & static_cast<int>(F_OK)) == static_cast<int>(F_OK)) darwin |= 0;
 #endif
 #ifdef R_OK
-  if ((host & R_OK) == R_OK) darwin |= 4;
+  if ((host & static_cast<int>(R_OK)) == static_cast<int>(R_OK)) darwin |= 4;
 #endif
 #ifdef W_OK
-  if ((host & W_OK) == W_OK) darwin |= 2;
+  if ((host & static_cast<int>(W_OK)) == static_cast<int>(W_OK)) darwin |= 2;
 #endif
 #ifdef X_OK
-  if ((host & X_OK) == X_OK) darwin |= 1;
+  if ((host & static_cast<int>(X_OK)) == static_cast<int>(X_OK)) darwin |= 1;
 #endif
   return darwin;
 }
 
-inline int af_to_host(int darwin, int fallback) {
+constexpr int af_to_host(int darwin, int fallback) {
 #ifdef AF_APPLETALK
   if (darwin == 16) return AF_APPLETALK;
 #endif
@@ -174,7 +174,7 @@ inline int af_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int af_to_darwin(int host, int fallback) {
+constexpr int af_to_darwin(int host, int fallback) {
 #ifdef AF_APPLETALK
   if (host == AF_APPLETALK) return 16;
 #endif
@@ -289,65 +289,147 @@ inline int af_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int ai_to_host(int darwin) {
+constexpr int ai_to_host(int darwin) {
   int host = 0;
 #ifdef AI_PASSIVE
-  if (darwin & 1) host |= AI_PASSIVE;
+  if (darwin & 1) host |= static_cast<int>(AI_PASSIVE);
 #endif
 #ifdef AI_CANONNAME
-  if (darwin & 2) host |= AI_CANONNAME;
+  if (darwin & 2) host |= static_cast<int>(AI_CANONNAME);
 #endif
 #ifdef AI_NUMERICHOST
-  if (darwin & 4) host |= AI_NUMERICHOST;
+  if (darwin & 4) host |= static_cast<int>(AI_NUMERICHOST);
 #endif
 #ifdef AI_NUMERICSERV
-  if (darwin & 4096) host |= AI_NUMERICSERV;
+  if (darwin & 4096) host |= static_cast<int>(AI_NUMERICSERV);
 #endif
 #ifdef AI_ADDRCONFIG
-  if (darwin & 1024) host |= AI_ADDRCONFIG;
+  if (darwin & 1024) host |= static_cast<int>(AI_ADDRCONFIG);
 #endif
 #ifdef AI_V4MAPPED
-  if (darwin & 2048) host |= AI_V4MAPPED;
+  if (darwin & 2048) host |= static_cast<int>(AI_V4MAPPED);
 #endif
 #ifdef AI_ALL
-  if (darwin & 256) host |= AI_ALL;
+  if (darwin & 256) host |= static_cast<int>(AI_ALL);
 #endif
 #ifdef AI_V4MAPPED
-  if (darwin & 512) host |= AI_V4MAPPED;
+  if (darwin & 512) host |= static_cast<int>(AI_V4MAPPED);
 #endif
   return host;
 }
 
-inline int ai_to_darwin(int host) {
+constexpr int ai_to_darwin(int host) {
   int darwin = 0;
 #ifdef AI_PASSIVE
-  if ((host & AI_PASSIVE) == AI_PASSIVE) darwin |= 1;
+  if ((host & static_cast<int>(AI_PASSIVE)) == static_cast<int>(AI_PASSIVE)) darwin |= 1;
 #endif
 #ifdef AI_CANONNAME
-  if ((host & AI_CANONNAME) == AI_CANONNAME) darwin |= 2;
+  if ((host & static_cast<int>(AI_CANONNAME)) == static_cast<int>(AI_CANONNAME)) darwin |= 2;
 #endif
 #ifdef AI_NUMERICHOST
-  if ((host & AI_NUMERICHOST) == AI_NUMERICHOST) darwin |= 4;
+  if ((host & static_cast<int>(AI_NUMERICHOST)) == static_cast<int>(AI_NUMERICHOST)) darwin |= 4;
 #endif
 #ifdef AI_NUMERICSERV
-  if ((host & AI_NUMERICSERV) == AI_NUMERICSERV) darwin |= 4096;
+  if ((host & static_cast<int>(AI_NUMERICSERV)) == static_cast<int>(AI_NUMERICSERV)) darwin |= 4096;
 #endif
 #ifdef AI_ADDRCONFIG
-  if ((host & AI_ADDRCONFIG) == AI_ADDRCONFIG) darwin |= 1024;
+  if ((host & static_cast<int>(AI_ADDRCONFIG)) == static_cast<int>(AI_ADDRCONFIG)) darwin |= 1024;
 #endif
 #ifdef AI_V4MAPPED
-  if ((host & AI_V4MAPPED) == AI_V4MAPPED) darwin |= 2048;
+  if ((host & static_cast<int>(AI_V4MAPPED)) == static_cast<int>(AI_V4MAPPED)) darwin |= 2048;
 #endif
 #ifdef AI_ALL
-  if ((host & AI_ALL) == AI_ALL) darwin |= 256;
+  if ((host & static_cast<int>(AI_ALL)) == static_cast<int>(AI_ALL)) darwin |= 256;
 #endif
 #ifdef AI_V4MAPPED
-  if ((host & AI_V4MAPPED) == AI_V4MAPPED) darwin |= 512;
+  if ((host & static_cast<int>(AI_V4MAPPED)) == static_cast<int>(AI_V4MAPPED)) darwin |= 512;
 #endif
   return darwin;
 }
 
-inline int clock_to_host(int darwin, int fallback) {
+constexpr int bus_to_host(int darwin, int fallback) {
+#ifdef BUS_ADRALN
+  if (darwin == 1) return BUS_ADRALN;
+#endif
+#ifdef BUS_ADRERR
+  if (darwin == 2) return BUS_ADRERR;
+#endif
+#ifdef BUS_NOOP
+  if (darwin == 0) return BUS_NOOP;
+#endif
+#ifdef BUS_OBJERR
+  if (darwin == 3) return BUS_OBJERR;
+#endif
+  return fallback;
+}
+
+constexpr int bus_to_darwin(int host, int fallback) {
+#ifdef BUS_ADRALN
+  if (host == BUS_ADRALN) return 1;
+#endif
+#ifdef BUS_ADRERR
+  if (host == BUS_ADRERR) return 2;
+#endif
+#ifdef BUS_NOOP
+  if (host == BUS_NOOP) return 0;
+#endif
+#ifdef BUS_OBJERR
+  if (host == BUS_OBJERR) return 3;
+#endif
+  return fallback;
+}
+
+constexpr int cld_to_host(int darwin, int fallback) {
+#ifdef CLD_CONTINUED
+  if (darwin == 6) return CLD_CONTINUED;
+#endif
+#ifdef CLD_DUMPED
+  if (darwin == 3) return CLD_DUMPED;
+#endif
+#ifdef CLD_EXITED
+  if (darwin == 1) return CLD_EXITED;
+#endif
+#ifdef CLD_KILLED
+  if (darwin == 2) return CLD_KILLED;
+#endif
+#ifdef CLD_NOOP
+  if (darwin == 0) return CLD_NOOP;
+#endif
+#ifdef CLD_STOPPED
+  if (darwin == 5) return CLD_STOPPED;
+#endif
+#ifdef CLD_TRAPPED
+  if (darwin == 4) return CLD_TRAPPED;
+#endif
+  return fallback;
+}
+
+constexpr int cld_to_darwin(int host, int fallback) {
+#ifdef CLD_CONTINUED
+  if (host == CLD_CONTINUED) return 6;
+#endif
+#ifdef CLD_DUMPED
+  if (host == CLD_DUMPED) return 3;
+#endif
+#ifdef CLD_EXITED
+  if (host == CLD_EXITED) return 1;
+#endif
+#ifdef CLD_KILLED
+  if (host == CLD_KILLED) return 2;
+#endif
+#ifdef CLD_NOOP
+  if (host == CLD_NOOP) return 0;
+#endif
+#ifdef CLD_STOPPED
+  if (host == CLD_STOPPED) return 5;
+#endif
+#ifdef CLD_TRAPPED
+  if (host == CLD_TRAPPED) return 4;
+#endif
+  return fallback;
+}
+
+constexpr int clock_to_host(int darwin, int fallback) {
 #ifdef CLOCK_REALTIME
   if (darwin == 0) return CLOCK_REALTIME;
 #endif
@@ -375,7 +457,7 @@ inline int clock_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int clock_to_darwin(int host, int fallback) {
+constexpr int clock_to_darwin(int host, int fallback) {
 #ifdef CLOCK_REALTIME
   if (host == CLOCK_REALTIME) return 0;
 #endif
@@ -403,7 +485,7 @@ inline int clock_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int confstr_to_host(int darwin, int fallback) {
+constexpr int confstr_to_host(int darwin, int fallback) {
 #ifdef _CS_DARWIN_USER_CACHE_DIR
   if (darwin == 65538) return _CS_DARWIN_USER_CACHE_DIR;
 #endif
@@ -506,7 +588,7 @@ inline int confstr_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int confstr_to_darwin(int host, int fallback) {
+constexpr int confstr_to_darwin(int host, int fallback) {
 #ifdef _CS_DARWIN_USER_CACHE_DIR
   if (host == _CS_DARWIN_USER_CACHE_DIR) return 65538;
 #endif
@@ -609,7 +691,7 @@ inline int confstr_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int eai_to_host(int darwin, int fallback) {
+constexpr int eai_to_host(int darwin, int fallback) {
 #ifdef EAI_ADDRFAMILY
   if (darwin == 1) return EAI_ADDRFAMILY;
 #endif
@@ -655,7 +737,7 @@ inline int eai_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int eai_to_darwin(int host, int fallback) {
+constexpr int eai_to_darwin(int host, int fallback) {
 #ifdef EAI_ADDRFAMILY
   if (host == EAI_ADDRFAMILY) return 1;
 #endif
@@ -701,7 +783,7 @@ inline int eai_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int errno_to_host(int darwin, int fallback) {
+constexpr int errno_to_host(int darwin, int fallback) {
 #ifdef E2BIG
   if (darwin == 7) return E2BIG;
 #endif
@@ -1026,7 +1108,7 @@ inline int errno_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int errno_to_darwin(int host, int fallback) {
+constexpr int errno_to_darwin(int host, int fallback) {
 #ifdef E2BIG
   if (host == E2BIG) return 7;
 #endif
@@ -1354,7 +1436,7 @@ inline int errno_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int fcntl_to_host(int darwin, int fallback) {
+constexpr int fcntl_to_host(int darwin, int fallback) {
 #ifdef F_DUPFD
   if (darwin == 0) return F_DUPFD;
 #endif
@@ -1409,7 +1491,7 @@ inline int fcntl_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int fcntl_to_darwin(int host, int fallback) {
+constexpr int fcntl_to_darwin(int host, int fallback) {
 #ifdef F_DUPFD
   if (host == F_DUPFD) return 0;
 #endif
@@ -1464,7 +1546,7 @@ inline int fcntl_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int fcntl_lock_to_host(int darwin, int fallback) {
+constexpr int fcntl_lock_to_host(int darwin, int fallback) {
 #ifdef F_RDLCK
   if (darwin == 1) return F_RDLCK;
 #endif
@@ -1477,7 +1559,7 @@ inline int fcntl_lock_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int fcntl_lock_to_darwin(int host, int fallback) {
+constexpr int fcntl_lock_to_darwin(int host, int fallback) {
 #ifdef F_RDLCK
   if (host == F_RDLCK) return 1;
 #endif
@@ -1490,83 +1572,207 @@ inline int fcntl_lock_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int iff_to_host(int darwin) {
+constexpr int fpe_to_host(int darwin, int fallback) {
+#ifdef FPE_FLTDIV
+  if (darwin == 1) return FPE_FLTDIV;
+#endif
+#ifdef FPE_FLTINV
+  if (darwin == 5) return FPE_FLTINV;
+#endif
+#ifdef FPE_FLTOVF
+  if (darwin == 2) return FPE_FLTOVF;
+#endif
+#ifdef FPE_FLTRES
+  if (darwin == 4) return FPE_FLTRES;
+#endif
+#ifdef FPE_FLTSUB
+  if (darwin == 6) return FPE_FLTSUB;
+#endif
+#ifdef FPE_FLTUND
+  if (darwin == 3) return FPE_FLTUND;
+#endif
+#ifdef FPE_INTDIV
+  if (darwin == 7) return FPE_INTDIV;
+#endif
+#ifdef FPE_INTOVF
+  if (darwin == 8) return FPE_INTOVF;
+#endif
+#ifdef FPE_NOOP
+  if (darwin == 0) return FPE_NOOP;
+#endif
+  return fallback;
+}
+
+constexpr int fpe_to_darwin(int host, int fallback) {
+#ifdef FPE_FLTDIV
+  if (host == FPE_FLTDIV) return 1;
+#endif
+#ifdef FPE_FLTINV
+  if (host == FPE_FLTINV) return 5;
+#endif
+#ifdef FPE_FLTOVF
+  if (host == FPE_FLTOVF) return 2;
+#endif
+#ifdef FPE_FLTRES
+  if (host == FPE_FLTRES) return 4;
+#endif
+#ifdef FPE_FLTSUB
+  if (host == FPE_FLTSUB) return 6;
+#endif
+#ifdef FPE_FLTUND
+  if (host == FPE_FLTUND) return 3;
+#endif
+#ifdef FPE_INTDIV
+  if (host == FPE_INTDIV) return 7;
+#endif
+#ifdef FPE_INTOVF
+  if (host == FPE_INTOVF) return 8;
+#endif
+#ifdef FPE_NOOP
+  if (host == FPE_NOOP) return 0;
+#endif
+  return fallback;
+}
+
+constexpr int iff_to_host(int darwin) {
   int host = 0;
 #ifdef IFF_UP
-  if (darwin & 1) host |= IFF_UP;
+  if (darwin & 1) host |= static_cast<int>(IFF_UP);
 #endif
 #ifdef IFF_BROADCAST
-  if (darwin & 2) host |= IFF_BROADCAST;
+  if (darwin & 2) host |= static_cast<int>(IFF_BROADCAST);
 #endif
 #ifdef IFF_DEBUG
-  if (darwin & 4) host |= IFF_DEBUG;
+  if (darwin & 4) host |= static_cast<int>(IFF_DEBUG);
 #endif
 #ifdef IFF_LOOPBACK
-  if (darwin & 8) host |= IFF_LOOPBACK;
+  if (darwin & 8) host |= static_cast<int>(IFF_LOOPBACK);
 #endif
 #ifdef IFF_POINTOPOINT
-  if (darwin & 16) host |= IFF_POINTOPOINT;
+  if (darwin & 16) host |= static_cast<int>(IFF_POINTOPOINT);
 #endif
 #ifdef IFF_NOTRAILERS
-  if (darwin & 32) host |= IFF_NOTRAILERS;
+  if (darwin & 32) host |= static_cast<int>(IFF_NOTRAILERS);
 #endif
 #ifdef IFF_RUNNING
-  if (darwin & 64) host |= IFF_RUNNING;
+  if (darwin & 64) host |= static_cast<int>(IFF_RUNNING);
 #endif
 #ifdef IFF_NOARP
-  if (darwin & 128) host |= IFF_NOARP;
+  if (darwin & 128) host |= static_cast<int>(IFF_NOARP);
 #endif
 #ifdef IFF_PROMISC
-  if (darwin & 256) host |= IFF_PROMISC;
+  if (darwin & 256) host |= static_cast<int>(IFF_PROMISC);
 #endif
 #ifdef IFF_ALLMULTI
-  if (darwin & 512) host |= IFF_ALLMULTI;
+  if (darwin & 512) host |= static_cast<int>(IFF_ALLMULTI);
 #endif
 #ifdef IFF_MULTICAST
-  if (darwin & 32768) host |= IFF_MULTICAST;
+  if (darwin & 32768) host |= static_cast<int>(IFF_MULTICAST);
 #endif
   return host;
 }
 
-inline int iff_to_darwin(int host) {
+constexpr int iff_to_darwin(int host) {
   int darwin = 0;
 #ifdef IFF_UP
-  if ((host & IFF_UP) == IFF_UP) darwin |= 1;
+  if ((host & static_cast<int>(IFF_UP)) == static_cast<int>(IFF_UP)) darwin |= 1;
 #endif
 #ifdef IFF_BROADCAST
-  if ((host & IFF_BROADCAST) == IFF_BROADCAST) darwin |= 2;
+  if ((host & static_cast<int>(IFF_BROADCAST)) == static_cast<int>(IFF_BROADCAST)) darwin |= 2;
 #endif
 #ifdef IFF_DEBUG
-  if ((host & IFF_DEBUG) == IFF_DEBUG) darwin |= 4;
+  if ((host & static_cast<int>(IFF_DEBUG)) == static_cast<int>(IFF_DEBUG)) darwin |= 4;
 #endif
 #ifdef IFF_LOOPBACK
-  if ((host & IFF_LOOPBACK) == IFF_LOOPBACK) darwin |= 8;
+  if ((host & static_cast<int>(IFF_LOOPBACK)) == static_cast<int>(IFF_LOOPBACK)) darwin |= 8;
 #endif
 #ifdef IFF_POINTOPOINT
-  if ((host & IFF_POINTOPOINT) == IFF_POINTOPOINT) darwin |= 16;
+  if ((host & static_cast<int>(IFF_POINTOPOINT)) == static_cast<int>(IFF_POINTOPOINT)) darwin |= 16;
 #endif
 #ifdef IFF_NOTRAILERS
-  if ((host & IFF_NOTRAILERS) == IFF_NOTRAILERS) darwin |= 32;
+  if ((host & static_cast<int>(IFF_NOTRAILERS)) == static_cast<int>(IFF_NOTRAILERS)) darwin |= 32;
 #endif
 #ifdef IFF_RUNNING
-  if ((host & IFF_RUNNING) == IFF_RUNNING) darwin |= 64;
+  if ((host & static_cast<int>(IFF_RUNNING)) == static_cast<int>(IFF_RUNNING)) darwin |= 64;
 #endif
 #ifdef IFF_NOARP
-  if ((host & IFF_NOARP) == IFF_NOARP) darwin |= 128;
+  if ((host & static_cast<int>(IFF_NOARP)) == static_cast<int>(IFF_NOARP)) darwin |= 128;
 #endif
 #ifdef IFF_PROMISC
-  if ((host & IFF_PROMISC) == IFF_PROMISC) darwin |= 256;
+  if ((host & static_cast<int>(IFF_PROMISC)) == static_cast<int>(IFF_PROMISC)) darwin |= 256;
 #endif
 #ifdef IFF_ALLMULTI
-  if ((host & IFF_ALLMULTI) == IFF_ALLMULTI) darwin |= 512;
+  if ((host & static_cast<int>(IFF_ALLMULTI)) == static_cast<int>(IFF_ALLMULTI)) darwin |= 512;
 #endif
 #ifdef IFF_MULTICAST
-  if ((host & IFF_MULTICAST) == IFF_MULTICAST) darwin |= 32768;
+  if ((host & static_cast<int>(IFF_MULTICAST)) == static_cast<int>(IFF_MULTICAST)) darwin |= 32768;
 #endif
   return darwin;
 }
 
-inline int ip_to_host(int darwin, int fallback) {
+constexpr int ill_to_host(int darwin, int fallback) {
+#ifdef ILL_BADSTK
+  if (darwin == 8) return ILL_BADSTK;
+#endif
+#ifdef ILL_COPROC
+  if (darwin == 7) return ILL_COPROC;
+#endif
+#ifdef ILL_ILLADR
+  if (darwin == 5) return ILL_ILLADR;
+#endif
+#ifdef ILL_ILLOPC
+  if (darwin == 1) return ILL_ILLOPC;
+#endif
+#ifdef ILL_ILLOPN
+  if (darwin == 4) return ILL_ILLOPN;
+#endif
+#ifdef ILL_ILLTRP
+  if (darwin == 2) return ILL_ILLTRP;
+#endif
+#ifdef ILL_NOOP
+  if (darwin == 0) return ILL_NOOP;
+#endif
+#ifdef ILL_PRVOPC
+  if (darwin == 3) return ILL_PRVOPC;
+#endif
+#ifdef ILL_PRVREG
+  if (darwin == 6) return ILL_PRVREG;
+#endif
+  return fallback;
+}
+
+constexpr int ill_to_darwin(int host, int fallback) {
+#ifdef ILL_BADSTK
+  if (host == ILL_BADSTK) return 8;
+#endif
+#ifdef ILL_COPROC
+  if (host == ILL_COPROC) return 7;
+#endif
+#ifdef ILL_ILLADR
+  if (host == ILL_ILLADR) return 5;
+#endif
+#ifdef ILL_ILLOPC
+  if (host == ILL_ILLOPC) return 1;
+#endif
+#ifdef ILL_ILLOPN
+  if (host == ILL_ILLOPN) return 4;
+#endif
+#ifdef ILL_ILLTRP
+  if (host == ILL_ILLTRP) return 2;
+#endif
+#ifdef ILL_NOOP
+  if (host == ILL_NOOP) return 0;
+#endif
+#ifdef ILL_PRVOPC
+  if (host == ILL_PRVOPC) return 3;
+#endif
+#ifdef ILL_PRVREG
+  if (host == ILL_PRVREG) return 6;
+#endif
+  return fallback;
+}
+
+constexpr int ip_to_host(int darwin, int fallback) {
 #ifdef IP_TOS
   if (darwin == 3) return IP_TOS;
 #endif
@@ -1603,7 +1809,7 @@ inline int ip_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int ip_to_darwin(int host, int fallback) {
+constexpr int ip_to_darwin(int host, int fallback) {
 #ifdef IP_TOS
   if (host == IP_TOS) return 3;
 #endif
@@ -1643,7 +1849,7 @@ inline int ip_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int ipv6_to_host(int darwin, int fallback) {
+constexpr int ipv6_to_host(int darwin, int fallback) {
 #ifdef IPV6_V6ONLY
   if (darwin == 27) return IPV6_V6ONLY;
 #endif
@@ -1674,7 +1880,7 @@ inline int ipv6_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int ipv6_to_darwin(int host, int fallback) {
+constexpr int ipv6_to_darwin(int host, int fallback) {
 #ifdef IPV6_V6ONLY
   if (host == IPV6_V6ONLY) return 27;
 #endif
@@ -1705,7 +1911,7 @@ inline int ipv6_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int locale_to_host(int darwin, int fallback) {
+constexpr int locale_to_host(int darwin, int fallback) {
 #ifdef LC_ALL
   if (darwin == 0) return LC_ALL;
 #endif
@@ -1730,7 +1936,7 @@ inline int locale_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int locale_to_darwin(int host, int fallback) {
+constexpr int locale_to_darwin(int host, int fallback) {
 #ifdef LC_ALL
   if (host == LC_ALL) return 0;
 #endif
@@ -1755,301 +1961,301 @@ inline int locale_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int lock_to_host(int darwin) {
+constexpr int lock_to_host(int darwin) {
   int host = 0;
 #ifdef LOCK_SH
-  if (darwin & 1) host |= LOCK_SH;
+  if (darwin & 1) host |= static_cast<int>(LOCK_SH);
 #endif
 #ifdef LOCK_EX
-  if (darwin & 2) host |= LOCK_EX;
+  if (darwin & 2) host |= static_cast<int>(LOCK_EX);
 #endif
 #ifdef LOCK_NB
-  if (darwin & 4) host |= LOCK_NB;
+  if (darwin & 4) host |= static_cast<int>(LOCK_NB);
 #endif
 #ifdef LOCK_UN
-  if (darwin & 8) host |= LOCK_UN;
+  if (darwin & 8) host |= static_cast<int>(LOCK_UN);
 #endif
   return host;
 }
 
-inline int lock_to_darwin(int host) {
+constexpr int lock_to_darwin(int host) {
   int darwin = 0;
 #ifdef LOCK_SH
-  if ((host & LOCK_SH) == LOCK_SH) darwin |= 1;
+  if ((host & static_cast<int>(LOCK_SH)) == static_cast<int>(LOCK_SH)) darwin |= 1;
 #endif
 #ifdef LOCK_EX
-  if ((host & LOCK_EX) == LOCK_EX) darwin |= 2;
+  if ((host & static_cast<int>(LOCK_EX)) == static_cast<int>(LOCK_EX)) darwin |= 2;
 #endif
 #ifdef LOCK_NB
-  if ((host & LOCK_NB) == LOCK_NB) darwin |= 4;
+  if ((host & static_cast<int>(LOCK_NB)) == static_cast<int>(LOCK_NB)) darwin |= 4;
 #endif
 #ifdef LOCK_UN
-  if ((host & LOCK_UN) == LOCK_UN) darwin |= 8;
+  if ((host & static_cast<int>(LOCK_UN)) == static_cast<int>(LOCK_UN)) darwin |= 8;
 #endif
   return darwin;
 }
 
-inline int mmap_to_host(int darwin) {
+constexpr int mmap_to_host(int darwin) {
   int host = 0;
 #ifdef MAP_SHARED
-  if (darwin & 1) host |= MAP_SHARED;
+  if (darwin & 1) host |= static_cast<int>(MAP_SHARED);
 #endif
 #ifdef MAP_PRIVATE
-  if (darwin & 2) host |= MAP_PRIVATE;
+  if (darwin & 2) host |= static_cast<int>(MAP_PRIVATE);
 #endif
 #ifdef MAP_FIXED
-  if (darwin & 16) host |= MAP_FIXED;
+  if (darwin & 16) host |= static_cast<int>(MAP_FIXED);
 #endif
 #ifdef MAP_NORESERVE
-  if (darwin & 64) host |= MAP_NORESERVE;
+  if (darwin & 64) host |= static_cast<int>(MAP_NORESERVE);
 #endif
 #ifdef MAP_ANON
-  if (darwin & 4096) host |= MAP_ANON;
+  if (darwin & 4096) host |= static_cast<int>(MAP_ANON);
 #endif
   return host;
 }
 
-inline int mmap_to_darwin(int host) {
+constexpr int mmap_to_darwin(int host) {
   int darwin = 0;
 #ifdef MAP_SHARED
-  if ((host & MAP_SHARED) == MAP_SHARED) darwin |= 1;
+  if ((host & static_cast<int>(MAP_SHARED)) == static_cast<int>(MAP_SHARED)) darwin |= 1;
 #endif
 #ifdef MAP_PRIVATE
-  if ((host & MAP_PRIVATE) == MAP_PRIVATE) darwin |= 2;
+  if ((host & static_cast<int>(MAP_PRIVATE)) == static_cast<int>(MAP_PRIVATE)) darwin |= 2;
 #endif
 #ifdef MAP_FIXED
-  if ((host & MAP_FIXED) == MAP_FIXED) darwin |= 16;
+  if ((host & static_cast<int>(MAP_FIXED)) == static_cast<int>(MAP_FIXED)) darwin |= 16;
 #endif
 #ifdef MAP_NORESERVE
-  if ((host & MAP_NORESERVE) == MAP_NORESERVE) darwin |= 64;
+  if ((host & static_cast<int>(MAP_NORESERVE)) == static_cast<int>(MAP_NORESERVE)) darwin |= 64;
 #endif
 #ifdef MAP_ANON
-  if ((host & MAP_ANON) == MAP_ANON) darwin |= 4096;
+  if ((host & static_cast<int>(MAP_ANON)) == static_cast<int>(MAP_ANON)) darwin |= 4096;
 #endif
   return darwin;
 }
 
-inline int msg_to_host(int darwin) {
+constexpr int msg_to_host(int darwin) {
   int host = 0;
 #ifdef MSG_OOB
-  if (darwin & 1) host |= MSG_OOB;
+  if (darwin & 1) host |= static_cast<int>(MSG_OOB);
 #endif
 #ifdef MSG_PEEK
-  if (darwin & 2) host |= MSG_PEEK;
+  if (darwin & 2) host |= static_cast<int>(MSG_PEEK);
 #endif
 #ifdef MSG_DONTROUTE
-  if (darwin & 4) host |= MSG_DONTROUTE;
+  if (darwin & 4) host |= static_cast<int>(MSG_DONTROUTE);
 #endif
 #ifdef MSG_EOR
-  if (darwin & 8) host |= MSG_EOR;
+  if (darwin & 8) host |= static_cast<int>(MSG_EOR);
 #endif
 #ifdef MSG_TRUNC
-  if (darwin & 16) host |= MSG_TRUNC;
+  if (darwin & 16) host |= static_cast<int>(MSG_TRUNC);
 #endif
 #ifdef MSG_CTRUNC
-  if (darwin & 32) host |= MSG_CTRUNC;
+  if (darwin & 32) host |= static_cast<int>(MSG_CTRUNC);
 #endif
 #ifdef MSG_WAITALL
-  if (darwin & 64) host |= MSG_WAITALL;
+  if (darwin & 64) host |= static_cast<int>(MSG_WAITALL);
 #endif
 #ifdef MSG_DONTWAIT
-  if (darwin & 128) host |= MSG_DONTWAIT;
+  if (darwin & 128) host |= static_cast<int>(MSG_DONTWAIT);
 #endif
 #ifdef MSG_NOSIGNAL
-  if (darwin & 524288) host |= MSG_NOSIGNAL;
+  if (darwin & 524288) host |= static_cast<int>(MSG_NOSIGNAL);
 #endif
   return host;
 }
 
-inline int msg_to_darwin(int host) {
+constexpr int msg_to_darwin(int host) {
   int darwin = 0;
 #ifdef MSG_OOB
-  if ((host & MSG_OOB) == MSG_OOB) darwin |= 1;
+  if ((host & static_cast<int>(MSG_OOB)) == static_cast<int>(MSG_OOB)) darwin |= 1;
 #endif
 #ifdef MSG_PEEK
-  if ((host & MSG_PEEK) == MSG_PEEK) darwin |= 2;
+  if ((host & static_cast<int>(MSG_PEEK)) == static_cast<int>(MSG_PEEK)) darwin |= 2;
 #endif
 #ifdef MSG_DONTROUTE
-  if ((host & MSG_DONTROUTE) == MSG_DONTROUTE) darwin |= 4;
+  if ((host & static_cast<int>(MSG_DONTROUTE)) == static_cast<int>(MSG_DONTROUTE)) darwin |= 4;
 #endif
 #ifdef MSG_EOR
-  if ((host & MSG_EOR) == MSG_EOR) darwin |= 8;
+  if ((host & static_cast<int>(MSG_EOR)) == static_cast<int>(MSG_EOR)) darwin |= 8;
 #endif
 #ifdef MSG_TRUNC
-  if ((host & MSG_TRUNC) == MSG_TRUNC) darwin |= 16;
+  if ((host & static_cast<int>(MSG_TRUNC)) == static_cast<int>(MSG_TRUNC)) darwin |= 16;
 #endif
 #ifdef MSG_CTRUNC
-  if ((host & MSG_CTRUNC) == MSG_CTRUNC) darwin |= 32;
+  if ((host & static_cast<int>(MSG_CTRUNC)) == static_cast<int>(MSG_CTRUNC)) darwin |= 32;
 #endif
 #ifdef MSG_WAITALL
-  if ((host & MSG_WAITALL) == MSG_WAITALL) darwin |= 64;
+  if ((host & static_cast<int>(MSG_WAITALL)) == static_cast<int>(MSG_WAITALL)) darwin |= 64;
 #endif
 #ifdef MSG_DONTWAIT
-  if ((host & MSG_DONTWAIT) == MSG_DONTWAIT) darwin |= 128;
+  if ((host & static_cast<int>(MSG_DONTWAIT)) == static_cast<int>(MSG_DONTWAIT)) darwin |= 128;
 #endif
 #ifdef MSG_NOSIGNAL
-  if ((host & MSG_NOSIGNAL) == MSG_NOSIGNAL) darwin |= 524288;
+  if ((host & static_cast<int>(MSG_NOSIGNAL)) == static_cast<int>(MSG_NOSIGNAL)) darwin |= 524288;
 #endif
   return darwin;
 }
 
-inline int msync_to_host(int darwin) {
+constexpr int msync_to_host(int darwin) {
   int host = 0;
 #ifdef MS_ASYNC
-  if (darwin & 1) host |= MS_ASYNC;
+  if (darwin & 1) host |= static_cast<int>(MS_ASYNC);
 #endif
 #ifdef MS_INVALIDATE
-  if (darwin & 2) host |= MS_INVALIDATE;
+  if (darwin & 2) host |= static_cast<int>(MS_INVALIDATE);
 #endif
 #ifdef MS_SYNC
-  if (darwin & 16) host |= MS_SYNC;
+  if (darwin & 16) host |= static_cast<int>(MS_SYNC);
 #endif
   return host;
 }
 
-inline int msync_to_darwin(int host) {
+constexpr int msync_to_darwin(int host) {
   int darwin = 0;
 #ifdef MS_ASYNC
-  if ((host & MS_ASYNC) == MS_ASYNC) darwin |= 1;
+  if ((host & static_cast<int>(MS_ASYNC)) == static_cast<int>(MS_ASYNC)) darwin |= 1;
 #endif
 #ifdef MS_INVALIDATE
-  if ((host & MS_INVALIDATE) == MS_INVALIDATE) darwin |= 2;
+  if ((host & static_cast<int>(MS_INVALIDATE)) == static_cast<int>(MS_INVALIDATE)) darwin |= 2;
 #endif
 #ifdef MS_SYNC
-  if ((host & MS_SYNC) == MS_SYNC) darwin |= 16;
+  if ((host & static_cast<int>(MS_SYNC)) == static_cast<int>(MS_SYNC)) darwin |= 16;
 #endif
   return darwin;
 }
 
-inline int ni_to_host(int darwin) {
+constexpr int ni_to_host(int darwin) {
   int host = 0;
 #ifdef NI_NOFQDN
-  if (darwin & 1) host |= NI_NOFQDN;
+  if (darwin & 1) host |= static_cast<int>(NI_NOFQDN);
 #endif
 #ifdef NI_NUMERICHOST
-  if (darwin & 2) host |= NI_NUMERICHOST;
+  if (darwin & 2) host |= static_cast<int>(NI_NUMERICHOST);
 #endif
 #ifdef NI_NAMEREQD
-  if (darwin & 4) host |= NI_NAMEREQD;
+  if (darwin & 4) host |= static_cast<int>(NI_NAMEREQD);
 #endif
 #ifdef NI_NUMERICSERV
-  if (darwin & 8) host |= NI_NUMERICSERV;
+  if (darwin & 8) host |= static_cast<int>(NI_NUMERICSERV);
 #endif
 #ifdef NI_DGRAM
-  if (darwin & 16) host |= NI_DGRAM;
+  if (darwin & 16) host |= static_cast<int>(NI_DGRAM);
 #endif
 #ifdef NI_NUMERICSCOPE
-  if (darwin & 256) host |= NI_NUMERICSCOPE;
+  if (darwin & 256) host |= static_cast<int>(NI_NUMERICSCOPE);
 #endif
   return host;
 }
 
-inline int ni_to_darwin(int host) {
+constexpr int ni_to_darwin(int host) {
   int darwin = 0;
 #ifdef NI_NOFQDN
-  if ((host & NI_NOFQDN) == NI_NOFQDN) darwin |= 1;
+  if ((host & static_cast<int>(NI_NOFQDN)) == static_cast<int>(NI_NOFQDN)) darwin |= 1;
 #endif
 #ifdef NI_NUMERICHOST
-  if ((host & NI_NUMERICHOST) == NI_NUMERICHOST) darwin |= 2;
+  if ((host & static_cast<int>(NI_NUMERICHOST)) == static_cast<int>(NI_NUMERICHOST)) darwin |= 2;
 #endif
 #ifdef NI_NAMEREQD
-  if ((host & NI_NAMEREQD) == NI_NAMEREQD) darwin |= 4;
+  if ((host & static_cast<int>(NI_NAMEREQD)) == static_cast<int>(NI_NAMEREQD)) darwin |= 4;
 #endif
 #ifdef NI_NUMERICSERV
-  if ((host & NI_NUMERICSERV) == NI_NUMERICSERV) darwin |= 8;
+  if ((host & static_cast<int>(NI_NUMERICSERV)) == static_cast<int>(NI_NUMERICSERV)) darwin |= 8;
 #endif
 #ifdef NI_DGRAM
-  if ((host & NI_DGRAM) == NI_DGRAM) darwin |= 16;
+  if ((host & static_cast<int>(NI_DGRAM)) == static_cast<int>(NI_DGRAM)) darwin |= 16;
 #endif
 #ifdef NI_NUMERICSCOPE
-  if ((host & NI_NUMERICSCOPE) == NI_NUMERICSCOPE) darwin |= 256;
+  if ((host & static_cast<int>(NI_NUMERICSCOPE)) == static_cast<int>(NI_NUMERICSCOPE)) darwin |= 256;
 #endif
   return darwin;
 }
 
-inline int open_to_host(int darwin) {
+constexpr int open_to_host(int darwin) {
   int host = 0;
 #ifdef O_NONBLOCK
-  if (darwin & 4) host |= O_NONBLOCK;
+  if (darwin & 4) host |= static_cast<int>(O_NONBLOCK);
 #endif
 #ifdef O_APPEND
-  if (darwin & 8) host |= O_APPEND;
+  if (darwin & 8) host |= static_cast<int>(O_APPEND);
 #endif
 #ifdef O_ASYNC
-  if (darwin & 64) host |= O_ASYNC;
+  if (darwin & 64) host |= static_cast<int>(O_ASYNC);
 #endif
 #ifdef O_SYNC
-  if (darwin & 128) host |= O_SYNC;
+  if (darwin & 128) host |= static_cast<int>(O_SYNC);
 #endif
 #ifdef O_NOFOLLOW
-  if (darwin & 256) host |= O_NOFOLLOW;
+  if (darwin & 256) host |= static_cast<int>(O_NOFOLLOW);
 #endif
 #ifdef O_CREAT
-  if (darwin & 512) host |= O_CREAT;
+  if (darwin & 512) host |= static_cast<int>(O_CREAT);
 #endif
 #ifdef O_TRUNC
-  if (darwin & 1024) host |= O_TRUNC;
+  if (darwin & 1024) host |= static_cast<int>(O_TRUNC);
 #endif
 #ifdef O_EXCL
-  if (darwin & 2048) host |= O_EXCL;
+  if (darwin & 2048) host |= static_cast<int>(O_EXCL);
 #endif
 #ifdef O_NOCTTY
-  if (darwin & 131072) host |= O_NOCTTY;
+  if (darwin & 131072) host |= static_cast<int>(O_NOCTTY);
 #endif
 #ifdef O_DIRECTORY
-  if (darwin & 1048576) host |= O_DIRECTORY;
+  if (darwin & 1048576) host |= static_cast<int>(O_DIRECTORY);
 #endif
 #ifdef O_DSYNC
-  if (darwin & 4194304) host |= O_DSYNC;
+  if (darwin & 4194304) host |= static_cast<int>(O_DSYNC);
 #endif
 #ifdef O_CLOEXEC
-  if (darwin & 16777216) host |= O_CLOEXEC;
+  if (darwin & 16777216) host |= static_cast<int>(O_CLOEXEC);
 #endif
   return host;
 }
 
-inline int open_to_darwin(int host) {
+constexpr int open_to_darwin(int host) {
   int darwin = 0;
 #ifdef O_NONBLOCK
-  if ((host & O_NONBLOCK) == O_NONBLOCK) darwin |= 4;
+  if ((host & static_cast<int>(O_NONBLOCK)) == static_cast<int>(O_NONBLOCK)) darwin |= 4;
 #endif
 #ifdef O_APPEND
-  if ((host & O_APPEND) == O_APPEND) darwin |= 8;
+  if ((host & static_cast<int>(O_APPEND)) == static_cast<int>(O_APPEND)) darwin |= 8;
 #endif
 #ifdef O_ASYNC
-  if ((host & O_ASYNC) == O_ASYNC) darwin |= 64;
+  if ((host & static_cast<int>(O_ASYNC)) == static_cast<int>(O_ASYNC)) darwin |= 64;
 #endif
 #ifdef O_SYNC
-  if ((host & O_SYNC) == O_SYNC) darwin |= 128;
+  if ((host & static_cast<int>(O_SYNC)) == static_cast<int>(O_SYNC)) darwin |= 128;
 #endif
 #ifdef O_NOFOLLOW
-  if ((host & O_NOFOLLOW) == O_NOFOLLOW) darwin |= 256;
+  if ((host & static_cast<int>(O_NOFOLLOW)) == static_cast<int>(O_NOFOLLOW)) darwin |= 256;
 #endif
 #ifdef O_CREAT
-  if ((host & O_CREAT) == O_CREAT) darwin |= 512;
+  if ((host & static_cast<int>(O_CREAT)) == static_cast<int>(O_CREAT)) darwin |= 512;
 #endif
 #ifdef O_TRUNC
-  if ((host & O_TRUNC) == O_TRUNC) darwin |= 1024;
+  if ((host & static_cast<int>(O_TRUNC)) == static_cast<int>(O_TRUNC)) darwin |= 1024;
 #endif
 #ifdef O_EXCL
-  if ((host & O_EXCL) == O_EXCL) darwin |= 2048;
+  if ((host & static_cast<int>(O_EXCL)) == static_cast<int>(O_EXCL)) darwin |= 2048;
 #endif
 #ifdef O_NOCTTY
-  if ((host & O_NOCTTY) == O_NOCTTY) darwin |= 131072;
+  if ((host & static_cast<int>(O_NOCTTY)) == static_cast<int>(O_NOCTTY)) darwin |= 131072;
 #endif
 #ifdef O_DIRECTORY
-  if ((host & O_DIRECTORY) == O_DIRECTORY) darwin |= 1048576;
+  if ((host & static_cast<int>(O_DIRECTORY)) == static_cast<int>(O_DIRECTORY)) darwin |= 1048576;
 #endif
 #ifdef O_DSYNC
-  if ((host & O_DSYNC) == O_DSYNC) darwin |= 4194304;
+  if ((host & static_cast<int>(O_DSYNC)) == static_cast<int>(O_DSYNC)) darwin |= 4194304;
 #endif
 #ifdef O_CLOEXEC
-  if ((host & O_CLOEXEC) == O_CLOEXEC) darwin |= 16777216;
+  if ((host & static_cast<int>(O_CLOEXEC)) == static_cast<int>(O_CLOEXEC)) darwin |= 16777216;
 #endif
   return darwin;
 }
 
-inline int pathconf_to_host(int darwin, int fallback) {
+constexpr int pathconf_to_host(int darwin, int fallback) {
 #ifdef _PC_2_SYMLINKS
   if (darwin == 15) return _PC_2_SYMLINKS;
 #endif
@@ -2134,7 +2340,7 @@ inline int pathconf_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int pathconf_to_darwin(int host, int fallback) {
+constexpr int pathconf_to_darwin(int host, int fallback) {
 #ifdef _PC_2_SYMLINKS
   if (host == _PC_2_SYMLINKS) return 15;
 #endif
@@ -2219,77 +2425,121 @@ inline int pathconf_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int poll_to_host(int darwin) {
+constexpr int poll_to_host(int darwin) {
   int host = 0;
 #ifdef POLLIN
-  if (darwin & 1) host |= POLLIN;
+  if (darwin & 1) host |= static_cast<int>(POLLIN);
 #endif
 #ifdef POLLPRI
-  if (darwin & 2) host |= POLLPRI;
+  if (darwin & 2) host |= static_cast<int>(POLLPRI);
 #endif
 #ifdef POLLOUT
-  if (darwin & 4) host |= POLLOUT;
+  if (darwin & 4) host |= static_cast<int>(POLLOUT);
 #endif
 #ifdef POLLRDNORM
-  if (darwin & 64) host |= POLLRDNORM;
+  if (darwin & 64) host |= static_cast<int>(POLLRDNORM);
 #endif
 #ifdef POLLRDBAND
-  if (darwin & 128) host |= POLLRDBAND;
+  if (darwin & 128) host |= static_cast<int>(POLLRDBAND);
 #endif
 #ifdef POLLWRNORM
-  if (darwin & 4) host |= POLLWRNORM;
+  if (darwin & 4) host |= static_cast<int>(POLLWRNORM);
 #endif
 #ifdef POLLWRBAND
-  if (darwin & 256) host |= POLLWRBAND;
+  if (darwin & 256) host |= static_cast<int>(POLLWRBAND);
 #endif
 #ifdef POLLERR
-  if (darwin & 8) host |= POLLERR;
+  if (darwin & 8) host |= static_cast<int>(POLLERR);
 #endif
 #ifdef POLLHUP
-  if (darwin & 16) host |= POLLHUP;
+  if (darwin & 16) host |= static_cast<int>(POLLHUP);
 #endif
 #ifdef POLLNVAL
-  if (darwin & 32) host |= POLLNVAL;
+  if (darwin & 32) host |= static_cast<int>(POLLNVAL);
 #endif
   return host;
 }
 
-inline int poll_to_darwin(int host) {
+constexpr int poll_to_darwin(int host) {
   int darwin = 0;
 #ifdef POLLIN
-  if ((host & POLLIN) == POLLIN) darwin |= 1;
+  if ((host & static_cast<int>(POLLIN)) == static_cast<int>(POLLIN)) darwin |= 1;
 #endif
 #ifdef POLLPRI
-  if ((host & POLLPRI) == POLLPRI) darwin |= 2;
+  if ((host & static_cast<int>(POLLPRI)) == static_cast<int>(POLLPRI)) darwin |= 2;
 #endif
 #ifdef POLLOUT
-  if ((host & POLLOUT) == POLLOUT) darwin |= 4;
+  if ((host & static_cast<int>(POLLOUT)) == static_cast<int>(POLLOUT)) darwin |= 4;
 #endif
 #ifdef POLLRDNORM
-  if ((host & POLLRDNORM) == POLLRDNORM) darwin |= 64;
+  if ((host & static_cast<int>(POLLRDNORM)) == static_cast<int>(POLLRDNORM)) darwin |= 64;
 #endif
 #ifdef POLLRDBAND
-  if ((host & POLLRDBAND) == POLLRDBAND) darwin |= 128;
+  if ((host & static_cast<int>(POLLRDBAND)) == static_cast<int>(POLLRDBAND)) darwin |= 128;
 #endif
 #ifdef POLLWRNORM
-  if ((host & POLLWRNORM) == POLLWRNORM) darwin |= 4;
+  if ((host & static_cast<int>(POLLWRNORM)) == static_cast<int>(POLLWRNORM)) darwin |= 4;
 #endif
 #ifdef POLLWRBAND
-  if ((host & POLLWRBAND) == POLLWRBAND) darwin |= 256;
+  if ((host & static_cast<int>(POLLWRBAND)) == static_cast<int>(POLLWRBAND)) darwin |= 256;
 #endif
 #ifdef POLLERR
-  if ((host & POLLERR) == POLLERR) darwin |= 8;
+  if ((host & static_cast<int>(POLLERR)) == static_cast<int>(POLLERR)) darwin |= 8;
 #endif
 #ifdef POLLHUP
-  if ((host & POLLHUP) == POLLHUP) darwin |= 16;
+  if ((host & static_cast<int>(POLLHUP)) == static_cast<int>(POLLHUP)) darwin |= 16;
 #endif
 #ifdef POLLNVAL
-  if ((host & POLLNVAL) == POLLNVAL) darwin |= 32;
+  if ((host & static_cast<int>(POLLNVAL)) == static_cast<int>(POLLNVAL)) darwin |= 32;
 #endif
   return darwin;
 }
 
-inline int prio_to_host(int darwin, int fallback) {
+constexpr int poll_code_to_host(int darwin, int fallback) {
+#ifdef POLL_ERR
+  if (darwin == 4) return POLL_ERR;
+#endif
+#ifdef POLL_HUP
+  if (darwin == 6) return POLL_HUP;
+#endif
+#ifdef POLL_IN
+  if (darwin == 1) return POLL_IN;
+#endif
+#ifdef POLL_MSG
+  if (darwin == 3) return POLL_MSG;
+#endif
+#ifdef POLL_OUT
+  if (darwin == 2) return POLL_OUT;
+#endif
+#ifdef POLL_PRI
+  if (darwin == 5) return POLL_PRI;
+#endif
+  return fallback;
+}
+
+constexpr int poll_code_to_darwin(int host, int fallback) {
+#ifdef POLL_ERR
+  if (host == POLL_ERR) return 4;
+#endif
+#ifdef POLL_HUP
+  if (host == POLL_HUP) return 6;
+#endif
+#ifdef POLL_IN
+  if (host == POLL_IN) return 1;
+#endif
+#ifdef POLL_MSG
+  if (host == POLL_MSG) return 3;
+#endif
+#ifdef POLL_OUT
+  if (host == POLL_OUT) return 2;
+#endif
+#ifdef POLL_PRI
+  if (host == POLL_PRI) return 5;
+#endif
+  return fallback;
+}
+
+constexpr int prio_to_host(int darwin, int fallback) {
 #ifdef PRIO_PROCESS
   if (darwin == 0) return PRIO_PROCESS;
 #endif
@@ -2302,7 +2552,7 @@ inline int prio_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int prio_to_darwin(int host, int fallback) {
+constexpr int prio_to_darwin(int host, int fallback) {
 #ifdef PRIO_PROCESS
   if (host == PRIO_PROCESS) return 0;
 #endif
@@ -2315,7 +2565,7 @@ inline int prio_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int rlimit_to_host(int darwin, int fallback) {
+constexpr int rlimit_to_host(int darwin, int fallback) {
 #ifdef RLIMIT_CPU
   if (darwin == 0) return RLIMIT_CPU;
 #endif
@@ -2346,7 +2596,7 @@ inline int rlimit_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int rlimit_to_darwin(int host, int fallback) {
+constexpr int rlimit_to_darwin(int host, int fallback) {
 #ifdef RLIMIT_CPU
   if (host == RLIMIT_CPU) return 0;
 #endif
@@ -2380,21 +2630,73 @@ inline int rlimit_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int scm_to_host(int darwin, int fallback) {
+constexpr int sa_to_host(int darwin) {
+  int host = 0;
+#ifdef SA_ONSTACK
+  if (darwin & 1) host |= static_cast<int>(SA_ONSTACK);
+#endif
+#ifdef SA_RESTART
+  if (darwin & 2) host |= static_cast<int>(SA_RESTART);
+#endif
+#ifdef SA_RESETHAND
+  if (darwin & 4) host |= static_cast<int>(SA_RESETHAND);
+#endif
+#ifdef SA_NOCLDSTOP
+  if (darwin & 8) host |= static_cast<int>(SA_NOCLDSTOP);
+#endif
+#ifdef SA_NODEFER
+  if (darwin & 16) host |= static_cast<int>(SA_NODEFER);
+#endif
+#ifdef SA_NOCLDWAIT
+  if (darwin & 32) host |= static_cast<int>(SA_NOCLDWAIT);
+#endif
+#ifdef SA_SIGINFO
+  if (darwin & 64) host |= static_cast<int>(SA_SIGINFO);
+#endif
+  return host;
+}
+
+constexpr int sa_to_darwin(int host) {
+  int darwin = 0;
+#ifdef SA_ONSTACK
+  if ((host & static_cast<int>(SA_ONSTACK)) == static_cast<int>(SA_ONSTACK)) darwin |= 1;
+#endif
+#ifdef SA_RESTART
+  if ((host & static_cast<int>(SA_RESTART)) == static_cast<int>(SA_RESTART)) darwin |= 2;
+#endif
+#ifdef SA_RESETHAND
+  if ((host & static_cast<int>(SA_RESETHAND)) == static_cast<int>(SA_RESETHAND)) darwin |= 4;
+#endif
+#ifdef SA_NOCLDSTOP
+  if ((host & static_cast<int>(SA_NOCLDSTOP)) == static_cast<int>(SA_NOCLDSTOP)) darwin |= 8;
+#endif
+#ifdef SA_NODEFER
+  if ((host & static_cast<int>(SA_NODEFER)) == static_cast<int>(SA_NODEFER)) darwin |= 16;
+#endif
+#ifdef SA_NOCLDWAIT
+  if ((host & static_cast<int>(SA_NOCLDWAIT)) == static_cast<int>(SA_NOCLDWAIT)) darwin |= 32;
+#endif
+#ifdef SA_SIGINFO
+  if ((host & static_cast<int>(SA_SIGINFO)) == static_cast<int>(SA_SIGINFO)) darwin |= 64;
+#endif
+  return darwin;
+}
+
+constexpr int scm_to_host(int darwin, int fallback) {
 #ifdef SCM_RIGHTS
   if (darwin == 1) return SCM_RIGHTS;
 #endif
   return fallback;
 }
 
-inline int scm_to_darwin(int host, int fallback) {
+constexpr int scm_to_darwin(int host, int fallback) {
 #ifdef SCM_RIGHTS
   if (host == SCM_RIGHTS) return 1;
 #endif
   return fallback;
 }
 
-inline int seek_to_host(int darwin, int fallback) {
+constexpr int seek_to_host(int darwin, int fallback) {
 #ifdef SEEK_SET
   if (darwin == 0) return SEEK_SET;
 #endif
@@ -2413,7 +2715,7 @@ inline int seek_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int seek_to_darwin(int host, int fallback) {
+constexpr int seek_to_darwin(int host, int fallback) {
 #ifdef SEEK_SET
   if (host == SEEK_SET) return 0;
 #endif
@@ -2432,7 +2734,33 @@ inline int seek_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int shut_to_host(int darwin, int fallback) {
+constexpr int segv_to_host(int darwin, int fallback) {
+#ifdef SEGV_ACCERR
+  if (darwin == 2) return SEGV_ACCERR;
+#endif
+#ifdef SEGV_MAPERR
+  if (darwin == 1) return SEGV_MAPERR;
+#endif
+#ifdef SEGV_NOOP
+  if (darwin == 0) return SEGV_NOOP;
+#endif
+  return fallback;
+}
+
+constexpr int segv_to_darwin(int host, int fallback) {
+#ifdef SEGV_ACCERR
+  if (host == SEGV_ACCERR) return 2;
+#endif
+#ifdef SEGV_MAPERR
+  if (host == SEGV_MAPERR) return 1;
+#endif
+#ifdef SEGV_NOOP
+  if (host == SEGV_NOOP) return 0;
+#endif
+  return fallback;
+}
+
+constexpr int shut_to_host(int darwin, int fallback) {
 #ifdef SHUT_RD
   if (darwin == 0) return SHUT_RD;
 #endif
@@ -2445,7 +2773,7 @@ inline int shut_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int shut_to_darwin(int host, int fallback) {
+constexpr int shut_to_darwin(int host, int fallback) {
 #ifdef SHUT_RD
   if (host == SHUT_RD) return 0;
 #endif
@@ -2458,7 +2786,71 @@ inline int shut_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int signal_to_host(int darwin, int fallback) {
+constexpr int si_to_host(int darwin, int fallback) {
+#ifdef SI_USER
+  if (darwin == 65537) return SI_USER;
+#endif
+#ifdef SI_QUEUE
+  if (darwin == 65538) return SI_QUEUE;
+#endif
+#ifdef SI_TIMER
+  if (darwin == 65539) return SI_TIMER;
+#endif
+#ifdef SI_ASYNCIO
+  if (darwin == 65540) return SI_ASYNCIO;
+#endif
+#ifdef SI_MESGQ
+  if (darwin == 65541) return SI_MESGQ;
+#endif
+  return fallback;
+}
+
+constexpr int si_to_darwin(int host, int fallback) {
+#ifdef SI_USER
+  if (host == SI_USER) return 65537;
+#endif
+#ifdef SI_QUEUE
+  if (host == SI_QUEUE) return 65538;
+#endif
+#ifdef SI_TIMER
+  if (host == SI_TIMER) return 65539;
+#endif
+#ifdef SI_ASYNCIO
+  if (host == SI_ASYNCIO) return 65540;
+#endif
+#ifdef SI_MESGQ
+  if (host == SI_MESGQ) return 65541;
+#endif
+  return fallback;
+}
+
+constexpr int sighow_to_host(int darwin, int fallback) {
+#ifdef SIG_BLOCK
+  if (darwin == 1) return SIG_BLOCK;
+#endif
+#ifdef SIG_UNBLOCK
+  if (darwin == 2) return SIG_UNBLOCK;
+#endif
+#ifdef SIG_SETMASK
+  if (darwin == 3) return SIG_SETMASK;
+#endif
+  return fallback;
+}
+
+constexpr int sighow_to_darwin(int host, int fallback) {
+#ifdef SIG_BLOCK
+  if (host == SIG_BLOCK) return 1;
+#endif
+#ifdef SIG_UNBLOCK
+  if (host == SIG_UNBLOCK) return 2;
+#endif
+#ifdef SIG_SETMASK
+  if (host == SIG_SETMASK) return 3;
+#endif
+  return fallback;
+}
+
+constexpr int signal_to_host(int darwin, int fallback) {
   if (darwin == 0) return 0;
 #ifdef SIGABRT
   if (darwin == 6) return SIGABRT;
@@ -2556,7 +2948,7 @@ inline int signal_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int signal_to_darwin(int host, int fallback) {
+constexpr int signal_to_darwin(int host, int fallback) {
   if (host == 0) return 0;
 #ifdef SIGABRT
   if (host == SIGABRT) return 6;
@@ -2657,7 +3049,7 @@ inline int signal_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int so_to_host(int darwin, int fallback) {
+constexpr int so_to_host(int darwin, int fallback) {
 #ifdef SO_DEBUG
   if (darwin == 1) return SO_DEBUG;
 #endif
@@ -2718,7 +3110,7 @@ inline int so_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int so_to_darwin(int host, int fallback) {
+constexpr int so_to_darwin(int host, int fallback) {
 #ifdef SO_DEBUG
   if (host == SO_DEBUG) return 1;
 #endif
@@ -2779,7 +3171,7 @@ inline int so_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int sock_to_host(int darwin, int fallback) {
+constexpr int sock_to_host(int darwin, int fallback) {
 #ifdef SOCK_STREAM
   if (darwin == 1) return SOCK_STREAM;
 #endif
@@ -2798,7 +3190,7 @@ inline int sock_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int sock_to_darwin(int host, int fallback) {
+constexpr int sock_to_darwin(int host, int fallback) {
 #ifdef SOCK_STREAM
   if (host == SOCK_STREAM) return 1;
 #endif
@@ -2817,7 +3209,29 @@ inline int sock_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int sysconf_to_host(int darwin, int fallback) {
+constexpr int ss_to_host(int darwin) {
+  int host = 0;
+#ifdef SS_ONSTACK
+  if (darwin & 1) host |= static_cast<int>(SS_ONSTACK);
+#endif
+#ifdef SS_DISABLE
+  if (darwin & 4) host |= static_cast<int>(SS_DISABLE);
+#endif
+  return host;
+}
+
+constexpr int ss_to_darwin(int host) {
+  int darwin = 0;
+#ifdef SS_ONSTACK
+  if ((host & static_cast<int>(SS_ONSTACK)) == static_cast<int>(SS_ONSTACK)) darwin |= 1;
+#endif
+#ifdef SS_DISABLE
+  if ((host & static_cast<int>(SS_DISABLE)) == static_cast<int>(SS_DISABLE)) darwin |= 4;
+#endif
+  return darwin;
+}
+
+constexpr int sysconf_to_host(int darwin, int fallback) {
 #ifdef _SC_2_CHAR_TERM
   if (darwin == 20) return _SC_2_CHAR_TERM;
 #endif
@@ -3205,7 +3619,7 @@ inline int sysconf_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int sysconf_to_darwin(int host, int fallback) {
+constexpr int sysconf_to_darwin(int host, int fallback) {
 #ifdef _SC_2_CHAR_TERM
   if (host == _SC_2_CHAR_TERM) return 20;
 #endif
@@ -3596,7 +4010,7 @@ inline int sysconf_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int tcp_to_host(int darwin, int fallback) {
+constexpr int tcp_to_host(int darwin, int fallback) {
 #ifdef TCP_NODELAY
   if (darwin == 1) return TCP_NODELAY;
 #endif
@@ -3621,7 +4035,7 @@ inline int tcp_to_host(int darwin, int fallback) {
   return fallback;
 }
 
-inline int tcp_to_darwin(int host, int fallback) {
+constexpr int tcp_to_darwin(int host, int fallback) {
 #ifdef TCP_NODELAY
   if (host == TCP_NODELAY) return 1;
 #endif
@@ -3646,76 +4060,96 @@ inline int tcp_to_darwin(int host, int fallback) {
   return fallback;
 }
 
-inline int wait_to_host(int darwin) {
+constexpr int trap_to_host(int darwin, int fallback) {
+#ifdef TRAP_BRKPT
+  if (darwin == 1) return TRAP_BRKPT;
+#endif
+#ifdef TRAP_TRACE
+  if (darwin == 2) return TRAP_TRACE;
+#endif
+  return fallback;
+}
+
+constexpr int trap_to_darwin(int host, int fallback) {
+#ifdef TRAP_BRKPT
+  if (host == TRAP_BRKPT) return 1;
+#endif
+#ifdef TRAP_TRACE
+  if (host == TRAP_TRACE) return 2;
+#endif
+  return fallback;
+}
+
+constexpr int wait_to_host(int darwin) {
   int host = 0;
 #ifdef WNOHANG
-  if (darwin & 1) host |= WNOHANG;
+  if (darwin & 1) host |= static_cast<int>(WNOHANG);
 #endif
 #ifdef WUNTRACED
-  if (darwin & 2) host |= WUNTRACED;
+  if (darwin & 2) host |= static_cast<int>(WUNTRACED);
 #endif
 #ifdef WCONTINUED
-  if (darwin & 16) host |= WCONTINUED;
+  if (darwin & 16) host |= static_cast<int>(WCONTINUED);
 #endif
 #ifdef WNOWAIT
-  if (darwin & 32) host |= WNOWAIT;
+  if (darwin & 32) host |= static_cast<int>(WNOWAIT);
 #endif
 #ifdef WEXITED
-  if (darwin & 4) host |= WEXITED;
+  if (darwin & 4) host |= static_cast<int>(WEXITED);
 #endif
 #ifdef WSTOPPED
-  if (darwin & 8) host |= WSTOPPED;
+  if (darwin & 8) host |= static_cast<int>(WSTOPPED);
 #endif
   return host;
 }
 
-inline int wait_to_darwin(int host) {
+constexpr int wait_to_darwin(int host) {
   int darwin = 0;
 #ifdef WNOHANG
-  if ((host & WNOHANG) == WNOHANG) darwin |= 1;
+  if ((host & static_cast<int>(WNOHANG)) == static_cast<int>(WNOHANG)) darwin |= 1;
 #endif
 #ifdef WUNTRACED
-  if ((host & WUNTRACED) == WUNTRACED) darwin |= 2;
+  if ((host & static_cast<int>(WUNTRACED)) == static_cast<int>(WUNTRACED)) darwin |= 2;
 #endif
 #ifdef WCONTINUED
-  if ((host & WCONTINUED) == WCONTINUED) darwin |= 16;
+  if ((host & static_cast<int>(WCONTINUED)) == static_cast<int>(WCONTINUED)) darwin |= 16;
 #endif
 #ifdef WNOWAIT
-  if ((host & WNOWAIT) == WNOWAIT) darwin |= 32;
+  if ((host & static_cast<int>(WNOWAIT)) == static_cast<int>(WNOWAIT)) darwin |= 32;
 #endif
 #ifdef WEXITED
-  if ((host & WEXITED) == WEXITED) darwin |= 4;
+  if ((host & static_cast<int>(WEXITED)) == static_cast<int>(WEXITED)) darwin |= 4;
 #endif
 #ifdef WSTOPPED
-  if ((host & WSTOPPED) == WSTOPPED) darwin |= 8;
+  if ((host & static_cast<int>(WSTOPPED)) == static_cast<int>(WSTOPPED)) darwin |= 8;
 #endif
   return darwin;
 }
 
-inline int xattr_to_host(int darwin) {
+constexpr int xattr_to_host(int darwin) {
   int host = 0;
 #ifdef XATTR_NOFOLLOW
-  if (darwin & 1) host |= XATTR_NOFOLLOW;
+  if (darwin & 1) host |= static_cast<int>(XATTR_NOFOLLOW);
 #endif
 #ifdef XATTR_CREATE
-  if (darwin & 2) host |= XATTR_CREATE;
+  if (darwin & 2) host |= static_cast<int>(XATTR_CREATE);
 #endif
 #ifdef XATTR_REPLACE
-  if (darwin & 4) host |= XATTR_REPLACE;
+  if (darwin & 4) host |= static_cast<int>(XATTR_REPLACE);
 #endif
   return host;
 }
 
-inline int xattr_to_darwin(int host) {
+constexpr int xattr_to_darwin(int host) {
   int darwin = 0;
 #ifdef XATTR_NOFOLLOW
-  if ((host & XATTR_NOFOLLOW) == XATTR_NOFOLLOW) darwin |= 1;
+  if ((host & static_cast<int>(XATTR_NOFOLLOW)) == static_cast<int>(XATTR_NOFOLLOW)) darwin |= 1;
 #endif
 #ifdef XATTR_CREATE
-  if ((host & XATTR_CREATE) == XATTR_CREATE) darwin |= 2;
+  if ((host & static_cast<int>(XATTR_CREATE)) == static_cast<int>(XATTR_CREATE)) darwin |= 2;
 #endif
 #ifdef XATTR_REPLACE
-  if ((host & XATTR_REPLACE) == XATTR_REPLACE) darwin |= 4;
+  if ((host & static_cast<int>(XATTR_REPLACE)) == static_cast<int>(XATTR_REPLACE)) darwin |= 4;
 #endif
   return darwin;
 }

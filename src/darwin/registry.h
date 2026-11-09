@@ -27,5 +27,6 @@ void register_memory(loader::HostLibrary& library);
 void register_resource(loader::HostLibrary& library);
 void register_stdio(loader::HostLibrary& library);
 void register_net(loader::HostLibrary& library);
+void register_signal(loader::HostLibrary& library);
 
 }

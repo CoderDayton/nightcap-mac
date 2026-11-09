@@ -18,11 +18,20 @@ add_library(nightcap_darwin STATIC
   stdio.cc
   net.cc
   registry.h
+  signal.cc
   stdlib.cc
   string.cc
   sync.cc
   thread.cc)
 add_library(Nightcap::Darwin ALIAS nightcap_darwin)
+
+# Darwin code switches stacks and jumps across frames with no shadow stack of
+# its own, so signal.cc never claims shadow-stack support. Linking it leaves
+# the binary unmarked, even when the distro's flags ask for -fcf-protection.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  # GCC adds -fcf-protection levels together; none resets them.
+  set_source_files_properties(signal.cc PROPERTIES COMPILE_OPTIONS "-fcf-protection=none;-fcf-protection=branch")
+endif()
 
 target_include_directories(nightcap_darwin PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_darwin

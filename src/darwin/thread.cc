@@ -312,7 +312,9 @@ int atfork(void (*prepare)(), void (*parent)(), void (*child)()) {
 
 }  // namespace
 
+// Async-signal-safe: the signal trampoline calls it on every delivery.
 void attach_thread() {
+  if (tsd[0] == reinterpret_cast<void*>(pthread_self())) return;
   tsd[0] = reinterpret_cast<void*>(pthread_self());
   tsd[1] = darwin_errno_location();
   if (syscall(SYS_arch_prctl, ARCH_SET_GS, &tsd[0]) != 0) {

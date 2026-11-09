@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 #include <netinet/in.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -167,6 +169,54 @@ TEST_F(LibSystem, SocketsUseDarwinLayouts) {
   EXPECT_EQ(probe<int (*)()>("_probe_nosigpipe_dup")(), 32);
   EXPECT_EQ(probe<int (*)()>("_probe_nosigpipe_prune")(), 0);
   if (!ipv6) GTEST_SKIP() << "no IPv6 loopback here";
+}
+
+TEST_F(LibSystem, SignalMasksUseDarwinNumbers) {
+  const auto mask = probe<unsigned (*)(int, unsigned)>("_probe_sigprocmask");
+  constexpr int kBlock = 1, kSetMask = 3;
+  constexpr unsigned kUsr2 = 1u << 30;  // Darwin's SIGUSR2 is 31.
+  sigset_t realtime, now;
+  sigemptyset(&realtime);
+  sigaddset(&realtime, SIGRTMIN + 3);
+  pthread_sigmask(SIG_BLOCK, &realtime, nullptr);
+
+  const unsigned old = mask(kBlock, kUsr2);
+  pthread_sigmask(SIG_BLOCK, nullptr, &now);
+  EXPECT_TRUE(sigismember(&now, SIGUSR2));
+  EXPECT_EQ(mask(kSetMask, old) & kUsr2, kUsr2);
+  pthread_sigmask(SIG_BLOCK, nullptr, &now);
+  EXPECT_FALSE(sigismember(&now, SIGUSR2));
+  EXPECT_TRUE(sigismember(&now, SIGRTMIN + 3)) << "SIG_SETMASK keeps signals Darwin can't name";
+  pthread_sigmask(SIG_UNBLOCK, &realtime, nullptr);
+}
+
+TEST_F(LibSystem, SignalHandlersGetDarwinContext) {
+  struct sigaction before{}, after{};
+  sigaction(SIGSEGV, nullptr, &before);
+  EXPECT_EQ(probe<int (*)()>("_probe_signal_delivery")(), 0);
+  EXPECT_EQ(probe<int (*)()>("_probe_segv_context")(), 7);
+  sigaction(SIGSEGV, nullptr, &after);
+  EXPECT_EQ(reinterpret_cast<void*>(after.sa_sigaction), reinterpret_cast<void*>(before.sa_sigaction))
+      << "restoring the reported SIG_DFL brings back the host's handler";
+}
+
+volatile sig_atomic_t host_usr2_seen;
+
+TEST_F(LibSystem, SignalsAreNotLostWhileActionsChange) {
+  struct sigaction host{}, before{};
+  host.sa_handler = [](int) { host_usr2_seen = host_usr2_seen + 1; };
+  sigaction(SIGUSR2, &host, &before);
+  host_usr2_seen = 0;
+  constexpr int kRaises = 20000;
+  const int darwin = probe<int (*)(int)>("_probe_signal_race")(kRaises);
+  sigaction(SIGUSR2, &before, nullptr);
+  ASSERT_GE(darwin, 0);
+  EXPECT_EQ(darwin + host_usr2_seen, kRaises) << darwin << " reached Darwin's handler";
+}
+
+TEST_F(LibSystem, JumpsAndContextsSwitchStacks) {
+  EXPECT_EQ(probe<int (*)()>("_probe_setjmp")(), 0);
+  EXPECT_EQ(probe<int (*)()>("_probe_fiber")(), 0);
 }
 
 TEST_F(LibSystem, StackGuardIsRandomized) {

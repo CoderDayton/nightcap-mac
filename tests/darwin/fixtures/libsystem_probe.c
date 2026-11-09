@@ -81,6 +81,32 @@ void freeaddrinfo(struct addrinfo*);
 int getnameinfo(const void*, unsigned, char*, unsigned, char*, unsigned, int);
 int getifaddrs(struct ifaddrs**);
 void freeifaddrs(struct ifaddrs*);
+// Darwin signal and context layouts.
+struct d_sigaction { void* handler; unsigned mask; int flags; };
+struct d_siginfo { int signo, err, code, pid; unsigned uid; int status; void* addr; void* value; long band;
+                   unsigned long pad[7]; };
+struct d_thread_state { unsigned long rax, rbx, rcx, rdx, rdi, rsi, rbp, rsp, r8, r9, r10, r11, r12, r13, r14, r15,
+                        rip, rflags, cs, fs, gs; };
+struct d_mcontext { unsigned short trapno, cpu; unsigned err; unsigned long faultvaddr; struct d_thread_state ss;
+                    unsigned char fs[524]; };
+struct d_ucontext { int onstack; unsigned sigmask; void* ss_sp; size_t ss_size; int ss_flags; struct d_ucontext* link;
+                    size_t mcsize; struct d_mcontext* mcontext; struct d_mcontext data; };
+typedef int jmp_buf[37];
+enum { D_SIGSEGV = 11, D_SIGUSR1 = 30, D_SIGUSR2 = 31, D_SIG_BLOCK = 1, D_SIG_SETMASK = 3, D_SA_SIGINFO = 0x40,
+       D_SI_USER = 0x10001, D_SEGV_MAPERR = 1 };
+#define D_BIT(sig) (1u << ((sig) - 1))
+int sigaction(int, const struct d_sigaction*, struct d_sigaction*);
+void (*signal(int, void (*)(int)))(int);
+int sigprocmask(int, const unsigned*, unsigned*);
+int pthread_sigmask(int, const unsigned*, unsigned*);
+int raise(int);
+__attribute__((returns_twice)) int setjmp(jmp_buf);
+__attribute__((noreturn)) void longjmp(jmp_buf, int);
+__attribute__((returns_twice)) int _setjmp(jmp_buf);
+__attribute__((noreturn)) void _longjmp(jmp_buf, int);
+__attribute__((returns_twice)) int getcontext(struct d_ucontext*);
+int setcontext(const struct d_ucontext*);
+void makecontext(struct d_ucontext*, void (*)(void), int, ...);
 extern unsigned long __stack_chk_guard;
 extern unsigned char _DefaultRuneLocale[];
 
@@ -299,6 +325,168 @@ int probe_loopback_interfaces(void) {
   }
   freeifaddrs(list);
   return found;
+}
+
+unsigned probe_sigprocmask(int how, unsigned set) {
+  unsigned old = 0;
+  return sigprocmask(how, &set, &old) == 0 ? old : 0xdeadu;
+}
+
+static volatile int usr1_seen;
+
+static void on_usr1(int sig, struct d_siginfo* info, struct d_ucontext* uc) {
+  int ok = sig == D_SIGUSR1 && info->signo == D_SIGUSR1 && info->code == D_SI_USER && uc->mcsize == 712 &&
+           uc->mcontext && uc->mcontext->ss.rsp != 0;
+  // uc_sigmask is the mask from before delivery.
+  usr1_seen = ok && (uc->sigmask & D_BIT(D_SIGUSR1)) == 0 ? 1 : 2;
+}
+
+int probe_signal_delivery(void) {
+  struct d_sigaction act = {(void*)on_usr1, D_BIT(D_SIGUSR2), D_SA_SIGINFO}, old, now;
+  if (sigaction(D_SIGUSR1, &act, &old) != 0) return 1;
+  if (old.handler != 0) return 2;
+  if (sigaction(D_SIGUSR1, 0, &now) != 0 || now.handler != (void*)on_usr1 || now.mask != D_BIT(D_SIGUSR2) ||
+      now.flags != D_SA_SIGINFO)
+    return 3;
+  raise(D_SIGUSR1);
+  if (sigaction(D_SIGUSR1, &old, 0) != 0) return 4;
+  if (usr1_seen != 1) return 10 + usr1_seen;
+  if (signal(D_SIGUSR1, (void (*)(int))1) != 0 || signal(D_SIGUSR1, 0) != (void (*)(int))1) return 5;
+  // SIG_IGN with SA_SIGINFO is still SIG_IGN.
+  struct d_sigaction ignore = {(void*)1, 0, D_SA_SIGINFO};
+  if (sigaction(D_SIGUSR1, &ignore, 0) != 0 || sigaction(D_SIGUSR1, 0, &now) != 0) return 6;
+  sigaction(D_SIGUSR1, &old, 0);
+  if (now.handler != (void*)1) return 7;
+  return 0;
+}
+
+int pthread_create(void**, const void*, void* (*)(void*), void*);
+int pthread_join(void*, void**);
+
+static volatile int race_seen;
+static volatile int race_stop;
+
+static void on_race(int sig) { race_seen += sig == D_SIGUSR2; }
+
+static void* toggle_race(void* unused) {
+  struct d_sigaction on = {(void*)on_race, 0, 0}, off = {0, 0, 0};
+  while (!race_stop) {
+    sigaction(D_SIGUSR2, &on, 0);
+    sigaction(D_SIGUSR2, &off, 0);
+  }
+  return unused;
+}
+
+// Raises SIGUSR2 n times while another thread swaps its action; returns how
+// many reached the Darwin handler.
+int probe_signal_race(int n) {
+  void* thread;
+  race_seen = 0;
+  race_stop = 0;
+  if (pthread_create(&thread, 0, toggle_race, 0) != 0) return -1;
+  for (int i = 0; i < n; ++i) raise(D_SIGUSR2);
+  race_stop = 1;
+  pthread_join(thread, 0);
+  return race_seen;
+}
+
+static jmp_buf segv_jump;
+static volatile int segv_ok;
+
+static void segv_recover(int value) { longjmp(segv_jump, value); }
+
+static void on_segv(int sig, struct d_siginfo* info, struct d_ucontext* uc) {
+  struct d_mcontext* mc = uc->mcontext;
+  segv_ok = sig == D_SIGSEGV && info->addr == (void*)16 && info->code == D_SEGV_MAPERR && mc->faultvaddr == 16;
+  // Resume in segv_recover(7), on a fresh frame below the red zone.
+  mc->ss.rdi = 7;
+  mc->ss.rsp = ((mc->ss.rsp - 256) & ~15ul) - 8;
+  mc->ss.rip = (unsigned long)segv_recover;
+}
+
+int probe_segv_context(void) {
+  struct d_sigaction act = {(void*)on_segv, 0, D_SA_SIGINFO}, old;
+  if (sigaction(D_SIGSEGV, &act, &old) != 0) return -1;
+  int value = setjmp(segv_jump);
+  if (value == 0) {
+    *(volatile int*)16 = 1;
+    return -2;
+  }
+  sigaction(D_SIGSEGV, &old, 0);
+  unsigned mask = 0;
+  sigprocmask(D_SIG_BLOCK, 0, &mask);
+  if (!segv_ok) return -3;
+  if (mask & D_BIT(D_SIGSEGV)) return -4;
+  return value;
+}
+
+int probe_setjmp(void) {
+  static jmp_buf jump;
+  unsigned usr2 = D_BIT(D_SIGUSR2), mask = 0;
+  int value = setjmp(jump);
+  if (value == 0) {
+    sigprocmask(D_SIG_BLOCK, &usr2, 0);
+    longjmp(jump, 0);
+  }
+  sigprocmask(D_SIG_BLOCK, 0, &mask);
+  if (value != 1 || (mask & usr2)) return 1;
+  // _setjmp leaves the mask alone.
+  value = _setjmp(jump);
+  if (value == 0) {
+    sigprocmask(D_SIG_BLOCK, &usr2, 0);
+    _longjmp(jump, 5);
+  }
+  sigprocmask(D_SIG_BLOCK, 0, &mask);
+  int still_blocked = (mask & usr2) != 0;
+  sigprocmask(2, &usr2, 0);
+  return value == 5 && still_blocked ? 0 : 2;
+}
+
+// The client's fibers: getcontext and makecontext, started with setcontext,
+// then switched with _setjmp and _longjmp.
+static struct d_ucontext fiber, back;
+static jmp_buf main_jump, fiber_jump;
+static volatile int trace;
+
+static void fiber_main(int a, int b) {
+  trace = a * 10 + b + (((unsigned long)__builtin_frame_address(0) & 15) ? 1000 : 0);
+  if (_setjmp(fiber_jump) == 0) _longjmp(main_jump, 1);
+  trace += 100;
+  _longjmp(main_jump, 2);
+}
+
+static void fiber_return(void) { trace += 1000; }
+
+int probe_fiber(void) {
+  static char stack[2][32768] __attribute__((aligned(16)));
+  if (getcontext(&fiber) != 0) return 1;
+  if (fiber.mcontext != &fiber.data || fiber.mcsize != 712) return 2;
+  fiber.ss_sp = stack[0];
+  fiber.ss_size = sizeof stack[0];
+  fiber.link = 0;
+  makecontext(&fiber, (void (*)(void))fiber_main, 2, 4, 2);
+  int step = _setjmp(main_jump);
+  if (step == 0) setcontext(&fiber);
+  if (step == 1) {
+    if (trace != 42) return 3;
+    step = _setjmp(main_jump);
+    if (step == 0) _longjmp(fiber_jump, 1);
+  }
+  if (step != 2 || trace != 142) return 4;
+  // A function that returns resumes uc_link.
+  volatile int resumed = 0;
+  getcontext(&back);
+  if (!resumed) {
+    resumed = 1;
+    getcontext(&fiber);
+    fiber.ss_sp = stack[1];
+    fiber.ss_size = sizeof stack[1];
+    fiber.link = &back;
+    makecontext(&fiber, fiber_return, 0);
+    setcontext(&fiber);
+    return 5;
+  }
+  return trace == 1142 ? 0 : 6;
 }
 
 int main(void) { return 0; }

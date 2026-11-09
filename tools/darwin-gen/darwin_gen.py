@@ -189,8 +189,10 @@ class Clang:
         return self.typedefs[key]
 
     def source(self, headers, body=""):
+        # A NAME=VALUE entry is a #define, for headers that need one first.
         path = self.work / f"probe{len(list(self.work.glob('probe*.c')))}.c"
-        path.write_text("".join(f"#include <{h}>\n" for h in headers) + body)
+        lines = [f"#define {h.replace('=', ' ', 1)}" if "=" in h else f"#include <{h}>" for h in headers]
+        path.write_text("".join(line + "\n" for line in lines) + body)
         return path
 
     def check(self, args):
@@ -367,6 +369,12 @@ class Structs:
         lines, asserts = [], [f"static_assert(sizeof({cxx_name}) == {size});",
                               f"static_assert(alignof({cxx_name}) == {align});"]
         fields = [n for n in node.get("inner", []) if n.get("kind") == "FieldDecl"]
+        if any(f.get("isBitfield") for f in fields):
+            # Bit-field records (x87 control words) are kept as opaque storage.
+            kind = "union" if node.get("tagUsed") == "union" else "struct"
+            self.order.append((cxx_name, f"{kind} alignas({align}) {cxx_name} {{\n  std::uint8_t bits[{size}];\n}};\n"
+                               + "\n".join(asserts) + "\n"))
+            return
         for field in fields:
             name = field.get("name")
             if not name or field.get("isBitfield"):
@@ -448,22 +456,24 @@ def emit_translate(groups, values, pins, host_headers):
                 if v not in seen:
                     seen.add(v)
                     forward.append((v, host))
-            lines.append(f"inline int {name}_to_host(int darwin, int fallback) {{")
+            lines.append(f"constexpr int {name}_to_host(int darwin, int fallback) {{")
             lines += [f"  if (darwin == {v}) return {v};" for v in keep]
             for v, host in forward:
                 lines += case(host, f"  if (darwin == {v}) return {host};")
             lines += ["  return fallback;", "}", ""]
-            lines.append(f"inline int {name}_to_darwin(int host, int fallback) {{")
+            lines.append(f"constexpr int {name}_to_darwin(int host, int fallback) {{")
             lines += [f"  if (host == {v}) return {v};" for v in keep]
             for n, v, host in entries:
                 lines += case(host, f"  if (host == {host}) return {v};")
             lines += ["  return fallback;", "}", ""]
         else:
             for direction, src, dst in (("to_host", "darwin", "host"), ("to_darwin", "host", "darwin")):
-                lines += [f"inline int {name}_{direction}(int {src}) {{", f"  int {dst} = 0;"]
+                lines += [f"constexpr int {name}_{direction}(int {src}) {{", f"  int {dst} = 0;"]
                 for n, v, host in entries:
-                    test = f"{src} & {v}" if direction == "to_host" else f"({src} & {host}) == {host}"
-                    out = host if direction == "to_host" else str(v)
+                    # Some host flags are unsigned (SA_RESETHAND is 0x80000000).
+                    bits = f"static_cast<int>({host})"
+                    test = f"{src} & {v}" if direction == "to_host" else f"({src} & {bits}) == {bits}"
+                    out = bits if direction == "to_host" else str(v)
                     lines += case(host, f"  if ({test}) {dst} |= {out};")
                 lines += [f"  return {dst};", "}", ""]
     lines += ["}  // namespace nightcap::darwin::generated", ""]

@@ -68,6 +68,19 @@ inline constexpr int DARWIN_AI_V4MAPPED_CFG = 0x200;
 inline constexpr int DARWIN_AT_FDCWD = -2;
 inline constexpr int DARWIN_AT_SYMLINK_NOFOLLOW = 32;
 
+inline constexpr int DARWIN_BUS_ADRALN = 1;
+inline constexpr int DARWIN_BUS_ADRERR = 2;
+inline constexpr int DARWIN_BUS_NOOP = 0;
+inline constexpr int DARWIN_BUS_OBJERR = 3;
+
+inline constexpr int DARWIN_CLD_CONTINUED = 6;
+inline constexpr int DARWIN_CLD_DUMPED = 3;
+inline constexpr int DARWIN_CLD_EXITED = 1;
+inline constexpr int DARWIN_CLD_KILLED = 2;
+inline constexpr int DARWIN_CLD_NOOP = 0;
+inline constexpr int DARWIN_CLD_STOPPED = 5;
+inline constexpr int DARWIN_CLD_TRAPPED = 4;
+
 inline constexpr int DARWIN_CLOCK_REALTIME = 0;
 inline constexpr int DARWIN_CLOCK_MONOTONIC = 6;
 inline constexpr int DARWIN_CLOCK_MONOTONIC_RAW = 4;
@@ -257,6 +270,16 @@ inline constexpr int DARWIN_F_RDLCK = 1;
 inline constexpr int DARWIN_F_UNLCK = 2;
 inline constexpr int DARWIN_F_WRLCK = 3;
 
+inline constexpr int DARWIN_FPE_FLTDIV = 1;
+inline constexpr int DARWIN_FPE_FLTINV = 5;
+inline constexpr int DARWIN_FPE_FLTOVF = 2;
+inline constexpr int DARWIN_FPE_FLTRES = 4;
+inline constexpr int DARWIN_FPE_FLTSUB = 6;
+inline constexpr int DARWIN_FPE_FLTUND = 3;
+inline constexpr int DARWIN_FPE_INTDIV = 7;
+inline constexpr int DARWIN_FPE_INTOVF = 8;
+inline constexpr int DARWIN_FPE_NOOP = 0;
+
 inline constexpr int DARWIN_IFF_UP = 1;
 inline constexpr int DARWIN_IFF_BROADCAST = 2;
 inline constexpr int DARWIN_IFF_DEBUG = 4;
@@ -268,6 +291,16 @@ inline constexpr int DARWIN_IFF_NOARP = 128;
 inline constexpr int DARWIN_IFF_PROMISC = 0x100;
 inline constexpr int DARWIN_IFF_ALLMULTI = 0x200;
 inline constexpr int DARWIN_IFF_MULTICAST = 0x8000;
+
+inline constexpr int DARWIN_ILL_BADSTK = 8;
+inline constexpr int DARWIN_ILL_COPROC = 7;
+inline constexpr int DARWIN_ILL_ILLADR = 5;
+inline constexpr int DARWIN_ILL_ILLOPC = 1;
+inline constexpr int DARWIN_ILL_ILLOPN = 4;
+inline constexpr int DARWIN_ILL_ILLTRP = 2;
+inline constexpr int DARWIN_ILL_NOOP = 0;
+inline constexpr int DARWIN_ILL_PRVOPC = 3;
+inline constexpr int DARWIN_ILL_PRVREG = 6;
 
 inline constexpr unsigned DARWIN_FIONBIO = 0x8004667eu;
 inline constexpr int DARWIN_FIONREAD = 0x4004667f;
@@ -418,6 +451,13 @@ inline constexpr int DARWIN_POLLERR = 8;
 inline constexpr int DARWIN_POLLHUP = 16;
 inline constexpr int DARWIN_POLLNVAL = 32;
 
+inline constexpr int DARWIN_POLL_ERR = 4;
+inline constexpr int DARWIN_POLL_HUP = 6;
+inline constexpr int DARWIN_POLL_IN = 1;
+inline constexpr int DARWIN_POLL_MSG = 3;
+inline constexpr int DARWIN_POLL_OUT = 2;
+inline constexpr int DARWIN_POLL_PRI = 5;
+
 inline constexpr int DARWIN_PRIO_PROCESS = 0;
 inline constexpr int DARWIN_PRIO_PGRP = 1;
 inline constexpr int DARWIN_PRIO_USER = 2;
@@ -435,6 +475,14 @@ inline constexpr int DARWIN_RLIMIT_MEMLOCK = 6;
 inline constexpr int DARWIN_RLIMIT_NPROC = 7;
 inline constexpr int DARWIN_RLIMIT_NOFILE = 8;
 
+inline constexpr int DARWIN_SA_ONSTACK = 1;
+inline constexpr int DARWIN_SA_RESTART = 2;
+inline constexpr int DARWIN_SA_RESETHAND = 4;
+inline constexpr int DARWIN_SA_NOCLDSTOP = 8;
+inline constexpr int DARWIN_SA_NODEFER = 16;
+inline constexpr int DARWIN_SA_NOCLDWAIT = 32;
+inline constexpr int DARWIN_SA_SIGINFO = 64;
+
 inline constexpr int DARWIN_SCM_RIGHTS = 1;
 
 inline constexpr int DARWIN_SEEK_SET = 0;
@@ -443,9 +491,23 @@ inline constexpr int DARWIN_SEEK_END = 2;
 inline constexpr int DARWIN_SEEK_HOLE = 3;
 inline constexpr int DARWIN_SEEK_DATA = 4;
 
+inline constexpr int DARWIN_SEGV_ACCERR = 2;
+inline constexpr int DARWIN_SEGV_MAPERR = 1;
+inline constexpr int DARWIN_SEGV_NOOP = 0;
+
 inline constexpr int DARWIN_SHUT_RD = 0;
 inline constexpr int DARWIN_SHUT_WR = 1;
 inline constexpr int DARWIN_SHUT_RDWR = 2;
+
+inline constexpr int DARWIN_SI_USER = 0x10001;
+inline constexpr int DARWIN_SI_QUEUE = 0x10002;
+inline constexpr int DARWIN_SI_TIMER = 0x10003;
+inline constexpr int DARWIN_SI_ASYNCIO = 0x10004;
+inline constexpr int DARWIN_SI_MESGQ = 0x10005;
+
+inline constexpr int DARWIN_SIG_BLOCK = 1;
+inline constexpr int DARWIN_SIG_UNBLOCK = 2;
+inline constexpr int DARWIN_SIG_SETMASK = 3;
 
 inline constexpr int DARWIN_SIGABRT = 6;
 inline constexpr int DARWIN_SIGALRM = 14;
@@ -480,6 +542,9 @@ inline constexpr int DARWIN_SIGWINCH = 28;
 inline constexpr int DARWIN_SIGXCPU = 24;
 inline constexpr int DARWIN_SIGXFSZ = 25;
 
+inline constexpr int DARWIN_NSIG = 32;
+inline constexpr int DARWIN__JBLEN = 37;
+
 inline constexpr int DARWIN_SO_DEBUG = 1;
 inline constexpr int DARWIN_SO_ACCEPTCONN = 2;
 inline constexpr int DARWIN_SO_REUSEADDR = 4;
@@ -505,6 +570,9 @@ inline constexpr int DARWIN_SOCK_DGRAM = 2;
 inline constexpr int DARWIN_SOCK_RAW = 3;
 inline constexpr int DARWIN_SOCK_RDM = 4;
 inline constexpr int DARWIN_SOCK_SEQPACKET = 5;
+
+inline constexpr int DARWIN_SS_ONSTACK = 1;
+inline constexpr int DARWIN_SS_DISABLE = 4;
 
 inline constexpr int DARWIN_MNT_RDONLY = 1;
 inline constexpr int DARWIN_MNT_NOEXEC = 4;
@@ -656,6 +724,9 @@ inline constexpr int DARWIN_TCP_KEEPINTVL = 0x101;
 inline constexpr int DARWIN_TCP_KEEPCNT = 0x102;
 inline constexpr int DARWIN_TCP_FASTOPEN = 0x105;
 inline constexpr int DARWIN_TCP_NOTSENT_LOWAT = 0x201;
+
+inline constexpr int DARWIN_TRAP_BRKPT = 1;
+inline constexpr int DARWIN_TRAP_TRACE = 2;
 
 inline constexpr int DARWIN_WNOHANG = 1;
 inline constexpr int DARWIN_WUNTRACED = 2;
@@ -991,5 +1062,269 @@ static_assert(alignof(pollfd) == 4);
 static_assert(offsetof(pollfd, fd) == 0);
 static_assert(offsetof(pollfd, events) == 4);
 static_assert(offsetof(pollfd, revents) == 6);
+
+union sigaction_u {
+  void* __sa_handler;
+  void* __sa_sigaction;
+};
+static_assert(sizeof(sigaction_u) == 8);
+static_assert(alignof(sigaction_u) == 8);
+
+struct sigaction {
+  sigaction_u __sigaction_u;
+  std::uint32_t sa_mask;
+  std::int32_t sa_flags;
+};
+static_assert(sizeof(sigaction) == 16);
+static_assert(alignof(sigaction) == 8);
+static_assert(offsetof(sigaction, __sigaction_u) == 0);
+static_assert(offsetof(sigaction, sa_mask) == 8);
+static_assert(offsetof(sigaction, sa_flags) == 12);
+
+union sigval {
+  std::int32_t sival_int;
+  void* sival_ptr;
+};
+static_assert(sizeof(sigval) == 8);
+static_assert(alignof(sigval) == 8);
+
+struct siginfo {
+  std::int32_t si_signo;
+  std::int32_t si_errno;
+  std::int32_t si_code;
+  std::int32_t si_pid_;
+  std::uint32_t si_uid_;
+  std::int32_t si_status_;
+  void* si_addr_;
+  sigval si_value_;
+  std::int64_t si_band_;
+  std::uint64_t __pad[7];
+};
+static_assert(sizeof(siginfo) == 104);
+static_assert(alignof(siginfo) == 8);
+static_assert(offsetof(siginfo, si_signo) == 0);
+static_assert(offsetof(siginfo, si_errno) == 4);
+static_assert(offsetof(siginfo, si_code) == 8);
+static_assert(offsetof(siginfo, si_pid_) == 12);
+static_assert(offsetof(siginfo, si_uid_) == 16);
+static_assert(offsetof(siginfo, si_status_) == 20);
+static_assert(offsetof(siginfo, si_addr_) == 24);
+static_assert(offsetof(siginfo, si_value_) == 32);
+static_assert(offsetof(siginfo, si_band_) == 40);
+static_assert(offsetof(siginfo, __pad) == 48);
+
+struct darwin_sigaltstack {
+  void* ss_sp;
+  std::uint64_t ss_size;
+  std::int32_t ss_flags;
+};
+static_assert(sizeof(darwin_sigaltstack) == 24);
+static_assert(alignof(darwin_sigaltstack) == 8);
+static_assert(offsetof(darwin_sigaltstack, ss_sp) == 0);
+static_assert(offsetof(darwin_sigaltstack, ss_size) == 8);
+static_assert(offsetof(darwin_sigaltstack, ss_flags) == 16);
+
+struct darwin_x86_exception_state64 {
+  std::uint16_t __trapno;
+  std::uint16_t __cpu;
+  std::uint32_t __err;
+  std::uint64_t __faultvaddr;
+};
+static_assert(sizeof(darwin_x86_exception_state64) == 16);
+static_assert(alignof(darwin_x86_exception_state64) == 8);
+static_assert(offsetof(darwin_x86_exception_state64, __trapno) == 0);
+static_assert(offsetof(darwin_x86_exception_state64, __cpu) == 2);
+static_assert(offsetof(darwin_x86_exception_state64, __err) == 4);
+static_assert(offsetof(darwin_x86_exception_state64, __faultvaddr) == 8);
+
+struct darwin_x86_thread_state64 {
+  std::uint64_t __rax;
+  std::uint64_t __rbx;
+  std::uint64_t __rcx;
+  std::uint64_t __rdx;
+  std::uint64_t __rdi;
+  std::uint64_t __rsi;
+  std::uint64_t __rbp;
+  std::uint64_t __rsp;
+  std::uint64_t __r8;
+  std::uint64_t __r9;
+  std::uint64_t __r10;
+  std::uint64_t __r11;
+  std::uint64_t __r12;
+  std::uint64_t __r13;
+  std::uint64_t __r14;
+  std::uint64_t __r15;
+  std::uint64_t __rip;
+  std::uint64_t __rflags;
+  std::uint64_t __cs;
+  std::uint64_t __fs;
+  std::uint64_t __gs;
+};
+static_assert(sizeof(darwin_x86_thread_state64) == 168);
+static_assert(alignof(darwin_x86_thread_state64) == 8);
+static_assert(offsetof(darwin_x86_thread_state64, __rax) == 0);
+static_assert(offsetof(darwin_x86_thread_state64, __rbx) == 8);
+static_assert(offsetof(darwin_x86_thread_state64, __rcx) == 16);
+static_assert(offsetof(darwin_x86_thread_state64, __rdx) == 24);
+static_assert(offsetof(darwin_x86_thread_state64, __rdi) == 32);
+static_assert(offsetof(darwin_x86_thread_state64, __rsi) == 40);
+static_assert(offsetof(darwin_x86_thread_state64, __rbp) == 48);
+static_assert(offsetof(darwin_x86_thread_state64, __rsp) == 56);
+static_assert(offsetof(darwin_x86_thread_state64, __r8) == 64);
+static_assert(offsetof(darwin_x86_thread_state64, __r9) == 72);
+static_assert(offsetof(darwin_x86_thread_state64, __r10) == 80);
+static_assert(offsetof(darwin_x86_thread_state64, __r11) == 88);
+static_assert(offsetof(darwin_x86_thread_state64, __r12) == 96);
+static_assert(offsetof(darwin_x86_thread_state64, __r13) == 104);
+static_assert(offsetof(darwin_x86_thread_state64, __r14) == 112);
+static_assert(offsetof(darwin_x86_thread_state64, __r15) == 120);
+static_assert(offsetof(darwin_x86_thread_state64, __rip) == 128);
+static_assert(offsetof(darwin_x86_thread_state64, __rflags) == 136);
+static_assert(offsetof(darwin_x86_thread_state64, __cs) == 144);
+static_assert(offsetof(darwin_x86_thread_state64, __fs) == 152);
+static_assert(offsetof(darwin_x86_thread_state64, __gs) == 160);
+
+struct alignas(2) darwin_fp_control {
+  std::uint8_t bits[2];
+};
+static_assert(sizeof(darwin_fp_control) == 2);
+static_assert(alignof(darwin_fp_control) == 2);
+
+struct alignas(2) darwin_fp_status {
+  std::uint8_t bits[2];
+};
+static_assert(sizeof(darwin_fp_status) == 2);
+static_assert(alignof(darwin_fp_status) == 2);
+
+struct darwin_mmst_reg {
+  char __mmst_reg[10];
+  char __mmst_rsrv[6];
+};
+static_assert(sizeof(darwin_mmst_reg) == 16);
+static_assert(alignof(darwin_mmst_reg) == 1);
+static_assert(offsetof(darwin_mmst_reg, __mmst_reg) == 0);
+static_assert(offsetof(darwin_mmst_reg, __mmst_rsrv) == 10);
+
+struct darwin_xmm_reg {
+  char __xmm_reg[16];
+};
+static_assert(sizeof(darwin_xmm_reg) == 16);
+static_assert(alignof(darwin_xmm_reg) == 1);
+static_assert(offsetof(darwin_xmm_reg, __xmm_reg) == 0);
+
+struct darwin_x86_float_state64 {
+  std::int32_t __fpu_reserved[2];
+  darwin_fp_control __fpu_fcw;
+  darwin_fp_status __fpu_fsw;
+  std::uint8_t __fpu_ftw;
+  std::uint8_t __fpu_rsrv1;
+  std::uint16_t __fpu_fop;
+  std::uint32_t __fpu_ip;
+  std::uint16_t __fpu_cs;
+  std::uint16_t __fpu_rsrv2;
+  std::uint32_t __fpu_dp;
+  std::uint16_t __fpu_ds;
+  std::uint16_t __fpu_rsrv3;
+  std::uint32_t __fpu_mxcsr;
+  std::uint32_t __fpu_mxcsrmask;
+  darwin_mmst_reg __fpu_stmm0;
+  darwin_mmst_reg __fpu_stmm1;
+  darwin_mmst_reg __fpu_stmm2;
+  darwin_mmst_reg __fpu_stmm3;
+  darwin_mmst_reg __fpu_stmm4;
+  darwin_mmst_reg __fpu_stmm5;
+  darwin_mmst_reg __fpu_stmm6;
+  darwin_mmst_reg __fpu_stmm7;
+  darwin_xmm_reg __fpu_xmm0;
+  darwin_xmm_reg __fpu_xmm1;
+  darwin_xmm_reg __fpu_xmm2;
+  darwin_xmm_reg __fpu_xmm3;
+  darwin_xmm_reg __fpu_xmm4;
+  darwin_xmm_reg __fpu_xmm5;
+  darwin_xmm_reg __fpu_xmm6;
+  darwin_xmm_reg __fpu_xmm7;
+  darwin_xmm_reg __fpu_xmm8;
+  darwin_xmm_reg __fpu_xmm9;
+  darwin_xmm_reg __fpu_xmm10;
+  darwin_xmm_reg __fpu_xmm11;
+  darwin_xmm_reg __fpu_xmm12;
+  darwin_xmm_reg __fpu_xmm13;
+  darwin_xmm_reg __fpu_xmm14;
+  darwin_xmm_reg __fpu_xmm15;
+  char __fpu_rsrv4[96];
+  std::int32_t __fpu_reserved1;
+};
+static_assert(sizeof(darwin_x86_float_state64) == 524);
+static_assert(alignof(darwin_x86_float_state64) == 4);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_reserved) == 0);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_fcw) == 8);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_fsw) == 10);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_ftw) == 12);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_rsrv1) == 13);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_fop) == 14);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_ip) == 16);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_cs) == 20);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_rsrv2) == 22);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_dp) == 24);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_ds) == 28);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_rsrv3) == 30);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_mxcsr) == 32);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_mxcsrmask) == 36);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_stmm0) == 40);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_stmm1) == 56);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_stmm2) == 72);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_stmm3) == 88);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_stmm4) == 104);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_stmm5) == 120);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_stmm6) == 136);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_stmm7) == 152);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm0) == 168);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm1) == 184);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm2) == 200);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm3) == 216);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm4) == 232);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm5) == 248);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm6) == 264);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm7) == 280);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm8) == 296);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm9) == 312);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm10) == 328);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm11) == 344);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm12) == 360);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm13) == 376);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm14) == 392);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_xmm15) == 408);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_rsrv4) == 424);
+static_assert(offsetof(darwin_x86_float_state64, __fpu_reserved1) == 520);
+
+struct darwin_mcontext64 {
+  darwin_x86_exception_state64 __es;
+  darwin_x86_thread_state64 __ss;
+  darwin_x86_float_state64 __fs;
+};
+static_assert(sizeof(darwin_mcontext64) == 712);
+static_assert(alignof(darwin_mcontext64) == 8);
+static_assert(offsetof(darwin_mcontext64, __es) == 0);
+static_assert(offsetof(darwin_mcontext64, __ss) == 16);
+static_assert(offsetof(darwin_mcontext64, __fs) == 184);
+
+struct ucontext {
+  std::int32_t uc_onstack;
+  std::uint32_t uc_sigmask;
+  darwin_sigaltstack uc_stack;
+  void* uc_link;
+  std::uint64_t uc_mcsize;
+  void* uc_mcontext;
+  darwin_mcontext64 __mcontext_data;
+};
+static_assert(sizeof(ucontext) == 768);
+static_assert(alignof(ucontext) == 8);
+static_assert(offsetof(ucontext, uc_onstack) == 0);
+static_assert(offsetof(ucontext, uc_sigmask) == 4);
+static_assert(offsetof(ucontext, uc_stack) == 8);
+static_assert(offsetof(ucontext, uc_link) == 32);
+static_assert(offsetof(ucontext, uc_mcsize) == 40);
+static_assert(offsetof(ucontext, uc_mcontext) == 48);
+static_assert(offsetof(ucontext, __mcontext_data) == 56);
 
 }  // namespace nightcap::darwin::abi

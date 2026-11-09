@@ -40,6 +40,25 @@ in its place.
   translated. `SO_NOSIGPIPE` is kept per socket, by its `SO_COOKIE`, so
   duplicates share it. Sends, `write` and `writev` to such a socket use
   `MSG_NOSIGNAL`, at one extra `getsockopt` per call while any socket has it.
+- **Signals.** Signal numbers and the 32-bit `sigset_t` are translated;
+  `SIG_SETMASK` leaves signals Darwin can't name as they were. A Darwin
+  handler runs behind a host trampoline that builds Darwin's `siginfo` and
+  `ucontext` (with an `mcontext64`) and copies register, FPU and mask changes
+  back, as Darwin's `sigreturn` does. The trampoline attaches the thread
+  first, since a signal can land on a host thread. A host handler that
+  Darwin code replaces reads as `SIG_DFL`, and setting `SIG_DFL` puts it
+  back. `signal` has BSD semantics (`SA_RESTART`, handler stays).
+- **Jumps and contexts.** `setjmp`/`longjmp` (which save the mask),
+  `_setjmp`/`_longjmp`, and `getcontext`/`makecontext`/`setcontext` are
+  assembly over Darwin's `jmp_buf` and 768-byte `_XOPEN_SOURCE` `ucontext_t`.
+  The client's fibers start with `setcontext` and then switch with
+  `_setjmp`/`_longjmp`. `setcontext` restores every general register except
+  `r11`, plus the FPU control words, and jumps without touching the target
+  stack. Like Darwin's, it is for contexts made at a call boundary, so it
+  skips vector registers and `rflags`; a context a signal handler received is
+  resumed by returning from the handler, not by `setcontext`. None of this
+  keeps a CET shadow stack, so `signal.cc` is built without the shadow-stack
+  marking and binaries that link it never turn shadow stacks on.
 - **Files.** `stat`, `statfs` and `dirent` use the `$INODE64` layouts.
   `open`, `fcntl`, `poll`, `lseek`, `pathconf`, `mmap` and `msync` translate
   their flags and commands. Paths have a 1,024-byte limit. xattr names get a
@@ -68,6 +87,10 @@ group's mapper. An unmapped parameter whose name looks like a constant
 (`flags`, `sig`, `which`) is refused. `deny` lists functions that match in ABI
 but not in meaning, such as `dlopen`.
 
+A `NAME=VALUE` entry in a header list is a `#define` (`<ucontext.h>` needs
+`_XOPEN_SOURCE`). Records with bit-fields become opaque storage of the same
+size and alignment.
+
 The headers are never committed; only the numbers and layouts taken from them
 are.
 
@@ -86,11 +109,10 @@ stale. It is skipped without clang or the fetched headers.
 against it binds two-level to libSystem, as the client does, and can only
 import symbols that Nightcap provides.
 
-Coverage: 402 of the client's 583 libSystem imports; `coverage.txt` lists the
+Coverage: 413 of the client's 583 libSystem imports; `coverage.txt` lists the
 rest by reason. Check it against the client with `nightcap-loader-probe --list`.
 What remains is Darwin-only (mach, dispatch, Blocks, os_log, malloc zones,
-`dl*`) or has a different layout on Darwin (`sigset_t`,
-`sigaction`, `jmp_buf`, `termios`, `posix_spawn` objects).
+`dl*`) or has a different layout on Darwin (`termios`, `posix_spawn` objects).
 
 
 `generate` refuses to drop a forwarder that `coverage.txt` already lists, for
