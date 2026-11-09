@@ -63,6 +63,30 @@ in its place.
   `open`, `fcntl`, `poll`, `lseek`, `pathconf`, `mmap` and `msync` translate
   their flags and commands. Paths have a 1,024-byte limit. xattr names get a
   `user.` prefix.
+- **System information.** `sysctl` and `sysctlbyname` answer the names the
+  client reads (`hw.*`, `hw.optional.*`, `machdep.cpu.*`, `kern.*`) from
+  CPUID, sysfs and `sysconf`; everything is read-only. `kern.proc` and
+  `kern.procargs2` come from `/proc`, and `p_flag` never has `P_TRACED`; the
+  process's own entries name the Mach-O executable, not the host loader.
+  Route dumps (`NET_RT_DUMP`, `NET_RT_FLAGS`) come from `/proc/net/route`
+  and `/proc/net/ipv6_route`, with a link address as the gateway of a route
+  that has none.
+  Unknown names, `sysctl.proc_translated` and Arm features give `ENOENT`, as
+  on an Intel Mac. Short buffers follow xnu: `ENOMEM` with nothing copied,
+  except process and route tables, which get the whole records that fit.
+  `proc_pidinfo` supports `PROC_PIDLISTFDS`. `src/darwin/identity.h` names
+  the macOS release (14.6.1, 23G93, with that build's kernel version) and
+  model (`MacBookPro16,1`) reported here and by `uname`. `getrusage`
+  reports `ru_maxrss` in bytes. `mach_absolute_time` counts nanoseconds of
+  `CLOCK_MONOTONIC_RAW` (timebase 1/1). `uuid_generate` makes random UUIDs.
+  `gethostuuid` gives the host's machine-id hashed with Nightcap's
+  application ID (HMAC-SHA256, as machine-id(5) asks), made a version 4
+  UUID; IOKit's `IOPlatformUUID` must use `identity::host_uuid()` too.
+  Without a machine-id it fails with `EWOULDBLOCK`.
+- **dyld.** The host calls `set_loaded_images(linker.images())` after
+  loading. `_dyld_image_count` and `_dyld_get_image_name` list the Mach-O
+  images, main executable first; `_NSGetExecutablePath` gives its path, or
+  the size it needs when the buffer is short.
 
 ## Generator (`tools/darwin-gen`)
 
@@ -88,8 +112,9 @@ group's mapper. An unmapped parameter whose name looks like a constant
 but not in meaning, such as `dlopen`.
 
 A `NAME=VALUE` entry in a header list is a `#define` (`<ucontext.h>` needs
-`_XOPEN_SOURCE`). Records with bit-fields become opaque storage of the same
-size and alignment.
+`_XOPEN_SOURCE`). Records with bit-fields, and members of an unnamed record
+type (`extern_proc`'s `p_un`), become opaque storage of the same size and
+alignment.
 
 The headers are never committed; only the numbers and layouts taken from them
 are.
@@ -109,11 +134,11 @@ stale. It is skipped without clang or the fetched headers.
 against it binds two-level to libSystem, as the client does, and can only
 import symbols that Nightcap provides.
 
-Coverage: 413 of the client's 583 libSystem imports; `coverage.txt` lists the
+Coverage: 430 of the client's 583 libSystem imports; `coverage.txt` lists the
 rest by reason. Check it against the client with `nightcap-loader-probe --list`.
 What remains is Darwin-only (mach, dispatch, Blocks, os_log, malloc zones,
-`dl*`) or has a different layout on Darwin (`termios`, `posix_spawn` objects).
-
+`dl*`) or has a different layout on Darwin (`termios`, `posix_spawn` objects,
+named semaphores).
 
 `generate` refuses to drop a forwarder that `coverage.txt` already lists, for
 example on a host whose glibc lacks `strlcpy`; `--accept-loss` overrides that.

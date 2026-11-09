@@ -3,6 +3,7 @@
 
 add_library(nightcap_darwin STATIC
   ctype.cc
+  dyld.cc
   errno.cc
   errno.h
   file.cc
@@ -11,6 +12,9 @@ add_library(nightcap_darwin STATIC
   generated/forward.h
   generated/functions.cc
   generated/translate.h
+  identity.cc
+  identity.h
+  images.h
   libsystem.cc
   math.cc
   memory.cc
@@ -22,6 +26,8 @@ add_library(nightcap_darwin STATIC
   stdlib.cc
   string.cc
   sync.cc
+  sysctl.cc
+  system.cc
   thread.cc)
 add_library(Nightcap::Darwin ALIAS nightcap_darwin)
 

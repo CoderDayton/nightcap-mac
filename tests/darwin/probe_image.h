@@ -24,6 +24,7 @@ inline loader::Linker* load_probe(const char* name) {
   const Result<void> loaded = linker->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / name);
   EXPECT_TRUE(loaded) << loaded.error().message;
   if (!loaded) return nullptr;
+  set_loaded_images(linker->images());
   char* argv[] = {const_cast<char*>(name), nullptr};
   char* envp[] = {nullptr};
   const Result<void> initialized = linker->run_initializers(1, argv, envp);

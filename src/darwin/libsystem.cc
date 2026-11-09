@@ -26,6 +26,9 @@ loader::HostLibrary make_libsystem() {
   register_stdio(library);
   register_net(library);
   register_signal(library);
+  register_sysctl(library);
+  register_system(library);
+  register_dyld(library);
   return library;
 }
 

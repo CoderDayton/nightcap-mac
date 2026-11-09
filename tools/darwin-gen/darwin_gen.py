@@ -380,9 +380,16 @@ class Structs:
             if not name or field.get("isBitfield"):
                 fail(f"{canonical}: anonymous or bit-field member")
             t = field["type"].get("desugaredQualType", field["type"]["qualType"])
-            base, dims = self.cxx_type(headers, t, f"{canonical}.{name}")
             member = name + "_" if name in self.host_macros else name
-            lines.append(f"  {base} {member}{dims};")
+            if re.match(r"(struct|union) \((unnamed|anonymous) ", t):
+                # A member of an unnamed record type (extern_proc's p_un) is kept as opaque storage.
+                access = f"((({canonical}*)0)->{name})"
+                sizes = evaluate(self.clang, headers, [f"sizeof{access}", f"_Alignof(__typeof__{access})"])
+                lines.append(f"  alignas({sizes[f'_Alignof(__typeof__{access})']}) std::uint8_t "
+                             f"{member}[{sizes[f'sizeof{access}']}];")
+            else:
+                base, dims = self.cxx_type(headers, t, f"{canonical}.{name}")
+                lines.append(f"  {base} {member}{dims};")
             self.members.setdefault(cxx_name, []).append(member)
             if node.get("tagUsed") != "union":
                 asserts.append(f"static_assert(offsetof({cxx_name}, {member}) == {offsets[name]});")

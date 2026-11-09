@@ -402,6 +402,96 @@ name = "poll_code"
 headers = ["signal.h"]
 match = "^POLL_"
 
+# sysctl MIB numbers; the names in sysctlbyname have none.
+[[enum]]
+name = "ctl"
+headers = ["sys/sysctl.h"]
+names = ["CTL_KERN", "CTL_VM", "CTL_NET", "CTL_HW", "CTL_MACHDEP", "CTL_MAXNAME"]
+translate = false
+
+[[enum]]
+name = "kern"
+headers = ["sys/sysctl.h"]
+names = ["KERN_OSTYPE", "KERN_OSRELEASE", "KERN_VERSION", "KERN_ARGMAX", "KERN_HOSTNAME", "KERN_PROC",
+         "KERN_BOOTTIME", "KERN_PROCARGS2", "KERN_OSVERSION", "KERN_PROC_ALL", "KERN_PROC_PID"]
+translate = false
+
+[[enum]]
+name = "hw"
+headers = ["sys/sysctl.h"]
+names = ["HW_MACHINE", "HW_MODEL", "HW_NCPU", "HW_BYTEORDER", "HW_PHYSMEM", "HW_USERMEM", "HW_PAGESIZE",
+         "HW_CPU_FREQ", "HW_MEMSIZE", "HW_AVAILCPU"]
+translate = false
+
+[[enum]]
+name = "proc"
+headers = ["sys/proc.h", "libproc.h"]
+names = ["SIDL", "SRUN", "SSLEEP", "SSTOP", "SZOMB", "PROC_PIDLISTFDS", "PROX_FDTYPE_VNODE", "PROX_FDTYPE_SOCKET", "PROX_FDTYPE_KQUEUE",
+         "PROX_FDTYPE_PIPE", "MAXCOMLEN"]
+translate = false
+
+[[enum]]
+name = "cpu"
+headers = ["mach/machine.h"]
+names = ["CPU_TYPE_X86_64", "CPU_SUBTYPE_X86_64_ALL", "CPU_SUBTYPE_X86_64_H", "CPUFAMILY_INTEL_PENRYN",
+         "CPUFAMILY_INTEL_SANDYBRIDGE", "CPUFAMILY_INTEL_IVYBRIDGE", "CPUFAMILY_INTEL_HASWELL",
+         "CPUFAMILY_INTEL_BROADWELL", "CPUFAMILY_INTEL_SKYLAKE", "CPUFAMILY_INTEL_KABYLAKE",
+         "CPUFAMILY_INTEL_ICELAKE", "CPUFAMILY_INTEL_COMETLAKE"]
+translate = false
+
+# Routing-table dumps through sysctl(CTL_NET, PF_ROUTE, ...).
+[[enum]]
+name = "route"
+headers = ["sys/types.h", "sys/socket.h", "net/route.h"]
+names = ["PF_ROUTE", "NET_RT_DUMP", "NET_RT_FLAGS", "RTM_VERSION", "RTM_GET", "RTA_DST", "RTA_GATEWAY",
+         "RTA_NETMASK", "RTF_UP", "RTF_GATEWAY", "RTF_HOST", "RTF_STATIC"]
+translate = false
+
+[[struct]]
+name = "rt_msghdr"
+type = "struct rt_msghdr"
+headers = ["sys/types.h", "sys/socket.h", "net/route.h"]
+
+[[struct]]
+name = "sockaddr_in"
+type = "struct sockaddr_in"
+headers = ["sys/types.h", "sys/socket.h", "netinet/in.h"]
+
+[[struct]]
+name = "sockaddr_in6"
+type = "struct sockaddr_in6"
+headers = ["sys/types.h", "sys/socket.h", "netinet/in.h"]
+
+[[struct]]
+name = "sockaddr_dl"
+type = "struct sockaddr_dl"
+headers = ["sys/types.h", "sys/socket.h", "net/if_dl.h"]
+
+[[struct]]
+name = "kinfo_proc"
+type = "struct kinfo_proc"
+headers = ["sys/sysctl.h"]
+
+[[struct]]
+name = "proc_fdinfo"
+type = "struct proc_fdinfo"
+headers = ["libproc.h"]
+
+[[struct]]
+name = "utsname"
+type = "struct utsname"
+headers = ["sys/utsname.h"]
+
+[[struct]]
+name = "passwd"
+type = "struct passwd"
+headers = ["pwd.h"]
+
+[[struct]]
+name = "rusage"
+type = "struct rusage"
+headers = ["sys/resource.h"]
+
 [[enum]]
 name = "locale"
 headers = ["locale.h"]

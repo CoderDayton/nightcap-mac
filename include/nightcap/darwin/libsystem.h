@@ -3,9 +3,11 @@
 
 #pragma once
 
+#include <span>
 #include <string_view>
 
 #include "nightcap/loader/host_library.h"
+#include "nightcap/loader/linker.h"
 
 namespace nightcap::darwin {
 
@@ -20,5 +22,11 @@ loader::HostLibrary make_libsystem();
 // TSD block whose slot 0 is pthread_self(). Call it on every thread before
 // it runs Mach-O code; threads from Darwin pthread_create attach themselves.
 void attach_thread();
+
+// Tells libSystem which images are loaded, main executable first, for
+// _NSGetExecutablePath, _dyld_image_count and the process's own sysctl
+// entries. Call it with Linker::images() after load_executable, before
+// Mach-O code runs.
+void set_loaded_images(std::span<const loader::ImageInfo> images);
 
 }
