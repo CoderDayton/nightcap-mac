@@ -29,6 +29,8 @@ loader::HostLibrary make_libsystem() {
   register_sysctl(library);
   register_system(library);
   register_dyld(library);
+  register_mach(library);
+  register_mach_info(library);
   return library;
 }
 

@@ -29,6 +29,7 @@ target_include_directories(loader_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 add_executable(darwin_test
   darwin/file_test.cc
   darwin/libsystem_test.cc
+  darwin/mach_test.cc
   darwin/pthread_test.cc
   darwin/system_test.cc)
 target_link_libraries(darwin_test PRIVATE
@@ -84,9 +85,13 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     SOURCES darwin/fixtures/system_probe.c
     LINK "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/system_probe")
+  nightcap_macho_fixture(darwin_fixture_mach_probe
+    SOURCES darwin/fixtures/mach_probe.c
+    LINK "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/mach_probe")
   add_dependencies(darwin_test
     darwin_fixture_libsystem_probe darwin_fixture_pthread_probe darwin_fixture_file_probe
-    darwin_fixture_system_probe)
+    darwin_fixture_system_probe darwin_fixture_mach_probe)
   target_compile_definitions(darwin_test PRIVATE
     NIGHTCAP_DARWIN_FIXTURE_DIR="${fixture_dir}")
   target_compile_definitions(macho_test PRIVATE

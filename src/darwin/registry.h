@@ -31,5 +31,7 @@ void register_signal(loader::HostLibrary& library);
 void register_sysctl(loader::HostLibrary& library);
 void register_system(loader::HostLibrary& library);
 void register_dyld(loader::HostLibrary& library);
+void register_mach(loader::HostLibrary& library);
+void register_mach_info(loader::HostLibrary& library);
 
 }

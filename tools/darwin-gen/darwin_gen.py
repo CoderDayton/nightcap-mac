@@ -394,8 +394,11 @@ class Structs:
             if node.get("tagUsed") != "union":
                 asserts.append(f"static_assert(offsetof({cxx_name}, {member}) == {offsets[name]});")
         kind = "union" if node.get("tagUsed") == "union" else "struct"
-        self.order.append((cxx_name, f"{kind} {cxx_name} {{\n" + "\n".join(lines) + "\n};\n"
-                           + "\n".join(asserts) + "\n"))
+        body = f"{kind} {cxx_name} {{\n" + "\n".join(lines) + "\n};\n"
+        # #pragma pack and __attribute__((packed)) records (mach's task and host info) keep their alignment.
+        if any(n.get("kind") in ("MaxFieldAlignmentAttr", "PackedAttr") for n in node.get("inner", [])):
+            body = f"#pragma pack(push, {align})\n{body}#pragma pack(pop)\n"
+        self.order.append((cxx_name, body + "\n".join(asserts) + "\n"))
 
 
 def parse_layout(text, canonical):

@@ -16,6 +16,9 @@ add_library(nightcap_darwin STATIC
   identity.h
   images.h
   libsystem.cc
+  mach.cc
+  mach.h
+  mach_info.cc
   math.cc
   memory.cc
   resource.cc

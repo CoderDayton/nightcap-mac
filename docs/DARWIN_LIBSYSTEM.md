@@ -87,6 +87,22 @@ in its place.
   loading. `_dyld_image_count` and `_dyld_get_image_name` list the Mach-O
   images, main executable first; `_NSGetExecutablePath` gives its path, or
   the size it needs when the buffer is short.
+- **Mach.** Port names cover the task, host, clocks, threads and
+  semaphores; rights aren't counted, so `mach_port_deallocate` on a known
+  name only succeeds, and names are never reused. A thread's name dies with
+  the thread. `task_info` (`TASK_BASIC_INFO_64`, `MACH_TASK_BASIC_INFO`,
+  `TASK_THREAD_TIMES_INFO`, `TASK_VM_INFO`), `thread_info` (basic and
+  identifier), `host_statistics(64)` (`HOST_VM_INFO`, `HOST_VM_INFO64`,
+  `HOST_CPU_LOAD_INFO`) and `host_processor_info` read `/proc` and
+  `getrusage`. A flavor that grew fills the largest revision the caller's
+  count allows, as xnu does. `phys_footprint` is anonymous and shared memory,
+  resident or swapped. Basic-info times are those of exited threads on Darwin;
+  here they are 0 and `TASK_THREAD_TIMES_INFO` holds all of it.
+  `semaphore_*` hand a signal straight to a waiter, `signal_all` wakes only
+  current waiters, and destroying one ends its waits with `KERN_TERMINATED`.
+  `vm_allocate` maps zeroed pages (`VM_FLAGS_FIXED` never replaces a
+  mapping). Message passing, port rights and bootstrap (the crash reporter's
+  calls) are not here yet.
 
 ## Generator (`tools/darwin-gen`)
 
@@ -114,7 +130,8 @@ but not in meaning, such as `dlopen`.
 A `NAME=VALUE` entry in a header list is a `#define` (`<ucontext.h>` needs
 `_XOPEN_SOURCE`). Records with bit-fields, and members of an unnamed record
 type (`extern_proc`'s `p_un`), become opaque storage of the same size and
-alignment.
+alignment. Packed records (`#pragma pack(4)` in the mach info headers) are
+emitted under the same packing.
 
 The headers are never committed; only the numbers and layouts taken from them
 are.
@@ -134,11 +151,11 @@ stale. It is skipped without clang or the fetched headers.
 against it binds two-level to libSystem, as the client does, and can only
 import symbols that Nightcap provides.
 
-Coverage: 430 of the client's 583 libSystem imports; `coverage.txt` lists the
+Coverage: 453 of the client's 583 libSystem imports; `coverage.txt` lists the
 rest by reason. Check it against the client with `nightcap-loader-probe --list`.
-What remains is Darwin-only (mach, dispatch, Blocks, os_log, malloc zones,
-`dl*`) or has a different layout on Darwin (`termios`, `posix_spawn` objects,
-named semaphores).
+What remains is Darwin-only (mach messages and port rights, bootstrap,
+dispatch, Blocks, os_log, malloc zones, `dl*`) or has a different layout on
+Darwin (`termios`, `posix_spawn` objects, named semaphores).
 
 `generate` refuses to drop a forwarder that `coverage.txt` already lists, for
 example on a host whose glibc lacks `strlcpy`; `--accept-loss` overrides that.
