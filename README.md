@@ -13,7 +13,9 @@ Early development. Nothing runs the client yet.
 |---|---|
 | Mach-O parsing: headers, load commands, symbols, rebases, binds, exports | Done; matches `llvm-objdump` on RobloxPlayer |
 | Loader: segments, fixups, imports, weak coalescing, thread-locals, initializers | Done; loads RobloxPlayer in about 22 ms |
-| Host libSystem and a Mach-O libc++ | Done; RobloxPlayer has 605 unbound imports left, in frameworks, libobjc, libresolv and libbsm |
+| Host libSystem | Done; covers every libSystem import RobloxPlayer has |
+| Mach-O libc++ (LLVM 23.1.4, with libc++abi and libunwind) | Done; exports all 380 symbols the client takes from it, and C++ exceptions unwind |
+| libobjc, CoreFoundation, libresolv, libbsm | Next; RobloxPlayer has 605 unbound imports left, all in these and the frameworks |
 | Foundation, AppKit, Metal/OpenGL | Planned; see `docs/MAC_LAYER_MAP.md` |
 
 ## Layout
@@ -22,7 +24,9 @@ Early development. Nothing runs the client yet.
 include/nightcap/   public headers, by module
 src/macho/          Mach-O parser (Nightcap::MachO)
 src/loader/         dyld-style loader (Nightcap::Loader)
-tools/              nightcap-macho-inspect, nightcap-loader-probe
+src/darwin/         host libSystem (Nightcap::Darwin); generated/ is darwin-gen output
+tools/              nightcap-macho-inspect, nightcap-loader-probe, nightcap-darwin-tbd,
+                    darwin-gen (derives libSystem's ABI from Apple's headers)
 tests/              GoogleTest suites and Mach-O fixtures
 cmake/              shared build settings
 docs/               design notes and the client's needs map
@@ -33,6 +37,13 @@ carryover/          Nightcap 0.x code kept for porting; not built
 
 Needs CMake 3.24+, Ninja, a C++23 compiler and GoogleTest. The Mach-O test
 fixtures also need `clang` and `ld64.lld`; without them those tests skip.
+
+The Mach-O libc++ also needs `clang++`, `git` and Python 3.11. The first
+configure fetches Apple's open-source headers into `~/.cache/nightcap/apple-oss`
+and a sparse LLVM 23.1.4 checkout into `~/.cache/nightcap-llvm/src`; later
+configures work offline. Without network or these tools, configure still
+succeeds and skips libc++ and its tests. Pass `-DNIGHTCAP_BUILD_LIBCXX=OFF` to
+skip it on purpose. The built dylib lands in `build/darwin-root/usr/lib`.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
@@ -50,8 +61,10 @@ cmake -B build -DNIGHTCAP_MACHO_SAMPLES="/path/to/RobloxPlayer;/path/to/libmimal
 To see what a client build still needs, load it without running it:
 
 ```sh
-build/tools/loader-probe/nightcap-loader-probe [--list] /path/to/RobloxPlayer
+build/tools/loader-probe/nightcap-loader-probe [--list] --system-root build/darwin-root /path/to/RobloxPlayer
 ```
+
+`--system-root` points `/usr/lib` imports at the built libc++.
 
 ## Credits
 
