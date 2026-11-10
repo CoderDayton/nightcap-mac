@@ -18,6 +18,8 @@
 #include <vector>
 
 #include "nightcap/darwin/appkit.h"
+#include "nightcap/darwin/carbon.h"
+#include "nightcap/darwin/coreservices.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libobjc.h"
 #include "nightcap/darwin/libsystem.h"
@@ -98,6 +100,8 @@ int main(int argc, char** argv, char** envp) {
   linker.add_host_library(nightcap::darwin::make_foundation());
   linker.add_host_library(nightcap::darwin::make_corefoundation());
   linker.add_host_library(nightcap::darwin::make_appkit());
+  linker.add_host_library(nightcap::darwin::make_carbon());
+  linker.add_host_library(nightcap::darwin::make_coreservices());
   if (!headless) nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend());
   nightcap::darwin::attach_objc(linker);
   const nightcap::Result<void> loaded = linker.load_executable(executable);

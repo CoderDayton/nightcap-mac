@@ -43,5 +43,6 @@ void register_ipc(loader::HostLibrary& library);
 void register_spawn(loader::HostLibrary& library);
 void register_event(loader::HostLibrary& library);
 void register_dl(loader::HostLibrary& library);
+void register_fsevents(loader::HostLibrary& library);
 
 }

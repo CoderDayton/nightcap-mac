@@ -29,6 +29,9 @@ bool is_dispatch_object(const void* object);
 void retain_object(const void* object);
 void release_object(const void* object);
 
+// dispatch_async_f for host code; `queue` must be a live dispatch queue.
+void queue_async_f(const void* queue, void* context, void (*function)(void*));
+
 std::span<const std::byte> data_bytes(const void* data);
 
 // The main queue (_dispatch_main_q). Mach-O code submits to it from any

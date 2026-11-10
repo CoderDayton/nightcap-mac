@@ -19,8 +19,9 @@ nib and runs the app delegate's launch code. It does not reach a window yet.
 | Objective-C runtime (libobjc) | Done, with tagged pointers and `forwardInvocation:`; all 63 of RobloxPlayer's classes realize; see `docs/DARWIN_LIBOBJC.md` |
 | Foundation core | Done: strings, numbers, collections, data, JSON, errors, locks, `NSInvocation`, `NSURL`, `NSBundle`, run loops; URL loading, archivers, `NSTask`, `NSPredicate` and `NSOperationQueue` are still missing; see `docs/DARWIN_FOUNDATION.md` |
 | CoreFoundation | Done: all 111 imports, toll-free bridged over Foundation |
+| Carbon, CoreServices | Done: keyboard queries; uniform types, `UCKeyTranslate` and FSEvents over inotify; see `docs/DARWIN_APPKIT.md` |
 | AppKit | Done on SDL3: windows, views, events, nib loading, `NSOpenGLContext`; controls store state and draw nothing; see `docs/DARWIN_APPKIT.md` |
-| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code; stops when Crashpad cannot spawn `RobloxCrashHandler`; 329 imports are still unbound (372 in `nightcap-loader-probe`, which does not stand in for missing classes), most in IOKit, OpenGL, CoreVideo and VideoToolbox |
+| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code; stops when Crashpad cannot spawn `RobloxCrashHandler`; 307 imports are still unbound (350 in `nightcap-loader-probe`, which does not stand in for missing classes), most in IOKit, OpenGL, CoreVideo and VideoToolbox |
 | OpenGL, Metal, audio, video, networking | Planned; see `docs/MAC_LAYER_MAP.md` |
 
 ## Layout

@@ -40,6 +40,39 @@ normal build); AppKit itself draws nothing.
 Unknown selectors sent to an AppKit object log once to stderr and return nil
 instead of raising, so a run lists what the client needs next.
 
+## Carbon
+
+`make_carbon()` covers the 9 Carbon imports, all keyboard queries: the Text Input
+Source calls (`TISCopyCurrentKeyboardInputSource`,
+`TISCopyCurrentKeyboardLayoutInputSource`, `TISGetInputSourceProperty`) with their
+three constants, `LMGetKbdType`, `LMGetKbdLast` and `KBGetLayoutType`. The
+keyboard is always ANSI (type 40) with English input, so the client's Korean-IME
+and ISO key-swap paths stay off. The layout data is a tagged blob that only
+CoreServices' `UCKeyTranslate` accepts.
+
+## CoreServices
+
+`make_coreservices()` covers all 13 CoreServices imports.
+
+- **Uniform types.** `UTTypeCreatePreferredIdentifierForTag` maps about 20 file
+  extensions to UTIs and gives anything else a `dyn.<ext>` type. It handles only
+  the filename-extension tag class and returns an owned string.
+  `UTTypeConformsTo` walks a built-in hierarchy (`public.image`, `public.movie`
+  and their parents). `kUTTypeImage`, `kUTTypeMovie` and
+  `kUTTagClassFilenameExtension` are the matching strings.
+- **UCKeyTranslate.** Translates Mac virtual key codes on a US ANSI layout:
+  shift, caps lock and control apply, option does not. Return, tab, escape,
+  delete and the arrows give their control characters, other non-printing keys
+  give an empty string, and the dead-key state is always 0.
+- **FSEvents.** A stream is inotify watches over its directory trees (new
+  subdirectories are added as they appear, capped at 8192 watches) and a worker
+  thread. It coalesces for `latency` seconds, then calls the callback on the
+  dispatch queue the client set. `FSEventStreamFlushSync` calls it on the
+  caller's thread. With the `FileEvents` flag each event carries the item flags
+  (created, removed, renamed, modified, metadata, file or directory); without it
+  the callback gets one directory path per change. Run-loop scheduling is not
+  supported, and paths are reported as given rather than resolved.
+
 ## Missing classes
 
 Classes from frameworks Nightcap does not implement (`CALayer` and so on) bind

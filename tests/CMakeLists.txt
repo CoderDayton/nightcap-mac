@@ -29,6 +29,8 @@ add_executable(darwin_test
   darwin/cxx_test.cc
   darwin/dispatch_test.cc
   darwin/appkit_test.cc
+  darwin/carbon_test.cc
+  darwin/coreservices_test.cc
   darwin/foundation_test.cc
   darwin/dl_test.cc
   darwin/event_test.cc
@@ -172,6 +174,28 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${appkit_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/appkit_probe")
   add_dependencies(darwin_test darwin_fixture_appkit_probe)
+  set(carbon_tbd "${fixture_dir}/Carbon.tbd")
+  add_custom_command(
+    OUTPUT "${carbon_tbd}"
+    COMMAND nightcap-darwin-tbd carbon > "${carbon_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating Carbon.tbd")
+  nightcap_macho_fixture(darwin_fixture_carbon_probe OBJC
+    SOURCES darwin/fixtures/carbon_probe.m
+    LINK "${carbon_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/carbon_probe")
+  add_dependencies(darwin_test darwin_fixture_carbon_probe)
+  set(coreservices_tbd "${fixture_dir}/CoreServices.tbd")
+  add_custom_command(
+    OUTPUT "${coreservices_tbd}"
+    COMMAND nightcap-darwin-tbd coreservices > "${coreservices_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating CoreServices.tbd")
+  nightcap_macho_fixture(darwin_fixture_coreservices_probe OBJC
+    SOURCES darwin/fixtures/coreservices_probe.m
+    LINK "${coreservices_tbd}" "${carbon_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/coreservices_probe")
+  add_dependencies(darwin_test darwin_fixture_coreservices_probe)
   nightcap_macho_fixture(darwin_fixture_hello OBJC
     SOURCES darwin/fixtures/hello.m
     LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
