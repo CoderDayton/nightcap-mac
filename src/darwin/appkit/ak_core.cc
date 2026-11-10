@@ -143,6 +143,7 @@ void forward_event(Id self, Sel cmd, Id event) {
 void ignore(Id, Sel) {}
 void ignore_object(Id, Sel, Id) {}
 void ignore_bool(Id, Sel, signed char) {}
+void ignore_rect_object(Id, Sel, Rect, Id) {}
 
 Rect view_frame(Id self, Sel) { return S(self).frame; }
 Rect view_bounds(Id self, Sel) {
@@ -705,6 +706,7 @@ void define_core() {
       .method("viewDidMoveToWindow", ignore)
       .method("updateTrackingAreas", ignore)
       .method("discardCursorRects", ignore)
+      .method("addCursorRect:cursor:", ignore_rect_object)
       .method("addTrackingArea:", ignore_object)
       .method("removeTrackingArea:", ignore_object)
       .method("dealloc", view_dealloc);
@@ -733,6 +735,7 @@ void define_core() {
       .method("setTitle:", window_set_title)
       .method("styleMask", window_style)
       .method("setStyleMask:", window_set_style)
+      .method("invalidateCursorRectsForView:", ignore_object)
       .method("makeKeyAndOrderFront:", window_make_key_and_order_front)
       .method("orderFront:", window_order_front)
       .method("orderOut:", window_order_out)

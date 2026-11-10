@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 
 #include "../foundation/fnd_string.h"
 #include "ak.h"
@@ -64,7 +65,7 @@ Size image_size(Id self, Sel) { return Size{slot(self, "size").v[0], slot(self, 
 Id image_named(Class cls, Sel, Id) { return keep(image_init_size(fresh(cls), nullptr, Size{16, 16})); }
 Id image_with_handler(Class cls, Sel, Size size, signed char, const void*) { return keep(image_init_size(fresh(cls), nullptr, size)); }
 void image_draw(Id, Sel, Rect, Rect, std::int64_t, double) {}
-void image_add_rep(Id, Sel, Id) {}
+void image_add_rep(Id self, Sel, Id rep) { set_object_prop(self, "rep", rep); }
 
 struct Bitmap : State {
   std::vector<unsigned char> pixels;
@@ -91,14 +92,42 @@ std::int64_t bitmap_wide(Id self, Sel) { return static_cast<std::int64_t>(number
 std::int64_t bitmap_high(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "pixelsHigh")); }
 Size bitmap_size(Id self, Sel) { return Size{number_prop(self, "pixelsWide"), number_prop(self, "pixelsHigh")}; }
 
-Id g_cursor = nullptr;
-Id cursor_shared(Class cls, Sel) {
-  if (g_cursor == nullptr) g_cursor = objc::retain(fresh(cls));
-  return g_cursor;
+Id g_current_cursor = nullptr;
+Id cursor_shared(Class cls, Sel sel) {
+  static Id shared[3] = {};
+  const std::string_view name = sel;
+  const int shape = name == "IBeamCursor" ? 1 : name == "pointingHandCursor" ? 2 : 0;
+  if (shared[shape] == nullptr) {
+    shared[shape] = objc::retain(fresh(cls));
+    set_number_prop(shared[shape], "shape", shape);
+  }
+  return shared[shape];
+}
+Id cursor_current(Class cls, Sel) { return g_current_cursor != nullptr ? g_current_cursor : cursor_shared(cls, "arrowCursor"); }
+void cursor_set(Id self, Sel) {
+  g_current_cursor = self;
+  const int shape = static_cast<int>(number_prop(self, "shape"));
+  if (shape == 3) {
+    const Id rep = object_prop(object_prop(self, "image"), "rep");
+    const auto* bitmap = rep != nullptr ? dynamic_cast<Bitmap*>(static_cast<Obj*>(state_slot(rep))) : nullptr;
+    if (bitmap != nullptr && bitmap->plane != nullptr) {
+      const Slot& hot = slot(self, "hotSpot");
+      appkit_backend().set_cursor(3, bitmap->plane, static_cast<int>(number_prop(rep, "pixelsWide")),
+                                  static_cast<int>(number_prop(rep, "pixelsHigh")), static_cast<int>(hot.v[0]), static_cast<int>(hot.v[1]));
+      return;
+    }
+  }
+  appkit_backend().set_cursor(shape == 3 ? 0 : shape, nullptr, 0, 0, 0, 0);
 }
 void cursor_hide(Class, Sel) { appkit_backend().set_cursor_visible(false); }
 void cursor_unhide(Class, Sel) { appkit_backend().set_cursor_visible(true); }
-Id cursor_init(Id self, Sel, Id, Point) { return self; }
+Id cursor_init(Id self, Sel, Id image, Point hot) {
+  set_object_prop(self, "image", image);
+  slot(self, "hotSpot").v[0] = hot.x;
+  slot(self, "hotSpot").v[1] = hot.y;
+  set_number_prop(self, "shape", 3);
+  return self;
+}
 
 Id pasteboard_general(Class cls, Sel) {
   static Id board = objc::retain(fresh(cls));
@@ -364,11 +393,12 @@ void define_misc() {
 
   Builder cursor = value_class("NSCursor");
   for (const char* name : {"arrowCursor", "IBeamCursor", "pointingHandCursor", "crosshairCursor", "openHandCursor", "closedHandCursor",
-                           "resizeLeftRightCursor", "resizeUpDownCursor", "operationNotAllowedCursor", "currentCursor"}) {
+                           "resizeLeftRightCursor", "resizeUpDownCursor", "operationNotAllowedCursor"}) {
     cursor.cmethod(name, cursor_shared);
   }
+  cursor.cmethod("currentCursor", cursor_current);
   cursor.cmethod("hide", cursor_hide).cmethod("unhide", cursor_unhide).method("initWithImage:hotSpot:", cursor_init);
-  cursor.method("set", noop).method("push", noop).method("pop", noop);
+  cursor.method("set", cursor_set).method("push", cursor_set).method("pop", noop);
   cursor.finish();
 
   Builder pasteboard = value_class("NSPasteboard");

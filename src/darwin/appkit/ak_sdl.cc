@@ -10,7 +10,10 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <map>
+#include <string>
 
 #include "../gamecontroller.h"
 #include "nightcap/platform/gamepad.h"
@@ -112,6 +115,11 @@ class SdlBackend : public Backend {
  public:
   ~SdlBackend() override {
     pad_.shutdown();
+    SDL_SetCursor(nullptr);
+    for (auto& entry : custom_cursors_) SDL_DestroyCursor(entry.second);
+    for (SDL_Cursor* cursor : system_cursors_) {
+      if (cursor != nullptr) SDL_DestroyCursor(cursor);
+    }
     SDL_Quit();
   }
 
@@ -253,6 +261,47 @@ class SdlBackend : public Backend {
     }
   }
 
+  SDL_Cursor* custom_cursor(const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
+    std::string key(reinterpret_cast<const char*>(rgba), static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
+    key.append(reinterpret_cast<const char*>(&width), sizeof width).append(reinterpret_cast<const char*>(&hot_x), sizeof hot_x);
+    key.append(reinterpret_cast<const char*>(&hot_y), sizeof hot_y);
+    if (const auto found = custom_cursors_.find(key); found != custom_cursors_.end()) return found->second;
+    SDL_Surface* surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, const_cast<unsigned char*>(rgba), width * 4);
+    if (surface == nullptr) return nullptr;
+    SDL_Cursor* created = SDL_CreateColorCursor(surface, hot_x, hot_y);
+    SDL_DestroySurface(surface);
+    if (created == nullptr) return nullptr;
+    // A cursor the client animates swaps pictures every few frames.
+    constexpr std::size_t kMaxCustomCursors = 16;
+    if (custom_cursors_.size() >= kMaxCustomCursors) {
+      const auto oldest = std::find_if(custom_cursors_.begin(), custom_cursors_.end(),
+                                       [this](const auto& entry) { return entry.second != current_cursor_; });
+      if (oldest != custom_cursors_.end()) {
+        SDL_DestroyCursor(oldest->second);
+        custom_cursors_.erase(oldest);
+      }
+    }
+    custom_cursors_.emplace(std::move(key), created);
+    return created;
+  }
+
+  SDL_Cursor* system_cursor(int shape) {
+    const std::size_t index = static_cast<std::size_t>(shape < 0 || shape > 2 ? 0 : shape);
+    if (system_cursors_[index] == nullptr) {
+      const SDL_SystemCursor id = index == 1 ? SDL_SYSTEM_CURSOR_TEXT : index == 2 ? SDL_SYSTEM_CURSOR_POINTER : SDL_SYSTEM_CURSOR_DEFAULT;
+      system_cursors_[index] = SDL_CreateSystemCursor(id);
+    }
+    return system_cursors_[index];
+  }
+
+  void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) override {
+    SDL_Cursor* wanted = nullptr;
+    if (shape == 3 && rgba != nullptr && width > 0 && height > 0) wanted = custom_cursor(rgba, width, height, hot_x, hot_y);
+    if (wanted == nullptr) wanted = system_cursor(shape == 3 ? 0 : shape);
+    // A desktop without the shape keeps the cursor SDL already shows.
+    if (wanted != nullptr && wanted != current_cursor_ && SDL_SetCursor(wanted)) current_cursor_ = wanted;
+  }
+
   int create_gl_context(int window, int major, int minor) override {
     SDL_Window* w = find(window);
     if (w == nullptr) return 0;
@@ -367,6 +416,9 @@ class SdlBackend : public Backend {
 
   std::vector<SDL_GLContext> contexts_;
   platform::SdlGamepadManager pad_;
+  std::map<std::string, SDL_Cursor*> custom_cursors_;
+  SDL_Cursor* system_cursors_[3] = {};
+  SDL_Cursor* current_cursor_ = nullptr;
 };
 
 }  // namespace

@@ -94,6 +94,10 @@ class Backend {
   virtual std::string clipboard() = 0;
   virtual void set_clipboard(const std::string& text) = 0;
   virtual void set_cursor_visible(bool visible) = 0;
+  // Shape 0 arrow, 1 text, 2 pointing hand, 3 custom: rgba is w*h*4 bytes, hot spot in pixels.
+  virtual void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
+    (void)shape, (void)rgba, (void)width, (void)height, (void)hot_x, (void)hot_y;
+  }
 
   // OpenGL contexts; 0 is failure. Core profile 3.2 or later.
   virtual int create_gl_context(int window, int major, int minor) = 0;
