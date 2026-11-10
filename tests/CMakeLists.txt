@@ -34,6 +34,7 @@ add_executable(darwin_test
   darwin/iokit_test.cc
   darwin/devices_test.cc
   darwin/security_test.cc
+  darwin/coreaudio_test.cc
   darwin/gamecontroller_test.cc
   darwin/opengl_test.cc
   darwin/coreservices_test.cc
@@ -233,6 +234,20 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${security_tbd}" "${coretext_tbd}" "${corefoundation_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/security_probe")
   add_dependencies(darwin_test darwin_fixture_security_probe)
+  set(coreaudio_tbd "${fixture_dir}/CoreAudio.tbd")
+  set(audiotoolbox_tbd "${fixture_dir}/AudioToolbox.tbd")
+  foreach(framework coreaudio audiotoolbox)
+    add_custom_command(
+      OUTPUT "${${framework}_tbd}"
+      COMMAND nightcap-darwin-tbd ${framework} > "${${framework}_tbd}"
+      DEPENDS nightcap-darwin-tbd
+      COMMENT "Generating ${framework}.tbd")
+  endforeach()
+  nightcap_macho_fixture(darwin_fixture_coreaudio_probe
+    SOURCES darwin/fixtures/coreaudio_probe.c
+    LINK "${coreaudio_tbd}" "${audiotoolbox_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/coreaudio_probe")
+  add_dependencies(darwin_test darwin_fixture_coreaudio_probe)
   set(iokit_tbd "${fixture_dir}/IOKit.tbd")
   add_custom_command(
     OUTPUT "${iokit_tbd}"

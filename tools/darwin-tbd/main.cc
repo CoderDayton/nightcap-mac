@@ -16,6 +16,7 @@
 #include "nightcap/darwin/coreservices.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/iokit.h"
+#include "nightcap/darwin/coreaudio.h"
 #include "nightcap/darwin/security.h"
 #include "nightcap/darwin/libobjc.h"
 #include "nightcap/darwin/libsystem.h"
@@ -35,6 +36,8 @@ int main(int argc, char** argv) {
                                                 : which == "gamecontroller"  ? nightcap::darwin::make_gamecontroller()
                                                 : which == "security"        ? nightcap::darwin::make_security()
                                                 : which == "coretext"        ? nightcap::darwin::make_coretext()
+                                                : which == "coreaudio"       ? nightcap::darwin::make_coreaudio()
+                                                : which == "audiotoolbox"    ? nightcap::darwin::make_audiotoolbox()
                                                                              : nightcap::darwin::make_libsystem();
   std::printf("--- !tapi-tbd\n");
   std::printf("tbd-version: 4\n");

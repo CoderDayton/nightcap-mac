@@ -84,7 +84,7 @@ add_library(nightcap_darwin STATIC
 add_library(Nightcap::Darwin ALIAS nightcap_darwin)
 
 target_sources(nightcap_darwin PRIVATE
-  foundation/fnd_missing.cc carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc systemconfiguration.cc coreservices.cc fsevents.cc mach_task.cc unix_extras.cc usr_libs.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_headless.cc appkit/ak_misc.cc
+  foundation/fnd_missing.cc carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc coreaudio_types.h audiounit.cc audioconverter.cc systemconfiguration.cc coreservices.cc fsevents.cc mach_task.cc unix_extras.cc usr_libs.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_headless.cc appkit/ak_misc.cc
   appkit/ak_nib.cc appkit/ak_sdl.cc)
 
 # AppKit's window system is SDL3 when the build finds it; otherwise only the
@@ -98,7 +98,9 @@ elseif(NOT NIGHTCAP_SDL STREQUAL "OFF")
 endif()
 if(TARGET SDL3::SDL3)
   target_link_libraries(nightcap_darwin PRIVATE SDL3::SDL3)
-  target_sources(nightcap_darwin PRIVATE ${PROJECT_SOURCE_DIR}/src/platform/sdl_gamepad_manager.cc)
+  target_sources(nightcap_darwin PRIVATE ${PROJECT_SOURCE_DIR}/src/platform/sdl_gamepad_manager.cc
+    ${PROJECT_SOURCE_DIR}/src/audio/audio_sink.cc ${PROJECT_SOURCE_DIR}/src/audio/sdl_audio_sink.cc
+    ${PROJECT_SOURCE_DIR}/src/audio/sdl_audio_capture.cc)
   target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_SDL3=1)
 endif()
 
@@ -135,6 +137,26 @@ if(TARGET PkgConfig::LIBSECRET)
   target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_LIBSECRET=1)
 endif()
 
+# AudioConverter's AAC codec is libavcodec's; without it AAC conversions fail with 'fmt?'.
+set(NIGHTCAP_FFMPEG AUTO CACHE STRING "libavcodec for AAC: AUTO uses it when found, ON requires it, OFF skips it")
+set_property(CACHE NIGHTCAP_FFMPEG PROPERTY STRINGS AUTO ON OFF)
+if(NOT NIGHTCAP_FFMPEG STREQUAL "OFF")
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    if(NIGHTCAP_FFMPEG STREQUAL "ON")
+      pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavutil)
+    else()
+      pkg_check_modules(FFMPEG QUIET IMPORTED_TARGET libavcodec libavutil)
+    endif()
+  elseif(NIGHTCAP_FFMPEG STREQUAL "ON")
+    message(FATAL_ERROR "NIGHTCAP_FFMPEG=ON needs pkg-config")
+  endif()
+endif()
+if(TARGET PkgConfig::FFMPEG)
+  target_link_libraries(nightcap_darwin PRIVATE PkgConfig::FFMPEG)
+  target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_FFMPEG=1)
+endif()
+
 # Darwin code switches stacks and jumps across frames with no shadow stack of
 # its own, so signal.cc never claims shadow-stack support. Linking it leaves
 # the binary unmarked, even when the distro's flags ask for -fcf-protection.
@@ -148,7 +170,7 @@ endif()
 # context. Without -fexceptions their locals are not destroyed on the way out.
 set(_unwind_through
   libobjc.cc objc_call.cc objc_class.cc objc_forward.cc objc_object.cc
-  carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc systemconfiguration.cc coreservices.cc fsevents.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
+  carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc audiounit.cc audioconverter.cc systemconfiguration.cc coreservices.cc fsevents.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
   foundation/fnd_missing.cc foundation.cc corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_kvo.cc foundation/fnd_devices.cc foundation/fnd_gamecontroller.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
   foundation/fnd_dictionary.cc foundation/fnd_extra.cc foundation/fnd_string.cc

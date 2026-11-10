@@ -18,6 +18,7 @@
 #include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/iokit.h"
+#include "nightcap/darwin/coreaudio.h"
 #include "nightcap/darwin/security.h"
 #include "nightcap/darwin/opengl.h"
 #include "nightcap/darwin/systemconfiguration.h"
@@ -74,6 +75,8 @@ int main(int argc, char** argv) {
   linker.add_host_library(nightcap::darwin::make_iokit());
   linker.add_host_library(nightcap::darwin::make_security());
   linker.add_host_library(nightcap::darwin::make_coretext());
+  linker.add_host_library(nightcap::darwin::make_coreaudio());
+  linker.add_host_library(nightcap::darwin::make_audiotoolbox());
   linker.add_host_library(nightcap::darwin::make_opengl());
   linker.add_host_library(nightcap::darwin::make_systemconfiguration());
   linker.add_host_library(nightcap::darwin::make_coreservices());

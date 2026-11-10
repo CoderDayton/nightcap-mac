@@ -135,7 +135,8 @@ same kind of problem for Android: struct translation, errno, pthread, sockets.
 
 ### 6. Audio, input devices, media
 
-- CoreAudio (14 C), AudioToolbox (19 C), AudioUnit: output and voice input.
+- CoreAudio (14 C), AudioToolbox (19 C), AudioUnit: output and voice input,
+  AAC for video. Done on SDL audio and libavcodec (`docs/DARWIN_FOUNDATION.md`).
 - IOKit (63 C): mostly HID for the bundled SDL3's joystick backend, plus
   power-source info. GameController (31 C, 7 cls) and ForceFeedback (13 C),
   CoreHaptics (4 cls).

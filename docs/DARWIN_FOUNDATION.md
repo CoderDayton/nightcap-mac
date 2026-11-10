@@ -98,6 +98,29 @@ is exercised by `NIGHTCAP_KEYRING_TEST=1 darwin_test --gtest_filter='*Keyring*'`
 Other item classes are refused. `make_coretext()` only supplies type IDs for
 `CTFont` and `CTRun`, which no object here has.
 
+## CoreAudio and AudioToolbox
+
+`make_coreaudio()` is the HAL over SDL audio (`src/audio/`, from carryover).
+`start_audio()` runs on the main thread before the client loads; without SDL,
+or if it fails, there are no devices. Devices are SDL's: object 2 and 3 are
+the default output and input, physical devices start at 16 and keep their ID
+for the process (UID `nightcap-output:<name>`). Every device runs Float32
+interleaved at SDL's rate and channel count; `bsiz` sets the IOProc buffer,
+`volm`/`mute` become sink gain. Listeners run on a thread of their own; SDL's
+device events (from the SDL AppKit backend) rescan and fire `dev#`, and a
+removed device fires `livn`. An IOProc or output unit may stop itself from
+inside its callback; a stop from elsewhere waits for the callback to return.
+
+`make_audiotoolbox()` has one component, the HAL output unit (`auou`/`ahal`):
+render to an output device or capture from an input device with
+`AudioUnitRender` inside the input callback, in any interleaved PCM format SDL
+converts. CoreAudio's 5.0 and 7.1 layouts are reordered into SDL's (5.0 gets
+a silent LFE). `AudioConverter` converts PCM through SDL audio streams and AAC
+through libavcodec (`-DNIGHTCAP_FFMPEG=AUTO|ON|OFF`; without it AAC returns
+`fmt?`); the encoder's `cmgc` cookie is an ES descriptor, which
+`AudioFormatGetProperty('fmti')` reads back. Tests run on SDL's dummy driver
+(`tests/darwin/coreaudio_test.cc`).
+
 ## Limits
 
 - Collections are not thread-safe against concurrent mutation, as on macOS.

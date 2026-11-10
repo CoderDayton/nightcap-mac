@@ -16,6 +16,7 @@
 #include <string>
 
 #include "../gamecontroller.h"
+#include "nightcap/darwin/coreaudio.h"
 #include "nightcap/platform/gamepad.h"
 
 namespace nightcap::darwin::appkit {
@@ -401,6 +402,11 @@ class SdlBackend : public Backend {
       case SDL_EVENT_GAMEPAD_REMOVED:
         pad_.handle_event({e.common.timestamp, platform::GamepadConnectionEvent{e.gdevice.which, e.type != SDL_EVENT_GAMEPAD_REMOVED, {},
                                                                                  e.type == SDL_EVENT_GAMEPAD_REMAPPED}});
+        return;
+      case SDL_EVENT_AUDIO_DEVICE_ADDED:
+      case SDL_EVENT_AUDIO_DEVICE_REMOVED:
+      case SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED:
+        audio_devices_changed();
         return;
       case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         pad_.handle_event({e.common.timestamp, platform::GamepadAxisEvent{e.gaxis.which, e.gaxis.axis, e.gaxis.value}});
