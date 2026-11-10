@@ -80,6 +80,9 @@ std::vector<std::string> candidates(const std::string& path) {
     const auto slash = path.rfind('/');
     out.push_back(path.substr(0, slash) + "/Versions/A" + path.substr(slash));
   }
+  if (const auto current = path.find("/Versions/Current/"); current != std::string::npos) {
+    out.push_back(path.substr(0, current) + "/Versions/A/" + path.substr(current + 18));
+  }
   if (path.find('/') == std::string::npos) {
     out.push_back("/usr/lib/" + path);
     out.push_back("/usr/local/lib/" + path);

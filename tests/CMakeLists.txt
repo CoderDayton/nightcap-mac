@@ -31,6 +31,7 @@ add_executable(darwin_test
   darwin/appkit_test.cc
   darwin/carbon_test.cc
   darwin/coregraphics_test.cc
+  darwin/opengl_test.cc
   darwin/coreservices_test.cc
   darwin/foundation_test.cc
   darwin/dl_test.cc

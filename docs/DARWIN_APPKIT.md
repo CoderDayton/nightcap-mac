@@ -31,7 +31,13 @@ normal build); AppKit itself draws nothing.
   `NSBox`, `NSStackView`, `NSProgressIndicator`, `NSTextView`. They store what
   the client sets and draw nothing.
 - **OpenGL.** `NSOpenGLPixelFormat` and `NSOpenGLContext` over backend GL
-  contexts (core profile 3.2, swap interval, `flushBuffer`).
+  contexts (core profile 3.2, swap interval, `flushBuffer`). A context whose
+  view has no window borrows a hidden 64x64 window, so queries work as on
+  macOS. Each `makeCurrentContext` rebinds the `gl` functions in
+  `src/darwin/opengl.cc`: one `jmp` stub per name in `opengl_functions.inc`
+  forwards to the driver's address from the backend, and returns 0 for names
+  the driver lacks. `dlopen` of `.../Versions/Current/OpenGL` resolves to
+  `Versions/A`.
 - **Backends.** `appkit::Backend` is the window-system interface.
   `HeadlessBackend` keeps windows as bookkeeping and takes injected events (the
   tests use it). The SDL3 backend maps SDL scancodes to macOS key codes and is
@@ -89,12 +95,12 @@ opening URLs, input methods, and every framework below AppKit in
 
 ## Where the client stops
 
-With `--headless --continue`, RobloxPlayer loads its nib, builds
-`RobloxOgreView` and the window, and runs the delegate's launch code. It then
-spawns `RobloxCrashHandler`, a Mach-O executable the host cannot exec, so Crashpad
-reports "Failed to initialize crash reporter" and the client throws. The next
-step is running Mach-O children through the Darwin layer, or answering
-Crashpad's handshake.
+With `--continue` and a window, RobloxPlayer loads its nib, builds the view and
+window, runs the launch code and the update check, creates a GL 3.2 context and
+logs the driver's renderer and extensions, then loads the Luau app. The Luau
+side runs until sign-in calls fail with 401. `--headless` has no GL context, so
+the client stops at "OpenGL 3.2 support or higher required". The log shows
+`renderJob is null` after graphics init; that is the next thing to trace.
 
 ## Tests
 

@@ -4,6 +4,7 @@
 // NSOpenGLPixelFormat and NSOpenGLContext over the backend's GL contexts.
 
 #include "ak.h"
+#include "nightcap/darwin/opengl.h"
 
 namespace nightcap::darwin::ak {
 
@@ -18,10 +19,25 @@ int window_of(Id context) {
   return window != nullptr ? S(window).backend_id : 0;
 }
 
+// A context without a drawable still answers queries, as on macOS, so it borrows
+// a hidden window until its view gets one.
+int drawable_of(Id context) {
+  if (const int window = window_of(context)) return window;
+  static int scratch = 0;
+  if (scratch == 0) {
+    appkit::WindowSpec spec;
+    spec.title = "nightcap-gl";
+    spec.width = spec.height = 64;
+    spec.opengl = true;
+    scratch = appkit_backend().create_window(spec);
+  }
+  return scratch;
+}
+
 bool realize(Id context) {
   State& s = S(context);
   if (s.backend_id != 0) return true;
-  const int window = window_of(context);
+  const int window = drawable_of(context);
   if (window == 0) return false;
   s.backend_id = appkit_backend().create_gl_context(window, 3, 2);
   return s.backend_id != 0;
@@ -45,7 +61,8 @@ Id context_view(Id self, Sel) { return object_prop(self, "view"); }
 void context_make_current(Id self, Sel) {
   if (!realize(self)) return;
   g_current = self;
-  appkit_backend().make_current(S(self).backend_id, window_of(self));
+  appkit_backend().make_current(S(self).backend_id, drawable_of(self));
+  bind_opengl([](const char* name) { return appkit_backend().gl_proc(name); });
   appkit_backend().set_swap_interval(static_cast<int>(number_prop(self, "swapInterval")));
 }
 void context_clear_current(Class, Sel) {
