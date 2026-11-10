@@ -172,9 +172,15 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     COMMAND nightcap-darwin-tbd appkit > "${appkit_tbd}"
     DEPENDS nightcap-darwin-tbd
     COMMENT "Generating AppKit.tbd")
+  set(quartzcore_tbd "${fixture_dir}/QuartzCore.tbd")
+  add_custom_command(
+    OUTPUT "${quartzcore_tbd}"
+    COMMAND nightcap-darwin-tbd quartzcore > "${quartzcore_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating QuartzCore.tbd")
   nightcap_macho_fixture(darwin_fixture_appkit_probe OBJC
     SOURCES darwin/fixtures/appkit_probe.m
-    LINK "${appkit_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    LINK "${appkit_tbd}" "${quartzcore_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/appkit_probe")
   add_dependencies(darwin_test darwin_fixture_appkit_probe)
   set(carbon_tbd "${fixture_dir}/Carbon.tbd")

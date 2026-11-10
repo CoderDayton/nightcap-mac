@@ -26,6 +26,7 @@ int main(int argc, char** argv) {
                                                 : which == "foundation"      ? nightcap::darwin::make_foundation()
                                                 : which == "corefoundation"  ? nightcap::darwin::make_corefoundation()
                                                 : which == "appkit"          ? nightcap::darwin::make_appkit()
+                                                : which == "quartzcore"      ? nightcap::darwin::make_quartzcore()
                                                 : which == "carbon"          ? nightcap::darwin::make_carbon()
                                                 : which == "coreservices"    ? nightcap::darwin::make_coreservices()
                                                 : which == "coregraphics"    ? nightcap::darwin::make_coregraphics()

@@ -33,6 +33,7 @@ class DarwinAppKit : public ::testing::Test {
     linker_->add_host_library(make_foundation());
     linker_->add_host_library(make_corefoundation());
     linker_->add_host_library(make_appkit());
+    linker_->add_host_library(make_quartzcore());
     attach_objc(*linker_);
     const Result<void> loaded = linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "appkit_probe");
     ASSERT_TRUE(loaded) << loaded.error().message;
@@ -120,6 +121,8 @@ TEST_F(DarwinAppKit, TypingIntoATextViewInsertsTextAndTellsTheDelegate) {
   EXPECT_EQ(call("_probe_editor_selection_changes"), 4);
   EXPECT_EQ(call("_probe_editor_clear"), 0);
 }
+
+TEST_F(DarwinAppKit, ViewLayersKeepTheirTreeAndProperties) { EXPECT_EQ(call("_probe_layer"), 127); }
 
 TEST_F(DarwinAppKit, ScrollEventsCarryTheirDelta) {
   appkit::RawEvent scroll;

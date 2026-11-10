@@ -67,6 +67,7 @@ int main(int argc, char** argv) {
   linker.add_host_library(nightcap::darwin::make_gamecontroller());
   linker.add_host_library(nightcap::darwin::make_corefoundation());
   linker.add_host_library(nightcap::darwin::make_appkit());
+  linker.add_host_library(nightcap::darwin::make_quartzcore());
   linker.add_host_library(nightcap::darwin::make_carbon());
   linker.add_host_library(nightcap::darwin::make_coregraphics());
   linker.add_host_library(nightcap::darwin::make_iokit());

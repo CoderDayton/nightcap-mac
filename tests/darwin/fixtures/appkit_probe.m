@@ -192,6 +192,56 @@ int probe_editor_text(void) {
   for (NSUInteger i = 0; i < [text length] && i < 4; ++i) packed = packed * 256 + [text characterAtIndex:i];
   return packed;
 }
+// The view setup RobloxOgreView does, plus a layer tree and the media clock.
+@interface CALayer : NSObject
++ (id)layer;
+- (void)setContentsScale:(double)scale;
+- (double)contentsScale;
+- (void)setOpaque:(BOOL)opaque;
+- (BOOL)isOpaque;
+- (NSPoint)anchorPoint;
+- (void)addSublayer:(id)layer;
+- (void)removeFromSuperlayer;
+- (id)superlayer;
+- (id)sublayers;
+@end
+@interface NSView (Layer)
+- (void)setLayer:(id)layer;
+- (id)layer;
+@end
+@interface NSArray : NSObject
+- (NSUInteger)count;
+@end
+@interface CAMediaTimingFunction : NSObject
++ (id)functionWithName:(id)name;
+@end
+typedef struct {
+  float minimum, maximum, preferred;
+} CAFrameRateRange;
+extern double CACurrentMediaTime(void);
+extern CAFrameRateRange CAFrameRateRangeMake(float minimum, float maximum, float preferred);
+extern id kCAMediaTimingFunctionEaseOut;
+
+int probe_layer(void) {
+  NSView* view = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {10, 10}}];
+  [view setLayer:[CALayer layer]];
+  CALayer* root = [view layer];
+  [root setContentsScale:2.0];
+  CALayer* child = [CALayer layer];
+  [child setOpaque:YES];
+  [root addSublayer:child];
+  const int linked = [child superlayer] == root && [[root sublayers] count] == 1;
+  [child removeFromSuperlayer];
+  const int unlinked = [child superlayer] == nil && [root sublayers] == nil;
+  const double t0 = CACurrentMediaTime();
+  const double t1 = CACurrentMediaTime();
+  const CAFrameRateRange range = CAFrameRateRangeMake(30, 120, 60);
+  return (root != nil) + 2 * ([root contentsScale] == 2.0) + 4 * [child isOpaque] + 8 * ([root anchorPoint].x == 0.5) +
+         16 * (linked && unlinked) + 32 * (t0 > 0 && t1 >= t0) +
+         64 * (range.minimum == 30 && range.maximum == 120 && range.preferred == 60 &&
+               [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut] != nil);
+}
+
 int probe_editor_clear(void) {
   [g_editor setString:nil];
   return (int)[[g_editor string] length];

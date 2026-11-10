@@ -14,6 +14,7 @@
 namespace nightcap::darwin {
 
 inline constexpr std::string_view kAppKitInstallName = "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit";
+inline constexpr std::string_view kQuartzCoreInstallName = "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore";
 
 // What the window system underneath AppKit has to provide. Coordinates are
 // top-left origin pixels of the host desktop, as the host sees them.
@@ -153,5 +154,6 @@ void set_appkit_backend(std::unique_ptr<appkit::Backend> backend);
 appkit::Backend& appkit_backend();
 
 loader::HostLibrary make_appkit();
+loader::HostLibrary make_quartzcore();
 
 }  // namespace nightcap::darwin

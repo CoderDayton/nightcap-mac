@@ -82,9 +82,18 @@ CoreServices' `UCKeyTranslate` accepts.
   the callback gets one directory path per change. Run-loop scheduling is not
   supported, and paths are reported as given rather than resolved.
 
+## QuartzCore
+
+`quartzcore.cc`. `CALayer` holds its properties (frame, bounds, position,
+anchor point, contents scale, opacity flags, background color, delegate) and a
+sublayer tree; nothing composites, since the client draws through OpenGL into
+its view. `CAMetalLayer` adds the Metal layer properties but no drawables.
+`CAMediaTimingFunction` keeps its name. `CACurrentMediaTime` reads
+`mach_absolute_time`'s clock, and `CAFrameRateRangeMake` builds the range.
+
 ## Missing classes
 
-Classes from frameworks Nightcap does not implement (`CALayer` and so on) bind
+Classes from frameworks Nightcap does not implement (`AVCaptureDevice` and so on) bind
 to a stand-in whose every message logs once and returns nil
 (`missing_class_address`, wired in through `LoadOptions::unbound_data`).
 `nightcap-run` uses it.
