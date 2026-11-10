@@ -16,6 +16,9 @@
 
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
+#include "nightcap/darwin/coregraphics.h"
+#include "nightcap/darwin/iokit.h"
+#include "nightcap/darwin/systemconfiguration.h"
 #include "nightcap/darwin/coreservices.h"
 #include "nightcap/darwin/usr_libs.h"
 #include "nightcap/darwin/foundation.h"
@@ -64,6 +67,9 @@ int main(int argc, char** argv) {
   linker.add_host_library(nightcap::darwin::make_corefoundation());
   linker.add_host_library(nightcap::darwin::make_appkit());
   linker.add_host_library(nightcap::darwin::make_carbon());
+  linker.add_host_library(nightcap::darwin::make_coregraphics());
+  linker.add_host_library(nightcap::darwin::make_iokit());
+  linker.add_host_library(nightcap::darwin::make_systemconfiguration());
   linker.add_host_library(nightcap::darwin::make_coreservices());
   linker.add_host_library(nightcap::darwin::make_libbsm());
   linker.add_host_library(nightcap::darwin::make_libresolv());

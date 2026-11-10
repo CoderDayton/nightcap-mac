@@ -30,6 +30,7 @@ add_executable(darwin_test
   darwin/dispatch_test.cc
   darwin/appkit_test.cc
   darwin/carbon_test.cc
+  darwin/coregraphics_test.cc
   darwin/coreservices_test.cc
   darwin/foundation_test.cc
   darwin/dl_test.cc
@@ -196,6 +197,17 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${coreservices_tbd}" "${carbon_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/coreservices_probe")
   add_dependencies(darwin_test darwin_fixture_coreservices_probe)
+  set(coregraphics_tbd "${fixture_dir}/CoreGraphics.tbd")
+  add_custom_command(
+    OUTPUT "${coregraphics_tbd}"
+    COMMAND nightcap-darwin-tbd coregraphics > "${coregraphics_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating CoreGraphics.tbd")
+  nightcap_macho_fixture(darwin_fixture_coregraphics_probe OBJC
+    SOURCES darwin/fixtures/coregraphics_probe.m
+    LINK "${coregraphics_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/coregraphics_probe")
+  add_dependencies(darwin_test darwin_fixture_coregraphics_probe)
   nightcap_macho_fixture(darwin_fixture_hello OBJC
     SOURCES darwin/fixtures/hello.m
     LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"

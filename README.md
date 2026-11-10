@@ -19,9 +19,10 @@ nib and runs the app delegate's launch code. It does not reach a window yet.
 | Objective-C runtime (libobjc) | Done, with tagged pointers and `forwardInvocation:`; all 63 of RobloxPlayer's classes realize; see `docs/DARWIN_LIBOBJC.md` |
 | Foundation core | Done: strings, numbers, collections, data, JSON, errors, locks, `NSInvocation`, `NSURL`, `NSBundle`, run loops, URL loading over libcurl, cookies, `NSTask`, `NSFileHandle`, `NSOperationQueue`; see `docs/DARWIN_FOUNDATION.md` |
 | CoreFoundation | Done: all 111 imports, toll-free bridged over Foundation |
+| CoreGraphics, IOKit, SystemConfiguration | Done for what the client calls: one 1920x1080 display and inert input events; no HID devices, an empty registry and battery power sources from sysfs; reachability from the default route |
 | Carbon, CoreServices | Done: keyboard queries; uniform types, `UCKeyTranslate` and FSEvents over inotify; see `docs/DARWIN_APPKIT.md` |
 | AppKit | Done on SDL3: windows, views, events, nib loading, `NSOpenGLContext`; controls store state and draw nothing; see `docs/DARWIN_APPKIT.md` |
-| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code, the update check and the mimalloc check; it keeps running headless until the next missing framework call; 291 imports are still unbound (318 in `nightcap-loader-probe`, which does not stand in for missing classes), most in IOKit, OpenGL, CoreVideo and VideoToolbox |
+| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code, the update check and the mimalloc check; it keeps running headless until the next missing framework call; 185 imports are still unbound (212 in `nightcap-loader-probe`, which does not stand in for missing classes), most in OpenGL, CoreVideo, VideoToolbox, CoreMedia and the audio frameworks |
 | OpenGL, Metal, audio, video, networking | Planned; see `docs/MAC_LAYER_MAP.md` |
 
 ## Layout
