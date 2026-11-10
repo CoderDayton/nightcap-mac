@@ -434,6 +434,8 @@ struct Mimalloc {
   void (*release)(void*) = nullptr;
   std::size_t (*usable)(const void*) = nullptr;
   void* (*resize)(void*, std::size_t) = nullptr;
+  void* (*allocate)(std::size_t) = nullptr;
+  void* (*allocate_zeroed)(std::size_t, std::size_t) = nullptr;
 };
 
 const Mimalloc& mimalloc() {
@@ -447,7 +449,11 @@ const Mimalloc& mimalloc() {
   const auto release = find_loaded_symbol("_mi_free", &known);
   const auto usable = find_loaded_symbol("_mi_usable_size", &known);
   const auto resize = find_loaded_symbol("_mi_realloc", &known);
-  if (in_heap && release && usable && resize) {
+  const auto allocate = find_loaded_symbol("_mi_malloc", &known);
+  const auto allocate_zeroed = find_loaded_symbol("_mi_calloc", &known);
+  if (in_heap && release && usable && resize && allocate && allocate_zeroed) {
+    found->allocate = reinterpret_cast<void* (*)(std::size_t)>(*allocate);
+    found->allocate_zeroed = reinterpret_cast<void* (*)(std::size_t, std::size_t)>(*allocate_zeroed);
     found->in_heap = reinterpret_cast<bool (*)(const void*)>(*in_heap);
     found->release = reinterpret_cast<void (*)(void*)>(*release);
     found->usable = reinterpret_cast<std::size_t (*)(const void*)>(*usable);
@@ -472,6 +478,18 @@ Zone* foreign_owner(const void* pointer) {
     if (!all.host[i] && zone->size != nullptr && zone->size(zone, pointer) != 0) return zone;
   }
   return nullptr;
+}
+
+// Once libmimalloc is loaded it is the process allocator, as its zone override
+// makes it on macOS; the client checks that malloc lands in its heap.
+void* darwin_malloc(std::size_t size) {
+  const Mimalloc& mi = mimalloc();
+  return mi.allocate != nullptr ? mi.allocate(size) : std::malloc(size);
+}
+
+void* darwin_calloc(std::size_t count, std::size_t size) {
+  const Mimalloc& mi = mimalloc();
+  return mi.allocate_zeroed != nullptr ? mi.allocate_zeroed(count, size) : std::calloc(count, size);
 }
 
 void darwin_free(void* pointer) {
@@ -614,6 +632,8 @@ void register_malloc_zone(loader::HostLibrary& library) {
   define(library, "_malloc_set_zone_name", &darwin_malloc_set_zone_name);
   define(library, "_malloc_zone_batch_free", &darwin_malloc_zone_batch_free);
   define(library, "_malloc_zone_batch_malloc", &darwin_malloc_zone_batch_malloc);
+  define(library, "_malloc", &darwin_malloc);
+  define(library, "_calloc", &darwin_calloc);
   define(library, "_free", &darwin_free);
   define(library, "_realloc", &darwin_realloc);
   define(library, "_malloc_size", &darwin_malloc_size);

@@ -173,13 +173,6 @@ void f_bzero(void * a0, unsigned long a1) {
   (::bzero)(a0, a1);
 }
 
-void * f_calloc(unsigned long a0, unsigned long a1) {
-  errno = 0;
-  auto result = (::calloc)(a0, a1);
-  store_host_errno();
-  return forward<void *>(result);
-}
-
 int f_catclose(void * a0) {
   errno = 0;
   auto result = (::catclose)(a0);
@@ -490,13 +483,6 @@ struct tm * f_localtime_r(const long * a0, struct tm * a1) {
   auto result = (::localtime_r)(a0, a1);
   store_host_errno();
   return forward<struct tm *>(result);
-}
-
-void * f_malloc(unsigned long a0) {
-  errno = 0;
-  auto result = (::malloc)(a0);
-  store_host_errno();
-  return forward<void *>(result);
 }
 
 void * f_memchr(const void * a0, int a1, unsigned long a2) {
@@ -1162,7 +1148,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_atol", &f_atol);
   define(library, "_atoll", &f_atoll);
   define(library, "_bzero", &f_bzero);
-  define(library, "_calloc", &f_calloc);
   define(library, "_catclose", &f_catclose);
   define(library, "_catgets", &f_catgets);
   define(library, "_catopen", &f_catopen);
@@ -1210,7 +1195,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_listen", &f_listen);
   define(library, "_localtime", &f_localtime);
   define(library, "_localtime_r", &f_localtime_r);
-  define(library, "_malloc", &f_malloc);
   define(library, "_memchr", &f_memchr);
   define(library, "_memcmp", &f_memcmp);
   define(library, "_memcpy", &f_memcpy);

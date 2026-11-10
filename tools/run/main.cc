@@ -17,12 +17,14 @@
 #include <unistd.h>
 #include <vector>
 
+#include "client_patches.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/coreservices.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libobjc.h"
 #include "nightcap/darwin/libsystem.h"
+#include "nightcap/darwin/usr_libs.h"
 #include "nightcap/loader/linker.h"
 
 namespace {
@@ -49,6 +51,12 @@ void on_crash(int sig, siginfo_t* info, void* context) {
   std::fprintf(stderr, "nightcap-run: signal %d, fault address %p, rip 0x%lx\n", sig, info->si_addr,
                static_cast<unsigned long>(rip));
   describe("rip", rip);
+  auto frame = static_cast<std::uintptr_t>(regs->gregs[REG_RBP]);
+  for (int i = 0; i < 32 && frame % 8 == 0 && frame >= rsp && frame - rsp < (8u << 20); ++i) {
+    const auto* words = reinterpret_cast<const std::uintptr_t*>(frame);
+    describe("frame", words[1]);
+    frame = words[0];
+  }
   for (int i = 0; i < 64; ++i) describe("stack", reinterpret_cast<const std::uintptr_t*>(rsp)[i]);
   std::fflush(stderr);
   _exit(128 + sig);
@@ -92,6 +100,15 @@ int main(int argc, char** argv, char** envp) {
   }
   const std::filesystem::path executable = argv[first];
 
+  std::vector<std::string> runner{std::filesystem::read_symlink("/proc/self/exe").string()};
+  if (options.unbound_calls_return_zero) runner.push_back("--continue");
+  if (headless) runner.push_back("--headless");
+  if (options.system_root) {
+    runner.push_back("--system-root");
+    runner.push_back(std::filesystem::absolute(*options.system_root).string());
+  }
+  nightcap::darwin::set_spawn_runner(std::move(runner));
+
   options.unbound_data = [](std::string_view symbol) { return nightcap::darwin::missing_class_address(symbol); };
   nightcap::darwin::attach_thread();
   nightcap::loader::Linker linker(options);
@@ -102,6 +119,8 @@ int main(int argc, char** argv, char** envp) {
   linker.add_host_library(nightcap::darwin::make_appkit());
   linker.add_host_library(nightcap::darwin::make_carbon());
   linker.add_host_library(nightcap::darwin::make_coreservices());
+  linker.add_host_library(nightcap::darwin::make_libbsm());
+  linker.add_host_library(nightcap::darwin::make_libresolv());
   if (!headless) nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend());
   nightcap::darwin::attach_objc(linker);
   const nightcap::Result<void> loaded = linker.load_executable(executable);
@@ -112,6 +131,7 @@ int main(int argc, char** argv, char** envp) {
   std::fprintf(stderr, "[nightcap] %zu unbound imports, %zu weak imports bound to 0\n", linker.unbound_imports().size(),
                linker.weak_null_imports().size());
   nightcap::darwin::set_loaded_images(linker.images());
+  nightcap::run::apply_client_patches(executable.filename().string(), linker.images().front().slide);
   nightcap::darwin::set_linker(&linker);
   g_linker = &linker;
   install_crash_report();

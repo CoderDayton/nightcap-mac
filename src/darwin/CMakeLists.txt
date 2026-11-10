@@ -77,7 +77,7 @@ add_library(nightcap_darwin STATIC
 add_library(Nightcap::Darwin ALIAS nightcap_darwin)
 
 target_sources(nightcap_darwin PRIVATE
-  foundation/fnd_missing.cc carbon.cc coreservices.cc fsevents.cc appkit.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_headless.cc appkit/ak_misc.cc
+  foundation/fnd_missing.cc carbon.cc coreservices.cc fsevents.cc mach_task.cc unix_extras.cc usr_libs.cc appkit.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_headless.cc appkit/ak_misc.cc
   appkit/ak_nib.cc appkit/ak_sdl.cc)
 
 # AppKit's window system is SDL3 when the build finds it; otherwise only the

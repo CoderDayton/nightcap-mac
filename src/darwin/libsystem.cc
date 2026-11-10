@@ -33,6 +33,8 @@ loader::HostLibrary make_libsystem() {
   register_dyld(library);
   register_mach(library);
   register_mach_info(library);
+  register_mach_task(library);
+  register_unix_extras(library);
   register_blocks(library);
   register_dispatch(library);
   register_malloc_zone(library);

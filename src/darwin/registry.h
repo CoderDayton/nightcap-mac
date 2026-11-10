@@ -44,5 +44,7 @@ void register_spawn(loader::HostLibrary& library);
 void register_event(loader::HostLibrary& library);
 void register_dl(loader::HostLibrary& library);
 void register_fsevents(loader::HostLibrary& library);
+void register_mach_task(loader::HostLibrary& library);
+void register_unix_extras(loader::HostLibrary& library);
 
 }

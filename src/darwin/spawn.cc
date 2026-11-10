@@ -3,8 +3,8 @@
 
 // posix_spawn. Darwin's posix_spawnattr_t and posix_spawn_file_actions_t are
 // pointers to objects that init allocates; ours hold the Darwin settings and
-// become host objects at each spawn. The child runs a host executable: a
-// Mach-O path fails to exec (ENOEXEC) and is never launched through Nightcap.
+// become host objects at each spawn. A Mach-O target is launched through the
+// runner command set by set_spawn_runner; with none set it fails with ENOEXEC.
 
 #include <fcntl.h>
 #include <signal.h>
@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "errno.h"
+#include "nightcap/darwin/libsystem.h"
 #include "generated/abi.h"
 #include "generated/translate.h"
 #include "open_flags.h"
@@ -225,6 +226,40 @@ class HostSpawn {
   posix_spawn_file_actions_t actions_;
 };
 
+std::vector<std::string>& runner_command() {
+  static std::vector<std::string> command;
+  return command;
+}
+
+bool is_macho_file(const std::string& path) {
+  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  unsigned char magic[4] = {};
+  const bool read_all = ::read(fd, magic, sizeof magic) == static_cast<ssize_t>(sizeof magic);
+  ::close(fd);
+  if (!read_all) return false;
+  const bool thin = magic[0] == 0xcf && magic[1] == 0xfa && magic[2] == 0xed && magic[3] == 0xfe;
+  const bool fat = magic[0] == 0xca && magic[1] == 0xfe && magic[2] == 0xba && magic[3] == 0xbe;
+  return thin || fat;
+}
+
+// The file posix_spawnp would run: the name as given when it has a slash,
+// else the first executable on PATH.
+std::string resolve_program(const char* file, bool search) {
+  const std::string name = file;
+  if (!search || name.find('/') != std::string::npos) return name;
+  const char* path_env = std::getenv("PATH");
+  std::string dirs = path_env != nullptr ? path_env : "/usr/bin:/bin";
+  for (std::size_t begin = 0; begin <= dirs.size();) {
+    std::size_t end = dirs.find(':', begin);
+    if (end == std::string::npos) end = dirs.size();
+    const std::string candidate = (end > begin ? dirs.substr(begin, end - begin) : std::string(".")) + "/" + name;
+    if (::access(candidate.c_str(), X_OK) == 0) return candidate;
+    begin = end + 1;
+  }
+  return name;
+}
+
 int spawn(pid_t* pid, const char* path, FileActions* const* actions, Attributes* const* attr, char* const argv[],
           char* const envp[], bool search) {
   if ((actions != nullptr && *actions == nullptr) || (attr != nullptr && *attr == nullptr)) {
@@ -235,8 +270,20 @@ int spawn(pid_t* pid, const char* path, FileActions* const* actions, Attributes*
   HostSpawn host;
   if (const int error = host.build(settings, actions != nullptr ? *actions : nullptr)) return to_darwin_errno(error);
   pid_t child = 0;
-  const int error = search ? ::posix_spawnp(&child, path, &host.actions_, &host.attr_, argv, envp)
-                           : ::posix_spawn(&child, path, &host.actions_, &host.attr_, argv, envp);
+  int error;
+  const std::string program = resolve_program(path, search);
+  if (!runner_command().empty() && is_macho_file(program)) {
+    std::vector<std::string> words = runner_command();
+    words.push_back(program);
+    std::vector<char*> wrapped;
+    for (std::string& word : words) wrapped.push_back(word.data());
+    for (std::size_t i = 1; argv != nullptr && argv[i] != nullptr; ++i) wrapped.push_back(argv[i]);
+    wrapped.push_back(nullptr);
+    error = ::posix_spawn(&child, words.front().c_str(), &host.actions_, &host.attr_, wrapped.data(), envp);
+  } else {
+    error = search ? ::posix_spawnp(&child, path, &host.actions_, &host.attr_, argv, envp)
+                   : ::posix_spawn(&child, path, &host.actions_, &host.attr_, argv, envp);
+  }
   if (error != 0) return to_darwin_errno(error);
   if (pid != nullptr) *pid = child;
   return 0;
@@ -253,6 +300,8 @@ int darwin_posix_spawnp(pid_t* pid, const char* file, FileActions* const* action
 }
 
 }  // namespace
+
+void set_spawn_runner(std::vector<std::string> command) { runner_command() = std::move(command); }
 
 void register_spawn(loader::HostLibrary& library) {
   define(library, "_posix_spawn", &darwin_posix_spawn);
