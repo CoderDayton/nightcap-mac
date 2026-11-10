@@ -303,6 +303,7 @@ bool manager_exists_dir(Id, Sel, Id path, bool* is_dir) {
 }
 bool manager_readable(Id, Sel, Id path) { return access(utf8_pointer(path), R_OK) == 0; }
 bool manager_writable(Id, Sel, Id path) { return access(utf8_pointer(path), W_OK) == 0; }
+bool manager_executable(Id, Sel, Id path) { return access(utf8_pointer(path), X_OK) == 0; }
 bool manager_create_dir(Id, Sel, Id path, bool intermediates, Id, Id* error) {
   if (error != nullptr) *error = nullptr;
   std::error_code ec;
@@ -440,6 +441,7 @@ void define_system() {
                                .method("fileExistsAtPath:isDirectory:", manager_exists_dir)
                                .method("isReadableFileAtPath:", manager_readable)
                                .method("isWritableFileAtPath:", manager_writable)
+                               .method("isExecutableFileAtPath:", manager_executable)
                                .method("createDirectoryAtPath:withIntermediateDirectories:attributes:error:", manager_create_dir)
                                .method("removeItemAtPath:error:", manager_remove)
                                .method("moveItemAtPath:toPath:error:", manager_move)
