@@ -7,6 +7,8 @@
 #include <bit>
 #include <charconv>
 #include <cstddef>
+#include <cerrno>
+#include <sys/random.h>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -113,13 +115,22 @@ std::optional<Uuid> read_machine_id(const char* path) {
   return id;
 }
 
-// sd_id128_get_machine_app_specific: HMAC-SHA256 keyed with the machine ID,
-// made a version 4 UUID.
+// Bind a fresh launch nonce to the application-specific machine identity.
+// Only the HMAC result is exposed; neither the machine ID nor nonce leaves here.
 std::optional<Uuid> derive_host_uuid() {
   std::optional<Uuid> machine = read_machine_id("/etc/machine-id");
   if (!machine) machine = read_machine_id("/var/lib/dbus/machine-id");
   if (!machine) return std::nullopt;
-  const Digest digest = hmac_sha256(*machine, kApplicationId);
+  std::array<std::uint8_t, 32> nonce;
+  std::size_t used = 0;
+  while (used < nonce.size()) {
+    const ssize_t got = ::getrandom(nonce.data() + used, nonce.size() - used, 0);
+    if (got < 0 && errno == EINTR) continue;
+    if (got <= 0) return std::nullopt;
+    used += static_cast<std::size_t>(got);
+  }
+  const Digest machine_key = hmac_sha256(*machine, kApplicationId);
+  const Digest digest = hmac_sha256(machine_key, nonce);
   Uuid out;
   std::copy_n(digest.begin(), out.size(), out.begin());
   out[6] = static_cast<std::uint8_t>((out[6] & 0x0f) | 0x40);
@@ -147,6 +158,31 @@ std::array<std::uint8_t, 32> hmac_sha256(std::span<const std::uint8_t> key, std:
 std::optional<Uuid> host_uuid() {
   static const std::optional<Uuid> value = derive_host_uuid();
   return value;
+}
+
+std::optional<std::string> host_serial() {
+  const std::optional<Uuid> uuid = host_uuid();
+  if (!uuid) return std::nullopt;
+  // Apple's serial alphabet leaves out vowels and look-alike letters.
+  static constexpr char kAlphabet[] = "0123456789CDFGHJKLMNPQRTVWXY";
+  static constexpr std::uint8_t kLabel[] = {'I', 'O', 'P', 'l', 'a', 't', 'f', 'o', 'r', 'm', 'S', 'e', 'r', 'i', 'a', 'l'};
+  const Digest digest = hmac_sha256(*uuid, kLabel);
+  std::string serial = "C02";
+  for (std::size_t i = 0; serial.size() < 12; ++i) serial += kAlphabet[digest[i] % (sizeof kAlphabet - 1)];
+  return serial;
+}
+
+std::optional<std::string> host_uuid_string() {
+  const std::optional<Uuid> uuid = host_uuid();
+  if (!uuid) return std::nullopt;
+  std::string text;
+  for (std::size_t i = 0; i < uuid->size(); ++i) {
+    if (i == 4 || i == 6 || i == 8 || i == 10) text += '-';
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    text += kHex[(*uuid)[i] >> 4];
+    text += kHex[(*uuid)[i] & 0x0f];
+  }
+  return text;
 }
 
 }  // namespace nightcap::darwin::identity

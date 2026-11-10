@@ -4,11 +4,16 @@
 #include "nightcap/darwin/iokit.h"
 
 #include <cstdint>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
 
 #include "foundation/fnd.h"
+#include "identity.h"
 #include "nightcap/darwin/systemconfiguration.h"
 #include "registry.h"
 
@@ -28,13 +33,24 @@ std::uint32_t g_master_port = 0;
 
 Id new_object() { return objc::retain(fnd::make_instance(g_object)); }
 
-// The registry has no entries, so lookups find nothing and matching
-// dictionaries are only carried around.
+// The registry holds one entry, the platform expert, which carries the
+// machine's model, UUID and serial number. Every other lookup finds nothing.
+constexpr std::uint32_t kPlatformExpert = 1;
+constexpr std::uint64_t kPlatformExpertId = 0x100000100;
+
 Id service_matching(const char* name) {
   return objc::retain(fnd::dictionary_from({{fnd::constant_string("IOProviderClass"), fnd::string_utf8(name != nullptr ? name : "")}}));
 }
 Id entry_id_matching(std::uint64_t) { return objc::retain(fnd::dictionary_from({})); }
-std::uint32_t matching_service(std::uint32_t, Id) { return 0; }
+
+// Takes the caller's reference to matching, as IOKit does.
+std::uint32_t matching_service(std::uint32_t, Id matching) {
+  if (matching == nullptr) return 0;
+  Id provider = fnd::msg(matching, "objectForKey:", fnd::constant_string("IOProviderClass"));
+  const bool platform = provider != nullptr && fnd::utf8_of(provider) == "IOPlatformExpertDevice";
+  objc::release(matching);
+  return platform ? kPlatformExpert : 0;
+}
 std::uint32_t matching_services(std::uint32_t, Id, std::uint32_t* iterator) {
   if (iterator != nullptr) *iterator = 0;
   return 0;
@@ -52,14 +68,43 @@ void* notification_port_create(std::uint32_t) { return new_object(); }
 void notification_port_destroy(Id port) { objc::release(port); }
 std::uint32_t notification_port_mach_port(void*) { return 0; }
 void dispatch_callout(void*) {}
-std::uint32_t registry_from_path(std::uint32_t, const char*) { return 0; }
-Id registry_property(std::uint32_t, Id, void*, std::uint32_t) { return nullptr; }
-std::uint32_t registry_properties(std::uint32_t, Id* out, void*, std::uint32_t) {
-  if (out != nullptr) *out = nullptr;
-  return kBadArgument;
+std::uint32_t registry_from_path(std::uint32_t, const char* path) {
+  if (path == nullptr) return 0;
+  const std::string_view text = path;
+  return text == "IOService:/" || text == "IODeviceTree:/" ? kPlatformExpert : 0;
+}
+
+Id c_string_data(const char* text) { return fnd::data_from(text, std::strlen(text) + 1); }
+
+std::vector<std::pair<Id, Id>> platform_properties() {
+  std::vector<std::pair<Id, Id>> out = {
+      {fnd::string_utf8("model"), c_string_data(identity::kModel)},
+      {fnd::string_utf8("manufacturer"), c_string_data("Apple Inc.")},
+  };
+  if (const auto uuid = identity::host_uuid_string()) out.emplace_back(fnd::string_utf8("IOPlatformUUID"), fnd::string_utf8(*uuid));
+  if (const auto serial = identity::host_serial()) out.emplace_back(fnd::string_utf8("IOPlatformSerialNumber"), fnd::string_utf8(*serial));
+  return out;
+}
+
+Id registry_property(std::uint32_t entry, Id key, void*, std::uint32_t) {
+  if (entry != kPlatformExpert || key == nullptr) return nullptr;
+  const std::string name = fnd::utf8_of(key);
+  for (const auto& [property, value] : platform_properties()) {
+    if (fnd::utf8_of(property) == name) return objc::retain(value);
+  }
+  return nullptr;
+}
+std::uint32_t registry_properties(std::uint32_t entry, Id* out, void*, std::uint32_t) {
+  if (out == nullptr) return kBadArgument;
+  *out = entry == kPlatformExpert ? objc::retain(fnd::dictionary_from(platform_properties())) : nullptr;
+  return *out != nullptr ? 0 : kBadArgument;
 }
 std::uint32_t registry_parent(std::uint32_t, const char*, std::uint32_t*) { return kNotFound; }
-std::uint32_t registry_entry_id(std::uint32_t, std::uint64_t*) { return kBadArgument; }
+std::uint32_t registry_entry_id(std::uint32_t entry, std::uint64_t* id) {
+  if (entry != kPlatformExpert || id == nullptr) return kBadArgument;
+  *id = kPlatformExpertId;
+  return 0;
+}
 
 // No HID devices exist, so the manager reports an empty set and never calls back.
 Id hid_manager_create(void*, std::uint32_t) { return new_object(); }

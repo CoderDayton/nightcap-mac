@@ -31,6 +31,7 @@ add_executable(darwin_test
   darwin/appkit_test.cc
   darwin/carbon_test.cc
   darwin/coregraphics_test.cc
+  darwin/iokit_test.cc
   darwin/opengl_test.cc
   darwin/coreservices_test.cc
   darwin/foundation_test.cc
@@ -209,6 +210,17 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${coregraphics_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/coregraphics_probe")
   add_dependencies(darwin_test darwin_fixture_coregraphics_probe)
+  set(iokit_tbd "${fixture_dir}/IOKit.tbd")
+  add_custom_command(
+    OUTPUT "${iokit_tbd}"
+    COMMAND nightcap-darwin-tbd iokit > "${iokit_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating IOKit.tbd")
+  nightcap_macho_fixture(darwin_fixture_iokit_probe OBJC
+    SOURCES darwin/fixtures/iokit_probe.m
+    LINK "${iokit_tbd}" "${corefoundation_tbd}" "${foundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/iokit_probe")
+  add_dependencies(darwin_test darwin_fixture_iokit_probe)
   nightcap_macho_fixture(darwin_fixture_hello OBJC
     SOURCES darwin/fixtures/hello.m
     LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
