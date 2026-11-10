@@ -95,6 +95,7 @@ void define_all() {
   define_bundle();
   define_misc();
   define_runloop();
+  define_kvo();
   ak::define_all();
   for (const char* name :
        {"NSLocalizedDescriptionKey", "NSUnderlyingErrorKey", "NSArgumentDomain", "NSHTTPCookieDomain", "NSHTTPCookieExpires",

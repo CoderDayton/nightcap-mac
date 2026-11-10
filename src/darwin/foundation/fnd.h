@@ -201,6 +201,9 @@ void define_extra();
 void define_bundle();
 void define_misc();
 void define_runloop();
+void define_kvo();
+// Drops the KVO registrations on an object that is being freed.
+void kvo_forget(Id object);
 
 std::string main_bundle_root();
 Id url_from_path(const std::string& path);

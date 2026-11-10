@@ -124,6 +124,8 @@ TEST_F(DarwinAppKit, TypingIntoATextViewInsertsTextAndTellsTheDelegate) {
 
 TEST_F(DarwinAppKit, ViewLayersKeepTheirTreeAndProperties) { EXPECT_EQ(call("_probe_layer"), 127); }
 
+TEST_F(DarwinAppKit, ObserversHearAViewJoinAWindowUntilRemoved) { EXPECT_EQ(call("_probe_window_observed"), 3); }
+
 TEST_F(DarwinAppKit, ScrollEventsCarryTheirDelta) {
   appkit::RawEvent scroll;
   scroll.kind = appkit::EventKind::kScroll;

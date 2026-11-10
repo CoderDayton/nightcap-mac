@@ -49,6 +49,11 @@ Nightcap's Foundation is C++ written on its own Objective-C runtime
 - **Run loops.** `NSRunLoop` per thread with an eventfd wake, `NSTimer`, and
   version-0 `CFRunLoopSource`s. Every mode behaves as the common mode. The main
   loop drains the main dispatch queue each turn.
+- **Key-value observing.** `NSObject` keeps observers per key and notifies them
+  from `willChangeValueForKey:`/`didChangeValueForKey:`, with the new, old,
+  initial and prior options. Setters are not swizzled: a key notifies only
+  where our classes announce it (today, `NSView`'s `window`). Key paths are
+  single keys.
 - **Functions and constants.** `NSLog`, `NSStringFromClass`, `NSClassFromString`,
   selector conversions, `NSSearchPathForDirectoriesInDomains`, two rectangle
   helpers, and the string constants the client imports.

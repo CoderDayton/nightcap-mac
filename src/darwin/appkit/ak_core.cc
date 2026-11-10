@@ -175,7 +175,10 @@ Id view_window(Id self, Sel) { return S(self).window; }
 Id view_subviews(Id self, Sel) { return array_from(S(self).subviews); }
 
 void attach_window(Id view, Id window) {
+  const bool changed = S(view).window != window;
+  if (changed) msg<void>(view, "willChangeValueForKey:", constant_string("window"));
   S(view).window = window;
+  if (changed) msg<void>(view, "didChangeValueForKey:", constant_string("window"));
   for (Id sub : S(view).subviews) attach_window(sub, window);
   if (responds(view, "viewDidMoveToWindow")) msg<void>(view, "viewDidMoveToWindow");
 }
@@ -280,6 +283,7 @@ void add_fallback(Builder& builder) {
 }
 
 void ak_dealloc(Id self, Sel) {
+  kvo_forget(self);
   if (void* slot = state_slot(self)) delete static_cast<Obj*>(slot);
   state_slot(self) = nullptr;
   objc::instance_dispose(self);
@@ -435,7 +439,7 @@ void window_set_content_view(Id self, Sel, Id view) {
   if (view == s.content_view) return;
   if (view != nullptr) objc::retain(view);
   if (s.content_view != nullptr) {
-    S(s.content_view).window = nullptr;
+    attach_window(s.content_view, nullptr);
     objc::release(s.content_view);
   }
   s.content_view = view;

@@ -242,6 +242,41 @@ int probe_layer(void) {
                [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut] != nil);
 }
 
+// RBXDisplayRefreshRateObserver watches its view's window this way.
+@interface NSObject (KVO)
+- (void)addObserver:(id)observer forKeyPath:(id)path options:(NSUInteger)options context:(void*)context;
+- (void)removeObserver:(id)observer forKeyPath:(id)path;
+- (BOOL)isEqual:(id)other;
+@end
+@interface NSDictionary : NSObject
+- (id)objectForKey:(id)key;
+@end
+@interface NSView (Detach)
+- (void)removeFromSuperview;
+@end
+
+static int g_window_changes, g_window_matches;
+
+@interface WindowWatcher : NSObject
+@end
+@implementation WindowWatcher
+- (void)observeValueForKeyPath:(id)path ofObject:(id)object change:(id)change context:(void*)context {
+  g_window_changes++;
+  if ([path isEqual:@"window"] && context == (void*)7 && [change objectForKey:@"new"] == g_window) g_window_matches++;
+}
+@end
+
+int probe_window_observed(void) {
+  NSView* view = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {10, 10}}];
+  WindowWatcher* watcher = [WindowWatcher new];
+  [view addObserver:watcher forKeyPath:@"window" options:1 context:(void*)7];
+  [[g_window contentView] addSubview:view];
+  const int joined = g_window_changes == 1 && g_window_matches == 1;
+  [view removeObserver:watcher forKeyPath:@"window"];
+  [view removeFromSuperview];
+  return joined + 2 * (g_window_changes == 1);
+}
+
 int probe_editor_clear(void) {
   [g_editor setString:nil];
   return (int)[[g_editor string] length];
