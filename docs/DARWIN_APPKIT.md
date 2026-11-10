@@ -37,7 +37,10 @@ normal build); AppKit itself draws nothing.
   `src/darwin/opengl.cc`: one `jmp` stub per name in `opengl_functions.inc`
   forwards to the driver's address from the backend, and returns 0 for names
   the driver lacks. `dlopen` of `.../Versions/Current/OpenGL` resolves to
-  `Versions/A`.
+  `Versions/A`. `glShaderSource` rewrites the client's `uintExpr * 1 + 0]`
+  constant-buffer indices to unsigned, which GLSL 1.50 requires and Apple's
+  compiler does not. `NIGHTCAP_GL_DUMP_SHADERS=<dir>` saves each shader, with
+  the driver's log beside any that fail to compile.
 - **Backends.** `appkit::Backend` is the window-system interface.
   `HeadlessBackend` keeps windows as bookkeeping and takes injected events (the
   tests use it). The SDL3 backend maps SDL scancodes to macOS key codes and is

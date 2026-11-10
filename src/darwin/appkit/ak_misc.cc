@@ -65,7 +65,7 @@ Id image_with_handler(Class cls, Sel, Size size, signed char, const void*) { ret
 void image_draw(Id, Sel, Rect, Rect, std::int64_t, double) {}
 void image_add_rep(Id, Sel, Id) {}
 
-struct Bitmap : Obj {
+struct Bitmap : State {
   std::vector<unsigned char> pixels;
   unsigned char* plane = nullptr;
 };
