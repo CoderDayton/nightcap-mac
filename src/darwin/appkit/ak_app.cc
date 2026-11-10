@@ -221,6 +221,7 @@ void app_finish_launching(Id app, Sel) {
 
 void app_activate(Id app, Sel, signed char) { activate(app); }
 signed char app_is_active(Id, Sel) { return g_active ? 1 : 0; }
+signed char app_is_hidden(Id, Sel) { return 0; }
 signed char app_is_running(Id, Sel) { return g_launched && !g_stop ? 1 : 0; }
 Id app_delegate(Id self, Sel) { return S(self).delegate; }
 void app_set_delegate(Id self, Sel, Id delegate) { S(self).delegate = delegate; }
@@ -340,6 +341,7 @@ void define_app() {
       .method("replyToApplicationShouldTerminate:", app_reply_terminate)
       .method("activateIgnoringOtherApps:", app_activate)
       .method("isActive", app_is_active)
+      .method("isHidden", app_is_hidden)
       .method("isRunning", app_is_running)
       .method("delegate", app_delegate)
       .method("setDelegate:", app_set_delegate)

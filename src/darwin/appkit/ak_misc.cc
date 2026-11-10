@@ -88,6 +88,7 @@ unsigned char* bitmap_data(Id self, Sel) {
 }
 std::int64_t bitmap_wide(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "pixelsWide")); }
 std::int64_t bitmap_high(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "pixelsHigh")); }
+Size bitmap_size(Id self, Sel) { return Size{number_prop(self, "pixelsWide"), number_prop(self, "pixelsHigh")}; }
 
 Id g_cursor = nullptr;
 Id cursor_shared(Class cls, Sel) {
@@ -282,7 +283,8 @@ void define_misc() {
               bitmap_init)
       .method("bitmapData", bitmap_data)
       .method("pixelsWide", bitmap_wide)
-      .method("pixelsHigh", bitmap_high);
+      .method("pixelsHigh", bitmap_high)
+      .method("size", bitmap_size);
   bitmap.finish();
 
   Builder cursor = value_class("NSCursor");
