@@ -1,0 +1,122 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include <gtest/gtest.h>
+
+#include "nightcap/darwin/foundation.h"
+#include "probe_image.h"
+
+namespace nightcap::darwin {
+namespace {
+
+using testing::probe;
+
+class DarwinFoundation : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    attach_thread();
+    linker_ = new loader::Linker({});
+    linker_->add_host_library(make_libsystem());
+    linker_->add_host_library(make_libobjc());
+    linker_->add_host_library(make_foundation());
+    linker_->add_host_library(make_corefoundation());
+    attach_objc(*linker_);
+    const Result<void> loaded = linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "foundation_probe");
+    ASSERT_TRUE(loaded) << loaded.error().message;
+    set_loaded_images(linker_->images());
+    set_linker(linker_);
+    char* argv[] = {const_cast<char*>("foundation_probe"), nullptr};
+    char* envp[] = {nullptr};
+    const Result<void> initialized = linker_->run_initializers(1, argv, envp);
+    ASSERT_TRUE(initialized) << initialized.error().message;
+  }
+
+  int call(const char* name) {
+    const auto fn = probe<int (*)()>(linker_, name);
+    return fn != nullptr ? fn() : -1;
+  }
+
+  loader::Linker* linker_ = nullptr;
+};
+
+TEST_F(DarwinFoundation, FormatsStringsLikeNSString) { EXPECT_EQ(call("_probe_string_format"), 1); }
+
+TEST_F(DarwinFoundation, LiteralsAreUtf16Strings) { EXPECT_EQ(call("_probe_literal_length"), 50 + 7); }
+
+TEST_F(DarwinFoundation, StringOperationsWork) { EXPECT_EQ(call("_probe_string_operations"), 63); }
+
+TEST_F(DarwinFoundation, MutableStringsAppend) { EXPECT_EQ(call("_probe_mutable_string"), 1); }
+
+TEST_F(DarwinFoundation, NumbersKeepTheirValues) { EXPECT_EQ(call("_probe_number_values"), 31); }
+
+TEST_F(DarwinFoundation, SmallNumbersAreTaggedPointers) { EXPECT_EQ(call("_probe_number_is_tagged"), 1); }
+
+TEST_F(DarwinFoundation, CollectionLiteralsAndSubscripts) { EXPECT_EQ(call("_probe_literals_and_subscripts"), 3220); }
+
+TEST_F(DarwinFoundation, FastEnumerationWalksArrays) { EXPECT_EQ(call("_probe_fast_enumeration"), 820); }
+
+TEST_F(DarwinFoundation, DictionariesReplaceAndLookUp) { EXPECT_EQ(call("_probe_dictionary"), 100000); }
+
+TEST_F(DarwinFoundation, DataEncodesBase64) { EXPECT_EQ(call("_probe_data_base64"), 3); }
+
+TEST_F(DarwinFoundation, UuidStringsAreCanonical) { EXPECT_EQ(call("_probe_uuid"), 36); }
+
+TEST_F(DarwinFoundation, LocksExcludeAndRelease) { EXPECT_EQ(call("_probe_lock"), 1); }
+
+TEST_F(DarwinFoundation, AutoreleasePoolsDrainTheirObjects) { EXPECT_EQ(call("_probe_pool"), 1); }
+
+TEST_F(DarwinFoundation, JsonParsesIntoFoundationObjects) { EXPECT_EQ(call("_probe_json_parse"), 2114); }
+
+TEST_F(DarwinFoundation, JsonSerializesCompactly) { EXPECT_EQ(call("_probe_json_serialize"), 1); }
+
+TEST_F(DarwinFoundation, CharacterSetsTrimStrings) { EXPECT_EQ(call("_probe_trim"), 1); }
+
+TEST_F(DarwinFoundation, ForwardInvocationRelaysIntegerCalls) { EXPECT_EQ(call("_probe_forward_invocation_integer"), 42); }
+
+TEST_F(DarwinFoundation, ForwardInvocationRelaysFloatingPointCalls) { EXPECT_EQ(call("_probe_forward_invocation_double"), 45); }
+
+TEST_F(DarwinFoundation, ForwardInvocationRelaysStructReturns) { EXPECT_EQ(call("_probe_forward_invocation_struct"), 33); }
+
+#ifdef NIGHTCAP_DARWIN_ROOT
+class DarwinFoundationExceptions : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    attach_thread();
+    loader::LoadOptions options;
+    options.system_root = NIGHTCAP_DARWIN_ROOT;
+    linker_ = new loader::Linker(options);
+    linker_->add_host_library(make_libsystem());
+    linker_->add_host_library(make_libobjc());
+    linker_->add_host_library(make_foundation());
+    linker_->add_host_library(make_corefoundation());
+    attach_objc(*linker_);
+    const Result<void> loaded =
+        linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "foundation_exception_probe");
+    ASSERT_TRUE(loaded) << loaded.error().message;
+    set_loaded_images(linker_->images());
+    set_linker(linker_);
+    char* argv[] = {const_cast<char*>("foundation_exception_probe"), nullptr};
+    char* envp[] = {nullptr};
+    const Result<void> initialized = linker_->run_initializers(1, argv, envp);
+    ASSERT_TRUE(initialized) << initialized.error().message;
+  }
+
+  int call(const char* name) {
+    const auto fn = probe<int (*)()>(linker_, name);
+    return fn != nullptr ? fn() : -1;
+  }
+
+  loader::Linker* linker_ = nullptr;
+};
+
+TEST_F(DarwinFoundationExceptions, FoundationRaisesReachGuestCatch) { EXPECT_EQ(call("_probe_range_exception"), 1); }
+
+TEST_F(DarwinFoundationExceptions, MutatingAnArrayWhileEnumeratingRaises) { EXPECT_EQ(call("_probe_array_mutation"), 1); }
+
+TEST_F(DarwinFoundationExceptions, MutatingADictionaryWhileEnumeratingRaises) { EXPECT_EQ(call("_probe_dictionary_mutation"), 1); }
+
+TEST_F(DarwinFoundationExceptions, ThrowsCrossTheForwardingTrampoline) { EXPECT_EQ(call("_probe_throw_through_forwarding"), 1); }
+#endif
+
+}  // namespace
+}  // namespace nightcap::darwin

@@ -29,11 +29,12 @@ set(_nightcap_fixture_ldflags
 
 # nightcap_macho_fixture(<name> SOURCES <c files> OUTPUT <file>
 #                        [DYLIB INSTALL_NAME <name>] [LINK <fixture outputs>]
-#                        [LDFLAGS <flags>] [CXX])
-# CXX compiles C++ against the Mach-O libc++ and the Darwin sysroot
+#                        [LDFLAGS <flags>] [CXX] [OBJC [ARC]])
+# OBJC compiles Objective-C against no SDK; ARC turns on automatic reference
+# counting. CXX compiles C++ against the Mach-O libc++ and the Darwin sysroot
 # (NightcapLibcxx.cmake), which must be found.
 function(nightcap_macho_fixture name)
-  cmake_parse_arguments(ARG "DYLIB;CXX" "OUTPUT;INSTALL_NAME" "SOURCES;LINK;LDFLAGS" ${ARGN})
+  cmake_parse_arguments(ARG "DYLIB;CXX;OBJC;ARC" "OUTPUT;INSTALL_NAME" "SOURCES;LINK;LDFLAGS" ${ARGN})
   set(compiler "${NIGHTCAP_FIXTURE_CC}")
   set(cflags ${_nightcap_fixture_cflags})
   set(ldflags ${_nightcap_fixture_ldflags})
@@ -45,6 +46,19 @@ function(nightcap_macho_fixture name)
     set(cflags --target=x86_64-apple-macos10.15 -O1 -fno-stack-protector -std=c++20
                -isystem "${NIGHTCAP_LIBCXX_INCLUDE}" "@${NIGHTCAP_DARWIN_SDK}/flags.txt")
     set(depends nightcap_libcxx)
+  endif()
+  if(ARG_OBJC)
+    if(ARG_CXX)
+      set(cflags ${cflags} -x objective-c++ -fobjc-exceptions -fobjc-runtime=macosx-10.15)
+    else()
+      set(cflags ${cflags} -x objective-c -fno-objc-exceptions -fobjc-runtime=macosx-${NIGHTCAP_FIXTURE_MIN_OS})
+    endif()
+    list(APPEND cflags -fblocks)
+    if(ARG_ARC)
+      list(APPEND cflags -fobjc-arc)
+    else()
+      list(APPEND cflags -fno-objc-arc)
+    endif()
   endif()
   set(objects)
   foreach(src IN LISTS ARG_SOURCES)

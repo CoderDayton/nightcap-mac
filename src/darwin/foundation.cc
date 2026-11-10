@@ -1,0 +1,154 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include "nightcap/darwin/foundation.h"
+
+#include <unistd.h>
+
+#include <cstdarg>
+#include <cstdio>
+#include <ctime>
+#include <mutex>
+
+#include "foundation/fnd_string.h"
+#include "registry.h"
+
+namespace nightcap::darwin::fnd {
+Id search_path(std::int64_t directory);
+}
+
+namespace nightcap::darwin {
+namespace {
+
+using namespace fnd;
+
+struct Rect {
+  double x, y, width, height;
+};
+struct Point {
+  double x, y;
+};
+struct Size {
+  double width, height;
+};
+
+void ns_logv(Id format, std::va_list args) {
+  const std::string text = format_utf8(utf8_of(format), args);
+  std::time_t now = std::time(nullptr);
+  std::tm local{};
+  localtime_r(&now, &local);
+  char stamp[64];
+  std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M:%S", &local);
+  std::fprintf(stderr, "%s %d NSLog: %s\n", stamp, static_cast<int>(getpid()), text.c_str());
+}
+void ns_log(Id format, ...) {
+  std::va_list args;
+  va_start(args, format);
+  ns_logv(format, args);
+  va_end(args);
+}
+Id ns_string_from_class(objc::Class cls) { return cls == nullptr ? nullptr : string_utf8(objc::class_name_of(cls)); }
+objc::Class ns_class_from_string(Id name) { return name == nullptr ? nullptr : objc::class_named(utf8_pointer(name)); }
+Id ns_string_from_selector(objc::Sel sel) { return sel == nullptr ? nullptr : string_utf8(sel); }
+objc::Sel ns_selector_from_string(Id name) { return name == nullptr ? nullptr : objc::sel_register(utf8_pointer(name)); }
+Id ns_search_paths(std::int64_t directory, std::uint64_t, bool) {
+  return array_from({fnd::search_path(directory)});
+}
+Id ns_home_directory() {
+  const char* home = std::getenv("HOME");
+  return string_utf8(home != nullptr ? home : "/");
+}
+Id ns_temporary_directory() { return string_utf8("/tmp/"); }
+Rect ns_inset_rect(Rect r, double dx, double dy) { return {r.x + dx, r.y + dy, r.width - 2 * dx, r.height - 2 * dy}; }
+bool ns_point_in_rect(Point p, Rect r) { return p.x >= r.x && p.y >= r.y && p.x < r.x + r.width && p.y < r.y + r.height; }
+
+Rect g_zero_rect{};
+Size g_zero_size{};
+std::map<std::string, Id>& constants() {
+  static std::map<std::string, Id> table;
+  return table;
+}
+
+void define_all() {
+  objc::register_root_class();
+  define_core();
+  define_strings();
+  define_values();
+  define_collections();
+  define_dictionaries();
+  define_data();
+  define_system();
+  define_extra();
+  for (const char* name :
+       {"NSLocalizedDescriptionKey", "NSUnderlyingErrorKey", "NSArgumentDomain", "NSHTTPCookieDomain", "NSHTTPCookieExpires",
+        "NSHTTPCookieName", "NSHTTPCookiePath", "NSHTTPCookieSecure", "NSHTTPCookieValue", "NSHTTPCookieVersion",
+        "NSProcessInfoPowerStateDidChangeNotification", "NSProcessInfoThermalStateDidChangeNotification", "NSInvalidArgumentException",
+        "NSRangeException", "NSGenericException", "NSInternalInconsistencyException"}) {
+    constants()[std::string("_") + name] = constant_string(name);
+  }
+}
+
+void ensure_defined() {
+  static std::once_flag once;
+  std::call_once(once, define_all);
+}
+
+}  // namespace
+
+loader::HostLibrary make_foundation() {
+  ensure_defined();
+  loader::HostLibrary library{std::string(kFoundationInstallName)};
+  const struct {
+    const char* name;
+    objc::Class cls;
+  } classes[] = {
+      {"NSString", g_classes.string},       {"NSMutableString", g_classes.mutable_string},
+      {"NSConstantString", g_classes.constant_string}, {"NSNumber", g_classes.number},
+      {"NSNull", g_classes.null},           {"NSDate", g_classes.date},
+      {"NSUUID", g_classes.uuid},           {"NSData", g_classes.data},
+      {"NSMutableData", g_classes.mutable_data}, {"NSArray", g_classes.array},
+      {"NSMutableArray", g_classes.mutable_array}, {"NSDictionary", g_classes.dictionary},
+      {"NSMutableDictionary", g_classes.mutable_dictionary}, {"NSSet", g_classes.set},
+      {"NSMutableSet", g_classes.mutable_set}, {"NSException", g_classes.exception},
+      {"NSLock", g_classes.lock},           {"NSRecursiveLock", g_classes.recursive_lock},
+      {"NSCondition", g_classes.condition}, {"NSAutoreleasePool", g_classes.pool},
+      {"NSThread", g_classes.thread},       {"NSMethodSignature", g_classes.signature},
+      {"NSInvocation", g_classes.invocation}, {"NSNotification", g_classes.notification},
+      {"NSNotificationCenter", g_classes.notification_center}, {"NSProcessInfo", g_classes.process_info},
+      {"NSBundle", g_classes.bundle},       {"NSFileManager", g_classes.file_manager},
+      {"NSInputStream", g_classes.input_stream},
+  };
+  for (const auto& [name, cls] : classes) {
+    define(library, std::string("_OBJC_CLASS_$_") + name, cls);
+    define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
+  }
+  for (const char* name : {"NSError", "NSCharacterSet", "NSJSONSerialization", "NSAssertionHandler"}) {
+    objc::Class cls = objc::class_named(name);
+    define(library, std::string("_OBJC_CLASS_$_") + name, cls);
+    define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
+  }
+  for (auto& [name, value] : constants()) define(library, name, &value);
+  define(library, "_NSLog", &ns_log);
+  define(library, "_NSLogv", &ns_logv);
+  define(library, "_NSStringFromClass", &ns_string_from_class);
+  define(library, "_NSClassFromString", &ns_class_from_string);
+  define(library, "_NSStringFromSelector", &ns_string_from_selector);
+  define(library, "_NSSelectorFromString", &ns_selector_from_string);
+  define(library, "_NSSearchPathForDirectoriesInDomains", &ns_search_paths);
+  define(library, "_NSHomeDirectory", &ns_home_directory);
+  define(library, "_NSTemporaryDirectory", &ns_temporary_directory);
+  define(library, "_NSInsetRect", &ns_inset_rect);
+  define(library, "_NSPointInRect", &ns_point_in_rect);
+  define(library, "_NSZeroRect", &g_zero_rect);
+  define(library, "_NSZeroSize", &g_zero_size);
+  return library;
+}
+
+loader::HostLibrary make_corefoundation() {
+  ensure_defined();
+  loader::HostLibrary library{std::string(kCoreFoundationInstallName)};
+  define(library, "___CFConstantStringClassReference", g_classes.constant_string);
+  return library;
+}
+
+}  // namespace nightcap::darwin

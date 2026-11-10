@@ -140,6 +140,11 @@ struct Linker::State {
   std::optional<fs::path> canonical_root;
   bool loaded = false;
   bool initialized = false;
+  ImageObserver observer;
+
+  ImageInfo info_of(const LoadedImage& image) const {
+    return ImageInfo{image.path.string(), image.install_name, image.header_address, image.mapping.slide()};
+  }
 
   // Kept alive for ProgramVars, which images may read after initializers.
   int argc = 0;
@@ -517,6 +522,7 @@ Result<void> Linker::State::run_initializers_of(LoadedImage& image) {
       NIGHTCAP_TRY_VOID(run_initializers_of(*dependency.library.image));
     }
   }
+  if (observer.initializing) observer.initializing(info_of(image));
   for (const macho::Segment& segment : image.image.segments) {
     for (const macho::Section& section : segment.sections) {
       if (section.type() != macho::section_type::kModInitFuncPointers) continue;
@@ -543,6 +549,8 @@ Linker::Linker(LoadOptions options) : state_(std::make_unique<State>()) {
 Linker::~Linker() = default;
 
 void Linker::add_host_library(HostLibrary library) { state_->hosts.push_back(std::move(library)); }
+
+void Linker::set_image_observer(ImageObserver observer) { state_->observer = std::move(observer); }
 
 Result<void> Linker::load_executable(const fs::path& path) {
   State& s = *state_;
@@ -589,6 +597,10 @@ Result<void> Linker::run_initializers(int argc, char** argv, char** envp) {
   // ProgramVars describes the program: mh is always the main executable.
   s.vars = ProgramVars{reinterpret_cast<const void*>(s.images.front()->header_address), &s.argc,
                        &s.argv, &s.envp, &s.progname};
+  if (s.observer.mapped) {
+    const std::vector<ImageInfo> all = images();
+    s.observer.mapped(all);
+  }
   // Images reached only through upward links are initialized too; main runs last.
   for (std::size_t i = 1; i < s.images.size(); ++i) {
     NIGHTCAP_TRY_VOID(s.run_initializers_of(*s.images[i]));
@@ -705,12 +717,24 @@ std::optional<UnwindSections> Linker::find_unwind_sections(std::uintptr_t addres
   return std::nullopt;
 }
 
+std::optional<SectionRange> Linker::find_section(std::uintptr_t header_address, std::string_view segment,
+                                                 std::string_view section) const {
+  for (const auto& image : state_->images) {
+    if (image->header_address != header_address) continue;
+    for (const macho::Segment& seg : image->image.segments) {
+      for (const macho::Section& s : seg.sections) {
+        if (s.segment_name != segment || s.name != section) continue;
+        return SectionRange{image->mapping.live(s.address), static_cast<std::size_t>(s.size)};
+      }
+    }
+    return std::nullopt;
+  }
+  return std::nullopt;
+}
+
 std::vector<ImageInfo> Linker::images() const {
   std::vector<ImageInfo> out;
-  for (const auto& image : state_->images) {
-    out.push_back(ImageInfo{image->path.string(), image->install_name, image->header_address,
-                            image->mapping.slide()});
-  }
+  for (const auto& image : state_->images) out.push_back(state_->info_of(*image));
   return out;
 }
 

@@ -15,8 +15,10 @@ Early development. Nothing runs the client yet.
 | Loader: segments, fixups, imports, weak coalescing, thread-locals, initializers | Done; loads RobloxPlayer in about 22 ms |
 | Host libSystem | Done; covers every libSystem import RobloxPlayer has |
 | Mach-O libc++ (LLVM 23.1.4, with libc++abi and libunwind) | Done; exports all 380 symbols the client takes from it, and C++ exceptions unwind |
-| libobjc, CoreFoundation, libresolv, libbsm | Next; RobloxPlayer has 605 unbound imports left, all in these and the frameworks |
-| Foundation, AppKit, Metal/OpenGL | Planned; see `docs/MAC_LAYER_MAP.md` |
+| Objective-C runtime (libobjc) | Done, with tagged pointers and `forwardInvocation:`; 56 of RobloxPlayer's 63 classes realize, the other 7 wait for AppKit and the URL/archiving half of Foundation; see `docs/DARWIN_LIBOBJC.md` |
+| Foundation core | Done: strings, numbers, collections, data, JSON, errors, locks, `NSInvocation`; URL loading, archivers, `NSTask`, `NSPredicate` and `NSOperationQueue` are still missing; see `docs/DARWIN_FOUNDATION.md` |
+| CoreFoundation, libresolv, libbsm | Next; RobloxPlayer has 924 unbound imports left, most in these and the other frameworks |
+| AppKit, Metal/OpenGL | Planned; see `docs/MAC_LAYER_MAP.md` |
 
 ## Layout
 

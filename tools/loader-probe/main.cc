@@ -14,6 +14,8 @@
 #include <string_view>
 #include <vector>
 
+#include "nightcap/darwin/foundation.h"
+#include "nightcap/darwin/libobjc.h"
 #include "nightcap/darwin/libsystem.h"
 #include "nightcap/loader/linker.h"
 
@@ -49,6 +51,9 @@ int main(int argc, char** argv) {
 
   nightcap::loader::Linker linker(options);
   linker.add_host_library(nightcap::darwin::make_libsystem());
+  linker.add_host_library(nightcap::darwin::make_libobjc());
+  linker.add_host_library(nightcap::darwin::make_foundation());
+  linker.add_host_library(nightcap::darwin::make_corefoundation());
   const auto started = std::chrono::steady_clock::now();
   const nightcap::Result<void> loaded = linker.load_executable(executable);
   const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started);
@@ -61,6 +66,13 @@ int main(int argc, char** argv) {
   for (const nightcap::loader::ImageInfo& image : linker.images()) {
     std::printf("image\t0x%llx\t%s\n", static_cast<unsigned long long>(image.header_address),
                 image.path.c_str());
+  }
+
+  const nightcap::darwin::ObjcMapReport objc = nightcap::darwin::map_objc_images(linker);
+  std::printf("objc\t%zu classes\t%zu realized\t%zu categories\t%zu attached\t%zu protocols\n", objc.classes,
+              objc.realized, objc.categories, objc.attached, objc.protocols);
+  if (list) {
+    for (const std::string& name : objc.unrealized) std::printf("unrealized\t%s\n", name.c_str());
   }
 
   const auto unbound = linker.unbound_imports();

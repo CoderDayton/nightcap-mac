@@ -190,6 +190,12 @@ void block_release(const void* raw) {
   std::free(block);
 }
 
+bool is_block_object(const void* object) {
+  if (object == nullptr) return false;
+  void* const isa = *static_cast<void* const*>(object);
+  return isa == g_stack_block_class || isa == g_global_block_class || isa == g_malloc_block_class;
+}
+
 void set_block_object_hooks(BlockObjectHook retain, BlockObjectHook release) {
   retain_hook.store(retain != nullptr ? retain : default_retain);
   release_hook.store(release != nullptr ? release : default_release);

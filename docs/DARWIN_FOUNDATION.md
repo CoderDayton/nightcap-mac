@@ -1,0 +1,62 @@
+# Foundation
+
+Nightcap's Foundation is C++ written on its own Objective-C runtime
+(`docs/DARWIN_LIBOBJC.md`). `make_foundation()` returns the host library at
+`/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation`;
+`make_corefoundation()` returns the one symbol the compiler's `@"..."`
+literals need, `___CFConstantStringClassReference`. Add libobjc first.
+
+## What exists
+
+- **Strings.** `NSString` stores UTF-16, as Foundation does, and answers the
+  compiler's constant strings in place (`NSConstantString` reads the literal's
+  flags, pointer and length; its instances are static, so reference counting
+  skips them). `stringWithFormat:` runs a format engine with `%@`, the length
+  modifiers and `*` widths. Paths, percent encoding, `NSMutableString` and
+  `NSCharacterSet` are included.
+- **Numbers.** Integers up to 56 bits and booleans are tagged pointers (tag 3);
+  doubles and wider integers are heap objects.
+- **Collections.** `NSArray`, `NSDictionary`, `NSSet` and their mutable forms,
+  `NSEnumerator`, fast enumeration for `for ... in`, literals and subscripts,
+  block enumeration and comparator sorts. Dictionaries hash by `-hash` and
+  compare with `-isEqual:`.
+- **Data and values.** `NSData` (base64, files), `NSDate`, `NSUUID`, `NSNull`,
+  `NSError`, `NSJSONSerialization`.
+- **Runtime support.** `NSMethodSignature`, `NSInvocation`, `NSException`,
+  `NSAutoreleasePool`, `NSLock`, `NSRecursiveLock`, `NSCondition`.
+- **System.** `NSProcessInfo`, `NSThread`, `NSNotificationCenter`, `NSBundle`
+  (`set_main_bundle_path` points it at RobloxPlayer.app), `NSFileManager`, and
+  an `NSInputStream` that guest classes can subclass.
+- **Functions and constants.** `NSLog`, `NSStringFromClass`, `NSClassFromString`,
+  selector conversions, `NSSearchPathForDirectoriesInDomains`, two rectangle
+  helpers, and the string constants the client imports.
+
+## Not yet
+
+URL loading (`NSURL`, `NSURLSession`, `NSURLConnection`, requests, cookies,
+HTTP responses), `NSKeyedArchiver` and `NSKeyedUnarchiver`, `NSTask`,
+`NSPredicate`, `NSOperationQueue`, `NSFileHandle`, `NSAppleEventManager`,
+`NSBackgroundActivityScheduler`, `NSDistributedNotificationCenter`, run loops
+and timers (CoreFoundation), `NSUserDefaults`, locale and date formatting.
+RobloxPlayer's unbound Foundation imports were 49 before this layer and are
+21 now, all of them classes in this list (plus `NSLayoutConstraint`, which
+belongs to AppKit).
+
+## Limits
+
+- Collections are not thread-safe against concurrent mutation, as on macOS.
+- An `NSException` raised by Foundation unwinds to the guest's `@catch` without
+  running host destructors; see `docs/DARWIN_LIBOBJC.md`. Mutating an array,
+  dictionary or set while it is fast-enumerated raises `NSGenericException`.
+- `UTF8String` on a string that is not Foundation's own returns bytes owned by an
+  autoreleased copy, so they live until the pool drains.
+- `NSData` copies on creation, so `initWithBytesNoCopy:` frees at once when
+  asked to take ownership.
+
+## Tests
+
+`tests/darwin/foundation_test.cc` loads `fixtures/foundation_probe.m`, built
+with `clang` and no SDK against generated stubs (`nightcap-darwin-tbd
+foundation`, `corefoundation`). It covers formatting, literals, subscripts,
+fast enumeration, tagged numbers, JSON, character sets, locks, pools and
+`forwardInvocation:` for integer, floating-point and struct-returning calls.

@@ -70,7 +70,8 @@ Counts are for the main binary. "C" is imported C symbols; "cls" is ObjC classes
   protocols, `NSSelectorFromString`, blocks (`_NSConcreteGlobalBlock`/`Stack`).
   Roblox defines 63 classes; 7 subclass AppKit/Foundation classes (`NSView`
   x3, `NSWindow`, `NSTextView`, `NSResponder`, `NSInputStream`), so our
-  classes must be subclassable from guest code.
+  classes must be subclassable from guest code. Nightcap's runtime is built
+  (`docs/DARWIN_LIBOBJC.md`); those 7 classes wait for the frameworks.
 
 ### 2. libSystem (547 C)
 
@@ -120,6 +121,8 @@ same kind of problem for Android: struct translation, errno, pthread, sockets.
 
 ### 5. Core frameworks
 
+- Foundation core is built (`docs/DARWIN_FOUNDATION.md`); URL loading,
+  archivers, `NSTask` and CoreFoundation remain.
 - CoreFoundation (103 C, 13 cls) and Foundation (18 C, 31 cls): strings,
   collections, run loop, `NSUserDefaults`, `NSBundle`, `NSFileManager`,
   `NSURLSession`/`NSURLConnection`, `NSJSONSerialization`,

@@ -28,6 +28,7 @@ target_include_directories(loader_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 add_executable(darwin_test
   darwin/cxx_test.cc
   darwin/dispatch_test.cc
+  darwin/foundation_test.cc
   darwin/dl_test.cc
   darwin/event_test.cc
   darwin/file_test.cc
@@ -38,6 +39,10 @@ add_executable(darwin_test
   darwin/mach_test.cc
   darwin/malloc_test.cc
   darwin/misc_test.cc
+  darwin/objc_arc_test.cc
+  darwin/objc_exception_test.cc
+  darwin/objc_forward_test.cc
+  darwin/objc_test.cc
   darwin/pthread_test.cc
   darwin/spawn_test.cc
   darwin/system_test.cc)
@@ -108,12 +113,69 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   add_dependencies(darwin_test
     darwin_fixture_libsystem_probe darwin_fixture_pthread_probe darwin_fixture_file_probe
     darwin_fixture_system_probe darwin_fixture_mach_probe)
+  set(libobjc_tbd "${fixture_dir}/libobjc.tbd")
+  add_custom_command(
+    OUTPUT "${libobjc_tbd}"
+    COMMAND nightcap-darwin-tbd libobjc > "${libobjc_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating libobjc.tbd")
+  nightcap_macho_fixture(darwin_fixture_objc_probe OBJC
+    SOURCES darwin/fixtures/objc_probe.m
+    LINK "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/objc_probe")
+  add_dependencies(darwin_test darwin_fixture_objc_probe)
+  set(hostbase_tbd "${fixture_dir}/libhostbase.tbd")
+  file(WRITE "${hostbase_tbd}"
+    "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: '/usr/lib/libhostbase.dylib'\n"
+    "current-version: 1\nexports:\n  - targets: [ x86_64-macos ]\n    objc-classes: [ HostBase ]\n...\n")
+  nightcap_macho_fixture(darwin_fixture_objc_slide_probe OBJC
+    SOURCES darwin/fixtures/objc_slide_probe.m
+    LINK "${hostbase_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/objc_slide_probe")
+  add_dependencies(darwin_test darwin_fixture_objc_slide_probe)
+  nightcap_macho_fixture(darwin_fixture_objc_arc_probe OBJC ARC
+    SOURCES darwin/fixtures/objc_arc_probe.m
+    LINK "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/objc_arc_probe")
+  add_dependencies(darwin_test darwin_fixture_objc_arc_probe)
+  nightcap_macho_fixture(darwin_fixture_objc_forward_probe OBJC
+    SOURCES darwin/fixtures/objc_forward_probe.m
+    LINK "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/objc_forward_probe")
+  add_dependencies(darwin_test darwin_fixture_objc_forward_probe)
+  set(foundation_tbd "${fixture_dir}/Foundation.tbd")
+  add_custom_command(
+    OUTPUT "${foundation_tbd}"
+    COMMAND nightcap-darwin-tbd foundation > "${foundation_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating Foundation.tbd")
+  set(corefoundation_tbd "${fixture_dir}/CoreFoundation.tbd")
+  add_custom_command(
+    OUTPUT "${corefoundation_tbd}"
+    COMMAND nightcap-darwin-tbd corefoundation > "${corefoundation_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating CoreFoundation.tbd")
+  nightcap_macho_fixture(darwin_fixture_foundation_probe OBJC
+    SOURCES darwin/fixtures/foundation_probe.m
+    LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/foundation_probe")
+  add_dependencies(darwin_test darwin_fixture_foundation_probe)
   if(NIGHTCAP_LIBCXX_FOUND)
     nightcap_macho_fixture(darwin_fixture_cxx_probe CXX
       SOURCES darwin/fixtures/cxx_probe.cc
       LINK "${NIGHTCAP_LIBCXX_DYLIB}" "${libsystem_tbd}"
       OUTPUT "${fixture_dir}/cxx_probe")
     add_dependencies(darwin_test darwin_fixture_cxx_probe)
+    nightcap_macho_fixture(darwin_fixture_objc_exception_probe CXX OBJC
+      SOURCES darwin/fixtures/objc_exception_probe.mm
+      LINK "${NIGHTCAP_LIBCXX_DYLIB}" "${libobjc_tbd}" "${libsystem_tbd}"
+      OUTPUT "${fixture_dir}/objc_exception_probe")
+    add_dependencies(darwin_test darwin_fixture_objc_exception_probe)
+    nightcap_macho_fixture(darwin_fixture_foundation_exception_probe CXX OBJC
+      SOURCES darwin/fixtures/foundation_exception_probe.mm
+      LINK "${NIGHTCAP_LIBCXX_DYLIB}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+      OUTPUT "${fixture_dir}/foundation_exception_probe")
+    add_dependencies(darwin_test darwin_fixture_foundation_exception_probe)
     target_compile_definitions(darwin_test PRIVATE NIGHTCAP_DARWIN_ROOT="${NIGHTCAP_DARWIN_ROOT}")
   endif()
   target_compile_definitions(darwin_test PRIVATE

@@ -1,0 +1,202 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#pragma once
+
+#include <cstdarg>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+
+#include "../objc_runtime.h"
+
+namespace nightcap::darwin::fnd {
+
+using objc::Class;
+using objc::Id;
+using objc::Imp;
+using objc::Sel;
+
+struct NSRange {
+  std::uint64_t location;
+  std::uint64_t length;
+};
+
+struct FastState {
+  std::uint64_t state;
+  Id* items;
+  std::uint64_t* mutations;
+  std::uint64_t extra[5];
+};
+
+template <typename T>
+struct Enc;
+#define NC_ENC(Type, Code)                       \
+  template <>                                    \
+  struct Enc<Type> {                             \
+    static constexpr const char* code = Code;    \
+    static constexpr std::size_t size = sizeof(Type); \
+  }
+NC_ENC(bool, "c");
+NC_ENC(char, "c");
+NC_ENC(signed char, "c");
+NC_ENC(unsigned char, "C");
+NC_ENC(short, "s");
+NC_ENC(unsigned short, "S");
+NC_ENC(int, "i");
+NC_ENC(unsigned, "I");
+NC_ENC(long, "q");
+NC_ENC(unsigned long, "Q");
+NC_ENC(long long, "q");
+NC_ENC(unsigned long long, "Q");
+NC_ENC(float, "f");
+NC_ENC(double, "d");
+NC_ENC(const char*, "*");
+NC_ENC(objc::Object*, "@");
+NC_ENC(objc::ClassRec*, "#");
+NC_ENC(void*, "^v");
+NC_ENC(objc::Object**, "^@");
+NC_ENC(NSRange, "{_NSRange=QQ}");
+#undef NC_ENC
+template <typename T>
+struct Enc<T*> {
+  static constexpr const char* code = "^v";
+  static constexpr std::size_t size = sizeof(T*);
+};
+template <>
+struct Enc<void> {
+  static constexpr const char* code = "v";
+  static constexpr std::size_t size = 0;
+};
+
+const char* intern_types(std::string types);
+
+template <typename R, typename... A>
+const char* encode_method() {
+  std::string args;
+  std::size_t offset = 16;
+  ((args += Enc<A>::code + std::to_string(offset), offset += (Enc<A>::size + 7) / 8 * 8), ...);
+  return intern_types(std::string(Enc<R>::code) + std::to_string(offset) + "@0:8" + args);
+}
+
+// Defines one class: ivars and methods go in before finish() registers it.
+class Builder {
+ public:
+  Builder(const char* name, Class super);
+
+  template <typename S, typename R, typename... A>
+  Builder& method(const char* name, R (*fn)(S, Sel, A...)) {
+    return method(name, fn, encode_method<R, A...>());
+  }
+  template <typename S, typename R, typename... A>
+  Builder& method(const char* name, R (*fn)(S, Sel, A...), const char* types) {
+    objc::class_add_method(cls_, objc::sel_register(name), reinterpret_cast<Imp>(fn), types);
+    return *this;
+  }
+  template <typename S, typename R, typename... A>
+  Builder& cmethod(const char* name, R (*fn)(S, Sel, A...)) {
+    return cmethod(name, fn, encode_method<R, A...>());
+  }
+  template <typename S, typename R, typename... A>
+  Builder& cmethod(const char* name, R (*fn)(S, Sel, A...), const char* types) {
+    objc::class_add_method(cls_->isa, objc::sel_register(name), reinterpret_cast<Imp>(fn), types);
+    return *this;
+  }
+  // For variadic methods and anything else the signature cannot describe.
+  template <typename F>
+  Builder& raw(const char* name, F fn, const char* types) {
+    objc::class_add_method(cls_, objc::sel_register(name), reinterpret_cast<Imp>(fn), types);
+    return *this;
+  }
+  template <typename F>
+  Builder& craw(const char* name, F fn, const char* types) {
+    objc::class_add_method(cls_->isa, objc::sel_register(name), reinterpret_cast<Imp>(fn), types);
+    return *this;
+  }
+  Builder& ivar(const char* name, std::size_t size = 8);
+  Class finish();
+
+ private:
+  Class cls_;
+};
+
+// Every class keeps its C++ state behind the pointer in its first ivar.
+inline void*& state_slot(Id self) { return *reinterpret_cast<void**>(reinterpret_cast<char*>(self) + sizeof(void*)); }
+template <typename T>
+T* state(Id self) {
+  return static_cast<T*>(state_slot(self));
+}
+
+inline Id as_id(Class cls) { return reinterpret_cast<Id>(cls); }
+inline Class as_class(Id object) { return reinterpret_cast<Class>(object); }
+inline bool is_kind(Id object, Class cls) { return object != nullptr && objc::class_inherits(objc::class_of(object), cls); }
+
+// A new owned instance with its state slot zeroed.
+Id make_instance(Class cls);
+inline Id keep(Id object) { return objc::autorelease(object); }
+
+template <typename R = Id, typename... A>
+R msg(Id receiver, const char* name, A... args) {
+  return objc::send<R>(receiver, objc::sel_register(name), args...);
+}
+template <typename R = Id, typename... A>
+R cmsg(Class cls, const char* name, A... args) {
+  return objc::send<R>(as_id(cls), objc::sel_register(name), args...);
+}
+
+// Calls a block with a plain C signature; its invoke pointer is at offset 16.
+template <typename R, typename... A>
+R call_block(const void* block, A... args) {
+  using Fn = R (*)(const void*, A...);
+  return reinterpret_cast<Fn>(*reinterpret_cast<void* const*>(static_cast<const char*>(block) + 16))(block, args...);
+}
+
+struct Classes {
+  Class string, mutable_string, heap_string, constant_string;
+  Class number, null, value, date, uuid, data, mutable_data;
+  Class array, mutable_array, dictionary, mutable_dictionary, set, mutable_set;
+  Class exception, lock, recursive_lock, condition, pool, thread;
+  Class signature, invocation, notification, notification_center;
+  Class process_info, bundle, file_manager, url, input_stream;
+};
+extern Classes g_classes;
+
+std::u16string utf16_of(Id string);
+std::string utf8_of(Id string);
+Id new_string(std::u16string text);
+Id new_string_utf8(std::string_view text);
+Id string_utf8(std::string_view text);  // autoreleased
+Id string_from(std::u16string text);    // autoreleased
+Id constant_string(const char* ascii);  // cached per text, never freed: do not release
+
+Id number_integer(std::int64_t value);
+Id number_double(double value);
+Id number_bool(bool value);
+Id new_array(const std::vector<Id>& items);
+Id array_from(const std::vector<Id>& items);  // autoreleased
+Id dictionary_from(const std::vector<std::pair<Id, Id>>& entries);
+Id data_from(const void* bytes, std::size_t length);
+const std::vector<Id>* array_items(Id array);
+std::string_view data_view(Id data);
+std::size_t hash_of(Id object);
+bool equal(Id a, Id b);
+
+[[noreturn]] void raise(const char* name, const char* format, ...) __attribute__((format(printf, 2, 3)));
+
+void define_core();
+void define_strings();
+void define_values();
+void define_collections();
+Id enumerate_snapshot(std::vector<Id> items);  // autoreleased NSEnumerator
+void define_dictionaries();
+void define_data();
+std::vector<Id> collect_objects(Id first, std::va_list args);
+void define_system();
+void define_extra();
+
+}

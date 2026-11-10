@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -59,6 +60,18 @@ struct UnwindSections {
   std::size_t unwind_info_size = 0;
 };
 
+struct SectionRange {
+  std::uintptr_t address = 0;
+  std::size_t size = 0;
+};
+
+struct ImageObserver {
+  // Every image is bound and no initializer has run; main first.
+  std::function<void(std::span<const ImageInfo>)> mapped;
+  // Just before the image's own initializers, after its dependencies'.
+  std::function<void(const ImageInfo&)> initializing;
+};
+
 // Unloading is not supported while loaded code may still run: destroy a
 // Linker only after its code has finished.
 class Linker {
@@ -69,6 +82,8 @@ class Linker {
   Linker& operator=(const Linker&) = delete;
 
   void add_host_library(HostLibrary library);
+  // Set before run_initializers; replaces any earlier observer.
+  void set_image_observer(ImageObserver observer);
 
   Result<void> load_executable(const std::filesystem::path& path);
 
@@ -89,6 +104,8 @@ class Linker {
   std::optional<AddressInfo> describe_address(std::uintptr_t address) const;
   // The tables of the Mach-O image that maps address.
   std::optional<UnwindSections> find_unwind_sections(std::uintptr_t address) const;
+  std::optional<SectionRange> find_section(std::uintptr_t header_address, std::string_view segment,
+                                           std::string_view section) const;
 
   std::vector<ImageInfo> images() const;
   std::span<const UnboundImport> unbound_imports() const;

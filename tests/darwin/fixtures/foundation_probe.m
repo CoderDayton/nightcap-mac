@@ -1,0 +1,327 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Foundation as Mach-O code uses it, built without an SDK.
+
+typedef struct objc_class* Class;
+typedef struct objc_object* id;
+typedef struct objc_selector* SEL;
+typedef signed char BOOL;
+typedef unsigned long NSUInteger;
+typedef long NSInteger;
+#define nil ((id)0)
+#define YES ((BOOL)1)
+#define NO ((BOOL)0)
+
+typedef struct {
+  NSUInteger location;
+  NSUInteger length;
+} NSRange;
+
+struct Triple {
+  long a, b, c;
+};
+
+@interface NSObject {
+  Class isa;
+}
++ (id)alloc;
++ (id)new;
+- (id)init;
+- (id)retain;
+- (void)release;
+- (id)autorelease;
+- (BOOL)isKindOfClass:(Class)cls;
+- (BOOL)isEqual:(id)other;
+- (NSUInteger)hash;
+- (id)description;
+- (id)copy;
+- (Class)class;
++ (id)instanceMethodSignatureForSelector:(SEL)sel;
+@end
+
+@interface NSString : NSObject
++ (id)stringWithFormat:(NSString*)format, ...;
++ (id)stringWithUTF8String:(const char*)text;
+- (NSUInteger)length;
+- (const char*)UTF8String;
+- (BOOL)isEqualToString:(NSString*)other;
+- (NSRange)rangeOfString:(NSString*)other;
+- (NSString*)substringWithRange:(NSRange)range;
+- (NSString*)stringByAppendingPathComponent:(NSString*)component;
+- (NSString*)lastPathComponent;
+- (NSString*)uppercaseString;
+- (id)componentsSeparatedByString:(NSString*)separator;
+- (int)intValue;
+@end
+
+@interface NSMutableString : NSString
++ (id)stringWithCapacity:(NSUInteger)capacity;
+- (void)appendString:(NSString*)other;
+@end
+
+@interface NSNumber : NSObject
++ (NSNumber*)numberWithInt:(int)value;
++ (NSNumber*)numberWithDouble:(double)value;
++ (NSNumber*)numberWithBool:(BOOL)value;
++ (NSNumber*)numberWithUnsignedLongLong:(unsigned long long)value;
+- (int)intValue;
+- (double)doubleValue;
+- (BOOL)boolValue;
+- (unsigned long long)unsignedLongLongValue;
+@end
+
+typedef struct {
+  unsigned long state;
+  id* itemsPtr;
+  unsigned long* mutationsPtr;
+  unsigned long extra[5];
+} NSFastEnumerationState;
+
+@interface NSArray : NSObject
++ (id)arrayWithObjects:(const id*)objects count:(NSUInteger)count;
+- (NSUInteger)count;
+- (id)objectAtIndex:(NSUInteger)index;
+- (id)objectAtIndexedSubscript:(NSUInteger)index;
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState*)state objects:(id*)buffer count:(NSUInteger)len;
+@end
+
+@interface NSMutableArray : NSArray
++ (id)array;
+- (void)addObject:(id)object;
+- (void)removeObjectAtIndex:(NSUInteger)index;
+@end
+
+@interface NSDictionary : NSObject
++ (id)dictionaryWithObjects:(const id*)objects forKeys:(const id*)keys count:(NSUInteger)count;
+- (NSUInteger)count;
+- (id)objectForKey:(id)key;
+- (id)objectForKeyedSubscript:(id)key;
+@end
+
+@interface NSMutableDictionary : NSDictionary
++ (id)dictionary;
+- (void)setObject:(id)object forKey:(id)key;
+@end
+
+@interface NSData : NSObject
++ (id)dataWithBytes:(const void*)bytes length:(NSUInteger)length;
+- (NSUInteger)length;
+- (const void*)bytes;
+- (id)base64EncodedStringWithOptions:(NSUInteger)options;
+@end
+
+@interface NSCharacterSet : NSObject
++ (id)whitespaceAndNewlineCharacterSet;
+@end
+
+@interface NSJSONSerialization : NSObject
++ (id)JSONObjectWithData:(NSData*)data options:(NSUInteger)options error:(id*)error;
++ (NSData*)dataWithJSONObject:(id)object options:(NSUInteger)options error:(id*)error;
+@end
+
+@interface NSString (Extra)
+- (NSString*)stringByTrimmingCharactersInSet:(id)set;
+@end
+
+@interface NSUUID : NSObject
++ (id)UUID;
+- (id)UUIDString;
+@end
+
+@interface NSLock : NSObject
+- (void)lock;
+- (void)unlock;
+- (BOOL)tryLock;
+@end
+
+@interface NSAutoreleasePool : NSObject
+- (void)drain;
+@end
+
+@interface NSMethodSignature : NSObject
++ (id)signatureWithObjCTypes:(const char*)types;
+@end
+
+@interface NSInvocation : NSObject
+- (void)invokeWithTarget:(id)target;
+- (void)setReturnValue:(void*)value;
+- (void)getReturnValue:(void*)value;
+- (SEL)selector;
+- (void)getArgument:(void*)buffer atIndex:(NSInteger)index;
+@end
+
+int g_deallocated = 0;
+
+@interface Target : NSObject
+- (long)add:(long)a to:(long)b;
+- (double)halve:(double)x;
+- (struct Triple)triple:(long)n;
+@end
+@implementation Target
+- (long)add:(long)a to:(long)b {
+  return a + b;
+}
+- (double)halve:(double)x {
+  return x / 2;
+}
+- (struct Triple)triple:(long)n {
+  struct Triple t = {n, n + 1, n + 2};
+  return t;
+}
+- (void)dealloc {
+  g_deallocated++;
+  [super dealloc];
+}
+@end
+
+@protocol Relayed
+- (long)add:(long)a to:(long)b;
+- (double)halve:(double)x;
+- (struct Triple)triple:(long)n;
+@end
+
+@interface Relay : NSObject {
+  id target;
+}
+- (id)initWithTarget:(id)t;
+@end
+@implementation Relay
+- (id)initWithTarget:(id)t {
+  self = [super init];
+  target = [t retain];
+  return self;
+}
+- (id)methodSignatureForSelector:(SEL)sel {
+  return [(id)[target class] instanceMethodSignatureForSelector:sel];
+}
+- (void)forwardInvocation:(NSInvocation*)invocation {
+  [invocation invokeWithTarget:target];
+}
+@end
+
+extern void NSLog(NSString* format, ...);
+extern unsigned long strlen(const char*);
+extern int memcmp(const void*, const void*, unsigned long);
+extern void* objc_autoreleasePoolPush(void);
+
+int probe_string_format(void) {
+  NSString* s = [NSString stringWithFormat:@"%d-%s-%@-%.1f-%ld", 42, "ab", @"cd", 1.5, 12345678901L];
+  return [s isEqualToString:@"42-ab-cd-1.5-12345678901"];
+}
+
+int probe_literal_length(void) { return (int)[@"hello" length] * 10 + (int)[@"héllo\U0001F600" length]; }
+
+int probe_string_operations(void) {
+  NSString* path = [@"/usr/lib" stringByAppendingPathComponent:@"libfoo.dylib"];
+  NSRange r = [path rangeOfString:@"lib/"];
+  NSRange window = {1, 3};
+  NSString* part = [path substringWithRange:window];
+  return [path isEqualToString:@"/usr/lib/libfoo.dylib"] * 1 + [[path lastPathComponent] isEqualToString:@"libfoo.dylib"] * 2 +
+         (r.location == 5) * 4 + [part isEqualToString:@"usr"] * 8 + [[@"abc" uppercaseString] isEqualToString:@"ABC"] * 16 +
+         ([@"41" intValue] == 41) * 32;
+}
+
+int probe_mutable_string(void) {
+  NSMutableString* s = [NSMutableString stringWithCapacity:8];
+  [s appendString:@"foo"];
+  [s appendString:@"bar"];
+  return [s isEqualToString:@"foobar"] && [s length] == 6;
+}
+
+int probe_number_values(void) {
+  NSNumber* a = [NSNumber numberWithInt:-7];
+  NSNumber* b = [NSNumber numberWithDouble:2.5];
+  NSNumber* c = [NSNumber numberWithBool:YES];
+  NSNumber* big = [NSNumber numberWithUnsignedLongLong:18446744073709551615ULL];
+  return ([a intValue] == -7) + 2 * ([b doubleValue] == 2.5) + 4 * [c boolValue] + 8 * ([big unsignedLongLongValue] == 18446744073709551615ULL) +
+         16 * [a isEqual:[NSNumber numberWithInt:-7]];
+}
+
+int probe_number_is_tagged(void) { return (int)((unsigned long)[NSNumber numberWithInt:5] & 1); }
+
+int probe_literals_and_subscripts(void) {
+  NSArray* array = @[ @10, @20, @30 ];
+  NSDictionary* dict = @{@"a" : @1, @"b" : @2};
+  return (int)[array[1] intValue] + (int)[dict[@"b"] intValue] * 100 + (int)[array count] * 1000;
+}
+
+int probe_fast_enumeration(void) {
+  NSMutableArray* array = [NSMutableArray array];
+  for (int i = 1; i <= 40; ++i) [array addObject:[NSNumber numberWithInt:i]];
+  int sum = 0;
+  for (NSNumber* n in array) sum += [n intValue];
+  return sum;
+}
+
+int probe_dictionary(void) {
+  NSMutableDictionary* d = [NSMutableDictionary dictionary];
+  for (int i = 0; i < 100; ++i) [d setObject:[NSNumber numberWithInt:i] forKey:[NSString stringWithFormat:@"key%d", i]];
+  [d setObject:[NSNumber numberWithInt:-1] forKey:@"key50"];
+  return (int)[d count] * 1000 + (int)[[d objectForKey:@"key50"] intValue] + 1 + (int)[[d objectForKey:@"key99"] intValue] * 0;
+}
+
+int probe_data_base64(void) {
+  NSData* data = [NSData dataWithBytes:"Many hands" length:10];
+  return [[data base64EncodedStringWithOptions:0] isEqualToString:@"TWFueSBoYW5kcw=="] + 2 * ([data length] == 10);
+}
+
+int probe_uuid(void) { return (int)[[[NSUUID UUID] UUIDString] length]; }
+
+int probe_lock(void) {
+  NSLock* lock = [[NSLock alloc] init];
+  [lock lock];
+  int second = [lock tryLock];
+  [lock unlock];
+  int third = [lock tryLock];
+  [lock unlock];
+  [lock release];
+  return second * 10 + third;
+}
+
+int probe_pool(void) {
+  int before = g_deallocated;
+  NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+  [[[Target alloc] init] autorelease];
+  int inside = g_deallocated - before;
+  [pool drain];
+  return inside * 10 + (g_deallocated - before);
+}
+
+int probe_forward_invocation_integer(void) {
+  Relay* relay = [[Relay alloc] initWithTarget:[Target new]];
+  return (int)[(id<Relayed>)relay add:30 to:12];
+}
+
+int probe_forward_invocation_double(void) {
+  Relay* relay = [[Relay alloc] initWithTarget:[Target new]];
+  return (int)([(id<Relayed>)relay halve:9.0] * 10);
+}
+
+int probe_forward_invocation_struct(void) {
+  Relay* relay = [[Relay alloc] initWithTarget:[Target new]];
+  struct Triple t = [(id<Relayed>)relay triple:10];
+  return (int)(t.a + t.b + t.c);
+}
+
+int probe_json_parse(void) {
+  const char* text = "{\"a\":[1,2.5,true,null],\"b\":\"x\\u00e9\"}";
+  id error = nil;
+  id object = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:text length:strlen(text)] options:0 error:&error];
+  if (object == nil) return -1;
+  NSArray* a = object[@"a"];
+  return (int)[a count] + 10 * ([a[1] doubleValue] == 2.5) + 100 * [a[2] boolValue] + 1000 * (int)[object[@"b"] length];
+}
+
+int probe_json_serialize(void) {
+  id error = nil;
+  NSData* data = [NSJSONSerialization dataWithJSONObject:@{@"k" : @[ @1, @"s" ]} options:0 error:&error];
+  if (data == nil) return -1;
+  return memcmp([data bytes], "{\"k\":[1,\"s\"]}", 13) == 0 && [data length] == 13 ? 1 : 100 + (int)[data length];
+}
+
+int probe_trim(void) {
+  return [[@"  hi \n" stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] isEqualToString:@"hi"];
+}
+
+int main(void) { return 0; }

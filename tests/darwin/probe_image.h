@@ -10,6 +10,7 @@
 #include <optional>
 #include <utility>
 
+#include "nightcap/darwin/libobjc.h"
 #include "nightcap/darwin/libsystem.h"
 #include "nightcap/loader/linker.h"
 
@@ -18,10 +19,14 @@ namespace nightcap::darwin::testing {
 // Loads a Darwin fixture against Nightcap's libSystem with the strict
 // policy, so an import libSystem lacks fails the load. Never unloaded:
 // loaded code may not be unmapped while it can run.
-inline loader::Linker* load_probe(const char* name, loader::LoadOptions options = {}) {
+inline loader::Linker* load_probe(const char* name, loader::LoadOptions options = {}, bool objc = false) {
   attach_thread();
   auto* linker = new loader::Linker(std::move(options));
   linker->add_host_library(make_libsystem());
+  if (objc) {
+    linker->add_host_library(make_libobjc());
+    attach_objc(*linker);
+  }
   const Result<void> loaded = linker->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / name);
   EXPECT_TRUE(loaded) << loaded.error().message;
   if (!loaded) return nullptr;
