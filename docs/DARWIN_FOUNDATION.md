@@ -49,6 +49,14 @@ Nightcap's Foundation is C++ written on its own Objective-C runtime
 - **Run loops.** `NSRunLoop` per thread with an eventfd wake, `NSTimer`, and
   version-0 `CFRunLoopSource`s. Every mode behaves as the common mode. The main
   loop drains the main dispatch queue each turn.
+- **GameController.** `GCController` with an extended gamepad (buttons, triggers,
+  thumbsticks, d-pad), value and pressed handlers, the paused handler, player
+  index and the connect/disconnect notifications. SDL's gamepad owner
+  (`src/platform`, from Nightcap 0.x) feeds it from the SDL event pump. Motion,
+  battery, haptics and lights are not implemented.
+- **Camera and web preferences.** `AVCaptureDevice` lists no cameras (there is
+  no capture pipeline), and `WebPreferences` takes and drops its flags until the
+  web view lands.
 - **Key-value observing.** `NSObject` keeps observers per key and notifies them
   from `willChangeValueForKey:`/`didChangeValueForKey:`, with the new, old,
   initial and prior options. Setters are not swizzled: a key notifies only

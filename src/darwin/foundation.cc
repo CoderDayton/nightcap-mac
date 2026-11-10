@@ -96,6 +96,8 @@ void define_all() {
   define_misc();
   define_runloop();
   define_kvo();
+  define_devices();
+  define_gamecontroller();
   ak::define_all();
   for (const char* name :
        {"NSLocalizedDescriptionKey", "NSUnderlyingErrorKey", "NSArgumentDomain", "NSHTTPCookieDomain", "NSHTTPCookieExpires",
@@ -212,6 +214,11 @@ loader::HostLibrary make_gamecontroller() {
        "GCInputRightShoulder", "GCInputRightThumbstick", "GCInputRightThumbstickButton", "GCInputRightTrigger",
        "GCInputXboxPaddleFour", "GCInputXboxPaddleOne", "GCInputXboxPaddleThree", "GCInputXboxPaddleTwo"});
   define(library, "_GCHapticDurationInfinite", &infinite);
+  for (const char* name : {"GCController", "GCExtendedGamepad", "GCControllerButtonInput", "GCControllerAxisInput", "GCControllerDirectionPad"}) {
+    objc::Class cls = objc::class_named(name);
+    define(library, std::string("_OBJC_CLASS_$_") + name, cls);
+    define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
+  }
   return library;
 }
 

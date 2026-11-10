@@ -40,6 +40,13 @@ void missing_forward(Id self, Sel, Id invocation) {
 
 }  // namespace
 
+void fnd::add_missing_fallback(fnd::Builder& builder) {
+  builder.method("methodSignatureForSelector:", missing_signature)
+      .method("forwardInvocation:", missing_forward)
+      .cmethod("methodSignatureForSelector:", missing_signature)
+      .cmethod("forwardInvocation:", missing_forward);
+}
+
 std::optional<std::uintptr_t> missing_class_address(std::string_view symbol) {
   static constexpr std::string_view kClass = "_OBJC_CLASS_$_", kMeta = "_OBJC_METACLASS_$_";
   const bool meta = symbol.substr(0, kMeta.size()) == kMeta;
@@ -49,10 +56,7 @@ std::optional<std::uintptr_t> missing_class_address(std::string_view symbol) {
   fnd::Class cls = objc::class_named(name.c_str());
   if (cls == nullptr) {
     fnd::Builder builder(name.c_str(), &objc::g_nsobject_class);
-    builder.method("methodSignatureForSelector:", missing_signature)
-        .method("forwardInvocation:", missing_forward)
-        .cmethod("methodSignatureForSelector:", missing_signature)
-        .cmethod("forwardInvocation:", missing_forward);
+    add_missing_fallback(builder);
     cls = builder.finish();
   }
   return reinterpret_cast<std::uintptr_t>(meta ? cls->isa : cls);

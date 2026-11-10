@@ -202,6 +202,10 @@ void define_bundle();
 void define_misc();
 void define_runloop();
 void define_kvo();
+void define_devices();
+void define_gamecontroller();
+// Routes every other message to the missing-class stand-in, which logs it once.
+void add_missing_fallback(Builder& builder);
 // Drops the KVO registrations on an object that is being freed.
 void kvo_forget(Id object);
 

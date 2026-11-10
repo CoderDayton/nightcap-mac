@@ -31,6 +31,7 @@ int main(int argc, char** argv) {
                                                 : which == "coreservices"    ? nightcap::darwin::make_coreservices()
                                                 : which == "coregraphics"    ? nightcap::darwin::make_coregraphics()
                                                 : which == "iokit"           ? nightcap::darwin::make_iokit()
+                                                : which == "gamecontroller"  ? nightcap::darwin::make_gamecontroller()
                                                                              : nightcap::darwin::make_libsystem();
   std::printf("--- !tapi-tbd\n");
   std::printf("tbd-version: 4\n");

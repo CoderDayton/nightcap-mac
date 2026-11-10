@@ -12,6 +12,9 @@
 
 #include <cstdio>
 
+#include "../gamecontroller.h"
+#include "nightcap/platform/gamepad.h"
+
 namespace nightcap::darwin::appkit {
 
 namespace {
@@ -107,7 +110,10 @@ std::string utf8_of(SDL_Keycode key) {
 
 class SdlBackend : public Backend {
  public:
-  ~SdlBackend() override { SDL_Quit(); }
+  ~SdlBackend() override {
+    pad_.shutdown();
+    SDL_Quit();
+  }
 
   bool init() {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
@@ -124,6 +130,8 @@ class SdlBackend : public Backend {
     // SDL unloads GL with its last GL window; this reference keeps the driver
     // mapped for the client's GL calls after its window closes.
     if (!SDL_GL_LoadLibrary(nullptr)) std::fprintf(stderr, "[nightcap] SDL_GL_LoadLibrary failed: %s\n", SDL_GetError());
+    const Result<void> pads = pad_.initialize(nullptr, [](void*, const platform::GamepadEvent& event) { gc::push(event); });
+    if (!pads) std::fprintf(stderr, "[nightcap] %s\n", pads.error().message.c_str());
     return true;
   }
 
@@ -222,6 +230,7 @@ class SdlBackend : public Backend {
       translate(event, out);
       got = SDL_PollEvent(&event);
     }
+    gc::flush();
   }
   void wake() override {
     SDL_Event event{};
@@ -338,12 +347,26 @@ class SdlBackend : public Backend {
         }
         break;
       }
+      case SDL_EVENT_GAMEPAD_ADDED:
+      case SDL_EVENT_GAMEPAD_REMAPPED:
+      case SDL_EVENT_GAMEPAD_REMOVED:
+        pad_.handle_event({e.common.timestamp, platform::GamepadConnectionEvent{e.gdevice.which, e.type != SDL_EVENT_GAMEPAD_REMOVED, {},
+                                                                                 e.type == SDL_EVENT_GAMEPAD_REMAPPED}});
+        return;
+      case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        pad_.handle_event({e.common.timestamp, platform::GamepadAxisEvent{e.gaxis.which, e.gaxis.axis, e.gaxis.value}});
+        return;
+      case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+      case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        pad_.handle_event({e.common.timestamp, platform::GamepadButtonEvent{e.gbutton.which, e.gbutton.button, e.gbutton.down}});
+        return;
       default: return;
     }
     out.push_back(std::move(r));
   }
 
   std::vector<SDL_GLContext> contexts_;
+  platform::SdlGamepadManager pad_;
 };
 
 }  // namespace

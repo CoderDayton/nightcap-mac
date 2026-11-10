@@ -32,6 +32,8 @@ add_executable(darwin_test
   darwin/carbon_test.cc
   darwin/coregraphics_test.cc
   darwin/iokit_test.cc
+  darwin/devices_test.cc
+  darwin/gamecontroller_test.cc
   darwin/opengl_test.cc
   darwin/coreservices_test.cc
   darwin/foundation_test.cc
@@ -227,6 +229,17 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${iokit_tbd}" "${corefoundation_tbd}" "${foundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/iokit_probe")
   add_dependencies(darwin_test darwin_fixture_iokit_probe)
+  set(gamecontroller_tbd "${fixture_dir}/GameController.tbd")
+  add_custom_command(
+    OUTPUT "${gamecontroller_tbd}"
+    COMMAND nightcap-darwin-tbd gamecontroller > "${gamecontroller_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating GameController.tbd")
+  nightcap_macho_fixture(darwin_fixture_gamecontroller_probe OBJC
+    SOURCES darwin/fixtures/gamecontroller_probe.m
+    LINK "${gamecontroller_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/gamecontroller_probe")
+  add_dependencies(darwin_test darwin_fixture_gamecontroller_probe)
   nightcap_macho_fixture(darwin_fixture_hello OBJC
     SOURCES darwin/fixtures/hello.m
     LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
