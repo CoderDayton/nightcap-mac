@@ -100,10 +100,10 @@ opening URLs, input methods, and every framework below AppKit in
 
 With `--continue` and a window, RobloxPlayer loads its nib, builds the view and
 window, runs the launch code and the update check, creates a GL 3.2 context and
-logs the driver's renderer and extensions, then loads the Luau app. The Luau
-side runs until sign-in calls fail with 401. `--headless` has no GL context, so
-the client stops at "OpenGL 3.2 support or higher required". The log shows
-`renderJob is null` after graphics init; that is the next thing to trace.
+logs the driver's renderer and extensions, then loads the Luau app and draws
+its sign-in screen at about 60 fps. Requests that need a session fail with 401.
+`--headless` has no GL context, so the client stops at "OpenGL 3.2 support or
+higher required". Input on that screen is untested.
 
 ## Tests
 

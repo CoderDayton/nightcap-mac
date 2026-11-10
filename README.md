@@ -23,7 +23,7 @@ nib and runs the app delegate's launch code. It does not reach a window yet.
 | CoreGraphics, IOKit, SystemConfiguration | Done for what the client calls: one 1920x1080 display and inert input events; no HID devices, an empty registry and battery power sources from sysfs; reachability from the default route |
 | Carbon, CoreServices | Done: keyboard queries; uniform types, `UCKeyTranslate` and FSEvents over inotify; see `docs/DARWIN_APPKIT.md` |
 | AppKit | Done on SDL3: windows, views, events, nib loading, `NSOpenGLContext`; controls store state and draw nothing; see `docs/DARWIN_APPKIT.md` |
-| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code, the update check and the mimalloc check; with a window it creates the GL 3.2 context, passes the client's graphics init and runs the Luau app; 149 imports are still unbound (176 in `nightcap-loader-probe`, which does not stand in for missing classes), most in CoreVideo, VideoToolbox, CoreMedia and the audio frameworks |
+| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code, the update check and the mimalloc check; with a window it creates the GL 3.2 context, passes the client's graphics init and draws the Luau app's sign-in screen; 149 imports are still unbound (176 in `nightcap-loader-probe`, which does not stand in for missing classes), most in CoreVideo, VideoToolbox, CoreMedia and the audio frameworks |
 | OpenGL, Metal, audio, video, networking | Planned; see `docs/MAC_LAYER_MAP.md` |
 
 ## Layout

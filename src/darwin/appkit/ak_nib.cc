@@ -214,9 +214,9 @@ class Nib {
     parse_size(string_field(object, "NSFrameSize"), w, h);
     Id view = msg(cmsg(cls, "alloc"), "initWithFrame:", rect_of(0, 0, w, h));
     if (const auto subs = field(object, "NSSubviews")) {
-      const auto list = field(*subs, "NS.objects");
+      const auto list = plist_.get(objects_[*subs], "NS.objects");
       if (list) {
-        for (std::size_t ref : at(*list).refs) {
+        for (std::size_t ref : plist_.node(*list).refs) {
           const std::size_t target = dereference(ref);
           if (target == SIZE_MAX) continue;
           if (Id sub = create(target)) msg<void>(view, "addSubview:", sub);
