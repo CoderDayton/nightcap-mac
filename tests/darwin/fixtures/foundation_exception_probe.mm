@@ -1,4 +1,4 @@
-// Copyright 2026 CoderDayton and Nightcap contributors
+// Copyright 2026 CoderDayton
 // SPDX-License-Identifier: Apache-2.0
 
 // Exceptions raised inside host code (Foundation, the forwarding path) must

@@ -1,4 +1,4 @@
-// Copyright 2026 CoderDayton and Nightcap contributors
+// Copyright 2026 CoderDayton
 // SPDX-License-Identifier: Apache-2.0
 
 // Sockets. Darwin's sockaddr starts with a length byte and a one-byte family

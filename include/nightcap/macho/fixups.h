@@ -1,4 +1,4 @@
-// Copyright 2026 CoderDayton and Nightcap contributors
+// Copyright 2026 CoderDayton
 // SPDX-License-Identifier: Apache-2.0
 
 // Decoders for the rebase and bind opcode streams of LC_DYLD_INFO(_ONLY).

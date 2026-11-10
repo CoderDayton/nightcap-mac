@@ -1,4 +1,4 @@
-// Copyright 2026 CoderDayton and Nightcap contributors
+// Copyright 2026 CoderDayton
 // SPDX-License-Identifier: Apache-2.0
 
 // Darwin's <math.h> for building Mach-O code: Apple doesn't publish Libm's

@@ -1,4 +1,4 @@
-# Copyright 2026 CoderDayton and Nightcap contributors
+# Copyright 2026 CoderDayton
 # SPDX-License-Identifier: Apache-2.0
 
 """Derives libSystem forwarders by comparing Darwin and host declarations.

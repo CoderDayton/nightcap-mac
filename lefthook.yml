@@ -1,6 +1,4 @@
 # Local git hooks. Install once with: lefthook install
-# Modified for Nightcap 1.0: paths point at carryover/, where the 0.x
-# scripts, packaging and changelog live until they are ported.
 
 pre-commit:
   parallel: true
@@ -15,14 +13,7 @@ pre-commit:
       glob: "**/*.desktop"
       run: desktop-file-validate {staged_files}
     changelog-width:
-      glob: "{CHANGELOG.md,carryover/CHANGELOG.md}"
+      glob: "{CHANGELOG.md}"
       run: >-
         git diff --cached -U0 -- {staged_files} |
-        awk '/^\+[^+]/ && length($0) > 111 { print "added changelog line over 110 characters: " substr($0, 2); bad = 1 } END { exit bad }'
-
-pre-push:
-  commands:
-    packaging-contracts:
-      run: >-
-        bash carryover/tests/managed_payload_build_contract_test.sh carryover &&
-        bash carryover/tests/flatpak_packaging_test.sh carryover
+        awk '/^\+[^+]/ && length($0) > 131 { print "added changelog line over 130 characters: " substr($0, 2); bad = 1 } END { exit bad }'

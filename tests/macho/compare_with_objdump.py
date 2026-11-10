@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 CoderDayton and Nightcap contributors
+# Copyright 2026 CoderDayton
 # SPDX-License-Identifier: Apache-2.0
 """Check nightcap-macho-inspect against llvm-objdump on real binaries.
 

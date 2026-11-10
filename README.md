@@ -40,7 +40,6 @@ tools/              nightcap-run, nightcap-macho-inspect, nightcap-loader-probe,
 tests/              GoogleTest suites and Mach-O fixtures
 cmake/              shared build settings
 docs/               design notes and the client's needs map
-carryover/          Nightcap 0.x code kept for porting; not built
 ```
 
 ## Building

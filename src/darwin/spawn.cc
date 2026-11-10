@@ -1,4 +1,4 @@
-// Copyright 2026 CoderDayton and Nightcap contributors
+// Copyright 2026 CoderDayton
 // SPDX-License-Identifier: Apache-2.0
 
 // posix_spawn. Darwin's posix_spawnattr_t and posix_spawn_file_actions_t are
