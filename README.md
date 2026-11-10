@@ -98,4 +98,5 @@ handle, since Mach IPC does not cross processes.
 Ported from [Nightcap](https://github.com/CoderDayton/nightcap), which is a fork of
 [Mocktail](https://github.com/komaruworld/mocktail). Code taken from them keeps
 its Apache 2.0 license and copyright notices; see `LICENSE`. Files changed from
-Nightcap say so in their header.
+Nightcap say so in their header. Files descended from Mocktail were modified by
+Nightcap contributors; the git history is the record of those changes.
