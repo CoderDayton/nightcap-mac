@@ -122,7 +122,8 @@ same kind of problem for Android: struct translation, errno, pthread, sockets.
 ### 5. Core frameworks
 
 - Foundation core and CoreFoundation are built (`docs/DARWIN_FOUNDATION.md`);
-  URL loading, archivers and `NSTask` remain.
+  URL loading, archivers and `NSTask` remain. AppKit is built on SDL3
+  (`docs/DARWIN_APPKIT.md`).
 - CoreFoundation (103 C, 13 cls) and Foundation (18 C, 31 cls): strings,
   collections, run loop, `NSUserDefaults`, `NSBundle`, `NSFileManager`,
   `NSURLSession`/`NSURLConnection`, `NSJSONSerialization`,

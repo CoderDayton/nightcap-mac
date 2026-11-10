@@ -28,6 +28,7 @@ target_include_directories(loader_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 add_executable(darwin_test
   darwin/cxx_test.cc
   darwin/dispatch_test.cc
+  darwin/appkit_test.cc
   darwin/foundation_test.cc
   darwin/dl_test.cc
   darwin/event_test.cc
@@ -160,6 +161,17 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/foundation_probe")
   add_dependencies(darwin_test darwin_fixture_foundation_probe)
+  set(appkit_tbd "${fixture_dir}/AppKit.tbd")
+  add_custom_command(
+    OUTPUT "${appkit_tbd}"
+    COMMAND nightcap-darwin-tbd appkit > "${appkit_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating AppKit.tbd")
+  nightcap_macho_fixture(darwin_fixture_appkit_probe OBJC
+    SOURCES darwin/fixtures/appkit_probe.m
+    LINK "${appkit_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/appkit_probe")
+  add_dependencies(darwin_test darwin_fixture_appkit_probe)
   nightcap_macho_fixture(darwin_fixture_hello OBJC
     SOURCES darwin/fixtures/hello.m
     LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"

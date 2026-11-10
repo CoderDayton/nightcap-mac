@@ -1,7 +1,7 @@
 // Copyright 2026 CoderDayton and Nightcap contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// nightcap-darwin-tbd [libobjc|foundation|corefoundation]: prints a TBD v4
+// nightcap-darwin-tbd [libobjc|foundation|corefoundation|appkit]: prints a TBD v4
 // stub of Nightcap's libSystem or one of its frameworks, so Mach-O code built
 // without an Apple SDK links against exactly what Nightcap provides.
 
@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libobjc.h"
 #include "nightcap/darwin/libsystem.h"
@@ -20,6 +21,7 @@ int main(int argc, char** argv) {
   const nightcap::loader::HostLibrary library = which == "libobjc"           ? nightcap::darwin::make_libobjc()
                                                 : which == "foundation"      ? nightcap::darwin::make_foundation()
                                                 : which == "corefoundation"  ? nightcap::darwin::make_corefoundation()
+                                                : which == "appkit"          ? nightcap::darwin::make_appkit()
                                                                              : nightcap::darwin::make_libsystem();
   std::printf("--- !tapi-tbd\n");
   std::printf("tbd-version: 4\n");

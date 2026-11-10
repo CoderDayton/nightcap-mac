@@ -482,6 +482,9 @@ Result<std::uint64_t> Linker::State::resolve_bind(const LoadedImage& image, cons
     return std::uint64_t{0};
   }
   if (options.unresolved == UnresolvedPolicy::kStub) {
+    if (options.unbound_data) {
+      if (const auto address = options.unbound_data(bind.symbol)) return *address + static_cast<std::uint64_t>(bind.addend);
+    }
     NIGHTCAP_TRY(stub, unbound_stub(image, library, bind.symbol));
     return std::uint64_t{stub};
   }

@@ -13,6 +13,10 @@
 #include "foundation/fnd_string.h"
 #include "registry.h"
 
+namespace nightcap::darwin::ak {
+void define_all();
+}
+
 namespace nightcap::darwin::fnd {
 Id search_path(std::int64_t directory);
 }
@@ -86,6 +90,7 @@ void define_all() {
   define_bundle();
   define_misc();
   define_runloop();
+  ak::define_all();
   for (const char* name :
        {"NSLocalizedDescriptionKey", "NSUnderlyingErrorKey", "NSArgumentDomain", "NSHTTPCookieDomain", "NSHTTPCookieExpires",
         "NSHTTPCookieName", "NSHTTPCookiePath", "NSHTTPCookieSecure", "NSHTTPCookieValue", "NSHTTPCookieVersion",
@@ -129,7 +134,7 @@ loader::HostLibrary make_foundation() {
     define(library, std::string("_OBJC_CLASS_$_") + name, cls);
     define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
   }
-  for (const char* name : {"NSError", "NSCharacterSet", "NSJSONSerialization", "NSAssertionHandler"}) {
+  for (const char* name : {"NSError", "NSCharacterSet", "NSJSONSerialization", "NSAssertionHandler", "NSLayoutConstraint"}) {
     objc::Class cls = objc::class_named(name);
     define(library, std::string("_OBJC_CLASS_$_") + name, cls);
     define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);

@@ -1,0 +1,411 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// AppKit's value classes, panels and controls. Most hold properties only: a
+// control stores what the client sets and draws nothing.
+
+#include <unistd.h>
+
+#include <cstdio>
+#include <cstdlib>
+
+#include "../foundation/fnd_string.h"
+#include "ak.h"
+#include "nightcap/darwin/dispatch.h"
+
+namespace nightcap::darwin::ak {
+
+namespace {
+
+constexpr std::int64_t kAlertFirstButton = 1000;
+constexpr std::uint64_t kNotFound = ~std::uint64_t{0} >> 1;
+
+Id fresh(Class cls) { return msg(cmsg(cls, "alloc"), "init"); }
+Id fresh_in(const char* name) { return keep(fresh(objc::class_named(name))); }
+Id self_init(Id self, Sel) { return self; }
+void noop(Id, Sel) {}
+void noop_object(Id, Sel, Id) {}
+signed char no(Id, Sel) { return 0; }
+Id nil_object_arg(Id, Sel, Id) { return nullptr; }
+
+Id make_color(double r, double g, double b, double a) {
+  Id color = make_instance(objc::class_named("NSColor"));
+  Slot& s = slot(color, "rgba");
+  s.v[0] = r, s.v[1] = g, s.v[2] = b, s.v[3] = a;
+  return keep(color);
+}
+Id color_clear(Class, Sel) { return make_color(0, 0, 0, 0); }
+Id color_black(Class, Sel) { return make_color(0, 0, 0, 1); }
+Id color_white(Class, Sel) { return make_color(1, 1, 1, 1); }
+Id color_window(Class, Sel) { return make_color(0.93, 0.93, 0.93, 1); }
+Id color_rgb(Class, Sel, double r, double g, double b, double a) { return make_color(r, g, b, a); }
+double color_red(Id self, Sel) { return slot(self, "rgba").v[0]; }
+double color_green(Id self, Sel) { return slot(self, "rgba").v[1]; }
+double color_blue(Id self, Sel) { return slot(self, "rgba").v[2]; }
+double color_alpha(Id self, Sel) { return slot(self, "rgba").v[3]; }
+
+Id font_make(Class, Sel, Id name, double size) {
+  Id font = make_instance(objc::class_named("NSFont"));
+  set_object_prop(font, "fontName", name);
+  set_number_prop(font, "pointSize", size);
+  return keep(font);
+}
+Id font_system(Class, Sel, double size) { return font_make(nullptr, nullptr, constant_string(".AppleSystemUIFont"), size); }
+Id font_family(Id self, Sel) { return object_prop(self, "fontName"); }
+double font_size(Id self, Sel) { return number_prop(self, "pointSize"); }
+
+Id image_init_size(Id self, Sel, Size size) {
+  slot(self, "size").v[0] = size.width;
+  slot(self, "size").v[1] = size.height;
+  return self;
+}
+Size image_size(Id self, Sel) { return Size{slot(self, "size").v[0], slot(self, "size").v[1]}; }
+Id image_named(Class cls, Sel, Id) { return keep(image_init_size(fresh(cls), nullptr, Size{16, 16})); }
+Id image_with_handler(Class cls, Sel, Size size, signed char, const void*) { return keep(image_init_size(fresh(cls), nullptr, size)); }
+void image_draw(Id, Sel, Rect, Rect, std::int64_t, double) {}
+void image_add_rep(Id, Sel, Id) {}
+
+struct Bitmap : Obj {
+  std::vector<unsigned char> pixels;
+  unsigned char* plane = nullptr;
+};
+
+Id bitmap_init(Id self, Sel, unsigned char**, std::int64_t width, std::int64_t height, std::int64_t, std::int64_t samples,
+               signed char, signed char, Id, std::uint64_t, std::int64_t bytes_per_row, std::int64_t bits_per_pixel) {
+  const std::int64_t row = bytes_per_row != 0 ? bytes_per_row : width * (bits_per_pixel != 0 ? bits_per_pixel / 8 : samples);
+  auto* bitmap = new Bitmap;
+  bitmap->pixels.assign(static_cast<std::size_t>(row * height), 0);
+  bitmap->plane = bitmap->pixels.data();
+  state_slot(self) = static_cast<Obj*>(bitmap);
+  set_number_prop(self, "pixelsWide", static_cast<double>(width));
+  set_number_prop(self, "pixelsHigh", static_cast<double>(height));
+  set_number_prop(self, "bytesPerRow", static_cast<double>(row));
+  return self;
+}
+unsigned char* bitmap_data(Id self, Sel) {
+  auto* bitmap = dynamic_cast<Bitmap*>(static_cast<Obj*>(state_slot(self)));
+  return bitmap != nullptr ? bitmap->plane : nullptr;
+}
+std::int64_t bitmap_wide(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "pixelsWide")); }
+std::int64_t bitmap_high(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "pixelsHigh")); }
+
+Id g_cursor = nullptr;
+Id cursor_shared(Class cls, Sel) {
+  if (g_cursor == nullptr) g_cursor = objc::retain(fresh(cls));
+  return g_cursor;
+}
+void cursor_hide(Class, Sel) { appkit_backend().set_cursor_visible(false); }
+void cursor_unhide(Class, Sel) { appkit_backend().set_cursor_visible(true); }
+Id cursor_init(Id self, Sel, Id, Point) { return self; }
+
+Id pasteboard_general(Class cls, Sel) {
+  static Id board = objc::retain(fresh(cls));
+  return board;
+}
+std::int64_t pasteboard_clear(Id, Sel) {
+  appkit_backend().set_clipboard("");
+  return 1;
+}
+signed char pasteboard_set_string(Id, Sel, Id text, Id) {
+  appkit_backend().set_clipboard(text != nullptr ? utf8_of(text) : "");
+  return 1;
+}
+Id pasteboard_string(Id, Sel, Id) {
+  const std::string text = appkit_backend().clipboard();
+  return text.empty() ? nullptr : string_utf8(text);
+}
+signed char pasteboard_write(Id self, Sel, Id objects) {
+  const auto* items = array_items(objects);
+  if (items == nullptr) return 0;
+  for (Id item : *items) {
+    if (is_kind(item, g_classes.string)) return pasteboard_set_string(self, nullptr, item, nullptr);
+  }
+  return 0;
+}
+
+Id workspace_shared(Class cls, Sel) {
+  static Id workspace = objc::retain(fresh(cls));
+  return workspace;
+}
+signed char workspace_open_url(Id, Sel, Id url) {
+  std::fprintf(stderr, "[nightcap] NSWorkspace openURL ignored: %s\n", url != nullptr ? utf8_of(msg(url, "absoluteString")).c_str() : "(nil)");
+  return 0;
+}
+signed char workspace_open_with(Id, Sel, Id, Id) { return 0; }
+
+Id running_none(Class, Sel, Id) { return array_from({}); }
+Id running_current(Class cls, Sel) {
+  static Id app = objc::retain(fresh(cls));
+  return app;
+}
+std::int32_t running_pid(Id, Sel) { return getpid(); }
+Id running_bundle_id(Id, Sel) { return msg(cmsg(g_classes.bundle, "mainBundle"), "bundleIdentifier"); }
+Id running_name(Id, Sel) { return msg(cmsg(g_classes.bundle, "mainBundle"), "objectForInfoDictionaryKey:", constant_string("CFBundleName")); }
+
+Id alert_add_button(Id self, Sel, Id title) {
+  Id button = fresh_in("NSButton");
+  set_object_prop(button, "title", title);
+  Id buttons = object_prop(self, "buttons");
+  if (buttons == nullptr) {
+    buttons = msg(cmsg(g_classes.mutable_array, "alloc"), "init");
+    set_object_prop(self, "buttons", buttons);
+    objc::release(buttons);
+  }
+  msg<void>(buttons, "addObject:", button);
+  return button;
+}
+Id alert_buttons(Id self, Sel) { return object_prop(self, "buttons") != nullptr ? object_prop(self, "buttons") : array_from({}); }
+std::int64_t alert_run(Id self, Sel) {
+  Id text = object_prop(self, "messageText");
+  std::fprintf(stderr, "[nightcap] NSAlert: %s\n", text != nullptr ? utf8_of(text).c_str() : "");
+  return kAlertFirstButton;
+}
+void alert_sheet(Id self, Sel, Id, const void* handler) {
+  const std::int64_t answer = alert_run(self, nullptr);
+  if (handler != nullptr) call_block<void, std::int64_t>(handler, answer);
+}
+Id panel_open(Class cls, Sel) { return keep(fresh(cls)); }
+std::int64_t panel_run(Id, Sel) { return 0; }
+void panel_begin(Id, Sel, const void* handler) {
+  if (handler != nullptr) call_block<void, std::int64_t>(handler, 0);
+}
+void animation_group(Class, Sel, const void* changes, const void* completion) {
+  if (changes != nullptr) call_block<void, Id>(changes, fresh_in("NSAnimationContext"));
+  if (completion != nullptr) call_block<void>(completion);
+}
+Id animation_current(Class cls, Sel) {
+  static Id context = objc::retain(fresh(cls));
+  return context;
+}
+Id appearance_current(Class cls, Sel) {
+  static Id appearance = objc::retain(fresh(cls));
+  return appearance;
+}
+Id appearance_named(Class cls, Sel, Id) { return appearance_current(cls, nullptr); }
+Id appearance_name(Id, Sel) { return constant_string("NSAppearanceNameAqua"); }
+Id appearance_best_match(Id, Sel, Id names) {
+  const auto* items = array_items(names);
+  if (items == nullptr) return nullptr;
+  for (Id name : *items) {
+    if (utf8_of(name) == "NSAppearanceNameAqua") return name;
+  }
+  return items->empty() ? nullptr : items->front();
+}
+
+Id button_make(Class cls, Sel, Id image, Id target, Sel action) {
+  Id button = keep(fresh(cls));
+  set_object_prop(button, "image", image);
+  set_object_prop(button, "target", target);
+  set_number_prop(button, "action", static_cast<double>(reinterpret_cast<std::uintptr_t>(action)));
+  return button;
+}
+Id label_make(Class cls, Sel, Id text) {
+  Id label = keep(fresh(cls));
+  set_object_prop(label, "stringValue", text);
+  return label;
+}
+std::int32_t text_int_value(Id self, Sel) { return static_cast<std::int32_t>(number_prop(self, "doubleValue")); }
+std::int64_t text_integer_value(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "doubleValue")); }
+void stack_add_view(Id self, Sel, Id view, std::int64_t) { msg<void>(self, "addSubview:", view); }
+NSRange text_selected_range(Id, Sel) { return NSRange{0, 0}; }
+NSRange text_marked_range(Id, Sel) { return NSRange{kNotFound, 0}; }
+void text_replace(Id, Sel, NSRange, Id) {}
+Id text_substring(Id, Sel, NSRange, NSRange*) { return nullptr; }
+
+Id tracking_init(Id self, Sel, Rect rect, std::uint64_t options, Id owner, Id info) {
+  slot(self, "rect").v[0] = rect.origin.x;
+  set_number_prop(self, "options", static_cast<double>(options));
+  set_object_prop(self, "owner", owner);
+  set_object_prop(self, "userInfo", info);
+  return self;
+}
+
+Id constraint_make(Class cls, Sel, Id first, std::int64_t, std::int64_t, Id second, std::int64_t, double multiplier, double constant) {
+  Id constraint = keep(fresh(cls));
+  set_object_prop(constraint, "firstItem", first);
+  set_object_prop(constraint, "secondItem", second);
+  set_number_prop(constraint, "multiplier", multiplier);
+  set_number_prop(constraint, "constant", constant);
+  return constraint;
+}
+void constraints_activate(Class, Sel, Id) {}
+
+}  // namespace
+
+void rect_fill(Rect) {}
+
+void define_misc() {
+  Class root = &objc::g_nsobject_class;
+  const auto value_class = [&](const char* name) {
+    Builder b(name, root);
+    b.ivar("_impl").method("dealloc", ak_dealloc);
+    add_fallback(b);
+    return b;
+  };
+
+  Builder color = value_class("NSColor");
+  color.cmethod("clearColor", color_clear)
+      .cmethod("blackColor", color_black)
+      .cmethod("whiteColor", color_white)
+      .cmethod("windowBackgroundColor", color_window)
+      .cmethod("controlBackgroundColor", color_window)
+      .cmethod("colorWithRed:green:blue:alpha:", color_rgb)
+      .cmethod("colorWithSRGBRed:green:blue:alpha:", color_rgb)
+      .method("redComponent", color_red)
+      .method("greenComponent", color_green)
+      .method("blueComponent", color_blue)
+      .method("alphaComponent", color_alpha);
+  color.finish();
+
+  Builder font = value_class("NSFont");
+  font.cmethod("fontWithName:size:", font_make)
+      .cmethod("systemFontOfSize:", font_system)
+      .cmethod("boldSystemFontOfSize:", font_system)
+      .method("familyName", font_family)
+      .method("pointSize", font_size);
+  font.finish();
+
+  Builder image = value_class("NSImage");
+  image.method("initWithSize:", image_init_size)
+      .method("size", image_size)
+      .method("addRepresentation:", image_add_rep)
+      .method("drawInRect:fromRect:operation:fraction:", image_draw)
+      .cmethod("imageNamed:", image_named)
+      .cmethod("imageWithSize:flipped:drawingHandler:", image_with_handler);
+  define_props(image, {{"template", 'b', "isTemplate"}});
+  image.finish();
+
+  Builder bitmap = value_class("NSBitmapImageRep");
+  bitmap
+      .method("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:"
+              "bitmapFormat:bytesPerRow:bitsPerPixel:",
+              bitmap_init)
+      .method("bitmapData", bitmap_data)
+      .method("pixelsWide", bitmap_wide)
+      .method("pixelsHigh", bitmap_high);
+  bitmap.finish();
+
+  Builder cursor = value_class("NSCursor");
+  for (const char* name : {"arrowCursor", "IBeamCursor", "pointingHandCursor", "crosshairCursor", "openHandCursor", "closedHandCursor",
+                           "resizeLeftRightCursor", "resizeUpDownCursor", "operationNotAllowedCursor", "currentCursor"}) {
+    cursor.cmethod(name, cursor_shared);
+  }
+  cursor.cmethod("hide", cursor_hide).cmethod("unhide", cursor_unhide).method("initWithImage:hotSpot:", cursor_init);
+  cursor.method("set", noop).method("push", noop).method("pop", noop);
+  cursor.finish();
+
+  Builder pasteboard = value_class("NSPasteboard");
+  pasteboard.cmethod("generalPasteboard", pasteboard_general)
+      .method("clearContents", pasteboard_clear)
+      .method("setString:forType:", pasteboard_set_string)
+      .method("stringForType:", pasteboard_string)
+      .method("writeObjects:", pasteboard_write);
+  pasteboard.finish();
+
+  Builder workspace = value_class("NSWorkspace");
+  workspace.cmethod("sharedWorkspace", workspace_shared)
+      .method("openURL:", workspace_open_url)
+      .method("openFile:withApplication:", workspace_open_with)
+      .method("URLForApplicationToOpenURL:", nil_object_arg);
+  workspace.finish();
+
+  Builder running = value_class("NSRunningApplication");
+  running.cmethod("runningApplicationsWithBundleIdentifier:", running_none)
+      .cmethod("currentApplication", running_current)
+      .method("processIdentifier", running_pid)
+      .method("bundleIdentifier", running_bundle_id)
+      .method("localizedName", running_name);
+  running.finish();
+
+  Builder tracking = value_class("NSTrackingArea");
+  tracking.method("initWithRect:options:owner:userInfo:", tracking_init);
+  tracking.finish();
+
+  Builder alert = value_class("NSAlert");
+  alert.method("init", self_init)
+      .method("addButtonWithTitle:", alert_add_button)
+      .method("buttons", alert_buttons)
+      .method("runModal", alert_run)
+      .method("beginSheetModalForWindow:completionHandler:", alert_sheet);
+  define_props(alert, {{"messageText", '@'}, {"informativeText", '@'}, {"alertStyle", 'i'}, {"accessoryView", '@'}});
+  alert.finish();
+
+  Builder save = value_class("NSSavePanel");
+  save.cmethod("savePanel", panel_open).method("runModal", panel_run).method("beginWithCompletionHandler:", panel_begin);
+  define_props(save, {{"allowedFileTypes", '@'}, {"nameFieldStringValue", '@'}, {"canCreateDirectories", 'b'}, {"URL", '@'}});
+  Class save_class = save.finish();
+  Builder open("NSOpenPanel", save_class);
+  open.cmethod("openPanel", panel_open);
+  define_props(open, {{"canChooseFiles", 'b'}, {"canChooseDirectories", 'b'}, {"allowsMultipleSelection", 'b'}, {"URLs", '@'}});
+  open.finish();
+
+  Builder animation = value_class("NSAnimationContext");
+  animation.cmethod("runAnimationGroup:completionHandler:", animation_group).cmethod("currentContext", animation_current);
+  define_props(animation, {{"duration", 'd'}, {"timingFunction", '@'}});
+  animation.finish();
+
+  Builder appearance = value_class("NSAppearance");
+  appearance.cmethod("currentAppearance", appearance_current)
+      .cmethod("appearanceNamed:", appearance_named)
+      .method("name", appearance_name)
+      .method("bestMatchFromAppearancesWithNames:", appearance_best_match);
+  appearance.finish();
+
+  Builder constraint = value_class("NSLayoutConstraint");
+  constraint.cmethod("constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:", constraint_make)
+      .cmethod("activateConstraints:", constraints_activate);
+  define_props(constraint, {{"constant", 'd'}, {"active", 'b', "isActive"}, {"priority", 'd'}});
+  constraint.finish();
+}
+
+void define_controls() {
+  Class view = objc::class_named("NSView");
+
+  Builder control("NSControl", view);
+  define_props(control, {{"target", '@'}, {"action", 'i'}, {"enabled", 'b', "isEnabled"}, {"font", '@'}, {"alignment", 'i'},
+                         {"stringValue", '@'}, {"doubleValue", 'd'}, {"tag", 'i'}});
+  control.method("intValue", text_int_value).method("integerValue", text_integer_value).method("sizeToFit", noop);
+  Class control_class = control.finish();
+
+  Builder button("NSButton", control_class);
+  button.cmethod("buttonWithImage:target:action:", button_make).method("highlight:", noop_object);
+  define_props(button, {{"title", '@'}, {"image", '@'}, {"alternateImage", '@'}, {"bordered", 'b', "isBordered"}, {"bezelStyle", 'i'},
+                        {"buttonType", 'i'}, {"state", 'i'}, {"contentTintColor", '@'}, {"allowsMixedState", 'b'}});
+  button.finish();
+
+  Builder field("NSTextField", control_class);
+  field.cmethod("labelWithString:", label_make);
+  define_props(field, {{"editable", 'b', "isEditable"}, {"selectable", 'b', "isSelectable"}, {"bezeled", 'b', "isBezeled"},
+                       {"drawsBackground", 'b'}, {"textColor", '@'}, {"backgroundColor", '@'}, {"placeholderString", '@'}});
+  Class field_class = field.finish();
+  Builder("NSSearchField", field_class).finish();
+
+  Builder box("NSBox", view);
+  define_props(box, {{"boxType", 'i'}, {"fillColor", '@'}, {"borderColor", '@'}, {"transparent", 'b', "isTransparent"},
+                     {"contentViewMargins", 's'}, {"title", '@'}});
+  box.finish();
+
+  Builder stack("NSStackView", view);
+  stack.method("addView:inGravity:", stack_add_view);
+  define_props(stack, {{"orientation", 'i'}, {"spacing", 'd'}, {"distribution", 'i'}, {"alignment", 'i'}, {"edgeInsets", 'e'},
+                       {"detachesHiddenViews", 'b'}});
+  stack.finish();
+
+  Builder progress("NSProgressIndicator", view);
+  progress.method("startAnimation:", noop_object).method("stopAnimation:", noop_object);
+  define_props(progress, {{"indeterminate", 'b', "isIndeterminate"}, {"doubleValue", 'd'}, {"style", 'i'}, {"minValue", 'd'},
+                          {"maxValue", 'd'}, {"controlSize", 'i'}});
+  progress.finish();
+
+  Builder text("NSTextView", view);
+  text.method("selectedRange", text_selected_range)
+      .method("markedRange", text_marked_range)
+      .method("hasMarkedText", no)
+      .method("replaceCharactersInRange:withString:", text_replace)
+      .method("attributedSubstringForProposedRange:actualRange:", text_substring);
+  define_props(text, {{"string", '@'}, {"editable", 'b', "isEditable"}, {"selectable", 'b', "isSelectable"}, {"fieldEditor", 'b', "isFieldEditor"},
+                      {"font", '@'}, {"textColor", '@'}, {"drawsBackground", 'b'}, {"backgroundColor", '@'}});
+  text.finish();
+}
+
+}  // namespace nightcap::darwin::ak

@@ -120,9 +120,12 @@ Id loop_make(bool is_main) {
   return self;
 }
 
+void (*g_wake_hook)() = nullptr;
+
 void wake_fd(int fd) {
   const std::uint64_t one = 1;
   [[maybe_unused]] const ssize_t written = write(fd, &one, sizeof one);
+  if (g_wake_hook != nullptr) g_wake_hook();
 }
 
 void main_queue_wakeup(void* context) { wake_fd(static_cast<int>(reinterpret_cast<std::intptr_t>(context))); }
@@ -190,6 +193,18 @@ void runloop_wake(Id loop) { wake_fd(loop_of(loop).wake); }
 void runloop_stop(Id loop) {
   loop_of(loop).stop = true;
   wake_fd(loop_of(loop).wake);
+}
+
+void set_wake_hook(void (*hook)()) { g_wake_hook = hook; }
+
+double runloop_next_wait(Id loop) {
+  LoopState& l = loop_of(loop);
+  double wait = 1e9;
+  const std::lock_guard guard(l.lock);
+  for (Id timer : l.timers) {
+    if (timer_of(timer).valid) wait = std::min(wait, timer_of(timer).fire_at - now_seconds());
+  }
+  return std::max(wait, 0.0);
 }
 
 Id runloop_current() { return current_loop(); }

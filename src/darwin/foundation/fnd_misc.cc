@@ -118,6 +118,24 @@ void defaults_set_bool(Id self, Sel, bool value, Id key) { defaults_set(self, nu
 void defaults_set_integer(Id self, Sel, std::int64_t value, Id key) { defaults_set(self, nullptr, number_integer(value), key); }
 void defaults_set_double(Id self, Sel, double value, Id key) { defaults_set(self, nullptr, number_double(value), key); }
 bool defaults_sync(Id, Sel) { return true; }
+Id defaults_domain(Id, Sel, Id) { return nullptr; }
+Id defaults_array(Id self, Sel, Id key) {
+  Id value = defaults_object(self, nullptr, key);
+  return value != nullptr && is_kind(value, g_classes.array) ? value : nullptr;
+}
+Id defaults_dictionary(Id self, Sel, Id key) {
+  Id value = defaults_object(self, nullptr, key);
+  return value != nullptr && is_kind(value, g_classes.dictionary) ? value : nullptr;
+}
+Id defaults_representation(Id, Sel) { return keep(msg(defaults_store(), "copy")); }
+Id defaults_init_suite(Id self, Sel, Id) { return self; }
+void defaults_suite(Id, Sel, Id) {}
+Id defaults_data(Id self, Sel, Id key) {
+  Id value = defaults_object(self, nullptr, key);
+  return value != nullptr && is_kind(value, g_classes.data) ? value : nullptr;
+}
+void defaults_set_domain(Id, Sel, Id, Id) {}
+void defaults_remove_domain(Id, Sel, Id) {}
 void defaults_register(Id, Sel, Id dictionary) {
   const std::lock_guard guard(g_defaults_lock);
   Id store = defaults_store();
@@ -205,6 +223,20 @@ void define_misc() {
       .method("setInteger:forKey:", defaults_set_integer)
       .method("setDouble:forKey:", defaults_set_double)
       .method("synchronize", defaults_sync)
+      .method("volatileDomainForName:", defaults_domain)
+      .method("persistentDomainForName:", defaults_domain)
+      .method("setVolatileDomain:forName:", defaults_set_domain)
+      .method("setPersistentDomain:forName:", defaults_set_domain)
+      .method("removeVolatileDomainForName:", defaults_remove_domain)
+      .method("removePersistentDomainForName:", defaults_remove_domain)
+      .method("initWithSuiteName:", defaults_init_suite)
+      .method("addSuiteNamed:", defaults_suite)
+      .method("removeSuiteNamed:", defaults_suite)
+      .method("dataForKey:", defaults_data)
+      .method("stringArrayForKey:", defaults_array)
+      .method("arrayForKey:", defaults_array)
+      .method("dictionaryForKey:", defaults_dictionary)
+      .method("dictionaryRepresentation", defaults_representation)
       .method("registerDefaults:", defaults_register)
       .finish();
   Class ordered = Builder("NSOrderedSet", root)

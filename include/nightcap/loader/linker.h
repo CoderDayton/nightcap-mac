@@ -32,6 +32,9 @@ struct LoadOptions {
   // For kStub: a call to an unbound import logs once and returns 0 instead of
   // aborting. Process-wide.
   bool unbound_calls_return_zero = false;
+  // For kStub: an address to bind an unresolved data symbol to instead of a
+  // code stub, or nothing to stub it. Objective-C class symbols are the use.
+  std::function<std::optional<std::uintptr_t>(std::string_view)> unbound_data;
 };
 
 struct UnboundImport {

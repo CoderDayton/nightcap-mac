@@ -76,6 +76,24 @@ add_library(nightcap_darwin STATIC
   thread.cc)
 add_library(Nightcap::Darwin ALIAS nightcap_darwin)
 
+target_sources(nightcap_darwin PRIVATE
+  foundation/fnd_missing.cc appkit.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_headless.cc appkit/ak_misc.cc
+  appkit/ak_nib.cc appkit/ak_sdl.cc)
+
+# AppKit's window system is SDL3 when the build finds it; otherwise only the
+# headless backend exists.
+set(NIGHTCAP_SDL AUTO CACHE STRING "SDL3 window system for AppKit: AUTO uses it when found, ON requires it, OFF skips it")
+set_property(CACHE NIGHTCAP_SDL PROPERTY STRINGS AUTO ON OFF)
+if(NIGHTCAP_SDL STREQUAL "ON")
+  find_package(SDL3 CONFIG REQUIRED)
+elseif(NOT NIGHTCAP_SDL STREQUAL "OFF")
+  find_package(SDL3 CONFIG QUIET)
+endif()
+if(TARGET SDL3::SDL3)
+  target_link_libraries(nightcap_darwin PRIVATE SDL3::SDL3)
+  target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_SDL3=1)
+endif()
+
 # Darwin code switches stacks and jumps across frames with no shadow stack of
 # its own, so signal.cc never claims shadow-stack support. Linking it leaves
 # the binary unmarked, even when the distro's flags ask for -fcf-protection.
@@ -89,7 +107,8 @@ endif()
 # context. Without -fexceptions their locals are not destroyed on the way out.
 set(_unwind_through
   libobjc.cc objc_call.cc objc_class.cc objc_forward.cc objc_object.cc
-  foundation.cc corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_misc.cc foundation/fnd_runloop.cc
+  appkit.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
+  foundation/fnd_missing.cc foundation.cc corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_misc.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
   foundation/fnd_dictionary.cc foundation/fnd_extra.cc foundation/fnd_string.cc
   foundation/fnd_string_methods.cc foundation/fnd_system.cc foundation/fnd_value.cc)

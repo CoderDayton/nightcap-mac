@@ -1,0 +1,371 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// NSApplication, NSEvent and the event pump between the backend and AppKit.
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+#include "../foundation/fnd_string.h"
+#include "ak.h"
+#include "nightcap/darwin/dispatch.h"
+#include "nightcap/darwin/foundation.h"
+
+namespace nightcap::darwin::ak {
+
+namespace {
+
+constexpr std::int64_t kLeftDown = 1, kLeftUp = 2, kRightDown = 3, kRightUp = 4, kMoved = 5, kLeftDrag = 6, kRightDrag = 7;
+constexpr std::int64_t kKeyDown = 10, kKeyUp = 11, kFlags = 12, kScroll = 22, kOtherDown = 25, kOtherUp = 26, kOtherDrag = 27;
+
+Id g_app = nullptr;
+Id g_current_event = nullptr;
+bool g_launched = false;
+bool g_stop = false;
+bool g_terminating = false;
+bool g_active = false;
+Id g_drag_target = nullptr;
+std::vector<Id> g_posted;
+
+struct Monitor {
+  std::uint64_t mask;
+  const void* block;
+};
+std::map<Id, Monitor>& monitors() {
+  static std::map<Id, Monitor> table;
+  return table;
+}
+
+// ---- NSEvent.
+
+double content_height(Id window) {
+  const State& s = S(window);
+  if (s.content_view != nullptr) return S(s.content_view).frame.size.height;
+  return s.frame.size.height;
+}
+
+Id make_event(std::int64_t type, Id window, Point location) {
+  Id event = make_instance(objc::class_named("NSEvent"));
+  set_number_prop(event, "type", static_cast<double>(type));
+  set_object_prop(event, "window", window);
+  slot(event, "locationInWindow").v[0] = location.x;
+  slot(event, "locationInWindow").v[1] = location.y;
+  set_number_prop(event, "windowNumber", window != nullptr ? static_cast<double>(S(window).number) : 0);
+  return event;
+}
+
+struct Selectors {
+  std::int64_t type;
+  const char* selector;
+};
+const Selectors kMouseSelectors[] = {
+    {kLeftDown, "mouseDown:"},        {kLeftUp, "mouseUp:"},           {kRightDown, "rightMouseDown:"}, {kRightUp, "rightMouseUp:"},
+    {kMoved, "mouseMoved:"},          {kLeftDrag, "mouseDragged:"},    {kRightDrag, "rightMouseDragged:"},
+    {kOtherDown, "otherMouseDown:"},  {kOtherUp, "otherMouseUp:"},     {kOtherDrag, "otherMouseDragged:"},
+    {kKeyDown, "keyDown:"},           {kKeyUp, "keyUp:"},              {kFlags, "flagsChanged:"},       {kScroll, "scrollWheel:"},
+};
+
+const char* selector_for(std::int64_t type) {
+  for (const Selectors& s : kMouseSelectors) {
+    if (s.type == type) return s.selector;
+  }
+  return nullptr;
+}
+
+void window_send_event(Id window, Sel, Id event) {
+  const auto type = static_cast<std::int64_t>(number_prop(event, "type"));
+  const char* selector = selector_for(type);
+  if (selector == nullptr) return;
+  State& s = S(window);
+  Id target = nullptr;
+  if (type == kKeyDown || type == kKeyUp || type == kFlags) {
+    target = s.first_responder != nullptr ? s.first_responder : window;
+  } else if (s.content_view != nullptr) {
+    const Point at = Point{slot(event, "locationInWindow").v[0], slot(event, "locationInWindow").v[1]};
+    target = view_hit_test(s.content_view, at);
+    if (type == kLeftDrag || type == kRightDrag || type == kOtherDrag) {
+      if (g_drag_target != nullptr) target = g_drag_target;
+    }
+    if (type == kLeftDown || type == kRightDown || type == kOtherDown) {
+      g_drag_target = target;
+      if (msg<signed char>(target, "acceptsFirstResponder") != 0) msg<signed char>(window, "makeFirstResponder:", target);
+    } else if (type == kLeftUp || type == kRightUp || type == kOtherUp) {
+      if (g_drag_target != nullptr) target = g_drag_target;
+      g_drag_target = nullptr;
+    }
+  }
+  if (target != nullptr) objc::send<void>(target, objc::sel_register(selector), event);
+}
+
+void app_send_event(Id, Sel, Id event) {
+  for (auto& [token, monitor] : monitors()) {
+    if (monitor.mask != 0 && (monitor.mask >> static_cast<std::uint64_t>(number_prop(event, "type")) & 1) == 0) continue;
+    event = call_block<Id>(monitor.block, event);
+    if (event == nullptr) return;
+  }
+  g_current_event = event;
+  if (Id window = object_prop(event, "window")) {
+    msg<void>(window, "sendEvent:", event);
+  } else if (Id key = key_window()) {
+    msg<void>(key, "sendEvent:", event);
+  }
+}
+
+void convert_raw(const appkit::RawEvent& raw, Id app) {
+  using appkit::EventKind;
+  Id window = window_for_backend(raw.window);
+  std::int64_t type = 0;
+  switch (raw.kind) {
+    case EventKind::kMouseDown: type = raw.button == 0 ? kLeftDown : raw.button == 1 ? kRightDown : kOtherDown; break;
+    case EventKind::kMouseUp: type = raw.button == 0 ? kLeftUp : raw.button == 1 ? kRightUp : kOtherUp; break;
+    case EventKind::kMouseMoved: type = kMoved; break;
+    case EventKind::kMouseDragged: type = raw.button == 0 ? kLeftDrag : raw.button == 1 ? kRightDrag : kOtherDrag; break;
+    case EventKind::kScroll: type = kScroll; break;
+    case EventKind::kKeyDown: type = kKeyDown; break;
+    case EventKind::kKeyUp: type = kKeyUp; break;
+    case EventKind::kFlagsChanged: type = kFlags; break;
+    case EventKind::kQuit: msg<void>(app, "terminate:", nullptr); return;
+    case EventKind::kNone:
+    case EventKind::kWake: return;
+    default:
+      if (window != nullptr) window_deliver(window, raw);
+      return;
+  }
+  if (window == nullptr) window = key_window();
+  if (window == nullptr) return;
+  const double h = content_height(window);
+  Id event = make_event(type, window, Point{raw.x, h - raw.y});
+  set_number_prop(event, "modifierFlags", static_cast<double>(raw.modifiers));
+  set_number_prop(event, "buttonNumber", raw.button);
+  set_number_prop(event, "clickCount", raw.click_count);
+  set_number_prop(event, "keyCode", raw.key);
+  set_number_prop(event, "repeat", raw.repeat);
+  set_number_prop(event, "deltaX", raw.dx);
+  set_number_prop(event, "deltaY", raw.dy);
+  set_number_prop(event, "scrollingDeltaX", raw.dx);
+  set_number_prop(event, "scrollingDeltaY", raw.dy);
+  set_number_prop(event, "hasPreciseScrollingDeltas", 1);
+  set_number_prop(event, "timestamp", static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                                              std::chrono::steady_clock::now().time_since_epoch())
+                                                              .count()) / 1e6);
+  if (!raw.text.empty()) {
+    set_object_prop(event, "characters", string_utf8(raw.text));
+    std::string plain = raw.text;
+    for (char& c : plain) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    set_object_prop(event, "charactersIgnoringModifiers", string_utf8(plain));
+  }
+  msg<void>(app, "sendEvent:", event);
+  objc::release(event);
+}
+
+Point mouse_location_class(Class, Sel) {
+  appkit_backend();
+  double x = 0, y = 0;
+  appkit_backend().mouse_position(x, y);
+  return Point{x, screen_height() - y};
+}
+
+Point window_mouse_location(Id window, Sel) {
+  const Point screen = mouse_location_class(nullptr, nullptr);
+  const Rect& f = S(window).frame;
+  return Point{screen.x - f.origin.x, screen.y - f.origin.y};
+}
+
+Id event_add_monitor(Class, Sel, std::uint64_t mask, const void* handler) {
+  Id token = make_instance(&objc::g_nsobject_class);
+  monitors()[token] = Monitor{mask, block_copy(handler)};
+  return token;
+}
+void event_remove_monitor(Class, Sel, Id token) {
+  const auto it = monitors().find(token);
+  if (it == monitors().end()) return;
+  block_release(it->second.block);
+  monitors().erase(it);
+}
+float event_pressure(Id, Sel) { return 0.0f; }
+Id event_description(Id self, Sel) { return string_utf8("NSEvent type=" + std::to_string(static_cast<int>(number_prop(self, "type")))); }
+
+// ---- NSApplication.
+
+Id app_shared(Class cls, Sel) {
+  if (g_app == nullptr) {
+    Class principal = cls;
+    if (!objc::class_inherits(principal, objc::class_named("NSApplication"))) principal = objc::class_named("NSApplication");
+    g_app = msg(cmsg(principal, "alloc"), "init");
+    *app_variable() = g_app;
+  }
+  return g_app;
+}
+
+Id notification(const char* name, Id object) {
+  return cmsg(g_classes.notification, "notificationWithName:object:userInfo:", notification_name(name), object, static_cast<Id>(nullptr));
+}
+
+void activate(Id app) {
+  if (g_active) return;
+  tell_delegate(app, "applicationWillBecomeActive:", notification("NSApplicationWillBecomeActiveNotification", app));
+  g_active = true;
+  post("NSApplicationDidBecomeActiveNotification", app);
+  tell_delegate(app, "applicationDidBecomeActive:", notification("NSApplicationDidBecomeActiveNotification", app));
+}
+
+void app_finish_launching(Id app, Sel) {
+  if (g_launched) return;
+  g_launched = true;
+  tell_delegate(app, "applicationWillFinishLaunching:", notification("NSApplicationWillFinishLaunchingNotification", app));
+  tell_delegate(app, "applicationDidFinishLaunching:", notification("NSApplicationDidFinishLaunchingNotification", app));
+  post("NSApplicationDidFinishLaunchingNotification", app);
+  activate(app);
+}
+
+void app_activate(Id app, Sel, signed char) { activate(app); }
+signed char app_is_active(Id, Sel) { return g_active ? 1 : 0; }
+signed char app_is_running(Id, Sel) { return g_launched && !g_stop ? 1 : 0; }
+Id app_delegate(Id self, Sel) { return S(self).delegate; }
+void app_set_delegate(Id self, Sel, Id delegate) { S(self).delegate = delegate; }
+Id app_key_window(Id, Sel) { return key_window(); }
+Id app_main_window(Id, Sel) { return main_window(); }
+Id app_current_event(Id, Sel) { return g_current_event; }
+
+void app_stop(Id, Sel, Id) {
+  g_stop = true;
+  appkit_backend().wake();
+}
+
+void app_terminate(Id app, Sel, Id) {
+  if (g_terminating) return;
+  Id delegate = S(app).delegate;
+  if (delegate != nullptr && responds(delegate, "applicationShouldTerminate:")) {
+    if (msg<std::int64_t>(delegate, "applicationShouldTerminate:", app) != 1) return;
+  }
+  g_terminating = true;
+  tell_delegate(app, "applicationWillTerminate:", notification("NSApplicationWillTerminateNotification", app));
+  g_stop = true;
+  appkit_backend().wake();
+}
+
+void app_reply_terminate(Id, Sel, signed char should) {
+  if (should == 0) return;
+  g_terminating = true;
+  g_stop = true;
+  appkit_backend().wake();
+}
+
+void app_run(Id app, Sel) {
+  app_finish_launching(app, nullptr);
+  g_stop = false;
+  while (!g_stop) {
+    const double wait = std::min(runloop_next_wait(runloop_main()) * 1000.0, 100.0);
+    app_pump(static_cast<int>(wait));
+  }
+  g_stop = false;
+}
+
+Id app_next_event(Id, Sel, std::uint64_t, Id, Id, signed char) {
+  if (!g_posted.empty()) {
+    Id event = g_posted.front();
+    g_posted.erase(g_posted.begin());
+    return keep(event);
+  }
+  app_pump(0);
+  return nullptr;
+}
+void app_post_event(Id, Sel, Id event, signed char at_start) {
+  objc::retain(event);
+  g_posted.insert(at_start != 0 ? g_posted.begin() : g_posted.end(), event);
+}
+void ignore_object_app(Id, Sel, Id) {}
+Id app_windows(Id, Sel) { return array_from({}); }
+signed char app_send_action(Id, Sel, void* action, Id target, Id from) {
+  if (target == nullptr || action == nullptr || !responds(target, reinterpret_cast<const char*>(action))) return 0;
+  msg<void>(target, reinterpret_cast<const char*>(action), from);
+  return 1;
+}
+Id app_effective_appearance(Id, Sel) { return cmsg(objc::class_named("NSAppearance"), "currentAppearance"); }
+void app_update_windows(Id, Sel) {}
+
+}  // namespace
+
+Id* app_variable() {
+  static Id variable = nullptr;
+  return &variable;
+}
+
+void app_pump(int timeout_ms) {
+  std::vector<appkit::RawEvent> raw;
+  appkit_backend().poll(timeout_ms, raw);
+  Id app = app_shared(nullptr, nullptr);
+  for (const appkit::RawEvent& event : raw) convert_raw(event, app);
+  runloop_run(runloop_main(), 0, false);
+}
+
+int application_main(int, char**) {
+  Id bundle = cmsg(g_classes.bundle, "mainBundle");
+  Id name = msg(bundle, "objectForInfoDictionaryKey:", constant_string("NSPrincipalClass"));
+  Class principal = name != nullptr ? objc::class_named(utf8_of(name).c_str()) : nullptr;
+  if (principal == nullptr) principal = objc::class_named("NSApplication");
+  Id app = cmsg(principal, "sharedApplication");
+  load_main_nib(app);
+  set_wake_hook([] { appkit_backend().wake(); });
+  msg<void>(app, "run");
+  return 0;
+}
+
+void define_app() {
+  Class root = &objc::g_nsobject_class;
+  Class responder = objc::class_named("NSResponder");
+
+  Builder event("NSEvent", root);
+  event.ivar("_impl")
+      .method("dealloc", ak_dealloc)
+      .method("description", event_description)
+      .method("pressure", event_pressure)
+      .cmethod("mouseLocation", mouse_location_class)
+      .cmethod("addLocalMonitorForEventsMatchingMask:handler:", event_add_monitor)
+      .cmethod("removeMonitor:", event_remove_monitor);
+  define_props(event, {{"type", 'i'}, {"window", '@'}, {"locationInWindow", 'p'}, {"windowNumber", 'i'}, {"modifierFlags", 'i'},
+                       {"keyCode", 'i'}, {"characters", '@'}, {"charactersIgnoringModifiers", '@'}, {"repeat", 'b', "isARepeat"},
+                       {"clickCount", 'i'}, {"buttonNumber", 'i'}, {"deltaX", 'd'}, {"deltaY", 'd'}, {"scrollingDeltaX", 'd'},
+                       {"scrollingDeltaY", 'd'}, {"hasPreciseScrollingDeltas", 'b'}, {"timestamp", 'd'}, {"phase", 'i'},
+                       {"momentumPhase", 'i'}, {"magnification", 'd'}, {"subtype", 'i'}});
+  event.finish();
+
+  Builder app("NSApplication", responder);
+  app.cmethod("sharedApplication", app_shared)
+      .method("run", app_run)
+      .method("finishLaunching", app_finish_launching)
+      .method("stop:", app_stop)
+      .method("terminate:", app_terminate)
+      .method("replyToApplicationShouldTerminate:", app_reply_terminate)
+      .method("activateIgnoringOtherApps:", app_activate)
+      .method("isActive", app_is_active)
+      .method("isRunning", app_is_running)
+      .method("delegate", app_delegate)
+      .method("setDelegate:", app_set_delegate)
+      .method("keyWindow", app_key_window)
+      .method("mainWindow", app_main_window)
+      .method("currentEvent", app_current_event)
+      .method("sendEvent:", app_send_event)
+      .method("nextEventMatchingMask:untilDate:inMode:dequeue:", app_next_event)
+      .method("postEvent:atStart:", app_post_event)
+      .method("windows", app_windows)
+      .method("sendAction:to:from:", app_send_action)
+      .method("effectiveAppearance", app_effective_appearance)
+      .method("updateWindows", app_update_windows)
+      .method("hide:", ignore_object_app)
+      .method("unhide:", ignore_object_app)
+      .method("hideOtherApplications:", ignore_object_app)
+      .method("arrangeInFront:", ignore_object_app)
+      .method("orderFrontStandardAboutPanel:", ignore_object_app);
+  define_props(app, {{"activationPolicy", 'i'}, {"mainMenu", '@'}, {"windowsMenu", '@'}, {"servicesMenu", '@'}, {"helpMenu", '@'},
+                     {"applicationIconImage", '@'}, {"presentationOptions", 'i'}});
+  app.finish();
+
+  objc::class_add_method(objc::class_named("NSWindow"), objc::sel_register("sendEvent:"), reinterpret_cast<Imp>(window_send_event),
+                         "v24@0:8@16");
+  objc::class_add_method(objc::class_named("NSWindow"), objc::sel_register("mouseLocationOutsideOfEventStream"),
+                         reinterpret_cast<Imp>(window_mouse_location), "{CGPoint=dd}16@0:8");
+}
+
+}  // namespace nightcap::darwin::ak

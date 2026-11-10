@@ -18,8 +18,8 @@ Early development. Nothing runs the client yet.
 | Objective-C runtime (libobjc) | Done, with tagged pointers and `forwardInvocation:`; 56 of RobloxPlayer's 63 classes realize, the other 7 wait for AppKit and the URL/archiving half of Foundation; see `docs/DARWIN_LIBOBJC.md` |
 | Foundation core | Done: strings, numbers, collections, data, JSON, errors, locks, `NSInvocation`, `NSURL`, `NSBundle`, run loops; URL loading, archivers, `NSTask`, `NSPredicate` and `NSOperationQueue` are still missing; see `docs/DARWIN_FOUNDATION.md` |
 | CoreFoundation | Done: all 111 imports, toll-free bridged over Foundation |
-| `nightcap-run` | Runs RobloxPlayer's `main` and stops at `NSApplicationMain`; 426 imports are still unbound, most in IOKit, AppKit, OpenGL, CoreVideo and VideoToolbox |
-| AppKit window on SDL | Next |
+| AppKit | Done on SDL3: windows, views, events, nib loading, `NSOpenGLContext`; controls store state and draw nothing; see `docs/DARWIN_APPKIT.md` |
+| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code; stops when Crashpad cannot spawn `RobloxCrashHandler`; 329 imports are still unbound, most in IOKit, OpenGL, CoreVideo and VideoToolbox |
 | AppKit, Metal/OpenGL | Planned; see `docs/MAC_LAYER_MAP.md` |
 
 ## Layout

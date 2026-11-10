@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -21,6 +23,10 @@ loader::HostLibrary make_foundation();
 // Only what Foundation's own objects need so far: the class that the
 // compiler's @"..." literals point at.
 loader::HostLibrary make_corefoundation();
+
+// The address of an Objective-C class symbol no framework we implement defines:
+// a stand-in class whose messages log once and return nil. Null for other symbols.
+std::optional<std::uintptr_t> missing_class_address(std::string_view symbol);
 
 // The directory NSBundle reports as the main bundle (RobloxPlayer.app).
 void set_main_bundle_path(std::string path);

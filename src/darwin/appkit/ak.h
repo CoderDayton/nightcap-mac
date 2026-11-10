@@ -1,0 +1,139 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#pragma once
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include "../foundation/fnd.h"
+#include "nightcap/darwin/appkit.h"
+
+namespace nightcap::darwin::ak {
+
+using namespace fnd;
+
+struct Point {
+  double x = 0, y = 0;
+};
+struct Size {
+  double width = 0, height = 0;
+};
+struct Rect {
+  Point origin;
+  Size size;
+};
+struct Insets {
+  double top = 0, left = 0, bottom = 0, right = 0;
+};
+
+}
+
+namespace nightcap::darwin::fnd {
+template <>
+struct Enc<ak::Point> {
+  static constexpr const char* code = "{CGPoint=dd}";
+  static constexpr std::size_t size = sizeof(ak::Point);
+};
+template <>
+struct Enc<ak::Size> {
+  static constexpr const char* code = "{CGSize=dd}";
+  static constexpr std::size_t size = sizeof(ak::Size);
+};
+template <>
+struct Enc<ak::Rect> {
+  static constexpr const char* code = "{CGRect={CGPoint=dd}{CGSize=dd}}";
+  static constexpr std::size_t size = sizeof(ak::Rect);
+};
+template <>
+struct Enc<ak::Insets> {
+  static constexpr const char* code = "{NSEdgeInsets=dddd}";
+  static constexpr std::size_t size = sizeof(ak::Insets);
+};
+}
+
+namespace nightcap::darwin::ak {
+
+struct Obj {
+  virtual ~Obj() = default;
+};
+
+struct Slot {
+  double v[4] = {};
+  Id obj = nullptr;
+};
+
+// One state record serves every AppKit class: geometry and links for views and
+// windows, plus a bag of named properties for everything else.
+struct State : Obj {
+  ~State() override;
+  std::map<std::string, Slot> slots;
+  Rect frame, bounds;
+  Id superview = nullptr;
+  Id window = nullptr;
+  Id next_responder = nullptr;
+  Id delegate = nullptr;
+  Id content_view = nullptr;
+  Id first_responder = nullptr;
+  std::vector<Id> subviews;
+  std::vector<Id> monitors;
+  std::string title;
+  std::uint64_t style_mask = 0;
+  int backend_id = 0;
+  int number = 0;
+  bool visible = false;
+  bool key = false;
+  bool miniaturized = false;
+  bool zoomed = false;
+  bool fullscreen = false;
+};
+
+State& S(Id self);
+inline Rect rect_of(double x, double y, double w, double h) { return Rect{{x, y}, {w, h}}; }
+
+// Property tables: kind is one of b(ool) i(nteger) d(ouble) @(object) r(ect)
+// s(ize) p(oint) e(dge insets). The key is the property name.
+struct Prop {
+  const char* name;
+  char kind;
+  const char* getter = nullptr;
+};
+void define_props(Builder& builder, std::initializer_list<Prop> props);
+Slot& slot(Id self, const char* key);
+Id object_prop(Id self, const char* key);
+void set_object_prop(Id self, const char* key, Id value);
+double number_prop(Id self, const char* key);
+void set_number_prop(Id self, const char* key, double value);
+
+void ak_dealloc(Id self, Sel);
+void add_fallback(Builder& builder);
+
+void post(const char* name, Id object);
+Id notification_name(const char* name);
+bool responds(Id object, const char* selector);
+void tell_delegate(Id owner, const char* selector, Id argument);
+
+Id window_for_backend(int backend_id);
+Id main_window();
+Id key_window();
+void window_deliver(Id window, const appkit::RawEvent& event);
+Id view_hit_test(Id view, Point in_view);
+Point window_to_screen(Id window, Point p);
+double screen_height();
+void define_all();
+void define_core();
+void define_app();
+void define_misc();
+void define_controls();
+void define_gl();
+
+Id* app_variable();
+bool load_main_nib(Id app);
+void app_pump(int timeout_ms);
+int application_main(int argc, char** argv);
+
+void gl_view_changed(Id view);
+void rect_fill(Rect rect);
+
+}

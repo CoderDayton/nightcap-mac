@@ -1,0 +1,155 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include <gtest/gtest.h>
+
+#include "nightcap/darwin/appkit.h"
+#include "nightcap/darwin/foundation.h"
+#include "probe_image.h"
+
+namespace nightcap::darwin {
+namespace {
+
+using testing::probe;
+
+class DarwinAppKit : public ::testing::Test {
+ protected:
+  static appkit::HeadlessBackend* backend() {
+    static appkit::HeadlessBackend* installed = [] {
+      auto created = std::make_unique<appkit::HeadlessBackend>();
+      auto* raw = created.get();
+      set_appkit_backend(std::move(created));
+      return raw;
+    }();
+    return installed;
+  }
+
+  void SetUp() override {
+    backend();
+    attach_thread();
+    linker_ = new loader::Linker({});
+    linker_->add_host_library(make_libsystem());
+    linker_->add_host_library(make_libobjc());
+    linker_->add_host_library(make_foundation());
+    linker_->add_host_library(make_corefoundation());
+    linker_->add_host_library(make_appkit());
+    attach_objc(*linker_);
+    const Result<void> loaded = linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "appkit_probe");
+    ASSERT_TRUE(loaded) << loaded.error().message;
+    set_loaded_images(linker_->images());
+    set_linker(linker_);
+    char* argv[] = {const_cast<char*>("appkit_probe"), nullptr};
+    char* envp[] = {nullptr};
+    const Result<void> initialized = linker_->run_initializers(1, argv, envp);
+    ASSERT_TRUE(initialized) << initialized.error().message;
+    window_ = call("_probe_setup");
+  }
+
+  int call(const char* name) {
+    const auto fn = probe<int (*)()>(linker_, name);
+    return fn != nullptr ? fn() : -1;
+  }
+
+  void deliver(appkit::RawEvent event) {
+    event.window = window_;
+    backend()->inject(std::move(event));
+    call("_probe_pump");
+  }
+
+  loader::Linker* linker_ = nullptr;
+  int window_ = 0;
+};
+
+TEST_F(DarwinAppKit, TitledWindowsAddATitleBarToTheFrame) { EXPECT_EQ(call("_probe_frame_height"), 328); }
+
+TEST_F(DarwinAppKit, ContentViewFillsTheContentRect) {
+  EXPECT_EQ(call("_probe_content_width"), 400);
+  EXPECT_EQ(call("_probe_content_height"), 300);
+  EXPECT_EQ(call("_probe_view_has_window"), 1);
+}
+
+TEST_F(DarwinAppKit, MakeKeyAndOrderFrontMakesTheWindowKey) { EXPECT_EQ(call("_probe_is_key"), 1); }
+
+TEST_F(DarwinAppKit, ViewPointConversionWalksTheSuperviews) { EXPECT_EQ(call("_probe_view_conversion"), 1196); }
+
+TEST_F(DarwinAppKit, MouseDownReachesTheViewInBottomLeftCoordinates) {
+  appkit::RawEvent down;
+  down.kind = appkit::EventKind::kMouseDown;
+  down.x = 100;
+  down.y = 50;
+  deliver(down);
+  EXPECT_EQ(call("_probe_mouse_downs"), 1);
+  EXPECT_EQ(call("_probe_mouse_x"), 100);
+  EXPECT_EQ(call("_probe_mouse_y"), 250);
+  EXPECT_EQ(call("_probe_first_responder_is_view"), 1);
+}
+
+TEST_F(DarwinAppKit, KeyDownGoesToTheFirstResponderWithAMacKeyCode) {
+  appkit::RawEvent down;
+  down.kind = appkit::EventKind::kMouseDown;
+  down.x = 10;
+  down.y = 10;
+  deliver(down);
+  appkit::RawEvent key;
+  key.kind = appkit::EventKind::kKeyDown;
+  key.key = 36;
+  deliver(key);
+  EXPECT_EQ(call("_probe_key_total"), 36);
+}
+
+TEST_F(DarwinAppKit, ScrollEventsCarryTheirDelta) {
+  appkit::RawEvent scroll;
+  scroll.kind = appkit::EventKind::kScroll;
+  scroll.x = 5;
+  scroll.y = 5;
+  scroll.dy = 3;
+  deliver(scroll);
+  EXPECT_EQ(call("_probe_scroll_total"), 3);
+}
+
+TEST_F(DarwinAppKit, ResizeUpdatesTheContentViewAndTellsTheDelegate) {
+  appkit::RawEvent resize;
+  resize.kind = appkit::EventKind::kWindowResized;
+  resize.dx = 500;
+  resize.dy = 400;
+  deliver(resize);
+  EXPECT_EQ(call("_probe_content_width"), 500);
+  EXPECT_EQ(call("_probe_content_height"), 400);
+  EXPECT_EQ(call("_probe_resizes"), 1);
+}
+
+TEST_F(DarwinAppKit, MainScreenReportsTheBackendDisplay) { EXPECT_EQ(call("_probe_screen_width"), 1920); }
+
+
+TEST(DarwinAppKitSdl, WindowGlContextAndEventsOnARealDisplay) {
+  if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a real window";
+  auto backend = appkit::make_sdl_backend();
+  if (!backend) GTEST_SKIP() << "no SDL3 backend";
+  const auto displays = backend->displays();
+  ASSERT_FALSE(displays.empty());
+  EXPECT_GT(displays.front().width, 0);
+  appkit::WindowSpec spec;
+  spec.title = "nightcap sdl test";
+  spec.opengl = true;
+  const int window = backend->create_window(spec);
+  ASSERT_NE(window, 0);
+  backend->show(window, true);
+  const int context = backend->create_gl_context(window, 3, 2);
+  EXPECT_NE(context, 0);
+  if (context != 0) {
+    backend->make_current(context, window);
+    backend->set_swap_interval(1);
+    backend->swap(window);
+    EXPECT_NE(backend->gl_proc("glGetString"), nullptr);
+    backend->destroy_gl_context(context);
+  }
+  std::vector<appkit::RawEvent> events;
+  backend->wake();
+  backend->poll(200, events);
+  backend->set_clipboard("nightcap");
+  EXPECT_EQ(backend->clipboard(), "nightcap");
+  backend->destroy_window(window);
+}
+
+}  // namespace
+}  // namespace nightcap::darwin

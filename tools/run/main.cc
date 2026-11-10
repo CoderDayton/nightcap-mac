@@ -17,6 +17,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libobjc.h"
 #include "nightcap/darwin/libsystem.h"
@@ -25,7 +26,7 @@
 namespace {
 
 constexpr std::string_view kUsage =
-    "usage: nightcap-run [--continue] [--system-root DIR] <executable> [args...]\n";
+    "usage: nightcap-run [--continue] [--headless] [--system-root DIR] <executable> [args...]\n";
 
 using MainFn = int (*)(int, char**, char**, char**);
 
@@ -68,11 +69,14 @@ void install_crash_report() {
 int main(int argc, char** argv, char** envp) {
   nightcap::loader::LoadOptions options;
   options.unresolved = nightcap::loader::UnresolvedPolicy::kStub;
+  bool headless = false;
   int first = 1;
   for (; first < argc && std::strncmp(argv[first], "--", 2) == 0; ++first) {
     const std::string_view arg = argv[first];
     if (arg == "--continue") {
       options.unbound_calls_return_zero = true;
+    } else if (arg == "--headless") {
+      headless = true;
     } else if (arg == "--system-root" && first + 1 < argc) {
       options.system_root = argv[++first];
     } else {
@@ -86,12 +90,15 @@ int main(int argc, char** argv, char** envp) {
   }
   const std::filesystem::path executable = argv[first];
 
+  options.unbound_data = [](std::string_view symbol) { return nightcap::darwin::missing_class_address(symbol); };
   nightcap::darwin::attach_thread();
   nightcap::loader::Linker linker(options);
   linker.add_host_library(nightcap::darwin::make_libsystem());
   linker.add_host_library(nightcap::darwin::make_libobjc());
   linker.add_host_library(nightcap::darwin::make_foundation());
   linker.add_host_library(nightcap::darwin::make_corefoundation());
+  linker.add_host_library(nightcap::darwin::make_appkit());
+  if (!headless) nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend());
   nightcap::darwin::attach_objc(linker);
   const nightcap::Result<void> loaded = linker.load_executable(executable);
   if (!loaded) {

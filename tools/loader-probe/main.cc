@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libobjc.h"
 #include "nightcap/darwin/libsystem.h"
@@ -54,6 +55,7 @@ int main(int argc, char** argv) {
   linker.add_host_library(nightcap::darwin::make_libobjc());
   linker.add_host_library(nightcap::darwin::make_foundation());
   linker.add_host_library(nightcap::darwin::make_corefoundation());
+  linker.add_host_library(nightcap::darwin::make_appkit());
   const auto started = std::chrono::steady_clock::now();
   const nightcap::Result<void> loaded = linker.load_executable(executable);
   const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started);

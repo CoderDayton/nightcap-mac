@@ -1,0 +1,99 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include <chrono>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <thread>
+
+#include "nightcap/darwin/appkit.h"
+
+namespace nightcap::darwin {
+
+namespace appkit {
+
+struct HeadlessBackend::Impl {
+  struct Win {
+    int x = 0, y = 0, w = 0, h = 0;
+    bool visible = false;
+  };
+  std::mutex lock;
+  std::map<int, Win> windows;
+  std::deque<RawEvent> queue;
+  int next = 1;
+};
+
+HeadlessBackend::HeadlessBackend() : impl_(std::make_unique<Impl>()) {}
+HeadlessBackend::~HeadlessBackend() = default;
+
+int HeadlessBackend::create_window(const WindowSpec& spec) {
+  const std::lock_guard guard(impl_->lock);
+  const int id = impl_->next++;
+  impl_->windows[id] = {spec.x, spec.y, spec.width, spec.height, false};
+  return id;
+}
+void HeadlessBackend::destroy_window(int window) {
+  const std::lock_guard guard(impl_->lock);
+  impl_->windows.erase(window);
+}
+void HeadlessBackend::set_title(int, const std::string&) {}
+void HeadlessBackend::set_frame(int window, int x, int y, int width, int height) {
+  const std::lock_guard guard(impl_->lock);
+  if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second = {x, y, width, height, it->second.visible};
+}
+void HeadlessBackend::get_frame(int window, int& x, int& y, int& width, int& height) {
+  const std::lock_guard guard(impl_->lock);
+  const auto it = impl_->windows.find(window);
+  const Impl::Win win = it != impl_->windows.end() ? it->second : Impl::Win{};
+  x = win.x;
+  y = win.y;
+  width = win.w;
+  height = win.h;
+}
+void HeadlessBackend::show(int window, bool visible) {
+  const std::lock_guard guard(impl_->lock);
+  if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.visible = visible;
+}
+void HeadlessBackend::raise(int) {}
+void HeadlessBackend::minimize(int) {}
+void HeadlessBackend::restore(int) {}
+void HeadlessBackend::set_fullscreen(int, bool) {}
+std::vector<Display> HeadlessBackend::displays() { return {Display{0, 0, 1920, 1080, 1, 60, "Headless"}}; }
+void HeadlessBackend::mouse_position(double& x, double& y) { x = y = 0; }
+
+void HeadlessBackend::poll(int timeout_ms, std::vector<RawEvent>& out) {
+  {
+    const std::lock_guard guard(impl_->lock);
+    if (!impl_->queue.empty()) {
+      out.insert(out.end(), impl_->queue.begin(), impl_->queue.end());
+      impl_->queue.clear();
+      return;
+    }
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms, 2)));
+}
+void HeadlessBackend::wake() {}
+void HeadlessBackend::inject(RawEvent event) {
+  const std::lock_guard guard(impl_->lock);
+  impl_->queue.push_back(std::move(event));
+}
+
+}  // namespace appkit
+
+namespace {
+std::unique_ptr<appkit::Backend>& backend_slot() {
+  static std::unique_ptr<appkit::Backend> backend;
+  return backend;
+}
+}  // namespace
+
+void set_appkit_backend(std::unique_ptr<appkit::Backend> backend) { backend_slot() = std::move(backend); }
+
+appkit::Backend& appkit_backend() {
+  auto& slot = backend_slot();
+  if (!slot) slot = std::make_unique<appkit::HeadlessBackend>();
+  return *slot;
+}
+
+}  // namespace nightcap::darwin
