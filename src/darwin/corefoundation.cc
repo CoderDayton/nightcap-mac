@@ -1,0 +1,635 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// CoreFoundation as a thin C layer over Foundation. CF types are toll-free
+// bridged: a CFStringRef is an NSString, a CFArrayRef an NSArray, and so on,
+// so most functions send one message. Functions named Create or Copy return
+// an owned reference; the rest return borrowed ones.
+
+#include <cwctype>
+#include <map>
+#include <mutex>
+
+#include "foundation/fnd_string.h"
+#include "nightcap/darwin/foundation.h"
+#include "registry.h"
+
+namespace nightcap::darwin {
+void ensure_foundation_defined();
+}
+
+namespace nightcap::darwin::objc {
+void* make_ehtype(Class cls);
+}
+
+namespace nightcap::darwin {
+namespace {
+
+using namespace fnd;
+
+using CFIndex = long;
+struct CFRange {
+  CFIndex location;
+  CFIndex length;
+};
+
+enum TypeId : unsigned long {
+  kTypeOther = 0, kTypeNull = 2, kTypeString = 7, kTypeDictionary = 18, kTypeArray = 19, kTypeSet = 20, kTypeData = 21,
+  kTypeNumber = 22, kTypeBoolean = 23, kTypeDate = 24, kTypeUuid = 25, kTypeBag = 26, kTypeBundle = 27, kTypeRunLoop = 28,
+  kTypeUrl = 29, kTypeSource = 30, kTypeTimeZone = 31,
+};
+
+constexpr std::uint32_t kEncMacRoman = 0, kEncAscii = 0x600, kEncLatin1 = 0x201, kEncWinLatin1 = 0x500;
+constexpr std::uint32_t kEncUtf8 = 0x08000100, kEncUtf16 = 0x100, kEncUtf16BE = 0x10000100, kEncUtf16LE = 0x14000100;
+constexpr CFIndex kNotFound = -1;
+
+Id owned(Id object) { return objc::retain(object); }
+
+Id true_object() {
+  static Id object = number_bool(true);
+  return object;
+}
+Id false_object() {
+  static Id object = number_bool(false);
+  return object;
+}
+
+// ---- Type identity.
+
+unsigned long type_of(Id object) {
+  if (object == nullptr) return kTypeOther;
+  if (object == true_object() || object == false_object()) return kTypeBoolean;
+  const struct {
+    Class cls;
+    unsigned long id;
+  } kinds[] = {
+      {g_classes.string, kTypeString}, {g_classes.array, kTypeArray},   {g_classes.dictionary, kTypeDictionary},
+      {g_classes.set, kTypeSet},       {g_classes.data, kTypeData},     {g_classes.number, kTypeNumber},
+      {g_classes.null, kTypeNull},     {g_classes.date, kTypeDate},     {g_classes.uuid, kTypeUuid},
+      {g_classes.url, kTypeUrl},       {g_classes.bundle, kTypeBundle}, {objc::class_named("NSRunLoop"), kTypeRunLoop},
+      {objc::class_named("__NSCFRunLoopSource"), kTypeSource}, {objc::class_named("NSTimeZone"), kTypeTimeZone},
+  };
+  for (const auto& kind : kinds) {
+    if (is_kind(object, kind.cls)) return kind.id;
+  }
+  return kTypeOther;
+}
+
+Id cf_retain(Id object) { return object != nullptr ? objc::retain(object) : nullptr; }
+void cf_release(Id object) {
+  if (object != nullptr) objc::release(object);
+}
+unsigned long cf_type_id(Id object) { return type_of(object); }
+std::uint64_t cf_hash(Id object) { return object != nullptr ? msg<std::uint64_t>(object, "hash") : 0; }
+
+// ---- Strings.
+
+bool decode_bytes(const std::uint8_t* bytes, std::size_t size, std::uint32_t encoding, std::u16string& out) {
+  switch (encoding) {
+    case kEncUtf8: out = to16(std::string_view(reinterpret_cast<const char*>(bytes), size)); return true;
+    case kEncAscii:
+    case kEncLatin1:
+    case kEncMacRoman:
+    case kEncWinLatin1:
+      for (std::size_t i = 0; i < size; ++i) out.push_back(bytes[i]);
+      return true;
+    case kEncUtf16:
+    case kEncUtf16LE:
+    case kEncUtf16BE: {
+      bool big = encoding == kEncUtf16BE;
+      std::size_t i = 0;
+      if (encoding == kEncUtf16 && size >= 2 && ((bytes[0] == 0xfe && bytes[1] == 0xff) || (bytes[0] == 0xff && bytes[1] == 0xfe))) {
+        big = bytes[0] == 0xfe;
+        i = 2;
+      }
+      for (; i + 1 < size; i += 2) out.push_back(static_cast<char16_t>(big ? bytes[i] << 8 | bytes[i + 1] : bytes[i + 1] << 8 | bytes[i]));
+      return true;
+    }
+    default: return false;
+  }
+}
+
+// Appends one code point; false when the encoding cannot hold it.
+bool encode_point(std::uint32_t cp, std::uint32_t encoding, std::string& out) {
+  switch (encoding) {
+    case kEncUtf8: {
+      const char16_t units[2] = {static_cast<char16_t>(cp), 0};
+      if (cp < 0x10000) {
+        out += to8(std::u16string_view(units, 1));
+      } else {
+        const std::uint32_t v = cp - 0x10000;
+        const char16_t pair[2] = {static_cast<char16_t>(0xd800 + (v >> 10)), static_cast<char16_t>(0xdc00 + (v & 0x3ff))};
+        out += to8(std::u16string_view(pair, 2));
+      }
+      return true;
+    }
+    case kEncAscii:
+      if (cp > 0x7f) return false;
+      out.push_back(static_cast<char>(cp));
+      return true;
+    case kEncLatin1:
+    case kEncMacRoman:
+    case kEncWinLatin1:
+      if (cp > 0xff) return false;
+      out.push_back(static_cast<char>(cp));
+      return true;
+    case kEncUtf16:
+    case kEncUtf16LE:
+    case kEncUtf16BE: {
+      const auto put = [&](std::uint16_t unit) {
+        if (encoding == kEncUtf16BE) {
+          out.push_back(static_cast<char>(unit >> 8));
+          out.push_back(static_cast<char>(unit & 0xff));
+        } else {
+          out.push_back(static_cast<char>(unit & 0xff));
+          out.push_back(static_cast<char>(unit >> 8));
+        }
+      };
+      if (cp < 0x10000) {
+        put(static_cast<std::uint16_t>(cp));
+      } else {
+        const std::uint32_t v = cp - 0x10000;
+        put(static_cast<std::uint16_t>(0xd800 + (v >> 10)));
+        put(static_cast<std::uint16_t>(0xdc00 + (v & 0x3ff)));
+      }
+      return true;
+    }
+    default: return false;
+  }
+}
+
+Id cf_string_with_cstring(void*, const char* text, std::uint32_t encoding) {
+  if (text == nullptr) return nullptr;
+  std::u16string units;
+  if (!decode_bytes(reinterpret_cast<const std::uint8_t*>(text), std::strlen(text), encoding, units)) return nullptr;
+  return new_string(std::move(units));
+}
+Id cf_string_with_bytes(void*, const std::uint8_t* bytes, CFIndex size, std::uint32_t encoding, bool) {
+  std::u16string units;
+  if (bytes == nullptr || !decode_bytes(bytes, static_cast<std::size_t>(size), encoding, units)) return nullptr;
+  return new_string(std::move(units));
+}
+Id cf_string_with_characters(void*, const char16_t* chars, CFIndex count) {
+  return new_string(std::u16string(chars, static_cast<std::size_t>(count)));
+}
+Id cf_string_mutable_copy(void*, CFIndex, Id string) { return string == nullptr ? nullptr : msg(string, "mutableCopy"); }
+CFIndex cf_string_length(Id string) { return static_cast<CFIndex>(msg<std::uint64_t>(string, "length")); }
+
+CFIndex cf_string_get_bytes(Id string, CFRange range, std::uint32_t encoding, std::uint8_t loss, bool, std::uint8_t* buffer,
+                            CFIndex capacity, CFIndex* used) {
+  const std::u16string all = utf16_of(string);
+  std::size_t begin = static_cast<std::size_t>(std::max<CFIndex>(range.location, 0));
+  const std::size_t end = std::min(all.size(), begin + static_cast<std::size_t>(std::max<CFIndex>(range.length, 0)));
+  std::string out;
+  std::size_t at = begin;
+  while (at < end) {
+    std::uint32_t cp = all[at];
+    std::size_t units = 1;
+    if (cp >= 0xd800 && cp < 0xdc00 && at + 1 < end) {
+      cp = 0x10000 + ((cp - 0xd800) << 10) + (all[at + 1] - 0xdc00);
+      units = 2;
+    }
+    std::string piece;
+    if (!encode_point(cp, encoding, piece)) {
+      if (loss == 0) break;
+      piece.assign(1, static_cast<char>(loss));
+    }
+    if (buffer != nullptr && out.size() + piece.size() > static_cast<std::size_t>(capacity)) break;
+    out += piece;
+    at += units;
+  }
+  if (buffer != nullptr) std::memcpy(buffer, out.data(), out.size());
+  if (used != nullptr) *used = static_cast<CFIndex>(out.size());
+  return static_cast<CFIndex>(at - begin);
+}
+
+bool cf_string_get_cstring(Id string, char* buffer, CFIndex size, std::uint32_t encoding) {
+  const CFRange all{0, cf_string_length(string)};
+  CFIndex used = 0;
+  const CFIndex done = cf_string_get_bytes(string, all, encoding, 0, false, nullptr, 0, &used);
+  if (done != all.length || used + 1 > size) return false;
+  cf_string_get_bytes(string, all, encoding, 0, false, reinterpret_cast<std::uint8_t*>(buffer), size, nullptr);
+  buffer[used] = '\0';
+  return true;
+}
+
+const char* cf_string_cstring_ptr(Id string, std::uint32_t encoding) {
+  if (encoding == kEncUtf8) return utf8_pointer(string);
+  if (encoding != kEncAscii && encoding != kEncMacRoman) return nullptr;
+  const char* text = utf8_pointer(string);
+  for (const char* p = text; *p != '\0'; ++p) {
+    if (static_cast<unsigned char>(*p) > 0x7f) return nullptr;
+  }
+  return text;
+}
+
+CFIndex cf_string_max_size(CFIndex length, std::uint32_t encoding) {
+  switch (encoding) {
+    case kEncUtf8: return length * 3;
+    case kEncAscii:
+    case kEncLatin1:
+    case kEncMacRoman:
+    case kEncWinLatin1: return length;
+    case kEncUtf16:
+    case kEncUtf16LE:
+    case kEncUtf16BE: return length * 2 + 2;
+    default: return kNotFound;
+  }
+}
+
+std::uint32_t cf_string_system_encoding() { return kEncMacRoman; }
+
+char16_t fold(char16_t c) { return static_cast<char16_t>(std::towlower(c)); }
+
+CFIndex cf_string_compare(Id a, Id b, std::uint64_t options) {
+  std::u16string x = utf16_of(a), y = utf16_of(b);
+  if ((options & 1) != 0) {
+    for (auto& c : x) c = fold(c);
+    for (auto& c : y) c = fold(c);
+  }
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+bool cf_string_find(Id string, Id needle, CFRange range, std::uint64_t options, CFRange* result) {
+  std::u16string hay = utf16_of(string), find = utf16_of(needle);
+  const std::size_t begin = static_cast<std::size_t>(std::max<CFIndex>(range.location, 0));
+  const std::size_t end = std::min(hay.size(), begin + static_cast<std::size_t>(std::max<CFIndex>(range.length, 0)));
+  if (find.empty() || end < begin || end - begin < find.size()) return false;
+  if ((options & 1) != 0) {
+    for (auto& c : hay) c = fold(c);
+    for (auto& c : find) c = fold(c);
+  }
+  const bool backwards = (options & 4) != 0, anchored = (options & 8) != 0;
+  const std::size_t last = end - find.size();
+  for (std::size_t step = 0; begin + step <= last; ++step) {
+    const std::size_t at = backwards ? last - step : begin + step;
+    if (anchored && at != (backwards ? last : begin)) return false;
+    if (hay.compare(at, find.size(), find) == 0) {
+      if (result != nullptr) *result = {static_cast<CFIndex>(at), static_cast<CFIndex>(find.size())};
+      return true;
+    }
+  }
+  return false;
+}
+
+bool cf_string_has_prefix(Id string, Id prefix) {
+  const std::u16string text = utf16_of(string), head = utf16_of(prefix);
+  return text.size() >= head.size() && text.compare(0, head.size(), head) == 0;
+}
+
+void cf_string_uppercase(Id string, void*) {
+  std::u16string text = utf16_of(string);
+  for (auto& c : text) c = static_cast<char16_t>(std::towupper(c));
+  msg<void>(string, "setString:", string_from(std::move(text)));
+}
+
+// ---- Collections.
+
+Id cf_array_create(void*, const Id* values, CFIndex count, const void*) {
+  return new_array(std::vector<Id>(values, values + count));
+}
+CFIndex cf_array_count(Id array) { return static_cast<CFIndex>(msg<std::uint64_t>(array, "count")); }
+Id cf_array_value_at(Id array, CFIndex index) {
+  return index < 0 || index >= cf_array_count(array) ? nullptr : msg(array, "objectAtIndex:", static_cast<std::uint64_t>(index));
+}
+void cf_array_apply(Id array, CFRange range, void (*function)(const void*, void*), void* context) {
+  for (CFIndex i = range.location; i < range.location + range.length && i < cf_array_count(array); ++i) {
+    function(cf_array_value_at(array, i), context);
+  }
+}
+
+Id cf_dictionary_create(void*, const Id* keys, const Id* values, CFIndex count, const void*, const void*) {
+  return owned(cmsg(g_classes.dictionary, "dictionaryWithObjects:forKeys:count:", values, keys, static_cast<std::uint64_t>(count)));
+}
+Id cf_dictionary_create_mutable(void*, CFIndex, const void*, const void*) {
+  return msg(cmsg(g_classes.mutable_dictionary, "alloc"), "init");
+}
+CFIndex cf_dictionary_count(Id dictionary) { return static_cast<CFIndex>(msg<std::uint64_t>(dictionary, "count")); }
+Id cf_dictionary_value(Id dictionary, Id key) { return msg(dictionary, "objectForKey:", key); }
+bool cf_dictionary_value_if_present(Id dictionary, Id key, Id* out) {
+  Id value = msg(dictionary, "objectForKey:", key);
+  if (value == nullptr) return false;
+  if (out != nullptr) *out = value;
+  return true;
+}
+bool cf_dictionary_contains(Id dictionary, Id key) { return msg(dictionary, "objectForKey:", key) != nullptr; }
+void cf_dictionary_set(Id dictionary, Id key, Id value) { msg<void>(dictionary, "setObject:forKey:", value, key); }
+void cf_dictionary_add(Id dictionary, Id key, Id value) {
+  if (!cf_dictionary_contains(dictionary, key)) cf_dictionary_set(dictionary, key, value);
+}
+
+CFIndex cf_set_count(Id set) { return static_cast<CFIndex>(msg<std::uint64_t>(set, "count")); }
+void cf_set_values(Id set, Id* out) {
+  const auto* items = array_items(msg(set, "allObjects"));
+  if (items != nullptr) std::copy(items->begin(), items->end(), out);
+}
+
+// ---- Data, numbers, UUIDs.
+
+Id cf_data_create(void*, const void* bytes, CFIndex length) {
+  return owned(cmsg(g_classes.data, "dataWithBytes:length:", bytes, static_cast<std::uint64_t>(length)));
+}
+Id cf_data_create_copy(void*, Id data) { return data == nullptr ? nullptr : msg(data, "copy"); }
+const std::uint8_t* cf_data_bytes(Id data) { return msg<const std::uint8_t*>(data, "bytes"); }
+CFIndex cf_data_length(Id data) { return static_cast<CFIndex>(msg<std::uint64_t>(data, "length")); }
+
+Id cf_number_create(void*, CFIndex type, const void* value) {
+  switch (type) {
+    case 1: case 7: return number_integer(*static_cast<const std::int8_t*>(value));
+    case 2: case 8: return number_integer(*static_cast<const std::int16_t*>(value));
+    case 3: case 9: return number_integer(*static_cast<const std::int32_t*>(value));
+    case 4: case 10: case 11: case 14: case 15: return number_integer(*static_cast<const std::int64_t*>(value));
+    case 5: case 12: return number_double(*static_cast<const float*>(value));
+    case 6: case 13: case 16: return number_double(*static_cast<const double*>(value));
+    default: return nullptr;
+  }
+}
+bool cf_number_value(Id number, CFIndex type, void* out) {
+  const bool floating = msg<const char*>(number, "objCType")[0] == 'd' || msg<const char*>(number, "objCType")[0] == 'f';
+  const std::int64_t whole = msg<std::int64_t>(number, "longLongValue");
+  const double real = msg<double>(number, "doubleValue");
+  switch (type) {
+    case 1: case 7: *static_cast<std::int8_t*>(out) = static_cast<std::int8_t>(whole); return !floating && whole == static_cast<std::int8_t>(whole);
+    case 2: case 8: *static_cast<std::int16_t*>(out) = static_cast<std::int16_t>(whole); return !floating && whole == static_cast<std::int16_t>(whole);
+    case 3: case 9: *static_cast<std::int32_t*>(out) = static_cast<std::int32_t>(whole); return !floating && whole == static_cast<std::int32_t>(whole);
+    case 4: case 10: case 11: case 14: case 15: *static_cast<std::int64_t*>(out) = whole; return !floating || real == static_cast<double>(whole);
+    case 5: case 12: *static_cast<float*>(out) = static_cast<float>(real); return true;
+    case 6: case 13: case 16: *static_cast<double*>(out) = real; return true;
+    default: return false;
+  }
+}
+bool cf_boolean_value(Id boolean) { return boolean == true_object(); }
+
+Id cf_uuid_create(void*) { return owned(cmsg(g_classes.uuid, "UUID")); }
+Id cf_uuid_string(void*, Id uuid) { return owned(msg(uuid, "UUIDString")); }
+Id cf_uuid_constant(void*, std::uint8_t b0, std::uint8_t b1, std::uint8_t b2, std::uint8_t b3, std::uint8_t b4, std::uint8_t b5,
+                    std::uint8_t b6, std::uint8_t b7, std::uint8_t b8, std::uint8_t b9, std::uint8_t b10, std::uint8_t b11,
+                    std::uint8_t b12, std::uint8_t b13, std::uint8_t b14, std::uint8_t b15) {
+  static std::mutex lock;
+  static std::map<std::string, Id> cache;
+  const std::uint8_t bytes[16] = {b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15};
+  const std::string key(reinterpret_cast<const char*>(bytes), 16);
+  const std::lock_guard guard(lock);
+  Id& slot = cache[key];
+  if (slot == nullptr) slot = msg(cmsg(g_classes.uuid, "alloc"), "initWithUUIDBytes:", bytes);
+  return slot;
+}
+
+// ---- URLs, bundles, preferences, locale, time zone.
+
+Id cf_url_from_path(void*, Id path, CFIndex, bool is_directory) {
+  return owned(cmsg(g_classes.url, "fileURLWithPath:isDirectory:", path, is_directory));
+}
+bool cf_url_representation(Id url, bool, char* buffer, CFIndex capacity) {
+  Id path = msg(url, "path");
+  if (path == nullptr) return false;
+  const std::string text = utf8_of(path);
+  if (static_cast<CFIndex>(text.size()) + 1 > capacity) return false;
+  std::memcpy(buffer, text.c_str(), text.size() + 1);
+  return true;
+}
+
+Id cf_bundle_main() { return cmsg(g_classes.bundle, "mainBundle"); }
+Id cf_bundle_create(void*, Id url) { return url == nullptr ? nullptr : owned(cmsg(g_classes.bundle, "bundleWithURL:", url)); }
+Id cf_bundle_identifier(Id bundle) { return msg(bundle, "bundleIdentifier"); }
+Id cf_bundle_resources_url(Id bundle) { return owned(msg(bundle, "resourceURL")); }
+Id cf_bundle_executable_url(Id bundle) { return owned(msg(bundle, "executableURL")); }
+Id cf_bundle_frameworks_url(Id bundle) { return owned(msg(bundle, "privateFrameworksURL")); }
+std::uint32_t cf_bundle_version_number(Id bundle) {
+  Id version = msg(bundle, "objectForInfoDictionaryKey:", constant_string("CFBundleVersion"));
+  if (version == nullptr || !is_string(version)) return 0;
+  unsigned major = 0, minor = 0, patch = 0;
+  std::sscanf(utf8_pointer(version), "%u.%u.%u", &major, &minor, &patch);
+  const auto bcd = [](unsigned v) { return (v / 10 % 10) << 4 | v % 10; };
+  return bcd(major) << 24 | (minor % 10) << 20 | (patch % 10) << 16 | 0x8000;
+}
+
+Id cf_preferences_value(Id key, Id) { return cf_retain(user_defaults_object(key)); }
+bool cf_preferences_bool(Id key, Id, bool* valid) {
+  Id value = user_defaults_object(key);
+  if (valid != nullptr) *valid = value != nullptr;
+  if (value == nullptr) return false;
+  if (is_string(value)) {
+    const std::string text = utf8_of(value);
+    return text == "YES" || text == "yes" || text == "true" || text == "1";
+  }
+  return msg<bool>(value, "boolValue");
+}
+
+Id cf_system_version_dictionary() {
+  return owned(dictionary_from({{constant_string("ProductVersion"), constant_string("14.6.1")},
+                                {constant_string("ProductName"), constant_string("macOS")},
+                                {constant_string("ProductBuildVersion"), constant_string("23G93")}}));
+}
+
+Id cf_locale_system() { return cmsg(objc::class_named("NSLocale"), "systemLocale"); }
+Id cf_time_zone_default() { return owned(cmsg(objc::class_named("NSTimeZone"), "defaultTimeZone")); }
+Id cf_time_zone_name(Id zone) { return owned(msg(zone, "name")); }
+
+// ---- Notification center and allocators: no distributed notifications exist here.
+
+Id cf_distributed_center() {
+  static Id center = msg(cmsg(&objc::g_nsobject_class, "alloc"), "init");
+  return center;
+}
+void cf_center_add(Id, const void*, void*, Id, const void*, CFIndex) {}
+void cf_center_remove_all(Id, const void*) {}
+
+struct AllocatorContext {
+  CFIndex version;
+  void* info;
+  void* functions[6];
+};
+void* cf_allocator_create(void*, const AllocatorContext* context) {
+  auto* allocator = new AllocatorContext{};
+  if (context != nullptr) *allocator = *context;
+  return allocator;
+}
+
+// ---- Run loops.
+
+Id cf_run_loop_current() { return runloop_current(); }
+Id cf_run_loop_main() { return runloop_main(); }
+std::int32_t cf_run_loop_run(Id, double seconds, bool return_after_source) {
+  return runloop_run(runloop_current(), seconds, return_after_source);
+}
+void cf_run_loop_stop(Id loop) { runloop_stop(loop); }
+void cf_run_loop_wake(Id loop) { runloop_wake(loop); }
+Id cf_run_loop_source_create(void*, CFIndex order, const void* context) { return runloop_source_create(order, context); }
+void cf_run_loop_add_source(Id loop, Id source, Id) { runloop_add_source(loop, source); }
+void cf_run_loop_source_signal(Id source) { runloop_signal_source(source); }
+
+// ---- Constants.
+
+struct Callbacks {
+  CFIndex version = 0;
+  void* retain = nullptr;
+  void* release = nullptr;
+  void* describe = nullptr;
+  void* equal = nullptr;
+  void* hash = nullptr;
+};
+
+void* callback_retain(void*, Id value) { return cf_retain(value); }
+void callback_release(void*, Id value) { cf_release(value); }
+Id callback_describe(Id value) { return msg(value, "description"); }
+bool callback_equal(Id a, Id b) { return equal(a, b); }
+std::uint64_t callback_hash(Id value) { return cf_hash(value); }
+
+Callbacks g_type_callbacks;
+void* g_allocator_default = &g_type_callbacks;
+void* g_allocator_null = &g_allocator_default;
+double g_version_number = 2202.0;
+
+std::map<std::string, Id>& cf_constants() {
+  static std::map<std::string, Id> table;
+  return table;
+}
+Id g_boolean_true, g_boolean_false, g_empty_array, g_empty_dictionary;
+
+}  // namespace
+
+loader::HostLibrary make_corefoundation() {
+  ensure_foundation_defined();
+  loader::HostLibrary library{std::string(kCoreFoundationInstallName)};
+  define(library, "___CFConstantStringClassReference", g_classes.constant_string);
+
+  // Foundation's classes are reachable through CoreFoundation too, as on macOS.
+  for (const char* name : {"NSString", "NSMutableString", "NSNumber", "NSNull", "NSDate", "NSUUID", "NSData", "NSMutableData",
+                           "NSArray", "NSMutableArray", "NSDictionary", "NSMutableDictionary", "NSSet", "NSMutableSet",
+                           "NSOrderedSet", "NSMutableOrderedSet", "NSInputStream", "NSURL", "NSLocale", "NSTimeZone",
+                           "NSUserDefaults", "NSRunLoop", "NSTimer", "NSBundle", "NSException", "NSError"}) {
+    objc::Class cls = objc::class_named(name);
+    if (cls == nullptr) continue;
+    define(library, std::string("_OBJC_CLASS_$_") + name, cls);
+    define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
+  }
+  static void* exception_type = objc::make_ehtype(g_classes.exception);
+  define(library, "_OBJC_EHTYPE_$_NSException", exception_type);
+
+  g_type_callbacks = {0, reinterpret_cast<void*>(&callback_retain), reinterpret_cast<void*>(&callback_release),
+                      reinterpret_cast<void*>(&callback_describe), reinterpret_cast<void*>(&callback_equal),
+                      reinterpret_cast<void*>(&callback_hash)};
+  static Callbacks array_callbacks = g_type_callbacks, key_callbacks = g_type_callbacks, value_callbacks = g_type_callbacks;
+  define(library, "_kCFTypeArrayCallBacks", &array_callbacks);
+  define(library, "_kCFTypeDictionaryKeyCallBacks", &key_callbacks);
+  define(library, "_kCFTypeDictionaryValueCallBacks", &value_callbacks);
+  define(library, "_kCFAllocatorDefault", &g_allocator_default);
+  define(library, "_kCFAllocatorNull", &g_allocator_null);
+  define(library, "_kCFCoreFoundationVersionNumber", &g_version_number);
+
+  g_boolean_true = true_object();
+  g_boolean_false = false_object();
+  g_empty_array = objc::retain(array_from({}));
+  g_empty_dictionary = objc::retain(dictionary_from({}));
+  define(library, "_kCFBooleanTrue", &g_boolean_true);
+  define(library, "_kCFBooleanFalse", &g_boolean_false);
+  define(library, "___NSArray0__", &g_empty_array);
+  define(library, "___NSDictionary0__", &g_empty_dictionary);
+  for (const auto& [symbol, text] : std::initializer_list<std::pair<const char*, const char*>>{
+           {"__kCFSystemVersionProductVersionKey", "ProductVersion"},
+           {"__kCFSystemVersionProductNameKey", "ProductName"},
+           {"__kCFSystemVersionBuildVersionKey", "ProductBuildVersion"},
+           {"__kCFSystemVersionProductVersionExtraKey", "ProductVersionExtra"},
+           {"_kCFBundleNameKey", "CFBundleName"},
+           {"_kCFBundleVersionKey", "CFBundleVersion"},
+           {"_kCFRunLoopDefaultMode", "kCFRunLoopDefaultMode"},
+           {"_NSRunLoopCommonModes", "kCFRunLoopCommonModes"},
+           {"_NSLocaleCountryCode", "kCFLocaleCountryCodeKey"},
+           {"_NSURLVolumeAvailableCapacityForImportantUsageKey", "NSURLVolumeAvailableCapacityForImportantUsageKey"}}) {
+    cf_constants()[symbol] = constant_string(text);
+  }
+  for (auto& [symbol, object] : cf_constants()) define(library, symbol, &object);
+
+  define(library, "_CFRetain", &cf_retain);
+  define(library, "_CFRelease", &cf_release);
+  define(library, "_CFGetTypeID", &cf_type_id);
+  define(library, "_CFHash", &cf_hash);
+  define(library, "_CFAllocatorCreate", &cf_allocator_create);
+
+  define(library, "_CFStringCreateWithCString", &cf_string_with_cstring);
+  define(library, "_CFStringCreateWithBytes", &cf_string_with_bytes);
+  define(library, "_CFStringCreateWithCharacters", &cf_string_with_characters);
+  define(library, "_CFStringCreateMutableCopy", &cf_string_mutable_copy);
+  define(library, "_CFStringGetLength", &cf_string_length);
+  define(library, "_CFStringGetBytes", &cf_string_get_bytes);
+  define(library, "_CFStringGetCString", &cf_string_get_cstring);
+  define(library, "_CFStringGetCStringPtr", &cf_string_cstring_ptr);
+  define(library, "_CFStringGetMaximumSizeForEncoding", &cf_string_max_size);
+  define(library, "_CFStringGetSystemEncoding", &cf_string_system_encoding);
+  define(library, "_CFStringCompare", &cf_string_compare);
+  define(library, "_CFStringFindWithOptions", &cf_string_find);
+  define(library, "_CFStringHasPrefix", &cf_string_has_prefix);
+  define(library, "_CFStringUppercase", &cf_string_uppercase);
+
+  define(library, "_CFArrayCreate", &cf_array_create);
+  define(library, "_CFArrayGetCount", &cf_array_count);
+  define(library, "_CFArrayGetValueAtIndex", &cf_array_value_at);
+  define(library, "_CFArrayApplyFunction", &cf_array_apply);
+  define(library, "_CFDictionaryCreate", &cf_dictionary_create);
+  define(library, "_CFDictionaryCreateMutable", &cf_dictionary_create_mutable);
+  define(library, "_CFDictionaryGetCount", &cf_dictionary_count);
+  define(library, "_CFDictionaryGetValue", &cf_dictionary_value);
+  define(library, "_CFDictionaryGetValueIfPresent", &cf_dictionary_value_if_present);
+  define(library, "_CFDictionaryContainsKey", &cf_dictionary_contains);
+  define(library, "_CFDictionarySetValue", &cf_dictionary_set);
+  define(library, "_CFDictionaryAddValue", &cf_dictionary_add);
+  define(library, "_CFSetGetCount", &cf_set_count);
+  define(library, "_CFSetGetValues", &cf_set_values);
+
+  define(library, "_CFDataCreate", &cf_data_create);
+  define(library, "_CFDataCreateCopy", &cf_data_create_copy);
+  define(library, "_CFDataGetBytePtr", &cf_data_bytes);
+  define(library, "_CFDataGetLength", &cf_data_length);
+  define(library, "_CFNumberCreate", &cf_number_create);
+  define(library, "_CFNumberGetValue", &cf_number_value);
+  define(library, "_CFBooleanGetValue", &cf_boolean_value);
+  define(library, "_CFUUIDCreate", &cf_uuid_create);
+  define(library, "_CFUUIDCreateString", &cf_uuid_string);
+  define(library, "_CFUUIDGetConstantUUIDWithBytes", &cf_uuid_constant);
+
+  using Getter = unsigned long (*)();
+  define<unsigned long()>(library, "_CFStringGetTypeID", static_cast<Getter>([] { return +kTypeString; }));
+  define<unsigned long()>(library, "_CFArrayGetTypeID", static_cast<Getter>([] { return +kTypeArray; }));
+  define<unsigned long()>(library, "_CFDictionaryGetTypeID", static_cast<Getter>([] { return +kTypeDictionary; }));
+  define<unsigned long()>(library, "_CFSetGetTypeID", static_cast<Getter>([] { return +kTypeSet; }));
+  define<unsigned long()>(library, "_CFBagGetTypeID", static_cast<Getter>([] { return +kTypeBag; }));
+  define<unsigned long()>(library, "_CFDataGetTypeID", static_cast<Getter>([] { return +kTypeData; }));
+  define<unsigned long()>(library, "_CFNumberGetTypeID", static_cast<Getter>([] { return +kTypeNumber; }));
+  define<unsigned long()>(library, "_CFBooleanGetTypeID", static_cast<Getter>([] { return +kTypeBoolean; }));
+  define<unsigned long()>(library, "_CFNullGetTypeID", static_cast<Getter>([] { return +kTypeNull; }));
+  define<unsigned long()>(library, "_CFDateGetTypeID", static_cast<Getter>([] { return +kTypeDate; }));
+  define<unsigned long()>(library, "_CFUUIDGetTypeID", static_cast<Getter>([] { return +kTypeUuid; }));
+  define<unsigned long()>(library, "_CFURLGetTypeID", static_cast<Getter>([] { return +kTypeUrl; }));
+
+  define(library, "_CFURLCreateWithFileSystemPath", &cf_url_from_path);
+  define(library, "_CFURLGetFileSystemRepresentation", &cf_url_representation);
+  define(library, "_CFBundleGetMainBundle", &cf_bundle_main);
+  define(library, "_CFBundleCreate", &cf_bundle_create);
+  define(library, "_CFBundleGetIdentifier", &cf_bundle_identifier);
+  define(library, "_CFBundleCopyResourcesDirectoryURL", &cf_bundle_resources_url);
+  define(library, "_CFBundleCopyExecutableURL", &cf_bundle_executable_url);
+  define(library, "_CFBundleCopyPrivateFrameworksURL", &cf_bundle_frameworks_url);
+  define(library, "_CFBundleGetVersionNumber", &cf_bundle_version_number);
+  define(library, "_CFPreferencesCopyAppValue", &cf_preferences_value);
+  define(library, "_CFPreferencesGetAppBooleanValue", &cf_preferences_bool);
+  define(library, "_CFLocaleGetSystem", &cf_locale_system);
+  define(library, "__CFCopySystemVersionDictionary", &cf_system_version_dictionary);
+  define(library, "_CFTimeZoneCopyDefault", &cf_time_zone_default);
+  define(library, "_CFTimeZoneGetName", &cf_time_zone_name);
+  define(library, "_CFNotificationCenterGetDistributedCenter", &cf_distributed_center);
+  define(library, "_CFNotificationCenterAddObserver", &cf_center_add);
+  define(library, "_CFNotificationCenterRemoveEveryObserver", &cf_center_remove_all);
+
+  define(library, "_CFRunLoopGetCurrent", &cf_run_loop_current);
+  define(library, "_CFRunLoopGetMain", &cf_run_loop_main);
+  define(library, "_CFRunLoopRunInMode", &cf_run_loop_run);
+  define(library, "_CFRunLoopStop", &cf_run_loop_stop);
+  define(library, "_CFRunLoopWakeUp", &cf_run_loop_wake);
+  define(library, "_CFRunLoopSourceCreate", &cf_run_loop_source_create);
+  define(library, "_CFRunLoopAddSource", &cf_run_loop_add_source);
+  define(library, "_CFRunLoopSourceSignal", &cf_run_loop_source_signal);
+  return library;
+}
+
+}  // namespace nightcap::darwin

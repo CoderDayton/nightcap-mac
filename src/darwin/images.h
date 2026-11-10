@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "nightcap/loader/linker.h"
 
@@ -18,5 +19,8 @@ std::string executable_path();
 // What set_linker's Linker knows about an address; nothing before it is set.
 std::optional<loader::AddressInfo> describe_address(std::uintptr_t address);
 std::optional<loader::UnwindSections> find_unwind_sections(std::uintptr_t address);
+
+// An exported symbol of the loaded images; sets *known false until set_linker has run.
+std::optional<std::uintptr_t> find_loaded_symbol(std::string_view name, bool* known);
 
 }

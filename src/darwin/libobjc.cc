@@ -272,6 +272,9 @@ std::ptrdiff_t ivar_get_offset(Ivar* ivar) { return *ivar->offset; }
 
 namespace objc {
 void exception_throw(Id exception) { objc_exception_throw(exception); }
+
+// The typeinfo behind a compiler's @catch(Cls *) clause; OBJC_EHTYPE_$_Cls points at one.
+void* make_ehtype(Class cls) { return new EhType{&g_ehtype_vtable[2], class_name_of(cls), cls}; }
 }
 
 loader::HostLibrary make_libobjc() {

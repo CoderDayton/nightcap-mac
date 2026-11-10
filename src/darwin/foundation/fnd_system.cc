@@ -208,35 +208,6 @@ void center_remove(Id self, Sel, Id observer) {
 }
 void center_remove_named(Id self, Sel, Id observer, Id, Id) { center_remove(self, nullptr, observer); }
 
-// NSBundle.
-
-std::string bundle_root() {
-  const std::lock_guard guard(g_bundle_lock);
-  if (!g_bundle_path.empty()) return g_bundle_path;
-  std::error_code ec;
-  const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-  return ec ? "/" : exe.parent_path().string();
-}
-Id bundle_main(Class cls, Sel) {
-  static Id instance = make_instance(cls);
-  return instance;
-}
-Id bundle_path(Id, Sel) { return string_utf8(bundle_root()); }
-Id bundle_resource_path(Id, Sel) { return string_utf8(bundle_root() + "/Contents/Resources"); }
-Id bundle_executable_path(Id, Sel) {
-  std::error_code ec;
-  const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-  return string_utf8(ec ? "" : exe.string());
-}
-Id bundle_info(Id, Sel) { return dictionary_from({}); }
-Id bundle_identifier(Id, Sel) { return nullptr; }
-Id bundle_info_object(Id, Sel, Id) { return nullptr; }
-Id bundle_path_for(Id, Sel, Id name, Id type) {
-  std::string path = bundle_root() + "/Contents/Resources/" + utf8_of(name);
-  if (type != nullptr) path += "." + utf8_of(type);
-  return access(path.c_str(), F_OK) == 0 ? string_utf8(path) : nullptr;
-}
-
 // NSFileManager.
 
 Id manager_default(Class cls, Sel) {
@@ -297,6 +268,14 @@ void stream_noop(Id, Sel) {}
 std::int64_t stream_status(Id, Sel) { return 0; }
 
 }  // namespace
+
+std::string main_bundle_root() {
+  const std::lock_guard guard(g_bundle_lock);
+  if (!g_bundle_path.empty()) return g_bundle_path;
+  std::error_code ec;
+  const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+  return ec ? "/" : exe.parent_path().string();
+}
 
 Id search_path(std::int64_t directory) {
   const char* home = std::getenv("HOME");
@@ -362,16 +341,6 @@ void define_system() {
                                       .method("removeObserver:", center_remove)
                                       .method("removeObserver:name:object:", center_remove_named)
                                       .finish();
-  g_classes.bundle = Builder("NSBundle", root)
-                         .cmethod("mainBundle", bundle_main)
-                         .method("bundlePath", bundle_path)
-                         .method("resourcePath", bundle_resource_path)
-                         .method("executablePath", bundle_executable_path)
-                         .method("infoDictionary", bundle_info)
-                         .method("bundleIdentifier", bundle_identifier)
-                         .method("objectForInfoDictionaryKey:", bundle_info_object)
-                         .method("pathForResource:ofType:", bundle_path_for)
-                         .finish();
   g_classes.file_manager = Builder("NSFileManager", root)
                                .cmethod("defaultManager", manager_default)
                                .method("fileExistsAtPath:", manager_exists)

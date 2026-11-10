@@ -44,6 +44,10 @@ add_library(nightcap_darwin STATIC
   foundation.cc
   foundation/fnd.h
   foundation/fnd_array.cc
+  foundation/fnd_bundle.cc
+  foundation/fnd_misc.cc
+  foundation/fnd_runloop.cc
+  corefoundation.cc
   foundation/fnd_core.cc
   foundation/fnd_data.cc
   foundation/fnd_dictionary.cc
@@ -85,7 +89,8 @@ endif()
 # context. Without -fexceptions their locals are not destroyed on the way out.
 set(_unwind_through
   libobjc.cc objc_call.cc objc_class.cc objc_forward.cc objc_object.cc
-  foundation.cc foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
+  foundation.cc corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_misc.cc foundation/fnd_runloop.cc
+  foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
   foundation/fnd_dictionary.cc foundation/fnd_extra.cc foundation/fnd_string.cc
   foundation/fnd_string_methods.cc foundation/fnd_system.cc foundation/fnd_value.cc)
 set_source_files_properties(${_unwind_through} PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fasynchronous-unwind-tables")

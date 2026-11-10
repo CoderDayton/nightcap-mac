@@ -298,10 +298,6 @@ int f_fork() {
   return forward<int>(result);
 }
 
-void f_free(void * a0) {
-  (::free)(a0);
-}
-
 int f_fsync(int a0) {
   errno = 0;
   auto result = (::fsync)(a0);
@@ -1184,7 +1180,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_fchown", &f_fchown);
   define(library, "_flock", &f_flock);
   define(library, "_fork", &f_fork);
-  define(library, "_free", &f_free);
   define(library, "_fsync", &f_fsync);
   define(library, "_ftruncate", &f_ftruncate);
   define(library, "_gai_strerror", &f_gai_strerror);

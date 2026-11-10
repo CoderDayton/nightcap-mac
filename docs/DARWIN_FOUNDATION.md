@@ -3,8 +3,7 @@
 Nightcap's Foundation is C++ written on its own Objective-C runtime
 (`docs/DARWIN_LIBOBJC.md`). `make_foundation()` returns the host library at
 `/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation`;
-`make_corefoundation()` returns the one symbol the compiler's `@"..."`
-literals need, `___CFConstantStringClassReference`. Add libobjc first.
+`make_corefoundation()` returns CoreFoundation (see below). Add libobjc first.
 
 ## What exists
 
@@ -24,23 +23,42 @@ literals need, `___CFConstantStringClassReference`. Add libobjc first.
   `NSError`, `NSJSONSerialization`.
 - **Runtime support.** `NSMethodSignature`, `NSInvocation`, `NSException`,
   `NSAutoreleasePool`, `NSLock`, `NSRecursiveLock`, `NSCondition`.
-- **System.** `NSProcessInfo`, `NSThread`, `NSNotificationCenter`, `NSBundle`
-  (`set_main_bundle_path` points it at RobloxPlayer.app), `NSFileManager`, and
-  an `NSInputStream` that guest classes can subclass.
+- **System.** `NSProcessInfo`, `NSThread`, `NSNotificationCenter`,
+  `NSFileManager`, and an `NSInputStream` that guest classes can subclass.
+- **Bundles and URLs.** `NSBundle` reads the XML `Info.plist`
+  (`set_main_bundle_path` points it at RobloxPlayer.app); `NSURL` covers file
+  and generic URLs, path edits and resource values.
+- **Misc.** `NSLocale` (from `LC_ALL`/`LANG`), `NSTimeZone` (`TZ` or
+  `/etc/localtime`), an in-memory `NSUserDefaults`, `NSOrderedSet`.
+- **Run loops.** `NSRunLoop` per thread with an eventfd wake, `NSTimer`, and
+  version-0 `CFRunLoopSource`s. Every mode behaves as the common mode. The main
+  loop drains the main dispatch queue each turn.
 - **Functions and constants.** `NSLog`, `NSStringFromClass`, `NSClassFromString`,
   selector conversions, `NSSearchPathForDirectoriesInDomains`, two rectangle
   helpers, and the string constants the client imports.
 
 ## Not yet
 
-URL loading (`NSURL`, `NSURLSession`, `NSURLConnection`, requests, cookies,
-HTTP responses), `NSKeyedArchiver` and `NSKeyedUnarchiver`, `NSTask`,
+URL loading (`NSURLSession`, `NSURLConnection`, requests, cookies, HTTP
+responses), `NSKeyedArchiver` and `NSKeyedUnarchiver`, `NSTask`,
 `NSPredicate`, `NSOperationQueue`, `NSFileHandle`, `NSAppleEventManager`,
-`NSBackgroundActivityScheduler`, `NSDistributedNotificationCenter`, run loops
-and timers (CoreFoundation), `NSUserDefaults`, locale and date formatting.
-RobloxPlayer's unbound Foundation imports were 49 before this layer and are
-21 now, all of them classes in this list (plus `NSLayoutConstraint`, which
+`NSBackgroundActivityScheduler`, `NSDistributedNotificationCenter`, persistent
+`NSUserDefaults`, date formatting. RobloxPlayer has 17 unbound Foundation
+imports left, all classes in this list (plus `NSLayoutConstraint`, which
 belongs to AppKit).
+
+## CoreFoundation
+
+`src/darwin/corefoundation.cc` is toll-free bridged: a `CFTypeRef` is a
+Foundation object, `CFRetain`/`CFRelease` are `retain`/`release`, and most
+functions send one message. Create/Copy functions return owned references, Get
+functions borrowed ones. It exports all 111 imports RobloxPlayer takes: strings
+(UTF-8, ASCII, Latin-1, MacRoman, UTF-16), arrays, dictionaries, sets, data,
+numbers, booleans, UUIDs, URLs, bundles, preferences (backed by
+`NSUserDefaults`), locale, time zone, run loops and sources, the type-callback
+structs and the system-version keys. Type IDs are Nightcap's own values.
+Distributed notifications are no-ops, and run loop sources support version 0
+only.
 
 ## Limits
 
@@ -50,6 +68,8 @@ belongs to AppKit).
   dictionary or set while it is fast-enumerated raises `NSGenericException`.
 - `UTF8String` on a string that is not Foundation's own returns bytes owned by an
   autoreleased copy, so they live until the pool drains.
+- `free`, `realloc` and `malloc_size` hand blocks that belong to the client's
+  libmimalloc back to it, since libc++ frees what its `operator new` took.
 - `NSData` copies on creation, so `initWithBytesNoCopy:` frees at once when
   asked to take ownership.
 

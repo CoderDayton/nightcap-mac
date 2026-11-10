@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -426,6 +427,82 @@ void* darwin_malloc_zone_memalign(Zone* zone, std::size_t alignment, std::size_t
   return zone->memalign(zone, alignment, size);
 }
 
+// libc++ frees blocks the client's operator new took from mimalloc, so free()
+// must route them back to it.
+struct Mimalloc {
+  bool (*in_heap)(const void*) = nullptr;
+  void (*release)(void*) = nullptr;
+  std::size_t (*usable)(const void*) = nullptr;
+  void* (*resize)(void*, std::size_t) = nullptr;
+};
+
+const Mimalloc& mimalloc() {
+  static std::atomic<const Mimalloc*> resolved{nullptr};
+  static const Mimalloc none;
+  if (const Mimalloc* ready = resolved.load()) return *ready;
+  bool known = false;
+  const auto in_heap = find_loaded_symbol("_mi_is_in_heap_region", &known);
+  if (!known) return none;
+  auto* found = new Mimalloc;
+  const auto release = find_loaded_symbol("_mi_free", &known);
+  const auto usable = find_loaded_symbol("_mi_usable_size", &known);
+  const auto resize = find_loaded_symbol("_mi_realloc", &known);
+  if (in_heap && release && usable && resize) {
+    found->in_heap = reinterpret_cast<bool (*)(const void*)>(*in_heap);
+    found->release = reinterpret_cast<void (*)(void*)>(*release);
+    found->usable = reinterpret_cast<std::size_t (*)(const void*)>(*usable);
+    found->resize = reinterpret_cast<void* (*)(void*, std::size_t)>(*resize);
+  }
+  resolved.store(found);
+  return *found;
+}
+
+bool in_mimalloc(const void* pointer) {
+  const Mimalloc& mi = mimalloc();
+  return mi.in_heap != nullptr && mi.in_heap(pointer);
+}
+
+// The Mach-O zone (libmimalloc's) that owns a pointer, if any. Darwin's free
+// finds the owner this way, because mimalloc memory reaches free() from
+// libc++'s operator delete.
+Zone* foreign_owner(const void* pointer) {
+  const Snapshot all = snapshot();
+  for (unsigned i = 0; i < all.count; ++i) {
+    Zone* zone = all.zones[i];
+    if (!all.host[i] && zone->size != nullptr && zone->size(zone, pointer) != 0) return zone;
+  }
+  return nullptr;
+}
+
+void darwin_free(void* pointer) {
+  if (pointer == nullptr) return;
+  if (in_mimalloc(pointer)) {
+    mimalloc().release(pointer);
+    return;
+  }
+  if (Zone* zone = foreign_owner(pointer)) {
+    zone->free(zone, pointer);
+    return;
+  }
+  std::free(pointer);
+}
+
+void* darwin_realloc(void* pointer, std::size_t size) {
+  if (size == 0) size = 1;
+  if (pointer != nullptr) {
+    if (in_mimalloc(pointer)) return mimalloc().resize(pointer, size);
+    if (Zone* zone = foreign_owner(pointer)) return zone->realloc(zone, pointer, size);
+  }
+  return std::realloc(pointer, size);
+}
+
+std::size_t darwin_malloc_size(const void* pointer) {
+  if (pointer == nullptr) return 0;
+  if (in_mimalloc(pointer)) return mimalloc().usable(pointer);
+  if (Zone* zone = foreign_owner(pointer)) return zone->size(zone, pointer);
+  return malloc_usable_size(const_cast<void*>(pointer));
+}
+
 void darwin_malloc_zone_free(Zone* zone, void* pointer) {
   if (pointer != nullptr) zone->free(zone, pointer);
 }
@@ -537,6 +614,9 @@ void register_malloc_zone(loader::HostLibrary& library) {
   define(library, "_malloc_set_zone_name", &darwin_malloc_set_zone_name);
   define(library, "_malloc_zone_batch_free", &darwin_malloc_zone_batch_free);
   define(library, "_malloc_zone_batch_malloc", &darwin_malloc_zone_batch_malloc);
+  define(library, "_free", &darwin_free);
+  define(library, "_realloc", &darwin_realloc);
+  define(library, "_malloc_size", &darwin_malloc_size);
   define(library, "_malloc_zone_calloc", &darwin_malloc_zone_calloc);
   define(library, "_malloc_zone_check", &darwin_malloc_zone_check);
   define(library, "_malloc_zone_free", &darwin_malloc_zone_free);

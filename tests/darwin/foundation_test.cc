@@ -77,6 +77,12 @@ TEST_F(DarwinFoundation, ForwardInvocationRelaysFloatingPointCalls) { EXPECT_EQ(
 
 TEST_F(DarwinFoundation, ForwardInvocationRelaysStructReturns) { EXPECT_EQ(call("_probe_forward_invocation_struct"), 33); }
 
+TEST_F(DarwinFoundation, CoreFoundationStringsBridge) { EXPECT_EQ(call("_probe_cf_strings"), 11111); }
+
+TEST_F(DarwinFoundation, CoreFoundationCollectionsBridge) { EXPECT_EQ(call("_probe_cf_collections"), 712); }
+
+TEST_F(DarwinFoundation, RunLoopTimesOutWhenIdle) { EXPECT_EQ(call("_probe_cf_run_loop"), 3); }
+
 #ifdef NIGHTCAP_DARWIN_ROOT
 class DarwinFoundationExceptions : public ::testing::Test {
  protected:

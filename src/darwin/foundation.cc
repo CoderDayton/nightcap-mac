@@ -18,6 +18,10 @@ Id search_path(std::int64_t directory);
 }
 
 namespace nightcap::darwin {
+void ensure_foundation_defined();
+}
+
+namespace nightcap::darwin {
 namespace {
 
 using namespace fnd;
@@ -79,6 +83,9 @@ void define_all() {
   define_data();
   define_system();
   define_extra();
+  define_bundle();
+  define_misc();
+  define_runloop();
   for (const char* name :
        {"NSLocalizedDescriptionKey", "NSUnderlyingErrorKey", "NSArgumentDomain", "NSHTTPCookieDomain", "NSHTTPCookieExpires",
         "NSHTTPCookieName", "NSHTTPCookiePath", "NSHTTPCookieSecure", "NSHTTPCookieValue", "NSHTTPCookieVersion",
@@ -144,11 +151,6 @@ loader::HostLibrary make_foundation() {
   return library;
 }
 
-loader::HostLibrary make_corefoundation() {
-  ensure_defined();
-  loader::HostLibrary library{std::string(kCoreFoundationInstallName)};
-  define(library, "___CFConstantStringClassReference", g_classes.constant_string);
-  return library;
-}
+void ensure_foundation_defined() { ensure_defined(); }
 
 }  // namespace nightcap::darwin

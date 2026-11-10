@@ -324,4 +324,64 @@ int probe_trim(void) {
   return [[@"  hi \n" stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] isEqualToString:@"hi"];
 }
 
+typedef const void* CFTypeRef;
+typedef long CFIndex;
+typedef struct {
+  CFIndex location, length;
+} CFRange;
+extern const void* kCFAllocatorDefault;
+extern const void* kCFTypeArrayCallBacks;
+extern const void* kCFRunLoopDefaultMode;
+extern CFTypeRef CFStringCreateWithCString(const void*, const char*, unsigned);
+extern CFIndex CFStringGetLength(CFTypeRef);
+extern CFIndex CFStringGetCString(CFTypeRef, char*, CFIndex, unsigned);
+extern CFTypeRef CFArrayCreate(const void*, const void**, CFIndex, const void*);
+extern CFIndex CFArrayGetCount(CFTypeRef);
+extern CFTypeRef CFArrayGetValueAtIndex(CFTypeRef, CFIndex);
+extern CFTypeRef CFDictionaryCreateMutable(const void*, CFIndex, const void*, const void*);
+extern void CFDictionarySetValue(CFTypeRef, CFTypeRef, CFTypeRef);
+extern CFTypeRef CFDictionaryGetValue(CFTypeRef, CFTypeRef);
+extern CFTypeRef CFNumberCreate(const void*, CFIndex, const void*);
+extern signed char CFNumberGetValue(CFTypeRef, CFIndex, void*);
+extern unsigned long CFGetTypeID(CFTypeRef);
+extern unsigned long CFStringGetTypeID(void);
+extern void CFRelease(CFTypeRef);
+extern signed char CFStringFindWithOptions(CFTypeRef, CFTypeRef, CFRange, unsigned long, CFRange*);
+extern int CFRunLoopRunInMode(const void*, double, signed char);
+
+int probe_cf_strings(void) {
+  CFTypeRef s = CFStringCreateWithCString(0, "h\xc3\xa9llo world", 0x08000100);
+  char buffer[32];
+  CFIndex ok = CFStringGetCString(s, buffer, sizeof buffer, 0x08000100);
+  CFRange found = {0, 0};
+  CFTypeRef needle = CFStringCreateWithCString(0, "WORLD", 0x0600);
+  CFIndex hit = CFStringFindWithOptions(s, needle, (CFRange){0, CFStringGetLength(s)}, 1, &found);
+  int result = (int)CFStringGetLength(s) + 100 * (ok && buffer[1] == (char)0xc3) + 1000 * (hit && found.location == 6) +
+               10000 * (CFGetTypeID(s) == CFStringGetTypeID());
+  CFRelease(s);
+  CFRelease(needle);
+  return result;
+}
+
+int probe_cf_collections(void) {
+  CFTypeRef a = CFStringCreateWithCString(0, "a", 0x0600), b = CFStringCreateWithCString(0, "b", 0x0600);
+  const void* items[2] = {a, b};
+  CFTypeRef array = CFArrayCreate(0, items, 2, kCFTypeArrayCallBacks);
+  int seven = 7;
+  CFTypeRef n = CFNumberCreate(0, 3, &seven);
+  CFTypeRef dict = CFDictionaryCreateMutable(0, 0, 0, 0);
+  CFDictionarySetValue(dict, a, n);
+  int back = 0;
+  CFNumberGetValue(CFDictionaryGetValue(dict, a), 3, &back);
+  int result = (int)CFArrayGetCount(array) + 10 * (CFArrayGetValueAtIndex(array, 1) == b) + 100 * back;
+  CFRelease(dict);
+  CFRelease(n);
+  CFRelease(array);
+  CFRelease(a);
+  CFRelease(b);
+  return result;
+}
+
+int probe_cf_run_loop(void) { return CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 0); }
+
 int main(void) { return 0; }

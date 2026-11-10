@@ -214,6 +214,12 @@ std::optional<loader::UnwindSections> find_unwind_sections(std::uintptr_t addres
   return source->find_unwind_sections(address);
 }
 
+std::optional<std::uintptr_t> find_loaded_symbol(std::string_view name, bool* known) {
+  const loader::Linker* source = linker.load();
+  *known = source != nullptr;
+  return source != nullptr ? source->find_symbol(name) : std::nullopt;
+}
+
 void register_dl(loader::HostLibrary& library) {
   define(library, "_dlopen", &dlopen_impl);
   define(library, "_dlclose", &dlclose_impl);

@@ -198,5 +198,23 @@ void define_data();
 std::vector<Id> collect_objects(Id first, std::va_list args);
 void define_system();
 void define_extra();
+void define_bundle();
+void define_misc();
+void define_runloop();
+
+std::string main_bundle_root();
+Id url_from_path(const std::string& path);
+Id parse_plist(std::string_view xml);
+Id user_defaults_object(Id key);
+
+// Run loops. A loop is an NSRunLoop; a source is created from a CFRunLoopSourceContext.
+Id runloop_current();
+Id runloop_main();
+Id runloop_source_create(std::int64_t order, const void* context);
+void runloop_add_source(Id loop, Id source);
+void runloop_signal_source(Id source);
+void runloop_wake(Id loop);
+void runloop_stop(Id loop);
+int runloop_run(Id loop, double seconds, bool return_after_source);
 
 }
