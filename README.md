@@ -5,22 +5,23 @@ compatibility layer. macOS and Linux share the x86-64 System V calling
 convention, so the client's code runs natively; the layer loads its Mach-O
 images and supplies the system libraries and frameworks it imports.
 
-Early development. Nothing runs the client yet.
+Early development. `nightcap-run` loads RobloxPlayer, runs its `main`, loads its
+nib and runs the app delegate's launch code. It does not reach a window yet.
 
 ## Status
 
 | Milestone | State |
 |---|---|
 | Mach-O parsing: headers, load commands, symbols, rebases, binds, exports | Done; matches `llvm-objdump` on RobloxPlayer |
-| Loader: segments, fixups, imports, weak coalescing, thread-locals, initializers | Done; loads RobloxPlayer in about 22 ms |
+| Loader: segments, fixups, imports, weak coalescing, thread-locals, initializers | Done; loads RobloxPlayer with libmimalloc and libc++ in about 60 ms (Debug build) |
 | Host libSystem | Done; covers every libSystem import RobloxPlayer has |
 | Mach-O libc++ (LLVM 23.1.4, with libc++abi and libunwind) | Done; exports all 380 symbols the client takes from it, and C++ exceptions unwind |
-| Objective-C runtime (libobjc) | Done, with tagged pointers and `forwardInvocation:`; 56 of RobloxPlayer's 63 classes realize, the other 7 wait for AppKit and the URL/archiving half of Foundation; see `docs/DARWIN_LIBOBJC.md` |
+| Objective-C runtime (libobjc) | Done, with tagged pointers and `forwardInvocation:`; all 63 of RobloxPlayer's classes realize; see `docs/DARWIN_LIBOBJC.md` |
 | Foundation core | Done: strings, numbers, collections, data, JSON, errors, locks, `NSInvocation`, `NSURL`, `NSBundle`, run loops; URL loading, archivers, `NSTask`, `NSPredicate` and `NSOperationQueue` are still missing; see `docs/DARWIN_FOUNDATION.md` |
 | CoreFoundation | Done: all 111 imports, toll-free bridged over Foundation |
 | AppKit | Done on SDL3: windows, views, events, nib loading, `NSOpenGLContext`; controls store state and draw nothing; see `docs/DARWIN_APPKIT.md` |
-| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code; stops when Crashpad cannot spawn `RobloxCrashHandler`; 329 imports are still unbound, most in IOKit, OpenGL, CoreVideo and VideoToolbox |
-| AppKit, Metal/OpenGL | Planned; see `docs/MAC_LAYER_MAP.md` |
+| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code; stops when Crashpad cannot spawn `RobloxCrashHandler`; 329 imports are still unbound (372 in `nightcap-loader-probe`, which does not stand in for missing classes), most in IOKit, OpenGL, CoreVideo and VideoToolbox |
+| OpenGL, Metal, audio, video, networking | Planned; see `docs/MAC_LAYER_MAP.md` |
 
 ## Layout
 
@@ -28,9 +29,11 @@ Early development. Nothing runs the client yet.
 include/nightcap/   public headers, by module
 src/macho/          Mach-O parser (Nightcap::MachO)
 src/loader/         dyld-style loader (Nightcap::Loader)
-src/darwin/         host libSystem (Nightcap::Darwin); generated/ is darwin-gen output
-tools/              nightcap-macho-inspect, nightcap-loader-probe, nightcap-darwin-tbd,
-                    darwin-gen (derives libSystem's ABI from Apple's headers)
+src/darwin/         Darwin layer (Nightcap::Darwin): libSystem, libobjc, Foundation,
+                    CoreFoundation, AppKit (appkit/); generated/ is darwin-gen output
+tools/              nightcap-run, nightcap-macho-inspect, nightcap-loader-probe,
+                    nightcap-darwin-tbd, darwin-gen (derives libSystem's ABI from
+                    Apple's headers)
 tests/              GoogleTest suites and Mach-O fixtures
 cmake/              shared build settings
 docs/               design notes and the client's needs map
@@ -69,6 +72,16 @@ build/tools/loader-probe/nightcap-loader-probe [--list] --system-root build/darw
 ```
 
 `--system-root` points `/usr/lib` imports at the built libc++.
+
+To run a client build (use a throwaway `XDG_*` set and a memory limit):
+
+```sh
+build/tools/run/nightcap-run [--continue] [--headless] --system-root build/darwin-root /path/to/RobloxPlayer
+```
+
+`--continue` logs unbound calls and returns 0 instead of aborting; `--headless`
+skips the SDL window system. AppKit uses SDL3 when CMake finds it
+(`-DNIGHTCAP_SDL=AUTO|ON|OFF`); without it only the headless backend exists.
 
 ## Credits
 
