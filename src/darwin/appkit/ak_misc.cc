@@ -26,6 +26,7 @@ Id self_init(Id self, Sel) { return self; }
 void noop(Id, Sel) {}
 void noop_object(Id, Sel, Id) {}
 signed char no(Id, Sel) { return 0; }
+signed char yes(Id, Sel) { return 1; }
 Id nil_object_arg(Id, Sel, Id) { return nullptr; }
 
 Id make_color(double r, double g, double b, double a) {
@@ -208,10 +209,84 @@ Id label_make(Class cls, Sel, Id text) {
 std::int32_t text_int_value(Id self, Sel) { return static_cast<std::int32_t>(number_prop(self, "doubleValue")); }
 std::int64_t text_integer_value(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "doubleValue")); }
 void stack_add_view(Id self, Sel, Id view, std::int64_t) { msg<void>(self, "addSubview:", view); }
-NSRange text_selected_range(Id, Sel) { return NSRange{0, 0}; }
+// NSTextView keeps its text as UTF-16 with one selection and no marked text;
+// edits tell the delegate the way AppKit's text system does.
+std::u16string text_of(Id self) {
+  Id string = object_prop(self, "string");
+  return string != nullptr ? utf16_of(string) : std::u16string();
+}
+NSRange text_selected_range(Id self, Sel) {
+  return NSRange{static_cast<std::uint64_t>(number_prop(self, "selectionLocation")),
+                 static_cast<std::uint64_t>(number_prop(self, "selectionLength"))};
+}
+void text_select(Id self, std::size_t location, std::size_t length) {
+  set_number_prop(self, "selectionLocation", static_cast<double>(location));
+  set_number_prop(self, "selectionLength", static_cast<double>(length));
+}
+void text_notify(Id self, const char* name, const char* delegate_selector) {
+  Id note = cmsg(g_classes.notification, "notificationWithName:object:userInfo:", constant_string(name), self, static_cast<Id>(nullptr));
+  Id delegate = object_prop(self, "delegate");
+  if (responds(delegate, delegate_selector)) msg<void>(delegate, delegate_selector, note);
+}
+void text_set_selected_range(Id self, Sel, NSRange range) {
+  const std::size_t size = text_of(self).size();
+  const std::size_t location = std::min<std::size_t>(range.location, size);
+  text_select(self, location, std::min<std::size_t>(range.length, size - location));
+  text_notify(self, "NSTextViewDidChangeSelectionNotification", "textViewDidChangeSelection:");
+}
+Id text_string(Id self, Sel) {
+  Id string = object_prop(self, "string");
+  return string != nullptr ? string : constant_string("");
+}
+void text_set_string(Id self, Sel, Id string) {
+  set_object_prop(self, "string", string != nullptr ? keep(new_string(utf16_of(string))) : nullptr);
+  text_select(self, text_of(self).size(), 0);
+}
 NSRange text_marked_range(Id, Sel) { return NSRange{kNotFound, 0}; }
-void text_replace(Id, Sel, NSRange, Id) {}
+void text_replace(Id self, Sel, NSRange range, Id with) {
+  std::u16string text = text_of(self);
+  const std::size_t location = std::min<std::size_t>(range.location, text.size());
+  const std::size_t length = std::min<std::size_t>(range.length, text.size() - location);
+  const std::u16string insert = with != nullptr ? utf16_of(with) : std::u16string();
+  text.replace(location, length, insert);
+  set_object_prop(self, "string", keep(new_string(text)));
+  text_select(self, location + insert.size(), 0);
+  text_notify(self, "NSTextDidChangeNotification", "textDidChange:");
+  text_notify(self, "NSTextViewDidChangeSelectionNotification", "textViewDidChangeSelection:");
+}
 Id text_substring(Id, Sel, NSRange, NSRange*) { return nullptr; }
+void text_insert(Id self, Sel, Id string) {
+  if (string == nullptr) return;
+  Id text = responds(string, "string") ? msg(string, "string") : string;
+  msg<void>(self, "replaceCharactersInRange:withString:", text_selected_range(self, nullptr), text);
+}
+void text_insert_replacing(Id self, Sel, Id string, NSRange) { text_insert(self, nullptr, string); }
+void text_delete_backward(Id self, Sel, Id) {
+  NSRange range = text_selected_range(self, nullptr);
+  if (range.length == 0) {
+    if (range.location == 0) return;
+    range = NSRange{range.location - 1, 1};
+  }
+  msg<void>(self, "replaceCharactersInRange:withString:", range, constant_string(""));
+}
+// interpretKeyEvents: without key bindings: printable text is inserted, Delete
+// deletes backward, and every other key is left to the responder.
+void text_interpret(Id self, Sel, Id events) {
+  const std::vector<Id>* list = array_items(events);
+  if (list == nullptr) return;
+  for (Id event : *list) {
+    const std::u16string chars = utf16_of(msg(event, "characters"));
+    if (msg<std::int64_t>(event, "keyCode") == 51 || chars == u"\x7f" || chars == u"\b") {
+      msg<void>(self, "deleteBackward:", static_cast<Id>(nullptr));
+      continue;
+    }
+    const bool printable = !chars.empty() && std::all_of(chars.begin(), chars.end(), [](char16_t c) {
+      return c >= 0x20 && c != 0x7f && (c < 0xf700 || c > 0xf8ff);
+    });
+    if (printable) msg<void>(self, "insertText:", keep(new_string(chars)));
+  }
+}
+void text_key_down(Id self, Sel, Id event) { msg<void>(self, "interpretKeyEvents:", array_from({event})); }
 
 Id tracking_init(Id self, Sel, Rect rect, std::uint64_t options, Id owner, Id info) {
   slot(self, "rect").v[0] = rect.origin.x;
@@ -401,11 +476,20 @@ void define_controls() {
 
   Builder text("NSTextView", view);
   text.method("selectedRange", text_selected_range)
+      .method("setSelectedRange:", text_set_selected_range)
       .method("markedRange", text_marked_range)
       .method("hasMarkedText", no)
+      .method("string", text_string)
+      .method("setString:", text_set_string)
       .method("replaceCharactersInRange:withString:", text_replace)
+      .method("insertText:", text_insert)
+      .method("insertText:replacementRange:", text_insert_replacing)
+      .method("deleteBackward:", text_delete_backward)
+      .method("interpretKeyEvents:", text_interpret)
+      .method("keyDown:", text_key_down)
+      .method("acceptsFirstResponder", yes)
       .method("attributedSubstringForProposedRange:actualRange:", text_substring);
-  define_props(text, {{"string", '@'}, {"editable", 'b', "isEditable"}, {"selectable", 'b', "isSelectable"}, {"fieldEditor", 'b', "isFieldEditor"},
+  define_props(text, {{"delegate", '@'}, {"editable", 'b', "isEditable"}, {"selectable", 'b', "isSelectable"}, {"fieldEditor", 'b', "isFieldEditor"},
                       {"font", '@'}, {"textColor", '@'}, {"drawsBackground", 'b'}, {"backgroundColor", '@'}});
   text.finish();
 }

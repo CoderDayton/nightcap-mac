@@ -97,6 +97,30 @@ TEST_F(DarwinAppKit, KeyDownGoesToTheFirstResponderWithAMacKeyCode) {
   EXPECT_EQ(call("_probe_key_total"), 36);
 }
 
+TEST_F(DarwinAppKit, TypingIntoATextViewInsertsTextAndTellsTheDelegate) {
+  ASSERT_EQ(call("_probe_editor_setup"), 1);
+  for (const char* text : {"h", "i", "!"}) {
+    appkit::RawEvent key;
+    key.kind = appkit::EventKind::kKeyDown;
+    key.key = 4;
+    key.text = text;
+    deliver(key);
+  }
+  appkit::RawEvent erase;
+  erase.kind = appkit::EventKind::kKeyDown;
+  erase.key = 51;
+  erase.text = "\x7f";
+  deliver(erase);
+  appkit::RawEvent arrow;
+  arrow.kind = appkit::EventKind::kKeyDown;
+  arrow.key = 123;
+  arrow.text = "\xef\x9c\x82";
+  deliver(arrow);
+  EXPECT_EQ(call("_probe_editor_text"), 'h' * 256 + 'i');
+  EXPECT_EQ(call("_probe_editor_selection_changes"), 4);
+  EXPECT_EQ(call("_probe_editor_clear"), 0);
+}
+
 TEST_F(DarwinAppKit, ScrollEventsCarryTheirDelta) {
   appkit::RawEvent scroll;
   scroll.kind = appkit::EventKind::kScroll;

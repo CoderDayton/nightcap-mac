@@ -148,4 +148,53 @@ int probe_view_conversion(void) {
 
 int probe_screen_width(void) { return (int)[[NSScreen mainScreen] frame].size.width; }
 
+// A text view subclass that forwards keys to super and is its own delegate,
+// as RobloxPlayer's InputMethodHandler is.
+@interface NSString : NSObject
+- (NSUInteger)length;
+- (unsigned short)characterAtIndex:(NSUInteger)index;
+@end
+@interface NSTextView : NSView
+- (void)setDelegate:(id)delegate;
+- (id)string;
+- (void)setString:(id)string;
+- (void)keyDown:(id)event;
+@end
+@interface NSWindow (Responder)
+- (BOOL)makeFirstResponder:(id)responder;
+@end
+
+static int g_selection_changes;
+static id g_editor;
+
+@interface Editor : NSTextView
+@end
+@implementation Editor
+- (void)keyDown:(id)event {
+  [super keyDown:event];
+}
+- (void)textViewDidChangeSelection:(id)notification {
+  g_selection_changes++;
+}
+@end
+
+int probe_editor_setup(void) {
+  g_editor = [[Editor alloc] initWithFrame:(NSRect){{0, 0}, {100, 20}}];
+  [g_editor setDelegate:g_editor];
+  [[g_window contentView] addSubview:g_editor];
+  return [g_window makeFirstResponder:g_editor];
+}
+int probe_editor_selection_changes(void) { return g_selection_changes; }
+// The text as up to four characters packed into one int, one byte each.
+int probe_editor_text(void) {
+  id text = [g_editor string];
+  int packed = 0;
+  for (NSUInteger i = 0; i < [text length] && i < 4; ++i) packed = packed * 256 + [text characterAtIndex:i];
+  return packed;
+}
+int probe_editor_clear(void) {
+  [g_editor setString:nil];
+  return (int)[[g_editor string] length];
+}
+
 int main(void) { return 0; }
