@@ -121,6 +121,9 @@ class SdlBackend : public Backend {
     SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+    // SDL unloads GL with its last GL window; this reference keeps the driver
+    // mapped for the client's GL calls after its window closes.
+    if (!SDL_GL_LoadLibrary(nullptr)) std::fprintf(stderr, "[nightcap] SDL_GL_LoadLibrary failed: %s\n", SDL_GetError());
     return true;
   }
 
