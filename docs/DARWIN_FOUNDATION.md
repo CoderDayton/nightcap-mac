@@ -85,6 +85,19 @@ structs and the system-version keys. Type IDs are Nightcap's own values.
 Distributed notifications are no-ops, and run loop sources support version 0
 only.
 
+## Security and CoreText
+
+`make_security()` serves generic-password keychain items (`SecItemAdd`,
+`SecItemCopyMatching`, `SecItemDelete`, keyed by account) with the macOS status
+codes. By default they live in `$XDG_DATA_HOME/nightcap/keychain`, a private
+file (mode 0600, replaced atomically, hex-encoded, not encrypted). With
+`NIGHTCAP_USE_LIBSECRET=1` and a build that found libsecret
+(`-DNIGHTCAP_LIBSECRET=AUTO|ON|OFF`) they live in the desktop keyring
+(GNOME Keyring, KWallet) instead, as carryover's sign-in storage did; that path
+is exercised by `NIGHTCAP_KEYRING_TEST=1 darwin_test --gtest_filter='*Keyring*'`.
+Other item classes are refused. `make_coretext()` only supplies type IDs for
+`CTFont` and `CTRun`, which no object here has.
+
 ## Limits
 
 - Collections are not thread-safe against concurrent mutation, as on macOS.

@@ -33,6 +33,7 @@ add_executable(darwin_test
   darwin/coregraphics_test.cc
   darwin/iokit_test.cc
   darwin/devices_test.cc
+  darwin/security_test.cc
   darwin/gamecontroller_test.cc
   darwin/opengl_test.cc
   darwin/coreservices_test.cc
@@ -218,6 +219,20 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${coregraphics_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/coregraphics_probe")
   add_dependencies(darwin_test darwin_fixture_coregraphics_probe)
+  set(security_tbd "${fixture_dir}/Security.tbd")
+  set(coretext_tbd "${fixture_dir}/CoreText.tbd")
+  foreach(framework security coretext)
+    add_custom_command(
+      OUTPUT "${${framework}_tbd}"
+      COMMAND nightcap-darwin-tbd ${framework} > "${${framework}_tbd}"
+      DEPENDS nightcap-darwin-tbd
+      COMMENT "Generating ${framework}.tbd")
+  endforeach()
+  nightcap_macho_fixture(darwin_fixture_security_probe
+    SOURCES darwin/fixtures/security_probe.c
+    LINK "${security_tbd}" "${coretext_tbd}" "${corefoundation_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/security_probe")
+  add_dependencies(darwin_test darwin_fixture_security_probe)
   set(iokit_tbd "${fixture_dir}/IOKit.tbd")
   add_custom_command(
     OUTPUT "${iokit_tbd}"
