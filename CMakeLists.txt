@@ -28,6 +28,7 @@ add_subdirectory(src/darwin)
 add_subdirectory(tools/macho-inspect)
 add_subdirectory(tools/loader-probe)
 add_subdirectory(tools/darwin-tbd)
+add_subdirectory(tools/run)
 
 include(NightcapMachOFixtures)
 include(NightcapLibcxx)

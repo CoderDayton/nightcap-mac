@@ -84,7 +84,11 @@ int main(int argc, char** argv) {
   });
   std::printf("unbound\t%zu symbols\t%zu libraries\n", unbound.size(), rows.size());
   for (const auto& [library, count] : rows) std::printf("%zu\t%s\n", count, library.c_str());
+  std::printf("weak-null\t%zu symbols\n", linker.weak_null_imports().size());
   if (list) {
+    for (const auto& import : linker.weak_null_imports()) {
+      std::printf("weak-null-symbol\t%s\t%s\n", import.library.c_str(), import.symbol.c_str());
+    }
     for (const auto& import : unbound) {
       std::printf("symbol\t%s\t%s\n", import.library.c_str(), import.symbol.c_str());
     }

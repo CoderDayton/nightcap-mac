@@ -1,0 +1,128 @@
+// Copyright 2026 CoderDayton and Nightcap contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// nightcap-run: loads a Mach-O executable against Nightcap's Darwin layer and
+// calls its main. Imports nothing defines are stubbed: the first call aborts
+// naming the import, or with --continue logs once and returns 0.
+
+#include <signal.h>
+#include <ucontext.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <unistd.h>
+#include <vector>
+
+#include "nightcap/darwin/foundation.h"
+#include "nightcap/darwin/libobjc.h"
+#include "nightcap/darwin/libsystem.h"
+#include "nightcap/loader/linker.h"
+
+namespace {
+
+constexpr std::string_view kUsage =
+    "usage: nightcap-run [--continue] [--system-root DIR] <executable> [args...]\n";
+
+using MainFn = int (*)(int, char**, char**, char**);
+
+const nightcap::loader::Linker* g_linker = nullptr;
+
+void describe(const char* label, std::uintptr_t address) {
+  const auto info = g_linker->describe_address(address);
+  if (!info) return;
+  std::fprintf(stderr, "  %s 0x%lx  %s+0x%lx  %s\n", label, static_cast<unsigned long>(address), info->library.c_str(),
+               static_cast<unsigned long>(address - info->base), info->symbol.c_str());
+}
+
+// Diagnostic only: not async-signal-safe.
+void on_crash(int sig, siginfo_t* info, void* context) {
+  const auto* regs = &static_cast<ucontext_t*>(context)->uc_mcontext;
+  const auto rip = static_cast<std::uintptr_t>(regs->gregs[REG_RIP]);
+  const auto rsp = static_cast<std::uintptr_t>(regs->gregs[REG_RSP]);
+  std::fprintf(stderr, "nightcap-run: signal %d, fault address %p, rip 0x%lx\n", sig, info->si_addr,
+               static_cast<unsigned long>(rip));
+  describe("rip", rip);
+  for (int i = 0; i < 64; ++i) describe("stack", reinterpret_cast<const std::uintptr_t*>(rsp)[i]);
+  std::fflush(stderr);
+  _exit(128 + sig);
+}
+
+void install_crash_report() {
+  static char stack[64 * 1024];
+  stack_t alt{};
+  alt.ss_sp = stack;
+  alt.ss_size = sizeof stack;
+  sigaltstack(&alt, nullptr);
+  struct sigaction action {};
+  action.sa_sigaction = on_crash;
+  action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE}) sigaction(sig, &action, nullptr);
+}
+
+}  // namespace
+
+int main(int argc, char** argv, char** envp) {
+  nightcap::loader::LoadOptions options;
+  options.unresolved = nightcap::loader::UnresolvedPolicy::kStub;
+  int first = 1;
+  for (; first < argc && std::strncmp(argv[first], "--", 2) == 0; ++first) {
+    const std::string_view arg = argv[first];
+    if (arg == "--continue") {
+      options.unbound_calls_return_zero = true;
+    } else if (arg == "--system-root" && first + 1 < argc) {
+      options.system_root = argv[++first];
+    } else {
+      std::fputs(kUsage.data(), stderr);
+      return 2;
+    }
+  }
+  if (first >= argc) {
+    std::fputs(kUsage.data(), stderr);
+    return 2;
+  }
+  const std::filesystem::path executable = argv[first];
+
+  nightcap::darwin::attach_thread();
+  nightcap::loader::Linker linker(options);
+  linker.add_host_library(nightcap::darwin::make_libsystem());
+  linker.add_host_library(nightcap::darwin::make_libobjc());
+  linker.add_host_library(nightcap::darwin::make_foundation());
+  linker.add_host_library(nightcap::darwin::make_corefoundation());
+  nightcap::darwin::attach_objc(linker);
+  const nightcap::Result<void> loaded = linker.load_executable(executable);
+  if (!loaded) {
+    std::fprintf(stderr, "nightcap-run: %s\n", loaded.error().message.c_str());
+    return 1;
+  }
+  std::fprintf(stderr, "[nightcap] %zu unbound imports, %zu weak imports bound to 0\n", linker.unbound_imports().size(),
+               linker.weak_null_imports().size());
+  nightcap::darwin::set_loaded_images(linker.images());
+  nightcap::darwin::set_linker(&linker);
+  g_linker = &linker;
+  install_crash_report();
+  const std::filesystem::path bundle = std::filesystem::canonical(executable).parent_path().parent_path().parent_path();
+  if (bundle.extension() == ".app") nightcap::darwin::set_main_bundle_path(bundle.string());
+
+  std::vector<char*> args(argv + first, argv + argc);
+  args.push_back(nullptr);
+  const int count = static_cast<int>(args.size()) - 1;
+  const nightcap::Result<void> initialized = linker.run_initializers(count, args.data(), envp);
+  if (!initialized) {
+    std::fprintf(stderr, "nightcap-run: %s\n", initialized.error().message.c_str());
+    return 1;
+  }
+  const auto entry = linker.entry_address();
+  if (!entry) {
+    std::fputs("nightcap-run: the executable has no entry point\n", stderr);
+    return 1;
+  }
+  std::string path_arg = "executable_path=" + executable.string();
+  char* apple[] = {path_arg.data(), nullptr};
+  const int status = reinterpret_cast<MainFn>(*entry)(count, args.data(), envp, apple);
+  std::fflush(nullptr);
+  return status;
+}

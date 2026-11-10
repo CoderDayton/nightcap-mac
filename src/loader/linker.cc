@@ -13,6 +13,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "mapped_file.h"
@@ -133,6 +134,8 @@ struct Linker::State {
   std::vector<Library> load_order;
   std::set<const HostLibrary*> hosts_in_order;
   std::vector<UnboundImport> unbound;
+  std::vector<UnboundImport> weak_unresolved;
+  std::unordered_set<std::string> weak_seen;
   std::map<std::string, std::uintptr_t> stub_by_key;
   detail::UnboundStubs stubs;
   detail::ThreadLocals thread_locals;
@@ -474,7 +477,10 @@ Result<std::uint64_t> Linker::State::resolve_bind(const LoadedImage& image, cons
   }
 
   if (found) return found->address + static_cast<std::uint64_t>(bind.addend);
-  if (bind.weak_import || missing_weak_library) return std::uint64_t{0};
+  if (bind.weak_import || missing_weak_library) {
+    if (weak_seen.insert(library + '\n' + bind.symbol).second) weak_unresolved.push_back(UnboundImport{image.path.string(), library, bind.symbol});
+    return std::uint64_t{0};
+  }
   if (options.unresolved == UnresolvedPolicy::kStub) {
     NIGHTCAP_TRY(stub, unbound_stub(image, library, bind.symbol));
     return std::uint64_t{stub};
@@ -542,6 +548,7 @@ Result<void> Linker::State::run_initializers_of(LoadedImage& image) {
 
 Linker::Linker(LoadOptions options) : state_(std::make_unique<State>()) {
   state_->options = std::move(options);
+  detail::UnboundStubs::set_continue_after_call(state_->options.unbound_calls_return_zero);
   state_->builtins.define("__tlv_bootstrap", reinterpret_cast<const void*>(&tlv_bootstrap_called))
       .define("dyld_stub_binder", reinterpret_cast<const void*>(&stub_binder_called));
 }
@@ -739,5 +746,7 @@ std::vector<ImageInfo> Linker::images() const {
 }
 
 std::span<const UnboundImport> Linker::unbound_imports() const { return state_->unbound; }
+
+std::span<const UnboundImport> Linker::weak_null_imports() const { return state_->weak_unresolved; }
 
 }  // namespace nightcap::loader

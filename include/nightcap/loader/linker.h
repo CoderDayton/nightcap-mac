@@ -29,6 +29,9 @@ struct LoadOptions {
   // never loads them from the Linux filesystem.
   std::optional<std::filesystem::path> system_root;
   UnresolvedPolicy unresolved = UnresolvedPolicy::kFail;
+  // For kStub: a call to an unbound import logs once and returns 0 instead of
+  // aborting. Process-wide.
+  bool unbound_calls_return_zero = false;
 };
 
 struct UnboundImport {
@@ -109,6 +112,8 @@ class Linker {
 
   std::vector<ImageInfo> images() const;
   std::span<const UnboundImport> unbound_imports() const;
+  // Weak imports nothing defines: bound to 0, so a call through one crashes.
+  std::span<const UnboundImport> weak_null_imports() const;
 
  private:
   struct State;

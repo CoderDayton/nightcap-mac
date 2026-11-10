@@ -6,10 +6,13 @@
 #include <sys/mman.h>
 
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <unordered_set>
 
 namespace nightcap::loader::detail {
 namespace {
@@ -17,16 +20,31 @@ namespace {
 constexpr std::size_t kBlockSize = 64 * 1024;
 constexpr std::size_t kStubSize = 32;
 
+std::atomic<bool> g_continue{false};
+
 // Reached by a jump from a stub, as if the stub's caller had called it.
-[[noreturn]] void unbound_import_called(const std::string* message) {
-  std::fprintf(stderr, "nightcap: %s\n", message->c_str());
-  std::fflush(stderr);
-  std::abort();
+// Returning means the import yields 0; each one is logged on its first call.
+std::uint64_t unbound_import_called(const std::string* message) {
+  if (!g_continue.load()) {
+    std::fprintf(stderr, "nightcap: %s\n", message->c_str());
+    std::fflush(stderr);
+    std::abort();
+  }
+  static std::mutex lock;
+  static std::unordered_set<const std::string*> seen;
+  const std::lock_guard guard(lock);
+  if (seen.insert(message).second) {
+    std::fprintf(stderr, "[nightcap] unbound call, returning 0: %s\n", message->c_str());
+    std::fflush(stderr);
+  }
+  return 0;
 }
 
 void put64(std::byte* at, std::uint64_t value) { std::memcpy(at, &value, 8); }
 
 }
+
+void UnboundStubs::set_continue_after_call(bool enable) { g_continue.store(enable); }
 
 UnboundStubs::~UnboundStubs() {
   for (const Block& block : blocks_) ::munmap(block.data, kBlockSize);

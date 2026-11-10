@@ -15,6 +15,7 @@
 #include <string>
 #include <utility>
 
+#include "identity.h"
 #include "images.h"
 #include "registry.h"
 
@@ -229,6 +230,29 @@ void darwin_tlv_atexit(void (*function)(void*), void* object) {
   terminators.items[terminators.count++] = Terminator{function, object};
 }
 
+// What @available calls: true when the OS is at least every macOS version asked
+// for. Versions are major<<16 | minor<<8 | patch; platform 1 is macOS.
+struct BuildVersion {
+  std::uint32_t platform;
+  std::uint32_t version;
+};
+
+bool darwin_availability_version_check(std::uint32_t count, const BuildVersion* versions) {
+  unsigned major = 0, minor = 0, patch = 0;
+  std::sscanf(identity::kProductVersion, "%u.%u.%u", &major, &minor, &patch);
+  const std::uint32_t current = major << 16 | minor << 8 | patch;
+  for (std::uint32_t i = 0; i < count; ++i) {
+    if (versions[i].platform == 1 && versions[i].version > current) return false;
+  }
+  return true;
+}
+
+// FD_SET and friends call this to bounds-check; nonzero means fine.
+int darwin_check_fd_set_overflow(int fd, const void*, int) { return fd >= 0 && fd < 1024; }
+
+// Vouchers carry no state here: no previous voucher state to restore.
+void* darwin_voucher_mach_msg_set(void*) { return nullptr; }
+
 }  // namespace
 
 // The unwinder entries (_Unwind_*, __register_frame) aren't here: the Linker
@@ -244,6 +268,9 @@ void register_misc(loader::HostLibrary& library) {
   define(library, "_sys_icache_invalidate", &darwin_sys_icache_invalidate);
   define(library, "__res", &res_state);
   define(library, "__tlv_atexit", &darwin_tlv_atexit);
+  define(library, "__availability_version_check", &darwin_availability_version_check);
+  define(library, "___darwin_check_fd_set_overflow", &darwin_check_fd_set_overflow);
+  define(library, "_voucher_mach_msg_set", &darwin_voucher_mach_msg_set);
 }
 
 }  // namespace nightcap::darwin

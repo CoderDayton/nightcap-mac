@@ -973,6 +973,7 @@ void register_dispatch(loader::HostLibrary& library) {
   define(library, "_dispatch_semaphore_signal", &semaphore_signal);
   define(library, "_dispatch_semaphore_wait", &semaphore_wait);
   define(library, "_dispatch_once", &once);
+  define(library, "_dispatch_once_f", &once_f);
   define(library, "_dispatch_set_context", &set_context);
   define(library, "_dispatch_set_finalizer_f", &set_finalizer_f);
   define(library, "_dispatch_release", &dispatch_release);

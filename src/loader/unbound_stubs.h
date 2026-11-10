@@ -15,7 +15,8 @@ namespace nightcap::loader::detail {
 
 // Executable stubs standing in for imports nothing defines. Calling one
 // prints its message to stderr and aborts, so a missing function shows up
-// by name instead of as a jump to address 0.
+// by name instead of as a jump to address 0. With set_continue_after_call the
+// first call of each logs and every call returns 0 instead.
 class UnboundStubs {
  public:
   UnboundStubs() = default;
@@ -24,6 +25,9 @@ class UnboundStubs {
   ~UnboundStubs();
 
   Result<std::uintptr_t> create(std::string message);
+
+  // Process-wide.
+  static void set_continue_after_call(bool enable);
 
   // Makes every stub executable and read-only. Call once binding is done.
   Result<void> seal();

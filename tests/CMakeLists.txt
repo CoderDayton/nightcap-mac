@@ -160,6 +160,14 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/foundation_probe")
   add_dependencies(darwin_test darwin_fixture_foundation_probe)
+  nightcap_macho_fixture(darwin_fixture_hello OBJC
+    SOURCES darwin/fixtures/hello.m
+    LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/hello")
+  add_test(NAME nightcap_run_hello COMMAND nightcap-run "${fixture_dir}/hello")
+  set_tests_properties(nightcap_run_hello PROPERTIES
+    PASS_REGULAR_EXPRESSION "hello from Mach-O, argc=1.*hello from Foundation, 42" WILL_FAIL FALSE)
+  add_dependencies(darwin_test darwin_fixture_hello nightcap-run)
   if(NIGHTCAP_LIBCXX_FOUND)
     nightcap_macho_fixture(darwin_fixture_cxx_probe CXX
       SOURCES darwin/fixtures/cxx_probe.cc
