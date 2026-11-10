@@ -303,6 +303,36 @@ int darwin_posix_spawnp(pid_t* pid, const char* file, FileActions* const* action
 
 void set_spawn_runner(std::vector<std::string> command) { runner_command() = std::move(command); }
 
+int spawn_process(const SpawnRequest& request, pid_t* pid) {
+  std::string program = resolve_program(request.program.c_str(), request.search_path);
+  std::vector<std::string> words;
+  if (!runner_command().empty() && is_macho_file(program)) {
+    words = runner_command();
+    words.push_back(program);
+  } else {
+    words.push_back(program);
+  }
+  for (std::size_t i = 1; i < request.arguments.size(); ++i) words.push_back(request.arguments[i]);
+  std::vector<char*> argv;
+  for (std::string& word : words) argv.push_back(word.data());
+  argv.push_back(nullptr);
+  std::vector<std::string> env_copy = request.environment;
+  std::vector<char*> envp;
+  for (std::string& word : env_copy) envp.push_back(word.data());
+  envp.push_back(nullptr);
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  const int fds[3] = {request.input_fd, request.output_fd, request.error_fd};
+  for (int target = 0; target < 3; ++target) {
+    if (fds[target] >= 0) posix_spawn_file_actions_adddup2(&actions, fds[target], target);
+  }
+  if (!request.directory.empty()) posix_spawn_file_actions_addchdir_np(&actions, request.directory.c_str());
+  const int error = ::posix_spawn(&*pid, words.front().c_str(), &actions, nullptr, argv.data(),
+                                  request.environment.empty() ? environ : envp.data());
+  posix_spawn_file_actions_destroy(&actions);
+  return error;
+}
+
 void register_spawn(loader::HostLibrary& library) {
   define(library, "_posix_spawn", &darwin_posix_spawn);
   define(library, "_posix_spawnp", &darwin_posix_spawnp);

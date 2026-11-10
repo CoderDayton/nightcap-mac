@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <gtest/gtest.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <string>
+#include <thread>
 
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
@@ -58,6 +64,57 @@ TEST_F(DarwinFoundation, FastEnumerationWalksArrays) { EXPECT_EQ(call("_probe_fa
 TEST_F(DarwinFoundation, DictionariesReplaceAndLookUp) { EXPECT_EQ(call("_probe_dictionary"), 100000); }
 
 TEST_F(DarwinFoundation, DataEncodesBase64) { EXPECT_EQ(call("_probe_data_base64"), 3); }
+
+TEST_F(DarwinFoundation, UrlsResolveAgainstABase) { EXPECT_EQ(call("_probe_url_resolve"), 0x1ff); }
+
+TEST_F(DarwinFoundation, FileUrlsEncodeAndJoinPaths) { EXPECT_EQ(call("_probe_url_file"), 0x1f); }
+
+TEST_F(DarwinFoundation, RequestsKeepCaseInsensitiveHeaders) { EXPECT_EQ(call("_probe_request"), 7); }
+
+TEST_F(DarwinFoundation, CookiesMatchDomainPathAndScheme) { EXPECT_EQ(call("_probe_cookies"), 0x1f); }
+
+TEST_F(DarwinFoundation, TasksRunHostPrograms) { EXPECT_EQ(call("_probe_task"), 3); }
+
+TEST_F(DarwinFoundation, PredicatesFilterArrays) { EXPECT_EQ(call("_probe_predicate"), 12); }
+
+TEST_F(DarwinFoundation, KeyedArchivesRoundTripPlistGraphs) { EXPECT_EQ(call("_probe_archive"), 127); }
+
+TEST_F(DarwinFoundation, SynchronousRequestsReachALoopbackServer) {
+  const int listener = socket(AF_INET, SOCK_STREAM, 0);
+  ASSERT_GE(listener, 0);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof address), 0);
+  ASSERT_EQ(listen(listener, 1), 0);
+  socklen_t length = sizeof address;
+  getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length);
+  setenv("NC_HTTP_PORT", std::to_string(ntohs(address.sin_port)).c_str(), 1);
+
+  std::thread server([listener] {
+    const int client = accept(listener, nullptr, nullptr);
+    std::string request;
+    char buffer[1024];
+    while (request.find("\r\n\r\n") == std::string::npos || request.size() < request.find("\r\n\r\n") + 4 + 4) {
+      const ssize_t n = recv(client, buffer, sizeof buffer, 0);
+      if (n <= 0) break;
+      request.append(buffer, static_cast<std::size_t>(n));
+    }
+    const std::string line = request.substr(0, request.find(" HTTP/"));
+    const auto header = request.find("X-Probe: ");
+    const std::string probe = request.substr(header + 9, request.find("\r\n", header) - header - 9);
+    const std::string body = line + "|" + probe + "|" + request.substr(request.find("\r\n\r\n") + 4);
+    const std::string reply = "HTTP/1.1 201 Created\r\nX-Reply: yes\r\nContent-Length: " + std::to_string(body.size()) +
+                              "\r\nConnection: close\r\n\r\n" + body;
+    send(client, reply.data(), reply.size(), 0);
+    close(client);
+  });
+  const int result = call("_probe_http");
+  server.join();
+  close(listener);
+  if (result == -1) GTEST_SKIP() << "built without libcurl";
+  EXPECT_EQ(result, 7);
+}
 
 TEST_F(DarwinFoundation, UuidStringsAreCanonical) { EXPECT_EQ(call("_probe_uuid"), 36); }
 

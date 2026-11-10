@@ -115,6 +115,10 @@ int main(int argc, char** argv, char** envp) {
   linker.add_host_library(nightcap::darwin::make_libsystem());
   linker.add_host_library(nightcap::darwin::make_libobjc());
   linker.add_host_library(nightcap::darwin::make_foundation());
+  linker.add_host_library(nightcap::darwin::make_avfoundation());
+  linker.add_host_library(nightcap::darwin::make_contacts());
+  linker.add_host_library(nightcap::darwin::make_corehaptics());
+  linker.add_host_library(nightcap::darwin::make_gamecontroller());
   linker.add_host_library(nightcap::darwin::make_corefoundation());
   linker.add_host_library(nightcap::darwin::make_appkit());
   linker.add_host_library(nightcap::darwin::make_carbon());

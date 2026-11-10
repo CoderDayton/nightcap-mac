@@ -26,8 +26,24 @@ Nightcap's Foundation is C++ written on its own Objective-C runtime
 - **System.** `NSProcessInfo`, `NSThread`, `NSNotificationCenter`,
   `NSFileManager`, and an `NSInputStream` that guest classes can subclass.
 - **Bundles and URLs.** `NSBundle` reads the XML `Info.plist`
-  (`set_main_bundle_path` points it at RobloxPlayer.app); `NSURL` covers file
-  and generic URLs, path edits and resource values.
+  (`set_main_bundle_path` points it at RobloxPlayer.app). `NSURL` is an
+  RFC 3986 parser that resolves relative references against a base and edits
+  paths; parts stay percent-encoded.
+- **URL loading.** `NSURLRequest`/`NSMutableURLRequest`, `NSHTTPURLResponse`,
+  `NSURLSession` data tasks (completion handlers run on a worker thread) and
+  `NSURLConnection` synchronous requests, over libcurl. Redirects are
+  followed, `Set-Cookie` fills the in-memory `NSHTTPCookieStorage`, and
+  matching cookies are sent. `-DNIGHTCAP_CURL=AUTO|ON|OFF` picks libcurl
+  (AUTO uses it when found); without it every request fails with
+  `NSURLErrorDomain` -1009. No delegates, uploads or downloads to files.
+- **Files and processes.** `NSFileHandle`, `NSFileManager` URL methods, and
+  `NSTask` over `spawn_process()`, which runs Mach-O programs through the
+  runner set by `set_spawn_runner`.
+- **Other.** `NSOperationQueue` (`+mainQueue` runs blocks on the main dispatch
+  queue), `NSPredicate` (`predicateWithBlock:` only), keyed archives of
+  property-list graphs, and no-op `NSAppleEventManager`,
+  `NSBackgroundActivityScheduler`. `NSDistributedNotificationCenter` delivers
+  inside the process only.
 - **Misc.** `NSLocale` (from `LC_ALL`/`LANG`), `NSTimeZone` (`TZ` or
   `/etc/localtime`), an in-memory `NSUserDefaults`, `NSOrderedSet`.
 - **Run loops.** `NSRunLoop` per thread with an eventfd wake, `NSTimer`, and
@@ -39,13 +55,9 @@ Nightcap's Foundation is C++ written on its own Objective-C runtime
 
 ## Not yet
 
-URL loading (`NSURLSession`, `NSURLConnection`, requests, cookies, HTTP
-responses), `NSKeyedArchiver` and `NSKeyedUnarchiver`, `NSTask`,
-`NSPredicate`, `NSOperationQueue`, `NSFileHandle`, `NSAppleEventManager`,
-`NSBackgroundActivityScheduler`, `NSDistributedNotificationCenter`, persistent
-`NSUserDefaults`, date formatting. RobloxPlayer has 17 unbound Foundation
-imports left, all classes in this list (plus `NSLayoutConstraint`, which
-belongs to AppKit).
+Session delegates, `NSURLSession` upload and download tasks, persistent cookies,
+`NSPredicate` format strings, archiving of arbitrary classes (`NSCoding`),
+persistent `NSUserDefaults`, date formatting.
 
 ## CoreFoundation
 

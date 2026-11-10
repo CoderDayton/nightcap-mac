@@ -159,7 +159,13 @@ in its place.
   are heap objects behind Darwin's pointer types, translated to host ones at
   each spawn; `POSIX_SPAWN_CLOEXEC_DEFAULT` closes every descriptor the
   actions don't name, and SETEXEC and START_SUSPENDED give `ENOTSUP`.
-  Children are host executables; a Mach-O path fails with `ENOEXEC`. A kqueue
+  Children are host executables. A Mach-O file (thin or fat magic) is
+  re-executed through the command given to `set_spawn_runner`, normally
+  `nightcap-run` with the parent's flags; with none set it fails with
+  `ENOEXEC`. There is no cross-process Mach IPC, so a child cannot hand
+  ports back to its parent. `malloc` and `calloc` go to the client's
+  libmimalloc once it is loaded, because the client checks its allocations
+  come from it. A kqueue
   is an epoll descriptor: READ and WRITE register the descriptor, TIMER,
   SIGNAL and PROC knotes own a timerfd, signalfd or pidfd, VNODE knotes share
   one inotify descriptor, and an eventfd wakes waiters for EVFILT_USER.

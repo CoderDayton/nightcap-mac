@@ -6,11 +6,13 @@
 #include <unistd.h>
 
 #include <cstdarg>
+#include <deque>
 #include <cstdio>
 #include <ctime>
 #include <mutex>
 
 #include "foundation/fnd_string.h"
+#include "foundation/fnd_url.h"
 #include "registry.h"
 
 namespace nightcap::darwin::ak {
@@ -18,7 +20,6 @@ void define_all();
 }
 
 namespace nightcap::darwin::fnd {
-Id search_path(std::int64_t directory);
 }
 
 namespace nightcap::darwin {
@@ -87,6 +88,10 @@ void define_all() {
   define_data();
   define_system();
   define_extra();
+  define_url();
+  define_net();
+  define_files();
+  define_tasks();
   define_bundle();
   define_misc();
   define_runloop();
@@ -134,7 +139,11 @@ loader::HostLibrary make_foundation() {
     define(library, std::string("_OBJC_CLASS_$_") + name, cls);
     define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
   }
-  for (const char* name : {"NSError", "NSCharacterSet", "NSJSONSerialization", "NSAssertionHandler", "NSLayoutConstraint"}) {
+  for (const char* name :
+       {"NSError", "NSCharacterSet", "NSJSONSerialization", "NSAssertionHandler", "NSLayoutConstraint", "NSURLRequest",
+        "NSMutableURLRequest", "NSHTTPURLResponse", "NSURLSession", "NSURLSessionDataTask", "NSURLConnection", "NSHTTPCookie",
+        "NSHTTPCookieStorage", "NSOperationQueue", "NSFileHandle", "NSTask", "NSPredicate", "NSDistributedNotificationCenter",
+        "NSKeyedArchiver", "NSKeyedUnarchiver", "NSAppleEventManager", "NSBackgroundActivityScheduler"}) {
     objc::Class cls = objc::class_named(name);
     define(library, std::string("_OBJC_CLASS_$_") + name, cls);
     define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
@@ -153,6 +162,55 @@ loader::HostLibrary make_foundation() {
   define(library, "_NSPointInRect", &ns_point_in_rect);
   define(library, "_NSZeroRect", &g_zero_rect);
   define(library, "_NSZeroSize", &g_zero_size);
+  return library;
+}
+
+loader::HostLibrary string_constants(const char* framework, std::initializer_list<const char*> names,
+                                     std::initializer_list<std::pair<const char*, const char*>> valued = {}) {
+  ensure_defined();
+  loader::HostLibrary library{std::string("/System/Library/Frameworks/") + framework + ".framework/Versions/A/" + framework};
+  static std::deque<Id> slots;
+  for (const char* name : names) {
+    slots.push_back(fnd::constant_string(name));
+    define(library, std::string("_") + name, &slots.back());
+  }
+  for (const auto& [name, value] : valued) {
+    slots.push_back(fnd::constant_string(value));
+    define(library, std::string("_") + name, &slots.back());
+  }
+  return library;
+}
+
+loader::HostLibrary make_avfoundation() {
+  return string_constants("AVFoundation",
+                          {"AVCaptureDeviceWasConnectedNotification", "AVCaptureDeviceWasDisconnectedNotification",
+                           "AVCaptureSessionDidStartRunningNotification", "AVCaptureSessionDidStopRunningNotification",
+                           "AVCaptureSessionErrorKey", "AVCaptureSessionRuntimeErrorNotification"},
+                          {{"AVMediaTypeAudio", "soun"}, {"AVMediaTypeVideo", "vide"}});
+}
+
+loader::HostLibrary make_contacts() {
+  return string_constants("Contacts", {"CNContactFamilyNameKey", "CNContactGivenNameKey", "CNContactPhoneNumbersKey"});
+}
+
+loader::HostLibrary make_corehaptics() {
+  return string_constants("CoreHaptics", {"CHHapticDynamicParameterIDHapticIntensityControl",
+                                          "CHHapticEventParameterIDHapticIntensity", "CHHapticEventTypeHapticContinuous"});
+}
+
+loader::HostLibrary make_gamecontroller() {
+  static double infinite = 1e38;
+  loader::HostLibrary library = string_constants(
+      "GameController",
+      {"GCControllerDidConnectNotification", "GCControllerDidDisconnectNotification", "GCHapticsLocalityHandles",
+       "GCHapticsLocalityLeftHandle", "GCHapticsLocalityLeftTrigger", "GCHapticsLocalityRightHandle",
+       "GCHapticsLocalityRightTrigger", "GCHapticsLocalityTriggers", "GCInputButtonA", "GCInputButtonB",
+       "GCInputButtonMenu", "GCInputButtonOptions", "GCInputButtonX", "GCInputButtonY", "GCInputDirectionPad",
+       "GCInputDualShockTouchpadButton", "GCInputDualShockTouchpadOne", "GCInputDualShockTouchpadTwo",
+       "GCInputLeftShoulder", "GCInputLeftThumbstick", "GCInputLeftThumbstickButton", "GCInputLeftTrigger",
+       "GCInputRightShoulder", "GCInputRightThumbstick", "GCInputRightThumbstickButton", "GCInputRightTrigger",
+       "GCInputXboxPaddleFour", "GCInputXboxPaddleOne", "GCInputXboxPaddleThree", "GCInputXboxPaddleTwo"});
+  define(library, "_GCHapticDurationInfinite", &infinite);
   return library;
 }
 

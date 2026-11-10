@@ -937,6 +937,8 @@ std::span<const std::byte> data_bytes(const void* data) {
   return {d->bytes, d->size};
 }
 
+const void* main_queue_object() { return &main_queue.value; }
+
 void set_main_queue_wakeup(MainQueueWakeup wakeup, void* context) {
   std::lock_guard lock(main_queue.value.mutex);
   main_wakeup().function = wakeup;

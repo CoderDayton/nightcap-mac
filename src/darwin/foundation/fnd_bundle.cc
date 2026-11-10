@@ -123,21 +123,6 @@ struct PlistReader {
   }
 };
 
-// ---- NSURL.
-
-struct UrlState {
-  std::string text;  // a path for file URLs, the whole string otherwise
-  bool file = false;
-};
-
-UrlState& url_of(Id self) { return *state<UrlState>(self); }
-
-Id url_make(Class cls, std::string text, bool file) {
-  Id self = make_instance(cls);
-  state_slot(self) = new UrlState{std::move(text), file};
-  return self;
-}
-
 std::string absolute_path(std::string path) {
   if (!path.empty() && path[0] == '~') {
     const char* home = std::getenv("HOME");
@@ -148,111 +133,6 @@ std::string absolute_path(std::string path) {
     if (getcwd(buffer, sizeof buffer) != nullptr) path = std::string(buffer) + "/" + path;
   }
   return path;
-}
-
-std::string encode_path(const std::string& path) {
-  std::string out;
-  for (const char ch : path) {
-    const auto c = static_cast<unsigned char>(ch);
-    if (std::isalnum(c) || std::strchr("/-._~", c) != nullptr) out.push_back(ch);
-    else {
-      char hex[4];
-      std::snprintf(hex, sizeof hex, "%%%02X", c);
-      out += hex;
-    }
-  }
-  return out;
-}
-
-std::string decode_path(std::string_view text) {
-  std::string out;
-  for (std::size_t i = 0; i < text.size(); ++i) {
-    if (text[i] == '%' && i + 2 < text.size() + 0 && std::isxdigit(static_cast<unsigned char>(text[i + 1])) &&
-        std::isxdigit(static_cast<unsigned char>(text[i + 2]))) {
-      out.push_back(static_cast<char>(std::strtol(std::string(text.substr(i + 1, 2)).c_str(), nullptr, 16)));
-      i += 2;
-    } else {
-      out.push_back(text[i]);
-    }
-  }
-  return out;
-}
-
-Id url_file_path(Class cls, Sel, Id path) { return keep(url_make(cls, absolute_path(utf8_of(path)), true)); }
-Id url_file_path_dir(Class cls, Sel, Id path, bool) { return url_file_path(cls, nullptr, path); }
-Id url_with_string(Class cls, Sel, Id string) {
-  if (string == nullptr) return nullptr;
-  const std::string text = utf8_of(string);
-  if (text.starts_with("file://")) return keep(url_make(cls, decode_path(text.substr(7)), true));
-  return keep(url_make(cls, text, false));
-}
-Id url_init_file_path(Id self, Sel, Id path) {
-  state_slot(self) = new UrlState{absolute_path(utf8_of(path)), true};
-  return self;
-}
-Id url_init_string(Id self, Sel, Id string) {
-  const std::string text = utf8_of(string);
-  state_slot(self) = text.starts_with("file://") ? new UrlState{decode_path(text.substr(7)), true} : new UrlState{text, false};
-  return self;
-}
-void url_dealloc(Id self, Sel) {
-  delete state<UrlState>(self);
-  state_slot(self) = nullptr;
-  objc::instance_dispose(self);
-}
-Id url_path(Id self, Sel) {
-  const UrlState& u = url_of(self);
-  if (u.file) return string_utf8(u.text);
-  const std::size_t scheme = u.text.find("://");
-  const std::size_t slash = scheme == std::string::npos ? std::string::npos : u.text.find('/', scheme + 3);
-  return string_utf8(slash == std::string::npos ? "" : decode_path(u.text.substr(slash)));
-}
-Id url_absolute_string(Id self, Sel) {
-  const UrlState& u = url_of(self);
-  return string_utf8(u.file ? "file://" + encode_path(u.text) : u.text);
-}
-Id url_last_component(Id self, Sel) { return string_utf8(std::filesystem::path(url_of(self).text).filename().string()); }
-Id url_extension(Id self, Sel) {
-  std::string ext = std::filesystem::path(url_of(self).text).extension().string();
-  return string_utf8(ext.empty() ? ext : ext.substr(1));
-}
-bool url_is_file(Id self, Sel) { return url_of(self).file; }
-Id url_scheme(Id self, Sel) {
-  const UrlState& u = url_of(self);
-  if (u.file) return string_utf8("file");
-  const std::size_t colon = u.text.find(':');
-  return colon == std::string::npos ? nullptr : string_utf8(u.text.substr(0, colon));
-}
-Id url_append(Id self, Sel, Id component) {
-  const UrlState& u = url_of(self);
-  return keep(url_make(objc::class_of(self), u.text + (u.text.ends_with('/') ? "" : "/") + utf8_of(component), u.file));
-}
-Id url_delete_last(Id self, Sel) {
-  const UrlState& u = url_of(self);
-  return keep(url_make(objc::class_of(self), std::filesystem::path(u.text).parent_path().string(), u.file));
-}
-Id url_description(Id self, Sel) { return url_absolute_string(self, nullptr); }
-bool url_is_equal(Id self, Sel, Id other) {
-  if (other == nullptr || !is_kind(other, g_classes.url)) return false;
-  return url_of(self).text == url_of(other).text && url_of(self).file == url_of(other).file;
-}
-std::uint64_t url_hash(Id self, Sel) { return std::hash<std::string>{}(url_of(self).text); }
-Id url_copy(Id self, Sel, void*) { return objc::retain(self); }
-
-Id url_resource_values(Id self, Sel, Id keys, Id* error) {
-  if (error != nullptr) *error = nullptr;
-  std::vector<std::pair<Id, Id>> entries;
-  struct statvfs fs {};
-  const bool ok = statvfs(url_of(self).text.c_str(), &fs) == 0;
-  if (const auto* list = array_items(keys); list != nullptr && ok) {
-    for (Id key : *list) entries.emplace_back(key, number_integer(static_cast<std::int64_t>(fs.f_bavail) * static_cast<std::int64_t>(fs.f_frsize)));
-  }
-  return dictionary_from(entries);
-}
-bool url_get_resource(Id self, Sel, Id* out, Id key, Id* error) {
-  Id values = url_resource_values(self, nullptr, array_from({key}), error);
-  *out = msg(values, "objectForKey:", key);
-  return *out != nullptr;
 }
 
 // ---- NSBundle.
@@ -305,7 +185,7 @@ Id bundle_executable_path(Id self, Sel) {
   const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
   return ec ? nullptr : string_utf8(exe.string());
 }
-Id file_url(Id, Id path) { return path == nullptr ? nullptr : url_file_path(g_classes.url, nullptr, path); }
+Id file_url(Id, Id path) { return path == nullptr ? nullptr : url_from_path(utf8_of(path)); }
 Id bundle_url(Id self, Sel) { return file_url(self, bundle_path(self, nullptr)); }
 Id bundle_resource_url(Id self, Sel) { return file_url(self, bundle_resource_path(self, nullptr)); }
 Id bundle_frameworks_url(Id self, Sel) { return file_url(self, bundle_frameworks_path(self, nullptr)); }
@@ -317,7 +197,7 @@ Id bundle_path_for(Id self, Sel, Id name, Id type) {
 }
 Id bundle_url_for(Id self, Sel, Id name, Id type) {
   Id path = bundle_path_for(self, nullptr, name, type);
-  return path == nullptr ? nullptr : url_file_path(g_classes.url, nullptr, path);
+  return path == nullptr ? nullptr : url_from_path(utf8_of(path));
 }
 Id bundle_localized(Id, Sel, Id key, Id value, Id) { return value != nullptr && utf8_of(value).size() > 0 ? value : key; }
 Id bundle_main(Class cls, Sel) {
@@ -358,34 +238,8 @@ Id parse_plist(std::string_view xml) {
   return name.empty() ? nullptr : reader.value(reader.tag());
 }
 
-Id url_from_path(const std::string& path) { return keep(url_make(g_classes.url, path, true)); }
-
 void define_bundle() {
   Class root = &objc::g_nsobject_class;
-  g_classes.url = Builder("NSURL", root)
-                      .ivar("_impl")
-                      .cmethod("fileURLWithPath:", url_file_path)
-                      .cmethod("fileURLWithPath:isDirectory:", url_file_path_dir)
-                      .cmethod("URLWithString:", url_with_string)
-                      .method("initFileURLWithPath:", url_init_file_path)
-                      .method("initWithString:", url_init_string)
-                      .method("path", url_path)
-                      .method("relativePath", url_path)
-                      .method("absoluteString", url_absolute_string)
-                      .method("lastPathComponent", url_last_component)
-                      .method("pathExtension", url_extension)
-                      .method("isFileURL", url_is_file)
-                      .method("scheme", url_scheme)
-                      .method("URLByAppendingPathComponent:", url_append)
-                      .method("URLByDeletingLastPathComponent", url_delete_last)
-                      .method("resourceValuesForKeys:error:", url_resource_values)
-                      .method("getResourceValue:forKey:error:", url_get_resource)
-                      .method("description", url_description)
-                      .method("isEqual:", url_is_equal)
-                      .method("hash", url_hash)
-                      .method("copyWithZone:", url_copy)
-                      .method("dealloc", url_dealloc)
-                      .finish();
   g_classes.bundle = Builder("NSBundle", root)
                          .ivar("_impl")
                          .cmethod("mainBundle", bundle_main)

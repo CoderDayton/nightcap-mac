@@ -204,6 +204,7 @@ void define_runloop();
 
 std::string main_bundle_root();
 Id url_from_path(const std::string& path);
+Id search_path(std::int64_t directory);
 Id parse_plist(std::string_view xml);
 Id user_defaults_object(Id key);
 

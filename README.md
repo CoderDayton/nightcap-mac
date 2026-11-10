@@ -17,11 +17,11 @@ nib and runs the app delegate's launch code. It does not reach a window yet.
 | Host libSystem | Done; covers every libSystem import RobloxPlayer has |
 | Mach-O libc++ (LLVM 23.1.4, with libc++abi and libunwind) | Done; exports all 380 symbols the client takes from it, and C++ exceptions unwind |
 | Objective-C runtime (libobjc) | Done, with tagged pointers and `forwardInvocation:`; all 63 of RobloxPlayer's classes realize; see `docs/DARWIN_LIBOBJC.md` |
-| Foundation core | Done: strings, numbers, collections, data, JSON, errors, locks, `NSInvocation`, `NSURL`, `NSBundle`, run loops; URL loading, archivers, `NSTask`, `NSPredicate` and `NSOperationQueue` are still missing; see `docs/DARWIN_FOUNDATION.md` |
+| Foundation core | Done: strings, numbers, collections, data, JSON, errors, locks, `NSInvocation`, `NSURL`, `NSBundle`, run loops, URL loading over libcurl, cookies, `NSTask`, `NSFileHandle`, `NSOperationQueue`; see `docs/DARWIN_FOUNDATION.md` |
 | CoreFoundation | Done: all 111 imports, toll-free bridged over Foundation |
 | Carbon, CoreServices | Done: keyboard queries; uniform types, `UCKeyTranslate` and FSEvents over inotify; see `docs/DARWIN_APPKIT.md` |
 | AppKit | Done on SDL3: windows, views, events, nib loading, `NSOpenGLContext`; controls store state and draw nothing; see `docs/DARWIN_APPKIT.md` |
-| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code; stops when Crashpad cannot spawn `RobloxCrashHandler`; 307 imports are still unbound (350 in `nightcap-loader-probe`, which does not stand in for missing classes), most in IOKit, OpenGL, CoreVideo and VideoToolbox |
+| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code, the update check and the mimalloc check; it keeps running headless until the next missing framework call; 291 imports are still unbound (318 in `nightcap-loader-probe`, which does not stand in for missing classes), most in IOKit, OpenGL, CoreVideo and VideoToolbox |
 | OpenGL, Metal, audio, video, networking | Planned; see `docs/MAC_LAYER_MAP.md` |
 
 ## Layout
@@ -83,6 +83,13 @@ build/tools/run/nightcap-run [--continue] [--headless] --system-root build/darwi
 `--continue` logs unbound calls and returns 0 instead of aborting; `--headless`
 skips the SDL window system. AppKit uses SDL3 when CMake finds it
 (`-DNIGHTCAP_SDL=AUTO|ON|OFF`); without it only the headless backend exists.
+URL loading uses libcurl when found (`-DNIGHTCAP_CURL=AUTO|ON|OFF`), so the
+client makes real, unauthenticated requests to Roblox. Mach-O children such as
+RobloxCrashHandler run through `nightcap-run` again. After loading,
+`tools/run/client_patches.cc` applies guarded binary patches to known
+executables: each one checks the expected bytes first and is skipped on a
+mismatch. The only one replaces Crashpad's crash-reporter setup with an inert
+handle, since Mach IPC does not cross processes.
 
 ## Credits
 

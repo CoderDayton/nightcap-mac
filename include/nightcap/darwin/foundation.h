@@ -20,6 +20,12 @@ inline constexpr std::string_view kCoreFoundationInstallName =
 // first: the classes are defined into that runtime on the first call.
 loader::HostLibrary make_foundation();
 
+// String constants of frameworks whose classes are stand-ins.
+loader::HostLibrary make_avfoundation();
+loader::HostLibrary make_contacts();
+loader::HostLibrary make_corehaptics();
+loader::HostLibrary make_gamecontroller();
+
 // Only what Foundation's own objects need so far: the class that the
 // compiler's @"..." literals point at.
 loader::HostLibrary make_corefoundation();

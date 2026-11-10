@@ -592,6 +592,7 @@ int darwin_getifaddrs(abi::ifaddrs** result) {
   abi::ifaddrs* head = nullptr;
   void** tail = reinterpret_cast<void**>(&head);
   for (const ::ifaddrs* entry = list; entry != nullptr; entry = entry->ifa_next) {
+    if (entry->ifa_addr == nullptr) continue;  // the client reads ifa_addr unchecked
     const std::size_t name = std::strlen(entry->ifa_name) + 1;
     auto* darwin = static_cast<abi::ifaddrs*>(std::calloc(1, sizeof(abi::ifaddrs) + 3 * kSlot + name));
     if (darwin == nullptr) {

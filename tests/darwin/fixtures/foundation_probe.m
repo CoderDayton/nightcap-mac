@@ -384,4 +384,172 @@ int probe_cf_collections(void) {
 
 int probe_cf_run_loop(void) { return CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 0); }
 
+@interface NSURL : NSObject
++ (id)URLWithString:(NSString*)string;
++ (id)URLWithString:(NSString*)string relativeToURL:(NSURL*)base;
++ (id)fileURLWithPath:(NSString*)path;
++ (id)fileURLWithPath:(NSString*)path relativeToURL:(NSURL*)base;
+- (NSString*)absoluteString;
+- (NSString*)path;
+- (NSString*)host;
+- (NSString*)query;
+- (NSString*)fragment;
+- (NSString*)lastPathComponent;
+- (NSString*)pathExtension;
+- (NSNumber*)port;
+- (NSURL*)URLByAppendingPathComponent:(NSString*)component;
+- (NSURL*)URLByDeletingLastPathComponent;
+@end
+
+@interface NSURLRequest : NSObject
+- (NSString*)HTTPMethod;
+- (NSString*)valueForHTTPHeaderField:(NSString*)field;
+- (NSData*)HTTPBody;
+@end
+
+@interface NSMutableURLRequest : NSURLRequest
++ (id)requestWithURL:(NSURL*)url;
+- (void)setHTTPMethod:(NSString*)method;
+- (void)setValue:(NSString*)value forHTTPHeaderField:(NSString*)field;
+- (void)addValue:(NSString*)value forHTTPHeaderField:(NSString*)field;
+- (void)setHTTPBody:(NSData*)body;
+@end
+
+@interface NSHTTPURLResponse : NSObject
+- (NSInteger)statusCode;
+- (NSDictionary*)allHeaderFields;
+@end
+
+@interface NSURLConnection : NSObject
++ (NSData*)sendSynchronousRequest:(NSURLRequest*)request returningResponse:(id*)response error:(id*)error;
+@end
+
+@interface NSHTTPCookie : NSObject
++ (NSArray*)cookiesWithResponseHeaderFields:(NSDictionary*)fields forURL:(NSURL*)url;
+- (NSString*)name;
+- (NSString*)value;
+- (NSString*)domain;
+- (NSString*)path;
+@end
+
+@interface NSHTTPCookieStorage : NSObject
++ (id)sharedHTTPCookieStorage;
+- (void)setCookie:(NSHTTPCookie*)cookie;
+- (NSArray*)cookiesForURL:(NSURL*)url;
+@end
+
+@interface NSTask : NSObject
++ (id)launchedTaskWithLaunchPath:(NSString*)path arguments:(NSArray*)arguments;
+- (void)waitUntilExit;
+- (int)terminationStatus;
+@end
+
+@interface NSPredicate : NSObject
++ (id)predicateWithBlock:(BOOL (^)(id, id))block;
+- (BOOL)evaluateWithObject:(id)object;
+@end
+
+@interface NSArray (Filter)
+- (NSArray*)filteredArrayUsingPredicate:(NSPredicate*)predicate;
+@end
+
+@interface NSKeyedArchiver : NSObject
++ (NSData*)archivedDataWithRootObject:(id)object requiringSecureCoding:(BOOL)secure error:(id*)error;
+@end
+
+@interface NSKeyedUnarchiver : NSObject
++ (id)unarchivedObjectOfClass:(Class)cls fromData:(NSData*)data error:(id*)error;
+@end
+
+extern char* getenv(const char*);
+extern int atoi(const char*);
+
+int probe_url_resolve(void) {
+  NSURL* base = [NSURL URLWithString:@"http://a/b/c/d;p?q"];
+  int bits = 0;
+  bits |= [[[NSURL URLWithString:@"../g" relativeToURL:base] absoluteString] isEqualToString:@"http://a/b/g"] << 0;
+  bits |= [[[NSURL URLWithString:@"g?y#s" relativeToURL:base] absoluteString] isEqualToString:@"http://a/b/c/g?y#s"] << 1;
+  bits |= [[[NSURL URLWithString:@"//g" relativeToURL:base] absoluteString] isEqualToString:@"http://g"] << 2;
+  bits |= [[[NSURL URLWithString:@"?y" relativeToURL:base] absoluteString] isEqualToString:@"http://a/b/c/d;p?y"] << 3;
+  bits |= [[[NSURL URLWithString:@"/./g/../h" relativeToURL:base] absoluteString] isEqualToString:@"http://a/h"] << 4;
+  NSURL* full = [NSURL URLWithString:@"https://user@example.com:8443/p/q.txt?x=1#frag"];
+  bits |= ([[full host] isEqualToString:@"example.com"] && [[full port] intValue] == 8443) << 5;
+  bits |= ([[full query] isEqualToString:@"x=1"] && [[full fragment] isEqualToString:@"frag"]) << 6;
+  bits |= ([[full pathExtension] isEqualToString:@"txt"] && [[full lastPathComponent] isEqualToString:@"q.txt"]) << 7;
+  bits |= ([NSURL URLWithString:@"has space"] == nil) << 8;
+  return bits;
+}
+
+int probe_url_file(void) {
+  NSURL* url = [NSURL fileURLWithPath:@"/tmp/x y/file.txt"];
+  int bits = 0;
+  bits |= [[url absoluteString] isEqualToString:@"file:///tmp/x%20y/file.txt"] << 0;
+  bits |= [[url path] isEqualToString:@"/tmp/x y/file.txt"] << 1;
+  bits |= [[[url URLByDeletingLastPathComponent] path] isEqualToString:@"/tmp/x y"] << 2;
+  bits |= [[[[url URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"b.png"] path] isEqualToString:@"/tmp/x y/b.png"] << 3;
+  NSURL* dir = [NSURL fileURLWithPath:@"/tmp/"];
+  bits |= [[[NSURL fileURLWithPath:@"sub/c" relativeToURL:dir] path] isEqualToString:@"/tmp/sub/c"] << 4;
+  return bits;
+}
+
+int probe_request(void) {
+  NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"http://h/"]];
+  [request setHTTPMethod:@"POST"];
+  [request setValue:@"a" forHTTPHeaderField:@"X-One"];
+  [request addValue:@"b" forHTTPHeaderField:@"x-one"];
+  [request setHTTPBody:[NSData dataWithBytes:"hi" length:2]];
+  return [[request HTTPMethod] isEqualToString:@"POST"] + 2 * [[request valueForHTTPHeaderField:@"X-ONE"] isEqualToString:@"a,b"] +
+         4 * ([[request HTTPBody] length] == 2);
+}
+
+int probe_cookies(void) {
+  NSURL* url = [NSURL URLWithString:@"https://www.example.com/a/b"];
+  NSDictionary* fields = @{@"Set-Cookie" : @"sid=abc; Path=/a; Domain=example.com; Secure"};
+  NSArray* cookies = [NSHTTPCookie cookiesWithResponseHeaderFields:fields forURL:url];
+  NSHTTPCookie* cookie = [cookies objectAtIndex:0];
+  [[NSHTTPCookieStorage sharedHTTPCookieStorage] setCookie:cookie];
+  int bits = [[cookie name] isEqualToString:@"sid"] + 2 * [[cookie value] isEqualToString:@"abc"];
+  bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:url] count] == 1) << 2;
+  bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:@"http://www.example.com/a"]] count] == 0) << 3;
+  bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:@"https://other.org/a"]] count] == 0) << 4;
+  return bits;
+}
+
+int probe_task(void) {
+  NSArray* arguments = [NSArray arrayWithObjects:@"-c", @"exit 3", nil];
+  NSTask* task = [NSTask launchedTaskWithLaunchPath:@"/bin/sh" arguments:arguments];
+  [task waitUntilExit];
+  return [task terminationStatus];
+}
+
+int probe_predicate(void) {
+  NSPredicate* predicate = [NSPredicate predicateWithBlock:^BOOL(id object, id variables) { return [object intValue] > 1; }];
+  NSArray* input = [NSArray arrayWithObjects:@"1", @"2", @"3", nil];
+  return (int)[[input filteredArrayUsingPredicate:predicate] count] + 10 * [predicate evaluateWithObject:@"5"];
+}
+
+int probe_archive(void) {
+  NSDictionary* root = @{@"n" : [NSNumber numberWithInt:7], @"list" : [NSArray arrayWithObjects:@"a", @"b", nil]};
+  id error = nil;
+  NSData* data = [NSKeyedArchiver archivedDataWithRootObject:root requiringSecureCoding:YES error:&error];
+  NSDictionary* back = [NSKeyedUnarchiver unarchivedObjectOfClass:[NSDictionary class] fromData:data error:&error];
+  return [[back objectForKey:@"n"] intValue] + 10 * (int)[[back objectForKey:@"list"] count] +
+         100 * [[[back objectForKey:@"list"] objectAtIndex:1] isEqualToString:@"b"];
+}
+
+int probe_http(void) {
+  NSString* text = [NSString stringWithFormat:@"http://127.0.0.1:%s/hello?x=1", getenv("NC_HTTP_PORT")];
+  NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:text]];
+  [request setHTTPMethod:@"POST"];
+  [request setValue:@"probe" forHTTPHeaderField:@"X-Probe"];
+  [request setHTTPBody:[NSData dataWithBytes:"ping" length:4]];
+  id response = nil;
+  id error = nil;
+  NSData* body = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:&error];
+  if (body == nil) return -1;
+  int bits = ([response statusCode] == 201) + 2 * ([[[response allHeaderFields] objectForKey:@"X-Reply"] isEqualToString:@"yes"]);
+  bits |= (memcmp([body bytes], "POST /hello?x=1|probe|ping", 26) == 0 && [body length] == 26) << 2;
+  return bits;
+}
+
 int main(void) { return 0; }

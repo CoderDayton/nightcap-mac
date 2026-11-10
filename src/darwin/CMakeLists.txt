@@ -45,6 +45,10 @@ add_library(nightcap_darwin STATIC
   foundation/fnd.h
   foundation/fnd_array.cc
   foundation/fnd_bundle.cc
+  foundation/fnd_url.cc
+  foundation/fnd_net.cc
+  foundation/fnd_files.cc
+  foundation/fnd_tasks.cc
   foundation/fnd_misc.cc
   foundation/fnd_runloop.cc
   corefoundation.cc
@@ -94,6 +98,19 @@ if(TARGET SDL3::SDL3)
   target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_SDL3=1)
 endif()
 
+# NSURLSession and NSURLConnection use libcurl; without it requests fail.
+set(NIGHTCAP_CURL AUTO CACHE STRING "libcurl for URL loading: AUTO uses it when found, ON requires it, OFF skips it")
+set_property(CACHE NIGHTCAP_CURL PROPERTY STRINGS AUTO ON OFF)
+if(NIGHTCAP_CURL STREQUAL "ON")
+  find_package(CURL REQUIRED)
+elseif(NOT NIGHTCAP_CURL STREQUAL "OFF")
+  find_package(CURL QUIET)
+endif()
+if(TARGET CURL::libcurl)
+  target_link_libraries(nightcap_darwin PRIVATE CURL::libcurl)
+  target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_CURL=1)
+endif()
+
 # Darwin code switches stacks and jumps across frames with no shadow stack of
 # its own, so signal.cc never claims shadow-stack support. Linking it leaves
 # the binary unmarked, even when the distro's flags ask for -fcf-protection.
@@ -108,7 +125,7 @@ endif()
 set(_unwind_through
   libobjc.cc objc_call.cc objc_class.cc objc_forward.cc objc_object.cc
   carbon.cc coreservices.cc fsevents.cc appkit.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
-  foundation/fnd_missing.cc foundation.cc corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_misc.cc foundation/fnd_runloop.cc
+  foundation/fnd_missing.cc foundation.cc corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
   foundation/fnd_dictionary.cc foundation/fnd_extra.cc foundation/fnd_string.cc
   foundation/fnd_string_methods.cc foundation/fnd_system.cc foundation/fnd_value.cc)

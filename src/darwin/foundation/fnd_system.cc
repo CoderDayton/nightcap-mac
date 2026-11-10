@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <mutex>
@@ -16,6 +17,7 @@
 #include "fnd_string.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/foundation.h"
+#include "nightcap/darwin/libsystem.h"
 
 extern char** environ;
 
@@ -88,8 +90,31 @@ bool process_at_least(Id, Sel, OSVersion v) { return v.major < 13 || (v.major ==
 
 // NSThread.
 
+struct ThreadState {
+  Id target = nullptr;
+  Id argument = nullptr;
+  Sel selector = nullptr;
+  std::string name;
+  std::atomic<bool> cancelled{false};
+  std::atomic<bool> started{false};
+  std::atomic<bool> finished{false};
+  double priority = 0.5;
+  std::uint64_t stack_size = 0;
+};
+
+ThreadState& thread_of(Id self) {
+  if (state_slot(self) == nullptr) state_slot(self) = new ThreadState;
+  return *state<ThreadState>(self);
+}
+
+Id& current_thread_slot() {
+  thread_local Id current = nullptr;
+  return current;
+}
+
 Id thread_current(Class cls, Sel) {
-  thread_local Id current = make_instance(cls);
+  Id& current = current_thread_slot();
+  if (current == nullptr) current = make_instance(cls);
   return current;
 }
 Id thread_main(Class cls, Sel) {
@@ -106,8 +131,63 @@ void thread_sleep_until(Class, Sel, Id date) {
   const double seconds = msg<double>(date, "timeIntervalSinceNow");
   if (seconds > 0) std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
 }
-Id thread_name(Id, Sel) { return string_utf8(""); }
-void thread_set_name(Id, Sel, Id) {}
+Id thread_name(Id self, Sel) { return string_utf8(thread_of(self).name); }
+void thread_set_name(Id self, Sel, Id name) { thread_of(self).name = name != nullptr ? utf8_of(name) : std::string(); }
+
+Id thread_init(Id self, Sel, Id target, Sel selector, Id argument) {
+  ThreadState& t = thread_of(self);
+  t.target = target != nullptr ? objc::retain(target) : nullptr;
+  t.argument = argument != nullptr ? objc::retain(argument) : nullptr;
+  t.selector = selector;
+  return self;
+}
+
+void thread_start(Id self, Sel) {
+  ThreadState& t = thread_of(self);
+  if (t.started.exchange(true)) return;
+  objc::retain(self);
+  std::thread([self] {
+    attach_thread();
+    current_thread_slot() = self;
+    ThreadState& state = thread_of(self);
+    if (state.target != nullptr && state.selector != nullptr) {
+      Id pool = cmsg(g_classes.pool, "new");
+      objc::send<void>(state.target, state.selector, state.argument);
+      msg<void>(pool, "drain");
+    }
+    state.finished = true;
+    current_thread_slot() = nullptr;
+    objc::release(self);
+  }).detach();
+}
+
+void thread_detach(Class cls, Sel, Sel selector, Id target, Id argument) {
+  Id thread = make_instance(cls);
+  thread_init(thread, nullptr, target, selector, argument);
+  thread_start(thread, nullptr);
+  objc::release(thread);
+}
+
+void thread_cancel(Id self, Sel) { thread_of(self).cancelled = true; }
+bool thread_is_cancelled(Id self, Sel) { return thread_of(self).cancelled; }
+bool thread_is_executing(Id self, Sel) {
+  const ThreadState& t = thread_of(self);
+  return t.started && !t.finished;
+}
+bool thread_is_finished(Id self, Sel) { return thread_of(self).finished; }
+double thread_priority(Id self, Sel) { return thread_of(self).priority; }
+void thread_set_priority(Id self, Sel, double value) { thread_of(self).priority = value; }
+std::uint64_t thread_stack_size(Id self, Sel) { return thread_of(self).stack_size; }
+void thread_set_stack_size(Id self, Sel, std::uint64_t value) { thread_of(self).stack_size = value; }
+void thread_dealloc(Id self, Sel) {
+  if (auto* t = state<ThreadState>(self)) {
+    if (t->target != nullptr) objc::release(t->target);
+    if (t->argument != nullptr) objc::release(t->argument);
+    delete t;
+  }
+  state_slot(self) = nullptr;
+  objc::instance_dispose(self);
+}
 Id thread_dictionary(Id self, Sel) {
   static std::mutex lock;
   static Id table = nullptr;
@@ -310,7 +390,9 @@ void define_system() {
                                .method("isOperatingSystemAtLeastVersion:", process_at_least, "c40@0:8{_NSOperatingSystemVersion=qqq}16")
                                .finish();
   g_classes.thread = Builder("NSThread", root)
+                         .ivar("_impl")
                          .cmethod("currentThread", thread_current)
+                         .cmethod("detachNewThreadSelector:toTarget:withObject:", thread_detach)
                          .cmethod("mainThread", thread_main)
                          .cmethod("isMainThread", thread_is_main)
                          .cmethod("sleepForTimeInterval:", thread_sleep)
@@ -318,6 +400,17 @@ void define_system() {
                          .method("isMainThread", thread_instance_is_main)
                          .method("name", thread_name)
                          .method("setName:", thread_set_name)
+                         .method("initWithTarget:selector:object:", thread_init)
+                         .method("start", thread_start)
+                         .method("cancel", thread_cancel)
+                         .method("isCancelled", thread_is_cancelled)
+                         .method("isExecuting", thread_is_executing)
+                         .method("isFinished", thread_is_finished)
+                         .method("threadPriority", thread_priority)
+                         .method("setThreadPriority:", thread_set_priority)
+                         .method("stackSize", thread_stack_size)
+                         .method("setStackSize:", thread_set_stack_size)
+                         .method("dealloc", thread_dealloc)
                          .method("threadDictionary", thread_dictionary)
                          .finish();
   g_classes.notification = Builder("NSNotification", root)
