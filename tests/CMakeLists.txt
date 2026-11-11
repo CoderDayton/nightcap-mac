@@ -35,6 +35,7 @@ add_executable(darwin_test
   darwin/devices_test.cc
   darwin/security_test.cc
   darwin/coreaudio_test.cc
+  darwin/video_test.cc
   darwin/gamecontroller_test.cc
   darwin/opengl_test.cc
   darwin/coreservices_test.cc
@@ -248,6 +249,20 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${coreaudio_tbd}" "${audiotoolbox_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/coreaudio_probe")
   add_dependencies(darwin_test darwin_fixture_coreaudio_probe)
+  set(video_tbds)
+  foreach(framework corevideo coremedia videotoolbox iosurface)
+    add_custom_command(
+      OUTPUT "${fixture_dir}/${framework}.tbd"
+      COMMAND nightcap-darwin-tbd ${framework} > "${fixture_dir}/${framework}.tbd"
+      DEPENDS nightcap-darwin-tbd
+      COMMENT "Generating ${framework}.tbd")
+    list(APPEND video_tbds "${fixture_dir}/${framework}.tbd")
+  endforeach()
+  nightcap_macho_fixture(darwin_fixture_video_probe
+    SOURCES darwin/fixtures/video_probe.c
+    LINK ${video_tbds} "${corefoundation_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/video_probe")
+  add_dependencies(darwin_test darwin_fixture_video_probe)
   set(iokit_tbd "${fixture_dir}/IOKit.tbd")
   add_custom_command(
     OUTPUT "${iokit_tbd}"

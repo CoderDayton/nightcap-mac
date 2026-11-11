@@ -617,6 +617,8 @@ void darwin_malloc_fork_child() {
 
 }  // namespace
 
+void free_client_block(void* pointer) { darwin_free(pointer); }
+
 void register_malloc_zone(loader::HostLibrary& library) {
   define(library, "_malloc_create_zone", &darwin_malloc_create_zone);
   define(library, "_malloc_default_zone", &darwin_malloc_default_zone);

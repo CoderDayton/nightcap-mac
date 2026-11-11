@@ -140,8 +140,9 @@ same kind of problem for Android: struct translation, errno, pthread, sockets.
 - IOKit (63 C): mostly HID for the bundled SDL3's joystick backend, plus
   power-source info. GameController (31 C, 7 cls) and ForceFeedback (13 C),
   CoreHaptics (4 cls).
-- VideoToolbox (31 C), CoreMedia (26 C), AVFoundation (4 cls: camera capture):
-  voice/video chat and video playback. Can report "no hardware codec" first.
+- VideoToolbox (31 C), CoreMedia (26 C), CoreVideo (30 C), AVFoundation (4 cls:
+  camera capture): voice/video chat and video playback. The three C frameworks
+  are done in software on libavcodec (`docs/DARWIN_FOUNDATION.md`).
 
 ### 7. Stub first
 

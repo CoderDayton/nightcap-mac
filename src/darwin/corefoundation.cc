@@ -438,11 +438,31 @@ void cf_center_remove_all(Id, const void*) {}
 struct AllocatorContext {
   CFIndex version;
   void* info;
-  void* functions[6];
+  void* retain;
+  void* release;
+  void* describe;
+  void* (*allocate)(CFIndex size, unsigned long hint, void* info);
+  void* reallocate;
+  void (*deallocate)(void* pointer, void* info);
+  void* preferred_size;
 };
-void* cf_allocator_create(void*, const AllocatorContext* context) {
-  auto* allocator = new AllocatorContext{};
-  if (context != nullptr) *allocator = *context;
+
+Class g_allocator_class;
+
+void allocator_dealloc(Id self, objc::Sel) {
+  delete state<AllocatorContext>(self);
+  state_slot(self) = nullptr;
+  objc::instance_dispose(self);
+}
+
+// An object, since clients CFRelease the allocators they create.
+Id cf_allocator_create(void*, const AllocatorContext* context) {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    g_allocator_class = Builder("__NSCFAllocator", &objc::g_nsobject_class).ivar("_impl").method("dealloc", allocator_dealloc).finish();
+  });
+  Id allocator = make_instance(g_allocator_class);
+  state_slot(allocator) = new AllocatorContext(context != nullptr ? *context : AllocatorContext{});
   return allocator;
 }
 
@@ -488,6 +508,25 @@ std::map<std::string, Id>& cf_constants() {
 Id g_boolean_true, g_boolean_false, g_empty_array, g_empty_dictionary;
 
 }  // namespace
+
+void* cf_allocator_null() { return g_allocator_null; }
+
+// The default and null allocators are plain addresses, not objects, so they are ruled out before the class test.
+Id cf_client_allocator(void* allocator) {
+  if (allocator == nullptr || allocator == g_allocator_default || allocator == g_allocator_null || g_allocator_class == nullptr) return nullptr;
+  const Id object = static_cast<Id>(allocator);
+  return is_kind(object, g_allocator_class) ? object : nullptr;
+}
+
+void* cf_allocator_allocate(Id allocator, std::size_t size) {
+  const auto* context = state<AllocatorContext>(allocator);
+  return context->allocate != nullptr ? context->allocate(static_cast<CFIndex>(size), 0, context->info) : nullptr;
+}
+
+void cf_allocator_deallocate(Id allocator, void* pointer) {
+  const auto* context = state<AllocatorContext>(allocator);
+  if (context->deallocate != nullptr) context->deallocate(pointer, context->info);
+}
 
 loader::HostLibrary make_corefoundation() {
   ensure_foundation_defined();

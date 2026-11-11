@@ -121,6 +121,42 @@ through libavcodec (`-DNIGHTCAP_FFMPEG=AUTO|ON|OFF`; without it AAC returns
 `AudioFormatGetProperty('fmti')` reads back. Tests run on SDL's dummy driver
 (`tests/darwin/coreaudio_test.cc`).
 
+## CoreVideo, CoreMedia and VideoToolbox
+
+The objects are Objective-C objects, so `CFRetain` and `CFRelease` work on
+them. `make_corevideo()` holds pixel buffers in host memory, 64-byte aligned
+rows: `420v`/`420f` (two planes), `y420`/`f420` (three), `BGRA`, `RGBA` and ARGB
+(one).
+Planar buffers answer the per-plane getters and packed ones the whole-buffer
+getters. No buffer has an IOSurface, and `CVMetalTextureCacheCreate` fails
+until there is a Metal device (`docs/DARWIN_METAL.md`). `make_iosurface()` has
+`IOSurfaceGetAllocSize` only.
+
+`make_coremedia()` has `CMTime`, block buffers (own memory, client memory freed
+by the default allocator or kept with `kCFAllocatorNull`, memory made and freed
+by a `CFAllocatorCreate` allocator, custom block sources, views onto another
+buffer), sample buffers with per-sample attachments, and
+H.264/HEVC format descriptions made from parameter sets or from an `avcC`/`hvcC`
+atom; the picture size is read from the SPS, cropping included.
+
+`make_videotoolbox()` decodes and encodes H.264 and HEVC through libavcodec
+(`-DNIGHTCAP_FFMPEG`; encoding needs libx264/libx265), in software: a 1080p
+stream costs CPU that VideoToolbox's hardware path would not, and each session
+logs its codec and size. Work runs on the caller's thread, so a frame's
+callback has run when `DecodeFrame`/`EncodeFrame` returns, and a failed frame
+reports through both the callback and the return value. Every decode call gets
+exactly one callback: the client's Video2 decoder counts them, so a
+`DoNotOutputFrame` packet and a packet with no picture in it answer with a NULL
+image and `FrameDropped`. Decoded frames are converted to the pixel format the
+session asked for (`y420` or `BGRA` from the client). Sessions that require a
+hardware codec are served in software all the same, because every encoder
+session and the preferred decoder entries ask for one;
+`UsingHardwareAccelerated…` reads false, which the client only logs. Every
+encoded sample has an attachments dictionary, with `NotSync` on all but key
+frames. A changed stream needs a new session (`CanAcceptFormatDescription` is true only
+for the same parameter sets). `tests/darwin/video_test.cc` encodes a moving
+picture and decodes it back for both codecs.
+
 ## Limits
 
 - Collections are not thread-safe against concurrent mutation, as on macOS.
