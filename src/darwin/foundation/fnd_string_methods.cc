@@ -3,8 +3,14 @@
 
 // NSString, NSMutableString and the constant-string class.
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <cwctype>
 
 #include "../objc_runtime.h"
@@ -193,6 +199,81 @@ Id string_data(Id self, Sel, std::uint64_t encoding, bool) {
   if (!encode(utf16_of(self), encoding, bytes)) return nullptr;
   return data_from(bytes.data(), bytes.size());
 }
+// NSCocoaErrorDomain write failure codes.
+constexpr std::int64_t kNoSuchFile = 4, kWriteUnknown = 512, kWriteNoPermission = 513, kWriteInvalidName = 514, kWriteBadEncoding = 517,
+                       kWriteUnsupportedScheme = 518, kWriteOutOfSpace = 640, kWriteReadOnlyVolume = 642;
+
+Id write_error(std::int64_t code, const std::string& path, int posix) {
+  Class error_class = objc::class_named("NSError");
+  std::vector<std::pair<Id, Id>> info{{constant_string("NSFilePath"), string_utf8(path)}};
+  std::string text = "The file couldn’t be saved.";
+  if (code == kWriteBadEncoding) text = "The file couldn’t be saved because the specified text encoding isn’t applicable.";
+  if (posix != 0) {
+    Id underlying = msg(as_id(error_class), "errorWithDomain:code:userInfo:", constant_string("NSPOSIXErrorDomain"),
+                        std::int64_t{posix}, dictionary_from({{constant_string("NSLocalizedDescription"), string_utf8(std::strerror(posix))}}));
+    info.emplace_back(constant_string("NSUnderlyingError"), underlying);
+  }
+  info.emplace_back(constant_string("NSLocalizedDescription"), string_utf8(text));
+  return msg(as_id(error_class), "errorWithDomain:code:userInfo:", constant_string("NSCocoaErrorDomain"), code, dictionary_from(info));
+}
+std::int64_t write_code(int posix) {
+  switch (posix) {
+    case ENOENT: case ENOTDIR: return kNoSuchFile;
+    case EACCES: case EPERM: return kWriteNoPermission;
+    case ENOSPC: case EDQUOT: return kWriteOutOfSpace;
+    case EROFS: return kWriteReadOnlyVolume;
+    case ENAMETOOLONG: return kWriteInvalidName;
+    default: return kWriteUnknown;
+  }
+}
+
+bool write_all(int fd, const std::string& bytes) {
+  for (std::size_t done = 0; done < bytes.size();) {
+    const ssize_t n = ::write(fd, bytes.data() + done, bytes.size() - done);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) return false;
+    done += static_cast<std::size_t>(n);
+  }
+  return true;
+}
+
+// Atomically: into a new file beside the target, then renamed over it, so a reader sees the old or the new text.
+bool write_text(Id self, const std::string& path, bool atomically, std::uint64_t encoding, Id* error) {
+  if (error != nullptr) *error = nullptr;
+  std::string bytes;
+  if (!encode(utf16_of(self), encoding, bytes)) {
+    if (error != nullptr) *error = write_error(kWriteBadEncoding, path, 0);
+    return false;
+  }
+  static std::atomic<unsigned> counter{0};
+  const std::string target = atomically ? path + ".nightcap-" + std::to_string(::getpid()) + "-" + std::to_string(counter++) : path;
+  const int fd = ::open(target.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC | (atomically ? O_EXCL : O_TRUNC), 0666);
+  int failure = fd < 0 ? errno : 0;
+  if (fd >= 0) {
+    if (!write_all(fd, bytes)) failure = errno != 0 ? errno : EIO;
+    if (::close(fd) != 0 && failure == 0) failure = errno;
+    if (atomically && failure == 0 && ::rename(target.c_str(), path.c_str()) != 0) failure = errno;
+    if (atomically && failure != 0) ::unlink(target.c_str());
+  }
+  if (failure != 0 && error != nullptr) *error = write_error(write_code(failure), path, failure);
+  return failure == 0;
+}
+bool string_write_file(Id self, Sel, Id path, bool atomically, std::uint64_t encoding, Id* error) {
+  if (path == nullptr) {
+    if (error != nullptr) *error = write_error(kNoSuchFile, "", ENOENT);
+    return false;
+  }
+  return write_text(self, utf8_of(path), atomically, encoding, error);
+}
+bool string_write_url(Id self, Sel, Id url, bool atomically, std::uint64_t encoding, Id* error) {
+  Id path = url != nullptr && msg<bool>(url, "isFileURL") ? msg(url, "path") : nullptr;
+  if (path == nullptr) {
+    if (error != nullptr) *error = write_error(kWriteUnsupportedScheme, url != nullptr ? utf8_of(msg(url, "absoluteString")) : "", 0);
+    return false;
+  }
+  return write_text(self, utf8_of(path), atomically, encoding, error);
+}
+
 Id string_substring_from(Id self, Sel, std::uint64_t index) {
   const std::u16string text = utf16_of(self);
   check_range(text, {index, 0});
@@ -506,6 +587,8 @@ void define_strings() {
       .method("cStringUsingEncoding:", string_cstring)
       .method("getCharacters:range:", string_get_characters)
       .method("dataUsingEncoding:allowLossyConversion:", string_data)
+      .method("writeToFile:atomically:encoding:error:", string_write_file, "c44@0:8@16c24Q28^@36")
+      .method("writeToURL:atomically:encoding:error:", string_write_url, "c44@0:8@16c24Q28^@36")
       .method("substringFromIndex:", string_substring_from)
       .method("substringToIndex:", string_substring_to)
       .method("substringWithRange:", string_substring_range)

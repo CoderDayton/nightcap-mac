@@ -3,8 +3,8 @@
 
 // WebKit for the client's in-app browser. The page is shown by Nightcap's
 // WebKitGTK helper in its own window; the WKWebView in the client's panel is
-// the handle to it. Navigation policy is the helper's (HTTPS on roblox.com),
-// so the client's policy delegate is not asked.
+// the handle to it, with the page's URL and history. Navigation policy is the
+// helper's (HTTPS on roblox.com), so the client's policy delegate is not asked.
 
 #include "webkit.h"
 
@@ -50,6 +50,10 @@ class HelperPage final : public webkit::Page {
   bool evaluate(const std::string& script) override { return process_->EvaluateJavaScript(script); }
   bool set_auth_cookie(const std::string& value) override { return process_->SetRobloxCookie(value); }
   bool clear_auth_cookie() override { return process_->ClearRobloxCookie(); }
+  bool set_cookie(const webkit::Cookie& cookie) override { return process_->SetCookie(convert(cookie)); }
+  bool delete_cookie(const webkit::Cookie& cookie) override { return process_->DeleteCookie(convert(cookie)); }
+  bool go_back() override { return process_->GoBack(); }
+  bool go_forward() override { return process_->GoForward(); }
   std::vector<webkit::Event> drain() override {
     std::vector<runtime::WebViewHelperEvent> raw;
     process_->DrainEvents(&raw);
@@ -63,6 +67,16 @@ class HelperPage final : public webkit::Page {
         case runtime::WebViewHelperEventType::kRobloxCookie:
           events.push_back({webkit::Event::kAuthCookie, std::move(event.payload)});
           break;
+        case runtime::WebViewHelperEventType::kNavigationState: {
+          runtime::WebViewNavigationState state;
+          if (!runtime::DecodeWebViewNavigationState(event.payload, &state)) break;
+          webkit::Navigation navigation;
+          navigation.stage = static_cast<webkit::Navigation::Stage>(state.stage);
+          navigation.can_go_back = state.can_go_back;
+          navigation.can_go_forward = state.can_go_forward;
+          events.push_back({webkit::Event::kNavigation, std::move(state.url), navigation});
+          break;
+        }
         case runtime::WebViewHelperEventType::kExecuteRoblox: break;
       }
     }
@@ -71,6 +85,16 @@ class HelperPage final : public webkit::Page {
   void close() override { process_->RequestClose(); }
 
  private:
+  static runtime::WebViewCookie convert(const webkit::Cookie& cookie) {
+    runtime::WebViewCookie out;
+    out.name = cookie.name;
+    out.value = cookie.value;
+    out.domain = cookie.domain;
+    out.path = cookie.path;
+    out.secure = cookie.secure;
+    return out;
+  }
+
   std::shared_ptr<runtime::WebViewHelperProcess> process_;
 };
 #endif
@@ -102,6 +126,7 @@ struct WebView {
   Id url = nullptr;
   std::unique_ptr<webkit::Page> page;
   bool ready = false, finish_owed = false;
+  bool can_go_back = false, can_go_forward = false;
 };
 
 std::mutex g_lock;
@@ -159,6 +184,20 @@ std::string text_of(Id cookie, const char* key) {
   return value != nullptr ? utf8_of(value) : std::string();
 }
 
+webkit::Cookie cookie_of(Id cookie) {
+  return {text_of(cookie, "name"), text_of(cookie, "value"), text_of(cookie, "domain"), text_of(cookie, "path"),
+          msg<signed char>(cookie, "isSecure") != 0};
+}
+
+// The helper takes only roblox.com cookies; any other stays in this store.
+void send_cookie(webkit::Page& page, Id cookie, bool set) {
+  const webkit::Cookie value = cookie_of(cookie);
+  if (!(set ? page.set_cookie(value) : page.delete_cookie(value))) {
+    std::fprintf(stderr, "[nightcap] web view: cookie %s for %s is not passed to the browser window\n", value.name.c_str(),
+                 value.domain.c_str());
+  }
+}
+
 void cookie_set(Id, Sel, Id cookie, const void* done) {
   if (cookie != nullptr) {
     const std::lock_guard guard(g_lock);
@@ -179,6 +218,9 @@ void cookie_set(Id, Sel, Id cookie, const void* done) {
       }
       std::erase(g_cookies, nullptr);
       g_cookies.push_back(objc::retain(cookie));
+      for (auto& [object, view] : g_views) {
+        if (view->page != nullptr) send_cookie(*view->page, cookie, true);
+      }
     }
   }
   complete_later(done, 0);
@@ -190,6 +232,20 @@ void cookie_delete(Id, Sel, Id cookie, const void* done) {
     g_auth_cookie.clear();
     for (auto& [object, view] : g_views) {
       if (view->page != nullptr) view->page->clear_auth_cookie();
+    }
+  } else if (cookie != nullptr) {
+    const std::lock_guard guard(g_lock);
+    for (Id& held : g_cookies) {
+      if (text_of(held, "name") != text_of(cookie, "name") || text_of(held, "domain") != text_of(cookie, "domain") ||
+          text_of(held, "path") != text_of(cookie, "path")) {
+        continue;
+      }
+      objc::release(held);
+      held = nullptr;
+    }
+    std::erase(g_cookies, nullptr);
+    for (auto& [object, view] : g_views) {
+      if (view->page != nullptr) send_cookie(*view->page, cookie, false);
     }
   }
   complete_later(done, 0);
@@ -299,9 +355,60 @@ void configuration_set_application_name(Id self, Sel, Id name) {
 
 // ---- WKWebView.
 
+// Sets a property the client may observe, telling its key-value observers.
+template <typename T>
+void announce(Id self, const char* key, T& field, T value) {
+  if (field == value) return;
+  Id name = constant_string(key);
+  msg<void>(self, "willChangeValueForKey:", name);
+  field = value;
+  msg<void>(self, "didChangeValueForKey:", name);
+}
+
+void set_url(Id self, WebView* view, const std::string& text) {
+  Id url = msg(as_id(objc::class_named("NSURL")), "URLWithString:", string_utf8(text));
+  if (url == nullptr || (view->url != nullptr && msg<signed char>(view->url, "isEqual:", url) != 0)) return;
+  Id name = constant_string("URL");
+  msg<void>(self, "willChangeValueForKey:", name);
+  if (view->url != nullptr) objc::release(view->url);
+  view->url = objc::retain(url);
+  msg<void>(self, "didChangeValueForKey:", name);
+}
+
+void navigated(Id self, WebView* view, const webkit::Event& event) {
+  announce(self, "canGoBack", view->can_go_back, event.navigation.can_go_back);
+  announce(self, "canGoForward", view->can_go_forward, event.navigation.can_go_forward);
+  if (!event.payload.empty()) set_url(self, view, event.payload);
+  if (event.navigation.stage == webkit::Navigation::kFinished) {
+    // Sent once the browser window is up: the client takes its spinner down and refreshes its back button there.
+    view->finish_owed = true;
+    return;
+  }
+  Id delegate = objc::weak_load_retained(&view->navigation_delegate);
+  switch (event.navigation.stage) {
+    case webkit::Navigation::kCommitted:
+      if (responds(delegate, "webView:didCommitNavigation:")) msg<void>(delegate, "webView:didCommitNavigation:", self, Id{nullptr});
+      break;
+    case webkit::Navigation::kFailed:
+      if (responds(delegate, "webView:didFailNavigation:withError:")) {
+        msg<void>(delegate, "webView:didFailNavigation:withError:", self, Id{nullptr}, error_of("the page could not be loaded"));
+      }
+      break;
+    case webkit::Navigation::kFailedProvisional:
+      if (responds(delegate, "webView:didFailProvisionalNavigation:withError:")) {
+        msg<void>(delegate, "webView:didFailProvisionalNavigation:withError:", self, Id{nullptr},
+                  error_of("the page could not be loaded"));
+      }
+      break;
+    case webkit::Navigation::kFinished: break;
+  }
+  if (delegate != nullptr) objc::release(delegate);
+}
+
 void deliver(Id self, WebView* view, const webkit::Event& event) {
   switch (event.kind) {
     case webkit::Event::kReady: view->ready = true; break;
+    case webkit::Event::kNavigation: navigated(self, view, event); break;
     case webkit::Event::kAuthCookie: {
       const std::lock_guard guard(g_lock);
       g_auth_cookie = event.payload;
@@ -320,7 +427,6 @@ void deliver(Id self, WebView* view, const webkit::Event& event) {
       break;
     }
   }
-  (void)self;
 }
 
 void pump_view(Id self) {
@@ -338,6 +444,8 @@ void pump_view(Id self) {
       // The user closed the browser window: press the panel's close button, which is the client's own way out.
       view->page.reset();
       view->ready = view->finish_owed = false;
+      announce(self, "canGoBack", view->can_go_back, false);
+      announce(self, "canGoForward", view->can_go_forward, false);
       if (responds(delegate, "closeButtonAction:")) msg<void>(delegate, "closeButtonAction:", self);
       else if (responds(delegate, "webViewWebContentProcessDidTerminate:")) msg<void>(delegate, "webViewWebContentProcessDidTerminate:", self);
     } else if (view->ready && view->finish_owed) {
@@ -408,27 +516,28 @@ Id web_load(Id self, Sel, Id request) {
   view->url = url;
   if (view->page != nullptr && view->page->running()) {
     if (!view->page->load(text)) fail_load(self, view, "the browser window refused " + text);
-    else view->finish_owed = true;
     return nullptr;
   }
   std::string error;
   webkit::Opener opener;
   std::string auth;
+  std::vector<Id> cookies;
   {
     const std::lock_guard guard(g_lock);
     opener = g_opener;
     auth = g_auth_cookie;
+    for (Id cookie : g_cookies) cookies.push_back(objc::retain(cookie));
   }
   view->page = opener ? opener(text, &error) : nullptr;
-  view->ready = false;
-  if (view->page == nullptr) {
-    fail_load(self, view, error.empty() ? "no browser window could be opened" : error);
-    return nullptr;
+  view->ready = view->finish_owed = false;
+  if (view->page != nullptr) {
+    // The helper holds its first load until it has these cookies and is told which sign-in to use.
+    for (Id cookie : cookies) send_cookie(*view->page, cookie, true);
+    view->page->set_auth_cookie(auth);
+    start_pump_thread();
   }
-  // The helper holds its first load until it is told which sign-in to use.
-  view->page->set_auth_cookie(auth);
-  view->finish_owed = true;
-  start_pump_thread();
+  for (Id cookie : cookies) objc::release(cookie);
+  if (view->page == nullptr) fail_load(self, view, error.empty() ? "no browser window could be opened" : error);
   return nullptr;
 }
 
@@ -439,9 +548,25 @@ void web_evaluate(Id self, Sel, Id script, const void* done) {
   complete_later(done, 2, sent ? nullptr : error_of("the script could not be sent to the page"));
 }
 
-// History is the browser window's own; this view has none to walk.
-signed char web_can_go(Id, Sel) { return 0; }
-Id web_go(Id, Sel) { return nullptr; }
+// History is the browser window's; these follow what it last reported.
+signed char web_can_go_back(Id self, Sel) {
+  const WebView* view = view_of(self);
+  return view != nullptr && view->can_go_back;
+}
+signed char web_can_go_forward(Id self, Sel) {
+  const WebView* view = view_of(self);
+  return view != nullptr && view->can_go_forward;
+}
+Id web_go_back(Id self, Sel) {
+  WebView* view = view_of(self);
+  if (view != nullptr && view->page != nullptr && view->can_go_back) view->page->go_back();
+  return nullptr;
+}
+Id web_go_forward(Id self, Sel) {
+  WebView* view = view_of(self);
+  if (view != nullptr && view->page != nullptr && view->can_go_forward) view->page->go_forward();
+  return nullptr;
+}
 
 // The engine's user agent is only known inside the helper, so the client keeps its own default.
 Id web_value_for_key(Id self, Sel, Id key) {
@@ -526,10 +651,10 @@ void define_webkit() {
                    .method("setUIDelegate:", web_set_ui_delegate)
                    .method("loadRequest:", web_load)
                    .method("evaluateJavaScript:completionHandler:", web_evaluate)
-                   .method("canGoBack", web_can_go)
-                   .method("canGoForward", web_can_go)
-                   .method("goBack", web_go)
-                   .method("goForward", web_go)
+                   .method("canGoBack", web_can_go_back)
+                   .method("canGoForward", web_can_go_forward)
+                   .method("goBack", web_go_back)
+                   .method("goForward", web_go_forward)
                    .method("URL", web_url)
                    .method("valueForKey:", web_value_for_key)
                    .finish();

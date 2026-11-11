@@ -43,7 +43,25 @@ enum class WebViewHelperControlOperation : unsigned char {
   kSetRobloxCookie = 8,
   kClearRobloxCookie = 9,
   kRetainPersistentRobloxCookie = 10,
+  kGoBack = 11,
+  kGoForward = 12,
+  kSetCookie = 13,
+  kDeleteCookie = 14,
 };
+
+// A cookie other than .ROBLOSECURITY, for a roblox.com domain. max_age -1 is a
+// session cookie.
+struct WebViewCookie {
+  std::string name;
+  std::string value;
+  std::string domain;
+  std::string path = "/";
+  bool secure = false;
+  long max_age = -1;
+};
+
+bool EncodeWebViewCookie(const WebViewCookie& cookie, std::string* payload);
+bool DecodeWebViewCookie(std::string_view payload, WebViewCookie* cookie);
 
 struct WebViewHelperControlCommand {
   WebViewHelperControlOperation operation =
@@ -57,7 +75,27 @@ enum class WebViewHelperEventType : unsigned char {
   kRobloxWkHybrid = 2,
   kReady = 3,
   kRobloxCookie = 4,
+  kNavigationState = 5,
 };
+
+// Sent when a main-frame load commits, finishes or fails; kFailedProvisional
+// is a failure before the load committed.
+struct WebViewNavigationState {
+  enum class Stage : unsigned char {
+    kCommitted,
+    kFinished,
+    kFailed,
+    kFailedProvisional
+  } stage = Stage::kCommitted;
+  bool can_go_back = false;
+  bool can_go_forward = false;
+  std::string url;
+};
+
+bool EncodeWebViewNavigationState(const WebViewNavigationState& state,
+                                  std::string* payload);
+bool DecodeWebViewNavigationState(std::string_view payload,
+                                  WebViewNavigationState* state);
 
 struct WebViewHelperEvent {
   WebViewHelperEventType type = WebViewHelperEventType::kExecuteRoblox;
@@ -99,6 +137,10 @@ class WebViewHelperProcess final {
   // browser login survives a process restart.
   bool SetRobloxCookie(std::string_view value) const;
   bool ClearRobloxCookie() const;
+  bool GoBack() const;
+  bool GoForward() const;
+  bool SetCookie(const WebViewCookie& cookie) const;
+  bool DeleteCookie(const WebViewCookie& cookie) const;
   bool WaitUntilReady(std::chrono::milliseconds timeout) const;
   bool DrainEvents(std::vector<WebViewHelperEvent>* events) const;
   bool RequestClose() const;

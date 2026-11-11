@@ -37,6 +37,7 @@ add_executable(darwin_test
   darwin/coreaudio_test.cc
   darwin/video_test.cc
   darwin/webkit_test.cc
+  darwin/dates_test.cc
   darwin/gamecontroller_test.cc
   darwin/opengl_test.cc
   darwin/coreservices_test.cc

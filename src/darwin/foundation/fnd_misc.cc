@@ -5,6 +5,10 @@
 
 #include <unistd.h>
 
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <algorithm>
 #include <ctime>
 #include <filesystem>
 #include <mutex>
@@ -47,7 +51,14 @@ Id locale_object_for_key(Id self, Sel, Id key) {
   return nullptr;
 }
 
-// ---- NSTimeZone.
+// ---- NSTimeZone: the local zone (localtime_r, so TZ applies), a tz database zone, or a fixed offset.
+
+struct Zone {
+  std::string name;
+  const std::chrono::time_zone* tz = nullptr;
+  bool fixed = false;
+  std::int64_t offset = 0;
+};
 
 std::string zone_name() {
   if (const char* tz = std::getenv("TZ"); tz != nullptr && *tz != '\0') return tz[0] == ':' ? tz + 1 : tz;
@@ -57,23 +68,96 @@ std::string zone_name() {
   return ec || at == std::string::npos ? "UTC" : target.substr(at + 9);
 }
 
+std::string gmt_abbreviation(std::int64_t offset) {
+  if (offset == 0) return "GMT";
+  const std::int64_t minutes = (offset < 0 ? -offset : offset) / 60;
+  char text[24];
+  if (minutes % 60 == 0) std::snprintf(text, sizeof(text), "GMT%c%lld", offset < 0 ? '-' : '+', static_cast<long long>(minutes / 60));
+  else std::snprintf(text, sizeof(text), "GMT%c%lld:%02lld", offset < 0 ? '-' : '+', static_cast<long long>(minutes / 60), static_cast<long long>(minutes % 60));
+  return text;
+}
+
+struct ZoneInfo {
+  std::int64_t offset;
+  std::string abbreviation;
+};
+ZoneInfo zone_info(const Zone& zone, double unix_seconds) {
+  if (zone.fixed) return {zone.offset, gmt_abbreviation(zone.offset)};
+  const auto seconds = static_cast<std::int64_t>(std::floor(unix_seconds));
+  ZoneInfo info{};
+  if (zone.tz != nullptr) {
+    const std::chrono::sys_info at = zone.tz->get_info(std::chrono::sys_seconds{std::chrono::seconds{seconds}});
+    info = {at.offset.count(), at.abbrev};
+  } else {
+    const auto when = static_cast<std::time_t>(seconds);
+    std::tm local{};
+    localtime_r(&when, &local);
+    info = {local.tm_gmtoff, local.tm_zone != nullptr ? local.tm_zone : ""};
+  }
+  // tzdata writes "+0530" for zones without a name.
+  if (info.abbreviation.empty() || info.abbreviation[0] == '+' || info.abbreviation[0] == '-') info.abbreviation = gmt_abbreviation(info.offset);
+  return info;
+}
+
+const Zone& zone_of(Id self) {
+  static const Zone fallback{"GMT", nullptr, true, 0};
+  const Zone* zone = state<Zone>(self);
+  return zone != nullptr ? *zone : fallback;
+}
+double unix_of(Id date) {
+  return date != nullptr ? msg<double>(date, "timeIntervalSince1970") : std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+Id zone_make(Class cls, Zone zone) {
+  Id self = make_instance(cls);
+  state_slot(self) = new Zone(std::move(zone));
+  return self;
+}
 Id zone_default(Class cls, Sel) {
-  static Id instance = make_instance(cls);
+  static Id instance = zone_make(cls, Zone{zone_name()});
   return instance;
 }
-Id zone_name_get(Id, Sel) { return string_utf8(zone_name()); }
-Id zone_abbreviation(Id, Sel) {
-  std::time_t now = std::time(nullptr);
-  std::tm local{};
-  localtime_r(&now, &local);
-  return string_utf8(local.tm_zone != nullptr ? local.tm_zone : "UTC");
+// locate_zone throws, and this code has no exceptions; the database lists are sorted by name.
+const std::chrono::time_zone* find_zone(std::string_view name) {
+  const std::chrono::tzdb& db = std::chrono::get_tzdb();
+  std::string_view target = name;
+  const auto link = std::ranges::lower_bound(db.links, name, {}, &std::chrono::time_zone_link::name);
+  if (link != db.links.end() && link->name() == name) target = link->target();
+  const auto zone = std::ranges::lower_bound(db.zones, target, {}, &std::chrono::time_zone::name);
+  return zone != db.zones.end() && zone->name() == target ? &*zone : nullptr;
 }
-std::int64_t zone_offset(Id, Sel) {
-  std::time_t now = std::time(nullptr);
-  std::tm local{};
-  localtime_r(&now, &local);
-  return local.tm_gmtoff;
+Id zone_with_name(Class cls, Sel, Id name) {
+  if (name == nullptr) return nullptr;
+  const std::string text = utf8_of(name);
+  const std::chrono::time_zone* tz = find_zone(text);
+  return tz != nullptr ? keep(zone_make(cls, Zone{text, tz})) : nullptr;
 }
+Id zone_with_offset(Class cls, Sel, std::int64_t seconds) {
+  if (seconds < -18 * 3600 || seconds > 18 * 3600) return nullptr;
+  const std::int64_t minutes = (seconds < 0 ? -seconds : seconds) / 60;
+  char name[16];
+  std::snprintf(name, sizeof(name), "GMT%c%02lld%02lld", seconds < 0 ? '-' : '+', static_cast<long long>(minutes / 60),
+                static_cast<long long>(minutes % 60));
+  return keep(zone_make(cls, Zone{seconds == 0 ? "GMT" : name, nullptr, true, seconds}));
+}
+void zone_dealloc(Id self, Sel) {
+  delete state<Zone>(self);
+  state_slot(self) = nullptr;
+  objc::instance_dispose(self);
+}
+Id zone_name_get(Id self, Sel) { return string_utf8(zone_of(self).name); }
+Id zone_abbreviation_for(Id self, Sel, Id date) { return string_utf8(zone_info(zone_of(self), unix_of(date)).abbreviation); }
+Id zone_abbreviation(Id self, Sel) { return zone_abbreviation_for(self, nullptr, nullptr); }
+std::int64_t zone_offset_for(Id self, Sel, Id date) { return zone_info(zone_of(self), unix_of(date)).offset; }
+std::int64_t zone_offset(Id self, Sel) { return zone_offset_for(self, nullptr, nullptr); }
+bool zone_equal(Id self, Sel, Id other) {
+  if (other == self) return true;
+  if (other == nullptr || objc::class_of(other) != objc::class_of(self)) return false;
+  const Zone &a = zone_of(self), &b = zone_of(other);
+  return a.name == b.name && a.fixed == b.fixed && a.offset == b.offset;
+}
+std::uint64_t zone_hash(Id self, Sel) { return std::hash<std::string>{}(zone_of(self).name); }
+Id zone_copy(Id self, Sel, void*) { return objc::retain(self); }
 
 // ---- NSUserDefaults: one in-memory store, shared with CFPreferences.
 
@@ -202,13 +286,23 @@ void define_misc() {
       .method("objectForKey:", locale_object_for_key)
       .finish();
   Builder("NSTimeZone", root)
+      .ivar("_impl")
       .cmethod("defaultTimeZone", zone_default)
       .cmethod("systemTimeZone", zone_default)
       .cmethod("localTimeZone", zone_default)
+      .cmethod("timeZoneWithName:", zone_with_name)
+      .cmethod("timeZoneForSecondsFromGMT:", zone_with_offset)
       .method("name", zone_name_get)
       .method("abbreviation", zone_abbreviation)
+      .method("abbreviationForDate:", zone_abbreviation_for)
       .method("secondsFromGMT", zone_offset)
+      .method("secondsFromGMTForDate:", zone_offset_for)
       .method("description", zone_name_get)
+      .method("isEqual:", zone_equal)
+      .method("isEqualToTimeZone:", zone_equal)
+      .method("hash", zone_hash)
+      .method("copyWithZone:", zone_copy)
+      .method("dealloc", zone_dealloc)
       .finish();
   Builder("NSUserDefaults", root)
       .cmethod("standardUserDefaults", defaults_shared)

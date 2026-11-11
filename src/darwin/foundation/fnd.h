@@ -200,6 +200,7 @@ void define_system();
 void define_extra();
 void define_bundle();
 void define_misc();
+void define_date_formatter();
 void define_runloop();
 void define_kvo();
 void define_webkit();

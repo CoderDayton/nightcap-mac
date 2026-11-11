@@ -10,9 +10,21 @@
 
 namespace nightcap::darwin::webkit {
 
+struct Navigation {
+  enum Stage { kCommitted, kFinished, kFailed, kFailedProvisional } stage = kCommitted;
+  bool can_go_back = false, can_go_forward = false;
+};
+
 struct Event {
-  enum Kind { kReady, kScriptMessage, kAuthCookie } kind;
-  std::string payload;
+  enum Kind { kReady, kScriptMessage, kAuthCookie, kNavigation } kind;
+  std::string payload;  // the page's URL for kNavigation
+  Navigation navigation{};
+};
+
+// A roblox.com cookie other than the sign-in one.
+struct Cookie {
+  std::string name, value, domain, path;
+  bool secure = false;
 };
 
 class Page {
@@ -24,6 +36,10 @@ class Page {
   // An empty value keeps the sign-in the browser already holds.
   virtual bool set_auth_cookie(const std::string& value) = 0;
   virtual bool clear_auth_cookie() = 0;
+  virtual bool set_cookie(const Cookie& cookie) = 0;
+  virtual bool delete_cookie(const Cookie& cookie) = 0;
+  virtual bool go_back() = 0;
+  virtual bool go_forward() = 0;
   virtual std::vector<Event> drain() = 0;
   virtual void close() = 0;
 };

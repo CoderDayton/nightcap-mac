@@ -94,6 +94,7 @@ void define_all() {
   define_tasks();
   define_bundle();
   define_misc();
+  define_date_formatter();
   define_runloop();
   define_kvo();
   define_gamecontroller();
@@ -101,11 +102,15 @@ void define_all() {
   define_capture();
   ak::define_all();
   define_webkit();
-  for (const char* name :
-       {"NSLocalizedDescriptionKey", "NSUnderlyingErrorKey", "NSArgumentDomain", "NSHTTPCookieDomain", "NSHTTPCookieExpires",
-        "NSHTTPCookieName", "NSHTTPCookiePath", "NSHTTPCookieSecure", "NSHTTPCookieValue", "NSHTTPCookieVersion",
-        "NSProcessInfoPowerStateDidChangeNotification", "NSProcessInfoThermalStateDidChangeNotification", "NSInvalidArgumentException",
-        "NSRangeException", "NSGenericException", "NSInternalInconsistencyException"}) {
+  // Apple's values: the error and cookie keys differ from their symbol names.
+  const std::pair<const char*, const char*> keyed[] = {
+      {"NSLocalizedDescriptionKey", "NSLocalizedDescription"}, {"NSUnderlyingErrorKey", "NSUnderlyingError"},
+      {"NSHTTPCookieDomain", "Domain"}, {"NSHTTPCookieExpires", "Expires"}, {"NSHTTPCookieName", "Name"},
+      {"NSHTTPCookiePath", "Path"}, {"NSHTTPCookieSecure", "Secure"}, {"NSHTTPCookieValue", "Value"},
+      {"NSHTTPCookieVersion", "Version"}};
+  for (const auto& [name, value] : keyed) constants()[std::string("_") + name] = constant_string(value);
+  for (const char* name : {"NSArgumentDomain", "NSProcessInfoPowerStateDidChangeNotification", "NSProcessInfoThermalStateDidChangeNotification",
+                           "NSInvalidArgumentException", "NSRangeException", "NSGenericException", "NSInternalInconsistencyException"}) {
     constants()[std::string("_") + name] = constant_string(name);
   }
 }
@@ -148,7 +153,7 @@ loader::HostLibrary make_foundation() {
        {"NSError", "NSCharacterSet", "NSJSONSerialization", "NSAssertionHandler", "NSLayoutConstraint", "NSURLRequest",
         "NSMutableURLRequest", "NSHTTPURLResponse", "NSURLSession", "NSURLSessionDataTask", "NSURLConnection", "NSHTTPCookie",
         "NSHTTPCookieStorage", "NSOperationQueue", "NSFileHandle", "NSTask", "NSPredicate", "NSDistributedNotificationCenter",
-        "NSKeyedArchiver", "NSKeyedUnarchiver", "NSAppleEventManager", "NSBackgroundActivityScheduler"}) {
+        "NSKeyedArchiver", "NSKeyedUnarchiver", "NSAppleEventManager", "NSBackgroundActivityScheduler", "NSDateFormatter"}) {
     objc::Class cls = objc::class_named(name);
     define(library, std::string("_OBJC_CLASS_$_") + name, cls);
     define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);

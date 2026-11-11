@@ -279,6 +279,53 @@ bool ContainsControlBytes(std::string_view value) {
   });
 }
 
+constexpr std::size_t kMaximumCookieNameBytes = 256;
+constexpr std::size_t kMaximumCookiePathBytes = 1024;
+constexpr long kMaximumCookieAgeSeconds = 400L * 24 * 60 * 60;
+
+// RFC 6265 token and cookie-octet characters.
+bool IsCookieNameByte(unsigned char byte) {
+  return byte > 0x20 && byte < 0x7f &&
+         std::string_view("()<>@,;:\\\"/[]?={}").find(static_cast<char>(byte)) ==
+             std::string_view::npos;
+}
+
+bool IsCookieValueByte(unsigned char byte) {
+  return byte == 0x21 || (byte >= 0x23 && byte <= 0x2b) ||
+         (byte >= 0x2d && byte <= 0x3a) || (byte >= 0x3c && byte <= 0x5b) ||
+         (byte >= 0x5d && byte <= 0x7e);
+}
+
+bool IsValidCookie(const WebViewCookie& cookie) {
+  std::string lowered_name(cookie.name);
+  std::transform(lowered_name.begin(), lowered_name.end(), lowered_name.begin(),
+                 [](unsigned char character) {
+                   return static_cast<char>(std::tolower(character));
+                 });
+  const std::string_view domain =
+      std::string_view(cookie.domain).substr(cookie.domain.starts_with('.'));
+  return !cookie.name.empty() &&
+         cookie.name.size() <= kMaximumCookieNameBytes &&
+         lowered_name != ".roblosecurity" &&
+         std::all_of(cookie.name.begin(), cookie.name.end(),
+                     [](unsigned char byte) { return IsCookieNameByte(byte); }) &&
+         cookie.value.size() <= kMaximumWebViewCookieBytes &&
+         std::all_of(cookie.value.begin(), cookie.value.end(),
+                     [](unsigned char byte) { return IsCookieValueByte(byte); }) &&
+         std::all_of(domain.begin(), domain.end(),
+                     [](unsigned char byte) {
+                       return (byte >= 'a' && byte <= 'z') ||
+                              (byte >= '0' && byte <= '9') || byte == '-' ||
+                              byte == '.';
+                     }) &&
+         IsRobloxHost(domain) && cookie.path.starts_with('/') &&
+         cookie.path.size() <= kMaximumCookiePathBytes &&
+         !ContainsControlBytes(cookie.path) &&
+         cookie.path.find(';') == std::string::npos &&
+         cookie.path.find('\t') == std::string::npos &&
+         cookie.max_age >= -1 && cookie.max_age <= kMaximumCookieAgeSeconds;
+}
+
 int HexDigitValue(char character) {
   if (character >= '0' && character <= '9') {
     return character - '0';
@@ -720,6 +767,20 @@ bool DecodeWebViewHelperControlPacket(std::string_view packet,
         return fail("webview control close payload must be empty");
       }
       break;
+    case WebViewHelperControlOperation::kGoBack:
+    case WebViewHelperControlOperation::kGoForward:
+      if (!payload.empty()) {
+        return fail("webview history control payload must be empty");
+      }
+      break;
+    case WebViewHelperControlOperation::kSetCookie:
+    case WebViewHelperControlOperation::kDeleteCookie: {
+      WebViewCookie cookie;
+      if (!DecodeWebViewCookie(payload, &cookie)) {
+        return fail("webview cookie is malformed or not for roblox.com");
+      }
+      break;
+    }
     default:
       return fail("webview control operation is unsupported");
   }
@@ -740,7 +801,8 @@ bool EncodeWebViewHelperEventPacket(WebViewHelperEventType type,
                                : kMaximumWebViewHybridEventBytes) ||
       payload.find('\0') != std::string_view::npos ||
       (type != WebViewHelperEventType::kExecuteRoblox &&
-       type != WebViewHelperEventType::kRobloxWkHybrid && !ready && !cookie)) {
+       type != WebViewHelperEventType::kRobloxWkHybrid &&
+       type != WebViewHelperEventType::kNavigationState && !ready && !cookie)) {
     return false;
   }
   packet->assign(kControlHeaderBytes, '\0');
@@ -797,8 +859,14 @@ bool DecodeWebViewHelperEventPacket(std::string_view packet,
   if (type != WebViewHelperEventType::kExecuteRoblox &&
       type != WebViewHelperEventType::kRobloxWkHybrid &&
       type != WebViewHelperEventType::kReady &&
-      type != WebViewHelperEventType::kRobloxCookie) {
+      type != WebViewHelperEventType::kRobloxCookie &&
+      type != WebViewHelperEventType::kNavigationState) {
     return fail("webview event type is unsupported");
+  }
+  WebViewNavigationState navigation;
+  if (type == WebViewHelperEventType::kNavigationState &&
+      !DecodeWebViewNavigationState(payload, &navigation)) {
+    return fail("webview navigation state is malformed");
   }
   if (payload.empty() != (type == WebViewHelperEventType::kReady) ||
       (type == WebViewHelperEventType::kRobloxCookie &&
@@ -807,6 +875,100 @@ bool DecodeWebViewHelperEventPacket(std::string_view packet,
   }
   event->type = type;
   event->payload.assign(payload);
+  return true;
+}
+
+bool EncodeWebViewCookie(const WebViewCookie& cookie, std::string* payload) {
+  if (payload == nullptr) {
+    return false;
+  }
+  payload->clear();
+  WebViewCookie normalized = cookie;
+  std::transform(normalized.domain.begin(), normalized.domain.end(),
+                 normalized.domain.begin(), [](unsigned char character) {
+                   return static_cast<char>(std::tolower(character));
+                 });
+  if (!IsValidCookie(normalized)) {
+    return false;
+  }
+  *payload = normalized.name + '\t' + normalized.value + '\t' +
+             normalized.domain + '\t' + normalized.path + '\t' +
+             (normalized.secure ? '1' : '0') + '\t' +
+             std::to_string(normalized.max_age);
+  return true;
+}
+
+bool DecodeWebViewCookie(std::string_view payload, WebViewCookie* cookie) {
+  if (cookie == nullptr) {
+    return false;
+  }
+  std::vector<std::string_view> fields;
+  for (std::size_t start = 0;;) {
+    const std::size_t tab = payload.find('\t', start);
+    fields.push_back(payload.substr(start, tab - start));
+    if (tab == std::string_view::npos) {
+      break;
+    }
+    start = tab + 1;
+  }
+  if (fields.size() != 6 || (fields[4] != "0" && fields[4] != "1")) {
+    return false;
+  }
+  WebViewCookie decoded;
+  decoded.name.assign(fields[0]);
+  decoded.value.assign(fields[1]);
+  decoded.domain.assign(fields[2]);
+  decoded.path.assign(fields[3]);
+  decoded.secure = fields[4] == "1";
+  const char* end = fields[5].data() + fields[5].size();
+  const auto parsed =
+      std::from_chars(fields[5].data(), end, decoded.max_age);
+  if (fields[5].empty() || parsed.ec != std::errc() || parsed.ptr != end ||
+      !IsValidCookie(decoded)) {
+    return false;
+  }
+  *cookie = std::move(decoded);
+  return true;
+}
+
+bool EncodeWebViewNavigationState(const WebViewNavigationState& state,
+                                  std::string* payload) {
+  if (payload == nullptr) {
+    return false;
+  }
+  payload->clear();
+  if (state.url.size() > kMaximumWebViewUrlBytes ||
+      ContainsControlBytes(state.url)) {
+    return false;
+  }
+  constexpr std::string_view kStages = "cfxp";
+  payload->push_back(kStages[static_cast<std::size_t>(state.stage)]);
+  payload->push_back(state.can_go_back ? '1' : '0');
+  payload->push_back(state.can_go_forward ? '1' : '0');
+  payload->append(state.url);
+  return true;
+}
+
+bool DecodeWebViewNavigationState(std::string_view payload,
+                                  WebViewNavigationState* state) {
+  if (state == nullptr || payload.size() < 3 ||
+      payload.size() > 3 + kMaximumWebViewUrlBytes ||
+      (payload[1] != '0' && payload[1] != '1') ||
+      (payload[2] != '0' && payload[2] != '1') ||
+      ContainsControlBytes(payload.substr(3))) {
+    return false;
+  }
+  using Stage = WebViewNavigationState::Stage;
+  switch (payload[0]) {
+    case 'c': state->stage = Stage::kCommitted; break;
+    case 'f': state->stage = Stage::kFinished; break;
+    case 'x': state->stage = Stage::kFailed; break;
+    case 'p': state->stage = Stage::kFailedProvisional; break;
+    default: return false;
+  }
+  state->can_go_back = payload[1] == '1';
+  state->can_go_forward = payload[2] == '1';
+  state->url.assign(payload.substr(3));
   return true;
 }
 
@@ -873,6 +1035,29 @@ bool WebViewHelperProcess::SetRobloxCookie(std::string_view value) const {
 bool WebViewHelperProcess::ClearRobloxCookie() const {
   return SendControlCommand(
       state_, WebViewHelperControlOperation::kClearRobloxCookie, {});
+}
+
+bool WebViewHelperProcess::GoBack() const {
+  return SendControlCommand(state_, WebViewHelperControlOperation::kGoBack, {});
+}
+
+bool WebViewHelperProcess::GoForward() const {
+  return SendControlCommand(state_, WebViewHelperControlOperation::kGoForward,
+                            {});
+}
+
+bool WebViewHelperProcess::SetCookie(const WebViewCookie& cookie) const {
+  std::string payload;
+  return EncodeWebViewCookie(cookie, &payload) &&
+         SendControlCommand(state_, WebViewHelperControlOperation::kSetCookie,
+                            payload);
+}
+
+bool WebViewHelperProcess::DeleteCookie(const WebViewCookie& cookie) const {
+  std::string payload;
+  return EncodeWebViewCookie(cookie, &payload) &&
+         SendControlCommand(
+             state_, WebViewHelperControlOperation::kDeleteCookie, payload);
 }
 
 bool WebViewHelperProcess::WaitUntilReady(

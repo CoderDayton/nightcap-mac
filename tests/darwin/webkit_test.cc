@@ -24,7 +24,7 @@ using objc::Sel;
 
 // What the browser window was told, and what it has to report.
 struct Browser {
-  std::vector<std::string> loads, scripts, cookies;
+  std::vector<std::string> loads, scripts, cookies, page_cookies, history, order;
   std::vector<webkit::Event> events;
   bool running = true, refuse = false;
   int opened = 0;
@@ -36,8 +36,20 @@ class FakePage final : public webkit::Page {
   bool running() override { return browser_->running; }
   bool load(const std::string& url) override { return browser_->loads.push_back(url), true; }
   bool evaluate(const std::string& script) override { return browser_->scripts.push_back(script), true; }
-  bool set_auth_cookie(const std::string& value) override { return browser_->cookies.push_back(value), true; }
+  bool set_auth_cookie(const std::string& value) override {
+    browser_->order.push_back("auth");
+    return browser_->cookies.push_back(value), true;
+  }
   bool clear_auth_cookie() override { return browser_->cookies.push_back("<cleared>"), true; }
+  bool set_cookie(const webkit::Cookie& c) override {
+    browser_->order.push_back("cookie");
+    return browser_->page_cookies.push_back("+" + c.name + "=" + c.value + "@" + c.domain + c.path), true;
+  }
+  bool delete_cookie(const webkit::Cookie& c) override {
+    return browser_->page_cookies.push_back("-" + c.name + "@" + c.domain + c.path), true;
+  }
+  bool go_back() override { return browser_->history.push_back("back"), true; }
+  bool go_forward() override { return browser_->history.push_back("forward"), true; }
   std::vector<webkit::Event> drain() override { return std::exchange(browser_->events, {}); }
   void close() override { browser_->running = false; }
 
@@ -46,12 +58,19 @@ class FakePage final : public webkit::Page {
 };
 
 struct Seen {
-  int finished = 0, failed = 0, closed = 0, cookies = -1;
+  int finished = 0, committed = 0, failed = 0, failed_committed = 0, closed = 0, cookies = -1, observed = 0;
+  bool back_at_finish = false;
   std::string command, cookie_value;
 } g_seen;
 
-void on_finish(Id, Sel, Id, Id) { g_seen.finished++; }
+void on_finish(Id, Sel, Id view, Id) {
+  g_seen.finished++;
+  g_seen.back_at_finish = msg<signed char>(view, "canGoBack") != 0;
+}
+void on_commit(Id, Sel, Id, Id) { g_seen.committed++; }
 void on_fail(Id, Sel, Id, Id, Id error) { g_seen.failed += error != nullptr; }
+void on_fail_committed(Id, Sel, Id, Id, Id error) { g_seen.failed_committed += error != nullptr; }
+void on_observe(Id, Sel, Id key, Id, Id, void*) { g_seen.observed += fnd::utf8_of(key) == "canGoBack"; }
 void on_close(Id, Sel, Id) { g_seen.closed++; }
 void on_message(Id, Sel, Id, Id message) {
   Id command = msg(msg(message, "body"), "objectForKey:", fnd::string_utf8("command"));
@@ -79,7 +98,10 @@ class DarwinWebKit : public ::testing::Test {
     ensure_foundation_defined();
     static const objc::Class delegate = fnd::Builder("NightcapTestWebDelegate", &objc::g_nsobject_class)
                                             .method("webView:didFinishNavigation:", on_finish)
+                                            .method("webView:didCommitNavigation:", on_commit)
                                             .method("webView:didFailProvisionalNavigation:withError:", on_fail)
+                                            .method("webView:didFailNavigation:withError:", on_fail_committed)
+                                            .method("observeValueForKeyPath:ofObject:change:context:", on_observe)
                                             .method("closeButtonAction:", on_close)
                                             .method("userContentController:didReceiveScriptMessage:", on_message)
                                             .finish();
@@ -147,6 +169,7 @@ TEST_F(DarwinWebKit, APageOpensWithTheSignInAndReportsBack) {
   };
   msg<void>(store, "setCookie:completionHandler:", cookie(".ROBLOSECURITY", "first"), static_cast<const void*>(nullptr));
   msg<void>(store, "setCookie:completionHandler:", cookie("RBXThemeOverride", "dark"), static_cast<const void*>(nullptr));
+  msg<void>(store, "setCookie:completionHandler:", cookie("RBXThemeOverride", "light"), static_cast<const void*>(nullptr));
 
   Id delegate = make("NightcapTestWebDelegate");
   msg<void>(msg(configuration, "userContentController"), "addScriptMessageHandler:name:", delegate, fnd::string_utf8("RobloxWKHybrid"));
@@ -161,14 +184,27 @@ TEST_F(DarwinWebKit, APageOpensWithTheSignInAndReportsBack) {
   EXPECT_EQ(browser_->loads.back(), "https://www.roblox.com/upgrades/robux");
   ASSERT_EQ(browser_->cookies.size(), 1u);
   EXPECT_EQ(browser_->cookies.back(), "first");
+  // The page's cookies go first: the helper starts loading once it hears the sign-in.
+  EXPECT_EQ(browser_->page_cookies, std::vector<std::string>{"+RBXThemeOverride=light@.roblox.com/"});
+  EXPECT_EQ(browser_->order, (std::vector<std::string>{"cookie", "auth"}));
   EXPECT_EQ(fnd::utf8_of(msg(msg(view, "URL"), "absoluteString")), "https://www.roblox.com/upgrades/robux");
 
+  using Stage = webkit::Navigation::Stage;
+  const auto navigation = [](Stage stage, const char* url, bool back, bool forward = false) {
+    return webkit::Event{webkit::Event::kNavigation, url, {stage, back, forward}};
+  };
+  browser_->events = {navigation(Stage::kCommitted, "https://www.roblox.com/upgrades/robux", false),
+                      navigation(Stage::kFinished, "https://www.roblox.com/upgrades/robux", false)};
   webkit::pump();
+  EXPECT_EQ(g_seen.committed, 1);
   EXPECT_EQ(g_seen.finished, 0) << "the window is not up yet";
   browser_->events = {{webkit::Event::kReady, {}}, {webkit::Event::kScriptMessage, R"({"moduleID":"Navigation"})"}, {webkit::Event::kAuthCookie, "second"}};
   webkit::pump();
   EXPECT_EQ(g_seen.finished, 1);
+  EXPECT_FALSE(g_seen.back_at_finish);
   EXPECT_EQ(g_seen.command, R"({"moduleID":"Navigation"})");
+  msg<void>(view, "goBack");
+  EXPECT_TRUE(browser_->history.empty()) << "nothing to go back to";
 
   // A sign-in made in the browser comes back through the cookie store, beside the cookies the client put there.
   Block handler;
@@ -184,17 +220,46 @@ TEST_F(DarwinWebKit, APageOpensWithTheSignInAndReportsBack) {
   EXPECT_EQ(browser_->opened, 1) << "the same window loads the next page";
   EXPECT_EQ(browser_->loads.back(), "https://www.roblox.com/home");
   webkit::pump();
+  EXPECT_EQ(g_seen.finished, 1) << "finishes when the page says so";
+
+  // A link followed in the page: the client's back button shows, and walks the page's history.
+  msg<void>(view, "addObserver:forKeyPath:options:context:", delegate, fnd::string_utf8("canGoBack"), std::uint64_t{1},
+            static_cast<void*>(nullptr));
+  browser_->events = {navigation(Stage::kFinished, "https://www.roblox.com/my/account", true)};
+  webkit::pump();
   EXPECT_EQ(g_seen.finished, 2);
+  EXPECT_TRUE(g_seen.back_at_finish);
+  EXPECT_EQ(g_seen.observed, 1);
+  EXPECT_EQ(fnd::utf8_of(msg(msg(view, "URL"), "absoluteString")), "https://www.roblox.com/my/account");
+  EXPECT_EQ(msg<signed char>(view, "canGoForward"), 0);
+  msg<void>(view, "goForward");
+  msg<void>(view, "goBack");
+  EXPECT_EQ(browser_->history, std::vector<std::string>{"back"});
+  msg<void>(view, "removeObserver:forKeyPath:", delegate, fnd::string_utf8("canGoBack"));
+
+  browser_->events = {navigation(Stage::kFailed, "https://www.roblox.com/home", true),
+                      navigation(Stage::kFailedProvisional, "https://www.roblox.com/home", true)};
+  webkit::pump();
+  EXPECT_EQ(g_seen.failed_committed, 1);
+  EXPECT_EQ(g_seen.failed, 1);
+  EXPECT_EQ(g_seen.finished, 2);
+
+  // The client changes its theme while the page is open.
+  msg<void>(store, "setCookie:completionHandler:", cookie("RBXThemeOverride", "dark"), static_cast<const void*>(nullptr));
+  msg<void>(store, "deleteCookie:completionHandler:", cookie("RBXThemeOverride", "dark"), static_cast<const void*>(nullptr));
+  EXPECT_EQ(browser_->page_cookies, (std::vector<std::string>{"+RBXThemeOverride=light@.roblox.com/",
+                                                              "+RBXThemeOverride=dark@.roblox.com/", "-RBXThemeOverride@.roblox.com/"}));
 
   // Closing the browser window presses the client's close button once.
   browser_->running = false;
   webkit::pump();
   webkit::pump();
   EXPECT_EQ(g_seen.closed, 1);
+  EXPECT_EQ(msg<signed char>(view, "canGoBack"), 0) << "the history closed with the window";
 
   browser_->refuse = true;
   msg(view, "loadRequest:", request("https://www.roblox.com/home"));
-  EXPECT_EQ(g_seen.failed, 1);
+  EXPECT_EQ(g_seen.failed, 2);
 
   msg<void>(msg(configuration, "userContentController"), "removeScriptMessageHandlerForName:", fnd::string_utf8("RobloxWKHybrid"));
   objc::release(view);

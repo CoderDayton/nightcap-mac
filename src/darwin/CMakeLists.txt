@@ -50,6 +50,7 @@ add_library(nightcap_darwin STATIC
   foundation/fnd_files.cc
   foundation/fnd_tasks.cc
   foundation/fnd_misc.cc
+  foundation/fnd_date_formatter.cc
   foundation/fnd_kvo.cc
   foundation/fnd_gamecontroller.cc
   foundation/fnd_coreml.cc
@@ -177,7 +178,7 @@ endif()
 set(_unwind_through
   libobjc.cc objc_call.cc objc_class.cc objc_forward.cc objc_object.cc
   carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc audiounit.cc audioconverter.cc corevideo.cc coremedia.cc videotoolbox.cc forcefeedback.cc webkit.cc systemconfiguration.cc coreservices.cc fsevents.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
-  foundation/fnd_missing.cc foundation.cc corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_kvo.cc foundation/fnd_gamecontroller.cc foundation/fnd_coreml.cc foundation/fnd_capture.cc foundation/fnd_runloop.cc
+  foundation/fnd_missing.cc foundation.cc corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_date_formatter.cc foundation/fnd_kvo.cc foundation/fnd_gamecontroller.cc foundation/fnd_coreml.cc foundation/fnd_capture.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
   foundation/fnd_dictionary.cc foundation/fnd_extra.cc foundation/fnd_string.cc
   foundation/fnd_string_methods.cc foundation/fnd_system.cc foundation/fnd_value.cc)

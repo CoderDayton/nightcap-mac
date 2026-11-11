@@ -44,8 +44,28 @@ Nightcap's Foundation is C++ written on its own Objective-C runtime
   property-list graphs, and no-op `NSAppleEventManager`,
   `NSBackgroundActivityScheduler`. `NSDistributedNotificationCenter` delivers
   inside the process only.
-- **Misc.** `NSLocale` (from `LC_ALL`/`LANG`), `NSTimeZone` (`TZ` or
-  `/etc/localtime`), an in-memory `NSUserDefaults`, `NSOrderedSet`.
+- **Misc.** `NSLocale` (from `LC_ALL`/`LANG`), an in-memory `NSUserDefaults`,
+  `NSOrderedSet`.
+- **Time zones.** `NSTimeZone` is the local zone (`TZ` or `/etc/localtime`,
+  through `localtime_r`), a tz database zone (`timeZoneWithName:`, links
+  included) or a fixed offset (`timeZoneForSecondsFromGMT:`), each answering
+  offset and abbreviation per date. Abbreviations are tzdata's (`CST`, `CET`);
+  a zone without one reads `GMT+5:30`, Apple's form.
+- **Date formatting.** `NSDateFormatter` formats and parses Unicode (TR35)
+  date patterns in the proleptic Gregorian calendar, to the nearest
+  millisecond as Apple's does. Month, day and AM/PM names come from the C
+  library's locale for the formatter's locale (English when that locale is not
+  installed); eras, quarters, long zone names (written `GMT-05:00`) and the
+  date and time styles are English. Week fields count weeks from Sunday with
+  week 1 holding January 1, the en_US rule. Parsing is strict: the whole
+  string must match and out-of-range fields give nil; missing fields come from
+  2000-01-01 00:00:00, as on macOS, and two-digit years fall within 80 years
+  before and 20 after now.
+- **Writing strings.** `writeToFile:atomically:encoding:error:` and
+  `writeToURL:…` encode, then write; atomically means a new file beside the
+  target renamed over it. Failures carry Apple's `NSCocoaErrorDomain` codes
+  (517 for an encoding that cannot hold the text, 4, 513, 640, 642) with the
+  POSIX error as `NSUnderlyingError`.
 - **Run loops.** `NSRunLoop` per thread with an eventfd wake, `NSTimer`, and
   version-0 `CFRunLoopSource`s. Every mode behaves as the common mode. The main
   loop drains the main dispatch queue each turn.
@@ -63,13 +83,15 @@ Nightcap's Foundation is C++ written on its own Objective-C runtime
   single keys.
 - **Functions and constants.** `NSLog`, `NSStringFromClass`, `NSClassFromString`,
   selector conversions, `NSSearchPathForDirectoriesInDomains`, two rectangle
-  helpers, and the string constants the client imports.
+  helpers, and the string constants the client imports, with Apple's values
+  (`NSHTTPCookieName` is `Name`, `NSLocalizedDescriptionKey` is
+  `NSLocalizedDescription`).
 
 ## Not yet
 
 Session delegates, `NSURLSession` upload and download tasks, persistent cookies,
 `NSPredicate` format strings, archiving of arbitrary classes (`NSCoding`),
-persistent `NSUserDefaults`, date formatting.
+persistent `NSUserDefaults`, calendars other than the Gregorian one.
 
 ## CoreFoundation
 
@@ -198,13 +220,21 @@ or at `NIGHTCAP_WEBVIEW_HELPER`. `-DNIGHTCAP_WEBVIEW=AUTO|ON|OFF` builds it
 (gtk4, webkitgtk-6.0, nlohmann_json, libcurl).
 
 - `loadRequest:` starts the helper, or loads in the running one. The helper
-  only opens HTTPS on roblox.com. `didFinishNavigation:` is sent once the
-  window is up, which is where the client removes its spinner; a helper that
-  cannot start sends `didFailProvisionalNavigation:withError:`.
+  only opens HTTPS on roblox.com. It reports each main-frame load: commit
+  (`didCommitNavigation:`), finish (`didFinishNavigation:`, held until the
+  window is up) and failure (`didFailNavigation:withError:`, or
+  `didFailProvisionalNavigation:withError:` before commit), with the page's
+  URL and history. A helper that cannot start sends
+  `didFailProvisionalNavigation:withError:`.
+- `URL`, `canGoBack` and `canGoForward` follow the page and notify key-value
+  observers. The client shows its back button from `canGoBack` in
+  `didFinishNavigation:`; `goBack` and `goForward` walk the page's history.
 - The `.ROBLOSECURITY` cookie the client puts in the cookie store is handed to
   the helper before its first load, and a sign-in made in the helper comes back
-  through `getAllCookies:`. Other cookies (the theme ones) are kept in the
-  store and not sent to the helper.
+  through `getAllCookies:`. The client's other roblox.com cookies (its theme
+  ones, `RBXThemeOverride` and `RBXHideThemeSetting`) are set in the page
+  before the first load and kept in step while it is open; cookies for other
+  domains stay in the store.
 - `RobloxWKHybrid` script messages reach the registered handler as a dictionary
   with the `command` string. `evaluateJavaScript:` runs in the page; no result
   comes back.
@@ -213,8 +243,8 @@ or at `NIGHTCAP_WEBVIEW_HELPER`. `-DNIGHTCAP_WEBVIEW=AUTO|ON|OFF` builds it
 - The helper's user agent ends in `Roblox/Darwin`. `valueForKey:@"userAgent"`
   is nil, so the client keeps its own default for its HTTP stack.
 - Not done: the client's navigation policy delegate is not asked (the helper's
-  policy decides), no back/forward from the client's buttons, no open-panel or
-  alert delegate calls, and a view the client hides still shows its window.
+  policy decides), no `didStartProvisionalNavigation:`, no open-panel or alert
+  delegate calls, and a view the client hides still shows its window.
 
 ## Frameworks that answer no
 

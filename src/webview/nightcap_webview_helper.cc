@@ -29,6 +29,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "nightcap/runtime/network_proxy.h"
 #include "nightcap/runtime/webview_helper_launcher.h"
@@ -40,6 +41,7 @@ constexpr std::size_t kMaximumRequestBytes =
     nightcap::runtime::kMaximumWebViewUrlBytes + 64;
 constexpr std::size_t kMaximumQueuedHybridEvents = 64;
 constexpr std::size_t kMaximumQueuedHybridBytes = 1024 * 1024;
+constexpr std::size_t kMaximumPendingCookies = 64;
 
 using nightcap::webview::BoundedLogToken;
 using nightcap::webview::BuildCallbackScript;
@@ -69,6 +71,9 @@ struct AppState {
   std::string pending_roblox_cookie;
   std::string last_reported_roblox_cookie;
   std::deque<std::string> pending_hybrid_packets;
+  // The host's other roblox.com cookies, to set (true) or delete.
+  std::deque<std::pair<bool, nightcap::runtime::WebViewCookie>> pending_cookies;
+  unsigned int cookie_changes_in_flight = 0;
   std::size_t pending_hybrid_bytes = 0;
   GWeakRef primary_web_view;
   GWeakRef primary_window;
@@ -110,6 +115,7 @@ struct SurfaceState {
   bool primary = false;
   guint retry_source = 0;
   unsigned int resource_retries = 0;
+  bool load_failed = false;
 };
 
 // A solved challenge stays open: the host forwards the event to Roblox, and
@@ -120,6 +126,7 @@ struct CallbackConfirmation {
 
 void BeginTermination(AppState* state, const char* reason);
 void ApplyPendingRobloxCookie(AppState* state);
+void ApplyPendingCookies(AppState* state);
 bool QueueHelperEvent(AppState* state,
                       nightcap::runtime::WebViewHelperEventType type,
                       std::string_view command);
@@ -389,7 +396,8 @@ void OnCookiesChanged(WebKitCookieManager*, gpointer user_data) {
 }
 
 void StartInitialLoad(AppState* state) {
-  if (!state->cookie_sync_received || state->cookie_install_in_flight) {
+  if (!state->cookie_sync_received || state->cookie_install_in_flight ||
+      state->cookie_changes_in_flight != 0) {
     return;
   }
   auto* web_view_object =
@@ -513,6 +521,59 @@ void ApplyPendingRobloxCookie(AppState* state) {
                                    FinishRobloxCookieInstall, context);
   soup_cookie_free(cookie);
   ClearSensitiveString(&state->pending_roblox_cookie);
+}
+
+struct CookieChange {
+  AppState* state = nullptr;
+  bool set = false;
+};
+
+void FinishCookieChange(GObject* source, GAsyncResult* result,
+                        gpointer user_data) {
+  std::unique_ptr<CookieChange> change(static_cast<CookieChange*>(user_data));
+  GError* error = nullptr;
+  const bool done =
+      change->set ? webkit_cookie_manager_add_cookie_finish(
+                        WEBKIT_COOKIE_MANAGER(source), result, &error)
+                  : webkit_cookie_manager_delete_cookie_finish(
+                        WEBKIT_COOKIE_MANAGER(source), result, &error);
+  if (!done) {
+    std::cerr << "[webview] page cookie "
+              << (change->set ? "installation" : "deletion") << " failed\n";
+  }
+  g_clear_error(&error);
+  --change->state->cookie_changes_in_flight;
+  StartInitialLoad(change->state);
+}
+
+void ApplyPendingCookies(AppState* state) {
+  if (state->network_session == nullptr) {
+    return;
+  }
+  WebKitCookieManager* manager =
+      webkit_network_session_get_cookie_manager(state->network_session);
+  while (!state->pending_cookies.empty()) {
+    auto [set, cookie] = std::move(state->pending_cookies.front());
+    state->pending_cookies.pop_front();
+    SoupCookie* soup = soup_cookie_new(
+        cookie.name.c_str(), cookie.value.c_str(), cookie.domain.c_str(),
+        cookie.path.c_str(), static_cast<int>(cookie.max_age));
+    if (soup == nullptr) {
+      std::cerr << "[webview] page cookie construction failed\n";
+      continue;
+    }
+    soup_cookie_set_secure(soup, cookie.secure);
+    ++state->cookie_changes_in_flight;
+    auto* change = new CookieChange{state, set};
+    if (set) {
+      webkit_cookie_manager_add_cookie(manager, soup, nullptr,
+                                       FinishCookieChange, change);
+    } else {
+      webkit_cookie_manager_delete_cookie(manager, soup, nullptr,
+                                          FinishCookieChange, change);
+    }
+    soup_cookie_free(soup);
+  }
 }
 
 void BeginTermination(AppState* state, const char* reason) {
@@ -801,6 +862,32 @@ void OnResourceStarted(WebKitWebView* web_view, WebKitWebResource* resource,
                            G_OBJECT(web_view), G_CONNECT_DEFAULT);
 }
 
+// The host's WKWebView reports these to the client's navigation delegate.
+void ReportNavigation(WebKitWebView* web_view, SurfaceState* surface,
+                      nightcap::runtime::WebViewNavigationState::Stage stage,
+                      const char* uri) {
+  if (surface == nullptr || !surface->primary || surface->app->terminating) {
+    return;
+  }
+  nightcap::runtime::WebViewNavigationState navigation;
+  navigation.stage = stage;
+  navigation.can_go_back = webkit_web_view_can_go_back(web_view);
+  navigation.can_go_forward = webkit_web_view_can_go_forward(web_view);
+  if (uri != nullptr && EvaluateNavigationUri(uri).allowed) {
+    navigation.url = uri;
+  }
+  std::string payload;
+  if (!nightcap::runtime::EncodeWebViewNavigationState(navigation, &payload) ||
+      !QueueHelperEvent(
+          surface->app,
+          nightcap::runtime::WebViewHelperEventType::kNavigationState,
+          payload)) {
+    std::cerr << "[webview] could not report navigation state\n";
+  }
+  ClearSensitiveString(&payload);
+  ClearSensitiveString(&navigation.url);
+}
+
 void OnLoadChanged(WebKitWebView* web_view, WebKitLoadEvent event,
                    gpointer user_data) {
   const char* uri = webkit_web_view_get_uri(web_view);
@@ -815,12 +902,22 @@ void OnLoadChanged(WebKitWebView* web_view, WebKitLoadEvent event,
       surface->retry_source = 0;
     }
     SetLoadErrorVisible(web_view, false);
+    surface->load_failed = false;
   }
   if (event == WEBKIT_LOAD_COMMITTED || event == WEBKIT_LOAD_FINISHED) {
     UpdateDomainTitle(web_view, static_cast<SurfaceState*>(user_data));
     auto* surface = static_cast<SurfaceState*>(user_data);
     if (surface != nullptr && surface->app != nullptr) {
       RequestRobloxCookie(surface->app);
+    }
+    // A failed load also finishes; it was reported as a failure.
+    using Stage = nightcap::runtime::WebViewNavigationState::Stage;
+    if (event == WEBKIT_LOAD_COMMITTED ||
+        (surface != nullptr && !surface->load_failed)) {
+      ReportNavigation(web_view, surface,
+                       event == WEBKIT_LOAD_COMMITTED ? Stage::kCommitted
+                                                      : Stage::kFinished,
+                       uri);
     }
   }
 }
@@ -837,9 +934,16 @@ gboolean OnLoadFailed(WebKitWebView* web_view, WebKitLoadEvent event,
                                    : g_quark_to_string(error->domain),
                                "unknown")
             << " code=" << (error == nullptr ? 0 : error->code) << '\n';
+  auto* surface = static_cast<SurfaceState*>(user_data);
+  surface->load_failed = true;
   if (!g_error_matches(error, WEBKIT_NETWORK_ERROR,
                         WEBKIT_NETWORK_ERROR_CANCELLED)) {
     SetLoadErrorVisible(web_view, true);
+    using Stage = nightcap::runtime::WebViewNavigationState::Stage;
+    ReportNavigation(web_view, surface,
+                     event == WEBKIT_LOAD_COMMITTED ? Stage::kFailed
+                                                    : Stage::kFailedProvisional,
+                     failing_uri);
   }
   return FALSE;
 }
@@ -1023,6 +1127,30 @@ bool ApplyControlCommand(
       state->cookie_sync_received = true;
       ApplyPendingRobloxCookie(state);
       break;
+    case WebViewHelperControlOperation::kGoBack:
+      if (web_view != nullptr && webkit_web_view_can_go_back(web_view)) {
+        webkit_web_view_go_back(web_view);
+      }
+      break;
+    case WebViewHelperControlOperation::kGoForward:
+      if (web_view != nullptr && webkit_web_view_can_go_forward(web_view)) {
+        webkit_web_view_go_forward(web_view);
+      }
+      break;
+    case WebViewHelperControlOperation::kSetCookie:
+    case WebViewHelperControlOperation::kDeleteCookie: {
+      nightcap::runtime::WebViewCookie cookie;
+      if (!nightcap::runtime::DecodeWebViewCookie(command->payload, &cookie) ||
+          state->pending_cookies.size() >= kMaximumPendingCookies) {
+        std::cerr << "[webview] rejected page cookie control\n";
+        break;
+      }
+      state->pending_cookies.emplace_back(
+          command->operation == WebViewHelperControlOperation::kSetCookie,
+          std::move(cookie));
+      ApplyPendingCookies(state);
+      break;
+    }
     case WebViewHelperControlOperation::kClose:
       BeginTermination(state, "control close received");
       keep_running = false;
@@ -1354,6 +1482,8 @@ void Activate(GtkApplication* application, gpointer user_data) {
 
   g_weak_ref_set(&state->primary_web_view, G_OBJECT(web_view));
 
+  // Page cookies first: the first load waits for them.
+  ApplyPendingCookies(state);
   ApplyPendingRobloxCookie(state);
   auto* surface = static_cast<SurfaceState*>(
       g_object_get_data(G_OBJECT(web_view), "nightcap-surface-state"));

@@ -93,7 +93,7 @@ its view. `CAMetalLayer` adds the Metal layer properties but no drawables.
 
 ## Missing classes
 
-Classes Nightcap does not implement (Metal's descriptors, `NSDateFormatter` and so on) bind
+Classes Nightcap does not implement (Metal's descriptors, `NSAttributedString` and so on) bind
 to a stand-in whose every message logs once and returns nil
 (`missing_class_address`, wired in through `LoadOptions::unbound_data`).
 `nightcap-run` uses it.

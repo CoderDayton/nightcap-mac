@@ -459,7 +459,7 @@ TEST(WebViewHelperLauncherTest, SendsBoundedTypedControlsToRunningHelper) {
       "while not pathlib.Path('" + queued.string() + "').exists():\n"
       "    if time.monotonic() >= deadline: raise SystemExit(21)\n"
       "    time.sleep(0.01)\n"
-      "for index in range(10):\n"
+      "for index in range(14):\n"
       "    pathlib.Path('" + packet_prefix +
           "' + str(index)).write_bytes(s.recv(65548))\n"));
 
@@ -483,6 +483,16 @@ TEST(WebViewHelperLauncherTest, SendsBoundedTypedControlsToRunningHelper) {
   EXPECT_TRUE(result.process->SetRobloxCookie("_|signed-token"));
   EXPECT_TRUE(result.process->SetRobloxCookie({}));
   EXPECT_TRUE(result.process->ClearRobloxCookie());
+  WebViewCookie theme;
+  theme.name = "RBXThemeOverride";
+  theme.value = "dark";
+  theme.domain = ".Roblox.com";
+  EXPECT_TRUE(result.process->GoBack());
+  EXPECT_TRUE(result.process->GoForward());
+  EXPECT_TRUE(result.process->SetCookie(theme));
+  EXPECT_TRUE(result.process->DeleteCookie(theme));
+  theme.domain = "example.org";
+  EXPECT_FALSE(result.process->SetCookie(theme));
   EXPECT_TRUE(result.process->RequestClose());
   ASSERT_TRUE(std::ofstream(queued).put('\n').good());
   ASSERT_TRUE(
@@ -498,6 +508,10 @@ TEST(WebViewHelperLauncherTest, SendsBoundedTypedControlsToRunningHelper) {
       WebViewHelperControlOperation::kSetRobloxCookie,
       WebViewHelperControlOperation::kRetainPersistentRobloxCookie,
       WebViewHelperControlOperation::kClearRobloxCookie,
+      WebViewHelperControlOperation::kGoBack,
+      WebViewHelperControlOperation::kGoForward,
+      WebViewHelperControlOperation::kSetCookie,
+      WebViewHelperControlOperation::kDeleteCookie,
       WebViewHelperControlOperation::kClose,
   };
   const std::vector<std::string> expected_payloads = {
@@ -510,6 +524,10 @@ TEST(WebViewHelperLauncherTest, SendsBoundedTypedControlsToRunningHelper) {
       "_|signed-token",
       "",
       "",
+      "",
+      "",
+      "RBXThemeOverride\tdark\t.roblox.com\t/\t0\t-1",
+      "RBXThemeOverride\tdark\t.roblox.com\t/\t0\t-1",
       "",
   };
   for (std::size_t index = 0; index < expected_operations.size(); ++index) {
@@ -548,6 +566,89 @@ TEST(WebViewHelperLauncherTest, RejectsMalformedAndOversizedControlPackets) {
 
   std::string oversized(kMaximumWebViewControlPacketBytes + 1, 'x');
   EXPECT_FALSE(DecodeWebViewHelperControlPacket(oversized, &command, &error));
+}
+
+TEST(WebViewHelperLauncherTest, PassesOnlyWellFormedRobloxCookies) {
+  WebViewCookie cookie;
+  cookie.name = "RBXHideThemeSetting";
+  cookie.value = "True";
+  cookie.domain = "www.roblox.com";
+  cookie.path = "/my/account";
+  cookie.secure = true;
+  cookie.max_age = 3600;
+  std::string payload;
+  ASSERT_TRUE(EncodeWebViewCookie(cookie, &payload));
+  WebViewCookie decoded;
+  ASSERT_TRUE(DecodeWebViewCookie(payload, &decoded));
+  EXPECT_EQ(decoded.name, cookie.name);
+  EXPECT_EQ(decoded.value, cookie.value);
+  EXPECT_EQ(decoded.domain, cookie.domain);
+  EXPECT_EQ(decoded.path, cookie.path);
+  EXPECT_TRUE(decoded.secure);
+  EXPECT_EQ(decoded.max_age, 3600);
+
+  cookie.value.clear();
+  EXPECT_TRUE(EncodeWebViewCookie(cookie, &payload)) << "an empty value is a cookie";
+  const auto rejects = [](WebViewCookie bad) {
+    std::string out;
+    return !EncodeWebViewCookie(bad, &out) && out.empty();
+  };
+  for (const char* domain : {"evilroblox.com", "roblox.com.evil.org", "", "rob lox.com"}) {
+    WebViewCookie bad = cookie;
+    bad.domain = domain;
+    EXPECT_TRUE(rejects(bad)) << domain;
+  }
+  for (const char* name : {"", ".ROBLOSECURITY", ".roblosecurity", "a=b", "a b"}) {
+    WebViewCookie bad = cookie;
+    bad.name = name;
+    EXPECT_TRUE(rejects(bad)) << name;
+  }
+  WebViewCookie bad = cookie;
+  bad.value = "a;b";
+  EXPECT_TRUE(rejects(bad));
+  bad = cookie;
+  bad.path = "my/account";
+  EXPECT_TRUE(rejects(bad));
+  bad = cookie;
+  bad.max_age = -2;
+  EXPECT_TRUE(rejects(bad));
+
+  EXPECT_FALSE(DecodeWebViewCookie("a\tb\t.roblox.com\t/\t2\t-1", &decoded));
+  EXPECT_FALSE(DecodeWebViewCookie("a\tb\t.roblox.com\t/\t0\t1x", &decoded));
+  EXPECT_FALSE(DecodeWebViewCookie("a\tb\t.roblox.com\t/\t0", &decoded));
+  EXPECT_FALSE(DecodeWebViewCookie("a\tb\t.roblox.com\t/\t0\t-1\t", &decoded));
+}
+
+TEST(WebViewHelperLauncherTest, CarriesNavigationStateEvents) {
+  WebViewNavigationState state;
+  state.stage = WebViewNavigationState::Stage::kFailedProvisional;
+  state.can_go_back = true;
+  state.url = "https://www.roblox.com/home";
+  std::string payload;
+  ASSERT_TRUE(EncodeWebViewNavigationState(state, &payload));
+  std::string packet;
+  ASSERT_TRUE(EncodeWebViewHelperEventPacket(
+      WebViewHelperEventType::kNavigationState, payload, &packet));
+  WebViewHelperEvent event;
+  std::string error;
+  ASSERT_TRUE(DecodeWebViewHelperEventPacket(packet, &event, &error)) << error;
+  EXPECT_EQ(event.type, WebViewHelperEventType::kNavigationState);
+  WebViewNavigationState decoded;
+  ASSERT_TRUE(DecodeWebViewNavigationState(event.payload, &decoded));
+  EXPECT_EQ(decoded.stage, WebViewNavigationState::Stage::kFailedProvisional);
+  EXPECT_TRUE(decoded.can_go_back);
+  EXPECT_FALSE(decoded.can_go_forward);
+  EXPECT_EQ(decoded.url, state.url);
+
+  EXPECT_FALSE(DecodeWebViewNavigationState("f1", &decoded));
+  EXPECT_FALSE(DecodeWebViewNavigationState("q00", &decoded));
+  EXPECT_FALSE(DecodeWebViewNavigationState("f20", &decoded));
+  EXPECT_FALSE(DecodeWebViewNavigationState("f00a\nb", &decoded));
+  ASSERT_TRUE(EncodeWebViewHelperEventPacket(
+      WebViewHelperEventType::kNavigationState, "z00", &packet));
+  EXPECT_FALSE(DecodeWebViewHelperEventPacket(packet, &event, &error));
+  state.url = "https://www.roblox.com/\x01";
+  EXPECT_FALSE(EncodeWebViewNavigationState(state, &payload));
 }
 
 TEST(WebViewHelperLauncherTest, RejectsInvalidUrlBeforeSpawn) {
