@@ -85,7 +85,10 @@ build/tools/run/nightcap-run [--continue] [--headless] --system-root build/darwi
 skips the SDL window system. AppKit uses SDL3 when CMake finds it
 (`-DNIGHTCAP_SDL=AUTO|ON|OFF`); without it only the headless backend exists.
 URL loading uses libcurl when found (`-DNIGHTCAP_CURL=AUTO|ON|OFF`), so the
-client makes real, unauthenticated requests to Roblox. Mach-O children such as
+client makes real, unauthenticated requests to Roblox. The client's in-app
+browser opens in `nightcap_webview_helper`, a WebKitGTK window
+(`-DNIGHTCAP_WEBVIEW=AUTO|ON|OFF`). The camera stays off unless
+`NIGHTCAP_CAMERA=1` is set. Mach-O children such as
 RobloxCrashHandler run through `nightcap-run` again. After loading,
 `tools/run/client_patches.cc` applies guarded binary patches to known
 executables: each one checks the expected bytes first and is skipped on a

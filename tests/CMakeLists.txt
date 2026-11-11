@@ -36,6 +36,7 @@ add_executable(darwin_test
   darwin/security_test.cc
   darwin/coreaudio_test.cc
   darwin/video_test.cc
+  darwin/webkit_test.cc
   darwin/gamecontroller_test.cc
   darwin/opengl_test.cc
   darwin/coreservices_test.cc
@@ -322,6 +323,25 @@ endif()
 gtest_discover_tests(macho_test)
 gtest_discover_tests(loader_test)
 gtest_discover_tests(darwin_test)
+
+if(TARGET Nightcap::WebViewLauncher)
+  add_executable(runtime_test runtime/webview_helper_launcher_test.cc)
+  target_link_libraries(runtime_test PRIVATE
+    Nightcap::WebViewLauncher
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(runtime_test)
+endif()
+
+if(TARGET Nightcap::WebViewHelperPolicy)
+  add_executable(webview_test webview/webview_helper_policy_test.cc)
+  target_link_libraries(webview_test PRIVATE
+    Nightcap::WebViewHelperPolicy
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  target_compile_options(webview_test PRIVATE -Wno-old-style-cast)
+  gtest_discover_tests(webview_test)
+endif()
 
 # Cross-check against llvm-objdump. Set NIGHTCAP_MACHO_SAMPLES to a list of
 # real Mach-O files (for example the client's RobloxPlayer) to include them.

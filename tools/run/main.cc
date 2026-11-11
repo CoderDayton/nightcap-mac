@@ -23,6 +23,7 @@
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/iokit.h"
 #include "nightcap/darwin/coreaudio.h"
+#include "nightcap/darwin/forcefeedback.h"
 #include "nightcap/darwin/media.h"
 #include "nightcap/darwin/security.h"
 #include "nightcap/darwin/opengl.h"
@@ -125,6 +126,10 @@ int main(int argc, char** argv, char** envp) {
   linker.add_host_library(nightcap::darwin::make_foundation());
   linker.add_host_library(nightcap::darwin::make_avfoundation());
   linker.add_host_library(nightcap::darwin::make_contacts());
+  linker.add_host_library(nightcap::darwin::make_coreml());
+  linker.add_host_library(nightcap::darwin::make_webkit());
+  linker.add_host_library(nightcap::darwin::make_forcefeedback());
+  linker.add_host_library(nightcap::darwin::make_metal());
   linker.add_host_library(nightcap::darwin::make_corehaptics());
   linker.add_host_library(nightcap::darwin::make_gamecontroller());
   linker.add_host_library(nightcap::darwin::make_corefoundation());

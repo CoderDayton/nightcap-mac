@@ -1,0 +1,22 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: Apache-2.0
+
+# Host runtime pieces from Nightcap 0.x.
+add_library(nightcap_runtime_support STATIC environment.cc helper_program.cc network_proxy.cc)
+add_library(Nightcap::RuntimeSupport ALIAS nightcap_runtime_support)
+target_include_directories(nightcap_runtime_support PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(nightcap_runtime_support PRIVATE Nightcap::CompileOptions)
+
+# The web view launcher parses URLs with libcurl, so it is built only when
+# libcurl is found.
+find_package(CURL QUIET)
+if(NOT TARGET CURL::libcurl)
+  return()
+endif()
+
+add_library(nightcap_webview_launcher STATIC webview_helper_launcher.cc)
+add_library(Nightcap::WebViewLauncher ALIAS nightcap_webview_launcher)
+target_include_directories(nightcap_webview_launcher PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(nightcap_webview_launcher
+  PUBLIC CURL::libcurl
+  PRIVATE Nightcap::CompileOptions)

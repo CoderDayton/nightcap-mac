@@ -96,9 +96,11 @@ void define_all() {
   define_misc();
   define_runloop();
   define_kvo();
-  define_devices();
   define_gamecontroller();
+  define_coreml();
+  define_capture();
   ak::define_all();
+  define_webkit();
   for (const char* name :
        {"NSLocalizedDescriptionKey", "NSUnderlyingErrorKey", "NSArgumentDomain", "NSHTTPCookieDomain", "NSHTTPCookieExpires",
         "NSHTTPCookieName", "NSHTTPCookiePath", "NSHTTPCookieSecure", "NSHTTPCookieValue", "NSHTTPCookieVersion",
@@ -184,16 +186,35 @@ loader::HostLibrary string_constants(const char* framework, std::initializer_lis
   return library;
 }
 
+void export_classes(loader::HostLibrary& library, std::initializer_list<const char*> names) {
+  for (const char* name : names) {
+    objc::Class cls = objc::class_named(name);
+    define(library, std::string("_OBJC_CLASS_$_") + name, cls);
+    define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
+  }
+}
+
 loader::HostLibrary make_avfoundation() {
-  return string_constants("AVFoundation",
+  loader::HostLibrary library = string_constants("AVFoundation",
                           {"AVCaptureDeviceWasConnectedNotification", "AVCaptureDeviceWasDisconnectedNotification",
                            "AVCaptureSessionDidStartRunningNotification", "AVCaptureSessionDidStopRunningNotification",
                            "AVCaptureSessionErrorKey", "AVCaptureSessionRuntimeErrorNotification"},
                           {{"AVMediaTypeAudio", "soun"}, {"AVMediaTypeVideo", "vide"}});
+  export_classes(library, {"AVCaptureDevice", "AVCaptureDeviceFormat", "AVFrameRateRange", "AVCaptureDeviceInput", "AVCaptureSession",
+                           "AVCaptureVideoDataOutput"});
+  return library;
 }
 
 loader::HostLibrary make_contacts() {
-  return string_constants("Contacts", {"CNContactFamilyNameKey", "CNContactGivenNameKey", "CNContactPhoneNumbersKey"});
+  loader::HostLibrary library = string_constants("Contacts", {"CNContactFamilyNameKey", "CNContactGivenNameKey", "CNContactPhoneNumbersKey"});
+  export_classes(library, {"CNContactStore", "CNContactFetchRequest"});
+  return library;
+}
+
+loader::HostLibrary make_coreml() {
+  loader::HostLibrary library = string_constants("CoreML", {});
+  export_classes(library, {"MLModel", "MLModelConfiguration", "MLPredictionOptions", "MLMultiArray", "MLFeatureValue"});
+  return library;
 }
 
 loader::HostLibrary make_corehaptics() {

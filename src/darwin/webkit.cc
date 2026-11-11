@@ -1,0 +1,570 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+// WebKit for the client's in-app browser. The page is shown by Nightcap's
+// WebKitGTK helper in its own window; the WKWebView in the client's panel is
+// the handle to it. Navigation policy is the helper's (HTTPS on roblox.com),
+// so the client's policy delegate is not asked.
+
+#include "webkit.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
+
+#include "appkit/ak.h"
+#include "foundation/fnd.h"
+#include "nightcap/darwin/dispatch.h"
+#include "nightcap/darwin/foundation.h"
+#include "nightcap/darwin/libsystem.h"
+#include "registry.h"
+
+#if NIGHTCAP_HAVE_WEBVIEW
+#include "nightcap/runtime/helper_program.h"
+#include "nightcap/runtime/webview_helper_launcher.h"
+#endif
+
+namespace nightcap::darwin {
+
+void* block_copy(const void* raw);
+void block_release(const void* raw);
+void ensure_foundation_defined();
+
+namespace {
+
+using namespace fnd;
+
+constexpr const char* kAuthCookieName = ".ROBLOSECURITY";
+constexpr const char* kWebKitInstallName = "/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit";
+
+#if NIGHTCAP_HAVE_WEBVIEW
+class HelperPage final : public webkit::Page {
+ public:
+  explicit HelperPage(std::shared_ptr<runtime::WebViewHelperProcess> process) : process_(std::move(process)) {}
+  ~HelperPage() override { close(); }
+  bool running() override { return process_->running(); }
+  bool load(const std::string& url) override { return process_->LoadUrl(url); }
+  bool evaluate(const std::string& script) override { return process_->EvaluateJavaScript(script); }
+  bool set_auth_cookie(const std::string& value) override { return process_->SetRobloxCookie(value); }
+  bool clear_auth_cookie() override { return process_->ClearRobloxCookie(); }
+  std::vector<webkit::Event> drain() override {
+    std::vector<runtime::WebViewHelperEvent> raw;
+    process_->DrainEvents(&raw);
+    std::vector<webkit::Event> events;
+    for (runtime::WebViewHelperEvent& event : raw) {
+      switch (event.type) {
+        case runtime::WebViewHelperEventType::kReady: events.push_back({webkit::Event::kReady, {}}); break;
+        case runtime::WebViewHelperEventType::kRobloxWkHybrid:
+          events.push_back({webkit::Event::kScriptMessage, std::move(event.payload)});
+          break;
+        case runtime::WebViewHelperEventType::kRobloxCookie:
+          events.push_back({webkit::Event::kAuthCookie, std::move(event.payload)});
+          break;
+        case runtime::WebViewHelperEventType::kExecuteRoblox: break;
+      }
+    }
+    return events;
+  }
+  void close() override { process_->RequestClose(); }
+
+ private:
+  std::shared_ptr<runtime::WebViewHelperProcess> process_;
+};
+#endif
+
+std::unique_ptr<webkit::Page> open_helper(const std::string& url, std::string* error) {
+#if NIGHTCAP_HAVE_WEBVIEW
+  const std::filesystem::path helper =
+      runtime::FindHelperProgram(runtime::ProcessEnvironment(), "NIGHTCAP_WEBVIEW_HELPER", "nightcap_webview_helper");
+  if (helper.empty()) {
+    *error = "nightcap_webview_helper was not found";
+    return nullptr;
+  }
+  runtime::WebViewHelperLaunchResult launched = runtime::LaunchWebViewHelper(helper, url);
+  if (!launched) {
+    *error = launched.error.empty() ? "the web view helper did not start" : launched.error;
+    return nullptr;
+  }
+  return std::make_unique<HelperPage>(std::move(launched.process));
+#else
+  (void)url;
+  *error = "this build has no web view helper";
+  return nullptr;
+#endif
+}
+
+struct WebView {
+  Id configuration = nullptr;
+  Id navigation_delegate = nullptr, ui_delegate = nullptr;  // weak
+  Id url = nullptr;
+  std::unique_ptr<webkit::Page> page;
+  bool ready = false, finish_owed = false;
+};
+
+std::mutex g_lock;
+webkit::Opener g_opener = open_helper;
+bool g_default_opener = true;
+std::unordered_map<Id, WebView*> g_views;
+std::string g_auth_cookie;
+std::vector<Id> g_cookies;  // every cookie but the sign-in one
+std::atomic<bool> g_pump_queued{false}, g_pump_thread{false};
+Class g_configuration, g_preferences, g_controller, g_store, g_cookie_store, g_message, g_web_view, g_legacy_preferences;
+
+WebView* view_of(Id self) {
+  const auto found = g_views.find(self);
+  return found != g_views.end() ? found->second : nullptr;
+}
+WebView* view_made(Id self) {
+  WebView*& view = g_views[self];
+  if (view == nullptr) view = new WebView;
+  return view;
+}
+
+// Runs a block on the main queue, as WebKit completes its requests.
+struct Completion {
+  void* block;
+  Id argument;
+  int arguments;
+};
+void complete_later(const void* block, int arguments, Id argument = nullptr) {
+  if (block == nullptr) return;
+  auto* completion = new Completion{block_copy(block), argument != nullptr ? objc::retain(argument) : nullptr, arguments};
+  queue_async_f(main_queue_object(), completion, [](void* raw) {
+    auto* c = static_cast<Completion*>(raw);
+    if (c->arguments == 0) call_block<void>(c->block);
+    else if (c->arguments == 1) call_block<void, Id>(c->block, c->argument);
+    else call_block<void, Id, Id>(c->block, c->argument, Id{nullptr});
+    if (c->argument != nullptr) objc::release(c->argument);
+    block_release(c->block);
+    delete c;
+  });
+}
+
+bool responds(Id object, const char* name) {
+  return object != nullptr && msg<signed char>(object, "respondsToSelector:", objc::sel_register(name)) != 0;
+}
+
+Id error_of(const std::string& text) {
+  Id info = dictionary_from({{constant_string("NSLocalizedDescription"), string_utf8(text)}});
+  return msg(as_id(objc::class_named("NSError")), "errorWithDomain:code:userInfo:", constant_string("WebKitErrorDomain"), std::int64_t{1}, info);
+}
+
+// ---- Cookies. One store, as the client only uses the default data store.
+
+std::string text_of(Id cookie, const char* key) {
+  Id value = cookie != nullptr ? msg(cookie, key) : nullptr;
+  return value != nullptr ? utf8_of(value) : std::string();
+}
+
+void cookie_set(Id, Sel, Id cookie, const void* done) {
+  if (cookie != nullptr) {
+    const std::lock_guard guard(g_lock);
+    if (text_of(cookie, "name") == kAuthCookieName) {
+      g_auth_cookie = text_of(cookie, "value");
+      for (auto& [object, view] : g_views) {
+        if (view->page != nullptr) view->page->set_auth_cookie(g_auth_cookie);
+      }
+    } else {
+      const auto same = [&](Id other) {
+        return text_of(other, "name") == text_of(cookie, "name") && text_of(other, "domain") == text_of(cookie, "domain") &&
+               text_of(other, "path") == text_of(cookie, "path");
+      };
+      for (Id& held : g_cookies) {
+        if (!same(held)) continue;
+        objc::release(held);
+        held = nullptr;
+      }
+      std::erase(g_cookies, nullptr);
+      g_cookies.push_back(objc::retain(cookie));
+    }
+  }
+  complete_later(done, 0);
+}
+
+void cookie_delete(Id, Sel, Id cookie, const void* done) {
+  if (cookie != nullptr && text_of(cookie, "name") == kAuthCookieName) {
+    const std::lock_guard guard(g_lock);
+    g_auth_cookie.clear();
+    for (auto& [object, view] : g_views) {
+      if (view->page != nullptr) view->page->clear_auth_cookie();
+    }
+  }
+  complete_later(done, 0);
+}
+
+void cookie_all(Id, Sel, const void* handler) {
+  std::vector<Id> cookies;
+  std::string auth;
+  {
+    const std::lock_guard guard(g_lock);
+    cookies = g_cookies;
+    auth = g_auth_cookie;
+  }
+  if (!auth.empty()) {
+    // The NSHTTPCookie property keys by value.
+    Id properties = dictionary_from({{constant_string("Name"), constant_string(kAuthCookieName)},
+                                     {constant_string("Value"), string_utf8(auth)},
+                                     {constant_string("Domain"), constant_string(".roblox.com")},
+                                     {constant_string("Path"), constant_string("/")},
+                                     {constant_string("Secure"), constant_string("TRUE")}});
+    if (Id cookie = msg(as_id(objc::class_named("NSHTTPCookie")), "cookieWithProperties:", properties)) cookies.push_back(cookie);
+  }
+  complete_later(handler, 1, array_from(cookies));
+}
+
+template <Class* cls>
+Id shared(Id, Sel) {
+  static Id object = make_instance(*cls);
+  return object;
+}
+
+// ---- WKPreferences takes any key; the client sets developerExtrasEnabled by KVC.
+
+Id preferences_values(Id self) {
+  if (state_slot(self) == nullptr) state_slot(self) = msg(cmsg(g_classes.mutable_dictionary, "alloc"), "init");
+  return state<objc::Object>(self);
+}
+void preferences_set(Id self, Sel, Id value, Id key) {
+  if (key == nullptr) return;
+  if (value != nullptr) msg<void>(preferences_values(self), "setObject:forKey:", value, key);
+  else msg<void>(preferences_values(self), "removeObjectForKey:", key);
+}
+Id preferences_get(Id self, Sel, Id key) { return key != nullptr ? msg(preferences_values(self), "objectForKey:", key) : nullptr; }
+void release_state(Id self, Sel) {
+  if (Id held = state<objc::Object>(self)) objc::release(held);
+  state_slot(self) = nullptr;
+  objc::instance_dispose(self);
+}
+
+// ---- WKUserContentController keeps its handlers by name, strongly, as WebKit does.
+
+void controller_add(Id self, Sel, Id handler, Id name) {
+  if (handler == nullptr || name == nullptr) return;
+  msg<void>(preferences_values(self), "setObject:forKey:", handler, name);
+}
+void controller_remove(Id self, Sel, Id name) {
+  if (name != nullptr) msg<void>(preferences_values(self), "removeObjectForKey:", name);
+}
+
+struct Message {
+  Id name, body;
+};
+Id message_name(Id self, Sel) { return state<Message>(self)->name; }
+Id message_body(Id self, Sel) { return state<Message>(self)->body; }
+void message_dealloc(Id self, Sel) {
+  if (Message* message = state<Message>(self)) {
+    objc::release(message->name);
+    objc::release(message->body);
+    delete message;
+  }
+  state_slot(self) = nullptr;
+  objc::instance_dispose(self);
+}
+
+// ---- WKWebViewConfiguration.
+
+struct Configuration {
+  Id preferences = nullptr, controller = nullptr, application_name = nullptr;
+};
+Id configuration_init(Id self, Sel) {
+  auto* configuration = new Configuration;
+  configuration->preferences = make_instance(g_preferences);
+  configuration->controller = make_instance(g_controller);
+  state_slot(self) = configuration;
+  return self;
+}
+void configuration_dealloc(Id self, Sel) {
+  if (Configuration* configuration = state<Configuration>(self)) {
+    for (Id held : {configuration->preferences, configuration->controller, configuration->application_name}) {
+      if (held != nullptr) objc::release(held);
+    }
+    delete configuration;
+  }
+  state_slot(self) = nullptr;
+  objc::instance_dispose(self);
+}
+Id configuration_preferences(Id self, Sel) { return state<Configuration>(self)->preferences; }
+Id configuration_controller(Id self, Sel) { return state<Configuration>(self)->controller; }
+Id configuration_application_name(Id self, Sel) { return state<Configuration>(self)->application_name; }
+// The helper's user agent ends in the client's default name, Roblox/Darwin, whatever is set here.
+void configuration_set_application_name(Id self, Sel, Id name) {
+  Configuration* configuration = state<Configuration>(self);
+  Id copy = name != nullptr ? msg(name, "copy") : nullptr;
+  if (configuration->application_name != nullptr) objc::release(configuration->application_name);
+  configuration->application_name = copy;
+}
+
+// ---- WKWebView.
+
+void deliver(Id self, WebView* view, const webkit::Event& event) {
+  switch (event.kind) {
+    case webkit::Event::kReady: view->ready = true; break;
+    case webkit::Event::kAuthCookie: {
+      const std::lock_guard guard(g_lock);
+      g_auth_cookie = event.payload;
+      break;
+    }
+    case webkit::Event::kScriptMessage: {
+      Id controller = view->configuration != nullptr ? state<Configuration>(view->configuration)->controller : nullptr;
+      Id name = constant_string("RobloxWKHybrid");
+      Id handler = controller != nullptr ? msg(preferences_values(controller), "objectForKey:", name) : nullptr;
+      if (handler == nullptr) break;
+      Id message = make_instance(g_message);
+      Id body = dictionary_from({{constant_string("command"), string_utf8(event.payload)}});
+      state_slot(message) = new Message{objc::retain(name), objc::retain(body)};
+      msg<void>(handler, "userContentController:didReceiveScriptMessage:", controller, message);
+      objc::release(message);
+      break;
+    }
+  }
+  (void)self;
+}
+
+void pump_view(Id self) {
+  WebView* view = view_of(self);
+  if (view == nullptr || view->page == nullptr) return;
+  objc::retain(self);
+  for (const webkit::Event& event : view->page->drain()) {
+    deliver(self, view, event);
+    if ((view = view_of(self)) == nullptr || view->page == nullptr) break;
+  }
+  view = view_of(self);
+  if (view != nullptr && view->page != nullptr) {
+    Id delegate = objc::weak_load_retained(&view->navigation_delegate);
+    if (!view->page->running()) {
+      // The user closed the browser window: press the panel's close button, which is the client's own way out.
+      view->page.reset();
+      view->ready = view->finish_owed = false;
+      if (responds(delegate, "closeButtonAction:")) msg<void>(delegate, "closeButtonAction:", self);
+      else if (responds(delegate, "webViewWebContentProcessDidTerminate:")) msg<void>(delegate, "webViewWebContentProcessDidTerminate:", self);
+    } else if (view->ready && view->finish_owed) {
+      // The client takes its spinner down here.
+      view->finish_owed = false;
+      if (responds(delegate, "webView:didFinishNavigation:")) msg<void>(delegate, "webView:didFinishNavigation:", self, Id{nullptr});
+    }
+    if (delegate != nullptr) objc::release(delegate);
+  }
+  objc::release(self);
+}
+
+void pump_all(void*) {
+  g_pump_queued.store(false);
+  std::vector<Id> views;
+  for (const auto& [object, view] : g_views) {
+    if (view->page != nullptr) views.push_back(object);
+  }
+  for (Id object : views) pump_view(object);
+}
+
+void start_pump_thread() {
+  if (!g_default_opener || g_pump_thread.exchange(true)) return;
+  std::thread([] {
+    for (;;) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      if (!g_pump_queued.exchange(true)) queue_async_f(main_queue_object(), nullptr, pump_all);
+    }
+  }).detach();
+}
+
+Id web_init_configured(Id self, Sel, ak::Rect frame, Id configuration) {
+  self = msg<Id, ak::Rect>(self, "initWithFrame:", frame);
+  if (self != nullptr && is_kind(configuration, g_configuration)) view_made(self)->configuration = objc::retain(configuration);
+  return self;
+}
+Id web_configuration(Id self, Sel) {
+  WebView* view = view_made(self);
+  if (view->configuration == nullptr) view->configuration = msg(cmsg(g_configuration, "alloc"), "init");
+  return view->configuration;
+}
+void web_set_navigation_delegate(Id self, Sel, Id delegate) { objc::weak_store(&view_made(self)->navigation_delegate, delegate); }
+void web_set_ui_delegate(Id self, Sel, Id delegate) { objc::weak_store(&view_made(self)->ui_delegate, delegate); }
+Id web_navigation_delegate(Id self, Sel) { return keep(objc::weak_load_retained(&view_made(self)->navigation_delegate)); }
+Id web_ui_delegate(Id self, Sel) { return keep(objc::weak_load_retained(&view_made(self)->ui_delegate)); }
+Id web_url(Id self, Sel) {
+  const WebView* view = view_of(self);
+  return view != nullptr ? view->url : nullptr;
+}
+
+void fail_load(Id self, WebView* view, const std::string& why) {
+  std::fprintf(stderr, "[nightcap] web view: %s\n", why.c_str());
+  Id delegate = objc::weak_load_retained(&view->navigation_delegate);
+  if (responds(delegate, "webView:didFailProvisionalNavigation:withError:")) {
+    msg<void>(delegate, "webView:didFailProvisionalNavigation:withError:", self, Id{nullptr}, error_of(why));
+  }
+  if (delegate != nullptr) objc::release(delegate);
+}
+
+Id web_load(Id self, Sel, Id request) {
+  WebView* view = view_made(self);
+  Id url = request != nullptr ? msg(request, "URL") : nullptr;
+  Id absolute = url != nullptr ? msg(url, "absoluteString") : nullptr;
+  if (absolute == nullptr) return nullptr;
+  const std::string text = utf8_of(absolute);
+  objc::retain(url);
+  if (view->url != nullptr) objc::release(view->url);
+  view->url = url;
+  if (view->page != nullptr && view->page->running()) {
+    if (!view->page->load(text)) fail_load(self, view, "the browser window refused " + text);
+    else view->finish_owed = true;
+    return nullptr;
+  }
+  std::string error;
+  webkit::Opener opener;
+  std::string auth;
+  {
+    const std::lock_guard guard(g_lock);
+    opener = g_opener;
+    auth = g_auth_cookie;
+  }
+  view->page = opener ? opener(text, &error) : nullptr;
+  view->ready = false;
+  if (view->page == nullptr) {
+    fail_load(self, view, error.empty() ? "no browser window could be opened" : error);
+    return nullptr;
+  }
+  // The helper holds its first load until it is told which sign-in to use.
+  view->page->set_auth_cookie(auth);
+  view->finish_owed = true;
+  start_pump_thread();
+  return nullptr;
+}
+
+void web_evaluate(Id self, Sel, Id script, const void* done) {
+  WebView* view = view_of(self);
+  const bool sent = script != nullptr && view != nullptr && view->page != nullptr && view->page->evaluate(utf8_of(script));
+  // The helper reports no result, so a handler hears only whether the script was sent.
+  complete_later(done, 2, sent ? nullptr : error_of("the script could not be sent to the page"));
+}
+
+// History is the browser window's own; this view has none to walk.
+signed char web_can_go(Id, Sel) { return 0; }
+Id web_go(Id, Sel) { return nullptr; }
+
+// The engine's user agent is only known inside the helper, so the client keeps its own default.
+Id web_value_for_key(Id self, Sel, Id key) {
+  const std::string name = key != nullptr ? utf8_of(key) : std::string();
+  if (name == "URL") return web_url(self, nullptr);
+  if (name != "userAgent" && name != "customUserAgent") std::fprintf(stderr, "[nightcap] WKWebView has no value for key %s\n", name.c_str());
+  return nullptr;
+}
+
+void web_dealloc(Id self, Sel cmd) {
+  if (WebView* view = view_of(self)) {
+    g_views.erase(self);
+    objc::weak_store(&view->navigation_delegate, nullptr);
+    objc::weak_store(&view->ui_delegate, nullptr);
+    for (Id held : {view->configuration, view->url}) {
+      if (held != nullptr) objc::release(held);
+    }
+    delete view;
+  }
+  using Dealloc = void (*)(Id, Sel);
+  reinterpret_cast<Dealloc>(objc::find_imp(g_web_view->superclass, cmd))(self, cmd);
+}
+
+// ---- WebPreferences, the legacy class: the client only turns plug-ins on or off, and there are none.
+
+Id legacy_shared(Id cls, Sel) {
+  static Id object = objc::retain(msg(msg(cls, "alloc"), "init"));
+  return object;
+}
+void legacy_set_plugins(Id self, Sel, signed char enabled) { state_slot(self) = reinterpret_cast<void*>(std::intptr_t{enabled != 0}); }
+signed char legacy_plugins(Id self, Sel) { return state_slot(self) != nullptr; }
+
+}  // namespace
+
+namespace fnd {
+
+void define_webkit() {
+  g_preferences = Builder("WKPreferences", &objc::g_nsobject_class)
+                      .ivar("_impl")
+                      .method("setValue:forKey:", preferences_set)
+                      .method("valueForKey:", preferences_get)
+                      .method("dealloc", release_state)
+                      .finish();
+  g_controller = Builder("WKUserContentController", &objc::g_nsobject_class)
+                     .ivar("_impl")
+                     .method("addScriptMessageHandler:name:", controller_add)
+                     .method("removeScriptMessageHandlerForName:", controller_remove)
+                     .method("dealloc", release_state)
+                     .finish();
+  g_message = Builder("WKScriptMessage", &objc::g_nsobject_class)
+                  .ivar("_impl")
+                  .method("name", message_name)
+                  .method("body", message_body)
+                  .method("dealloc", message_dealloc)
+                  .finish();
+  g_cookie_store = Builder("WKHTTPCookieStore", &objc::g_nsobject_class)
+                       .method("setCookie:completionHandler:", cookie_set)
+                       .method("deleteCookie:completionHandler:", cookie_delete)
+                       .method("getAllCookies:", cookie_all)
+                       .finish();
+  g_store = Builder("WKWebsiteDataStore", &objc::g_nsobject_class)
+                .cmethod("defaultDataStore", shared<&g_store>)
+                .method("httpCookieStore", shared<&g_cookie_store>)
+                .finish();
+  g_configuration = Builder("WKWebViewConfiguration", &objc::g_nsobject_class)
+                        .ivar("_impl")
+                        .method("init", configuration_init)
+                        .method("dealloc", configuration_dealloc)
+                        .method("preferences", configuration_preferences)
+                        .method("userContentController", configuration_controller)
+                        .method("websiteDataStore", shared<&g_store>)
+                        .method("applicationNameForUserAgent", configuration_application_name)
+                        .method("setApplicationNameForUserAgent:", configuration_set_application_name)
+                        .finish();
+  g_web_view = Builder("WKWebView", objc::class_named("NSView"))
+                   .method("initWithFrame:configuration:", web_init_configured, "@56@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16@48")
+                   .method("dealloc", web_dealloc)
+                   .method("configuration", web_configuration)
+                   .method("navigationDelegate", web_navigation_delegate)
+                   .method("setNavigationDelegate:", web_set_navigation_delegate)
+                   .method("UIDelegate", web_ui_delegate)
+                   .method("setUIDelegate:", web_set_ui_delegate)
+                   .method("loadRequest:", web_load)
+                   .method("evaluateJavaScript:completionHandler:", web_evaluate)
+                   .method("canGoBack", web_can_go)
+                   .method("canGoForward", web_can_go)
+                   .method("goBack", web_go)
+                   .method("goForward", web_go)
+                   .method("URL", web_url)
+                   .method("valueForKey:", web_value_for_key)
+                   .finish();
+  g_legacy_preferences = Builder("WebPreferences", &objc::g_nsobject_class)
+                             .ivar("_impl")
+                             .cmethod("standardPreferences", legacy_shared)
+                             .method("setPlugInsEnabled:", legacy_set_plugins)
+                             .method("arePlugInsEnabled", legacy_plugins)
+                             .finish();
+}
+
+}  // namespace fnd
+
+namespace webkit {
+
+void set_opener(Opener opener) {
+  const std::lock_guard guard(g_lock);
+  g_opener = std::move(opener);
+  g_default_opener = false;
+}
+
+void pump() { pump_all(nullptr); }
+
+}  // namespace webkit
+
+loader::HostLibrary make_webkit() {
+  ensure_foundation_defined();
+  loader::HostLibrary library{std::string(kWebKitInstallName)};
+  for (const char* name : {"WKWebView", "WKWebViewConfiguration", "WKPreferences", "WKUserContentController", "WKScriptMessage",
+                           "WKWebsiteDataStore", "WKHTTPCookieStore", "WebPreferences"}) {
+    objc::Class cls = objc::class_named(name);
+    define(library, std::string("_OBJC_CLASS_$_") + name, cls);
+    define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
+  }
+  return library;
+}
+
+}  // namespace nightcap::darwin

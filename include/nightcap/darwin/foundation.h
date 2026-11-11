@@ -23,6 +23,9 @@ loader::HostLibrary make_foundation();
 // String constants of frameworks whose classes are stand-ins.
 loader::HostLibrary make_avfoundation();
 loader::HostLibrary make_contacts();
+loader::HostLibrary make_coreml();
+// WKWebView shows its page in the nightcap_webview_helper process.
+loader::HostLibrary make_webkit();
 loader::HostLibrary make_corehaptics();
 loader::HostLibrary make_gamecontroller();
 

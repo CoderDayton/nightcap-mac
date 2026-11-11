@@ -54,9 +54,8 @@ Nightcap's Foundation is C++ written on its own Objective-C runtime
   index and the connect/disconnect notifications. SDL's gamepad owner
   (`src/platform`, from Nightcap 0.x) feeds it from the SDL event pump. Motion,
   battery, haptics and lights are not implemented.
-- **Camera and web preferences.** `AVCaptureDevice` lists no cameras (there is
-  no capture pipeline), and `WebPreferences` takes and drops its flags until the
-  web view lands.
+- **Camera, web view and the small frameworks.** See "Camera capture", "WebKit"
+  and "Frameworks that answer no" below.
 - **Key-value observing.** `NSObject` keeps observers per key and notifies them
   from `willChangeValueForKey:`/`didChangeValueForKey:`, with the new, old,
   initial and prior options. Setters are not swizzled: a key notifies only
@@ -156,6 +155,79 @@ encoded sample has an attachments dictionary, with `NotSync` on all but key
 frames. A changed stream needs a new session (`CanAcceptFormatDescription` is true only
 for the same parameter sets). `tests/darwin/video_test.cc` encodes a moving
 picture and decodes it back for both codecs.
+
+## Camera capture
+
+`src/darwin/foundation/fnd_capture.cc` has `AVCaptureDevice`,
+`AVCaptureDeviceFormat`, `AVFrameRateRange`, `AVCaptureDeviceInput`,
+`AVCaptureSession` and `AVCaptureVideoDataOutput` on a `platform::CameraSource`
+(`include/nightcap/platform/camera.h`; SDL3's camera API in
+`src/platform/sdl_camera.cc`).
+
+- **Off by default.** The camera is listed only with `NIGHTCAP_CAMERA=1`.
+  Without it video authorization reads denied and no device exists, so nothing
+  can open one. `requestAccessForMediaType:` answers with the current state on
+  the main queue. Audio authorization reads authorized: the microphone is
+  CoreAudio's.
+- **Devices.** One object per camera for the life of the process, so `uniqueID`
+  is the same `NSString` every time (the client compares pointers). One format
+  per frame size, `'420v'`, with one frame-rate range from 1 to the device's
+  fastest; frames above `activeVideoMinFrameDuration` are dropped here.
+- **Sessions.** `startRunning` opens the camera on its own thread (a desktop
+  portal may ask the user, up to 30 s) and posts
+  `AVCaptureSessionDidStartRunningNotification`; a camera that does not open
+  posts `AVCaptureSessionRuntimeErrorNotification` with an `NSError`. Each frame
+  becomes an NV12 `CVPixelBuffer` in a `CMSampleBuffer` and goes to the output's
+  delegate on its queue. A queue that is behind drops frames (one pending with
+  `alwaysDiscardsLateVideoFrames`, four without).
+- Not done: connect and disconnect notifications, `AVCaptureConnection`,
+  session presets, output scaling.
+
+## WebKit
+
+`src/darwin/webkit.cc` has `WKWebView` (an `NSView`), `WKWebViewConfiguration`,
+`WKPreferences`, `WKUserContentController`, `WKScriptMessage`,
+`WKWebsiteDataStore`, `WKHTTPCookieStore` and the legacy `WebPreferences`.
+
+The page is shown by Nightcap 0.x's WebKitGTK helper,
+`nightcap_webview_helper` (`src/webview/`, started through
+`src/runtime/webview_helper_launcher.cc`), in its own window; the `WKWebView`
+inside the client's panel is the handle to it. The helper is found beside
+`nightcap-run`, under `NIGHTCAP_PROJECT_ROOT/bin`, in the install directories,
+or at `NIGHTCAP_WEBVIEW_HELPER`. `-DNIGHTCAP_WEBVIEW=AUTO|ON|OFF` builds it
+(gtk4, webkitgtk-6.0, nlohmann_json, libcurl).
+
+- `loadRequest:` starts the helper, or loads in the running one. The helper
+  only opens HTTPS on roblox.com. `didFinishNavigation:` is sent once the
+  window is up, which is where the client removes its spinner; a helper that
+  cannot start sends `didFailProvisionalNavigation:withError:`.
+- The `.ROBLOSECURITY` cookie the client puts in the cookie store is handed to
+  the helper before its first load, and a sign-in made in the helper comes back
+  through `getAllCookies:`. Other cookies (the theme ones) are kept in the
+  store and not sent to the helper.
+- `RobloxWKHybrid` script messages reach the registered handler as a dictionary
+  with the `command` string. `evaluateJavaScript:` runs in the page; no result
+  comes back.
+- Closing the helper window sends the navigation delegate
+  `closeButtonAction:`, the client's own close path.
+- The helper's user agent ends in `Roblox/Darwin`. `valueForKey:@"userAgent"`
+  is nil, so the client keeps its own default for its HTTP stack.
+- Not done: the client's navigation policy delegate is not asked (the helper's
+  policy decides), no back/forward from the client's buttons, no open-panel or
+  alert delegate calls, and a view the client hides still shows its window.
+
+## Frameworks that answer no
+
+- **Contacts.** Authorization is denied without asking; requests and
+  enumeration fail with an `NSError`. Linux has no system address book.
+- **CoreML.** `MLModel` loading fails with an `NSError` (there is no Core ML
+  runtime); `MLMultiArray`, `MLFeatureValue`, `MLModelConfiguration` and
+  `MLPredictionOptions` are real value classes.
+- **ForceFeedback.** `FFIsForceFeedback` says no for every service, which is
+  all the client's SDL asks; the other twelve calls reject their handles.
+- **Metal.** `MTLCreateSystemDefaultDevice` returns nil and `MTLCopyAllDevices`
+  an empty array, which keeps the client on OpenGL. The descriptor classes and
+  `MTLCaptureManager` come with Metal on Vulkan (`docs/DARWIN_METAL.md`).
 
 ## Limits
 

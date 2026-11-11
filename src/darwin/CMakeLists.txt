@@ -51,8 +51,9 @@ add_library(nightcap_darwin STATIC
   foundation/fnd_tasks.cc
   foundation/fnd_misc.cc
   foundation/fnd_kvo.cc
-  foundation/fnd_devices.cc
   foundation/fnd_gamecontroller.cc
+  foundation/fnd_coreml.cc
+  foundation/fnd_capture.cc
   foundation/fnd_runloop.cc
   corefoundation.cc
   foundation/fnd_core.cc
@@ -84,7 +85,7 @@ add_library(nightcap_darwin STATIC
 add_library(Nightcap::Darwin ALIAS nightcap_darwin)
 
 target_sources(nightcap_darwin PRIVATE
-  foundation/fnd_missing.cc carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc coreaudio_types.h audiounit.cc audioconverter.cc corevideo.cc coremedia.cc videotoolbox.cc media_types.h systemconfiguration.cc coreservices.cc fsevents.cc mach_task.cc unix_extras.cc usr_libs.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_headless.cc appkit/ak_misc.cc
+  foundation/fnd_missing.cc carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc coreaudio_types.h audiounit.cc audioconverter.cc corevideo.cc coremedia.cc videotoolbox.cc media_types.h forcefeedback.cc webkit.cc systemconfiguration.cc coreservices.cc fsevents.cc mach_task.cc unix_extras.cc usr_libs.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_headless.cc appkit/ak_misc.cc
   appkit/ak_nib.cc appkit/ak_sdl.cc)
 
 # AppKit's window system is SDL3 when the build finds it; otherwise only the
@@ -99,6 +100,7 @@ endif()
 if(TARGET SDL3::SDL3)
   target_link_libraries(nightcap_darwin PRIVATE SDL3::SDL3)
   target_sources(nightcap_darwin PRIVATE ${PROJECT_SOURCE_DIR}/src/platform/sdl_gamepad_manager.cc
+    ${PROJECT_SOURCE_DIR}/src/platform/sdl_camera.cc
     ${PROJECT_SOURCE_DIR}/src/audio/audio_sink.cc ${PROJECT_SOURCE_DIR}/src/audio/sdl_audio_sink.cc
     ${PROJECT_SOURCE_DIR}/src/audio/sdl_audio_capture.cc)
   target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_SDL3=1)
@@ -111,6 +113,10 @@ if(NIGHTCAP_CURL STREQUAL "ON")
   find_package(CURL REQUIRED)
 elseif(NOT NIGHTCAP_CURL STREQUAL "OFF")
   find_package(CURL QUIET)
+endif()
+if(TARGET Nightcap::WebViewLauncher)
+  target_link_libraries(nightcap_darwin PRIVATE Nightcap::WebViewLauncher Nightcap::RuntimeSupport)
+  target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_WEBVIEW=1)
 endif()
 if(TARGET CURL::libcurl)
   target_link_libraries(nightcap_darwin PRIVATE CURL::libcurl)
@@ -170,8 +176,8 @@ endif()
 # context. Without -fexceptions their locals are not destroyed on the way out.
 set(_unwind_through
   libobjc.cc objc_call.cc objc_class.cc objc_forward.cc objc_object.cc
-  carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc audiounit.cc audioconverter.cc corevideo.cc coremedia.cc videotoolbox.cc systemconfiguration.cc coreservices.cc fsevents.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
-  foundation/fnd_missing.cc foundation.cc corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_kvo.cc foundation/fnd_devices.cc foundation/fnd_gamecontroller.cc foundation/fnd_runloop.cc
+  carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc audiounit.cc audioconverter.cc corevideo.cc coremedia.cc videotoolbox.cc forcefeedback.cc webkit.cc systemconfiguration.cc coreservices.cc fsevents.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
+  foundation/fnd_missing.cc foundation.cc corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_kvo.cc foundation/fnd_gamecontroller.cc foundation/fnd_coreml.cc foundation/fnd_capture.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
   foundation/fnd_dictionary.cc foundation/fnd_extra.cc foundation/fnd_string.cc
   foundation/fnd_string_methods.cc foundation/fnd_system.cc foundation/fnd_value.cc)

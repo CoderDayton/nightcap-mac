@@ -138,18 +138,21 @@ same kind of problem for Android: struct translation, errno, pthread, sockets.
 - CoreAudio (14 C), AudioToolbox (19 C), AudioUnit: output and voice input,
   AAC for video. Done on SDL audio and libavcodec (`docs/DARWIN_FOUNDATION.md`).
 - IOKit (63 C): mostly HID for the bundled SDL3's joystick backend, plus
-  power-source info. GameController (31 C, 7 cls) and ForceFeedback (13 C),
-  CoreHaptics (4 cls).
+  power-source info. GameController (31 C, 7 cls) and ForceFeedback (13 C,
+  done: no device), CoreHaptics (4 cls).
 - VideoToolbox (31 C), CoreMedia (26 C), CoreVideo (30 C), AVFoundation (4 cls:
   camera capture): voice/video chat and video playback. The three C frameworks
-  are done in software on libavcodec (`docs/DARWIN_FOUNDATION.md`).
+  are done in software on libavcodec, and camera capture on SDL3's camera API
+  (`docs/DARWIN_FOUNDATION.md`).
 
-### 7. Stub first
+### 7. Optional frameworks
 
-Weak or optional; returning "unavailable" should be enough to start:
-CoreML (5 cls), DeviceCheck (1 cls), UserNotifications (6 cls),
-ServiceManagement (1 cls), UniformTypeIdentifiers, Contacts (2 cls), and WebKit
-(3 cls: `WKWebView` for in-app web pages; needs a real answer later).
+Done (`docs/DARWIN_FOUNDATION.md`): CoreML (5 cls) and Contacts (2 cls) answer
+"unavailable"; WebKit (3 cls) shows `WKWebView` pages in the WebKitGTK helper.
+Still weak imports bound to nil: DeviceCheck (1 cls), UserNotifications
+(6 cls), ServiceManagement (1 cls), UniformTypeIdentifiers.
+
+The only imports left unbound are Metal's 8 classes (section 4).
 
 ## Suggested order
 

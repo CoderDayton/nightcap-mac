@@ -24,6 +24,8 @@ include(NightcapCompileOptions)
 
 add_subdirectory(src/macho)
 add_subdirectory(src/loader)
+add_subdirectory(src/runtime)
+add_subdirectory(src/webview)
 add_subdirectory(src/darwin)
 add_subdirectory(tools/macho-inspect)
 add_subdirectory(tools/loader-probe)
