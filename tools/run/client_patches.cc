@@ -35,23 +35,31 @@ void install_inert_crash_handle() {
   *reinterpret_cast<void***>(kCrashHandleGlobal + static_cast<std::uintptr_t>(g_slide)) = handle;
 }
 
+// Nightcap owns client updates. With no updater the client skips its version
+// check and never starts RobloxPlayerInstaller to replace its own bundle.
+bool no_updater() { return false; }
+
 struct Patch {
   const char* executable;
   const char* name;
   std::uintptr_t vaddr;
   std::span<const unsigned char> expected;
-  void (*hook)();
+  const void* hook;
 };
 
 // The patches target one client build; each is skipped unless the bytes at its
 // address match, so another build is never touched.
 constexpr unsigned char kCrashInitPrologue[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x48, 0x81, 0xec, 0x90, 0x01, 0x00, 0x00};
+// MacUpdateController's updater-exists check, through its first message send.
+constexpr unsigned char kUpdaterExistsPrologue[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48,
+                                                    0x83, 0xec, 0x48, 0x49, 0x89, 0xfc, 0x48, 0x8b, 0x3d, 0x01, 0x5f, 0x30, 0x07};
 
-constexpr Patch kPatches[] = {
-    {"RobloxPlayer", "inert crash reporter", 0x105960b36, kCrashInitPrologue, &install_inert_crash_handle},
+const Patch kPatches[] = {
+    {"RobloxPlayer", "inert crash reporter", 0x105960b36, kCrashInitPrologue, reinterpret_cast<const void*>(&install_inert_crash_handle)},
+    {"RobloxPlayer", "no client self-update", 0x10001f75c, kUpdaterExistsPrologue, reinterpret_cast<const void*>(&no_updater)},
 };
 
-std::array<unsigned char, 12> jump_to(void (*hook)()) {
+std::array<unsigned char, 12> jump_to(const void* hook) {
   std::array<unsigned char, 12> code = {0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0};
   const auto address = reinterpret_cast<std::uintptr_t>(hook);
   std::memcpy(&code[2], &address, sizeof address);

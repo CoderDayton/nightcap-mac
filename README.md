@@ -92,8 +92,10 @@ browser opens in `nightcap_webview_helper`, a WebKitGTK window
 RobloxCrashHandler run through `nightcap-run` again. After loading,
 `tools/run/client_patches.cc` applies guarded binary patches to known
 executables: each one checks the expected bytes first and is skipped on a
-mismatch. The only one replaces Crashpad's crash-reporter setup with an inert
-handle, since Mach IPC does not cross processes.
+mismatch. One replaces Crashpad's crash-reporter setup with an inert handle,
+since Mach IPC does not cross processes. The other tells the client it has no
+updater, so it skips its version check and never starts RobloxPlayerInstaller
+to replace its own bundle; Nightcap's updater owns client versions.
 
 ## Credits
 
