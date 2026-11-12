@@ -127,6 +127,10 @@ VulkanMemoryAllocator):
     drew to it are not submitted (their status is an error).
 - The window host makes a Vulkan window when the Metal device exists, a GL
   window otherwise.
+- Nightcap's own drawing goes in after the client's: the server-info overlay
+  is composited onto each drawable before it is presented
+  (`src/graphics/overlay_compositor.cc`), and texture overrides replace
+  matching textures as the client uploads them (`docs/CARRYOVER_PORT.md`).
 - `Nightcap::Air` in `src/air/` translates the client's compiled shaders:
   - `ReadMetallib` lists a metallib's functions and their bitcode.
   - LLVM (the system's shared library, through its C API) reads the

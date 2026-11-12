@@ -6,8 +6,8 @@ convention, so the client's code runs natively; the layer loads its Mach-O
 images and supplies the system libraries and frameworks it imports.
 
 Early development. `nightcap-run` downloads Roblox's Mac client, loads it and
-runs it as far as the sign-in screen in an OpenGL window. Signed-in play is
-untested.
+runs it as far as the sign-in screen, drawn through Metal on Vulkan (OpenGL
+with `NIGHTCAP_METAL=0`). Signed-in play is untested.
 
 ## Status
 
@@ -24,10 +24,10 @@ untested.
 | CoreGraphics, IOKit, SystemConfiguration | Done for what the client calls: one 1920x1080 display and inert input events; no HID devices, a registry holding only the platform expert (per-launch UUID and serial) and battery power sources from sysfs; reachability from the default route |
 | Carbon, CoreServices | Done: keyboard queries; uniform types, `UCKeyTranslate` and FSEvents over inotify; see `docs/DARWIN_APPKIT.md` |
 | AppKit | Done on SDL3: windows, views, events, nib loading, `NSOpenGLContext`; controls store state and draw nothing; see `docs/DARWIN_APPKIT.md` |
-| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code, the update check and the mimalloc check; with a window it creates the GL 3.2 context, passes the client's graphics init and draws the Luau app's sign-in screen; the only imports still unbound are Metal's 8 |
+| `nightcap-run` | Loads RobloxPlayer with no unbound imports, runs its launch code and draws the Luau app's sign-in screen; brings the saved settings, FPS/ping/location overlay, Discord presence and texture overrides to the client |
 | Updater | Done: `nightcap-updater` downloads the Mac client zip, checks it and keeps the builds under `~/.local/share/nightcap/payloads/`; a build not in `config/roblox_compatibility.json` must pass two test launches first |
-| Settings | Window done (`nightcap-run --settings`); many rows save values nothing reads yet, listed in `docs/CARRYOVER_PORT.md` |
-| Metal | Planned, on Vulkan; see `docs/DARWIN_METAL.md` |
+| Settings | Done (`nightcap-run --settings`), with the FFlag editor; what each row drives is in `docs/CARRYOVER_PORT.md` |
+| Metal | Default renderer, on Vulkan 1.3 with VMA; the client's AIR shaders translate to SPIR-V through the system LLVM; see `docs/DARWIN_METAL.md` |
 
 ## Layout
 
@@ -36,14 +36,19 @@ include/nightcap/   public headers, by module
 src/macho/          Mach-O parser (Nightcap::MachO)
 src/loader/         dyld-style loader (Nightcap::Loader)
 src/darwin/         Darwin layer (Nightcap::Darwin): libSystem, libobjc, Foundation,
-                    CoreFoundation, AppKit (appkit/); generated/ is darwin-gen output
+                    CoreFoundation, AppKit (appkit/), Metal binding; generated/ is
+                    darwin-gen output
+src/metal/          Metal objects on Vulkan (Nightcap::Metal)
+src/air/            AIR shaders to SPIR-V (Nightcap::Air)
 src/config/         config.yaml and fflags.json
 src/runtime/        paths, session log, instance lock, helper launchers
 src/platform/       SDL side: events, key codes, clipboard, displays, gamepads
 src/window/         SDL window host under AppKit
-src/graphics/       present-mode policy
+src/graphics/       present-mode policy, Vulkan device and swapchain, overlay
+                    compositor, texture overrides
 src/audio/          SDL audio under CoreAudio
 src/webview/        WebKitGTK helper behind WKWebView
+src/session/        game events from the client log, server-info overlay, Discord
 src/update/         updater for Roblox's Mac client zip
 src/ui/             libadwaita Settings window and failure dialog
 tools/              nightcap-run, nightcap-updater, nightcap-macho-inspect,
@@ -59,8 +64,9 @@ docs/               design notes and the client's needs map
 
 Needs CMake 3.24+, Ninja, a C++23 compiler and GoogleTest. The Mach-O test
 fixtures also need `clang` and `ld64.lld`; without them those tests skip.
-The Vulkan path (for Metal, in progress) is built when the Vulkan loader,
-SDL3 and VulkanMemoryAllocator are found.
+Metal is built when the Vulkan loader, SDL3 and VulkanMemoryAllocator are
+found; its shaders need the system's shared LLVM library. Texture overrides
+need libpng.
 
 The Mach-O libc++ also needs `clang++`, `git` and Python 3.11. The first
 configure fetches Apple's open-source headers into `~/.cache/nightcap/apple-oss`

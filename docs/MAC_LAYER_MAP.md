@@ -152,7 +152,8 @@ Done (`docs/DARWIN_FOUNDATION.md`): CoreML (5 cls) and Contacts (2 cls) answer
 Still weak imports bound to nil: DeviceCheck (1 cls), UserNotifications
 (6 cls), ServiceManagement (1 cls), UniformTypeIdentifiers.
 
-The only imports left unbound are Metal's 8 classes (section 4).
+No imports are left unbound (`nightcap-loader-probe` on the
+2fc79d515be6449d client: 0 symbols, 22 weak imports bound to nil).
 
 ## Suggested order
 
