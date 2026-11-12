@@ -4,10 +4,11 @@ Type=Application
 Name=Nightcap
 GenericName=Roblox Player
 Comment=Play Roblox on Linux
-Exec=nightcap-run
+Exec=nightcap-run %u
 Icon=io.github.CoderDayton.nightcap
 StartupWMClass=io.github.CoderDayton.nightcap
 Categories=Game;
+MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;
 Terminal=false
 Actions=settings;
 

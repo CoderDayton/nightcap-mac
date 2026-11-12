@@ -297,4 +297,41 @@ int probe_editor_clear(void) {
   return (int)[[g_editor string] length];
 }
 
+@interface NSURL : NSObject
+- (id)absoluteString;
+@end
+@interface NSArray (Links)
+- (id)firstObject;
+@end
+@interface NSApplication (Launch)
+- (void)setDelegate:(id)delegate;
+- (void)finishLaunching;
+@end
+
+static int g_launch_step, g_will_at, g_open_at, g_did_at, g_opened, g_last_link_length;
+
+@interface LaunchDelegate : NSObject
+@end
+@implementation LaunchDelegate
+- (void)applicationWillFinishLaunching:(id)notification {
+  g_will_at = ++g_launch_step;
+}
+- (void)application:(id)app openURLs:(id)urls {
+  g_open_at = ++g_launch_step;
+  g_opened += (int)[urls count];
+  g_last_link_length = (int)[[[urls firstObject] absoluteString] length];
+}
+- (void)applicationDidFinishLaunching:(id)notification {
+  g_did_at = ++g_launch_step;
+}
+@end
+
+int probe_launch(void) {
+  [NSApp setDelegate:[LaunchDelegate new]];
+  [NSApp finishLaunching];
+  return g_will_at * 100 + g_open_at * 10 + g_did_at;
+}
+int probe_links_opened(void) { return g_opened; }
+int probe_last_link_length(void) { return g_last_link_length; }
+
 int main(void) { return 0; }

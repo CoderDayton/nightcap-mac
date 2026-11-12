@@ -4,8 +4,11 @@
 // NSApplication, NSEvent and the event pump between the backend and AppKit.
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <string>
+#include <vector>
 
 #include "../foundation/fnd_string.h"
 #include "ak.h"
@@ -27,6 +30,7 @@ bool g_terminating = false;
 bool g_active = false;
 Id g_drag_target = nullptr;
 std::vector<Id> g_posted;
+std::atomic<OpenUrlSource> g_url_source{nullptr};
 
 struct Monitor {
   std::uint64_t mask;
@@ -210,10 +214,24 @@ void activate(Id app) {
   tell_delegate(app, "applicationDidBecomeActive:", notification("NSApplicationDidBecomeActiveNotification", app));
 }
 
+void open_links(Id app) {
+  const OpenUrlSource source = g_url_source.load();
+  if (source == nullptr) return;
+  const std::vector<std::string> links = source();
+  Id delegate = S(app).delegate;
+  if (links.empty() || delegate == nullptr || !responds(delegate, "application:openURLs:")) return;
+  std::vector<Id> urls;
+  for (const std::string& link : links) {
+    if (Id url = cmsg(objc::class_named("NSURL"), "URLWithString:", string_utf8(link))) urls.push_back(url);
+  }
+  if (!urls.empty()) msg<void>(delegate, "application:openURLs:", app, array_from(urls));
+}
+
 void app_finish_launching(Id app, Sel) {
   if (g_launched) return;
   g_launched = true;
   tell_delegate(app, "applicationWillFinishLaunching:", notification("NSApplicationWillFinishLaunchingNotification", app));
+  open_links(app);
   tell_delegate(app, "applicationDidFinishLaunching:", notification("NSApplicationDidFinishLaunchingNotification", app));
   post("NSApplicationDidFinishLaunchingNotification", app);
   activate(app);
@@ -299,7 +317,20 @@ void app_pump(int timeout_ms) {
   Id app = app_shared(nullptr, nullptr);
   for (const appkit::RawEvent& event : raw) convert_raw(event, app);
   runloop_run(runloop_main(), 0, false);
+  if (g_launched) open_links(app);
 }
+
+void set_url_source(OpenUrlSource source) { g_url_source.store(source); }
+
+}
+
+namespace nightcap::darwin {
+
+void set_open_url_source(OpenUrlSource source) { ak::set_url_source(source); }
+
+}
+
+namespace nightcap::darwin::ak {
 
 int application_main(int, char**) {
   Id bundle = cmsg(g_classes.bundle, "mainBundle");

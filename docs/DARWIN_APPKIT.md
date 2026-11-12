@@ -10,6 +10,8 @@ normal build); AppKit itself draws nothing.
 
 - **Application.** `NSApplication` (`NSApp`, `run`, `terminate:`, delegate
   callbacks, `sendEvent:`, `nextEventMatchingMask:...`), `NSApplicationMain`
+  (links from `set_open_url_source` reach `application:openURLs:` between
+  will- and did-finish-launching, then on each event pump),
   and a nib loader. The loader reads the compiled `MainMenu.nib` keyed
   archive: custom objects, windows, custom views with their autoresizing
   masks, and outlet connections. Menus and actions are skipped.

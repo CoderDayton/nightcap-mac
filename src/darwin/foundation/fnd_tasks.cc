@@ -9,19 +9,42 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <filesystem>
 #include <mutex>
 #include <set>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "fnd.h"
 #include "fnd_url.h"
 #include "nightcap/darwin/dispatch.h"
+#include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libsystem.h"
 
 namespace nightcap::darwin::fnd {
 namespace {
 
 Class g_task, g_predicate, g_dnc, g_archiver, g_unarchiver, g_apple_events, g_scheduler;
+
+std::mutex g_relaunch_lock;
+std::string g_relaunch_executable;
+RelaunchHandler g_relaunch_handler = nullptr;
+
+bool same_file(const std::string& a, const std::string& b) {
+  std::error_code error;
+  return std::filesystem::weakly_canonical(a, error) == std::filesystem::weakly_canonical(b, error);
+}
+
+bool relaunch_taken(const std::string& path, const std::vector<std::string>& arguments) {
+  RelaunchHandler handler = nullptr;
+  {
+    const std::lock_guard guard(g_relaunch_lock);
+    if (g_relaunch_handler == nullptr || !same_file(path, g_relaunch_executable)) return false;
+    handler = g_relaunch_handler;
+  }
+  return handler(arguments);
+}
 
 Id retained(Id object) { return object != nullptr ? objc::retain(object) : nullptr; }
 void replace(Id& slot, Id value) {
@@ -83,6 +106,12 @@ bool task_start(Id self, std::string& problem) {
   request.arguments.push_back(t.path);
   if (const auto* args = array_items(t.arguments)) {
     for (Id a : *args) request.arguments.push_back(utf8_of(a));
+  }
+  if (relaunch_taken(t.path, std::vector<std::string>(request.arguments.begin() + 1, request.arguments.end()))) {
+    t.status = 0;
+    t.reason = 1;
+    if (t.handler != nullptr) call_block<void, Id>(t.handler, self);
+    return true;
   }
   if (t.environment != nullptr) {
     if (const auto* keys = array_items(msg(t.environment, "allKeys"))) {
@@ -449,3 +478,13 @@ void define_tasks() {
 }
 
 }  // namespace nightcap::darwin::fnd
+
+namespace nightcap::darwin {
+
+void set_relaunch_handler(std::string executable, RelaunchHandler handler) {
+  const std::lock_guard guard(fnd::g_relaunch_lock);
+  fnd::g_relaunch_executable = std::move(executable);
+  fnd::g_relaunch_handler = handler;
+}
+
+}

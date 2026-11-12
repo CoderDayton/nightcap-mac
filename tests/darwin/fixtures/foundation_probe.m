@@ -122,7 +122,13 @@ typedef struct {
 
 @interface NSString (Extra)
 - (NSString*)stringByTrimmingCharactersInSet:(id)set;
+- (id)dataUsingEncoding:(NSUInteger)encoding;
 @end
+
+int probe_string_data(void) {
+  NSData* data = [[NSString stringWithUTF8String:"h\xc3\xa9llo"] dataUsingEncoding:4];
+  return (int)[data length] * 1000 + ((const unsigned char*)[data bytes])[1];
+}
 
 @interface NSUUID : NSObject
 + (id)UUID;
@@ -537,6 +543,13 @@ int probe_cookies(void) {
 int probe_task(void) {
   NSArray* arguments = [NSArray arrayWithObjects:@"-c", @"exit 3", nil];
   NSTask* task = [NSTask launchedTaskWithLaunchPath:@"/bin/sh" arguments:arguments];
+  [task waitUntilExit];
+  return [task terminationStatus];
+}
+
+int probe_relaunch(void) {
+  NSArray* arguments = [NSArray arrayWithObjects:@"-protocolString", @"roblox-player:1+launchmode:play", nil];
+  NSTask* task = [NSTask launchedTaskWithLaunchPath:@"/nonexistent/RobloxPlayer.app/Contents/MacOS/RobloxPlayer" arguments:arguments];
   [task waitUntilExit];
   return [task terminationStatus];
 }

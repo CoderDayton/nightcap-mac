@@ -209,6 +209,7 @@ Id string_data(Id self, Sel, std::uint64_t encoding, bool) {
   if (!encode(utf16_of(self), encoding, bytes)) return nullptr;
   return data_from(bytes.data(), bytes.size());
 }
+Id string_data_strict(Id self, Sel sel, std::uint64_t encoding) { return string_data(self, sel, encoding, false); }
 // NSCocoaErrorDomain write failure codes.
 constexpr std::int64_t kNoSuchFile = 4, kWriteUnknown = 512, kWriteNoPermission = 513, kWriteInvalidName = 514, kWriteBadEncoding = 517,
                        kWriteUnsupportedScheme = 518, kWriteOutOfSpace = 640, kWriteReadOnlyVolume = 642;
@@ -599,6 +600,7 @@ void define_strings() {
       .method("cStringUsingEncoding:", string_cstring)
       .method("getCharacters:range:", string_get_characters)
       .method("dataUsingEncoding:allowLossyConversion:", string_data)
+      .method("dataUsingEncoding:", string_data_strict)
       .method("writeToFile:atomically:encoding:error:", string_write_file, "c44@0:8@16c24Q28^@36")
       .method("writeToURL:atomically:encoding:error:", string_write_url, "c44@0:8@16c24Q28^@36")
       .method("substringFromIndex:", string_substring_from)

@@ -120,6 +120,29 @@ TEST(SessionLogTest, CapturesBothStreamsAndUpdatesLatest) {
   EXPECT_NE(contents.find("[nightcap] log="), std::string::npos);
 }
 
+TEST(SessionLogTest, KeepsJoinTicketsOutOfTheLog) {
+  TemporaryDirectory temporary;
+  const MapEnvironment environment({
+      {"HOME", (temporary.root() / "home").string()},
+      {"NIGHTCAP_STATE_ROOT", (temporary.root() / "state").string()},
+  });
+  const Paths paths = Paths::FromEnvironment(environment);
+  std::filesystem::path session_path;
+  {
+    SessionLog log = SessionLog::Start(environment, paths);
+    ASSERT_TRUE(log) << log.error();
+    session_path = log.path();
+    std::cout << "openURLs:roblox-player:1+gameinfo:SEC" << std::flush;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::cout << "RET+launchmode:play\nArgument 2 = gameinfo:SECRET\nlast line without newline" << std::flush;
+  }
+  const std::string contents = ReadFile(session_path);
+  EXPECT_EQ(contents.find("SEC"), std::string::npos) << contents;
+  EXPECT_NE(contents.find("openURLs:roblox-player:[redacted]\n"), std::string::npos) << contents;
+  EXPECT_NE(contents.find("Argument 2 = gameinfo:[redacted]\n"), std::string::npos) << contents;
+  EXPECT_NE(contents.find("last line without newline"), std::string::npos) << contents;
+}
+
 TEST(SessionLogTest, PreservesSessionsStartedInTheSameSecond) {
   TemporaryDirectory temporary;
   const MapEnvironment environment({

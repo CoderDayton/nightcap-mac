@@ -375,6 +375,7 @@ endif()
 gtest_discover_tests(session_test)
 
 add_executable(runtime_base_test
+  runtime/external_launch_broker_test.cc
   runtime/failure_dialog_test.cc
   runtime/fleasion_test.cc
   runtime/fleasion_trust_test.cc

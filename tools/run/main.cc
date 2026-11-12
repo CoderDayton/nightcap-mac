@@ -9,6 +9,7 @@
 // per-user instance lock and starts the session log. Programs the client
 // spawns run as --child and inherit all three from it.
 
+#include <fcntl.h>
 #include <signal.h>
 #include <ucontext.h>
 
@@ -50,6 +51,7 @@
 #include "nightcap/config/load.h"
 #include "nightcap/loader/linker.h"
 #include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/external_launch_broker.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/running_instance.h"
 #include "nightcap/runtime/failure_dialog.h"
@@ -84,13 +86,83 @@ namespace {
 constexpr std::string_view kUsage =
     "usage: nightcap-run [--continue] [--headless] [--child] [--system-root DIR] [<executable> [args...]]\n"
     "       nightcap-run --settings\n"
+    "       nightcap-run <roblox-player: or roblox: link>\n"
     "  --child     run a program the client spawned, under the session that started it\n"
     "  --settings  open Nightcap Settings\n"
-    "  With no executable, updates and runs the installed Roblox client.\n";
+    "  With no executable, updates and runs the installed Roblox client. A link opens\n"
+    "  in it, or in the Nightcap already running.\n";
 
 using MainFn = int (*)(int, char**, char**, char**);
 
 const nightcap::loader::Linker* g_linker = nullptr;
+
+std::vector<std::string> g_launch_environment;
+std::vector<std::string> g_unbrokered_links;
+bool g_relaunch_pending = false;
+
+std::string self_program() {
+  const char* self = std::getenv("NIGHTCAP_RUN_BIN");
+  return self != nullptr && self[0] == '/' && access(self, X_OK) == 0
+             ? std::string(self)
+             : std::filesystem::read_symlink("/proc/self/exe").string();
+}
+
+nightcap::Status collect_link(void* context, const std::string& link) {
+  static_cast<std::vector<std::string>*>(context)->push_back(link);
+  return nightcap::Status::Ok();
+}
+
+std::vector<std::string> take_launch_links() {
+  std::vector<std::string> links = std::exchange(g_unbrokered_links, {});
+  (void)nightcap::runtime::DrainActiveExternalLaunchRequests({&links, collect_link},
+                                                             nightcap::runtime::kMaximumPendingExternalLaunches);
+  return links;
+}
+
+void open_after_exit(std::string link) {
+  std::string self = self_program();
+  std::vector<char*> argv{self.data(), link.data(), nullptr};
+  std::vector<char*> envp;
+  for (std::string& entry : g_launch_environment) envp.push_back(entry.data());
+  envp.push_back(nullptr);
+  int ends[2];
+  if (pipe2(ends, O_CLOEXEC) != 0) {
+    std::fprintf(stderr, "nightcap-run: cannot restart for the join link: %s\n", std::strerror(errno));
+    return;
+  }
+  std::fflush(nullptr);
+  const pid_t child = fork();
+  if (child == 0) {
+    if (ends[0] != 3) dup2(ends[0], 3);
+    close_range(4, ~0U, 0);
+    char byte;
+    while (read(3, &byte, 1) < 0 && errno == EINTR) {
+    }
+    close(3);
+    execve(argv[0], argv.data(), envp.data());
+    constexpr char kFailed[] = "nightcap-run: cannot restart for the join link\n";
+    (void)!write(2, kFailed, sizeof(kFailed) - 1);
+    _exit(127);
+  }
+  close(ends[0]);
+  if (child < 0) {
+    std::fprintf(stderr, "nightcap-run: cannot restart for the join link: %s\n", std::strerror(errno));
+    close(ends[1]);
+  }
+}
+
+bool keep_relaunch_link(const std::vector<std::string>& arguments) {
+  for (std::size_t i = 0; i + 1 < arguments.size(); ++i) {
+    if (arguments[i] == "-protocolString" && nightcap::runtime::IsRobloxLaunchLink(arguments[i + 1])) {
+      if (!std::exchange(g_relaunch_pending, true)) {
+        std::fputs("[nightcap] the client restarts for a join link\n", stderr);
+        open_after_exit(arguments[i + 1]);
+      }
+      return true;
+    }
+  }
+  return false;
+}
 
 void describe(const char* label, std::uintptr_t address) {
   const auto info = g_linker->describe_address(address);
@@ -136,6 +208,7 @@ struct Session {
   nightcap::runtime::SingleInstanceLock data_lock;
   nightcap::runtime::SessionLog log;
   nightcap::config::Settings settings;
+  std::shared_ptr<nightcap::runtime::ExternalLaunchBroker> broker;
 };
 
 struct Performance {
@@ -298,7 +371,7 @@ std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths) {
 
 // Config, instance lock and session log, in that order, so a second launch
 // leaves no log behind. Returns nothing when the launch must stop.
-std::optional<Session> start_session(bool* headless) {
+std::optional<Session> start_session(bool* headless, const std::string& link, bool* forwarded) {
   const nightcap::runtime::ProcessEnvironment environment;
   const auto paths = nightcap::runtime::Paths::FromEnvironment(environment);
   const nightcap::config::BootstrapResult bootstrapped =
@@ -347,9 +420,19 @@ std::optional<Session> start_session(bool* headless) {
   // The updater's test launch runs beside the user's session, on its own lock.
   std::error_code state_error;
   nightcap::runtime::Paths::EnsureDirectory(paths.state_root(), &state_error);
-  auto lock = environment.GetOr("NIGHTCAP_ISOLATED_CANARY", "0") == "1"
-                  ? nightcap::runtime::SingleInstanceLock::Acquire(paths.state_root() / "canary.instance.lock")
-                  : nightcap::runtime::SingleInstanceLock::AcquireForCurrentUser();
+  const bool canary = environment.GetOr("NIGHTCAP_ISOLATED_CANARY", "0") == "1";
+  auto lock = canary ? nightcap::runtime::SingleInstanceLock::Acquire(paths.state_root() / "canary.instance.lock")
+                     : nightcap::runtime::SingleInstanceLock::AcquireForCurrentUser();
+  if (lock.already_running() && !link.empty() && !canary) {
+    const nightcap::Status sent = nightcap::runtime::ExternalLaunchBroker::ForwardToOwner({}, link);
+    if (!sent) {
+      std::fprintf(stderr, "nightcap-run: could not hand the link to the running Nightcap: %s\n", sent.message().c_str());
+      return std::nullopt;
+    }
+    std::fputs("nightcap-run: handed the link to the running Nightcap\n", stderr);
+    *forwarded = true;
+    return std::nullopt;
+  }
   if (lock.already_running()) {
     std::fputs("nightcap-run: Nightcap is already running\n", stderr);
     return std::nullopt;
@@ -359,6 +442,20 @@ std::optional<Session> start_session(bool* headless) {
     return std::nullopt;
   }
   setenv(nightcap::runtime::kInstanceLockVariable, lock.path().c_str(), 1);
+
+  std::shared_ptr<nightcap::runtime::ExternalLaunchBroker> broker;
+  if (!canary) {
+    const nightcap::Status listening = nightcap::runtime::ExternalLaunchBroker::StartOwnerAfterLockAcquired(
+        {}, &broker, link.empty() ? nullptr : &link);
+    if (listening) {
+      (void)nightcap::runtime::InstallActiveExternalLaunchBroker(broker);
+    } else {
+      std::fprintf(stderr, "[nightcap] links opened later will not reach this session: %s\n",
+                   listening.message().c_str());
+      broker.reset();
+    }
+  }
+  if (!broker && !link.empty()) g_unbrokered_links.push_back(link);
 
   const std::filesystem::path data_lock_path = nightcap::runtime::RobloxDataLockPath(paths);
   auto data_lock = nightcap::runtime::SingleInstanceLock::Acquire(data_lock_path);
@@ -392,7 +489,7 @@ std::optional<Session> start_session(bool* headless) {
   for (const nightcap::config::IgnoredKey& ignored : config.ignored) {
     std::fprintf(stderr, "[nightcap] config: %s\n", ignored.reason.c_str());
   }
-  return Session{std::move(lock), std::move(data_lock), std::move(log), std::move(settings)};
+  return Session{std::move(lock), std::move(data_lock), std::move(log), std::move(settings), std::move(broker)};
 }
 
 constexpr unsigned char kArrowStandIn[] = {
@@ -534,6 +631,7 @@ std::filesystem::path installed_client() {
 }  // namespace
 
 int main(int argc, char** argv, char** envp) {
+  for (char** entry = envp; entry != nullptr && *entry != nullptr; ++entry) g_launch_environment.emplace_back(*entry);
   nightcap::loader::LoadOptions options;
   options.unresolved = nightcap::loader::UnresolvedPolicy::kStub;
   bool headless = false;
@@ -555,6 +653,14 @@ int main(int argc, char** argv, char** envp) {
       std::fputs(kUsage.data(), stderr);
       return 2;
     }
+  }
+  std::string link;
+  if (first < argc && nightcap::runtime::IsRobloxLaunchLink(argv[first])) {
+    if (child || first + 1 != argc) {
+      std::fputs(kUsage.data(), stderr);
+      return 2;
+    }
+    link = argv[first++];
   }
   const bool installed = first >= argc;
 #ifndef NIGHTCAP_HAS_UPDATER
@@ -580,8 +686,11 @@ int main(int argc, char** argv, char** envp) {
       return 1;
     }
   } else {
-    session = start_session(&headless);
-    if (!session || !start_performance(session->settings, performance)) return 1;
+    bool forwarded = false;
+    session = start_session(&headless, link, &forwarded);
+    if (!session) return forwarded ? 0 : 1;
+    if (!start_performance(session->settings, performance)) return 1;
+    nightcap::darwin::set_open_url_source(take_launch_links);
   }
 #ifdef NIGHTCAP_HAS_UPDATER
   nightcap::runtime::BackgroundPayloadUpdate background_update;
@@ -605,12 +714,7 @@ int main(int argc, char** argv, char** envp) {
   }
 #endif
 
-  const char* self = std::getenv("NIGHTCAP_RUN_BIN");
-  std::vector<std::string> runner{
-      self != nullptr && self[0] == '/' && access(self, X_OK) == 0
-          ? std::string(self)
-          : std::filesystem::read_symlink("/proc/self/exe").string(),
-      "--child"};
+  std::vector<std::string> runner{self_program(), "--child"};
   if (options.unbound_calls_return_zero) runner.push_back("--continue");
   if (headless) runner.push_back("--headless");
   if (options.system_root) {
@@ -680,6 +784,7 @@ int main(int argc, char** argv, char** envp) {
   install_crash_report();
   const std::filesystem::path bundle = std::filesystem::canonical(executable).parent_path().parent_path().parent_path();
   if (bundle.extension() == ".app") nightcap::darwin::set_main_bundle_path(bundle.string());
+  if (session) nightcap::darwin::set_relaunch_handler(std::filesystem::absolute(executable).string(), keep_relaunch_link);
   if (session && !prepare_client_files(session->settings, bundle)) return 1;
   if (session) watch_game(session->settings, bundle, headless, game_watch);
 #ifdef NIGHTCAP_HAS_SKY_PACK

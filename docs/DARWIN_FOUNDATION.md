@@ -38,7 +38,9 @@ Nightcap's Foundation is C++ written on its own Objective-C runtime
   `NSURLErrorDomain` -1009. No delegates, uploads or downloads to files.
 - **Files and processes.** `NSFileHandle`, `NSFileManager` URL methods, and
   `NSTask` over `spawn_process()`, which runs Mach-O programs through the
-  runner set by `set_spawn_runner`.
+  runner set by `set_spawn_runner`. A task for the executable given to
+  `set_relaunch_handler` (the client relaunching itself for a join link) goes
+  to that handler and finishes with status 0.
 - **Other.** `NSOperationQueue` (`+mainQueue` runs blocks on the main dispatch
   queue), `NSPredicate` (`predicateWithBlock:` only), keyed archives of
   property-list graphs, and no-op `NSAppleEventManager`,

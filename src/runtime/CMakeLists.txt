@@ -5,6 +5,7 @@
 add_library(nightcap_runtime_support STATIC
   build_info.cc
   environment.cc
+  external_launch_broker.cc
   failure_dialog.cc
   fleasion.cc
   frame_rate_policy.cc

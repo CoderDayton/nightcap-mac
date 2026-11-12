@@ -172,6 +172,9 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_st
 void set_appkit_backend(std::unique_ptr<appkit::Backend> backend);
 appkit::Backend& appkit_backend();
 
+using OpenUrlSource = std::vector<std::string> (*)();
+void set_open_url_source(OpenUrlSource source);
+
 loader::HostLibrary make_appkit();
 loader::HostLibrary make_quartzcore();
 

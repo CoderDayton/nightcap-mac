@@ -9,6 +9,7 @@
 #include <fstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
@@ -52,6 +53,8 @@ TEST_F(DarwinFoundation, LiteralsAreUtf16Strings) { EXPECT_EQ(call("_probe_liter
 
 TEST_F(DarwinFoundation, StringOperationsWork) { EXPECT_EQ(call("_probe_string_operations"), 63); }
 
+TEST_F(DarwinFoundation, StringsEncodeToData) { EXPECT_EQ(call("_probe_string_data"), 6195); }
+
 TEST_F(DarwinFoundation, MutableStringsAppend) { EXPECT_EQ(call("_probe_mutable_string"), 1); }
 
 TEST_F(DarwinFoundation, NumbersKeepTheirValues) { EXPECT_EQ(call("_probe_number_values"), 31); }
@@ -87,6 +90,24 @@ TEST_F(DarwinFoundation, RequestsKeepCaseInsensitiveHeaders) { EXPECT_EQ(call("_
 TEST_F(DarwinFoundation, CookiesMatchDomainPathAndScheme) { EXPECT_EQ(call("_probe_cookies"), 0x1f); }
 
 TEST_F(DarwinFoundation, TasksRunHostPrograms) { EXPECT_EQ(call("_probe_task"), 3); }
+
+std::vector<std::string>& relaunch_arguments() {
+  static std::vector<std::string> arguments;
+  return arguments;
+}
+
+bool capture_relaunch(const std::vector<std::string>& arguments) {
+  relaunch_arguments() = arguments;
+  return true;
+}
+
+TEST_F(DarwinFoundation, RelaunchingTheClientGoesToTheHandler) {
+  relaunch_arguments().clear();
+  set_relaunch_handler("/nonexistent/RobloxPlayer.app/Contents/MacOS/RobloxPlayer", capture_relaunch);
+  EXPECT_EQ(call("_probe_relaunch"), 0);
+  set_relaunch_handler({}, nullptr);
+  EXPECT_EQ(relaunch_arguments(), (std::vector<std::string>{"-protocolString", "roblox-player:1+launchmode:play"}));
+}
 
 TEST_F(DarwinFoundation, PredicatesFilterArrays) { EXPECT_EQ(call("_probe_predicate"), 12); }
 

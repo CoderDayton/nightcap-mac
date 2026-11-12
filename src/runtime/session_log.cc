@@ -27,6 +27,7 @@
 
 #include "host_hardware.h"
 #include "nightcap/runtime/build_info.h"
+#include "nightcap/runtime/external_launch_broker.h"
 #include "nightcap/runtime/text_file.h"
 
 namespace nightcap::runtime {
@@ -156,11 +157,23 @@ void RunTeeProcess(int stdout_reader, int stderr_reader, int log_descriptor,
     int output;
     bool active;
     bool output_active;
+    std::string pending;
   };
   std::array<Source, 2> sources = {
-      {{stdout_reader, original_stdout, true, true},
-       {stderr_reader, original_stderr, true, true}}};
+      {{stdout_reader, original_stdout, true, true, {}},
+       {stderr_reader, original_stderr, true, true, {}}}};
   bool log_active = true;
+  const auto log_lines = [&](std::string& pending, bool everything) {
+    std::size_t end = pending.rfind('\n');
+    end = end == std::string::npos ? 0 : end + 1;
+    if (everything || pending.size() > 2 * kMaximumLaunchLinkBytes) end = pending.size();
+    if (end == 0) return;
+    if (log_active &&
+        !WriteAll(log_descriptor, RedactRobloxLaunchLinks(std::string_view(pending).substr(0, end)))) {
+      log_active = false;
+    }
+    pending.erase(0, end);
+  };
   std::array<char, 32768> buffer{};
   while (sources[0].active || sources[1].active) {
     std::array<pollfd, 2> descriptors = {
@@ -181,14 +194,14 @@ void RunTeeProcess(int stdout_reader, int stderr_reader, int log_descriptor,
       const ssize_t bytes = read(source.reader, buffer.data(), buffer.size());
       if (bytes > 0) {
         const std::size_t size = static_cast<std::size_t>(bytes);
-        if (log_active && !WriteAll(log_descriptor, std::string_view(buffer.data(), size))) {
-          log_active = false;
-        }
+        source.pending.append(buffer.data(), size);
+        log_lines(source.pending, false);
         if (source.output_active &&
             !WriteAll(source.output, std::string_view(buffer.data(), size))) {
           source.output_active = false;
         }
       } else if (bytes == 0 || errno != EINTR) {
+        log_lines(source.pending, true);
         close(source.reader);
         source.reader = -1;
         source.active = false;

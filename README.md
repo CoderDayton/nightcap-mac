@@ -108,7 +108,9 @@ build/tools/run/nightcap-run [--continue] [--headless] --system-root build/darwi
 ```
 
 With no executable, `nightcap-run` updates and runs the installed client, and
-`nightcap-run --settings` opens Settings. `nightcap-updater`
+`nightcap-run --settings` opens Settings. `nightcap-run <roblox-player: link>`
+opens a join link from the website in the running client, or starts one; the
+desktop entry registers it for `roblox-player:` and `roblox:`. `nightcap-updater`
 (`update|check-latest|verify-current|status|rollback`) manages the installed
 client. Settings and the failure dialog are libadwaita programs
 (`-DNIGHTCAP_UI=AUTO|ON|OFF`).
