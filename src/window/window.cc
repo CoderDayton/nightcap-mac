@@ -1153,9 +1153,6 @@ bool PumpEvents() {
       (void)PersistWindowState();
     }
     if (for_game && event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
-      if (g_text_input_owner != nullptr) {
-        g_text_input_owner->OnFocusLost();
-      }
       if (g_pointer_capture_owner != nullptr &&
           !g_pointer_capture_owner->OnFocusLost()) {
         std::fprintf(stderr,
@@ -1163,9 +1160,6 @@ bool PumpEvents() {
       }
     }
     if (for_game && event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
-      if (g_text_input_owner != nullptr) {
-        g_text_input_owner->OnFocusGained();
-      }
       if (g_pointer_capture_owner != nullptr &&
           !g_pointer_capture_owner->OnFocusGained(
               g_text_input_owner != nullptr && g_text_input_owner->active())) {
