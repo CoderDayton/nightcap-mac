@@ -1131,7 +1131,10 @@ bool PumpEvents() {
                           (event_window == game_window || event_window == nullptr);
     const bool close_request = event.type == SDL_EVENT_QUIT ||
                                event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED;
-    if (close_request && ShouldIgnoreCloseRequest()) {
+    // Nightcap's own quit, such as a test launch's automatic exit, is never
+    // ignored: only RequestQuit sets the flag before its event arrives.
+    if (close_request && !g_state.quit_requested &&
+        ShouldIgnoreCloseRequest()) {
       continue;
     }
     if (event.type == SDL_EVENT_QUIT) {
