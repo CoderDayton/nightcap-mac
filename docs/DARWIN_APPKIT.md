@@ -11,15 +11,15 @@ normal build); AppKit itself draws nothing.
 - **Application.** `NSApplication` (`NSApp`, `run`, `terminate:`, delegate
   callbacks, `sendEvent:`, `nextEventMatchingMask:...`), `NSApplicationMain`
   and a nib loader. The loader reads the compiled `MainMenu.nib` keyed
-  archive: custom objects, windows, custom views and outlet connections.
-  Menus and actions are skipped.
+  archive: custom objects, windows, custom views with their autoresizing
+  masks, and outlet connections. Menus and actions are skipped.
 - **Event pump.** `app_pump` polls the backend, turns raw events into
   `NSEvent`s (mouse, scroll, key with macOS virtual key codes, modifier
   flags), routes them through the window to the hit-tested view or the first
   responder, then runs one pass of the main run loop. The run loop's wake hook
   interrupts the backend wait, so timers and the main dispatch queue still fire.
-- **Windows and views.** `NSResponder` chain, `NSView` (frames, subviews,
-  conversions, hit testing), `NSWindow`/`NSPanel` (content rect vs. frame with a
+- **Windows and views.** `NSResponder` chain, `NSView` (frames, subviews
+  resized by their autoresizing masks, conversions, hit testing), `NSWindow`/`NSPanel` (content rect vs. frame with a
   28 pt title bar, key/main state, miniaturize, fullscreen, delegate
   notifications), `NSScreen`.
 - **Value classes and panels.** `NSColor`, `NSFont`, `NSImage`,
