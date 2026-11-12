@@ -5,8 +5,9 @@ compatibility layer. macOS and Linux share the x86-64 System V calling
 convention, so the client's code runs natively; the layer loads its Mach-O
 images and supplies the system libraries and frameworks it imports.
 
-Early development. `nightcap-run` loads RobloxPlayer, runs its `main`, loads its
-nib and runs the app delegate's launch code. It does not reach a window yet.
+Early development. `nightcap-run` downloads Roblox's Mac client, loads it and
+runs it as far as the sign-in screen in an OpenGL window. Signed-in play is
+untested.
 
 ## Status
 
@@ -23,8 +24,10 @@ nib and runs the app delegate's launch code. It does not reach a window yet.
 | CoreGraphics, IOKit, SystemConfiguration | Done for what the client calls: one 1920x1080 display and inert input events; no HID devices, a registry holding only the platform expert (per-launch UUID and serial) and battery power sources from sysfs; reachability from the default route |
 | Carbon, CoreServices | Done: keyboard queries; uniform types, `UCKeyTranslate` and FSEvents over inotify; see `docs/DARWIN_APPKIT.md` |
 | AppKit | Done on SDL3: windows, views, events, nib loading, `NSOpenGLContext`; controls store state and draw nothing; see `docs/DARWIN_APPKIT.md` |
-| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code, the update check and the mimalloc check; with a window it creates the GL 3.2 context, passes the client's graphics init and draws the Luau app's sign-in screen; 149 imports are still unbound (176 in `nightcap-loader-probe`, which does not stand in for missing classes), most in CoreVideo, VideoToolbox, CoreMedia and the audio frameworks |
-| OpenGL, Metal, audio, video, networking | Planned; see `docs/MAC_LAYER_MAP.md` |
+| `nightcap-run` | Loads RobloxPlayer's nib and runs its launch code, the update check and the mimalloc check; with a window it creates the GL 3.2 context, passes the client's graphics init and draws the Luau app's sign-in screen; the only imports still unbound are Metal's 8 |
+| Updater | Done: `nightcap-updater` downloads the Mac client zip, checks it and keeps the builds under `~/.local/share/nightcap/payloads/`; a build not in `config/roblox_compatibility.json` must pass two test launches first |
+| Settings | Window done (`nightcap-run --settings`); many rows save values nothing reads yet, listed in `docs/CARRYOVER_PORT.md` |
+| Metal | Planned, on Vulkan; see `docs/DARWIN_METAL.md` |
 
 ## Layout
 
@@ -34,9 +37,19 @@ src/macho/          Mach-O parser (Nightcap::MachO)
 src/loader/         dyld-style loader (Nightcap::Loader)
 src/darwin/         Darwin layer (Nightcap::Darwin): libSystem, libobjc, Foundation,
                     CoreFoundation, AppKit (appkit/); generated/ is darwin-gen output
-tools/              nightcap-run, nightcap-macho-inspect, nightcap-loader-probe,
-                    nightcap-darwin-tbd, darwin-gen (derives libSystem's ABI from
-                    Apple's headers)
+src/config/         config.yaml and fflags.json
+src/runtime/        paths, session log, instance lock, helper launchers
+src/platform/       SDL side: events, key codes, clipboard, displays, gamepads
+src/window/         SDL window host under AppKit
+src/graphics/       present-mode policy
+src/audio/          SDL audio under CoreAudio
+src/webview/        WebKitGTK helper behind WKWebView
+src/update/         updater for Roblox's Mac client zip
+src/ui/             libadwaita Settings window and failure dialog
+tools/              nightcap-run, nightcap-updater, nightcap-macho-inspect,
+                    nightcap-loader-probe, nightcap-darwin-tbd, darwin-gen
+                    (derives libSystem's ABI from Apple's headers)
+config/             client builds checked to work
 tests/              GoogleTest suites and Mach-O fixtures
 cmake/              shared build settings
 docs/               design notes and the client's needs map
@@ -81,6 +94,12 @@ To run a client build (use a throwaway `XDG_*` set and a memory limit):
 build/tools/run/nightcap-run [--continue] [--headless] --system-root build/darwin-root /path/to/RobloxPlayer
 ```
 
+With no executable, `nightcap-run` updates and runs the installed client, and
+`nightcap-run --settings` opens Settings. `nightcap-updater`
+(`update|check-latest|verify-current|status|rollback`) manages the installed
+client. Settings and the failure dialog are libadwaita programs
+(`-DNIGHTCAP_UI=AUTO|ON|OFF`).
+
 `--continue` logs unbound calls and returns 0 instead of aborting; `--headless`
 skips the SDL window system. AppKit uses SDL3 when CMake finds it
 (`-DNIGHTCAP_SDL=AUTO|ON|OFF`); without it only the headless backend exists.
@@ -90,9 +109,8 @@ browser opens in `nightcap_webview_helper`, a WebKitGTK window
 (`-DNIGHTCAP_WEBVIEW=AUTO|ON|OFF`). The camera stays off unless
 `NIGHTCAP_CAMERA=1` is set. Mach-O children such as
 RobloxCrashHandler run through `nightcap-run` again. After loading,
-`tools/run/client_patches.cc` applies guarded binary patches to known
-executables: each one checks the expected bytes first and is skipped on a
-mismatch. One replaces Crashpad's crash-reporter setup with an inert handle,
+`tools/run/client_patches.cc` applies guarded binary patches: each one finds
+its code by byte pattern and is skipped when the pattern is missing. One replaces Crashpad's crash-reporter setup with an inert handle,
 since Mach IPC does not cross processes. The other tells the client it has no
 updater, so it skips its version check and never starts RobloxPlayerInstaller
 to replace its own bundle; Nightcap's updater owns client versions.
@@ -102,5 +120,4 @@ to replace its own bundle; Nightcap's updater owns client versions.
 Ported from [Nightcap](https://github.com/CoderDayton/nightcap), which is a fork of
 [Mocktail](https://github.com/komaruworld/mocktail). Code taken from them keeps
 its Apache 2.0 license and copyright notices; see `LICENSE`. Files changed from
-Nightcap say so in their header. Files descended from Mocktail were modified by
-Nightcap contributors; the git history is the record of those changes.
+Nightcap say so in their header.
