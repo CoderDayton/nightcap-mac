@@ -7,6 +7,7 @@
 #include "nightcap/loader/linker.h"
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -47,9 +48,23 @@ Result<void> load_and_init(Linker& linker, const fs::path& executable) {
   return linker.run_initializers(1, argv, envp);
 }
 
+// Per process: ctest runs these in parallel, and overwriting a file another
+// test has mapped is a bus error there.
+const fs::path& process_dir() {
+  struct Owner {
+    fs::path path = fs::path(::testing::TempDir()) / ("nightcap-linker-test-" + std::to_string(getpid()));
+    ~Owner() {
+      std::error_code error;
+      fs::remove_all(path, error);
+    }
+  };
+  static const Owner owner;
+  return owner.path;
+}
+
 // A copy of the fixture executable in a directory without its dylib.
 fs::path lone_executable() {
-  const fs::path dir = fs::path(::testing::TempDir()) / "nightcap-lone-fixture";
+  const fs::path dir = process_dir() / "nightcap-lone-fixture";
   fs::create_directories(dir);
   fs::copy_file(kFixtureDir / "fixture", dir / "fixture", fs::copy_options::overwrite_existing);
   return dir / "fixture";
@@ -187,14 +202,14 @@ TEST(Linker, FreesOtherThreadsThreadLocalsWithLinker) {
 }
 
 fs::path make_system_root(std::string_view name) {
-  const fs::path root = fs::path(::testing::TempDir()) / std::string(name);
+  const fs::path root = process_dir() / std::string(name);
   fs::remove_all(root);
   fs::create_directories(root / "usr/lib");
   return root;
 }
 
 fs::path absolute_executable() {
-  const fs::path dir = fs::path(::testing::TempDir()) / "nightcap-absolute-app";
+  const fs::path dir = process_dir() / "nightcap-absolute-app";
   fs::create_directories(dir);
   fs::copy_file(kFixtureDir / "fixture_absolute", dir / "fixture_absolute",
                 fs::copy_options::overwrite_existing);
