@@ -214,7 +214,7 @@ TEST_F(MetalDeviceTest, RejectsDescriptorsMetalWouldReject) {
 
 TEST(Texture, WrapsASwapchainImageWithoutOwningIt) {
   const auto texture =
-      Texture::WrapSwapchainImage(VK_NULL_HANDLE, VK_NULL_HANDLE, kPixelFormatBGRA8Unorm, {640, 360}, nullptr, 0);
+      Texture::WrapSwapchainImage(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE, kPixelFormatBGRA8Unorm, {640, 360}, nullptr, 0);
   EXPECT_TRUE(texture->is_drawable());
   EXPECT_TRUE(texture->IsLive());
   EXPECT_EQ(texture->AttachmentView(1, 0), VK_NULL_HANDLE);

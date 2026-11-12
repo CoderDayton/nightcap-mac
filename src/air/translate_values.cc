@@ -396,8 +396,7 @@ Spirv::Id Translator::Load(LLVMTypeRef type, const Pointer& pointer, std::uint32
     for (std::uint32_t i = 0; i < shape.count; ++i) parts.push_back(Load(element, pointer, offset + i * size));
     return spirv_.Value(spv::Op::OpCompositeConstruct, TypeOf(shape), parts);
   }
-  const bool word = shape.kind == Shape::Kind::kFloat || (shape.kind == Shape::Kind::kInt && shape.bits == 32);
-  if (!word) return Bad("a load of something other than 32-bit numbers");
+  if (!shape.IsWord()) return Bad("a load of something other than 32-bit numbers");
   const Id bits = spirv_.Value(spv::Op::OpLoad, spirv_.Uint(), {WordAt(pointer, offset)});
   if (shape.kind == Shape::Kind::kInt) return bits;
   return spirv_.Value(spv::Op::OpBitcast, spirv_.Float(), {bits});
@@ -414,8 +413,7 @@ void Translator::Store(LLVMTypeRef type, Id value, const Pointer& pointer, std::
     }
     return;
   }
-  const bool word = shape.kind == Shape::Kind::kFloat || (shape.kind == Shape::Kind::kInt && shape.bits == 32);
-  if (!word) {
+  if (!shape.IsWord()) {
     Bad("a store of something other than 32-bit numbers");
     return;
   }

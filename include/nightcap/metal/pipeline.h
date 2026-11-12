@@ -165,6 +165,9 @@ class RenderPipeline final {
   VkShaderModule fragment_ = VK_NULL_HANDLE;
   std::vector<std::uint32_t> vertex_inputs_;
   std::uint32_t vertex_buffers_ = 0;
+  std::array<VkFormat, kColorTargets> color_formats_{};
+  VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
+  VkFormat stencil_format_ = VK_FORMAT_UNDEFINED;
   std::mutex lock_;
   std::map<std::uint32_t, VkPipeline> made_;
 };

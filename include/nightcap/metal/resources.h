@@ -94,10 +94,11 @@ class Texture final {
  public:
   // Fails for a pixel format, size or sample count the device cannot make.
   static Result<std::unique_ptr<Texture>> Create(std::shared_ptr<Device> device, const TextureDescriptor& descriptor);
-  // `owner` answers whether its `generation` of the image and view exists.
-  static std::unique_ptr<Texture> WrapSwapchainImage(VkImage image, VkImageView view, std::uint64_t pixel_format,
-                                                     VkExtent2D extent, std::shared_ptr<ImageOwner> owner,
-                                                     std::uint64_t generation);
+  // `owner` answers whether its `generation` of the image and view exists;
+  // `acquired` is signalled once the image may be drawn to.
+  static std::unique_ptr<Texture> WrapSwapchainImage(VkImage image, VkImageView view, VkSemaphore acquired,
+                                                     std::uint64_t pixel_format, VkExtent2D extent,
+                                                     std::shared_ptr<ImageOwner> owner, std::uint64_t generation);
   ~Texture();
 
   Texture(const Texture&) = delete;
@@ -124,6 +125,10 @@ class Texture final {
   ImageOwner* owner() const { return owner_.get(); }
   // Always true for a texture that owns its image.
   bool IsLive() const { return owner_ == nullptr || owner_->IsLive(generation_); }
+  // A drawable's acquire semaphore until submitted commands have waited on
+  // it; null after that. Read and cleared with the owner held.
+  VkSemaphore acquire_wait() const { return acquire_wait_; }
+  void clear_acquire_wait() { acquire_wait_ = VK_NULL_HANDLE; }
 
  private:
   Texture() = default;
@@ -138,6 +143,7 @@ class Texture final {
   VkImageLayout layout_ = VK_IMAGE_LAYOUT_UNDEFINED;
   std::shared_ptr<ImageOwner> owner_;
   std::uint64_t generation_ = 0;
+  VkSemaphore acquire_wait_ = VK_NULL_HANDLE;
   std::mutex views_lock_;
   std::map<std::pair<std::uint32_t, std::uint32_t>, VkImageView> attachment_views_;
 };

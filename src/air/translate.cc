@@ -247,13 +247,11 @@ void Translator::DeclareArgument(const Argument& argument, LLVMValueRef paramete
       return;
     }
     case Kind::kTexture: {
-      const Id texel = argument.texel == Scalar::kFloat ? spirv_.Float()
-                       : argument.texel == Scalar::kInt ? spirv_.Int()
-                                                        : spirv_.Uint();
+      const Id texel = TexelType(argument.texel);
       const spv::Dim dim = argument.shape == TextureShape::k3D     ? spv::Dim::Dim3D
                            : argument.shape == TextureShape::kCube ? spv::Dim::Cube
                                                                    : spv::Dim::Dim2D;
-      const bool sampled = argument.access == Access::kSample || argument.access == Access::kRead;
+      const bool sampled = !IsStorage(argument.access);
       // Texel, dimension, not a depth image, arrayed, multisampled, sampled
       // (1) or storage (2), and no fixed format: Metal's is not in the shader.
       const Id image = spirv_.Type(spv::Op::OpTypeImage,
@@ -275,6 +273,16 @@ void Translator::EnsureOpen() {
   if (open_) return;
   spirv_.Label();
   open_ = true;
+}
+
+void Translator::EnterBlock(LLVMBasicBlockRef block) {
+  block_ = block;
+  block_values_.clear();
+  block_pointers_.clear();
+}
+
+Spirv::Id Translator::SwitchTest(LLVMValueRef last, unsigned way) {
+  return spirv_.Value(spv::Op::OpIEqual, spirv_.Bool(), {Use(LLVMGetOperand(last, 0)), Use(SwitchCase(last, way))});
 }
 
 FlowGraph Translator::BuildGraph(LLVMValueRef function) {
@@ -455,13 +463,10 @@ void Translator::EmitSequence(const std::vector<Flow>& code) {
 }
 
 void Translator::EmitNode(const Node& node, int index) {
-  block_ = node.block;
-  block_values_.clear();
-  block_pointers_.clear();
+  EnterBlock(node.block);
   const LLVMValueRef last = LLVMGetBasicBlockTerminator(node.block);
   if (node.switch_case != 0) {
-    conditions_[index] = spirv_.Value(spv::Op::OpIEqual, spirv_.Bool(),
-                                      {Use(LLVMGetOperand(last, 0)), Use(SwitchCase(last, node.switch_case))});
+    conditions_[index] = SwitchTest(last, node.switch_case);
     return;
   }
   ForEachInstruction(node.block, [&](LLVMValueRef instruction) {
@@ -480,10 +485,7 @@ void Translator::EmitNode(const Node& node, int index) {
       if (ways == 2) conditions_[index] = Use(LLVMGetCondition(last));
       break;
     case Ending::kSwitch:
-      if (ways == 2) {
-        conditions_[index] = spirv_.Value(spv::Op::OpIEqual, spirv_.Bool(),
-                                          {Use(LLVMGetOperand(last, 0)), Use(SwitchCase(last, 1))});
-      }
+      if (ways == 2) conditions_[index] = SwitchTest(last, 1);
       break;
     case Ending::kUnreachable:
     case Ending::kOther:
@@ -500,9 +502,7 @@ void Translator::EmitEdge(int from, std::size_t way) {
   const Node& source = nodes_[static_cast<std::size_t>(from)];
   const Node& target = nodes_[static_cast<std::size_t>(graph_.successors[static_cast<std::size_t>(from)][way])];
   if (target.switch_case != 0) return;
-  block_ = source.block;
-  block_values_.clear();
-  block_pointers_.clear();
+  EnterBlock(source.block);
   // Phis take their values at once: all are read before any is written.
   std::vector<std::pair<Id, Id>> moves;
   ForEachInstruction(target.block, [&](LLVMValueRef phi) {

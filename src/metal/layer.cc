@@ -41,7 +41,7 @@ Result<std::shared_ptr<Layer::Drawable>> Layer::NextDrawable() {
   auto drawable = std::make_shared<Drawable>();
   drawable->layer = shared_from_this();
   drawable->frame = *frame;
-  drawable->texture = Texture::WrapSwapchainImage(frame->image, frame->view, *FindMetalFormat(frame->format),
+  drawable->texture = Texture::WrapSwapchainImage(frame->image, frame->view, frame->acquired, *FindMetalFormat(frame->format),
                                                   frame->extent, drawable->layer, frame->generation);
   return drawable;
 }

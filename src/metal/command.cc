@@ -380,15 +380,26 @@ Result<void> CommandBuffer::Commit() {
   const bool runnable = held.live && !state_->broken;
 
   std::vector<VkSemaphoreSubmitInfo> waits, signals;
+  const auto semaphore = [](VkSemaphore which) {
+    VkSemaphoreSubmitInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    info.semaphore = which;
+    info.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    return info;
+  };
+  // The first commands submitted that use a drawable's image wait until it
+  // is acquired; the queue orders the rest after them.
+  std::vector<Texture*> acquiring;
+  const auto wait_for = [&](Texture& texture) {
+    if (texture.acquire_wait() == VK_NULL_HANDLE || std::ranges::find(acquiring, &texture) != acquiring.end()) return;
+    acquiring.push_back(&texture);
+    waits.push_back(semaphore(texture.acquire_wait()));
+  };
+  for (const auto& texture : state_->touched) wait_for(*texture);
   for (const std::shared_ptr<Layer::Drawable>& drawable : presents) {
     Transition(commands, *drawable->texture, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-    VkSemaphoreSubmitInfo semaphore{};
-    semaphore.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-    semaphore.semaphore = drawable->frame.acquired;
-    semaphore.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    waits.push_back(semaphore);
-    semaphore.semaphore = drawable->frame.rendered;
-    signals.push_back(semaphore);
+    wait_for(*drawable->texture);
+    signals.push_back(semaphore(drawable->frame.rendered));
   }
 
   VkResult result = runnable ? vkEndCommandBuffer(commands) : VK_ERROR_SURFACE_LOST_KHR;
@@ -408,6 +419,9 @@ Result<void> CommandBuffer::Commit() {
     result = vkQueueSubmit2(vulkan.queue(), 1, &submit, submission.recording.fence);
   }
   submission.submitted = result == VK_SUCCESS;
+  if (submission.submitted) {
+    for (Texture* texture : acquiring) texture->clear_acquire_wait();
+  }
   // What was not run left nothing in the layouts it recorded; any layout
   // may be left from "undefined", at the cost of the contents.
   for (const auto& texture : state_->touched) {

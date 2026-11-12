@@ -18,6 +18,15 @@ std::vector<std::uint32_t> Text(std::string_view text) {
 
 std::uint32_t Word(auto value) { return static_cast<std::uint32_t>(value); }
 
+std::vector<std::uint32_t> Join(std::initializer_list<std::uint32_t> head, std::span<const std::uint32_t> tail) {
+  std::vector<std::uint32_t> all(head);
+  all.insert(all.end(), tail.begin(), tail.end());
+  return all;
+}
+std::vector<std::uint32_t> Join(std::initializer_list<std::uint32_t> head, std::initializer_list<std::uint32_t> tail) {
+  return Join(head, std::span(tail.begin(), tail.size()));
+}
+
 }  // namespace
 
 void Spirv::Append(Section& section, spv::Op op, std::span<const std::uint32_t> operands) {
@@ -40,34 +49,28 @@ void Spirv::EntryPoint(spv::ExecutionModel model, Id function, std::string_view 
 }
 
 void Spirv::ExecutionMode(Id function, spv::ExecutionMode mode, Words operands) {
-  std::vector<std::uint32_t> all{function, Word(mode)};
-  all.insert(all.end(), operands.begin(), operands.end());
   const bool ids = mode == spv::ExecutionMode::LocalSizeId;
-  Append(modes_, ids ? spv::Op::OpExecutionModeId : spv::Op::OpExecutionMode, all);
+  Append(modes_, ids ? spv::Op::OpExecutionModeId : spv::Op::OpExecutionMode, Join({function, Word(mode)}, operands));
 }
 
 void Spirv::Decorate(Id target, spv::Decoration decoration, Words operands) {
-  std::vector<std::uint32_t> all{target, Word(decoration)};
-  all.insert(all.end(), operands.begin(), operands.end());
-  Append(decorations_, spv::Op::OpDecorate, all);
+  Append(decorations_, spv::Op::OpDecorate, Join({target, Word(decoration)}, operands));
 }
 
 void Spirv::MemberDecorate(Id type, std::uint32_t member, spv::Decoration decoration, Words operands) {
-  std::vector<std::uint32_t> all{type, member, Word(decoration)};
-  all.insert(all.end(), operands.begin(), operands.end());
-  Append(decorations_, spv::Op::OpMemberDecorate, all);
+  Append(decorations_, spv::Op::OpMemberDecorate, Join({type, member, Word(decoration)}, operands));
+}
+
+std::pair<Spirv::Id, bool> Spirv::Intern(std::vector<std::uint32_t> key) {
+  const auto [entry, added] = declared_.emplace(std::move(key), 0);
+  if (added) entry->second = NewId();
+  return {entry->second, added};
 }
 
 Spirv::Id Spirv::Type(spv::Op op, std::span<const std::uint32_t> operands) {
-  std::vector<std::uint32_t> key{Word(op)};
-  key.insert(key.end(), operands.begin(), operands.end());
-  const auto [entry, added] = declared_.emplace(std::move(key), 0);
-  if (!added) return entry->second;
-  entry->second = NewId();
-  std::vector<std::uint32_t> all{entry->second};
-  all.insert(all.end(), operands.begin(), operands.end());
-  Append(globals_, op, all);
-  return entry->second;
+  const auto [id, added] = Intern(Join({Word(op)}, operands));
+  if (added) Append(globals_, op, Join({id}, operands));
+  return id;
 }
 
 Spirv::Id Spirv::Vector(Id component, std::uint32_t count) {
@@ -88,15 +91,9 @@ Spirv::Id Spirv::WordArray(std::uint32_t count) {
 }
 
 Spirv::Id Spirv::Constant(Id type, spv::Op op, std::span<const std::uint32_t> operands) {
-  std::vector<std::uint32_t> key{Word(op), type};
-  key.insert(key.end(), operands.begin(), operands.end());
-  const auto [entry, added] = declared_.emplace(std::move(key), 0);
-  if (!added) return entry->second;
-  entry->second = NewId();
-  std::vector<std::uint32_t> all{type, entry->second};
-  all.insert(all.end(), operands.begin(), operands.end());
-  Append(globals_, op, all);
-  return entry->second;
+  const auto [id, added] = Intern(Join({Word(op), type}, operands));
+  if (added) Append(globals_, op, Join({type, id}, operands));
+  return id;
 }
 
 Spirv::Id Spirv::ConstantFloat(float value) {
@@ -158,17 +155,13 @@ void Spirv::Emit(spv::Op op, std::span<const std::uint32_t> operands) {
 
 Spirv::Id Spirv::Value(spv::Op op, Id type, std::span<const std::uint32_t> operands) {
   const Id id = NewId();
-  std::vector<std::uint32_t> all{type, id};
-  all.insert(all.end(), operands.begin(), operands.end());
-  Emit(op, all);
+  Emit(op, Join({type, id}, operands));
   return id;
 }
 
 Spirv::Id Spirv::Extended(GLSLstd450 instruction, Id type, Words operands) {
   if (glsl_ == 0) glsl_ = NewId();
-  std::vector<std::uint32_t> all{glsl_, Word(instruction)};
-  all.insert(all.end(), operands.begin(), operands.end());
-  return Value(spv::Op::OpExtInst, type, all);
+  return Value(spv::Op::OpExtInst, type, Join({glsl_, Word(instruction)}, operands));
 }
 
 Spirv::Id Spirv::Label() {

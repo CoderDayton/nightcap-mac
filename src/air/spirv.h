@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include <map>
 #include <span>
+#include <utility>
 #include <string_view>
 #include <vector>
 
@@ -85,6 +86,8 @@ class Spirv {
   static void Append(Section& section, spv::Op op, Words operands) {
     Append(section, op, std::span(operands.begin(), operands.size()));
   }
+  // The id declared for `key`, made now when `added`.
+  std::pair<Id, bool> Intern(std::vector<std::uint32_t> key);
 
   Id next_id_ = 1;
   Id glsl_ = 0;

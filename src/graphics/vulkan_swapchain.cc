@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <limits>
 #include <string>
+#include <utility>
 
 #include "nightcap/graphics/present_mode_policy.h"
 
@@ -27,6 +28,16 @@ std::uint64_t NowNs() {
   return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                         std::chrono::steady_clock::now().time_since_epoch())
                                         .count());
+}
+
+Result<VkSemaphore> NewSemaphore(VkDevice device) {
+  VkSemaphoreCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+  VkSemaphore semaphore = VK_NULL_HANDLE;
+  if (const VkResult result = vkCreateSemaphore(device, &info, nullptr, &semaphore); result != VK_SUCCESS) {
+    return VulkanFail("vkCreateSemaphore", result);
+  }
+  return semaphore;
 }
 
 }  // namespace
@@ -98,11 +109,12 @@ void VulkanSwapchain::DestroyImages() {
   for (const VkImageView view : views_) vkDestroyImageView(device_.device(), view, nullptr);
   for (const VkSemaphore semaphore : acquire_semaphores_) vkDestroySemaphore(device_.device(), semaphore, nullptr);
   for (const VkSemaphore semaphore : rendered_semaphores_) vkDestroySemaphore(device_.device(), semaphore, nullptr);
+  vkDestroySemaphore(device_.device(), spare_acquire_, nullptr);
   views_.clear();
   images_.clear();
   acquire_semaphores_.clear();
   rendered_semaphores_.clear();
-  next_semaphore_ = 0;
+  spare_acquire_ = VK_NULL_HANDLE;
 }
 
 void VulkanSwapchain::SetPixelSize(std::uint32_t width, std::uint32_t height) {
@@ -217,17 +229,13 @@ Result<bool> VulkanSwapchain::Rebuild() {
     }
     views_.push_back(view);
 
-    VkSemaphoreCreateInfo semaphore_info{};
-    semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
     for (std::vector<VkSemaphore>* semaphores : {&acquire_semaphores_, &rendered_semaphores_}) {
-      VkSemaphore semaphore = VK_NULL_HANDLE;
-      if (const VkResult result = vkCreateSemaphore(device, &semaphore_info, nullptr, &semaphore);
-          result != VK_SUCCESS) {
-        return VulkanFail("vkCreateSemaphore", result);
-      }
+      NIGHTCAP_TRY(semaphore, NewSemaphore(device));
       semaphores->push_back(semaphore);
     }
   }
+  NIGHTCAP_TRY(spare, NewSemaphore(device));
+  spare_acquire_ = spare;
   std::fprintf(stderr, "  [vulkan] swapchain %ux%u, %zu images, %s\n", extent.width, extent.height, images_.size(),
                PresentModeKhrName(present_mode_));
   return true;
@@ -240,7 +248,7 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire() {
       NIGHTCAP_TRY(built, Rebuild());
       if (!built) return std::nullopt;
     }
-    const VkSemaphore semaphore = acquire_semaphores_[next_semaphore_];
+    const VkSemaphore semaphore = spare_acquire_;
     std::uint32_t index = 0;
     const VkResult result =
         vkAcquireNextImageKHR(device_.device(), swapchain_, kAcquireTimeoutNs, semaphore, VK_NULL_HANDLE, &index);
@@ -254,7 +262,7 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire() {
     } else if (result != VK_SUCCESS) {
       return VulkanFail("vkAcquireNextImageKHR", result);
     }
-    next_semaphore_ = (next_semaphore_ + 1) % acquire_semaphores_.size();
+    spare_acquire_ = std::exchange(acquire_semaphores_[index], semaphore);
     return Frame{index,   images_[index], views_[index],               format_.format,
                  extent_, semaphore,      rendered_semaphores_[index], generation_};
   }

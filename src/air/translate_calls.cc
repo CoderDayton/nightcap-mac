@@ -191,6 +191,11 @@ Spirv::Id Translator::Convert(LLVMValueRef call, std::string_view name) {
   return Bad("the AIR intrinsic " + std::string(name));
 }
 
+Spirv::Id Translator::TexelType(Scalar texel) {
+  if (texel == Scalar::kFloat) return spirv_.Float();
+  return texel == Scalar::kInt ? spirv_.Int() : spirv_.Uint();
+}
+
 Spirv::Id Translator::ImageOf(LLVMValueRef texture, const Resource** resource) {
   const auto found = resources_.find(texture);
   if (found == resources_.end()) {
@@ -225,15 +230,12 @@ Spirv::Id Translator::Texture(LLVMValueRef call, std::string_view name) {
   const Id image = ImageOf(take(), &texture);
   if (texture == nullptr) return 0;
   const TextureShape shape = texture->argument->shape;
-  const bool storage = texture->argument->access == Access::kWrite || texture->argument->access == Access::kReadWrite;
+  const bool storage = IsStorage(texture->argument->access);
   const bool arrayed = shape == TextureShape::k2DArray;
   const bool multisampled = shape == TextureShape::k2DMultisample;
   const bool integer = texture->argument->texel != Scalar::kFloat;
   // What SPIR-V's image instructions return and take as a texel.
-  const Id texel_scalar = texture->argument->texel == Scalar::kFloat  ? spirv_.Float()
-                          : texture->argument->texel == Scalar::kInt ? spirv_.Int()
-                                                                     : spirv_.Uint();
-  const Id texel = spirv_.Vector(texel_scalar, 4);
+  const Id texel = spirv_.Vector(TexelType(texture->argument->texel), 4);
   const Id result = TypeOf(LLVMTypeOf(call));
   const auto from_texel = [&](Id value) {
     return integer ? spirv_.Value(spv::Op::OpBitcast, result, {value}) : value;

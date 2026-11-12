@@ -259,6 +259,32 @@ TEST_F(MetalWindowTest, PresentsDrawablesAndFollowsAResize) {
   queue_.reset();
 }
 
+// The client draws a frame in one command buffer and presents it from the
+// next: the first to run must wait until the image is acquired.
+TEST_F(MetalWindowTest, TheFirstCommandsToDrawWaitForTheImage) {
+  auto layer = Layer::Create(device_, window_);
+  ASSERT_TRUE(layer) << layer.error().message;
+  layer_ = std::move(*layer);
+  for (int i = 0; i < 10; ++i) {
+    auto drawable = layer_->NextDrawable();
+    ASSERT_TRUE(drawable) << drawable.error().message;
+    ASSERT_NE(*drawable, nullptr);
+    const std::shared_ptr<Texture>& texture = (*drawable)->texture;
+    EXPECT_NE(texture->acquire_wait(), VK_NULL_HANDLE);
+    auto draw = NewBuffer();
+    ASSERT_TRUE(draw && draw->BeginRenderPass(ClearPass(texture, {0.6, 0.2, 0.1, 1.0})));
+    draw->EndRenderPass();
+    ASSERT_TRUE(draw->Commit());
+    EXPECT_EQ(texture->acquire_wait(), VK_NULL_HANDLE);
+    auto present = NewBuffer();
+    ASSERT_TRUE(present);
+    present->PresentDrawable(*drawable);
+    const Result<void> committed = present->Commit();
+    ASSERT_TRUE(committed) << committed.error().message;
+  }
+  queue_.reset();
+}
+
 TEST_F(MetalWindowTest, AnUndrawnDrawableCanBePresented) {
   auto layer = Layer::Create(device_, window_);
   ASSERT_TRUE(layer) << layer.error().message;

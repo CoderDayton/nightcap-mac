@@ -59,7 +59,7 @@ Result<void> BuildLayout(ShaderLayout& out, std::shared_ptr<Device> device,
         out.push_bytes = std::max(out.push_bytes, slot.push_offset + 4);
       } else if (argument.kind == Kind::kTexture) {
         slot.kind = air::SlotKind::kTexture;
-        slot.storage = argument.access == air::Access::kWrite || argument.access == air::Access::kReadWrite;
+        slot.storage = air::IsStorage(argument.access);
         type = slot.storage ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
       } else if (argument.kind == Kind::kSampler) {
         slot.kind = air::SlotKind::kSampler;
@@ -239,8 +239,10 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
     out->vertex_inputs_.push_back(argument.index);
     out->vertex_buffers_ |= 1U << descriptor.attributes[argument.index].buffer_index;
   }
-  for (const ColorTarget& color : descriptor.colors) {
-    NIGHTCAP_TRY_VOID(AttachmentFormat(color.pixel_format, VK_IMAGE_ASPECT_COLOR_BIT));
+  for (std::size_t i = 0; i < kColorTargets; ++i) {
+    const ColorTarget& color = descriptor.colors[i];
+    NIGHTCAP_TRY(format, AttachmentFormat(color.pixel_format, VK_IMAGE_ASPECT_COLOR_BIT));
+    out->color_formats_[i] = format;
     if (!color.blending) continue;
     for (const std::uint64_t factor :
          {color.source_rgb, color.destination_rgb, color.source_alpha, color.destination_alpha}) {
@@ -250,8 +252,10 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
       return fail("a pipeline names a blend operation Metal does not have");
     }
   }
-  NIGHTCAP_TRY_VOID(AttachmentFormat(descriptor.depth_format, VK_IMAGE_ASPECT_DEPTH_BIT));
-  NIGHTCAP_TRY_VOID(AttachmentFormat(descriptor.stencil_format, VK_IMAGE_ASPECT_STENCIL_BIT));
+  NIGHTCAP_TRY(depth, AttachmentFormat(descriptor.depth_format, VK_IMAGE_ASPECT_DEPTH_BIT));
+  NIGHTCAP_TRY(stencil, AttachmentFormat(descriptor.stencil_format, VK_IMAGE_ASPECT_STENCIL_BIT));
+  out->depth_format_ = depth;
+  out->stencil_format_ = stencil;
   const std::uint32_t samples = descriptor.sample_count;
   if (samples == 0 || samples > 64 || (samples & (samples - 1)) != 0) return fail("a pipeline's sample count is not one");
   return out;
@@ -327,13 +331,11 @@ Result<VkPipeline> RenderPipeline::Make(std::uint32_t key) const {
   depth_stencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
 
   std::array<VkPipelineColorBlendAttachmentState, kColorTargets> blends{};
-  std::array<VkFormat, kColorTargets> formats{};
   std::uint32_t color_count = 0;
   for (std::size_t i = 0; i < kColorTargets; ++i) {
     const ColorTarget& color = descriptor_.colors[i];
     if (color.pixel_format == 0) continue;
     color_count = static_cast<std::uint32_t>(i) + 1;
-    formats[i] = FindPixelFormat(color.pixel_format)->format;
     VkPipelineColorBlendAttachmentState& blend = blends[i];
     // Metal's mask has red highest, Vulkan's lowest.
     for (std::uint32_t bit = 0; bit < 4; ++bit) {
@@ -372,9 +374,9 @@ Result<VkPipeline> RenderPipeline::Make(std::uint32_t key) const {
   VkPipelineRenderingCreateInfo rendering{};
   rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
   rendering.colorAttachmentCount = color_count;
-  rendering.pColorAttachmentFormats = formats.data();
-  rendering.depthAttachmentFormat = *AttachmentFormat(descriptor_.depth_format, VK_IMAGE_ASPECT_DEPTH_BIT);
-  rendering.stencilAttachmentFormat = *AttachmentFormat(descriptor_.stencil_format, VK_IMAGE_ASPECT_STENCIL_BIT);
+  rendering.pColorAttachmentFormats = color_formats_.data();
+  rendering.depthAttachmentFormat = depth_format_;
+  rendering.stencilAttachmentFormat = stencil_format_;
 
   VkGraphicsPipelineCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;

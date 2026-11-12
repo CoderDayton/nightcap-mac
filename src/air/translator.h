@@ -40,6 +40,8 @@ class Translator {
     Kind kind = Kind::kVoid;
     std::uint32_t count = 1;
     std::uint32_t bits = 32;
+    // What memory holds as one word, which Load and Store move.
+    bool IsWord() const { return kind == Kind::kFloat || (kind == Kind::kInt && bits == 32); }
   };
 
   struct Region {
@@ -92,6 +94,10 @@ class Translator {
   void EmitEdge(int from, std::size_t way);
   void EmitReturn(LLVMValueRef instruction);
   void EnsureOpen();
+  // Starts on `block`'s instructions: what the last block derived is gone.
+  void EnterBlock(LLVMBasicBlockRef block);
+  // Whether a switch's value is the case that sends it to successor `way`.
+  Id SwitchTest(LLVMValueRef last, unsigned way);
 
   Shape ShapeOf(LLVMTypeRef type);
   Id TypeOf(const Shape& shape);
@@ -125,6 +131,7 @@ class Translator {
   Id Convert(LLVMValueRef call, std::string_view name);
   Id Texture(LLVMValueRef call, std::string_view name);
   Id ImageOf(LLVMValueRef texture, const Resource** resource);
+  Id TexelType(Scalar texel);
 
   const Module& module_;
   const Module::Entry& entry_;

@@ -100,9 +100,12 @@ class VulkanSwapchain final {
   VkPresentModeKHR present_mode_ = VK_PRESENT_MODE_FIFO_KHR;
   std::vector<VkImage> images_;
   std::vector<VkImageView> views_;
+  // Each image's last acquire semaphore, and a spare for the next acquire.
+  // An image comes back only after its last frame was presented, which
+  // waited on that semaphore, so it is free to become the spare again.
   std::vector<VkSemaphore> acquire_semaphores_;
+  VkSemaphore spare_acquire_ = VK_NULL_HANDLE;
   std::vector<VkSemaphore> rendered_semaphores_;
-  std::size_t next_semaphore_ = 0;
   std::uint64_t generation_ = 0;
   std::atomic<std::uint32_t> pixel_width_{0};
   std::atomic<std::uint32_t> pixel_height_{0};

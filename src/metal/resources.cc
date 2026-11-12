@@ -175,12 +175,13 @@ Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device,
   return out;
 }
 
-std::unique_ptr<Texture> Texture::WrapSwapchainImage(VkImage image, VkImageView view, std::uint64_t pixel_format,
-                                                     VkExtent2D extent, std::shared_ptr<ImageOwner> owner,
-                                                     std::uint64_t generation) {
+std::unique_ptr<Texture> Texture::WrapSwapchainImage(VkImage image, VkImageView view, VkSemaphore acquired,
+                                                     std::uint64_t pixel_format, VkExtent2D extent,
+                                                     std::shared_ptr<ImageOwner> owner, std::uint64_t generation) {
   std::unique_ptr<Texture> out(new Texture());
   out->owner_ = std::move(owner);
   out->generation_ = generation;
+  out->acquire_wait_ = acquired;
   out->image_ = image;
   out->view_ = view;
   out->descriptor_.pixel_format = pixel_format;

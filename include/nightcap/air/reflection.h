@@ -14,6 +14,8 @@ namespace nightcap::air {
 
 enum class Interpolation { kPerspective, kCentroid, kNoPerspective, kFlat };
 enum class Access { kSample, kRead, kWrite, kReadWrite };
+// A texture the shader may write is a storage image; the rest are sampled.
+inline bool IsStorage(Access access) { return access == Access::kWrite || access == Access::kReadWrite; }
 enum class TextureShape { k2D, k2DArray, k2DMultisample, k3D, kCube };
 enum class Scalar { kFloat, kInt, kUint, kBool };
 

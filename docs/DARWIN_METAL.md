@@ -119,7 +119,10 @@ VulkanMemoryAllocator):
     sample have to change layout before the pass begins.
   - Metal's conventions are kept: the viewport is flipped so row 0 is the
     top, and clockwise is front-facing by default.
-  - `CAMetalLayer` on the window's swapchain. A drawable whose image a
+  - `CAMetalLayer` on the window's swapchain. The first command buffer
+    committed that uses a drawable waits until its image is acquired, so
+    the client may draw a frame in one buffer and present it from another.
+    A drawable whose image a
     resize or a closed window destroyed is not presented, and commands that
     drew to it are not submitted (their status is an error).
 - The window host makes a Vulkan window when the Metal device exists, a GL
