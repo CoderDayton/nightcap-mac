@@ -68,5 +68,21 @@ std::filesystem::path FindHelperProgram(const Environment& environment,
   return {};
 }
 
+std::filesystem::path InstalledSystemRoot() {
+  std::error_code error;
+  const std::filesystem::path executable =
+      std::filesystem::read_symlink("/proc/self/exe", error);
+  if (error || executable.empty()) return {};
+  const std::filesystem::path executable_dir = executable.parent_path();
+  for (const std::filesystem::path& candidate :
+       {executable_dir.parent_path() / NIGHTCAP_INSTALL_LIBDIR / "nightcap" / "darwin-root",
+        executable_dir / "darwin-root"}) {
+    if (std::filesystem::is_regular_file(candidate / "usr/lib/libc++.1.dylib", error)) {
+      return candidate;
+    }
+  }
+  return {};
+}
+
 }  // namespace runtime
 }  // namespace nightcap

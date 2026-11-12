@@ -65,14 +65,19 @@ docs/               design notes and the client's needs map
 Needs CMake 3.24+, Ninja, a C++23 compiler and GoogleTest. The Mach-O test
 fixtures also need `clang` and `ld64.lld`; without them those tests skip.
 Metal is built when the Vulkan loader, SDL3 and VulkanMemoryAllocator are
-found; its shaders need the system's shared LLVM library. Texture overrides
+found; its shaders need the system's shared LLVM library, version 22 or
+newer. Texture overrides
 need libpng.
 
-The Mach-O libc++ also needs `clang++`, `git` and Python 3.11. The first
-configure fetches Apple's open-source headers into `~/.cache/nightcap/apple-oss`
-and a sparse LLVM 23.1.4 checkout into `~/.cache/nightcap-llvm/src`; later
-configures work offline. Without network or these tools, configure still
-succeeds and skips libc++ and its tests. Pass `-DNIGHTCAP_BUILD_LIBCXX=OFF` to
+The Mach-O libc++ also needs `clang++` (22 or newer) and Python 3.11. The
+first configure uses `git` to fetch Apple's open-source headers into
+`~/.cache/nightcap/apple-oss` and a sparse LLVM 23.1.4 checkout into
+`~/.cache/nightcap-llvm/src`; later configures work offline. Packagers can
+provide both instead: `NIGHTCAP_APPLE_OSS` names a folder of the unpacked
+Apple releases, one per tag, and `-DNIGHTCAP_LLVM_SOURCE_DIR` the unpacked
+llvm-project 23.1.4 release (any other version stops configure). Without
+network or these tools, configure still succeeds and skips libc++ and its
+tests. Pass `-DNIGHTCAP_BUILD_LIBCXX=OFF` to
 skip it on purpose. The built dylib lands in `build/darwin-root/usr/lib`.
 
 ```sh
@@ -122,6 +127,26 @@ its code by byte pattern and is skipped when the pattern is missing. One replace
 since Mach IPC does not cross processes. The other tells the client it has no
 updater, so it skips its version check and never starts RobloxPlayerInstaller
 to replace its own bundle; Nightcap's updater owns client versions.
+
+## Packages
+
+`cmake --install` puts `nightcap-run` and `nightcap-updater` in `bin/`, the
+helpers and the client's libc++ under `lib/nightcap/`, and the desktop entry,
+metainfo and icons under `share/`. The Arch, Flatpak and Nix packages build
+from pinned LLVM and Apple sources, without the network:
+
+- AppImage: `packaging/appimage/package.sh --build-dir DIR --appimage FILE`
+  bundles a Release build configured with `-DCMAKE_INSTALL_PREFIX=/usr`
+  through quick-sharun.
+- Arch: `makepkg` in `packaging/arch/` builds the current checkout into a
+  `/usr` package.
+- Flatpak: `flatpak-builder` with
+  `packaging/flatpak/io.github.CoderDayton.nightcap.json` (GNOME 50 runtime,
+  LLVM 22 SDK extension). The sandbox gets all devices, for gamepads and the
+  camera. An upgrade from the 0.x Flatpak keeps its settings: both versions
+  share `~/.var/app/io.github.CoderDayton.nightcap/config/`.
+- Nix: `nix build` from `flake.nix` (`packaging/nix/package.nix`); not yet
+  tested.
 
 ## Credits
 

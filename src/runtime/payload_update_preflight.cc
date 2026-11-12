@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "nightcap/runtime/payload_update_preflight.h"
+#include "nightcap/runtime/helper_program.h"
 
 #include <fcntl.h>
 #include <signal.h>
@@ -116,24 +117,8 @@ std::filesystem::path UpdateHelper(const Environment& environment) {
 }
 
 std::filesystem::path ProgressHelper(const Environment& environment) {
-  const auto helper_override =
-      environment.Get("NIGHTCAP_UPDATE_PROGRESS_HELPER");
-  if (helper_override.has_value()) {
-    const std::filesystem::path helper(*helper_override);
-    return helper.is_absolute() && IsExecutableRegularFile(helper)
-               ? helper
-               : std::filesystem::path{};
-  }
-
-  std::error_code error;
-  const std::filesystem::path executable =
-      std::filesystem::read_symlink("/proc/self/exe", error);
-  if (error || executable.empty()) {
-    return {};
-  }
-  const std::filesystem::path helper =
-      executable.parent_path() / "nightcap_failure_dialog";
-  return IsExecutableRegularFile(helper) ? helper : std::filesystem::path{};
+  return FindHelperProgram(environment, "NIGHTCAP_UPDATE_PROGRESS_HELPER",
+                           "nightcap_failure_dialog");
 }
 
 void WaitForProcess(pid_t process) {

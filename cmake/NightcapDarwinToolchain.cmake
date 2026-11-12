@@ -24,10 +24,17 @@ set(CMAKE_STRIP llvm-strip)
 set(CMAKE_INSTALL_NAME_TOOL llvm-install-name-tool)
 set(CMAKE_LINKER ld64.lld)
 
+# Packaging environments export flags for ELF host builds.
+foreach(variable CFLAGS CXXFLAGS CPPFLAGS ASMFLAGS LDFLAGS)
+  unset(ENV{${variable}})
+endforeach()
+
 # The header search order and defines the sysroot needs.
 set(flags "@${NIGHTCAP_SDK}/flags.txt")
 set(CMAKE_C_FLAGS_INIT "${flags}")
-set(CMAKE_CXX_FLAGS_INIT "${flags}")
+# Clang 22 reports __has_feature(modules) in C++20, which sends Apple's
+# headers to clang's stddef.h out of order.
+set(CMAKE_CXX_FLAGS_INIT "${flags} -fno-cxx-modules")
 set(CMAKE_ASM_FLAGS_INIT "${flags}")
 foreach(kind EXE SHARED MODULE)
   set(CMAKE_${kind}_LINKER_FLAGS_INIT "-fuse-ld=lld")

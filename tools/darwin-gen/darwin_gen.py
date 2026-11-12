@@ -68,6 +68,9 @@ def fetch():
     CACHE.mkdir(parents=True, exist_ok=True)
     for repo, (tag, sparse, _) in REPOS.items():
         target = CACHE / tag
+        if target.exists() and not (target / ".git").exists():
+            print(f"{tag}: {target} (provided)")
+            continue
         if not target.exists():
             url = f"https://github.com/apple-oss-distributions/{repo}.git"
             result = run(["git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1",

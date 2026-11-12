@@ -4,7 +4,8 @@
 # Builds the client's /usr/lib/libc++.1.dylib from pinned LLVM sources:
 # libc++ with libc++abi and libunwind linked in, as x86-64 Mach-O, against
 # Apple's open-source headers and Nightcap's libSystem.tbd. The sources are
-# fetched at configure into NIGHTCAP_LLVM_SOURCE_DIR (a sparse, shallow clone).
+# fetched at configure into NIGHTCAP_LLVM_SOURCE_DIR (a sparse, shallow clone),
+# unless that directory already holds the llvm-project release sources.
 #
 # Sets NIGHTCAP_LIBCXX_FOUND. When it is TRUE:
 #   NIGHTCAP_DARWIN_ROOT     system root holding usr/lib/libc++.1.dylib
@@ -28,6 +29,21 @@ endfunction()
 function(_nightcap_fetch_llvm out_ok)
   set(${out_ok} FALSE PARENT_SCOPE)
   set(src "${NIGHTCAP_LLVM_SOURCE_DIR}")
+  # A packager's offline copy of the release sources.
+  if(NOT EXISTS "${src}/.git" AND EXISTS "${src}/runtimes/CMakeLists.txt")
+    file(STRINGS "${src}/cmake/Modules/LLVMVersion.cmake" parts REGEX "set\\(LLVM_VERSION_(MAJOR|MINOR|PATCH) ")
+    string(REGEX REPLACE "[^;]*LLVM_VERSION_[A-Z]+ ([0-9]+)\\)" "\\1" parts "${parts}")
+    string(REPLACE ";" "." version "${parts}")
+    if(NOT "llvmorg-${version}" STREQUAL _llvm_tag)
+      message(FATAL_ERROR "${src} holds LLVM ${version}, not ${_llvm_tag}")
+    endif()
+    set(${out_ok} TRUE PARENT_SCOPE)
+    return()
+  endif()
+  if(NOT GIT_FOUND)
+    _nightcap_libcxx_disable("needs git to fetch ${_llvm_tag}")
+    return()
+  endif()
   if(NOT EXISTS "${src}/.git")
     message(STATUS "Fetching ${_llvm_tag} into ${src}")
     execute_process(
@@ -59,8 +75,8 @@ endif()
 find_package(Git QUIET)
 find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
 find_program(NIGHTCAP_CLANGXX NAMES clang++)
-if(NOT NIGHTCAP_MACHO_FIXTURES_FOUND OR NOT NIGHTCAP_CLANGXX OR NOT GIT_FOUND OR NOT Python3_Interpreter_FOUND)
-  _nightcap_libcxx_disable("needs clang, clang++, ld64.lld, git and Python 3.11")
+if(NOT NIGHTCAP_MACHO_FIXTURES_FOUND OR NOT NIGHTCAP_CLANGXX OR NOT Python3_Interpreter_FOUND)
+  _nightcap_libcxx_disable("needs clang, clang++, ld64.lld and Python 3.11")
   return()
 endif()
 

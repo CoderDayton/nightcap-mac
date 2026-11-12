@@ -21,6 +21,8 @@ std::filesystem::path FindHelperProgram(const Environment& environment,
                                         std::string_view override_variable,
                                         std::string_view name);
 
+std::filesystem::path InstalledSystemRoot();
+
 }  // namespace runtime
 }  // namespace nightcap
 

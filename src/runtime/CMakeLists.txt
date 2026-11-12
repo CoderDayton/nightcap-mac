@@ -28,6 +28,9 @@ target_include_directories(nightcap_runtime_support PUBLIC "${PROJECT_SOURCE_DIR
 # OpenSSL reads Fleasion's CA into its trust bundle.
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 target_link_libraries(nightcap_runtime_support PRIVATE OpenSSL::Crypto Nightcap::CompileOptions)
+include(GNUInstallDirs)
+set_property(SOURCE helper_program.cc payload_update_preflight.cc APPEND PROPERTY COMPILE_DEFINITIONS
+  NIGHTCAP_INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}")
 set_property(SOURCE build_info.cc APPEND PROPERTY COMPILE_DEFINITIONS ${NIGHTCAP_BUILD_INFO_DEFINITIONS})
 target_include_directories(nightcap_runtime_support PRIVATE "${NIGHTCAP_BUILD_INFO_DIR}")
 add_dependencies(nightcap_runtime_support nightcap_build_info)

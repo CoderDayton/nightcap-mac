@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/helper_program.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/update/background_update_process.h"
 #include "nightcap/update/client_bundle.h"
@@ -104,8 +105,13 @@ nightcap::update::UpdatePaths ResolvePaths() {
           .value_or(installed_compatibility.empty()
                         ? NIGHTCAP_DEFAULT_COMPATIBILITY_MANIFEST
                         : installed_compatibility.string());
-  paths.system_root =
-      Environment("NIGHTCAP_SYSTEM_ROOT").value_or(NIGHTCAP_DEFAULT_SYSTEM_ROOT);
+  if (const auto root = Environment("NIGHTCAP_SYSTEM_ROOT")) {
+    paths.system_root = *root;
+  } else {
+    const std::filesystem::path installed_root = nightcap::runtime::InstalledSystemRoot();
+    paths.system_root = installed_root.empty() ? std::filesystem::path(NIGHTCAP_DEFAULT_SYSTEM_ROOT)
+                                               : installed_root;
+  }
   paths.runtime_launcher = Environment("NIGHTCAP_UPDATE_CANARY_BIN")
                                .value_or(DefaultRuntime().string());
   paths.runtime_binary = Environment("NIGHTCAP_UPDATE_RUNTIME_BINARY")

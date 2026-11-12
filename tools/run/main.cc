@@ -58,6 +58,7 @@
 #include "nightcap/ui/sky_pack.h"
 #endif
 #include "nightcap/runtime/frame_rate_policy.h"
+#include "nightcap/runtime/helper_program.h"
 #include "nightcap/runtime/roblox_theme.h"
 #include "nightcap/runtime/game_mode.h"
 #include "nightcap/runtime/memory_limit.h"
@@ -591,14 +592,25 @@ int main(int argc, char** argv, char** envp) {
     options.unbound_calls_return_zero = true;
     if (!options.system_root) {
       const char* root = std::getenv("NIGHTCAP_SYSTEM_ROOT");
-      options.system_root = root != nullptr && root[0] != '\0' ? root : NIGHTCAP_DEFAULT_SYSTEM_ROOT;
+      if (root != nullptr && root[0] != '\0') {
+        options.system_root = root;
+      } else {
+        const std::filesystem::path installed_root = nightcap::runtime::InstalledSystemRoot();
+        options.system_root =
+            installed_root.empty() ? std::filesystem::path(NIGHTCAP_DEFAULT_SYSTEM_ROOT) : installed_root;
+      }
     }
     const nightcap::runtime::ProcessEnvironment environment;
     background_update.Start(environment, nightcap::runtime::Paths::FromEnvironment(environment));
   }
 #endif
 
-  std::vector<std::string> runner{std::filesystem::read_symlink("/proc/self/exe").string(), "--child"};
+  const char* self = std::getenv("NIGHTCAP_RUN_BIN");
+  std::vector<std::string> runner{
+      self != nullptr && self[0] == '/' && access(self, X_OK) == 0
+          ? std::string(self)
+          : std::filesystem::read_symlink("/proc/self/exe").string(),
+      "--child"};
   if (options.unbound_calls_return_zero) runner.push_back("--continue");
   if (headless) runner.push_back("--headless");
   if (options.system_root) {

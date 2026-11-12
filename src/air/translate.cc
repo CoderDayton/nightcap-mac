@@ -45,7 +45,7 @@ Ending EndingOf(LLVMValueRef last) {
 
 // The constant that sends a switch to its successor `way`, counted from 1.
 LLVMValueRef SwitchCase(LLVMValueRef last, unsigned way) {
-#if LLVM_VERSION_MAJOR >= 23
+#if LLVM_VERSION_MAJOR >= 22
   return LLVMGetSwitchCaseValue(last, way);
 #else
   // Operands: the value, the default, then each case's constant and target.
