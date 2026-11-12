@@ -1,0 +1,81 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef NIGHTCAP_GRAPHICS_VULKAN_DEVICE_H_
+#define NIGHTCAP_GRAPHICS_VULKAN_DEVICE_H_
+
+#include <vulkan/vulkan.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "nightcap/base/result.h"
+
+struct VmaAllocator_T;
+
+namespace nightcap::graphics {
+
+// What device selection looks at, so it can be tested without a GPU.
+struct DeviceCandidate {
+  std::string name;
+  VkPhysicalDeviceType type = VK_PHYSICAL_DEVICE_TYPE_OTHER;
+  std::uint32_t api_version = 0;
+  // Dynamic rendering, synchronization2, a graphics queue and the swapchain
+  // extension.
+  bool usable = false;
+};
+
+// The usable candidate to render on: the one named by `wanted` (a
+// case-sensitive substring of its name) if any, else discrete before
+// integrated before virtual before CPU. Earlier wins a tie.
+std::optional<std::size_t> PickDevice(std::span<const DeviceCandidate> candidates, std::string_view wanted = {});
+
+// One Vulkan 1.3 instance and logical device with a single graphics queue.
+// SDL's video subsystem must be up: SDL names the instance extensions its
+// windows need. `NIGHTCAP_VULKAN_DEVICE` picks a device by name.
+class VulkanDevice final {
+ public:
+  static Result<std::unique_ptr<VulkanDevice>> Create();
+  ~VulkanDevice();
+
+  VulkanDevice(const VulkanDevice&) = delete;
+  VulkanDevice& operator=(const VulkanDevice&) = delete;
+
+  VkInstance instance() const { return instance_; }
+  VkPhysicalDevice physical_device() const { return physical_device_; }
+  VkDevice device() const { return device_; }
+  // Not internally synchronized: submit and present from one thread at a time.
+  VkQueue queue() const { return queue_; }
+  std::uint32_t queue_family() const { return queue_family_; }
+  // Every buffer and image takes its memory from here (vk_mem_alloc.h).
+  VmaAllocator_T* allocator() const { return allocator_; }
+  const std::string& name() const { return name_; }
+  bool fifo_latest_ready() const { return fifo_latest_ready_; }
+
+ private:
+  VulkanDevice() = default;
+
+  VkInstance instance_ = VK_NULL_HANDLE;
+  VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
+  VkDevice device_ = VK_NULL_HANDLE;
+  VkQueue queue_ = VK_NULL_HANDLE;
+  VmaAllocator_T* allocator_ = nullptr;
+  std::uint32_t queue_family_ = 0;
+  std::string name_;
+  bool sdl_loaded_ = false;
+  bool fifo_latest_ready_ = false;
+};
+
+// "VK_ERROR_DEVICE_LOST" for the results this module reports, else the number.
+std::string VulkanResultName(VkResult result);
+
+std::unexpected<Error> VulkanFail(const char* call, VkResult result);
+
+}
+
+#endif

@@ -59,6 +59,8 @@ docs/               design notes and the client's needs map
 
 Needs CMake 3.24+, Ninja, a C++23 compiler and GoogleTest. The Mach-O test
 fixtures also need `clang` and `ld64.lld`; without them those tests skip.
+The Vulkan path (for Metal, in progress) is built when the Vulkan loader,
+SDL3 and VulkanMemoryAllocator are found.
 
 The Mach-O libc++ also needs `clang++`, `git` and Python 3.11. The first
 configure fetches Apple's open-source headers into `~/.cache/nightcap/apple-oss`

@@ -1,0 +1,224 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#include "nightcap/graphics/vulkan_device.h"
+
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_vulkan.h>
+#include <vk_mem_alloc.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+namespace nightcap::graphics {
+namespace {
+
+// Vulkan 1.3, spelled out because the header's macros use C casts.
+constexpr std::uint32_t kApiVersion = (1U << 22) | (3U << 12);
+
+std::string VersionText(std::uint32_t version) {
+  return std::to_string((version >> 22) & 0x7FU) + "." + std::to_string((version >> 12) & 0x3FFU);
+}
+
+int TypeRank(VkPhysicalDeviceType type) {
+  switch (type) {
+    case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return 0;
+    case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return 1;
+    case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: return 2;
+    case VK_PHYSICAL_DEVICE_TYPE_CPU: return 3;
+    default: return 4;
+  }
+}
+
+std::optional<std::uint32_t> GraphicsQueueFamily(VkPhysicalDevice device) {
+  std::uint32_t count = 0;
+  vkGetPhysicalDeviceQueueFamilyProperties(device, &count, nullptr);
+  std::vector<VkQueueFamilyProperties> families(count);
+  vkGetPhysicalDeviceQueueFamilyProperties(device, &count, families.data());
+  for (std::uint32_t i = 0; i < count; ++i) {
+    if ((families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0) return i;
+  }
+  return std::nullopt;
+}
+
+bool HasExtension(VkPhysicalDevice device, const char* name) {
+  std::uint32_t count = 0;
+  if (vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr) != VK_SUCCESS) return false;
+  std::vector<VkExtensionProperties> extensions(count);
+  if (vkEnumerateDeviceExtensionProperties(device, nullptr, &count, extensions.data()) != VK_SUCCESS) return false;
+  for (const VkExtensionProperties& extension : extensions) {
+    if (std::strcmp(extension.extensionName, name) == 0) return true;
+  }
+  return false;
+}
+
+DeviceCandidate Describe(VkPhysicalDevice device) {
+  VkPhysicalDeviceProperties properties{};
+  vkGetPhysicalDeviceProperties(device, &properties);
+  DeviceCandidate candidate;
+  candidate.name = properties.deviceName;
+  candidate.type = properties.deviceType;
+  candidate.api_version = properties.apiVersion;
+  if (properties.apiVersion < kApiVersion) return candidate;
+
+  VkPhysicalDeviceVulkan13Features features13{};
+  features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+  VkPhysicalDeviceFeatures2 features{};
+  features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+  features.pNext = &features13;
+  vkGetPhysicalDeviceFeatures2(device, &features);
+  candidate.usable = features13.dynamicRendering == VK_TRUE && features13.synchronization2 == VK_TRUE &&
+                     GraphicsQueueFamily(device).has_value() && HasExtension(device, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+  return candidate;
+}
+
+}  // namespace
+
+std::string VulkanResultName(VkResult result) {
+  switch (result) {
+    case VK_SUCCESS: return "VK_SUCCESS";
+    case VK_TIMEOUT: return "VK_TIMEOUT";
+    case VK_NOT_READY: return "VK_NOT_READY";
+    case VK_SUBOPTIMAL_KHR: return "VK_SUBOPTIMAL_KHR";
+    case VK_ERROR_OUT_OF_HOST_MEMORY: return "VK_ERROR_OUT_OF_HOST_MEMORY";
+    case VK_ERROR_OUT_OF_DEVICE_MEMORY: return "VK_ERROR_OUT_OF_DEVICE_MEMORY";
+    case VK_ERROR_INITIALIZATION_FAILED: return "VK_ERROR_INITIALIZATION_FAILED";
+    case VK_ERROR_DEVICE_LOST: return "VK_ERROR_DEVICE_LOST";
+    case VK_ERROR_EXTENSION_NOT_PRESENT: return "VK_ERROR_EXTENSION_NOT_PRESENT";
+    case VK_ERROR_FEATURE_NOT_PRESENT: return "VK_ERROR_FEATURE_NOT_PRESENT";
+    case VK_ERROR_INCOMPATIBLE_DRIVER: return "VK_ERROR_INCOMPATIBLE_DRIVER";
+    case VK_ERROR_SURFACE_LOST_KHR: return "VK_ERROR_SURFACE_LOST_KHR";
+    case VK_ERROR_NATIVE_WINDOW_IN_USE_KHR: return "VK_ERROR_NATIVE_WINDOW_IN_USE_KHR";
+    case VK_ERROR_OUT_OF_DATE_KHR: return "VK_ERROR_OUT_OF_DATE_KHR";
+    default: return "VkResult " + std::to_string(static_cast<int>(result));
+  }
+}
+
+std::unexpected<Error> VulkanFail(const char* call, VkResult result) {
+  return fail(std::string(call) + " failed: " + VulkanResultName(result));
+}
+
+std::optional<std::size_t> PickDevice(std::span<const DeviceCandidate> candidates, std::string_view wanted) {
+  std::optional<std::size_t> best;
+  for (std::size_t i = 0; i < candidates.size(); ++i) {
+    const DeviceCandidate& candidate = candidates[i];
+    if (!candidate.usable) continue;
+    if (!wanted.empty() && candidate.name.find(wanted) != std::string::npos) return i;
+    if (!best || TypeRank(candidate.type) < TypeRank(candidates[*best].type)) best = i;
+  }
+  return best;
+}
+
+Result<std::unique_ptr<VulkanDevice>> VulkanDevice::Create() {
+  std::unique_ptr<VulkanDevice> out(new VulkanDevice());
+
+  if (!SDL_Vulkan_LoadLibrary(nullptr)) return fail(std::string("SDL_Vulkan_LoadLibrary failed: ") + SDL_GetError());
+  out->sdl_loaded_ = true;
+  Uint32 extension_count = 0;
+  const char* const* extensions = SDL_Vulkan_GetInstanceExtensions(&extension_count);
+  if (extensions == nullptr) return fail(std::string("SDL_Vulkan_GetInstanceExtensions failed: ") + SDL_GetError());
+
+  VkApplicationInfo application{};
+  application.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+  application.pApplicationName = "Nightcap";
+  application.apiVersion = kApiVersion;
+  VkInstanceCreateInfo instance_info{};
+  instance_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+  instance_info.pApplicationInfo = &application;
+  instance_info.enabledExtensionCount = extension_count;
+  instance_info.ppEnabledExtensionNames = extensions;
+  if (const VkResult result = vkCreateInstance(&instance_info, nullptr, &out->instance_); result != VK_SUCCESS) {
+    return VulkanFail("vkCreateInstance", result);
+  }
+
+  std::uint32_t device_count = 0;
+  if (const VkResult result = vkEnumeratePhysicalDevices(out->instance_, &device_count, nullptr);
+      result != VK_SUCCESS) {
+    return VulkanFail("vkEnumeratePhysicalDevices", result);
+  }
+  std::vector<VkPhysicalDevice> devices(device_count);
+  if (const VkResult result = vkEnumeratePhysicalDevices(out->instance_, &device_count, devices.data());
+      result != VK_SUCCESS && result != VK_INCOMPLETE) {
+    return VulkanFail("vkEnumeratePhysicalDevices", result);
+  }
+  devices.resize(device_count);
+  std::vector<DeviceCandidate> candidates;
+  candidates.reserve(devices.size());
+  for (const VkPhysicalDevice device : devices) candidates.push_back(Describe(device));
+
+  const char* wanted = std::getenv("NIGHTCAP_VULKAN_DEVICE");
+  const std::optional<std::size_t> picked = PickDevice(candidates, wanted != nullptr ? wanted : "");
+  if (!picked) {
+    std::string seen;
+    for (const DeviceCandidate& candidate : candidates) {
+      seen += seen.empty() ? "" : ", ";
+      seen += candidate.name + " (Vulkan " + VersionText(candidate.api_version) + ")";
+    }
+    return fail("no Vulkan 1.3 device with dynamic rendering and a swapchain; found: " +
+                (seen.empty() ? std::string("none") : seen));
+  }
+  out->physical_device_ = devices[*picked];
+  out->name_ = candidates[*picked].name;
+  out->queue_family_ = *GraphicsQueueFamily(out->physical_device_);
+
+  const float priority = 1.0F;
+  VkDeviceQueueCreateInfo queue_info{};
+  queue_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+  queue_info.queueFamilyIndex = out->queue_family_;
+  queue_info.queueCount = 1;
+  queue_info.pQueuePriorities = &priority;
+  VkPhysicalDeviceVulkan13Features features13{};
+  features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+  features13.dynamicRendering = VK_TRUE;
+  features13.synchronization2 = VK_TRUE;
+  std::vector<const char*> device_extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+  // A swapchain may use this present mode only with its feature enabled.
+  VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR latest_ready{};
+  latest_ready.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR;
+  latest_ready.presentModeFifoLatestReady = VK_TRUE;
+  for (const char* name :
+       {VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME, VK_EXT_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME}) {
+    if (!HasExtension(out->physical_device_, name)) continue;
+    device_extensions.push_back(name);
+    features13.pNext = &latest_ready;
+    out->fifo_latest_ready_ = true;
+    break;
+  }
+  VkDeviceCreateInfo device_info{};
+  device_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+  device_info.pNext = &features13;
+  device_info.queueCreateInfoCount = 1;
+  device_info.pQueueCreateInfos = &queue_info;
+  device_info.enabledExtensionCount = static_cast<std::uint32_t>(device_extensions.size());
+  device_info.ppEnabledExtensionNames = device_extensions.data();
+  if (const VkResult result = vkCreateDevice(out->physical_device_, &device_info, nullptr, &out->device_);
+      result != VK_SUCCESS) {
+    return VulkanFail("vkCreateDevice", result);
+  }
+  vkGetDeviceQueue(out->device_, out->queue_family_, 0, &out->queue_);
+
+  VmaAllocatorCreateInfo allocator_info{};
+  allocator_info.physicalDevice = out->physical_device_;
+  allocator_info.device = out->device_;
+  allocator_info.instance = out->instance_;
+  allocator_info.vulkanApiVersion = kApiVersion;
+  if (const VkResult result = vmaCreateAllocator(&allocator_info, &out->allocator_); result != VK_SUCCESS) {
+    return VulkanFail("vmaCreateAllocator", result);
+  }
+  std::fprintf(stderr, "  [vulkan] device: %s\n", out->name_.c_str());
+  return out;
+}
+
+VulkanDevice::~VulkanDevice() {
+  if (device_ != VK_NULL_HANDLE) {
+    vkDeviceWaitIdle(device_);
+    if (allocator_ != nullptr) vmaDestroyAllocator(allocator_);
+    vkDestroyDevice(device_, nullptr);
+  }
+  if (instance_ != VK_NULL_HANDLE) vkDestroyInstance(instance_, nullptr);
+  if (sdl_loaded_) SDL_Vulkan_UnloadLibrary();
+}
+
+}  // namespace nightcap::graphics

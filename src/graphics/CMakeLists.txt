@@ -15,3 +15,22 @@ target_include_directories(nightcap_graphics PUBLIC "${PROJECT_SOURCE_DIR}/inclu
 target_link_libraries(nightcap_graphics
   PUBLIC Vulkan::Headers
   PRIVATE Nightcap::CompileOptions)
+
+# The Vulkan device and window swapchain that Metal presents through.
+find_package(VulkanMemoryAllocator CONFIG QUIET)
+if(NOT TARGET Vulkan::Vulkan OR NOT TARGET SDL3::SDL3 OR NOT TARGET GPUOpen::VulkanMemoryAllocator)
+  message(STATUS "Nightcap: the Vulkan path needs the Vulkan loader, SDL3 and VulkanMemoryAllocator; not built")
+  return()
+endif()
+
+add_library(nightcap_vma STATIC vulkan_allocator.cc)
+target_link_libraries(nightcap_vma PUBLIC Vulkan::Vulkan GPUOpen::VulkanMemoryAllocator)
+target_compile_options(nightcap_vma PRIVATE -w)
+
+add_library(nightcap_vulkan STATIC
+  vulkan_device.cc
+  vulkan_swapchain.cc)
+add_library(Nightcap::Vulkan ALIAS nightcap_vulkan)
+target_link_libraries(nightcap_vulkan
+  PUBLIC Nightcap::Graphics Vulkan::Vulkan SDL3::SDL3 nightcap_vma
+  PRIVATE Nightcap::CompileOptions)

@@ -1,0 +1,413 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#include <SDL3/SDL.h>
+#include <gtest/gtest.h>
+#include <vk_mem_alloc.h>
+
+#include <array>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <vector>
+
+#include "nightcap/graphics/vulkan_device.h"
+#include "nightcap/graphics/vulkan_swapchain.h"
+
+namespace nightcap::graphics {
+namespace {
+
+DeviceCandidate Candidate(const char* name, VkPhysicalDeviceType type, bool usable = true) {
+  DeviceCandidate candidate;
+  candidate.name = name;
+  candidate.type = type;
+  candidate.usable = usable;
+  return candidate;
+}
+
+TEST(PickDevice, PrefersDiscreteOverIntegratedOverCpu) {
+  const std::vector<DeviceCandidate> candidates = {
+      Candidate("llvmpipe", VK_PHYSICAL_DEVICE_TYPE_CPU),
+      Candidate("Intel HD", VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU),
+      Candidate("GTX 950", VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU),
+  };
+  EXPECT_EQ(PickDevice(candidates), 2U);
+  EXPECT_EQ(PickDevice(std::span(candidates).first(2)), 1U);
+  EXPECT_EQ(PickDevice(std::span(candidates).first(1)), 0U);
+}
+
+TEST(PickDevice, SkipsUnusableDevices) {
+  const std::vector<DeviceCandidate> candidates = {
+      Candidate("old discrete", VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, false),
+      Candidate("Intel HD", VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU),
+  };
+  EXPECT_EQ(PickDevice(candidates), 1U);
+  EXPECT_EQ(PickDevice(std::span(candidates).first(1)), std::nullopt);
+  EXPECT_EQ(PickDevice({}), std::nullopt);
+}
+
+TEST(PickDevice, FirstOfEqualRankWins) {
+  const std::vector<DeviceCandidate> candidates = {
+      Candidate("first", VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU),
+      Candidate("second", VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU),
+  };
+  EXPECT_EQ(PickDevice(candidates), 0U);
+}
+
+TEST(PickDevice, NamedDeviceWinsWhenUsable) {
+  const std::vector<DeviceCandidate> candidates = {
+      Candidate("GTX 950", VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU),
+      Candidate("Intel HD", VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU),
+      Candidate("broken Intel", VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, false),
+  };
+  EXPECT_EQ(PickDevice(candidates, "Intel"), 1U);
+  EXPECT_EQ(PickDevice(candidates, "broken"), 0U);
+  EXPECT_EQ(PickDevice(candidates, "no such device"), 0U);
+}
+
+TEST(VulkanResultName, NamesKnownResultsAndNumbersTheRest) {
+  EXPECT_EQ(VulkanResultName(VK_ERROR_DEVICE_LOST), "VK_ERROR_DEVICE_LOST");
+  EXPECT_EQ(VulkanResultName(VK_ERROR_FRAGMENTED_POOL), "VkResult -12");
+}
+
+TEST(PickSurfaceFormat, PrefersBgraThenRgbaUnorm) {
+  const VkSurfaceFormatKHR srgb{VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+  const VkSurfaceFormatKHR rgba{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+  const VkSurfaceFormatKHR bgra{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+  const VkSurfaceFormatKHR hdr{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_HDR10_ST2084_EXT};
+
+  EXPECT_EQ(PickSurfaceFormat(std::array{srgb, rgba, bgra}).format, VK_FORMAT_B8G8R8A8_UNORM);
+  EXPECT_EQ(PickSurfaceFormat(std::array{srgb, rgba}).format, VK_FORMAT_R8G8B8A8_UNORM);
+  EXPECT_EQ(PickSurfaceFormat(std::array{hdr, rgba}).format, VK_FORMAT_R8G8B8A8_UNORM);
+  EXPECT_EQ(PickSurfaceFormat(std::array{srgb, hdr}).format, VK_FORMAT_B8G8R8A8_SRGB);
+}
+
+TEST(PickExtent, UsesTheSurfaceExtentWhenItHasOne) {
+  VkSurfaceCapabilitiesKHR capabilities{};
+  capabilities.currentExtent = {1280, 720};
+  const VkExtent2D extent = PickExtent(capabilities, {640, 360});
+  EXPECT_EQ(extent.width, 1280U);
+  EXPECT_EQ(extent.height, 720U);
+}
+
+TEST(PickExtent, ClampsTheWindowSizeWhenTheSurfaceHasNone) {
+  constexpr std::uint32_t kNone = std::numeric_limits<std::uint32_t>::max();
+  VkSurfaceCapabilitiesKHR capabilities{};
+  capabilities.currentExtent = {kNone, kNone};
+  capabilities.minImageExtent = {1, 1};
+  capabilities.maxImageExtent = {4096, 2160};
+
+  VkExtent2D extent = PickExtent(capabilities, {640, 360});
+  EXPECT_EQ(extent.width, 640U);
+  EXPECT_EQ(extent.height, 360U);
+  extent = PickExtent(capabilities, {8000, 0});
+  EXPECT_EQ(extent.width, 4096U);
+  EXPECT_EQ(extent.height, 1U);
+}
+
+TEST(PickCompositeAlpha, PrefersOpaque) {
+  EXPECT_EQ(PickCompositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR | VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR),
+            VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR);
+  EXPECT_EQ(PickCompositeAlpha(VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR | VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR),
+            VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR);
+  EXPECT_EQ(PickCompositeAlpha(VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR),
+            VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
+}
+
+TEST(PresentWatch, ReportsAStalledPresentOnce) {
+  constexpr std::uint64_t kStart = 1'000;
+  PresentWatch watch;
+  EXPECT_EQ(watch.TakeStall(kStart), std::nullopt);
+
+  watch.Begin(kStart);
+  EXPECT_EQ(watch.TakeStall(kStart + PresentWatch::kStallNs - 1), std::nullopt);
+  EXPECT_EQ(watch.TakeStall(kStart + PresentWatch::kStallNs), PresentWatch::kStallNs);
+  EXPECT_EQ(watch.TakeStall(kStart + 2 * PresentWatch::kStallNs), std::nullopt);
+
+  watch.End();
+  EXPECT_EQ(watch.TakeStall(kStart + 3 * PresentWatch::kStallNs), std::nullopt);
+}
+
+TEST(PresentWatch, ReportsEachStalledPresent) {
+  PresentWatch watch;
+  watch.Begin(10);
+  EXPECT_TRUE(watch.TakeStall(10 + PresentWatch::kStallNs));
+  watch.End();
+  watch.Begin(20 + PresentWatch::kStallNs);
+  EXPECT_EQ(watch.TakeStall(20 + PresentWatch::kStallNs), std::nullopt);
+  EXPECT_EQ(watch.TakeStall(25 + 2 * PresentWatch::kStallNs), PresentWatch::kStallNs + 5);
+}
+
+TEST(PresentWatch, ATimeOfZeroStillCountsAsStarted) {
+  PresentWatch watch;
+  watch.Begin(0);
+  EXPECT_TRUE(watch.TakeStall(PresentWatch::kStallNs + 1));
+}
+
+// Clears a frame to one colour and reads its centre pixel back.
+class ClearRenderer {
+ public:
+  explicit ClearRenderer(const VulkanDevice& device) : device_(device) {
+    VkCommandPoolCreateInfo pool_info{};
+    pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    pool_info.queueFamilyIndex = device.queue_family();
+    EXPECT_EQ(vkCreateCommandPool(device.device(), &pool_info, nullptr, &pool_), VK_SUCCESS);
+    VkCommandBufferAllocateInfo allocate{};
+    allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    allocate.commandPool = pool_;
+    allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocate.commandBufferCount = 1;
+    EXPECT_EQ(vkAllocateCommandBuffers(device.device(), &allocate, &commands_), VK_SUCCESS);
+    VkFenceCreateInfo fence_info{};
+    fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    EXPECT_EQ(vkCreateFence(device.device(), &fence_info, nullptr, &fence_), VK_SUCCESS);
+
+    VkBufferCreateInfo buffer_info{};
+    buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer_info.size = 4;
+    buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    EXPECT_EQ(vkCreateBuffer(device.device(), &buffer_info, nullptr, &pixel_), VK_SUCCESS);
+    VkMemoryRequirements requirements{};
+    vkGetBufferMemoryRequirements(device.device(), pixel_, &requirements);
+    VkPhysicalDeviceMemoryProperties memory{};
+    vkGetPhysicalDeviceMemoryProperties(device.physical_device(), &memory);
+    constexpr VkMemoryPropertyFlags kWanted =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    VkMemoryAllocateInfo memory_info{};
+    memory_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    memory_info.allocationSize = requirements.size;
+    memory_info.memoryTypeIndex = memory.memoryTypeCount;
+    for (std::uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
+      if ((requirements.memoryTypeBits & (1U << i)) != 0 && (memory.memoryTypes[i].propertyFlags & kWanted) == kWanted) {
+        memory_info.memoryTypeIndex = i;
+        break;
+      }
+    }
+    EXPECT_LT(memory_info.memoryTypeIndex, memory.memoryTypeCount);
+    EXPECT_EQ(vkAllocateMemory(device.device(), &memory_info, nullptr, &pixel_memory_), VK_SUCCESS);
+    EXPECT_EQ(vkBindBufferMemory(device.device(), pixel_, pixel_memory_, 0), VK_SUCCESS);
+    EXPECT_EQ(vkMapMemory(device.device(), pixel_memory_, 0, 4, 0, &pixel_bytes_), VK_SUCCESS);
+  }
+
+  ~ClearRenderer() {
+    vkDeviceWaitIdle(device_.device());
+    vkDestroyBuffer(device_.device(), pixel_, nullptr);
+    vkFreeMemory(device_.device(), pixel_memory_, nullptr);
+    vkDestroyFence(device_.device(), fence_, nullptr);
+    vkDestroyCommandPool(device_.device(), pool_, nullptr);
+  }
+
+  // The centre pixel's bytes in the image's own channel order, or nothing
+  // when the swapchain's images cannot be copied from.
+  std::optional<std::array<std::uint8_t, 4>> Clear(const VulkanSwapchain::Frame& frame, bool readable,
+                                                   const std::array<float, 4>& colour) {
+    EXPECT_EQ(vkResetCommandBuffer(commands_, 0), VK_SUCCESS);
+    VkCommandBufferBeginInfo begin{};
+    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    EXPECT_EQ(vkBeginCommandBuffer(commands_, &begin), VK_SUCCESS);
+
+    Transition(frame.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+               VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    VkRenderingAttachmentInfo attachment{};
+    attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    attachment.imageView = frame.view;
+    attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    std::memcpy(attachment.clearValue.color.float32, colour.data(), sizeof(float) * 4);
+    VkRenderingInfo rendering{};
+    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea.extent = frame.extent;
+    rendering.layerCount = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments = &attachment;
+    vkCmdBeginRendering(commands_, &rendering);
+    vkCmdEndRendering(commands_);
+
+    VkImageLayout layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    VkPipelineStageFlags2 stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkAccessFlags2 access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+    if (readable) {
+      Transition(frame.image, layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stage, access,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+      layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+      stage = VK_PIPELINE_STAGE_2_COPY_BIT;
+      access = VK_ACCESS_2_TRANSFER_READ_BIT;
+      VkBufferImageCopy region{};
+      region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      region.imageOffset = {static_cast<std::int32_t>(frame.extent.width / 2),
+                            static_cast<std::int32_t>(frame.extent.height / 2), 0};
+      region.imageExtent = {1, 1, 1};
+      vkCmdCopyImageToBuffer(commands_, frame.image, layout, pixel_, 1, &region);
+    }
+    Transition(frame.image, layout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, stage, access, VK_PIPELINE_STAGE_2_NONE, 0);
+    EXPECT_EQ(vkEndCommandBuffer(commands_), VK_SUCCESS);
+
+    VkSemaphoreSubmitInfo wait{};
+    wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    wait.semaphore = frame.acquired;
+    wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkSemaphoreSubmitInfo signal{};
+    signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    signal.semaphore = frame.rendered;
+    VkCommandBufferSubmitInfo command{};
+    command.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    command.commandBuffer = commands_;
+    VkSubmitInfo2 submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submit.waitSemaphoreInfoCount = 1;
+    submit.pWaitSemaphoreInfos = &wait;
+    submit.commandBufferInfoCount = 1;
+    submit.pCommandBufferInfos = &command;
+    submit.signalSemaphoreInfoCount = 1;
+    submit.pSignalSemaphoreInfos = &signal;
+    EXPECT_EQ(vkQueueSubmit2(device_.queue(), 1, &submit, fence_), VK_SUCCESS);
+    EXPECT_EQ(vkWaitForFences(device_.device(), 1, &fence_, VK_TRUE, 5'000'000'000ULL), VK_SUCCESS);
+    EXPECT_EQ(vkResetFences(device_.device(), 1, &fence_), VK_SUCCESS);
+
+    if (!readable) return std::nullopt;
+    std::array<std::uint8_t, 4> bytes{};
+    std::memcpy(bytes.data(), pixel_bytes_, 4);
+    return bytes;
+  }
+
+ private:
+  void Transition(VkImage image, VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 from_stage,
+                  VkAccessFlags2 from_access, VkPipelineStageFlags2 to_stage, VkAccessFlags2 to_access) {
+    VkImageMemoryBarrier2 barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    barrier.srcStageMask = from_stage;
+    barrier.srcAccessMask = from_access;
+    barrier.dstStageMask = to_stage;
+    barrier.dstAccessMask = to_access;
+    barrier.oldLayout = from;
+    barrier.newLayout = to;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    VkDependencyInfo dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dependency.imageMemoryBarrierCount = 1;
+    dependency.pImageMemoryBarriers = &barrier;
+    vkCmdPipelineBarrier2(commands_, &dependency);
+  }
+
+  const VulkanDevice& device_;
+  VkCommandPool pool_ = VK_NULL_HANDLE;
+  VkCommandBuffer commands_ = VK_NULL_HANDLE;
+  VkFence fence_ = VK_NULL_HANDLE;
+  VkBuffer pixel_ = VK_NULL_HANDLE;
+  VkDeviceMemory pixel_memory_ = VK_NULL_HANDLE;
+  void* pixel_bytes_ = nullptr;
+};
+
+class VulkanWindowTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a window";
+    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO)) << SDL_GetError();
+    sdl_ = true;
+    window_ = SDL_CreateWindow("Nightcap Vulkan test", 640, 360, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+    ASSERT_NE(window_, nullptr) << SDL_GetError();
+  }
+
+  void TearDown() override {
+    if (window_ != nullptr) SDL_DestroyWindow(window_);
+    if (sdl_) SDL_Quit();
+  }
+
+  VkExtent2D PixelSize() const {
+    int width = 0;
+    int height = 0;
+    EXPECT_TRUE(SDL_GetWindowSizeInPixels(window_, &width, &height));
+    return {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
+  }
+
+  static void PumpEvents() {
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+    }
+  }
+
+  SDL_Window* window_ = nullptr;
+  bool sdl_ = false;
+};
+
+TEST_F(VulkanWindowTest, AllocatorGivesMappedBufferMemory) {
+  auto device = VulkanDevice::Create();
+  ASSERT_TRUE(device) << device.error().message;
+
+  VkBufferCreateInfo buffer_info{};
+  buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+  buffer_info.size = 4096;
+  buffer_info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+  VmaAllocationCreateInfo allocation_info{};
+  allocation_info.usage = VMA_MEMORY_USAGE_AUTO;
+  allocation_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+  VkBuffer buffer = VK_NULL_HANDLE;
+  VmaAllocation allocation = nullptr;
+  VmaAllocationInfo info{};
+  ASSERT_EQ(vmaCreateBuffer((*device)->allocator(), &buffer_info, &allocation_info, &buffer, &allocation, &info),
+            VK_SUCCESS);
+  ASSERT_NE(info.pMappedData, nullptr);
+  std::memset(info.pMappedData, 0x5A, 4096);
+  EXPECT_EQ(static_cast<const std::uint8_t*>(info.pMappedData)[4095], 0x5A);
+  vmaDestroyBuffer((*device)->allocator(), buffer, allocation);
+}
+
+TEST_F(VulkanWindowTest, PresentsClearedFramesAndFollowsAResize) {
+  auto device = VulkanDevice::Create();
+  ASSERT_TRUE(device) << device.error().message;
+  auto swapchain = VulkanSwapchain::Create(**device, window_);
+  ASSERT_TRUE(swapchain) << swapchain.error().message;
+  VulkanSwapchain& chain = **swapchain;
+  ClearRenderer renderer(**device);
+
+  // R=1, G=0.5, B=0.25: distinct channels, so a swapped order shows.
+  const std::array<float, 4> colour = {1.0F, 0.5F, 0.25F, 1.0F};
+  const auto present_frames = [&](int count) {
+    int presented = 0;
+    for (int i = 0; i < count; ++i) {
+      PumpEvents();
+      const VkExtent2D pixels = PixelSize();
+      chain.SetPixelSize(pixels.width, pixels.height);
+      auto frame = chain.Acquire();
+      ASSERT_TRUE(frame) << frame.error().message;
+      if (!*frame) continue;
+      const bool readable = (chain.usage() & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+      const auto pixel = renderer.Clear(**frame, readable, colour);
+      if (pixel) {
+        const bool bgra = (*frame)->format == VK_FORMAT_B8G8R8A8_UNORM;
+        const bool rgba = (*frame)->format == VK_FORMAT_R8G8B8A8_UNORM;
+        if (bgra || rgba) {
+          EXPECT_EQ((*pixel)[bgra ? 2 : 0], 255);
+          EXPECT_NEAR((*pixel)[1], 128, 1);
+          EXPECT_NEAR((*pixel)[bgra ? 0 : 2], 64, 1);
+        }
+      }
+      const Result<void> shown = chain.Present(**frame);
+      ASSERT_TRUE(shown) << shown.error().message;
+      ++presented;
+    }
+    EXPECT_GT(presented, 0);
+  };
+
+  present_frames(20);
+  EXPECT_EQ(chain.watch().TakeStall(0), std::nullopt);
+
+  ASSERT_TRUE(SDL_SetWindowSize(window_, 800, 450)) << SDL_GetError();
+  SDL_SyncWindow(window_);
+  present_frames(20);
+  // A tiling window manager may refuse the size; the swapchain follows
+  // whatever the window ended up as.
+  const VkExtent2D pixels = PixelSize();
+  EXPECT_EQ(chain.extent().width, pixels.width);
+  EXPECT_EQ(chain.extent().height, pixels.height);
+}
+
+}  // namespace
+}  // namespace nightcap::graphics

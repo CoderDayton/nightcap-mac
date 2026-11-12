@@ -1,0 +1,109 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef NIGHTCAP_GRAPHICS_VULKAN_SWAPCHAIN_H_
+#define NIGHTCAP_GRAPHICS_VULKAN_SWAPCHAIN_H_
+
+#include <vulkan/vulkan.h>
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include "nightcap/base/result.h"
+#include "nightcap/graphics/vulkan_device.h"
+
+struct SDL_Window;
+
+namespace nightcap::graphics {
+
+// CAMetalLayer's default is BGRA8Unorm, so that comes first; else the
+// surface's first format. `formats` is not empty.
+VkSurfaceFormatKHR PickSurfaceFormat(std::span<const VkSurfaceFormatKHR> formats);
+
+VkExtent2D PickExtent(const VkSurfaceCapabilitiesKHR& capabilities, VkExtent2D window_pixels);
+
+VkCompositeAlphaFlagBitsKHR PickCompositeAlpha(VkCompositeAlphaFlagsKHR supported);
+
+// Notices a present that does not return. A blocked vkQueuePresentKHR cannot
+// be cancelled, so this only reports it; another thread polls TakeStall.
+class PresentWatch final {
+ public:
+  static constexpr std::uint64_t kStallNs = 5'000'000'000ULL;
+
+  void Begin(std::uint64_t now_ns) { started_ns_.store(now_ns == 0 ? 1 : now_ns, std::memory_order_release); }
+  void End() { started_ns_.store(0, std::memory_order_release); }
+
+  std::optional<std::uint64_t> TakeStall(std::uint64_t now_ns);
+
+ private:
+  std::atomic<std::uint64_t> started_ns_{0};
+  std::atomic<std::uint64_t> reported_ns_{0};
+};
+
+class VulkanSwapchain final {
+ public:
+  struct Frame {
+    std::uint32_t index = 0;
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkExtent2D extent{};
+    // Signalled when the image is ready; the submit that draws must wait on it.
+    VkSemaphore acquired = VK_NULL_HANDLE;
+    // That submit signals this one; Present waits on it. One per image: a
+    // shared one could be signalled while an earlier present still holds it.
+    VkSemaphore rendered = VK_NULL_HANDLE;
+  };
+
+  static Result<std::unique_ptr<VulkanSwapchain>> Create(const VulkanDevice& device, SDL_Window* window);
+  ~VulkanSwapchain();
+
+  VulkanSwapchain(const VulkanSwapchain&) = delete;
+  VulkanSwapchain& operator=(const VulkanSwapchain&) = delete;
+
+  // The window's size in pixels, from its resize events.
+  void SetPixelSize(std::uint32_t width, std::uint32_t height);
+
+  // Empty while no image can be had. Every frame returned must be presented.
+  Result<std::optional<Frame>> Acquire();
+  Result<void> Present(const Frame& frame);
+
+  VkFormat format() const { return format_.format; }
+  VkExtent2D extent() const { return extent_; }
+  VkImageUsageFlags usage() const { return usage_; }
+  VkPresentModeKHR present_mode() const { return present_mode_; }
+  PresentWatch& watch() { return watch_; }
+
+ private:
+  VulkanSwapchain(const VulkanDevice& device, SDL_Window* window) : device_(device), window_(window) {}
+
+  // False when the window has no area; the old swapchain is kept.
+  Result<bool> Rebuild();
+  void DestroyImages();
+
+  const VulkanDevice& device_;
+  SDL_Window* window_;
+  VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+  VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
+  VkSurfaceFormatKHR format_{};
+  VkExtent2D extent_{};
+  VkImageUsageFlags usage_ = 0;
+  VkPresentModeKHR present_mode_ = VK_PRESENT_MODE_FIFO_KHR;
+  std::vector<VkImage> images_;
+  std::vector<VkImageView> views_;
+  std::vector<VkSemaphore> acquire_semaphores_;
+  std::vector<VkSemaphore> rendered_semaphores_;
+  std::size_t next_semaphore_ = 0;
+  std::atomic<std::uint32_t> pixel_width_{0};
+  std::atomic<std::uint32_t> pixel_height_{0};
+  std::atomic<bool> stale_{true};
+  PresentWatch watch_;
+};
+
+}
+
+#endif

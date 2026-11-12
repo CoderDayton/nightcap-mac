@@ -443,6 +443,15 @@ if(TARGET Nightcap::Graphics)
   gtest_discover_tests(graphics_test)
 endif()
 
+if(TARGET Nightcap::Vulkan)
+  add_executable(vulkan_test graphics/vulkan_test.cc)
+  target_link_libraries(vulkan_test PRIVATE
+    Nightcap::Vulkan
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(vulkan_test)
+endif()
+
 if(TARGET Nightcap::Window)
   add_executable(window_host_test
     window/state_store_test.cc

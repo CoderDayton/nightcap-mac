@@ -1,0 +1,281 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#include "nightcap/graphics/vulkan_swapchain.h"
+
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_video.h>
+#include <SDL3/SDL_vulkan.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <limits>
+#include <string>
+
+#include "nightcap/graphics/present_mode_policy.h"
+
+namespace nightcap::graphics {
+namespace {
+
+constexpr std::uint32_t kNoExtent = std::numeric_limits<std::uint32_t>::max();
+// Long enough for a compositor to release an image, short enough that a
+// hidden window does not hang the render thread.
+constexpr std::uint64_t kAcquireTimeoutNs = 1'000'000'000ULL;
+
+std::uint64_t NowNs() {
+  return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                        std::chrono::steady_clock::now().time_since_epoch())
+                                        .count());
+}
+
+}  // namespace
+
+VkSurfaceFormatKHR PickSurfaceFormat(std::span<const VkSurfaceFormatKHR> formats) {
+  for (const VkFormat wanted : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM}) {
+    for (const VkSurfaceFormatKHR& format : formats) {
+      if (format.format == wanted && format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) return format;
+    }
+  }
+  return formats.front();
+}
+
+VkExtent2D PickExtent(const VkSurfaceCapabilitiesKHR& capabilities, VkExtent2D window_pixels) {
+  // Wayland reports no extent of its own: the swapchain sets the size.
+  if (capabilities.currentExtent.width != kNoExtent) return capabilities.currentExtent;
+  return {std::clamp(window_pixels.width, capabilities.minImageExtent.width, capabilities.maxImageExtent.width),
+          std::clamp(window_pixels.height, capabilities.minImageExtent.height, capabilities.maxImageExtent.height)};
+}
+
+VkCompositeAlphaFlagBitsKHR PickCompositeAlpha(VkCompositeAlphaFlagsKHR supported) {
+  for (const VkCompositeAlphaFlagBitsKHR wanted :
+       {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+        VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR}) {
+    if ((supported & static_cast<VkCompositeAlphaFlagsKHR>(wanted)) != 0) return wanted;
+  }
+  return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+}
+
+std::optional<std::uint64_t> PresentWatch::TakeStall(std::uint64_t now_ns) {
+  const std::uint64_t started = started_ns_.load(std::memory_order_acquire);
+  if (started == 0 || now_ns < started || now_ns - started < kStallNs) return std::nullopt;
+  if (reported_ns_.exchange(started, std::memory_order_acq_rel) == started) return std::nullopt;
+  return now_ns - started;
+}
+
+Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDevice& device, SDL_Window* window) {
+  std::unique_ptr<VulkanSwapchain> out(new VulkanSwapchain(device, window));
+  if (!SDL_Vulkan_CreateSurface(window, device.instance(), nullptr, &out->surface_)) {
+    return fail(std::string("SDL_Vulkan_CreateSurface failed: ") + SDL_GetError());
+  }
+  VkBool32 can_present = VK_FALSE;
+  if (const VkResult result = vkGetPhysicalDeviceSurfaceSupportKHR(device.physical_device(), device.queue_family(),
+                                                                   out->surface_, &can_present);
+      result != VK_SUCCESS) {
+    return VulkanFail("vkGetPhysicalDeviceSurfaceSupportKHR", result);
+  }
+  if (can_present != VK_TRUE) return fail(device.name() + " cannot present to this window");
+
+  int width = 0;
+  int height = 0;
+  if (!SDL_GetWindowSizeInPixels(window, &width, &height)) {
+    return fail(std::string("SDL_GetWindowSizeInPixels failed: ") + SDL_GetError());
+  }
+  out->SetPixelSize(static_cast<std::uint32_t>(std::max(width, 0)), static_cast<std::uint32_t>(std::max(height, 0)));
+  NIGHTCAP_TRY(built, out->Rebuild());
+  (void)built;
+  return out;
+}
+
+VulkanSwapchain::~VulkanSwapchain() {
+  vkDeviceWaitIdle(device_.device());
+  DestroyImages();
+  if (swapchain_ != VK_NULL_HANDLE) vkDestroySwapchainKHR(device_.device(), swapchain_, nullptr);
+  if (surface_ != VK_NULL_HANDLE) SDL_Vulkan_DestroySurface(device_.instance(), surface_, nullptr);
+}
+
+void VulkanSwapchain::DestroyImages() {
+  for (const VkImageView view : views_) vkDestroyImageView(device_.device(), view, nullptr);
+  for (const VkSemaphore semaphore : acquire_semaphores_) vkDestroySemaphore(device_.device(), semaphore, nullptr);
+  for (const VkSemaphore semaphore : rendered_semaphores_) vkDestroySemaphore(device_.device(), semaphore, nullptr);
+  views_.clear();
+  images_.clear();
+  acquire_semaphores_.clear();
+  rendered_semaphores_.clear();
+  next_semaphore_ = 0;
+}
+
+void VulkanSwapchain::SetPixelSize(std::uint32_t width, std::uint32_t height) {
+  const std::uint32_t old_width = pixel_width_.exchange(width, std::memory_order_acq_rel);
+  const std::uint32_t old_height = pixel_height_.exchange(height, std::memory_order_acq_rel);
+  // A Wayland swapchain never goes out of date by itself.
+  if (old_width != width || old_height != height) stale_.store(true, std::memory_order_release);
+}
+
+Result<bool> VulkanSwapchain::Rebuild() {
+  const VkPhysicalDevice physical = device_.physical_device();
+  const VkDevice device = device_.device();
+  // Cleared first, so a resize during the rebuild marks it stale again.
+  stale_.store(false, std::memory_order_release);
+
+  VkSurfaceCapabilitiesKHR capabilities{};
+  if (const VkResult result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, surface_, &capabilities);
+      result != VK_SUCCESS) {
+    return VulkanFail("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", result);
+  }
+  const VkExtent2D extent = PickExtent(capabilities, {pixel_width_.load(std::memory_order_acquire),
+                                                      pixel_height_.load(std::memory_order_acquire)});
+  if (extent.width == 0 || extent.height == 0) {
+    stale_.store(true, std::memory_order_release);
+    return false;
+  }
+
+  std::uint32_t count = 0;
+  if (const VkResult result = vkGetPhysicalDeviceSurfaceFormatsKHR(physical, surface_, &count, nullptr);
+      result != VK_SUCCESS) {
+    return VulkanFail("vkGetPhysicalDeviceSurfaceFormatsKHR", result);
+  }
+  std::vector<VkSurfaceFormatKHR> formats(count);
+  if (const VkResult result = vkGetPhysicalDeviceSurfaceFormatsKHR(physical, surface_, &count, formats.data());
+      result != VK_SUCCESS && result != VK_INCOMPLETE) {
+    return VulkanFail("vkGetPhysicalDeviceSurfaceFormatsKHR", result);
+  }
+  formats.resize(count);
+  if (formats.empty()) return fail("the window surface has no formats");
+
+  if (const VkResult result = vkGetPhysicalDeviceSurfacePresentModesKHR(physical, surface_, &count, nullptr);
+      result != VK_SUCCESS) {
+    return VulkanFail("vkGetPhysicalDeviceSurfacePresentModesKHR", result);
+  }
+  std::vector<VkPresentModeKHR> modes(count);
+  if (const VkResult result = vkGetPhysicalDeviceSurfacePresentModesKHR(physical, surface_, &count, modes.data());
+      result != VK_SUCCESS && result != VK_INCOMPLETE) {
+    return VulkanFail("vkGetPhysicalDeviceSurfacePresentModesKHR", result);
+  }
+  modes.resize(count);
+  if (!device_.fifo_latest_ready()) std::erase(modes, VK_PRESENT_MODE_FIFO_LATEST_READY_KHR);
+  const PresentModePolicy policy = CachedPresentModePolicy();
+  const std::vector<VkPresentModeKHR> allowed = FilterPresentModes(policy, modes);
+  // Every surface supports FIFO.
+  const bool pick_first = policy != PresentModePolicy::kHostDefault && !allowed.empty();
+  const VkPresentModeKHR mode = pick_first ? allowed.front() : VK_PRESENT_MODE_FIFO_KHR;
+
+  const VkSurfaceFormatKHR format = PickSurfaceFormat(formats);
+  constexpr VkImageUsageFlags kOptionalUsage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  VkSwapchainCreateInfoKHR info{};
+  info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+  info.surface = surface_;
+  info.minImageCount = PreferSwapchainMinImageCount(policy, capabilities.minImageCount + 1,
+                                                    capabilities.minImageCount, capabilities.maxImageCount);
+  info.imageFormat = format.format;
+  info.imageColorSpace = format.colorSpace;
+  info.imageExtent = extent;
+  info.imageArrayLayers = 1;
+  info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (capabilities.supportedUsageFlags & kOptionalUsage);
+  info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  info.preTransform = capabilities.currentTransform;
+  info.compositeAlpha = PickCompositeAlpha(capabilities.supportedCompositeAlpha);
+  info.presentMode = mode;
+  info.clipped = VK_TRUE;
+  info.oldSwapchain = swapchain_;
+
+  // The old swapchain's images may still be in flight.
+  vkDeviceWaitIdle(device);
+  VkSwapchainKHR created = VK_NULL_HANDLE;
+  const VkResult create_result =
+      CreateSwapchainWithPresentModeFallback(info, VK_PRESENT_MODE_FIFO_KHR, [&](const VkSwapchainCreateInfoKHR& i) {
+        return vkCreateSwapchainKHR(device, &i, nullptr, &created);
+      });
+  if (create_result != VK_SUCCESS) return VulkanFail("vkCreateSwapchainKHR", create_result);
+  DestroyImages();
+  if (swapchain_ != VK_NULL_HANDLE) vkDestroySwapchainKHR(device, swapchain_, nullptr);
+  swapchain_ = created;
+  format_ = format;
+  extent_ = extent;
+  usage_ = info.imageUsage;
+  present_mode_ = info.presentMode;
+
+  if (const VkResult result = vkGetSwapchainImagesKHR(device, swapchain_, &count, nullptr); result != VK_SUCCESS) {
+    return VulkanFail("vkGetSwapchainImagesKHR", result);
+  }
+  images_.resize(count);
+  if (const VkResult result = vkGetSwapchainImagesKHR(device, swapchain_, &count, images_.data());
+      result != VK_SUCCESS) {
+    return VulkanFail("vkGetSwapchainImagesKHR", result);
+  }
+  for (const VkImage image : images_) {
+    VkImageViewCreateInfo view_info{};
+    view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view_info.image = image;
+    view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view_info.format = format.format;
+    view_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    VkImageView view = VK_NULL_HANDLE;
+    if (const VkResult result = vkCreateImageView(device, &view_info, nullptr, &view); result != VK_SUCCESS) {
+      return VulkanFail("vkCreateImageView", result);
+    }
+    views_.push_back(view);
+
+    VkSemaphoreCreateInfo semaphore_info{};
+    semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    for (std::vector<VkSemaphore>* semaphores : {&acquire_semaphores_, &rendered_semaphores_}) {
+      VkSemaphore semaphore = VK_NULL_HANDLE;
+      if (const VkResult result = vkCreateSemaphore(device, &semaphore_info, nullptr, &semaphore);
+          result != VK_SUCCESS) {
+        return VulkanFail("vkCreateSemaphore", result);
+      }
+      semaphores->push_back(semaphore);
+    }
+  }
+  std::fprintf(stderr, "  [vulkan] swapchain %ux%u, %zu images, %s\n", extent.width, extent.height, images_.size(),
+               PresentModeKhrName(present_mode_));
+  return true;
+}
+
+Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire() {
+  // Twice: an out-of-date swapchain is rebuilt once and tried again.
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    if (stale_.load(std::memory_order_acquire) || swapchain_ == VK_NULL_HANDLE) {
+      NIGHTCAP_TRY(built, Rebuild());
+      if (!built) return std::nullopt;
+    }
+    const VkSemaphore semaphore = acquire_semaphores_[next_semaphore_];
+    std::uint32_t index = 0;
+    const VkResult result =
+        vkAcquireNextImageKHR(device_.device(), swapchain_, kAcquireTimeoutNs, semaphore, VK_NULL_HANDLE, &index);
+    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+      stale_.store(true, std::memory_order_release);
+      continue;
+    }
+    if (result == VK_TIMEOUT || result == VK_NOT_READY) return std::nullopt;
+    if (result == VK_SUBOPTIMAL_KHR) {
+      stale_.store(true, std::memory_order_release);
+    } else if (result != VK_SUCCESS) {
+      return VulkanFail("vkAcquireNextImageKHR", result);
+    }
+    next_semaphore_ = (next_semaphore_ + 1) % acquire_semaphores_.size();
+    return Frame{index, images_[index], views_[index], format_.format, extent_, semaphore, rendered_semaphores_[index]};
+  }
+  return fail("the swapchain stayed out of date after a rebuild");
+}
+
+Result<void> VulkanSwapchain::Present(const Frame& frame) {
+  VkPresentInfoKHR info{};
+  info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+  info.waitSemaphoreCount = 1;
+  info.pWaitSemaphores = &frame.rendered;
+  info.swapchainCount = 1;
+  info.pSwapchains = &swapchain_;
+  info.pImageIndices = &frame.index;
+  watch_.Begin(NowNs());
+  const VkResult result = vkQueuePresentKHR(device_.queue(), &info);
+  watch_.End();
+  if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
+    stale_.store(true, std::memory_order_release);
+    return {};
+  }
+  if (result != VK_SUCCESS) return VulkanFail("vkQueuePresentKHR", result);
+  return {};
+}
+
+}  // namespace nightcap::graphics
