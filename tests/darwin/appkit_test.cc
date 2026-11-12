@@ -159,7 +159,7 @@ TEST(DarwinAppKitSdl, WindowGlContextAndEventsOnARealDisplay) {
   EXPECT_GT(displays.front().width, 0);
   appkit::WindowSpec spec;
   spec.title = "nightcap sdl test";
-  spec.opengl = true;
+  spec.surface = appkit::Surface::kOpenGl;
   const int window = backend->create_window(spec);
   ASSERT_NE(window, 0);
   backend->show(window, true);

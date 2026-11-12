@@ -25,6 +25,7 @@
 #include "nightcap/platform/display_refresh.h"
 #include "nightcap/platform/gamepad.h"
 #include "nightcap/platform/mac_keys.h"
+#include "../metal.h"
 #include "window/window.h"
 
 namespace nightcap::darwin::appkit {
@@ -51,6 +52,7 @@ class SdlBackend : public Backend {
     window::ClearPlatformEventObserver();
     pad_.shutdown();
     for (void* context : contexts_) window::DestroyGlContext(context);
+    mtl::close_layers(0);
     window::Shutdown();
   }
 
@@ -77,7 +79,9 @@ class SdlBackend : public Backend {
     options.x = spec.x, options.y = spec.y, options.width = spec.width, options.height = spec.height;
     options.resizable = spec.resizable;
     options.borderless = spec.borderless;
-    options.opengl = spec.opengl;
+    options.surface = spec.surface == Surface::kOpenGl   ? window::Surface::kOpenGl
+                      : spec.surface == Surface::kVulkan ? window::Surface::kVulkan
+                                                         : window::Surface::kNone;
     options.scratch = spec.scratch;
     const std::uint32_t id = window::CreateWindow(options);
     if (id != 0 && id == window::GameWindow() && !mouse_lock_registered_) {
@@ -93,6 +97,7 @@ class SdlBackend : public Backend {
   }
   void destroy_window(int window) override {
     if (id_of(window) == window::GameWindow()) mouse_lock_registered_ = false;
+    mtl::close_layers(window);
     window::DestroyWindow(id_of(window));
   }
   void set_title(int window, const std::string& title) override {
@@ -231,6 +236,8 @@ class SdlBackend : public Backend {
   void swap(int window) override { window::SwapBuffers(id_of(window)); }
   void set_swap_interval(int interval) override { window::SetSwapInterval(interval); }
   void* gl_proc(const char* name) override { return window::GetGLProcAddress(name); }
+  void* vulkan_window(int window) override { return find(window); }
+  void presented(int window) override { window::NotePresented(id_of(window)); }
 
  private:
   static std::uint32_t id_of(int window) { return window > 0 ? static_cast<std::uint32_t>(window) : 0; }

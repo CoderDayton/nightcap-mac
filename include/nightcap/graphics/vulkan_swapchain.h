@@ -57,6 +57,8 @@ class VulkanSwapchain final {
     // That submit signals this one; Present waits on it. One per image: a
     // shared one could be signalled while an earlier present still holds it.
     VkSemaphore rendered = VK_NULL_HANDLE;
+    // The rebuild this frame belongs to; see generation().
+    std::uint64_t generation = 0;
   };
 
   static Result<std::unique_ptr<VulkanSwapchain>> Create(const VulkanDevice& device, SDL_Window* window);
@@ -77,6 +79,9 @@ class VulkanSwapchain final {
   VkImageUsageFlags usage() const { return usage_; }
   VkPresentModeKHR present_mode() const { return present_mode_; }
   PresentWatch& watch() { return watch_; }
+  // Counts rebuilds. A frame from an earlier one names images that no
+  // longer exist and must not be drawn to or presented.
+  std::uint64_t generation() const { return generation_; }
 
  private:
   VulkanSwapchain(const VulkanDevice& device, SDL_Window* window) : device_(device), window_(window) {}
@@ -98,6 +103,7 @@ class VulkanSwapchain final {
   std::vector<VkSemaphore> acquire_semaphores_;
   std::vector<VkSemaphore> rendered_semaphores_;
   std::size_t next_semaphore_ = 0;
+  std::uint64_t generation_ = 0;
   std::atomic<std::uint32_t> pixel_width_{0};
   std::atomic<std::uint32_t> pixel_height_{0};
   std::atomic<bool> stale_{true};

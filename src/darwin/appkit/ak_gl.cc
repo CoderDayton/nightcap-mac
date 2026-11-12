@@ -28,7 +28,7 @@ int drawable_of(Id context) {
     appkit::WindowSpec spec;
     spec.title = "nightcap-gl";
     spec.width = spec.height = 64;
-    spec.opengl = true;
+    spec.surface = appkit::Surface::kOpenGl;
     spec.scratch = true;
     scratch = appkit_backend().create_window(spec);
   }

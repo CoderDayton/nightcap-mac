@@ -76,6 +76,8 @@ struct State : Obj {
   Id delegate = nullptr;
   Id content_view = nullptr;
   Id first_responder = nullptr;
+  // On a layer: the view it was set on. Not retained; the view clears it.
+  Id layer_host = nullptr;
   std::vector<Id> subviews;
   std::vector<Id> monitors;
   std::string title;
@@ -115,6 +117,8 @@ bool responds(Id object, const char* selector);
 void tell_delegate(Id owner, const char* selector, Id argument);
 
 Id window_for_backend(int backend_id);
+// The backend window of the view `layer` is set on; 0 when it has none.
+int layer_backend_window(Id layer);
 Id main_window();
 Id key_window();
 void window_deliver(Id window, const appkit::RawEvent& event);

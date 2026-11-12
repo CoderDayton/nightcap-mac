@@ -1,0 +1,229 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#include "nightcap/metal/resources.h"
+
+#include <vk_mem_alloc.h>
+
+#include <algorithm>
+#include <bit>
+#include <string>
+#include <utility>
+
+namespace nightcap::metal {
+namespace {
+
+using graphics::VulkanFail;
+
+bool IsCube(TextureType type) { return type == TextureType::kCube || type == TextureType::kCubeArray; }
+
+VkImageViewType ViewType(TextureType type) {
+  switch (type) {
+    case TextureType::k1D: return VK_IMAGE_VIEW_TYPE_1D;
+    case TextureType::k1DArray: return VK_IMAGE_VIEW_TYPE_1D_ARRAY;
+    case TextureType::k2D:
+    case TextureType::k2DMultisample: return VK_IMAGE_VIEW_TYPE_2D;
+    case TextureType::k2DArray:
+    case TextureType::k2DMultisampleArray: return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+    case TextureType::kCube: return VK_IMAGE_VIEW_TYPE_CUBE;
+    case TextureType::kCubeArray: return VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
+    case TextureType::k3D: return VK_IMAGE_VIEW_TYPE_3D;
+  }
+  return VK_IMAGE_VIEW_TYPE_2D;
+}
+
+VkImageType ImageType(TextureType type) {
+  if (type == TextureType::k1D || type == TextureType::k1DArray) return VK_IMAGE_TYPE_1D;
+  return type == TextureType::k3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
+}
+
+bool ValidDescriptor(const TextureDescriptor& d) {
+  if (static_cast<std::uint64_t>(d.type) > static_cast<std::uint64_t>(TextureType::k2DMultisampleArray)) return false;
+  if (d.width == 0 || d.height == 0 || d.depth == 0 || d.mip_levels == 0 || d.array_length == 0) return false;
+  if (!std::has_single_bit(d.sample_count) || d.sample_count > 64) return false;
+  const bool multisample = d.type == TextureType::k2DMultisample || d.type == TextureType::k2DMultisampleArray;
+  if (multisample != (d.sample_count > 1)) return false;
+  if (d.type != TextureType::k3D && d.depth != 1) return false;
+  return !IsCube(d.type) || d.width == d.height;
+}
+
+}  // namespace
+
+Result<std::shared_ptr<Device>> Device::Create() {
+  NIGHTCAP_TRY(vulkan, graphics::VulkanDevice::Create());
+  std::shared_ptr<Device> out(new Device());
+  out->capabilities_ = QueryCapabilities(vulkan->physical_device());
+  out->vulkan_ = std::move(vulkan);
+  return out;
+}
+
+Result<std::unique_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, std::uint64_t length,
+                                               StorageMode storage) {
+  if (length == 0) return fail("a buffer needs a length");
+  if (length > device->capabilities().max_buffer_length) {
+    return fail("buffer of " + std::to_string(length) + " bytes is over the device's limit");
+  }
+  VkBufferCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+  info.size = length;
+  info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+               VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+               VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+               VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+  VmaAllocationCreateInfo allocation{};
+  allocation.usage = VMA_MEMORY_USAGE_AUTO;
+  if (storage != StorageMode::kPrivate) {
+    // The client reads these back as well as writing them.
+    allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+  }
+  std::unique_ptr<Buffer> out(new Buffer());
+  VmaAllocationInfo allocated{};
+  if (const VkResult result = vmaCreateBuffer(device->vulkan().allocator(), &info, &allocation, &out->buffer_,
+                                              &out->allocation_, &allocated);
+      result != VK_SUCCESS) {
+    return VulkanFail("vmaCreateBuffer", result);
+  }
+  out->length_ = length;
+  out->allocated_ = allocated.size;
+  out->contents_ = allocated.pMappedData;
+  // Metal's new buffers are zero-filled; reused memory is not.
+  if (out->contents_ != nullptr) std::fill_n(static_cast<std::byte*>(out->contents_), length, std::byte{0});
+  out->storage_ = storage;
+  device->NoteAllocated(out->allocated_);
+  out->device_ = std::move(device);
+  return out;
+}
+
+Buffer::~Buffer() {
+  if (device_ == nullptr) return;
+  vmaDestroyBuffer(device_->vulkan().allocator(), buffer_, allocation_);
+  device_->NoteFreed(allocated_);
+}
+
+Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device,
+                                                 const TextureDescriptor& descriptor) {
+  if (!ValidDescriptor(descriptor)) return fail("the texture descriptor is not valid");
+  const std::optional<PixelFormat> format = FindPixelFormat(descriptor.pixel_format);
+  if (!format) return fail("pixel format " + std::to_string(descriptor.pixel_format) + " has no Vulkan format");
+  const bool color = (format->aspects & VK_IMAGE_ASPECT_COLOR_BIT) != 0;
+  std::unique_ptr<Texture> out(new Texture());
+  out->descriptor_ = descriptor;
+  out->format_ = *format;
+
+  VkImageCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  info.flags = IsCube(descriptor.type) ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
+  info.imageType = ImageType(descriptor.type);
+  info.format = format->format;
+  info.extent = {descriptor.width, descriptor.height, descriptor.depth};
+  info.mipLevels = descriptor.mip_levels;
+  info.arrayLayers = out->layers();
+  info.samples = static_cast<VkSampleCountFlagBits>(descriptor.sample_count);
+  info.tiling = VK_IMAGE_TILING_OPTIMAL;
+  info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  if ((descriptor.usage & kTextureUsageRenderTarget) != 0) {
+    info.usage |= color ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+  }
+  if ((descriptor.usage & kTextureUsageShaderWrite) != 0) info.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+  info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+  // Asked first: creating an image the device cannot make is undefined.
+  VkImageFormatProperties limits{};
+  if (const VkResult result = vkGetPhysicalDeviceImageFormatProperties(
+          device->vulkan().physical_device(), info.format, info.imageType, info.tiling, info.usage, info.flags,
+          &limits);
+      result != VK_SUCCESS) {
+    return VulkanFail("vkGetPhysicalDeviceImageFormatProperties", result);
+  }
+  if (info.extent.width > limits.maxExtent.width || info.extent.height > limits.maxExtent.height ||
+      info.extent.depth > limits.maxExtent.depth || info.mipLevels > limits.maxMipLevels ||
+      info.arrayLayers > limits.maxArrayLayers ||
+      (limits.sampleCounts & static_cast<VkSampleCountFlags>(info.samples)) == 0) {
+    return fail("the device cannot make a texture of this size or sample count");
+  }
+
+  VmaAllocationCreateInfo allocation{};
+  allocation.usage = VMA_MEMORY_USAGE_AUTO;
+  VmaAllocationInfo allocated{};
+  if (const VkResult result = vmaCreateImage(device->vulkan().allocator(), &info, &allocation, &out->image_,
+                                             &out->allocation_, &allocated);
+      result != VK_SUCCESS) {
+    return VulkanFail("vmaCreateImage", result);
+  }
+  out->allocated_ = allocated.size;
+  device->NoteAllocated(out->allocated_);
+  out->device_ = std::move(device);
+
+  VkImageViewCreateInfo view{};
+  view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  view.image = out->image_;
+  view.viewType = ViewType(descriptor.type);
+  view.format = format->format;
+  if (format->alpha_in_red) {
+    view.components = {VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ZERO,
+                       VK_COMPONENT_SWIZZLE_R};
+  }
+  // A shader samples one aspect: of depth and stencil, the depth.
+  const bool depth = (format->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
+  const VkImageAspectFlags sampled = depth ? VkImageAspectFlags{VK_IMAGE_ASPECT_DEPTH_BIT} : format->aspects;
+  view.subresourceRange = {sampled, 0, info.mipLevels, 0, info.arrayLayers};
+  if (const VkResult result = vkCreateImageView(out->device_->vulkan().device(), &view, nullptr, &out->view_);
+      result != VK_SUCCESS) {
+    return VulkanFail("vkCreateImageView", result);
+  }
+  return out;
+}
+
+std::unique_ptr<Texture> Texture::WrapSwapchainImage(VkImage image, VkImageView view, std::uint64_t pixel_format,
+                                                     VkExtent2D extent, std::shared_ptr<ImageOwner> owner,
+                                                     std::uint64_t generation) {
+  std::unique_ptr<Texture> out(new Texture());
+  out->owner_ = std::move(owner);
+  out->generation_ = generation;
+  out->image_ = image;
+  out->view_ = view;
+  out->descriptor_.pixel_format = pixel_format;
+  out->descriptor_.width = extent.width;
+  out->descriptor_.height = extent.height;
+  out->descriptor_.usage = kTextureUsageRenderTarget;
+  out->descriptor_.storage = StorageMode::kPrivate;
+  if (const std::optional<PixelFormat> format = FindPixelFormat(pixel_format)) out->format_ = *format;
+  return out;
+}
+
+std::uint32_t Texture::layers() const { return descriptor_.array_length * (IsCube(descriptor_.type) ? 6U : 1U); }
+
+VkExtent3D Texture::LevelExtent(std::uint32_t level) const {
+  return {std::max(descriptor_.width >> level, 1U), std::max(descriptor_.height >> level, 1U),
+          std::max(descriptor_.depth >> level, 1U)};
+}
+
+VkImageView Texture::AttachmentView(std::uint32_t level, std::uint32_t slice) {
+  if (is_drawable()) return level == 0 && slice == 0 ? view_ : VK_NULL_HANDLE;
+  // A 3D texture's slices are depth planes, which Vulkan cannot view singly.
+  if (level >= descriptor_.mip_levels || slice >= layers()) return VK_NULL_HANDLE;
+  const std::lock_guard guard(views_lock_);
+  VkImageView& cached = attachment_views_[{level, slice}];
+  if (cached != VK_NULL_HANDLE) return cached;
+  VkImageViewCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  info.image = image_;
+  info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  info.format = format_.format;
+  info.subresourceRange = {format_.aspects, level, 1, slice, 1};
+  if (vkCreateImageView(device_->vulkan().device(), &info, nullptr, &cached) != VK_SUCCESS) cached = VK_NULL_HANDLE;
+  return cached;
+}
+
+Texture::~Texture() {
+  if (device_ == nullptr) return;
+  for (const auto& [key, view] : attachment_views_) {
+    if (view != VK_NULL_HANDLE) vkDestroyImageView(device_->vulkan().device(), view, nullptr);
+  }
+  if (view_ != VK_NULL_HANDLE) vkDestroyImageView(device_->vulkan().device(), view_, nullptr);
+  vmaDestroyImage(device_->vulkan().allocator(), image_, allocation_);
+  device_->NoteFreed(allocated_);
+}
+
+}  // namespace nightcap::metal

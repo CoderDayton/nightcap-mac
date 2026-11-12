@@ -15,7 +15,10 @@ inline constexpr std::string_view kMetalInstallName = "/System/Library/Framework
 
 // No service is a force-feedback device: IOKit publishes no HID services to name one.
 loader::HostLibrary make_forcefeedback();
-// The device functions only, answering "no Metal device", which keeps the client on OpenGL (docs/DARWIN_METAL.md).
+// Metal on Vulkan (docs/DARWIN_METAL.md). Without a usable Vulkan device it answers "no Metal device", which
+// keeps the client on OpenGL.
 loader::HostLibrary make_metal();
+// Whether the client is offered a Metal device: yes unless NIGHTCAP_METAL=0, or the build has no Vulkan path.
+bool metal_offered();
 
 }  // namespace nightcap::darwin

@@ -198,6 +198,7 @@ Result<bool> VulkanSwapchain::Rebuild() {
   if (const VkResult result = vkGetSwapchainImagesKHR(device, swapchain_, &count, nullptr); result != VK_SUCCESS) {
     return VulkanFail("vkGetSwapchainImagesKHR", result);
   }
+  ++generation_;
   images_.resize(count);
   if (const VkResult result = vkGetSwapchainImagesKHR(device, swapchain_, &count, images_.data());
       result != VK_SUCCESS) {
@@ -254,7 +255,8 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire() {
       return VulkanFail("vkAcquireNextImageKHR", result);
     }
     next_semaphore_ = (next_semaphore_ + 1) % acquire_semaphores_.size();
-    return Frame{index, images_[index], views_[index], format_.format, extent_, semaphore, rendered_semaphores_[index]};
+    return Frame{index,   images_[index], views_[index],               format_.format,
+                 extent_, semaphore,      rendered_semaphores_[index], generation_};
   }
   return fail("the swapchain stayed out of date after a rebuild");
 }

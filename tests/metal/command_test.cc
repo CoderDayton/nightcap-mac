@@ -1,0 +1,322 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <atomic>
+#include <cstring>
+
+#include "command_fixture.h"
+
+namespace nightcap::metal {
+namespace {
+
+TEST_F(MetalCommandTest, ClearsATextureAndReadsItBack) {
+  auto texture = Target(kRGBA8Unorm, 16);
+  auto pixels = Shared(16 * 16 * 4);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(texture && pixels && buffer);
+  EXPECT_EQ(buffer->status(), CommandStatus::kNotEnqueued);
+
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(texture, {1.0, 0.5, 0.25, 1.0})));
+  buffer->EndRenderPass();
+  ASSERT_TRUE(buffer->CopyTextureToBuffer(texture, Whole(16), pixels, 0, 0));
+  std::atomic<int> handled{0};
+  CommandStatus seen = CommandStatus::kNotEnqueued;
+  buffer->OnCompleted([&] {
+    seen = buffer->status();
+    ++handled;
+  });
+  Run(*buffer);
+
+  EXPECT_EQ(handled.load(), 1);
+  EXPECT_EQ(seen, CommandStatus::kCompleted);
+  const auto* bytes = static_cast<const std::uint8_t*>(pixels->contents());
+  for (const std::size_t pixel : {std::size_t{0}, std::size_t{16 * 16 - 1}}) {
+    EXPECT_EQ(bytes[pixel * 4], 255);
+    EXPECT_NEAR(bytes[pixel * 4 + 1], 128, 1);
+    EXPECT_NEAR(bytes[pixel * 4 + 2], 64, 1);
+    EXPECT_EQ(bytes[pixel * 4 + 3], 255);
+  }
+}
+
+TEST_F(MetalCommandTest, UploadsARegionWithARowPitchAndReadsItBack) {
+  auto texture = Target(kRGBA8Unorm, 8);
+  // 2x2 pixels in rows of 16 bytes: the second half of each row is padding.
+  auto source = Shared(32);
+  auto pixels = Shared(8 * 8 * 4);
+  ASSERT_TRUE(texture && source && pixels);
+  auto* in = static_cast<std::uint8_t*>(source->contents());
+  std::memset(in, 0xEE, 32);
+  for (std::uint8_t i = 0; i < 8; ++i) in[i] = i, in[16 + i] = static_cast<std::uint8_t>(100 + i);
+
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer);
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(texture, {0, 0, 0, 0})));
+  buffer->EndRenderPass();
+  ASSERT_TRUE(buffer->CopyBufferToTexture(source, 0, 16, texture, {0, 0, {4, 2, 0}, {2, 2, 1}}));
+  ASSERT_TRUE(buffer->CopyTextureToBuffer(texture, Whole(8), pixels, 0, 0));
+  Run(*buffer);
+
+  const auto* out = static_cast<const std::uint8_t*>(pixels->contents());
+  const auto at = [&](std::size_t x, std::size_t y) { return out + (y * 8 + x) * 4; };
+  EXPECT_EQ(std::memcmp(at(4, 2), in, 8), 0);
+  EXPECT_EQ(std::memcmp(at(4, 3), in + 16, 8), 0);
+  EXPECT_EQ(at(3, 2)[0], 0);
+  EXPECT_EQ(at(6, 2)[0], 0);
+}
+
+TEST_F(MetalCommandTest, CopiesBetweenAndWithinBuffers) {
+  auto source = Shared(16);
+  auto target = Shared(16);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(source && target && buffer);
+  auto* in = static_cast<std::uint8_t*>(source->contents());
+  for (std::uint8_t i = 0; i < 16; ++i) in[i] = i;
+  std::memset(target->contents(), 0xFF, 16);
+
+  ASSERT_TRUE(buffer->CopyBufferToBuffer(source, 4, target, 8, 4));
+  ASSERT_TRUE(buffer->CopyBufferToBuffer(source, 0, source, 8, 8));
+  EXPECT_FALSE(buffer->CopyBufferToBuffer(source, 0, target, 0, 0));
+  EXPECT_FALSE(buffer->CopyBufferToBuffer(source, 12, target, 0, 8));
+  EXPECT_FALSE(buffer->CopyBufferToBuffer(source, 0, target, 12, 8));
+  EXPECT_FALSE(buffer->CopyBufferToBuffer(source, 17, target, 0, 1));
+  EXPECT_FALSE(buffer->CopyBufferToBuffer(source, 0, source, 4, 8));
+  Run(*buffer);
+  EXPECT_FALSE(buffer->CopyBufferToBuffer(source, 0, target, 0, 4));
+
+  const auto* out = static_cast<const std::uint8_t*>(target->contents());
+  EXPECT_EQ(out[7], 0xFF);
+  EXPECT_EQ(out[8], 4);
+  EXPECT_EQ(out[11], 7);
+  EXPECT_EQ(out[12], 0xFF);
+  EXPECT_EQ(in[8], 0);
+  EXPECT_EQ(in[15], 7);
+}
+
+TEST_F(MetalCommandTest, ClearsDepthAndResolvesMultisampledColour) {
+  if (!SupportsSampleCount(device_->capabilities(), 4)) GTEST_SKIP() << "no 4x multisampling";
+  auto colour = Target(kRGBA8Unorm, 8, 4);
+  auto resolved = Target(kRGBA8Unorm, 8);
+  auto depth = Target(kDepth32Float, 8, 4);
+  auto pixels = Shared(8 * 8 * 4);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(colour && resolved && depth && pixels && buffer);
+
+  RenderPass pass = ClearPass(colour, {0.0, 1.0, 0.0, 1.0});
+  pass.colors[0].store = StoreAction::kMultisampleResolve;
+  pass.colors[0].resolve_texture = resolved;
+  pass.depth.texture = depth;
+  pass.depth.load = LoadAction::kClear;
+  pass.depth.clear[0] = 1.0;
+  ASSERT_TRUE(buffer->BeginRenderPass(pass));
+  buffer->EndRenderPass();
+  ASSERT_TRUE(buffer->CopyTextureToBuffer(resolved, Whole(8), pixels, 0, 0));
+  Run(*buffer);
+
+  const auto* bytes = static_cast<const std::uint8_t*>(pixels->contents());
+  EXPECT_EQ(bytes[0], 0);
+  EXPECT_EQ(bytes[1], 255);
+  EXPECT_EQ(bytes[3], 255);
+}
+
+TEST_F(MetalCommandTest, ALoadOfAnUndrawnTextureIsNotAnError) {
+  auto texture = Target(kRGBA8Unorm, 4);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(texture && buffer);
+  RenderPass pass = ClearPass(texture, {});
+  pass.colors[0].load = LoadAction::kLoad;
+  ASSERT_TRUE(buffer->BeginRenderPass(pass));
+  Run(*buffer);  // Commit ends the pass.
+}
+
+TEST_F(MetalCommandTest, RejectsPassesAndCopiesThatCannotWork) {
+  auto texture = Target(kRGBA8Unorm, 8);
+  auto unread = Target(kRGBA8Unorm, 8);
+  auto pixels = Shared(8 * 8 * 4);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(texture && unread && pixels && buffer);
+
+  EXPECT_FALSE(buffer->BeginRenderPass(RenderPass{}));
+  RenderPass missing_level = ClearPass(texture, {});
+  missing_level.colors[0].level = 3;
+  EXPECT_FALSE(buffer->BeginRenderPass(missing_level));
+
+  EXPECT_FALSE(buffer->CopyTextureToBuffer(unread, Whole(8), pixels, 0, 0));
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(texture, {})));
+  EXPECT_FALSE(buffer->BeginRenderPass(ClearPass(texture, {})));
+  EXPECT_FALSE(buffer->CopyTextureToBuffer(texture, Whole(8), pixels, 0, 0));
+  EXPECT_FALSE(buffer->CopyBufferToBuffer(pixels, 0, pixels, 128, 4));
+  buffer->EndRenderPass();
+
+  EXPECT_FALSE(buffer->CopyTextureToBuffer(texture, {1, 0, {0, 0, 0}, {4, 4, 1}}, pixels, 0, 0));
+  EXPECT_FALSE(buffer->CopyTextureToBuffer(texture, {0, 1, {0, 0, 0}, {8, 8, 1}}, pixels, 0, 0));
+  EXPECT_FALSE(buffer->CopyTextureToBuffer(texture, {0, 0, {4, 0, 0}, {8, 8, 1}}, pixels, 0, 0));
+  EXPECT_FALSE(buffer->CopyTextureToBuffer(texture, {0, 0, {-1, 0, 0}, {8, 8, 1}}, pixels, 0, 0));
+  EXPECT_FALSE(buffer->CopyTextureToBuffer(texture, {0, 0, {0, 0, 0}, {8, 0, 1}}, pixels, 0, 0));
+  EXPECT_FALSE(buffer->CopyTextureToBuffer(texture, Whole(8), pixels, 4, 0));
+  EXPECT_FALSE(buffer->CopyTextureToBuffer(texture, Whole(8), pixels, 0, 30));
+  EXPECT_FALSE(buffer->CopyTextureToBuffer(texture, Whole(8), pixels, 0, 16));
+  EXPECT_FALSE(buffer->CopyBufferToTexture(pixels, 1000, 0, texture, Whole(8)));
+  Run(*buffer);
+
+  EXPECT_FALSE(buffer->Commit());
+  EXPECT_FALSE(buffer->BeginRenderPass(ClearPass(texture, {})));
+  EXPECT_FALSE(buffer->CopyTextureToBuffer(texture, Whole(8), pixels, 0, 0));
+}
+
+TEST_F(MetalCommandTest, AnUncommittedBufferIsDroppedAndItsStateReused) {
+  auto texture = Target(kRGBA8Unorm, 4);
+  ASSERT_TRUE(texture);
+  {
+    auto dropped = NewBuffer();
+    ASSERT_TRUE(dropped);
+    ASSERT_TRUE(dropped->BeginRenderPass(ClearPass(texture, {})));
+    dropped->EndRenderPass();
+    dropped->WaitUntilCompleted();
+    EXPECT_EQ(dropped->status(), CommandStatus::kNotEnqueued);
+  }
+  // Nothing ran, but the layout the dropped pass would have left is recorded.
+  texture->set_layout(VK_IMAGE_LAYOUT_UNDEFINED);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer);
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(texture, {})));
+  Run(*buffer);
+}
+
+TEST_F(MetalCommandTest, BuffersFinishInOrderAndOutliveTheirObjects) {
+  auto texture = Target(kRGBA8Unorm, 4);
+  ASSERT_TRUE(texture);
+  std::vector<int> order;
+  std::mutex lock;
+  for (int i = 0; i < 8; ++i) {
+    auto buffer = NewBuffer();
+    ASSERT_TRUE(buffer);
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(texture, {})));
+    buffer->OnCompleted([&, i] {
+      const std::lock_guard guard(lock);
+      order.push_back(i);
+    });
+    ASSERT_TRUE(buffer->Commit());
+  }
+  queue_.reset();  // waits for all eight
+  EXPECT_EQ(order, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7}));
+}
+
+class MetalWindowTest : public MetalCommandTest {
+ protected:
+  void SetUp() override {
+    MetalCommandTest::SetUp();
+    if (IsSkipped() || HasFatalFailure()) return;
+    window_ = SDL_CreateWindow("Nightcap Metal test", 640, 360, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+    ASSERT_NE(window_, nullptr) << SDL_GetError();
+  }
+  void TearDown() override {
+    if (layer_ != nullptr) layer_->Close();
+    layer_.reset();
+    if (window_ != nullptr) SDL_DestroyWindow(window_);
+    MetalCommandTest::TearDown();
+  }
+
+  void PresentFrames(int count) {
+    int presented = 0;
+    for (int i = 0; i < count; ++i) {
+      SDL_Event event;
+      while (SDL_PollEvent(&event)) {
+      }
+      int width = 0, height = 0;
+      ASSERT_TRUE(SDL_GetWindowSizeInPixels(window_, &width, &height));
+      layer_->SetDrawableSize(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
+      auto drawable = layer_->NextDrawable();
+      ASSERT_TRUE(drawable) << drawable.error().message;
+      if (*drawable == nullptr) continue;
+      EXPECT_TRUE((*drawable)->texture->is_drawable());
+      EXPECT_EQ((*drawable)->texture->descriptor().width, static_cast<std::uint32_t>(width));
+      auto buffer = NewBuffer();
+      ASSERT_TRUE(buffer);
+      ASSERT_TRUE(buffer->BeginRenderPass(ClearPass((*drawable)->texture, {0.1, 0.2, 0.6, 1.0})));
+      buffer->PresentDrawable(*drawable);
+      const Result<void> committed = buffer->Commit();
+      ASSERT_TRUE(committed) << committed.error().message;
+      ++presented;
+    }
+    EXPECT_GT(presented, 0);
+  }
+
+  SDL_Window* window_ = nullptr;
+  std::shared_ptr<Layer> layer_;
+};
+
+TEST_F(MetalWindowTest, PresentsDrawablesAndFollowsAResize) {
+  auto layer = Layer::Create(device_, window_);
+  ASSERT_TRUE(layer) << layer.error().message;
+  layer_ = std::move(*layer);
+  PresentFrames(20);
+  ASSERT_TRUE(SDL_SetWindowSize(window_, 800, 450));
+  ASSERT_TRUE(SDL_SyncWindow(window_));
+  PresentFrames(20);
+  queue_.reset();
+}
+
+TEST_F(MetalWindowTest, AnUndrawnDrawableCanBePresented) {
+  auto layer = Layer::Create(device_, window_);
+  ASSERT_TRUE(layer) << layer.error().message;
+  layer_ = std::move(*layer);
+  auto drawable = layer_->NextDrawable();
+  ASSERT_TRUE(drawable) << drawable.error().message;
+  ASSERT_NE(*drawable, nullptr);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer);
+  buffer->PresentDrawable(*drawable);
+  buffer->PresentDrawable(nullptr);
+  Run(*buffer);
+  auto pixels = Shared(4);
+  auto copy = NewBuffer();
+  ASSERT_TRUE(pixels && copy);
+  EXPECT_FALSE(copy->CopyTextureToBuffer((*drawable)->texture, {0, 0, {0, 0, 0}, {1, 1, 1}}, pixels, 0, 0));
+}
+
+TEST_F(MetalWindowTest, AClosedLayerGivesNoDrawablesAndRefusesToPresent) {
+  auto layer = Layer::Create(device_, window_);
+  ASSERT_TRUE(layer) << layer.error().message;
+  layer_ = std::move(*layer);
+  auto drawable = layer_->NextDrawable();
+  ASSERT_TRUE(drawable && *drawable != nullptr);
+  // Encoded while the image lived, committed after it died.
+  auto offscreen = Target(kRGBA8Unorm, 4);
+  auto stale = NewBuffer();
+  ASSERT_TRUE(offscreen && stale);
+  ASSERT_TRUE(stale->BeginRenderPass(ClearPass(offscreen, {})));
+  stale->EndRenderPass();
+  ASSERT_TRUE(stale->BeginRenderPass(ClearPass((*drawable)->texture, {})));
+  stale->PresentDrawable(*drawable);
+  int handled = 0;
+  stale->OnCompleted([&] { ++handled; });
+
+  layer_->Close();
+  EXPECT_FALSE((*drawable)->texture->IsLive());
+  layer_->SetDrawableSize(100, 100);
+  auto next = layer_->NextDrawable();
+  ASSERT_TRUE(next);
+  EXPECT_EQ(*next, nullptr);
+  EXPECT_FALSE(layer_->Present(**drawable));
+
+  EXPECT_FALSE(stale->Commit());
+  stale->WaitUntilCompleted();
+  EXPECT_EQ(stale->status(), CommandStatus::kError);
+  EXPECT_EQ(handled, 1);
+  EXPECT_EQ(offscreen->layout(), VK_IMAGE_LAYOUT_UNDEFINED);
+
+  auto late = NewBuffer();
+  ASSERT_TRUE(late);
+  EXPECT_FALSE(late->BeginRenderPass(ClearPass((*drawable)->texture, {})));
+  late->PresentDrawable(*drawable);
+  ASSERT_TRUE(late->BeginRenderPass(ClearPass(offscreen, {})));
+  Run(*late);  // the dead drawable is dropped, the rest runs
+}
+
+TEST(MetalLayer, NeedsAWindow) { EXPECT_FALSE(Layer::Create(nullptr, nullptr)); }
+
+}
+}

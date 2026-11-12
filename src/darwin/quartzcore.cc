@@ -3,7 +3,8 @@
 
 // QuartzCore as a host library: CALayer as a property holder with a layer
 // tree, CAMetalLayer's properties, timing functions and the media clock.
-// Nothing composites; the client draws through OpenGL into its view.
+// Nothing composites; the client draws through OpenGL into its view, or
+// through Metal into a CAMetalLayer's drawables (metal_layer.cc).
 
 #include <time.h>
 
@@ -14,6 +15,7 @@
 
 #include "appkit/ak.h"
 #include "clock.h"
+#include "metal.h"
 #include "nightcap/darwin/appkit.h"
 #include "registry.h"
 
@@ -101,6 +103,8 @@ void define_classes() {
   Class layer_class = layer.finish();
 
   Builder metal("CAMetalLayer", layer_class);
+  // First, so these win over the plain properties below.
+  mtl::add_layer_methods(metal);
   define_props(metal, {{"device", '@'}, {"pixelFormat", 'i'}, {"drawableSize", 's'}, {"framebufferOnly", 'b'},
                        {"presentsWithTransaction", 'b'}, {"displaySyncEnabled", 'b'}, {"maximumDrawableCount", 'i'},
                        {"colorspace", '@'}});

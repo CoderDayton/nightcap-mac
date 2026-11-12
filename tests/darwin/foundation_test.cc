@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <fstream>
 #include <string>
 #include <thread>
 
@@ -68,6 +69,18 @@ TEST_F(DarwinFoundation, DataEncodesBase64) { EXPECT_EQ(call("_probe_data_base64
 TEST_F(DarwinFoundation, UrlsResolveAgainstABase) { EXPECT_EQ(call("_probe_url_resolve"), 0x1ff); }
 
 TEST_F(DarwinFoundation, FileUrlsEncodeAndJoinPaths) { EXPECT_EQ(call("_probe_url_file"), 0x1f); }
+
+TEST_F(DarwinFoundation, StringsAreReadFromFilesAndFileUrlsOnly) {
+  const std::string path = ::testing::TempDir() + "nightcap-string-contents-" + std::to_string(getpid());
+  {
+    std::ofstream out(path);
+    out << "shader source";
+  }
+  const auto read = probe<int (*)(const char*)>(linker_, "_probe_string_contents");
+  ASSERT_NE(read, nullptr);
+  EXPECT_EQ(read(path.c_str()), 0x3f);
+  unlink(path.c_str());
+}
 
 TEST_F(DarwinFoundation, RequestsKeepCaseInsensitiveHeaders) { EXPECT_EQ(call("_probe_request"), 7); }
 

@@ -565,8 +565,10 @@ std::uint32_t CreateWindow(const WindowOptions& options) {
   // others until the client orders them front.
   SDL_WindowFlags window_flags = ApplyHighPixelDensityWindowFlag(
       SDL_WINDOW_HIDDEN, IsEnabledEnv("NIGHTCAP_WIN_HIGH_DPI"));
-  if (options.opengl) {
+  if (options.surface == Surface::kOpenGl) {
     window_flags |= SDL_WINDOW_OPENGL;
+  } else if (options.surface == Surface::kVulkan) {
+    window_flags |= SDL_WINDOW_VULKAN;
   }
   if (options.resizable || game) {
     window_flags |= SDL_WINDOW_RESIZABLE;
@@ -582,7 +584,7 @@ std::uint32_t CreateWindow(const WindowOptions& options) {
   const char* title = game ? g_state.title.c_str() : options.title.c_str();
 
   SDL_Window* window = SDL_CreateWindow(title, width, height, window_flags);
-  if (window == nullptr && options.opengl) {
+  if (window == nullptr && options.surface == Surface::kOpenGl) {
     std::fprintf(stderr, "  [window] SDL_CreateWindow failed: %s\n",
                  SDL_GetError());
     window = SDL_CreateWindow(title, width, height,
@@ -875,7 +877,9 @@ bool SetSwapInterval(int interval) {
   return true;
 }
 
-bool SwapBuffers(std::uint32_t window) {
+namespace {
+
+bool Present(std::uint32_t window, bool swap_gl) {
   auto present_scope = g_present_lifecycle.EnterPresent();
   if (!present_scope) {
     return false;
@@ -891,7 +895,7 @@ bool SwapBuffers(std::uint32_t window) {
     return false;
   }
 
-  if (!SDL_GL_SwapWindow(sdl_window)) {
+  if (swap_gl && !SDL_GL_SwapWindow(sdl_window)) {
     std::fprintf(stderr, "  [window] SDL_GL_SwapWindow failed: %s\n",
                  SDL_GetError());
     return false;
@@ -920,6 +924,12 @@ bool SwapBuffers(std::uint32_t window) {
   }
   return true;
 }
+
+}  // namespace
+
+bool SwapBuffers(std::uint32_t window) { return Present(window, true); }
+
+bool NotePresented(std::uint32_t window) { return Present(window, false); }
 
 bool SetPresentObserver(PresentObserver observer, void* context) {
   return g_present_lifecycle.Register(observer, context);

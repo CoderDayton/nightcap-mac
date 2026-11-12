@@ -1,0 +1,147 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef NIGHTCAP_METAL_RESOURCES_H_
+#define NIGHTCAP_METAL_RESOURCES_H_
+
+#include <vulkan/vulkan.h>
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <utility>
+
+#include "nightcap/base/result.h"
+#include "nightcap/metal/device.h"
+#include "nightcap/metal/pixel_format.h"
+
+struct VmaAllocation_T;
+
+namespace nightcap::metal {
+
+// MTLStorageMode.
+enum class StorageMode : std::uint64_t { kShared = 0, kManaged = 1, kPrivate = 2, kMemoryless = 3 };
+
+// MTLTextureType.
+enum class TextureType : std::uint64_t {
+  k1D = 0,
+  k1DArray = 1,
+  k2D = 2,
+  k2DArray = 3,
+  k2DMultisample = 4,
+  kCube = 5,
+  kCubeArray = 6,
+  k3D = 7,
+  k2DMultisampleArray = 8,
+};
+
+inline constexpr std::uint64_t kTextureUsageShaderRead = 1;
+inline constexpr std::uint64_t kTextureUsageShaderWrite = 2;
+inline constexpr std::uint64_t kTextureUsageRenderTarget = 4;
+
+class Buffer final {
+ public:
+  // A private buffer has no contents(); the others stay mapped for life.
+  static Result<std::unique_ptr<Buffer>> Create(std::shared_ptr<Device> device, std::uint64_t length,
+                                                StorageMode storage);
+  ~Buffer();
+
+  Buffer(const Buffer&) = delete;
+  Buffer& operator=(const Buffer&) = delete;
+
+  VkBuffer handle() const { return buffer_; }
+  std::uint64_t length() const { return length_; }
+  void* contents() const { return contents_; }
+  StorageMode storage() const { return storage_; }
+
+ private:
+  Buffer() = default;
+
+  std::shared_ptr<Device> device_;
+  VkBuffer buffer_ = VK_NULL_HANDLE;
+  VmaAllocation_T* allocation_ = nullptr;
+  std::uint64_t length_ = 0;
+  std::uint64_t allocated_ = 0;
+  void* contents_ = nullptr;
+  StorageMode storage_ = StorageMode::kShared;
+};
+
+struct TextureDescriptor {
+  TextureType type = TextureType::k2D;
+  std::uint64_t pixel_format = 0;
+  std::uint32_t width = 1;
+  std::uint32_t height = 1;
+  std::uint32_t depth = 1;
+  std::uint32_t mip_levels = 1;
+  std::uint32_t sample_count = 1;
+  std::uint32_t array_length = 1;
+  std::uint64_t usage = kTextureUsageShaderRead;
+  StorageMode storage = StorageMode::kManaged;
+};
+
+// What a drawable's texture wraps can be destroyed under it: by a resize,
+// or when its window closes.
+class ImageOwner {
+ public:
+  virtual ~ImageOwner() = default;
+  // Keeps the images as they are while a caller checks and uses one.
+  virtual std::unique_lock<std::recursive_mutex> Hold() = 0;
+  virtual bool IsLive(std::uint64_t generation) = 0;
+};
+
+class Texture final {
+ public:
+  // Fails for a pixel format, size or sample count the device cannot make.
+  static Result<std::unique_ptr<Texture>> Create(std::shared_ptr<Device> device, const TextureDescriptor& descriptor);
+  // `owner` answers whether its `generation` of the image and view exists.
+  static std::unique_ptr<Texture> WrapSwapchainImage(VkImage image, VkImageView view, std::uint64_t pixel_format,
+                                                     VkExtent2D extent, std::shared_ptr<ImageOwner> owner,
+                                                     std::uint64_t generation);
+  ~Texture();
+
+  Texture(const Texture&) = delete;
+  Texture& operator=(const Texture&) = delete;
+
+  VkImage image() const { return image_; }
+  // Every level and slice, for sampling.
+  VkImageView view() const { return view_; }
+  // One level of one slice, for rendering into. Null if it cannot be made.
+  VkImageView AttachmentView(std::uint32_t level, std::uint32_t slice);
+
+  // The whole image's layout after the commands encoded so far. Command
+  // buffers that share a texture must be committed in the order encoded.
+  VkImageLayout layout() const { return layout_; }
+  void set_layout(VkImageLayout layout) { layout_ = layout; }
+  const TextureDescriptor& descriptor() const { return descriptor_; }
+  const PixelFormat& format() const { return format_; }
+  // Array layers as Vulkan counts them: a cube is six.
+  std::uint32_t layers() const;
+  // The size of one mip level; depth is 1 unless the texture is 3D.
+  VkExtent3D LevelExtent(std::uint32_t level) const;
+  bool is_drawable() const { return device_ == nullptr; }
+  // Null unless the texture is a drawable's.
+  ImageOwner* owner() const { return owner_.get(); }
+  // Always true for a texture that owns its image.
+  bool IsLive() const { return owner_ == nullptr || owner_->IsLive(generation_); }
+
+ private:
+  Texture() = default;
+
+  std::shared_ptr<Device> device_;
+  VkImage image_ = VK_NULL_HANDLE;
+  VkImageView view_ = VK_NULL_HANDLE;
+  VmaAllocation_T* allocation_ = nullptr;
+  std::uint64_t allocated_ = 0;
+  TextureDescriptor descriptor_;
+  PixelFormat format_;
+  VkImageLayout layout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+  std::shared_ptr<ImageOwner> owner_;
+  std::uint64_t generation_ = 0;
+  std::mutex views_lock_;
+  std::map<std::pair<std::uint32_t, std::uint32_t>, VkImageView> attachment_views_;
+};
+
+}
+
+#endif

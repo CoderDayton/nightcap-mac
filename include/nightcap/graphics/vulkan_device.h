@@ -56,6 +56,9 @@ class VulkanDevice final {
   VmaAllocator_T* allocator() const { return allocator_; }
   const std::string& name() const { return name_; }
   bool fifo_latest_ready() const { return fifo_latest_ready_; }
+  // The optional features that were enabled: those the GPU has of the ones
+  // Metal's translation can use.
+  const VkPhysicalDeviceFeatures& features() const { return features_; }
 
  private:
   VulkanDevice() = default;
@@ -69,6 +72,7 @@ class VulkanDevice final {
   std::string name_;
   bool sdl_loaded_ = false;
   bool fifo_latest_ready_ = false;
+  VkPhysicalDeviceFeatures features_{};
 };
 
 // "VK_ERROR_DEVICE_LOST" for the results this module reports, else the number.

@@ -492,6 +492,25 @@ int probe_url_file(void) {
   return bits;
 }
 
+@interface NSString (Contents)
++ (id)stringWithContentsOfFile:(NSString*)path encoding:(NSUInteger)encoding error:(id*)error;
++ (id)stringWithContentsOfURL:(NSURL*)url encoding:(NSUInteger)encoding error:(id*)error;
+@end
+
+// `path` holds the text "shader source". Web URLs and missing files give nil.
+int probe_string_contents(const char* path) {
+  NSString* file = [NSString stringWithUTF8String:path];
+  id error = (id)1;
+  int bits = 0;
+  bits |= [[NSString stringWithContentsOfFile:file encoding:4 error:&error] isEqualToString:@"shader source"] << 0;
+  bits |= (error == nil) << 1;
+  bits |= [[NSString stringWithContentsOfURL:[NSURL fileURLWithPath:file] encoding:4 error:0] isEqualToString:@"shader source"] << 2;
+  bits |= ([NSString stringWithContentsOfURL:[NSURL URLWithString:@"http://h/x"] encoding:4 error:&error] == nil) << 3;
+  bits |= ([NSString stringWithContentsOfURL:[NSURL fileURLWithPath:@"/nonexistent/nightcap"] encoding:4 error:0] == nil) << 4;
+  bits |= ([NSString stringWithContentsOfURL:nil encoding:4 error:0] == nil) << 5;
+  return bits;
+}
+
 int probe_request(void) {
   NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"http://h/"]];
   [request setHTTPMethod:@"POST"];

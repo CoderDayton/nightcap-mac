@@ -1,0 +1,55 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef NIGHTCAP_METAL_LAYER_H_
+#define NIGHTCAP_METAL_LAYER_H_
+
+#include <cstdint>
+#include <memory>
+#include <mutex>
+
+#include "nightcap/base/result.h"
+#include "nightcap/graphics/vulkan_swapchain.h"
+#include "nightcap/metal/device.h"
+#include "nightcap/metal/resources.h"
+
+struct SDL_Window;
+
+namespace nightcap::metal {
+
+// CAMetalLayer's drawables: a window's swapchain images as textures.
+class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer> {
+ public:
+  // Its texture's IsLive() says whether it can still be drawn to and shown.
+  struct Drawable {
+    std::shared_ptr<Layer> layer;
+    graphics::VulkanSwapchain::Frame frame;
+    std::shared_ptr<Texture> texture;
+  };
+
+  // A drawable can keep the layer alive past `window`: Close() first.
+  static Result<std::shared_ptr<Layer>> Create(std::shared_ptr<Device> device, SDL_Window* window);
+  // Gives up the window. No drawables after this, and presenting one fails.
+  void Close();
+
+  void SetDrawableSize(std::uint32_t width, std::uint32_t height);
+
+  // Null while the window has no area.
+  Result<std::shared_ptr<Drawable>> NextDrawable();
+
+  std::unique_lock<std::recursive_mutex> Hold() override { return std::unique_lock(lock_); }
+  bool IsLive(std::uint64_t generation) override;
+  // After the submit that signals the drawable's `rendered` semaphore.
+  Result<void> Present(const Drawable& drawable);
+
+ private:
+  Layer() = default;
+
+  std::shared_ptr<Device> device_;
+  std::recursive_mutex lock_;
+  std::unique_ptr<graphics::VulkanSwapchain> swapchain_;
+};
+
+}
+
+#endif

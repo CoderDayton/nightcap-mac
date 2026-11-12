@@ -1,0 +1,160 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef NIGHTCAP_DARWIN_METAL_H_
+#define NIGHTCAP_DARWIN_METAL_H_
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+
+#include "foundation/fnd.h"
+#include "nightcap/base/result.h"
+
+namespace nightcap::metal {
+class Buffer;
+class CommandBuffer;
+class ComputePipeline;
+struct DepthStencil;
+class Device;
+class Function;
+class RenderPipeline;
+class Sampler;
+class Texture;
+struct TextureRegion;
+}
+
+namespace nightcap::darwin::mtl {
+
+
+// The one MTLDevice, or nil when Metal is off or no Vulkan device works.
+// Not retained for the caller.
+fnd::Id shared_device();
+
+void add_layer_methods(fnd::Builder& metal_layer);
+// Before a backend window is destroyed: its Metal layers let go of it.
+// 0 is every window.
+void close_layers(int window);
+
+#if NIGHTCAP_HAVE_METAL
+
+// MTLOrigin and MTLSize, and MTLRegion.
+struct Triple {
+  std::uint64_t x, y, z;
+};
+struct Region {
+  Triple origin, size;
+};
+// MTLViewport and MTLScissorRect.
+struct ViewportRect {
+  double x, y, width, height, near, far;
+};
+struct ScissorRect {
+  std::uint64_t x, y, width, height;
+};
+
+// An object a Metal object keeps alive, as Metal's own keep their device.
+// Declared first in a state, so it outlives what was made from it.
+struct Retained {
+  fnd::Id object = nullptr;
+  ~Retained() { objc::release(object); }
+};
+
+template <typename T>
+void dealloc(fnd::Id self, fnd::Sel) {
+  delete fnd::state<T>(self);
+  fnd::state_slot(self) = nullptr;
+  objc::instance_dispose(self);
+}
+
+template <typename T>
+fnd::Id make(fnd::Class cls, T* held) {
+  fnd::Id object = fnd::make_instance(cls);
+  fnd::state_slot(object) = held;
+  return object;
+}
+
+template <typename T>
+fnd::Id device_getter(fnd::Id self, fnd::Sel) {
+  return fnd::state<T>(self)->device.object;
+}
+
+fnd::Builder object_class(const char* name, void (*destroy)(fnd::Id, fnd::Sel));
+// A class whose instances are a bag of properties (ak::define_props).
+fnd::Builder descriptor_class(const char* name);
+
+std::shared_ptr<metal::Device> device_of(fnd::Id device);
+std::shared_ptr<metal::Texture> texture_of(fnd::Id texture);
+std::shared_ptr<metal::Buffer> buffer_of(fnd::Id buffer);
+// An MTLTexture the caller owns.
+fnd::Id new_texture(fnd::Id device, std::shared_ptr<metal::Texture> texture);
+
+// MTLOrigin and MTLSize as a copy region. Values no texture could have
+// stay out of range, so the copy is refused, not wrapped.
+metal::TextureRegion region_of(std::uint64_t slice, std::uint64_t level, Triple origin, Triple size);
+std::uint32_t clamp32(std::uint64_t value);
+
+// Encodes, commits and waits, on a queue of the device's own.
+Result<void> run_now(fnd::Id device, const std::function<Result<void>(metal::CommandBuffer&)>& encode);
+
+void define_command_classes();
+void define_layer_classes();
+void define_shader_classes();
+void add_library_methods(fnd::Builder& device);
+std::shared_ptr<metal::Function> function_of(fnd::Id function);
+// Logs `text` and, where the caller asked for one, gives it as an NSError.
+void report_error(fnd::Id* error, const std::string& text);
+
+void define_pipeline_classes();
+void add_pipeline_methods(fnd::Builder& device);
+std::shared_ptr<metal::RenderPipeline> render_pipeline_of(fnd::Id state);
+std::shared_ptr<metal::ComputePipeline> compute_pipeline_of(fnd::Id state);
+std::shared_ptr<const metal::DepthStencil> depth_stencil_of(fnd::Id state);
+std::shared_ptr<metal::Sampler> sampler_of(fnd::Id state);
+
+// Every encoder's state: its command buffer, and a compute encoder's pipeline.
+struct EncoderState {
+  Retained buffer;
+  std::shared_ptr<metal::ComputePipeline> pipeline;
+};
+metal::CommandBuffer& commands_of(fnd::Id command_buffer);
+metal::CommandBuffer& encoder_commands(fnd::Id encoder);
+// Logs a failed call. A call that fails does so every frame: each reason is
+// logged once.
+void report_failure(const char* what, const Result<void>& result);
+void add_render_methods(fnd::Builder& encoder);
+void add_blit_methods(fnd::Builder& encoder);
+void add_compute_methods(fnd::Builder& command_buffer);
+void define_encoder_classes();
+fnd::Id new_command_queue(fnd::Id device);
+
+#endif
+
+}
+
+#if NIGHTCAP_HAVE_METAL
+namespace nightcap::darwin::fnd {
+template <>
+struct Enc<mtl::Triple> {
+  static constexpr const char* code = "{?=QQQ}";
+  static constexpr std::size_t size = sizeof(mtl::Triple);
+};
+template <>
+struct Enc<mtl::Region> {
+  static constexpr const char* code = "{?={?=QQQ}{?=QQQ}}";
+  static constexpr std::size_t size = sizeof(mtl::Region);
+};
+template <>
+struct Enc<mtl::ViewportRect> {
+  static constexpr const char* code = "{?=dddddd}";
+  static constexpr std::size_t size = sizeof(mtl::ViewportRect);
+};
+template <>
+struct Enc<mtl::ScissorRect> {
+  static constexpr const char* code = "{?=QQQQ}";
+  static constexpr std::size_t size = sizeof(mtl::ScissorRect);
+};
+}
+#endif
+
+#endif

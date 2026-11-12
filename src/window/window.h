@@ -26,6 +26,8 @@ bool Init(int width, int height, const char* title);
 // Windows are SDL window IDs; 0 is none. The first window that is not a
 // scratch window is the game window: it gets the saved geometry, the
 // configured size and title, and the pointer and text-input owners.
+enum class Surface { kNone, kOpenGl, kVulkan };
+
 struct WindowOptions {
   std::string title;
   int x = 0;
@@ -34,7 +36,7 @@ struct WindowOptions {
   int height = 1;
   bool resizable = false;
   bool borderless = false;
-  bool opengl = true;
+  Surface surface = Surface::kOpenGl;
   // Never shown; a drawable for GL contexts that have no view yet.
   bool scratch = false;
 };
@@ -81,6 +83,8 @@ bool MakeCurrent(std::uint32_t window, void* context);
 void* GetGLProcAddress(const char* name);
 
 bool SwapBuffers(std::uint32_t window);
+// A frame that reached the window some other way: a Vulkan present.
+bool NotePresented(std::uint32_t window);
 bool SetSwapInterval(int interval);
 
 bool HasPresentedFrame();

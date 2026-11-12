@@ -1,0 +1,545 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#include <gtest/gtest.h>
+
+#include <cstring>
+#include <vector>
+
+#include "../air/assembly.h"
+#include "command_fixture.h"
+#include "test_shaders.h"
+
+namespace nightcap::metal {
+namespace {
+
+using air::Stage;
+
+constexpr std::uint64_t kVertexFormatFloat4 = 31;
+constexpr std::uint32_t kSize = 16;
+
+struct Vertex {
+  float position[4];
+  float varying[4];
+};
+
+struct Pixel {
+  int r, g, b, a;
+  bool operator==(const Pixel&) const = default;
+};
+std::ostream& operator<<(std::ostream& out, const Pixel& p) {
+  return out << "(" << p.r << ", " << p.g << ", " << p.b << ", " << p.a << ")";
+}
+constexpr Pixel kBlack{0, 0, 0, 255};
+constexpr Pixel kWhite{255, 255, 255, 255};
+
+class MetalDrawTest : public MetalCommandTest {
+ protected:
+  std::shared_ptr<Function> Shader(const char* text, Stage stage) {
+    std::string error;
+    const std::vector<std::byte> bitcode = air::Assemble(text, &error);
+    EXPECT_FALSE(bitcode.empty()) << error;
+    const auto library = Library::Create(device_, air::WrapMetallib("main0", stage, bitcode));
+    EXPECT_TRUE(library) << (library ? "" : library.error().message);
+    return library ? (*library)->Find("main0") : nullptr;
+  }
+
+  // Vertices in buffer 0, as the test shaders read them.
+  RenderPipelineDescriptor Describe(const char* fragment) {
+    RenderPipelineDescriptor descriptor;
+    descriptor.vertex = Shader(kVertexShader, Stage::kVertex);
+    descriptor.fragment = Shader(fragment, Stage::kFragment);
+    descriptor.colors[0].pixel_format = kRGBA8Unorm;
+    descriptor.attributes[0] = {kVertexFormatFloat4, offsetof(Vertex, position), 0};
+    descriptor.attributes[1] = {kVertexFormatFloat4, offsetof(Vertex, varying), 0};
+    descriptor.layouts[0].stride = sizeof(Vertex);
+    return descriptor;
+  }
+
+  std::shared_ptr<RenderPipeline> Pipeline(const RenderPipelineDescriptor& descriptor) {
+    auto pipeline = RenderPipeline::Create(device_, descriptor);
+    EXPECT_TRUE(pipeline) << (pipeline ? "" : pipeline.error().message);
+    return pipeline ? std::shared_ptr<RenderPipeline>(std::move(*pipeline)) : nullptr;
+  }
+
+  template <typename T>
+  std::shared_ptr<Buffer> Holding(const std::vector<T>& values) {
+    auto buffer = Shared(values.size() * sizeof(T));
+    if (buffer != nullptr) std::memcpy(buffer->contents(), values.data(), values.size() * sizeof(T));
+    return buffer;
+  }
+
+  // One triangle that covers the whole target.
+  std::shared_ptr<Buffer> Covering(std::array<float, 4> varying = {1, 1, 1, 1}, float z = 0.5F) {
+    const auto [r, g, b, a] = varying;
+    return Holding<Vertex>({{{-1, 1, z, 1}, {r, g, b, a}}, {{3, 1, z, 1}, {r, g, b, a}}, {{-1, -3, z, 1}, {r, g, b, a}}});
+  }
+
+  // What the test shaders need besides their vertices: no offset, no tint.
+  void BindUniforms(CommandBuffer& buffer) {
+    buffer.SetBuffer(Stage::kVertex, 1, Holding<float>({0, 0, 0, 0}), 0);
+    buffer.SetBuffer(Stage::kFragment, 0, Holding<float>({1, 1, 1, 1}), 0);
+  }
+
+  // Row 0 is the top, as Metal has it.
+  std::vector<Pixel> Read(const std::shared_ptr<Texture>& texture, std::uint32_t size = kSize, std::uint32_t level = 0) {
+    auto pixels = Shared(std::uint64_t{size} * size * 4);
+    auto buffer = NewBuffer();
+    TextureRegion region = Whole(size);
+    region.level = level;
+    const Result<void> copied = buffer->CopyTextureToBuffer(texture, region, pixels, 0, 0);
+    EXPECT_TRUE(copied) << (copied ? "" : copied.error().message);
+    Run(*buffer);
+    std::vector<Pixel> out;
+    const auto* bytes = static_cast<const std::uint8_t*>(pixels->contents());
+    for (std::size_t i = 0; i < std::size_t{size} * size; ++i) {
+      out.push_back({bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]});
+    }
+    return out;
+  }
+
+  static std::size_t At(std::uint32_t x, std::uint32_t y) { return std::size_t{y} * kSize + x; }
+};
+
+TEST_F(MetalDrawTest, DrawsWithVertexColoursAndBuffersBoundAtOffsets) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(target && pipeline && buffer);
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  buffer->SetRenderPipeline(pipeline);
+  buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+  // The first float4 of each would move the triangle away and tint it blue.
+  buffer->SetBuffer(Stage::kVertex, 1, Holding<float>({9, 9, 0, 0, 0, 0, 0, 0}), 16);
+  buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({0, 0, 1, 1, 1, 0.5F, 0.25F, 1}), 0);
+  buffer->SetBufferOffset(Stage::kFragment, 0, 16);
+  const Result<void> drawn = buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0);
+  ASSERT_TRUE(drawn) << drawn.error().message;
+  buffer->EndRenderPass();
+  Run(*buffer);
+
+  const std::vector<Pixel> pixels = Read(target);
+  for (const std::size_t at : {At(0, 0), At(kSize - 1, kSize - 1)}) {
+    EXPECT_EQ(pixels[at].r, 255);
+    EXPECT_NEAR(pixels[at].g, 128, 1);
+    EXPECT_NEAR(pixels[at].b, 64, 1);
+  }
+}
+
+TEST_F(MetalDrawTest, ClipSpaceWindingAndCullingAreMetals) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  ASSERT_TRUE(target && pipeline);
+  // The top left half, clockwise as seen: +y is up in Metal's clip space.
+  const auto half = Holding<Vertex>(
+      {{{-1, 1, 0, 1}, {1, 1, 1, 1}}, {{1, 1, 0, 1}, {1, 1, 1, 1}}, {{-1, -1, 0, 1}, {1, 1, 1, 1}}});
+  // MTLCullModeBack is 2; MTLWindingCounterClockwise is 1, clockwise the default.
+  for (const std::uint64_t winding : {std::uint64_t{0}, std::uint64_t{1}}) {
+    auto buffer = NewBuffer();
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(pipeline);
+    buffer->SetBuffer(Stage::kVertex, 0, half, 0);
+    BindUniforms(*buffer);
+    buffer->SetCullMode(2);
+    buffer->SetFrontFacing(winding);
+    ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+    buffer->EndRenderPass();
+    Run(*buffer);
+    const std::vector<Pixel> pixels = Read(target);
+    EXPECT_EQ(pixels[At(2, 2)], winding == 0 ? kWhite : kBlack) << winding;
+    EXPECT_EQ(pixels[At(kSize - 3, kSize - 3)], kBlack) << winding;
+  }
+}
+
+TEST_F(MetalDrawTest, SamplesATextureWithItsOriginAtTheTopLeft) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto texture = Target(kRGBA8Unorm, 2);
+  auto pipeline = Pipeline(Describe(kTextureFragmentShader));
+  auto sampler = Sampler::Create(device_, {});
+  ASSERT_TRUE(target && texture && pipeline && sampler);
+  const auto texels = Holding<std::uint8_t>({255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255});
+  // The varying is the texture coordinate: (0, 0) at the top left corner.
+  const auto vertices = Holding<Vertex>(
+      {{{-1, 1, 0, 1}, {0, 0, 0, 0}}, {{3, 1, 0, 1}, {2, 0, 0, 0}}, {{-1, -3, 0, 1}, {0, 2, 0, 0}}});
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer->CopyBufferToTexture(texels, 0, 0, texture, Whole(2)));
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  buffer->SetRenderPipeline(pipeline);
+  buffer->SetBuffer(Stage::kVertex, 0, vertices, 0);
+  buffer->SetBuffer(Stage::kVertex, 1, Holding<float>({0, 0, 0, 0}), 0);
+  buffer->SetTexture(Stage::kFragment, 0, texture);
+  buffer->SetSampler(Stage::kFragment, 0, std::shared_ptr<Sampler>(std::move(*sampler)));
+  const Result<void> drawn = buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0);
+  ASSERT_TRUE(drawn) << drawn.error().message;
+  buffer->EndRenderPass();
+  Run(*buffer);
+
+  const std::vector<Pixel> pixels = Read(target);
+  EXPECT_EQ(pixels[At(1, 1)], (Pixel{255, 0, 0, 255}));
+  EXPECT_EQ(pixels[At(kSize - 2, 1)], (Pixel{0, 255, 0, 255}));
+  EXPECT_EQ(pixels[At(1, kSize - 2)], (Pixel{0, 0, 255, 255}));
+  EXPECT_EQ(pixels[At(kSize - 2, kSize - 2)], kWhite);
+}
+
+TEST_F(MetalDrawTest, IndexedStripsScissorsAndDepthTests) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto depth = Target(kDepth32Float, kSize);
+  RenderPipelineDescriptor descriptor = Describe(kTintFragmentShader);
+  descriptor.depth_format = kDepth32Float;
+  auto pipeline = Pipeline(descriptor);
+  ASSERT_TRUE(target && depth && pipeline);
+  // A strip over the whole target at depth 0.25, then one at 0.75.
+  const auto corners = [](float z, float red) {
+    return std::vector<Vertex>{{{-1, 1, z, 1}, {red, 1, 1, 1}},
+                               {{1, 1, z, 1}, {red, 1, 1, 1}},
+                               {{-1, -1, z, 1}, {red, 1, 1, 1}},
+                               {{1, -1, z, 1}, {red, 1, 1, 1}}};
+  };
+  std::vector<Vertex> both = corners(0.25F, 1);
+  const std::vector<Vertex> far = corners(0.75F, 0);
+  both.insert(both.end(), far.begin(), far.end());
+  const auto vertices = Holding(both);
+  // Index 0 goes unused: the draws start two bytes in.
+  const auto indices = Holding<std::uint16_t>({9, 0, 1, 2, 3});
+  auto less = std::make_shared<DepthStencil>();
+  less->depth_compare = 1;
+  less->depth_write = true;
+
+  RenderPass pass = ClearPass(target, {0, 0, 0, 1});
+  pass.depth.texture = depth;
+  pass.depth.load = LoadAction::kClear;
+  pass.depth.clear[0] = 0.5;
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer->BeginRenderPass(pass));
+  buffer->SetRenderPipeline(pipeline);
+  buffer->SetDepthStencil(less);
+  buffer->SetBuffer(Stage::kVertex, 0, vertices, 0);
+  BindUniforms(*buffer);
+  buffer->SetScissor(0, 0, kSize / 2, kSize);
+  ASSERT_TRUE(buffer->DrawIndexed(Primitive::kTriangleStrip, 4, false, indices, 2, 1, 0, 0));
+  // Behind what the pass cleared the depth to: nothing is drawn.
+  buffer->SetScissor(0, 0, kSize, kSize);
+  ASSERT_TRUE(buffer->DrawIndexed(Primitive::kTriangleStrip, 4, false, indices, 2, 1, 4, 0));
+  buffer->EndRenderPass();
+  Run(*buffer);
+
+  const std::vector<Pixel> pixels = Read(target);
+  EXPECT_EQ(pixels[At(1, 1)], kWhite);
+  EXPECT_EQ(pixels[At(kSize / 2 - 1, kSize - 1)], kWhite);
+  EXPECT_EQ(pixels[At(kSize / 2, 1)], kBlack);
+  EXPECT_EQ(pixels[At(kSize - 1, kSize - 1)], kBlack);
+}
+
+TEST_F(MetalDrawTest, RefusesDrawsAndPipelinesThatCannotWork) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  const RenderPipelineDescriptor good = Describe(kTintFragmentShader);
+  auto pipeline = Pipeline(good);
+  ASSERT_TRUE(target && pipeline);
+
+  RenderPipelineDescriptor bad = good;
+  bad.vertex = good.fragment;
+  EXPECT_FALSE(RenderPipeline::Create(device_, bad));
+  bad = good;
+  bad.fragment = good.vertex;
+  EXPECT_FALSE(RenderPipeline::Create(device_, bad));
+  bad = good;
+  bad.attributes[1].format = 0;
+  EXPECT_FALSE(RenderPipeline::Create(device_, bad));
+  bad = good;
+  bad.colors[0].pixel_format = kDepth32Float;
+  EXPECT_FALSE(RenderPipeline::Create(device_, bad));
+  bad = good;
+  bad.sample_count = 3;
+  EXPECT_FALSE(RenderPipeline::Create(device_, bad));
+  EXPECT_FALSE(ComputePipeline::Create(device_, good.vertex));
+
+  auto buffer = NewBuffer();
+  EXPECT_FALSE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  EXPECT_FALSE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->SetRenderPipeline(pipeline);
+  EXPECT_FALSE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+  EXPECT_FALSE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  BindUniforms(*buffer);
+  // A shader addresses its buffers in 32-bit words.
+  buffer->SetBufferOffset(Stage::kFragment, 0, 2);
+  EXPECT_FALSE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->SetBufferOffset(Stage::kFragment, 0, 0);
+  EXPECT_FALSE(buffer->DrawIndexed(Primitive::kTriangle, 3, true, Holding<std::uint16_t>({0, 1, 2}), 0, 1, 0, 0));
+  EXPECT_FALSE(buffer->Draw(static_cast<Primitive>(9), 0, 3, 1, 0));
+  EXPECT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 0, 1, 0));
+  // After every refusal the pass still draws.
+  EXPECT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->EndRenderPass();
+  Run(*buffer);
+  EXPECT_EQ(Read(target)[At(3, 3)], kWhite);
+}
+
+TEST_F(MetalDrawTest, KernelsWriteBuffersForEachThreadOfTheGrid) {
+  auto kernel = ComputePipeline::Create(device_, Shader(kKernelShader, Stage::kKernel));
+  ASSERT_TRUE(kernel) << kernel.error().message;
+  const std::shared_ptr<ComputePipeline> pipeline(std::move(*kernel));
+  const auto out = Holding<std::uint32_t>(std::vector<std::uint32_t>(8, 0));
+  const auto in = Holding<std::uint32_t>({7, 100});
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(out && in && buffer);
+  buffer->SetBuffer(Stage::kKernel, 0, out, 0);
+  EXPECT_FALSE(buffer->Dispatch(pipeline, {2, 1, 1}, {4, 1, 1}));
+  buffer->SetBuffer(Stage::kKernel, 1, in, 4);
+  EXPECT_FALSE(buffer->Dispatch(nullptr, {2, 1, 1}, {4, 1, 1}));
+  EXPECT_FALSE(buffer->Dispatch(pipeline, {2, 1, 1}, {0, 1, 1}));
+  const Result<void> dispatched = buffer->Dispatch(pipeline, {2, 1, 1}, {4, 1, 1});
+  ASSERT_TRUE(dispatched) << dispatched.error().message;
+  // Two threads of a smaller threadgroup write the first two again.
+  buffer->SetBufferOffset(Stage::kKernel, 1, 0);
+  ASSERT_TRUE(buffer->Dispatch(pipeline, {1, 1, 1}, {2, 1, 1}));
+  EXPECT_TRUE(buffer->Dispatch(pipeline, {0, 1, 1}, {2, 1, 1}));
+  Run(*buffer);
+
+  const auto* words = static_cast<const std::uint32_t*>(out->contents());
+  const std::vector<std::uint32_t> written(words, words + 8);
+  EXPECT_EQ(written, (std::vector<std::uint32_t>{7, 8, 102, 103, 104, 105, 106, 107}));
+}
+
+TEST_F(MetalDrawTest, KernelsWriteTexturesTheyMayWrite) {
+  constexpr std::uint64_t kR32Uint = 53;
+  auto kernel = ComputePipeline::Create(device_, Shader(kTextureKernelShader, Stage::kKernel));
+  ASSERT_TRUE(kernel) << kernel.error().message;
+  const std::shared_ptr<ComputePipeline> pipeline(std::move(*kernel));
+  TextureDescriptor descriptor;
+  descriptor.pixel_format = kR32Uint;
+  descriptor.width = descriptor.height = 4;
+  auto read_only = Texture::Create(device_, descriptor);
+  descriptor.usage = kTextureUsageShaderRead | kTextureUsageShaderWrite;
+  auto writable = Texture::Create(device_, descriptor);
+  ASSERT_TRUE(read_only && writable);
+  const std::shared_ptr<Texture> texture(std::move(*writable));
+  const auto words = Shared(4 * 4 * 4);
+
+  auto buffer = NewBuffer();
+  buffer->SetTexture(Stage::kKernel, 0, std::shared_ptr<Texture>(std::move(*read_only)));
+  EXPECT_FALSE(buffer->Dispatch(pipeline, {4, 4, 1}, {1, 1, 1}));
+  buffer->SetTexture(Stage::kKernel, 0, texture);
+  const Result<void> dispatched = buffer->Dispatch(pipeline, {2, 2, 1}, {2, 2, 1});
+  ASSERT_TRUE(dispatched) << dispatched.error().message;
+  ASSERT_TRUE(buffer->CopyTextureToBuffer(texture, {0, 0, {0, 0, 0}, {4, 4, 1}}, words, 0, 0));
+  // A compute encoder starts with nothing bound.
+  buffer->ResetKernelBindings();
+  EXPECT_FALSE(buffer->Dispatch(pipeline, {1, 1, 1}, {1, 1, 1}));
+  Run(*buffer);
+
+  const auto* written = static_cast<const std::uint32_t*>(words->contents());
+  for (std::uint32_t y = 0; y < 4; ++y) {
+    for (std::uint32_t x = 0; x < 4; ++x) EXPECT_EQ(written[y * 4 + x], 10 * y + x) << x << "," << y;
+  }
+}
+
+TEST_F(MetalDrawTest, BlendsIntoWhatIsThere) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  RenderPipelineDescriptor descriptor = Describe(kTintFragmentShader);
+  // MTLBlendFactorOne into One: the colours add.
+  descriptor.colors[0].blending = true;
+  descriptor.colors[0].destination_rgb = 1;
+  // Blue is masked out: MTLColorWriteMaskBlue is 2.
+  descriptor.colors[0].write_mask = 0xF & ~std::uint64_t{2};
+  auto pipeline = Pipeline(descriptor);
+  ASSERT_TRUE(target && pipeline);
+  descriptor.colors[0].source_rgb = 15;
+  EXPECT_FALSE(RenderPipeline::Create(device_, descriptor));
+  descriptor.colors[0].source_rgb = 1;
+  descriptor.colors[0].alpha_operation = 9;
+  EXPECT_FALSE(RenderPipeline::Create(device_, descriptor));
+
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0.25, 0, 0, 1})));
+  buffer->SetRenderPipeline(pipeline);
+  buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+  buffer->SetBuffer(Stage::kVertex, 1, Holding<float>({0, 0, 0, 0}), 0);
+  buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({0.5F, 0.5F, 1, 1}), 0);
+  ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->EndRenderPass();
+  Run(*buffer);
+  const Pixel pixel = Read(target)[At(5, 5)];
+  EXPECT_NEAR(pixel.r, 191, 1);
+  EXPECT_NEAR(pixel.g, 128, 1);
+  EXPECT_EQ(pixel.b, 0);
+}
+
+TEST_F(MetalDrawTest, StencilsLimitLaterDraws) {
+  constexpr std::uint64_t kDepth32FloatStencil8 = 260;
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto depth = Target(kDepth32FloatStencil8, kSize);
+  RenderPipelineDescriptor descriptor = Describe(kTintFragmentShader);
+  descriptor.depth_format = descriptor.stencil_format = kDepth32FloatStencil8;
+  auto pipeline = Pipeline(descriptor);
+  ASSERT_TRUE(target && depth && pipeline);
+  // MTLStencilOperationReplace is 2, MTLCompareFunctionEqual 2, Always 7.
+  auto mark = std::make_shared<DepthStencil>();
+  mark->front = mark->back = StencilFace{7, 0, 0, 2};
+  auto match = std::make_shared<DepthStencil>();
+  match->front = match->back = StencilFace{2, 0, 0, 0};
+
+  RenderPass pass = ClearPass(target, {0, 0, 0, 1});
+  pass.depth.texture = pass.stencil.texture = depth;
+  pass.depth.load = pass.stencil.load = LoadAction::kClear;
+  pass.depth.clear[0] = 1.0;
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer->BeginRenderPass(pass));
+  buffer->SetRenderPipeline(pipeline);
+  buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+  BindUniforms(*buffer);
+  buffer->SetStencilReference(5);
+  buffer->SetDepthStencil(mark);
+  buffer->SetScissor(0, 0, kSize / 2, kSize);
+  ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  // Red, wherever the first draw left its 5.
+  buffer->SetDepthStencil(match);
+  buffer->SetScissor(0, 0, kSize, kSize);
+  buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({1, 0, 0, 1}), 0);
+  const Result<void> drawn = buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0);
+  ASSERT_TRUE(drawn) << drawn.error().message;
+  buffer->EndRenderPass();
+  Run(*buffer);
+
+  const std::vector<Pixel> pixels = Read(target);
+  EXPECT_EQ(pixels[At(2, 8)], (Pixel{255, 0, 0, 255}));
+  EXPECT_EQ(pixels[At(kSize - 2, 8)], kBlack);
+}
+
+TEST_F(MetalDrawTest, DrawsEveryPrimitiveAndRasterState) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  ASSERT_TRUE(target && pipeline);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  buffer->SetRenderPipeline(pipeline);
+  // The middle row, left to right, as two points or one line.
+  buffer->SetBuffer(Stage::kVertex, 0,
+                    Holding<Vertex>({{{-1, 0.0625F, 0, 1}, {1, 1, 1, 1}}, {{1, 0.0625F, 0, 1}, {1, 1, 1, 1}}}), 0);
+  BindUniforms(*buffer);
+  for (const Primitive primitive : {Primitive::kPoint, Primitive::kLine, Primitive::kLineStrip}) {
+    const Result<void> drawn = buffer->Draw(primitive, 0, 2, 1, 0);
+    EXPECT_TRUE(drawn) << static_cast<int>(primitive) << ": " << (drawn ? "" : drawn.error().message);
+  }
+  // Outlines only, with clamped depth and a bias: the triangle's inside stays clear.
+  buffer->SetBuffer(Stage::kVertex, 0,
+                    Holding<Vertex>({{{-0.8125F, 0.8125F, 2, 1}, {1, 0, 0, 1}},
+                                     {{0.8125F, 0.8125F, 2, 1}, {1, 0, 0, 1}},
+                                     {{-0.8125F, -0.8125F, 2, 1}, {1, 0, 0, 1}}}),
+                    0);
+  buffer->SetWireframe(true);
+  buffer->SetDepthClamp(true);
+  buffer->SetDepthBias(1.0F, 1.0F, 0.5F);
+  buffer->SetViewport({0, 0, kSize, kSize, 0, 1});
+  const Result<void> outlined = buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0);
+  EXPECT_TRUE(outlined) << (outlined ? "" : outlined.error().message);
+  buffer->EndRenderPass();
+  Run(*buffer);
+
+  const std::vector<Pixel> pixels = Read(target);
+  EXPECT_EQ(pixels[At(3, kSize / 2 - 1)], kWhite);
+  EXPECT_EQ(pixels[At(kSize / 2, 1)], (Pixel{255, 0, 0, 255}));
+  EXPECT_EQ(pixels[At(4, 4)], kBlack);
+}
+
+TEST_F(MetalDrawTest, ManyDrawsOutgrowOneDescriptorPool) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  ASSERT_TRUE(target && pipeline);
+  const std::shared_ptr<Buffer> tints[2] = {Holding<float>({1, 0, 0, 1}), Holding<float>({0, 1, 0, 1})};
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  buffer->SetRenderPipeline(pipeline);
+  buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+  buffer->SetBuffer(Stage::kVertex, 1, Holding<float>({0, 0, 0, 0}), 0);
+  // Each draw binds another buffer, so each needs a descriptor set.
+  for (std::size_t i = 0; i < 1000; ++i) {
+    buffer->SetBuffer(Stage::kFragment, 0, tints[i % 2], 0);
+    ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0)) << i;
+  }
+  buffer->EndRenderPass();
+  Run(*buffer);
+  EXPECT_EQ(Read(target)[At(3, 3)], (Pixel{0, 255, 0, 255}));
+}
+
+TEST_F(MetalDrawTest, MipmapsAreFilteredDownFromTheTopLevel) {
+  TextureDescriptor descriptor;
+  descriptor.pixel_format = kRGBA8Unorm;
+  descriptor.width = descriptor.height = 4;
+  descriptor.mip_levels = 3;
+  auto made = Texture::Create(device_, descriptor);
+  ASSERT_TRUE(made) << made.error().message;
+  const std::shared_ptr<Texture> texture(std::move(*made));
+  // Left half red, right half blue: one texel of the smallest level is both.
+  std::vector<std::uint8_t> texels;
+  for (int i = 0; i < 16; ++i) {
+    const bool left = i % 4 < 2;
+    texels.insert(texels.end(), {static_cast<std::uint8_t>(left ? 200 : 0), 0, static_cast<std::uint8_t>(left ? 0 : 100), 255});
+  }
+  auto buffer = NewBuffer();
+  // Nothing to filter yet: Metal allows it, and nothing is recorded.
+  EXPECT_TRUE(buffer->GenerateMipmaps(texture));
+  EXPECT_EQ(texture->layout(), VK_IMAGE_LAYOUT_UNDEFINED);
+  EXPECT_FALSE(buffer->GenerateMipmaps(nullptr));
+  EXPECT_FALSE(buffer->GenerateMipmaps(Target(kDepth32Float, 4)));
+  ASSERT_TRUE(buffer->CopyBufferToTexture(Holding(texels), 0, 0, texture, {0, 0, {0, 0, 0}, {4, 4, 1}}));
+  const Result<void> generated = buffer->GenerateMipmaps(texture);
+  ASSERT_TRUE(generated) << generated.error().message;
+  Run(*buffer);
+
+  const std::vector<Pixel> half = Read(texture, 2, 1);
+  EXPECT_EQ(half[0], (Pixel{200, 0, 0, 255}));
+  EXPECT_EQ(half[1], (Pixel{0, 0, 100, 255}));
+  const std::vector<Pixel> smallest = Read(texture, 1, 2);
+  EXPECT_NEAR(smallest[0].r, 100, 1);
+  EXPECT_NEAR(smallest[0].b, 50, 1);
+}
+
+TEST_F(MetalDrawTest, CopiesARegionBetweenTextures) {
+  auto source = Target(kRGBA8Unorm, 4);
+  auto target = Target(kRGBA8Unorm, kSize);
+  ASSERT_TRUE(source && target);
+  std::vector<std::uint8_t> texels;
+  for (std::uint8_t i = 0; i < 16; ++i) texels.insert(texels.end(), {i, 0, 0, 255});
+  auto buffer = NewBuffer();
+  const TextureRegion middle{0, 0, {1, 1, 0}, {2, 2, 1}};
+  const TextureRegion landing{0, 0, {8, 4, 0}, {}};
+  EXPECT_FALSE(buffer->CopyTextureToTexture(source, middle, target, landing));
+  ASSERT_TRUE(buffer->CopyBufferToTexture(Holding(texels), 0, 0, source, Whole(4)));
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  EXPECT_FALSE(buffer->CopyTextureToTexture(source, middle, target, landing));
+  buffer->EndRenderPass();
+  EXPECT_FALSE(buffer->CopyTextureToTexture(source, middle, source, landing));
+  EXPECT_FALSE(buffer->CopyTextureToTexture(source, middle, nullptr, landing));
+  EXPECT_FALSE(buffer->CopyTextureToTexture(source, middle, Target(kDepth32Float, kSize), landing));
+  EXPECT_FALSE(buffer->CopyTextureToTexture(source, middle, Target(kRGBA8Unorm, kSize, 4), landing));
+  EXPECT_FALSE(buffer->CopyTextureToTexture(source, {0, 0, {3, 3, 0}, {2, 2, 1}}, target, landing));
+  EXPECT_FALSE(buffer->CopyTextureToTexture(source, middle, target, {0, 0, {15, 4, 0}, {}}));
+  const Result<void> copied = buffer->CopyTextureToTexture(source, middle, target, landing);
+  ASSERT_TRUE(copied) << copied.error().message;
+  Run(*buffer);
+
+  const std::vector<Pixel> pixels = Read(target);
+  EXPECT_EQ(pixels[At(8, 4)], (Pixel{5, 0, 0, 255}));
+  EXPECT_EQ(pixels[At(9, 5)], (Pixel{10, 0, 0, 255}));
+  EXPECT_EQ(pixels[At(10, 4)], kBlack);
+  EXPECT_EQ(pixels[At(7, 4)], kBlack);
+}
+
+TEST_F(MetalDrawTest, SamplersTakeEveryFilterAndAddressMode) {
+  for (std::uint64_t mode = 0; mode <= 5; ++mode) {
+    SamplerDescriptor descriptor;
+    descriptor.min_filter = descriptor.mag_filter = mode % 2;
+    descriptor.mip_filter = mode % 3;
+    descriptor.address_s = descriptor.address_t = descriptor.address_r = mode;
+    descriptor.max_anisotropy = mode * 4;
+    descriptor.compare = mode;
+    const auto sampler = Sampler::Create(device_, descriptor);
+    ASSERT_TRUE(sampler) << mode << ": " << sampler.error().message;
+    EXPECT_NE((*sampler)->handle(), VK_NULL_HANDLE);
+  }
+}
+
+}  // namespace
+}  // namespace nightcap::metal

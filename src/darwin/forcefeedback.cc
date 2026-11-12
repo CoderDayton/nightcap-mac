@@ -42,8 +42,6 @@ std::int32_t effect_set_parameters(void*, const void*, std::uint32_t) { return k
 std::int32_t effect_start(void*, std::uint32_t, std::uint32_t) { return kInvalidParam; }
 std::int32_t effect_stop(void*) { return kInvalidParam; }
 
-fnd::Id default_device() { return nullptr; }
-fnd::Id copy_all_devices() { return fnd::new_array({}); }
 
 }  // namespace
 
@@ -62,14 +60,6 @@ loader::HostLibrary make_forcefeedback() {
   define(library, "_FFEffectSetParameters", &effect_set_parameters);
   define(library, "_FFEffectStart", &effect_start);
   define(library, "_FFEffectStop", &effect_stop);
-  return library;
-}
-
-loader::HostLibrary make_metal() {
-  ensure_foundation_defined();
-  loader::HostLibrary library{std::string(kMetalInstallName)};
-  define(library, "_MTLCreateSystemDefaultDevice", &default_device);
-  define(library, "_MTLCopyAllDevices", &copy_all_devices);
   return library;
 }
 

@@ -64,12 +64,14 @@ struct Display {
   std::string name;
 };
 
+enum class Surface { kNone, kOpenGl, kVulkan };
+
 struct WindowSpec {
   std::string title;
   int x = 0, y = 0, width = 800, height = 600;
   bool resizable = true;
   bool borderless = false;
-  bool opengl = false;
+  Surface surface = Surface::kNone;
   // A hidden drawable for a GL context with no view; never the game window.
   bool scratch = false;
 };
@@ -109,6 +111,14 @@ class Backend {
   virtual void swap(int window) = 0;
   virtual void set_swap_interval(int interval) = 0;
   virtual void* gl_proc(const char* name) = 0;
+
+  // Metal: the SDL_Window of a Surface::kVulkan window, and the notice that
+  // a frame was presented to it. A backend without windows has neither.
+  virtual void* vulkan_window(int window) {
+    (void)window;
+    return nullptr;
+  }
+  virtual void presented(int window) { (void)window; }
 };
 
 // No display: windows are bookkeeping and the caller pushes events.

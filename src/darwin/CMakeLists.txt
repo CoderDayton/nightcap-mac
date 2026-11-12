@@ -86,7 +86,7 @@ add_library(nightcap_darwin STATIC
 add_library(Nightcap::Darwin ALIAS nightcap_darwin)
 
 target_sources(nightcap_darwin PRIVATE
-  foundation/fnd_missing.cc carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc coreaudio_types.h audiounit.cc audioconverter.cc corevideo.cc coremedia.cc videotoolbox.cc media_types.h forcefeedback.cc webkit.cc systemconfiguration.cc coreservices.cc fsevents.cc mach_task.cc unix_extras.cc usr_libs.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_headless.cc appkit/ak_misc.cc
+  foundation/fnd_missing.cc carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc coreaudio_types.h audiounit.cc audioconverter.cc corevideo.cc coremedia.cc videotoolbox.cc media_types.h forcefeedback.cc metal.cc metal.h webkit.cc systemconfiguration.cc coreservices.cc fsevents.cc mach_task.cc unix_extras.cc usr_libs.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_headless.cc appkit/ak_misc.cc
   appkit/ak_nib.cc appkit/ak_window.cc)
 
 # SDL3 carries audio, and AppKit's windows through Nightcap's window host;
@@ -101,6 +101,16 @@ endif()
 if(TARGET Nightcap::Window)
   target_link_libraries(nightcap_darwin PRIVATE Nightcap::Window)
   target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_WINDOW=1)
+endif()
+# Without the Vulkan path the client is never offered a Metal device.
+if(TARGET Nightcap::Metal)
+  target_link_libraries(nightcap_darwin PRIVATE Nightcap::Metal)
+  target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_METAL=1)
+  target_sources(nightcap_darwin PRIVATE
+    metal_command.cc metal_encoder.cc metal_layer.cc metal_layer.h metal_pipeline.cc metal_shader.cc)
+  # Client code calls into these too; see _unwind_through below.
+  set_source_files_properties(metal_command.cc metal_encoder.cc metal_layer.cc metal_pipeline.cc metal_shader.cc
+    PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fasynchronous-unwind-tables")
 endif()
 
 # NSURLSession and NSURLConnection use libcurl; without it requests fail.
@@ -173,7 +183,7 @@ endif()
 # context. Without -fexceptions their locals are not destroyed on the way out.
 set(_unwind_through
   libobjc.cc objc_call.cc objc_class.cc objc_forward.cc objc_object.cc
-  carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc audiounit.cc audioconverter.cc corevideo.cc coremedia.cc videotoolbox.cc forcefeedback.cc webkit.cc systemconfiguration.cc coreservices.cc fsevents.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
+  carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc audiounit.cc audioconverter.cc corevideo.cc coremedia.cc videotoolbox.cc forcefeedback.cc metal.cc webkit.cc systemconfiguration.cc coreservices.cc fsevents.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
   foundation/fnd_missing.cc foundation.cc corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_date_formatter.cc foundation/fnd_kvo.cc foundation/fnd_gamecontroller.cc foundation/fnd_coreml.cc foundation/fnd_capture.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
   foundation/fnd_dictionary.cc foundation/fnd_extra.cc foundation/fnd_string.cc

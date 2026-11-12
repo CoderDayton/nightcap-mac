@@ -39,6 +39,7 @@ add_executable(darwin_test
   darwin/webkit_test.cc
   darwin/dates_test.cc
   darwin/gamecontroller_test.cc
+  darwin/metal_test.cc
   darwin/opengl_test.cc
   darwin/coreservices_test.cc
   darwin/foundation_test.cc
@@ -64,6 +65,12 @@ target_link_libraries(darwin_test PRIVATE
   Nightcap::CompileOptions
   GTest::gtest_main)
 target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+# The Metal test assembles its shaders with LLVM.
+if(TARGET Nightcap::Metal)
+  target_compile_definitions(darwin_test PRIVATE NIGHTCAP_TEST_ASSEMBLES_SHADERS=1)
+  target_include_directories(darwin_test SYSTEM PRIVATE "${NIGHTCAP_LLVM_INCLUDE_DIR}")
+  target_link_libraries(darwin_test PRIVATE Nightcap::Air "${NIGHTCAP_LLVM_LIBRARY}")
+endif()
 
 if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   set(fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
@@ -287,6 +294,17 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${gamecontroller_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/gamecontroller_probe")
   add_dependencies(darwin_test darwin_fixture_gamecontroller_probe)
+  set(metal_tbd "${fixture_dir}/Metal.tbd")
+  add_custom_command(
+    OUTPUT "${metal_tbd}"
+    COMMAND nightcap-darwin-tbd metal > "${metal_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating Metal.tbd")
+  nightcap_macho_fixture(darwin_fixture_metal_probe OBJC
+    SOURCES darwin/fixtures/metal_probe.m
+    LINK "${metal_tbd}" "${appkit_tbd}" "${quartzcore_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/metal_probe")
+  add_dependencies(darwin_test darwin_fixture_metal_probe)
   nightcap_macho_fixture(darwin_fixture_hello OBJC
     SOURCES darwin/fixtures/hello.m
     LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
@@ -451,6 +469,54 @@ if(TARGET Nightcap::Vulkan)
     GTest::gtest_main)
   gtest_discover_tests(vulkan_test)
 endif()
+
+if(TARGET Nightcap::Metal)
+  add_executable(metal_test
+    metal/command_test.cc
+    metal/draw_test.cc
+    metal/metal_test.cc
+    metal/shader_test.cc)
+  # The draw tests assemble their shaders with LLVM.
+  target_include_directories(metal_test SYSTEM PRIVATE "${NIGHTCAP_LLVM_INCLUDE_DIR}")
+  target_link_libraries(metal_test PRIVATE "${NIGHTCAP_LLVM_LIBRARY}")
+  if(NIGHTCAP_SHADER_PACK)
+    target_compile_definitions(metal_test PRIVATE NIGHTCAP_SHADER_PACK="${NIGHTCAP_SHADER_PACK}")
+  endif()
+  target_link_libraries(metal_test PRIVATE
+    Nightcap::Metal
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(metal_test)
+endif()
+
+# Set NIGHTCAP_SHADER_PACK to the client's shaders_metal_osx.pack to run the
+# shader tests over every shader it ships.
+set(NIGHTCAP_SHADER_PACK "" CACHE FILEPATH "The Mac client's shaders_metal_osx.pack, for the shader tests")
+add_executable(air_test air/flow_test.cc air/metallib_test.cc)
+target_include_directories(air_test PRIVATE "${PROJECT_SOURCE_DIR}/src/air")
+target_link_libraries(air_test PRIVATE
+  Nightcap::Air
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+if(NIGHTCAP_SHADER_PACK)
+  target_compile_definitions(air_test PRIVATE NIGHTCAP_SHADER_PACK="${NIGHTCAP_SHADER_PACK}")
+endif()
+get_target_property(air_translates nightcap_air NIGHTCAP_TRANSLATES)
+if(air_translates)
+  target_sources(air_test PRIVATE air/module_test.cc)
+  # The translated shaders are checked with the SPIR-V validator.
+  find_library(NIGHTCAP_SPIRV_TOOLS_LIBRARY NAMES SPIRV-Tools-shared SPIRV-Tools)
+  find_path(NIGHTCAP_SPIRV_TOOLS_INCLUDE_DIR spirv-tools/libspirv.h)
+  if(NIGHTCAP_SPIRV_TOOLS_LIBRARY AND NIGHTCAP_SPIRV_TOOLS_INCLUDE_DIR)
+    target_sources(air_test PRIVATE air/translate_test.cc)
+    target_include_directories(air_test SYSTEM PRIVATE "${NIGHTCAP_SPIRV_TOOLS_INCLUDE_DIR}")
+    target_link_libraries(air_test PRIVATE "${NIGHTCAP_SPIRV_TOOLS_LIBRARY}")
+  else()
+    message(STATUS "Nightcap: no SPIRV-Tools; translated shaders are not validated")
+  endif()
+  target_include_directories(air_test SYSTEM PRIVATE "${NIGHTCAP_LLVM_INCLUDE_DIR}")
+endif()
+gtest_discover_tests(air_test)
 
 if(TARGET Nightcap::Window)
   add_executable(window_host_test

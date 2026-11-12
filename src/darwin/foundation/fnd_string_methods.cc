@@ -164,8 +164,18 @@ Id make_format(Class cls, Sel, Id format, ...) {
   va_end(args);
   return result;
 }
+// File URLs only: a string is never fetched from the network here.
+Id init_url(Id self, Sel, Id url, std::uint64_t encoding, Id* error) {
+  if (error != nullptr) *error = nullptr;
+  if (url == nullptr || msg<signed char>(url, "isFileURL") == 0) return nullptr;
+  return init_file(self, nullptr, msg(url, "path"), encoding, error);
+}
+
 Id make_file(Class cls, Sel, Id path, std::uint64_t encoding, Id* error) {
   return keep(init_file(alloc_string(cls, nullptr, nullptr), nullptr, path, encoding, error));
+}
+Id make_url(Class cls, Sel, Id url, std::uint64_t encoding, Id* error) {
+  return keep(init_url(alloc_string(cls, nullptr, nullptr), nullptr, url, encoding, error));
 }
 Id make_capacity(Class cls, Sel, std::uint64_t) { return factory(cls, {}); }
 
@@ -566,6 +576,7 @@ void define_strings() {
       .cmethod("stringWithCString:encoding:", make_cstring)
       .cmethod("stringWithCharacters:length:", make_characters)
       .cmethod("stringWithContentsOfFile:encoding:error:", make_file, "@40@0:8@16Q24^@32")
+      .cmethod("stringWithContentsOfURL:encoding:error:", make_url, "@40@0:8@16Q24^@32")
       .cmethod("pathWithComponents:", make_path)
       .craw("stringWithFormat:", make_format, "@24@0:8@16")
       .craw("localizedStringWithFormat:", make_format, "@24@0:8@16")
@@ -577,6 +588,7 @@ void define_strings() {
       .method("initWithBytes:length:encoding:", init_bytes)
       .method("initWithData:encoding:", init_data)
       .method("initWithContentsOfFile:encoding:error:", init_file, "@40@0:8@16Q24^@32")
+      .method("initWithContentsOfURL:encoding:error:", init_url, "@40@0:8@16Q24^@32")
       .method("initWithFormat:arguments:", init_format_arguments)
       .raw("initWithFormat:", init_format, "@24@0:8@16")
       .method("length", string_length)

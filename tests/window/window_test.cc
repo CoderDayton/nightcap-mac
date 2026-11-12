@@ -37,7 +37,7 @@ class WindowHostTest : public ::testing::Test {
     options.title = "client";
     options.width = width;
     options.height = height;
-    options.opengl = false;
+    options.surface = Surface::kNone;
     return options;
   }
 

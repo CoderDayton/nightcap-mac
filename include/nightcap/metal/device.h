@@ -1,0 +1,45 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef NIGHTCAP_METAL_DEVICE_H_
+#define NIGHTCAP_METAL_DEVICE_H_
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+
+#include "nightcap/base/result.h"
+#include "nightcap/graphics/vulkan_device.h"
+#include "nightcap/metal/capabilities.h"
+
+namespace nightcap::metal {
+
+// What every Metal object shares: the Vulkan device, its capability answers
+// and the lock around its one queue. Metal lets any thread commit and
+// present; a VkQueue takes one caller at a time.
+class Device final {
+ public:
+  // SDL's video subsystem must be up (see VulkanDevice).
+  static Result<std::shared_ptr<Device>> Create();
+
+  const graphics::VulkanDevice& vulkan() const { return *vulkan_; }
+  const DeviceCapabilities& capabilities() const { return capabilities_; }
+  std::mutex& queue_lock() { return queue_lock_; }
+
+  std::uint64_t allocated_bytes() const { return allocated_bytes_.load(std::memory_order_relaxed); }
+  void NoteAllocated(std::uint64_t bytes) { allocated_bytes_.fetch_add(bytes, std::memory_order_relaxed); }
+  void NoteFreed(std::uint64_t bytes) { allocated_bytes_.fetch_sub(bytes, std::memory_order_relaxed); }
+
+ private:
+  Device() = default;
+
+  std::unique_ptr<graphics::VulkanDevice> vulkan_;
+  DeviceCapabilities capabilities_;
+  std::mutex queue_lock_;
+  std::atomic<std::uint64_t> allocated_bytes_{0};
+};
+
+}
+
+#endif

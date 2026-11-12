@@ -1,0 +1,196 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef NIGHTCAP_METAL_PIPELINE_H_
+#define NIGHTCAP_METAL_PIPELINE_H_
+
+#include <vulkan/vulkan.h>
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <vector>
+
+#include "nightcap/base/result.h"
+#include "nightcap/metal/device.h"
+#include "nightcap/metal/shader.h"
+
+namespace nightcap::metal {
+
+inline constexpr std::size_t kBufferSlots = 31;
+inline constexpr std::size_t kTextureSlots = 128;
+inline constexpr std::size_t kSamplerSlots = 16;
+inline constexpr std::size_t kVertexAttributes = 31;
+inline constexpr std::size_t kColorTargets = 8;
+
+// Values are Metal's throughout: MTLSamplerMinMagFilter, MTLSamplerMipFilter,
+// MTLSamplerAddressMode, MTLCompareFunction.
+struct SamplerDescriptor {
+  std::uint64_t min_filter = 0;
+  std::uint64_t mag_filter = 0;
+  std::uint64_t mip_filter = 0;
+  std::uint64_t address_s = 0;
+  std::uint64_t address_t = 0;
+  std::uint64_t address_r = 0;
+  std::uint64_t max_anisotropy = 1;
+  float lod_min = 0.0F;
+  float lod_max = 3.4028235e38F;
+  std::uint64_t compare = 0;
+};
+
+class Sampler final {
+ public:
+  static Result<std::unique_ptr<Sampler>> Create(std::shared_ptr<Device> device, const SamplerDescriptor& descriptor);
+  ~Sampler();
+  Sampler(const Sampler&) = delete;
+  Sampler& operator=(const Sampler&) = delete;
+
+  VkSampler handle() const { return sampler_; }
+
+ private:
+  Sampler() = default;
+  std::shared_ptr<Device> device_;
+  VkSampler sampler_ = VK_NULL_HANDLE;
+};
+
+struct StencilFace {
+  std::uint64_t compare = 7;
+  std::uint64_t stencil_fail = 0;
+  std::uint64_t depth_fail = 0;
+  std::uint64_t pass = 0;
+  std::uint32_t read_mask = 0xFFFFFFFF;
+  std::uint32_t write_mask = 0xFFFFFFFF;
+};
+
+// MTLDepthStencilState. No stencil face is no stencil test.
+struct DepthStencil {
+  std::uint64_t depth_compare = 7;
+  bool depth_write = false;
+  std::optional<StencilFace> front;
+  std::optional<StencilFace> back;
+};
+
+struct ShaderLayout {
+  struct Slot {
+    air::Stage stage = air::Stage::kVertex;
+    air::SlotKind kind = air::SlotKind::kBuffer;
+    std::uint32_t index = 0;
+    std::uint32_t binding = 0;
+    bool storage = false;
+    std::uint32_t push_offset = 0;
+  };
+  ~ShaderLayout();
+
+  std::shared_ptr<Device> device;
+  std::vector<Slot> slots;
+  std::array<VkDescriptorSetLayout, 3> sets{};
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  VkShaderStageFlags push_stages = 0;
+  std::uint32_t push_bytes = 0;
+};
+
+struct ColorTarget {
+  std::uint64_t pixel_format = 0;
+  bool blending = false;
+  std::uint64_t source_rgb = 1;
+  std::uint64_t destination_rgb = 0;
+  std::uint64_t source_alpha = 1;
+  std::uint64_t destination_alpha = 0;
+  std::uint64_t rgb_operation = 0;
+  std::uint64_t alpha_operation = 0;
+  // MTLColorWriteMask: red 8, green 4, blue 2, alpha 1.
+  std::uint64_t write_mask = 0xF;
+};
+
+struct VertexAttribute {
+  // MTLVertexFormat; 0 is no attribute.
+  std::uint64_t format = 0;
+  std::uint32_t offset = 0;
+  std::uint32_t buffer_index = 0;
+};
+
+struct VertexLayout {
+  std::uint32_t stride = 0;
+  // MTLVertexStepFunction: 0 constant, 1 per vertex, 2 per instance.
+  std::uint64_t step_function = 1;
+};
+
+struct RenderPipelineDescriptor {
+  std::shared_ptr<Function> vertex;
+  std::shared_ptr<Function> fragment;
+  std::array<ColorTarget, kColorTargets> colors;
+  std::uint64_t depth_format = 0;
+  std::uint64_t stencil_format = 0;
+  std::uint32_t sample_count = 1;
+  bool alpha_to_coverage = false;
+  std::array<VertexAttribute, kVertexAttributes> attributes;
+  std::array<VertexLayout, kBufferSlots> layouts;
+};
+
+enum class Primitive : std::uint64_t { kPoint = 0, kLine = 1, kLineStrip = 2, kTriangle = 3, kTriangleStrip = 4 };
+
+// What Vulkan 1.3 fixes when a pipeline is made and Metal sets while
+// encoding. A pipeline is made for each combination that is drawn with.
+struct RenderVariant {
+  Primitive primitive = Primitive::kTriangle;
+  bool wireframe = false;
+  bool depth_clamp = false;
+};
+
+class RenderPipeline final {
+ public:
+  // Fails for functions that do not translate, a stage in the wrong place,
+  // or a format Vulkan lacks.
+  static Result<std::unique_ptr<RenderPipeline>> Create(std::shared_ptr<Device> device,
+                                                        const RenderPipelineDescriptor& descriptor);
+  ~RenderPipeline();
+  RenderPipeline(const RenderPipeline&) = delete;
+  RenderPipeline& operator=(const RenderPipeline&) = delete;
+
+  const ShaderLayout& layout() const { return layout_; }
+  const RenderPipelineDescriptor& descriptor() const { return descriptor_; }
+  std::uint32_t vertex_buffers() const { return vertex_buffers_; }
+  Result<VkPipeline> Get(const RenderVariant& variant);
+
+ private:
+  RenderPipeline() = default;
+  Result<VkPipeline> Make(std::uint32_t key) const;
+
+  RenderPipelineDescriptor descriptor_;
+  ShaderLayout layout_;
+  VkShaderModule vertex_ = VK_NULL_HANDLE;
+  VkShaderModule fragment_ = VK_NULL_HANDLE;
+  std::vector<std::uint32_t> vertex_inputs_;
+  std::uint32_t vertex_buffers_ = 0;
+  std::mutex lock_;
+  std::map<std::uint32_t, VkPipeline> made_;
+};
+
+class ComputePipeline final {
+ public:
+  static Result<std::unique_ptr<ComputePipeline>> Create(std::shared_ptr<Device> device,
+                                                         std::shared_ptr<Function> function);
+  ~ComputePipeline();
+  ComputePipeline(const ComputePipeline&) = delete;
+  ComputePipeline& operator=(const ComputePipeline&) = delete;
+
+  const ShaderLayout& layout() const { return layout_; }
+  // Metal sizes the threadgroup at each dispatch; Vulkan in the pipeline.
+  Result<VkPipeline> Get(const std::array<std::uint32_t, 3>& threads_per_group);
+
+ private:
+  ComputePipeline() = default;
+
+  std::shared_ptr<Function> function_;
+  ShaderLayout layout_;
+  VkShaderModule module_ = VK_NULL_HANDLE;
+  std::mutex lock_;
+  std::map<std::array<std::uint32_t, 3>, VkPipeline> made_;
+};
+
+}
+
+#endif

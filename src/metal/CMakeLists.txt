@@ -1,0 +1,29 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: Apache-2.0
+
+# Metal's objects on Vulkan, without Objective-C: src/darwin binds them to
+# the Metal classes the client sees.
+if(NOT TARGET Nightcap::Vulkan)
+  message(STATUS "Nightcap: Metal needs the Vulkan path; not built")
+  return()
+endif()
+get_target_property(air_translates nightcap_air NIGHTCAP_TRANSLATES)
+if(NOT air_translates)
+  message(STATUS "Nightcap: Metal needs the shader translator; not built")
+  return()
+endif()
+
+add_library(nightcap_metal STATIC
+  bindings.cc
+  capabilities.cc
+  command.cc
+  encode.cc
+  layer.cc
+  pipeline.cc
+  pixel_format.cc
+  resources.cc
+  shader.cc)
+add_library(Nightcap::Metal ALIAS nightcap_metal)
+target_link_libraries(nightcap_metal
+  PUBLIC Nightcap::Vulkan Nightcap::Air
+  PRIVATE Nightcap::CompileOptions)

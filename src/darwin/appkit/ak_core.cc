@@ -9,6 +9,7 @@
 #include <set>
 
 #include "../foundation/fnd_string.h"
+#include "../metal.h"
 #include "ak.h"
 
 namespace nightcap::darwin::ak {
@@ -254,8 +255,15 @@ Size view_size_to_backing(Id self, Sel, Size s) {
   return Size{s.width * k, s.height * k};
 }
 Id view_animator(Id self, Sel) { return self; }
+void view_set_layer(Id self, Sel, Id layer) {
+  if (Id old = object_prop(self, "layer")) S(old).layer_host = nullptr;
+  set_object_prop(self, "layer", layer);
+  if (layer != nullptr) S(layer).layer_host = self;
+}
+
 void view_dealloc(Id self, Sel) {
   for (Id sub : S(self).subviews) S(sub).superview = nullptr;
+  view_set_layer(self, nullptr, nullptr);
   ak_dealloc(self, nullptr);
 }
 
@@ -341,6 +349,11 @@ Id window_for_backend(int backend_id) {
   const auto it = windows_by_backend().find(backend_id);
   return it == windows_by_backend().end() ? nullptr : it->second;
 }
+int layer_backend_window(Id layer) {
+  Id view = S(layer).layer_host;
+  Id window = view != nullptr ? S(view).window : nullptr;
+  return window != nullptr ? S(window).backend_id : 0;
+}
 Id main_window() { return g_main_window; }
 Id key_window() { return g_key_window; }
 
@@ -401,7 +414,8 @@ Id window_init(Id self, Sel, Rect content, std::uint64_t mask, std::uint64_t, si
   spec.y = static_cast<int>(screen_height() - (content.origin.y + content.size.height));
   spec.resizable = (mask & 8) != 0;
   spec.borderless = (mask & 0xf) == 0;
-  spec.opengl = true;
+  // A window is made for one renderer: Metal's when the client gets a device.
+  spec.surface = mtl::shared_device() != nullptr ? appkit::Surface::kVulkan : appkit::Surface::kOpenGl;
   s.backend_id = appkit_backend().create_window(spec);
   // The backend may size and place the window itself, as it does the game
   // window from config.yaml and its saved geometry.
@@ -716,7 +730,8 @@ void define_core() {
       .method("addCursorRect:cursor:", ignore_rect_object)
       .method("addTrackingArea:", ignore_object)
       .method("removeTrackingArea:", ignore_object)
-      .method("dealloc", view_dealloc);
+      .method("dealloc", view_dealloc)
+      .method("setLayer:", view_set_layer);
   define_props(view, {{"hidden", 'b', "isHidden"}, {"wantsLayer", 'b'}, {"layer", '@'}, {"autoresizingMask", 'i'},
                       {"autoresizesSubviews", 'b'}, {"alphaValue", 'd'}, {"translatesAutoresizingMaskIntoConstraints", 'b'},
                       {"postsBoundsChangedNotifications", 'b'}, {"layerContentsRedrawPolicy", 'i'},

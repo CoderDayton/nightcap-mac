@@ -69,7 +69,9 @@ DeviceCandidate Describe(VkPhysicalDevice device) {
   features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
   features.pNext = &features13;
   vkGetPhysicalDeviceFeatures2(device, &features);
+  // All four are required of any Vulkan 1.3 driver.
   candidate.usable = features13.dynamicRendering == VK_TRUE && features13.synchronization2 == VK_TRUE &&
+                     features13.maintenance4 == VK_TRUE && features13.shaderDemoteToHelperInvocation == VK_TRUE &&
                      GraphicsQueueFamily(device).has_value() && HasExtension(device, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
   return candidate;
 }
@@ -173,6 +175,20 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::Create() {
   features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
   features13.dynamicRendering = VK_TRUE;
   features13.synchronization2 = VK_TRUE;
+  // Translated Metal shaders size compute threadgroups by constant id and
+  // discard fragments by demoting them.
+  features13.maintenance4 = VK_TRUE;
+  features13.shaderDemoteToHelperInvocation = VK_TRUE;
+  VkPhysicalDeviceFeatures supported{};
+  vkGetPhysicalDeviceFeatures(out->physical_device_, &supported);
+  out->features_.shaderStorageImageWriteWithoutFormat = supported.shaderStorageImageWriteWithoutFormat;
+  out->features_.shaderStorageImageReadWithoutFormat = supported.shaderStorageImageReadWithoutFormat;
+  out->features_.depthClamp = supported.depthClamp;
+  out->features_.depthBiasClamp = supported.depthBiasClamp;
+  out->features_.fillModeNonSolid = supported.fillModeNonSolid;
+  out->features_.samplerAnisotropy = supported.samplerAnisotropy;
+  out->features_.independentBlend = supported.independentBlend;
+  out->features_.textureCompressionBC = supported.textureCompressionBC;
   std::vector<const char*> device_extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
   // A swapchain may use this present mode only with its feature enabled.
   VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR latest_ready{};
@@ -189,6 +205,7 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::Create() {
   VkDeviceCreateInfo device_info{};
   device_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
   device_info.pNext = &features13;
+  device_info.pEnabledFeatures = &out->features_;
   device_info.queueCreateInfoCount = 1;
   device_info.pQueueCreateInfos = &queue_info;
   device_info.enabledExtensionCount = static_cast<std::uint32_t>(device_extensions.size());

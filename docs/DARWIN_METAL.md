@@ -1,9 +1,10 @@
 # Metal on Vulkan
 
-Design for `Metal.framework` on top of Vulkan. Only the host side of the
-present path is built (see "Built so far"); the client still renders with
-OpenGL. Facts come from `docs/MAC_LAYER_MAP.md` (renderer selection, shader pack)
-and the client's decompilation.
+`Metal.framework` on top of Vulkan. The client renders with it by default:
+the 0.747 client draws its landing page through it with no Vulkan
+validation errors. `NIGHTCAP_METAL=0` forces OpenGL. Facts come from
+`docs/MAC_LAYER_MAP.md` (renderer selection, shader pack) and the client's
+decompilation.
 
 ## Why translate
 
@@ -11,9 +12,8 @@ and the client's decompilation.
   `MTLCreateSystemDefaultDevice()` returns a device, else OpenGL. The Vulkan
   mode name exists but the binary has no Vulkan API symbols, so there is no
   native Vulkan path to select.
-- Today the missing device sends it to OpenGL, which works. A stub `MTLDevice`
-  would switch it to Metal and break rendering, so the device lands together
-  with a working backend, not before.
+- Without a device (`NIGHTCAP_METAL=0`, a build without Vulkan, or no usable
+  Vulkan 1.3 GPU) it falls back to OpenGL.
 - Shaders ship only as precompiled metallibs (AIR bitcode) in
   `shaders_metal_osx.pack`: 2,283 blobs, no source. The shader step must
   translate AIR to SPIR-V.
@@ -45,7 +45,9 @@ run:
    (`blitTexture3D_RGBA8`, `blitTexture2D_R8`, `blitTexture3D_RG8`). A failure
    is logged and the client carries on without them.
 
-So besides the AIR pack, there is one Metal source file. It can fail at first.
+So besides the AIR pack, there is one Metal source file. Nightcap does not
+compile Metal source: `newLibraryWithSource:options:error:` gives nil and an
+error, and the client carries on.
 
 ## Layers, in build order
 
@@ -68,13 +70,16 @@ So besides the AIR pack, there is one Metal source file. It can fail at first.
 6. **Extras.** Capture manager as no-ops, CoreVideo Metal texture cache,
    IOSurface sharing.
 
-## Built so far
+## What is built
 
 `Nightcap::Vulkan` in `src/graphics/` (needs the Vulkan loader, SDL3 and
 VulkanMemoryAllocator):
 
 - `VulkanDevice`: one Vulkan 1.3 instance and device with dynamic rendering
-  and synchronization2, and one graphics queue. Discrete GPUs come first;
+  and synchronization2, and one graphics queue. It needs maintenance4 and
+  shaderDemoteToHelperInvocation (the translated shaders use both) and turns
+  on depth clamp, wireframe, anisotropy, independent blend and BC textures
+  where the GPU has them. Discrete GPUs come first;
   `NIGHTCAP_VULKAN_DEVICE` picks one by name. Its `allocator()` is the
   Vulkan Memory Allocator (VMA) every buffer and image takes memory from.
 - `VulkanSwapchain`: the surface and swapchain of an `SDL_WINDOW_VULKAN`
@@ -82,31 +87,84 @@ VulkanMemoryAllocator):
   itself when the window resizes or the surface goes out of date, and hands
   out each image with the two semaphores its frame needs.
 - `PresentWatch` reports a present that has not returned for 5 s.
-- Not wired yet: the window host still makes GL windows, and no `MTLDevice`
-  exists, so the client keeps choosing OpenGL.
 - `NIGHTCAP_SDL_TEST=1 vulkan_test` opens a window, clears frames, reads the
   centre pixel back and resizes; it passes under the Khronos validation layer.
+- `Nightcap::Metal` in `src/metal/` is Metal's objects on Vulkan without
+  Objective-C; `src/darwin/metal*.cc` binds them to the classes the client
+  sees.
+  - The `MTLPixelFormat` table (126 formats; PVRTC and the extended-range
+    formats have no Vulkan equivalent) and the answers to the device's
+    capability queries. The device presents an Intel Mac: the macOS feature
+    sets and the Common and Mac GPU families are supported, the Apple
+    families are not.
+  - Buffers and textures on VMA memory; a texture's layout is tracked per
+    whole image as commands are encoded, so command buffers that share a
+    texture must be committed in the order they were encoded.
+  - Command queues and buffers: render passes, blit copies between
+    buffers and textures, mipmap generation, completion handlers run in
+    commit order by a worker thread that waits on each buffer's fence.
+  - Libraries and functions: a function is translated to SPIR-V the first
+    time a pipeline needs it, and the result (or the failure) is kept for
+    its lifetime. A translation over 10 ms is logged.
+  - Render pipelines: one Vulkan pipeline per primitive class, wireframe
+    and depth-clamp setting, made on first use; everything else (viewport,
+    scissor, culling, winding, depth and stencil state, depth bias,
+    topology) is dynamic state. Compute pipelines are made per
+    threads-per-group size, which Metal gives only at dispatch.
+  - Bindings: descriptor set 0 holds a stage's buffers, 1 its textures, 2
+    its samplers, from a pool that lasts one command buffer. A buffer's
+    bind offset is a push constant.
+  - A render pass is recorded into a secondary command buffer and begun in
+    Vulkan only when the encoder ends, because the textures its draws
+    sample have to change layout before the pass begins.
+  - Metal's conventions are kept: the viewport is flipped so row 0 is the
+    top, and clockwise is front-facing by default.
+  - `CAMetalLayer` on the window's swapchain. A drawable whose image a
+    resize or a closed window destroyed is not presented, and commands that
+    drew to it are not submitted (their status is an error).
+- The window host makes a Vulkan window when the Metal device exists, a GL
+  window otherwise.
+- `Nightcap::Air` in `src/air/` translates the client's compiled shaders:
+  - `ReadMetallib` lists a metallib's functions and their bitcode.
+  - LLVM (the system's shared library, through its C API) reads the
+    bitcode; `Module` reads each entry point's argument and output
+    metadata.
+  - `Structure` turns LLVM's branches into the nested loops and selections
+    SPIR-V requires (Ramsey's dominator-tree method, then our lowering of
+    its multi-level exits).
+  - `Translate` writes SPIR-V 1.6. Memory is arrays of 32-bit words
+    addressed by byte offset; every integer is a 32-bit unsigned word;
+    buffers are storage buffers bound whole, with the offset Metal binds
+    them at passed as a push constant. A vertex shader that sets no point
+    size gets 1, which Vulkan needs to draw points.
+  - All 2,283 shaders of the 2fc79d515be6449d client's pack translate and
+    pass `spirv-val` for Vulkan 1.3 in about 8 s (`air_test` with
+    `-DNIGHTCAP_SHADER_PACK=<shaders_metal_osx.pack>`). What they compute
+    has not been checked against Metal yet.
+- Not built: Metal source compilation, AppKit's
+  `displayLinkWithTarget:selector:` (the client asks for it and carries on),
+  the CoreVideo Metal texture cache and IOSurface sharing.
+- Not checked: frames in a game. Only the landing page has been seen; the
+  account this is developed with cannot sign in.
 - Left in `carryover/`, to bring back only if the problem they solved shows
   up: the NVIDIA driver pin and the 0.x present and surface-recovery gates.
 
 ## Rules
 
-- Metal is the default renderer once it draws the client's frames;
-  `NIGHTCAP_METAL=0` then forces OpenGL. Until it draws, the device is
-  offered only with `NIGHTCAP_METAL=1`, so the working client is not broken.
+- Metal is the default renderer; `NIGHTCAP_METAL=0` forces OpenGL.
 - Rosemary is study material only: read it, write our own (project rule).
 - Tests build without a GPU where possible: translate every pack blob and
   validate the SPIR-V with `spirv-val`, and run the Vulkan side against a
   software ICD (lavapipe) in CI-style tests.
-- Budget for low-end hardware (GTX 950): log per-frame translation and
-  submission cost; compile shaders once and cache SPIR-V.
-- Keep OpenGL working as the fallback until the Vulkan path draws the same
-  frames.
+- Budget for low-end hardware (GTX 950): translate each shader once and
+  log the slow ones.
+- Keep OpenGL working as the fallback.
 
 ## Open questions
 
-- Vulkan 1.3 is required (decided; a GTX 950 has it). Still open: timeline
-  semaphores and descriptor indexing for argument buffers.
-- Whether to translate at load or lazily per pipeline, and where to cache.
-- How much of the Metal feature set the client's shaders actually use; the
-  corpus pass should report it before layer 4 is designed in detail.
+- Vulkan 1.3 is required (decided; a GTX 950 has it). The shaders use no
+  argument buffers.
+- Whether to keep translated SPIR-V and Vulkan pipelines on disk between
+  runs; neither is cached today, and a GTX 950 has not been measured.
+- `builtins.shaders` is Metal source, which nothing here compiles; the
+  client loses its three blit functions.

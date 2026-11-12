@@ -187,7 +187,8 @@ std::optional<Session> start_session(bool* headless) {
 
   auto log = nightcap::runtime::SessionLog::Start(environment, paths);
   if (log) {
-    std::fputs(log.Header(environment, paths, *headless ? "headless" : "opengl").c_str(), stdout);
+    const char* graphics = *headless ? "headless" : nightcap::darwin::metal_offered() ? "metal" : "opengl";
+    std::fputs(log.Header(environment, paths, graphics).c_str(), stdout);
     std::fflush(stdout);
   } else if (log.attempted()) {
     std::fprintf(stderr, "[nightcap] no session log: %s\n", log.error().c_str());

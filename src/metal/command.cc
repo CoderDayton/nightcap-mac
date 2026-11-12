@@ -1,0 +1,493 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#include "nightcap/metal/command.h"
+
+#include <deque>
+#include <thread>
+#include <utility>
+
+#include "command_state.h"
+
+namespace nightcap::metal {
+
+using graphics::VulkanFail;
+
+void Transition(VkCommandBuffer commands, Texture& texture, VkImageLayout layout) {
+  if (texture.layout() == layout) return;
+  const bool discard = texture.layout() == VK_IMAGE_LAYOUT_UNDEFINED;
+  const bool present = layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+  VkImageMemoryBarrier2 barrier{};
+  barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+  barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+  barrier.srcAccessMask = discard ? 0 : VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+  barrier.dstStageMask = present ? VK_PIPELINE_STAGE_2_NONE : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+  barrier.dstAccessMask = present ? 0 : VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+  barrier.oldLayout = texture.layout();
+  barrier.newLayout = layout;
+  barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.image = texture.image();
+  barrier.subresourceRange = {texture.format().aspects, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+  VkDependencyInfo dependency{};
+  dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+  dependency.imageMemoryBarrierCount = 1;
+  dependency.pImageMemoryBarriers = &barrier;
+  vkCmdPipelineBarrier2(commands, &dependency);
+  texture.set_layout(layout);
+}
+
+namespace {
+
+VkAttachmentLoadOp LoadOp(LoadAction action) {
+  switch (action) {
+    case LoadAction::kLoad: return VK_ATTACHMENT_LOAD_OP_LOAD;
+    case LoadAction::kClear: return VK_ATTACHMENT_LOAD_OP_CLEAR;
+    case LoadAction::kDontCare: break;
+  }
+  return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+}
+
+bool Stores(StoreAction action) {
+  return action == StoreAction::kStore || action == StoreAction::kStoreAndMultisampleResolve;
+}
+bool Resolves(StoreAction action) {
+  return action == StoreAction::kMultisampleResolve || action == StoreAction::kStoreAndMultisampleResolve;
+}
+
+}  // namespace
+
+struct CommandQueue::Shared {
+  std::shared_ptr<Device> device;
+  std::mutex lock;
+  std::condition_variable wake;
+  std::deque<Submission> pending;
+  std::vector<Recording> idle;
+  std::thread worker;
+  bool stopping = false;
+
+  ~Shared() {
+    const VkDevice vk = device->vulkan().device();
+    for (Recording& recording : idle) {
+      recording.arena.Destroy(vk);
+      vkDestroyFence(vk, recording.fence, nullptr);
+      vkDestroyCommandPool(vk, recording.pool, nullptr);
+    }
+  }
+
+  Result<Recording> Take() {
+    {
+      const std::lock_guard guard(lock);
+      if (!idle.empty()) {
+        Recording recording = std::move(idle.back());
+        idle.pop_back();
+        return recording;
+      }
+    }
+    const VkDevice vk = device->vulkan().device();
+    Recording recording;
+    VkCommandPoolCreateInfo pool{};
+    pool.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pool.queueFamilyIndex = device->vulkan().queue_family();
+    if (const VkResult result = vkCreateCommandPool(vk, &pool, nullptr, &recording.pool); result != VK_SUCCESS) {
+      return VulkanFail("vkCreateCommandPool", result);
+    }
+    VkCommandBufferAllocateInfo allocate{};
+    allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    allocate.commandPool = recording.pool;
+    allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocate.commandBufferCount = 1;
+    VkFenceCreateInfo fence{};
+    fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    VkResult result = vkAllocateCommandBuffers(vk, &allocate, &recording.commands);
+    if (result == VK_SUCCESS) result = vkCreateFence(vk, &fence, nullptr, &recording.fence);
+    if (result != VK_SUCCESS) {
+      vkDestroyCommandPool(vk, recording.pool, nullptr);
+      return VulkanFail("vkAllocateCommandBuffers", result);
+    }
+    return recording;
+  }
+
+  void Recycle(Recording recording) {
+    const VkDevice vk = device->vulkan().device();
+    vkResetFences(vk, 1, &recording.fence);
+    vkResetCommandPool(vk, recording.pool, 0);
+    recording.arena.Reset(vk);
+    recording.secondaries_used = 0;
+    const std::lock_guard guard(lock);
+    idle.push_back(std::move(recording));
+  }
+
+  void Run() {
+    for (;;) {
+      Submission submission;
+      {
+        std::unique_lock guard(lock);
+        wake.wait(guard, [this] { return stopping || !pending.empty(); });
+        if (pending.empty()) return;
+        submission = std::move(pending.front());
+        pending.pop_front();
+      }
+      bool done = submission.submitted;
+      if (done) {
+        done = vkWaitForFences(device->vulkan().device(), 1, &submission.recording.fence, VK_TRUE, UINT64_MAX) ==
+               VK_SUCCESS;
+      }
+      submission.keep.clear();
+      submission.completion->Set(done ? CommandStatus::kCompleted : CommandStatus::kError);
+      for (const std::function<void()>& handler : submission.handlers) handler();
+      submission.handlers.clear();
+      submission.completion->Finish();
+      Recycle(std::move(submission.recording));
+    }
+  }
+};
+
+CommandBuffer::CommandBuffer(std::unique_ptr<State> state) : state_(std::move(state)) {}
+
+CommandBuffer::~CommandBuffer() {
+  if (!state_->committed) state_->queue->Recycle(std::move(state_->submission.recording));
+}
+
+Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
+  if (state_->committed || state_->in_pass) return fail("the command buffer cannot start a render pass now");
+  const VkCommandBuffer commands = state_->submission.recording.commands;
+  PassState& recorded = state_->pass;
+  recorded = {};
+  VkExtent2D area{UINT32_MAX, UINT32_MAX};
+  bool any = false;
+  std::vector<const Texture*>& targets = recorded.targets;
+  for (const Attachment& attachment : pass.colors) targets.push_back(attachment.texture.get());
+  targets.push_back(pass.depth.texture.get());
+  targets.push_back(pass.stencil.texture.get());
+  std::erase(targets, nullptr);
+  const State::Held held = state_->HoldDrawables(targets);
+  if (!held.live) return fail(kDrawableGone);
+
+  const auto prepare = [&](const Attachment& attachment, VkImageLayout layout,
+                           VkRenderingAttachmentInfo& info) -> Result<void> {
+    Texture& texture = *attachment.texture;
+    if (!texture.IsLive()) return fail(kDrawableGone);
+    info.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    info.imageView = texture.AttachmentView(attachment.level, attachment.slice);
+    if (info.imageView == VK_NULL_HANDLE) return fail("a render pass attachment names a level or slice it lacks");
+    info.imageLayout = layout;
+    // Loading an image that was never drawn to is undefined in Vulkan.
+    info.loadOp = attachment.load == LoadAction::kLoad && texture.layout() == VK_IMAGE_LAYOUT_UNDEFINED
+                      ? VK_ATTACHMENT_LOAD_OP_DONT_CARE
+                      : LoadOp(attachment.load);
+    info.storeOp = Stores(attachment.store) ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    Transition(commands, texture, layout);
+    state_->touched.push_back(attachment.texture);
+    if (Resolves(attachment.store) && attachment.resolve_texture != nullptr) {
+      Texture& resolve = *attachment.resolve_texture;
+      info.resolveImageView = resolve.AttachmentView(0, 0);
+      if (info.resolveImageView == VK_NULL_HANDLE) return fail("a resolve texture cannot be rendered to");
+      info.resolveMode = (texture.format().aspects & VK_IMAGE_ASPECT_COLOR_BIT) != 0 ? VK_RESOLVE_MODE_AVERAGE_BIT
+                                                                                     : VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+      info.resolveImageLayout = layout;
+      Transition(commands, resolve, layout);
+      state_->touched.push_back(attachment.resolve_texture);
+    }
+    const VkExtent3D extent = texture.LevelExtent(attachment.level);
+    area.width = std::min(area.width, extent.width);
+    area.height = std::min(area.height, extent.height);
+    recorded.samples = static_cast<VkSampleCountFlagBits>(texture.descriptor().sample_count);
+    any = true;
+    return {};
+  };
+
+  auto& colors = recorded.colors;
+  std::uint32_t& color_count = recorded.color_count;
+  for (std::size_t i = 0; i < pass.colors.size(); ++i) {
+    const Attachment& attachment = pass.colors[i];
+    colors[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    if (attachment.texture == nullptr) continue;
+    NIGHTCAP_TRY_VOID(prepare(attachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colors[i]));
+    for (std::size_t c = 0; c < 4; ++c) colors[i].clearValue.color.float32[c] = static_cast<float>(attachment.clear[c]);
+    recorded.formats[i] = attachment.texture->format().format;
+    color_count = static_cast<std::uint32_t>(i) + 1;
+  }
+  VkRenderingAttachmentInfo& depth = recorded.depth;
+  VkRenderingAttachmentInfo& stencil = recorded.stencil;
+  if (pass.depth.texture != nullptr) {
+    NIGHTCAP_TRY_VOID(prepare(pass.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, depth));
+    depth.clearValue.depthStencil.depth = static_cast<float>(pass.depth.clear[0]);
+    recorded.depth_format = pass.depth.texture->format().format;
+  }
+  if (pass.stencil.texture != nullptr) {
+    NIGHTCAP_TRY_VOID(prepare(pass.stencil, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, stencil));
+    stencil.clearValue.depthStencil.stencil = pass.stencil.clear_stencil;
+    recorded.stencil_format = pass.stencil.texture->format().format;
+  }
+  if (!any) return fail("a render pass needs an attachment");
+  recorded.has_depth = pass.depth.texture != nullptr;
+  recorded.has_stencil = pass.stencil.texture != nullptr;
+  recorded.area = area;
+
+  // Each encoder starts from Metal's defaults, with nothing bound.
+  state_->render = {};
+  state_->render.viewport = {0.0, 0.0, static_cast<double>(area.width), static_cast<double>(area.height), 0.0, 1.0};
+  state_->render.scissor.extent = area;
+  state_->bindings[static_cast<std::size_t>(air::Stage::kVertex)] = {};
+  state_->bindings[static_cast<std::size_t>(air::Stage::kFragment)] = {};
+  state_->in_pass = true;
+  return {};
+}
+
+void CommandBuffer::EndRenderPass() {
+  if (!state_->in_pass) return;
+  state_->in_pass = false;
+  PassState& pass = state_->pass;
+  if (pass.draws != VK_NULL_HANDLE && vkEndCommandBuffer(pass.draws) != VK_SUCCESS) state_->broken = true;
+  const State::Held held = state_->HoldDrawables();
+  if (!held.live || state_->broken) return;
+  const VkCommandBuffer commands = state_->submission.recording.commands;
+  for (std::shared_ptr<Texture>& texture : pass.reads) {
+    // One the pass also renders to stays as the pass needs it.
+    if (std::find(pass.targets.begin(), pass.targets.end(), texture.get()) != pass.targets.end()) continue;
+    Transition(commands, *texture, ShaderImageLayout(*texture));
+    state_->touched.push_back(std::move(texture));
+  }
+  pass.reads.clear();
+
+  VkRenderingInfo rendering{};
+  rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+  rendering.renderArea.extent = pass.area;
+  rendering.layerCount = 1;
+  rendering.colorAttachmentCount = pass.color_count;
+  rendering.pColorAttachments = pass.colors.data();
+  if (pass.has_depth) rendering.pDepthAttachment = &pass.depth;
+  if (pass.has_stencil) rendering.pStencilAttachment = &pass.stencil;
+  if (pass.draws != VK_NULL_HANDLE) rendering.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
+  vkCmdBeginRendering(commands, &rendering);
+  if (pass.draws != VK_NULL_HANDLE) vkCmdExecuteCommands(commands, 1, &pass.draws);
+  vkCmdEndRendering(commands);
+}
+
+Result<void> RegionFits(const Texture& texture, const TextureRegion& region) {
+  if (texture.is_drawable()) return fail("a drawable's texture cannot be copied");
+  if (region.level >= texture.descriptor().mip_levels || region.slice >= texture.layers()) {
+    return fail("the copy names a level or slice the texture lacks");
+  }
+  const VkExtent3D level = texture.LevelExtent(region.level);
+  const auto inside = [](std::int32_t origin, std::uint32_t size, std::uint32_t limit) {
+    return origin >= 0 && size > 0 && static_cast<std::uint64_t>(origin) + size <= limit;
+  };
+  if (!inside(region.origin.x, region.size.width, level.width) ||
+      !inside(region.origin.y, region.size.height, level.height) ||
+      !inside(region.origin.z, region.size.depth, level.depth)) {
+    return fail("the copy region is outside the texture");
+  }
+  return {};
+}
+
+Result<VkBufferImageCopy> CommandBuffer::CopyRegion(const Buffer& buffer, std::uint64_t offset,
+                                                    std::uint32_t bytes_per_row, const Texture& texture,
+                                                    const TextureRegion& region) const {
+  if (state_->committed || state_->in_pass) return fail("the command buffer cannot copy now");
+  NIGHTCAP_TRY_VOID(RegionFits(texture, region));
+  const PixelFormat& format = texture.format();
+  const std::uint64_t tight = LevelBytes(format, region.size.width, 1);
+  const std::uint64_t pitch = bytes_per_row == 0 ? tight : bytes_per_row;
+  const std::uint64_t rows = (std::uint64_t{region.size.height} + format.block_height - 1) / format.block_height;
+  if (pitch < tight || pitch % format.block_bytes != 0) return fail("the copy's row pitch does not fit its rows");
+  const std::uint64_t needed = pitch * rows * region.size.depth;
+  if (offset > buffer.length() || needed > buffer.length() - offset) return fail("the copy does not fit the buffer");
+
+  VkBufferImageCopy copy{};
+  copy.bufferOffset = offset;
+  copy.bufferRowLength = static_cast<std::uint32_t>(pitch / format.block_bytes) * format.block_width;
+  copy.imageSubresource = {format.aspects, region.level, region.slice, 1};
+  copy.imageOffset = region.origin;
+  copy.imageExtent = region.size;
+  return copy;
+}
+
+Result<void> CommandBuffer::CopyBufferToTexture(std::shared_ptr<Buffer> buffer, std::uint64_t offset,
+                                                std::uint32_t bytes_per_row, std::shared_ptr<Texture> texture,
+                                                const TextureRegion& region) {
+  NIGHTCAP_TRY(copy, CopyRegion(*buffer, offset, bytes_per_row, *texture, region));
+  const State::Held held = state_->HoldDrawables();
+  if (!held.live) return fail(kDrawableGone);
+  const VkCommandBuffer commands = state_->submission.recording.commands;
+  Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  vkCmdCopyBufferToImage(commands, buffer->handle(), texture->image(), texture->layout(), 1, &copy);
+  state_->submission.keep.push_back(std::move(buffer));
+  state_->touched.push_back(std::move(texture));
+  return {};
+}
+
+Result<void> CommandBuffer::CopyTextureToBuffer(std::shared_ptr<Texture> texture, const TextureRegion& region,
+                                                std::shared_ptr<Buffer> buffer, std::uint64_t offset,
+                                                std::uint32_t bytes_per_row) {
+  NIGHTCAP_TRY(copy, CopyRegion(*buffer, offset, bytes_per_row, *texture, region));
+  if (texture->layout() == VK_IMAGE_LAYOUT_UNDEFINED) return fail("the texture has no contents to copy");
+  const State::Held held = state_->HoldDrawables();
+  if (!held.live) return fail(kDrawableGone);
+  const VkCommandBuffer commands = state_->submission.recording.commands;
+  Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+  vkCmdCopyImageToBuffer(commands, texture->image(), texture->layout(), buffer->handle(), 1, &copy);
+  state_->submission.keep.push_back(std::move(buffer));
+  state_->touched.push_back(std::move(texture));
+  return {};
+}
+
+Result<void> CommandBuffer::CopyBufferToBuffer(std::shared_ptr<Buffer> source, std::uint64_t source_offset,
+                                               std::shared_ptr<Buffer> target, std::uint64_t target_offset,
+                                               std::uint64_t size) {
+  if (state_->committed || state_->in_pass) return fail("the command buffer cannot copy now");
+  const auto fits = [size](const Buffer& buffer, std::uint64_t offset) {
+    return offset <= buffer.length() && size <= buffer.length() - offset;
+  };
+  if (size == 0 || !fits(*source, source_offset) || !fits(*target, target_offset)) {
+    return fail("the copy does not fit the buffers");
+  }
+  const std::uint64_t gap = source_offset > target_offset ? source_offset - target_offset : target_offset - source_offset;
+  if (source == target && gap < size) return fail("the copy overlaps itself");
+  const State::Held held = state_->HoldDrawables();
+  if (!held.live) return fail(kDrawableGone);
+  const VkBufferCopy copy{source_offset, target_offset, size};
+  vkCmdCopyBuffer(state_->submission.recording.commands, source->handle(), target->handle(), 1, &copy);
+  state_->submission.keep.push_back(std::move(source));
+  state_->submission.keep.push_back(std::move(target));
+  return {};
+}
+
+void CommandBuffer::PresentDrawable(std::shared_ptr<Layer::Drawable> drawable) {
+  if (drawable == nullptr || state_->committed) return;
+  state_->presents.push_back(std::move(drawable));
+}
+
+void CommandBuffer::OnCompleted(std::function<void()> handler) {
+  if (!state_->committed) state_->submission.handlers.push_back(std::move(handler));
+}
+
+Result<void> CommandBuffer::Commit() {
+  if (state_->committed) return fail("the command buffer was already committed");
+  CommandQueue::Shared& queue = *state_->queue;
+  const graphics::VulkanDevice& vulkan = queue.device->vulkan();
+  Submission& submission = state_->submission;
+  const VkCommandBuffer commands = submission.recording.commands;
+
+  // Held until the drawables are shown. A dead one is not shown.
+  std::vector<std::shared_ptr<Layer::Drawable>>& presents = state_->presents;
+  std::vector<const Texture*> shown;
+  for (const auto& drawable : presents) shown.push_back(drawable->texture.get());
+  State::Held held = state_->HoldDrawables(shown);
+  std::erase_if(presents, [](const auto& drawable) { return !drawable->texture->IsLive(); });
+  EndRenderPass();
+  const bool runnable = held.live && !state_->broken;
+
+  std::vector<VkSemaphoreSubmitInfo> waits, signals;
+  for (const std::shared_ptr<Layer::Drawable>& drawable : presents) {
+    Transition(commands, *drawable->texture, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    VkSemaphoreSubmitInfo semaphore{};
+    semaphore.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    semaphore.semaphore = drawable->frame.acquired;
+    semaphore.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    waits.push_back(semaphore);
+    semaphore.semaphore = drawable->frame.rendered;
+    signals.push_back(semaphore);
+  }
+
+  VkResult result = runnable ? vkEndCommandBuffer(commands) : VK_ERROR_SURFACE_LOST_KHR;
+  if (result == VK_SUCCESS) {
+    VkCommandBufferSubmitInfo buffer{};
+    buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    buffer.commandBuffer = commands;
+    VkSubmitInfo2 submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submit.waitSemaphoreInfoCount = static_cast<std::uint32_t>(waits.size());
+    submit.pWaitSemaphoreInfos = waits.data();
+    submit.commandBufferInfoCount = 1;
+    submit.pCommandBufferInfos = &buffer;
+    submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(signals.size());
+    submit.pSignalSemaphoreInfos = signals.data();
+    const std::lock_guard guard(queue.device->queue_lock());
+    result = vkQueueSubmit2(vulkan.queue(), 1, &submit, submission.recording.fence);
+  }
+  submission.submitted = result == VK_SUCCESS;
+  // What was not run left nothing in the layouts it recorded; any layout
+  // may be left from "undefined", at the cost of the contents.
+  for (const auto& texture : state_->touched) {
+    if (!submission.submitted) texture->set_layout(VK_IMAGE_LAYOUT_UNDEFINED);
+    submission.keep.push_back(texture);
+  }
+  state_->touched.clear();
+  submission.completion->Set(submission.submitted ? CommandStatus::kScheduled : CommandStatus::kError);
+
+  Result<void> outcome = submission.submitted ? Result<void>{} : VulkanFail("vkQueueSubmit2", result);
+  if (submission.submitted) {
+    for (const std::shared_ptr<Layer::Drawable>& drawable : presents) {
+      if (Result<void> presented = drawable->layer->Present(*drawable); !presented && outcome) {
+        outcome = std::move(presented);
+      }
+    }
+  }
+  held.locks.clear();
+  presents.clear();
+  state_->committed = true;
+  {
+    const std::lock_guard guard(queue.lock);
+    queue.pending.push_back(std::move(submission));
+  }
+  queue.wake.notify_one();
+  return outcome;
+}
+
+void CommandBuffer::WaitUntilCompleted() {
+  if (!state_->committed) return;
+  Completion& completion = *state_->completion;
+  std::unique_lock guard(completion.lock);
+  completion.changed.wait(guard, [&] { return completion.finished; });
+}
+
+CommandStatus CommandBuffer::status() const {
+  Completion& completion = *state_->completion;
+  const std::lock_guard guard(completion.lock);
+  return completion.status;
+}
+
+Result<std::shared_ptr<CommandQueue>> CommandQueue::Create(std::shared_ptr<Device> device) {
+  std::shared_ptr<CommandQueue> out(new CommandQueue());
+  out->shared_ = std::make_shared<Shared>();
+  out->shared_->device = std::move(device);
+  // The thread keeps the state alive, so it can outlive this object when
+  // the last reference goes from inside a completion handler.
+  out->shared_->worker = std::thread([shared = out->shared_] { shared->Run(); });
+  return out;
+}
+
+CommandQueue::~CommandQueue() {
+  {
+    const std::lock_guard guard(shared_->lock);
+    shared_->stopping = true;
+  }
+  shared_->wake.notify_all();
+  if (shared_->worker.get_id() == std::this_thread::get_id()) {
+    shared_->worker.detach();
+  } else {
+    shared_->worker.join();
+  }
+}
+
+Result<std::unique_ptr<CommandBuffer>> CommandQueue::MakeCommandBuffer() {
+  NIGHTCAP_TRY(recording, shared_->Take());
+  VkCommandBufferBeginInfo begin{};
+  begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+  begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+  if (const VkResult result = vkBeginCommandBuffer(recording.commands, &begin); result != VK_SUCCESS) {
+    shared_->Recycle(std::move(recording));
+    return VulkanFail("vkBeginCommandBuffer", result);
+  }
+  auto state = std::make_unique<CommandBuffer::State>();
+  state->queue = shared_;
+  state->device = shared_->device;
+  state->submission.recording = std::move(recording);
+  state->completion = std::make_shared<Completion>();
+  state->submission.completion = state->completion;
+  return std::unique_ptr<CommandBuffer>(new CommandBuffer(std::move(state)));
+}
+
+}  // namespace nightcap::metal

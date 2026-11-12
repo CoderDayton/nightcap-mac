@@ -1,0 +1,153 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+// CAMetalLayer's drawables: the swapchain of the window whose view the layer
+// is set on.
+
+#include "metal_layer.h"
+
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <mutex>
+
+#include "appkit/ak.h"
+#include "metal.h"
+#include "nightcap/darwin/appkit.h"
+#include "nightcap/metal/command.h"
+
+struct SDL_Window;
+
+namespace nightcap::darwin::mtl {
+namespace {
+
+using namespace fnd;
+using metal::Layer;
+
+Class g_drawable_class;
+
+struct LayerState {
+  std::shared_ptr<Layer> layer;
+  int window = 0;
+};
+struct DrawableState {
+  Retained layer;
+  Retained texture;
+  std::shared_ptr<Layer::Drawable> drawable;
+  int window = 0;
+};
+
+// Layers live in CALayer's own state, so their swapchains are kept here.
+// Never destroyed: at exit the windows may already be gone.
+std::mutex g_lock;
+std::map<Id, LayerState>& g_layers = *new std::map<Id, LayerState>;
+
+// Set when the process starts to exit. The Vulkan libraries were loaded
+// after Nightcap's statics were made, so their exit handlers run first and
+// nothing may call into them from then on.
+std::atomic<bool> g_exiting{false};
+
+std::uint32_t pixels(double value) { return value > 0 ? static_cast<std::uint32_t>(value) : 0; }
+
+// The layer's swapchain, made when its first drawable is asked for: only
+// then is the layer sure to be on a view in a window.
+LayerState* realize(Id self, Id device) {
+  if (const auto it = g_layers.find(self); it != g_layers.end()) return &it->second;
+  const int window = ak::layer_backend_window(self);
+  auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(window));
+  auto layer = Layer::Create(device_of(device), sdl);
+  if (!layer) {
+    std::fprintf(stderr, "  [metal] nextDrawable: %s\n", layer.error().message.c_str());
+    return nullptr;
+  }
+  static std::once_flag once;
+  std::call_once(once, [] { std::atexit([] { g_exiting.store(true); }); });
+  const ak::Slot& size = ak::slot(self, "drawableSize");
+  if (size.v[0] > 0 && size.v[1] > 0) (*layer)->SetDrawableSize(pixels(size.v[0]), pixels(size.v[1]));
+  return &g_layers.emplace(self, LayerState{std::move(*layer), window}).first->second;
+}
+
+Id layer_next_drawable(Id self, Sel) {
+  Id device = ak::object_prop(self, "device");
+  if (device_of(device) == nullptr) return nullptr;
+  const std::lock_guard guard(g_lock);
+  LayerState* held = realize(self, device);
+  if (held == nullptr) return nullptr;
+  auto drawable = held->layer->NextDrawable();
+  if (!drawable) {
+    std::fprintf(stderr, "  [metal] nextDrawable: %s\n", drawable.error().message.c_str());
+    return nullptr;
+  }
+  if (*drawable == nullptr) return nullptr;
+  Id texture = new_texture(device, (*drawable)->texture);
+  return keep(make(g_drawable_class, new DrawableState{{objc::retain(self)}, {texture}, std::move(*drawable), held->window}));
+}
+
+void layer_set_drawable_size(Id self, Sel, ak::Size size) {
+  ak::Slot& slot = ak::slot(self, "drawableSize");
+  slot.v[0] = size.width;
+  slot.v[1] = size.height;
+  const std::lock_guard guard(g_lock);
+  if (const auto it = g_layers.find(self); it != g_layers.end()) {
+    it->second.layer->SetDrawableSize(pixels(size.width), pixels(size.height));
+  }
+}
+
+void layer_dealloc(Id self, Sel) {
+  {
+    const std::lock_guard guard(g_lock);
+    if (const auto it = g_layers.find(self); it != g_layers.end()) {
+      it->second.layer->Close();
+      g_layers.erase(it);
+    }
+  }
+  ak::ak_dealloc(self, nullptr);
+}
+
+Id drawable_texture(Id self, Sel) { return state<DrawableState>(self)->texture.object; }
+Id drawable_layer(Id self, Sel) { return state<DrawableState>(self)->layer.object; }
+
+// -present with no command buffer: shown as it is.
+void drawable_present(Id self, Sel) {
+  const DrawableState& held = *state<DrawableState>(self);
+  Id device = ak::object_prop(held.layer.object, "device");
+  const Result<void> shown = run_now(device, [&](metal::CommandBuffer& commands) -> Result<void> {
+    commands.PresentDrawable(held.drawable);
+    return {};
+  });
+  if (!shown) {
+    std::fprintf(stderr, "  [metal] present: %s\n", shown.error().message.c_str());
+    return;
+  }
+  appkit_backend().presented(held.window);
+}
+
+}  // namespace
+
+std::shared_ptr<Layer::Drawable> drawable_of(Id drawable) {
+  return is_kind(drawable, g_drawable_class) ? state<DrawableState>(drawable)->drawable : nullptr;
+}
+int drawable_window(Id drawable) { return state<DrawableState>(drawable)->window; }
+
+void close_layers(int window) {
+  if (g_exiting.load()) return;
+  const std::lock_guard guard(g_lock);
+  for (auto& [layer, held] : g_layers) {
+    if (window == 0 || held.window == window) held.layer->Close();
+  }
+}
+
+void add_layer_methods(Builder& metal_layer) {
+  metal_layer.method("nextDrawable", layer_next_drawable)
+      .method("setDrawableSize:", layer_set_drawable_size)
+      .method("dealloc", layer_dealloc);
+}
+
+void define_layer_classes() {
+  Builder drawable = object_class("NightcapCAMetalDrawable", &dealloc<DrawableState>);
+  drawable.method("texture", drawable_texture).method("layer", drawable_layer).method("present", drawable_present);
+  g_drawable_class = drawable.finish();
+}
+
+}  // namespace nightcap::darwin::mtl
