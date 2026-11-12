@@ -8,3 +8,10 @@ target_link_libraries(nightcap-run PRIVATE
   Nightcap::Config
   Nightcap::RuntimeSupport
   Nightcap::CompileOptions)
+# With the updater built, nightcap-run alone runs the installed client.
+if(TARGET Nightcap::UpdatePreflight AND TARGET Nightcap::Update)
+  target_link_libraries(nightcap-run PRIVATE Nightcap::UpdatePreflight)
+  target_compile_definitions(nightcap-run PRIVATE
+    NIGHTCAP_HAS_UPDATER
+    NIGHTCAP_DEFAULT_SYSTEM_ROOT="${CMAKE_BINARY_DIR}/darwin-root")
+endif()

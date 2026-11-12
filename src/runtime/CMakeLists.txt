@@ -5,6 +5,7 @@
 add_library(nightcap_runtime_support STATIC
   build_info.cc
   environment.cc
+  failure_dialog.cc
   helper_program.cc
   host_hardware.cc
   memory_limit.cc
@@ -22,6 +23,17 @@ target_link_libraries(nightcap_runtime_support PRIVATE Nightcap::CompileOptions)
 set_property(SOURCE build_info.cc APPEND PROPERTY COMPILE_DEFINITIONS ${NIGHTCAP_BUILD_INFO_DEFINITIONS})
 target_include_directories(nightcap_runtime_support PRIVATE "${NIGHTCAP_BUILD_INFO_DIR}")
 add_dependencies(nightcap_runtime_support nightcap_build_info)
+
+# Starts nightcap-updater before a session and in its background.
+find_package(nlohmann_json QUIET)
+if(TARGET nlohmann_json::nlohmann_json)
+  find_package(Threads REQUIRED)
+  add_library(nightcap_update_preflight STATIC payload_update_preflight.cc)
+  add_library(Nightcap::UpdatePreflight ALIAS nightcap_update_preflight)
+  target_link_libraries(nightcap_update_preflight
+    PUBLIC Nightcap::RuntimeSupport Threads::Threads
+    PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+endif()
 
 # The web view launcher parses URLs with libcurl, so it is built only when
 # libcurl is found.

@@ -3,13 +3,22 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <string_view>
 
 namespace nightcap::run {
 
-// Patches the loaded main executable, named by its file name; `slide` is its
-// load slide.
-void apply_client_patches(std::string_view executable, std::intptr_t slide);
+// Stands for a byte that differs between client builds: a call target or a RIP-relative offset.
+inline constexpr std::int16_t kAnyByte = -1;
+
+// Where `pattern` matches in `code`. Empty when it matches nowhere, and when
+// it matches twice, since a patch must not land on a guess.
+std::optional<std::size_t> find_unique(std::span<const unsigned char> code, std::span<const std::int16_t> pattern);
+
+// `executable` is the main executable's file name, `header_address` its mapped Mach-O header.
+void apply_client_patches(std::string_view executable, std::uintptr_t header_address);
 
 }  // namespace nightcap::run

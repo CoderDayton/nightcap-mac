@@ -45,14 +45,19 @@
 #include "nightcap/runtime/environment.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/running_instance.h"
+#include "nightcap/runtime/failure_dialog.h"
+#ifdef NIGHTCAP_HAS_UPDATER
+#include "nightcap/runtime/payload_update_preflight.h"
+#endif
 #include "nightcap/runtime/session_log.h"
 #include "nightcap/runtime/single_instance_lock.h"
 
 namespace {
 
 constexpr std::string_view kUsage =
-    "usage: nightcap-run [--continue] [--headless] [--child] [--system-root DIR] <executable> [args...]\n"
-    "  --child  run a program the client spawned, under the session that started it\n";
+    "usage: nightcap-run [--continue] [--headless] [--child] [--system-root DIR] [<executable> [args...]]\n"
+    "  --child  run a program the client spawned, under the session that started it\n"
+    "  With no executable, updates and runs the installed Roblox client.\n";
 
 using MainFn = int (*)(int, char**, char**, char**);
 
@@ -124,7 +129,12 @@ std::optional<Session> start_session(bool* headless) {
   }
   *headless = *headless || config.settings.runtime.headless;
 
-  auto lock = nightcap::runtime::SingleInstanceLock::AcquireForCurrentUser();
+  // The updater's test launch runs beside the user's session, on its own lock.
+  std::error_code state_error;
+  nightcap::runtime::Paths::EnsureDirectory(paths.state_root(), &state_error);
+  auto lock = environment.GetOr("NIGHTCAP_ISOLATED_CANARY", "0") == "1"
+                  ? nightcap::runtime::SingleInstanceLock::Acquire(paths.state_root() / "canary.instance.lock")
+                  : nightcap::runtime::SingleInstanceLock::AcquireForCurrentUser();
   if (lock.already_running()) {
     std::fputs("nightcap-run: Nightcap is already running\n", stderr);
     return std::nullopt;
@@ -153,6 +163,29 @@ std::optional<Session> start_session(bool* headless) {
   return Session{std::move(lock), std::move(log)};
 }
 
+#ifdef NIGHTCAP_HAS_UPDATER
+// Lets the updater install or switch the client, then names its executable.
+// Empty when the launch must stop.
+std::filesystem::path installed_client() {
+  const nightcap::runtime::ProcessEnvironment environment;
+  const auto paths = nightcap::runtime::Paths::FromEnvironment(environment);
+  const auto preflight = nightcap::runtime::RunPayloadUpdatePreflight(environment, paths);
+  if (!preflight) {
+    const std::string reason = nightcap::runtime::DescribeUpdateFailure(preflight.details);
+    std::fprintf(stderr, "nightcap-run: %s: %s\n", preflight.error.c_str(), reason.c_str());
+    (void)nightcap::runtime::ShowFailureDialog(
+        environment, "Nightcap could not update or verify the Roblox installation.\n\n" + reason);
+    return {};
+  }
+  std::filesystem::path executable = nightcap::runtime::ActiveClientExecutable(paths);
+  if (executable.empty()) {
+    std::fprintf(stderr, "nightcap-run: no Roblox client is installed%s\n",
+                 preflight.attempted ? "" : ", and nightcap-updater was not found to install one");
+  }
+  return executable;
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char** argv, char** envp) {
@@ -169,18 +202,25 @@ int main(int argc, char** argv, char** envp) {
       headless = true;
     } else if (arg == "--child") {
       child = true;
-    } else if (arg == "--system-root" && first + 1 < argc) {
+    } else if (arg == "--system-root" && first + 1 < argc && argv[first + 1][0] != '\0') {
       options.system_root = argv[++first];
     } else {
       std::fputs(kUsage.data(), stderr);
       return 2;
     }
   }
-  if (first >= argc) {
+  const bool installed = first >= argc;
+#ifndef NIGHTCAP_HAS_UPDATER
+  if (installed) {
     std::fputs(kUsage.data(), stderr);
     return 2;
   }
-  const std::filesystem::path executable = argv[first];
+#endif
+  if (installed && child) {
+    std::fputs(kUsage.data(), stderr);
+    return 2;
+  }
+  std::filesystem::path executable = installed ? std::filesystem::path{} : argv[first];
 
   std::optional<Session> session;
   if (child) {
@@ -194,6 +234,21 @@ int main(int argc, char** argv, char** envp) {
     session = start_session(&headless);
     if (!session) return 1;
   }
+#ifdef NIGHTCAP_HAS_UPDATER
+  nightcap::runtime::BackgroundPayloadUpdate background_update;
+  if (installed) {
+    executable = installed_client();
+    if (executable.empty()) return 1;
+    // The client calls into frameworks Nightcap has not finished.
+    options.unbound_calls_return_zero = true;
+    if (!options.system_root) {
+      const char* root = std::getenv("NIGHTCAP_SYSTEM_ROOT");
+      options.system_root = root != nullptr && root[0] != '\0' ? root : NIGHTCAP_DEFAULT_SYSTEM_ROOT;
+    }
+    const nightcap::runtime::ProcessEnvironment environment;
+    background_update.Start(environment, nightcap::runtime::Paths::FromEnvironment(environment));
+  }
+#endif
 
   std::vector<std::string> runner{std::filesystem::read_symlink("/proc/self/exe").string(), "--child"};
   if (options.unbound_calls_return_zero) runner.push_back("--continue");
@@ -256,14 +311,16 @@ int main(int argc, char** argv, char** envp) {
   std::fprintf(stderr, "[nightcap] %zu unbound imports, %zu weak imports bound to 0\n", linker.unbound_imports().size(),
                linker.weak_null_imports().size());
   nightcap::darwin::set_loaded_images(linker.images());
-  nightcap::run::apply_client_patches(executable.filename().string(), linker.images().front().slide);
+  nightcap::run::apply_client_patches(executable.filename().string(), linker.images().front().header_address);
   nightcap::darwin::set_linker(&linker);
   g_linker = &linker;
   install_crash_report();
   const std::filesystem::path bundle = std::filesystem::canonical(executable).parent_path().parent_path().parent_path();
   if (bundle.extension() == ".app") nightcap::darwin::set_main_bundle_path(bundle.string());
 
+  std::string executable_arg = executable.string();
   std::vector<char*> args(argv + first, argv + argc);
+  if (installed) args.push_back(executable_arg.data());
   args.push_back(nullptr);
   const int count = static_cast<int>(args.size()) - 1;
   // start_session's setenv calls may have moved the block main was given.

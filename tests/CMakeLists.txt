@@ -338,6 +338,7 @@ target_link_libraries(config_test PRIVATE
 gtest_discover_tests(config_test)
 
 add_executable(runtime_base_test
+  runtime/failure_dialog_test.cc
   runtime/memory_limit_test.cc
   runtime/owned_pthread_test.cc
   runtime/paths_test.cc
@@ -349,6 +350,25 @@ target_link_libraries(runtime_base_test PRIVATE
   Nightcap::CompileOptions
   GTest::gtest_main)
 gtest_discover_tests(runtime_base_test)
+
+if(TARGET Nightcap::UpdatePreflight)
+  add_executable(native_update_helper_fixture runtime/native_update_helper_fixture.cc)
+  add_executable(native_progress_helper_fixture runtime/native_progress_helper_fixture.cc)
+  target_link_libraries(native_update_helper_fixture PRIVATE Nightcap::CompileOptions)
+  target_link_libraries(native_progress_helper_fixture PRIVATE Nightcap::CompileOptions)
+  add_executable(update_preflight_test runtime/payload_update_preflight_test.cc)
+  target_link_libraries(update_preflight_test PRIVATE
+    Nightcap::UpdatePreflight
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  target_compile_definitions(update_preflight_test PRIVATE
+    "NIGHTCAP_TEST_UPDATE_HELPER=\"$<TARGET_FILE:native_update_helper_fixture>\""
+    "NIGHTCAP_TEST_PROGRESS_HELPER=\"$<TARGET_FILE:native_progress_helper_fixture>\"")
+  add_dependencies(update_preflight_test
+    native_update_helper_fixture
+    native_progress_helper_fixture)
+  gtest_discover_tests(update_preflight_test)
+endif()
 
 if(TARGET Nightcap::Platform)
   add_executable(platform_test
@@ -417,6 +437,51 @@ if(TARGET Nightcap::Window)
     Nightcap::CompileOptions
     GTest::gtest_main)
   gtest_discover_tests(window_host_test)
+endif()
+
+add_executable(run_test
+  run/client_patches_test.cc
+  ${CMAKE_SOURCE_DIR}/tools/run/client_patches.cc)
+target_include_directories(run_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
+target_link_libraries(run_test PRIVATE Nightcap::CompileOptions GTest::gtest_main)
+gtest_discover_tests(run_test)
+
+if(TARGET Nightcap::Update)
+  find_package(CURL REQUIRED)
+  pkg_check_modules(MINIZIP REQUIRED IMPORTED_TARGET minizip)
+  add_executable(update_test
+    update/client_bundle_test.cc
+    update/compatibility_catalog_test.cc
+    update/elf_build_id_test.cc
+    update/file_digest_record_test.cc
+    update/payload_store_test.cc
+    update/readiness_canary_test.cc
+    update/payload_integrity_test.cc
+    update/unsafe_latest_runner_test.cc
+    update/update_coordinator_test.cc
+    update/update_test.cc)
+  target_link_libraries(update_test PRIVATE
+    Nightcap::Update
+    CURL::libcurl
+    PkgConfig::MINIZIP
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  if(TARGET macho_fixture_executable)
+    add_dependencies(update_test macho_fixture_executable)
+    target_compile_definitions(update_test PRIVATE
+      NIGHTCAP_MACHO_FIXTURE_DIR="${fixture_dir}")
+  endif()
+  gtest_discover_tests(update_test)
+
+  add_executable(http_download_fixture update/http_download_fixture.cc)
+  target_link_libraries(http_download_fixture PRIVATE Nightcap::Update Nightcap::CompileOptions)
+  find_program(NIGHTCAP_TEST_PYTHON python3)
+  find_program(NIGHTCAP_TEST_OPENSSL openssl)
+  if(NIGHTCAP_TEST_PYTHON AND NIGHTCAP_TEST_OPENSSL)
+    add_test(NAME HttpDownloadIntegrationTest.Resume
+      COMMAND ${NIGHTCAP_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/update/http_download_integration_test.py
+              $<TARGET_FILE:http_download_fixture> ${NIGHTCAP_TEST_OPENSSL})
+  endif()
 endif()
 
 if(TARGET Nightcap::WebViewLauncher)

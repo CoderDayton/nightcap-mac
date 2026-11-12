@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "profiles": [
+    {
+      "version_name": "0.746.0.7461264",
+      "client_version": "version-2fc79d515be6449d",
+      "macho_uuid": "ff9b7c5cd0cf326294d4584ff97c39ee",
+      "status": "supported",
+      "default_allowed": true,
+      "reason": "The build the Darwin layer was written against; the client patches match its code exactly."
+    }
+  ]
+}
