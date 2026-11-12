@@ -348,6 +348,55 @@ target_link_libraries(runtime_base_test PRIVATE
   GTest::gtest_main)
 gtest_discover_tests(runtime_base_test)
 
+if(TARGET Nightcap::Platform)
+  add_executable(platform_test
+    platform/display_refresh_test.cc
+    platform/mac_keys_test.cc
+    platform/sdl_platform_test.cc)
+  target_link_libraries(platform_test PRIVATE
+    Nightcap::Platform
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(platform_test)
+endif()
+
+if(TARGET Nightcap::WindowSupport)
+  find_package(Threads REQUIRED)
+  add_executable(window_test
+    window/creation_policy_test.cc
+    window/host_surface_commit_gate_test.cc
+    window/input_pump_pacer_test.cc
+    window/pointer_capture_owner_test.cc
+    window/present_observer_test.cc
+    window/right_drag_motion_trace_test.cc
+    window/text_input_owner_test.cc)
+  target_link_libraries(window_test PRIVATE
+    Nightcap::WindowSupport
+    Nightcap::CompileOptions
+    GTest::gtest_main
+    Threads::Threads)
+  gtest_discover_tests(window_test)
+
+  # Real pointer warps and relative mode, on a private Xvfb with XTest.
+  find_package(X11 QUIET)
+  find_program(NIGHTCAP_TEST_XVFB Xvfb)
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if(X11_FOUND AND X11_Xtst_FOUND AND NIGHTCAP_TEST_XVFB AND Python3_Interpreter_FOUND)
+    add_executable(pointer_capture_sdl_test window/pointer_capture_sdl_test.cc)
+    target_link_libraries(pointer_capture_sdl_test PRIVATE
+      Nightcap::WindowSupport
+      Nightcap::CompileOptions
+      GTest::gtest_main
+      Threads::Threads
+      X11::X11
+      X11::Xtst)
+    add_test(NAME WindowPointerCaptureSdlTest.X11
+      COMMAND Python3::Interpreter -B ${CMAKE_CURRENT_SOURCE_DIR}/window/run_xvfb_pointer_test.py
+              ${NIGHTCAP_TEST_XVFB} $<TARGET_FILE:pointer_capture_sdl_test>)
+    set_tests_properties(WindowPointerCaptureSdlTest.X11 PROPERTIES TIMEOUT 60)
+  endif()
+endif()
+
 if(TARGET Nightcap::WebViewLauncher)
   add_executable(runtime_test runtime/webview_helper_launcher_test.cc)
   target_link_libraries(runtime_test PRIVATE

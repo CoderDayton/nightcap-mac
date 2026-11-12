@@ -17,100 +17,20 @@
 
 #include "../gamecontroller.h"
 #include "nightcap/darwin/coreaudio.h"
+#include "nightcap/platform/application.h"
+#include "nightcap/platform/clipboard.h"
+#include "nightcap/platform/display_refresh.h"
 #include "nightcap/platform/gamepad.h"
+#include "nightcap/platform/mac_keys.h"
 
 namespace nightcap::darwin::appkit {
 
 namespace {
 
-constexpr std::uint32_t kFlagCaps = 1u << 16, kFlagShift = 1u << 17, kFlagControl = 1u << 18, kFlagOption = 1u << 19,
-                        kFlagCommand = 1u << 20;
-
-std::uint32_t mac_modifiers(SDL_Keymod mods) {
-  std::uint32_t flags = 0;
-  if ((mods & SDL_KMOD_SHIFT) != 0) flags |= kFlagShift;
-  if ((mods & SDL_KMOD_CTRL) != 0) flags |= kFlagControl;
-  if ((mods & SDL_KMOD_ALT) != 0) flags |= kFlagOption;
-  if ((mods & SDL_KMOD_GUI) != 0) flags |= kFlagCommand;
-  if ((mods & SDL_KMOD_CAPS) != 0) flags |= kFlagCaps;
-  return flags;
-}
-
-constexpr std::uint8_t kLetters[26] = {0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6};
-constexpr std::uint8_t kDigits[10] = {18, 19, 20, 21, 23, 22, 26, 28, 25, 29};
-constexpr std::uint8_t kFunction[12] = {122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111};
-constexpr std::uint8_t kKeypadDigits[10] = {82, 83, 84, 85, 86, 87, 88, 89, 91, 92};
-
-bool is_modifier_key(SDL_Scancode code) { return code >= SDL_SCANCODE_LCTRL && code <= SDL_SCANCODE_RGUI; }
-
-std::uint32_t mac_key(SDL_Scancode code) {
-  if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z) return kLetters[code - SDL_SCANCODE_A];
-  if (code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_9) return kDigits[code - SDL_SCANCODE_1];
-  if (code == SDL_SCANCODE_0) return kDigits[9];
-  if (code >= SDL_SCANCODE_F1 && code <= SDL_SCANCODE_F12) return kFunction[code - SDL_SCANCODE_F1];
-  if (code >= SDL_SCANCODE_KP_1 && code <= SDL_SCANCODE_KP_9) return kKeypadDigits[code - SDL_SCANCODE_KP_1 + 1];
-  switch (code) {
-    case SDL_SCANCODE_KP_0: return kKeypadDigits[0];
-    case SDL_SCANCODE_RETURN: return 36;
-    case SDL_SCANCODE_ESCAPE: return 53;
-    case SDL_SCANCODE_BACKSPACE: return 51;
-    case SDL_SCANCODE_TAB: return 48;
-    case SDL_SCANCODE_SPACE: return 49;
-    case SDL_SCANCODE_MINUS: return 27;
-    case SDL_SCANCODE_EQUALS: return 24;
-    case SDL_SCANCODE_LEFTBRACKET: return 33;
-    case SDL_SCANCODE_RIGHTBRACKET: return 30;
-    case SDL_SCANCODE_BACKSLASH: return 42;
-    case SDL_SCANCODE_SEMICOLON: return 41;
-    case SDL_SCANCODE_APOSTROPHE: return 39;
-    case SDL_SCANCODE_GRAVE: return 50;
-    case SDL_SCANCODE_COMMA: return 43;
-    case SDL_SCANCODE_PERIOD: return 47;
-    case SDL_SCANCODE_SLASH: return 44;
-    case SDL_SCANCODE_CAPSLOCK: return 57;
-    case SDL_SCANCODE_HOME: return 115;
-    case SDL_SCANCODE_PAGEUP: return 116;
-    case SDL_SCANCODE_DELETE: return 117;
-    case SDL_SCANCODE_END: return 119;
-    case SDL_SCANCODE_PAGEDOWN: return 121;
-    case SDL_SCANCODE_RIGHT: return 124;
-    case SDL_SCANCODE_LEFT: return 123;
-    case SDL_SCANCODE_DOWN: return 125;
-    case SDL_SCANCODE_UP: return 126;
-    case SDL_SCANCODE_KP_DIVIDE: return 75;
-    case SDL_SCANCODE_KP_MULTIPLY: return 67;
-    case SDL_SCANCODE_KP_MINUS: return 78;
-    case SDL_SCANCODE_KP_PLUS: return 69;
-    case SDL_SCANCODE_KP_ENTER: return 76;
-    case SDL_SCANCODE_KP_PERIOD: return 65;
-    case SDL_SCANCODE_KP_EQUALS: return 81;
-    case SDL_SCANCODE_LCTRL: return 59;
-    case SDL_SCANCODE_RCTRL: return 62;
-    case SDL_SCANCODE_LSHIFT: return 56;
-    case SDL_SCANCODE_RSHIFT: return 60;
-    case SDL_SCANCODE_LALT: return 58;
-    case SDL_SCANCODE_RALT: return 61;
-    case SDL_SCANCODE_LGUI: return 55;
-    case SDL_SCANCODE_RGUI: return 54;
-    default: return 0xff;
-  }
-}
-
-std::string utf8_of(SDL_Keycode key) {
-  std::string out;
-  if (key < 0x20 || key == 0x7f) return out;
-  if (key < 0x80) {
-    out.push_back(static_cast<char>(key));
-  } else if (key < 0x800) {
-    out.push_back(static_cast<char>(0xc0 | key >> 6));
-    out.push_back(static_cast<char>(0x80 | (key & 0x3f)));
-  } else if (key < 0x10000) {
-    out.push_back(static_cast<char>(0xe0 | key >> 12));
-    out.push_back(static_cast<char>(0x80 | (key >> 6 & 0x3f)));
-    out.push_back(static_cast<char>(0x80 | (key & 0x3f)));
-  }
-  return out;
-}
+using platform::IsModifierScancode;
+using platform::KeyText;
+using platform::MacKeyCode;
+using platform::MacModifierFlags;
 
 class SdlBackend : public Backend {
  public:
@@ -125,6 +45,9 @@ class SdlBackend : public Backend {
   }
 
   bool init() {
+    if (const Status metadata = platform::ConfigureSdlApplicationMetadata(); !metadata) {
+      std::fprintf(stderr, "[nightcap] %s\n", metadata.message().c_str());
+    }
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
       std::fprintf(stderr, "[nightcap] SDL_Init failed: %s\n", SDL_GetError());
       return false;
@@ -158,6 +81,9 @@ class SdlBackend : public Backend {
       return 0;
     }
     SDL_SetWindowPosition(window, spec.x, spec.y);
+    if (const Status icon = platform::ApplySdlWindowIcon(window); !icon) {
+      std::fprintf(stderr, "[nightcap] window icon unavailable: %s\n", icon.message().c_str());
+    }
     return static_cast<int>(SDL_GetWindowID(window));
   }
   void destroy_window(int window) override {
@@ -215,8 +141,9 @@ class SdlBackend : public Backend {
       Display d;
       d.x = bounds.x, d.y = bounds.y, d.width = bounds.w, d.height = bounds.h;
       d.scale = static_cast<double>(SDL_GetDisplayContentScale(ids[i]));
-      if (const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(ids[i]); mode != nullptr && mode->refresh_rate > 0) {
-        d.refresh_hz = static_cast<double>(mode->refresh_rate);
+      if (const platform::DisplayRefreshCapabilities refresh = platform::QuerySdlDisplayRefreshCapabilities(ids[i]);
+          refresh.valid()) {
+        d.refresh_hz = static_cast<double>(refresh.current_hz);
       }
       if (const char* name = SDL_GetDisplayName(ids[i])) d.name = name;
       out.push_back(d);
@@ -248,12 +175,17 @@ class SdlBackend : public Backend {
   }
 
   std::string clipboard() override {
-    char* text = SDL_GetClipboardText();
-    std::string out = text != nullptr ? text : "";
-    SDL_free(text);
-    return out;
+    std::string text;
+    if (const Status read = clipboard_->ReadText(&text); !read) {
+      std::fprintf(stderr, "[nightcap] %s\n", read.message().c_str());
+    }
+    return text;
   }
-  void set_clipboard(const std::string& text) override { SDL_SetClipboardText(text.c_str()); }
+  void set_clipboard(const std::string& text) override {
+    if (const Status written = clipboard_->WriteText(text); !written) {
+      std::fprintf(stderr, "[nightcap] %s\n", written.message().c_str());
+    }
+  }
   void set_cursor_visible(bool visible) override {
     if (visible) {
       SDL_ShowCursor();
@@ -365,7 +297,7 @@ class SdlBackend : public Backend {
         r.window = static_cast<int>(e.motion.windowID);
         r.x = static_cast<double>(e.motion.x), r.y = static_cast<double>(e.motion.y);
         r.dx = static_cast<double>(e.motion.xrel), r.dy = static_cast<double>(e.motion.yrel);
-        r.modifiers = mac_modifiers(SDL_GetModState());
+        r.modifiers = MacModifierFlags(SDL_GetModState());
         break;
       case SDL_EVENT_MOUSE_BUTTON_DOWN:
       case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -374,26 +306,26 @@ class SdlBackend : public Backend {
         r.x = static_cast<double>(e.button.x), r.y = static_cast<double>(e.button.y);
         r.button = e.button.button == SDL_BUTTON_LEFT ? 0 : e.button.button == SDL_BUTTON_RIGHT ? 1 : 2;
         r.click_count = e.button.clicks;
-        r.modifiers = mac_modifiers(SDL_GetModState());
+        r.modifiers = MacModifierFlags(SDL_GetModState());
         break;
       case SDL_EVENT_MOUSE_WHEEL:
         r.kind = EventKind::kScroll;
         r.window = static_cast<int>(e.wheel.windowID);
         r.x = static_cast<double>(e.wheel.mouse_x), r.y = static_cast<double>(e.wheel.mouse_y);
         r.dx = static_cast<double>(e.wheel.x) * 10, r.dy = static_cast<double>(e.wheel.y) * 10;
-        r.modifiers = mac_modifiers(SDL_GetModState());
+        r.modifiers = MacModifierFlags(SDL_GetModState());
         break;
       case SDL_EVENT_KEY_DOWN:
       case SDL_EVENT_KEY_UP: {
         r.window = static_cast<int>(e.key.windowID);
-        r.key = mac_key(e.key.scancode);
-        r.modifiers = mac_modifiers(e.key.mod);
+        r.key = MacKeyCode(e.key.scancode);
+        r.modifiers = MacModifierFlags(e.key.mod);
         r.repeat = e.key.repeat;
-        if (is_modifier_key(e.key.scancode)) {
+        if (IsModifierScancode(e.key.scancode)) {
           r.kind = EventKind::kFlagsChanged;
         } else {
           r.kind = e.type == SDL_EVENT_KEY_DOWN ? EventKind::kKeyDown : EventKind::kKeyUp;
-          r.text = utf8_of(SDL_GetKeyFromScancode(e.key.scancode, e.key.mod, true));
+          r.text = KeyText(SDL_GetKeyFromScancode(e.key.scancode, e.key.mod, true));
         }
         break;
       }
@@ -422,6 +354,7 @@ class SdlBackend : public Backend {
 
   std::vector<SDL_GLContext> contexts_;
   platform::SdlGamepadManager pad_;
+  std::unique_ptr<platform::TextClipboard> clipboard_ = platform::CreateSdlTextClipboard();
   std::map<std::string, SDL_Cursor*> custom_cursors_;
   SDL_Cursor* system_cursors_[3] = {};
   SDL_Cursor* current_cursor_ = nullptr;

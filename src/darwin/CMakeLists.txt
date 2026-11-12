@@ -91,17 +91,9 @@ target_sources(nightcap_darwin PRIVATE
 
 # AppKit's window system is SDL3 when the build finds it; otherwise only the
 # headless backend exists.
-set(NIGHTCAP_SDL AUTO CACHE STRING "SDL3 window system for AppKit: AUTO uses it when found, ON requires it, OFF skips it")
-set_property(CACHE NIGHTCAP_SDL PROPERTY STRINGS AUTO ON OFF)
-if(NIGHTCAP_SDL STREQUAL "ON")
-  find_package(SDL3 CONFIG REQUIRED)
-elseif(NOT NIGHTCAP_SDL STREQUAL "OFF")
-  find_package(SDL3 CONFIG QUIET)
-endif()
-if(TARGET SDL3::SDL3)
-  target_link_libraries(nightcap_darwin PRIVATE SDL3::SDL3)
-  target_sources(nightcap_darwin PRIVATE ${PROJECT_SOURCE_DIR}/src/platform/sdl_gamepad_manager.cc
-    ${PROJECT_SOURCE_DIR}/src/platform/sdl_camera.cc
+if(TARGET Nightcap::Platform)
+  target_link_libraries(nightcap_darwin PRIVATE Nightcap::Platform)
+  target_sources(nightcap_darwin PRIVATE
     ${PROJECT_SOURCE_DIR}/src/audio/audio_sink.cc ${PROJECT_SOURCE_DIR}/src/audio/sdl_audio_sink.cc
     ${PROJECT_SOURCE_DIR}/src/audio/sdl_audio_capture.cc)
   target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_SDL3=1)

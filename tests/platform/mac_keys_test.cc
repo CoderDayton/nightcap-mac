@@ -1,0 +1,46 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#include "nightcap/platform/mac_keys.h"
+
+#include <SDL3/SDL_keycode.h>
+#include <SDL3/SDL_scancode.h>
+#include <gtest/gtest.h>
+
+namespace nightcap::platform {
+namespace {
+
+// Values from Carbon's Events.h (kVK_ANSI_A = 0x00, kVK_Return = 0x24, ...).
+TEST(MacKeysTest, MapsScancodesToMacVirtualKeys) {
+  EXPECT_EQ(MacKeyCode(SDL_SCANCODE_A), 0x00U);
+  EXPECT_EQ(MacKeyCode(SDL_SCANCODE_W), 0x0DU);
+  EXPECT_EQ(MacKeyCode(SDL_SCANCODE_0), 0x1DU);
+  EXPECT_EQ(MacKeyCode(SDL_SCANCODE_RETURN), 0x24U);
+  EXPECT_EQ(MacKeyCode(SDL_SCANCODE_SPACE), 0x31U);
+  EXPECT_EQ(MacKeyCode(SDL_SCANCODE_F1), 0x7AU);
+  EXPECT_EQ(MacKeyCode(SDL_SCANCODE_KP_0), 0x52U);
+  EXPECT_EQ(MacKeyCode(SDL_SCANCODE_KP_9), 0x5CU);
+  EXPECT_EQ(MacKeyCode(SDL_SCANCODE_UP), 0x7EU);
+  EXPECT_EQ(MacKeyCode(SDL_SCANCODE_LGUI), 0x37U);
+  EXPECT_EQ(MacKeyCode(SDL_SCANCODE_PRINTSCREEN), kNoMacKey);
+}
+
+TEST(MacKeysTest, MapsModifiersToEventFlags) {
+  EXPECT_EQ(MacModifierFlags(SDL_KMOD_NONE), 0U);
+  EXPECT_EQ(MacModifierFlags(SDL_KMOD_RSHIFT | SDL_KMOD_LCTRL), kMacFlagShift | kMacFlagControl);
+  EXPECT_EQ(MacModifierFlags(SDL_KMOD_LALT | SDL_KMOD_RGUI | SDL_KMOD_CAPS),
+            kMacFlagOption | kMacFlagCommand | kMacFlagCapsLock);
+  EXPECT_TRUE(IsModifierScancode(SDL_SCANCODE_RALT));
+  EXPECT_FALSE(IsModifierScancode(SDL_SCANCODE_CAPSLOCK));
+}
+
+TEST(MacKeysTest, EncodesPrintableKeysAsUtf8) {
+  EXPECT_EQ(KeyText('a'), "a");
+  EXPECT_EQ(KeyText(0xE9), "\xC3\xA9");
+  EXPECT_EQ(KeyText(0x20AC), "\xE2\x82\xAC");
+  EXPECT_EQ(KeyText(SDLK_RETURN), "");
+  EXPECT_EQ(KeyText(SDLK_DELETE), "");
+}
+
+}  // namespace
+}  // namespace nightcap::platform
