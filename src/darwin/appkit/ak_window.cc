@@ -1,0 +1,336 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+// AppKit's backend on Nightcap's SDL3 window host (src/window). Without the
+// host in the build there is no backend and make_sdl_backend returns null.
+
+#include "nightcap/darwin/appkit.h"
+
+#ifdef NIGHTCAP_HAVE_WINDOW
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "../gamecontroller.h"
+#include "nightcap/darwin/coreaudio.h"
+#include "nightcap/darwin/coregraphics.h"
+#include "nightcap/platform/clipboard.h"
+#include "nightcap/platform/display_refresh.h"
+#include "nightcap/platform/gamepad.h"
+#include "nightcap/platform/mac_keys.h"
+#include "window/window.h"
+
+namespace nightcap::darwin::appkit {
+
+namespace {
+
+using platform::IsModifierScancode;
+using platform::KeyText;
+using platform::MacKeyCode;
+using platform::MacModifierFlags;
+
+int env_int(const char* name, int fallback) {
+  const char* text = std::getenv(name);
+  if (text == nullptr || text[0] == '\0') return fallback;
+  char* end = nullptr;
+  const long value = std::strtol(text, &end, 10);
+  return *end == '\0' && value > 0 && value <= 16384 ? static_cast<int>(value) : fallback;
+}
+
+class SdlBackend : public Backend {
+ public:
+  ~SdlBackend() override {
+    window::ClearMouseLockQueryCallback();
+    window::ClearPlatformEventObserver();
+    pad_.shutdown();
+    for (void* context : contexts_) window::DestroyGlContext(context);
+    window::Shutdown();
+  }
+
+  bool init(const std::filesystem::path& window_state) {
+    if (!window_state.empty()) {
+      if (const Status configured = window::ConfigureWindowStatePersistence(window_state); !configured) {
+        std::fprintf(stderr, "[nightcap] %s\n", configured.message().c_str());
+      }
+    }
+    // config.yaml's window keys, exported by nightcap-run.
+    if (!window::Init(env_int("NIGHTCAP_WIN_WIDTH", 1280), env_int("NIGHTCAP_WIN_HEIGHT", 720), std::getenv("NIGHTCAP_WIN_TITLE"))) {
+      return false;
+    }
+    window::SetPlatformEventObserver([](void* self, const platform::PlatformEvent& event) { static_cast<SdlBackend*>(self)->translate(event); },
+                                     this);
+    const Result<void> pads = pad_.initialize(nullptr, [](void*, const platform::GamepadEvent& event) { gc::push(event); });
+    if (!pads) std::fprintf(stderr, "[nightcap] %s\n", pads.error().message.c_str());
+    return true;
+  }
+
+  int create_window(const WindowSpec& spec) override {
+    window::WindowOptions options;
+    options.title = spec.title;
+    options.x = spec.x, options.y = spec.y, options.width = spec.width, options.height = spec.height;
+    options.resizable = spec.resizable;
+    options.borderless = spec.borderless;
+    options.opengl = spec.opengl;
+    options.scratch = spec.scratch;
+    const std::uint32_t id = window::CreateWindow(options);
+    if (id != 0 && id == window::GameWindow() && !mouse_lock_registered_) {
+      // CGAssociateMouseAndMouseCursorPosition(false) is the client's mouse lock.
+      mouse_lock_registered_ = window::SetMouseLockQueryCallback(
+          [](void*, window::MouseLock* lock) {
+            lock->center = !mouse_associated();
+            return true;
+          },
+          this);
+    }
+    return static_cast<int>(id);
+  }
+  void destroy_window(int window) override {
+    if (id_of(window) == window::GameWindow()) mouse_lock_registered_ = false;
+    window::DestroyWindow(id_of(window));
+  }
+  void set_title(int window, const std::string& title) override {
+    // The game window keeps config.yaml's title.
+    if (id_of(window) == window::GameWindow()) return;
+    if (SDL_Window* w = find(window)) SDL_SetWindowTitle(w, title.c_str());
+  }
+  void set_frame(int window, int x, int y, int width, int height) override {
+    SDL_Window* w = find(window);
+    if (w == nullptr) return;
+    SDL_SetWindowSize(w, width, height);
+    SDL_SetWindowPosition(w, x, y);
+  }
+  void get_frame(int window, int& x, int& y, int& width, int& height) override {
+    x = y = width = height = 0;
+    if (SDL_Window* w = find(window)) {
+      SDL_GetWindowPosition(w, &x, &y);
+      SDL_GetWindowSize(w, &width, &height);
+    }
+  }
+  void show(int window, bool visible) override { window::ShowWindow(id_of(window), visible); }
+  void raise(int window) override {
+    if (SDL_Window* w = find(window)) SDL_RaiseWindow(w);
+  }
+  void minimize(int window) override {
+    if (SDL_Window* w = find(window)) SDL_MinimizeWindow(w);
+  }
+  void restore(int window) override {
+    if (SDL_Window* w = find(window)) SDL_RestoreWindow(w);
+  }
+  void set_fullscreen(int window, bool fullscreen) override { window::SetFullscreen(id_of(window), fullscreen); }
+  double window_scale(int window) override {
+    SDL_Window* w = find(window);
+    return w != nullptr ? static_cast<double>(SDL_GetWindowPixelDensity(w)) : 1.0;
+  }
+
+  std::vector<Display> displays() override {
+    std::vector<Display> out;
+    int count = 0;
+    SDL_DisplayID* ids = SDL_GetDisplays(&count);
+    for (int i = 0; ids != nullptr && i < count; ++i) {
+      SDL_Rect bounds{};
+      SDL_GetDisplayBounds(ids[i], &bounds);
+      Display d;
+      d.x = bounds.x, d.y = bounds.y, d.width = bounds.w, d.height = bounds.h;
+      d.scale = static_cast<double>(SDL_GetDisplayContentScale(ids[i]));
+      if (const platform::DisplayRefreshCapabilities refresh = platform::QuerySdlDisplayRefreshCapabilities(ids[i]);
+          refresh.valid()) {
+        d.refresh_hz = static_cast<double>(refresh.current_hz);
+      }
+      if (const char* name = SDL_GetDisplayName(ids[i])) d.name = name;
+      out.push_back(d);
+    }
+    SDL_free(ids);
+    if (out.empty()) out.push_back(Display{0, 0, 1920, 1080, 1, 60, ""});
+    return out;
+  }
+  void mouse_position(double& x, double& y) override {
+    float fx = 0, fy = 0;
+    SDL_GetGlobalMouseState(&fx, &fy);
+    x = static_cast<double>(fx);
+    y = static_cast<double>(fy);
+  }
+
+  void poll(int timeout_ms, std::vector<RawEvent>& out) override {
+    window::WaitEvents(timeout_ms);
+    // NSCursor's choice holds until it changes; the host expects it each pump.
+    window::PublishRobloxCursor(cursor_hidden_ ? window::CursorShape::kHidden : cursor_shape_, cursor_image_);
+    out_ = &out;
+    window::PumpEvents();
+    out_ = nullptr;
+    gc::flush();
+  }
+  void wake() override { window::Wake(); }
+
+  std::string clipboard() override {
+    std::string text;
+    if (const Status read = clipboard_->ReadText(&text); !read) {
+      std::fprintf(stderr, "[nightcap] %s\n", read.message().c_str());
+    }
+    return text;
+  }
+  void set_clipboard(const std::string& text) override {
+    if (const Status written = clipboard_->WriteText(text); !written) {
+      std::fprintf(stderr, "[nightcap] %s\n", written.message().c_str());
+    }
+  }
+  void set_cursor_visible(bool visible) override { cursor_hidden_ = !visible; }
+
+  // The host keys its cursors by picture object, so equal pictures share one.
+  window::CursorImagePtr custom_cursor(const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
+    const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+    for (const window::CursorImagePtr& known : custom_cursors_) {
+      if (known->width == static_cast<std::uint32_t>(width) && known->height == static_cast<std::uint32_t>(height) &&
+          known->hot_x == static_cast<std::uint32_t>(hot_x) && known->hot_y == static_cast<std::uint32_t>(hot_y) &&
+          std::memcmp(known->rgba.data(), rgba, size) == 0) {
+        return known;
+      }
+    }
+    auto image = std::make_shared<CursorImage>();
+    image->width = static_cast<std::uint32_t>(width), image->height = static_cast<std::uint32_t>(height);
+    image->hot_x = static_cast<std::uint32_t>(std::max(hot_x, 0)), image->hot_y = static_cast<std::uint32_t>(std::max(hot_y, 0));
+    image->rgba.assign(rgba, rgba + size);
+    // A cursor the client animates swaps pictures every few frames.
+    constexpr std::size_t kMaxCustomCursors = 16;
+    if (custom_cursors_.size() >= kMaxCustomCursors) custom_cursors_.erase(custom_cursors_.begin());
+    custom_cursors_.push_back(image);
+    return image;
+  }
+
+  void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) override {
+    cursor_image_.reset();
+    if (shape == 3 && rgba != nullptr && width > 0 && height > 0) {
+      cursor_shape_ = window::CursorShape::kCustom;
+      cursor_image_ = custom_cursor(rgba, width, height, hot_x, hot_y);
+    } else {
+      cursor_shape_ = shape == 1 ? window::CursorShape::kText : shape == 2 ? window::CursorShape::kPointer : window::CursorShape::kArrow;
+    }
+  }
+
+  int create_gl_context(int window, int major, int minor) override {
+    void* context = window::CreateGlContext(id_of(window), major, minor);
+    if (context == nullptr) return 0;
+    contexts_.push_back(context);
+    return static_cast<int>(contexts_.size());
+  }
+  void destroy_gl_context(int context) override {
+    if (context <= 0 || static_cast<std::size_t>(context) > contexts_.size()) return;
+    window::DestroyGlContext(contexts_[static_cast<std::size_t>(context) - 1]);
+    contexts_[static_cast<std::size_t>(context) - 1] = nullptr;
+  }
+  void make_current(int context, int window) override {
+    void* gl = context > 0 && static_cast<std::size_t>(context) <= contexts_.size() ? contexts_[static_cast<std::size_t>(context) - 1] : nullptr;
+    window::MakeCurrent(id_of(window), gl);
+  }
+  void swap(int window) override { window::SwapBuffers(id_of(window)); }
+  void set_swap_interval(int interval) override { window::SetSwapInterval(interval); }
+  void* gl_proc(const char* name) override { return window::GetGLProcAddress(name); }
+
+ private:
+  static std::uint32_t id_of(int window) { return window > 0 ? static_cast<std::uint32_t>(window) : 0; }
+  static SDL_Window* find(int window) { return window::FindWindow(id_of(window)); }
+
+  void translate(const platform::PlatformEvent& event) {
+    if (out_ == nullptr) return;
+    RawEvent r;
+    r.window = static_cast<int>(event.window_id);
+    if (std::holds_alternative<platform::QuitEvent>(event.payload)) {
+      r.kind = event.window_id != 0 ? EventKind::kWindowClose : EventKind::kQuit;
+    } else if (const auto* resized = std::get_if<platform::WindowResizedEvent>(&event.payload)) {
+      if (resized->change == platform::WindowChange::kResized) {
+        r.kind = EventKind::kWindowResized;
+        r.dx = resized->logical_width, r.dy = resized->logical_height;
+      } else if (resized->change == platform::WindowChange::kEnterFullscreen) {
+        r.kind = EventKind::kWindowFullscreen;
+      } else if (resized->change == platform::WindowChange::kLeaveFullscreen) {
+        r.kind = EventKind::kWindowWindowed;
+      } else {
+        return;
+      }
+    } else if (const auto* moved = std::get_if<platform::WindowMovedEvent>(&event.payload)) {
+      r.kind = EventKind::kWindowMoved;
+      r.x = moved->x, r.y = moved->y;
+    } else if (const auto* minimized = std::get_if<platform::WindowMinimizedEvent>(&event.payload)) {
+      r.kind = minimized->minimized ? EventKind::kWindowMinimized : EventKind::kWindowRestored;
+    } else if (const auto* focus = std::get_if<platform::WindowFocusEvent>(&event.payload)) {
+      r.kind = focus->focused ? EventKind::kWindowFocus : EventKind::kWindowBlur;
+    } else if (const auto* motion = std::get_if<platform::MouseMotionEvent>(&event.payload)) {
+      r.kind = (motion->buttons & SDL_BUTTON_LMASK) != 0 ? EventKind::kMouseDragged : EventKind::kMouseMoved;
+      r.x = static_cast<double>(motion->x), r.y = static_cast<double>(motion->y);
+      r.dx = static_cast<double>(motion->delta_x), r.dy = static_cast<double>(motion->delta_y);
+      r.modifiers = MacModifierFlags(SDL_GetModState());
+    } else if (const auto* button = std::get_if<platform::MouseButtonEvent>(&event.payload)) {
+      r.kind = button->pressed ? EventKind::kMouseDown : EventKind::kMouseUp;
+      r.x = static_cast<double>(button->x), r.y = static_cast<double>(button->y);
+      r.button = button->button == SDL_BUTTON_LEFT ? 0 : button->button == SDL_BUTTON_RIGHT ? 1 : 2;
+      r.click_count = button->clicks;
+      r.modifiers = MacModifierFlags(SDL_GetModState());
+    } else if (const auto* wheel = std::get_if<platform::MouseWheelEvent>(&event.payload)) {
+      r.kind = EventKind::kScroll;
+      r.x = static_cast<double>(wheel->mouse_x), r.y = static_cast<double>(wheel->mouse_y);
+      r.dx = static_cast<double>(wheel->delta_x) * 10, r.dy = static_cast<double>(wheel->delta_y) * 10;
+      r.modifiers = MacModifierFlags(SDL_GetModState());
+    } else if (const auto* key = std::get_if<platform::KeyEvent>(&event.payload)) {
+      const auto scancode = static_cast<SDL_Scancode>(key->scancode);
+      const auto mod = static_cast<SDL_Keymod>(key->modifiers);
+      r.key = MacKeyCode(scancode);
+      r.modifiers = MacModifierFlags(mod);
+      r.repeat = key->repeat;
+      if (IsModifierScancode(scancode)) {
+        r.kind = EventKind::kFlagsChanged;
+      } else {
+        r.kind = key->pressed ? EventKind::kKeyDown : EventKind::kKeyUp;
+        r.text = KeyText(SDL_GetKeyFromScancode(scancode, mod, true));
+      }
+    } else if (const auto* connection = std::get_if<platform::GamepadConnectionEvent>(&event.payload)) {
+      pad_.handle_event({event.timestamp_ns, *connection});
+      return;
+    } else if (const auto* axis = std::get_if<platform::GamepadAxisEvent>(&event.payload)) {
+      pad_.handle_event({event.timestamp_ns, *axis});
+      return;
+    } else if (const auto* pad_button = std::get_if<platform::GamepadButtonEvent>(&event.payload)) {
+      pad_.handle_event({event.timestamp_ns, *pad_button});
+      return;
+    } else if (std::holds_alternative<platform::AudioDevicesChangedEvent>(event.payload)) {
+      audio_devices_changed();
+      return;
+    } else {
+      return;
+    }
+    out_->push_back(std::move(r));
+  }
+
+  std::vector<void*> contexts_;
+  std::vector<RawEvent>* out_ = nullptr;
+  platform::SdlGamepadManager pad_;
+  std::unique_ptr<platform::TextClipboard> clipboard_ = platform::CreateSdlTextClipboard();
+  std::vector<window::CursorImagePtr> custom_cursors_;
+  window::CursorShape cursor_shape_ = window::CursorShape::kArrow;
+  window::CursorImagePtr cursor_image_;
+  bool cursor_hidden_ = false;
+  bool mouse_lock_registered_ = false;
+};
+
+}  // namespace
+
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state) {
+  auto backend = std::make_unique<SdlBackend>();
+  if (!backend->init(window_state)) return nullptr;
+  return backend;
+}
+
+}  // namespace nightcap::darwin::appkit
+
+#else
+
+namespace nightcap::darwin::appkit {
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&) { return nullptr; }
+}  // namespace nightcap::darwin::appkit
+
+#endif

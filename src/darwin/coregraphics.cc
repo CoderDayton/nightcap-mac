@@ -3,6 +3,7 @@
 
 #include "nightcap/darwin/coregraphics.h"
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -49,7 +50,11 @@ int online_displays(std::uint32_t max, std::uint32_t* displays, std::uint32_t* c
 }
 double rect_width(Rect rect) { return rect.size.width < 0 ? -rect.size.width : rect.size.width; }
 double rect_height(Rect rect) { return rect.size.height < 0 ? -rect.size.height : rect.size.height; }
-int associate_mouse(bool) { return 0; }
+std::atomic<bool> g_mouse_associated{true};
+int associate_mouse(bool connected) {
+  g_mouse_associated.store(connected, std::memory_order_relaxed);
+  return 0;
+}
 int warp_cursor(Point) { return 0; }
 std::uint64_t color_type_id() { return 0x7001; }
 
@@ -141,5 +146,7 @@ loader::HostLibrary make_coregraphics() {
   define(library, "_CGRectZero", &g_rect_zero);
   return library;
 }
+
+bool mouse_associated() { return g_mouse_associated.load(std::memory_order_relaxed); }
 
 }  // namespace nightcap::darwin

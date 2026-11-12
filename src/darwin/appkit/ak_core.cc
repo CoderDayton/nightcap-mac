@@ -403,6 +403,13 @@ Id window_init(Id self, Sel, Rect content, std::uint64_t mask, std::uint64_t, si
   spec.borderless = (mask & 0xf) == 0;
   spec.opengl = true;
   s.backend_id = appkit_backend().create_window(spec);
+  // The backend may size and place the window itself, as it does the game
+  // window from config.yaml and its saved geometry.
+  int x = 0, y = 0, width = 0, height = 0;
+  appkit_backend().get_frame(s.backend_id, x, y, width, height);
+  if (width > 0 && height > 0 && (width != spec.width || height != spec.height)) {
+    s.frame = frame_rect_for(rect_of(x, screen_height() - (y + height), width, height), mask);
+  }
   s.number = s.backend_id;
   windows_by_backend()[s.backend_id] = self;
   all_windows().push_back(self);

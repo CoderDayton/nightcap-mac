@@ -87,16 +87,20 @@ add_library(Nightcap::Darwin ALIAS nightcap_darwin)
 
 target_sources(nightcap_darwin PRIVATE
   foundation/fnd_missing.cc carbon.cc opengl.cc coregraphics.cc iokit.cc security.cc coretext.cc coreaudio.cc coreaudio_types.h audiounit.cc audioconverter.cc corevideo.cc coremedia.cc videotoolbox.cc media_types.h forcefeedback.cc webkit.cc systemconfiguration.cc coreservices.cc fsevents.cc mach_task.cc unix_extras.cc usr_libs.cc appkit.cc quartzcore.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_headless.cc appkit/ak_misc.cc
-  appkit/ak_nib.cc appkit/ak_sdl.cc)
+  appkit/ak_nib.cc appkit/ak_window.cc)
 
-# AppKit's window system is SDL3 when the build finds it; otherwise only the
-# headless backend exists.
+# SDL3 carries audio, and AppKit's windows through Nightcap's window host;
+# without the host only the headless backend exists.
 if(TARGET Nightcap::Platform)
   target_link_libraries(nightcap_darwin PRIVATE Nightcap::Platform)
   target_sources(nightcap_darwin PRIVATE
     ${PROJECT_SOURCE_DIR}/src/audio/audio_sink.cc ${PROJECT_SOURCE_DIR}/src/audio/sdl_audio_sink.cc
     ${PROJECT_SOURCE_DIR}/src/audio/sdl_audio_capture.cc)
   target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_SDL3=1)
+endif()
+if(TARGET Nightcap::Window)
+  target_link_libraries(nightcap_darwin PRIVATE Nightcap::Window)
+  target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_WINDOW=1)
 endif()
 
 # NSURLSession and NSURLConnection use libcurl; without it requests fail.

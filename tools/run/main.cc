@@ -238,7 +238,15 @@ int main(int argc, char** argv, char** envp) {
   linker.add_host_library(nightcap::darwin::make_coreservices());
   linker.add_host_library(nightcap::darwin::make_libbsm());
   linker.add_host_library(nightcap::darwin::make_libresolv());
-  if (!headless) nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend());
+  if (!headless) {
+    // A child's windows are not the game's, so only the session keeps geometry.
+    std::filesystem::path window_state;
+    if (!child) {
+      const nightcap::runtime::ProcessEnvironment environment;
+      window_state = nightcap::runtime::Paths::FromEnvironment(environment).state_root() / "window-state.json";
+    }
+    nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend(window_state));
+  }
   nightcap::darwin::attach_objc(linker);
   const nightcap::Result<void> loaded = linker.load_executable(executable);
   if (!loaded) {

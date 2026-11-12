@@ -120,6 +120,54 @@ TEST_F(SdlPlatformTest, ConvertsCloseAndGamepadEvents) {
   EXPECT_FALSE(ConvertSdlEvent(window_, close, nullptr));
 }
 
+TEST_F(SdlPlatformTest, WindowEventsCarryTheirWindowAndSessionEventsNone) {
+  PlatformEvent event;
+  SDL_Event close{};
+  close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+  ASSERT_TRUE(ConvertSdlEvent(window_, close, &event));
+  EXPECT_EQ(event.window_id, SDL_GetWindowID(window_));
+
+  SDL_Event quit{};
+  quit.type = SDL_EVENT_QUIT;
+  ASSERT_TRUE(ConvertSdlEvent(window_, quit, &event));
+  EXPECT_EQ(event.window_id, 0U);
+  ASSERT_TRUE(ConvertSdlEvent(nullptr, quit, &event));
+  EXPECT_TRUE(std::holds_alternative<QuitEvent>(event.payload));
+
+  SDL_Event audio{};
+  audio.type = SDL_EVENT_AUDIO_DEVICE_ADDED;
+  ASSERT_TRUE(ConvertSdlEvent(nullptr, audio, &event));
+  EXPECT_TRUE(std::holds_alternative<AudioDevicesChangedEvent>(event.payload));
+}
+
+TEST_F(SdlPlatformTest, ConvertsMoveMinimizeAndFullscreenChanges) {
+  PlatformEvent event;
+  SDL_Event moved{};
+  moved.type = SDL_EVENT_WINDOW_MOVED;
+  moved.window.data1 = 12;
+  moved.window.data2 = 34;
+  ASSERT_TRUE(ConvertSdlEvent(window_, moved, &event));
+  const auto* position = std::get_if<WindowMovedEvent>(&event.payload);
+  ASSERT_NE(position, nullptr);
+  EXPECT_EQ(position->x, 12);
+  EXPECT_EQ(position->y, 34);
+
+  SDL_Event state{};
+  state.type = SDL_EVENT_WINDOW_MINIMIZED;
+  ASSERT_TRUE(ConvertSdlEvent(window_, state, &event));
+  EXPECT_TRUE(std::get<WindowMinimizedEvent>(event.payload).minimized);
+  state.type = SDL_EVENT_WINDOW_RESTORED;
+  ASSERT_TRUE(ConvertSdlEvent(window_, state, &event));
+  EXPECT_FALSE(std::get<WindowMinimizedEvent>(event.payload).minimized);
+
+  state.type = SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
+  ASSERT_TRUE(ConvertSdlEvent(window_, state, &event));
+  EXPECT_EQ(std::get<WindowResizedEvent>(event.payload).change, WindowChange::kEnterFullscreen);
+  state.type = SDL_EVENT_WINDOW_RESIZED;
+  ASSERT_TRUE(ConvertSdlEvent(window_, state, &event));
+  EXPECT_EQ(std::get<WindowResizedEvent>(event.payload).change, WindowChange::kResized);
+}
+
 TEST_F(SdlPlatformTest, CallsFailBeforeInitialize) {
   auto idle = CreateSdlPlatformRuntime();
   PlatformEvent event;

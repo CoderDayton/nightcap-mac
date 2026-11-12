@@ -43,8 +43,12 @@ normal build); AppKit itself draws nothing.
   the driver's log beside any that fail to compile.
 - **Backends.** `appkit::Backend` is the window-system interface.
   `HeadlessBackend` keeps windows as bookkeeping and takes injected events (the
-  tests use it). The SDL3 backend maps SDL scancodes to macOS key codes and is
-  built when `find_package(SDL3)` succeeds. `nightcap-run --headless` skips it.
+  tests use it). The SDL3 backend (`appkit/ak_window.cc`) sits on Nightcap's window host,
+  `src/window/window.cc`: the client's first real window is the game window,
+  sized and titled from `config.yaml` with its geometry saved, and `NSWindow`
+  reads its frame back from the backend. It maps SDL scancodes to macOS key
+  codes and is built when SDL3, Vulkan headers and nlohmann_json are found.
+  `nightcap-run --headless` skips it.
 
 Unknown selectors sent to an AppKit object log once to stderr and return nil
 instead of raising, so a run lists what the client needs next.

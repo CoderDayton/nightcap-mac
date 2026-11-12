@@ -15,10 +15,20 @@ struct SDL_Window;
 
 namespace nightcap::platform {
 
+// With a window ID, that window's close button; without one, the session.
 struct QuitEvent {};
+
+enum class WindowChange : std::uint8_t {
+  kResized,
+  kPixelSizeChanged,
+  kDisplayScaleChanged,
+  kEnterFullscreen,
+  kLeaveFullscreen,
+};
 
 // Logical units are the client's points; pixels are the drawable.
 struct WindowResizedEvent {
+  WindowChange change = WindowChange::kResized;
   int logical_width = 0;
   int logical_height = 0;
   int pixel_width = 0;
@@ -26,9 +36,20 @@ struct WindowResizedEvent {
   float display_scale = 1.0F;
 };
 
+struct WindowMovedEvent {
+  int x = 0;
+  int y = 0;
+};
+
+struct WindowMinimizedEvent {
+  bool minimized = false;
+};
+
 struct WindowFocusEvent {
   bool focused = false;
 };
+
+struct AudioDevicesChangedEvent {};
 
 struct KeyEvent {
   bool pressed = false;
@@ -77,16 +98,19 @@ struct MouseWheelEvent {
 };
 
 using PlatformEventPayload =
-    std::variant<QuitEvent, WindowResizedEvent, WindowFocusEvent, KeyEvent, TextInputEvent, TextEditingEvent,
-                 MouseMotionEvent, MouseButtonEvent, MouseWheelEvent, GamepadConnectionEvent, GamepadAxisEvent,
-                 GamepadButtonEvent>;
+    std::variant<QuitEvent, WindowResizedEvent, WindowMovedEvent, WindowMinimizedEvent, WindowFocusEvent, KeyEvent,
+                 TextInputEvent, TextEditingEvent, MouseMotionEvent, MouseButtonEvent, MouseWheelEvent,
+                 GamepadConnectionEvent, GamepadAxisEvent, GamepadButtonEvent, AudioDevicesChangedEvent>;
 
 struct PlatformEvent {
   std::uint64_t timestamp_ns = 0;
+  // SDL's ID of the window the event belongs to; 0 for none.
+  std::uint32_t window_id = 0;
   PlatformEventPayload payload = QuitEvent{};
 };
 
-// False for events outside this set; keeps neither argument.
+// False for events outside this set; keeps neither argument. `window` is the
+// event's window, and may be null for events that have none.
 bool ConvertSdlEvent(SDL_Window* window, const SDL_Event& source, PlatformEvent* destination);
 
 }

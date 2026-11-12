@@ -7,7 +7,9 @@ add_library(nightcap_runtime_support STATIC
   environment.cc
   helper_program.cc
   host_hardware.cc
+  memory_limit.cc
   network_proxy.cc
+  owned_pthread.cc
   paths.cc
   process_diagnostics.cc
   running_instance.cc

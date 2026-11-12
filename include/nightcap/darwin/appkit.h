@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -69,6 +70,8 @@ struct WindowSpec {
   bool resizable = true;
   bool borderless = false;
   bool opengl = false;
+  // A hidden drawable for a GL context with no view; never the game window.
+  bool scratch = false;
 };
 
 class Backend {
@@ -147,8 +150,10 @@ class HeadlessBackend : public Backend {
   std::string clipboard_;
 };
 
-// Null when the build has no SDL3 or it fails to initialise.
-std::unique_ptr<Backend> make_sdl_backend();
+// Null when the build has no SDL3 window host or it fails to initialise.
+// window_state is the file the game window's geometry is kept in; empty
+// keeps none.
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state = {});
 
 }  // namespace appkit
 

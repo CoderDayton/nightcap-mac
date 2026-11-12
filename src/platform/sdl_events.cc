@@ -9,14 +9,43 @@
 
 namespace nightcap::platform {
 
+namespace {
+
+WindowChange ChangeOf(std::uint32_t type) {
+  switch (type) {
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: return WindowChange::kPixelSizeChanged;
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: return WindowChange::kDisplayScaleChanged;
+    case SDL_EVENT_WINDOW_ENTER_FULLSCREEN: return WindowChange::kEnterFullscreen;
+    case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: return WindowChange::kLeaveFullscreen;
+    default: return WindowChange::kResized;
+  }
+}
+
+bool Relative(SDL_Window* window) { return window != nullptr && SDL_GetWindowRelativeMouseMode(window); }
+
+}  // namespace
+
 bool ConvertSdlEvent(SDL_Window* window, const SDL_Event& source, PlatformEvent* destination) {
-  if (window == nullptr || destination == nullptr) return false;
+  if (destination == nullptr) return false;
+  const bool window_event = source.type >= SDL_EVENT_WINDOW_FIRST && source.type <= SDL_EVENT_WINDOW_LAST;
+  if (window == nullptr && window_event) return false;
 
   destination->timestamp_ns = source.common.timestamp;
+  destination->window_id = window != nullptr ? SDL_GetWindowID(window) : 0;
   switch (source.type) {
     case SDL_EVENT_QUIT:
+      destination->window_id = 0;
+      destination->payload = QuitEvent{};
+      return true;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
       destination->payload = QuitEvent{};
+      return true;
+    case SDL_EVENT_WINDOW_MOVED:
+      destination->payload = WindowMovedEvent{source.window.data1, source.window.data2};
+      return true;
+    case SDL_EVENT_WINDOW_MINIMIZED:
+    case SDL_EVENT_WINDOW_RESTORED:
+      destination->payload = WindowMinimizedEvent{source.type == SDL_EVENT_WINDOW_MINIMIZED};
       return true;
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
@@ -24,6 +53,7 @@ bool ConvertSdlEvent(SDL_Window* window, const SDL_Event& source, PlatformEvent*
     case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
     case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: {
       WindowResizedEvent resized;
+      resized.change = ChangeOf(source.type);
       if (!SDL_GetWindowSize(window, &resized.logical_width, &resized.logical_height) ||
           !SDL_GetWindowSizeInPixels(window, &resized.pixel_width, &resized.pixel_height)) {
         return false;
@@ -54,18 +84,18 @@ bool ConvertSdlEvent(SDL_Window* window, const SDL_Event& source, PlatformEvent*
     case SDL_EVENT_MOUSE_MOTION:
       destination->payload =
           MouseMotionEvent{source.motion.x,    source.motion.y, source.motion.xrel, source.motion.yrel,
-                           static_cast<std::uint32_t>(source.motion.state), SDL_GetWindowRelativeMouseMode(window)};
+                           static_cast<std::uint32_t>(source.motion.state), Relative(window)};
       return true;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
       destination->payload = MouseButtonEvent{source.button.down, source.button.button, source.button.clicks,
-                                              source.button.x,    source.button.y,      SDL_GetWindowRelativeMouseMode(window)};
+                                              source.button.x,    source.button.y,      Relative(window)};
       return true;
     case SDL_EVENT_MOUSE_WHEEL:
       // x and y already follow the desktop's natural-scrolling setting; undoing
       // SDL_MOUSEWHEEL_FLIPPED here would override it.
       destination->payload = MouseWheelEvent{source.wheel.x, source.wheel.y, source.wheel.mouse_x, source.wheel.mouse_y,
-                                             SDL_GetWindowRelativeMouseMode(window)};
+                                             Relative(window)};
       return true;
     case SDL_EVENT_GAMEPAD_ADDED:
     case SDL_EVENT_GAMEPAD_REMAPPED:
@@ -82,6 +112,11 @@ bool ConvertSdlEvent(SDL_Window* window, const SDL_Event& source, PlatformEvent*
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
       destination->payload =
           GamepadButtonEvent{static_cast<std::int64_t>(source.gbutton.which), source.gbutton.button, source.gbutton.down};
+      return true;
+    case SDL_EVENT_AUDIO_DEVICE_ADDED:
+    case SDL_EVENT_AUDIO_DEVICE_REMOVED:
+    case SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED:
+      destination->payload = AudioDevicesChangedEvent{};
       return true;
     default:
       return false;

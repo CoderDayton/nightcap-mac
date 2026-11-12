@@ -15,4 +15,8 @@ inline constexpr std::string_view kCoreGraphicsInstallName =
 // One 1920x1080 display, rectangle helpers and input events that are kept but never delivered.
 loader::HostLibrary make_coregraphics();
 
+// False while the client holds the pointer with
+// CGAssociateMouseAndMouseCursorPosition(false), its mouse lock.
+bool mouse_associated();
+
 }

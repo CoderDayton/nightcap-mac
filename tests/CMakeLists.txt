@@ -338,6 +338,8 @@ target_link_libraries(config_test PRIVATE
 gtest_discover_tests(config_test)
 
 add_executable(runtime_base_test
+  runtime/memory_limit_test.cc
+  runtime/owned_pthread_test.cc
   runtime/paths_test.cc
   runtime/running_instance_test.cc
   runtime/session_log_test.cc
@@ -395,6 +397,26 @@ if(TARGET Nightcap::WindowSupport)
               ${NIGHTCAP_TEST_XVFB} $<TARGET_FILE:pointer_capture_sdl_test>)
     set_tests_properties(WindowPointerCaptureSdlTest.X11 PROPERTIES TIMEOUT 60)
   endif()
+endif()
+
+if(TARGET Nightcap::Graphics)
+  add_executable(graphics_test graphics/present_mode_policy_test.cc)
+  target_link_libraries(graphics_test PRIVATE
+    Nightcap::Graphics
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(graphics_test)
+endif()
+
+if(TARGET Nightcap::Window)
+  add_executable(window_host_test
+    window/state_store_test.cc
+    window/window_test.cc)
+  target_link_libraries(window_host_test PRIVATE
+    Nightcap::Window
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(window_host_test)
 endif()
 
 if(TARGET Nightcap::WebViewLauncher)
