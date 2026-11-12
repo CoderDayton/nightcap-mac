@@ -4,14 +4,20 @@
 // nightcap-run: loads a Mach-O executable against Nightcap's Darwin layer and
 // calls its main. Imports nothing defines are stubbed: the first call aborts
 // naming the import, or with --continue logs once and returns 0.
+//
+// Before loading, it reads config.yaml into the environment, takes the
+// per-user instance lock and starts the session log. Programs the client
+// spawns run as --child and inherit all three from it.
 
 #include <signal.h>
 #include <ucontext.h>
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -33,12 +39,20 @@
 #include "nightcap/darwin/libobjc.h"
 #include "nightcap/darwin/libsystem.h"
 #include "nightcap/darwin/usr_libs.h"
+#include "nightcap/config/bootstrap.h"
+#include "nightcap/config/load.h"
 #include "nightcap/loader/linker.h"
+#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/paths.h"
+#include "nightcap/runtime/running_instance.h"
+#include "nightcap/runtime/session_log.h"
+#include "nightcap/runtime/single_instance_lock.h"
 
 namespace {
 
 constexpr std::string_view kUsage =
-    "usage: nightcap-run [--continue] [--headless] [--system-root DIR] <executable> [args...]\n";
+    "usage: nightcap-run [--continue] [--headless] [--child] [--system-root DIR] <executable> [args...]\n"
+    "  --child  run a program the client spawned, under the session that started it\n";
 
 using MainFn = int (*)(int, char**, char**, char**);
 
@@ -82,12 +96,70 @@ void install_crash_report() {
   for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE}) sigaction(sig, &action, nullptr);
 }
 
+struct Session {
+  nightcap::runtime::SingleInstanceLock lock;
+  nightcap::runtime::SessionLog log;
+};
+
+// Config, instance lock and session log, in that order, so a second launch
+// leaves no log behind. Returns nothing when the launch must stop.
+std::optional<Session> start_session(bool* headless) {
+  const nightcap::runtime::ProcessEnvironment environment;
+  const auto paths = nightcap::runtime::Paths::FromEnvironment(environment);
+  const nightcap::config::BootstrapResult bootstrapped =
+      nightcap::config::EnsureConfigFile(paths.config_file(), paths.config_file_0x());
+  if (!bootstrapped) {
+    std::fprintf(stderr, "nightcap-run: %s: %s\n", paths.config_file().c_str(), bootstrapped.error.c_str());
+    return std::nullopt;
+  }
+  const nightcap::config::LoadResult config = nightcap::config::Load(environment, paths.config_file());
+  if (!config) {
+    std::fprintf(stderr, "nightcap-run: %s: %s\n", paths.config_file().c_str(), config.error.c_str());
+    return std::nullopt;
+  }
+  std::string error;
+  if (!nightcap::config::ExportEnvironment(config.settings, &error)) {
+    std::fprintf(stderr, "nightcap-run: %s\n", error.c_str());
+    return std::nullopt;
+  }
+  *headless = *headless || config.settings.runtime.headless;
+
+  auto lock = nightcap::runtime::SingleInstanceLock::AcquireForCurrentUser();
+  if (lock.already_running()) {
+    std::fputs("nightcap-run: Nightcap is already running\n", stderr);
+    return std::nullopt;
+  }
+  if (!lock.acquired()) {
+    std::fprintf(stderr, "nightcap-run: %s\n", lock.error().c_str());
+    return std::nullopt;
+  }
+  setenv(nightcap::runtime::kInstanceLockVariable, lock.path().c_str(), 1);
+
+  auto log = nightcap::runtime::SessionLog::Start(environment, paths);
+  if (log) {
+    std::fputs(log.Header(environment, paths, *headless ? "headless" : "opengl").c_str(), stdout);
+    std::fflush(stdout);
+  } else if (log.attempted()) {
+    std::fprintf(stderr, "[nightcap] no session log: %s\n", log.error().c_str());
+  }
+  if (!bootstrapped.warning.empty()) std::fprintf(stderr, "[nightcap] config: %s\n", bootstrapped.warning.c_str());
+  if (bootstrapped.imported) {
+    std::fprintf(stderr, "[nightcap] config: copied %s to %s\n", paths.config_file_0x().c_str(),
+                 paths.config_file().c_str());
+  }
+  for (const nightcap::config::IgnoredKey& ignored : config.ignored) {
+    std::fprintf(stderr, "[nightcap] config: %s\n", ignored.reason.c_str());
+  }
+  return Session{std::move(lock), std::move(log)};
+}
+
 }  // namespace
 
 int main(int argc, char** argv, char** envp) {
   nightcap::loader::LoadOptions options;
   options.unresolved = nightcap::loader::UnresolvedPolicy::kStub;
   bool headless = false;
+  bool child = false;
   int first = 1;
   for (; first < argc && std::strncmp(argv[first], "--", 2) == 0; ++first) {
     const std::string_view arg = argv[first];
@@ -95,6 +167,8 @@ int main(int argc, char** argv, char** envp) {
       options.unbound_calls_return_zero = true;
     } else if (arg == "--headless") {
       headless = true;
+    } else if (arg == "--child") {
+      child = true;
     } else if (arg == "--system-root" && first + 1 < argc) {
       options.system_root = argv[++first];
     } else {
@@ -108,7 +182,20 @@ int main(int argc, char** argv, char** envp) {
   }
   const std::filesystem::path executable = argv[first];
 
-  std::vector<std::string> runner{std::filesystem::read_symlink("/proc/self/exe").string()};
+  std::optional<Session> session;
+  if (child) {
+    // A child shares its parent's lock and log, so it needs a live parent.
+    const char* lock = std::getenv(nightcap::runtime::kInstanceLockVariable);
+    if (lock == nullptr || !nightcap::runtime::FindRunningInstance(lock).running) {
+      std::fputs("nightcap-run: --child needs a running Nightcap to belong to\n", stderr);
+      return 1;
+    }
+  } else {
+    session = start_session(&headless);
+    if (!session) return 1;
+  }
+
+  std::vector<std::string> runner{std::filesystem::read_symlink("/proc/self/exe").string(), "--child"};
   if (options.unbound_calls_return_zero) runner.push_back("--continue");
   if (headless) runner.push_back("--headless");
   if (options.system_root) {
@@ -171,6 +258,8 @@ int main(int argc, char** argv, char** envp) {
   std::vector<char*> args(argv + first, argv + argc);
   args.push_back(nullptr);
   const int count = static_cast<int>(args.size()) - 1;
+  // start_session's setenv calls may have moved the block main was given.
+  envp = environ;
   const nightcap::Result<void> initialized = linker.run_initializers(count, args.data(), envp);
   if (!initialized) {
     std::fprintf(stderr, "nightcap-run: %s\n", initialized.error().message.c_str());

@@ -293,7 +293,9 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     OUTPUT "${fixture_dir}/hello")
   add_test(NAME nightcap_run_hello COMMAND nightcap-run "${fixture_dir}/hello")
   set_tests_properties(nightcap_run_hello PROPERTIES
-    PASS_REGULAR_EXPRESSION "hello from Mach-O, argc=1.*hello from Foundation, 42" WILL_FAIL FALSE)
+    PASS_REGULAR_EXPRESSION "\\[nightcap\\] version=.*hello from Mach-O, argc=1.*hello from Foundation, 42" WILL_FAIL FALSE
+    # Keeps the run off the user's real config and logs.
+    ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_hello;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/state")
   add_dependencies(darwin_test darwin_fixture_hello nightcap-run)
   if(NIGHTCAP_LIBCXX_FOUND)
     nightcap_macho_fixture(darwin_fixture_cxx_probe CXX
@@ -324,6 +326,27 @@ endif()
 gtest_discover_tests(macho_test)
 gtest_discover_tests(loader_test)
 gtest_discover_tests(darwin_test)
+
+add_executable(config_test
+  config/load_test.cc
+  config/editor_test.cc
+  config/store_test.cc)
+target_link_libraries(config_test PRIVATE
+  Nightcap::Config
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+gtest_discover_tests(config_test)
+
+add_executable(runtime_base_test
+  runtime/paths_test.cc
+  runtime/running_instance_test.cc
+  runtime/session_log_test.cc
+  runtime/single_instance_lock_test.cc)
+target_link_libraries(runtime_base_test PRIVATE
+  Nightcap::RuntimeSupport
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+gtest_discover_tests(runtime_base_test)
 
 if(TARGET Nightcap::WebViewLauncher)
   add_executable(runtime_test runtime/webview_helper_launcher_test.cc)

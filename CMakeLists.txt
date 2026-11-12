@@ -21,10 +21,12 @@ option(NIGHTCAP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(NightcapCompileOptions)
+include(NightcapBuildInfo)
 
 add_subdirectory(src/macho)
 add_subdirectory(src/loader)
 add_subdirectory(src/runtime)
+add_subdirectory(src/config)
 add_subdirectory(src/webview)
 add_subdirectory(src/darwin)
 add_subdirectory(tools/macho-inspect)

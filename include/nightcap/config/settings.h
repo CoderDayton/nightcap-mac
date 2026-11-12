@@ -1,0 +1,163 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef NIGHTCAP_CONFIG_SETTINGS_H_
+#define NIGHTCAP_CONFIG_SETTINGS_H_
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "nightcap/runtime/network_proxy.h"
+
+namespace nightcap::config {
+
+enum class Theme { kRoblox, kSystem, kLight, kDark };
+enum class Vsync { kAuto, kOn, kOff };
+enum class PresentMode { kAuto, kFifo, kMailbox, kImmediate };
+enum class GameMode { kAuto, kOn, kOff };
+enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, kBottomRight };
+enum class FleasionProxyMode { kEnvironment, kHosts };
+
+// graphics.frame_rate_limit: -1 leaves the cap to Roblox's own settings.
+struct FrameRateLimit {
+  enum class Mode { kUnmanaged, kDisplay, kFixed, kUnlimited };
+  Mode mode = Mode::kUnmanaged;
+  int fixed_fps = 0;
+
+  friend bool operator==(const FrameRateLimit&, const FrameRateLimit&) = default;
+};
+
+inline constexpr int kMaximumOverlayLocationOffset = 200;
+
+struct RuntimeSettings {
+  bool headless = false;
+};
+
+struct AuthSettings {
+  bool use_libsecret = false;
+};
+
+struct AppearanceSettings {
+  Theme theme = Theme::kRoblox;
+};
+
+struct GraphicsSettings {
+  FrameRateLimit frame_rate_limit;
+  Vsync vsync = Vsync::kAuto;
+  PresentMode present_mode = PresentMode::kAuto;
+};
+
+struct AssetSettings {
+  bool overlay = true;
+  bool texture_overrides = true;
+};
+
+struct PerformanceSettings {
+  std::int64_t memory_limit_mb = 0;
+  GameMode gamemode = GameMode::kAuto;
+  bool mangohud = false;
+};
+
+struct AudioSettings {
+  std::string output_device = "default";
+  std::string input_device = "default";
+
+  bool microphone_enabled() const { return input_device != "disabled"; }
+};
+
+struct InputSettings {
+  bool raw_mouse = false;
+  bool system_cursor = false;
+  bool hardware_cursor = false;
+};
+
+struct OverlaySettings {
+  bool location = false;
+  int location_offset = 12;
+  bool fps = false;
+  bool ping = false;
+  OverlayPosition position = OverlayPosition::kBottomLeft;
+};
+
+struct WindowSettings {
+  int width = 1280;
+  int height = 720;
+  std::string title = "Roblox";
+  bool high_dpi = false;
+};
+
+struct NetworkSettings {
+  bool use_system_proxy = false;
+  std::optional<std::string> proxy_host;
+  std::optional<std::string> proxy_port;
+  std::optional<std::string> proxy_scheme;
+  std::optional<std::string> proxy_username;
+  std::optional<std::string> proxy_password;
+  std::optional<std::filesystem::path> ca_bundle;
+};
+
+struct FleasionSettings {
+  bool enabled = false;
+  FleasionProxyMode proxy_mode = FleasionProxyMode::kEnvironment;
+  int proxy_port = 58443;
+  bool clear_cache_on_launch = false;
+  std::optional<std::filesystem::path> ca_certificate;
+};
+
+// Text and image fields expand {place_name}, {place_icon} and {creator_name};
+// a field that expands an empty placeholder, or renders empty, is left out.
+struct DiscordRpcSettings {
+  bool enabled = true;
+  bool show_place_name = true;
+  bool show_elapsed_time = true;
+  bool join_enabled = true;
+  bool public_servers_only = true;
+  std::string join_button_label = "Join Server";
+  std::string application_id;
+  struct {
+    std::string title = "Roblox";
+    std::string browsing = "Browsing experiences";
+    std::string joining = "Joining an experience";
+    std::string playing = "Playing {place_name}";
+    std::string state = "by {creator_name}";
+    std::string unknown_place = "Unknown experience";
+  } text;
+  // An https URL or a Discord application asset key; the small image shows
+  // only beside a large one.
+  struct {
+    std::string large = "{place_icon}";
+    std::string large_text = "{place_name}";
+    std::string small = "roblox_small";
+    std::string small_text = "Roblox";
+  } images;
+};
+
+struct Settings {
+  Settings();
+
+  RuntimeSettings runtime;
+  AuthSettings auth;
+  AppearanceSettings appearance;
+  GraphicsSettings graphics;
+  AssetSettings assets;
+  PerformanceSettings performance;
+  AudioSettings audio;
+  InputSettings input;
+  OverlaySettings overlay;
+  WindowSettings window;
+  NetworkSettings network;
+  FleasionSettings fleasion;
+  DiscordRpcSettings discord_rpc;
+};
+
+std::optional<runtime::NetworkProxyConfig> EffectiveProxy(const Settings& settings);
+
+std::optional<FrameRateLimit> ParseFrameRateLimit(std::string_view value);
+std::string FrameRateLimitName(const FrameRateLimit& limit);
+
+}  // namespace nightcap::config
+
+#endif  // NIGHTCAP_CONFIG_SETTINGS_H_
