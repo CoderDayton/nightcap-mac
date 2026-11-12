@@ -339,17 +339,32 @@ gtest_discover_tests(config_test)
 
 add_executable(runtime_base_test
   runtime/failure_dialog_test.cc
+  runtime/fleasion_test.cc
+  runtime/frame_rate_policy_test.cc
   runtime/memory_limit_test.cc
   runtime/owned_pthread_test.cc
   runtime/paths_test.cc
+  runtime/roblox_cache_test.cc
   runtime/running_instance_test.cc
   runtime/session_log_test.cc
+  runtime/settings_launcher_test.cc
   runtime/single_instance_lock_test.cc)
 target_link_libraries(runtime_base_test PRIVATE
   Nightcap::RuntimeSupport
   Nightcap::CompileOptions
   GTest::gtest_main)
 gtest_discover_tests(runtime_base_test)
+
+if(TARGET Nightcap::CustomFont)
+  find_package(nlohmann_json REQUIRED)
+  add_executable(custom_font_test runtime/custom_font_test.cc)
+  target_link_libraries(custom_font_test PRIVATE
+    Nightcap::CustomFont
+    nlohmann_json::nlohmann_json
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(custom_font_test)
+endif()
 
 if(TARGET Nightcap::UpdatePreflight)
   add_executable(native_update_helper_fixture runtime/native_update_helper_fixture.cc)
@@ -445,6 +460,28 @@ add_executable(run_test
 target_include_directories(run_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
 target_link_libraries(run_test PRIVATE Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(run_test)
+
+if(TARGET Nightcap::SkyPack)
+  pkg_check_modules(MINIZIP REQUIRED IMPORTED_TARGET minizip)
+  add_executable(sky_pack_test ui/sky_pack_test.cc)
+  target_link_libraries(sky_pack_test PRIVATE
+    Nightcap::SkyPack
+    PkgConfig::MINIZIP
+    ${CMAKE_DL_LIBS}
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(sky_pack_test)
+endif()
+
+if(TARGET Nightcap::SettingsModel AND TARGET Nightcap::Update)
+  add_executable(settings_model_test ui/settings_model_test.cc)
+  target_link_libraries(settings_model_test PRIVATE
+    Nightcap::SettingsModel
+    Nightcap::Update
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(settings_model_test)
+endif()
 
 if(TARGET Nightcap::Update)
   find_package(CURL REQUIRED)

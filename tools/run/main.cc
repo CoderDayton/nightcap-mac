@@ -12,6 +12,7 @@
 #include <signal.h>
 #include <ucontext.h>
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -46,6 +47,8 @@
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/running_instance.h"
 #include "nightcap/runtime/failure_dialog.h"
+#include "nightcap/runtime/roblox_cache.h"
+#include "nightcap/runtime/settings_launcher.h"
 #ifdef NIGHTCAP_HAS_UPDATER
 #include "nightcap/runtime/payload_update_preflight.h"
 #endif
@@ -56,7 +59,9 @@ namespace {
 
 constexpr std::string_view kUsage =
     "usage: nightcap-run [--continue] [--headless] [--child] [--system-root DIR] [<executable> [args...]]\n"
-    "  --child  run a program the client spawned, under the session that started it\n"
+    "       nightcap-run --settings\n"
+    "  --child     run a program the client spawned, under the session that started it\n"
+    "  --settings  open Nightcap Settings\n"
     "  With no executable, updates and runs the installed Roblox client.\n";
 
 using MainFn = int (*)(int, char**, char**, char**);
@@ -103,8 +108,27 @@ void install_crash_report() {
 
 struct Session {
   nightcap::runtime::SingleInstanceLock lock;
+  // Keeps Settings from clearing the client's cache under it.
+  nightcap::runtime::SingleInstanceLock data_lock;
   nightcap::runtime::SessionLog log;
 };
+
+// Replaces this process with the Settings window. Returns only on failure.
+int open_settings() {
+  const nightcap::runtime::ProcessEnvironment environment;
+  // The window finds and restarts a running Nightcap through these.
+  if (nightcap::runtime::CanRestartFromSettings(environment)) {
+    setenv(nightcap::runtime::kInstanceLockVariable, nightcap::runtime::CurrentUserInstanceLockPath().c_str(), 1);
+    setenv(nightcap::runtime::kRestartProgramVariable, nightcap::runtime::CurrentExecutableIdentityPath().c_str(),
+           1);
+  }
+  std::string error;
+  nightcap::runtime::ExecSettingsWindow(environment, &error);
+  std::fprintf(stderr, "nightcap-run: %s\n", error.c_str());
+  // Started from the app menu there is no terminal to read that on.
+  (void)nightcap::runtime::ShowFailureDialog(environment, error);
+  return 1;
+}
 
 // Config, instance lock and session log, in that order, so a second launch
 // leaves no log behind. Returns nothing when the launch must stop.
@@ -145,6 +169,22 @@ std::optional<Session> start_session(bool* headless) {
   }
   setenv(nightcap::runtime::kInstanceLockVariable, lock.path().c_str(), 1);
 
+  const std::filesystem::path data_lock_path = nightcap::runtime::RobloxDataLockPath(paths);
+  auto data_lock = nightcap::runtime::SingleInstanceLock::Acquire(data_lock_path);
+  if (data_lock.already_running()) {
+    std::fputs("[nightcap] waiting for the Roblox cache clear to finish\n", stderr);
+    data_lock = nightcap::runtime::AcquireRobloxDataLock(data_lock_path, std::chrono::seconds(30));
+  }
+  if (!data_lock.acquired()) {
+    std::fprintf(stderr, "nightcap-run: Roblox data is in use%s\n",
+                 data_lock.already_running() ? " by another Nightcap or a cache clear"
+                                             : (": " + data_lock.error()).c_str());
+    (void)nightcap::runtime::ShowFailureDialog(environment,
+                                               "Nightcap could not start because another Nightcap is using its "
+                                               "Roblox data, or its cache is being cleared.");
+    return std::nullopt;
+  }
+
   auto log = nightcap::runtime::SessionLog::Start(environment, paths);
   if (log) {
     std::fputs(log.Header(environment, paths, *headless ? "headless" : "opengl").c_str(), stdout);
@@ -160,7 +200,7 @@ std::optional<Session> start_session(bool* headless) {
   for (const nightcap::config::IgnoredKey& ignored : config.ignored) {
     std::fprintf(stderr, "[nightcap] config: %s\n", ignored.reason.c_str());
   }
-  return Session{std::move(lock), std::move(log)};
+  return Session{std::move(lock), std::move(data_lock), std::move(log)};
 }
 
 #ifdef NIGHTCAP_HAS_UPDATER
@@ -202,6 +242,8 @@ int main(int argc, char** argv, char** envp) {
       headless = true;
     } else if (arg == "--child") {
       child = true;
+    } else if (arg == "--settings") {
+      return open_settings();
     } else if (arg == "--system-root" && first + 1 < argc && argv[first + 1][0] != '\0') {
       options.system_root = argv[++first];
     } else {

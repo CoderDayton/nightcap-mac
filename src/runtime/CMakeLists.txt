@@ -6,6 +6,8 @@ add_library(nightcap_runtime_support STATIC
   build_info.cc
   environment.cc
   failure_dialog.cc
+  fleasion.cc
+  frame_rate_policy.cc
   helper_program.cc
   host_hardware.cc
   memory_limit.cc
@@ -13,8 +15,10 @@ add_library(nightcap_runtime_support STATIC
   owned_pthread.cc
   paths.cc
   process_diagnostics.cc
+  roblox_cache.cc
   running_instance.cc
   session_log.cc
+  settings_launcher.cc
   single_instance_lock.cc
   text_file.cc)
 add_library(Nightcap::RuntimeSupport ALIAS nightcap_runtime_support)
@@ -32,6 +36,12 @@ if(TARGET nlohmann_json::nlohmann_json)
   add_library(Nightcap::UpdatePreflight ALIAS nightcap_update_preflight)
   target_link_libraries(nightcap_update_preflight
     PUBLIC Nightcap::RuntimeSupport Threads::Threads
+    PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+
+  add_library(nightcap_custom_font STATIC custom_font.cc)
+  add_library(Nightcap::CustomFont ALIAS nightcap_custom_font)
+  target_include_directories(nightcap_custom_font PUBLIC "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(nightcap_custom_font
     PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 endif()
 
