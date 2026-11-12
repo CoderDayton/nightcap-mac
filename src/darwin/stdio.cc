@@ -13,9 +13,12 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
+#include <string>
 #include <cwchar>
 
 #include "errno.h"
+#include "file_overlay.h"
 #include "generated/abi.h"
 #include "registry.h"
 
@@ -55,6 +58,8 @@ DarwinFile* adopt(FILE* stream) {
 }
 
 DarwinFile* darwin_fopen(const char* path, const char* mode) {
+  std::string overlay;
+  if (mode != nullptr && mode[0] == 'r' && std::strchr(mode, '+') == nullptr) path = overlay_read_path(path, overlay);
   return adopt(host_call([&] { return ::fopen(path, mode); }));
 }
 

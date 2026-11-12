@@ -46,6 +46,7 @@ add_executable(darwin_test
   darwin/dl_test.cc
   darwin/event_test.cc
   darwin/file_test.cc
+  darwin/file_overlay_test.cc
   darwin/ipc_exception_test.cc
   darwin/ipc_notify_test.cc
   darwin/ipc_test.cc
@@ -348,7 +349,8 @@ gtest_discover_tests(darwin_test)
 add_executable(config_test
   config/load_test.cc
   config/editor_test.cc
-  config/store_test.cc)
+  config/store_test.cc
+  config/client_settings_test.cc)
 target_link_libraries(config_test PRIVATE
   Nightcap::Config
   Nightcap::CompileOptions
@@ -358,17 +360,22 @@ gtest_discover_tests(config_test)
 add_executable(runtime_base_test
   runtime/failure_dialog_test.cc
   runtime/fleasion_test.cc
+  runtime/fleasion_trust_test.cc
   runtime/frame_rate_policy_test.cc
+  runtime/game_mode_test.cc
   runtime/memory_limit_test.cc
   runtime/owned_pthread_test.cc
   runtime/paths_test.cc
   runtime/roblox_cache_test.cc
+  runtime/roblox_theme_test.cc
   runtime/running_instance_test.cc
   runtime/session_log_test.cc
   runtime/settings_launcher_test.cc
   runtime/single_instance_lock_test.cc)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 target_link_libraries(runtime_base_test PRIVATE
   Nightcap::RuntimeSupport
+  OpenSSL::Crypto
   Nightcap::CompileOptions
   GTest::gtest_main)
 gtest_discover_tests(runtime_base_test)

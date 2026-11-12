@@ -15,6 +15,7 @@
 #include "../capture.h"
 #include "../media_types.h"
 #include "fnd.h"
+#include "nightcap/darwin/coreaudio.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/libsystem.h"
 
@@ -166,8 +167,7 @@ std::vector<Id> present_devices() {
 bool is_video(Id type) { return type != nullptr && utf8_of(type) == "vide"; }
 
 std::int64_t authorization(Id, Sel, Id type) {
-  // Microphone capture is CoreAudio's and is not gated here.
-  return !is_video(type) || camera_allowed() ? kAuthorized : kDenied;
+  return (is_video(type) ? camera_allowed() : microphone_enabled()) ? kAuthorized : kDenied;
 }
 struct Answer {
   void* handler;

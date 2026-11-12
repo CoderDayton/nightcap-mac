@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,6 +42,7 @@
 #include "nightcap/darwin/libsystem.h"
 #include "nightcap/darwin/usr_libs.h"
 #include "nightcap/config/bootstrap.h"
+#include "nightcap/config/client_settings.h"
 #include "nightcap/config/load.h"
 #include "nightcap/loader/linker.h"
 #include "nightcap/runtime/environment.h"
@@ -48,6 +50,13 @@
 #include "nightcap/runtime/running_instance.h"
 #include "nightcap/runtime/failure_dialog.h"
 #include "nightcap/runtime/fleasion.h"
+#ifdef NIGHTCAP_HAS_SKY_PACK
+#include "nightcap/ui/sky_pack.h"
+#endif
+#include "nightcap/runtime/frame_rate_policy.h"
+#include "nightcap/runtime/roblox_theme.h"
+#include "nightcap/runtime/game_mode.h"
+#include "nightcap/runtime/memory_limit.h"
 #include "nightcap/runtime/roblox_cache.h"
 #include "nightcap/runtime/settings_launcher.h"
 #ifdef NIGHTCAP_HAS_UPDATER
@@ -112,7 +121,55 @@ struct Session {
   // Keeps Settings from clearing the client's cache under it.
   nightcap::runtime::SingleInstanceLock data_lock;
   nightcap::runtime::SessionLog log;
+  nightcap::config::Settings settings;
 };
+
+struct Performance {
+  std::optional<nightcap::runtime::GameModeSession> game_mode;
+  std::unique_ptr<nightcap::runtime::MemoryLimitWatchdog> memory_limit;
+};
+
+// GameMode, the memory cap and MangoHud, before the client or Vulkan start.
+// libgamemode keeps its D-Bus connection, so it is asked from the game's own process.
+bool start_performance(const nightcap::config::Settings& settings, Performance& running) {
+  const nightcap::config::PerformanceSettings& performance = settings.performance;
+  using Policy = nightcap::runtime::GameModePolicy;
+  const Policy policy = performance.gamemode == nightcap::config::GameMode::kOn    ? Policy::kOn
+                        : performance.gamemode == nightcap::config::GameMode::kOff ? Policy::kOff
+                                                                                    : Policy::kAuto;
+  running.game_mode.emplace(nightcap::runtime::GameModeSession::Start(policy));
+  using State = nightcap::runtime::GameModeSessionState;
+  switch (running.game_mode->state()) {
+    case State::kActive: std::fputs("[nightcap] GameMode: performance request active\n", stderr); break;
+    case State::kAlreadyActive: std::fputs("[nightcap] GameMode: already active for this process\n", stderr); break;
+    case State::kDeclinedCorePinning:
+      std::fputs("[nightcap] GameMode: released, since it pinned Nightcap to some of the CPUs. Set pin_cores=no in "
+                 "~/.config/gamemode.ini to keep it, or performance.gamemode: on to accept the pinning\n",
+                 stderr);
+      break;
+    case State::kUnavailable:
+    case State::kRequestFailed:
+      if (policy == Policy::kOn) {
+        std::fprintf(stderr, "[nightcap] GameMode: requested but unavailable: %s\n", running.game_mode->detail().c_str());
+      }
+      break;
+    default: break;
+  }
+  if (performance.memory_limit_mb > 0) {
+    running.memory_limit = std::make_unique<nightcap::runtime::MemoryLimitWatchdog>();
+    std::string error;
+    if (!running.memory_limit->Start(static_cast<std::uint64_t>(performance.memory_limit_mb) << 20, &error)) {
+      std::fprintf(stderr, "nightcap-run: memory limit: %s\n", error.c_str());
+      return false;
+    }
+    std::fprintf(stderr, "[nightcap] memory limit: RSS+swap watchdog at %lld MiB\n",
+                 static_cast<long long>(performance.memory_limit_mb));
+  }
+  // MangoHud's Vulkan layer is implicit, enabled by this variable; OpenGL needs
+  // its preload, which only a launch under `mangohud` gives.
+  if (performance.mangohud) setenv("MANGOHUD", "1", 0);
+  return true;
+}
 
 // Replaces this process with the Settings window. Returns only on failure.
 int open_settings() {
@@ -129,6 +186,10 @@ int open_settings() {
   // Started from the app menu there is no terminal to read that on.
   (void)nightcap::runtime::ShowFailureDialog(environment, error);
   return 1;
+}
+
+std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths) {
+  return paths.cache_root() / "fleasion/cacert.pem";
 }
 
 // Config, instance lock and session log, in that order, so a second launch
@@ -155,6 +216,22 @@ std::optional<Session> start_session(bool* headless) {
     std::fprintf(stderr, "nightcap-run: nothing is listening on Fleasion's proxy port %d; starting without Fleasion\n",
                  settings.fleasion.proxy_port);
     settings.fleasion.enabled = false;
+  }
+  // Fleasion intercepts TLS, so the client must trust its CA or every request fails.
+  if (settings.fleasion.enabled) {
+    std::filesystem::path base = settings.network.ca_bundle.value_or(std::filesystem::path{});
+    for (const char* system : {"/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt"}) {
+      std::error_code missing;
+      if (base.empty() && std::filesystem::is_regular_file(system, missing)) base = system;
+    }
+    const nightcap::runtime::FleasionTrust trust = nightcap::runtime::PrepareFleasionTrust(
+        settings.fleasion.ca_certificate.value_or(
+            nightcap::runtime::DefaultFleasionCertificate(environment, paths.home())),
+        base, fleasion_bundle(paths));
+    if (!trust) {
+      std::fprintf(stderr, "nightcap-run: %s; starting without Fleasion\n", trust.error.c_str());
+      settings.fleasion.enabled = false;
+    }
   }
   std::string error;
   if (!nightcap::config::ExportEnvironment(settings, &error)) {
@@ -211,7 +288,60 @@ std::optional<Session> start_session(bool* headless) {
   for (const nightcap::config::IgnoredKey& ignored : config.ignored) {
     std::fprintf(stderr, "[nightcap] config: %s\n", ignored.reason.c_str());
   }
-  return Session{std::move(lock), std::move(data_lock), std::move(log)};
+  return Session{std::move(lock), std::move(data_lock), std::move(log), std::move(settings)};
+}
+
+// The client reads its FFlags and assets from its bundle; Nightcap's are laid
+// over them there, so the installed client stays as the updater left it.
+bool prepare_client_files(const nightcap::config::Settings& settings, const std::filesystem::path& bundle) {
+  const nightcap::runtime::ProcessEnvironment environment;
+  const auto paths = nightcap::runtime::Paths::FromEnvironment(environment);
+  const std::filesystem::path fflags = paths.config_root() / "fflags.json";
+  const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(settings, fflags);
+  std::string error = built.error;
+  std::string json = built.json;
+  const nightcap::config::Theme theme = settings.appearance.theme;
+  if (built && (theme == nightcap::config::Theme::kLight || theme == nightcap::config::Theme::kDark)) {
+    std::string themed;
+    if (nightcap::runtime::MergeThemeClientSettingsOverride(
+            theme == nightcap::config::Theme::kLight ? "light" : "dark",
+            nightcap::runtime::RobloxDataRoot(paths) / "LocalStorage/appStorage.json",
+            bundle / "Contents/Resources/content/guac/defaultConfigs/GuacDefaultPolicy-GlobalDist.json", json,
+            &themed, &error)) {
+      json = std::move(themed);
+    } else {
+      std::fprintf(stderr, "[nightcap] theme: %s\n", error.c_str());
+      error.clear();
+    }
+  }
+  const std::filesystem::path file = paths.state_root() / "ClientAppSettings.json";
+  if (built && !nightcap::config::WriteClientSettingsFile(file, json, &error)) error = "FFlags: " + error;
+  if (!error.empty()) {
+    std::fprintf(stderr, "nightcap-run: %s\n", error.c_str());
+    (void)nightcap::runtime::ShowFailureDialog(environment, "Nightcap could not apply your FFlags.\n\n" + error);
+    return false;
+  }
+  nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);
+  if (settings.fleasion.enabled) {
+    nightcap::darwin::overlay_file(bundle / "Contents/Resources/ssl/cacert.pem", fleasion_bundle(paths));
+    if (settings.fleasion.clear_cache_on_launch) {
+      const auto cleared = nightcap::runtime::ClearRobloxCache(nightcap::runtime::RobloxDataRoot(paths));
+      if (!cleared) std::fprintf(stderr, "[nightcap] Fleasion cache clear: %s\n", cleared.error.c_str());
+    }
+  }
+  if (built.from_file > 0) std::fprintf(stderr, "[nightcap] %zu FFlags from %s\n", built.from_file, fflags.c_str());
+
+  const auto policy = nightcap::runtime::ParseFrameRatePolicy(
+      nightcap::config::FrameRateLimitName(settings.graphics.frame_rate_limit));
+  if (const std::optional<int> cap = nightcap::runtime::RobloxSettingsFramerateCap(policy)) {
+    if (!nightcap::runtime::WriteRobloxFramerateCap(nightcap::runtime::RobloxDataRoot(paths), *cap, &error)) {
+      std::fprintf(stderr, "[nightcap] frame-rate cap: %s\n", error.c_str());
+    }
+  }
+  if (settings.assets.overlay) {
+    nightcap::darwin::overlay_directory(bundle / "Contents/Resources", paths.asset_overlay_dir());
+  }
+  return true;
 }
 
 #ifdef NIGHTCAP_HAS_UPDATER
@@ -276,6 +406,7 @@ int main(int argc, char** argv, char** envp) {
   std::filesystem::path executable = installed ? std::filesystem::path{} : argv[first];
 
   std::optional<Session> session;
+  Performance performance;
   if (child) {
     // A child shares its parent's lock and log, so it needs a live parent.
     const char* lock = std::getenv(nightcap::runtime::kInstanceLockVariable);
@@ -285,7 +416,7 @@ int main(int argc, char** argv, char** envp) {
     }
   } else {
     session = start_session(&headless);
-    if (!session) return 1;
+    if (!session || !start_performance(session->settings, performance)) return 1;
   }
 #ifdef NIGHTCAP_HAS_UPDATER
   nightcap::runtime::BackgroundPayloadUpdate background_update;
@@ -314,7 +445,9 @@ int main(int argc, char** argv, char** envp) {
 
   options.unbound_data = [](std::string_view symbol) { return nightcap::darwin::missing_class_address(symbol); };
   nightcap::darwin::attach_thread();
-  nightcap::darwin::start_audio();
+  nightcap::darwin::AudioDevices audio;
+  if (session) audio = {session->settings.audio.output_device, session->settings.audio.input_device};
+  nightcap::darwin::start_audio(audio);
   nightcap::loader::Linker linker(options);
   linker.add_host_library(nightcap::darwin::make_libsystem());
   linker.add_host_library(nightcap::darwin::make_libobjc());
@@ -370,6 +503,15 @@ int main(int argc, char** argv, char** envp) {
   install_crash_report();
   const std::filesystem::path bundle = std::filesystem::canonical(executable).parent_path().parent_path().parent_path();
   if (bundle.extension() == ".app") nightcap::darwin::set_main_bundle_path(bundle.string());
+  if (session && !prepare_client_files(session->settings, bundle)) return 1;
+#ifdef NIGHTCAP_HAS_SKY_PACK
+  if (session && session->settings.assets.overlay) {
+    const nightcap::runtime::ProcessEnvironment environment;
+    if (nightcap::ui::HasCustomSky(nightcap::runtime::Paths::FromEnvironment(environment).asset_overlay_dir())) {
+      nightcap::run::install_sky_hook(linker.images().front().header_address);
+    }
+  }
+#endif
 
   std::string executable_arg = executable.string();
   std::vector<char*> args(argv + first, argv + argc);

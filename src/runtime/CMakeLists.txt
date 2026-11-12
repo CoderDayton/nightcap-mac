@@ -8,6 +8,7 @@ add_library(nightcap_runtime_support STATIC
   failure_dialog.cc
   fleasion.cc
   frame_rate_policy.cc
+  game_mode.cc
   helper_program.cc
   host_hardware.cc
   memory_limit.cc
@@ -16,6 +17,7 @@ add_library(nightcap_runtime_support STATIC
   paths.cc
   process_diagnostics.cc
   roblox_cache.cc
+  roblox_theme.cc
   running_instance.cc
   session_log.cc
   settings_launcher.cc
@@ -23,7 +25,9 @@ add_library(nightcap_runtime_support STATIC
   text_file.cc)
 add_library(Nightcap::RuntimeSupport ALIAS nightcap_runtime_support)
 target_include_directories(nightcap_runtime_support PUBLIC "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(nightcap_runtime_support PRIVATE Nightcap::CompileOptions)
+# OpenSSL reads Fleasion's CA into its trust bundle.
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+target_link_libraries(nightcap_runtime_support PRIVATE OpenSSL::Crypto Nightcap::CompileOptions)
 set_property(SOURCE build_info.cc APPEND PROPERTY COMPILE_DEFINITIONS ${NIGHTCAP_BUILD_INFO_DEFINITIONS})
 target_include_directories(nightcap_runtime_support PRIVATE "${NIGHTCAP_BUILD_INFO_DIR}")
 add_dependencies(nightcap_runtime_support nightcap_build_info)

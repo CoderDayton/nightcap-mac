@@ -92,6 +92,7 @@ struct Device {
 
 std::mutex g_mutex;
 bool g_started = false;
+std::atomic<bool> g_input_enabled{true};
 std::vector<Device> g_devices;
 std::map<std::string, std::uint32_t> g_ids;  // uid -> device ID, kept for the process so a returning device keeps its ID
 std::uint32_t g_next_id = kFirstDeviceId;
@@ -144,6 +145,7 @@ void add_devices(const List& listed, bool output, std::vector<Device>& out) {
 std::vector<Device> scan_locked() {
   std::vector<Device> devices;
   for (const bool output : {true, false}) {
+    if (!output && !g_input_enabled) continue;
     Device fallback;
     fallback.output = output;
     fallback.id = output ? kDefaultOutputId : kDefaultInputId;
@@ -154,7 +156,7 @@ std::vector<Device> scan_locked() {
   std::vector<audio::SdlPlaybackDevice> playback;
   if (audio::ListSdlPlaybackDevices(&playback).ok()) add_devices(playback, true, devices);
   std::vector<audio::SdlRecordingDevice> recording;
-  if (audio::ListSdlRecordingDevices(&recording).ok()) add_devices(recording, false, devices);
+  if (g_input_enabled && audio::ListSdlRecordingDevices(&recording).ok()) add_devices(recording, false, devices);
   // Settings the client made survive a rescan.
   for (Device& device : devices) {
     if (const Device* old = find_locked(device.id)) {
@@ -768,12 +770,38 @@ std::int32_t hardware_unload() { return kNoError; }
 
 }  // namespace
 
-void start_audio() {
+bool microphone_enabled() { return g_input_enabled; }
+
+void start_audio(const AudioDevices& chosen) {
+  g_input_enabled = chosen.input != "disabled";
 #ifdef NIGHTCAP_HAVE_SDL3
   const Status status = audio::InitializeSdlAudioSubsystem();
   if (!status.ok()) {
     std::fprintf(stderr, "[nightcap] CoreAudio: no audio: %s\n", status.message().c_str());
     return;
+  }
+  std::string resolved;
+  std::vector<audio::SdlPlaybackDevice> playback;
+  Status configured = audio::ConfigureSdlPlaybackDevice(chosen.output, &playback, &resolved);
+  for (const auto& device : playback) std::fprintf(stderr, "[nightcap] audio output: %s\n", device.name.c_str());
+  if (!configured.ok()) {
+    std::fprintf(stderr, "[nightcap] audio output %s: %s\n", chosen.output.c_str(), configured.message().c_str());
+  } else if (chosen.output != "default") {
+    std::fprintf(stderr, "[nightcap] audio output: playing to %s\n", resolved.c_str());
+  }
+  if (g_input_enabled) {
+    std::vector<audio::SdlRecordingDevice> recording;
+    configured = audio::ConfigureSdlRecordingDevice(chosen.input, &recording, &resolved);
+    for (const auto& device : recording) {
+      std::fprintf(stderr, "[nightcap] audio input: %s (id:%u)\n", device.name.c_str(), device.id);
+    }
+    if (!configured.ok()) {
+      std::fprintf(stderr, "[nightcap] audio input %s: %s\n", chosen.input.c_str(), configured.message().c_str());
+    } else if (chosen.input != "default") {
+      std::fprintf(stderr, "[nightcap] audio input: recording from %s\n", resolved.c_str());
+    }
+  } else {
+    std::fputs("[nightcap] audio input: disabled\n", stderr);
   }
   std::lock_guard lock(g_mutex);
   g_devices = scan_locked();

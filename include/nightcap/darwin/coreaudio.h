@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <string>
 #include <string_view>
 
 #include "nightcap/loader/host_library.h"
@@ -17,9 +18,16 @@ inline constexpr std::string_view kAudioToolboxInstallName =
 loader::HostLibrary make_coreaudio();
 loader::HostLibrary make_audiotoolbox();
 
-// Starts SDL audio and lists the devices. SDL needs this on the main thread;
-// without it, or without SDL, the HAL has no devices.
-void start_audio();
+struct AudioDevices {
+  std::string output = "default";
+  std::string input = "default";
+};
+
+// The client's system default devices play to, or record from, `devices`.
+// SDL needs this on the main thread; without it the HAL has no devices.
+void start_audio(const AudioDevices& devices = {});
+
+bool microphone_enabled();
 
 void audio_devices_changed();
 

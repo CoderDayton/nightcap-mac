@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,6 +35,13 @@ void set_loaded_images(std::span<const loader::ImageInfo> images);
 // Lets dlopen, dlsym and dladdr search what the linker loaded. The Linker
 // must outlive Mach-O code; pass nullptr to detach.
 void set_linker(const loader::Linker* linker);
+
+// Reads of files under `guest_dir` come from the same place under `host_dir`
+// where it has the file: how the asset overlay sits over the client's own.
+// Writes, listings and other paths are left alone. Set before Mach-O code runs.
+void overlay_directory(const std::filesystem::path& guest_dir, const std::filesystem::path& host_dir);
+// Reads of `guest_file` come from `host_file`, whether the first exists or not.
+void overlay_file(const std::filesystem::path& guest_file, const std::filesystem::path& host_file);
 
 // Host command that runs Mach-O children, such as nightcap-run and its flags.
 // Unset, spawning a Mach-O file fails with ENOEXEC.

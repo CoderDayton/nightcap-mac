@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "../file_overlay.h"
 #include "fnd_string.h"
 
 namespace nightcap::darwin::fnd {
@@ -30,7 +31,8 @@ void data_dealloc(Id self, Sel) {
 }
 
 bool read_file(Id path, Bytes& out) {
-  std::FILE* file = std::fopen(utf8_pointer(path), "rb");
+  std::string overlay;
+  std::FILE* file = std::fopen(overlay_read_path(utf8_pointer(path), overlay), "rb");
   if (file == nullptr) return false;
   std::uint8_t chunk[65536];
   std::size_t n;

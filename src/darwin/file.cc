@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "errno.h"
+#include "file_overlay.h"
 #include "generated/abi.h"
 #include "open_flags.h"
 #include "generated/translate.h"
@@ -54,6 +55,8 @@ int darwin_open_flags(int host) { return (host & O_ACCMODE) | generated::open_to
 
 // O_SHLOCK and O_EXLOCK take a flock(2) lock as part of the open.
 int darwin_open(const char* path, int flags, unsigned mode) {
+  std::string overlay;
+  if ((flags & O_ACCMODE) == O_RDONLY && (flags & abi::DARWIN_O_CREAT) == 0) path = overlay_read_path(path, overlay);
   const int fd = host_call([&] { return ::open(path, host_open_flags(flags), mode); });
   if (fd < 0 || (flags & (abi::DARWIN_O_SHLOCK | abi::DARWIN_O_EXLOCK)) == 0) return fd;
   int operation = flags & abi::DARWIN_O_EXLOCK ? LOCK_EX : LOCK_SH;
@@ -178,8 +181,14 @@ int stat_impl(int dirfd, const char* path, int flags, abi::stat* out) {
   return 0;
 }
 
-int darwin_stat(const char* path, abi::stat* out) { return stat_impl(AT_FDCWD, path, 0, out); }
-int darwin_lstat(const char* path, abi::stat* out) { return stat_impl(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, out); }
+int darwin_stat(const char* path, abi::stat* out) {
+  std::string overlay;
+  return stat_impl(AT_FDCWD, overlay_read_path(path, overlay), 0, out);
+}
+int darwin_lstat(const char* path, abi::stat* out) {
+  std::string overlay;
+  return stat_impl(AT_FDCWD, overlay_read_path(path, overlay), AT_SYMLINK_NOFOLLOW, out);
+}
 int darwin_fstat(int fd, abi::stat* out) { return stat_impl(fd, "", AT_EMPTY_PATH, out); }
 
 const char* filesystem_name(long magic) {

@@ -12,7 +12,7 @@ endif()
 # What Settings shows and how each row maps to config.yaml; no GTK.
 find_package(nlohmann_json QUIET)
 if(TARGET nlohmann_json::nlohmann_json)
-  add_library(nightcap_settings_model STATIC settings_model.cc fflag_presets.cc "${PROJECT_SOURCE_DIR}/src/config/fflags_file.cc")
+  add_library(nightcap_settings_model STATIC settings_model.cc fflag_presets.cc)
   add_library(Nightcap::SettingsModel ALIAS nightcap_settings_model)
   target_include_directories(nightcap_settings_model PUBLIC "${PROJECT_SOURCE_DIR}/include")
   target_link_libraries(nightcap_settings_model

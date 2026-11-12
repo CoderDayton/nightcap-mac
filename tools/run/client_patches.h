@@ -21,4 +21,12 @@ std::optional<std::size_t> find_unique(std::span<const unsigned char> code, std:
 // `executable` is the main executable's file name, `header_address` its mapped Mach-O header.
 void apply_client_patches(std::string_view executable, std::uintptr_t header_address);
 
+// The wrapper every "Sky.Skybox.." name in `strings` is passed to, found from
+// at least six of those loads in `text`. Null when they call more than one.
+unsigned char* locate_sky_load(std::span<unsigned char> text, std::span<unsigned char> strings);
+
+// Every sky, a game's included, draws rbxasset://textures/sky/sky512_<face>.tex,
+// which the asset overlay holds. Before any client code runs.
+void install_sky_hook(std::uintptr_t header_address);
+
 }  // namespace nightcap::run

@@ -5,12 +5,82 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstring>
+#include <string>
 #include <vector>
 
 namespace nightcap::run {
 namespace {
 
 const std::int16_t kPattern[] = {0x55, 0x48, kAnyByte, kAnyByte, 0xc3};
+
+// The 0.747 sky-face wrapper, its slot offset 0x260 and call 0.
+const std::vector<unsigned char> kSkyWrapper = {
+    0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb, 0x89, 0xc8, 0x48, 0xc1, 0xe0, 0x04, 0x48, 0x8d, 0x0c,
+    0x06, 0x48, 0x81, 0xc1, 0x60, 0x02, 0x00, 0x00, 0x0f, 0xb6, 0x45, 0x18, 0x50, 0xff, 0x75, 0x10, 0xe8, 0x00,
+    0x00, 0x00, 0x00, 0x48, 0x83, 0xc4, 0x10, 0x48, 0x89, 0xd8, 0x48, 0x83, 0xc4, 0x08, 0x5b, 0x5d, 0xc3};
+
+// An image of `callers` sky loads, each a lea of a face name, a call to the
+// string's constructor and a call to the wrapper at `wrapper` (or a second
+// copy for the last caller when `split`), then the six names.
+struct SkyImage {
+  std::vector<unsigned char> bytes;
+  std::size_t text_size = 0, wrapper = 0;
+
+  SkyImage(std::size_t callers, bool split) {
+    const char* faces[] = {"Bk", "Dn", "Ft", "Lf", "Rt", "Up"};
+    constexpr std::size_t kSite = 0x30, kSecondCall = 0x28;
+    wrapper = callers * kSite + 0x10;
+    text_size = wrapper + 2 * kSkyWrapper.size();
+    bytes.assign(text_size, 0x90);
+    std::copy(kSkyWrapper.begin(), kSkyWrapper.end(), bytes.begin() + static_cast<std::ptrdiff_t>(wrapper));
+    std::copy(kSkyWrapper.begin(), kSkyWrapper.end(),
+              bytes.begin() + static_cast<std::ptrdiff_t>(wrapper + kSkyWrapper.size()));
+    std::vector<std::size_t> names;
+    for (const char* face : faces) {
+      names.push_back(bytes.size());
+      const std::string name = std::string("Sky.Skybox") + face;
+      bytes.insert(bytes.end(), name.begin(), name.end());
+      bytes.push_back(0);
+    }
+    for (std::size_t i = 0; i < callers; ++i) {
+      const std::size_t site = i * kSite;
+      Put(site, {0x48, 0x8d, 0x35}, names[i % names.size()] - (site + 7));
+      Put(site + 0x10, {0xe8}, 0x1000);
+      const std::size_t target = split && i + 1 == callers ? wrapper + kSkyWrapper.size() : wrapper;
+      Put(site + kSecondCall, {0xe8}, target - (site + kSecondCall + 5));
+    }
+  }
+  void Put(std::size_t at, std::vector<unsigned char> opcode, std::size_t displacement) {
+    const auto value = static_cast<std::uint32_t>(displacement);
+    for (unsigned char byte : opcode) bytes[at++] = byte;
+    std::memcpy(&bytes[at], &value, sizeof value);
+  }
+  std::span<unsigned char> text() { return {bytes.data(), text_size}; }
+  std::span<unsigned char> strings() { return {bytes.data() + text_size, bytes.size() - text_size}; }
+};
+
+TEST(LocateSkyLoad, FindsTheWrapperTheFaceLoadsCall) {
+  SkyImage image(12, false);
+  EXPECT_EQ(locate_sky_load(image.text(), image.strings()), image.bytes.data() + image.wrapper);
+}
+
+TEST(LocateSkyLoad, RefusesLoadsThatCallTwoFunctions) {
+  SkyImage image(12, true);
+  EXPECT_EQ(locate_sky_load(image.text(), image.strings()), nullptr);
+}
+
+TEST(LocateSkyLoad, RefusesTooFewLoads) {
+  SkyImage image(5, false);
+  EXPECT_EQ(locate_sky_load(image.text(), image.strings()), nullptr);
+}
+
+TEST(LocateSkyLoad, RefusesAWrapperThatChanged) {
+  SkyImage image(12, false);
+  image.bytes[image.wrapper + 9] = 0x90;
+  EXPECT_EQ(locate_sky_load(image.text(), image.strings()), nullptr);
+}
 
 TEST(FindUnique, MatchesThroughBytesThatDiffer) {
   const std::vector<unsigned char> code = {0x90, 0x55, 0x48, 0x12, 0x34, 0xc3, 0x90};

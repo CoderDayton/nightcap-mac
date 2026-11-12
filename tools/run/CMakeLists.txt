@@ -15,3 +15,7 @@ if(TARGET Nightcap::UpdatePreflight AND TARGET Nightcap::Update)
     NIGHTCAP_HAS_UPDATER
     NIGHTCAP_DEFAULT_SYSTEM_ROOT="${CMAKE_BINARY_DIR}/darwin-root")
 endif()
+if(TARGET Nightcap::SkyPack)
+  target_link_libraries(nightcap-run PRIVATE Nightcap::SkyPack)
+  target_compile_definitions(nightcap-run PRIVATE NIGHTCAP_HAS_SKY_PACK)
+endif()

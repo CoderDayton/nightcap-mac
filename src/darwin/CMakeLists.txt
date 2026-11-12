@@ -12,6 +12,7 @@ add_library(nightcap_darwin STATIC
   errno.h
   event.cc
   file.cc
+  file_overlay.cc
   futex.h
   generated/abi.h
   generated/forward.h
