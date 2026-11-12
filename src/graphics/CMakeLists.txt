@@ -1,6 +1,16 @@
 # Copyright 2026 CoderDayton
 # SPDX-License-Identifier: Apache-2.0
 
+find_package(PNG QUIET)
+if(TARGET PNG::PNG)
+  add_library(nightcap_texture_override STATIC texture_override.cc)
+  add_library(Nightcap::TextureOverride ALIAS nightcap_texture_override)
+  target_include_directories(nightcap_texture_override PUBLIC "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(nightcap_texture_override PRIVATE PNG::PNG Nightcap::CompileOptions)
+else()
+  message(STATUS "Nightcap: texture overrides need libpng; not built")
+endif()
+
 # Present-mode policy from Nightcap 0.x. It names Vulkan present modes, so it
 # needs the Vulkan headers.
 find_package(Vulkan QUIET)

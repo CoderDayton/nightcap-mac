@@ -485,6 +485,15 @@ if(TARGET Nightcap::Graphics)
   gtest_discover_tests(graphics_test)
 endif()
 
+if(TARGET Nightcap::TextureOverride)
+  add_executable(texture_override_test graphics/texture_override_test.cc)
+  target_link_libraries(texture_override_test PRIVATE
+    Nightcap::TextureOverride
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(texture_override_test)
+endif()
+
 if(TARGET Nightcap::Vulkan)
   add_executable(vulkan_test graphics/vulkan_test.cc)
   target_link_libraries(vulkan_test PRIVATE

@@ -112,6 +112,10 @@ if(TARGET Nightcap::Metal)
   # Client code calls into these too; see _unwind_through below.
   set_source_files_properties(metal_command.cc metal_encoder.cc metal_layer.cc metal_pipeline.cc metal_shader.cc
     PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fasynchronous-unwind-tables")
+  if(TARGET Nightcap::TextureOverride)
+    target_link_libraries(nightcap_darwin PRIVATE Nightcap::TextureOverride)
+    target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_TEXTURE_OVERRIDES=1)
+  endif()
 endif()
 
 # NSURLSession and NSURLConnection use libcurl; without it requests fail.

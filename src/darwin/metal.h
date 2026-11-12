@@ -4,6 +4,7 @@
 #ifndef NIGHTCAP_DARWIN_METAL_H_
 #define NIGHTCAP_DARWIN_METAL_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -88,6 +89,11 @@ std::shared_ptr<metal::Texture> texture_of(fnd::Id texture);
 std::shared_ptr<metal::Buffer> buffer_of(fnd::Id buffer);
 // An MTLTexture the caller owns.
 fnd::Id new_texture(fnd::Id device, std::shared_ptr<metal::Texture> texture);
+
+enum class OverrideUpload { kAsIs, kStaged, kDropped };
+OverrideUpload override_upload(fnd::Id texture, std::uint64_t level, Triple origin, Triple size, const void* bytes,
+                               std::size_t available, std::uint64_t bytes_per_row,
+                               std::shared_ptr<metal::Buffer>* staged, metal::TextureRegion* target);
 
 // MTLOrigin and MTLSize as a copy region. Values no texture could have
 // stay out of range, so the copy is refused, not wrapped.

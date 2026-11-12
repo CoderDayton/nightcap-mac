@@ -13,16 +13,23 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
 #include <mutex>
+#include <optional>
 #include <string_view>
+#include <vector>
 
 #include "appkit/ak.h"
 #include "nightcap/darwin/forcefeedback.h"
+#include "nightcap/darwin/texture_overrides.h"
 #include "registry.h"
 
 #if NIGHTCAP_HAVE_METAL
 #include "nightcap/metal/command.h"
 #include "nightcap/metal/resources.h"
+#endif
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+#include "nightcap/graphics/texture_override.h"
 #endif
 
 namespace nightcap::darwin {
@@ -65,7 +72,53 @@ struct BufferState {
 struct TextureState {
   Retained device;
   std::shared_ptr<Texture> texture;
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+  std::optional<TextureDescriptor> reported;
+  std::shared_ptr<graphics::TextureOverrides> overrides;
+  std::unique_ptr<graphics::OverrideTexture> override;
+#endif
 };
+
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+std::atomic<std::shared_ptr<graphics::TextureOverrides>> g_texture_overrides;
+
+std::optional<graphics::TexelLayout> override_layout(std::uint64_t pixel_format) {
+  switch (pixel_format) {
+    case 70:
+    case 71:
+      return graphics::TexelLayout::kRgba8;
+    case 80:
+    case 81:
+      return graphics::TexelLayout::kBgra8;
+    case 130:
+    case 131:
+      return graphics::TexelLayout::kBc1;
+    case 132:
+    case 133:
+      return graphics::TexelLayout::kBc2;
+    case 134:
+    case 135:
+      return graphics::TexelLayout::kBc3;
+    default:
+      return std::nullopt;
+  }
+}
+
+std::unique_ptr<graphics::OverrideTexture> override_for(const graphics::TextureOverrides& overrides,
+                                                        const TextureDescriptor& asked) {
+  const std::optional<graphics::TexelLayout> layout = override_layout(asked.pixel_format);
+  constexpr std::uint64_t kWritten = metal::kTextureUsageShaderWrite | metal::kTextureUsageRenderTarget;
+  if (!layout || asked.type != TextureType::k2D || asked.depth != 1 || asked.array_length != 1 ||
+      asked.sample_count != 1 || (asked.usage & kWritten) != 0 || !overrides.MayReplace(asked.width, asked.height)) {
+    return nullptr;
+  }
+  auto out = std::make_unique<graphics::OverrideTexture>();
+  out->layout = *layout;
+  out->width = asked.width;
+  out->height = asked.height;
+  return out;
+}
+#endif
 
 const Device& dev(Id self) { return *state<DeviceState>(self)->device; }
 
@@ -107,12 +160,27 @@ TextureDescriptor read_descriptor(Id descriptor) {
 
 Id device_new_texture(Id self, Sel, Id descriptor) {
   if (descriptor == nullptr) return nullptr;
-  auto texture = Texture::Create(state<DeviceState>(self)->device, read_descriptor(descriptor));
+  const TextureDescriptor asked = read_descriptor(descriptor);
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+  std::shared_ptr<graphics::TextureOverrides> overrides = g_texture_overrides.load(std::memory_order_acquire);
+  std::unique_ptr<graphics::OverrideTexture> override =
+      overrides != nullptr && overrides->enabled() ? override_for(*overrides, asked) : nullptr;
+#endif
+  auto texture = Texture::Create(state<DeviceState>(self)->device, asked);
   if (!texture) {
     std::fprintf(stderr, "  [metal] newTextureWithDescriptor: %s\n", texture.error().message.c_str());
     return nullptr;
   }
-  return new_texture(self, std::move(*texture));
+  Id out = new_texture(self, std::move(*texture));
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+  if (override != nullptr) {
+    TextureState& held = *state<TextureState>(out);
+    held.reported = asked;
+    held.overrides = std::move(overrides);
+    held.override = std::move(override);
+  }
+#endif
+  return out;
 }
 
 // MTLResourceOptions keeps the storage mode in bits 4 to 7.
@@ -150,7 +218,13 @@ std::uint64_t buffer_storage(Id self, Sel) {
 // contents() is the buffer's own memory, so there is nothing to copy.
 void buffer_did_modify(Id, Sel, NSRange) {}
 
-const TextureDescriptor& desc(Id self) { return state<TextureState>(self)->texture->descriptor(); }
+const TextureDescriptor& desc(Id self) {
+  const TextureState& held = *state<TextureState>(self);
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+  if (held.reported) return *held.reported;
+#endif
+  return held.texture->descriptor();
+}
 std::uint64_t texture_width(Id self, Sel) { return desc(self).width; }
 std::uint64_t texture_height(Id self, Sel) { return desc(self).height; }
 std::uint64_t texture_depth(Id self, Sel) { return desc(self).depth; }
@@ -167,6 +241,22 @@ void texture_replace(Id self, Sel, Region region, std::uint64_t level, std::uint
                      std::uint64_t bytes_per_row, std::uint64_t bytes_per_image) {
   const TextureState& held = *state<TextureState>(self);
   if (bytes == nullptr) return;
+  std::shared_ptr<Buffer> staged;
+  metal::TextureRegion staged_region;
+  switch (override_upload(self, level, region.origin, region.size, bytes, SIZE_MAX, bytes_per_row, &staged,
+                          &staged_region)) {
+    case OverrideUpload::kStaged: {
+      const Result<void> done = run_now(held.device.object, [&](metal::CommandBuffer& commands) {
+        return commands.CopyBufferToTexture(staged, 0, 0, held.texture, staged_region);
+      });
+      if (!done) std::fprintf(stderr, "  [metal] replaceRegion: %s\n", done.error().message.c_str());
+      return;
+    }
+    case OverrideUpload::kDropped:
+      return;
+    case OverrideUpload::kAsIs:
+      break;
+  }
   const metal::PixelFormat& format = held.texture->format();
   const metal::TextureRegion target = region_of(slice, level, region.origin, region.size);
   const std::uint64_t tight = metal::LevelBytes(format, target.size.width, 1);
@@ -367,8 +457,89 @@ std::shared_ptr<Buffer> buffer_of(Id buffer) {
   return is_kind(buffer, g_buffer_class) ? state<BufferState>(buffer)->buffer : nullptr;
 }
 
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+void convert_for_override(TextureState& held) {
+  graphics::OverrideTexture& override = *held.override;
+  {
+    const std::lock_guard guard(override.lock);
+    if (override.converted) return;
+  }
+  if (held.texture->layout() != VK_IMAGE_LAYOUT_UNDEFINED) {
+    std::fprintf(stderr, "  [texture] override skipped: the %ux%u texture was drawn before its upload\n",
+                 override.width, override.height);
+    return;
+  }
+  TextureDescriptor made = *held.reported;
+  const std::uint32_t scale = held.overrides->UpscaleFor(override.width, override.height);
+  made.width = override.width * scale;
+  made.height = override.height * scale;
+  if (graphics::IsBlockCompressed(override.layout)) made.pixel_format = made.pixel_format % 2 == 1 ? 71 : 70;
+  auto texture = Texture::Create(device_of(held.device.object), made);
+  if (!texture) {
+    std::fprintf(stderr, "  [texture] override skipped: %s\n", texture.error().message.c_str());
+    return;
+  }
+  held.texture = std::move(*texture);
+  const std::lock_guard guard(override.lock);
+  override.scale = scale;
+  override.converted = true;
+}
+#endif
+
 Id new_texture(Id device, std::shared_ptr<Texture> texture) {
-  return make(g_texture_class, new TextureState{{objc::retain(device)}, std::move(texture)});
+  auto* held = new TextureState;
+  held->device.object = objc::retain(device);
+  held->texture = std::move(texture);
+  return make(g_texture_class, held);
+}
+
+OverrideUpload override_upload(Id texture, std::uint64_t level, Triple origin, Triple size, const void* bytes,
+                               std::size_t available, std::uint64_t bytes_per_row, std::shared_ptr<Buffer>* staged,
+                               metal::TextureRegion* target) {
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+  if (!is_kind(texture, g_texture_class)) return OverrideUpload::kAsIs;
+  TextureState& held = *state<TextureState>(texture);
+  if (held.override == nullptr) return OverrideUpload::kAsIs;
+  graphics::OverrideTexture& override = *held.override;
+  const auto unprepared = [&] {
+    const std::lock_guard guard(override.lock);
+    const bool stored_otherwise = override.converted && (graphics::IsBlockCompressed(override.layout) || override.scale > 1);
+    return stored_otherwise ? OverrideUpload::kDropped : OverrideUpload::kAsIs;
+  };
+  constexpr std::uint64_t kMax = 0xFFFFFFFFU;
+  if (bytes == nullptr || origin.z != 0 || size.z != 1 || level > 31 || origin.x > kMax || origin.y > kMax ||
+      size.x == 0 || size.y == 0 || size.x > kMax || size.y > kMax) {
+    return unprepared();
+  }
+  const graphics::LevelRegion region{static_cast<std::uint32_t>(level), static_cast<std::uint32_t>(origin.x),
+                                     static_cast<std::uint32_t>(origin.y), static_cast<std::uint32_t>(size.x),
+                                     static_cast<std::uint32_t>(size.y)};
+  const std::size_t tight = graphics::RowBytes(override.layout, region.width);
+  const std::size_t pitch = bytes_per_row == 0 ? tight : bytes_per_row;
+  const std::uint32_t rows = graphics::Rows(override.layout, region.height);
+  if (pitch < tight || (available != SIZE_MAX && pitch * (rows - 1) + tight > available)) return unprepared();
+  const auto* texels_in = static_cast<const std::uint8_t*>(bytes);
+  if (graphics::IsWholeLevelZero(override, region) &&
+      graphics::MatchLevelZero(*held.overrides, override, texels_in, pitch) != nullptr) {
+    convert_for_override(held);
+  }
+  std::vector<std::uint8_t> texels;
+  if (!graphics::PrepareUpload(override, region, texels_in, pitch, &texels)) return unprepared();
+  auto buffer = Buffer::Create(device_of(held.device.object), texels.size(), StorageMode::kShared);
+  if (!buffer) {
+    std::fprintf(stderr, "  [texture] upload: %s\n", buffer.error().message.c_str());
+    return OverrideUpload::kDropped;
+  }
+  std::memcpy((*buffer)->contents(), texels.data(), texels.size());
+  *staged = std::move(*buffer);
+  const std::uint64_t scale = override.scale;
+  *target = region_of(0, level, {origin.x * scale, origin.y * scale, 0}, {size.x * scale, size.y * scale, 1});
+  return OverrideUpload::kStaged;
+#else
+  (void)texture, (void)level, (void)origin, (void)size, (void)bytes, (void)available, (void)bytes_per_row,
+      (void)staged, (void)target;
+  return OverrideUpload::kAsIs;
+#endif
 }
 
 Result<void> run_now(Id device, const std::function<Result<void>(metal::CommandBuffer&)>& encode) {
@@ -396,6 +567,14 @@ void close_layers(int) {}
 #endif
 
 }  // namespace mtl
+
+void set_texture_overrides(std::shared_ptr<graphics::TextureOverrides> overrides) {
+#if NIGHTCAP_HAVE_METAL && NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+  mtl::g_texture_overrides.store(std::move(overrides), std::memory_order_release);
+#else
+  (void)overrides;
+#endif
+}
 
 namespace {
 

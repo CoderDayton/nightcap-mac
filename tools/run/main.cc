@@ -36,6 +36,10 @@
 #include "nightcap/darwin/security.h"
 #include "nightcap/darwin/opengl.h"
 #include "nightcap/darwin/systemconfiguration.h"
+#include "nightcap/darwin/texture_overrides.h"
+#ifdef NIGHTCAP_HAS_TEXTURE_OVERRIDES
+#include "nightcap/graphics/texture_override.h"
+#endif
 #include "nightcap/darwin/coreservices.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libobjc.h"
@@ -487,6 +491,19 @@ bool prepare_client_files(const nightcap::config::Settings& settings, const std:
   if (settings.input.system_cursor && !use_system_cursors(paths, bundle, &error)) {
     std::fprintf(stderr, "[nightcap] system cursor: %s\n", error.c_str());
   }
+#ifdef NIGHTCAP_HAS_TEXTURE_OVERRIDES
+  const std::optional<std::string> dump = environment.Get("NIGHTCAP_TEXTURE_DUMP_DIR");
+  auto overrides = std::make_shared<nightcap::graphics::TextureOverrides>(
+      settings.assets.texture_overrides ? paths.texture_override_dir().string() : std::string(),
+      dump.value_or(std::string()));
+  if (overrides->enabled()) {
+    if (overrides->overriding()) {
+      std::fprintf(stderr, "[nightcap] texture overrides from %s\n", paths.texture_override_dir().c_str());
+    }
+    if (overrides->dumping()) std::fprintf(stderr, "[nightcap] dumping textures to %s\n", dump->c_str());
+    nightcap::darwin::set_texture_overrides(std::move(overrides));
+  }
+#endif
   return true;
 }
 

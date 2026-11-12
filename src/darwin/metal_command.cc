@@ -109,6 +109,21 @@ void blit_buffer_to_texture(Id self, Sel, Id buffer, std::uint64_t offset, std::
   const auto source = buffer_of(buffer);
   const auto target = texture_of(texture);
   if (source == nullptr || target == nullptr) return;
+  const auto* contents = static_cast<const std::uint8_t*>(source->contents());
+  const bool readable = contents != nullptr && offset < source->length();
+  std::shared_ptr<metal::Buffer> staged;
+  metal::TextureRegion staged_region;
+  switch (override_upload(texture, level, origin, size, readable ? contents + offset : nullptr,
+                          readable ? source->length() - offset : 0, bytes_per_row, &staged, &staged_region)) {
+    case OverrideUpload::kStaged:
+      report("copyFromBuffer:toTexture:",
+             encoder_commands(self).CopyBufferToTexture(std::move(staged), 0, 0, texture_of(texture), staged_region));
+      return;
+    case OverrideUpload::kDropped:
+      return;
+    case OverrideUpload::kAsIs:
+      break;
+  }
   report("copyFromBuffer:toTexture:", encoder_commands(self).CopyBufferToTexture(
                                           source, offset, clamp32(bytes_per_row), target, region_of(slice, level, origin, size)));
 }
