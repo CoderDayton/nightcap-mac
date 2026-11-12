@@ -84,9 +84,7 @@ void Visit(S& s, F&& key) {
   key("performance.mangohud", "MANGOHUD", s.performance.mangohud, Flag{});
   key("audio.output_device", "NIGHTCAP_AUDIO_OUTPUT_DEVICE", s.audio.output_device, kDeviceName);
   key("audio.input_device", "NIGHTCAP_AUDIO_INPUT_DEVICE", s.audio.input_device, kDeviceName);
-  key("input.raw_mouse", "NIGHTCAP_RAW_MOUSE", s.input.raw_mouse, Flag{});
   key("input.system_cursor", "NIGHTCAP_SYSTEM_CURSOR", s.input.system_cursor, Flag{});
-  key("input.hardware_cursor", "NIGHTCAP_HARDWARE_CURSOR", s.input.hardware_cursor, Flag{});
   key("overlay.location", "NIGHTCAP_OVERLAY_LOCATION", s.overlay.location, Flag{});
   key("overlay.location_offset", "NIGHTCAP_OVERLAY_LOCATION_OFFSET", s.overlay.location_offset, kLocationOffset);
   key("overlay.fps", "NIGHTCAP_OVERLAY_FPS", s.overlay.fps, Flag{});
@@ -148,6 +146,7 @@ inline constexpr std::string_view kRetiredKeys[] = {
     "graphics.texture_compression",    "graphics.smooth_texture_loading",
     "graphics.small_texture_upscale",  "performance.multithreaded_rendering",
     "performance.physics_worker_mode", "input.touch_enabled",
+    "input.raw_mouse",                 "input.hardware_cursor",
 };
 
 // Read by 0.x as a location overlay switch; off, notice or always.

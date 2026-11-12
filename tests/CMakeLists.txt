@@ -357,6 +357,23 @@ target_link_libraries(config_test PRIVATE
   GTest::gtest_main)
 gtest_discover_tests(config_test)
 
+find_package(nlohmann_json REQUIRED)
+add_executable(session_test
+  session/client_log_test.cc
+  session/server_info_test.cc)
+target_link_libraries(session_test PRIVATE
+  Nightcap::GameSession
+  nlohmann_json::nlohmann_json
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+if(NOT NIGHTCAP_CURL STREQUAL "OFF")
+  find_package(CURL QUIET)
+endif()
+if(TARGET CURL::libcurl)
+  target_sources(session_test PRIVATE session/https_json_test.cc session/discord_rpc_test.cc)
+endif()
+gtest_discover_tests(session_test)
+
 add_executable(runtime_base_test
   runtime/failure_dialog_test.cc
   runtime/fleasion_test.cc

@@ -1,0 +1,114 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#include "nightcap/session/client_log.h"
+
+#include <gtest/gtest.h>
+#include <unistd.h>
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace nightcap::session {
+namespace {
+
+namespace fs = std::filesystem;
+
+TEST(ParseGameEvent, ReadsTheJoinLine) {
+  const auto event = ParseGameEvent(
+      "2026-11-12T13:54:02.235Z,0.2,81a00040,6 [FLog::Output] ! Joining game "
+      "'0f3c1d2e-aaaa-bbbb-cccc-123456789abc' place 920587237 at 128.116.1.2");
+  ASSERT_TRUE(event);
+  EXPECT_EQ(event->kind, GameEvent::Kind::kJoining);
+  EXPECT_EQ(event->job_id, "0f3c1d2e-aaaa-bbbb-cccc-123456789abc");
+  EXPECT_EQ(event->place_id, 920587237);
+  EXPECT_EQ(event->address, "128.116.1.2");
+}
+
+TEST(ParseGameEvent, ReadsTheServerLine) {
+  const auto event = ParseGameEvent(
+      "[FLog::Network] UDMUX Address = 128.116.45.9, Port = 56123 | RCC Server Address = 10.0.0.1, Port = 1");
+  ASSERT_TRUE(event);
+  EXPECT_EQ(event->kind, GameEvent::Kind::kServer);
+  EXPECT_EQ(event->address, "128.116.45.9");
+  EXPECT_EQ(event->port, 56123);
+}
+
+TEST(ParseGameEvent, ReadsPlayingAndLeaving) {
+  EXPECT_EQ(ParseGameEvent("[FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:1")->kind,
+            GameEvent::Kind::kPlaying);
+  EXPECT_EQ(ParseGameEvent("[FLog::SingleSurfaceApp] leaveUGCGameInternal")->kind, GameEvent::Kind::kLeft);
+  EXPECT_EQ(ParseGameEvent("[FLog::Network] Time to disconnect replication data: 0.01")->kind,
+            GameEvent::Kind::kLeft);
+}
+
+TEST(ParseGameEvent, TellsPublicJoinsFromPrivateOnes) {
+  const auto standard = ParseGameEvent(
+      "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostStandard: URL: https://gamejoin.roblox.com/v1/join-game BODY: {}");
+  ASSERT_TRUE(standard);
+  EXPECT_EQ(standard->kind, GameEvent::Kind::kJoinRequest);
+  EXPECT_TRUE(standard->public_server);
+  const auto server = ParseGameEvent(
+      "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostPrivateServer: URL: https://gamejoin.roblox.com/v1/"
+      "join-private-game BODY: {\"accessCode\":\"x\"}");
+  ASSERT_TRUE(server);
+  EXPECT_EQ(server->kind, GameEvent::Kind::kJoinRequest);
+  EXPECT_FALSE(server->public_server);
+  EXPECT_FALSE(ParseGameEvent("[FLog::GameJoinUtil] GameJoinUtil::processing join parameters"));
+}
+
+TEST(ParseGameEvent, IgnoresOtherLines) {
+  EXPECT_FALSE(ParseGameEvent("[FLog::Output] (AppDelegate) applicationDidFinishLaunching"));
+  EXPECT_FALSE(ParseGameEvent("[FLog::Output] ! Joining game '' place 5 at 1.2.3.4"));
+  EXPECT_FALSE(ParseGameEvent("[FLog::Output] ! Joining game 'x' place nope"));
+}
+
+class ClientLogTailTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    dir_ = fs::path(::testing::TempDir()) / ("client_log_" + std::to_string(getpid()));
+    fs::remove_all(dir_);
+    fs::create_directories(dir_);
+    tail_.PrepareForTesting(dir_, [this](std::string_view line) { lines_.emplace_back(line); });
+  }
+  void TearDown() override { fs::remove_all(dir_); }
+
+  void Append(const char* name, const std::string& text) { std::ofstream(dir_ / name, std::ios::app) << text; }
+
+  fs::path dir_;
+  ClientLogTail tail_;
+  std::vector<std::string> lines_;
+};
+
+TEST_F(ClientLogTailTest, HandsOnCompleteLinesAsTheyAreWritten) {
+  Append("a_last.log", "one\ntw");
+  tail_.PollForTesting();
+  EXPECT_EQ(lines_, (std::vector<std::string>{"one"}));
+  Append("a_last.log", "o\nthree\n");
+  tail_.PollForTesting();
+  EXPECT_EQ(lines_, (std::vector<std::string>{"one", "two", "three"}));
+  tail_.PollForTesting();
+  EXPECT_EQ(lines_.size(), 3u);
+}
+
+TEST_F(ClientLogTailTest, SkipsALogFromBeforeItStarted) {
+  Append("old_last.log", "old\n");
+  fs::last_write_time(dir_ / "old_last.log", fs::file_time_type::clock::now() - std::chrono::hours(1));
+  Append("notes.txt", "not a log\n");
+  tail_.PollForTesting();
+  EXPECT_TRUE(lines_.empty());
+}
+
+TEST_F(ClientLogTailTest, FollowsANewerLog) {
+  Append("a_last.log", "a\n");
+  tail_.PollForTesting();
+  fs::last_write_time(dir_ / "a_last.log", fs::file_time_type::clock::now() - std::chrono::milliseconds(500));
+  Append("b_last.log", "b\n");
+  tail_.PollForTesting();
+  EXPECT_EQ(lines_, (std::vector<std::string>{"a", "b"}));
+}
+
+}
+}

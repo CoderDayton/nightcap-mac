@@ -79,19 +79,9 @@ audio:
   input_device: default
 
 input:
-  # Boolean (default: false): send mouse look deltas in the host's own units.
-  # They are otherwise scaled by the window's pixel density divided by the
-  # desktop display scale, which cancels to 1.0 unless fractional scaling makes
-  # the two disagree. Turn this on when first-person aiming feels too slow or
-  # too fast under fractional scaling. The pointer position is unaffected.
-  raw_mouse: false
   # Boolean (default: false): use the desktop's cursor theme for the arrow,
-  # hand and text cursors instead of Roblox's pictures.
+  # and text cursors instead of Roblox's pictures.
   system_cursor: false
-  # Boolean (default: false): only for desktop cursor effects, like Hyprland
-  # plugins. The desktop draws a game's own cursor instead of Roblox; the
-  # shift lock cursor stays Roblox's. Most people should leave this off.
-  hardware_cursor: false
 
 overlay:
   # Boolean (default: false): show the game server's location for a few

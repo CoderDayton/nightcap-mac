@@ -13,5 +13,12 @@ target_include_directories(nightcap_config PUBLIC "${PROJECT_SOURCE_DIR}/include
 target_link_libraries(nightcap_config
   PUBLIC Nightcap::RuntimeSupport
   PRIVATE PkgConfig::YAML nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+set(NIGHTCAP_DISCORD_APPLICATION_ID "1549428231927500843" CACHE STRING
+  "Discord application ID baked into Nightcap Rich Presence releases")
+if(NOT NIGHTCAP_DISCORD_APPLICATION_ID STREQUAL "" AND NOT NIGHTCAP_DISCORD_APPLICATION_ID MATCHES "^[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]?[0-9]?[0-9]?$")
+  message(FATAL_ERROR "NIGHTCAP_DISCORD_APPLICATION_ID must be empty or a Discord snowflake")
+endif()
+target_compile_definitions(nightcap_config PRIVATE
+  "NIGHTCAP_DISCORD_APPLICATION_ID=\"${NIGHTCAP_DISCORD_APPLICATION_ID}\"")
 # libyaml hands back unsigned char strings.
 target_compile_options(nightcap_config PRIVATE -Wno-old-style-cast)

@@ -64,6 +64,15 @@
 #endif
 #include "nightcap/runtime/session_log.h"
 #include "nightcap/runtime/single_instance_lock.h"
+#include "nightcap/runtime/text_file.h"
+#include "nightcap/session/client_log.h"
+#ifdef NIGHTCAP_HAS_DISCORD_RPC
+#include "nightcap/session/discord_rpc.h"
+#endif
+#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
+#include "nightcap/graphics/overlay_source.h"
+#include "nightcap/session/server_info_overlay.h"
+#endif
 
 namespace {
 
@@ -169,6 +178,96 @@ bool start_performance(const nightcap::config::Settings& settings, Performance& 
   // its preload, which only a launch under `mangohud` gives.
   if (performance.mangohud) setenv("MANGOHUD", "1", 0);
   return true;
+}
+
+struct GameWatch {
+#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
+  std::shared_ptr<nightcap::session::ServerInfoOverlay> overlay;
+#endif
+#ifdef NIGHTCAP_HAS_DISCORD_RPC
+  std::unique_ptr<nightcap::session::DiscordRpcSession> discord;
+  nightcap::session::LaunchRequest launch;
+  bool public_join = false;
+#endif
+  nightcap::session::ClientLogTail tail;
+
+  void On(const nightcap::session::GameEvent& event);
+};
+
+const char* event_name(nightcap::session::GameEvent::Kind kind) {
+  using Kind = nightcap::session::GameEvent::Kind;
+  switch (kind) {
+    case Kind::kJoinRequest: return "join request";
+    case Kind::kJoining: return "joining";
+    case Kind::kServer: return "server";
+    case Kind::kPlaying: return "playing";
+    case Kind::kLeft: return "left";
+  }
+  return "?";
+}
+
+void GameWatch::On(const nightcap::session::GameEvent& event) {
+  std::fprintf(stderr, "[nightcap] game %s: place %lld %s:%u\n", event_name(event.kind),
+               static_cast<long long>(event.place_id), event.address.c_str(), event.port);
+#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
+  nightcap::session::ServerInfoOverlay::OnGameEvent(event);
+#endif
+#ifdef NIGHTCAP_HAS_DISCORD_RPC
+  if (discord == nullptr) return;
+  using Kind = nightcap::session::GameEvent::Kind;
+  using Phase = nightcap::session::PresencePhase;
+  switch (event.kind) {
+    case Kind::kJoinRequest: public_join = event.public_server; break;
+    case Kind::kJoining:
+      launch = {};
+      launch.place_id = event.place_id;
+      launch.game_instance_id = event.job_id;
+      if (!public_join) launch.access_code = "present";
+      public_join = false;
+      discord->Notify(Phase::kJoining, &launch);
+      break;
+    case Kind::kPlaying: discord->Notify(Phase::kPlaying, &launch); break;
+    case Kind::kLeft: discord->Notify(Phase::kBrowsing, nullptr); break;
+    case Kind::kServer: break;
+  }
+#endif
+}
+
+void watch_game(const nightcap::config::Settings& settings, const std::filesystem::path& bundle, bool headless,
+                GameWatch& watch) {
+  const nightcap::runtime::ProcessEnvironment environment;
+  const nightcap::runtime::Paths paths = nightcap::runtime::Paths::FromEnvironment(environment);
+#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
+  if (!headless) {
+    watch.overlay = std::make_shared<nightcap::session::ServerInfoOverlay>(
+        settings.overlay, paths.config_file(), bundle / "Contents/Resources/content/fonts");
+    watch.overlay->Start();
+    nightcap::graphics::SetOverlaySource(watch.overlay);
+    nightcap::darwin::set_datagram_observer(&nightcap::session::ServerInfoOverlay::ObserveDatagram);
+  }
+#else
+  (void)bundle;
+  (void)headless;
+#endif
+  std::string error;
+#ifdef NIGHTCAP_HAS_DISCORD_RPC
+  if (settings.discord_rpc.enabled) {
+    watch.discord = std::make_unique<nightcap::session::DiscordRpcSession>(settings.discord_rpc);
+    if (!watch.discord->Start(&error)) {
+      std::fprintf(stderr, "[nightcap] Discord off: %s\n", error.c_str());
+      watch.discord.reset();
+    }
+  }
+#endif
+  const bool started = watch.tail.Start(
+      paths.home() / "Library/Logs/Roblox",
+      [&watch](std::string_view line) {
+        if (const std::optional<nightcap::session::GameEvent> event = nightcap::session::ParseGameEvent(line)) {
+          watch.On(*event);
+        }
+      },
+      &error);
+  if (!started) std::fprintf(stderr, "nightcap-run: %s\n", error.c_str());
 }
 
 // Replaces this process with the Settings window. Returns only on failure.
@@ -291,6 +390,50 @@ std::optional<Session> start_session(bool* headless) {
   return Session{std::move(lock), std::move(data_lock), std::move(log), std::move(settings)};
 }
 
+constexpr unsigned char kArrowStandIn[] = {
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x40,
+    0x00, 0x00, 0x00, 0x40, 0x08, 0x06, 0x00, 0x00, 0x00, 0xaa, 0x69, 0x71, 0xde, 0x00, 0x00, 0x00, 0x31, 0x49, 0x44, 0x41,
+    0x54, 0x78, 0xda, 0xed, 0xc6, 0xc1, 0x09, 0x00, 0x40, 0x08, 0x04, 0xb1, 0xd5, 0xeb, 0xbf, 0xe7, 0xf3, 0x61, 0x13, 0x42,
+    0x02, 0x03, 0x93, 0x24, 0x35, 0xf5, 0xf4, 0xf6, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x80, 0x5b, 0x3e, 0x01, 0xd6, 0x00, 0x08, 0xe1, 0xf4, 0x7e, 0x7b, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+constexpr unsigned char kTextStandIn[] = {
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x20,
+    0x00, 0x00, 0x00, 0x40, 0x08, 0x06, 0x00, 0x00, 0x00, 0x7b, 0x8e, 0x75, 0xae, 0x00, 0x00, 0x00, 0x28, 0x49, 0x44, 0x41,
+    0x54, 0x78, 0xda, 0xed, 0xc5, 0xc1, 0x0d, 0x00, 0x30, 0x08, 0xc4, 0xb0, 0x83, 0xee, 0xbf, 0x73, 0x79, 0xb0, 0x05, 0xb6,
+    0x14, 0x25, 0x49, 0x6a, 0xea, 0xe9, 0xed, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x5b, 0x3e, 0x21, 0xf7, 0x00,
+    0x09, 0x3b, 0x16, 0xee, 0xed, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+
+bool use_system_cursors(const nightcap::runtime::Paths& paths, const std::filesystem::path& bundle, std::string* error) {
+  const std::filesystem::path folder = paths.cache_root() / "cursors";
+  std::error_code made;
+  std::filesystem::create_directories(folder, made);
+  if (made) return *error = folder.string() + ": " + made.message(), false;
+  const auto write = [&](const char* name, std::string_view bytes) -> std::filesystem::path {
+    const std::filesystem::path file = folder / name;
+    const std::filesystem::path temporary = nightcap::runtime::WritePrivateTemporary(file, bytes, error);
+    if (temporary.empty()) return {};
+    std::error_code renamed;
+    std::filesystem::rename(temporary, file, renamed);
+    if (renamed) return *error = file.string() + ": " + renamed.message(), std::filesystem::path{};
+    return file;
+  };
+  const std::filesystem::path arrow =
+      write("arrow.png", {reinterpret_cast<const char*>(kArrowStandIn), sizeof kArrowStandIn});
+  const std::filesystem::path text = write("text.png", {reinterpret_cast<const char*>(kTextStandIn), sizeof kTextStandIn});
+  if (arrow.empty() || text.empty()) return false;
+  const std::filesystem::path resources = bundle / "Contents/Resources";
+  for (const char* root : {"content/textures", "ExtraContent/textures", "PlatformContent/pc/textures"}) {
+    for (const char* folder_name : {"", "Cursors/KeyboardMouse/"}) {
+      const std::filesystem::path stock = resources / root / folder_name;
+      nightcap::darwin::overlay_file(stock / "ArrowCursor.png", arrow);
+      nightcap::darwin::overlay_file(stock / "ArrowFarCursor.png", arrow);
+      nightcap::darwin::overlay_file(stock / "IBeamCursor.png", text);
+    }
+  }
+  return true;
+}
+
 // The client reads its FFlags and assets from its bundle; Nightcap's are laid
 // over them there, so the installed client stays as the updater left it.
 bool prepare_client_files(const nightcap::config::Settings& settings, const std::filesystem::path& bundle) {
@@ -340,6 +483,9 @@ bool prepare_client_files(const nightcap::config::Settings& settings, const std:
   }
   if (settings.assets.overlay) {
     nightcap::darwin::overlay_directory(bundle / "Contents/Resources", paths.asset_overlay_dir());
+  }
+  if (settings.input.system_cursor && !use_system_cursors(paths, bundle, &error)) {
+    std::fprintf(stderr, "[nightcap] system cursor: %s\n", error.c_str());
   }
   return true;
 }
@@ -407,6 +553,7 @@ int main(int argc, char** argv, char** envp) {
 
   std::optional<Session> session;
   Performance performance;
+  GameWatch game_watch;
   if (child) {
     // A child shares its parent's lock and log, so it needs a live parent.
     const char* lock = std::getenv(nightcap::runtime::kInstanceLockVariable);
@@ -486,7 +633,8 @@ int main(int argc, char** argv, char** envp) {
       const nightcap::runtime::ProcessEnvironment environment;
       window_state = nightcap::runtime::Paths::FromEnvironment(environment).state_root() / "window-state.json";
     }
-    nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend(window_state));
+    nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend(
+        window_state, session && session->settings.input.system_cursor));
   }
   nightcap::darwin::attach_objc(linker);
   const nightcap::Result<void> loaded = linker.load_executable(executable);
@@ -504,6 +652,7 @@ int main(int argc, char** argv, char** envp) {
   const std::filesystem::path bundle = std::filesystem::canonical(executable).parent_path().parent_path().parent_path();
   if (bundle.extension() == ".app") nightcap::darwin::set_main_bundle_path(bundle.string());
   if (session && !prepare_client_files(session->settings, bundle)) return 1;
+  if (session) watch_game(session->settings, bundle, headless, game_watch);
 #ifdef NIGHTCAP_HAS_SKY_PACK
   if (session && session->settings.assets.overlay) {
     const nightcap::runtime::ProcessEnvironment environment;

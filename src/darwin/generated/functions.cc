@@ -639,13 +639,6 @@ long f_readv(int a0, const struct iovec * a1, int a2) {
   return forward<long>(result);
 }
 
-long f_recv(int a0, void * a1, unsigned long a2, int a3) {
-  errno = 0;
-  auto result = (::recv)(a0, a1, a2, msg_to_host(a3));
-  store_host_errno();
-  return forward<long>(result);
-}
-
 int f_remove(const char * a0) {
   errno = 0;
   auto result = (::remove)(a0);
@@ -1218,7 +1211,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_read", &f_read);
   define(library, "_readlink", &f_readlink);
   define(library, "_readv", &f_readv);
-  define(library, "_recv", &f_recv);
   define(library, "_remove", &f_remove);
   define(library, "_rename", &f_rename);
   define(library, "_rmdir", &f_rmdir);

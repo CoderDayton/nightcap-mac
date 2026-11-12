@@ -163,7 +163,7 @@ class HeadlessBackend : public Backend {
 // Null when the build has no SDL3 window host or it fails to initialise.
 // window_state is the file the game window's geometry is kept in; empty
 // keeps none.
-std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state = {});
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state = {}, bool system_cursors = false);
 
 }  // namespace appkit
 

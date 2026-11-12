@@ -466,37 +466,15 @@ const std::vector<SettingsPage>& SettingsPages() {
        {
            {"Mouse",
             {
-                {"input.raw_mouse",
-                 "Raw mouse input",
-                 "Turn on if first-person aiming feels too slow or too fast "
-                 "with fractional display scaling.",
-                 SettingKind::kToggle,
-                 {},
-                 "false",
-                 {}},
                 {"input.system_cursor",
                  "System cursor",
-                 "Use your desktop's arrow, hand and text cursors instead of "
+                 "Use your desktop's arrow and text cursors instead of "
                  "Roblox's.",
                  SettingKind::kToggle,
                  {},
                  "false",
                  {}},
-                {"input.hardware_cursor",
-                 "Desktop-drawn game cursor",
-                 "For desktop cursor effects, like Hyprland cursor plugins. "
-                 "Your desktop draws a game's own mouse cursor instead of "
-                 "Roblox. Most people should leave this off.",
-                 SettingKind::kToggle,
-                 {},
-                 "false",
-                 {}},
-            },
-            {},
-            {},
-            false,
-            {},
-            2},
+            }},
        }},
       {"appearance",
        "Appearance",

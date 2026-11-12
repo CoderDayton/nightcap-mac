@@ -69,9 +69,7 @@ struct AudioSettings {
 };
 
 struct InputSettings {
-  bool raw_mouse = false;
   bool system_cursor = false;
-  bool hardware_cursor = false;
 };
 
 struct OverlaySettings {

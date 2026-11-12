@@ -1,0 +1,70 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef NIGHTCAP_SESSION_CLIENT_LOG_H_
+#define NIGHTCAP_SESSION_CLIENT_LOG_H_
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "nightcap/runtime/owned_pthread.h"
+
+namespace nightcap::session {
+
+struct GameEvent {
+  enum class Kind {
+    kJoinRequest,
+    kJoining,
+    kServer,
+    kPlaying,
+    kLeft,
+  };
+  Kind kind = Kind::kJoining;
+  std::int64_t place_id = 0;
+  std::string job_id;
+  std::string address;
+  std::uint16_t port = 0;
+  bool public_server = false;
+};
+
+std::optional<GameEvent> ParseGameEvent(std::string_view line);
+
+class ClientLogTail final {
+ public:
+  ClientLogTail() = default;
+  ~ClientLogTail();
+  ClientLogTail(const ClientLogTail&) = delete;
+  ClientLogTail& operator=(const ClientLogTail&) = delete;
+
+  bool Start(std::filesystem::path folder, std::function<void(std::string_view)> on_line, std::string* error);
+  void Stop();
+
+  void PrepareForTesting(std::filesystem::path folder, std::function<void(std::string_view)> on_line);
+  void PollForTesting() { Poll(); }
+
+ private:
+  static void* ThreadEntry(void* context);
+  void Run();
+  void Poll();
+
+  std::filesystem::path folder_;
+  std::function<void(std::string_view)> on_line_;
+  std::filesystem::file_time_type started_;
+  std::filesystem::path file_;
+  std::uintmax_t offset_ = 0;
+  std::map<std::filesystem::path, std::uintmax_t> offsets_;
+  std::string partial_;
+  std::atomic<bool> stop_{false};
+  runtime::OwnedPthread worker_;
+  bool running_ = false;
+};
+
+}
+
+#endif

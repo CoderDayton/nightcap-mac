@@ -9,7 +9,7 @@ if(NOT TARGET Vulkan::Headers)
   return()
 endif()
 
-add_library(nightcap_graphics STATIC present_mode_policy.cc)
+add_library(nightcap_graphics STATIC present_mode_policy.cc overlay_source.cc)
 add_library(Nightcap::Graphics ALIAS nightcap_graphics)
 target_include_directories(nightcap_graphics PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_graphics
@@ -28,6 +28,7 @@ target_link_libraries(nightcap_vma PUBLIC Vulkan::Vulkan GPUOpen::VulkanMemoryAl
 target_compile_options(nightcap_vma PRIVATE -w)
 
 add_library(nightcap_vulkan STATIC
+  overlay_compositor.cc
   vulkan_device.cc
   vulkan_swapchain.cc)
 add_library(Nightcap::Vulkan ALIAS nightcap_vulkan)

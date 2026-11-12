@@ -280,13 +280,13 @@ updates:
   EXPECT_EQ(settings.graphics.frame_rate_limit, (FrameRateLimit{FrameRateLimit::Mode::kFixed, 144}));
   EXPECT_EQ(settings.graphics.vsync, Vsync::kOff);
   EXPECT_EQ(settings.performance.memory_limit_mb, 6144);
-  EXPECT_TRUE(settings.input.raw_mouse);
   EXPECT_TRUE(settings.overlay.location) << "server_info: notice turns the location popup on";
   EXPECT_EQ(IgnoredKeys(loaded),
             (std::vector<std::string>{"compatibility.desktop_playability", "device.name", "device.touch",
                                       "device.type", "graphics.backend", "graphics.small_texture_upscale",
                                       "graphics.smooth_texture_loading", "graphics.texture_compression",
-                                      "input.touch_enabled", "performance.multithreaded_rendering",
+                                      "input.raw_mouse", "input.touch_enabled",
+                                      "performance.multithreaded_rendering",
                                       "performance.physics_worker_mode", "runtime.roblox_library"}));
   for (const IgnoredKey& ignored : loaded.ignored) {
     EXPECT_FALSE(ignored.unknown_key) << ignored.key;
@@ -316,7 +316,6 @@ audio:
   input_device: disabled
 input:
   system_cursor: true
-  hardware_cursor: true
 window:
   width: 1920
   height: 1080
@@ -337,7 +336,6 @@ network:
   EXPECT_EQ(settings.audio.output_device, "Speakers (USB)");
   EXPECT_FALSE(settings.audio.microphone_enabled());
   EXPECT_TRUE(settings.input.system_cursor);
-  EXPECT_TRUE(settings.input.hardware_cursor);
   EXPECT_EQ(settings.window.width, 1920);
   EXPECT_EQ(settings.window.height, 1080);
   EXPECT_EQ(settings.window.title, "Nightcap");
@@ -423,14 +421,14 @@ audio:
   output_device: ""
   input_device: "Mic\u0007"
 input:
-  raw_mouse: [1]
+  system_cursor: [1]
 )yaml");
   ASSERT_TRUE(loaded) << loaded.error;
   const std::string why = Why(loaded);
   for (const char* message : {"graphics.frame_rate_limit is not supported: fastest", "window.high_dpi must be true",
                               "window.width must be a positive integer", "window.title must not be empty",
                               "audio.output_device must be non-empty", "audio.input_device must be non-empty",
-                              "input.raw_mouse must be a scalar"}) {
+                              "input.system_cursor must be a scalar"}) {
     EXPECT_NE(why.find(message), std::string::npos) << message << " in " << why;
   }
   const Settings defaults;
@@ -448,7 +446,7 @@ TEST(ConfigLoadTest, TheEnvironmentOverridesTheFile) {
       {"NIGHTCAP_GAMEMODE", "off"},
       {"NIGHTCAP_AUDIO_OUTPUT_DEVICE", "Environment Headset"},
       {"NIGHTCAP_WIN_HIGH_DPI", "0"},
-      {"NIGHTCAP_RAW_MOUSE", "on"},
+      {"NIGHTCAP_SYSTEM_CURSOR", "on"},
       {"NIGHTCAP_HTTP_PROXY_HOST", "env-proxy.example.test"},
       {"NIGHTCAP_HTTP_PROXY_PORT", "1080"},
       {"NIGHTCAP_THEME", ""},
@@ -481,7 +479,7 @@ network:
   EXPECT_EQ(settings.performance.gamemode, GameMode::kOff);
   EXPECT_EQ(settings.audio.output_device, "Environment Headset");
   EXPECT_FALSE(settings.window.high_dpi);
-  EXPECT_TRUE(settings.input.raw_mouse);
+  EXPECT_TRUE(settings.input.system_cursor);
   EXPECT_EQ(settings.appearance.theme, Theme::kLight) << "an empty variable is unset";
   const std::optional<runtime::NetworkProxyConfig> proxy = EffectiveProxy(settings);
   ASSERT_TRUE(proxy.has_value());

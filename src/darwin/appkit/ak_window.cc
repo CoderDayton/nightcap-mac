@@ -14,6 +14,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -211,6 +213,12 @@ class SdlBackend : public Backend {
   void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) override {
     cursor_image_.reset();
     if (shape == 3 && rgba != nullptr && width > 0 && height > 0) {
+      if (system_cursors) {
+        if (const std::optional<window::CursorShape> stand_in = stand_in_shape(rgba, width, height)) {
+          cursor_shape_ = *stand_in;
+          return;
+        }
+      }
       cursor_shape_ = window::CursorShape::kCustom;
       cursor_image_ = custom_cursor(rgba, width, height, hot_x, hot_y);
     } else {
@@ -322,12 +330,33 @@ class SdlBackend : public Backend {
   window::CursorImagePtr cursor_image_;
   bool cursor_hidden_ = false;
   bool mouse_lock_registered_ = false;
+
+ public:
+  bool system_cursors = false;
+
+ private:
+  static std::optional<window::CursorShape> stand_in_shape(const unsigned char* rgba, int width, int height) {
+    constexpr unsigned char kTag[] = {1, 2, 3};
+    unsigned char seen[4] = {};
+    std::size_t count = 0;
+    const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+    for (std::size_t i = 3; i < size; i += 4) {
+      if (rgba[i] == 0) continue;
+      if (count == std::size(seen)) return std::nullopt;
+      seen[count++] = rgba[i];
+    }
+    if (count != std::size(seen) || !std::equal(std::begin(kTag), std::end(kTag), seen)) return std::nullopt;
+    if (seen[3] == 1) return window::CursorShape::kArrow;
+    if (seen[3] == 2) return window::CursorShape::kText;
+    return std::nullopt;
+  }
 };
 
 }  // namespace
 
-std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state) {
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state, bool system_cursors) {
   auto backend = std::make_unique<SdlBackend>();
+  backend->system_cursors = system_cursors;
   if (!backend->init(window_state)) return nullptr;
   return backend;
 }
@@ -337,7 +366,7 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_st
 #else
 
 namespace nightcap::darwin::appkit {
-std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&) { return nullptr; }
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&, bool) { return nullptr; }
 }  // namespace nightcap::darwin::appkit
 
 #endif

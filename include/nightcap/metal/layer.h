@@ -9,6 +9,7 @@
 #include <mutex>
 
 #include "nightcap/base/result.h"
+#include "nightcap/graphics/overlay_compositor.h"
 #include "nightcap/graphics/vulkan_swapchain.h"
 #include "nightcap/metal/device.h"
 #include "nightcap/metal/resources.h"
@@ -44,10 +45,14 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
 
  private:
   Layer() = default;
+  void DrawOverlay(graphics::VulkanSwapchain::Frame& frame, graphics::OverlaySource& source);
 
   std::shared_ptr<Device> device_;
   std::recursive_mutex lock_;
   std::unique_ptr<graphics::VulkanSwapchain> swapchain_;
+  std::unique_ptr<graphics::OverlayCompositor> overlay_;
+  SDL_Window* window_ = nullptr;
+  bool overlay_failed_ = false;
 };
 
 }

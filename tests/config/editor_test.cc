@@ -169,12 +169,12 @@ TEST(ConfigEditorTest, AddsAMissingKeyAtTheEndOfItsSection) {
       "  width: 1280\n";
 
   const TextEdit edit =
-      SetBool(before, "input.raw_mouse", true);
+      SetBool(before, "input.system_cursor", true);
   ASSERT_TRUE(edit) << edit.error;
   EXPECT_EQ(edit.text,
             "input:\n"
             "  touch: false\n"
-            "  raw_mouse: true\n"
+            "  system_cursor: true\n"
             "\n"
             "window:\n"
             "  width: 1280\n");
@@ -299,11 +299,11 @@ TEST(ConfigEditorTest, DoesNotUncommentASectionTheFileAlreadyHas) {
 
 TEST(ConfigEditorTest, FillsASectionThatHoldsOnlyComments) {
   const TextEdit edit = SetBool(
-      "input:\n  # nothing set\nwindow:\n  width: 1\n", "input.raw_mouse",
+      "input:\n  # nothing set\nwindow:\n  width: 1\n", "input.system_cursor",
       true);
   ASSERT_TRUE(edit) << edit.error;
   EXPECT_EQ(edit.text,
-            "input:\n  # nothing set\n  raw_mouse: true\nwindow:\n  width: 1\n");
+            "input:\n  # nothing set\n  system_cursor: true\nwindow:\n  width: 1\n");
 }
 
 TEST(ConfigEditorTest, UnsetCommentsTheKeyOut) {
@@ -381,7 +381,7 @@ TEST(ConfigEditorTest, KeepsWindowsLineEndings) {
   ASSERT_TRUE(edit) << edit.error;
   edit = SetConfigString(edit.text, "graphics.vsync", "on");
   ASSERT_TRUE(edit) << edit.error;
-  edit = SetBool(edit.text, "input.raw_mouse", true);
+  edit = SetBool(edit.text, "input.system_cursor", true);
   ASSERT_TRUE(edit) << edit.error;
   edit = SetInteger(edit.text, "window.height", 720);
   ASSERT_TRUE(edit) << edit.error;
@@ -390,7 +390,7 @@ TEST(ConfigEditorTest, KeepsWindowsLineEndings) {
   EXPECT_EQ(edit.text,
             "graphics:\r\n  backend: opengl\r\n  vsync: on\r\n"
             "window:\r\n  # width: 1280\r\n  height: 720\r\n"
-            "input:\r\n  raw_mouse: true\r\n");
+            "input:\r\n  system_cursor: true\r\n");
 }
 
 TEST(ConfigEditorTest, KeepsAByteOrderMarkAndOldMacLineEndings) {
@@ -498,11 +498,11 @@ TEST(ConfigEditorTest, ReplacesAListWhereASectionIsNeeded) {
 }
 
 TEST(ConfigEditorTest, StartsAFileThatHasNoSettings) {
-  EXPECT_EQ(SetBool("", "input.raw_mouse", true).text,
-            "input:\n  raw_mouse: true\n");
+  EXPECT_EQ(SetBool("", "input.system_cursor", true).text,
+            "input:\n  system_cursor: true\n");
   EXPECT_EQ(
-      SetBool("# only a comment", "input.raw_mouse", true).text,
-      "# only a comment\ninput:\n  raw_mouse: true\n");
+      SetBool("# only a comment", "input.system_cursor", true).text,
+      "# only a comment\ninput:\n  system_cursor: true\n");
 }
 
 TEST(ConfigEditorTest, RefusesAFileItCannotRead) {
@@ -532,7 +532,7 @@ TEST(ConfigEditorTest, EditsToTheFirstRunFileLoadWithTheNewValues) {
   apply(SetConfigString(text, "audio.output_device", "Speakers"));
   apply(SetConfigString(text, "graphics.vsync", "on"));
   apply(SetInteger(text, "graphics.frame_rate_limit", 144));
-  apply(SetBool(text, "input.raw_mouse", true));
+  apply(SetBool(text, "input.system_cursor", true));
   apply(SetConfigString(text, "performance.gamemode", "off"));
   apply(SetBool(text, "integrations.discord_rpc.enabled", false));
   apply(SetConfigString(text, "integrations.discord_rpc.text.playing",
@@ -551,7 +551,7 @@ TEST(ConfigEditorTest, EditsToTheFirstRunFileLoadWithTheNewValues) {
   EXPECT_EQ(settings.audio.output_device, "Speakers");
   EXPECT_EQ(settings.graphics.vsync, Vsync::kOn);
   EXPECT_EQ(settings.graphics.frame_rate_limit, (FrameRateLimit{FrameRateLimit::Mode::kFixed, 144}));
-  EXPECT_TRUE(settings.input.raw_mouse);
+  EXPECT_TRUE(settings.input.system_cursor);
   EXPECT_EQ(settings.performance.gamemode, GameMode::kOff);
   EXPECT_FALSE(settings.fleasion.enabled);
   EXPECT_FALSE(settings.discord_rpc.enabled);
@@ -565,7 +565,7 @@ TEST(ConfigEditorTest, FirstRunFileLoadsAfterEverySetAndUnset) {
   const std::pair<const char*, const char*> keys[] = {
       {"audio.output_device", "Speakers"},
       {"graphics.vsync", "on"},
-      {"input.raw_mouse", "true"},
+      {"input.system_cursor", "true"},
       {"performance.gamemode", "off"},
       {"integrations.discord_rpc.enabled", "false"},
       {"integrations.discord_rpc.text.playing", "In {place_name}"},

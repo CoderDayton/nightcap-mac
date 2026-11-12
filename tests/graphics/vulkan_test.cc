@@ -11,6 +11,8 @@
 #include <limits>
 #include <vector>
 
+#include "nightcap/graphics/overlay_compositor.h"
+#include "nightcap/graphics/overlay_source.h"
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/graphics/vulkan_swapchain.h"
 
@@ -274,6 +276,49 @@ class ClearRenderer {
     return bytes;
   }
 
+  std::array<std::uint8_t, 4> ReadAfter(const VulkanSwapchain::Frame& frame, VkSemaphore wait_for, std::uint32_t x,
+                                        std::uint32_t y) {
+    EXPECT_EQ(vkResetCommandBuffer(commands_, 0), VK_SUCCESS);
+    VkCommandBufferBeginInfo begin{};
+    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    EXPECT_EQ(vkBeginCommandBuffer(commands_, &begin), VK_SUCCESS);
+    Transition(frame.image, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+               VK_PIPELINE_STAGE_2_COPY_BIT, 0, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageOffset = {static_cast<std::int32_t>(x), static_cast<std::int32_t>(y), 0};
+    region.imageExtent = {1, 1, 1};
+    vkCmdCopyImageToBuffer(commands_, frame.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, pixel_, 1, &region);
+    Transition(frame.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+               VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_NONE, 0);
+    EXPECT_EQ(vkEndCommandBuffer(commands_), VK_SUCCESS);
+    VkSemaphoreSubmitInfo wait{};
+    wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    wait.semaphore = wait_for;
+    wait.stageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    VkSemaphoreSubmitInfo signal{};
+    signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    signal.semaphore = frame.rendered;
+    VkCommandBufferSubmitInfo command{};
+    command.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    command.commandBuffer = commands_;
+    VkSubmitInfo2 submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submit.waitSemaphoreInfoCount = 1;
+    submit.pWaitSemaphoreInfos = &wait;
+    submit.commandBufferInfoCount = 1;
+    submit.pCommandBufferInfos = &command;
+    submit.signalSemaphoreInfoCount = 1;
+    submit.pSignalSemaphoreInfos = &signal;
+    EXPECT_EQ(vkQueueSubmit2(device_.queue(), 1, &submit, fence_), VK_SUCCESS);
+    EXPECT_EQ(vkWaitForFences(device_.device(), 1, &fence_, VK_TRUE, 5'000'000'000ULL), VK_SUCCESS);
+    EXPECT_EQ(vkResetFences(device_.device(), 1, &fence_), VK_SUCCESS);
+    std::array<std::uint8_t, 4> bytes{};
+    std::memcpy(bytes.data(), pixel_bytes_, 4);
+    return bytes;
+  }
+
  private:
   void Transition(VkImage image, VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 from_stage,
                   VkAccessFlags2 from_access, VkPipelineStageFlags2 to_stage, VkAccessFlags2 to_access) {
@@ -407,6 +452,70 @@ TEST_F(VulkanWindowTest, PresentsClearedFramesAndFollowsAResize) {
   const VkExtent2D pixels = PixelSize();
   EXPECT_EQ(chain.extent().width, pixels.width);
   EXPECT_EQ(chain.extent().height, pixels.height);
+}
+
+class SquareOverlay final : public OverlaySource {
+ public:
+  void NoteView(std::uint32_t pixel_width, std::uint32_t pixel_height, float) override {
+    width_ = pixel_width;
+    height_ = pixel_height;
+  }
+  bool Visible() const override { return true; }
+  bool Take(std::uint64_t have, OverlayImage* image) override {
+    if (have == 1) return false;
+    image->revision = 1;
+    image->x = static_cast<std::int32_t>(width_ / 2) - 4;
+    image->y = static_cast<std::int32_t>(height_ / 2) - 4;
+    image->width = 8;
+    image->height = 8;
+    image->rgba.assign(8 * 8 * 4, 0);
+    for (std::size_t i = 0; i < image->rgba.size(); i += 4) {
+      image->rgba[i] = 255;
+      image->rgba[i + 3] = 255;
+    }
+    return true;
+  }
+
+ private:
+  std::uint32_t width_ = 0;
+  std::uint32_t height_ = 0;
+};
+
+TEST_F(VulkanWindowTest, CompositorDrawsTheOverlayOverTheFrame) {
+  auto device = VulkanDevice::Create();
+  ASSERT_TRUE(device) << device.error().message;
+  auto swapchain = VulkanSwapchain::Create(**device, window_);
+  ASSERT_TRUE(swapchain) << swapchain.error().message;
+  VulkanSwapchain& chain = **swapchain;
+  if ((chain.usage() & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) == 0) GTEST_SKIP() << "swapchain images cannot be read";
+  if (chain.format() != VK_FORMAT_B8G8R8A8_UNORM) GTEST_SKIP() << "checks BGRA8 only";
+  ClearRenderer renderer(**device);
+  auto compositor = OverlayCompositor::Create(**device);
+  ASSERT_TRUE(compositor) << compositor.error().message;
+  SetOverlaySource(std::make_shared<SquareOverlay>());
+
+  int checked = 0;
+  for (int i = 0; i < 10 && checked < 3; ++i) {
+    PumpEvents();
+    const VkExtent2D pixels = PixelSize();
+    chain.SetPixelSize(pixels.width, pixels.height);
+    auto frame = chain.Acquire();
+    ASSERT_TRUE(frame) << frame.error().message;
+    if (!*frame) continue;
+    const VulkanSwapchain::Frame& image = **frame;
+    renderer.Clear(image, false, {0.0F, 0.0F, 1.0F, 1.0F});
+    const std::shared_ptr<OverlaySource> shown = OverlayCompositor::Showing(window_, image.extent);
+    ASSERT_NE(shown, nullptr);
+    auto drawn = (*compositor)->Draw(image, *shown);
+    ASSERT_TRUE(drawn) << drawn.error().message;
+    ASSERT_NE(*drawn, image.rendered);
+    const auto inside = renderer.ReadAfter(image, *drawn, image.extent.width / 2, image.extent.height / 2);
+    EXPECT_EQ(inside, (std::array<std::uint8_t, 4>{0, 0, 255, 255}));
+    ASSERT_TRUE(chain.Present(image));
+    ++checked;
+  }
+  EXPECT_GT(checked, 0);
+  SetOverlaySource(nullptr);
 }
 
 }  // namespace

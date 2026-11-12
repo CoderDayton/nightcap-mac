@@ -7,6 +7,7 @@ target_link_libraries(nightcap-run PRIVATE
   Nightcap::Loader
   Nightcap::Config
   Nightcap::RuntimeSupport
+  Nightcap::GameSession
   Nightcap::CompileOptions)
 # With the updater built, nightcap-run alone runs the installed client.
 if(TARGET Nightcap::UpdatePreflight AND TARGET Nightcap::Update)

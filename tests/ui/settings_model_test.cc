@@ -154,7 +154,7 @@ TEST_F(SettingsModelTest, EveryConfigKeyHasARow) {
            "performance.gamemode", "performance.mangohud",
            "audio.output_device", "audio.input_device",
            "window.width", "window.height", "window.title", "window.high_dpi",
-           "input.raw_mouse", "input.system_cursor", "input.hardware_cursor",
+           "input.system_cursor",
            "overlay.location", "overlay.location_offset", "overlay.fps",
            "overlay.ping", "overlay.position",
            "network.use_system_proxy", "network.proxy_scheme",
@@ -356,7 +356,7 @@ TEST_F(SettingsModelTest, SavedValuesReachTheLoadedConfig) {
   ASSERT_TRUE(document.Load(&error)) << error;
   ASSERT_TRUE(document.Set("graphics.vsync", "on", &error)) << error;
   ASSERT_TRUE(document.Set("window.high_dpi", "true", &error)) << error;
-  ASSERT_TRUE(document.Set("input.raw_mouse", "true", &error)) << error;
+  ASSERT_TRUE(document.Set("input.system_cursor", "true", &error)) << error;
   ASSERT_TRUE(document.SetText("audio.output_device", "USB Headset", &error))
       << error;
   ASSERT_TRUE(document.SetText("integrations.discord_rpc.join.button_label",
@@ -369,7 +369,7 @@ TEST_F(SettingsModelTest, SavedValuesReachTheLoadedConfig) {
   EXPECT_EQ(loaded.settings.discord_rpc.join_button_label, "Hop in");
   EXPECT_EQ(loaded.settings.graphics.vsync, config::Vsync::kOn);
   EXPECT_TRUE(loaded.settings.window.high_dpi);
-  EXPECT_TRUE(loaded.settings.input.raw_mouse);
+  EXPECT_TRUE(loaded.settings.input.system_cursor);
 }
 
 std::vector<std::string> Values(const std::vector<DeviceChoice>& choices) {
@@ -464,7 +464,7 @@ TEST_F(SettingsModelTest, UndoPutsTheFileBackAsItWasBeforeTheLastChange) {
   EXPECT_FALSE(document.CanUndo());
 
   for (const std::string_view key :
-       {"input.raw_mouse", "input.system_cursor"}) {
+       {"input.system_cursor", "performance.mangohud"}) {
     const std::string before = Read();
     ASSERT_TRUE(document.Set(key, "true", &error)) << key << ": " << error;
     ASSERT_NE(Read(), before) << key;
@@ -497,10 +497,10 @@ TEST_F(SettingsModelTest, OnlyAChangeThatReachesTheFileCountsAsSaved) {
   EXPECT_EQ(document.saved_changes(), 0u);
 
   // The value the file already holds.
-  ASSERT_TRUE(document.Set("input.raw_mouse", "false", &error)) << error;
+  ASSERT_TRUE(document.Set("input.system_cursor", "false", &error)) << error;
   EXPECT_EQ(document.saved_changes(), 0u);
 
-  ASSERT_TRUE(document.Set("input.raw_mouse", "true", &error)) << error;
+  ASSERT_TRUE(document.Set("input.system_cursor", "true", &error)) << error;
   EXPECT_EQ(document.saved_changes(), 1u);
 
   EXPECT_FALSE(document.Set("overlay.position", "top_left", &error));
@@ -511,7 +511,7 @@ TEST_F(SettingsModelTest, AForgottenChangeCannotBeUndone) {
   SettingsDocument document(file_);
   std::string error;
   ASSERT_TRUE(document.Load(&error)) << error;
-  ASSERT_TRUE(document.Set("input.raw_mouse", "true", &error)) << error;
+  ASSERT_TRUE(document.Set("input.system_cursor", "true", &error)) << error;
   const std::string saved = Read();
 
   document.ForgetUndo();
@@ -524,7 +524,7 @@ TEST_F(SettingsModelTest, UndoLeavesAHandEditMadeMeanwhileAlone) {
   SettingsDocument document(file_);
   std::string error;
   ASSERT_TRUE(document.Load(&error)) << error;
-  ASSERT_TRUE(document.Set("input.raw_mouse", "true", &error)) << error;
+  ASSERT_TRUE(document.Set("input.system_cursor", "true", &error)) << error;
   const std::string edited = Read() + "# a note\n";
   Write(edited);
 
@@ -532,7 +532,7 @@ TEST_F(SettingsModelTest, UndoLeavesAHandEditMadeMeanwhileAlone) {
   EXPECT_FALSE(error.empty());
   EXPECT_EQ(Read(), edited);
   EXPECT_FALSE(document.CanUndo());
-  EXPECT_EQ(document.Value("input.raw_mouse"), "true");
+  EXPECT_EQ(document.Value("input.system_cursor"), "true");
 }
 
 TEST_F(SettingsModelTest, LoadCreatesTheFirstRunFile) {
@@ -807,10 +807,10 @@ TEST_F(SettingsModelTest, ChoiceIndexMapsDefaultsAndOtherSpellings) {
 }
 
 TEST_F(SettingsModelTest, ToggleStateUsesTheDefaultWhenUnset) {
-  const Setting& raw_mouse = Find("input.raw_mouse");
-  EXPECT_FALSE(ToggleState(raw_mouse, ""));
-  EXPECT_FALSE(ToggleState(raw_mouse, "false"));
-  EXPECT_TRUE(ToggleState(raw_mouse, "true"));
+  const Setting& system_cursor = Find("input.system_cursor");
+  EXPECT_FALSE(ToggleState(system_cursor, ""));
+  EXPECT_FALSE(ToggleState(system_cursor, "false"));
+  EXPECT_TRUE(ToggleState(system_cursor, "true"));
 }
 
 TEST_F(SettingsModelTest, FrameRateReadsEveryForm) {
@@ -861,7 +861,7 @@ TEST_F(SettingsModelTest, TheFixedProxyIsOneHostAndPortRow) {
   EXPECT_FALSE(config::EffectiveProxy(loaded.settings).has_value());
 }
 
-TEST_F(SettingsModelTest, DesktopDrawnGameCursorIsUnderMore) {
+TEST_F(SettingsModelTest, MouseHasOnlyTheSystemCursor) {
   const SettingsPage* input = nullptr;
   for (const SettingsPage& page : SettingsPages()) {
     if (page.name == "input") input = &page;
@@ -870,12 +870,10 @@ TEST_F(SettingsModelTest, DesktopDrawnGameCursorIsUnderMore) {
   ASSERT_FALSE(input->groups.empty());
   const SettingsGroup& mouse = input->groups[0];
   EXPECT_EQ(mouse.title, "Mouse");
-  ASSERT_EQ(mouse.settings.size(), 3U);
-  EXPECT_EQ(mouse.settings[1].key, "input.system_cursor");
-  EXPECT_EQ(mouse.settings[1].title, "System cursor");
-  EXPECT_EQ(mouse.more_from, 2U);
-  EXPECT_EQ(mouse.settings[2].key, "input.hardware_cursor");
-  EXPECT_EQ(mouse.settings[2].title, "Desktop-drawn game cursor");
+  ASSERT_EQ(mouse.settings.size(), 1U);
+  EXPECT_EQ(mouse.settings[0].key, "input.system_cursor");
+  EXPECT_EQ(mouse.settings[0].title, "System cursor");
+  EXPECT_EQ(mouse.more_from, 0U);
 }
 
 TEST_F(SettingsModelTest, MoreRowsSitInsideTheirGroup) {
