@@ -47,6 +47,7 @@
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/running_instance.h"
 #include "nightcap/runtime/failure_dialog.h"
+#include "nightcap/runtime/fleasion.h"
 #include "nightcap/runtime/roblox_cache.h"
 #include "nightcap/runtime/settings_launcher.h"
 #ifdef NIGHTCAP_HAS_UPDATER
@@ -146,12 +147,21 @@ std::optional<Session> start_session(bool* headless) {
     std::fprintf(stderr, "nightcap-run: %s: %s\n", paths.config_file().c_str(), config.error.c_str());
     return std::nullopt;
   }
+  nightcap::config::Settings settings = config.settings;
+  // With nothing on Fleasion's port its proxy would fail every request,
+  // the update included, so this launch goes without it.
+  if (settings.fleasion.enabled && settings.fleasion.proxy_mode == nightcap::config::FleasionProxyMode::kEnvironment &&
+      !nightcap::runtime::FleasionProxyReachable(settings.fleasion.proxy_port, 250)) {
+    std::fprintf(stderr, "nightcap-run: nothing is listening on Fleasion's proxy port %d; starting without Fleasion\n",
+                 settings.fleasion.proxy_port);
+    settings.fleasion.enabled = false;
+  }
   std::string error;
-  if (!nightcap::config::ExportEnvironment(config.settings, &error)) {
+  if (!nightcap::config::ExportEnvironment(settings, &error)) {
     std::fprintf(stderr, "nightcap-run: %s\n", error.c_str());
     return std::nullopt;
   }
-  *headless = *headless || config.settings.runtime.headless;
+  *headless = *headless || settings.runtime.headless;
 
   // The updater's test launch runs beside the user's session, on its own lock.
   std::error_code state_error;
