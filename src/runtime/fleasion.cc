@@ -44,4 +44,14 @@ bool FleasionProxyReachable(int port, int timeout_ms) {
   return reachable;
 }
 
+std::optional<bool> SoberInstalled(const Environment& environment, const std::filesystem::path& home,
+                                   const std::filesystem::path& system_flatpak) {
+  if (environment.HasNonEmpty("FLATPAK_ID")) return std::nullopt;
+  for (const auto& root : {system_flatpak, home / ".local/share/flatpak"}) {
+    std::error_code error;
+    if (std::filesystem::is_directory(root / "app/org.vinegarhq.Sober/current/active", error)) return true;
+  }
+  return false;
+}
+
 }  // namespace nightcap::runtime

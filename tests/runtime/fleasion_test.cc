@@ -9,6 +9,11 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+
 namespace nightcap::runtime {
 namespace {
 
@@ -48,6 +53,55 @@ TEST(FleasionTest, ProxyIsUnreachableOnAPortThatIsOutOfRange) {
   EXPECT_FALSE(FleasionProxyReachable(0, 100));
   EXPECT_FALSE(FleasionProxyReachable(-1, 100));
   EXPECT_FALSE(FleasionProxyReachable(65536, 100));
+}
+
+class MapEnvironment final : public Environment {
+ public:
+  explicit MapEnvironment(std::map<std::string, std::string, std::less<>> values = {}) : values_(std::move(values)) {}
+  std::optional<std::string> Get(std::string_view name) const override {
+    const auto it = values_.find(name);
+    return it == values_.end() ? std::nullopt : std::optional<std::string>(it->second);
+  }
+
+ private:
+  std::map<std::string, std::string, std::less<>> values_;
+};
+
+class SoberInstallTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    root_ = std::filesystem::path(::testing::TempDir()) / ("fleasion_sober_" + std::to_string(getpid()));
+    std::filesystem::remove_all(root_);
+    std::filesystem::create_directories(root_ / "home");
+    std::filesystem::create_directories(root_ / "system");
+  }
+  void TearDown() override { std::filesystem::remove_all(root_); }
+
+  static void Deploy(const std::filesystem::path& flatpak_root) {
+    std::filesystem::create_directories(flatpak_root / "app/org.vinegarhq.Sober/current/active");
+  }
+
+  std::optional<bool> Installed(const MapEnvironment& environment = MapEnvironment()) const {
+    return SoberInstalled(environment, root_ / "home", root_ / "system");
+  }
+
+  std::filesystem::path root_;
+};
+
+TEST_F(SoberInstallTest, IsMissingWhenNoFlatpakHasIt) { EXPECT_EQ(Installed(), std::optional<bool>(false)); }
+
+TEST_F(SoberInstallTest, IsFoundInTheSystemInstallation) {
+  Deploy(root_ / "system");
+  EXPECT_EQ(Installed(), std::optional<bool>(true));
+}
+
+TEST_F(SoberInstallTest, IsFoundInTheUserInstallation) {
+  Deploy(root_ / "home/.local/share/flatpak");
+  EXPECT_EQ(Installed(), std::optional<bool>(true));
+}
+
+TEST_F(SoberInstallTest, IsUnknownInsideNightcapsFlatpak) {
+  EXPECT_EQ(Installed(MapEnvironment({{"FLATPAK_ID", "io.github.CoderDayton.nightcap"}})), std::nullopt);
 }
 
 }  // namespace

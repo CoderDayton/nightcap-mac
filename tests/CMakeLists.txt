@@ -556,6 +556,13 @@ if(TARGET Nightcap::SettingsModel AND TARGET Nightcap::Update)
     Nightcap::CompileOptions
     GTest::gtest_main)
   gtest_discover_tests(settings_model_test)
+
+  add_executable(fflag_presets_test ui/fflag_presets_test.cc)
+  target_link_libraries(fflag_presets_test PRIVATE
+    Nightcap::SettingsModel
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(fflag_presets_test)
 endif()
 
 if(TARGET Nightcap::Update)

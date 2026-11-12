@@ -12,7 +12,7 @@ endif()
 # What Settings shows and how each row maps to config.yaml; no GTK.
 find_package(nlohmann_json QUIET)
 if(TARGET nlohmann_json::nlohmann_json)
-  add_library(nightcap_settings_model STATIC settings_model.cc "${PROJECT_SOURCE_DIR}/src/config/fflags_file.cc")
+  add_library(nightcap_settings_model STATIC settings_model.cc fflag_presets.cc "${PROJECT_SOURCE_DIR}/src/config/fflags_file.cc")
   add_library(Nightcap::SettingsModel ALIAS nightcap_settings_model)
   target_include_directories(nightcap_settings_model PUBLIC "${PROJECT_SOURCE_DIR}/include")
   target_link_libraries(nightcap_settings_model
@@ -50,7 +50,7 @@ target_compile_options(nightcap_failure_dialog PRIVATE -Wno-old-style-cast)
 pkg_check_modules(FONTCONFIG QUIET IMPORTED_TARGET fontconfig)
 if(TARGET Nightcap::SettingsModel AND TARGET Nightcap::SkyPack AND TARGET Nightcap::CustomFont AND
    TARGET Nightcap::Platform AND TARGET PkgConfig::FONTCONFIG)
-  add_executable(nightcap_settings settings_window.cc)
+  add_executable(nightcap_settings settings_window.cc fflag_editor.cc)
   set_target_properties(nightcap_settings PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools/run")
   # The window icon header src/platform generates.
   target_include_directories(nightcap_settings PRIVATE "${PROJECT_BINARY_DIR}/generated/platform")
