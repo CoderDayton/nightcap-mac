@@ -50,6 +50,7 @@ typedef struct {
 - (BOOL)isHidden;
 - (id)window;
 - (id)superview;
+- (void)setAutoresizingMask:(NSUInteger)mask;
 @end
 
 @interface NSWindow : NSResponder
@@ -145,6 +146,20 @@ int probe_view_conversion(void) {
   NSPoint q = [child convertPoint:(NSPoint){100, 100} fromView:parent];
   return (int)p.x + 10 * (int)p.y + 100 * ((int)q.x == 95 && (int)q.y == 93) + 1000 * ([child superview] == parent);
 }
+
+// Subviews of the content view: one that fills it, one held to its top-right corner.
+static NSView *g_fill, *g_corner;
+int probe_add_subviews(void) {
+  g_fill = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {400, 300}}];
+  [g_fill setAutoresizingMask:2 | 16];
+  g_corner = [[NSView alloc] initWithFrame:(NSRect){{300, 250}, {100, 50}}];
+  [g_corner setAutoresizingMask:1 | 8];
+  [[g_window contentView] addSubview:g_fill];
+  [[g_window contentView] addSubview:g_corner];
+  return 0;
+}
+int probe_fill_size(void) { return (int)[g_fill frame].size.width * 1000 + (int)[g_fill frame].size.height; }
+int probe_corner_origin(void) { return (int)[g_corner frame].origin.x * 1000 + (int)[g_corner frame].origin.y; }
 
 int probe_screen_width(void) { return (int)[[NSScreen mainScreen] frame].size.width; }
 

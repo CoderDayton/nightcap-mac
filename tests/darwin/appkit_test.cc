@@ -147,6 +147,18 @@ TEST_F(DarwinAppKit, ResizeUpdatesTheContentViewAndTellsTheDelegate) {
   EXPECT_EQ(call("_probe_resizes"), 1);
 }
 
+// RobloxPlayer sizes its drawable from its game view, a subview of the content view.
+TEST_F(DarwinAppKit, ResizeAppliesTheSubviewsAutoresizingMasks) {
+  call("_probe_add_subviews");
+  appkit::RawEvent resize;
+  resize.kind = appkit::EventKind::kWindowResized;
+  resize.dx = 500;
+  resize.dy = 400;
+  deliver(resize);
+  EXPECT_EQ(call("_probe_fill_size"), 500 * 1000 + 400);
+  EXPECT_EQ(call("_probe_corner_origin"), 400 * 1000 + 350);
+}
+
 TEST_F(DarwinAppKit, MainScreenReportsTheBackendDisplay) { EXPECT_EQ(call("_probe_screen_width"), 1920); }
 
 

@@ -213,6 +213,13 @@ class Nib {
     double w = 0, h = 0;
     parse_size(string_field(object, "NSFrameSize"), w, h);
     Id view = msg(cmsg(cls, "alloc"), "initWithFrame:", rect_of(0, 0, w, h));
+    // NSvFlags: the autoresizing mask in the low six bits, 0x100 for
+    // autoresizesSubviews.
+    if (field(object, "NSvFlags")) {
+      const auto flags = static_cast<std::uint64_t>(int_field(object, "NSvFlags"));
+      msg<void>(view, "setAutoresizingMask:", flags & 0x3f);
+      msg<void>(view, "setAutoresizesSubviews:", static_cast<signed char>((flags & 0x100) != 0));
+    }
     if (const auto subs = field(object, "NSSubviews")) {
       const auto list = plist_.get(objects_[*subs], "NS.objects");
       if (list) {

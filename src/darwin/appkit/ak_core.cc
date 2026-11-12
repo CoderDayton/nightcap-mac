@@ -151,10 +151,49 @@ Rect view_bounds(Id self, Sel) {
   const State& s = S(self);
   return rect_of(s.bounds.origin.x, s.bounds.origin.y, s.frame.size.width, s.frame.size.height);
 }
+// One axis of -resizeWithOldSuperviewSize:. The change is shared by the
+// parts the mask lets grow, in proportion to their sizes.
+void resize_axis(double& origin, double& size, double old_extent, double delta, std::uint64_t mask, std::uint64_t low,
+                 std::uint64_t grow, std::uint64_t high) {
+  const double parts[3] = {(mask & low) != 0 ? std::max(origin, 0.0) : 0, (mask & grow) != 0 ? std::max(size, 0.0) : 0,
+                           (mask & high) != 0 ? std::max(old_extent - origin - size, 0.0) : 0};
+  const int flexible = ((mask & low) != 0) + ((mask & grow) != 0) + ((mask & high) != 0);
+  if (flexible == 0) return;
+  const double total = parts[0] + parts[1] + parts[2];
+  const auto share = [&](int i, std::uint64_t bit) {
+    if ((mask & bit) == 0) return 0.0;
+    return total > 0 ? delta * parts[i] / total : delta / flexible;
+  };
+  origin += share(0, low);
+  size = std::max(size + share(1, grow), 0.0);
+}
+
+// AppKit's default for autoresizesSubviews is YES.
+bool resizes_subviews(Id view) {
+  const auto& slots = S(view).slots;
+  const auto it = slots.find("autoresizesSubviews");
+  return it == slots.end() || it->second.v[0] != 0;
+}
+
+void resize_subviews(Id self, Size old) {
+  const Size now = S(self).frame.size;
+  if (!resizes_subviews(self)) return;
+  const std::vector<Id> subviews = S(self).subviews;
+  for (Id sub : subviews) {
+    const auto mask = static_cast<std::uint64_t>(number_prop(sub, "autoresizingMask"));
+    Rect frame = S(sub).frame;
+    resize_axis(frame.origin.x, frame.size.width, old.width, now.width - old.width, mask, 1, 2, 4);
+    resize_axis(frame.origin.y, frame.size.height, old.height, now.height - old.height, mask, 8, 16, 32);
+    msg<void>(sub, "setFrame:", frame);
+  }
+}
+
 void view_set_frame(Id self, Sel, Rect frame) {
   State& s = S(self);
+  const Size old = s.frame.size;
   s.frame = frame;
   s.bounds.size = frame.size;
+  if (old.width != frame.size.width || old.height != frame.size.height) resize_subviews(self, old);
   if (s.window != nullptr && s.window != self) gl_view_changed(self);
 }
 void view_set_bounds(Id self, Sel, Rect bounds) { S(self).bounds = bounds; }
@@ -400,7 +439,7 @@ void layout_content(Id self) {
   State& s = S(self);
   if (s.content_view == nullptr) return;
   const Rect content = content_rect_for(s.frame, s.style_mask);
-  view_set_frame(s.content_view, nullptr, rect_of(0, 0, content.size.width, content.size.height));
+  msg<void>(s.content_view, "setFrame:", rect_of(0, 0, content.size.width, content.size.height));
 }
 
 Id window_init(Id self, Sel, Rect content, std::uint64_t mask, std::uint64_t, signed char) {
