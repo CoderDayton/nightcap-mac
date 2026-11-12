@@ -358,10 +358,46 @@ TEST_F(DarwinSystem, ListsOpenFileDescriptors) {
   close(fds[1]);
 }
 
+// The client finds ~/Library through getpwuid; a session with its own HOME,
+// such as the updater's test launch, must keep the client's files there.
+TEST_F(DarwinSystem, CurrentUsersHomeFollowsTheEnvironment) {
+  const passwd* host = getpwuid(getuid());
+  ASSERT_NE(host, nullptr);
+  const std::string host_dir = host->pw_dir;
+  const char* old_home = std::getenv("HOME");
+  const std::string saved = old_home != nullptr ? old_home : "";
+  const auto lookup = fn<abi::passwd* (*)(unsigned)>("_probe_getpwuid");
+
+  ASSERT_EQ(setenv("HOME", "/tmp/nightcap-other-home", 1), 0);
+  EXPECT_STREQ(lookup(getuid())->pw_dir, "/tmp/nightcap-other-home");
+  abi::passwd entry{};
+  void* found = nullptr;
+  std::vector<char> buffer(4096);
+  ASSERT_EQ(fn<int (*)(unsigned, void*, char*, std::size_t, void**)>("_probe_getpwuid_r")(
+                getuid(), &entry, buffer.data(), buffer.size(), &found),
+            0);
+  EXPECT_STREQ(entry.pw_dir, "/tmp/nightcap-other-home");
+  if (getuid() != 0) {
+    const passwd* root = getpwuid(0);
+    ASSERT_NE(root, nullptr);
+    const std::string root_dir = root->pw_dir;
+    EXPECT_EQ(lookup(0)->pw_dir, root_dir);
+  }
+
+  ASSERT_EQ(setenv("HOME", "relative", 1), 0);
+  EXPECT_EQ(lookup(getuid())->pw_dir, host_dir);
+  ASSERT_EQ(unsetenv("HOME"), 0);
+  EXPECT_EQ(lookup(getuid())->pw_dir, host_dir);
+  if (old_home != nullptr) {
+    ASSERT_EQ(setenv("HOME", saved.c_str(), 1), 0);
+  }
+}
+
 TEST_F(DarwinSystem, UserAndUsageMatchTheHost) {
   const passwd* host = getpwuid(getuid());
   ASSERT_NE(host, nullptr);
-  const std::string name = host->pw_name, dir = host->pw_dir;
+  const char* home = std::getenv("HOME");
+  const std::string name = host->pw_name, dir = home != nullptr && home[0] == '/' ? home : host->pw_dir;
   const auto* user = fn<abi::passwd* (*)(unsigned)>("_probe_getpwuid")(getuid());
   ASSERT_NE(user, nullptr);
   EXPECT_EQ(user->pw_name, name);

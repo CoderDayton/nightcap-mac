@@ -17,7 +17,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <mutex>
 #include <optional>
+#include <set>
+#include <string>
 #include <vector>
 
 #include "clock.h"
@@ -50,6 +53,17 @@ int darwin_uname(abi::utsname* out) {
 
 char kNoClass[] = "";
 
+// The session's HOME, kept for the life of the process because callers hold
+// pw_dir after the environment changes. Null when HOME is not absolute.
+char* session_home() {
+  static std::mutex mutex;
+  static std::set<std::string> seen;
+  const char* home = std::getenv("HOME");
+  if (home == nullptr || home[0] != '/') return nullptr;
+  const std::lock_guard lock(mutex);
+  return const_cast<char*>(seen.emplace(home).first->c_str());
+}
+
 void to_darwin(const ::passwd& host, abi::passwd& out) {
   out = {};
   out.pw_name = host.pw_name;
@@ -59,6 +73,11 @@ void to_darwin(const ::passwd& host, abi::passwd& out) {
   out.pw_class = kNoClass;
   out.pw_gecos = host.pw_gecos;
   out.pw_dir = host.pw_dir;
+  // The client finds ~/Library here, so it follows the session like our
+  // Foundation does.
+  if (host.pw_uid == ::getuid()) {
+    if (char* home = session_home()) out.pw_dir = home;
+  }
   out.pw_shell = host.pw_shell;
 }
 
