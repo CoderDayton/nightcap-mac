@@ -93,6 +93,7 @@ void register_math(loader::HostLibrary& l) {
   define<long double(long double, int)>(l, "_ldexpl", &::ldexpl);
   define<long long(double)>(l, "_llround", &::llround);
   define<long long(float)>(l, "_llroundf", &::llroundf);
+  define<long long(long double)>(l, "_llroundl", &::llroundl);
   define<long(double)>(l, "_lround", &::lround);
   define<long(float)>(l, "_lroundf", &::lroundf);
   define<D1>(l, "_log", &::log);
@@ -112,6 +113,7 @@ void register_math(loader::HostLibrary& l) {
   define<F2>(l, "_remainderf", &::remainderf);
   define<float(float, float, int*)>(l, "_remquof", &::remquof);
   define<D1>(l, "_round", &::round);
+  define<long double(long double)>(l, "_roundl", &::roundl);
   define<double(double, int)>(l, "_scalbn", &::scalbn);
   define<float(float, int)>(l, "_scalbnf", &::scalbnf);
   define<D1>(l, "_sin", &::sin);
