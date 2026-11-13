@@ -345,8 +345,8 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
   if (source == nullptr || target == nullptr || source == target) return fail("a copy needs two textures");
   TextureRegion landing = target_origin;
   landing.size = region.size;
-  NIGHTCAP_TRY_VOID(RegionFits(*source, region));
-  NIGHTCAP_TRY_VOID(RegionFits(*target, landing));
+  NIGHTCAP_TRY(from, RegionFits(*source, region));
+  NIGHTCAP_TRY(to, RegionFits(*target, landing));
   if (source->format().block_bytes != target->format().block_bytes ||
       source->format().aspects != target->format().aspects ||
       source->descriptor().sample_count != target->descriptor().sample_count) {
@@ -363,7 +363,7 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
   copy.srcOffset = region.origin;
   copy.dstSubresource = {target->format().aspects, landing.level, landing.slice, 1};
   copy.dstOffset = landing.origin;
-  copy.extent = region.size;
+  copy.extent = {std::min(from.width, to.width), std::min(from.height, to.height), region.size.depth};
   vkCmdCopyImage(commands, source->image(), source->layout(), target->image(), target->layout(), 1, &copy);
   state.touched.push_back(std::move(source));
   state.touched.push_back(std::move(target));

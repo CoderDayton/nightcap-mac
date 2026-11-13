@@ -496,6 +496,27 @@ TEST_F(MetalDrawTest, MipmapsAreFilteredDownFromTheTopLevel) {
   EXPECT_NEAR(smallest[0].b, 50, 1);
 }
 
+TEST_F(MetalDrawTest, CompressedLevelsCopyInWholeBlocks) {
+  TextureDescriptor descriptor;
+  descriptor.pixel_format = kPixelFormatBC1RGBA;
+  descriptor.width = descriptor.height = 4;
+  descriptor.mip_levels = 3;
+  auto source = Texture::Create(device_, descriptor);
+  auto target = Texture::Create(device_, descriptor);
+  if (!source || !target) GTEST_SKIP() << "no BC textures";
+  const std::shared_ptr<Texture> from(std::move(*source));
+  const std::shared_ptr<Texture> to(std::move(*target));
+  const std::vector<std::uint8_t> block(8, 0x55);
+  auto buffer = NewBuffer();
+  const TextureRegion smallest{2, 0, {0, 0, 0}, {4, 4, 1}};
+  const Result<void> uploaded = buffer->CopyBufferToTexture(Holding(block), 0, 0, from, smallest);
+  ASSERT_TRUE(uploaded) << uploaded.error().message;
+  EXPECT_FALSE(buffer->CopyTextureToTexture(from, {2, 0, {0, 0, 0}, {8, 8, 1}}, to, {2, 0, {0, 0, 0}, {}}));
+  const Result<void> copied = buffer->CopyTextureToTexture(from, smallest, to, {2, 0, {0, 0, 0}, {}});
+  ASSERT_TRUE(copied) << copied.error().message;
+  Run(*buffer);
+}
+
 TEST_F(MetalDrawTest, CopiesARegionBetweenTextures) {
   auto source = Target(kRGBA8Unorm, 4);
   auto target = Target(kRGBA8Unorm, kSize);

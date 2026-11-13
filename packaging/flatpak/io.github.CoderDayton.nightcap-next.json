@@ -1,0 +1,215 @@
+{
+  "app-id": "io.github.CoderDayton.nightcap-next",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "50",
+  "sdk": "org.gnome.Sdk",
+  "sdk-extensions": [
+    "org.freedesktop.Sdk.Extension.llvm22"
+  ],
+  "command": "nightcap",
+  "separate-locales": false,
+  "finish-args": [
+    "--share=ipc",
+    "--share=network",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--socket=pulseaudio",
+    "--device=all",
+    "--talk-name=com.feralinteractive.GameMode",
+    "--talk-name=org.freedesktop.secrets",
+    "--filesystem=xdg-run/app/com.discordapp.Discord",
+    "--filesystem=xdg-run/discord-ipc-0",
+    "--filesystem=xdg-run/discord-ipc-1",
+    "--filesystem=xdg-run/discord-ipc-2",
+    "--filesystem=xdg-run/discord-ipc-3",
+    "--filesystem=xdg-run/discord-ipc-4",
+    "--filesystem=xdg-run/discord-ipc-5",
+    "--filesystem=xdg-run/discord-ipc-6",
+    "--filesystem=xdg-run/discord-ipc-7",
+    "--filesystem=xdg-run/discord-ipc-8",
+    "--filesystem=xdg-run/discord-ipc-9"
+  ],
+  "build-options": {
+    "strip": true,
+    "no-debuginfo": true
+  },
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/share/cmake",
+    "/share/pkgconfig",
+    "/share/man",
+    "*.a",
+    "*.la"
+  ],
+  "modules": [
+    {
+      "name": "sdl3",
+      "buildsystem": "cmake-ninja",
+      "config-opts": [
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DSDL_SHARED=ON",
+        "-DSDL_STATIC=OFF",
+        "-DSDL_TESTS=OFF",
+        "-DSDL_EXAMPLES=OFF"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.10/SDL3-3.4.10.tar.gz",
+          "sha256": "12b34280415ec8418c864408b93d008a20a6530687ee613d60bfbd20411f2785"
+        }
+      ]
+    },
+    {
+      "name": "nlohmann-json",
+      "buildsystem": "cmake-ninja",
+      "config-opts": [
+        "-DJSON_BuildTests=OFF"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz",
+          "sha256": "42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa"
+        }
+      ]
+    },
+    {
+      "name": "vulkan-memory-allocator",
+      "buildsystem": "cmake-ninja",
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.tar.gz",
+          "sha256": "c5f3db848fca9cb9726b41f256cc3007773321fa92a86d1e0902e66474e8a9e3"
+        }
+      ]
+    },
+    {
+      "name": "spirv-headers",
+      "buildsystem": "cmake-ninja",
+      "config-opts": [
+        "-DSPIRV_HEADERS_ENABLE_TESTS=OFF"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://github.com/KhronosGroup/SPIRV-Headers/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz",
+          "sha256": "5b3a0d099f5c7649e29c0938476c462e71d66ad89a0bde42fa1ba3eb476956c9"
+        }
+      ]
+    },
+    {
+      "name": "minizip",
+      "buildsystem": "simple",
+      "build-commands": [
+        "cd contrib/minizip && autoreconf --force --install",
+        "cd contrib/minizip && ./configure --prefix=/app --disable-static --disable-demos",
+        "make -C contrib/minizip -j${FLATPAK_BUILDER_N_JOBS}",
+        "make -C contrib/minizip install",
+        "install -Dm644 contrib/minizip/ints.h /app/include/minizip/ints.h"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.xz",
+          "sha256": "d7a0654783a4da529d1bb793b7ad9c3318020af77667bcae35f95d0e42a792f3"
+        }
+      ]
+    },
+    {
+      "name": "nightcap",
+      "buildsystem": "cmake-ninja",
+      "build-options": {
+        "append-path": "/usr/lib/sdk/llvm22/bin",
+        "env": {
+          "NIGHTCAP_APPLE_OSS": "/run/build/nightcap/apple-oss"
+        }
+      },
+      "config-opts": [
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DBUILD_TESTING=OFF",
+        "-DNIGHTCAP_SDL=ON",
+        "-DNIGHTCAP_CURL=ON",
+        "-DNIGHTCAP_UI=ON",
+        "-DNIGHTCAP_WEBVIEW=ON",
+        "-DNIGHTCAP_LLVM_SOURCE_DIR=/run/build/nightcap/llvm-src",
+        "-DNIGHTCAP_LLVM_LIBRARY=/usr/lib/sdk/llvm22/lib/libLLVM.so",
+        "-DNIGHTCAP_LLVM_INCLUDE_DIR=/usr/lib/sdk/llvm22/include"
+      ],
+      "post-install": [
+        "install -Dm644 /usr/lib/sdk/llvm22/lib/libLLVM.so.22.1 /app/lib/libLLVM.so.22.1",
+        "install -Dm644 LICENSE /app/share/licenses/io.github.CoderDayton.nightcap-next/LICENSE"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "../..",
+          "skip": [
+            ".git",
+            ".flatpak-builder",
+            "assets",
+            "build",
+            "build-asan",
+            "build-flatpak",
+            "build-rel",
+            "carryover",
+            "dist",
+            "third_party"
+          ]
+        },
+        {
+          "type": "archive",
+          "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.4/llvm-project-23.1.4.src.tar.xz",
+          "sha256": "819ecf7351f1a66f76b2d701d8942faaf5faeb324cb90c9d5b090de142434bb2",
+          "dest": "llvm-src"
+        },
+        {
+          "type": "archive",
+          "url": "https://github.com/apple-oss-distributions/xnu/archive/refs/tags/xnu-12377.121.6.tar.gz",
+          "sha256": "3898466e5f4ba16c6e2ea291987e097792349a0b34dda89191c4b5e8da29118c",
+          "dest": "apple-oss/xnu-12377.121.6"
+        },
+        {
+          "type": "archive",
+          "url": "https://github.com/apple-oss-distributions/Libc/archive/refs/tags/Libc-1752.120.2.tar.gz",
+          "sha256": "b7b6c6d185ef59187c392824ef464a0ebdb6b962d1574abbb93d3aa15e20d826",
+          "dest": "apple-oss/Libc-1752.120.2"
+        },
+        {
+          "type": "archive",
+          "url": "https://github.com/apple-oss-distributions/libpthread/archive/refs/tags/libpthread-539.100.4.tar.gz",
+          "sha256": "c815492b81044b1cf8d53b124a9ac9503697439e96325daac982adad934d7cd4",
+          "dest": "apple-oss/libpthread-539.100.4"
+        },
+        {
+          "type": "archive",
+          "url": "https://github.com/apple-oss-distributions/Libinfo/archive/refs/tags/Libinfo-600.tar.gz",
+          "sha256": "ea37be1f7876e8ca20761ab03f484f1cb0fa1ac15c437bb5615167c88529563b",
+          "dest": "apple-oss/Libinfo-600"
+        },
+        {
+          "type": "archive",
+          "url": "https://github.com/apple-oss-distributions/dyld/archive/refs/tags/dyld-1378.tar.gz",
+          "sha256": "509c8b081153a7b9ff08d6ddf0a681c0ab5190e1e336ef2e9748b801bdb9c59e",
+          "dest": "apple-oss/dyld-1378"
+        },
+        {
+          "type": "archive",
+          "url": "https://github.com/apple-oss-distributions/libplatform/archive/refs/tags/libplatform-375.120.2.tar.gz",
+          "sha256": "c0962595da8899cf54445698fd71bddc2118edb8ce8e3d6e11a29ef96ad754bc",
+          "dest": "apple-oss/libplatform-375.120.2"
+        },
+        {
+          "type": "archive",
+          "url": "https://github.com/apple-oss-distributions/libmalloc/archive/refs/tags/libmalloc-812.100.31.tar.gz",
+          "sha256": "a2966b7790c9dc7b66af22160070b9f7faa9aceb8eb1f89b36cbeb82811d5fff",
+          "dest": "apple-oss/libmalloc-812.100.31"
+        }
+      ]
+    }
+  ]
+}

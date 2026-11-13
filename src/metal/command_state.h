@@ -110,7 +110,7 @@ inline constexpr const char* kDrawableGone = "a drawable the commands draw to ha
 
 void Transition(VkCommandBuffer commands, Texture& texture, VkImageLayout layout);
 // Fails for a drawable's texture, or a region that is not inside a level.
-Result<void> RegionFits(const Texture& texture, const TextureRegion& region);
+Result<VkExtent3D> RegionFits(const Texture& texture, const TextureRegion& region);
 
 struct CommandBuffer::State {
   std::shared_ptr<CommandQueue::Shared> queue;

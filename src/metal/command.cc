@@ -4,6 +4,7 @@
 #include "nightcap/metal/command.h"
 
 #include <deque>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -262,28 +263,39 @@ void CommandBuffer::EndRenderPass() {
   vkCmdEndRendering(commands);
 }
 
-Result<void> RegionFits(const Texture& texture, const TextureRegion& region) {
+Result<VkExtent3D> RegionFits(const Texture& texture, const TextureRegion& region) {
   if (texture.is_drawable()) return fail("a drawable's texture cannot be copied");
   if (region.level >= texture.descriptor().mip_levels || region.slice >= texture.layers()) {
     return fail("the copy names a level or slice the texture lacks");
   }
   const VkExtent3D level = texture.LevelExtent(region.level);
+  const PixelFormat& format = texture.format();
+  const auto blocks = [](std::uint32_t size, std::uint32_t block) { return (size + block - 1) / block * block; };
   const auto inside = [](std::int32_t origin, std::uint32_t size, std::uint32_t limit) {
     return origin >= 0 && size > 0 && static_cast<std::uint64_t>(origin) + size <= limit;
   };
-  if (!inside(region.origin.x, region.size.width, level.width) ||
-      !inside(region.origin.y, region.size.height, level.height) ||
+  if (!inside(region.origin.x, region.size.width, blocks(level.width, format.block_width)) ||
+      !inside(region.origin.y, region.size.height, blocks(level.height, format.block_height)) ||
       !inside(region.origin.z, region.size.depth, level.depth)) {
-    return fail("the copy region is outside the texture");
+    return fail("the copy region " + std::to_string(region.origin.x) + "," + std::to_string(region.origin.y) + "," +
+                std::to_string(region.origin.z) + " " + std::to_string(region.size.width) + "x" +
+                std::to_string(region.size.height) + "x" + std::to_string(region.size.depth) + " at level " +
+                std::to_string(region.level) + " is outside the texture's " + std::to_string(level.width) + "x" +
+                std::to_string(level.height) + "x" + std::to_string(level.depth) + " (format " +
+                std::to_string(static_cast<int>(format.format)) + ")");
   }
-  return {};
+  const auto clamp = [](std::int32_t origin, std::uint32_t size, std::uint32_t limit) {
+    return std::min(size, limit - static_cast<std::uint32_t>(origin));
+  };
+  return VkExtent3D{clamp(region.origin.x, region.size.width, level.width),
+                    clamp(region.origin.y, region.size.height, level.height), region.size.depth};
 }
 
 Result<VkBufferImageCopy> CommandBuffer::CopyRegion(const Buffer& buffer, std::uint64_t offset,
                                                     std::uint32_t bytes_per_row, const Texture& texture,
                                                     const TextureRegion& region) const {
   if (state_->committed || state_->in_pass) return fail("the command buffer cannot copy now");
-  NIGHTCAP_TRY_VOID(RegionFits(texture, region));
+  NIGHTCAP_TRY(extent, RegionFits(texture, region));
   const PixelFormat& format = texture.format();
   const std::uint64_t tight = LevelBytes(format, region.size.width, 1);
   const std::uint64_t pitch = bytes_per_row == 0 ? tight : bytes_per_row;
@@ -297,7 +309,7 @@ Result<VkBufferImageCopy> CommandBuffer::CopyRegion(const Buffer& buffer, std::u
   copy.bufferRowLength = static_cast<std::uint32_t>(pitch / format.block_bytes) * format.block_width;
   copy.imageSubresource = {format.aspects, region.level, region.slice, 1};
   copy.imageOffset = region.origin;
-  copy.imageExtent = region.size;
+  copy.imageExtent = extent;
   return copy;
 }
 
