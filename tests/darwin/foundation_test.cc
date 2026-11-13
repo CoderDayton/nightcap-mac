@@ -111,6 +111,8 @@ TEST_F(DarwinFoundation, PersistentCookiesSurviveRelaunch) {
 
 TEST_F(DarwinFoundation, CookiePropertiesKeepTheirExpiry) { EXPECT_EQ(call("_probe_cookie_expiry"), 7); }
 
+TEST_F(DarwinFoundation, DatesAddIntervalsWithoutChangingTheOriginal) { EXPECT_EQ(call("_probe_date_adding"), 11234); }
+
 TEST_F(DarwinFoundation, TasksRunHostPrograms) { EXPECT_EQ(call("_probe_task"), 3); }
 
 std::vector<std::string>& relaunch_arguments() {

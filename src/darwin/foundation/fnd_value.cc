@@ -192,6 +192,7 @@ double date_since_now_get(Id self, Sel) { return date_value(self) - now_referenc
 double date_unix(Id self, Sel) { return date_value(self) + kReferenceToUnix; }
 double date_reference(Id self, Sel) { return date_value(self); }
 double date_since_date(Id self, Sel, Id other) { return date_value(self) - date_value(other); }
+Id date_adding(Id self, Sel, double seconds) { return keep(date_with(g_classes.date, date_value(self) + seconds)); }
 std::int64_t date_compare(Id self, Sel, Id other) {
   const double a = date_value(self), b = date_value(other);
   return a < b ? -1 : a > b ? 1 : 0;
@@ -352,6 +353,7 @@ void define_values() {
                        .method("timeIntervalSince1970", date_unix)
                        .method("timeIntervalSinceReferenceDate", date_reference)
                        .method("timeIntervalSinceDate:", date_since_date)
+                       .method("dateByAddingTimeInterval:", date_adding)
                        .method("compare:", date_compare)
                        .method("isEqualToDate:", date_is_equal)
                        .method("isEqual:", date_is_equal)

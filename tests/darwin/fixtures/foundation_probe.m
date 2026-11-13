@@ -432,7 +432,14 @@ int probe_cf_run_loop(void) { return CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0
 
 @interface NSDate : NSObject
 + (id)dateWithTimeIntervalSince1970:(double)seconds;
+- (id)dateByAddingTimeInterval:(double)seconds;
+- (double)timeIntervalSince1970;
 @end
+
+int probe_date_adding(void) {
+  NSDate* start = [NSDate dateWithTimeIntervalSince1970:1000.0];
+  return (int)[[start dateByAddingTimeInterval:234.5] timeIntervalSince1970] + ([start timeIntervalSince1970] == 1000.0) * 10000;
+}
 
 @interface NSHTTPCookie : NSObject
 + (NSArray*)cookiesWithResponseHeaderFields:(NSDictionary*)fields forURL:(NSURL*)url;
