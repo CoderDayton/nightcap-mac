@@ -138,7 +138,8 @@ same kind of problem for Android: struct translation, errno, pthread, sockets.
 - CoreAudio (14 C), AudioToolbox (19 C), AudioUnit: output and voice input,
   AAC for video. Done on SDL audio and libavcodec (`docs/DARWIN_FOUNDATION.md`).
 - IOKit (63 C): mostly HID for the bundled SDL3's joystick backend, plus
-  power-source info. GameController (31 C, 7 cls) and ForceFeedback (13 C,
+  power-source info and the display's `IOFBMemorySize` (OpenGL's VRAM budget).
+  Done: no HID devices (`docs/DARWIN_LIBSYSTEM.md`). GameController (31 C, 7 cls) and ForceFeedback (13 C,
   done: no device), CoreHaptics (4 cls).
 - VideoToolbox (31 C), CoreMedia (26 C), CoreVideo (30 C), AVFoundation (4 cls:
   camera capture): voice/video chat and video playback. The three C frameworks

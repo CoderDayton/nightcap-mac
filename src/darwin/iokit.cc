@@ -35,8 +35,6 @@ std::uint32_t g_master_port = 0;
 
 Id new_object() { return objc::retain(fnd::make_instance(g_object)); }
 
-// The registry holds one entry, the platform expert, which carries the
-// machine's model, UUID and serial number. Every other lookup finds nothing.
 constexpr std::uint32_t kPlatformExpert = 1;
 constexpr std::uint64_t kPlatformExpertId = 0x100000100;
 

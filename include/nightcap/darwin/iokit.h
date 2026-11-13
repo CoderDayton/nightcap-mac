@@ -12,7 +12,6 @@ namespace nightcap::darwin {
 
 inline constexpr std::string_view kIOKitInstallName = "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit";
 
-// An empty registry and HID manager, plus battery power sources from sysfs.
 // The client also imports four SystemConfiguration calls through IOKit.
 loader::HostLibrary make_iokit();
 

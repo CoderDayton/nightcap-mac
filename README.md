@@ -21,7 +21,7 @@ with `NIGHTCAP_METAL=0`). Signed-in play is untested.
 | Foundation core | Done: strings, numbers, collections, data, JSON, errors, locks, `NSInvocation`, `NSURL`, `NSBundle`, run loops, URL loading over libcurl, cookies, `NSTask`, `NSFileHandle`, `NSOperationQueue`; see `docs/DARWIN_FOUNDATION.md` |
 | CoreFoundation | Done: all 111 imports, toll-free bridged over Foundation |
 | OpenGL | Done: every `gl` function the client imports or looks up forwards to the host driver through the context AppKit made current; see `docs/DARWIN_APPKIT.md` |
-| CoreGraphics, IOKit, SystemConfiguration | Done for what the client calls: one 1920x1080 display and inert input events; no HID devices, a registry holding the platform expert (per-launch UUID and serial) and the display's video memory and battery power sources from sysfs; reachability from the default route |
+| CoreGraphics, IOKit, SystemConfiguration | Done for what the client calls: one 1920x1080 display and inert input events; no HID devices; a registry holding the platform expert (per-launch UUID and serial) and the display's video memory; battery power sources from sysfs; reachability from the default route |
 | Carbon, CoreServices | Done: keyboard queries; uniform types, `UCKeyTranslate` and FSEvents over inotify; see `docs/DARWIN_APPKIT.md` |
 | AppKit | Done on SDL3: windows, views, events, nib loading, `NSOpenGLContext`; controls store state and draw nothing; see `docs/DARWIN_APPKIT.md` |
 | `nightcap` | Loads RobloxPlayer with no unbound imports, runs its launch code and draws the Luau app's sign-in screen; brings the saved settings, FPS/ping/location overlay, Discord presence and texture overrides to the client |
@@ -41,7 +41,8 @@ src/darwin/         Darwin layer (Nightcap::Darwin): libSystem, libobjc, Foundat
 src/metal/          Metal objects on Vulkan (Nightcap::Metal)
 src/air/            AIR shaders to SPIR-V (Nightcap::Air)
 src/config/         config.yaml and fflags.json
-src/runtime/        paths, session log, instance lock, helper launchers
+src/runtime/        paths, session log, instance lock, helper launchers, command
+                    line, support bundles, system proxy, notifications
 src/platform/       SDL side: events, key codes, clipboard, displays, gamepads
 src/window/         SDL window host under AppKit
 src/graphics/       present-mode policy, Vulkan device and swapchain, overlay
