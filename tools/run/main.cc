@@ -311,8 +311,10 @@ const char* event_name(nightcap::session::GameEvent::Kind kind) {
 }
 
 void GameWatch::On(const nightcap::session::GameEvent& event) {
-  std::fprintf(stderr, "[nightcap] game %s: place %lld %s:%u\n", event_name(event.kind),
-               static_cast<long long>(event.place_id), event.address.c_str(), event.port);
+  std::string detail;
+  if (event.place_id != 0) detail += " place " + std::to_string(event.place_id);
+  if (!event.address.empty()) detail += " " + event.address + (event.port != 0 ? ":" + std::to_string(event.port) : "");
+  std::fprintf(stderr, "[nightcap] game %s%s\n", event_name(event.kind), detail.c_str());
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
   nightcap::session::ServerInfoOverlay::OnGameEvent(event);
 #endif
