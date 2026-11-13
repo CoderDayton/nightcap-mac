@@ -82,10 +82,10 @@ Spirv::Id Translator::Math(LLVMValueRef call, std::string_view name) {
 
   // Named after GLSL.std.450, and taking the call's arguments as they are.
   constexpr std::array<std::pair<std::string_view, GLSLstd450>, 24> extended{{
-      {"fast_clamp", GLSLstd450FClamp},
+      {"fast_clamp", GLSLstd450NClamp},
       {"mix", GLSLstd450FMix},
-      {"fast_fmax", GLSLstd450FMax},
-      {"fast_fmin", GLSLstd450FMin},
+      {"fast_fmax", GLSLstd450NMax},
+      {"fast_fmin", GLSLstd450NMin},
       {"fast_fract", GLSLstd450Fract},
       {"fast_sqrt", GLSLstd450Sqrt},
       {"fast_rsqrt", GLSLstd450InverseSqrt},

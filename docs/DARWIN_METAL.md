@@ -117,6 +117,13 @@ VulkanMemoryAllocator):
   - A render pass is recorded into a secondary command buffer and begun in
     Vulkan only when the encoder ends, because the textures its draws
     sample have to change layout before the pass begins.
+  - Every attachment is stored when its pass ends, whatever the store
+    action. On a Mac a "don't care" attachment keeps its contents, and the
+    client loads its multisampled scene again after resolving it with
+    `MTLStoreActionMultisampleResolve` (graphics quality 9 and 10).
+  - Shaders keep Metal's math: position is invariant, so a depth pre-pass
+    and the pass after it agree, and `fmin`, `fmax` and `clamp` return the
+    non-NaN operand.
   - Metal's conventions are kept: the viewport is flipped so row 0 is the
     top, and clockwise is front-facing by default.
   - `CAMetalLayer` on the window's swapchain. The first command buffer

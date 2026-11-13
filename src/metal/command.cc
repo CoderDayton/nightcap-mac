@@ -48,9 +48,6 @@ VkAttachmentLoadOp LoadOp(LoadAction action) {
   return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 }
 
-bool Stores(StoreAction action) {
-  return action == StoreAction::kStore || action == StoreAction::kStoreAndMultisampleResolve;
-}
 bool Resolves(StoreAction action) {
   return action == StoreAction::kMultisampleResolve || action == StoreAction::kStoreAndMultisampleResolve;
 }
@@ -176,7 +173,7 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
     info.loadOp = attachment.load == LoadAction::kLoad && texture.layout() == VK_IMAGE_LAYOUT_UNDEFINED
                       ? VK_ATTACHMENT_LOAD_OP_DONT_CARE
                       : LoadOp(attachment.load);
-    info.storeOp = Stores(attachment.store) ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    info.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     Transition(commands, texture, layout);
     state_->touched.push_back(attachment.texture);
     if (Resolves(attachment.store) && attachment.resolve_texture != nullptr) {

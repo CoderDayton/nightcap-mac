@@ -166,6 +166,7 @@ void Translator::DeclareOutput(const Output& output, LLVMTypeRef type) {
       break;
     case Output::Kind::kPosition:
       builtin(spv::BuiltIn::Position);
+      spirv_.Decorate(declared.variable, spv::Decoration::Invariant, {});
       break;
     case Output::Kind::kPointSize:
       builtin(spv::BuiltIn::PointSize);
