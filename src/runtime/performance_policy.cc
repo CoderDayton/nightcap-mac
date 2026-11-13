@@ -13,6 +13,7 @@ bool MergeRuntimeClientSettingsOverrides(std::string_view base_json, std::string
   ApplyCrashReportOverrides(overrides);
   overrides["DFFlagVoiceChatSkipPermissionCheckForTests"] = "False";
   overrides["FFlagVoiceChatSkipPermissionCheckForTests"] = "False";
+  overrides["FFlagCustomTitleBarM1Enabled"] = "False";
   *merged_json = overrides.dump();
   return true;
 }
