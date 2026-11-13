@@ -298,6 +298,9 @@ bool InitializeNetworkSession(AppState* state) {
 
   WebKitCookieManager* cookies =
       webkit_network_session_get_cookie_manager(state->network_session);
+  gchar* cookie_file = g_build_filename(g_get_user_data_dir(), "nightcap", "webview", "cookies.sqlite", nullptr);
+  webkit_cookie_manager_set_persistent_storage(cookies, cookie_file, WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
+  g_free(cookie_file);
   webkit_cookie_manager_set_accept_policy(cookies,
                                           WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS);
   g_signal_connect(cookies, "changed", G_CALLBACK(OnCookiesChanged), state);
@@ -309,7 +312,7 @@ bool InitializeNetworkSession(AppState* state) {
       state->network_session, FALSE);
   webkit_network_session_set_tls_errors_policy(state->network_session,
                                                WEBKIT_TLS_ERRORS_POLICY_FAIL);
-  std::cerr << "[webview] network session ready; cookies stay in memory\n";
+  std::cerr << "[webview] network session ready; cookies are kept, the sign-in is not\n";
   return true;
 }
 
@@ -336,6 +339,7 @@ void FinishRobloxCookieQuery(GObject* source, GAsyncResult* result,
       WEBKIT_COOKIE_MANAGER(source), result, &error);
 
   std::string candidate;
+  SoupCookie* stored_sign_in = nullptr;
   if (error == nullptr) {
     for (GList* item = cookies; item != nullptr; item = item->next) {
       auto* cookie = static_cast<SoupCookie*>(item->data);
@@ -359,6 +363,7 @@ void FinishRobloxCookieQuery(GObject* source, GAsyncResult* result,
         continue;
       }
       candidate.assign(value, size);
+      if (soup_cookie_get_expires(cookie) != nullptr) stored_sign_in = soup_cookie_copy(cookie);
       break;
     }
   }
@@ -367,6 +372,11 @@ void FinishRobloxCookieQuery(GObject* source, GAsyncResult* result,
   }
   g_list_free(cookies);
   g_clear_error(&error);
+  if (stored_sign_in != nullptr) {
+    soup_cookie_set_max_age(stored_sign_in, -1);
+    webkit_cookie_manager_add_cookie(WEBKIT_COOKIE_MANAGER(source), stored_sign_in, nullptr, nullptr, nullptr);
+    soup_cookie_free(stored_sign_in);
+  }
 
   if (!candidate.empty() && candidate != state->last_reported_roblox_cookie) {
     if (QueueHelperEvent(
@@ -475,7 +485,7 @@ void ApplyPendingRobloxCookie(AppState* state) {
   if (state->pending_cookie_operation ==
       PendingRobloxCookieOperation::kRetainPersistent) {
     state->pending_cookie_operation = PendingRobloxCookieOperation::kNone;
-    std::cerr << "[webview] in-memory Roblox cookies retained before guest "
+    std::cerr << "[webview] Roblox cookies retained before guest "
                  "navigation\n";
     StartInitialLoad(state);
     return;

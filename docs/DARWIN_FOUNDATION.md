@@ -245,6 +245,12 @@ or at `NIGHTCAP_WEBVIEW_HELPER`. `-DNIGHTCAP_WEBVIEW=AUTO|ON|OFF` builds it
   ones, `RBXThemeOverride` and `RBXHideThemeSetting`) are set in the page
   before the first load and kept in step while it is open; cookies for other
   domains stay in the store.
+- As with the default `WKWebsiteDataStore` on macOS, the helper keeps its
+  cookies and site storage across launches (`<data>/nightcap/webview/`,
+  cookies in `cookies.sqlite`). The challenge pages (HUMAN, Arkose) see a
+  returning browser instead of one whose cookies were just cleared. The
+  sign-in cookie is the exception: the helper holds it session-only, so it
+  is never written there; the client's cookie store keeps the one saved copy.
 - `RobloxWKHybrid` script messages reach the registered handler as a dictionary
   with the `command` string. `evaluateJavaScript:` runs in the page; no result
   comes back.
