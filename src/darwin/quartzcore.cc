@@ -69,6 +69,162 @@ void layer_add_sublayer(Id self, Sel, Id layer) {
 }
 void layer_ignore(Id, Sel) {}
 
+struct DisplayLink {
+  std::mutex mutex;
+  Id target = nullptr;
+  Sel selector = nullptr;
+  Id view = nullptr;
+  Id timer = nullptr;
+  Id loop = nullptr;
+  Id mode = nullptr;
+  double display_interval = 1.0 / 60;
+  double interval = 1.0 / 60;
+  double timestamp = 0;
+  double target_timestamp = 0;
+  double next_due = 0;
+  double next_screen_check = 0;
+  double requested_hz = 0;
+  FrameRateRange range{};
+  bool paused = false;
+};
+
+DisplayLink& link_of(Id self) { return *fnd::state<DisplayLink>(self); }
+
+void link_stop(DisplayLink& link) {
+  if (link.timer != nullptr) {
+    msg<void>(link.timer, "invalidate");
+    objc::release(link.timer);
+    link.timer = nullptr;
+  }
+}
+
+void link_detach(DisplayLink& link) {
+  link_stop(link);
+  if (link.loop != nullptr) objc::release(link.loop);
+  if (link.mode != nullptr) objc::release(link.mode);
+  link.loop = link.mode = nullptr;
+}
+
+void link_arm(Id self, DisplayLink& link) {
+  link_stop(link);
+  if (link.loop == nullptr || link.paused || link.target == nullptr) return;
+  link.timer = objc::retain(msg<Id>(as_id(objc::class_named("NSTimer")), "timerWithTimeInterval:target:selector:userInfo:repeats:",
+                                    link.interval, self, objc::sel_register("nightcapDisplayLinkTick:"),
+                                    static_cast<Id>(nullptr), true));
+  link.next_due = current_media_time() + link.interval;
+  msg<void>(link.loop, "addTimer:forMode:", link.timer, link.mode);
+}
+
+void link_apply_rate(Id self, DisplayLink& link) {
+  const double display_hz = 1.0 / link.display_interval;
+  const double hz = link.requested_hz;
+  const double interval = 1.0 / (hz > 0 && hz < display_hz ? hz : display_hz);
+  if (interval == link.interval) return;
+  link.interval = interval;
+  if (link.timer != nullptr) link_arm(self, link);
+}
+
+void link_follow_screen(Id self, DisplayLink& link) {
+  Id view = objc::weak_load_retained(&link.view);
+  if (view == nullptr) return;
+  const double hz = ak::view_refresh_hz(view);
+  objc::release(view);
+  if (hz < 1 || 1.0 / hz == link.display_interval) return;
+  link.display_interval = 1.0 / hz;
+  link_apply_rate(self, link);
+}
+
+void link_dealloc(Id self, Sel) {
+  if (auto* link = fnd::state<DisplayLink>(self)) {
+    link_detach(*link);
+    objc::weak_store(&link->view, nullptr);
+    if (link->target != nullptr) objc::release(link->target);
+    delete link;
+  }
+  fnd::state_slot(self) = nullptr;
+  objc::instance_dispose(self);
+}
+
+void link_tick(Id self, Sel, Id) {
+  DisplayLink& link = link_of(self);
+  Id target = nullptr;
+  Sel selector = nullptr;
+  {
+    const std::lock_guard lock(link.mutex);
+    const double now = current_media_time();
+    if (now >= link.next_screen_check) {
+      link.next_screen_check = now + 1;
+      link_follow_screen(self, link);
+    }
+    if (link.paused || link.target == nullptr || now + link.display_interval * 0.5 < link.next_due) return;
+    link.next_due = std::max(link.next_due + link.interval, now);
+    link.timestamp = now;
+    link.target_timestamp = now + link.display_interval;
+    target = objc::retain(link.target);
+    selector = link.selector;
+  }
+  objc::send<void>(target, selector, self);
+  objc::release(target);
+}
+
+void link_add_to_run_loop(Id self, Sel, Id loop, Id mode) {
+  DisplayLink& link = link_of(self);
+  const std::lock_guard lock(link.mutex);
+  if (link.loop != nullptr || loop == nullptr) return;
+  link.loop = objc::retain(loop);
+  link.mode = mode != nullptr ? objc::retain(mode) : nullptr;
+  link_arm(self, link);
+}
+
+void link_remove_from_run_loop(Id self, Sel, Id, Id) {
+  DisplayLink& link = link_of(self);
+  const std::lock_guard lock(link.mutex);
+  link_detach(link);
+}
+
+void link_invalidate(Id self, Sel) {
+  DisplayLink& link = link_of(self);
+  const std::lock_guard lock(link.mutex);
+  link_detach(link);
+  if (link.target != nullptr) objc::release(link.target);
+  link.target = nullptr;
+}
+
+void link_set_range(Id self, Sel, FrameRateRange range) {
+  DisplayLink& link = link_of(self);
+  const std::lock_guard lock(link.mutex);
+  link.range = range;
+  link.requested_hz = range.preferred > 0 ? range.preferred : range.maximum;
+  link_apply_rate(self, link);
+}
+void link_set_fps(Id self, Sel, std::int64_t fps) {
+  DisplayLink& link = link_of(self);
+  const std::lock_guard lock(link.mutex);
+  const auto hz = static_cast<float>(std::max<std::int64_t>(fps, 0));
+  link.range = FrameRateRange{hz, hz, hz};
+  link.requested_hz = hz;
+  link_apply_rate(self, link);
+}
+
+template <typename T, T DisplayLink::*Field>
+T link_get(Id self, Sel) {
+  DisplayLink& link = link_of(self);
+  const std::lock_guard lock(link.mutex);
+  return link.*Field;
+}
+std::int64_t link_fps(Id self, Sel) {
+  DisplayLink& link = link_of(self);
+  const std::lock_guard lock(link.mutex);
+  return static_cast<std::int64_t>(link.range.preferred + 0.5f);
+}
+void link_set_paused(Id self, Sel, bool paused) {
+  DisplayLink& link = link_of(self);
+  const std::lock_guard lock(link.mutex);
+  if (link.paused == paused) return;
+  link.paused = paused;
+  link_arm(self, link);
+}
+
 Id timing_with_name(Id cls, Sel, Id name) {
   Id function = keep(msg(cls, "new"));
   set_object_prop(function, "name", name);
@@ -110,18 +266,54 @@ void define_classes() {
                        {"colorspace", '@'}});
   metal.finish();
 
+  Builder("CADisplayLink", root)
+      .ivar("_impl")
+      .method("dealloc", link_dealloc)
+      .method("nightcapDisplayLinkTick:", link_tick)
+      .method("addToRunLoop:forMode:", link_add_to_run_loop)
+      .method("removeFromRunLoop:forMode:", link_remove_from_run_loop)
+      .method("invalidate", link_invalidate)
+      .method("preferredFrameRateRange", link_get<FrameRateRange, &DisplayLink::range>, "{CAFrameRateRange=fff}16@0:8")
+      .method("setPreferredFrameRateRange:", link_set_range, "v28@0:8{CAFrameRateRange=fff}16")
+      .method("preferredFramesPerSecond", link_fps)
+      .method("setPreferredFramesPerSecond:", link_set_fps)
+      .method("timestamp", link_get<double, &DisplayLink::timestamp>)
+      .method("targetTimestamp", link_get<double, &DisplayLink::target_timestamp>)
+      .method("duration", link_get<double, &DisplayLink::display_interval>)
+      .method("isPaused", link_get<bool, &DisplayLink::paused>)
+      .method("setPaused:", link_set_paused)
+      .finish();
+
   Builder timing("CAMediaTimingFunction", root);
   timing.ivar("_impl").method("dealloc", ak_dealloc).cmethod("functionWithName:", timing_with_name);
   add_fallback(timing);
   timing.finish();
 }
 
-}  // namespace
-
-loader::HostLibrary make_quartzcore() {
+void ensure_classes() {
   ensure_foundation_defined();
   static std::once_flag once;
   std::call_once(once, define_classes);
+}
+
+}  // namespace
+
+Id ak::display_link_create(Id target, Sel selector, Id view) {
+  ensure_classes();
+  Id self = fnd::make_instance(objc::class_named("CADisplayLink"));
+  auto* link = new DisplayLink;
+  link->target = objc::retain(target);
+  link->selector = selector;
+  objc::weak_store(&link->view, view);
+  const double refresh_hz = view_refresh_hz(view);
+  link->display_interval = link->interval = 1.0 / (refresh_hz >= 1 ? refresh_hz : 60);
+  link->next_screen_check = current_media_time() + 1;
+  fnd::state_slot(self) = link;
+  return keep(self);
+}
+
+loader::HostLibrary make_quartzcore() {
+  ensure_classes();
   loader::HostLibrary library{std::string(kQuartzCoreInstallName)};
   for (const char* name : {"CALayer", "CAMetalLayer", "CAMediaTimingFunction"}) {
     objc::Class cls = objc::class_named(name);

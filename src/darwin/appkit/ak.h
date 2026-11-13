@@ -110,6 +110,8 @@ void set_number_prop(Id self, const char* key, double value);
 
 void ak_dealloc(Id self, Sel);
 void add_fallback(Builder& builder);
+Id display_link_create(Id target, Sel selector, Id view);
+double view_refresh_hz(Id view);
 
 void post(const char* name, Id object);
 Id notification_name(const char* name);

@@ -67,6 +67,10 @@ class DarwinAppKit : public ::testing::Test {
 
 TEST_F(DarwinAppKit, TitledWindowsAddATitleBarToTheFrame) { EXPECT_EQ(call("_probe_frame_height"), 328); }
 
+TEST_F(DarwinAppKit, DisplayLinksTickOnTheRunLoopUntilInvalidated) { EXPECT_EQ(call("_probe_display_link_ticks"), 1); }
+
+TEST_F(DarwinAppKit, DisplayLinksHonourPreferredRateAndPause) { EXPECT_EQ(call("_probe_display_link_rate"), 1); }
+
 TEST_F(DarwinAppKit, ContentViewFillsTheContentRect) {
   EXPECT_EQ(call("_probe_content_width"), 400);
   EXPECT_EQ(call("_probe_content_height"), 300);

@@ -657,6 +657,7 @@ appkit::Display display_of(Id self) {
   return index < displays.size() ? displays[index] : appkit::Display{0, 0, 1920, 1080, 1, 60, ""};
 }
 Id screen_main(Class, Sel) { return screen_make(0); }
+Id view_display_link(Id self, Sel, Id target, Sel selector) { return display_link_create(target, selector, self); }
 Id screen_all(Class, Sel) {
   std::vector<Id> list;
   for (std::size_t i = 0; i < appkit_backend().displays().size(); ++i) list.push_back(screen_make(i));
@@ -676,6 +677,12 @@ Id screen_device_description(Id self, Sel) {
 Insets screen_safe_area(Id, Sel) { return Insets{}; }
 
 }  // namespace
+
+double view_refresh_hz(Id view) {
+  Id window = view != nullptr ? msg<Id>(view, "window") : nullptr;
+  Id screen = window != nullptr ? msg<Id>(window, "screen") : nullptr;
+  return display_of(screen != nullptr ? screen : screen_make(0)).refresh_hz;
+}
 
 void window_deliver(Id window, const appkit::RawEvent& event) {
   using appkit::EventKind;
@@ -770,7 +777,8 @@ void define_core() {
       .method("addTrackingArea:", ignore_object)
       .method("removeTrackingArea:", ignore_object)
       .method("dealloc", view_dealloc)
-      .method("setLayer:", view_set_layer);
+      .method("setLayer:", view_set_layer)
+      .method("displayLinkWithTarget:selector:", view_display_link);
   define_props(view, {{"hidden", 'b', "isHidden"}, {"wantsLayer", 'b'}, {"layer", '@'}, {"autoresizingMask", 'i'},
                       {"autoresizesSubviews", 'b'}, {"alphaValue", 'd'}, {"translatesAutoresizingMaskIntoConstraints", 'b'},
                       {"postsBoundsChangedNotifications", 'b'}, {"layerContentsRedrawPolicy", 'i'},

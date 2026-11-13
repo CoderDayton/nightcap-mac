@@ -155,9 +155,10 @@ VulkanMemoryAllocator):
     pass `spirv-val` for Vulkan 1.3 in about 8 s (`air_test` with
     `-DNIGHTCAP_SHADER_PACK=<shaders_metal_osx.pack>`). What they compute
     has not been checked against Metal yet.
-- Not built: Metal source compilation, AppKit's
-  `displayLinkWithTarget:selector:` (the client asks for it and carries on),
-  the CoreVideo Metal texture cache and IOSurface sharing.
+- Not built: Metal source compilation, the CoreVideo Metal texture cache and
+  IOSurface sharing. `displayLinkWithTarget:selector:` gives a
+  `CADisplayLink` that ticks from a run-loop timer at the screen's refresh
+  rate (or its preferred rate), not from presentation.
 - Not checked: frames in a game. Only the landing page has been seen; the
   account this is developed with cannot sign in.
 - Left in `carryover/`, to bring back only if the problem they solved shows

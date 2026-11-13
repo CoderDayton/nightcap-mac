@@ -334,4 +334,72 @@ int probe_launch(void) {
 int probe_links_opened(void) { return g_opened; }
 int probe_last_link_length(void) { return g_last_link_length; }
 
+@interface NSRunLoop : NSObject
++ (id)mainRunLoop;
+- (void)runUntilDate:(id)date;
+@end
+@interface NSDate : NSObject
++ (id)dateWithTimeIntervalSinceNow:(double)seconds;
+@end
+@interface CADisplayLink : NSObject
+- (void)addToRunLoop:(id)loop forMode:(id)mode;
+- (void)invalidate;
+- (double)timestamp;
+- (double)targetTimestamp;
+- (double)duration;
+- (long)preferredFramesPerSecond;
+- (void)setPreferredFramesPerSecond:(long)fps;
+- (void)setPaused:(BOOL)paused;
+@end
+@interface NSView (DisplayLink)
+- (id)displayLinkWithTarget:(id)target selector:(SEL)selector;
+@end
+
+static int g_ticks;
+static int g_ordered = 1;
+static double g_last_timestamp;
+
+@interface Ticker : NSObject
+@end
+@implementation Ticker
+- (void)tick:(CADisplayLink*)link {
+  if ([link targetTimestamp] <= [link timestamp] || [link timestamp] < g_last_timestamp || [link duration] <= 0) g_ordered = 0;
+  g_last_timestamp = [link timestamp];
+  g_ticks++;
+}
+@end
+
+int probe_display_link_ticks(void) {
+  id view = [[NSView alloc] init];
+  id ticker = [[Ticker alloc] init];
+  CADisplayLink* link = [view displayLinkWithTarget:ticker selector:@selector(tick:)];
+  id loop = [NSRunLoop mainRunLoop];
+  [link addToRunLoop:loop forMode:@"kCFRunLoopCommonModes"];
+  [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+  [link invalidate];
+  int during = g_ticks;
+  [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  return (during >= 5 && g_ticks == during && g_ordered) ? 1 : -during;
+}
+
+int probe_display_link_rate(void) {
+  id view = [[NSView alloc] init];
+  id ticker = [[Ticker alloc] init];
+  CADisplayLink* link = [view displayLinkWithTarget:ticker selector:@selector(tick:)];
+  if ([link preferredFramesPerSecond] != 0) return -1;
+  [link setPreferredFramesPerSecond:20];
+  if ([link preferredFramesPerSecond] != 20) return -2;
+  id loop = [NSRunLoop mainRunLoop];
+  int before = g_ticks;
+  [link addToRunLoop:loop forMode:@"kCFRunLoopCommonModes"];
+  [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+  int slowed = g_ticks - before;
+  [link setPaused:YES];
+  int paused_at = g_ticks;
+  [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  [link invalidate];
+  if (slowed < 3 || slowed > 8) return -100 - slowed;
+  return g_ticks == paused_at ? 1 : -3;
+}
+
 int main(void) { return 0; }
