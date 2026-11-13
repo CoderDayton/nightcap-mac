@@ -11,11 +11,13 @@
 #include <ctime>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
 
 #include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/failure_dialog.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/roblox_cookie_jar.h"
 #include "nightcap/runtime/roblox_cookie_store.h"
@@ -175,6 +177,10 @@ void install_cookie_storage() {
   const runtime::Paths paths = runtime::Paths::FromEnvironment(runtime::ProcessEnvironment());
   writer().jar_file = paths.cookie_jar_file();
   writer().credential_file = paths.cookie_file();
+  runtime::SetRobloxCookieWarningHandler([](std::string_view message) {
+    std::thread([text = std::string(message)] { (void)runtime::ShowWarningDialog(runtime::ProcessEnvironment(), text); })
+        .detach();
+  });
   darwin::set_cookie_store({load_installed, save_installed});
 }
 
