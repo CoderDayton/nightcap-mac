@@ -4,8 +4,10 @@
 // AppKit's responder chain, views, windows and screens.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <mutex>
 #include <set>
 
 #include "../foundation/fnd_string.h"
@@ -144,7 +146,6 @@ void forward_event(Id self, Sel cmd, Id event) {
 void ignore(Id, Sel) {}
 void ignore_object(Id, Sel, Id) {}
 void ignore_bool(Id, Sel, signed char) {}
-void ignore_rect_object(Id, Sel, Rect, Id) {}
 
 Rect view_frame(Id self, Sel) { return S(self).frame; }
 Rect view_bounds(Id self, Sel) {
@@ -193,8 +194,12 @@ void view_set_frame(Id self, Sel, Rect frame) {
   const Size old = s.frame.size;
   s.frame = frame;
   s.bounds.size = frame.size;
-  if (old.width != frame.size.width || old.height != frame.size.height) resize_subviews(self, old);
-  if (s.window != nullptr && s.window != self) gl_view_changed(self);
+  const bool resized = old.width != frame.size.width || old.height != frame.size.height;
+  if (resized) resize_subviews(self, old);
+  if (s.window != nullptr && s.window != self) {
+    gl_view_changed(self);
+    if (resized) msg<void>(self, "updateTrackingAreas");
+  }
 }
 void view_set_bounds(Id self, Sel, Rect bounds) { S(self).bounds = bounds; }
 void view_set_origin(Id self, Sel, Point p) {
@@ -222,6 +227,7 @@ void attach_window(Id view, Id window) {
   if (changed) msg<void>(view, "didChangeValueForKey:", constant_string("window"));
   for (Id sub : S(view).subviews) attach_window(sub, window);
   if (responds(view, "viewDidMoveToWindow")) msg<void>(view, "viewDidMoveToWindow");
+  if (changed && window != nullptr) msg<void>(view, "updateTrackingAreas");
 }
 
 void view_detach(Id self) {
@@ -300,6 +306,39 @@ void view_set_layer(Id self, Sel, Id layer) {
   if (layer != nullptr) S(layer).layer_host = self;
 }
 
+void view_add_tracking_area(Id self, Sel, Id area) {
+  auto& areas = S(self).tracking_areas;
+  if (area == nullptr || std::find(areas.begin(), areas.end(), area) != areas.end()) return;
+  objc::retain(area);
+  areas.push_back(area);
+}
+
+void view_remove_tracking_area(Id self, Sel, Id area) {
+  auto& areas = S(self).tracking_areas;
+  const auto at = std::find(areas.begin(), areas.end(), area);
+  if (at == areas.end()) return;
+  areas.erase(at);
+  objc::release(area);
+}
+
+void view_discard_cursor_rects(Id self, Sel) {
+  auto& cursors = S(self).cursor_rects;
+  for (Id cursor : cursors) objc::release(cursor);
+  cursors.clear();
+}
+
+void view_add_cursor_rect(Id self, Sel, Rect, Id cursor) {
+  if (cursor == nullptr) return;
+  S(self).cursor_rects.push_back(objc::retain(cursor));
+}
+
+void window_invalidate_cursor_rects(Id self, Sel, Id view) {
+  if (view == nullptr || !responds(view, "resetCursorRects")) return;
+  msg<void>(view, "resetCursorRects");
+  const std::vector<Id>& cursors = S(view).cursor_rects;
+  if (!cursors.empty() && self == key_window()) msg<void>(cursors.back(), "set");
+}
+
 void view_dealloc(Id self, Sel) {
   for (Id sub : S(self).subviews) S(sub).superview = nullptr;
   view_set_layer(self, nullptr, nullptr);
@@ -315,6 +354,8 @@ State::~State() {
   for (Id sub : subviews) objc::release(sub);
   if (content_view != nullptr) objc::release(content_view);
   for (Id monitor : monitors) objc::release(monitor);
+  for (Id area : tracking_areas) objc::release(area);
+  for (Id cursor : cursor_rects) objc::release(cursor);
 }
 
 State& S(Id self) {
@@ -406,8 +447,21 @@ Id view_hit_test(Id view, Point p) {
   return view;
 }
 
+std::vector<appkit::Display> screen_displays() {
+  static std::mutex mutex;
+  static std::vector<appkit::Display> cached;
+  static std::chrono::steady_clock::time_point fetched;
+  const auto now = std::chrono::steady_clock::now();
+  std::lock_guard<std::mutex> lock(mutex);
+  if (cached.empty() || now - fetched >= std::chrono::seconds(1)) {
+    cached = appkit_backend().displays();
+    fetched = now;
+  }
+  return cached;
+}
+
 double screen_height() {
-  const auto displays = appkit_backend().displays();
+  const auto displays = screen_displays();
   return displays.empty() ? 1080 : displays.front().height;
 }
 
@@ -665,7 +719,7 @@ Id screen_make(std::size_t index) {
   return screen;
 }
 appkit::Display display_of(Id self) {
-  const auto displays = appkit_backend().displays();
+  const auto displays = screen_displays();
   const auto index = static_cast<std::size_t>(number_prop(self, "index"));
   return index < displays.size() ? displays[index] : appkit::Display{0, 0, 1920, 1080, 1, 60, ""};
 }
@@ -673,7 +727,8 @@ Id screen_main(Class, Sel) { return screen_make(0); }
 Id view_display_link(Id self, Sel, Id target, Sel selector) { return display_link_create(target, selector, self); }
 Id screen_all(Class, Sel) {
   std::vector<Id> list;
-  for (std::size_t i = 0; i < appkit_backend().displays().size(); ++i) list.push_back(screen_make(i));
+  const std::size_t count = screen_displays().size();
+  for (std::size_t i = 0; i < count; ++i) list.push_back(screen_make(i));
   return array_from(list);
 }
 Rect screen_frame(Id self, Sel) {
@@ -785,10 +840,10 @@ void define_core() {
       .method("drawRect:", ignore_object)
       .method("viewDidMoveToWindow", ignore)
       .method("updateTrackingAreas", ignore)
-      .method("discardCursorRects", ignore)
-      .method("addCursorRect:cursor:", ignore_rect_object)
-      .method("addTrackingArea:", ignore_object)
-      .method("removeTrackingArea:", ignore_object)
+      .method("discardCursorRects", view_discard_cursor_rects)
+      .method("addCursorRect:cursor:", view_add_cursor_rect)
+      .method("addTrackingArea:", view_add_tracking_area)
+      .method("removeTrackingArea:", view_remove_tracking_area)
       .method("dealloc", view_dealloc)
       .method("setLayer:", view_set_layer)
       .method("displayLinkWithTarget:selector:", view_display_link);
@@ -817,7 +872,7 @@ void define_core() {
       .method("setTitle:", window_set_title)
       .method("styleMask", window_style)
       .method("setStyleMask:", window_set_style)
-      .method("invalidateCursorRectsForView:", ignore_object)
+      .method("invalidateCursorRectsForView:", window_invalidate_cursor_rects)
       .method("makeKeyAndOrderFront:", window_make_key_and_order_front)
       .method("orderFront:", window_order_front)
       .method("orderOut:", window_order_out)

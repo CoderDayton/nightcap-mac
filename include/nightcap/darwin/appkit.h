@@ -31,6 +31,8 @@ enum class EventKind : std::uint8_t {
   kKeyDown,
   kKeyUp,
   kFlagsChanged,
+  kMouseEntered,
+  kMouseExited,
   kWindowResized,
   kWindowMoved,
   kWindowFocus,
@@ -54,6 +56,7 @@ struct RawEvent {
   std::uint32_t key = 0;
   std::uint32_t modifiers = 0;
   bool repeat = false;
+  bool relative = false;
   std::string text;
 };
 

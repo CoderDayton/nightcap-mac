@@ -119,8 +119,14 @@ void cursor_set(Id self, Sel) {
   }
   appkit_backend().set_cursor(shape == 3 ? 0 : shape, nullptr, 0, 0, 0, 0);
 }
-void cursor_hide(Class, Sel) { appkit_backend().set_cursor_visible(false); }
-void cursor_unhide(Class, Sel) { appkit_backend().set_cursor_visible(true); }
+bool g_cursor_hidden = false;
+void cursor_set_hidden(bool hidden) {
+  if (hidden != g_cursor_hidden) std::fprintf(stderr, "  [input] client cursor %s\n", hidden ? "hidden" : "shown");
+  g_cursor_hidden = hidden;
+  appkit_backend().set_cursor_visible(!hidden);
+}
+void cursor_hide(Class, Sel) { cursor_set_hidden(true); }
+void cursor_unhide(Class, Sel) { cursor_set_hidden(false); }
 Id cursor_init(Id self, Sel, Id image, Point hot) {
   set_object_prop(self, "image", image);
   slot(self, "hotSpot").v[0] = hot.x;

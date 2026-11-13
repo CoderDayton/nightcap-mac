@@ -116,6 +116,31 @@ void app_send_event(Id, Sel, Id event) {
   }
 }
 
+struct PointerState {
+  double x = 0, y = 0;
+  double carry_x = 0, carry_y = 0;
+};
+PointerState g_pointer;
+
+constexpr std::uint64_t kTrackingEnteredAndExited = 0x01;
+constexpr std::int64_t kEntered = 8, kExited = 9;
+
+void cross_view(Id view, Id window, bool entered) {
+  const std::vector<Id> areas = S(view).tracking_areas;
+  for (Id area : areas) {
+    if ((static_cast<std::uint64_t>(number_prop(area, "options")) & kTrackingEnteredAndExited) == 0) continue;
+    Id owner = object_prop(area, "owner");
+    const char* selector = entered ? "mouseEntered:" : "mouseExited:";
+    if (owner == nullptr || !responds(owner, selector)) continue;
+    Id event = make_event(entered ? kEntered : kExited, window, Point{g_pointer.x, content_height(window) - g_pointer.y});
+    set_object_prop(event, "trackingArea", area);
+    msg<void>(owner, selector, event);
+    objc::release(event);
+  }
+  const std::vector<Id> subviews = S(view).subviews;
+  for (Id sub : subviews) cross_view(sub, window, entered);
+}
+
 void convert_raw(const appkit::RawEvent& raw, Id app) {
   using appkit::EventKind;
   Id window = window_for_backend(raw.window);
@@ -129,6 +154,12 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     case EventKind::kKeyDown: type = kKeyDown; break;
     case EventKind::kKeyUp: type = kKeyUp; break;
     case EventKind::kFlagsChanged: type = kFlags; break;
+    case EventKind::kMouseEntered:
+    case EventKind::kMouseExited:
+      if (window != nullptr && S(window).content_view != nullptr) {
+        cross_view(S(window).content_view, window, raw.kind == EventKind::kMouseEntered);
+      }
+      return;
     case EventKind::kQuit: msg<void>(app, "terminate:", nullptr); return;
     case EventKind::kNone:
     case EventKind::kWake: return;
@@ -138,18 +169,31 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
   }
   if (window == nullptr) window = key_window();
   if (window == nullptr) return;
+  double x = raw.x, y = raw.y, dx = raw.dx, dy = raw.dy;
+  if (type != kKeyDown && type != kKeyUp && type != kFlags) {
+    if (raw.relative) {
+      x = g_pointer.x, y = g_pointer.y;
+    } else {
+      g_pointer.x = x, g_pointer.y = y;
+    }
+  }
+  if (type != kScroll) {
+    g_pointer.carry_x += dx, g_pointer.carry_y += dy;
+    dx = std::trunc(g_pointer.carry_x), dy = std::trunc(g_pointer.carry_y);
+    g_pointer.carry_x -= dx, g_pointer.carry_y -= dy;
+  }
   const double h = content_height(window);
-  Id event = make_event(type, window, Point{raw.x, h - raw.y});
+  Id event = make_event(type, window, Point{x, h - y});
   set_number_prop(event, "modifierFlags", static_cast<double>(raw.modifiers));
   set_number_prop(event, "buttonNumber", raw.button);
   set_number_prop(event, "clickCount", raw.click_count);
   set_number_prop(event, "keyCode", raw.key);
   set_number_prop(event, "repeat", raw.repeat);
-  set_number_prop(event, "deltaX", raw.dx);
-  set_number_prop(event, "deltaY", raw.dy);
-  set_number_prop(event, "scrollingDeltaX", raw.dx);
-  set_number_prop(event, "scrollingDeltaY", raw.dy);
-  set_number_prop(event, "hasPreciseScrollingDeltas", 1);
+  set_number_prop(event, "deltaX", dx);
+  set_number_prop(event, "deltaY", dy);
+  set_number_prop(event, "scrollingDeltaX", dx);
+  set_number_prop(event, "scrollingDeltaY", dy);
+  set_number_prop(event, "hasPreciseScrollingDeltas", 0);
   set_number_prop(event, "timestamp", static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
                                                               std::chrono::steady_clock::now().time_since_epoch())
                                                               .count()) / 1e6);

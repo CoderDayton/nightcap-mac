@@ -171,9 +171,9 @@ bool WindowPointerCaptureOwner::Pump(bool text_input_active) {
     }
     if (backend_ != nullptr && backend_->ShowsCursorWhileCaptured()) {
       if (native_capture_active) {
-        // First person and shift lock draw the cursor at the center, so the
-        // desktop one goes there and follows what Roblox reports.
-        std::tie(cursor, image) = uncaptured_cursor;
+        if (uncaptured_cursor.first == CursorShape::kCustom) {
+          std::tie(cursor, image) = uncaptured_cursor;
+        }
       } else {
         // An RMB drag keeps a desktop cursor that was already showing.
         cursor = capture_cursor_;

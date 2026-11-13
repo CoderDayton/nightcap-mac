@@ -934,12 +934,14 @@ TEST(WindowPointerCaptureOwnerTest, FirstPersonCentersTheReportedCursor) {
   owner.PublishRobloxCursor(CursorShape::kArrow);
   ASSERT_TRUE(owner.Pump(false));
 
-  // First person: Roblox locks the mouse and draws its cursor at the center.
   query.locked_center = true;
   EXPECT_TRUE(owner.Pump(false));
   EXPECT_TRUE(owner.captured());
-  EXPECT_EQ(owner.cursor(), CursorShape::kArrow);
+  EXPECT_EQ(owner.cursor(), CursorShape::kHidden);
   EXPECT_TRUE(backend.calls.back().center_pointer);
+  owner.PublishRobloxCursor(CursorShape::kPointer);
+  EXPECT_TRUE(owner.Pump(false));
+  EXPECT_EQ(owner.cursor(), CursorShape::kHidden);
 
   // It follows what Roblox reports, such as a game's crosshair.
   const CursorImagePtr crosshair = std::make_shared<CursorImage>();
@@ -995,7 +997,7 @@ TEST(WindowPointerCaptureOwnerTest, LockDuringCameraDragCentersThePointer) {
   EXPECT_TRUE(owner.OnShiftKeyPressed(false));
   EXPECT_TRUE(owner.captured());
   EXPECT_TRUE(backend.calls.back().center_pointer);
-  EXPECT_EQ(owner.cursor(), CursorShape::kPointer);
+  EXPECT_EQ(owner.cursor(), CursorShape::kHidden);
 
   // Releasing the button keeps the lock, and the cursor, at the center.
   EXPECT_TRUE(owner.OnRightButton(false, false));

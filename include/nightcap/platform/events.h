@@ -49,6 +49,10 @@ struct WindowFocusEvent {
   bool focused = false;
 };
 
+struct PointerCrossingEvent {
+  bool entered = false;
+};
+
 struct AudioDevicesChangedEvent {};
 
 struct KeyEvent {
@@ -100,7 +104,8 @@ struct MouseWheelEvent {
 using PlatformEventPayload =
     std::variant<QuitEvent, WindowResizedEvent, WindowMovedEvent, WindowMinimizedEvent, WindowFocusEvent, KeyEvent,
                  TextInputEvent, TextEditingEvent, MouseMotionEvent, MouseButtonEvent, MouseWheelEvent,
-                 GamepadConnectionEvent, GamepadAxisEvent, GamepadButtonEvent, AudioDevicesChangedEvent>;
+                 GamepadConnectionEvent, GamepadAxisEvent, GamepadButtonEvent, AudioDevicesChangedEvent,
+                 PointerCrossingEvent>;
 
 struct PlatformEvent {
   std::uint64_t timestamp_ns = 0;

@@ -213,6 +213,10 @@ class SdlBackend : public Backend {
   }
 
   void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) override {
+    if (shape != last_cursor_kind_) {
+      std::fprintf(stderr, "  [input] client cursor picture %s (%dx%d)\n", shape == 3 ? "custom" : "stock", width, height);
+      last_cursor_kind_ = shape;
+    }
     cursor_image_.reset();
     if (shape == 3 && rgba != nullptr && width > 0 && height > 0) {
       if (system_cursors) {
@@ -277,21 +281,26 @@ class SdlBackend : public Backend {
       r.kind = minimized->minimized ? EventKind::kWindowMinimized : EventKind::kWindowRestored;
     } else if (const auto* focus = std::get_if<platform::WindowFocusEvent>(&event.payload)) {
       r.kind = focus->focused ? EventKind::kWindowFocus : EventKind::kWindowBlur;
+    } else if (const auto* crossing = std::get_if<platform::PointerCrossingEvent>(&event.payload)) {
+      r.kind = crossing->entered ? EventKind::kMouseEntered : EventKind::kMouseExited;
     } else if (const auto* motion = std::get_if<platform::MouseMotionEvent>(&event.payload)) {
       r.kind = (motion->buttons & SDL_BUTTON_LMASK) != 0 ? EventKind::kMouseDragged : EventKind::kMouseMoved;
       r.x = static_cast<double>(motion->x), r.y = static_cast<double>(motion->y);
       r.dx = static_cast<double>(motion->delta_x), r.dy = static_cast<double>(motion->delta_y);
+      r.relative = motion->relative;
       r.modifiers = MacModifierFlags(SDL_GetModState());
     } else if (const auto* button = std::get_if<platform::MouseButtonEvent>(&event.payload)) {
       r.kind = button->pressed ? EventKind::kMouseDown : EventKind::kMouseUp;
       r.x = static_cast<double>(button->x), r.y = static_cast<double>(button->y);
       r.button = button->button == SDL_BUTTON_LEFT ? 0 : button->button == SDL_BUTTON_RIGHT ? 1 : 2;
       r.click_count = button->clicks;
+      r.relative = button->relative;
       r.modifiers = MacModifierFlags(SDL_GetModState());
     } else if (const auto* wheel = std::get_if<platform::MouseWheelEvent>(&event.payload)) {
       r.kind = EventKind::kScroll;
       r.x = static_cast<double>(wheel->mouse_x), r.y = static_cast<double>(wheel->mouse_y);
-      r.dx = static_cast<double>(wheel->delta_x) * 10, r.dy = static_cast<double>(wheel->delta_y) * 10;
+      r.dx = static_cast<double>(wheel->delta_x), r.dy = static_cast<double>(wheel->delta_y);
+      r.relative = wheel->relative;
       r.modifiers = MacModifierFlags(SDL_GetModState());
     } else if (const auto* key = std::get_if<platform::KeyEvent>(&event.payload)) {
       const auto scancode = static_cast<SDL_Scancode>(key->scancode);
@@ -332,6 +341,7 @@ class SdlBackend : public Backend {
   window::CursorImagePtr cursor_image_;
   bool cursor_hidden_ = false;
   bool mouse_lock_registered_ = false;
+  int last_cursor_kind_ = -1;
 
  public:
   bool system_cursors = false;

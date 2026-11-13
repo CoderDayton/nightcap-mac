@@ -34,6 +34,8 @@ typedef struct {
 - (NSPoint)locationInWindow;
 - (unsigned short)keyCode;
 - (double)scrollingDeltaY;
+- (double)deltaX;
+- (BOOL)hasPreciseScrollingDeltas;
 @end
 
 @interface NSResponder : NSObject
@@ -51,6 +53,25 @@ typedef struct {
 - (id)window;
 - (id)superview;
 - (void)setAutoresizingMask:(NSUInteger)mask;
+- (void)addTrackingArea:(id)area;
+- (void)removeTrackingArea:(id)area;
+- (void)addCursorRect:(NSRect)rect cursor:(id)cursor;
+- (void)discardCursorRects;
+@end
+
+@interface NSImage : NSObject
+- (id)initWithSize:(NSSize)size;
+@end
+
+@interface NSCursor : NSObject
++ (id)currentCursor;
++ (id)arrowCursor;
+- (id)initWithImage:(id)image hotSpot:(NSPoint)hot;
+- (void)set;
+@end
+
+@interface NSTrackingArea : NSObject
+- (id)initWithRect:(NSRect)rect options:(NSUInteger)options owner:(id)owner userInfo:(id)info;
 @end
 
 @interface NSWindow : NSResponder
@@ -64,6 +85,7 @@ typedef struct {
 - (BOOL)isKeyWindow;
 - (id)firstResponder;
 - (void)setTitle:(id)title;
+- (void)invalidateCursorRectsForView:(id)view;
 @end
 
 @interface NSApplication : NSResponder
@@ -78,8 +100,10 @@ typedef struct {
 
 extern id NSApp;
 
-static int g_down, g_key, g_scroll, g_resize;
-static double g_x, g_y;
+static int g_down, g_key, g_scroll, g_resize, g_moved_dx, g_precise_scrolls, g_entered, g_exited, g_tracking_updates;
+static id g_tracking;
+static id g_rect_cursor;
+static double g_x, g_y, g_moved_x, g_moved_y;
 static id g_window;
 
 @interface Counter : NSView
@@ -99,6 +123,26 @@ static id g_window;
 }
 - (void)scrollWheel:(id)event {
   g_scroll += (int)[event scrollingDeltaY];
+  g_precise_scrolls += [event hasPreciseScrollingDeltas] ? 1 : 0;
+}
+- (void)updateTrackingAreas {
+  g_tracking_updates++;
+}
+- (void)resetCursorRects {
+  [self discardCursorRects];
+  if (g_rect_cursor != nil) [self addCursorRect:[self bounds] cursor:g_rect_cursor];
+}
+- (void)mouseEntered:(id)event {
+  g_entered++;
+}
+- (void)mouseExited:(id)event {
+  g_exited++;
+}
+- (void)mouseMoved:(id)event {
+  NSPoint p = [event locationInWindow];
+  g_moved_x = p.x;
+  g_moved_y = p.y;
+  g_moved_dx += (int)(float)[event deltaX];
 }
 @end
 
@@ -136,6 +180,30 @@ int probe_mouse_x(void) { return (int)g_x; }
 int probe_mouse_y(void) { return (int)g_y; }
 int probe_key_total(void) { return g_key; }
 int probe_scroll_total(void) { return g_scroll; }
+int probe_precise_scrolls(void) { return g_precise_scrolls; }
+int probe_track(void) {
+  id view = [g_window contentView];
+  g_tracking = [[NSTrackingArea alloc] initWithRect:(NSRect){{0, 0}, {400, 300}} options:(0x01 | 0x80) owner:view userInfo:nil];
+  [view addTrackingArea:g_tracking];
+  g_entered = g_exited = 0;
+  return 0;
+}
+int probe_untrack(void) {
+  [[g_window contentView] removeTrackingArea:g_tracking];
+  return 0;
+}
+int probe_crossings(void) { return g_entered * 10 + g_exited; }
+int probe_tracking_updates(void) { return g_tracking_updates; }
+int probe_cursor_rect(void) {
+  [[NSCursor arrowCursor] set];
+  id image = [[NSImage alloc] initWithSize:(NSSize){16, 16}];
+  g_rect_cursor = [[NSCursor alloc] initWithImage:image hotSpot:(NSPoint){8, 8}];
+  [g_window invalidateCursorRectsForView:[g_window contentView]];
+  return [NSCursor currentCursor] == g_rect_cursor;
+}
+int probe_moved_x(void) { return (int)g_moved_x; }
+int probe_moved_y(void) { return (int)g_moved_y; }
+int probe_moved_dx(void) { return g_moved_dx; }
 int probe_resizes(void) { return g_resize; }
 
 int probe_view_conversion(void) {

@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <map>
 #include <mutex>
 
@@ -55,7 +56,9 @@ double rect_height(Rect rect) { return rect.size.height < 0 ? -rect.size.height 
 std::atomic<bool> g_mouse_associated{true};
 std::atomic<bool> g_lock_centered{false};
 int associate_mouse(bool connected) {
-  g_mouse_associated.store(connected, std::memory_order_relaxed);
+  if (g_mouse_associated.exchange(connected, std::memory_order_relaxed) != connected) {
+    std::fprintf(stderr, "  [input] client mouse lock %s\n", connected ? "off" : "on");
+  }
   if (connected) g_lock_centered.store(false, std::memory_order_relaxed);
   return 0;
 }

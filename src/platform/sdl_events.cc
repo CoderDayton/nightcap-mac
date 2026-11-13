@@ -69,6 +69,10 @@ bool ConvertSdlEvent(SDL_Window* window, const SDL_Event& source, PlatformEvent*
     case SDL_EVENT_WINDOW_FOCUS_LOST:
       destination->payload = WindowFocusEvent{false};
       return true;
+    case SDL_EVENT_WINDOW_MOUSE_ENTER:
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+      destination->payload = PointerCrossingEvent{source.type == SDL_EVENT_WINDOW_MOUSE_ENTER};
+      return true;
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
       destination->payload = KeyEvent{source.key.down, source.key.repeat, static_cast<std::uint32_t>(source.key.scancode),

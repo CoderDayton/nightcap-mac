@@ -166,6 +166,64 @@ TEST_F(DarwinAppKit, ScrollEventsCarryTheirDelta) {
   scroll.dy = 3;
   deliver(scroll);
   EXPECT_EQ(call("_probe_scroll_total"), 3);
+  EXPECT_EQ(call("_probe_precise_scrolls"), 0);
+}
+
+TEST_F(DarwinAppKit, CapturedMotionKeepsThePointerWhereTheCaptureBegan) {
+  appkit::RawEvent moved;
+  moved.kind = appkit::EventKind::kMouseMoved;
+  moved.x = 100;
+  moved.y = 50;
+  deliver(moved);
+  moved.relative = true;
+  for (int step = 1; step <= 5; ++step) {
+    moved.x = 100 + step * 200;
+    moved.y = 50 + step * 200;
+    moved.dx = 200;
+    deliver(moved);
+  }
+  EXPECT_EQ(call("_probe_moved_x"), 100);
+  EXPECT_EQ(call("_probe_moved_y"), 250);
+}
+
+TEST_F(DarwinAppKit, PointerCrossingsReachTrackingAreaOwners) {
+  call("_probe_track");
+  appkit::RawEvent crossing;
+  crossing.kind = appkit::EventKind::kMouseEntered;
+  deliver(crossing);
+  EXPECT_EQ(call("_probe_crossings"), 10);
+  crossing.kind = appkit::EventKind::kMouseExited;
+  deliver(crossing);
+  EXPECT_EQ(call("_probe_crossings"), 11);
+  call("_probe_untrack");
+  crossing.kind = appkit::EventKind::kMouseEntered;
+  deliver(crossing);
+  EXPECT_EQ(call("_probe_crossings"), 11);
+}
+
+TEST_F(DarwinAppKit, AViewsCursorRectSetsTheCursor) { EXPECT_EQ(call("_probe_cursor_rect"), 1); }
+
+TEST_F(DarwinAppKit, ViewsUpdateTheirTrackingAreasWhenPlacedAndResized) {
+  const int placed = call("_probe_tracking_updates");
+  EXPECT_GE(placed, 1);
+  appkit::RawEvent resize;
+  resize.kind = appkit::EventKind::kWindowResized;
+  resize.dx = 500;
+  resize.dy = 400;
+  deliver(resize);
+  EXPECT_GT(call("_probe_tracking_updates"), placed);
+}
+
+TEST_F(DarwinAppKit, FractionalMotionAddsUpToWholePoints) {
+  const int before = call("_probe_moved_dx");
+  appkit::RawEvent moved;
+  moved.kind = appkit::EventKind::kMouseMoved;
+  moved.relative = true;
+  moved.dx = 0.25;
+  for (int step = 0; step < 12; ++step) deliver(moved);
+  moved.dx = -0.25;
+  for (int step = 0; step < 4; ++step) deliver(moved);
+  EXPECT_EQ(call("_probe_moved_dx") - before, 2);
 }
 
 TEST_F(DarwinAppKit, ResizeUpdatesTheContentViewAndTellsTheDelegate) {
@@ -212,7 +270,6 @@ TEST_F(DarwinAppKit, AMouseLockWarpedToTheWindowCentreIsACentreLock) {
   associate(true);
   EXPECT_FALSE(mouse_lock_centered());
 }
-
 
 TEST(DarwinAppKitSdl, WindowGlContextAndEventsOnARealDisplay) {
   if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a real window";

@@ -80,6 +80,8 @@ struct State : Obj {
   Id layer_host = nullptr;
   std::vector<Id> subviews;
   std::vector<Id> monitors;
+  std::vector<Id> tracking_areas;
+  std::vector<Id> cursor_rects;
   std::string title;
   std::uint64_t style_mask = 0;
   int backend_id = 0;
