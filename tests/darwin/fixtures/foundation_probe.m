@@ -584,4 +584,46 @@ int probe_http(void) {
   return bits;
 }
 
+@interface UNNotificationSettings : NSObject
+- (NSInteger)authorizationStatus;
+@end
+@interface UNNotificationContent : NSObject
+- (NSString*)title;
+@end
+@interface UNMutableNotificationContent : UNNotificationContent
+- (void)setTitle:(NSString*)title;
+- (void)setBody:(NSString*)body;
+@end
+@interface UNNotificationRequest : NSObject
++ (id)requestWithIdentifier:(NSString*)identifier content:(id)content trigger:(id)trigger;
+- (NSString*)identifier;
+@end
+@interface UNUserNotificationCenter : NSObject
++ (UNUserNotificationCenter*)currentNotificationCenter;
+- (void)setDelegate:(id)delegate;
+- (id)delegate;
+- (void)requestAuthorizationWithOptions:(NSUInteger)options completionHandler:(void (^)(BOOL, id))handler;
+- (void)getNotificationSettingsWithCompletionHandler:(void (^)(UNNotificationSettings*))handler;
+- (void)addNotificationRequest:(UNNotificationRequest*)request withCompletionHandler:(void (^)(id))handler;
+@end
+
+// Granted 1, authorized 2, delegate kept 4, posted with no error 8, title kept 16.
+int probe_notification(void) {
+  UNUserNotificationCenter* center = [UNUserNotificationCenter currentNotificationCenter];
+  id delegate = [NSObject new];
+  [center setDelegate:delegate];
+  __block int bits = ([center delegate] == delegate) << 2;
+  [center requestAuthorizationWithOptions:6 completionHandler:^(BOOL granted, id error) { bits |= granted && error == nil; }];
+  [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings* settings) {
+    bits |= ([settings authorizationStatus] == 2) << 1;
+  }];
+  UNMutableNotificationContent* content = [UNMutableNotificationContent new];
+  [content setTitle:@"Friend request"];
+  [content setBody:@"Builderman wants to be friends"];
+  UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:@"n1" content:content trigger:nil];
+  bits |= [[content title] isEqualToString:@"Friend request"] << 4;
+  [center addNotificationRequest:request withCompletionHandler:^(id error) { bits |= (error == nil) << 3; }];
+  return bits;
+}
+
 int main(void) { return 0; }

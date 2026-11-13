@@ -148,9 +148,10 @@ same kind of problem for Android: struct translation, errno, pthread, sockets.
 ### 7. Optional frameworks
 
 Done (`docs/DARWIN_FOUNDATION.md`): CoreML (5 cls) and Contacts (2 cls) answer
-"unavailable"; WebKit (3 cls) shows `WKWebView` pages in the WebKitGTK helper.
-Still weak imports bound to nil: DeviceCheck (1 cls), UserNotifications
-(6 cls), ServiceManagement (1 cls), UniformTypeIdentifiers.
+"unavailable"; WebKit (3 cls) shows `WKWebView` pages in the WebKitGTK helper;
+UserNotifications (6 cls) posts desktop notifications.
+Still weak imports bound to nil: DeviceCheck (1 cls), ServiceManagement
+(1 cls), UniformTypeIdentifiers.
 
 No imports are left unbound (`nightcap-loader-probe` on the
 2fc79d515be6449d client: 0 symbols, 22 weak imports bound to nil).

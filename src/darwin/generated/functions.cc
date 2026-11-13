@@ -93,18 +93,6 @@ static_assert(offsetof(struct tm, tm_isdst) == 32);
 static_assert(offsetof(struct tm, tm_gmtoff) == 40);
 static_assert(offsetof(struct tm, tm_zone) == 48);
 
-void f__Exit(int a0) {
-  errno = 0;
-  (::_Exit)(a0);
-  store_host_errno();
-}
-
-void f__exit(int a0) {
-  errno = 0;
-  (::_exit)(a0);
-  store_host_errno();
-}
-
 void f_abort() {
   errno = 0;
   (::abort)();
@@ -255,12 +243,6 @@ int f_execvp(const char * a0, char *const * a1) {
   auto result = (::execvp)(a0, a1);
   store_host_errno();
   return forward<int>(result);
-}
-
-void f_exit(int a0) {
-  errno = 0;
-  (::exit)(a0);
-  store_host_errno();
 }
 
 int f_fchmod(int a0, unsigned short a1) {
@@ -1128,8 +1110,6 @@ int f_wmemcmp(const wchar_t * a0, const wchar_t * a1, unsigned long a2) {
 }  // namespace
 
 void register_functions(loader::HostLibrary& library) {
-  define(library, "__Exit", &f__Exit);
-  define(library, "__exit", &f__exit);
   define(library, "_abort", &f_abort);
   define(library, "_access", &f_access);
   define(library, "_aligned_alloc", &f_aligned_alloc);
@@ -1153,7 +1133,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_difftime", &f_difftime);
   define(library, "_dup2", &f_dup2);
   define(library, "_execvp", &f_execvp);
-  define(library, "_exit", &f_exit);
   define(library, "_fchmod", &f_fchmod);
   define(library, "_fchown", &f_fchown);
   define(library, "_flock", &f_flock);

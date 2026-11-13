@@ -255,6 +255,11 @@ or at `NIGHTCAP_WEBVIEW_HELPER`. `-DNIGHTCAP_WEBVIEW=AUTO|ON|OFF` builds it
 - **CoreML.** `MLModel` loading fails with an `NSError` (there is no Core ML
   runtime); `MLMultiArray`, `MLFeatureValue`, `MLModelConfiguration` and
   `MLPredictionOptions` are real value classes.
+- **UserNotifications** (`fnd_notifications.cc`). `UNUserNotificationCenter`
+  is authorized while the host sets a handler (`set_notification_handler`;
+  `nightcap-run` does in windowed sessions), and each added request's title
+  and body go to it. Otherwise authorization is denied and requests are
+  dropped. Attachments, actions and categories are accepted and ignored.
 - **ForceFeedback.** `FFIsForceFeedback` says no for every service, which is
   all the client's SDL asks; the other twelve calls reject their handles.
 - **Metal.** `MTLCreateSystemDefaultDevice` returns nil and `MTLCopyAllDevices`

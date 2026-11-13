@@ -55,6 +55,7 @@ add_library(nightcap_darwin STATIC
   foundation/fnd_kvo.cc
   foundation/fnd_gamecontroller.cc
   foundation/fnd_coreml.cc
+  foundation/fnd_notifications.cc
   foundation/fnd_capture.cc
   foundation/fnd_runloop.cc
   corefoundation.cc

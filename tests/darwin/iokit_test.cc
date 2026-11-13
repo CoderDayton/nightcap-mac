@@ -73,6 +73,16 @@ TEST_F(DarwinIOKit, ModelAndManufacturerAreNulTerminatedData) {
   }
 }
 
+TEST_F(DarwinIOKit, TheDisplayReportsTheVideoMemoryItIsGiven) {
+  const auto memory = probe<long long (*)(std::uint32_t)>(linker_, "_probe_display_memory");
+  set_video_memory_size(0);
+  EXPECT_EQ(memory(kDisplayService), 64);
+  set_video_memory_size(1536ULL << 20);
+  EXPECT_EQ(memory(kDisplayService), 1536);
+  set_video_memory_size(0);
+  EXPECT_EQ(memory(7), -1);
+}
+
 TEST_F(DarwinIOKit, UnknownLookupsFindNothing) {
   const int expected = identity::host_uuid() ? 31 : 15;
   EXPECT_EQ(probe<int (*)()>(linker_, "_probe_unknown_lookups")(), expected);

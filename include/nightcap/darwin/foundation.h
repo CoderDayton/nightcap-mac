@@ -25,6 +25,7 @@ loader::HostLibrary make_foundation();
 loader::HostLibrary make_avfoundation();
 loader::HostLibrary make_contacts();
 loader::HostLibrary make_coreml();
+loader::HostLibrary make_usernotifications();
 // WKWebView shows its page in the nightcap_webview_helper process.
 loader::HostLibrary make_webkit();
 loader::HostLibrary make_corehaptics();
@@ -43,5 +44,8 @@ void set_main_bundle_path(std::string path);
 
 using RelaunchHandler = bool (*)(const std::vector<std::string>& arguments);
 void set_relaunch_handler(std::string executable, RelaunchHandler handler);
+
+using NotificationHandler = void (*)(std::string title, std::string body);
+void set_notification_handler(NotificationHandler handler);
 
 }

@@ -48,6 +48,9 @@ void overlay_file(const std::filesystem::path& guest_file, const std::filesystem
 using DatagramObserver = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
 void set_datagram_observer(DatagramObserver observer);
 
+using ExitObserver = void (*)(int status);
+void set_exit_observer(ExitObserver observer);
+
 // Host command that runs Mach-O children, such as nightcap-run and its flags.
 // Unset, spawning a Mach-O file fails with ENOEXEC.
 void set_spawn_runner(std::vector<std::string> command);

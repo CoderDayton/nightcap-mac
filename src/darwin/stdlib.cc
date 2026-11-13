@@ -14,6 +14,7 @@
 #include <cstdlib>
 
 #include "errno.h"
+#include "nightcap/darwin/libsystem.h"
 #include "registry.h"
 
 extern "C" int __cxa_atexit(void (*)(void*), void*, void*);
@@ -73,7 +74,25 @@ std::size_t malloc_good_size(std::size_t size) {
 
 char*** ns_get_environ() { return &environ; }
 
+ExitObserver g_exit_observer = nullptr;
+
+void observe_exit(int status) {
+  if (g_exit_observer != nullptr) g_exit_observer(status);
+}
+
+[[noreturn]] void client_exit(int status) {
+  observe_exit(status);
+  std::exit(status);
+}
+
+[[noreturn]] void client_quick_exit(int status) {
+  observe_exit(status);
+  ::_exit(status);
+}
+
 }  // namespace
+
+void set_exit_observer(ExitObserver observer) { g_exit_observer = observer; }
 
 void register_stdlib(loader::HostLibrary& library) {
   define(library, "_realloc", &realloc);
@@ -91,6 +110,9 @@ void register_stdlib(loader::HostLibrary& library) {
   define(library, "__NSGetEnviron", &ns_get_environ);
 
   define(library, "___cxa_atexit", &::__cxa_atexit);
+  define(library, "_exit", &client_exit);
+  define(library, "__exit", &client_quick_exit);
+  define(library, "__Exit", &client_quick_exit);
 
   define(library, "___stack_chk_guard", &stack_chk_guard);
   define(library, "___stack_chk_fail", &stack_chk_fail);

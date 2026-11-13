@@ -4,6 +4,8 @@
 # Host runtime pieces from Nightcap 0.x.
 add_library(nightcap_runtime_support STATIC
   build_info.cc
+  command_line.cc
+  crash_report_policy.cc
   environment.cc
   external_launch_broker.cc
   failure_dialog.cc
@@ -16,6 +18,7 @@ add_library(nightcap_runtime_support STATIC
   network_proxy.cc
   owned_pthread.cc
   paths.cc
+  performance_policy.cc
   process_diagnostics.cc
   roblox_cache.cc
   roblox_theme.cc
@@ -23,7 +26,9 @@ add_library(nightcap_runtime_support STATIC
   session_log.cc
   settings_launcher.cc
   single_instance_lock.cc
-  text_file.cc)
+  support_bundle.cc
+  text_file.cc
+  texture_memory_policy.cc)
 add_library(Nightcap::RuntimeSupport ALIAS nightcap_runtime_support)
 target_include_directories(nightcap_runtime_support PUBLIC "${PROJECT_SOURCE_DIR}/include")
 # OpenSSL reads Fleasion's CA into its trust bundle.
@@ -35,6 +40,18 @@ set_property(SOURCE helper_program.cc payload_update_preflight.cc APPEND PROPERT
 set_property(SOURCE build_info.cc APPEND PROPERTY COMPILE_DEFINITIONS ${NIGHTCAP_BUILD_INFO_DEFINITIONS})
 target_include_directories(nightcap_runtime_support PRIVATE "${NIGHTCAP_BUILD_INFO_DIR}")
 add_dependencies(nightcap_runtime_support nightcap_build_info)
+
+find_package(PkgConfig QUIET)
+if(PKG_CONFIG_FOUND)
+  pkg_check_modules(GIO QUIET IMPORTED_TARGET gio-2.0)
+endif()
+if(TARGET PkgConfig::GIO)
+  add_library(nightcap_runtime_gio STATIC desktop_notification.cc system_proxy.cc)
+  add_library(Nightcap::RuntimeGio ALIAS nightcap_runtime_gio)
+  target_link_libraries(nightcap_runtime_gio
+    PUBLIC Nightcap::RuntimeSupport PkgConfig::GIO
+    PRIVATE Nightcap::CompileOptions)
+endif()
 
 # Starts nightcap-updater before a session and in its background.
 find_package(nlohmann_json QUIET)

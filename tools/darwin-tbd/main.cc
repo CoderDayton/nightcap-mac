@@ -48,6 +48,7 @@ int main(int argc, char** argv) {
                                                 : which == "metal"           ? nightcap::darwin::make_metal()
                                                 : which == "contacts"        ? nightcap::darwin::make_contacts()
                                                 : which == "coreml"          ? nightcap::darwin::make_coreml()
+                                                : which == "usernotifications" ? nightcap::darwin::make_usernotifications()
                                                 : which == "webkit"          ? nightcap::darwin::make_webkit()
                                                                              : nightcap::darwin::make_libsystem();
   std::printf("--- !tapi-tbd\n");

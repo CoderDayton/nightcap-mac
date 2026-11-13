@@ -144,18 +144,23 @@ std::string CpuModel() {
   return ReadFirstLine("/sys/devices/soc0/machine").value_or("unknown");
 }
 
-std::string TotalMemory() {
+std::uint64_t TotalMemoryBytes() {
   std::ifstream input("/proc/meminfo");
   std::string key;
   std::uint64_t kibibytes = 0;
   while (input >> key) {
     if (key == "MemTotal:") {
-      if (input >> kibibytes) return std::to_string((kibibytes + 512U) / 1024U) + "MiB";
+      if (input >> kibibytes && kibibytes <= std::numeric_limits<std::uint64_t>::max() / 1024U) return kibibytes * 1024U;
       break;
     }
     input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
   }
-  return "unknown";
+  return 0;
+}
+
+std::string TotalMemory() {
+  const std::uint64_t bytes = TotalMemoryBytes();
+  return bytes == 0 ? "unknown" : std::to_string((bytes / 1024U + 512U) / 1024U) + "MiB";
 }
 
 GraphicsHardware DetectGraphicsHardware() {

@@ -9,6 +9,7 @@
 #include <mutex>
 
 #include "foundation/fnd.h"
+#include "nightcap/darwin/iokit.h"
 #include "registry.h"
 
 namespace nightcap::darwin {
@@ -42,7 +43,7 @@ std::uint32_t main_display() { return kMainDisplay; }
 Rect display_bounds(std::uint32_t) { return {{0, 0}, kPixels}; }
 Size display_screen_size(std::uint32_t) { return kMillimetres; }
 std::uint32_t display_opengl_mask(std::uint32_t) { return 1; }
-std::uint32_t display_service_port(std::uint32_t) { return 0; }
+std::uint32_t display_service_port(std::uint32_t display) { return display == kMainDisplay ? kDisplayService : 0; }
 int online_displays(std::uint32_t max, std::uint32_t* displays, std::uint32_t* count) {
   if (displays != nullptr && max > 0) displays[0] = kMainDisplay;
   if (count != nullptr) *count = 1;

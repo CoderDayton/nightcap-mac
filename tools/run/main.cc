@@ -64,8 +64,17 @@
 #include "nightcap/runtime/roblox_theme.h"
 #include "nightcap/runtime/game_mode.h"
 #include "nightcap/runtime/memory_limit.h"
+#include "nightcap/runtime/performance_policy.h"
+#include "nightcap/runtime/texture_memory_policy.h"
+#ifdef NIGHTCAP_HAS_RUNTIME_GIO
+#include "nightcap/runtime/desktop_notification.h"
+#include "nightcap/runtime/system_proxy.h"
+#endif
 #include "nightcap/runtime/roblox_cache.h"
 #include "nightcap/runtime/settings_launcher.h"
+#include "nightcap/runtime/command_line.h"
+#include "nightcap/runtime/build_info.h"
+#include "nightcap/runtime/support_bundle.h"
 #ifdef NIGHTCAP_HAS_UPDATER
 #include "nightcap/runtime/payload_update_preflight.h"
 #endif
@@ -82,15 +91,6 @@
 #endif
 
 namespace {
-
-constexpr std::string_view kUsage =
-    "usage: nightcap-run [--continue] [--headless] [--child] [--system-root DIR] [<executable> [args...]]\n"
-    "       nightcap-run --settings\n"
-    "       nightcap-run <roblox-player: or roblox: link>\n"
-    "  --child     run a program the client spawned, under the session that started it\n"
-    "  --settings  open Nightcap Settings\n"
-    "  With no executable, updates and runs the installed Roblox client. A link opens\n"
-    "  in it, or in the Nightcap already running.\n";
 
 using MainFn = int (*)(int, char**, char**, char**);
 
@@ -173,6 +173,7 @@ void describe(const char* label, std::uintptr_t address) {
 
 // Diagnostic only: not async-signal-safe.
 void on_crash(int sig, siginfo_t* info, void* context) {
+  nightcap::runtime::ReportSupportSignal(sig);
   const auto* regs = &static_cast<ucontext_t*>(context)->uc_mcontext;
   const auto rip = static_cast<std::uintptr_t>(regs->gregs[REG_RIP]);
   const auto rsp = static_cast<std::uintptr_t>(regs->gregs[REG_RSP]);
@@ -200,6 +201,29 @@ void install_crash_report() {
   action.sa_sigaction = on_crash;
   action.sa_flags = SA_SIGINFO | SA_ONSTACK;
   for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE}) sigaction(sig, &action, nullptr);
+  struct sigaction aborted {};
+  aborted.sa_handler = [](int sig) {
+    nightcap::runtime::ReportSupportSignal(sig);
+    signal(sig, SIG_DFL);
+    raise(sig);
+  };
+  sigaction(SIGABRT, &aborted, nullptr);
+}
+
+struct ExitReport {
+  int status = 1;
+  ~ExitReport() { nightcap::runtime::ReportSupportExit(status); }
+};
+
+void start_support_watch(const nightcap::runtime::SessionLog& log) {
+  std::vector<std::string> environment;
+  for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) environment.emplace_back(*entry);
+  std::string error;
+  if (!nightcap::runtime::StartSupportBundleWatcher(self_program(), environment, log.path(), &error)) {
+    std::fprintf(stderr, "[nightcap] support bundle: %s\n", error.c_str());
+    return;
+  }
+  nightcap::darwin::set_exit_observer(nightcap::runtime::ReportSupportExit);
 }
 
 struct Session {
@@ -410,6 +434,20 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
       settings.fleasion.enabled = false;
     }
   }
+#ifdef NIGHTCAP_HAS_RUNTIME_GIO
+  if (settings.network.use_system_proxy && !nightcap::config::EffectiveProxy(settings)) {
+    const nightcap::runtime::SystemProxyResult system = nightcap::runtime::ResolveSystemProxy();
+    if (!system) {
+      std::fprintf(stderr, "[nightcap] system proxy: %s; connecting directly\n", system.error.c_str());
+    } else if (system.proxy) {
+      settings.network.proxy_host = system.proxy->host;
+      settings.network.proxy_port = std::to_string(system.proxy->port);
+      settings.network.proxy_scheme = system.proxy->scheme;
+      settings.network.use_system_proxy = false;
+      std::fprintf(stderr, "[nightcap] system proxy: %s\n", nightcap::runtime::BuildNetworkProxyUrl(*system.proxy).c_str());
+    }
+  }
+#endif
   std::string error;
   if (!nightcap::config::ExportEnvironment(settings, &error)) {
     std::fprintf(stderr, "nightcap-run: %s\n", error.c_str());
@@ -545,6 +583,12 @@ bool prepare_client_files(const nightcap::config::Settings& settings, const std:
   const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(settings, fflags);
   std::string error = built.error;
   std::string json = built.json;
+  if (built) {
+    std::string guarded;
+    if (nightcap::runtime::MergeRuntimeClientSettingsOverrides(json, &guarded, &error)) {
+      json = std::move(guarded);
+    }
+  }
   const nightcap::config::Theme theme = settings.appearance.theme;
   if (built && (theme == nightcap::config::Theme::kLight || theme == nightcap::config::Theme::kDark)) {
     std::string themed;
@@ -631,51 +675,59 @@ std::filesystem::path installed_client() {
 }  // namespace
 
 int main(int argc, char** argv, char** envp) {
+  if (std::getenv(nightcap::runtime::kSupportWatchVariable.data()) != nullptr) {
+    const char* log = std::getenv(nightcap::runtime::kSupportLogVariable.data());
+    unsetenv(nightcap::runtime::kSupportWatchVariable.data());
+    unsetenv(nightcap::runtime::kSupportLogVariable.data());
+    const nightcap::runtime::ProcessEnvironment environment;
+    return nightcap::runtime::RunSupportBundleWatcher(environment, nightcap::runtime::kSupportWatchFd,
+                                                      log != nullptr ? log : "");
+  }
   for (char** entry = envp; entry != nullptr && *entry != nullptr; ++entry) g_launch_environment.emplace_back(*entry);
   nightcap::loader::LoadOptions options;
   options.unresolved = nightcap::loader::UnresolvedPolicy::kStub;
-  bool headless = false;
-  bool child = false;
-  int first = 1;
-  for (; first < argc && std::strncmp(argv[first], "--", 2) == 0; ++first) {
-    const std::string_view arg = argv[first];
-    if (arg == "--continue") {
-      options.unbound_calls_return_zero = true;
-    } else if (arg == "--headless") {
-      headless = true;
-    } else if (arg == "--child") {
-      child = true;
-    } else if (arg == "--settings") {
+  const nightcap::runtime::CommandLineParseResult parsed = nightcap::runtime::ParseCommandLine(argc, argv);
+  if (!parsed) {
+    std::fprintf(stderr, "nightcap-run: %s\n%s", parsed.error.c_str(), nightcap::runtime::CommandLineUsage().c_str());
+    return 2;
+  }
+  const nightcap::runtime::CommandLineOptions& command = parsed.options;
+  switch (command.mode) {
+    case nightcap::runtime::CommandMode::kHelp:
+      std::fputs(nightcap::runtime::CommandLineUsage().c_str(), stdout);
+      return 0;
+    case nightcap::runtime::CommandMode::kVersion:
+      std::printf("nightcap-run %s\n",
+                  nightcap::runtime::FormatBuildVersion(nightcap::runtime::CurrentBuildInfo()).c_str());
+      return 0;
+    case nightcap::runtime::CommandMode::kSettings:
       return open_settings();
-    } else if (arg == "--system-root" && first + 1 < argc && argv[first + 1][0] != '\0') {
-      options.system_root = argv[++first];
-    } else {
-      std::fputs(kUsage.data(), stderr);
-      return 2;
-    }
+    case nightcap::runtime::CommandMode::kRun:
+      break;
   }
-  std::string link;
-  if (first < argc && nightcap::runtime::IsRobloxLaunchLink(argv[first])) {
-    if (child || first + 1 != argc) {
-      std::fputs(kUsage.data(), stderr);
-      return 2;
-    }
-    link = argv[first++];
+  nightcap::runtime::ScrubCommandLineLaunchArguments(command, argc, argv);
+  std::string apply_error;
+  if (!nightcap::runtime::ApplyCommandLineEnvironment(command, &apply_error)) {
+    std::fprintf(stderr, "nightcap-run: %s\n", apply_error.c_str());
+    return 2;
   }
-  const bool installed = first >= argc;
+  bool headless = command.window_mode == nightcap::runtime::WindowMode::kHeadless;
+  const bool child = command.child;
+  options.unbound_calls_return_zero = command.continue_unbound;
+  if (!command.system_root.empty()) options.system_root = command.system_root;
+  const std::string& link = command.link;
+  const bool installed = command.executable_index < 0;
+  const int first = installed ? argc : command.executable_index;
 #ifndef NIGHTCAP_HAS_UPDATER
   if (installed) {
-    std::fputs(kUsage.data(), stderr);
+    std::fputs(nightcap::runtime::CommandLineUsage().c_str(), stderr);
     return 2;
   }
 #endif
-  if (installed && child) {
-    std::fputs(kUsage.data(), stderr);
-    return 2;
-  }
   std::filesystem::path executable = installed ? std::filesystem::path{} : argv[first];
 
   std::optional<Session> session;
+  ExitReport exit_report;
   Performance performance;
   GameWatch game_watch;
   if (child) {
@@ -689,6 +741,7 @@ int main(int argc, char** argv, char** envp) {
     bool forwarded = false;
     session = start_session(&headless, link, &forwarded);
     if (!session) return forwarded ? 0 : 1;
+    start_support_watch(session->log);
     if (!start_performance(session->settings, performance)) return 1;
     nightcap::darwin::set_open_url_source(take_launch_links);
   }
@@ -735,6 +788,7 @@ int main(int argc, char** argv, char** envp) {
   linker.add_host_library(nightcap::darwin::make_avfoundation());
   linker.add_host_library(nightcap::darwin::make_contacts());
   linker.add_host_library(nightcap::darwin::make_coreml());
+  linker.add_host_library(nightcap::darwin::make_usernotifications());
   linker.add_host_library(nightcap::darwin::make_webkit());
   linker.add_host_library(nightcap::darwin::make_forcefeedback());
   linker.add_host_library(nightcap::darwin::make_metal());
@@ -746,6 +800,13 @@ int main(int argc, char** argv, char** envp) {
   linker.add_host_library(nightcap::darwin::make_carbon());
   linker.add_host_library(nightcap::darwin::make_coregraphics());
   linker.add_host_library(nightcap::darwin::make_iokit());
+  const std::uint64_t video_memory =
+      nightcap::runtime::CalculateTextureMemoryBudgetBytes(nightcap::runtime::DetectHostMemoryBytes());
+  nightcap::darwin::set_video_memory_size(video_memory);
+  if (!child && !nightcap::darwin::metal_offered()) {
+    std::fprintf(stderr, "[nightcap] OpenGL video memory: %llu MiB\n",
+                 static_cast<unsigned long long>(video_memory >> 20));
+  }
   linker.add_host_library(nightcap::darwin::make_security());
   linker.add_host_library(nightcap::darwin::make_coretext());
   linker.add_host_library(nightcap::darwin::make_coreaudio());
@@ -785,6 +846,9 @@ int main(int argc, char** argv, char** envp) {
   const std::filesystem::path bundle = std::filesystem::canonical(executable).parent_path().parent_path().parent_path();
   if (bundle.extension() == ".app") nightcap::darwin::set_main_bundle_path(bundle.string());
   if (session) nightcap::darwin::set_relaunch_handler(std::filesystem::absolute(executable).string(), keep_relaunch_link);
+#ifdef NIGHTCAP_HAS_RUNTIME_GIO
+  if (session && !headless) nightcap::darwin::set_notification_handler(nightcap::runtime::ShowDesktopNotification);
+#endif
   if (session && !prepare_client_files(session->settings, bundle)) return 1;
   if (session) watch_game(session->settings, bundle, headless, game_watch);
 #ifdef NIGHTCAP_HAS_SKY_PACK
@@ -817,5 +881,6 @@ int main(int argc, char** argv, char** envp) {
   char* apple[] = {path_arg.data(), nullptr};
   const int status = reinterpret_cast<MainFn>(*entry)(count, args.data(), envp, apple);
   std::fflush(nullptr);
+  exit_report.status = status;
   return status;
 }

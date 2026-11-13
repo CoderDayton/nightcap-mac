@@ -176,9 +176,15 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     COMMAND nightcap-darwin-tbd corefoundation > "${corefoundation_tbd}"
     DEPENDS nightcap-darwin-tbd
     COMMENT "Generating CoreFoundation.tbd")
+  set(usernotifications_tbd "${fixture_dir}/UserNotifications.tbd")
+  add_custom_command(
+    OUTPUT "${usernotifications_tbd}"
+    COMMAND nightcap-darwin-tbd usernotifications > "${usernotifications_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating UserNotifications.tbd")
   nightcap_macho_fixture(darwin_fixture_foundation_probe OBJC
     SOURCES darwin/fixtures/foundation_probe.m
-    LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    LINK "${foundation_tbd}" "${corefoundation_tbd}" "${usernotifications_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/foundation_probe")
   add_dependencies(darwin_test darwin_fixture_foundation_probe)
   set(appkit_tbd "${fixture_dir}/AppKit.tbd")
@@ -375,6 +381,8 @@ endif()
 gtest_discover_tests(session_test)
 
 add_executable(runtime_base_test
+  runtime/command_line_test.cc
+  runtime/crash_report_policy_test.cc
   runtime/external_launch_broker_test.cc
   runtime/failure_dialog_test.cc
   runtime/fleasion_test.cc
@@ -389,13 +397,19 @@ add_executable(runtime_base_test
   runtime/running_instance_test.cc
   runtime/session_log_test.cc
   runtime/settings_launcher_test.cc
-  runtime/single_instance_lock_test.cc)
+  runtime/single_instance_lock_test.cc
+  runtime/support_bundle_test.cc
+  runtime/texture_memory_policy_test.cc)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 target_link_libraries(runtime_base_test PRIVATE
   Nightcap::RuntimeSupport
   OpenSSL::Crypto
   Nightcap::CompileOptions
   GTest::gtest_main)
+if(TARGET Nightcap::RuntimeGio)
+  target_sources(runtime_base_test PRIVATE runtime/desktop_notification_test.cc runtime/system_proxy_test.cc)
+  target_link_libraries(runtime_base_test PRIVATE Nightcap::RuntimeGio)
+endif()
 gtest_discover_tests(runtime_base_test)
 
 if(TARGET Nightcap::CustomFont)

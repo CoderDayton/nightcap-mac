@@ -79,4 +79,20 @@ int probe_unknown_lookups(void) {
   return score;
 }
 
+extern unsigned char CFDictionaryGetValueIfPresent(CFTypeRef dictionary, CFTypeRef key, CFTypeRef* value);
+extern unsigned char CFNumberGetValue(CFTypeRef number, long type, void* out);
+
+// As the client's OpenGL path reads VRAM: MiB, 64 when the key is missing, -1 on failure.
+long long probe_display_memory(io_object_t entry) {
+  CFTypeRef all = 0;
+  if (IORegistryEntryCreateCFProperties(entry, &all, 0, 0) != 0 || all == 0) return -1;
+  long long bytes = 0x4000000;
+  CFTypeRef key = CFStringCreateWithCString(0, "IOFBMemorySize", kUtf8);
+  CFTypeRef value = 0;
+  if (CFDictionaryGetValueIfPresent(all, key, &value)) CFNumberGetValue(value, 4, &bytes);
+  CFRelease(key);
+  CFRelease(all);
+  return bytes >> 20;
+}
+
 int main(void) { return 0; }

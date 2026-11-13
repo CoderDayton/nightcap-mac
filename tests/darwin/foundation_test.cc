@@ -28,6 +28,7 @@ class DarwinFoundation : public ::testing::Test {
     linker_->add_host_library(make_libobjc());
     linker_->add_host_library(make_foundation());
     linker_->add_host_library(make_corefoundation());
+    linker_->add_host_library(make_usernotifications());
     attach_objc(*linker_);
     const Result<void> loaded = linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "foundation_probe");
     ASSERT_TRUE(loaded) << loaded.error().message;
@@ -107,6 +108,22 @@ TEST_F(DarwinFoundation, RelaunchingTheClientGoesToTheHandler) {
   EXPECT_EQ(call("_probe_relaunch"), 0);
   set_relaunch_handler({}, nullptr);
   EXPECT_EQ(relaunch_arguments(), (std::vector<std::string>{"-protocolString", "roblox-player:1+launchmode:play"}));
+}
+
+std::vector<std::string>& notifications() {
+  static std::vector<std::string> posted;
+  return posted;
+}
+
+void capture_notification(std::string title, std::string body) { notifications() = {std::move(title), std::move(body)}; }
+
+TEST_F(DarwinFoundation, NotificationsGoToTheHandler) {
+  notifications().clear();
+  set_notification_handler(capture_notification);
+  EXPECT_EQ(call("_probe_notification"), 31);
+  set_notification_handler(nullptr);
+  EXPECT_EQ(notifications(), (std::vector<std::string>{"Friend request", "Builderman wants to be friends"}));
+  EXPECT_EQ(call("_probe_notification") & 3, 0);
 }
 
 TEST_F(DarwinFoundation, PredicatesFilterArrays) { EXPECT_EQ(call("_probe_predicate"), 12); }

@@ -68,6 +68,7 @@ int main(int argc, char** argv) {
   linker.add_host_library(nightcap::darwin::make_avfoundation());
   linker.add_host_library(nightcap::darwin::make_contacts());
   linker.add_host_library(nightcap::darwin::make_coreml());
+  linker.add_host_library(nightcap::darwin::make_usernotifications());
   linker.add_host_library(nightcap::darwin::make_webkit());
   linker.add_host_library(nightcap::darwin::make_forcefeedback());
   linker.add_host_library(nightcap::darwin::make_metal());

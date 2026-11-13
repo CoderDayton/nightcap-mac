@@ -206,6 +206,7 @@ void define_kvo();
 void define_webkit();
 void define_gamecontroller();
 void define_coreml();
+void define_notifications();
 void define_capture();
 // Routes every other message to the missing-class stand-in, which logs it once.
 void add_missing_fallback(Builder& builder);

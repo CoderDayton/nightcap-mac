@@ -97,6 +97,9 @@ in its place.
   no-vowel serial alphabet. The serial also changes each launch. `model` and
   `manufacturer` remain NUL-terminated data containing `MacBookPro16,1` and
   `Apple Inc.`. When the UUID is unavailable, both identity properties are absent.
+  `CGDisplayIOServicePort` gives the main display its own entry, whose only
+  property is `IOFBMemorySize`, the bytes the host sets with
+  `set_video_memory_size` (absent at 0).
 - **dyld.** The host calls `set_loaded_images(linker.images())` after
   loading. `_dyld_image_count` and `_dyld_get_image_name` list the Mach-O
   images, main executable first; `_NSGetExecutablePath` gives its path, or

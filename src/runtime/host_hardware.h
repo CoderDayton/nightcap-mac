@@ -4,6 +4,7 @@
 #ifndef NIGHTCAP_RUNTIME_HOST_HARDWARE_H_
 #define NIGHTCAP_RUNTIME_HOST_HARDWARE_H_
 
+#include <cstdint>
 #include <string>
 
 namespace nightcap::runtime {
@@ -12,6 +13,7 @@ namespace nightcap::runtime {
 // reads "unknown" when the host does not say.
 std::string CpuModel();
 std::string TotalMemory();
+std::uint64_t TotalMemoryBytes();
 
 struct GraphicsHardware {
   std::string devices = "unknown";

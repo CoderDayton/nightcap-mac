@@ -3,6 +3,7 @@
 
 #include "nightcap/darwin/iokit.h"
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -11,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <optional>
 
 #include "foundation/fnd.h"
 #include "identity.h"
@@ -86,17 +88,31 @@ std::vector<std::pair<Id, Id>> platform_properties() {
   return out;
 }
 
+std::atomic<std::uint64_t> g_video_memory{0};
+
+std::optional<std::vector<std::pair<Id, Id>>> entry_properties(std::uint32_t entry) {
+  if (entry == kPlatformExpert) return platform_properties();
+  if (entry != kDisplayService) return std::nullopt;
+  std::vector<std::pair<Id, Id>> out;
+  if (const std::uint64_t bytes = g_video_memory.load()) {
+    out.emplace_back(fnd::string_utf8("IOFBMemorySize"), fnd::number_integer(static_cast<std::int64_t>(bytes)));
+  }
+  return out;
+}
+
 Id registry_property(std::uint32_t entry, Id key, void*, std::uint32_t) {
-  if (entry != kPlatformExpert || key == nullptr) return nullptr;
+  const auto properties = entry_properties(entry);
+  if (!properties || key == nullptr) return nullptr;
   const std::string name = fnd::utf8_of(key);
-  for (const auto& [property, value] : platform_properties()) {
+  for (const auto& [property, value] : *properties) {
     if (fnd::utf8_of(property) == name) return objc::retain(value);
   }
   return nullptr;
 }
 std::uint32_t registry_properties(std::uint32_t entry, Id* out, void*, std::uint32_t) {
   if (out == nullptr) return kBadArgument;
-  *out = entry == kPlatformExpert ? objc::retain(fnd::dictionary_from(platform_properties())) : nullptr;
+  const auto properties = entry_properties(entry);
+  *out = properties ? objc::retain(fnd::dictionary_from(*properties)) : nullptr;
   return *out != nullptr ? 0 : kBadArgument;
 }
 std::uint32_t registry_parent(std::uint32_t, const char*, std::uint32_t*) { return kNotFound; }
@@ -151,6 +167,8 @@ alignas(8) unsigned char g_empty_source_context[128];
 Id power_source(void*, void*) { return fnd::runloop_source_create(0, g_empty_source_context); }
 
 }  // namespace
+
+void set_video_memory_size(std::uint64_t bytes) { g_video_memory.store(bytes); }
 
 loader::HostLibrary make_iokit() {
   ensure_foundation_defined();

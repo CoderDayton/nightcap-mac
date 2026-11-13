@@ -99,6 +99,7 @@ void define_all() {
   define_kvo();
   define_gamecontroller();
   define_coreml();
+  define_notifications();
   define_capture();
   ak::define_all();
   define_webkit();
@@ -219,6 +220,17 @@ loader::HostLibrary make_contacts() {
 loader::HostLibrary make_coreml() {
   loader::HostLibrary library = string_constants("CoreML", {});
   export_classes(library, {"MLModel", "MLModelConfiguration", "MLPredictionOptions", "MLMultiArray", "MLFeatureValue"});
+  return library;
+}
+
+loader::HostLibrary make_usernotifications() {
+  loader::HostLibrary library =
+      string_constants("UserNotifications", {},
+                       {{"UNNotificationDefaultActionIdentifier", "com.apple.UNNotificationDefaultActionIdentifier"},
+                        {"UNNotificationDismissActionIdentifier", "com.apple.UNNotificationDismissActionIdentifier"}});
+  export_classes(library, {"UNUserNotificationCenter", "UNNotificationSettings", "UNNotificationContent",
+                           "UNMutableNotificationContent", "UNNotificationRequest", "UNNotificationAttachment",
+                           "UNNotificationAction", "UNNotificationCategory"});
   return library;
 }
 
