@@ -7,8 +7,6 @@
 #include <bit>
 #include <charconv>
 #include <cstddef>
-#include <cerrno>
-#include <sys/random.h>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -115,22 +113,11 @@ std::optional<Uuid> read_machine_id(const char* path) {
   return id;
 }
 
-// Bind a fresh launch nonce to the application-specific machine identity.
-// Only the HMAC result is exposed; neither the machine ID nor nonce leaves here.
 std::optional<Uuid> derive_host_uuid() {
   std::optional<Uuid> machine = read_machine_id("/etc/machine-id");
   if (!machine) machine = read_machine_id("/var/lib/dbus/machine-id");
   if (!machine) return std::nullopt;
-  std::array<std::uint8_t, 32> nonce;
-  std::size_t used = 0;
-  while (used < nonce.size()) {
-    const ssize_t got = ::getrandom(nonce.data() + used, nonce.size() - used, 0);
-    if (got < 0 && errno == EINTR) continue;
-    if (got <= 0) return std::nullopt;
-    used += static_cast<std::size_t>(got);
-  }
-  const Digest machine_key = hmac_sha256(*machine, kApplicationId);
-  const Digest digest = hmac_sha256(machine_key, nonce);
+  const Digest digest = hmac_sha256(*machine, kApplicationId);
   Uuid out;
   std::copy_n(digest.begin(), out.size(), out.begin());
   out[6] = static_cast<std::uint8_t>((out[6] & 0x0f) | 0x40);

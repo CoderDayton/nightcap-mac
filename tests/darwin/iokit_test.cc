@@ -48,7 +48,7 @@ class DarwinIOKit : public ::testing::Test {
   loader::Linker* linker_ = nullptr;
 };
 
-TEST_F(DarwinIOKit, PlatformIdentityIsTheLaunchIdentity) {
+TEST_F(DarwinIOKit, PlatformIdentityIsTheMachineIdentity) {
   if (!identity::host_uuid()) GTEST_SKIP() << "no machine-id";
   const std::string uuid = platform_string("IOPlatformUUID", 0);
   const std::string serial = platform_string("IOPlatformSerialNumber", 0);

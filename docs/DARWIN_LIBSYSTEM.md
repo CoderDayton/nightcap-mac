@@ -86,15 +86,13 @@ in its place.
   model (`MacBookPro16,1`) reported here and by `uname`. `getrusage`
   reports `ru_maxrss` in bytes. `mach_absolute_time` counts nanoseconds of
   `CLOCK_MONOTONIC_RAW` (timebase 1/1). `uuid_generate` makes random UUIDs.
-  `gethostuuid` gives a version 4 UUID derived with HMAC-SHA256 from a fresh
-  random launch nonce, keyed by the application-specific machine identity
-  (itself HMAC-SHA256 of Nightcap's application ID, keyed by the machine-id).
-  The raw machine-id is never exposed. The UUID is cached within the process
-  and changes each launch. Without a machine-id or secure randomness it fails
-  with `EWOULDBLOCK`. IOKit's platform expert (`IOPlatformExpertDevice`, or
+  `gethostuuid` gives the host's machine-id hashed with Nightcap's
+  application ID (HMAC-SHA256, as machine-id(5) asks), made a version 4
+  UUID: stable per machine, as on a Mac, and never the raw machine-id.
+  Without a machine-id it fails with `EWOULDBLOCK`. IOKit's platform expert (`IOPlatformExpertDevice`, or
   `IOService:/`) reports the same UUID as `IOPlatformUUID` and a 12-character
   `IOPlatformSerialNumber` derived from it, starting with `C02` and using the
-  no-vowel serial alphabet. The serial also changes each launch. `model` and
+  no-vowel serial alphabet, so it is stable per machine too. `model` and
   `manufacturer` remain NUL-terminated data containing `MacBookPro16,1` and
   `Apple Inc.`. When the UUID is unavailable, both identity properties are absent.
   `CGDisplayIOServicePort` gives the main display its own entry, whose only
