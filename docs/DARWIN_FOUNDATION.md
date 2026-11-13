@@ -244,9 +244,14 @@ or at `NIGHTCAP_WEBVIEW_HELPER`. `-DNIGHTCAP_WEBVIEW=AUTO|ON|OFF` builds it
   `closeButtonAction:`, the client's own close path.
 - The helper's user agent ends in `Roblox/Darwin`. `valueForKey:@"userAgent"`
   is nil, so the client keeps its own default for its HTTP stack.
+- Taking the view out of its window closes the helper window on the next
+  main-queue turn, so a remove-and-re-add restack keeps it.
+- A page the helper cannot open (anything off HTTPS roblox.com) opens in the
+  desktop browser through the OpenURI portal, and the delegate gets
+  `closeButtonAction:` so the client takes focus back.
 - Not done: the client's navigation policy delegate is not asked (the helper's
   policy decides), no `didStartProvisionalNavigation:`, no open-panel or alert
-  delegate calls, and a view the client hides still shows its window.
+  delegate calls, and a view the client only hides still shows its window.
 
 ## Frameworks that answer no
 

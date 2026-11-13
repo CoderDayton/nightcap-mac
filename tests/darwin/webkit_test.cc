@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "darwin/appkit/ak.h"
+#include "nightcap/darwin/foundation.h"
 #include "darwin/foundation/fnd.h"
 #include "darwin/objc_runtime.h"
 #include "darwin/webkit.h"
@@ -62,6 +63,7 @@ struct Seen {
   bool back_at_finish = false;
   std::string command, cookie_value;
 } g_seen;
+std::vector<std::string> g_browsed;
 
 void on_finish(Id, Sel, Id view, Id) {
   g_seen.finished++;
@@ -260,6 +262,23 @@ TEST_F(DarwinWebKit, APageOpensWithTheSignInAndReportsBack) {
   browser_->refuse = true;
   msg(view, "loadRequest:", request("https://www.roblox.com/home"));
   EXPECT_EQ(g_seen.failed, 2);
+  drain();
+  EXPECT_EQ(g_seen.closed, 2) << "a page that cannot open hands focus back";
+
+  set_browser_handler([](const std::string& url) { return g_browsed.push_back(url), true; });
+  msg(view, "loadRequest:", request("https://en.help.example.com/hc"));
+  drain();
+  EXPECT_EQ(g_browsed, std::vector<std::string>{"https://en.help.example.com/hc"});
+  EXPECT_EQ(g_seen.closed, 3);
+  set_browser_handler(nullptr);
+  browser_->refuse = false;
+
+  msg(view, "loadRequest:", request("https://www.roblox.com/home"));
+  ASSERT_TRUE(browser_->running);
+  msg<void>(view, "viewDidMoveToWindow");
+  drain();
+  EXPECT_FALSE(browser_->running);
+  EXPECT_EQ(g_seen.closed, 3) << "the client closed it itself";
 
   msg<void>(msg(configuration, "userContentController"), "removeScriptMessageHandlerForName:", fnd::string_utf8("RobloxWKHybrid"));
   objc::release(view);

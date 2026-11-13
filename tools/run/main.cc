@@ -59,6 +59,7 @@
 #include "nightcap/runtime/performance_policy.h"
 #include "nightcap/runtime/texture_memory_policy.h"
 #ifdef NIGHTCAP_HAS_RUNTIME_GIO
+#include "nightcap/runtime/desktop_browser.h"
 #include "nightcap/runtime/desktop_notification.h"
 #include "nightcap/runtime/system_proxy.h"
 #endif
@@ -839,7 +840,10 @@ int main(int argc, char** argv, char** envp) {
   if (bundle.extension() == ".app") nightcap::darwin::set_main_bundle_path(bundle.string());
   if (session) nightcap::darwin::set_relaunch_handler(std::filesystem::absolute(executable).string(), keep_relaunch_link);
 #ifdef NIGHTCAP_HAS_RUNTIME_GIO
-  if (session && !headless) nightcap::darwin::set_notification_handler(nightcap::runtime::ShowDesktopNotification);
+  if (session && !headless) {
+    nightcap::darwin::set_notification_handler(nightcap::runtime::ShowDesktopNotification);
+    nightcap::darwin::set_browser_handler(nightcap::runtime::OpenInDesktopBrowser);
+  }
 #endif
   if (session && !prepare_client_files(session->settings, bundle)) return 1;
   if (session) watch_game(session->settings, bundle, headless, game_watch);

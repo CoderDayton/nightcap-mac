@@ -46,7 +46,7 @@ if(PKG_CONFIG_FOUND)
   pkg_check_modules(GIO QUIET IMPORTED_TARGET gio-2.0)
 endif()
 if(TARGET PkgConfig::GIO)
-  add_library(nightcap_runtime_gio STATIC desktop_notification.cc system_proxy.cc)
+  add_library(nightcap_runtime_gio STATIC desktop_browser.cc desktop_notification.cc system_proxy.cc)
   add_library(Nightcap::RuntimeGio ALIAS nightcap_runtime_gio)
   target_link_libraries(nightcap_runtime_gio
     PUBLIC Nightcap::RuntimeSupport PkgConfig::GIO

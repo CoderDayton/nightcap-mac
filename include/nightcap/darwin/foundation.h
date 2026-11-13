@@ -48,4 +48,7 @@ void set_relaunch_handler(std::string executable, RelaunchHandler handler);
 using NotificationHandler = void (*)(std::string title, std::string body);
 void set_notification_handler(NotificationHandler handler);
 
+using BrowserHandler = bool (*)(const std::string& url);
+void set_browser_handler(BrowserHandler handler);
+
 }

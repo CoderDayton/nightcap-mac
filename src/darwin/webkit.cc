@@ -496,6 +496,34 @@ Id web_url(Id self, Sel) {
   return view != nullptr ? view->url : nullptr;
 }
 
+std::atomic<BrowserHandler> g_browser{nullptr};
+
+std::string host_of(const std::string& url) {
+  const std::size_t start = url.find("://");
+  if (start == std::string::npos) return {};
+  const std::size_t end = url.find_first_of("/?#:@", start + 3);
+  return url.substr(start + 3, end == std::string::npos ? std::string::npos : end - start - 3);
+}
+
+void hand_off(Id self, const std::string& url) {
+  if (url.starts_with("https://") || url.starts_with("http://")) {
+    const BrowserHandler browser = g_browser.load();
+    const bool opened = browser != nullptr && browser(url);
+    std::fprintf(stderr, "[nightcap] web view: %s %s in the desktop browser\n", opened ? "opened" : "could not open",
+                 host_of(url).c_str());
+  }
+  queue_async_f(main_queue_object(), objc::retain(self), [](void* raw) {
+    Id web = static_cast<Id>(raw);
+    WebView* view = view_of(web);
+    if (view != nullptr && view->page == nullptr) {
+      Id delegate = objc::weak_load_retained(&view->navigation_delegate);
+      if (responds(delegate, "closeButtonAction:")) msg<void>(delegate, "closeButtonAction:", web);
+      if (delegate != nullptr) objc::release(delegate);
+    }
+    objc::release(web);
+  });
+}
+
 void fail_load(Id self, WebView* view, const std::string& why) {
   std::fprintf(stderr, "[nightcap] web view: %s\n", why.c_str());
   Id delegate = objc::weak_load_retained(&view->navigation_delegate);
@@ -537,8 +565,26 @@ Id web_load(Id self, Sel, Id request) {
     start_pump_thread();
   }
   for (Id cookie : cookies) objc::release(cookie);
-  if (view->page == nullptr) fail_load(self, view, error.empty() ? "no browser window could be opened" : error);
+  if (view->page == nullptr) {
+    fail_load(self, view, error.empty() ? "no browser window could be opened" : error);
+    hand_off(self, text);
+  }
   return nullptr;
+}
+
+void web_moved_to_window(Id self, Sel) {
+  const WebView* moved = view_of(self);
+  if (moved == nullptr || moved->page == nullptr || msg(self, "window") != nullptr) return;
+  queue_async_f(main_queue_object(), objc::retain(self), [](void* raw) {
+    Id web = static_cast<Id>(raw);
+    WebView* view = view_of(web);
+    if (view != nullptr && view->page != nullptr && msg(web, "window") == nullptr) {
+      view->page->close();
+      view->page.reset();
+      view->ready = view->finish_owed = false;
+    }
+    objc::release(web);
+  });
 }
 
 void web_evaluate(Id self, Sel, Id script, const void* done) {
@@ -657,6 +703,7 @@ void define_webkit() {
                    .method("goForward", web_go_forward)
                    .method("URL", web_url)
                    .method("valueForKey:", web_value_for_key)
+                   .method("viewDidMoveToWindow", web_moved_to_window)
                    .finish();
   g_legacy_preferences = Builder("WebPreferences", &objc::g_nsobject_class)
                              .ivar("_impl")
@@ -679,6 +726,8 @@ void set_opener(Opener opener) {
 void pump() { pump_all(nullptr); }
 
 }  // namespace webkit
+
+void set_browser_handler(BrowserHandler handler) { g_browser.store(handler); }
 
 loader::HostLibrary make_webkit() {
   ensure_foundation_defined();
