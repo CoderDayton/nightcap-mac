@@ -13,7 +13,7 @@ namespace nightcap::platform {
 inline constexpr char kApplicationName[] = "Nightcap";
 // Matches the desktop file and icon name, so compositors group the window
 // with its launcher.
-inline constexpr char kApplicationId[] = "io.github.CoderDayton.nightcap";
+inline constexpr char kApplicationId[] = "io.github.CoderDayton.nightcap-next";
 
 // Call before SDL initializes video.
 Status ConfigureSdlApplicationMetadata();

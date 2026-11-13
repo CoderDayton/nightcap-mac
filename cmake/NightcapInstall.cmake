@@ -4,7 +4,7 @@
 include(GNUInstallDirs)
 
 set(_private "${CMAKE_INSTALL_LIBDIR}/nightcap")
-set(_app_id io.github.CoderDayton.nightcap)
+set(_app_id io.github.CoderDayton.nightcap-next)
 
 install(TARGETS nightcap nightcap-updater RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 foreach(helper nightcap_settings nightcap_failure_dialog nightcap_webview_helper nightcap_cookie_helper)

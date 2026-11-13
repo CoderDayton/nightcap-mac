@@ -159,10 +159,10 @@ from pinned LLVM and Apple sources, without the network:
 - Arch: `makepkg` in `packaging/arch/` builds the current checkout into a
   `/usr` package.
 - Flatpak: `flatpak-builder` with
-  `packaging/flatpak/io.github.CoderDayton.nightcap.json` (GNOME 50 runtime,
-  LLVM 22 SDK extension). The sandbox gets all devices, for gamepads and the
-  camera. An upgrade from the 0.x Flatpak keeps its settings: both versions
-  share `~/.var/app/io.github.CoderDayton.nightcap/config/`.
+  `packaging/flatpak/io.github.CoderDayton.nightcap-next.json` (GNOME 50
+  runtime, LLVM 22 SDK extension). The sandbox gets all devices, for gamepads
+  and the camera. It installs beside the 0.x Flatpak
+  (`io.github.CoderDayton.nightcap`) and doesn't see its settings.
 - Nix: `nix build` from `flake.nix` (`packaging/nix/package.nix`); not yet
   tested.
 

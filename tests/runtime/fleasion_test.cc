@@ -101,7 +101,7 @@ TEST_F(SoberInstallTest, IsFoundInTheUserInstallation) {
 }
 
 TEST_F(SoberInstallTest, IsUnknownInsideNightcapsFlatpak) {
-  EXPECT_EQ(Installed(MapEnvironment({{"FLATPAK_ID", "io.github.CoderDayton.nightcap"}})), std::nullopt);
+  EXPECT_EQ(Installed(MapEnvironment({{"FLATPAK_ID", "io.github.CoderDayton.nightcap-next"}})), std::nullopt);
 }
 
 }  // namespace
