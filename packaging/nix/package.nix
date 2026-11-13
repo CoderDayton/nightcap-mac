@@ -142,6 +142,6 @@ stdenv.mkDerivation (finalAttrs: {
     homepage = "https://github.com/CoderDayton/nightcap";
     license = licenses.asl20;
     platforms = [ "x86_64-linux" ];
-    mainProgram = "nightcap-run";
+    mainProgram = "nightcap";
   };
 })

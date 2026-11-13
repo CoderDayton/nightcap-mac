@@ -246,8 +246,6 @@ TEST_F(RunningInstanceTest, ReadsHowAProcessWasStarted) {
   EXPECT_FALSE(ReadLaunchCommand(-1).has_value());
 }
 
-// nightcap-run exports config.yaml as NIGHTCAP_* variables. A restart must
-// not replay them, or they would override the file the user just edited.
 TEST_F(RunningInstanceTest, LaunchCommandLeavesOutVariablesSetAfterStart) {
   ASSERT_EQ(unsetenv("NIGHTCAP_RESTART_PROBE"), 0);
   ASSERT_EQ(setenv("NIGHTCAP_RESTART_PROBE", "exported", 1), 0);

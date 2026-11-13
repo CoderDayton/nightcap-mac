@@ -30,7 +30,6 @@ const char kExitLine[] =
 
 class ReadinessCanaryTest : public ::testing::Test {
  protected:
-  // A shell script stands in for nightcap-run; its output is the launch log.
   void SetRuntime(const std::string& log, const std::string& ending) {
     options.runtime_binary = temporary.root() / "runtime";
     options.cache_root = temporary.root() / "cache";
@@ -84,7 +83,7 @@ TEST_F(ReadinessCanaryTest, ReportsTerminatingSignal) {
 TEST_F(ReadinessCanaryTest, AcceptsTeardownCrashAfterReadiness) {
   for (const char* ending : {"kill -SEGV $$", "exit 139"}) {
     SetRuntime(std::string(kReadyLines) + kExitLine +
-                   "nightcap-run: signal 11, fault address 0x10, rip 0x1\n",
+                   "nightcap: signal 11, fault address 0x10, rip 0x1\n",
                ending);
     const auto result = RunReadinessCanary(options);
     ASSERT_TRUE(result) << result.error;
@@ -128,7 +127,7 @@ TEST_F(ReadinessCanaryTest, RejectsALaunchThatSkippedAPatch) {
 
 TEST(ReadinessLogTest, NeedsRealFramesAndNoCrash) {
   const std::string ready = std::string(kReadyLines) + kExitLine;
-  const std::string crash = "nightcap-run: signal 11, fault address 0x10\n";
+  const std::string crash = "nightcap: signal 11, fault address 0x10\n";
   std::string error;
   EXPECT_TRUE(ValidateReadinessLog(ready, &error)) << error;
   EXPECT_FALSE(ValidateReadinessLog(ready + crash, &error));

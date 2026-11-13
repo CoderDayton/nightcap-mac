@@ -136,7 +136,6 @@ struct SettingsWindow {
   GtkLabel* notice_label = nullptr;
   // The button on that card that restarts a running Nightcap.
   GtkWidget* restart = nullptr;
-  // Both empty when the window was not started by `nightcap-run --settings`.
   std::filesystem::path instance_lock;
   std::filesystem::path restart_program;
   std::filesystem::path logs_root;

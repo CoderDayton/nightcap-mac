@@ -38,7 +38,7 @@ if(NOT TARGET PkgConfig::LIBADWAITA)
   return()
 endif()
 
-# Beside nightcap-run, where FindHelperProgram looks. GLib's cast macros are
+# Beside nightcap, where FindHelperProgram looks. GLib's cast macros are
 # C casts.
 add_executable(nightcap_failure_dialog failure_dialog.cc)
 set_target_properties(nightcap_failure_dialog PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools/run")

@@ -6,7 +6,7 @@
   "sdk-extensions": [
     "org.freedesktop.Sdk.Extension.llvm22"
   ],
-  "command": "nightcap-run",
+  "command": "nightcap",
   "separate-locales": false,
   "finish-args": [
     "--share=ipc",

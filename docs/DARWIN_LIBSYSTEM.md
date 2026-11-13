@@ -171,7 +171,7 @@ in its place.
   actions don't name, and SETEXEC and START_SUSPENDED give `ENOTSUP`.
   Children are host executables. A Mach-O file (thin or fat magic) is
   re-executed through the command given to `set_spawn_runner`, normally
-  `nightcap-run` with the parent's flags; with none set it fails with
+  `nightcap` with the parent's flags; with none set it fails with
   `ENOEXEC`. There is no cross-process Mach IPC, so a child cannot hand
   ports back to its parent. `malloc` and `calloc` go to the client's
   libmimalloc once it is loaded, because the client checks its allocations

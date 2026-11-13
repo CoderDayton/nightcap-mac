@@ -14,7 +14,7 @@ namespace nightcap::runtime {
 namespace {
 
 CommandLineParseResult Parse(std::vector<const char*> arguments) {
-  arguments.insert(arguments.begin(), "nightcap-run");
+  arguments.insert(arguments.begin(), "nightcap");
   return ParseCommandLine(static_cast<int>(arguments.size()), arguments.data());
 }
 
@@ -73,7 +73,7 @@ TEST(CommandLineTest, RejectsWhatCannotRun) {
 
 TEST(CommandLineTest, ScrubsTheLinkFromArgv) {
   std::string link = "roblox-player:1+gameinfo:ticket";
-  std::string name = "nightcap-run";
+  std::string name = "nightcap";
   std::vector<char*> argv = {name.data(), link.data(), nullptr};
   const CommandLineParseResult result = ParseCommandLine(2, argv.data());
   ASSERT_TRUE(result) << result.error;

@@ -217,7 +217,7 @@ The page is shown by Nightcap 0.x's WebKitGTK helper,
 `nightcap_webview_helper` (`src/webview/`, started through
 `src/runtime/webview_helper_launcher.cc`), in its own window; the `WKWebView`
 inside the client's panel is the handle to it. The helper is found beside
-`nightcap-run`, under `NIGHTCAP_PROJECT_ROOT/bin`, in the install directories,
+`nightcap`, under `NIGHTCAP_PROJECT_ROOT/bin`, in the install directories,
 or at `NIGHTCAP_WEBVIEW_HELPER`. `-DNIGHTCAP_WEBVIEW=AUTO|ON|OFF` builds it
 (gtk4, webkitgtk-6.0, nlohmann_json, libcurl).
 
@@ -257,7 +257,7 @@ or at `NIGHTCAP_WEBVIEW_HELPER`. `-DNIGHTCAP_WEBVIEW=AUTO|ON|OFF` builds it
   `MLPredictionOptions` are real value classes.
 - **UserNotifications** (`fnd_notifications.cc`). `UNUserNotificationCenter`
   is authorized while the host sets a handler (`set_notification_handler`;
-  `nightcap-run` does in windowed sessions), and each added request's title
+  `nightcap` does in windowed sessions), and each added request's title
   and body go to it. Otherwise authorization is denied and requests are
   dropped. Attachments, actions and categories are accepted and ignored.
 - **ForceFeedback.** `FFIsForceFeedback` says no for every service, which is

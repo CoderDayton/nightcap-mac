@@ -80,7 +80,7 @@ TEST(SupportBundleTest, WritesAPrivateSanitizedBundle) {
                      << "Authorization: secret-token\n"
                      << "[nightcap] audio output: Private Headset\n"
                      << "  [window] first Roblox frame presented\n"
-                     << "nightcap-run: signal 11, fault address 0x0\n"
+                     << "nightcap: signal 11, fault address 0x0\n"
                      << "  rip 0x1234  " << home.string() << "/lib.dylib+0x10\n"
                      << "  [window] opened https://example.invalid/private\n"
                      << "  [input] roblox-player:1+gameinfo:ticket\n";
@@ -108,7 +108,7 @@ TEST(SupportBundleTest, WritesAPrivateSanitizedBundle) {
   const std::string recent = ReadFile(bundle / "recent.log");
   EXPECT_NE(recent.find("[vulkan] device ready"), std::string::npos);
   EXPECT_NE(recent.find("first Roblox frame presented"), std::string::npos);
-  EXPECT_NE(recent.find("nightcap-run: signal 11"), std::string::npos);
+  EXPECT_NE(recent.find("nightcap: signal 11"), std::string::npos);
   EXPECT_NE(recent.find("~/lib.dylib"), std::string::npos) << recent;
   for (const std::string_view hidden : {"secret-token", "Private Headset", "example.invalid", "ticket", "private-user"}) {
     EXPECT_EQ(recent.find(hidden), std::string::npos) << hidden;

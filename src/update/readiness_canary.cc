@@ -154,7 +154,7 @@ bool ValidateReadinessLog(std::string_view log, std::string* error) {
   if (!ValidatePresentEvidence(log, error)) {
     return false;
   }
-  if (log.find("nightcap-run: signal ") != log.npos) {
+  if (log.find("nightcap: signal ") != log.npos) {
     *error = "readiness log contains a fatal process failure";
     return false;
   }
@@ -166,7 +166,7 @@ bool ValidateTeardownCrashLog(std::string_view log, std::string* error) {
     return false;
   }
   const std::size_t exit_requested = log.find(kAutomaticExitMarker);
-  const std::size_t crashed = log.find("nightcap-run: signal ");
+  const std::size_t crashed = log.find("nightcap: signal ");
   if (crashed != log.npos && crashed < exit_requested) {
     *error = "the client crashed before its automatic exit";
     return false;
@@ -362,7 +362,6 @@ CanaryResult RunReadinessCanary(const CanaryOptions& options) {
                          : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
   std::string log_error;
   const std::string log = ReadLog(result.log_path, &log_error);
-  // nightcap-run reports a fault and exits with 128 + its signal.
   const bool driver_teardown_crash =
       (WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV) ||
       (WIFEXITED(status) && WEXITSTATUS(status) == 128 + SIGSEGV);

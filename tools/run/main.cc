@@ -1,14 +1,6 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: Apache-2.0
 
-// nightcap-run: loads a Mach-O executable against Nightcap's Darwin layer and
-// calls its main. Imports nothing defines are stubbed: the first call aborts
-// naming the import, or with --continue logs once and returns 0.
-//
-// Before loading, it reads config.yaml into the environment, takes the
-// per-user instance lock and starts the session log. Programs the client
-// spawns run as --child and inherit all three from it.
-
 #include <fcntl.h>
 #include <signal.h>
 #include <ucontext.h>
@@ -127,7 +119,7 @@ void open_after_exit(std::string link) {
   envp.push_back(nullptr);
   int ends[2];
   if (pipe2(ends, O_CLOEXEC) != 0) {
-    std::fprintf(stderr, "nightcap-run: cannot restart for the join link: %s\n", std::strerror(errno));
+    std::fprintf(stderr, "nightcap: cannot restart for the join link: %s\n", std::strerror(errno));
     return;
   }
   std::fflush(nullptr);
@@ -140,13 +132,13 @@ void open_after_exit(std::string link) {
     }
     close(3);
     execve(argv[0], argv.data(), envp.data());
-    constexpr char kFailed[] = "nightcap-run: cannot restart for the join link\n";
+    constexpr char kFailed[] = "nightcap: cannot restart for the join link\n";
     (void)!write(2, kFailed, sizeof(kFailed) - 1);
     _exit(127);
   }
   close(ends[0]);
   if (child < 0) {
-    std::fprintf(stderr, "nightcap-run: cannot restart for the join link: %s\n", std::strerror(errno));
+    std::fprintf(stderr, "nightcap: cannot restart for the join link: %s\n", std::strerror(errno));
     close(ends[1]);
   }
 }
@@ -177,7 +169,7 @@ void on_crash(int sig, siginfo_t* info, void* context) {
   const auto* regs = &static_cast<ucontext_t*>(context)->uc_mcontext;
   const auto rip = static_cast<std::uintptr_t>(regs->gregs[REG_RIP]);
   const auto rsp = static_cast<std::uintptr_t>(regs->gregs[REG_RSP]);
-  std::fprintf(stderr, "nightcap-run: signal %d, fault address %p, rip 0x%lx\n", sig, info->si_addr,
+  std::fprintf(stderr, "nightcap: signal %d, fault address %p, rip 0x%lx\n", sig, info->si_addr,
                static_cast<unsigned long>(rip));
   describe("rip", rip);
   auto frame = static_cast<std::uintptr_t>(regs->gregs[REG_RBP]);
@@ -270,7 +262,7 @@ bool start_performance(const nightcap::config::Settings& settings, Performance& 
     running.memory_limit = std::make_unique<nightcap::runtime::MemoryLimitWatchdog>();
     std::string error;
     if (!running.memory_limit->Start(static_cast<std::uint64_t>(performance.memory_limit_mb) << 20, &error)) {
-      std::fprintf(stderr, "nightcap-run: memory limit: %s\n", error.c_str());
+      std::fprintf(stderr, "nightcap: memory limit: %s\n", error.c_str());
       return false;
     }
     std::fprintf(stderr, "[nightcap] memory limit: RSS+swap watchdog at %lld MiB\n",
@@ -369,7 +361,7 @@ void watch_game(const nightcap::config::Settings& settings, const std::filesyste
         }
       },
       &error);
-  if (!started) std::fprintf(stderr, "nightcap-run: %s\n", error.c_str());
+  if (!started) std::fprintf(stderr, "nightcap: %s\n", error.c_str());
 }
 
 // Replaces this process with the Settings window. Returns only on failure.
@@ -383,7 +375,7 @@ int open_settings() {
   }
   std::string error;
   nightcap::runtime::ExecSettingsWindow(environment, &error);
-  std::fprintf(stderr, "nightcap-run: %s\n", error.c_str());
+  std::fprintf(stderr, "nightcap: %s\n", error.c_str());
   // Started from the app menu there is no terminal to read that on.
   (void)nightcap::runtime::ShowFailureDialog(environment, error);
   return 1;
@@ -401,12 +393,12 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
   const nightcap::config::BootstrapResult bootstrapped =
       nightcap::config::EnsureConfigFile(paths.config_file(), paths.config_file_0x());
   if (!bootstrapped) {
-    std::fprintf(stderr, "nightcap-run: %s: %s\n", paths.config_file().c_str(), bootstrapped.error.c_str());
+    std::fprintf(stderr, "nightcap: %s: %s\n", paths.config_file().c_str(), bootstrapped.error.c_str());
     return std::nullopt;
   }
   const nightcap::config::LoadResult config = nightcap::config::Load(environment, paths.config_file());
   if (!config) {
-    std::fprintf(stderr, "nightcap-run: %s: %s\n", paths.config_file().c_str(), config.error.c_str());
+    std::fprintf(stderr, "nightcap: %s: %s\n", paths.config_file().c_str(), config.error.c_str());
     return std::nullopt;
   }
   nightcap::config::Settings settings = config.settings;
@@ -414,7 +406,7 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
   // the update included, so this launch goes without it.
   if (settings.fleasion.enabled && settings.fleasion.proxy_mode == nightcap::config::FleasionProxyMode::kEnvironment &&
       !nightcap::runtime::FleasionProxyReachable(settings.fleasion.proxy_port, 250)) {
-    std::fprintf(stderr, "nightcap-run: nothing is listening on Fleasion's proxy port %d; starting without Fleasion\n",
+    std::fprintf(stderr, "nightcap: nothing is listening on Fleasion's proxy port %d; starting without Fleasion\n",
                  settings.fleasion.proxy_port);
     settings.fleasion.enabled = false;
   }
@@ -430,7 +422,7 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
             nightcap::runtime::DefaultFleasionCertificate(environment, paths.home())),
         base, fleasion_bundle(paths));
     if (!trust) {
-      std::fprintf(stderr, "nightcap-run: %s; starting without Fleasion\n", trust.error.c_str());
+      std::fprintf(stderr, "nightcap: %s; starting without Fleasion\n", trust.error.c_str());
       settings.fleasion.enabled = false;
     }
   }
@@ -450,7 +442,7 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
 #endif
   std::string error;
   if (!nightcap::config::ExportEnvironment(settings, &error)) {
-    std::fprintf(stderr, "nightcap-run: %s\n", error.c_str());
+    std::fprintf(stderr, "nightcap: %s\n", error.c_str());
     return std::nullopt;
   }
   *headless = *headless || settings.runtime.headless;
@@ -464,19 +456,19 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
   if (lock.already_running() && !link.empty() && !canary) {
     const nightcap::Status sent = nightcap::runtime::ExternalLaunchBroker::ForwardToOwner({}, link);
     if (!sent) {
-      std::fprintf(stderr, "nightcap-run: could not hand the link to the running Nightcap: %s\n", sent.message().c_str());
+      std::fprintf(stderr, "nightcap: could not hand the link to the running Nightcap: %s\n", sent.message().c_str());
       return std::nullopt;
     }
-    std::fputs("nightcap-run: handed the link to the running Nightcap\n", stderr);
+    std::fputs("nightcap: handed the link to the running Nightcap\n", stderr);
     *forwarded = true;
     return std::nullopt;
   }
   if (lock.already_running()) {
-    std::fputs("nightcap-run: Nightcap is already running\n", stderr);
+    std::fputs("nightcap: Nightcap is already running\n", stderr);
     return std::nullopt;
   }
   if (!lock.acquired()) {
-    std::fprintf(stderr, "nightcap-run: %s\n", lock.error().c_str());
+    std::fprintf(stderr, "nightcap: %s\n", lock.error().c_str());
     return std::nullopt;
   }
   setenv(nightcap::runtime::kInstanceLockVariable, lock.path().c_str(), 1);
@@ -502,7 +494,7 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
     data_lock = nightcap::runtime::AcquireRobloxDataLock(data_lock_path, std::chrono::seconds(30));
   }
   if (!data_lock.acquired()) {
-    std::fprintf(stderr, "nightcap-run: Roblox data is in use%s\n",
+    std::fprintf(stderr, "nightcap: Roblox data is in use%s\n",
                  data_lock.already_running() ? " by another Nightcap or a cache clear"
                                              : (": " + data_lock.error()).c_str());
     (void)nightcap::runtime::ShowFailureDialog(environment,
@@ -606,7 +598,7 @@ bool prepare_client_files(const nightcap::config::Settings& settings, const std:
   const std::filesystem::path file = paths.state_root() / "ClientAppSettings.json";
   if (built && !nightcap::config::WriteClientSettingsFile(file, json, &error)) error = "FFlags: " + error;
   if (!error.empty()) {
-    std::fprintf(stderr, "nightcap-run: %s\n", error.c_str());
+    std::fprintf(stderr, "nightcap: %s\n", error.c_str());
     (void)nightcap::runtime::ShowFailureDialog(environment, "Nightcap could not apply your FFlags.\n\n" + error);
     return false;
   }
@@ -658,14 +650,14 @@ std::filesystem::path installed_client() {
   const auto preflight = nightcap::runtime::RunPayloadUpdatePreflight(environment, paths);
   if (!preflight) {
     const std::string reason = nightcap::runtime::DescribeUpdateFailure(preflight.details);
-    std::fprintf(stderr, "nightcap-run: %s: %s\n", preflight.error.c_str(), reason.c_str());
+    std::fprintf(stderr, "nightcap: %s: %s\n", preflight.error.c_str(), reason.c_str());
     (void)nightcap::runtime::ShowFailureDialog(
         environment, "Nightcap could not update or verify the Roblox installation.\n\n" + reason);
     return {};
   }
   std::filesystem::path executable = nightcap::runtime::ActiveClientExecutable(paths);
   if (executable.empty()) {
-    std::fprintf(stderr, "nightcap-run: no Roblox client is installed%s\n",
+    std::fprintf(stderr, "nightcap: no Roblox client is installed%s\n",
                  preflight.attempted ? "" : ", and nightcap-updater was not found to install one");
   }
   return executable;
@@ -688,7 +680,7 @@ int main(int argc, char** argv, char** envp) {
   options.unresolved = nightcap::loader::UnresolvedPolicy::kStub;
   const nightcap::runtime::CommandLineParseResult parsed = nightcap::runtime::ParseCommandLine(argc, argv);
   if (!parsed) {
-    std::fprintf(stderr, "nightcap-run: %s\n%s", parsed.error.c_str(), nightcap::runtime::CommandLineUsage().c_str());
+    std::fprintf(stderr, "nightcap: %s\n%s", parsed.error.c_str(), nightcap::runtime::CommandLineUsage().c_str());
     return 2;
   }
   const nightcap::runtime::CommandLineOptions& command = parsed.options;
@@ -697,7 +689,7 @@ int main(int argc, char** argv, char** envp) {
       std::fputs(nightcap::runtime::CommandLineUsage().c_str(), stdout);
       return 0;
     case nightcap::runtime::CommandMode::kVersion:
-      std::printf("nightcap-run %s\n",
+      std::printf("nightcap %s\n",
                   nightcap::runtime::FormatBuildVersion(nightcap::runtime::CurrentBuildInfo()).c_str());
       return 0;
     case nightcap::runtime::CommandMode::kSettings:
@@ -708,7 +700,7 @@ int main(int argc, char** argv, char** envp) {
   nightcap::runtime::ScrubCommandLineLaunchArguments(command, argc, argv);
   std::string apply_error;
   if (!nightcap::runtime::ApplyCommandLineEnvironment(command, &apply_error)) {
-    std::fprintf(stderr, "nightcap-run: %s\n", apply_error.c_str());
+    std::fprintf(stderr, "nightcap: %s\n", apply_error.c_str());
     return 2;
   }
   bool headless = command.window_mode == nightcap::runtime::WindowMode::kHeadless;
@@ -734,7 +726,7 @@ int main(int argc, char** argv, char** envp) {
     // A child shares its parent's lock and log, so it needs a live parent.
     const char* lock = std::getenv(nightcap::runtime::kInstanceLockVariable);
     if (lock == nullptr || !nightcap::runtime::FindRunningInstance(lock).running) {
-      std::fputs("nightcap-run: --child needs a running Nightcap to belong to\n", stderr);
+      std::fputs("nightcap: --child needs a running Nightcap to belong to\n", stderr);
       return 1;
     }
   } else {
@@ -833,7 +825,7 @@ int main(int argc, char** argv, char** envp) {
   nightcap::darwin::attach_objc(linker);
   const nightcap::Result<void> loaded = linker.load_executable(executable);
   if (!loaded) {
-    std::fprintf(stderr, "nightcap-run: %s\n", loaded.error().message.c_str());
+    std::fprintf(stderr, "nightcap: %s\n", loaded.error().message.c_str());
     return 1;
   }
   std::fprintf(stderr, "[nightcap] %zu unbound imports, %zu weak imports bound to 0\n", linker.unbound_imports().size(),
@@ -869,12 +861,12 @@ int main(int argc, char** argv, char** envp) {
   envp = environ;
   const nightcap::Result<void> initialized = linker.run_initializers(count, args.data(), envp);
   if (!initialized) {
-    std::fprintf(stderr, "nightcap-run: %s\n", initialized.error().message.c_str());
+    std::fprintf(stderr, "nightcap: %s\n", initialized.error().message.c_str());
     return 1;
   }
   const auto entry = linker.entry_address();
   if (!entry) {
-    std::fputs("nightcap-run: the executable has no entry point\n", stderr);
+    std::fputs("nightcap: the executable has no entry point\n", stderr);
     return 1;
   }
   std::string path_arg = "executable_path=" + executable.string();

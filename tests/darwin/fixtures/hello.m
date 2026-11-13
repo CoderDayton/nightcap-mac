@@ -1,7 +1,7 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: Apache-2.0
 
-// Hello world through nightcap-run: libSystem output, then Foundation.
+// Hello world through nightcap: libSystem output, then Foundation.
 
 typedef struct objc_class* Class;
 typedef struct objc_object* id;

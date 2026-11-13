@@ -51,7 +51,7 @@
     <content_attribute id="money-gambling">moderate</content_attribute>
   </content_rating>
   <provides>
-    <binary>nightcap-run</binary>
+    <binary>nightcap</binary>
     <binary>nightcap-updater</binary>
   </provides>
   <releases>

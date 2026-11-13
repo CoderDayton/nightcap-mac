@@ -4,7 +4,7 @@ Type=Application
 Name=Nightcap
 GenericName=Roblox Player
 Comment=Play Roblox on Linux
-Exec=nightcap-run %u
+Exec=nightcap %u
 Icon=io.github.CoderDayton.nightcap
 StartupWMClass=io.github.CoderDayton.nightcap
 Categories=Game;
@@ -14,4 +14,4 @@ Actions=settings;
 
 [Desktop Action settings]
 Name=Settings
-Exec=nightcap-run --settings
+Exec=nightcap --settings

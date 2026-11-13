@@ -50,7 +50,7 @@ normal build); AppKit itself draws nothing.
   sized and titled from `config.yaml` with its geometry saved, and `NSWindow`
   reads its frame back from the backend. It maps SDL scancodes to macOS key
   codes and is built when SDL3, Vulkan headers and nlohmann_json are found.
-  `nightcap-run --headless` skips it.
+  `nightcap --headless` skips it.
 
 Unknown selectors sent to an AppKit object log once to stderr and return nil
 instead of raising, so a run lists what the client needs next.
@@ -102,7 +102,7 @@ its view. `CAMetalLayer` adds the Metal layer properties but no drawables.
 Classes Nightcap does not implement (Metal's descriptors, `NSAttributedString` and so on) bind
 to a stand-in whose every message logs once and returns nil
 (`missing_class_address`, wired in through `LoadOptions::unbound_data`).
-`nightcap-run` uses it.
+`nightcap` uses it.
 
 ## Not yet
 

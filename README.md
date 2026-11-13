@@ -5,7 +5,7 @@ compatibility layer. macOS and Linux share the x86-64 System V calling
 convention, so the client's code runs natively; the layer loads its Mach-O
 images and supplies the system libraries and frameworks it imports.
 
-Early development. `nightcap-run` downloads Roblox's Mac client, loads it and
+Early development. `nightcap` downloads Roblox's Mac client, loads it and
 runs it as far as the sign-in screen, drawn through Metal on Vulkan (OpenGL
 with `NIGHTCAP_METAL=0`). Signed-in play is untested.
 
@@ -24,9 +24,9 @@ with `NIGHTCAP_METAL=0`). Signed-in play is untested.
 | CoreGraphics, IOKit, SystemConfiguration | Done for what the client calls: one 1920x1080 display and inert input events; no HID devices, a registry holding the platform expert (per-launch UUID and serial) and the display's video memory and battery power sources from sysfs; reachability from the default route |
 | Carbon, CoreServices | Done: keyboard queries; uniform types, `UCKeyTranslate` and FSEvents over inotify; see `docs/DARWIN_APPKIT.md` |
 | AppKit | Done on SDL3: windows, views, events, nib loading, `NSOpenGLContext`; controls store state and draw nothing; see `docs/DARWIN_APPKIT.md` |
-| `nightcap-run` | Loads RobloxPlayer with no unbound imports, runs its launch code and draws the Luau app's sign-in screen; brings the saved settings, FPS/ping/location overlay, Discord presence and texture overrides to the client |
+| `nightcap` | Loads RobloxPlayer with no unbound imports, runs its launch code and draws the Luau app's sign-in screen; brings the saved settings, FPS/ping/location overlay, Discord presence and texture overrides to the client |
 | Updater | Done: `nightcap-updater` downloads the Mac client zip, checks it and keeps the builds under `~/.local/share/nightcap/payloads/`; a build not in `config/roblox_compatibility.json` must pass two test launches first |
-| Settings | Done (`nightcap-run --settings`), with the FFlag editor; what each row drives is in `docs/CARRYOVER_PORT.md` |
+| Settings | Done (`nightcap --settings`), with the FFlag editor; what each row drives is in `docs/CARRYOVER_PORT.md` |
 | Metal | Default renderer, on Vulkan 1.3 with VMA; the client's AIR shaders translate to SPIR-V through the system LLVM; see `docs/DARWIN_METAL.md` |
 
 ## Layout
@@ -51,7 +51,7 @@ src/webview/        WebKitGTK helper behind WKWebView
 src/session/        game events from the client log, server-info overlay, Discord
 src/update/         updater for Roblox's Mac client zip
 src/ui/             libadwaita Settings window and failure dialog
-tools/              nightcap-run, nightcap-updater, nightcap-macho-inspect,
+tools/              nightcap, nightcap-updater, nightcap-macho-inspect,
                     nightcap-loader-probe, nightcap-darwin-tbd, darwin-gen
                     (derives libSystem's ABI from Apple's headers)
 config/             client builds checked to work
@@ -104,11 +104,11 @@ build/tools/loader-probe/nightcap-loader-probe [--list] --system-root build/darw
 To run a client build (use a throwaway `XDG_*` set and a memory limit):
 
 ```sh
-build/tools/run/nightcap-run [--continue] [--headless] --system-root build/darwin-root /path/to/RobloxPlayer
+build/tools/run/nightcap [--continue] [--headless] --system-root build/darwin-root /path/to/RobloxPlayer
 ```
 
-With no executable, `nightcap-run` updates and runs the installed client, and
-`nightcap-run --settings` opens Settings. `nightcap-run <roblox-player: link>`
+With no executable, `nightcap` updates and runs the installed client, and
+`nightcap --settings` opens Settings. `nightcap <roblox-player: link>`
 opens a join link from the website in the running client, or starts one; the
 desktop entry registers it for `roblox-player:` and `roblox:`. `nightcap-updater`
 (`update|check-latest|verify-current|status|rollback`) manages the installed
@@ -117,7 +117,7 @@ client. Settings and the failure dialog are libadwaita programs
 
 `--continue` logs unbound calls and returns 0 instead of aborting; `--headless`
 skips the SDL window system; `--graphics opengl` is `NIGHTCAP_METAL=0`
-(`nightcap-run --help` lists the rest). A session that crashes or exits with an
+(`nightcap --help` lists the rest). A session that crashes or exits with an
 error writes a support bundle under `~/.local/state/nightcap/support/`, the
 runtime, payload and allowlisted log lines with links and URLs left out
 (`NIGHTCAP_DISABLE_SUPPORT_BUNDLE=1` turns it off). AppKit uses SDL3 when CMake finds it
@@ -127,7 +127,7 @@ client makes real, unauthenticated requests to Roblox. The client's in-app
 browser opens in `nightcap_webview_helper`, a WebKitGTK window
 (`-DNIGHTCAP_WEBVIEW=AUTO|ON|OFF`). The camera stays off unless
 `NIGHTCAP_CAMERA=1` is set. Mach-O children such as
-RobloxCrashHandler run through `nightcap-run` again. After loading,
+RobloxCrashHandler run through `nightcap` again. After loading,
 `tools/run/client_patches.cc` applies guarded binary patches: each one finds
 its code by byte pattern and is skipped when the pattern is missing. One replaces Crashpad's crash-reporter setup with an inert handle,
 since Mach IPC does not cross processes. The other tells the client it has no
@@ -136,7 +136,7 @@ to replace its own bundle; Nightcap's updater owns client versions.
 
 ## Packages
 
-`cmake --install` puts `nightcap-run` and `nightcap-updater` in `bin/`, the
+`cmake --install` puts `nightcap` and `nightcap-updater` in `bin/`, the
 helpers and the client's libc++ under `lib/nightcap/`, and the desktop entry,
 metainfo and icons under `share/`. The Arch, Flatpak and Nix packages build
 from pinned LLVM and Apple sources, without the network:

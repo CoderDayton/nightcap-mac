@@ -33,7 +33,7 @@ target_link_libraries(nightcap_webview_helper_policy
   PRIVATE Nightcap::CompileOptions)
 target_compile_options(nightcap_webview_helper_policy PRIVATE -Wno-old-style-cast)
 
-# Beside nightcap-run, where FindHelperProgram looks.
+# Beside nightcap, where FindHelperProgram looks.
 add_executable(nightcap_webview_helper nightcap_webview_helper.cc)
 set_target_properties(nightcap_webview_helper PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools/run")
 target_link_libraries(nightcap_webview_helper PRIVATE

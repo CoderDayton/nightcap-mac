@@ -64,7 +64,6 @@ class SdlBackend : public Backend {
         std::fprintf(stderr, "[nightcap] %s\n", configured.message().c_str());
       }
     }
-    // config.yaml's window keys, exported by nightcap-run.
     if (!window::Init(env_int("NIGHTCAP_WIN_WIDTH", 1280), env_int("NIGHTCAP_WIN_HEIGHT", 720), std::getenv("NIGHTCAP_WIN_TITLE"))) {
       return false;
     }

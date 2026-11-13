@@ -110,7 +110,6 @@ inline nlohmann::json WritePreparedPayload(const std::filesystem::path& prepared
   return metadata;
 }
 
-// What nightcap-run prints for a test launch that passes.
 inline const char kPassingLaunchLog[] =
     "[nightcap] patch 'inert crash reporter' applied\n"
     "[nightcap] patch 'no client self-update' applied\n"

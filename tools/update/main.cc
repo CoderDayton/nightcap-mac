@@ -32,7 +32,7 @@
 #endif
 
 #ifndef NIGHTCAP_DEFAULT_RUNTIME
-#define NIGHTCAP_DEFAULT_RUNTIME "nightcap-run"
+#define NIGHTCAP_DEFAULT_RUNTIME "nightcap"
 #endif
 
 namespace {
@@ -80,12 +80,12 @@ std::filesystem::path DefaultRuntime() {
   std::error_code error;
   if (IsPrivateBinaryDirectory(directory)) {
     const std::filesystem::path public_runtime =
-        directory.parent_path().parent_path() / "bin/nightcap-run";
+        directory.parent_path().parent_path() / "bin/nightcap";
     if (std::filesystem::is_regular_file(public_runtime, error)) {
       return public_runtime;
     }
   }
-  const std::filesystem::path sibling = directory / "nightcap-run";
+  const std::filesystem::path sibling = directory / "nightcap";
   if (std::filesystem::is_regular_file(sibling, error)) return sibling;
   return NIGHTCAP_DEFAULT_RUNTIME;
 }

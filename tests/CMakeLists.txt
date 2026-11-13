@@ -316,12 +316,12 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     SOURCES darwin/fixtures/hello.m
     LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/hello")
-  add_test(NAME nightcap_run_hello COMMAND nightcap-run "${fixture_dir}/hello")
+  add_test(NAME nightcap_run_hello COMMAND nightcap "${fixture_dir}/hello")
   set_tests_properties(nightcap_run_hello PROPERTIES
     PASS_REGULAR_EXPRESSION "\\[nightcap\\] version=.*hello from Mach-O, argc=1.*hello from Foundation, 42" WILL_FAIL FALSE
     # Keeps the run off the user's real config and logs.
     ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_hello;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/state")
-  add_dependencies(darwin_test darwin_fixture_hello nightcap-run)
+  add_dependencies(darwin_test darwin_fixture_hello nightcap)
   if(NIGHTCAP_LIBCXX_FOUND)
     nightcap_macho_fixture(darwin_fixture_cxx_probe CXX
       SOURCES darwin/fixtures/cxx_probe.cc

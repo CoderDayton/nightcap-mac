@@ -131,9 +131,9 @@ bool ApplyCommandLineEnvironment(const CommandLineOptions& options, std::string*
 }
 
 std::string CommandLineUsage() {
-  return "usage: nightcap-run [options] [<roblox-player: or roblox: link>]\n"
-         "       nightcap-run [options] <executable> [args...]\n"
-         "       nightcap-run --settings\n"
+  return "usage: nightcap [options] [<roblox-player: or roblox: link>]\n"
+         "       nightcap [options] <executable> [args...]\n"
+         "       nightcap --settings\n"
          "  With no executable, updates and runs the installed Roblox client. A link opens\n"
          "  in it, or in the Nightcap already running.\n\n"
          "options:\n"

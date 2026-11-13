@@ -51,8 +51,6 @@ void set_datagram_observer(DatagramObserver observer);
 using ExitObserver = void (*)(int status);
 void set_exit_observer(ExitObserver observer);
 
-// Host command that runs Mach-O children, such as nightcap-run and its flags.
-// Unset, spawning a Mach-O file fails with ENOEXEC.
 void set_spawn_runner(std::vector<std::string> command);
 
 struct SpawnRequest {

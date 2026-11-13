@@ -134,7 +134,7 @@ bool SafeLogLine(std::string_view line) {
       "[nightcap] AppKit:",
       " unbound imports",
       "nightcap objc:",
-      "nightcap-run:",
+      "nightcap:",
       "  rip 0x",
       "  frame 0x",
       "  stack 0x",

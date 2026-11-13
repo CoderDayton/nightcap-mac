@@ -77,7 +77,7 @@ AnyLinuxParseArguments() {
 
 AnyLinuxVerifyInstalled() {
   local entry
-  for entry in /usr/bin/nightcap-run /usr/bin/nightcap-updater; do
+  for entry in /usr/bin/nightcap /usr/bin/nightcap-updater; do
     [[ -x "${entry}" ]] || AnyLinuxDie "missing installed executable: ${entry}"
   done
   for entry in "${ANYLINUX_HELPERS[@]}"; do
@@ -86,14 +86,14 @@ AnyLinuxVerifyInstalled() {
   done
   [[ -r "/usr/${ANYLINUX_LIBCXX}" ]] || AnyLinuxDie "missing the Mach-O libc++"
   [[ -r "/usr/${ANYLINUX_CATALOG}" ]] || AnyLinuxDie "missing the client build catalog"
-  LC_ALL=C readelf -l /usr/bin/nightcap-run | grep -q 'ld-linux.*so' ||
+  LC_ALL=C readelf -l /usr/bin/nightcap | grep -q 'ld-linux.*so' ||
     AnyLinuxDie "AnyLinux requires a glibc runtime"
 }
 
 AnyLinuxVerifyAppDir() {
   local app_dir="$1" entry
   [[ ! -e "${app_dir}/usr" ]] || AnyLinuxDie "unexpected usr prefix in AppDir"
-  for entry in nightcap-run nightcap-updater "${ANYLINUX_HELPERS[@]}"; do
+  for entry in nightcap nightcap-updater "${ANYLINUX_HELPERS[@]}"; do
     [[ -x "${app_dir}/bin/${entry}" ]] ||
       AnyLinuxDie "quick-sharun did not deploy ${entry}"
   done
@@ -111,16 +111,14 @@ AnyLinuxVerifyAppDir() {
     AnyLinuxDie "quick-sharun did not deploy the client build catalog"
 }
 
-# quick-sharun rewrites /usr/lib in any binary that names it, but the
-# /usr/lib strings in nightcap-run are Darwin install names.
 AnyLinuxRestoreInstallNames() {
   local app_dir="$1" hook="$1/bin/01-path-mapping-hardcoded.hook" tmp_lib=""
   [[ -f "${hook}" ]] && tmp_lib="$(sed -n 's/^_tmp_lib=//p' "${hook}")"
   if [[ -n "${tmp_lib}" ]]; then
-    sed -i -e "s|/tmp/${tmp_lib}|/usr/lib|g" "${app_dir}/shared/bin/nightcap-run"
+    sed -i -e "s|/tmp/${tmp_lib}|/usr/lib|g" "${app_dir}/shared/bin/nightcap"
   fi
-  grep -aq '/usr/lib/libSystem.B.dylib' "${app_dir}/shared/bin/nightcap-run" ||
-    AnyLinuxDie "nightcap-run lost its Darwin install names"
+  grep -aq '/usr/lib/libSystem.B.dylib' "${app_dir}/shared/bin/nightcap" ||
+    AnyLinuxDie "nightcap lost its Darwin install names"
 }
 
 AnyLinuxDeploy() {
@@ -130,12 +128,12 @@ AnyLinuxDeploy() {
   install -m 0644 -- "${ANYLINUX_DIR}/anylinux.env" "${app_dir}/.env"
 
   local -a deployment_environment=(
-    "APPDIR=${app_dir}" "MAIN_BIN=nightcap-run" "LIB_DIR=/usr/lib"
+    "APPDIR=${app_dir}" "MAIN_BIN=nightcap" "LIB_DIR=/usr/lib"
     "TMPDIR=${ANYLINUX_WORK}/tmp"
     "DESKTOP=/usr/share/applications/${ANYLINUX_APP_ID}.desktop"
     "ICON=/usr/share/icons/hicolor/scalable/apps/${ANYLINUX_APP_ID}.svg"
     "DEPLOY_DATADIR=0" "DEPLOY_LOCALE=0" "DEPLOY_VULKAN=0"
-    "STRACE_MODE=1" "STRACE_BINARY=nightcap-run" "STRACE_FLAGS=--help"
+    "STRACE_MODE=1" "STRACE_BINARY=nightcap" "STRACE_FLAGS=--help"
     "STRACE_TIME=1"
     "HOOKSRC=${ANYLINUX_UPSTREAM}/useful-tools/hooks"
     "GTK_CLASS_FIX_SOURCE=${ANYLINUX_UPSTREAM}/useful-tools/lib/gtk-class-fix.c"
@@ -175,7 +173,7 @@ EOF
   done
   printf '[anylinux] deploying the native /usr installation\n' >&2
   env "${deployment_environment[@]}" "${ANYLINUX_TOOL}" \
-    /usr/bin/nightcap-run /usr/bin/nightcap-updater "${helpers[@]}" \
+    /usr/bin/nightcap /usr/bin/nightcap-updater "${helpers[@]}" \
     /usr/lib/nightcap /usr/share/nightcap
   AnyLinuxRestoreInstallNames "${app_dir}"
   AnyLinuxVerifyAppDir "${app_dir}"
