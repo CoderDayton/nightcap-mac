@@ -430,8 +430,14 @@ int probe_cf_run_loop(void) { return CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0
 + (NSData*)sendSynchronousRequest:(NSURLRequest*)request returningResponse:(id*)response error:(id*)error;
 @end
 
+@interface NSDate : NSObject
++ (id)dateWithTimeIntervalSince1970:(double)seconds;
+@end
+
 @interface NSHTTPCookie : NSObject
 + (NSArray*)cookiesWithResponseHeaderFields:(NSDictionary*)fields forURL:(NSURL*)url;
++ (id)cookieWithProperties:(NSDictionary*)properties;
+- (BOOL)isSessionOnly;
 - (NSString*)name;
 - (NSString*)value;
 - (NSString*)domain;
@@ -441,6 +447,7 @@ int probe_cf_run_loop(void) { return CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0
 @interface NSHTTPCookieStorage : NSObject
 + (id)sharedHTTPCookieStorage;
 - (void)setCookie:(NSHTTPCookie*)cookie;
+- (void)deleteCookie:(NSHTTPCookie*)cookie;
 - (NSArray*)cookiesForURL:(NSURL*)url;
 @end
 
@@ -538,6 +545,38 @@ int probe_cookies(void) {
   bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:@"http://www.example.com/a"]] count] == 0) << 3;
   bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:@"https://other.org/a"]] count] == 0) << 4;
   return bits;
+}
+
+int probe_auth_cookie(void) {
+  NSURL* url = [NSURL URLWithString:@"https://www.roblox.com/home"];
+  NSHTTPCookieStorage* storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+  NSArray* held = [storage cookiesForURL:url];
+  int bits = [held count] == 1 && [[[held objectAtIndex:0] value] isEqualToString:@"_|restored"];
+  NSDictionary* fresh = @{@"Set-Cookie" : @".ROBLOSECURITY=_|fresh; Domain=.roblox.com; Path=/; Secure; Expires=Fri, 01 Jan 2100 00:00:00 GMT"};
+  [storage setCookie:[[NSHTTPCookie cookiesWithResponseHeaderFields:fresh forURL:url] objectAtIndex:0]];
+  NSDictionary* session = @{@"Set-Cookie" : @"RBXSessionTracker=abc; Domain=.roblox.com; Path=/"};
+  [storage setCookie:[[NSHTTPCookie cookiesWithResponseHeaderFields:session forURL:url] objectAtIndex:0]];
+  held = [storage cookiesForURL:url];
+  bits |= ([held count] == 2 && [[[held objectAtIndex:0] value] isEqualToString:@"_|fresh"]) << 1;
+  [storage deleteCookie:[held objectAtIndex:1]];
+  NSDictionary* gone = @{@"Set-Cookie" : @".ROBLOSECURITY=; Domain=.roblox.com; Path=/; Secure; Expires=Thu, 01 Jan 1970 00:00:01 GMT"};
+  [storage setCookie:[[NSHTTPCookie cookiesWithResponseHeaderFields:gone forURL:url] objectAtIndex:0]];
+  bits |= ([[storage cookiesForURL:url] count] == 0) << 2;
+  return bits;
+}
+
+int probe_cookie_expiry(void) {
+  NSHTTPCookie* dated = [NSHTTPCookie cookieWithProperties:@{
+    @"Name" : @"a", @"Value" : @"1", @"Domain" : @".roblox.com", @"Path" : @"/",
+    @"Expires" : [NSDate dateWithTimeIntervalSince1970:4102444800.0]
+  }];
+  NSHTTPCookie* aged = [NSHTTPCookie cookieWithProperties:@{
+    @"Name" : @"b", @"Value" : @"2", @"Domain" : @".roblox.com", @"Path" : @"/", @"Max-Age" : @"600"
+  }];
+  NSHTTPCookie* session = [NSHTTPCookie cookieWithProperties:@{
+    @"Name" : @"c", @"Value" : @"3", @"Domain" : @".roblox.com", @"Path" : @"/"
+  }];
+  return ![dated isSessionOnly] + 2 * ![aged isSessionOnly] + 4 * [session isSessionOnly];
 }
 
 int probe_task(void) {

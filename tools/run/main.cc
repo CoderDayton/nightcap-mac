@@ -53,6 +53,7 @@
 #endif
 #include "nightcap/runtime/frame_rate_policy.h"
 #include "nightcap/runtime/helper_program.h"
+#include "cookie_storage.h"
 #include "nightcap/runtime/roblox_theme.h"
 #include "nightcap/runtime/game_mode.h"
 #include "nightcap/runtime/memory_limit.h"
@@ -208,6 +209,13 @@ struct ExitReport {
   ~ExitReport() { nightcap::runtime::ReportSupportExit(status); }
 };
 
+bool g_support_watch = false;
+
+void on_client_exit(int status) {
+  nightcap::run::flush_cookie_storage();
+  if (g_support_watch) nightcap::runtime::ReportSupportExit(status);
+}
+
 void start_support_watch(const nightcap::runtime::SessionLog& log) {
   std::vector<std::string> environment;
   for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) environment.emplace_back(*entry);
@@ -216,7 +224,8 @@ void start_support_watch(const nightcap::runtime::SessionLog& log) {
     std::fprintf(stderr, "[nightcap] support bundle: %s\n", error.c_str());
     return;
   }
-  nightcap::darwin::set_exit_observer(nightcap::runtime::ReportSupportExit);
+  g_support_watch = true;
+  nightcap::darwin::set_exit_observer(on_client_exit);
 }
 
 struct Session {
@@ -839,6 +848,10 @@ int main(int argc, char** argv, char** envp) {
   const std::filesystem::path bundle = std::filesystem::canonical(executable).parent_path().parent_path().parent_path();
   if (bundle.extension() == ".app") nightcap::darwin::set_main_bundle_path(bundle.string());
   if (session) nightcap::darwin::set_relaunch_handler(std::filesystem::absolute(executable).string(), keep_relaunch_link);
+  if (session) {
+    nightcap::run::install_cookie_storage();
+    nightcap::darwin::set_exit_observer(on_client_exit);
+  }
 #ifdef NIGHTCAP_HAS_RUNTIME_GIO
   if (session && !headless) {
     nightcap::darwin::set_notification_handler(nightcap::runtime::ShowDesktopNotification);

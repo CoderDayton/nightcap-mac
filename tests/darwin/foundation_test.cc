@@ -90,6 +90,27 @@ TEST_F(DarwinFoundation, RequestsKeepCaseInsensitiveHeaders) { EXPECT_EQ(call("_
 
 TEST_F(DarwinFoundation, CookiesMatchDomainPathAndScheme) { EXPECT_EQ(call("_probe_cookies"), 0x1f); }
 
+std::vector<std::vector<HttpCookie>>& saved_cookies() {
+  static std::vector<std::vector<HttpCookie>> saved;
+  return saved;
+}
+
+TEST_F(DarwinFoundation, PersistentCookiesSurviveRelaunch) {
+  saved_cookies().clear();
+  set_cookie_store({[] {
+                      return std::vector<HttpCookie>{
+                          {".ROBLOSECURITY", "_|restored", ".roblox.com", "/", true, 4102444800},
+                          {"old", "gone", ".roblox.com", "/", false, 1}};
+                    },
+                    [](const std::vector<HttpCookie>& cookies) { saved_cookies().push_back(cookies); }});
+  EXPECT_EQ(call("_probe_auth_cookie"), 7);
+  set_cookie_store({});
+  const HttpCookie fresh{".ROBLOSECURITY", "_|fresh", ".roblox.com", "/", true, 4102444800};
+  EXPECT_EQ(saved_cookies(), (std::vector<std::vector<HttpCookie>>{{fresh}, {}}));
+}
+
+TEST_F(DarwinFoundation, CookiePropertiesKeepTheirExpiry) { EXPECT_EQ(call("_probe_cookie_expiry"), 7); }
+
 TEST_F(DarwinFoundation, TasksRunHostPrograms) { EXPECT_EQ(call("_probe_task"), 3); }
 
 std::vector<std::string>& relaunch_arguments() {

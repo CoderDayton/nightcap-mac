@@ -1,7 +1,7 @@
 # Copyright 2026 CoderDayton
 # SPDX-License-Identifier: Apache-2.0
 
-add_executable(nightcap main.cc client_patches.cc)
+add_executable(nightcap main.cc client_patches.cc cookie_storage.cc)
 target_link_libraries(nightcap PRIVATE
   Nightcap::Darwin
   Nightcap::Loader

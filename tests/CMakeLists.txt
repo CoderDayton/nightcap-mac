@@ -393,6 +393,7 @@ add_executable(runtime_base_test
   runtime/owned_pthread_test.cc
   runtime/paths_test.cc
   runtime/roblox_cache_test.cc
+  runtime/roblox_cookie_store_test.cc
   runtime/roblox_theme_test.cc
   runtime/running_instance_test.cc
   runtime/session_log_test.cc
@@ -409,6 +410,14 @@ target_link_libraries(runtime_base_test PRIVATE
 if(TARGET Nightcap::RuntimeGio)
   target_sources(runtime_base_test PRIVATE runtime/desktop_notification_test.cc runtime/system_proxy_test.cc)
   target_link_libraries(runtime_base_test PRIVATE Nightcap::RuntimeGio)
+endif()
+if(TARGET nightcap_cookie_helper)
+  get_target_property(NIGHTCAP_COOKIE_HELPER_DEFINES nightcap_cookie_helper COMPILE_DEFINITIONS)
+  if("NIGHTCAP_HAVE_LIBSECRET=1" IN_LIST NIGHTCAP_COOKIE_HELPER_DEFINES)
+    add_dependencies(runtime_base_test nightcap_cookie_helper)
+    target_compile_definitions(runtime_base_test PRIVATE
+      "NIGHTCAP_TEST_COOKIE_HELPER=\"$<TARGET_FILE:nightcap_cookie_helper>\"")
+  endif()
 endif()
 gtest_discover_tests(runtime_base_test)
 
@@ -583,6 +592,14 @@ add_executable(run_test
 target_include_directories(run_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
 target_link_libraries(run_test PRIVATE Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(run_test)
+
+add_executable(cookie_storage_test
+  run/cookie_storage_test.cc
+  ${CMAKE_SOURCE_DIR}/tools/run/cookie_storage.cc)
+target_include_directories(cookie_storage_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
+target_link_libraries(cookie_storage_test PRIVATE
+  Nightcap::Darwin Nightcap::RuntimeSupport Nightcap::CompileOptions GTest::gtest_main)
+gtest_discover_tests(cookie_storage_test)
 
 if(TARGET Nightcap::SkyPack)
   pkg_check_modules(MINIZIP REQUIRED IMPORTED_TARGET minizip)

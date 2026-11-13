@@ -26,6 +26,8 @@ class Paths {
   std::filesystem::path config_file() const { return config_root_ / "config.yaml"; }
   // Nightcap 0.x's config, copied into config_file() on the first 1.0 start.
   const std::filesystem::path& config_file_0x() const { return config_file_0x_; }
+  std::filesystem::path cookie_file() const { return data_root_ / "auth" / "roblox.cookie"; }
+  std::filesystem::path cookie_jar_file() const { return data_root_ / "auth" / "roblox.cookies.json"; }
   std::filesystem::path logs_root() const { return state_root_ / "logs"; }
   std::filesystem::path downloads_root() const { return cache_root_ / "downloads"; }
   const std::filesystem::path& asset_overlay_dir() const { return asset_overlay_dir_; }

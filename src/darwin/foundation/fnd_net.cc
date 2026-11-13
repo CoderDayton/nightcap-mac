@@ -9,7 +9,10 @@
 #include <condition_variable>
 #include <cstdio>
 #include <functional>
+#include <ctime>
 #include <mutex>
+#include <optional>
+#include <string>
 #include <thread>
 
 #ifdef NIGHTCAP_HAVE_CURL
@@ -19,6 +22,7 @@
 #include "fnd.h"
 #include "fnd_url.h"
 #include "nightcap/darwin/dispatch.h"
+#include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libsystem.h"
 
 namespace nightcap::darwin::fnd {
@@ -228,6 +232,8 @@ struct CookieState {
 
 CookieState& cookie_of(Id self) { return *state<CookieState>(self); }
 
+double parse_http_date(const std::string& text);
+
 Id cookie_with_properties(Class cls, Sel, Id properties) {
   if (properties == nullptr) return nullptr;
   auto text = [&](const char* key) {
@@ -240,6 +246,13 @@ Id cookie_with_properties(Class cls, Sel, Id properties) {
   s->domain = text("Domain");
   if (const std::string path = text("Path"); !path.empty()) s->path = path;
   s->secure = !text("Secure").empty() && text("Secure") != "FALSE" && text("Secure") != "0";
+  if (Id expires = msg(properties, "objectForKey:", constant_string("Expires"))) {
+    s->expires = is_kind(expires, g_classes.date) ? msg<double>(expires, "timeIntervalSince1970") : parse_http_date(utf8_of(expires));
+  }
+  if (const std::string age = text("Max-Age"); !age.empty()) {
+    s->expires = static_cast<double>(std::time(nullptr)) + std::atof(age.c_str());
+  }
+  if (text("Discard") == "TRUE") s->expires = 0;
   if (s->name.empty() || s->domain.empty()) {
     delete s;
     return nullptr;
@@ -354,30 +367,74 @@ bool domain_matches(const std::string& cookie_domain_text, const std::string& ho
 struct Jar {
   std::mutex mutex;
   std::vector<Id> cookies;
+  CookieStore store;
+  bool restored = false;
+  std::vector<HttpCookie> saved;
 };
 Jar& jar() {
   static Jar instance;
   return instance;
 }
 
+void restore_cookies(Jar& j) {
+  if (j.restored || j.store.load == nullptr) return;
+  j.restored = true;
+  const double now = static_cast<double>(std::time(nullptr));
+  for (HttpCookie& stored : j.store.load()) {
+    if (stored.expires <= now || stored.name.empty()) continue;
+    Id cookie = make_instance(g_cookie);
+    state_slot(cookie) = new CookieState{stored.name, stored.value, stored.domain, stored.path, stored.secure, stored.expires};
+    j.cookies.push_back(cookie);
+    j.saved.push_back(std::move(stored));
+  }
+}
+
+std::optional<std::vector<HttpCookie>> persistent_change(Jar& j) {
+  if (j.store.save == nullptr) return std::nullopt;
+  const double now = static_cast<double>(std::time(nullptr));
+  std::vector<HttpCookie> persistent;
+  for (Id c : j.cookies) {
+    const CookieState& s = cookie_of(c);
+    if (s.expires > now) persistent.push_back({s.name, s.value, s.domain, s.path, s.secure, s.expires});
+  }
+  if (persistent == j.saved) return std::nullopt;
+  j.saved = persistent;
+  return persistent;
+}
+
+void save_cookies(CookieStore::Save save, const std::optional<std::vector<HttpCookie>>& cookies) {
+  if (save != nullptr && cookies.has_value()) save(*cookies);
+}
+
 void jar_set(Id cookie) {
   Jar& j = jar();
-  std::lock_guard lock(j.mutex);
-  const CookieState& c = cookie_of(cookie);
-  for (Id& existing : j.cookies) {
-    const CookieState& e = cookie_of(existing);
-    if (e.name == c.name && lower(e.domain) == lower(c.domain) && e.path == c.path) {
-      objc::release(existing);
-      existing = objc::retain(cookie);
-      return;
+  std::optional<std::vector<HttpCookie>> changed;
+  CookieStore::Save save = nullptr;
+  {
+    std::lock_guard lock(j.mutex);
+    restore_cookies(j);
+    const CookieState& c = cookie_of(cookie);
+    bool replaced = false;
+    for (Id& existing : j.cookies) {
+      const CookieState& e = cookie_of(existing);
+      if (e.name == c.name && lower(e.domain) == lower(c.domain) && e.path == c.path) {
+        objc::release(existing);
+        existing = objc::retain(cookie);
+        replaced = true;
+        break;
+      }
     }
+    if (!replaced) j.cookies.push_back(objc::retain(cookie));
+    changed = persistent_change(j);
+    save = j.store.save;
   }
-  j.cookies.push_back(objc::retain(cookie));
+  save_cookies(save, changed);
 }
 
 std::vector<Id> jar_matching(const UrlParts& url) {
   Jar& j = jar();
   std::lock_guard lock(j.mutex);
+  restore_cookies(j);
   const double now = static_cast<double>(std::time(nullptr));
   std::erase_if(j.cookies, [&](Id c) {
     if (cookie_of(c).expires != 0 && cookie_of(c).expires < now) {
@@ -416,20 +473,30 @@ Id storage_for_url(Id, Sel, Id url) { return url == nullptr ? nullptr : array_fr
 Id storage_all(Id, Sel) {
   Jar& j = jar();
   std::lock_guard lock(j.mutex);
+  restore_cookies(j);
   return array_from(j.cookies);
 }
 void storage_delete(Id, Sel, Id cookie) {
+  if (cookie == nullptr) return;
   Jar& j = jar();
-  std::lock_guard lock(j.mutex);
-  const CookieState& c = cookie_of(cookie);
-  std::erase_if(j.cookies, [&](Id e) {
-    const CookieState& s = cookie_of(e);
-    if (s.name == c.name && lower(s.domain) == lower(c.domain) && s.path == c.path) {
-      objc::release(e);
-      return true;
-    }
-    return false;
-  });
+  std::optional<std::vector<HttpCookie>> changed;
+  CookieStore::Save save = nullptr;
+  {
+    std::lock_guard lock(j.mutex);
+    restore_cookies(j);
+    const CookieState& c = cookie_of(cookie);
+    std::erase_if(j.cookies, [&](Id e) {
+      const CookieState& s = cookie_of(e);
+      if (s.name == c.name && lower(s.domain) == lower(c.domain) && s.path == c.path) {
+        objc::release(e);
+        return true;
+      }
+      return false;
+    });
+    changed = persistent_change(j);
+    save = j.store.save;
+  }
+  save_cookies(save, changed);
 }
 
 struct Outcome {
@@ -830,3 +897,15 @@ void define_net() {
 }
 
 }  // namespace nightcap::darwin::fnd
+
+namespace nightcap::darwin {
+
+void set_cookie_store(CookieStore store) {
+  fnd::Jar& j = fnd::jar();
+  std::lock_guard lock(j.mutex);
+  j.store = store;
+  j.restored = false;
+  j.saved.clear();
+}
+
+}

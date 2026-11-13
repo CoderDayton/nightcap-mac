@@ -32,10 +32,18 @@ Nightcap's Foundation is C++ written on its own Objective-C runtime
 - **URL loading.** `NSURLRequest`/`NSMutableURLRequest`, `NSHTTPURLResponse`,
   `NSURLSession` data tasks (completion handlers run on a worker thread) and
   `NSURLConnection` synchronous requests, over libcurl. Redirects are
-  followed, `Set-Cookie` fills the in-memory `NSHTTPCookieStorage`, and
-  matching cookies are sent. `-DNIGHTCAP_CURL=AUTO|ON|OFF` picks libcurl
-  (AUTO uses it when found); without it every request fails with
-  `NSURLErrorDomain` -1009. No delegates, uploads or downloads to files.
+  followed, `Set-Cookie` fills `NSHTTPCookieStorage`, and matching cookies
+  are sent. `-DNIGHTCAP_CURL=AUTO|ON|OFF` picks libcurl (AUTO uses it when
+  found); without it every request fails with `NSURLErrorDomain` -1009. No
+  delegates, uploads or downloads to files.
+- **Cookie storage.** As on macOS, `NSHTTPCookieStorage` keeps every cookie
+  with an expiry date across launches and drops session-only ones; expiry
+  comes from `Expires`, `Max-Age` or the `NSHTTPCookieExpires` property. The
+  runner saves them through `set_cookie_store` off the client's thread and
+  waits for the last save when the client exits. `.ROBLOSECURITY` goes to the
+  sign-in store from Nightcap 0.x (`<data>/nightcap/auth/roblox.cookie`, or
+  the desktop keyring with `auth.use_libsecret`); the other cookies go to
+  `auth/roblox.cookies.json`, mode 0600.
 - **Files and processes.** `NSFileHandle`, `NSFileManager` URL methods, and
   `NSTask` over `spawn_process()`, which runs Mach-O programs through the
   runner set by `set_spawn_runner`. A task for the executable given to
@@ -91,7 +99,7 @@ Nightcap's Foundation is C++ written on its own Objective-C runtime
 
 ## Not yet
 
-Session delegates, `NSURLSession` upload and download tasks, persistent cookies,
+Session delegates, `NSURLSession` upload and download tasks,
 `NSPredicate` format strings, archiving of arbitrary classes (`NSCoding`),
 persistent `NSUserDefaults`, calendars other than the Gregorian one.
 

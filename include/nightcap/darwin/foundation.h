@@ -51,4 +51,21 @@ void set_notification_handler(NotificationHandler handler);
 using BrowserHandler = bool (*)(const std::string& url);
 void set_browser_handler(BrowserHandler handler);
 
+struct HttpCookie {
+  std::string name;
+  std::string value;
+  std::string domain;
+  std::string path;
+  bool secure = false;
+  double expires = 0;
+  bool operator==(const HttpCookie&) const = default;
+};
+struct CookieStore {
+  using Load = std::vector<HttpCookie> (*)();
+  using Save = void (*)(const std::vector<HttpCookie>& cookies);
+  Load load = nullptr;
+  Save save = nullptr;
+};
+void set_cookie_store(CookieStore store);
+
 }
