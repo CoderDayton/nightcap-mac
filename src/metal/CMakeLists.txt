@@ -26,4 +26,4 @@ add_library(nightcap_metal STATIC
 add_library(Nightcap::Metal ALIAS nightcap_metal)
 target_link_libraries(nightcap_metal
   PUBLIC Nightcap::Vulkan Nightcap::Air
-  PRIVATE Nightcap::CompileOptions)
+  PRIVATE Nightcap::Trace Nightcap::CompileOptions)

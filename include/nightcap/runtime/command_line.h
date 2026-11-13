@@ -18,6 +18,7 @@ struct CommandLineOptions {
   WindowMode window_mode = WindowMode::kUnspecified;
   std::string graphics_backend;
   std::string system_root;
+  std::string profile_path;
   bool continue_unbound = false;
   bool child = false;
   std::string link;

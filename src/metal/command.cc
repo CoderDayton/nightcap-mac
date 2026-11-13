@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "command_state.h"
+#include "nightcap/graphics/chrome_trace_writer.h"
 
 namespace nightcap::metal {
 
@@ -374,6 +375,8 @@ void CommandBuffer::OnCompleted(std::function<void()> handler) {
 
 Result<void> CommandBuffer::Commit() {
   if (state_->committed) return fail("the command buffer was already committed");
+  graphics::TraceScope scope(graphics::ActiveProfileTrace(), "commit command buffer", "metal");
+  scope.Arg("presents", static_cast<std::int64_t>(state_->presents.size()));
   CommandQueue::Shared& queue = *state_->queue;
   const graphics::VulkanDevice& vulkan = queue.device->vulkan();
   Submission& submission = state_->submission;
@@ -461,6 +464,7 @@ Result<void> CommandBuffer::Commit() {
 
 void CommandBuffer::WaitUntilCompleted() {
   if (!state_->committed) return;
+  graphics::TraceScope scope(graphics::ActiveProfileTrace(), "wait until completed", "metal");
   Completion& completion = *state_->completion;
   std::unique_lock guard(completion.lock);
   completion.changed.wait(guard, [&] { return completion.finished; });

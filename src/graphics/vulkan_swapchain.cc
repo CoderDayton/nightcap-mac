@@ -14,6 +14,7 @@
 #include <string>
 #include <utility>
 
+#include "nightcap/graphics/chrome_trace_writer.h"
 #include "nightcap/graphics/present_mode_policy.h"
 
 namespace nightcap::graphics {
@@ -250,8 +251,10 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire() {
     }
     const VkSemaphore semaphore = spare_acquire_;
     std::uint32_t index = 0;
+    TraceScope acquire(ActiveProfileTrace(), "acquire swapchain image", "present");
     const VkResult result =
         vkAcquireNextImageKHR(device_.device(), swapchain_, kAcquireTimeoutNs, semaphore, VK_NULL_HANDLE, &index);
+    acquire.Arg("result", result);
     if (result == VK_ERROR_OUT_OF_DATE_KHR) {
       stale_.store(true, std::memory_order_release);
       continue;
@@ -278,7 +281,9 @@ Result<void> VulkanSwapchain::Present(const Frame& frame) {
   info.pSwapchains = &swapchain_;
   info.pImageIndices = &frame.index;
   watch_.Begin(NowNs());
+  TraceScope present(ActiveProfileTrace(), "vkQueuePresentKHR", "present");
   const VkResult result = vkQueuePresentKHR(device_.queue(), &info);
+  present.Arg("result", result);
   watch_.End();
   if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
     stale_.store(true, std::memory_order_release);

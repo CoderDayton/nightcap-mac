@@ -1,6 +1,12 @@
 # Copyright 2026 CoderDayton
 # SPDX-License-Identifier: Apache-2.0
 
+find_package(Threads REQUIRED)
+add_library(nightcap_trace STATIC chrome_trace_writer.cc)
+add_library(Nightcap::Trace ALIAS nightcap_trace)
+target_include_directories(nightcap_trace PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(nightcap_trace PUBLIC Threads::Threads PRIVATE Nightcap::CompileOptions)
+
 find_package(PNG QUIET)
 if(TARGET PNG::PNG)
   add_library(nightcap_texture_override STATIC texture_override.cc)
@@ -44,4 +50,4 @@ add_library(nightcap_vulkan STATIC
 add_library(Nightcap::Vulkan ALIAS nightcap_vulkan)
 target_link_libraries(nightcap_vulkan
   PUBLIC Nightcap::Graphics Vulkan::Vulkan SDL3::SDL3 nightcap_vma
-  PRIVATE Nightcap::CompileOptions)
+  PRIVATE Nightcap::Trace Nightcap::CompileOptions)

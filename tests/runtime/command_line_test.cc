@@ -93,5 +93,19 @@ TEST(CommandLineTest, AppliesGraphicsAndWindowChoices) {
   unsetenv("NIGHTCAP_HEADLESS");
 }
 
+TEST(CommandLineTest, ProfileNamesAnAbsoluteTraceFile) {
+  EXPECT_FALSE(Parse({"--profile"}));
+  const CommandLineParseResult result = Parse({"--profile", "trace.json", "/app/RobloxPlayer"});
+  ASSERT_TRUE(result) << result.error;
+  EXPECT_EQ(result.options.executable_index, 3);
+  std::string error;
+  ASSERT_TRUE(ApplyCommandLineEnvironment(result.options, &error)) << error;
+  const char* trace = std::getenv("NIGHTCAP_PROFILE_TRACE");
+  ASSERT_NE(trace, nullptr);
+  EXPECT_EQ(trace[0], '/');
+  EXPECT_TRUE(std::string(trace).ends_with("/trace.json"));
+  unsetenv("NIGHTCAP_PROFILE_TRACE");
+}
+
 }
 }

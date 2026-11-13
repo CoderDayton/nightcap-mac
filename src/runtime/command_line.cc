@@ -5,6 +5,8 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <system_error>
 
 #include "nightcap/runtime/external_launch_broker.h"
 
@@ -82,6 +84,8 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
       options.continue_unbound = true;
     } else if (argument == "--child") {
       options.child = true;
+    } else if (argument == "--profile") {
+      if (!ReadOptionValue(argc, argv, &index, argument, &options.profile_path, &result.error)) return result;
     } else if (argument == "--system-root") {
       if (!ReadOptionValue(argc, argv, &index, argument, &options.system_root, &result.error)) return result;
     } else if (argument == "--launch-uri") {
@@ -125,6 +129,15 @@ bool ApplyCommandLineEnvironment(const CommandLineOptions& options, std::string*
       !SetEnvironment("NIGHTCAP_METAL", options.graphics_backend == "metal" ? "1" : "0", error)) {
     return false;
   }
+  if (!options.profile_path.empty()) {
+    std::error_code failed;
+    const std::filesystem::path trace = std::filesystem::absolute(options.profile_path, failed);
+    if (failed) {
+      if (error != nullptr) *error = "could not resolve the --profile path";
+      return false;
+    }
+    if (!SetEnvironment("NIGHTCAP_PROFILE_TRACE", trace.c_str(), error)) return false;
+  }
   if (options.window_mode == WindowMode::kHeadless) return SetEnvironment("NIGHTCAP_HEADLESS", "1", error);
   if (options.window_mode == WindowMode::kWindowed) return SetEnvironment("NIGHTCAP_HEADLESS", "0", error);
   return true;
@@ -141,6 +154,7 @@ std::string CommandLineUsage() {
          "  --windowed             open a window even if config.yaml says headless\n"
          "  --graphics <backend>   metal (default) or opengl\n"
          "  --launch-uri <link>    open a roblox-player: or roblox: link\n"
+         "  --profile <file>       write a frame timing trace for ui.perfetto.dev\n"
          "  --continue             let calls to unbound imports return 0\n"
          "  --system-root <dir>    the Darwin system root the client loads from\n"
          "  --child                run a program the client spawned, under the session that started it\n"

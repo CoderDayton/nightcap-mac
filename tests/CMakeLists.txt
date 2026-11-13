@@ -509,6 +509,13 @@ if(TARGET Nightcap::Graphics)
   gtest_discover_tests(graphics_test)
 endif()
 
+add_executable(chrome_trace_writer_test graphics/chrome_trace_writer_test.cc)
+target_link_libraries(chrome_trace_writer_test PRIVATE
+  Nightcap::Trace
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+gtest_discover_tests(chrome_trace_writer_test)
+
 if(TARGET Nightcap::TextureOverride)
   add_executable(texture_override_test graphics/texture_override_test.cc)
   target_link_libraries(texture_override_test PRIVATE

@@ -3,12 +3,35 @@
 
 #include "nightcap/metal/layer.h"
 
+#include <pthread.h>
+
+#include <atomic>
 #include <cstdio>
 #include <mutex>
 #include <string>
 #include <utility>
 
+#include "nightcap/graphics/chrome_trace_writer.h"
+
 namespace nightcap::metal {
+namespace {
+
+void RecordProfiledFrame(graphics::ChromeTraceWriter* trace, std::uint64_t present_start_ns) {
+  static std::atomic<std::uint64_t> previous_start_ns{0};
+  static graphics::FrameCpuSampler cpu_sampler;
+  const std::uint64_t previous = previous_start_ns.exchange(present_start_ns, std::memory_order_relaxed);
+  if (previous != 0 && present_start_ns > previous) {
+    trace->Counter("frame interval (ms)", present_start_ns, static_cast<double>(present_start_ns - previous) / 1e6);
+  }
+  graphics::FrameCpuSample cpu;
+  if (cpu_sampler.Sample(static_cast<std::uint64_t>(pthread_self()), graphics::TraceThreadCpuNanos(),
+                         graphics::TraceProcessCpuNanos(), &cpu)) {
+    trace->Counter("process cpu (ms)", present_start_ns, cpu.process_ms);
+    if (cpu.has_thread) trace->Counter("present thread cpu (ms)", present_start_ns, cpu.thread_ms);
+  }
+}
+
+}
 
 Result<std::shared_ptr<Layer>> Layer::Create(std::shared_ptr<Device> device, SDL_Window* window) {
   if (window == nullptr) return fail("a Metal layer needs a window");
@@ -38,6 +61,7 @@ void Layer::SetDrawableSize(std::uint32_t width, std::uint32_t height) {
 }
 
 Result<std::shared_ptr<Layer::Drawable>> Layer::NextDrawable() {
+  graphics::TraceScope scope(graphics::ActiveProfileTrace(), "next drawable", "present");
   const std::lock_guard guard(lock_);
   if (swapchain_ == nullptr) return std::shared_ptr<Drawable>();
   NIGHTCAP_TRY(frame, swapchain_->Acquire());
@@ -56,6 +80,9 @@ bool Layer::IsLive(std::uint64_t generation) {
 }
 
 Result<void> Layer::Present(const Drawable& drawable) {
+  graphics::ChromeTraceWriter* const trace = graphics::ActiveProfileTrace();
+  if (trace != nullptr) RecordProfiledFrame(trace, graphics::TraceClockNanos());
+  graphics::TraceScope scope(trace, "present drawable", "present");
   const std::lock_guard guard(lock_);
   if (!drawable.texture->IsLive()) return fail("the drawable's image is gone");
   const std::lock_guard queue(device_->queue_lock());

@@ -199,4 +199,4 @@ set_source_files_properties(${_unwind_through} PROPERTIES COMPILE_OPTIONS "-fno-
 target_include_directories(nightcap_darwin PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_darwin
   PUBLIC Nightcap::Loader
-  PRIVATE Nightcap::CompileOptions)
+  PRIVATE Nightcap::Trace Nightcap::CompileOptions)

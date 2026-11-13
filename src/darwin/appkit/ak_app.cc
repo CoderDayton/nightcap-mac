@@ -13,6 +13,7 @@
 #include "../foundation/fnd_string.h"
 #include "ak.h"
 #include "nightcap/darwin/dispatch.h"
+#include "nightcap/graphics/chrome_trace_writer.h"
 #include "nightcap/darwin/foundation.h"
 
 namespace nightcap::darwin::ak {
@@ -356,11 +357,26 @@ Id* app_variable() {
 }
 
 void app_pump(int timeout_ms) {
+  constexpr std::uint64_t kTracedNs = 200'000;
+  graphics::ChromeTraceWriter* const trace = graphics::ActiveProfileTrace();
+  const auto now = [trace] { return trace != nullptr ? graphics::TraceClockNanos() : 0; };
   std::vector<appkit::RawEvent> raw;
+  const std::uint64_t polled = now();
   appkit_backend().poll(timeout_ms, raw);
+  const std::uint64_t delivered = now();
+  if (trace != nullptr && (timeout_ms > 0 || !raw.empty() || delivered - polled >= kTracedNs)) {
+    trace->Slice("wait for events", "input", polled, delivered,
+                 {{"timeout_ms", timeout_ms}, {"events", static_cast<std::int64_t>(raw.size())}});
+  }
   Id app = app_shared(nullptr, nullptr);
   for (const appkit::RawEvent& event : raw) convert_raw(event, app);
+  const std::uint64_t ran = now();
+  if (trace != nullptr && !raw.empty()) trace->Slice("deliver events", "input", delivered, ran);
   runloop_run(runloop_main(), 0, false);
+  if (trace != nullptr) {
+    const std::uint64_t done = now();
+    if (done - ran >= kTracedNs) trace->Slice("main run loop", "runloop", ran, done);
+  }
   if (g_launched) open_links(app);
 }
 
