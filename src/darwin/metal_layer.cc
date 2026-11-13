@@ -115,7 +115,7 @@ void drawable_present(Id self, Sel) {
   const Result<void> shown = run_now(device, [&](metal::CommandBuffer& commands) -> Result<void> {
     commands.PresentDrawable(held.drawable);
     return {};
-  });
+  }, false);
   if (!shown) {
     std::fprintf(stderr, "  [metal] present: %s\n", shown.error().message.c_str());
     return;

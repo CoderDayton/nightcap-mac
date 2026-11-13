@@ -542,7 +542,7 @@ OverrideUpload override_upload(Id texture, std::uint64_t level, Triple origin, T
 #endif
 }
 
-Result<void> run_now(Id device, const std::function<Result<void>(metal::CommandBuffer&)>& encode) {
+Result<void> run_now(Id device, const std::function<Result<void>(metal::CommandBuffer&)>& encode, bool wait) {
   DeviceState& held = *state<DeviceState>(device);
   std::shared_ptr<metal::CommandQueue> queue;
   {
@@ -556,6 +556,7 @@ Result<void> run_now(Id device, const std::function<Result<void>(metal::CommandB
   NIGHTCAP_TRY(commands, queue->MakeCommandBuffer());
   NIGHTCAP_TRY_VOID(encode(*commands));
   NIGHTCAP_TRY_VOID(commands->Commit());
+  if (!wait) return {};
   commands->WaitUntilCompleted();
   if (commands->status() != metal::CommandStatus::kCompleted) return fail("the GPU did not finish the commands");
   return {};

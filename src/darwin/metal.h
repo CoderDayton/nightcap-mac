@@ -100,8 +100,8 @@ OverrideUpload override_upload(fnd::Id texture, std::uint64_t level, Triple orig
 metal::TextureRegion region_of(std::uint64_t slice, std::uint64_t level, Triple origin, Triple size);
 std::uint32_t clamp32(std::uint64_t value);
 
-// Encodes, commits and waits, on a queue of the device's own.
-Result<void> run_now(fnd::Id device, const std::function<Result<void>(metal::CommandBuffer&)>& encode);
+Result<void> run_now(fnd::Id device, const std::function<Result<void>(metal::CommandBuffer&)>& encode,
+                     bool wait = true);
 
 void define_command_classes();
 void define_layer_classes();
