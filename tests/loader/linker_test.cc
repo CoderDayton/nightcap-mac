@@ -144,6 +144,18 @@ TEST(Linker, ThreadLocalsArePerThread) {
   EXPECT_EQ(call(), 8);
 }
 
+TEST(Linker, ThreadLocalsStartFreshInEachLinker) {
+  NIGHTCAP_REQUIRE_FIXTURES();
+  for (int round = 0; round < 80; ++round) {
+    Linker linker;
+    const Result<void> loaded = load_and_init(linker, kFixtureDir / "fixture");
+    ASSERT_TRUE(loaded) << loaded.error().message;
+    const auto call = reinterpret_cast<BumpFunction>(linker.find_symbol("_fixture_tls_bump").value());
+    EXPECT_EQ(call(), 6) << "round " << round;
+    EXPECT_EQ(call(), 7) << "round " << round;
+  }
+}
+
 TEST(Linker, MissingLibraryFailsByDefault) {
   NIGHTCAP_REQUIRE_FIXTURES();
   Linker linker;

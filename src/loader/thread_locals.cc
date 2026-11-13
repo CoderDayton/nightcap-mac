@@ -6,6 +6,8 @@
 #include <pthread.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -13,12 +15,71 @@
 #include <mutex>
 #include <string>
 #include <unordered_set>
+#include <vector>
+
+#define NIGHTCAP_TLV_CACHED_SLOTS 64
+#define NIGHTCAP_TLV_TEXT(x) NIGHTCAP_TLV_TEXT_(x)
+#define NIGHTCAP_TLV_TEXT_(x) #x
+
+constexpr std::uint64_t kCachedSlots = NIGHTCAP_TLV_CACHED_SLOTS;
+
+struct TlvCacheEntry {
+  std::uint64_t tag;
+  void* block;
+};
+static_assert(sizeof(TlvCacheEntry) == 16 && offsetof(TlvCacheEntry, block) == 8);
+
+extern "C" {
+__attribute__((visibility("hidden"), tls_model("initial-exec"))) thread_local TlvCacheEntry nightcap_tlv_cache[kCachedSlots];
+}
 
 namespace nightcap::loader::detail {
 
+struct TlvKey {
+  std::uint64_t slot;
+  std::uint64_t tag;
+};
+static_assert(offsetof(TlvKey, slot) == 0 && offsetof(TlvKey, tag) == 8);
+
+class SlotPool {
+ public:
+  std::uint64_t take() {
+    const std::lock_guard lock(mutex_);
+    if (!free_.empty()) {
+      const std::uint64_t slot = free_.back();
+      free_.pop_back();
+      return slot;
+    }
+    return next_ < kCachedSlots ? next_++ : kCachedSlots;
+  }
+
+  void give(std::uint64_t slot) {
+    if (slot >= kCachedSlots) return;
+    const std::lock_guard lock(mutex_);
+    free_.push_back(slot);
+  }
+
+ private:
+  std::mutex mutex_;
+  std::vector<std::uint64_t> free_;
+  std::uint64_t next_ = 0;
+};
+
+SlotPool& slot_pool() {
+  static auto* pool = new SlotPool;
+  return *pool;
+}
+
+std::atomic<std::uint64_t> g_next_tag{1};
+
 // Each block is prefixed by `alignment` bytes whose last 8 hold the owning
 // Template, so the pthread key destructor can find it from the block alone.
-struct ThreadLocals::Template {
+struct ThreadLocals::Template : TlvKey {
+  Template() : TlvKey{slot_pool().take(), g_next_tag.fetch_add(1)} {}
+  ~Template() { slot_pool().give(slot); }
+  Template(const Template&) = delete;
+  Template& operator=(const Template&) = delete;
+
   pthread_key_t key{};
   const std::byte* initial = nullptr;  // in the mapped image
   std::size_t size = 0;
@@ -51,6 +112,9 @@ struct ThreadLocals::Template {
     auto* block = static_cast<std::byte*>(value);
     Template* owner = nullptr;
     std::memcpy(&owner, block - sizeof owner, sizeof owner);
+    if (owner->slot < kCachedSlots && nightcap_tlv_cache[owner->slot].tag == owner->tag) {
+      nightcap_tlv_cache[owner->slot] = {};
+    }
     owner->release(block);
   }
 };
@@ -67,12 +131,13 @@ static_assert(sizeof(Descriptor) == 24);
 }
 
 extern "C" __attribute__((visibility("hidden"))) void* nightcap_tlv_resolve(Descriptor* descriptor) {
-  auto* image = reinterpret_cast<ThreadLocals::Template*>(descriptor->key);
+  auto* image = static_cast<ThreadLocals::Template*>(reinterpret_cast<TlvKey*>(descriptor->key));
   void* block = pthread_getspecific(image->key);
   if (block == nullptr) {
     block = image->allocate();
     pthread_setspecific(image->key, block);
   }
+  if (image->slot < kCachedSlots) nightcap_tlv_cache[image->slot] = {image->tag, block};
   return static_cast<std::byte*>(block) + descriptor->offset;
 }
 
@@ -88,7 +153,21 @@ asm(R"(
   .hidden nightcap_tlv_get_addr
   .type nightcap_tlv_get_addr, @function
 nightcap_tlv_get_addr:
+  movq 8(%rdi), %rax
   pushq %rcx
+  movq (%rax), %rcx
+  cmpq $)" NIGHTCAP_TLV_TEXT(NIGHTCAP_TLV_CACHED_SLOTS) R"(, %rcx
+  jae 1f
+  shlq $4, %rcx
+  addq nightcap_tlv_cache@gottpoff(%rip), %rcx
+  movq 8(%rax), %rax
+  cmpq %fs:(%rcx), %rax
+  jne 1f
+  movq %fs:8(%rcx), %rax
+  popq %rcx
+  addq 16(%rdi), %rax
+  ret
+1:
   pushq %rdx
   pushq %rsi
   pushq %r8
@@ -168,7 +247,7 @@ Result<void> ThreadLocals::register_image(const macho::Image& image, const Segme
         return fail("thread-local descriptor " + std::to_string(i) + " points past the template");
       }
       items[i].thunk = reinterpret_cast<std::uint64_t>(&nightcap_tlv_get_addr);
-      items[i].key = reinterpret_cast<std::uint64_t>(entry.get());
+      items[i].key = reinterpret_cast<std::uint64_t>(static_cast<TlvKey*>(entry.get()));
     }
   }
   templates_.push_back(std::move(entry));
