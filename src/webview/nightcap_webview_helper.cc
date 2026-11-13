@@ -50,6 +50,7 @@ using nightcap::webview::CaptchaEventName;
 using nightcap::webview::CaptchaEventType;
 using nightcap::webview::EvaluateNavigationUri;
 using nightcap::webview::ExtractRobloxWkHybridCommand;
+using nightcap::webview::HttpErrorHidesPage;
 using nightcap::webview::IsEssentialWebResource;
 using nightcap::webview::UriPathForLog;
 using nightcap::webview::ParseCaptchaEvent;
@@ -849,7 +850,7 @@ void OnResourceFinished(WebKitWebResource* resource, gpointer user_data) {
   const auto policy = EvaluateNavigationUri(webkit_web_resource_get_uri(resource));
   std::cerr << "[webview] resource HTTP error host=" << policy.host
             << " status=" << webkit_uri_response_get_status_code(response) << '\n';
-  if (IsEssentialWebResource(webkit_web_resource_get_uri(resource))) {
+  if (HttpErrorHidesPage(webkit_web_resource_get_uri(resource))) {
     SetLoadErrorVisible(WEBKIT_WEB_VIEW(user_data), true);
   }
 }

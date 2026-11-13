@@ -56,6 +56,7 @@ std::optional<std::string> GdkDisableWithoutGl(bool software_compositing,
 // The URI's path for logs, without query or fragment (they can carry tokens).
 std::string UriPathForLog(const char* uri);
 bool IsEssentialWebResource(const char* uri);
+bool HttpErrorHidesPage(const char* uri);
 std::string BoundedLogToken(const char* value, std::string_view fallback);
 UriPolicyResult EvaluateNavigationUri(const char* uri);
 const char* CaptchaEventName(CaptchaEventType type);
