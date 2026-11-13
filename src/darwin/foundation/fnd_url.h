@@ -25,7 +25,6 @@ std::string percent_decode(std::string_view text);
 
 // The URL resolved against its base.
 UrlParts url_parts(Id url);
-Id url_with_parts(const UrlParts& parts);  // autoreleased
 
 void define_url();
 void define_net();

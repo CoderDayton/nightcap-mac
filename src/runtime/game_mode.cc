@@ -124,18 +124,6 @@ bool ParseGameModePolicy(std::string_view value, GameModePolicy* policy) {
   return false;
 }
 
-const char* GameModePolicyName(GameModePolicy policy) {
-  switch (policy) {
-    case GameModePolicy::kAuto:
-      return "auto";
-    case GameModePolicy::kOn:
-      return "on";
-    case GameModePolicy::kOff:
-      return "off";
-  }
-  return "invalid";
-}
-
 const char* GameModeSessionStateName(GameModeSessionState state) {
   switch (state) {
     case GameModeSessionState::kDisabled:

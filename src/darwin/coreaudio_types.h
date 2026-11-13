@@ -91,8 +91,5 @@ inline std::uint32_t capture_ms(int rate, std::uint32_t target) {
   return 1000;
 }
 
-// The thread that runs client audio callbacks, so stops from inside one don't wait on themselves.
-bool on_audio_callback_thread();
-void set_audio_callback_thread(bool inside);
 
 }  // namespace nightcap::darwin::ca

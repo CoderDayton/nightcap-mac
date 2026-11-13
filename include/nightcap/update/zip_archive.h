@@ -27,18 +27,8 @@ struct ZipListResult {
   explicit operator bool() const { return error.empty(); }
 };
 
-struct ZipReadResult {
-  std::string bytes;
-  std::string error;
-
-  explicit operator bool() const { return error.empty(); }
-};
-
 ZipListResult ListZipEntries(const std::filesystem::path& archive,
                              std::size_t maximum_entries = 100000);
-
-ZipReadResult ReadZipEntry(const std::filesystem::path& archive,
-                           std::string_view entry, std::size_t maximum_bytes);
 
 bool ExtractZipEntry(const std::filesystem::path& archive,
                      std::string_view entry,

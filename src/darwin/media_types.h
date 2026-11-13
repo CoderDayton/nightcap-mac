@@ -94,8 +94,6 @@ fnd::Id sample_attachments(fnd::Id sample, bool create);
 
 fnd::Id key_not_sync();
 fnd::Id key_pixel_format();
-fnd::Id key_width();
-fnd::Id key_height();
 
 }  // namespace media
 }  // namespace nightcap::darwin

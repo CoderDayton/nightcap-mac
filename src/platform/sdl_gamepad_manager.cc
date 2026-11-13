@@ -118,10 +118,6 @@ void SdlGamepadManager::emit_state(std::uint32_t id, SDL_Gamepad* gamepad) {
   }
 }
 
-void SdlGamepadManager::resend_state() {
-  for (const auto& entry : gamepads_) emit_state(entry.first, entry.second);
-}
-
 bool SdlGamepadManager::handle_event(const GamepadEvent& event) {
   if (!initialized_) return false;
   if (const auto* connection = std::get_if<GamepadConnectionEvent>(&event.payload)) {

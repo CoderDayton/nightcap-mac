@@ -134,14 +134,12 @@ class SdlAudioSink final : public AudioSink {
  public:
   SdlAudioSink(PcmSpec spec, SDL_AudioStream* stream,
                SDL_AudioDeviceID logical_device_id,
-               std::uint32_t physical_device_id,
                bool (*data_needed_callback)(void*, const void**,
                                             std::size_t*),
                void* data_needed_context)
       : source_spec_(spec),
         stream_(stream),
         logical_device_id_(logical_device_id),
-        physical_device_id_(physical_device_id),
         data_needed_callback_(data_needed_callback),
         data_needed_context_(data_needed_context) {}
 
@@ -257,75 +255,6 @@ class SdlAudioSink final : public AudioSink {
     return status;
   }
 
-  Status SwitchPlaybackDevice(std::uint32_t physical_device_id) {
-    const SDL_AudioDeviceID requested_device =
-        physical_device_id == 0
-            ? SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK
-            : static_cast<SDL_AudioDeviceID>(physical_device_id);
-
-    std::unique_lock<std::mutex> lock(mutex_);
-    if (shutting_down_ || stream_ == nullptr || logical_device_id_ == 0) {
-      return FailedPrecondition("audio sink is shut down");
-    }
-    if (physical_device_id_ == physical_device_id) {
-      return Status::Ok();
-    }
-    switching_device_ = true;
-    shutdown_cv_.wait(lock,
-                      [this] { return active_calls_ == 0 || shutting_down_; });
-    if (shutting_down_ || stream_ == nullptr || logical_device_id_ == 0) {
-      switching_device_ = false;
-      lock.unlock();
-      shutdown_cv_.notify_all();
-      return FailedPrecondition("audio sink is shut down");
-    }
-
-    const bool was_paused = SDL_AudioDevicePaused(logical_device_id_);
-    const SDL_AudioDeviceID replacement =
-        SDL_OpenAudioDevice(requested_device, nullptr);
-    if (replacement == 0) {
-      switching_device_ = false;
-      lock.unlock();
-      shutdown_cv_.notify_all();
-      return SdlError("SDL_OpenAudioDevice during playback migration");
-    }
-    if (was_paused && !SDL_PauseAudioDevice(replacement)) {
-      const Status status =
-          SdlError("SDL_PauseAudioDevice during playback migration");
-      SDL_CloseAudioDevice(replacement);
-      switching_device_ = false;
-      lock.unlock();
-      shutdown_cv_.notify_all();
-      return status;
-    }
-
-    SDL_UnbindAudioStream(stream_);
-    if (!SDL_BindAudioStream(replacement, stream_)) {
-      const Status status =
-          SdlError("SDL_BindAudioStream during playback migration");
-      (void)SDL_BindAudioStream(logical_device_id_, stream_);
-      SDL_CloseAudioDevice(replacement);
-      switching_device_ = false;
-      lock.unlock();
-      shutdown_cv_.notify_all();
-      return status;
-    }
-
-    const SDL_AudioDeviceID previous = logical_device_id_;
-    logical_device_id_ = replacement;
-    physical_device_id_ = physical_device_id;
-    SDL_CloseAudioDevice(previous);
-    switching_device_ = false;
-    lock.unlock();
-    shutdown_cv_.notify_all();
-    return Status::Ok();
-  }
-
-  std::uint32_t playback_device_id() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return physical_device_id_;
-  }
-
   void Shutdown() override {
     SDL_AudioStream* stream = nullptr;
     SDL_AudioDeviceID logical_device_id = 0;
@@ -337,8 +266,7 @@ class SdlAudioSink final : public AudioSink {
       }
       shutting_down_ = true;
       shutdown_cv_.notify_all();
-      shutdown_cv_.wait(
-          lock, [this] { return active_calls_ == 0 && !switching_device_; });
+      shutdown_cv_.wait(lock, [this] { return active_calls_ == 0; });
       stream = std::exchange(stream_, nullptr);
       logical_device_id = std::exchange(logical_device_id_, 0);
     }
@@ -403,9 +331,7 @@ class SdlAudioSink final : public AudioSink {
   }
 
   SDL_AudioStream* BeginCall() const {
-    std::unique_lock<std::mutex> lock(mutex_);
-    shutdown_cv_.wait(lock,
-                      [this] { return !switching_device_ || shutting_down_; });
+    std::lock_guard<std::mutex> lock(mutex_);
     if (shutting_down_ || stream_ == nullptr) {
       return nullptr;
     }
@@ -418,7 +344,7 @@ class SdlAudioSink final : public AudioSink {
     {
       std::lock_guard<std::mutex> lock(mutex_);
       --active_calls_;
-      if (__builtin_expect(shutting_down_ || switching_device_, 0)) {
+      if (__builtin_expect(shutting_down_, 0)) {
         notify = true;
       }
     }
@@ -433,10 +359,8 @@ class SdlAudioSink final : public AudioSink {
   mutable std::size_t active_calls_ = 0;
   SDL_AudioStream* stream_ = nullptr;
   SDL_AudioDeviceID logical_device_id_ = 0;
-  std::uint32_t physical_device_id_ = 0;
   bool (*data_needed_callback_)(void*, const void**, std::size_t*) = nullptr;
   void* data_needed_context_ = nullptr;
-  mutable bool switching_device_ = false;
   bool shutting_down_ = false;
   bool shutdown_complete_ = false;
 };
@@ -577,105 +501,6 @@ Status ConfigureSdlPlaybackDevice(
   return Status::Ok();
 }
 
-Status GetConfiguredSdlPlaybackDevice(std::uint32_t* playback_device_id,
-                                      std::string* resolved_name) {
-  if (playback_device_id == nullptr || resolved_name == nullptr) {
-    return InvalidArgument(
-        "configured SDL playback device output pointer is null");
-  }
-  SdlAudioSubsystemState& state = AudioSubsystemState();
-  std::lock_guard<std::mutex> lock(state.mutex);
-  if (!state.initialized) {
-    return FailedPrecondition(
-        "SDL audio subsystem must be initialized before reading its route");
-  }
-  *playback_device_id = state.configured_playback_device_id;
-  *resolved_name = state.configured_playback_device_name;
-  return Status::Ok();
-}
-
-Status SwitchSdlPlaybackDevice(std::uint32_t playback_device_id,
-                               std::string* resolved_name) {
-  if (resolved_name == nullptr) {
-    return InvalidArgument("SDL playback switch output pointer is null");
-  }
-  resolved_name->clear();
-
-  std::string target_name = "default";
-  if (playback_device_id != 0) {
-    std::vector<SdlPlaybackDevice> devices;
-    Status status = ListSdlPlaybackDevices(&devices);
-    if (!status.ok()) {
-      return status;
-    }
-    const auto found =
-        std::find_if(devices.begin(), devices.end(),
-                     [playback_device_id](const SdlPlaybackDevice& device) {
-                       return device.id == playback_device_id;
-                     });
-    if (found == devices.end()) {
-      return Status::Error(StatusCode::kUnavailable,
-                           "selected SDL playback device is unavailable");
-    }
-    target_name = found->name;
-  }
-
-  SdlAudioSubsystemState& state = AudioSubsystemState();
-  std::lock_guard<std::mutex> lock(state.mutex);
-  if (!state.initialized) {
-    return FailedPrecondition(
-        "SDL audio subsystem stopped during playback migration");
-  }
-  struct MigratedSink {
-    SdlAudioSink* sink = nullptr;
-    std::uint32_t previous_device_id = 0;
-  };
-  std::vector<MigratedSink> migrated;
-  migrated.reserve(state.live_sinks.size());
-  for (SdlAudioSink* sink : state.live_sinks) {
-    const std::uint32_t previous_device_id = sink->playback_device_id();
-    Status status = sink->SwitchPlaybackDevice(playback_device_id);
-    if (!status.ok()) {
-      for (auto rollback = migrated.rbegin(); rollback != migrated.rend();
-           ++rollback) {
-        (void)rollback->sink->SwitchPlaybackDevice(
-            rollback->previous_device_id);
-      }
-      return status;
-    }
-    migrated.push_back({sink, previous_device_id});
-  }
-
-  state.configured_playback_device_id = playback_device_id;
-  state.configured_playback_device_name = target_name;
-  *resolved_name = target_name;
-  return Status::Ok();
-}
-
-Status ShutdownSdlAudioSubsystem() {
-  if (!SDL_IsMainThread()) {
-    return Status::Error(StatusCode::kFailedPrecondition,
-                         "SDL audio shutdown requires the main thread");
-  }
-  SdlAudioSubsystemState& state = AudioSubsystemState();
-  std::lock_guard<std::mutex> lock(state.mutex);
-  if (!state.initialized) {
-    return Status::Ok();
-  }
-  if (!state.live_sinks.empty()) {
-    return Status::Error(StatusCode::kFailedPrecondition,
-                         "SDL audio shutdown requires every sink to close");
-  }
-  const Status capture_status = PrepareSdlAudioCaptureSubsystemShutdown();
-  if (!capture_status.ok()) {
-    return capture_status;
-  }
-  SDL_QuitSubSystem(SDL_INIT_AUDIO);
-  state.configured_playback_device_id = 0;
-  state.configured_playback_device_name = "default";
-  state.initialized = false;
-  return Status::Ok();
-}
 
 Status CreateSdlAudioSink(const SdlAudioSinkOptions& options,
                           std::unique_ptr<AudioSink>* sink) {
@@ -728,7 +553,7 @@ Status CreateSdlAudioSink(const SdlAudioSinkOptions& options,
   }
 
   auto* implementation = new (std::nothrow) SdlAudioSink(
-      options.source_spec, stream, logical_device, playback_device_id,
+      options.source_spec, stream, logical_device,
       options.data_needed_callback, options.data_needed_context);
   if (implementation == nullptr) {
     SDL_DestroyAudioStream(stream);

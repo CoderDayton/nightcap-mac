@@ -43,12 +43,6 @@ std::uint64_t host_now() {
   return static_cast<std::uint64_t>(now.tv_sec) * 1000000000u + static_cast<std::uint64_t>(now.tv_nsec);
 }
 
-namespace {
-thread_local bool t_in_callback = false;
-}
-bool on_audio_callback_thread() { return t_in_callback; }
-void set_audio_callback_thread(bool inside) { t_in_callback = inside; }
-
 }  // namespace ca
 
 namespace {
@@ -604,9 +598,7 @@ std::int32_t run_proc(ProcState& p, const ca::AudioBufferList* input, ca::AudioB
   const ca::TimeStamp input_stamp = stamp(p.sample_time, now - std::min(now, latency));
   const ca::TimeStamp output_stamp = stamp(p.sample_time, now + latency);
   t_current_proc = &p;
-  ca::set_audio_callback_thread(true);
   p.fn(p.device, &now_stamp, input, &input_stamp, output, &output_stamp, p.data);
-  ca::set_audio_callback_thread(false);
   t_current_proc = nullptr;
   p.sample_time += frames;
   return kNoError;

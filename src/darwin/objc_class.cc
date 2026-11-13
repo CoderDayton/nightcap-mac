@@ -254,7 +254,6 @@ Class class_named(const char* name) {
 Class class_super(Class cls) { return cls->superclass; }
 const char* class_name_of(Class cls) { return is_realized(cls) ? info_of(cls)->name.c_str() : ro_of(cls)->name; }
 bool class_is_meta(Class cls) { return (ro_of(cls)->flags & kRoMeta) != 0; }
-Class class_meta_of(Class cls) { return class_is_meta(cls) ? cls : cls->isa; }
 
 bool class_inherits(Class cls, Class ancestor) {
   for (; cls != nullptr; cls = cls->superclass) {
@@ -277,12 +276,6 @@ Ivar* class_find_ivar(Class cls, const char* name) {
     }
   }
   return nullptr;
-}
-
-Protocol* protocol_named(const char* name) {
-  const std::lock_guard guard(g_lock);
-  const auto it = protocol_table().find(name);
-  return it == protocol_table().end() ? nullptr : it->second;
 }
 
 bool protocol_conforms(const Protocol* protocol, const Protocol* other) {
@@ -325,23 +318,6 @@ bool class_add_method(Class cls, Sel sel, Imp imp, const char* types) {
   const bool added = info_of(cls)->methods.try_emplace(sel, MethodEntry{sel, types, imp}).second;
   if (added) flush_caches();
   return added;
-}
-
-Imp class_replace_method(Class cls, Sel sel, Imp imp, const char* types) {
-  const std::lock_guard guard(g_lock);
-  auto& methods = info_of(cls)->methods;
-  Imp previous = nullptr;
-  if (const auto it = methods.find(sel); it != methods.end()) previous = it->second.imp;
-  methods.insert_or_assign(sel, MethodEntry{sel, types, imp});
-  flush_caches();
-  return previous;
-}
-
-bool class_add_protocol(Class cls, Protocol* protocol) {
-  const std::lock_guard guard(g_lock);
-  if (class_conforms(cls, protocol)) return false;
-  info_of(cls)->protocols.push_back(protocol);
-  return true;
 }
 
 Class class_allocate_pair(Class superclass, const char* name, std::size_t extra) {

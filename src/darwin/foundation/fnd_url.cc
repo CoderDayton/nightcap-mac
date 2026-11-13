@@ -575,7 +575,6 @@ void url_dealloc(Id self, Sel) {
 
 UrlParts url_parts(Id url) { return absolute_parts(url); }
 
-Id url_with_parts(const UrlParts& parts) { return keep(url_new(g_classes.url, parts, nullptr)); }
 
 Id url_from_path(const std::string& path) { return keep(url_new(g_classes.url, file_parts(path, is_directory_path(path)), nullptr)); }
 

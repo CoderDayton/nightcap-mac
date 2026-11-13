@@ -69,7 +69,6 @@ void ClearMouseLockQueryCallback();
 void PublishRobloxCursor(CursorShape shape, CursorImagePtr image = nullptr);
 
 // Guest callbacks enqueue state; PumpEvents applies it on SDL's main thread.
-void SetWindowTextInputOwnerEnabled(bool enabled);
 bool RequestShowTextInput(uint64_t generation, const TextInputArea& area,
                           const TextInputOptions& options);
 bool RequestHideTextInput(uint64_t generation);
@@ -88,11 +87,7 @@ bool NotePresented(std::uint32_t window);
 bool SetSwapInterval(int interval);
 
 bool HasPresentedFrame();
-std::uint64_t PresentedFrameCount();
 
-// ClearPresentObserver waits for an in-flight host-present callback.
-bool SetPresentObserver(PresentObserver observer, void* context);
-void ClearPresentObserver();
 
 void Shutdown();
 

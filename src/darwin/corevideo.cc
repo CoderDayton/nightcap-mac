@@ -117,8 +117,6 @@ Id pixel_pool_new(std::uint32_t format, std::size_t width, std::size_t height) {
 }
 
 Id key_pixel_format() { return define_classes(), g_key_format; }
-Id key_width() { return define_classes(), g_key_width; }
-Id key_height() { return define_classes(), g_key_height; }
 
 }  // namespace media
 

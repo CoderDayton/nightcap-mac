@@ -176,46 +176,6 @@ ZipListResult ListZipEntries(const std::filesystem::path& archive_path,
   return result;
 }
 
-ZipReadResult ReadZipEntry(const std::filesystem::path& archive_path,
-                           std::string_view entry, std::size_t maximum_bytes) {
-  ZipReadResult result;
-  Archive archive = Open(archive_path, &result.error);
-  if (!archive) return result;
-  ZipEntry metadata;
-  if (!Locate(archive.get(), entry, &metadata, &result.error) ||
-      metadata.directory || metadata.symbolic_link ||
-      metadata.uncompressed_size > maximum_bytes) {
-    if (result.error.empty())
-      result.error = "ZIP entry is invalid or too large";
-    return result;
-  }
-  if (unzOpenCurrentFile(archive.get()) != UNZ_OK) {
-    result.error = "cannot open compressed ZIP entry";
-    return result;
-  }
-  result.bytes.reserve(static_cast<std::size_t>(metadata.uncompressed_size));
-  std::array<char, 64U * 1024U> buffer{};
-  while (true) {
-    const int bytes =
-        unzReadCurrentFile(archive.get(), buffer.data(), buffer.size());
-    if (bytes == 0) break;
-    if (bytes < 0 || static_cast<std::size_t>(bytes) > maximum_bytes ||
-        result.bytes.size() > maximum_bytes - static_cast<std::size_t>(bytes)) {
-      unzCloseCurrentFile(archive.get());
-      result.bytes.clear();
-      result.error = bytes < 0 ? "cannot decompress ZIP entry"
-                               : "ZIP entry exceeds its size limit";
-      return result;
-    }
-    result.bytes.append(buffer.data(), static_cast<std::size_t>(bytes));
-  }
-  if (unzCloseCurrentFile(archive.get()) != UNZ_OK) {
-    result.bytes.clear();
-    result.error = "ZIP entry failed its CRC check";
-  }
-  return result;
-}
-
 bool ExtractZipEntry(const std::filesystem::path& archive_path,
                      std::string_view entry,
                      const std::filesystem::path& destination,

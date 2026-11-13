@@ -21,7 +21,6 @@ enum class GameModePolicy {
 };
 
 bool ParseGameModePolicy(std::string_view value, GameModePolicy* policy);
-const char* GameModePolicyName(GameModePolicy policy);
 
 enum class GameModeSessionState {
   kDisabled,

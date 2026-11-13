@@ -69,7 +69,6 @@ class SdlGamepadManager final {
   void shutdown();
   // False when the event is not one this owner handles.
   bool handle_event(const GamepadEvent& event);
-  void resend_state();
 
  private:
   SDL_Gamepad* open(std::uint32_t id);

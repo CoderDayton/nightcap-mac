@@ -11,9 +11,7 @@
 
 namespace nightcap::audio {
 
-// SDL requires subsystem startup and shutdown on the main thread.
 Status InitializeSdlAudioSubsystem();
-Status ShutdownSdlAudioSubsystem();
 
 struct SdlPlaybackDevice {
   std::uint32_t id = 0;
@@ -33,14 +31,6 @@ Status ConfigureSdlPlaybackDevice(
     std::string_view requested,
     std::vector<SdlPlaybackDevice>* available_devices,
     std::string* resolved_name);
-
-// Device ID zero means the system default.
-Status GetConfiguredSdlPlaybackDevice(std::uint32_t* playback_device_id,
-                                      std::string* resolved_name);
-
-// Migrates live streams without dropping queued PCM. New sinks inherit it.
-Status SwitchSdlPlaybackDevice(std::uint32_t playback_device_id,
-                               std::string* resolved_name);
 
 struct SdlAudioSinkOptions {
   PcmSpec source_spec;

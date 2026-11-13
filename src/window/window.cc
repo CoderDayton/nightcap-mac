@@ -748,11 +748,6 @@ bool SetFullscreen(std::uint32_t window, bool fullscreen) {
 bool IsInitialised() { return g_state.initialised; }
 bool HasPresentedFrame() { return g_real_swap_count.load() > 0; }
 
-std::uint64_t PresentedFrameCount() {
-  return static_cast<std::uint64_t>(
-      g_real_swap_count.load(std::memory_order_relaxed));
-}
-
 bool SetPlatformEventObserver(PlatformEventObserver observer, void* context) {
   return g_platform_event_observer.Register(observer, context);
 }
@@ -777,11 +772,6 @@ void ClearMouseLockQueryCallback() {
       SharedPointerCaptureOwner();
   if (owner != nullptr) {
     owner->ClearQuery();
-  }
-}
-void SetWindowTextInputOwnerEnabled(bool enabled) {
-  if (g_text_input_owner != nullptr) {
-    g_text_input_owner->SetEnabled(enabled);
   }
 }
 bool RequestShowTextInput(uint64_t generation, const TextInputArea& area,
@@ -908,7 +898,6 @@ bool Present(std::uint32_t window, bool swap_gl) {
       g_real_swap_count.fetch_add(1, std::memory_order_relaxed) + 1;
   const uint64_t now_ticks_ns = SDL_GetTicksNS();
   RecordFirstPresentTime(swap_count);
-  present_scope.NotifyObserver(static_cast<uint64_t>(swap_count));
   ShowIfHidden();
   if (swap_count == 1) {
     std::fprintf(stderr, "  [window] first Roblox frame presented\n");
@@ -931,11 +920,6 @@ bool SwapBuffers(std::uint32_t window) { return Present(window, true); }
 
 bool NotePresented(std::uint32_t window) { return Present(window, false); }
 
-bool SetPresentObserver(PresentObserver observer, void* context) {
-  return g_present_lifecycle.Register(observer, context);
-}
-
-void ClearPresentObserver() { g_present_lifecycle.Clear(); }
 
 namespace {
 

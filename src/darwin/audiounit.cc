@@ -182,10 +182,8 @@ struct CallbackScope {
   explicit CallbackScope(Unit& unit) {
     attach_thread();
     t_current_unit = &unit;
-    ca::set_audio_callback_thread(true);
   }
   ~CallbackScope() {
-    ca::set_audio_callback_thread(false);
     t_current_unit = nullptr;
   }
   CallbackScope(const CallbackScope&) = delete;
