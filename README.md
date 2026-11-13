@@ -137,6 +137,17 @@ to replace its own bundle; Nightcap's updater owns client versions.
 
 ## Packages
 
+The Makefile wraps the usual steps (`make help` lists them):
+
+```sh
+make build           # Release build in build-rel/
+sudo make install    # into /usr; make uninstall removes it
+make test            # Debug build in build/, then ctest
+```
+
+`make install` refuses a prefix under your home folder, because 1.0's
+desktop entry would replace Nightcap 0.x's.
+
 `cmake --install` puts `nightcap` and `nightcap-updater` in `bin/`, the
 helpers and the client's libc++ under `lib/nightcap/`, and the desktop entry,
 metainfo and icons under `share/`. The Arch, Flatpak and Nix packages build
