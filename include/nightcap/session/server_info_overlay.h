@@ -34,6 +34,7 @@ class ServerInfoOverlay final : public graphics::OverlaySource {
 
   static void OnGameEvent(const GameEvent& event);
   static void ObserveDatagram(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
+  static void ObserveQuicRtt(std::uintptr_t connection, std::uint64_t smoothed_ns);
 
   void NoteView(std::uint32_t pixel_width, std::uint32_t pixel_height, float scale) override;
   bool Visible() const override;

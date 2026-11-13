@@ -29,4 +29,8 @@ unsigned char* locate_sky_load(std::span<unsigned char> text, std::span<unsigned
 // which the asset overlay holds. Before any client code runs.
 void install_sky_hook(std::uintptr_t header_address);
 
+using QuicRttObserver = void (*)(std::uintptr_t connection, std::uint64_t smoothed_ns);
+void set_quic_rtt_observer(QuicRttObserver observer);
+void install_rtt_hook(std::uintptr_t header_address);
+
 }  // namespace nightcap::run

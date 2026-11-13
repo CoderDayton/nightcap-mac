@@ -152,6 +152,53 @@ void AckPingEstimator::Reset() {
   }
 }
 
+void QuicRttTracker::OnSample(std::uintptr_t connection, std::uint64_t smoothed_ns, std::int64_t now_us) {
+  if (smoothed_ns == 0 || smoothed_ns > kMaximumNs) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  Connection* slot = nullptr;
+  for (Connection& entry : connections_) {
+    if (entry.id == connection) {
+      slot = &entry;
+      break;
+    }
+  }
+  if (slot == nullptr) {
+    slot = &*std::min_element(connections_.begin(), connections_.end(),
+                              [](const Connection& a, const Connection& b) { return a.last_us < b.last_us; });
+    *slot = Connection{connection};
+  }
+  if (now_us - slot->last_us > kStaleUs) {
+    slot->samples = 0;
+  }
+  slot->smoothed_ns = smoothed_ns;
+  slot->last_us = now_us;
+  slot->samples = std::min<std::uint32_t>(slot->samples + 1, UINT32_MAX - 1);
+}
+
+std::optional<int> QuicRttTracker::EstimateMs(std::int64_t now_us) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const Connection* busiest = nullptr;
+  for (const Connection& entry : connections_) {
+    if (entry.id == 0 || now_us - entry.last_us > kStaleUs) {
+      continue;
+    }
+    if (busiest == nullptr || entry.samples > busiest->samples) {
+      busiest = &entry;
+    }
+  }
+  if (busiest == nullptr) {
+    return std::nullopt;
+  }
+  return static_cast<int>((busiest->smoothed_ns + 500'000) / 1'000'000);
+}
+
+void QuicRttTracker::Reset() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  connections_ = {};
+}
+
 PingRating RatePing(int ping_ms) {
   if (ping_ms < 80) {
     return PingRating::kGood;

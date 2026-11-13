@@ -71,6 +71,7 @@ struct Shared {
   std::atomic<std::uint64_t> target{0};
   std::atomic<std::int64_t> last_packet_us{0};
   AckPingEstimator ping;
+  QuicRttTracker quic;
   std::mutex join_mutex;
   std::string join_address;
   std::uint64_t join_generation = 0;
@@ -108,6 +109,7 @@ void ServerInfoOverlay::OnGameEvent(const GameEvent& event) {
   }
   Shared& shared = State();
   shared.ping.Reset();
+  shared.quic.Reset();
   shared.last_packet_us.store(0, std::memory_order_relaxed);
   shared.target.store(TargetKey(address.s_addr, event.port),
                       std::memory_order_release);
@@ -136,6 +138,10 @@ void ServerInfoOverlay::ObserveDatagram(bool outgoing, const sockaddr* peer,
   }
   shared.ping.OnReceive(now, static_cast<std::size_t>(bytes));
   shared.last_packet_us.store(now, std::memory_order_relaxed);
+}
+
+void ServerInfoOverlay::ObserveQuicRtt(std::uintptr_t connection, std::uint64_t smoothed_ns) {
+  State().quic.OnSample(connection, smoothed_ns, MonotonicMicros());
 }
 
 namespace {
@@ -688,7 +694,8 @@ void ServerInfoOverlay::Run() {
     const std::int64_t last_packet =
         shared.last_packet_us.load(std::memory_order_relaxed);
     const bool in_game = last_packet != 0 && now - last_packet < kInGameSilenceUs;
-    const std::optional<int> ping = shared.ping.EstimateMs(now);
+    std::optional<int> ping = shared.quic.EstimateMs(now);
+    if (!ping) ping = shared.ping.EstimateMs(now);
     if (notice_armed && in_game && looks_up &&
         (!place.empty() || now - joined_at >= kNoticeWaitForPlaceUs)) {
       notice_armed = false;

@@ -350,6 +350,7 @@ void watch_game(const nightcap::config::Settings& settings, const std::filesyste
     watch.overlay->Start();
     nightcap::graphics::SetOverlaySource(watch.overlay);
     nightcap::darwin::set_datagram_observer(&nightcap::session::ServerInfoOverlay::ObserveDatagram);
+    nightcap::run::set_quic_rtt_observer(&nightcap::session::ServerInfoOverlay::ObserveQuicRtt);
   }
 #else
   (void)bundle;
@@ -862,6 +863,9 @@ int main(int argc, char** argv, char** envp) {
 #endif
   if (session && !prepare_client_files(session->settings, bundle)) return 1;
   if (session) watch_game(session->settings, bundle, headless, game_watch);
+#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
+  if (session && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);
+#endif
 #ifdef NIGHTCAP_HAS_SKY_PACK
   if (session && session->settings.assets.overlay) {
     const nightcap::runtime::ProcessEnvironment environment;

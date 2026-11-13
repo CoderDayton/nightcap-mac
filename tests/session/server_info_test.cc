@@ -56,6 +56,41 @@ TEST(ServerInfoTest, NamesThePlaceByCityAndCountry) {
   EXPECT_EQ(place("[1,2]"), "");
 }
 
+TEST(ServerInfoTest, QuicPingIsTheGameConnectionsSmoothedRtt) {
+  QuicRttTracker tracker;
+  EXPECT_FALSE(tracker.EstimateMs(1'000'000));
+  for (int i = 0; i < 30; ++i) tracker.OnSample(0x1000, 66'400'000, 1'000'000 + i * 30'000);
+  tracker.OnSample(0x2000, 240'000'000, 1'900'000);
+  EXPECT_EQ(tracker.EstimateMs(1'950'000), 66);
+}
+
+TEST(ServerInfoTest, QuicPingForgetsClosedConnections) {
+  QuicRttTracker tracker;
+  tracker.OnSample(0x1000, 80'000'000, 1'000'000);
+  EXPECT_EQ(tracker.EstimateMs(2'500'000), 80);
+  EXPECT_FALSE(tracker.EstimateMs(3'500'000));
+  tracker.OnSample(0x3000, 95'000'000, 3'600'000);
+  EXPECT_EQ(tracker.EstimateMs(3'700'000), 95);
+  tracker.Reset();
+  EXPECT_FALSE(tracker.EstimateMs(3'700'000));
+}
+
+TEST(ServerInfoTest, QuicPingIgnoresImplausibleValues) {
+  QuicRttTracker tracker;
+  tracker.OnSample(0x1000, 0, 1'000'000);
+  tracker.OnSample(0x1000, 60'000'000'000, 1'000'000);
+  EXPECT_FALSE(tracker.EstimateMs(1'000'000));
+}
+
+TEST(ServerInfoTest, QuicPingFollowsTheBusiestOfManyConnections) {
+  QuicRttTracker tracker;
+  for (std::uintptr_t connection = 1; connection <= 8; ++connection) {
+    tracker.OnSample(connection * 0x100, connection * 10'000'000, 1'000'000);
+  }
+  for (int i = 0; i < 5; ++i) tracker.OnSample(0x900, 42'000'000, 1'100'000 + i * 30'000);
+  EXPECT_EQ(tracker.EstimateMs(1'300'000), 42);
+}
+
 TEST(ServerInfoTest, PingFollowsTheDelayToTheServersAcknowledgments) {
   AckPingEstimator estimator;
   std::mt19937 random(7);

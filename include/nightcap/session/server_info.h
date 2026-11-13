@@ -56,6 +56,28 @@ class AckPingEstimator {
   std::array<Second, kWindowSeconds> seconds_{};
 };
 
+class QuicRttTracker {
+ public:
+  void OnSample(std::uintptr_t connection, std::uint64_t smoothed_ns, std::int64_t now_us);
+  std::optional<int> EstimateMs(std::int64_t now_us) const;
+  void Reset();
+
+ private:
+  static constexpr std::size_t kConnections = 4;
+  static constexpr std::int64_t kStaleUs = 2'000'000;
+  static constexpr std::uint64_t kMaximumNs = 10'000'000'000;
+
+  struct Connection {
+    std::uintptr_t id = 0;
+    std::uint64_t smoothed_ns = 0;
+    std::int64_t last_us = 0;
+    std::uint32_t samples = 0;
+  };
+
+  mutable std::mutex mutex_;
+  std::array<Connection, kConnections> connections_{};
+};
+
 enum class PingRating { kGood, kFair, kPoor };
 PingRating RatePing(int ping_ms);
 
