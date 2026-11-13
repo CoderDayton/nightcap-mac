@@ -89,7 +89,10 @@ class SdlBackend : public Backend {
       // CGAssociateMouseAndMouseCursorPosition(false) is the client's mouse lock.
       mouse_lock_registered_ = window::SetMouseLockQueryCallback(
           [](void*, window::MouseLock* lock) {
-            lock->center = !mouse_associated();
+            const bool locked = !mouse_associated();
+            lock->center = locked && mouse_lock_centered();
+            lock->current_position = locked && !lock->center;
+            lock->reports_current_position = true;
             return true;
           },
           this);
@@ -353,6 +356,8 @@ class SdlBackend : public Backend {
 
 }  // namespace
 
+void set_game_session_active(bool active) { window::SetGameSessionActive(active); }
+
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state, bool system_cursors) {
   auto backend = std::make_unique<SdlBackend>();
   backend->system_cursors = system_cursors;
@@ -366,6 +371,7 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_st
 
 namespace nightcap::darwin::appkit {
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&, bool) { return nullptr; }
+void set_game_session_active(bool) {}
 }  // namespace nightcap::darwin::appkit
 
 #endif

@@ -315,12 +315,15 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
   if (event.place_id != 0) detail += " place " + std::to_string(event.place_id);
   if (!event.address.empty()) detail += " " + event.address + (event.port != 0 ? ":" + std::to_string(event.port) : "");
   std::fprintf(stderr, "[nightcap] game %s%s\n", event_name(event.kind), detail.c_str());
+  using Kind = nightcap::session::GameEvent::Kind;
+  if (event.kind == Kind::kJoining || event.kind == Kind::kLeft) {
+    nightcap::darwin::appkit::set_game_session_active(event.kind == Kind::kJoining);
+  }
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
   nightcap::session::ServerInfoOverlay::OnGameEvent(event);
 #endif
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
   if (discord == nullptr) return;
-  using Kind = nightcap::session::GameEvent::Kind;
   using Phase = nightcap::session::PresencePhase;
   switch (event.kind) {
     case Kind::kJoinRequest: public_join = event.public_server; break;

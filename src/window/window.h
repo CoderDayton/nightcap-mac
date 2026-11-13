@@ -65,6 +65,7 @@ void ClearPlatformEventObserver();
 
 bool SetMouseLockQueryCallback(MouseLockQueryCallback callback, void* context);
 void ClearMouseLockQueryCallback();
+void SetGameSessionActive(bool active);
 
 void PublishRobloxCursor(CursorShape shape, CursorImagePtr image = nullptr);
 

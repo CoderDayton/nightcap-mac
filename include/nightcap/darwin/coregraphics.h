@@ -18,5 +18,6 @@ loader::HostLibrary make_coregraphics();
 // False while the client holds the pointer with
 // CGAssociateMouseAndMouseCursorPosition(false), its mouse lock.
 bool mouse_associated();
+bool mouse_lock_centered();
 
 }

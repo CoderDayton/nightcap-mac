@@ -8,6 +8,7 @@
 #include <map>
 #include <mutex>
 
+#include "appkit/ak.h"
 #include "foundation/fnd.h"
 #include "nightcap/darwin/iokit.h"
 #include "registry.h"
@@ -52,11 +53,17 @@ int online_displays(std::uint32_t max, std::uint32_t* displays, std::uint32_t* c
 double rect_width(Rect rect) { return rect.size.width < 0 ? -rect.size.width : rect.size.width; }
 double rect_height(Rect rect) { return rect.size.height < 0 ? -rect.size.height : rect.size.height; }
 std::atomic<bool> g_mouse_associated{true};
+std::atomic<bool> g_lock_centered{false};
 int associate_mouse(bool connected) {
   g_mouse_associated.store(connected, std::memory_order_relaxed);
+  if (connected) g_lock_centered.store(false, std::memory_order_relaxed);
   return 0;
 }
-int warp_cursor(Point) { return 0; }
+int warp_cursor(Point point) {
+  g_lock_centered.store(!g_mouse_associated.load(std::memory_order_relaxed) && ak::is_key_window_centre(point.x, point.y),
+                        std::memory_order_relaxed);
+  return 0;
+}
 std::uint64_t color_type_id() { return 0x7001; }
 
 // Events are inert objects: they keep what the client sets, and posting drops them.
@@ -149,5 +156,6 @@ loader::HostLibrary make_coregraphics() {
 }
 
 bool mouse_associated() { return g_mouse_associated.load(std::memory_order_relaxed); }
+bool mouse_lock_centered() { return g_lock_centered.load(std::memory_order_relaxed); }
 
 }  // namespace nightcap::darwin

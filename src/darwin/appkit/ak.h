@@ -127,6 +127,7 @@ void window_deliver(Id window, const appkit::RawEvent& event);
 Id view_hit_test(Id view, Point in_view);
 Point window_to_screen(Id window, Point p);
 double screen_height();
+bool is_key_window_centre(double global_x, double global_y);
 void define_all();
 void define_core();
 void define_app();

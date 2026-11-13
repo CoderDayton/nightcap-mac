@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "nightcap/darwin/appkit.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
 
@@ -191,6 +192,26 @@ TEST_F(DarwinAppKit, ResizeAppliesTheSubviewsAutoresizingMasks) {
 }
 
 TEST_F(DarwinAppKit, MainScreenReportsTheBackendDisplay) { EXPECT_EQ(call("_probe_screen_width"), 1920); }
+
+TEST_F(DarwinAppKit, AMouseLockWarpedToTheWindowCentreIsACentreLock) {
+  struct CgPoint {
+    double x, y;
+  };
+  const loader::HostLibrary coregraphics = make_coregraphics();
+  const auto associate = reinterpret_cast<int (*)(bool)>(*coregraphics.find("_CGAssociateMouseAndMouseCursorPosition"));
+  const auto warp = reinterpret_cast<int (*)(CgPoint)>(*coregraphics.find("_CGWarpMouseCursorPosition"));
+  const CgPoint centre{50 + 400 / 2.0, 1080 - (50 + 300 / 2.0)};
+
+  associate(false);
+  EXPECT_FALSE(mouse_lock_centered());
+  warp(centre);
+  EXPECT_TRUE(mouse_lock_centered());
+  warp(CgPoint{120, 700});
+  EXPECT_FALSE(mouse_lock_centered());
+  warp(centre);
+  associate(true);
+  EXPECT_FALSE(mouse_lock_centered());
+}
 
 
 TEST(DarwinAppKitSdl, WindowGlContextAndEventsOnARealDisplay) {

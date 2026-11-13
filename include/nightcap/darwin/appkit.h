@@ -164,6 +164,7 @@ class HeadlessBackend : public Backend {
 // window_state is the file the game window's geometry is kept in; empty
 // keeps none.
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state = {}, bool system_cursors = false);
+void set_game_session_active(bool active);
 
 }  // namespace appkit
 

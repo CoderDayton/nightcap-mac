@@ -427,6 +427,19 @@ Rect frame_rect_for(Rect content, std::uint64_t mask) {
   return content;
 }
 
+}
+
+bool is_key_window_centre(double global_x, double global_y) {
+  if (g_key_window == nullptr) return false;
+  const State& s = S(g_key_window);
+  const Rect content = content_rect_for(s.frame, s.style_mask);
+  const double x = content.origin.x + content.size.width / 2;
+  const double y = screen_height() - (content.origin.y + content.size.height / 2);
+  return std::abs(global_x - x) <= 1.5 && std::abs(global_y - y) <= 1.5;
+}
+
+namespace {
+
 void sync_backend(Id self) {
   const State& s = S(self);
   const Rect content = content_rect_for(s.frame, s.style_mask);

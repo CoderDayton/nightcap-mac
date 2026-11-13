@@ -759,6 +759,11 @@ bool SetMouseLockQueryCallback(MouseLockQueryCallback callback, void* context) {
   return owner != nullptr && owner->RegisterQuery(callback, context);
 }
 
+void SetGameSessionActive(bool active) {
+  const std::shared_ptr<WindowPointerCaptureOwner> owner = SharedPointerCaptureOwner();
+  if (owner != nullptr) owner->SetGameSessionActive(active);
+}
+
 void PublishRobloxCursor(CursorShape shape, CursorImagePtr image) {
   const std::shared_ptr<WindowPointerCaptureOwner> owner =
       SharedPointerCaptureOwner();
