@@ -233,6 +233,15 @@ void event_remove_monitor(Class, Sel, Id token) {
   monitors().erase(it);
 }
 float event_pressure(Id, Sel) { return 0.0f; }
+Id event_mouse_with_type(Class, Sel, std::uint64_t type, Point location, std::uint64_t flags, double timestamp,
+                         std::int64_t window_number, Id, std::int64_t, std::int64_t click_count, float) {
+  Id event = make_event(static_cast<std::int64_t>(type), window_for_backend(static_cast<int>(window_number)), location);
+  set_number_prop(event, "windowNumber", static_cast<double>(window_number));
+  set_number_prop(event, "modifierFlags", static_cast<double>(flags));
+  set_number_prop(event, "timestamp", timestamp);
+  set_number_prop(event, "clickCount", static_cast<double>(click_count));
+  return objc::autorelease(event);
+}
 Id event_description(Id self, Sel) { return string_utf8("NSEvent type=" + std::to_string(static_cast<int>(number_prop(self, "type")))); }
 
 // ---- NSApplication.
@@ -414,13 +423,15 @@ void define_app() {
       .method("description", event_description)
       .method("pressure", event_pressure)
       .cmethod("mouseLocation", mouse_location_class)
+      .cmethod("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
+               event_mouse_with_type)
       .cmethod("addLocalMonitorForEventsMatchingMask:handler:", event_add_monitor)
       .cmethod("removeMonitor:", event_remove_monitor);
   define_props(event, {{"type", 'i'}, {"window", '@'}, {"locationInWindow", 'p'}, {"windowNumber", 'i'}, {"modifierFlags", 'i'},
                        {"keyCode", 'i'}, {"characters", '@'}, {"charactersIgnoringModifiers", '@'}, {"repeat", 'b', "isARepeat"},
                        {"clickCount", 'i'}, {"buttonNumber", 'i'}, {"deltaX", 'd'}, {"deltaY", 'd'}, {"scrollingDeltaX", 'd'},
                        {"scrollingDeltaY", 'd'}, {"hasPreciseScrollingDeltas", 'b'}, {"timestamp", 'd'}, {"phase", 'i'},
-                       {"momentumPhase", 'i'}, {"magnification", 'd'}, {"subtype", 'i'}});
+                       {"momentumPhase", 'i'}, {"magnification", 'd'}, {"subtype", 'i'}, {"trackingArea", '@'}});
   event.finish();
 
   Builder app("NSApplication", responder);

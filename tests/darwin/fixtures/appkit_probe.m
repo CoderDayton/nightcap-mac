@@ -32,10 +32,15 @@ typedef struct {
 
 @interface NSEvent : NSObject
 - (NSPoint)locationInWindow;
+- (id)trackingArea;
 - (unsigned short)keyCode;
 - (double)scrollingDeltaY;
 - (double)deltaX;
 - (BOOL)hasPreciseScrollingDeltas;
+- (long)type;
+- (id)window;
+- (long)clickCount;
++ (id)mouseEventWithType:(unsigned long)type location:(NSPoint)location modifierFlags:(unsigned long)flags timestamp:(double)timestamp windowNumber:(long)windowNumber context:(id)context eventNumber:(long)eventNumber clickCount:(long)clickCount pressure:(float)pressure;
 @end
 
 @interface NSResponder : NSObject
@@ -133,10 +138,10 @@ static id g_window;
   if (g_rect_cursor != nil) [self addCursorRect:[self bounds] cursor:g_rect_cursor];
 }
 - (void)mouseEntered:(id)event {
-  g_entered++;
+  if ([event trackingArea] == g_tracking) g_entered++;
 }
 - (void)mouseExited:(id)event {
-  g_exited++;
+  if ([event trackingArea] == g_tracking) g_exited++;
 }
 - (void)mouseMoved:(id)event {
   NSPoint p = [event locationInWindow];
@@ -202,6 +207,11 @@ int probe_cursor_rect(void) {
   return [NSCursor currentCursor] == g_rect_cursor;
 }
 int probe_moved_x(void) { return (int)g_moved_x; }
+int probe_built_mouse_event(void) {
+  id event = [NSEvent mouseEventWithType:1 location:(NSPoint){12, 34} modifierFlags:0 timestamp:5 windowNumber:[g_window windowNumber] context:nil eventNumber:0 clickCount:1 pressure:1];
+  NSPoint p = [event locationInWindow];
+  return [event type] == 1 && [event window] == g_window && [event clickCount] == 1 && p.x == 12 && p.y == 34;
+}
 int probe_moved_y(void) { return (int)g_moved_y; }
 int probe_moved_dx(void) { return g_moved_dx; }
 int probe_resizes(void) { return g_resize; }

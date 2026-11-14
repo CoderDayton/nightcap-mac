@@ -186,6 +186,8 @@ TEST_F(DarwinAppKit, CapturedMotionKeepsThePointerWhereTheCaptureBegan) {
   EXPECT_EQ(call("_probe_moved_y"), 250);
 }
 
+TEST_F(DarwinAppKit, BuildsAMouseEventForAWindowDrag) { EXPECT_EQ(call("_probe_built_mouse_event"), 1); }
+
 TEST_F(DarwinAppKit, PointerCrossingsReachTrackingAreaOwners) {
   call("_probe_track");
   appkit::RawEvent crossing;
