@@ -869,6 +869,7 @@ int main(int argc, char** argv, char** envp) {
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
   if (session && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);
 #endif
+  if (session && !headless) nightcap::run::install_title_bar_patch(linker.images().front().header_address);
 #ifdef NIGHTCAP_HAS_SKY_PACK
   if (session && session->settings.assets.overlay) {
     const nightcap::runtime::ProcessEnvironment environment;
