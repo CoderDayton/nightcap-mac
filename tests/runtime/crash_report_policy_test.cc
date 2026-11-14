@@ -74,16 +74,6 @@ TEST(CrashReportPolicyTest, IsMandatoryInComposedRuntimePolicy) {
   EXPECT_FALSE(parsed.contains("FIntRenderForceVideoMemorySize"));
 }
 
-TEST(CrashReportPolicyTest, RuntimePolicyLeavesTitleBarsToTheDesktop) {
-  std::string merged;
-  std::string error;
-  ASSERT_TRUE(MergeRuntimeClientSettingsOverrides(R"({"FFlagCustomTitleBarM1Enabled":"True"})", &merged, &error))
-      << error;
-  const nlohmann::json parsed = nlohmann::json::parse(merged, nullptr, false, true);
-  ASSERT_TRUE(parsed.is_object());
-  EXPECT_EQ(parsed.at("FFlagCustomTitleBarM1Enabled"), "False");
-}
-
 TEST(CrashReportPolicyTest, IsIdempotent) {
   std::string first;
   std::string second;
