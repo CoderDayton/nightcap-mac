@@ -117,6 +117,8 @@ struct SurfaceState {
   guint retry_source = 0;
   unsigned int resource_retries = 0;
   bool load_failed = false;
+  bool challenge_download = false;
+  bool skip_next_response = false;
 };
 
 // A solved challenge stays open: the host forwards the event to Roblox, and
@@ -133,6 +135,7 @@ bool QueueHelperEvent(AppState* state,
                       std::string_view command);
 void RequestRobloxCookie(AppState* state);
 void OnCookiesChanged(WebKitCookieManager* manager, gpointer user_data);
+void OnDownloadStarted(WebKitNetworkSession*, WebKitDownload* download, gpointer);
 
 void ClearSensitiveString(std::string* value) {
   volatile char* bytes = value->empty() ? nullptr : value->data();
@@ -304,6 +307,7 @@ bool InitializeNetworkSession(AppState* state) {
   webkit_cookie_manager_set_accept_policy(cookies,
                                           WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS);
   g_signal_connect(cookies, "changed", G_CALLBACK(OnCookiesChanged), state);
+  g_signal_connect(state->network_session, "download-started", G_CALLBACK(OnDownloadStarted), nullptr);
 
   // Roblox login and CAPTCHA providers use third-party cookies. TLS failures
   // remain fail-closed at the network layer.
@@ -854,11 +858,68 @@ void OnResourceFailed(WebKitWebResource* resource, GError* error,
   }
 }
 
+bool TracingNetwork() {
+  static const bool tracing = [] {
+    const char* value = std::getenv("NIGHTCAP_WEBVIEW_TRACE");
+    return value != nullptr && *value != '\0' && std::string_view(value) != "0";
+  }();
+  return tracing;
+}
+
+bool TracesBody(std::string_view host, std::string_view path) {
+  return host.find("px-cloud") != std::string_view::npos || host.find("perimeterx") != std::string_view::npos ||
+         host.find("px-cdn") != std::string_view::npos || path.find("challenge") != std::string_view::npos ||
+         path.find("captcha") != std::string_view::npos;
+}
+
+void FinishTracedBody(GObject* source, GAsyncResult* result, gpointer user_data) {
+  std::unique_ptr<std::string> label(static_cast<std::string*>(user_data));
+  gsize size = 0;
+  guchar* data = webkit_web_resource_get_data_finish(WEBKIT_WEB_RESOURCE(source), result, &size, nullptr);
+  if (data == nullptr) return;
+  constexpr gsize kShown = 1500;
+  std::string body(reinterpret_cast<const char*>(data), std::min(size, kShown));
+  for (char& byte : body) {
+    if (byte == '\n' || byte == '\r') byte = ' ';
+  }
+  std::cerr << "[webview-trace] body " << *label << " bytes=" << size << " " << body << '\n';
+  g_free(data);
+}
+
+void TraceResponse(WebKitWebResource* resource, WebKitURIResponse* response) {
+  const char* uri = webkit_web_resource_get_uri(resource);
+  const std::string host = EvaluateNavigationUri(uri).host;
+  const std::string path = UriPathForLog(uri);
+  std::cerr << "[webview-trace] response status=" << (response ? webkit_uri_response_get_status_code(response) : 0)
+            << " host=" << host << " path=" << path;
+  if (response != nullptr) {
+    SoupMessageHeaders* headers = webkit_uri_response_get_http_headers(response);
+    if (headers != nullptr) {
+      SoupMessageHeadersIter iter;
+      soup_message_headers_iter_init(&iter, headers);
+      const char* name = nullptr;
+      const char* value = nullptr;
+      while (soup_message_headers_iter_next(&iter, &name, &value)) {
+        if (g_ascii_strcasecmp(name, "set-cookie") == 0) {
+          const std::string_view cookie(value);
+          std::cerr << " set-cookie=" << cookie.substr(0, cookie.find('='));
+        }
+      }
+    }
+  }
+  std::cerr << '\n';
+  if (TracesBody(host, path)) {
+    webkit_web_resource_get_data(resource, nullptr, FinishTracedBody, new std::string(host + path));
+  }
+}
+
 void OnResourceFinished(WebKitWebResource* resource, gpointer user_data) {
   auto* response = webkit_web_resource_get_response(resource);
+  if (TracingNetwork()) TraceResponse(resource, response);
   if (!response || webkit_uri_response_get_status_code(response) < 400) return;
   const auto policy = EvaluateNavigationUri(webkit_web_resource_get_uri(resource));
   std::cerr << "[webview] resource HTTP error host=" << policy.host
+            << " path=" << UriPathForLog(webkit_web_resource_get_uri(resource))
             << " status=" << webkit_uri_response_get_status_code(response) << '\n';
   if (HttpErrorHidesPage(webkit_web_resource_get_uri(resource))) {
     SetLoadErrorVisible(WEBKIT_WEB_VIEW(user_data), true);
@@ -866,7 +927,13 @@ void OnResourceFinished(WebKitWebResource* resource, gpointer user_data) {
 }
 
 void OnResourceStarted(WebKitWebView* web_view, WebKitWebResource* resource,
-                       WebKitURIRequest*, gpointer) {
+                       WebKitURIRequest* request, gpointer) {
+  if (TracingNetwork() && request != nullptr) {
+    const char* uri = webkit_uri_request_get_uri(request);
+    const char* method = webkit_uri_request_get_http_method(request);
+    std::cerr << "[webview-trace] request " << (method != nullptr ? method : "GET")
+              << " host=" << EvaluateNavigationUri(uri).host << " path=" << UriPathForLog(uri) << '\n';
+  }
   g_signal_connect_object(resource, "failed", G_CALLBACK(OnResourceFailed),
                            G_OBJECT(web_view), G_CONNECT_DEFAULT);
   g_signal_connect_object(resource, "finished", G_CALLBACK(OnResourceFinished),
@@ -947,6 +1014,7 @@ gboolean OnLoadFailed(WebKitWebView* web_view, WebKitLoadEvent event,
             << " code=" << (error == nullptr ? 0 : error->code) << '\n';
   auto* surface = static_cast<SurfaceState*>(user_data);
   surface->load_failed = true;
+  if (surface->challenge_download) return FALSE;
   if (!g_error_matches(error, WEBKIT_NETWORK_ERROR,
                         WEBKIT_NETWORK_ERROR_CANCELLED)) {
     SetLoadErrorVisible(web_view, true);
@@ -976,8 +1044,85 @@ void OnWebProcessTerminated(WebKitWebView* web_view,
             << ProcessTerminationName(reason) << '\n';
 }
 
+bool IsChallengePage(const char* uri) {
+  if (uri == nullptr) return false;
+  GUri* parsed = g_uri_parse(uri, G_URI_FLAGS_NONE, nullptr);
+  if (parsed == nullptr) return false;
+  const bool challenge = g_strcmp0(g_uri_get_scheme(parsed), "https") == 0 &&
+                         g_strcmp0(g_uri_get_host(parsed), "www.roblox.com") == 0 &&
+                         g_str_has_prefix(g_uri_get_path(parsed), "/challenge/");
+  g_uri_unref(parsed);
+  return challenge;
+}
+
+bool ShowChallengeWithoutCsp(WebKitWebView* web_view, WebKitPolicyDecision* decision, SurfaceState* surface) {
+  auto* response = WEBKIT_RESPONSE_POLICY_DECISION(decision);
+  if (!webkit_response_policy_decision_is_main_frame_main_resource(response)) return false;
+  if (surface->skip_next_response) {
+    surface->skip_next_response = false;
+    return false;
+  }
+  WebKitURIRequest* request = webkit_response_policy_decision_get_request(response);
+  if (request == nullptr || !IsChallengePage(webkit_uri_request_get_uri(request))) return false;
+  surface->challenge_download = true;
+  webkit_policy_decision_download(decision);
+  return true;
+}
+
+std::string ChallengeDownloadPath() {
+  gchar* path = g_build_filename(g_get_user_cache_dir(), "nightcap", "webview", "challenge-page.html", nullptr);
+  std::string result = path;
+  g_free(path);
+  return result;
+}
+
+void FinishChallengeDownload(WebKitDownload* download, gpointer) {
+  WebKitWebView* web_view = webkit_download_get_web_view(download);
+  WebKitURIRequest* request = webkit_download_get_request(download);
+  auto* surface = web_view == nullptr ? nullptr
+                                      : static_cast<SurfaceState*>(
+                                            g_object_get_data(G_OBJECT(web_view), "nightcap-surface-state"));
+  const std::string path = ChallengeDownloadPath();
+  gchar* html = nullptr;
+  const bool read = g_file_get_contents(path.c_str(), &html, nullptr, nullptr);
+  g_unlink(path.c_str());
+  if (surface == nullptr || request == nullptr) {
+    g_free(html);
+    return;
+  }
+  surface->challenge_download = false;
+  surface->skip_next_response = true;
+  if (read) {
+    std::cerr << "[webview] challenge page shown without its CSP header\n";
+    webkit_web_view_load_html(web_view, html, webkit_uri_request_get_uri(request));
+  } else {
+    std::cerr << "[webview] challenge page download failed; loading it normally\n";
+    webkit_web_view_load_uri(web_view, webkit_uri_request_get_uri(request));
+  }
+  g_free(html);
+}
+
+gboolean DecideChallengeDestination(WebKitDownload* download, gchar*, gpointer) {
+  webkit_download_set_allow_overwrite(download, TRUE);
+  webkit_download_set_destination(download, ChallengeDownloadPath().c_str());
+  return TRUE;
+}
+
+void OnDownloadStarted(WebKitNetworkSession*, WebKitDownload* download, gpointer) {
+  WebKitWebView* web_view = webkit_download_get_web_view(download);
+  auto* surface = web_view == nullptr ? nullptr
+                                      : static_cast<SurfaceState*>(
+                                            g_object_get_data(G_OBJECT(web_view), "nightcap-surface-state"));
+  if (surface == nullptr || !surface->challenge_download) return;
+  g_signal_connect(download, "decide-destination", G_CALLBACK(DecideChallengeDestination), nullptr);
+  g_signal_connect(download, "finished", G_CALLBACK(FinishChallengeDownload), nullptr);
+}
+
 gboolean OnDecidePolicy(WebKitWebView* web_view, WebKitPolicyDecision* decision,
                         WebKitPolicyDecisionType type, gpointer user_data) {
+  if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
+    return ShowChallengeWithoutCsp(web_view, decision, static_cast<SurfaceState*>(user_data));
+  }
   if (type != WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION &&
       type != WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
     return FALSE;
@@ -1016,6 +1161,10 @@ void ConfigureWebView(WebKitWebView* web_view, const AppState* app) {
   // The site recognizes the app by this suffix.
   webkit_settings_set_user_agent_with_application_details(settings, "Roblox",
                                                           "Darwin");
+  if (TracingNetwork()) {
+    webkit_settings_set_enable_write_console_messages_to_stdout(settings, TRUE);
+    webkit_settings_set_enable_developer_extras(settings, TRUE);
+  }
 }
 
 void FinishControlledJavaScript(GObject* source_object, GAsyncResult* result,
