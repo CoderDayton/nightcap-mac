@@ -137,16 +137,21 @@ struct CommandBuffer::State {
   // so the owners of those drawn to, and of `more`, are held while the
   // caller records or submits: in one order for every thread.
   Held HoldDrawables(const std::vector<const Texture*>& more = {}) const {
+    std::vector<const Texture*> owned;
     std::vector<ImageOwner*> owners;
-    for (const auto& texture : touched) owners.push_back(texture->owner());
-    for (const Texture* texture : more) owners.push_back(texture->owner());
+    for (const auto& texture : touched) {
+      if (texture->owner() == nullptr) continue;
+      owned.push_back(texture.get());
+      owners.push_back(texture->owner());
+    }
+    for (const Texture* texture : more) {
+      if (texture->owner() != nullptr) owners.push_back(texture->owner());
+    }
     std::sort(owners.begin(), owners.end());
     owners.erase(std::unique(owners.begin(), owners.end()), owners.end());
     Held held;
-    for (ImageOwner* owner : owners) {
-      if (owner != nullptr) held.locks.push_back(owner->Hold());
-    }
-    held.live = std::all_of(touched.begin(), touched.end(), [](const auto& texture) { return texture->IsLive(); });
+    for (ImageOwner* owner : owners) held.locks.push_back(owner->Hold());
+    held.live = std::all_of(owned.begin(), owned.end(), [](const Texture* texture) { return texture->IsLive(); });
     return held;
   }
 };

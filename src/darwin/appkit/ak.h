@@ -5,6 +5,8 @@
 
 #include <map>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "../foundation/fnd.h"
@@ -68,7 +70,7 @@ struct Slot {
 // windows, plus a bag of named properties for everything else.
 struct State : Obj {
   ~State() override;
-  std::map<std::string, Slot> slots;
+  std::vector<std::pair<const char*, Slot>> slots;
   Rect frame, bounds;
   Id superview = nullptr;
   Id window = nullptr;
@@ -104,6 +106,8 @@ struct Prop {
   const char* getter = nullptr;
 };
 void define_props(Builder& builder, std::initializer_list<Prop> props);
+const char* intern_key(std::string_view key);
+Slot& slot_in(State& state, const char* interned_key);
 Slot& slot(Id self, const char* key);
 Id object_prop(Id self, const char* key);
 void set_object_prop(Id self, const char* key, Id value);

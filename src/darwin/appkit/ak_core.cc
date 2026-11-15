@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <mutex>
 #include <set>
+#include <string_view>
+#include <unordered_set>
 
 #include "../foundation/fnd_string.h"
 #include "../metal.h"
@@ -21,8 +23,8 @@ namespace {
 constexpr double kTitleBar = 28;
 constexpr std::uint64_t kStyleTitled = 1;
 
-std::map<Sel, std::string>& keys() {
-  static std::map<Sel, std::string> table;
+std::map<Sel, const char*>& keys() {
+  static std::map<Sel, const char*> table;
   return table;
 }
 
@@ -37,8 +39,8 @@ std::vector<Id>& all_windows() {
 Id g_key_window = nullptr;
 Id g_main_window = nullptr;
 
-const std::string& key_of(Sel cmd) { return keys().at(cmd); }
-Slot& slot_of(Id self, Sel cmd) { return S(self).slots[key_of(cmd)]; }
+const char* key_of(Sel cmd) { return keys().at(cmd); }
+Slot& slot_of(Id self, Sel cmd) { return slot_in(S(self), key_of(cmd)); }
 
 signed char get_b(Id self, Sel cmd) { return slot_of(self, cmd).v[0] != 0 ? 1 : 0; }
 void set_b(Id self, Sel cmd, signed char value) { slot_of(self, cmd).v[0] = value != 0 ? 1 : 0; }
@@ -48,10 +50,11 @@ double get_d(Id self, Sel cmd) { return slot_of(self, cmd).v[0]; }
 void set_d(Id self, Sel cmd, double value) { slot_of(self, cmd).v[0] = value; }
 Id get_o(Id self, Sel cmd) { return slot_of(self, cmd).obj; }
 void set_o(Id self, Sel cmd, Id value) {
-  Slot& s = slot_of(self, cmd);
   if (value != nullptr) objc::retain(value);
-  if (s.obj != nullptr) objc::release(s.obj);
+  Slot& s = slot_of(self, cmd);
+  const Id old = s.obj;
   s.obj = value;
+  if (old != nullptr) objc::release(old);
 }
 Rect get_r(Id self, Sel cmd) {
   const Slot& s = slot_of(self, cmd);
@@ -171,9 +174,11 @@ void resize_axis(double& origin, double& size, double old_extent, double delta, 
 
 // AppKit's default for autoresizesSubviews is YES.
 bool resizes_subviews(Id view) {
-  const auto& slots = S(view).slots;
-  const auto it = slots.find("autoresizesSubviews");
-  return it == slots.end() || it->second.v[0] != 0;
+  const char* key = intern_key("autoresizesSubviews");
+  for (const auto& entry : S(view).slots) {
+    if (entry.first == key) return entry.second.v[0] != 0;
+  }
+  return true;
 }
 
 void resize_subviews(Id self, Size old) {
@@ -382,8 +387,8 @@ void define_props(Builder& b, std::initializer_list<Prop> props) {
   for (const Prop& p : props) {
     const std::string setter = setter_name(p.name);
     const char* getter = p.getter != nullptr ? p.getter : p.name;
-    keys()[objc::sel_register(setter.c_str())] = p.name;
-    keys()[objc::sel_register(getter)] = p.name;
+    keys()[objc::sel_register(setter.c_str())] = intern_key(p.name);
+    keys()[objc::sel_register(getter)] = intern_key(p.name);
     switch (p.kind) {
       case 'b': b.method(getter, get_b).method(setter.c_str(), set_b); break;
       case 'i': b.method(getter, get_i).method(setter.c_str(), set_i); break;
@@ -398,13 +403,35 @@ void define_props(Builder& b, std::initializer_list<Prop> props) {
   }
 }
 
-Slot& slot(Id self, const char* key) { return S(self).slots[key]; }
+const char* intern_key(std::string_view key) {
+  struct Hash {
+    using is_transparent = void;
+    std::size_t operator()(std::string_view text) const { return std::hash<std::string_view>{}(text); }
+  };
+  static std::mutex mutex;
+  static std::unordered_set<std::string, Hash, std::equal_to<>> table;
+  const std::lock_guard guard(mutex);
+  auto found = table.find(key);
+  if (found == table.end()) found = table.emplace(key).first;
+  return found->c_str();
+}
+
+Slot& slot_in(State& state, const char* interned_key) {
+  for (auto& entry : state.slots) {
+    if (entry.first == interned_key) return entry.second;
+  }
+  if (state.slots.empty()) state.slots.reserve(8);
+  return state.slots.emplace_back(interned_key, Slot{}).second;
+}
+
+Slot& slot(Id self, const char* key) { return slot_in(S(self), intern_key(key)); }
 Id object_prop(Id self, const char* key) { return slot(self, key).obj; }
 void set_object_prop(Id self, const char* key, Id value) {
-  Slot& s = slot(self, key);
   if (value != nullptr) objc::retain(value);
-  if (s.obj != nullptr) objc::release(s.obj);
+  Slot& s = slot(self, key);
+  const Id old = s.obj;
   s.obj = value;
+  if (old != nullptr) objc::release(old);
 }
 double number_prop(Id self, const char* key) { return slot(self, key).v[0]; }
 void set_number_prop(Id self, const char* key, double value) { slot(self, key).v[0] = value; }
