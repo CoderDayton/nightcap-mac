@@ -102,6 +102,8 @@ struct RenderState {
   bool wireframe = false;
   std::uint32_t stencil_reference = 0;
   VkPipeline bound = VK_NULL_HANDLE;
+  VkPipeline made = VK_NULL_HANDLE;
+  RenderVariant made_variant;
   std::optional<Primitive> topology;
   std::uint32_t dirty = kDirtyEverything;
 };

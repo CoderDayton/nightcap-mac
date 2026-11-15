@@ -9,6 +9,8 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <unordered_map>
 #include <vector>
 
 #include "nightcap/base/result.h"
@@ -32,12 +34,21 @@ using Bindings = std::array<StageBindings, 3>;
 class DescriptorArena {
  public:
   Result<VkDescriptorSet> Allocate(VkDevice device, VkDescriptorSetLayout layout);
+  VkDescriptorSet Find(std::span<const std::uint64_t> contents) const;
+  void Remember(std::span<const std::uint64_t> contents, VkDescriptorSet set);
   void Reset(VkDevice device);
   void Destroy(VkDevice device);
 
  private:
+  struct Written {
+    std::uint32_t at = 0;
+    std::uint32_t size = 0;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+  };
   std::vector<VkDescriptorPool> pools_;
   std::size_t current_ = 0;
+  std::vector<std::uint64_t> contents_;
+  std::unordered_multimap<std::uint64_t, Written> written_;
 };
 
 // The layout a texture is in while shaders use it: one a shader may write

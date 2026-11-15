@@ -155,6 +155,7 @@ void CommandBuffer::SetRenderPipeline(std::shared_ptr<RenderPipeline> pipeline) 
   RenderState& render = state_->render;
   if (render.pipeline == pipeline) return;
   render.pipeline = std::move(pipeline);
+  render.made = VK_NULL_HANDLE;
   // Another pipeline has another layout, which unbinds what the last bound.
   render.dirty |= kAllSets * kDirtySets | kDirtyOffsets | kDirtyVertexBuffers;
 }
@@ -214,7 +215,15 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
   if (state.committed || !state.in_pass) return fail("a draw needs a render pass");
   if (render.pipeline == nullptr) return fail("a draw needs a render pipeline");
   if (primitive > Primitive::kTriangleStrip) return fail("a draw names a primitive Metal does not have");
-  NIGHTCAP_TRY(pipeline, render.pipeline->Get({primitive, render.wireframe, render.depth_clamp}));
+  const RenderVariant variant{primitive, render.wireframe, render.depth_clamp};
+  const RenderVariant& last = render.made_variant;
+  if (render.made == VK_NULL_HANDLE || last.primitive != variant.primitive || last.wireframe != variant.wireframe ||
+      last.depth_clamp != variant.depth_clamp) {
+    NIGHTCAP_TRY(made, render.pipeline->Get(variant));
+    render.made = made;
+    render.made_variant = variant;
+  }
+  const VkPipeline pipeline = render.made;
   if (pass.draws == VK_NULL_HANDLE) {
     NIGHTCAP_TRY(draws, BeginDraws(*state.device, state.submission.recording, pass));
     pass.draws = draws;
@@ -223,9 +232,11 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
   const ShaderLayout& layout = render.pipeline->layout();
 
   const StageBindings& vertex = state.bindings[static_cast<std::size_t>(air::Stage::kVertex)];
-  for (std::uint32_t slot = 0; slot < kBufferSlots; ++slot) {
-    if ((render.pipeline->vertex_buffers() & (1U << slot)) != 0 && vertex.buffers[slot].buffer == nullptr) {
-      return fail("the pipeline's vertices are in buffer " + std::to_string(slot) + ", which has nothing bound");
+  if ((render.dirty & kDirtyVertexBuffers) != 0) {
+    for (std::uint32_t slot = 0; slot < kBufferSlots; ++slot) {
+      if ((render.pipeline->vertex_buffers() & (1U << slot)) != 0 && vertex.buffers[slot].buffer == nullptr) {
+        return fail("the pipeline's vertices are in buffer " + std::to_string(slot) + ", which has nothing bound");
+      }
     }
   }
   const ShaderResources resources{state.device->vulkan().device(), commands, VK_PIPELINE_BIND_POINT_GRAPHICS,

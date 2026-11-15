@@ -447,20 +447,46 @@ TEST_F(MetalDrawTest, ManyDrawsOutgrowOneDescriptorPool) {
   auto target = Target(kRGBA8Unorm, kSize);
   auto pipeline = Pipeline(Describe(kTintFragmentShader));
   ASSERT_TRUE(target && pipeline);
-  const std::shared_ptr<Buffer> tints[2] = {Holding<float>({1, 0, 0, 1}), Holding<float>({0, 1, 0, 1})};
   auto buffer = NewBuffer();
   ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
   buffer->SetRenderPipeline(pipeline);
   buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
   buffer->SetBuffer(Stage::kVertex, 1, Holding<float>({0, 0, 0, 0}), 0);
-  // Each draw binds another buffer, so each needs a descriptor set.
   for (std::size_t i = 0; i < 1000; ++i) {
-    buffer->SetBuffer(Stage::kFragment, 0, tints[i % 2], 0);
+    buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({i % 2 == 0 ? 1.0F : 0.0F, i % 2 == 0 ? 0.0F : 1.0F, 0, 1}), 0);
     ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0)) << i;
   }
   buffer->EndRenderPass();
   Run(*buffer);
   EXPECT_EQ(Read(target)[At(3, 3)], (Pixel{0, 255, 0, 255}));
+}
+
+TEST_F(MetalDrawTest, BindingResourcesAgainDrawsWithThem) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  ASSERT_TRUE(target && pipeline);
+  const auto red = Holding<float>({1, 0, 0, 1});
+  const auto green = Holding<float>({0, 1, 0, 1});
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  buffer->SetRenderPipeline(pipeline);
+  buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+  buffer->SetBuffer(Stage::kVertex, 1, Holding<float>({0, 0, 0, 0}), 0);
+  buffer->SetBuffer(Stage::kFragment, 0, red, 0);
+  ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->SetScissor(kSize / 2, 0, kSize / 2, kSize);
+  buffer->SetBuffer(Stage::kFragment, 0, green, 0);
+  ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->SetScissor(kSize / 2, 0, kSize / 2, kSize / 2);
+  buffer->SetBuffer(Stage::kFragment, 0, red, 0);
+  ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->EndRenderPass();
+  Run(*buffer);
+
+  const std::vector<Pixel> pixels = Read(target);
+  EXPECT_EQ(pixels[At(2, 2)], (Pixel{255, 0, 0, 255}));
+  EXPECT_EQ(pixels[At(kSize - 2, kSize - 2)], (Pixel{0, 255, 0, 255}));
+  EXPECT_EQ(pixels[At(kSize - 2, 2)], (Pixel{255, 0, 0, 255}));
 }
 
 TEST_F(MetalDrawTest, MipmapsAreFilteredDownFromTheTopLevel) {
