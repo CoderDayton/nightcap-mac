@@ -3,6 +3,7 @@
 
 #include "bindings.h"
 
+#include <algorithm>
 #include <string>
 
 namespace nightcap::metal {
@@ -69,12 +70,17 @@ VkImageLayout ShaderImageLayout(const Texture& texture) {
 
 Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
   const ShaderLayout& layout = *resources.layout;
+  thread_local std::vector<VkDescriptorBufferInfo> buffers;
+  thread_local std::vector<VkDescriptorImageInfo> images;
+  thread_local std::vector<VkWriteDescriptorSet> writes;
+  // Sized first: the writes point into these.
+  if (buffers.size() < layout.slots.size()) {
+    buffers.resize(layout.slots.size());
+    images.resize(layout.slots.size());
+  }
   for (std::uint32_t set = 0; set < layout.sets.size(); ++set) {
     if ((kinds & (1U << set)) == 0) continue;
-    // Sized first: the writes point into these.
-    std::vector<VkDescriptorBufferInfo> buffers(layout.slots.size());
-    std::vector<VkDescriptorImageInfo> images(layout.slots.size());
-    std::vector<VkWriteDescriptorSet> writes;
+    writes.clear();
     for (std::size_t i = 0; i < layout.slots.size(); ++i) {
       const ShaderLayout::Slot& slot = layout.slots[i];
       if (air::DescriptorSet(slot.kind) != set) continue;
@@ -98,7 +104,8 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
         write.descriptorType = slot.storage ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         images[i] = {VK_NULL_HANDLE, texture->view(), ShaderImageLayout(*texture)};
         write.pImageInfo = &images[i];
-        resources.textures->push_back(texture);
+        std::vector<std::shared_ptr<Texture>>& reads = *resources.textures;
+        if (std::find(reads.begin(), reads.end(), texture) == reads.end()) reads.push_back(texture);
       } else {
         const std::shared_ptr<Sampler>& sampler = bound.samplers[slot.index];
         if (sampler == nullptr) return std::unexpected(Unbound("sampler", slot));
