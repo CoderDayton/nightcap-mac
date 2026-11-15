@@ -1,4 +1,9 @@
+<div align="center">
+  <img src="packaging/io.github.CoderDayton.nightcap-next.svg" alt="Nightcap" width="128">
+
 # Nightcap 1.0 (nightcap-next)
+
+</div>
 
 Runs Roblox's macOS client on Linux through Nightcap's own Darwin
 compatibility layer. macOS and Linux share the x86-64 System V calling
