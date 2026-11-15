@@ -10,9 +10,9 @@ compatibility layer. macOS and Linux share the x86-64 System V calling
 convention, so the client's code runs natively; the layer loads its Mach-O
 images and supplies the system libraries and frameworks it imports.
 
-Early development. `nightcap` downloads Roblox's Mac client, loads it and
-runs it as far as the sign-in screen, drawn through Metal on Vulkan (OpenGL
-with `NIGHTCAP_METAL=0`). Signed-in play is untested.
+Early development. `nightcap` downloads Roblox's Mac client, loads it, signs
+in and joins games, drawn through Metal on Vulkan (OpenGL with
+`NIGHTCAP_METAL=0`).
 
 ## Status
 
@@ -29,7 +29,7 @@ with `NIGHTCAP_METAL=0`). Signed-in play is untested.
 | CoreGraphics, IOKit, SystemConfiguration | Done for what the client calls: one 1920x1080 display and inert input events; no HID devices; a registry holding the platform expert (per-launch UUID and serial) and the display's video memory; battery power sources from sysfs; reachability from the default route |
 | Carbon, CoreServices | Done: keyboard queries; uniform types, `UCKeyTranslate` and FSEvents over inotify; see `docs/DARWIN_APPKIT.md` |
 | AppKit | Done on SDL3: windows, views, events, nib loading, `NSOpenGLContext`; controls store state and draw nothing; see `docs/DARWIN_APPKIT.md` |
-| `nightcap` | Loads RobloxPlayer with no unbound imports, runs its launch code and draws the Luau app's sign-in screen; brings the saved settings, FPS/ping/location overlay, Discord presence and texture overrides to the client |
+| `nightcap` | Loads RobloxPlayer with no unbound imports, signs in and joins games; brings the saved settings, FPS/ping/location overlay, Discord presence and texture overrides to the client |
 | Updater | Done: `nightcap-updater` downloads the Mac client zip, checks it and keeps the builds under `~/.local/share/nightcap/payloads/`; a build not in `config/roblox_compatibility.json` must pass two test launches first |
 | Settings | Done (`nightcap --settings`), with the FFlag editor; what each row drives is in `docs/CARRYOVER_PORT.md` |
 | Metal | Default renderer, on Vulkan 1.3 with VMA; the client's AIR shaders translate to SPIR-V through the system LLVM; see `docs/DARWIN_METAL.md` |
@@ -135,10 +135,18 @@ browser opens in `nightcap_webview_helper`, a WebKitGTK window
 `NIGHTCAP_CAMERA=1` is set. Mach-O children such as
 RobloxCrashHandler run through `nightcap` again. After loading,
 `tools/run/client_patches.cc` applies guarded binary patches: each one finds
-its code by byte pattern and is skipped when the pattern is missing. One replaces Crashpad's crash-reporter setup with an inert handle,
-since Mach IPC does not cross processes. The other tells the client it has no
-updater, so it skips its version check and never starts RobloxPlayerInstaller
-to replace its own bundle; Nightcap's updater owns client versions.
+its code by byte pattern and is skipped when the pattern is missing:
+
+- Crashpad's crash-reporter setup becomes an inert handle, since Mach IPC
+  does not cross processes.
+- The client is told it has no updater, so it skips its version check and
+  never starts RobloxPlayerInstaller to replace its own bundle; Nightcap's
+  updater owns client versions.
+- The client's own Mac title strip stays off, so the desktop's title bar is
+  the only one.
+- A hook on the QUIC connection's round-trip time feeds the overlay's ping.
+- With a custom sky set in Settings, a hook on the client's sky loads makes
+  every sky, a game's own included, draw it.
 
 ## Packages
 
