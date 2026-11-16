@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cwctype>
 #include <mutex>
+#include <unordered_map>
 
 #include "fnd_string.h"
 
@@ -89,6 +90,50 @@ std::string to8(std::u16string_view text) {
   return out;
 }
 
+namespace {
+
+constexpr std::string_view kPackedAlphabet = "eilotrm.apdnsIc ufkMShjTRxgC4013bDNvwyUL2O856P-B79AFKEWV_zGJ/HYX";
+
+unsigned packed_bits(std::size_t length) { return length <= 7 ? 8 : length <= 9 ? 6 : 5; }
+
+}
+
+std::optional<Id> tagged_string(std::u16string_view text) {
+  const std::size_t length = text.size();
+  if (length == 0 || length > 11) return std::nullopt;
+  const unsigned bits = packed_bits(length);
+  std::uint64_t payload = length;
+  for (std::size_t i = 0; i < length; ++i) {
+    const char16_t c = text[i];
+    if (c == 0 || c >= 0x80) return std::nullopt;
+    std::uint64_t code = c;
+    if (bits < 8) {
+      const std::size_t at = kPackedAlphabet.find(static_cast<char>(c));
+      if (at == std::string_view::npos || at >= (std::size_t{1} << bits)) return std::nullopt;
+      code = at;
+    }
+    payload |= code << (4 + bits * i);
+  }
+  return objc::tagged_make(kTaggedStringTag, payload);
+}
+
+bool is_tagged_string(Id object) {
+  return objc::is_tagged(object) && objc::tagged_index(object) == kTaggedStringTag;
+}
+
+std::u16string tagged_text(Id string) {
+  const std::uint64_t payload = objc::tagged_payload(string);
+  const std::size_t length = payload & 0xf;
+  const unsigned bits = packed_bits(length);
+  const std::uint64_t mask = (std::uint64_t{1} << bits) - 1;
+  std::u16string out(length, u'\0');
+  for (std::size_t i = 0; i < length; ++i) {
+    const std::uint64_t code = (payload >> (4 + bits * i)) & mask;
+    out[i] = bits == 8 ? static_cast<char16_t>(code) : static_cast<char16_t>(kPackedAlphabet[code]);
+  }
+  return out;
+}
+
 bool is_string(Id object) { return object != nullptr && is_kind(object, g_classes.string); }
 
 StringState* text_state(Id string) {
@@ -102,6 +147,7 @@ StringState* text_state(Id string) {
 
 std::u16string utf16_of(Id string) {
   if (string == nullptr) return {};
+  if (is_tagged_string(string)) return tagged_text(string);
   if (const StringState* s = text_state(string)) return s->text;
   if (objc::class_of(string) == g_classes.constant_string) {
     const auto* literal = reinterpret_cast<const ConstantLayout*>(string);
@@ -119,6 +165,7 @@ std::u16string utf16_of(Id string) {
 std::string utf8_of(Id string) { return to8(utf16_of(string)); }
 
 Id new_string(std::u16string text) {
+  if (const auto tagged = tagged_string(text)) return *tagged;
   Id self = make_instance(g_classes.heap_string);
   state_slot(self) = new StringState{std::move(text), {}, false};
   return self;
@@ -135,6 +182,14 @@ Id constant_string(const char* ascii) {
 
 const char* utf8_pointer(Id string) {
   if (string == nullptr) return nullptr;
+  if (is_tagged_string(string)) {
+    static std::mutex lock;
+    static std::unordered_map<std::uintptr_t, std::string> interned;
+    const auto key = reinterpret_cast<std::uintptr_t>(string);
+    const std::lock_guard guard(lock);
+    if (const auto it = interned.find(key); it != interned.end()) return it->second.c_str();
+    if (interned.size() < kInternedTaggedLimit) return interned.emplace(key, to8(tagged_text(string))).first->second.c_str();
+  }
   if (objc::class_of(string) == g_classes.constant_string) {
     const auto* literal = reinterpret_cast<const ConstantLayout*>(string);
     if ((literal->flags & 0x10) == 0) return literal->data;

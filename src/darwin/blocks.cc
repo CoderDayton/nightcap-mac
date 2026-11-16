@@ -191,7 +191,7 @@ void block_release(const void* raw) {
 }
 
 bool is_block_object(const void* object) {
-  if (object == nullptr) return false;
+  if (object == nullptr || (reinterpret_cast<std::uintptr_t>(object) & 1) != 0) return false;
   void* const isa = *static_cast<void* const*>(object);
   return isa == g_stack_block_class || isa == g_global_block_class || isa == g_malloc_block_class;
 }

@@ -4,6 +4,8 @@
 #pragma once
 
 #include <cstdarg>
+#include <optional>
+#include <string_view>
 
 #include "fnd.h"
 
@@ -24,6 +26,12 @@ struct ConstantLayout {
   std::int64_t length;
 };
 
+constexpr std::size_t kTaggedStringTag = 2;
+constexpr std::size_t kInternedTaggedLimit = std::size_t{1} << 16;
+
+std::optional<Id> tagged_string(std::u16string_view text);
+bool is_tagged_string(Id object);
+std::u16string tagged_text(Id string);
 std::u16string to16(std::string_view text);
 std::string to8(std::u16string_view text);
 bool is_string(Id object);

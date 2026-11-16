@@ -48,6 +48,10 @@ class DarwinFoundation : public ::testing::Test {
   loader::Linker* linker_ = nullptr;
 };
 
+TEST_F(DarwinFoundation, ShortAsciiStringsAreTaggedPointers) {
+  EXPECT_EQ(call("_probe_short_strings_are_tagged"), 0xfff);
+}
+
 TEST_F(DarwinFoundation, CfCreateFunctionsAutoreleaseNothing) {
   EXPECT_EQ(call("_probe_cf_create_autoreleases_nothing"), 0);
 }

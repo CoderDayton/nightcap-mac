@@ -98,6 +98,12 @@ Id adopt(Id self, std::u16string text) {
     s->utf8_valid = false;
     return self;
   }
+  if (objc::class_of(self) == g_classes.heap_string) {
+    if (const auto tagged = tagged_string(text)) {
+      objc::release(self);
+      return *tagged;
+    }
+  }
   state_slot(self) = new StringState{std::move(text), {}, false};
   return self;
 }
@@ -109,7 +115,12 @@ Id alloc_string(Class cls, Sel, void*) {
 }
 Id alloc_string0(Class cls, Sel) { return alloc_string(cls, nullptr, nullptr); }
 
-[[gnu::always_inline]] inline Id factory(Class cls, std::u16string text) { return keep(adopt(alloc_string(cls, nullptr, nullptr), std::move(text))); }
+[[gnu::always_inline]] inline Id factory(Class cls, std::u16string text) {
+  if (cls == g_classes.string || cls == g_classes.heap_string) {
+    if (const auto tagged = tagged_string(text)) return *tagged;
+  }
+  return keep(adopt(alloc_string(cls, nullptr, nullptr), std::move(text)));
+}
 
 void string_dealloc(Id self, Sel) {
   delete text_state(self);
@@ -671,6 +682,7 @@ void define_strings() {
                                   .method("dealloc", constant_copy)
                                   .finish();
   objc::info_of(g_classes.constant_string)->constants = true;
+  objc::tagged_register(kTaggedStringTag, Builder("NSTaggedPointerString", g_classes.string).finish());
 }
 
 }  // namespace nightcap::darwin::fnd

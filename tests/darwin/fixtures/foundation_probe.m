@@ -691,4 +691,32 @@ int probe_cf_create_autoreleases_nothing(void) {
   return (int)leftover;
 }
 
+static int is_tagged_object(id object) { return (int)((unsigned long)(__bridge void*)object & 1); }
+
+int probe_short_strings_are_tagged(void) {
+  NSString* small = [NSString stringWithUTF8String:"hello"];
+  NSString* packed = [NSString stringWithUTF8String:"intercepts"];
+  NSString* odd = [NSString stringWithUTF8String:"ZZZZZZZZZZ"];
+  NSString* wide = [NSString stringWithUTF8String:"h\xc3\xa9llo"];
+  NSString* longer = [NSString stringWithUTF8String:"a string over eleven"];
+  NSMutableString* grows = [NSMutableString stringWithString:@"abc"];
+  [grows appendString:@"def"];
+  int bits = 0;
+  bits |= is_tagged_object(small) << 0;
+  bits |= is_tagged_object(packed) << 1;
+  bits |= !is_tagged_object(odd) << 2;
+  bits |= !is_tagged_object(wide) << 3;
+  bits |= !is_tagged_object(longer) << 4;
+  bits |= (!is_tagged_object(grows) && [grows isEqualToString:@"abcdef"]) << 5;
+  bits |= ([small length] == 5 && [small characterAtIndex:4] == 'o') << 6;
+  bits |= ([small isEqual:@"hello"] && [@"hello" isEqual:small] && [small hash] == [@"hello" hash]) << 7;
+  bits |= ([packed isEqualToString:@"intercepts"] && [packed length] == 10) << 8;
+  const char* text = [small UTF8String];
+  bits |= (text == [small UTF8String] && memcmp(text, "hello", 6) == 0) << 9;
+  NSDictionary* table = @{@"hello" : @1};
+  bits |= ([table objectForKey:small] != nil) << 10;
+  bits |= ([[small stringByAppendingString:@" world"] isEqualToString:@"hello world"]) << 11;
+  return bits;
+}
+
 int main(void) { return 0; }
