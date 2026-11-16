@@ -3,7 +3,10 @@
 
 #include "nightcap/metal/command.h"
 
+#include <cstdlib>
 #include <deque>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -63,7 +66,51 @@ struct CommandQueue::Shared {
   std::deque<Submission> pending;
   std::vector<Recording> idle;
   std::thread worker;
+  std::mutex joining;
   bool stopping = false;
+
+  void Stop() {
+    {
+      const std::lock_guard guard(lock);
+      stopping = true;
+    }
+    wake.notify_all();
+    const std::lock_guard guard(joining);
+    if (!worker.joinable()) return;
+    if (worker.get_id() == std::this_thread::get_id()) {
+      worker.detach();
+    } else {
+      worker.join();
+    }
+  }
+
+  static std::mutex& LiveLock() {
+    static auto* const live_lock = new std::mutex;
+    return *live_lock;
+  }
+  static std::vector<std::weak_ptr<Shared>>& Live() {
+    static auto* const live = new std::vector<std::weak_ptr<Shared>>;
+    return *live;
+  }
+
+  static void Register(const std::shared_ptr<Shared>& shared) {
+    static std::once_flag hooked;
+    std::call_once(hooked, [] { std::atexit(&Shared::StopAll); });
+    const std::lock_guard guard(LiveLock());
+    std::erase_if(Live(), [](const std::weak_ptr<Shared>& queue) { return queue.expired(); });
+    Live().push_back(shared);
+  }
+
+  static void StopAll() {
+    std::vector<std::shared_ptr<Shared>> queues;
+    {
+      const std::lock_guard guard(LiveLock());
+      for (const std::weak_ptr<Shared>& queue : Live()) {
+        if (std::shared_ptr<Shared> held = queue.lock()) queues.push_back(std::move(held));
+      }
+    }
+    for (const std::shared_ptr<Shared>& queue : queues) queue->Stop();
+  }
 
   ~Shared() {
     const VkDevice vk = device->vulkan().device();
@@ -133,11 +180,11 @@ struct CommandQueue::Shared {
                VK_SUCCESS;
       }
       submission.keep.clear();
+      Recycle(std::move(submission.recording));
       submission.completion->Set(done ? CommandStatus::kCompleted : CommandStatus::kError);
       for (const std::function<void()>& handler : submission.handlers) handler();
       submission.handlers.clear();
       submission.completion->Finish();
-      Recycle(std::move(submission.recording));
     }
   }
 };
@@ -483,21 +530,11 @@ Result<std::shared_ptr<CommandQueue>> CommandQueue::Create(std::shared_ptr<Devic
   // The thread keeps the state alive, so it can outlive this object when
   // the last reference goes from inside a completion handler.
   out->shared_->worker = std::thread([shared = out->shared_] { shared->Run(); });
+  Shared::Register(out->shared_);
   return out;
 }
 
-CommandQueue::~CommandQueue() {
-  {
-    const std::lock_guard guard(shared_->lock);
-    shared_->stopping = true;
-  }
-  shared_->wake.notify_all();
-  if (shared_->worker.get_id() == std::this_thread::get_id()) {
-    shared_->worker.detach();
-  } else {
-    shared_->worker.join();
-  }
-}
+CommandQueue::~CommandQueue() { shared_->Stop(); }
 
 Result<std::unique_ptr<CommandBuffer>> CommandQueue::MakeCommandBuffer() {
   NIGHTCAP_TRY(recording, shared_->Take());
