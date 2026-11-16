@@ -619,6 +619,17 @@ void darwin_malloc_fork_child() {
 
 void free_client_block(void* pointer) { darwin_free(pointer); }
 
+bool client_heap(std::size_t* commit, std::size_t* peak_commit) {
+  bool known = false;
+  const auto info = find_loaded_symbol("_mi_process_info", &known);
+  if (!info) return false;
+  std::size_t ignored = 0;
+  reinterpret_cast<void (*)(std::size_t*, std::size_t*, std::size_t*, std::size_t*, std::size_t*, std::size_t*,
+                            std::size_t*, std::size_t*)>(*info)(&ignored, &ignored, &ignored, &ignored, &ignored,
+                                                                commit, peak_commit, &ignored);
+  return true;
+}
+
 void register_malloc_zone(loader::HostLibrary& library) {
   define(library, "_malloc_create_zone", &darwin_malloc_create_zone);
   define(library, "_malloc_default_zone", &darwin_malloc_default_zone);

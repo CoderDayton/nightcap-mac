@@ -72,7 +72,7 @@ struct HandleState {
 
 HandleState& handle_of(Id self) { return *state<HandleState>(self); }
 
-Id handle_make(int fd, bool owned) {
+[[gnu::always_inline]] inline Id handle_make(int fd, bool owned) {
   Id self = make_instance(g_handle);
   state_slot(self) = new HandleState{fd, owned};
   return keep(self);

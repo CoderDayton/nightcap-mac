@@ -672,4 +672,23 @@ int probe_notification(void) {
   return bits;
 }
 
+extern CFTypeRef CFUUIDCreate(const void*);
+extern CFTypeRef CFUUIDCreateString(const void*, CFTypeRef);
+extern void objc_autoreleasePoolPop(void*);
+
+int probe_cf_create_autoreleases_nothing(void) {
+  void* before = objc_autoreleasePoolPush();
+  for (int i = 0; i < 10; ++i) {
+    CFTypeRef uuid = CFUUIDCreate(kCFAllocatorDefault);
+    CFTypeRef text = CFUUIDCreateString(kCFAllocatorDefault, uuid);
+    CFRelease(text);
+    CFRelease(uuid);
+  }
+  void* after = objc_autoreleasePoolPush();
+  long leftover = (long)((char*)after - (char*)before);
+  objc_autoreleasePoolPop(after);
+  objc_autoreleasePoolPop(before);
+  return (int)leftover;
+}
+
 int main(void) { return 0; }

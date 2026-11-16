@@ -124,8 +124,6 @@ Id new_string(std::u16string text) {
   return self;
 }
 Id new_string_utf8(std::string_view text) { return new_string(to16(text)); }
-Id string_utf8(std::string_view text) { return keep(new_string_utf8(text)); }
-Id string_from(std::u16string text) { return keep(new_string(std::move(text))); }
 Id constant_string(const char* ascii) {
   static std::mutex lock;
   static std::map<std::string, Id> cache;

@@ -85,7 +85,7 @@ struct FeatureValue {
   Id value = nullptr;
 };
 
-Id feature_new(std::int64_t type, Id value) {
+[[gnu::always_inline]] inline Id feature_new(std::int64_t type, Id value) {
   Id object = make_instance(g_feature_value);
   state_slot(object) = new FeatureValue{type, value != nullptr ? objc::retain(value) : nullptr};
   return keep(object);

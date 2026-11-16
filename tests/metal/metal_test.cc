@@ -3,6 +3,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <deque>
+#include <thread>
+
 #include "device_fixture.h"
 #include "nightcap/metal/capabilities.h"
 #include "nightcap/metal/pixel_format.h"
@@ -121,6 +127,50 @@ TEST_F(MetalDeviceTest, SharedBufferIsMappedAndCounted) {
     EXPECT_GE(device_->allocated_bytes(), 1000U);
   }
   EXPECT_EQ(device_->allocated_bytes(), 0U);
+}
+
+TEST_F(MetalDeviceTest, FreedLargeSharedBufferComesBackZeroed) {
+  constexpr std::uint64_t kLength = std::uint64_t{4} << 20;
+  void* first = nullptr;
+  {
+    auto buffer = Buffer::Create(device_, kLength, StorageMode::kShared);
+    ASSERT_TRUE(buffer) << buffer.error().message;
+    first = (*buffer)->contents();
+    std::memset(first, 0xAB, kLength);
+  }
+  EXPECT_EQ(device_->allocated_bytes(), 0U);
+  bool recycled = false;
+  for (int attempt = 0; attempt < 200 && !recycled; ++attempt) {
+    auto again = Buffer::Create(device_, kLength, StorageMode::kShared);
+    ASSERT_TRUE(again) << again.error().message;
+    if ((*again)->contents() != first) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      continue;
+    }
+    recycled = true;
+    const auto* bytes = static_cast<const std::uint8_t*>((*again)->contents());
+    EXPECT_TRUE(std::all_of(bytes, bytes + kLength, [](std::uint8_t b) { return b == 0; }));
+    EXPECT_EQ((*again)->length(), kLength);
+  }
+  EXPECT_TRUE(recycled);
+}
+
+TEST_F(MetalDeviceTest, RecyclerKeepsUpWithAStreamOfStagingBuffers) {
+  constexpr std::uint64_t kLength = std::uint64_t{12630} << 10;
+  constexpr int kCreates = 300;
+  constexpr int kInFlight = 15;
+  std::deque<std::unique_ptr<Buffer>> live;
+  int fast = 0;
+  for (int i = 0; i < kCreates; ++i) {
+    const auto started = std::chrono::steady_clock::now();
+    auto buffer = Buffer::Create(device_, kLength, StorageMode::kShared);
+    ASSERT_TRUE(buffer) << buffer.error().message;
+    if (std::chrono::steady_clock::now() - started < std::chrono::microseconds(300)) ++fast;
+    live.push_back(std::move(*buffer));
+    if (live.size() > kInFlight) live.pop_front();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_GE(fast, kCreates * 8 / 10) << "only " << fast << " of " << kCreates << " creates were recycled";
 }
 
 TEST_F(MetalDeviceTest, PrivateBufferHasNoContents) {

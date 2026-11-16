@@ -48,6 +48,10 @@ class DarwinFoundation : public ::testing::Test {
   loader::Linker* linker_ = nullptr;
 };
 
+TEST_F(DarwinFoundation, CfCreateFunctionsAutoreleaseNothing) {
+  EXPECT_EQ(call("_probe_cf_create_autoreleases_nothing"), 0);
+}
+
 TEST_F(DarwinFoundation, FormatsStringsLikeNSString) { EXPECT_EQ(call("_probe_string_format"), 1); }
 
 TEST_F(DarwinFoundation, LiteralsAreUtf16Strings) { EXPECT_EQ(call("_probe_literal_length"), 50 + 7); }

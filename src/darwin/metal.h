@@ -31,6 +31,7 @@ namespace nightcap::darwin::mtl {
 // The one MTLDevice, or nil when Metal is off or no Vulkan device works.
 // Not retained for the caller.
 fnd::Id shared_device();
+fnd::Id made_shared_device();
 
 void add_layer_methods(fnd::Builder& metal_layer);
 // Before a backend window is destroyed: its Metal layers let go of it.

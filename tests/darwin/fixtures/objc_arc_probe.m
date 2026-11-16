@@ -140,7 +140,8 @@ __attribute__((noinline)) static Value* make_value(void) { return [Value new]; }
 int probe_return_values(void) {
   int before = g_alive;
   void* pool = objc_autoreleasePoolPush();
-  (void)make_value();
+  void* raw = ((void* (*)(void))make_value)();
+  (void)raw;
   int inside = g_alive - before;
   objc_autoreleasePoolPop(pool);
   return inside * 10 + (g_alive - before);
@@ -170,6 +171,44 @@ int probe_scope_releases(void) {
     (void)a;
     (void)b;
   }
+  return g_alive - before;
+}
+
+@interface Maker : NSObject
+- (Value*)make;
+@end
+
+@implementation Maker
+- (Value*)make {
+  return [Value new];
+}
+@end
+
+int probe_returned_values_skip_the_pool(void) {
+  Maker* maker = [Maker new];
+  int before = g_alive;
+  for (int i = 0; i < 1000; ++i) {
+    Value* v = [maker make];
+    (void)v;
+  }
+  for (int i = 0; i < 1000; ++i) [maker make];
+  return g_alive - before;
+}
+
+extern int pthread_create(void*, const void*, void* (*)(void*), void*);
+extern int pthread_join(void*, void**);
+
+static void* leave_values_outside_a_pool(void* unused) {
+  (void)unused;
+  for (int i = 0; i < 100; ++i) (void)((void* (*)(void))make_value)();
+  return 0;
+}
+
+int probe_thread_exit_drains_its_pool(void) {
+  int before = g_alive;
+  void* thread = 0;
+  if (pthread_create(&thread, 0, leave_values_outside_a_pool, 0) != 0) return -1;
+  pthread_join(thread, 0);
   return g_alive - before;
 }
 

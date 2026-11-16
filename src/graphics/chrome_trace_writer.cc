@@ -3,7 +3,10 @@
 
 #include "nightcap/graphics/chrome_trace_writer.h"
 
+#include <pthread.h>
 #include <sys/types.h>
+
+#include <atomic>
 #include <time.h>
 #include <unistd.h>
 
@@ -75,10 +78,25 @@ void AppendString(std::string* out, const char* value) {
   out->push_back('"');
 }
 
+std::atomic<bool> g_name_threads{false};
+
 void AppendHeader(std::string* out, const char* name, const char* category,
                   char phase, std::uint64_t timestamp_ns) {
   static const std::int64_t pid = getpid();
   thread_local const std::int64_t tid = gettid();
+  thread_local bool named = false;
+  if (!named && g_name_threads.load(std::memory_order_relaxed)) {
+    named = true;
+    char thread_name[32] = "";
+    pthread_getname_np(pthread_self(), thread_name, sizeof(thread_name));
+    out->append("{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":");
+    AppendInteger(out, pid);
+    out->append(",\"tid\":");
+    AppendInteger(out, tid);
+    out->append(",\"args\":{\"name\":");
+    AppendString(out, thread_name);
+    out->append("}},\n");
+  }
   out->append("{\"name\":");
   AppendString(out, name);
   if (category != nullptr) {
@@ -322,6 +340,7 @@ ChromeTraceWriter* ActiveProfileTrace() {
       return nullptr;
     }
     std::string error;
+    g_name_threads.store(true);
     std::unique_ptr<ChromeTraceWriter> writer =
         ChromeTraceWriter::Open(path, &error);
     if (writer == nullptr) {

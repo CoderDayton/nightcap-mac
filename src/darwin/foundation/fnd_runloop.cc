@@ -226,6 +226,7 @@ int runloop_run(Id loop, double seconds, bool return_after_source) {
   const double deadline = now_seconds() + seconds;
   l.stop = false;
   for (;;) {
+    void* pool = objc::pool_push();
     bool handled = false;
     std::vector<Id> timers, sources;
     {
@@ -250,6 +251,7 @@ int runloop_run(Id loop, double seconds, bool return_after_source) {
       }
     }
     if (l.is_main && drain_main_queue(std::chrono::milliseconds(0))) handled = true;
+    objc::pool_pop(pool);
     if (handled && return_after_source) return 4;
     if (l.stop) return 2;
     if (now_seconds() >= deadline) return 3;

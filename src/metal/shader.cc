@@ -3,6 +3,8 @@
 
 #include "nightcap/metal/shader.h"
 
+#include "nightcap/graphics/chrome_trace_writer.h"
+
 #include <chrono>
 #include <cstdio>
 #include <utility>
@@ -18,6 +20,7 @@ Function::~Function() {
 Result<const Function::Compiled*> Function::Compile() {
   const std::lock_guard guard(lock_);
   if (!compiled_) {
+    const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "translate shader", "pipeline");
     const auto started = std::chrono::steady_clock::now();
     compiled_ = [&]() -> Result<Compiled> {
       NIGHTCAP_TRY(shader, air::Translate(source_.bitcode, source_.name));
@@ -43,6 +46,7 @@ Result<const Function::Compiled*> Function::Compile() {
 }
 
 Result<std::shared_ptr<Library>> Library::Create(std::shared_ptr<Device> device, std::span<const std::byte> data) {
+  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "read metallib", "pipeline");
   // The functions' bitcode points into this copy.
   const auto kept = std::make_shared<const std::vector<std::byte>>(data.begin(), data.end());
   NIGHTCAP_TRY(sources, air::ReadMetallib(*kept));

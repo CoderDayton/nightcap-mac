@@ -3,12 +3,20 @@
 
 #include "nightcap/metal/resources.h"
 
+#include "buffer_recycler.h"
+#include "nightcap/graphics/chrome_trace_writer.h"
+
 #include <vk_mem_alloc.h>
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace nightcap::metal {
 namespace {
@@ -47,18 +55,51 @@ bool ValidDescriptor(const TextureDescriptor& d) {
   return !IsCube(d.type) || d.width == d.height;
 }
 
+std::atomic<std::int64_t> g_live_buffers{0};
+std::atomic<std::int64_t> g_live_textures{0};
+
+std::mutex g_recyclers_lock;
+std::vector<BufferRecycler*>& LiveRecyclers() {
+  static auto* live = new std::vector<BufferRecycler*>;
+  return *live;
+}
+
 }  // namespace
+
+std::int64_t LiveBuffers() { return g_live_buffers.load(std::memory_order_relaxed); }
+std::int64_t LiveTextures() { return g_live_textures.load(std::memory_order_relaxed); }
 
 Result<std::shared_ptr<Device>> Device::Create() {
   NIGHTCAP_TRY(vulkan, graphics::VulkanDevice::Create());
   std::shared_ptr<Device> out(new Device());
   out->capabilities_ = QueryCapabilities(vulkan->physical_device());
+  out->recycler_ = std::make_unique<BufferRecycler>(vulkan->allocator());
   out->vulkan_ = std::move(vulkan);
+  static std::once_flag registered;
+  std::call_once(registered, [] {
+    std::atexit([] {
+      const std::lock_guard guard(g_recyclers_lock);
+      for (BufferRecycler* recycler : LiveRecyclers()) recycler->Stop();
+    });
+  });
+  const std::lock_guard guard(g_recyclers_lock);
+  LiveRecyclers().push_back(out->recycler_.get());
   return out;
+}
+
+Device::~Device() {
+  {
+    const std::lock_guard guard(g_recyclers_lock);
+    std::erase(LiveRecyclers(), recycler_.get());
+  }
+  recycler_.reset();
 }
 
 Result<std::unique_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, std::uint64_t length,
                                                StorageMode storage) {
+  graphics::TraceScope zone(graphics::ActiveProfileTrace(), "create buffer", "memory");
+  zone.Arg("kib", static_cast<std::int64_t>(length >> 10));
+  zone.Arg("storage", static_cast<std::int64_t>(storage));
   if (length == 0) return fail("a buffer needs a length");
   if (length > device->capabilities().max_buffer_length) {
     return fail("buffer of " + std::to_string(length) + " bytes is over the device's limit");
@@ -70,11 +111,30 @@ Result<std::unique_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
                VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+  if (storage != StorageMode::kPrivate) {
+    if (const auto reused = device->recycler().Take(length, storage)) {
+      std::unique_ptr<Buffer> out(new Buffer());
+      out->buffer_ = reused->buffer;
+      out->allocation_ = reused->allocation;
+      out->length_ = reused->length;
+      out->allocated_ = reused->allocated;
+      out->contents_ = reused->contents;
+      out->storage_ = storage;
+      device->NoteAllocated(out->allocated_);
+      g_live_buffers.fetch_add(1, std::memory_order_relaxed);
+      zone.Arg("recycled", 1);
+      out->device_ = std::move(device);
+      return out;
+    }
+  }
   VmaAllocationCreateInfo allocation{};
   allocation.usage = VMA_MEMORY_USAGE_AUTO;
   if (storage != StorageMode::kPrivate) {
     // The client reads these back as well as writing them.
     allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    if (length >= BufferRecycler::kSmallest) {
+      allocation.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+    }
   }
   std::unique_ptr<Buffer> out(new Buffer());
   VmaAllocationInfo allocated{};
@@ -90,18 +150,28 @@ Result<std::unique_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
   if (out->contents_ != nullptr) std::fill_n(static_cast<std::byte*>(out->contents_), length, std::byte{0});
   out->storage_ = storage;
   device->NoteAllocated(out->allocated_);
+  g_live_buffers.fetch_add(1, std::memory_order_relaxed);
+  if (out->allocated_ >= (std::size_t{256} << 20)) {
+    std::fprintf(stderr, "[metal] large buffer: %zu MiB, storage %d\n", static_cast<std::size_t>(out->allocated_ >> 20),
+                 static_cast<int>(storage));
+  }
   out->device_ = std::move(device);
   return out;
 }
 
 Buffer::~Buffer() {
   if (device_ == nullptr) return;
-  vmaDestroyBuffer(device_->vulkan().allocator(), buffer_, allocation_);
+  const BufferRecycler::Held held{buffer_, allocation_, contents_, length_, allocated_, storage_, {}};
+  if (!device_->recycler().Give(held)) vmaDestroyBuffer(device_->vulkan().allocator(), buffer_, allocation_);
   device_->NoteFreed(allocated_);
+  g_live_buffers.fetch_sub(1, std::memory_order_relaxed);
 }
 
 Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device,
                                                  const TextureDescriptor& descriptor) {
+  graphics::TraceScope zone(graphics::ActiveProfileTrace(), "create texture", "memory");
+  zone.Arg("width", static_cast<std::int64_t>(descriptor.width));
+  zone.Arg("height", static_cast<std::int64_t>(descriptor.height));
   if (!ValidDescriptor(descriptor)) return fail("the texture descriptor is not valid");
   const std::optional<PixelFormat> format = FindPixelFormat(descriptor.pixel_format);
   if (!format) return fail("pixel format " + std::to_string(descriptor.pixel_format) + " has no Vulkan format");
@@ -153,6 +223,10 @@ Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device,
   }
   out->allocated_ = allocated.size;
   device->NoteAllocated(out->allocated_);
+  g_live_textures.fetch_add(1, std::memory_order_relaxed);
+  if (out->allocated_ >= (std::size_t{256} << 20)) {
+    std::fprintf(stderr, "[metal] large texture: %zu MiB\n", static_cast<std::size_t>(out->allocated_ >> 20));
+  }
   out->device_ = std::move(device);
 
   VkImageViewCreateInfo view{};
@@ -225,6 +299,7 @@ Texture::~Texture() {
   if (view_ != VK_NULL_HANDLE) vkDestroyImageView(device_->vulkan().device(), view_, nullptr);
   vmaDestroyImage(device_->vulkan().allocator(), image_, allocation_);
   device_->NoteFreed(allocated_);
+  g_live_textures.fetch_sub(1, std::memory_order_relaxed);
 }
 
 }  // namespace nightcap::metal

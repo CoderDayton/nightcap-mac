@@ -21,6 +21,7 @@ add_library(nightcap_metal STATIC
   layer.cc
   pipeline.cc
   pixel_format.cc
+  buffer_recycler.cc
   resources.cc
   shader.cc)
 add_library(Nightcap::Metal ALIAS nightcap_metal)

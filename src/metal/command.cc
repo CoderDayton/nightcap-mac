@@ -176,6 +176,7 @@ struct CommandQueue::Shared {
       }
       bool done = submission.submitted;
       if (done) {
+        const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "gpu work (fence wait)", "gpu");
         done = vkWaitForFences(device->vulkan().device(), 1, &submission.recording.fence, VK_TRUE, UINT64_MAX) ==
                VK_SUCCESS;
       }
@@ -364,6 +365,7 @@ Result<VkBufferImageCopy> CommandBuffer::CopyRegion(const Buffer& buffer, std::u
 Result<void> CommandBuffer::CopyBufferToTexture(std::shared_ptr<Buffer> buffer, std::uint64_t offset,
                                                 std::uint32_t bytes_per_row, std::shared_ptr<Texture> texture,
                                                 const TextureRegion& region) {
+  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "record texture upload", "metal");
   NIGHTCAP_TRY(copy, CopyRegion(*buffer, offset, bytes_per_row, *texture, region));
   const State::Held held = state_->HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
@@ -537,6 +539,7 @@ Result<std::shared_ptr<CommandQueue>> CommandQueue::Create(std::shared_ptr<Devic
 CommandQueue::~CommandQueue() { shared_->Stop(); }
 
 Result<std::unique_ptr<CommandBuffer>> CommandQueue::MakeCommandBuffer() {
+  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "make command buffer", "metal");
   NIGHTCAP_TRY(recording, shared_->Take());
   VkCommandBufferBeginInfo begin{};
   begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;

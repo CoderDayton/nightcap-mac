@@ -254,7 +254,7 @@ struct EnumState {
   Items items;
   std::size_t next = 0;
 };
-Id make_enumerator(Items items) {
+[[gnu::always_inline]] inline Id make_enumerator(Items items) {
   Id self = make_instance(objc::class_named("NSEnumerator"));
   auto* s = new EnumState{std::move(items), 0};
   for (Id item : s->items) objc::retain(item);
@@ -303,7 +303,6 @@ const std::vector<Id>* array_items(Id array) {
   return array != nullptr && is_kind(array, g_classes.array) ? state<Items>(array) : nullptr;
 }
 Id new_array(const std::vector<Id>& items) { return adopt(objc::instance_create(g_classes.array), items); }
-Id array_from(const std::vector<Id>& items) { return keep(new_array(items)); }
 Id enumerate_snapshot(std::vector<Id> items) { return make_enumerator(std::move(items)); }
 
 void define_collections() {

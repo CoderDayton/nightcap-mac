@@ -35,6 +35,10 @@
 #include "registry.h"
 
 namespace nightcap::darwin {
+namespace objc {
+void* pool_push();
+void pool_pop(void* token);
+}
 namespace {
 
 [[noreturn]] void fatal(const char* message) {
@@ -558,14 +562,18 @@ void execute(Work* work) {
       const auto function = work->function;
       void* context = work->context;
       delete work;
+      void* pool = objc::pool_push();
       function(context);
+      objc::pool_pop(pool);
       return;
     }
     case WorkKind::Block: {
       void* block = work->context;
       delete work;
+      void* pool = objc::pool_push();
       invoke_block(block);
       block_release(block);
+      objc::pool_pop(pool);
       return;
     }
     case WorkKind::Sync:

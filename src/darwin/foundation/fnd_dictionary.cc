@@ -350,10 +350,10 @@ std::uint64_t table_fast(Id self, Sel, FastState* out, Id* buffer, std::uint64_t
 
 }  // namespace
 
-Id dictionary_from(const std::vector<std::pair<Id, Id>>& entries) {
+Id new_dictionary_from(const std::vector<std::pair<Id, Id>>& entries) {
   Id self = adopt_table(objc::instance_create(g_classes.dictionary));
   for (const auto& [key, value] : entries) table_of(self).put(key, value, true);
-  return keep(self);
+  return self;
 }
 
 void define_dictionaries() {

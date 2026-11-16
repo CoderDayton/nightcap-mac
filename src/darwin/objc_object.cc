@@ -4,6 +4,10 @@
 // Instances, reference counts, the NSObject root class, autorelease pools,
 // weak references and associated objects.
 
+#include <pthread.h>
+#include <unistd.h>
+
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -43,7 +47,113 @@ std::unordered_map<Id, std::map<const void*, Association>>& association_table() 
   return *table;
 }
 
-thread_local std::vector<Id> t_pool;
+struct PoolRecord {
+  pthread_t thread = pthread_self();
+  std::atomic<std::size_t> pending{0};
+  std::atomic<std::uint64_t> outside{0};
+  std::atomic<std::uint64_t> client_pushes{0};
+  std::atomic<std::uint64_t> client_pops{0};
+  std::atomic<std::uint64_t> our_pushes{0};
+  std::atomic<std::uint64_t> our_pops{0};
+};
+std::mutex g_pools_lock;
+std::vector<PoolRecord*>& pool_records() {
+  static auto* records = new std::vector<PoolRecord*>;
+  return *records;
+}
+struct OutsideKey {
+  std::string thread;
+  const void* site;
+  Class cls;
+  bool operator==(const OutsideKey&) const = default;
+};
+struct OutsideHash {
+  std::size_t operator()(const OutsideKey& k) const {
+    return std::hash<std::string>{}(k.thread) ^ (std::hash<const void*>{}(k.site) * 31) ^
+           (std::hash<const void*>{}(k.cls) * 131);
+  }
+};
+const bool g_count_outside = std::getenv("NIGHTCAP_MEMORY_REPORT") != nullptr;
+std::mutex g_outside_lock;
+std::unordered_map<OutsideKey, std::uint64_t, OutsideHash>& outside_sites() {
+  static auto* sites = new std::unordered_map<OutsideKey, std::uint64_t, OutsideHash>;
+  return *sites;
+}
+
+thread_local Id t_returned = nullptr;
+
+struct ThreadPool {
+  std::vector<Id> items;
+  std::vector<std::size_t> marks;
+  PoolRecord* record = nullptr;
+  bool gone = false;
+  PoolRecord* ensure() {
+    if (gone) return nullptr;
+    if (record == nullptr) {
+      record = new PoolRecord;
+      const std::lock_guard guard(g_pools_lock);
+      pool_records().push_back(record);
+    }
+    return record;
+  }
+  void note() {
+    if (PoolRecord* r = ensure()) r->pending.store(items.size(), std::memory_order_relaxed);
+  }
+  void added(const void* site) {
+    PoolRecord* r = ensure();
+    if (r == nullptr) return;
+    r->pending.store(items.size(), std::memory_order_relaxed);
+    if (!marks.empty()) return;
+    r->outside.fetch_add(1, std::memory_order_relaxed);
+    if (!g_count_outside) return;
+    char name[32] = "?";
+    pthread_getname_np(pthread_self(), name, sizeof name);
+    const Id object = items.back();
+    const Class cls = is_block_object(object) || is_dispatch_object(object) ? nullptr : class_of(object);
+    const std::lock_guard guard(g_outside_lock);
+    last_outside = OutsideKey{name, site, cls};
+    ++outside_sites()[last_outside];
+  }
+  void taken_back() {
+    PoolRecord* r = ensure();
+    if (r == nullptr) return;
+    r->pending.store(items.size(), std::memory_order_relaxed);
+    if (!marks.empty()) return;
+    r->outside.fetch_sub(1, std::memory_order_relaxed);
+    if (!g_count_outside) return;
+    const std::lock_guard guard(g_outside_lock);
+    if (auto it = outside_sites().find(last_outside); it != outside_sites().end() && it->second > 0) --it->second;
+  }
+  OutsideKey last_outside{};
+  ~ThreadPool() {
+    if (gettid() != getpid()) {
+      for (;;) {
+        if (t_returned != nullptr) {
+          items.push_back(t_returned);
+          t_returned = nullptr;
+        }
+        if (items.empty()) break;
+        Id object = items.back();
+        items.pop_back();
+        release(object);
+      }
+    }
+    gone = true;
+    if (record == nullptr) return;
+    const std::lock_guard guard(g_pools_lock);
+    std::erase(pool_records(), record);
+    delete record;
+    record = nullptr;
+  }
+};
+thread_local ThreadPool t_pool;
+
+void flush_returned() {
+  if (t_returned == nullptr) return;
+  t_pool.items.push_back(t_returned);
+  t_returned = nullptr;
+  t_pool.added(nullptr);
+}
 
 bool skips_counting(Id object) {
   if (is_tagged(object)) return true;
@@ -181,6 +291,7 @@ Id instance_create(Class cls, std::size_t extra) {
   if (memory == nullptr) return nullptr;
   Id object = reinterpret_cast<Id>(static_cast<Header*>(memory) + 1);
   object->isa = cls;
+  info_of(cls)->live.fetch_add(1, std::memory_order_relaxed);
   if (info_of(cls)->has_cxx_structors) {
     static const Sel construct = sel_register(".cxx_construct");
     std::vector<Class> chain;
@@ -203,6 +314,7 @@ void instance_dispose(Id object) {
   if ((state & kHasWeak) != 0) clear_weak_references(object);
   if ((state & kHasAssociations) != 0) remove_associations(object);
   run_cxx_destruct(object);
+  if (is_realized(object->isa)) info_of(object->isa)->live.fetch_sub(1, std::memory_order_relaxed);
   std::free(header);
 }
 
@@ -254,20 +366,155 @@ std::uint32_t retain_count(Id object) {
   return header_of(object)->extra_count.load() + 1;
 }
 
-Id autorelease(Id object) {
-  if (object != nullptr && !is_tagged(object)) t_pool.push_back(object);
+Id autorelease(Id object, const void* site) {
+  if (object != nullptr && !is_tagged(object)) {
+    t_pool.items.push_back(object);
+    t_pool.added(site);
+  }
   return object;
 }
 
-void* pool_push() { return reinterpret_cast<void*>(t_pool.size() + 1); }
+Id autorelease(Id object) { return autorelease(object, __builtin_return_address(0)); }
 
-void pool_pop(void* token) {
+Id take_autoreleased(Id object) {
+  if (object == nullptr || is_tagged(object)) return object;
+  if (object == t_returned) {
+    t_returned = nullptr;
+    return object;
+  }
+  if (!t_pool.items.empty() && t_pool.items.back() == object) {
+    t_pool.items.pop_back();
+    t_pool.taken_back();
+    return object;
+  }
+  return retain(object);
+}
+
+Id claim_return(Id object, bool owned) {
+  if (object != nullptr && object == t_returned) {
+    t_returned = nullptr;
+    if (!owned) release(object);
+    return object;
+  }
+  return owned ? retain(object) : object;
+}
+
+Id claim_owned(Id object) { return claim_return(object, true); }
+Id claim_unowned(Id object) { return claim_return(object, false); }
+
+bool caller_claims(const void* return_address) {
+  const auto* code = static_cast<const std::uint8_t*>(return_address);
+  if (code == nullptr || code[0] != 0x48 || code[1] != 0x89 || code[2] != 0xc7) return false;
+  std::int32_t offset = 0;
+  const std::uint8_t* slot = nullptr;
+  if (code[3] == 0xe8) {
+    std::memcpy(&offset, code + 4, sizeof offset);
+    const std::uint8_t* stub = code + 8 + offset;
+    if (stub[0] != 0xff || stub[1] != 0x25) return false;
+    std::memcpy(&offset, stub + 2, sizeof offset);
+    slot = stub + 6 + offset;
+  } else if (code[3] == 0xff && code[4] == 0x15) {
+    std::memcpy(&offset, code + 5, sizeof offset);
+    slot = code + 9 + offset;
+  } else {
+    return false;
+  }
+  void* target = nullptr;
+  std::memcpy(&target, slot, sizeof target);
+  return target == reinterpret_cast<void*>(&claim_owned) || target == reinterpret_cast<void*>(&claim_unowned);
+}
+
+std::mutex g_pooled_lock;
+std::unordered_map<const void*, std::uint64_t>& pooled_sites() {
+  static auto* sites = new std::unordered_map<const void*, std::uint64_t>;
+  return *sites;
+}
+const bool g_count_pooled = std::getenv("NIGHTCAP_MEMORY_REPORT") != nullptr;
+
+std::vector<std::pair<const void*, std::uint64_t>> pooled_returns(std::size_t top) {
+  std::vector<std::pair<const void*, std::uint64_t>> out;
+  {
+    const std::lock_guard guard(g_pooled_lock);
+    out.assign(pooled_sites().begin(), pooled_sites().end());
+  }
+  std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+  if (out.size() > top) out.resize(top);
+  return out;
+}
+
+std::vector<OutsidePool> outside_pool_sites(std::size_t top) {
+  std::vector<OutsidePool> out;
+  {
+    const std::lock_guard guard(g_outside_lock);
+    for (const auto& [key, count] : outside_sites()) {
+      out.push_back({key.thread, key.site, key.cls != nullptr ? class_name_of(key.cls) : "(block)", count});
+    }
+  }
+  std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.count > b.count; });
+  if (out.size() > top) out.resize(top);
+  return out;
+}
+
+Id autorelease_return(Id object, const void* return_address) {
+  if (object == nullptr || is_tagged(object)) return object;
+  if (!caller_claims(return_address)) {
+    if (g_count_pooled) {
+      const std::lock_guard guard(g_pooled_lock);
+      ++pooled_sites()[return_address];
+    }
+    return autorelease(object, return_address);
+  }
+  flush_returned();
+  t_returned = object;
+  return object;
+}
+
+void* pool_push_from(bool client) {
+  flush_returned();
+  if (PoolRecord* r = t_pool.ensure()) (client ? r->client_pushes : r->our_pushes).fetch_add(1, std::memory_order_relaxed);
+  t_pool.marks.push_back(t_pool.items.size());
+  return reinterpret_cast<void*>(t_pool.items.size() + 1);
+}
+
+void* pool_push() { return pool_push_from(false); }
+void* client_pool_push() { return pool_push_from(true); }
+
+void pool_pop_from(void* token, bool client);
+void pool_pop(void* token) { pool_pop_from(token, false); }
+void client_pool_pop(void* token) { pool_pop_from(token, true); }
+
+void pool_pop_from(void* token, bool client) {
   const std::size_t mark = reinterpret_cast<std::size_t>(token) - 1;
-  while (t_pool.size() > mark) {
-    Id object = t_pool.back();
-    t_pool.pop_back();
+  flush_returned();
+  if (PoolRecord* r = t_pool.ensure()) (client ? r->client_pops : r->our_pops).fetch_add(1, std::memory_order_relaxed);
+  while (!t_pool.marks.empty() && t_pool.marks.back() >= mark) t_pool.marks.pop_back();
+  if (t_pool.items.size() <= mark) return;
+  while (t_pool.items.size() > mark) {
+    Id object = t_pool.items.back();
+    t_pool.items.pop_back();
     release(object);
   }
+  t_pool.note();
+}
+
+std::vector<PoolActivity> pool_activity() {
+  std::vector<PoolActivity> out;
+  const std::lock_guard guard(g_pools_lock);
+  for (const PoolRecord* record : pool_records()) {
+    PoolActivity a;
+    a.pending = record->pending.load(std::memory_order_relaxed);
+    a.outside = record->outside.load(std::memory_order_relaxed);
+    a.client_pushes = record->client_pushes.load(std::memory_order_relaxed);
+    a.client_pops = record->client_pops.load(std::memory_order_relaxed);
+    a.our_pushes = record->our_pushes.load(std::memory_order_relaxed);
+    a.our_pops = record->our_pops.load(std::memory_order_relaxed);
+    if (a.pending == 0 && a.outside == 0) continue;
+    char name[32] = "?";
+    pthread_getname_np(record->thread, name, sizeof(name));
+    a.thread = name;
+    out.push_back(std::move(a));
+  }
+  return out;
 }
 
 void clear_weak_references(Id object) {

@@ -49,9 +49,12 @@ extern EhType g_ehtype_id;
 
 Id objc_retain(Id object) { return retain(object); }
 void objc_release(Id object) { release(object); }
-Id objc_autorelease(Id object) { return autorelease(object); }
-Id objc_retain_autorelease(Id object) { return autorelease(retain(object)); }
-Id objc_pass_through(Id object) { return object; }
+Id objc_autorelease(Id object) { return autorelease(object, __builtin_return_address(0)); }
+Id objc_retain_autorelease(Id object) { return autorelease(retain(object), __builtin_return_address(0)); }
+Id objc_autorelease_return(Id object) { return autorelease_return(object, __builtin_return_address(0)); }
+Id objc_retain_autorelease_return(Id object) {
+  return autorelease_return(retain(object), __builtin_return_address(0));
+}
 void* objc_retain_block(void* block) { return block_copy(block); }
 
 Id objc_alloc(Class cls) {
@@ -88,8 +91,8 @@ void objc_move_weak(Id* to, Id* from) {
   release(object);
 }
 
-void* pool_push_export() { return pool_push(); }
-void pool_pop_export(void* token) { pool_pop(token); }
+void* pool_push_export() { return client_pool_push(); }
+void pool_pop_export(void* token) { client_pool_pop(token); }
 
 // Properties.
 
@@ -99,7 +102,7 @@ Id objc_get_property(Id self, Sel, std::ptrdiff_t offset, bool atomic) {
   Id* slot = reinterpret_cast<Id*>(reinterpret_cast<char*>(self) + offset);
   if (!atomic) return *slot;
   const std::lock_guard guard(g_property_lock);
-  return autorelease(retain(*slot));
+  return autorelease_return(retain(*slot), __builtin_return_address(0));
 }
 
 void set_property(Id self, std::ptrdiff_t offset, Id value, bool atomic, bool copy) {
@@ -290,10 +293,10 @@ loader::HostLibrary make_libobjc() {
   define(library, "_objc_release", &objc_release);
   define(library, "_objc_autorelease", &objc_autorelease);
   define(library, "_objc_retainAutorelease", &objc_retain_autorelease);
-  define(library, "_objc_autoreleaseReturnValue", &objc_autorelease);
-  define(library, "_objc_retainAutoreleaseReturnValue", &objc_retain_autorelease);
-  define(library, "_objc_retainAutoreleasedReturnValue", &objc_retain);
-  define(library, "_objc_unsafeClaimAutoreleasedReturnValue", &objc_pass_through);
+  define(library, "_objc_autoreleaseReturnValue", &objc_autorelease_return);
+  define(library, "_objc_retainAutoreleaseReturnValue", &objc_retain_autorelease_return);
+  define(library, "_objc_retainAutoreleasedReturnValue", &claim_owned);
+  define(library, "_objc_unsafeClaimAutoreleasedReturnValue", &claim_unowned);
   define(library, "_objc_retainBlock", &objc_retain_block);
   define(library, "_objc_alloc", &objc_alloc);
   define(library, "_objc_storeStrong", &objc_store_strong);

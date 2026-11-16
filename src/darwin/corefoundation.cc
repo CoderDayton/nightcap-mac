@@ -44,6 +44,7 @@ constexpr std::uint32_t kEncUtf8 = 0x08000100, kEncUtf16 = 0x100, kEncUtf16BE = 
 constexpr CFIndex kNotFound = -1;
 
 Id owned(Id object) { return objc::retain(object); }
+Id owned_new(Id object) { return objc::take_autoreleased(object); }
 
 Id true_object() {
   static Id object = number_bool(true);
@@ -299,7 +300,7 @@ void cf_array_apply(Id array, CFRange range, void (*function)(const void*, void*
 }
 
 Id cf_dictionary_create(void*, const Id* keys, const Id* values, CFIndex count, const void*, const void*) {
-  return owned(cmsg(g_classes.dictionary, "dictionaryWithObjects:forKeys:count:", values, keys, static_cast<std::uint64_t>(count)));
+  return owned_new(cmsg(g_classes.dictionary, "dictionaryWithObjects:forKeys:count:", values, keys, static_cast<std::uint64_t>(count)));
 }
 Id cf_dictionary_create_mutable(void*, CFIndex, const void*, const void*) {
   return msg(cmsg(g_classes.mutable_dictionary, "alloc"), "init");
@@ -327,7 +328,7 @@ void cf_set_values(Id set, Id* out) {
 // ---- Data, numbers, UUIDs.
 
 Id cf_data_create(void*, const void* bytes, CFIndex length) {
-  return owned(cmsg(g_classes.data, "dataWithBytes:length:", bytes, static_cast<std::uint64_t>(length)));
+  return owned_new(cmsg(g_classes.data, "dataWithBytes:length:", bytes, static_cast<std::uint64_t>(length)));
 }
 Id cf_data_create_copy(void*, Id data) { return data == nullptr ? nullptr : msg(data, "copy"); }
 const std::uint8_t* cf_data_bytes(Id data) { return msg<const std::uint8_t*>(data, "bytes"); }
@@ -360,8 +361,8 @@ bool cf_number_value(Id number, CFIndex type, void* out) {
 }
 bool cf_boolean_value(Id boolean) { return boolean == true_object(); }
 
-Id cf_uuid_create(void*) { return owned(cmsg(g_classes.uuid, "UUID")); }
-Id cf_uuid_string(void*, Id uuid) { return owned(msg(uuid, "UUIDString")); }
+Id cf_uuid_create(void*) { return owned_new(cmsg(g_classes.uuid, "UUID")); }
+Id cf_uuid_string(void*, Id uuid) { return owned_new(msg(uuid, "UUIDString")); }
 Id cf_uuid_constant(void*, std::uint8_t b0, std::uint8_t b1, std::uint8_t b2, std::uint8_t b3, std::uint8_t b4, std::uint8_t b5,
                     std::uint8_t b6, std::uint8_t b7, std::uint8_t b8, std::uint8_t b9, std::uint8_t b10, std::uint8_t b11,
                     std::uint8_t b12, std::uint8_t b13, std::uint8_t b14, std::uint8_t b15) {
@@ -378,7 +379,7 @@ Id cf_uuid_constant(void*, std::uint8_t b0, std::uint8_t b1, std::uint8_t b2, st
 // ---- URLs, bundles, preferences, locale, time zone.
 
 Id cf_url_from_path(void*, Id path, CFIndex, bool is_directory) {
-  return owned(cmsg(g_classes.url, "fileURLWithPath:isDirectory:", path, is_directory));
+  return owned_new(cmsg(g_classes.url, "fileURLWithPath:isDirectory:", path, is_directory));
 }
 bool cf_url_representation(Id url, bool, char* buffer, CFIndex capacity) {
   Id path = msg(url, "path");
@@ -417,7 +418,7 @@ bool cf_preferences_bool(Id key, Id, bool* valid) {
 }
 
 Id cf_system_version_dictionary() {
-  return owned(dictionary_from({{constant_string("ProductVersion"), constant_string("14.6.1")},
+  return owned_new(dictionary_from({{constant_string("ProductVersion"), constant_string("14.6.1")},
                                 {constant_string("ProductName"), constant_string("macOS")},
                                 {constant_string("ProductBuildVersion"), constant_string("23G93")}}));
 }

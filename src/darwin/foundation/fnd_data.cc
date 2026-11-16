@@ -169,8 +169,8 @@ Id mutable_init_capacity(Id self, Sel, std::uint64_t) { return adopt(self, {}); 
 
 }  // namespace
 
-Id data_from(const void* bytes, std::size_t length) {
-  return keep(adopt(objc::instance_create(g_classes.data), copy_of(bytes, length)));
+Id new_data_from(const void* bytes, std::size_t length) {
+  return adopt(objc::instance_create(g_classes.data), copy_of(bytes, length));
 }
 std::string_view data_view(Id data) {
   if (data == nullptr || !is_kind(data, g_classes.data)) return {};

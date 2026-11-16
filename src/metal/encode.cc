@@ -208,7 +208,13 @@ void CommandBuffer::SetStencilReference(std::uint32_t reference) {
   state_->render.dirty |= kDirtyStencilReference;
 }
 
+std::atomic<std::uint64_t>& DrawCounter() {
+  static std::atomic<std::uint64_t> draws{0};
+  return draws;
+}
+
 Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
+  DrawCounter().fetch_add(1, std::memory_order_relaxed);
   State& state = *state_;
   RenderState& render = state.render;
   PassState& pass = state.pass;

@@ -9,6 +9,7 @@
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace nightcap::darwin::objc {
@@ -133,6 +134,7 @@ struct ClassInfo {
   bool has_cxx_structors = false;
   std::atomic<int> initialize_state{0};  // 0 no, 1 running, 2 done
   std::atomic<std::uint64_t> initializing_thread{0};
+  std::atomic<std::int64_t> live{0};
 };
 
 // Laid out like the compiler's classes: five words.
@@ -217,9 +219,12 @@ void flush_caches();
 
 Id instance_create(Class cls, std::size_t extra = 0);
 void instance_dispose(Id object);
+std::vector<std::pair<std::string, std::int64_t>> live_instances();
 Id retain(Id object);
 void release(Id object);
 Id autorelease(Id object);
+Id autorelease(Id object, const void* site);
+Id take_autoreleased(Id object);
 std::uint32_t retain_count(Id object);
 
 template <typename R = Id, typename... Args>
@@ -262,6 +267,29 @@ void clear_weak_references(Id object);
 void remove_associations(Id object);
 void* pool_push();
 void pool_pop(void* token);
+void* client_pool_push();
+void client_pool_pop(void* token);
+Id autorelease_return(Id object, const void* return_address);
+std::vector<std::pair<const void*, std::uint64_t>> pooled_returns(std::size_t top);
+struct OutsidePool {
+  std::string thread;
+  const void* site;
+  std::string cls;
+  std::uint64_t count;
+};
+std::vector<OutsidePool> outside_pool_sites(std::size_t top);
+Id claim_owned(Id object);
+Id claim_unowned(Id object);
+struct PoolActivity {
+  std::string thread;
+  std::size_t pending = 0;
+  std::uint64_t outside = 0;
+  std::uint64_t client_pushes = 0;
+  std::uint64_t client_pops = 0;
+  std::uint64_t our_pushes = 0;
+  std::uint64_t our_pops = 0;
+};
+std::vector<PoolActivity> pool_activity();
 
 [[noreturn]] void fatal(const char* format, ...) __attribute__((format(printf, 1, 2)));
 

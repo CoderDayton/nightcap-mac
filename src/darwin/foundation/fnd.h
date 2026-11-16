@@ -138,7 +138,9 @@ inline bool is_kind(Id object, Class cls) { return object != nullptr && objc::cl
 
 // A new owned instance with its state slot zeroed.
 Id make_instance(Class cls);
-inline Id keep(Id object) { return objc::autorelease(object); }
+[[gnu::always_inline]] inline Id keep(Id object) {
+  return objc::autorelease_return(object, __builtin_return_address(0));
+}
 
 template <typename R = Id, typename... A>
 R msg(Id receiver, const char* name, A... args) {
@@ -170,17 +172,23 @@ std::u16string utf16_of(Id string);
 std::string utf8_of(Id string);
 Id new_string(std::u16string text);
 Id new_string_utf8(std::string_view text);
-Id string_utf8(std::string_view text);  // autoreleased
-Id string_from(std::u16string text);    // autoreleased
+[[gnu::always_inline]] inline Id string_utf8(std::string_view text) { return keep(new_string_utf8(text)); }
+[[gnu::always_inline]] inline Id string_from(std::u16string text) { return keep(new_string(std::move(text))); }
 Id constant_string(const char* ascii);  // cached per text, never freed: do not release
 
 Id number_integer(std::int64_t value);
 Id number_double(double value);
 Id number_bool(bool value);
 Id new_array(const std::vector<Id>& items);
-Id array_from(const std::vector<Id>& items);  // autoreleased
-Id dictionary_from(const std::vector<std::pair<Id, Id>>& entries);
-Id data_from(const void* bytes, std::size_t length);
+[[gnu::always_inline]] inline Id array_from(const std::vector<Id>& items) { return keep(new_array(items)); }
+Id new_dictionary_from(const std::vector<std::pair<Id, Id>>& entries);
+[[gnu::always_inline]] inline Id dictionary_from(const std::vector<std::pair<Id, Id>>& entries) {
+  return keep(new_dictionary_from(entries));
+}
+Id new_data_from(const void* bytes, std::size_t length);
+[[gnu::always_inline]] inline Id data_from(const void* bytes, std::size_t length) {
+  return keep(new_data_from(bytes, length));
+}
 const std::vector<Id>* array_items(Id array);
 std::string_view data_view(Id data);
 std::size_t hash_of(Id object);
@@ -214,7 +222,8 @@ void add_missing_fallback(Builder& builder);
 void kvo_forget(Id object);
 
 std::string main_bundle_root();
-Id url_from_path(const std::string& path);
+Id new_url_from_path(const std::string& path);
+[[gnu::always_inline]] inline Id url_from_path(const std::string& path) { return keep(new_url_from_path(path)); }
 Id search_path(std::int64_t directory);
 Id parse_plist(std::string_view xml);
 Id user_defaults_object(Id key);

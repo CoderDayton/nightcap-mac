@@ -28,6 +28,7 @@ target_include_directories(loader_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 add_executable(darwin_test
   darwin/cxx_test.cc
   darwin/dispatch_test.cc
+  darwin/core_pinning_test.cc
   darwin/appkit_test.cc
   darwin/carbon_test.cc
   darwin/coregraphics_test.cc

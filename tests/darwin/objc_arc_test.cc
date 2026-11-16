@@ -41,11 +41,19 @@ TEST_F(DarwinObjcArc, SyncLocksAreRecursiveAndReportUnbalancedExits) {
 
 TEST_F(DarwinObjcArc, ReturnValuesSurviveUntilThePoolDrains) { EXPECT_EQ(call("_probe_return_values"), 10); }
 
+TEST_F(DarwinObjcArc, ThreadExitReleasesWhatItAutoreleased) {
+  EXPECT_EQ(call("_probe_thread_exit_drains_its_pool"), 0);
+}
+
 TEST_F(DarwinObjcArc, BlocksRetainWhatTheyCapture) { EXPECT_EQ(call("_probe_block_capture"), 11); }
 
 TEST_F(DarwinObjcArc, ScopeEndReleasesLocals) {
   EXPECT_EQ(call("_probe_scope_releases"), 0);
   EXPECT_EQ(call("_probe_alive"), 0);
+}
+
+TEST_F(DarwinObjcArc, ReturnedValuesHandedToArcCallersSkipThePool) {
+  EXPECT_EQ(call("_probe_returned_values_skip_the_pool"), 0);
 }
 
 }  // namespace

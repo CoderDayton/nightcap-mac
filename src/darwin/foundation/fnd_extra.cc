@@ -81,7 +81,7 @@ bool in_set(const CharsetState& s, char16_t c) {
   }
   return hit != s.inverted;
 }
-Id charset_make(int kind, std::u16string members = {}, bool inverted = false) {
+[[gnu::always_inline]] inline Id charset_make(int kind, std::u16string members = {}, bool inverted = false) {
   Id self = make_instance(g_charset);
   state_slot(self) = new CharsetState{kind, std::move(members), inverted};
   return keep(self);

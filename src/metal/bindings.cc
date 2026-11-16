@@ -3,6 +3,8 @@
 
 #include "bindings.h"
 
+#include "nightcap/graphics/chrome_trace_writer.h"
+
 #include <algorithm>
 #include <string>
 
@@ -42,6 +44,7 @@ Result<VkDescriptorSet> DescriptorArena::Allocate(VkDevice device, VkDescriptorS
       info.poolSizeCount = static_cast<std::uint32_t>(std::size(kSizes));
       info.pPoolSizes = kSizes;
       VkDescriptorPool pool = VK_NULL_HANDLE;
+      const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "grow descriptor pool", "metal");
       if (const VkResult result = vkCreateDescriptorPool(device, &info, nullptr, &pool); result != VK_SUCCESS) {
         return VulkanFail("vkCreateDescriptorPool", result);
       }

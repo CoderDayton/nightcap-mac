@@ -459,7 +459,7 @@ Id url_path_components(Id self, Sel) {
   return array_from(items);
 }
 
-Id with_path(Id self, std::string encoded_path, bool directory) {
+[[gnu::always_inline]] inline Id with_path(Id self, std::string encoded_path, bool directory) {
   UrlParts parts = absolute_parts(self);
   parts.path = std::move(encoded_path);
   return keep(url_new(objc::class_of(self), std::move(parts), nullptr, directory));
@@ -576,7 +576,7 @@ void url_dealloc(Id self, Sel) {
 UrlParts url_parts(Id url) { return absolute_parts(url); }
 
 
-Id url_from_path(const std::string& path) { return keep(url_new(g_classes.url, file_parts(path, is_directory_path(path)), nullptr)); }
+Id new_url_from_path(const std::string& path) { return url_new(g_classes.url, file_parts(path, is_directory_path(path)), nullptr); }
 
 void define_url() {
   g_classes.url = Builder("NSURL", &objc::g_nsobject_class)

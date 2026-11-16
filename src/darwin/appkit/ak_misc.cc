@@ -22,7 +22,7 @@ constexpr std::int64_t kAlertFirstButton = 1000;
 constexpr std::uint64_t kNotFound = ~std::uint64_t{0} >> 1;
 
 Id fresh(Class cls) { return msg(cmsg(cls, "alloc"), "init"); }
-Id fresh_in(const char* name) { return keep(fresh(objc::class_named(name))); }
+[[gnu::always_inline]] inline Id fresh_in(const char* name) { return keep(fresh(objc::class_named(name))); }
 Id self_init(Id self, Sel) { return self; }
 void noop(Id, Sel) {}
 void noop_object(Id, Sel, Id) {}
@@ -30,7 +30,7 @@ signed char no(Id, Sel) { return 0; }
 signed char yes(Id, Sel) { return 1; }
 Id nil_object_arg(Id, Sel, Id) { return nullptr; }
 
-Id make_color(double r, double g, double b, double a) {
+[[gnu::always_inline]] inline Id make_color(double r, double g, double b, double a) {
   Id color = make_instance(objc::class_named("NSColor"));
   Slot& s = slot(color, "rgba");
   s.v[0] = r, s.v[1] = g, s.v[2] = b, s.v[3] = a;

@@ -264,6 +264,17 @@ bool class_inherits(Class cls, Class ancestor) {
 
 std::size_t class_instance_size(Class cls) { return info_of(cls)->instance_size; }
 
+std::vector<std::pair<std::string, std::int64_t>> live_instances() {
+  std::vector<std::pair<std::string, std::int64_t>> out;
+  const std::lock_guard guard(g_lock);
+  for (const auto& [name, cls] : class_table()) {
+    if (!is_realized(cls)) continue;
+    const std::int64_t live = info_of(cls)->live.load(std::memory_order_relaxed);
+    if (live != 0) out.emplace_back(name, live);
+  }
+  return out;
+}
+
 const MethodEntry* class_find_method(Class cls, Sel sel) {
   const std::lock_guard guard(g_lock);
   return find_entry(cls, sel);

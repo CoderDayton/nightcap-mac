@@ -9,6 +9,7 @@
 
 #include "metal.h"
 #include "nightcap/darwin/dispatch.h"
+#include "nightcap/graphics/chrome_trace_writer.h"
 #include "nightcap/metal/shader.h"
 
 namespace nightcap::darwin::mtl {
@@ -29,6 +30,7 @@ struct FunctionState {
 
 // `data` is a dispatch_data_t.
 Id device_new_library_data(Id self, Sel, Id data, Id* error) {
+  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "newLibraryWithData", "metal");
   if (error != nullptr) *error = nullptr;
   if (data == nullptr) return nullptr;
   auto library = metal::Library::Create(device_of(self), data_bytes(data));

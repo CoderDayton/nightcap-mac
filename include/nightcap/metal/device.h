@@ -15,6 +15,8 @@
 
 namespace nightcap::metal {
 
+class BufferRecycler;
+
 // What every Metal object shares: the Vulkan device, its capability answers
 // and the lock around its one queue. Metal lets any thread commit and
 // present; a VkQueue takes one caller at a time.
@@ -22,7 +24,9 @@ class Device final {
  public:
   // SDL's video subsystem must be up (see VulkanDevice).
   static Result<std::shared_ptr<Device>> Create();
+  ~Device();
 
+  BufferRecycler& recycler() const { return *recycler_; }
   const graphics::VulkanDevice& vulkan() const { return *vulkan_; }
   const DeviceCapabilities& capabilities() const { return capabilities_; }
   std::mutex& queue_lock() { return queue_lock_; }
@@ -38,6 +42,7 @@ class Device final {
   DeviceCapabilities capabilities_;
   std::mutex queue_lock_;
   std::atomic<std::uint64_t> allocated_bytes_{0};
+  std::unique_ptr<BufferRecycler> recycler_;
 };
 
 }

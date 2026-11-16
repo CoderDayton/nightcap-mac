@@ -151,13 +151,13 @@ Id exception_stack(Id, Sel) { return array_from({}); }
 // NSAutoreleasePool: the state slot holds the runtime's pool token.
 
 Id pool_init(Id self, Sel) {
-  state_slot(self) = objc::pool_push();
+  state_slot(self) = objc::client_pool_push();
   return self;
 }
 void pool_drain(Id self, Sel) {
   if (void* token = state_slot(self)) {
     state_slot(self) = nullptr;
-    objc::pool_pop(token);
+    objc::client_pool_pop(token);
   }
 }
 void pool_release(Id self, Sel) {

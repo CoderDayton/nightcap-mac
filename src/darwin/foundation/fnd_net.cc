@@ -648,7 +648,7 @@ bool job_from_request(Id request, Job& job, std::string& problem) {
   return true;
 }
 
-Id outcome_response(const Outcome& out, Id fallback_url) {
+[[gnu::always_inline]] inline Id outcome_response(const Outcome& out, Id fallback_url) {
   Id url = fallback_url;
   if (!out.final_url.empty()) {
     Id parsed = cmsg(g_classes.url, "URLWithString:", string_utf8(out.final_url));
@@ -698,6 +698,7 @@ struct TaskState {
 };
 
 TaskState& task_of(Id self) { return *state<TaskState>(self); }
+void task_complete(Id self);
 
 Id task_make(Id request, const void* handler) {
   Id self = make_instance(g_task);
@@ -710,6 +711,13 @@ Id task_make(Id request, const void* handler) {
 
 void task_run(Id self) {
   attach_thread();
+  void* pool = objc::pool_push();
+  task_complete(self);
+  objc::pool_pop(pool);
+  objc::release(self);
+}
+
+void task_complete(Id self) {
   TaskState& t = task_of(self);
   Job job;
   std::string problem;
@@ -732,6 +740,7 @@ void task_run(Id self) {
   if (t.handler != nullptr) call_block<void, Id, Id, Id>(t.handler, data, response, error);
 }
 
+
 Id session_shared(Class cls, Sel) {
   static Id instance = nullptr;
   if (instance == nullptr) instance = make_instance(cls);
@@ -750,9 +759,9 @@ void task_resume(Id self, Sel) {
   TaskState& t = task_of(self);
   int expected = 1;
   if (!t.state.compare_exchange_strong(expected, 0)) return;
+  objc::retain(self);
   t.worker = std::thread([self] { task_run(self); });
   t.worker.detach();
-  objc::retain(self);
 }
 void task_suspend(Id, Sel) {}
 void task_cancel(Id self, Sel) { task_of(self).cancelled = true; }

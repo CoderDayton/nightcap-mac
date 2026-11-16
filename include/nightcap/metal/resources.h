@@ -40,6 +40,9 @@ inline constexpr std::uint64_t kTextureUsageShaderRead = 1;
 inline constexpr std::uint64_t kTextureUsageShaderWrite = 2;
 inline constexpr std::uint64_t kTextureUsageRenderTarget = 4;
 
+std::int64_t LiveBuffers();
+std::int64_t LiveTextures();
+
 class Buffer final {
  public:
   // A private buffer has no contents(); the others stay mapped for life.

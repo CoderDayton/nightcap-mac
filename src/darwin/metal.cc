@@ -29,6 +29,7 @@
 #include "nightcap/metal/resources.h"
 #endif
 #if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+#include "nightcap/graphics/chrome_trace_writer.h"
 #include "nightcap/graphics/texture_override.h"
 #endif
 
@@ -159,6 +160,7 @@ TextureDescriptor read_descriptor(Id descriptor) {
 }
 
 Id device_new_texture(Id self, Sel, Id descriptor) {
+  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "newTexture", "metal");
   if (descriptor == nullptr) return nullptr;
   const TextureDescriptor asked = read_descriptor(descriptor);
 #if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
@@ -198,9 +200,13 @@ Id new_buffer(Id self, std::uint64_t length, std::uint64_t options, const void* 
   return make(g_buffer_class, new BufferState{{objc::retain(self)}, std::move(*buffer)});
 }
 Id device_new_buffer(Id self, Sel, std::uint64_t length, std::uint64_t options) {
+  graphics::TraceScope zone(graphics::ActiveProfileTrace(), "newBuffer", "metal");
+  zone.Arg("kib", static_cast<std::int64_t>(length >> 10));
   return new_buffer(self, length, options, nullptr);
 }
 Id device_new_buffer_bytes(Id self, Sel, const void* bytes, std::uint64_t length, std::uint64_t options) {
+  graphics::TraceScope zone(graphics::ActiveProfileTrace(), "newBufferWithBytes", "metal");
+  zone.Arg("kib", static_cast<std::int64_t>(length >> 10));
   return bytes == nullptr ? nullptr : new_buffer(self, length, options, bytes);
 }
 
@@ -431,6 +437,8 @@ metal::TextureRegion region_of(std::uint64_t slice, std::uint64_t level, Triple 
           {clamp32(size.x), clamp32(size.y), clamp32(size.z)}};
 }
 
+std::atomic<Id> g_made_device{nullptr};
+
 Id shared_device() {
   static Id device = [] {
     Id made = nullptr;
@@ -442,10 +450,14 @@ Id shared_device() {
     }
     DeviceState* held = new DeviceState;
     held->device = std::move(*created);
-    return make(g_device_class, held);
+    made = make(g_device_class, held);
+    g_made_device.store(made, std::memory_order_release);
+    return made;
   }();
   return device;
 }
+
+Id made_shared_device() { return g_made_device.load(std::memory_order_acquire); }
 
 std::shared_ptr<Device> device_of(Id device) {
   return is_kind(device, g_device_class) ? state<DeviceState>(device)->device : nullptr;
@@ -496,6 +508,7 @@ Id new_texture(Id device, std::shared_ptr<Texture> texture) {
 OverrideUpload override_upload(Id texture, std::uint64_t level, Triple origin, Triple size, const void* bytes,
                                std::size_t available, std::uint64_t bytes_per_row, std::shared_ptr<Buffer>* staged,
                                metal::TextureRegion* target) {
+  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "texture override check", "metal");
 #if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
   if (!is_kind(texture, g_texture_class)) return OverrideUpload::kAsIs;
   TextureState& held = *state<TextureState>(texture);
@@ -563,6 +576,7 @@ Result<void> run_now(Id device, const std::function<Result<void>(metal::CommandB
 }
 #else
 fnd::Id shared_device() { return nullptr; }
+fnd::Id made_shared_device() { return nullptr; }
 void add_layer_methods(fnd::Builder&) {}
 void close_layers(int) {}
 #endif

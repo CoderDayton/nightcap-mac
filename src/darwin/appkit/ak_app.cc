@@ -103,18 +103,28 @@ void window_send_event(Id window, Sel, Id event) {
   if (target != nullptr) objc::send<void>(target, objc::sel_register(selector), event);
 }
 
-void app_send_event(Id, Sel, Id event) {
+void dispatch_event(Id event) {
   for (auto& [token, monitor] : monitors()) {
     if (monitor.mask != 0 && (monitor.mask >> static_cast<std::uint64_t>(number_prop(event, "type")) & 1) == 0) continue;
     event = call_block<Id>(monitor.block, event);
     if (event == nullptr) return;
   }
-  g_current_event = event;
+  if (event != g_current_event) {
+    objc::retain(event);
+    if (g_current_event != nullptr) objc::release(g_current_event);
+    g_current_event = event;
+  }
   if (Id window = object_prop(event, "window")) {
     msg<void>(window, "sendEvent:", event);
   } else if (Id key = key_window()) {
     msg<void>(key, "sendEvent:", event);
   }
+}
+
+void app_send_event(Id, Sel, Id event) {
+  void* pool = objc::pool_push();
+  dispatch_event(event);
+  objc::pool_pop(pool);
 }
 
 struct PointerState {

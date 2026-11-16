@@ -5,6 +5,7 @@
 #define NIGHTCAP_SRC_METAL_COMMAND_STATE_H_
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <mutex>
 #include <optional>
@@ -14,6 +15,8 @@
 #include "nightcap/metal/command.h"
 
 namespace nightcap::metal {
+
+std::atomic<std::uint64_t>& DrawCounter();
 
 // A pool of its own for each buffer: a VkCommandPool takes one thread at a
 // time, and Metal lets each buffer be encoded on a different one.

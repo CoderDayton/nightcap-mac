@@ -109,7 +109,7 @@ Id alloc_string(Class cls, Sel, void*) {
 }
 Id alloc_string0(Class cls, Sel) { return alloc_string(cls, nullptr, nullptr); }
 
-Id factory(Class cls, std::u16string text) { return keep(adopt(alloc_string(cls, nullptr, nullptr), std::move(text))); }
+[[gnu::always_inline]] inline Id factory(Class cls, std::u16string text) { return keep(adopt(alloc_string(cls, nullptr, nullptr), std::move(text))); }
 
 void string_dealloc(Id self, Sel) {
   delete text_state(self);

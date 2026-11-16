@@ -32,6 +32,8 @@ add_library(nightcap_darwin STATIC
   libsystem.cc
   locale.cc
   malloc_zone.cc
+  memory_report.cc
+  core_pinning.cc
   mach.cc
   mach.h
   mach_info.cc

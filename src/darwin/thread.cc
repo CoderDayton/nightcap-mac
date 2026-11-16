@@ -18,10 +18,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <optional>
 
 #include "errno.h"
 #include "futex.h"
 #include "generated/abi.h"
+#include "nightcap/darwin/core_pinning.h"
 #include "nightcap/darwin/libsystem.h"
 #include "registry.h"
 
@@ -136,11 +138,13 @@ int attr_setschedparam(Attr* attr, const SchedParam* param) {
 struct Start {
   void* (*function)(void*);
   void* argument;
+  std::optional<cpu_set_t> affinity;
 };
 
 void* thread_main(void* raw) {
   const Start start = *static_cast<Start*>(raw);
   delete static_cast<Start*>(raw);
+  if (start.affinity) sched_setaffinity(0, sizeof *start.affinity, &*start.affinity);
   attach_thread();
   return start.function(start.argument);
 }
@@ -160,7 +164,7 @@ int create(pthread_t* out, const Attr* attr, void* (*function)(void*), void* arg
       pthread_attr_setstacksize(&host, (size + page - 1) / page * page);
     }
   }
-  auto* start = new (std::nothrow) Start{function, argument};
+  auto* start = new (std::nothrow) Start{function, argument, UnpinnedAffinity()};
   if (start == nullptr) {
     pthread_attr_destroy(&host);
     return abi::DARWIN_EAGAIN;
@@ -211,7 +215,41 @@ int setname_np(const char* name) {
   return ret(pthread_setname_np(pthread_self(), truncated));
 }
 
-int set_qos_class_self_np(unsigned, int) { return 0; }
+constexpr unsigned kQosUserInteractive = 0x21;
+constexpr unsigned kQosUserInitiated = 0x19;
+constexpr unsigned kQosDefault = 0x15;
+constexpr unsigned kQosBackground = 0x09;
+
+thread_local unsigned t_qos = 0;
+
+const char* qos_name(unsigned qos) {
+  switch (qos) {
+    case kQosUserInteractive: return "user-interactive";
+    case kQosUserInitiated: return "user-initiated";
+    case kQosDefault: return "default";
+    case 0x11: return "utility";
+    case kQosBackground: return "background";
+    default: return "unspecified";
+  }
+}
+
+int set_qos_class_self_np(unsigned qos, int) {
+  const bool changed = t_qos != qos;
+  t_qos = qos;
+  const char* where = PinForQos(qos);
+  static std::atomic<int> logged{0};
+  if (changed && logged.fetch_add(1, std::memory_order_relaxed) < 64) {
+    char name[16] = "?";
+    pthread_getname_np(pthread_self(), name, sizeof name);
+    std::fprintf(stderr, "[qos] %s asked for %s: %s\n", name, qos_name(qos), where);
+  }
+  return 0;
+}
+
+unsigned qos_class_self_np() {
+  if (t_qos != 0) return t_qos;
+  return gettid() == getpid() ? kQosUserInteractive : kQosDefault;
+}
 
 int cpu_number_np(std::size_t* out) {
   const int cpu = sched_getcpu();
@@ -342,6 +380,7 @@ void register_thread(loader::HostLibrary& library) {
   define(library, "_pthread_get_stacksize_np", &get_stacksize_np);
   define(library, "_pthread_setname_np", &setname_np);
   define(library, "_pthread_set_qos_class_self_np", &set_qos_class_self_np);
+  define(library, "_qos_class_self_np", &qos_class_self_np);
   define(library, "_pthread_cpu_number_np", &cpu_number_np);
   define(library, "_pthread_getschedparam", &getschedparam);
   define(library, "_pthread_setschedparam", &setschedparam);

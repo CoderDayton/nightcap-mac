@@ -23,6 +23,8 @@
 #include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/iokit.h"
+#include "nightcap/darwin/core_pinning.h"
+#include "nightcap/darwin/memory_report.h"
 #include "nightcap/darwin/coreaudio.h"
 #include "nightcap/darwin/forcefeedback.h"
 #include "nightcap/darwin/media.h"
@@ -870,6 +872,12 @@ int main(int argc, char** argv, char** envp) {
   if (session && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);
 #endif
   if (session && !headless) nightcap::run::install_title_bar_patch(linker.images().front().header_address);
+  nightcap::darwin::KeepMainThreadOnPerformanceCoresAfter(std::chrono::seconds(10));
+  if (const char* report = std::getenv("NIGHTCAP_MEMORY_REPORT"); report != nullptr) {
+    std::fprintf(stderr, "[memory] client image at %#llx\n",
+                 static_cast<unsigned long long>(linker.images().front().header_address));
+    nightcap::darwin::StartMemoryReport(static_cast<unsigned>(std::strtoul(report, nullptr, 10)));
+  }
 #ifdef NIGHTCAP_HAS_SKY_PACK
   if (session && session->settings.assets.overlay) {
     const nightcap::runtime::ProcessEnvironment environment;
