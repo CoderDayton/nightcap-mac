@@ -1,4 +1,5 @@
 // Copyright 2026 CoderDayton
+// Copyright 2026 dim-ghub
 // SPDX-License-Identifier: Apache-2.0
 
 #ifndef NIGHTCAP_SESSION_SERVER_INFO_H_
