@@ -1,154 +1,304 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 import hashlib
+import json
 import os
-from pathlib import Path
 import socket
 import ssl
 import subprocess
 import sys
 import tempfile
 import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+FIXTURE = sys.argv[1]
+OPENSSL = sys.argv[2]
+HOST = "download.test"
+DATA = bytes((i * 31 + 7) % 251 for i in range(300 * 1024))
+DIGEST = hashlib.sha256(DATA).hexdigest()
+LOG = []
+STATE = {}
 
 
-def read_headers(connection):
-    data = b""
-    while not data.endswith(b"\r\n\r\n"):
-        chunk = connection.recv(1)
-        if not chunk:
-            raise RuntimeError("connection closed before headers")
-        data += chunk
-        if len(data) > 65536:
-            raise RuntimeError("headers too large")
-    return data.decode()
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, *args):
+        pass
+
+    def send_full(self, etag='"v1"', cut=None):
+        body = DATA if cut is None else DATA[:cut]
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(DATA)))
+        if etag:
+            self.send_header("ETag", etag)
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+            self.wfile.flush()
+        except OSError:
+            pass
+
+    def send_range(self, etag='"v1"', content_range=None):
+        spec = self.headers.get("Range", "")
+        start = int(spec.split("=")[1].split("-")[0])
+        body = DATA[start:]
+        self.send_response(206)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Range", content_range or "bytes %d-%d/%d" % (start, len(DATA) - 1, len(DATA)))
+        if etag:
+            self.send_header("ETag", etag)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = self.path
+        LOG.append((path, self.headers.get("Range"), self.headers.get("If-Range")))
+        ranged = self.headers.get("Range") is not None
+        if path == "/plain":
+            self.send_full()
+        elif path in ("/resume", "/redirect-target"):
+            self.send_range() if ranged else self.send_full()
+        elif path == "/ignore-range":
+            self.send_full()
+        elif path == "/etag-change":
+            self.send_range(etag='"v2"') if ranged else self.send_full(etag='"v2"')
+        elif path == "/bad-range":
+            if ranged:
+                self.send_range(content_range="bytes 0-%d/%d" % (len(DATA) - 1, len(DATA)))
+            else:
+                self.send_full()
+        elif path == "/range-416":
+            if ranged:
+                self.send_response(416)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            else:
+                self.send_full()
+        elif path == "/flaky":
+            if STATE.get("flaky") is None:
+                STATE["flaky"] = True
+                self.send_full(cut=100 * 1024)
+            else:
+                self.send_range() if ranged else self.send_full()
+        elif path == "/flaky-weak":
+            if STATE.get("weak") is None:
+                STATE["weak"] = True
+                self.send_full(etag='W/"w"', cut=100 * 1024)
+            else:
+                self.send_full(etag='W/"w"')
+        elif path == "/unavailable":
+            if STATE.get("503") is None:
+                STATE["503"] = True
+                self.send_response(503)
+                self.send_header("Retry-After", "0")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            else:
+                self.send_full()
+        elif path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "https://%s/redirect-target" % HOST)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif path == "/redirect-evil":
+            self.send_response(302)
+            self.send_header("Location", "https://evil.test/x")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif path == "/stall":
+            self.send_response(200)
+            self.send_header("Content-Length", str(1024 * 1024))
+            self.send_header("ETag", '"v1"')
+            self.end_headers()
+            self.wfile.write(b"x" * 10)
+            self.wfile.flush()
+            time.sleep(30)
+        else:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+
+def serve(directory):
+    cert = os.path.join(directory, "cert.pem")
+    key = os.path.join(directory, "key.pem")
+    subprocess.run(
+        [OPENSSL, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2",
+         "-subj", "/CN=" + HOST, "-addext", "subjectAltName=DNS:" + HOST],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return cert, server.server_address[1]
+
+
+def pipe(source, target):
+    try:
+        while True:
+            chunk = source.recv(65536)
+            if not chunk:
+                break
+            target.sendall(chunk)
+    except OSError:
+        pass
+    for sock in (source, target):
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+def proxy(upstream_port):
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(32)
+
+    def accept():
+        while True:
+            client, _ = listener.accept()
+            threading.Thread(target=handle, args=(client,), daemon=True).start()
+
+    def handle(client):
+        data = b""
+        while b"\r\n\r\n" not in data:
+            chunk = client.recv(4096)
+            if not chunk:
+                client.close()
+                return
+            data += chunk
+        if not data.startswith(b"CONNECT "):
+            client.close()
+            return
+        upstream = socket.create_connection(("127.0.0.1", upstream_port))
+        client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        threading.Thread(target=pipe, args=(client, upstream), daemon=True).start()
+        threading.Thread(target=pipe, args=(upstream, client), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    return listener.getsockname()[1]
+
+
+def run(directory, cert, proxy_port, path, attempts=3, part=None, sidecar=None, env=None, url=None):
+    dest = os.path.join(directory, "file.bin")
+    for name in os.listdir(directory):
+        if name.startswith("file.bin"):
+            os.unlink(os.path.join(directory, name))
+    full_url = url or "https://%s%s" % (HOST, path)
+    if part is not None:
+        with open(dest + ".part", "wb") as handle:
+            handle.write(part)
+    if sidecar is not None:
+        with open(dest + ".part.json", "w") as handle:
+            json.dump(sidecar, handle)
+    LOG.clear()
+    STATE.clear()
+    child_env = dict(os.environ)
+    for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"):
+        child_env.pop(name, None)
+    child_env["https_proxy"] = "http://127.0.0.1:%d" % proxy_port
+    child_env["NIGHTCAP_TEST_BACKOFF_MS"] = "20"
+    child_env.update(env or {})
+    started = time.time()
+    result = subprocess.run([FIXTURE, full_url, dest, cert, str(attempts)], env=child_env, capture_output=True,
+                            text=True, timeout=120)
+    return result, dest, time.time() - started
+
+
+def expect(condition, message):
+    if not condition:
+        print("FAIL:", message)
+        sys.exit(1)
+
+
+def expect_success(result, message):
+    expect(result.returncode == 0 and result.stdout.strip() == DIGEST,
+           "%s: code=%d out=%r err=%r" % (message, result.returncode, result.stdout, result.stderr))
 
 
 def main():
-    fixture, openssl = sys.argv[1:]
-    with tempfile.TemporaryDirectory(prefix="nightcap-download-") as directory:
-        root = Path(directory)
-        cert, key = root / "cert.pem", root / "key.pem"
-        subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-                        "-days", "1", "-subj", "/CN=download.test", "-addext",
-                        "subjectAltName=DNS:download.test", "-keyout", str(key),
-                        "-out", str(cert)], check=True, capture_output=True)
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(cert, key)
-        original = b"PK\x03\x04" + b"a" * 65532
-        changed = b"PK\x03\x04" + b"b" * 65532
+    with tempfile.TemporaryDirectory() as directory:
+        cert, upstream = serve(directory)
+        port = proxy(upstream)
+        url = lambda path: "https://%s%s" % (HOST, path)
 
-        def run(destination, responses, success, attempts=1, path="/archive"):
-            failures, requests = [], []
-            with socket.socket() as listener:
-                listener.bind(("127.0.0.1", 0))
-                listener.listen()
-                listener.settimeout(5)
+        result, dest, _ = run(directory, cert, port, "/plain")
+        expect_success(result, "plain download")
+        expect(not os.path.exists(dest + ".part") and not os.path.exists(dest + ".part.json"), "plain leaves no part")
+        expect(LOG == [("/plain", None, None)], "plain request shape %r" % LOG)
 
-                def serve():
-                    try:
-                        for response in responses:
-                            connection, _ = listener.accept()
-                            with connection:
-                                connection.settimeout(5)
-                                assert read_headers(connection).startswith("CONNECT download.test:443 ")
-                                connection.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
-                                with context.wrap_socket(connection, server_side=True) as tls:
-                                    requests.append(read_headers(tls))
-                                    try:
-                                        tls.sendall(response)
-                                    except (ssl.SSLError, ConnectionError):
-                                        pass
-                    except BaseException as error:
-                        failures.append(error)
+        half = DATA[:102400]
+        result, dest, _ = run(directory, cert, port, "/resume", part=half, sidecar={"url": url("/resume"), "etag": '"v1"'})
+        expect_success(result, "resume")
+        expect(LOG[0] == ("/resume", "bytes=102400-", '"v1"'), "resume headers %r" % LOG)
 
-                thread = threading.Thread(target=serve, daemon=True)
-                thread.start()
-                env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
-                env["https_proxy"] = f"http://127.0.0.1:{listener.getsockname()[1]}"
-                process = subprocess.run([fixture, "https://download.test" + path,
-                                          str(destination), str(cert), str(attempts)],
-                                         env=env, capture_output=True, text=True, timeout=15)
-                thread.join(6)
-                assert not thread.is_alive(), "server did not finish"
-                assert not failures, (failures, process.stderr, requests)
-                assert (process.returncode == 0) == success, process.stderr
-                if success:
-                    assert process.stdout.strip() == hashlib.sha256(destination.read_bytes()).hexdigest()
-                return requests
+        result, _, _ = run(directory, cert, port, "/ignore-range", part=half,
+                           sidecar={"url": url("/ignore-range"), "etag": '"v1"'})
+        expect_success(result, "restart after a 200 to a resume")
 
-        def response(body, status=200, etag='"v1"', length=None, extra=""):
-            return (f"HTTP/1.1 {status} Result\r\nContent-Length: "
-                    f"{len(body) if length is None else length}\r\nETag: {etag}\r\n"
-                    f"Connection: close\r\n{extra}\r\n").encode() + body
+        result, _, _ = run(directory, cert, port, "/etag-change", part=half,
+                           sidecar={"url": url("/etag-change"), "etag": '"v1"'})
+        expect_success(result, "changed ETag on a 206 restarts")
+        expect(LOG[0][1] == "bytes=102400-" and LOG[-1][1] is None, "etag change restart %r" % LOG)
 
-        def partial(destination):
-            run(destination, [response(original[:8192], length=len(original))], False)
-            assert not destination.exists()
-            assert Path(str(destination) + ".part").read_bytes() == original[:8192]
+        result, _, _ = run(directory, cert, port, "/bad-range", part=half,
+                           sidecar={"url": url("/bad-range"), "etag": '"v1"'})
+        expect_success(result, "wrong Content-Range restarts")
 
-        destination = root / "resume.apk"
-        partial(destination)
-        requests = run(destination, [response(original[8192:], status=206,
-            extra=f"Content-Range: bytes 8192-{len(original)-1}/{len(original)}\r\n")], True)
-        assert "Range: bytes=8192-" in requests[0]
-        assert 'If-Range: "v1"' in requests[0]
-        assert destination.read_bytes() == original
-        assert not Path(str(destination) + ".part").exists()
+        result, _, _ = run(directory, cert, port, "/range-416", part=half,
+                           sidecar={"url": url("/range-416"), "etag": '"v1"'})
+        expect_success(result, "416 restarts")
 
-        destination = root / "changed.apk"
-        partial(destination)
-        requests = run(destination, [response(changed, etag='"v2"'),
-                                     response(changed, etag='"v2"')], True, attempts=2)
-        assert "Range:" in requests[0] and "Range:" not in requests[1]
-        assert destination.read_bytes() == changed
+        result, _, _ = run(directory, cert, port, "/flaky")
+        expect_success(result, "partial transfer then resume")
+        expect(len(LOG) == 2 and LOG[1][1] is not None and LOG[1][2] == '"v1"', "partial then resume %r" % LOG)
 
-        destination = root / "outage.apk"
-        partial(destination)
-        run(destination, [response(b"service unavailable", status=503)], False)
-        assert Path(str(destination) + ".part").read_bytes() == original[:8192]
-        run(destination, [response(original[8192:], status=206,
-            extra=f"Content-Range: bytes 8192-{len(original)-1}/{len(original)}\r\n")], True)
-        assert destination.read_bytes() == original
+        result, _, _ = run(directory, cert, port, "/unavailable")
+        expect_success(result, "503 then success")
+        expect(len(LOG) == 2, "503 retried once %r" % LOG)
 
-        destination = root / "wrong-range.apk"
-        partial(destination)
-        run(destination, [response(original[4096:], status=206,
-            extra=f"Content-Range: bytes 4096-{len(original)-1}/{len(original)}\r\n"),
-            response(original)], True, attempts=2)
-        assert destination.read_bytes() == original
+        result, _, _ = run(directory, cert, port, "/redirect", part=half,
+                           sidecar={"url": url("/redirect"), "etag": '"v1"'})
+        expect_success(result, "redirect while resuming")
+        expect(LOG[0][1] == "bytes=102400-" and LOG[1][1] == "bytes=102400-", "redirect keeps Range %r" % LOG)
 
-        destination = root / "expired-range.apk"
-        partial(destination)
-        run(destination, [response(b"", status=416), response(original)], True, attempts=2)
-        assert destination.read_bytes() == original
+        result, _, _ = run(directory, cert, port, "/plain", part=half,
+                           sidecar={"url": url("/somewhere-else"), "etag": '"v1"'})
+        expect_success(result, "new URL ignores an old part")
+        expect(LOG == [("/plain", None, None)], "new URL starts at zero %r" % LOG)
 
-        destination = root / "changed-etag.apk"
-        partial(destination)
-        run(destination, [response(changed[8192:], status=206, etag='"v2"',
-            extra=f"Content-Range: bytes 8192-{len(changed)-1}/{len(changed)}\r\n"),
-            response(changed, etag='"v2"')], True, attempts=2)
-        assert destination.read_bytes() == changed
+        result, _, _ = run(directory, cert, port, "/flaky-weak")
+        expect_success(result, "weak ETag download")
+        expect(len(LOG) == 2 and LOG[1][1] is None, "weak ETag never resumes %r" % LOG)
 
-        destination = root / "redirect.apk"
-        partial(destination)
-        requests = run(destination, [response(b"redirect body", status=302,
-            extra="Location: https://download.test/redirected\r\n"),
-            response(original[8192:], status=206,
-            extra=f"Content-Range: bytes 8192-{len(original)-1}/{len(original)}\r\n")], True)
-        assert "GET /redirected " in requests[1]
-        assert destination.read_bytes() == original
+        result, dest, elapsed = run(directory, cert, port, "/stall", attempts=1, env={"NIGHTCAP_TEST_STALL_SECONDS": "2"})
+        expect(result.returncode == 1 and elapsed < 25, "stalled server abandoned in %.1fs: %r" % (elapsed, result))
 
-        destination = root / "new-url.apk"
-        partial(destination)
-        requests = run(destination, [response(changed, etag='"v2"')], True, path="/new-archive")
-        assert "Range:" not in requests[0]
-        assert destination.read_bytes() == changed
+        result, dest, _ = run(directory, cert, port, "/plain", env={"NIGHTCAP_TEST_EXPECTED_SHA256": "0" * 64})
+        expect(result.returncode == 1 and "does not match its published SHA-256" in result.stderr,
+               "sha mismatch message %r" % result.stderr)
+        expect(not os.path.exists(dest), "mismatching file is deleted")
 
-        destination = root / "weak-etag.apk"
-        run(destination, [response(original[:8192], length=len(original), etag='W/"v1"')], False)
-        requests = run(destination, [response(original)], True)
-        assert "Range:" not in requests[0]
-        assert destination.read_bytes() == original
-        print("HTTPS download: restart, resume, validators, outages, redirects and ranges passed")
+        result, dest, _ = run(directory, cert, port, "/plain", env={"NIGHTCAP_TEST_EXPECTED_SHA256": DIGEST})
+        expect_success(result, "matching expected SHA-256")
+
+        result, _, _ = run(directory, cert, port, "/redirect-evil", attempts=2)
+        expect(result.returncode == 1 and "host is not allowed" in result.stderr, "redirect to another host %r" % result.stderr)
+        expect(len(LOG) == 1, "disallowed redirect is not followed %r" % LOG)
+
+        result, _, _ = run(directory, cert, port, "/missing", attempts=3)
+        expect(result.returncode == 1 and "returned status 404" in result.stderr, "404 message %r" % result.stderr)
+        expect(len(LOG) == 1, "404 is not retried %r" % LOG)
+
+        result, _, _ = run(directory, cert, port, "/plain", url="http://%s/plain" % HOST)
+        expect(result.returncode == 1 and "only https" in result.stderr, "http URL refused %r" % result.stderr)
+    print("OK")
 
 
-if __name__ == "__main__":
-    main()
+main()

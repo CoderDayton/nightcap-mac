@@ -666,22 +666,26 @@ if(TARGET Nightcap::Update)
   find_package(CURL REQUIRED)
   pkg_check_modules(MINIZIP REQUIRED IMPORTED_TARGET minizip)
   add_executable(update_test
-    update/client_bundle_test.cc
-    update/compatibility_catalog_test.cc
-    update/elf_build_id_test.cc
-    update/file_digest_record_test.cc
-    update/payload_store_test.cc
-    update/readiness_canary_test.cc
-    update/payload_integrity_test.cc
-    update/unsafe_latest_runner_test.cc
-    update/update_coordinator_test.cc
-    update/update_test.cc)
+    update/zip_archive_test.cc
+    update/config_catalog_test.cc
+    update/store_test.cc
+    update/roblox_test.cc
+    update/flow_test.cc
+    update/cli_test.cc)
+  target_include_directories(update_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_definitions(update_test PRIVATE
+    NIGHTCAP_SHIPPED_CATALOG="${PROJECT_SOURCE_DIR}/config/roblox_compatibility.json")
   target_link_libraries(update_test PRIVATE
     Nightcap::Update
     CURL::libcurl
     PkgConfig::MINIZIP
+    nlohmann_json::nlohmann_json
     Nightcap::CompileOptions
     GTest::gtest_main)
+  if(TARGET nightcap-updater)
+    add_dependencies(update_test nightcap-updater)
+    target_compile_definitions(update_test PRIVATE NIGHTCAP_UPDATER_BINARY="$<TARGET_FILE:nightcap-updater>")
+  endif()
   if(TARGET macho_fixture_executable)
     add_dependencies(update_test macho_fixture_executable)
     target_compile_definitions(update_test PRIVATE
@@ -689,8 +693,9 @@ if(TARGET Nightcap::Update)
   endif()
   gtest_discover_tests(update_test)
 
-  add_executable(http_download_fixture update/http_download_fixture.cc)
-  target_link_libraries(http_download_fixture PRIVATE Nightcap::Update Nightcap::CompileOptions)
+  add_executable(http_download_fixture update/downloader_fixture.cc)
+  target_include_directories(http_download_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
+  target_link_libraries(http_download_fixture PRIVATE Nightcap::Update nlohmann_json::nlohmann_json Nightcap::CompileOptions)
   find_program(NIGHTCAP_TEST_PYTHON python3)
   find_program(NIGHTCAP_TEST_OPENSSL openssl)
   if(NIGHTCAP_TEST_PYTHON AND NIGHTCAP_TEST_OPENSSL)

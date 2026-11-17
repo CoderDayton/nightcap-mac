@@ -569,16 +569,16 @@ class Importer {
 
   void Zip(const Path& zip, int zip_level) {
     const std::string hint = LibraryName(zip.stem().string());
-    const update::ZipListResult listed = update::ListZipEntries(zip);
+    const auto listed = update::ListZipEntries(zip);
     if (!listed) {
-      result_->skipped.push_back(hint + ": " + listed.error);
+      result_->skipped.push_back(hint + ": " + listed.error().message);
       return;
     }
     static std::atomic<unsigned> counter{0};
     const Path temporary =
         library_ / (".import-" + std::to_string(getpid()) + "-" +
                     std::to_string(counter.fetch_add(1)));
-    for (const update::ZipEntry& entry : listed.entries) {
+    for (const update::ZipEntry& entry : *listed) {
       if (Stopped()) break;
       if (entry.directory) continue;
       const Path name(entry.name);
@@ -597,8 +597,9 @@ class Importer {
       } else if (!Spend(entry.uncompressed_size)) {
         break;
       } else {
-        update::ExtractZipEntry(zip, entry.name, temporary / name, max_bytes,
-                                &error);
+        if (auto extracted = update::ExtractZipEntry(zip, entry.name, temporary / name, max_bytes); !extracted) {
+          error = extracted.error().message;
+        }
       }
       if (!error.empty()) {
         result_->skipped.push_back(hint + ": " + entry.name + " " + error);

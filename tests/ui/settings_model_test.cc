@@ -1075,9 +1075,9 @@ TEST_F(SettingsModelTest, TheNewRowsReachTheLoadedConfig) {
   EXPECT_EQ(loaded.settings.fleasion.proxy_mode,
             config::FleasionProxyMode::kHosts);
   EXPECT_EQ(loaded.settings.discord_rpc.application_id, "123456789012345678");
-  const update::UpdateConfigResult updates = update::LoadUpdateConfig(file_);
-  ASSERT_TRUE(updates) << updates.error;
-  EXPECT_FALSE(updates.config.automatic);
+  const auto updates = update::LoadUpdateConfig(file_);
+  ASSERT_TRUE(updates) << updates.error().message;
+  EXPECT_FALSE(updates->automatic);
 }
 
 // A value for `setting` other than its default, or nothing when the row
