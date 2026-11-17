@@ -81,8 +81,8 @@ Makefile.cmake
 /base-error.zip
 *.log
 *.core
-core
-core.*
+/core
+/core.[0-9]*
 vgcore.*
 
 # Android core subset used by the linker
