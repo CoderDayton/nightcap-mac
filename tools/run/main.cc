@@ -80,7 +80,7 @@
 #include "nightcap/runtime/text_file.h"
 #include "nightcap/session/client_log.h"
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
-#include "nightcap/session/discord_rpc.h"
+#include "nightcap/session/discord_presence.h"
 #endif
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
 #include "nightcap/graphics/overlay_source.h"
@@ -297,8 +297,8 @@ struct GameWatch {
   std::shared_ptr<nightcap::session::ServerInfoOverlay> overlay;
 #endif
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
-  std::unique_ptr<nightcap::session::DiscordRpcSession> discord;
-  nightcap::session::LaunchRequest launch;
+  std::unique_ptr<nightcap::session::discord::Presence> discord;
+  nightcap::session::discord::Launch launch;
   bool public_join = false;
 #endif
   nightcap::session::ClientLogTail tail;
@@ -332,19 +332,19 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
 #endif
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
   if (discord == nullptr) return;
-  using Phase = nightcap::session::PresencePhase;
+  using Phase = nightcap::session::discord::Phase;
   switch (event.kind) {
     case Kind::kJoinRequest: public_join = event.public_server; break;
     case Kind::kJoining:
       launch = {};
       launch.place_id = event.place_id;
-      launch.game_instance_id = event.job_id;
-      if (!public_join) launch.access_code = "present";
+      launch.server_id = event.job_id;
+      launch.private_server = !public_join;
       public_join = false;
-      discord->Notify(Phase::kJoining, &launch);
+      discord->set(Phase::kJoining, &launch);
       break;
-    case Kind::kPlaying: discord->Notify(Phase::kPlaying, &launch); break;
-    case Kind::kLeft: discord->Notify(Phase::kBrowsing, nullptr); break;
+    case Kind::kPlaying: discord->set(Phase::kPlaying, &launch); break;
+    case Kind::kLeft: discord->set(Phase::kBrowsing, nullptr); break;
     case Kind::kServer: break;
   }
 #endif
@@ -370,10 +370,13 @@ void watch_game(const nightcap::config::Settings& settings, const std::filesyste
   std::string error;
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
   if (settings.discord_rpc.enabled) {
-    watch.discord = std::make_unique<nightcap::session::DiscordRpcSession>(settings.discord_rpc);
-    if (!watch.discord->Start(&error)) {
-      std::fprintf(stderr, "[nightcap] Discord off: %s\n", error.c_str());
-      watch.discord.reset();
+    nightcap::session::discord::PresenceOptions options;
+    options.settings = settings.discord_rpc;
+    auto started = nightcap::session::discord::Presence::start(std::move(options));
+    if (started) {
+      watch.discord = std::move(*started);
+    } else {
+      std::fprintf(stderr, "[nightcap] Discord off: %s\n", started.error().message.c_str());
     }
   }
 #endif

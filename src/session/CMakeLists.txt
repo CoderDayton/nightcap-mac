@@ -18,7 +18,7 @@ if(NOT TARGET CURL::libcurl)
   message(STATUS "Nightcap: Discord and the server-info overlay need libcurl; not built")
   return()
 endif()
-target_sources(nightcap_session PRIVATE https_json.cc discord_rpc.cc)
+target_sources(nightcap_session PRIVATE https_json.cc discord_presence.cc)
 target_compile_definitions(nightcap_session PUBLIC NIGHTCAP_HAS_DISCORD_RPC)
 target_link_libraries(nightcap_session PRIVATE CURL::libcurl)
 

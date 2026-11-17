@@ -383,7 +383,7 @@ if(NOT NIGHTCAP_CURL STREQUAL "OFF")
   find_package(CURL QUIET)
 endif()
 if(TARGET CURL::libcurl)
-  target_sources(session_test PRIVATE session/https_json_test.cc session/discord_rpc_test.cc)
+  target_sources(session_test PRIVATE session/https_json_test.cc session/discord_presence_test.cc)
 endif()
 gtest_discover_tests(session_test)
 
