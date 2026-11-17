@@ -141,7 +141,7 @@ struct CommandBuffer::State {
   PassState pass;
   RenderState render;
   EmittedState emitted;
-  Bindings bindings;
+  std::unique_ptr<Bindings> bindings = std::make_unique<Bindings>();
   EncodeCounts counts;
 
   Result<void> BeginRendering();

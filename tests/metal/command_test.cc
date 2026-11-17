@@ -185,6 +185,25 @@ TEST_F(MetalCommandTest, AnUncommittedBufferIsDroppedAndItsStateReused) {
   Run(*buffer);
 }
 
+TEST_F(MetalCommandTest, AFinishedBufferLetsGoOfWhatWasBound) {
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer);
+  std::weak_ptr<Texture> texture_seen;
+  std::weak_ptr<Buffer> data_seen;
+  {
+    auto texture = Target(kRGBA8Unorm, 4);
+    auto data = Shared(256);
+    ASSERT_TRUE(texture && data);
+    texture_seen = texture;
+    data_seen = data;
+    buffer->SetTexture(air::Stage::kFragment, 0, texture);
+    buffer->SetBuffer(air::Stage::kVertex, 0, data, 0);
+  }
+  Run(*buffer);
+  EXPECT_TRUE(texture_seen.expired());
+  EXPECT_TRUE(data_seen.expired());
+}
+
 TEST_F(MetalCommandTest, BuffersFinishInOrderAndOutliveTheirObjects) {
   auto texture = Target(kRGBA8Unorm, 4);
   ASSERT_TRUE(texture);

@@ -120,36 +120,38 @@ VkPrimitiveTopology Topology(Primitive primitive) {
 
 void CommandBuffer::SetBuffer(air::Stage stage, std::uint64_t slot, std::shared_ptr<Buffer> buffer,
                               std::uint64_t offset) {
-  if (slot >= kBufferSlots) return;
-  StageBindings::BufferBinding& binding = state_->bindings[static_cast<std::size_t>(stage)].buffers[slot];
+  if (slot >= kBufferSlots || state_->bindings == nullptr) return;
+  StageBindings::BufferBinding& binding = (*state_->bindings)[static_cast<std::size_t>(stage)].buffers[slot];
   if (binding.buffer != buffer) state_->render.dirty |= SetBit(air::SlotKind::kBuffer);
   binding = {std::move(buffer), offset};
   state_->render.dirty |= kDirtyOffsets | kDirtyVertexBuffers;
 }
 
 void CommandBuffer::SetBufferOffset(air::Stage stage, std::uint64_t slot, std::uint64_t offset) {
-  if (slot >= kBufferSlots) return;
-  state_->bindings[static_cast<std::size_t>(stage)].buffers[slot].offset = offset;
+  if (slot >= kBufferSlots || state_->bindings == nullptr) return;
+  (*state_->bindings)[static_cast<std::size_t>(stage)].buffers[slot].offset = offset;
   state_->render.dirty |= kDirtyOffsets | kDirtyVertexBuffers;
 }
 
 void CommandBuffer::SetTexture(air::Stage stage, std::uint64_t slot, std::shared_ptr<Texture> texture) {
-  if (slot >= kTextureSlots) return;
-  std::shared_ptr<Texture>& bound = state_->bindings[static_cast<std::size_t>(stage)].textures[slot];
+  if (slot >= kTextureSlots || state_->bindings == nullptr) return;
+  std::shared_ptr<Texture>& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].textures[slot];
   if (bound == texture) return;
   bound = std::move(texture);
   state_->render.dirty |= SetBit(air::SlotKind::kTexture);
 }
 
 void CommandBuffer::SetSampler(air::Stage stage, std::uint64_t slot, std::shared_ptr<Sampler> sampler) {
-  if (slot >= kSamplerSlots) return;
-  std::shared_ptr<Sampler>& bound = state_->bindings[static_cast<std::size_t>(stage)].samplers[slot];
+  if (slot >= kSamplerSlots || state_->bindings == nullptr) return;
+  std::shared_ptr<Sampler>& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].samplers[slot];
   if (bound == sampler) return;
   bound = std::move(sampler);
   state_->render.dirty |= SetBit(air::SlotKind::kSampler);
 }
 
-void CommandBuffer::ResetKernelBindings() { state_->bindings[static_cast<std::size_t>(air::Stage::kKernel)] = {}; }
+void CommandBuffer::ResetKernelBindings() {
+  if (state_->bindings != nullptr) (*state_->bindings)[static_cast<std::size_t>(air::Stage::kKernel)] = {};
+}
 
 void CommandBuffer::SetRenderPipeline(std::shared_ptr<RenderPipeline> pipeline) {
   RenderState& render = state_->render;
@@ -236,7 +238,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
   if (((render.dirty / kDirtySets) & kAllSets) != 0) {
     for (const ShaderLayout::Slot& slot : layout.slots) {
       if (slot.kind != air::SlotKind::kTexture) continue;
-      const std::shared_ptr<Texture>& texture = state.bindings[static_cast<std::size_t>(slot.stage)].textures[slot.index];
+      const std::shared_ptr<Texture>& texture = (*state.bindings)[static_cast<std::size_t>(slot.stage)].textures[slot.index];
       if (texture == nullptr || texture->is_drawable()) continue;
       const VkImageLayout wanted = ShaderImageLayout(*texture);
       if (texture->layout() == wanted) continue;
@@ -251,7 +253,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
   }
   if (!pass.rendering) NIGHTCAP_TRY_VOID(state.BeginRendering());
 
-  const StageBindings& vertex = state.bindings[static_cast<std::size_t>(air::Stage::kVertex)];
+  const StageBindings& vertex = (*state.bindings)[static_cast<std::size_t>(air::Stage::kVertex)];
   if ((render.dirty & kDirtyVertexBuffers) != 0) {
     for (std::uint32_t slot = 0; slot < kBufferSlots; ++slot) {
       if ((render.pipeline->vertex_buffers() & (1U << slot)) != 0 && vertex.buffers[slot].buffer == nullptr) {
@@ -266,7 +268,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
                                   .bind_point = VK_PIPELINE_BIND_POINT_GRAPHICS,
                                   .layout = &layout,
                                   .render_owner = &render.pipeline,
-                                  .bindings = &state.bindings,
+                                  .bindings = state.bindings.get(),
                                   .cache = state.cache,
                                   .local = &state.local,
                                   .submission = state.id,
@@ -386,7 +388,7 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
                                   .bind_point = VK_PIPELINE_BIND_POINT_COMPUTE,
                                   .layout = &pipeline->layout(),
                                   .compute_owner = &pipeline,
-                                  .bindings = &state.bindings,
+                                  .bindings = state.bindings.get(),
                                   .cache = state.cache,
                                   .local = &state.local,
                                   .submission = state.id,

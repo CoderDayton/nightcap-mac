@@ -277,8 +277,8 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
   state_->render = {};
   state_->render.viewport = {0.0, 0.0, static_cast<double>(area.width), static_cast<double>(area.height), 0.0, 1.0};
   state_->render.scissor.extent = area;
-  state_->bindings[static_cast<std::size_t>(air::Stage::kVertex)] = {};
-  state_->bindings[static_cast<std::size_t>(air::Stage::kFragment)] = {};
+  (*state_->bindings)[static_cast<std::size_t>(air::Stage::kVertex)] = {};
+  (*state_->bindings)[static_cast<std::size_t>(air::Stage::kFragment)] = {};
   state_->in_pass = true;
   ++state_->counts.passes;
   return {};
@@ -537,6 +537,8 @@ Result<void> CommandBuffer::Commit() {
     }
   }
   presents.clear();
+  state_->bindings.reset();
+  state_->render = {};
   state_->committed = true;
   {
     const std::lock_guard guard(queue.lock);
