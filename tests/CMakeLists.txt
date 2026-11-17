@@ -297,9 +297,15 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     COMMAND nightcap-darwin-tbd gamecontroller > "${gamecontroller_tbd}"
     DEPENDS nightcap-darwin-tbd
     COMMENT "Generating GameController.tbd")
+  set(corehaptics_tbd "${fixture_dir}/CoreHaptics.tbd")
+  add_custom_command(
+    OUTPUT "${corehaptics_tbd}"
+    COMMAND nightcap-darwin-tbd corehaptics > "${corehaptics_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating CoreHaptics.tbd")
   nightcap_macho_fixture(darwin_fixture_gamecontroller_probe OBJC
     SOURCES darwin/fixtures/gamecontroller_probe.m
-    LINK "${gamecontroller_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    LINK "${gamecontroller_tbd}" "${corehaptics_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/gamecontroller_probe")
   add_dependencies(darwin_test darwin_fixture_gamecontroller_probe)
   set(metal_tbd "${fixture_dir}/Metal.tbd")

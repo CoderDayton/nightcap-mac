@@ -53,6 +53,7 @@ class SdlBackend : public Backend {
   ~SdlBackend() override {
     window::ClearMouseLockQueryCallback();
     window::ClearPlatformEventObserver();
+    gc::set_rumble_sink(nullptr);
     pad_.shutdown();
     for (void* context : contexts_) window::DestroyGlContext(context);
     mtl::close_layers(0);
@@ -72,6 +73,7 @@ class SdlBackend : public Backend {
                                      this);
     const Result<void> pads = pad_.initialize(nullptr, [](void*, const platform::GamepadEvent& event) { gc::push(event); });
     if (!pads) std::fprintf(stderr, "[nightcap] %s\n", pads.error().message.c_str());
+    else gc::set_rumble_sink(&platform::RumbleGamepad);
     return true;
   }
 

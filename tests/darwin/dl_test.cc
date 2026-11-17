@@ -66,7 +66,9 @@ TEST_F(DarwinDl, OpensHostLibrariesByName) {
   EXPECT_EQ(close(handle), 0);
   EXPECT_EQ(close(handle), 0);
   EXPECT_EQ(close(handle), -1) << "closed more often than opened";
+  EXPECT_NE(error(), nullptr);
   EXPECT_EQ(sym(handle, "getpid"), nullptr) << "a closed handle is dead";
+  EXPECT_NE(error(), nullptr);
 
   for (const char* alias : {"libSystem.B.dylib", "/usr/lib/libSystem.dylib", "libSystem.dylib"}) {
     void* const other = open(alias, kLazy);

@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_timer.h>
 
 #include <cstdio>
@@ -77,6 +78,9 @@ void SdlGamepadManager::describe(std::uint32_t id, SDL_Gamepad* gamepad, bool re
   for (int axis = 0; axis < SDL_GAMEPAD_AXIS_COUNT; ++axis) {
     if (SDL_GamepadHasAxis(gamepad, static_cast<SDL_GamepadAxis>(axis))) descriptor.axes |= std::uint32_t{1} << axis;
   }
+  const SDL_PropertiesID properties = SDL_GetGamepadProperties(gamepad);
+  descriptor.rumble = SDL_GetBooleanProperty(properties, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
+  descriptor.trigger_rumble = SDL_GetBooleanProperty(properties, SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false);
   emit(GamepadConnectionEvent{id, true, std::move(descriptor), remapped});
 }
 
@@ -116,6 +120,24 @@ void SdlGamepadManager::emit_state(std::uint32_t id, SDL_Gamepad* gamepad) {
       emit(GamepadButtonEvent{id, static_cast<std::uint8_t>(button), SDL_GetGamepadButton(gamepad, sdl_button)});
     }
   }
+}
+
+bool RumbleGamepad(std::int64_t instance_id, const GamepadRumble& motors, std::string* error) {
+  constexpr Uint32 kHoldMs = 0xFFFF;
+  SDL_Gamepad* gamepad = valid_id(instance_id) ? SDL_GetGamepadFromID(static_cast<SDL_JoystickID>(instance_id)) : nullptr;
+  if (gamepad == nullptr) {
+    if (error != nullptr) *error = "the gamepad is not open";
+    return false;
+  }
+  std::string failed;
+  if (!SDL_RumbleGamepad(gamepad, motors.low, motors.high, kHoldMs)) failed = std::string("handles: ") + SDL_GetError();
+  const SDL_PropertiesID properties = SDL_GetGamepadProperties(gamepad);
+  if (SDL_GetBooleanProperty(properties, SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false) &&
+      !SDL_RumbleGamepadTriggers(gamepad, motors.left_trigger, motors.right_trigger, kHoldMs)) {
+    failed += (failed.empty() ? "triggers: " : "; triggers: ") + std::string(SDL_GetError());
+  }
+  if (!failed.empty() && error != nullptr) *error = std::move(failed);
+  return failed.empty();
 }
 
 bool SdlGamepadManager::handle_event(const GamepadEvent& event) {

@@ -3,8 +3,11 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <cmath>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "darwin/gamecontroller.h"
 #include "nightcap/darwin/foundation.h"
@@ -19,13 +22,28 @@ using namespace platform;
 
 constexpr std::int64_t kPad = 7;
 
-GamepadEvent connection(bool connected) {
+GamepadEvent connection(bool connected, bool rumble = false, bool trigger_rumble = false) {
   GamepadConnectionEvent event;
   event.instance_id = kPad;
   event.connected = connected;
   event.descriptor.name = "Test Pad";
+  event.descriptor.rumble = rumble;
+  event.descriptor.trigger_rumble = trigger_rumble;
   return {0, event};
 }
+
+struct Rumbled {
+  std::int64_t instance;
+  GamepadRumble motors;
+};
+std::vector<Rumbled> g_rumbled;
+bool g_rumble_fails = false;
+bool record_rumble(std::int64_t instance, const GamepadRumble& motors, std::string* error) {
+  g_rumbled.push_back({instance, motors});
+  if (g_rumble_fails) *error = "the pad refused";
+  return !g_rumble_fails;
+}
+GamepadRumble last_rumble() { return g_rumbled.empty() ? GamepadRumble{} : g_rumbled.back().motors; }
 GamepadEvent button(int which, bool down) { return {0, GamepadButtonEvent{kPad, static_cast<std::uint8_t>(which), down}}; }
 GamepadEvent axis(int which, int value) { return {0, GamepadAxisEvent{kPad, static_cast<std::uint8_t>(which), static_cast<std::int16_t>(value)}}; }
 
@@ -38,8 +56,10 @@ class DarwinGameController : public ::testing::Test {
     linker_->add_host_library(make_libobjc());
     linker_->add_host_library(make_foundation());
     linker_->add_host_library(make_corefoundation());
+    linker_->add_host_library(make_corehaptics());
     linker_->add_host_library(make_gamecontroller());
     attach_objc(*linker_);
+    gc::set_rumble_sink(record_rumble);
     const Result<void> loaded = linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "gamecontroller_probe");
     ASSERT_TRUE(loaded) << loaded.error().message;
     set_loaded_images(linker_->images());
@@ -50,7 +70,20 @@ class DarwinGameController : public ::testing::Test {
     call("_probe_observe");
   }
 
-  void TearDown() override { send(connection(false)); }
+  void SetUp() override {
+    g_rumbled.clear();
+    g_rumble_fails = false;
+  }
+  void TearDown() override {
+    for (int motor = 0; motor < 4; ++motor) motor_close(motor);
+    send(connection(false));
+  }
+  static int motor_open(int which) { return probe<int (*)(int)>(linker_, "_probe_motor_open")(which); }
+  static int motor_set(int which, float intensity) {
+    return probe<int (*)(int, float)>(linker_, "_probe_motor_set")(which, intensity);
+  }
+  static void motor_close(int which) { probe<int (*)(int)>(linker_, "_probe_motor_close")(which); }
+  static int supports(bool triggers) { return probe<int (*)(int)>(linker_, "_probe_supports")(triggers ? 1 : 0); }
 
   static int call(const char* name) {
     const auto fn = probe<int (*)()>(linker_, name);
@@ -138,6 +171,138 @@ TEST_F(DarwinGameController, TheDpadMakesItsDirectionsAnAxis) {
   send(button(11, false));
   EXPECT_EQ(call("_probe_dpad_y_percent"), 0);
   EXPECT_EQ(call("_probe_dpad_calls"), before + 2);
+}
+
+TEST_F(DarwinGameController, APadThatCannotRumbleHasNoHaptics) {
+  send(connection(true));
+  EXPECT_EQ(call("_probe_has_haptics"), 0);
+}
+
+TEST_F(DarwinGameController, HapticsOfferTriggersOnlyWhenThePadHasThem) {
+  send(connection(true, true));
+  ASSERT_EQ(call("_probe_has_haptics"), 1);
+  EXPECT_EQ(supports(false), 1);
+  EXPECT_EQ(supports(true), 0);
+  EXPECT_EQ(motor_open(0), 1);
+  EXPECT_EQ(motor_open(2), 0) << "no trigger engine for a pad without trigger motors";
+  EXPECT_EQ(call("_probe_infinite_is_long"), 1);
+  send(connection(false));
+  send(connection(true, true, true));
+  EXPECT_EQ(supports(true), 1);
+  EXPECT_EQ(motor_open(2), 1);
+}
+
+TEST_F(DarwinGameController, TheClientsRumbleReachesThePad) {
+  send(connection(true, true, true));
+  for (int motor = 0; motor < 4; ++motor) ASSERT_EQ(motor_open(motor), 1);
+  EXPECT_TRUE(g_rumbled.empty()) << "starting an engine does not rumble";
+
+  ASSERT_EQ(motor_set(0, 0.5f), 1);
+  ASSERT_EQ(motor_set(1, 1.0f), 1);
+  ASSERT_FALSE(g_rumbled.empty());
+  EXPECT_EQ(g_rumbled.back().instance, kPad);
+  EXPECT_EQ(last_rumble(), (GamepadRumble{32768, 65535, 0, 0}));
+
+  ASSERT_EQ(motor_set(0, 0.25f), 1);
+  EXPECT_EQ(last_rumble(), (GamepadRumble{16384, 65535, 0, 0})) << "a running player follows its intensity";
+  ASSERT_EQ(motor_set(3, 1.0f), 1);
+  EXPECT_EQ(last_rumble().right_trigger, 65535);
+
+  const std::size_t sent = g_rumbled.size();
+  ASSERT_EQ(motor_set(1, 1.0f), 1);
+  EXPECT_EQ(g_rumbled.size(), sent) << "an unchanged level is not sent again";
+
+  for (int motor = 0; motor < 4; ++motor) ASSERT_EQ(motor_set(motor, 0.0f), 1);
+  EXPECT_EQ(last_rumble(), GamepadRumble{});
+}
+
+TEST_F(DarwinGameController, OutOfRangeIntensitiesAreClamped) {
+  send(connection(true, true));
+  ASSERT_EQ(motor_open(0), 1);
+  ASSERT_EQ(motor_set(0, 7.0f), 1);
+  EXPECT_EQ(last_rumble().low, 65535);
+  ASSERT_EQ(motor_set(0, -1.0f), 1);
+  EXPECT_EQ(last_rumble().low, 0);
+  ASSERT_EQ(motor_set(0, 0.5f), 1);
+  ASSERT_EQ(motor_set(0, std::nanf("")), 1);
+  EXPECT_EQ(last_rumble().low, 0) << "NaN is no rumble";
+}
+
+TEST_F(DarwinGameController, StoppingTheEngineOrDroppingThePlayerEndsTheRumble) {
+  send(connection(true, true));
+  ASSERT_EQ(motor_open(0), 1);
+  ASSERT_EQ(motor_set(0, 1.0f), 1);
+  ASSERT_EQ(last_rumble().low, 65535);
+  probe<int (*)(int)>(linker_, "_probe_motor_drop_player")(0);
+  EXPECT_EQ(last_rumble().low, 0) << "a released player stops its motor";
+
+  ASSERT_EQ(motor_set(0, 1.0f), 1);
+  ASSERT_EQ(last_rumble().low, 65535);
+  const int completions = call("_probe_completions");
+  motor_close(0);
+  EXPECT_EQ(last_rumble().low, 0);
+  EXPECT_EQ(call("_probe_completions"), completions + 1);
+}
+
+TEST_F(DarwinGameController, UnpluggingStopsTheEnginesAndTellsTheClient) {
+  send(connection(true, true));
+  ASSERT_EQ(motor_open(0), 1);
+  ASSERT_EQ(motor_open(1), 1);
+  ASSERT_EQ(motor_set(0, 1.0f), 1);
+  const int stopped = call("_probe_stopped_calls");
+  const std::size_t sent = g_rumbled.size();
+  send(connection(false));
+  EXPECT_EQ(call("_probe_stopped_calls"), stopped + 2);
+  EXPECT_EQ(call("_probe_stopped_reason"), 6) << "CHHapticEngineStoppedReasonGameControllerDisconnect";
+  EXPECT_EQ(g_rumbled.size(), sent) << "nothing is sent to a pad that is gone";
+  EXPECT_EQ(motor_set(0, 1.0f), 0) << "the client's handler dropped the motor";
+}
+
+TEST_F(DarwinGameController, APadThatRefusesRumbleDoesNotStopTheClient) {
+  send(connection(true, true));
+  ASSERT_EQ(motor_open(0), 1);
+  g_rumble_fails = true;
+  EXPECT_EQ(motor_set(0, 1.0f), 1);
+  EXPECT_EQ(motor_set(0, 0.5f), 1);
+  EXPECT_EQ(g_rumbled.size(), 2U) << "each new level is still tried";
+}
+
+TEST_F(DarwinGameController, AHeldLevelIsResentBeforeSdlLetsItGo) {
+  send(connection(true, true));
+  ASSERT_EQ(motor_open(0), 1);
+  ASSERT_EQ(motor_set(0, 1.0f), 1);
+  const std::size_t sent = g_rumbled.size();
+  const auto now = std::chrono::steady_clock::now();
+  gc::refresh_rumble(now + std::chrono::seconds(10));
+  EXPECT_EQ(g_rumbled.size(), sent) << "SDL still holds it";
+  gc::refresh_rumble(now + std::chrono::seconds(31));
+  ASSERT_EQ(g_rumbled.size(), sent + 1);
+  EXPECT_EQ(last_rumble().low, 65535);
+  gc::refresh_rumble(now + std::chrono::seconds(32));
+  EXPECT_EQ(g_rumbled.size(), sent + 1) << "the hold restarted with the resend";
+
+  ASSERT_EQ(motor_set(0, 0.0f), 1);
+  const std::size_t stopped = g_rumbled.size();
+  gc::refresh_rumble(now + std::chrono::seconds(120));
+  EXPECT_EQ(g_rumbled.size(), stopped) << "a stopped pad is left alone";
+}
+
+TEST_F(DarwinGameController, AStopThePadRefusedIsTriedAgain) {
+  send(connection(true, true));
+  ASSERT_EQ(motor_open(0), 1);
+  ASSERT_EQ(motor_set(0, 1.0f), 1);
+  g_rumble_fails = true;
+  ASSERT_EQ(motor_set(0, 0.0f), 1);
+  ASSERT_EQ(last_rumble(), GamepadRumble{});
+  const std::size_t tried = g_rumbled.size();
+  g_rumble_fails = false;
+  ASSERT_EQ(motor_set(0, 0.0f), 1);
+  gc::refresh_rumble(std::chrono::steady_clock::now() + std::chrono::seconds(31));
+  EXPECT_GT(g_rumbled.size(), tried) << "the refused stop is sent again";
+  EXPECT_EQ(last_rumble(), GamepadRumble{});
+  const std::size_t settled = g_rumbled.size();
+  gc::refresh_rumble(std::chrono::steady_clock::now() + std::chrono::seconds(120));
+  EXPECT_EQ(g_rumbled.size(), settled) << "once it went through, nothing more is sent";
 }
 
 TEST_F(DarwinGameController, DisconnectingRemovesTheControllerAndPostsTheNotification) {

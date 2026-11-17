@@ -25,8 +25,60 @@ typedef long NSInteger;
 @end
 
 @interface NSArray : NSObject
++ (id)arrayWithObject:(id)object;
++ (id)arrayWithObjects:(id)first, ...;
 - (NSUInteger)count;
 - (id)objectAtIndex:(NSUInteger)index;
+- (id)retain;
+- (void)release;
+@end
+
+@interface NSSet : NSObject
+- (BOOL)containsObject:(id)object;
+@end
+
+@interface CHHapticEventParameter : NSObject
+- (id)initWithParameterID:(id)parameter value:(float)value;
+- (void)release;
+@end
+
+@interface CHHapticDynamicParameter : NSObject
+- (id)initWithParameterID:(id)parameter value:(float)value relativeTime:(double)time;
+- (void)release;
+@end
+
+@interface CHHapticEvent : NSObject
+- (id)initWithEventType:(id)type parameters:(NSArray*)parameters relativeTime:(double)time duration:(double)duration;
+- (void)release;
+@end
+
+@interface CHHapticPattern : NSObject
+- (id)initWithEvents:(NSArray*)events parameters:(NSArray*)parameters error:(id*)error;
+- (void)release;
+@end
+
+@interface HapticPlayer : NSObject
+- (BOOL)startAtTime:(double)time error:(id*)error;
+- (BOOL)stopAtTime:(double)time error:(id*)error;
+- (BOOL)sendParameters:(NSArray*)parameters atTime:(double)time error:(id*)error;
+- (BOOL)cancelAndReturnError:(id*)error;
+- (id)retain;
+- (void)release;
+@end
+
+@interface CHHapticEngine : NSObject
+- (BOOL)startAndReturnError:(id*)error;
+- (void)stopWithCompletionHandler:(void (^)(id error))handler;
+- (void)setStoppedHandler:(void (^)(NSInteger reason))handler;
+- (void)setResetHandler:(void (^)(void))handler;
+- (HapticPlayer*)createPlayerWithPattern:(CHHapticPattern*)pattern error:(id*)error;
+- (id)retain;
+- (void)release;
+@end
+
+@interface GCDeviceHaptics : NSObject
+- (NSSet*)supportedLocalities;
+- (CHHapticEngine*)createEngineWithLocality:(id)locality;
 @end
 
 @interface NSNotificationCenter : NSObject
@@ -67,10 +119,16 @@ typedef long NSInteger;
 - (NSInteger)playerIndex;
 - (void)setPlayerIndex:(NSInteger)index;
 - (void)setControllerPausedHandler:(void (^)(id controller))handler;
+- (GCDeviceHaptics*)haptics;
 @end
 
 extern id GCControllerDidConnectNotification;
 extern id GCControllerDidDisconnectNotification;
+extern id GCHapticsLocalityHandles, GCHapticsLocalityTriggers, GCHapticsLocalityLeftHandle, GCHapticsLocalityRightHandle;
+extern id GCHapticsLocalityLeftTrigger, GCHapticsLocalityRightTrigger;
+extern const float GCHapticDurationInfinite;
+extern id CHHapticEventParameterIDHapticIntensity, CHHapticEventTypeHapticContinuous;
+extern id CHHapticDynamicParameterIDHapticIntensityControl;
 
 static int g_button_calls, g_pressed_calls, g_stick_calls, g_dpad_calls, g_pad_calls, g_pause_calls, g_connects, g_disconnects;
 static id g_last_element;
@@ -136,5 +194,140 @@ int probe_stick_y_percent(void) { return (int)([[[[first() extendedGamepad] left
 int probe_stick_up_percent(void) { return (int)([[[[first() extendedGamepad] leftThumbstick] up] value] * 100.0f + 0.5f); }
 int probe_dpad_up_pressed(void) { return [[[[first() extendedGamepad] dpad] up] isPressed]; }
 int probe_dpad_y_percent(void) { return (int)([[[[first() extendedGamepad] dpad] yAxis] value] * 100.0f); }
+
+typedef struct {
+  CHHapticEngine* engine;
+  HapticPlayer* player;
+  BOOL active;
+} Motor;
+static Motor g_motors[4];
+static int g_stopped_calls, g_stopped_reason, g_completions;
+
+static id locality(int which) {
+  switch (which) {
+    case 0: return GCHapticsLocalityLeftHandle;
+    case 1: return GCHapticsLocalityRightHandle;
+    case 2: return GCHapticsLocalityLeftTrigger;
+    default: return GCHapticsLocalityRightTrigger;
+  }
+}
+
+int probe_has_haptics(void) { return [first() haptics] != nil; }
+int probe_supports(int triggers) {
+  return [[[first() haptics] supportedLocalities] containsObject:triggers ? GCHapticsLocalityTriggers : GCHapticsLocalityHandles];
+}
+int probe_infinite_is_long(void) { return GCHapticDurationInfinite > 1e30f; }
+int probe_stopped_calls(void) { return g_stopped_calls; }
+int probe_stopped_reason(void) { return g_stopped_reason; }
+int probe_completions(void) { return g_completions; }
+
+static int motor_open(int which) {
+  CHHapticEngine* engine = [[[first() haptics] createEngineWithLocality:locality(which)] retain];
+  if (engine == nil) return 0;
+  id error = nil;
+  [engine startAndReturnError:&error];
+  if (error != nil) {
+    [engine release];
+    return -1;
+  }
+  Motor* motor = &g_motors[which];
+  [engine setStoppedHandler:^(NSInteger reason) {
+    g_stopped_calls++;
+    g_stopped_reason = (int)reason;
+    [motor->player release];
+    motor->player = nil;
+    [motor->engine release];
+    motor->engine = nil;
+  }];
+  [engine setResetHandler:^{
+    [motor->player release];
+    motor->player = nil;
+    [motor->engine startAndReturnError:0];
+  }];
+  motor->engine = engine;
+  motor->active = 0;
+  return 1;
+}
+
+static int motor_set(int which, float intensity) {
+  Motor* motor = &g_motors[which];
+  if (motor->engine == nil) return 0;
+  id error = nil;
+  if (intensity == 0.0f) {
+    if (motor->player != nil && motor->active) [motor->player stopAtTime:0 error:&error];
+    motor->active = 0;
+    return 1;
+  }
+  if (motor->player == nil) {
+    CHHapticEventParameter* parameter =
+        [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticIntensity value:1.0f];
+    CHHapticEvent* event = [[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticContinuous
+                                                         parameters:[NSArray arrayWithObjects:parameter, nil]
+                                                       relativeTime:0
+                                                           duration:GCHapticDurationInfinite];
+    NSArray* none = [[NSArray alloc] init];
+    CHHapticPattern* pattern = [[CHHapticPattern alloc] initWithEvents:[NSArray arrayWithObject:event]
+                                                            parameters:none
+                                                                 error:&error];
+    motor->player = [[motor->engine createPlayerWithPattern:pattern error:&error] retain];
+    motor->active = 0;
+    [none release];
+    [pattern release];
+    [event release];
+    [parameter release];
+    if (motor->player == nil) return -1;
+  }
+  CHHapticDynamicParameter* control =
+      [[CHHapticDynamicParameter alloc] initWithParameterID:CHHapticDynamicParameterIDHapticIntensityControl
+                                                      value:intensity
+                                               relativeTime:0];
+  [motor->player sendParameters:[NSArray arrayWithObject:control] atTime:0 error:&error];
+  [control release];
+  if (!motor->active) {
+    [motor->player startAtTime:0 error:&error];
+    motor->active = 1;
+  }
+  return 1;
+}
+
+int probe_motor_open(int which) {
+  int result;
+  @autoreleasepool {
+    result = motor_open(which);
+  }
+  return result;
+}
+
+int probe_motor_set(int which, float intensity) {
+  int result;
+  @autoreleasepool {
+    result = motor_set(which, intensity);
+  }
+  return result;
+}
+
+int probe_motor_close(int which) {
+  Motor* motor = &g_motors[which];
+  if (motor->player != nil) {
+    [motor->player cancelAndReturnError:0];
+    [motor->player release];
+    motor->player = nil;
+  }
+  if (motor->engine != nil) {
+    [motor->engine stopWithCompletionHandler:^(id error) { g_completions++; }];
+    [motor->engine release];
+    motor->engine = nil;
+  }
+  motor->active = 0;
+  return 1;
+}
+
+int probe_motor_drop_player(int which) {
+  Motor* motor = &g_motors[which];
+  [motor->player release];
+  motor->player = nil;
+  motor->active = 0;
+  return 1;
+}
 
 int main(void) { return 0; }

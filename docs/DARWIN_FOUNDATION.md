@@ -82,8 +82,18 @@ Nightcap's Foundation is C++ written on its own Objective-C runtime
 - **GameController.** `GCController` with an extended gamepad (buttons, triggers,
   thumbsticks, d-pad), value and pressed handlers, the paused handler, player
   index and the connect/disconnect notifications. SDL's gamepad owner
-  (`src/platform`, from Nightcap 0.x) feeds it from the SDL event pump. Motion,
-  battery, haptics and lights are not implemented.
+  (`src/platform`, from Nightcap 0.x) feeds it from the SDL event pump.
+  `haptics` exists for a pad SDL can rumble, with trigger localities only
+  when it has trigger motors. Its CoreHaptics engines take continuous
+  patterns whose intensity control drives `SDL_RumbleGamepad` (left handle
+  low, right handle high) and `SDL_RumbleGamepadTriggers`. Each motor runs
+  at the strongest playing player on a running engine, clamped to 0–1. A
+  level is sent when it changes. A held level is resent every 30 s, inside
+  SDL's 65 s hold, and a level the pad refused is retried on that beat. The
+  handle and trigger motors are tried separately, so one failing does not
+  stop the other.
+  Unplugging a pad stops its engines with reason 6 (game controller
+  disconnected). Motion, battery and lights are not implemented.
 - **Camera, web view and the small frameworks.** See "Camera capture", "WebKit"
   and "Frameworks that answer no" below.
 - **Key-value observing.** `NSObject` keeps observers per key and notifies them

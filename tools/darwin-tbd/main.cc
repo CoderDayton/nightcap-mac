@@ -36,6 +36,7 @@ int main(int argc, char** argv) {
                                                 : which == "coregraphics"    ? nightcap::darwin::make_coregraphics()
                                                 : which == "iokit"           ? nightcap::darwin::make_iokit()
                                                 : which == "gamecontroller"  ? nightcap::darwin::make_gamecontroller()
+                                                : which == "corehaptics"     ? nightcap::darwin::make_corehaptics()
                                                 : which == "security"        ? nightcap::darwin::make_security()
                                                 : which == "coretext"        ? nightcap::darwin::make_coretext()
                                                 : which == "coreaudio"       ? nightcap::darwin::make_coreaudio()

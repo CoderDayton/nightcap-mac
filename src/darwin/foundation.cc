@@ -235,12 +235,15 @@ loader::HostLibrary make_usernotifications() {
 }
 
 loader::HostLibrary make_corehaptics() {
-  return string_constants("CoreHaptics", {"CHHapticDynamicParameterIDHapticIntensityControl",
-                                          "CHHapticEventParameterIDHapticIntensity", "CHHapticEventTypeHapticContinuous"});
+  loader::HostLibrary library = string_constants(
+      "CoreHaptics", {"CHHapticDynamicParameterIDHapticIntensityControl", "CHHapticEventParameterIDHapticIntensity",
+                      "CHHapticEventTypeHapticContinuous"});
+  export_classes(library, {"CHHapticDynamicParameter", "CHHapticEvent", "CHHapticEventParameter", "CHHapticPattern", "CHHapticEngine"});
+  return library;
 }
 
 loader::HostLibrary make_gamecontroller() {
-  static double infinite = 1e38;
+  static float infinite = 1e38f;
   loader::HostLibrary library = string_constants(
       "GameController",
       {"GCControllerDidConnectNotification", "GCControllerDidDisconnectNotification", "GCHapticsLocalityHandles",

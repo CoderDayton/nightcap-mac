@@ -25,7 +25,16 @@ struct GamepadDescriptor {
   // joystick indices.
   std::uint32_t buttons = 0;
   std::uint32_t axes = 0;
+  bool rumble = false;
+  bool trigger_rumble = false;
 };
+
+struct GamepadRumble {
+  std::uint16_t low = 0, high = 0, left_trigger = 0, right_trigger = 0;
+  bool operator==(const GamepadRumble&) const = default;
+};
+
+bool RumbleGamepad(std::int64_t instance_id, const GamepadRumble& motors, std::string* error);
 
 struct GamepadConnectionEvent {
   std::int64_t instance_id = 0;

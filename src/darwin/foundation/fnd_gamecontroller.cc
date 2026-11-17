@@ -5,9 +5,14 @@
 // gamepad whose buttons, triggers, sticks and d-pad carry values and handlers.
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../gamecontroller.h"
@@ -38,7 +43,7 @@ struct Input {
 
   ~Input() {
     for (Id block : {value_handler, pressed_handler}) {
-      if (block != nullptr) objc::release(block);
+      if (block != nullptr) block_release(block);
     }
     for (auto& entry : parts) objc::release(entry.second);
   }
@@ -68,8 +73,8 @@ Id part(Id self, const char* name) {
 Id part_get(Id self, Sel selector) { return part(self, selector); }
 
 void replace_block(Id& slot, Id block) {
-  Id copy = block != nullptr ? objc::retain(block) : nullptr;
-  if (slot != nullptr) objc::release(slot);
+  Id copy = block != nullptr ? static_cast<Id>(block_copy(block)) : nullptr;
+  if (slot != nullptr) block_release(slot);
   slot = copy;
 }
 void set_value_handler(Id self, Sel, Id block) { replace_block(in(self).value_handler, block); }
@@ -170,10 +175,328 @@ void post(const char* name, Id controller) {
   msg<void>(center, "postNotificationName:object:", constant_string(name), controller);
 }
 
+enum Motor : unsigned { kLowMotor = 1, kHighMotor = 2, kLeftTriggerMotor = 4, kRightTriggerMotor = 8 };
+constexpr unsigned kHandleMotors = kLowMotor | kHighMotor, kTriggerMotors = kLeftTriggerMotor | kRightTriggerMotor;
+constexpr std::int64_t kStoppedByDisconnect = 6;
+
+struct Haptics {
+  std::int64_t instance = 0;
+  bool triggers = false;
+};
+struct Engine {
+  std::int64_t instance = 0;
+  unsigned motors = 0;
+  bool running = false;
+  Id stopped_handler = nullptr;
+  Id reset_handler = nullptr;
+};
+struct Player {
+  Id engine = nullptr;
+  double base = 0;
+  double control = 1;
+  bool playing = false;
+};
+struct HapticValue {
+  std::string parameter;
+  double value = 0;
+};
+struct HapticEvent {
+  bool continuous = false;
+  double intensity = 1;
+};
+struct HapticPattern {
+  double intensity = 0;
+};
+
+Class g_haptics, g_engine, g_player, g_event_parameter, g_dynamic_parameter, g_event, g_pattern;
+std::mutex g_haptics_lock;
+std::set<std::int64_t> g_rumble_pads;
+std::vector<Id> g_engines, g_players;
+std::map<std::int64_t, platform::GamepadRumble> g_rumble_sent;
+std::map<std::int64_t, std::chrono::steady_clock::time_point> g_rumble_sent_at;
+std::set<std::int64_t> g_rumble_failed;
+constexpr std::chrono::seconds kRumbleRefresh{30};
+gc::RumbleSink g_rumble_sink = nullptr;
+
+template <typename T>
+void dealloc_state(Id self, Sel) {
+  delete state<T>(self);
+  state_slot(self) = nullptr;
+  objc::instance_dispose(self);
+}
+
+double unit(double value) { return std::isnan(value) ? 0.0 : std::clamp(value, 0.0, 1.0); }
+std::uint16_t motor_level(double value) {
+  const double level = unit(value);
+  return static_cast<std::uint16_t>(std::lround(level * 65535.0));
+}
+
+unsigned motors_of(Id locality) {
+  if (locality == nullptr) return 0;
+  const std::string name = utf8_of(locality);
+  if (name == "GCHapticsLocalityDefault" || name == "GCHapticsLocalityHandles") return kHandleMotors;
+  if (name == "GCHapticsLocalityLeftHandle") return kLowMotor;
+  if (name == "GCHapticsLocalityRightHandle") return kHighMotor;
+  if (name == "GCHapticsLocalityTriggers") return kTriggerMotors;
+  if (name == "GCHapticsLocalityLeftTrigger") return kLeftTriggerMotor;
+  if (name == "GCHapticsLocalityRightTrigger") return kRightTriggerMotor;
+  return 0;
+}
+
+void deliver_rumble_locked(std::int64_t instance, const platform::GamepadRumble& motors, std::chrono::steady_clock::time_point now);
+
+void send_rumble_locked(std::int64_t instance) {
+  if (!g_rumble_pads.contains(instance)) return;
+  double level[4] = {};
+  for (Id player : g_players) {
+    const Player& p = *state<Player>(player);
+    const Engine& engine = *state<Engine>(p.engine);
+    if (!p.playing || !engine.running || engine.instance != instance) continue;
+    const double value = unit(p.base * p.control);
+    for (int motor = 0; motor < 4; ++motor) {
+      if ((engine.motors & (1u << motor)) != 0) level[motor] = std::max(level[motor], value);
+    }
+  }
+  const platform::GamepadRumble motors{motor_level(level[0]), motor_level(level[1]), motor_level(level[2]), motor_level(level[3])};
+  const auto sent = g_rumble_sent.find(instance);
+  const bool same = sent != g_rumble_sent.end() ? motors == sent->second : motors == platform::GamepadRumble{};
+  if (same && !g_rumble_failed.contains(instance)) return;
+  deliver_rumble_locked(instance, motors, std::chrono::steady_clock::now());
+}
+
+void deliver_rumble_locked(std::int64_t instance, const platform::GamepadRumble& motors, std::chrono::steady_clock::time_point now) {
+  g_rumble_sent[instance] = motors;
+  g_rumble_sent_at[instance] = now;
+  if (g_rumble_sink == nullptr) return;
+  std::string error;
+  if (!g_rumble_sink(instance, motors, &error)) {
+    if (g_rumble_failed.insert(instance).second) {
+      std::fprintf(stderr, "[nightcap] gamepad %lld: rumble failed: %s\n", static_cast<long long>(instance), error.c_str());
+    }
+  } else if (g_rumble_failed.erase(instance) != 0) {
+    std::fprintf(stderr, "[nightcap] gamepad %lld: rumble works again\n", static_cast<long long>(instance));
+  }
+}
+
+void clear_error(Id* error) {
+  if (error != nullptr) *error = nullptr;
+}
+
+Id haptics_localities(Id self, Sel) {
+  std::vector<Id> names;
+  for (const char* name : {"GCHapticsLocalityDefault", "GCHapticsLocalityHandles", "GCHapticsLocalityLeftHandle", "GCHapticsLocalityRightHandle"}) {
+    names.push_back(constant_string(name));
+  }
+  if (state<Haptics>(self)->triggers) {
+    for (const char* name : {"GCHapticsLocalityTriggers", "GCHapticsLocalityLeftTrigger", "GCHapticsLocalityRightTrigger"}) {
+      names.push_back(constant_string(name));
+    }
+  }
+  return cmsg(g_classes.set, "setWithArray:", array_from(names));
+}
+
+Id haptics_create_engine(Id self, Sel, Id locality) {
+  const Haptics& haptics = *state<Haptics>(self);
+  const unsigned motors = motors_of(locality);
+  if (motors == 0 || ((motors & kTriggerMotors) != 0 && !haptics.triggers)) return nullptr;
+  const std::lock_guard guard(g_haptics_lock);
+  if (!g_rumble_pads.contains(haptics.instance)) return nullptr;
+  Id engine = make_instance(g_engine);
+  state_slot(engine) = new Engine{haptics.instance, motors};
+  g_engines.push_back(engine);
+  return keep(engine);
+}
+
+Id engine_init(Id self, Sel) {
+  if (state<Engine>(self) == nullptr) state_slot(self) = new Engine;
+  return self;
+}
+Id engine_init_error(Id self, Sel selector, Id* error) {
+  clear_error(error);
+  return engine_init(self, selector);
+}
+
+void stop_players_locked(Id engine) {
+  for (Id player : g_players) {
+    Player& p = *state<Player>(player);
+    if (p.engine == engine) p.playing = false;
+  }
+}
+
+signed char engine_start(Id self, Sel, Id* error) {
+  clear_error(error);
+  const std::lock_guard guard(g_haptics_lock);
+  Engine& engine = *state<Engine>(self);
+  engine.running = g_rumble_pads.contains(engine.instance);
+  send_rumble_locked(engine.instance);
+  return 1;
+}
+
+void engine_stop(Id self, Sel, Id completion) {
+  {
+    const std::lock_guard guard(g_haptics_lock);
+    Engine& engine = *state<Engine>(self);
+    engine.running = false;
+    stop_players_locked(self);
+    send_rumble_locked(engine.instance);
+  }
+  if (completion != nullptr) call_block<void, Id>(completion, nullptr);
+}
+
+void replace_block_locked(Id Engine::*slot, Id self, Id block) {
+  Id copy = block != nullptr ? static_cast<Id>(block_copy(block)) : nullptr;
+  Id old = nullptr;
+  {
+    const std::lock_guard guard(g_haptics_lock);
+    old = std::exchange(state<Engine>(self)->*slot, copy);
+  }
+  if (old != nullptr) block_release(old);
+}
+void engine_set_stopped_handler(Id self, Sel, Id block) { replace_block_locked(&Engine::stopped_handler, self, block); }
+void engine_set_reset_handler(Id self, Sel, Id block) { replace_block_locked(&Engine::reset_handler, self, block); }
+
+Id engine_create_player(Id self, Sel, Id pattern, Id* error) {
+  clear_error(error);
+  if (!is_kind(pattern, g_pattern) || state<HapticPattern>(pattern) == nullptr) {
+    std::fputs("[nightcap] haptics: a player needs a CHHapticPattern\n", stderr);
+    return nullptr;
+  }
+  Id player = make_instance(g_player);
+  state_slot(player) = new Player{objc::retain(self), state<HapticPattern>(pattern)->intensity};
+  const std::lock_guard guard(g_haptics_lock);
+  g_players.push_back(player);
+  return keep(player);
+}
+
+void engine_dealloc(Id self, Sel selector) {
+  Engine* engine = state<Engine>(self);
+  {
+    const std::lock_guard guard(g_haptics_lock);
+    g_engines.erase(std::remove(g_engines.begin(), g_engines.end(), self), g_engines.end());
+  }
+  if (engine != nullptr) {
+    for (Id block : {engine->stopped_handler, engine->reset_handler}) {
+      if (block != nullptr) block_release(block);
+    }
+  }
+  dealloc_state<Engine>(self, selector);
+}
+
+signed char player_set_playing(Id self, bool playing) {
+  const std::lock_guard guard(g_haptics_lock);
+  Player& player = *state<Player>(self);
+  player.playing = playing;
+  send_rumble_locked(state<Engine>(player.engine)->instance);
+  return 1;
+}
+signed char player_start(Id self, Sel, double, Id* error) {
+  clear_error(error);
+  return player_set_playing(self, true);
+}
+signed char player_stop(Id self, Sel, double, Id* error) {
+  clear_error(error);
+  return player_set_playing(self, false);
+}
+signed char player_cancel(Id self, Sel, Id* error) {
+  clear_error(error);
+  return player_set_playing(self, false);
+}
+
+signed char player_send(Id self, Sel, Id parameters, double, Id* error) {
+  clear_error(error);
+  const std::vector<Id>* items = array_items(parameters);
+  if (items == nullptr) return 0;
+  const std::lock_guard guard(g_haptics_lock);
+  Player& player = *state<Player>(self);
+  for (Id item : *items) {
+    const HapticValue* value = is_kind(item, g_dynamic_parameter) ? state<HapticValue>(item) : nullptr;
+    if (value != nullptr && value->parameter == "CHHapticDynamicParameterIDHapticIntensityControl") player.control = unit(value->value);
+  }
+  send_rumble_locked(state<Engine>(player.engine)->instance);
+  return 1;
+}
+
+void player_dealloc(Id self, Sel selector) {
+  Id engine = state<Player>(self)->engine;
+  {
+    const std::lock_guard guard(g_haptics_lock);
+    g_players.erase(std::remove(g_players.begin(), g_players.end(), self), g_players.end());
+    send_rumble_locked(state<Engine>(engine)->instance);
+  }
+  dealloc_state<Player>(self, selector);
+  objc::release(engine);
+}
+
+Id event_parameter_init(Id self, Sel, Id parameter, float value) {
+  state_slot(self) = new HapticValue{parameter != nullptr ? utf8_of(parameter) : std::string(), value};
+  return self;
+}
+Id dynamic_parameter_init(Id self, Sel, Id parameter, float value, double) {
+  state_slot(self) = new HapticValue{parameter != nullptr ? utf8_of(parameter) : std::string(), value};
+  return self;
+}
+float parameter_value(Id self, Sel) { return static_cast<float>(state<HapticValue>(self)->value); }
+
+Id event_init(Id self, Sel, Id type, Id parameters, double, double) {
+  auto* event = new HapticEvent{type != nullptr && utf8_of(type) == "CHHapticEventTypeHapticContinuous"};
+  if (const std::vector<Id>* items = array_items(parameters)) {
+    for (Id item : *items) {
+      const HapticValue* value = is_kind(item, g_event_parameter) ? state<HapticValue>(item) : nullptr;
+      if (value != nullptr && value->parameter == "CHHapticEventParameterIDHapticIntensity") event->intensity = unit(value->value);
+    }
+  }
+  state_slot(self) = event;
+  return self;
+}
+
+Id pattern_init(Id self, Sel, Id events, Id, Id* error) {
+  clear_error(error);
+  auto* pattern = new HapticPattern;
+  if (const std::vector<Id>* items = array_items(events)) {
+    for (Id item : *items) {
+      const HapticEvent* event = is_kind(item, g_event) ? state<HapticEvent>(item) : nullptr;
+      if (event != nullptr && event->continuous) pattern->intensity = std::max(pattern->intensity, event->intensity);
+    }
+  }
+  state_slot(self) = pattern;
+  return self;
+}
+
+Id controller_haptics(Id self, Sel) { return part(self, "haptics"); }
+
+Id make_haptics(const platform::GamepadConnectionEvent& event) {
+  Id haptics = make_instance(g_haptics);
+  state_slot(haptics) = new Haptics{event.instance_id, event.descriptor.trigger_rumble};
+  return haptics;
+}
+
+void stop_rumble_of(std::int64_t instance) {
+  std::vector<Id> handlers;
+  {
+    const std::lock_guard guard(g_haptics_lock);
+    if (g_rumble_pads.erase(instance) == 0) return;
+    g_rumble_sent.erase(instance);
+    g_rumble_sent_at.erase(instance);
+    g_rumble_failed.erase(instance);
+    for (Id engine : g_engines) {
+      Engine& e = *state<Engine>(engine);
+      if (e.instance != instance || !e.running) continue;
+      e.running = false;
+      stop_players_locked(engine);
+      if (e.stopped_handler != nullptr) handlers.push_back(static_cast<Id>(block_copy(e.stopped_handler)));
+    }
+  }
+  for (Id handler : handlers) {
+    call_block<void, std::int64_t>(handler, kStoppedByDisconnect);
+    block_release(handler);
+  }
+}
+
 void apply_connection(const platform::GamepadConnectionEvent& event) {
   Id existing = controller_for(event.instance_id);
   if (!event.connected) {
     if (existing == nullptr) return;
+    stop_rumble_of(event.instance_id);
     g_controllers.erase(std::remove(g_controllers.begin(), g_controllers.end(), existing), g_controllers.end());
     post("GCControllerDidDisconnectNotification", existing);
     objc::release(existing);
@@ -185,6 +508,11 @@ void apply_connection(const platform::GamepadConnectionEvent& event) {
   input.instance = event.instance_id;
   input.name = event.descriptor.name;
   input.parts["extendedGamepad"] = make_gamepad();
+  if (event.descriptor.rumble) {
+    input.parts["haptics"] = make_haptics(event);
+    const std::lock_guard guard(g_haptics_lock);
+    g_rumble_pads.insert(event.instance_id);
+  }
   g_controllers.push_back(controller);
   post("GCControllerDidConnectNotification", controller);
 }
@@ -254,6 +582,24 @@ void push(const platform::GamepadEvent& event) {
   g_queue.push_back(event);
 }
 
+void refresh_rumble(std::chrono::steady_clock::time_point now) {
+  const std::lock_guard guard(g_haptics_lock);
+  std::vector<std::pair<std::int64_t, platform::GamepadRumble>> held;
+  for (const auto& [instance, motors] : g_rumble_sent) {
+    const auto at = g_rumble_sent_at.find(instance);
+    const bool due = at != g_rumble_sent_at.end() && now - at->second >= kRumbleRefresh;
+    if (due && (motors != platform::GamepadRumble{} || g_rumble_failed.contains(instance))) {
+      held.emplace_back(instance, motors);
+    }
+  }
+  for (const auto& [instance, motors] : held) deliver_rumble_locked(instance, motors, now);
+}
+
+void set_rumble_sink(RumbleSink sink) {
+  const std::lock_guard guard(g_haptics_lock);
+  g_rumble_sink = sink;
+}
+
 void flush() {
   std::vector<platform::GamepadEvent> events;
   {
@@ -265,6 +611,7 @@ void flush() {
     else if (const auto* button = std::get_if<platform::GamepadButtonEvent>(&event.payload)) apply_button(*button);
     else if (const auto* axis = std::get_if<platform::GamepadAxisEvent>(&event.payload)) apply_axis(*axis);
   }
+  refresh_rumble(std::chrono::steady_clock::now());
 }
 
 }
@@ -315,8 +662,60 @@ void define_gamecontroller() {
       .method("vendorName", vendor_name)
       .method("playerIndex", player_index)
       .method("setPlayerIndex:", set_player_index)
-      .method("setControllerPausedHandler:", set_paused_handler);
+      .method("setControllerPausedHandler:", set_paused_handler)
+      .method("haptics", controller_haptics);
   g_controller = controller.finish();
+
+  const auto plain = [](const char* name) {
+    Builder builder(name, &objc::g_nsobject_class);
+    builder.ivar("_impl");
+    add_missing_fallback(builder);
+    return builder;
+  };
+  Builder haptics = plain("GCDeviceHaptics");
+  haptics.method("dealloc", dealloc_state<Haptics>)
+      .method("supportedLocalities", haptics_localities)
+      .method("createEngineWithLocality:", haptics_create_engine);
+  g_haptics = haptics.finish();
+
+  Builder engine = plain("CHHapticEngine");
+  engine.method("dealloc", engine_dealloc)
+      .method("init", engine_init)
+      .method("initAndReturnError:", engine_init_error)
+      .method("startAndReturnError:", engine_start)
+      .method("stopWithCompletionHandler:", engine_stop)
+      .method("setStoppedHandler:", engine_set_stopped_handler)
+      .method("setResetHandler:", engine_set_reset_handler)
+      .method("createPlayerWithPattern:error:", engine_create_player);
+  g_engine = engine.finish();
+
+  Builder player = plain("_NightcapHapticPatternPlayer");
+  player.method("dealloc", player_dealloc)
+      .method("startAtTime:error:", player_start)
+      .method("stopAtTime:error:", player_stop)
+      .method("cancelAndReturnError:", player_cancel)
+      .method("sendParameters:atTime:error:", player_send);
+  g_player = player.finish();
+
+  Builder event_parameter = plain("CHHapticEventParameter");
+  event_parameter.method("dealloc", dealloc_state<HapticValue>)
+      .method("initWithParameterID:value:", event_parameter_init)
+      .method("value", parameter_value);
+  g_event_parameter = event_parameter.finish();
+
+  Builder dynamic_parameter = plain("CHHapticDynamicParameter");
+  dynamic_parameter.method("dealloc", dealloc_state<HapticValue>)
+      .method("initWithParameterID:value:relativeTime:", dynamic_parameter_init)
+      .method("value", parameter_value);
+  g_dynamic_parameter = dynamic_parameter.finish();
+
+  Builder event = plain("CHHapticEvent");
+  event.method("dealloc", dealloc_state<HapticEvent>).method("initWithEventType:parameters:relativeTime:duration:", event_init);
+  g_event = event.finish();
+
+  Builder pattern = plain("CHHapticPattern");
+  pattern.method("dealloc", dealloc_state<HapticPattern>).method("initWithEvents:parameters:error:", pattern_init);
+  g_pattern = pattern.finish();
 }
 
 }
