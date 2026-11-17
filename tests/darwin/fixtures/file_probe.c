@@ -204,6 +204,9 @@ int probe_mmap(void) {
   p[4096] = 0xa5;
   if (madvise(p, 1 << 16, MADV_DONTNEED) != 0) return 2;
   if (p[0] != 0x5a || p[4096] != 0xa5) return 3;
+  if (madvise(p, 1 << 16, 7) != 0) return 5;
+  if (p[0] != 0 || p[4096] != 0) return 6;
+  if (madvise(p, 1 << 16, 8) != 0) return 7;
   munmap(p, 1 << 16);
   // macOS takes MAP_ANON alone as a private mapping.
   p = mmap(0, 4096, 3, MAP_ANON, -1, 0);

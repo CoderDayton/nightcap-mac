@@ -38,8 +38,8 @@ int darwin_madvise(void* address, std::size_t length, int advice) {
     case abi::DARWIN_MADV_SEQUENTIAL: host = MADV_SEQUENTIAL; break;
     case abi::DARWIN_MADV_WILLNEED: host = MADV_WILLNEED; break;
     case abi::DARWIN_MADV_DONTNEED: host = MADV_COLD; break;
-    case abi::DARWIN_MADV_FREE:
-    case abi::DARWIN_MADV_FREE_REUSABLE: host = MADV_FREE; break;
+    case abi::DARWIN_MADV_FREE: host = MADV_FREE; break;
+    case abi::DARWIN_MADV_FREE_REUSABLE: host = MADV_DONTNEED; break;
     default: return 0;
   }
   errno = 0;
