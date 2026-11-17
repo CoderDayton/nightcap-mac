@@ -62,8 +62,8 @@ class SdlBackend : public Backend {
 
   bool init(const std::filesystem::path& window_state) {
     if (!window_state.empty()) {
-      if (const Status configured = window::ConfigureWindowStatePersistence(window_state); !configured) {
-        std::fprintf(stderr, "[nightcap] %s\n", configured.message().c_str());
+      if (const Result<void> configured = window::ConfigureWindowStatePersistence(window_state); !configured) {
+        std::fprintf(stderr, "[nightcap] %s\n", configured.error().message.c_str());
       }
     }
     if (!window::Init(env_int("NIGHTCAP_WIN_WIDTH", 1280), env_int("NIGHTCAP_WIN_HEIGHT", 720), std::getenv("NIGHTCAP_WIN_TITLE"))) {

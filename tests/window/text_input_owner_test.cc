@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "window/text_input_owner.h"
-#include "window/main_thread_command_gate.h"
 
 #include <gtest/gtest.h>
 
@@ -214,28 +213,6 @@ TEST(WindowTextInputOwnerTest, OlderHideCannotReplaceNewerPendingShow) {
   EXPECT_TRUE(owner.Pump());
   EXPECT_TRUE(owner.active());
   EXPECT_EQ(owner.active_generation(), 11u);
-}
-
-bool Increment(void* context) {
-  ++*static_cast<int*>(context);
-  return true;
-}
-
-TEST(MainThreadCommandGateTest, DefaultPathAndRegistrationAreDeterministic) {
-  MainThreadCommandGate gate;
-  int calls = 0;
-
-  EXPECT_TRUE(gate.Invoke());
-  EXPECT_FALSE(gate.Register(&Increment, &calls));
-  gate.Activate();
-  ASSERT_TRUE(gate.Register(&Increment, &calls));
-  EXPECT_FALSE(gate.Register(&Increment, &calls));
-  EXPECT_TRUE(gate.Invoke());
-  EXPECT_EQ(calls, 1);
-  gate.Clear();
-  EXPECT_TRUE(gate.Invoke());
-  EXPECT_EQ(calls, 1);
-  gate.Deactivate();
 }
 
 }  // namespace

@@ -7,7 +7,10 @@
 #include <gtest/gtest.h>
 #include <stdlib.h>
 
+#include <atomic>
+#include <chrono>
 #include <filesystem>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -120,9 +123,11 @@ TEST_F(WindowHostTest, RestoresAndSavesTheGameWindowGeometry) {
   saved.has_configured_size = true;
   ASSERT_TRUE(StoreWindowState(state_file, saved).ok());
 
-  ASSERT_TRUE(ConfigureWindowStatePersistence(state_file).ok());
+  ASSERT_TRUE(ConfigureWindowStatePersistence(state_file));
   ASSERT_TRUE(Init(900, 500, "Roblox"));
-  EXPECT_EQ(ConfigureWindowStatePersistence(state_file).code(), StatusCode::kFailedPrecondition);
+  const Result<void> late = ConfigureWindowStatePersistence(state_file);
+  ASSERT_FALSE(late);
+  EXPECT_NE(late.error().message.find("Init"), std::string::npos);
   const std::uint32_t game = CreateWindow(Plain(640, 480));
   ASSERT_NE(game, 0U);
   int width = 0, height = 0;
@@ -149,7 +154,7 @@ TEST_F(WindowHostTest, AChangedConfiguredSizeReplacesTheSavedOne) {
   saved.configured_height = 500;
   saved.has_configured_size = true;
   ASSERT_TRUE(StoreWindowState(state_file, saved).ok());
-  ASSERT_TRUE(ConfigureWindowStatePersistence(state_file).ok());
+  ASSERT_TRUE(ConfigureWindowStatePersistence(state_file));
   ASSERT_TRUE(Init(700, 400, "Roblox"));
   const std::uint32_t game = CreateWindow(Plain(640, 480));
   int width = 0, height = 0;
@@ -159,7 +164,7 @@ TEST_F(WindowHostTest, AChangedConfiguredSizeReplacesTheSavedOne) {
 }
 
 TEST_F(WindowHostTest, ReportsEventsWithTheirWindowAndStopsOnQuit) {
-  ASSERT_TRUE(ConfigureWindowStatePersistence(directory_ / "window-state.json").ok());
+  ASSERT_TRUE(ConfigureWindowStatePersistence(directory_ / "window-state.json"));
   ASSERT_TRUE(Init(640, 480, "Roblox"));
   const std::uint32_t game = CreateWindow(Plain(640, 480));
   const std::uint32_t other = CreateWindow(Plain(320, 200));
@@ -236,5 +241,174 @@ TEST_F(WindowHostTest, MergesMotionPerWindow) {
   EXPECT_EQ(motions[1].window_id, other);
 }
 
-}  // namespace
-}  // namespace nightcap::window
+TEST_F(WindowHostTest, LookupsFromAnotherThreadSurviveWindowChurn) {
+  ASSERT_TRUE(Init(640, 480, "Roblox"));
+  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  ASSERT_NE(game, 0U);
+  std::atomic<bool> stop{false};
+  std::atomic<bool> game_seen{true};
+  std::thread reader([&] {
+    while (!stop.load()) {
+      if (GameWindow() != game || FindWindow(game) == nullptr) game_seen.store(false);
+      (void)FindWindow(game + 1);
+    }
+  });
+  for (int i = 0; i < 50; ++i) {
+    const std::uint32_t other = CreateWindow(Plain(64, 64));
+    ASSERT_NE(other, 0U);
+    DestroyWindow(other);
+  }
+  stop.store(true);
+  reader.join();
+  EXPECT_TRUE(game_seen.load());
+}
+
+TEST_F(WindowHostTest, APresentedFrameShowsTheRequestedGameWindowOnTheNextPump) {
+  ASSERT_TRUE(Init(640, 480, "Roblox"));
+  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  ASSERT_NE(game, 0U);
+  ShowWindow(game, true);
+  EXPECT_FALSE(HasPresentedFrame());
+  ASSERT_TRUE(NotePresented(game));
+  EXPECT_TRUE(HasPresentedFrame());
+  EXPECT_NE(SDL_GetWindowFlags(FindWindow(game)) & SDL_WINDOW_HIDDEN, 0U);
+  (void)Pump();
+  EXPECT_EQ(SDL_GetWindowFlags(FindWindow(game)) & SDL_WINDOW_HIDDEN, 0U);
+}
+
+TEST_F(WindowHostTest, F11NeverReachesTheObserver) {
+  ASSERT_TRUE(Init(640, 480, "Roblox"));
+  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  ASSERT_NE(game, 0U);
+  (void)Pump();
+  for (const std::uint32_t type : {SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP}) {
+    SDL_Event key{};
+    key.type = type;
+    key.key.windowID = game;
+    key.key.scancode = SDL_SCANCODE_F11;
+    key.key.down = type == SDL_EVENT_KEY_DOWN;
+    ASSERT_TRUE(SDL_PushEvent(&key));
+  }
+  for (const platform::PlatformEvent& event : Pump()) {
+    EXPECT_FALSE(std::holds_alternative<platform::KeyEvent>(event.payload));
+  }
+}
+
+TEST_F(WindowHostTest, MotionThenAButtonDeliversOneMergedMotionFirst) {
+  ASSERT_TRUE(Init(640, 480, "Roblox"));
+  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  ASSERT_NE(game, 0U);
+  (void)Pump();
+  for (const float dx : {2.0F, 3.0F}) {
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.windowID = game;
+    motion.motion.xrel = dx;
+    ASSERT_TRUE(SDL_PushEvent(&motion));
+  }
+  SDL_Event button{};
+  button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+  button.button.windowID = game;
+  button.button.button = SDL_BUTTON_LEFT;
+  button.button.down = true;
+  ASSERT_TRUE(SDL_PushEvent(&button));
+
+  const std::vector<platform::PlatformEvent> events = Pump();
+  ASSERT_EQ(events.size(), 2U);
+  const auto* motion = std::get_if<platform::MouseMotionEvent>(&events[0].payload);
+  ASSERT_NE(motion, nullptr);
+  EXPECT_FLOAT_EQ(motion->delta_x, 5.0F);
+  EXPECT_TRUE(std::holds_alternative<platform::MouseButtonEvent>(events[1].payload));
+}
+
+TEST_F(WindowHostTest, WakeEndsAWaitEarlyAndReachesNoObserver) {
+  ASSERT_TRUE(Init(640, 480, "Roblox"));
+  ASSERT_NE(CreateWindow(Plain(640, 480)), 0U);
+  (void)Pump();
+  std::thread waker([] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    Wake();
+  });
+  const auto start = std::chrono::steady_clock::now();
+  WaitEvents(1000);
+  const auto waited = std::chrono::steady_clock::now() - start;
+  waker.join();
+  EXPECT_LT(waited, std::chrono::milliseconds(500));
+  EXPECT_TRUE(Pump().empty());
+}
+
+TEST_F(WindowHostTest, ARecreatedGameWindowWaitsForItsOwnFrameAndKeepsSaving) {
+  const std::filesystem::path state_file = directory_ / "window-state.json";
+  ASSERT_TRUE(ConfigureWindowStatePersistence(state_file));
+  ASSERT_TRUE(Init(900, 500, "Roblox"));
+  const std::uint32_t first = CreateWindow(Plain(640, 480));
+  ASSERT_NE(first, 0U);
+  ASSERT_TRUE(NotePresented(first));
+  DestroyWindow(first);
+  EXPECT_FALSE(HasPresentedFrame());
+
+  const std::uint32_t second = CreateWindow(Plain(640, 480));
+  ASSERT_NE(second, 0U);
+  EXPECT_EQ(GameWindow(), second);
+  ShowWindow(second, true);
+  (void)Pump();
+  EXPECT_NE(SDL_GetWindowFlags(FindWindow(second)) & SDL_WINDOW_HIDDEN, 0U);
+  ASSERT_TRUE(NotePresented(second));
+  (void)Pump();
+  EXPECT_EQ(SDL_GetWindowFlags(FindWindow(second)) & SDL_WINDOW_HIDDEN, 0U);
+
+  ASSERT_TRUE(SDL_SetWindowSize(FindWindow(second), 820, 460));
+  Shutdown();
+  const WindowStateLoadResult stored = LoadWindowState(state_file);
+  ASSERT_TRUE(stored.found);
+  EXPECT_EQ(stored.state.width, 820);
+  EXPECT_EQ(stored.state.height, 460);
+}
+
+TEST_F(WindowHostTest, IgnoringCloseStillLetsOtherWindowsClose) {
+  ASSERT_EQ(setenv("NIGHTCAP_IGNORE_WINDOW_CLOSE", "1", 1), 0);
+  ASSERT_TRUE(Init(640, 480, "Roblox"));
+  unsetenv("NIGHTCAP_IGNORE_WINDOW_CLOSE");
+  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  const std::uint32_t dialog = CreateWindow(Plain(320, 200));
+  (void)Pump();
+  for (const std::uint32_t window : {game, dialog}) {
+    SDL_Event close{};
+    close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+    close.window.windowID = window;
+    ASSERT_TRUE(SDL_PushEvent(&close));
+  }
+  SDL_Event quit{};
+  quit.type = SDL_EVENT_QUIT;
+  ASSERT_TRUE(SDL_PushEvent(&quit));
+  bool running = false;
+  std::vector<std::uint32_t> closed;
+  for (const platform::PlatformEvent& event : Pump(&running)) {
+    if (std::holds_alternative<platform::QuitEvent>(event.payload)) closed.push_back(event.window_id);
+  }
+  EXPECT_TRUE(running);
+  EXPECT_EQ(closed, std::vector<std::uint32_t>{dialog});
+}
+
+TEST_F(WindowHostTest, AutoExitQuitsAfterTheFirstPresentWithoutWritingState) {
+  const std::filesystem::path state_file = directory_ / "window-state.json";
+  ASSERT_EQ(setenv("NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS", "1", 1), 0);
+  ASSERT_TRUE(ConfigureWindowStatePersistence(state_file));
+  ASSERT_TRUE(Init(640, 480, "Roblox"));
+  unsetenv("NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS");
+  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  ASSERT_NE(game, 0U);
+  ASSERT_TRUE(NotePresented(game));
+  bool running = true;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+  while (running && std::chrono::steady_clock::now() < deadline) {
+    (void)Pump(&running);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_FALSE(running);
+  Shutdown();
+  EXPECT_FALSE(std::filesystem::exists(state_file));
+}
+
+}
+}

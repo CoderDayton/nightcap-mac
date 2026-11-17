@@ -492,9 +492,8 @@ if(TARGET Nightcap::WindowSupport)
   add_executable(window_test
     window/creation_policy_test.cc
     window/host_surface_commit_gate_test.cc
-    window/input_pump_pacer_test.cc
     window/pointer_capture_owner_test.cc
-    window/present_observer_test.cc
+    window/present_gate_test.cc
     window/right_drag_motion_trace_test.cc
     window/text_input_owner_test.cc)
   target_link_libraries(window_test PRIVATE
