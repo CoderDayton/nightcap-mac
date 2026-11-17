@@ -1,0 +1,81 @@
+# FFlags
+
+How Nightcap passes Roblox's hidden client settings (fast flags) to the Mac client, and which ones it sets itself.
+
+- [Set a flag](#set-a-flag)
+- [File rules](#file-rules)
+- [What Nightcap adds](#what-nightcap-adds)
+- [Presets](#presets)
+- [Limits](#limits)
+
+## Set a flag
+
+Open Settings, Advanced, Fast flags, or edit `~/.config/nightcap/fflags.json`:
+
+```json
+{
+  "DFIntTaskSchedulerTargetFps": 144,
+  "FFlagDebugDisplayFPS": true,
+  "FStringExample": "text"
+}
+```
+
+Flags apply on the next launch. Names are the client's own, prefix included
+(`FFlag`, `DFFlag`, `FInt`, `DFInt`, `FString`, `DFString`, `FLog`). Roblox
+renames and removes flags between builds, and the client ignores a name it
+does not know; Nightcap does not check that a flag exists.
+
+## File rules
+
+- The file must be a regular file (no symlink) holding one JSON object.
+- Values are strings, booleans or integers. Anything else (a float, `null`, a
+  list) stops the launch with "Nightcap could not apply your FFlags." and the
+  file's error.
+- Booleans are handed to the client as the strings `"True"` and `"False"`, as
+  the client expects.
+
+## What Nightcap adds
+
+The merged result is written to `~/.local/state/nightcap/ClientAppSettings.json`
+and shown to the client as its `Contents/MacOS/ClientSettings/ClientAppSettings.json`.
+The installed bundle is not modified. Applied in this order:
+
+1. **Your file.**
+2. **Frame rate**, when `graphics.frame_rate_limit` is set. Nightcap sets
+   `FFlagGameBasicSettingsFramerateCap5` to `True` and
+   `DFIntTaskSchedulerTargetFps` to the limit. A different value for
+   `DFIntTaskSchedulerTargetFps` in your file is an error, not a silent
+   override. Limits above 240 and `unlimited` go to the client's
+   `GlobalBasicSettings_13.xml` as `FramerateCap` instead.
+3. **Fleasion**, when enabled. `FFlagAssetProviderUseAssetDeliveryV3` and
+   `DFFlagHttpUseEmbeddedCaCerts` are set to `False` **unless your file sets
+   them**.
+4. **Privacy policy, forced.** Backtrace and Sentry crash, error and log upload
+   flags (both `F` and `DF` prefixes, 27 names) are set to off, and
+   `DFFlagVoiceChatSkipPermissionCheckForTests` and
+   `FFlagVoiceChatSkipPermissionCheckForTests` to `False`. Your file cannot
+   override these.
+5. **Theme.** `appearance.theme: light` or `dark` sets `ForceTheme` inside the
+   `FStringAppConfigurationOverrideAppPolicy` payload, unless your file already
+   sets that flag.
+
+`NIGHTCAP_CLIENT_SETTINGS_OVERRIDES_JSON`, an environment override in Nightcap
+0.x, is not read; the variable is only removed from helper programs'
+environments.
+
+## Presets
+
+The editor keeps named presets in `~/.config/nightcap/fflags-presets.json`:
+a name, and a list of flags each with a value and an on/off switch. The active
+preset is written to `fflags.json` whenever you apply it, so `fflags.json`
+stays the file the launcher reads. On first use a preset called "My setup" is
+made from the existing `fflags.json`. The editor lists 17 known flags in
+groups; any other name can be added by hand.
+
+## Limits
+
+- Flags are not validated against the installed build.
+- Roblox may change what a flag does at any time, and some flags can get an
+  account flagged. Use them at your own risk.
+- Hand edits to `ClientAppSettings.json` in the state folder are overwritten at
+  each launch.

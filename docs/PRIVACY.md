@@ -1,0 +1,23 @@
+# Privacy
+
+What Nightcap stores and what it connects to.
+
+- **Your sign-in stays on your computer**, in your own user folder
+  (`~/.local/share/nightcap/`, readable only by you), or in your desktop
+  keyring with `auth.use_libsecret: true`. Nightcap has no servers and no
+  account of its own.
+- **Roblox** is downloaded from Roblox's own servers, and the game talks to
+  Roblox the same way it does on a Mac. Roblox's crash and error reporting is
+  turned off.
+- **Updates** are checked with Roblox now and then while you play.
+  `updates.automatic: false` turns that off.
+- **Discord** shows the game you're playing, if Discord is open. Game names and
+  icons come from Roblox's public website. `integrations.discord_rpc.enabled:
+  false` turns it off.
+- **Server location** in the overlay is off by default. When on, it looks up
+  the server's city with `ipinfo.io`.
+- **Camera** is off. The microphone is only used when a game asks for voice
+  chat; `audio.input_device: disabled` blocks it.
+- **Crash reports** are saved to `~/.local/state/nightcap/support/` with your
+  folder names and links removed, and are never uploaded. Share one only if
+  you choose to.

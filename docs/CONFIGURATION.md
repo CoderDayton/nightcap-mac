@@ -1,0 +1,225 @@
+# Configuration
+
+Every `config.yaml` key, environment variable, command and flag of Nightcap 1.0, with the behavior that is not obvious.
+
+- [Rules that apply everywhere](#rules-that-apply-everywhere)
+- [Files and folders](#files-and-folders)
+- [config.yaml](#configyaml)
+- [Environment variables](#environment-variables)
+- [nightcap](#nightcap)
+- [nightcap-updater](#nightcap-updater)
+- [Other programs](#other-programs)
+- [Build options](#build-options)
+
+## Rules that apply everywhere
+
+- `config.yaml` is created once, with mode 0600, on first start. Nightcap
+  never replaces your edits. Settings (`nightcap --settings`) writes only
+  values the loader accepts.
+- Each key has an environment variable (table below). **The variable wins over
+  the file.** An empty variable counts as unset, except for the Discord text
+  and image fields, where empty means "hide".
+- A bad value is not fatal: it is ignored, a `[nightcap] config:` line says
+  why, and the next source (file, then default) applies. Environment booleans
+  also accept `1`, `0`, `on` and `off`; the file takes `true` or `false` only.
+- These stop the launch: invalid YAML, a root that is not a mapping, a
+  duplicate key, a file over 1 MiB, `version` other than `1`, a proxy or
+  Fleasion setting that breaks the rules below.
+- A symlink as `config.yaml` is refused.
+- After loading, Nightcap exports the settings it resolved as `NIGHTCAP_*`
+  variables for the session, so helper programs see the same values.
+- Keys only Nightcap 0.x reads (the `device` and `compatibility` sections,
+  `runtime.roblox_library`, `graphics.backend`, `graphics.texture_compression`,
+  `graphics.smooth_texture_loading`, `graphics.small_texture_upscale`,
+  `performance.multithreaded_rendering`, `performance.physics_worker_mode`,
+  `input.touch_enabled`, `input.raw_mouse`, `input.hardware_cursor`) are
+  listed as 0.x-only and skipped. Other unknown keys are listed as unknown. The
+  `updates` section belongs to the updater and is not reported.
+- A 0.x `overlay.server_info` of `notice` or `always` turns `overlay.location`
+  on when `overlay.location` is not set.
+
+## Files and folders
+
+Each XDG root gets a `nightcap/` folder. `NIGHTCAP_CONFIG_ROOT`,
+`NIGHTCAP_DATA_ROOT`, `NIGHTCAP_STATE_ROOT` and `NIGHTCAP_CACHE_ROOT` replace
+the whole folder. An `XDG_*` variable counts only when it is an absolute path.
+
+| Path | Holds |
+|---|---|
+| `~/.config/nightcap/config.yaml` | settings (mode 0600) |
+| `~/.config/nightcap/fflags.json` | your FFlag overrides ([FFLAGS.md](FFLAGS.md)) |
+| `~/.config/nightcap/fflags-presets.json` | the FFlag editor's named presets |
+| `~/.config/nightcap/textures/` | texture overrides (`NIGHTCAP_TEXTURE_OVERRIDE_DIR`) |
+| `~/.config/mocktail/config.yaml` | Nightcap 0.x's config; copied once, never written |
+| `~/.local/share/nightcap/payloads/`, `current.json`, `previous_good.json`, `approvals/`, `rejections/`, `quarantine/`, `update.json` | installed clients and updater state |
+| `~/.local/share/nightcap/asset_overlay/` | your cursors, fonts and sky (`NIGHTCAP_ASSET_OVERLAY_DIR`) |
+| `~/.local/share/nightcap/auth/`, `keychain`, `webview/` | sign-in cookies, keychain items, the web view's storage |
+| `~/.local/state/nightcap/logs/latest.log`, `logs/sessions/` | session logs |
+| `~/.local/state/nightcap/logs/update-canary/` | logs of the last 10 test launches |
+| `~/.local/state/nightcap/support/` | support bundles (newest 5) |
+| `~/.local/state/nightcap/window-state.json`, `ClientAppSettings.json` | saved window geometry; the merged FFlags handed to the client |
+| `~/.cache/nightcap/` | update downloads, `fleasion/cacert.pem`, `cursors/` |
+| `~/Library/Roblox`, `~/Library/Logs/Roblox` | the client's own data and logs, under your real `$HOME` |
+
+## config.yaml
+
+Dotted names are nested keys. Defaults are what a missing key means.
+
+| Key | Default | Environment variable | Notes |
+|---|---|---|---|
+| `version` | `1` | | only `1` is accepted |
+| `runtime.headless` | `false` | `NIGHTCAP_HEADLESS` | no window; the client stops at its OpenGL check |
+| `auth.use_libsecret` | `false` | `NIGHTCAP_USE_LIBSECRET` | keep keychain items in the desktop keyring; needs a build that found libsecret. Turning it off signs you out |
+| `appearance.theme` | `roblox` | `NIGHTCAP_THEME` | `roblox`, `system`, `light`, `dark`. `light` and `dark` set `ForceTheme` in the client's app policy |
+| `graphics.frame_rate_limit` | unset | `NIGHTCAP_FRAME_RATE_LIMIT` | `display`, `unlimited`, a positive integer, or `-1`/unset to leave it to Roblox. Up to 240 goes to `DFIntTaskSchedulerTargetFps`; `unlimited` and higher values are written to `FramerateCap` in the client's `GlobalBasicSettings_13.xml` |
+| `graphics.vsync` | `off` | `NIGHTCAP_VSYNC` | `on` or `off`. An old `auto` is ignored |
+| `graphics.present_mode` | `auto` | `NIGHTCAP_PRESENT_MODE` | `auto`, `fifo`, `mailbox`, `immediate`; overrides `vsync` unless `auto` |
+| `assets.overlay` | `true` | `NIGHTCAP_ASSET_OVERLAY` | use the asset folder's cursors, fonts and sky |
+| `assets.texture_overrides` | `true` | `NIGHTCAP_TEXTURE_OVERRIDES` | use the PNGs in the textures folder; needs libpng |
+| `performance.memory_limit_mb` | `0` | `NIGHTCAP_MEMORY_LIMIT_MB` | hard RSS plus swap cap for the process tree, in MiB, enforced by a watchdog; `0` is off |
+| `performance.gamemode` | `auto` | `NIGHTCAP_GAMEMODE` | `auto`, `on`, `off`. If GameMode would pin Nightcap to some CPUs, `auto` releases it; set `pin_cores=no` in `~/.config/gamemode.ini` to keep it |
+| `performance.mangohud` | `false` | `MANGOHUD` | MangoHud's Vulkan layer only; under OpenGL launch with `mangohud` |
+| `audio.output_device` | `default` | `NIGHTCAP_AUDIO_OUTPUT_DEVICE` | an exact SDL device name printed at startup |
+| `audio.input_device` | `default` | `NIGHTCAP_AUDIO_INPUT_DEVICE` | a device name, `id:<number>` (may change between boots), or `disabled` to leave no microphone |
+| `input.system_cursor` | `false` | `NIGHTCAP_SYSTEM_CURSOR` | desktop arrow and text cursors in place of Roblox's |
+| `overlay.location` | `false` | `NIGHTCAP_OVERLAY_LOCATION` | popup with the server's location after each join; queries `ipinfo.io` |
+| `overlay.location_offset` | `12` | `NIGHTCAP_OVERLAY_LOCATION_OFFSET` | 0 to 200 pixels from the top |
+| `overlay.fps`, `overlay.ping` | `false` | `NIGHTCAP_OVERLAY_FPS`, `NIGHTCAP_OVERLAY_PING` | on-screen readouts; Metal path only |
+| `overlay.position` | `bottom_left` | `NIGHTCAP_OVERLAY_POSITION` | `top_center`, `top_right`, `bottom_left`, `bottom_center`, `bottom_right` |
+| `window.width`, `window.height` | `1280`, `720` | `NIGHTCAP_WIN_WIDTH`, `NIGHTCAP_WIN_HEIGHT` | starting size in desktop units; the saved size wins afterwards |
+| `window.title` | `Roblox` | `NIGHTCAP_WIN_TITLE` | not empty |
+| `window.high_dpi` | `false` | `NIGHTCAP_WIN_HIGH_DPI` | render at physical pixel density |
+| `network.use_system_proxy` | `false` | `NIGHTCAP_USE_SYSTEM_PROXY` | follow the desktop's HTTP or SOCKS5 proxy (looked up through GIO, gives up after 3 s). Cannot combine with a fixed proxy |
+| `network.proxy_host`, `proxy_port` | unset | `NIGHTCAP_HTTP_PROXY_HOST`, `NIGHTCAP_HTTP_PROXY_PORT` | set together; host has no scheme; port 1 to 65535 |
+| `network.proxy_scheme` | `http` | `NIGHTCAP_HTTP_PROXY_SCHEME` | `http` or `socks5`; needs a host |
+| `network.proxy_username`, `proxy_password` | unset | `NIGHTCAP_HTTP_PROXY_USERNAME`, `NIGHTCAP_HTTP_PROXY_PASSWORD` | set together, username not empty, fixed proxy required. Stored as plain text |
+| `network.ca_bundle` | unset | `NIGHTCAP_CA_BUNDLE` | absolute path to a PEM bundle |
+| `integrations.fleasion.enabled` | `false` | `NIGHTCAP_FLEASION_ENABLED` | trust Fleasion's CA. Starts without Fleasion, with a notice, if its CA is unreadable or nothing listens on its port |
+| `integrations.fleasion.proxy_mode` | `env` | `NIGHTCAP_FLEASION_PROXY_MODE` | `env` or `hosts`; `hosts` takes no proxy |
+| `integrations.fleasion.proxy_port` | `58443` | `NIGHTCAP_FLEASION_PROXY_PORT` | in `env` mode a fixed proxy must be `http://127.0.0.1:<this port>` |
+| `integrations.fleasion.clear_cache_on_launch` | `false` | `NIGHTCAP_FLEASION_CLEAR_CACHE_ON_LAUNCH` | clears the client's asset cache each launch; settings and sign-in stay |
+| `integrations.fleasion.ca_certificate` | `~/.config/Fleasion/proxy_ca/ca.crt` | `NIGHTCAP_FLEASION_CA_CERTIFICATE` | absolute path to the public CA. Never the `.key` |
+| `integrations.discord_rpc.enabled` | **`true`** | `NIGHTCAP_DISCORD_RPC_ENABLED` | presence through Discord Desktop's local socket; no Discord sign-in |
+| `integrations.discord_rpc.show_place_name`, `show_elapsed_time` | `true` | `NIGHTCAP_DISCORD_RPC_SHOW_PLACE_NAME`, `..._SHOW_ELAPSED_TIME` | |
+| `integrations.discord_rpc.application_id` | the bundled app | `NIGHTCAP_DISCORD_APPLICATION_ID` | 17 to 20 digits |
+| `integrations.discord_rpc.join.enabled` | `true` | `NIGHTCAP_DISCORD_RPC_JOIN_ENABLED` | join button; needs a public join seen in the log |
+| `integrations.discord_rpc.join.public_servers_only` | `true` | `NIGHTCAP_DISCORD_RPC_PUBLIC_SERVERS_ONLY` | never expose private or reserved joins |
+| `integrations.discord_rpc.join.button_label` | `Join Server` | `NIGHTCAP_DISCORD_RPC_JOIN_BUTTON_LABEL` | up to 32 characters |
+| `integrations.discord_rpc.text.{browsing,joining,playing,unknown_place}` | English text | `NIGHTCAP_DISCORD_RPC_TEXT_*` | up to 128 characters; `{place_name}`, `{creator_name}`, `{place_icon}` expand. A line expanding an empty placeholder is left out |
+| `integrations.discord_rpc.text.{title,state}` | `Roblox`, `by {creator_name}` | `NIGHTCAP_DISCORD_RPC_TEXT_TITLE`, `..._STATE` | may be `""` |
+| `integrations.discord_rpc.images.{large,large_text,small,small_text}` | `{place_icon}`, `{place_name}`, `roblox_small`, `Roblox` | `NIGHTCAP_DISCORD_RPC_IMAGE_*` | an `https://` URL or an asset key; `large: ""` hides both images |
+| `updates.automatic` | `true` | | read by the updater. `false` stops background downloads and startup updates; a first install then fails because no client exists |
+
+Text fields reject control bytes. `launch_after_update` under `updates` is
+accepted and ignored; `testing_latest_only` is ignored with a warning; any
+`updates.source` other than `roblox` is ignored with a warning.
+
+## Environment variables
+
+Beyond the config variables above.
+
+| Variable | Effect |
+|---|---|
+| `NIGHTCAP_METAL=0` | force OpenGL instead of Metal on Vulkan (`--graphics opengl`) |
+| `NIGHTCAP_VULKAN_DEVICE` | pick the Vulkan device by name; discrete GPUs come first otherwise |
+| `NIGHTCAP_CAMERA=1` | let the client see cameras; off otherwise |
+| `NIGHTCAP_SKIP_UPDATE_CHECK=1` | no startup update and no background check |
+| `NIGHTCAP_KEEP_MIMALLOC_ENV=1` | keep inherited `MIMALLOC_*` variables, which are cleared by default |
+| `NIGHTCAP_PIN_MAIN=0` | stop pinning the client's main thread to performance cores on hybrid CPUs (10 s after start) |
+| `NIGHTCAP_DISABLE_SESSION_LOG=1` | write no session log |
+| `NIGHTCAP_DISABLE_SUPPORT_BUNDLE=1` | write no support bundle |
+| `NIGHTCAP_SUPPORT_MAX_LOG_BYTES` | log tail kept in a bundle, 1000 to 1048576 (default 262144) |
+| `NIGHTCAP_SUPPORT_OUTPUT_ROOT` | absolute folder for bundles; not the state, data or cache root |
+| `NIGHTCAP_DISABLE_FAILURE_DIALOG=1`, `NIGHTCAP_DISABLE_UPDATE_PROGRESS=1` | no GTK failure dialog or update progress window |
+| `NIGHTCAP_SYSTEM_ROOT` | folder holding `usr/lib/libc++.1.dylib` (also `--system-root`) |
+| `NIGHTCAP_PROJECT_ROOT` | absolute folder searched for helper programs under `bin/` |
+| `NIGHTCAP_TEXTURE_OVERRIDE_DIR`, `NIGHTCAP_ASSET_OVERLAY_DIR` | move those folders |
+| `NIGHTCAP_TEXTURE_DUMP_DIR` | write each texture seen once as `<hash>_<w>x<h>.png`, to find hashes for overrides |
+| `NIGHTCAP_FILE_TRACE=<text>` | log each file read whose path contains `<text>`, with its redirect |
+| `NIGHTCAP_GL_DUMP_SHADERS=<dir>` | save OpenGL shaders (OpenGL path) |
+| `NIGHTCAP_PACING=frames` | print late frames |
+| `NIGHTCAP_MEMORY_REPORT=<n>` | periodic memory report |
+| `NIGHTCAP_UPDATE_TRACE`, `NIGHTCAP_WINDOW_TRACE`, `NIGHTCAP_WEBVIEW_TRACE`, `NIGHTCAP_TRACE_ALL` | extra trace lines from the updater, window host and web view helper |
+| `NIGHTCAP_UPDATE_COMPATIBILITY_PATH`, `NIGHTCAP_UPDATE_HELPER`, `NIGHTCAP_UPDATE_CANARY_BIN`, `NIGHTCAP_UPDATE_RUNTIME_BINARY` | point the updater at other files; used by the AppImage |
+
+Programs the installed build starts (`nightcap_settings`,
+`nightcap_failure_dialog`, `nightcap_webview_helper`, `nightcap_cookie_helper`)
+can be moved with `NIGHTCAP_SETTINGS_HELPER`, `NIGHTCAP_FAILURE_DIALOG_HELPER`,
+`NIGHTCAP_UPDATE_PROGRESS_HELPER`, `NIGHTCAP_WEBVIEW_HELPER` and
+`NIGHTCAP_COOKIE_HELPER`.
+
+## nightcap
+
+```text
+nightcap [options] [<roblox-player: or roblox: link>]
+nightcap [options] <executable> [args...]
+nightcap --settings
+```
+
+With no executable it updates and runs the installed client. A link opens in
+it, or is handed to the Nightcap already running (a second launch otherwise
+exits with "already running"). Only one link per run.
+
+| Option | Effect |
+|---|---|
+| `--headless` / `--windowed` | run without a window / open one even if `config.yaml` says headless; not both |
+| `--graphics metal\|opengl` | same as `NIGHTCAP_METAL` |
+| `--launch-uri <link>` | same as the positional link |
+| `--profile <file>` | write a frame-timing trace for ui.perfetto.dev (Metal path); `tools/graphics/summarize_profile_trace.py TRACE...` prints a Markdown table, one column per trace |
+| `--continue` | calls to unbound imports log and return 0 instead of aborting; always on for the installed client |
+| `--system-root <dir>` | the Darwin system root the client loads from |
+| `--child` | run a program the client spawned, under the session that started it; needs a running Nightcap |
+| `--settings` | open Settings; must be the only argument |
+| `--version`, `--help` / `-h` | print and exit |
+
+Exit codes: 2 for a command-line error, 1 for a failed launch. The link is
+erased from the process's arguments after parsing.
+
+## nightcap-updater
+
+| Command | Effect |
+|---|---|
+| `update [--startup-preflight] [--no-latest-check] [--skip-canary] [--download-only]` | install or update the client; prints the active payload ID. `--startup-preflight` never asks Roblox for the latest build; `--download-only` runs at low priority, exits if its parent died and does not wait for a lock |
+| `check-latest` | print the published version name and client version |
+| `verify-current` | fully verify the installed client; prints its payload ID |
+| `status` | print `update.json`, `current.json` and `previous_good.json` as JSON |
+| `rollback` | make the previous good build current, after verifying it; prints its payload ID |
+| `prepare-client OUTPUT ZIP CLIENT_VERSION` | unpack a local zip of a catalog build into an empty `OUTPUT` |
+
+How it decides: a build listed in `roblox_compatibility.json` (matched on
+version name, client version and the executable's `LC_UUID`) becomes current as
+soon as it verifies. Any other build runs two test launches of `nightcap`
+(isolated home, XDG roots and instance lock; the game window shows for about
+8 s; exit 5 s after the first frame) and is stored with a receipt tied to
+that client and that `nightcap`. A failed build is remembered for 6 hours. A
+rolled-back build is held back until Roblox publishes a newer one. Old builds
+are deleted except the current, the previous good, the newest downloaded and
+the held-back one; `NIGHTCAP_KEEP_OLD_PAYLOADS=1` keeps them all. Downloads
+come from `setup.rbxcdn.com`, capped at 1 GiB. The updater takes a lock and
+waits up to 10 minutes for another update (30 s for the store).
+
+## Other programs
+
+| Program | Usage |
+|---|---|
+| `nightcap-loader-probe` | `[--list] [--system-root DIR] <executable>`: load without running, list unbound imports by library |
+| `nightcap-macho-inspect` | `[--summary\|--dylibs\|--rebases\|--binds\|--exports] <file>` |
+| `nightcap-darwin-tbd` | prints the TBD stub of the libSystem table |
+
+## Build options
+
+Passed to CMake with `-D`. `AUTO` uses the library when found, `ON` requires
+it, `OFF` skips it.
+
+| Option | Default | Effect |
+|---|---|---|
+| `NIGHTCAP_SDL` | `AUTO` | SDL3 window system for AppKit; without it only the headless backend exists |
+| `NIGHTCAP_CURL` | `AUTO` | libcurl for URL loading; without it every request fails |
+| `NIGHTCAP_UI` | `AUTO` | the libadwaita Settings and failure dialog |
+| `NIGHTCAP_WEBVIEW` | `AUTO` | the WebKitGTK helper behind the client's in-app browser |
+| `NIGHTCAP_LIBSECRET` | `AUTO` | desktop keyring support |
+| `NIGHTCAP_FFMPEG` | `AUTO` | libavcodec for AAC, H.264 and HEVC |
+| `NIGHTCAP_BUILD_LIBCXX` | `ON` | build the Mach-O libc++ |
+| `NIGHTCAP_LLVM_SOURCE_DIR` | `~/.cache/nightcap-llvm/src` | llvm-project 23.1.4 sources |
+| `NIGHTCAP_DISCORD_APPLICATION_ID` | bundled | Discord application used by presence |
+| `NIGHTCAP_WARNINGS_AS_ERRORS` | `OFF` | treat warnings as errors |
