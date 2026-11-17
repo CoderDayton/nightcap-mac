@@ -19,8 +19,7 @@
 #include "registry.h"
 
 #ifdef NIGHTCAP_HAVE_SDL3
-#include "nightcap/audio/sdl_audio_capture.h"
-#include "nightcap/audio/sdl_audio_sink.h"
+#include "nightcap/audio/host_audio.h"
 #endif
 
 namespace nightcap::darwin {
@@ -94,8 +93,8 @@ struct Unit {
   const std::uint8_t* captured = nullptr;
   std::uint32_t captured_frames = 0;
 #ifdef NIGHTCAP_HAVE_SDL3
-  std::unique_ptr<audio::AudioSink> sink;
-  std::unique_ptr<audio::AudioCapture> capture;
+  std::unique_ptr<audio::PlaybackStream> sink;
+  std::unique_ptr<audio::RecordingStream> capture;
 #endif
 };
 
@@ -150,11 +149,10 @@ bool pcm_sample_format(const ca::Asbd& f, std::uint32_t& bytes) {
 }
 
 #ifdef NIGHTCAP_HAVE_SDL3
-audio::PcmSpec spec_of(const ca::Asbd& f, int channels) {
+audio::PcmFormat spec_of(const ca::Asbd& f, int channels) {
   const bool is_float = (f.format_flags & ca::kFlagFloat) != 0;
-  return {static_cast<int>(f.sample_rate), static_cast<std::uint8_t>(channels),
-          is_float ? audio::PcmSampleFormat::kFloat32LittleEndian
-                   : f.bits_per_channel == 16 ? audio::PcmSampleFormat::kSigned16LittleEndian : audio::PcmSampleFormat::kSigned32LittleEndian};
+  return {is_float ? audio::SampleFormat::kF32 : f.bits_per_channel == 16 ? audio::SampleFormat::kS16 : audio::SampleFormat::kS32,
+          static_cast<int>(f.sample_rate), channels};
 }
 #endif
 
@@ -229,7 +227,7 @@ void push_capture(void* context, std::size_t size) {
   std::lock_guard lock(u.call);
   if (!u.running.load()) return;
   CallbackScope scope(u);
-  u.captured = static_cast<const std::uint8_t*>(u.capture->buffer_data());
+  u.captured = static_cast<const std::uint8_t*>(u.capture->buffer());
   u.captured_frames = frames;
   std::uint32_t flags = 0;
   const std::uint64_t now = ca::host_now();
@@ -266,8 +264,8 @@ std::int32_t stop_unit(const std::shared_ptr<Unit>& u) {
   if (t_current_unit != u.get()) std::lock_guard wait(u->call);
 #ifdef NIGHTCAP_HAVE_SDL3
   std::thread([keep = u, sink = std::move(u->sink), capture = std::move(u->capture)]() mutable {
-    if (sink != nullptr) sink->Shutdown();
-    if (capture != nullptr) capture->Shutdown();
+    if (sink != nullptr) sink->shutdown();
+    if (capture != nullptr) capture->shutdown();
   }).detach();
 #endif
   return kNoErr;
@@ -285,38 +283,48 @@ std::int32_t output_start(void* handle) {
   const bool rendering = device.output && u->output_enabled && u->render.proc != nullptr;
   const bool capturing = !device.output && u->input_enabled && u->input.proc != nullptr;
   if (!rendering && !capturing) return kCannotDoInCurrentContext;
-  Status status;
+  Result<void> status;
   if (rendering) {
     if (!u->has_render_format) u->render_format = device_format(device);
     pcm_sample_format(u->render_format, u->sample_bytes);
     u->channel_map = map_for(u->layout_tag, static_cast<int>(u->render_format.channels));
     u->device_latency_frames = 512;
-    audio::SdlAudioSinkOptions options;
-    options.source_spec = spec_of(u->render_format, static_cast<int>(u->channel_map.size()));
-    options.playback_device_id = device.sdl_id;
-    options.data_needed_callback = &pull_render;
-    options.data_needed_context = u.get();
-    status = audio::CreateSdlAudioSink(options, &u->sink);
-    if (status.ok()) status = u->sink->SetGain(ca::device_gain(u->device));
+    audio::PlaybackOptions options;
+    options.format = spec_of(u->render_format, static_cast<int>(u->channel_map.size()));
+    options.device = device.sdl_id;
+    options.pull = &pull_render;
+    options.context = u.get();
+    auto opened = audio::PlaybackStream::open(options);
+    if (opened) {
+      u->sink = std::move(*opened);
+      status = u->sink->set_gain(ca::device_gain(u->device));
+    } else {
+      status = std::unexpected(opened.error());
+    }
   } else {
     if (!u->has_capture_format) u->capture_format = device_format(device);
-    audio::SdlAudioCaptureOptions options;
-    options.output_spec = spec_of(u->capture_format, static_cast<int>(u->capture_format.channels));
-    options.recording_device_id = device.sdl_id;
+    audio::RecordingOptions options;
+    options.format = spec_of(u->capture_format, static_cast<int>(u->capture_format.channels));
+    options.device = device.sdl_id;
     const double slice_ms = static_cast<double>(u->max_frames) * 1000.0 / u->capture_format.sample_rate;
-    options.frame_duration_ms = ca::capture_ms(static_cast<int>(u->capture_format.sample_rate), static_cast<std::uint32_t>(std::clamp(slice_ms, 1.0, 10.0)));
-    options.data_callback = &push_capture;
-    options.data_context = u.get();
-    status = audio::CreateSdlAudioCapture(options, &u->capture);
+    options.frame_ms = ca::capture_ms(static_cast<int>(u->capture_format.sample_rate), static_cast<std::uint32_t>(std::clamp(slice_ms, 1.0, 10.0)));
+    options.on_frame = &push_capture;
+    options.context = u.get();
+    auto opened = audio::RecordingStream::open(options);
+    if (opened) {
+      u->capture = std::move(*opened);
+    } else {
+      status = std::unexpected(opened.error());
+    }
   }
-  if (status.ok()) {
+  if (status) {
     u->sample_time = 0;
     u->running.store(true);
-    status = rendering ? u->sink->Resume() : u->capture->Start();
-    if (!status.ok()) stop_unit(u);
+    status = rendering ? u->sink->play() : u->capture->start();
+    if (!status) stop_unit(u);
   }
-  if (!status.ok()) {
-    std::fprintf(stderr, "[nightcap] AudioUnit: device %u did not start: %s\n", u->device, status.message().c_str());
+  if (!status) {
+    std::fprintf(stderr, "[nightcap] AudioUnit: device %u did not start: %s\n", u->device, status.error().message.c_str());
     u->sink.reset();
     u->capture.reset();
     return kCannotDoInCurrentContext;

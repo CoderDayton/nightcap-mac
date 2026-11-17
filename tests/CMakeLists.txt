@@ -471,6 +471,22 @@ if(TARGET Nightcap::Platform)
   gtest_discover_tests(platform_test)
 endif()
 
+if(TARGET Nightcap::Audio)
+  find_package(Threads REQUIRED)
+  add_executable(audio_test
+    audio/device_setting_test.cc
+    audio/host_audio_test.cc
+    audio/pcm_format_test.cc
+    audio/pull_request_test.cc)
+  target_link_libraries(audio_test PRIVATE
+    Nightcap::Audio
+    SDL3::SDL3
+    Nightcap::CompileOptions
+    GTest::gtest_main
+    Threads::Threads)
+  gtest_discover_tests(audio_test PROPERTIES TIMEOUT 60)
+endif()
+
 if(TARGET Nightcap::WindowSupport)
   find_package(Threads REQUIRED)
   add_executable(window_test

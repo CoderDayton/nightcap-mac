@@ -27,8 +27,7 @@
 #ifdef NIGHTCAP_HAVE_SDL3
 #include <SDL3/SDL_audio.h>
 
-#include "nightcap/audio/sdl_audio_capture.h"
-#include "nightcap/audio/sdl_audio_sink.h"
+#include "nightcap/audio/host_audio.h"
 #endif
 
 namespace nightcap::darwin {
@@ -147,10 +146,10 @@ std::vector<Device> scan_locked() {
     fallback.uid = output ? "nightcap-default-output" : "nightcap-default-input";
     if (read_format(output ? SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK : SDL_AUDIO_DEVICE_DEFAULT_RECORDING, fallback)) devices.push_back(fallback);
   }
-  std::vector<audio::SdlPlaybackDevice> playback;
-  if (audio::ListSdlPlaybackDevices(&playback).ok()) add_devices(playback, true, devices);
-  std::vector<audio::SdlRecordingDevice> recording;
-  if (g_input_enabled && audio::ListSdlRecordingDevices(&recording).ok()) add_devices(recording, false, devices);
+  if (const auto playback = audio::list_devices(audio::Direction::kPlayback)) add_devices(*playback, true, devices);
+  if (g_input_enabled) {
+    if (const auto recording = audio::list_devices(audio::Direction::kRecording)) add_devices(*recording, false, devices);
+  }
   // Settings the client made survive a rescan.
   for (Device& device : devices) {
     if (const Device* old = find_locked(device.id)) {
@@ -560,8 +559,8 @@ struct ProcState {
   std::vector<float> buffer;
   double sample_time = 0;
 #ifdef NIGHTCAP_HAVE_SDL3
-  std::unique_ptr<audio::AudioSink> sink;
-  std::unique_ptr<audio::AudioCapture> capture;
+  std::unique_ptr<audio::PlaybackStream> sink;
+  std::unique_ptr<audio::RecordingStream> capture;
 #endif
 };
 
@@ -621,7 +620,7 @@ bool pull_output(void* context, const void** data, std::size_t* size) {
 void push_input(void* context, std::size_t size) {
   auto& p = *static_cast<ProcState*>(context);
   if (!p.running.load() || p.capture == nullptr) return;
-  auto* samples = static_cast<float*>(p.capture->buffer_data());
+  auto* samples = static_cast<float*>(p.capture->buffer());
   const float gain = ca::device_gain(p.device);
   if (gain != 1.0f) {
     for (std::size_t i = 0; i < size / sizeof(float); ++i) samples[i] *= gain;
@@ -637,7 +636,7 @@ void apply_gain(std::uint32_t device) {
   const float gain = ca::device_gain(device);
   std::lock_guard lock(g_proc_mutex);
   for (const auto& p : g_procs) {
-    if (p->device == device && p->sink != nullptr) p->sink->SetGain(gain);
+    if (p->device == device && p->sink != nullptr) (void)p->sink->set_gain(gain);
   }
 #else
   (void)device;
@@ -662,16 +661,16 @@ std::int32_t stop_proc(const std::shared_ptr<ProcState>& p) {
   if (!p->running.exchange(false)) return kNoError;
   if (t_current_proc != p.get()) std::lock_guard wait(p->call);
 #ifdef NIGHTCAP_HAVE_SDL3
-  std::unique_ptr<audio::AudioSink> sink;
-  std::unique_ptr<audio::AudioCapture> capture;
+  std::unique_ptr<audio::PlaybackStream> sink;
+  std::unique_ptr<audio::RecordingStream> capture;
   {
     std::lock_guard lock(g_proc_mutex);
     sink = std::move(p->sink);
     capture = std::move(p->capture);
   }
   std::thread([keep = p, sink = std::move(sink), capture = std::move(capture)]() mutable {
-    if (sink != nullptr) sink->Shutdown();
-    if (capture != nullptr) capture->Shutdown();
+    if (sink != nullptr) sink->shutdown();
+    if (capture != nullptr) capture->shutdown();
   }).detach();
 #endif
   return kNoError;
@@ -693,45 +692,47 @@ std::int32_t device_start(std::uint32_t device, void* id) {
   if (value_for(device, &bsiz, size) == kNoError) std::memcpy(&bytes, size.bytes.data(), 4);
   p->frames = std::max<std::uint32_t>(1, bytes / (static_cast<std::uint32_t>(p->info.channels) * 4));
   p->buffer.assign(static_cast<std::size_t>(p->frames) * static_cast<std::size_t>(p->info.channels), 0.0f);
-  const audio::PcmSpec spec{p->info.sample_rate, static_cast<std::uint8_t>(p->info.channels), audio::PcmSampleFormat::kFloat32LittleEndian};
-  Status status;
+  const audio::PcmFormat spec{audio::SampleFormat::kF32, p->info.sample_rate, p->info.channels};
+  Result<void> status;
   if (p->info.output) {
-    audio::SdlAudioSinkOptions options;
-    options.source_spec = spec;
-    options.playback_device_id = p->info.sdl_id;
-    options.data_needed_callback = &pull_output;
-    options.data_needed_context = p.get();
-    std::unique_ptr<audio::AudioSink> sink;
-    status = audio::CreateSdlAudioSink(options, &sink);
-    if (status.ok()) {
-      sink->SetGain(ca::device_gain(device));
+    audio::PlaybackOptions options;
+    options.format = spec;
+    options.device = p->info.sdl_id;
+    options.pull = &pull_output;
+    options.context = p.get();
+    auto sink = audio::PlaybackStream::open(options);
+    if (sink) {
+      (void)(*sink)->set_gain(ca::device_gain(device));
       std::lock_guard lock(g_proc_mutex);
-      p->sink = std::move(sink);
+      p->sink = std::move(*sink);
+    } else {
+      status = std::unexpected(sink.error());
     }
   } else {
-    audio::SdlAudioCaptureOptions options;
-    options.output_spec = spec;
-    options.recording_device_id = p->info.sdl_id;
-    options.frame_duration_ms = ca::capture_ms(p->info.sample_rate, static_cast<std::uint32_t>(frames_to_ns(p->frames, p->info.sample_rate) / 1000000u));
-    options.data_callback = &push_input;
-    options.data_context = p.get();
-    std::unique_ptr<audio::AudioCapture> capture;
-    status = audio::CreateSdlAudioCapture(options, &capture);
-    if (status.ok()) {
+    audio::RecordingOptions options;
+    options.format = spec;
+    options.device = p->info.sdl_id;
+    options.frame_ms = ca::capture_ms(p->info.sample_rate, static_cast<std::uint32_t>(frames_to_ns(p->frames, p->info.sample_rate) / 1000000u));
+    options.on_frame = &push_input;
+    options.context = p.get();
+    auto capture = audio::RecordingStream::open(options);
+    if (capture) {
       std::lock_guard lock(g_proc_mutex);
-      p->capture = std::move(capture);
+      p->capture = std::move(*capture);
+    } else {
+      status = std::unexpected(capture.error());
     }
   }
-  if (!status.ok()) {
-    std::fprintf(stderr, "[nightcap] CoreAudio: device %u did not start: %s\n", device, status.message().c_str());
+  if (!status) {
+    std::fprintf(stderr, "[nightcap] CoreAudio: device %u did not start: %s\n", device, status.error().message.c_str());
     return kUnspecified;
   }
   p->sample_time = 0;
   p->running.store(true);
-  status = p->info.output ? p->sink->Resume() : p->capture->Start();
-  if (!status.ok()) {
+  status = p->info.output ? p->sink->play() : p->capture->start();
+  if (!status) {
     stop_proc(p);
-    std::fprintf(stderr, "[nightcap] CoreAudio: device %u did not start: %s\n", device, status.message().c_str());
+    std::fprintf(stderr, "[nightcap] CoreAudio: device %u did not start: %s\n", device, status.error().message.c_str());
     return kUnspecified;
   }
   return kNoError;
@@ -767,30 +768,28 @@ bool microphone_enabled() { return g_input_enabled; }
 void start_audio(const AudioDevices& chosen) {
   g_input_enabled = chosen.input != "disabled";
 #ifdef NIGHTCAP_HAVE_SDL3
-  const Status status = audio::InitializeSdlAudioSubsystem();
-  if (!status.ok()) {
-    std::fprintf(stderr, "[nightcap] CoreAudio: no audio: %s\n", status.message().c_str());
+  if (const auto status = audio::start(); !status) {
+    std::fprintf(stderr, "[nightcap] CoreAudio: no audio: %s\n", status.error().message.c_str());
     return;
   }
-  std::string resolved;
-  std::vector<audio::SdlPlaybackDevice> playback;
-  Status configured = audio::ConfigureSdlPlaybackDevice(chosen.output, &playback, &resolved);
+  std::vector<audio::DeviceEntry> playback;
+  auto configured = audio::configure_device(audio::Direction::kPlayback, chosen.output, &playback);
   for (const auto& device : playback) std::fprintf(stderr, "[nightcap] audio output: %s\n", device.name.c_str());
-  if (!configured.ok()) {
-    std::fprintf(stderr, "[nightcap] audio output %s: %s\n", chosen.output.c_str(), configured.message().c_str());
+  if (!configured) {
+    std::fprintf(stderr, "[nightcap] audio output %s: %s\n", chosen.output.c_str(), configured.error().message.c_str());
   } else if (chosen.output != "default") {
-    std::fprintf(stderr, "[nightcap] audio output: playing to %s\n", resolved.c_str());
+    std::fprintf(stderr, "[nightcap] audio output: playing to %s\n", configured->c_str());
   }
   if (g_input_enabled) {
-    std::vector<audio::SdlRecordingDevice> recording;
-    configured = audio::ConfigureSdlRecordingDevice(chosen.input, &recording, &resolved);
+    std::vector<audio::DeviceEntry> recording;
+    configured = audio::configure_device(audio::Direction::kRecording, chosen.input, &recording);
     for (const auto& device : recording) {
       std::fprintf(stderr, "[nightcap] audio input: %s (id:%u)\n", device.name.c_str(), device.id);
     }
-    if (!configured.ok()) {
-      std::fprintf(stderr, "[nightcap] audio input %s: %s\n", chosen.input.c_str(), configured.message().c_str());
+    if (!configured) {
+      std::fprintf(stderr, "[nightcap] audio input %s: %s\n", chosen.input.c_str(), configured.error().message.c_str());
     } else if (chosen.input != "default") {
-      std::fprintf(stderr, "[nightcap] audio input: recording from %s\n", resolved.c_str());
+      std::fprintf(stderr, "[nightcap] audio input: recording from %s\n", configured->c_str());
     }
   } else {
     std::fputs("[nightcap] audio input: disabled\n", stderr);

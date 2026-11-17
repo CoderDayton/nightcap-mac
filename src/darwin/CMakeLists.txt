@@ -96,10 +96,7 @@ target_sources(nightcap_darwin PRIVATE
 # SDL3 carries audio, and AppKit's windows through Nightcap's window host;
 # without the host only the headless backend exists.
 if(TARGET Nightcap::Platform)
-  target_link_libraries(nightcap_darwin PRIVATE Nightcap::Platform)
-  target_sources(nightcap_darwin PRIVATE
-    ${PROJECT_SOURCE_DIR}/src/audio/audio_sink.cc ${PROJECT_SOURCE_DIR}/src/audio/sdl_audio_sink.cc
-    ${PROJECT_SOURCE_DIR}/src/audio/sdl_audio_capture.cc)
+  target_link_libraries(nightcap_darwin PRIVATE Nightcap::Platform Nightcap::Audio)
   target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_SDL3=1)
 endif()
 if(TARGET Nightcap::Window)
