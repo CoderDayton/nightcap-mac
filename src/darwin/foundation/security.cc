@@ -3,26 +3,26 @@
 
 #include "nightcap/darwin/security.h"
 
-#include <fcntl.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
 
-#ifdef NIGHTCAP_HAVE_LIBSECRET
-#include <libsecret/secret.h>
-#endif
-
 #include "fnd.h"
+#include "nightcap/auth/keyring.h"
+#include "nightcap/auth/private_file.h"
+#include "nightcap/auth/secure_string.h"
 #include "registry.h"
 
 namespace nightcap::darwin {
@@ -116,132 +116,96 @@ void load_locked() {
   }
 }
 
-bool write_all(int fd, const std::string& text) {
-  std::size_t done = 0;
-  while (done < text.size()) {
-    const ssize_t n = ::write(fd, text.data() + done, text.size() - done);
-    if (n < 0) {
-      if (errno == EINTR) continue;
-      return false;
-    }
-    done += static_cast<std::size_t>(n);
-  }
-  return true;
-}
-
-// Writes a temporary file and renames it over the store, so a crash leaves either the old or the new one.
 bool save_locked() {
   const std::filesystem::path path = store_path();
   if (path.empty()) return false;
-  std::error_code ec;
-  std::filesystem::create_directories(path.parent_path(), ec);
-  if (ec) return false;
   std::string text;
   for (const auto& [account, item] : g_items) {
     text += to_hex(account) + ' ' + to_hex(item.data) + ' ' + (item.accessible.empty() ? "-" : to_hex(item.accessible)) + '\n';
   }
-  const std::filesystem::path temporary = path.string() + ".tmp";
-  const int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-  if (fd < 0) return false;
-  const bool written = write_all(fd, text) && ::fsync(fd) == 0;
-  const bool closed = ::close(fd) == 0;
-  if (!written || !closed || ::rename(temporary.c_str(), path.c_str()) != 0) {
-    ::unlink(temporary.c_str());
+  if (text.empty()) {
+    if (::unlink(path.c_str()) == 0 || errno == ENOENT) return true;
+    std::fprintf(stderr, "[nightcap] keychain: cannot remove %s: %s\n", path.c_str(), std::strerror(errno));
+    return false;
+  }
+  const Result<void> written = auth::write_private_file(path, text);
+  auth::wipe(text);
+  if (!written) {
+    std::fprintf(stderr, "[nightcap] keychain: %s\n", written.error().message.c_str());
     return false;
   }
   return true;
 }
 
-// ---- The desktop keyring (Secret Service), used when NIGHTCAP_USE_LIBSECRET=1 and libsecret was found.
-
-#ifdef NIGHTCAP_HAVE_LIBSECRET
-const SecretSchema* keyring_schema() {
-  static const SecretSchema schema = [] {
-    SecretSchema built{};
-    built.name = "io.github.CoderDayton.nightcap.Keychain";
-    built.flags = SECRET_SCHEMA_NONE;
-    built.attributes[0] = {"account", SECRET_SCHEMA_ATTRIBUTE_STRING};
-    return built;
-  }();
-  return &schema;
-}
-
-// A keyring password is text, so the bytes are kept as hex behind a prefix that keeps it non-empty.
 constexpr std::string_view kKeyringPrefix = "v1:";
-#endif
+constexpr std::string_view kKeyringLabel = "Nightcap keychain item";
 
-bool keyring_selected() {
-  const char* value = std::getenv("NIGHTCAP_USE_LIBSECRET");
-  if (value == nullptr || std::string_view(value) != "1") return false;
-#ifdef NIGHTCAP_HAVE_LIBSECRET
-  return true;
-#else
-  static std::once_flag warned;
-  std::call_once(warned, [] { std::fprintf(stderr, "[nightcap] keychain: built without libsecret, using the private file\n"); });
-  return false;
-#endif
-}
+bool keyring_selected() { return auth::use_keyring(std::getenv("NIGHTCAP_KEYRING")); }
 
 std::int32_t keyring_get(const std::string& account, Item& item) {
-#ifdef NIGHTCAP_HAVE_LIBSECRET
-  GError* error = nullptr;
-  char* password = secret_password_lookup_sync(keyring_schema(), nullptr, &error, "account", account.c_str(), nullptr);
-  std::int32_t status = kSuccess;
-  if (error != nullptr) {
-    std::fprintf(stderr, "[nightcap] keychain: %s\n", error->message);
-    g_error_free(error);
-    status = kIoError;
-  } else if (password == nullptr) {
-    status = kItemNotFound;
-  } else if (!std::string_view(password).starts_with(kKeyringPrefix) || !from_hex(std::string_view(password).substr(kKeyringPrefix.size()), item.data)) {
-    status = kIoError;
+  Result<std::optional<std::string>> found = auth::desktop_keyring()->lookup(auth::kKeychainSchema, account);
+  if (!found) {
+    std::fprintf(stderr, "[nightcap] keychain: %s\n", found.error().message.c_str());
+    return kIoError;
   }
-  if (password != nullptr) secret_password_free(password);
-  return status;
-#else
-  (void)account, (void)item;
-  return kIoError;
-#endif
+  if (!found->has_value()) return kItemNotFound;
+  const std::string_view password = **found;
+  const bool decoded = password.starts_with(kKeyringPrefix) && from_hex(password.substr(kKeyringPrefix.size()), item.data);
+  auth::wipe(**found);
+  return decoded ? kSuccess : kIoError;
 }
 
 std::int32_t keyring_put(const std::string& account, const Item& item) {
-#ifdef NIGHTCAP_HAVE_LIBSECRET
-  GError* error = nullptr;
-  const std::string password = std::string(kKeyringPrefix) + to_hex(item.data);
-  const gboolean stored = secret_password_store_sync(keyring_schema(), SECRET_COLLECTION_DEFAULT, "Nightcap keychain item", password.c_str(),
-                                                     nullptr, &error, "account", account.c_str(), nullptr);
-  if (error != nullptr) {
-    std::fprintf(stderr, "[nightcap] keychain: %s\n", error->message);
-    g_error_free(error);
+  std::string password = std::string(kKeyringPrefix) + to_hex(item.data);
+  const Result<void> stored = auth::desktop_keyring()->store(auth::kKeychainSchema, account, std::string(kKeyringLabel), password);
+  auth::wipe(password);
+  if (!stored) {
+    std::fprintf(stderr, "[nightcap] keychain: %s\n", stored.error().message.c_str());
+    return kIoError;
   }
-  return stored ? kSuccess : kIoError;
-#else
-  (void)account, (void)item;
-  return kIoError;
-#endif
+  return kSuccess;
 }
 
 std::int32_t keyring_remove(const std::string& account) {
-#ifdef NIGHTCAP_HAVE_LIBSECRET
-  GError* error = nullptr;
-  const gboolean removed = secret_password_clear_sync(keyring_schema(), nullptr, &error, "account", account.c_str(), nullptr);
-  if (error != nullptr) {
-    std::fprintf(stderr, "[nightcap] keychain: %s\n", error->message);
-    g_error_free(error);
+  const Result<bool> removed = auth::desktop_keyring()->clear(auth::kKeychainSchema, account);
+  if (!removed) {
+    std::fprintf(stderr, "[nightcap] keychain: %s\n", removed.error().message.c_str());
     return kIoError;
   }
-  return removed ? kSuccess : kItemNotFound;
-#else
-  (void)account;
-  return kIoError;
-#endif
+  return *removed ? kSuccess : kItemNotFound;
+}
+
+void move_file_items_to_keyring_locked() {
+  load_locked();
+  if (g_items.empty()) return;
+  std::size_t moved = 0;
+  for (auto entry = g_items.begin(); entry != g_items.end();) {
+    if (keyring_put(entry->first, entry->second) != kSuccess) {
+      ++entry;
+      continue;
+    }
+    auth::wipe(entry->second.data);
+    entry = g_items.erase(entry);
+    ++moved;
+  }
+  if (moved > 0 && save_locked()) std::fprintf(stderr, "[nightcap] keychain: moved %zu items into the keyring\n", moved);
+}
+
+bool keyring_ready_locked() {
+  if (!keyring_selected()) return false;
+  static std::filesystem::path moved_from;
+  if (const std::filesystem::path path = store_path(); !path.empty() && path != moved_from) {
+    moved_from = path;
+    move_file_items_to_keyring_locked();
+  }
+  return true;
 }
 
 // ---- One store behind both: the keyring or the private file.
 
 std::int32_t store_add(const std::string& account, Item item) {
   std::lock_guard lock(g_mutex);
-  if (keyring_selected()) {
+  if (keyring_ready_locked()) {
     Item existing;
     const std::int32_t found = keyring_get(account, existing);
     if (found == kSuccess) return kDuplicateItem;
@@ -260,7 +224,7 @@ std::int32_t store_add(const std::string& account, Item item) {
 
 std::int32_t store_get(const std::string& account, Item& item) {
   std::lock_guard lock(g_mutex);
-  if (keyring_selected()) return keyring_get(account, item);
+  if (keyring_ready_locked()) return keyring_get(account, item);
   load_locked();
   const auto found = g_items.find(account);
   if (found == g_items.end()) return kItemNotFound;
@@ -270,7 +234,7 @@ std::int32_t store_get(const std::string& account, Item& item) {
 
 std::int32_t store_remove(const std::string& account) {
   std::lock_guard lock(g_mutex);
-  if (keyring_selected()) return keyring_remove(account);
+  if (keyring_ready_locked()) return keyring_remove(account);
   load_locked();
   const auto found = g_items.find(account);
   if (found == g_items.end()) return kItemNotFound;

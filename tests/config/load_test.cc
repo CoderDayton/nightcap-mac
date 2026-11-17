@@ -106,7 +106,7 @@ TEST(ConfigBootstrapTest, CreatesAPrivateFirstRunFileThatLoadsCleanly) {
   EXPECT_TRUE(loaded.file_loaded);
   const Settings& settings = loaded.settings;
   EXPECT_EQ(settings.appearance.theme, Theme::kRoblox);
-  EXPECT_FALSE(settings.auth.use_libsecret);
+  EXPECT_TRUE(settings.auth.keyring);
   EXPECT_EQ(settings.graphics.frame_rate_limit.mode, FrameRateLimit::Mode::kUnmanaged);
   EXPECT_EQ(settings.graphics.vsync, Vsync::kOff);
   EXPECT_EQ(settings.performance.memory_limit_mb, 0);
@@ -284,7 +284,7 @@ updates:
 )yaml");
   ASSERT_TRUE(loaded) << loaded.error;
   const Settings& settings = loaded.settings;
-  EXPECT_TRUE(settings.auth.use_libsecret);
+  EXPECT_TRUE(settings.auth.keyring);
   EXPECT_EQ(settings.appearance.theme, Theme::kDark);
   EXPECT_EQ(settings.graphics.frame_rate_limit, (FrameRateLimit{FrameRateLimit::Mode::kFixed, 144}));
   EXPECT_EQ(settings.graphics.vsync, Vsync::kOff);
@@ -604,10 +604,21 @@ TEST(ConfigLoadTest, FleasionRefusesBadSettingsAndOtherProxies) {
                                             {"NIGHTCAP_HTTP_PROXY_PORT", "58443"}})));
 }
 
+TEST(ConfigLoadTest, TheOldKeyringSwitchGivesWayToTheKeyringDefault) {
+  for (const char* old : {"true", "false"}) {
+    const LoadResult loaded = Text(std::string("auth:\n  use_libsecret: ") + old + "\n");
+    ASSERT_TRUE(Clean(loaded)) << Why(loaded);
+    EXPECT_TRUE(loaded.settings.auth.keyring) << old;
+  }
+  const LoadResult off = Text("auth:\n  use_libsecret: true\n  keyring: false\n");
+  ASSERT_TRUE(Clean(off)) << Why(off);
+  EXPECT_FALSE(off.settings.auth.keyring);
+}
+
 class ConfigExportTest : public testing::Test {
  protected:
   void TearDown() override {
-    for (const char* name : {"NIGHTCAP_VSYNC", "NIGHTCAP_USE_LIBSECRET", "NIGHTCAP_HTTP_PROXY_HOST",
+    for (const char* name : {"NIGHTCAP_VSYNC", "NIGHTCAP_KEYRING", "NIGHTCAP_HTTP_PROXY_HOST",
                              "NIGHTCAP_HTTP_PROXY_PORT", "NIGHTCAP_HTTP_PROXY_SCHEME", "NIGHTCAP_HTTP_PROXY_USERNAME",
                              "NIGHTCAP_HTTP_PROXY_PASSWORD", "NIGHTCAP_CA_BUNDLE", "http_proxy", "https_proxy",
                              "all_proxy", "no_proxy", "NO_PROXY", "NIGHTCAP_FRAME_RATE_LIMIT"}) {
@@ -627,7 +638,7 @@ class ProcessEnvironment final : public runtime::Environment {
 TEST_F(ConfigExportTest, WhatIsExportedLoadsBackTheSame) {
   const LoadResult loaded = Text(R"yaml(
 auth:
-  use_libsecret: true
+  keyring: false
 graphics:
   vsync: off
   frame_rate_limit: display
@@ -641,7 +652,7 @@ network:
   ASSERT_TRUE(Clean(loaded)) << Why(loaded);
   std::string error;
   ASSERT_TRUE(ExportEnvironment(loaded.settings, &error)) << error;
-  EXPECT_STREQ(std::getenv("NIGHTCAP_USE_LIBSECRET"), "1");
+  EXPECT_STREQ(std::getenv("NIGHTCAP_KEYRING"), "0");
   EXPECT_STREQ(std::getenv("NIGHTCAP_VSYNC"), "off");
   EXPECT_STREQ(std::getenv("NIGHTCAP_FRAME_RATE_LIMIT"), "display");
   EXPECT_STREQ(std::getenv("NIGHTCAP_HTTP_PROXY_SCHEME"), "socks5h");
@@ -650,7 +661,7 @@ network:
 
   const LoadResult again = LoadText(ProcessEnvironment(), "");
   ASSERT_TRUE(again) << again.error;
-  EXPECT_TRUE(again.settings.auth.use_libsecret);
+  EXPECT_FALSE(again.settings.auth.keyring);
   EXPECT_EQ(again.settings.graphics.vsync, Vsync::kOff);
   EXPECT_EQ(again.settings.graphics.frame_rate_limit.mode, FrameRateLimit::Mode::kDisplay);
   EXPECT_EQ(EffectiveProxy(again.settings)->host, "proxy.example.test");

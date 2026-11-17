@@ -146,7 +146,7 @@ TEST_F(SettingsModelTest, EveryConfigKeyHasARow) {
       {"network.proxy_port", "network.proxy"},
   };
   for (const std::string_view key : {
-           "runtime.headless", "auth.use_libsecret",
+           "runtime.headless", "auth.keyring",
            "appearance.theme", "graphics.frame_rate_limit",
            "graphics.vsync",
            "assets.overlay", "assets.texture_overrides",

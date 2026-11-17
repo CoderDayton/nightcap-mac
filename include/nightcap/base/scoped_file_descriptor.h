@@ -21,6 +21,14 @@ class ScopedFileDescriptor final {
 
   ScopedFileDescriptor(const ScopedFileDescriptor&) = delete;
   ScopedFileDescriptor& operator=(const ScopedFileDescriptor&) = delete;
+  ScopedFileDescriptor(ScopedFileDescriptor&& other) noexcept : descriptor_(other.release()) {}
+  ScopedFileDescriptor& operator=(ScopedFileDescriptor&& other) noexcept {
+    if (this != &other) {
+      if (descriptor_ >= 0) close(descriptor_);
+      descriptor_ = other.release();
+    }
+    return *this;
+  }
 
   int get() const { return descriptor_; }
   int release() {

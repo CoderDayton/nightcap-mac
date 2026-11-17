@@ -69,7 +69,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 |---|---|---|---|
 | `version` | `1` | | only `1` is accepted |
 | `runtime.headless` | `false` | `NIGHTCAP_HEADLESS` | no window; the client stops at its OpenGL check |
-| `auth.use_libsecret` | `false` | `NIGHTCAP_USE_LIBSECRET` | keep keychain items in the desktop keyring; needs a build that found libsecret. Turning it off signs you out |
+| `auth.keyring` | `true` | `NIGHTCAP_KEYRING` | keep the sign-in and keychain items in the desktop keyring when a Secret Service (GNOME Keyring, KWallet, KeePassXC) is running; otherwise, or with `false`, they stay in a private file. Needs a build that found libsecret. Turning it off signs you out. The old `auth.use_libsecret` is ignored |
 | `appearance.theme` | `roblox` | `NIGHTCAP_THEME` | `roblox`, `system`, `light`, `dark`. `light` and `dark` set `ForceTheme` in the client's app policy |
 | `graphics.frame_rate_limit` | unset | `NIGHTCAP_FRAME_RATE_LIMIT` | `display`, `unlimited`, a positive integer, or `-1`/unset to leave it to Roblox. Up to 240 goes to `DFIntTaskSchedulerTargetFps`; `unlimited` and higher values are written to `FramerateCap` in the client's `GlobalBasicSettings_13.xml` |
 | `graphics.vsync` | `off` | `NIGHTCAP_VSYNC` | `on` or `off`. An old `auto` is ignored |
@@ -143,10 +143,9 @@ Beyond the config variables above.
 | `NIGHTCAP_UPDATE_COMPATIBILITY_PATH`, `NIGHTCAP_UPDATE_HELPER`, `NIGHTCAP_UPDATE_CANARY_BIN`, `NIGHTCAP_UPDATE_RUNTIME_BINARY` | point the updater at other files; used by the AppImage |
 
 Programs the installed build starts (`nightcap_settings`,
-`nightcap_failure_dialog`, `nightcap_webview_helper`, `nightcap_cookie_helper`)
-can be moved with `NIGHTCAP_SETTINGS_HELPER`, `NIGHTCAP_FAILURE_DIALOG_HELPER`,
-`NIGHTCAP_UPDATE_PROGRESS_HELPER`, `NIGHTCAP_WEBVIEW_HELPER` and
-`NIGHTCAP_COOKIE_HELPER`.
+`nightcap_failure_dialog`, `nightcap_webview_helper`) can be moved with
+`NIGHTCAP_SETTINGS_HELPER`, `NIGHTCAP_FAILURE_DIALOG_HELPER`,
+`NIGHTCAP_UPDATE_PROGRESS_HELPER` and `NIGHTCAP_WEBVIEW_HELPER`.
 
 ## nightcap
 

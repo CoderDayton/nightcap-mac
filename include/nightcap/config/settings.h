@@ -37,7 +37,7 @@ struct RuntimeSettings {
 };
 
 struct AuthSettings {
-  bool use_libsecret = false;
+  bool keyring = true;
 };
 
 struct AppearanceSettings {

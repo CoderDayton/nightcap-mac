@@ -4,6 +4,7 @@
 add_executable(nightcap main.cc client_patches.cc cookie_storage.cc)
 target_link_libraries(nightcap PRIVATE
   Nightcap::Darwin
+  Nightcap::Auth
   Nightcap::Loader
   Nightcap::Config
   Nightcap::RuntimeSupport

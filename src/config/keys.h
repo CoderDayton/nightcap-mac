@@ -72,7 +72,7 @@ inline constexpr Text kImage{512, true};
 template <class S, class F>
 void Visit(S& s, F&& key) {
   key("runtime.headless", "NIGHTCAP_HEADLESS", s.runtime.headless, Flag{});
-  key("auth.use_libsecret", "NIGHTCAP_USE_LIBSECRET", s.auth.use_libsecret, Flag{});
+  key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
   key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
   key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
   key("graphics.vsync", "NIGHTCAP_VSYNC", s.graphics.vsync, Names<Vsync>{kVsyncModes});
@@ -151,6 +151,8 @@ inline constexpr std::string_view kRetiredKeys[] = {
 
 // Read by 0.x as a location overlay switch; off, notice or always.
 inline constexpr std::string_view kLegacyServerInfo = "overlay.server_info";
+
+inline constexpr std::string_view kLegacyUseLibsecret = "auth.use_libsecret";
 
 }  // namespace nightcap::config::keys
 

@@ -32,9 +32,10 @@ runtime:
   headless: false
 
 auth:
-  # Boolean (default: false): keep Roblox's keychain items in the desktop
-  # keyring (GNOME Keyring, KWallet) instead of a private file.
-  use_libsecret: false
+  # Boolean (default: true): keep the Roblox sign-in and keychain items in the
+  # desktop keyring (GNOME Keyring, KWallet, KeePassXC) when one is running.
+  # Without one, or with false, they stay in a private file.
+  keyring: true
 
 appearance:
   # String (default: roblox): use Roblox's saved account theme. Supported

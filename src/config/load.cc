@@ -360,6 +360,8 @@ LoadResult Resolve(const runtime::Environment& environment, const FileValues& fi
     }
   }
 
+  if (file.scalars.contains(keys::kLegacyUseLibsecret)) known.insert(std::string(keys::kLegacyUseLibsecret));
+
   const auto list_left_out = [&](const std::string& key, const std::string& value) {
     if (known.contains(key)) return;
     if (IsRetired(key)) {

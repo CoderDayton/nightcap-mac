@@ -817,14 +817,15 @@ const std::vector<SettingsPage>& SettingsPages() {
             }},
            {"Sign-in",
             {
-                {"auth.use_libsecret",
+                {"auth.keyring",
                  "Keep the sign-in in the keyring",
-                 "Saves the Roblox sign-in with libsecret, such as GNOME "
-                 "Keyring or KWallet, instead of a private file. Applies the "
-                 "next time Nightcap starts. Turning it off signs you out.",
+                 "Saves the Roblox sign-in in your desktop keyring, such as "
+                 "GNOME Keyring or KWallet, when one is running, and in a "
+                 "private file otherwise. Applies the next time Nightcap "
+                 "starts. Turning it off signs you out.",
                  SettingKind::kToggle,
                  {},
-                 "false",
+                 "true",
                  {}},
             }},
            {"Runtime",

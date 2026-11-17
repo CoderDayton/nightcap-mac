@@ -152,7 +152,7 @@ TEST_F(DarwinSecurity, AFailedWriteLeavesTheTableUnchanged) {
 // Talks to the desktop's Secret Service and may prompt to unlock it, so it only runs on request.
 TEST_F(DarwinSecurity, TheDesktopKeyringHoldsItemsWhenAskedTo) {
   if (std::getenv("NIGHTCAP_KEYRING_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_KEYRING_TEST=1 to use the desktop keyring";
-  ::setenv("NIGHTCAP_USE_LIBSECRET", "1", 1);
+  ::setenv("NIGHTCAP_KEYRING", "1", 1);
   const std::string account = "nightcap-test-" + std::to_string(::getpid());
   std::string secret;
   EXPECT_EQ(read(account.c_str(), secret), kNotFound);
@@ -167,7 +167,7 @@ TEST_F(DarwinSecurity, TheDesktopKeyringHoldsItemsWhenAskedTo) {
   EXPECT_EQ(read(account.c_str(), secret), 0);
   EXPECT_EQ(secret, "");
   EXPECT_EQ(remove(account.c_str()), 0);
-  ::unsetenv("NIGHTCAP_USE_LIBSECRET");
+  ::unsetenv("NIGHTCAP_KEYRING");
 }
 
 TEST_F(DarwinSecurity, CoreTextTypeIdsAreDistinct) { EXPECT_EQ(call("_probe_coretext_ids"), 1); }

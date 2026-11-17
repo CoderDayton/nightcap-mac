@@ -401,7 +401,6 @@ add_executable(runtime_base_test
   runtime/owned_pthread_test.cc
   runtime/paths_test.cc
   runtime/roblox_cache_test.cc
-  runtime/roblox_cookie_store_test.cc
   runtime/roblox_theme_test.cc
   runtime/running_instance_test.cc
   runtime/session_log_test.cc
@@ -419,15 +418,18 @@ if(TARGET Nightcap::RuntimeGio)
   target_sources(runtime_base_test PRIVATE runtime/desktop_notification_test.cc runtime/system_proxy_test.cc)
   target_link_libraries(runtime_base_test PRIVATE Nightcap::RuntimeGio)
 endif()
-if(TARGET nightcap_cookie_helper)
-  get_target_property(NIGHTCAP_COOKIE_HELPER_DEFINES nightcap_cookie_helper COMPILE_DEFINITIONS)
-  if("NIGHTCAP_HAVE_LIBSECRET=1" IN_LIST NIGHTCAP_COOKIE_HELPER_DEFINES)
-    add_dependencies(runtime_base_test nightcap_cookie_helper)
-    target_compile_definitions(runtime_base_test PRIVATE
-      "NIGHTCAP_TEST_COOKIE_HELPER=\"$<TARGET_FILE:nightcap_cookie_helper>\"")
-  endif()
-endif()
 gtest_discover_tests(runtime_base_test)
+
+add_executable(auth_test
+  auth/cookie_jar_test.cc
+  auth/credential_test.cc
+  auth/keyring_test.cc
+  auth/private_file_test.cc)
+target_link_libraries(auth_test PRIVATE
+  Nightcap::Auth
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+gtest_discover_tests(auth_test)
 
 if(TARGET Nightcap::CustomFont)
   find_package(nlohmann_json REQUIRED)
@@ -630,7 +632,7 @@ add_executable(cookie_storage_test
   ${CMAKE_SOURCE_DIR}/tools/run/cookie_storage.cc)
 target_include_directories(cookie_storage_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
 target_link_libraries(cookie_storage_test PRIVATE
-  Nightcap::Darwin Nightcap::RuntimeSupport Nightcap::CompileOptions GTest::gtest_main)
+  Nightcap::Darwin Nightcap::Auth Nightcap::RuntimeSupport Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(cookie_storage_test)
 
 if(TARGET Nightcap::SkyPack)

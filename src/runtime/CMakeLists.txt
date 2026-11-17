@@ -22,8 +22,6 @@ add_library(nightcap_runtime_support STATIC
   performance_policy.cc
   process_diagnostics.cc
   roblox_cache.cc
-  roblox_cookie_jar.cc
-  roblox_cookie_store.cc
   roblox_theme.cc
   running_instance.cc
   session_log.cc
@@ -42,18 +40,6 @@ include(GNUInstallDirs)
 set_property(SOURCE helper_program.cc payload_update_preflight.cc APPEND PROPERTY COMPILE_DEFINITIONS
   NIGHTCAP_INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}")
 
-# Keeps the Roblox session in the desktop keyring when auth.use_libsecret is on.
-add_executable(nightcap_cookie_helper nightcap_cookie_helper.cc)
-target_link_libraries(nightcap_cookie_helper PRIVATE Nightcap::CompileOptions)
-find_package(PkgConfig QUIET)
-if(PKG_CONFIG_FOUND)
-  pkg_check_modules(COOKIE_LIBSECRET QUIET IMPORTED_TARGET libsecret-1)
-endif()
-if(TARGET PkgConfig::COOKIE_LIBSECRET)
-  target_link_libraries(nightcap_cookie_helper PRIVATE PkgConfig::COOKIE_LIBSECRET)
-  target_compile_definitions(nightcap_cookie_helper PRIVATE NIGHTCAP_HAVE_LIBSECRET=1)
-endif()
-set_target_properties(nightcap_cookie_helper PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tools/run")
 set_property(SOURCE build_info.cc APPEND PROPERTY COMPILE_DEFINITIONS ${NIGHTCAP_BUILD_INFO_DEFINITIONS})
 target_include_directories(nightcap_runtime_support PRIVATE "${NIGHTCAP_BUILD_INFO_DIR}")
 add_dependencies(nightcap_runtime_support nightcap_build_info)
