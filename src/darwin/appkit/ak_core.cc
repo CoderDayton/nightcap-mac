@@ -4,6 +4,7 @@
 // AppKit's responder chain, views, windows and screens.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -408,11 +409,19 @@ const char* intern_key(std::string_view key) {
     using is_transparent = void;
     std::size_t operator()(std::string_view text) const { return std::hash<std::string_view>{}(text); }
   };
+  struct Recent {
+    const char* from = nullptr;
+    const char* interned = nullptr;
+  };
+  thread_local std::array<Recent, 256> recent{};
+  Recent& hit = recent[(reinterpret_cast<std::uintptr_t>(key.data()) * 0x9E3779B97F4A7C15ULL) >> 56];
+  if (hit.from == key.data() && std::string_view(hit.interned) == key) return hit.interned;
   static std::mutex mutex;
   static std::unordered_set<std::string, Hash, std::equal_to<>> table;
   const std::lock_guard guard(mutex);
   auto found = table.find(key);
   if (found == table.end()) found = table.emplace(key).first;
+  hit = {key.data(), found->c_str()};
   return found->c_str();
 }
 

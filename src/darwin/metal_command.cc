@@ -3,16 +3,23 @@
 
 // MTLCommandQueue, MTLCommandBuffer, its encoders and MTLRenderPassDescriptor.
 
+#include <time.h>
+
+#include <algorithm>
+#include <array>
 #include <cstdio>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "appkit/ak.h"
+#include "clock.h"
 #include "metal.h"
 #include "metal_layer.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/libsystem.h"
+#include "nightcap/graphics/pacing.h"
 #include "nightcap/metal/command.h"
 
 namespace nightcap::darwin::mtl {
@@ -75,15 +82,18 @@ Attachment read_attachment(Id descriptor) {
   return out;
 }
 
-Id attachment_at(Id attachments, std::uint64_t index);
+constexpr std::array<const char*, metal::kMaxColorAttachments> kSlotKeys{"0", "1", "2", "3", "4", "5", "6", "7"};
 
 Id buffer_render_encoder(Id self, Sel, Id descriptor) {
   if (descriptor == nullptr) return nullptr;
   RenderPass pass;
   Id colors = ak::object_prop(descriptor, "colorAttachments");
-  for (std::size_t i = 0; i < pass.colors.size(); ++i) pass.colors[i] = read_attachment(attachment_at(colors, i));
-  pass.depth = read_attachment(ak::object_prop(descriptor, "depthAttachment"));
-  pass.depth.clear[0] = ak::number_prop(ak::object_prop(descriptor, "depthAttachment"), "clearDepth");
+  if (colors != nullptr) {
+    for (std::size_t i = 0; i < pass.colors.size(); ++i) pass.colors[i] = read_attachment(ak::object_prop(colors, kSlotKeys[i]));
+  }
+  Id depth = ak::object_prop(descriptor, "depthAttachment");
+  pass.depth = read_attachment(depth);
+  if (depth != nullptr) pass.depth.clear[0] = ak::number_prop(depth, "clearDepth");
   pass.stencil = read_attachment(ak::object_prop(descriptor, "stencilAttachment"));
   if (const Result<void> begun = commands_of(self).BeginRenderPass(pass); !begun) {
     report("renderCommandEncoderWithDescriptor", begun);
@@ -137,7 +147,17 @@ void blit_buffer_to_buffer(Id self, Sel, Id source, std::uint64_t source_offset,
          encoder_commands(self).CopyBufferToBuffer(from, source_offset, to, target_offset, size));
 }
 
-void buffer_present(Id self, Sel, Id drawable) {
+void note_present_kind(Sel sel) {
+  static std::mutex lock;
+  static std::vector<Sel> seen;
+  const std::lock_guard guard(lock);
+  if (std::find(seen.begin(), seen.end(), sel) != seen.end()) return;
+  seen.push_back(sel);
+  std::fprintf(stderr, "  [metal] the client presents with %s\n", sel);
+}
+
+void buffer_present(Id self, Sel sel, Id drawable) {
+  if (sel != nullptr) note_present_kind(sel);
   const std::shared_ptr<metal::Layer::Drawable> shown = drawable_of(drawable);
   if (shown == nullptr) return;
   BufferState& held = *state<BufferState>(self);
@@ -145,8 +165,23 @@ void buffer_present(Id self, Sel, Id drawable) {
   held.commands->PresentDrawable(shown);
   held.windows.push_back(drawable_window(drawable));
 }
-// Presentation is paced by the swapchain, so a requested time changes nothing.
-void buffer_present_timed(Id self, Sel, Id drawable, double) { buffer_present(self, nullptr, drawable); }
+void buffer_present_at(Id self, Sel sel, Id drawable, double media_time) {
+  note_present_kind(sel);
+  if (const std::shared_ptr<metal::Layer::Drawable> shown = drawable_of(drawable)) {
+    timespec media{};
+    clock_gettime(kUptimeClock, &media);
+    const double ahead = media_time - (static_cast<double>(media.tv_sec) + static_cast<double>(media.tv_nsec) * 1e-9);
+    shown->present_at_ns = ahead > 0 ? graphics::pacing::Now() + static_cast<std::uint64_t>(ahead * 1e9) : 0;
+  }
+  buffer_present(self, nullptr, drawable);
+}
+void buffer_present_after(Id self, Sel sel, Id drawable, double seconds) {
+  note_present_kind(sel);
+  if (const std::shared_ptr<metal::Layer::Drawable> shown = drawable_of(drawable)) {
+    shown->min_interval_ns = seconds > 0 ? static_cast<std::uint64_t>(seconds * 1e9) : 0;
+  }
+  buffer_present(self, nullptr, drawable);
+}
 
 void buffer_add_scheduled(Id self, Sel, const void* block) {
   BufferState& held = *state<BufferState>(self);
@@ -207,20 +242,20 @@ Id pass_make(Id cls, Sel) { return keep(msg(msg(cls, "alloc"), "init")); }
 
 Id attachment_at(Id attachments, std::uint64_t index) {
   if (attachments == nullptr || index >= metal::kMaxColorAttachments) return nullptr;
-  const std::string key = std::to_string(index);
-  Id attachment = ak::object_prop(attachments, key.c_str());
+  const char* key = kSlotKeys[index];
+  Id attachment = ak::object_prop(attachments, key);
   if (attachment == nullptr) {
     attachment = cmsg(g_attachment_class, "new");
     ak::set_number_prop(attachment, "storeAction", static_cast<double>(kStoreStore));
     ak::slot(attachment, "clearColor").v[3] = 1.0;
-    ak::set_object_prop(attachments, key.c_str(), attachment);
+    ak::set_object_prop(attachments, key, attachment);
     objc::release(attachment);
   }
   return attachment;
 }
 Id attachments_get(Id self, Sel, std::uint64_t index) { return attachment_at(self, index); }
 void attachments_set(Id self, Sel, Id attachment, std::uint64_t index) {
-  if (index < metal::kMaxColorAttachments) ak::set_object_prop(self, std::to_string(index).c_str(), attachment);
+  if (index < metal::kMaxColorAttachments) ak::set_object_prop(self, kSlotKeys[index], attachment);
 }
 
 }  // namespace
@@ -249,8 +284,8 @@ void define_command_classes() {
       .method("renderCommandEncoderWithDescriptor:", buffer_render_encoder)
       .method("blitCommandEncoder", buffer_blit_encoder)
       .method("presentDrawable:", buffer_present)
-      .method("presentDrawable:atTime:", buffer_present_timed)
-      .method("presentDrawable:afterMinimumDuration:", buffer_present_timed)
+      .method("presentDrawable:atTime:", buffer_present_at)
+      .method("presentDrawable:afterMinimumDuration:", buffer_present_after)
       .method("addScheduledHandler:", buffer_add_scheduled)
       .method("addCompletedHandler:", buffer_add_completed)
       .method("enqueue", buffer_enqueue)

@@ -119,6 +119,13 @@ TEST_F(DarwinMetal, LayerGivesDrawablesOfItsWindowAndFollowsItsSize) {
   EXPECT_EQ(call("_probe_layer_close"), 1);
 }
 
+TEST_F(DarwinMetal, TimedPresentsWaitForTheirTimeAndReportWhenTheyWereShown) {
+  LoadWithGpu();
+  if (IsSkipped()) return;
+  ASSERT_EQ(call("_probe_layer_setup"), 1);
+  EXPECT_EQ(call("_probe_layer_timed"), 1);
+}
+
 #if NIGHTCAP_TEST_ASSEMBLES_SHADERS
 std::vector<std::byte> Metallib(const char* text, air::Stage stage) {
   std::string error;

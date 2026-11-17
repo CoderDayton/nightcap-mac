@@ -4,9 +4,12 @@
 #ifndef NIGHTCAP_METAL_LAYER_H_
 #define NIGHTCAP_METAL_LAYER_H_
 
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 #include "nightcap/base/result.h"
 #include "nightcap/graphics/overlay_compositor.h"
@@ -26,6 +29,10 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
     std::shared_ptr<Layer> layer;
     graphics::VulkanSwapchain::Frame frame;
     std::shared_ptr<Texture> texture;
+    std::uint64_t present_at_ns = 0;
+    std::uint64_t min_interval_ns = 0;
+    std::vector<std::function<void(bool shown)>> presented;
+    std::atomic<double> presented_time{0};
   };
 
   // A drawable can keep the layer alive past `window`: Close() first.
@@ -42,6 +49,8 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
   bool IsLive(std::uint64_t generation) override;
   // After the submit that signals the drawable's `rendered` semaphore.
   Result<void> Present(const Drawable& drawable);
+  static Result<void> QueuePresent(std::shared_ptr<Drawable> drawable);
+  static void DrainPresents();
 
  private:
   Layer() = default;

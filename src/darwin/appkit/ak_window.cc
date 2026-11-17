@@ -23,6 +23,7 @@
 #include "../gamecontroller.h"
 #include "nightcap/darwin/coreaudio.h"
 #include "nightcap/darwin/coregraphics.h"
+#include "nightcap/graphics/pacing.h"
 #include "nightcap/platform/clipboard.h"
 #include "nightcap/platform/display_refresh.h"
 #include "nightcap/platform/gamepad.h"
@@ -168,11 +169,17 @@ class SdlBackend : public Backend {
 
   void poll(int timeout_ms, std::vector<RawEvent>& out) override {
     window::WaitEvents(timeout_ms);
-    // NSCursor's choice holds until it changes; the host expects it each pump.
-    window::PublishRobloxCursor(cursor_hidden_ ? window::CursorShape::kHidden : cursor_shape_, cursor_image_);
+    {
+      const graphics::pacing::MainScope scope("publish cursor");
+      window::PublishRobloxCursor(cursor_hidden_ ? window::CursorShape::kHidden : cursor_shape_, cursor_image_);
+    }
     out_ = &out;
-    window::PumpEvents();
+    {
+      const graphics::pacing::MainScope scope("SDL event pump");
+      window::PumpEvents();
+    }
     out_ = nullptr;
+    const graphics::pacing::MainScope scope("gc flush");
     gc::flush();
   }
   void wake() override { window::Wake(); }

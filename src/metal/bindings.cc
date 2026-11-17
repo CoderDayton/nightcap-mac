@@ -6,7 +6,9 @@
 #include "nightcap/graphics/chrome_trace_writer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <string>
+#include <utility>
 
 namespace nightcap::metal {
 namespace {
@@ -29,69 +31,236 @@ std::uint64_t Mix(std::span<const std::uint64_t> words) {
 
 }  // namespace
 
-Result<VkDescriptorSet> DescriptorArena::Allocate(VkDevice device, VkDescriptorSetLayout layout) {
-  for (;; ++current_) {
-    if (current_ == pools_.size()) {
-      // A frame of the client's is a few hundred draws; a pool is one
-      // allocation however much of it is used.
-      constexpr VkDescriptorPoolSize kSizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1024},
-                                                 {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 2048},
-                                                 {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 64},
-                                                 {VK_DESCRIPTOR_TYPE_SAMPLER, 1024}};
-      VkDescriptorPoolCreateInfo info{};
-      info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-      info.maxSets = 768;
-      info.poolSizeCount = static_cast<std::uint32_t>(std::size(kSizes));
-      info.pPoolSizes = kSizes;
-      VkDescriptorPool pool = VK_NULL_HANDLE;
-      const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "grow descriptor pool", "metal");
-      if (const VkResult result = vkCreateDescriptorPool(device, &info, nullptr, &pool); result != VK_SUCCESS) {
-        return VulkanFail("vkCreateDescriptorPool", result);
+struct DescriptorCache::Pools {
+  std::shared_ptr<Device> device;
+  VkDevice vk = VK_NULL_HANDLE;
+  std::mutex lock;
+  std::vector<VkDescriptorPool> pools;
+  std::size_t current = 0;
+
+  ~Pools() {
+    for (const VkDescriptorPool pool : pools) vkDestroyDescriptorPool(vk, pool, nullptr);
+  }
+
+  Result<std::pair<VkDescriptorPool, VkDescriptorSet>> Allocate(VkDescriptorSetLayout layout) {
+    const std::lock_guard guard(lock);
+    for (std::size_t tried = 0; tried < pools.size(); ++tried, current = (current + 1) % pools.size()) {
+      VkDescriptorSetAllocateInfo info{};
+      info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+      info.descriptorPool = pools[current];
+      info.descriptorSetCount = 1;
+      info.pSetLayouts = &layout;
+      VkDescriptorSet set = VK_NULL_HANDLE;
+      const VkResult result = vkAllocateDescriptorSets(vk, &info, &set);
+      if (result == VK_SUCCESS) return std::pair{pools[current], set};
+      if (result != VK_ERROR_OUT_OF_POOL_MEMORY && result != VK_ERROR_FRAGMENTED_POOL) {
+        return VulkanFail("vkAllocateDescriptorSets", result);
       }
-      pools_.push_back(pool);
     }
+    constexpr VkDescriptorPoolSize kSizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1024},
+                                               {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 2048},
+                                               {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 64},
+                                               {VK_DESCRIPTOR_TYPE_SAMPLER, 1024}};
+    VkDescriptorPoolCreateInfo create{};
+    create.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    create.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    create.maxSets = 768;
+    create.poolSizeCount = static_cast<std::uint32_t>(std::size(kSizes));
+    create.pPoolSizes = kSizes;
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "grow descriptor pool", "metal");
+    if (const VkResult result = vkCreateDescriptorPool(vk, &create, nullptr, &pool); result != VK_SUCCESS) {
+      return VulkanFail("vkCreateDescriptorPool", result);
+    }
+    pools.push_back(pool);
+    current = pools.size() - 1;
     VkDescriptorSetAllocateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    info.descriptorPool = pools_[current_];
+    info.descriptorPool = pool;
     info.descriptorSetCount = 1;
     info.pSetLayouts = &layout;
     VkDescriptorSet set = VK_NULL_HANDLE;
-    const VkResult result = vkAllocateDescriptorSets(device, &info, &set);
-    if (result == VK_SUCCESS) return set;
-    if (result != VK_ERROR_OUT_OF_POOL_MEMORY && result != VK_ERROR_FRAGMENTED_POOL) {
+    if (const VkResult result = vkAllocateDescriptorSets(vk, &info, &set); result != VK_SUCCESS) {
       return VulkanFail("vkAllocateDescriptorSets", result);
     }
+    return std::pair{pool, set};
+  }
+
+  void Free(VkDescriptorPool pool, VkDescriptorSet set) {
+    const std::lock_guard guard(lock);
+    vkFreeDescriptorSets(vk, pool, 1, &set);
+  }
+};
+
+namespace {
+
+std::int64_t SteadyNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+std::atomic<std::uint64_t>& LiveSets() {
+  static std::atomic<std::uint64_t> live{0};
+  return live;
+}
+
+}
+
+std::uint64_t CachedDescriptorSets() { return LiveSets().load(std::memory_order_relaxed); }
+
+struct DescriptorCache::Entry {
+  std::shared_ptr<Pools> pools;
+  VkDescriptorPool pool = VK_NULL_HANDLE;
+  VkDescriptorSet set = VK_NULL_HANDLE;
+  std::vector<std::uint64_t> contents;
+  std::vector<std::shared_ptr<const void>> holds;
+  std::uint64_t used = 0;
+  std::uint64_t stamp = 0;
+  std::uint64_t kept_by = 0;
+
+  Entry() { LiveSets().fetch_add(1, std::memory_order_relaxed); }
+  ~Entry() {
+    pools->Free(pool, set);
+    LiveSets().fetch_sub(1, std::memory_order_relaxed);
+  }
+  Entry(const Entry&) = delete;
+  Entry& operator=(const Entry&) = delete;
+};
+
+DescriptorCache::DescriptorCache(std::shared_ptr<Device> device) : pools_(std::make_shared<Pools>()) {
+  pools_->vk = device->vulkan().device();
+  pools_->device = std::move(device);
+}
+
+DescriptorCache::~DescriptorCache() {
+  std::unordered_multimap<std::uint64_t, std::shared_ptr<Entry>> entries;
+  {
+    const std::lock_guard guard(lock_);
+    entries.swap(entries_);
   }
 }
 
-VkDescriptorSet DescriptorArena::Find(std::span<const std::uint64_t> contents) const {
-  const auto [first, last] = written_.equal_range(Mix(contents));
-  for (auto it = first; it != last; ++it) {
-    const Written& written = it->second;
-    if (written.size == contents.size() &&
-        std::equal(contents.begin(), contents.end(), contents_.begin() + written.at)) {
-      return written.set;
+std::size_t DescriptorCache::size() {
+  const std::lock_guard guard(lock_);
+  return entries_.size();
+}
+
+void DescriptorCache::Remember(Local* local, std::uint64_t hash, std::uint64_t submission, const Entry* entry) {
+  if (local != nullptr) local->slots[hash % local->slots.size()] = {hash, submission, entry};
+}
+
+VkDescriptorSet DescriptorCache::Find(std::span<const std::uint64_t> contents, std::uint64_t submission,
+                                      std::vector<std::shared_ptr<const void>>& keep, Local* local) {
+  const std::uint64_t hash = Mix(contents);
+  if (local != nullptr) {
+    const Local::Slot& slot = local->slots[hash % local->slots.size()];
+    if (slot.entry != nullptr && slot.hash == hash && slot.submission == submission &&
+        std::ranges::equal(slot.entry->contents, contents)) {
+      return slot.entry->set;
     }
+  }
+  std::vector<std::shared_ptr<Entry>> evicted;
+  const std::lock_guard guard(lock_);
+  if ((++lookups_ & 1023U) == 0) Maintain(false, evicted);
+  const auto [first, last] = entries_.equal_range(hash);
+  for (auto it = first; it != last; ++it) {
+    Entry& entry = *it->second;
+    if (!std::ranges::equal(entry.contents, contents)) continue;
+    entry.used = generation_;
+    entry.stamp = lookups_;
+    if (entry.kept_by != submission) {
+      keep.push_back(it->second);
+      entry.kept_by = submission;
+    }
+    Remember(local, hash, submission, &entry);
+    return entry.set;
   }
   return VK_NULL_HANDLE;
 }
 
-void DescriptorArena::Remember(std::span<const std::uint64_t> contents, VkDescriptorSet set) {
-  const auto at = static_cast<std::uint32_t>(contents_.size());
-  contents_.insert(contents_.end(), contents.begin(), contents.end());
-  written_.emplace(Mix(contents), Written{at, static_cast<std::uint32_t>(contents.size()), set});
+void DescriptorCache::Maintain(bool crowded, std::vector<std::shared_ptr<Entry>>& evicted) {
+  const std::int64_t now_ns = SteadyNs();
+  if (crowded || now_ns >= next_sweep_ns_) {
+    next_sweep_ns_ = now_ns + kSweepNs;
+    Sweep(crowded, evicted);
+  }
+  if (now_ns >= next_orphan_ns_) {
+    next_orphan_ns_ = now_ns + kOrphanNs;
+    DropOrphans(evicted);
+  }
 }
 
-void DescriptorArena::Reset(VkDevice device) {
-  for (const VkDescriptorPool pool : pools_) vkResetDescriptorPool(device, pool, 0);
-  current_ = 0;
-  contents_.clear();
-  written_.clear();
+void DescriptorCache::DropOrphansNow() {
+  std::vector<std::shared_ptr<Entry>> evicted;
+  const std::lock_guard guard(lock_);
+  DropOrphans(evicted);
 }
 
-void DescriptorArena::Destroy(VkDevice device) {
-  for (const VkDescriptorPool pool : pools_) vkDestroyDescriptorPool(device, pool, nullptr);
-  pools_.clear();
+void DescriptorCache::DropOrphans(std::vector<std::shared_ptr<Entry>>& evicted) {
+  held_.clear();
+  for (const auto& [hash, entry] : entries_) {
+    for (const std::shared_ptr<const void>& hold : entry->holds) ++held_[hold.get()];
+  }
+  for (auto it = entries_.begin(); it != entries_.end();) {
+    const bool orphaned = std::ranges::any_of(it->second->holds, [&](const std::shared_ptr<const void>& hold) {
+      return hold.use_count() <= static_cast<long>(held_[hold.get()]);
+    });
+    if (orphaned) {
+      evicted.push_back(std::move(it->second));
+      it = entries_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+Result<VkDescriptorSet> DescriptorCache::Add(std::span<const std::uint64_t> contents, VkDescriptorSetLayout layout,
+                                             std::span<VkWriteDescriptorSet> writes,
+                                             std::vector<std::shared_ptr<const void>> holds, std::uint64_t submission,
+                                             std::vector<std::shared_ptr<const void>>& keep, Local* local) {
+  NIGHTCAP_TRY(made, pools_->Allocate(layout));
+  auto entry = std::make_shared<Entry>();
+  entry->pools = pools_;
+  entry->pool = made.first;
+  entry->set = made.second;
+  for (VkWriteDescriptorSet& write : writes) write.dstSet = entry->set;
+  vkUpdateDescriptorSets(pools_->vk, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
+  entry->contents.assign(contents.begin(), contents.end());
+  entry->holds = std::move(holds);
+  entry->kept_by = submission;
+  keep.push_back(entry);
+  const std::uint64_t hash = Mix(contents);
+  Remember(local, hash, submission, entry.get());
+
+  std::vector<std::shared_ptr<Entry>> evicted;
+  const std::lock_guard guard(lock_);
+  entry->used = generation_;
+  entry->stamp = ++lookups_;
+  entries_.emplace(hash, entry);
+  Maintain(entries_.size() > kMostEntries, evicted);
+  return entry->set;
+}
+
+void DescriptorCache::Sweep(bool crowded, std::vector<std::shared_ptr<Entry>>& evicted) {
+  std::uint64_t oldest_kept = 0;
+  if (crowded) {
+    std::vector<std::uint64_t> stamps;
+    stamps.reserve(entries_.size());
+    for (const auto& [hash, entry] : entries_) stamps.push_back(entry->stamp);
+    const auto middle = stamps.begin() + static_cast<std::ptrdiff_t>(stamps.size() / 2);
+    std::nth_element(stamps.begin(), middle, stamps.end());
+    oldest_kept = *middle;
+  }
+  for (auto it = entries_.begin(); it != entries_.end();) {
+    const bool idle = crowded ? it->second->stamp < oldest_kept : it->second->used + 1 < generation_;
+    if (idle) {
+      evicted.push_back(std::move(it->second));
+      it = entries_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  ++generation_;
 }
 
 VkImageLayout ShaderImageLayout(const Texture& texture) {
@@ -99,14 +268,56 @@ VkImageLayout ShaderImageLayout(const Texture& texture) {
                                                                       : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 }
 
+void EncodeTotals::Add(const EncodeCounts& counts) {
+  constexpr auto kRelaxed = std::memory_order_relaxed;
+  draws.fetch_add(counts.draws, kRelaxed);
+  passes.fetch_add(counts.passes, kRelaxed);
+  splits.fetch_add(counts.splits, kRelaxed);
+  state_calls.fetch_add(counts.state_calls, kRelaxed);
+  state_skipped.fetch_add(counts.state_skipped, kRelaxed);
+  set_binds.fetch_add(counts.set_binds, kRelaxed);
+  set_skipped.fetch_add(counts.set_skipped, kRelaxed);
+  set_writes.fetch_add(counts.set_writes, kRelaxed);
+  pushes.fetch_add(counts.pushes, kRelaxed);
+  push_skipped.fetch_add(counts.push_skipped, kRelaxed);
+}
+
+EncodeCounts EncodeTotals::Take() {
+  constexpr auto kRelaxed = std::memory_order_relaxed;
+  return {draws.exchange(0, kRelaxed),      passes.exchange(0, kRelaxed),     splits.exchange(0, kRelaxed),
+          state_calls.exchange(0, kRelaxed),
+          state_skipped.exchange(0, kRelaxed), set_binds.exchange(0, kRelaxed), set_skipped.exchange(0, kRelaxed),
+          set_writes.exchange(0, kRelaxed), pushes.exchange(0, kRelaxed),     push_skipped.exchange(0, kRelaxed)};
+}
+
+EncodeTotals& EncodeTotalsNow() {
+  static EncodeTotals totals;
+  return totals;
+}
+
+namespace {
+
+BoundSets* BoundFor(const ShaderResources& resources) {
+  BoundSets* bound = resources.bound;
+  if (bound != nullptr && bound->layout != resources.layout->layout) {
+    *bound = {};
+    bound->layout = resources.layout->layout;
+  }
+  return bound;
+}
+
+}
+
 Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
   const ShaderLayout& layout = *resources.layout;
+  BoundSets* given = BoundFor(resources);
   thread_local std::vector<VkDescriptorBufferInfo> buffers;
   thread_local std::vector<VkDescriptorImageInfo> images;
   thread_local std::vector<VkWriteDescriptorSet> writes;
   thread_local std::vector<std::uint64_t> contents;
   thread_local std::vector<const std::shared_ptr<Buffer>*> used_buffers;
   thread_local std::vector<const std::shared_ptr<Sampler>*> used_samplers;
+  thread_local std::vector<const std::shared_ptr<Texture>*> used_textures;
   // Sized first: the writes point into these.
   if (buffers.size() < layout.slots.size()) {
     buffers.resize(layout.slots.size());
@@ -117,6 +328,7 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
     writes.clear();
     used_buffers.clear();
     used_samplers.clear();
+    used_textures.clear();
     contents.assign(1, reinterpret_cast<std::uint64_t>(layout.sets[set]));
     for (std::size_t i = 0; i < layout.slots.size(); ++i) {
       const ShaderLayout::Slot& slot = layout.slots[i];
@@ -144,6 +356,7 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
         write.pImageInfo = &images[i];
         contents.push_back(reinterpret_cast<std::uint64_t>(images[i].imageView));
         contents.push_back(static_cast<std::uint32_t>(images[i].imageLayout));
+        used_textures.push_back(&texture);
         std::vector<std::shared_ptr<Texture>>& reads = *resources.textures;
         if (std::find(reads.begin(), reads.end(), texture) == reads.end()) reads.push_back(texture);
       } else {
@@ -159,17 +372,27 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
       writes.push_back(write);
     }
     if (writes.empty()) continue;
-    VkDescriptorSet allocated = resources.arena->Find(contents);
+    VkDescriptorSet allocated = resources.cache->Find(contents, resources.submission, *resources.keep, resources.local);
     if (allocated == VK_NULL_HANDLE) {
-      NIGHTCAP_TRY(made, resources.arena->Allocate(resources.device, layout.sets[set]));
+      std::vector<std::shared_ptr<const void>> holds;
+      holds.reserve(used_buffers.size() + used_samplers.size() + used_textures.size() + 1);
+      if (resources.render_owner != nullptr) holds.push_back(*resources.render_owner);
+      if (resources.compute_owner != nullptr) holds.push_back(*resources.compute_owner);
+      for (const std::shared_ptr<Buffer>* buffer : used_buffers) holds.push_back(*buffer);
+      for (const std::shared_ptr<Sampler>* sampler : used_samplers) holds.push_back(*sampler);
+      for (const std::shared_ptr<Texture>* texture : used_textures) holds.push_back(*texture);
+      NIGHTCAP_TRY(made, resources.cache->Add(contents, layout.sets[set], writes, std::move(holds),
+                                              resources.submission, *resources.keep, resources.local));
       allocated = made;
-      for (VkWriteDescriptorSet& write : writes) write.dstSet = allocated;
-      vkUpdateDescriptorSets(resources.device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
-      resources.arena->Remember(contents, allocated);
-      for (const std::shared_ptr<Buffer>* buffer : used_buffers) resources.keep->push_back(*buffer);
-      for (const std::shared_ptr<Sampler>* sampler : used_samplers) resources.keep->push_back(*sampler);
+      if (resources.counts != nullptr) ++resources.counts->set_writes;
+    }
+    if (given != nullptr && set < given->sets.size() && given->sets[set] == allocated) {
+      if (resources.counts != nullptr) ++resources.counts->set_skipped;
+      continue;
     }
     vkCmdBindDescriptorSets(resources.commands, resources.bind_point, layout.layout, set, 1, &allocated, 0, nullptr);
+    if (given != nullptr && set < given->sets.size()) given->sets[set] = allocated;
+    if (resources.counts != nullptr) ++resources.counts->set_binds;
   }
   return {};
 }
@@ -184,6 +407,15 @@ Result<void> PushBufferOffsets(const ShaderResources& resources) {
     if (offset % 4 != 0 || offset > 0xFFFFFFFFU) return std::unexpected(Unbound("buffer", slot));
     offsets[slot.push_offset / 4] = static_cast<std::uint32_t>(offset);
   }
+  if (BoundSets* bound = BoundFor(resources); bound != nullptr) {
+    if (bound->pushed && bound->offsets == offsets) {
+      if (resources.counts != nullptr) ++resources.counts->push_skipped;
+      return {};
+    }
+    bound->pushed = true;
+    bound->offsets = offsets;
+  }
+  if (resources.counts != nullptr) ++resources.counts->pushes;
   vkCmdPushConstants(resources.commands, layout.layout, layout.push_stages, 0, layout.push_bytes, offsets.data());
   return {};
 }

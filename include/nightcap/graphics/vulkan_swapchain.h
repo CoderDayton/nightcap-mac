@@ -44,6 +44,12 @@ class PresentWatch final {
   std::atomic<std::uint64_t> reported_ns_{0};
 };
 
+struct DriverWaits {
+  std::atomic<std::uint64_t> acquire_ns{0}, submit_ns{0}, present_ns{0};
+};
+DriverWaits& DriverWaitTotals();
+std::uint64_t SteadyNowNs();
+
 class VulkanSwapchain final {
  public:
   struct Frame {

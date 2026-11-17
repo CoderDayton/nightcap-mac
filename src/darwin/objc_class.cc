@@ -4,6 +4,7 @@
 #include <sys/mman.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -236,8 +237,17 @@ void fatal(const char* format, ...) {
 
 Sel sel_register(const char* name) {
   if (name == nullptr) return nullptr;
+  struct Recent {
+    const char* from = nullptr;
+    Sel sel = nullptr;
+  };
+  thread_local std::array<Recent, 256> recent{};
+  Recent& hit = recent[(reinterpret_cast<std::uintptr_t>(name) * 0x9E3779B97F4A7C15ULL) >> 56];
+  if (hit.from == name && std::strcmp(hit.sel, name) == 0) return hit.sel;
   const std::lock_guard guard(g_lock);
-  return selector_table().emplace(name).first->c_str();
+  const Sel sel = selector_table().emplace(name).first->c_str();
+  hit = {name, sel};
+  return sel;
 }
 
 bool class_is_known(const void* candidate) {
@@ -316,6 +326,20 @@ void flush_caches() {
     auto* cls = const_cast<ClassRec*>(static_cast<const ClassRec*>(known));
     if (is_realized(cls)) __atomic_store_n(&cls->cache, g_empty_cache, __ATOMIC_RELEASE);
   }
+}
+
+Imp cached_imp(Class cls, Sel sel) {
+  const CacheTable* table = __atomic_load_n(&cls->cache, __ATOMIC_ACQUIRE);
+  const std::uint64_t mask = table->mask_bytes;
+  std::uint64_t offset = (reinterpret_cast<std::uintptr_t>(sel) << 1) & mask;
+  for (std::uint64_t probes = 0; probes <= mask / sizeof(Bucket); ++probes) {
+    const Bucket& bucket = table->buckets[offset / sizeof(Bucket)];
+    const Sel found = __atomic_load_n(&bucket.sel, __ATOMIC_ACQUIRE);
+    if (found == sel) return __atomic_load_n(&bucket.imp, __ATOMIC_RELAXED);
+    if (found == nullptr) return nullptr;
+    offset = (offset + sizeof(Bucket)) & mask;
+  }
+  return nullptr;
 }
 
 Imp find_imp(Class cls, Sel sel) {
@@ -552,8 +576,11 @@ bool tagged_register(std::size_t index, Class cls) {
 Imp lookup_imp(Class cls, Sel sel, Id receiver, bool stret) {
   if (receiver != nullptr && class_is_meta(cls)) initialize_class(reinterpret_cast<Class>(receiver));
   if (const MethodEntry* entry = class_find_method(cls, sel)) {
-    const std::lock_guard guard(g_lock);
-    cache_insert(cls, sel, entry->imp);
+    const ClassInfo* owner = class_is_meta(cls) ? info_of(cls) : info_of(cls->isa);
+    if (owner->initialize_state.load(std::memory_order_acquire) != 1) {
+      const std::lock_guard guard(g_lock);
+      cache_insert(cls, sel, entry->imp);
+    }
     return entry->imp;
   }
   static const Sel resolve_instance = sel_register("resolveInstanceMethod:");

@@ -59,12 +59,16 @@ int associate_mouse(bool connected) {
   if (g_mouse_associated.exchange(connected, std::memory_order_relaxed) != connected) {
     std::fprintf(stderr, "  [input] client mouse lock %s\n", connected ? "off" : "on");
   }
-  if (connected) g_lock_centered.store(false, std::memory_order_relaxed);
+  if (connected) {
+    g_lock_centered.store(false, std::memory_order_relaxed);
+    ak::clear_centre_warp();
+  }
   return 0;
 }
 int warp_cursor(Point point) {
-  g_lock_centered.store(!g_mouse_associated.load(std::memory_order_relaxed) && ak::is_key_window_centre(point.x, point.y),
-                        std::memory_order_relaxed);
+  const bool centred = !g_mouse_associated.load(std::memory_order_relaxed) && ak::is_key_window_centre(point.x, point.y);
+  if (centred && !g_lock_centered.exchange(true, std::memory_order_relaxed)) ak::note_centre_warp(point.x, point.y);
+  if (!centred) g_lock_centered.store(false, std::memory_order_relaxed);
   return 0;
 }
 std::uint64_t color_type_id() { return 0x7001; }

@@ -31,6 +31,17 @@ std::uint64_t NowNs() {
                                         .count());
 }
 
+}
+
+DriverWaits& DriverWaitTotals() {
+  static DriverWaits totals;
+  return totals;
+}
+
+std::uint64_t SteadyNowNs() { return NowNs(); }
+
+namespace {
+
 Result<VkSemaphore> NewSemaphore(VkDevice device) {
   VkSemaphoreCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -252,8 +263,10 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire() {
     const VkSemaphore semaphore = spare_acquire_;
     std::uint32_t index = 0;
     TraceScope acquire(ActiveProfileTrace(), "acquire swapchain image", "present");
+    const std::uint64_t acquire_start = NowNs();
     const VkResult result =
         vkAcquireNextImageKHR(device_.device(), swapchain_, kAcquireTimeoutNs, semaphore, VK_NULL_HANDLE, &index);
+    DriverWaitTotals().acquire_ns.fetch_add(NowNs() - acquire_start, std::memory_order_relaxed);
     acquire.Arg("result", result);
     if (result == VK_ERROR_OUT_OF_DATE_KHR) {
       stale_.store(true, std::memory_order_release);
@@ -280,9 +293,11 @@ Result<void> VulkanSwapchain::Present(const Frame& frame) {
   info.swapchainCount = 1;
   info.pSwapchains = &swapchain_;
   info.pImageIndices = &frame.index;
-  watch_.Begin(NowNs());
+  const std::uint64_t present_start = NowNs();
+  watch_.Begin(present_start);
   TraceScope present(ActiveProfileTrace(), "vkQueuePresentKHR", "present");
   const VkResult result = vkQueuePresentKHR(device_.queue(), &info);
+  DriverWaitTotals().present_ns.fetch_add(NowNs() - present_start, std::memory_order_relaxed);
   present.Arg("result", result);
   watch_.End();
   if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {

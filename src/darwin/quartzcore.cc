@@ -17,6 +17,7 @@
 #include "clock.h"
 #include "metal.h"
 #include "nightcap/darwin/appkit.h"
+#include "nightcap/graphics/pacing.h"
 #include "registry.h"
 
 namespace nightcap::darwin {
@@ -82,6 +83,7 @@ struct DisplayLink {
   double timestamp = 0;
   double target_timestamp = 0;
   double next_due = 0;
+  double fired_at = 0;
   double next_screen_check = 0;
   double requested_hz = 0;
   FrameRateRange range{};
@@ -157,6 +159,11 @@ void link_tick(Id self, Sel, Id) {
       link_follow_screen(self, link);
     }
     if (link.paused || link.target == nullptr || now + link.display_interval * 0.5 < link.next_due) return;
+    graphics::pacing::DisplayTick(static_cast<std::int64_t>((now - link.next_due) * 1e9));
+    if (link.fired_at > 0) {
+      graphics::pacing::Sample(graphics::pacing::Stat::kTickInterval, static_cast<std::int64_t>((now - link.fired_at) * 1e9));
+    }
+    link.fired_at = now;
     link.next_due = std::max(link.next_due + link.interval, now);
     link.timestamp = now;
     link.target_timestamp = now + link.display_interval;

@@ -86,7 +86,7 @@ void acquire(Mutex* mutex) {
   }
   if (c != 2) c = mutex->state.exchange(2, std::memory_order_acquire);
   while (c != 0) {
-    futex_wait(&mutex->state, 2);
+    futex_wait(&mutex->state, 2, nullptr, graphics::pacing::Wait::kMutex);
     c = mutex->state.exchange(2, std::memory_order_acquire);
   }
 }
@@ -238,9 +238,9 @@ int cond_wait_impl(Cond* cond, Mutex* mutex, const timespec* time, Deadline kind
   }
   int result = 0;
   switch (kind) {
-    case Deadline::kNone: result = futex_wait(&cond->sequence, sequence); break;
-    case Deadline::kAbsoluteRealtime: result = futex_wait_until_realtime(&cond->sequence, sequence, time); break;
-    case Deadline::kRelative: result = futex_wait(&cond->sequence, sequence, time); break;
+    case Deadline::kNone: result = futex_wait(&cond->sequence, sequence, nullptr, graphics::pacing::Wait::kCond); break;
+    case Deadline::kAbsoluteRealtime: result = futex_wait_until_realtime(&cond->sequence, sequence, time, graphics::pacing::Wait::kCond); break;
+    case Deadline::kRelative: result = futex_wait(&cond->sequence, sequence, time, graphics::pacing::Wait::kCond); break;
   }
   cond->waiters.fetch_sub(1);
   mutex_lock(mutex);
@@ -308,6 +308,37 @@ int rwlock_call(Rwlock* lock) {
   return host == nullptr ? kEinval : ret(F(host));
 }
 
+template <int (*Try)(pthread_rwlock_t*) noexcept, int (*Lock)(pthread_rwlock_t*) noexcept>
+int rwlock_lock(Rwlock* lock) {
+  pthread_rwlock_t* host = host_rwlock(lock);
+  if (host == nullptr) return kEinval;
+  if (Try(host) == 0) return 0;
+  const graphics::pacing::Timed timed(graphics::pacing::Wait::kRwlock);
+  return ret(Lock(host));
+}
+
+int timed_nanosleep(const timespec* asked, timespec* left) {
+  const std::uint64_t start = graphics::pacing::Now();
+  errno = 0;
+  const int result = ::nanosleep(asked, left);
+  if (result != 0) store_host_errno();
+  const std::uint64_t end = graphics::pacing::Now();
+  graphics::pacing::Record(graphics::pacing::Wait::kSleep, start, end);
+  if (result == 0 && asked != nullptr) graphics::pacing::TimedOut(graphics::pacing::ToNs(*asked), end - start);
+  return result;
+}
+
+int timed_usleep(unsigned int micros) {
+  const std::uint64_t start = graphics::pacing::Now();
+  errno = 0;
+  const int result = ::usleep(micros);
+  if (result != 0) store_host_errno();
+  const std::uint64_t end = graphics::pacing::Now();
+  graphics::pacing::Record(graphics::pacing::Wait::kSleep, start, end);
+  if (result == 0) graphics::pacing::TimedOut(std::uint64_t{micros} * 1000, end - start);
+  return result;
+}
+
 // __ulock_wait/__ulock_wake: Darwin's private futex, used by libc++ atomics.
 constexpr std::uint32_t kUlCompareAndWait = 1;
 constexpr std::uint32_t kUlUnfairLock = 2;
@@ -335,7 +366,8 @@ int ulock_wait(std::uint32_t operation, void* address, std::uint64_t value, std:
     return ulock_result(operation, abi::DARWIN_ENOTSUP);
   }
   timespec timeout{static_cast<time_t>(timeout_us / 1'000'000), static_cast<long>(timeout_us % 1'000'000) * 1000};
-  const int result = futex_wait(word, static_cast<std::uint32_t>(value), timeout_us == 0 ? nullptr : &timeout);
+  const int result = futex_wait(word, static_cast<std::uint32_t>(value), timeout_us == 0 ? nullptr : &timeout,
+                                graphics::pacing::Wait::kUlock);
   if (result == ETIMEDOUT) return ulock_result(operation, kEtimedout);
   if (result == EINTR) return ulock_result(operation, abi::DARWIN_EINTR);
   return 0;
@@ -378,8 +410,10 @@ void register_sync(loader::HostLibrary& library) {
 
   define(library, "_pthread_rwlock_init", &rwlock_init);
   define(library, "_pthread_rwlock_destroy", &rwlock_destroy);
-  define(library, "_pthread_rwlock_rdlock", &rwlock_call<&::pthread_rwlock_rdlock>);
-  define(library, "_pthread_rwlock_wrlock", &rwlock_call<&::pthread_rwlock_wrlock>);
+  define(library, "_pthread_rwlock_rdlock", &rwlock_lock<&::pthread_rwlock_tryrdlock, &::pthread_rwlock_rdlock>);
+  define(library, "_pthread_rwlock_wrlock", &rwlock_lock<&::pthread_rwlock_trywrlock, &::pthread_rwlock_wrlock>);
+  define(library, "_nanosleep", &timed_nanosleep);
+  define(library, "_usleep", &timed_usleep);
   define(library, "_pthread_rwlock_tryrdlock", &rwlock_call<&::pthread_rwlock_tryrdlock>);
   define(library, "_pthread_rwlock_trywrlock", &rwlock_call<&::pthread_rwlock_trywrlock>);
   define(library, "_pthread_rwlock_unlock", &rwlock_call<&::pthread_rwlock_unlock>);

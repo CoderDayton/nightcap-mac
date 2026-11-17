@@ -3,6 +3,10 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 #include "darwin/objc_runtime.h"
 #include "probe_image.h"
 
@@ -99,6 +103,31 @@ TEST(DarwinObjcLayout, SubclassesSlideOverALargerHostSuperclass) {
   EXPECT_EQ(*tag->offset, 8 + 24) << "after the host's 24-byte ivar, not the compiled 8";
   EXPECT_EQ(objc::class_instance_size(derived), 8 + 24 + 8 + 8);
   EXPECT_EQ(testing::probe<int (*)()>(linker, "_probe_slide")(), 1);
+}
+
+std::atomic<bool> g_slow_initialized{false};
+objc::Class g_slow_class = nullptr;
+
+int slow_ping(objc::Class, objc::Sel) { return g_slow_initialized.load() ? 1 : 0; }
+void slow_initialize(objc::Class self, objc::Sel) {
+  if (self != g_slow_class) return;
+  (void)objc::send<int>(reinterpret_cast<objc::Id>(self), objc::sel_register("ping"));
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  g_slow_initialized.store(true);
+}
+
+TEST_F(DarwinObjc, AClassMethodOnAnotherThreadWaitsForInitialize) {
+  g_slow_class = objc::class_allocate_pair(&objc::g_nsobject_class, "NcSlowInitialize", 0);
+  ASSERT_NE(g_slow_class, nullptr);
+  objc::class_add_method(g_slow_class->isa, objc::sel_register("initialize"), reinterpret_cast<objc::Imp>(&slow_initialize),
+                         "v16@0:8");
+  objc::class_add_method(g_slow_class->isa, objc::sel_register("ping"), reinterpret_cast<objc::Imp>(&slow_ping), "i16@0:8");
+  objc::class_register_pair(g_slow_class);
+  const auto receiver = reinterpret_cast<objc::Id>(g_slow_class);
+  std::thread first([&] { (void)objc::send<int>(receiver, objc::sel_register("ping")); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_EQ(objc::send<int>(receiver, objc::sel_register("ping")), 1) << "answered before +initialize finished";
+  first.join();
 }
 
 }  // namespace

@@ -520,13 +520,6 @@ long f_mktime(struct tm * a0) {
   return forward<long>(result);
 }
 
-int f_nanosleep(const struct timespec * a0, struct timespec * a1) {
-  errno = 0;
-  auto result = (::nanosleep)(a0, a1);
-  store_host_errno();
-  return forward<int>(result);
-}
-
 int f_pipe(int * a0) {
   errno = 0;
   auto result = (::pipe)(a0);
@@ -993,13 +986,6 @@ int f_unsetenv(const char * a0) {
   return forward<int>(result);
 }
 
-int f_usleep(unsigned int a0) {
-  errno = 0;
-  auto result = (::usleep)(a0);
-  store_host_errno();
-  return forward<int>(result);
-}
-
 void * f_valloc(unsigned long a0) {
   errno = 0;
   auto result = (::valloc)(a0);
@@ -1176,7 +1162,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_mkdtemp", &f_mkdtemp);
   define(library, "_mkstemp", &f_mkstemp);
   define(library, "_mktime", &f_mktime);
-  define(library, "_nanosleep", &f_nanosleep);
   define(library, "_pipe", &f_pipe);
   define(library, "_pread", &f_pread);
   define(library, "_printf", &f_printf);
@@ -1247,7 +1232,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_ttyname_r", &f_ttyname_r);
   define(library, "_unlink", &f_unlink);
   define(library, "_unsetenv", &f_unsetenv);
-  define(library, "_usleep", &f_usleep);
   define(library, "_valloc", &f_valloc);
   define(library, "_vsnprintf", &f_vsnprintf);
   define(library, "_vsscanf", &f_vsscanf);

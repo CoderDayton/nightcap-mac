@@ -13,8 +13,11 @@
 #include <mutex>
 
 #include "appkit/ak.h"
+#include "clock.h"
 #include "metal.h"
 #include "nightcap/darwin/appkit.h"
+#include "nightcap/darwin/dispatch.h"
+#include "nightcap/darwin/libsystem.h"
 #include "nightcap/metal/command.h"
 
 struct SDL_Window;
@@ -107,6 +110,29 @@ void layer_dealloc(Id self, Sel) {
 
 Id drawable_texture(Id self, Sel) { return state<DrawableState>(self)->texture.object; }
 Id drawable_layer(Id self, Sel) { return state<DrawableState>(self)->layer.object; }
+double drawable_presented_time(Id self, Sel) {
+  const DrawableState& held = *state<DrawableState>(self);
+  return held.drawable != nullptr ? held.drawable->presented_time.load() : 0;
+}
+
+void drawable_add_presented(Id self, Sel, const void* block) {
+  DrawableState& held = *state<DrawableState>(self);
+  if (block == nullptr || held.drawable == nullptr) return;
+  static std::once_flag noted;
+  std::call_once(noted, [] { std::fprintf(stderr, "  [metal] the client watches presents with addPresentedHandler:\n"); });
+  const std::shared_ptr<void> copy(block_copy(block), [](void* b) { block_release(b); });
+  Layer::Drawable* const shown = held.drawable.get();
+  held.drawable->presented.push_back([copy, shown, kept = objc::retain(self)](bool displayed) {
+    attach_thread();
+    if (displayed) {
+      timespec media{};
+      clock_gettime(kUptimeClock, &media);
+      shown->presented_time.store(static_cast<double>(media.tv_sec) + static_cast<double>(media.tv_nsec) * 1e-9);
+    }
+    call_block<void>(copy.get(), kept);
+    objc::release(kept);
+  });
+}
 
 // -present with no command buffer: shown as it is.
 void drawable_present(Id self, Sel) {
@@ -146,7 +172,11 @@ void add_layer_methods(Builder& metal_layer) {
 
 void define_layer_classes() {
   Builder drawable = object_class("NightcapCAMetalDrawable", &dealloc<DrawableState>);
-  drawable.method("texture", drawable_texture).method("layer", drawable_layer).method("present", drawable_present);
+  drawable.method("texture", drawable_texture)
+      .method("layer", drawable_layer)
+      .method("present", drawable_present)
+      .method("presentedTime", drawable_presented_time)
+      .method("addPresentedHandler:", drawable_add_presented);
   g_drawable_class = drawable.finish();
 }
 

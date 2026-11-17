@@ -13,6 +13,7 @@
 
 #include "command_state.h"
 #include "nightcap/graphics/chrome_trace_writer.h"
+#include "nightcap/graphics/pacing.h"
 
 namespace nightcap::metal {
 
@@ -61,6 +62,7 @@ bool Resolves(StoreAction action) {
 
 struct CommandQueue::Shared {
   std::shared_ptr<Device> device;
+  std::unique_ptr<DescriptorCache> cache;
   std::mutex lock;
   std::condition_variable wake;
   std::deque<Submission> pending;
@@ -115,7 +117,6 @@ struct CommandQueue::Shared {
   ~Shared() {
     const VkDevice vk = device->vulkan().device();
     for (Recording& recording : idle) {
-      recording.arena.Destroy(vk);
       vkDestroyFence(vk, recording.fence, nullptr);
       vkDestroyCommandPool(vk, recording.pool, nullptr);
     }
@@ -158,8 +159,6 @@ struct CommandQueue::Shared {
     const VkDevice vk = device->vulkan().device();
     vkResetFences(vk, 1, &recording.fence);
     vkResetCommandPool(vk, recording.pool, 0);
-    recording.arena.Reset(vk);
-    recording.secondaries_used = 0;
     const std::lock_guard guard(lock);
     idle.push_back(std::move(recording));
   }
@@ -180,12 +179,14 @@ struct CommandQueue::Shared {
         done = vkWaitForFences(device->vulkan().device(), 1, &submission.recording.fence, VK_TRUE, UINT64_MAX) ==
                VK_SUCCESS;
       }
+      const std::uint64_t fence_ns = graphics::pacing::Now();
       submission.keep.clear();
       Recycle(std::move(submission.recording));
       submission.completion->Set(done ? CommandStatus::kCompleted : CommandStatus::kError);
       for (const std::function<void()>& handler : submission.handlers) handler();
       submission.handlers.clear();
       submission.completion->Finish();
+      if (submission.submitted) graphics::pacing::GpuDone(submission.submitted_ns, fence_ns, graphics::pacing::Now());
     }
   }
 };
@@ -279,14 +280,55 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
   state_->bindings[static_cast<std::size_t>(air::Stage::kVertex)] = {};
   state_->bindings[static_cast<std::size_t>(air::Stage::kFragment)] = {};
   state_->in_pass = true;
+  ++state_->counts.passes;
   return {};
+}
+
+Result<void> CommandBuffer::State::BeginRendering() {
+  const Held held = HoldDrawables(pass.targets);
+  if (!held.live) {
+    broken = true;
+    return fail(kDrawableGone);
+  }
+  VkRenderingInfo rendering{};
+  rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+  rendering.renderArea.extent = pass.area;
+  rendering.layerCount = 1;
+  rendering.colorAttachmentCount = pass.color_count;
+  rendering.pColorAttachments = pass.colors.data();
+  if (pass.has_depth) rendering.pDepthAttachment = &pass.depth;
+  if (pass.has_stencil) rendering.pStencilAttachment = &pass.stencil;
+  const VkCommandBuffer commands = submission.recording.commands;
+  vkCmdBeginRendering(commands, &rendering);
+  pass.rendering = true;
+  for (VkRenderingAttachmentInfo& info : pass.colors) {
+    if (info.imageView != VK_NULL_HANDLE) info.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+  }
+  pass.depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+  pass.stencil.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+  if (!emitted.blend_constants) {
+    const float no_blend_colour[4] = {};
+    vkCmdSetBlendConstants(commands, no_blend_colour);
+    emitted.blend_constants = true;
+  }
+  return {};
+}
+
+void CommandBuffer::State::StopRendering() {
+  if (!pass.rendering) return;
+  vkCmdEndRendering(submission.recording.commands);
+  pass.rendering = false;
 }
 
 void CommandBuffer::EndRenderPass() {
   if (!state_->in_pass) return;
   state_->in_pass = false;
   PassState& pass = state_->pass;
-  if (pass.draws != VK_NULL_HANDLE && vkEndCommandBuffer(pass.draws) != VK_SUCCESS) state_->broken = true;
+  if (!pass.rendering && !state_->broken) {
+    const Result<void> cleared = state_->BeginRendering();
+    if (!cleared) state_->broken = true;
+  }
+  state_->StopRendering();
   const State::Held held = state_->HoldDrawables();
   if (!held.live || state_->broken) return;
   const VkCommandBuffer commands = state_->submission.recording.commands;
@@ -297,19 +339,6 @@ void CommandBuffer::EndRenderPass() {
     state_->touched.push_back(std::move(texture));
   }
   pass.reads.clear();
-
-  VkRenderingInfo rendering{};
-  rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-  rendering.renderArea.extent = pass.area;
-  rendering.layerCount = 1;
-  rendering.colorAttachmentCount = pass.color_count;
-  rendering.pColorAttachments = pass.colors.data();
-  if (pass.has_depth) rendering.pDepthAttachment = &pass.depth;
-  if (pass.has_stencil) rendering.pStencilAttachment = &pass.stencil;
-  if (pass.draws != VK_NULL_HANDLE) rendering.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
-  vkCmdBeginRendering(commands, &rendering);
-  if (pass.draws != VK_NULL_HANDLE) vkCmdExecuteCommands(commands, 1, &pass.draws);
-  vkCmdEndRendering(commands);
 }
 
 Result<VkExtent3D> RegionFits(const Texture& texture, const TextureRegion& region) {
@@ -424,6 +453,8 @@ void CommandBuffer::OnCompleted(std::function<void()> handler) {
 
 Result<void> CommandBuffer::Commit() {
   if (state_->committed) return fail("the command buffer was already committed");
+  EncodeTotalsNow().Add(state_->counts);
+  state_->counts = {};
   graphics::TraceScope scope(graphics::ActiveProfileTrace(), "commit command buffer", "metal");
   scope.Arg("presents", static_cast<std::int64_t>(state_->presents.size()));
   CommandQueue::Shared& queue = *state_->queue;
@@ -476,8 +507,13 @@ Result<void> CommandBuffer::Commit() {
     submit.pCommandBufferInfos = &buffer;
     submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(signals.size());
     submit.pSignalSemaphoreInfos = signals.data();
-    const std::lock_guard guard(queue.device->queue_lock());
-    result = vkQueueSubmit2(vulkan.queue(), 1, &submit, submission.recording.fence);
+    const std::uint64_t submit_start = graphics::SteadyNowNs();
+    {
+      const std::lock_guard guard(queue.device->queue_lock());
+      result = vkQueueSubmit2(vulkan.queue(), 1, &submit, submission.recording.fence);
+    }
+    submission.submitted_ns = graphics::pacing::Now();
+    graphics::DriverWaitTotals().submit_ns.fetch_add(graphics::SteadyNowNs() - submit_start, std::memory_order_relaxed);
   }
   submission.submitted = result == VK_SUCCESS;
   if (submission.submitted) {
@@ -493,14 +529,13 @@ Result<void> CommandBuffer::Commit() {
   submission.completion->Set(submission.submitted ? CommandStatus::kScheduled : CommandStatus::kError);
 
   Result<void> outcome = submission.submitted ? Result<void>{} : VulkanFail("vkQueueSubmit2", result);
+  const bool ends_frame = submission.submitted && !presents.empty();
+  held.locks.clear();
   if (submission.submitted) {
-    for (const std::shared_ptr<Layer::Drawable>& drawable : presents) {
-      if (Result<void> presented = drawable->layer->Present(*drawable); !presented && outcome) {
-        outcome = std::move(presented);
-      }
+    for (std::shared_ptr<Layer::Drawable>& drawable : presents) {
+      if (Result<void> earlier = Layer::QueuePresent(std::move(drawable)); !earlier && outcome) outcome = std::move(earlier);
     }
   }
-  held.locks.clear();
   presents.clear();
   state_->committed = true;
   {
@@ -508,12 +543,14 @@ Result<void> CommandBuffer::Commit() {
     queue.pending.push_back(std::move(submission));
   }
   queue.wake.notify_one();
+  if (ends_frame) graphics::pacing::EndFrame();
   return outcome;
 }
 
 void CommandBuffer::WaitUntilCompleted() {
   if (!state_->committed) return;
   graphics::TraceScope scope(graphics::ActiveProfileTrace(), "wait until completed", "metal");
+  const graphics::pacing::Timed timed(graphics::pacing::Wait::kGpuWait);
   Completion& completion = *state_->completion;
   std::unique_lock guard(completion.lock);
   completion.changed.wait(guard, [&] { return completion.finished; });
@@ -529,6 +566,7 @@ Result<std::shared_ptr<CommandQueue>> CommandQueue::Create(std::shared_ptr<Devic
   std::shared_ptr<CommandQueue> out(new CommandQueue());
   out->shared_ = std::make_shared<Shared>();
   out->shared_->device = std::move(device);
+  out->shared_->cache = std::make_unique<DescriptorCache>(out->shared_->device);
   // The thread keeps the state alive, so it can outlive this object when
   // the last reference goes from inside a completion handler.
   out->shared_->worker = std::thread([shared = out->shared_] { shared->Run(); });
@@ -551,6 +589,9 @@ Result<std::unique_ptr<CommandBuffer>> CommandQueue::MakeCommandBuffer() {
   auto state = std::make_unique<CommandBuffer::State>();
   state->queue = shared_;
   state->device = shared_->device;
+  state->cache = shared_->cache.get();
+  static std::atomic<std::uint64_t> next_id{1};
+  state->id = next_id.fetch_add(1, std::memory_order_relaxed);
   state->submission.recording = std::move(recording);
   state->completion = std::make_shared<Completion>();
   state->submission.completion = state->completion;

@@ -181,6 +181,40 @@ TEST_F(MetalDrawTest, SamplesATextureWithItsOriginAtTheTopLeft) {
   EXPECT_EQ(pixels[At(kSize - 2, kSize - 2)], kWhite);
 }
 
+TEST_F(MetalDrawTest, ADrawSamplingWhatAnEarlierPassDrewKeepsThePassesEarlierDraws) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto texture = Target(kRGBA8Unorm, 2);
+  auto tint = Pipeline(Describe(kTintFragmentShader));
+  auto sampling = Pipeline(Describe(kTextureFragmentShader));
+  auto sampler = Sampler::Create(device_, {});
+  ASSERT_TRUE(target && texture && tint && sampling && sampler);
+  const auto vertices = Holding<Vertex>(
+      {{{-1, 1, 0, 1}, {0, 0, 0, 0}}, {{3, 1, 0, 1}, {2, 0, 0, 0}}, {{-1, -3, 0, 1}, {0, 2, 0, 0}}});
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(texture, {1, 0, 0, 1})));
+  buffer->EndRenderPass();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  buffer->SetRenderPipeline(tint);
+  buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+  BindUniforms(*buffer);
+  ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->SetRenderPipeline(sampling);
+  buffer->SetBuffer(Stage::kVertex, 0, vertices, 0);
+  buffer->SetTexture(Stage::kFragment, 0, texture);
+  buffer->SetSampler(Stage::kFragment, 0, std::shared_ptr<Sampler>(std::move(*sampler)));
+  buffer->SetScissor(0, kSize / 2, kSize, kSize / 2);
+  const Result<void> drawn = buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0);
+  ASSERT_TRUE(drawn) << drawn.error().message;
+  buffer->EndRenderPass();
+  Run(*buffer);
+
+  const std::vector<Pixel> pixels = Read(target);
+  EXPECT_EQ(pixels[At(1, 1)], kWhite);
+  EXPECT_EQ(pixels[At(kSize - 2, kSize / 2 - 1)], kWhite);
+  EXPECT_EQ(pixels[At(1, kSize - 2)], (Pixel{255, 0, 0, 255}));
+  EXPECT_EQ(pixels[At(kSize - 2, kSize / 2)], (Pixel{255, 0, 0, 255}));
+}
+
 TEST_F(MetalDrawTest, IndexedStripsScissorsAndDepthTests) {
   auto target = Target(kRGBA8Unorm, kSize);
   auto depth = Target(kDepth32Float, kSize);

@@ -480,6 +480,8 @@ struct MainWakeup {
   void* context = nullptr;
 };
 
+std::atomic<std::uint64_t> g_main_posted_ns{0};
+
 MainWakeup& main_wakeup() {
   static MainWakeup* const instance = new MainWakeup;
   return *instance;
@@ -498,6 +500,7 @@ void enqueue(Queue* queue, Work* work) {
         if (queue->items.empty()) {
           function = wakeup.function;
           context = wakeup.context;
+          g_main_posted_ns.store(graphics::pacing::Now(), std::memory_order_relaxed);
         }
         queue->items.push(work);
       }
@@ -634,7 +637,9 @@ void sync_call(Queue* queue, void* context, void (*function)(void*)) {
   work.context = context;
   enqueue(queue, &work);
   BlockingScope blocking;
-  while (work.done.load(std::memory_order_acquire) == 0) futex_wait(&work.done, 0);
+  while (work.done.load(std::memory_order_acquire) == 0) {
+    futex_wait(&work.done, 0, nullptr, graphics::pacing::Wait::kDispatchSync);
+  }
 }
 
 void after_work(std::uint64_t when, Queue* queue, Work* work) {
@@ -792,7 +797,7 @@ long semaphore_wait(Semaphore* semaphore, std::uint64_t timeout) {
       if (semaphore->wakeups.compare_exchange_weak(tokens, tokens - 1, std::memory_order_acquire)) return 0;
     }
     if (deadline == kTimeForever) {
-      futex_wait(&semaphore->wakeups, 0);
+      futex_wait(&semaphore->wakeups, 0, nullptr, graphics::pacing::Wait::kSemaphore);
       continue;
     }
     const std::int64_t left = static_cast<std::int64_t>(deadline) - uptime_ns();
@@ -807,7 +812,7 @@ long semaphore_wait(Semaphore* semaphore, std::uint64_t timeout) {
       continue;
     }
     const timespec relative{static_cast<time_t>(left / 1'000'000'000), static_cast<long>(left % 1'000'000'000)};
-    futex_wait(&semaphore->wakeups, 0, &relative);
+    futex_wait(&semaphore->wakeups, 0, &relative, graphics::pacing::Wait::kSemaphore);
   }
 }
 
@@ -962,6 +967,9 @@ bool drain_main_queue(std::chrono::milliseconds wait) {
     batch = std::exchange(queue.items, {});
   }
   if (batch.empty()) return false;
+  graphics::pacing::Sample(graphics::pacing::Stat::kMainQueueLatency,
+                           static_cast<std::int64_t>(graphics::pacing::Now() -
+                                                     g_main_posted_ns.load(std::memory_order_relaxed)));
   while (Work* work = batch.pop()) execute(work);
   return true;
 }

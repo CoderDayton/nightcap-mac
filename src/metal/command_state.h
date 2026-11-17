@@ -24,9 +24,6 @@ struct Recording {
   VkCommandPool pool = VK_NULL_HANDLE;
   VkCommandBuffer commands = VK_NULL_HANDLE;
   VkFence fence = VK_NULL_HANDLE;
-  std::vector<VkCommandBuffer> secondaries;
-  std::size_t secondaries_used = 0;
-  DescriptorArena arena;
 };
 
 struct Completion {
@@ -56,12 +53,10 @@ struct Submission {
   std::vector<std::function<void()>> handlers;
   // What the commands use, alive until the GPU is done with it.
   std::vector<std::shared_ptr<const void>> keep;
+  std::uint64_t submitted_ns = 0;
   bool submitted = false;
 };
 
-// A render pass is begun in Vulkan only when Metal ends it. A texture a draw
-// samples must be moved to its layout before the pass begins, and which
-// those are is known only after the draws; so they are recorded apart.
 struct PassState {
   std::array<VkRenderingAttachmentInfo, kMaxColorAttachments> colors{};
   VkRenderingAttachmentInfo depth{};
@@ -75,8 +70,7 @@ struct PassState {
   VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
   VkExtent2D area{};
   std::vector<const Texture*> targets;
-  // Null until something is drawn.
-  VkCommandBuffer draws = VK_NULL_HANDLE;
+  bool rendering = false;
   std::vector<std::shared_ptr<Texture>> reads;
 };
 
@@ -91,6 +85,21 @@ inline constexpr std::uint32_t kDirtyOffsets = 64;
 inline constexpr std::uint32_t kDirtySets = 128;
 inline constexpr std::uint32_t kDirtyEverything = 0x3FF;
 
+struct EmittedState {
+  std::optional<VkViewport> viewport;
+  std::optional<VkRect2D> scissor;
+  std::optional<std::uint32_t> cull, front_face, bias_enable, depth_test, depth_write, depth_compare, stencil_test,
+      stencil_reference;
+  std::optional<std::array<float, 3>> bias;
+  std::array<std::optional<std::array<std::uint32_t, 6>>, 2> stencil;
+  std::array<std::optional<std::array<std::uint64_t, 2>>, kBufferSlots> vertex;
+  std::optional<std::array<std::uint64_t, 3>> index;
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  std::optional<Primitive> topology;
+  bool blend_constants = false;
+  BoundSets sets;
+};
+
 struct RenderState {
   std::shared_ptr<RenderPipeline> pipeline;
   std::shared_ptr<const DepthStencil> depth_stencil;
@@ -104,10 +113,8 @@ struct RenderState {
   bool depth_clamp = false;
   bool wireframe = false;
   std::uint32_t stencil_reference = 0;
-  VkPipeline bound = VK_NULL_HANDLE;
   VkPipeline made = VK_NULL_HANDLE;
   RenderVariant made_variant;
-  std::optional<Primitive> topology;
   std::uint32_t dirty = kDirtyEverything;
 };
 
@@ -120,6 +127,9 @@ Result<VkExtent3D> RegionFits(const Texture& texture, const TextureRegion& regio
 struct CommandBuffer::State {
   std::shared_ptr<CommandQueue::Shared> queue;
   std::shared_ptr<Device> device;
+  DescriptorCache* cache = nullptr;
+  DescriptorCache::Local local;
+  std::uint64_t id = 0;
   Submission submission;
   std::shared_ptr<Completion> completion;
   std::vector<std::shared_ptr<Layer::Drawable>> presents;
@@ -130,7 +140,12 @@ struct CommandBuffer::State {
   bool broken = false;
   PassState pass;
   RenderState render;
+  EmittedState emitted;
   Bindings bindings;
+  EncodeCounts counts;
+
+  Result<void> BeginRendering();
+  void StopRendering();
 
   struct Held {
     std::vector<std::unique_lock<std::recursive_mutex>> locks;

@@ -215,6 +215,7 @@ Ivar* class_find_ivar(Class cls, const char* name);
 Imp lookup_imp(Class cls, Sel sel, Id receiver = nullptr, bool stret = false);
 // The same, with no side effects: null when no class in the chain has it.
 Imp find_imp(Class cls, Sel sel);
+Imp cached_imp(Class cls, Sel sel);
 void flush_caches();
 
 Id instance_create(Class cls, std::size_t extra = 0);
@@ -230,12 +231,17 @@ std::uint32_t retain_count(Id object);
 template <typename R = Id, typename... Args>
 R send(Id receiver, Sel sel, Args... args) {
   using Fn = R (*)(Id, Sel, Args...);
-  if constexpr (std::is_void_v<R>) {
-    if (receiver != nullptr) reinterpret_cast<Fn>(lookup_imp(class_of(receiver), sel, receiver))(receiver, sel, args...);
-  } else {
-    if (receiver == nullptr) return R{};
-    return reinterpret_cast<Fn>(lookup_imp(class_of(receiver), sel, receiver))(receiver, sel, args...);
+  if (receiver == nullptr) {
+    if constexpr (std::is_void_v<R>) {
+      return;
+    } else {
+      return R{};
+    }
   }
+  const Class cls = class_of(receiver);
+  Imp imp = cached_imp(cls, sel);
+  if (imp == nullptr) imp = lookup_imp(cls, sel, receiver);
+  return reinterpret_cast<Fn>(imp)(receiver, sel, args...);
 }
 
 struct ImageSections {

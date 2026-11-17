@@ -273,6 +273,31 @@ TEST_F(DarwinAppKit, AMouseLockWarpedToTheWindowCentreIsACentreLock) {
   EXPECT_FALSE(mouse_lock_centered());
 }
 
+TEST_F(DarwinAppKit, TheFirstMotionAfterACentreLockCarriesTheWarp) {
+  struct CgPoint {
+    double x, y;
+  };
+  const loader::HostLibrary coregraphics = make_coregraphics();
+  const auto associate = reinterpret_cast<int (*)(bool)>(*coregraphics.find("_CGAssociateMouseAndMouseCursorPosition"));
+  const auto warp = reinterpret_cast<int (*)(CgPoint)>(*coregraphics.find("_CGWarpMouseCursorPosition"));
+  const CgPoint centre{50 + 400 / 2.0, 1080 - (50 + 300 / 2.0)};
+  appkit::RawEvent moved;
+  moved.kind = appkit::EventKind::kMouseMoved;
+  moved.relative = true;
+  moved.dx = 1;
+
+  associate(false);
+  warp(centre);
+  int before = call("_probe_moved_dx");
+  deliver(moved);
+  EXPECT_EQ(call("_probe_moved_dx") - before, 1 + static_cast<int>(centre.x));
+  before = call("_probe_moved_dx");
+  warp(centre);
+  deliver(moved);
+  EXPECT_EQ(call("_probe_moved_dx") - before, 1);
+  associate(true);
+}
+
 TEST(DarwinAppKitSdl, WindowGlContextAndEventsOnARealDisplay) {
   if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a real window";
   auto backend = appkit::make_sdl_backend();

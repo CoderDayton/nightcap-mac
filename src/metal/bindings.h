@@ -7,13 +7,16 @@
 #include <vulkan/vulkan.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <unordered_map>
 #include <vector>
 
 #include "nightcap/base/result.h"
+#include "nightcap/metal/device.h"
 #include "nightcap/metal/pipeline.h"
 #include "nightcap/metal/resources.h"
 
@@ -31,24 +34,81 @@ struct StageBindings {
 // Indexed by air::Stage.
 using Bindings = std::array<StageBindings, 3>;
 
-class DescriptorArena {
+std::uint64_t CachedDescriptorSets();
+
+class DescriptorCache {
  public:
-  Result<VkDescriptorSet> Allocate(VkDevice device, VkDescriptorSetLayout layout);
-  VkDescriptorSet Find(std::span<const std::uint64_t> contents) const;
-  void Remember(std::span<const std::uint64_t> contents, VkDescriptorSet set);
-  void Reset(VkDevice device);
-  void Destroy(VkDevice device);
+  explicit DescriptorCache(std::shared_ptr<Device> device);
+  ~DescriptorCache();
+  DescriptorCache(const DescriptorCache&) = delete;
+  DescriptorCache& operator=(const DescriptorCache&) = delete;
+
+  struct Entry;
+  struct Local {
+    struct Slot {
+      std::uint64_t hash = 0;
+      std::uint64_t submission = 0;
+      const Entry* entry = nullptr;
+    };
+    std::array<Slot, 64> slots{};
+  };
+
+  VkDescriptorSet Find(std::span<const std::uint64_t> contents, std::uint64_t submission,
+                       std::vector<std::shared_ptr<const void>>& keep, Local* local = nullptr);
+  Result<VkDescriptorSet> Add(std::span<const std::uint64_t> contents, VkDescriptorSetLayout layout,
+                              std::span<VkWriteDescriptorSet> writes, std::vector<std::shared_ptr<const void>> holds,
+                              std::uint64_t submission, std::vector<std::shared_ptr<const void>>& keep,
+                              Local* local = nullptr);
+  std::size_t size();
+  void DropOrphansNow();
+
+  static constexpr std::size_t kMostEntries = 16384;
+  static constexpr std::int64_t kSweepNs = 1'000'000'000;
+  static constexpr std::int64_t kOrphanNs = 100'000'000;
 
  private:
-  struct Written {
-    std::uint32_t at = 0;
-    std::uint32_t size = 0;
-    VkDescriptorSet set = VK_NULL_HANDLE;
-  };
-  std::vector<VkDescriptorPool> pools_;
-  std::size_t current_ = 0;
-  std::vector<std::uint64_t> contents_;
-  std::unordered_multimap<std::uint64_t, Written> written_;
+  struct Pools;
+  void Maintain(bool crowded, std::vector<std::shared_ptr<Entry>>& evicted);
+  void Sweep(bool crowded, std::vector<std::shared_ptr<Entry>>& evicted);
+  void DropOrphans(std::vector<std::shared_ptr<Entry>>& evicted);
+  static void Remember(Local* local, std::uint64_t hash, std::uint64_t submission, const Entry* entry);
+
+  std::shared_ptr<Pools> pools_;
+  std::mutex lock_;
+  std::unordered_multimap<std::uint64_t, std::shared_ptr<Entry>> entries_;
+  std::unordered_map<const void*, std::uint32_t> held_;
+  std::uint64_t generation_ = 0;
+  std::uint64_t lookups_ = 0;
+  std::int64_t next_sweep_ns_ = 0;
+  std::int64_t next_orphan_ns_ = 0;
+};
+
+struct EncodeCounts {
+  std::uint64_t draws = 0;
+  std::uint64_t passes = 0;
+  std::uint64_t splits = 0;
+  std::uint64_t state_calls = 0;
+  std::uint64_t state_skipped = 0;
+  std::uint64_t set_binds = 0;
+  std::uint64_t set_skipped = 0;
+  std::uint64_t set_writes = 0;
+  std::uint64_t pushes = 0;
+  std::uint64_t push_skipped = 0;
+};
+
+struct EncodeTotals {
+  std::atomic<std::uint64_t> draws{0}, passes{0}, splits{0}, state_calls{0}, state_skipped{0}, set_binds{0}, set_skipped{0},
+      set_writes{0}, pushes{0}, push_skipped{0};
+  void Add(const EncodeCounts& counts);
+  EncodeCounts Take();
+};
+EncodeTotals& EncodeTotalsNow();
+
+struct BoundSets {
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  std::array<VkDescriptorSet, 3> sets{};
+  bool pushed = false;
+  std::array<std::uint32_t, 2 * air::kMostBuffersPerStage> offsets{};
 };
 
 // The layout a texture is in while shaders use it: one a shader may write
@@ -60,10 +120,16 @@ struct ShaderResources {
   VkCommandBuffer commands = VK_NULL_HANDLE;
   VkPipelineBindPoint bind_point = VK_PIPELINE_BIND_POINT_GRAPHICS;
   const ShaderLayout* layout = nullptr;
+  const std::shared_ptr<RenderPipeline>* render_owner = nullptr;
+  const std::shared_ptr<ComputePipeline>* compute_owner = nullptr;
   const Bindings* bindings = nullptr;
-  DescriptorArena* arena = nullptr;
+  DescriptorCache* cache = nullptr;
+  DescriptorCache::Local* local = nullptr;
+  std::uint64_t submission = 0;
   std::vector<std::shared_ptr<const void>>* keep = nullptr;
   std::vector<std::shared_ptr<Texture>>* textures = nullptr;
+  BoundSets* bound = nullptr;
+  EncodeCounts* counts = nullptr;
 };
 
 // `kinds` has a bit per air::SlotKind. Fails for a slot the shaders read unbound.

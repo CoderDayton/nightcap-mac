@@ -338,7 +338,7 @@ int once(Once* control, void (*function)()) {
       control->state.compare_exchange_strong(state, kOnceWaited, std::memory_order_acquire);
       if (state == kOnceDone) break;
     }
-    futex_wait(&control->state, kOnceWaited);
+    futex_wait(&control->state, kOnceWaited, nullptr, graphics::pacing::Wait::kOnce);
     state = control->state.load(std::memory_order_acquire);
   }
   return 0;

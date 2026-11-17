@@ -4,6 +4,7 @@
 // The command buffer's draws, dispatches and mipmap generation.
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 #include "command_state.h"
@@ -16,6 +17,17 @@ using graphics::VulkanFail;
 constexpr std::uint32_t kAllSets = 7;
 
 std::uint32_t SetBit(air::SlotKind kind) { return kDirtySets << static_cast<std::uint32_t>(kind); }
+
+template <class T>
+bool Changed(std::optional<T>& last, const T& now, EncodeCounts& counts) {
+  if (last.has_value() && std::memcmp(&*last, &now, sizeof(T)) == 0) {
+    ++counts.state_skipped;
+    return false;
+  }
+  last = now;
+  ++counts.state_calls;
+  return true;
+}
 
 // Orders what was written before against what reads it next. Vulkan runs a
 // command buffer's commands in order only where it is told they depend.
@@ -50,20 +62,46 @@ VkStencilOpState StencilOps(const std::optional<StencilFace>& face) {
   return ops;
 }
 
-void SetDepthStencilState(VkCommandBuffer commands, const DepthStencil& state, const PassState& pass) {
+void SetDepthStencilState(VkCommandBuffer commands, const DepthStencil& state, const PassState& pass,
+                          EmittedState& emitted, EncodeCounts& counts) {
   const bool depth = pass.has_depth && (state.depth_write || state.depth_compare != VK_COMPARE_OP_ALWAYS);
-  vkCmdSetDepthTestEnable(commands, depth ? VK_TRUE : VK_FALSE);
-  vkCmdSetDepthWriteEnable(commands, state.depth_write ? VK_TRUE : VK_FALSE);
-  vkCmdSetDepthCompareOp(commands,
-                         static_cast<VkCompareOp>(std::min<std::uint64_t>(state.depth_compare, VK_COMPARE_OP_ALWAYS)));
+  if (Changed(emitted.depth_test, std::uint32_t{depth}, counts)) vkCmdSetDepthTestEnable(commands, depth ? VK_TRUE : VK_FALSE);
+  if (Changed(emitted.depth_write, std::uint32_t{state.depth_write}, counts)) {
+    vkCmdSetDepthWriteEnable(commands, state.depth_write ? VK_TRUE : VK_FALSE);
+  }
+  const auto compare = static_cast<VkCompareOp>(std::min<std::uint64_t>(state.depth_compare, VK_COMPARE_OP_ALWAYS));
+  if (Changed(emitted.depth_compare, static_cast<std::uint32_t>(compare), counts)) vkCmdSetDepthCompareOp(commands, compare);
   const bool stencil = pass.has_stencil && (state.front || state.back);
-  vkCmdSetStencilTestEnable(commands, stencil ? VK_TRUE : VK_FALSE);
+  if (Changed(emitted.stencil_test, std::uint32_t{stencil}, counts)) {
+    vkCmdSetStencilTestEnable(commands, stencil ? VK_TRUE : VK_FALSE);
+  }
   const std::pair<VkStencilFaceFlags, VkStencilOpState> faces[] = {
       {VK_STENCIL_FACE_FRONT_BIT, StencilOps(state.front)}, {VK_STENCIL_FACE_BACK_BIT, StencilOps(state.back)}};
-  for (const auto& [face, ops] : faces) {
-    vkCmdSetStencilOp(commands, face, ops.failOp, ops.passOp, ops.depthFailOp, ops.compareOp);
-    vkCmdSetStencilCompareMask(commands, face, ops.compareMask);
-    vkCmdSetStencilWriteMask(commands, face, ops.writeMask);
+  for (std::size_t i = 0; i < 2; ++i) {
+    const auto& [face, ops] = faces[i];
+    const std::array<std::uint32_t, 6> now{static_cast<std::uint32_t>(ops.failOp),
+                                           static_cast<std::uint32_t>(ops.passOp),
+                                           static_cast<std::uint32_t>(ops.depthFailOp),
+                                           static_cast<std::uint32_t>(ops.compareOp),
+                                           ops.compareMask,
+                                           ops.writeMask};
+    const std::optional<std::array<std::uint32_t, 6>> last = std::exchange(emitted.stencil[i], now);
+    if (last == now) {
+      ++counts.state_skipped;
+      continue;
+    }
+    if (!last || !std::equal(now.begin(), now.begin() + 4, last->begin())) {
+      vkCmdSetStencilOp(commands, face, ops.failOp, ops.passOp, ops.depthFailOp, ops.compareOp);
+      ++counts.state_calls;
+    }
+    if (!last || (*last)[4] != now[4]) {
+      vkCmdSetStencilCompareMask(commands, face, ops.compareMask);
+      ++counts.state_calls;
+    }
+    if (!last || (*last)[5] != now[5]) {
+      vkCmdSetStencilWriteMask(commands, face, ops.writeMask);
+      ++counts.state_calls;
+    }
   }
 }
 
@@ -76,44 +114,6 @@ VkPrimitiveTopology Topology(Primitive primitive) {
     case Primitive::kTriangleStrip: break;
   }
   return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-}
-
-Result<VkCommandBuffer> BeginDraws(const Device& device, Recording& recording, const PassState& pass) {
-  const VkDevice vk = device.vulkan().device();
-  if (recording.secondaries_used == recording.secondaries.size()) {
-    VkCommandBufferAllocateInfo allocate{};
-    allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    allocate.commandPool = recording.pool;
-    allocate.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
-    allocate.commandBufferCount = 1;
-    VkCommandBuffer made = VK_NULL_HANDLE;
-    if (const VkResult result = vkAllocateCommandBuffers(vk, &allocate, &made); result != VK_SUCCESS) {
-      return VulkanFail("vkAllocateCommandBuffers", result);
-    }
-    recording.secondaries.push_back(made);
-  }
-  const VkCommandBuffer draws = recording.secondaries[recording.secondaries_used];
-  VkCommandBufferInheritanceRenderingInfo rendering{};
-  rendering.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO;
-  rendering.colorAttachmentCount = pass.color_count;
-  rendering.pColorAttachmentFormats = pass.formats.data();
-  rendering.depthAttachmentFormat = pass.depth_format;
-  rendering.stencilAttachmentFormat = pass.stencil_format;
-  rendering.rasterizationSamples = pass.samples;
-  VkCommandBufferInheritanceInfo inheritance{};
-  inheritance.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO;
-  inheritance.pNext = &rendering;
-  VkCommandBufferBeginInfo begin{};
-  begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-  begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT | VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT;
-  begin.pInheritanceInfo = &inheritance;
-  if (const VkResult result = vkBeginCommandBuffer(draws, &begin); result != VK_SUCCESS) {
-    return VulkanFail("vkBeginCommandBuffer", result);
-  }
-  ++recording.secondaries_used;
-  const float no_blend_colour[4] = {};
-  vkCmdSetBlendConstants(draws, no_blend_colour);
-  return draws;
 }
 
 }  // namespace
@@ -216,6 +216,7 @@ std::atomic<std::uint64_t>& DrawCounter() {
 Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
   DrawCounter().fetch_add(1, std::memory_order_relaxed);
   State& state = *state_;
+  ++state.counts.draws;
   RenderState& render = state.render;
   PassState& pass = state.pass;
   if (state.committed || !state.in_pass) return fail("a draw needs a render pass");
@@ -230,12 +231,25 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
     render.made_variant = variant;
   }
   const VkPipeline pipeline = render.made;
-  if (pass.draws == VK_NULL_HANDLE) {
-    NIGHTCAP_TRY(draws, BeginDraws(*state.device, state.submission.recording, pass));
-    pass.draws = draws;
-  }
-  const VkCommandBuffer commands = pass.draws;
+  const VkCommandBuffer commands = state.submission.recording.commands;
   const ShaderLayout& layout = render.pipeline->layout();
+  if (((render.dirty / kDirtySets) & kAllSets) != 0) {
+    for (const ShaderLayout::Slot& slot : layout.slots) {
+      if (slot.kind != air::SlotKind::kTexture) continue;
+      const std::shared_ptr<Texture>& texture = state.bindings[static_cast<std::size_t>(slot.stage)].textures[slot.index];
+      if (texture == nullptr || texture->is_drawable()) continue;
+      const VkImageLayout wanted = ShaderImageLayout(*texture);
+      if (texture->layout() == wanted) continue;
+      if (std::find(pass.targets.begin(), pass.targets.end(), texture.get()) != pass.targets.end()) continue;
+      if (pass.rendering) {
+        state.StopRendering();
+        ++state.counts.splits;
+      }
+      Transition(commands, *texture, wanted);
+      state.touched.push_back(texture);
+    }
+  }
+  if (!pass.rendering) NIGHTCAP_TRY_VOID(state.BeginRendering());
 
   const StageBindings& vertex = state.bindings[static_cast<std::size_t>(air::Stage::kVertex)];
   if ((render.dirty & kDirtyVertexBuffers) != 0) {
@@ -245,23 +259,35 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
       }
     }
   }
-  const ShaderResources resources{state.device->vulkan().device(), commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                  &layout,  &state.bindings, &state.submission.recording.arena,
-                                  &state.submission.keep, &pass.reads};
+  EmittedState& emitted = state.emitted;
+  EncodeCounts& counts = state.counts;
+  const ShaderResources resources{.device = state.device->vulkan().device(),
+                                  .commands = commands,
+                                  .bind_point = VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                  .layout = &layout,
+                                  .render_owner = &render.pipeline,
+                                  .bindings = &state.bindings,
+                                  .cache = state.cache,
+                                  .local = &state.local,
+                                  .submission = state.id,
+                                  .keep = &state.submission.keep,
+                                  .textures = &pass.reads,
+                                  .bound = &emitted.sets,
+                                  .counts = &counts};
   NIGHTCAP_TRY_VOID(BindSets(resources, (render.dirty / kDirtySets) & kAllSets));
   if ((render.dirty & kDirtyOffsets) != 0) NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
 
-  if (pipeline != render.bound) {
+  if (pipeline != emitted.pipeline) {
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-    if (render.bound == VK_NULL_HANDLE) state.submission.keep.push_back(render.pipeline);
-    render.bound = pipeline;
+    state.submission.keep.push_back(render.pipeline);
+    emitted.pipeline = pipeline;
   }
-  if (render.topology != primitive) {
+  if (emitted.topology != primitive) {
     vkCmdSetPrimitiveTopology(commands, Topology(primitive));
     // Metal's strips restart at the highest index, always.
     const bool strip = primitive == Primitive::kLineStrip || primitive == Primitive::kTriangleStrip;
     vkCmdSetPrimitiveRestartEnable(commands, strip ? VK_TRUE : VK_FALSE);
-    render.topology = primitive;
+    emitted.topology = primitive;
   }
   if ((render.dirty & kDirtyViewport) != 0) {
     // Upside down: the shaders keep Metal's clip space, whose y points up.
@@ -269,22 +295,31 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
     const VkViewport viewport{static_cast<float>(v.x),     static_cast<float>(v.y + v.height),
                               static_cast<float>(v.width), -static_cast<float>(v.height),
                               static_cast<float>(v.near),  static_cast<float>(v.far)};
-    vkCmdSetViewport(commands, 0, 1, &viewport);
+    if (Changed(emitted.viewport, viewport, counts)) vkCmdSetViewport(commands, 0, 1, &viewport);
   }
-  if ((render.dirty & kDirtyScissor) != 0) vkCmdSetScissor(commands, 0, 1, &render.scissor);
+  if ((render.dirty & kDirtyScissor) != 0 && Changed(emitted.scissor, render.scissor, counts)) {
+    vkCmdSetScissor(commands, 0, 1, &render.scissor);
+  }
   if ((render.dirty & kDirtyRaster) != 0) {
     // MTLCullMode counts as Vulkan's does; MTLWinding has clockwise first.
-    vkCmdSetCullMode(commands, static_cast<VkCullModeFlags>(std::min<std::uint64_t>(render.cull, 2)));
-    vkCmdSetFrontFace(commands, render.winding == 0 ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
+    const auto cull = static_cast<VkCullModeFlags>(std::min<std::uint64_t>(render.cull, 2));
+    if (Changed(emitted.cull, std::uint32_t{cull}, counts)) vkCmdSetCullMode(commands, cull);
+    const VkFrontFace front = render.winding == 0 ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    if (Changed(emitted.front_face, static_cast<std::uint32_t>(front), counts)) vkCmdSetFrontFace(commands, front);
     const bool biased = render.depth_bias != 0.0F || render.slope_scale != 0.0F;
     const bool clamps = state.device->vulkan().features().depthBiasClamp == VK_TRUE;
-    vkCmdSetDepthBiasEnable(commands, biased ? VK_TRUE : VK_FALSE);
-    vkCmdSetDepthBias(commands, render.depth_bias, clamps ? render.bias_clamp : 0.0F, render.slope_scale);
+    if (Changed(emitted.bias_enable, std::uint32_t{biased}, counts)) {
+      vkCmdSetDepthBiasEnable(commands, biased ? VK_TRUE : VK_FALSE);
+    }
+    const std::array<float, 3> bias{render.depth_bias, clamps ? render.bias_clamp : 0.0F, render.slope_scale};
+    if (Changed(emitted.bias, bias, counts)) vkCmdSetDepthBias(commands, bias[0], bias[1], bias[2]);
   }
   if ((render.dirty & kDirtyDepthStencil) != 0) {
-    SetDepthStencilState(commands, render.depth_stencil != nullptr ? *render.depth_stencil : DepthStencil{}, pass);
+    SetDepthStencilState(commands, render.depth_stencil != nullptr ? *render.depth_stencil : DepthStencil{}, pass,
+                         emitted, counts);
   }
-  if ((render.dirty & kDirtyStencilReference) != 0) {
+  if ((render.dirty & kDirtyStencilReference) != 0 &&
+      Changed(emitted.stencil_reference, render.stencil_reference, counts)) {
     vkCmdSetStencilReference(commands, VK_STENCIL_FACE_FRONT_AND_BACK, render.stencil_reference);
   }
   if ((render.dirty & kDirtyVertexBuffers) != 0) {
@@ -292,6 +327,8 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
       if ((render.pipeline->vertex_buffers() & (1U << slot)) == 0) continue;
       const StageBindings::BufferBinding& binding = vertex.buffers[slot];
       const VkBuffer handle = binding.buffer->handle();
+      const std::array<std::uint64_t, 2> now{reinterpret_cast<std::uint64_t>(handle), binding.offset};
+      if (!Changed(emitted.vertex[slot], now, counts)) continue;
       vkCmdBindVertexBuffers(commands, slot, 1, &handle, &binding.offset);
       state.submission.keep.push_back(binding.buffer);
     }
@@ -318,9 +355,14 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
     return fail("a draw's indices are outside its index buffer");
   }
   NIGHTCAP_TRY(commands, PrepareDraw(primitive));
-  vkCmdBindIndexBuffer(commands, indices->handle(), offset, wide ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+  const VkIndexType type = wide ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
+  const std::array<std::uint64_t, 3> now{reinterpret_cast<std::uint64_t>(indices->handle()), offset,
+                                         static_cast<std::uint64_t>(type)};
+  if (Changed(state_->emitted.index, now, state_->counts)) {
+    vkCmdBindIndexBuffer(commands, indices->handle(), offset, type);
+    state_->submission.keep.push_back(std::move(indices));
+  }
   vkCmdDrawIndexed(commands, count, instances, 0, base_vertex, base_instance);
-  state_->submission.keep.push_back(std::move(indices));
   return {};
 }
 
@@ -339,9 +381,18 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
 
   const VkCommandBuffer commands = state.submission.recording.commands;
   std::vector<std::shared_ptr<Texture>> textures;
-  const ShaderResources resources{state.device->vulkan().device(), commands, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                  &pipeline->layout(), &state.bindings, &state.submission.recording.arena,
-                                  &state.submission.keep, &textures};
+  const ShaderResources resources{.device = state.device->vulkan().device(),
+                                  .commands = commands,
+                                  .bind_point = VK_PIPELINE_BIND_POINT_COMPUTE,
+                                  .layout = &pipeline->layout(),
+                                  .compute_owner = &pipeline,
+                                  .bindings = &state.bindings,
+                                  .cache = state.cache,
+                                  .local = &state.local,
+                                  .submission = state.id,
+                                  .keep = &state.submission.keep,
+                                  .textures = &textures,
+                                  .counts = &state.counts};
   NIGHTCAP_TRY_VOID(BindSets(resources, kAllSets));
   NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
   for (std::shared_ptr<Texture>& texture : textures) {

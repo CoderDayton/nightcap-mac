@@ -21,6 +21,7 @@
 #include <unordered_map>
 
 #include "generated/abi.h"
+#include "nightcap/graphics/pacing.h"
 #include "registry.h"
 
 namespace nightcap::darwin::mach {
@@ -65,11 +66,16 @@ class Semaphore {
     if (timeout != nullptr && timeout->count() == 0) return abi::DARWIN_KERN_OPERATION_TIMED_OUT;
     ++waiting_;
     const auto woken = [&] { return granted_ > 0 || destroyed_; };
+    const std::uint64_t start = graphics::pacing::Now();
+    bool timed_out = false;
     if (timeout != nullptr) {
-      ready_.wait_for(lock, *timeout, woken);
+      timed_out = !ready_.wait_for(lock, *timeout, woken);
     } else {
       ready_.wait(lock, woken);
     }
+    const std::uint64_t end = graphics::pacing::Now();
+    graphics::pacing::Record(graphics::pacing::Wait::kSemaphore, start, end);
+    if (timed_out) graphics::pacing::TimedOut(static_cast<std::uint64_t>(timeout->count()), end - start);
     --waiting_;
     if (granted_ > 0) {
       --granted_;

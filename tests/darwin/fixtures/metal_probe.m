@@ -117,6 +117,8 @@ typedef struct {
 - (id<MTLRenderCommandEncoder>)renderCommandEncoderWithDescriptor:(MTLRenderPassDescriptor*)descriptor;
 - (id<MTLBlitCommandEncoder>)blitCommandEncoder;
 - (void)presentDrawable:(id)drawable;
+- (void)presentDrawable:(id)drawable atTime:(double)time;
+- (void)presentDrawable:(id)drawable afterMinimumDuration:(double)duration;
 - (void)addScheduledHandler:(void (^)(id<MTLCommandBuffer>))handler;
 - (void)addCompletedHandler:(void (^)(id<MTLCommandBuffer>))handler;
 - (void)commit;
@@ -129,6 +131,8 @@ typedef struct {
 - (id<MTLTexture>)texture;
 - (id)layer;
 - (void)present;
+- (double)presentedTime;
+- (void)addPresentedHandler:(void (^)(id))handler;
 @end
 
 @interface CAMetalLayer : NSObject
@@ -537,6 +541,45 @@ int probe_layer_close(void) {
   [commands waitUntilCompleted];
   [held present];
   return [g_layer nextDrawable] == nil;
+}
+
+void* objc_autoreleasePoolPush(void);
+void objc_autoreleasePoolPop(void* pool);
+double CACurrentMediaTime(void);
+int usleep(unsigned int micros);
+
+static volatile double g_presented[2];
+static volatile int g_presents_seen;
+
+// The client lets go of the drawable once it is handed to the command
+// buffer, so it is already released when the present happens.
+static void present_timed(int index, double at, double after) {
+  void* pool = objc_autoreleasePoolPush();
+  id<CAMetalDrawable> drawable = [g_layer nextDrawable];
+  id<MTLCommandBuffer> commands = [queue() commandBuffer];
+  [[commands renderCommandEncoderWithDescriptor:clear_pass([drawable texture], 0.2, 0.2, 0.2)] endEncoding];
+  [drawable addPresentedHandler:^(id shown) {
+    if ([shown layer] == g_layer) g_presented[index] = [shown presentedTime];
+    __sync_fetch_and_add(&g_presents_seen, 1);
+  }];
+  if (at > 0) {
+    [commands presentDrawable:drawable atTime:at];
+  } else {
+    [commands presentDrawable:drawable afterMinimumDuration:after];
+  }
+  [commands commit];
+  objc_autoreleasePoolPop(pool);
+}
+
+int probe_layer_timed(void) {
+  const double asked = CACurrentMediaTime() + 0.05;
+  present_timed(0, asked, 0);
+  present_timed(1, 0, 0.05);
+  for (int i = 0; i < 400 && g_presents_seen < 2; i++) usleep(5000);
+  if (g_presents_seen != 2) return -1;
+  if (g_presented[0] < asked - 0.001) return -2;
+  if (g_presented[1] - g_presented[0] < 0.049) return -3;
+  return 1;
 }
 
 int main(void) { return 0; }

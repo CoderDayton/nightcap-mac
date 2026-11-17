@@ -16,6 +16,7 @@
 
 #include "fnd_string.h"
 #include "nightcap/darwin/dispatch.h"
+#include "nightcap/graphics/pacing.h"
 
 namespace nightcap::darwin::fnd {
 
@@ -241,16 +242,31 @@ int runloop_run(Id loop, double seconds, bool return_after_source) {
     }
     const double now = now_seconds();
     for (Id timer : timers) {
-      if (timer_of(timer).valid && timer_of(timer).fire_at <= now) fire_timer(timer);
+      if (timer_of(timer).valid && timer_of(timer).fire_at <= now) {
+        if (!l.is_main) {
+          fire_timer(timer);
+          continue;
+        }
+        const TimerState& t = timer_of(timer);
+        graphics::pacing::Sample(graphics::pacing::Stat::kTimerLate, static_cast<std::int64_t>((now - t.fire_at) * 1e9));
+        graphics::pacing::LateTimer(static_cast<std::uint64_t>(t.fire_at * 1e9), graphics::pacing::Now());
+        const graphics::pacing::MainScope scope(t.block != nullptr ? "timer block" : t.selector != nullptr ? t.selector : "timer");
+        fire_timer(timer);
+      }
     }
     for (Id source : sources) {
       SourceState& s = source_of(source);
       if (s.valid && s.signaled.exchange(false) && s.context.perform != nullptr) {
+        const std::uint64_t start = l.is_main ? graphics::pacing::Now() : 0;
         s.context.perform(s.context.info);
+        if (l.is_main) graphics::pacing::MainItem("run loop source", start, graphics::pacing::Now());
         handled = true;
       }
     }
-    if (l.is_main && drain_main_queue(std::chrono::milliseconds(0))) handled = true;
+    if (l.is_main) {
+      const graphics::pacing::MainScope scope("main dispatch queue");
+      if (drain_main_queue(std::chrono::milliseconds(0))) handled = true;
+    }
     objc::pool_pop(pool);
     if (handled && return_after_source) return 4;
     if (l.stop) return 2;

@@ -538,9 +538,11 @@ endif()
 if(TARGET Nightcap::Metal)
   add_executable(metal_test
     metal/command_test.cc
+    metal/descriptor_cache_test.cc
     metal/draw_test.cc
     metal/metal_test.cc
     metal/shader_test.cc)
+  target_include_directories(metal_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
   # The draw tests assemble their shaders with LLVM.
   target_include_directories(metal_test SYSTEM PRIVATE "${NIGHTCAP_LLVM_INCLUDE_DIR}")
   target_link_libraries(metal_test PRIVATE "${NIGHTCAP_LLVM_LIBRARY}")

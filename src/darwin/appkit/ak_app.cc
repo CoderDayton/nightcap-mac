@@ -7,13 +7,16 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../foundation/fnd_string.h"
 #include "ak.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/graphics/chrome_trace_writer.h"
+#include "nightcap/graphics/pacing.h"
 #include "nightcap/darwin/foundation.h"
 
 namespace nightcap::darwin::ak {
@@ -132,6 +135,8 @@ struct PointerState {
   double carry_x = 0, carry_y = 0;
 };
 PointerState g_pointer;
+std::mutex g_warp_lock;
+double g_warp_x = 0, g_warp_y = 0;
 
 constexpr std::uint64_t kTrackingEnteredAndExited = 0x01;
 constexpr std::int64_t kEntered = 8, kExited = 9;
@@ -187,6 +192,10 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     } else {
       g_pointer.x = x, g_pointer.y = y;
     }
+  }
+  if (type == kMoved || type == kLeftDrag || type == kRightDrag || type == kOtherDrag) {
+    const std::lock_guard guard(g_warp_lock);
+    dx += std::exchange(g_warp_x, 0.0), dy += std::exchange(g_warp_y, 0.0);
   }
   if (type != kScroll) {
     g_pointer.carry_x += dx, g_pointer.carry_y += dy;
@@ -381,14 +390,23 @@ void app_pump(int timeout_ms) {
   const auto now = [trace] { return trace != nullptr ? graphics::TraceClockNanos() : 0; };
   std::vector<appkit::RawEvent> raw;
   const std::uint64_t polled = now();
+  const std::uint64_t wait_start = timeout_ms > 0 ? graphics::pacing::Now() : 0;
   appkit_backend().poll(timeout_ms, raw);
+  if (timeout_ms > 0 && raw.empty()) {
+    graphics::pacing::Sample(graphics::pacing::Stat::kPumpOvershoot,
+                             static_cast<std::int64_t>(graphics::pacing::Now() - wait_start) -
+                                 std::int64_t{timeout_ms} * 1'000'000);
+  }
   const std::uint64_t delivered = now();
   if (trace != nullptr && (timeout_ms > 0 || !raw.empty() || delivered - polled >= kTracedNs)) {
     trace->Slice("wait for events", "input", polled, delivered,
                  {{"timeout_ms", timeout_ms}, {"events", static_cast<std::int64_t>(raw.size())}});
   }
   Id app = app_shared(nullptr, nullptr);
-  for (const appkit::RawEvent& event : raw) convert_raw(event, app);
+  if (!raw.empty()) {
+    const graphics::pacing::MainScope scope("deliver input events");
+    for (const appkit::RawEvent& event : raw) convert_raw(event, app);
+  }
   const std::uint64_t ran = now();
   if (trace != nullptr && !raw.empty()) trace->Slice("deliver events", "input", delivered, ran);
   runloop_run(runloop_main(), 0, false);
@@ -410,6 +428,18 @@ void set_open_url_source(OpenUrlSource source) { ak::set_url_source(source); }
 }
 
 namespace nightcap::darwin::ak {
+
+void note_centre_warp(double global_x, double global_y) {
+  const Point cursor = mouse_location_class(nullptr, nullptr);
+  const std::lock_guard guard(g_warp_lock);
+  g_warp_x += global_x - cursor.x;
+  g_warp_y += global_y - (screen_height() - cursor.y);
+}
+
+void clear_centre_warp() {
+  const std::lock_guard guard(g_warp_lock);
+  g_warp_x = g_warp_y = 0.0;
+}
 
 int application_main(int, char**) {
   Id bundle = cmsg(g_classes.bundle, "mainBundle");

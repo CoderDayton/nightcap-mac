@@ -25,7 +25,7 @@ if(NOT TARGET Vulkan::Headers)
   return()
 endif()
 
-add_library(nightcap_graphics STATIC present_mode_policy.cc overlay_source.cc)
+add_library(nightcap_graphics STATIC present_mode_policy.cc overlay_source.cc pacing.cc)
 add_library(Nightcap::Graphics ALIAS nightcap_graphics)
 target_include_directories(nightcap_graphics PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_graphics

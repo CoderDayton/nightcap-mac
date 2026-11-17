@@ -8,13 +8,17 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <mutex>
+#include <thread>
 #include <string>
 #include <utility>
 
 #include "command_state.h"
 #include "nightcap/graphics/chrome_trace_writer.h"
+#include "nightcap/graphics/pacing.h"
 
 namespace nightcap::metal {
 namespace {
@@ -73,13 +77,123 @@ void SummarizeFrame(std::uint64_t now_ns) {
                seconds, static_cast<unsigned long long>(frames), static_cast<double>(frames) / seconds, percentile(0.5).data(),
                percentile(0.99).data(), 100.0 * static_cast<double>(slow) / static_cast<double>(frames),
                static_cast<unsigned long long>(hitches), worst_ms);
+  const EncodeCounts c = EncodeTotalsNow().Take();
+  const auto per = [&](std::uint64_t n) { return static_cast<double>(n) / static_cast<double>(frames); };
+  std::fprintf(stderr,
+               "[encode] per frame: %.0f draws, %.1f passes %.1f splits, state %.0f sent %.0f skipped, sets %.0f bound "
+               "%.0f skipped %.1f written (%llu cached), pushes %.0f sent %.0f skipped\n",
+               per(c.draws), per(c.passes), per(c.splits), per(c.state_calls), per(c.state_skipped), per(c.set_binds),
+               per(c.set_skipped), per(c.set_writes), static_cast<unsigned long long>(CachedDescriptorSets()),
+               per(c.pushes), per(c.push_skipped));
+  graphics::DriverWaits& waits = graphics::DriverWaitTotals();
+  const auto us = [&](std::atomic<std::uint64_t>& ns) { return per(ns.exchange(0, std::memory_order_relaxed)) / 1e3; };
+  const double acquire_us = us(waits.acquire_ns), submit_us = us(waits.submit_ns), present_us = us(waits.present_ns);
+  std::fprintf(stderr, "[driver] per frame: acquire %.0fus, submit %.0fus, present %.0fus, frame %.0fus\n", acquire_us,
+               submit_us, present_us, 1e6 * seconds / static_cast<double>(frames));
   histogram.fill(0);
   window_start_ns = now_ns;
   frames = slow = hitches = 0;
   worst_ms = 0;
 }
 
+class Presenter final {
+ public:
+  static Presenter& Get() {
+    static auto* const presenter = new Presenter();
+    return *presenter;
+  }
+
+  Result<void> Queue(std::shared_ptr<Layer::Drawable> drawable) {
+    std::unique_lock guard(lock_);
+    if (pending_ != nullptr && !stopped_) {
+      const graphics::pacing::Timed timed(graphics::pacing::Wait::kPresentQueue);
+      changed_.wait(guard, [&] { return pending_ == nullptr || stopped_; });
+    }
+    if (!stopped_) {
+      pending_ = std::move(drawable);
+      queued_ns_ = graphics::pacing::Now();
+    }
+    changed_.notify_all();
+    return std::exchange(failure_, Result<void>{});
+  }
+
+  void Drain() {
+    std::unique_lock guard(lock_);
+    changed_.wait(guard, [&] { return (pending_ == nullptr && !busy_) || stopped_; });
+  }
+
+ private:
+  Presenter() {
+    std::atexit([] { Get().Stop(); });
+    thread_ = std::thread([this] { Run(); });
+  }
+
+  void Stop() {
+    {
+      const std::lock_guard guard(lock_);
+      stopped_ = true;
+      pending_.reset();
+    }
+    changed_.notify_all();
+    if (thread_.joinable()) thread_.join();
+  }
+
+  void Run() {
+    pthread_setname_np(pthread_self(), "nightcap-present");
+    for (;;) {
+      std::shared_ptr<Layer::Drawable> drawable;
+      std::uint64_t queued_ns = 0;
+      {
+        std::unique_lock guard(lock_);
+        changed_.wait(guard, [&] { return pending_ != nullptr || stopped_; });
+        if (stopped_) return;
+        drawable = std::move(pending_);
+        queued_ns = queued_ns_;
+        busy_ = true;
+        changed_.notify_all();
+        std::uint64_t due_ns = drawable->present_at_ns;
+        if (drawable->min_interval_ns > 0 && last_present_ns_ > 0) {
+          due_ns = std::max(due_ns, last_present_ns_ + drawable->min_interval_ns);
+        }
+        const std::uint64_t now_ns = graphics::pacing::Now();
+        if (due_ns > now_ns) {
+          const auto until = std::chrono::steady_clock::now() + std::chrono::nanoseconds(std::min(due_ns - now_ns, kLongestHoldNs));
+          changed_.wait_until(guard, until, [&] { return stopped_; });
+          if (stopped_) return;
+        }
+      }
+      const std::uint64_t started_ns = graphics::pacing::Now();
+      last_present_ns_ = started_ns;
+      Result<void> shown = drawable->layer->Present(*drawable);
+      graphics::pacing::Presented(queued_ns, started_ns, graphics::pacing::Now());
+      for (const std::function<void(bool)>& handler : std::exchange(drawable->presented, {})) handler(static_cast<bool>(shown));
+      if (!shown) std::fprintf(stderr, "  [metal] present: %s\n", shown.error().message.c_str());
+      drawable.reset();
+      {
+        const std::lock_guard guard(lock_);
+        busy_ = false;
+        if (!shown && failure_) failure_ = std::move(shown);
+      }
+      changed_.notify_all();
+    }
+  }
+
+  std::mutex lock_;
+  std::condition_variable changed_;
+  static constexpr std::uint64_t kLongestHoldNs = 100'000'000;
+  std::shared_ptr<Layer::Drawable> pending_;
+  std::uint64_t queued_ns_ = 0;
+  std::uint64_t last_present_ns_ = 0;
+  Result<void> failure_;
+  bool busy_ = false;
+  bool stopped_ = false;
+  std::thread thread_;
+};
+
 }
+
+Result<void> Layer::QueuePresent(std::shared_ptr<Drawable> drawable) { return Presenter::Get().Queue(std::move(drawable)); }
+void Layer::DrainPresents() { Presenter::Get().Drain(); }
 
 Result<std::shared_ptr<Layer>> Layer::Create(std::shared_ptr<Device> device, SDL_Window* window) {
   if (window == nullptr) return fail("a Metal layer needs a window");
@@ -95,6 +209,7 @@ Result<std::shared_ptr<Layer>> Layer::Create(std::shared_ptr<Device> device, SDL
 }
 
 void Layer::Close() {
+  DrainPresents();
   const std::lock_guard guard(lock_);
   // The swapchain waits for the device to go idle, which needs the queue.
   const std::lock_guard queue(device_->queue_lock());
@@ -110,6 +225,7 @@ void Layer::SetDrawableSize(std::uint32_t width, std::uint32_t height) {
 
 Result<std::shared_ptr<Layer::Drawable>> Layer::NextDrawable() {
   graphics::TraceScope scope(graphics::ActiveProfileTrace(), "next drawable", "present");
+  const graphics::pacing::Timed timed(graphics::pacing::Wait::kDrawable);
   const std::lock_guard guard(lock_);
   if (swapchain_ == nullptr) return std::shared_ptr<Drawable>();
   NIGHTCAP_TRY(frame, swapchain_->Acquire());

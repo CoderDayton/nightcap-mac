@@ -52,6 +52,7 @@
 #include "errno.h"
 #include "generated/abi.h"
 #include "generated/translate.h"
+#include "nightcap/graphics/pacing.h"
 #include "registry.h"
 
 namespace nightcap::darwin {
@@ -828,7 +829,13 @@ int wait_events(Kqueue& queue, Kevent* out, int capacity, const timespec* timeou
       }
     }
     const int room = std::min<int>(64, capacity - n);
+    const std::uint64_t start = graphics::pacing::Now();
     const int got = ::epoll_pwait2(queue.epoll(), events, room, wait_for, nullptr);
+    const std::uint64_t end = graphics::pacing::Now();
+    graphics::pacing::Record(graphics::pacing::Wait::kKevent, start, end);
+    if (got == 0 && wait_for != nullptr && graphics::pacing::ToNs(wait) > 0) {
+      graphics::pacing::TimedOut(graphics::pacing::ToNs(wait), end - start);
+    }
     if (got < 0) {
       if (n > 0) return n;
       return darwin_error(host_errno_darwin());
