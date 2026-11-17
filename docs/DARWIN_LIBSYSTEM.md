@@ -81,7 +81,7 @@ in its place.
   Unknown names, `sysctl.proc_translated` and Arm features give `ENOENT`, as
   on an Intel Mac. Short buffers follow xnu: `ENOMEM` with nothing copied,
   except process and route tables, which get the whole records that fit.
-  `proc_pidinfo` supports `PROC_PIDLISTFDS`. `src/darwin/identity.h` names
+  `proc_pidinfo` supports `PROC_PIDLISTFDS`. `src/darwin/libsystem/identity.h` names
   the macOS release (14.6.1, 23G93, with that build's kernel version) and
   model (`MacBookPro16,1`) reported here and by `uname`. `getrusage`
   reports `ru_maxrss` in bytes. `mach_absolute_time` counts nanoseconds of

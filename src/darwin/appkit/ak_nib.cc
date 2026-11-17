@@ -11,7 +11,7 @@
 #include <iterator>
 #include <optional>
 
-#include "../foundation/fnd_string.h"
+#include "foundation/fnd_string.h"
 #include "ak.h"
 #include "nightcap/darwin/foundation.h"
 

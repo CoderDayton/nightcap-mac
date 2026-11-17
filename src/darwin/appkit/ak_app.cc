@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "../foundation/fnd_string.h"
+#include "foundation/fnd_string.h"
 #include "ak.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/graphics/chrome_trace_writer.h"

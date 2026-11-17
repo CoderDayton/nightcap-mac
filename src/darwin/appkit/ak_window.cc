@@ -20,7 +20,7 @@
 #include <variant>
 #include <vector>
 
-#include "../gamecontroller.h"
+#include "input/gamecontroller.h"
 #include "nightcap/darwin/coreaudio.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/graphics/pacing.h"
@@ -28,7 +28,7 @@
 #include "nightcap/platform/display_refresh.h"
 #include "nightcap/platform/gamepad.h"
 #include "nightcap/platform/mac_keys.h"
-#include "../metal.h"
+#include "graphics/metal.h"
 #include "window/window.h"
 
 namespace nightcap::darwin::appkit {

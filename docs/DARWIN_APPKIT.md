@@ -36,7 +36,7 @@ normal build); AppKit itself draws nothing.
   contexts (core profile 3.2, swap interval, `flushBuffer`). A context whose
   view has no window borrows a hidden 64x64 window, so queries work as on
   macOS. Each `makeCurrentContext` rebinds the `gl` functions in
-  `src/darwin/opengl.cc`: one `jmp` stub per name in `opengl_functions.inc`
+  `src/darwin/graphics/opengl.cc`: one `jmp` stub per name in `opengl_functions.inc`
   forwards to the driver's address from the backend, and returns 0 for names
   the driver lacks. `dlopen` of `.../Versions/Current/OpenGL` resolves to
   `Versions/A`. `glShaderSource` rewrites the client's `uintExpr * 1 + 0]`

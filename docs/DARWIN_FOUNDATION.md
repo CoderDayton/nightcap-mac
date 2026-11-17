@@ -115,7 +115,7 @@ persistent `NSUserDefaults`, calendars other than the Gregorian one.
 
 ## CoreFoundation
 
-`src/darwin/corefoundation.cc` is toll-free bridged: a `CFTypeRef` is a
+`src/darwin/foundation/corefoundation.cc` is toll-free bridged: a `CFTypeRef` is a
 Foundation object, `CFRetain`/`CFRelease` are `retain`/`release`, and most
 functions send one message. Create/Copy functions return owned references, Get
 functions borrowed ones. It exports all 111 imports RobloxPlayer takes: strings
@@ -227,7 +227,7 @@ picture and decodes it back for both codecs.
 
 ## WebKit
 
-`src/darwin/webkit.cc` has `WKWebView` (an `NSView`), `WKWebViewConfiguration`,
+`src/darwin/webkit/webkit.cc` has `WKWebView` (an `NSView`), `WKWebViewConfiguration`,
 `WKPreferences`, `WKUserContentController`, `WKScriptMessage`,
 `WKWebsiteDataStore`, `WKHTTPCookieStore` and the legacy `WebPreferences`.
 

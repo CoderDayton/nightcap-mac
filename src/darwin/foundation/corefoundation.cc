@@ -10,7 +10,7 @@
 #include <map>
 #include <mutex>
 
-#include "foundation/fnd_string.h"
+#include "fnd_string.h"
 #include "nightcap/darwin/foundation.h"
 #include "registry.h"
 

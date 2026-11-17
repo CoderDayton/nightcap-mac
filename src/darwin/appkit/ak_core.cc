@@ -13,8 +13,8 @@
 #include <string_view>
 #include <unordered_set>
 
-#include "../foundation/fnd_string.h"
-#include "../metal.h"
+#include "foundation/fnd_string.h"
+#include "graphics/metal.h"
 #include "ak.h"
 
 namespace nightcap::darwin::ak {

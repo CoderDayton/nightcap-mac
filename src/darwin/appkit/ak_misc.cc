@@ -10,7 +10,7 @@
 #include <cstdlib>
 #include <string_view>
 
-#include "../foundation/fnd_string.h"
+#include "foundation/fnd_string.h"
 #include "ak.h"
 #include "nightcap/darwin/dispatch.h"
 

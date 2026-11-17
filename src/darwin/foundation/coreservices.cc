@@ -12,8 +12,8 @@
 #include <string>
 #include <vector>
 
-#include "foundation/fnd.h"
-#include "keyboard.h"
+#include "fnd.h"
+#include "appkit/keyboard.h"
 #include "registry.h"
 
 namespace nightcap::darwin {

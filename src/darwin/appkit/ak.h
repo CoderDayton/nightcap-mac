@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "../foundation/fnd.h"
+#include "foundation/fnd.h"
 #include "nightcap/darwin/appkit.h"
 
 namespace nightcap::darwin::ak {

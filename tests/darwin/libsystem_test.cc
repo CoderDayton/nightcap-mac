@@ -15,7 +15,7 @@
 #include <cstring>
 #include <string>
 
-#include "darwin/errno.h"
+#include "darwin/libsystem/errno.h"
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
 #include "probe_image.h"
 #endif

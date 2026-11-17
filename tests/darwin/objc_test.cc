@@ -7,7 +7,7 @@
 #include <chrono>
 #include <thread>
 
-#include "darwin/objc_runtime.h"
+#include "darwin/objc/objc_runtime.h"
 #include "probe_image.h"
 
 namespace nightcap::darwin {

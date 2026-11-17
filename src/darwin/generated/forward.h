@@ -7,8 +7,8 @@
 #include <cerrno>
 #include <type_traits>
 
-#include "../errno.h"
-#include "../registry.h"
+#include "libsystem/errno.h"
+#include "registry.h"
 
 namespace nightcap::darwin::generated {
 

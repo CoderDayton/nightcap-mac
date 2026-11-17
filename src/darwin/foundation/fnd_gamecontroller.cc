@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "../gamecontroller.h"
+#include "input/gamecontroller.h"
 #include "fnd.h"
 #include "nightcap/darwin/dispatch.h"
 

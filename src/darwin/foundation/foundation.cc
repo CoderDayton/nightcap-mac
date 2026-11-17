@@ -11,8 +11,8 @@
 #include <ctime>
 #include <mutex>
 
-#include "foundation/fnd_string.h"
-#include "foundation/fnd_url.h"
+#include "fnd_string.h"
+#include "fnd_url.h"
 #include "registry.h"
 
 namespace nightcap::darwin::ak {

@@ -9,7 +9,7 @@
 #include <map>
 #include <string>
 
-#include "appkit/ak.h"
+#include "ak.h"
 #include "registry.h"
 
 namespace nightcap::darwin {

@@ -10,8 +10,8 @@
 #include "darwin/appkit/ak.h"
 #include "nightcap/darwin/foundation.h"
 #include "darwin/foundation/fnd.h"
-#include "darwin/objc_runtime.h"
-#include "darwin/webkit.h"
+#include "darwin/objc/objc_runtime.h"
+#include "darwin/webkit/webkit.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/libsystem.h"
 

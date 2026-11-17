@@ -1,7 +1,7 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: Apache-2.0
 
-#include "darwin/file_overlay.h"
+#include "darwin/libsystem/file_overlay.h"
 
 #include <gtest/gtest.h>
 #include <unistd.h>

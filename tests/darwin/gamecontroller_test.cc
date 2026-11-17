@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "darwin/gamecontroller.h"
+#include "darwin/input/gamecontroller.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libsystem.h"
 #include "probe_image.h"

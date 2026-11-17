@@ -24,7 +24,7 @@
 #include <vector>
 
 #include "darwin/generated/abi.h"
-#include "darwin/identity.h"
+#include "darwin/libsystem/identity.h"
 #include "probe_image.h"
 
 namespace nightcap::darwin {

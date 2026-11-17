@@ -6,7 +6,7 @@
 #include <memory>
 #include <mutex>
 
-#include "media_types.h"
+#include "media/media_types.h"
 #include "nightcap/darwin/media.h"
 #include "registry.h"
 

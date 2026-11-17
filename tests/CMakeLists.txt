@@ -66,7 +66,7 @@ target_link_libraries(darwin_test PRIVATE
   Nightcap::Darwin
   Nightcap::CompileOptions
   GTest::gtest_main)
-target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/darwin")
 # The Metal test assembles its shaders with LLVM.
 if(TARGET Nightcap::Metal)
   target_compile_definitions(darwin_test PRIVATE NIGHTCAP_TEST_ASSEMBLES_SHADERS=1)

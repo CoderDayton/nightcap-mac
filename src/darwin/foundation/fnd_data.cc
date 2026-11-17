@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "../file_overlay.h"
+#include "libsystem/file_overlay.h"
 #include "fnd_string.h"
 
 namespace nightcap::darwin::fnd {

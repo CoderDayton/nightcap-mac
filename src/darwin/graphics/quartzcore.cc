@@ -14,7 +14,7 @@
 #include <string>
 
 #include "appkit/ak.h"
-#include "clock.h"
+#include "libsystem/clock.h"
 #include "metal.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/graphics/pacing.h"

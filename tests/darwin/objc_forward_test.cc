@@ -3,8 +3,8 @@
 
 #include <gtest/gtest.h>
 
-#include "darwin/objc_call.h"
-#include "darwin/objc_runtime.h"
+#include "darwin/objc/objc_call.h"
+#include "darwin/objc/objc_runtime.h"
 #include "probe_image.h"
 
 namespace nightcap::darwin {

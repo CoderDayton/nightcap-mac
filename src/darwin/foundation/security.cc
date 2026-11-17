@@ -22,7 +22,7 @@
 #include <libsecret/secret.h>
 #endif
 
-#include "foundation/fnd.h"
+#include "fnd.h"
 #include "registry.h"
 
 namespace nightcap::darwin {

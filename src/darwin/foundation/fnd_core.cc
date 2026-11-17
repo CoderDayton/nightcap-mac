@@ -11,7 +11,7 @@
 #include <memory>
 #include <mutex>
 
-#include "../objc_call.h"
+#include "objc/objc_call.h"
 #include "fnd.h"
 
 namespace nightcap::darwin::objc {

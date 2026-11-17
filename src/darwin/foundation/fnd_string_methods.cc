@@ -13,7 +13,7 @@
 #include <cstring>
 #include <cwctype>
 
-#include "../objc_runtime.h"
+#include "objc/objc_runtime.h"
 #include "fnd_string.h"
 
 namespace nightcap::darwin::fnd {

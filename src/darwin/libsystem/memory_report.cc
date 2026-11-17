@@ -17,12 +17,12 @@
 #include <string_view>
 #include <thread>
 
-#include "objc_runtime.h"
+#include "objc/objc_runtime.h"
 
 #if NIGHTCAP_HAVE_METAL
 #include <vk_mem_alloc.h>
 
-#include "metal.h"
+#include "graphics/metal.h"
 #include "nightcap/metal/device.h"
 #include "nightcap/metal/resources.h"
 #endif

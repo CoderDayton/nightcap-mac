@@ -463,7 +463,8 @@ def unwinder_pattern():
 
 def hand_symbols():
     """Symbols the hand-written sources define; derived forwarders skip them."""
-    text = "".join(p.read_text() for p in sorted((ROOT / "src" / "darwin").glob("*.cc")))
+    darwin = ROOT / "src" / "darwin"
+    text = "".join(p.read_text() for p in sorted(darwin.rglob("*.cc")) if p.parent != darwin / "generated")
     return set(re.findall(r'define(?:<[^>]*>)?\(\s*\w+,\s*"([^"]+)"', text))
 
 

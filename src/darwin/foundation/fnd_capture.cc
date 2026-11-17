@@ -12,8 +12,8 @@
 #include <optional>
 #include <thread>
 
-#include "../capture.h"
-#include "../media_types.h"
+#include "media/capture.h"
+#include "media/media_types.h"
 #include "fnd.h"
 #include "nightcap/darwin/coreaudio.h"
 #include "nightcap/darwin/dispatch.h"

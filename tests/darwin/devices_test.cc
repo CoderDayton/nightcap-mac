@@ -7,10 +7,10 @@
 #include <chrono>
 #include <thread>
 
-#include "darwin/capture.h"
+#include "darwin/media/capture.h"
 #include "darwin/foundation/fnd.h"
-#include "darwin/media_types.h"
-#include "darwin/objc_runtime.h"
+#include "darwin/media/media_types.h"
+#include "darwin/objc/objc_runtime.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libsystem.h"
