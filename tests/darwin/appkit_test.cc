@@ -80,6 +80,52 @@ TEST_F(DarwinAppKit, ContentViewFillsTheContentRect) {
 
 TEST_F(DarwinAppKit, MakeKeyAndOrderFrontMakesTheWindowKey) { EXPECT_EQ(call("_probe_is_key"), 1); }
 
+TEST_F(DarwinAppKit, TheAppResignsWhenItsLastWindowLosesFocusAndReturnsWithIt) {
+  ASSERT_EQ(call("_probe_activity_setup"), 1);
+  appkit::RawEvent blur;
+  blur.kind = appkit::EventKind::kWindowBlur;
+  deliver(blur);
+  EXPECT_EQ(call("_probe_is_key"), 0);
+  EXPECT_EQ(call("_probe_is_active"), 1) << "another of its windows may take focus next";
+  call("_probe_pump");
+  EXPECT_EQ(call("_probe_is_active"), 0);
+  EXPECT_EQ(call("_probe_resigned_active"), 1);
+  call("_probe_pump");
+  EXPECT_EQ(call("_probe_resigned_active"), 1);
+  appkit::RawEvent focus;
+  focus.kind = appkit::EventKind::kWindowFocus;
+  deliver(focus);
+  EXPECT_EQ(call("_probe_is_active"), 1);
+  EXPECT_EQ(call("_probe_became_active"), 1);
+  EXPECT_EQ(call("_probe_resigned_active"), 1);
+}
+
+TEST_F(DarwinAppKit, FocusMovingBetweenTheAppsWindowsKeepsItActive) {
+  ASSERT_EQ(call("_probe_activity_setup"), 1);
+  appkit::RawEvent blur;
+  blur.kind = appkit::EventKind::kWindowBlur;
+  backend()->inject([&] { appkit::RawEvent e = blur; e.window = window_; return e; }());
+  appkit::RawEvent focus;
+  focus.kind = appkit::EventKind::kWindowFocus;
+  deliver(focus);
+  EXPECT_EQ(call("_probe_is_active"), 1);
+  EXPECT_EQ(call("_probe_resigned_active"), 0);
+}
+
+TEST_F(DarwinAppKit, FocusMovingAcrossTwoPumpsKeepsItActive) {
+  ASSERT_EQ(call("_probe_activity_setup"), 1);
+  appkit::RawEvent blur;
+  blur.kind = appkit::EventKind::kWindowBlur;
+  deliver(blur);
+  appkit::RawEvent focus;
+  focus.kind = appkit::EventKind::kWindowFocus;
+  deliver(focus);
+  call("_probe_pump");
+  EXPECT_EQ(call("_probe_is_active"), 1);
+  EXPECT_EQ(call("_probe_resigned_active"), 0);
+  EXPECT_EQ(call("_probe_became_active"), 0) << "it never left";
+}
+
 TEST_F(DarwinAppKit, ViewPointConversionWalksTheSuperviews) { EXPECT_EQ(call("_probe_view_conversion"), 1196); }
 
 TEST_F(DarwinAppKit, MouseDownReachesTheViewInBottomLeftCoordinates) {

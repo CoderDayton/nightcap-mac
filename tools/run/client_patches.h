@@ -5,9 +5,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace nightcap::run {
 
@@ -33,6 +35,17 @@ unsigned char* locate_engine_feature(std::span<unsigned char> text, std::span<un
                                      std::string_view name);
 
 void install_title_bar_patch(std::uintptr_t header_address);
+
+struct LegacyContentTable {
+  unsigned char* insert = nullptr;
+  std::vector<std::string_view> names;
+};
+
+std::optional<LegacyContentTable> locate_legacy_content_table(std::span<unsigned char> text,
+                                                              std::span<unsigned char> strings);
+
+void install_legacy_content_hook(std::uintptr_t header_address,
+                                 const std::function<bool(std::string_view content_path)>& overlaid);
 
 using QuicRttObserver = void (*)(std::uintptr_t connection, std::uint64_t smoothed_ns);
 void set_quic_rtt_observer(QuicRttObserver observer);

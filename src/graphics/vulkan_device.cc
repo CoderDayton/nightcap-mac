@@ -4,6 +4,7 @@
 #include "nightcap/graphics/vulkan_device.h"
 
 #include <SDL3/SDL_error.h>
+#include <dlfcn.h>
 #include <SDL3/SDL_vulkan.h>
 #include <vk_mem_alloc.h>
 
@@ -14,6 +15,14 @@
 
 namespace nightcap::graphics {
 namespace {
+
+void PinNvidiaDriver() {
+  static bool pinned = false;
+  if (pinned) return;
+  if (dlopen("libGLX_nvidia.so.0", RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE) == nullptr) return;
+  pinned = true;
+  std::fputs("  [vulkan] NVIDIA driver kept loaded for the process\n", stderr);
+}
 
 // Vulkan 1.3, spelled out because the header's macros use C casts.
 constexpr std::uint32_t kApiVersion = (1U << 22) | (3U << 12);
@@ -134,6 +143,7 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::Create() {
   if (const VkResult result = vkCreateInstance(&instance_info, nullptr, &out->instance_); result != VK_SUCCESS) {
     return VulkanFail("vkCreateInstance", result);
   }
+  PinNvidiaDriver();
 
   std::uint32_t device_count = 0;
   if (const VkResult result = vkEnumeratePhysicalDevices(out->instance_, &device_count, nullptr);

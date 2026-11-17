@@ -367,12 +367,11 @@ const std::vector<SettingsPage>& SettingsPages() {
                  SettingKind::kChoice,
                  {
                      {"", "Default"},
-                     {"auto", "Automatic"},
                      {"on", "On"},
                      {"off", "Off"},
                  },
                  "",
-                 {}},
+                 {{"auto", ""}}},
             }},
            {"Display",
             {

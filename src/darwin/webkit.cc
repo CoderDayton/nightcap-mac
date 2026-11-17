@@ -1,15 +1,11 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: Apache-2.0
 
-// WebKit for the client's in-app browser. The page is shown by Nightcap's
-// WebKitGTK helper in its own window; the WKWebView in the client's panel is
-// the handle to it, with the page's URL and history. Navigation policy is the
-// helper's (HTTPS on roblox.com), so the client's policy delegate is not asked.
-
 #include "webkit.h"
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <mutex>
 #include <thread>
@@ -54,6 +50,8 @@ class HelperPage final : public webkit::Page {
   bool delete_cookie(const webkit::Cookie& cookie) override { return process_->DeleteCookie(convert(cookie)); }
   bool go_back() override { return process_->GoBack(); }
   bool go_forward() override { return process_->GoForward(); }
+  bool decide(std::uint32_t id, bool allow) override { return process_->DecideNavigation(id, allow); }
+  bool set_navigation_policy(bool host_decides) override { return process_->SetNavigationPolicy(host_decides); }
   std::vector<webkit::Event> drain() override {
     std::vector<runtime::WebViewHelperEvent> raw;
     process_->DrainEvents(&raw);
@@ -75,6 +73,18 @@ class HelperPage final : public webkit::Page {
           navigation.can_go_back = state.can_go_back;
           navigation.can_go_forward = state.can_go_forward;
           events.push_back({webkit::Event::kNavigation, std::move(state.url), navigation});
+          break;
+        }
+        case runtime::WebViewHelperEventType::kNavigationRequest: {
+          runtime::WebViewNavigationRequest request;
+          if (!runtime::DecodeWebViewNavigationRequest(event.payload, &request)) {
+            std::fputs("[nightcap] web view: a malformed navigation request was dropped; the browser decides it\n", stderr);
+            break;
+          }
+          webkit::Event out{webkit::Event::kNavigationRequest, std::move(request.url)};
+          out.request = {static_cast<webkit::NavigationRequest::Type>(request.type), request.id, request.new_window,
+                         request.button, request.modifiers};
+          events.push_back(std::move(out));
           break;
         }
         case runtime::WebViewHelperEventType::kExecuteRoblox: break;
@@ -125,6 +135,7 @@ struct WebView {
   Id navigation_delegate = nullptr, ui_delegate = nullptr;  // weak
   Id url = nullptr;
   std::unique_ptr<webkit::Page> page;
+  std::uint64_t page_generation = 0;
   bool ready = false, finish_owed = false;
   bool can_go_back = false, can_go_forward = false;
 };
@@ -136,7 +147,9 @@ std::unordered_map<Id, WebView*> g_views;
 std::string g_auth_cookie;
 std::vector<Id> g_cookies;  // every cookie but the sign-in one
 std::atomic<bool> g_pump_queued{false}, g_pump_thread{false};
-Class g_configuration, g_preferences, g_controller, g_store, g_cookie_store, g_message, g_web_view, g_legacy_preferences;
+std::uint64_t g_page_generations = 0;
+Class g_configuration, g_preferences, g_controller, g_store, g_cookie_store, g_message, g_web_view, g_legacy_preferences,
+    g_navigation_action, g_frame_info;
 
 WebView* view_of(Id self) {
   const auto found = g_views.find(self);
@@ -405,8 +418,188 @@ void navigated(Id self, WebView* view, const webkit::Event& event) {
   if (delegate != nullptr) objc::release(delegate);
 }
 
+struct NavigationAction {
+  Id request = nullptr, target_frame = nullptr, source_frame = nullptr;
+  std::int64_t type = -1, button = 0;
+  std::uint64_t modifier_flags = 0;
+};
+Id action_request(Id self, Sel) { return state<NavigationAction>(self)->request; }
+std::int64_t action_type(Id self, Sel) { return state<NavigationAction>(self)->type; }
+Id action_target_frame(Id self, Sel) { return state<NavigationAction>(self)->target_frame; }
+Id action_source_frame(Id self, Sel) { return state<NavigationAction>(self)->source_frame; }
+std::uint64_t action_modifier_flags(Id self, Sel) { return state<NavigationAction>(self)->modifier_flags; }
+std::int64_t action_button(Id self, Sel) { return state<NavigationAction>(self)->button; }
+void action_dealloc(Id self, Sel) {
+  if (NavigationAction* action = state<NavigationAction>(self)) {
+    for (Id held : {action->request, action->target_frame, action->source_frame}) {
+      if (held != nullptr) objc::release(held);
+    }
+    delete action;
+  }
+  state_slot(self) = nullptr;
+  objc::instance_dispose(self);
+}
+
+signed char frame_is_main(Id, Sel) { return 1; }
+Id frame_request(Id self, Sel) { return state<objc::Object>(self); }
+
+Id make_frame(Id request) {
+  Id frame = make_instance(g_frame_info);
+  state_slot(frame) = objc::retain(request);
+  return frame;
+}
+
+std::int64_t navigation_type_of(webkit::NavigationRequest::Type type) {
+  switch (type) {
+    case webkit::NavigationRequest::kLinkClicked: return 0;
+    case webkit::NavigationRequest::kFormSubmitted: return 1;
+    case webkit::NavigationRequest::kBackForward: return 2;
+    case webkit::NavigationRequest::kReload: return 3;
+    case webkit::NavigationRequest::kFormResubmitted: return 4;
+    case webkit::NavigationRequest::kOther: break;
+  }
+  return -1;
+}
+
+std::uint64_t mac_modifier_flags(unsigned char modifiers) {
+  std::uint64_t flags = 0;
+  if ((modifiers & webkit::NavigationRequest::kShift) != 0) flags |= 1 << 17;
+  if ((modifiers & webkit::NavigationRequest::kControl) != 0) flags |= 1 << 18;
+  if ((modifiers & webkit::NavigationRequest::kAlt) != 0) flags |= 1 << 19;
+  if ((modifiers & webkit::NavigationRequest::kSuper) != 0) flags |= 1 << 20;
+  return flags;
+}
+
+std::int64_t mac_button_number(unsigned char gdk_button) {
+  switch (gdk_button) {
+    case 0:
+    case 1: return 0;
+    case 2: return 2;
+    case 3: return 1;
+    default: return gdk_button - 1;
+  }
+}
+
+Id make_action(const webkit::Event& event, Id source_url) {
+  Id url = msg(as_id(objc::class_named("NSURL")), "URLWithString:", string_utf8(event.payload));
+  Id request = url != nullptr ? msg(as_id(objc::class_named("NSURLRequest")), "requestWithURL:", url) : nullptr;
+  if (request == nullptr) return nullptr;
+  auto* action = new NavigationAction;
+  action->request = objc::retain(request);
+  action->type = navigation_type_of(event.request.type);
+  action->button = mac_button_number(event.request.button);
+  action->modifier_flags = mac_modifier_flags(event.request.modifiers);
+  Id source = source_url != nullptr ? msg(as_id(objc::class_named("NSURLRequest")), "requestWithURL:", source_url) : nullptr;
+  action->source_frame = make_frame(source != nullptr ? source : request);
+  if (!event.request.new_window) action->target_frame = make_frame(request);
+  Id object = make_instance(g_navigation_action);
+  state_slot(object) = action;
+  return object;
+}
+
+struct PolicyTarget {
+  Id web;
+  std::uint64_t generation;
+  std::uint32_t id;
+};
+
+struct PolicyAnswer {
+  PolicyTarget target;
+  std::atomic<bool> answered{false};
+};
+
+struct PolicyDecision {
+  PolicyTarget target;
+  bool allow;
+};
+
+void send_decision(const PolicyTarget& target, bool allow) {
+  queue_async_f(main_queue_object(), new PolicyDecision{target, allow}, [](void* raw) {
+    const std::unique_ptr<PolicyDecision> decision(static_cast<PolicyDecision*>(raw));
+    const PolicyTarget& to = decision->target;
+    WebView* view = view_of(to.web);
+    if (view == nullptr || view->page == nullptr || view->page_generation != to.generation) {
+      std::fprintf(stderr, "[nightcap] web view: navigation %u was answered after its page closed\n", to.id);
+      return;
+    }
+    if (!view->page->decide(to.id, decision->allow)) {
+      std::fprintf(stderr, "[nightcap] web view: navigation %u could not be answered; the browser decides it\n", to.id);
+    }
+  });
+}
+
+void policy_answered(void* block, std::int64_t policy) {
+  auto* answer = static_cast<PolicyAnswer*>(host_block_context(block));
+  if (answer == nullptr) return;
+  const std::uint32_t id = answer->target.id;
+  if (answer->answered.exchange(true)) {
+    std::fprintf(stderr, "[nightcap] web view: navigation %u was answered twice; the second answer is ignored\n", id);
+    return;
+  }
+  bool allow = true;
+  switch (policy) {
+    case 0: allow = false; break;
+    case 1:
+    case 3: break;
+    case 2:
+      allow = false;
+      std::fprintf(stderr, "[nightcap] web view: navigation %u asked to download, which the browser does not offer\n", id);
+      break;
+    default:
+      std::fprintf(stderr, "[nightcap] web view: navigation %u has unknown policy %lld; allowed\n", id,
+                   static_cast<long long>(policy));
+      break;
+  }
+  send_decision(answer->target, allow);
+}
+
+void policy_dropped(void* context) {
+  const std::unique_ptr<PolicyAnswer> answer(static_cast<PolicyAnswer*>(context));
+  if (answer->answered.load()) return;
+  std::fprintf(stderr, "[nightcap] web view: the client released navigation %u unanswered; allowed\n", answer->target.id);
+  send_decision(answer->target, true);
+}
+
+constexpr const char* kDecide = "webView:decidePolicyForNavigationAction:decisionHandler:";
+
+void tell_navigation_policy(WebView* view) {
+  if (view->page == nullptr) return;
+  Id delegate = objc::weak_load_retained(&view->navigation_delegate);
+  const bool decides = responds(delegate, kDecide);
+  if (delegate != nullptr) objc::release(delegate);
+  if (!view->page->set_navigation_policy(decides)) {
+    std::fputs("[nightcap] web view: the browser was not told whether the client decides navigations\n", stderr);
+  }
+}
+
+void ask_policy(Id self, WebView* view, const webkit::Event& event) {
+  const std::uint32_t id = event.request.id;
+  Id delegate = objc::weak_load_retained(&view->navigation_delegate);
+  Id action = responds(delegate, kDecide) ? make_action(event, view->url) : nullptr;
+  void* handler = nullptr;
+  if (action != nullptr) {
+    auto* answer = new PolicyAnswer{{self, view->page_generation, id}};
+    handler = make_host_block(reinterpret_cast<void*>(&policy_answered), answer, policy_dropped);
+    if (handler == nullptr) delete answer;
+  }
+  if (handler != nullptr) {
+    msg<void>(delegate, kDecide, self, action, static_cast<const void*>(handler));
+    block_release(handler);
+  } else {
+    if (delegate != nullptr && action == nullptr && responds(delegate, kDecide)) {
+      std::fprintf(stderr, "[nightcap] web view: navigation %u has an unreadable URL; the browser decides it\n", id);
+    }
+    if (!view->page->decide(id, true)) {
+      std::fprintf(stderr, "[nightcap] web view: navigation %u could not be answered; the browser decides it\n", id);
+    }
+  }
+  if (action != nullptr) objc::release(action);
+  if (delegate != nullptr) objc::release(delegate);
+}
+
 void deliver(Id self, WebView* view, const webkit::Event& event) {
   switch (event.kind) {
+    case webkit::Event::kNavigationRequest: ask_policy(self, view, event); break;
     case webkit::Event::kReady: view->ready = true; break;
     case webkit::Event::kNavigation: navigated(self, view, event); break;
     case webkit::Event::kAuthCookie: {
@@ -487,7 +680,11 @@ Id web_configuration(Id self, Sel) {
   if (view->configuration == nullptr) view->configuration = msg(cmsg(g_configuration, "alloc"), "init");
   return view->configuration;
 }
-void web_set_navigation_delegate(Id self, Sel, Id delegate) { objc::weak_store(&view_made(self)->navigation_delegate, delegate); }
+void web_set_navigation_delegate(Id self, Sel, Id delegate) {
+  WebView* view = view_made(self);
+  objc::weak_store(&view->navigation_delegate, delegate);
+  tell_navigation_policy(view);
+}
 void web_set_ui_delegate(Id self, Sel, Id delegate) { objc::weak_store(&view_made(self)->ui_delegate, delegate); }
 Id web_navigation_delegate(Id self, Sel) { return keep(objc::weak_load_retained(&view_made(self)->navigation_delegate)); }
 Id web_ui_delegate(Id self, Sel) { return keep(objc::weak_load_retained(&view_made(self)->ui_delegate)); }
@@ -557,9 +754,11 @@ Id web_load(Id self, Sel, Id request) {
     for (Id cookie : g_cookies) cookies.push_back(objc::retain(cookie));
   }
   view->page = opener ? opener(text, &error) : nullptr;
+  view->page_generation = ++g_page_generations;
   view->ready = view->finish_owed = false;
   if (view->page != nullptr) {
     // The helper holds its first load until it has these cookies and is told which sign-in to use.
+    tell_navigation_policy(view);
     for (Id cookie : cookies) send_cookie(*view->page, cookie, true);
     view->page->set_auth_cookie(auth);
     start_pump_thread();
@@ -705,6 +904,22 @@ void define_webkit() {
                    .method("valueForKey:", web_value_for_key)
                    .method("viewDidMoveToWindow", web_moved_to_window)
                    .finish();
+  g_frame_info = Builder("WKFrameInfo", &objc::g_nsobject_class)
+                     .ivar("_impl")
+                     .method("isMainFrame", frame_is_main)
+                     .method("request", frame_request)
+                     .method("dealloc", release_state)
+                     .finish();
+  g_navigation_action = Builder("WKNavigationAction", &objc::g_nsobject_class)
+                            .ivar("_impl")
+                            .method("request", action_request)
+                            .method("navigationType", action_type)
+                            .method("targetFrame", action_target_frame)
+                            .method("sourceFrame", action_source_frame)
+                            .method("modifierFlags", action_modifier_flags)
+                            .method("buttonNumber", action_button)
+                            .method("dealloc", action_dealloc)
+                            .finish();
   g_legacy_preferences = Builder("WebPreferences", &objc::g_nsobject_class)
                              .ivar("_impl")
                              .cmethod("standardPreferences", legacy_shared)
@@ -733,7 +948,7 @@ loader::HostLibrary make_webkit() {
   ensure_foundation_defined();
   loader::HostLibrary library{std::string(kWebKitInstallName)};
   for (const char* name : {"WKWebView", "WKWebViewConfiguration", "WKPreferences", "WKUserContentController", "WKScriptMessage",
-                           "WKWebsiteDataStore", "WKHTTPCookieStore", "WebPreferences"}) {
+                           "WKWebsiteDataStore", "WKHTTPCookieStore", "WebPreferences", "WKNavigationAction", "WKFrameInfo"}) {
     objc::Class cls = objc::class_named(name);
     define(library, std::string("_OBJC_CLASS_$_") + name, cls);
     define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);

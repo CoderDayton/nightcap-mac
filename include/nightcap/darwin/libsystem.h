@@ -44,6 +44,7 @@ void set_linker(const loader::Linker* linker);
 void overlay_directory(const std::filesystem::path& guest_dir, const std::filesystem::path& host_dir);
 // Reads of `guest_file` come from `host_file`, whether the first exists or not.
 void overlay_file(const std::filesystem::path& guest_file, const std::filesystem::path& host_file);
+bool overlay_replaces(const std::filesystem::path& guest_file);
 
 using DatagramObserver = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
 void set_datagram_observer(DatagramObserver observer);

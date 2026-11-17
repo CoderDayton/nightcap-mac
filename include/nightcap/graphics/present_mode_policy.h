@@ -24,7 +24,6 @@ enum class PresentModePolicy {
 };
 
 PresentModePolicy ResolvePresentModePolicy(std::string_view vsync_value,
-                                           std::string_view frame_rate_value,
                                            std::string_view present_mode = "auto");
 
 std::optional<VkPresentModeKHR> ExplicitPresentMode(PresentModePolicy policy);

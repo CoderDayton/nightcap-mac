@@ -129,6 +129,7 @@ Id window_for_backend(int backend_id);
 int layer_backend_window(Id layer);
 Id main_window();
 Id key_window();
+void note_focus_changed();
 void window_deliver(Id window, const appkit::RawEvent& event);
 Id view_hit_test(Id view, Point in_view);
 Point window_to_screen(Id window, Point p);

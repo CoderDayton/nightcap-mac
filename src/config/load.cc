@@ -324,11 +324,14 @@ LoadResult Resolve(const runtime::Environment& environment, const FileValues& fi
       bool empty_means_something = false;
       if constexpr (std::is_same_v<decltype(rule), keys::Text>) empty_means_something = rule.may_be_empty;
       if (!value->empty() || empty_means_something) {
-        if (const Refusal refusal = Parse(*value, field, rule, Origin::kEnvironment)) {
-          result.error = Joined(variable, *refusal);
+        auto parsed = field;
+        if (const Refusal refusal = Parse(*value, parsed, rule, Origin::kEnvironment)) {
+          result.ignored.push_back({std::string(variable), Joined(variable, *refusal), false, {}});
+        } else {
+          field = std::move(parsed);
+          present.insert(std::string(path));
+          return;
         }
-        present.insert(std::string(path));
-        return;
       }
     }
     if (file.shapeless.contains(path)) {

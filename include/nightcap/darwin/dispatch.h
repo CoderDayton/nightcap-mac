@@ -15,6 +15,8 @@ void* block_copy(const void* block);
 void block_release(const void* block);
 // True when the object's isa is one of the three block classes.
 bool is_block_object(const void* object);
+void* make_host_block(void* invoke, void* context, void (*free_context)(void* context));
+void* host_block_context(const void* block);
 
 // For BLOCK_FIELD_IS_OBJECT captures. The default retains dispatch objects
 // and ignores the rest; libobjc's replacements must handle dispatch objects.

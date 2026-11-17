@@ -346,6 +346,34 @@ TEST(WebViewHelperPolicyTest, ShowsLoadErrorsForContentWithoutTelemetryNoise) {
   EXPECT_FALSE(IsEssentialWebResource(nullptr));
 }
 
+TEST(WebViewHelperPolicyTest, AsksTheHostOnlyAboutNavigationsThePersonStarted) {
+  EXPECT_TRUE(ShouldAskHostAboutNavigation(WEBKIT_NAVIGATION_TYPE_LINK_CLICKED, false, false));
+  EXPECT_TRUE(ShouldAskHostAboutNavigation(WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED, false, false));
+  EXPECT_TRUE(ShouldAskHostAboutNavigation(WEBKIT_NAVIGATION_TYPE_OTHER, true, false));
+  EXPECT_FALSE(ShouldAskHostAboutNavigation(WEBKIT_NAVIGATION_TYPE_OTHER, false, false))
+      << "the host's own loads and frames loading themselves";
+  EXPECT_FALSE(ShouldAskHostAboutNavigation(WEBKIT_NAVIGATION_TYPE_LINK_CLICKED, true, true))
+      << "a redirect of a navigation already answered";
+  EXPECT_FALSE(ShouldAskHostAboutNavigation(WEBKIT_NAVIGATION_TYPE_BACK_FORWARD, true, false));
+  EXPECT_FALSE(ShouldAskHostAboutNavigation(WEBKIT_NAVIGATION_TYPE_RELOAD, true, false));
+  EXPECT_FALSE(ShouldAskHostAboutNavigation(WEBKIT_NAVIGATION_TYPE_FORM_RESUBMITTED, true, false));
+
+  EXPECT_TRUE(HostDecidesNavigationTo(EvaluateNavigationUri("https://www.roblox.com/games/1")));
+  EXPECT_TRUE(HostDecidesNavigationTo(EvaluateNavigationUri("https://roblox.com/upgrades/robux")));
+  EXPECT_FALSE(HostDecidesNavigationTo(EvaluateNavigationUri("https://arkoselabs.roblox.com/fc/gc/")))
+      << "the captcha decides its own frames";
+  EXPECT_FALSE(HostDecidesNavigationTo(EvaluateNavigationUri("https://www.roblox.com.example.org/")));
+  EXPECT_FALSE(HostDecidesNavigationTo(EvaluateNavigationUri("http://www.roblox.com/")));
+
+  using Type = runtime::WebViewNavigationRequest::Type;
+  EXPECT_EQ(NavigationRequestType(WEBKIT_NAVIGATION_TYPE_LINK_CLICKED), Type::kLinkClicked);
+  EXPECT_EQ(NavigationRequestType(WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED), Type::kFormSubmitted);
+  EXPECT_EQ(NavigationRequestType(WEBKIT_NAVIGATION_TYPE_BACK_FORWARD), Type::kBackForward);
+  EXPECT_EQ(NavigationRequestType(WEBKIT_NAVIGATION_TYPE_RELOAD), Type::kReload);
+  EXPECT_EQ(NavigationRequestType(WEBKIT_NAVIGATION_TYPE_FORM_RESUBMITTED), Type::kFormResubmitted);
+  EXPECT_EQ(NavigationRequestType(WEBKIT_NAVIGATION_TYPE_OTHER), Type::kOther);
+}
+
 }  // namespace
 }  // namespace webview
 }  // namespace nightcap

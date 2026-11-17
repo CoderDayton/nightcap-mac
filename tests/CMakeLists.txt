@@ -390,6 +390,7 @@ add_executable(runtime_base_test
   runtime/fleasion_trust_test.cc
   runtime/frame_rate_policy_test.cc
   runtime/game_mode_test.cc
+  runtime/launch_policy_test.cc
   runtime/memory_limit_test.cc
   runtime/owned_pthread_test.cc
   runtime/paths_test.cc

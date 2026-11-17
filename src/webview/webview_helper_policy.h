@@ -5,11 +5,14 @@
 #define NIGHTCAP_WEBVIEW_WEBVIEW_HELPER_POLICY_H_
 
 #include <jsc/jsc.h>
+#include <webkit/webkit.h>
 
 #include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
+
+#include "nightcap/runtime/webview_helper_launcher.h"
 
 namespace nightcap {
 namespace webview {
@@ -59,6 +62,9 @@ bool IsEssentialWebResource(const char* uri);
 bool HttpErrorHidesPage(const char* uri);
 std::string BoundedLogToken(const char* value, std::string_view fallback);
 UriPolicyResult EvaluateNavigationUri(const char* uri);
+bool ShouldAskHostAboutNavigation(WebKitNavigationType type, bool user_gesture, bool redirect);
+bool HostDecidesNavigationTo(const UriPolicyResult& policy);
+runtime::WebViewNavigationRequest::Type NavigationRequestType(WebKitNavigationType type);
 const char* CaptchaEventName(CaptchaEventType type);
 bool ExtractRobloxWkHybridCommand(JSCValue* value, std::string* command);
 bool ParseCaptchaEvent(std::string_view command, CaptchaEvent* event);

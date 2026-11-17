@@ -8,22 +8,12 @@
 namespace nightcap::graphics {
 namespace {
 
-TEST(PresentModePolicyTest, DerivesDisplayAndUnlimitedDefaults) {
-  // The unmanaged default keeps Roblox's frame cap but still selects the
-  // lowest-latency synchronized present mode instead of the engine's FIFO.
-  EXPECT_EQ(ResolvePresentModePolicy("auto", "-1"),
-            PresentModePolicy::kVsync);
-  EXPECT_EQ(ResolvePresentModePolicy("auto", ""), PresentModePolicy::kVsync);
-  EXPECT_EQ(ResolvePresentModePolicy("auto", "display"),
-            PresentModePolicy::kVsync);
-  EXPECT_EQ(ResolvePresentModePolicy("auto", "60"),
-            PresentModePolicy::kVsync);
-  EXPECT_EQ(ResolvePresentModePolicy("auto", "unlimited"),
-            PresentModePolicy::kUnthrottled);
-  EXPECT_EQ(ResolvePresentModePolicy("on", "unlimited"),
-            PresentModePolicy::kVsync);
-  EXPECT_EQ(ResolvePresentModePolicy("off", "display"),
-            PresentModePolicy::kUnthrottled);
+TEST(PresentModePolicyTest, VsyncIsOffUnlessTurnedOn) {
+  EXPECT_EQ(ResolvePresentModePolicy("on"), PresentModePolicy::kVsync);
+  EXPECT_EQ(ResolvePresentModePolicy("1"), PresentModePolicy::kVsync);
+  for (const char* value : {"off", "0", "", "auto", "bogus"}) {
+    EXPECT_EQ(ResolvePresentModePolicy(value), PresentModePolicy::kUnthrottled) << value;
+  }
 }
 
 TEST(PresentModePolicyTest, FiltersWithoutFabricatingHostModes) {
@@ -44,9 +34,9 @@ TEST(PresentModePolicyTest, ExplicitModesOverrideVsyncAndUseSupportedFallbacks) 
       VK_PRESENT_MODE_MAILBOX_KHR};
   for (const char* mode : {"fifo", "mailbox", "immediate"}) {
     SCOPED_TRACE(mode);
-    const auto policy = ResolvePresentModePolicy("on", "unlimited", mode);
+    const auto policy = ResolvePresentModePolicy("on", mode);
     ASSERT_TRUE(ExplicitPresentMode(policy).has_value());
-    EXPECT_EQ(policy, ResolvePresentModePolicy("off", "display", mode));
+    EXPECT_EQ(policy, ResolvePresentModePolicy("off", mode));
     EXPECT_EQ(FilterPresentModes(policy, host),
               (std::vector<VkPresentModeKHR>{*ExplicitPresentMode(policy)}));
     EXPECT_EQ(FilterPresentModes(policy, {VK_PRESENT_MODE_FIFO_KHR}),

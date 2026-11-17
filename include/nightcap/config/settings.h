@@ -15,7 +15,7 @@
 namespace nightcap::config {
 
 enum class Theme { kRoblox, kSystem, kLight, kDark };
-enum class Vsync { kAuto, kOn, kOff };
+enum class Vsync { kOn, kOff };
 enum class PresentMode { kAuto, kFifo, kMailbox, kImmediate };
 enum class GameMode { kAuto, kOn, kOff };
 enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, kBottomRight };
@@ -46,7 +46,7 @@ struct AppearanceSettings {
 
 struct GraphicsSettings {
   FrameRateLimit frame_rate_limit;
-  Vsync vsync = Vsync::kAuto;
+  Vsync vsync = Vsync::kOff;
   PresentMode present_mode = PresentMode::kAuto;
 };
 

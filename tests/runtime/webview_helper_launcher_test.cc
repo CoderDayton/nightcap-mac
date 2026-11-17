@@ -651,6 +651,90 @@ TEST(WebViewHelperLauncherTest, CarriesNavigationStateEvents) {
   EXPECT_FALSE(EncodeWebViewNavigationState(state, &payload));
 }
 
+TEST(WebViewHelperLauncherTest, CarriesNavigationRequestsAndTheirAnswers) {
+  WebViewNavigationRequest request;
+  request.id = 42;
+  request.type = WebViewNavigationRequest::Type::kFormSubmitted;
+  request.new_window = true;
+  request.button = 2;
+  request.modifiers = WebViewNavigationRequest::kControl | WebViewNavigationRequest::kShift;
+  request.url = "https://www.roblox.com/games/1?x=1:2";
+  std::string payload;
+  ASSERT_TRUE(EncodeWebViewNavigationRequest(request, &payload));
+  std::string packet;
+  ASSERT_TRUE(EncodeWebViewHelperEventPacket(
+      WebViewHelperEventType::kNavigationRequest, payload, &packet));
+  WebViewHelperEvent event;
+  std::string error;
+  ASSERT_TRUE(DecodeWebViewHelperEventPacket(packet, &event, &error)) << error;
+  EXPECT_EQ(event.type, WebViewHelperEventType::kNavigationRequest);
+  WebViewNavigationRequest decoded;
+  ASSERT_TRUE(DecodeWebViewNavigationRequest(event.payload, &decoded));
+  EXPECT_EQ(decoded.id, 42u);
+  EXPECT_EQ(decoded.type, WebViewNavigationRequest::Type::kFormSubmitted);
+  EXPECT_TRUE(decoded.new_window);
+  EXPECT_EQ(decoded.button, 2);
+  EXPECT_EQ(decoded.modifiers, WebViewNavigationRequest::kControl | WebViewNavigationRequest::kShift);
+  EXPECT_EQ(decoded.url, request.url);
+
+  for (const char* bad : {"", "f1:0:0:42:", "q0:0:0:42:https://a", "f2:0:0:42:https://a",
+                          "f0:0:0:0:https://a", "f0:0:0:042:https://a",
+                          "f0:0:0:4294967296:https://a", "f0:0:0:x:https://a",
+                          "f0:0:0:42https://a", "f0:0:0:42:https://a\nb",
+                          "f0:x:0:42:https://a", "f0:0:g:42:https://a", "f0:42:https://a"}) {
+    EXPECT_FALSE(DecodeWebViewNavigationRequest(bad, &decoded)) << bad;
+  }
+  request.button = 10;
+  EXPECT_FALSE(EncodeWebViewNavigationRequest(request, &payload));
+  request.button = 0;
+  request.modifiers = 16;
+  EXPECT_FALSE(EncodeWebViewNavigationRequest(request, &payload));
+  request.modifiers = 0;
+  ASSERT_TRUE(EncodeWebViewHelperEventPacket(
+      WebViewHelperEventType::kNavigationRequest, "q0:0:0:1:https://a", &packet));
+  EXPECT_FALSE(DecodeWebViewHelperEventPacket(packet, &event, &error));
+  request.id = 0;
+  EXPECT_FALSE(EncodeWebViewNavigationRequest(request, &payload));
+  request.id = 1;
+  request.url.clear();
+  EXPECT_FALSE(EncodeWebViewNavigationRequest(request, &payload));
+
+  std::uint32_t id = 0;
+  bool allow = false;
+  ASSERT_TRUE(EncodeWebViewNavigationDecision(42, true, &payload));
+  ASSERT_TRUE(DecodeWebViewNavigationDecision(payload, &id, &allow));
+  EXPECT_EQ(id, 42u);
+  EXPECT_TRUE(allow);
+  ASSERT_TRUE(EncodeWebViewNavigationDecision(4294967295u, false, &payload));
+  ASSERT_TRUE(DecodeWebViewNavigationDecision(payload, &id, &allow));
+  EXPECT_EQ(id, 4294967295u);
+  EXPECT_FALSE(allow);
+  EXPECT_FALSE(EncodeWebViewNavigationDecision(0, true, &payload));
+  for (const char* bad : {"", "42", "42:", "42:2", "0:1", "042:1", ":1",
+                          "42:1:", "4294967296:1"}) {
+    EXPECT_FALSE(DecodeWebViewNavigationDecision(bad, &id, &allow)) << bad;
+  }
+
+  std::string control(12, '\0');
+  control.replace(0, 4, "MWVC");
+  control[4] = 1;
+  control[5] = static_cast<char>(WebViewHelperControlOperation::kDecideNavigation);
+  const auto with_payload = [&control](std::string_view body) {
+    std::string out = control;
+    out[11] = static_cast<char>(body.size());
+    return out.append(body);
+  };
+  WebViewHelperControlCommand command;
+  EXPECT_TRUE(DecodeWebViewHelperControlPacket(with_payload("7:0"), &command, &error)) << error;
+  EXPECT_EQ(command.operation, WebViewHelperControlOperation::kDecideNavigation);
+  EXPECT_EQ(command.payload, "7:0");
+  EXPECT_FALSE(DecodeWebViewHelperControlPacket(with_payload("7:5"), &command, &error));
+  control[5] = static_cast<char>(WebViewHelperControlOperation::kSetNavigationPolicy);
+  EXPECT_TRUE(DecodeWebViewHelperControlPacket(with_payload(std::string_view("\1", 1)), &command, &error)) << error;
+  EXPECT_TRUE(command.visible);
+  EXPECT_FALSE(DecodeWebViewHelperControlPacket(with_payload("yes"), &command, &error));
+}
+
 TEST(WebViewHelperLauncherTest, RejectsInvalidUrlBeforeSpawn) {
   const WebViewHelperLaunchResult result = LaunchWebViewHelper(
       "/definitely/missing/helper", "https://example.org/login");

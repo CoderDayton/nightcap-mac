@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -29,7 +30,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "nightcap/runtime/network_proxy.h"
 #include "nightcap/runtime/webview_helper_launcher.h"
@@ -42,6 +45,8 @@ constexpr std::size_t kMaximumRequestBytes =
 constexpr std::size_t kMaximumQueuedHybridEvents = 64;
 constexpr std::size_t kMaximumQueuedHybridBytes = 1024 * 1024;
 constexpr std::size_t kMaximumPendingCookies = 64;
+constexpr std::size_t kMaximumHeldNavigations = 16;
+constexpr guint kNavigationAnswerSeconds = 5;
 
 using nightcap::webview::BoundedLogToken;
 using nightcap::webview::BuildCallbackScript;
@@ -63,7 +68,17 @@ enum class PendingRobloxCookieOperation {
   kClear,
 };
 
+struct HeldNavigation {
+  WebKitPolicyDecision* decision = nullptr;
+  guint timeout = 0;
+  std::string host;
+};
+
 struct AppState {
+  std::unordered_map<std::uint32_t, HeldNavigation> held_navigations;
+  std::deque<std::uint32_t> expired_navigations;
+  std::uint32_t last_navigation_id = 0;
+  bool host_decides_navigation = false;
   GtkApplication* application = nullptr;
   WebKitNetworkSession* network_session = nullptr;
   std::optional<nightcap::runtime::NetworkProxyConfig> proxy;
@@ -128,6 +143,7 @@ struct CallbackConfirmation {
 };
 
 void BeginTermination(AppState* state, const char* reason);
+void SettleAllNavigations(AppState* state);
 void ApplyPendingRobloxCookie(AppState* state);
 void ApplyPendingCookies(AppState* state);
 bool QueueHelperEvent(AppState* state,
@@ -597,6 +613,7 @@ void BeginTermination(AppState* state, const char* reason) {
   }
   state->terminating = true;
   std::cerr << "[webview] " << reason << "; closing WebKit surfaces\n";
+  SettleAllNavigations(state);
 
   GList* windows = g_list_copy(gtk_application_get_windows(state->application));
   for (GList* item = windows; item != nullptr; item = item->next) {
@@ -1118,6 +1135,130 @@ void OnDownloadStarted(WebKitNetworkSession*, WebKitDownload* download, gpointer
   g_signal_connect(download, "finished", G_CALLBACK(FinishChallengeDownload), nullptr);
 }
 
+void SettleNavigation(AppState* state, std::uint32_t id, bool allow,
+                      const char* reason) {
+  const auto held = state->held_navigations.find(id);
+  if (held == state->held_navigations.end()) {
+    const auto expired = std::find(state->expired_navigations.begin(),
+                                   state->expired_navigations.end(), id);
+    if (expired != state->expired_navigations.end()) {
+      state->expired_navigations.erase(expired);
+      std::cerr << "[webview] the client's " << (allow ? "allow" : "cancel")
+                << " for navigation id=" << id
+                << " came after the helper had let it go on\n";
+    } else {
+      std::cerr << "[webview] navigation answer for unknown id=" << id
+                << " ignored\n";
+    }
+    return;
+  }
+  HeldNavigation navigation = std::move(held->second);
+  state->held_navigations.erase(held);
+  if (navigation.timeout != 0) {
+    g_source_remove(navigation.timeout);
+  }
+  if (allow) {
+    webkit_policy_decision_use(navigation.decision);
+  } else {
+    webkit_policy_decision_ignore(navigation.decision);
+  }
+  g_object_unref(navigation.decision);
+  if (reason != nullptr || !allow) {
+    std::cerr << "[webview] navigation id=" << id << " host=" << navigation.host
+              << (allow ? " allowed" : " cancelled")
+              << (reason != nullptr ? reason : " by the client") << '\n';
+  }
+}
+
+void SettleAllNavigations(AppState* state) {
+  std::vector<std::uint32_t> ids;
+  ids.reserve(state->held_navigations.size());
+  for (const auto& [id, navigation] : state->held_navigations) {
+    ids.push_back(id);
+  }
+  for (const std::uint32_t id : ids) {
+    SettleNavigation(state, id, false, " as the helper closed");
+  }
+}
+
+struct NavigationTimeout {
+  AppState* state = nullptr;
+  std::uint32_t id = 0;
+};
+
+gboolean OnNavigationAnswerTimeout(gpointer user_data) {
+  const auto* timeout = static_cast<const NavigationTimeout*>(user_data);
+  const auto held = timeout->state->held_navigations.find(timeout->id);
+  if (held != timeout->state->held_navigations.end()) {
+    held->second.timeout = 0;
+    SettleNavigation(timeout->state, timeout->id, true,
+                     " by the helper: the client did not answer in time");
+    if (timeout->state->expired_navigations.size() >= kMaximumHeldNavigations) {
+      timeout->state->expired_navigations.pop_front();
+    }
+    timeout->state->expired_navigations.push_back(timeout->id);
+  }
+  return G_SOURCE_REMOVE;
+}
+
+unsigned char NavigationModifiers(unsigned gdk_modifiers) {
+  using Request = nightcap::runtime::WebViewNavigationRequest;
+  unsigned char flags = 0;
+  if ((gdk_modifiers & GDK_SHIFT_MASK) != 0) flags |= Request::kShift;
+  if ((gdk_modifiers & GDK_CONTROL_MASK) != 0) flags |= Request::kControl;
+  if ((gdk_modifiers & GDK_ALT_MASK) != 0) flags |= Request::kAlt;
+  if ((gdk_modifiers & (GDK_SUPER_MASK | GDK_META_MASK)) != 0) flags |= Request::kSuper;
+  return flags;
+}
+
+bool HoldForHost(AppState* state, WebKitPolicyDecision* decision,
+                 WebKitNavigationAction* action, const char* uri,
+                 bool new_window, const std::string& host, bool roblox_host) {
+  if (!state->host_decides_navigation || !roblox_host || state->terminating ||
+      !nightcap::webview::ShouldAskHostAboutNavigation(
+          webkit_navigation_action_get_navigation_type(action),
+          webkit_navigation_action_is_user_gesture(action) != FALSE,
+          webkit_navigation_action_is_redirect(action) != FALSE)) {
+    return false;
+  }
+  if (state->held_navigations.size() >= kMaximumHeldNavigations) {
+    std::cerr << "[webview] " << kMaximumHeldNavigations
+              << " navigations already wait for the client; host=" << host
+              << " allowed by the helper\n";
+    return false;
+  }
+  nightcap::runtime::WebViewNavigationRequest request;
+  do {
+    request.id = ++state->last_navigation_id;
+  } while (request.id == 0 || state->held_navigations.contains(request.id));
+  request.type = nightcap::webview::NavigationRequestType(
+      webkit_navigation_action_get_navigation_type(action));
+  request.new_window = new_window;
+  const unsigned button = webkit_navigation_action_get_mouse_button(action);
+  request.button = static_cast<unsigned char>(button <= 9 ? button : 0);
+  request.modifiers = NavigationModifiers(webkit_navigation_action_get_modifiers(action));
+  request.url = uri;
+  std::string payload;
+  if (!nightcap::runtime::EncodeWebViewNavigationRequest(request, &payload) ||
+      !QueueHelperEvent(
+          state, nightcap::runtime::WebViewHelperEventType::kNavigationRequest,
+          payload)) {
+    std::cerr << "[webview] could not ask the client about host=" << host
+              << "; allowed by the helper\n";
+    return false;
+  }
+  HeldNavigation held;
+  held.decision = WEBKIT_POLICY_DECISION(g_object_ref(decision));
+  held.host = host;
+  held.timeout = g_timeout_add_seconds_full(
+      G_PRIORITY_DEFAULT, kNavigationAnswerSeconds, OnNavigationAnswerTimeout,
+      new NavigationTimeout{state, request.id}, [](gpointer data) {
+        delete static_cast<NavigationTimeout*>(data);
+      });
+  state->held_navigations.emplace(request.id, std::move(held));
+  return true;
+}
+
 gboolean OnDecidePolicy(WebKitWebView* web_view, WebKitPolicyDecision* decision,
                         WebKitPolicyDecisionType type, gpointer user_data) {
   if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
@@ -1141,6 +1282,12 @@ gboolean OnDecidePolicy(WebKitWebView* web_view, WebKitPolicyDecision* decision,
     std::cerr << "[webview] navigation blocked scheme=" << policy.scheme
               << " host=" << policy.host << '\n';
     webkit_policy_decision_ignore(decision);
+    return TRUE;
+  }
+  if (HoldForHost(static_cast<SurfaceState*>(user_data)->app, decision, action,
+                  uri, type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION,
+                  policy.host,
+                  nightcap::webview::HostDecidesNavigationTo(policy))) {
     return TRUE;
   }
   webkit_policy_decision_use(decision);
@@ -1309,6 +1456,21 @@ bool ApplyControlCommand(
           command->operation == WebViewHelperControlOperation::kSetCookie,
           std::move(cookie));
       ApplyPendingCookies(state);
+      break;
+    }
+    case WebViewHelperControlOperation::kSetNavigationPolicy:
+      state->host_decides_navigation = command->visible;
+      std::cerr << "[webview] the client "
+                << (command->visible ? "decides" : "does not decide")
+                << " Roblox navigations\n";
+      break;
+    case WebViewHelperControlOperation::kDecideNavigation: {
+      std::uint32_t id = 0;
+      bool allow = false;
+      if (nightcap::runtime::DecodeWebViewNavigationDecision(command->payload,
+                                                             &id, &allow)) {
+        SettleNavigation(state, id, allow, nullptr);
+      }
       break;
     }
     case WebViewHelperControlOperation::kClose:
@@ -1722,6 +1884,7 @@ int main(int argc, char *argv[]) {
   } else {
     status = g_application_run(G_APPLICATION(application), argc, argv);
   }
+  SettleAllNavigations(&state);
   if (state.control_source != 0) {
     g_source_remove(state.control_source);
     state.control_source = 0;

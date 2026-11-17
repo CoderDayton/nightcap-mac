@@ -108,7 +108,7 @@ TEST(ConfigBootstrapTest, CreatesAPrivateFirstRunFileThatLoadsCleanly) {
   EXPECT_EQ(settings.appearance.theme, Theme::kRoblox);
   EXPECT_FALSE(settings.auth.use_libsecret);
   EXPECT_EQ(settings.graphics.frame_rate_limit.mode, FrameRateLimit::Mode::kUnmanaged);
-  EXPECT_EQ(settings.graphics.vsync, Vsync::kAuto);
+  EXPECT_EQ(settings.graphics.vsync, Vsync::kOff);
   EXPECT_EQ(settings.performance.memory_limit_mb, 0);
   EXPECT_EQ(settings.performance.gamemode, GameMode::kAuto);
   EXPECT_EQ(settings.audio.output_device, "default");
@@ -232,6 +232,15 @@ TEST(ConfigLoadTest, RefusesASymlinkAndAnOversizedFile) {
   const LoadResult loaded = Load(MapEnvironment(), large);
   EXPECT_FALSE(loaded);
   EXPECT_NE(loaded.error.find("1 MiB"), std::string::npos);
+}
+
+TEST(ConfigLoadTest, AnUnknownValueInTheFileFallsBackToTheDefault) {
+  const LoadResult loaded = Text("graphics:\n  vsync: auto\n");
+  ASSERT_TRUE(loaded) << loaded.error;
+  EXPECT_EQ(loaded.settings.graphics.vsync, Vsync::kOff);
+  ASSERT_EQ(loaded.ignored.size(), 1u);
+  EXPECT_NE(loaded.ignored[0].reason.find("graphics.vsync must be on or off"), std::string::npos);
+  EXPECT_EQ(Text("graphics:\n  vsync: on\n").settings.graphics.vsync, Vsync::kOn);
 }
 
 // The file a Nightcap 0.x install already has: Android-only keys are listed
@@ -487,12 +496,22 @@ network:
   EXPECT_EQ(proxy->port, 1080);
 }
 
-TEST(ConfigLoadTest, ABadEnvironmentVariableFailsTheLoad) {
-  LoadResult loaded = Text("", MapEnvironment({{"NIGHTCAP_VSYNC", "sideways"}}));
-  EXPECT_FALSE(loaded);
-  EXPECT_NE(loaded.error.find("NIGHTCAP_VSYNC must be auto, on, or off"), std::string::npos) << loaded.error;
+TEST(ConfigLoadTest, ABadEnvironmentVariableIsIgnoredForTheFilesValue) {
+  LoadResult loaded = Text("graphics:\n  vsync: on\n", MapEnvironment({{"NIGHTCAP_VSYNC", "auto"}}));
+  ASSERT_TRUE(loaded) << loaded.error;
+  EXPECT_EQ(loaded.settings.graphics.vsync, Vsync::kOn) << "the file's value stands";
+  ASSERT_EQ(loaded.ignored.size(), 1u);
+  EXPECT_EQ(loaded.ignored[0].key, "NIGHTCAP_VSYNC");
+  EXPECT_NE(loaded.ignored[0].reason.find("NIGHTCAP_VSYNC must be on or off"), std::string::npos);
+  EXPECT_TRUE(loaded.ignored[0].value.empty()) << "the rejected value is not echoed";
+
+  loaded = Text("", MapEnvironment({{"NIGHTCAP_VSYNC", "sideways"}}));
+  ASSERT_TRUE(loaded) << loaded.error;
+  EXPECT_EQ(loaded.settings.graphics.vsync, Vsync::kOff) << "the default";
+
   loaded = Text("", MapEnvironment({{"NIGHTCAP_AUDIO_OUTPUT_DEVICE", "Speaker\nInjected"}}));
-  EXPECT_FALSE(loaded);
+  ASSERT_TRUE(loaded) << loaded.error;
+  EXPECT_EQ(loaded.settings.audio.output_device, "default");
 }
 
 TEST(ConfigLoadTest, DiscordPresenceFieldsMayBeEmptyButNotHoldControlBytes) {

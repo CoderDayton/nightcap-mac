@@ -48,10 +48,9 @@ graphics:
   # to DFIntTaskSchedulerTargetFps; unlimited and higher values set FramerateCap
   # in Roblox's own settings, since Roblox stops the scheduler flag at 240.
   # frame_rate_limit: -1
-  # Optional presentation synchronization override: auto, on, or off. auto
-  # presents through the lowest-latency synchronized mode the driver offers
-  # unless frame_rate_limit is unlimited.
-  # vsync: off
+  # Optional string (default: off): on or off. on presents through the
+  # lowest-latency synchronized mode the driver offers.
+  # vsync: on
 
 assets:
   # Boolean (default: true): use asset_overlay's cursors, fonts and sky.

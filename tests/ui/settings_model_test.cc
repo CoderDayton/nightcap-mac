@@ -803,7 +803,9 @@ TEST_F(SettingsModelTest, ChoiceIndexMapsDefaultsAndOtherSpellings) {
 
   const Setting& vsync = Find("graphics.vsync");
   EXPECT_EQ(ChoiceIndex(vsync, ""), 0u);
-  EXPECT_EQ(ChoiceIndex(vsync, "off"), 3u);
+  EXPECT_EQ(ChoiceIndex(vsync, "on"), 1u);
+  EXPECT_EQ(ChoiceIndex(vsync, "off"), 2u);
+  EXPECT_EQ(ChoiceIndex(vsync, "auto"), 0u) << "an older file's auto runs the default";
 }
 
 TEST_F(SettingsModelTest, ToggleStateUsesTheDefaultWhenUnset) {

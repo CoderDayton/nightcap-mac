@@ -805,8 +805,14 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
       s.frame.origin = Point{event.x, screen_height() - event.y - s.frame.size.height + ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0)};
       tell_delegate(window, "windowDidMove:", nullptr);
       break;
-    case EventKind::kWindowFocus: window_set_key_state(window, true); break;
-    case EventKind::kWindowBlur: window_set_key_state(window, false); break;
+    case EventKind::kWindowFocus:
+      window_set_key_state(window, true);
+      note_focus_changed();
+      break;
+    case EventKind::kWindowBlur:
+      window_set_key_state(window, false);
+      note_focus_changed();
+      break;
     case EventKind::kWindowClose: window_perform_close(window, nullptr, nullptr); break;
     case EventKind::kWindowMinimized:
       s.miniaturized = true;

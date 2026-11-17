@@ -50,6 +50,52 @@ std::int64_t uptime_ns() {
   return static_cast<std::int64_t>(now.tv_sec) * 1'000'000'000 + now.tv_nsec;
 }
 
+struct HostCounter {
+  int calls = 0;
+  long last = 0;
+  int freed = 0;
+};
+
+void count_call(void* block, long value) {
+  auto* counter = static_cast<HostCounter*>(host_block_context(block));
+  counter->calls++;
+  counter->last = value;
+}
+
+TEST(HostBlock, CallsWithItsContextAndFreesItOnTheLastRelease) {
+  HostCounter counter;
+  void* block = make_host_block(reinterpret_cast<void*>(&count_call), &counter,
+                                [](void* context) { static_cast<HostCounter*>(context)->freed++; });
+  ASSERT_NE(block, nullptr);
+  EXPECT_TRUE(is_block_object(block));
+  EXPECT_EQ(refcount(block), 2);
+  void (*invoke)(void*, long) = nullptr;
+  std::memcpy(&invoke, &static_cast<BlockHeader*>(block)->invoke, sizeof invoke);
+  invoke(block, 7);
+  EXPECT_EQ(counter.calls, 1);
+  EXPECT_EQ(counter.last, 7);
+  void* kept = block_copy(block);
+  EXPECT_EQ(kept, block);
+  EXPECT_EQ(refcount(block), 4);
+  block_release(block);
+  EXPECT_EQ(counter.freed, 0);
+  block_release(kept);
+  EXPECT_EQ(counter.freed, 1);
+}
+
+TEST(HostBlock, RefusesAMissingInvokeAndReadsNoContextFromOtherBlocks) {
+  EXPECT_EQ(make_host_block(nullptr, nullptr, nullptr), nullptr);
+  EXPECT_EQ(host_block_context(nullptr), nullptr);
+  void* const isa[1] = {nullptr};
+  struct {
+    const void* isa;
+    std::int32_t flags = 1 << 28, reserved = 0;
+    void* invoke = nullptr;
+    const void* descriptor = nullptr;
+  } global{isa};
+  EXPECT_EQ(host_block_context(&global), nullptr);
+}
+
 bool eventually(const std::function<bool()>& done, std::chrono::milliseconds limit = 5s) {
   const auto end = std::chrono::steady_clock::now() + limit;
   while (!done()) {

@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstring>
 #include <memory>
 
 #include "darwin/appkit/ak.h"
@@ -25,7 +26,8 @@ using objc::Sel;
 
 // What the browser window was told, and what it has to report.
 struct Browser {
-  std::vector<std::string> loads, scripts, cookies, page_cookies, history, order;
+  std::vector<std::string> loads, scripts, cookies, page_cookies, history, order, decisions;
+  std::vector<bool> host_decides;
   std::vector<webkit::Event> events;
   bool running = true, refuse = false;
   int opened = 0;
@@ -51,12 +53,53 @@ class FakePage final : public webkit::Page {
   }
   bool go_back() override { return browser_->history.push_back("back"), true; }
   bool go_forward() override { return browser_->history.push_back("forward"), true; }
+  bool set_navigation_policy(bool host_decides) override { return browser_->host_decides.push_back(host_decides), true; }
+  bool decide(std::uint32_t id, bool allow) override {
+    return browser_->decisions.push_back(std::to_string(id) + (allow ? ":1" : ":0")), true;
+  }
   std::vector<webkit::Event> drain() override { return std::exchange(browser_->events, {}); }
   void close() override { browser_->running = false; }
 
  private:
   std::shared_ptr<Browser> browser_;
 };
+
+struct Policy {
+  long answer = 1;
+  int answers = 1;
+  bool keep = false;
+  std::string url;
+  long type = -2, button = -1;
+  unsigned long modifiers = 0;
+  int main_frame = -1;
+  void* kept = nullptr;
+} g_policy;
+
+void answer_policy(const void* handler, long policy) {
+  struct Header {
+    void* isa;
+    int flags, reserved;
+    void* invoke;
+  } header;
+  std::memcpy(&header, handler, sizeof header);
+  void (*invoke)(const void*, long) = nullptr;
+  std::memcpy(&invoke, &header.invoke, sizeof invoke);
+  invoke(handler, policy);
+}
+
+void on_policy(Id, Sel, Id, Id action, const void* handler) {
+  g_policy.url = fnd::utf8_of(msg(msg(msg(action, "request"), "URL"), "absoluteString"));
+  g_policy.type = msg<long>(action, "navigationType");
+  g_policy.button = msg<long>(action, "buttonNumber");
+  g_policy.modifiers = msg<unsigned long>(action, "modifierFlags");
+  Id target = msg(action, "targetFrame");
+  g_policy.main_frame = target != nullptr ? msg<signed char>(target, "isMainFrame") : -1;
+  if (g_policy.keep) {
+    g_policy.kept = block_copy(handler);
+    return;
+  }
+  for (int i = 0; i < g_policy.answers; ++i) answer_policy(handler, g_policy.answer);
+}
 
 struct Seen {
   int finished = 0, committed = 0, failed = 0, failed_committed = 0, closed = 0, cookies = -1, observed = 0;
@@ -106,9 +149,11 @@ class DarwinWebKit : public ::testing::Test {
                                             .method("observeValueForKeyPath:ofObject:change:context:", on_observe)
                                             .method("closeButtonAction:", on_close)
                                             .method("userContentController:didReceiveScriptMessage:", on_message)
+                                            .method("webView:decidePolicyForNavigationAction:decisionHandler:", on_policy)
                                             .finish();
     (void)delegate;
     g_seen = {};
+    g_policy = {};
     browser_ = std::make_shared<Browser>();
     webkit::set_opener([browser = browser_](const std::string& url, std::string* error) -> std::unique_ptr<webkit::Page> {
       if (browser->refuse) {
@@ -284,6 +329,93 @@ TEST_F(DarwinWebKit, APageOpensWithTheSignInAndReportsBack) {
   objc::release(view);
   objc::release(configuration);
   objc::release(delegate);
+}
+
+TEST_F(DarwinWebKit, TheClientDecidesTheNavigationsThePageAsksAbout) {
+  Id delegate = make("NightcapTestWebDelegate");
+  Id view = msg<Id, ak::Rect>(msg(cls("WKWebView"), "alloc"), "initWithFrame:", ak::Rect{{0, 0}, {800, 600}});
+  msg<void>(view, "setNavigationDelegate:", delegate);
+  msg(view, "loadRequest:", request("https://www.roblox.com/home"));
+  ASSERT_EQ(browser_->opened, 1);
+  EXPECT_EQ(browser_->host_decides, std::vector<bool>{true});
+  using Request = webkit::NavigationRequest;
+  const auto asking = [](std::uint32_t id, const char* url, Request::Type type = Request::kLinkClicked, bool new_window = false) {
+    webkit::Event event{webkit::Event::kNavigationRequest, url};
+    event.request = {type, id, new_window};
+    return event;
+  };
+
+  browser_->events = {asking(7, "https://www.roblox.com/games/1")};
+  browser_->events[0].request.button = 2;
+  browser_->events[0].request.modifiers = Request::kControl | Request::kSuper;
+  webkit::pump();
+  drain();
+  EXPECT_EQ(g_policy.url, "https://www.roblox.com/games/1");
+  EXPECT_EQ(g_policy.type, 0) << "WKNavigationTypeLinkActivated";
+  EXPECT_EQ(g_policy.button, 2) << "the middle button";
+  EXPECT_EQ(g_policy.modifiers, (1ul << 18) | (1ul << 20)) << "control and command";
+  EXPECT_EQ(g_policy.main_frame, 1);
+  EXPECT_EQ(browser_->decisions, std::vector<std::string>{"7:1"});
+
+  g_policy.answer = 0;
+  g_policy.answers = 2;
+  browser_->events = {asking(8, "https://www.roblox.com/upgrades/robux", Request::kOther, true)};
+  webkit::pump();
+  drain();
+  EXPECT_EQ(g_policy.type, -1) << "WKNavigationTypeOther";
+  EXPECT_EQ(g_policy.main_frame, -1) << "a new window has no target frame";
+  EXPECT_EQ(browser_->decisions, (std::vector<std::string>{"7:1", "8:0"})) << "a second answer is dropped";
+
+  g_policy.answers = 1;
+  g_policy.answer = 2;
+  browser_->events = {asking(9, "https://www.roblox.com/file", Request::kFormSubmitted)};
+  webkit::pump();
+  drain();
+  EXPECT_EQ(g_policy.type, 1);
+  EXPECT_EQ(browser_->decisions.back(), "9:0") << "downloads are not offered";
+
+  g_policy.answers = 0;
+  browser_->events = {asking(10, "https://www.roblox.com/home")};
+  webkit::pump();
+  drain();
+  EXPECT_EQ(browser_->decisions.back(), "10:1") << "a handler dropped unanswered lets the page go on";
+
+  g_policy.keep = true;
+  browser_->events = {asking(11, "https://www.roblox.com/home")};
+  webkit::pump();
+  drain();
+  ASSERT_NE(g_policy.kept, nullptr);
+  EXPECT_EQ(browser_->decisions.size(), 4u) << "still waiting on the client";
+  browser_->running = false;
+  webkit::pump();
+  msg(view, "loadRequest:", request("https://www.roblox.com/home"));
+  ASSERT_EQ(browser_->opened, 2);
+  answer_policy(g_policy.kept, 1);
+  block_release(g_policy.kept);
+  drain();
+  EXPECT_EQ(browser_->decisions.size(), 4u) << "an answer for a closed page is not sent to the next one";
+
+  objc::release(view);
+  objc::release(delegate);
+}
+
+TEST_F(DarwinWebKit, ADelegateWithoutAPolicyLetsEveryNavigationGoOn) {
+  Id view = msg<Id, ak::Rect>(msg(cls("WKWebView"), "alloc"), "initWithFrame:", ak::Rect{{0, 0}, {800, 600}});
+  msg(view, "loadRequest:", request("https://www.roblox.com/home"));
+  EXPECT_EQ(browser_->host_decides, std::vector<bool>{false}) << "the browser does not wait on a client with no policy";
+  Id delegate = make("NightcapTestWebDelegate");
+  msg<void>(view, "setNavigationDelegate:", delegate);
+  EXPECT_EQ(browser_->host_decides, (std::vector<bool>{false, true}));
+  msg<void>(view, "setNavigationDelegate:", Id{nullptr});
+  EXPECT_EQ(browser_->host_decides, (std::vector<bool>{false, true, false}));
+  objc::release(delegate);
+  webkit::Event event{webkit::Event::kNavigationRequest, "https://www.roblox.com/games/1"};
+  event.request.id = 3;
+  browser_->events = {event};
+  webkit::pump();
+  drain();
+  EXPECT_EQ(browser_->decisions, std::vector<std::string>{"3:1"});
+  objc::release(view);
 }
 
 }  // namespace

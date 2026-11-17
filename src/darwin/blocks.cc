@@ -65,6 +65,19 @@ void* g_stack_block_class[32];
 void* g_global_block_class[32];
 void* g_malloc_block_class[32];
 
+struct HostBlock {
+  Block header;
+  void* context;
+  void (*free_context)(void*);
+};
+
+void host_block_dispose(const void* raw) {
+  const auto* block = static_cast<const HostBlock*>(raw);
+  if (block->free_context != nullptr) block->free_context(block->context);
+}
+
+Descriptor g_host_block_descriptor{0, sizeof(HostBlock), nullptr, host_block_dispose};
+
 std::atomic_ref<std::int32_t> flags_of(std::int32_t& flags) { return std::atomic_ref<std::int32_t>(flags); }
 
 // A refcount at the mask is latched: it never moves again.
@@ -188,6 +201,25 @@ void block_release(const void* raw) {
   if (!decrement(block->flags)) return;
   if ((block->flags & kHasCopyDispose) != 0) block->descriptor->dispose(block);
   std::free(block);
+}
+
+void* make_host_block(void* invoke, void* context, void (*free_context)(void* context)) {
+  if (invoke == nullptr) return nullptr;
+  auto* block = static_cast<HostBlock*>(std::calloc(1, sizeof(HostBlock)));
+  if (block == nullptr) return nullptr;
+  block->header.isa = g_malloc_block_class;
+  block->header.flags = kNeedsFree | kHasCopyDispose | 2;
+  block->header.invoke = reinterpret_cast<void (*)(void*)>(invoke);
+  block->header.descriptor = &g_host_block_descriptor;
+  block->context = context;
+  block->free_context = free_context;
+  return block;
+}
+
+void* host_block_context(const void* raw) {
+  if (raw == nullptr) return nullptr;
+  const auto* block = static_cast<const HostBlock*>(raw);
+  return block->header.descriptor == &g_host_block_descriptor ? block->context : nullptr;
 }
 
 bool is_block_object(const void* object) {

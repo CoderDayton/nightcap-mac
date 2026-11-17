@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <SDL3/SDL.h>
+#include <dlfcn.h>
 #include <gtest/gtest.h>
 #include <vk_mem_alloc.h>
 
@@ -402,6 +403,21 @@ TEST_F(VulkanWindowTest, AllocatorGivesMappedBufferMemory) {
   std::memset(info.pMappedData, 0x5A, 4096);
   EXPECT_EQ(static_cast<const std::uint8_t*>(info.pMappedData)[4095], 0x5A);
   vmaDestroyBuffer((*device)->allocator(), buffer, allocation);
+}
+
+bool NvidiaDriverLoaded() {
+  void* handle = dlopen("libGLX_nvidia.so.0", RTLD_NOW | RTLD_NOLOAD);
+  if (handle != nullptr) dlclose(handle);
+  return handle != nullptr;
+}
+
+TEST_F(VulkanWindowTest, TheNvidiaDriverStaysLoadedAfterTheDeviceGoes) {
+  {
+    auto device = VulkanDevice::Create();
+    ASSERT_TRUE(device) << device.error().message;
+    if (!NvidiaDriverLoaded()) GTEST_SKIP() << "not the NVIDIA driver";
+  }
+  EXPECT_TRUE(NvidiaDriverLoaded()) << "the OpenGL fallback and exit would run beside a half-unloaded driver";
 }
 
 TEST_F(VulkanWindowTest, PresentsClearedFramesAndFollowsAResize) {

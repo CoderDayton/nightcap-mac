@@ -32,6 +32,9 @@ bool g_launched = false;
 bool g_stop = false;
 bool g_terminating = false;
 bool g_active = false;
+bool g_ever_active = false;
+bool g_focus_changed = false;
+bool g_resign_owed = false;
 Id g_drag_target = nullptr;
 std::vector<Id> g_posted;
 std::atomic<OpenUrlSource> g_url_source{nullptr};
@@ -282,9 +285,32 @@ Id notification(const char* name, Id object) {
 void activate(Id app) {
   if (g_active) return;
   tell_delegate(app, "applicationWillBecomeActive:", notification("NSApplicationWillBecomeActiveNotification", app));
-  g_active = true;
+  g_active = g_ever_active = true;
   post("NSApplicationDidBecomeActiveNotification", app);
   tell_delegate(app, "applicationDidBecomeActive:", notification("NSApplicationDidBecomeActiveNotification", app));
+}
+
+void resign(Id app) {
+  if (!g_active) return;
+  tell_delegate(app, "applicationWillResignActive:", notification("NSApplicationWillResignActiveNotification", app));
+  g_active = false;
+  post("NSApplicationDidResignActiveNotification", app);
+  tell_delegate(app, "applicationDidResignActive:", notification("NSApplicationDidResignActiveNotification", app));
+}
+
+void follow_focus(Id app) {
+  if (!g_focus_changed && !g_resign_owed) return;
+  const bool changed = std::exchange(g_focus_changed, false);
+  if (key_window() != nullptr) {
+    g_resign_owed = false;
+    if (changed && g_ever_active) activate(app);
+    return;
+  }
+  if (changed) {
+    g_resign_owed = true;
+    return;
+  }
+  if (std::exchange(g_resign_owed, false)) resign(app);
 }
 
 void open_links(Id app) {
@@ -407,6 +433,7 @@ void app_pump(int timeout_ms) {
     const graphics::pacing::MainScope scope("deliver input events");
     for (const appkit::RawEvent& event : raw) convert_raw(event, app);
   }
+  follow_focus(app);
   const std::uint64_t ran = now();
   if (trace != nullptr && !raw.empty()) trace->Slice("deliver events", "input", delivered, ran);
   runloop_run(runloop_main(), 0, false);
@@ -428,6 +455,8 @@ void set_open_url_source(OpenUrlSource source) { ak::set_url_source(source); }
 }
 
 namespace nightcap::darwin::ak {
+
+void note_focus_changed() { g_focus_changed = true; }
 
 void note_centre_warp(double global_x, double global_y) {
   const Point cursor = mouse_location_class(nullptr, nullptr);

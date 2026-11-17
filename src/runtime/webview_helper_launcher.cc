@@ -727,6 +727,7 @@ bool DecodeWebViewHelperControlPacket(std::string_view packet,
       }
       break;
     case WebViewHelperControlOperation::kSetVisible:
+    case WebViewHelperControlOperation::kSetNavigationPolicy:
     case WebViewHelperControlOperation::kSetBackNavigationDisabled:
     case WebViewHelperControlOperation::kSetShowDomainAsTitle:
       if (payload.size() != 1 ||
@@ -781,6 +782,14 @@ bool DecodeWebViewHelperControlPacket(std::string_view packet,
       }
       break;
     }
+    case WebViewHelperControlOperation::kDecideNavigation: {
+      std::uint32_t id = 0;
+      bool allow = false;
+      if (!DecodeWebViewNavigationDecision(payload, &id, &allow)) {
+        return fail("webview navigation decision is malformed");
+      }
+      break;
+    }
     default:
       return fail("webview control operation is unsupported");
   }
@@ -802,7 +811,9 @@ bool EncodeWebViewHelperEventPacket(WebViewHelperEventType type,
       payload.find('\0') != std::string_view::npos ||
       (type != WebViewHelperEventType::kExecuteRoblox &&
        type != WebViewHelperEventType::kRobloxWkHybrid &&
-       type != WebViewHelperEventType::kNavigationState && !ready && !cookie)) {
+       type != WebViewHelperEventType::kNavigationState &&
+       type != WebViewHelperEventType::kNavigationRequest && !ready &&
+       !cookie)) {
     return false;
   }
   packet->assign(kControlHeaderBytes, '\0');
@@ -860,8 +871,14 @@ bool DecodeWebViewHelperEventPacket(std::string_view packet,
       type != WebViewHelperEventType::kRobloxWkHybrid &&
       type != WebViewHelperEventType::kReady &&
       type != WebViewHelperEventType::kRobloxCookie &&
-      type != WebViewHelperEventType::kNavigationState) {
+      type != WebViewHelperEventType::kNavigationState &&
+      type != WebViewHelperEventType::kNavigationRequest) {
     return fail("webview event type is unsupported");
+  }
+  WebViewNavigationRequest request;
+  if (type == WebViewHelperEventType::kNavigationRequest &&
+      !DecodeWebViewNavigationRequest(payload, &request)) {
+    return fail("webview navigation request is malformed");
   }
   WebViewNavigationState navigation;
   if (type == WebViewHelperEventType::kNavigationState &&
@@ -970,6 +987,126 @@ bool DecodeWebViewNavigationState(std::string_view payload,
   state->can_go_forward = payload[2] == '1';
   state->url.assign(payload.substr(3));
   return true;
+}
+
+namespace {
+
+bool ParseNavigationId(std::string_view text, std::uint32_t* id) {
+  if (text.empty() || text.size() > 10 || text.front() == '0') {
+    return false;
+  }
+  std::uint32_t value = 0;
+  const char* end = text.data() + text.size();
+  const auto parsed = std::from_chars(text.data(), end, value);
+  if (parsed.ec != std::errc() || parsed.ptr != end || value == 0) {
+    return false;
+  }
+  *id = value;
+  return true;
+}
+
+constexpr std::string_view kNavigationTypes = "lfbrso";
+
+}
+
+bool EncodeWebViewNavigationRequest(const WebViewNavigationRequest& request,
+                                    std::string* payload) {
+  if (payload == nullptr) {
+    return false;
+  }
+  payload->clear();
+  const auto type = static_cast<std::size_t>(request.type);
+  if (request.id == 0 || type >= kNavigationTypes.size() ||
+      request.button > 9 || request.modifiers > 15 ||
+      request.url.empty() || request.url.size() > kMaximumWebViewUrlBytes ||
+      ContainsControlBytes(request.url)) {
+    return false;
+  }
+  constexpr std::string_view kHex = "0123456789abcdef";
+  payload->push_back(kNavigationTypes[type]);
+  payload->push_back(request.new_window ? '1' : '0');
+  payload->push_back(':');
+  payload->push_back(static_cast<char>('0' + request.button));
+  payload->push_back(':');
+  payload->push_back(kHex[request.modifiers]);
+  payload->push_back(':');
+  payload->append(std::to_string(request.id));
+  payload->push_back(':');
+  payload->append(request.url);
+  return true;
+}
+
+bool DecodeWebViewNavigationRequest(std::string_view payload,
+                                    WebViewNavigationRequest* request) {
+  constexpr std::size_t kIdAt = 7;
+  if (request == nullptr || payload.size() < kIdAt + 3 || payload[2] != ':' ||
+      payload[4] != ':' || payload[6] != ':' ||
+      (payload[1] != '0' && payload[1] != '1') || payload[3] < '0' ||
+      payload[3] > '9') {
+    return false;
+  }
+  constexpr std::string_view kHex = "0123456789abcdef";
+  const std::size_t type = kNavigationTypes.find(payload[0]);
+  const std::size_t modifiers = kHex.find(payload[5]);
+  const std::size_t separator = payload.find(':', kIdAt);
+  if (type == std::string_view::npos || modifiers == std::string_view::npos ||
+      separator == std::string_view::npos) {
+    return false;
+  }
+  std::uint32_t id = 0;
+  const std::string_view url = payload.substr(separator + 1);
+  if (!ParseNavigationId(payload.substr(kIdAt, separator - kIdAt), &id) ||
+      url.empty() || url.size() > kMaximumWebViewUrlBytes ||
+      ContainsControlBytes(url)) {
+    return false;
+  }
+  request->type = static_cast<WebViewNavigationRequest::Type>(type);
+  request->id = id;
+  request->new_window = payload[1] == '1';
+  request->button = static_cast<unsigned char>(payload[3] - '0');
+  request->modifiers = static_cast<unsigned char>(modifiers);
+  request->url.assign(url);
+  return true;
+}
+
+bool EncodeWebViewNavigationDecision(std::uint32_t id, bool allow,
+                                     std::string* payload) {
+  if (payload == nullptr || id == 0) {
+    return false;
+  }
+  *payload = std::to_string(id) + (allow ? ":1" : ":0");
+  return true;
+}
+
+bool DecodeWebViewNavigationDecision(std::string_view payload,
+                                     std::uint32_t* id, bool* allow) {
+  if (id == nullptr || allow == nullptr || payload.size() < 3 ||
+      payload[payload.size() - 2] != ':' ||
+      (payload.back() != '0' && payload.back() != '1')) {
+    return false;
+  }
+  std::uint32_t parsed = 0;
+  if (!ParseNavigationId(payload.substr(0, payload.size() - 2), &parsed)) {
+    return false;
+  }
+  *id = parsed;
+  *allow = payload.back() == '1';
+  return true;
+}
+
+bool WebViewHelperProcess::SetNavigationPolicy(bool host_decides) const {
+  const char encoded = host_decides ? '\1' : '\0';
+  return SendControlCommand(
+      state_, WebViewHelperControlOperation::kSetNavigationPolicy,
+      std::string_view(&encoded, 1));
+}
+
+bool WebViewHelperProcess::DecideNavigation(std::uint32_t id,
+                                            bool allow) const {
+  std::string payload;
+  return EncodeWebViewNavigationDecision(id, allow, &payload) &&
+         SendControlCommand(
+             state_, WebViewHelperControlOperation::kDecideNavigation, payload);
 }
 
 bool WebViewHelperProcess::LoadUrl(std::string_view url) const {

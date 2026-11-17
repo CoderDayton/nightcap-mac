@@ -186,6 +186,36 @@ std::string BoundedLogToken(const char* value, std::string_view fallback) {
   return token;
 }
 
+bool ShouldAskHostAboutNavigation(WebKitNavigationType type, bool user_gesture, bool redirect) {
+  if (redirect) return false;
+  switch (type) {
+    case WEBKIT_NAVIGATION_TYPE_LINK_CLICKED:
+    case WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED: return true;
+    case WEBKIT_NAVIGATION_TYPE_OTHER: return user_gesture;
+    case WEBKIT_NAVIGATION_TYPE_BACK_FORWARD:
+    case WEBKIT_NAVIGATION_TYPE_RELOAD:
+    case WEBKIT_NAVIGATION_TYPE_FORM_RESUBMITTED: return false;
+  }
+  return false;
+}
+
+bool HostDecidesNavigationTo(const UriPolicyResult& policy) {
+  return policy.privileged_bridge_allowed && policy.host != "arkoselabs.roblox.com";
+}
+
+runtime::WebViewNavigationRequest::Type NavigationRequestType(WebKitNavigationType type) {
+  using Type = runtime::WebViewNavigationRequest::Type;
+  switch (type) {
+    case WEBKIT_NAVIGATION_TYPE_LINK_CLICKED: return Type::kLinkClicked;
+    case WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED: return Type::kFormSubmitted;
+    case WEBKIT_NAVIGATION_TYPE_BACK_FORWARD: return Type::kBackForward;
+    case WEBKIT_NAVIGATION_TYPE_RELOAD: return Type::kReload;
+    case WEBKIT_NAVIGATION_TYPE_FORM_RESUBMITTED: return Type::kFormResubmitted;
+    case WEBKIT_NAVIGATION_TYPE_OTHER: return Type::kOther;
+  }
+  return Type::kOther;
+}
+
 UriPolicyResult EvaluateNavigationUri(const char* uri) {
   UriPolicyResult result;
   if (uri == nullptr) {

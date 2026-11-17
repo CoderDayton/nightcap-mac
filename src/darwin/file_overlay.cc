@@ -88,6 +88,14 @@ void overlay_file(const std::filesystem::path& guest_file, const std::filesystem
   mappings().insert(mappings().begin(), {guest_file.lexically_normal().string(), host_file.string(), false});
 }
 
+bool overlay_replaces(const std::filesystem::path& guest_file) {
+  if (mappings().empty()) return false;
+  const std::string wanted = guest_file.lexically_normal().string();
+  std::string storage;
+  const char* result = resolve(wanted.c_str(), storage);
+  return result != wanted.c_str() && exists(result);
+}
+
 const char* overlay_read_path(const char* path, std::string& storage) {
   if (path == nullptr) return path;
   const char* result = mappings().empty() ? path : resolve(path, storage);

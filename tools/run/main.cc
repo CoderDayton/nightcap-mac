@@ -75,6 +75,7 @@
 #include "nightcap/runtime/payload_update_preflight.h"
 #endif
 #include "nightcap/runtime/session_log.h"
+#include "nightcap/runtime/launch_policy.h"
 #include "nightcap/runtime/single_instance_lock.h"
 #include "nightcap/runtime/text_file.h"
 #include "nightcap/session/client_log.h"
@@ -216,6 +217,11 @@ bool g_support_watch = false;
 void on_client_exit(int status) {
   nightcap::run::flush_cookie_storage();
   if (g_support_watch) nightcap::runtime::ReportSupportExit(status);
+}
+
+void report_launch_policy(const nightcap::runtime::LaunchPolicyReport& report) {
+  for (const std::string& note : report.notes) std::fprintf(stderr, "[nightcap] launch: %s\n", note.c_str());
+  for (const std::string& problem : report.problems) std::fprintf(stderr, "[nightcap] launch problem: %s\n", problem.c_str());
 }
 
 void start_support_watch(const nightcap::runtime::SessionLog& log) {
@@ -693,7 +699,8 @@ int main(int argc, char** argv, char** envp) {
     return nightcap::runtime::RunSupportBundleWatcher(environment, nightcap::runtime::kSupportWatchFd,
                                                       log != nullptr ? log : "");
   }
-  for (char** entry = envp; entry != nullptr && *entry != nullptr; ++entry) g_launch_environment.emplace_back(*entry);
+  const nightcap::runtime::LaunchPolicyReport launch_policy = nightcap::runtime::ApplyLaunchPolicy();
+  for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) g_launch_environment.emplace_back(*entry);
   nightcap::loader::LoadOptions options;
   options.unresolved = nightcap::loader::UnresolvedPolicy::kStub;
   const nightcap::runtime::CommandLineParseResult parsed = nightcap::runtime::ParseCommandLine(argc, argv);
@@ -747,11 +754,13 @@ int main(int argc, char** argv, char** envp) {
       std::fputs("nightcap: --child needs a running Nightcap to belong to\n", stderr);
       return 1;
     }
+    report_launch_policy(launch_policy);
   } else {
     bool forwarded = false;
     session = start_session(&headless, link, &forwarded);
     if (!session) return forwarded ? 0 : 1;
     start_support_watch(session->log);
+    report_launch_policy(launch_policy);
     if (!start_performance(session->settings, performance)) return 1;
     nightcap::darwin::set_open_url_source(take_launch_links);
   }
@@ -872,6 +881,16 @@ int main(int argc, char** argv, char** envp) {
   if (session && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);
 #endif
   if (session && !headless) nightcap::run::install_title_bar_patch(linker.images().front().header_address);
+  if (session && session->settings.assets.overlay) {
+    const std::filesystem::path resources = bundle / "Contents/Resources";
+    nightcap::run::install_legacy_content_hook(
+        linker.images().front().header_address, [&resources](std::string_view content_path) {
+          for (const char* root : {"content", "ExtraContent", "PlatformContent/pc"}) {
+            if (nightcap::darwin::overlay_replaces(resources / root / std::filesystem::path(content_path))) return true;
+          }
+          return false;
+        });
+  }
   nightcap::darwin::KeepMainThreadOnPerformanceCoresAfter(std::chrono::seconds(10));
   if (const char* report = std::getenv("NIGHTCAP_MEMORY_REPORT"); report != nullptr) {
     std::fprintf(stderr, "[memory] client image at %#llx\n",

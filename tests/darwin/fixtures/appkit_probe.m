@@ -409,6 +409,34 @@ int probe_launch(void) {
   [NSApp finishLaunching];
   return g_will_at * 100 + g_open_at * 10 + g_did_at;
 }
+static int g_became_active, g_resigned_active;
+
+@interface NSApplication (Activity)
+- (void)activateIgnoringOtherApps:(BOOL)flag;
+- (BOOL)isActive;
+@end
+
+@interface ActivityDelegate : NSObject
+@end
+@implementation ActivityDelegate
+- (void)applicationDidBecomeActive:(id)notification {
+  g_became_active++;
+}
+- (void)applicationDidResignActive:(id)notification {
+  g_resigned_active++;
+}
+@end
+
+int probe_activity_setup(void) {
+  [NSApp setDelegate:[ActivityDelegate new]];
+  [NSApp activateIgnoringOtherApps:YES];
+  g_became_active = g_resigned_active = 0;
+  return [NSApp isActive];
+}
+int probe_is_active(void) { return [NSApp isActive]; }
+int probe_became_active(void) { return g_became_active; }
+int probe_resigned_active(void) { return g_resigned_active; }
+
 int probe_links_opened(void) { return g_opened; }
 int probe_last_link_length(void) { return g_last_link_length; }
 

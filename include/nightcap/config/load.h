@@ -31,9 +31,6 @@ struct LoadResult {
   explicit operator bool() const { return error.empty(); }
 };
 
-// An environment variable named for a key wins over the file, and an invalid
-// one fails the load. A bad value in the file is only left out. A version
-// other than 1, or a broken rule between keys, fails.
 LoadResult Load(const runtime::Environment& environment, const std::filesystem::path& config_file);
 LoadResult LoadText(const runtime::Environment& environment, std::string_view text);
 

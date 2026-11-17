@@ -43,7 +43,7 @@ struct Names {
 
 inline constexpr Named<Theme> kThemes[] = {
     {Theme::kRoblox, "roblox"}, {Theme::kSystem, "system"}, {Theme::kLight, "light"}, {Theme::kDark, "dark"}};
-inline constexpr Named<Vsync> kVsyncModes[] = {{Vsync::kAuto, "auto"}, {Vsync::kOn, "on"}, {Vsync::kOff, "off"}};
+inline constexpr Named<Vsync> kVsyncModes[] = {{Vsync::kOn, "on"}, {Vsync::kOff, "off"}};
 inline constexpr Named<PresentMode> kPresentModes[] = {{PresentMode::kAuto, "auto"},
                                                        {PresentMode::kFifo, "fifo"},
                                                        {PresentMode::kMailbox, "mailbox"},

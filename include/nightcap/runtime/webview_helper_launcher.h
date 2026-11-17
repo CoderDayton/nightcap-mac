@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -47,6 +48,8 @@ enum class WebViewHelperControlOperation : unsigned char {
   kGoForward = 12,
   kSetCookie = 13,
   kDeleteCookie = 14,
+  kDecideNavigation = 15,
+  kSetNavigationPolicy = 16,
 };
 
 // A cookie other than .ROBLOSECURITY, for a roblox.com domain. max_age -1 is a
@@ -76,6 +79,7 @@ enum class WebViewHelperEventType : unsigned char {
   kReady = 3,
   kRobloxCookie = 4,
   kNavigationState = 5,
+  kNavigationRequest = 6,
 };
 
 // Sent when a main-frame load commits, finishes or fails; kFailedProvisional
@@ -96,6 +100,32 @@ bool EncodeWebViewNavigationState(const WebViewNavigationState& state,
                                   std::string* payload);
 bool DecodeWebViewNavigationState(std::string_view payload,
                                   WebViewNavigationState* state);
+
+struct WebViewNavigationRequest {
+  enum class Type : unsigned char {
+    kLinkClicked,
+    kFormSubmitted,
+    kBackForward,
+    kReload,
+    kFormResubmitted,
+    kOther
+  } type = Type::kOther;
+  static constexpr unsigned char kShift = 1, kControl = 2, kAlt = 4, kSuper = 8;
+  std::uint32_t id = 0;
+  bool new_window = false;
+  unsigned char button = 0;
+  unsigned char modifiers = 0;
+  std::string url;
+};
+
+bool EncodeWebViewNavigationRequest(const WebViewNavigationRequest& request,
+                                    std::string* payload);
+bool DecodeWebViewNavigationRequest(std::string_view payload,
+                                    WebViewNavigationRequest* request);
+bool EncodeWebViewNavigationDecision(std::uint32_t id, bool allow,
+                                     std::string* payload);
+bool DecodeWebViewNavigationDecision(std::string_view payload,
+                                     std::uint32_t* id, bool* allow);
 
 struct WebViewHelperEvent {
   WebViewHelperEventType type = WebViewHelperEventType::kExecuteRoblox;
@@ -141,6 +171,8 @@ class WebViewHelperProcess final {
   bool GoForward() const;
   bool SetCookie(const WebViewCookie& cookie) const;
   bool DeleteCookie(const WebViewCookie& cookie) const;
+  bool DecideNavigation(std::uint32_t id, bool allow) const;
+  bool SetNavigationPolicy(bool host_decides) const;
   bool WaitUntilReady(std::chrono::milliseconds timeout) const;
   bool DrainEvents(std::vector<WebViewHelperEvent>* events) const;
   bool RequestClose() const;
