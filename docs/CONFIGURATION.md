@@ -140,7 +140,8 @@ Beyond the config variables above.
 | `NIGHTCAP_GL_DUMP_SHADERS=<dir>` | save OpenGL shaders (OpenGL path) |
 | `NIGHTCAP_PACING=frames` | print late frames |
 | `NIGHTCAP_MEMORY_REPORT=<n>` | periodic memory report |
-| `NIGHTCAP_UPDATE_TRACE`, `NIGHTCAP_WINDOW_TRACE`, `NIGHTCAP_WEBVIEW_TRACE`, `NIGHTCAP_TRACE_ALL` | extra trace lines from the updater, window host and web view helper |
+| `NIGHTCAP_UPDATE_TRACE`, `NIGHTCAP_WINDOW_TRACE`, `NIGHTCAP_WEBVIEW_TRACE`, `NIGHTCAP_TRACE_ALL` | extra trace lines from the updater, window host and web view helper; `0` is off |
+| `NIGHTCAP_WEBVIEW_TRACE=bodies` | web view traces plus the start of challenge and captcha response bodies, which can hold tokens |
 | `NIGHTCAP_UPDATE_COMPATIBILITY_PATH`, `NIGHTCAP_UPDATE_HELPER`, `NIGHTCAP_UPDATE_CANARY_BIN`, `NIGHTCAP_UPDATE_RUNTIME_BINARY` | point the updater at other files; used by the AppImage |
 
 Programs the installed build starts (`nightcap_settings`,

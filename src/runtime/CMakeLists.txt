@@ -50,17 +50,3 @@ if(TARGET nlohmann_json::nlohmann_json)
   target_link_libraries(nightcap_custom_font
     PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 endif()
-
-# The web view launcher parses URLs with libcurl, so it is built only when
-# libcurl is found.
-find_package(CURL QUIET)
-if(NOT TARGET CURL::libcurl)
-  return()
-endif()
-
-add_library(nightcap_webview_launcher STATIC webview_helper_launcher.cc)
-add_library(Nightcap::WebViewLauncher ALIAS nightcap_webview_launcher)
-target_include_directories(nightcap_webview_launcher PUBLIC "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(nightcap_webview_launcher
-  PUBLIC CURL::libcurl
-  PRIVATE Nightcap::CompileOptions)

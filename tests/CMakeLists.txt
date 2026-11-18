@@ -459,6 +459,36 @@ if(TARGET Nightcap::NetworkGio)
 endif()
 gtest_discover_tests(network_test)
 
+add_executable(webview_test
+  webview/protocol_test.cc
+  webview/roblox_url_test.cc
+  webview/hybrid_test.cc
+  webview/navigation_holds_test.cc
+  webview/cookie_sync_test.cc
+  webview/host_environment_test.cc)
+target_include_directories(webview_test PRIVATE "${PROJECT_SOURCE_DIR}/src/webview" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(webview_test PRIVATE
+  Nightcap::WebViewCore
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+if(TARGET Nightcap::WebViewHost)
+  add_executable(webview_fake_helper webview/fake_helper.cc)
+  target_link_libraries(webview_fake_helper PRIVATE Nightcap::WebViewCore Nightcap::CompileOptions)
+  target_sources(webview_test PRIVATE webview/host_test.cc)
+  target_link_libraries(webview_test PRIVATE Nightcap::WebViewHost)
+  target_compile_definitions(webview_test PRIVATE NIGHTCAP_WEBVIEW_FAKE_HELPER="$<TARGET_FILE:webview_fake_helper>")
+  add_dependencies(webview_test webview_fake_helper)
+endif()
+gtest_discover_tests(webview_test)
+if(TARGET nightcap_webview_helper)
+  add_executable(webview_helper_test webview/helper_test.cc)
+  target_include_directories(webview_helper_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(webview_helper_test PRIVATE Nightcap::WebViewHost Nightcap::CompileOptions GTest::gtest_main)
+  target_compile_definitions(webview_helper_test PRIVATE NIGHTCAP_WEBVIEW_HELPER_BINARY="$<TARGET_FILE:nightcap_webview_helper>")
+  add_dependencies(webview_helper_test nightcap_webview_helper)
+  gtest_discover_tests(webview_helper_test)
+endif()
+
 if(TARGET Nightcap::UpdateClient)
   add_executable(update_client_test update/client_test.cc)
   target_link_libraries(update_client_test PRIVATE
@@ -723,25 +753,6 @@ if(TARGET Nightcap::Update)
       COMMAND ${NIGHTCAP_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/update/http_download_integration_test.py
               $<TARGET_FILE:http_download_fixture> ${NIGHTCAP_TEST_OPENSSL})
   endif()
-endif()
-
-if(TARGET Nightcap::WebViewLauncher)
-  add_executable(runtime_test runtime/webview_helper_launcher_test.cc)
-  target_link_libraries(runtime_test PRIVATE
-    Nightcap::WebViewLauncher
-    Nightcap::CompileOptions
-    GTest::gtest_main)
-  gtest_discover_tests(runtime_test)
-endif()
-
-if(TARGET Nightcap::WebViewHelperPolicy)
-  add_executable(webview_test webview/webview_helper_policy_test.cc)
-  target_link_libraries(webview_test PRIVATE
-    Nightcap::WebViewHelperPolicy
-    Nightcap::CompileOptions
-    GTest::gtest_main)
-  target_compile_options(webview_test PRIVATE -Wno-old-style-cast)
-  gtest_discover_tests(webview_test)
 endif()
 
 # Cross-check against llvm-objdump. Set NIGHTCAP_MACHO_SAMPLES to a list of
