@@ -55,7 +55,11 @@ The installed bundle is not modified. Applied in this order:
    `DFFlagVoiceChatSkipPermissionCheckForTests` and
    `FFlagVoiceChatSkipPermissionCheckForTests` to `False`. Your file cannot
    override these.
-5. **Theme.** `appearance.theme: light` or `dark` sets `ForceTheme` inside the
+5. **Client updates, forced.** `FFlagDebugDisableAppUpdateChecks2` is set to
+   `True` and `EnableMacBackgroundAppUpdate` to `False` (both prefixes), so
+   the client never offers or downloads its own update; `nightcap-updater`
+   installs new versions. Your file cannot override these.
+6. **Theme.** `appearance.theme: light` or `dark` sets `ForceTheme` inside the
    `FStringAppConfigurationOverrideAppPolicy` payload, unless your file already
    sets that flag.
 
