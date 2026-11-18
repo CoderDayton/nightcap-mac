@@ -49,6 +49,8 @@ bool overlay_replaces(const std::filesystem::path& guest_file);
 using DatagramObserver = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
 void set_datagram_observer(DatagramObserver observer);
 
+void chain_host_handler(int host_signal);
+
 using ExitObserver = void (*)(int status);
 void set_exit_observer(ExitObserver observer);
 

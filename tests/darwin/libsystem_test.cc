@@ -200,6 +200,21 @@ TEST_F(LibSystem, SignalHandlersGetDarwinContext) {
       << "restoring the reported SIG_DFL brings back the host's handler";
 }
 
+volatile sig_atomic_t host_usr1_seen;
+
+TEST_F(LibSystem, AChainedHostHandlerAlsoRunsAfterDarwinsHandler) {
+  struct sigaction host{}, before{};
+  host.sa_handler = [](int) { host_usr1_seen = host_usr1_seen + 1; };
+  sigaction(SIGUSR1, &host, &before);
+  host_usr1_seen = 0;
+  chain_host_handler(SIGUSR1);
+  EXPECT_EQ(probe<int (*)()>("_probe_signal_delivery")(), 0);
+  struct sigaction after{};
+  sigaction(SIGUSR1, &before, &after);
+  EXPECT_EQ(host_usr1_seen, 1);
+  EXPECT_EQ(reinterpret_cast<void*>(after.sa_handler), reinterpret_cast<void*>(host.sa_handler));
+}
+
 volatile sig_atomic_t host_usr2_seen;
 
 TEST_F(LibSystem, SignalsAreNotLostWhileActionsChange) {

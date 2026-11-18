@@ -133,6 +133,11 @@ struct Slot {
 };
 
 Slot slots[kSignals];
+std::atomic<std::uint64_t> chained_host_signals{0};
+
+bool chained(int host_sig) {
+  return host_sig > 0 && host_sig < 64 && ((chained_host_signals.load(std::memory_order_acquire) >> host_sig) & 1) != 0;
+}
 std::atomic_flag table_busy = ATOMIC_FLAG_INIT;
 
 // Handlers may call sigaction, so the table lock is held with signals blocked.
@@ -366,6 +371,17 @@ void context_to_host(const abi::ucontext& darwin, std::uint32_t delivered_mask, 
   if (darwin.uc_sigmask != delivered_mask) merge_mask(darwin.uc_sigmask, host.uc_sigmask);
 }
 
+void call_host(const struct sigaction& action, int host_sig, siginfo_t* info, void* context) {
+  sigset_t saved;
+  pthread_sigmask(SIG_BLOCK, &action.sa_mask, &saved);
+  if (action.sa_flags & SA_SIGINFO) {
+    action.sa_sigaction(host_sig, info, context);
+  } else {
+    action.sa_handler(host_sig);
+  }
+  pthread_sigmask(SIG_SETMASK, &saved, nullptr);
+}
+
 // The action left the trampoline while this signal was on its way in; do
 // what the new action says. False when the trampoline is back: look again.
 bool redeliver(int host_sig, siginfo_t* info, void* context) {
@@ -378,14 +394,7 @@ bool redeliver(int host_sig, siginfo_t* info, void* context) {
     pthread_kill(pthread_self(), host_sig);
     return true;
   }
-  sigset_t saved;
-  pthread_sigmask(SIG_BLOCK, &now.sa_mask, &saved);
-  if (now.sa_flags & SA_SIGINFO) {
-    now.sa_sigaction(host_sig, info, context);
-  } else {
-    now.sa_handler(host_sig);
-  }
-  pthread_sigmask(SIG_SETMASK, &saved, nullptr);
+  call_host(now, host_sig, info, context);
   return true;
 }
 
@@ -407,6 +416,7 @@ void deliver(int host_sig, siginfo_t* info, void* context) {
     const std::uintptr_t handler = sig > 0 ? slots[sig].handler.load(std::memory_order_acquire) : kSigDfl;
     if (handler != kSigDfl && handler != kSigIgn) {
       run_darwin(handler, sig, *info, *static_cast<ucontext_t*>(context));
+      if (chained(host_sig) && slots[sig].has_foreign) call_host(slots[sig].foreign, host_sig, info, context);
       break;
     }
     if (redeliver(host_sig, info, context)) break;
@@ -659,6 +669,12 @@ void darwin_makecontext(abi::ucontext* uc, void (*entry)(), int argc, ...) {
 }
 
 }  // namespace
+
+void chain_host_handler(int host_signal) {
+  if (host_signal > 0 && host_signal < 64) {
+    chained_host_signals.fetch_or(std::uint64_t{1} << host_signal, std::memory_order_acq_rel);
+  }
+}
 
 void register_signal(loader::HostLibrary& library) {
   define(library, "_sigaction", &darwin_sigaction);

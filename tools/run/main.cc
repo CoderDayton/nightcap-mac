@@ -142,6 +142,46 @@ void quit_app() {
   }).detach();
 }
 
+int g_quit_signal_write = -1;
+
+void on_quit_signal(int) {
+  const int saved = errno;
+  const char byte = 'q';
+  (void)!::write(g_quit_signal_write, &byte, 1);
+  errno = saved;
+}
+
+void install_quit_signals() {
+  int ends[2];
+  if (::pipe2(ends, O_CLOEXEC) != 0) return;
+  ::fcntl(ends[1], F_SETFL, O_NONBLOCK);
+  g_quit_signal_write = ends[1];
+  std::thread([read_end = ends[0]] {
+    for (int seen = 0;;) {
+      char byte;
+      const ssize_t n = ::read(read_end, &byte, 1);
+      if (n < 0 && errno == EINTR) continue;
+      if (n <= 0) return;
+      if (++seen == 1) {
+        std::fputs("[nightcap] quitting on a signal\n", stderr);
+        quit_app();
+      } else {
+        std::fputs("[nightcap] a second signal, so Nightcap ends now\n", stderr);
+        std::fflush(nullptr);
+        ::_exit(0);
+      }
+    }
+  }).detach();
+  struct sigaction action {};
+  action.sa_handler = on_quit_signal;
+  action.sa_flags = SA_RESTART;
+  sigemptyset(&action.sa_mask);
+  for (const int sig : {SIGTERM, SIGINT, SIGHUP}) {
+    ::sigaction(sig, &action, nullptr);
+    nightcap::darwin::chain_host_handler(sig);
+  }
+}
+
 std::atomic<bool> g_restarting{false};
 
 nightcap::Result<void> restart_self() {
@@ -898,6 +938,7 @@ int main(int argc, char** argv, char** envp) {
   nightcap::darwin::set_linker(&linker);
   g_linker = &linker;
   install_crash_report();
+  install_quit_signals();
   const std::filesystem::path bundle = std::filesystem::canonical(executable).parent_path().parent_path().parent_path();
   if (bundle.extension() == ".app") nightcap::darwin::set_main_bundle_path(bundle.string());
   if (session) nightcap::darwin::set_relaunch_handler(std::filesystem::absolute(executable).string(), keep_relaunch_link);
