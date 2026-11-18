@@ -7,7 +7,9 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,6 +33,10 @@ Id g_current_event = nullptr;
 bool g_launched = false;
 bool g_stop = false;
 bool g_terminating = false;
+bool g_window_closed = false;
+constexpr std::int64_t kTerminateNow = 1, kTerminateLater = 2;
+constexpr std::chrono::seconds kTerminateReplyWait{10};
+std::optional<std::chrono::steady_clock::time_point> g_terminate_reply_due;
 bool g_active = false;
 bool g_ever_active = false;
 bool g_focus_changed = false;
@@ -355,7 +361,11 @@ void app_terminate(Id app, Sel, Id) {
   if (g_terminating) return;
   Id delegate = S(app).delegate;
   if (delegate != nullptr && responds(delegate, "applicationShouldTerminate:")) {
-    if (msg<std::int64_t>(delegate, "applicationShouldTerminate:", app) != 1) return;
+    const std::int64_t answer = msg<std::int64_t>(delegate, "applicationShouldTerminate:", app);
+    if (answer == kTerminateLater && !g_terminate_reply_due) {
+      g_terminate_reply_due = std::chrono::steady_clock::now() + kTerminateReplyWait;
+    }
+    if (answer != kTerminateNow) return;
   }
   g_terminating = true;
   tell_delegate(app, "applicationWillTerminate:", notification("NSApplicationWillTerminateNotification", app));
@@ -364,10 +374,27 @@ void app_terminate(Id app, Sel, Id) {
 }
 
 void app_reply_terminate(Id, Sel, signed char should) {
+  g_terminate_reply_due.reset();
   if (should == 0) return;
   g_terminating = true;
   g_stop = true;
   appkit_backend().wake();
+}
+
+void quit_if_last_window_closed(Id app) {
+  if (!std::exchange(g_window_closed, false) || !g_launched || g_terminating || any_window_visible()) return;
+  Id delegate = S(app).delegate;
+  if (delegate == nullptr || !responds(delegate, "applicationShouldTerminateAfterLastWindowClosed:")) return;
+  if (msg<signed char>(delegate, "applicationShouldTerminateAfterLastWindowClosed:", app) == 0) return;
+  std::fputs("[nightcap] AppKit: the last window closed, so the app quits\n", stderr);
+  msg<void>(app, "terminate:", nullptr);
+}
+
+void quit_if_reply_overdue(Id app) {
+  if (!g_terminate_reply_due || std::chrono::steady_clock::now() < *g_terminate_reply_due) return;
+  std::fprintf(stderr, "[nightcap] AppKit: the app asked to quit later and gave no answer in %llds, so it quits now\n",
+               static_cast<long long>(kTerminateReplyWait.count()));
+  app_reply_terminate(app, nullptr, 1);
 }
 
 void app_run(Id app, Sel) {
@@ -394,7 +421,7 @@ void app_post_event(Id, Sel, Id event, signed char at_start) {
   g_posted.insert(at_start != 0 ? g_posted.begin() : g_posted.end(), event);
 }
 void ignore_object_app(Id, Sel, Id) {}
-Id app_windows(Id, Sel) { return array_from({}); }
+Id app_windows(Id, Sel) { return array_from(open_windows()); }
 signed char app_send_action(Id, Sel, void* action, Id target, Id from) {
   if (target == nullptr || action == nullptr || !responds(target, reinterpret_cast<const char*>(action))) return 0;
   msg<void>(target, reinterpret_cast<const char*>(action), from);
@@ -442,6 +469,13 @@ void app_pump(int timeout_ms) {
     if (done - ran >= kTracedNs) trace->Slice("main run loop", "runloop", ran, done);
   }
   if (g_launched) open_links(app);
+  quit_if_last_window_closed(app);
+  quit_if_reply_overdue(app);
+}
+
+void note_window_closed() {
+  g_window_closed = true;
+  appkit_backend().wake();
 }
 
 void set_url_source(OpenUrlSource source) { g_url_source.store(source); }

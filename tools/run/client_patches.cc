@@ -101,12 +101,10 @@ bool no_updater() { return false; }
 
 constexpr std::int16_t X = kAnyByte;
 
-// Crashpad setup, through its first call. Unique in 0.746 and 0.747.
-constexpr std::int16_t kCrashInit[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x48, 0x81, 0xec, 0x90, 0x01,
+constexpr std::int16_t kCrashInit[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x48, 0x81, 0xec, X,    X,
                                        0x00, 0x00, 0x48, 0x89, 0xfe, 0xc7, 0x45, 0xec, 0x05, 0x00, 0x00, 0x00,
-                                       0x48, 0x8d, 0x9d, 0x70, 0xfe, 0xff, 0xff, 0x48, 0x89, 0xdf, 0xe8};
-// Where it stores the handle: mov %r14, global(%rip); test %r14, %r14.
-constexpr std::size_t kCrashHandleStore = 0x8a;
+                                       0x48, 0x8d, 0x9d, X,    X,    0xff, 0xff, 0x48, 0x89, 0xdf, 0xe8};
+constexpr std::size_t kCrashHandleStoreReach = 0x100;
 constexpr unsigned char kStoreOpcode[] = {0x4c, 0x89, 0x35};
 constexpr unsigned char kStoreFollower[] = {0x4d, 0x85, 0xf6};
 
@@ -119,15 +117,17 @@ constexpr std::int16_t kUpdaterExists[] = {
     0x94, 0x24, 0x08, 0x01, 0x00, 0x00, 0x48, 0x8b, 0x35, X,    X,    X,    X,    0x48, 0x89, 0xc7, 0x41, 0xff, 0xd6};
 
 bool find_crash_handle(unsigned char* function) {
-  unsigned char* store = function + kCrashHandleStore;
-  if (std::memcmp(store, kStoreOpcode, sizeof kStoreOpcode) != 0 ||
-      std::memcmp(store + 7, kStoreFollower, sizeof kStoreFollower) != 0) {
-    return false;
+  for (unsigned char* store = function + std::size(kCrashInit); store < function + kCrashHandleStoreReach; ++store) {
+    if (std::memcmp(store, kStoreOpcode, sizeof kStoreOpcode) != 0 ||
+        std::memcmp(store + 7, kStoreFollower, sizeof kStoreFollower) != 0) {
+      continue;
+    }
+    std::int32_t displacement = 0;
+    std::memcpy(&displacement, store + 3, sizeof displacement);
+    g_crash_handle = reinterpret_cast<void***>(store + 7 + displacement);
+    return true;
   }
-  std::int32_t displacement = 0;
-  std::memcpy(&displacement, store + 3, sizeof displacement);
-  g_crash_handle = reinterpret_cast<void***>(store + 7 + displacement);
-  return true;
+  return false;
 }
 
 struct Patch {

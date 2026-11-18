@@ -344,6 +344,22 @@ TEST_F(DarwinAppKit, TheFirstMotionAfterACentreLockCarriesTheWarp) {
   associate(true);
 }
 
+TEST_F(DarwinAppKit, ClosingAWindowWhileAnotherStaysOpenDoesNotQuit) {
+  ASSERT_EQ(call("_probe_close_a_second_window"), 1);
+  call("_probe_pump");
+  EXPECT_EQ(call("_probe_asked_after_last_window"), 0);
+  EXPECT_EQ(call("_probe_asked_to_terminate"), 0);
+}
+
+TEST_F(DarwinAppKit, ClosingTheLastWindowQuitsWhenTheDelegateAsks) {
+  ASSERT_GE(call("_probe_close_every_window"), 1);
+  call("_probe_pump");
+  EXPECT_EQ(call("_probe_asked_after_last_window"), 1);
+  EXPECT_EQ(call("_probe_asked_to_terminate"), 1);
+  call("_probe_pump");
+  EXPECT_EQ(call("_probe_asked_to_terminate"), 1) << "asked once per close";
+}
+
 TEST(DarwinAppKitSdl, WindowGlContextAndEventsOnARealDisplay) {
   if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a real window";
   auto backend = appkit::make_sdl_backend();

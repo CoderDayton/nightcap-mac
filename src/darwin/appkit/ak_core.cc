@@ -472,6 +472,10 @@ int layer_backend_window(Id layer) {
 }
 Id main_window() { return g_main_window; }
 Id key_window() { return g_key_window; }
+const std::vector<Id>& open_windows() { return all_windows(); }
+bool any_window_visible() {
+  return std::any_of(all_windows().begin(), all_windows().end(), [](Id window) { return S(window).visible; });
+}
 
 Id view_hit_test(Id view, Point p) {
   const State& s = S(view);
@@ -666,9 +670,9 @@ signed char window_is_key(Id self, Sel) { return S(self).key; }
 signed char window_is_main(Id self, Sel) { return g_main_window == self; }
 signed char window_is_visible(Id self, Sel) { return S(self).visible && !S(self).miniaturized; }
 
-void window_close(Id self, Sel) {
+bool close_window(Id self) {
   State& s = S(self);
-  if (s.backend_id == 0) return;
+  if (s.backend_id == 0) return false;
   tell_delegate(self, "windowWillClose:", nullptr);
   post("NSWindowWillCloseNotification", self);
   window_order_out(self, nullptr, nullptr);
@@ -677,6 +681,10 @@ void window_close(Id self, Sel) {
   auto& list = all_windows();
   list.erase(std::remove(list.begin(), list.end(), self), list.end());
   s.backend_id = 0;
+  return true;
+}
+void window_close(Id self, Sel) {
+  if (close_window(self)) note_window_closed();
 }
 void window_perform_close(Id self, Sel, Id) {
   Id delegate = S(self).delegate;
@@ -741,7 +749,7 @@ std::int64_t window_at_point(Class, Sel, Point p, std::int64_t) {
   return 0;
 }
 void window_dealloc(Id self, Sel) {
-  window_close(self, nullptr);
+  close_window(self);
   ak_dealloc(self, nullptr);
 }
 

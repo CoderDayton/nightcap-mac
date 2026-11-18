@@ -437,6 +437,56 @@ int probe_is_active(void) { return [NSApp isActive]; }
 int probe_became_active(void) { return g_became_active; }
 int probe_resigned_active(void) { return g_resigned_active; }
 
+static int g_asked_after_last_window, g_asked_to_terminate;
+
+@interface NSApplication (Quit)
+- (id)windows;
+@end
+@interface NSArray (Quit)
+- (id)objectAtIndex:(NSUInteger)index;
+@end
+@interface NSWindow (Quit)
+- (void)close;
+@end
+
+@interface QuitDelegate : NSObject
+@end
+@implementation QuitDelegate
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(id)app {
+  g_asked_after_last_window++;
+  return YES;
+}
+- (NSInteger)applicationShouldTerminate:(id)app {
+  g_asked_to_terminate++;
+  return 0;
+}
+@end
+
+static void quit_setup(void) {
+  [NSApp setDelegate:[QuitDelegate new]];
+  [NSApp finishLaunching];
+  g_asked_after_last_window = g_asked_to_terminate = 0;
+}
+
+int probe_close_every_window(void) {
+  quit_setup();
+  id windows = [NSApp windows];
+  NSUInteger count = [windows count];
+  for (NSUInteger i = 0; i < count; ++i) [[windows objectAtIndex:i] close];
+  return (int)count;
+}
+
+int probe_close_a_second_window(void) {
+  quit_setup();
+  id second = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {100, 100}} styleMask:1 backing:2 defer:NO];
+  [second makeKeyAndOrderFront:nil];
+  [second close];
+  return 1;
+}
+
+int probe_asked_after_last_window(void) { return g_asked_after_last_window; }
+int probe_asked_to_terminate(void) { return g_asked_to_terminate; }
+
 int probe_links_opened(void) { return g_opened; }
 int probe_last_link_length(void) { return g_last_link_length; }
 

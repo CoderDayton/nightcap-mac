@@ -74,6 +74,21 @@ TEST(CrashReportPolicyTest, IsMandatoryInComposedRuntimePolicy) {
   EXPECT_FALSE(parsed.contains("FIntRenderForceVideoMemorySize"));
 }
 
+TEST(RuntimeClientSettingsTest, TurnsOffTheClientsOwnUpdater) {
+  std::string merged;
+  std::string error;
+  ASSERT_TRUE(MergeRuntimeClientSettingsOverrides(
+      R"({"FFlagDebugDisableAppUpdateChecks2":"False","DFFlagEnableMacBackgroundAppUpdate":"True"})", &merged,
+      &error))
+      << error;
+  const nlohmann::json parsed = nlohmann::json::parse(merged, nullptr, false, true);
+  ASSERT_TRUE(parsed.is_object());
+  EXPECT_EQ(parsed.at("FFlagDebugDisableAppUpdateChecks2"), "True");
+  EXPECT_EQ(parsed.at("DFFlagDebugDisableAppUpdateChecks2"), "True");
+  EXPECT_EQ(parsed.at("FFlagEnableMacBackgroundAppUpdate"), "False");
+  EXPECT_EQ(parsed.at("DFFlagEnableMacBackgroundAppUpdate"), "False");
+}
+
 TEST(CrashReportPolicyTest, IsIdempotent) {
   std::string first;
   std::string second;
