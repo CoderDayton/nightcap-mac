@@ -8,10 +8,8 @@ add_library(nightcap_runtime_support STATIC
   crash_report_policy.cc
   environment.cc
   failure_dialog.cc
-  fleasion.cc
   helper_program.cc
   launch_policy.cc
-  network_proxy.cc
   paths.cc
   performance_policy.cc
   roblox_cache.cc
@@ -21,13 +19,11 @@ add_library(nightcap_runtime_support STATIC
   text_file.cc)
 add_library(Nightcap::RuntimeSupport ALIAS nightcap_runtime_support)
 target_include_directories(nightcap_runtime_support PUBLIC "${PROJECT_SOURCE_DIR}/include")
-# OpenSSL reads Fleasion's CA into its trust bundle.
-find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 find_package(nlohmann_json REQUIRED)
 target_link_libraries(nightcap_runtime_support PUBLIC Nightcap::Instance)
-target_link_libraries(nightcap_runtime_support PRIVATE Nightcap::Perf OpenSSL::Crypto nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+target_link_libraries(nightcap_runtime_support PRIVATE Nightcap::Perf nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 include(GNUInstallDirs)
-set_property(SOURCE helper_program.cc payload_update_preflight.cc APPEND PROPERTY COMPILE_DEFINITIONS
+set_property(SOURCE helper_program.cc APPEND PROPERTY COMPILE_DEFINITIONS
   NIGHTCAP_INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}")
 
 set_property(SOURCE build_info.cc APPEND PROPERTY COMPILE_DEFINITIONS ${NIGHTCAP_BUILD_INFO_DEFINITIONS})
@@ -39,23 +35,15 @@ if(PKG_CONFIG_FOUND)
   pkg_check_modules(GIO QUIET IMPORTED_TARGET gio-2.0)
 endif()
 if(TARGET PkgConfig::GIO)
-  add_library(nightcap_runtime_gio STATIC desktop_browser.cc desktop_notification.cc system_proxy.cc)
+  add_library(nightcap_runtime_gio STATIC desktop_browser.cc desktop_notification.cc)
   add_library(Nightcap::RuntimeGio ALIAS nightcap_runtime_gio)
   target_link_libraries(nightcap_runtime_gio
     PUBLIC Nightcap::RuntimeSupport PkgConfig::GIO
     PRIVATE Nightcap::CompileOptions)
 endif()
 
-# Starts nightcap-updater before a session and in its background.
 find_package(nlohmann_json QUIET)
 if(TARGET nlohmann_json::nlohmann_json)
-  find_package(Threads REQUIRED)
-  add_library(nightcap_update_preflight STATIC payload_update_preflight.cc)
-  add_library(Nightcap::UpdatePreflight ALIAS nightcap_update_preflight)
-  target_link_libraries(nightcap_update_preflight
-    PUBLIC Nightcap::RuntimeSupport Threads::Threads
-    PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
-
   add_library(nightcap_custom_font STATIC custom_font.cc)
   add_library(Nightcap::CustomFont ALIAS nightcap_custom_font)
   target_include_directories(nightcap_custom_font PUBLIC "${PROJECT_SOURCE_DIR}/include")

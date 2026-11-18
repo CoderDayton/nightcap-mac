@@ -34,7 +34,7 @@
 #include <utility>
 #include <vector>
 
-#include "nightcap/runtime/network_proxy.h"
+#include "nightcap/network/proxy.h"
 #include "nightcap/runtime/webview_helper_launcher.h"
 #include "webview/webview_helper_policy.h"
 
@@ -81,7 +81,7 @@ struct AppState {
   bool host_decides_navigation = false;
   GtkApplication* application = nullptr;
   WebKitNetworkSession* network_session = nullptr;
-  std::optional<nightcap::runtime::NetworkProxyConfig> proxy;
+  std::optional<nightcap::network::Proxy> proxy;
   std::string initial_url;
   std::string pending_navigation_url;
   std::string pending_roblox_cookie;
@@ -292,13 +292,18 @@ bool InitializeNetworkSession(AppState* state) {
   const bool use_system_proxy =
       system_proxy != nullptr && system_proxy[0] != '\0' &&
       std::string_view(system_proxy) != "0";
-  state->proxy = nightcap::runtime::ReadNetworkProxy(
+  state->proxy = nightcap::network::proxy_from_environment(
       nightcap::runtime::ProcessEnvironment());
   if (state->proxy.has_value()) {
-    auto proxy = *state->proxy;
-    if (proxy.scheme == "socks5h") proxy.scheme = "socks5";
-    const std::string proxy_url =
-        nightcap::runtime::BuildNetworkProxyUrl(proxy, true);
+    const auto& proxy = *state->proxy;
+    const auto webkit_url = [&proxy](nightcap::network::Credentials credentials) {
+      std::string url = nightcap::network::proxy_url(proxy, credentials);
+      if (proxy.scheme == nightcap::network::ProxyScheme::kSocks5h) {
+        url.replace(0, nightcap::network::scheme_name(proxy.scheme).size(), "socks5");
+      }
+      return url;
+    };
+    const std::string proxy_url = webkit_url(nightcap::network::Credentials::kInclude);
     WebKitNetworkProxySettings* settings =
         webkit_network_proxy_settings_new(proxy_url.c_str(), nullptr);
     if (settings == nullptr) {
@@ -312,7 +317,7 @@ bool InitializeNetworkSession(AppState* state) {
     std::cerr << "[webview] "
               << (use_system_proxy ? "normalized system" : "configured")
               << " proxy applied: "
-              << nightcap::runtime::BuildNetworkProxyUrl(proxy) << '\n';
+              << webkit_url(nightcap::network::Credentials::kOmit) << '\n';
   }
 
   WebKitCookieManager* cookies =

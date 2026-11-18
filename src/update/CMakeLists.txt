@@ -10,6 +10,17 @@ if(PKG_CONFIG_FOUND)
   pkg_check_modules(MINIZIP QUIET IMPORTED_TARGET GLOBAL minizip)
   pkg_check_modules(LIBYAML QUIET IMPORTED_TARGET GLOBAL yaml-0.1)
 endif()
+
+if(Threads_FOUND AND TARGET nlohmann_json::nlohmann_json)
+  include(GNUInstallDirs)
+  add_library(nightcap_update_client STATIC client/client.cc)
+  add_library(Nightcap::UpdateClient ALIAS nightcap_update_client)
+  target_include_directories(nightcap_update_client PUBLIC "${PROJECT_SOURCE_DIR}/include")
+  target_compile_definitions(nightcap_update_client PRIVATE NIGHTCAP_INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}")
+  target_link_libraries(nightcap_update_client
+    PUBLIC Nightcap::RuntimeSupport Threads::Threads
+    PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+endif()
 if(NOT (Threads_FOUND AND TARGET CURL::libcurl AND TARGET OpenSSL::Crypto
         AND TARGET nlohmann_json::nlohmann_json AND TARGET PkgConfig::MINIZIP AND TARGET PkgConfig::LIBYAML))
   message(STATUS "Nightcap: the updater needs libcurl, OpenSSL, nlohmann_json, minizip and libyaml; not built")

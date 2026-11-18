@@ -499,7 +499,7 @@ network:
   EXPECT_FALSE(settings.window.high_dpi);
   EXPECT_TRUE(settings.input.system_cursor);
   EXPECT_EQ(settings.appearance.theme, Theme::kLight) << "an empty variable is unset";
-  const std::optional<runtime::NetworkProxyConfig> proxy = EffectiveProxy(settings);
+  const std::optional<network::Proxy> proxy = EffectiveProxy(settings);
   ASSERT_TRUE(proxy.has_value());
   EXPECT_EQ(proxy->host, "env-proxy.example.test");
   EXPECT_EQ(proxy->port, 1080);
@@ -585,7 +585,7 @@ TEST(ConfigLoadTest, FleasionRoutesThroughItsLoopbackPort) {
   EXPECT_TRUE(loaded.settings.fleasion.enabled);
   EXPECT_TRUE(loaded.settings.fleasion.clear_cache_on_launch);
   EXPECT_EQ(loaded.settings.fleasion.ca_certificate, std::filesystem::path("/tmp/fleasion-ca.crt"));
-  std::optional<runtime::NetworkProxyConfig> proxy = EffectiveProxy(loaded.settings);
+  std::optional<network::Proxy> proxy = EffectiveProxy(loaded.settings);
   ASSERT_TRUE(proxy.has_value());
   EXPECT_EQ(proxy->host, "127.0.0.1");
   EXPECT_EQ(proxy->port, 59443);

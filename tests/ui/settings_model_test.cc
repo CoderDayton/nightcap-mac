@@ -1015,7 +1015,7 @@ TEST_F(SettingsModelTest, ProxyTypeAndLoginNeedAFixedProxy) {
   config::LoadResult loaded = LoadFile();
   ASSERT_TRUE(loaded) << loaded.error;
   ASSERT_TRUE(config::EffectiveProxy(loaded.settings).has_value());
-  EXPECT_EQ(config::EffectiveProxy(loaded.settings)->scheme, "socks5h");
+  EXPECT_EQ(config::EffectiveProxy(loaded.settings)->scheme, network::ProxyScheme::kSocks5h);
   EXPECT_EQ(config::EffectiveProxy(loaded.settings)->username, "me");
   EXPECT_EQ(config::EffectiveProxy(loaded.settings)->password, "");
 

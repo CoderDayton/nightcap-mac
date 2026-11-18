@@ -40,6 +40,7 @@ target_link_libraries(nightcap_webview_helper PRIVATE
   Nightcap::WebViewLauncher
   Nightcap::WebViewHelperPolicy
   Nightcap::RuntimeSupport
+  Nightcap::Network
   Nightcap::CompileOptions
   PkgConfig::GTK4
   PkgConfig::WEBKITGTK6)

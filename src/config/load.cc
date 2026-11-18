@@ -271,9 +271,7 @@ bool CheckProxy(const Settings& settings, std::string* error) {
         "username";
     return false;
   }
-  if (network.proxy_host.has_value() &&
-      !runtime::ParseNetworkProxyConfig(*network.proxy_host, *network.proxy_port, network.proxy_scheme.value_or("http"),
-                                        network.proxy_username.value_or(""), network.proxy_password.value_or(""))) {
+  if (network.proxy_host.has_value() && !FixedProxy(network)) {
     *error =
         "network proxy must use a valid host without a scheme, a port from 1 to 65535, an HTTP or SOCKS5 scheme, and "
         "valid credentials";
@@ -287,12 +285,10 @@ bool CheckFleasion(const Settings& settings, std::string* error) {
   if (!fleasion.enabled) return true;
   bool valid = !settings.network.use_system_proxy;
   if (settings.network.proxy_host.has_value()) {
-    const std::optional<runtime::NetworkProxyConfig> fixed = runtime::ParseNetworkProxyConfig(
-        *settings.network.proxy_host, *settings.network.proxy_port, settings.network.proxy_scheme.value_or("http"),
-        settings.network.proxy_username.value_or(""), settings.network.proxy_password.value_or(""));
+    const std::optional<network::Proxy> fixed = FixedProxy(settings.network);
     // In env mode a fixed proxy must be Fleasion's own; hosts mode takes none.
     valid = valid && fleasion.proxy_mode == FleasionProxyMode::kEnvironment && fixed && fixed->host == "127.0.0.1" &&
-            fixed->port == fleasion.proxy_port && fixed->scheme == "http" && fixed->username.empty();
+            fixed->port == fleasion.proxy_port && fixed->scheme == network::ProxyScheme::kHttp && fixed->username.empty();
   }
   if (!valid) {
     *error =
@@ -443,12 +439,12 @@ bool ExportEnvironment(const Settings& settings, std::string* error) {
     exported = SetVariable(name.c_str(), Format(field, rule), error);
   });
   if (!exported) return false;
-  const std::optional<runtime::NetworkProxyConfig> proxy = EffectiveProxy(settings);
+  const std::optional<network::Proxy> proxy = EffectiveProxy(settings);
   if (!proxy.has_value()) return true;
-  const std::string url = runtime::BuildNetworkProxyUrl(*proxy, true);
+  const std::string url = network::proxy_url(*proxy, network::Credentials::kInclude);
   return SetVariable("NIGHTCAP_HTTP_PROXY_HOST", proxy->host, error) &&
          SetVariable("NIGHTCAP_HTTP_PROXY_PORT", std::to_string(proxy->port), error) &&
-         SetVariable("NIGHTCAP_HTTP_PROXY_SCHEME", proxy->scheme, error) &&
+         SetVariable("NIGHTCAP_HTTP_PROXY_SCHEME", std::string(network::scheme_name(proxy->scheme)), error) &&
          SetVariable("NIGHTCAP_HTTP_PROXY_USERNAME", proxy->username, error) &&
          SetVariable("NIGHTCAP_HTTP_PROXY_PASSWORD", proxy->password, error) &&
          SetVariable("http_proxy", url, error) && SetVariable("https_proxy", url, error) &&

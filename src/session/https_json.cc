@@ -10,7 +10,7 @@
 #include <mutex>
 
 #include "nightcap/runtime/environment.h"
-#include "nightcap/runtime/network_proxy.h"
+#include "nightcap/network/proxy.h"
 
 namespace nightcap::session {
 namespace {
@@ -109,9 +109,9 @@ std::optional<nlohmann::json> GetHttpsJson(const std::string& url,
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteHttpResponse);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
   std::string proxy_url;
-  const auto proxy = runtime::ReadNetworkProxy(runtime::ProcessEnvironment());
+  const auto proxy = network::proxy_from_environment(runtime::ProcessEnvironment());
   if (proxy.has_value()) {
-    proxy_url = runtime::BuildNetworkProxyUrl(*proxy);
+    proxy_url = network::proxy_url(*proxy);
     curl_easy_setopt(curl, CURLOPT_PROXY, proxy_url.c_str());
     if (!proxy->username.empty()) {
       curl_easy_setopt(curl, CURLOPT_PROXYUSERNAME, proxy->username.c_str());

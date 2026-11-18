@@ -32,7 +32,7 @@
 #include "nightcap/runtime/build_info.h"
 #include "nightcap/runtime/custom_font.h"
 #include "nightcap/runtime/environment.h"
-#include "nightcap/runtime/fleasion.h"
+#include "nightcap/network/fleasion.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/roblox_cache.h"
 #include "nightcap/runtime/session_log.h"
@@ -758,11 +758,11 @@ struct FleasionProbe {
 void ProbeFleasion(GTask* task, gpointer, gpointer data, GCancellable*) {
   auto* probe = static_cast<FleasionProbe*>(data);
   probe->reachable =
-      nightcap::runtime::FleasionProxyReachable(probe->port, 100);
+      nightcap::network::accepts_connections(probe->port, std::chrono::milliseconds(100));
   if (!probe->reachable) {
     const nightcap::runtime::ProcessEnvironment environment;
     probe->sober_missing =
-        nightcap::runtime::SoberInstalled(
+        nightcap::network::sober_installed(
             environment, nightcap::runtime::Paths::FromEnvironment(environment).home()) ==
         std::optional<bool>(false);
   }

@@ -54,7 +54,7 @@
 #include "nightcap/runtime/environment.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/failure_dialog.h"
-#include "nightcap/runtime/fleasion.h"
+#include "nightcap/network/fleasion.h"
 #ifdef NIGHTCAP_HAS_SKY_PACK
 #include "nightcap/ui/sky_pack.h"
 #endif
@@ -69,14 +69,16 @@
 #ifdef NIGHTCAP_HAS_RUNTIME_GIO
 #include "nightcap/runtime/desktop_browser.h"
 #include "nightcap/runtime/desktop_notification.h"
-#include "nightcap/runtime/system_proxy.h"
+#endif
+#ifdef NIGHTCAP_HAS_NETWORK_GIO
+#include "nightcap/network/system_proxy.h"
 #endif
 #include "nightcap/runtime/roblox_cache.h"
 #include "nightcap/runtime/command_line.h"
 #include "nightcap/runtime/build_info.h"
 #include "nightcap/runtime/support_bundle.h"
 #ifdef NIGHTCAP_HAS_UPDATER
-#include "nightcap/runtime/payload_update_preflight.h"
+#include "nightcap/update/client.h"
 #endif
 #include "nightcap/runtime/session_log.h"
 #include "nightcap/runtime/launch_policy.h"
@@ -495,7 +497,7 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
   // With nothing on Fleasion's port its proxy would fail every request,
   // the update included, so this launch goes without it.
   if (settings.fleasion.enabled && settings.fleasion.proxy_mode == nightcap::config::FleasionProxyMode::kEnvironment &&
-      !nightcap::runtime::FleasionProxyReachable(settings.fleasion.proxy_port, 250)) {
+      !nightcap::network::accepts_connections(settings.fleasion.proxy_port, std::chrono::milliseconds(250))) {
     std::fprintf(stderr, "nightcap: nothing is listening on Fleasion's proxy port %d; starting without Fleasion\n",
                  settings.fleasion.proxy_port);
     settings.fleasion.enabled = false;
@@ -507,26 +509,26 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
       std::error_code missing;
       if (base.empty() && std::filesystem::is_regular_file(system, missing)) base = system;
     }
-    const nightcap::runtime::FleasionTrust trust = nightcap::runtime::PrepareFleasionTrust(
+    const auto trust = nightcap::network::build_fleasion_bundle(
         settings.fleasion.ca_certificate.value_or(
-            nightcap::runtime::DefaultFleasionCertificate(environment, paths.home())),
-        base, fleasion_bundle(paths));
+            nightcap::network::fleasion_certificate_path(environment, paths.home())),
+        base, fleasion_bundle(paths), std::time(nullptr));
     if (!trust) {
-      std::fprintf(stderr, "nightcap: %s; starting without Fleasion\n", trust.error.c_str());
+      std::fprintf(stderr, "nightcap: %s; starting without Fleasion\n", trust.error().message.c_str());
       settings.fleasion.enabled = false;
     }
   }
-#ifdef NIGHTCAP_HAS_RUNTIME_GIO
+#ifdef NIGHTCAP_HAS_NETWORK_GIO
   if (settings.network.use_system_proxy && !nightcap::config::EffectiveProxy(settings)) {
-    const nightcap::runtime::SystemProxyResult system = nightcap::runtime::ResolveSystemProxy();
+    const auto system = nightcap::network::resolve_system_proxy();
     if (!system) {
-      std::fprintf(stderr, "[nightcap] system proxy: %s; connecting directly\n", system.error.c_str());
-    } else if (system.proxy) {
-      settings.network.proxy_host = system.proxy->host;
-      settings.network.proxy_port = std::to_string(system.proxy->port);
-      settings.network.proxy_scheme = system.proxy->scheme;
+      std::fprintf(stderr, "[nightcap] system proxy: %s; connecting directly\n", system.error().message.c_str());
+    } else if (const auto& proxy = *system) {
+      settings.network.proxy_host = proxy->host;
+      settings.network.proxy_port = std::to_string(proxy->port);
+      settings.network.proxy_scheme = std::string(nightcap::network::scheme_name(proxy->scheme));
       settings.network.use_system_proxy = false;
-      std::fprintf(stderr, "[nightcap] system proxy: %s\n", nightcap::runtime::BuildNetworkProxyUrl(*system.proxy).c_str());
+      std::fprintf(stderr, "[nightcap] system proxy: %s\n", nightcap::network::proxy_url(*proxy).c_str());
     }
   }
 #endif
@@ -745,18 +747,18 @@ bool prepare_client_files(const nightcap::config::Settings& settings, const std:
 std::filesystem::path installed_client() {
   const nightcap::runtime::ProcessEnvironment environment;
   const auto paths = nightcap::runtime::Paths::FromEnvironment(environment);
-  const auto preflight = nightcap::runtime::RunPayloadUpdatePreflight(environment, paths);
-  if (!preflight) {
-    const std::string reason = nightcap::runtime::DescribeUpdateFailure(preflight.details);
-    std::fprintf(stderr, "nightcap: %s: %s\n", preflight.error.c_str(), reason.c_str());
+  const auto updated = nightcap::update::run_startup_update(environment, paths);
+  if (!updated) {
+    const std::string reason = nightcap::update::describe_update_failure(updated.error().message);
+    std::fprintf(stderr, "nightcap: Roblox update preflight failed: %s\n", reason.c_str());
     (void)nightcap::runtime::ShowFailureDialog(
         environment, "Nightcap could not update or verify the Roblox installation.\n\n" + reason);
     return {};
   }
-  std::filesystem::path executable = nightcap::runtime::ActiveClientExecutable(paths);
+  std::filesystem::path executable = nightcap::update::active_client_executable(paths);
   if (executable.empty()) {
     std::fprintf(stderr, "nightcap: no Roblox client is installed%s\n",
-                 preflight.attempted ? "" : ", and nightcap-updater was not found to install one");
+                 *updated ? "" : ", and nightcap-updater was not found to install one");
   }
   return executable;
 }
@@ -842,7 +844,7 @@ int main(int argc, char** argv, char** envp) {
     nightcap::darwin::set_open_url_source(take_launch_links);
   }
 #ifdef NIGHTCAP_HAS_UPDATER
-  nightcap::runtime::BackgroundPayloadUpdate background_update;
+  nightcap::update::BackgroundUpdate background_update;
   if (installed) {
     executable = installed_client();
     if (executable.empty()) return 1;
@@ -859,7 +861,7 @@ int main(int argc, char** argv, char** envp) {
       }
     }
     const nightcap::runtime::ProcessEnvironment environment;
-    background_update.Start(environment, nightcap::runtime::Paths::FromEnvironment(environment));
+    background_update.start(environment, nightcap::runtime::Paths::FromEnvironment(environment));
   }
 #endif
 

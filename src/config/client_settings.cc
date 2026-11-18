@@ -7,7 +7,7 @@
 #include <utility>
 
 #include "nightcap/config/fflags_file.h"
-#include "nightcap/runtime/fleasion.h"
+#include "nightcap/network/fleasion.h"
 #include "nightcap/runtime/text_file.h"
 
 namespace nightcap::config {
@@ -37,14 +37,13 @@ ClientSettingsJson BuildClientSettings(const Settings& settings, const std::file
     return result;
   }
   result.json = std::move(*merged_frame_rate);
-  std::string error;
   if (settings.fleasion.enabled) {
-    std::string merged;
-    if (!runtime::MergeFleasionClientSettingsOverrides(result.json, &merged, &error)) {
-      result.error = "integrations.fleasion: " + error;
+    auto merged = network::merge_fleasion_flags(result.json);
+    if (!merged) {
+      result.error = "integrations.fleasion: " + merged.error().message;
       return result;
     }
-    result.json = std::move(merged);
+    result.json = std::move(*merged);
   }
   return result;
 }

@@ -9,11 +9,12 @@ target_link_libraries(nightcap PRIVATE
   Nightcap::Config
   Nightcap::RuntimeSupport
   Nightcap::Perf
+  Nightcap::Network
   Nightcap::GameSession
   Nightcap::CompileOptions)
 # With the updater built, nightcap alone runs the installed client.
-if(TARGET Nightcap::UpdatePreflight AND TARGET Nightcap::Update)
-  target_link_libraries(nightcap PRIVATE Nightcap::UpdatePreflight)
+if(TARGET Nightcap::UpdateClient AND TARGET Nightcap::Update)
+  target_link_libraries(nightcap PRIVATE Nightcap::UpdateClient)
   target_compile_definitions(nightcap PRIVATE
     NIGHTCAP_HAS_UPDATER
     NIGHTCAP_DEFAULT_SYSTEM_ROOT="${CMAKE_BINARY_DIR}/darwin-root")
@@ -25,6 +26,10 @@ endif()
 if(TARGET Nightcap::RuntimeGio)
   target_link_libraries(nightcap PRIVATE Nightcap::RuntimeGio)
   target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_RUNTIME_GIO)
+endif()
+if(TARGET Nightcap::NetworkGio)
+  target_link_libraries(nightcap PRIVATE Nightcap::NetworkGio)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_NETWORK_GIO)
 endif()
 if(TARGET Nightcap::SkyPack)
   target_link_libraries(nightcap PRIVATE Nightcap::SkyPack)

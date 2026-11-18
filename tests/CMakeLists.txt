@@ -391,8 +391,6 @@ add_executable(runtime_base_test
   runtime/command_line_test.cc
   runtime/crash_report_policy_test.cc
   runtime/failure_dialog_test.cc
-  runtime/fleasion_test.cc
-  runtime/fleasion_trust_test.cc
   runtime/helper_program_test.cc
   runtime/launch_policy_test.cc
   runtime/paths_test.cc
@@ -400,14 +398,12 @@ add_executable(runtime_base_test
   runtime/roblox_theme_test.cc
   runtime/session_log_test.cc
   runtime/support_bundle_test.cc)
-find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 target_link_libraries(runtime_base_test PRIVATE
   Nightcap::RuntimeSupport
-  OpenSSL::Crypto
   Nightcap::CompileOptions
   GTest::gtest_main)
 if(TARGET Nightcap::RuntimeGio)
-  target_sources(runtime_base_test PRIVATE runtime/desktop_notification_test.cc runtime/system_proxy_test.cc)
+  target_sources(runtime_base_test PRIVATE runtime/desktop_notification_test.cc)
   target_link_libraries(runtime_base_test PRIVATE Nightcap::RuntimeGio)
 endif()
 gtest_discover_tests(runtime_base_test)
@@ -448,6 +444,30 @@ target_link_libraries(perf_test PRIVATE
   GTest::gtest_main)
 gtest_discover_tests(perf_test)
 
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+add_executable(network_test
+  network/proxy_test.cc
+  network/fleasion_test.cc)
+target_link_libraries(network_test PRIVATE
+  Nightcap::Network
+  OpenSSL::Crypto
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+if(TARGET Nightcap::NetworkGio)
+  target_sources(network_test PRIVATE network/system_proxy_test.cc)
+  target_link_libraries(network_test PRIVATE Nightcap::NetworkGio)
+endif()
+gtest_discover_tests(network_test)
+
+if(TARGET Nightcap::UpdateClient)
+  add_executable(update_client_test update/client_test.cc)
+  target_link_libraries(update_client_test PRIVATE
+    Nightcap::UpdateClient
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(update_client_test)
+endif()
+
 if(TARGET Nightcap::CustomFont)
   find_package(nlohmann_json REQUIRED)
   add_executable(custom_font_test runtime/custom_font_test.cc)
@@ -457,25 +477,6 @@ if(TARGET Nightcap::CustomFont)
     Nightcap::CompileOptions
     GTest::gtest_main)
   gtest_discover_tests(custom_font_test)
-endif()
-
-if(TARGET Nightcap::UpdatePreflight)
-  add_executable(native_update_helper_fixture runtime/native_update_helper_fixture.cc)
-  add_executable(native_progress_helper_fixture runtime/native_progress_helper_fixture.cc)
-  target_link_libraries(native_update_helper_fixture PRIVATE Nightcap::CompileOptions)
-  target_link_libraries(native_progress_helper_fixture PRIVATE Nightcap::CompileOptions)
-  add_executable(update_preflight_test runtime/payload_update_preflight_test.cc)
-  target_link_libraries(update_preflight_test PRIVATE
-    Nightcap::UpdatePreflight
-    Nightcap::CompileOptions
-    GTest::gtest_main)
-  target_compile_definitions(update_preflight_test PRIVATE
-    "NIGHTCAP_TEST_UPDATE_HELPER=\"$<TARGET_FILE:native_update_helper_fixture>\""
-    "NIGHTCAP_TEST_PROGRESS_HELPER=\"$<TARGET_FILE:native_progress_helper_fixture>\"")
-  add_dependencies(update_preflight_test
-    native_update_helper_fixture
-    native_progress_helper_fixture)
-  gtest_discover_tests(update_preflight_test)
 endif()
 
 if(TARGET Nightcap::Platform)

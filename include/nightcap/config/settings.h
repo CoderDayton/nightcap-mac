@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-#include "nightcap/runtime/network_proxy.h"
+#include "nightcap/network/proxy.h"
 
 namespace nightcap::config {
 
@@ -151,7 +151,8 @@ struct Settings {
   DiscordRpcSettings discord_rpc;
 };
 
-std::optional<runtime::NetworkProxyConfig> EffectiveProxy(const Settings& settings);
+std::optional<network::Proxy> FixedProxy(const NetworkSettings& network);
+std::optional<network::Proxy> EffectiveProxy(const Settings& settings);
 
 std::optional<FrameRateLimit> ParseFrameRateLimit(std::string_view value);
 std::string FrameRateLimitName(const FrameRateLimit& limit);
