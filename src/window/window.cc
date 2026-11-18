@@ -22,7 +22,7 @@
 #include "nightcap/graphics/present_mode_policy.h"
 #include "nightcap/platform/application.h"
 #include "nightcap/platform/display_refresh.h"
-#include "nightcap/runtime/memory_limit.h"
+#include "nightcap/perf/memory_watch.h"
 #include "window/creation_policy.h"
 #include "window/host_surface_commit_gate.h"
 #include "window/present_gate.h"
@@ -463,17 +463,17 @@ void LogPerf(Host& host) {
     return;
   }
   if (now - host.perf_last_ns < kPerfIntervalNs) return;
-  const runtime::ProcessMemoryUsage memory = runtime::ReadCurrentProcessMemory();
+  const std::optional<perf::MemoryUsage> memory = perf::read_own_memory();
   const std::uint64_t presents = PresentedFrames();
   const double seconds = static_cast<double>(now - host.perf_last_ns) / 1e9;
   const double fps = static_cast<double>(presents - host.perf_last_presents) / seconds;
   host.perf_last_ns = now;
   host.perf_last_presents = presents;
-  if (!memory.valid) return;
+  if (!memory) return;
   std::fprintf(stderr, "  [perf] process rss_mib=%llu swap_mib=%llu threads=%llu fds=%d presents=%llu fps=%.1f\n",
-               static_cast<unsigned long long>(memory.resident_bytes >> 20),
-               static_cast<unsigned long long>(memory.swap_bytes >> 20),
-               static_cast<unsigned long long>(memory.threads), runtime::CountOpenFileDescriptors(),
+               static_cast<unsigned long long>(memory->resident_bytes >> 20),
+               static_cast<unsigned long long>(memory->swap_bytes >> 20),
+               static_cast<unsigned long long>(memory->threads), perf::count_open_descriptors(),
                static_cast<unsigned long long>(presents), fps);
 }
 

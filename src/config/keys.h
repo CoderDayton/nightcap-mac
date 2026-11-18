@@ -48,7 +48,7 @@ inline constexpr Named<PresentMode> kPresentModes[] = {{PresentMode::kAuto, "aut
                                                        {PresentMode::kFifo, "fifo"},
                                                        {PresentMode::kMailbox, "mailbox"},
                                                        {PresentMode::kImmediate, "immediate"}};
-inline constexpr Named<GameMode> kGameModes[] = {{GameMode::kAuto, "auto"}, {GameMode::kOn, "on"}, {GameMode::kOff, "off"}};
+inline constexpr Named<GameMode> kGameModes[] = {{GameMode::kAuto, "auto"}, {GameMode::kOff, "off"}};
 inline constexpr Named<OverlayPosition> kOverlayPositions[] = {{OverlayPosition::kTopCenter, "top_center"},
                                                                {OverlayPosition::kTopRight, "top_right"},
                                                                {OverlayPosition::kBottomLeft, "bottom_left"},

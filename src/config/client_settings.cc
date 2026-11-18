@@ -8,10 +8,20 @@
 
 #include "nightcap/config/fflags_file.h"
 #include "nightcap/runtime/fleasion.h"
-#include "nightcap/runtime/frame_rate_policy.h"
 #include "nightcap/runtime/text_file.h"
 
 namespace nightcap::config {
+
+perf::FrameRate ToFrameRate(const FrameRateLimit& limit) {
+  using Mode = perf::FrameRate::Mode;
+  switch (limit.mode) {
+    case FrameRateLimit::Mode::kDisplay: return {Mode::kDisplay, 0};
+    case FrameRateLimit::Mode::kFixed: return {Mode::kFixed, limit.fixed_fps};
+    case FrameRateLimit::Mode::kUnlimited: return {Mode::kUnlimited, 0};
+    case FrameRateLimit::Mode::kUnmanaged: break;
+  }
+  return {};
+}
 
 ClientSettingsJson BuildClientSettings(const Settings& settings, const std::filesystem::path& fflags_file) {
   ClientSettingsJson result;
@@ -21,13 +31,13 @@ ClientSettingsJson BuildClientSettings(const Settings& settings, const std::file
     return result;
   }
   result.from_file = fflags.count;
-  const runtime::FrameRatePolicy policy =
-      runtime::ParseFrameRatePolicy(FrameRateLimitName(settings.graphics.frame_rate_limit));
-  std::string error;
-  if (!runtime::MergeFrameRateClientSettingsOverrides(policy, fflags.json, &result.json, &error)) {
-    result.error = "graphics.frame_rate_limit: " + error;
+  auto merged_frame_rate = perf::merge_frame_rate_flags(ToFrameRate(settings.graphics.frame_rate_limit), fflags.json);
+  if (!merged_frame_rate) {
+    result.error = "graphics.frame_rate_limit: " + merged_frame_rate.error().message;
     return result;
   }
+  result.json = std::move(*merged_frame_rate);
+  std::string error;
   if (settings.fleasion.enabled) {
     std::string merged;
     if (!runtime::MergeFleasionClientSettingsOverrides(result.json, &merged, &error)) {

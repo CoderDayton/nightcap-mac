@@ -9,6 +9,7 @@
 #include <string>
 
 #include "nightcap/config/settings.h"
+#include "nightcap/perf/frame_rate.h"
 
 namespace nightcap::config {
 
@@ -20,6 +21,8 @@ struct ClientSettingsJson {
 
   explicit operator bool() const { return error.empty(); }
 };
+
+perf::FrameRate ToFrameRate(const FrameRateLimit& limit);
 
 // A setting that needs a flag fflags.json sets to something else is an
 // error, not a silent choice between them.

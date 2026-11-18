@@ -8,6 +8,7 @@ target_link_libraries(nightcap PRIVATE
   Nightcap::Loader
   Nightcap::Config
   Nightcap::RuntimeSupport
+  Nightcap::Perf
   Nightcap::GameSession
   Nightcap::CompileOptions)
 # With the updater built, nightcap alone runs the installed client.

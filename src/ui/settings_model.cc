@@ -16,7 +16,6 @@
 #include "nightcap/config/fflags_file.h"
 #include "nightcap/config/settings.h"
 #include "nightcap/config/store.h"
-#include "nightcap/runtime/frame_rate_policy.h"
 
 namespace nightcap {
 namespace ui {
@@ -570,7 +569,6 @@ const std::vector<SettingsPage>& SettingsPages() {
                  SettingKind::kChoice,
                  {
                      {"auto", "Automatic"},
-                     {"on", "On"},
                      {"off", "Off"},
                  },
                  "auto",
@@ -978,23 +976,20 @@ bool ToggleState(const Setting& setting, std::string_view value) {
 }
 
 FrameRate ParseFrameRate(std::string_view value) {
-  // The loader's own reading of the key, so the window and Nightcap cannot
-  // disagree about what a value means.
-  const runtime::FrameRatePolicy policy = runtime::ParseFrameRatePolicy(value);
+  const config::FrameRateLimit limit = config::ParseFrameRateLimit(value).value_or(config::FrameRateLimit{});
   FrameRate rate;
-  switch (policy.mode) {
-    case runtime::FrameRateLimitMode::kDisplay:
+  switch (limit.mode) {
+    case config::FrameRateLimit::Mode::kDisplay:
       rate.mode = FrameRateMode::kDisplay;
       break;
-    case runtime::FrameRateLimitMode::kUnlimited:
+    case config::FrameRateLimit::Mode::kUnlimited:
       rate.mode = FrameRateMode::kUnlimited;
       break;
-    case runtime::FrameRateLimitMode::kFixed:
+    case config::FrameRateLimit::Mode::kFixed:
       rate.mode = FrameRateMode::kCustom;
-      rate.custom = policy.fixed_fps;
+      rate.custom = limit.fixed_fps;
       break;
-    case runtime::FrameRateLimitMode::kUnmanaged:
-    case runtime::FrameRateLimitMode::kInvalid:
+    case config::FrameRateLimit::Mode::kUnmanaged:
       break;
   }
   return rate;

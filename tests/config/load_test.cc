@@ -243,6 +243,15 @@ TEST(ConfigLoadTest, AnUnknownValueInTheFileFallsBackToTheDefault) {
   EXPECT_EQ(Text("graphics:\n  vsync: on\n").settings.graphics.vsync, Vsync::kOn);
 }
 
+TEST(ConfigLoadTest, AnOldGameModeOnFallsBackToAuto) {
+  const LoadResult loaded = Text("performance:\n  gamemode: on\n");
+  ASSERT_TRUE(loaded) << loaded.error;
+  EXPECT_EQ(loaded.settings.performance.gamemode, GameMode::kAuto);
+  ASSERT_EQ(loaded.ignored.size(), 1u);
+  EXPECT_NE(loaded.ignored[0].reason.find("performance.gamemode must be auto or off"), std::string::npos)
+      << loaded.ignored[0].reason;
+}
+
 // The file a Nightcap 0.x install already has: Android-only keys are listed
 // and skipped, everything else loads.
 TEST(ConfigLoadTest, ANightcap0xFileLoads) {
@@ -469,7 +478,7 @@ graphics:
   present_mode: fifo
 performance:
   memory_limit_mb: 4096
-  gamemode: on
+  gamemode: auto
 audio:
   output_device: YAML Speakers
 window:

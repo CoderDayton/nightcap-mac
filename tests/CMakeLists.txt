@@ -393,17 +393,13 @@ add_executable(runtime_base_test
   runtime/failure_dialog_test.cc
   runtime/fleasion_test.cc
   runtime/fleasion_trust_test.cc
-  runtime/frame_rate_policy_test.cc
-  runtime/game_mode_test.cc
   runtime/helper_program_test.cc
   runtime/launch_policy_test.cc
-  runtime/memory_limit_test.cc
   runtime/paths_test.cc
   runtime/roblox_cache_test.cc
   runtime/roblox_theme_test.cc
   runtime/session_log_test.cc
-  runtime/support_bundle_test.cc
-  runtime/texture_memory_policy_test.cc)
+  runtime/support_bundle_test.cc)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 target_link_libraries(runtime_base_test PRIVATE
   Nightcap::RuntimeSupport
@@ -440,6 +436,17 @@ target_link_libraries(instance_test PRIVATE
   Nightcap::CompileOptions
   GTest::gtest_main)
 gtest_discover_tests(instance_test)
+
+add_executable(perf_test
+  perf/frame_rate_test.cc
+  perf/game_mode_test.cc
+  perf/memory_watch_test.cc
+  perf/host_hardware_test.cc)
+target_link_libraries(perf_test PRIVATE
+  Nightcap::Perf
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+gtest_discover_tests(perf_test)
 
 if(TARGET Nightcap::CustomFont)
   find_package(nlohmann_json REQUIRED)

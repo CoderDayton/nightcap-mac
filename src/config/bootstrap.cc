@@ -60,12 +60,13 @@ assets:
   texture_overrides: true
 
 performance:
-  # Integer MiB (default: 0): hard RAM cap for the Nightcap process tree.
-  # 0 disables the cap. cgroup v2 also disables swap; other Linux systems use
-  # an RSS+swap watchdog. 6144 is a conservative starting point for 32 GiB RAM.
+  # Integer MiB (default: 0): hard RSS plus swap cap for the Nightcap process,
+  # which the client runs in. 0 disables the cap. 6144 is a conservative
+  # starting point for 32 GiB RAM.
   memory_limit_mb: 0
   # String (default: auto): request Feral GameMode when its host daemon and
-  # client library are available. Supported values: auto, on, off.
+  # client library are available, and release it if it pins Nightcap to some
+  # CPUs. Supported values: auto, off.
   gamemode: auto
   mangohud: false
 

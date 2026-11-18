@@ -25,7 +25,7 @@
 #include <thread>
 #include <utility>
 
-#include "host_hardware.h"
+#include "nightcap/perf/host_hardware.h"
 #include "nightcap/runtime/build_info.h"
 #include "nightcap/instance/launch_link.h"
 #include "nightcap/runtime/text_file.h"
@@ -418,7 +418,8 @@ std::string SessionLog::Header(const Environment& environment,
   const std::filesystem::path executable = ExecutablePath();
   struct utsname system = {};
   const bool has_system = uname(&system) == 0;
-  const GraphicsHardware graphics = DetectGraphicsHardware();
+  const perf::HostHardware& hardware = perf::host_hardware();
+  const perf::GraphicsHardware& graphics = hardware.graphics;
   const unsigned int threads = std::thread::hardware_concurrency();
 
   std::ostringstream output;
@@ -439,13 +440,13 @@ std::string SessionLog::Header(const Environment& environment,
            << system.machine << '"';
   }
   output << " pid=" << getpid() << '\n'
-         << "[nightcap] cpu=\"" << CpuModel() << "\" threads=";
+         << "[nightcap] cpu=\"" << hardware.cpu_model << "\" threads=";
   if (threads == 0) {
     output << "unknown";
   } else {
     output << threads;
   }
-  output << " ram=" << TotalMemory() << " gpu=\"" << graphics.devices
+  output << " ram=" << hardware.memory_text() << " gpu=\"" << graphics.devices
          << "\" gpu_driver=\"" << graphics.drivers
          << "\" display=" << DisplayServer(environment) << " graphics="
          << (graphics_backend.empty() ? "unknown" : graphics_backend) << '\n'

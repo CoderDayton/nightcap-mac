@@ -58,14 +58,14 @@
 #ifdef NIGHTCAP_HAS_SKY_PACK
 #include "nightcap/ui/sky_pack.h"
 #endif
-#include "nightcap/runtime/frame_rate_policy.h"
 #include "nightcap/runtime/helper_program.h"
 #include "cookie_storage.h"
 #include "nightcap/runtime/roblox_theme.h"
-#include "nightcap/runtime/game_mode.h"
-#include "nightcap/runtime/memory_limit.h"
 #include "nightcap/runtime/performance_policy.h"
-#include "nightcap/runtime/texture_memory_policy.h"
+#include "nightcap/perf/frame_rate.h"
+#include "nightcap/perf/game_mode.h"
+#include "nightcap/perf/host_hardware.h"
+#include "nightcap/perf/memory_watch.h"
 #ifdef NIGHTCAP_HAS_RUNTIME_GIO
 #include "nightcap/runtime/desktop_browser.h"
 #include "nightcap/runtime/desktop_notification.h"
@@ -305,41 +305,42 @@ struct Session {
 };
 
 struct Performance {
-  std::optional<nightcap::runtime::GameModeSession> game_mode;
-  std::unique_ptr<nightcap::runtime::MemoryLimitWatchdog> memory_limit;
+  std::optional<nightcap::perf::GameModeSession> game_mode;
+  std::unique_ptr<nightcap::perf::MemoryWatch> memory_limit;
 };
 
 // GameMode, the memory cap and MangoHud, before the client or Vulkan start.
 // libgamemode keeps its D-Bus connection, so it is asked from the game's own process.
 bool start_performance(const nightcap::config::Settings& settings, Performance& running) {
   const nightcap::config::PerformanceSettings& performance = settings.performance;
-  using Policy = nightcap::runtime::GameModePolicy;
-  const Policy policy = performance.gamemode == nightcap::config::GameMode::kOn    ? Policy::kOn
-                        : performance.gamemode == nightcap::config::GameMode::kOff ? Policy::kOff
-                                                                                    : Policy::kAuto;
-  running.game_mode.emplace(nightcap::runtime::GameModeSession::Start(policy));
-  using State = nightcap::runtime::GameModeSessionState;
+  using Policy = nightcap::perf::GameModePolicy;
+  const Policy policy = performance.gamemode == nightcap::config::GameMode::kOff ? Policy::kOff : Policy::kAuto;
+  running.game_mode.emplace(nightcap::perf::GameModeSession::start(policy));
+  using State = nightcap::perf::GameModeState;
   switch (running.game_mode->state()) {
     case State::kActive: std::fputs("[nightcap] GameMode: performance request active\n", stderr); break;
     case State::kAlreadyActive: std::fputs("[nightcap] GameMode: already active for this process\n", stderr); break;
     case State::kDeclinedCorePinning:
-      std::fputs("[nightcap] GameMode: released, since it pinned Nightcap to some of the CPUs. Set pin_cores=no in "
-                 "~/.config/gamemode.ini to keep it, or performance.gamemode: on to accept the pinning\n",
+      if (running.game_mode->owns_request()) {
+        std::fputs("[nightcap] GameMode: changed which CPUs Nightcap runs on and could not be released. Set "
+                   "pin_cores=no in ~/.config/gamemode.ini to avoid the pinning\n",
+                   stderr);
+        break;
+      }
+      std::fputs("[nightcap] GameMode: released, since it changed which CPUs Nightcap runs on. Set pin_cores=no in "
+                 "~/.config/gamemode.ini to keep it\n",
                  stderr);
       break;
-    case State::kUnavailable:
     case State::kRequestFailed:
-      if (policy == Policy::kOn) {
-        std::fprintf(stderr, "[nightcap] GameMode: requested but unavailable: %s\n", running.game_mode->detail().c_str());
-      }
+      std::fprintf(stderr, "[nightcap] GameMode: request failed: %s\n", running.game_mode->detail().c_str());
       break;
     default: break;
   }
   if (performance.memory_limit_mb > 0) {
-    running.memory_limit = std::make_unique<nightcap::runtime::MemoryLimitWatchdog>();
-    std::string error;
-    if (!running.memory_limit->Start(static_cast<std::uint64_t>(performance.memory_limit_mb) << 20, &error)) {
-      std::fprintf(stderr, "nightcap: memory limit: %s\n", error.c_str());
+    running.memory_limit = std::make_unique<nightcap::perf::MemoryWatch>();
+    if (const auto started = running.memory_limit->start(static_cast<std::uint64_t>(performance.memory_limit_mb) << 20);
+        !started) {
+      std::fprintf(stderr, "nightcap: memory limit: %s\n", started.error().message.c_str());
       return false;
     }
     std::fprintf(stderr, "[nightcap] memory limit: RSS+swap watchdog at %lld MiB\n",
@@ -709,11 +710,11 @@ bool prepare_client_files(const nightcap::config::Settings& settings, const std:
   }
   if (built.from_file > 0) std::fprintf(stderr, "[nightcap] %zu FFlags from %s\n", built.from_file, fflags.c_str());
 
-  const auto policy = nightcap::runtime::ParseFrameRatePolicy(
-      nightcap::config::FrameRateLimitName(settings.graphics.frame_rate_limit));
-  if (const std::optional<int> cap = nightcap::runtime::RobloxSettingsFramerateCap(policy)) {
-    if (!nightcap::runtime::WriteRobloxFramerateCap(nightcap::runtime::RobloxDataRoot(paths), *cap, &error)) {
-      std::fprintf(stderr, "[nightcap] frame-rate cap: %s\n", error.c_str());
+  if (const std::optional<int> cap =
+          nightcap::perf::saved_settings_cap(nightcap::config::ToFrameRate(settings.graphics.frame_rate_limit))) {
+    if (const auto written = nightcap::perf::write_saved_settings_cap(nightcap::runtime::RobloxDataRoot(paths), *cap);
+        !written) {
+      std::fprintf(stderr, "[nightcap] frame-rate cap: %s\n", written.error().message.c_str());
     }
   }
   if (settings.assets.overlay) {
@@ -896,7 +897,7 @@ int main(int argc, char** argv, char** envp) {
   linker.add_host_library(nightcap::darwin::make_coregraphics());
   linker.add_host_library(nightcap::darwin::make_iokit());
   const std::uint64_t video_memory =
-      nightcap::runtime::CalculateTextureMemoryBudgetBytes(nightcap::runtime::DetectHostMemoryBytes());
+      nightcap::perf::texture_budget_bytes(nightcap::perf::host_memory_bytes());
   nightcap::darwin::set_video_memory_size(video_memory);
   if (!child && !nightcap::darwin::metal_offered()) {
     std::fprintf(stderr, "[nightcap] OpenGL video memory: %llu MiB\n",

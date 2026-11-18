@@ -71,13 +71,13 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `runtime.headless` | `false` | `NIGHTCAP_HEADLESS` | no window; the client stops at its OpenGL check |
 | `auth.keyring` | `true` | `NIGHTCAP_KEYRING` | keep the sign-in and keychain items in the desktop keyring when a Secret Service (GNOME Keyring, KWallet, KeePassXC) is running; otherwise, or with `false`, they stay in a private file. Needs a build that found libsecret. Turning it off signs you out. The old `auth.use_libsecret` is ignored |
 | `appearance.theme` | `roblox` | `NIGHTCAP_THEME` | `roblox`, `system`, `light`, `dark`. `light` and `dark` set `ForceTheme` in the client's app policy |
-| `graphics.frame_rate_limit` | unset | `NIGHTCAP_FRAME_RATE_LIMIT` | `display`, `unlimited`, a positive integer, or `-1`/unset to leave it to Roblox. Up to 240 goes to `DFIntTaskSchedulerTargetFps`; `unlimited` and higher values are written to `FramerateCap` in the client's `GlobalBasicSettings_13.xml` |
+| `graphics.frame_rate_limit` | unset | `NIGHTCAP_FRAME_RATE_LIMIT` | `display`, `unlimited`, a positive integer, or `-1`/unset to leave it to Roblox. Up to 240 goes to `DFIntTaskSchedulerTargetFps`, with the client menu's nearest cap at or above it as `FramerateCap` in the client's `GlobalBasicSettings_13.xml`; `unlimited` and higher values go to `FramerateCap` alone |
 | `graphics.vsync` | `off` | `NIGHTCAP_VSYNC` | `on` or `off`. An old `auto` is ignored |
 | `graphics.present_mode` | `auto` | `NIGHTCAP_PRESENT_MODE` | `auto`, `fifo`, `mailbox`, `immediate`; overrides `vsync` unless `auto` |
 | `assets.overlay` | `true` | `NIGHTCAP_ASSET_OVERLAY` | use the asset folder's cursors, fonts and sky |
 | `assets.texture_overrides` | `true` | `NIGHTCAP_TEXTURE_OVERRIDES` | use the PNGs in the textures folder; needs libpng |
-| `performance.memory_limit_mb` | `0` | `NIGHTCAP_MEMORY_LIMIT_MB` | hard RSS plus swap cap for the process tree, in MiB, enforced by a watchdog; `0` is off |
-| `performance.gamemode` | `auto` | `NIGHTCAP_GAMEMODE` | `auto`, `on`, `off`. If GameMode would pin Nightcap to some CPUs, `auto` releases it; set `pin_cores=no` in `~/.config/gamemode.ini` to keep it |
+| `performance.memory_limit_mb` | `0` | `NIGHTCAP_MEMORY_LIMIT_MB` | hard RSS plus swap cap for the Nightcap process, which the client runs in, in MiB; `0` is off |
+| `performance.gamemode` | `auto` | `NIGHTCAP_GAMEMODE` | `auto` or `off`. If GameMode would pin Nightcap to some CPUs, `auto` releases it; set `pin_cores=no` in `~/.config/gamemode.ini` to keep it |
 | `performance.mangohud` | `false` | `MANGOHUD` | MangoHud's Vulkan layer only; under OpenGL launch with `mangohud` |
 | `audio.output_device` | `default` | `NIGHTCAP_AUDIO_OUTPUT_DEVICE` | an exact SDL device name printed at startup |
 | `audio.input_device` | `default` | `NIGHTCAP_AUDIO_INPUT_DEVICE` | a device name, `id:<number>` (may change between boots), or `disabled` to leave no microphone |

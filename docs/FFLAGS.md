@@ -46,7 +46,9 @@ The installed bundle is not modified. Applied in this order:
    `DFIntTaskSchedulerTargetFps` to the limit. A different value for
    `DFIntTaskSchedulerTargetFps` in your file is an error, not a silent
    override. Limits above 240 and `unlimited` go to the client's
-   `GlobalBasicSettings_13.xml` as `FramerateCap` instead.
+   `GlobalBasicSettings_13.xml` as `FramerateCap` instead. For a limit up
+   to 240, `FramerateCap` is set to the client menu's nearest cap at or
+   above it (60, 120, 144, 160, 165, 180, 200 or 240).
 3. **Fleasion**, when enabled. `FFlagAssetProviderUseAssetDeliveryV3` and
    `DFFlagHttpUseEmbeddedCaCerts` are set to `False` **unless your file sets
    them**.

@@ -17,7 +17,7 @@ namespace nightcap::config {
 enum class Theme { kRoblox, kSystem, kLight, kDark };
 enum class Vsync { kOn, kOff };
 enum class PresentMode { kAuto, kFifo, kMailbox, kImmediate };
-enum class GameMode { kAuto, kOn, kOff };
+enum class GameMode { kAuto, kOff };
 enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, kBottomRight };
 enum class FleasionProxyMode { kEnvironment, kHosts };
 

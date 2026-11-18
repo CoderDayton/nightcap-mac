@@ -11,7 +11,7 @@ add_library(nightcap_config STATIC settings.cc load.cc store.cc editor.cc bootst
 add_library(Nightcap::Config ALIAS nightcap_config)
 target_include_directories(nightcap_config PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_config
-  PUBLIC Nightcap::RuntimeSupport
+  PUBLIC Nightcap::RuntimeSupport Nightcap::Perf
   PRIVATE PkgConfig::YAML nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 set(NIGHTCAP_DISCORD_APPLICATION_ID "1549428231927500843" CACHE STRING
   "Discord application ID baked into Nightcap Rich Presence releases")

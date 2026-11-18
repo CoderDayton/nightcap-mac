@@ -57,6 +57,18 @@ TEST_F(ClientSettingsTest, AFixedFrameRateSetsTheSchedulerTarget) {
   EXPECT_NE(built.json.find(R"("FFlagGameBasicSettingsFramerateCap5":"True")"), std::string::npos) << built.json;
 }
 
+TEST(ToFrameRateTest, MapsEachLimitToThePerfFrameRate) {
+  using Limit = FrameRateLimit::Mode;
+  using Rate = perf::FrameRate::Mode;
+  EXPECT_EQ(ToFrameRate({Limit::kUnmanaged, 0}).mode, Rate::kClientDefault);
+  EXPECT_EQ(ToFrameRate({Limit::kDisplay, 0}).mode, Rate::kDisplay);
+  EXPECT_EQ(ToFrameRate({Limit::kUnlimited, 0}).mode, Rate::kUnlimited);
+  const perf::FrameRate fixed = ToFrameRate({Limit::kFixed, 300});
+  EXPECT_EQ(fixed.mode, Rate::kFixed);
+  EXPECT_EQ(fixed.fps, 300);
+  EXPECT_EQ(perf::saved_settings_cap(fixed), 300);
+}
+
 TEST_F(ClientSettingsTest, AFlagThatContradictsTheFrameRateIsAnError) {
   Settings settings;
   settings.graphics.frame_rate_limit = {FrameRateLimit::Mode::kFixed, 144};
