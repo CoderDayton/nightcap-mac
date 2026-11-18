@@ -47,6 +47,13 @@ TEST(LaunchLinkTest, RedactsLinkValues) {
   EXPECT_EQ(redact_launch_links("x gameinfo:TICKET+y"), "x gameinfo:[redacted]");
 }
 
+TEST(LaunchLinkTest, RedactsAJoinTicketToTheEndOfItsJsonString) {
+  EXPECT_EQ(redact_launch_links(R"({"joinScriptUrl":"https://a/Join.ashx?ticketVersion=2&ticket={\"UserId\"%3a1%2c\"UserName\"%3a\"me\"}&x=1","next":1})"),
+            R"({"joinScriptUrl":"https://a/Join.ashx?ticketVersion=2&ticket=[redacted]","next":1})");
+  EXPECT_EQ(redact_launch_links("Join.ashx?ticket=abc def"), "Join.ashx?ticket=[redacted] def");
+  EXPECT_EQ(redact_launch_links("ticketVersion=2 noticket=1"), "ticketVersion=2 noticket=1");
+}
+
 TEST(LaunchLinkTest, RedactionNeedsAWordBoundary) {
   EXPECT_EQ(redact_launch_links("xroblox:abc"), "xroblox:abc");
   EXPECT_EQ(redact_launch_links("9gameinfo:abc"), "9gameinfo:abc");
