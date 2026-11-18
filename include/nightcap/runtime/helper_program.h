@@ -1,29 +1,19 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
-#ifndef NIGHTCAP_RUNTIME_HELPER_PROGRAM_H_
-#define NIGHTCAP_RUNTIME_HELPER_PROGRAM_H_
+#pragma once
 
 #include <filesystem>
 #include <string_view>
 
+#include "nightcap/base/result.h"
 #include "nightcap/runtime/environment.h"
 
-namespace nightcap {
-namespace runtime {
+namespace nightcap::runtime {
 
-// Path of the helper program `name`, or empty when there is none to run.
-// `override_variable` names it outright: it must be an absolute path to a
-// regular executable file, and nothing else is tried when it is set.
-// Otherwise the program is looked for under NIGHTCAP_PROJECT_ROOT/bin, then
-// beside this executable and in its install directories.
-std::filesystem::path FindHelperProgram(const Environment& environment,
-                                        std::string_view override_variable,
+std::filesystem::path FindHelperProgram(const Environment& environment, std::string_view override_variable,
                                         std::string_view name);
-
 std::filesystem::path InstalledSystemRoot();
+Result<void> ExecSettingsWindow(const Environment& environment);
 
-}  // namespace runtime
-}  // namespace nightcap
-
-#endif
+}

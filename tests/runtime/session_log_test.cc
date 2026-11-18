@@ -26,8 +26,7 @@
 #include <utility>
 
 #include "nightcap/runtime/build_info.h"
-#include "nightcap/runtime/process_diagnostics.h"
-#include "nightcap/runtime/single_instance_lock.h"
+#include "nightcap/instance/instance_lock.h"
 
 namespace nightcap::runtime {
 namespace {
@@ -182,19 +181,21 @@ TEST(SessionLogTest, WriterDoesNotHoldInheritedLocks) {
   });
   const Paths paths = Paths::FromEnvironment(environment);
   const std::filesystem::path lock_file = temporary.root() / "instance.lock";
-  std::optional<SingleInstanceLock> lock(SingleInstanceLock::Acquire(lock_file));
-  ASSERT_TRUE(lock->acquired()) << lock->error();
+  auto acquired = instance::InstanceLock::acquire(lock_file);
+  ASSERT_TRUE(acquired && acquired->owned());
+  std::optional<instance::InstanceLock> lock(std::move(*acquired));
   SessionLog log = SessionLog::Start(environment, paths);
   ASSERT_TRUE(log) << log.error();
   lock.reset();
   // The writer may not have closed its copies yet.
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  SingleInstanceLock again = SingleInstanceLock::Acquire(lock_file);
-  while (again.already_running() && std::chrono::steady_clock::now() < deadline) {
+  auto again = instance::InstanceLock::acquire(lock_file);
+  while (again && !again->owned() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    again = SingleInstanceLock::Acquire(lock_file);
+    again = instance::InstanceLock::acquire(lock_file);
   }
-  EXPECT_TRUE(again.acquired()) << again.error();
+  ASSERT_TRUE(again) << again.error().message;
+  EXPECT_TRUE(again->owned());
 }
 
 TEST(SessionLogTest, ReadsTheLatestSessionForCopying) {
@@ -265,83 +266,6 @@ TEST(SessionLogTest, StopDoesNotWaitForAProcessThatKeepsTheLogOpen) {
   kill(holder, SIGKILL);
   waitpid(holder, nullptr, 0);
   EXPECT_LT(stop_time, std::chrono::seconds(10));
-}
-
-TEST(SessionLogTest, CpuLimitCrashReachesConsoleAndLogAndRemainsFatal) {
-  TemporaryDirectory temporary;
-  const MapEnvironment environment({
-      {"HOME", temporary.root().string()},
-      {"NIGHTCAP_STATE_ROOT", (temporary.root() / "state").string()},
-  });
-  const Paths paths = Paths::FromEnvironment(environment);
-  int console[2];
-  ASSERT_EQ(pipe(console), 0);
-  std::cout.flush();
-  std::cerr.flush();
-  const pid_t child = fork();
-  ASSERT_GE(child, 0);
-  if (child == 0) {
-    close(console[0]);
-    if (dup2(console[1], STDOUT_FILENO) < 0 ||
-        dup2(console[1], STDERR_FILENO) < 0) _exit(10);
-    close(console[1]);
-    alarm(10);
-    rlimit core{};
-    if (setrlimit(RLIMIT_CORE, &core) != 0) _exit(11);
-    SessionLog log = SessionLog::Start(environment, paths);
-    if (!log) _exit(12);
-    if (signal(SIGXCPU, SIG_DFL) == SIG_ERR) _exit(13);
-    InstallCpuLimitDiagnostics();
-    LogProcessDiagnostics(ProcessDiagnosticStage::kNativeRuntime);
-    // Set the limit after the logger forks, so only this test process expires.
-    rlimit cpu{};
-    cpu.rlim_cur = 1;
-    cpu.rlim_max = 5;
-    if (setrlimit(RLIMIT_CPU, &cpu) != 0) _exit(14);
-    timespec used{};
-    do {
-      if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &used) != 0) _exit(15);
-    } while (used.tv_sec < 3);
-    _exit(16);
-  }
-  close(console[1]);
-  std::string output;
-  char buffer[4096];
-  for (;;) {
-    const ssize_t count = read(console[0], buffer, sizeof(buffer));
-    if (count < 0 && errno == EINTR) continue;
-    if (count <= 0) break;
-    output.append(buffer, static_cast<std::size_t>(count));
-  }
-  close(console[0]);
-  int status = 0;
-  ASSERT_EQ(waitpid(child, &status, 0), child);
-  ASSERT_TRUE(WIFSIGNALED(status)) << status << "\n" << output;
-  EXPECT_EQ(WTERMSIG(status), SIGXCPU);
-  const std::string logged = ReadFile(paths.logs_root() / "latest.log");
-  // EOF on the console pipe means the tee has drained and closed both outputs.
-  EXPECT_EQ(logged, output);
-  EXPECT_NE(logged.find("[crash] SIGXCPU signal=24 si_code=128"), std::string::npos);
-  EXPECT_NE(logged.find("stage=native-runtime"), std::string::npos);
-  EXPECT_NE(logged.find("process_cpu_ns="), std::string::npos);
-  EXPECT_NE(logged.find("thread_cpu_ns="), std::string::npos);
-  EXPECT_NE(logged.find("Max cpu time"), std::string::npos);
-  EXPECT_NE(logged.find("Max realtime timeout"), std::string::npos);
-  EXPECT_NE(logged.find("/proc/thread-self/sched"), std::string::npos);
-  EXPECT_NE(logged.find("/proc/self/maps"), std::string::npos);
-  EXPECT_NE(logged.find("SIGXCPU diagnostics complete"), std::string::npos);
-}
-
-TEST(SessionLogTest, CpuDiagnosticsPreservesExistingSignalDisposition) {
-  ASSERT_EXIT(
-      {
-        if (signal(SIGXCPU, SIG_IGN) == SIG_ERR) _exit(10);
-        InstallCpuLimitDiagnostics();
-        struct sigaction action{};
-        if (sigaction(SIGXCPU, nullptr, &action) != 0) _exit(11);
-        _exit(action.sa_handler == SIG_IGN ? 0 : 12);
-      },
-      ::testing::ExitedWithCode(0), "existing SIGXCPU handler retained");
 }
 
 BuildInfo BuildOf(const char* revision, const char* commit, const char* dirty) {

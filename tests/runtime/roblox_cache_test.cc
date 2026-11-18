@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace nightcap::runtime {
 namespace {
@@ -133,26 +134,27 @@ TEST_F(RobloxCacheTest, RefusesALinkedStorageFolder) {
 
 TEST_F(RobloxCacheTest, TheDataLockWaitsForAClearToFinish) {
   const fs::path lock = base_ / "in-use.lock";
-  std::optional<SingleInstanceLock> clearing(SingleInstanceLock::Acquire(lock));
-  ASSERT_TRUE(clearing->acquired());
+  auto acquired = instance::InstanceLock::acquire(lock);
+  ASSERT_TRUE(acquired && acquired->owned());
+  std::optional<instance::InstanceLock> clearing(std::move(*acquired));
   std::thread release([&clearing] {
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     clearing.reset();
   });
-  const SingleInstanceLock launch =
-      AcquireRobloxDataLock(lock, std::chrono::seconds(5));
+  const auto launch = AcquireRobloxDataLock(lock, std::chrono::seconds(5));
   release.join();
-  EXPECT_TRUE(launch.acquired()) << launch.error();
+  ASSERT_TRUE(launch) << launch.error().message;
+  EXPECT_TRUE(launch->owned());
 }
 
 TEST_F(RobloxCacheTest, TheDataLockGivesUpAfterItsWait) {
   const fs::path lock = base_ / "in-use.lock";
-  const SingleInstanceLock running = SingleInstanceLock::Acquire(lock);
-  ASSERT_TRUE(running.acquired());
+  const auto running = instance::InstanceLock::acquire(lock);
+  ASSERT_TRUE(running && running->owned());
   const auto started = std::chrono::steady_clock::now();
-  const SingleInstanceLock launch =
-      AcquireRobloxDataLock(lock, std::chrono::milliseconds(200));
-  EXPECT_TRUE(launch.already_running());
+  const auto launch = AcquireRobloxDataLock(lock, std::chrono::milliseconds(200));
+  ASSERT_TRUE(launch) << launch.error().message;
+  EXPECT_FALSE(launch->owned());
   EXPECT_GE(std::chrono::steady_clock::now() - started,
             std::chrono::milliseconds(200));
 }

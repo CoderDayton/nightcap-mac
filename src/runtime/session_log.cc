@@ -27,7 +27,7 @@
 
 #include "host_hardware.h"
 #include "nightcap/runtime/build_info.h"
-#include "nightcap/runtime/external_launch_broker.h"
+#include "nightcap/instance/launch_link.h"
 #include "nightcap/runtime/text_file.h"
 
 namespace nightcap::runtime {
@@ -166,10 +166,10 @@ void RunTeeProcess(int stdout_reader, int stderr_reader, int log_descriptor,
   const auto log_lines = [&](std::string& pending, bool everything) {
     std::size_t end = pending.rfind('\n');
     end = end == std::string::npos ? 0 : end + 1;
-    if (everything || pending.size() > 2 * kMaximumLaunchLinkBytes) end = pending.size();
+    if (everything || pending.size() > 2 * instance::kMaximumLaunchLinkBytes) end = pending.size();
     if (end == 0) return;
     if (log_active &&
-        !WriteAll(log_descriptor, RedactRobloxLaunchLinks(std::string_view(pending).substr(0, end)))) {
+        !WriteAll(log_descriptor, instance::redact_launch_links(std::string_view(pending).substr(0, end)))) {
       log_active = false;
     }
     pending.erase(0, end);

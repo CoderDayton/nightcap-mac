@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <system_error>
 
 namespace nightcap::runtime {
 namespace {
@@ -155,13 +156,13 @@ bool MemoryLimitWatchdog::Start(std::uint64_t limit_bytes,
   }
   limit_bytes_ = limit_bytes;
   stop_requested_.store(false, std::memory_order_release);
-  const int start_error =
-      worker_.Start(&MemoryLimitWatchdog::ThreadEntry, this, 0);
-  if (start_error != 0) {
+  try {
+    worker_ = std::thread(&MemoryLimitWatchdog::Run, this);
+  } catch (const std::system_error& start_error) {
     limit_bytes_ = 0;
     if (error != nullptr) {
       *error = std::string("cannot start memory watchdog: ") +
-               std::strerror(start_error);
+               start_error.what();
     }
     return false;
   }
@@ -174,17 +175,9 @@ void MemoryLimitWatchdog::Stop() {
     return;
   }
   stop_requested_.store(true, std::memory_order_release);
-  const OwnedPthreadWaitResult wait = worker_.WaitFor(-1, 10);
-  if (!wait.joined()) {
-    std::_Exit(EXIT_FAILURE);
-  }
+  worker_.join();
   running_ = false;
   limit_bytes_ = 0;
-}
-
-void* MemoryLimitWatchdog::ThreadEntry(void* context) {
-  static_cast<MemoryLimitWatchdog*>(context)->Run();
-  return nullptr;
 }
 
 void MemoryLimitWatchdog::Run() {

@@ -105,9 +105,10 @@ bool ClientLogTail::Start(fs::path folder, std::function<void(std::string_view)>
   if (running_) return true;
   PrepareForTesting(std::move(folder), std::move(on_line));
   stop_ = false;
-  const int started = worker_.Start(&ClientLogTail::ThreadEntry, this, 0);
-  if (started != 0) {
-    *error = std::string("cannot start the client log reader: ") + std::strerror(started);
+  try {
+    worker_ = std::thread(&ClientLogTail::Run, this);
+  } catch (const std::system_error& started) {
+    *error = std::string("cannot start the client log reader: ") + started.what();
     return false;
   }
   running_ = true;
@@ -117,13 +118,8 @@ bool ClientLogTail::Start(fs::path folder, std::function<void(std::string_view)>
 void ClientLogTail::Stop() {
   if (!running_) return;
   stop_ = true;
-  (void)worker_.WaitFor(-1, 10);
+  worker_.join();
   running_ = false;
-}
-
-void* ClientLogTail::ThreadEntry(void* context) {
-  static_cast<ClientLogTail*>(context)->Run();
-  return nullptr;
 }
 
 void ClientLogTail::Run() {

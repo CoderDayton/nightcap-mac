@@ -1,88 +1,77 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "nightcap/runtime/helper_program.h"
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <optional>
 #include <string>
 #include <system_error>
 
+#include "nightcap/instance/spawn.h"
+
 #ifndef NIGHTCAP_INSTALL_LIBDIR
 #define NIGHTCAP_INSTALL_LIBDIR "lib"
 #endif
 
-namespace nightcap {
-namespace runtime {
+namespace nightcap::runtime {
 namespace {
 
-bool IsExecutableRegularFile(const std::filesystem::path& path) {
-  std::error_code error;
-  return std::filesystem::is_regular_file(path, error) &&
-         !std::filesystem::is_symlink(path, error) &&
-         access(path.c_str(), X_OK) == 0;
+namespace fs = std::filesystem;
+
+bool executable_file(const fs::path& path, bool follow_links) {
+  struct stat info {};
+  const int result = follow_links ? ::stat(path.c_str(), &info) : ::lstat(path.c_str(), &info);
+  return result == 0 && S_ISREG(info.st_mode) && ::access(path.c_str(), X_OK) == 0;
 }
 
-}  // namespace
-
-std::filesystem::path FindHelperProgram(const Environment& environment,
-                                        std::string_view override_variable,
-                                        std::string_view name) {
-  const std::optional<std::string> named = environment.Get(override_variable);
-  if (named.has_value()) {
-    const std::filesystem::path helper(*named);
-    return helper.is_absolute() && IsExecutableRegularFile(helper)
-               ? helper
-               : std::filesystem::path{};
-  }
-
-  const std::optional<std::string> project_root =
-      environment.Get("NIGHTCAP_PROJECT_ROOT");
-  if (project_root.has_value()) {
-    const std::filesystem::path root(*project_root);
-    if (root.is_absolute()) {
-      const std::filesystem::path helper = root / "bin" / name;
-      if (IsExecutableRegularFile(helper)) {
-        return helper;
-      }
-    }
-  }
-
+std::optional<fs::path> self_executable() {
   std::error_code error;
-  const std::filesystem::path executable =
-      std::filesystem::read_symlink("/proc/self/exe", error);
-  if (error || executable.empty()) {
-    return {};
+  fs::path exe = fs::read_symlink("/proc/self/exe", error);
+  if (error || exe.empty()) return std::nullopt;
+  return exe;
+}
+
+}
+
+fs::path FindHelperProgram(const Environment& environment, std::string_view override_variable, std::string_view name) {
+  if (const std::optional<std::string> chosen = environment.Get(override_variable)) {
+    const fs::path path(*chosen);
+    return path.is_absolute() && executable_file(path, false) ? path : fs::path();
   }
-  const std::filesystem::path executable_dir = executable.parent_path();
-  const std::filesystem::path install_root = executable_dir.parent_path();
-  for (const std::filesystem::path& candidate :
-       {executable_dir / name,
-        install_root / NIGHTCAP_INSTALL_LIBDIR / "nightcap" / name,
-        install_root / "libexec" / "nightcap" / name}) {
-    if (IsExecutableRegularFile(candidate)) {
-      return candidate;
-    }
+  if (const std::optional<std::string> root = environment.Get("NIGHTCAP_PROJECT_ROOT");
+      root && fs::path(*root).is_absolute()) {
+    const fs::path candidate = fs::path(*root) / "bin" / name;
+    if (executable_file(candidate, true)) return candidate;
+  }
+  const std::optional<fs::path> exe = self_executable();
+  if (!exe) return {};
+  const fs::path prefix = exe->parent_path().parent_path();
+  for (const fs::path& candidate : {exe->parent_path() / name, prefix / NIGHTCAP_INSTALL_LIBDIR / "nightcap" / name,
+                                    prefix / "libexec" / "nightcap" / name}) {
+    if (executable_file(candidate, true)) return candidate;
   }
   return {};
 }
 
-std::filesystem::path InstalledSystemRoot() {
-  std::error_code error;
-  const std::filesystem::path executable =
-      std::filesystem::read_symlink("/proc/self/exe", error);
-  if (error || executable.empty()) return {};
-  const std::filesystem::path executable_dir = executable.parent_path();
-  for (const std::filesystem::path& candidate :
-       {executable_dir.parent_path() / NIGHTCAP_INSTALL_LIBDIR / "nightcap" / "darwin-root",
-        executable_dir / "darwin-root"}) {
-    if (std::filesystem::is_regular_file(candidate / "usr/lib/libc++.1.dylib", error)) {
-      return candidate;
-    }
+fs::path InstalledSystemRoot() {
+  const std::optional<fs::path> exe = self_executable();
+  if (!exe) return {};
+  const fs::path prefix = exe->parent_path().parent_path();
+  for (const fs::path& root :
+       {prefix / NIGHTCAP_INSTALL_LIBDIR / "nightcap" / "darwin-root", exe->parent_path() / "darwin-root"}) {
+    std::error_code error;
+    if (fs::is_regular_file(root / "usr/lib/libc++.1.dylib", error)) return root;
   }
   return {};
 }
 
-}  // namespace runtime
-}  // namespace nightcap
+Result<void> ExecSettingsWindow(const Environment& environment) {
+  const fs::path program = FindHelperProgram(environment, "NIGHTCAP_SETTINGS_HELPER", "nightcap_settings");
+  if (program.empty()) return fail("the settings window program (nightcap_settings) is not installed");
+  return instance::replace_process({program, {program.string()}, {}, {}});
+}
+
+}

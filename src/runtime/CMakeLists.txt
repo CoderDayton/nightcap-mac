@@ -7,7 +7,6 @@ add_library(nightcap_runtime_support STATIC
   command_line.cc
   crash_report_policy.cc
   environment.cc
-  external_launch_broker.cc
   failure_dialog.cc
   fleasion.cc
   frame_rate_policy.cc
@@ -17,16 +16,11 @@ add_library(nightcap_runtime_support STATIC
   launch_policy.cc
   memory_limit.cc
   network_proxy.cc
-  owned_pthread.cc
   paths.cc
   performance_policy.cc
-  process_diagnostics.cc
   roblox_cache.cc
   roblox_theme.cc
-  running_instance.cc
   session_log.cc
-  settings_launcher.cc
-  single_instance_lock.cc
   support_bundle.cc
   text_file.cc
   texture_memory_policy.cc)
@@ -35,6 +29,7 @@ target_include_directories(nightcap_runtime_support PUBLIC "${PROJECT_SOURCE_DIR
 # OpenSSL reads Fleasion's CA into its trust bundle.
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 find_package(nlohmann_json REQUIRED)
+target_link_libraries(nightcap_runtime_support PUBLIC Nightcap::Instance)
 target_link_libraries(nightcap_runtime_support PRIVATE OpenSSL::Crypto nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 include(GNUInstallDirs)
 set_property(SOURCE helper_program.cc payload_update_preflight.cc APPEND PROPERTY COMPILE_DEFINITIONS

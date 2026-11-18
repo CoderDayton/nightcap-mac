@@ -8,7 +8,7 @@
 #include <filesystem>
 #include <system_error>
 
-#include "nightcap/runtime/external_launch_broker.h"
+#include "nightcap/instance/launch_link.h"
 
 namespace nightcap::runtime {
 namespace {
@@ -35,7 +35,7 @@ bool TakeLink(const char* argument, int index, CommandLineParseResult* result) {
     result->error = "only one Roblox link can be opened at a time";
     return false;
   }
-  if (!IsRobloxLaunchLink(argument)) {
+  if (!instance::is_roblox_launch_link(argument)) {
     result->error = "not a roblox-player: or roblox: link";
     return false;
   }
@@ -97,7 +97,7 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
       return result;
     }
   }
-  if (index < argc && IsRobloxLaunchLink(argv[index])) {
+  if (index < argc && instance::is_roblox_launch_link(argv[index])) {
     if (!TakeLink(argv[index], index, &result)) return result;
     ++index;
   }

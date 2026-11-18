@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <ucontext.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -43,11 +44,14 @@
 #include "nightcap/config/bootstrap.h"
 #include "nightcap/config/client_settings.h"
 #include "nightcap/config/load.h"
+#include "nightcap/instance/channel.h"
+#include "nightcap/instance/instance_dir.h"
+#include "nightcap/instance/instance_lock.h"
+#include "nightcap/instance/launch_link.h"
+#include "nightcap/instance/spawn.h"
 #include "nightcap/loader/linker.h"
 #include "nightcap/runtime/environment.h"
-#include "nightcap/runtime/external_launch_broker.h"
 #include "nightcap/runtime/paths.h"
-#include "nightcap/runtime/running_instance.h"
 #include "nightcap/runtime/failure_dialog.h"
 #include "nightcap/runtime/fleasion.h"
 #ifdef NIGHTCAP_HAS_SKY_PACK
@@ -67,7 +71,6 @@
 #include "nightcap/runtime/system_proxy.h"
 #endif
 #include "nightcap/runtime/roblox_cache.h"
-#include "nightcap/runtime/settings_launcher.h"
 #include "nightcap/runtime/command_line.h"
 #include "nightcap/runtime/build_info.h"
 #include "nightcap/runtime/support_bundle.h"
@@ -76,7 +79,6 @@
 #endif
 #include "nightcap/runtime/session_log.h"
 #include "nightcap/runtime/launch_policy.h"
-#include "nightcap/runtime/single_instance_lock.h"
 #include "nightcap/runtime/text_file.h"
 #include "nightcap/session/client_log.h"
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
@@ -94,6 +96,8 @@ using MainFn = int (*)(int, char**, char**, char**);
 const nightcap::loader::Linker* g_linker = nullptr;
 
 std::vector<std::string> g_launch_environment;
+nightcap::instance::LaunchCommand g_this_launch;
+std::weak_ptr<nightcap::instance::Channel> g_channel;
 std::vector<std::string> g_unbrokered_links;
 bool g_relaunch_pending = false;
 
@@ -104,53 +108,50 @@ std::string self_program() {
              : std::filesystem::read_symlink("/proc/self/exe").string();
 }
 
-nightcap::Status collect_link(void* context, const std::string& link) {
-  static_cast<std::vector<std::string>*>(context)->push_back(link);
-  return nightcap::Status::Ok();
-}
-
 std::vector<std::string> take_launch_links() {
   std::vector<std::string> links = std::exchange(g_unbrokered_links, {});
-  (void)nightcap::runtime::DrainActiveExternalLaunchRequests({&links, collect_link},
-                                                             nightcap::runtime::kMaximumPendingExternalLaunches);
+  if (const std::shared_ptr<nightcap::instance::Channel> channel = g_channel.lock()) {
+    for (std::string& queued : channel->take_links()) links.push_back(std::move(queued));
+  }
   return links;
 }
 
 void open_after_exit(std::string link) {
-  std::string self = self_program();
-  std::vector<char*> argv{self.data(), link.data(), nullptr};
-  std::vector<char*> envp;
-  for (std::string& entry : g_launch_environment) envp.push_back(entry.data());
-  envp.push_back(nullptr);
-  int ends[2];
-  if (pipe2(ends, O_CLOEXEC) != 0) {
-    std::fprintf(stderr, "nightcap: cannot restart for the join link: %s\n", std::strerror(errno));
-    return;
-  }
+  const std::string self = self_program();
   std::fflush(nullptr);
-  const pid_t child = fork();
-  if (child == 0) {
-    if (ends[0] != 3) dup2(ends[0], 3);
-    close_range(4, ~0U, 0);
-    char byte;
-    while (read(3, &byte, 1) < 0 && errno == EINTR) {
-    }
-    close(3);
-    execve(argv[0], argv.data(), envp.data());
-    constexpr char kFailed[] = "nightcap: cannot restart for the join link\n";
-    (void)!write(2, kFailed, sizeof(kFailed) - 1);
-    _exit(127);
+  const nightcap::Result<void> started =
+      nightcap::instance::spawn_after_exit({self, {self, std::move(link)}, g_launch_environment, {}});
+  if (!started) {
+    std::fprintf(stderr, "nightcap: cannot restart for the join link: %s\n", started.error().message.c_str());
   }
-  close(ends[0]);
-  if (child < 0) {
-    std::fprintf(stderr, "nightcap: cannot restart for the join link: %s\n", std::strerror(errno));
-    close(ends[1]);
+}
+
+std::atomic<bool> g_restarting{false};
+
+nightcap::Result<void> restart_self() {
+  if (g_restarting.exchange(true)) return {};
+  const nightcap::Result<void> started = nightcap::instance::spawn_after_exit(g_this_launch);
+  if (!started) {
+    std::fprintf(stderr, "[nightcap] cannot restart: %s\n", started.error().message.c_str());
+    g_restarting = false;
+    return started;
   }
+  ::kill(::getpid(), SIGTERM);
+  return {};
+}
+
+nightcap::Result<nightcap::instance::InstanceDir> instance_dir_for(const nightcap::runtime::Paths& paths) {
+  auto dir = nightcap::instance::InstanceDir::for_this_install();
+  if (dir) return dir;
+  std::fprintf(stderr, "[nightcap] using the state folder for the instance lock: %s\n", dir.error().message.c_str());
+  std::error_code state_error;
+  nightcap::runtime::Paths::EnsureDirectory(paths.state_root(), &state_error);
+  return nightcap::instance::InstanceDir::at(paths.state_root() / "instance");
 }
 
 bool keep_relaunch_link(const std::vector<std::string>& arguments) {
   for (std::size_t i = 0; i + 1 < arguments.size(); ++i) {
-    if (arguments[i] == "-protocolString" && nightcap::runtime::IsRobloxLaunchLink(arguments[i + 1])) {
+    if (arguments[i] == "-protocolString" && nightcap::instance::is_roblox_launch_link(arguments[i + 1])) {
       if (!std::exchange(g_relaunch_pending, true)) {
         std::fputs("[nightcap] the client restarts for a join link\n", stderr);
         open_after_exit(arguments[i + 1]);
@@ -237,12 +238,12 @@ void start_support_watch(const nightcap::runtime::SessionLog& log) {
 }
 
 struct Session {
-  nightcap::runtime::SingleInstanceLock lock;
+  nightcap::instance::InstanceLock lock;
   // Keeps Settings from clearing the client's cache under it.
-  nightcap::runtime::SingleInstanceLock data_lock;
+  nightcap::instance::InstanceLock data_lock;
   nightcap::runtime::SessionLog log;
   nightcap::config::Settings settings;
-  std::shared_ptr<nightcap::runtime::ExternalLaunchBroker> broker;
+  std::shared_ptr<nightcap::instance::Channel> channel;
 };
 
 struct Performance {
@@ -395,13 +396,16 @@ void watch_game(const nightcap::config::Settings& settings, const std::filesyste
 int open_settings() {
   const nightcap::runtime::ProcessEnvironment environment;
   // The window finds and restarts a running Nightcap through these.
-  if (nightcap::runtime::CanRestartFromSettings(environment)) {
-    setenv(nightcap::runtime::kInstanceLockVariable, nightcap::runtime::CurrentUserInstanceLockPath().c_str(), 1);
-    setenv(nightcap::runtime::kRestartProgramVariable, nightcap::runtime::CurrentExecutableIdentityPath().c_str(),
-           1);
+  if (environment.GetOr("FLATPAK_ID", "").empty()) {
+    const auto dir = instance_dir_for(nightcap::runtime::Paths::FromEnvironment(environment));
+    if (dir) {
+      setenv(nightcap::instance::kInstanceDirVariable, dir->path().c_str(), 1);
+    } else {
+      std::fprintf(stderr, "[nightcap] Settings cannot restart Nightcap: %s\n", dir.error().message.c_str());
+    }
   }
-  std::string error;
-  nightcap::runtime::ExecSettingsWindow(environment, &error);
+  const nightcap::Result<void> opened = nightcap::runtime::ExecSettingsWindow(environment);
+  const std::string error = opened ? std::string("the settings window did not start") : opened.error().message;
   std::fprintf(stderr, "nightcap: %s\n", error.c_str());
   // Started from the app menu there is no terminal to read that on.
   (void)nightcap::runtime::ShowFailureDialog(environment, error);
@@ -478,52 +482,60 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
   std::error_code state_error;
   nightcap::runtime::Paths::EnsureDirectory(paths.state_root(), &state_error);
   const bool canary = environment.GetOr("NIGHTCAP_ISOLATED_CANARY", "0") == "1";
-  auto lock = canary ? nightcap::runtime::SingleInstanceLock::Acquire(paths.state_root() / "canary.instance.lock")
-                     : nightcap::runtime::SingleInstanceLock::AcquireForCurrentUser();
-  if (lock.already_running() && !link.empty() && !canary) {
-    const nightcap::Status sent = nightcap::runtime::ExternalLaunchBroker::ForwardToOwner({}, link);
+  const auto dir = canary ? nightcap::instance::InstanceDir::at(paths.state_root() / "canary")
+                          : instance_dir_for(paths);
+  if (!dir) {
+    std::fprintf(stderr, "nightcap: %s\n", dir.error().message.c_str());
+    return std::nullopt;
+  }
+  auto lock = nightcap::instance::InstanceLock::acquire(dir->lock_path());
+  if (!lock) {
+    std::fprintf(stderr, "nightcap: %s\n", lock.error().message.c_str());
+    return std::nullopt;
+  }
+  if (!lock->owned() && !link.empty() && !canary) {
+    const nightcap::Result<void> sent = nightcap::instance::send_link(*dir, link);
     if (!sent) {
-      std::fprintf(stderr, "nightcap: could not hand the link to the running Nightcap: %s\n", sent.message().c_str());
+      std::fprintf(stderr, "nightcap: could not hand the link to the running Nightcap: %s\n",
+                   sent.error().message.c_str());
       return std::nullopt;
     }
     std::fputs("nightcap: handed the link to the running Nightcap\n", stderr);
     *forwarded = true;
     return std::nullopt;
   }
-  if (lock.already_running()) {
+  if (!lock->owned()) {
     std::fputs("nightcap: Nightcap is already running\n", stderr);
     return std::nullopt;
   }
-  if (!lock.acquired()) {
-    std::fprintf(stderr, "nightcap: %s\n", lock.error().c_str());
-    return std::nullopt;
-  }
-  setenv(nightcap::runtime::kInstanceLockVariable, lock.path().c_str(), 1);
+  setenv(nightcap::instance::kInstanceDirVariable, dir->path().c_str(), 1);
 
-  std::shared_ptr<nightcap::runtime::ExternalLaunchBroker> broker;
+  std::shared_ptr<nightcap::instance::Channel> channel;
   if (!canary) {
-    const nightcap::Status listening = nightcap::runtime::ExternalLaunchBroker::StartOwnerAfterLockAcquired(
-        {}, &broker, link.empty() ? nullptr : &link);
-    if (listening) {
-      (void)nightcap::runtime::InstallActiveExternalLaunchBroker(broker);
+    nightcap::instance::ChannelOptions channel_options;
+    channel_options.on_quit = [] { ::kill(::getpid(), SIGTERM); };
+    channel_options.on_restart = restart_self;
+    auto started = nightcap::instance::Channel::start(
+        *dir, std::move(channel_options), link.empty() ? std::nullopt : std::optional<std::string>(link));
+    if (started) {
+      channel = std::move(*started);
+      g_channel = channel;
     } else {
       std::fprintf(stderr, "[nightcap] links opened later will not reach this session: %s\n",
-                   listening.message().c_str());
-      broker.reset();
+                   started.error().message.c_str());
     }
   }
-  if (!broker && !link.empty()) g_unbrokered_links.push_back(link);
+  if (!channel && !link.empty()) g_unbrokered_links.push_back(link);
 
   const std::filesystem::path data_lock_path = nightcap::runtime::RobloxDataLockPath(paths);
-  auto data_lock = nightcap::runtime::SingleInstanceLock::Acquire(data_lock_path);
-  if (data_lock.already_running()) {
+  auto data_lock = nightcap::instance::InstanceLock::acquire(data_lock_path);
+  if (data_lock && !data_lock->owned()) {
     std::fputs("[nightcap] waiting for the Roblox cache clear to finish\n", stderr);
     data_lock = nightcap::runtime::AcquireRobloxDataLock(data_lock_path, std::chrono::seconds(30));
   }
-  if (!data_lock.acquired()) {
+  if (!data_lock || !data_lock->owned()) {
     std::fprintf(stderr, "nightcap: Roblox data is in use%s\n",
-                 data_lock.already_running() ? " by another Nightcap or a cache clear"
-                                             : (": " + data_lock.error()).c_str());
+                 data_lock ? " by another Nightcap or a cache clear" : (": " + data_lock.error().message).c_str());
     (void)nightcap::runtime::ShowFailureDialog(environment,
                                                "Nightcap could not start because another Nightcap is using its "
                                                "Roblox data, or its cache is being cleared.");
@@ -546,7 +558,7 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
   for (const nightcap::config::IgnoredKey& ignored : config.ignored) {
     std::fprintf(stderr, "[nightcap] config: %s\n", ignored.reason.c_str());
   }
-  return Session{std::move(lock), std::move(data_lock), std::move(log), std::move(settings), std::move(broker)};
+  return Session{std::move(*lock), std::move(*data_lock), std::move(log), std::move(settings), std::move(channel)};
 }
 
 constexpr unsigned char kArrowStandIn[] = {
@@ -694,6 +706,7 @@ std::filesystem::path installed_client() {
 }  // namespace
 
 int main(int argc, char** argv, char** envp) {
+  g_this_launch = nightcap::instance::this_launch(argc, argv);
   if (std::getenv(nightcap::runtime::kSupportWatchVariable.data()) != nullptr) {
     const char* log = std::getenv(nightcap::runtime::kSupportLogVariable.data());
     unsetenv(nightcap::runtime::kSupportWatchVariable.data());
@@ -752,8 +765,10 @@ int main(int argc, char** argv, char** envp) {
   GameWatch game_watch;
   if (child) {
     // A child shares its parent's lock and log, so it needs a live parent.
-    const char* lock = std::getenv(nightcap::runtime::kInstanceLockVariable);
-    if (lock == nullptr || !nightcap::runtime::FindRunningInstance(lock).running) {
+    const std::optional<nightcap::instance::InstanceDir> parent = nightcap::instance::InstanceDir::from_environment();
+    const nightcap::Result<bool> held =
+        parent ? nightcap::instance::lock_held(parent->lock_path()) : nightcap::Result<bool>(false);
+    if (!held || !*held) {
       std::fputs("nightcap: --child needs a running Nightcap to belong to\n", stderr);
       return 1;
     }

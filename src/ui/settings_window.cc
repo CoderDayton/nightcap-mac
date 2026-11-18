@@ -25,6 +25,9 @@
 #include <utility>
 #include <vector>
 
+#include "nightcap/instance/instance_dir.h"
+#include "nightcap/instance/instance_lock.h"
+#include "nightcap/instance/running_game.h"
 #include "nightcap/platform/application.h"
 #include "nightcap/runtime/build_info.h"
 #include "nightcap/runtime/custom_font.h"
@@ -32,9 +35,7 @@
 #include "nightcap/runtime/fleasion.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/roblox_cache.h"
-#include "nightcap/runtime/running_instance.h"
 #include "nightcap/runtime/session_log.h"
-#include "nightcap/runtime/single_instance_lock.h"
 #include "nightcap/ui/settings_model.h"
 #include "nightcap/ui/sky_pack.h"
 #include "accessible_rows.h"
@@ -136,14 +137,16 @@ struct SettingsWindow {
   GtkLabel* notice_label = nullptr;
   // The button on that card that restarts a running Nightcap.
   GtkWidget* restart = nullptr;
-  std::filesystem::path instance_lock;
-  std::filesystem::path restart_program;
+  std::optional<nightcap::instance::InstanceDir> instance_dir;
   std::filesystem::path logs_root;
   // The restart question is asked once per window.
   bool asked_restart = false;
   bool restarting = false;
   // A change saved while the restart ran may not reach the new Nightcap.
   bool saved_while_restarting = false;
+  bool probing = false;
+  bool probe_again = false;
+  bool probe_live = true;
   bool needs_restart = false;
   // Set once the window is destroyed, after which its widgets are gone.
   bool closed = false;
@@ -851,19 +854,18 @@ constexpr char kRestartToApplyText[] =
 constexpr char kAppliedText[] = "Saved and applied.";
 
 struct RestartJob {
-  std::filesystem::path instance_lock;
-  std::filesystem::path restart_program;
+  std::optional<nightcap::instance::InstanceDir> instance_dir;
   std::string error;
 };
 
 void RunRestart(GTask* task, gpointer, gpointer task_data, GCancellable*) {
   auto* job = static_cast<RestartJob*>(task_data);
-  // Long enough for Roblox to finish closing. Past it, Nightcap may still
-  // close on the SIGTERM it was sent, and nothing starts it again.
-  const bool restarted = nightcap::runtime::RestartRunningInstance(
-      job->instance_lock, job->restart_program, std::chrono::minutes(2),
-      &job->error);
-  g_task_return_boolean(task, restarted);
+  const nightcap::Result<void> restarted =
+      job->instance_dir
+          ? nightcap::instance::restart_game(*job->instance_dir, std::chrono::minutes(2))
+          : nightcap::fail("Nightcap is not running");
+  if (!restarted) job->error = restarted.error().message;
+  g_task_return_boolean(task, restarted.has_value());
 }
 
 void OnRestartDone(GObject*, GAsyncResult* result, gpointer user_data) {
@@ -903,8 +905,7 @@ void StartRestart(SettingsWindow* window) {
   gtk_widget_set_sensitive(window->restart, FALSE);
   gtk_label_set_text(window->notice_label, "Restarting Nightcap…");
   g_application_hold(g_application_get_default());
-  auto* job = new RestartJob{window->instance_lock, window->restart_program,
-                             std::string()};
+  auto* job = new RestartJob{window->instance_dir, std::string()};
   GTask* task = g_task_new(nullptr, nullptr, OnRestartDone, window);
   g_task_set_task_data(task, job, [](gpointer data) {
     delete static_cast<RestartJob*>(data);
@@ -941,6 +942,58 @@ void AskRestart(SettingsWindow* window) {
   adw_dialog_present(question, window->widget);
 }
 
+struct ProbeJob {
+  std::optional<nightcap::instance::InstanceDir> instance_dir;
+  bool live = false;
+  nightcap::instance::GameProbe probe;
+};
+
+void RunProbe(GTask* task, gpointer, gpointer task_data, GCancellable*) {
+  auto* job = static_cast<ProbeJob*>(task_data);
+  if (job->instance_dir) job->probe = nightcap::instance::probe_game(*job->instance_dir);
+  g_task_return_boolean(task, TRUE);
+}
+
+void StartProbe(SettingsWindow* window);
+
+void OnProbeDone(GObject*, GAsyncResult* result, gpointer user_data) {
+  auto* window = static_cast<SettingsWindow*>(user_data);
+  GTask* task = G_TASK(result);
+  const auto* job = static_cast<const ProbeJob*>(g_task_get_task_data(task));
+  (void)g_task_propagate_boolean(task, nullptr);
+  g_application_release(g_application_get_default());
+  window->probing = false;
+  if (window->closed) {
+    return;
+  }
+  if (std::exchange(window->probe_again, false) && !window->restarting) {
+    StartProbe(window);
+    return;
+  }
+  window->probe_live = true;
+  if (window->restarting) {
+    window->saved_while_restarting = true;
+    return;
+  }
+  const nightcap::instance::GameProbe& probe = job->probe;
+  const bool running = probe.state != nightcap::instance::GameState::kNotRunning;
+  if (job->live && running && !window->needs_restart) {
+    gtk_label_set_text(window->notice_label, kAppliedText);
+    gtk_widget_set_visible(window->restart, FALSE);
+    return;
+  }
+  window->needs_restart = window->needs_restart || running;
+  const bool can_restart = probe.state == nightcap::instance::GameState::kRunning;
+  gtk_label_set_text(window->notice_label,
+                     running ? kRestartToApplyText : kSavedText);
+  gtk_widget_set_visible(window->restart, can_restart);
+  gtk_widget_set_sensitive(window->restart, TRUE);
+  if (can_restart && !window->asked_restart) {
+    window->asked_restart = true;
+    AskRestart(window);
+  }
+}
+
 // Shows the saved card, and while Nightcap runs, offers to restart it.
 void OnChangeSaved(SettingsWindow* window, bool live) {
   gtk_revealer_set_reveal_child(window->notice, TRUE);
@@ -948,25 +1001,24 @@ void OnChangeSaved(SettingsWindow* window, bool live) {
     window->saved_while_restarting = true;
     return;
   }
-  // An empty lock path finds nothing running.
-  const nightcap::runtime::RunningInstance instance =
-      nightcap::runtime::FindRunningInstance(window->instance_lock);
-  if (live && instance.running && !window->needs_restart) {
-    gtk_label_set_text(window->notice_label, kAppliedText);
-    gtk_widget_set_visible(window->restart, FALSE);
+  window->probe_live = window->probe_live && live;
+  if (window->probing) {
+    window->probe_again = true;
     return;
   }
-  window->needs_restart = window->needs_restart || instance.running;
-  const bool can_restart = instance.running && instance.pid > 0 &&
-                           !window->restart_program.empty();
-  gtk_label_set_text(window->notice_label,
-                     instance.running ? kRestartToApplyText : kSavedText);
-  gtk_widget_set_visible(window->restart, can_restart);
-  gtk_widget_set_sensitive(window->restart, TRUE);
-  if (can_restart && !window->asked_restart) {
-    window->asked_restart = true;
-    AskRestart(window);
-  }
+  StartProbe(window);
+}
+
+void StartProbe(SettingsWindow* window) {
+  window->probing = true;
+  g_application_hold(g_application_get_default());
+  auto* job = new ProbeJob{window->instance_dir, window->probe_live, {}};
+  GTask* task = g_task_new(nullptr, nullptr, OnProbeDone, window);
+  g_task_set_task_data(task, job, [](gpointer data) {
+    delete static_cast<ProbeJob*>(data);
+  });
+  g_task_run_in_thread(task, RunProbe);
+  g_object_unref(task);
 }
 
 // Shows how saving `row` went, then shows every row as the file now has it.
@@ -1958,14 +2010,13 @@ void RunCacheJob(GTask* task, gpointer, gpointer task_data, GCancellable*) {
   }
   std::error_code error;
   std::filesystem::create_directories(job->lock.parent_path(), error);
-  const nightcap::runtime::SingleInstanceLock lock =
-      nightcap::runtime::SingleInstanceLock::Acquire(job->lock);
-  if (lock.already_running()) {
+  const auto lock = nightcap::instance::InstanceLock::acquire(job->lock);
+  if (lock && !lock->owned()) {
     job->error =
         "Close Nightcap, or wait for the other clear to finish, then try "
         "again.";
-  } else if (!lock.acquired()) {
-    job->error = "Cannot clear the Roblox cache: " + lock.error();
+  } else if (!lock) {
+    job->error = "Cannot clear the Roblox cache: " + lock.error().message;
   } else {
     const nightcap::runtime::RobloxCacheClear cleared =
         nightcap::runtime::ClearRobloxCache(job->roblox_data_root);
@@ -2738,14 +2789,7 @@ int main(int argc, char* argv[]) {
           nightcap::runtime::ProcessEnvironment());
   SettingsWindow window(paths.config_file(), paths.config_file_0x(),
                         paths.config_root() / "fflags.json");
-  const auto absolute_path = [](const char* name) {
-    const char* value = std::getenv(name);
-    return value != nullptr && std::filesystem::path(value).is_absolute()
-               ? std::filesystem::path(value)
-               : std::filesystem::path();
-  };
-  window.instance_lock =
-      absolute_path(nightcap::runtime::kInstanceLockVariable);
+  window.instance_dir = nightcap::instance::InstanceDir::from_environment();
   window.roblox_data_root = nightcap::runtime::RobloxDataRoot(paths);
   window.asset_overlay_dir = paths.asset_overlay_dir();
   window.textures_dir = paths.texture_override_dir();
@@ -2753,8 +2797,6 @@ int main(int argc, char* argv[]) {
   window.font_dir = paths.custom_font_dir();
   window.logs_root = paths.logs_root();
   window.roblox_data_lock = nightcap::runtime::RobloxDataLockPath(paths);
-  window.restart_program =
-      absolute_path(nightcap::runtime::kRestartProgramVariable);
 
   // The application ID matches the desktop entry so the window gets
   // Nightcap's icon. Nightcap itself does not own the name on the session

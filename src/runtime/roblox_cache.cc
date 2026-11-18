@@ -5,7 +5,6 @@
 
 #include <array>
 #include <system_error>
-#include <thread>
 #include <vector>
 
 namespace nightcap::runtime {
@@ -115,17 +114,9 @@ RobloxCacheClear ClearRobloxCache(const fs::path& data_root) {
   return result;
 }
 
-SingleInstanceLock AcquireRobloxDataLock(const fs::path& lock,
-                                         std::chrono::milliseconds wait) {
-  const auto deadline = std::chrono::steady_clock::now() + wait;
-  for (;;) {
-    SingleInstanceLock acquired = SingleInstanceLock::Acquire(lock);
-    if (!acquired.already_running() ||
-        std::chrono::steady_clock::now() >= deadline) {
-      return acquired;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  }
+Result<instance::InstanceLock> AcquireRobloxDataLock(const fs::path& lock,
+                                                     std::chrono::milliseconds wait) {
+  return instance::InstanceLock::acquire_within(lock, wait);
 }
 
 fs::path RobloxDataRoot(const Paths& paths) {

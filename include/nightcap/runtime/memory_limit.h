@@ -8,8 +8,8 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <thread>
 
-#include "nightcap/runtime/owned_pthread.h"
 
 namespace nightcap::runtime {
 
@@ -50,12 +50,11 @@ class MemoryLimitWatchdog final {
   bool running() const { return running_; }
 
  private:
-  static void* ThreadEntry(void* context);
   void Run();
 
   std::atomic<bool> stop_requested_{false};
   std::uint64_t limit_bytes_ = 0;
-  OwnedPthread worker_;
+  std::thread worker_;
   bool running_ = false;
 };
 

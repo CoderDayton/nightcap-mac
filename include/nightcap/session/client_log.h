@@ -12,8 +12,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 
-#include "nightcap/runtime/owned_pthread.h"
 
 namespace nightcap::session {
 
@@ -49,7 +49,6 @@ class ClientLogTail final {
   void PollForTesting() { Poll(); }
 
  private:
-  static void* ThreadEntry(void* context);
   void Run();
   void Poll();
 
@@ -61,7 +60,7 @@ class ClientLogTail final {
   std::map<std::filesystem::path, std::uintmax_t> offsets_;
   std::string partial_;
   std::atomic<bool> stop_{false};
-  runtime::OwnedPthread worker_;
+  std::thread worker_;
   bool running_ = false;
 };
 

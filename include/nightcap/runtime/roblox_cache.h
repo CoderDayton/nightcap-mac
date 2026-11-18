@@ -9,8 +9,9 @@
 #include <filesystem>
 #include <string>
 
+#include "nightcap/base/result.h"
+#include "nightcap/instance/instance_lock.h"
 #include "nightcap/runtime/paths.h"
-#include "nightcap/runtime/single_instance_lock.h"
 
 namespace nightcap::runtime {
 
@@ -32,8 +33,8 @@ RobloxCacheClear ClearRobloxCache(const std::filesystem::path& data_root);
 // Held by a session while the client runs, and by a clear.
 std::filesystem::path RobloxDataLockPath(const Paths& paths);
 
-SingleInstanceLock AcquireRobloxDataLock(const std::filesystem::path& lock,
-                                         std::chrono::milliseconds wait);
+Result<instance::InstanceLock> AcquireRobloxDataLock(const std::filesystem::path& lock,
+                                                     std::chrono::milliseconds wait);
 
 }
 

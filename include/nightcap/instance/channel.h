@@ -1,0 +1,94 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <sys/types.h>
+
+#include <chrono>
+#include <cstddef>
+#include <deque>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "nightcap/base/result.h"
+#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/instance/instance_dir.h"
+
+namespace nightcap::instance {
+
+inline constexpr std::string_view kChannelRequestPrefix = "NIGHTCAP-INSTANCE/1\n";
+inline constexpr std::string_view kChannelReplyMagic = "NCI1";
+inline constexpr std::size_t kMaximumChannelReplyBytes = 4096;
+
+enum class ChannelStatus : unsigned char {
+  kAccepted = 0,
+  kInvalid = 1,
+  kQueueFull = 2,
+  kDenied = 3,
+  kStopping = 4,
+  kFailed = 5,
+};
+
+struct ChannelOptions {
+  std::size_t maximum_pending_links = 8;
+  std::function<void()> on_quit;
+  std::function<Result<void>()> on_restart;
+};
+
+class Channel {
+ public:
+  static Result<std::shared_ptr<Channel>> start(const InstanceDir& dir, ChannelOptions options,
+                                                std::optional<std::string> first_link = {});
+  ~Channel();
+  Channel(const Channel&) = delete;
+  Channel& operator=(const Channel&) = delete;
+
+  std::vector<std::string> take_links();
+  std::size_t pending_links() const;
+  void stop();
+
+ private:
+  Channel(ChannelOptions options, std::filesystem::path socket_path, ScopedFileDescriptor listener,
+          ScopedFileDescriptor wake, dev_t device, ino_t inode);
+
+  void run();
+  void serve(int peer, std::vector<char>& buffer);
+  ChannelStatus queue_link(std::string_view link);
+
+  const ChannelOptions options_;
+  const std::filesystem::path socket_path_;
+  const dev_t device_;
+  const ino_t inode_;
+  ScopedFileDescriptor listener_;
+  ScopedFileDescriptor wake_;
+  std::thread worker_;
+
+  mutable std::mutex mutex_;
+  std::deque<std::string> links_;
+  bool stopping_ = false;
+
+  std::mutex stop_mutex_;
+  bool stopped_ = false;
+};
+
+Result<void> send_link(const InstanceDir& dir, std::string_view link,
+                       std::chrono::milliseconds timeout = std::chrono::seconds(30));
+
+struct RunningDescription {
+  pid_t pid = 0;
+};
+
+Result<RunningDescription> describe(const InstanceDir& dir,
+                                    std::chrono::milliseconds timeout = std::chrono::seconds(2));
+Result<void> request_quit(const InstanceDir& dir, std::chrono::milliseconds timeout = std::chrono::seconds(2));
+Result<void> request_restart(const InstanceDir& dir, std::chrono::milliseconds timeout = std::chrono::seconds(2));
+
+}

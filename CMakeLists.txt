@@ -34,6 +34,7 @@ endif()
 
 add_subdirectory(src/macho)
 add_subdirectory(src/loader)
+add_subdirectory(src/instance)
 add_subdirectory(src/runtime)
 add_subdirectory(src/auth)
 add_subdirectory(src/config)
