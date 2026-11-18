@@ -486,6 +486,11 @@ namespace nightcap::darwin {
 
 void set_open_url_source(OpenUrlSource source) { ak::set_url_source(source); }
 
+void request_app_quit() {
+  queue_async_f(main_queue_object(), nullptr,
+                [](void*) { ak::msg<void>(ak::app_shared(nullptr, nullptr), "terminate:", nullptr); });
+}
+
 }
 
 namespace nightcap::darwin::ak {

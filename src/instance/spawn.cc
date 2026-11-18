@@ -97,7 +97,7 @@ void report_errno(int descriptor, int error) {
   }
 }
 
-void exec_with_defaults(const Prepared& prepared) {
+void reset_signals() {
   struct sigaction action {};
   action.sa_handler = SIG_DFL;
   sigemptyset(&action.sa_mask);
@@ -105,6 +105,10 @@ void exec_with_defaults(const Prepared& prepared) {
   sigset_t empty;
   sigemptyset(&empty);
   ::sigprocmask(SIG_SETMASK, &empty, nullptr);
+}
+
+void exec_with_defaults(const Prepared& prepared) {
+  reset_signals();
   if (!prepared.working_directory.empty()) (void)!::chdir(prepared.working_directory.c_str());
   ::execve(prepared.program.c_str(), prepared.argv.data(), prepared.environment());
 }
@@ -117,6 +121,7 @@ void exec_with_defaults(const Prepared& prepared) {
 
 [[noreturn]] void run_after_exit(const Prepared& prepared, int read_end, std::string_view failure) {
   constexpr int kWaitDescriptor = 3;
+  reset_signals();
   if (read_end != kWaitDescriptor && ::dup2(read_end, kWaitDescriptor) < 0) ::_exit(127);
   ::fcntl(kWaitDescriptor, F_SETFD, FD_CLOEXEC);
   ::close_range(kWaitDescriptor + 1, ~0U, 0);
@@ -165,12 +170,12 @@ Result<void> spawn_detached(const LaunchCommand& command) {
   if (::pipe2(ends, O_CLOEXEC) != 0) return cannot_start(prepared.program, errno);
   ScopedFileDescriptor read_end(ends[0]);
   ScopedFileDescriptor write_end(ends[1]);
-  const pid_t middle = ::fork();
+  const pid_t middle = ::_Fork();
   if (middle < 0) return cannot_start(prepared.program, errno);
   if (middle == 0) {
     ::close(read_end.get());
     ::setsid();
-    const pid_t grandchild = ::fork();
+    const pid_t grandchild = ::_Fork();
     if (grandchild < 0) {
       report_errno(write_end.get(), errno);
       ::_exit(1);
@@ -200,7 +205,7 @@ Result<void> spawn_after_exit(const LaunchCommand& command) {
   const std::string failure = "nightcap: cannot start " + prepared.program + "\n";
   int ends[2];
   if (::pipe2(ends, O_CLOEXEC) != 0) return cannot_start(prepared.program, errno);
-  const pid_t child = ::fork();
+  const pid_t child = ::_Fork();
   if (child < 0) {
     const int error = errno;
     ::close(ends[0]);

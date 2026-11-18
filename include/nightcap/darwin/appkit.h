@@ -179,6 +179,8 @@ appkit::Backend& appkit_backend();
 using OpenUrlSource = std::vector<std::string> (*)();
 void set_open_url_source(OpenUrlSource source);
 
+void request_app_quit();
+
 loader::HostLibrary make_appkit();
 loader::HostLibrary make_quartzcore();
 

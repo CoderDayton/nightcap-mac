@@ -4,6 +4,7 @@
 #include "nightcap/instance/spawn.h"
 
 #include <gtest/gtest.h>
+#include <pthread.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -164,6 +165,38 @@ TEST(SpawnTest, SpawnAfterExitStartsOnlyOnceTheParentHasExited) {
   EXPECT_NE(report.find("mark=after-exit\n"), std::string::npos) << report;
   EXPECT_NE(report.find("cwd=" + fs::canonical(work).string() + "\n"), std::string::npos) << report;
   EXPECT_NE(report.find("marker=present\n"), std::string::npos) << report;
+}
+
+void exit_in_forked_child() { ::_exit(86); }
+
+void expect_spawn_skips_fork_handlers(Result<void> (*spawn)(const LaunchCommand&), std::string_view mark) {
+  TempDir temp;
+  const fs::path script = testing::write_report_script(temp.path());
+  const fs::path out = temp.path() / "out.txt";
+  const pid_t host = ::fork();
+  ASSERT_GE(host, 0);
+  if (host == 0) {
+    ::pthread_atfork(nullptr, nullptr, exit_in_forked_child);
+    const Result<void> started = spawn({script,
+                                        {script.string()},
+                                        {"OUT=" + out.string(), "SPAWN_MARK=" + std::string(mark), "PATH=/usr/bin:/bin"},
+                                        temp.path()});
+    ::_exit(started ? 0 : 2);
+  }
+  int status = 0;
+  ASSERT_EQ(::waitpid(host, &status, 0), host);
+  ASSERT_TRUE(WIFEXITED(status));
+  EXPECT_EQ(WEXITSTATUS(status), 0);
+  const std::string report = testing::wait_for_file(out);
+  EXPECT_NE(report.find("mark=" + std::string(mark) + "\n"), std::string::npos) << report;
+}
+
+TEST(SpawnTest, SpawnDetachedSkipsTheParentsForkHandlers) {
+  expect_spawn_skips_fork_handlers(spawn_detached, "detached");
+}
+
+TEST(SpawnTest, SpawnAfterExitSkipsTheParentsForkHandlers) {
+  expect_spawn_skips_fork_handlers(spawn_after_exit, "after-exit");
 }
 
 TEST(SpawnTest, ReplaceProcessExecsInPlace) {

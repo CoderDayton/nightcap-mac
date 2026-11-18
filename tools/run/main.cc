@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <thread>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -126,6 +127,21 @@ void open_after_exit(std::string link) {
   }
 }
 
+constexpr std::chrono::seconds kQuitGrace{15};
+
+void quit_app() {
+  static std::atomic<bool> asked{false};
+  if (asked.exchange(true)) return;
+  nightcap::darwin::request_app_quit();
+  std::thread([] {
+    std::this_thread::sleep_for(kQuitGrace);
+    std::fprintf(stderr, "[nightcap] the client did not quit within %llds, so Nightcap ends it\n",
+                 static_cast<long long>(kQuitGrace.count()));
+    std::fflush(nullptr);
+    ::_exit(0);
+  }).detach();
+}
+
 std::atomic<bool> g_restarting{false};
 
 nightcap::Result<void> restart_self() {
@@ -136,11 +152,13 @@ nightcap::Result<void> restart_self() {
     g_restarting = false;
     return started;
   }
-  ::kill(::getpid(), SIGTERM);
+  std::fputs("[nightcap] restarting\n", stderr);
+  quit_app();
   return {};
 }
 
 nightcap::Result<nightcap::instance::InstanceDir> instance_dir_for(const nightcap::runtime::Paths& paths) {
+  if (auto inherited = nightcap::instance::InstanceDir::from_environment()) return std::move(*inherited);
   auto dir = nightcap::instance::InstanceDir::for_this_install();
   if (dir) return dir;
   std::fprintf(stderr, "[nightcap] using the state folder for the instance lock: %s\n", dir.error().message.c_str());
@@ -513,7 +531,7 @@ std::optional<Session> start_session(bool* headless, const std::string& link, bo
   std::shared_ptr<nightcap::instance::Channel> channel;
   if (!canary) {
     nightcap::instance::ChannelOptions channel_options;
-    channel_options.on_quit = [] { ::kill(::getpid(), SIGTERM); };
+    channel_options.on_quit = quit_app;
     channel_options.on_restart = restart_self;
     auto started = nightcap::instance::Channel::start(
         *dir, std::move(channel_options), link.empty() ? std::nullopt : std::optional<std::string>(link));

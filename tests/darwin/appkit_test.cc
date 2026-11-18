@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -342,6 +343,14 @@ TEST_F(DarwinAppKit, TheFirstMotionAfterACentreLockCarriesTheWarp) {
   deliver(moved);
   EXPECT_EQ(call("_probe_moved_dx") - before, 1);
   associate(true);
+}
+
+TEST_F(DarwinAppKit, AQuitRequestedFromAnotherThreadAsksTheAppOnItsMainThread) {
+  ASSERT_EQ(call("_probe_quit_setup"), 1);
+  std::thread([] { request_app_quit(); }).join();
+  EXPECT_EQ(call("_probe_asked_to_terminate"), 0);
+  call("_probe_pump");
+  EXPECT_EQ(call("_probe_asked_to_terminate"), 1);
 }
 
 TEST_F(DarwinAppKit, ClosingAWindowWhileAnotherStaysOpenDoesNotQuit) {

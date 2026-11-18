@@ -462,14 +462,15 @@ static int g_asked_after_last_window, g_asked_to_terminate;
 }
 @end
 
-static void quit_setup(void) {
+int probe_quit_setup(void) {
   [NSApp setDelegate:[QuitDelegate new]];
   [NSApp finishLaunching];
   g_asked_after_last_window = g_asked_to_terminate = 0;
+  return 1;
 }
 
 int probe_close_every_window(void) {
-  quit_setup();
+  probe_quit_setup();
   id windows = [NSApp windows];
   NSUInteger count = [windows count];
   for (NSUInteger i = 0; i < count; ++i) [[windows objectAtIndex:i] close];
@@ -477,7 +478,7 @@ int probe_close_every_window(void) {
 }
 
 int probe_close_a_second_window(void) {
-  quit_setup();
+  probe_quit_setup();
   id second = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {100, 100}} styleMask:1 backing:2 defer:NO];
   [second makeKeyAndOrderFront:nil];
   [second close];
