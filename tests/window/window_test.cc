@@ -315,6 +315,44 @@ TEST_F(WindowHostTest, MotionThenAButtonDeliversOneMergedMotionFirst) {
   EXPECT_TRUE(std::holds_alternative<platform::MouseButtonEvent>(events[1].payload));
 }
 
+TEST_F(WindowHostTest, LiveTextInputDoesNotStopARightDragPan) {
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
+  ASSERT_NE(game, 0U);
+  SDL_Window* window = host::SdlWindowOf(game);
+  ASSERT_TRUE(host::HookMouseLock(MouseLockHook{[](void*, MouseLock* lock) {
+                                                  lock->current_position = true;
+                                                  return true;
+                                                },
+                                                this}));
+  host::MarkInGame(true);
+  ASSERT_TRUE(host::PublishImeCaret(ImeCaret{10, 10, 100, 20, 0}));
+  SDL_Event focus{};
+  focus.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+  focus.window.windowID = game;
+  ASSERT_TRUE(SDL_PushEvent(&focus));
+  (void)Pump();
+  ASSERT_TRUE(host::ImeLive());
+  ASSERT_FALSE(SDL_GetWindowRelativeMouseMode(window));
+
+  SDL_Event button{};
+  button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+  button.button.windowID = game;
+  button.button.button = SDL_BUTTON_RIGHT;
+  button.button.down = true;
+  ASSERT_TRUE(SDL_PushEvent(&button));
+  (void)Pump();
+  EXPECT_TRUE(SDL_GetWindowRelativeMouseMode(window));
+
+  button.type = SDL_EVENT_MOUSE_BUTTON_UP;
+  button.button.down = false;
+  ASSERT_TRUE(SDL_PushEvent(&button));
+  (void)Pump();
+  EXPECT_FALSE(SDL_GetWindowRelativeMouseMode(window));
+  EXPECT_TRUE(host::ImeLive());
+  host::HookMouseLock(std::nullopt);
+}
+
 TEST_F(WindowHostTest, WakeEndsAWaitEarlyAndReachesNoObserver) {
   ASSERT_TRUE(host::Start(640, 480, "Roblox"));
   ASSERT_NE(host::OpenWindow(Plain(640, 480)), 0U);

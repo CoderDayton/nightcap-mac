@@ -320,7 +320,7 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
     if (type == SDL_EVENT_WINDOW_FOCUS_LOST && mouse != nullptr && !mouse->grab.FocusLost()) {
       std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
     }
-    if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && mouse != nullptr && !mouse->grab.FocusGained(ImeIsLive(host))) {
+    if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && mouse != nullptr && !mouse->grab.FocusGained()) {
       std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
     }
     if (IsGeometryEvent(type)) {
@@ -385,7 +385,7 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
   if (!for_game || mouse == nullptr) return;
   if (const auto* button = std::get_if<platform::MouseButtonEvent>(&out.payload);
       button != nullptr && button->button == SDL_BUTTON_RIGHT) {
-    if (!mouse->grab.RightButton(button->pressed, ImeIsLive(host), WindowPoint{button->x, button->y})) {
+    if (!mouse->grab.RightButton(button->pressed, WindowPoint{button->x, button->y})) {
       std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
     }
   }
@@ -699,7 +699,7 @@ bool DispatchEvents() {
   if (host.ime != nullptr && !host.ime->Reconcile()) {
     std::fprintf(stderr, "  [input] SDL text-input state update failed\n");
   }
-  if (mouse != nullptr && !mouse->grab.Tick(ImeIsLive(host))) {
+  if (mouse != nullptr && !mouse->grab.Tick()) {
     std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
   }
   if (mouse != nullptr) SendRecenter(host, *mouse);

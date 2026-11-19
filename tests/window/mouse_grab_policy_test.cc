@@ -15,15 +15,15 @@ using testing::MouseRig;
 using testing::Picture;
 
 void Lock(MouseRig& rig) {
-  rig.grab.FocusGained(false);
+  rig.grab.FocusGained();
   rig.client.lock.center = true;
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   rig.client.lock.center = false;
 }
 
 TEST(GrabPolicyTest, PlansAreDataAndOnlySettlingChangesWhatIsShown) {
   GrabPolicy policy;
-  const GrabContext context{false, false, 0, 10, WindowPoint{30, 40}, WindowSize{100, 100}};
+  const GrabContext context{false, 0, 10, WindowPoint{30, 40}, WindowSize{100, 100}};
   const GrabPlan plan = policy.Plan(GrabEvent{GrabCause::kFocusGained, MouseLock{true, false}, {}}, context);
   ASSERT_TRUE(plan.order.has_value());
   EXPECT_TRUE(plan.order->relative && plan.order->center);
@@ -43,66 +43,66 @@ TEST(GrabPolicyTest, PlansAreDataAndOnlySettlingChangesWhatIsShown) {
 TEST(GrabGraceTest, ABriefLockDropKeepsTheGrab) {
   MouseRig rig;
   Lock(rig);
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   rig.clock.frames += 2;
   rig.clock.ms += 100;
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   EXPECT_TRUE(rig.grabbed());
   rig.client.lock.center = true;
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   rig.client.lock.center = false;
   rig.clock.frames += 2;
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   EXPECT_TRUE(rig.grabbed()) << "the timer restarts when the lock returns";
 }
 
 TEST(GrabGraceTest, ThreePresentedFramesWithoutTheLockRelease) {
   MouseRig rig;
   Lock(rig);
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   rig.clock.frames += 3;
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   EXPECT_FALSE(rig.grabbed());
 }
 
 TEST(GrabGraceTest, AClientThatStopsPresentingReleasesAfterTheTimeLimit) {
   MouseRig rig;
   Lock(rig);
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   rig.clock.ms += GrabPolicy::kUnlockGraceMs;
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   EXPECT_FALSE(rig.grabbed());
 }
 
 TEST(GrabGraceTest, AFailedLockGrabGetsNoGrace) {
   MouseRig rig;
-  rig.grab.FocusGained(false);
+  rig.grab.FocusGained();
   rig.mouse.fail = true;
   rig.client.lock.center = true;
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   rig.mouse.fail = false;
   rig.client.lock.center = false;
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   EXPECT_FALSE(rig.grabbed());
 }
 
 TEST(GrabCursorTest, ShowsWhatRobloxReportsAndTheArrowWithoutAnAnswer) {
   MouseRig rig;
-  rig.grab.FocusGained(false);
+  rig.grab.FocusGained();
   EXPECT_EQ(rig.cursor(), CursorShape::kHidden) << "no report leaves the cursor to Roblox";
   rig.grab.ReportCursor(CursorShape::kText, nullptr);
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   EXPECT_EQ(rig.cursor(), CursorShape::kText);
   const CursorImagePtr picture = Picture(7);
   rig.grab.ReportCursor(CursorShape::kCustom, picture);
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   EXPECT_EQ(rig.cursor(), CursorShape::kCustom);
   EXPECT_EQ(rig.grab.shown().image, picture);
   rig.grab.ReportCursor(CursorShape::kCustom, nullptr);
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   EXPECT_EQ(rig.cursor(), CursorShape::kHidden);
   rig.client.answers = false;
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   EXPECT_EQ(rig.cursor(), CursorShape::kArrow);
   rig.grab.FocusLost();
   EXPECT_EQ(rig.cursor(), CursorShape::kArrow);
@@ -110,12 +110,12 @@ TEST(GrabCursorTest, ShowsWhatRobloxReportsAndTheArrowWithoutAnAnswer) {
 
 TEST(GrabCursorTest, AnIdleReportIsAppliedOnce) {
   MouseRig rig;
-  rig.grab.FocusGained(false);
+  rig.grab.FocusGained();
   rig.grab.ReportCursor(CursorShape::kPointer, nullptr);
   const std::size_t before = rig.mouse.orders.size();
   for (int i = 0; i < 1000; ++i) {
     rig.grab.ReportCursor(CursorShape::kPointer, nullptr);
-    rig.grab.Tick(false);
+    rig.grab.Tick();
   }
   EXPECT_EQ(rig.mouse.orders.size(), before + 1);
 }
@@ -138,23 +138,23 @@ TEST(GrabCursorTest, WaylandShowsTheCrosshairUnderALockAndKeepsTheDragCursor) {
   MouseRig drag(true);
   drag.grab.SetInGame(true);
   drag.grab.ReportCursor(CursorShape::kPointer, nullptr);
-  drag.grab.FocusGained(false);
-  drag.grab.RightButton(true, false, WindowPoint{3, 4});
+  drag.grab.FocusGained();
+  drag.grab.RightButton(true, WindowPoint{3, 4});
   drag.client.lock.current_position = true;
-  drag.grab.Tick(false);
+  drag.grab.Tick();
   ASSERT_TRUE(drag.grabbed());
   EXPECT_EQ(drag.cursor(), CursorShape::kPointer);
   drag.grab.ReportCursor(CursorShape::kHidden, nullptr);
-  drag.grab.Tick(false);
+  drag.grab.Tick();
   EXPECT_EQ(drag.cursor(), CursorShape::kPointer) << "the drag keeps the cursor it started with";
 }
 
 TEST(GrabRestoreTest, LeavingACentredLockRestoresToTheCentreAndAnnouncesIt) {
   MouseRig rig;
   Lock(rig);
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   rig.clock.frames += 5;
-  rig.grab.Tick(false);
+  rig.grab.Tick();
   ASSERT_FALSE(rig.grabbed());
   ASSERT_TRUE(rig.mouse.last().restore.has_value());
   EXPECT_EQ(*rig.mouse.last().restore, (WindowPoint{400, 300}));
@@ -183,13 +183,12 @@ TEST(GrabPropertyTest, RandomEventSequencesKeepTheInvariants) {
     for (int step = 0; step < 300; ++step) {
       const std::size_t before = rig.mouse.orders.size();
       const bool was_grabbed = rig.grabbed();
-      const bool typing = random() % 4 == 0;
       bool focus_lost = false;
       switch (pick(random)) {
-        case 0: rig.grab.FocusGained(typing); break;
+        case 0: rig.grab.FocusGained(); break;
         case 1: rig.grab.FocusLost(); focus_lost = true; break;
-        case 2: rig.grab.RightButton(true, typing, WindowPoint{coordinate(random), coordinate(random)}); break;
-        case 3: rig.grab.RightButton(false, typing, WindowPoint{}); break;
+        case 2: rig.grab.RightButton(true, WindowPoint{coordinate(random), coordinate(random)}); break;
+        case 3: rig.grab.RightButton(false, WindowPoint{}); break;
         case 4: rig.client.lock.center = !rig.client.lock.center; break;
         case 5: rig.client.lock.current_position = !rig.client.lock.current_position; break;
         case 6: rig.client.answers = !rig.client.answers; break;
@@ -199,7 +198,7 @@ TEST(GrabPropertyTest, RandomEventSequencesKeepTheInvariants) {
         case 10: rig.grab.ReportCursor(static_cast<CursorShape>(random() % 5), Picture(3)); break;
         default: rig.clock.frames += random() % 3, rig.clock.ms += random() % 200; break;
       }
-      rig.grab.Tick(typing);
+      rig.grab.Tick();
       if (focus_lost) {
         ASSERT_FALSE(rig.grabbed()) << "seed " << seed << " step " << step;
         for (std::size_t i = before; i < rig.mouse.orders.size(); ++i) {

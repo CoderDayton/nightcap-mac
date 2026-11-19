@@ -57,7 +57,6 @@ struct MouseState {
 };
 
 struct GrabContext {
-  bool typing = false;
   bool in_game = false;
   std::uint64_t frame = 0;
   std::uint64_t ms = 0;
@@ -170,9 +169,9 @@ class MouseGrab final {
   void SetInGame(bool in_game) { in_game_.store(in_game, std::memory_order_relaxed); }
   void ReportCursor(CursorShape shape, CursorImagePtr image) { policy_.ReportCursor(shape, std::move(image)); }
 
-  bool Tick(bool typing);
-  bool RightButton(bool pressed, bool typing, WindowPoint at);
-  bool FocusGained(bool typing);
+  bool Tick();
+  bool RightButton(bool pressed, WindowPoint at);
+  bool FocusGained();
   bool FocusLost();
   bool Shutdown();
 
@@ -183,7 +182,7 @@ class MouseGrab final {
   bool focused() const { return policy_.focused(); }
 
  private:
-  bool Step(GrabEvent event, bool typing);
+  bool Step(GrabEvent event);
   std::optional<MouseLock> AskClient();
 
   MouseDevice& device_;

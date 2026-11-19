@@ -78,8 +78,8 @@ GrabPlan GrabPolicy::Decide(const GrabContext& context) {
 
   const bool client_pans = !answered || lock.current_position;
   const bool dragging = right_held_ && context.in_game && (client_pans || pan_latched_);
-  pan_latched_ = dragging && !context.typing && (pan_latched_ || (answered && lock.current_position));
-  const bool grab = native || (dragging && !context.typing);
+  pan_latched_ = dragging && (pan_latched_ || (answered && lock.current_position));
+  const bool grab = native || dragging;
 
   const CursorShape free_shape = answered ? reported_ : CursorShape::kArrow;
   const CursorImagePtr free_image = answered ? reported_image_ : nullptr;
@@ -197,27 +197,25 @@ std::optional<MouseLock> MouseGrab::AskClient() {
   return std::nullopt;
 }
 
-bool MouseGrab::Tick(bool typing) { return Step(GrabEvent{GrabCause::kTick, AskClient(), {}}, typing); }
+bool MouseGrab::Tick() { return Step(GrabEvent{GrabCause::kTick, AskClient(), {}}); }
 
-bool MouseGrab::FocusGained(bool typing) {
-  return Step(GrabEvent{GrabCause::kFocusGained, AskClient(), {}}, typing);
+bool MouseGrab::FocusGained() { return Step(GrabEvent{GrabCause::kFocusGained, AskClient(), {}}); }
+
+bool MouseGrab::RightButton(bool pressed, WindowPoint at) {
+  return Step(GrabEvent{pressed ? GrabCause::kRightPress : GrabCause::kRightRelease, std::nullopt, at});
 }
 
-bool MouseGrab::RightButton(bool pressed, bool typing, WindowPoint at) {
-  return Step(GrabEvent{pressed ? GrabCause::kRightPress : GrabCause::kRightRelease, std::nullopt, at}, typing);
-}
-
-bool MouseGrab::FocusLost() { return Step(GrabEvent{GrabCause::kFocusLost, std::nullopt, {}}, false); }
+bool MouseGrab::FocusLost() { return Step(GrabEvent{GrabCause::kFocusLost, std::nullopt, {}}); }
 
 bool MouseGrab::Shutdown() {
   lock_query_.Detach();
-  return Step(GrabEvent{GrabCause::kShutdown, std::nullopt, {}}, false);
+  return Step(GrabEvent{GrabCause::kShutdown, std::nullopt, {}});
 }
 
-bool MouseGrab::Step(GrabEvent event, bool typing) {
+bool MouseGrab::Step(GrabEvent event) {
   const MouseSense sense = device_.Sense();
-  const GrabContext context{typing,         in_game_.load(std::memory_order_relaxed), clock_.presented_frames(),
-                            clock_.now_ms(), sense.pointer,                            sense.size};
+  const GrabContext context{in_game_.load(std::memory_order_relaxed), clock_.presented_frames(), clock_.now_ms(),
+                            sense.pointer, sense.size};
   const GrabPlan plan = policy_.Plan(event, context);
   if (!plan.order) return true;
   const bool applied = device_.Apply(*plan.order);

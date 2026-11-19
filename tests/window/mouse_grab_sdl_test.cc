@@ -93,14 +93,14 @@ class MouseGrabSdlTest : public ::testing::Test {
       SDL_PumpEvents();
       SDL_Event event;
       while (SDL_PollEvent(&event)) {
-        if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) grab_->FocusGained(false);
+        if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) grab_->FocusGained();
         if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) grab_->FocusLost();
         if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
             event.button.button == SDL_BUTTON_RIGHT) {
-          grab_->RightButton(event.button.down, false, WindowPoint{event.button.x, event.button.y});
+          grab_->RightButton(event.button.down, WindowPoint{event.button.x, event.button.y});
         }
       }
-      grab_->Tick(false);
+      grab_->Tick();
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
   }
