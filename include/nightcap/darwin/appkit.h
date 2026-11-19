@@ -58,6 +58,7 @@ struct RawEvent {
   bool repeat = false;
   bool relative = false;
   std::string text;
+  std::string unmodified_text;
 };
 
 struct Display {

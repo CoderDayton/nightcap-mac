@@ -42,5 +42,22 @@ TEST(MacKeysTest, EncodesPrintableKeysAsUtf8) {
   EXPECT_EQ(KeyText(SDLK_DELETE), "");
 }
 
+TEST(MacKeysTest, KeyCharactersFollowShiftAndCapsLock) {
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_NONE).text, "a");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_LSHIFT).text, "A");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_CAPS).text, "A");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_MINUS, SDL_KMOD_RSHIFT).text, "_");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_1, SDL_KMOD_LSHIFT).text, "!");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_SLASH, SDL_KMOD_LSHIFT).text, "?");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_RETURN, SDL_KMOD_LSHIFT).text, "");
+}
+
+TEST(MacKeysTest, CharactersIgnoringModifiersKeepOnlyShift) {
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_MINUS, SDL_KMOD_LSHIFT).ignoring_modifiers, "_");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_LSHIFT | SDL_KMOD_LCTRL).ignoring_modifiers, "A");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_CAPS).ignoring_modifiers, "a");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_LGUI).ignoring_modifiers, "a");
+}
+
 }  // namespace
 }  // namespace nightcap::platform

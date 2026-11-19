@@ -228,9 +228,8 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
                                                               .count()) / 1e6);
   if (!raw.text.empty()) {
     set_object_prop(event, "characters", string_utf8(raw.text));
-    std::string plain = raw.text;
-    for (char& c : plain) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    set_object_prop(event, "charactersIgnoringModifiers", string_utf8(plain));
+    set_object_prop(event, "charactersIgnoringModifiers",
+                    string_utf8(raw.unmodified_text.empty() ? raw.text : raw.unmodified_text));
   }
   msg<void>(app, "sendEvent:", event);
   objc::release(event);

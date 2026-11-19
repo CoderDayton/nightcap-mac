@@ -321,7 +321,9 @@ class SdlBackend : public Backend {
         r.kind = EventKind::kFlagsChanged;
       } else {
         r.kind = key->pressed ? EventKind::kKeyDown : EventKind::kKeyUp;
-        r.text = KeyText(SDL_GetKeyFromScancode(scancode, mod, true));
+        platform::KeyCharacters typed = platform::KeyCharactersFor(key->scancode, key->modifiers);
+        r.text = std::move(typed.text);
+        r.unmodified_text = std::move(typed.ignoring_modifiers);
       }
     } else if (const auto* connection = std::get_if<platform::GamepadConnectionEvent>(&event.payload)) {
       pad_.handle_event({event.timestamp_ns, *connection});

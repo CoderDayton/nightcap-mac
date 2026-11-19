@@ -21,6 +21,12 @@ bool IsModifierScancode(std::uint32_t sdl_scancode);
 // UTF-8 for a printable key; empty for control keys and anything past the BMP.
 std::string KeyText(std::uint32_t sdl_keycode);
 
+struct KeyCharacters {
+  std::string text;
+  std::string ignoring_modifiers;
+};
+KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod);
+
 }
 
 #endif  // NIGHTCAP_PLATFORM_MAC_KEYS_H_

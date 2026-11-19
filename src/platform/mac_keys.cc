@@ -3,6 +3,7 @@
 
 #include "nightcap/platform/mac_keys.h"
 
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_scancode.h>
 
@@ -99,6 +100,14 @@ std::string KeyText(std::uint32_t key) {
     out.push_back(static_cast<char>(0x80 | (key & 0x3f)));
   }
   return out;
+}
+
+KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod) {
+  const auto scancode = static_cast<SDL_Scancode>(sdl_scancode);
+  const auto mod = static_cast<SDL_Keymod>(sdl_keymod);
+  const auto shift_only = static_cast<SDL_Keymod>(mod & SDL_KMOD_SHIFT);
+  return {KeyText(SDL_GetKeyFromScancode(scancode, mod, false)),
+          KeyText(SDL_GetKeyFromScancode(scancode, shift_only, false))};
 }
 
 }  // namespace nightcap::platform
