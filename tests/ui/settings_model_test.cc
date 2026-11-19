@@ -15,22 +15,18 @@
 #include <string>
 #include <string_view>
 
-#include "nightcap/config/fflags_file.h"
+#include "nightcap/config/fflags.h"
 #include "nightcap/config/load.h"
 #include "nightcap/config/settings.h"
 #include "nightcap/runtime/environment.h"
 #include "nightcap/update/update_config.h"
+#include "support/map_environment.h"
 
 namespace nightcap {
 namespace ui {
 namespace {
 
-class EmptyEnvironment final : public runtime::Environment {
- public:
-  std::optional<std::string> Get(std::string_view) const override {
-    return std::nullopt;
-  }
-};
+using EmptyEnvironment = nightcap::test_support::MapEnvironment;
 
 const Setting& Find(std::string_view key) {
   for (const SettingsPage& page : SettingsPages()) {
@@ -630,6 +626,44 @@ TEST_F(SettingsModelTest, AHandEditMadeMeanwhileIsKeptAndShown) {
   EXPECT_EQ(Read(), "graphics:\n  frame_rate_limit: 60\n  vsync: on\n");
 }
 
+TEST_F(SettingsModelTest, AnUnrelatedHandEditIsKeptAndTheChangeStillSaves) {
+  Write("graphics:\n  vsync: off\n");
+  SettingsDocument document(file_);
+  std::string error;
+  ASSERT_TRUE(document.Load(&error)) << error;
+  Write("graphics:\n  vsync: off\n# a note\nwindow:\n  width: 800\n");
+  ASSERT_TRUE(document.Set("graphics.vsync", "on", &error)) << error;
+  EXPECT_EQ(Read(), "graphics:\n  vsync: on\n# a note\nwindow:\n  width: 800\n");
+  EXPECT_EQ(document.Value("window.width"), "800");
+}
+
+TEST_F(SettingsModelTest, TheProxyRowSavesItsKeysTogether) {
+  Write("network:\n  use_system_proxy: false\n");
+  SettingsDocument document(file_);
+  std::string error;
+  ASSERT_TRUE(document.Load(&error)) << error;
+  ASSERT_TRUE(document.Set("network.proxy", "127.0.0.1:8080", &error)) << error;
+  EXPECT_EQ(Read(), "network:\n  use_system_proxy: false\n  proxy_host: 127.0.0.1\n  proxy_port: 8080\n");
+  EXPECT_EQ(document.saved_changes(), 1u);
+  EXPECT_FALSE(document.Set("network.proxy", "127.0.0.1:99999", &error));
+  EXPECT_EQ(Read(), "network:\n  use_system_proxy: false\n  proxy_host: 127.0.0.1\n  proxy_port: 8080\n");
+  ASSERT_TRUE(document.Set("network.proxy", "", &error)) << error;
+  EXPECT_TRUE(LoadFile());
+  EXPECT_EQ(document.Value("network.proxy"), "");
+}
+
+TEST_F(SettingsModelTest, TakingOutTheLastKeyLeavesAFileThatLoads) {
+  Write("graphics:\n  vsync: on\n");
+  SettingsDocument document(file_);
+  std::string error;
+  ASSERT_TRUE(document.Load(&error)) << error;
+  ASSERT_TRUE(document.Set("graphics.vsync", "", &error)) << error;
+  EXPECT_EQ(Read(), "# graphics:\n  # vsync: on\n");
+  ASSERT_TRUE(LoadFile());
+  ASSERT_TRUE(document.Set("graphics.vsync", "on", &error)) << error;
+  EXPECT_EQ(Read(), "graphics:\n  vsync: on\n");
+}
+
 TEST_F(SettingsModelTest, FFlagsStartAsAnEmptyObjectWhenThereIsNoFile) {
   FFlagsDocument document(FFlagsFile());
   std::string error;
@@ -650,7 +684,7 @@ TEST_F(SettingsModelTest, SavedFFlagsAreWhatNightcapLoads) {
   EXPECT_EQ(document.Text(), text);
 
   const config::FflagsMergeResult loaded =
-      config::LoadAndMergeFflagsFile(FFlagsFile(), "{}");
+      config::LoadAndMergeFflagsFile(FFlagsFile());
   ASSERT_TRUE(loaded.error.empty()) << loaded.error;
   EXPECT_EQ(loaded.count, 2u);
 
@@ -670,8 +704,9 @@ TEST_F(SettingsModelTest, BrokenFFlagsAreRefusedWithTheLineAndColumn) {
   EXPECT_NE(error.find("column 7"), std::string::npos) << error;
   EXPECT_EQ(ReadFFlags(), "{}\n");
 
-  EXPECT_FALSE(document.Save("", &error));
-  EXPECT_EQ(ReadFFlags(), "{}\n");
+  ASSERT_TRUE(document.Save("", &error)) << error;
+  EXPECT_EQ(ReadFFlags(), "");
+  EXPECT_TRUE(config::LoadAndMergeFflagsFile(FFlagsFile()));
 }
 
 TEST_F(SettingsModelTest, AJsonFaultIsCountedInCharacters) {

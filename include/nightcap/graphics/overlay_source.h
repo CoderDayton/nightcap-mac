@@ -4,31 +4,72 @@
 #ifndef NIGHTCAP_GRAPHICS_OVERLAY_SOURCE_H_
 #define NIGHTCAP_GRAPHICS_OVERLAY_SOURCE_H_
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace nightcap::graphics {
 
-struct OverlayImage {
-  std::uint64_t revision = 0;
-  std::int32_t x = 0;
-  std::int32_t y = 0;
+inline constexpr std::size_t kMaxOverlayLayers = 4;
+
+struct OverlayBitmap {
+  std::uint64_t id = 0;
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   std::vector<std::uint8_t> rgba;
+};
+
+struct OverlayLayer {
+  std::shared_ptr<const OverlayBitmap> bitmap;
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  float opacity = 1.0F;
+};
+
+struct OverlayFrame {
+  std::array<OverlayLayer, kMaxOverlayLayers> layers{};
+  std::size_t count = 0;
 };
 
 class OverlaySource {
  public:
   virtual ~OverlaySource() = default;
   virtual void NoteView(std::uint32_t pixel_width, std::uint32_t pixel_height, float scale) = 0;
-  virtual bool Visible() const = 0;
-  virtual bool Take(std::uint64_t have, OverlayImage* image) = 0;
+  virtual std::shared_ptr<const OverlayFrame> Frame() const = 0;
 };
 
 void SetOverlaySource(std::shared_ptr<OverlaySource> source);
 std::shared_ptr<OverlaySource> CurrentOverlaySource();
+bool HasOverlaySource();
+
+enum class LayerAction { kKeep, kUpload, kRecreate };
+
+struct LayerTexture {
+  std::uint64_t id = 0;
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  std::uint32_t format = 0;
+};
+
+struct LayerExtent {
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+};
+
+struct LayerClip {
+  std::int32_t left = 0;
+  std::int32_t top = 0;
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+};
+
+bool UsableBitmap(const OverlayBitmap* bitmap);
+LayerAction PlanLayer(const LayerTexture& have, const OverlayBitmap& next, std::uint32_t format);
+LayerExtent GrownExtent(std::uint32_t width, std::uint32_t height);
+std::optional<LayerClip> ClipLayer(const OverlayLayer& layer, std::uint32_t view_width, std::uint32_t view_height);
 
 }
 

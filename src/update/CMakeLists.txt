@@ -19,7 +19,7 @@ if(Threads_FOUND AND TARGET nlohmann_json::nlohmann_json)
   target_compile_definitions(nightcap_update_client PRIVATE NIGHTCAP_INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}")
   target_link_libraries(nightcap_update_client
     PUBLIC Nightcap::RuntimeSupport Threads::Threads
-    PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+    PRIVATE Nightcap::Desktop nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 endif()
 if(NOT (Threads_FOUND AND TARGET CURL::libcurl AND TARGET OpenSSL::Crypto
         AND TARGET nlohmann_json::nlohmann_json AND TARGET PkgConfig::MINIZIP AND TARGET PkgConfig::LIBYAML))
@@ -59,5 +59,5 @@ target_include_directories(nightcap_update
   PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(nightcap_update
   PUBLIC Nightcap::MachO Nightcap::RuntimeSupport
-  PRIVATE Threads::Threads CURL::libcurl OpenSSL::Crypto nlohmann_json::nlohmann_json
+  PRIVATE Nightcap::Network Threads::Threads CURL::libcurl OpenSSL::Crypto nlohmann_json::nlohmann_json
           PkgConfig::MINIZIP PkgConfig::LIBYAML Nightcap::CompileOptions)

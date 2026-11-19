@@ -1,0 +1,143 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "nightcap/desktop/dialog.h"
+
+#include <sys/stat.h>
+
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <filesystem>
+
+#include "support/map_environment.h"
+#include "support/scratch_dir.h"
+
+namespace nightcap::desktop {
+namespace {
+
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+using nightcap::test_support::MapEnvironment;
+using nightcap::test_support::ReadFile;
+using nightcap::test_support::ScratchDir;
+using nightcap::test_support::WriteFile;
+
+constexpr std::string_view kFakeHelper = R"(#!/usr/bin/env python3
+import os, sys, time
+log = open(os.environ["NIGHTCAP_TEST_DIALOG_LOG"], "a")
+if len(sys.argv) == 3:
+    time.sleep(float(os.environ.get("NIGHTCAP_TEST_DIALOG_SLEEP", "0")))
+    log.write(sys.argv[1] + ":" + sys.argv[2] + "\n")
+    sys.exit(0)
+while True:
+    packet = os.read(0, 8192)
+    if not packet:
+        log.write("EOF\n")
+        break
+    log.write(packet.decode() + "\n")
+    log.flush()
+    if packet[:1] in (b"S", b"F"):
+        break
+)";
+
+class DialogTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    WriteFile(helper(), kFakeHelper);
+    fs::permissions(helper(), fs::perms(0700));
+    ::setenv("NIGHTCAP_TEST_DIALOG_LOG", log().c_str(), 1);
+    ::unsetenv("NIGHTCAP_TEST_DIALOG_SLEEP");
+    environment_ = MapEnvironment({{"DISPLAY", ":0"}, {std::string(kFailureDialogHelperVariable), helper().string()}});
+  }
+  void TearDown() override { ::unsetenv("NIGHTCAP_TEST_DIALOG_LOG"); }
+
+  fs::path helper() const { return dir_.path() / "fake_dialog"; }
+  fs::path log() const { return dir_.path() / "dialog.log"; }
+
+  ScratchDir dir_;
+  MapEnvironment environment_;
+};
+
+TEST(DialogPolicyTest, NeedsADisplayAndNoSwitchOff) {
+  EXPECT_TRUE(DialogsEnabled(MapEnvironment({{"DISPLAY", ":0"}})));
+  EXPECT_TRUE(DialogsEnabled(MapEnvironment({{"WAYLAND_DISPLAY", "wayland-0"}, {"NIGHTCAP_HEADLESS", "0"}})));
+  EXPECT_FALSE(DialogsEnabled(MapEnvironment({{"DISPLAY", ""}})));
+  for (const char* name : {"NIGHTCAP_DISABLE_FAILURE_DIALOG", "NIGHTCAP_ISOLATED_CANARY", "NIGHTCAP_HEADLESS"}) {
+    EXPECT_FALSE(DialogsEnabled(MapEnvironment({{"DISPLAY", ":0"}, {name, "1"}}))) << name;
+  }
+}
+
+TEST(DialogPolicyTest, TextIsCutAtACodePoint) {
+  std::string text(kDialogTextBytes - 1, 'a');
+  text += "\xc3\xa9tail";
+  EXPECT_EQ(DialogText(text).size(), kDialogTextBytes - 1);
+  EXPECT_EQ(DialogText("short"), "short");
+}
+
+TEST_F(DialogTest, OneShotDialogsPassTheMessage) {
+  EXPECT_TRUE(ShowFailureDialog(environment_, "Already running."));
+  const std::optional<DialogHelper> helper = DialogHelper::Find(environment_);
+  ASSERT_TRUE(helper);
+  EXPECT_TRUE(helper->Show(DialogKind::kWarning, "Sign in again."));
+  EXPECT_EQ(ReadFile(log()), "--message:Already running.\n--warning:Sign in again.\n");
+}
+
+TEST_F(DialogTest, DisabledOrMissingHelperShowsNothing) {
+  environment_.Set("NIGHTCAP_ISOLATED_CANARY", "1");
+  EXPECT_FALSE(ShowFailureDialog(environment_, "x"));
+  EXPECT_FALSE(DialogHelper::Find(environment_));
+  EXPECT_FALSE(DialogHelper::Find(MapEnvironment(
+      {{"DISPLAY", ":0"}, {std::string(kFailureDialogHelperVariable), (dir_.path() / "absent").string()}})));
+  EXPECT_FALSE(fs::exists(log()));
+}
+
+TEST_F(DialogTest, MonitorSendsPacketsAndFinishes) {
+  const std::optional<DialogHelper> helper = DialogHelper::Find(environment_);
+  ASSERT_TRUE(helper);
+  {
+    std::optional<DialogMonitor> monitor = helper->StartMonitor("--progress-monitor");
+    ASSERT_TRUE(monitor);
+    EXPECT_GE(monitor->channel(), 3);
+    EXPECT_TRUE(monitor->Send('M', "Updating Roblox"));
+  }
+  EXPECT_EQ(ReadFile(log()), "MUpdating Roblox\nS\n");
+  {
+    std::optional<DialogMonitor> monitor = helper->StartMonitor("--progress-monitor");
+    ASSERT_TRUE(monitor);
+    monitor->Finish('F');
+    EXPECT_FALSE(monitor->Send('M', "late"));
+  }
+  EXPECT_EQ(ReadFile(log()), "MUpdating Roblox\nS\nF\n");
+}
+
+std::size_t thread_count() {
+  std::size_t count = 0;
+  for ([[maybe_unused]] const auto& task : fs::directory_iterator("/proc/self/task")) ++count;
+  return count;
+}
+
+TEST_F(DialogTest, WarningsAreShownOncePerMessageWithoutAThreadEach) {
+  ::setenv("NIGHTCAP_TEST_DIALOG_SLEEP", "0.2", 1);
+  const std::size_t threads = thread_count();
+  {
+    WarningDialogs warnings(DialogHelper::Find(environment_));
+    const auto started = std::chrono::steady_clock::now();
+    EXPECT_TRUE(warnings.Show("Signed out."));
+    EXPECT_FALSE(warnings.Show("Signed out."));
+    EXPECT_TRUE(warnings.Show("Sign in again."));
+    for (int i = 0; i < 5; ++i) EXPECT_FALSE(warnings.Show("Sign in again."));
+    EXPECT_LT(std::chrono::steady_clock::now() - started, 150ms);
+    EXPECT_LE(thread_count(), threads + 1);
+    EXPECT_TRUE(warnings.WaitUntilClosed(10s));
+    EXPECT_FALSE(warnings.Show("Signed out."));
+  }
+  const std::string seen = ReadFile(log());
+  EXPECT_NE(seen.find("--warning:Signed out.\n"), std::string::npos);
+  EXPECT_NE(seen.find("--warning:Sign in again.\n"), std::string::npos);
+  EXPECT_EQ(std::count(seen.begin(), seen.end(), '\n'), 2);
+  EXPECT_FALSE(WarningDialogs(std::nullopt).Show("x"));
+}
+
+}
+}

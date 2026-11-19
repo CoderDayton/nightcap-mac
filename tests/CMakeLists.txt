@@ -3,6 +3,7 @@
 
 find_package(GTest REQUIRED)
 include(GoogleTest)
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_executable(macho_test
   macho/image_test.cc
@@ -361,8 +362,6 @@ gtest_discover_tests(darwin_test)
 
 add_executable(config_test
   config/load_test.cc
-  config/editor_test.cc
-  config/store_test.cc
   config/client_settings_test.cc)
 target_link_libraries(config_test PRIVATE
   Nightcap::Config
@@ -370,10 +369,23 @@ target_link_libraries(config_test PRIVATE
   GTest::gtest_main)
 gtest_discover_tests(config_test)
 
+add_executable(config_document_test
+  config/yaml_document_test.cc
+  config/yaml_document_property_test.cc
+  config/template_test.cc
+  config/config_file_test.cc
+  config/config_file_fault_test.cc
+  config/fflags_test.cc)
+target_include_directories(config_document_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(config_document_test PRIVATE
+  Nightcap::Config
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+gtest_discover_tests(config_document_test)
+
 find_package(nlohmann_json REQUIRED)
 add_executable(session_test
-  session/client_log_test.cc
-  session/server_info_test.cc)
+  session/client_log_test.cc)
 target_link_libraries(session_test PRIVATE
   Nightcap::GameSession
   nlohmann_json::nlohmann_json
@@ -383,30 +395,90 @@ if(NOT NIGHTCAP_CURL STREQUAL "OFF")
   find_package(CURL QUIET)
 endif()
 if(TARGET CURL::libcurl)
-  target_sources(session_test PRIVATE session/https_json_test.cc session/discord_presence_test.cc)
+  target_sources(session_test PRIVATE session/discord_presence_test.cc)
 endif()
 gtest_discover_tests(session_test)
+
+add_executable(server_info_test
+  session/game_server_test.cc
+  session/geo_test.cc
+  session/hud_layout_test.cc
+  session/overlay_config_test.cc
+  session/ping_test.cc
+  session/session_stats_test.cc)
+target_link_libraries(server_info_test PRIVATE
+  Nightcap::GameSession
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+get_target_property(session_definitions nightcap_session INTERFACE_COMPILE_DEFINITIONS)
+if("NIGHTCAP_HAS_SERVER_INFO_OVERLAY" IN_LIST session_definitions)
+  target_sources(server_info_test PRIVATE
+    session/hud_raster_test.cc
+    session/server_info_overlay_test.cc)
+  target_include_directories(server_info_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+endif()
+gtest_discover_tests(server_info_test)
 
 add_executable(runtime_base_test
   runtime/command_line_test.cc
   runtime/crash_report_policy_test.cc
-  runtime/failure_dialog_test.cc
   runtime/helper_program_test.cc
   runtime/launch_policy_test.cc
-  runtime/paths_test.cc
-  runtime/roblox_cache_test.cc
-  runtime/roblox_theme_test.cc
-  runtime/session_log_test.cc
-  runtime/support_bundle_test.cc)
+  runtime/roblox_theme_test.cc)
 target_link_libraries(runtime_base_test PRIVATE
   Nightcap::RuntimeSupport
   Nightcap::CompileOptions
   GTest::gtest_main)
-if(TARGET Nightcap::RuntimeGio)
-  target_sources(runtime_base_test PRIVATE runtime/desktop_notification_test.cc)
-  target_link_libraries(runtime_base_test PRIVATE Nightcap::RuntimeGio)
-endif()
 gtest_discover_tests(runtime_base_test)
+
+add_executable(runtime_support_test
+  runtime/paths_test.cc
+  runtime/roblox_cache_test.cc
+  runtime/text_file_test.cc)
+target_include_directories(runtime_support_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(runtime_support_test PRIVATE
+  Nightcap::RuntimeSupport
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+gtest_discover_tests(runtime_support_test)
+
+add_executable(diagnostics_test_helper diagnostics/test_helper.cc)
+target_link_libraries(diagnostics_test_helper PRIVATE Nightcap::Diagnostics Nightcap::CompileOptions)
+add_executable(diagnostics_test
+  diagnostics/log_sanitizer_test.cc
+  diagnostics/log_writer_test.cc
+  diagnostics/session_log_test.cc
+  diagnostics/support_bundle_test.cc)
+target_include_directories(diagnostics_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+add_dependencies(diagnostics_test diagnostics_test_helper)
+target_compile_definitions(diagnostics_test PRIVATE
+  NIGHTCAP_DIAGNOSTICS_HELPER="$<TARGET_FILE:diagnostics_test_helper>")
+target_link_libraries(diagnostics_test PRIVATE
+  Nightcap::Diagnostics
+  Nightcap::Instance
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+gtest_discover_tests(diagnostics_test)
+
+add_executable(custom_font_test graphics/custom_font_test.cc)
+target_link_libraries(custom_font_test PRIVATE
+  Nightcap::CustomFont
+  nlohmann_json::nlohmann_json
+  Nightcap::CompileOptions
+  GTest::gtest_main)
+gtest_discover_tests(custom_font_test)
+
+add_executable(desktop_test
+  desktop/browser_test.cc
+  desktop/dialog_test.cc
+  desktop/notification_test.cc)
+target_include_directories(desktop_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(desktop_test PRIVATE Nightcap::Desktop Nightcap::CompileOptions GTest::gtest_main)
+if(TARGET Nightcap::DesktopGio)
+  target_link_libraries(desktop_test PRIVATE Nightcap::DesktopGio)
+  target_compile_definitions(desktop_test PRIVATE NIGHTCAP_TEST_DESKTOP_GIO)
+endif()
+gtest_discover_tests(desktop_test)
 
 add_executable(auth_test
   auth/cookie_jar_test.cc
@@ -459,6 +531,21 @@ if(TARGET Nightcap::NetworkGio)
 endif()
 gtest_discover_tests(network_test)
 
+if(NOT NIGHTCAP_CURL STREQUAL "OFF")
+  find_package(CURL QUIET)
+endif()
+find_package(OpenSSL QUIET COMPONENTS SSL)
+if(TARGET CURL::libcurl AND TARGET OpenSSL::SSL)
+  add_executable(http_client_test network/http_client_test.cc)
+  target_link_libraries(http_client_test PRIVATE
+    Nightcap::Network
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    Nightcap::CompileOptions
+    GTest::gtest_main)
+  gtest_discover_tests(http_client_test)
+endif()
+
 add_executable(webview_test
   webview/protocol_test.cc
   webview/roblox_url_test.cc
@@ -496,17 +583,6 @@ if(TARGET Nightcap::UpdateClient)
     Nightcap::CompileOptions
     GTest::gtest_main)
   gtest_discover_tests(update_client_test)
-endif()
-
-if(TARGET Nightcap::CustomFont)
-  find_package(nlohmann_json REQUIRED)
-  add_executable(custom_font_test runtime/custom_font_test.cc)
-  target_link_libraries(custom_font_test PRIVATE
-    Nightcap::CustomFont
-    nlohmann_json::nlohmann_json
-    Nightcap::CompileOptions
-    GTest::gtest_main)
-  gtest_discover_tests(custom_font_test)
 endif()
 
 if(TARGET Nightcap::Platform)
@@ -574,7 +650,7 @@ if(TARGET Nightcap::WindowSupport)
 endif()
 
 if(TARGET Nightcap::Graphics)
-  add_executable(graphics_test graphics/present_mode_policy_test.cc)
+  add_executable(graphics_test graphics/present_mode_policy_test.cc graphics/overlay_plan_test.cc)
   target_link_libraries(graphics_test PRIVATE
     Nightcap::Graphics
     Nightcap::CompileOptions
@@ -680,7 +756,7 @@ add_executable(cookie_storage_test
   ${CMAKE_SOURCE_DIR}/tools/run/cookie_storage.cc)
 target_include_directories(cookie_storage_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
 target_link_libraries(cookie_storage_test PRIVATE
-  Nightcap::Darwin Nightcap::Auth Nightcap::RuntimeSupport Nightcap::CompileOptions GTest::gtest_main)
+  Nightcap::Darwin Nightcap::Auth Nightcap::RuntimeSupport Nightcap::Desktop Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(cookie_storage_test)
 
 if(TARGET Nightcap::SkyPack)

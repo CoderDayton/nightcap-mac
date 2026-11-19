@@ -22,8 +22,8 @@
 #include "nightcap/auth/credential.h"
 #include "nightcap/auth/private_file.h"
 #include "nightcap/auth/secure_string.h"
+#include "nightcap/desktop/dialog.h"
 #include "nightcap/runtime/environment.h"
-#include "nightcap/runtime/failure_dialog.h"
 #include "nightcap/runtime/paths.h"
 
 namespace nightcap::run {
@@ -184,14 +184,11 @@ void write_cookies(const std::filesystem::path& jar_file, const std::filesystem:
   wipe(json);
 }
 
-void install_cookie_storage() {
-  const runtime::Paths paths = runtime::Paths::FromEnvironment(runtime::ProcessEnvironment());
+void install_cookie_storage(const runtime::Environment& environment, const runtime::Paths& paths) {
   writer().jar_file = paths.cookie_jar_file();
   writer().credential_file = paths.cookie_file();
-  auth::set_warning_handler([](std::string_view message) {
-    std::thread([text = std::string(message)] { (void)runtime::ShowWarningDialog(runtime::ProcessEnvironment(), text); })
-        .detach();
-  });
+  static auto* warnings = new desktop::WarningDialogs(desktop::DialogHelper::Find(environment));
+  auth::set_warning_handler([](std::string_view message) { (void)warnings->Show(message); });
   darwin::set_cookie_store({load_installed, save_installed});
 }
 

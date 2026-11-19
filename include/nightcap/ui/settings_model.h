@@ -14,8 +14,8 @@
 #include <utility>
 #include <vector>
 
-#include "nightcap/config/editor.h"
-#include "nightcap/config/store.h"
+#include "nightcap/config/config_file.h"
+#include "nightcap/config/yaml_document.h"
 
 namespace nightcap {
 namespace ui {
@@ -224,9 +224,10 @@ class SettingsDocument {
 
  private:
   // Otherwise an empty `value` is written as an empty text.
-  config::TextEdit Edit(std::string_view key, std::string_view value,
-                                  bool empty_unsets) const;
-  bool Save(config::TextEdit edit, std::string* error);
+  Result<std::vector<config::Edit>> Edit(std::string_view key,
+                                         std::string_view value,
+                                         bool empty_unsets) const;
+  bool Save(Result<std::vector<config::Edit>> edits, std::string* error);
   std::string DefaultValue(const Setting& setting) const;
   // True for a key that is not a listed switch.
   bool IsSwitchedOn(std::string_view key) const;

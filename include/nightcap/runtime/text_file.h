@@ -1,22 +1,23 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
-#ifndef NIGHTCAP_RUNTIME_TEXT_FILE_H_
-#define NIGHTCAP_RUNTIME_TEXT_FILE_H_
+#pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
-#include <limits>
 #include <string>
 #include <string_view>
 
+#include "nightcap/base/result.h"
+
 namespace nightcap::runtime {
 
-inline constexpr std::size_t kNoReadLimit = std::numeric_limits<std::size_t>::max();
+inline constexpr std::size_t kNoReadLimit = SIZE_MAX;
 
 std::string ErrnoMessage(std::string_view action, int error_number);
 
-bool WriteAll(int file, std::string_view contents);
+bool WriteAll(int fd, std::string_view bytes);
 
 struct TextRead {
   std::string text;
@@ -26,16 +27,19 @@ struct TextRead {
   explicit operator bool() const { return error.empty(); }
 };
 
-// Reads a regular file without following a symlink or blocking on a named
-// pipe. A missing file is an error unless `missing_ok`. At most one byte past
-// `limit` is read, enough to tell the file is larger. Errors name the file.
 TextRead ReadTextFile(const std::filesystem::path& path, bool missing_ok, std::size_t limit = kNoReadLimit);
 
-// Writes `contents` to a new mode-0600 file beside `target`, flushed to disk
-// and ready to be linked or renamed into place. Empty on failure.
-std::filesystem::path WritePrivateTemporary(const std::filesystem::path& target, std::string_view contents,
-                                            std::string* error);
+Result<std::string> ReadTextTail(const std::filesystem::path& path, std::size_t max_bytes);
 
-}  // namespace nightcap::runtime
+Result<std::filesystem::path> WritePrivateTemporary(const std::filesystem::path& target, std::string_view contents);
 
-#endif  // NIGHTCAP_RUNTIME_TEXT_FILE_H_
+Result<void> AtomicWritePrivate(const std::filesystem::path& target, std::string_view contents);
+
+Result<void> CreatePrivateFile(const std::filesystem::path& path, std::string_view contents);
+
+enum class ExistingDirectory { kMakePrivate, kKeepMode };
+
+Result<void> EnsurePrivateDirectory(const std::filesystem::path& path,
+                                    ExistingDirectory existing = ExistingDirectory::kMakePrivate);
+
+}

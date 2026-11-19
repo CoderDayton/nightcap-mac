@@ -1,18 +1,14 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
-#ifndef NIGHTCAP_RUNTIME_ENVIRONMENT_H_
-#define NIGHTCAP_RUNTIME_ENVIRONMENT_H_
+#pragma once
 
 #include <optional>
 #include <string>
 #include <string_view>
 
-namespace nightcap {
-namespace runtime {
+namespace nightcap::runtime {
 
-// Read-only environment abstraction. Production code uses ProcessEnvironment;
-// tests can provide a deterministic map-backed implementation.
 class Environment {
  public:
   virtual ~Environment() = default;
@@ -20,8 +16,7 @@ class Environment {
   virtual std::optional<std::string> Get(std::string_view name) const = 0;
 
   bool HasNonEmpty(std::string_view name) const;
-  std::string GetOr(std::string_view name,
-                    std::string_view default_value) const;
+  std::string GetOr(std::string_view name, std::string_view fallback) const;
 };
 
 class ProcessEnvironment final : public Environment {
@@ -29,7 +24,7 @@ class ProcessEnvironment final : public Environment {
   std::optional<std::string> Get(std::string_view name) const override;
 };
 
-}  // namespace runtime
-}  // namespace nightcap
+bool enabled(std::optional<std::string_view> value);
+bool enabled(const Environment& environment, std::string_view name);
 
-#endif  // NIGHTCAP_RUNTIME_ENVIRONMENT_H_
+}

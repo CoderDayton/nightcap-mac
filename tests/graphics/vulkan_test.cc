@@ -470,31 +470,36 @@ TEST_F(VulkanWindowTest, PresentsClearedFramesAndFollowsAResize) {
   EXPECT_EQ(chain.extent().height, pixels.height);
 }
 
+std::shared_ptr<const OverlayBitmap> Square(std::uint64_t id, std::uint8_t red, std::uint8_t green) {
+  auto bitmap = std::make_shared<OverlayBitmap>();
+  bitmap->id = id;
+  bitmap->width = 8;
+  bitmap->height = 8;
+  bitmap->rgba.assign(8 * 8 * 4, 0);
+  for (std::size_t i = 0; i < bitmap->rgba.size(); i += 4) {
+    bitmap->rgba[i] = red;
+    bitmap->rgba[i + 1] = green;
+    bitmap->rgba[i + 3] = 255;
+  }
+  return bitmap;
+}
+
 class SquareOverlay final : public OverlaySource {
  public:
   void NoteView(std::uint32_t pixel_width, std::uint32_t pixel_height, float) override {
-    width_ = pixel_width;
-    height_ = pixel_height;
+    auto frame = std::make_shared<OverlayFrame>();
+    frame->layers[0] = {red_, static_cast<std::int32_t>(pixel_width / 2) - 4,
+                        static_cast<std::int32_t>(pixel_height / 2) - 4, 1.0F};
+    frame->layers[1] = {green_, 4, 4, 0.5F};
+    frame->count = 2;
+    frame_ = std::move(frame);
   }
-  bool Visible() const override { return true; }
-  bool Take(std::uint64_t have, OverlayImage* image) override {
-    if (have == 1) return false;
-    image->revision = 1;
-    image->x = static_cast<std::int32_t>(width_ / 2) - 4;
-    image->y = static_cast<std::int32_t>(height_ / 2) - 4;
-    image->width = 8;
-    image->height = 8;
-    image->rgba.assign(8 * 8 * 4, 0);
-    for (std::size_t i = 0; i < image->rgba.size(); i += 4) {
-      image->rgba[i] = 255;
-      image->rgba[i + 3] = 255;
-    }
-    return true;
-  }
+  std::shared_ptr<const OverlayFrame> Frame() const override { return frame_; }
 
  private:
-  std::uint32_t width_ = 0;
-  std::uint32_t height_ = 0;
+  std::shared_ptr<const OverlayBitmap> red_ = Square(1, 255, 0);
+  std::shared_ptr<const OverlayBitmap> green_ = Square(2, 0, 255);
+  std::shared_ptr<const OverlayFrame> frame_;
 };
 
 TEST_F(VulkanWindowTest, CompositorDrawsTheOverlayOverTheFrame) {
@@ -520,13 +525,19 @@ TEST_F(VulkanWindowTest, CompositorDrawsTheOverlayOverTheFrame) {
     if (!*frame) continue;
     const VulkanSwapchain::Frame& image = **frame;
     renderer.Clear(image, false, {0.0F, 0.0F, 1.0F, 1.0F});
-    const std::shared_ptr<OverlaySource> shown = OverlayCompositor::Showing(window_, image.extent);
+    const std::shared_ptr<const OverlayFrame> shown = OverlayCompositor::Showing(window_, image.extent);
     ASSERT_NE(shown, nullptr);
     auto drawn = (*compositor)->Draw(image, *shown);
     ASSERT_TRUE(drawn) << drawn.error().message;
     ASSERT_NE(*drawn, image.rendered);
     const auto inside = renderer.ReadAfter(image, *drawn, image.extent.width / 2, image.extent.height / 2);
     EXPECT_EQ(inside, (std::array<std::uint8_t, 4>{0, 0, 255, 255}));
+    const auto faded = renderer.ReadAfter(image, image.rendered, 6, 6);
+    EXPECT_NEAR(faded[0], 128, 2);
+    EXPECT_NEAR(faded[1], 128, 2);
+    EXPECT_EQ(faded[2], 0);
+    const auto outside = renderer.ReadAfter(image, image.rendered, 20, 20);
+    EXPECT_EQ(outside, (std::array<std::uint8_t, 4>{255, 0, 0, 255}));
     ASSERT_TRUE(chain.Present(image));
     ++checked;
   }

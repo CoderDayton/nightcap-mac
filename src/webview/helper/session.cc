@@ -157,8 +157,7 @@ void configure_proxy(WebKitNetworkSession* session) {
   webkit_network_session_set_proxy_settings(session, WEBKIT_NETWORK_PROXY_MODE_CUSTOM, settings);
   webkit_network_proxy_settings_free(settings);
   wipe(url);
-  const auto system = environment.Get("NIGHTCAP_USE_SYSTEM_PROXY");
-  const bool from_system = system && !system->empty() && *system != "0";
+  const bool from_system = runtime::enabled(environment, "NIGHTCAP_USE_SYSTEM_PROXY");
   std::fprintf(stderr, "[webview] %s proxy applied: %s\n", from_system ? "normalized system" : "configured", shown.c_str());
 }
 

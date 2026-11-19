@@ -13,6 +13,7 @@
 
 #include "nightcap/base/result.h"
 #include "nightcap/config/settings.h"
+#include "nightcap/network/http_client.h"
 
 namespace nightcap::session::discord {
 
@@ -49,6 +50,7 @@ struct PresenceOptions {
   config::DiscordRpcSettings settings;
   std::vector<std::string> socket_dirs;
   PlaceLookup lookup;
+  network::HttpOptions http;
 };
 
 class Presence {

@@ -8,6 +8,9 @@ target_link_libraries(nightcap PRIVATE
   Nightcap::Loader
   Nightcap::Config
   Nightcap::RuntimeSupport
+  Nightcap::Diagnostics
+  Nightcap::Desktop
+  Nightcap::CustomFont
   Nightcap::Perf
   Nightcap::Network
   Nightcap::GameSession
@@ -23,9 +26,9 @@ if(TARGET Nightcap::TextureOverride AND TARGET Nightcap::Metal)
   target_link_libraries(nightcap PRIVATE Nightcap::TextureOverride)
   target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_TEXTURE_OVERRIDES)
 endif()
-if(TARGET Nightcap::RuntimeGio)
-  target_link_libraries(nightcap PRIVATE Nightcap::RuntimeGio)
-  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_RUNTIME_GIO)
+if(TARGET Nightcap::DesktopGio)
+  target_link_libraries(nightcap PRIVATE Nightcap::DesktopGio)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_DESKTOP_GIO)
 endif()
 if(TARGET Nightcap::NetworkGio)
   target_link_libraries(nightcap PRIVATE Nightcap::NetworkGio)

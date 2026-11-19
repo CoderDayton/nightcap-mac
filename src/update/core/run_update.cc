@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <set>
 
+#include "nightcap/runtime/environment.h"
 #include "update/io/file_lock.h"
 #include "update/core/state_file.h"
 
@@ -53,10 +54,7 @@ std::int64_t Millis(std::chrono::steady_clock::time_point since) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - since).count();
 }
 
-bool KeepOldPayloads() {
-  const char* value = std::getenv("NIGHTCAP_KEEP_OLD_PAYLOADS");
-  return value != nullptr && *value != '\0' && std::string_view(value) != "0";
-}
+bool KeepOldPayloads() { return runtime::enabled(runtime::ProcessEnvironment(), "NIGHTCAP_KEEP_OLD_PAYLOADS"); }
 
 class Runner {
  public:

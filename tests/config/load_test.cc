@@ -20,22 +20,12 @@
 #include <vector>
 
 #include "nightcap/config/bootstrap.h"
+#include "support/map_environment.h"
 
 namespace nightcap::config {
 namespace {
 
-class MapEnvironment final : public runtime::Environment {
- public:
-  explicit MapEnvironment(std::unordered_map<std::string, std::string> values = {}) : values_(std::move(values)) {}
-
-  std::optional<std::string> Get(std::string_view name) const override {
-    const auto found = values_.find(std::string(name));
-    return found == values_.end() ? std::nullopt : std::optional<std::string>(found->second);
-  }
-
- private:
-  std::unordered_map<std::string, std::string> values_;
-};
+using nightcap::test_support::MapEnvironment;
 
 // A bad value in the file is left out, or fails the load when it cannot be.
 // Either way the file did not load as written.
@@ -136,7 +126,10 @@ TEST(ConfigBootstrapTest, CopiesThe0xFileAndLeavesItAlone) {
   ASSERT_TRUE(bootstrapped) << bootstrapped.error;
   EXPECT_TRUE(bootstrapped.created);
   EXPECT_TRUE(bootstrapped.imported);
-  EXPECT_EQ(ReadFile(new_file), before);
+  EXPECT_TRUE(bootstrapped.warning.empty()) << bootstrapped.warning;
+  const std::string imported = "# device: pc-windows-11\ngraphics:\n  vsync: off\n";
+  EXPECT_EQ(ReadFile(new_file), imported);
+  EXPECT_TRUE(Clean(Load(MapEnvironment(), new_file)));
   EXPECT_EQ(ReadFile(old_file), before);
   struct stat metadata = {};
   ASSERT_EQ(stat(new_file.c_str(), &metadata), 0);
@@ -147,10 +140,10 @@ TEST(ConfigBootstrapTest, CopiesThe0xFileAndLeavesItAlone) {
   bootstrapped = EnsureConfigFile(new_file, old_file);
   ASSERT_TRUE(bootstrapped) << bootstrapped.error;
   EXPECT_FALSE(bootstrapped.created);
-  EXPECT_EQ(ReadFile(new_file), before);
+  EXPECT_EQ(ReadFile(new_file), imported);
 }
 
-TEST(ConfigBootstrapTest, WritesDefaultsWithoutA0xFileAndRefusesA0xSymlink) {
+TEST(ConfigBootstrapTest, WritesDefaultsWithoutA0xFileAndSkipsA0xSymlink) {
   TemporaryDirectory temporary;
   const std::filesystem::path new_file = temporary.path() / "nightcap/config.yaml";
   BootstrapResult bootstrapped = EnsureConfigFile(new_file, temporary.path() / "missing.yaml");
@@ -163,8 +156,30 @@ TEST(ConfigBootstrapTest, WritesDefaultsWithoutA0xFileAndRefusesA0xSymlink) {
   std::ofstream(target) << "version: 1\n";
   ASSERT_EQ(::symlink(target.c_str(), link.c_str()), 0);
   const std::filesystem::path other = temporary.path() / "other/config.yaml";
-  EXPECT_FALSE(EnsureConfigFile(other, link));
-  EXPECT_FALSE(std::filesystem::exists(other));
+  bootstrapped = EnsureConfigFile(other, link);
+  ASSERT_TRUE(bootstrapped) << bootstrapped.error;
+  EXPECT_TRUE(bootstrapped.created);
+  EXPECT_FALSE(bootstrapped.imported);
+  EXPECT_NE(bootstrapped.warning.find(link.string()), std::string::npos) << bootstrapped.warning;
+  EXPECT_NE(bootstrapped.warning.find("symlink"), std::string::npos) << bootstrapped.warning;
+  EXPECT_EQ(ReadFile(other), DefaultConfigYaml());
+  EXPECT_EQ(ReadFile(target), "version: 1\n");
+}
+
+TEST(ConfigBootstrapTest, SkipsAnInvalidOrOversized0xFileWithAWarning) {
+  TemporaryDirectory temporary;
+  const std::filesystem::path old_file = temporary.path() / "old.yaml";
+  for (const std::string& contents :
+       {std::string("graphics: [\n"), std::string("version: 2\n"), std::string(1024 * 1024 + 1, '#')}) {
+    std::ofstream(old_file, std::ios::trunc) << contents;
+    const std::filesystem::path new_file = temporary.path() / std::to_string(contents.size()) / "config.yaml";
+    const BootstrapResult bootstrapped = EnsureConfigFile(new_file, old_file);
+    ASSERT_TRUE(bootstrapped) << bootstrapped.error;
+    EXPECT_FALSE(bootstrapped.imported);
+    EXPECT_NE(bootstrapped.warning.find(old_file.string()), std::string::npos) << bootstrapped.warning;
+    EXPECT_EQ(ReadFile(new_file), DefaultConfigYaml());
+    EXPECT_EQ(ReadFile(old_file), contents);
+  }
 }
 
 TEST(ConfigBootstrapTest, PreservesAnExistingRegularFile) {

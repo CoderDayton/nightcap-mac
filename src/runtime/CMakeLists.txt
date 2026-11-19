@@ -1,21 +1,17 @@
 # Copyright 2026 CoderDayton
 # SPDX-License-Identifier: Apache-2.0
 
-# Host runtime pieces from Nightcap 0.x.
 add_library(nightcap_runtime_support STATIC
   build_info.cc
   command_line.cc
   crash_report_policy.cc
   environment.cc
-  failure_dialog.cc
   helper_program.cc
   launch_policy.cc
   paths.cc
   performance_policy.cc
   roblox_cache.cc
   roblox_theme.cc
-  session_log.cc
-  support_bundle.cc
   text_file.cc)
 add_library(Nightcap::RuntimeSupport ALIAS nightcap_runtime_support)
 target_include_directories(nightcap_runtime_support PUBLIC "${PROJECT_SOURCE_DIR}/include")
@@ -29,24 +25,3 @@ set_property(SOURCE helper_program.cc APPEND PROPERTY COMPILE_DEFINITIONS
 set_property(SOURCE build_info.cc APPEND PROPERTY COMPILE_DEFINITIONS ${NIGHTCAP_BUILD_INFO_DEFINITIONS})
 target_include_directories(nightcap_runtime_support PRIVATE "${NIGHTCAP_BUILD_INFO_DIR}")
 add_dependencies(nightcap_runtime_support nightcap_build_info)
-
-find_package(PkgConfig QUIET)
-if(PKG_CONFIG_FOUND)
-  pkg_check_modules(GIO QUIET IMPORTED_TARGET gio-2.0)
-endif()
-if(TARGET PkgConfig::GIO)
-  add_library(nightcap_runtime_gio STATIC desktop_browser.cc desktop_notification.cc)
-  add_library(Nightcap::RuntimeGio ALIAS nightcap_runtime_gio)
-  target_link_libraries(nightcap_runtime_gio
-    PUBLIC Nightcap::RuntimeSupport PkgConfig::GIO
-    PRIVATE Nightcap::CompileOptions)
-endif()
-
-find_package(nlohmann_json QUIET)
-if(TARGET nlohmann_json::nlohmann_json)
-  add_library(nightcap_custom_font STATIC custom_font.cc)
-  add_library(Nightcap::CustomFont ALIAS nightcap_custom_font)
-  target_include_directories(nightcap_custom_font PUBLIC "${PROJECT_SOURCE_DIR}/include")
-  target_link_libraries(nightcap_custom_font
-    PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
-endif()

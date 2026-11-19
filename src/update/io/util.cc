@@ -20,6 +20,8 @@
 #include <system_error>
 #include <vector>
 
+#include "nightcap/runtime/environment.h"
+
 namespace nightcap::update {
 namespace {
 
@@ -307,9 +309,9 @@ Result<void> SyncDirectory(const Path& directory) {
 Result<void> RemoveTreeWritable(const Path& path, std::uint64_t* freed_bytes) { return RemoveEntry(path, freed_bytes); }
 
 bool TraceEnabled() {
+  const runtime::ProcessEnvironment environment;
   for (const char* name : {"NIGHTCAP_UPDATE_TRACE", "NIGHTCAP_TRACE_ALL", "NIGHTCAP_FULL_TRACE"}) {
-    const char* value = std::getenv(name);
-    if (value != nullptr && *value != '\0' && std::string_view(value) != "0") return true;
+    if (runtime::enabled(environment, name)) return true;
   }
   return false;
 }

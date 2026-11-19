@@ -1,854 +1,521 @@
 // Copyright 2026 CoderDayton
-// Copyright 2026 dim-ghub
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "nightcap/session/server_info_overlay.h"
 
-#include <SDL3/SDL.h>
-#include <SDL3_ttf/SDL_ttf.h>
-#include <arpa/inet.h>
-#include <fontconfig/fontconfig.h>
-#include <netinet/in.h>
+#include <poll.h>
+#include <sys/eventfd.h>
 #include <time.h>
 #include <unistd.h>
 
-#include <algorithm>
 #include <atomic>
+#include <bit>
+#include <cerrno>
 #include <chrono>
-#include <cmath>
+#include <condition_variable>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <future>
-#include <limits>
-#include <map>
+#include <mutex>
 #include <optional>
+#include <thread>
+#include <utility>
+#include <vector>
 
-#include "nightcap/session/https_json.h"
-#include "nightcap/session/server_info.h"
+#include "hud_raster.h"
+#include "nightcap/graphics/overlay_source.h"
+#include "nightcap/session/hud_layout.h"
+#include "nightcap/session/overlay_config.h"
+#include "nightcap/session/ping.h"
+#include "nightcap/session/session_stats.h"
 
 namespace nightcap::session {
 namespace {
 
-constexpr std::int64_t kSecondUs = 1000000;
-constexpr std::int64_t kInGameSilenceUs = 5 * kSecondUs;
-constexpr std::int64_t kNoticeUs = 6 * kSecondUs;
-constexpr std::int64_t kNoticeWaitForPlaceUs = 3 * kSecondUs;
-constexpr std::int64_t kStatsLogUs = 30 * kSecondUs;
-constexpr auto kTick = std::chrono::milliseconds(250);
+constexpr auto kIdleTick = std::chrono::milliseconds(250);
 constexpr auto kFadeTick = std::chrono::milliseconds(16);
-constexpr std::int64_t kFadeUs = 200000;
+constexpr std::int64_t kFadeTickUs = 16'000;
+constexpr int kDebounceMs = 50;
 
-struct Color {
-  float r;
-  float g;
-  float b;
-  float a;
-};
-
-constexpr Color Hex(std::uint32_t rgb, float alpha = 1.0F) {
-  return {static_cast<float>((rgb >> 16) & 0xFF) / 255.0F,
-          static_cast<float>((rgb >> 8) & 0xFF) / 255.0F,
-          static_cast<float>(rgb & 0xFF) / 255.0F, alpha};
-}
-
-// Matches the Roblox top bar capsule.
-constexpr Color kPanel = Hex(0x121215, 0.75F);
-constexpr Color kInk = Hex(0xFFFFFF);
-constexpr Color kMuted = Hex(0xFFFFFF, 0.72F);
-constexpr Color kBarOff = Hex(0xFFFFFF, 0.25F);
-constexpr Color kGood = Hex(0x3FD47D);
-constexpr Color kFair = Hex(0xF5C542);
-constexpr Color kPoor = Hex(0xFF5A5F);
-
-std::int64_t MonotonicMicros() {
+std::int64_t NowUs() {
   timespec now{};
   clock_gettime(CLOCK_MONOTONIC, &now);
-  return static_cast<std::int64_t>(now.tv_sec) * kSecondUs +
-         now.tv_nsec / 1000;
+  return std::int64_t{now.tv_sec} * 1'000'000 + now.tv_nsec / 1000;
 }
 
-struct Shared {
+struct Sink {
   std::atomic<std::uint64_t> target{0};
-  std::atomic<std::int64_t> last_packet_us{0};
-  AckPingEstimator ping;
+  PacketRing ring{NowUs()};
+  std::mutex quic_lock;
   QuicRttTracker quic;
-  std::mutex join_mutex;
-  std::string join_address;
-  std::uint64_t join_generation = 0;
 };
 
-Shared& State() {
-  static Shared* shared = new Shared();
-  return *shared;
+std::atomic<Sink*> g_sink{nullptr};
+std::atomic<int> g_in_flight{0};
+thread_local std::uint64_t t_last_peer = 0;
+
+class SinkUse {
+ public:
+  SinkUse() {
+    g_in_flight.fetch_add(1, std::memory_order_seq_cst);
+    sink_ = g_sink.load(std::memory_order_seq_cst);
+  }
+  ~SinkUse() { g_in_flight.fetch_sub(1, std::memory_order_release); }
+  SinkUse(const SinkUse&) = delete;
+  SinkUse& operator=(const SinkUse&) = delete;
+  Sink* get() const { return sink_; }
+
+ private:
+  Sink* sink_ = nullptr;
+};
+
+bool Bind(Sink* sink) {
+  Sink* expected = nullptr;
+  return g_sink.compare_exchange_strong(expected, sink, std::memory_order_seq_cst);
 }
 
-std::uint64_t TargetKey(std::uint32_t network_address, std::uint16_t port) {
-  return (static_cast<std::uint64_t>(network_address) << 16) | port;
+void Unbind(Sink* sink) {
+  Sink* expected = sink;
+  g_sink.compare_exchange_strong(expected, nullptr, std::memory_order_seq_cst);
+  while (g_in_flight.load(std::memory_order_acquire) != 0) std::this_thread::yield();
 }
 
-const char* PositionName(config::OverlayPosition position) {
-  switch (position) {
-    case config::OverlayPosition::kTopCenter: return "top_center";
-    case config::OverlayPosition::kTopRight: return "top_right";
-    case config::OverlayPosition::kBottomLeft: return "bottom_left";
-    case config::OverlayPosition::kBottomCenter: return "bottom_center";
-    case config::OverlayPosition::kBottomRight: return "bottom_right";
+struct Signal {
+  std::mutex lock;
+  std::condition_variable changed;
+  bool woken = false;
+
+  void Wake() {
+    {
+      const std::lock_guard guard(lock);
+      woken = true;
+    }
+    changed.notify_all();
   }
-  return "?";
-}
+};
+
+class Source final : public graphics::OverlaySource {
+ public:
+  explicit Source(std::shared_ptr<Signal> signal) : signal_(std::move(signal)) {}
+
+  void NoteView(std::uint32_t width, std::uint32_t height, float scale) override {
+    presented_.fetch_add(1, std::memory_order_relaxed);
+    const std::uint64_t packed = (std::uint64_t{width} << 32) | height;
+    const std::uint32_t scale_bits = std::bit_cast<std::uint32_t>(hud::QuantizeScale(scale));
+    const bool moved = view_.exchange(packed, std::memory_order_relaxed) != packed;
+    const bool rescaled = scale_.exchange(scale_bits, std::memory_order_relaxed) != scale_bits;
+    if (moved || rescaled) signal_->Wake();
+  }
+
+  std::shared_ptr<const graphics::OverlayFrame> Frame() const override { return frame_.load(); }
+
+  void Publish(std::shared_ptr<const graphics::OverlayFrame> frame) { frame_.store(std::move(frame)); }
+  std::uint64_t presented() const { return presented_.load(std::memory_order_relaxed); }
+  std::uint32_t width() const { return static_cast<std::uint32_t>(view_.load(std::memory_order_relaxed) >> 32); }
+  std::uint32_t height() const { return static_cast<std::uint32_t>(view_.load(std::memory_order_relaxed)); }
+  float scale() const { return std::bit_cast<float>(scale_.load(std::memory_order_relaxed)); }
+
+ private:
+  std::shared_ptr<Signal> signal_;
+  std::atomic<std::uint64_t> presented_{0};
+  std::atomic<std::uint64_t> view_{0};
+  std::atomic<std::uint32_t> scale_{std::bit_cast<std::uint32_t>(1.0F)};
+  std::atomic<std::shared_ptr<const graphics::OverlayFrame>> frame_;
+};
+
+struct Shown {
+  std::string place;
+  float scale = 0;
+  float room = 0;
+  hud::HudReading reading;
+};
 
 }
 
-void ServerInfoOverlay::OnGameEvent(const GameEvent& event) {
-  if (event.kind != GameEvent::Kind::kServer) {
-    return;
-  }
-  in_addr address{};
-  if (inet_pton(AF_INET, event.address.c_str(), &address) != 1) {
-    return;
-  }
-  Shared& shared = State();
-  shared.ping.Reset();
-  shared.quic.Reset();
-  shared.last_packet_us.store(0, std::memory_order_relaxed);
-  shared.target.store(TargetKey(address.s_addr, event.port),
-                      std::memory_order_release);
-  std::lock_guard<std::mutex> lock(shared.join_mutex);
-  shared.join_address = event.address;
-  ++shared.join_generation;
-}
+struct ServerInfoOverlay::State {
+  explicit State(OverlayOptions given) : options(std::move(given)), settings(options.settings) {}
 
-void ServerInfoOverlay::ObserveDatagram(bool outgoing, const sockaddr* peer,
-                                        socklen_t peer_length, ssize_t bytes) {
-  if (peer->sa_family != AF_INET || peer_length < sizeof(sockaddr_in)) {
-    return;
-  }
-  Shared& shared = State();
-  const std::uint64_t target = shared.target.load(std::memory_order_acquire);
-  const auto* address = reinterpret_cast<const sockaddr_in*>(peer);
-  if (target == 0 ||
-      TargetKey(address->sin_addr.s_addr, ntohs(address->sin_port)) !=
-          target) {
-    return;
-  }
-  const std::int64_t now = MonotonicMicros();
-  if (outgoing) {
-    shared.ping.OnSend(now);
-    return;
-  }
-  shared.ping.OnReceive(now, static_cast<std::size_t>(bytes));
-  shared.last_packet_us.store(now, std::memory_order_relaxed);
-}
+  void Wake() { signal->Wake(); }
 
-void ServerInfoOverlay::ObserveQuicRtt(std::uintptr_t connection, std::uint64_t smoothed_ns) {
-  State().quic.OnSample(connection, smoothed_ns, MonotonicMicros());
-}
+  void Run();
+  void Watch();
+  void Apply(const config::OverlaySettings& next, bool log);
+  void OnPlace(const GeoResult& result);
+  bool Render(hud::Raster& raster, const StatsView& view, Shown& shown, float scale, float room, bool want_popup,
+              bool want_hud);
+
+  OverlayOptions options;
+  std::mutex control;
+  std::shared_ptr<Signal> signal = std::make_shared<Signal>();
+  std::mutex& lock = signal->lock;
+  config::OverlaySettings settings;
+  SessionStats stats{&NowUs};
+  bool stopping = false;
+  std::thread worker;
+  std::shared_ptr<Source> source;
+  std::unique_ptr<Sink> sink;
+  bool started = false;
+  std::atomic<bool> hooked{false};
+  std::atomic<bool> running{false};
+  std::unique_ptr<GeoLookup> geo;
+  std::thread watcher;
+  ScopedFileDescriptor watcher_stop;
+  std::unique_ptr<OverlayConfigReloader> reloader;
+  std::unique_ptr<FileWatch> watch;
+  std::uint64_t bitmap_ids = 0;
+  std::shared_ptr<const graphics::OverlayBitmap> popup_bitmap;
+  std::shared_ptr<const graphics::OverlayBitmap> hud_bitmap;
+  hud::Size popup_size;
+  hud::Size hud_size;
+};
 
 namespace {
 
-std::size_t PixelAt(int x, int y, int width) {
-  return (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4;
+std::shared_ptr<const graphics::OverlayBitmap> ToBitmap(hud::Image image, std::uint64_t id) {
+  auto bitmap = std::make_shared<graphics::OverlayBitmap>();
+  bitmap->id = id;
+  bitmap->width = image.width;
+  bitmap->height = image.height;
+  bitmap->rgba = std::move(image.rgba);
+  return bitmap;
 }
 
-class Canvas {
- public:
-  Canvas(int width, int height)
-      : width_(width), height_(height),
-        pixels_(PixelAt(0, height, width), 0.0F) {}
-
-  int width() const { return width_; }
-  int height() const { return height_; }
-
-  void Blend(int x, int y, const Color& color, float coverage) {
-    if (x < 0 || y < 0 || x >= width_ || y >= height_) {
-      return;
-    }
-    const float alpha = color.a * std::clamp(coverage, 0.0F, 1.0F);
-    if (alpha <= 0.0F) {
-      return;
-    }
-    float* pixel = &pixels_[PixelAt(x, y, width_)];
-    pixel[0] = color.r * alpha + pixel[0] * (1.0F - alpha);
-    pixel[1] = color.g * alpha + pixel[1] * (1.0F - alpha);
-    pixel[2] = color.b * alpha + pixel[2] * (1.0F - alpha);
-    pixel[3] = alpha + pixel[3] * (1.0F - alpha);
+bool SameFrame(const graphics::OverlayFrame* a, const graphics::OverlayFrame* b) {
+  if (a == nullptr || b == nullptr) return a == b;
+  if (a->count != b->count) return false;
+  for (std::size_t i = 0; i < a->count; ++i) {
+    const graphics::OverlayLayer& x = a->layers[i];
+    const graphics::OverlayLayer& y = b->layers[i];
+    if (x.bitmap != y.bitmap || x.x != y.x || x.y != y.y || x.opacity != y.opacity) return false;
   }
-
-  template <typename Distance>
-  void Fill(float left, float top, float right, float bottom,
-            const Color& color, Distance distance) {
-    const int x0 = std::max(0, static_cast<int>(std::floor(left)));
-    const int y0 = std::max(0, static_cast<int>(std::floor(top)));
-    const int x1 = std::min(width_, static_cast<int>(std::ceil(right)));
-    const int y1 = std::min(height_, static_cast<int>(std::ceil(bottom)));
-    for (int y = y0; y < y1; ++y) {
-      for (int x = x0; x < x1; ++x) {
-        Blend(x, y, color, 0.5F - distance(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F));
-      }
-    }
-  }
-
-  std::vector<std::uint8_t> StraightRgba() const {
-    std::vector<std::uint8_t> bytes(pixels_.size());
-    for (std::size_t index = 0; index < pixels_.size(); index += 4) {
-      const float alpha = pixels_[index + 3];
-      for (std::size_t channel = 0; channel < 3; ++channel) {
-        const float straight =
-            alpha > 0.0F ? pixels_[index + channel] / alpha : 0.0F;
-        bytes[index + channel] = static_cast<std::uint8_t>(
-            std::lround(std::clamp(straight, 0.0F, 1.0F) * 255.0F));
-      }
-      bytes[index + 3] =
-          static_cast<std::uint8_t>(std::lround(alpha * 255.0F));
-    }
-    return bytes;
-  }
-
- private:
-  int width_;
-  int height_;
-  std::vector<float> pixels_;
-};
-
-float RoundedBox(float x, float y, float center_x, float center_y,
-                 float half_width, float half_height, float radius) {
-  const float qx = std::fabs(x - center_x) - half_width + radius;
-  const float qy = std::fabs(y - center_y) - half_height + radius;
-  return std::hypot(std::max(qx, 0.0F), std::max(qy, 0.0F)) +
-         std::min(std::max(qx, qy), 0.0F) - radius;
-}
-
-float Circle(float x, float y, float center_x, float center_y, float radius) {
-  return std::hypot(x - center_x, y - center_y) - radius;
-}
-
-float Triangle(float x, float y, const float (&points)[3][2]) {
-  float distance = std::numeric_limits<float>::max();
-  float sign = 1.0F;
-  for (int index = 0, previous = 2; index < 3; previous = index++) {
-    const float edge_x = points[previous][0] - points[index][0];
-    const float edge_y = points[previous][1] - points[index][1];
-    const float to_x = x - points[index][0];
-    const float to_y = y - points[index][1];
-    const float along = std::clamp(
-        (to_x * edge_x + to_y * edge_y) / (edge_x * edge_x + edge_y * edge_y),
-        0.0F, 1.0F);
-    const float off_x = to_x - edge_x * along;
-    const float off_y = to_y - edge_y * along;
-    distance = std::min(distance, off_x * off_x + off_y * off_y);
-    const bool above = y >= points[index][1];
-    const bool below = y < points[previous][1];
-    const bool left = edge_x * to_y > edge_y * to_x;
-    if ((above && below && left) || (!above && !below && !left)) {
-      sign = -sign;
-    }
-  }
-  return sign * std::sqrt(distance);
-}
-
-struct Fonts {
-  std::string bold_file;
-  TTF_Font* bold = nullptr;
-  float scale = 0.0F;
-
-  void Close() {
-    if (bold != nullptr) {
-      TTF_CloseFont(bold);
-    }
-    bold = nullptr;
-    scale = 0.0F;
-  }
-};
-
-std::string FindFont(const char* family, int weight) {
-  FcPattern* pattern = FcPatternCreate();
-  if (pattern == nullptr) {
-    return {};
-  }
-  FcPatternAddString(pattern, FC_FAMILY,
-                     reinterpret_cast<const FcChar8*>(family));
-  FcPatternAddInteger(pattern, FC_WEIGHT, weight);
-  FcConfigSubstitute(nullptr, pattern, FcMatchPattern);
-  FcDefaultSubstitute(pattern);
-  FcResult result = FcResultNoMatch;
-  FcPattern* matched = FcFontMatch(nullptr, pattern, &result);
-  FcPatternDestroy(pattern);
-  std::string path;
-  FcChar8* file = nullptr;
-  if (matched != nullptr &&
-      FcPatternGetString(matched, FC_FILE, 0, &file) == FcResultMatch &&
-      file != nullptr) {
-    path = reinterpret_cast<const char*>(file);
-  }
-  if (matched != nullptr) {
-    FcPatternDestroy(matched);
-  }
-  return path;
-}
-
-std::string RobloxFont(const std::filesystem::path& folder, const char* file, int fallback_weight) {
-  if (!folder.empty()) {
-    const std::string path = (folder / file).string();
-    if (access(path.c_str(), R_OK) == 0) {
-      return path;
-    }
-  }
-  return FindFont("sans-serif", fallback_weight);
-}
-
-bool OpenFonts(Fonts* fonts, float scale) {
-  if (fonts->bold != nullptr && fonts->scale == scale) {
-    return true;
-  }
-  fonts->Close();
-  if (fonts->bold_file.empty()) {
-    return false;
-  }
-  fonts->bold = TTF_OpenFont(fonts->bold_file.c_str(), 15.0F * scale);
-  if (fonts->bold == nullptr) {
-    return false;
-  }
-  fonts->scale = scale;
   return true;
 }
 
-int TextWidth(TTF_Font* font, const std::string& text) {
-  int width = 0;
-  int height = 0;
-  if (!TTF_GetStringSize(font, text.c_str(), 0, &width, &height)) {
-    return 0;
-  }
-  return width;
 }
 
-void DrawText(Canvas* canvas, TTF_Font* font, const std::string& text,
-              float left, float center_y, const Color& color) {
-  SDL_Surface* rendered =
-      TTF_RenderText_Blended(font, text.c_str(), 0, SDL_Color{255, 255, 255, 255});
-  if (rendered == nullptr) {
-    return;
+bool ServerInfoOverlay::State::Render(hud::Raster& raster, const StatsView& view, Shown& shown, float scale,
+                                      float room, bool want_popup, bool want_hud) {
+  if (scale != shown.scale) {
+    popup_bitmap.reset();
+    hud_bitmap.reset();
+    shown.place.clear();
+    shown.scale = scale;
   }
-  SDL_Surface* surface = SDL_ConvertSurface(rendered, SDL_PIXELFORMAT_RGBA32);
-  SDL_DestroySurface(rendered);
-  if (surface == nullptr) {
-    return;
+  if (want_popup && !view.place.empty() && (view.place != shown.place || room != shown.room || popup_bitmap == nullptr)) {
+    std::optional<hud::Image> image = raster.Popup(view.place, scale, room);
+    if (!image) return false;
+    popup_size = {image->width, image->height};
+    popup_bitmap = ToBitmap(std::move(*image), ++bitmap_ids);
+    shown.place = view.place;
+    shown.room = room;
   }
-  const int top = static_cast<int>(std::lround(center_y - static_cast<float>(surface->h) / 2.0F));
-  const int x0 = static_cast<int>(std::lround(left));
-  const auto* pixels = static_cast<const std::uint8_t*>(surface->pixels);
-  for (int y = 0; y < surface->h; ++y) {
-    const std::uint8_t* row = pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(surface->pitch);
-    for (int x = 0; x < surface->w; ++x) {
-      canvas->Blend(x0 + x, top + y, color, row[x * 4 + 3] / 255.0F);
-    }
+  if (want_hud && hud_bitmap == nullptr) {
+    std::optional<hud::Image> image = raster.Hud(shown.reading, scale);
+    if (!image) return false;
+    hud_size = {image->width, image->height};
+    hud_bitmap = ToBitmap(std::move(*image), ++bitmap_ids);
   }
-  SDL_DestroySurface(surface);
+  shown.scale = scale;
+  return true;
 }
 
-struct Card {
-  std::vector<std::uint8_t> rgba;
-  int width = 0;
-  int height = 0;
-};
-
-Card Finish(const Canvas& canvas) {
-  return {canvas.StraightRgba(), canvas.width(), canvas.height()};
-}
-
-void DrawCapsule(Canvas* canvas, float width, float height,
-                 const Color& panel) {
-  const float center_y = height / 2.0F;
-  canvas->Fill(0, 0, width, height, panel, [&](float x, float y) {
-    return RoundedBox(x, y, width / 2.0F, center_y, width / 2.0F,
-                      height / 2.0F, height / 2.0F);
-  });
-}
-
-std::string ReadingText(int value, const char* unit) {
-  return (value >= 0 ? std::to_string(value) : std::string("--")) + unit;
-}
-
-std::optional<Card> DrawPopup(Fonts* fonts, float scale,
-                              const std::string& place) {
-  if (!OpenFonts(fonts, scale)) {
-    return std::nullopt;
-  }
-  const float unit = scale;
-  const float height = std::round(44.0F * unit);
-  const float pad_left = 14.0F * unit;
-  const float pad_right = 18.0F * unit;
-  const float pin_width = 20.0F * unit;
-  const float pin_gap = 6.0F * unit;
-  const float title_width =
-      static_cast<float>(TextWidth(fonts->bold, place));
-  const float width =
-      std::ceil(pad_left + pin_width + pin_gap + title_width + pad_right);
-  Canvas canvas(static_cast<int>(width), static_cast<int>(height));
-  const float center_y = height / 2.0F;
-  DrawCapsule(&canvas, width, height, kPanel);
-
-  float cursor = pad_left;
-  const float pin_x = cursor + pin_width / 2.0F;
-  const float head_y = center_y - 2.5F * unit;
-  const float tip[3][2] = {{pin_x - 5.0F * unit, head_y + 2.2F * unit},
-                           {pin_x + 5.0F * unit, head_y + 2.2F * unit},
-                           {pin_x, center_y + 8.0F * unit}};
-  canvas.Fill(cursor - 1, center_y - 10.0F * unit, cursor + pin_width + 1,
-              center_y + 10.0F * unit, kInk, [&](float x, float y) {
-                const float pin = std::min(
-                    Circle(x, y, pin_x, head_y, 5.6F * unit),
-                    Triangle(x, y, tip));
-                return std::max(pin,
-                                -Circle(x, y, pin_x, head_y, 2.2F * unit));
-              });
-  cursor += pin_width + pin_gap;
-  DrawText(&canvas, fonts->bold, place, cursor, center_y, kInk);
-  return Finish(canvas);
-}
-
-std::optional<Card> DrawHud(Fonts* fonts, float scale, bool show_fps, int fps,
-                            bool show_ping, int ping_ms) {
-  if (!OpenFonts(fonts, scale)) {
-    return std::nullopt;
-  }
-  const float unit = scale;
-  const float height = std::round(44.0F * unit);
-  const float pad = 16.0F * unit;
-  const float group_gap = 16.0F * unit;
-  const float bars_width = 14.0F * unit;
-  const float bars_gap = 6.0F * unit;
-  const std::string fps_text = ReadingText(fps, " fps");
-  const std::string ping_text = ReadingText(ping_ms, " ms");
-  const float fps_text_width =
-      static_cast<float>(TextWidth(fonts->bold, fps_text));
-  const float ping_text_width =
-      static_cast<float>(TextWidth(fonts->bold, ping_text));
-  const float fps_width = std::max(
-      fps_text_width, static_cast<float>(TextWidth(fonts->bold, "999 fps")));
-  const float ping_width = std::max(
-      ping_text_width, static_cast<float>(TextWidth(fonts->bold, "999 ms")));
-  float width = pad * 2.0F;
-  if (show_fps) {
-    width += fps_width;
-  }
-  if (show_ping) {
-    width += bars_width + bars_gap + ping_width;
-  }
-  if (show_fps && show_ping) {
-    width += group_gap;
-  }
-  width = std::ceil(width);
-  Canvas canvas(static_cast<int>(width), static_cast<int>(height));
-  const float center_y = height / 2.0F;
-  DrawCapsule(&canvas, width, height, kPanel);
-
-  float cursor = pad;
-  if (show_fps) {
-    DrawText(&canvas, fonts->bold, fps_text,
-             cursor + (fps_width - fps_text_width) / 2.0F, center_y, kInk);
-    cursor += fps_width + group_gap;
-  }
-  if (!show_ping) {
-    return Finish(canvas);
-  }
-
-  Color ping_color = kMuted;
-  int lit_bars = 0;
-  if (ping_ms >= 0) {
-    switch (RatePing(ping_ms)) {
-      case PingRating::kGood:
-        ping_color = kGood;
-        lit_bars = 3;
-        break;
-      case PingRating::kFair:
-        ping_color = kFair;
-        lit_bars = 2;
-        break;
-      case PingRating::kPoor:
-        ping_color = kPoor;
-        lit_bars = 1;
-        break;
-    }
-  }
-  const float bar_heights[3] = {4.5F, 8.0F, 12.0F};
-  const float bar_bottom = center_y + 6.0F * unit;
-  const float ping_slack = (ping_width - ping_text_width) / 2.0F;
-  cursor += ping_slack;
-  for (int bar = 0; bar < 3; ++bar) {
-    const float bar_width = 3.5F * unit;
-    const float bar_left = cursor + static_cast<float>(bar) * 5.25F * unit;
-    const float bar_height = bar_heights[bar] * unit;
-    canvas.Fill(bar_left - 1, bar_bottom - bar_height - 1,
-                bar_left + bar_width + 1, bar_bottom + 1,
-                bar < lit_bars ? ping_color : kBarOff, [&](float x, float y) {
-                  return RoundedBox(x, y, bar_left + bar_width / 2.0F,
-                                    bar_bottom - bar_height / 2.0F,
-                                    bar_width / 2.0F, bar_height / 2.0F,
-                                    bar_width / 2.0F);
-                });
-  }
-  cursor += bars_width + bars_gap;
-  DrawText(&canvas, fonts->bold, ping_text, cursor, center_y, kInk);
-  return Finish(canvas);
-}
-
-float Eased(float progress) {
-  return progress * progress * (3.0F - 2.0F * progress);
-}
-
-void Blit(const Card& card, const OverlayRect& at, const OverlayRect& bounds,
-          float opacity, std::vector<std::uint8_t>* rgba) {
-  const float eased = Eased(opacity);
-  const int left = at.x - bounds.x;
-  const int top = at.y - bounds.y;
-  for (int y = 0; y < card.height; ++y) {
-    const int row = top + y;
-    if (row < 0 || row >= bounds.height) {
-      continue;
-    }
-    for (int x = 0; x < card.width; ++x) {
-      const int column = left + x;
-      if (column < 0 || column >= bounds.width) {
-        continue;
+void ServerInfoOverlay::State::Run() {
+  hud::Raster raster(options.font_folder);
+  AckPingEstimator ack;
+  std::vector<PacketEvent> events;
+  std::uint64_t ack_generation = 0;
+  double popup_opacity = 0.0;
+  double hud_opacity = 0.0;
+  bool fading = false;
+  std::int64_t last_tick = NowUs();
+  Shown shown;
+  hud::HudReading drawn;
+  PingRating rating = PingRating::kGood;
+  hud::RenderRetry retry;
+  std::shared_ptr<const graphics::OverlayFrame> published;
+  std::unique_lock guard(lock);
+  while (!stopping) {
+    const std::int64_t now = NowUs();
+    const config::OverlaySettings current = settings;
+    if (sink != nullptr && current.ping) {
+      if (stats.generation() != ack_generation) {
+        ack.Reset();
+        ack_generation = stats.generation();
       }
-      const std::uint8_t* source =
-          &card.rgba[PixelAt(x, y, card.width)];
-      std::uint8_t* target =
-          &(*rgba)[PixelAt(column, row, bounds.width)];
-      std::memcpy(target, source, 3);
-      target[3] = static_cast<std::uint8_t>(std::lround(source[3] * eased));
+      events.clear();
+      sink->ring.Drain(&events);
+      bool heard = false;
+      for (const PacketEvent& event : events) {
+        if (event.outgoing) {
+          ack.OnSend(event.time_us);
+        } else {
+          ack.OnReceive(event.time_us, event.bytes);
+          heard = true;
+        }
+      }
+      if (heard) stats.OnPacket();
+      std::optional<int> quic;
+      {
+        const std::lock_guard quic_guard(sink->quic_lock);
+        quic = sink->quic.EstimateMs(now);
+      }
+      stats.OnPing(quic ? quic : ack.EstimateMs(now));
+    }
+    stats.OnFrames(source->presented());
+    const StatsView view = stats.View(current);
+    if (view.log_line) std::fprintf(stderr, "%s\n", view.log_line->c_str());
+    const std::uint32_t width = source->width();
+    const std::uint32_t height = source->height();
+    const float scale = source->scale();
+    const bool can_show = width > 0 && height > 0 && retry.Allowed(now, scale);
+    const bool want_popup = can_show && view.popup;
+    const bool want_hud = can_show && view.hud;
+    if (view.ping >= 0) rating = RatePing(view.ping, rating);
+    if (current.fps || current.ping) drawn = {current.fps, view.fps, current.ping, view.ping, rating};
+    const std::int64_t elapsed = fading ? now - last_tick : kFadeTickUs;
+    last_tick = now;
+    popup_opacity = hud::StepFade(popup_opacity, want_popup, elapsed);
+    hud_opacity = hud::StepFade(hud_opacity, want_hud, elapsed);
+    fading = popup_opacity != (want_popup ? 1.0 : 0.0) || hud_opacity != (want_hud ? 1.0 : 0.0);
+    guard.unlock();
+
+    const bool hud_changed = !(drawn == shown.reading);
+    shown.reading = drawn;
+    if (hud_changed) hud_bitmap.reset();
+    const float room = hud::PopupTextRoom(width, scale);
+    const bool drawing = popup_opacity > 0.0 || hud_opacity > 0.0;
+    if (!Render(raster, view, shown, scale, room, popup_opacity > 0.0, hud_opacity > 0.0)) {
+      popup_opacity = 0.0;
+      hud_opacity = 0.0;
+      fading = false;
+      retry.Failed(now, scale);
+    } else if (drawing) {
+      retry.Succeeded();
+    }
+    std::shared_ptr<graphics::OverlayFrame> frame;
+    if ((popup_opacity > 0.0 && popup_bitmap != nullptr) || (hud_opacity > 0.0 && hud_bitmap != nullptr)) {
+      const bool popup_on = popup_opacity > 0.0 && popup_bitmap != nullptr;
+      const bool hud_on = hud_opacity > 0.0 && hud_bitmap != nullptr;
+      const hud::Placement placed =
+          hud::LayOut(current.position, width, height, popup_on ? popup_size : hud::Size{},
+                      hud_on ? hud_size : hud::Size{}, scale, hud::Smoothstep(popup_opacity), current.location_offset);
+      frame = std::make_shared<graphics::OverlayFrame>();
+      frame->count = 2;
+      if (popup_on) {
+        frame->layers[0] = {popup_bitmap, placed.popup.x, placed.popup.y,
+                            static_cast<float>(hud::Smoothstep(popup_opacity))};
+      }
+      if (hud_on) {
+        frame->layers[1] = {hud_bitmap, placed.hud.x, placed.hud.y, static_cast<float>(hud::Smoothstep(hud_opacity))};
+      }
+    }
+    if (!SameFrame(frame.get(), published.get())) {
+      published = frame;
+      source->Publish(std::move(frame));
+    }
+
+    guard.lock();
+    const bool visible = published != nullptr;
+    const bool ticking = fading || visible || (view.in_game && (current.fps || current.ping));
+    const auto ready = [this] { return stopping || signal->woken; };
+    if (ticking) {
+      signal->changed.wait_for(guard, fading ? kFadeTick : kIdleTick, ready);
+    } else {
+      signal->changed.wait(guard, ready);
+    }
+    signal->woken = false;
+  }
+  guard.unlock();
+  source->Publish(nullptr);
+}
+
+void ServerInfoOverlay::State::OnPlace(const GeoResult& result) {
+  {
+    const std::lock_guard guard(lock);
+    if (result.generation != stats.generation()) return;
+    stats.OnPlace(result.generation, result.place);
+    const std::string place = result.place.empty() ? "unknown (" + result.error + ")" : result.place;
+    std::fprintf(stderr, "  [server-info] server=%s location=%s%s\n", result.server.RedactedAddress().c_str(),
+                 place.c_str(), result.cached ? " (cached)" : "");
+    signal->woken = true;
+  }
+  signal->changed.notify_all();
+}
+
+void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool log) {
+  const std::lock_guard control_guard(control);
+  std::unique_ptr<GeoLookup> retired_geo;
+  {
+    const std::lock_guard guard(lock);
+    settings = next;
+    if (log) std::fprintf(stderr, "%s\n", DescribeOverlay(next).c_str());
+  }
+  if (next.location && geo == nullptr && options.fetch) {
+    auto made = std::make_unique<GeoLookup>(options.fetch, options.geo_cache_file,
+                                            [this](const GeoResult& result) { OnPlace(result); });
+    const std::lock_guard guard(lock);
+    geo = std::move(made);
+    if (stats.waiting_for_place() && stats.server()) geo->Request(stats.generation(), *stats.server());
+  } else if (!next.location && geo != nullptr) {
+    const std::lock_guard guard(lock);
+    retired_geo = std::move(geo);
+  }
+  if (next.ping && !hooked) {
+    auto made = std::make_unique<Sink>();
+    {
+      const std::lock_guard guard(lock);
+      if (stats.server()) {
+        made->target = stats.server()->Key();
+        made->quic.SetTarget(stats.server()->Key());
+      }
+    }
+    if (Bind(made.get())) {
+      {
+        const std::lock_guard guard(lock);
+        sink = std::move(made);
+      }
+      if (options.install_datagram_hook) options.install_datagram_hook(&ServerInfoOverlay::ObserveDatagram);
+      if (options.install_quic_hook) options.install_quic_hook(&ServerInfoOverlay::ObserveQuicRtt);
+      hooked = true;
+    } else {
+      std::fprintf(stderr, "  [server-info] ping off: another overlay owns the packet hooks\n");
+    }
+  } else if (!next.ping && hooked) {
+    if (options.install_datagram_hook) options.install_datagram_hook(nullptr);
+    if (options.install_quic_hook) options.install_quic_hook(nullptr);
+    Unbind(sink.get());
+    const std::lock_guard guard(lock);
+    sink.reset();
+    hooked = false;
+  }
+  if (AnyOverlay(next) && !worker.joinable()) {
+    {
+      const std::lock_guard guard(lock);
+      stopping = false;
+    }
+    source = std::make_shared<Source>(signal);
+    worker = std::thread([this] { Run(); });
+    running = true;
+    graphics::SetOverlaySource(source);
+  } else if (!AnyOverlay(next) && worker.joinable()) {
+    graphics::SetOverlaySource(nullptr);
+    {
+      const std::lock_guard guard(lock);
+      stopping = true;
+    }
+    signal->changed.notify_all();
+    worker.join();
+    running = false;
+    source.reset();
+    popup_bitmap.reset();
+    hud_bitmap.reset();
+  } else if (worker.joinable()) {
+    Wake();
+  }
+}
+
+void ServerInfoOverlay::State::Watch() {
+  pollfd ends[2] = {{watch->fd(), POLLIN, 0}, {watcher_stop.get(), POLLIN, 0}};
+  for (;;) {
+    if (::poll(ends, 2, -1) < 0) {
+      if (errno == EINTR) continue;
+      return;
+    }
+    if (ends[1].revents != 0) return;
+    if (!watch->Drain()) continue;
+    if (::poll(&ends[1], 1, kDebounceMs) > 0) return;
+    watch->Drain();
+    config::OverlaySettings current;
+    {
+      const std::lock_guard guard(lock);
+      current = settings;
+    }
+    std::string error;
+    if (const std::optional<config::OverlaySettings> next = reloader->Reload(current, &error)) {
+      Apply(*next, true);
+    } else if (!error.empty()) {
+      std::fprintf(stderr, "  [server-info] config not applied: %s\n", error.c_str());
     }
   }
 }
 
-std::string LookupPlace(const std::string& address,
-                        const std::atomic<bool>* cancel) {
-  const std::optional<nlohmann::json> reply =
-      GetHttpsJson("https://ipinfo.io/" + address + "/json", cancel);
-  return reply.has_value() ? ParseIpInfoPlace(*reply) : std::string();
-}
-
-}
-
-namespace {
-
-void LogSettings(const config::OverlaySettings& config) {
-  std::fprintf(stderr,
-               "  [server-info] location %s, fps %s, ping %s, stats at %s\n",
-               config.location ? "on" : "off", config.fps ? "on" : "off",
-               config.ping ? "on" : "off",
-               PositionName(config.position));
-}
-
-}
-
-bool ServerInfoOverlay::Content::operator==(const Content& other) const {
-  return visible == other.visible && show_popup == other.show_popup &&
-         show_hud == other.show_hud && popup_alpha == other.popup_alpha &&
-         hud_alpha == other.hud_alpha && place == other.place &&
-         ping_ms == other.ping_ms && fps == other.fps &&
-         show_fps == other.show_fps && show_ping == other.show_ping &&
-         position == other.position &&
-         location_offset == other.location_offset &&
-         pixel_width == other.pixel_width &&
-         pixel_height == other.pixel_height && scale == other.scale;
-}
-
-ServerInfoOverlay::ServerInfoOverlay(config::OverlaySettings config,
-                                     std::filesystem::path config_file,
-                                     std::filesystem::path font_folder)
-    : config_(config), config_file_(std::move(config_file)),
-      font_folder_(std::move(font_folder)) {}
+ServerInfoOverlay::ServerInfoOverlay(OverlayOptions options) : state_(std::make_unique<State>(std::move(options))) {}
 
 ServerInfoOverlay::~ServerInfoOverlay() { Stop(); }
 
 void ServerInfoOverlay::Start() {
-  if (started_) {
-    return;
+  if (state_->started) return;
+  state_->started = true;
+  if (!state_->options.config_file.empty()) {
+    Result<std::unique_ptr<FileWatch>> watch = FileWatch::Create(state_->options.config_file);
+    state_->watcher_stop = ScopedFileDescriptor(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK));
+    if (watch && state_->watcher_stop.get() >= 0) {
+      state_->watch = std::move(*watch);
+      state_->reloader =
+          std::make_unique<OverlayConfigReloader>(state_->options.config_file, state_->options.settings);
+    } else {
+      std::fprintf(stderr, "  [server-info] config changes not followed: %s\n",
+                   watch ? "no eventfd" : watch.error().message.c_str());
+    }
   }
-  started_ = true;
-  stopping_ = false;
-  cancel_lookup_.store(false, std::memory_order_relaxed);
-  worker_ = std::thread(&ServerInfoOverlay::Run, this);
-  LogSettings(config_);
+  state_->Apply(state_->options.settings, true);
+  if (state_->watch != nullptr) state_->watcher = std::thread([state = state_.get()] { state->Watch(); });
 }
 
 void ServerInfoOverlay::Stop() {
-  if (!started_) {
-    return;
+  if (state_->watcher.joinable()) {
+    const std::uint64_t one = 1;
+    if (::write(state_->watcher_stop.get(), &one, sizeof one) < 0) std::perror("  [server-info] stop");
+    state_->watcher.join();
   }
-  cancel_lookup_.store(true, std::memory_order_relaxed);
+  config::OverlaySettings off = state_->options.settings;
+  off.location = off.fps = off.ping = false;
+  state_->Apply(off, false);
+}
+
+void ServerInfoOverlay::Apply(const config::OverlaySettings& settings) { state_->Apply(settings, true); }
+
+void ServerInfoOverlay::OnGameEvent(const GameEvent& event) {
   {
-    std::lock_guard<std::mutex> lock(wait_mutex_);
-    stopping_ = true;
+    const std::lock_guard guard(state_->lock);
+    const std::optional<Join> join = state_->stats.OnGameEvent(event);
+    if (join) {
+      const std::uint64_t key = join->server.Key();
+      if (state_->sink != nullptr) {
+        state_->sink->target.store(key, std::memory_order_relaxed);
+        const std::lock_guard quic_guard(state_->sink->quic_lock);
+        state_->sink->quic.Reset();
+        state_->sink->quic.SetTarget(key);
+      }
+      if (state_->geo != nullptr && state_->settings.location) state_->geo->Request(join->generation, join->server);
+    }
+    if (event.kind == GameEvent::Kind::kLeft && state_->geo != nullptr) state_->geo->Drop();
+    state_->signal->woken = true;
   }
-  wake_.notify_all();
-  if (worker_.joinable()) {
-    worker_.join();
-  }
-  visible_.store(false, std::memory_order_release);
-  started_ = false;
+  state_->signal->changed.notify_all();
 }
 
-void ServerInfoOverlay::Run() {
-  const bool ttf_ready = TTF_Init();
-  Fonts fonts;
-  fonts.bold_file = RobloxFont(font_folder_, "BuilderSans-Bold.otf", FC_WEIGHT_BOLD);
-  Shared& shared = State();
-  std::map<std::string, std::string> places;
-  std::uint64_t seen_generation = 0;
-  std::string address;
-  std::string place;
-  std::int64_t joined_at = 0;
-  std::int64_t notice_until = 0;
-  bool notice_armed = false;
-  bool place_pending = false;
-  std::future<std::string> lookup;
-  std::string lookup_address;
-  std::uint64_t frames_before = presented_.load(std::memory_order_relaxed);
-  std::int64_t frames_at = MonotonicMicros();
-  int fps = -1;
-  std::int64_t logged_at = 0;
-  config::OverlaySettings config = config_;
-  OverlayConfigReloader reloader(config_file_, config);
-  bool hud_fps = config.fps;
-  bool hud_ping = config.ping;
-  float popup_opacity = 0.0F;
-  float hud_opacity = 0.0F;
-  bool fading = false;
-  std::int64_t faded_at = MonotonicMicros();
-  Content popup_drawn;
-  std::optional<Card> popup_card;
-  Content hud_drawn;
-  std::optional<Card> hud_card;
-  for (;;) {
-    {
-      std::unique_lock<std::mutex> lock(wait_mutex_);
-      if (wake_.wait_for(lock, fading ? kFadeTick : kTick,
-                         [this] { return stopping_; })) {
-        break;
-      }
-    }
-    std::int64_t now = MonotonicMicros();
-    std::string reload_error;
-    if (const std::optional<config::OverlaySettings> changed =
-            reloader.Reload(config, &reload_error)) {
-      config = *changed;
-      LogSettings(config);
-    } else if (!reload_error.empty()) {
-      std::fprintf(stderr, "  [server-info] config not applied: %s\n",
-                   reload_error.c_str());
-    }
-    const bool looks_up = config.location;
-    const bool shows_hud = config.fps || config.ping;
-    if (shows_hud) {
-      hud_fps = config.fps;
-      hud_ping = config.ping;
-    }
-    {
-      std::lock_guard<std::mutex> lock(shared.join_mutex);
-      if (shared.join_generation != seen_generation) {
-        seen_generation = shared.join_generation;
-        address = shared.join_address;
-        joined_at = now;
-        notice_armed = true;
-        place_pending = !address.empty() && looks_up;
-        place.clear();
-      }
-    }
-    if (lookup.valid() && lookup.wait_for(std::chrono::seconds(0)) ==
-                              std::future_status::ready) {
-      const std::string found = lookup.get();
-      if (cancel_lookup_.load(std::memory_order_relaxed)) {
-        break;
-      }
-      if (!found.empty()) {
-        places.emplace(lookup_address, found);
-      }
-      std::fprintf(stderr, "  [server-info] server=%s location=%s\n",
-                   lookup_address.c_str(),
-                   found.empty() ? "unknown" : found.c_str());
-      if (lookup_address == address) {
-        place = found;
-      }
-    }
-    if (place_pending && !lookup.valid()) {
-      place_pending = false;
-      const auto cached = places.find(address);
-      if (cached != places.end()) {
-        place = cached->second;
-      } else {
-        lookup_address = address;
-        lookup = std::async(std::launch::async, LookupPlace, address,
-                            &cancel_lookup_);
-      }
-    }
-    if (now - frames_at >= kSecondUs) {
-      const std::uint64_t frames = presented_.load(std::memory_order_relaxed);
-      fps = static_cast<int>(std::lround(
-          static_cast<double>(frames - frames_before) * kSecondUs /
-          static_cast<double>(now - frames_at)));
-      frames_before = frames;
-      frames_at = now;
-    }
-    const std::int64_t last_packet =
-        shared.last_packet_us.load(std::memory_order_relaxed);
-    const bool in_game = last_packet != 0 && now - last_packet < kInGameSilenceUs;
-    std::optional<int> ping = shared.quic.EstimateMs(now);
-    if (!ping) ping = shared.ping.EstimateMs(now);
-    if (notice_armed && in_game && looks_up &&
-        (!place.empty() || now - joined_at >= kNoticeWaitForPlaceUs)) {
-      notice_armed = false;
-      if (!place.empty()) {
-        notice_until = now + kNoticeUs;
-      }
-    }
-    if (in_game && (looks_up || shows_hud) && now - logged_at >= kStatsLogUs) {
-      logged_at = now;
-      std::fprintf(stderr, "  [server-info] ping=%d ms fps=%d\n",
-                   ping.value_or(-1), fps);
-    }
+bool ServerInfoOverlay::worker_running() const { return state_->running; }
 
-    const auto view_width = static_cast<int>(view_width_.load(std::memory_order_relaxed));
-    const auto view_height = static_cast<int>(view_height_.load(std::memory_order_relaxed));
-    const bool can_show = ttf_ready && view_width > 0 && view_height > 0;
-    const bool want_popup = can_show && looks_up && now < notice_until;
-    const bool want_hud = can_show && shows_hud && in_game;
-    if (!can_show) {
-      popup_opacity = 0.0F;
-      hud_opacity = 0.0F;
-    }
-    // A fade that starts after an idle tick advances by one fade frame, not
-    // by the whole idle wait.
-    const std::int64_t elapsed =
-        fading ? now - faded_at
-               : std::chrono::duration_cast<std::chrono::microseconds>(
-                     kFadeTick)
-                     .count();
-    popup_opacity = StepFade(popup_opacity, want_popup, elapsed, kFadeUs);
-    hud_opacity = StepFade(hud_opacity, want_hud, elapsed, kFadeUs);
-    faded_at = now;
-    fading = popup_opacity != (want_popup ? 1.0F : 0.0F) ||
-             hud_opacity != (want_hud ? 1.0F : 0.0F);
+bool ServerInfoOverlay::hooks_installed() const { return state_->hooked; }
 
-    Content content;
-    content.show_popup = popup_opacity > 0.0F;
-    content.show_hud = hud_opacity > 0.0F;
-    content.popup_alpha =
-        static_cast<int>(std::lround(popup_opacity * 255.0F));
-    content.hud_alpha = static_cast<int>(std::lround(hud_opacity * 255.0F));
-    content.visible = content.show_popup || content.show_hud;
-    if (content.visible) {
-      if (content.show_popup) {
-        content.place = place;
-      }
-      if (content.show_hud) {
-        content.show_fps = hud_fps;
-        content.show_ping = hud_ping;
-        content.fps = hud_fps ? fps : -1;
-        content.ping_ms = hud_ping ? ping.value_or(-1) : -1;
-        content.position = config.position;
-      }
-      content.location_offset = config.location_offset;
-      content.pixel_width = view_width;
-      content.pixel_height = view_height;
-      content.scale = view_scale_.load(std::memory_order_relaxed);
-    }
-    {
-      std::lock_guard<std::mutex> lock(frame_mutex_);
-      if (content == shown_) {
-        continue;
-      }
-    }
-    if (!content.visible) {
-      Hide(content);
-      continue;
-    }
-    if (content.show_popup &&
-        (!popup_card.has_value() || popup_drawn.place != content.place ||
-         popup_drawn.scale != content.scale)) {
-      popup_card = DrawPopup(&fonts, content.scale, content.place);
-      popup_drawn = content;
-    }
-    if (content.show_hud &&
-        (!hud_card.has_value() || hud_drawn.fps != content.fps ||
-         hud_drawn.ping_ms != content.ping_ms ||
-         hud_drawn.show_fps != content.show_fps ||
-         hud_drawn.show_ping != content.show_ping ||
-         hud_drawn.scale != content.scale)) {
-      hud_card = DrawHud(&fonts, content.scale, content.show_fps, content.fps,
-                         content.show_ping, content.ping_ms);
-      hud_drawn = content;
-    }
-    if ((content.show_popup && !popup_card.has_value()) ||
-        (content.show_hud && !hud_card.has_value())) {
-      content.visible = false;
-      popup_opacity = 0.0F;
-      hud_opacity = 0.0F;
-      fading = false;
-      Hide(content);
-      continue;
-    }
-    const OverlayLayout layout = LayOutOverlay(
-        content.position, content.pixel_width, content.pixel_height,
-        content.show_popup ? OverlaySize{popup_card->width, popup_card->height}
-                           : OverlaySize{},
-        content.show_hud ? OverlaySize{hud_card->width, hud_card->height}
-                         : OverlaySize{},
-        content.scale,
-        Eased(popup_opacity), content.location_offset);
-    std::vector<std::uint8_t> rgba(
-        PixelAt(0, layout.bounds.height, layout.bounds.width),
-        0);
-    if (content.show_popup) {
-      Blit(*popup_card, layout.popup, layout.bounds, popup_opacity, &rgba);
-    }
-    if (content.show_hud) {
-      Blit(*hud_card, layout.hud, layout.bounds, hud_opacity, &rgba);
-    }
-    const OverlayRect at = layout.bounds;
-    std::lock_guard<std::mutex> lock(frame_mutex_);
-    shown_ = content;
-    ++image_.revision;
-    image_.x = at.x;
-    image_.y = at.y;
-    image_.width = static_cast<std::uint32_t>(at.width);
-    image_.height = static_cast<std::uint32_t>(at.height);
-    image_.rgba = std::move(rgba);
-    visible_.store(true, std::memory_order_release);
-  }
-  fonts.Close();
-  if (ttf_ready) {
-    TTF_Quit();
-  }
+void ServerInfoOverlay::ObserveDatagram(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes) {
+  if (bytes < 0) return;
+  const SinkUse use;
+  Sink* const sink = use.get();
+  if (sink == nullptr) return;
+  const std::optional<Endpoint> endpoint = EndpointFromSockaddr(peer, peer_length);
+  if (!endpoint) return;
+  const std::uint64_t key = endpoint->Key();
+  if (!outgoing) t_last_peer = key;
+  if (key != sink->target.load(std::memory_order_relaxed)) return;
+  sink->ring.Push(NowUs(), outgoing, static_cast<std::size_t>(bytes));
 }
 
-void ServerInfoOverlay::Hide(const Content& content) {
-  std::lock_guard<std::mutex> lock(frame_mutex_);
-  shown_ = content;
-  image_.rgba.clear();
-  visible_.store(false, std::memory_order_release);
-}
-
-void ServerInfoOverlay::NoteView(std::uint32_t pixel_width, std::uint32_t pixel_height, float scale) {
-  view_width_.store(pixel_width, std::memory_order_relaxed);
-  view_height_.store(pixel_height, std::memory_order_relaxed);
-  view_scale_.store(scale, std::memory_order_relaxed);
-  presented_.fetch_add(1, std::memory_order_relaxed);
-}
-
-bool ServerInfoOverlay::Visible() const {
-  return visible_.load(std::memory_order_acquire);
-}
-
-bool ServerInfoOverlay::Take(std::uint64_t have, graphics::OverlayImage* image) {
-  std::lock_guard<std::mutex> lock(frame_mutex_);
-  if (!visible_.load(std::memory_order_relaxed) || image_.revision == have) {
-    return false;
-  }
-  *image = image_;
-  return true;
+void ServerInfoOverlay::ObserveQuicRtt(std::uintptr_t connection, std::uint64_t smoothed_ns) {
+  const SinkUse use;
+  Sink* const sink = use.get();
+  if (sink == nullptr) return;
+  const std::lock_guard guard(sink->quic_lock);
+  sink->quic.OnSample(connection, smoothed_ns, NowUs(), t_last_peer);
 }
 
 }

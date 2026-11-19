@@ -3,6 +3,8 @@
 
 #include "host_environment.h"
 
+#include "nightcap/runtime/environment.h"
+
 namespace nightcap::webview {
 namespace {
 
@@ -11,8 +13,6 @@ std::optional<std::string_view> get(const EnvironmentMap& environment, std::stri
   if (found == environment.end()) return std::nullopt;
   return std::string_view(found->second);
 }
-
-bool enabled(std::optional<std::string_view> value) { return value && !value->empty() && *value != "0"; }
 
 bool has_item(std::string_view list, std::string_view item) {
   for (;;) {
@@ -48,7 +48,7 @@ HostEnvironment decide_host_environment(std::optional<std::string_view> kernel, 
   const auto flatpak = get(environment, "FLATPAK_ID");
   out.app_id = flatpak && !flatpak->empty() ? std::string(*flatpak) : std::string(kDefaultAppId);
   const auto trace = get(environment, "NIGHTCAP_WEBVIEW_TRACE");
-  out.trace = enabled(trace) || enabled(get(environment, "NIGHTCAP_TRACE_ALL"));
+  out.trace = runtime::enabled(trace) || runtime::enabled(get(environment, "NIGHTCAP_TRACE_ALL"));
   out.trace_bodies = trace == std::optional<std::string_view>("bodies");
   return out;
 }

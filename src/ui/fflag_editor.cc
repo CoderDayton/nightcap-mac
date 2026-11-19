@@ -13,7 +13,7 @@
 
 #include "accessible_rows.h"
 #include "icon_names.h"
-#include "nightcap/config/store.h"
+#include "nightcap/config/config_file.h"
 #include "nightcap/ui/fflag_presets.h"
 
 namespace nightcap {
@@ -115,15 +115,10 @@ bool SavePresetsFile(Editor* editor, std::string* error) {
   }
   const config::SaveResult saved = config::SaveCheckedTextFile(
       editor->host.presets_file, editor->presets_disk, text,
-      [](const std::filesystem::path& candidate) {
-        const config::ConfigText read =
-            config::ReadOptionalTextFile(candidate);
-        if (!read) {
-          return read.error;
-        }
+      [](std::string_view candidate) {
         FFlagPresets check;
         std::string check_error;
-        LoadPresets(read.text, {}, &check, &check_error);
+        LoadPresets(candidate, {}, &check, &check_error);
         return check_error;
       });
   if (!saved) {

@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "../instance/test_support.h"
+#include "support/map_environment.h"
 
 namespace nightcap::network {
 namespace {
@@ -42,18 +43,7 @@ constexpr std::time_t kNotBefore = 1'700'000'000;
 constexpr std::time_t kNotAfter = 1'800'000'000;
 constexpr std::time_t kNow = 1'750'000'000;
 
-class MapEnvironment final : public runtime::Environment {
- public:
-  explicit MapEnvironment(std::map<std::string, std::string, std::less<>> values = {}) : values_(std::move(values)) {}
-  std::optional<std::string> Get(std::string_view name) const override {
-    const auto found = values_.find(name);
-    if (found == values_.end()) return std::nullopt;
-    return found->second;
-  }
-
- private:
-  std::map<std::string, std::string, std::less<>> values_;
-};
+using nightcap::test_support::MapEnvironment;
 
 struct KeyDeleter {
   void operator()(EVP_PKEY* key) const { EVP_PKEY_free(key); }

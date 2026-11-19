@@ -14,7 +14,7 @@ add_library(Nightcap::WebViewCore ALIAS nightcap_webview_core)
 target_include_directories(nightcap_webview_core
   PUBLIC "${PROJECT_SOURCE_DIR}/include"
   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(nightcap_webview_core PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+target_link_libraries(nightcap_webview_core PRIVATE Nightcap::RuntimeSupport nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(Threads REQUIRED)

@@ -30,12 +30,12 @@
 #include "nightcap/instance/running_game.h"
 #include "nightcap/platform/application.h"
 #include "nightcap/runtime/build_info.h"
-#include "nightcap/runtime/custom_font.h"
+#include "nightcap/graphics/custom_font.h"
 #include "nightcap/runtime/environment.h"
 #include "nightcap/network/fleasion.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/roblox_cache.h"
-#include "nightcap/runtime/session_log.h"
+#include "nightcap/diagnostics/session_log.h"
 #include "nightcap/ui/settings_model.h"
 #include "nightcap/ui/sky_pack.h"
 #include "accessible_rows.h"
@@ -591,7 +591,7 @@ void RefreshFontRow(Row* row) {
   SettingsWindow* window = row->window;
   window->font_shown = true;
   const std::filesystem::path font =
-      nightcap::runtime::InstalledCustomFont(window->font_dir);
+      nightcap::graphics::InstalledCustomFont(window->font_dir);
   const std::string family = font.empty() ? std::string() : FontFamily(font);
   SetRowText(row->widget, row->setting->title,
              font.empty()      ? "Roblox's fonts"
@@ -1583,10 +1583,10 @@ void OnFontPicked(GObject* source, GAsyncResult* result, gpointer user_data) {
               font.filename().string() + " is not a font Nightcap can read.");
     return;
   }
-  std::string failure;
-  if (!nightcap::runtime::InstallCustomFont(font, window->font_dir,
-                                            &failure)) {
-    ShowError(window, failure);
+  if (const auto installed =
+          nightcap::graphics::InstallCustomFont(font, window->font_dir);
+      !installed) {
+    ShowError(window, installed.error().message);
     return;
   }
   OnFontChanged(row);
@@ -1613,9 +1613,10 @@ void OnChooseFont(GtkButton*, gpointer user_data) {
 
 void OnClearFont(GtkButton*, gpointer user_data) {
   Row* row = static_cast<Row*>(user_data);
-  std::string failure;
-  if (!nightcap::runtime::RemoveCustomFont(row->window->font_dir, &failure)) {
-    ShowError(row->window, failure);
+  if (const auto removed =
+          nightcap::graphics::RemoveCustomFont(row->window->font_dir);
+      !removed) {
+    ShowError(row->window, removed.error().message);
     return;
   }
   OnFontChanged(row);
@@ -2008,20 +2009,22 @@ void RunCacheJob(GTask* task, gpointer, gpointer task_data, GCancellable*) {
     g_task_return_boolean(task, TRUE);
     return;
   }
-  std::error_code error;
-  std::filesystem::create_directories(job->lock.parent_path(), error);
-  const auto lock = nightcap::instance::InstanceLock::acquire(job->lock);
-  if (lock && !lock->owned()) {
+  const auto lock = nightcap::runtime::AcquireRobloxDataLock(
+      job->lock, std::chrono::milliseconds(0));
+  if (lock && !lock->has_value()) {
     job->error =
         "Close Nightcap, or wait for the other clear to finish, then try "
         "again.";
   } else if (!lock) {
     job->error = "Cannot clear the Roblox cache: " + lock.error().message;
   } else {
-    const nightcap::runtime::RobloxCacheClear cleared =
-        nightcap::runtime::ClearRobloxCache(job->roblox_data_root);
-    job->bytes = cleared.bytes;
-    if (!cleared) job->error = "Cannot clear the Roblox cache: " + cleared.error;
+    const auto cleared =
+        nightcap::runtime::ClearRobloxCache(**lock, job->roblox_data_root);
+    if (cleared) {
+      job->bytes = *cleared;
+    } else {
+      job->error = "Cannot clear the Roblox cache: " + cleared.error().message;
+    }
   }
   g_task_return_boolean(task, job->error.empty());
 }
@@ -2498,15 +2501,14 @@ void OnCopyVersion(GtkButton* button, gpointer user_data) {
 
 void OnCopyLog(GtkButton* button, gpointer user_data) {
   SettingsWindow* window = static_cast<SettingsWindow*>(user_data);
-  std::string text;
-  std::string error;
-  if (!nightcap::runtime::ReadLatestSessionLog(window->logs_root, &text,
-                                               &error)) {
-    ShowError(window, error);
+  const nightcap::Result<std::string> text =
+      nightcap::diagnostics::ReadLatestSessionLog(window->logs_root);
+  if (!text) {
+    ShowError(window, text.error().message);
     return;
   }
   gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(button)),
-                         text.c_str());
+                         text->c_str());
   // GNOME has no clipboard manager, so the copy dies with this window.
   AdwToast* toast =
       adw_toast_new("Copied the log. Paste it before closing Settings.");

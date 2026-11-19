@@ -27,7 +27,9 @@ does not know; Nightcap does not check that a flag exists.
 
 ## File rules
 
-- The file must be a regular file (no symlink) holding one JSON object.
+- The file must be a regular file (no symlink) of at most 1 MiB, holding one
+  JSON object. An empty or blank file means no flags.
+- A flag name may appear only once.
 - Values are strings, booleans or integers. Anything else (a float, `null`, a
   list) stops the launch with "Nightcap could not apply your FFlags." and the
   file's error.

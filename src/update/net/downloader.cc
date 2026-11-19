@@ -16,6 +16,7 @@
 #include <random>
 #include <thread>
 
+#include "nightcap/network/http_client.h"
 #include "update/io/atomic_file.h"
 #include "update/io/file_lock.h"
 
@@ -326,27 +327,25 @@ bool Decide(Transfer& t) {
   return true;
 }
 
-std::size_t HeaderCallback(char* data, std::size_t size, std::size_t count, void* user) {
-  Transfer& t = *static_cast<Transfer*>(user);
-  const std::size_t length = size * count;
-  if (length > kMaximumHeaderBytes) return 0;
-  const std::string line = Trim(std::string_view(data, length));
+bool HeaderLine(Transfer& t, std::string_view data) {
+  if (data.size() > kMaximumHeaderBytes) return false;
+  const std::string line = Trim(data);
   if (line.rfind("HTTP/", 0) == 0) {
     t.headers = Headers{};
     t.headers_done = false;
     const std::size_t space = line.find(' ');
     if (space != std::string::npos) t.headers.status = std::strtol(line.c_str() + space + 1, nullptr, 10);
-    return length;
+    return true;
   }
   if (line.empty()) {
     if (t.headers.status >= 200 && !t.headers_done) {
       t.headers_done = true;
-      if (!Decide(t)) return 0;
+      if (!Decide(t)) return false;
     }
-    return length;
+    return true;
   }
   const std::size_t colon = line.find(':');
-  if (colon == std::string::npos) return length;
+  if (colon == std::string::npos) return true;
   const std::string name = ToLower(Trim(std::string_view(line).substr(0, colon)));
   const std::string value = Trim(std::string_view(line).substr(colon + 1));
   Headers& h = t.headers;
@@ -367,39 +366,49 @@ std::size_t HeaderCallback(char* data, std::size_t size, std::size_t count, void
     const long seconds = std::strtol(value.c_str(), &end, 10);
     if (end != value.c_str() && seconds > 0) h.retry_after = static_cast<int>(std::min<long>(seconds, 60));
   }
-  return length;
+  return true;
 }
 
-std::size_t WriteCallback(char* data, std::size_t size, std::size_t count, void* user) {
-  Transfer& t = *static_cast<Transfer*>(user);
-  const std::size_t length = size * count;
-  if (!t.body_wanted) return length;
+bool BodyChunk(Transfer& t, std::string_view data) {
+  const std::size_t length = data.size();
+  if (!t.body_wanted) return true;
   if (t.resume_offset + t.written + length > t.request->max_bytes) {
     Abort(t, Failure(t.host + " sent more data than the allowed " + std::to_string(t.request->max_bytes >> 20) + " MiB",
                      false));
-    return 0;
+    return false;
   }
   if (t.to_file) {
-    if (!WriteAll(t.fd.get(), data, length)) {
+    if (!WriteAll(t.fd.get(), data.data(), length)) {
       Abort(t, Failure("cannot write " + t.part.string() + ": " + StrError(errno), false));
-      return 0;
+      return false;
     }
   } else {
-    t.memory.append(data, length);
+    t.memory.append(data);
   }
   t.written += length;
   if (t.request->on_progress) t.request->on_progress(t.resume_offset + t.written, t.total);
-  return length;
+  return true;
 }
 
-struct CurlHandle {
-  CURL* easy = curl_easy_init();
-  curl_slist* list = nullptr;
-  ~CurlHandle() {
-    if (list != nullptr) curl_slist_free_all(list);
-    if (easy != nullptr) curl_easy_cleanup(easy);
+network::HttpOptions TransferOptions(const DownloadRequest& request, const Transfer& t) {
+  network::HttpOptions options;
+  options.user_agent = "Nightcap-updater/1";
+  options.connect_timeout = request.connect_timeout;
+  options.total_timeout = request.total_timeout;
+  options.body_limit = network::kNoHttpBodyLimit;
+  options.low_speed_limit = request.stall_bytes_per_second;
+  options.low_speed_time = request.stall_time;
+  options.decode_content = false;
+  options.environment_proxy = true;
+  if (!request.ca_bundle.empty()) options.ca_bundle = request.ca_bundle;
+  options.headers = {"Accept-Encoding: identity"};
+  if (!request.accept.empty()) options.headers.push_back("Accept: " + request.accept);
+  if (t.resume_offset > 0) {
+    options.headers.push_back("Range: bytes=" + std::to_string(t.resume_offset) + "-");
+    options.headers.push_back("If-Range: " + *t.saved_etag);
   }
-};
+  return options;
+}
 
 Outcome Attempt(const DownloadRequest& request, const Path* destination, std::string* memory_out) {
   Transfer base;
@@ -438,43 +447,21 @@ Outcome Attempt(const DownloadRequest& request, const Path* destination, std::st
     t.saved_etag = base.saved_etag;
     t.host = parsed->host;
 
-    CurlHandle handle;
-    if (handle.easy == nullptr) return Failure("cannot initialise libcurl", false);
-    char error_buffer[CURL_ERROR_SIZE] = {};
-    CURL* easy = handle.easy;
-    curl_easy_setopt(easy, CURLOPT_URL, parsed->url.c_str());
-    curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, 0L);
-    curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
-    curl_easy_setopt(easy, CURLOPT_USERAGENT, "Nightcap-updater/1");
-    curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, static_cast<long>(request.connect_timeout.count()));
-    if (request.total_timeout.count() > 0) {
-      curl_easy_setopt(easy, CURLOPT_TIMEOUT, static_cast<long>(request.total_timeout.count()));
-    }
-    curl_easy_setopt(easy, CURLOPT_LOW_SPEED_LIMIT, request.stall_bytes_per_second);
-    curl_easy_setopt(easy, CURLOPT_LOW_SPEED_TIME, static_cast<long>(request.stall_time.count()));
-    curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(easy, CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L);
-    curl_easy_setopt(easy, CURLOPT_ERRORBUFFER, error_buffer);
-    curl_easy_setopt(easy, CURLOPT_HEADERFUNCTION, &HeaderCallback);
-    curl_easy_setopt(easy, CURLOPT_HEADERDATA, &t);
-    curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, &WriteCallback);
-    curl_easy_setopt(easy, CURLOPT_WRITEDATA, &t);
-    if (!request.ca_bundle.empty()) curl_easy_setopt(easy, CURLOPT_CAINFO, request.ca_bundle.c_str());
-    handle.list = curl_slist_append(handle.list, "Accept-Encoding: identity");
-    if (!request.accept.empty()) handle.list = curl_slist_append(handle.list, ("Accept: " + request.accept).c_str());
-    if (t.resume_offset > 0) {
-      handle.list = curl_slist_append(handle.list, ("Range: bytes=" + std::to_string(t.resume_offset) + "-").c_str());
-      handle.list = curl_slist_append(handle.list, ("If-Range: " + *t.saved_etag).c_str());
-    }
-    curl_easy_setopt(easy, CURLOPT_HTTPHEADER, handle.list);
-
-    const CURLcode code = curl_easy_perform(easy);
+    network::HttpClient client(TransferOptions(request, t));
+    network::HttpSink sink;
+    sink.on_header = [&t](std::string_view line) { return HeaderLine(t, line); };
+    sink.on_body = [&t](std::string_view chunk) { return BodyChunk(t, chunk); };
+    const network::HttpResult result = client.Get(parsed->url, sink);
     Outcome outcome;
     if (t.early_set) {
       outcome = t.early;
-    } else if (code != CURLE_OK) {
-      const bool stalled = std::string_view(error_buffer).find("too slow") != std::string_view::npos;
-      outcome = Failure(CurlFailure(t.host, code, error_buffer, stalled), RetryableCurl(code));
+    } else if (!result && result.error().kind == network::HttpErrorKind::kUnavailable) {
+      return Failure("cannot initialise libcurl", false);
+    } else if (!result && result.error().kind != network::HttpErrorKind::kStatus) {
+      const auto code = static_cast<CURLcode>(result.error().curl_code);
+      const std::string& detail = result.error().detail;
+      const bool stalled = detail.find("too slow") != std::string::npos;
+      outcome = Failure(CurlFailure(t.host, code, detail.c_str(), stalled), RetryableCurl(code));
     } else if (t.headers.status == 301 || t.headers.status == 302 || t.headers.status == 303 ||
                t.headers.status == 307 || t.headers.status == 308) {
       if (!t.headers.location) return Failure(t.host + " redirected without a location", false);

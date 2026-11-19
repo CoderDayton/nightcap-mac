@@ -34,8 +34,7 @@
 #include <vector>
 
 #include "nightcap/base/scoped_file_descriptor.h"
-#include "nightcap/runtime/helper_environment.h"
-#include "nightcap/runtime/helper_program.h"
+#include "nightcap/desktop/dialog.h"
 #include "nightcap/runtime/text_file.h"
 
 extern char** environ;
@@ -58,10 +57,7 @@ constexpr std::array<std::string_view, 5> kReplacedVariables = {
     "NIGHTCAP_CONFIG_ROOT", "NIGHTCAP_DATA_ROOT", "NIGHTCAP_CACHE_ROOT", "NIGHTCAP_STATE_ROOT",
     "NIGHTCAP_UPDATE_PROGRESS_FD"};
 
-bool enabled(const runtime::Environment& environment, std::string_view name) {
-  const auto value = environment.Get(name);
-  return value && !value->empty() && *value != "0";
-}
+using runtime::enabled;
 
 std::string sentence(std::string_view text) {
   std::string result(text);
@@ -196,59 +192,19 @@ int wait_status_of(pid_t pid, int& status) {
 
 class ProgressWindow {
  public:
-  ProgressWindow() = default;
-  ProgressWindow(const ProgressWindow&) = delete;
-  ProgressWindow& operator=(const ProgressWindow&) = delete;
-  ~ProgressWindow() { finish(); }
-
   void open(const runtime::Environment& environment) {
-    for (const char* name : {"NIGHTCAP_DISABLE_UPDATE_PROGRESS", "NIGHTCAP_DISABLE_FAILURE_DIALOG",
-                             "NIGHTCAP_ISOLATED_CANARY", "NIGHTCAP_HEADLESS"}) {
-      if (enabled(environment, name)) return;
-    }
-    if (!environment.HasNonEmpty("DISPLAY") && !environment.HasNonEmpty("WAYLAND_DISPLAY")) return;
-    const fs::path helper =
-        runtime::FindHelperProgram(environment, "NIGHTCAP_UPDATE_PROGRESS_HELPER", "nightcap_failure_dialog");
-    if (helper.empty()) return;
-    int ends[2] = {-1, -1};
-    if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends) != 0) return;
-    ScopedFileDescriptor ours(ends[0]);
-    ScopedFileDescriptor theirs(ends[1]);
-    if (ours.get() <= 2) {
-      ScopedFileDescriptor moved(::fcntl(ours.get(), F_DUPFD_CLOEXEC, 3));
-      if (moved.get() < 0) return;
-      ours = std::move(moved);
-    }
-    FileActions actions;
-    if (!actions.dup2(theirs.get(), 0)) return;
-    std::vector<char*> envp = runtime::BuildHelperEnvironment(environ);
-    std::string program = helper.string();
-    std::string flag = "--progress-monitor";
-    char* argv[] = {program.data(), flag.data(), nullptr};
-    pid_t pid = -1;
-    if (::posix_spawn(&pid, helper.c_str(), actions.get(), nullptr, argv, envp.data()) != 0) return;
-    channel_ = std::move(ours);
-    helper_ = pid;
+    if (enabled(environment, "NIGHTCAP_DISABLE_UPDATE_PROGRESS")) return;
+    const std::optional<desktop::DialogHelper> helper =
+        desktop::DialogHelper::Find(environment, "NIGHTCAP_UPDATE_PROGRESS_HELPER");
+    if (helper) monitor_ = helper->StartMonitor("--progress-monitor");
   }
 
-  int channel() const { return channel_.get(); }
+  int channel() const { return monitor_ ? monitor_->channel() : -1; }
 
-  void finish() {
-    if (channel_.get() >= 0) {
-      (void)::send(channel_.get(), "S", 1, MSG_NOSIGNAL);
-      (void)::shutdown(channel_.get(), SHUT_RDWR);
-      channel_ = ScopedFileDescriptor();
-    }
-    if (helper_ > 0) {
-      int status = 0;
-      (void)wait_status_of(helper_, status);
-      helper_ = -1;
-    }
-  }
+  void finish() { monitor_.reset(); }
 
  private:
-  ScopedFileDescriptor channel_;
-  pid_t helper_ = -1;
+  std::optional<desktop::DialogMonitor> monitor_;
 };
 
 Result<int> run_updater(const fs::path& updater, std::vector<std::string> environment, ProgressWindow& window) {

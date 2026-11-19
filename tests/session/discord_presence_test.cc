@@ -346,7 +346,9 @@ struct Frame {
 class FakeDiscord {
  public:
   FakeDiscord() {
-    std::string pattern = (std::filesystem::temp_directory_path() / "nightcap-discord-XXXXXX").string();
+    std::filesystem::path root = std::filesystem::temp_directory_path();
+    if (root.string().size() + 40 >= sizeof(sockaddr_un{}.sun_path)) root = "/tmp";
+    std::string pattern = (root / "nightcap-discord-XXXXXX").string();
     std::vector<char> buffer(pattern.begin(), pattern.end());
     buffer.push_back('\0');
     if (mkdtemp(buffer.data()) == nullptr) return;
@@ -385,9 +387,9 @@ class FakeDiscord {
     std::uint8_t header[8];
     if (!ReadExact(header, 8, timeout_ms)) return std::nullopt;
     Frame frame;
-    frame.op = header[0] | header[1] << 8 | header[2] << 16 | static_cast<std::uint32_t>(header[3]) << 24;
-    const std::uint32_t length =
-        header[4] | header[5] << 8 | header[6] << 16 | static_cast<std::uint32_t>(header[7]) << 24;
+    const auto byte = [&](int i) { return static_cast<std::uint32_t>(header[i]); };
+    frame.op = byte(0) | byte(1) << 8 | byte(2) << 16 | byte(3) << 24;
+    const std::uint32_t length = byte(4) | byte(5) << 8 | byte(6) << 16 | byte(7) << 24;
     frame.payload.resize(length);
     if (length != 0 && !ReadExact(reinterpret_cast<std::uint8_t*>(frame.payload.data()), length, timeout_ms)) {
       return std::nullopt;

@@ -14,7 +14,9 @@ What Nightcap stores and what it connects to.
   icons come from Roblox's public website. `integrations.discord_rpc.enabled:
   false` turns it off.
 - **Server location** in the overlay is off by default. When on, it looks up
-  the server's city with `ipinfo.io`.
+  the server's city with `ipinfo.io`, through your configured proxy. Results
+  are cached on disk by /24 network for 7 days, so a server seen recently is
+  not looked up again, and logs show addresses only to /24 (`203.0.113.x`).
 - **Camera** is off. The microphone is only used when a game asks for voice
   chat; `audio.input_device: disabled` blocks it.
 - **Crash reports** are saved to `~/.local/state/nightcap/support/` with your

@@ -13,6 +13,13 @@ target_link_libraries(nightcap_network
   PUBLIC Nightcap::RuntimeSupport
   PRIVATE OpenSSL::Crypto nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 
+find_package(CURL QUIET)
+if(TARGET CURL::libcurl)
+  target_sources(nightcap_network PRIVATE http_client.cc)
+  target_compile_definitions(nightcap_network PUBLIC NIGHTCAP_HAS_HTTP_CLIENT)
+  target_link_libraries(nightcap_network PRIVATE CURL::libcurl)
+endif()
+
 find_package(PkgConfig QUIET)
 if(PKG_CONFIG_FOUND)
   pkg_check_modules(NIGHTCAP_NETWORK_GIO QUIET IMPORTED_TARGET gio-2.0)

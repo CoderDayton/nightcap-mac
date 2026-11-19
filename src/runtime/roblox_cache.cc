@@ -1,9 +1,11 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "nightcap/runtime/roblox_cache.h"
 
 #include <array>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -12,119 +14,109 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr std::array<const char*, 4> kIndexFiles = {
-    "rbx-storage.db", "rbx-storage.db-wal", "rbx-storage.db-shm",
-    "rbx-storage.db-journal"};
+constexpr std::string_view kStorage = "rbx-storage";
+constexpr std::string_view kContentProviderPrefix = "ContentProvider_";
+constexpr std::array<std::string_view, 4> kIndexFiles = {"rbx-storage.db", "rbx-storage.db-wal",
+                                                         "rbx-storage.db-shm", "rbx-storage.db-journal"};
 
-fs::path Storage(const fs::path& root) { return root / "rbx-storage"; }
-fs::path Index(const fs::path& root, const char* name) {
-  return root / name;
+bool is_link(const fs::path& path) {
+  std::error_code error;
+  return fs::is_symlink(fs::symlink_status(path, error));
 }
 
-std::uintmax_t RegularFileBytes(const fs::path& path) {
+bool is_real_directory(const fs::path& path) {
   std::error_code error;
-  if (!fs::is_regular_file(fs::symlink_status(path, error))) return 0;
+  const fs::file_status status = fs::symlink_status(path, error);
+  return !error && fs::is_directory(status);
+}
+
+std::uintmax_t regular_file_bytes(const fs::path& path) {
+  std::error_code error;
+  const fs::file_status status = fs::symlink_status(path, error);
+  if (error || !fs::is_regular_file(status)) return 0;
   const std::uintmax_t size = fs::file_size(path, error);
   return error ? 0 : size;
 }
 
-std::uintmax_t FolderBytes(const fs::path& folder) {
-  std::uintmax_t bytes = 0;
+std::uintmax_t tree_bytes(const fs::path& directory) {
+  std::uintmax_t total = 0;
   std::error_code error;
-  if (!fs::is_directory(fs::symlink_status(folder, error))) return 0;
-  for (fs::recursive_directory_iterator
-           it(folder, fs::directory_options::skip_permission_denied, error),
-       end;
+  for (fs::directory_iterator it(directory, fs::directory_options::skip_permission_denied, error), end;
        !error && it != end; it.increment(error)) {
-    bytes += RegularFileBytes(it->path());
-  }
-  return bytes;
-}
-
-std::vector<fs::path> ContentProviderFolders(const fs::path& root) {
-  std::vector<fs::path> folders;
-  std::error_code error;
-  for (fs::directory_iterator it(root, error), end; !error && it != end;
-       it.increment(error)) {
-    std::error_code status_error;
-    if (it->path().filename().string().rfind("ContentProvider_", 0) == 0 &&
-        fs::is_directory(fs::symlink_status(it->path(), status_error))) {
-      folders.push_back(it->path());
+    const fs::path& entry = it->path();
+    if (is_real_directory(entry)) {
+      total += tree_bytes(entry);
+    } else {
+      total += regular_file_bytes(entry);
     }
   }
-  return folders;
+  return total;
 }
 
-}
-
-std::uintmax_t RobloxCacheBytes(const fs::path& data_root) {
-  std::uintmax_t bytes = FolderBytes(Storage(data_root));
-  for (const fs::path& folder : ContentProviderFolders(data_root)) {
-    bytes += FolderBytes(folder);
-  }
-  for (const char* name : kIndexFiles) {
-    bytes += RegularFileBytes(Index(data_root, name));
-  }
-  return bytes;
-}
-
-RobloxCacheClear ClearRobloxCache(const fs::path& data_root) {
-  RobloxCacheClear result;
+std::vector<fs::path> content_provider_dirs(const fs::path& root) {
+  std::vector<fs::path> found;
   std::error_code error;
-  const fs::path storage = Storage(data_root);
-  const fs::file_status status = fs::symlink_status(storage, error);
-  if (fs::is_symlink(status)) {
-    result.error = storage.string() + " is a link, so it was not cleared";
-    return result;
+  for (fs::directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
+    if (it->path().filename().string().starts_with(kContentProviderPrefix) && is_real_directory(it->path())) {
+      found.push_back(it->path());
+    }
   }
-  result.bytes = RobloxCacheBytes(data_root);
-  if (fs::is_directory(status)) {
+  return found;
+}
+
+Result<void> remove_entry(const fs::path& path) {
+  std::error_code error;
+  fs::remove_all(path, error);
+  if (error) return fail("cannot remove " + path.string() + ": " + error.message());
+  return {};
+}
+
+}
+
+fs::path RobloxDataRoot(const Paths& paths) { return paths.home() / "Library/Roblox"; }
+
+fs::path RobloxDataLockPath(const Paths& paths) { return paths.state_root() / "in-use.lock"; }
+
+Result<std::optional<RobloxDataLock>> AcquireRobloxDataLock(const fs::path& lock_file, std::chrono::milliseconds wait) {
+  std::error_code made;
+  if (lock_file.has_parent_path()) fs::create_directories(lock_file.parent_path(), made);
+  if (made) return fail(lock_file.parent_path().string() + ": " + made.message());
+  NIGHTCAP_TRY(lock, wait.count() > 0 ? instance::InstanceLock::acquire_within(lock_file, wait)
+                                      : instance::InstanceLock::acquire(lock_file));
+  if (!lock.owned()) return std::optional<RobloxDataLock>();
+  return std::optional<RobloxDataLock>(RobloxDataLock(std::move(lock)));
+}
+
+std::uintmax_t RobloxCacheBytes(const fs::path& root) {
+  std::uintmax_t total = 0;
+  const fs::path storage = root / kStorage;
+  if (is_real_directory(storage)) total += tree_bytes(storage);
+  for (const fs::path& provider : content_provider_dirs(root)) total += tree_bytes(provider);
+  for (const std::string_view index : kIndexFiles) total += regular_file_bytes(root / index);
+  return total;
+}
+
+Result<std::uintmax_t> ClearRobloxCache(const RobloxDataLock&, const fs::path& root) {
+  const fs::path storage = root / kStorage;
+  if (is_link(storage)) return fail(storage.string() + " is a link, so it was not cleared");
+  const std::uintmax_t bytes = RobloxCacheBytes(root);
+  if (is_real_directory(storage)) {
     std::vector<fs::path> entries;
-    for (fs::directory_iterator it(storage, error), end;
-         !error && it != end; it.increment(error)) {
+    std::error_code error;
+    for (fs::directory_iterator it(storage, error), end; !error && it != end; it.increment(error)) {
       entries.push_back(it->path());
     }
-    if (error) {
-      result.error = "cannot list " + storage.string() + ": " + error.message();
-      return result;
-    }
-    for (const fs::path& entry : entries) {
-      fs::remove_all(entry, error);
-      if (error) {
-        result.error = "cannot remove " + entry.string() + ": " + error.message();
-        return result;
-      }
-    }
+    if (error) return fail("cannot list " + storage.string() + ": " + error.message());
+    for (const fs::path& entry : entries) NIGHTCAP_TRY_VOID(remove_entry(entry));
   }
-  for (const fs::path& folder : ContentProviderFolders(data_root)) {
-    fs::remove_all(folder, error);
-    if (error) {
-      result.error = "cannot remove " + folder.string() + ": " + error.message();
-      return result;
-    }
+  for (const fs::path& provider : content_provider_dirs(root)) NIGHTCAP_TRY_VOID(remove_entry(provider));
+  for (const std::string_view index : kIndexFiles) {
+    const fs::path file = root / index;
+    std::error_code error;
+    const fs::file_status status = fs::symlink_status(file, error);
+    if (fs::is_regular_file(status) || fs::is_symlink(status)) NIGHTCAP_TRY_VOID(remove_entry(file));
   }
-  for (const char* name : kIndexFiles) {
-    const fs::path file = Index(data_root, name);
-    fs::remove(file, error);
-    if (error) {
-      result.error = "cannot remove " + file.string() + ": " + error.message();
-      return result;
-    }
-  }
-  return result;
-}
-
-Result<instance::InstanceLock> AcquireRobloxDataLock(const fs::path& lock,
-                                                     std::chrono::milliseconds wait) {
-  return instance::InstanceLock::acquire_within(lock, wait);
-}
-
-fs::path RobloxDataRoot(const Paths& paths) {
-  return paths.home() / "Library/Roblox";
-}
-
-fs::path RobloxDataLockPath(const Paths& paths) {
-  return paths.state_root() / "in-use.lock";
+  return bytes;
 }
 
 }

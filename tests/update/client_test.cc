@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "../instance/test_support.h"
+#include "support/map_environment.h"
 
 namespace nightcap::update {
 namespace {
@@ -247,18 +248,7 @@ TEST(ExitDetailsTest, FromRealChildren) {
             "the updater was killed by signal 15 (" + term_name + ") before it reported a reason");
 }
 
-class MapEnvironment final : public runtime::Environment {
- public:
-  explicit MapEnvironment(std::map<std::string, std::string, std::less<>> values = {}) : values_(std::move(values)) {}
-  std::optional<std::string> Get(std::string_view name) const override {
-    const auto found = values_.find(name);
-    if (found == values_.end()) return std::nullopt;
-    return found->second;
-  }
-
- private:
-  std::map<std::string, std::string, std::less<>> values_;
-};
+using nightcap::test_support::MapEnvironment;
 
 constexpr const char* kFakeUpdater =
     "#!/bin/sh\n"

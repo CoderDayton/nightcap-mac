@@ -15,6 +15,7 @@
 #include <string>
 
 #include "instance/test_support.h"
+#include "support/map_environment.h"
 
 namespace nightcap::webview {
 namespace {
@@ -28,18 +29,7 @@ using Clock = std::chrono::steady_clock;
 const std::filesystem::path kFake = NIGHTCAP_WEBVIEW_FAKE_HELPER;
 const Cookie kTheme{"RBXThemeOverride", "dark", ".roblox.com", "/", false, -1};
 
-class MapEnvironment final : public runtime::Environment {
- public:
-  explicit MapEnvironment(std::map<std::string, std::string> values) : values_(std::move(values)) {}
-  std::optional<std::string> Get(std::string_view name) const override {
-    const auto found = values_.find(std::string(name));
-    if (found == values_.end()) return std::nullopt;
-    return found->second;
-  }
-
- private:
-  std::map<std::string, std::string> values_;
-};
+using nightcap::test_support::MapEnvironment;
 
 class HostTest : public ::testing::Test {
  protected:

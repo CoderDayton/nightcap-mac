@@ -149,6 +149,101 @@ inline constexpr std::string_view kRetiredKeys[] = {
     "input.raw_mouse",                 "input.hardware_cursor",
 };
 
+struct KeyDoc {
+  std::string_view path;
+  std::string_view value;
+  bool commented;
+  std::string_view doc;
+};
+
+inline constexpr KeyDoc kKeyDocs[] = {
+    {"runtime.headless", "false", false, "Run without a window, for tests and servers (default: false)."},
+    {"auth.keyring", "true", false,
+     "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
+     "private file (default: true)."},
+    {"appearance.theme", "roblox", false,
+     "Theme of Nightcap's windows. roblox follows the theme saved on your account;\nsystem, light and dark "
+     "override it (default: roblox)."},
+    {"graphics.frame_rate_limit", "-1", true,
+     "Frame rate cap. -1 leaves it to the in-game menu; display matches the screen;\nunlimited removes the cap; "
+     "a positive number caps it there (default: -1)."},
+    {"graphics.vsync", "off", true, "Line frames up with the display to stop tearing, on or off (default: off)."},
+    {"graphics.present_mode", "auto", true,
+     "How frames reach the screen, auto, fifo, mailbox or immediate (default: auto)."},
+    {"assets.overlay", "true", false, "Use the asset folder for skies and fonts (default: true)."},
+    {"assets.texture_overrides", "true", false, "Use the texture override folder (default: true)."},
+    {"performance.memory_limit_mb", "0", false,
+     "Memory cap for the client in MiB; 0 means no cap. On an 8 GB machine,\n3072 is a cautious start "
+     "(default: 0)."},
+    {"performance.gamemode", "auto", false, "Ask Feral GameMode for more speed, auto or off (default: auto)."},
+    {"performance.mangohud", "false", false, "Show the MangoHud overlay (default: false)."},
+    {"audio.output_device", "default", false,
+     "Sound output, default, id:<n> from the Settings list, or a device name\n(default: default)."},
+    {"audio.input_device", "default", false,
+     "Microphone, default, id:<n>, a device name, or disabled (default: default)."},
+    {"input.system_cursor", "false", false,
+     "Use the desktop's own arrow and text cursors in place of Roblox's (default: false)."},
+    {"overlay.location", "false", false,
+     "After joining, show where the server is. This looks the server up on\nipinfo.io (default: false)."},
+    {"overlay.location_offset", "12", false, "Distance of that popup from the top, 0 to 200 pixels (default: 12)."},
+    {"overlay.fps", "false", false, "Show the frame rate (default: false)."},
+    {"overlay.ping", "false", false, "Show the ping (default: false)."},
+    {"overlay.position", "bottom_left", false,
+     "Corner for the frame rate and ping, top_center, top_right, bottom_left,\nbottom_center or bottom_right "
+     "(default: bottom_left)."},
+    {"window.width", "1280", false, "Window width in pixels (default: 1280)."},
+    {"window.height", "720", false, "Window height in pixels (default: 720)."},
+    {"window.title", "Roblox", false, "Window title (default: Roblox)."},
+    {"window.high_dpi", "false", false, "Render at the display's full pixel density (default: false)."},
+    {"network.use_system_proxy", "false", false,
+     "Use the desktop's proxy settings; leave false to set a proxy below\n(default: false)."},
+    {"network.proxy_host", "127.0.0.1", true, "A fixed proxy host and port, set together (default: none)."},
+    {"network.proxy_port", "8080", true, ""},
+    {"network.proxy_scheme", "http", true, "Proxy kind, http or socks5 (default: http)."},
+    {"network.proxy_username", "user", true, "Proxy sign-in, set together (default: none)."},
+    {"network.proxy_password", "password", true, ""},
+    {"network.ca_bundle", "/home/user/.config/nightcap/cacert.pem", true,
+     "Extra certificate authorities, as an absolute path to a PEM file (default: none)."},
+    {"integrations.fleasion.enabled", "false", false, "Route the client through Fleasion (default: false)."},
+    {"integrations.fleasion.proxy_mode", "env", false,
+     "How the client reaches Fleasion, env or hosts (default: env)."},
+    {"integrations.fleasion.proxy_port", "58443", false, "Fleasion's port in env mode (default: 58443)."},
+    {"integrations.fleasion.clear_cache_on_launch", "false", false,
+     "Clear the Roblox cache before each launch (default: false)."},
+    {"integrations.fleasion.ca_certificate", "/home/user/.config/Fleasion/proxy_ca/ca.crt", true,
+     "Fleasion's CA certificate as an absolute path. Never pick ca.key\n(default: $XDG_CONFIG_HOME/Fleasion/"
+     "proxy_ca/ca.crt)."},
+    {"integrations.discord_rpc.enabled", "true", false, "Show what you play on Discord (default: true)."},
+    {"integrations.discord_rpc.show_place_name", "true", false, "Name the experience (default: true)."},
+    {"integrations.discord_rpc.show_elapsed_time", "true", false, "Show the time played (default: true)."},
+    {"integrations.discord_rpc.application_id", "123456789012345678", true,
+     "Your own Discord application, by its ID (default: the one Nightcap ships)."},
+    {"integrations.discord_rpc.join.enabled", "true", false, "Offer a join button on Discord (default: true)."},
+    {"integrations.discord_rpc.join.public_servers_only", "true", false,
+     "Offer it only in public servers (default: true)."},
+    {"integrations.discord_rpc.join.button_label", "Join Server", true, "Button text (default: Join Server)."},
+    {"integrations.discord_rpc.text.browsing", "Browsing experiences", true,
+     "Status text. {place_name}, {place_icon} and {creator_name} are filled in;\na line that comes out empty is "
+     "left out."},
+    {"integrations.discord_rpc.text.joining", "Joining an experience", true, ""},
+    {"integrations.discord_rpc.text.playing", "Playing {place_name}", true, ""},
+    {"integrations.discord_rpc.text.unknown_place", "Unknown experience", true, ""},
+    {"integrations.discord_rpc.text.title", "Roblox", true, ""},
+    {"integrations.discord_rpc.text.state", "by {creator_name}", true, ""},
+    {"integrations.discord_rpc.images.large", "{place_icon}", true,
+     "Images, an https URL or an asset key of the application. The small image\nshows only beside a large one."},
+    {"integrations.discord_rpc.images.large_text", "{place_name}", true, ""},
+    {"integrations.discord_rpc.images.small", "roblox_small", true, ""},
+    {"integrations.discord_rpc.images.small_text", "Roblox", true, ""},
+};
+
+inline constexpr std::string_view kNoDefaultInSettings[] = {
+    "graphics.frame_rate_limit", "graphics.vsync",          "graphics.present_mode",
+    "network.proxy_host",        "network.proxy_port",      "network.proxy_username",
+    "network.proxy_password",    "network.ca_bundle",       "integrations.fleasion.ca_certificate",
+    "integrations.discord_rpc.application_id",
+};
+
 // Read by 0.x as a location overlay switch; off, notice or always.
 inline constexpr std::string_view kLegacyServerInfo = "overlay.server_info";
 

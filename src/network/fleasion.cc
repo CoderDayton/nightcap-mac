@@ -138,11 +138,10 @@ Result<void> install(const fs::path& bundle, const std::string& contents) {
   std::error_code error;
   if (bundle.has_parent_path()) fs::create_directories(bundle.parent_path(), error);
   if (error) return fail(failure);
-  std::string why;
-  const fs::path temporary = runtime::WritePrivateTemporary(bundle, contents, &why);
-  if (temporary.empty()) return fail(failure);
-  if (::rename(temporary.c_str(), bundle.c_str()) != 0) {
-    ::unlink(temporary.c_str());
+  const Result<fs::path> temporary = runtime::WritePrivateTemporary(bundle, contents);
+  if (!temporary) return fail(failure);
+  if (::rename(temporary->c_str(), bundle.c_str()) != 0) {
+    ::unlink(temporary->c_str());
     return fail(failure);
   }
   return {};

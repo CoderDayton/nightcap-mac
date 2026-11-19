@@ -7,6 +7,13 @@ add_library(Nightcap::Trace ALIAS nightcap_trace)
 target_include_directories(nightcap_trace PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_trace PUBLIC Threads::Threads PRIVATE Nightcap::CompileOptions)
 
+find_package(nlohmann_json REQUIRED)
+add_library(nightcap_custom_font STATIC custom_font.cc)
+add_library(Nightcap::CustomFont ALIAS nightcap_custom_font)
+target_include_directories(nightcap_custom_font PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(nightcap_custom_font
+  PRIVATE Nightcap::RuntimeSupport nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+
 find_package(PNG QUIET)
 if(TARGET PNG::PNG)
   add_library(nightcap_texture_override STATIC texture_override.cc)

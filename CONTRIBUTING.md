@@ -78,8 +78,9 @@ and the fix goes in the matching folder under `src/darwin`.
 
 - Log lines start with `[nightcap]` and go to stderr.
 - `NIGHTCAP_MEMORY_REPORT=<seconds>` logs `[memory]` lines.
-- A crash or a non-zero exit leaves a support bundle in
-  `~/.local/state/nightcap/support/`.
+- A crash anywhere in a session, or a non-zero exit, leaves a support bundle
+  in `~/.local/state/nightcap/support/`. With the session log off, no bundle
+  is written.
 - `NIGHTCAP_SDL_TEST=1 build/tests/darwin_test --gtest_filter='*Sdl*'` opens a
   real window. For GPU tests, set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`.
 

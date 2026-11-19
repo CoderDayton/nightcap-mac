@@ -15,7 +15,10 @@ Every `config.yaml` key, environment variable, command and flag of Nightcap 1.0,
 
 - `config.yaml` is created once, with mode 0600, on first start. Nightcap
   never replaces your edits. Settings (`nightcap --settings`) writes only
-  values the loader accepts.
+  values the loader accepts and changes only the keys you set, leaving
+  comments and layout alone. If the file changed on disk in the meantime,
+  Settings re-applies its change on top; it reports a conflict only when the
+  same key changed.
 - Each key has an environment variable (table below). **The variable wins over
   the file.** An empty variable counts as unset, except for the Discord text
   and image fields, where empty means "hide".
@@ -33,7 +36,7 @@ Every `config.yaml` key, environment variable, command and flag of Nightcap 1.0,
   `graphics.smooth_texture_loading`, `graphics.small_texture_upscale`,
   `performance.multithreaded_rendering`, `performance.physics_worker_mode`,
   `input.touch_enabled`, `input.raw_mouse`, `input.hardware_cursor`) are
-  listed as 0.x-only and skipped. Other unknown keys are listed as unknown. The
+  listed as 0.x-only and skipped; the next Settings save removes them. Other unknown keys are listed as unknown. The
   `updates` section belongs to the updater and is not reported.
 - A 0.x `overlay.server_info` of `notice` or `always` turns `overlay.location`
   on when `overlay.location` is not set.
@@ -42,7 +45,8 @@ Every `config.yaml` key, environment variable, command and flag of Nightcap 1.0,
 
 Each XDG root gets a `nightcap/` folder. `NIGHTCAP_CONFIG_ROOT`,
 `NIGHTCAP_DATA_ROOT`, `NIGHTCAP_STATE_ROOT` and `NIGHTCAP_CACHE_ROOT` replace
-the whole folder. An `XDG_*` variable counts only when it is an absolute path.
+the whole folder. These and the `XDG_*` variables count only when they are
+absolute paths; a relative one is ignored with a log line.
 
 | Path | Holds |
 |---|---|
@@ -50,15 +54,16 @@ the whole folder. An `XDG_*` variable counts only when it is an absolute path.
 | `~/.config/nightcap/fflags.json` | your FFlag overrides ([FFLAGS.md](FFLAGS.md)) |
 | `~/.config/nightcap/fflags-presets.json` | the FFlag editor's named presets |
 | `~/.config/nightcap/textures/` | texture overrides (`NIGHTCAP_TEXTURE_OVERRIDE_DIR`) |
-| `~/.config/mocktail/config.yaml` | Nightcap 0.x's config; copied once, never written |
+| `~/.config/mocktail/config.yaml` | Nightcap 0.x's config, never written. On first start it is checked and copied with its 0.x-only keys commented out; a symlink, unreadable, invalid or over-1 MiB file is skipped with a warning |
 | `~/.local/share/nightcap/payloads/`, `current.json`, `previous_good.json`, `approvals/`, `rejections/`, `quarantine/`, `update.json` | installed clients and updater state |
 | `~/.local/share/nightcap/asset_overlay/` | your cursors, fonts and sky (`NIGHTCAP_ASSET_OVERLAY_DIR`) |
+| `~/.local/share/nightcap/custom_font/`, `custom_font_overlay/` | the font picked in Settings, and the client fonts rebuilt to use it at each launch |
 | `~/.local/share/nightcap/auth/`, `keychain`, `webview/` | sign-in cookies, keychain items, the web view's storage |
-| `~/.local/state/nightcap/logs/latest.log`, `logs/sessions/` | session logs |
+| `~/.local/state/nightcap/logs/latest.log`, `logs/sessions/` | session logs; the newest 20 are kept, each capped at 64 MiB |
 | `~/.local/state/nightcap/logs/update-canary/` | logs of the last 10 test launches |
 | `~/.local/state/nightcap/support/` | support bundles (newest 5) |
 | `~/.local/state/nightcap/window-state.json`, `ClientAppSettings.json` | saved window geometry; the merged FFlags handed to the client |
-| `~/.cache/nightcap/` | update downloads, `fleasion/cacert.pem`, `cursors/` |
+| `~/.cache/nightcap/` | update downloads, `fleasion/cacert.pem`, `cursors/`, `geo.json` (server locations) |
 | `~/Library/Roblox`, `~/Library/Logs/Roblox` | the client's own data and logs, under your real `$HOME` |
 
 ## config.yaml
@@ -82,7 +87,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `audio.output_device` | `default` | `NIGHTCAP_AUDIO_OUTPUT_DEVICE` | an exact SDL device name printed at startup |
 | `audio.input_device` | `default` | `NIGHTCAP_AUDIO_INPUT_DEVICE` | a device name, `id:<number>` (may change between boots), or `disabled` to leave no microphone |
 | `input.system_cursor` | `false` | `NIGHTCAP_SYSTEM_CURSOR` | desktop arrow and text cursors in place of Roblox's |
-| `overlay.location` | `false` | `NIGHTCAP_OVERLAY_LOCATION` | popup with the server's location after each join; queries `ipinfo.io` |
+| `overlay.location` | `false` | `NIGHTCAP_OVERLAY_LOCATION` | popup with the server's location after each join; queries `ipinfo.io` through the configured proxy. Places are cut to 48 characters and cached by /24 network (/48 for IPv6) for 7 days in `geo.json` |
 | `overlay.location_offset` | `12` | `NIGHTCAP_OVERLAY_LOCATION_OFFSET` | 0 to 200 pixels from the top |
 | `overlay.fps`, `overlay.ping` | `false` | `NIGHTCAP_OVERLAY_FPS`, `NIGHTCAP_OVERLAY_PING` | on-screen readouts; Metal path only |
 | `overlay.position` | `bottom_left` | `NIGHTCAP_OVERLAY_POSITION` | `top_center`, `top_right`, `bottom_left`, `bottom_center`, `bottom_right` |
@@ -129,7 +134,7 @@ Beyond the config variables above.
 | `NIGHTCAP_DISABLE_SESSION_LOG=1` | write no session log |
 | `NIGHTCAP_DISABLE_SUPPORT_BUNDLE=1` | write no support bundle |
 | `NIGHTCAP_SUPPORT_MAX_LOG_BYTES` | log tail kept in a bundle, 1000 to 1048576 (default 262144) |
-| `NIGHTCAP_SUPPORT_OUTPUT_ROOT` | absolute folder for bundles; not the state, data or cache root |
+| `NIGHTCAP_SUPPORT_OUTPUT_ROOT` | absolute folder for bundles; not the state, data or cache root. Nightcap never changes its permissions |
 | `NIGHTCAP_DISABLE_FAILURE_DIALOG=1`, `NIGHTCAP_DISABLE_UPDATE_PROGRESS=1` | no GTK failure dialog or update progress window |
 | `NIGHTCAP_INSTANCE_DIR` | absolute folder for the instance lock and the link socket; default `$XDG_RUNTIME_DIR/nightcap/<install>/`, or `<state>/instance` when that cannot be used |
 | `NIGHTCAP_SYSTEM_ROOT` | folder holding `usr/lib/libc++.1.dylib` (also `--system-root`) |

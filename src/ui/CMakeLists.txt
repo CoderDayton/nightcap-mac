@@ -58,6 +58,7 @@ if(TARGET Nightcap::SettingsModel AND TARGET Nightcap::SkyPack AND TARGET Nightc
     Nightcap::SettingsModel
     Nightcap::SkyPack
     Nightcap::CustomFont
+    Nightcap::Diagnostics
     Nightcap::RuntimeSupport
     PkgConfig::LIBADWAITA
     PkgConfig::FONTCONFIG

@@ -20,6 +20,7 @@ struct IgnoredKey {
   // The key itself is unknown, rather than its value.
   bool unknown_key = false;
   std::string value;
+  bool retired = false;
 };
 
 struct LoadResult {

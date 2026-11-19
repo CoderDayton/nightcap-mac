@@ -1,57 +1,64 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "nightcap/runtime/paths.h"
 
+#include <optional>
 #include <string_view>
+#include <system_error>
 
 namespace nightcap::runtime {
 namespace {
 
-// An XDG variable counts only when absolute, as the XDG spec says.
-std::filesystem::path XdgHome(const Environment& environment, std::string_view variable,
-                              const std::filesystem::path& fallback) {
-  const std::filesystem::path configured = environment.GetOr(variable, "");
-  return configured.is_absolute() ? configured : fallback;
+namespace fs = std::filesystem;
+
+std::optional<fs::path> absolute_value(const Environment& environment, std::string_view name) {
+  const std::optional<std::string> value = environment.Get(name);
+  if (!value || value->empty()) return std::nullopt;
+  fs::path path(*value);
+  if (!path.is_absolute()) return std::nullopt;
+  return path;
 }
 
-std::filesystem::path Override(const Environment& environment, std::string_view variable,
-                               const std::filesystem::path& fallback) {
-  return environment.HasNonEmpty(variable) ? std::filesystem::path(environment.GetOr(variable, "")) : fallback;
+fs::path xdg_root(const Environment& environment, std::string_view name, const fs::path& fallback) {
+  return absolute_value(environment, name).value_or(fallback);
 }
 
-}  // namespace
+fs::path nightcap_root(const Environment& environment, std::string_view name, const fs::path& xdg,
+                       std::vector<std::string>& ignored) {
+  if (const std::optional<fs::path> root = absolute_value(environment, name)) return *root;
+  if (environment.HasNonEmpty(name)) ignored.emplace_back(name);
+  return xdg / "nightcap";
+}
+
+}
 
 Paths Paths::FromEnvironment(const Environment& environment) {
   Paths paths;
   paths.home_ = environment.GetOr("HOME", "/root");
-  const std::filesystem::path& home = paths.home_;
-  const std::filesystem::path config_home = XdgHome(environment, "XDG_CONFIG_HOME", home / ".config");
-  paths.config_root_ = Override(environment, "NIGHTCAP_CONFIG_ROOT", config_home / "nightcap");
+  const fs::path config_home = xdg_root(environment, "XDG_CONFIG_HOME", paths.home_ / ".config");
+  const fs::path data_home = xdg_root(environment, "XDG_DATA_HOME", paths.home_ / ".local/share");
+  const fs::path cache_home = xdg_root(environment, "XDG_CACHE_HOME", paths.home_ / ".cache");
+  const fs::path state_home = xdg_root(environment, "XDG_STATE_HOME", paths.home_ / ".local/state");
+  paths.config_root_ = nightcap_root(environment, "NIGHTCAP_CONFIG_ROOT", config_home, paths.ignored_overrides_);
+  paths.data_root_ = nightcap_root(environment, "NIGHTCAP_DATA_ROOT", data_home, paths.ignored_overrides_);
+  paths.cache_root_ = nightcap_root(environment, "NIGHTCAP_CACHE_ROOT", cache_home, paths.ignored_overrides_);
+  paths.state_root_ = nightcap_root(environment, "NIGHTCAP_STATE_ROOT", state_home, paths.ignored_overrides_);
   paths.config_file_0x_ = config_home / "mocktail/config.yaml";
-  paths.data_root_ = Override(environment, "NIGHTCAP_DATA_ROOT",
-                              XdgHome(environment, "XDG_DATA_HOME", home / ".local/share") / "nightcap");
-  paths.cache_root_ =
-      Override(environment, "NIGHTCAP_CACHE_ROOT", XdgHome(environment, "XDG_CACHE_HOME", home / ".cache") / "nightcap");
-  paths.state_root_ = Override(environment, "NIGHTCAP_STATE_ROOT",
-                               XdgHome(environment, "XDG_STATE_HOME", home / ".local/state") / "nightcap");
-  paths.asset_overlay_dir_ = Override(environment, "NIGHTCAP_ASSET_OVERLAY_DIR", paths.data_root_ / "asset_overlay");
+  paths.asset_overlay_dir_ =
+      environment.GetOr("NIGHTCAP_ASSET_OVERLAY_DIR", (paths.data_root_ / "asset_overlay").string());
   paths.texture_override_dir_ =
-      Override(environment, "NIGHTCAP_TEXTURE_OVERRIDE_DIR", paths.config_root_ / "textures");
+      environment.GetOr("NIGHTCAP_TEXTURE_OVERRIDE_DIR", (paths.config_root_ / "textures").string());
   return paths;
 }
 
-bool Paths::EnsureDirectory(const std::filesystem::path& path, std::error_code* error) {
-  std::error_code local_error;
-  if (path.empty()) {
-    local_error = std::make_error_code(std::errc::invalid_argument);
-  } else if (!std::filesystem::create_directories(path, local_error) && !local_error) {
-    if (!std::filesystem::is_directory(path, local_error) && !local_error) {
-      local_error = std::make_error_code(std::errc::not_a_directory);
-    }
-  }
-  if (error != nullptr) *error = local_error;
-  return !local_error;
+Result<void> Paths::EnsureDirectory(const fs::path& path) {
+  if (path.empty()) return fail("cannot create a directory with no name");
+  std::error_code error;
+  fs::create_directories(path, error);
+  if (error) return fail(path.string() + ": " + error.message());
+  if (!fs::is_directory(path, error)) return fail(path.string() + ": not a directory");
+  return {};
 }
 
-}  // namespace nightcap::runtime
+}

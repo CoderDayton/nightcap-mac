@@ -254,14 +254,15 @@ Result<void> Layer::Present(const Drawable& drawable) {
   const std::lock_guard queue(device_->queue_lock());
   graphics::VulkanSwapchain::Frame frame = drawable.frame;
   if (!overlay_failed_) {
-    if (const std::shared_ptr<graphics::OverlaySource> shown = graphics::OverlayCompositor::Showing(window_, frame.extent)) {
+    if (const std::shared_ptr<const graphics::OverlayFrame> shown =
+            graphics::OverlayCompositor::Showing(window_, frame.extent)) {
       DrawOverlay(frame, *shown);
     }
   }
   return swapchain_->Present(frame);
 }
 
-void Layer::DrawOverlay(graphics::VulkanSwapchain::Frame& frame, graphics::OverlaySource& source) {
+void Layer::DrawOverlay(graphics::VulkanSwapchain::Frame& frame, const graphics::OverlayFrame& overlay) {
   if (overlay_ == nullptr) {
     Result<std::unique_ptr<graphics::OverlayCompositor>> made = graphics::OverlayCompositor::Create(device_->vulkan());
     if (!made) {
@@ -271,7 +272,7 @@ void Layer::DrawOverlay(graphics::VulkanSwapchain::Frame& frame, graphics::Overl
     }
     overlay_ = std::move(*made);
   }
-  if (Result<VkSemaphore> drawn = overlay_->Draw(frame, source)) {
+  if (Result<VkSemaphore> drawn = overlay_->Draw(frame, overlay)) {
     frame.rendered = *drawn;
   } else {
     std::fprintf(stderr, "[nightcap] overlay off: %s\n", drawn.error().message.c_str());

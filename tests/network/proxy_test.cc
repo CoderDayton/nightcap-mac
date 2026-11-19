@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "nightcap/network/proxy.h"
+#include "support/map_environment.h"
 
 #include <gtest/gtest.h>
 
@@ -16,18 +17,7 @@
 namespace nightcap::network {
 namespace {
 
-class MapEnvironment final : public runtime::Environment {
- public:
-  explicit MapEnvironment(std::map<std::string, std::string, std::less<>> values = {}) : values_(std::move(values)) {}
-  std::optional<std::string> Get(std::string_view name) const override {
-    const auto found = values_.find(name);
-    if (found == values_.end()) return std::nullopt;
-    return found->second;
-  }
-
- private:
-  std::map<std::string, std::string, std::less<>> values_;
-};
+using nightcap::test_support::MapEnvironment;
 
 ProxyFields fields(std::string_view scheme, std::string_view host, std::string_view port,
                    std::string_view username = {}, std::string_view password = {}) {

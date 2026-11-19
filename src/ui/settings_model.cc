@@ -12,10 +12,10 @@
 #include <system_error>
 
 #include "nightcap/config/bootstrap.h"
-#include "nightcap/config/editor.h"
-#include "nightcap/config/fflags_file.h"
+#include "nightcap/config/config_file.h"
+#include "nightcap/config/fflags.h"
 #include "nightcap/config/settings.h"
-#include "nightcap/config/store.h"
+#include "nightcap/config/yaml_document.h"
 
 namespace nightcap {
 namespace ui {
@@ -32,10 +32,6 @@ constexpr std::string_view kProxyPortKey = "network.proxy_port";
 constexpr std::string_view kProxySchemeKey = "network.proxy_scheme";
 constexpr std::string_view kProxyUsernameKey = "network.proxy_username";
 constexpr std::string_view kProxyPasswordKey = "network.proxy_password";
-
-config::KeyValue Get(std::string_view text, std::string_view key) {
-  return config::GetConfigValue(text, key);
-}
 
 using ValueCache =
     std::map<std::string, config::KeyValue, std::less<>>;
@@ -64,56 +60,7 @@ class Reader {
   ValueCache* cache_;
 };
 
-bool HasYamlContent(std::string_view text) {
-  std::size_t start = 0;
-  while (start < text.size()) {
-    const std::size_t end = std::min(text.find('\n', start), text.size());
-    const std::size_t first = text.find_first_not_of(" \t\r", start);
-    if (first < end && text[first] != '#') {
-      return true;
-    }
-    start = end + 1;
-  }
-  return false;
-}
-
-// Keys cannot be added next to the `{}` that Save writes into an empty file.
-std::string WithoutEmptyMapping(std::string_view text) {
-  std::string kept;
-  bool dropped = false;
-  std::size_t start = 0;
-  while (start < text.size()) {
-    const std::size_t end = std::min(text.find('\n', start), text.size());
-    std::string_view line = text.substr(start, end - start);
-    const std::size_t first = line.find_first_not_of(" \t\r");
-    const std::size_t last = line.find_last_not_of(" \t\r");
-    if (first == std::string_view::npos || line[first] == '#') {
-      kept.append(text.substr(start, std::min(end + 1, text.size()) - start));
-    } else if (!dropped && line.substr(first, last - first + 1) == "{}") {
-      dropped = true;
-    } else {
-      return std::string(text);
-    }
-    start = end + 1;
-  }
-  return kept;
-}
-
-// Runs `step` on the text of `edit`, unless `edit` already failed.
-template <typename Step>
-config::TextEdit Then(config::TextEdit edit, Step step) {
-  return edit ? step(edit.text) : edit;
-}
-
-config::TextEdit Unchanged(std::string_view text) {
-  return {std::string(text), {}};
-}
-
-config::TextEdit UnsetIfSet(std::string_view text,
-                                      std::string_view key) {
-  return Get(text, key).found ? config::UnsetConfigValue(text, key)
-                              : Unchanged(text);
-}
+using Edits = std::vector<config::Edit>;
 
 std::string ProxyValue(const Reader& file) {
   const config::KeyValue& host = file.Get(kProxyHostKey);
@@ -122,51 +69,36 @@ std::string ProxyValue(const Reader& file) {
                                   : std::string();
 }
 
-// `text` with the fixed proxy set from "host:port", or unset when empty.
-config::TextEdit SetProxy(std::string_view text,
-                                    std::string_view value) {
+Result<Edits> ProxyEdits(std::string_view value) {
   if (value.empty()) {
-    config::TextEdit edit = Unchanged(text);
+    Edits edits;
     for (const std::string_view dropped :
          {kProxyHostKey, kProxyPortKey, kProxySchemeKey, kProxyUsernameKey,
           kProxyPasswordKey}) {
-      edit = Then(std::move(edit), [dropped](std::string_view current) {
-        return UnsetIfSet(current, dropped);
-      });
+      edits.push_back({std::string(dropped), std::nullopt});
     }
-    return edit;
+    return edits;
   }
   const std::size_t colon = value.rfind(':');
   if (colon == std::string_view::npos || colon == 0 ||
       colon + 1 == value.size()) {
-    return {{}, "Write the proxy as host:port, like 127.0.0.1:8080"};
+    return fail("Write the proxy as host:port, like 127.0.0.1:8080");
   }
-  return Then(config::SetConfigString(text, kProxyHostKey,
-                                              value.substr(0, colon)),
-              [value, colon](std::string_view current) {
-                return config::SetConfigString(
-                    current, kProxyPortKey, value.substr(colon + 1));
-              });
+  return Edits{{std::string(kProxyHostKey), std::string(value.substr(0, colon))},
+               {std::string(kProxyPortKey), std::string(value.substr(colon + 1))}};
 }
 
-config::TextEdit SetProxyLogin(std::string_view text,
-                                         std::string_view username) {
+Edits ProxyLoginEdits(const Reader& file, std::string_view username) {
   if (username.empty()) {
-    return Then(UnsetIfSet(text, kProxyUsernameKey),
-                [](std::string_view current) {
-                  return UnsetIfSet(current, kProxyPasswordKey);
-                });
+    return {{std::string(kProxyUsernameKey), std::nullopt},
+            {std::string(kProxyPasswordKey), std::nullopt}};
   }
-  return Then(config::SetConfigString(text, kProxyUsernameKey,
-                                              username),
-              [](std::string_view current) {
-                return Get(current, kProxyPasswordKey).found
-                           ? Unchanged(current)
-                           : config::SetConfigString(
-                                 current, kProxyPasswordKey, "");
-              });
+  Edits edits = {{std::string(kProxyUsernameKey), std::string(username)}};
+  if (!file.Get(kProxyPasswordKey).found) {
+    edits.push_back({std::string(kProxyPasswordKey), std::string()});
+  }
+  return edits;
 }
-
 // Accepts every value, and records where the parser gave up and the first
 // name the outermost object lists twice.
 class JsonSyntaxProbe final : public nlohmann::json_sax<nlohmann::json> {
@@ -251,37 +183,11 @@ std::string FaultMessage(const TextPosition& position) {
          ", column " + std::to_string(position.column);
 }
 
-std::string Quoted(std::string_view name) {
-  return "\"" + std::string(name) + "\"";
-}
-
 }  // namespace
 
 std::string FFlagsContentError(std::string_view text) {
-  const JsonSyntaxProbe probe = ProbeJson(text);
-  if (probe.failed) {
-    return FaultMessage(FaultPosition(probe, text));
-  }
-  const nlohmann::json values =
-      nlohmann::json::parse(text, nullptr, false, true);
-  if (!values.is_object()) {
-    return "fflags.json must be one JSON object, like "
-           "{ \"FFlagName\": \"True\" }";
-  }
-  if (probe.repeated.has_value()) {
-    return Quoted(*probe.repeated) + " is listed twice";
-  }
-  for (const auto& [name, value] : values.items()) {
-    if (name.empty()) {
-      return "A flag has an empty name";
-    }
-    if (!value.is_string() && !value.is_boolean() &&
-        !value.is_number_integer()) {
-      return Quoted(name) +
-             ": the value must be text, true or false, or a whole number";
-    }
-  }
-  return {};
+  const auto checked = config::ValidateFflags(text);
+  return checked ? std::string() : checked.error().message();
 }
 
 namespace {
@@ -340,7 +246,8 @@ bool IsUtf8Text(std::string_view text) {
 }  // namespace
 
 const std::vector<SettingsPage>& SettingsPages() {
-  static const std::vector<SettingsPage> pages = {
+  static const std::vector<SettingsPage> pages = [] {
+  std::vector<SettingsPage> table = {
       {"graphics",
        "Graphics",
        "video-display-symbolic",
@@ -856,6 +763,17 @@ const std::vector<SettingsPage>& SettingsPages() {
             }},
        }},
   };
+  for (SettingsPage& page : table) {
+    for (SettingsGroup& group : page.groups) {
+      for (Setting& setting : group.settings) {
+        if (const auto text = config::DefaultSettingText(setting.key)) {
+          setting.default_value = *text;
+        }
+      }
+    }
+  }
+  return table;
+}();
   return pages;
 }
 
@@ -1029,10 +947,8 @@ bool SettingsDocument::Load(std::string* error) {
     return false;
   }
   // A file the editor cannot read is reported now, not on the first change.
-  const config::KeyValue probe =
-      config::GetConfigValue(read.text, "graphics.vsync");
-  if (!probe) {
-    *error = probe.error;
+  if (const auto parsed = config::YamlDocument::Parse(read.text); !parsed) {
+    *error = config_file_.string() + ": " + parsed.error().message;
     return false;
   }
   Replace(std::move(read.text));
@@ -1172,68 +1088,67 @@ bool SettingsDocument::Reset(const Setting& setting, std::string* error) {
   return Set(setting.key, "", error);
 }
 
-config::TextEdit SettingsDocument::Edit(std::string_view key,
-                                                  std::string_view value,
-                                                  bool empty_unsets) const {
-  const std::string text = WithoutEmptyMapping(text_);
+Result<std::vector<config::Edit>> SettingsDocument::Edit(
+    std::string_view key, std::string_view value, bool empty_unsets) const {
   if (key == kProxyKey) {
-    return SetProxy(text, value);
+    return ProxyEdits(value);
   }
   if (key == kProxyUsernameKey) {
-    return SetProxyLogin(text, value);
+    return ProxyLoginEdits(Reader(text_, &values_), value);
   }
-  if (key == kProxyPasswordKey) {
-    return config::SetConfigString(text, key, value);
+  if (value.empty() && empty_unsets && key != kProxyPasswordKey) {
+    return Edits{{std::string(key), std::nullopt}};
   }
-  if (value.empty() && empty_unsets) {
-    return config::UnsetConfigValue(text, key);
-  }
-  return config::SetConfigString(text, key, value);
+  return Edits{{std::string(key), std::string(value)}};
 }
 
 bool SettingsDocument::Undo(std::string* error) {
   if (!undo_.has_value()) {
     return true;
   }
-  const bool saved = Save({std::move(*undo_), {}}, error);
+  std::string undone = std::move(*undo_);
   // An undo is not itself a change to take back.
   undo_.reset();
-  return saved;
-}
-
-bool SettingsDocument::Save(config::TextEdit edit,
-                            std::string* error) {
-  if (!edit) {
-    *error = std::move(edit.error);
-    return false;
-  }
-  std::string edited = std::move(edit.text);
-  // Nightcap refuses a file without keys, which taking out the last one
-  // leaves. An empty mapping stands for every default.
-  if (!HasYamlContent(edited)) {
-    if (!edited.empty() && edited.back() != '\n') {
-      edited += '\n';
-    }
-    edited += "{}\n";
-  }
-  if (edited == text_) {
+  if (undone == text_) {
     return true;
   }
   const config::SaveResult saved =
-      config::SaveConfigText(config_file_, text_, edited);
+      config::SaveConfigText(config_file_, text_, undone);
   if (!saved) {
     *error = saved.error;
-    // The file may have changed under the window. Show what it holds now.
-    config::ConfigText read =
-        config::ReadConfigText(config_file_);
+    config::ConfigText read = config::ReadConfigText(config_file_);
+    if (read && read.text != text_) {
+      Replace(std::move(read.text));
+    }
+    return false;
+  }
+  Replace(std::move(undone));
+  ++saved_changes_;
+  return true;
+}
+
+bool SettingsDocument::Save(Result<std::vector<config::Edit>> edits,
+                            std::string* error) {
+  if (!edits) {
+    *error = edits.error().message;
+    return false;
+  }
+  config::TextEdit saved =
+      config::SaveConfigEdits(config_file_, text_, *edits);
+  if (!saved) {
+    *error = saved.error;
+    config::ConfigText read = config::ReadConfigText(config_file_);
     if (read && read.text != text_) {
       Replace(std::move(read.text));
       undo_.reset();
     }
     return false;
   }
+  if (saved.text == text_) {
+    return true;
+  }
   undo_ = std::move(text_);
-  Replace(std::move(edited));
+  Replace(std::move(saved.text));
   ++saved_changes_;
   return true;
 }
@@ -1255,7 +1170,7 @@ FFlagsDocument::FFlagsDocument(std::filesystem::path file)
     : file_(std::move(file)) {}
 
 config::ConfigText FFlagsDocument::Read() const {
-  return config::ReadOptionalTextFile(file_);
+  return config::ReadOptionalTextFile(file_, config::kMaximumFflagsBytes);
 }
 
 bool FFlagsDocument::Load(std::string* error) {
@@ -1285,12 +1200,8 @@ bool FFlagsDocument::Save(std::string_view text, std::string* error) {
     *error = std::move(content_error);
     return false;
   }
-  // Nightcap refuses to start on a file its loader rejects, so the loader
-  // itself checks the text.
   const config::SaveResult saved = config::SaveCheckedTextFile(
-      file_, disk_, text, [](const std::filesystem::path& candidate) {
-        return config::LoadAndMergeFflagsFile(candidate, "{}").error;
-      });
+      file_, disk_, text, &FFlagsContentError, config::kMaximumFflagsBytes);
   if (!saved) {
     *error = saved.error;
     config::ConfigText read = Read();

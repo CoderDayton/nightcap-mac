@@ -23,6 +23,7 @@
 #include "nightcap/platform/application.h"
 #include "nightcap/platform/display_refresh.h"
 #include "nightcap/perf/memory_watch.h"
+#include "nightcap/runtime/environment.h"
 #include "window/creation_policy.h"
 #include "window/host_surface_commit_gate.h"
 #include "window/present_gate.h"
@@ -39,10 +40,7 @@ constexpr std::uint64_t kUnthrottledPumpNs = 4'000'000;
 constexpr std::uint64_t kPerfIntervalNs = 60'000'000'000;
 constexpr int kMinOverlapPx = 64;
 
-bool Enabled(const char* name) {
-  const char* value = std::getenv(name);
-  return value != nullptr && value[0] != '\0' && std::string_view(value) != "0";
-}
+bool Enabled(const char* name) { return runtime::enabled(runtime::ProcessEnvironment(), name); }
 
 long ParsePositive(const char* name) {
   const char* value = std::getenv(name);

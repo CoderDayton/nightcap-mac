@@ -54,7 +54,7 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
 
  private:
   Layer() = default;
-  void DrawOverlay(graphics::VulkanSwapchain::Frame& frame, graphics::OverlaySource& source);
+  void DrawOverlay(graphics::VulkanSwapchain::Frame& frame, const graphics::OverlayFrame& overlay);
 
   std::shared_ptr<Device> device_;
   std::recursive_mutex lock_;

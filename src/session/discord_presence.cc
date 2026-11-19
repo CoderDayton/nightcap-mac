@@ -29,7 +29,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "nightcap/session/https_json.h"
+#include "nightcap/network/http_client.h"
 
 namespace nightcap::session::discord {
 namespace {
@@ -178,18 +178,26 @@ std::optional<std::int64_t> positive_int64(const Json* json) {
   return value;
 }
 
-Place default_lookup(std::int64_t place_id, const std::atomic<bool>& cancel) {
+std::optional<Json> get_json(network::HttpClient& http, const std::string& url, const std::atomic<bool>& cancel) {
+  const network::HttpResult got = http.Get(url, &cancel);
+  if (!got) return std::nullopt;
+  Json json = Json::parse(got->body, nullptr, false);
+  if (json.is_discarded()) return std::nullopt;
+  return json;
+}
+
+Place default_lookup(network::HttpClient& http, std::int64_t place_id, const std::atomic<bool>& cancel) {
   Place place;
   try {
-    const std::optional<Json> universe_json = GetHttpsJson(
-        "https://apis.roblox.com/universes/v1/places/" + std::to_string(place_id) + "/universe", &cancel);
+    const std::optional<Json> universe_json = get_json(
+        http, "https://apis.roblox.com/universes/v1/places/" + std::to_string(place_id) + "/universe", cancel);
     if (!universe_json) return place;
     const std::optional<std::int64_t> universe = positive_int64(field(*universe_json, "universeId"));
     if (!universe || cancel.load()) return place;
     const std::string id = std::to_string(*universe);
 
     if (const std::optional<Json> games =
-            GetHttpsJson("https://games.roblox.com/v1/games?universeIds=" + id, &cancel)) {
+            get_json(http, "https://games.roblox.com/v1/games?universeIds=" + id, cancel)) {
       if (const Json* entry = first_datum(*games)) {
         place.name = cut_utf8(string_value(field(*entry, "name")), kTextMax);
         const Json* creator = field(*entry, "creator");
@@ -198,10 +206,11 @@ Place default_lookup(std::int64_t place_id, const std::atomic<bool>& cancel) {
     }
     if (cancel.load()) return place;
 
-    if (const std::optional<Json> icons = GetHttpsJson(
+    if (const std::optional<Json> icons = get_json(
+            http,
             "https://thumbnails.roblox.com/v1/games/icons?universeIds=" + id +
                 "&returnPolicy=PlaceHolder&size=512x512&format=Png&isCircular=false",
-            &cancel)) {
+            cancel)) {
       if (const Json* entry = first_datum(*icons)) {
         std::string url = string_value(field(*entry, "imageUrl"));
         if (safe_image_url(url)) place.icon_url = std::move(url);
@@ -210,6 +219,13 @@ Place default_lookup(std::int64_t place_id, const std::atomic<bool>& cancel) {
   } catch (...) {
   }
   return place;
+}
+
+PlaceLookup http_lookup(const network::HttpOptions& options) {
+  auto http = std::make_shared<network::HttpClient>(options);
+  return [http](std::int64_t place_id, const std::atomic<bool>& cancel) {
+    return default_lookup(*http, place_id, cancel);
+  };
 }
 
 std::vector<std::string> default_socket_dirs() {
@@ -359,7 +375,7 @@ struct Presence::Impl {
   explicit Impl(PresenceOptions opts)
       : options(std::move(opts)),
         dirs(options.socket_dirs.empty() ? default_socket_dirs() : options.socket_dirs),
-        lookup(options.lookup ? options.lookup : PlaceLookup(&default_lookup)),
+        lookup(options.lookup ? options.lookup : http_lookup(options.http)),
         wake_fd(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) {}
 
   ~Impl() {
@@ -715,7 +731,6 @@ Presence::~Presence() {
 Result<std::unique_ptr<Presence>> Presence::start(PresenceOptions options) {
   if (options.settings.application_id.empty()) return fail("no Discord application ID is bundled");
   if (!options.settings.enabled) return fail("Discord presence is disabled");
-  EnsureCurlInitialized();
   auto impl = std::make_unique<Impl>(std::move(options));
   if (impl->wake_fd < 0) return fail(std::string("cannot create wake descriptor: ") + std::strerror(errno));
   try {

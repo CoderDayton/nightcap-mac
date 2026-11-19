@@ -1,0 +1,218 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "nightcap/desktop/dialog.h"
+
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <condition_variable>
+#include <mutex>
+#include <set>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/runtime/helper_environment.h"
+#include "nightcap/runtime/helper_program.h"
+
+extern char** environ;
+
+namespace nightcap::desktop {
+namespace {
+
+constexpr auto kReapPoll = std::chrono::milliseconds(100);
+
+class FileActions {
+ public:
+  FileActions() : ready_(::posix_spawn_file_actions_init(&actions_) == 0) {}
+  FileActions(const FileActions&) = delete;
+  FileActions& operator=(const FileActions&) = delete;
+  ~FileActions() {
+    if (ready_) ::posix_spawn_file_actions_destroy(&actions_);
+  }
+  bool dup2(int from, int to) { return ready_ && ::posix_spawn_file_actions_adddup2(&actions_, from, to) == 0; }
+  const posix_spawn_file_actions_t* get() const { return ready_ ? &actions_ : nullptr; }
+
+ private:
+  posix_spawn_file_actions_t actions_{};
+  bool ready_ = false;
+};
+
+const char* flag_for(DialogKind kind) { return kind == DialogKind::kWarning ? "--warning" : "--message"; }
+
+std::optional<pid_t> spawn(const std::filesystem::path& program, std::vector<std::string> arguments,
+                           const posix_spawn_file_actions_t* actions) {
+  arguments.insert(arguments.begin(), program.string());
+  std::vector<char*> argv;
+  for (std::string& argument : arguments) argv.push_back(argument.data());
+  argv.push_back(nullptr);
+  std::vector<char*> envp = runtime::BuildHelperEnvironment(environ);
+  pid_t pid = -1;
+  if (::posix_spawn(&pid, program.c_str(), actions, nullptr, argv.data(), envp.data()) != 0) return std::nullopt;
+  return pid;
+}
+
+void wait_for(pid_t pid) {
+  int status = 0;
+  while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+  }
+}
+
+}
+
+bool HasGraphicalSession(const runtime::Environment& environment) {
+  return environment.HasNonEmpty("WAYLAND_DISPLAY") || environment.HasNonEmpty("DISPLAY");
+}
+
+bool DialogsEnabled(const runtime::Environment& environment) {
+  for (const char* name : {"NIGHTCAP_DISABLE_FAILURE_DIALOG", "NIGHTCAP_ISOLATED_CANARY", "NIGHTCAP_HEADLESS"}) {
+    if (runtime::enabled(environment, name)) return false;
+  }
+  return HasGraphicalSession(environment);
+}
+
+std::string_view DialogText(std::string_view text) {
+  if (text.size() <= kDialogTextBytes) return text;
+  std::size_t cut = kDialogTextBytes;
+  while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) --cut;
+  return text.substr(0, cut);
+}
+
+std::optional<DialogHelper> DialogHelper::Find(const runtime::Environment& environment,
+                                               std::string_view override_variable) {
+  if (!DialogsEnabled(environment)) return std::nullopt;
+  std::filesystem::path program = runtime::FindHelperProgram(environment, override_variable, kDialogHelperName);
+  if (program.empty()) return std::nullopt;
+  return DialogHelper(std::move(program));
+}
+
+std::optional<pid_t> DialogHelper::Spawn(DialogKind kind, std::string_view message) const {
+  return spawn(program_, {flag_for(kind), std::string(DialogText(message))}, nullptr);
+}
+
+bool DialogHelper::Show(DialogKind kind, std::string_view message) const {
+  const std::optional<pid_t> pid = Spawn(kind, message);
+  if (!pid) return false;
+  wait_for(*pid);
+  return true;
+}
+
+std::optional<DialogMonitor> DialogHelper::StartMonitor(std::string_view mode_flag) const {
+  int ends[2] = {-1, -1};
+  if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends) != 0) return std::nullopt;
+  const ScopedFileDescriptor first(ends[0]);
+  const ScopedFileDescriptor second(ends[1]);
+  ScopedFileDescriptor ours(::fcntl(first.get(), F_DUPFD_CLOEXEC, 3));
+  const ScopedFileDescriptor theirs(::fcntl(second.get(), F_DUPFD_CLOEXEC, 3));
+  if (ours.get() < 0 || theirs.get() < 0) return std::nullopt;
+  FileActions actions;
+  if (!actions.dup2(theirs.get(), STDIN_FILENO)) return std::nullopt;
+  const std::optional<pid_t> pid = spawn(program_, {std::string(mode_flag)}, actions.get());
+  if (!pid) return std::nullopt;
+  return DialogMonitor(ours.release(), *pid);
+}
+
+DialogMonitor::DialogMonitor(DialogMonitor&& other) noexcept
+    : channel_(std::exchange(other.channel_, -1)), helper_(std::exchange(other.helper_, -1)) {}
+
+DialogMonitor& DialogMonitor::operator=(DialogMonitor&& other) noexcept {
+  if (this != &other) {
+    Finish('S');
+    channel_ = std::exchange(other.channel_, -1);
+    helper_ = std::exchange(other.helper_, -1);
+  }
+  return *this;
+}
+
+DialogMonitor::~DialogMonitor() { Finish('S'); }
+
+bool DialogMonitor::Send(char kind, std::string_view payload) {
+  if (channel_ < 0) return false;
+  std::string packet(1, kind);
+  packet += DialogText(payload);
+  if (::send(channel_, packet.data(), packet.size(), MSG_NOSIGNAL) >= 0) return true;
+  ::close(std::exchange(channel_, -1));
+  if (helper_ > 0) wait_for(std::exchange(helper_, -1));
+  return false;
+}
+
+void DialogMonitor::Finish(char kind) {
+  if (channel_ >= 0) {
+    (void)::send(channel_, &kind, 1, MSG_NOSIGNAL);
+    (void)::shutdown(channel_, SHUT_RDWR);
+    ::close(std::exchange(channel_, -1));
+  }
+  if (helper_ > 0) wait_for(std::exchange(helper_, -1));
+}
+
+bool ShowFailureDialog(const runtime::Environment& environment, std::string_view message) {
+  const std::optional<DialogHelper> helper = DialogHelper::Find(environment);
+  return helper && helper->Show(DialogKind::kFailure, message);
+}
+
+struct WarningDialogs::State {
+  std::optional<DialogHelper> helper;
+  std::mutex mutex;
+  std::condition_variable changed;
+  std::set<std::string, std::less<>> shown;
+  std::vector<pid_t> open;
+  bool stopping = false;
+  std::thread reaper;
+
+  void Reap() {
+    std::unique_lock lock(mutex);
+    for (;;) {
+      changed.wait(lock, [this] { return stopping || !open.empty(); });
+      if (stopping) return;
+      std::erase_if(open, [](pid_t pid) {
+        int status = 0;
+        const pid_t done = ::waitpid(pid, &status, WNOHANG);
+        return done == pid || (done < 0 && errno == ECHILD);
+      });
+      changed.notify_all();
+      if (!open.empty()) changed.wait_for(lock, kReapPoll, [this] { return stopping; });
+    }
+  }
+};
+
+WarningDialogs::WarningDialogs(std::optional<DialogHelper> helper) : state_(std::make_unique<State>()) {
+  state_->helper = std::move(helper);
+}
+
+WarningDialogs::~WarningDialogs() {
+  if (!state_->reaper.joinable()) return;
+  {
+    const std::lock_guard lock(state_->mutex);
+    state_->stopping = true;
+  }
+  state_->changed.notify_all();
+  state_->reaper.join();
+}
+
+bool WarningDialogs::Show(std::string_view message) {
+  if (!state_->helper) return false;
+  const std::string text(DialogText(message));
+  const std::lock_guard lock(state_->mutex);
+  if (state_->shown.contains(text)) return false;
+  const std::optional<pid_t> pid = state_->helper->Spawn(DialogKind::kWarning, text);
+  if (!pid) return false;
+  state_->shown.insert(text);
+  state_->open.push_back(*pid);
+  if (!state_->reaper.joinable()) state_->reaper = std::thread([state = state_.get()] { state->Reap(); });
+  state_->changed.notify_all();
+  return true;
+}
+
+bool WarningDialogs::WaitUntilClosed(std::chrono::milliseconds timeout) {
+  std::unique_lock lock(state_->mutex);
+  return state_->changed.wait_for(lock, timeout, [this] { return state_->open.empty(); });
+}
+
+}

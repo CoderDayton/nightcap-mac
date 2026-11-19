@@ -11,7 +11,7 @@
 #include <system_error>
 #include <utility>
 
-#include "nightcap/session/server_info.h"
+#include "nightcap/session/game_server.h"
 
 namespace nightcap::session {
 namespace {

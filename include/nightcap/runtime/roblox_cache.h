@@ -1,13 +1,13 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
-#ifndef NIGHTCAP_RUNTIME_ROBLOX_CACHE_H_
-#define NIGHTCAP_RUNTIME_ROBLOX_CACHE_H_
+#pragma once
 
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
-#include <string>
+#include <optional>
+#include <utility>
 
 #include "nightcap/base/result.h"
 #include "nightcap/instance/instance_lock.h"
@@ -15,27 +15,26 @@
 
 namespace nightcap::runtime {
 
-struct RobloxCacheClear {
-  std::uintmax_t bytes = 0;
-  std::string error;
-  explicit operator bool() const { return error.empty(); }
-};
-
-// The client's own data folder, ~/Library/Roblox: the downloaded assets
-// (rbx-storage and its index) beside its settings and sign-in.
 std::filesystem::path RobloxDataRoot(const Paths& paths);
-
-std::uintmax_t RobloxCacheBytes(const std::filesystem::path& data_root);
-
-// Removes the downloaded assets only. Links are never followed.
-RobloxCacheClear ClearRobloxCache(const std::filesystem::path& data_root);
-
-// Held by a session while the client runs, and by a clear.
 std::filesystem::path RobloxDataLockPath(const Paths& paths);
 
-Result<instance::InstanceLock> AcquireRobloxDataLock(const std::filesystem::path& lock,
-                                                     std::chrono::milliseconds wait);
+class RobloxDataLock {
+ public:
+  const std::filesystem::path& path() const { return lock_.path(); }
+
+ private:
+  explicit RobloxDataLock(instance::InstanceLock lock) : lock_(std::move(lock)) {}
+  friend Result<std::optional<RobloxDataLock>> AcquireRobloxDataLock(const std::filesystem::path& lock_file,
+                                                                     std::chrono::milliseconds wait);
+
+  instance::InstanceLock lock_;
+};
+
+Result<std::optional<RobloxDataLock>> AcquireRobloxDataLock(const std::filesystem::path& lock_file,
+                                                            std::chrono::milliseconds wait);
+
+std::uintmax_t RobloxCacheBytes(const std::filesystem::path& roblox_data_root);
+
+Result<std::uintmax_t> ClearRobloxCache(const RobloxDataLock& held, const std::filesystem::path& roblox_data_root);
 
 }
-
-#endif

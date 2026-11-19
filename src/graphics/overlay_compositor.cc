@@ -7,7 +7,12 @@
 #include <vk_mem_alloc.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <span>
 
 namespace nightcap::graphics {
 namespace {
@@ -15,6 +20,18 @@ namespace {
 #include "overlay_shaders.inc"
 
 constexpr std::uint64_t kFenceTimeoutNs = 1'000'000'000ULL;
+constexpr std::uint32_t kScaleRefreshFrames = 120;
+
+struct LayerPush {
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  float opacity = 1.0F;
+};
+
+std::uint64_t NowNs() {
+  return static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
 
 bool IsSrgb(VkFormat format) {
   switch (format) {
@@ -61,6 +78,23 @@ void ImageBarrier(VkCommandBuffer commands, VkImage image, VkImageLayout from, V
   vkCmdPipelineBarrier2(commands, &dependency);
 }
 
+float WindowScale(SDL_Window* window, VkExtent2D extent) {
+  struct Cached {
+    SDL_Window* window = nullptr;
+    VkExtent2D extent{};
+    float scale = 1.0F;
+    std::uint32_t frames = 0;
+  };
+  thread_local Cached cached;
+  if (cached.window == window && cached.extent.width == extent.width && cached.extent.height == extent.height &&
+      ++cached.frames < kScaleRefreshFrames) {
+    return cached.scale;
+  }
+  const float scale = window != nullptr ? SDL_GetWindowDisplayScale(window) : 1.0F;
+  cached = Cached{window, extent, scale > 0.0F && std::isfinite(scale) ? scale : 1.0F, 0};
+  return cached.scale;
+}
+
 }
 
 Result<std::unique_ptr<OverlayCompositor>> OverlayCompositor::Create(const VulkanDevice& device) {
@@ -69,12 +103,12 @@ Result<std::unique_ptr<OverlayCompositor>> OverlayCompositor::Create(const Vulka
   return out;
 }
 
-std::shared_ptr<OverlaySource> OverlayCompositor::Showing(SDL_Window* window, VkExtent2D extent) {
+std::shared_ptr<const OverlayFrame> OverlayCompositor::Showing(SDL_Window* window, VkExtent2D extent) {
+  if (!HasOverlaySource()) return nullptr;
   std::shared_ptr<OverlaySource> source = CurrentOverlaySource();
   if (source == nullptr) return nullptr;
-  const float scale = window != nullptr ? SDL_GetWindowPixelDensity(window) : 1.0F;
-  source->NoteView(extent.width, extent.height, scale > 0.0F ? scale : 1.0F);
-  return source->Visible() ? source : nullptr;
+  source->NoteView(extent.width, extent.height, WindowScale(window, extent));
+  return source->Frame();
 }
 
 Result<void> OverlayCompositor::Init() {
@@ -112,7 +146,7 @@ Result<void> OverlayCompositor::Init() {
 
   VkPushConstantRange push{};
   push.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-  push.size = 2 * sizeof(std::int32_t);
+  push.size = sizeof(LayerPush);
   VkPipelineLayoutCreateInfo layout{};
   layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
   layout.setLayoutCount = 1;
@@ -123,30 +157,19 @@ Result<void> OverlayCompositor::Init() {
     return VulkanFail("vkCreatePipelineLayout", result);
   }
 
-  VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1};
-  VkDescriptorPoolCreateInfo pool{};
-  pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  pool.maxSets = 1;
-  pool.poolSizeCount = 1;
-  pool.pPoolSizes = &size;
-  if (const VkResult result = vkCreateDescriptorPool(device, &pool, nullptr, &pool_); result != VK_SUCCESS) {
-    return VulkanFail("vkCreateDescriptorPool", result);
-  }
-  VkDescriptorSetAllocateInfo allocate{};
-  allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-  allocate.descriptorPool = pool_;
-  allocate.descriptorSetCount = 1;
-  allocate.pSetLayouts = &set_layout_;
-  if (const VkResult result = vkAllocateDescriptorSets(device, &allocate, &set_); result != VK_SUCCESS) {
-    return VulkanFail("vkAllocateDescriptorSets", result);
-  }
-
   VkCommandPoolCreateInfo commands{};
   commands.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
   commands.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   commands.queueFamilyIndex = device_.queue_family();
   if (const VkResult result = vkCreateCommandPool(device, &commands, nullptr, &command_pool_); result != VK_SUCCESS) {
     return VulkanFail("vkCreateCommandPool", result);
+  }
+
+  if (const char* every = std::getenv("NIGHTCAP_MEMORY_REPORT"); every != nullptr) {
+    const unsigned long seconds = std::strtoul(every, nullptr, 10);
+    report_.enabled = true;
+    report_.interval_ns = std::max<std::uint64_t>(seconds, 1) * 1'000'000'000ULL;
+    report_.started_ns = NowNs();
   }
   return {};
 }
@@ -158,13 +181,13 @@ OverlayCompositor::~OverlayCompositor() {
       vkWaitForFences(device, 1, &slot.fence, VK_TRUE, kFenceTimeoutNs);
       vkDestroyFence(device, slot.fence, nullptr);
     }
+    for (Texture& texture : slot.textures) DestroyTexture(texture);
+    if (slot.pool != VK_NULL_HANDLE) vkDestroyDescriptorPool(device, slot.pool, nullptr);
     if (slot.done != VK_NULL_HANDLE) vkDestroySemaphore(device, slot.done, nullptr);
     if (slot.staging != VK_NULL_HANDLE) vmaDestroyBuffer(device_.allocator(), slot.staging, slot.staging_memory);
   }
-  DestroyTexture();
   if (command_pool_ != VK_NULL_HANDLE) vkDestroyCommandPool(device, command_pool_, nullptr);
-  if (pool_ != VK_NULL_HANDLE) vkDestroyDescriptorPool(device, pool_, nullptr);
-  if (pipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline_, nullptr);
+  for (const Pipeline& pipeline : pipelines_) vkDestroyPipeline(device, pipeline.pipeline, nullptr);
   if (layout_ != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, layout_, nullptr);
   if (set_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, set_layout_, nullptr);
   if (sampler_ != VK_NULL_HANDLE) vkDestroySampler(device, sampler_, nullptr);
@@ -172,12 +195,9 @@ OverlayCompositor::~OverlayCompositor() {
   if (vertex_ != VK_NULL_HANDLE) vkDestroyShaderModule(device, vertex_, nullptr);
 }
 
-Result<void> OverlayCompositor::EnsurePipeline(VkFormat format) {
-  if (pipeline_ != VK_NULL_HANDLE && pipeline_format_ == format) return {};
-  if (pipeline_ != VK_NULL_HANDLE) {
-    vkQueueWaitIdle(device_.queue());
-    vkDestroyPipeline(device_.device(), pipeline_, nullptr);
-    pipeline_ = VK_NULL_HANDLE;
+Result<VkPipeline> OverlayCompositor::PipelineFor(VkFormat format) {
+  for (const Pipeline& made : pipelines_) {
+    if (made.format == format) return made.pipeline;
   }
   VkPipelineShaderStageCreateInfo stages[2]{};
   stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -241,36 +261,31 @@ Result<void> OverlayCompositor::EnsurePipeline(VkFormat format) {
   info.pColorBlendState = &blending;
   info.pDynamicState = &dynamic;
   info.layout = layout_;
-  if (const VkResult result = vkCreateGraphicsPipelines(device_.device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline_);
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  if (const VkResult result = vkCreateGraphicsPipelines(device_.device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
       result != VK_SUCCESS) {
     return VulkanFail("vkCreateGraphicsPipelines", result);
   }
-  pipeline_format_ = format;
-  return {};
+  pipelines_.push_back({format, pipeline});
+  return pipeline;
 }
 
-void OverlayCompositor::DestroyTexture() {
-  if (texture_view_ != VK_NULL_HANDLE) vkDestroyImageView(device_.device(), texture_view_, nullptr);
-  if (texture_ != VK_NULL_HANDLE) vmaDestroyImage(device_.allocator(), texture_, texture_memory_);
-  texture_view_ = VK_NULL_HANDLE;
-  texture_ = VK_NULL_HANDLE;
-  texture_memory_ = nullptr;
-  texture_width_ = 0;
-  texture_height_ = 0;
+void OverlayCompositor::DestroyTexture(Texture& texture) {
+  if (texture.view != VK_NULL_HANDLE) vkDestroyImageView(device_.device(), texture.view, nullptr);
+  if (texture.image != VK_NULL_HANDLE) vmaDestroyImage(device_.allocator(), texture.image, texture.memory);
+  texture.view = VK_NULL_HANDLE;
+  texture.image = VK_NULL_HANDLE;
+  texture.memory = nullptr;
+  texture.state = {};
 }
 
-Result<void> OverlayCompositor::EnsureTexture(VkFormat format) {
-  if (texture_ != VK_NULL_HANDLE && texture_format_ == format && texture_width_ >= image_.width &&
-      texture_height_ >= image_.height) {
-    return {};
-  }
-  if (texture_ != VK_NULL_HANDLE) vkQueueWaitIdle(device_.queue());
-  DestroyTexture();
+Result<void> OverlayCompositor::RecreateTexture(Texture& texture, LayerExtent extent, VkFormat format) {
+  DestroyTexture(texture);
   VkImageCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
   info.imageType = VK_IMAGE_TYPE_2D;
   info.format = format;
-  info.extent = {std::max(image_.width, 64U), std::max(image_.height, 64U), 1};
+  info.extent = {extent.width, extent.height, 1};
   info.mipLevels = 1;
   info.arrayLayers = 1;
   info.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -280,34 +295,31 @@ Result<void> OverlayCompositor::EnsureTexture(VkFormat format) {
   VmaAllocationCreateInfo allocation{};
   allocation.usage = VMA_MEMORY_USAGE_AUTO;
   if (const VkResult result =
-          vmaCreateImage(device_.allocator(), &info, &allocation, &texture_, &texture_memory_, nullptr);
+          vmaCreateImage(device_.allocator(), &info, &allocation, &texture.image, &texture.memory, nullptr);
       result != VK_SUCCESS) {
     return VulkanFail("vmaCreateImage", result);
   }
-  texture_format_ = format;
-  texture_width_ = info.extent.width;
-  texture_height_ = info.extent.height;
   VkImageViewCreateInfo view{};
   view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-  view.image = texture_;
+  view.image = texture.image;
   view.viewType = VK_IMAGE_VIEW_TYPE_2D;
   view.format = format;
   view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-  if (const VkResult result = vkCreateImageView(device_.device(), &view, nullptr, &texture_view_);
+  if (const VkResult result = vkCreateImageView(device_.device(), &view, nullptr, &texture.view);
       result != VK_SUCCESS) {
     return VulkanFail("vkCreateImageView", result);
   }
   VkDescriptorImageInfo image{};
-  image.imageView = texture_view_;
+  image.imageView = texture.view;
   image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   VkWriteDescriptorSet write{};
   write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  write.dstSet = set_;
+  write.dstSet = texture.set;
   write.descriptorCount = 1;
   write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
   write.pImageInfo = &image;
   vkUpdateDescriptorSets(device_.device(), 1, &write, 0, nullptr);
-  uploaded_ = 0;
+  texture.state = {0, extent.width, extent.height, static_cast<std::uint32_t>(format)};
   return {};
 }
 
@@ -335,6 +347,27 @@ Result<OverlayCompositor::Slot*> OverlayCompositor::EnsureSlot(std::uint32_t ind
   if (const VkResult result = vkCreateSemaphore(device, &semaphore, nullptr, &slot.done); result != VK_SUCCESS) {
     return VulkanFail("vkCreateSemaphore", result);
   }
+  VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxOverlayLayers};
+  VkDescriptorPoolCreateInfo pool{};
+  pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+  pool.maxSets = kMaxOverlayLayers;
+  pool.poolSizeCount = 1;
+  pool.pPoolSizes = &size;
+  if (const VkResult result = vkCreateDescriptorPool(device, &pool, nullptr, &slot.pool); result != VK_SUCCESS) {
+    return VulkanFail("vkCreateDescriptorPool", result);
+  }
+  std::array<VkDescriptorSetLayout, kMaxOverlayLayers> layouts;
+  layouts.fill(set_layout_);
+  std::array<VkDescriptorSet, kMaxOverlayLayers> sets{};
+  VkDescriptorSetAllocateInfo sets_info{};
+  sets_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+  sets_info.descriptorPool = slot.pool;
+  sets_info.descriptorSetCount = kMaxOverlayLayers;
+  sets_info.pSetLayouts = layouts.data();
+  if (const VkResult result = vkAllocateDescriptorSets(device, &sets_info, sets.data()); result != VK_SUCCESS) {
+    return VulkanFail("vkAllocateDescriptorSets", result);
+  }
+  for (std::size_t i = 0; i < kMaxOverlayLayers; ++i) slot.textures[i].set = sets[i];
   return &slot;
 }
 
@@ -361,33 +394,62 @@ Result<void> OverlayCompositor::EnsureStaging(Slot& slot, VkDeviceSize size) {
   return {};
 }
 
-Result<VkSemaphore> OverlayCompositor::Draw(const VulkanSwapchain::Frame& frame, OverlaySource& source) {
-  source.Take(image_.revision, &image_);
-  if (image_.revision == 0 || image_.width == 0 || image_.height == 0 ||
-      image_.rgba.size() < std::size_t{image_.width} * image_.height * 4) {
+Result<VkSemaphore> OverlayCompositor::Draw(const VulkanSwapchain::Frame& frame, const OverlayFrame& overlay) {
+  return Record(frame, overlay);
+}
+
+Result<VkSemaphore> OverlayCompositor::Record(const VulkanSwapchain::Frame& frame, const OverlayFrame& overlay) {
+  const std::uint64_t started_ns = report_.enabled ? NowNs() : 0;
+  struct Visible {
+    std::size_t index = 0;
+    LayerClip clip;
+    bool upload = false;
+    VkDeviceSize offset = 0;
+  };
+  std::array<Visible, kMaxOverlayLayers> visible{};
+  std::size_t shown = 0;
+  for (std::size_t i = 0; i < std::min(overlay.count, kMaxOverlayLayers); ++i) {
+    if (const std::optional<LayerClip> clip = ClipLayer(overlay.layers[i], frame.extent.width, frame.extent.height)) {
+      visible[shown++] = Visible{i, *clip, false, 0};
+    }
+  }
+  if (shown == 0) {
+    NoteCost(started_ns, 0, 0, false);
     return frame.rendered;
   }
-  const std::int64_t left = std::max<std::int64_t>(image_.x, 0);
-  const std::int64_t top = std::max<std::int64_t>(image_.y, 0);
-  const std::int64_t right = std::min<std::int64_t>(std::int64_t{image_.x} + image_.width, frame.extent.width);
-  const std::int64_t bottom = std::min<std::int64_t>(std::int64_t{image_.y} + image_.height, frame.extent.height);
-  if (right <= left || bottom <= top) return frame.rendered;
 
-  NIGHTCAP_TRY_VOID(EnsurePipeline(frame.format));
+  NIGHTCAP_TRY(pipeline, PipelineFor(frame.format));
   const VkFormat texture_format = IsSrgb(frame.format) ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
-  NIGHTCAP_TRY_VOID(EnsureTexture(texture_format));
   NIGHTCAP_TRY(slot, EnsureSlot(frame.index));
   const VkDevice device = device_.device();
   if (const VkResult result = vkWaitForFences(device, 1, &slot->fence, VK_TRUE, kFenceTimeoutNs);
       result != VK_SUCCESS) {
     return VulkanFail("vkWaitForFences", result);
   }
-  const bool upload = uploaded_ != image_.revision;
-  const VkDeviceSize bytes = VkDeviceSize{image_.width} * image_.height * 4;
-  if (upload) {
-    NIGHTCAP_TRY_VOID(EnsureStaging(*slot, bytes));
-    std::memcpy(slot->mapped, image_.rgba.data(), bytes);
-    vmaFlushAllocation(device_.allocator(), slot->staging_memory, 0, bytes);
+  VkDeviceSize needed = 0;
+  std::uint64_t uploads = 0;
+  for (Visible& layer : std::span(visible).first(shown)) {
+    Texture& texture = slot->textures[layer.index];
+    const OverlayBitmap& bitmap = *overlay.layers[layer.index].bitmap;
+    const LayerAction action = PlanLayer(texture.state, bitmap, static_cast<std::uint32_t>(texture_format));
+    if (action == LayerAction::kRecreate) {
+      NIGHTCAP_TRY_VOID(RecreateTexture(texture, GrownExtent(bitmap.width, bitmap.height), texture_format));
+    }
+    if (action == LayerAction::kKeep) continue;
+    layer.upload = true;
+    layer.offset = needed;
+    needed += VkDeviceSize{bitmap.width} * bitmap.height * 4;
+    ++uploads;
+  }
+  if (needed > 0) {
+    NIGHTCAP_TRY_VOID(EnsureStaging(*slot, needed));
+    for (const Visible& layer : std::span(visible).first(shown)) {
+      if (!layer.upload) continue;
+      const OverlayBitmap& bitmap = *overlay.layers[layer.index].bitmap;
+      std::memcpy(static_cast<std::uint8_t*>(slot->mapped) + layer.offset, bitmap.rgba.data(),
+                  std::size_t{bitmap.width} * bitmap.height * 4);
+    }
+    vmaFlushAllocation(device_.allocator(), slot->staging_memory, 0, needed);
   }
 
   VkCommandBuffer commands = slot->commands;
@@ -396,15 +458,19 @@ Result<VkSemaphore> OverlayCompositor::Draw(const VulkanSwapchain::Frame& frame,
   begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
   begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   vkBeginCommandBuffer(commands, &begin);
-  if (upload) {
-    ImageBarrier(commands, texture_, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+  for (const Visible& layer : std::span(visible).first(shown)) {
+    if (!layer.upload) continue;
+    const OverlayBitmap& bitmap = *overlay.layers[layer.index].bitmap;
+    const VkImage image = slot->textures[layer.index].image;
+    ImageBarrier(commands, image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COPY_BIT,
                  VK_ACCESS_2_TRANSFER_WRITE_BIT);
     VkBufferImageCopy region{};
+    region.bufferOffset = layer.offset;
     region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    region.imageExtent = {image_.width, image_.height, 1};
-    vkCmdCopyBufferToImage(commands, slot->staging, texture_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-    ImageBarrier(commands, texture_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    region.imageExtent = {bitmap.width, bitmap.height, 1};
+    vkCmdCopyBufferToImage(commands, slot->staging, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    ImageBarrier(commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                  VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
   }
@@ -412,6 +478,13 @@ Result<VkSemaphore> OverlayCompositor::Draw(const VulkanSwapchain::Frame& frame,
                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE,
                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+  std::int64_t left = visible[0].clip.left, top = visible[0].clip.top, right = left, bottom = top;
+  for (const Visible& layer : std::span(visible).first(shown)) {
+    left = std::min<std::int64_t>(left, layer.clip.left);
+    top = std::min<std::int64_t>(top, layer.clip.top);
+    right = std::max<std::int64_t>(right, std::int64_t{layer.clip.left} + layer.clip.width);
+    bottom = std::max<std::int64_t>(bottom, std::int64_t{layer.clip.top} + layer.clip.height);
+  }
   const VkRect2D area{{static_cast<std::int32_t>(left), static_cast<std::int32_t>(top)},
                       {static_cast<std::uint32_t>(right - left), static_cast<std::uint32_t>(bottom - top)}};
   VkRenderingAttachmentInfo target{};
@@ -427,15 +500,20 @@ Result<VkSemaphore> OverlayCompositor::Draw(const VulkanSwapchain::Frame& frame,
   rendering.colorAttachmentCount = 1;
   rendering.pColorAttachments = &target;
   vkCmdBeginRendering(commands, &rendering);
-  vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+  vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
   const VkViewport viewport{0.0F, 0.0F, static_cast<float>(frame.extent.width), static_cast<float>(frame.extent.height),
                             0.0F, 1.0F};
   vkCmdSetViewport(commands, 0, 1, &viewport);
-  vkCmdSetScissor(commands, 0, 1, &area);
-  vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set_, 0, nullptr);
-  const std::int32_t origin[2] = {image_.x, image_.y};
-  vkCmdPushConstants(commands, layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof origin, origin);
-  vkCmdDraw(commands, 3, 1, 0, 0);
+  for (const Visible& layer : std::span(visible).first(shown)) {
+    const OverlayLayer& placed = overlay.layers[layer.index];
+    const VkRect2D scissor{{layer.clip.left, layer.clip.top}, {layer.clip.width, layer.clip.height}};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1,
+                            &slot->textures[layer.index].set, 0, nullptr);
+    const LayerPush push{placed.x, placed.y, std::clamp(placed.opacity, 0.0F, 1.0F)};
+    vkCmdPushConstants(commands, layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof push, &push);
+    vkCmdDraw(commands, 3, 1, 0, 0);
+  }
   vkCmdEndRendering(commands);
   ImageBarrier(commands, frame.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
@@ -472,8 +550,29 @@ Result<VkSemaphore> OverlayCompositor::Draw(const VulkanSwapchain::Frame& frame,
     if (vkCreateFence(device, &signaled, nullptr, &slot->fence) != VK_SUCCESS) slot->fence = VK_NULL_HANDLE;
     return VulkanFail("vkQueueSubmit2", result);
   }
-  if (upload) uploaded_ = image_.revision;
+  for (const Visible& layer : std::span(visible).first(shown)) {
+    if (layer.upload) slot->textures[layer.index].state.id = overlay.layers[layer.index].bitmap->id;
+  }
+  NoteCost(started_ns, uploads, needed, true);
   return slot->done;
+}
+
+void OverlayCompositor::NoteCost(std::uint64_t started_ns, std::uint64_t uploads, std::uint64_t bytes, bool drew) {
+  if (!report_.enabled) return;
+  const std::uint64_t now = NowNs();
+  report_.cpu_ns += now - started_ns;
+  report_.uploads += uploads;
+  report_.bytes += bytes;
+  ++report_.frames;
+  if (drew) ++report_.drawn;
+  if (now - report_.started_ns < report_.interval_ns) return;
+  const auto frames = static_cast<double>(std::max<std::uint64_t>(report_.frames, 1));
+  std::fprintf(stderr,
+               "[memory] overlay per frame: %.1f us cpu, %.0f bytes uploaded (%llu uploads, %llu of %llu frames drawn)\n",
+               static_cast<double>(report_.cpu_ns) / frames / 1e3, static_cast<double>(report_.bytes) / frames,
+               static_cast<unsigned long long>(report_.uploads), static_cast<unsigned long long>(report_.drawn),
+               static_cast<unsigned long long>(report_.frames));
+  report_ = Report{true, report_.interval_ns, now, 0, 0, 0, 0, 0};
 }
 
 }

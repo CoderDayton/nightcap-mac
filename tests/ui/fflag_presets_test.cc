@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-#include "nightcap/config/fflags_file.h"
+#include "nightcap/config/fflags.h"
 
 namespace nightcap {
 namespace ui {
@@ -54,7 +54,7 @@ std::string LoaderError(std::string_view text) {
     out << text;
   }
   const std::string error =
-      config::LoadAndMergeFflagsFile(pattern, "{}").error;
+      config::LoadAndMergeFflagsFile(pattern).error;
   std::filesystem::remove(pattern);
   return error;
 }

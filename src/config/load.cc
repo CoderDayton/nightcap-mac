@@ -18,12 +18,12 @@
 #include <unordered_set>
 
 #include "keys.h"
+#include "nightcap/config/config_file.h"
 #include "nightcap/runtime/text_file.h"
 
 namespace nightcap::config {
 namespace {
 
-constexpr std::size_t kMaximumConfigBytes = 1024U * 1024U;
 constexpr int kMaximumDepth = 4;
 
 struct FileValues {
@@ -361,7 +361,7 @@ LoadResult Resolve(const runtime::Environment& environment, const FileValues& fi
   const auto list_left_out = [&](const std::string& key, const std::string& value) {
     if (known.contains(key)) return;
     if (IsRetired(key)) {
-      result.ignored.push_back({key, key + " is used only by Nightcap 0.x", false, value});
+      result.ignored.push_back({key, key + " is used only by Nightcap 0.x", false, value, true});
     } else {
       result.ignored.push_back({key, "unknown runtime configuration key: " + key, true, value});
     }
