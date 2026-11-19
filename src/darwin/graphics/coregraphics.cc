@@ -66,9 +66,22 @@ int associate_mouse(bool connected) {
   return 0;
 }
 int warp_cursor(Point point) {
-  const bool centred = !g_mouse_associated.load(std::memory_order_relaxed) && ak::is_key_window_centre(point.x, point.y);
-  if (centred && !g_lock_centered.exchange(true, std::memory_order_relaxed)) ak::note_centre_warp(point.x, point.y);
-  if (!centred) g_lock_centered.store(false, std::memory_order_relaxed);
+  const bool locked = !g_mouse_associated.load(std::memory_order_relaxed);
+  const bool centred = locked && ak::is_key_window_centre(point.x, point.y);
+  const bool was_centred = centred ? g_lock_centered.exchange(true, std::memory_order_relaxed)
+                                   : g_lock_centered.exchange(false, std::memory_order_relaxed);
+  if (centred && !was_centred) ak::note_centre_warp(point.x, point.y);
+  static std::atomic<int> logged{-1};
+  const int decision = locked ? (centred ? 1 : 0) : -1;
+  if (locked && logged.exchange(decision, std::memory_order_relaxed) != decision) {
+    if (const std::optional<ak::Point> centre = ak::key_window_centre()) {
+      std::fprintf(stderr, "  [input] client warp to (%.1f, %.1f), window centre (%.1f, %.1f): %s\n", point.x, point.y,
+                   centre->x, centre->y, centred ? "centre lock" : "lock in place");
+    } else {
+      std::fprintf(stderr, "  [input] client warp to (%.1f, %.1f) with no key window: lock in place\n", point.x, point.y);
+    }
+  }
+  if (!locked) logged.store(-1, std::memory_order_relaxed);
   return 0;
 }
 std::uint64_t color_type_id() { return 0x7001; }

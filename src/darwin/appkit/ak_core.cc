@@ -527,13 +527,16 @@ Rect frame_rect_for(Rect content, std::uint64_t mask) {
 
 }
 
-bool is_key_window_centre(double global_x, double global_y) {
-  if (g_key_window == nullptr) return false;
+std::optional<Point> key_window_centre() {
+  if (g_key_window == nullptr) return std::nullopt;
   const State& s = S(g_key_window);
   const Rect content = content_rect_for(s.frame, s.style_mask);
-  const double x = content.origin.x + content.size.width / 2;
-  const double y = screen_height() - (content.origin.y + content.size.height / 2);
-  return std::abs(global_x - x) <= 1.5 && std::abs(global_y - y) <= 1.5;
+  return Point{content.origin.x + content.size.width / 2, screen_height() - (content.origin.y + content.size.height / 2)};
+}
+
+bool is_key_window_centre(double global_x, double global_y) {
+  const std::optional<Point> centre = key_window_centre();
+  return centre && std::abs(global_x - centre->x) <= 1.5 && std::abs(global_y - centre->y) <= 1.5;
 }
 
 namespace {
