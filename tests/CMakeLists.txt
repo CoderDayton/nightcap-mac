@@ -73,6 +73,11 @@ if(TARGET Nightcap::Metal)
   target_compile_definitions(darwin_test PRIVATE NIGHTCAP_TEST_ASSEMBLES_SHADERS=1)
   target_include_directories(darwin_test SYSTEM PRIVATE "${NIGHTCAP_LLVM_INCLUDE_DIR}")
   target_link_libraries(darwin_test PRIVATE Nightcap::Air "${NIGHTCAP_LLVM_LIBRARY}")
+  if(TARGET Nightcap::TextureOverride)
+    target_compile_definitions(darwin_test PRIVATE NIGHTCAP_TEST_TEXTURE_OVERRIDES=1 NIGHTCAP_HAVE_METAL=1)
+    target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src/graphics/texture_override")
+    target_link_libraries(darwin_test PRIVATE Nightcap::TextureOverride Nightcap::Metal)
+  endif()
 endif()
 
 if(NIGHTCAP_MACHO_FIXTURES_FOUND)
@@ -509,9 +514,12 @@ add_executable(perf_test
   perf/frame_rate_test.cc
   perf/game_mode_test.cc
   perf/memory_watch_test.cc
-  perf/host_hardware_test.cc)
+  perf/host_hardware_test.cc
+  perf/trace_test.cc)
 target_link_libraries(perf_test PRIVATE
   Nightcap::Perf
+  Nightcap::Trace
+  nlohmann_json::nlohmann_json
   Nightcap::CompileOptions
   GTest::gtest_main)
 gtest_discover_tests(perf_test)
@@ -586,14 +594,16 @@ if(TARGET Nightcap::UpdateClient)
 endif()
 
 if(TARGET Nightcap::Platform)
+  find_package(Threads REQUIRED)
   add_executable(platform_test
     platform/display_refresh_test.cc
     platform/mac_keys_test.cc
-    platform/sdl_platform_test.cc)
+    platform/sdl_events_test.cc)
   target_link_libraries(platform_test PRIVATE
     Nightcap::Platform
     Nightcap::CompileOptions
-    GTest::gtest_main)
+    GTest::gtest_main
+    Threads::Threads)
   gtest_discover_tests(platform_test)
 endif()
 
@@ -616,12 +626,13 @@ endif()
 if(TARGET Nightcap::WindowSupport)
   find_package(Threads REQUIRED)
   add_executable(window_test
-    window/creation_policy_test.cc
-    window/host_surface_commit_gate_test.cc
-    window/pointer_capture_owner_test.cc
+    window/client_hook_test.cc
+    window/ime_test.cc
+    window/mouse_grab_policy_test.cc
+    window/mouse_grab_test.cc
+    window/pan_jump_log_test.cc
     window/present_gate_test.cc
-    window/right_drag_motion_trace_test.cc
-    window/text_input_owner_test.cc)
+    window/window_flags_test.cc)
   target_link_libraries(window_test PRIVATE
     Nightcap::WindowSupport
     Nightcap::CompileOptions
@@ -629,49 +640,39 @@ if(TARGET Nightcap::WindowSupport)
     Threads::Threads)
   gtest_discover_tests(window_test)
 
-  # Real pointer warps and relative mode, on a private Xvfb with XTest.
-  find_package(X11 QUIET)
-  find_program(NIGHTCAP_TEST_XVFB Xvfb)
-  find_package(Python3 QUIET COMPONENTS Interpreter)
-  if(X11_FOUND AND X11_Xtst_FOUND AND NIGHTCAP_TEST_XVFB AND Python3_Interpreter_FOUND)
-    add_executable(pointer_capture_sdl_test window/pointer_capture_sdl_test.cc)
-    target_link_libraries(pointer_capture_sdl_test PRIVATE
-      Nightcap::WindowSupport
-      Nightcap::CompileOptions
-      GTest::gtest_main
-      Threads::Threads
-      X11::X11
-      X11::Xtst)
-    add_test(NAME WindowPointerCaptureSdlTest.X11
-      COMMAND Python3::Interpreter -B ${CMAKE_CURRENT_SOURCE_DIR}/window/run_xvfb_pointer_test.py
-              ${NIGHTCAP_TEST_XVFB} $<TARGET_FILE:pointer_capture_sdl_test>)
-    set_tests_properties(WindowPointerCaptureSdlTest.X11 PROPERTIES TIMEOUT 60)
-  endif()
 endif()
 
 if(TARGET Nightcap::Graphics)
-  add_executable(graphics_test graphics/present_mode_policy_test.cc graphics/overlay_plan_test.cc)
+  add_executable(graphics_test graphics/overlay_plan_test.cc graphics/present_mode_policy_test.cc)
   target_link_libraries(graphics_test PRIVATE
     Nightcap::Graphics
     Nightcap::CompileOptions
     GTest::gtest_main)
+  if(TARGET Nightcap::VulkanPresentMode)
+    target_sources(graphics_test PRIVATE graphics/vulkan_present_mode_test.cc)
+    target_link_libraries(graphics_test PRIVATE Nightcap::VulkanPresentMode)
+  endif()
   gtest_discover_tests(graphics_test)
 endif()
 
-add_executable(chrome_trace_writer_test graphics/chrome_trace_writer_test.cc)
-target_link_libraries(chrome_trace_writer_test PRIVATE
-  Nightcap::Trace
-  Nightcap::CompileOptions
-  GTest::gtest_main)
-gtest_discover_tests(chrome_trace_writer_test)
-
 if(TARGET Nightcap::TextureOverride)
-  add_executable(texture_override_test graphics/texture_override_test.cc)
+  find_package(PNG REQUIRED)
+  add_executable(texture_override_test
+    graphics/texture_codec_test.cc
+    graphics/texture_property_test.cc
+    graphics/texture_override_test.cc
+    graphics/texture_override_async_test.cc
+    graphics/texture_override_first_use_test.cc)
+  target_include_directories(texture_override_test PRIVATE "${PROJECT_SOURCE_DIR}/src/graphics/texture_override")
   target_link_libraries(texture_override_test PRIVATE
     Nightcap::TextureOverride
     Nightcap::CompileOptions
     GTest::gtest_main)
   gtest_discover_tests(texture_override_test)
+
+  add_executable(texture_override_bench graphics/texture_override_bench.cc)
+  target_include_directories(texture_override_bench PRIVATE "${PROJECT_SOURCE_DIR}/src/graphics/texture_override")
+  target_link_libraries(texture_override_bench PRIVATE Nightcap::TextureOverride Nightcap::CompileOptions)
 endif()
 
 if(TARGET Nightcap::Vulkan)
@@ -742,6 +743,24 @@ if(TARGET Nightcap::Window)
     Nightcap::CompileOptions
     GTest::gtest_main)
   gtest_discover_tests(window_host_test)
+
+  find_package(X11 COMPONENTS Xtst)
+  find_program(NIGHTCAP_XVFB Xvfb)
+  find_package(Python3 COMPONENTS Interpreter)
+  if(X11_FOUND AND X11_Xtst_FOUND AND NIGHTCAP_XVFB AND Python3_Interpreter_FOUND)
+    add_executable(mouse_grab_sdl_test window/mouse_grab_sdl_test.cc)
+    target_link_libraries(mouse_grab_sdl_test PRIVATE
+      Nightcap::WindowSupport
+      Nightcap::CompileOptions
+      X11::X11
+      X11::Xtst
+      GTest::gtest_main)
+    add_test(NAME mouse_grab_xvfb
+      COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/window/run_xvfb_pointer_test.py"
+        "${NIGHTCAP_XVFB}" "$<TARGET_FILE:mouse_grab_sdl_test>")
+  else()
+    message(STATUS "Nightcap: no X11/Xtst/Xvfb; the Xvfb pointer test is off")
+  endif()
 endif()
 
 add_executable(run_test

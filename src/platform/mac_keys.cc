@@ -102,12 +102,14 @@ std::string KeyText(std::uint32_t key) {
   return out;
 }
 
-KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod) {
+KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool text_input_active) {
   const auto scancode = static_cast<SDL_Scancode>(sdl_scancode);
   const auto mod = static_cast<SDL_Keymod>(sdl_keymod);
   const auto shift_only = static_cast<SDL_Keymod>(mod & SDL_KMOD_SHIFT);
-  return {KeyText(SDL_GetKeyFromScancode(scancode, mod, false)),
-          KeyText(SDL_GetKeyFromScancode(scancode, shift_only, false))};
+  KeyCharacters out{KeyText(SDL_GetKeyFromScancode(scancode, mod, false)),
+                    KeyText(SDL_GetKeyFromScancode(scancode, shift_only, false))};
+  if (text_input_active && (mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) == 0) out.text.clear();
+  return out;
 }
 
 }  // namespace nightcap::platform

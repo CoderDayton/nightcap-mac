@@ -17,23 +17,23 @@
 #include <utility>
 
 #include "command_state.h"
-#include "nightcap/graphics/chrome_trace_writer.h"
 #include "nightcap/graphics/pacing.h"
+#include "nightcap/perf/trace.h"
 
 namespace nightcap::metal {
 namespace {
 
-void RecordProfiledFrame(graphics::ChromeTraceWriter* trace, std::uint64_t present_start_ns) {
+void RecordProfiledFrame(perf::TraceWriter* trace, std::uint64_t present_start_ns) {
   static std::atomic<std::uint64_t> previous_start_ns{0};
-  static graphics::FrameCpuSampler cpu_sampler;
+  static perf::FrameCpuSampler cpu_sampler;
   const std::uint64_t previous = previous_start_ns.exchange(present_start_ns, std::memory_order_relaxed);
   if (previous != 0 && present_start_ns > previous) {
     trace->Counter("frame interval (ms)", present_start_ns, static_cast<double>(present_start_ns - previous) / 1e6);
   }
   trace->Counter("draws", present_start_ns, static_cast<double>(DrawCounter().exchange(0, std::memory_order_relaxed)));
-  graphics::FrameCpuSample cpu;
-  if (cpu_sampler.Sample(static_cast<std::uint64_t>(pthread_self()), graphics::TraceThreadCpuNanos(),
-                         graphics::TraceProcessCpuNanos(), &cpu)) {
+  perf::FrameCpuSample cpu;
+  if (cpu_sampler.Sample(static_cast<std::uint64_t>(pthread_self()), perf::TraceThreadCpuNanos(),
+                         perf::TraceProcessCpuNanos(), &cpu)) {
     trace->Counter("process cpu (ms)", present_start_ns, cpu.process_ms);
     if (cpu.has_thread) trace->Counter("present thread cpu (ms)", present_start_ns, cpu.thread_ms);
   }
@@ -223,19 +223,73 @@ void Layer::SetDrawableSize(std::uint32_t width, std::uint32_t height) {
   if (swapchain_ != nullptr) swapchain_->SetPixelSize(width, height);
 }
 
+Layer::Drawable::~Drawable() {
+  if (layer != nullptr) layer->Return(*this);
+}
+
 Result<std::shared_ptr<Layer::Drawable>> Layer::NextDrawable() {
-  graphics::TraceScope scope(graphics::ActiveProfileTrace(), "next drawable", "present");
+  perf::TraceScope scope(perf::ActiveProfileTrace(), "next drawable", "present");
   const graphics::pacing::Timed timed(graphics::pacing::Wait::kDrawable);
-  const std::lock_guard guard(lock_);
-  if (swapchain_ == nullptr) return std::shared_ptr<Drawable>();
-  NIGHTCAP_TRY(frame, swapchain_->Acquire());
-  if (!frame) return std::shared_ptr<Drawable>();
+  using Clock = std::chrono::steady_clock;
+  const Clock::time_point deadline = Clock::now() + std::chrono::nanoseconds(graphics::VulkanSwapchain::kAcquireTimeoutNs);
+  for (;;) {
+    std::uint32_t limit = 0;
+    {
+      const std::lock_guard guard(lock_);
+      if (swapchain_ == nullptr) return std::shared_ptr<Drawable>();
+      const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - Clock::now()).count();
+      const bool may_block = MayBlockOnAcquire();
+      const std::uint64_t wait_ns = may_block && left > 0 ? static_cast<std::uint64_t>(left) : 0;
+      NIGHTCAP_TRY(frame, swapchain_->Acquire(wait_ns));
+      if (frame) return Wrap(*frame);
+      if (may_block || left <= 0) {
+        if (Clock::now() >= deadline) {
+          std::fprintf(stderr, "  [metal] nextDrawable: no image within %llu ms\n",
+                       static_cast<unsigned long long>(graphics::VulkanSwapchain::kAcquireTimeoutNs / 1'000'000));
+        }
+        return std::shared_ptr<Drawable>();
+      }
+      limit = swapchain_->hold_limit();
+    }
+    std::unique_lock held(held_lock_);
+    held_changed_.wait_until(held, deadline, [&] { return held_ < limit; });
+  }
+}
+
+bool Layer::MayBlockOnAcquire() {
+  const std::lock_guard held(held_lock_);
+  if (held_generation_ != swapchain_->generation()) {
+    held_generation_ = swapchain_->generation();
+    held_ = 0;
+  }
+  return held_ < swapchain_->hold_limit();
+}
+
+std::shared_ptr<Layer::Drawable> Layer::Wrap(const graphics::VulkanSwapchain::Frame& frame) {
+  {
+    const std::lock_guard held(held_lock_);
+    if (held_generation_ != frame.generation) {
+      held_generation_ = frame.generation;
+      held_ = 0;
+    }
+    ++held_;
+  }
   auto drawable = std::make_shared<Drawable>();
   drawable->layer = shared_from_this();
-  drawable->frame = *frame;
-  drawable->texture = Texture::WrapSwapchainImage(frame->image, frame->view, frame->acquired, *FindMetalFormat(frame->format),
-                                                  frame->extent, drawable->layer, frame->generation);
+  drawable->frame = frame;
+  drawable->texture = Texture::WrapSwapchainImage(frame.image, frame.view, frame.acquired, *FindMetalFormat(frame.format),
+                                                  frame.extent, drawable->layer, frame.generation);
   return drawable;
+}
+
+void Layer::Return(const Drawable& drawable) {
+  if (drawable.returned.exchange(true)) return;
+  {
+    const std::lock_guard held(held_lock_);
+    if (drawable.frame.generation != held_generation_ || held_ == 0) return;
+    --held_;
+  }
+  held_changed_.notify_all();
 }
 
 bool Layer::IsLive(std::uint64_t generation) {
@@ -244,12 +298,17 @@ bool Layer::IsLive(std::uint64_t generation) {
 }
 
 Result<void> Layer::Present(const Drawable& drawable) {
-  graphics::ChromeTraceWriter* const trace = graphics::ActiveProfileTrace();
-  const std::uint64_t presented_ns = graphics::TraceClockNanos();
+  perf::TraceWriter* const trace = perf::ActiveProfileTrace();
+  const std::uint64_t presented_ns = perf::TraceClockNanos();
   SummarizeFrame(presented_ns);
   if (trace != nullptr) RecordProfiledFrame(trace, presented_ns);
-  graphics::TraceScope scope(trace, "present drawable", "present");
+  perf::TraceScope scope(trace, "present drawable", "present");
   const std::lock_guard guard(lock_);
+  struct Returned {
+    Layer* layer;
+    const Drawable& drawable;
+    ~Returned() { layer->Return(drawable); }
+  } returned{this, drawable};
   if (!drawable.texture->IsLive()) return fail("the drawable's image is gone");
   const std::lock_guard queue(device_->queue_lock());
   graphics::VulkanSwapchain::Frame frame = drawable.frame;

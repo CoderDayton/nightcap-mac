@@ -23,8 +23,7 @@ add_library(nightcap_platform STATIC
   sdl_clipboard.cc
   sdl_display_refresh.cc
   sdl_events.cc
-  sdl_gamepad_manager.cc
-  sdl_platform_runtime.cc)
+  sdl_gamepad.cc)
 add_library(Nightcap::Platform ALIAS nightcap_platform)
 target_include_directories(nightcap_platform
   PUBLIC "${PROJECT_SOURCE_DIR}/include"

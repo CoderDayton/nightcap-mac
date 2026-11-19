@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 
-#include "nightcap/graphics/chrome_trace_writer.h"
+#include "nightcap/perf/trace.h"
 
 namespace nightcap::metal {
 
@@ -95,7 +95,7 @@ void BufferRecycler::Zero() {
     dirty_.pop_front();
     guard.unlock();
     {
-      graphics::TraceScope zone(graphics::ActiveProfileTrace(), "zero recycled buffer", "memory");
+      perf::TraceScope zone(perf::ActiveProfileTrace(), "zero recycled buffer", "memory");
       zone.Arg("kib", static_cast<std::int64_t>(held.length >> 10));
       std::fill_n(static_cast<std::byte*>(held.contents), held.length, std::byte{0});
     }

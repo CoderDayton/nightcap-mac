@@ -4,7 +4,7 @@
 #include "nightcap/metal/resources.h"
 
 #include "buffer_recycler.h"
-#include "nightcap/graphics/chrome_trace_writer.h"
+#include "nightcap/perf/trace.h"
 
 #include <vk_mem_alloc.h>
 
@@ -97,7 +97,7 @@ Device::~Device() {
 
 Result<std::unique_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, std::uint64_t length,
                                                StorageMode storage) {
-  graphics::TraceScope zone(graphics::ActiveProfileTrace(), "create buffer", "memory");
+  perf::TraceScope zone(perf::ActiveProfileTrace(), "create buffer", "memory");
   zone.Arg("kib", static_cast<std::int64_t>(length >> 10));
   zone.Arg("storage", static_cast<std::int64_t>(storage));
   if (length == 0) return fail("a buffer needs a length");
@@ -169,7 +169,7 @@ Buffer::~Buffer() {
 
 Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device,
                                                  const TextureDescriptor& descriptor) {
-  graphics::TraceScope zone(graphics::ActiveProfileTrace(), "create texture", "memory");
+  perf::TraceScope zone(perf::ActiveProfileTrace(), "create texture", "memory");
   zone.Arg("width", static_cast<std::int64_t>(descriptor.width));
   zone.Arg("height", static_cast<std::int64_t>(descriptor.height));
   if (!ValidDescriptor(descriptor)) return fail("the texture descriptor is not valid");

@@ -8,10 +8,11 @@ if(NOT TARGET Nightcap::Platform)
 endif()
 
 add_library(nightcap_window_support STATIC
-  creation_policy.cc
-  pointer_capture_owner.cc
-  right_drag_motion_trace.cc
-  text_input_owner.cc)
+  ime.cc
+  mouse_grab.cc
+  pan_jump_log.cc
+  sdl_mouse.cc
+  window_flags.cc)
 add_library(Nightcap::WindowSupport ALIAS nightcap_window_support)
 # Includes are "window/<name>.h", private to the window module and its tests.
 target_include_directories(nightcap_window_support PUBLIC "${PROJECT_SOURCE_DIR}/src")

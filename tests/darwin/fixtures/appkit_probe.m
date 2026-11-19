@@ -405,6 +405,7 @@ static int g_launch_step, g_will_at, g_open_at, g_did_at, g_opened, g_last_link_
 @end
 
 int probe_launch(void) {
+  g_launch_step = g_will_at = g_open_at = g_did_at = g_opened = g_last_link_length = 0;
   [NSApp setDelegate:[LaunchDelegate new]];
   [NSApp finishLaunching];
   return g_will_at * 100 + g_open_at * 10 + g_did_at;
@@ -557,6 +558,31 @@ int probe_display_link_rate(void) {
   [link invalidate];
   if (slowed < 3 || slowed > 8) return -100 - slowed;
   return g_ticks == paused_at ? 1 : -3;
+}
+
+typedef struct {
+  NSUInteger location, length;
+} NSRange;
+@interface NSTextView (InputMethod)
+- (BOOL)hasMarkedText;
+- (NSRange)markedRange;
+- (NSRange)selectedRange;
+- (void)setEditable:(BOOL)editable;
+@end
+
+int probe_editor_length(void) { return (int)[[g_editor string] length]; }
+int probe_editor_char(int index) { return [[g_editor string] characterAtIndex:(NSUInteger)index]; }
+int probe_editor_marked_length(void) { return [g_editor hasMarkedText] ? (int)[g_editor markedRange].length : -1; }
+int probe_editor_marked_location(void) { return [g_editor hasMarkedText] ? (int)[g_editor markedRange].location : -1; }
+int probe_editor_selection(void) {
+  NSRange range = [g_editor selectedRange];
+  return (int)(range.location * 100 + range.length);
+}
+int probe_editor_resign(void) { return [g_window makeFirstResponder:[g_window contentView]]; }
+int probe_editor_focus(void) { return [g_window makeFirstResponder:g_editor]; }
+int probe_editor_read_only(void) {
+  [g_editor setEditable:NO];
+  return 0;
 }
 
 int main(void) { return 0; }

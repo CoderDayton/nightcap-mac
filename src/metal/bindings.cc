@@ -3,7 +3,7 @@
 
 #include "bindings.h"
 
-#include "nightcap/graphics/chrome_trace_writer.h"
+#include "nightcap/perf/trace.h"
 
 #include <algorithm>
 #include <chrono>
@@ -68,7 +68,7 @@ struct DescriptorCache::Pools {
     create.poolSizeCount = static_cast<std::uint32_t>(std::size(kSizes));
     create.pPoolSizes = kSizes;
     VkDescriptorPool pool = VK_NULL_HANDLE;
-    const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "grow descriptor pool", "metal");
+    const perf::TraceScope zone(perf::ActiveProfileTrace(), "grow descriptor pool", "metal");
     if (const VkResult result = vkCreateDescriptorPool(vk, &create, nullptr, &pool); result != VK_SUCCESS) {
       return VulkanFail("vkCreateDescriptorPool", result);
     }

@@ -378,6 +378,7 @@ void add_fallback(Builder& builder) {
 }
 
 void ak_dealloc(Id self, Sel) {
+  text_input_forget(self);
   kvo_forget(self);
   if (void* slot = state_slot(self)) delete static_cast<Obj*>(slot);
   state_slot(self) = nullptr;
@@ -491,11 +492,14 @@ std::vector<appkit::Display> screen_displays() {
   static std::mutex mutex;
   static std::vector<appkit::Display> cached;
   static std::chrono::steady_clock::time_point fetched;
+  static const appkit::Backend* source = nullptr;
   const auto now = std::chrono::steady_clock::now();
   std::lock_guard<std::mutex> lock(mutex);
-  if (cached.empty() || now - fetched >= std::chrono::seconds(1)) {
-    cached = appkit_backend().displays();
+  appkit::Backend& backend = appkit_backend();
+  if (cached.empty() || source != &backend || now - fetched >= std::chrono::seconds(1)) {
+    cached = backend.displays();
     fetched = now;
+    source = &backend;
   }
   return cached;
 }
@@ -646,6 +650,7 @@ void window_set_key_state(Id self, bool key) {
     post("NSWindowDidResignKeyNotification", self);
     tell_delegate(self, "windowDidResignMain:", nullptr);
   }
+  text_input_focus_changed();
 }
 
 void window_make_key_and_order_front(Id self, Sel, Id) {
@@ -720,6 +725,7 @@ signed char window_make_first_responder(Id self, Sel, Id responder) {
   if (s.first_responder != nullptr && msg<signed char>(s.first_responder, "resignFirstResponder") == 0) return 0;
   s.first_responder = responder;
   if (responder != nullptr) msg<signed char>(responder, "becomeFirstResponder");
+  text_input_focus_changed();
   return 1;
 }
 

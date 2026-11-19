@@ -108,7 +108,7 @@ void blit_end(Id, Sel) {}
 
 void blit_texture_to_buffer(Id self, Sel, Id texture, std::uint64_t slice, std::uint64_t level, Triple origin,
                             Triple size, Id buffer, std::uint64_t offset, std::uint64_t bytes_per_row, std::uint64_t) {
-  const auto source = texture_of(texture);
+  const auto source = game_texture_of(texture);
   const auto target = buffer_of(buffer);
   if (source == nullptr || target == nullptr) return;
   report("copyFromTexture:toBuffer:", encoder_commands(self).CopyTextureToBuffer(
@@ -117,25 +117,13 @@ void blit_texture_to_buffer(Id self, Sel, Id texture, std::uint64_t slice, std::
 void blit_buffer_to_texture(Id self, Sel, Id buffer, std::uint64_t offset, std::uint64_t bytes_per_row, std::uint64_t,
                             Triple size, Id texture, std::uint64_t slice, std::uint64_t level, Triple origin) {
   const auto source = buffer_of(buffer);
-  const auto target = texture_of(texture);
+  const auto target = game_texture_of(texture);
   if (source == nullptr || target == nullptr) return;
-  const auto* contents = static_cast<const std::uint8_t*>(source->contents());
-  const bool readable = contents != nullptr && offset < source->length();
-  std::shared_ptr<metal::Buffer> staged;
-  metal::TextureRegion staged_region;
-  switch (override_upload(texture, level, origin, size, readable ? contents + offset : nullptr,
-                          readable ? source->length() - offset : 0, bytes_per_row, &staged, &staged_region)) {
-    case OverrideUpload::kStaged:
-      report("copyFromBuffer:toTexture:",
-             encoder_commands(self).CopyBufferToTexture(std::move(staged), 0, 0, texture_of(texture), staged_region));
-      return;
-    case OverrideUpload::kDropped:
-      return;
-    case OverrideUpload::kAsIs:
-      break;
-  }
-  report("copyFromBuffer:toTexture:", encoder_commands(self).CopyBufferToTexture(
-                                          source, offset, clamp32(bytes_per_row), target, region_of(slice, level, origin, size)));
+  CommandBuffer& commands = encoder_commands(self);
+  const Result<void> copied =
+      commands.CopyBufferToTexture(source, offset, clamp32(bytes_per_row), target, region_of(slice, level, origin, size));
+  report("copyFromBuffer:toTexture:", copied);
+  if (copied) note_blit_upload(texture, slice, level, origin, size, source, offset, bytes_per_row, commands);
 }
 
 void blit_buffer_to_buffer(Id self, Sel, Id source, std::uint64_t source_offset, Id target,

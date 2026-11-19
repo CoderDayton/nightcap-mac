@@ -1,0 +1,23 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <SDL3/SDL_video.h>
+
+namespace nightcap::window {
+
+enum class Surface { kNone, kOpenGl, kVulkan };
+
+struct WindowLook {
+  Surface surface = Surface::kOpenGl;
+  bool game = false;
+  bool high_density = false;
+  bool resizable = false;
+  bool borderless = false;
+  bool fullscreen = false;
+};
+
+SDL_WindowFlags WindowFlagsFor(const WindowLook& look);
+
+}

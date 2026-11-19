@@ -76,8 +76,10 @@ class VulkanSwapchain final {
   // The window's size in pixels, from its resize events.
   void SetPixelSize(std::uint32_t width, std::uint32_t height);
 
+  static constexpr std::uint64_t kAcquireTimeoutNs = 1'000'000'000ULL;
+
   // Empty while no image can be had. Every frame returned must be presented.
-  Result<std::optional<Frame>> Acquire();
+  Result<std::optional<Frame>> Acquire(std::uint64_t timeout_ns = kAcquireTimeoutNs);
   Result<void> Present(const Frame& frame);
 
   VkFormat format() const { return format_.format; }
@@ -88,6 +90,7 @@ class VulkanSwapchain final {
   // Counts rebuilds. A frame from an earlier one names images that no
   // longer exist and must not be drawn to or presented.
   std::uint64_t generation() const { return generation_; }
+  std::uint32_t hold_limit() const;
 
  private:
   VulkanSwapchain(const VulkanDevice& device, SDL_Window* window) : device_(device), window_(window) {}
@@ -113,6 +116,7 @@ class VulkanSwapchain final {
   VkSemaphore spare_acquire_ = VK_NULL_HANDLE;
   std::vector<VkSemaphore> rendered_semaphores_;
   std::uint64_t generation_ = 0;
+  std::uint32_t surface_min_images_ = 0;
   std::atomic<std::uint32_t> pixel_width_{0};
   std::atomic<std::uint32_t> pixel_height_{0};
   std::atomic<bool> stale_{true};

@@ -15,8 +15,8 @@ inline constexpr char kApplicationName[] = "Nightcap";
 // with its launcher.
 inline constexpr char kApplicationId[] = "io.github.CoderDayton.nightcap-next";
 
-// Call before SDL initializes video.
-Status ConfigureSdlApplicationMetadata();
+Status StartSdlApplication();
+void StopSdlApplication();
 
 // X11 needs this for _NET_WM_ICON; Wayland takes the icon from the app ID.
 Status ApplySdlWindowIcon(SDL_Window* window);

@@ -21,6 +21,7 @@ struct HeadlessBackend::Impl {
   std::mutex lock;
   std::map<int, Win> windows;
   std::deque<RawEvent> queue;
+  TextInputState text;
   int next = 1;
 };
 
@@ -74,6 +75,25 @@ void HeadlessBackend::poll(int timeout_ms, std::vector<RawEvent>& out) {
   std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms, 2)));
 }
 void HeadlessBackend::wake() {}
+void HeadlessBackend::start_text_input(int window, const TextInputRect& caret) {
+  const std::lock_guard guard(impl_->lock);
+  TextInputState& text = impl_->text;
+  if (!text.active || text.window != window) ++text.starts;
+  text.window = window;
+  text.active = true;
+  text.caret = caret;
+}
+void HeadlessBackend::stop_text_input(int window) {
+  const std::lock_guard guard(impl_->lock);
+  TextInputState& text = impl_->text;
+  if (!text.active || text.window != window) return;
+  text.active = false;
+  ++text.stops;
+}
+HeadlessBackend::TextInputState HeadlessBackend::text_input() const {
+  const std::lock_guard guard(impl_->lock);
+  return impl_->text;
+}
 void HeadlessBackend::inject(RawEvent event) {
   const std::lock_guard guard(impl_->lock);
   impl_->queue.push_back(std::move(event));
@@ -88,7 +108,9 @@ std::unique_ptr<appkit::Backend>& backend_slot() {
 }
 }  // namespace
 
-void set_appkit_backend(std::unique_ptr<appkit::Backend> backend) { backend_slot() = std::move(backend); }
+std::unique_ptr<appkit::Backend> set_appkit_backend(std::unique_ptr<appkit::Backend> backend) {
+  return std::exchange(backend_slot(), std::move(backend));
+}
 
 appkit::Backend& appkit_backend() {
   auto& slot = backend_slot();

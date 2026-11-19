@@ -14,16 +14,18 @@
 #include <string>
 #include <utility>
 
-#include "nightcap/graphics/chrome_trace_writer.h"
-#include "nightcap/graphics/present_mode_policy.h"
+#include "nightcap/graphics/vulkan_present_mode.h"
+#include "nightcap/perf/trace.h"
 
 namespace nightcap::graphics {
 namespace {
 
+using perf::ActiveProfileTrace;
+using perf::TraceScope;
+
 constexpr std::uint32_t kNoExtent = std::numeric_limits<std::uint32_t>::max();
 // Long enough for a compositor to release an image, short enough that a
 // hidden window does not hang the render thread.
-constexpr std::uint64_t kAcquireTimeoutNs = 1'000'000'000ULL;
 
 std::uint64_t NowNs() {
   return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -178,19 +180,14 @@ Result<bool> VulkanSwapchain::Rebuild() {
   }
   modes.resize(count);
   if (!device_.fifo_latest_ready()) std::erase(modes, VK_PRESENT_MODE_FIFO_LATEST_READY_KHR);
-  const PresentModePolicy policy = CachedPresentModePolicy();
-  const std::vector<VkPresentModeKHR> allowed = FilterPresentModes(policy, modes);
-  // Every surface supports FIFO.
-  const bool pick_first = policy != PresentModePolicy::kHostDefault && !allowed.empty();
-  const VkPresentModeKHR mode = pick_first ? allowed.front() : VK_PRESENT_MODE_FIFO_KHR;
+  const VkPresentModeKHR mode = ChoosePresentMode(CurrentPresentModePolicy(), modes).mode;
 
   const VkSurfaceFormatKHR format = PickSurfaceFormat(formats);
   constexpr VkImageUsageFlags kOptionalUsage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
   VkSwapchainCreateInfoKHR info{};
   info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
   info.surface = surface_;
-  info.minImageCount = PreferSwapchainMinImageCount(policy, capabilities.minImageCount + 1,
-                                                    capabilities.minImageCount, capabilities.maxImageCount);
+  info.minImageCount = SwapchainImageCount(capabilities.minImageCount, capabilities.maxImageCount);
   info.imageFormat = format.format;
   info.imageColorSpace = format.colorSpace;
   info.imageExtent = extent;
@@ -207,7 +204,7 @@ Result<bool> VulkanSwapchain::Rebuild() {
   vkDeviceWaitIdle(device);
   VkSwapchainKHR created = VK_NULL_HANDLE;
   const VkResult create_result =
-      CreateSwapchainWithPresentModeFallback(info, VK_PRESENT_MODE_FIFO_KHR, [&](const VkSwapchainCreateInfoKHR& i) {
+      CreateSwapchainWithFallback(info, VK_PRESENT_MODE_FIFO_KHR, [&](const VkSwapchainCreateInfoKHR& i) {
         return vkCreateSwapchainKHR(device, &i, nullptr, &created);
       });
   if (create_result != VK_SUCCESS) return VulkanFail("vkCreateSwapchainKHR", create_result);
@@ -223,6 +220,7 @@ Result<bool> VulkanSwapchain::Rebuild() {
     return VulkanFail("vkGetSwapchainImagesKHR", result);
   }
   ++generation_;
+  surface_min_images_ = capabilities.minImageCount;
   images_.resize(count);
   if (const VkResult result = vkGetSwapchainImagesKHR(device, swapchain_, &count, images_.data());
       result != VK_SUCCESS) {
@@ -248,12 +246,18 @@ Result<bool> VulkanSwapchain::Rebuild() {
   }
   NIGHTCAP_TRY(spare, NewSemaphore(device));
   spare_acquire_ = spare;
-  std::fprintf(stderr, "  [vulkan] swapchain %ux%u, %zu images, %s\n", extent.width, extent.height, images_.size(),
-               PresentModeKhrName(present_mode_));
+  std::fprintf(stderr, "  [vulkan] swapchain %ux%u, %zu images (asked %u), %s\n", extent.width, extent.height,
+               images_.size(), info.minImageCount, PresentModeKhrName(present_mode_));
   return true;
 }
 
-Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire() {
+std::uint32_t VulkanSwapchain::hold_limit() const {
+  const auto images = static_cast<std::uint32_t>(images_.size());
+  if (images == 0) return std::numeric_limits<std::uint32_t>::max();
+  return images > surface_min_images_ ? images - surface_min_images_ + 1 : 1;
+}
+
+Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint64_t timeout_ns) {
   // Twice: an out-of-date swapchain is rebuilt once and tried again.
   for (int attempt = 0; attempt < 2; ++attempt) {
     if (stale_.load(std::memory_order_acquire) || swapchain_ == VK_NULL_HANDLE) {
@@ -265,7 +269,7 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire() {
     TraceScope acquire(ActiveProfileTrace(), "acquire swapchain image", "present");
     const std::uint64_t acquire_start = NowNs();
     const VkResult result =
-        vkAcquireNextImageKHR(device_.device(), swapchain_, kAcquireTimeoutNs, semaphore, VK_NULL_HANDLE, &index);
+        vkAcquireNextImageKHR(device_.device(), swapchain_, timeout_ns, semaphore, VK_NULL_HANDLE, &index);
     DriverWaitTotals().acquire_ns.fetch_add(NowNs() - acquire_start, std::memory_order_relaxed);
     acquire.Arg("result", result);
     if (result == VK_ERROR_OUT_OF_DATE_KHR) {

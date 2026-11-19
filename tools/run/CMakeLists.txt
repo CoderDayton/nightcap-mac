@@ -11,6 +11,7 @@ target_link_libraries(nightcap PRIVATE
   Nightcap::Diagnostics
   Nightcap::Desktop
   Nightcap::CustomFont
+  Nightcap::Graphics
   Nightcap::Perf
   Nightcap::Network
   Nightcap::GameSession

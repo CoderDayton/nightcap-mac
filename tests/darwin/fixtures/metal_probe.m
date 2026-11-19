@@ -151,6 +151,15 @@ typedef struct {
 - (id)layer;
 @end
 
+@interface NSApplication : NSObject
++ (id)sharedApplication;
+- (id)nextEventMatchingMask:(unsigned long long)mask untilDate:(id)date inMode:(id)mode dequeue:(BOOL)dequeue;
+@end
+
+static void pump_events(void) {
+  [[NSApplication sharedApplication] nextEventMatchingMask:~0ULL untilDate:nil inMode:nil dequeue:YES];
+}
+
 @interface NSWindow : NSObject
 - (id)initWithContentRect:(NSRect)rect styleMask:(NSUInteger)style backing:(NSUInteger)backing defer:(BOOL)defer;
 - (void)setContentView:(id)view;
@@ -268,15 +277,16 @@ int probe_texture(void) {
   t.width = 3;
   t.height = 3;
   t.storageMode = 2;
+  const NSUInteger before = [device() currentAllocatedSize];
   id<MTLTexture> texture = [device() newTextureWithDescriptor:t];
   [t release];
   if (texture == nil) return 0;
   [texture setLabel:nil];
   int ok = [texture width] == 3 && [texture height] == 3 && [texture depth] == 1 && [texture pixelFormat] == 80 &&
            [texture textureType] == 2 && [texture mipmapLevelCount] == 1 && [texture storageMode] == 2 &&
-           ![texture isFramebufferOnly] && [texture device] == (id)device() && [device() currentAllocatedSize] > 0;
+           ![texture isFramebufferOnly] && [texture device] == (id)device() && [device() currentAllocatedSize] > before;
   [texture release];
-  return ok && [device() currentAllocatedSize] == 0;
+  return ok && [device() currentAllocatedSize] == before;
 }
 
 int probe_bad_texture(void) {
@@ -506,6 +516,7 @@ int probe_layer_setup(void) {
 int probe_layer_frames(int frames) {
   int shown = 0;
   for (int i = 0; i < frames; i++) {
+    pump_events();
     id<CAMetalDrawable> drawable = [g_layer nextDrawable];
     if (drawable == nil) continue;
     id<MTLTexture> texture = [drawable texture];
@@ -521,6 +532,7 @@ int probe_layer_frames(int frames) {
 }
 
 int probe_layer_width(void) {
+  pump_events();
   id<CAMetalDrawable> drawable = [g_layer nextDrawable];
   int width = (int)[[drawable texture] width];
   [drawable present];
@@ -555,6 +567,7 @@ static volatile int g_presents_seen;
 // buffer, so it is already released when the present happens.
 static void present_timed(int index, double at, double after) {
   void* pool = objc_autoreleasePoolPush();
+  pump_events();
   id<CAMetalDrawable> drawable = [g_layer nextDrawable];
   id<MTLCommandBuffer> commands = [queue() commandBuffer];
   [[commands renderCommandEncoderWithDescriptor:clear_pass([drawable texture], 0.2, 0.2, 0.2)] endEncoding];
@@ -580,6 +593,56 @@ int probe_layer_timed(void) {
   if (g_presented[0] < asked - 0.001) return -2;
   if (g_presented[1] - g_presented[0] < 0.049) return -3;
   return 1;
+}
+
+static id<MTLTexture> g_override_texture;
+
+static unsigned char override_byte(int i) { return (unsigned char)(i * 3 + 1); }
+
+void* probe_override_upload(void) {
+  MTLTextureDescriptor* t = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:70 width:4 height:4 mipmapped:YES];
+  id<MTLTexture> texture = [device() newTextureWithDescriptor:t];
+  unsigned char mip[16];
+  for (int i = 0; i < 16; i++) mip[i] = 9;
+  [texture replaceRegion:(MTLRegion){{0, 0, 0}, {2, 2, 1}} mipmapLevel:1 withBytes:mip bytesPerRow:8];
+  id<MTLBuffer> from = [device() newBufferWithLength:64 options:0];
+  id<MTLCommandBuffer> commands = [queue() commandBuffer];
+  id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+  [blit copyFromBuffer:from
+           sourceOffset:0
+      sourceBytesPerRow:16
+    sourceBytesPerImage:64
+             sourceSize:(MTLSize){4, 4, 1}
+              toTexture:texture
+       destinationSlice:0
+       destinationLevel:0
+      destinationOrigin:(MTLOrigin){0, 0, 0}];
+  [blit endEncoding];
+  unsigned char* bytes = [from contents];
+  for (int i = 0; i < 64; i++) bytes[i] = override_byte(i);
+  [commands commit];
+  [commands waitUntilCompleted];
+  [from release];
+  g_override_texture = texture;
+  return texture;
+}
+
+int probe_override_readback(void) {
+  id<MTLBuffer> pixels = [device() newBufferWithLength:64 options:0];
+  id<MTLCommandBuffer> commands = [queue() commandBuffer];
+  read_back(commands, g_override_texture, 4, pixels);
+  [commands commit];
+  [commands waitUntilCompleted];
+  const unsigned char* bytes = [pixels contents];
+  int ok = [g_override_texture width] == 4 && [g_override_texture pixelFormat] == 70;
+  for (int i = 0; i < 64; i++) ok = ok && bytes[i] == override_byte(i);
+  [pixels release];
+  return ok;
+}
+
+void probe_override_release(void) {
+  [g_override_texture release];
+  g_override_texture = nil;
 }
 
 int main(void) { return 0; }
@@ -788,6 +851,64 @@ int probe_draw(const void* vertex_lib, NSUInteger vertex_size, const void* fragm
   [sampler release];
   [texture release];
   return ok;
+}
+
+int probe_override_first_draw(const void* vertex_lib, NSUInteger vertex_size, const void* fragment_lib,
+                              NSUInteger fragment_size) {
+  id vertex = function_from(vertex_lib, vertex_size);
+  id fragment = function_from(fragment_lib, fragment_size);
+  if (vertex == nil || fragment == nil) return -1;
+  MTLRenderPipelineDescriptor* descriptor = [[MTLRenderPipelineDescriptor alloc] init];
+  [descriptor colorAttachments][0].pixelFormat = 70;
+  descriptor.vertexFunction = vertex;
+  descriptor.fragmentFunction = fragment;
+  MTLVertexDescriptor* vertices = [MTLVertexDescriptor vertexDescriptor];
+  [vertices attributes][0].format = 31;
+  [vertices attributes][1].format = 31;
+  [vertices attributes][1].offset = 16;
+  [vertices layouts][0].stride = 32;
+  descriptor.vertexDescriptor = vertices;
+  id error = nil;
+  id pipeline = [(id)device() newRenderPipelineStateWithDescriptor:descriptor error:&error];
+  if (pipeline == nil || error != nil) return -2;
+  MTLSamplerDescriptor* sampling = [[MTLSamplerDescriptor alloc] init];
+  id sampler = [(id)device() newSamplerStateWithDescriptor:sampling];
+  if (sampler == nil) return -3;
+
+  const float corners[] = {-1, 1, 0, 1, 0.5f, 0.5f, 0, 1, 3, 1, 0, 1, 0.5f, 0.5f, 0, 1, -1, -3, 0, 1, 0.5f, 0.5f, 0, 1};
+  const float still[4] = {0, 0, 0, 0};
+  id<MTLBuffer> mesh = [device() newBufferWithBytes:corners length:sizeof(corners) options:0];
+  id<MTLBuffer> offset = [device() newBufferWithBytes:still length:sizeof(still) options:0];
+  MTLTextureDescriptor* t = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:70 width:4 height:4 mipmapped:YES];
+  id<MTLTexture> sampled = [device() newTextureWithDescriptor:t];
+  unsigned char level[64];
+  for (int i = 0; i < 64; i++) level[i] = override_byte(i);
+  [sampled replaceRegion:(MTLRegion){{0, 0, 0}, {4, 4, 1}} mipmapLevel:0 withBytes:level bytesPerRow:16];
+
+  id<MTLTexture> drawn = target(8);
+  id<MTLBuffer> pixels = [device() newBufferWithLength:8 * 8 * 4 options:0];
+  id<MTLCommandBuffer> commands = [queue() commandBuffer];
+  id render = [commands renderCommandEncoderWithDescriptor:clear_pass(drawn, 0.0, 0.0, 0.0)];
+  if (render == nil) return -4;
+  [render setRenderPipelineState:pipeline];
+  [render setVertexBuffer:mesh offset:0 atIndex:0];
+  [render setVertexBuffer:offset offset:0 atIndex:1];
+  [render setFragmentTexture:sampled atIndex:0];
+  [render setFragmentSamplerState:sampler atIndex:0];
+  [render setViewport:(MTLViewport){0, 0, 8, 8, 0, 1}];
+  [render drawPrimitives:3 vertexStart:0 vertexCount:3];
+  [render endEncoding];
+  read_back(commands, drawn, 8, pixels);
+  [commands commit];
+  [commands waitUntilCompleted];
+  const unsigned char* centre = (const unsigned char*)[pixels contents] + (4 * 8 + 4) * 4;
+  int result = [commands status] == 4 ? centre[0] : -5;
+  if (centre[0] != centre[1] || centre[1] != centre[2]) result = -1000 - centre[0];
+  [pipeline release];
+  [sampler release];
+  [sampled release];
+  [drawn release];
+  return result;
 }
 
 // The test's kernel over a grid of eight threads: 1 when each wrote its word.

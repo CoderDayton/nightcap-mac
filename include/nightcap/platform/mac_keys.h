@@ -25,7 +25,7 @@ struct KeyCharacters {
   std::string text;
   std::string ignoring_modifiers;
 };
-KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod);
+KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool text_input_active = false);
 
 }
 

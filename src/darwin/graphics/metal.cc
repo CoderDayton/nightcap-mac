@@ -15,6 +15,7 @@
 #include <cstring>
 #include <atomic>
 #include <mutex>
+#include <string>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -28,8 +29,8 @@
 #include "nightcap/metal/command.h"
 #include "nightcap/metal/resources.h"
 #endif
+#include "nightcap/perf/trace.h"
 #if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
-#include "nightcap/graphics/chrome_trace_writer.h"
 #include "nightcap/graphics/texture_override.h"
 #endif
 
@@ -70,13 +71,28 @@ struct BufferState {
   Retained device;
   std::shared_ptr<Buffer> buffer;
 };
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+class ShownTexture final : public graphics::OverrideTarget {
+ public:
+  ShownTexture(Id device, const TextureDescriptor& asked) : device_(device), asked_(asked) {}
+
+  Result<void> Show(const graphics::Replacement& replacement) override;
+  void Hide() override { shown_.store(nullptr, std::memory_order_release); }
+  std::shared_ptr<Texture> get() const { return shown_.load(std::memory_order_acquire); }
+
+ private:
+  Id device_;
+  TextureDescriptor asked_;
+  std::atomic<std::shared_ptr<Texture>> shown_;
+};
+#endif
+
 struct TextureState {
   Retained device;
   std::shared_ptr<Texture> texture;
 #if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
-  std::optional<TextureDescriptor> reported;
-  std::shared_ptr<graphics::TextureOverrides> overrides;
-  std::unique_ptr<graphics::OverrideTexture> override;
+  std::shared_ptr<ShownTexture> shown;
+  std::shared_ptr<graphics::TextureOverrideSession> session;
 #endif
 };
 
@@ -105,19 +121,55 @@ std::optional<graphics::TexelLayout> override_layout(std::uint64_t pixel_format)
   }
 }
 
-std::unique_ptr<graphics::OverrideTexture> override_for(const graphics::TextureOverrides& overrides,
-                                                        const TextureDescriptor& asked) {
+void attach_override(Id device, Id texture, const graphics::TextureOverrides& overrides,
+                     const TextureDescriptor& asked) {
   const std::optional<graphics::TexelLayout> layout = override_layout(asked.pixel_format);
   constexpr std::uint64_t kWritten = metal::kTextureUsageShaderWrite | metal::kTextureUsageRenderTarget;
   if (!layout || asked.type != TextureType::k2D || asked.depth != 1 || asked.array_length != 1 ||
-      asked.sample_count != 1 || (asked.usage & kWritten) != 0 || !overrides.MayReplace(asked.width, asked.height)) {
-    return nullptr;
+      asked.sample_count != 1 || (asked.usage & kWritten) != 0) {
+    return;
   }
-  auto out = std::make_unique<graphics::OverrideTexture>();
-  out->layout = *layout;
-  out->width = asked.width;
-  out->height = asked.height;
-  return out;
+  auto shown = std::make_shared<ShownTexture>(device, asked);
+  std::unique_ptr<graphics::TextureOverrideSession> session =
+      overrides.Attach({*layout, asked.width, asked.height, asked.mip_levels}, shown);
+  if (session == nullptr) return;
+  TextureState& held = *state<TextureState>(texture);
+  held.shown = std::move(shown);
+  held.session = std::move(session);
+}
+
+Result<void> ShownTexture::Show(const graphics::Replacement& replacement) {
+  if (replacement.levels.empty()) return fail("the override has no pixels");
+  const std::shared_ptr<Device> device = device_of(device_);
+  TextureDescriptor made = asked_;
+  made.width = replacement.levels.front().width;
+  made.height = replacement.levels.front().height;
+  made.mip_levels = static_cast<std::uint32_t>(replacement.levels.size());
+  made.pixel_format = asked_.pixel_format % 2 == 1 ? 71 : 70;
+  NIGHTCAP_TRY(texture, Texture::Create(device, made));
+  std::uint64_t total = 0;
+  for (const graphics::RgbaImage& level : replacement.levels) total += level.pixels.size();
+  NIGHTCAP_TRY(staging, Buffer::Create(device, total, StorageMode::kShared));
+  auto* out = static_cast<std::uint8_t*>(staging->contents());
+  for (const graphics::RgbaImage& level : replacement.levels) {
+    std::memcpy(out, level.pixels.data(), level.pixels.size());
+    out += level.pixels.size();
+  }
+  const std::shared_ptr<Buffer> source = std::move(staging);
+  const std::shared_ptr<Texture> target = std::move(texture);
+  const Result<void> uploaded = run_now(device_, [&](metal::CommandBuffer& commands) -> Result<void> {
+    std::uint64_t offset = 0;
+    for (std::size_t i = 0; i < replacement.levels.size(); ++i) {
+      const graphics::RgbaImage& level = replacement.levels[i];
+      NIGHTCAP_TRY_VOID(commands.CopyBufferToTexture(source, offset, level.width * 4, target,
+                                                     region_of(0, i, {0, 0, 0}, {level.width, level.height, 1})));
+      offset += level.pixels.size();
+    }
+    return {};
+  });
+  if (!uploaded) return uploaded;
+  shown_.store(target, std::memory_order_release);
+  return {};
 }
 #endif
 
@@ -160,14 +212,9 @@ TextureDescriptor read_descriptor(Id descriptor) {
 }
 
 Id device_new_texture(Id self, Sel, Id descriptor) {
-  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "newTexture", "metal");
+  const perf::TraceScope zone(perf::ActiveProfileTrace(), "newTexture", "metal");
   if (descriptor == nullptr) return nullptr;
   const TextureDescriptor asked = read_descriptor(descriptor);
-#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
-  std::shared_ptr<graphics::TextureOverrides> overrides = g_texture_overrides.load(std::memory_order_acquire);
-  std::unique_ptr<graphics::OverrideTexture> override =
-      overrides != nullptr && overrides->enabled() ? override_for(*overrides, asked) : nullptr;
-#endif
   auto texture = Texture::Create(state<DeviceState>(self)->device, asked);
   if (!texture) {
     std::fprintf(stderr, "  [metal] newTextureWithDescriptor: %s\n", texture.error().message.c_str());
@@ -175,12 +222,8 @@ Id device_new_texture(Id self, Sel, Id descriptor) {
   }
   Id out = new_texture(self, std::move(*texture));
 #if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
-  if (override != nullptr) {
-    TextureState& held = *state<TextureState>(out);
-    held.reported = asked;
-    held.overrides = std::move(overrides);
-    held.override = std::move(override);
-  }
+  const std::shared_ptr<graphics::TextureOverrides> overrides = g_texture_overrides.load(std::memory_order_acquire);
+  if (overrides != nullptr && overrides->enabled()) attach_override(self, out, *overrides, asked);
 #endif
   return out;
 }
@@ -200,12 +243,12 @@ Id new_buffer(Id self, std::uint64_t length, std::uint64_t options, const void* 
   return make(g_buffer_class, new BufferState{{objc::retain(self)}, std::move(*buffer)});
 }
 Id device_new_buffer(Id self, Sel, std::uint64_t length, std::uint64_t options) {
-  graphics::TraceScope zone(graphics::ActiveProfileTrace(), "newBuffer", "metal");
+  perf::TraceScope zone(perf::ActiveProfileTrace(), "newBuffer", "metal");
   zone.Arg("kib", static_cast<std::int64_t>(length >> 10));
   return new_buffer(self, length, options, nullptr);
 }
 Id device_new_buffer_bytes(Id self, Sel, const void* bytes, std::uint64_t length, std::uint64_t options) {
-  graphics::TraceScope zone(graphics::ActiveProfileTrace(), "newBufferWithBytes", "metal");
+  perf::TraceScope zone(perf::ActiveProfileTrace(), "newBufferWithBytes", "metal");
   zone.Arg("kib", static_cast<std::int64_t>(length >> 10));
   return bytes == nullptr ? nullptr : new_buffer(self, length, options, bytes);
 }
@@ -224,13 +267,7 @@ std::uint64_t buffer_storage(Id self, Sel) {
 // contents() is the buffer's own memory, so there is nothing to copy.
 void buffer_did_modify(Id, Sel, NSRange) {}
 
-const TextureDescriptor& desc(Id self) {
-  const TextureState& held = *state<TextureState>(self);
-#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
-  if (held.reported) return *held.reported;
-#endif
-  return held.texture->descriptor();
-}
+const TextureDescriptor& desc(Id self) { return state<TextureState>(self)->texture->descriptor(); }
 std::uint64_t texture_width(Id self, Sel) { return desc(self).width; }
 std::uint64_t texture_height(Id self, Sel) { return desc(self).height; }
 std::uint64_t texture_depth(Id self, Sel) { return desc(self).depth; }
@@ -247,22 +284,6 @@ void texture_replace(Id self, Sel, Region region, std::uint64_t level, std::uint
                      std::uint64_t bytes_per_row, std::uint64_t bytes_per_image) {
   const TextureState& held = *state<TextureState>(self);
   if (bytes == nullptr) return;
-  std::shared_ptr<Buffer> staged;
-  metal::TextureRegion staged_region;
-  switch (override_upload(self, level, region.origin, region.size, bytes, SIZE_MAX, bytes_per_row, &staged,
-                          &staged_region)) {
-    case OverrideUpload::kStaged: {
-      const Result<void> done = run_now(held.device.object, [&](metal::CommandBuffer& commands) {
-        return commands.CopyBufferToTexture(staged, 0, 0, held.texture, staged_region);
-      });
-      if (!done) std::fprintf(stderr, "  [metal] replaceRegion: %s\n", done.error().message.c_str());
-      return;
-    }
-    case OverrideUpload::kDropped:
-      return;
-    case OverrideUpload::kAsIs:
-      break;
-  }
   const metal::PixelFormat& format = held.texture->format();
   const metal::TextureRegion target = region_of(slice, level, region.origin, region.size);
   const std::uint64_t tight = metal::LevelBytes(format, target.size.width, 1);
@@ -286,7 +307,13 @@ void texture_replace(Id self, Sel, Region region, std::uint64_t level, std::uint
   const Result<void> done = run_now(held.device.object, [&](metal::CommandBuffer& commands) {
     return commands.CopyBufferToTexture(source, 0, 0, held.texture, target);
   });
-  if (!done) failed(done.error().message);
+  if (!done) return failed(done.error().message);
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+  if (held.session != nullptr && slice == 0 && region.origin.z == 0 && planes == 1 &&
+      held.session->IsWholeLevelZero(level, region.origin.x, region.origin.y, region.size.x, region.size.y)) {
+    held.session->LevelZeroUploaded({source, static_cast<const std::uint8_t*>(source->contents()), tight});
+  }
+#endif
 }
 void texture_replace_level(Id self, Sel, Region region, std::uint64_t level, const void* bytes,
                            std::uint64_t bytes_per_row) {
@@ -438,23 +465,32 @@ metal::TextureRegion region_of(std::uint64_t slice, std::uint64_t level, Triple 
 }
 
 std::atomic<Id> g_made_device{nullptr};
+std::atomic<bool> g_device_failed{false};
+std::mutex g_device_creating;
+
+void forget_device_failure_for_testing() {
+  const std::lock_guard guard(g_device_creating);
+  g_device_failed.store(false, std::memory_order_release);
+}
 
 Id shared_device() {
-  static Id device = [] {
-    Id made = nullptr;
-    if (!metal_offered()) return made;
-    auto created = Device::Create();
-    if (!created) {
-      std::fprintf(stderr, "  [metal] no device: %s\n", created.error().message.c_str());
-      return made;
-    }
-    DeviceState* held = new DeviceState;
-    held->device = std::move(*created);
-    made = make(g_device_class, held);
-    g_made_device.store(made, std::memory_order_release);
-    return made;
-  }();
-  return device;
+  if (!metal_offered()) return nullptr;
+  if (Id made = g_made_device.load(std::memory_order_acquire)) return made;
+  if (g_device_failed.load(std::memory_order_acquire)) return nullptr;
+  const std::lock_guard guard(g_device_creating);
+  if (Id made = g_made_device.load(std::memory_order_acquire)) return made;
+  if (g_device_failed.load(std::memory_order_acquire)) return nullptr;
+  auto created = Device::Create();
+  if (!created) {
+    std::fprintf(stderr, "  [metal] no device: %s\n", created.error().message.c_str());
+    g_device_failed.store(true, std::memory_order_release);
+    return nullptr;
+  }
+  DeviceState* held = new DeviceState;
+  held->device = std::move(*created);
+  Id made = make(g_device_class, held);
+  g_made_device.store(made, std::memory_order_release);
+  return made;
 }
 
 Id made_shared_device() { return g_made_device.load(std::memory_order_acquire); }
@@ -463,40 +499,30 @@ std::shared_ptr<Device> device_of(Id device) {
   return is_kind(device, g_device_class) ? state<DeviceState>(device)->device : nullptr;
 }
 std::shared_ptr<Texture> texture_of(Id texture) {
+  if (!is_kind(texture, g_texture_class)) return nullptr;
+  const TextureState& held = *state<TextureState>(texture);
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+  if (held.shown != nullptr) {
+    held.session->ResolveBeforeUse();
+    if (std::shared_ptr<Texture> shown = held.shown->get()) return shown;
+  }
+#endif
+  return held.texture;
+}
+
+void texture_overrides_new_frame() {
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+  if (const std::shared_ptr<graphics::TextureOverrides> overrides = g_texture_overrides.load(std::memory_order_acquire)) {
+    overrides->NewFrame();
+  }
+#endif
+}
+std::shared_ptr<Texture> game_texture_of(Id texture) {
   return is_kind(texture, g_texture_class) ? state<TextureState>(texture)->texture : nullptr;
 }
 std::shared_ptr<Buffer> buffer_of(Id buffer) {
   return is_kind(buffer, g_buffer_class) ? state<BufferState>(buffer)->buffer : nullptr;
 }
-
-#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
-void convert_for_override(TextureState& held) {
-  graphics::OverrideTexture& override = *held.override;
-  {
-    const std::lock_guard guard(override.lock);
-    if (override.converted) return;
-  }
-  if (held.texture->layout() != VK_IMAGE_LAYOUT_UNDEFINED) {
-    std::fprintf(stderr, "  [texture] override skipped: the %ux%u texture was drawn before its upload\n",
-                 override.width, override.height);
-    return;
-  }
-  TextureDescriptor made = *held.reported;
-  const std::uint32_t scale = held.overrides->UpscaleFor(override.width, override.height);
-  made.width = override.width * scale;
-  made.height = override.height * scale;
-  if (graphics::IsBlockCompressed(override.layout)) made.pixel_format = made.pixel_format % 2 == 1 ? 71 : 70;
-  auto texture = Texture::Create(device_of(held.device.object), made);
-  if (!texture) {
-    std::fprintf(stderr, "  [texture] override skipped: %s\n", texture.error().message.c_str());
-    return;
-  }
-  held.texture = std::move(*texture);
-  const std::lock_guard guard(override.lock);
-  override.scale = scale;
-  override.converted = true;
-}
-#endif
 
 Id new_texture(Id device, std::shared_ptr<Texture> texture) {
   auto* held = new TextureState;
@@ -505,53 +531,35 @@ Id new_texture(Id device, std::shared_ptr<Texture> texture) {
   return make(g_texture_class, held);
 }
 
-OverrideUpload override_upload(Id texture, std::uint64_t level, Triple origin, Triple size, const void* bytes,
-                               std::size_t available, std::uint64_t bytes_per_row, std::shared_ptr<Buffer>* staged,
-                               metal::TextureRegion* target) {
-  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "texture override check", "metal");
+void note_blit_upload(Id texture, std::uint64_t slice, std::uint64_t level, Triple origin, Triple size,
+                      const std::shared_ptr<Buffer>& source, std::uint64_t offset, std::uint64_t bytes_per_row,
+                      metal::CommandBuffer& commands) {
 #if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
-  if (!is_kind(texture, g_texture_class)) return OverrideUpload::kAsIs;
-  TextureState& held = *state<TextureState>(texture);
-  if (held.override == nullptr) return OverrideUpload::kAsIs;
-  graphics::OverrideTexture& override = *held.override;
-  const auto unprepared = [&] {
-    const std::lock_guard guard(override.lock);
-    const bool stored_otherwise = override.converted && (graphics::IsBlockCompressed(override.layout) || override.scale > 1);
-    return stored_otherwise ? OverrideUpload::kDropped : OverrideUpload::kAsIs;
-  };
-  constexpr std::uint64_t kMax = 0xFFFFFFFFU;
-  if (bytes == nullptr || origin.z != 0 || size.z != 1 || level > 31 || origin.x > kMax || origin.y > kMax ||
-      size.x == 0 || size.y == 0 || size.x > kMax || size.y > kMax) {
-    return unprepared();
+  if (source == nullptr || !is_kind(texture, g_texture_class)) return;
+  const TextureState& held = *state<TextureState>(texture);
+  if (held.session == nullptr || slice != 0 || origin.z != 0 || size.z != 1 ||
+      !held.session->IsWholeLevelZero(level, origin.x, origin.y, size.x, size.y)) {
+    return;
   }
-  const graphics::LevelRegion region{static_cast<std::uint32_t>(level), static_cast<std::uint32_t>(origin.x),
-                                     static_cast<std::uint32_t>(origin.y), static_cast<std::uint32_t>(size.x),
-                                     static_cast<std::uint32_t>(size.y)};
-  const std::size_t tight = graphics::RowBytes(override.layout, region.width);
-  const std::size_t pitch = bytes_per_row == 0 ? tight : bytes_per_row;
-  const std::uint32_t rows = graphics::Rows(override.layout, region.height);
-  if (pitch < tight || (available != SIZE_MAX && pitch * (rows - 1) + tight > available)) return unprepared();
-  const auto* texels_in = static_cast<const std::uint8_t*>(bytes);
-  if (graphics::IsWholeLevelZero(override, region) &&
-      graphics::MatchLevelZero(*held.overrides, override, texels_in, pitch) != nullptr) {
-    convert_for_override(held);
+  const std::uint64_t tight = held.session->tight_row_bytes();
+  const std::uint64_t pitch = bytes_per_row == 0 ? tight : bytes_per_row;
+  const std::uint64_t length = pitch * (held.session->rows() - 1) + tight;
+  if (pitch < tight || offset > source->length() || length > source->length() - offset) return;
+  auto copy = Buffer::Create(device_of(held.device.object), length, StorageMode::kShared);
+  if (!copy) {
+    std::fprintf(stderr, "  [texture] upload snapshot: %s\n", copy.error().message.c_str());
+    return;
   }
-  std::vector<std::uint8_t> texels;
-  if (!graphics::PrepareUpload(override, region, texels_in, pitch, &texels)) return unprepared();
-  auto buffer = Buffer::Create(device_of(held.device.object), texels.size(), StorageMode::kShared);
-  if (!buffer) {
-    std::fprintf(stderr, "  [texture] upload: %s\n", buffer.error().message.c_str());
-    return OverrideUpload::kDropped;
-  }
-  std::memcpy((*buffer)->contents(), texels.data(), texels.size());
-  *staged = std::move(*buffer);
-  const std::uint64_t scale = override.scale;
-  *target = region_of(0, level, {origin.x * scale, origin.y * scale, 0}, {size.x * scale, size.y * scale, 1});
-  return OverrideUpload::kStaged;
+  const std::shared_ptr<Buffer> snapshot = std::move(*copy);
+  if (!commands.CopyBufferToBuffer(source, offset, snapshot, 0, length)) return;
+  commands.OnCompleted([session = std::weak_ptr(held.session), snapshot, pitch] {
+    if (const std::shared_ptr<graphics::TextureOverrideSession> live = session.lock()) {
+      live->LevelZeroUploaded({snapshot, static_cast<const std::uint8_t*>(snapshot->contents()), pitch});
+    }
+  });
 #else
-  (void)texture, (void)level, (void)origin, (void)size, (void)bytes, (void)available, (void)bytes_per_row,
-      (void)staged, (void)target;
-  return OverrideUpload::kAsIs;
+  (void)texture, (void)slice, (void)level, (void)origin, (void)size, (void)source, (void)offset,
+      (void)bytes_per_row, (void)commands;
 #endif
 }
 
@@ -575,6 +583,7 @@ Result<void> run_now(Id device, const std::function<Result<void>(metal::CommandB
   return {};
 }
 #else
+void texture_overrides_new_frame() {}
 fnd::Id shared_device() { return nullptr; }
 fnd::Id made_shared_device() { return nullptr; }
 void add_layer_methods(fnd::Builder&) {}

@@ -30,7 +30,7 @@ class WindowHostTest : public ::testing::Test {
   }
 
   void TearDown() override {
-    Shutdown();
+    host::Stop();
     std::error_code error;
     std::filesystem::remove_all(directory_, error);
   }
@@ -45,18 +45,18 @@ class WindowHostTest : public ::testing::Test {
   }
 
   static void Size(std::uint32_t window, int* width, int* height) {
-    ASSERT_TRUE(SDL_GetWindowSize(FindWindow(window), width, height));
+    ASSERT_TRUE(SDL_GetWindowSize(host::SdlWindowOf(window), width, height));
   }
 
   std::vector<platform::PlatformEvent> Pump(bool* running = nullptr) {
     std::vector<platform::PlatformEvent> events;
-    EXPECT_TRUE(SetPlatformEventObserver(
+    EXPECT_TRUE(host::HookEvents(EventHook{
         [](void* context, const platform::PlatformEvent& event) {
           static_cast<std::vector<platform::PlatformEvent>*>(context)->push_back(event);
         },
-        &events));
-    const bool result = PumpEvents();
-    ClearPlatformEventObserver();
+        &events}));
+    const bool result = host::DispatchEvents();
+    host::HookEvents(std::nullopt);
     if (running != nullptr) *running = result;
     return events;
   }
@@ -65,98 +65,91 @@ class WindowHostTest : public ::testing::Test {
 };
 
 TEST_F(WindowHostTest, CreatesNoWindowBeforeInit) {
-  EXPECT_FALSE(IsInitialised());
-  EXPECT_EQ(CreateWindow(Plain(640, 480)), 0U);
-  EXPECT_EQ(GameWindow(), 0U);
+  EXPECT_FALSE(host::Running());
+  EXPECT_EQ(host::OpenWindow(Plain(640, 480)), 0U);
+  EXPECT_EQ(host::GameWindowId(), 0U);
 }
 
 TEST_F(WindowHostTest, TheFirstClientWindowIsTheGameWindowAtTheConfiguredSize) {
-  ASSERT_TRUE(Init(900, 500, "Configured"));
+  ASSERT_TRUE(host::Start(900, 500, "Configured"));
   WindowOptions scratch = Plain(64, 64);
   scratch.scratch = true;
-  const std::uint32_t hidden = CreateWindow(scratch);
+  const std::uint32_t hidden = host::OpenWindow(scratch);
   ASSERT_NE(hidden, 0U);
-  EXPECT_EQ(GameWindow(), 0U);
+  EXPECT_EQ(host::GameWindowId(), 0U);
 
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
   ASSERT_NE(game, 0U);
-  EXPECT_EQ(GameWindow(), game);
+  EXPECT_EQ(host::GameWindowId(), game);
   int width = 0, height = 0;
   Size(game, &width, &height);
   EXPECT_EQ(width, 900);
   EXPECT_EQ(height, 500);
-  EXPECT_STREQ(SDL_GetWindowTitle(FindWindow(game)), "Configured");
+  EXPECT_STREQ(SDL_GetWindowTitle(host::SdlWindowOf(game)), "Configured");
 
-  const std::uint32_t other = CreateWindow(Plain(320, 200));
+  const std::uint32_t other = host::OpenWindow(Plain(320, 200));
   ASSERT_NE(other, 0U);
-  EXPECT_EQ(GameWindow(), game);
+  EXPECT_EQ(host::GameWindowId(), game);
   Size(other, &width, &height);
   EXPECT_EQ(width, 320);
   EXPECT_EQ(height, 200);
-  EXPECT_STREQ(SDL_GetWindowTitle(FindWindow(other)), "client");
+  EXPECT_STREQ(SDL_GetWindowTitle(host::SdlWindowOf(other)), "client");
 
-  DestroyWindow(game);
-  EXPECT_EQ(GameWindow(), 0U);
-  EXPECT_EQ(FindWindow(game), nullptr);
+  host::CloseWindow(game);
+  EXPECT_EQ(host::GameWindowId(), 0U);
+  EXPECT_EQ(host::SdlWindowOf(game), nullptr);
 }
 
 TEST_F(WindowHostTest, TheGameWindowStaysHiddenUntilAFrame) {
-  ASSERT_TRUE(Init(640, 480, "Roblox"));
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
   ASSERT_NE(game, 0U);
-  ShowWindow(game, true);
-  EXPECT_NE(SDL_GetWindowFlags(FindWindow(game)) & SDL_WINDOW_HIDDEN, 0U);
-  EXPECT_FALSE(HasPresentedFrame());
+  host::RevealWindow(game, true);
+  EXPECT_NE(SDL_GetWindowFlags(host::SdlWindowOf(game)) & SDL_WINDOW_HIDDEN, 0U);
+  EXPECT_FALSE(host::AnyFramePresented());
 
-  const std::uint32_t other = CreateWindow(Plain(320, 200));
-  ShowWindow(other, true);
-  EXPECT_EQ(SDL_GetWindowFlags(FindWindow(other)) & SDL_WINDOW_HIDDEN, 0U);
+  const std::uint32_t other = host::OpenWindow(Plain(320, 200));
+  host::RevealWindow(other, true);
+  EXPECT_EQ(SDL_GetWindowFlags(host::SdlWindowOf(other)) & SDL_WINDOW_HIDDEN, 0U);
 }
 
 TEST_F(WindowHostTest, RestoresAndSavesTheGameWindowGeometry) {
   const std::filesystem::path state_file = directory_ / "window-state.json";
-  PersistedWindowState saved;
-  saved.width = 1000;
-  saved.height = 600;
-  saved.configured_width = 900;
-  saved.configured_height = 500;
-  saved.has_configured_size = true;
-  ASSERT_TRUE(StoreWindowState(state_file, saved).ok());
+  WindowPlacement saved;
+  saved.size = PixelSize{1000, 600};
+  saved.sized_for = PixelSize{900, 500};
+  ASSERT_TRUE(StorePlacement(state_file, saved).has_value());
 
-  ASSERT_TRUE(ConfigureWindowStatePersistence(state_file));
-  ASSERT_TRUE(Init(900, 500, "Roblox"));
-  const Result<void> late = ConfigureWindowStatePersistence(state_file);
+  ASSERT_TRUE(host::PersistPlacement(state_file));
+  ASSERT_TRUE(host::Start(900, 500, "Roblox"));
+  const Result<void> late = host::PersistPlacement(state_file);
   ASSERT_FALSE(late);
-  EXPECT_NE(late.error().message.find("Init"), std::string::npos);
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  EXPECT_NE(late.error().message.find("Start"), std::string::npos);
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
   ASSERT_NE(game, 0U);
   int width = 0, height = 0;
   Size(game, &width, &height);
   EXPECT_EQ(width, 1000);
   EXPECT_EQ(height, 600);
 
-  ASSERT_TRUE(SDL_SetWindowSize(FindWindow(game), 800, 450));
-  Shutdown();
-  const WindowStateLoadResult stored = LoadWindowState(state_file);
-  ASSERT_TRUE(stored) << stored.status.message();
-  ASSERT_TRUE(stored.found);
-  EXPECT_EQ(stored.state.width, 800);
-  EXPECT_EQ(stored.state.height, 450);
-  EXPECT_EQ(stored.state.configured_width, 900);
+  ASSERT_TRUE(SDL_SetWindowSize(host::SdlWindowOf(game), 800, 450));
+  host::Stop();
+  const auto stored = LoadPlacement(state_file);
+  ASSERT_TRUE(stored) << stored.error().message;
+  ASSERT_TRUE(*stored);
+  EXPECT_EQ((*stored)->size, (PixelSize{800, 450}));
+  EXPECT_EQ((*stored)->sized_for, (PixelSize{900, 500}));
 }
 
 TEST_F(WindowHostTest, AChangedConfiguredSizeReplacesTheSavedOne) {
   const std::filesystem::path state_file = directory_ / "window-state.json";
-  PersistedWindowState saved;
-  saved.width = 1000;
-  saved.height = 600;
-  saved.configured_width = 900;
-  saved.configured_height = 500;
-  saved.has_configured_size = true;
-  ASSERT_TRUE(StoreWindowState(state_file, saved).ok());
-  ASSERT_TRUE(ConfigureWindowStatePersistence(state_file));
-  ASSERT_TRUE(Init(700, 400, "Roblox"));
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  WindowPlacement saved;
+  saved.size = PixelSize{1000, 600};
+  saved.sized_for = PixelSize{900, 500};
+  ASSERT_TRUE(StorePlacement(state_file, saved).has_value());
+  ASSERT_TRUE(host::PersistPlacement(state_file));
+  ASSERT_TRUE(host::Start(700, 400, "Roblox"));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
   int width = 0, height = 0;
   Size(game, &width, &height);
   EXPECT_EQ(width, 700);
@@ -164,10 +157,10 @@ TEST_F(WindowHostTest, AChangedConfiguredSizeReplacesTheSavedOne) {
 }
 
 TEST_F(WindowHostTest, ReportsEventsWithTheirWindowAndStopsOnQuit) {
-  ASSERT_TRUE(ConfigureWindowStatePersistence(directory_ / "window-state.json"));
-  ASSERT_TRUE(Init(640, 480, "Roblox"));
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
-  const std::uint32_t other = CreateWindow(Plain(320, 200));
+  ASSERT_TRUE(host::PersistPlacement(directory_ / "window-state.json"));
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
+  const std::uint32_t other = host::OpenWindow(Plain(320, 200));
   ASSERT_NE(other, 0U);
   (void)Pump();
 
@@ -206,16 +199,17 @@ TEST_F(WindowHostTest, ReportsEventsWithTheirWindowAndStopsOnQuit) {
   ASSERT_TRUE(SDL_PushEvent(&quit));
   events = Pump(&running);
   EXPECT_FALSE(running);
-  EXPECT_TRUE(LoadWindowState(directory_ / "window-state.json").found);
+  const auto found = LoadPlacement(directory_ / "window-state.json");
+  EXPECT_TRUE(found && *found);
   ASSERT_FALSE(events.empty());
   EXPECT_TRUE(std::holds_alternative<platform::QuitEvent>(events.back().payload));
   EXPECT_EQ(events.back().window_id, 0U);
 }
 
 TEST_F(WindowHostTest, MergesMotionPerWindow) {
-  ASSERT_TRUE(Init(640, 480, "Roblox"));
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
-  const std::uint32_t other = CreateWindow(Plain(320, 200));
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
+  const std::uint32_t other = host::OpenWindow(Plain(320, 200));
   (void)Pump();
 
   const auto push_motion = [](std::uint32_t window, float x, float dx) {
@@ -242,21 +236,21 @@ TEST_F(WindowHostTest, MergesMotionPerWindow) {
 }
 
 TEST_F(WindowHostTest, LookupsFromAnotherThreadSurviveWindowChurn) {
-  ASSERT_TRUE(Init(640, 480, "Roblox"));
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
   ASSERT_NE(game, 0U);
   std::atomic<bool> stop{false};
   std::atomic<bool> game_seen{true};
   std::thread reader([&] {
     while (!stop.load()) {
-      if (GameWindow() != game || FindWindow(game) == nullptr) game_seen.store(false);
-      (void)FindWindow(game + 1);
+      if (host::GameWindowId() != game || host::SdlWindowOf(game) == nullptr) game_seen.store(false);
+      (void)host::SdlWindowOf(game + 1);
     }
   });
   for (int i = 0; i < 50; ++i) {
-    const std::uint32_t other = CreateWindow(Plain(64, 64));
+    const std::uint32_t other = host::OpenWindow(Plain(64, 64));
     ASSERT_NE(other, 0U);
-    DestroyWindow(other);
+    host::CloseWindow(other);
   }
   stop.store(true);
   reader.join();
@@ -264,21 +258,21 @@ TEST_F(WindowHostTest, LookupsFromAnotherThreadSurviveWindowChurn) {
 }
 
 TEST_F(WindowHostTest, APresentedFrameShowsTheRequestedGameWindowOnTheNextPump) {
-  ASSERT_TRUE(Init(640, 480, "Roblox"));
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
   ASSERT_NE(game, 0U);
-  ShowWindow(game, true);
-  EXPECT_FALSE(HasPresentedFrame());
-  ASSERT_TRUE(NotePresented(game));
-  EXPECT_TRUE(HasPresentedFrame());
-  EXPECT_NE(SDL_GetWindowFlags(FindWindow(game)) & SDL_WINDOW_HIDDEN, 0U);
+  host::RevealWindow(game, true);
+  EXPECT_FALSE(host::AnyFramePresented());
+  ASSERT_TRUE(host::CountPresent(game));
+  EXPECT_TRUE(host::AnyFramePresented());
+  EXPECT_NE(SDL_GetWindowFlags(host::SdlWindowOf(game)) & SDL_WINDOW_HIDDEN, 0U);
   (void)Pump();
-  EXPECT_EQ(SDL_GetWindowFlags(FindWindow(game)) & SDL_WINDOW_HIDDEN, 0U);
+  EXPECT_EQ(SDL_GetWindowFlags(host::SdlWindowOf(game)) & SDL_WINDOW_HIDDEN, 0U);
 }
 
 TEST_F(WindowHostTest, F11NeverReachesTheObserver) {
-  ASSERT_TRUE(Init(640, 480, "Roblox"));
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
   ASSERT_NE(game, 0U);
   (void)Pump();
   for (const std::uint32_t type : {SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP}) {
@@ -295,8 +289,8 @@ TEST_F(WindowHostTest, F11NeverReachesTheObserver) {
 }
 
 TEST_F(WindowHostTest, MotionThenAButtonDeliversOneMergedMotionFirst) {
-  ASSERT_TRUE(Init(640, 480, "Roblox"));
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
   ASSERT_NE(game, 0U);
   (void)Pump();
   for (const float dx : {2.0F, 3.0F}) {
@@ -322,15 +316,15 @@ TEST_F(WindowHostTest, MotionThenAButtonDeliversOneMergedMotionFirst) {
 }
 
 TEST_F(WindowHostTest, WakeEndsAWaitEarlyAndReachesNoObserver) {
-  ASSERT_TRUE(Init(640, 480, "Roblox"));
-  ASSERT_NE(CreateWindow(Plain(640, 480)), 0U);
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+  ASSERT_NE(host::OpenWindow(Plain(640, 480)), 0U);
   (void)Pump();
   std::thread waker([] {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    Wake();
+    host::WakeLoop();
   });
   const auto start = std::chrono::steady_clock::now();
-  WaitEvents(1000);
+  host::AwaitEvents(1000);
   const auto waited = std::chrono::steady_clock::now() - start;
   waker.join();
   EXPECT_LT(waited, std::chrono::milliseconds(500));
@@ -339,38 +333,37 @@ TEST_F(WindowHostTest, WakeEndsAWaitEarlyAndReachesNoObserver) {
 
 TEST_F(WindowHostTest, ARecreatedGameWindowWaitsForItsOwnFrameAndKeepsSaving) {
   const std::filesystem::path state_file = directory_ / "window-state.json";
-  ASSERT_TRUE(ConfigureWindowStatePersistence(state_file));
-  ASSERT_TRUE(Init(900, 500, "Roblox"));
-  const std::uint32_t first = CreateWindow(Plain(640, 480));
+  ASSERT_TRUE(host::PersistPlacement(state_file));
+  ASSERT_TRUE(host::Start(900, 500, "Roblox"));
+  const std::uint32_t first = host::OpenWindow(Plain(640, 480));
   ASSERT_NE(first, 0U);
-  ASSERT_TRUE(NotePresented(first));
-  DestroyWindow(first);
-  EXPECT_FALSE(HasPresentedFrame());
+  ASSERT_TRUE(host::CountPresent(first));
+  host::CloseWindow(first);
+  EXPECT_FALSE(host::AnyFramePresented());
 
-  const std::uint32_t second = CreateWindow(Plain(640, 480));
+  const std::uint32_t second = host::OpenWindow(Plain(640, 480));
   ASSERT_NE(second, 0U);
-  EXPECT_EQ(GameWindow(), second);
-  ShowWindow(second, true);
+  EXPECT_EQ(host::GameWindowId(), second);
+  host::RevealWindow(second, true);
   (void)Pump();
-  EXPECT_NE(SDL_GetWindowFlags(FindWindow(second)) & SDL_WINDOW_HIDDEN, 0U);
-  ASSERT_TRUE(NotePresented(second));
+  EXPECT_NE(SDL_GetWindowFlags(host::SdlWindowOf(second)) & SDL_WINDOW_HIDDEN, 0U);
+  ASSERT_TRUE(host::CountPresent(second));
   (void)Pump();
-  EXPECT_EQ(SDL_GetWindowFlags(FindWindow(second)) & SDL_WINDOW_HIDDEN, 0U);
+  EXPECT_EQ(SDL_GetWindowFlags(host::SdlWindowOf(second)) & SDL_WINDOW_HIDDEN, 0U);
 
-  ASSERT_TRUE(SDL_SetWindowSize(FindWindow(second), 820, 460));
-  Shutdown();
-  const WindowStateLoadResult stored = LoadWindowState(state_file);
-  ASSERT_TRUE(stored.found);
-  EXPECT_EQ(stored.state.width, 820);
-  EXPECT_EQ(stored.state.height, 460);
+  ASSERT_TRUE(SDL_SetWindowSize(host::SdlWindowOf(second), 820, 460));
+  host::Stop();
+  const auto stored = LoadPlacement(state_file);
+  ASSERT_TRUE(stored && *stored);
+  EXPECT_EQ((*stored)->size, (PixelSize{820, 460}));
 }
 
 TEST_F(WindowHostTest, IgnoringCloseStillLetsOtherWindowsClose) {
   ASSERT_EQ(setenv("NIGHTCAP_IGNORE_WINDOW_CLOSE", "1", 1), 0);
-  ASSERT_TRUE(Init(640, 480, "Roblox"));
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
   unsetenv("NIGHTCAP_IGNORE_WINDOW_CLOSE");
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
-  const std::uint32_t dialog = CreateWindow(Plain(320, 200));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
+  const std::uint32_t dialog = host::OpenWindow(Plain(320, 200));
   (void)Pump();
   for (const std::uint32_t window : {game, dialog}) {
     SDL_Event close{};
@@ -393,12 +386,12 @@ TEST_F(WindowHostTest, IgnoringCloseStillLetsOtherWindowsClose) {
 TEST_F(WindowHostTest, AutoExitQuitsAfterTheFirstPresentWithoutWritingState) {
   const std::filesystem::path state_file = directory_ / "window-state.json";
   ASSERT_EQ(setenv("NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS", "1", 1), 0);
-  ASSERT_TRUE(ConfigureWindowStatePersistence(state_file));
-  ASSERT_TRUE(Init(640, 480, "Roblox"));
+  ASSERT_TRUE(host::PersistPlacement(state_file));
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
   unsetenv("NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS");
-  const std::uint32_t game = CreateWindow(Plain(640, 480));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
   ASSERT_NE(game, 0U);
-  ASSERT_TRUE(NotePresented(game));
+  ASSERT_TRUE(host::CountPresent(game));
   bool running = true;
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
   while (running && std::chrono::steady_clock::now() < deadline) {
@@ -406,7 +399,7 @@ TEST_F(WindowHostTest, AutoExitQuitsAfterTheFirstPresentWithoutWritingState) {
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
   }
   EXPECT_FALSE(running);
-  Shutdown();
+  host::Stop();
   EXPECT_FALSE(std::filesystem::exists(state_file));
 }
 

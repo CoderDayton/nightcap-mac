@@ -8,7 +8,7 @@
 
 #include "appkit/ak.h"
 #include "metal.h"
-#include "nightcap/graphics/chrome_trace_writer.h"
+#include "nightcap/perf/trace.h"
 #include "nightcap/metal/pipeline.h"
 
 namespace nightcap::darwin::mtl {
@@ -157,7 +157,7 @@ metal::RenderPipelineDescriptor read_render_descriptor(Id descriptor) {
 }
 
 Id device_new_render_state(Id self, Sel, Id descriptor, Id* error) {
-  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "newRenderPipelineState", "metal");
+  const perf::TraceScope zone(perf::ActiveProfileTrace(), "newRenderPipelineState", "metal");
   if (error != nullptr) *error = nullptr;
   if (descriptor == nullptr) return nullptr;
   auto pipeline = metal::RenderPipeline::Create(device_of(self), read_render_descriptor(descriptor));
@@ -169,7 +169,7 @@ Id device_new_render_state(Id self, Sel, Id descriptor, Id* error) {
 }
 
 Id device_new_compute_state(Id self, Sel, Id function, Id* error) {
-  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "newComputePipelineState", "metal");
+  const perf::TraceScope zone(perf::ActiveProfileTrace(), "newComputePipelineState", "metal");
   if (error != nullptr) *error = nullptr;
   auto pipeline = metal::ComputePipeline::Create(device_of(self), function_of(function));
   if (!pipeline) {

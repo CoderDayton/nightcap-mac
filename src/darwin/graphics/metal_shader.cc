@@ -9,7 +9,7 @@
 
 #include "metal.h"
 #include "nightcap/darwin/dispatch.h"
-#include "nightcap/graphics/chrome_trace_writer.h"
+#include "nightcap/perf/trace.h"
 #include "nightcap/metal/shader.h"
 
 namespace nightcap::darwin::mtl {
@@ -30,7 +30,7 @@ struct FunctionState {
 
 // `data` is a dispatch_data_t.
 Id device_new_library_data(Id self, Sel, Id data, Id* error) {
-  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "newLibraryWithData", "metal");
+  const perf::TraceScope zone(perf::ActiveProfileTrace(), "newLibraryWithData", "metal");
   if (error != nullptr) *error = nullptr;
   if (data == nullptr) return nullptr;
   auto library = metal::Library::Create(device_of(self), data_bytes(data));
@@ -45,9 +45,7 @@ Id device_new_library_data(Id self, Sel, Id data, Id* error) {
 // three blit functions, and runs without them.
 Id device_new_library_source(Id, Sel, Id, Id, Id* error) {
   static bool said = false;
-  if (error != nullptr) *error = nullptr;
-  if (!said) report_error(error, "newLibraryWithSource: Nightcap does not compile Metal source");
-  said = true;
+  report_error(error, "newLibraryWithSource: Nightcap does not compile Metal source", !std::exchange(said, true));
   return nullptr;
 }
 
@@ -74,8 +72,8 @@ std::uint64_t function_type(Id self, Sel) {
 
 }  // namespace
 
-void report_error(Id* error, const std::string& text) {
-  std::fprintf(stderr, "  [metal] %s\n", text.c_str());
+void report_error(Id* error, const std::string& text, bool log) {
+  if (log) std::fprintf(stderr, "  [metal] %s\n", text.c_str());
   if (error == nullptr) return;
   Id info = dictionary_from({{constant_string("NSLocalizedDescription"), string_utf8(text)}});
   *error = msg(as_id(objc::class_named("NSError")), "errorWithDomain:code:userInfo:",

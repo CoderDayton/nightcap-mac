@@ -44,6 +44,8 @@ enum class EventKind : std::uint8_t {
   kWindowWindowed,
   kQuit,
   kWake,
+  kTextEditing,
+  kTextInput,
 };
 
 struct RawEvent {
@@ -59,6 +61,12 @@ struct RawEvent {
   bool relative = false;
   std::string text;
   std::string unmodified_text;
+  int selection_start = -1;
+  int selection_length = -1;
+};
+
+struct TextInputRect {
+  double x = 0, y = 0, width = 0, height = 0;
 };
 
 struct Display {
@@ -123,6 +131,9 @@ class Backend {
     return nullptr;
   }
   virtual void presented(int window) { (void)window; }
+
+  virtual void start_text_input(int window, const TextInputRect& caret) { (void)window, (void)caret; }
+  virtual void stop_text_input(int window) { (void)window; }
 };
 
 // No display: windows are bookkeeping and the caller pushes events.
@@ -156,6 +167,18 @@ class HeadlessBackend : public Backend {
   void set_swap_interval(int) override {}
   void* gl_proc(const char*) override { return nullptr; }
 
+  void start_text_input(int window, const TextInputRect& caret) override;
+  void stop_text_input(int window) override;
+
+  struct TextInputState {
+    int window = 0;
+    bool active = false;
+    TextInputRect caret;
+    int starts = 0;
+    int stops = 0;
+  };
+  TextInputState text_input() const;
+
   void inject(RawEvent event);
 
  private:
@@ -174,11 +197,13 @@ void set_game_session_active(bool active);
 
 // Installs the backend AppKit draws on; call before the client starts. The
 // default is a headless backend.
-void set_appkit_backend(std::unique_ptr<appkit::Backend> backend);
+std::unique_ptr<appkit::Backend> set_appkit_backend(std::unique_ptr<appkit::Backend> backend);
 appkit::Backend& appkit_backend();
 
 using OpenUrlSource = std::vector<std::string> (*)();
 void set_open_url_source(OpenUrlSource source);
+
+void reset_app_launch_for_testing();
 
 void request_app_quit();
 

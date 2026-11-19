@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-#include "nightcap/graphics/chrome_trace_writer.h"
+#include "nightcap/perf/trace.h"
 #include "nightcap/metal/pixel_format.h"
 
 namespace nightcap::metal {
@@ -394,7 +394,7 @@ Result<VkPipeline> RenderPipeline::Make(std::uint32_t key) const {
   info.pDynamicState = &dynamic;
   info.layout = layout_.layout;
   VkPipeline pipeline = VK_NULL_HANDLE;
-  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "vkCreateGraphicsPipelines", "pipeline");
+  const perf::TraceScope zone(perf::ActiveProfileTrace(), "vkCreateGraphicsPipelines", "pipeline");
   if (const VkResult result =
           vkCreateGraphicsPipelines(layout_.device->vulkan().device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
       result != VK_SUCCESS) {
@@ -437,7 +437,7 @@ Result<VkPipeline> ComputePipeline::Get(const std::array<std::uint32_t, 3>& thre
   info.stage.pSpecializationInfo = &specialization;
   info.layout = layout_.layout;
   VkPipeline pipeline = VK_NULL_HANDLE;
-  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "vkCreateComputePipelines", "pipeline");
+  const perf::TraceScope zone(perf::ActiveProfileTrace(), "vkCreateComputePipelines", "pipeline");
   if (const VkResult result =
           vkCreateComputePipelines(layout_.device->vulkan().device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
       result != VK_SUCCESS) {

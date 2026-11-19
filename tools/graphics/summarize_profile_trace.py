@@ -6,9 +6,9 @@
 Usage: summarize_profile_trace.py TRACE [TRACE ...]
 
 Each trace gets its own column, so `before.json after.json` compares them.
-Frame times come from the "frame interval (ms)" counter, peaks from the
-texture counters; every other row is a slice name recorded by the Vulkan
-adapter.
+Frame times come from the "frame interval (ms)" counter and the dropped row
+from the "dropped trace events" counter written when a trace closes; every
+other row is a slice name.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import sys
 from typing import Iterable
 
 FRAME_COUNTER = "frame interval (ms)"
-PEAK_COUNTERS = ("emulated texture (MB)", "compressed texture (MB)")
+PEAK_COUNTERS = ("dropped trace events",)
 
 
 @dataclass(frozen=True)

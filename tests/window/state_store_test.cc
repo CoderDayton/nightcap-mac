@@ -1,222 +1,173 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "window/state_store.h"
 
 #include <gtest/gtest.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <filesystem>
 #include <fstream>
+#include <string>
 
 namespace nightcap::window {
 namespace {
 
-class TemporaryDirectory final {
- public:
-  TemporaryDirectory() {
-    char pattern[] = "/tmp/nightcap_window_state_XXXXXX";
-    char* created = mkdtemp(pattern);
-    if (created != nullptr) {
-      path_ = created;
-    }
+namespace fs = std::filesystem;
+
+class StateStoreTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    std::string pattern = (fs::temp_directory_path() / "nightcap_state_XXXXXX").string();
+    ASSERT_NE(mkdtemp(pattern.data()), nullptr);
+    root_ = pattern;
   }
-  ~TemporaryDirectory() {
+  void TearDown() override {
     std::error_code error;
-    std::filesystem::remove_all(path_, error);
+    fs::remove_all(root_, error);
   }
+  void Write(const fs::path& path, const std::string& text) { std::ofstream(path) << text; }
 
-  const std::filesystem::path& path() const { return path_; }
-
- private:
-  std::filesystem::path path_;
+  fs::path root_;
 };
 
-mode_t FileMode(const std::filesystem::path& path) {
-  struct stat status{};
-  return stat(path.c_str(), &status) == 0 ? status.st_mode & 0777 : 0;
+WindowPlacement Sample() {
+  WindowPlacement placement;
+  placement.size = PixelSize{1440, 900};
+  placement.position = ScreenPoint{-1440, 120};
+  return placement;
 }
 
-TEST(WindowStateStoreTest, MissingStateUsesCallerDefaults) {
-  TemporaryDirectory temporary;
-  ASSERT_FALSE(temporary.path().empty());
-
-  const WindowStateLoadResult loaded =
-      LoadWindowState(temporary.path() / "window-state.json");
-  EXPECT_TRUE(loaded);
-  EXPECT_FALSE(loaded.found);
+TEST_F(StateStoreTest, AMissingFileIsNotAnError) {
+  const auto loaded = LoadPlacement(root_ / "window-state.json");
+  ASSERT_TRUE(loaded) << loaded.error().message;
+  EXPECT_FALSE(loaded->has_value());
 }
 
-TEST(WindowStateStoreTest, RoundTripsGeometryAndPresentationState) {
-  TemporaryDirectory temporary;
-  const std::filesystem::path path =
-      temporary.path() / "state/window-state.json";
-  PersistedWindowState expected;
-  expected.x = -1440;
-  expected.y = 120;
-  expected.width = 1440;
-  expected.height = 900;
-  expected.has_position = true;
-  expected.fullscreen = true;
-  expected.maximized = false;
-
-  const Status stored = StoreWindowState(path, expected);
-  ASSERT_TRUE(stored.ok()) << stored.message();
-  EXPECT_EQ(FileMode(path), 0600);
-
-  const WindowStateLoadResult loaded = LoadWindowState(path);
-  ASSERT_TRUE(loaded) << loaded.status.message();
-  ASSERT_TRUE(loaded.found);
-  EXPECT_EQ(loaded.state.x, expected.x);
-  EXPECT_EQ(loaded.state.y, expected.y);
-  EXPECT_EQ(loaded.state.width, expected.width);
-  EXPECT_EQ(loaded.state.height, expected.height);
-  EXPECT_TRUE(loaded.state.has_position);
-  EXPECT_TRUE(loaded.state.fullscreen);
-  EXPECT_FALSE(loaded.state.maximized);
+TEST_F(StateStoreTest, WritesTheCompactSortedFormatPrivately) {
+  WindowPlacement state = Sample();
+  state.sized_for = PixelSize{1280, 720};
+  const fs::path path = root_ / "state" / "window-state.json";
+  ASSERT_TRUE(StorePlacement(path, state));
+  EXPECT_EQ(EncodePlacement(state),
+            R"({"configured":{"height":720,"width":1280},"fullscreen":false,"maximized":false,"schema_version":1,)"
+            R"("windowed":{"has_position":true,"height":900,"width":1440,"x":-1440,"y":120}})");
+  struct stat info {};
+  ASSERT_EQ(::stat(path.c_str(), &info), 0);
+  EXPECT_EQ(info.st_mode & 0777, 0600U);
+  ASSERT_EQ(::stat(path.parent_path().c_str(), &info), 0);
+  EXPECT_EQ(info.st_mode & 0777, 0700U);
+  const auto loaded = LoadPlacement(path);
+  ASSERT_TRUE(loaded && *loaded);
+  EXPECT_EQ(**loaded, state);
 }
 
-TEST(WindowStateStoreTest, RoundTripsConfiguredSize) {
-  TemporaryDirectory temporary;
-  const std::filesystem::path path =
-      temporary.path() / "window-state.json";
-  PersistedWindowState expected;
-  expected.width = 1600;
-  expected.height = 900;
-  expected.configured_width = 540;
-  expected.configured_height = 340;
-  expected.has_configured_size = true;
-
-  ASSERT_TRUE(StoreWindowState(path, expected).ok());
-
-  const WindowStateLoadResult loaded = LoadWindowState(path);
-  ASSERT_TRUE(loaded) << loaded.status.message();
-  ASSERT_TRUE(loaded.found);
-  EXPECT_TRUE(loaded.state.has_configured_size);
-  EXPECT_EQ(loaded.state.configured_width, expected.configured_width);
-  EXPECT_EQ(loaded.state.configured_height, expected.configured_height);
-}
-
-TEST(WindowStateStoreTest, LegacyStateWithoutConfiguredSizeStillLoads) {
-  TemporaryDirectory temporary;
-  const std::filesystem::path path = temporary.path() / "window-state.json";
-  {
-    std::ofstream output(path);
-    output << R"({"schema_version":1,"fullscreen":false,"maximized":false,)"
-              R"("windowed":{"has_position":false,"width":1440,"height":900}})";
+TEST_F(StateStoreTest, ModesRoundTripThroughTheTwoFlagsOnDisk) {
+  WindowPlacement state = Sample();
+  for (const WindowMode mode : {WindowMode::kWindowed, WindowMode::kMaximized, WindowMode::kFullscreen}) {
+    state.mode = mode;
+    const auto decoded = DecodePlacement(EncodePlacement(state));
+    ASSERT_TRUE(decoded) << decoded.error().message;
+    EXPECT_EQ(*decoded, state);
   }
-
-  const WindowStateLoadResult loaded = LoadWindowState(path);
-  ASSERT_TRUE(loaded) << loaded.status.message();
-  ASSERT_TRUE(loaded.found);
-  EXPECT_EQ(loaded.state.width, 1440);
-  EXPECT_FALSE(loaded.state.has_configured_size);
+  const auto both = DecodePlacement(
+      R"({"fullscreen":true,"maximized":true,"schema_version":1,"windowed":{"has_position":false,"height":720,"width":1280}})");
+  ASSERT_TRUE(both);
+  EXPECT_EQ(both->mode, WindowMode::kFullscreen);
 }
 
-TEST(WindowStateStoreTest, RestoredSizeAppliesOnlyToUnchangedConfiguredSize) {
-  PersistedWindowState state;
-  EXPECT_FALSE(RestoredSizeApplies(state, 1280, 720));
-
-  state.has_configured_size = true;
-  state.configured_width = 1280;
-  state.configured_height = 720;
-  EXPECT_TRUE(RestoredSizeApplies(state, 1280, 720));
-  EXPECT_FALSE(RestoredSizeApplies(state, 540, 340));
-  EXPECT_FALSE(RestoredSizeApplies(state, 1280, 340));
+TEST_F(StateStoreTest, StateWithoutAConfiguredSizeStillLoads) {
+  const fs::path path = root_ / "window-state.json";
+  Write(path, R"({"fullscreen":true,"maximized":false,"schema_version":1,"windowed":{"has_position":false,"height":720,"width":1280}})");
+  const auto loaded = LoadPlacement(path);
+  ASSERT_TRUE(loaded && *loaded) << (loaded ? "" : loaded.error().message);
+  EXPECT_EQ((*loaded)->mode, WindowMode::kFullscreen);
+  EXPECT_FALSE((*loaded)->sized_for.has_value());
+  EXPECT_FALSE(SavedSizeFits(**loaded, PixelSize{1280, 720}));
 }
 
-TEST(WindowStateStoreTest, RejectsMalformedConfiguredSize) {
-  TemporaryDirectory temporary;
-  const std::filesystem::path path = temporary.path() / "window-state.json";
-  {
-    std::ofstream output(path);
-    output << R"({"schema_version":1,"fullscreen":false,"maximized":false,)"
-              R"("configured":{"width":"540","height":340},)"
-              R"("windowed":{"has_position":false,"width":1280,"height":720}})";
+TEST_F(StateStoreTest, TheSavedSizeAppliesOnlyUnderTheSameConfiguredSize) {
+  WindowPlacement state = Sample();
+  state.sized_for = PixelSize{1280, 720};
+  EXPECT_TRUE(SavedSizeFits(state, PixelSize{1280, 720}));
+  EXPECT_FALSE(SavedSizeFits(state, PixelSize{1920, 1080}));
+}
+
+TEST_F(StateStoreTest, MaximizeWaitsForTheStartupConstraints) {
+  WindowPlacement state;
+  EXPECT_EQ(LaunchLayoutFor(state), LaunchLayout::kAsCreated);
+  state.mode = WindowMode::kMaximized;
+  EXPECT_EQ(LaunchLayoutFor(state), LaunchLayout::kMaximizeOnceSized);
+  state.mode = WindowMode::kFullscreen;
+  EXPECT_EQ(LaunchLayoutFor(state), LaunchLayout::kCreateFullscreen);
+}
+
+TEST_F(StateStoreTest, RejectsMalformedAndOutOfRangeState) {
+  const char* base = R"("fullscreen":false,"maximized":false,"schema_version":1,"windowed":{"has_position":false,)";
+  const auto decode = [&](const std::string& tail) { return DecodePlacement(std::string("{") + base + tail); };
+  EXPECT_FALSE(DecodePlacement("{oops"));
+  EXPECT_FALSE(DecodePlacement("[1]"));
+  EXPECT_FALSE(decode(R"("height":720,"width":100000}})"));
+  EXPECT_FALSE(decode(R"("height":720,"width":159}})"));
+  EXPECT_FALSE(decode(R"("height":119,"width":1280}})"));
+  EXPECT_TRUE(decode(R"("height":120,"width":160}})"));
+  EXPECT_FALSE(decode(R"("height":720,"width":9223372036854775807}})"));
+  EXPECT_FALSE(decode(R"("height":720,"width":1280.5}})"));
+  EXPECT_FALSE(decode(R"("height":720,"width":1280},"configured":{"width":"1280","height":720}})"));
+  EXPECT_FALSE(DecodePlacement(R"({"fullscreen":false,"maximized":false,"schema_version":1,)"
+                                 R"("windowed":{"has_position":true,"height":720,"width":1280}})"));
+  EXPECT_FALSE(DecodePlacement(R"({"fullscreen":false,"maximized":false,"schema_version":1,)"
+                               R"("windowed":{"has_position":true,"height":720,"width":1280,"x":-2147483648,"y":0}})"));
+  WindowPlacement zero = Sample();
+  zero.sized_for = PixelSize{};
+  EXPECT_FALSE(StorePlacement(root_ / "window-state.json", zero));
+}
+
+TEST_F(StateStoreTest, RefusesSymlinksAndLeavesTheirTargetAlone) {
+  const fs::path target = root_ / "elsewhere.json";
+  Write(target, "keep");
+  const fs::path link = root_ / "window-state.json";
+  fs::create_symlink(target, link);
+  EXPECT_FALSE(LoadPlacement(link));
+  EXPECT_FALSE(StorePlacement(link, Sample()));
+  std::ifstream in(target);
+  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  EXPECT_EQ(text, "keep");
+  EXPECT_TRUE(fs::is_symlink(link));
+}
+
+TEST_F(StateStoreTest, TheSaverCoalescesWritesOffTheCallingThreadAndSweepsOrphans) {
+  const fs::path path = root_ / "window-state.json";
+  Write(root_ / ".window-state.json.tmp.abc123", "stale");
+  PlacementSaver saver(path);
+  WindowPlacement state = Sample();
+  for (int i = 0; i < 50; ++i) {
+    state.size.width = 1000 + i;
+    saver.Queue(state);
   }
-  EXPECT_FALSE(LoadWindowState(path));
-
-  PersistedWindowState invalid;
-  invalid.has_configured_size = true;
-  invalid.configured_width = 0;
-  invalid.configured_height = 720;
-  EXPECT_FALSE(StoreWindowState(path, invalid).ok());
+  ASSERT_TRUE(saver.Drain());
+  EXPECT_GE(saver.write_count(), 1U);
+  EXPECT_LE(saver.write_count(), 50U);
+  const auto loaded = LoadPlacement(path);
+  ASSERT_TRUE(loaded && *loaded);
+  EXPECT_EQ((*loaded)->size.width, 1049);
+  EXPECT_FALSE(fs::exists(root_ / ".window-state.json.tmp.abc123"));
+  EXPECT_FALSE(saver.TakeError().has_value());
 }
 
-TEST(WindowStateStoreTest,
-     DefersMaximizedRestoreUntilAfterStartupConstraints) {
-  PersistedWindowState windowed;
-  WindowStartupPresentationPlan plan =
-      PlanWindowStartupPresentation(windowed);
-  EXPECT_FALSE(plan.fullscreen_at_creation);
-  EXPECT_FALSE(plan.maximize_after_constraints);
-
-  PersistedWindowState maximized;
-  maximized.maximized = true;
-  plan = PlanWindowStartupPresentation(maximized);
-  EXPECT_FALSE(plan.fullscreen_at_creation);
-  EXPECT_TRUE(plan.maximize_after_constraints);
-
-  PersistedWindowState fullscreen_and_maximized;
-  fullscreen_and_maximized.fullscreen = true;
-  fullscreen_and_maximized.maximized = true;
-  plan = PlanWindowStartupPresentation(fullscreen_and_maximized);
-  EXPECT_TRUE(plan.fullscreen_at_creation);
-  EXPECT_FALSE(plan.maximize_after_constraints);
+TEST_F(StateStoreTest, TheSaverReportsAFailureOnce) {
+  const fs::path link = root_ / "window-state.json";
+  fs::create_symlink(root_ / "nowhere", link);
+  PlacementSaver saver(link);
+  saver.Queue(Sample());
+  EXPECT_FALSE(saver.Drain());
+  const std::optional<Error> failure = saver.TakeError();
+  ASSERT_TRUE(failure.has_value());
+  EXPECT_NE(failure->message.find("symlink"), std::string::npos);
+  EXPECT_FALSE(saver.TakeError().has_value());
 }
 
-TEST(WindowStateStoreTest, RejectsMalformedAndOutOfRangeState) {
-  TemporaryDirectory temporary;
-  const std::filesystem::path path = temporary.path() / "window-state.json";
-  {
-    std::ofstream output(path);
-    output << "{not-json";
-  }
-  EXPECT_FALSE(LoadWindowState(path));
-
-  PersistedWindowState invalid;
-  invalid.width = 100000;
-  EXPECT_FALSE(StoreWindowState(path, invalid).ok());
-
-  // The same floor the live window is clamped to.
-  PersistedWindowState too_small;
-  too_small.width = kMinimumWindowWidth - 1;
-  EXPECT_FALSE(StoreWindowState(path, too_small).ok());
-  too_small.width = kMinimumWindowWidth;
-  too_small.height = kMinimumWindowHeight - 1;
-  EXPECT_FALSE(StoreWindowState(path, too_small).ok());
-  too_small.height = kMinimumWindowHeight;
-  EXPECT_TRUE(StoreWindowState(path, too_small).ok());
-
-  {
-    std::ofstream output(path);
-    output << R"({"schema_version":1,"fullscreen":false,)"
-              R"("maximized":false,"windowed":{"has_position":false,)"
-              R"("width":9223372036854775807,"height":720}})";
-  }
-  EXPECT_FALSE(LoadWindowState(path));
 }
-
-TEST(WindowStateStoreTest, RefusesSymlinkTargets) {
-  TemporaryDirectory temporary;
-  const std::filesystem::path outside = temporary.path() / "outside.json";
-  const std::filesystem::path path = temporary.path() / "window-state.json";
-  {
-    std::ofstream output(outside);
-    output << "preserve";
-  }
-  ASSERT_EQ(symlink(outside.c_str(), path.c_str()), 0);
-
-  PersistedWindowState state;
-  EXPECT_FALSE(StoreWindowState(path, state).ok());
-  EXPECT_FALSE(LoadWindowState(path));
-
-  std::ifstream input(outside);
-  std::string contents;
-  input >> contents;
-  EXPECT_EQ(contents, "preserve");
 }
-
-}  // namespace
-}  // namespace nightcap::window

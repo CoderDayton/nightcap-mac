@@ -26,7 +26,6 @@ Id fresh(Class cls) { return msg(cmsg(cls, "alloc"), "init"); }
 Id self_init(Id self, Sel) { return self; }
 void noop(Id, Sel) {}
 void noop_object(Id, Sel, Id) {}
-signed char no(Id, Sel) { return 0; }
 signed char yes(Id, Sel) { return 1; }
 Id nil_object_arg(Id, Sel, Id) { return nullptr; }
 
@@ -244,8 +243,6 @@ Id label_make(Class cls, Sel, Id text) {
 std::int32_t text_int_value(Id self, Sel) { return static_cast<std::int32_t>(number_prop(self, "doubleValue")); }
 std::int64_t text_integer_value(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "doubleValue")); }
 void stack_add_view(Id self, Sel, Id view, std::int64_t) { msg<void>(self, "addSubview:", view); }
-// NSTextView keeps its text as UTF-16 with one selection and no marked text;
-// edits tell the delegate the way AppKit's text system does.
 std::u16string text_of(Id self) {
   Id string = object_prop(self, "string");
   return string != nullptr ? utf16_of(string) : std::u16string();
@@ -263,10 +260,33 @@ void text_notify(Id self, const char* name, const char* delegate_selector) {
   Id delegate = object_prop(self, "delegate");
   if (responds(delegate, delegate_selector)) msg<void>(delegate, delegate_selector, note);
 }
-void text_set_selected_range(Id self, Sel, NSRange range) {
-  const std::size_t size = text_of(self).size();
+bool text_has_marked(Id self) { return number_prop(self, "markedText") != 0; }
+void text_mark(Id self, std::size_t location, std::size_t length) {
+  set_number_prop(self, "markedText", length > 0 ? 1 : 0);
+  set_number_prop(self, "markedLocation", static_cast<double>(location));
+  set_number_prop(self, "markedLength", static_cast<double>(length));
+}
+void text_unmark_state(Id self) { text_mark(self, 0, 0); }
+NSRange text_marked_range(Id self, Sel) {
+  if (!text_has_marked(self)) return NSRange{kNotFound, 0};
+  return NSRange{static_cast<std::uint64_t>(number_prop(self, "markedLocation")),
+                 static_cast<std::uint64_t>(number_prop(self, "markedLength"))};
+}
+signed char text_has_marked_text(Id self, Sel) { return text_has_marked(self) ? 1 : 0; }
+NSRange text_clamp(NSRange range, std::size_t size) {
   const std::size_t location = std::min<std::size_t>(range.location, size);
-  text_select(self, location, std::min<std::size_t>(range.length, size - location));
+  return NSRange{location, std::min<std::size_t>(range.length, size - location)};
+}
+NSRange text_target(Id self, NSRange replacement) {
+  const std::size_t size = text_of(self).size();
+  if (replacement.location != kNotFound) return text_clamp(replacement, size);
+  if (text_has_marked(self)) return text_clamp(text_marked_range(self, nullptr), size);
+  return text_clamp(text_selected_range(self, nullptr), size);
+}
+Id text_plain(Id string) { return string != nullptr && responds(string, "string") ? msg(string, "string") : string; }
+void text_set_selected_range(Id self, Sel, NSRange range) {
+  const NSRange clamped = text_clamp(range, text_of(self).size());
+  text_select(self, clamped.location, clamped.length);
   text_notify(self, "NSTextViewDidChangeSelectionNotification", "textViewDidChangeSelection:");
 }
 Id text_string(Id self, Sel) {
@@ -275,27 +295,28 @@ Id text_string(Id self, Sel) {
 }
 void text_set_string(Id self, Sel, Id string) {
   set_object_prop(self, "string", string != nullptr ? keep(new_string(utf16_of(string))) : nullptr);
+  text_unmark_state(self);
   text_select(self, text_of(self).size(), 0);
 }
-NSRange text_marked_range(Id, Sel) { return NSRange{kNotFound, 0}; }
 void text_replace(Id self, Sel, NSRange range, Id with) {
   std::u16string text = text_of(self);
-  const std::size_t location = std::min<std::size_t>(range.location, text.size());
-  const std::size_t length = std::min<std::size_t>(range.length, text.size() - location);
+  const NSRange target = text_clamp(range, text.size());
   const std::u16string insert = with != nullptr ? utf16_of(with) : std::u16string();
-  text.replace(location, length, insert);
+  text.replace(target.location, target.length, insert);
   set_object_prop(self, "string", keep(new_string(text)));
-  text_select(self, location + insert.size(), 0);
+  text_select(self, target.location + insert.size(), 0);
   text_notify(self, "NSTextDidChangeNotification", "textDidChange:");
   text_notify(self, "NSTextViewDidChangeSelectionNotification", "textViewDidChangeSelection:");
 }
 Id text_substring(Id, Sel, NSRange, NSRange*) { return nullptr; }
-void text_insert(Id self, Sel, Id string) {
+void text_insert_replacing(Id self, Sel, Id string, NSRange replacement) {
   if (string == nullptr) return;
-  Id text = responds(string, "string") ? msg(string, "string") : string;
-  msg<void>(self, "replaceCharactersInRange:withString:", text_selected_range(self, nullptr), text);
+  const NSRange target = text_target(self, replacement);
+  text_unmark_state(self);
+  msg<void>(self, "replaceCharactersInRange:withString:", target, text_plain(string));
+  text_input_caret_moved(self);
 }
-void text_insert_replacing(Id self, Sel, Id string, NSRange) { text_insert(self, nullptr, string); }
+void text_insert(Id self, Sel, Id string) { text_insert_replacing(self, nullptr, string, NSRange{kNotFound, 0}); }
 void text_delete_backward(Id self, Sel, Id) {
   NSRange range = text_selected_range(self, nullptr);
   if (range.length == 0) {
@@ -304,9 +325,36 @@ void text_delete_backward(Id self, Sel, Id) {
   }
   msg<void>(self, "replaceCharactersInRange:withString:", range, constant_string(""));
 }
+void text_set_marked_text(Id self, Sel, Id string, NSRange selected, NSRange replacement) {
+  const std::u16string marked = string != nullptr ? utf16_of(text_plain(string)) : std::u16string();
+  const NSRange target = text_target(self, replacement);
+  std::u16string text = text_of(self);
+  text.replace(target.location, target.length, marked);
+  set_object_prop(self, "string", keep(new_string(text)));
+  text_mark(self, target.location, marked.size());
+  const NSRange inside = text_clamp(selected, marked.size());
+  text_select(self, target.location + inside.location, inside.length);
+  text_notify(self, "NSTextDidChangeNotification", "textDidChange:");
+  text_notify(self, "NSTextViewDidChangeSelectionNotification", "textViewDidChangeSelection:");
+  text_input_caret_moved(self);
+}
+void text_unmark(Id self, Sel) { text_unmark_state(self); }
+signed char text_is_editable(Id self, Sel) { return number_prop(self, "uneditable") == 0 ? 1 : 0; }
+void text_set_editable(Id self, Sel, signed char editable) {
+  set_number_prop(self, "uneditable", editable != 0 ? 0 : 1);
+  text_input_focus_changed();
+}
+Rect text_first_rect(Id self, Sel, NSRange, NSRange* actual) {
+  if (actual != nullptr) *actual = text_selected_range(self, nullptr);
+  Rect rect = msg<Rect>(self, "convertRect:toView:", Rect{{0, 0}, S(self).frame.size}, static_cast<Id>(nullptr));
+  if (Id window = S(self).window) rect.origin = window_to_screen(window, rect.origin);
+  return rect;
+}
+Id text_valid_attributes(Id, Sel) { return array_from({}); }
 // interpretKeyEvents: without key bindings: printable text is inserted, Delete
 // deletes backward, and every other key is left to the responder.
 void text_interpret(Id self, Sel, Id events) {
+  if (text_has_marked(self)) return;
   const std::vector<Id>* list = array_items(events);
   if (list == nullptr) return;
   for (Id event : *list) {
@@ -514,7 +562,13 @@ void define_controls() {
   text.method("selectedRange", text_selected_range)
       .method("setSelectedRange:", text_set_selected_range)
       .method("markedRange", text_marked_range)
-      .method("hasMarkedText", no)
+      .method("hasMarkedText", text_has_marked_text)
+      .method("setMarkedText:selectedRange:replacementRange:", text_set_marked_text)
+      .method("unmarkText", text_unmark)
+      .method("validAttributesForMarkedText", text_valid_attributes)
+      .method("firstRectForCharacterRange:actualRange:", text_first_rect)
+      .method("isEditable", text_is_editable)
+      .method("setEditable:", text_set_editable)
       .method("string", text_string)
       .method("setString:", text_set_string)
       .method("replaceCharactersInRange:withString:", text_replace)
@@ -525,9 +579,98 @@ void define_controls() {
       .method("keyDown:", text_key_down)
       .method("acceptsFirstResponder", yes)
       .method("attributedSubstringForProposedRange:actualRange:", text_substring);
-  define_props(text, {{"delegate", '@'}, {"editable", 'b', "isEditable"}, {"selectable", 'b', "isSelectable"}, {"fieldEditor", 'b', "isFieldEditor"},
+  define_props(text, {{"delegate", '@'}, {"selectable", 'b', "isSelectable"}, {"fieldEditor", 'b', "isFieldEditor"},
                       {"font", '@'}, {"textColor", '@'}, {"drawsBackground", 'b'}, {"backgroundColor", '@'}});
   text.finish();
+}
+
+namespace {
+
+Id g_text_input_view = nullptr;
+int g_text_input_window = 0;
+
+bool wants_text_input(Id responder) {
+  return responder != nullptr && is_kind(responder, objc::class_named("NSTextView")) &&
+         msg<signed char>(responder, "isEditable") != 0;
+}
+
+appkit::TextInputRect caret_rect(Id view, Id window) {
+  NSRange actual{kNotFound, 0};
+  const NSRange selected = msg<NSRange>(view, "selectedRange");
+  const Rect screen = msg<Rect>(view, "firstRectForCharacterRange:actualRange:", selected, &actual);
+  const Rect& frame = S(window).frame;
+  const Id content = S(window).content_view;
+  const double content_height = content != nullptr ? S(content).frame.size.height : frame.size.height;
+  appkit::TextInputRect out;
+  out.x = screen.origin.x - frame.origin.x;
+  out.y = content_height - (screen.origin.y - frame.origin.y) - screen.size.height;
+  out.width = screen.size.width;
+  out.height = screen.size.height;
+  return out;
+}
+
+std::size_t utf16_units(std::string_view utf8, int code_points) {
+  std::size_t units = 0;
+  int seen = 0;
+  for (std::size_t i = 0; i < utf8.size() && (code_points < 0 || seen < code_points); ++seen) {
+    const auto lead = static_cast<unsigned char>(utf8[i]);
+    const std::size_t length = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+    units += length == 4 ? 2 : 1;
+    i += length;
+  }
+  return units;
+}
+
+}
+
+void text_input_focus_changed() {
+  Id key = key_window();
+  Id responder = key != nullptr ? S(key).first_responder : nullptr;
+  Id wanted = wants_text_input(responder) ? responder : nullptr;
+  const int window = wanted != nullptr ? S(key).backend_id : 0;
+  if (wanted == g_text_input_view && window == g_text_input_window) return;
+  if (g_text_input_view != nullptr && g_text_input_window != 0) appkit_backend().stop_text_input(g_text_input_window);
+  g_text_input_view = wanted;
+  g_text_input_window = window;
+  if (wanted != nullptr && window != 0) appkit_backend().start_text_input(window, caret_rect(wanted, key));
+}
+
+void text_input_caret_moved(Id view) {
+  if (view == nullptr || view != g_text_input_view || g_text_input_window == 0) return;
+  if (Id window = S(view).window) appkit_backend().start_text_input(g_text_input_window, caret_rect(view, window));
+}
+
+void text_input_forget(Id object) {
+  if (object == nullptr || object != g_text_input_view) return;
+  if (g_text_input_window != 0) appkit_backend().stop_text_input(g_text_input_window);
+  g_text_input_view = nullptr;
+  g_text_input_window = 0;
+}
+
+void text_input_deliver(Id window, const appkit::RawEvent& event) {
+  Id target = window != nullptr ? S(window).first_responder : nullptr;
+  if (target == nullptr) return;
+  const NSRange nowhere{kNotFound, 0};
+  if (event.kind == appkit::EventKind::kTextInput) {
+    if (event.text.empty()) return;
+    if (responds(target, "insertText:replacementRange:")) {
+      msg<void>(target, "insertText:replacementRange:", string_utf8(event.text), nowhere);
+    } else if (responds(target, "insertText:")) {
+      msg<void>(target, "insertText:", string_utf8(event.text));
+    }
+    return;
+  }
+  if (!responds(target, "setMarkedText:selectedRange:replacementRange:")) return;
+  if (event.text.empty() && responds(target, "hasMarkedText") && msg<signed char>(target, "hasMarkedText") == 0) return;
+  NSRange selected{utf16_units(event.text, -1), 0};
+  if (event.selection_start >= 0) {
+    const std::size_t start = utf16_units(event.text, event.selection_start);
+    const std::size_t end =
+        event.selection_length > 0 ? utf16_units(event.text, event.selection_start + event.selection_length) : start;
+    selected = NSRange{start, end - start};
+  }
+  msg<void>(target, "setMarkedText:selectedRange:replacementRange:", string_utf8(event.text), selected, nowhere);
+  if (event.text.empty() && responds(target, "unmarkText")) msg<void>(target, "unmarkText");
 }
 
 }  // namespace nightcap::darwin::ak

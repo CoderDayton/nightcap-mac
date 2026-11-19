@@ -5,6 +5,7 @@
 #define NIGHTCAP_METAL_LAYER_H_
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -33,6 +34,9 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
     std::uint64_t min_interval_ns = 0;
     std::vector<std::function<void(bool shown)>> presented;
     std::atomic<double> presented_time{0};
+    mutable std::atomic<bool> returned{false};
+
+    ~Drawable();
   };
 
   // A drawable can keep the layer alive past `window`: Close() first.
@@ -55,6 +59,9 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
  private:
   Layer() = default;
   void DrawOverlay(graphics::VulkanSwapchain::Frame& frame, const graphics::OverlayFrame& overlay);
+  std::shared_ptr<Drawable> Wrap(const graphics::VulkanSwapchain::Frame& frame);
+  bool MayBlockOnAcquire();
+  void Return(const Drawable& drawable);
 
   std::shared_ptr<Device> device_;
   std::recursive_mutex lock_;
@@ -62,6 +69,11 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
   std::unique_ptr<graphics::OverlayCompositor> overlay_;
   SDL_Window* window_ = nullptr;
   bool overlay_failed_ = false;
+
+  std::mutex held_lock_;
+  std::condition_variable held_changed_;
+  std::uint64_t held_generation_ = 0;
+  std::uint32_t held_ = 0;
 };
 
 }

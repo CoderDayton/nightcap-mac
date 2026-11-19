@@ -1,71 +1,84 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
-#ifndef NIGHTCAP_WINDOW_STATE_STORE_H_
-#define NIGHTCAP_WINDOW_STATE_STORE_H_
+#pragma once
 
+#include <condition_variable>
+#include <cstdint>
 #include <filesystem>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
 
-#include "nightcap/base/status.h"
+#include "nightcap/base/result.h"
 
 namespace nightcap::window {
 
-// Smallest window the renderer is expected to cope with. A restored geometry
-// below this is rejected, and the live window is floored at the same size.
-inline constexpr int kMinimumWindowWidth = 160;
-inline constexpr int kMinimumWindowHeight = 120;
+struct PixelSize {
+  int width = 0;
+  int height = 0;
+  bool operator==(const PixelSize&) const = default;
+};
 
-// Windowed geometry remains separate from fullscreen/maximized state so a
-// compositor transition cannot replace the useful restore rectangle with the
-// monitor-sized surface extent.
-struct PersistedWindowState {
+struct ScreenPoint {
   int x = 0;
   int y = 0;
-  int width = 1280;
-  int height = 720;
-  bool has_position = false;
-  bool fullscreen = false;
-  bool maximized = false;
-  int configured_width = 0;
-  int configured_height = 0;
-  bool has_configured_size = false;
+  bool operator==(const ScreenPoint&) const = default;
 };
 
-inline bool RestoredSizeApplies(const PersistedWindowState& state,
-                                int configured_width, int configured_height) {
-  return state.has_configured_size &&
-         state.configured_width == configured_width &&
-         state.configured_height == configured_height;
+inline constexpr PixelSize kSmallestWindow{160, 120};
+
+enum class WindowMode : std::uint8_t { kWindowed, kMaximized, kFullscreen };
+
+struct WindowPlacement {
+  PixelSize size{1280, 720};
+  std::optional<ScreenPoint> position;
+  WindowMode mode = WindowMode::kWindowed;
+  std::optional<PixelSize> sized_for;
+
+  bool operator==(const WindowPlacement&) const = default;
+};
+
+bool SavedSizeFits(const WindowPlacement& placement, PixelSize configured);
+
+enum class LaunchLayout : std::uint8_t { kAsCreated, kCreateFullscreen, kMaximizeOnceSized };
+
+LaunchLayout LaunchLayoutFor(const WindowPlacement& placement);
+
+std::string EncodePlacement(const WindowPlacement& placement);
+Result<WindowPlacement> DecodePlacement(std::string_view text);
+
+Result<std::optional<WindowPlacement>> LoadPlacement(const std::filesystem::path& path);
+Result<void> StorePlacement(const std::filesystem::path& path, const WindowPlacement& placement);
+
+class PlacementSaver final {
+ public:
+  explicit PlacementSaver(std::filesystem::path path);
+  ~PlacementSaver();
+  PlacementSaver(const PlacementSaver&) = delete;
+  PlacementSaver& operator=(const PlacementSaver&) = delete;
+
+  void Queue(const WindowPlacement& placement);
+  Result<void> Drain();
+  std::optional<Error> TakeError();
+  std::uint64_t write_count() const;
+
+ private:
+  void Work(std::stop_token stop);
+
+  const std::filesystem::path path_;
+  mutable std::mutex guard_;
+  std::condition_variable_any progress_;
+  std::optional<WindowPlacement> pending_;
+  std::uint64_t queued_ = 0;
+  std::uint64_t settled_ = 0;
+  std::uint64_t written_ = 0;
+  std::optional<Error> latest_error_;
+  std::optional<Error> unseen_error_;
+  bool swept_ = false;
+  std::jthread worker_;
+};
+
 }
-
-// Fullscreen can be part of native window creation, but maximization must be
-// requested only after startup size constraints and the windowed restore
-// position have been applied. On X11, changing the minimum size of a window
-// created with SDL_WINDOW_MAXIMIZED can synchronously wait on that initial
-// maximize transition and crash or hang before the first event pump.
-struct WindowStartupPresentationPlan {
-  bool fullscreen_at_creation = false;
-  bool maximize_after_constraints = false;
-};
-
-WindowStartupPresentationPlan PlanWindowStartupPresentation(
-    const PersistedWindowState& state);
-
-struct WindowStateLoadResult {
-  bool found = false;
-  PersistedWindowState state;
-  Status status;
-
-  explicit operator bool() const { return status.ok(); }
-};
-
-// Reads and writes the bounded, versioned host window state. The writer uses
-// a same-directory temporary file, fsync, and rename so an interrupted launch
-// cannot leave a partially written restore record.
-WindowStateLoadResult LoadWindowState(const std::filesystem::path& path);
-Status StoreWindowState(const std::filesystem::path& path,
-                        const PersistedWindowState& state);
-
-}  // namespace nightcap::window
-
-#endif  // NIGHTCAP_WINDOW_STATE_STORE_H_

@@ -78,7 +78,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `appearance.theme` | `roblox` | `NIGHTCAP_THEME` | `roblox`, `system`, `light`, `dark`. `light` and `dark` set `ForceTheme` in the client's app policy |
 | `graphics.frame_rate_limit` | unset | `NIGHTCAP_FRAME_RATE_LIMIT` | `display`, `unlimited`, a positive integer, or `-1`/unset to leave it to Roblox. Up to 240 goes to `DFIntTaskSchedulerTargetFps`, with the client menu's nearest cap at or above it as `FramerateCap` in the client's `GlobalBasicSettings_13.xml`; `unlimited` and higher values go to `FramerateCap` alone |
 | `graphics.vsync` | `off` | `NIGHTCAP_VSYNC` | `on` or `off`. An old `auto` is ignored |
-| `graphics.present_mode` | `auto` | `NIGHTCAP_PRESENT_MODE` | `auto`, `fifo`, `mailbox`, `immediate`; overrides `vsync` unless `auto` |
+| `graphics.present_mode` | `auto` | `NIGHTCAP_PRESENT_MODE` | `auto`, `fifo`, `mailbox`, `immediate`; overrides `vsync` unless `auto`. A mode the driver lacks falls back, with one log line naming both |
 | `assets.overlay` | `true` | `NIGHTCAP_ASSET_OVERLAY` | use the asset folder's cursors, fonts and sky |
 | `assets.texture_overrides` | `true` | `NIGHTCAP_TEXTURE_OVERRIDES` | use the PNGs in the textures folder; needs libpng |
 | `performance.memory_limit_mb` | `0` | `NIGHTCAP_MEMORY_LIMIT_MB` | hard RSS plus swap cap for the Nightcap process, which the client runs in, in MiB; `0` is off |
@@ -140,7 +140,7 @@ Beyond the config variables above.
 | `NIGHTCAP_SYSTEM_ROOT` | folder holding `usr/lib/libc++.1.dylib` (also `--system-root`) |
 | `NIGHTCAP_PROJECT_ROOT` | absolute folder searched for helper programs under `bin/` |
 | `NIGHTCAP_TEXTURE_OVERRIDE_DIR`, `NIGHTCAP_ASSET_OVERLAY_DIR` | move those folders |
-| `NIGHTCAP_TEXTURE_DUMP_DIR` | write each texture seen once as `<hash>_<w>x<h>.png`, to find hashes for overrides |
+| `NIGHTCAP_TEXTURE_DUMP_DIR` | write each texture as `<hash>_<w>x<h>.png`, once per hash and size, to find hashes for overrides; existing files are kept |
 | `NIGHTCAP_FILE_TRACE=<text>` | log each file read whose path contains `<text>`, with its redirect |
 | `NIGHTCAP_GL_DUMP_SHADERS=<dir>` | save OpenGL shaders (OpenGL path) |
 | `NIGHTCAP_PACING=frames` | print late frames |

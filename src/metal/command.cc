@@ -12,7 +12,7 @@
 #include <utility>
 
 #include "command_state.h"
-#include "nightcap/graphics/chrome_trace_writer.h"
+#include "nightcap/perf/trace.h"
 #include "nightcap/graphics/pacing.h"
 
 namespace nightcap::metal {
@@ -175,7 +175,7 @@ struct CommandQueue::Shared {
       }
       bool done = submission.submitted;
       if (done) {
-        const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "gpu work (fence wait)", "gpu");
+        const perf::TraceScope zone(perf::ActiveProfileTrace(), "gpu work (fence wait)", "gpu");
         done = vkWaitForFences(device->vulkan().device(), 1, &submission.recording.fence, VK_TRUE, UINT64_MAX) ==
                VK_SUCCESS;
       }
@@ -394,7 +394,7 @@ Result<VkBufferImageCopy> CommandBuffer::CopyRegion(const Buffer& buffer, std::u
 Result<void> CommandBuffer::CopyBufferToTexture(std::shared_ptr<Buffer> buffer, std::uint64_t offset,
                                                 std::uint32_t bytes_per_row, std::shared_ptr<Texture> texture,
                                                 const TextureRegion& region) {
-  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "record texture upload", "metal");
+  const perf::TraceScope zone(perf::ActiveProfileTrace(), "record texture upload", "metal");
   NIGHTCAP_TRY(copy, CopyRegion(*buffer, offset, bytes_per_row, *texture, region));
   const State::Held held = state_->HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
@@ -455,7 +455,7 @@ Result<void> CommandBuffer::Commit() {
   if (state_->committed) return fail("the command buffer was already committed");
   EncodeTotalsNow().Add(state_->counts);
   state_->counts = {};
-  graphics::TraceScope scope(graphics::ActiveProfileTrace(), "commit command buffer", "metal");
+  perf::TraceScope scope(perf::ActiveProfileTrace(), "commit command buffer", "metal");
   scope.Arg("presents", static_cast<std::int64_t>(state_->presents.size()));
   CommandQueue::Shared& queue = *state_->queue;
   const graphics::VulkanDevice& vulkan = queue.device->vulkan();
@@ -551,7 +551,7 @@ Result<void> CommandBuffer::Commit() {
 
 void CommandBuffer::WaitUntilCompleted() {
   if (!state_->committed) return;
-  graphics::TraceScope scope(graphics::ActiveProfileTrace(), "wait until completed", "metal");
+  perf::TraceScope scope(perf::ActiveProfileTrace(), "wait until completed", "metal");
   const graphics::pacing::Timed timed(graphics::pacing::Wait::kGpuWait);
   Completion& completion = *state_->completion;
   std::unique_lock guard(completion.lock);
@@ -579,7 +579,7 @@ Result<std::shared_ptr<CommandQueue>> CommandQueue::Create(std::shared_ptr<Devic
 CommandQueue::~CommandQueue() { shared_->Stop(); }
 
 Result<std::unique_ptr<CommandBuffer>> CommandQueue::MakeCommandBuffer() {
-  const graphics::TraceScope zone(graphics::ActiveProfileTrace(), "make command buffer", "metal");
+  const perf::TraceScope zone(perf::ActiveProfileTrace(), "make command buffer", "metal");
   NIGHTCAP_TRY(recording, shared_->Take());
   VkCommandBufferBeginInfo begin{};
   begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;

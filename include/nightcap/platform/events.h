@@ -10,9 +10,6 @@
 
 #include "nightcap/platform/gamepad.h"
 
-union SDL_Event;
-struct SDL_Window;
-
 namespace nightcap::platform {
 
 // With a window ID, that window's close button; without one, the session.
@@ -69,8 +66,8 @@ struct TextInputEvent {
 
 struct TextEditingEvent {
   std::string text;
-  int start = 0;
-  int length = 0;
+  int start = -1;
+  int length = -1;
 };
 
 struct MouseMotionEvent {
@@ -79,8 +76,6 @@ struct MouseMotionEvent {
   float delta_x = 0.0f;
   float delta_y = 0.0f;
   std::uint32_t buttons = 0;
-  // In relative mouse mode x and y mean nothing: X11 reports zeroes, Wayland a
-  // position that sums the deltas and can leave the window.
   bool relative = false;
 };
 
@@ -113,10 +108,6 @@ struct PlatformEvent {
   std::uint32_t window_id = 0;
   PlatformEventPayload payload = QuitEvent{};
 };
-
-// False for events outside this set; keeps neither argument. `window` is the
-// event's window, and may be null for events that have none.
-bool ConvertSdlEvent(SDL_Window* window, const SDL_Event& source, PlatformEvent* destination);
 
 }
 

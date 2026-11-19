@@ -1,58 +1,42 @@
-#!/usr/bin/env python3
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
-"""Runs a pointer test binary against its own Xvfb server."""
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
-from pathlib import Path
-import select
 import subprocess
 import sys
-import tempfile
 
 
-def main():
-    xvfb, binary = sys.argv[1:3]
-    with tempfile.TemporaryDirectory(prefix="nightcap_pointer_xvfb_") as directory:
-        root = Path(directory)
-        runtime = root / "runtime"
-        runtime.mkdir(mode=0o700)
-        with (root / "xvfb.log").open("w+") as log:
-            server = subprocess.Popen(
-                [xvfb, "-displayfd", "1", "-screen", "0", "3840x1080x24",
-                 "-nolisten", "tcp"], stdout=subprocess.PIPE, stderr=log,
-            )
-            try:
-                readable, _, _ = select.select([server.stdout], [], [], 10)
-                number = server.stdout.readline().decode().strip() if readable else ""
-                if not number.isdecimal():
-                    log.seek(0)
-                    raise RuntimeError("Xvfb did not start: " + log.read())
-                environment = {
-                    key: value for key, value in os.environ.items()
-                    if not key.startswith("SDL_") and key not in
-                    ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")
-                }
-                environment.update({
-                    "DISPLAY": ":" + number,
-                    "SDL_VIDEODRIVER": "x11",
-                    "XDG_RUNTIME_DIR": str(runtime),
-                    "NIGHTCAP_POINTER_TEST_XVFB": "1",
-                })
-                completed = subprocess.run(
-                    [binary, *sys.argv[3:]], env=environment, cwd=root, timeout=45,
-                )
-                exit_code = completed.returncode
-            finally:
-                server.terminate()
-                try:
-                    server.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    server.kill()
-                    server.wait()
-    sys.exit(exit_code)
+def main() -> int:
+    if len(sys.argv) < 3:
+        print("usage: run_xvfb_pointer_test.py XVFB TEST [ARGS...]", file=sys.stderr)
+        return 2
+    xvfb, test, extra = sys.argv[1], sys.argv[2], sys.argv[3:]
+    read_end, write_end = os.pipe()
+    server = subprocess.Popen(
+        [xvfb, "-displayfd", str(write_end), "-screen", "0", "3840x1080x24", "-nolisten", "tcp", "-noreset"],
+        pass_fds=(write_end,),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    os.close(write_end)
+    try:
+        with os.fdopen(read_end) as pipe:
+            number = pipe.readline().strip()
+        if not number:
+            print("Xvfb did not report a display", file=sys.stderr)
+            return 1
+        env = dict(os.environ)
+        env.pop("WAYLAND_DISPLAY", None)
+        env.update(DISPLAY=":" + number, SDL_VIDEO_DRIVER="x11", NIGHTCAP_POINTER_TEST_XVFB="1")
+        return subprocess.run([test, *extra], env=env, timeout=240).returncode
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()
 
 
-# ctest runs this with arguments; unittest discovery only imports it.
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

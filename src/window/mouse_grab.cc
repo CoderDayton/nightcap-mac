@@ -1,0 +1,233 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "window/mouse_grab.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <utility>
+
+namespace nightcap::window {
+namespace {
+
+WindowPoint Clamp(WindowPoint at, WindowSize size) {
+  const float max_x = std::max(size.width - 1.0F, 0.0F);
+  const float max_y = std::max(size.height - 1.0F, 0.0F);
+  return WindowPoint{std::clamp(at.x, 0.0F, max_x), std::clamp(at.y, 0.0F, max_y)};
+}
+
+WindowPoint Centre(WindowSize size) { return Clamp(WindowPoint{size.width / 2.0F, size.height / 2.0F}, size); }
+
+}
+
+void GrabPolicy::ReportCursor(CursorShape shape, CursorImagePtr image) {
+  if (shape == CursorShape::kCustom && image == nullptr) shape = CursorShape::kHidden;
+  if (shape != CursorShape::kCustom) image.reset();
+  reported_ = shape;
+  reported_image_ = std::move(image);
+}
+
+GrabPlan GrabPolicy::Plan(const GrabEvent& event, const GrabContext& context) {
+  switch (event.cause) {
+    case GrabCause::kTick:
+      lock_ = event.lock;
+      return Decide(context);
+    case GrabCause::kFocusGained:
+      focused_ = true;
+      lock_ = event.lock;
+      return Decide(context);
+    case GrabCause::kRightPress:
+      focused_ = true;
+      if (!right_held_ && !shown_.grabbed) press_at_ = event.at;
+      right_held_ = true;
+      return Decide(context);
+    case GrabCause::kRightRelease:
+      press_at_.reset();
+      right_held_ = false;
+      return Decide(context);
+    case GrabCause::kFocusLost:
+      focused_ = false;
+      return Release(false, context);
+    case GrabCause::kShutdown:
+      focused_ = false;
+      return Release(true, context);
+  }
+  return {};
+}
+
+GrabPlan GrabPolicy::Release(bool restore, const GrabContext& context) {
+  right_held_ = false;
+  pan_latched_ = false;
+  press_at_.reset();
+  unlocked_since_.reset();
+  return Order(Target{}, restore, context);
+}
+
+GrabPlan GrabPolicy::Decide(const GrabContext& context) {
+  if (!focused_) return Release(false, context);
+  const bool answered = lock_.has_value();
+  const MouseLock lock = lock_.value_or(MouseLock{});
+  bool native = answered && lock.center;
+  if (!native && answered && shown_.grabbed && shown_.centered) {
+    if (!unlocked_since_) unlocked_since_ = Moment{context.frame, context.ms};
+    native = context.frame - unlocked_since_->frame < kUnlockGraceFrames &&
+             context.ms - unlocked_since_->ms < kUnlockGraceMs;
+  } else {
+    unlocked_since_.reset();
+  }
+
+  const bool client_pans = !answered || lock.current_position;
+  const bool dragging = right_held_ && context.in_game && (client_pans || pan_latched_);
+  pan_latched_ = dragging && !context.typing && (pan_latched_ || (answered && lock.current_position));
+  const bool grab = native || (dragging && !context.typing);
+
+  const CursorShape free_shape = answered ? reported_ : CursorShape::kArrow;
+  const CursorImagePtr free_image = answered ? reported_image_ : nullptr;
+  Target target;
+  if (!grab) {
+    target.cursor = free_shape;
+    target.image = free_image;
+    return Order(target, true, context);
+  }
+  target.relative = true;
+  target.center = native;
+  if (!shown_.grabbed) {
+    grab_cursor_ = free_shape;
+    grab_image_ = free_image;
+  }
+  target.cursor = CursorShape::kHidden;
+  if (options_.cursor_visible_while_grabbed) {
+    if (!native) {
+      target.cursor = grab_cursor_;
+      target.image = grab_image_;
+    } else if (free_shape == CursorShape::kCustom) {
+      target.cursor = free_shape;
+      target.image = free_image;
+    }
+  }
+  return Order(target, true, context);
+}
+
+GrabPlan GrabPolicy::Order(const Target& target, bool restore, const GrabContext& context) {
+  GrabPlan plan;
+  plan.ms = context.ms;
+  plan.next = shown_;
+  const bool center = target.relative && target.center;
+  if (target.relative == shown_.grabbed && target.cursor == shown_.cursor && target.image == shown_.image &&
+      center == shown_.centered) {
+    return plan;
+  }
+  MouseOrder order{target.relative, center, target.cursor, target.image, std::nullopt, std::nullopt, false};
+  std::optional<WindowPoint> anchor = shown_.anchor;
+  bool anchor_is_centre = shown_.anchor_is_centre;
+  if (target.relative && !shown_.grabbed) {
+    const std::optional<WindowPoint> start = !center && press_at_ ? press_at_ : context.pointer;
+    anchor = start ? std::optional(Clamp(*start, context.size)) : std::nullopt;
+    anchor_is_centre = false;
+    order.anchor = anchor;
+    press_at_.reset();
+  }
+  if (shown_.grabbed && shown_.centered && !center) {
+    anchor = Centre(context.size);
+    anchor_is_centre = true;
+  }
+  const bool restoring = shown_.grabbed && restore && anchor.has_value();
+  if (!target.relative && restoring) {
+    order.restore = Clamp(*anchor, context.size);
+    order.announce_restore = anchor_is_centre;
+  }
+  plan.fallback.restore = order.restore;
+  plan.fallback.announce_restore = order.announce_restore;
+  if (!plan.fallback.restore && restoring) {
+    plan.fallback.restore = Clamp(*anchor, context.size);
+    plan.fallback.announce_restore = anchor_is_centre;
+  }
+  plan.next = MouseState{target.relative,
+                         center,
+                         target.cursor,
+                         target.image,
+                         target.relative ? anchor : std::nullopt,
+                         target.relative && anchor_is_centre};
+  plan.order = std::move(order);
+  return plan;
+}
+
+GrabNotes GrabPolicy::Settle(const GrabPlan& plan, bool applied) {
+  GrabNotes notes;
+  if (!plan.order) return notes;
+  const bool was_grabbed = shown_.grabbed;
+  const bool was_visible = shown_.cursor != CursorShape::kHidden;
+  if (!applied) {
+    if (was_grabbed) {
+      release_motion_pending_ = true;
+      released_ms_ = plan.ms;
+      notes.grab_ended = true;
+    }
+    shown_ = MouseState{};
+    return notes;
+  }
+  if (plan.next.grabbed != was_grabbed) {
+    release_motion_pending_ = !plan.next.grabbed;
+    released_ms_ = plan.ms;
+    (plan.next.grabbed ? notes.grab_started : notes.grab_ended) = true;
+  }
+  if (plan.next.centered && !shown_.centered) recenter_pending_ = true;
+  shown_ = plan.next;
+  const bool visible = shown_.cursor != CursorShape::kHidden;
+  if (visible != was_visible) (visible ? notes.cursor_shown : notes.cursor_hidden) = true;
+  return notes;
+}
+
+bool GrabPolicy::TakeReleaseMotion(std::uint64_t event_ms, bool moved) {
+  if (!release_motion_pending_ || !moved || event_ms < released_ms_) return false;
+  release_motion_pending_ = false;
+  return true;
+}
+
+bool GrabPolicy::TakeRecenter() { return std::exchange(recenter_pending_, false); }
+
+MouseGrab::MouseGrab(MouseDevice& device, GrabClock clock, GrabOptions options)
+    : device_(device), clock_(std::move(clock)), policy_(options) {}
+
+MouseGrab::~MouseGrab() { Shutdown(); }
+
+std::optional<MouseLock> MouseGrab::AskClient() {
+  MouseLock lock;
+  if (lock_query_.Call(&lock).value_or(false)) return lock;
+  return std::nullopt;
+}
+
+bool MouseGrab::Tick(bool typing) { return Step(GrabEvent{GrabCause::kTick, AskClient(), {}}, typing); }
+
+bool MouseGrab::FocusGained(bool typing) {
+  return Step(GrabEvent{GrabCause::kFocusGained, AskClient(), {}}, typing);
+}
+
+bool MouseGrab::RightButton(bool pressed, bool typing, WindowPoint at) {
+  return Step(GrabEvent{pressed ? GrabCause::kRightPress : GrabCause::kRightRelease, std::nullopt, at}, typing);
+}
+
+bool MouseGrab::FocusLost() { return Step(GrabEvent{GrabCause::kFocusLost, std::nullopt, {}}, false); }
+
+bool MouseGrab::Shutdown() {
+  lock_query_.Detach();
+  return Step(GrabEvent{GrabCause::kShutdown, std::nullopt, {}}, false);
+}
+
+bool MouseGrab::Step(GrabEvent event, bool typing) {
+  const MouseSense sense = device_.Sense();
+  const GrabContext context{typing,         in_game_.load(std::memory_order_relaxed), clock_.presented_frames(),
+                            clock_.now_ms(), sense.pointer,                            sense.size};
+  const GrabPlan plan = policy_.Plan(event, context);
+  if (!plan.order) return true;
+  const bool applied = device_.Apply(*plan.order);
+  if (!applied) device_.Apply(plan.fallback);
+  const GrabNotes notes = policy_.Settle(plan, applied);
+  if (notes.grab_started) std::fputs("  [input] SDL relative pointer capture enabled\n", stderr);
+  if (notes.grab_ended) std::fputs("  [input] SDL relative pointer capture released\n", stderr);
+  if (notes.cursor_shown) std::fputs("  [input] SDL system cursor shown\n", stderr);
+  if (notes.cursor_hidden) std::fputs("  [input] SDL system cursor hidden\n", stderr);
+  return applied;
+}
+
+}

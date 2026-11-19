@@ -1,0 +1,162 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "window/sdl_mouse.h"
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+
+namespace nightcap::window {
+namespace {
+
+std::uint64_t Digest(const CursorImage& image) {
+  std::uint64_t digest = 1469598103934665603ULL;
+  const auto mix = [&digest](std::uint64_t value) {
+    digest ^= value;
+    digest *= 1099511628211ULL;
+  };
+  mix(image.width);
+  mix(image.height);
+  mix(image.hot_x);
+  mix(image.hot_y);
+  for (const std::uint8_t byte : image.rgba) mix(byte);
+  return digest;
+}
+
+bool SamePicture(const CursorImage& a, const CursorImage& b) {
+  return a.width == b.width && a.height == b.height && a.hot_x == b.hot_x && a.hot_y == b.hot_y && a.rgba == b.rgba;
+}
+
+}
+
+SdlCursorCache::~SdlCursorCache() {
+  for (SDL_Cursor* cursor : system_) {
+    if (cursor != nullptr) SDL_DestroyCursor(cursor);
+  }
+  for (const Custom& custom : custom_) SDL_DestroyCursor(custom.cursor);
+}
+
+SDL_Cursor* SdlCursorCache::Resolve(CursorShape shape, const CursorImagePtr& image) {
+  SDL_Cursor* cursor = shape == CursorShape::kCustom && image != nullptr ? Build(image) : nullptr;
+  if (cursor == nullptr) cursor = System(shape == CursorShape::kCustom ? CursorShape::kArrow : shape);
+  if (cursor != nullptr) in_use_ = cursor;
+  return cursor;
+}
+
+SDL_Cursor* SdlCursorCache::System(CursorShape shape) {
+  std::size_t slot = 0;
+  SDL_SystemCursor id = SDL_SYSTEM_CURSOR_DEFAULT;
+  if (shape == CursorShape::kPointer) slot = 1, id = SDL_SYSTEM_CURSOR_POINTER;
+  if (shape == CursorShape::kText) slot = 2, id = SDL_SYSTEM_CURSOR_TEXT;
+  if (system_[slot] == nullptr) system_[slot] = SDL_CreateSystemCursor(id);
+  return system_[slot];
+}
+
+SDL_Cursor* SdlCursorCache::Build(const CursorImagePtr& image) {
+  for (Custom& custom : custom_) {
+    if (custom.image == image) return custom.cursor;
+  }
+  const std::uint64_t digest = Digest(*image);
+  for (Custom& custom : custom_) {
+    if (custom.digest == digest && SamePicture(*custom.image, *image)) {
+      custom.image = image;
+      return custom.cursor;
+    }
+  }
+  const std::size_t bytes = static_cast<std::size_t>(image->width) * image->height * 4;
+  if (image->width == 0 || image->height == 0 || image->rgba.size() < bytes) return nullptr;
+  SDL_Surface* surface =
+      SDL_CreateSurfaceFrom(static_cast<int>(image->width), static_cast<int>(image->height), SDL_PIXELFORMAT_RGBA32,
+                            const_cast<std::uint8_t*>(image->rgba.data()), static_cast<int>(image->width * 4));
+  if (surface == nullptr) return nullptr;
+  SDL_Cursor* cursor = SDL_CreateColorCursor(surface, static_cast<int>(image->hot_x), static_cast<int>(image->hot_y));
+  SDL_DestroySurface(surface);
+  if (cursor == nullptr) return nullptr;
+  if (custom_.size() >= kCustomLimit) {
+    const auto evicted =
+        std::find_if(custom_.begin(), custom_.end(), [this](const Custom& custom) { return custom.cursor != in_use_; });
+    if (evicted != custom_.end()) {
+      SDL_DestroyCursor(evicted->cursor);
+      custom_.erase(evicted);
+    }
+  }
+  custom_.push_back(Custom{image, digest, cursor});
+  return cursor;
+}
+
+WindowSize SdlMouse::Size() {
+  int width = 0, height = 0;
+  if (!SDL_GetWindowSize(window_, &width, &height)) return {};
+  return WindowSize{static_cast<float>(width), static_cast<float>(height)};
+}
+
+MouseSense SdlMouse::Sense() {
+  float x = 0.0F, y = 0.0F;
+  SDL_GetMouseState(&x, &y);
+  return MouseSense{WindowPoint{x, y}, Size()};
+}
+
+bool SdlMouse::Apply(const MouseOrder& order) {
+  SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE, order.relative && order.cursor != CursorShape::kHidden ? "1" : "0");
+  if (!ApplyMode(order)) return false;
+  ApplyCursor(order);
+  return true;
+}
+
+bool SdlMouse::ApplyMode(const MouseOrder& order) {
+  const bool entering = order.relative && !relative_;
+  const bool leaving = !order.relative && relative_;
+  if (entering) {
+    if (wayland_ && order.anchor) SDL_WarpMouseInWindow(window_, order.anchor->x, order.anchor->y);
+    SDL_SetWindowMouseGrab(window_, true);
+  }
+  if (order.relative && order.center && !centered_) {
+    const WindowSize size = Size();
+    SDL_WarpMouseInWindow(window_, size.width / 2.0F, size.height / 2.0F);
+    if (relative_) {
+      SDL_SetWindowRelativeMouseMode(window_, false);
+      if (!SDL_SetWindowRelativeMouseMode(window_, true)) {
+        relative_ = false;
+        centered_ = false;
+        SDL_SetWindowMouseGrab(window_, false);
+        return false;
+      }
+    }
+  }
+  centered_ = order.relative && order.center;
+  if (leaving) {
+    if (order.restore) SDL_WarpMouseInWindow(window_, order.restore->x, order.restore->y);
+    SDL_SetWindowMouseGrab(window_, false);
+  }
+  if (order.relative != relative_) {
+    if (!SDL_SetWindowRelativeMouseMode(window_, order.relative) && order.relative) {
+      SDL_SetWindowMouseGrab(window_, false);
+      centered_ = false;
+      return false;
+    }
+    relative_ = order.relative;
+  }
+  if (leaving && order.restore && order.announce_restore) {
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.windowID = SDL_GetWindowID(window_);
+    motion.motion.x = order.restore->x;
+    motion.motion.y = order.restore->y;
+    motion.motion.state = SDL_GetMouseState(nullptr, nullptr);
+    SDL_PushEvent(&motion);
+  }
+  return true;
+}
+
+void SdlMouse::ApplyCursor(const MouseOrder& order) {
+  if (order.cursor == CursorShape::kHidden) {
+    SDL_HideCursor();
+    return;
+  }
+  SDL_Cursor* cursor = cursors_.Resolve(order.cursor, order.image);
+  if (cursor != nullptr && cursor != shown_ && SDL_SetCursor(cursor)) shown_ = cursor;
+  SDL_ShowCursor();
+}
+
+}

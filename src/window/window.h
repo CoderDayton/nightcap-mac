@@ -6,23 +6,28 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include "nightcap/base/result.h"
 #include "nightcap/platform/events.h"
-#include "window/pointer_capture_owner.h"
-#include "window/text_input_owner.h"
+#include "window/ime.h"
+#include "window/mouse_grab.h"
+#include "window/window_flags.h"
 
 struct SDL_Window;
 
 namespace nightcap::window {
 
-using PlatformEventObserver = void (*)(void* context, const platform::PlatformEvent& event);
+template <typename Fn>
+struct Hook {
+  Fn fn = nullptr;
+  void* context = nullptr;
+};
 
-Result<void> ConfigureWindowStatePersistence(const std::filesystem::path& path);
-bool Init(int width, int height, const char* title);
-
-enum class Surface { kNone, kOpenGl, kVulkan };
+using EventObserver = void (*)(void* context, const platform::PlatformEvent& event);
+using EventHook = Hook<EventObserver>;
+using MouseLockHook = Hook<MouseLockQueryCallback>;
 
 struct WindowOptions {
   std::string title;
@@ -32,34 +37,42 @@ struct WindowOptions {
   bool scratch = false;
 };
 
-std::uint32_t CreateWindow(const WindowOptions& options);
-void DestroyWindow(std::uint32_t window);
-SDL_Window* FindWindow(std::uint32_t window);
-std::uint32_t GameWindow();
-void ShowWindow(std::uint32_t window, bool visible);
-bool SetFullscreen(std::uint32_t window, bool fullscreen);
-bool PumpEvents();
-void WaitEvents(int timeout_ms);
-void Wake();
-bool UnthrottledPresentationRequested();
-bool SetPlatformEventObserver(PlatformEventObserver observer, void* context);
-void ClearPlatformEventObserver();
-bool SetMouseLockQueryCallback(MouseLockQueryCallback callback, void* context);
-void ClearMouseLockQueryCallback();
-void SetGameSessionActive(bool active);
-void PublishRobloxCursor(CursorShape shape, CursorImagePtr image = nullptr);
-bool RequestShowTextInput(std::uint64_t generation, const TextInputArea& area, const TextInputOptions& options);
-bool RequestHideTextInput(std::uint64_t generation);
-void* CreateGlContext(std::uint32_t window, int major, int minor);
-void DestroyGlContext(void* context);
-bool MakeCurrent(std::uint32_t window, void* context);
-void* GetGLProcAddress(const char* name);
-bool SwapBuffers(std::uint32_t window);
-bool NotePresented(std::uint32_t window);
-bool SetSwapInterval(int interval);
-bool HasPresentedFrame();
-void Shutdown();
-bool IsInitialised();
+namespace host {
+
+Result<void> PersistPlacement(const std::filesystem::path& path);
+bool Start(int width, int height, const char* title);
+void Stop();
+bool Running();
+
+std::uint32_t OpenWindow(const WindowOptions& options);
+void CloseWindow(std::uint32_t window);
+SDL_Window* SdlWindowOf(std::uint32_t window);
+std::uint32_t GameWindowId();
+void RevealWindow(std::uint32_t window, bool visible);
+bool MakeFullscreen(std::uint32_t window, bool fullscreen);
+
+bool DispatchEvents();
+void AwaitEvents(int timeout_ms);
+void WakeLoop();
+bool WantsUnthrottledPresents();
+
+bool HookEvents(std::optional<EventHook> hook);
+bool HookMouseLock(std::optional<MouseLockHook> hook);
+void MarkInGame(bool in_game);
+void ShowRobloxCursor(CursorShape shape, CursorImagePtr image = nullptr);
+bool PublishImeCaret(std::optional<ImeCaret> caret);
+bool ImeLive();
+
+void* MakeGlContext(std::uint32_t window, int major, int minor);
+void DropGlContext(void* context);
+bool BindGlContext(std::uint32_t window, void* context);
+void* LookupGlProc(const char* name);
+bool PresentGl(std::uint32_t window);
+bool CountPresent(std::uint32_t window);
+bool ChooseSwapInterval(int interval);
+bool AnyFramePresented();
+
+}
 
 }
 

@@ -74,6 +74,7 @@ LayerState* realize(Id self, Id device) {
 Id layer_next_drawable(Id self, Sel) {
   Id device = ak::object_prop(self, "device");
   if (device_of(device) == nullptr) return nullptr;
+  texture_overrides_new_frame();
   const std::lock_guard guard(g_lock);
   LayerState* held = realize(self, device);
   if (held == nullptr) return nullptr;

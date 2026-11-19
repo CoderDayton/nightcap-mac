@@ -1,0 +1,191 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <SDL3/SDL.h>
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdlib>
+#include <memory>
+#include <string_view>
+#include <thread>
+
+#include "window/mouse_grab.h"
+#include "window/sdl_mouse.h"
+
+#include <X11/Xlib.h>
+#include <X11/extensions/XTest.h>
+
+namespace nightcap::window {
+namespace {
+
+constexpr int kWindowX = 200, kWindowY = 100, kWidth = 800, kHeight = 600;
+
+struct Pans {
+  MouseLock lock;
+  static bool Query(void* context, MouseLock* out) {
+    *out = static_cast<Pans*>(context)->lock;
+    return true;
+  }
+};
+
+std::uint64_t Frames() { return 0; }
+std::uint64_t Millis() { return SDL_GetTicks(); }
+
+class MouseGrabSdlTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    const char* enabled = std::getenv("NIGHTCAP_POINTER_TEST_XVFB");
+    if (enabled == nullptr || std::string_view(enabled) != "1") GTEST_SKIP() << "runs under run_xvfb_pointer_test.py";
+    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO)) << SDL_GetError();
+    window_ = SDL_CreateWindow("pointer", kWidth, kHeight, 0);
+    ASSERT_NE(window_, nullptr) << SDL_GetError();
+    SDL_SetWindowPosition(window_, kWindowX, kWindowY);
+    display_ = static_cast<Display*>(
+        SDL_GetPointerProperty(SDL_GetWindowProperties(window_), SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr));
+    xwindow_ = static_cast<::Window>(
+        SDL_GetNumberProperty(SDL_GetWindowProperties(window_), SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0));
+    ASSERT_NE(display_, nullptr);
+    SDL_SyncWindow(window_);
+    Focus(xwindow_);
+    mouse_ = std::make_unique<SdlMouse>(window_, false);
+    grab_ = std::make_unique<MouseGrab>(*mouse_, GrabClock{&Frames, &Millis});
+    ASSERT_TRUE(grab_->AttachLockQuery(&Pans::Query, &client_));
+    grab_->SetInGame(true);
+    Move(300, 200);
+    Dispatch();
+  }
+
+  void TearDown() override {
+    grab_.reset();
+    mouse_.reset();
+    if (other_ != 0) XDestroyWindow(display_, other_);
+    if (window_ != nullptr) SDL_DestroyWindow(window_);
+    SDL_Quit();
+  }
+
+  void Focus(::Window target) {
+    XRaiseWindow(display_, target);
+    XSetInputFocus(display_, target, RevertToParent, CurrentTime);
+    XSync(display_, False);
+  }
+  void Move(int x, int y) {
+    XTestFakeMotionEvent(display_, -1, x, y, CurrentTime);
+    XSync(display_, False);
+  }
+  void Nudge(int dx, int dy) {
+    XTestFakeRelativeMotionEvent(display_, dx, dy, CurrentTime);
+    XSync(display_, False);
+  }
+  void Right(bool pressed) {
+    XTestFakeButtonEvent(display_, 3, pressed ? True : False, CurrentTime);
+    XSync(display_, False);
+  }
+  void Where(int* x, int* y) {
+    ::Window root = 0, child = 0;
+    int wx = 0, wy = 0;
+    unsigned int mask = 0;
+    XQueryPointer(display_, DefaultRootWindow(display_), &root, &child, x, y, &wx, &wy, &mask);
+  }
+
+  void Dispatch(int rounds = 20) {
+    for (int round = 0; round < rounds; ++round) {
+      SDL_PumpEvents();
+      SDL_Event event;
+      while (SDL_PollEvent(&event)) {
+        if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) grab_->FocusGained(false);
+        if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) grab_->FocusLost();
+        if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+            event.button.button == SDL_BUTTON_RIGHT) {
+          grab_->RightButton(event.button.down, false, WindowPoint{event.button.x, event.button.y});
+        }
+      }
+      grab_->Tick(false);
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  }
+
+  void Drag() {
+    Right(true);
+    Dispatch();
+    client_.lock.current_position = true;
+    Dispatch();
+    ASSERT_TRUE(grabbed());
+    for (int i = 0; i < 10; ++i) Nudge(40, 15);
+    Dispatch();
+  }
+
+  SDL_Window* window_ = nullptr;
+  Display* display_ = nullptr;
+  ::Window xwindow_ = 0;
+  ::Window other_ = 0;
+  Pans client_;
+  bool grabbed() const { return grab_->shown().grabbed; }
+
+  std::unique_ptr<SdlMouse> mouse_;
+  std::unique_ptr<MouseGrab> grab_;
+};
+
+TEST_F(MouseGrabSdlTest, RestoresThePressPositionAfterADrag) {
+  ASSERT_TRUE(grab_->focused());
+  Drag();
+  Right(false);
+  client_.lock.current_position = false;
+  Dispatch();
+  EXPECT_FALSE(grabbed());
+  int x = 0, y = 0;
+  Where(&x, &y);
+  EXPECT_NEAR(x, 300, 1);
+  EXPECT_NEAR(y, 200, 1);
+}
+
+TEST_F(MouseGrabSdlTest, AnchorsAtThePressNotTheLaterMotion) {
+  Right(true);
+  Move(500, 400);
+  Dispatch(1);
+  client_.lock.current_position = true;
+  Dispatch();
+  ASSERT_TRUE(grabbed());
+  Right(false);
+  client_.lock.current_position = false;
+  Dispatch();
+  int x = 0, y = 0;
+  Where(&x, &y);
+  EXPECT_NEAR(x, 300, 1);
+  EXPECT_NEAR(y, 200, 1);
+}
+
+TEST_F(MouseGrabSdlTest, FocusLossDoesNotPullThePointerBack) {
+  Drag();
+  other_ = XCreateSimpleWindow(display_, DefaultRootWindow(display_), 2000, 100, 600, 600, 0, 0, 0);
+  XMapWindow(display_, other_);
+  XSync(display_, False);
+  Focus(other_);
+  Dispatch();
+  ASSERT_FALSE(grabbed());
+  Move(2300, 400);
+  Right(false);
+  Dispatch();
+  int x = 0, y = 0;
+  Where(&x, &y);
+  EXPECT_EQ(x, 2300);
+  EXPECT_EQ(y, 400);
+}
+
+TEST_F(MouseGrabSdlTest, ANativeLockHoldsThePointerAtTheCentre) {
+  client_.lock.center = true;
+  Dispatch();
+  ASSERT_TRUE(grab_->shown().centered);
+  for (int i = 0; i < 5; ++i) Nudge(30, 30);
+  Dispatch();
+  client_.lock.center = false;
+  Dispatch(80);
+  ASSERT_FALSE(grabbed());
+  int x = 0, y = 0;
+  Where(&x, &y);
+  EXPECT_NEAR(x, kWindowX + kWidth / 2, 1);
+  EXPECT_NEAR(y, kWindowY + kHeight / 2, 1);
+}
+
+}
+}

@@ -17,7 +17,7 @@
 #include "foundation/fnd_string.h"
 #include "ak.h"
 #include "nightcap/darwin/dispatch.h"
-#include "nightcap/graphics/chrome_trace_writer.h"
+#include "nightcap/perf/trace.h"
 #include "nightcap/graphics/pacing.h"
 #include "nightcap/darwin/foundation.h"
 
@@ -185,6 +185,8 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
         cross_view(S(window).content_view, window, raw.kind == EventKind::kMouseEntered);
       }
       return;
+    case EventKind::kTextEditing:
+    case EventKind::kTextInput: text_input_deliver(window != nullptr ? window : key_window(), raw); return;
     case EventKind::kQuit: msg<void>(app, "terminate:", nullptr); return;
     case EventKind::kNone:
     case EventKind::kWake: return;
@@ -226,7 +228,7 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
   set_number_prop(event, "timestamp", static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
                                                               std::chrono::steady_clock::now().time_since_epoch())
                                                               .count()) / 1e6);
-  if (!raw.text.empty()) {
+  if (!raw.text.empty() || !raw.unmodified_text.empty()) {
     set_object_prop(event, "characters", string_utf8(raw.text));
     set_object_prop(event, "charactersIgnoringModifiers",
                     string_utf8(raw.unmodified_text.empty() ? raw.text : raw.unmodified_text));
@@ -438,8 +440,8 @@ Id* app_variable() {
 
 void app_pump(int timeout_ms) {
   constexpr std::uint64_t kTracedNs = 200'000;
-  graphics::ChromeTraceWriter* const trace = graphics::ActiveProfileTrace();
-  const auto now = [trace] { return trace != nullptr ? graphics::TraceClockNanos() : 0; };
+  perf::TraceWriter* const trace = perf::ActiveProfileTrace();
+  const auto now = [trace] { return trace != nullptr ? perf::TraceClockNanos() : 0; };
   std::vector<appkit::RawEvent> raw;
   const std::uint64_t polled = now();
   const std::uint64_t wait_start = timeout_ms > 0 ? graphics::pacing::Now() : 0;
@@ -484,6 +486,14 @@ void set_url_source(OpenUrlSource source) { g_url_source.store(source); }
 namespace nightcap::darwin {
 
 void set_open_url_source(OpenUrlSource source) { ak::set_url_source(source); }
+
+void reset_app_launch_for_testing() {
+  ak::g_launched = false;
+  ak::g_stop = false;
+  ak::g_terminating = false;
+  ak::g_window_closed = false;
+  ak::g_terminate_reply_due.reset();
+}
 
 void request_app_quit() {
   queue_async_f(main_queue_object(), nullptr,

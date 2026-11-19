@@ -12,6 +12,7 @@
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
+#include "test_backends.h"
 
 namespace nightcap::darwin {
 namespace {
@@ -21,13 +22,8 @@ using testing::probe;
 class DarwinAppKit : public ::testing::Test {
  protected:
   static appkit::HeadlessBackend* backend() {
-    static appkit::HeadlessBackend* installed = [] {
-      auto created = std::make_unique<appkit::HeadlessBackend>();
-      auto* raw = created.get();
-      set_appkit_backend(std::move(created));
-      return raw;
-    }();
-    return installed;
+    return static_cast<appkit::HeadlessBackend*>(
+        testing::TestBackends::Use("headless", [] { return std::make_unique<appkit::HeadlessBackend>(); }));
   }
 
   void SetUp() override {
@@ -190,6 +186,7 @@ std::vector<std::string> take_queued_links() { return std::exchange(queued_links
 TEST_F(DarwinAppKit, LaunchLinksReachTheDelegateBetweenWillAndDidFinishLaunching) {
   const std::string cold = "roblox-player:1+launchmode:play+gameinfo:ticket+placelauncherurl:https%3A%2F%2Fwww.roblox.com";
   const std::string warm = "roblox://experiences/start?placeId=1818";
+  reset_app_launch_for_testing();
   queued_links() = {cold};
   set_open_url_source(take_queued_links);
   EXPECT_EQ(call("_probe_launch"), 123);
@@ -371,8 +368,8 @@ TEST_F(DarwinAppKit, ClosingTheLastWindowQuitsWhenTheDelegateAsks) {
 
 TEST(DarwinAppKitSdl, WindowGlContextAndEventsOnARealDisplay) {
   if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a real window";
-  auto backend = appkit::make_sdl_backend();
-  if (!backend) GTEST_SKIP() << "no SDL3 backend";
+  appkit::Backend* const backend = testing::SdlTestBackend();
+  if (backend == nullptr) GTEST_SKIP() << "no SDL3 backend";
   const auto displays = backend->displays();
   ASSERT_FALSE(displays.empty());
   EXPECT_GT(displays.front().width, 0);
@@ -397,6 +394,143 @@ TEST(DarwinAppKitSdl, WindowGlContextAndEventsOnARealDisplay) {
   backend->set_clipboard("nightcap");
   EXPECT_EQ(backend->clipboard(), "nightcap");
   backend->destroy_window(window);
+}
+
+class DarwinAppKitTextInput : public DarwinAppKit {
+ protected:
+  void SetUp() override {
+    DarwinAppKit::SetUp();
+    ASSERT_EQ(call("_probe_editor_setup"), 1);
+  }
+
+  int at(int index) {
+    const auto fn = probe<int (*)(int)>(linker_, "_probe_editor_char");
+    return fn != nullptr ? fn(index) : -1;
+  }
+
+  void editing(const char* text, int start, int length = -1) {
+    appkit::RawEvent event;
+    event.kind = appkit::EventKind::kTextEditing;
+    event.text = text;
+    event.selection_start = start;
+    event.selection_length = length;
+    deliver(std::move(event));
+  }
+
+  void commit(const char* text) {
+    appkit::RawEvent event;
+    event.kind = appkit::EventKind::kTextInput;
+    event.text = text;
+    deliver(std::move(event));
+  }
+
+  void key(std::uint32_t code, const char* text, const char* unmodified = "") {
+    appkit::RawEvent event;
+    event.kind = appkit::EventKind::kKeyDown;
+    event.key = code;
+    event.text = text;
+    event.unmodified_text = unmodified;
+    deliver(std::move(event));
+  }
+};
+
+TEST_F(DarwinAppKitTextInput, TheEditorStartsTextInputAtItsFrameAndStopsWhenItResigns) {
+  appkit::HeadlessBackend::TextInputState state = backend()->text_input();
+  ASSERT_TRUE(state.active);
+  EXPECT_EQ(state.window, window_);
+  EXPECT_DOUBLE_EQ(state.caret.x, 0);
+  EXPECT_DOUBLE_EQ(state.caret.y, 280);
+  EXPECT_DOUBLE_EQ(state.caret.width, 100);
+  EXPECT_DOUBLE_EQ(state.caret.height, 20);
+  const int stops = state.stops;
+  call("_probe_editor_resign");
+  EXPECT_FALSE(backend()->text_input().active);
+  EXPECT_EQ(backend()->text_input().stops, stops + 1);
+  call("_probe_editor_focus");
+  EXPECT_TRUE(backend()->text_input().active);
+}
+
+TEST_F(DarwinAppKitTextInput, WindowFocusStopsAndRestartsTextInput) {
+  const int starts = backend()->text_input().starts;
+  appkit::RawEvent blur;
+  blur.kind = appkit::EventKind::kWindowBlur;
+  deliver(blur);
+  EXPECT_FALSE(backend()->text_input().active);
+  appkit::RawEvent focus;
+  focus.kind = appkit::EventKind::kWindowFocus;
+  deliver(focus);
+  EXPECT_TRUE(backend()->text_input().active);
+  EXPECT_EQ(backend()->text_input().starts, starts + 1);
+}
+
+TEST_F(DarwinAppKitTextInput, AReadOnlyTextViewTakesNoTextInput) {
+  call("_probe_editor_read_only");
+  EXPECT_FALSE(backend()->text_input().active);
+}
+
+TEST_F(DarwinAppKitTextInput, ADeadKeyComposesIntoOneCharacter) {
+  editing("\xc2\xb4", 1);
+  EXPECT_EQ(call("_probe_editor_length"), 1);
+  EXPECT_EQ(at(0), 0xb4);
+  EXPECT_EQ(call("_probe_editor_marked_length"), 1);
+  EXPECT_EQ(call("_probe_editor_selection"), 100);
+  commit("\xc3\xa9");
+  editing("", -1);
+  EXPECT_EQ(call("_probe_editor_length"), 1);
+  EXPECT_EQ(at(0), 0xe9);
+  EXPECT_EQ(call("_probe_editor_marked_length"), -1);
+  EXPECT_EQ(call("_probe_editor_selection"), 100);
+}
+
+TEST_F(DarwinAppKitTextInput, AnInputMethodCommitsSeveralCharactersAtOnce) {
+  commit("a");
+  editing("\xe3\x81\x8b", 1);
+  editing("\xe3\x81\x8b\xe3\x81\xaa", 0, 1);
+  EXPECT_EQ(call("_probe_editor_marked_location"), 1);
+  EXPECT_EQ(call("_probe_editor_marked_length"), 2);
+  EXPECT_EQ(call("_probe_editor_selection"), 101) << "the IME's own selection inside the composition";
+  commit("\xe4\xbb\xae\xe5\x90\x8d");
+  EXPECT_EQ(call("_probe_editor_length"), 3);
+  EXPECT_EQ(at(0), 'a');
+  EXPECT_EQ(at(1), 0x4eee);
+  EXPECT_EQ(at(2), 0x540d);
+  EXPECT_EQ(call("_probe_editor_marked_length"), -1);
+  EXPECT_EQ(call("_probe_editor_selection"), 300);
+}
+
+TEST_F(DarwinAppKitTextInput, BackspaceWhileComposingBelongsToTheInputMethod) {
+  commit("x");
+  editing("\xe3\x81\x8b\xe3\x81\xaa", 2);
+  key(51, "\x7f");
+  EXPECT_EQ(call("_probe_editor_length"), 3) << "the key did not delete committed text";
+  editing("\xe3\x81\x8b", 1);
+  EXPECT_EQ(call("_probe_editor_length"), 2);
+  EXPECT_EQ(call("_probe_editor_marked_length"), 1);
+  editing("", -1);
+  EXPECT_EQ(call("_probe_editor_length"), 1);
+  EXPECT_EQ(at(0), 'x');
+  key(51, "\x7f");
+  EXPECT_EQ(call("_probe_editor_length"), 0);
+}
+
+TEST_F(DarwinAppKitTextInput, TextArrivesOnceWhenKeysCarryNoCharacters) {
+  key(0, "", "a");
+  commit("a");
+  key(1, "", "s");
+  EXPECT_EQ(call("_probe_editor_length"), 1);
+  EXPECT_EQ(at(0), 'a');
+}
+
+TEST_F(DarwinAppKitTextInput, ShiftedAndAltGrTextComesThroughAsTyped) {
+  key(0, "", "A");
+  commit("A");
+  key(19, "", "2");
+  commit("@");
+  commit("\xe2\x82\xac");
+  EXPECT_EQ(call("_probe_editor_length"), 3);
+  EXPECT_EQ(at(0), 'A');
+  EXPECT_EQ(at(1), '@');
+  EXPECT_EQ(at(2), 0x20ac);
 }
 
 }  // namespace

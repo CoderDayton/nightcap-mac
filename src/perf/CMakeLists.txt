@@ -14,3 +14,11 @@ target_include_directories(nightcap_perf PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_perf
   PUBLIC Threads::Threads
   PRIVATE nlohmann_json::nlohmann_json ${CMAKE_DL_LIBS} Nightcap::CompileOptions)
+
+add_library(nightcap_trace STATIC
+  trace_json.cc
+  trace_writer.cc
+  frame_cpu_sampler.cc)
+add_library(Nightcap::Trace ALIAS nightcap_trace)
+target_include_directories(nightcap_trace PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(nightcap_trace PUBLIC Threads::Threads PRIVATE Nightcap::CompileOptions)

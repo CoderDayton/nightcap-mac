@@ -59,5 +59,14 @@ TEST(MacKeysTest, CharactersIgnoringModifiersKeepOnlyShift) {
   EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_LGUI).ignoring_modifiers, "a");
 }
 
+TEST(MacKeysTest, ActiveTextInputLeavesTypedTextToTheInputMethod) {
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_LSHIFT, true).text, "");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_LSHIFT, true).ignoring_modifiers, "A");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_2, SDL_KMOD_RALT, true).text, "");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_LCTRL, true).text, "a");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_C, SDL_KMOD_LGUI, true).text, "c");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_1, SDL_KMOD_LSHIFT, false).text, "!");
+}
+
 }  // namespace
 }  // namespace nightcap::platform

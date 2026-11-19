@@ -57,6 +57,7 @@
 #include "nightcap/diagnostics/session_log.h"
 #include "nightcap/diagnostics/support_bundle.h"
 #include "nightcap/graphics/custom_font.h"
+#include "nightcap/graphics/present_mode_policy.h"
 #include "nightcap/network/fleasion.h"
 #ifdef NIGHTCAP_HAS_SKY_PACK
 #include "nightcap/ui/sky_pack.h"
@@ -570,6 +571,8 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     std::fprintf(stderr, "nightcap: %s\n", error.c_str());
     return std::nullopt;
   }
+  nightcap::graphics::SetPresentModePolicy(
+      nightcap::graphics::ResolvePresentModePolicy(settings.graphics.present_mode, settings.graphics.vsync));
   *headless = *headless || settings.runtime.headless;
 
   // The updater's test launch runs beside the user's session, on its own lock.

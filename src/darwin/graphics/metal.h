@@ -32,6 +32,8 @@ namespace nightcap::darwin::mtl {
 // Not retained for the caller.
 fnd::Id shared_device();
 fnd::Id made_shared_device();
+void forget_device_failure_for_testing();
+void texture_overrides_new_frame();
 
 void add_layer_methods(fnd::Builder& metal_layer);
 // Before a backend window is destroyed: its Metal layers let go of it.
@@ -87,14 +89,14 @@ fnd::Builder descriptor_class(const char* name);
 
 std::shared_ptr<metal::Device> device_of(fnd::Id device);
 std::shared_ptr<metal::Texture> texture_of(fnd::Id texture);
+std::shared_ptr<metal::Texture> game_texture_of(fnd::Id texture);
 std::shared_ptr<metal::Buffer> buffer_of(fnd::Id buffer);
 // An MTLTexture the caller owns.
 fnd::Id new_texture(fnd::Id device, std::shared_ptr<metal::Texture> texture);
 
-enum class OverrideUpload { kAsIs, kStaged, kDropped };
-OverrideUpload override_upload(fnd::Id texture, std::uint64_t level, Triple origin, Triple size, const void* bytes,
-                               std::size_t available, std::uint64_t bytes_per_row,
-                               std::shared_ptr<metal::Buffer>* staged, metal::TextureRegion* target);
+void note_blit_upload(fnd::Id texture, std::uint64_t slice, std::uint64_t level, Triple origin, Triple size,
+                      const std::shared_ptr<metal::Buffer>& source, std::uint64_t offset, std::uint64_t bytes_per_row,
+                      metal::CommandBuffer& commands);
 
 // MTLOrigin and MTLSize as a copy region. Values no texture could have
 // stay out of range, so the copy is refused, not wrapped.
@@ -110,7 +112,7 @@ void define_shader_classes();
 void add_library_methods(fnd::Builder& device);
 std::shared_ptr<metal::Function> function_of(fnd::Id function);
 // Logs `text` and, where the caller asked for one, gives it as an NSError.
-void report_error(fnd::Id* error, const std::string& text);
+void report_error(fnd::Id* error, const std::string& text, bool log = true);
 
 void define_pipeline_classes();
 void add_pipeline_methods(fnd::Builder& device);
