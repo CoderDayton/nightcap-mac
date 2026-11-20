@@ -386,9 +386,6 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
   g_observer.Call(out);
 
   if (!for_game || mouse == nullptr) return;
-  if (type == SDL_EVENT_KEY_DOWN && !event.key.repeat && !mouse->grab.KeyPressed()) {
-    std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
-  }
   if (const auto* button = std::get_if<platform::MouseButtonEvent>(&out.payload);
       button != nullptr && button->button == SDL_BUTTON_RIGHT) {
     if (!mouse->grab.RightButton(button->pressed, WindowPoint{button->x, button->y})) {

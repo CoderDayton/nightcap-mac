@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +22,7 @@
 #include <variant>
 #include <vector>
 
+#include "appkit/ak.h"
 #include "input/gamecontroller.h"
 #include "nightcap/darwin/coreaudio.h"
 #include "nightcap/darwin/coregraphics.h"
@@ -165,8 +167,17 @@ class SdlBackend : public Backend {
   void mouse_position(double& x, double& y) override {
     float fx = 0, fy = 0;
     SDL_GetGlobalMouseState(&fx, &fy);
-    x = static_cast<double>(fx);
-    y = static_cast<double>(fy);
+    if (SDL_GetMouseFocus() != nullptr) {
+      pointer_x_.store(fx, std::memory_order_relaxed);
+      pointer_y_.store(fy, std::memory_order_relaxed);
+    } else if (!mouse_associated()) {
+      if (const std::optional<ak::Point> centre = ak::key_window_centre()) {
+        pointer_x_.store(static_cast<float>(centre->x), std::memory_order_relaxed);
+        pointer_y_.store(static_cast<float>(centre->y), std::memory_order_relaxed);
+      }
+    }
+    x = static_cast<double>(pointer_x_.load(std::memory_order_relaxed));
+    y = static_cast<double>(pointer_y_.load(std::memory_order_relaxed));
   }
 
   void poll(int timeout_ms, std::vector<RawEvent>& out) override {
@@ -367,6 +378,8 @@ class SdlBackend : public Backend {
   window::CursorImagePtr cursor_image_;
   bool cursor_hidden_ = false;
   bool mouse_lock_registered_ = false;
+  std::atomic<float> pointer_x_{0.0F};
+  std::atomic<float> pointer_y_{0.0F};
   int last_cursor_kind_ = -1;
 
  public:

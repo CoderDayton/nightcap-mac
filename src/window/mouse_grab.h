@@ -70,7 +70,6 @@ enum class GrabCause : std::uint8_t {
   kFocusGained,
   kFocusLost,
   kPointerEntered,
-  kKeyPressed,
   kRightPress,
   kRightRelease,
   kShutdown
@@ -185,7 +184,6 @@ class MouseGrab final {
   bool FocusGained();
   bool FocusLost();
   bool PointerEntered();
-  bool KeyPressed();
   bool Shutdown();
 
   bool TakeReleaseMotion(std::uint64_t event_ms, bool moved) { return policy_.TakeReleaseMotion(event_ms, moved); }

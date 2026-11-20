@@ -36,7 +36,6 @@ GrabPlan GrabPolicy::Plan(const GrabEvent& event, const GrabContext& context) {
       lock_ = event.lock;
       return Decide(context);
     case GrabCause::kFocusGained:
-    case GrabCause::kKeyPressed:
       focused_ = true;
       lock_ = event.lock;
       return Decide(context);
@@ -227,8 +226,6 @@ bool MouseGrab::RightButton(bool pressed, WindowPoint at) {
 bool MouseGrab::FocusLost() { return Step(GrabEvent{GrabCause::kFocusLost, std::nullopt, {}}); }
 
 bool MouseGrab::PointerEntered() { return Step(GrabEvent{GrabCause::kPointerEntered, AskClient(), {}}); }
-
-bool MouseGrab::KeyPressed() { return Step(GrabEvent{GrabCause::kKeyPressed, AskClient(), {}}); }
 
 bool MouseGrab::Shutdown() {
   lock_query_.Detach();
