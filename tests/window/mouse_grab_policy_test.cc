@@ -40,6 +40,19 @@ TEST(GrabPolicyTest, PlansAreDataAndOnlySettlingChangesWhatIsShown) {
   EXPECT_FALSE(policy.Plan(GrabEvent{GrabCause::kTick, MouseLock{true, false}, {}}, context).order.has_value());
 }
 
+TEST(GrabPolicyTest, AKeyPressLocksAtOnceAndCountsAsFocus) {
+  GrabPolicy policy;
+  const GrabContext outside{true, 0, 10, std::nullopt, WindowSize{100, 100}};
+  const GrabPlan plan = policy.Plan(GrabEvent{GrabCause::kKeyPressed, MouseLock{true, false}, {}}, outside);
+  ASSERT_TRUE(plan.order.has_value());
+  EXPECT_TRUE(plan.order->relative && plan.order->center);
+  EXPECT_EQ(plan.order->cursor, CursorShape::kHidden);
+  policy.Settle(plan, true);
+  EXPECT_TRUE(policy.focused());
+  EXPECT_TRUE(policy.shown().grabbed && policy.shown().centered);
+  EXPECT_TRUE(policy.TakeRecenter());
+}
+
 TEST(GrabPolicyTest, PointerEnteringDuringACentreLockCentresAgain) {
   GrabPolicy policy;
   const GrabContext outside{true, 0, 10, std::nullopt, WindowSize{100, 100}};
