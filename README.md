@@ -15,15 +15,24 @@ Wine and no emulator.
 It's the successor to [nightcap-android](https://github.com/CoderDayton/nightcap).
 This version is still in development and has no release yet.
 
+Nightcap is an independent community project. It is not affiliated with Roblox
+Corporation and does not ship the Roblox client; it downloads it from Roblox on
+first launch.
+
 ## Features
 
 - **Always up to date.** Nightcap downloads Roblox for you and keeps it
   current. If an update goes wrong, it goes back to the last build that worked.
-- **Custom assets.** Pick custom skies, fonts, etc in Settings.
-- **Overlays.** See your ping, and where the server is when you join.
-- **Discord RPC.** Show the game you're playing on your Discord profile.
-- **One settings window.** Every option is in `nightcap --settings`, including
-  Roblox's hidden settings (FFlags).
+- **Custom assets.** Import sky packs, swap Roblox's fonts for your own, and
+  replace textures.
+- **FFlag editor.** Roblox's hidden settings in Settings. Each known flag says
+  what it does, flags Roblox dropped are marked, flags switch off without being
+  deleted, and sets of them save as presets.
+- **Fleasion support.** Works with Fleasion's asset proxy, through a proxy or
+  the hosts file, and can clear Roblox's asset cache on each launch.
+- **Overlays.** Frame rate, ping, and where the server is when you join.
+- **Discord.** Show the game you're playing, with a join button for public
+  servers.
 
 ## Install
 
@@ -39,10 +48,27 @@ nightcap
 The first launch downloads Roblox, which takes a few minutes. The packages you
 need to install first are listed in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Settings
+
+Open Settings from the app menu, or run:
+
+```sh
+nightcap --settings
+```
+
+It edits `~/.config/nightcap/config.yaml`, keeps your comments and layout, and
+saves each change at once. It only saves values Nightcap can start with.
+Overlay changes apply right away, even in game; the rest apply the next time
+Nightcap starts. Roblox's hidden settings (FFlags) are on their own page.
+
+You can also edit the file by hand; [Configuration](docs/CONFIGURATION.md)
+lists every key.
+
 ## More
 
 - [Configuration](docs/CONFIGURATION.md): every setting and option
 - [FFlags](docs/FFLAGS.md): Roblox's hidden settings
+- [Privacy](docs/PRIVACY.md): what Nightcap stores and what it connects to
 
 ## License
 
