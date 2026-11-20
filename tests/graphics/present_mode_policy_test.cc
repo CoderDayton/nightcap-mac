@@ -50,6 +50,16 @@ TEST(PresentModePolicyTest, SwapIntervalIsZeroOnlyWhenUnthrottled) {
   EXPECT_FALSE(IsUnthrottled(PresentModePolicy::kMailbox));
 }
 
+TEST(PresentModePolicyTest, OnlySyncedPresentsCapTheGameAtTheRefreshRate) {
+  EXPECT_EQ(ScreenFramesPerSecond(PresentModePolicy::kVsync, 120), 120);
+  EXPECT_EQ(ScreenFramesPerSecond(PresentModePolicy::kFifo, 143.9), 144);
+  for (const PresentModePolicy free : {PresentModePolicy::kUnthrottled, PresentModePolicy::kImmediate,
+                                       PresentModePolicy::kMailbox}) {
+    EXPECT_EQ(ScreenFramesPerSecond(free, 120), kUnsyncedScreenFramesPerSecond);
+  }
+  EXPECT_EQ(ScreenFramesPerSecond(PresentModePolicy::kVsync, 0), 60);
+}
+
 TEST(PresentModePolicyTest, Names) {
   EXPECT_EQ(std::string_view(PresentModePolicyName(PresentModePolicy::kVsync)), "vsync");
   EXPECT_EQ(std::string_view(PresentModePolicyName(PresentModePolicy::kUnthrottled)), "unthrottled");

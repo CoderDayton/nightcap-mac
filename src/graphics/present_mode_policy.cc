@@ -4,6 +4,7 @@
 #include "nightcap/graphics/present_mode_policy.h"
 
 #include <atomic>
+#include <cmath>
 
 #include "nightcap/config/settings.h"
 
@@ -34,6 +35,11 @@ PresentModePolicy CurrentPresentModePolicy() { return g_policy.load(std::memory_
 
 bool IsUnthrottled(PresentModePolicy policy) {
   return policy == PresentModePolicy::kUnthrottled || policy == PresentModePolicy::kImmediate;
+}
+
+int ScreenFramesPerSecond(PresentModePolicy policy, double refresh_hz) {
+  if (policy != PresentModePolicy::kVsync && policy != PresentModePolicy::kFifo) return kUnsyncedScreenFramesPerSecond;
+  return refresh_hz >= 1 ? static_cast<int>(std::lround(refresh_hz)) : 60;
 }
 
 int SwapIntervalFor(PresentModePolicy policy) { return IsUnthrottled(policy) ? 0 : 1; }

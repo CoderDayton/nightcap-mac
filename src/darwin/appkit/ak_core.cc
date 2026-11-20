@@ -16,6 +16,7 @@
 #include "foundation/fnd_string.h"
 #include "graphics/metal.h"
 #include "ak.h"
+#include "nightcap/graphics/present_mode_policy.h"
 
 namespace nightcap::darwin::ak {
 
@@ -790,7 +791,9 @@ Rect screen_frame(Id self, Sel) {
 }
 double screen_scale(Id self, Sel) { return display_of(self).scale; }
 Id screen_name(Id self, Sel) { return string_utf8(display_of(self).name); }
-std::int64_t screen_max_fps(Id self, Sel) { return static_cast<std::int64_t>(display_of(self).refresh_hz); }
+std::int64_t screen_max_fps(Id self, Sel) {
+  return graphics::ScreenFramesPerSecond(graphics::CurrentPresentModePolicy(), display_of(self).refresh_hz);
+}
 double screen_refresh_interval(Id self, Sel) { return 1.0 / display_of(self).refresh_hz; }
 Id screen_device_description(Id self, Sel) {
   return dictionary_from({{constant_string("NSScreenNumber"), number_integer(static_cast<std::int64_t>(number_prop(self, "index")) + 1)}});

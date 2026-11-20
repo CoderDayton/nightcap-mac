@@ -18,6 +18,9 @@ void SetPresentModePolicy(PresentModePolicy policy);
 PresentModePolicy CurrentPresentModePolicy();
 
 bool IsUnthrottled(PresentModePolicy policy);
+
+inline constexpr int kUnsyncedScreenFramesPerSecond = 9999;
+int ScreenFramesPerSecond(PresentModePolicy policy, double refresh_hz);
 int SwapIntervalFor(PresentModePolicy policy);
 const char* PresentModePolicyName(PresentModePolicy policy);
 
