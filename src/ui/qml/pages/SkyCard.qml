@@ -58,8 +58,8 @@ SettingsCard {
 
                 objectName: "skies"
                 anchors.left: parent.left
-                anchors.right: parent.right
-                columns: Math.max(1, Math.floor((width + columnSpacing) / (Style.skyTile + columnSpacing)))
+                width: Math.min(implicitWidth, parent.width)
+                columns: Math.max(1, Math.floor((parent.width + columnSpacing) / (Style.skyTile + columnSpacing)))
                 columnSpacing: Style.unit * 2.5
                 rowSpacing: Style.unit * 3
                 uniformCellWidths: true

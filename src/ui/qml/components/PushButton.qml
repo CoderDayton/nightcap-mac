@@ -32,22 +32,31 @@ T.Button {
     Keys.onReturnPressed: control.clicked()
     Keys.onEnterPressed: control.clicked()
 
-    contentItem: Row {
-        spacing: Style.unit * 1.5
+    contentItem: Item {
+        implicitWidth: content.implicitWidth
+        implicitHeight: content.implicitHeight
 
-        Glyph {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: control.glyph !== ""
-            name: control.glyph
-            size: 15
-            color: control.ink
-        }
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: control.text !== ""
-            text: control.text
-            font: control.font
-            color: control.ink
+        Row {
+            id: content
+
+            objectName: "content"
+            anchors.centerIn: parent
+            spacing: Style.unit * 1.5
+
+            Glyph {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: control.glyph !== ""
+                name: control.glyph
+                size: 15
+                color: control.ink
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: control.text !== ""
+                text: control.text
+                font: control.font
+                color: control.ink
+            }
         }
     }
 

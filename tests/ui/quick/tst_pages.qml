@@ -36,6 +36,24 @@ TestCase {
         compare(harness.warnings.length, 0, harness.warnings.join("\n"))
     }
 
+    Component {
+        id: iconButton
+
+        PushButton {
+            glyph: "reset"
+            tip: "Reset"
+        }
+    }
+
+    function test_an_icon_only_button_centres_its_icon() {
+        const button = createTemporaryObject(iconButton, testCase, {width: 40, height: 36})
+        waitForRendering(button)
+        const glyph = button.contentItem.children[0].children[0] ?? button.contentItem.children[0]
+        const centre = glyph.mapToItem(button, glyph.width / 2, glyph.height / 2)
+        fuzzyCompare(centre.x, button.width / 2, 0.5)
+        fuzzyCompare(centre.y, button.height / 2, 0.5)
+    }
+
     function test_every_page_loads_data() {
         const rows = []
         for (let index = 0; index < harness.backend.pages.count; ++index)
@@ -118,7 +136,9 @@ TestCase {
         verify(tiles.length >= 1)
         for (const tile of tiles)
             compare(tile.width, tiles[0].width)
-        verify(tiles[0].width <= skies.width / 4, "a lone tile does not stretch across the card")
+        verify(tiles[0].width <= skies.parent.width / 4, "a lone tile does not stretch across the card")
+        for (let i = 1; i < tiles.length && tiles[i].y === tiles[0].y; ++i)
+            compare(tiles[i].x, tiles[i - 1].x + tiles[i - 1].width + skies.columnSpacing, "tiles pack to the left")
     }
 
     function test_both_sizes_lay_out() {
