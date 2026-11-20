@@ -16,6 +16,7 @@
 
 #include "foundation/fnd_string.h"
 #include "ak.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/perf/trace.h"
 #include "nightcap/graphics/pacing.h"
@@ -166,6 +167,23 @@ void cross_view(Id view, Id window, bool entered) {
   for (Id sub : subviews) cross_view(sub, window, entered);
 }
 
+std::optional<bool> g_client_inside;
+bool g_pointer_inside = true;
+
+void deliver_crossing(Id window, bool entered) {
+  if (window == nullptr || S(window).content_view == nullptr) return;
+  g_client_inside = entered;
+  cross_view(S(window).content_view, window, entered);
+}
+
+void follow_lock_crossing() {
+  Id window = key_window();
+  if (window == nullptr || S(window).content_view == nullptr) return;
+  if (mouse_associated() && g_client_inside == true && !g_pointer_inside) {
+    deliver_crossing(window, false);
+  }
+}
+
 void convert_raw(const appkit::RawEvent& raw, Id app) {
   using appkit::EventKind;
   Id window = window_for_backend(raw.window);
@@ -180,11 +198,13 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     case EventKind::kKeyUp: type = kKeyUp; break;
     case EventKind::kFlagsChanged: type = kFlags; break;
     case EventKind::kMouseEntered:
-    case EventKind::kMouseExited:
-      if (window != nullptr && S(window).content_view != nullptr) {
-        cross_view(S(window).content_view, window, raw.kind == EventKind::kMouseEntered);
-      }
+    case EventKind::kMouseExited: {
+      const bool entered = raw.kind == EventKind::kMouseEntered;
+      g_pointer_inside = entered;
+      if (!entered && !mouse_associated()) return;
+      if (g_client_inside != entered) deliver_crossing(window, entered);
       return;
+    }
     case EventKind::kTextEditing:
     case EventKind::kTextInput: text_input_deliver(window != nullptr ? window : key_window(), raw); return;
     case EventKind::kQuit: msg<void>(app, "terminate:", nullptr); return;
@@ -204,7 +224,13 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
       g_pointer.x = x, g_pointer.y = y;
     }
   }
-  if (type == kMoved || type == kLeftDrag || type == kRightDrag || type == kOtherDrag) {
+  const bool motion = type == kMoved || type == kLeftDrag || type == kRightDrag || type == kOtherDrag;
+  if (motion && window != nullptr && g_client_inside == false) {
+    const Rect& content = S(S(window).content_view != nullptr ? S(window).content_view : window).frame;
+    if (raw.relative) g_pointer.x = content.size.width / 2, g_pointer.y = content.size.height / 2;
+    deliver_crossing(window, true);
+  }
+  if (motion) {
     const std::lock_guard guard(g_warp_lock);
     dx += std::exchange(g_warp_x, 0.0), dy += std::exchange(g_warp_y, 0.0);
   }
@@ -462,6 +488,7 @@ void app_pump(int timeout_ms) {
     for (const appkit::RawEvent& event : raw) convert_raw(event, app);
   }
   follow_focus(app);
+  follow_lock_crossing();
   const std::uint64_t ran = now();
   if (trace != nullptr && !raw.empty()) trace->Slice("deliver events", "input", delivered, ran);
   runloop_run(runloop_main(), 0, false);

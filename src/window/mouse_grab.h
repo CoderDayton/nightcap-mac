@@ -45,7 +45,6 @@ struct MouseOrder {
   std::optional<WindowPoint> anchor;
   std::optional<WindowPoint> restore;
   bool announce_restore = false;
-  bool recenter = false;
 };
 
 struct MouseState {
@@ -63,6 +62,7 @@ struct GrabContext {
   std::uint64_t ms = 0;
   std::optional<WindowPoint> pointer;
   WindowSize size;
+  bool inside = true;
 };
 
 enum class GrabCause : std::uint8_t {
@@ -129,7 +129,6 @@ class GrabPolicy final {
   };
 
   GrabPlan Decide(const GrabContext& context);
-  GrabPlan Recentre(const GrabContext& context);
   GrabPlan Release(bool restore, const GrabContext& context);
   GrabPlan Order(const Target& target, bool restore, const GrabContext& context);
 
@@ -153,6 +152,7 @@ class GrabPolicy final {
 struct MouseSense {
   std::optional<WindowPoint> pointer;
   WindowSize size;
+  bool inside = true;
 };
 
 class MouseDevice {

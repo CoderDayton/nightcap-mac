@@ -40,29 +40,31 @@ TEST(GrabPolicyTest, PlansAreDataAndOnlySettlingChangesWhatIsShown) {
   EXPECT_FALSE(policy.Plan(GrabEvent{GrabCause::kTick, MouseLock{true, false}, {}}, context).order.has_value());
 }
 
-TEST(GrabPolicyTest, PointerEnteringDuringACentreLockCentresAgain) {
+TEST(GrabPolicyTest, ALockWaitsForThePointerToBeInsideTheWindow) {
   GrabPolicy policy;
-  const GrabContext outside{true, 0, 10, std::nullopt, WindowSize{100, 100}};
-  policy.Settle(policy.Plan(GrabEvent{GrabCause::kFocusGained, MouseLock{true, false}, {}}, outside), true);
-  ASSERT_TRUE(policy.shown().centered);
-  ASSERT_TRUE(policy.TakeRecenter());
-  const GrabContext entered{true, 1, 20, WindowPoint{5, 90}, WindowSize{100, 100}};
-  const GrabPlan plan = policy.Plan(GrabEvent{GrabCause::kPointerEntered, MouseLock{true, false}, {}}, entered);
+  const GrabContext outside{true, 0, 10, WindowPoint{50, 0}, WindowSize{100, 100}, false};
+  const GrabPlan waiting = policy.Plan(GrabEvent{GrabCause::kFocusGained, MouseLock{true, false}, {}}, outside);
+  EXPECT_FALSE(waiting.order.has_value());
+  EXPECT_FALSE(policy.Plan(GrabEvent{GrabCause::kTick, MouseLock{true, false}, {}}, outside).order.has_value());
+  EXPECT_FALSE(policy.shown().grabbed);
+  const GrabContext inside{true, 1, 20, WindowPoint{50, 1}, WindowSize{100, 100}, true};
+  const GrabPlan plan = policy.Plan(GrabEvent{GrabCause::kPointerEntered, MouseLock{true, false}, {}}, inside);
   ASSERT_TRUE(plan.order.has_value());
-  EXPECT_TRUE(plan.order->relative && plan.order->center && plan.order->recenter);
-  EXPECT_EQ(plan.order->cursor, policy.shown().cursor);
+  EXPECT_TRUE(plan.order->relative && plan.order->center);
   policy.Settle(plan, true);
-  EXPECT_TRUE(policy.shown().centered);
+  EXPECT_TRUE(policy.shown().grabbed && policy.shown().centered);
   EXPECT_TRUE(policy.TakeRecenter());
 }
 
-TEST(GrabPolicyTest, PointerEnteringAtTheCentreDoesNotWarpAgain) {
+TEST(GrabPolicyTest, PointerEnteringDuringACentreLockChangesNothing) {
   GrabPolicy policy;
   const GrabContext context{true, 0, 10, WindowPoint{50, 50}, WindowSize{100, 100}};
   policy.Settle(policy.Plan(GrabEvent{GrabCause::kFocusGained, MouseLock{true, false}, {}}, context), true);
   ASSERT_TRUE(policy.shown().centered);
-  const GrabContext near{true, 1, 20, WindowPoint{51.5F, 49}, WindowSize{100, 100}};
-  EXPECT_FALSE(policy.Plan(GrabEvent{GrabCause::kPointerEntered, MouseLock{true, false}, {}}, near).order.has_value());
+  ASSERT_TRUE(policy.TakeRecenter());
+  const GrabContext entered{true, 1, 20, WindowPoint{5, 90}, WindowSize{100, 100}};
+  EXPECT_FALSE(policy.Plan(GrabEvent{GrabCause::kPointerEntered, MouseLock{true, false}, {}}, entered).order.has_value());
+  EXPECT_FALSE(policy.TakeRecenter());
 }
 
 TEST(GrabPolicyTest, PointerEnteringWithoutACentreLockChangesNothing) {

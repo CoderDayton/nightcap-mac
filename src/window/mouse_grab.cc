@@ -4,7 +4,6 @@
 #include "window/mouse_grab.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <utility>
 
@@ -16,8 +15,6 @@ WindowPoint Clamp(WindowPoint at, WindowSize size) {
   const float max_y = std::max(size.height - 1.0F, 0.0F);
   return WindowPoint{std::clamp(at.x, 0.0F, max_x), std::clamp(at.y, 0.0F, max_y)};
 }
-
-constexpr float kRecentreSlack = 2.0F;
 
 WindowPoint Centre(WindowSize size) { return Clamp(WindowPoint{size.width / 2.0F, size.height / 2.0F}, size); }
 
@@ -33,15 +30,13 @@ void GrabPolicy::ReportCursor(CursorShape shape, CursorImagePtr image) {
 GrabPlan GrabPolicy::Plan(const GrabEvent& event, const GrabContext& context) {
   switch (event.cause) {
     case GrabCause::kTick:
+    case GrabCause::kPointerEntered:
       lock_ = event.lock;
       return Decide(context);
     case GrabCause::kFocusGained:
       focused_ = true;
       lock_ = event.lock;
       return Decide(context);
-    case GrabCause::kPointerEntered:
-      lock_ = event.lock;
-      return Recentre(context);
     case GrabCause::kRightPress:
       focused_ = true;
       if (!right_held_ && !shown_.grabbed) press_at_ = event.at;
@@ -69,18 +64,6 @@ GrabPlan GrabPolicy::Release(bool restore, const GrabContext& context) {
   return Order(Target{}, restore, context);
 }
 
-GrabPlan GrabPolicy::Recentre(const GrabContext& context) {
-  GrabPlan plan = Decide(context);
-  if (plan.order || !shown_.grabbed || !shown_.centered) return plan;
-  const WindowPoint centre = Centre(context.size);
-  if (context.pointer && std::abs(context.pointer->x - centre.x) <= kRecentreSlack &&
-      std::abs(context.pointer->y - centre.y) <= kRecentreSlack) {
-    return plan;
-  }
-  plan.order = MouseOrder{true, true, shown_.cursor, shown_.image, std::nullopt, std::nullopt, false, true};
-  return plan;
-}
-
 GrabPlan GrabPolicy::Decide(const GrabContext& context) {
   if (!focused_) return Release(false, context);
   const bool answered = lock_.has_value();
@@ -98,6 +81,12 @@ GrabPlan GrabPolicy::Decide(const GrabContext& context) {
   const bool dragging = right_held_ && context.in_game && (client_pans || pan_latched_);
   pan_latched_ = dragging && (pan_latched_ || (answered && lock.current_position));
   const bool grab = native || dragging;
+  if (native && !dragging && !shown_.grabbed && !context.inside) {
+    GrabPlan waiting;
+    waiting.ms = context.ms;
+    waiting.next = shown_;
+    return waiting;
+  }
 
   const CursorShape free_shape = answered ? reported_ : CursorShape::kArrow;
   const CursorImagePtr free_image = answered ? reported_image_ : nullptr;
@@ -189,7 +178,7 @@ GrabNotes GrabPolicy::Settle(const GrabPlan& plan, bool applied) {
     released_ms_ = plan.ms;
     (plan.next.grabbed ? notes.grab_started : notes.grab_ended) = true;
   }
-  if (plan.next.centered && (!shown_.centered || plan.order->recenter)) recenter_pending_ = true;
+  if (plan.next.centered && !shown_.centered) recenter_pending_ = true;
   shown_ = plan.next;
   const bool visible = shown_.cursor != CursorShape::kHidden;
   if (visible != was_visible) (visible ? notes.cursor_shown : notes.cursor_hidden) = true;
@@ -235,13 +224,12 @@ bool MouseGrab::Shutdown() {
 bool MouseGrab::Step(GrabEvent event) {
   const MouseSense sense = device_.Sense();
   const GrabContext context{in_game_.load(std::memory_order_relaxed), clock_.presented_frames(), clock_.now_ms(),
-                            sense.pointer, sense.size};
+                            sense.pointer, sense.size, sense.inside};
   const GrabPlan plan = policy_.Plan(event, context);
   if (!plan.order) return true;
   const bool applied = device_.Apply(*plan.order);
   if (!applied) device_.Apply(plan.fallback);
   const GrabNotes notes = policy_.Settle(plan, applied);
-  if (applied && plan.order->recenter) std::fputs("  [input] pointer entered during a centre lock: centred again\n", stderr);
   if (notes.grab_started) std::fputs("  [input] SDL relative pointer capture enabled\n", stderr);
   if (notes.grab_ended) std::fputs("  [input] SDL relative pointer capture released\n", stderr);
   if (notes.cursor_shown) std::fputs("  [input] SDL system cursor shown\n", stderr);

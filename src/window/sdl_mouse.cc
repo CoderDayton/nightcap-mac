@@ -94,7 +94,7 @@ WindowSize SdlMouse::Size() {
 MouseSense SdlMouse::Sense() {
   float x = 0.0F, y = 0.0F;
   SDL_GetMouseState(&x, &y);
-  return MouseSense{WindowPoint{x, y}, Size()};
+  return MouseSense{WindowPoint{x, y}, Size(), SDL_GetMouseFocus() == window_};
 }
 
 bool SdlMouse::Apply(const MouseOrder& order) {
@@ -111,7 +111,7 @@ bool SdlMouse::ApplyMode(const MouseOrder& order) {
     if (wayland_ && order.anchor) SDL_WarpMouseInWindow(window_, order.anchor->x, order.anchor->y);
     SDL_SetWindowMouseGrab(window_, true);
   }
-  if (order.relative && order.center && (!centered_ || order.recenter)) {
+  if (order.relative && order.center && !centered_) {
     const WindowSize size = Size();
     SDL_WarpMouseInWindow(window_, size.width / 2.0F, size.height / 2.0F);
     if (relative_) {
