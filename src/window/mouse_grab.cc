@@ -4,6 +4,7 @@
 #include "window/mouse_grab.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <utility>
 
@@ -15,6 +16,8 @@ WindowPoint Clamp(WindowPoint at, WindowSize size) {
   const float max_y = std::max(size.height - 1.0F, 0.0F);
   return WindowPoint{std::clamp(at.x, 0.0F, max_x), std::clamp(at.y, 0.0F, max_y)};
 }
+
+constexpr float kRecentreSlack = 2.0F;
 
 WindowPoint Centre(WindowSize size) { return Clamp(WindowPoint{size.width / 2.0F, size.height / 2.0F}, size); }
 
@@ -36,6 +39,9 @@ GrabPlan GrabPolicy::Plan(const GrabEvent& event, const GrabContext& context) {
       focused_ = true;
       lock_ = event.lock;
       return Decide(context);
+    case GrabCause::kPointerEntered:
+      lock_ = event.lock;
+      return Recentre(context);
     case GrabCause::kRightPress:
       focused_ = true;
       if (!right_held_ && !shown_.grabbed) press_at_ = event.at;
@@ -61,6 +67,18 @@ GrabPlan GrabPolicy::Release(bool restore, const GrabContext& context) {
   press_at_.reset();
   unlocked_since_.reset();
   return Order(Target{}, restore, context);
+}
+
+GrabPlan GrabPolicy::Recentre(const GrabContext& context) {
+  GrabPlan plan = Decide(context);
+  if (plan.order || !shown_.grabbed || !shown_.centered) return plan;
+  const WindowPoint centre = Centre(context.size);
+  if (context.pointer && std::abs(context.pointer->x - centre.x) <= kRecentreSlack &&
+      std::abs(context.pointer->y - centre.y) <= kRecentreSlack) {
+    return plan;
+  }
+  plan.order = MouseOrder{true, true, shown_.cursor, shown_.image, std::nullopt, std::nullopt, false, true};
+  return plan;
 }
 
 GrabPlan GrabPolicy::Decide(const GrabContext& context) {
@@ -171,7 +189,7 @@ GrabNotes GrabPolicy::Settle(const GrabPlan& plan, bool applied) {
     released_ms_ = plan.ms;
     (plan.next.grabbed ? notes.grab_started : notes.grab_ended) = true;
   }
-  if (plan.next.centered && !shown_.centered) recenter_pending_ = true;
+  if (plan.next.centered && (!shown_.centered || plan.order->recenter)) recenter_pending_ = true;
   shown_ = plan.next;
   const bool visible = shown_.cursor != CursorShape::kHidden;
   if (visible != was_visible) (visible ? notes.cursor_shown : notes.cursor_hidden) = true;
@@ -207,6 +225,8 @@ bool MouseGrab::RightButton(bool pressed, WindowPoint at) {
 
 bool MouseGrab::FocusLost() { return Step(GrabEvent{GrabCause::kFocusLost, std::nullopt, {}}); }
 
+bool MouseGrab::PointerEntered() { return Step(GrabEvent{GrabCause::kPointerEntered, AskClient(), {}}); }
+
 bool MouseGrab::Shutdown() {
   lock_query_.Detach();
   return Step(GrabEvent{GrabCause::kShutdown, std::nullopt, {}});
@@ -221,6 +241,7 @@ bool MouseGrab::Step(GrabEvent event) {
   const bool applied = device_.Apply(*plan.order);
   if (!applied) device_.Apply(plan.fallback);
   const GrabNotes notes = policy_.Settle(plan, applied);
+  if (applied && plan.order->recenter) std::fputs("  [input] pointer entered during a centre lock: centred again\n", stderr);
   if (notes.grab_started) std::fputs("  [input] SDL relative pointer capture enabled\n", stderr);
   if (notes.grab_ended) std::fputs("  [input] SDL relative pointer capture released\n", stderr);
   if (notes.cursor_shown) std::fputs("  [input] SDL system cursor shown\n", stderr);

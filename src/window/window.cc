@@ -323,6 +323,9 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
     if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && mouse != nullptr && !mouse->grab.FocusGained()) {
       std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
     }
+    if (type == SDL_EVENT_WINDOW_MOUSE_ENTER && mouse != nullptr && !mouse->grab.PointerEntered()) {
+      std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+    }
     if (IsGeometryEvent(type)) {
       CaptureGeometry(host);
       SaveSoon(host);

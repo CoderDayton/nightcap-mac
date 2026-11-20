@@ -111,7 +111,7 @@ bool SdlMouse::ApplyMode(const MouseOrder& order) {
     if (wayland_ && order.anchor) SDL_WarpMouseInWindow(window_, order.anchor->x, order.anchor->y);
     SDL_SetWindowMouseGrab(window_, true);
   }
-  if (order.relative && order.center && !centered_) {
+  if (order.relative && order.center && (!centered_ || order.recenter)) {
     const WindowSize size = Size();
     SDL_WarpMouseInWindow(window_, size.width / 2.0F, size.height / 2.0F);
     if (relative_) {

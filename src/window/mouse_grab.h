@@ -45,6 +45,7 @@ struct MouseOrder {
   std::optional<WindowPoint> anchor;
   std::optional<WindowPoint> restore;
   bool announce_restore = false;
+  bool recenter = false;
 };
 
 struct MouseState {
@@ -64,7 +65,15 @@ struct GrabContext {
   WindowSize size;
 };
 
-enum class GrabCause : std::uint8_t { kTick, kFocusGained, kFocusLost, kRightPress, kRightRelease, kShutdown };
+enum class GrabCause : std::uint8_t {
+  kTick,
+  kFocusGained,
+  kFocusLost,
+  kPointerEntered,
+  kRightPress,
+  kRightRelease,
+  kShutdown
+};
 
 struct GrabEvent {
   GrabCause cause = GrabCause::kTick;
@@ -120,6 +129,7 @@ class GrabPolicy final {
   };
 
   GrabPlan Decide(const GrabContext& context);
+  GrabPlan Recentre(const GrabContext& context);
   GrabPlan Release(bool restore, const GrabContext& context);
   GrabPlan Order(const Target& target, bool restore, const GrabContext& context);
 
@@ -173,6 +183,7 @@ class MouseGrab final {
   bool RightButton(bool pressed, WindowPoint at);
   bool FocusGained();
   bool FocusLost();
+  bool PointerEntered();
   bool Shutdown();
 
   bool TakeReleaseMotion(std::uint64_t event_ms, bool moved) { return policy_.TakeReleaseMotion(event_ms, moved); }
