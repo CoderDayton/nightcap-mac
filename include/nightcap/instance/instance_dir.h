@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <string_view>
 #include <utility>
 
 #include "nightcap/base/result.h"
@@ -12,6 +13,8 @@
 namespace nightcap::instance {
 
 inline constexpr char kInstanceDirVariable[] = "NIGHTCAP_INSTANCE_DIR";
+
+std::filesystem::path shared_base(const std::filesystem::path& runtime_dir, std::string_view flatpak_id);
 
 class InstanceDir {
  public:

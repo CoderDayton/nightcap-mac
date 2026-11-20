@@ -13,7 +13,7 @@
 #include <cerrno>
 #include <condition_variable>
 #include <mutex>
-#include <set>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -21,6 +21,7 @@
 #include "nightcap/base/scoped_file_descriptor.h"
 #include "nightcap/runtime/helper_environment.h"
 #include "nightcap/runtime/helper_program.h"
+#include "nightcap/runtime/paths.h"
 
 extern char** environ;
 
@@ -93,12 +94,18 @@ std::optional<DialogHelper> DialogHelper::Find(const runtime::Environment& envir
   return DialogHelper(std::move(program));
 }
 
-std::optional<pid_t> DialogHelper::Spawn(DialogKind kind, std::string_view message) const {
-  return spawn(program_, {flag_for(kind), std::string(DialogText(message))}, nullptr);
+std::optional<pid_t> DialogHelper::Spawn(DialogKind kind, std::string_view message,
+                                         const std::filesystem::path& log_folder) const {
+  std::optional<DialogMonitor> monitor = StartMonitor(flag_for(kind));
+  if (!monitor) return std::nullopt;
+  (void)monitor->Send(kPacketMessage, message);
+  if (!log_folder.empty()) (void)monitor->Send(kPacketLogFolder, log_folder.string());
+  const pid_t pid = monitor->Release();
+  return pid > 0 ? std::optional<pid_t>(pid) : std::nullopt;
 }
 
-bool DialogHelper::Show(DialogKind kind, std::string_view message) const {
-  const std::optional<pid_t> pid = Spawn(kind, message);
+bool DialogHelper::Show(DialogKind kind, std::string_view message, const std::filesystem::path& log_folder) const {
+  const std::optional<pid_t> pid = Spawn(kind, message, log_folder);
   if (!pid) return false;
   wait_for(*pid);
   return true;
@@ -143,6 +150,16 @@ bool DialogMonitor::Send(char kind, std::string_view payload) {
   return false;
 }
 
+bool DialogMonitor::SendPercent(int percent) {
+  return Send(kPacketPercent, std::to_string(std::clamp(percent, 0, 100)));
+}
+
+pid_t DialogMonitor::Release() {
+  const pid_t helper = std::exchange(helper_, -1);
+  Finish(kPacketFailure);
+  return helper;
+}
+
 void DialogMonitor::Finish(char kind) {
   if (channel_ >= 0) {
     (void)::send(channel_, &kind, 1, MSG_NOSIGNAL);
@@ -154,15 +171,18 @@ void DialogMonitor::Finish(char kind) {
 
 bool ShowFailureDialog(const runtime::Environment& environment, std::string_view message) {
   const std::optional<DialogHelper> helper = DialogHelper::Find(environment);
-  return helper && helper->Show(DialogKind::kFailure, message);
+  if (!helper) return false;
+  std::filesystem::path logs = runtime::Paths::FromEnvironment(environment).logs_root();
+  std::error_code error;
+  if (!logs.is_absolute() || !std::filesystem::is_directory(logs, error)) logs.clear();
+  return helper->Show(DialogKind::kFailure, message, logs);
 }
 
 struct WarningDialogs::State {
   std::optional<DialogHelper> helper;
   std::mutex mutex;
   std::condition_variable changed;
-  std::set<std::string, std::less<>> shown;
-  std::vector<pid_t> open;
+  std::vector<std::pair<pid_t, std::string>> open;
   bool stopping = false;
   std::thread reaper;
 
@@ -171,10 +191,10 @@ struct WarningDialogs::State {
     for (;;) {
       changed.wait(lock, [this] { return stopping || !open.empty(); });
       if (stopping) return;
-      std::erase_if(open, [](pid_t pid) {
+      std::erase_if(open, [](const std::pair<pid_t, std::string>& shown) {
         int status = 0;
-        const pid_t done = ::waitpid(pid, &status, WNOHANG);
-        return done == pid || (done < 0 && errno == ECHILD);
+        const pid_t done = ::waitpid(shown.first, &status, WNOHANG);
+        return done == shown.first || (done < 0 && errno == ECHILD);
       });
       changed.notify_all();
       if (!open.empty()) changed.wait_for(lock, kReapPoll, [this] { return stopping; });
@@ -200,11 +220,10 @@ bool WarningDialogs::Show(std::string_view message) {
   if (!state_->helper) return false;
   const std::string text(DialogText(message));
   const std::lock_guard lock(state_->mutex);
-  if (state_->shown.contains(text)) return false;
+  if (std::ranges::contains(state_->open, text, &std::pair<pid_t, std::string>::second)) return false;
   const std::optional<pid_t> pid = state_->helper->Spawn(DialogKind::kWarning, text);
   if (!pid) return false;
-  state_->shown.insert(text);
-  state_->open.push_back(*pid);
+  state_->open.emplace_back(*pid, text);
   if (!state_->reaper.joinable()) state_->reaper = std::thread([state = state_.get()] { state->Reap(); });
   state_->changed.notify_all();
   return true;

@@ -249,6 +249,8 @@ inline constexpr std::string_view kLegacyServerInfo = "overlay.server_info";
 
 inline constexpr std::string_view kLegacyUseLibsecret = "auth.use_libsecret";
 
+inline constexpr std::string_view kOtherOwnersKeys[] = {"updates.automatic"};
+
 }  // namespace nightcap::config::keys
 
 #endif  // NIGHTCAP_SRC_CONFIG_KEYS_H_

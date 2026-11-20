@@ -19,6 +19,8 @@
 
 #include "keys.h"
 #include "nightcap/config/config_file.h"
+#include "nightcap/config/cross_keys.h"
+#include "nightcap/config/key_table.h"
 #include "nightcap/runtime/text_file.h"
 
 namespace nightcap::config {
@@ -251,53 +253,6 @@ Refusal Parse(std::string_view value, E& field, keys::Names<E> rule, Origin) {
 
 std::string Joined(std::string_view name, const std::string& refusal) { return std::string(name) + " " + refusal; }
 
-// ---- Rules between keys.
-
-bool CheckProxy(const Settings& settings, std::string* error) {
-  const NetworkSettings& network = settings.network;
-  if (network.proxy_host.has_value() != network.proxy_port.has_value() ||
-      (network.proxy_scheme.has_value() && !network.proxy_host.has_value())) {
-    *error = "network.proxy_host and network.proxy_port must be configured together";
-    return false;
-  }
-  if (network.use_system_proxy && network.proxy_host.has_value()) {
-    *error = "network.use_system_proxy cannot be combined with a fixed proxy";
-    return false;
-  }
-  if (network.proxy_username.has_value() != network.proxy_password.has_value() ||
-      (network.proxy_username.has_value() && (!network.proxy_host.has_value() || network.proxy_username->empty()))) {
-    *error =
-        "proxy_username and proxy_password require a fixed proxy and must be configured together with a nonempty "
-        "username";
-    return false;
-  }
-  if (network.proxy_host.has_value() && !FixedProxy(network)) {
-    *error =
-        "network proxy must use a valid host without a scheme, a port from 1 to 65535, an HTTP or SOCKS5 scheme, and "
-        "valid credentials";
-    return false;
-  }
-  return true;
-}
-
-bool CheckFleasion(const Settings& settings, std::string* error) {
-  const FleasionSettings& fleasion = settings.fleasion;
-  if (!fleasion.enabled) return true;
-  bool valid = !settings.network.use_system_proxy;
-  if (settings.network.proxy_host.has_value()) {
-    const std::optional<network::Proxy> fixed = FixedProxy(settings.network);
-    // In env mode a fixed proxy must be Fleasion's own; hosts mode takes none.
-    valid = valid && fleasion.proxy_mode == FleasionProxyMode::kEnvironment && fixed && fixed->host == "127.0.0.1" &&
-            fixed->port == fleasion.proxy_port && fixed->scheme == network::ProxyScheme::kHttp && fixed->username.empty();
-  }
-  if (!valid) {
-    *error =
-        "Fleasion configuration is invalid: use proxy_mode env or hosts, a port from 1 to 65535, an absolute CA "
-        "certificate path, and no conflicting system/fixed proxy";
-  }
-  return valid;
-}
-
 bool IsRetired(std::string_view key) {
   const std::string_view section = key.substr(0, key.find('.'));
   return std::ranges::find(keys::kRetiredSections, section) != std::end(keys::kRetiredSections) ||
@@ -369,8 +324,7 @@ LoadResult Resolve(const runtime::Environment& environment, const FileValues& fi
   for (const auto& [key, value] : file.scalars) list_left_out(key, value);
   for (const std::string& key : file.shapeless) list_left_out(key, {});
 
-  if (!CheckProxy(settings, &result.error)) return result;
-  CheckFleasion(settings, &result.error);
+  if (const CrossKeyRule* broken = BrokenCrossKeyRule(settings)) result.error = std::string(broken->message);
   return result;
 }
 
@@ -429,6 +383,17 @@ LoadResult LoadText(const runtime::Environment& environment, std::string_view te
   if (!ParseYaml(text, "runtime configuration text", &file, &result.error)) return result;
   result.file_loaded = true;
   return Resolve(environment, file, std::move(result));
+}
+
+std::optional<std::string> ConfigValueRefusal(std::string_view path, std::string_view value) {
+  std::optional<std::string> refusal;
+  Settings settings;
+  keys::Visit(settings, [&](std::string_view key, std::string_view, auto& field, auto rule) {
+    if (key != path) return;
+    auto parsed = field;
+    if (const Refusal refused = Parse(value, parsed, rule, Origin::kFile)) refusal = Joined(key, *refused);
+  });
+  return refusal;
 }
 
 bool ExportEnvironment(const Settings& settings, std::string* error) {

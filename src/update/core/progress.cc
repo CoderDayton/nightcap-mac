@@ -10,10 +10,12 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "nightcap/desktop/dialog_packets.h"
+
 namespace nightcap::update {
 namespace {
 
-constexpr std::size_t kMaximumPacketBytes = 4095;
+constexpr std::size_t kMaximumPacketBytes = desktop::kDialogPacketBytes - 1;
 
 std::string OneDecimal(double value) {
   char text[32];
@@ -34,7 +36,7 @@ Progress Progress::FromEnvironment() {
 
 void Progress::Send(std::string_view text) const {
   if (descriptor_ < 0) return;
-  std::string packet = "P";
+  std::string packet(1, desktop::kPacketProgress);
   packet.append(text.substr(0, kMaximumPacketBytes - 1));
   (void)send(descriptor_, packet.data(), packet.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
 }
@@ -47,10 +49,13 @@ void Progress::Download(const std::string& name, std::uint64_t received, std::ui
     first_download_ = now;
     last_download_ = now - std::chrono::seconds(2);
   }
-  if (now - last_download_ < std::chrono::seconds(1)) return;
+  if (now - last_download_ < std::chrono::milliseconds(250)) return;
   last_download_ = now;
   const double seconds = std::chrono::duration<double>(now - first_download_).count();
   Send(FormatDownloadProgress(name, received, total, seconds > 0 ? static_cast<double>(received) / seconds : 0));
+  if (total == 0) return;
+  const std::string percent = desktop::kPacketPercent + std::to_string(std::min<std::uint64_t>(received * 100 / total, 100));
+  (void)send(descriptor_, percent.data(), percent.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
 }
 
 std::string FormatDownloadProgress(const std::string& name, std::uint64_t received, std::uint64_t total,
@@ -58,12 +63,9 @@ std::string FormatDownloadProgress(const std::string& name, std::uint64_t receiv
   std::string rate = bytes_per_second >= 1024.0 * 1024.0
                          ? OneDecimal(bytes_per_second / (1024.0 * 1024.0)) + " MiB/s"
                          : std::to_string(static_cast<std::uint64_t>(bytes_per_second / 1024.0)) + " KiB/s";
-  std::string text = "Downloading " + name + "... " + std::to_string(received >> 20) + " MiB";
-  if (total > 0) {
-    text += " / " + std::to_string(total >> 20) + " MiB (" + std::to_string(std::min<std::uint64_t>(received * 100 / total, 100)) +
-            "%)";
-  }
-  return text + " at " + rate;
+  std::string text = "Downloading " + name + "... " + std::to_string(received >> 20);
+  if (total > 0) text += " of " + std::to_string(total >> 20);
+  return text + " MiB at " + rate;
 }
 
 }  // namespace nightcap::update

@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <filesystem>
 
+#include "nightcap/runtime/paths.h"
 #include "support/map_environment.h"
 #include "support/scratch_dir.h"
 
@@ -26,16 +27,20 @@ using nightcap::test_support::WriteFile;
 constexpr std::string_view kFakeHelper = R"(#!/usr/bin/env python3
 import os, sys, time
 log = open(os.environ["NIGHTCAP_TEST_DIALOG_LOG"], "a")
-if len(sys.argv) == 3:
+one_shot = sys.argv[1] in ("--message", "--warning")
+if one_shot:
     time.sleep(float(os.environ.get("NIGHTCAP_TEST_DIALOG_SLEEP", "0")))
-    log.write(sys.argv[1] + ":" + sys.argv[2] + "\n")
-    sys.exit(0)
 while True:
     packet = os.read(0, 8192)
     if not packet:
         log.write("EOF\n")
         break
-    log.write(packet.decode() + "\n")
+    if not one_shot:
+        log.write(packet.decode() + "\n")
+    elif packet[:1] == b"M":
+        log.write(sys.argv[1] + ":" + packet[1:].decode() + "\n")
+    elif packet[:1] == b"L":
+        log.write("log:" + packet[1:].decode() + "\n")
     log.flush()
     if packet[:1] in (b"S", b"F"):
         break
@@ -48,7 +53,10 @@ class DialogTest : public ::testing::Test {
     fs::permissions(helper(), fs::perms(0700));
     ::setenv("NIGHTCAP_TEST_DIALOG_LOG", log().c_str(), 1);
     ::unsetenv("NIGHTCAP_TEST_DIALOG_SLEEP");
-    environment_ = MapEnvironment({{"DISPLAY", ":0"}, {std::string(kFailureDialogHelperVariable), helper().string()}});
+    environment_ = MapEnvironment({{"DISPLAY", ":0"},
+                                   {"HOME", dir_.path().string()},
+                                   {"XDG_STATE_HOME", (dir_.path() / "state").string()},
+                                   {std::string(kFailureDialogHelperVariable), helper().string()}});
   }
   void TearDown() override { ::unsetenv("NIGHTCAP_TEST_DIALOG_LOG"); }
 
@@ -83,6 +91,13 @@ TEST_F(DialogTest, OneShotDialogsPassTheMessage) {
   EXPECT_EQ(ReadFile(log()), "--message:Already running.\n--warning:Sign in again.\n");
 }
 
+TEST_F(DialogTest, MessagesStayOutOfTheArguments) {
+  const fs::path logs = runtime::Paths::FromEnvironment(environment_).logs_root();
+  fs::create_directories(logs);
+  EXPECT_TRUE(ShowFailureDialog(environment_, "Private detail."));
+  EXPECT_EQ(ReadFile(log()), "--message:Private detail.\nlog:" + logs.string() + "\n");
+}
+
 TEST_F(DialogTest, DisabledOrMissingHelperShowsNothing) {
   environment_.Set("NIGHTCAP_ISOLATED_CANARY", "1");
   EXPECT_FALSE(ShowFailureDialog(environment_, "x"));
@@ -100,15 +115,16 @@ TEST_F(DialogTest, MonitorSendsPacketsAndFinishes) {
     ASSERT_TRUE(monitor);
     EXPECT_GE(monitor->channel(), 3);
     EXPECT_TRUE(monitor->Send('M', "Updating Roblox"));
+    EXPECT_TRUE(monitor->SendPercent(147));
   }
-  EXPECT_EQ(ReadFile(log()), "MUpdating Roblox\nS\n");
+  EXPECT_EQ(ReadFile(log()), "MUpdating Roblox\n%100\nS\n");
   {
     std::optional<DialogMonitor> monitor = helper->StartMonitor("--progress-monitor");
     ASSERT_TRUE(monitor);
     monitor->Finish('F');
     EXPECT_FALSE(monitor->Send('M', "late"));
   }
-  EXPECT_EQ(ReadFile(log()), "MUpdating Roblox\nS\nF\n");
+  EXPECT_EQ(ReadFile(log()), "MUpdating Roblox\n%100\nS\nF\n");
 }
 
 std::size_t thread_count() {
@@ -117,7 +133,7 @@ std::size_t thread_count() {
   return count;
 }
 
-TEST_F(DialogTest, WarningsAreShownOncePerMessageWithoutAThreadEach) {
+TEST_F(DialogTest, WarningsAreShownOnceWhileOpenWithoutAThreadEach) {
   ::setenv("NIGHTCAP_TEST_DIALOG_SLEEP", "0.2", 1);
   const std::size_t threads = thread_count();
   {
@@ -130,12 +146,13 @@ TEST_F(DialogTest, WarningsAreShownOncePerMessageWithoutAThreadEach) {
     EXPECT_LT(std::chrono::steady_clock::now() - started, 150ms);
     EXPECT_LE(thread_count(), threads + 1);
     EXPECT_TRUE(warnings.WaitUntilClosed(10s));
-    EXPECT_FALSE(warnings.Show("Signed out."));
+    EXPECT_TRUE(warnings.Show("Signed out."));
+    EXPECT_TRUE(warnings.WaitUntilClosed(10s));
   }
   const std::string seen = ReadFile(log());
   EXPECT_NE(seen.find("--warning:Signed out.\n"), std::string::npos);
   EXPECT_NE(seen.find("--warning:Sign in again.\n"), std::string::npos);
-  EXPECT_EQ(std::count(seen.begin(), seen.end(), '\n'), 2);
+  EXPECT_EQ(std::count(seen.begin(), seen.end(), '\n'), 3);
   EXPECT_FALSE(WarningDialogs(std::nullopt).Show("x"));
 }
 

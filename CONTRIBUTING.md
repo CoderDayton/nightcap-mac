@@ -33,7 +33,8 @@ Linux x86-64. You need:
 - **Graphics and window:** SDL 3.4+, SDL3_ttf, Vulkan headers and loader,
   VulkanMemoryAllocator, SPIRV-Headers, fontconfig, libpng
 - **Runtime:** libcurl, OpenSSL, nlohmann-json, libyaml, libelf, minizip, zlib
-- **Settings and sign-in pages:** GTK4, libadwaita 1.6+, WebKitGTK 6.0
+- **Settings and dialogs:** Qt 6.8+ (Quick, Quick Controls, SVG) and Kirigami
+- **Sign-in pages:** GTK4 and WebKitGTK 6.0
 - **Tests:** GoogleTest
 - **Optional:** FFmpeg (without it in-game video stays black), libsecret
   (without it the sign-in stays in a private file), GameMode
@@ -45,7 +46,8 @@ Linux x86-64. You need:
 sudo pacman -S --needed base-devel cmake ninja git pkgconf clang lld llvm \
   llvm-libs python nlohmann-json spirv-headers vulkan-headers \
   vulkan-memory-allocator vulkan-icd-loader sdl3 sdl3_ttf curl openssl \
-  libyaml libpng libelf minizip fontconfig gtk4 libadwaita webkitgtk-6.0 \
+  libyaml libpng libelf minizip fontconfig gtk4 webkitgtk-6.0 \
+  qt6-declarative qt6-svg kirigami \
   libsecret ffmpeg gtest
 ```
 
@@ -60,7 +62,7 @@ sudo pacman -S --needed base-devel cmake ninja git pkgconf clang lld llvm \
 | `src/metal`, `src/air` | Metal on Vulkan, and the client's AIR shaders translated to SPIR-V |
 | `src/window`, `src/platform`, `src/graphics` | the SDL window host, input, and the Vulkan device and swapchain |
 | `src/update`, `src/config`, `src/session` | the client updater, settings and FFlags, the overlay and Discord |
-| `src/ui` | Settings and the failure dialog (GTK4; being replaced) |
+| `src/settings`, `src/ui` | the Settings backend, and the Kirigami Settings app that also shows the failure, sign-in and update dialogs |
 | `include/nightcap/<module>/`, `tests/`, `tools/` | public headers, GoogleTest tests, dev tools |
 
 ## Dev tools

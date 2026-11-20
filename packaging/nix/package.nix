@@ -18,7 +18,7 @@
   gamemode,
   glib-networking,
   gtk4,
-  libadwaita,
+  kdePackages,
   libglvnd,
   libpng,
   libsecret,
@@ -90,7 +90,10 @@ stdenv.mkDerivation (finalAttrs: {
     gamemode
     glib-networking
     gtk4
-    libadwaita
+    kdePackages.qtbase
+    kdePackages.qtdeclarative
+    kdePackages.qtsvg
+    kdePackages.kirigami
     libglvnd
     libpng
     libsecret

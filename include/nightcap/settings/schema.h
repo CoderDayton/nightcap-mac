@@ -1,0 +1,102 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
+
+#include "nightcap/config/settings.h"
+
+namespace nightcap::settings {
+
+using FrameRate = config::FrameRateLimit;
+
+inline constexpr int kDefaultCustomFrameRate = 120;
+
+using Value = std::variant<std::monostate, bool, std::int64_t, double, std::string, FrameRate, std::filesystem::path>;
+
+enum class Control { kToggle, kChoice, kFrameRate, kNumber, kText, kSecret, kFile, kDevice, kHostPort, kAction };
+
+enum class Action {
+  kNone,
+  kOpenConfigFolder,
+  kOpenAssetFolder,
+  kOpenTexturesFolder,
+  kOpenSkyLibrary,
+  kClearCache,
+  kPickSky,
+  kPickFont,
+};
+
+enum class Applies { kRestart, kLive };
+
+struct Choice {
+  std::string_view value;
+  std::string_view label;
+};
+
+struct Alias {
+  std::string_view spelling;
+  std::string_view value;
+};
+
+enum class Test { kOn, kOff, kSet, kNotEqual };
+
+struct Check {
+  std::string_view key;
+  Test test = Test::kOn;
+  std::string_view value;
+};
+
+struct Setting {
+  std::string_view key{};
+  Control control = Control::kAction;
+  std::string_view label{};
+  std::string_view help{};
+  std::span<const Choice> choices{};
+  std::span<const Alias> aliases{};
+  std::int64_t minimum = 0;
+  std::int64_t maximum = 0;
+  std::int64_t step = 1;
+  Value default_value{};
+  Applies applies = Applies::kRestart;
+  Action action = Action::kNone;
+  std::span<const Check> active_when_any{};
+  std::string_view inactive_reason{};
+  std::span<const std::string_view> parts{};
+  std::span<const std::string_view> unset_with{};
+  std::string_view companion{};
+  bool unset_writes_empty = false;
+  std::string_view legacy_key{};
+
+  bool stores_value() const { return control != Control::kAction; }
+};
+
+using ValueLookup = std::function<Value(std::string_view key)>;
+
+std::span<const Setting> Catalogue();
+
+const Setting* FindSetting(std::string_view key);
+
+std::optional<std::string_view> CanonicalChoice(const Setting& setting, std::string_view value);
+
+Value ParseValue(const Setting& setting, std::optional<std::string_view> text);
+
+std::optional<std::string> FormatValue(const Setting& setting, const Value& value);
+
+Value EffectiveValue(const Setting& setting, const Value& stored);
+
+std::int64_t NumberValue(const Setting& setting, double requested);
+
+bool SameValue(const Setting& setting, const Value& a, const Value& b);
+
+bool IsActive(const Setting& setting, const ValueLookup& stored);
+
+}

@@ -1,0 +1,28 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+
+#include "bridge/backend.h"
+
+namespace nightcap::ui {
+
+class SettingsApp {
+ public:
+  explicit SettingsApp(Backend* backend);
+
+  bool Load();
+  QQuickWindow* window() const { return window_; }
+  QQmlApplicationEngine& engine() { return engine_; }
+  void Raise(const QString& activation_token = QString());
+
+ private:
+  Backend* backend_;
+  QQmlApplicationEngine engine_;
+  QQuickWindow* window_ = nullptr;
+};
+
+}

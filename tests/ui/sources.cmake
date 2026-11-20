@@ -1,0 +1,18 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set(NIGHTCAP_UI_TEST_SOURCES
+  ui/main.cc
+  ui/arguments_test.cc
+  ui/bridge_fixture.h
+  ui/config_controller_test.cc
+  ui/dialog_test.cc
+  ui/fflags_controller_test.cc
+  ui/glyph_image_test.cc
+  ui/identity_test.cc
+  ui/services_test.cc
+  ui/signals_test.cc
+  ui/single_instance_test.cc
+  ui/updates_test.cc
+  ui/value_convert_test.cc
+  ui/worker_test.cc)

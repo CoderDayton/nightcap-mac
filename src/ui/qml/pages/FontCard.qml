@@ -1,0 +1,75 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Dialogs
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+SettingsCard {
+    id: card
+
+    readonly property FontController font: card.backend.font
+
+    hiddenKeys: ["font"]
+    Component.onCompleted: card.font.load()
+
+    headerItems: [
+        PushButton {
+            text: qsTr("Choose…")
+            tip: qsTr("Pick a .ttf or .otf file to use in Roblox")
+            enabled: !card.font.busy
+            onClicked: picker.active = true
+        },
+        PushButton {
+            text: qsTr("Remove")
+            tip: qsTr("Go back to Roblox's fonts")
+            enabled: card.font.installed && !card.font.busy
+            onClicked: card.font.remove()
+        }
+    ]
+
+    lead: [
+        Words {
+            Layout.fillWidth: true
+            Layout.topMargin: Style.unit * 2
+            Layout.bottomMargin: Style.unit * 2
+            text: card.font.installed ? qsTr("%1 · The quick brown fox").arg(card.font.family) : card.font.family
+            font.family: sample.status === FontLoader.Ready ? sample.name : Kirigami.Theme.defaultFont.family
+            font.pixelSize: 16
+            opacity: card.font.installed ? 1 : Style.muted
+            elide: Text.ElideRight
+            Accessible.name: qsTr("Font in use: %1").arg(card.font.family)
+        },
+        MessageLine {
+            visible: card.font.error !== ""
+            text: card.font.error
+            tone: "bad"
+            dismissible: true
+            onDismissed: card.font.dismiss()
+        }
+    ]
+
+    FontLoader {
+        id: sample
+
+        source: card.font.file
+    }
+
+    Loader {
+        id: picker
+
+        active: false
+        sourceComponent: FileDialog {
+            title: qsTr("Choose a Font")
+            nameFilters: [qsTr("Fonts (*.ttf *.otf)")]
+            visible: true
+            onAccepted: {
+                card.font.choose(selectedFile)
+                picker.active = false
+            }
+            onRejected: picker.active = false
+        }
+    }
+}

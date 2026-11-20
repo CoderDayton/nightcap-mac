@@ -1,0 +1,107 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "app/identity.h"
+
+#include <QElapsedTimer>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QStyleHints>
+
+#include <cstdio>
+
+#include "nightcap/platform/application.h"
+#include "nightcap/runtime/build_info.h"
+
+namespace nightcap::ui {
+namespace {
+
+bool IsDark(const QPalette& palette) { return palette.color(QPalette::Window).lightness() < 128; }
+
+void FollowColorScheme(QGuiApplication& application) {
+  auto follow = [&application, overridden = false]() mutable {
+    if (overridden) {
+      QGuiApplication::setPalette(QPalette());
+      overridden = false;
+    }
+    const std::optional<QPalette> palette = PaletteFor(QGuiApplication::styleHints()->colorScheme(), QGuiApplication::palette());
+    if (!palette) return;
+    QGuiApplication::setPalette(*palette);
+    overridden = true;
+  };
+  follow();
+  QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &application, follow);
+}
+
+}
+
+void ReportFirstFrame(QObject* root, const QElapsedTimer& started) {
+  auto* window = qobject_cast<QQuickWindow*>(root);
+  if (window == nullptr || qEnvironmentVariableIsEmpty("NIGHTCAP_UI_TIMING")) return;
+  QObject::connect(
+      window, &QQuickWindow::frameSwapped, window,
+      [started] { std::fprintf(stderr, "[ui] first frame after %lld ms\n", static_cast<long long>(started.elapsed())); },
+      static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+}
+
+void ChooseRenderer() {
+  if (qEnvironmentVariableIsSet("QT_QUICK_BACKEND") || qEnvironmentVariableIsSet("QSG_RHI_BACKEND")) return;
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+}
+
+void ChooseControlsStyle() {
+  if (qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE") || !QQuickStyle::name().isEmpty()) return;
+  QQuickStyle::setStyle(QStringLiteral("Fusion"));
+}
+
+bool WantsPortalTheme(std::string_view desktop, bool theme_chosen) {
+  return !theme_chosen && desktop.find("KDE") == std::string_view::npos;
+}
+
+void ChoosePlatformTheme() {
+  const QByteArray desktop = qgetenv("XDG_CURRENT_DESKTOP");
+  if (WantsPortalTheme(std::string_view(desktop.constData(), static_cast<std::size_t>(desktop.size())),
+                       qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME"))) {
+    qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+  }
+}
+
+QPalette BreezePalette(bool dark) {
+  const QColor window = dark ? QColor(0x20, 0x23, 0x26) : QColor(0xef, 0xf0, 0xf1);
+  const QColor base = dark ? QColor(0x1b, 0x1e, 0x20) : QColor(0xfc, 0xfc, 0xfc);
+  const QColor button = dark ? QColor(0x2a, 0x2e, 0x32) : QColor(0xfc, 0xfc, 0xfc);
+  const QColor text = dark ? QColor(0xfc, 0xfc, 0xfc) : QColor(0x23, 0x26, 0x29);
+  QPalette palette(button);
+  palette.setColor(QPalette::Window, window);
+  palette.setColor(QPalette::Base, base);
+  palette.setColor(QPalette::AlternateBase, dark ? QColor(0x23, 0x26, 0x29) : QColor(0xf7, 0xf7, 0xf7));
+  palette.setColor(QPalette::Text, text);
+  palette.setColor(QPalette::WindowText, text);
+  palette.setColor(QPalette::ButtonText, text);
+  palette.setColor(QPalette::PlaceholderText, dark ? QColor(0xa1, 0xa9, 0xb1) : QColor(0x70, 0x7d, 0x8a));
+  palette.setColor(QPalette::Highlight, QColor(0x3d, 0xae, 0xe9));
+  palette.setColor(QPalette::HighlightedText, QColor(0xfc, 0xfc, 0xfc));
+  palette.setColor(QPalette::Link, dark ? QColor(0x1d, 0x99, 0xf3) : QColor(0x29, 0x80, 0xb9));
+  return palette;
+}
+
+std::optional<QPalette> PaletteFor(Qt::ColorScheme scheme, const QPalette& current) {
+  if (scheme == Qt::ColorScheme::Unknown) return std::nullopt;
+  const bool dark = scheme == Qt::ColorScheme::Dark;
+  if (IsDark(current) == dark) return std::nullopt;
+  return BreezePalette(dark);
+}
+
+void ApplyIdentity(QGuiApplication& application) {
+  const QString id = QString::fromLatin1(platform::kApplicationId);
+  QGuiApplication::setApplicationName(QStringLiteral("nightcap-settings"));
+  QGuiApplication::setApplicationVersion(QString::fromStdString(runtime::CurrentBuildInfo().version));
+  QGuiApplication::setDesktopFileName(id);
+  application.setWindowIcon(QIcon::fromTheme(id));
+  ChooseControlsStyle();
+  FollowColorScheme(application);
+}
+
+}

@@ -1,70 +1,115 @@
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 
-# Sky packs need no GTK; Settings installs them.
-if(TARGET Nightcap::Update)
-  add_library(nightcap_sky_pack STATIC sky_pack.cc)
-  add_library(Nightcap::SkyPack ALIAS nightcap_sky_pack)
-  target_include_directories(nightcap_sky_pack PUBLIC "${PROJECT_SOURCE_DIR}/include")
-  target_link_libraries(nightcap_sky_pack PRIVATE Nightcap::Update Nightcap::CompileOptions)
-endif()
-
-# What Settings shows and how each row maps to config.yaml; no GTK.
-find_package(nlohmann_json QUIET)
-if(TARGET nlohmann_json::nlohmann_json)
-  add_library(nightcap_settings_model STATIC settings_model.cc fflag_presets.cc)
-  add_library(Nightcap::SettingsModel ALIAS nightcap_settings_model)
-  target_include_directories(nightcap_settings_model PUBLIC "${PROJECT_SOURCE_DIR}/include")
-  target_link_libraries(nightcap_settings_model
-    PUBLIC Nightcap::Config
-    PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
-endif()
-
-# Nightcap's own windows, from Nightcap 0.x. Each is its own program.
-set(NIGHTCAP_UI "AUTO" CACHE STRING "Build the GTK dialogs and settings: AUTO, ON or OFF")
+set(NIGHTCAP_UI "AUTO" CACHE STRING "Build the Settings app and dialogs (Qt 6, Kirigami): AUTO, ON or OFF")
 set_property(CACHE NIGHTCAP_UI PROPERTY STRINGS AUTO ON OFF)
+set(NIGHTCAP_UI_SETTINGS OFF CACHE INTERNAL "nightcap_settings includes the Settings window")
 if(NIGHTCAP_UI STREQUAL "OFF")
   return()
 endif()
 
-find_package(PkgConfig QUIET)
-if(PkgConfig_FOUND)
-  pkg_check_modules(LIBADWAITA QUIET IMPORTED_TARGET "libadwaita-1>=1.6")
-endif()
-if(NOT TARGET PkgConfig::LIBADWAITA)
+function(nightcap_ui_missing what)
   if(NIGHTCAP_UI STREQUAL "ON")
-    message(FATAL_ERROR "NIGHTCAP_UI=ON needs libadwaita-1 1.6 or newer")
+    message(FATAL_ERROR "NIGHTCAP_UI=ON needs ${what}")
   endif()
+  message(WARNING "Nightcap: nightcap_settings is not built, so no failure or progress dialogs; it needs ${what}")
+endfunction()
+
+find_package(Qt6 6.8 QUIET COMPONENTS Core Gui Qml Quick QuickControls2)
+if(NOT Qt6_FOUND)
+  nightcap_ui_missing("Qt 6.8 or newer (Core, Gui, Qml, Quick, QuickControls2)")
   return()
 endif()
-
-# Beside nightcap, where FindHelperProgram looks. GLib's cast macros are
-# C casts.
-add_executable(nightcap_failure_dialog failure_dialog.cc)
-set_target_properties(nightcap_failure_dialog PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools/run")
-target_include_directories(nightcap_failure_dialog PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(nightcap_failure_dialog PRIVATE PkgConfig::LIBADWAITA Nightcap::CompileOptions)
-target_compile_options(nightcap_failure_dialog PRIVATE -Wno-old-style-cast)
-
-# Settings lists SDL's audio devices and reads fonts with fontconfig.
-pkg_check_modules(FONTCONFIG QUIET IMPORTED_TARGET fontconfig)
-if(TARGET Nightcap::SettingsModel AND TARGET Nightcap::SkyPack AND TARGET Nightcap::CustomFont AND
-   TARGET Nightcap::Platform AND TARGET PkgConfig::FONTCONFIG)
-  add_executable(nightcap_settings settings_window.cc fflag_editor.cc)
-  set_target_properties(nightcap_settings PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools/run")
-  # The window icon header src/platform generates.
-  target_include_directories(nightcap_settings PRIVATE "${PROJECT_BINARY_DIR}/generated/platform")
-  target_link_libraries(nightcap_settings PRIVATE
-    Nightcap::SettingsModel
-    Nightcap::SkyPack
-    Nightcap::CustomFont
-    Nightcap::Diagnostics
-    Nightcap::RuntimeSupport
-    PkgConfig::LIBADWAITA
-    PkgConfig::FONTCONFIG
-    SDL3::SDL3
-    Nightcap::CompileOptions)
-  target_compile_options(nightcap_settings PRIVATE -Wno-old-style-cast)
-elseif(NIGHTCAP_UI STREQUAL "ON")
-  message(FATAL_ERROR "NIGHTCAP_UI=ON: Settings needs SDL3, fontconfig, nlohmann_json and the updater's libraries")
+find_file(NIGHTCAP_KIRIGAMI_QMLDIR org/kde/kirigami/qmldir
+  HINTS "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_QML}"
+  PATH_SUFFIXES "${QT6_INSTALL_QML}" lib/qt6/qml lib64/qt6/qml lib/qml qml)
+if(NOT NIGHTCAP_KIRIGAMI_QMLDIR)
+  nightcap_ui_missing("the Kirigami QML module (org.kde.kirigami)")
+  return()
 endif()
+cmake_path(GET NIGHTCAP_KIRIGAMI_QMLDIR PARENT_PATH _qt_qml_root)
+cmake_path(GET _qt_qml_root PARENT_PATH _qt_qml_root)
+cmake_path(GET _qt_qml_root PARENT_PATH _qt_qml_root)
+cmake_path(GET _qt_qml_root PARENT_PATH _qt_qml_root)
+set(NIGHTCAP_QT_QML_ROOT "${_qt_qml_root}" CACHE INTERNAL "Folder holding the installed Qt QML modules")
+set(_settings_parts Settings SettingsSky SettingsFont SettingsUpdates SettingsAudio)
+set(_missing_parts)
+foreach(part IN LISTS _settings_parts)
+  if(NOT TARGET Nightcap::${part})
+    list(APPEND _missing_parts Nightcap::${part})
+  endif()
+endforeach()
+if(_missing_parts)
+  list(JOIN _missing_parts ", " _missing_text)
+  if(NIGHTCAP_UI STREQUAL "ON")
+    message(FATAL_ERROR "NIGHTCAP_UI=ON needs ${_missing_text}")
+  endif()
+  message(WARNING "Nightcap: nightcap_settings holds only the dialogs; the Settings window needs ${_missing_text}")
+  set(NIGHTCAP_UI_SETTINGS OFF)
+else()
+  set(NIGHTCAP_UI_SETTINGS ON)
+endif()
+set(NIGHTCAP_UI_SETTINGS ${NIGHTCAP_UI_SETTINGS} CACHE INTERNAL "nightcap_settings includes the Settings window")
+
+set(CMAKE_AUTOMOC ON)
+qt_policy(SET QTP0001 NEW)
+qt_policy(SET QTP0004 NEW)
+
+include(sources.cmake)
+
+set(NIGHTCAP_UI_SOURCES ${NIGHTCAP_UI_DIALOG_SOURCES})
+set(NIGHTCAP_UI_QML ${NIGHTCAP_UI_DIALOG_QML})
+set(_ui_links Nightcap::RuntimeSupport Nightcap::Desktop)
+if(NIGHTCAP_UI_SETTINGS)
+  list(APPEND NIGHTCAP_UI_SOURCES ${NIGHTCAP_UI_SETTINGS_SOURCES})
+  list(APPEND NIGHTCAP_UI_QML ${NIGHTCAP_UI_SETTINGS_QML})
+  foreach(part IN LISTS _settings_parts)
+    list(APPEND _ui_links Nightcap::${part})
+  endforeach()
+  list(APPEND _ui_links Nightcap::Instance Nightcap::UpdateClient)
+else()
+  list(APPEND NIGHTCAP_UI_SOURCES app/settings_missing.cc)
+endif()
+
+set(_qml_paths)
+foreach(file IN LISTS NIGHTCAP_UI_QML NIGHTCAP_UI_ICONS)
+  string(REGEX REPLACE "^qml/" "" _alias "${file}")
+  set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "${_alias}")
+  list(APPEND _qml_paths "${CMAKE_CURRENT_SOURCE_DIR}/${file}")
+endforeach()
+set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+qt_add_qml_module(nightcap_ui STATIC
+  URI Nightcap
+  VERSION 1.0
+  OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Nightcap"
+  DEPENDENCIES QtQuick
+  IMPORTS QtQuick QtQuick.Controls QtQuick.Layouts org.kde.kirigami
+  SOURCES ${NIGHTCAP_UI_SOURCES}
+  QML_FILES ${NIGHTCAP_UI_QML}
+  RESOURCES ${NIGHTCAP_UI_ICONS})
+add_library(Nightcap::Ui ALIAS nightcap_ui)
+target_include_directories(nightcap_ui
+  PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include"
+  PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/app" "${CMAKE_CURRENT_SOURCE_DIR}/bridge")
+target_link_libraries(nightcap_ui
+  PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 ${_ui_links}
+  PRIVATE Nightcap::CompileOptions)
+target_compile_options(nightcap_uiplugin PRIVATE -w)
+if(NIGHTCAP_UI_SETTINGS)
+  find_package(Qt6 6.8 QUIET COMPONENTS WaylandClientPrivate)
+  if(TARGET Qt6::WaylandClientPrivate)
+    target_link_libraries(nightcap_ui PRIVATE Qt6::WaylandClientPrivate)
+    set_source_files_properties(app/activation.cc PROPERTIES
+      COMPILE_DEFINITIONS NIGHTCAP_UI_WAYLAND_TOKEN=1 COMPILE_OPTIONS -w)
+  else()
+    message(STATUS "Nightcap: no Qt WaylandClient private headers; Settings passes its activation token through the environment")
+  endif()
+endif()
+
+add_executable(nightcap_settings main.cc)
+set_target_properties(nightcap_settings PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools/run")
+target_link_libraries(nightcap_settings PRIVATE Nightcap::Ui nightcap_uiplugin Nightcap::CompileOptions)
+
+set(NIGHTCAP_UI_QML_PATHS "${_qml_paths}" CACHE INTERNAL "QML files checked by qmllint")
+set(NIGHTCAP_UI_QML_IMPORT_ROOT "${CMAKE_CURRENT_BINARY_DIR}" CACHE INTERNAL "Folder holding the Nightcap QML module")

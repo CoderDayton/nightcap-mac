@@ -778,34 +778,8 @@ target_link_libraries(cookie_storage_test PRIVATE
   Nightcap::Darwin Nightcap::Auth Nightcap::RuntimeSupport Nightcap::Desktop Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(cookie_storage_test)
 
-if(TARGET Nightcap::SkyPack)
-  pkg_check_modules(MINIZIP REQUIRED IMPORTED_TARGET minizip)
-  add_executable(sky_pack_test ui/sky_pack_test.cc)
-  target_link_libraries(sky_pack_test PRIVATE
-    Nightcap::SkyPack
-    PkgConfig::MINIZIP
-    ${CMAKE_DL_LIBS}
-    Nightcap::CompileOptions
-    GTest::gtest_main)
-  gtest_discover_tests(sky_pack_test)
-endif()
-
-if(TARGET Nightcap::SettingsModel AND TARGET Nightcap::Update)
-  add_executable(settings_model_test ui/settings_model_test.cc)
-  target_link_libraries(settings_model_test PRIVATE
-    Nightcap::SettingsModel
-    Nightcap::Update
-    Nightcap::CompileOptions
-    GTest::gtest_main)
-  gtest_discover_tests(settings_model_test)
-
-  add_executable(fflag_presets_test ui/fflag_presets_test.cc)
-  target_link_libraries(fflag_presets_test PRIVATE
-    Nightcap::SettingsModel
-    Nightcap::CompileOptions
-    GTest::gtest_main)
-  gtest_discover_tests(fflag_presets_test)
-endif()
+include(settings/tests.cmake)
+include(ui/tests.cmake)
 
 if(TARGET Nightcap::Update)
   find_package(CURL REQUIRED)

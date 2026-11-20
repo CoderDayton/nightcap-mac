@@ -1,0 +1,48 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "bridge/backend.h"
+
+namespace nightcap::ui::testing {
+
+class FakeAudio : public settings::AudioDeviceSource {
+ public:
+  Result<std::vector<std::string>> Names(settings::DeviceKind kind) override {
+    if (fails) return fail("no audio server");
+    return kind == settings::DeviceKind::kOutput ? outputs : inputs;
+  }
+
+  std::vector<std::string> outputs{"Speakers", "Headset"};
+  std::vector<std::string> inputs{"Microphone"};
+  bool fails = false;
+};
+
+inline std::filesystem::path ScratchConfigRoot(const std::filesystem::path& root) {
+  return root / "config" / "nightcap";
+}
+
+inline BackendOptions ScratchOptions(const std::filesystem::path& root,
+                                     std::shared_ptr<settings::AudioDeviceSource> audio) {
+  BackendOptions options;
+  options.config = {ScratchConfigRoot(root) / "config.yaml", {}, {}, 100};
+  options.fflags = settings::FFlagsFiles::In(ScratchConfigRoot(root));
+  options.sky = {root / "data" / "assets", root / "data" / "skies"};
+  options.cache = {root / "roblox", root / "roblox.lock"};
+  options.fleasion.home = root / "home";
+  options.config_root = ScratchConfigRoot(root);
+  options.font_dir = root / "data" / "custom_font";
+  options.logs_root = root / "state" / "logs";
+  options.texture_overrides = root / "data" / "textures";
+  options.data_root = root / "data";
+  options.audio = std::move(audio);
+  return options;
+}
+
+}

@@ -6,6 +6,7 @@ add_library(nightcap_runtime_support STATIC
   command_line.cc
   crash_report_policy.cc
   environment.cc
+  file_transaction.cc
   helper_program.cc
   launch_policy.cc
   paths.cc

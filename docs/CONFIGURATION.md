@@ -135,7 +135,7 @@ Beyond the config variables above.
 | `NIGHTCAP_DISABLE_SUPPORT_BUNDLE=1` | write no support bundle |
 | `NIGHTCAP_SUPPORT_MAX_LOG_BYTES` | log tail kept in a bundle, 1000 to 1048576 (default 262144) |
 | `NIGHTCAP_SUPPORT_OUTPUT_ROOT` | absolute folder for bundles; not the state, data or cache root. Nightcap never changes its permissions |
-| `NIGHTCAP_DISABLE_FAILURE_DIALOG=1`, `NIGHTCAP_DISABLE_UPDATE_PROGRESS=1` | no GTK failure dialog or update progress window |
+| `NIGHTCAP_DISABLE_FAILURE_DIALOG=1`, `NIGHTCAP_DISABLE_UPDATE_PROGRESS=1` | no failure dialog or update progress window |
 | `NIGHTCAP_INSTANCE_DIR` | absolute folder for the instance lock and the link socket; default `$XDG_RUNTIME_DIR/nightcap/<install>/`, or `<state>/instance` when that cannot be used |
 | `NIGHTCAP_SYSTEM_ROOT` | folder holding `usr/lib/libc++.1.dylib` (also `--system-root`) |
 | `NIGHTCAP_PROJECT_ROOT` | absolute folder searched for helper programs under `bin/` |
@@ -149,9 +149,9 @@ Beyond the config variables above.
 | `NIGHTCAP_WEBVIEW_TRACE=bodies` | web view traces plus the start of challenge and captcha response bodies, which can hold tokens |
 | `NIGHTCAP_UPDATE_COMPATIBILITY_PATH`, `NIGHTCAP_UPDATE_HELPER`, `NIGHTCAP_UPDATE_CANARY_BIN`, `NIGHTCAP_UPDATE_RUNTIME_BINARY` | point the updater at other files; used by the AppImage |
 
-Programs the installed build starts (`nightcap_settings`,
-`nightcap_failure_dialog`, `nightcap_webview_helper`) can be moved with
-`NIGHTCAP_SETTINGS_HELPER`, `NIGHTCAP_FAILURE_DIALOG_HELPER`,
+Programs the installed build starts (`nightcap_settings`, which also shows
+the failure, sign-in and update dialogs, and `nightcap_webview_helper`) can
+be moved with `NIGHTCAP_SETTINGS_HELPER`, `NIGHTCAP_FAILURE_DIALOG_HELPER`,
 `NIGHTCAP_UPDATE_PROGRESS_HELPER` and `NIGHTCAP_WEBVIEW_HELPER`.
 
 ## nightcap
@@ -221,7 +221,7 @@ it, `OFF` skips it.
 |---|---|---|
 | `NIGHTCAP_SDL` | `AUTO` | SDL3 window system for AppKit; without it only the headless backend exists |
 | `NIGHTCAP_CURL` | `AUTO` | libcurl for URL loading; without it every request fails |
-| `NIGHTCAP_UI` | `AUTO` | the libadwaita Settings and failure dialog |
+| `NIGHTCAP_UI` | `AUTO` | the Kirigami Settings app and its dialogs (Qt 6.8+); under `AUTO`, a build without SDL3, FreeType/Fontconfig or the updater still gets the dialogs |
 | `NIGHTCAP_WEBVIEW` | `AUTO` | the WebKitGTK helper behind the client's in-app browser |
 | `NIGHTCAP_LIBSECRET` | `AUTO` | desktop keyring support |
 | `NIGHTCAP_FFMPEG` | `AUTO` | libavcodec for AAC, H.264 and HEVC |

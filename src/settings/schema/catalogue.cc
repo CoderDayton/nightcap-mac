@@ -1,0 +1,186 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <algorithm>
+#include <vector>
+
+#include "nightcap/config/key_table.h"
+#include "nightcap/settings/schema.h"
+
+namespace nightcap::settings {
+namespace {
+
+constexpr Choice kFrameRates[] = {
+    {"", "Roblox"}, {"display", "Display"}, {"unlimited", "Unlimited"}, {"custom", "Custom"}};
+constexpr Choice kVsync[] = {{"", "Default"}, {"on", "On"}, {"off", "Off"}};
+constexpr Alias kVsyncAliases[] = {{"auto", ""}};
+constexpr Choice kThemes[] = {
+    {"roblox", "Roblox account"}, {"system", "System"}, {"light", "Light"}, {"dark", "Dark"}};
+constexpr Choice kPositions[] = {{"top_center", "Top centre"},
+                                 {"top_right", "Top right"},
+                                 {"bottom_left", "Bottom left"},
+                                 {"bottom_center", "Bottom centre"},
+                                 {"bottom_right", "Bottom right"}};
+constexpr Choice kGameMode[] = {{"auto", "Automatic"}, {"off", "Off"}};
+constexpr Choice kOutputDevices[] = {{"default", "System default"}};
+constexpr Choice kInputDevices[] = {{"default", "System default"}, {"disabled", "Off"}};
+constexpr Choice kSchemes[] = {{"http", "HTTP"}, {"socks5", "SOCKS5"}};
+constexpr Alias kSchemeAliases[] = {{"https", "http"}, {"socks", "socks5"}, {"socks5h", "socks5"}};
+constexpr Choice kRouting[] = {{"env", "Proxy"}, {"hosts", "Hosts file"}};
+
+constexpr std::string_view kProxyParts[] = {"network.proxy_host", "network.proxy_port"};
+constexpr std::string_view kProxyClears[] = {"network.proxy_host", "network.proxy_port", "network.proxy_scheme",
+                                             "network.proxy_username", "network.proxy_password"};
+constexpr std::string_view kLoginClears[] = {"network.proxy_username", "network.proxy_password"};
+
+constexpr Check kNeedsOverlay[] = {{"assets.overlay", Test::kOn, {}}};
+constexpr Check kNeedsLocation[] = {{"overlay.location", Test::kOn, {}}};
+constexpr Check kNeedsAStat[] = {{"overlay.fps", Test::kOn, {}}, {"overlay.ping", Test::kOn, {}}};
+constexpr Check kFixedProxyEditable[] = {{"network.proxy", Test::kSet, {}},
+                                         {"network.use_system_proxy", Test::kOff, {}}};
+constexpr Check kNeedsProxyHost[] = {{"network.proxy_host", Test::kSet, {}}};
+constexpr Check kNeedsUsername[] = {{"network.proxy_username", Test::kSet, {}}};
+constexpr Check kNeedsProxyRouting[] = {{"integrations.fleasion.proxy_mode", Test::kNotEqual, "hosts"}};
+
+Setting Toggle(std::string_view key, std::string_view label, std::string_view help = {}) {
+  return {.key = key, .control = Control::kToggle, .label = label, .help = help};
+}
+Setting Pick(std::string_view key, std::string_view label, std::string_view help, std::span<const Choice> choices,
+             std::span<const Alias> aliases = {}) {
+  return {.key = key, .control = Control::kChoice, .label = label, .help = help, .choices = choices,
+          .aliases = aliases};
+}
+Setting Number(std::string_view key, std::string_view label, std::string_view help, std::int64_t step = 1) {
+  return {.key = key, .control = Control::kNumber, .label = label, .help = help, .step = step};
+}
+Setting Text(std::string_view key, std::string_view label, std::string_view help = {}) {
+  return {.key = key, .control = Control::kText, .label = label, .help = help};
+}
+Setting Act(std::string_view key, Action action, std::string_view label, std::string_view help = {}) {
+  return {.key = key, .control = Control::kAction, .label = label, .help = help, .action = action};
+}
+
+std::vector<Setting> Rows() {
+  std::vector<Setting> rows = {
+      {.key = "graphics.frame_rate_limit", .control = Control::kFrameRate, .label = "Frame rate limit",
+       .help = "Roblox setting leaves the cap to the in-game menu.", .choices = kFrameRates},
+      Pick("graphics.vsync", "VSync", "Lines frames up with the display to stop tearing.", kVsync, kVsyncAliases),
+      Toggle("window.high_dpi", "High-DPI rendering", "Render at the display's full pixel density. Sharper, but slower."),
+      Pick("appearance.theme", "Theme", "Roblox account uses the theme saved on your account.", kThemes),
+      {.key = "overlay.location", .control = Control::kToggle, .label = "Show after joining",
+       .help = "A popup at the top center.", .legacy_key = "overlay.server_info"},
+      {.key = "overlay.location_offset", .control = Control::kNumber, .label = "Distance from top",
+       .help = "In pixels. 12 lines it up with the top bar.", .step = 1, .active_when_any = kNeedsLocation,
+       .inactive_reason = "Needs the popup on"},
+      Toggle("overlay.fps", "Frame rate"),
+      Toggle("overlay.ping", "Ping"),
+      {.key = "overlay.position", .control = Control::kChoice, .label = "Position", .choices = kPositions,
+       .active_when_any = kNeedsAStat, .inactive_reason = "Needs frame rate or ping shown"},
+      Number("window.width", "Width", "Starting width, in desktop units."),
+      Number("window.height", "Height", "Starting height, in desktop units."),
+      Text("window.title", "Title"),
+      Toggle("input.system_cursor", "System cursor", "Use your desktop's arrow and text cursors instead of Roblox's."),
+      {.key = "font", .control = Control::kAction, .label = "Font", .action = Action::kPickFont,
+       .active_when_any = kNeedsOverlay, .inactive_reason = "Needs custom assets on"},
+      {.key = "sky", .control = Control::kAction, .label = "Sky", .action = Action::kPickSky,
+       .active_when_any = kNeedsOverlay, .inactive_reason = "Needs custom assets on"},
+      Act("sky_library", Action::kOpenSkyLibrary, "Open sky library", "Imported skies, one folder each."),
+      Toggle("assets.overlay", "Custom assets", "Use the cursors, fonts and sky in the asset folder."),
+      Toggle("assets.texture_overrides", "Texture overrides", "Use the replacement PNGs in the textures folder."),
+      Act("asset_folder", Action::kOpenAssetFolder, "Open asset folder",
+          "Cursors, fonts and the sky, laid out like Roblox's content folder."),
+      Act("textures_folder", Action::kOpenTexturesFolder, "Open textures folder",
+          "Replacement textures, named by the texture they replace."),
+      Pick("performance.gamemode", "GameMode", "Ask Feral GameMode to tune the system while you play.", kGameMode),
+      Toggle("performance.mangohud", "MangoHud",
+             "Show the MangoHud overlay on Vulkan backends. MangoHud must be installed."),
+      Number("performance.memory_limit_mb", "Memory limit", "Hard cap in MiB for Nightcap and Roblox. 0 is no cap.",
+             256),
+      {.key = "audio.output_device", .control = Control::kDevice, .label = "Output device", .choices = kOutputDevices},
+      {.key = "audio.input_device", .control = Control::kDevice, .label = "Input device",
+       .help = "Off keeps the microphone closed.", .choices = kInputDevices},
+      Toggle("network.use_system_proxy", "Use the system proxy",
+             "Follow the desktop's HTTP or SOCKS5 proxy in place of a fixed one."),
+      {.key = "network.proxy", .control = Control::kHostPort, .label = "Fixed proxy (host:port)",
+       .active_when_any = kFixedProxyEditable, .inactive_reason = "Off while the system proxy is used",
+       .parts = kProxyParts, .unset_with = kProxyClears},
+      {.key = "network.proxy_scheme", .control = Control::kChoice, .label = "Proxy type", .choices = kSchemes,
+       .aliases = kSchemeAliases, .active_when_any = kNeedsProxyHost, .inactive_reason = "Needs a fixed proxy"},
+      {.key = "network.proxy_username", .control = Control::kText, .label = "Proxy username",
+       .help = "Leave empty if the proxy has no login.", .active_when_any = kNeedsProxyHost,
+       .inactive_reason = "Needs a fixed proxy",
+       .unset_with = kLoginClears, .companion = "network.proxy_password"},
+      {.key = "network.proxy_password", .control = Control::kSecret, .label = "Proxy password",
+       .help = "Saved as plain text in config.yaml.", .active_when_any = kNeedsUsername,
+       .inactive_reason = "Needs a username", .unset_writes_empty = true},
+      {.key = "network.ca_bundle", .control = Control::kFile, .label = "CA bundle (PEM)"},
+      Toggle("integrations.discord_rpc.enabled", "Show activity in Discord",
+             "Never signs in to Discord or reads an account token."),
+      Toggle("integrations.discord_rpc.show_place_name", "Show the experience name"),
+      Toggle("integrations.discord_rpc.show_elapsed_time", "Show elapsed time"),
+      Text("integrations.discord_rpc.application_id", "Application ID"),
+      Toggle("integrations.discord_rpc.join.enabled", "Let friends join",
+             "Adds a button that opens the experience you are in."),
+      Toggle("integrations.discord_rpc.join.public_servers_only", "Public servers only",
+             "Never share a private or reserved server."),
+      Text("integrations.discord_rpc.join.button_label", "Button label"),
+      Text("integrations.discord_rpc.text.title", "Title"),
+      Text("integrations.discord_rpc.text.playing", "Playing"),
+      Text("integrations.discord_rpc.text.state", "Second line"),
+      Text("integrations.discord_rpc.text.browsing", "Browsing"),
+      Text("integrations.discord_rpc.text.joining", "Joining"),
+      Text("integrations.discord_rpc.text.unknown_place", "Unknown experience"),
+      Text("integrations.discord_rpc.images.large", "Large image"),
+      Text("integrations.discord_rpc.images.large_text", "Large image text"),
+      Text("integrations.discord_rpc.images.small", "Small image"),
+      Text("integrations.discord_rpc.images.small_text", "Small image text"),
+      Toggle("integrations.fleasion.enabled", "Use Fleasion",
+             "Trust Fleasion's certificate without editing Roblox files."),
+      Pick("integrations.fleasion.proxy_mode", "Routing", "Match the mode set in Fleasion.", kRouting),
+      {.key = "integrations.fleasion.proxy_port", .control = Control::kNumber, .label = "Proxy port",
+       .help = "Fleasion's local proxy port, used by Proxy routing.", .step = 1,
+       .active_when_any = kNeedsProxyRouting, .inactive_reason = "Only used by Proxy routing"},
+      {.key = "integrations.fleasion.ca_certificate", .control = Control::kFile, .label = "CA certificate"},
+      Toggle("integrations.fleasion.clear_cache_on_launch", "Clear Roblox cache on launch",
+             "Loads new replacements. Roblox downloads assets again."),
+      {.key = "updates.automatic", .control = Control::kToggle, .label = "Update Roblox automatically",
+       .help = "Off keeps the Roblox build you have. Roblox stops old builds from joining after a while.",
+       .default_value = true},
+      Toggle("auth.keyring", "Keep the sign-in in the keyring",
+             "Saves the Roblox sign-in in your desktop keyring, such as GNOME Keyring or KWallet, when one is "
+             "running, and in a private file otherwise. Applies the next time Nightcap starts. Turning it off signs "
+             "you out."),
+      Toggle("runtime.headless", "Start without a window",
+             "For testing. The game cannot be seen or played while this is on."),
+      Act("roblox_cache", Action::kClearCache, "Clear Roblox cache",
+          "Downloaded game assets. Settings and sign-in are kept."),
+      Act("config_folder", Action::kOpenConfigFolder, "Open config folder",
+          "Where config.yaml and fflags.json are kept."),
+  };
+  for (Setting& row : rows) {
+    if (row.key.starts_with("overlay.")) row.applies = Applies::kLive;
+    const config::KeyInfo* info = config::FindConfigKey(row.key);
+    if (info == nullptr) continue;
+    if (row.control == Control::kNumber || row.control == Control::kFrameRate) {
+      row.minimum = info->minimum;
+      row.maximum = info->maximum;
+    }
+    row.default_value = ParseValue(row, info->default_text);
+  }
+  return rows;
+}
+
+}
+
+std::span<const Setting> Catalogue() {
+  static const std::vector<Setting> rows = Rows();
+  return rows;
+}
+
+const Setting* FindSetting(std::string_view key) {
+  const std::span<const Setting> rows = Catalogue();
+  const auto found = std::ranges::find(rows, key, &Setting::key);
+  return found == rows.end() ? nullptr : &*found;
+}
+
+}

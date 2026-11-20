@@ -1,0 +1,104 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+Rectangle {
+    id: card
+
+    property string cardId: ""
+    property string title: ""
+    property string subtitle: ""
+    property SettingItem switchItem: null
+    property alias headerItems: headerRow.data
+    default property alias content: body.data
+    readonly property bool on: card.switchItem === null || card.switchItem.value === true
+    readonly property string blocked: card.switchItem?.conflict ?? ""
+    readonly property alias body: body
+
+    Layout.fillWidth: true
+    implicitHeight: column.implicitHeight
+    radius: Style.radius
+    color: Qt.alpha(Kirigami.Theme.textColor, Style.fill)
+    border.width: 1
+    border.color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+    Accessible.role: Accessible.Grouping
+    Accessible.name: card.title
+    Accessible.description: card.subtitle
+
+    ColumnLayout {
+        id: column
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        spacing: 0
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: Style.card
+            Layout.rightMargin: Style.card
+            Layout.topMargin: Style.unit * 3
+            Layout.bottomMargin: Style.unit * 3
+            spacing: Style.unit * 2
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 1
+
+                Words {
+                    Layout.fillWidth: true
+                    text: card.title
+                    font.pixelSize: Style.textHeading
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                Words {
+                    Layout.fillWidth: true
+                    visible: card.subtitle !== ""
+                    text: card.subtitle
+                    font.pixelSize: Style.textSmall
+                    opacity: Style.muted
+                    wrapMode: Text.Wrap
+                }
+            }
+            RowLayout {
+                id: headerRow
+
+                Layout.alignment: Qt.AlignVCenter
+                spacing: Style.unit * 1.5
+            }
+            Toggle {
+                visible: card.switchItem !== null
+                name: card.title
+                detail: card.blocked !== "" ? card.blocked : (card.switchItem?.help ?? "")
+                enabled: card.blocked === ""
+                on: card.switchItem?.value === true
+                onFlipped: on => card.switchItem.set(on)
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.leftMargin: Style.card
+            Layout.rightMargin: Style.card
+            visible: body.visibleChildren.length > 0
+            implicitHeight: 1
+            color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+        }
+
+        ColumnLayout {
+            id: body
+
+            Layout.fillWidth: true
+            Layout.leftMargin: Style.card
+            Layout.rightMargin: Style.card
+            Layout.topMargin: visibleChildren.length > 0 ? Style.unit : 0
+            Layout.bottomMargin: visibleChildren.length > 0 ? Style.unit : 0
+            spacing: 0
+            enabled: card.on
+        }
+    }
+}

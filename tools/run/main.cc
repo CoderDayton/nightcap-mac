@@ -60,7 +60,7 @@
 #include "nightcap/graphics/present_mode_policy.h"
 #include "nightcap/network/fleasion.h"
 #ifdef NIGHTCAP_HAS_SKY_PACK
-#include "nightcap/ui/sky_pack.h"
+#include "nightcap/settings/sky.h"
 #endif
 #include "nightcap/runtime/helper_program.h"
 #include "cookie_storage.h"
@@ -491,13 +491,11 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
 // Replaces this process with the Settings window. Returns only on failure.
 int open_settings(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths) {
   // The window finds and restarts a running Nightcap through these.
-  if (environment.GetOr("FLATPAK_ID", "").empty()) {
-    const auto dir = instance_dir_for(paths);
-    if (dir) {
-      setenv(nightcap::instance::kInstanceDirVariable, dir->path().c_str(), 1);
-    } else {
-      std::fprintf(stderr, "[nightcap] Settings cannot restart Nightcap: %s\n", dir.error().message.c_str());
-    }
+  const auto dir = instance_dir_for(paths);
+  if (dir) {
+    setenv(nightcap::instance::kInstanceDirVariable, dir->path().c_str(), 1);
+  } else {
+    std::fprintf(stderr, "[nightcap] Settings cannot restart Nightcap: %s\n", dir.error().message.c_str());
   }
   const nightcap::Result<void> opened = nightcap::runtime::ExecSettingsWindow(environment);
   const std::string error = opened ? std::string("the settings window did not start") : opened.error().message;
@@ -1030,7 +1028,7 @@ int main(int argc, char** argv, char** envp) {
   }
 #ifdef NIGHTCAP_HAS_SKY_PACK
   if (session && session->settings.assets.overlay) {
-    if (nightcap::ui::HasCustomSky(paths.asset_overlay_dir())) {
+    if (nightcap::settings::HasCustomSky(paths.asset_overlay_dir())) {
       nightcap::run::install_sky_hook(linker.images().front().header_address);
     }
   }

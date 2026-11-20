@@ -1,0 +1,162 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import QtQuick
+import QtTest
+import Nightcap
+
+TestCase {
+    id: testCase
+
+    name: "Pages"
+    when: windowShown
+    width: 200
+    height: 100
+    visible: true
+
+    property Main window: null
+
+    Component {
+        id: mainComponent
+
+        Main {
+            backend: harness.backend
+        }
+    }
+
+    function initTestCase() {
+        window = mainComponent.createObject(testCase)
+        verify(window !== null)
+        harness.settle()
+    }
+    function cleanupTestCase() {
+        window.destroy()
+    }
+    function cleanup() {
+        compare(harness.warnings.length, 0, harness.warnings.join("\n"))
+    }
+
+    function test_every_page_loads_data() {
+        const rows = []
+        for (let index = 0; index < harness.backend.pages.count; ++index)
+            rows.push({"tag": harness.backend.pages.value(index, "pageId"), "index": index})
+        return rows
+    }
+    function test_every_page_loads(data) {
+        compare(harness.backend.pages.count, 6)
+        window.goTo(data.index)
+        compare(window.page, data.index)
+        harness.settle()
+        verify(window.title.indexOf(harness.backend.pages.value(data.index, "title")) >= 0)
+        compare(harness.unnamed(window.contentItem).join(", "), "")
+        compare(rightAligned(window.contentItem).join(", "), "")
+    }
+
+    function named(item: Item, name: string): QtObject {
+        for (const child of item.data) {
+            if (child.objectName === name)
+                return child
+        }
+        for (const child of item.children) {
+            const found = named(child, name)
+            if (found !== null)
+                return found
+        }
+        return null
+    }
+
+    function rightAligned(item: Item): list<string> {
+        let found = []
+        if (item.visible && item instanceof TextInput && item.effectiveHorizontalAlignment !== TextInput.AlignLeft)
+            found.push(item.text === "" ? String(item) : item.text)
+        for (const child of item.children)
+            found = found.concat(rightAligned(child))
+        return found
+    }
+
+    function test_a_page_shows_its_content_again_after_leaving_it() {
+        window.goTo(1)
+        harness.settle()
+        const skies = findChild(window.contentItem, "skies")
+        verify(skies !== null)
+        verify(skies.visible)
+        verify(skies.height > 40)
+        window.goTo(0)
+        harness.settle()
+        verify(!skies.visible)
+        window.goTo(1)
+        harness.settle()
+        verify(skies.visible)
+        verify(skies.height > 40)
+    }
+
+    function test_sheets_open_and_close_data() {
+        return [
+            {"tag": "about", "page": 0, "call": sheet => sheet.open()},
+            {"tag": "nameSheet", "page": 2, "call": sheet => sheet.ask("new")},
+            {"tag": "textSheet", "page": 2, "call": sheet => sheet.open()},
+            {"tag": "skyNameSheet", "page": 1, "call": sheet => sheet.ask("Roblox")}
+        ]
+    }
+    function test_sheets_open_and_close(data) {
+        window.goTo(data.page)
+        harness.settle()
+        const sheet = findChild(window, data.tag) ?? named(window.contentItem, data.tag)
+        verify(sheet !== null, data.tag)
+        data.call(sheet)
+        tryVerify(() => sheet.opened, 2000)
+        compare(rightAligned(sheet.contentItem).join(", "), "")
+        sheet.close()
+        tryVerify(() => !sheet.visible, 2000)
+    }
+
+    function test_sky_tiles_keep_one_size_however_many_there_are() {
+        window.goTo(1)
+        harness.settle()
+        const skies = findChild(window.contentItem, "skies")
+        const tiles = skies.children.filter(item => item.visible && item.width > 0)
+        verify(tiles.length >= 1)
+        for (const tile of tiles)
+            compare(tile.width, tiles[0].width)
+        verify(tiles[0].width <= skies.width / 4, "a lone tile does not stretch across the card")
+    }
+
+    function test_both_sizes_lay_out() {
+        window.goTo(0)
+        window.width = 640
+        window.height = 560
+        harness.settle()
+        window.width = 720
+        window.height = 760
+        harness.settle()
+    }
+
+    function test_search_finds_a_setting_and_shows_it() {
+        const search = harness.backend.search
+        search.query = "vsync"
+        verify(search.results.count > 0)
+        window.reveal(search.results.value(0, "page"), search.results.value(0, "card"), search.results.value(0, "key"))
+        compare(window.page, search.results.value(0, "page"))
+        search.query = ""
+        harness.settle()
+    }
+
+    function test_unsaved_flags_hold_the_page() {
+        const fflags = harness.backend.fflags
+        let flagsPage = -1
+        for (let index = 0; index < harness.backend.pages.count; ++index) {
+            if (harness.backend.pages.value(index, "kind") === "flags")
+                flagsPage = index
+        }
+        window.goTo(flagsPage)
+        harness.settle()
+        verify(fflags.setOn(fflags.flags.value(0, "key"), !fflags.flags.value(0, "on")))
+        verify(fflags.dirty)
+        window.goTo(0)
+        compare(window.page, flagsPage)
+        fflags.discard()
+        verify(!fflags.dirty)
+        window.goTo(0)
+        compare(window.page, 0)
+    }
+}

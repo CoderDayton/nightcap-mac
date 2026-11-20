@@ -86,7 +86,7 @@
     <release version="0.4.0" date="2026-10-18">
       <description>
         <ul>
-          <li>A settings window, opened from the app menu or with mocktail --settings.</li>
+          <li>A settings window, opened from the app menu or with nightcap --settings.</li>
           <li>Options to use the desktop's cursor theme and to have the desktop draw the cursor.</li>
           <li>An asset overlay folder that replaces Roblox's own files.</li>
           <li>A fixed proxy can be SOCKS5 and can have a login.</li>

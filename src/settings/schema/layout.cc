@@ -1,0 +1,188 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "nightcap/settings/layout.h"
+
+#include <algorithm>
+#include <cstddef>
+
+namespace nightcap::settings {
+namespace {
+
+using Keys = std::span<const std::string_view>;
+
+template <std::size_t N>
+constexpr Keys At(const std::string_view (&keys)[N], std::size_t first, std::size_t count = 1) {
+  return Keys(keys).subspan(first, count);
+}
+
+constexpr std::string_view kFrameKeys[] = {"graphics.frame_rate_limit", "graphics.vsync"};
+constexpr Row kFrameRows[] = {{.keys = At(kFrameKeys, 0), .label = "Limit", .unit = "fps"}, {.keys = At(kFrameKeys, 1)}};
+
+constexpr std::string_view kWindowKeys[] = {"window.high_dpi", "window.width", "window.height", "window.title",
+                                            "appearance.theme"};
+constexpr Row kWindowRows[] = {
+    {.keys = At(kWindowKeys, 0), .hint = "Sharper, but slower"},
+    {.keys = At(kWindowKeys, 1, 2), .label = "Starting size", .joiner = "×"},
+    {.keys = At(kWindowKeys, 3), .hint = "Roblox"},
+    {.keys = At(kWindowKeys, 4)}};
+
+constexpr std::string_view kInputKeys[] = {"input.system_cursor"};
+constexpr Row kInputRows[] = {{.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow and text cursors"}};
+
+constexpr std::string_view kTuningKeys[] = {"performance.gamemode", "performance.mangohud",
+                                            "performance.memory_limit_mb"};
+constexpr Row kTuningRows[] = {
+    {.keys = At(kTuningKeys, 0)},
+    {.keys = At(kTuningKeys, 1), .hint = "Overlay on Vulkan; MangoHud must be installed"},
+    {.keys = At(kTuningKeys, 2), .unit = "MiB", .zero_label = "Off"}};
+
+constexpr std::string_view kAudioKeys[] = {"audio.output_device", "audio.input_device"};
+constexpr Row kAudioRows[] = {{.keys = At(kAudioKeys, 0), .label = "Output"}, {.keys = At(kAudioKeys, 1), .label = "Input"}};
+
+constexpr std::string_view kSkyKeys[] = {"sky", "sky_library"};
+constexpr Row kSkyRows[] = {{.keys = At(kSkyKeys, 0)}, {.keys = At(kSkyKeys, 1)}};
+constexpr std::string_view kFontKeys[] = {"font"};
+constexpr Row kFontRows[] = {{.keys = At(kFontKeys, 0)}};
+
+constexpr std::string_view kLocationKeys[] = {"overlay.location_offset"};
+constexpr Row kLocationRows[] = {
+    {.keys = At(kLocationKeys, 0), .hint = "12 lines it up with the top bar", .unit = "px"}};
+
+constexpr std::string_view kStatsKeys[] = {"overlay.fps", "overlay.ping", "overlay.position"};
+constexpr Row kStatsRows[] = {{.keys = At(kStatsKeys, 0, 2), .label = "Show", .kind = RowKind::kTogether},
+                              {.keys = At(kStatsKeys, 2)}};
+
+constexpr std::string_view kFilesKeys[] = {"assets.overlay", "assets.texture_overrides", "asset_folder",
+                                           "textures_folder"};
+constexpr Row kFilesRows[] = {{.keys = At(kFilesKeys, 0), .hint = "Cursors, fonts and sky from the asset folder"},
+                              {.keys = At(kFilesKeys, 1), .hint = "Replacement PNGs from the textures folder"},
+                              {.keys = At(kFilesKeys, 2), .label = "Asset folder"},
+                              {.keys = At(kFilesKeys, 3), .label = "Textures folder"}};
+
+constexpr std::string_view kProxyKeys[] = {"network.use_system_proxy", "network.proxy", "network.proxy_scheme",
+                                           "network.proxy_username", "network.proxy_password"};
+constexpr Row kProxyRows[] = {
+    {.keys = At(kProxyKeys, 0), .label = "System proxy", .hint = "Follow the desktop's proxy instead of a fixed one"},
+    {.keys = At(kProxyKeys, 1), .label = "Fixed proxy", .hint = "host:port"},
+    {.keys = At(kProxyKeys, 2), .label = "Type"},
+    {.keys = At(kProxyKeys, 3), .label = "Username", .hint = "Leave empty if the proxy has no login"},
+    {.keys = At(kProxyKeys, 4), .label = "Password"}};
+
+constexpr std::string_view kCertificateKeys[] = {"network.ca_bundle"};
+constexpr Row kCertificateRows[] = {{.keys = At(kCertificateKeys, 0), .label = "CA bundle", .hint = "The system's certificates"}};
+
+constexpr std::string_view kFleasionKeys[] = {"integrations.fleasion.proxy_mode", "integrations.fleasion.proxy_port",
+                                              "integrations.fleasion.ca_certificate",
+                                              "integrations.fleasion.clear_cache_on_launch"};
+constexpr Row kFleasionRows[] = {
+    {.keys = At(kFleasionKeys, 0), .hint = "Match the mode set in Fleasion"},
+    {.keys = At(kFleasionKeys, 1)},
+    {.keys = At(kFleasionKeys, 2), .hint = "Fleasion's own, in ~/.config/Fleasion"},
+    {.keys = At(kFleasionKeys, 3), .label = "Clear cache on launch",
+     .hint = "Loads new replacements; Roblox downloads assets again"}};
+
+constexpr std::string_view kPresenceKeys[] = {"integrations.discord_rpc.show_place_name",
+                                              "integrations.discord_rpc.show_elapsed_time",
+                                              "integrations.discord_rpc.application_id"};
+constexpr Row kPresenceRows[] = {
+    {.keys = At(kPresenceKeys, 0), .label = "Experience name", .hint = "Show the experience you're in"},
+    {.keys = At(kPresenceKeys, 1), .label = "Elapsed time"},
+    {.keys = At(kPresenceKeys, 2), .hint = "Empty uses Nightcap's own Discord app"}};
+
+constexpr std::string_view kJoinKeys[] = {"integrations.discord_rpc.join.public_servers_only",
+                                          "integrations.discord_rpc.join.button_label"};
+constexpr Row kJoinRows[] = {
+    {.keys = At(kJoinKeys, 0), .label = "Public only", .hint = "Never share a private or reserved server"},
+    {.keys = At(kJoinKeys, 1), .label = "Label"}};
+
+constexpr std::string_view kTextKeys[] = {
+    "integrations.discord_rpc.text.title",   "integrations.discord_rpc.text.playing",
+    "integrations.discord_rpc.text.state",   "integrations.discord_rpc.text.browsing",
+    "integrations.discord_rpc.text.joining", "integrations.discord_rpc.text.unknown_place"};
+constexpr Row kTextRows[] = {{.keys = At(kTextKeys, 0)}, {.keys = At(kTextKeys, 1)}, {.keys = At(kTextKeys, 2)},
+                             {.keys = At(kTextKeys, 3)}, {.keys = At(kTextKeys, 4)}, {.keys = At(kTextKeys, 5)}};
+
+constexpr std::string_view kImageKeys[] = {
+    "integrations.discord_rpc.images.large", "integrations.discord_rpc.images.large_text",
+    "integrations.discord_rpc.images.small", "integrations.discord_rpc.images.small_text"};
+constexpr Row kImageRows[] = {{.keys = At(kImageKeys, 0)}, {.keys = At(kImageKeys, 1)}, {.keys = At(kImageKeys, 2)},
+                              {.keys = At(kImageKeys, 3)}};
+
+constexpr std::string_view kUpdateKeys[] = {"updates.automatic"};
+constexpr Row kUpdateRows[] = {
+    {.keys = At(kUpdateKeys, 0), .label = "Automatic updates", .hint = "Off keeps the Roblox build you have"}};
+constexpr std::string_view kSignInKeys[] = {"auth.keyring"};
+constexpr Row kSignInRows[] = {
+    {.keys = At(kSignInKeys, 0), .label = "Keyring", .hint = "Keep the Roblox sign-in in your desktop keyring"}};
+constexpr std::string_view kStorageKeys[] = {"roblox_cache", "config_folder"};
+constexpr Row kStorageRows[] = {{.keys = At(kStorageKeys, 0), .label = "Roblox cache"},
+                                {.keys = At(kStorageKeys, 1), .label = "Config folder"}};
+constexpr std::string_view kRuntimeKeys[] = {"runtime.headless"};
+constexpr Row kRuntimeRows[] = {
+    {.keys = At(kRuntimeKeys, 0), .label = "No window", .hint = "For testing; the game can't be seen or played"}};
+
+constexpr Group kGame[] = {
+    {"frame_rate", "Frame rate", "Roblox setting leaves the cap to the in-game menu", kFrameRows},
+    {"window", "Window", "Size and look when the game opens", kWindowRows},
+    {"input", "Input", "Mouse and keyboard", kInputRows},
+    {"performance", "Performance", "System tuning while you play", kTuningRows},
+    {"audio", "Audio", "The devices Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio}};
+constexpr Group kLook[] = {
+    {"sky", "Sky", "Applies the next time Nightcap starts", kSkyRows, {}, GroupKind::kSky},
+    {"font", "Font", "One font for Roblox's menus and games", kFontRows, {}, GroupKind::kFont},
+    {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location"},
+    {"stats", "Performance overlay", "Frame rate and ping while you play", kStatsRows},
+    {"files", "Custom files", "Your own assets and textures in place of Roblox's", kFilesRows}};
+constexpr Group kNetwork[] = {
+    {"proxy", "Proxy", "Route Roblox through an HTTP or SOCKS5 proxy", kProxyRows},
+    {"certificates", "Certificates", "The CA certificates Roblox trusts, as one PEM file", kCertificateRows},
+    {"fleasion", "Fleasion", "Trust Fleasion's certificate without editing Roblox files", kFleasionRows,
+     "integrations.fleasion.enabled", GroupKind::kFleasion}};
+constexpr Group kDiscord[] = {
+    {"presence", "Rich Presence", "Shows what you play. Never signs in to Discord or reads a token", kPresenceRows,
+     "integrations.discord_rpc.enabled", GroupKind::kPresence},
+    {"join", "Join button", "Lets friends open the experience you're in", kJoinRows,
+     "integrations.discord_rpc.join.enabled"},
+    {"text", "Text", "A line whose value is missing is left out", kTextRows, {}, GroupKind::kTemplates},
+    {"images", "Images", "An image key from the Discord app, or {place_icon}", kImageRows, {},
+     GroupKind::kTemplates}};
+constexpr Group kSystem[] = {
+    {"updates", "Updates", "Roblox stops old builds from joining after a while", kUpdateRows, {},
+     GroupKind::kUpdates},
+    {"sign_in", "Sign-in", "Turning the keyring off signs you out", kSignInRows},
+    {"storage", "Storage", "Downloaded game assets and Nightcap's own files", kStorageRows, {}, GroupKind::kStorage},
+    {"runtime", "Runtime", "How Nightcap starts", kRuntimeRows},
+    {"logs", "Logs", "What Nightcap wrote the last time it ran", {}, {}, GroupKind::kLogs}};
+
+constexpr Page kPages[] = {
+    {"game", "Game", "How Roblox runs and draws", "game", kGame},
+    {"look", "Look", "Sky, font and on-screen overlays", "look", kLook},
+    {"fflags", "FFlags", "", "flag", {}, PageKind::kFlags},
+    {"network", "Network", "How Roblox reaches the internet", "network", kNetwork},
+    {"discord", "Discord", "", "discord", kDiscord},
+    {"system", "System", "Updates, sign-in, storage and logs", "system", kSystem},
+};
+
+}
+
+std::span<const Page> Layout() { return kPages; }
+
+const Page* FindPage(std::string_view id) {
+  const auto found = std::ranges::find(kPages, id, &Page::id);
+  return found == std::end(kPages) ? nullptr : &*found;
+}
+
+Placement FindPlacement(std::string_view key) {
+  for (const Page& page : kPages) {
+    for (const Group& group : page.groups) {
+      if (group.switch_key == key) return {&page, &group, nullptr};
+      for (const Row& row : group.rows) {
+        if (std::ranges::find(row.keys, key) != row.keys.end()) return {&page, &group, &row};
+      }
+    }
+  }
+  return {};
+}
+
+}

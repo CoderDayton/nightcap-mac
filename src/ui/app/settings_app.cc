@@ -1,0 +1,28 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "app/settings_app.h"
+
+#include "app/activation.h"
+
+namespace nightcap::ui {
+
+SettingsApp::SettingsApp(Backend* backend) : backend_(backend) {}
+
+bool SettingsApp::Load() {
+  engine_.setInitialProperties({{QStringLiteral("backend"), QVariant::fromValue(backend_)}});
+  engine_.loadFromModule("Nightcap", "Main");
+  if (engine_.rootObjects().isEmpty()) return false;
+  window_ = qobject_cast<QQuickWindow*>(engine_.rootObjects().constFirst());
+  return window_ != nullptr;
+}
+
+void SettingsApp::Raise(const QString& activation_token) {
+  if (window_ == nullptr) return;
+  if (window_->visibility() == QWindow::Minimized) window_->showNormal();
+  PassActivationToken(*window_, activation_token);
+  window_->raise();
+  window_->requestActivate();
+}
+
+}

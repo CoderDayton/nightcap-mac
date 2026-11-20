@@ -1,0 +1,177 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import QtQuick
+import QtTest
+import Nightcap
+
+TestCase {
+    id: testCase
+
+    name: "Controls"
+    when: windowShown
+    width: 640
+    height: 320
+    visible: true
+
+    Component {
+        id: rowComponent
+
+        SettingRow {
+            id: row
+
+            required property SettingItem setting
+            readonly property SettingControl control: control
+
+            width: 600
+            label: row.setting.label
+            hint: "A hint"
+            item: row.setting
+
+            SettingControl {
+                id: control
+
+                setting: row.setting
+            }
+        }
+    }
+    SignalSpy {
+        id: actions
+
+        target: harness.backend.config
+        signalName: "actionRequested"
+    }
+
+    function make(setting) {
+        verify(setting !== null, "the schema has a setting of this kind")
+        const row = createTemporaryObject(rowComponent, testCase, {"setting": setting})
+        verify(row !== null)
+        verify(row.control.item !== null)
+        waitForRendering(row)
+        return row
+    }
+    function type(text) {
+        keySequence(StandardKey.SelectAll)
+        for (const letter of text)
+            keyClick(letter)
+    }
+    function pressReset(row) {
+        const reset = findChild(row, "reset")
+        verify(reset.visible)
+        mouseClick(reset)
+    }
+
+    function cleanup() {
+        compare(harness.warnings.length, 0, harness.warnings.join("\n"))
+    }
+
+    function test_every_kind_has_an_accessible_name_data() {
+        return [
+            {"tag": "toggle", "kind": SettingItem.Toggle},
+            {"tag": "segmented", "kind": SettingItem.Segmented},
+            {"tag": "frame rate", "kind": SettingItem.FrameRate},
+            {"tag": "number", "kind": SettingItem.Number},
+            {"tag": "text", "kind": SettingItem.Text},
+            {"tag": "secret", "kind": SettingItem.Secret},
+            {"tag": "file", "kind": SettingItem.File},
+            {"tag": "device", "kind": SettingItem.Device},
+            {"tag": "host and port", "kind": SettingItem.HostPort},
+            {"tag": "action", "kind": SettingItem.Action}
+        ]
+    }
+    function test_every_kind_has_an_accessible_name(data) {
+        verify(harness.item("network.proxy_username").set("someone"))
+        const row = make(harness.first(data.kind))
+        compare(harness.unnamed(row).join(", "), "")
+        verify(harness.nameOf(row.control.item) !== "" || row.control.item.children.length > 0)
+    }
+
+    function test_toggle_edits_from_mouse_and_keyboard_and_resets() {
+        const setting = harness.first(SettingItem.Toggle)
+        const row = make(setting)
+        setting.reset()
+        const initial = setting.value
+        compare(harness.nameOf(row.control.item), setting.label)
+        mouseClick(row.control.item)
+        compare(setting.value, !initial)
+        verify(setting.changed)
+        row.control.item.forceActiveFocus()
+        keyClick(Qt.Key_Space)
+        compare(setting.value, initial)
+        keyClick(Qt.Key_Space)
+        pressReset(row)
+        compare(setting.value, initial)
+        verify(!setting.changed)
+    }
+
+    function test_text_commits_on_enter_reverts_on_escape_and_resets() {
+        const setting = harness.item("window.title")
+        const row = make(setting)
+        const field = row.control.item
+        const initial = setting.value
+        field.forceActiveFocus()
+        type("Draft")
+        compare(field.text, "Draft")
+        keyClick(Qt.Key_Escape)
+        compare(field.text, initial)
+        compare(setting.value, initial)
+        type("My game")
+        keyClick(Qt.Key_Return)
+        compare(setting.value, "My game")
+        pressReset(row)
+        verify(!setting.changed)
+        compare(field.text, setting.value)
+    }
+
+    function test_number_commits_clamps_reverts_and_resets() {
+        const setting = harness.first(SettingItem.Number)
+        const row = make(setting)
+        setting.reset()
+        const initial = setting.number
+        const wanted = initial === setting.minimum ? setting.minimum + setting.step : setting.minimum
+        mouseClick(row.control.item)
+        type(String(wanted))
+        keyClick(Qt.Key_Return)
+        compare(setting.number, wanted)
+        type("7")
+        keyClick(Qt.Key_Escape)
+        compare(setting.number, wanted)
+        type(String(setting.maximum) + "0")
+        keyClick(Qt.Key_Return)
+        compare(setting.number, setting.maximum)
+        pressReset(row)
+        compare(setting.number, initial)
+    }
+
+    function test_segmented_picks_and_resets() {
+        const setting = harness.first(SettingItem.Segmented)
+        const row = make(setting)
+        setting.reset()
+        const initial = setting.choice
+        const other = setting.choices[0].value === initial ? 1 : 0
+        mouseClick(row.control.item.children[other])
+        compare(setting.choice, setting.choices[other].value)
+        pressReset(row)
+        compare(setting.choice, initial)
+    }
+
+    function test_an_inactive_setting_is_disabled_and_says_why() {
+        const setting = harness.inactive()
+        const row = make(setting)
+        verify(setting.inactiveReason !== "")
+        compare(row.message, setting.inactiveReason)
+        verify(!row.control.enabled)
+        const before = setting.value
+        mouseClick(row.control.item)
+        compare(setting.value, before)
+    }
+
+    function test_an_action_reports_its_key() {
+        const setting = harness.first(SettingItem.Action)
+        const row = make(setting)
+        actions.clear()
+        mouseClick(row.control.item)
+        compare(actions.count, 1)
+        compare(actions.signalArguments[0][0], setting.key)
+    }
+}

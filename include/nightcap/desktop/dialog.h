@@ -13,14 +13,14 @@
 #include <string>
 #include <string_view>
 
+#include "nightcap/desktop/dialog_packets.h"
 #include "nightcap/runtime/environment.h"
 
 namespace nightcap::desktop {
 
 inline constexpr std::string_view kFailureDialogHelperVariable = "NIGHTCAP_FAILURE_DIALOG_HELPER";
-inline constexpr std::string_view kDialogHelperName = "nightcap_failure_dialog";
+inline constexpr std::string_view kDialogHelperName = "nightcap_settings";
 inline constexpr std::size_t kDialogTextBytes = 2048;
-
 bool HasGraphicalSession(const runtime::Environment& environment);
 bool DialogsEnabled(const runtime::Environment& environment);
 std::string_view DialogText(std::string_view text);
@@ -36,8 +36,9 @@ class DialogHelper {
 
   const std::filesystem::path& program() const { return program_; }
 
-  std::optional<pid_t> Spawn(DialogKind kind, std::string_view message) const;
-  bool Show(DialogKind kind, std::string_view message) const;
+  std::optional<pid_t> Spawn(DialogKind kind, std::string_view message,
+                             const std::filesystem::path& log_folder = {}) const;
+  bool Show(DialogKind kind, std::string_view message, const std::filesystem::path& log_folder = {}) const;
   std::optional<DialogMonitor> StartMonitor(std::string_view mode_flag) const;
 
  private:
@@ -56,7 +57,9 @@ class DialogMonitor {
 
   int channel() const { return channel_; }
   bool Send(char kind, std::string_view payload);
+  bool SendPercent(int percent);
   void Finish(char kind);
+  pid_t Release();
 
  private:
   friend class DialogHelper;

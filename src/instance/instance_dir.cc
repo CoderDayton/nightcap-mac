@@ -60,6 +60,13 @@ Result<void> check_socket_room(const fs::path& folder) {
 
 }
 
+fs::path shared_base(const fs::path& runtime_dir, std::string_view flatpak_id) {
+  if (flatpak_id.empty() || flatpak_id == "." || flatpak_id == ".." || flatpak_id.find('/') != std::string_view::npos) {
+    return runtime_dir;
+  }
+  return runtime_dir / "app" / flatpak_id;
+}
+
 Result<InstanceDir> InstanceDir::for_this_install() {
   const std::string uid = std::to_string(::getuid());
   const std::string key = install_key();
@@ -71,7 +78,8 @@ Result<InstanceDir> InstanceDir::for_this_install() {
     base = "/run/user/" + uid;
   }
   if (!base.empty()) {
-    const fs::path folder = base.lexically_normal() / "nightcap" / key;
+    const char* sandbox = std::getenv("FLATPAK_ID");
+    const fs::path folder = shared_base(base.lexically_normal(), sandbox == nullptr ? "" : sandbox) / "nightcap" / key;
     NIGHTCAP_TRY_VOID(check_socket_room(folder));
     NIGHTCAP_TRY_VOID(ensure_level(folder.parent_path()));
     NIGHTCAP_TRY_VOID(ensure_level(folder));

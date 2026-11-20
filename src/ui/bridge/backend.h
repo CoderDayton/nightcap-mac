@@ -1,0 +1,133 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QtQml/qqmlregistration.h>
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+
+#include "bridge/app_info.h"
+#include "bridge/audio_controller.h"
+#include "bridge/config_controller.h"
+#include "bridge/desktop.h"
+#include "bridge/fflags_controller.h"
+#include "bridge/file_watch.h"
+#include "bridge/fleasion_controller.h"
+#include "bridge/font_controller.h"
+#include "bridge/presence_preview.h"
+#include "bridge/record_list.h"
+#include "bridge/restart_controller.h"
+#include "bridge/search_index.h"
+#include "bridge/sky_controller.h"
+#include "bridge/storage_controller.h"
+#include "bridge/updates_controller.h"
+#include "bridge/worker.h"
+#include "nightcap/runtime/environment.h"
+
+namespace nightcap::ui {
+
+struct BackendOptions {
+  settings::ConfigEditorOptions config;
+  settings::FFlagsFiles fflags;
+  settings::SkyPaths sky;
+  settings::CachePaths cache;
+  settings::FleasionProbe fleasion;
+  std::filesystem::path config_root;
+  std::filesystem::path font_dir;
+  std::filesystem::path logs_root;
+  std::filesystem::path texture_overrides;
+  std::filesystem::path data_root;
+  std::optional<std::filesystem::path> updater;
+  std::optional<instance::InstanceDir> running;
+  std::shared_ptr<settings::AudioDeviceSource> audio;
+  bool watch_files = true;
+
+  static BackendOptions FromEnvironment(const runtime::Environment& environment);
+};
+
+class Backend : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_UNCREATABLE("Provided by the application")
+  Q_PROPERTY(nightcap::ui::ConfigController* config READ config CONSTANT)
+  Q_PROPERTY(nightcap::ui::RecordList* pages READ pages CONSTANT)
+  Q_PROPERTY(nightcap::ui::FFlagsController* fflags READ fflags CONSTANT)
+  Q_PROPERTY(nightcap::ui::SkyController* sky READ sky CONSTANT)
+  Q_PROPERTY(nightcap::ui::FontController* font READ font CONSTANT)
+  Q_PROPERTY(nightcap::ui::FleasionController* fleasion READ fleasion CONSTANT)
+  Q_PROPERTY(nightcap::ui::AudioController* audio READ audio CONSTANT)
+  Q_PROPERTY(nightcap::ui::StorageController* storage READ storage CONSTANT)
+  Q_PROPERTY(nightcap::ui::UpdatesController* updates READ updates CONSTANT)
+  Q_PROPERTY(nightcap::ui::RestartController* restart READ restart CONSTANT)
+  Q_PROPERTY(nightcap::ui::SearchIndex* search READ search CONSTANT)
+  Q_PROPERTY(nightcap::ui::PresencePreview* presence READ presence CONSTANT)
+  Q_PROPERTY(nightcap::ui::AppInfo* app READ app CONSTANT)
+  Q_PROPERTY(nightcap::ui::Desktop* desktop READ desktop CONSTANT)
+  Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+  Q_PROPERTY(bool statusUndo READ statusUndo NOTIFY statusChanged)
+  Q_PROPERTY(int statusSerial READ statusSerial NOTIFY statusChanged)
+
+ public:
+  explicit Backend(BackendOptions options, QObject* parent = nullptr);
+  ~Backend() override;
+
+  ConfigController* config() const { return config_; }
+  RecordList* pages() const { return pages_; }
+  FFlagsController* fflags() const { return fflags_; }
+  SkyController* sky() const { return sky_; }
+  FontController* font() const { return font_; }
+  FleasionController* fleasion() const { return fleasion_; }
+  AudioController* audio() const { return audio_; }
+  StorageController* storage() const { return storage_; }
+  UpdatesController* updates() const { return updates_; }
+  RestartController* restart() const { return restart_; }
+  SearchIndex* search() const { return search_; }
+  PresencePreview* presence() const { return presence_; }
+  AppInfo* app() const { return app_; }
+  Desktop* desktop() const { return desktop_; }
+  Worker* worker() { return &worker_; }
+  QString status() const { return status_; }
+  bool statusUndo() const { return status_undo_; }
+  int statusSerial() const { return status_serial_; }
+
+  Q_INVOKABLE void start();
+  Q_INVOKABLE void activate();
+  Q_INVOKABLE void say(const QString& status);
+  Q_INVOKABLE void clearStatus();
+
+ signals:
+  void statusChanged();
+  void clearCacheRequested();
+
+ private:
+  void OnAction(const QString& key);
+  void SetStatus(const QString& status, bool undo);
+
+  BackendOptions options_;
+  Worker worker_;
+  Desktop* desktop_;
+  ConfigController* config_;
+  RecordList* pages_;
+  FFlagsController* fflags_;
+  SkyController* sky_;
+  FontController* font_;
+  FleasionController* fleasion_;
+  AudioController* audio_;
+  StorageController* storage_;
+  UpdatesController* updates_;
+  RestartController* restart_;
+  SearchIndex* search_;
+  PresencePreview* presence_;
+  AppInfo* app_;
+  FileWatch* watch_ = nullptr;
+  QString status_;
+  bool status_undo_ = false;
+  int status_serial_ = 0;
+};
+
+}

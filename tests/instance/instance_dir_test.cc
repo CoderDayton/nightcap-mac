@@ -36,6 +36,35 @@ TEST(InstanceDirTest, CreatesPrivateLevelsUnderTheRuntimeDir) {
   EXPECT_EQ(again->path(), dir->path());
 }
 
+TEST(InstanceDirTest, SharedBaseIsTheAppFolderOnlyInsideFlatpak) {
+  const fs::path runtime = "/run/user/1000";
+  EXPECT_EQ(shared_base(runtime, ""), runtime);
+  EXPECT_EQ(shared_base(runtime, "io.example.App"), runtime / "app" / "io.example.App");
+  EXPECT_EQ(shared_base(runtime, ".."), runtime);
+  EXPECT_EQ(shared_base(runtime, "."), runtime);
+  EXPECT_EQ(shared_base(runtime, "a/b"), runtime);
+}
+
+TEST(InstanceDirTest, UsesTheSharedAppFolderInsideFlatpak) {
+  TempDir runtime;
+  const fs::path shared = runtime.path() / "app" / "a.b";
+  fs::create_directories(shared);
+  const ScopedVariable variable("XDG_RUNTIME_DIR", runtime.path().string());
+  const ScopedVariable sandbox("FLATPAK_ID", "a.b");
+  const auto dir = InstanceDir::for_this_install();
+  ASSERT_TRUE(dir) << dir.error().message;
+  EXPECT_EQ(dir->path(), shared / "nightcap" / install_key());
+  EXPECT_EQ(mode_of(dir->path()), 0700u);
+}
+
+TEST(InstanceDirTest, FailsInsideFlatpakWithoutTheSharedAppFolder) {
+  TempDir runtime;
+  const ScopedVariable variable("XDG_RUNTIME_DIR", runtime.path().string());
+  const ScopedVariable sandbox("FLATPAK_ID", "a.b");
+  EXPECT_FALSE(InstanceDir::for_this_install());
+  EXPECT_FALSE(fs::exists(runtime.path() / "nightcap"));
+}
+
 TEST(InstanceDirTest, RefusesAGroupWritableLevel) {
   TempDir runtime;
   const ScopedVariable variable("XDG_RUNTIME_DIR", runtime.path().string());

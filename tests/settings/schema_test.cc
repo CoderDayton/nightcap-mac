@@ -1,0 +1,185 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <set>
+#include <string>
+
+#include "nightcap/config/key_table.h"
+#include "nightcap/settings/layout.h"
+#include "nightcap/settings/schema.h"
+
+namespace nightcap::settings {
+namespace {
+
+std::vector<std::string_view> LaidOutKeys() {
+  std::vector<std::string_view> keys;
+  for (const Page& page : Layout()) {
+    for (const Group& group : page.groups) {
+      if (!group.switch_key.empty()) keys.push_back(group.switch_key);
+      for (const Row& row : group.rows) keys.insert(keys.end(), row.keys.begin(), row.keys.end());
+    }
+  }
+  return keys;
+}
+
+TEST(LayoutTest, EverySettingIsLaidOutOnceAndEveryLaidOutKeyIsASetting) {
+  std::map<std::string_view, int> seen;
+  for (std::string_view key : LaidOutKeys()) {
+    ++seen[key];
+    EXPECT_NE(FindSetting(key), nullptr) << key;
+  }
+  for (const Setting& setting : Catalogue()) EXPECT_EQ(seen[setting.key], 1) << setting.key;
+  EXPECT_EQ(seen.size(), Catalogue().size());
+}
+
+TEST(LayoutTest, SixTabsInTheDesignOrderWithUniqueGroupIds) {
+  std::vector<std::string_view> titles;
+  std::set<std::string_view> groups;
+  for (const Page& page : Layout()) {
+    titles.push_back(page.title);
+    EXPECT_FALSE(page.icon.empty());
+    EXPECT_EQ(FindPage(page.id), &page);
+    EXPECT_EQ(page.groups.empty(), page.kind == PageKind::kFlags) << page.id;
+    for (const Group& group : page.groups) {
+      EXPECT_TRUE(groups.insert(group.id).second) << group.id;
+      EXPECT_FALSE(group.title.empty());
+    }
+  }
+  EXPECT_EQ(titles, (std::vector<std::string_view>{"Game", "Look", "FFlags", "Network", "Discord", "System"}));
+  EXPECT_EQ(FindPage("nowhere"), nullptr);
+}
+
+TEST(LayoutTest, HeaderSwitchesAreTogglesAndRowsThatShareALineAreAlike) {
+  for (const Page& page : Layout()) {
+    for (const Group& group : page.groups) {
+      if (!group.switch_key.empty()) {
+        EXPECT_EQ(FindSetting(group.switch_key)->control, Control::kToggle);
+      }
+      for (const Row& row : group.rows) {
+        ASSERT_FALSE(row.keys.empty()) << group.id;
+        const Control first = FindSetting(row.keys.front())->control;
+        for (std::string_view key : row.keys) EXPECT_EQ(FindSetting(key)->control, first) << key;
+        EXPECT_TRUE(row.kind != RowKind::kTogether || first == Control::kToggle) << group.id;
+        EXPECT_TRUE(row.keys.size() == 1 || !row.label.empty()) << group.id;
+        EXPECT_TRUE(row.zero_label.empty() || FindSetting(row.keys.front())->minimum == 0) << row.keys.front();
+      }
+    }
+  }
+}
+
+TEST(LayoutTest, AKeyIsFoundWithItsPageGroupAndRow) {
+  const Placement height = FindPlacement("window.height");
+  ASSERT_NE(height.row, nullptr);
+  EXPECT_EQ(height.page->id, "game");
+  EXPECT_EQ(height.group->id, "window");
+  EXPECT_EQ(height.row->label, "Starting size");
+  const Placement fleasion = FindPlacement("integrations.fleasion.enabled");
+  EXPECT_EQ(fleasion.group->id, "fleasion");
+  EXPECT_EQ(fleasion.row, nullptr);
+  EXPECT_EQ(FindPlacement("no.such.key").page, nullptr);
+}
+
+TEST(SchemaTest, EveryDependentSettingSaysWhyItIsOff) {
+  for (const Setting& setting : Catalogue()) {
+    EXPECT_EQ(setting.active_when_any.empty(), setting.inactive_reason.empty()) << setting.key;
+  }
+}
+
+TEST(SchemaTest, EveryConfigKeyHasARowExceptThoseDeliberatelyLeftOut) {
+  const std::set<std::string_view> without_row = {"graphics.present_mode"};
+  const std::map<std::string_view, std::string_view> reached_through = {{"network.proxy_host", "network.proxy"},
+                                                                        {"network.proxy_port", "network.proxy"}};
+  for (const config::KeyInfo& key : config::ConfigKeys()) {
+    if (without_row.contains(key.path)) continue;
+    const auto via = reached_through.find(key.path);
+    EXPECT_NE(FindSetting(via == reached_through.end() ? key.path : via->second), nullptr) << key.path;
+  }
+  EXPECT_NE(FindSetting("updates.automatic"), nullptr);
+}
+
+TEST(SchemaTest, ChoicesAreWhatTheLoaderAccepts) {
+  for (const Setting& setting : Catalogue()) {
+    const config::KeyInfo* key = config::FindConfigKey(setting.key);
+    if (key == nullptr || key->kind != config::KeyKind::kNames) continue;
+    for (const Choice& choice : setting.choices) {
+      if (choice.value.empty()) continue;
+      EXPECT_NE(std::ranges::find(key->names, choice.value), key->names.end()) << setting.key << " " << choice.value;
+    }
+    for (const Alias& alias : setting.aliases) EXPECT_TRUE(CanonicalChoice(setting, alias.spelling)) << alias.spelling;
+  }
+}
+
+TEST(SchemaTest, NumberRangesComeFromTheKeyTable) {
+  for (const Setting& setting : Catalogue()) {
+    if (setting.control != Control::kNumber) continue;
+    const config::KeyInfo* key = config::FindConfigKey(setting.key);
+    ASSERT_NE(key, nullptr) << setting.key;
+    EXPECT_EQ(setting.minimum, key->minimum) << setting.key;
+    EXPECT_EQ(setting.maximum, key->maximum) << setting.key;
+  }
+  EXPECT_EQ(FindSetting("window.width")->maximum, 0x7fffffff);
+  EXPECT_EQ(FindSetting("overlay.location_offset")->maximum, 200);
+  EXPECT_EQ(FindSetting("integrations.fleasion.proxy_port")->minimum, 1);
+}
+
+TEST(SchemaTest, OnlyOverlaySettingsApplyWithoutARestart) {
+  std::set<std::string_view> live;
+  for (const Setting& setting : Catalogue()) {
+    if (setting.applies == Applies::kLive) live.insert(setting.key);
+  }
+  EXPECT_EQ(live, (std::set<std::string_view>{"overlay.location", "overlay.location_offset", "overlay.fps",
+                                              "overlay.ping", "overlay.position"}));
+}
+
+TEST(SchemaTest, DefaultsAreTheDocumentedOnes) {
+  EXPECT_EQ(FindSetting("overlay.location_offset")->default_value, Value(std::int64_t{12}));
+  EXPECT_EQ(FindSetting("appearance.theme")->default_value, Value(std::string("roblox")));
+  EXPECT_EQ(FindSetting("updates.automatic")->default_value, Value(true));
+  EXPECT_EQ(FindSetting("assets.overlay")->default_value, Value(true));
+  EXPECT_EQ(FindSetting("graphics.vsync")->default_value, Value());
+  EXPECT_EQ(EffectiveValue(*FindSetting("graphics.frame_rate_limit"), Value()), Value(FrameRate{}));
+}
+
+TEST(SchemaTest, ChoicesMapDefaultsAndOtherSpellings) {
+  const Setting& scheme = *FindSetting("network.proxy_scheme");
+  EXPECT_EQ(CanonicalChoice(scheme, ""), "http");
+  EXPECT_EQ(CanonicalChoice(scheme, "https"), "http");
+  EXPECT_EQ(CanonicalChoice(scheme, "socks5h"), "socks5");
+  EXPECT_FALSE(CanonicalChoice(scheme, "ftp"));
+  const Setting& vsync = *FindSetting("graphics.vsync");
+  EXPECT_EQ(CanonicalChoice(vsync, "auto"), "");
+  EXPECT_TRUE(SameValue(scheme, Value(std::string("https")), Value()));
+  EXPECT_FALSE(SameValue(scheme, Value(std::string("socks")), Value()));
+}
+
+TEST(SchemaTest, ValuesAreTypedAtTheFileBoundary) {
+  const Setting& rate = *FindSetting("graphics.frame_rate_limit");
+  EXPECT_EQ(ParseValue(rate, "display"), Value(FrameRate{FrameRate::Mode::kDisplay, 0}));
+  EXPECT_EQ(ParseValue(rate, "144"), Value(FrameRate{FrameRate::Mode::kFixed, 144}));
+  EXPECT_EQ(ParseValue(rate, "fast"), Value(std::string("fast")));
+  EXPECT_EQ(FormatValue(rate, FrameRate{}), std::nullopt);
+  EXPECT_EQ(FormatValue(rate, FrameRate{FrameRate::Mode::kUnlimited, 0}), "unlimited");
+  const Setting& width = *FindSetting("window.width");
+  EXPECT_EQ(ParseValue(width, "800"), Value(std::int64_t{800}));
+  EXPECT_EQ(ParseValue(width, "wide"), Value(std::string("wide")));
+  EXPECT_FALSE(SameValue(width, Value(std::string("wide")), Value(std::int64_t{0})));
+  const Setting& toggle = *FindSetting("overlay.fps");
+  EXPECT_EQ(ParseValue(toggle, "true"), Value(true));
+  EXPECT_EQ(ParseValue(toggle, std::nullopt), Value());
+  EXPECT_EQ(ParseValue(*FindSetting("network.ca_bundle"), "/a.pem"), Value(std::filesystem::path("/a.pem")));
+}
+
+TEST(SchemaTest, NumberValueRoundsAndClampsToTheRowRange) {
+  const Setting& offset = *FindSetting("overlay.location_offset");
+  EXPECT_EQ(NumberValue(offset, 12.4), 12);
+  EXPECT_EQ(NumberValue(offset, 12.6), 13);
+  EXPECT_EQ(NumberValue(offset, -5), 0);
+  EXPECT_EQ(NumberValue(offset, 900), 200);
+  EXPECT_EQ(NumberValue(*FindSetting("window.width"), 1e30), 0x7fffffff);
+}
+
+}
+}

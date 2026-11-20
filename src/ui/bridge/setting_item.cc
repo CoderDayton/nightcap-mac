@@ -1,0 +1,175 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "bridge/setting_item.h"
+
+#include <QVariantMap>
+
+#include <algorithm>
+
+#include "bridge/config_controller.h"
+#include "bridge/value_convert.h"
+
+namespace nightcap::ui {
+namespace {
+
+using settings::Control;
+using settings::Setting;
+using settings::Value;
+
+constexpr std::size_t kSegmentedChoices = 5;
+constexpr std::size_t kSegmentedLetters = 60;
+
+SettingItem::Kind KindOf(const Setting& setting) {
+  switch (setting.control) {
+    case Control::kToggle:
+      return SettingItem::Toggle;
+    case Control::kChoice: {
+      std::size_t letters = 0;
+      for (const settings::Choice& choice : setting.choices) letters += choice.label.size();
+      const bool fits = setting.choices.size() <= kSegmentedChoices && letters <= kSegmentedLetters;
+      return fits ? SettingItem::Segmented : SettingItem::Combo;
+    }
+    case Control::kFrameRate:
+      return SettingItem::FrameRate;
+    case Control::kNumber:
+      return SettingItem::Number;
+    case Control::kText:
+      return SettingItem::Text;
+    case Control::kSecret:
+      return SettingItem::Secret;
+    case Control::kFile:
+      return SettingItem::File;
+    case Control::kDevice:
+      return SettingItem::Device;
+    case Control::kHostPort:
+      return SettingItem::HostPort;
+    case Control::kAction:
+      return SettingItem::Action;
+  }
+  return SettingItem::Action;
+}
+
+QVariantMap ChoiceEntry(const QString& value, const QString& label) {
+  return {{QStringLiteral("value"), value}, {QStringLiteral("label"), label}};
+}
+
+bool ChoiceLike(SettingItem::Kind kind) {
+  return kind == SettingItem::Segmented || kind == SettingItem::Combo || kind == SettingItem::Device;
+}
+
+}
+
+SettingItem::SettingItem(const Setting& setting, ConfigController* controller)
+    : QObject(controller), setting_(setting), controller_(controller), kind_(KindOf(setting)) {}
+
+QString SettingItem::key() const { return ToQString(setting_.key); }
+QString SettingItem::label() const { return ToQString(setting_.label); }
+QString SettingItem::help() const { return ToQString(setting_.help); }
+QString SettingItem::inactiveReason() const { return ToQString(setting_.inactive_reason); }
+
+QVariantList SettingItem::choices() const {
+  if (kind_ == Device && !device_choices_.isEmpty()) return device_choices_;
+  QVariantList list;
+  for (const settings::Choice& choice : setting_.choices) {
+    list.append(ChoiceEntry(ToQString(choice.value), ToQString(choice.label)));
+  }
+  const QString current = choice();
+  const std::string raw = current.toStdString();
+  const bool known = std::ranges::find(setting_.choices, raw, &settings::Choice::value) != setting_.choices.end();
+  if (ChoiceLike(kind_) && !known) list.append(ChoiceEntry(current, current));
+  return list;
+}
+
+QVariant SettingItem::value() const {
+  const settings::ConfigEditor* editor = controller_->editor();
+  return editor == nullptr ? QVariant() : ToVariant(setting_, editor->Get(setting_.key));
+}
+
+QString SettingItem::choice() const {
+  const settings::ConfigEditor* editor = controller_->editor();
+  if (editor == nullptr) return QString();
+  const Value current = editor->Get(setting_.key);
+  if (const auto* rate = std::get_if<settings::FrameRate>(&current)) return FrameRateChoice(*rate);
+  const auto* text = std::get_if<std::string>(&current);
+  if (text == nullptr) return QString();
+  const auto canonical = settings::CanonicalChoice(setting_, *text);
+  return canonical ? ToQString(*canonical) : ToQString(*text);
+}
+
+qint64 SettingItem::number() const {
+  const settings::ConfigEditor* editor = controller_->editor();
+  if (editor == nullptr) return 0;
+  const Value current = editor->Get(setting_.key);
+  if (const auto* number = std::get_if<std::int64_t>(&current)) return *number;
+  if (const auto* rate = std::get_if<settings::FrameRate>(&current)) {
+    return rate->mode == settings::FrameRate::Mode::kFixed ? rate->fixed_fps : custom_rate_;
+  }
+  return 0;
+}
+
+bool SettingItem::changed() const {
+  const settings::ConfigEditor* editor = controller_->editor();
+  return editor != nullptr && editor->IsChanged(setting_.key);
+}
+
+bool SettingItem::active() const {
+  const settings::ConfigEditor* editor = controller_->editor();
+  return editor != nullptr && editor->IsActive(setting_.key);
+}
+
+QString SettingItem::conflict() const {
+  const settings::ConfigEditor* editor = controller_->editor();
+  if (editor == nullptr) return QString();
+  return ToQString(editor->Conflict(setting_.key).value_or(std::string()));
+}
+
+void SettingItem::SetDeviceChoices(QVariantList choices) {
+  device_choices_ = std::move(choices);
+  emit choicesChanged();
+}
+
+void SettingItem::SetError(const QString& error) {
+  if (error_ == error) return;
+  error_ = error;
+  emit errorChanged();
+}
+
+void SettingItem::NotifyValue() {
+  emit valueChanged();
+  if (ChoiceLike(kind_)) emit choicesChanged();
+}
+
+void SettingItem::NotifyState() { emit stateChanged(); }
+
+bool SettingItem::set(const QVariant& value) { return controller_->Set(*this, FromVariant(setting_, value)); }
+
+bool SettingItem::choose(const QString& choice) {
+  if (choice == this->choice()) return true;
+  if (kind_ == FrameRate) {
+    custom_rate_ = number();
+    return controller_->Set(*this, MakeFrameRate(choice, custom_rate_));
+  }
+  return controller_->Set(*this, ToStdString(choice));
+}
+
+bool SettingItem::setNumber(qint64 number) {
+  const std::int64_t clamped = settings::NumberValue(setting_, static_cast<double>(number));
+  if (kind_ != FrameRate) return controller_->Set(*this, clamped);
+  custom_rate_ = clamped;
+  return controller_->Set(*this, MakeFrameRate(ToQString(kCustomFrameRate), clamped));
+}
+
+void SettingItem::reset() { controller_->Reset(*this); }
+
+void SettingItem::trigger() { controller_->Trigger(key()); }
+
+void SettingItem::dismissError() { SetError(QString()); }
+
+QString SettingItem::check(const QVariant& value) const {
+  const settings::ConfigEditor* editor = controller_->editor();
+  if (editor == nullptr) return QString();
+  return ToQString(editor->Check(setting_.key, FromVariant(setting_, value)).value_or(std::string()));
+}
+
+}

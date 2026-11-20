@@ -1,0 +1,13 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "app/arguments.h"
+
+namespace nightcap::ui {
+
+int RunDialog(const Arguments& arguments, int& argc, char** argv);
+int RunSettings(int& argc, char** argv);
+
+}

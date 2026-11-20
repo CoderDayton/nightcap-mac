@@ -5,6 +5,9 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 
+#include <string>
+#include <vector>
+
 #include "nightcap/update/zip_archive.h"
 #include "update/core/progress.h"
 #include "update/test_support.h"
@@ -102,6 +105,27 @@ TEST(ZipArchive, SafePathTable) {
   EXPECT_FALSE(IsSafeArchivePath("a/./b"));
 }
 
+TEST(Progress, DownloadSendsTextThenPercentAtMostFourTimesASecond) {
+  int pair[2];
+  ASSERT_EQ(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair), 0);
+  Progress progress(pair[0]);
+  for (int i = 0; i < 50; ++i) progress.Download("Roblox", static_cast<std::uint64_t>(i) << 20, 100ULL << 20);
+  char buffer[8192];
+  std::vector<std::string> packets;
+  while (true) {
+    const ssize_t count = recv(pair[1], buffer, sizeof(buffer), MSG_DONTWAIT);
+    if (count <= 0) break;
+    packets.emplace_back(buffer, static_cast<std::size_t>(count));
+  }
+  ASSERT_EQ(packets.size(), 2u);
+  EXPECT_EQ(packets[0].front(), 'P');
+  EXPECT_EQ(packets[1], "%0");
+  progress.Download("Roblox", 1 << 20, 0);
+  EXPECT_LT(recv(pair[1], buffer, sizeof(buffer), MSG_DONTWAIT), 0);
+  close(pair[0]);
+  close(pair[1]);
+}
+
 TEST(Progress, PacketsStartWithPAndStayBounded) {
   int pair[2];
   ASSERT_EQ(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair), 0);
@@ -116,17 +140,17 @@ TEST(Progress, PacketsStartWithPAndStayBounded) {
     const ssize_t count = recv(pair[1], buffer, sizeof(buffer), MSG_DONTWAIT);
     if (count <= 0) break;
     ++packets;
-    EXPECT_EQ(buffer[0], 'P');
+    EXPECT_TRUE(buffer[0] == 'P' || buffer[0] == '%');
     EXPECT_LE(count, 4095);
   }
-  EXPECT_EQ(packets, 3);
+  EXPECT_EQ(packets, 4);
   close(pair[0]);
   close(pair[1]);
 }
 
 TEST(Progress, DownloadTextShape) {
   EXPECT_EQ(FormatDownloadProgress("Roblox", 5 << 20, 50 << 20, 2.5 * 1024 * 1024),
-            "Downloading Roblox... 5 MiB / 50 MiB (10%) at 2.5 MiB/s");
+            "Downloading Roblox... 5 of 50 MiB at 2.5 MiB/s");
   EXPECT_EQ(FormatDownloadProgress("Roblox", 1 << 20, 0, 300 * 1024), "Downloading Roblox... 1 MiB at 300 KiB/s");
 }
 

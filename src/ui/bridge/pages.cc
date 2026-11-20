@@ -1,0 +1,90 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "bridge/pages.h"
+
+#include "bridge/value_convert.h"
+#include "nightcap/settings/layout.h"
+
+namespace nightcap::ui {
+namespace {
+
+QString KindName(settings::GroupKind kind) {
+  switch (kind) {
+    case settings::GroupKind::kSettings:
+      return QStringLiteral("settings");
+    case settings::GroupKind::kSky:
+      return QStringLiteral("sky");
+    case settings::GroupKind::kFont:
+      return QStringLiteral("font");
+    case settings::GroupKind::kPresence:
+      return QStringLiteral("presence");
+    case settings::GroupKind::kTemplates:
+      return QStringLiteral("templates");
+    case settings::GroupKind::kFleasion:
+      return QStringLiteral("fleasion");
+    case settings::GroupKind::kAudio:
+      return QStringLiteral("audio");
+    case settings::GroupKind::kStorage:
+      return QStringLiteral("storage");
+    case settings::GroupKind::kLogs:
+      return QStringLiteral("logs");
+    case settings::GroupKind::kUpdates:
+      return QStringLiteral("updates");
+  }
+  return QStringLiteral("settings");
+}
+
+bool Typed(SettingItem::Kind kind) {
+  return kind == SettingItem::Text || kind == SettingItem::Secret || kind == SettingItem::File ||
+         kind == SettingItem::HostPort;
+}
+
+RecordList* BuildRows(const ConfigController& config, const settings::Group& group, QObject* parent) {
+  auto* rows = new RecordList(
+      {"label", "note", "placeholder", "unit", "zeroLabel", "joiner", "together", "wide", "fill", "items", "keys"},
+      parent);
+  for (const settings::Row& row : group.rows) {
+    QList<QObject*> items;
+    QStringList keys;
+    for (std::string_view key : row.keys) {
+      if (SettingItem* item = config.Find(key)) {
+        items.append(item);
+        keys.append(item->key());
+      }
+    }
+    if (items.isEmpty()) continue;
+    const auto* first = static_cast<const SettingItem*>(items.front());
+    const QString hint = ToQString(row.hint);
+    const bool typed = Typed(first->kind());
+    rows->Append({row.label.empty() ? first->label() : ToQString(row.label), typed ? QString() : hint,
+                  typed ? hint : QString(), ToQString(row.unit), ToQString(row.zero_label), ToQString(row.joiner),
+                  row.kind == settings::RowKind::kTogether, first->kind() == SettingItem::Toggle && items.size() == 1,
+                  typed, QVariant::fromValue(items), keys});
+  }
+  return rows;
+}
+
+RecordList* BuildCards(const ConfigController& config, const settings::Page& page, QObject* parent) {
+  auto* cards = new RecordList({"cardId", "kind", "title", "description", "switchItem", "rows"}, parent);
+  for (const settings::Group& group : page.groups) {
+    cards->Append({ToQString(group.id), KindName(group.kind), ToQString(group.title), ToQString(group.description),
+                   QVariant::fromValue(config.Find(group.switch_key)),
+                   QVariant::fromValue(BuildRows(config, group, cards))});
+  }
+  return cards;
+}
+
+}
+
+RecordList* BuildPages(const ConfigController& config, QObject* parent) {
+  auto* pages = new RecordList({"pageId", "title", "subtitle", "glyph", "kind", "cards"}, parent);
+  for (const settings::Page& page : settings::Layout()) {
+    pages->Append({ToQString(page.id), ToQString(page.title), ToQString(page.subtitle), ToQString(page.icon),
+                   page.kind == settings::PageKind::kFlags ? QStringLiteral("flags") : QStringLiteral("settings"),
+                   QVariant::fromValue(BuildCards(config, page, pages))});
+  }
+  return pages;
+}
+
+}

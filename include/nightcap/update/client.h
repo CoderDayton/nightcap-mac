@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -37,6 +38,7 @@ std::string exit_details(int wait_status, std::string_view reported);
 std::string describe_update_failure(std::string_view details);
 Result<bool> run_startup_update(const runtime::Environment& environment, const runtime::Paths& paths);
 std::filesystem::path active_client_executable(const runtime::Paths& paths);
+std::optional<std::filesystem::path> find_updater(const runtime::Environment& environment);
 
 struct BackgroundSchedule {
   std::chrono::milliseconds first{std::chrono::minutes(2)};

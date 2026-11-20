@@ -1,0 +1,76 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Templates as T
+import org.kde.kirigami as Kirigami
+
+T.TextField {
+    id: field
+
+    property string value: ""
+    property string name: ""
+    property string detail: ""
+    property bool mono: false
+    property bool invalid: false
+    readonly property bool edited: field.text !== field.value
+    signal committed(string text)
+
+    function flush() {
+        if (field.edited)
+            field.committed(field.text)
+    }
+    function revert() {
+        field.text = field.value
+    }
+
+    implicitWidth: 220
+    implicitHeight: Style.control
+    leftPadding: Style.unit * 2.5
+    rightPadding: Style.unit * 2.5
+    verticalAlignment: TextInput.AlignVCenter
+    horizontalAlignment: TextInput.AlignLeft
+    text: field.value
+    font.pixelSize: Style.textBody
+    font.family: field.mono ? "monospace" : Kirigami.Theme.defaultFont.family
+    color: Kirigami.Theme.textColor
+    selectionColor: Kirigami.Theme.highlightColor
+    selectedTextColor: Kirigami.Theme.highlightedTextColor
+    placeholderTextColor: Qt.alpha(Kirigami.Theme.textColor, 0.45)
+    selectByMouse: true
+    opacity: field.enabled ? 1 : Style.dim
+    Accessible.name: field.name
+    Accessible.description: field.detail
+
+    onValueChanged: field.text = field.value
+    onAccepted: field.flush()
+    onActiveFocusChanged: {
+        if (!field.activeFocus)
+            field.flush()
+    }
+    Keys.onEscapePressed: event => {
+        event.accepted = field.edited
+        field.revert()
+    }
+
+    Text {
+        anchors.fill: parent
+        anchors.leftMargin: field.leftPadding
+        anchors.rightMargin: field.rightPadding
+        visible: field.text === "" && field.preeditText === ""
+        text: field.placeholderText
+        font: field.font
+        color: field.placeholderTextColor
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
+    }
+
+    background: Rectangle {
+        radius: Style.radiusSmall
+        color: Qt.alpha(Kirigami.Theme.textColor, field.activeFocus ? 0.02 : Style.fill)
+        border.width: field.activeFocus ? 2 : 1
+        border.color: field.invalid ? Kirigami.Theme.negativeTextColor
+            : field.activeFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+    }
+}

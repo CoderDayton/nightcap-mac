@@ -1,0 +1,167 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+
+Loader {
+    id: control
+
+    required property SettingItem setting
+    property string label: control.setting.label
+    property string placeholder: ""
+    property string unit: ""
+    property string zeroLabel: ""
+    readonly property list<Component> kinds: [
+        toggle, segmented, combo, frameRate, number, text, secret, file, combo, text, action
+    ]
+    readonly property bool typed: control.setting.kind === SettingItem.Text || control.setting.kind === SettingItem.Secret
+        || control.setting.kind === SettingItem.File || control.setting.kind === SettingItem.HostPort
+
+    Layout.fillWidth: control.typed
+    Layout.maximumWidth: control.typed ? 420 : -1
+    sourceComponent: control.kinds[control.setting.kind]
+
+    Component {
+        id: toggle
+
+        Toggle {
+            name: control.label
+            detail: control.setting.help
+            on: control.setting.value === true
+            onFlipped: on => control.setting.set(on)
+        }
+    }
+    Component {
+        id: segmented
+
+        Segmented {
+            name: control.label
+            options: control.setting.choices
+            current: control.setting.choice
+            onPicked: value => control.setting.choose(value)
+        }
+    }
+    Component {
+        id: combo
+
+        Combo {
+            name: control.label
+            detail: control.setting.help
+            options: control.setting.choices
+            current: control.setting.choice
+            onPicked: value => control.setting.choose(value)
+        }
+    }
+    Component {
+        id: frameRate
+
+        RowLayout {
+            spacing: Style.unit * 2
+
+            Segmented {
+                name: control.label
+                options: control.setting.choices
+                current: control.setting.choice
+                onPicked: value => control.setting.choose(value)
+            }
+            NumberField {
+                id: rateField
+
+                visible: control.setting.choice === "custom"
+                name: qsTr("Custom frame rate")
+                value: control.setting.number
+                minimum: control.setting.minimum
+                maximum: control.setting.maximum
+                step: control.setting.step
+                unit: control.unit
+                fieldWidth: 64
+                onCommitted: value => control.setting.setNumber(value)
+
+                Connections {
+                    target: control.setting
+                    function onFlushRequested() {
+                        rateField.flush()
+                    }
+                }
+            }
+        }
+    }
+    Component {
+        id: number
+
+        NumberField {
+            id: numberField
+
+            name: control.label
+            detail: control.setting.help
+            value: control.setting.number
+            minimum: control.setting.minimum
+            maximum: control.setting.maximum
+            step: control.setting.step
+            unit: control.unit
+            zeroLabel: control.zeroLabel
+            onCommitted: value => control.setting.setNumber(value)
+
+            Connections {
+                target: control.setting
+                function onFlushRequested() {
+                    numberField.flush()
+                }
+            }
+        }
+    }
+    Component {
+        id: text
+
+        Field {
+            id: textField
+
+            name: control.label
+            detail: control.setting.help
+            value: control.setting.value ?? ""
+            placeholderText: control.placeholder
+            mono: control.setting.kind === SettingItem.HostPort
+            invalid: control.setting.error !== ""
+            onCommitted: text => {
+                if (control.setting.set(text))
+                    textField.revert()
+            }
+
+            Connections {
+                target: control.setting
+                function onFlushRequested() {
+                    textField.flush()
+                }
+            }
+        }
+    }
+    Component {
+        id: secret
+
+        SecretControl {
+            item: control.setting
+            label: control.label
+            placeholder: control.placeholder
+        }
+    }
+    Component {
+        id: file
+
+        FileControl {
+            item: control.setting
+            label: control.label
+            placeholder: control.placeholder
+        }
+    }
+    Component {
+        id: action
+
+        PushButton {
+            text: control.setting.label
+            tip: control.setting.help
+            onClicked: control.setting.trigger()
+        }
+    }
+}

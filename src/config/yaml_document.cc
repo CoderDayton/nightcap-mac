@@ -196,6 +196,10 @@ bool IsKnownConfigPath(std::string_view path) {
       }
       paths.insert(std::string(key));
     });
+    for (std::string_view key : keys::kOtherOwnersKeys) {
+      paths.insert(std::string(key.substr(0, key.find('.'))));
+      paths.insert(std::string(key));
+    }
     return paths;
   }();
   return known.contains(path);

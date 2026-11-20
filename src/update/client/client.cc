@@ -83,6 +83,8 @@ std::optional<fs::path> first_runnable(std::initializer_list<fs::path> candidate
   return std::nullopt;
 }
 
+}
+
 std::optional<fs::path> find_updater(const runtime::Environment& environment) {
   if (const auto helper = environment.Get("NIGHTCAP_UPDATE_HELPER")) {
     return first_runnable({fs::path(*helper)});
@@ -100,6 +102,8 @@ std::optional<fs::path> find_updater(const runtime::Environment& environment) {
                          directory / ".." / "libexec" / "nightcap" / kUpdaterName,
                          directory / ".." / NIGHTCAP_INSTALL_LIBDIR / "nightcap" / kUpdaterName});
 }
+
+namespace {
 
 std::string_view variable_name(std::string_view entry) { return entry.substr(0, entry.find('=')); }
 

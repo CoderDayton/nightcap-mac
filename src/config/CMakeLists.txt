@@ -7,7 +7,7 @@ pkg_check_modules(YAML REQUIRED IMPORTED_TARGET yaml-0.1)
 find_package(nlohmann_json REQUIRED)
 
 add_library(nightcap_config STATIC settings.cc load.cc client_settings.cc yaml_tree.cc yaml_document.cc
-  config_file.cc fflags.cc bootstrap.cc)
+  config_file.cc fflags.cc bootstrap.cc cross_keys.cc key_table.cc)
 add_library(Nightcap::Config ALIAS nightcap_config)
 target_include_directories(nightcap_config PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_config

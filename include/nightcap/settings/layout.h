@@ -1,0 +1,68 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <span>
+#include <string_view>
+
+namespace nightcap::settings {
+
+enum class RowKind { kSetting, kTogether };
+
+struct Row {
+  std::span<const std::string_view> keys;
+  std::string_view label{};
+  std::string_view hint{};
+  std::string_view unit{};
+  std::string_view zero_label{};
+  std::string_view joiner{};
+  RowKind kind = RowKind::kSetting;
+};
+
+enum class GroupKind {
+  kSettings,
+  kSky,
+  kFont,
+  kPresence,
+  kTemplates,
+  kFleasion,
+  kAudio,
+  kStorage,
+  kLogs,
+  kUpdates,
+};
+
+struct Group {
+  std::string_view id;
+  std::string_view title;
+  std::string_view description{};
+  std::span<const Row> rows{};
+  std::string_view switch_key{};
+  GroupKind kind = GroupKind::kSettings;
+};
+
+enum class PageKind { kSettings, kFlags };
+
+struct Page {
+  std::string_view id;
+  std::string_view title;
+  std::string_view subtitle;
+  std::string_view icon;
+  std::span<const Group> groups{};
+  PageKind kind = PageKind::kSettings;
+};
+
+std::span<const Page> Layout();
+
+const Page* FindPage(std::string_view id);
+
+struct Placement {
+  const Page* page = nullptr;
+  const Group* group = nullptr;
+  const Row* row = nullptr;
+};
+
+Placement FindPlacement(std::string_view key);
+
+}
