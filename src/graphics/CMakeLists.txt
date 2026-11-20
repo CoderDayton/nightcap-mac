@@ -14,6 +14,7 @@ if(TARGET PNG::PNG)
   add_library(nightcap_texture_override STATIC
     texture_override/bc_decode.cc
     texture_override/catalog.cc
+    texture_override/dds_io.cc
     texture_override/dump_worker.cc
     texture_override/png_io.cc
     texture_override/resample.cc

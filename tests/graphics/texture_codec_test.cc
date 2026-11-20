@@ -13,6 +13,7 @@
 
 #include "bc_decode.h"
 #include "catalog.h"
+#include "dds_io.h"
 #include "png_io.h"
 #include "resample.h"
 
@@ -180,6 +181,77 @@ TEST(ToRgbaTest, SwapsBgraAndDropsRowPadding) {
   const auto image = ToRgba(TexelLayout::kBgra8, 1, 2, bgra.data(), 6);
   ASSERT_TRUE(image);
   EXPECT_EQ(image->pixels, (std::vector<std::uint8_t>{3, 2, 1, 4, 7, 6, 5, 8}));
+}
+
+void Put32(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint32_t value) {
+  for (std::size_t i = 0; i < 4; ++i) bytes[at + i] = static_cast<std::uint8_t>(value >> (8 * i));
+}
+
+std::vector<std::uint8_t> DdsHeader(std::uint32_t width, std::uint32_t height, std::uint32_t flags, const char* four_cc) {
+  std::vector<std::uint8_t> bytes(128);
+  std::memcpy(bytes.data(), "DDS ", 4);
+  Put32(bytes, 4, 124);
+  Put32(bytes, 12, height);
+  Put32(bytes, 16, width);
+  Put32(bytes, 76, 32);
+  Put32(bytes, 80, flags);
+  if (four_cc != nullptr) std::memcpy(&bytes[84], four_cc, 4);
+  return bytes;
+}
+
+void WriteBytes(const fs::path& file, const std::vector<std::uint8_t>& bytes) {
+  std::FILE* out = std::fopen(file.c_str(), "wb");
+  ASSERT_NE(out, nullptr);
+  ASSERT_EQ(std::fwrite(bytes.data(), 1, bytes.size(), out), bytes.size());
+  std::fclose(out);
+}
+
+TEST(DdsTest, ReadsTheTopLevelOfDxt1AndPlainBgra) {
+  const fs::path dir = TempDir("dds");
+  std::vector<std::uint8_t> dxt1 = DdsHeader(8, 4, 0x4, "DXT1");
+  for (const std::uint16_t colour : {std::uint16_t{0xF800}, std::uint16_t{0x001F}}) {
+    const std::array<std::uint8_t, 8> block{static_cast<std::uint8_t>(colour), static_cast<std::uint8_t>(colour >> 8),
+                                            0, 0, 0, 0, 0, 0};
+    dxt1.insert(dxt1.end(), block.begin(), block.end());
+  }
+  dxt1.insert(dxt1.end(), 8, 0xCC);
+  WriteBytes(dir / "sky512_ft.tex", dxt1);
+  const Result<RgbaImage> blocks = ReadDds(dir / "sky512_ft.tex");
+  ASSERT_TRUE(blocks) << blocks.error().message;
+  EXPECT_EQ(blocks->width, 8U);
+  EXPECT_EQ(blocks->height, 4U);
+  EXPECT_EQ(std::vector<std::uint8_t>(blocks->pixels.begin(), blocks->pixels.begin() + 4),
+            (std::vector<std::uint8_t>{255, 0, 0, 255}));
+  EXPECT_EQ(std::vector<std::uint8_t>(blocks->pixels.begin() + 16, blocks->pixels.begin() + 20),
+            (std::vector<std::uint8_t>{0, 0, 255, 255}));
+
+  std::vector<std::uint8_t> bgra = DdsHeader(2, 1, 0x40, nullptr);
+  Put32(bgra, 88, 32);
+  Put32(bgra, 92, 0x00FF0000);
+  Put32(bgra, 96, 0x0000FF00);
+  Put32(bgra, 100, 0x000000FF);
+  bgra.insert(bgra.end(), {1, 2, 3, 0, 4, 5, 6, 0});
+  WriteBytes(dir / "plain.dds", bgra);
+  const Result<RgbaImage> plain = ReadDds(dir / "plain.dds");
+  ASSERT_TRUE(plain) << plain.error().message;
+  EXPECT_EQ(plain->pixels, (std::vector<std::uint8_t>{3, 2, 1, 255, 6, 5, 4, 255}));
+  fs::remove_all(dir);
+}
+
+TEST(DdsTest, RefusesShortUnknownAndOversizedFiles) {
+  const fs::path dir = TempDir("dds-bad");
+  std::vector<std::uint8_t> short_data = DdsHeader(8, 8, 0x4, "DXT1");
+  short_data.insert(short_data.end(), 16, 0);
+  WriteBytes(dir / "short.dds", short_data);
+  EXPECT_FALSE(ReadDds(dir / "short.dds"));
+  WriteBytes(dir / "bc7.dds", DdsHeader(4, 4, 0x4, "ATI2"));
+  EXPECT_FALSE(ReadDds(dir / "bc7.dds"));
+  WriteBytes(dir / "huge.dds", DdsHeader(kMaxDdsSide + 1, 4, 0x4, "DXT1"));
+  EXPECT_FALSE(ReadDds(dir / "huge.dds"));
+  WriteBytes(dir / "png.dds", {0x89, 'P', 'N', 'G'});
+  EXPECT_FALSE(ReadDds(dir / "png.dds"));
+  EXPECT_FALSE(ReadDds(dir / "none.dds"));
+  fs::remove_all(dir);
 }
 
 }

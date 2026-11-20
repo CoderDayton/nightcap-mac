@@ -22,6 +22,7 @@ namespace nightcap::settings {
 struct SkyPaths {
   std::filesystem::path asset_overlay;
   std::filesystem::path library;
+  std::filesystem::path client_resources;
 };
 
 std::filesystem::path SkyFolder(const std::filesystem::path& asset_overlay);
@@ -94,6 +95,10 @@ std::filesystem::path NoPreviewMarker(const std::filesystem::path& library, std:
 enum class PreviewMade { kMade, kUndecodable, kFailed, kCancelled };
 
 PreviewMade MakePreview(const std::filesystem::path& library, std::string_view name, std::stop_token stop = {});
+
+std::filesystem::path RobloxPreviewFile(const std::filesystem::path& library);
+bool RobloxPreviewCurrent(const std::filesystem::path& library, const std::filesystem::path& client_resources);
+PreviewMade MakeRobloxPreview(const std::filesystem::path& library, const std::filesystem::path& client_resources);
 
 class PreviewGenerator {
  public:

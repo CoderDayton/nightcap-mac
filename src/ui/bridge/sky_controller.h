@@ -66,6 +66,7 @@ class SkyController : public QObject {
     settings::InstalledSky installed;
     std::set<std::string> previews;
     std::vector<std::string> needing;
+    bool roblox_preview = false;
     std::string error;
   };
 

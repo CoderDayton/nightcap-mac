@@ -29,6 +29,11 @@ SkyController::Snapshot Scan(const settings::SkyPaths& paths) {
     if (std::filesystem::exists(settings::PreviewFile(paths.library, name), error)) snapshot.previews.insert(name);
   }
   snapshot.needing = store.NeedingPreview();
+  if (!paths.client_resources.empty() && !settings::RobloxPreviewCurrent(paths.library, paths.client_resources)) {
+    settings::MakeRobloxPreview(paths.library, paths.client_resources);
+  }
+  std::error_code error;
+  snapshot.roblox_preview = std::filesystem::exists(settings::RobloxPreviewFile(paths.library), error);
   return snapshot;
 }
 
@@ -71,7 +76,10 @@ void SkyController::Show(const Snapshot& snapshot) {
   const bool custom = installed.kind == settings::SkyKind::kCustom;
   QList<QVariantList> records;
   records.append({QString(), tr("Roblox"), QStringLiteral("roblox"), installed.kind == settings::SkyKind::kRoblox,
-                  QUrl(), false});
+                  snapshot.roblox_preview
+                      ? QUrl::fromLocalFile(ToQString(settings::RobloxPreviewFile(paths_.library)))
+                      : QUrl(),
+                  false});
   if (custom) records.append({QString(), tr("Custom"), QStringLiteral("custom"), true, QUrl(), false});
   for (const std::string& name : snapshot.library) {
     const bool current = installed.kind == settings::SkyKind::kLibrary && installed.name == name;

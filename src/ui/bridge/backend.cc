@@ -18,7 +18,10 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
   BackendOptions options;
   options.config = {paths.config_file(), paths.config_file_0x(), {settings::UpdatesValidator()}};
   options.fflags = settings::FFlagsFiles::In(paths.config_root());
-  options.sky = {paths.asset_overlay_dir(), paths.sky_library_dir()};
+  options.sky = {paths.asset_overlay_dir(), paths.sky_library_dir(), {}};
+  if (const std::filesystem::path client = update::active_client_executable(paths); !client.empty()) {
+    options.sky.client_resources = client.parent_path().parent_path() / "Resources";
+  }
   options.cache = {runtime::RobloxDataRoot(paths), runtime::RobloxDataLockPath(paths)};
   options.fleasion.home = paths.home();
   options.config_root = paths.config_root();

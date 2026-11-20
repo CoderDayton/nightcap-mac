@@ -100,7 +100,7 @@ inline std::vector<ZipItem> PackItems(std::string_view folder, std::string_view 
 
 class SkyTest : public ::testing::Test {
  protected:
-  SkyPaths paths() const { return {scratch_.path() / "overlay", scratch_.path() / "skies"}; }
+  SkyPaths paths() const { return {scratch_.path() / "overlay", scratch_.path() / "skies", {}}; }
   fs::path sky() const { return SkyFolder(paths().asset_overlay); }
   fs::path src() const { return scratch_.path() / "src"; }
   fs::path face(std::string_view kind, const char* name) const {
