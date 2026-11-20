@@ -14,6 +14,9 @@ constexpr Choice kFrameRates[] = {
     {"", "Roblox"}, {"display", "Display"}, {"unlimited", "Unlimited"}, {"custom", "Custom"}};
 constexpr Choice kVsync[] = {{"", "Default"}, {"on", "On"}, {"off", "Off"}};
 constexpr Alias kVsyncAliases[] = {{"auto", ""}};
+constexpr Choice kPresentModes[] = {
+    {"", "Auto"}, {"fifo", "FIFO"}, {"mailbox", "Mailbox"}, {"immediate", "Immediate"}};
+constexpr Alias kPresentModeAliases[] = {{"auto", ""}};
 constexpr Choice kThemes[] = {
     {"roblox", "Roblox account"}, {"system", "System"}, {"light", "Light"}, {"dark", "Dark"}};
 constexpr Choice kPositions[] = {{"top_center", "Top centre"},
@@ -33,6 +36,7 @@ constexpr std::string_view kProxyClears[] = {"network.proxy_host", "network.prox
                                              "network.proxy_username", "network.proxy_password"};
 constexpr std::string_view kLoginClears[] = {"network.proxy_username", "network.proxy_password"};
 
+constexpr Check kPresentModeAuto[] = {{"graphics.present_mode", Test::kEqual, ""}};
 constexpr Check kNeedsOverlay[] = {{"assets.overlay", Test::kOn, {}}};
 constexpr Check kNeedsLocation[] = {{"overlay.location", Test::kOn, {}}};
 constexpr Check kNeedsAStat[] = {{"overlay.fps", Test::kOn, {}}, {"overlay.ping", Test::kOn, {}}};
@@ -64,7 +68,13 @@ std::vector<Setting> Rows() {
   std::vector<Setting> rows = {
       {.key = "graphics.frame_rate_limit", .control = Control::kFrameRate, .label = "Frame rate limit",
        .help = "Roblox setting leaves the cap to the in-game menu.", .choices = kFrameRates},
-      Pick("graphics.vsync", "VSync", "Lines frames up with the display to stop tearing.", kVsync, kVsyncAliases),
+      {.key = "graphics.vsync", .control = Control::kChoice, .label = "VSync",
+       .help = "Lines frames up with the display to stop tearing.", .choices = kVsync, .aliases = kVsyncAliases,
+       .active_when_any = kPresentModeAuto, .inactive_reason = "Present mode decides"},
+      Pick("graphics.present_mode", "Present mode",
+           "How frames reach the screen. Auto follows VSync; FIFO waits for the display; Mailbox shows the newest "
+           "frame without tearing; Immediate shows frames at once and can tear.",
+           kPresentModes, kPresentModeAliases),
       Toggle("window.high_dpi", "High-DPI rendering", "Render at the display's full pixel density. Sharper, but slower."),
       Pick("appearance.theme", "Theme", "Roblox account uses the theme saved on your account.", kThemes),
       {.key = "overlay.location", .control = Control::kToggle, .label = "Show after joining",

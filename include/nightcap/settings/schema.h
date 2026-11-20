@@ -47,7 +47,7 @@ struct Alias {
   std::string_view value;
 };
 
-enum class Test { kOn, kOff, kSet, kNotEqual };
+enum class Test { kOn, kOff, kSet, kEqual, kNotEqual };
 
 struct Check {
   std::string_view key;

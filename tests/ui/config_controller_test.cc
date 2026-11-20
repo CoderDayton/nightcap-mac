@@ -113,6 +113,22 @@ TEST_F(ConfigControllerTest, AnEditOverAHandEditIsRefusedAndSaidOnTheRow) {
   EXPECT_TRUE(vsync->error().isEmpty());
 }
 
+TEST_F(ConfigControllerTest, PickingAPresentModeGreysOutVsync) {
+  ConfigController& config = Open();
+  SettingItem* vsync = config.item(QStringLiteral("graphics.vsync"));
+  SettingItem* present = config.item(QStringLiteral("graphics.present_mode"));
+  ASSERT_NE(vsync, nullptr);
+  ASSERT_NE(present, nullptr);
+  EXPECT_TRUE(vsync->active());
+  QSignalSpy state(vsync, &SettingItem::stateChanged);
+  ASSERT_TRUE(present->choose(QStringLiteral("immediate")));
+  EXPECT_GE(state.count(), 1);
+  EXPECT_FALSE(vsync->active());
+  EXPECT_EQ(vsync->inactiveReason(), QStringLiteral("Present mode decides"));
+  ASSERT_TRUE(present->choose(QStringLiteral("")));
+  EXPECT_TRUE(vsync->active());
+}
+
 TEST_F(ConfigControllerTest, AnEditFromOutsideShowsUpWithoutBeingAsked) {
   ConfigController& config = Open();
   SettingItem* title = config.item(QStringLiteral("window.title"));

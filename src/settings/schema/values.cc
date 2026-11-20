@@ -38,11 +38,20 @@ std::string Text(const Value& value) {
   return {};
 }
 
+bool Equals(const Check& check, const ValueLookup& stored) {
+  const std::string text = Text(stored(check.key));
+  if (const Setting* setting = FindSetting(check.key); setting != nullptr && setting->control == Control::kChoice) {
+    if (const auto choice = CanonicalChoice(*setting, text)) return *choice == check.value;
+  }
+  return text == check.value;
+}
+
 bool Passes(const Check& check, const ValueLookup& stored) {
   switch (check.test) {
     case Test::kOn: return IsOn(check.key, stored);
     case Test::kOff: return !IsOn(check.key, stored);
     case Test::kSet: return IsSet(stored(check.key));
+    case Test::kEqual: return Equals(check, stored);
     case Test::kNotEqual: return Text(stored(check.key)) != check.value;
   }
   return true;

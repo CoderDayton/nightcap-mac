@@ -88,8 +88,23 @@ TEST(SchemaTest, EveryDependentSettingSaysWhyItIsOff) {
   }
 }
 
+TEST(SchemaTest, PresentModeSitsUnderVsyncAndTakesItOverUnlessAuto) {
+  const Placement present = FindPlacement("graphics.present_mode");
+  ASSERT_NE(present.row, nullptr);
+  EXPECT_EQ(present.group->id, "frame_rate");
+  EXPECT_EQ(present.group->rows.back().keys.front(), "graphics.present_mode");
+  const Setting& vsync = *FindSetting("graphics.vsync");
+  const auto with = [](std::optional<std::string> mode) {
+    return [mode](std::string_view key) { return key == "graphics.present_mode" && mode ? Value(*mode) : Value(); };
+  };
+  EXPECT_TRUE(IsActive(vsync, with(std::nullopt)));
+  EXPECT_TRUE(IsActive(vsync, with("auto")));
+  for (const char* mode : {"fifo", "mailbox", "immediate"}) EXPECT_FALSE(IsActive(vsync, with(mode))) << mode;
+  EXPECT_EQ(CanonicalChoice(*FindSetting("graphics.present_mode"), "auto"), "");
+}
+
 TEST(SchemaTest, EveryConfigKeyHasARowExceptThoseDeliberatelyLeftOut) {
-  const std::set<std::string_view> without_row = {"graphics.present_mode"};
+  const std::set<std::string_view> without_row;
   const std::map<std::string_view, std::string_view> reached_through = {{"network.proxy_host", "network.proxy"},
                                                                         {"network.proxy_port", "network.proxy"}};
   for (const config::KeyInfo& key : config::ConfigKeys()) {
