@@ -223,6 +223,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
   PassState& pass = state.pass;
   if (state.committed || !state.in_pass) return fail("a draw needs a render pass");
   if (render.pipeline == nullptr) return fail("a draw needs a render pipeline");
+  if (pass.color_count == 0) ++state.counts.depth_draws;
   if (primitive > Primitive::kTriangleStrip) return fail("a draw names a primitive Metal does not have");
   const RenderVariant variant{primitive, render.wireframe, render.depth_clamp};
   const RenderVariant& last = render.made_variant;

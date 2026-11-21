@@ -80,9 +80,10 @@ void SummarizeFrame(std::uint64_t now_ns) {
   const EncodeCounts c = EncodeTotalsNow().Take();
   const auto per = [&](std::uint64_t n) { return static_cast<double>(n) / static_cast<double>(frames); };
   std::fprintf(stderr,
-               "[encode] per frame: %.0f draws, %.1f passes %.1f splits, state %.0f sent %.0f skipped, sets %.0f bound "
+               "[encode] per frame: %.0f draws (%.0f depth-only), %.1f passes (%.1f depth-only) %.1f splits, "
+               "state %.0f sent %.0f skipped, sets %.0f bound "
                "%.0f skipped %.1f written (%llu cached), pushes %.0f sent %.0f skipped\n",
-               per(c.draws), per(c.passes), per(c.splits), per(c.state_calls), per(c.state_skipped), per(c.set_binds),
+               per(c.draws), per(c.depth_draws), per(c.passes), per(c.depth_passes), per(c.splits), per(c.state_calls), per(c.state_skipped), per(c.set_binds),
                per(c.set_skipped), per(c.set_writes), static_cast<unsigned long long>(CachedDescriptorSets()),
                per(c.pushes), per(c.push_skipped));
   graphics::DriverWaits& waits = graphics::DriverWaitTotals();

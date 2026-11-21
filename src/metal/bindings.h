@@ -95,11 +95,13 @@ struct EncodeCounts {
   std::uint64_t set_writes = 0;
   std::uint64_t pushes = 0;
   std::uint64_t push_skipped = 0;
+  std::uint64_t depth_passes = 0;
+  std::uint64_t depth_draws = 0;
 };
 
 struct EncodeTotals {
   std::atomic<std::uint64_t> draws{0}, passes{0}, splits{0}, state_calls{0}, state_skipped{0}, set_binds{0}, set_skipped{0},
-      set_writes{0}, pushes{0}, push_skipped{0};
+      set_writes{0}, pushes{0}, push_skipped{0}, depth_passes{0}, depth_draws{0};
   void Add(const EncodeCounts& counts);
   EncodeCounts Take();
 };

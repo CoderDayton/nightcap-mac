@@ -281,6 +281,7 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
   (*state_->bindings)[static_cast<std::size_t>(air::Stage::kFragment)] = {};
   state_->in_pass = true;
   ++state_->counts.passes;
+  if (recorded.color_count == 0) ++state_->counts.depth_passes;
   return {};
 }
 
