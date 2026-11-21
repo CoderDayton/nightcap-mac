@@ -78,6 +78,8 @@ foreach(file IN LISTS NIGHTCAP_UI_QML NIGHTCAP_UI_ICONS)
   list(APPEND _qml_paths "${CMAKE_CURRENT_SOURCE_DIR}/${file}")
 endforeach()
 set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set(_logo "${PROJECT_SOURCE_DIR}/packaging/io.github.CoderDayton.nightcap-next.svg")
+set_source_files_properties("${_logo}" PROPERTIES QT_RESOURCE_ALIAS "logo.svg")
 
 qt_add_qml_module(nightcap_ui STATIC
   URI Nightcap
@@ -87,7 +89,7 @@ qt_add_qml_module(nightcap_ui STATIC
   IMPORTS QtQuick QtQuick.Controls QtQuick.Layouts org.kde.kirigami
   SOURCES ${NIGHTCAP_UI_SOURCES}
   QML_FILES ${NIGHTCAP_UI_QML}
-  RESOURCES ${NIGHTCAP_UI_ICONS})
+  RESOURCES ${NIGHTCAP_UI_ICONS} "${_logo}")
 add_library(Nightcap::Ui ALIAS nightcap_ui)
 target_include_directories(nightcap_ui
   PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include"

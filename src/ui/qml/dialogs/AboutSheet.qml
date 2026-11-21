@@ -22,18 +22,11 @@ Sheet {
         Layout.fillWidth: true
         spacing: Style.unit * 3
 
-        Rectangle {
-            implicitWidth: Style.px(44)
-            implicitHeight: Style.px(44)
-            radius: Style.radius
-            color: Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
-
-            Glyph {
-                anchors.centerIn: parent
-                name: "game"
-                size: 24
-                color: Kirigami.Theme.highlightColor
-            }
+        Image {
+            source: "qrc:/qt/qml/Nightcap/logo.svg"
+            sourceSize.width: Style.px(44)
+            sourceSize.height: Style.px(44)
+            Accessible.ignored: true
         }
         ColumnLayout {
             Layout.fillWidth: true

@@ -33,19 +33,12 @@ SettingsCard {
             anchors.margins: Style.unit * 3
             spacing: Style.unit * 3
 
-            Rectangle {
+            Image {
                 Layout.alignment: Qt.AlignTop
-                implicitWidth: 64
-                implicitHeight: 64
-                radius: Style.radius
-                color: Qt.alpha(Kirigami.Theme.highlightColor, 0.22)
-
-                Glyph {
-                    anchors.centerIn: parent
-                    name: "game"
-                    size: 30
-                    color: Kirigami.Theme.highlightColor
-                }
+                source: "qrc:/qt/qml/Nightcap/logo.svg"
+                sourceSize.width: 64
+                sourceSize.height: 64
+                Accessible.ignored: true
             }
             ColumnLayout {
                 Layout.fillWidth: true
