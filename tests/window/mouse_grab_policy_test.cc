@@ -173,6 +173,9 @@ TEST(GrabCursorTest, WaylandShowsTheCrosshairUnderALockAndKeepsTheDragCursor) {
   const CursorImagePtr crosshair = Picture(9);
   rig.grab.ReportCursor(CursorShape::kCustom, crosshair);
   Lock(rig);
+  rig.client.lock.center = true;
+  rig.clock.frames = GrabPolicy::kCentreSettleFrames;
+  rig.grab.Tick();
   EXPECT_EQ(rig.cursor(), CursorShape::kCustom);
   EXPECT_EQ(rig.grab.shown().image, crosshair);
 
@@ -199,23 +202,55 @@ TEST(GrabCentreTest, WaylandOrdersTheCentreAgainOnEachFrameUntilTheLockHasSettle
   ASSERT_TRUE(rig.centered());
   ASSERT_FALSE(rig.mouse.last().recentre);
   ASSERT_TRUE(rig.grab.TakeRecenter());
-  const std::size_t first = rig.mouse.orders.size();
+  const auto repeats = [&rig] {
+    std::size_t count = 0;
+    for (const MouseOrder& order : rig.mouse.orders) count += order.recentre ? 1 : 0;
+    return count;
+  };
   rig.grab.Recentre();
-  EXPECT_EQ(rig.mouse.orders.size(), first) << "one order per presented frame";
-  for (std::uint64_t frame = 1; frame <= GrabPolicy::kCentreSettleFrames; ++frame) {
+  EXPECT_EQ(repeats(), 0U) << "one order per presented frame";
+  for (std::uint64_t frame = 1; frame < GrabPolicy::kCentreSettleFrames; ++frame) {
     rig.clock.frames = frame;
     rig.grab.Tick();
-    ASSERT_EQ(rig.mouse.orders.size(), first + frame - 1) << "only after the event queue is drained";
+    ASSERT_EQ(repeats(), frame - 1) << "only after the event queue is drained";
     rig.grab.Recentre();
     rig.grab.Recentre();
-    ASSERT_EQ(rig.mouse.orders.size(), first + frame);
+    ASSERT_EQ(repeats(), frame);
     EXPECT_TRUE(rig.mouse.last().relative && rig.mouse.last().center && rig.mouse.last().recentre);
     EXPECT_FALSE(rig.grab.TakeRecenter()) << "the client is told about the centre once";
   }
   rig.clock.frames += 5;
+  rig.grab.Tick();
   rig.grab.Recentre();
-  EXPECT_EQ(rig.mouse.orders.size(), first + GrabPolicy::kCentreSettleFrames);
+  EXPECT_EQ(repeats(), GrabPolicy::kCentreSettleFrames - 1);
   EXPECT_TRUE(rig.centered());
+}
+
+TEST(GrabCentreTest, WaylandKeepsTheCrosshairHiddenUntilTheCentreHasHeld) {
+  MouseRig rig(true);
+  rig.grab.ReportCursor(CursorShape::kCustom, Picture(9));
+  rig.grab.FocusGained();
+  rig.client.lock.center = true;
+  rig.grab.Tick();
+  ASSERT_TRUE(rig.centered());
+  EXPECT_EQ(rig.cursor(), CursorShape::kHidden);
+  for (std::uint64_t frame = 1; frame < GrabPolicy::kCentreSettleFrames; ++frame) {
+    rig.clock.frames = frame;
+    rig.grab.Tick();
+    rig.grab.Recentre();
+    ASSERT_EQ(rig.cursor(), CursorShape::kHidden) << "frame " << frame;
+    ASSERT_TRUE(rig.mouse.last().recentre) << "frame " << frame;
+  }
+  rig.clock.frames = GrabPolicy::kCentreSettleFrames;
+  rig.grab.Tick();
+  EXPECT_EQ(rig.cursor(), CursorShape::kCustom);
+  const std::size_t shown = rig.mouse.orders.size();
+  rig.grab.Recentre();
+  rig.clock.frames += 1;
+  rig.grab.Tick();
+  rig.grab.Recentre();
+  EXPECT_EQ(rig.mouse.orders.size(), shown) << "no centre orders once the crosshair shows";
+  EXPECT_EQ(rig.cursor(), CursorShape::kCustom);
 }
 
 TEST(GrabCentreTest, AHiddenCursorNeedsNoSecondOrder) {

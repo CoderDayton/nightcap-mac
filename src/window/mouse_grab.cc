@@ -129,8 +129,11 @@ GrabPlan GrabPolicy::Decide(const GrabContext& context) {
       target.cursor = grab_cursor_;
       target.image = grab_image_;
     } else if (free_shape == CursorShape::kCustom) {
-      target.cursor = free_shape;
-      target.image = free_image;
+      target.settles = true;
+      if (shown_.grabbed && shown_.centered && context.frame - centred_frame_ >= kCentreSettleFrames) {
+        target.cursor = free_shape;
+        target.image = free_image;
+      }
     }
   }
   return Order(target, true, context);
@@ -146,9 +149,9 @@ GrabPlan GrabPolicy::Order(const Target& target, bool restore, const GrabContext
   if (target.relative == shown_.grabbed && target.cursor == shown_.cursor && target.image == shown_.image &&
       center == shown_.centered) {
     const bool resized = center && context.size != centred_size_;
-    const bool settling = center && options_.cursor_visible_while_grabbed && target.cursor != CursorShape::kHidden &&
+    const bool settling = center && target.settles &&
                           context.frame > centre_pass_frame_ &&
-                          context.frame - centred_frame_ <= kCentreSettleFrames;
+                          context.frame - centred_frame_ < kCentreSettleFrames;
     if (!recentring_ || (!resized && !settling)) return plan;
     plan.order = MouseOrder{true, true, target.cursor, target.image, std::nullopt, std::nullopt, false, true};
     if (shown_.anchor) plan.fallback.restore = Clamp(*shown_.anchor, context.size);

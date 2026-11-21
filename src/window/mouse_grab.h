@@ -109,7 +109,7 @@ class GrabPolicy final {
  public:
   static constexpr std::uint64_t kUnlockGraceFrames = 3;
   static constexpr std::uint64_t kUnlockGraceMs = 250;
-  static constexpr std::uint64_t kCentreSettleFrames = 12;
+  static constexpr std::uint64_t kCentreSettleFrames = 8;
   static constexpr std::uint64_t kPositionLockFrames = 10;
   static constexpr std::uint64_t kPositionLockMs = 150;
 
@@ -131,6 +131,7 @@ class GrabPolicy final {
     bool center = false;
     CursorShape cursor = CursorShape::kArrow;
     CursorImagePtr image;
+    bool settles = false;
   };
   struct Moment {
     std::uint64_t frame = 0;
