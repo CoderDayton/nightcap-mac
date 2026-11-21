@@ -5,6 +5,7 @@ Every `config.yaml` key, environment variable, command and flag of Nightcap 1.0,
 - [Rules that apply everywhere](#rules-that-apply-everywhere)
 - [Files and folders](#files-and-folders)
 - [config.yaml](#configyaml)
+- [Mouse and keyboard](#mouse-and-keyboard)
 - [Environment variables](#environment-variables)
 - [nightcap](#nightcap)
 - [nightcap-updater](#nightcap-updater)
@@ -118,6 +119,21 @@ Dotted names are nested keys. Defaults are what a missing key means.
 Text fields reject control bytes. `launch_after_update` under `updates` is
 accepted and ignored; `testing_latest_only` is ignored with a warning; any
 `updates.source` other than `roblox` is ignored with a warning.
+
+## Mouse and keyboard
+
+Roblox's Mac client expects a Mac. Nightcap makes these behave the Linux way:
+
+- **F11** toggles fullscreen.
+- **Ctrl + left click** is a left click. On a Mac it would be a right click.
+- **Middle and side buttons** reach Roblox as the middle button and the two
+  extra buttons, as a Mac mouse would send them.
+- **Shift lock and first person** lock the pointer to the middle of the
+  window. On Wayland the crosshair is the desktop cursor; on X11 the desktop
+  cursor is hidden while locked, so no crosshair shows.
+- **Losing focus** releases any held mouse button. Roblox ignores pointer
+  movement until the window has focus again.
+- **Touchscreens** work as a mouse. The Mac client has no multi-touch input.
 
 ## Environment variables
 

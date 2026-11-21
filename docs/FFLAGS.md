@@ -5,12 +5,13 @@ How Nightcap passes Roblox's hidden client settings (fast flags) to the Mac clie
 - [Set a flag](#set-a-flag)
 - [File rules](#file-rules)
 - [What Nightcap adds](#what-nightcap-adds)
+- [The editor](#the-editor)
 - [Presets](#presets)
 - [Limits](#limits)
 
 ## Set a flag
 
-Open Settings, Advanced, Fast flags, or edit `~/.config/nightcap/fflags.json`:
+Open the FFlags tab in Settings, or edit `~/.config/nightcap/fflags.json`:
 
 ```json
 {
@@ -71,19 +72,35 @@ The installed bundle is not modified. Applied in this order:
 0.x, is not read; the variable is only removed from helper programs'
 environments.
 
+## The editor
+
+The FFlags tab lists 26 known flags in four groups: Graphics, Performance,
+Menus and sound, and Usage stats. Each row shows the flag's name and what it
+does.
+
+- **Your flags** sits at the top and holds any flag you add by name. "Edit as
+  text" opens the whole preset as JSON.
+- A known flag is a switch, a number, or a choice. "Roblox default" means the
+  flag is not sent.
+- Switching a flag off keeps its value. A flag Roblox no longer has is marked
+  and does nothing.
+- Search finds flags by name or description, and "Show" narrows the list to
+  flags turned on or changed. Groups fold.
+- Changes are held until you apply or discard them, and the tab stays open
+  until you do.
+
 ## Presets
 
 The editor keeps named presets in `~/.config/nightcap/fflags-presets.json`:
 a name, and a list of flags each with a value and an on/off switch. The active
 preset is written to `fflags.json` whenever you apply it, so `fflags.json`
 stays the file the launcher reads. On first use a preset called "My setup" is
-made from the existing `fflags.json`. The editor lists 17 known flags in
-groups; any other name can be added by hand.
+made from the existing `fflags.json`. The menu beside the preset list makes,
+duplicates, renames and deletes presets.
 
 ## Limits
 
 - Flags are not validated against the installed build.
-- Roblox may change what a flag does at any time, and some flags can get an
-  account flagged. Use them at your own risk.
+- Roblox may change what a flag does at any time.
 - Hand edits to `ClientAppSettings.json` in the state folder are overwritten at
   each launch.

@@ -56,10 +56,13 @@ Open Settings from the app menu, or run:
 nightcap --settings
 ```
 
+It has six tabs: Game, Look, FFlags, Network, Discord and System. Text and
+controls follow your desktop font size.
+
 It edits `~/.config/nightcap/config.yaml`, keeps your comments and layout, and
 saves each change at once. It only saves values Nightcap can start with.
 Overlay changes apply right away, even in game; the rest apply the next time
-Nightcap starts. Roblox's hidden settings (FFlags) are on their own page.
+Nightcap starts. Roblox's hidden settings (FFlags) have their own tab.
 
 You can also edit the file by hand; [Configuration](docs/CONFIGURATION.md)
 lists every key.
