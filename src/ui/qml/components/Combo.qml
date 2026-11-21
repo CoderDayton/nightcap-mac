@@ -16,11 +16,17 @@ T.ComboBox {
     property string detail: ""
     signal picked(string value)
 
+    function widest(): real {
+        let most = 0
+        for (const option of combo.options)
+            most = Math.max(most, metrics.advanceWidth(option.label))
+        return most
+    }
     function sync() {
         combo.currentIndex = combo.indexOfValue(combo.current)
     }
 
-    implicitWidth: 220
+    implicitWidth: Math.max(Style.px(96), Math.min(Style.px(300), Math.ceil(combo.widest()) + leftPadding + rightPadding))
     implicitHeight: Style.control
     leftPadding: Style.unit * 2.5
     rightPadding: Style.unit * 7
@@ -41,6 +47,12 @@ T.ComboBox {
         combo.picked(wanted)
     }
 
+    FontMetrics {
+        id: metrics
+
+        font: combo.font
+    }
+
     contentItem: Text {
         text: combo.displayText
         font: combo.font
@@ -53,7 +65,7 @@ T.ComboBox {
         x: combo.width - width - Style.unit * 2
         y: (combo.height - height) / 2
         name: "chevron"
-        size: 14
+        size: Style.px(14)
         color: Kirigami.Theme.textColor
         opacity: Style.muted
     }
@@ -80,7 +92,8 @@ T.ComboBox {
 
     popup: QQC2.Popup {
         y: combo.height + 2
-        width: Math.max(combo.width, 180)
+        width: Math.max(combo.width, Style.px(140))
+        margins: Style.unit * 2
         height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding, 320)
         padding: 4
 

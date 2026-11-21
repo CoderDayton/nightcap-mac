@@ -14,6 +14,8 @@ set(NIGHTCAP_UI_DIALOG_SOURCES
   app/packet_channel.h
   app/run.cc
   app/run.h
+  bridge/click_away.cc
+  bridge/click_away.h
   bridge/desktop.cc
   bridge/desktop.h
   bridge/glyph_image.cc
@@ -99,7 +101,6 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/NumberField.qml
   qml/components/SecretControl.qml
   qml/components/Segment.qml
-  qml/components/Segmented.qml
   qml/components/SettingControl.qml
   qml/components/SettingRow.qml
   qml/components/StatusStrip.qml

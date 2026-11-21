@@ -31,7 +31,7 @@ struct Size {
   int height;
 };
 
-constexpr Size kSizes[] = {{720, 760}, {640, 560}};
+constexpr Size kSizes[] = {{1040, 760}, {640, 560}};
 
 void Settle(Backend* backend = nullptr) {
   QTest::qWait(60);

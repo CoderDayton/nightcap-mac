@@ -56,7 +56,7 @@ Item {
         anchors.top: parent.top
         anchors.leftMargin: Style.page
         anchors.rightMargin: Style.page
-        height: 36
+        height: Style.px(36)
         spacing: Style.unit * 2
 
         Glyph {

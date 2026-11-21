@@ -10,7 +10,7 @@ GlyphImage {
     property int size: 16
 
     color: Kirigami.Theme.textColor
-    implicitWidth: glyph.size
-    implicitHeight: glyph.size
+    implicitWidth: Style.px(glyph.size)
+    implicitHeight: Style.px(glyph.size)
     Accessible.ignored: true
 }

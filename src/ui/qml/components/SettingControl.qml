@@ -14,7 +14,7 @@ Loader {
     property string unit: ""
     property string zeroLabel: ""
     readonly property list<Component> kinds: [
-        toggle, segmented, combo, frameRate, number, text, secret, file, combo, text, action
+        toggle, combo, combo, frameRate, number, text, secret, file, combo, text, action
     ]
     readonly property bool typed: control.setting.kind === SettingItem.Text || control.setting.kind === SettingItem.Secret
         || control.setting.kind === SettingItem.File || control.setting.kind === SettingItem.HostPort
@@ -34,16 +34,6 @@ Loader {
         }
     }
     Component {
-        id: segmented
-
-        Segmented {
-            name: control.label
-            options: control.setting.choices
-            current: control.setting.choice
-            onPicked: value => control.setting.choose(value)
-        }
-    }
-    Component {
         id: combo
 
         Combo {
@@ -60,8 +50,9 @@ Loader {
         RowLayout {
             spacing: Style.unit * 2
 
-            Segmented {
+            Combo {
                 name: control.label
+                detail: control.setting.help
                 options: control.setting.choices
                 current: control.setting.choice
                 onPicked: value => control.setting.choose(value)
@@ -76,7 +67,7 @@ Loader {
                 maximum: control.setting.maximum
                 step: control.setting.step
                 unit: control.unit
-                fieldWidth: 64
+                fieldWidth: Style.px(64)
                 onCommitted: value => control.setting.setNumber(value)
 
                 Connections {

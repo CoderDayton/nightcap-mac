@@ -14,7 +14,7 @@ T.Switch {
     property bool on: false
     signal flipped(bool on)
 
-    implicitWidth: 34
+    implicitWidth: Style.px(34)
     implicitHeight: Style.control
     opacity: control.enabled ? 1 : Style.dim
     checked: control.on
@@ -31,9 +31,9 @@ T.Switch {
 
     indicator: Rectangle {
         y: (control.height - height) / 2
-        width: 34
-        height: 18
-        radius: 9
+        width: Style.px(34)
+        height: Style.px(18)
+        radius: height / 2
         color: control.checked ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.22)
         border.width: control.visualFocus ? 2 : 0
         border.color: Kirigami.Theme.textColor
@@ -47,9 +47,9 @@ T.Switch {
         Rectangle {
             x: control.checked ? parent.width - width - 2 : 2
             y: 2
-            width: 14
-            height: 14
-            radius: 7
+            width: parent.height - 4
+            height: width
+            radius: width / 2
             color: control.checked ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.backgroundColor
 
             Behavior on x {

@@ -40,6 +40,8 @@ Loader {
 
         FlagsPage {
             backend: slot.backend
+            title: slot.title
+            subtitle: slot.subtitle
         }
     }
     Component {

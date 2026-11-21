@@ -14,7 +14,7 @@ Sheet {
     required property Desktop desktop
 
     name: qsTr("About Nightcap")
-    preferredWidth: 420
+    preferredWidth: Style.px(420)
     onClosed: sheet.app.dismiss()
     onOpened: sheet.updates.load()
 
@@ -23,8 +23,8 @@ Sheet {
         spacing: Style.unit * 3
 
         Rectangle {
-            implicitWidth: 44
-            implicitHeight: 44
+            implicitWidth: Style.px(44)
+            implicitHeight: Style.px(44)
             radius: Style.radius
             color: Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
 

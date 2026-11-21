@@ -42,7 +42,7 @@ TEST_F(FFlagsControllerTest, TheListHoldsEveryCatalogueFlagAndStagesEditsUntilSa
   ASSERT_EQ(levels.size(), 4);
   EXPECT_EQ(levels.front().toMap().value(QStringLiteral("value")).toString(), QStringLiteral("0"));
   EXPECT_EQ(levels.back().toMap().value(QStringLiteral("value")).toString(), QStringLiteral("-1"));
-  EXPECT_EQ(levels.back().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Roblox"));
+  EXPECT_EQ(levels.back().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Roblox default"));
   EXPECT_FALSE(flags.ownShown());
   EXPECT_FALSE(flags.narrowed());
   EXPECT_EQ(flags.presetChoices().size(), flags.presets().size());

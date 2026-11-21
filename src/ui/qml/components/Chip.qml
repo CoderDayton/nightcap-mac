@@ -16,7 +16,7 @@ Rectangle {
         : chip.tone === "accent" ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
 
     implicitWidth: row.implicitWidth + Style.unit * 4
-    implicitHeight: 22
+    implicitHeight: Style.px(22)
     radius: 11
     color: Qt.alpha(chip.ink, chip.tone === "plain" ? 0.08 : 0.14)
     Accessible.role: Accessible.StaticText

@@ -10,7 +10,7 @@ RowLayout {
 
     required property FlagRow flag
 
-    spacing: Style.unit * 3
+    spacing: Style.unit * 2
 
     NumberField {
         name: control.flag.title
@@ -20,6 +20,10 @@ RowLayout {
         maximum: control.flag.maximum
         step: control.flag.step
         onCommitted: value => control.flag.fflags.setNumber(control.flag.key, value)
+    }
+    NoteLabel {
+        Layout.fillWidth: false
+        text: qsTr("Send")
     }
     Toggle {
         name: qsTr("Send %1").arg(control.flag.title)

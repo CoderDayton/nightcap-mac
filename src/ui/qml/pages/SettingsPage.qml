@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
 
 Flickable {
     id: page
@@ -13,7 +14,7 @@ Flickable {
     property string title: ""
     property string subtitle: ""
     property RecordList cards: null
-    readonly property int gutter: Math.max(Style.page, (page.width - 860) / 2)
+    readonly property int gutter: Math.max(Style.page, (page.width - Style.content) / 2)
 
     function reveal(cardId: string, key: string) {
         for (let index = 0; index < repeater.count; ++index) {
@@ -33,6 +34,10 @@ Flickable {
     clip: true
 
     QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+
+    Kirigami.WheelHandler {
+        target: page
+    }
 
     ColumnLayout {
         id: column

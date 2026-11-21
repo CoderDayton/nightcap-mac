@@ -14,8 +14,10 @@ SettingsCard {
     lead: [
         SettingRow {
             label: qsTr("Installed")
-            hint: card.updates.installed
 
+            Words {
+                text: card.updates.installed
+            }
             PushButton {
                 text: card.updates.checking ? qsTr("Checking…") : qsTr("Check now")
                 tip: qsTr("Asks Roblox for its newest Mac build")

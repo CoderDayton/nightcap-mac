@@ -4,7 +4,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 
 CardSlice {
     id: row
@@ -25,7 +24,7 @@ CardSlice {
     required property bool changed
     property FFlagsController fflags: null
     property Desktop desktop: null
-    readonly property bool own: row.kind === "custom" || row.kind === "removed"
+    property bool folded: false
     readonly property var kinds: ({
             "toggle": toggleControl,
             "levels": levelsControl,
@@ -35,7 +34,8 @@ CardSlice {
         })
 
     last: row.ListView.nextSection !== row.section
-    implicitHeight: Math.max(Style.row + Style.unit * 2, line.implicitHeight + Style.unit * 4)
+    visible: !row.folded
+    implicitHeight: row.folded ? 0 : Math.max(Style.row + Style.unit * 2, line.implicitHeight + Style.unit * 4)
     Accessible.role: Accessible.ListItem
     Accessible.name: row.title
     Accessible.description: row.subtitle
@@ -60,11 +60,8 @@ CardSlice {
                     Layout.fillWidth: true
                     Layout.maximumWidth: Math.ceil(implicitWidth)
                     text: row.title
-                    font.family: row.own ? "monospace" : Kirigami.Theme.defaultFont.family
-                    font.weight: row.own ? Font.Normal : Font.Medium
-                    elide: row.own ? Text.ElideMiddle : Text.ElideRight
-                    wrapMode: row.own ? Text.NoWrap : Text.Wrap
-                    maximumLineCount: row.own ? 1 : 2
+                    font.family: "monospace"
+                    elide: Text.ElideMiddle
                 }
                 Chip {
                     visible: row.changed
@@ -100,8 +97,9 @@ CardSlice {
     Component {
         id: levelsControl
 
-        Segmented {
+        Combo {
             name: row.title
+            detail: row.subtitle
             options: row.levels
             current: String(row.level)
             onPicked: value => row.fflags.setLevel(row.key, Number(value))

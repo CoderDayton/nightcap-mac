@@ -13,7 +13,7 @@ QQC2.Popup {
     property string heading: ""
     property string name: sheet.heading
     default property alias content: column.data
-    property int preferredWidth: 400
+    property int preferredWidth: Style.px(400)
 
     parent: QQC2.Overlay.overlay
     anchors.centerIn: parent
@@ -52,7 +52,7 @@ QQC2.Popup {
             Layout.fillWidth: true
             visible: sheet.heading !== ""
             text: sheet.heading
-            font.pixelSize: 15
+            font.pixelSize: Style.textSheet
             font.weight: Font.DemiBold
             wrapMode: Text.Wrap
             Accessible.role: Accessible.Heading

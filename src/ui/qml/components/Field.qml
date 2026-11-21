@@ -25,7 +25,7 @@ T.TextField {
         field.text = field.value
     }
 
-    implicitWidth: 220
+    implicitWidth: Style.px(220)
     implicitHeight: Style.control
     leftPadding: Style.unit * 2.5
     rightPadding: Style.unit * 2.5

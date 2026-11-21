@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
 
 Sheet {
     id: sheet
@@ -21,7 +22,7 @@ Sheet {
     }
 
     name: qsTr("Search settings")
-    preferredWidth: 480
+    preferredWidth: Style.px(480)
     anchors.centerIn: undefined
     x: Math.round(((sheet.parent?.width ?? 0) - sheet.width) / 2)
     y: Style.page * 3
@@ -50,7 +51,7 @@ Sheet {
         id: list
 
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(contentHeight, 46 * 7)
+        Layout.preferredHeight: Math.min(contentHeight, Style.px(46) * 7)
         visible: list.count > 0
         clip: true
         model: sheet.index.results
@@ -59,6 +60,10 @@ Sheet {
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Results")
         QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+
+        Kirigami.WheelHandler {
+            target: list
+        }
 
         delegate: SearchHit {
             width: list.width

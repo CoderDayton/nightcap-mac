@@ -19,10 +19,10 @@ Window {
 
     title: qsTr("Nightcap")
     flags: Qt.Dialog
-    width: 460
+    width: Style.px(460)
     height: column.implicitHeight
-    minimumWidth: 460
-    maximumWidth: 460
+    minimumWidth: Style.px(460)
+    maximumWidth: Style.px(460)
     minimumHeight: column.implicitHeight
     maximumHeight: column.implicitHeight
     color: column.Kirigami.Theme.backgroundColor
@@ -86,7 +86,7 @@ Window {
                 Words {
                     Layout.fillWidth: true
                     text: frame.session.heading
-                    font.pixelSize: 15
+                    font.pixelSize: Style.textSheet
                     font.weight: Font.DemiBold
                     wrapMode: Text.Wrap
                 }

@@ -11,8 +11,12 @@ Item {
     required property string section
     property bool own: false
     property bool alone: false
+    property bool foldable: false
+    property bool folded: false
     property string note: ""
     signal addRequested
+    signal textRequested
+    signal toggled
 
     implicitHeight: slice.height + Style.unit * 3
 
@@ -23,7 +27,7 @@ Item {
         width: head.width
         height: column.implicitHeight
         first: true
-        last: head.alone
+        last: head.alone || head.folded
         Accessible.role: Accessible.Heading
         Accessible.name: head.section
 
@@ -38,15 +42,35 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.minimumHeight: 42
+                Layout.minimumHeight: Style.px(42)
                 spacing: Style.unit * 2
 
+                PushButton {
+                    Layout.leftMargin: -Style.unit * 2
+                    visible: head.foldable
+                    quiet: true
+                    glyph: "chevron"
+                    rotation: head.folded ? -90 : 0
+                    tip: head.folded ? qsTr("Show %1").arg(head.section) : qsTr("Hide %1").arg(head.section)
+                    onClicked: head.toggled()
+                }
                 Words {
                     Layout.fillWidth: true
                     text: head.section
                     font.pixelSize: Style.textHeading
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
+
+                    TapHandler {
+                        enabled: head.foldable
+                        onTapped: head.toggled()
+                    }
+                }
+                PushButton {
+                    visible: head.own
+                    text: qsTr("Edit as text")
+                    tip: qsTr("Edit this preset's flags as JSON")
+                    onClicked: head.textRequested()
                 }
                 PushButton {
                     visible: head.own

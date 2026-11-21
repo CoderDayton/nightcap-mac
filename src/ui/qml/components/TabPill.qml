@@ -16,7 +16,7 @@ T.Button {
     property string shortcut: ""
 
     implicitWidth: content.implicitWidth + Style.unit * 6
-    implicitHeight: 32
+    implicitHeight: Style.px(32)
     font.pixelSize: Style.textBody
     font.weight: pill.current ? Font.DemiBold : Font.Normal
     Accessible.role: Accessible.PageTab

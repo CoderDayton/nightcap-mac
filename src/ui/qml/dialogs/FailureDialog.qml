@@ -26,7 +26,7 @@ DialogFrame {
             anchors.margins: Style.unit * 2.5
             text: dialog.session.details
             font.family: "monospace"
-            font.pixelSize: 12
+            font.pixelSize: Style.textSmall
             wrapMode: Text.WrapAnywhere
             elide: Text.ElideRight
             opacity: 0.8

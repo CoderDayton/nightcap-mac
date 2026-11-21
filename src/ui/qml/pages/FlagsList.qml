@@ -4,13 +4,24 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as QQC2
+import org.kde.kirigami as Kirigami
 
 ListView {
     id: list
 
     required property FFlagsController fflags
     required property Desktop desktop
+    property var folded: ({})
+    readonly property bool folding: !list.fflags.narrowed
+    readonly property int span: list.width - Style.page * 2
     signal addRequested
+    signal textRequested
+
+    function fold(section: string) {
+        const next = Object.assign({}, list.folded)
+        next[section] = next[section] !== true
+        list.folded = next
+    }
 
     clip: true
     model: list.fflags.flags
@@ -25,20 +36,12 @@ ListView {
     Accessible.name: qsTr("Flags")
     QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
 
-    section.delegate: FlagSection {
-        width: list.width - Style.page * 2
-        own: section === list.fflags.ownSection
-        onAddRequested: list.addRequested()
+    Kirigami.WheelHandler {
+        target: list
     }
 
-    delegate: FlagRow {
-        width: list.width - Style.page * 2
-        fflags: list.fflags
-        desktop: list.desktop
-    }
-
-    footer: FlagSection {
-        width: list.width - Style.page * 2
+    header: FlagSection {
+        width: list.span
         visible: !list.fflags.ownShown && !list.fflags.narrowed && list.fflags.preset !== ""
         height: visible ? implicitHeight : 0
         section: list.fflags.ownSection
@@ -46,5 +49,25 @@ ListView {
         alone: true
         note: qsTr("Flags you add by name show here.")
         onAddRequested: list.addRequested()
+        onTextRequested: list.textRequested()
+    }
+
+    section.delegate: FlagSection {
+        width: list.span
+        own: section === list.fflags.ownSection
+        foldable: list.folding
+        folded: list.folding && list.folded[section] === true
+        onAddRequested: list.addRequested()
+        onTextRequested: list.textRequested()
+        onToggled: list.fold(section)
+    }
+
+    delegate: FlagRow {
+        id: flag
+
+        width: list.span
+        fflags: list.fflags
+        desktop: list.desktop
+        folded: list.folding && list.folded[flag.section] === true
     }
 }

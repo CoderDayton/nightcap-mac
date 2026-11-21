@@ -26,7 +26,7 @@ Sheet {
     }
 
     heading: qsTr("Edit “%1” as Text").arg(sheet.fflags.preset)
-    preferredWidth: 520
+    preferredWidth: Style.px(520)
     onAboutToShow: {
         sheet.problem = ""
         editor.text = sheet.fflags.text()
@@ -53,6 +53,10 @@ Sheet {
             contentHeight: editor.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+
+            Kirigami.WheelHandler {
+                target: view
+            }
 
             TextEdit {
                 id: editor

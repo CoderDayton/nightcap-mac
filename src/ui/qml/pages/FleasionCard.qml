@@ -21,7 +21,7 @@ SettingsCard {
         visible: card.blocked !== ""
         text: card.blocked
         tone: "warn"
-        actionText: card.backend.fleasion.blocked ? qsTr("Use Fleasion's") : ""
+        actionText: card.backend.fleasion.blocked ? qsTr("Switch to Fleasion's proxy") : ""
         onTriggered: card.backend.fleasion.adopt()
     }
 }

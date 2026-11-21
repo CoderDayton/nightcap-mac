@@ -13,7 +13,9 @@ QQC2.Popup {
     default property alias entries: column.data
     property string name: ""
 
+    x: (menu.parent?.width ?? 0) - menu.width
     y: (menu.parent?.height ?? 0) + Style.unit
+    margins: Style.unit * 2
     padding: Style.unit
     focus: true
     closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutsideParent

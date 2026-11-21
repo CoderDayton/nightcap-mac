@@ -49,7 +49,7 @@ Item {
         }
         RowLayout {
             Layout.fillWidth: true
-            Layout.minimumHeight: 50
+            Layout.minimumHeight: Style.px(50)
             spacing: Style.unit * 2
 
             QQC2.BusyIndicator {

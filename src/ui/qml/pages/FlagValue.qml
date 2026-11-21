@@ -15,7 +15,7 @@ RowLayout {
     Field {
         id: field
 
-        Layout.preferredWidth: 110
+        Layout.preferredWidth: Style.px(130)
         mono: true
         name: qsTr("Value of %1").arg(control.flag.title)
         detail: qsTr("true, false, a whole number or text in quotes")
@@ -24,6 +24,10 @@ RowLayout {
             if (!control.flag.fflags.setValue(control.flag.key, text))
                 field.revert()
         }
+    }
+    NoteLabel {
+        Layout.fillWidth: false
+        text: qsTr("Send")
     }
     Toggle {
         name: qsTr("Send %1").arg(control.flag.title)

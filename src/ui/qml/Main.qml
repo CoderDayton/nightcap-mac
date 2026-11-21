@@ -37,8 +37,8 @@ QQC2.ApplicationWindow {
 
     title: window.ready ? qsTr("Nightcap Settings — %1").arg(window.backend.pages.value(window.page, "title"))
         : qsTr("Nightcap Settings")
-    width: 720
-    height: 760
+    width: Style.px(1040)
+    height: Style.px(760)
     minimumWidth: 640
     minimumHeight: 560
     visible: true
@@ -92,6 +92,10 @@ QQC2.ApplicationWindow {
     Shortcut {
         sequences: [StandardKey.Quit]
         onActivated: window.close()
+    }
+
+    ClickAway {
+        target: window
     }
 
     header: TopBar {

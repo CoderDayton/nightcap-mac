@@ -31,16 +31,18 @@ SettingsCard {
     ]
 
     lead: [
-        Words {
-            Layout.fillWidth: true
-            Layout.topMargin: Style.unit * 2
-            Layout.bottomMargin: Style.unit * 2
-            text: card.font.installed ? qsTr("%1 · The quick brown fox").arg(card.font.family) : card.font.family
-            font.family: sample.status === FontLoader.Ready ? sample.name : Kirigami.Theme.defaultFont.family
-            font.pixelSize: 16
-            opacity: card.font.installed ? 1 : Style.muted
-            elide: Text.ElideRight
-            Accessible.name: qsTr("Font in use: %1").arg(card.font.family)
+        SettingRow {
+            label: qsTr("In use")
+            fill: true
+
+            Words {
+                Layout.fillWidth: true
+                text: card.font.installed ? qsTr("%1 · The quick brown fox").arg(card.font.family) : card.font.family
+                font.family: sample.status === FontLoader.Ready ? sample.name : Kirigami.Theme.defaultFont.family
+                font.pixelSize: card.font.installed ? Style.px(16) : Style.textBody
+                elide: Text.ElideRight
+                Accessible.name: qsTr("Font in use: %1").arg(card.font.family)
+            }
         },
         MessageLine {
             visible: card.font.error !== ""

@@ -128,12 +128,12 @@ constexpr Group kGame[] = {
     {"window", "Window", "Size and look when the game opens", kWindowRows},
     {"input", "Input", "Mouse and keyboard", kInputRows},
     {"performance", "Performance", "System tuning while you play", kTuningRows},
+    {"stats", "Performance overlay", "Frame rate and ping while you play", kStatsRows},
+    {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location"},
     {"audio", "Audio", "The devices Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio}};
 constexpr Group kLook[] = {
     {"sky", "Sky", "Applies the next time Nightcap starts", kSkyRows, {}, GroupKind::kSky},
     {"font", "Font", "One font for Roblox's menus and games", kFontRows, {}, GroupKind::kFont},
-    {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location"},
-    {"stats", "Performance overlay", "Frame rate and ping while you play", kStatsRows},
     {"files", "Custom files", "Your own assets and textures in place of Roblox's", kFilesRows}};
 constexpr Group kNetwork[] = {
     {"proxy", "Proxy", "Route Roblox through an HTTP or SOCKS5 proxy", kProxyRows},
@@ -157,11 +157,11 @@ constexpr Group kSystem[] = {
     {"logs", "Logs", "What Nightcap wrote the last time it ran", {}, {}, GroupKind::kLogs}};
 
 constexpr Page kPages[] = {
-    {"game", "Game", "How Roblox runs and draws", "game", kGame},
-    {"look", "Look", "Sky, font and on-screen overlays", "look", kLook},
-    {"fflags", "FFlags", "", "flag", {}, PageKind::kFlags},
+    {"game", "Game", "How Roblox runs, draws and what it shows on screen", "game", kGame},
+    {"look", "Look", "Sky, font and your own files", "look", kLook},
+    {"fflags", "FFlags", "The flags Roblox starts with", "flag", {}, PageKind::kFlags},
     {"network", "Network", "How Roblox reaches the internet", "network", kNetwork},
-    {"discord", "Discord", "", "discord", kDiscord},
+    {"discord", "Discord", "What Discord shows while you play", "discord", kDiscord},
     {"system", "System", "Updates, sign-in, storage and logs", "system", kSystem},
 };
 

@@ -146,9 +146,32 @@ TestCase {
         window.width = 640
         window.height = 560
         harness.settle()
-        window.width = 720
+        window.width = 1040
         window.height = 760
         harness.settle()
+    }
+
+    function test_clicking_off_a_text_field_takes_focus_from_it() {
+        window.goTo(0)
+        harness.settle()
+        const field = firstInput(window.contentItem)
+        verify(field !== null)
+        mouseClick(field)
+        verify(field.activeFocus)
+        mouseClick(field)
+        verify(field.activeFocus)
+        mouseClick(window.contentItem, 4, window.contentItem.height - 4)
+        verify(!field.activeFocus)
+    }
+    function firstInput(item: Item): Item {
+        if (item.visible && item instanceof TextInput)
+            return item
+        for (const child of item.children) {
+            const found = firstInput(child)
+            if (found !== null)
+                return found
+        }
+        return null
     }
 
     function test_search_finds_a_setting_and_shows_it() {

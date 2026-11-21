@@ -16,7 +16,7 @@ T.AbstractButton {
     required property int index
     property bool current: false
 
-    implicitHeight: 46
+    implicitHeight: Style.px(46)
     focusPolicy: Qt.NoFocus
     Accessible.role: Accessible.ListItem
     Accessible.name: hit.title

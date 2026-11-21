@@ -5,7 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
-ColumnLayout {
+RowLayout {
     id: bar
 
     required property FFlagsController fflags
@@ -13,93 +13,81 @@ ColumnLayout {
     readonly property bool hasPreset: bar.fflags.preset !== ""
     signal nameRequested(string mode)
     signal deleteRequested
-    signal textRequested
 
-    spacing: Style.unit * 2.5
+    spacing: Style.unit * 2
 
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: Style.unit * 2
+    Combo {
+        Layout.preferredWidth: Style.px(180)
+        name: qsTr("Preset")
+        detail: qsTr("The set of flags Roblox starts with")
+        enabled: bar.usable && bar.hasPreset
+        options: bar.fflags.presetChoices
+        current: bar.fflags.preset
+        onPicked: value => bar.fflags.choose(value)
+    }
+    PushButton {
+        id: more
 
-        Words {
-            text: qsTr("Preset")
-            opacity: Style.muted
-        }
-        Combo {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 110
-            Layout.maximumWidth: 170
-            name: qsTr("Preset")
-            detail: qsTr("The set of flags Roblox starts with")
-            enabled: bar.usable && bar.hasPreset
-            options: bar.fflags.presetChoices
-            current: bar.fflags.preset
-            onPicked: value => bar.fflags.choose(value)
-        }
-        PushButton {
-            text: qsTr("New")
-            tip: qsTr("Start an empty preset")
-            enabled: bar.usable
-            onClicked: bar.nameRequested("new")
-        }
-        PushButton {
-            text: qsTr("Duplicate")
-            tip: qsTr("Copy this preset under a new name")
-            enabled: bar.usable && bar.hasPreset
-            onClicked: bar.nameRequested("duplicate")
-        }
-        PushButton {
-            text: qsTr("Rename")
-            enabled: bar.usable && bar.hasPreset
-            onClicked: bar.nameRequested("rename")
-        }
-        PushButton {
-            text: qsTr("Delete")
-            tip: qsTr("Remove this preset")
-            enabled: bar.usable && bar.fflags.presets.length > 1
-            onClicked: bar.deleteRequested()
-        }
-        Item {
-            Layout.fillWidth: true
-        }
-        PushButton {
-            text: qsTr("Edit as text")
-            tip: qsTr("Edit this preset's flags as JSON")
-            enabled: bar.usable && bar.hasPreset
-            onClicked: bar.textRequested()
+        glyph: "more"
+        tip: qsTr("Preset actions")
+        enabled: bar.usable
+        onClicked: menu.open()
+
+        ActionMenu {
+            id: menu
+
+            name: more.tip
+
+            MenuEntry {
+                text: qsTr("New preset…")
+                onChosen: bar.nameRequested("new")
+            }
+            MenuEntry {
+                text: qsTr("Duplicate…")
+                enabled: bar.hasPreset
+                onChosen: bar.nameRequested("duplicate")
+            }
+            MenuEntry {
+                text: qsTr("Rename…")
+                enabled: bar.hasPreset
+                onChosen: bar.nameRequested("rename")
+            }
+            MenuEntry {
+                danger: true
+                text: qsTr("Delete")
+                enabled: bar.fflags.presets.length > 1
+                onChosen: bar.deleteRequested()
+            }
         }
     }
-    RowLayout {
+    Field {
+        id: search
+
         Layout.fillWidth: true
-        spacing: Style.unit * 2.5
-
-        Field {
-            id: search
-
-            Layout.fillWidth: true
-            name: qsTr("Search flags")
-            placeholderText: qsTr("Search flags…")
-            value: bar.fflags.query
-            onTextEdited: bar.fflags.query = search.text
-        }
-        Segmented {
-            name: qsTr("Show")
-            options: [
-                {
-                    "value": "all",
-                    "label": qsTr("All")
-                },
-                {
-                    "value": "on",
-                    "label": qsTr("On")
-                },
-                {
-                    "value": "changed",
-                    "label": qsTr("Changed")
-                }
-            ]
-            current: bar.fflags.filter
-            onPicked: value => bar.fflags.filter = value
-        }
+        name: qsTr("Search flags")
+        placeholderText: qsTr("Search flags…")
+        value: bar.fflags.query
+        onTextEdited: bar.fflags.query = search.text
+    }
+    Combo {
+        Layout.preferredWidth: Style.px(150)
+        name: qsTr("Show")
+        detail: qsTr("Which flags the list shows")
+        options: [
+            {
+                "value": "all",
+                "label": qsTr("All flags")
+            },
+            {
+                "value": "on",
+                "label": qsTr("Turned on")
+            },
+            {
+                "value": "changed",
+                "label": qsTr("Changed")
+            }
+        ]
+        current: bar.fflags.filter
+        onPicked: value => bar.fflags.filter = value
     }
 }

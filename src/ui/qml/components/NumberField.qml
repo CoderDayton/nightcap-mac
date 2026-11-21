@@ -16,7 +16,7 @@ RowLayout {
     property string zeroLabel: ""
     property string name: ""
     property string detail: ""
-    property int fieldWidth: 84
+    property int fieldWidth: Style.px(84)
     readonly property bool resting: number.value === 0 && number.zeroLabel !== "" && !field.activeFocus
     signal committed(real value)
 

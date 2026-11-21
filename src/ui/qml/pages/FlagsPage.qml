@@ -9,8 +9,11 @@ Item {
     id: page
 
     required property Backend backend
+    property string title: ""
+    property string subtitle: ""
     readonly property FFlagsController fflags: page.backend.fflags
     readonly property bool empty: page.fflags.ready && page.fflags.flags.count === 0
+    readonly property int gutter: Math.max(Style.page, (page.width - Style.content) / 2)
 
     function show(key: string) {
         page.fflags.filter = "all"
@@ -21,21 +24,43 @@ Item {
         anchors.fill: parent
         spacing: 0
 
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: Style.unit * 4
+            Layout.leftMargin: page.gutter
+            Layout.rightMargin: page.gutter
+            spacing: 2
+
+            Words {
+                text: page.title
+                font.pixelSize: Style.textTitle
+                font.weight: Font.Bold
+                Accessible.role: Accessible.Heading
+            }
+            Words {
+                Layout.fillWidth: true
+                text: page.subtitle
+                font.pixelSize: Style.textBody
+                opacity: Style.muted
+                wrapMode: Text.Wrap
+            }
+        }
         FlagsBar {
             id: bar
 
             Layout.fillWidth: true
-            Layout.margins: Style.page
+            Layout.topMargin: Style.unit * 4
+            Layout.leftMargin: page.gutter
+            Layout.rightMargin: page.gutter
             Layout.bottomMargin: Style.unit
             fflags: page.fflags
             onNameRequested: mode => nameSheet.ask(mode)
             onDeleteRequested: deleteAsk.open()
-            onTextRequested: textSheet.open()
         }
         FlagsNotices {
             Layout.fillWidth: true
-            Layout.leftMargin: Style.page
-            Layout.rightMargin: Style.page
+            Layout.leftMargin: page.gutter
+            Layout.rightMargin: page.gutter
             fflags: page.fflags
             onTextRequested: textSheet.open()
         }
@@ -45,10 +70,13 @@ Item {
 
             FlagsList {
                 anchors.fill: parent
+                anchors.leftMargin: page.gutter - Style.page
+                anchors.rightMargin: page.gutter - Style.page
                 visible: page.fflags.ready
                 fflags: page.fflags
                 desktop: page.backend.desktop
                 onAddRequested: flagSheet.open()
+                onTextRequested: textSheet.open()
             }
             EmptyState {
                 anchors.centerIn: parent
@@ -56,7 +84,7 @@ Item {
                 visible: page.empty && (page.fflags.narrowed || page.fflags.preset === "")
                 glyph: page.fflags.narrowed ? "search" : "flag"
                 heading: page.fflags.narrowed ? qsTr("No Results") : qsTr("No Flags Yet")
-                text: page.fflags.narrowed ? qsTr("No flag matches. Try another word, or show All.")
+                text: page.fflags.narrowed ? qsTr("No flag matches. Try another word, or show all flags.")
                     : qsTr("Make a preset to start changing flags.")
                 actionText: page.fflags.narrowed ? qsTr("Show all flags") : qsTr("New preset")
                 onTriggered: {

@@ -66,7 +66,7 @@ Item {
 
             Words {
                 Layout.preferredWidth: row.wide ? Math.max(Style.label, implicitWidth) : Style.label
-                Layout.maximumWidth: row.wide ? 220 : Style.label
+                Layout.maximumWidth: row.wide ? Style.px(220) : Style.label
                 text: row.label
                 font.pixelSize: Style.textBody
                 elide: Text.ElideRight
@@ -79,22 +79,12 @@ Item {
                     id: labelHover
                 }
             }
-            NoteLabel {
-                visible: row.wide
-                text: row.message
-                opacity: Style.muted
-            }
             RowLayout {
                 id: slot
 
                 Layout.fillWidth: row.fill
                 spacing: Style.unit * 2
                 enabled: row.active && row.blocked === ""
-            }
-            NoteLabel {
-                visible: !row.wide && (!row.fill || row.message !== "")
-                text: row.message
-                opacity: Style.muted
             }
             PushButton {
                 objectName: "reset"
@@ -104,6 +94,11 @@ Item {
                 glyph: "reset"
                 tip: qsTr("Reset %1 to its default").arg(row.label)
                 onClicked: row.item.reset()
+            }
+            NoteLabel {
+                visible: !row.fill || row.message !== ""
+                text: row.message
+                opacity: Style.muted
             }
         }
 

@@ -16,7 +16,7 @@ Item {
     signal searchRequested
     signal aboutRequested
 
-    implicitHeight: 52
+    implicitHeight: Style.px(52)
 
     Rectangle {
         visible: bar.tabsShown

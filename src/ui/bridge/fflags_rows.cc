@@ -40,16 +40,13 @@ QVariantMap Option(int level, const QString& label) {
 }
 
 QString Subtitle(const CatalogFlag& flag) {
-  if (!flag.details.empty()) return ToQString(flag.details);
-  QStringList parts;
-  for (const settings::FlagEffect& effect : flag.effects) parts.append(ToQString(effect.text));
-  return parts.join(QStringLiteral(" · "));
+  return ToQString(flag.details.empty() ? flag.summary : flag.details);
 }
 
 QString Title(const CatalogFlag& flag) {
-  QString title = ToQString(flag.summary);
-  if (title.endsWith(QLatin1Char('.'))) title.chop(1);
-  return title;
+  const QString name = ToQString(flag.name());
+  if (flag.names.size() == 1) return name;
+  return FFlagsController::tr("%1 +%n more", nullptr, static_cast<int>(flag.names.size() - 1)).arg(name);
 }
 
 QVariantList CatalogRecord(const CatalogFlag& flag, const FlagRow* row, bool changed) {
@@ -58,7 +55,7 @@ QVariantList CatalogRecord(const CatalogFlag& flag, const FlagRow* row, bool cha
     for (std::size_t index = 0; index < flag.levels.size(); ++index) {
       levels.append(Option(static_cast<int>(index), ToQString(flag.levels[index].label)));
     }
-    levels.append(Option(kNotSent, FFlagsController::tr("Roblox")));
+    levels.append(Option(kNotSent, FFlagsController::tr("Roblox default")));
   }
   const bool on = row != nullptr && row->on;
   int level = kNotSent;
@@ -112,6 +109,14 @@ void FFlagsController::Rebuild() {
     if (filter_ == QLatin1String("changed")) return changed;
     return true;
   };
+  for (const FlagRow& row : rows) {
+    if (row.catalog != nullptr) continue;
+    const std::string_view names[] = {row.name};
+    const bool changed = Held(staged, names) != Held(saved, names);
+    if (!keep(row.name, row.on, changed)) continue;
+    records.append(UserRecord(row, ownSection(), changed));
+    own = true;
+  }
   for (const settings::FlagGroupInfo& group : settings::FlagGroups()) {
     for (const CatalogFlag& flag : settings::FlagCatalogue()) {
       if (flag.group != group.id) continue;
@@ -122,14 +127,6 @@ void FFlagsController::Rebuild() {
         records.append(CatalogRecord(flag, row == rows.end() ? nullptr : &*row, changed));
       }
     }
-  }
-  for (const FlagRow& row : rows) {
-    if (row.catalog != nullptr) continue;
-    const std::string_view names[] = {row.name};
-    const bool changed = Held(staged, names) != Held(saved, names);
-    if (!keep(row.name, row.on, changed)) continue;
-    records.append(UserRecord(row, ownSection(), changed));
-    own = true;
   }
   finish();
 }

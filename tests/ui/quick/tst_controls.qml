@@ -143,13 +143,17 @@ TestCase {
         compare(setting.number, initial)
     }
 
-    function test_segmented_picks_and_resets() {
+    function test_a_choice_picks_from_its_dropdown_and_resets() {
         const setting = harness.first(SettingItem.Segmented)
         const row = make(setting)
         setting.reset()
         const initial = setting.choice
         const other = setting.choices[0].value === initial ? 1 : 0
-        mouseClick(row.control.item.children[other])
+        const combo = row.control.item
+        mouseClick(combo)
+        tryVerify(() => combo.popup.opened)
+        combo.popup.contentItem.currentIndex = other
+        mouseClick(combo.popup.contentItem.itemAtIndex(other))
         compare(setting.choice, setting.choices[other].value)
         pressReset(row)
         compare(setting.choice, initial)
