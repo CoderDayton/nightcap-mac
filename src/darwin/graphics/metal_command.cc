@@ -33,7 +33,7 @@ using metal::LoadAction;
 using metal::RenderPass;
 using metal::StoreAction;
 
-Class g_queue_class, g_buffer_class, g_render_class, g_blit_class, g_attachment_class, g_attachments_class;
+Class g_queue_class, g_buffer_class, g_render_class, g_blit_class, g_attachment_class, g_attachments_class, g_pass_class;
 
 struct QueueState {
   Retained device;
@@ -65,36 +65,72 @@ Id queue_command_buffer(Id self, Sel) {
   return keep(make(g_buffer_class, held));
 }
 
-std::uint32_t index32(double value) { return value > 0 ? static_cast<std::uint32_t>(value) : 0; }
+struct AttachmentState {
+  Id texture = nullptr;
+  Id resolve_texture = nullptr;
+  std::uint64_t level = 0, slice = 0, depth_plane = 0;
+  std::uint64_t resolve_level = 0, resolve_slice = 0, resolve_depth_plane = 0;
+  std::uint64_t load = 0, store = 0, clear_stencil = 0;
+  ak::Insets clear_color;
+  double clear_depth = 0.0;
+  ~AttachmentState() {
+    objc::release(texture);
+    objc::release(resolve_texture);
+  }
+};
+struct AttachmentsState {
+  std::array<Id, metal::kMaxColorAttachments> at{};
+  ~AttachmentsState() {
+    for (Id attachment : at) objc::release(attachment);
+  }
+};
+struct PassState {
+  Id colors = nullptr;
+  Id depth = nullptr;
+  Id stencil = nullptr;
+  Id visibility = nullptr;
+  std::uint64_t array_length = 0;
+  ~PassState() {
+    objc::release(colors);
+    objc::release(depth);
+    objc::release(stencil);
+    objc::release(visibility);
+  }
+};
+
+template <typename T>
+T& fields(Id self) {
+  void*& slot = fnd::state_slot(self);
+  if (slot == nullptr) slot = new T;
+  return *static_cast<T*>(slot);
+}
 
 Attachment read_attachment(Id descriptor) {
   Attachment out;
-  if (descriptor == nullptr) return out;
-  out.texture = texture_of(ak::object_prop(descriptor, "texture"));
-  out.resolve_texture = texture_of(ak::object_prop(descriptor, "resolveTexture"));
-  out.level = index32(ak::number_prop(descriptor, "level"));
-  out.slice = index32(ak::number_prop(descriptor, "slice"));
-  out.load = static_cast<LoadAction>(index32(ak::number_prop(descriptor, "loadAction")));
-  out.store = static_cast<StoreAction>(index32(ak::number_prop(descriptor, "storeAction")));
-  const ak::Slot& colour = ak::slot(descriptor, "clearColor");
-  for (std::size_t i = 0; i < 4; ++i) out.clear[i] = colour.v[i];
-  out.clear_stencil = index32(ak::number_prop(descriptor, "clearStencil"));
+  if (!is_kind(descriptor, g_attachment_class)) return out;
+  const AttachmentState& from = fields<AttachmentState>(descriptor);
+  out.texture = texture_of(from.texture);
+  out.resolve_texture = texture_of(from.resolve_texture);
+  out.level = clamp32(from.level);
+  out.slice = clamp32(from.slice);
+  out.load = static_cast<LoadAction>(clamp32(from.load));
+  out.store = static_cast<StoreAction>(clamp32(from.store));
+  out.clear = {from.clear_color.top, from.clear_color.left, from.clear_color.bottom, from.clear_color.right};
+  out.clear_stencil = clamp32(from.clear_stencil);
   return out;
 }
 
-constexpr std::array<const char*, metal::kMaxColorAttachments> kSlotKeys{"0", "1", "2", "3", "4", "5", "6", "7"};
-
 Id buffer_render_encoder(Id self, Sel, Id descriptor) {
-  if (descriptor == nullptr) return nullptr;
+  if (!is_kind(descriptor, g_pass_class)) return nullptr;
   RenderPass pass;
-  Id colors = ak::object_prop(descriptor, "colorAttachments");
-  if (colors != nullptr) {
-    for (std::size_t i = 0; i < pass.colors.size(); ++i) pass.colors[i] = read_attachment(ak::object_prop(colors, kSlotKeys[i]));
+  const PassState& from = fields<PassState>(descriptor);
+  if (is_kind(from.colors, g_attachments_class)) {
+    const AttachmentsState& colors = fields<AttachmentsState>(from.colors);
+    for (std::size_t i = 0; i < pass.colors.size(); ++i) pass.colors[i] = read_attachment(colors.at[i]);
   }
-  Id depth = ak::object_prop(descriptor, "depthAttachment");
-  pass.depth = read_attachment(depth);
-  if (depth != nullptr) pass.depth.clear[0] = ak::number_prop(depth, "clearDepth");
-  pass.stencil = read_attachment(ak::object_prop(descriptor, "stencilAttachment"));
+  pass.depth = read_attachment(from.depth);
+  if (is_kind(from.depth, g_attachment_class)) pass.depth.clear[0] = fields<AttachmentState>(from.depth).clear_depth;
+  pass.stencil = read_attachment(from.stencil);
   if (const Result<void> begun = commands_of(self).BeginRenderPass(pass); !begun) {
     report("renderCommandEncoderWithDescriptor", begun);
     return nullptr;
@@ -212,38 +248,65 @@ Id buffer_queue(Id self, Sel) { return state<BufferState>(self)->queue.object; }
 
 constexpr std::uint64_t kLoadClear = 2, kStoreStore = 1;
 
-Id pass_init(Id self, Sel) {
-  Id colors = cmsg(g_attachments_class, "new");
-  ak::set_object_prop(self, "colorAttachments", colors);
-  objc::release(colors);
-  // Depth and stencil clear by default and are not kept; colour is kept.
-  for (const char* key : {"depthAttachment", "stencilAttachment"}) {
-    Id attachment = cmsg(g_attachment_class, "new");
-    ak::set_number_prop(attachment, "loadAction", static_cast<double>(kLoadClear));
-    ak::set_number_prop(attachment, "clearDepth", 1.0);
-    ak::set_object_prop(self, key, attachment);
-    objc::release(attachment);
-  }
-  return self;
+void assign(Id& held, Id value) {
+  if (value != nullptr) objc::retain(value);
+  objc::release(std::exchange(held, value));
 }
-Id pass_make(Id cls, Sel) { return keep(msg(msg(cls, "alloc"), "init")); }
 
-Id attachment_at(Id attachments, std::uint64_t index) {
-  if (attachments == nullptr || index >= metal::kMaxColorAttachments) return nullptr;
-  const char* key = kSlotKeys[index];
-  Id attachment = ak::object_prop(attachments, key);
-  if (attachment == nullptr) {
-    attachment = cmsg(g_attachment_class, "new");
-    ak::set_number_prop(attachment, "storeAction", static_cast<double>(kStoreStore));
-    ak::slot(attachment, "clearColor").v[3] = 1.0;
-    ak::set_object_prop(attachments, key, attachment);
-    objc::release(attachment);
-  }
+template <typename T, Id T::* Field>
+Id get_object(Id self, Sel) {
+  return fields<T>(self).*Field;
+}
+template <typename T, Id T::* Field>
+void set_object(Id self, Sel, Id value) {
+  assign(fields<T>(self).*Field, value);
+}
+template <typename T, std::uint64_t T::* Field>
+std::uint64_t get_whole(Id self, Sel) {
+  return fields<T>(self).*Field;
+}
+template <typename T, std::uint64_t T::* Field>
+void set_whole(Id self, Sel, std::uint64_t value) {
+  fields<T>(self).*Field = value;
+}
+
+ak::Insets attachment_clear_color(Id self, Sel) { return fields<AttachmentState>(self).clear_color; }
+void attachment_set_clear_color(Id self, Sel, ak::Insets color) { fields<AttachmentState>(self).clear_color = color; }
+double attachment_clear_depth(Id self, Sel) { return fields<AttachmentState>(self).clear_depth; }
+void attachment_set_clear_depth(Id self, Sel, double depth) { fields<AttachmentState>(self).clear_depth = depth; }
+
+Id new_attachment(std::uint64_t load, std::uint64_t store, double alpha, double depth) {
+  Id attachment = fnd::make_instance(g_attachment_class);
+  AttachmentState& made = fields<AttachmentState>(attachment);
+  made.load = load;
+  made.store = store;
+  made.clear_color.right = alpha;
+  made.clear_depth = depth;
   return attachment;
 }
-Id attachments_get(Id self, Sel, std::uint64_t index) { return attachment_at(self, index); }
+
+Id pass_make(Id cls, Sel) { return keep(fnd::make_instance(fnd::as_class(cls))); }
+Id pass_colors(Id self, Sel) {
+  Id& colors = fields<PassState>(self).colors;
+  if (colors == nullptr) colors = fnd::make_instance(g_attachments_class);
+  return colors;
+}
+// Depth and stencil clear by default and are not kept; colour is kept.
+template <Id PassState::* Field>
+Id pass_depth_stencil(Id self, Sel) {
+  Id& attachment = fields<PassState>(self).*Field;
+  if (attachment == nullptr) attachment = new_attachment(kLoadClear, 0, 0.0, 1.0);
+  return attachment;
+}
+
+Id attachments_get(Id self, Sel, std::uint64_t index) {
+  if (index >= metal::kMaxColorAttachments) return nullptr;
+  Id& attachment = fields<AttachmentsState>(self).at[index];
+  if (attachment == nullptr) attachment = new_attachment(0, kStoreStore, 1.0, 0.0);
+  return attachment;
+}
 void attachments_set(Id self, Sel, Id attachment, std::uint64_t index) {
-  if (index < metal::kMaxColorAttachments) ak::set_object_prop(self, kSlotKeys[index], attachment);
+  if (index < metal::kMaxColorAttachments) assign(fields<AttachmentsState>(self).at[index], attachment);
 }
 
 }  // namespace
@@ -303,23 +366,55 @@ void define_command_classes() {
   add_blit_methods(blit);
   g_blit_class = blit.finish();
 
-  Builder attachment = descriptor_class("MTLRenderPassAttachmentDescriptor");
-  ak::define_props(attachment, {{"texture", '@'}, {"level", 'i'}, {"slice", 'i'}, {"depthPlane", 'i'},
-                                {"resolveTexture", '@'}, {"resolveLevel", 'i'}, {"resolveSlice", 'i'},
-                                {"resolveDepthPlane", 'i'}, {"loadAction", 'i'}, {"storeAction", 'i'},
-                                {"clearColor", 'e'}, {"clearDepth", 'd'}, {"clearStencil", 'i'}});
+  using A = AttachmentState;
+  Builder attachment = descriptor_class("MTLRenderPassAttachmentDescriptor", &dealloc<A>);
+  attachment.method("texture", get_object<A, &A::texture>)
+      .method("setTexture:", set_object<A, &A::texture>)
+      .method("resolveTexture", get_object<A, &A::resolve_texture>)
+      .method("setResolveTexture:", set_object<A, &A::resolve_texture>)
+      .method("level", get_whole<A, &A::level>)
+      .method("setLevel:", set_whole<A, &A::level>)
+      .method("slice", get_whole<A, &A::slice>)
+      .method("setSlice:", set_whole<A, &A::slice>)
+      .method("depthPlane", get_whole<A, &A::depth_plane>)
+      .method("setDepthPlane:", set_whole<A, &A::depth_plane>)
+      .method("resolveLevel", get_whole<A, &A::resolve_level>)
+      .method("setResolveLevel:", set_whole<A, &A::resolve_level>)
+      .method("resolveSlice", get_whole<A, &A::resolve_slice>)
+      .method("setResolveSlice:", set_whole<A, &A::resolve_slice>)
+      .method("resolveDepthPlane", get_whole<A, &A::resolve_depth_plane>)
+      .method("setResolveDepthPlane:", set_whole<A, &A::resolve_depth_plane>)
+      .method("loadAction", get_whole<A, &A::load>)
+      .method("setLoadAction:", set_whole<A, &A::load>)
+      .method("storeAction", get_whole<A, &A::store>)
+      .method("setStoreAction:", set_whole<A, &A::store>)
+      .method("clearStencil", get_whole<A, &A::clear_stencil>)
+      .method("setClearStencil:", set_whole<A, &A::clear_stencil>)
+      .method("clearColor", attachment_clear_color)
+      .method("setClearColor:", attachment_set_clear_color)
+      .method("clearDepth", attachment_clear_depth)
+      .method("setClearDepth:", attachment_set_clear_depth);
   g_attachment_class = attachment.finish();
 
-  Builder attachments = descriptor_class("MTLRenderPassColorAttachmentDescriptorArray");
+  Builder attachments =
+      descriptor_class("MTLRenderPassColorAttachmentDescriptorArray", &dealloc<AttachmentsState>);
   attachments.method("objectAtIndexedSubscript:", attachments_get)
       .method("setObject:atIndexedSubscript:", attachments_set);
   g_attachments_class = attachments.finish();
 
-  Builder pass = descriptor_class("MTLRenderPassDescriptor");
-  pass.method("init", pass_init).cmethod("renderPassDescriptor", pass_make);
-  ak::define_props(pass, {{"colorAttachments", '@'}, {"depthAttachment", '@'}, {"stencilAttachment", '@'},
-                          {"renderTargetArrayLength", 'i'}, {"visibilityResultBuffer", '@'}});
-  pass.finish();
+  using P = PassState;
+  Builder pass = descriptor_class("MTLRenderPassDescriptor", &dealloc<P>);
+  pass.cmethod("renderPassDescriptor", pass_make)
+      .method("colorAttachments", pass_colors)
+      .method("depthAttachment", pass_depth_stencil<&P::depth>)
+      .method("setDepthAttachment:", set_object<P, &P::depth>)
+      .method("stencilAttachment", pass_depth_stencil<&P::stencil>)
+      .method("setStencilAttachment:", set_object<P, &P::stencil>)
+      .method("visibilityResultBuffer", get_object<P, &P::visibility>)
+      .method("setVisibilityResultBuffer:", set_object<P, &P::visibility>)
+      .method("renderTargetArrayLength", get_whole<P, &P::array_length>)
+      .method("setRenderTargetArrayLength:", set_whole<P, &P::array_length>);
+  g_pass_class = pass.finish();
 }
 
 }  // namespace nightcap::darwin::mtl

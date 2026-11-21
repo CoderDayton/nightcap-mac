@@ -86,6 +86,7 @@ fnd::Id device_getter(fnd::Id self, fnd::Sel) {
 fnd::Builder object_class(const char* name, void (*destroy)(fnd::Id, fnd::Sel));
 // A class whose instances are a bag of properties (ak::define_props).
 fnd::Builder descriptor_class(const char* name);
+fnd::Builder descriptor_class(const char* name, void (*destroy)(fnd::Id, fnd::Sel));
 
 std::shared_ptr<metal::Device> device_of(fnd::Id device);
 std::shared_ptr<metal::Texture> texture_of(fnd::Id texture);

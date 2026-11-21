@@ -441,10 +441,12 @@ std::vector<std::string>& public_classes() {
   return names;
 }
 
-Builder descriptor_class(const char* name) {
+Builder descriptor_class(const char* name) { return descriptor_class(name, ak::ak_dealloc); }
+
+Builder descriptor_class(const char* name, void (*destroy)(Id, Sel)) {
   public_classes().emplace_back(name);
   Builder builder(name, &objc::g_nsobject_class);
-  builder.ivar("_impl").method("dealloc", ak::ak_dealloc);
+  builder.ivar("_impl").method("dealloc", destroy);
   add_missing_fallback(builder);
   return builder;
 }
