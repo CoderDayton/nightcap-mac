@@ -172,10 +172,57 @@ TEST_F(MouseGrabTest, ButtonEventsUseTheirOwnStateWithoutAskingTheClient) {
   EXPECT_EQ(rig.client.queries, queries + 1);
 }
 
-TEST_F(MouseGrabTest, CurrentPositionWithoutTheRightButtonDoesNotGrab) {
+TEST_F(MouseGrabTest, ALockInPlaceTheClientIsNotHoldingDoesNotGrab) {
   rig.grab.SetInGame(true);
   Focus();
   rig.client.lock.current_position = true;
+  rig.grab.Tick();
+  EXPECT_FALSE(rig.grabbed());
+  rig.clock.frames += 60;
+  rig.clock.ms += 1000;
+  rig.grab.Tick();
+  EXPECT_FALSE(rig.grabbed()) << "left over from a pan: the client is not warping the pointer back";
+}
+
+TEST_F(MouseGrabTest, ALockInPlaceTheClientKeepsHoldingGrabsAfterTenFramesAndAMoment) {
+  rig.grab.SetInGame(true);
+  Focus();
+  rig.client.lock.current_position = true;
+  const auto held = [&](std::uint64_t frames, std::uint64_t ms) {
+    rig.clock.frames += frames;
+    rig.clock.ms += ms;
+    ++rig.client.lock.place_warps;
+    rig.grab.Tick();
+    return rig.grabbed();
+  };
+  EXPECT_FALSE(held(0, 0));
+  EXPECT_FALSE(held(GrabPolicy::kPositionLockFrames, GrabPolicy::kPositionLockMs - 1));
+  EXPECT_FALSE(held(0, 0)) << "frames alone are not enough";
+  ASSERT_TRUE(held(0, 1));
+  EXPECT_FALSE(rig.centered());
+  ASSERT_TRUE(rig.mouse.last().anchor.has_value());
+  EXPECT_EQ(*rig.mouse.last().anchor, (WindowPoint{300, 200}));
+  rig.grab.Tick();
+  EXPECT_TRUE(rig.grabbed()) << "held while the client stays locked";
+  rig.client.lock.current_position = false;
+  rig.grab.Tick();
+  EXPECT_FALSE(rig.grabbed());
+  ASSERT_TRUE(rig.mouse.last().restore.has_value());
+  EXPECT_EQ(*rig.mouse.last().restore, (WindowPoint{300, 200}));
+}
+
+TEST_F(MouseGrabTest, WarpsDuringARightDragDoNotStartALockInPlace) {
+  StartPan();
+  for (int i = 0; i < 30; ++i) {
+    ++rig.clock.frames;
+    rig.clock.ms += 20;
+    ++rig.client.lock.place_warps;
+    rig.grab.Tick();
+  }
+  rig.grab.RightButton(false, WindowPoint{});
+  ASSERT_FALSE(rig.grabbed());
+  rig.clock.frames += 60;
+  rig.clock.ms += 1000;
   rig.grab.Tick();
   EXPECT_FALSE(rig.grabbed());
 }

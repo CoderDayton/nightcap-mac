@@ -42,7 +42,14 @@ bool g_active = false;
 bool g_ever_active = false;
 bool g_focus_changed = false;
 bool g_resign_owed = false;
-Id g_drag_target = nullptr;
+Id g_drag_targets[3] = {};
+
+Id* drag_slot(std::int64_t type) {
+  if (type == kLeftDown || type == kLeftUp || type == kLeftDrag) return &g_drag_targets[0];
+  if (type == kRightDown || type == kRightUp || type == kRightDrag) return &g_drag_targets[1];
+  if (type == kOtherDown || type == kOtherUp || type == kOtherDrag) return &g_drag_targets[2];
+  return nullptr;
+}
 std::vector<Id> g_posted;
 std::atomic<OpenUrlSource> g_url_source{nullptr};
 
@@ -102,15 +109,13 @@ void window_send_event(Id window, Sel, Id event) {
   } else if (s.content_view != nullptr) {
     const Point at = Point{slot(event, "locationInWindow").v[0], slot(event, "locationInWindow").v[1]};
     target = view_hit_test(s.content_view, at);
-    if (type == kLeftDrag || type == kRightDrag || type == kOtherDrag) {
-      if (g_drag_target != nullptr) target = g_drag_target;
-    }
+    Id* held = drag_slot(type);
     if (type == kLeftDown || type == kRightDown || type == kOtherDown) {
-      g_drag_target = target;
+      *held = target;
       if (msg<signed char>(target, "acceptsFirstResponder") != 0) msg<signed char>(window, "makeFirstResponder:", target);
-    } else if (type == kLeftUp || type == kRightUp || type == kOtherUp) {
-      if (g_drag_target != nullptr) target = g_drag_target;
-      g_drag_target = nullptr;
+    } else if (held != nullptr && *held != nullptr) {
+      target = *held;
+      if (type == kLeftUp || type == kRightUp || type == kOtherUp) *held = nullptr;
     }
   }
   if (target != nullptr) objc::send<void>(target, objc::sel_register(selector), event);
@@ -532,6 +537,12 @@ void request_app_quit() {
 namespace nightcap::darwin::ak {
 
 void note_focus_changed() { g_focus_changed = true; }
+
+void forget_drag_target(Id view) {
+  for (Id& held : g_drag_targets) {
+    if (held == view) held = nullptr;
+  }
+}
 
 void note_centre_warp(double global_x, double global_y) {
   const Point cursor = mouse_location_class(nullptr, nullptr);

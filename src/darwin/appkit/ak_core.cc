@@ -348,6 +348,7 @@ void window_invalidate_cursor_rects(Id self, Sel, Id view) {
 
 void view_dealloc(Id self, Sel) {
   for (Id sub : S(self).subviews) S(sub).superview = nullptr;
+  forget_drag_target(self);
   view_set_layer(self, nullptr, nullptr);
   ak_dealloc(self, nullptr);
 }

@@ -315,6 +315,71 @@ TEST_F(WindowHostTest, MotionThenAButtonDeliversOneMergedMotionFirst) {
   EXPECT_TRUE(std::holds_alternative<platform::MouseButtonEvent>(events[1].payload));
 }
 
+TEST_F(WindowHostTest, LosingFocusReleasesHeldButtonsAndHoldsMotionBackUntilTheNextPress) {
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
+  ASSERT_NE(game, 0U);
+  (void)Pump();
+  const auto push = [&](std::uint32_t type, std::uint8_t button = 0, float x = 0) {
+    SDL_Event event{};
+    event.type = type;
+    if (type == SDL_EVENT_MOUSE_MOTION) {
+      event.motion.windowID = game;
+      event.motion.x = x;
+    } else if (type == SDL_EVENT_MOUSE_BUTTON_DOWN || type == SDL_EVENT_MOUSE_BUTTON_UP) {
+      event.button.windowID = game;
+      event.button.button = button;
+      event.button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+      event.button.x = x;
+    } else {
+      event.window.windowID = game;
+    }
+    ASSERT_TRUE(SDL_PushEvent(&event));
+  };
+  const auto pointer = [&] {
+    std::vector<platform::PlatformEvent> found;
+    for (const platform::PlatformEvent& event : Pump()) {
+      if (std::holds_alternative<platform::MouseMotionEvent>(event.payload) ||
+          std::holds_alternative<platform::MouseButtonEvent>(event.payload)) {
+        found.push_back(event);
+      }
+    }
+    return found;
+  };
+
+  push(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_LEFT);
+  push(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_X1);
+  ASSERT_EQ(pointer().size(), 2U);
+  push(SDL_EVENT_WINDOW_FOCUS_LOST);
+  std::vector<platform::PlatformEvent> events = pointer();
+  ASSERT_EQ(events.size(), 2U);
+  for (const platform::PlatformEvent& event : events) {
+    const auto* button = std::get_if<platform::MouseButtonEvent>(&event.payload);
+    ASSERT_NE(button, nullptr);
+    EXPECT_FALSE(button->pressed);
+  }
+  EXPECT_EQ(std::get<platform::MouseButtonEvent>(events[0].payload).button, SDL_BUTTON_LEFT);
+  EXPECT_EQ(std::get<platform::MouseButtonEvent>(events[1].payload).button, SDL_BUTTON_X1);
+
+  push(SDL_EVENT_MOUSE_MOTION, 0, 50);
+  push(SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT);
+  EXPECT_TRUE(pointer().empty()) << "no hover in the background and no second release";
+
+  push(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_LEFT, 70);
+  events = pointer();
+  ASSERT_EQ(events.size(), 2U);
+  const auto* motion = std::get_if<platform::MouseMotionEvent>(&events[0].payload);
+  ASSERT_NE(motion, nullptr) << "the client learns where the pointer is before the click";
+  EXPECT_FLOAT_EQ(motion->x, 70);
+  EXPECT_TRUE(std::get<platform::MouseButtonEvent>(events[1].payload).pressed);
+
+  push(SDL_EVENT_WINDOW_FOCUS_GAINED);
+  push(SDL_EVENT_MOUSE_MOTION, 0, 90);
+  events = pointer();
+  ASSERT_EQ(events.size(), 1U);
+  EXPECT_FLOAT_EQ(std::get<platform::MouseMotionEvent>(events[0].payload).x, 90);
+}
+
 TEST_F(WindowHostTest, LiveTextInputDoesNotStopARightDragPan) {
   ASSERT_TRUE(host::Start(640, 480, "Roblox"));
   const std::uint32_t game = host::OpenWindow(Plain(640, 480));

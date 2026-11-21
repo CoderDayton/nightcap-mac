@@ -55,6 +55,7 @@ double rect_width(Rect rect) { return rect.size.width < 0 ? -rect.size.width : r
 double rect_height(Rect rect) { return rect.size.height < 0 ? -rect.size.height : rect.size.height; }
 std::atomic<bool> g_mouse_associated{true};
 std::atomic<bool> g_lock_centered{false};
+std::atomic<std::uint64_t> g_place_warps{0};
 int associate_mouse(bool connected) {
   if (g_mouse_associated.exchange(connected, std::memory_order_relaxed) != connected) {
     std::fprintf(stderr, "  [input] client mouse lock %s\n", connected ? "off" : "on");
@@ -71,6 +72,7 @@ int warp_cursor(Point point) {
   const bool was_centred = centred ? g_lock_centered.exchange(true, std::memory_order_relaxed)
                                    : g_lock_centered.exchange(false, std::memory_order_relaxed);
   if (centred && !was_centred) ak::note_centre_warp(point.x, point.y);
+  if (locked && !centred) g_place_warps.fetch_add(1, std::memory_order_relaxed);
   static std::atomic<int> logged{-1};
   const int decision = locked ? (centred ? 1 : 0) : -1;
   if (locked && logged.exchange(decision, std::memory_order_relaxed) != decision) {
@@ -177,5 +179,6 @@ loader::HostLibrary make_coregraphics() {
 
 bool mouse_associated() { return g_mouse_associated.load(std::memory_order_relaxed); }
 bool mouse_lock_centered() { return g_lock_centered.load(std::memory_order_relaxed); }
+std::uint64_t mouse_place_warps() { return g_place_warps.load(std::memory_order_relaxed); }
 
 }  // namespace nightcap::darwin

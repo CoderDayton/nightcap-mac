@@ -98,6 +98,7 @@ class SdlBackend : public Backend {
             const bool locked = !mouse_associated();
             lock->center = locked && mouse_lock_centered();
             lock->current_position = locked && !lock->center;
+            lock->place_warps = mouse_place_warps();
             return true;
           },
           this});
@@ -318,14 +319,18 @@ class SdlBackend : public Backend {
     } else if (const auto* button = std::get_if<platform::MouseButtonEvent>(&event.payload)) {
       r.kind = button->pressed ? EventKind::kMouseDown : EventKind::kMouseUp;
       r.x = static_cast<double>(button->x), r.y = static_cast<double>(button->y);
-      r.button = button->button == SDL_BUTTON_LEFT ? 0 : button->button == SDL_BUTTON_RIGHT ? 1 : 2;
+      r.button = button->button == SDL_BUTTON_LEFT     ? 0
+                 : button->button == SDL_BUTTON_RIGHT  ? 1
+                 : button->button == SDL_BUTTON_MIDDLE ? 2
+                                                       : button->button - 1;
       r.click_count = button->clicks;
       r.relative = button->relative;
       r.modifiers = MacModifierFlags(SDL_GetModState());
+      if (r.button == 0) r.modifiers &= ~platform::kMacFlagControl;
     } else if (const auto* wheel = std::get_if<platform::MouseWheelEvent>(&event.payload)) {
       r.kind = EventKind::kScroll;
       r.x = static_cast<double>(wheel->mouse_x), r.y = static_cast<double>(wheel->mouse_y);
-      r.dx = static_cast<double>(wheel->delta_x), r.dy = static_cast<double>(wheel->delta_y);
+      r.dx = -static_cast<double>(wheel->delta_x), r.dy = static_cast<double>(wheel->delta_y);
       r.relative = wheel->relative;
       r.modifiers = MacModifierFlags(SDL_GetModState());
     } else if (const auto* key = std::get_if<platform::KeyEvent>(&event.payload)) {

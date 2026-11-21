@@ -18,6 +18,7 @@ namespace nightcap::window {
 struct MouseLock {
   bool center = false;
   bool current_position = false;
+  std::uint64_t place_warps = 0;
 };
 
 using MouseLockQueryCallback = bool (*)(void* context, MouseLock* lock);
@@ -35,6 +36,7 @@ struct WindowPoint {
 struct WindowSize {
   float width = 0.0F;
   float height = 0.0F;
+  bool operator==(const WindowSize&) const = default;
 };
 
 struct MouseOrder {
@@ -45,6 +47,7 @@ struct MouseOrder {
   std::optional<WindowPoint> anchor;
   std::optional<WindowPoint> restore;
   bool announce_restore = false;
+  bool recentre = false;
 };
 
 struct MouseState {
@@ -72,6 +75,7 @@ enum class GrabCause : std::uint8_t {
   kPointerEntered,
   kRightPress,
   kRightRelease,
+  kRecentre,
   kShutdown
 };
 
@@ -86,6 +90,8 @@ struct GrabPlan {
   MouseOrder fallback;
   MouseState next;
   std::uint64_t ms = 0;
+  std::uint64_t frame = 0;
+  WindowSize size;
 };
 
 struct GrabNotes {
@@ -103,6 +109,9 @@ class GrabPolicy final {
  public:
   static constexpr std::uint64_t kUnlockGraceFrames = 3;
   static constexpr std::uint64_t kUnlockGraceMs = 250;
+  static constexpr std::uint64_t kCentreSettleFrames = 12;
+  static constexpr std::uint64_t kPositionLockFrames = 10;
+  static constexpr std::uint64_t kPositionLockMs = 150;
 
   explicit GrabPolicy(GrabOptions options = {}) : options_(options) {}
 
@@ -139,6 +148,9 @@ class GrabPolicy final {
   std::optional<MouseLock> lock_;
   std::optional<WindowPoint> press_at_;
   std::optional<Moment> unlocked_since_;
+  std::optional<Moment> position_since_;
+  std::uint64_t seen_place_warps_ = 0;
+  bool position_held_ = false;
   CursorShape reported_ = CursorShape::kHidden;
   CursorImagePtr reported_image_;
   CursorShape grab_cursor_ = CursorShape::kArrow;
@@ -147,6 +159,10 @@ class GrabPolicy final {
   bool release_motion_pending_ = false;
   std::uint64_t released_ms_ = 0;
   bool recenter_pending_ = false;
+  std::uint64_t centred_frame_ = 0;
+  WindowSize centred_size_;
+  bool recentring_ = false;
+  std::uint64_t centre_pass_frame_ = 0;
 };
 
 struct MouseSense {
@@ -180,6 +196,7 @@ class MouseGrab final {
   void ReportCursor(CursorShape shape, CursorImagePtr image) { policy_.ReportCursor(shape, std::move(image)); }
 
   bool Tick();
+  bool Recentre();
   bool RightButton(bool pressed, WindowPoint at);
   bool FocusGained();
   bool FocusLost();

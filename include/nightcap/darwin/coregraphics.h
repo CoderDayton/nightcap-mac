@@ -19,5 +19,6 @@ loader::HostLibrary make_coregraphics();
 // CGAssociateMouseAndMouseCursorPosition(false), its mouse lock.
 bool mouse_associated();
 bool mouse_lock_centered();
+std::uint64_t mouse_place_warps();
 
 }

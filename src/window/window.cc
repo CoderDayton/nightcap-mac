@@ -101,6 +101,10 @@ struct Host {
   std::uint64_t last_os_pump_ns = 0;
   PanJumpLog pan_log;
   std::optional<platform::PlatformEvent> pending_motion;
+  std::uint32_t held_buttons = 0;
+  std::uint32_t released_early = 0;
+  bool pointer_stale = false;
+  bool unfocused = false;
   std::uint64_t perf_last_ns = 0;
   std::uint64_t perf_last_presents = 0;
 };
@@ -274,13 +278,10 @@ void NotifyFlush(Host& host) {
   g_observer.Call(event);
 }
 
-void SendRecenter(Host& host, GameMouse& mouse) {
-  if (host.game_window == nullptr || !mouse.grab.TakeRecenter()) return;
-  int width = 0, height = 0;
-  SDL_GetWindowSize(host.game_window, &width, &height);
+void SendPointerAt(Host& host, float x, float y) {
   platform::MouseMotionEvent motion;
-  motion.x = static_cast<float>(width) / 2.0F;
-  motion.y = static_cast<float>(height) / 2.0F;
+  motion.x = x;
+  motion.y = y;
   motion.buttons = SDL_GetMouseState(nullptr, nullptr);
   platform::PlatformEvent event;
   event.timestamp_ns = SDL_GetTicksNS();
@@ -288,6 +289,31 @@ void SendRecenter(Host& host, GameMouse& mouse) {
   event.payload = motion;
   g_observer.Call(event);
 }
+
+void SendRecenter(Host& host, GameMouse& mouse) {
+  if (host.game_window == nullptr || !mouse.grab.TakeRecenter()) return;
+  int width = 0, height = 0;
+  SDL_GetWindowSize(host.game_window, &width, &height);
+  SendPointerAt(host, static_cast<float>(width) / 2.0F, static_cast<float>(height) / 2.0F);
+}
+
+void ReleaseHeldButtons(Host& host) {
+  if (host.held_buttons == 0) return;
+  NotifyFlush(host);
+  float x = 0.0F, y = 0.0F;
+  SDL_GetMouseState(&x, &y);
+  for (std::uint8_t button = 1; button <= 31; ++button) {
+    if ((host.held_buttons & SDL_BUTTON_MASK(button)) == 0) continue;
+    platform::PlatformEvent event;
+    event.timestamp_ns = SDL_GetTicksNS();
+    event.window_id = host.game_id;
+    event.payload = platform::MouseButtonEvent{false, button, 1, x, y, false};
+    g_observer.Call(event);
+  }
+  host.released_early |= host.held_buttons;
+  host.held_buttons = 0;
+}
+
 
 bool IsGeometryEvent(std::uint32_t type) {
   return type == SDL_EVENT_WINDOW_MOVED || type == SDL_EVENT_WINDOW_RESIZED ||
@@ -319,6 +345,10 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
   if (for_game && event_window != nullptr) {
     if (type == SDL_EVENT_WINDOW_FOCUS_LOST && mouse != nullptr && !mouse->grab.FocusLost()) {
       std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+    }
+    if (type == SDL_EVENT_WINDOW_FOCUS_LOST) ReleaseHeldButtons(host);
+    if (type == SDL_EVENT_WINDOW_FOCUS_LOST || type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+      host.unfocused = type == SDL_EVENT_WINDOW_FOCUS_LOST;
     }
     if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && mouse != nullptr && !mouse->grab.FocusGained()) {
       std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
@@ -357,6 +387,10 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
   }
 
   if (auto* motion = std::get_if<platform::MouseMotionEvent>(&out.payload)) {
+    if (for_game && event_window == host.game_window && host.unfocused) {
+      host.pointer_stale = true;
+      return;
+    }
     for (const PanNote& note : host.pan_log.Feed(*motion)) std::fputs(Describe(note).c_str(), stderr);
     if (for_game && !motion->relative && mouse != nullptr) {
       const bool has_delta = motion->delta_x != 0.0F || motion->delta_y != 0.0F;
@@ -383,7 +417,26 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
   }
 
   NotifyFlush(host);
+  if (const auto* button = std::get_if<platform::MouseButtonEvent>(&out.payload);
+      button != nullptr && for_game && button->button >= 1 && button->button <= 31) {
+    const std::uint32_t bit = SDL_BUTTON_MASK(button->button);
+    if (button->pressed) {
+      if (std::exchange(host.pointer_stale, false)) SendPointerAt(host, button->x, button->y);
+      host.held_buttons |= bit;
+      host.released_early &= ~bit;
+    } else {
+      host.held_buttons &= ~bit;
+      if ((std::exchange(host.released_early, host.released_early & ~bit) & bit) != 0) return;
+    }
+  }
   g_observer.Call(out);
+  if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && for_game && host.pointer_stale &&
+      SDL_GetMouseFocus() == host.game_window) {
+    host.pointer_stale = false;
+    float x = 0.0F, y = 0.0F;
+    SDL_GetMouseState(&x, &y);
+    SendPointerAt(host, x, y);
+  }
 
   if (!for_game || mouse == nullptr) return;
   if (const auto* button = std::get_if<platform::MouseButtonEvent>(&out.payload);
@@ -633,6 +686,10 @@ void CloseWindow(std::uint32_t id) {
         host->game_id = 0;
         host->shown = false;
         host->pending_motion.reset();
+        host->held_buttons = 0;
+        host->released_early = 0;
+        host->pointer_stale = false;
+        host->unfocused = false;
         host->wanted_fullscreen.reset();
         host->perf_last_presents = 0;
       }
@@ -725,6 +782,9 @@ bool DispatchEvents() {
   }
   NotifyFlush(host);
 
+  if (mouse != nullptr && !mouse->grab.Recentre()) {
+    std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+  }
   if (mouse != nullptr) SendRecenter(host, *mouse);
   if (host.wanted_fullscreen && SDL_GetTicksNS() - host.wanted_since_ns >= kFullscreenSettleNs) {
     host.wanted_fullscreen.reset();

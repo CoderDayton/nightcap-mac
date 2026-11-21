@@ -33,6 +33,13 @@ GrabPlan GrabPolicy::Plan(const GrabEvent& event, const GrabContext& context) {
     case GrabCause::kPointerEntered:
       lock_ = event.lock;
       return Decide(context);
+    case GrabCause::kRecentre: {
+      lock_ = event.lock;
+      recentring_ = true;
+      GrabPlan plan = Decide(context);
+      recentring_ = false;
+      return plan;
+    }
     case GrabCause::kFocusGained:
       focused_ = true;
       lock_ = event.lock;
@@ -61,6 +68,8 @@ GrabPlan GrabPolicy::Release(bool restore, const GrabContext& context) {
   pan_latched_ = false;
   press_at_.reset();
   unlocked_since_.reset();
+  position_since_.reset();
+  position_held_ = false;
   return Order(Target{}, restore, context);
 }
 
@@ -80,7 +89,19 @@ GrabPlan GrabPolicy::Decide(const GrabContext& context) {
   const bool client_pans = !answered || lock.current_position;
   const bool dragging = right_held_ && context.in_game && (client_pans || pan_latched_);
   pan_latched_ = dragging && (pan_latched_ || (answered && lock.current_position));
-  const bool grab = native || dragging;
+  const bool holding = answered && lock.place_warps != seen_place_warps_;
+  if (answered) seen_place_warps_ = lock.place_warps;
+  if (!answered || !lock.current_position || lock.center || !context.in_game) {
+    position_since_.reset();
+    position_held_ = false;
+  } else if (right_held_ && !position_held_) {
+    position_since_.reset();
+  } else if (holding && !position_held_) {
+    if (!position_since_) position_since_ = Moment{context.frame, context.ms};
+    position_held_ = context.frame - position_since_->frame >= kPositionLockFrames &&
+                     context.ms - position_since_->ms >= kPositionLockMs;
+  }
+  const bool grab = native || dragging || position_held_;
   if (native && !dragging && !shown_.grabbed && !context.inside) {
     GrabPlan waiting;
     waiting.ms = context.ms;
@@ -118,13 +139,22 @@ GrabPlan GrabPolicy::Decide(const GrabContext& context) {
 GrabPlan GrabPolicy::Order(const Target& target, bool restore, const GrabContext& context) {
   GrabPlan plan;
   plan.ms = context.ms;
+  plan.frame = context.frame;
+  plan.size = context.size;
   plan.next = shown_;
   const bool center = target.relative && target.center;
   if (target.relative == shown_.grabbed && target.cursor == shown_.cursor && target.image == shown_.image &&
       center == shown_.centered) {
+    const bool resized = center && context.size != centred_size_;
+    const bool settling = center && options_.cursor_visible_while_grabbed && target.cursor != CursorShape::kHidden &&
+                          context.frame > centre_pass_frame_ &&
+                          context.frame - centred_frame_ <= kCentreSettleFrames;
+    if (!recentring_ || (!resized && !settling)) return plan;
+    plan.order = MouseOrder{true, true, target.cursor, target.image, std::nullopt, std::nullopt, false, true};
+    if (shown_.anchor) plan.fallback.restore = Clamp(*shown_.anchor, context.size);
     return plan;
   }
-  MouseOrder order{target.relative, center, target.cursor, target.image, std::nullopt, std::nullopt, false};
+  MouseOrder order{target.relative, center, target.cursor, target.image, std::nullopt, std::nullopt, false, false};
   std::optional<WindowPoint> anchor = shown_.anchor;
   bool anchor_is_centre = shown_.anchor_is_centre;
   if (target.relative && !shown_.grabbed) {
@@ -178,7 +208,12 @@ GrabNotes GrabPolicy::Settle(const GrabPlan& plan, bool applied) {
     released_ms_ = plan.ms;
     (plan.next.grabbed ? notes.grab_started : notes.grab_ended) = true;
   }
-  if (plan.next.centered && !shown_.centered) recenter_pending_ = true;
+  if (plan.next.centered && (!shown_.centered || plan.size != centred_size_)) {
+    recenter_pending_ = true;
+    centred_frame_ = plan.frame;
+    centred_size_ = plan.size;
+  }
+  if (plan.next.centered) centre_pass_frame_ = plan.frame;
   shown_ = plan.next;
   const bool visible = shown_.cursor != CursorShape::kHidden;
   if (visible != was_visible) (visible ? notes.cursor_shown : notes.cursor_hidden) = true;
@@ -205,6 +240,8 @@ std::optional<MouseLock> MouseGrab::AskClient() {
 }
 
 bool MouseGrab::Tick() { return Step(GrabEvent{GrabCause::kTick, AskClient(), {}}); }
+
+bool MouseGrab::Recentre() { return Step(GrabEvent{GrabCause::kRecentre, AskClient(), {}}); }
 
 bool MouseGrab::FocusGained() { return Step(GrabEvent{GrabCause::kFocusGained, AskClient(), {}}); }
 

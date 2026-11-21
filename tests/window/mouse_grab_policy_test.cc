@@ -190,6 +190,82 @@ TEST(GrabCursorTest, WaylandShowsTheCrosshairUnderALockAndKeepsTheDragCursor) {
   EXPECT_EQ(drag.cursor(), CursorShape::kPointer) << "the drag keeps the cursor it started with";
 }
 
+TEST(GrabCentreTest, WaylandOrdersTheCentreAgainOnEachFrameUntilTheLockHasSettled) {
+  MouseRig rig(true);
+  rig.grab.ReportCursor(CursorShape::kCustom, Picture(9));
+  rig.grab.FocusGained();
+  rig.client.lock.center = true;
+  rig.grab.Tick();
+  ASSERT_TRUE(rig.centered());
+  ASSERT_FALSE(rig.mouse.last().recentre);
+  ASSERT_TRUE(rig.grab.TakeRecenter());
+  const std::size_t first = rig.mouse.orders.size();
+  rig.grab.Recentre();
+  EXPECT_EQ(rig.mouse.orders.size(), first) << "one order per presented frame";
+  for (std::uint64_t frame = 1; frame <= GrabPolicy::kCentreSettleFrames; ++frame) {
+    rig.clock.frames = frame;
+    rig.grab.Tick();
+    ASSERT_EQ(rig.mouse.orders.size(), first + frame - 1) << "only after the event queue is drained";
+    rig.grab.Recentre();
+    rig.grab.Recentre();
+    ASSERT_EQ(rig.mouse.orders.size(), first + frame);
+    EXPECT_TRUE(rig.mouse.last().relative && rig.mouse.last().center && rig.mouse.last().recentre);
+    EXPECT_FALSE(rig.grab.TakeRecenter()) << "the client is told about the centre once";
+  }
+  rig.clock.frames += 5;
+  rig.grab.Recentre();
+  EXPECT_EQ(rig.mouse.orders.size(), first + GrabPolicy::kCentreSettleFrames);
+  EXPECT_TRUE(rig.centered());
+}
+
+TEST(GrabCentreTest, AHiddenCursorNeedsNoSecondOrder) {
+  MouseRig x11;
+  x11.grab.ReportCursor(CursorShape::kCustom, Picture(9));
+  Lock(x11);
+  MouseRig hidden(true);
+  Lock(hidden);
+  for (MouseRig* rig : {&x11, &hidden}) {
+    rig->client.lock.center = true;
+    const std::size_t before = rig->mouse.orders.size();
+    rig->clock.frames = 3;
+    rig->grab.Recentre();
+    EXPECT_EQ(rig->mouse.orders.size(), before);
+  }
+}
+
+TEST(GrabCentreTest, AResizeUnderALockCentresAgainAndTellsTheClient) {
+  for (const bool wayland : {false, true}) {
+    MouseRig rig(wayland);
+    rig.grab.FocusGained();
+    rig.client.lock.center = true;
+    rig.grab.Tick();
+    ASSERT_TRUE(rig.centered());
+    ASSERT_TRUE(rig.grab.TakeRecenter());
+    const std::size_t before = rig.mouse.orders.size();
+    rig.mouse.size = WindowSize{400, 300};
+    rig.grab.Recentre();
+    ASSERT_EQ(rig.mouse.orders.size(), before + 1);
+    EXPECT_TRUE(rig.mouse.last().relative && rig.mouse.last().center && rig.mouse.last().recentre);
+    EXPECT_TRUE(rig.grab.TakeRecenter());
+    rig.grab.Recentre();
+    EXPECT_EQ(rig.mouse.orders.size(), before + 1);
+    EXPECT_FALSE(rig.grab.TakeRecenter());
+  }
+}
+
+TEST(GrabCentreTest, AFailedRepeatReleasesTheGrab) {
+  MouseRig rig(true);
+  rig.grab.ReportCursor(CursorShape::kCustom, Picture(9));
+  rig.grab.FocusGained();
+  rig.client.lock.center = true;
+  rig.grab.Tick();
+  rig.mouse.fail = true;
+  rig.clock.frames = 1;
+  EXPECT_FALSE(rig.grab.Recentre());
+  EXPECT_FALSE(rig.grabbed());
+  EXPECT_FALSE(rig.mouse.last().relative);
+}
+
 TEST(GrabRestoreTest, LeavingACentredLockRestoresToTheCentreAndAnnouncesIt) {
   MouseRig rig;
   Lock(rig);

@@ -133,6 +133,7 @@ Id key_window();
 const std::vector<Id>& open_windows();
 bool any_window_visible();
 void note_window_closed();
+void forget_drag_target(Id view);
 void note_focus_changed();
 void window_deliver(Id window, const appkit::RawEvent& event);
 void text_input_focus_changed();
