@@ -237,8 +237,8 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
   const VkCommandBuffer commands = state.submission.recording.commands;
   const ShaderLayout& layout = render.pipeline->layout();
   if (((render.dirty / kDirtySets) & kAllSets) != 0) {
-    for (const ShaderLayout::Slot& slot : layout.slots) {
-      if (slot.kind != air::SlotKind::kTexture) continue;
+    for (const std::uint32_t member : layout.by_set[air::DescriptorSet(air::SlotKind::kTexture)]) {
+      const ShaderLayout::Slot& slot = layout.slots[member];
       const std::shared_ptr<Texture>& texture = (*state.bindings)[static_cast<std::size_t>(slot.stage)].textures[slot.index];
       if (texture == nullptr || texture->is_drawable()) continue;
       const VkImageLayout wanted = ShaderImageLayout(*texture);

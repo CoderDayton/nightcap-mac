@@ -110,6 +110,7 @@ EncodeTotals& EncodeTotalsNow();
 struct BoundSets {
   VkPipelineLayout layout = VK_NULL_HANDLE;
   std::array<VkDescriptorSet, 3> sets{};
+  std::array<std::vector<std::uint64_t>, 3> contents;
   bool pushed = false;
   std::array<std::uint32_t, 2 * air::kMostBuffersPerStage> offsets{};
 };

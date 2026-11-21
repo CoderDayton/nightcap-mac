@@ -95,7 +95,7 @@ Device::~Device() {
   recycler_.reset();
 }
 
-Result<std::unique_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, std::uint64_t length,
+Result<std::shared_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, std::uint64_t length,
                                                StorageMode storage) {
   perf::TraceScope zone(perf::ActiveProfileTrace(), "create buffer", "memory");
   zone.Arg("kib", static_cast<std::int64_t>(length >> 10));
@@ -113,7 +113,7 @@ Result<std::unique_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
                VK_BUFFER_USAGE_TRANSFER_DST_BIT;
   if (storage != StorageMode::kPrivate) {
     if (const auto reused = device->recycler().Take(length, storage)) {
-      std::unique_ptr<Buffer> out(new Buffer());
+      std::shared_ptr<Buffer> out = std::make_shared<Buffer>(Key{});
       out->buffer_ = reused->buffer;
       out->allocation_ = reused->allocation;
       out->length_ = reused->length;
@@ -136,7 +136,7 @@ Result<std::unique_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
       allocation.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
     }
   }
-  std::unique_ptr<Buffer> out(new Buffer());
+  std::shared_ptr<Buffer> out = std::make_shared<Buffer>(Key{});
   VmaAllocationInfo allocated{};
   if (const VkResult result = vmaCreateBuffer(device->vulkan().allocator(), &info, &allocation, &out->buffer_,
                                               &out->allocation_, &allocated);

@@ -79,6 +79,22 @@ fnd::Id make(fnd::Class cls, T* held) {
 }
 
 template <typename T>
+void dealloc_inline(fnd::Id self, fnd::Sel) {
+  std::destroy_at(fnd::state<T>(self));
+  fnd::state_slot(self) = nullptr;
+  objc::instance_dispose(self);
+}
+
+template <typename T>
+fnd::Id make_inline(fnd::Class cls) {
+  const std::size_t size = objc::class_instance_size(cls);
+  const std::size_t at = (size + alignof(T) - 1) & ~(alignof(T) - 1);
+  fnd::Id object = objc::instance_create(cls, at - size + sizeof(T));
+  fnd::state_slot(object) = new (reinterpret_cast<char*>(object) + at) T;
+  return object;
+}
+
+template <typename T>
 fnd::Id device_getter(fnd::Id self, fnd::Sel) {
   return fnd::state<T>(self)->device.object;
 }

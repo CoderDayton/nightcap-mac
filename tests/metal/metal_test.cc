@@ -159,7 +159,7 @@ TEST_F(MetalDeviceTest, RecyclerKeepsUpWithAStreamOfStagingBuffers) {
   constexpr std::uint64_t kLength = std::uint64_t{12630} << 10;
   constexpr int kCreates = 300;
   constexpr int kInFlight = 15;
-  std::deque<std::unique_ptr<Buffer>> live;
+  std::deque<std::shared_ptr<Buffer>> live;
   int fast = 0;
   for (int i = 0; i < kCreates; ++i) {
     const auto started = std::chrono::steady_clock::now();

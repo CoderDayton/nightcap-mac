@@ -86,6 +86,7 @@ struct ShaderLayout {
 
   std::shared_ptr<Device> device;
   std::vector<Slot> slots;
+  std::array<std::vector<std::uint32_t>, 3> by_set;
   std::array<VkDescriptorSetLayout, 3> sets{};
   VkPipelineLayout layout = VK_NULL_HANDLE;
   VkShaderStageFlags push_stages = 0;

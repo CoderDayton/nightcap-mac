@@ -79,6 +79,7 @@ Result<void> BuildLayout(ShaderLayout& out, std::shared_ptr<Device> device,
       binding.descriptorCount = 1;
       binding.stageFlags = StageBit(entry->stage);
       bindings[air::DescriptorSet(slot.kind)].push_back(binding);
+      out.by_set[air::DescriptorSet(slot.kind)].push_back(static_cast<std::uint32_t>(out.slots.size()));
       out.slots.push_back(slot);
     }
   }

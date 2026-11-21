@@ -181,6 +181,47 @@ TEST_F(MetalDrawTest, SamplesATextureWithItsOriginAtTheTopLeft) {
   EXPECT_EQ(pixels[At(kSize - 2, kSize - 2)], kWhite);
 }
 
+TEST_F(MetalDrawTest, EachDrawSamplesTheTextureBoundForItWhenTexturesAlternate) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto red = Target(kRGBA8Unorm, 2);
+  auto green = Target(kRGBA8Unorm, 2);
+  auto pipeline = Pipeline(Describe(kTextureFragmentShader));
+  auto made = Sampler::Create(device_, {});
+  ASSERT_TRUE(target && red && green && pipeline && made);
+  const std::shared_ptr<Sampler> sampler(std::move(*made));
+  const auto vertices = Holding<Vertex>(
+      {{{-1, 1, 0, 1}, {0, 0, 0, 0}}, {{3, 1, 0, 1}, {2, 0, 0, 0}}, {{-1, -3, 0, 1}, {0, 2, 0, 0}}});
+  const auto uniforms = Holding<float>({0, 0, 0, 0});
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(red, {1, 0, 0, 1})));
+  buffer->EndRenderPass();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(green, {0, 1, 0, 1})));
+  buffer->EndRenderPass();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  buffer->SetRenderPipeline(pipeline);
+  const std::uint32_t band = kSize / 4;
+  const std::shared_ptr<Texture> order[] = {red, red, green, red};
+  for (std::uint32_t i = 0; i < 4; ++i) {
+    buffer->SetBuffer(Stage::kVertex, 0, vertices, 0);
+    buffer->SetBuffer(Stage::kVertex, 1, uniforms, 0);
+    buffer->SetTexture(Stage::kFragment, 0, order[i]);
+    buffer->SetSampler(Stage::kFragment, 0, sampler);
+    buffer->SetScissor(0, i * band, kSize, band);
+    const Result<void> drawn = buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0);
+    ASSERT_TRUE(drawn) << drawn.error().message;
+  }
+  buffer->EndRenderPass();
+  Run(*buffer);
+
+  const std::vector<Pixel> pixels = Read(target);
+  const Pixel kRed{255, 0, 0, 255};
+  const Pixel kGreen{0, 255, 0, 255};
+  EXPECT_EQ(pixels[At(1, 0)], kRed);
+  EXPECT_EQ(pixels[At(1, band)], kRed);
+  EXPECT_EQ(pixels[At(1, 2 * band)], kGreen);
+  EXPECT_EQ(pixels[At(1, 3 * band)], kRed);
+}
+
 TEST_F(MetalDrawTest, ADrawSamplingWhatAnEarlierPassDrewKeepsThePassesEarlierDraws) {
   auto target = Target(kRGBA8Unorm, kSize);
   auto texture = Target(kRGBA8Unorm, 2);

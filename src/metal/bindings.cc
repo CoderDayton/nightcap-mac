@@ -319,10 +319,57 @@ namespace {
 BoundSets* BoundFor(const ShaderResources& resources) {
   BoundSets* bound = resources.bound;
   if (bound != nullptr && bound->layout != resources.layout->layout) {
-    *bound = {};
     bound->layout = resources.layout->layout;
+    bound->sets = {};
+    for (std::vector<std::uint64_t>& contents : bound->contents) contents.clear();
+    bound->pushed = false;
+    bound->offsets = {};
   }
   return bound;
+}
+
+Result<VkDescriptorSet> WriteSet(const ShaderResources& resources, std::uint32_t set,
+                                 std::span<const std::uint64_t> contents) {
+  const ShaderLayout& layout = *resources.layout;
+  const std::vector<std::uint32_t>& members = layout.by_set[set];
+  std::vector<VkDescriptorBufferInfo> buffers(members.size());
+  std::vector<VkDescriptorImageInfo> images(members.size());
+  std::vector<VkWriteDescriptorSet> writes;
+  writes.reserve(members.size());
+  std::vector<std::shared_ptr<const void>> holds;
+  holds.reserve(members.size() + 1);
+  if (resources.render_owner != nullptr) holds.push_back(*resources.render_owner);
+  if (resources.compute_owner != nullptr) holds.push_back(*resources.compute_owner);
+  for (std::size_t n = 0; n < members.size(); ++n) {
+    const ShaderLayout::Slot& slot = layout.slots[members[n]];
+    const StageBindings& bound = (*resources.bindings)[static_cast<std::size_t>(slot.stage)];
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstBinding = slot.binding;
+    write.descriptorCount = 1;
+    if (slot.kind == air::SlotKind::kBuffer) {
+      const std::shared_ptr<Buffer>& buffer = bound.buffers[slot.index].buffer;
+      write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+      buffers[n] = {buffer->handle(), 0, VK_WHOLE_SIZE};
+      write.pBufferInfo = &buffers[n];
+      holds.push_back(buffer);
+    } else if (slot.kind == air::SlotKind::kTexture) {
+      const std::shared_ptr<Texture>& texture = bound.textures[slot.index];
+      write.descriptorType = slot.storage ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+      images[n] = {VK_NULL_HANDLE, texture->view(), ShaderImageLayout(*texture)};
+      write.pImageInfo = &images[n];
+      holds.push_back(texture);
+    } else {
+      const std::shared_ptr<Sampler>& sampler = bound.samplers[slot.index];
+      write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+      images[n] = {sampler->handle(), VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+      write.pImageInfo = &images[n];
+      holds.push_back(sampler);
+    }
+    writes.push_back(write);
+  }
+  return resources.cache->Add(contents, layout.sets[set], writes, std::move(holds), resources.submission,
+                              *resources.keep, resources.local);
 }
 
 }
@@ -330,81 +377,48 @@ BoundSets* BoundFor(const ShaderResources& resources) {
 Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
   const ShaderLayout& layout = *resources.layout;
   BoundSets* given = BoundFor(resources);
-  thread_local std::vector<VkDescriptorBufferInfo> buffers;
-  thread_local std::vector<VkDescriptorImageInfo> images;
-  thread_local std::vector<VkWriteDescriptorSet> writes;
   thread_local std::vector<std::uint64_t> contents;
-  thread_local std::vector<const std::shared_ptr<Buffer>*> used_buffers;
-  thread_local std::vector<const std::shared_ptr<Sampler>*> used_samplers;
-  thread_local std::vector<const std::shared_ptr<Texture>*> used_textures;
-  // Sized first: the writes point into these.
-  if (buffers.size() < layout.slots.size()) {
-    buffers.resize(layout.slots.size());
-    images.resize(layout.slots.size());
-  }
   for (std::uint32_t set = 0; set < layout.sets.size(); ++set) {
-    if ((kinds & (1U << set)) == 0) continue;
-    writes.clear();
-    used_buffers.clear();
-    used_samplers.clear();
-    used_textures.clear();
+    const std::vector<std::uint32_t>& members = layout.by_set[set];
+    if ((kinds & (1U << set)) == 0 || members.empty()) continue;
     contents.assign(1, reinterpret_cast<std::uint64_t>(layout.sets[set]));
-    for (std::size_t i = 0; i < layout.slots.size(); ++i) {
-      const ShaderLayout::Slot& slot = layout.slots[i];
-      if (air::DescriptorSet(slot.kind) != set) continue;
+    for (const std::uint32_t member : members) {
+      const ShaderLayout::Slot& slot = layout.slots[member];
       const StageBindings& bound = (*resources.bindings)[static_cast<std::size_t>(slot.stage)];
-      VkWriteDescriptorSet write{};
-      write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-      write.dstBinding = slot.binding;
-      write.descriptorCount = 1;
+      VkDescriptorType type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
       if (slot.kind == air::SlotKind::kBuffer) {
         const std::shared_ptr<Buffer>& buffer = bound.buffers[slot.index].buffer;
         if (buffer == nullptr) return std::unexpected(Unbound("buffer", slot));
-        write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        buffers[i] = {buffer->handle(), 0, VK_WHOLE_SIZE};
-        write.pBufferInfo = &buffers[i];
         contents.push_back(reinterpret_cast<std::uint64_t>(buffer->handle()));
-        used_buffers.push_back(&buffer);
       } else if (slot.kind == air::SlotKind::kTexture) {
         const std::shared_ptr<Texture>& texture = bound.textures[slot.index];
         const bool usable = texture != nullptr && !texture->is_drawable() &&
                             (!slot.storage || (texture->descriptor().usage & kTextureUsageShaderWrite) != 0);
         if (!usable) return std::unexpected(Unbound("texture", slot));
-        write.descriptorType = slot.storage ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-        images[i] = {VK_NULL_HANDLE, texture->view(), ShaderImageLayout(*texture)};
-        write.pImageInfo = &images[i];
-        contents.push_back(reinterpret_cast<std::uint64_t>(images[i].imageView));
-        contents.push_back(static_cast<std::uint32_t>(images[i].imageLayout));
-        used_textures.push_back(&texture);
+        type = slot.storage ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        contents.push_back(reinterpret_cast<std::uint64_t>(texture->view()));
+        contents.push_back(static_cast<std::uint32_t>(ShaderImageLayout(*texture)));
         std::vector<std::shared_ptr<Texture>>& reads = *resources.textures;
         if (std::find(reads.begin(), reads.end(), texture) == reads.end()) reads.push_back(texture);
       } else {
         const std::shared_ptr<Sampler>& sampler = bound.samplers[slot.index];
         if (sampler == nullptr) return std::unexpected(Unbound("sampler", slot));
-        write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-        images[i] = {sampler->handle(), VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-        write.pImageInfo = &images[i];
-        contents.push_back(reinterpret_cast<std::uint64_t>(images[i].sampler));
-        used_samplers.push_back(&sampler);
+        type = VK_DESCRIPTOR_TYPE_SAMPLER;
+        contents.push_back(reinterpret_cast<std::uint64_t>(sampler->handle()));
       }
-      contents.push_back((std::uint64_t{write.dstBinding} << 32) | static_cast<std::uint32_t>(write.descriptorType));
-      writes.push_back(write);
+      contents.push_back((std::uint64_t{slot.binding} << 32) | static_cast<std::uint32_t>(type));
     }
-    if (writes.empty()) continue;
+    if (given != nullptr && given->sets[set] != VK_NULL_HANDLE && given->contents[set] == contents) {
+      if (resources.counts != nullptr) ++resources.counts->set_skipped;
+      continue;
+    }
     VkDescriptorSet allocated = resources.cache->Find(contents, resources.submission, *resources.keep, resources.local);
     if (allocated == VK_NULL_HANDLE) {
-      std::vector<std::shared_ptr<const void>> holds;
-      holds.reserve(used_buffers.size() + used_samplers.size() + used_textures.size() + 1);
-      if (resources.render_owner != nullptr) holds.push_back(*resources.render_owner);
-      if (resources.compute_owner != nullptr) holds.push_back(*resources.compute_owner);
-      for (const std::shared_ptr<Buffer>* buffer : used_buffers) holds.push_back(*buffer);
-      for (const std::shared_ptr<Sampler>* sampler : used_samplers) holds.push_back(*sampler);
-      for (const std::shared_ptr<Texture>* texture : used_textures) holds.push_back(*texture);
-      NIGHTCAP_TRY(made, resources.cache->Add(contents, layout.sets[set], writes, std::move(holds),
-                                              resources.submission, *resources.keep, resources.local));
+      NIGHTCAP_TRY(made, WriteSet(resources, set, contents));
       allocated = made;
       if (resources.counts != nullptr) ++resources.counts->set_writes;
     }
+    if (given != nullptr) given->contents[set] = contents;
     if (given != nullptr && set < given->sets.size() && given->sets[set] == allocated) {
       if (resources.counts != nullptr) ++resources.counts->set_skipped;
       continue;
@@ -420,8 +434,8 @@ Result<void> PushBufferOffsets(const ShaderResources& resources) {
   const ShaderLayout& layout = *resources.layout;
   if (layout.push_bytes == 0) return {};
   std::array<std::uint32_t, 2 * air::kMostBuffersPerStage> offsets{};
-  for (const ShaderLayout::Slot& slot : layout.slots) {
-    if (slot.kind != air::SlotKind::kBuffer) continue;
+  for (const std::uint32_t member : layout.by_set[air::DescriptorSet(air::SlotKind::kBuffer)]) {
+    const ShaderLayout::Slot& slot = layout.slots[member];
     const std::uint64_t offset = (*resources.bindings)[static_cast<std::size_t>(slot.stage)].buffers[slot.index].offset;
     if (offset % 4 != 0 || offset > 0xFFFFFFFFU) return std::unexpected(Unbound("buffer", slot));
     offsets[slot.push_offset / 4] = static_cast<std::uint32_t>(offset);

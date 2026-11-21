@@ -240,7 +240,11 @@ Id new_buffer(Id self, std::uint64_t length, std::uint64_t options, const void* 
     return nullptr;
   }
   if (bytes != nullptr) std::memcpy((*buffer)->contents(), bytes, length);
-  return make(g_buffer_class, new BufferState{{objc::retain(self)}, std::move(*buffer)});
+  Id object = make_inline<BufferState>(g_buffer_class);
+  BufferState& held = *state<BufferState>(object);
+  held.device.object = objc::retain(self);
+  held.buffer = std::move(*buffer);
+  return object;
 }
 Id device_new_buffer(Id self, Sel, std::uint64_t length, std::uint64_t options) {
   perf::TraceScope zone(perf::ActiveProfileTrace(), "newBuffer", "metal");
@@ -386,7 +390,7 @@ void define_classes() {
   add_pipeline_methods(device);
   g_device_class = device.finish();
 
-  Builder buffer = object_class("NightcapMTLBuffer", &dealloc<BufferState>);
+  Builder buffer = object_class("NightcapMTLBuffer", &dealloc_inline<BufferState>);
   buffer.method("device", device_getter<BufferState>)
       .method("contents", buffer_contents)
       .method("length", buffer_length)
@@ -394,7 +398,7 @@ void define_classes() {
       .method("didModifyRange:", buffer_did_modify);
   g_buffer_class = buffer.finish();
 
-  Builder texture = object_class("NightcapMTLTexture", &dealloc<TextureState>);
+  Builder texture = object_class("NightcapMTLTexture", &dealloc_inline<TextureState>);
   texture.method("device", device_getter<TextureState>)
       .method("width", texture_width)
       .method("height", texture_height)
@@ -527,10 +531,11 @@ std::shared_ptr<Buffer> buffer_of(Id buffer) {
 }
 
 Id new_texture(Id device, std::shared_ptr<Texture> texture) {
-  auto* held = new TextureState;
+  Id object = make_inline<TextureState>(g_texture_class);
+  TextureState* held = state<TextureState>(object);
   held->device.object = objc::retain(device);
   held->texture = std::move(texture);
-  return make(g_texture_class, held);
+  return object;
 }
 
 void note_blit_upload(Id texture, std::uint64_t slice, std::uint64_t level, Triple origin, Triple size,

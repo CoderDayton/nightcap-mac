@@ -46,9 +46,15 @@ std::int64_t LiveTextures();
 class Buffer final {
  public:
   // A private buffer has no contents(); the others stay mapped for life.
-  static Result<std::unique_ptr<Buffer>> Create(std::shared_ptr<Device> device, std::uint64_t length,
+  static Result<std::shared_ptr<Buffer>> Create(std::shared_ptr<Device> device, std::uint64_t length,
                                                 StorageMode storage);
   ~Buffer();
+
+ private:
+  struct Key {};
+
+ public:
+  explicit Buffer(Key) {}
 
   Buffer(const Buffer&) = delete;
   Buffer& operator=(const Buffer&) = delete;
@@ -59,8 +65,6 @@ class Buffer final {
   StorageMode storage() const { return storage_; }
 
  private:
-  Buffer() = default;
-
   std::shared_ptr<Device> device_;
   VkBuffer buffer_ = VK_NULL_HANDLE;
   VmaAllocation_T* allocation_ = nullptr;
