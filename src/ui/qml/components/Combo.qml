@@ -29,7 +29,7 @@ T.ComboBox {
     implicitWidth: Math.max(Style.px(96), Math.min(Style.px(300), Math.ceil(combo.widest()) + leftPadding + rightPadding))
     implicitHeight: Style.control
     leftPadding: Style.unit * 2.5
-    rightPadding: Style.unit * 7
+    rightPadding: Style.px(14) + Style.unit * 4
     model: combo.options
     textRole: "label"
     valueRole: "value"
