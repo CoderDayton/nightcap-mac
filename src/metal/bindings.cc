@@ -108,12 +108,17 @@ std::atomic<std::uint64_t>& LiveSets() {
 
 std::uint64_t CachedDescriptorSets() { return LiveSets().load(std::memory_order_relaxed); }
 
+struct DescriptorCache::Held {
+  std::shared_ptr<const void> resource;
+  bool dead = false;
+};
+
 struct DescriptorCache::Entry {
   std::shared_ptr<Pools> pools;
   VkDescriptorPool pool = VK_NULL_HANDLE;
   VkDescriptorSet set = VK_NULL_HANDLE;
   std::vector<std::uint64_t> contents;
-  std::vector<std::shared_ptr<const void>> holds;
+  std::vector<std::shared_ptr<Held>> holds;
   std::uint64_t used = 0;
   std::uint64_t stamp = 0;
   std::uint64_t kept_by = 0;
@@ -197,14 +202,20 @@ void DescriptorCache::DropOrphansNow() {
 }
 
 void DescriptorCache::DropOrphans(std::vector<std::shared_ptr<Entry>>& evicted) {
-  held_.clear();
-  for (const auto& [hash, entry] : entries_) {
-    for (const std::shared_ptr<const void>& hold : entry->holds) ++held_[hold.get()];
+  bool any = false;
+  for (auto it = held_.begin(); it != held_.end();) {
+    if (it->second->resource.use_count() > 1) {
+      ++it;
+      continue;
+    }
+    it->second->dead = true;
+    any = true;
+    it = held_.erase(it);
   }
+  if (!any) return;
   for (auto it = entries_.begin(); it != entries_.end();) {
-    const bool orphaned = std::ranges::any_of(it->second->holds, [&](const std::shared_ptr<const void>& hold) {
-      return hold.use_count() <= static_cast<long>(held_[hold.get()]);
-    });
+    const bool orphaned =
+        std::ranges::any_of(it->second->holds, [](const std::shared_ptr<Held>& held) { return held->dead; });
     if (orphaned) {
       evicted.push_back(std::move(it->second));
       it = entries_.erase(it);
@@ -226,7 +237,6 @@ Result<VkDescriptorSet> DescriptorCache::Add(std::span<const std::uint64_t> cont
   for (VkWriteDescriptorSet& write : writes) write.dstSet = entry->set;
   vkUpdateDescriptorSets(pools_->vk, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
   entry->contents.assign(contents.begin(), contents.end());
-  entry->holds = std::move(holds);
   entry->kept_by = submission;
   keep.push_back(entry);
   const std::uint64_t hash = Mix(contents);
@@ -234,6 +244,12 @@ Result<VkDescriptorSet> DescriptorCache::Add(std::span<const std::uint64_t> cont
 
   std::vector<std::shared_ptr<Entry>> evicted;
   const std::lock_guard guard(lock_);
+  entry->holds.reserve(holds.size());
+  for (std::shared_ptr<const void>& resource : holds) {
+    std::shared_ptr<Held>& held = held_[resource.get()];
+    if (held == nullptr) held = std::make_shared<Held>(Held{std::move(resource)});
+    entry->holds.push_back(held);
+  }
   entry->used = generation_;
   entry->stamp = ++lookups_;
   entries_.emplace(hash, entry);

@@ -110,6 +110,37 @@ TEST_F(DescriptorCacheTest, ASetWhoseResourcesOnlyTheCacheHoldsIsDropped) {
   EXPECT_NE(cache.Find(Key(kept), 2, later), VK_NULL_HANDLE);
 }
 
+TEST_F(DescriptorCacheTest, ReleasingOneResourceDropsOnlyTheSetsThatPointAtIt) {
+  DescriptorCache cache(device_);
+  auto shared = MakeSampler();
+  ASSERT_NE(shared, nullptr);
+  std::weak_ptr<Sampler> watched;
+  std::vector<std::shared_ptr<const void>> keep;
+  {
+    auto released = MakeSampler();
+    ASSERT_NE(released, nullptr);
+    watched = released;
+    const VkDescriptorImageInfo image{shared->handle(), VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    write.pImageInfo = &image;
+    const std::vector<std::uint64_t> both{reinterpret_cast<std::uint64_t>(layout_), 1, 2};
+    ASSERT_TRUE(cache.Add(both, layout_, std::span(&write, 1), {shared, released}, 1, keep));
+  }
+  ASSERT_TRUE(Add(cache, shared, 1, keep));
+  keep.clear();
+  EXPECT_EQ(cache.size(), 2U);
+  cache.DropOrphansNow();
+  EXPECT_EQ(cache.size(), 1U);
+  EXPECT_TRUE(watched.expired());
+  std::vector<std::shared_ptr<const void>> later;
+  EXPECT_NE(cache.Find(Key(shared), 2, later), VK_NULL_HANDLE);
+  cache.DropOrphansNow();
+  EXPECT_EQ(cache.size(), 1U) << "a resource the client still holds keeps its sets";
+}
+
 TEST_F(DescriptorCacheTest, AFullCacheEvictsItsLeastRecentlyUsedHalf) {
   DescriptorCache cache(device_);
   auto sampler = MakeSampler();

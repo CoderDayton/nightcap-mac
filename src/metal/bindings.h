@@ -68,6 +68,7 @@ class DescriptorCache {
 
  private:
   struct Pools;
+  struct Held;
   void Maintain(bool crowded, std::vector<std::shared_ptr<Entry>>& evicted);
   void Sweep(bool crowded, std::vector<std::shared_ptr<Entry>>& evicted);
   void DropOrphans(std::vector<std::shared_ptr<Entry>>& evicted);
@@ -76,7 +77,7 @@ class DescriptorCache {
   std::shared_ptr<Pools> pools_;
   std::mutex lock_;
   std::unordered_multimap<std::uint64_t, std::shared_ptr<Entry>> entries_;
-  std::unordered_map<const void*, std::uint32_t> held_;
+  std::unordered_map<const void*, std::shared_ptr<Held>> held_;
   std::uint64_t generation_ = 0;
   std::uint64_t lookups_ = 0;
   std::int64_t next_sweep_ns_ = 0;
