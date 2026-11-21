@@ -8,7 +8,7 @@ import org.kde.kirigami as Kirigami
 QtObject {
     readonly property font desktopFont: Kirigami.Theme.defaultFont
     readonly property real fontPoints: desktopFont.pointSize > 0 ? desktopFont.pointSize : desktopFont.pixelSize * 0.75
-    readonly property real scale: Math.min(2, Math.max(1, fontPoints / 10))
+    readonly property real scale: Math.min(1.5, Math.max(1, 1 + (fontPoints - 10) / 20))
     readonly property int unit: 4
     readonly property int radius: 8
     readonly property int radiusSmall: 6
