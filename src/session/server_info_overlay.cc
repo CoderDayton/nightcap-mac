@@ -1,5 +1,6 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 dim-ghub
+// SPDX-License-Identifier: GPL-3.0-or-later AND Apache-2.0
 
 #include "nightcap/session/server_info_overlay.h"
 
