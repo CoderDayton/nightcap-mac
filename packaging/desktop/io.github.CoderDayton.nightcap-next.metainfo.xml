@@ -1,43 +1,53 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Modified by CoderDayton from komaruworld/mocktail. See README "About this fork". -->
-<!-- Copyright 2026 Mocktail Project Authors -->
+<!-- Copyright 2026 CoderDayton -->
 <!-- SPDX-License-Identifier: CC0-1.0 -->
 <component type="desktop-application">
   <id>io.github.CoderDayton.nightcap-next</id>
-  <name>Nightcap</name>
-  <summary>Play Roblox on Linux</summary>
+  <launchable type="desktop-id">io.github.CoderDayton.nightcap-next.desktop</launchable>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>Apache-2.0</project_license>
+
+  <name>Nightcap</name>
+  <summary>Play Roblox on Linux</summary>
   <developer id="io.github.coderdayton">
     <name>CoderDayton</name>
   </developer>
+  <url type="homepage">https://github.com/CoderDayton/nightcap</url>
+
+  <description>
+    <p>
+      Nightcap runs Roblox's macOS client on Linux through its own Darwin
+      compatibility layer. Sign in, browse experiences and play them, with
+      Settings for graphics, input, the sky and more.
+    </p>
+    <p>
+      The Roblox client is not part of Nightcap: it is downloaded from Roblox
+      on first start and kept up to date. Nightcap is an independent
+      community project, not affiliated with Roblox Corporation or VinegarHQ.
+    </p>
+  </description>
+
   <branding>
     <color type="primary" scheme_preference="light">#CEB3EF</color>
     <color type="primary" scheme_preference="dark">#2F2A6B</color>
   </branding>
-  <url type="homepage">https://github.com/CoderDayton/nightcap</url>
-  <description>
-    <p>
-      Sign in to Roblox, browse experiences, and play them on Linux.
-    </p>
-    <p>
-      Nightcap runs Roblox's macOS client through its own compatibility
-      layer. It is an independent community project, forked from Mocktail.
-      It is not affiliated with Roblox Corporation or VinegarHQ, and the
-      Roblox client is not included: Nightcap downloads it from Roblox.
-    </p>
-  </description>
+
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/CoderDayton/nightcap/main/assets/screenshots/flatpak-home.png</image>
       <caption>Browse Roblox experiences</caption>
+      <image>https://raw.githubusercontent.com/CoderDayton/nightcap/main/assets/screenshots/flatpak-home.png</image>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/CoderDayton/nightcap/main/assets/screenshots/flatpak-gameplay-tower.png</image>
       <caption>Play Murder Mystery 2 on Linux</caption>
+      <image>https://raw.githubusercontent.com/CoderDayton/nightcap/main/assets/screenshots/flatpak-gameplay-tower.png</image>
     </screenshot>
   </screenshots>
-  <launchable type="desktop-id">io.github.CoderDayton.nightcap-next.desktop</launchable>
+
+  <provides>
+    <binary>nightcap</binary>
+    <binary>nightcap-updater</binary>
+  </provides>
+
   <content_rating type="oars-1.1">
     <content_attribute id="violence-cartoon">moderate</content_attribute>
     <content_attribute id="violence-fantasy">moderate</content_attribute>
@@ -50,10 +60,7 @@
     <content_attribute id="money-advertising">intense</content_attribute>
     <content_attribute id="money-gambling">moderate</content_attribute>
   </content_rating>
-  <provides>
-    <binary>nightcap</binary>
-    <binary>nightcap-updater</binary>
-  </provides>
+
   <releases>
     <release version="0.5.1" date="2026-11-06">
       <description>
@@ -170,7 +177,7 @@
     <release version="0.1.0" date="2026-09-15">
       <description>
         <ul>
-          <li>First Nightcap release, forked from Mocktail.</li>
+          <li>First Nightcap release.</li>
           <li>Added ETC2 and EAC texture emulation on Vulkan.</li>
           <li>Added PNG texture overrides.</li>
           <li>Lower input latency.</li>

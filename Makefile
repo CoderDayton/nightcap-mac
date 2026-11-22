@@ -10,7 +10,7 @@ PREFIX            ?= /usr
 DIST              ?= dist
 APPIMAGE          ?= $(DIST)/Nightcap-x86_64.AppImage
 FLATPAK_BUILD_DIR ?= build-flatpak
-FLATPAK_MANIFEST  ?= packaging/flatpak/io.github.CoderDayton.nightcap-next.json
+FLATPAK_MANIFEST  ?= packaging/flatpak/io.github.CoderDayton.nightcap-next.yml
 
 define build_tree
 	@git submodule update --init --recursive
@@ -50,7 +50,7 @@ settings: build ## Open Settings from the Release build
 	@$(BINARY) --settings
 
 appimage: build ## AppImage from the Release build (needs quick-sharun)
-	@packaging/appimage/package.sh --build-dir "$(BUILD_DIR)" --appimage "$(APPIMAGE)"
+	@packaging/appimage/build.sh --build-dir "$(BUILD_DIR)" --appimage "$(APPIMAGE)"
 
 arch: ## Arch package of this checkout, written to dist/
 	@env -C packaging/arch PKGDEST="$(abspath $(DIST))" NIGHTCAP_SOURCE_DIR="$(CURDIR)" makepkg -f

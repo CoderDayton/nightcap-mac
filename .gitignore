@@ -1,142 +1,41 @@
-# Build
-/build/
-/build-*/
-/build_*/
-/build-flatpak/
-/build-anylinux*/
-/.flatpak-builder/
+/build*/
 /cmake-build-*/
-/out/
 /dist/
-/bin/
-/lib/
-/CMakeFiles/
-CMakeCache.txt
-CMakeScripts/
-cmake_install.cmake
-install_manifest.txt
-compile_commands.json
-CTestTestfile.cmake
-DartConfiguration.tcl
-Testing/
+/.flatpak-builder/
+/result
+/result-*
 CMakeUserPresets.json
-*.cmake.user
+compile_commands.json
 
-# local direnv development shell cache
+.cache/
 .direnv/
+.venv/
+__pycache__/
+*.py[cod]
 
-# clangd cache
-.cache
-
-*.o
-*.obj
-*.a
-*.lib
-*.so
-*.so.*
-*.dylib
-*.dll
-*.exe
-*.out
-*.app
-*.d
-*.lo
-*.la
-*.mod
-*.smod
-*.gch
-*.pch
-
-*.make
-*.ninja
-.ninja_deps
-.ninja_log
-Makefile.cmake
-
-/_deps/
-/cmake-build-debug/
-/cmake-build-release/
-
-# Roblox payload
-/rbx_bin/
-
-# Runtime state
-/runtime/
-/appData/
-/cache/
 /assets/
-/ContentProvider_*/
-/http/
-/sounds/
-/tmp/
-/temp/
+/docs/internal/
+/docs/plans/
 
-# Logs
-/logs/
-/*.log
-/run_*.log
-/build_err.txt
-/relocations.txt
-/undefined_symbols.txt
-/base-error.zip
 *.log
-*.core
+*.profraw
+*.profdata
 /core
 /core.[0-9]*
 vgcore.*
 
-# Android core subset used by the linker
-!/third_party/mcpelauncher-linker/core/
-/third_party/mcpelauncher-linker/core/*
-!/third_party/mcpelauncher-linker/core/MODULE_LICENSE_APACHE2
-!/third_party/mcpelauncher-linker/core/NOTICE
-!/third_party/mcpelauncher-linker/core/base/
-!/third_party/mcpelauncher-linker/core/libcutils/
-!/third_party/mcpelauncher-linker/core/liblog/
-!/third_party/mcpelauncher-linker/core/libziparchive/
+*.AppImage
+*.AppImage.zsync
+*.zip
+*.tar
+*.tar.*
+*.dump
 
-# Reverse-engineering output
-*.i64
-*.id0
-*.id1
-*.id2
-*.nam
-*.til
-*.idb
-*.lcf
-*.ghidra
 *.gpr
-*.rep
-*.r2
-*.r2db
-*.rzdb
+*.rep/
+*.i64
+*.idb
 
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.egg-info/
-.eggs/
-.venv/
-venv/
-.env/
-*.egg
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.tox/
-
-# OS files
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
-desktop.ini
-
-# Local configuration
 .env
 .env.*
 !.env.example
@@ -146,37 +45,5 @@ cookies*.txt
 *secret*
 *token*.json
 
-# Coverage and profiling
-*.gcno
-*.gcda
-*.gcov
-coverage/
-*.profraw
-*.profdata
-asan.log*
-tsan.log*
-ubsan.log*
-lsan.log*
-
-# Archives
-*.zip
-*.7z
-*.rar
-*.tar
-*.tar.gz
-*.tgz
-*.apk
-*.aab
-*.xapk
-*.obb
-*.dump
-*.mem
-*.raw
-
-# Test fixtures
-!/third_party/mcpelauncher-linker/core/libziparchive/**/*.zip
-!/third_party/mcpelauncher-linker/core/libziparchive/**/*.apk
-
-# Working plans, not part of the shipped documentation
-docs/plans/
-docs/internal/
+.DS_Store
+Thumbs.db
