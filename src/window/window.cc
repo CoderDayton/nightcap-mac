@@ -24,7 +24,7 @@
 #include "nightcap/platform/display_refresh.h"
 #include "nightcap/platform/sdl_events.h"
 #include "nightcap/perf/memory_watch.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 #include "window/client_hook.h"
 #include "window/pan_jump_log.h"
 #include "window/present_gate.h"
@@ -548,8 +548,8 @@ bool Start(int width, int height, const char* title) {
   }
   host->title = title != nullptr && title[0] != '\0' ? title : "Roblox";
 
-  if (const Status started = platform::StartSdlApplication(); !started) {
-    std::fprintf(stderr, "  [window] SDL start failed: %s\n", started.message().c_str());
+  if (const Result<void> started = platform::StartSdlApplication(); !started) {
+    std::fprintf(stderr, "  [window] SDL start failed: %s\n", started.error().message.c_str());
     return false;
   }
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
@@ -614,8 +614,8 @@ std::uint32_t OpenWindow(const WindowOptions& options) {
     std::fprintf(stderr, "  [window] SDL_CreateWindow failed: %s\n", SDL_GetError());
     return 0;
   }
-  if (const Status icon = platform::ApplySdlWindowIcon(window); !icon) {
-    std::fprintf(stderr, "  [window] window icon failed: %s\n", icon.message().c_str());
+  if (const Result<void> icon = platform::ApplySdlWindowIcon(window); !icon) {
+    std::fprintf(stderr, "  [window] window icon failed: %s\n", icon.error().message.c_str());
   }
   const std::uint32_t id = SDL_GetWindowID(window);
 

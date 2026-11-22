@@ -12,7 +12,7 @@
 #include <filesystem>
 #include <string>
 
-#include "temp_dir.h"
+#include "fixtures.h"
 
 namespace nightcap::auth {
 namespace {

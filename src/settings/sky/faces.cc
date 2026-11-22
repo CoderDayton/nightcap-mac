@@ -9,7 +9,7 @@
 #include <cctype>
 #include <map>
 
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 #include "settings/common/text.h"
 #include "sky_internal.h"
 
@@ -100,7 +100,7 @@ std::optional<FaceFile> RecognizeFace(const fs::path& file) {
 
 Result<void> CheckFaceImage(const fs::path& file) {
   const std::string name = file.filename().string();
-  const ScopedFileDescriptor fd(::open(file.c_str(), O_RDONLY | O_CLOEXEC));
+  const UniqueFd fd(::open(file.c_str(), O_RDONLY | O_CLOEXEC));
   std::error_code error;
   const std::uintmax_t bytes = fs::file_size(file, error);
   if (fd.get() < 0 || error) return fail("Cannot read " + name + ".");

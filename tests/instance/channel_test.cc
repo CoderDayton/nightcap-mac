@@ -18,8 +18,8 @@
 #include <thread>
 #include <vector>
 
-#include "nightcap/base/scoped_file_descriptor.h"
-#include "test_support.h"
+#include "nightcap/base/fd.h"
+#include "fixtures.h"
 
 namespace nightcap::instance {
 namespace {
@@ -35,7 +35,7 @@ sockaddr_un address_of(const fs::path& path) {
 }
 
 int raw_request(const InstanceDir& dir, const std::string& packet) {
-  ScopedFileDescriptor client(::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0));
+  UniqueFd client(::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0));
   const sockaddr_un address = address_of(dir.channel_path());
   if (::connect(client.get(), reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0) return -1;
   if (::send(client.get(), packet.data(), packet.size(), MSG_NOSIGNAL) < 0) return -2;
@@ -45,8 +45,8 @@ int raw_request(const InstanceDir& dir, const std::string& packet) {
   return static_cast<unsigned char>(reply[4]);
 }
 
-ScopedFileDescriptor bind_socket(const fs::path& path) {
-  ScopedFileDescriptor bound(::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0));
+UniqueFd bind_socket(const fs::path& path) {
+  UniqueFd bound(::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0));
   const sockaddr_un address = address_of(path);
   EXPECT_EQ(::bind(bound.get(), reinterpret_cast<const sockaddr*>(&address), sizeof address), 0);
   return bound;
@@ -246,7 +246,7 @@ TEST_F(ChannelTest, ClientsReportNotRunning) {
   ASSERT_FALSE(quit);
   EXPECT_EQ(quit.error().message.rfind("not running", 0), 0u) << quit.error().message;
   {
-    const ScopedFileDescriptor stale = bind_socket(dir_->channel_path());
+    const UniqueFd stale = bind_socket(dir_->channel_path());
   }
   const Result<RunningDescription> refused = describe(*dir_);
   ASSERT_FALSE(refused);
@@ -268,14 +268,14 @@ TEST_F(ChannelTest, StopLeavesASocketThatIsNotOurs) {
   const auto channel = start();
   ASSERT_TRUE(channel);
   ASSERT_EQ(::unlink(dir_->channel_path().c_str()), 0);
-  const ScopedFileDescriptor replacement = bind_socket(dir_->channel_path());
+  const UniqueFd replacement = bind_socket(dir_->channel_path());
   channel->stop();
   EXPECT_TRUE(fs::exists(dir_->channel_path()));
 }
 
 TEST_F(ChannelTest, ReplacesAStaleSocket) {
   {
-    const ScopedFileDescriptor stale = bind_socket(dir_->channel_path());
+    const UniqueFd stale = bind_socket(dir_->channel_path());
   }
   ASSERT_TRUE(fs::is_socket(dir_->channel_path()));
   const auto channel = start();

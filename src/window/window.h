@@ -10,7 +10,7 @@
 #include <string>
 
 #include "nightcap/base/result.h"
-#include "nightcap/platform/events.h"
+#include "nightcap/platform/event.h"
 #include "window/ime.h"
 #include "window/mouse_grab.h"
 #include "window/window_flags.h"

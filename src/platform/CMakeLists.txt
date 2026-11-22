@@ -19,10 +19,11 @@ file(CONFIGURE OUTPUT "${icon_header}" CONTENT
 add_library(nightcap_platform STATIC
   mac_keys.cc
   sdl_application.cc
+  sdl/clipboard.cc
   sdl_camera.cc
-  sdl_clipboard.cc
   sdl_display_refresh.cc
-  sdl_events.cc
+  sdl/events.cc
+  sdl/relative_mode.cc
   sdl_gamepad.cc)
 add_library(Nightcap::Platform ALIAS nightcap_platform)
 target_include_directories(nightcap_platform

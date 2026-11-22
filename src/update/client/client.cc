@@ -33,7 +33,7 @@
 #include <utility>
 #include <vector>
 
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 #include "nightcap/desktop/dialog.h"
 #include "nightcap/runtime/text_file.h"
 
@@ -214,8 +214,8 @@ class ProgressWindow {
 Result<int> run_updater(const fs::path& updater, std::vector<std::string> environment, ProgressWindow& window) {
   int pipe_ends[2] = {-1, -1};
   const bool relay = ::pipe2(pipe_ends, O_CLOEXEC) == 0;
-  ScopedFileDescriptor read_end(relay ? pipe_ends[0] : -1);
-  ScopedFileDescriptor write_end(relay ? pipe_ends[1] : -1);
+  UniqueFd read_end(relay ? pipe_ends[0] : -1);
+  UniqueFd write_end(relay ? pipe_ends[1] : -1);
   FileActions actions;
   if (relay && !actions.dup2(write_end.get(), STDERR_FILENO)) {
     return fail("cannot start the updater: " + error_text(ENOMEM));
@@ -226,7 +226,7 @@ Result<int> run_updater(const fs::path& updater, std::vector<std::string> enviro
   pid_t pid = -1;
   const int spawned =
       spawn(pid, updater, {"update", "--startup-preflight"}, environment, actions.get(), nullptr);
-  write_end = ScopedFileDescriptor();
+  write_end = UniqueFd();
   if (spawned != 0) return fail("cannot start the updater: " + error_text(spawned));
   UpdaterOutput output;
   std::vector<char> buffer(relay ? 64 * 1024 : 0);
@@ -238,7 +238,7 @@ Result<int> run_updater(const fs::path& updater, std::vector<std::string> enviro
     (void)runtime::WriteAll(STDERR_FILENO, chunk);
     output.feed(chunk);
   }
-  read_end = ScopedFileDescriptor();
+  read_end = UniqueFd();
   int status = 0;
   if (const int waited = wait_status_of(pid, status); waited != 0) {
     return fail("cannot wait for the updater: " + error_text(waited));
@@ -323,7 +323,7 @@ bool run_background_check(const fs::path& updater, std::vector<std::string>& env
     std::fprintf(stderr, "  [update] cannot start the background check: %s\n", std::strerror(spawned));
     return false;
   }
-  const ScopedFileDescriptor pidfd(static_cast<int>(::syscall(SYS_pidfd_open, pid, 0)));
+  const UniqueFd pidfd(static_cast<int>(::syscall(SYS_pidfd_open, pid, 0)));
   if (wait_child(pid, pidfd.get(), wake, std::nullopt) != Waited::kExited) {
     (void)::kill(pid, SIGTERM);
     if (wait_child(pid, pidfd.get(), -1, Clock::now() + kTerminateGrace) != Waited::kExited) {

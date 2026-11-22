@@ -12,7 +12,7 @@
 #include <variant>
 
 #include "nightcap/platform/application.h"
-#include "nightcap/platform/gamepad.h"
+#include "nightcap/platform/input/gamepad.h"
 
 namespace nightcap::platform {
 namespace {
@@ -24,8 +24,8 @@ class SdlEventsTest : public ::testing::Test {
  protected:
   void SetUp() override {
     ASSERT_TRUE(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen"));
-    const Status started = StartSdlApplication();
-    ASSERT_TRUE(started) << started.message();
+    const Result<void> started = StartSdlApplication();
+    ASSERT_TRUE(started) << started.error().message;
     window_ = SDL_CreateWindow("events", 640, 480, SDL_WINDOW_HIDDEN);
     ASSERT_NE(window_, nullptr) << SDL_GetError();
   }
@@ -132,8 +132,8 @@ TEST_F(SdlEventsTest, AnUnseenEventFallsBackToTheCurrentMode) {
 
 TEST_F(SdlEventsTest, WindowIconsApplyRepeatedly) {
   for (int i = 0; i < 2; ++i) {
-    const Status applied = ApplySdlWindowIcon(window_);
-    EXPECT_TRUE(applied || applied.message().starts_with("SDL_SetWindowIcon failed")) << applied.message();
+    const Result<void> applied = ApplySdlWindowIcon(window_);
+    EXPECT_TRUE(applied || applied.error().message.starts_with("SDL_SetWindowIcon failed"));
   }
   EXPECT_FALSE(ApplySdlWindowIcon(nullptr));
   EXPECT_STREQ(kApplicationId, "io.github.CoderDayton.nightcap-next");

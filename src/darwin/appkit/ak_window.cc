@@ -27,9 +27,9 @@
 #include "nightcap/darwin/coreaudio.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/graphics/pacing.h"
-#include "nightcap/platform/clipboard.h"
+#include "nightcap/platform/sdl/clipboard.h"
 #include "nightcap/platform/display_refresh.h"
-#include "nightcap/platform/gamepad.h"
+#include "nightcap/platform/input/gamepad.h"
 #include "nightcap/platform/mac_keys.h"
 #include "graphics/metal.h"
 #include "window/window.h"
@@ -199,15 +199,14 @@ class SdlBackend : public Backend {
   void wake() override { window::host::WakeLoop(); }
 
   std::string clipboard() override {
-    std::string text;
-    if (const Status read = clipboard_->ReadText(&text); !read) {
-      std::fprintf(stderr, "[nightcap] %s\n", read.message().c_str());
-    }
-    return text;
+    Result<std::string> text = platform::ReadClipboardText();
+    if (text) return std::move(*text);
+    std::fprintf(stderr, "[nightcap] %s\n", text.error().message.c_str());
+    return {};
   }
   void set_clipboard(const std::string& text) override {
-    if (const Status written = clipboard_->WriteText(text); !written) {
-      std::fprintf(stderr, "[nightcap] %s\n", written.message().c_str());
+    if (const Result<void> written = platform::WriteClipboardText(text); !written) {
+      std::fprintf(stderr, "[nightcap] %s\n", written.error().message.c_str());
     }
   }
   void set_cursor_visible(bool visible) override { cursor_hidden_ = !visible; }
@@ -377,7 +376,6 @@ class SdlBackend : public Backend {
   std::vector<void*> contexts_;
   std::vector<RawEvent>* out_ = nullptr;
   platform::SdlGamepadManager pad_;
-  std::unique_ptr<platform::TextClipboard> clipboard_ = platform::CreateSdlTextClipboard();
   window::CursorImagePtr last_custom_;
   window::CursorShape cursor_shape_ = window::CursorShape::kArrow;
   window::CursorImagePtr cursor_image_;

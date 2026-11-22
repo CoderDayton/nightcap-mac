@@ -17,8 +17,8 @@
 
 #include "nightcap/diagnostics/support_bundle.h"
 #include "nightcap/runtime/text_file.h"
-#include "support/map_environment.h"
-#include "support/scratch_dir.h"
+#include "support/environment.h"
+#include "support/scratch.h"
 
 extern char** environ;
 

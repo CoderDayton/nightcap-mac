@@ -14,7 +14,7 @@
 
 #include "nightcap/graphics/overlay_source.h"
 #include "session/hud_raster.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::session {
 namespace {

@@ -10,8 +10,8 @@
 #include <chrono>
 #include <thread>
 
-#include "support/map_environment.h"
-#include "support/scratch_dir.h"
+#include "support/environment.h"
+#include "support/scratch.h"
 
 namespace nightcap::runtime {
 namespace {

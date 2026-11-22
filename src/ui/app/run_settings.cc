@@ -12,7 +12,7 @@
 #include "app/settings_app.h"
 #include "app/single_instance.h"
 #include "bridge/backend.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 
 namespace nightcap::ui {
 

@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "nightcap/instance/install.h"
-#include "test_support.h"
+#include "fixtures.h"
 
 namespace nightcap::instance {
 namespace {

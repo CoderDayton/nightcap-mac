@@ -6,7 +6,7 @@
 #include <sys/stat.h>
 
 #include "nightcap/settings/fflags/editor.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::settings {
 namespace {

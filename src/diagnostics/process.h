@@ -10,11 +10,11 @@
 #include <optional>
 
 #include "nightcap/base/result.h"
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 
 namespace nightcap::diagnostics {
 
-Result<ScopedFileDescriptor> SpareCopy(int fd);
+Result<UniqueFd> SpareCopy(int fd);
 
 class SpawnActions {
  public:

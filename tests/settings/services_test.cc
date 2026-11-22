@@ -9,8 +9,8 @@
 
 #include "nightcap/instance/instance_lock.h"
 #include "nightcap/settings/services.h"
-#include "support/map_environment.h"
-#include "support/scratch_dir.h"
+#include "support/environment.h"
+#include "support/scratch.h"
 
 namespace nightcap::settings {
 namespace {

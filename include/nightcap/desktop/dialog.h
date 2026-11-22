@@ -14,7 +14,7 @@
 #include <string_view>
 
 #include "nightcap/desktop/dialog_packets.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 
 namespace nightcap::desktop {
 

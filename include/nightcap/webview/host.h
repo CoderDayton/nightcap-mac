@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "nightcap/base/result.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 #include "nightcap/webview/protocol.h"
 
 namespace nightcap::webview {

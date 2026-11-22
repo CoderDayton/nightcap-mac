@@ -4,7 +4,7 @@
 #include <gtest/gtest.h>
 
 #include "nightcap/settings/font.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::settings {
 namespace {

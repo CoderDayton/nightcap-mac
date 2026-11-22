@@ -20,7 +20,7 @@
 #include <system_error>
 #include <vector>
 
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 
 namespace nightcap::update {
 namespace {

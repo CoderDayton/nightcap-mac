@@ -15,7 +15,7 @@
 
 #include "fake_keyring.h"
 #include "nightcap/auth/private_file.h"
-#include "temp_dir.h"
+#include "fixtures.h"
 
 namespace nightcap::auth {
 namespace {

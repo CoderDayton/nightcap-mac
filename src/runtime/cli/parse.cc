@@ -1,0 +1,124 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <cstddef>
+#include <cstring>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+#include "nightcap/instance/launch_link.h"
+#include "nightcap/runtime/cli/options.h"
+
+namespace nightcap::runtime {
+namespace {
+
+std::optional<std::string> TakeValue(int argc, const char* const argv[], int& index) {
+  const char* next = index + 1 < argc ? argv[index + 1] : nullptr;
+  if (next == nullptr || *next == '\0' || std::string_view(next).starts_with("--")) return std::nullopt;
+  ++index;
+  return std::string(next);
+}
+
+std::string LinkProblem(const CommandLineOptions& options, const char* link) {
+  if (!options.link.empty()) return "only one Roblox link can be opened at a time";
+  if (!instance::is_roblox_launch_link(link)) return "not a roblox-player: or roblox: link";
+  return {};
+}
+
+}
+
+CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
+  CommandLineParseResult result;
+  CommandLineOptions& options = result.options;
+
+  const auto fail = [&result](std::string message) {
+    result.error = std::move(message);
+    return result;
+  };
+  const auto take_link = [&](const char* link, int index) {
+    result.error = LinkProblem(options, link);
+    if (!result.error.empty()) return false;
+    options.link = link;
+    options.link_index = index;
+    return true;
+  };
+
+  int index = 1;
+  for (; index < argc; ++index) {
+    if (argv == nullptr || argv[index] == nullptr) return fail("invalid null command-line argument");
+    const std::string_view argument = argv[index];
+    if (!argument.starts_with("--") && argument != "-h") break;
+
+    const auto take_value = [&](std::string& target) {
+      std::optional<std::string> value = TakeValue(argc, argv, index);
+      if (!value) {
+        result.error = "missing value for " + std::string(argument);
+        return false;
+      }
+      target = std::move(*value);
+      return true;
+    };
+
+    if (argument == "--help" || argument == "-h") {
+      options.mode = CommandMode::kHelp;
+      return result;
+    }
+    if (argument == "--version") {
+      options.mode = CommandMode::kVersion;
+      return result;
+    }
+    if (argument == "--settings") {
+      options.mode = CommandMode::kSettings;
+    } else if (argument == "--headless" || argument == "--windowed") {
+      const WindowMode asked = argument == "--headless" ? WindowMode::kHeadless : WindowMode::kWindowed;
+      if (options.window_mode != WindowMode::kUnspecified && options.window_mode != asked) {
+        return fail("--headless and --windowed cannot be combined");
+      }
+      options.window_mode = asked;
+    } else if (argument == "--graphics") {
+      if (!take_value(options.graphics_backend)) return result;
+      if (options.graphics_backend != "metal" && options.graphics_backend != "opengl") {
+        return fail("--graphics takes metal or opengl");
+      }
+    } else if (argument == "--continue") {
+      options.continue_unbound = true;
+    } else if (argument == "--child") {
+      options.child = true;
+    } else if (argument == "--profile") {
+      if (!take_value(options.profile_path)) return result;
+    } else if (argument == "--system-root") {
+      if (!take_value(options.system_root)) return result;
+    } else if (argument == "--launch-uri") {
+      std::string link;
+      if (!take_value(link) || !take_link(link.c_str(), index)) return result;
+    } else {
+      return fail("unknown option: " + std::string(argument));
+    }
+  }
+
+  if (index < argc && instance::is_roblox_launch_link(argv[index])) {
+    if (!take_link(argv[index], index)) return result;
+    ++index;
+  }
+  if (index < argc) {
+    if (!options.link.empty()) return fail("a Roblox link opens in the installed client, not with an executable");
+    options.executable_index = index;
+  }
+
+  if (options.mode == CommandMode::kSettings && argc != 2) return fail("--settings must be used on its own");
+  if (options.child && (options.executable_index < 0 || !options.link.empty())) {
+    return fail("--child needs an executable");
+  }
+  return result;
+}
+
+void ScrubCommandLineLaunchArguments(const CommandLineOptions& options, int argc, char* argv[]) {
+  if (argv == nullptr || options.link_index <= 0 || options.link_index >= argc) return;
+  char* link = argv[options.link_index];
+  if (link == nullptr) return;
+  volatile char* wiped = link;
+  for (std::size_t left = std::strlen(link); left > 0; --left) *wiped++ = '\0';
+}
+
+}

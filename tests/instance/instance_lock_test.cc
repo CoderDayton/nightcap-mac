@@ -15,7 +15,7 @@
 #include <thread>
 #include <utility>
 
-#include "test_support.h"
+#include "fixtures.h"
 
 namespace nightcap::instance {
 namespace {
@@ -61,7 +61,7 @@ TEST(InstanceLockTest, ASecondAcquireIsNotOwned) {
 TEST(InstanceLockTest, AnOlderBuildsFlockAlsoKeepsItHeld) {
   TempDir temp;
   const fs::path file = temp.path() / "instance.lock";
-  ScopedFileDescriptor other(::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
+  UniqueFd other(::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
   ASSERT_GE(other.get(), 0);
   ASSERT_EQ(::flock(other.get(), LOCK_EX | LOCK_NB), 0);
   const auto lock = InstanceLock::acquire(file);

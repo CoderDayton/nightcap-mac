@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "nightcap/network/http_client.h"
+#include "nightcap/runtime/text_file.h"
 #include "update/io/atomic_file.h"
 #include "update/io/file_lock.h"
 
@@ -229,19 +230,6 @@ Outcome RestartOutcome(const std::string& why) {
   return outcome;
 }
 
-bool WriteAll(int fd, const char* data, std::size_t size) {
-  std::size_t offset = 0;
-  while (offset < size) {
-    const ssize_t count = write(fd, data + offset, size - offset);
-    if (count < 0) {
-      if (errno == EINTR) continue;
-      return false;
-    }
-    offset += static_cast<std::size_t>(count);
-  }
-  return true;
-}
-
 bool OpenPart(Transfer& t, bool append) {
   const int flags = O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW | (append ? O_APPEND : O_TRUNC);
   t.fd.Reset(open(t.part.c_str(), flags, 0600));
@@ -378,7 +366,7 @@ bool BodyChunk(Transfer& t, std::string_view data) {
     return false;
   }
   if (t.to_file) {
-    if (!WriteAll(t.fd.get(), data.data(), length)) {
+    if (!runtime::WriteAll(t.fd.get(), std::string_view(data.data(), length))) {
       Abort(t, Failure("cannot write " + t.part.string() + ": " + StrError(errno), false));
       return false;
     }

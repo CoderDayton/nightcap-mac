@@ -14,7 +14,7 @@
 #include <string_view>
 #include <utility>
 
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 #include "nightcap/runtime/text_file.h"
 
 namespace nightcap::runtime {
@@ -110,14 +110,14 @@ void SyncDirectories(const std::vector<Entry>& entries, const fs::path& journal)
   std::set<fs::path> directories{journal.parent_path()};
   for (const Entry& entry : entries) directories.insert(entry.target.parent_path());
   for (const fs::path& directory : directories) {
-    const ScopedFileDescriptor fd(::open(directory.empty() ? "." : directory.c_str(),
+    const UniqueFd fd(::open(directory.empty() ? "." : directory.c_str(),
                                          O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (fd.get() >= 0) (void)::fsync(fd.get());
   }
 }
 
 Result<void> StageContents(const fs::path& staged, std::string_view contents) {
-  ScopedFileDescriptor fd(::open(staged.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+  UniqueFd fd(::open(staged.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
   if (fd.get() < 0) return fail(staged.string() + ": " + ErrnoMessage("cannot create the file", errno));
   if (!WriteAll(fd.get(), contents) || ::fsync(fd.get()) != 0 || ::close(fd.release()) != 0) {
     return fail(staged.string() + ": " + ErrnoMessage("cannot write the file", errno));
@@ -126,9 +126,9 @@ Result<void> StageContents(const fs::path& staged, std::string_view contents) {
 }
 
 Result<CommitOutcome> StageCopy(const fs::path& staged, const fs::path& source, const std::stop_token& stop) {
-  const ScopedFileDescriptor in(::open(source.c_str(), O_RDONLY | O_CLOEXEC));
+  const UniqueFd in(::open(source.c_str(), O_RDONLY | O_CLOEXEC));
   if (in.get() < 0) return fail(source.string() + ": " + ErrnoMessage("cannot open the file", errno));
-  ScopedFileDescriptor out(::open(staged.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
+  UniqueFd out(::open(staged.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
   if (out.get() < 0) return fail(staged.string() + ": " + ErrnoMessage("cannot create the file", errno));
   std::vector<char> buffer(kCopyChunk);
   for (;;) {

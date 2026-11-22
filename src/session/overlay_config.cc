@@ -95,7 +95,7 @@ std::optional<config::OverlaySettings> OverlayConfigReloader::Reload(const confi
 }
 
 Result<std::unique_ptr<FileWatch>> FileWatch::Create(const std::filesystem::path& file) {
-  ScopedFileDescriptor inotify(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+  UniqueFd inotify(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
   if (inotify.get() < 0) return fail(std::string("inotify: ") + std::strerror(errno));
   const std::filesystem::path folder = file.parent_path().empty() ? std::filesystem::path(".") : file.parent_path();
   constexpr std::uint32_t kEvents = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MODIFY | IN_CREATE | IN_DELETE | IN_MOVED_FROM;

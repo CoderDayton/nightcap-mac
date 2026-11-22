@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "network/local_tls_server.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::network {
 namespace {

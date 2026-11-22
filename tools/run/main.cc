@@ -53,7 +53,7 @@
 #include "nightcap/instance/launch_link.h"
 #include "nightcap/instance/spawn.h"
 #include "nightcap/loader/linker.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/desktop/dialog.h"
 #include "nightcap/diagnostics/session_log.h"
@@ -79,12 +79,12 @@
 #include "nightcap/network/system_proxy.h"
 #endif
 #include "nightcap/runtime/roblox_cache.h"
-#include "nightcap/runtime/command_line.h"
+#include "nightcap/runtime/cli/options.h"
 #include "nightcap/runtime/build_info.h"
 #ifdef NIGHTCAP_HAS_UPDATER
 #include "nightcap/update/client.h"
 #endif
-#include "nightcap/runtime/launch_policy.h"
+#include "nightcap/runtime/process/launch_policy.h"
 #include "nightcap/runtime/text_file.h"
 #include "nightcap/session/client_log.h"
 #ifdef NIGHTCAP_HAS_DISCORD_RPC

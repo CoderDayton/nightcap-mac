@@ -27,8 +27,8 @@
 #include <utility>
 #include <vector>
 
-#include "../instance/test_support.h"
-#include "support/map_environment.h"
+#include "../instance/fixtures.h"
+#include "support/environment.h"
 
 namespace nightcap::network {
 namespace {

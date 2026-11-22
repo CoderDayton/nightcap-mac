@@ -15,7 +15,7 @@
 
 #include "nightcap/diagnostics/session_log.h"
 #include "nightcap/runtime/text_file.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::diagnostics {
 namespace {

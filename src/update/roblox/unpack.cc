@@ -14,6 +14,7 @@
 #include <span>
 
 #include "nightcap/macho/image.h"
+#include "nightcap/runtime/text_file.h"
 #include "update/io/atomic_file.h"
 #include "update/io/tree_hash.h"
 #include "update/io/zip_reader.h"
@@ -95,14 +96,8 @@ Result<void> ExtractAll(const UnpackRequest& request, TreeHashBuilder* builder) 
           NIGHTCAP_TRY(count, stream->Read(buffer.data(), buffer.size()));
           if (count == 0) break;
           hash.Update(buffer.data(), count);
-          std::size_t offset = 0;
-          while (offset < count) {
-            const ssize_t written = write(fd, buffer.data() + offset, count - offset);
-            if (written < 0) {
-              if (errno == EINTR) continue;
-              return fail("cannot write " + destination.string() + ": " + StrError(errno));
-            }
-            offset += static_cast<std::size_t>(written);
+          if (!runtime::WriteAll(fd, std::string_view(buffer.data(), count))) {
+            return fail("cannot write " + destination.string() + ": " + StrError(errno));
           }
         }
         if (fsync(fd) != 0) return fail("cannot sync " + destination.string() + ": " + StrError(errno));

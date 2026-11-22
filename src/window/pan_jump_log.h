@@ -11,7 +11,7 @@
 #include <utility>
 #include <variant>
 
-#include "nightcap/platform/events.h"
+#include "nightcap/platform/event.h"
 
 namespace nightcap::window {
 

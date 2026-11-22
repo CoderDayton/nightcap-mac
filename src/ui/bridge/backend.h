@@ -27,7 +27,7 @@
 #include "bridge/storage_controller.h"
 #include "bridge/updates_controller.h"
 #include "bridge/worker.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 
 namespace nightcap::ui {
 

@@ -19,7 +19,7 @@
 #include "app/identity.h"
 #include "app/settings_app.h"
 #include "nightcap/desktop/dialog.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 #include "ui/scratch_backend.h"
 #include "ui/shot_seed.h"
 

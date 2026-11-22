@@ -13,7 +13,7 @@
 #include <chrono>
 #include <random>
 
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 #include "nightcap/runtime/text_file.h"
 #include "settings/common/hash.h"
 #include "settings/common/text.h"
@@ -36,8 +36,8 @@ bool SameBytes(const fs::path& a, const fs::path& b) {
   const std::optional<FaceStamp> sa = Stat(a);
   const std::optional<FaceStamp> sb = Stat(b);
   if (!sa || !sb || sa->size != sb->size) return false;
-  const ScopedFileDescriptor fa(::open(a.c_str(), O_RDONLY | O_CLOEXEC));
-  const ScopedFileDescriptor fb(::open(b.c_str(), O_RDONLY | O_CLOEXEC));
+  const UniqueFd fa(::open(a.c_str(), O_RDONLY | O_CLOEXEC));
+  const UniqueFd fb(::open(b.c_str(), O_RDONLY | O_CLOEXEC));
   if (fa.get() < 0 || fb.get() < 0) return false;
   std::string ba(1 << 16, '\0');
   std::string bb(1 << 16, '\0');
@@ -56,9 +56,9 @@ bool SameBytes(const fs::path& a, const fs::path& b) {
 }
 
 Result<FaceStamp> CopyHashing(const fs::path& from, const fs::path& to, const std::stop_token& stop) {
-  const ScopedFileDescriptor in(::open(from.c_str(), O_RDONLY | O_CLOEXEC));
+  const UniqueFd in(::open(from.c_str(), O_RDONLY | O_CLOEXEC));
   if (in.get() < 0) return fail(runtime::ErrnoMessage("Cannot read " + from.filename().string(), errno));
-  const ScopedFileDescriptor out(::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644));
+  const UniqueFd out(::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644));
   if (out.get() < 0) return fail(runtime::ErrnoMessage("Cannot write " + to.filename().string(), errno));
   std::string buffer(1 << 20, '\0');
   std::uint64_t hash = common::kHashSeed;

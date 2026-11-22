@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-#include "../instance/test_support.h"
+#include "../instance/fixtures.h"
 
 namespace nightcap::perf {
 namespace {

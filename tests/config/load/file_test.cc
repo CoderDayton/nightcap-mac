@@ -1,0 +1,282 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "config/load/checks.h"
+#include "support/scratch.h"
+
+namespace nightcap::config {
+namespace {
+
+namespace fs = std::filesystem;
+using testing::Clean;
+using testing::IgnoredKeys;
+using testing::MapEnvironment;
+using testing::Says;
+using testing::Text;
+using testing::Why;
+
+TEST(ConfigLoadTest, UsesDefaultsWhenTheFileDoesNotExist) {
+  const LoadResult loaded = Load(MapEnvironment(), "/does/not/exist/config.yaml");
+  ASSERT_TRUE(loaded) << loaded.error;
+  EXPECT_FALSE(loaded.file_loaded);
+  EXPECT_EQ(loaded.settings.appearance.theme, Theme::kRoblox);
+  EXPECT_TRUE(loaded.settings.discord_rpc.enabled);
+}
+
+TEST(ConfigLoadTest, RefusesASymlinkAndAnOversizedFile) {
+  const test_support::ScratchDir scratch;
+  const fs::path file = scratch.path() / "config.yaml";
+  const fs::path link = scratch.path() / "link.yaml";
+  test_support::WriteFile(file, "version: 1\n");
+  fs::create_symlink(file, link);
+  EXPECT_FALSE(Load(MapEnvironment(), link));
+
+  test_support::WriteFile(file, std::string(1024 * 1024 + 1, '#'));
+  const LoadResult oversized = Load(MapEnvironment(), file);
+  EXPECT_FALSE(oversized);
+  EXPECT_TRUE(Says(oversized.error, "1 MiB"));
+}
+
+TEST(ConfigLoadTest, AnUnknownValueInTheFileFallsBackToTheDefault) {
+  const LoadResult loaded = Text("graphics:\n  vsync: auto\n");
+  ASSERT_TRUE(loaded) << loaded.error;
+  EXPECT_EQ(loaded.settings.graphics.vsync, Vsync::kOff);
+  ASSERT_EQ(loaded.ignored.size(), 1u);
+  EXPECT_TRUE(Says(loaded.ignored[0].reason, "graphics.vsync must be on or off"));
+  EXPECT_EQ(Text("graphics:\n  vsync: on\n").settings.graphics.vsync, Vsync::kOn);
+}
+
+TEST(ConfigLoadTest, AnOldGameModeOnFallsBackToAuto) {
+  const LoadResult loaded = Text("performance:\n  gamemode: on\n");
+  ASSERT_TRUE(loaded) << loaded.error;
+  EXPECT_EQ(loaded.settings.performance.gamemode, GameMode::kAuto);
+  ASSERT_EQ(loaded.ignored.size(), 1u);
+  EXPECT_TRUE(Says(loaded.ignored[0].reason, "performance.gamemode must be auto or off"));
+}
+
+TEST(ConfigLoadTest, ANightcap0xFileLoads) {
+  const LoadResult loaded = Text(R"yaml(
+version: 1
+device:
+  type: mobile
+  name: Google Pixel 9 Pro
+  touch: true
+runtime:
+  headless: false
+  roblox_library: /opt/libroblox.so
+auth:
+  use_libsecret: true
+appearance:
+  theme: dark
+graphics:
+  backend: direct-vulkan
+  frame_rate_limit: 144
+  vsync: off
+  texture_compression: true
+  smooth_texture_loading: false
+  small_texture_upscale: true
+performance:
+  multithreaded_rendering: false
+  physics_worker_mode: throughput
+  memory_limit_mb: 6144
+  gamemode: auto
+input:
+  touch_enabled: false
+  raw_mouse: true
+compatibility:
+  desktop_playability: true
+overlay:
+  server_info: notice
+updates:
+  automatic: true
+  source: apk-pure
+)yaml");
+  ASSERT_TRUE(loaded) << loaded.error;
+  EXPECT_TRUE(loaded.settings.auth.keyring);
+  EXPECT_EQ(loaded.settings.appearance.theme, Theme::kDark);
+  EXPECT_EQ(loaded.settings.graphics.frame_rate_limit, (FrameRateLimit{FrameRateLimit::Mode::kFixed, 144}));
+  EXPECT_EQ(loaded.settings.graphics.vsync, Vsync::kOff);
+  EXPECT_EQ(loaded.settings.performance.memory_limit_mb, 6144);
+  EXPECT_TRUE(loaded.settings.overlay.location);
+
+  const std::vector<std::string> android_only{
+      "compatibility.desktop_playability",
+      "device.name",
+      "device.touch",
+      "device.type",
+      "graphics.backend",
+      "graphics.small_texture_upscale",
+      "graphics.smooth_texture_loading",
+      "graphics.texture_compression",
+      "input.raw_mouse",
+      "input.touch_enabled",
+      "performance.multithreaded_rendering",
+      "performance.physics_worker_mode",
+      "runtime.roblox_library",
+  };
+  EXPECT_EQ(IgnoredKeys(loaded), android_only);
+  for (const IgnoredKey& skipped : loaded.ignored) {
+    EXPECT_FALSE(skipped.unknown_key) << skipped.key;
+    EXPECT_TRUE(Says(skipped.reason, "0.x"));
+  }
+
+  const LoadResult preset = Text("version: 1\ndevice: pc-windows-11\n");
+  ASSERT_TRUE(preset) << preset.error;
+  EXPECT_EQ(IgnoredKeys(preset), std::vector<std::string>{"device"});
+}
+
+TEST(ConfigLoadTest, LoadsTypedSettings) {
+  const LoadResult loaded = Text(R"yaml(
+version: 1
+runtime:
+  headless: true
+graphics:
+  frame_rate_limit: unlimited
+  present_mode: mailbox
+assets:
+  overlay: false
+  texture_overrides: false
+performance:
+  gamemode: off
+  mangohud: true
+audio:
+  output_device: "Speakers (USB)"
+  input_device: disabled
+input:
+  system_cursor: true
+window:
+  width: 1920
+  height: 1080
+  title: Nightcap
+  high_dpi: true
+network:
+  ca_bundle: /etc/ssl/custom.pem
+)yaml");
+  ASSERT_TRUE(Clean(loaded)) << Why(loaded);
+  const Settings& settings = loaded.settings;
+  EXPECT_TRUE(settings.runtime.headless);
+  EXPECT_EQ(settings.graphics.frame_rate_limit.mode, FrameRateLimit::Mode::kUnlimited);
+  EXPECT_EQ(settings.graphics.present_mode, PresentMode::kMailbox);
+  EXPECT_FALSE(settings.assets.overlay);
+  EXPECT_FALSE(settings.assets.texture_overrides);
+  EXPECT_EQ(settings.performance.gamemode, GameMode::kOff);
+  EXPECT_TRUE(settings.performance.mangohud);
+  EXPECT_EQ(settings.audio.output_device, "Speakers (USB)");
+  EXPECT_FALSE(settings.audio.microphone_enabled());
+  EXPECT_TRUE(settings.input.system_cursor);
+  EXPECT_EQ(settings.window.width, 1920);
+  EXPECT_EQ(settings.window.height, 1080);
+  EXPECT_EQ(settings.window.title, "Nightcap");
+  EXPECT_TRUE(settings.window.high_dpi);
+  EXPECT_EQ(settings.network.ca_bundle, fs::path("/etc/ssl/custom.pem"));
+}
+
+TEST(ConfigLoadTest, TheOverlayIsOffByDefaultAtTheBottomLeft) {
+  const OverlaySettings defaults = Text("version: 1\n").settings.overlay;
+  EXPECT_FALSE(defaults.location);
+  EXPECT_FALSE(defaults.fps);
+  EXPECT_EQ(defaults.position, OverlayPosition::kBottomLeft);
+  EXPECT_EQ(defaults.location_offset, 12);
+
+  const LoadResult set = Text("overlay:\n  location: true\n  fps: true\n  position: top_right\n  location_offset: 40\n");
+  ASSERT_TRUE(Clean(set)) << Why(set);
+  EXPECT_TRUE(set.settings.overlay.location);
+  EXPECT_TRUE(set.settings.overlay.fps);
+  EXPECT_EQ(set.settings.overlay.position, OverlayPosition::kTopRight);
+  EXPECT_EQ(set.settings.overlay.location_offset, 40);
+
+  for (const std::string offset : {"201", "-1", "ten"}) {
+    const LoadResult bad = Text("overlay:\n  location_offset: " + offset + "\n");
+    EXPECT_FALSE(Clean(bad)) << offset;
+    EXPECT_TRUE(Says(Why(bad), "overlay.location_offset must be a whole number from 0 to 200"));
+    EXPECT_EQ(bad.settings.overlay.location_offset, 12);
+  }
+  for (const std::string line : {"location: notice", "position: middle", "position: top_left", "fps: always"}) {
+    EXPECT_FALSE(Clean(Text("overlay:\n  " + line + "\n"))) << line;
+  }
+  EXPECT_TRUE(Says(Why(Text("overlay:\n  position: middle\n")),
+                   "must be top_center, top_right, bottom_left, bottom_center, or bottom_right"));
+
+  EXPECT_FALSE(Text("overlay:\n  server_info: off\n").settings.overlay.location);
+  EXPECT_FALSE(Text("overlay:\n  server_info: always\n  location: false\n").settings.overlay.location);
+  EXPECT_TRUE(Says(Why(Text("overlay:\n  server_info: banana\n")), "overlay.server_info"));
+}
+
+TEST(ConfigLoadTest, LeavesOutKeysAndValuesFromANewerBuild) {
+  const LoadResult loaded = Text(R"yaml(
+version: 1
+graphics:
+  vsync: off
+  future_upscaler: fsr4
+appearance:
+  theme: sepia
+future_section_key: 1
+)yaml");
+  ASSERT_TRUE(loaded) << loaded.error;
+  EXPECT_EQ(loaded.settings.graphics.vsync, Vsync::kOff);
+  EXPECT_EQ(loaded.settings.appearance.theme, Theme::kRoblox);
+  EXPECT_EQ(IgnoredKeys(loaded), (std::vector<std::string>{"appearance.theme", "graphics.future_upscaler"}));
+  for (const IgnoredKey& skipped : loaded.ignored) {
+    EXPECT_EQ(skipped.unknown_key, skipped.key == "graphics.future_upscaler") << skipped.key;
+  }
+  EXPECT_EQ(loaded.ignored[0].value, "sepia");
+  EXPECT_TRUE(Says(Why(loaded), "appearance.theme must be roblox, system, light, or dark"));
+}
+
+TEST(ConfigLoadTest, StillRefusesANewerFileVersionAndMalformedYaml) {
+  const LoadResult newer = Text("version: 2\ngraphics:\n  vsync: off\n");
+  EXPECT_FALSE(newer);
+  EXPECT_TRUE(Says(newer.error, "version"));
+  for (const char* malformed :
+       {"graphics: [1, 2\n", "- a\n- b\n", "graphics: 5\n", "graphics:\n  vsync: on\n  vsync: off\n"}) {
+    EXPECT_FALSE(Text(malformed)) << malformed;
+  }
+}
+
+TEST(ConfigLoadTest, ABadValueKeepsTheDefault) {
+  const LoadResult loaded = Text(R"yaml(
+graphics:
+  frame_rate_limit: fastest
+window:
+  high_dpi: yes
+  width: 0
+  title: ""
+audio:
+  output_device: ""
+  input_device: "Mic\u0007"
+input:
+  system_cursor: [1]
+)yaml");
+  ASSERT_TRUE(loaded) << loaded.error;
+  const std::string why = Why(loaded);
+  for (const char* reason : {"graphics.frame_rate_limit is not supported: fastest", "window.high_dpi must be true",
+                             "window.width must be a positive integer", "window.title must not be empty",
+                             "audio.output_device must be non-empty", "audio.input_device must be non-empty",
+                             "input.system_cursor must be a scalar"}) {
+    EXPECT_TRUE(Says(why, reason));
+  }
+  const Settings defaults;
+  EXPECT_EQ(loaded.settings.graphics.frame_rate_limit, defaults.graphics.frame_rate_limit);
+  EXPECT_EQ(loaded.settings.window.width, defaults.window.width);
+  EXPECT_EQ(loaded.settings.audio.input_device, "default");
+}
+
+TEST(ConfigLoadTest, TheOldKeyringSwitchGivesWayToTheKeyringDefault) {
+  for (const std::string old : {"true", "false"}) {
+    const LoadResult loaded = Text("auth:\n  use_libsecret: " + old + "\n");
+    ASSERT_TRUE(Clean(loaded)) << Why(loaded);
+    EXPECT_TRUE(loaded.settings.auth.keyring) << old;
+  }
+  const LoadResult off = Text("auth:\n  use_libsecret: true\n  keyring: false\n");
+  ASSERT_TRUE(Clean(off)) << Why(off);
+  EXPECT_FALSE(off.settings.auth.keyring);
+}
+
+}
+}

@@ -121,11 +121,11 @@ Result<SupportWatch> SupportWatch::Start(const Options& options) {
   if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) != 0) {
     return fail("cannot create the support watch socket: " + std::string(std::strerror(errno)));
   }
-  const ScopedFileDescriptor first(ends[0]);
-  const ScopedFileDescriptor second(ends[1]);
+  const UniqueFd first(ends[0]);
+  const UniqueFd second(ends[1]);
   NIGHTCAP_TRY(ours, SpareCopy(first.get()));
   NIGHTCAP_TRY(theirs, SpareCopy(second.get()));
-  std::optional<ScopedFileDescriptor> output;
+  std::optional<UniqueFd> output;
   if (options.output_fd >= 0) {
     NIGHTCAP_TRY(copy, SpareCopy(options.output_fd));
     output = std::move(copy);

@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "nightcap/base/result.h"
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 #include "nightcap/instance/instance_dir.h"
 
 namespace nightcap::instance {
@@ -56,8 +56,8 @@ class Channel {
   void stop();
 
  private:
-  Channel(ChannelOptions options, std::filesystem::path socket_path, ScopedFileDescriptor listener,
-          ScopedFileDescriptor wake, dev_t device, ino_t inode);
+  Channel(ChannelOptions options, std::filesystem::path socket_path, UniqueFd listener,
+          UniqueFd wake, dev_t device, ino_t inode);
 
   void run();
   void serve(int peer, std::vector<char>& buffer);
@@ -67,8 +67,8 @@ class Channel {
   const std::filesystem::path socket_path_;
   const dev_t device_;
   const ino_t inode_;
-  ScopedFileDescriptor listener_;
-  ScopedFileDescriptor wake_;
+  UniqueFd listener_;
+  UniqueFd wake_;
   std::thread worker_;
 
   mutable std::mutex mutex_;

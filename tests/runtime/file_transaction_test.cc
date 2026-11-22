@@ -9,7 +9,7 @@
 #include <map>
 #include <string>
 
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::runtime {
 namespace {

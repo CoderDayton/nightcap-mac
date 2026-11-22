@@ -366,7 +366,10 @@ gtest_discover_tests(loader_test)
 gtest_discover_tests(darwin_test)
 
 add_executable(config_test
-  config/load_test.cc
+  config/bootstrap_test.cc
+  config/load/file_test.cc
+  config/load/network_test.cc
+  config/load/overrides_test.cc
   config/client_settings_test.cc)
 target_link_libraries(config_test PRIVATE
   Nightcap::Config
@@ -425,9 +428,11 @@ endif()
 gtest_discover_tests(server_info_test)
 
 add_executable(runtime_base_test
-  runtime/command_line_test.cc
+  runtime/cli/parse_test.cc
   runtime/helper_program_test.cc
-  runtime/launch_policy_test.cc
+  runtime/process/allocator_env_test.cc
+  runtime/process/limits_test.cc
+  runtime/process/scheduling_test.cc
   runtime/roblox_theme_test.cc)
 target_link_libraries(runtime_base_test PRIVATE
   Nightcap::RuntimeSupport

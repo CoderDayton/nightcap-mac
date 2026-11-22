@@ -14,7 +14,7 @@
 #include <thread>
 
 #include "nightcap/base/result.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 #include "nightcap/runtime/paths.h"
 
 namespace nightcap::update {

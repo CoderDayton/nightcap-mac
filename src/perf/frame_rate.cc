@@ -15,7 +15,7 @@
 #include <string_view>
 #include <system_error>
 
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 
 namespace nightcap::perf {
 namespace {
@@ -45,7 +45,7 @@ struct ReadFile {
 
 Result<ReadFile> read_settings(const fs::path& file) {
   ReadFile result;
-  ScopedFileDescriptor descriptor(open_retrying(file.c_str(), O_RDONLY | O_CLOEXEC));
+  UniqueFd descriptor(open_retrying(file.c_str(), O_RDONLY | O_CLOEXEC));
   if (descriptor.get() < 0) {
     if (errno == ENOENT) {
       result.missing = true;
@@ -72,7 +72,7 @@ Result<ReadFile> read_settings(const fs::path& file) {
 
 Result<void> write_settings(const fs::path& file, std::string_view bytes, mode_t mode, bool create) {
   std::string temp = (file.parent_path() / ("." + file.filename().string() + ".XXXXXX")).string();
-  ScopedFileDescriptor descriptor(::mkostemp(temp.data(), O_CLOEXEC));
+  UniqueFd descriptor(::mkostemp(temp.data(), O_CLOEXEC));
   if (descriptor.get() < 0) return fail("cannot write " + file.string() + ": " + errno_text(errno));
   const auto give_up = [&](std::string_view verb, int error) {
     ::unlink(temp.c_str());
@@ -96,7 +96,7 @@ Result<void> write_settings(const fs::path& file, std::string_view bytes, mode_t
   } else if (::rename(temp.c_str(), file.c_str()) != 0) {
     return give_up("replace", errno);
   }
-  ScopedFileDescriptor directory(open_retrying(file.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  UniqueFd directory(open_retrying(file.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   if (directory.get() >= 0) ::fsync(directory.get());
   return {};
 }

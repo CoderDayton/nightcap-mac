@@ -18,7 +18,7 @@
 
 #include "file_ops.h"
 #include "keys.h"
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 #include "nightcap/config/load.h"
 #include "nightcap/runtime/text_file.h"
 
@@ -57,13 +57,13 @@ bool WriteEverything(int fd, std::string_view bytes) {
 }
 
 void SyncDirectory(const fs::path& file) {
-  const ScopedFileDescriptor fd(::open(DirectoryOf(file).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  const UniqueFd fd(::open(DirectoryOf(file).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   if (fd.get() >= 0) (void)CurrentFileOps().fsync(fd.get());
 }
 
 Result<fs::path> WriteTemporary(const fs::path& file, std::string_view bytes) {
   std::string pattern = (DirectoryOf(file) / ("." + file.filename().string() + ".tmp.XXXXXX")).string();
-  ScopedFileDescriptor fd(::mkostemp(pattern.data(), O_CLOEXEC));
+  UniqueFd fd(::mkostemp(pattern.data(), O_CLOEXEC));
   if (fd.get() < 0) return fail(Named(file, runtime::ErrnoMessage("cannot create a temporary copy", errno)));
   int error = 0;
   if (::fchmod(fd.get(), S_IRUSR | S_IWUSR) != 0 || !WriteEverything(fd.get(), bytes) ||
@@ -79,9 +79,9 @@ Result<fs::path> WriteTemporary(const fs::path& file, std::string_view bytes) {
   return fs::path(pattern);
 }
 
-Result<ScopedFileDescriptor> Lock(const fs::path& file) {
+Result<UniqueFd> Lock(const fs::path& file) {
   const fs::path lock = DirectoryOf(file) / ("." + file.filename().string() + ".lock");
-  ScopedFileDescriptor fd(::open(lock.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR));
+  UniqueFd fd(::open(lock.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR));
   if (fd.get() < 0) return fail(Named(file, runtime::ErrnoMessage("cannot lock the file", errno)));
   while (::flock(fd.get(), LOCK_EX) != 0) {
     if (errno != EINTR) return fail(Named(file, runtime::ErrnoMessage("cannot lock the file", errno)));
@@ -106,7 +106,7 @@ SaveResult Save(const fs::path& file, std::string_view original, std::string_vie
                 std::size_t limit, bool missing_ok) {
   if (file.empty() || !file.has_filename()) return {"the path must name a file"};
   if (text.size() > limit) return {Named(file, "the new text exceeds " + SizeText(limit))};
-  Result<ScopedFileDescriptor> lock = Lock(file);
+  Result<UniqueFd> lock = Lock(file);
   if (!lock) return {lock.error().message};
   const runtime::TextRead current = runtime::ReadTextFile(file, missing_ok, original.size());
   if (!current) return {WithFullPath(file, current.error)};
@@ -222,7 +222,7 @@ Result<bool> CreateFileOnce(const fs::path& file, std::string_view contents) {
   if (error != EINVAL && error != ENOSYS && error != EOPNOTSUPP) {
     return fail(Named(file, runtime::ErrnoMessage("cannot create the file", error)));
   }
-  ScopedFileDescriptor fd(::open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR));
+  UniqueFd fd(::open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR));
   if (fd.get() < 0) {
     if (errno == EEXIST) return false;
     return fail(Named(file, runtime::ErrnoMessage("cannot create the file", errno)));

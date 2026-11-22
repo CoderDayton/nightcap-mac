@@ -18,8 +18,8 @@
 #include <utility>
 #include <vector>
 
-#include "nightcap/base/scoped_file_descriptor.h"
-#include "nightcap/runtime/helper_environment.h"
+#include "nightcap/base/fd.h"
+#include "nightcap/runtime/env.h"
 #include "nightcap/runtime/helper_program.h"
 #include "nightcap/runtime/paths.h"
 
@@ -54,7 +54,7 @@ std::optional<pid_t> spawn(const std::filesystem::path& program, std::vector<std
   std::vector<char*> argv;
   for (std::string& argument : arguments) argv.push_back(argument.data());
   argv.push_back(nullptr);
-  std::vector<char*> envp = runtime::BuildHelperEnvironment(environ);
+  std::vector<char*> envp = runtime::HelperEnvironment(environ);
   pid_t pid = -1;
   if (::posix_spawn(&pid, program.c_str(), actions, nullptr, argv.data(), envp.data()) != 0) return std::nullopt;
   return pid;
@@ -114,10 +114,10 @@ bool DialogHelper::Show(DialogKind kind, std::string_view message, const std::fi
 std::optional<DialogMonitor> DialogHelper::StartMonitor(std::string_view mode_flag) const {
   int ends[2] = {-1, -1};
   if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends) != 0) return std::nullopt;
-  const ScopedFileDescriptor first(ends[0]);
-  const ScopedFileDescriptor second(ends[1]);
-  ScopedFileDescriptor ours(::fcntl(first.get(), F_DUPFD_CLOEXEC, 3));
-  const ScopedFileDescriptor theirs(::fcntl(second.get(), F_DUPFD_CLOEXEC, 3));
+  const UniqueFd first(ends[0]);
+  const UniqueFd second(ends[1]);
+  UniqueFd ours(::fcntl(first.get(), F_DUPFD_CLOEXEC, 3));
+  const UniqueFd theirs(::fcntl(second.get(), F_DUPFD_CLOEXEC, 3));
   if (ours.get() < 0 || theirs.get() < 0) return std::nullopt;
   FileActions actions;
   if (!actions.dup2(theirs.get(), STDIN_FILENO)) return std::nullopt;

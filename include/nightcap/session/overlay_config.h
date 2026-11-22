@@ -13,7 +13,7 @@
 #include <string>
 
 #include "nightcap/base/result.h"
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 #include "nightcap/config/settings.h"
 
 namespace nightcap::session {
@@ -54,9 +54,9 @@ class FileWatch {
   bool Drain();
 
  private:
-  FileWatch(ScopedFileDescriptor inotify, std::string name) : inotify_(std::move(inotify)), name_(std::move(name)) {}
+  FileWatch(UniqueFd inotify, std::string name) : inotify_(std::move(inotify)), name_(std::move(name)) {}
 
-  ScopedFileDescriptor inotify_;
+  UniqueFd inotify_;
   std::string name_;
 };
 

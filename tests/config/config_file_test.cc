@@ -15,8 +15,8 @@
 
 #include "nightcap/config/bootstrap.h"
 #include "nightcap/config/load.h"
-#include "support/map_environment.h"
-#include "support/scratch_dir.h"
+#include "support/environment.h"
+#include "support/scratch.h"
 
 namespace nightcap::config {
 namespace {

@@ -16,7 +16,7 @@
 
 #include "nightcap/base/result.h"
 #include "nightcap/instance/instance_dir.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 #include "nightcap/settings/schema.h"
 
 namespace nightcap::settings {

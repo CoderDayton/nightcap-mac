@@ -8,7 +8,7 @@
 #include <utility>
 
 #include "nightcap/base/result.h"
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 
 namespace nightcap::instance {
 
@@ -26,11 +26,11 @@ class InstanceLock {
   const std::filesystem::path& path() const { return path_; }
 
  private:
-  InstanceLock(std::filesystem::path path, ScopedFileDescriptor descriptor)
+  InstanceLock(std::filesystem::path path, UniqueFd descriptor)
       : path_(std::move(path)), descriptor_(std::move(descriptor)) {}
 
   std::filesystem::path path_;
-  ScopedFileDescriptor descriptor_;
+  UniqueFd descriptor_;
 };
 
 Result<bool> lock_held(const std::filesystem::path& file);

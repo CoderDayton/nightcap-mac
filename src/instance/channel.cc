@@ -29,7 +29,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
-using Fd = ScopedFileDescriptor;
+using Fd = UniqueFd;
 
 constexpr std::size_t kMinimumPendingLinks = 1;
 constexpr std::size_t kMaximumPendingLinks = 64;

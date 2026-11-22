@@ -5,7 +5,7 @@
 
 #include <string_view>
 
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 #include "nightcap/runtime/paths.h"
 
 namespace nightcap::run {

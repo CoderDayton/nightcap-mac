@@ -46,7 +46,7 @@ struct flock whole_file_write_lock() {
 }
 
 Result<InstanceLock> InstanceLock::acquire(const fs::path& file) {
-  ScopedFileDescriptor descriptor(open_retrying(file, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
+  UniqueFd descriptor(open_retrying(file, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
   if (descriptor.get() < 0) return fail_errno(file, "cannot open the lock file", errno);
   struct stat info {};
   if (::fstat(descriptor.get(), &info) != 0) return fail_errno(file, "cannot stat the lock file", errno);
@@ -61,14 +61,14 @@ Result<InstanceLock> InstanceLock::acquire(const fs::path& file) {
     result = ::fcntl(descriptor.get(), F_OFD_SETLK, &lock);
   } while (result != 0 && errno == EINTR);
   if (result != 0) {
-    if (errno == EAGAIN || errno == EACCES) return InstanceLock(file, ScopedFileDescriptor());
+    if (errno == EAGAIN || errno == EACCES) return InstanceLock(file, UniqueFd());
     return fail_errno(file, "cannot lock", errno);
   }
   do {
     result = ::flock(descriptor.get(), LOCK_EX | LOCK_NB);
   } while (result != 0 && errno == EINTR);
   if (result != 0) {
-    if (errno == EWOULDBLOCK) return InstanceLock(file, ScopedFileDescriptor());
+    if (errno == EWOULDBLOCK) return InstanceLock(file, UniqueFd());
     return fail_errno(file, "cannot lock", errno);
   }
   return InstanceLock(file, std::move(descriptor));
@@ -85,7 +85,7 @@ Result<InstanceLock> InstanceLock::acquire_within(const fs::path& file, std::chr
 }
 
 Result<bool> lock_held(const fs::path& file) {
-  ScopedFileDescriptor descriptor(open_retrying(file, O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0));
+  UniqueFd descriptor(open_retrying(file, O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0));
   if (descriptor.get() < 0) {
     if (errno == ENOENT) return false;
     return fail_errno(file, "cannot open the lock file", errno);

@@ -9,7 +9,7 @@
 #include <thread>
 
 #include "nightcap/settings/roblox_updates.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::settings {
 namespace {

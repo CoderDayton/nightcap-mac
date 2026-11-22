@@ -10,7 +10,7 @@
 #include "nightcap/settings/fflags/editor.h"
 #include "nightcap/settings/fflags/preset.h"
 #include "settings/fflags/editor/presets_file.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::settings {
 namespace {

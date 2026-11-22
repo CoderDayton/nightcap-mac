@@ -12,7 +12,7 @@
 #include <string>
 
 #include "nightcap/desktop/dialog.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 #include "ui/scratch_backend.h"
 
 namespace nightcap::ui::testing {

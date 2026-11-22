@@ -28,8 +28,8 @@
 
 #include "channel.h"
 #include "cookie_sync.h"
-#include "nightcap/base/scoped_file_descriptor.h"
-#include "nightcap/runtime/helper_environment.h"
+#include "nightcap/base/fd.h"
+#include "nightcap/runtime/env.h"
 #include "nightcap/runtime/helper_program.h"
 
 extern char** environ;
@@ -48,9 +48,9 @@ std::string error_text(int error) { return std::strerror(error); }
 
 class Process {
  public:
-  Process(pid_t pid, ScopedFileDescriptor pidfd) : pid_(pid), exit_fd_(std::move(pidfd)) {
+  Process(pid_t pid, UniqueFd pidfd) : pid_(pid), exit_fd_(std::move(pidfd)) {
     if (exit_fd_.get() >= 0) return;
-    exit_fd_ = ScopedFileDescriptor(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK));
+    exit_fd_ = UniqueFd(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK));
     waiter_ = std::thread([this] {
       siginfo_t info{};
       while (::waitid(P_PID, static_cast<id_t>(pid_), &info, WEXITED | WNOWAIT) != 0 && errno == EINTR) {
@@ -114,19 +114,19 @@ class Process {
 
  private:
   pid_t pid_;
-  ScopedFileDescriptor exit_fd_;
+  UniqueFd exit_fd_;
   std::thread waiter_;
   std::mutex mutex_;
   bool reaped_ = false;
 };
 
-ScopedFileDescriptor above_stdio(ScopedFileDescriptor fd) {
+UniqueFd above_stdio(UniqueFd fd) {
   if (fd.get() > 2) return fd;
-  return ScopedFileDescriptor(::fcntl(fd.get(), F_DUPFD_CLOEXEC, 3));
+  return UniqueFd(::fcntl(fd.get(), F_DUPFD_CLOEXEC, 3));
 }
 
-Result<ScopedFileDescriptor> request_file(const std::string& bytes) {
-  ScopedFileDescriptor fd(static_cast<int>(::syscall(SYS_memfd_create, "nightcap-webview-request", MFD_CLOEXEC)));
+Result<UniqueFd> request_file(const std::string& bytes) {
+  UniqueFd fd(static_cast<int>(::syscall(SYS_memfd_create, "nightcap-webview-request", MFD_CLOEXEC)));
   if (fd.get() < 0) return fail("cannot create bounded webview request");
   fd = above_stdio(std::move(fd));
   std::size_t done = 0;
@@ -142,7 +142,7 @@ Result<ScopedFileDescriptor> request_file(const std::string& bytes) {
 
 class SpawnedHelper final : public Helper {
  public:
-  SpawnedHelper(ScopedFileDescriptor channel, std::shared_ptr<Process> process, ScopedFileDescriptor epoll)
+  SpawnedHelper(UniqueFd channel, std::shared_ptr<Process> process, UniqueFd epoll)
       : channel_(std::move(channel)), process_(std::move(process)), epoll_(std::move(epoll)),
         queue_(kMaxQueuedControls, kMaxQueuedControlBytes) {}
   SpawnedHelper(const SpawnedHelper&) = delete;
@@ -225,9 +225,9 @@ class SpawnedHelper final : public Helper {
     if (::epoll_ctl(epoll_.get(), EPOLL_CTL_MOD, channel_.get(), &event) == 0) watching_output_ = writable;
   }
 
-  ScopedFileDescriptor channel_;
+  UniqueFd channel_;
   std::shared_ptr<Process> process_;
-  ScopedFileDescriptor epoll_;
+  UniqueFd epoll_;
   SendQueue queue_;
   Receiver receiver_;
   bool eof_ = false, exited_ = false, closing_ = false, watching_output_ = false, overflow_logged_ = false;
@@ -318,15 +318,15 @@ Result<std::unique_ptr<Helper>> launch(const fs::path& helper, HelperStart start
   wipe(start.sign_in_value);
   if (!request) return fail("webview start request is invalid");
   NIGHTCAP_TRY(program, resolve_helper(helper));
-  Result<ScopedFileDescriptor> memfd = request_file(*request);
+  Result<UniqueFd> memfd = request_file(*request);
   wipe(*request);
   if (!memfd) return std::unexpected(memfd.error());
   int ends[2] = {-1, -1};
   if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends) != 0) {
     return fail("cannot create private webview control channel");
   }
-  ScopedFileDescriptor ours = above_stdio(ScopedFileDescriptor(ends[0]));
-  ScopedFileDescriptor theirs = above_stdio(ScopedFileDescriptor(ends[1]));
+  UniqueFd ours = above_stdio(UniqueFd(ends[0]));
+  UniqueFd theirs = above_stdio(UniqueFd(ends[1]));
   if (ours.get() < 0 || theirs.get() < 0 || ::fcntl(ours.get(), F_SETFL, O_NONBLOCK) != 0) {
     return fail("cannot prepare private webview control channel");
   }
@@ -337,16 +337,16 @@ Result<std::unique_ptr<Helper>> launch(const fs::path& helper, HelperStart start
   }
   std::string path = program.string();
   char* argv[] = {path.data(), nullptr};
-  std::vector<char*> envp = runtime::BuildHelperEnvironment(environ);
+  std::vector<char*> envp = runtime::HelperEnvironment(environ);
   pid_t pid = -1;
   const int spawned = ::posix_spawn(&pid, path.c_str(), actions.get(), attributes.get(), argv, envp.data());
   if (spawned != 0) return fail("cannot start webview helper: " + error_text(spawned));
-  theirs = ScopedFileDescriptor();
-  *memfd = ScopedFileDescriptor();
-  ScopedFileDescriptor pidfd(static_cast<int>(::syscall(SYS_pidfd_open, pid, 0)));
+  theirs = UniqueFd();
+  *memfd = UniqueFd();
+  UniqueFd pidfd(static_cast<int>(::syscall(SYS_pidfd_open, pid, 0)));
   if (pidfd.get() >= 0) (void)::fcntl(pidfd.get(), F_SETFD, FD_CLOEXEC);
   auto process = std::make_shared<Process>(pid, std::move(pidfd));
-  ScopedFileDescriptor epoll(::epoll_create1(EPOLL_CLOEXEC));
+  UniqueFd epoll(::epoll_create1(EPOLL_CLOEXEC));
   if (epoll.get() < 0 || process->exit_fd() < 0 || !add_watch(epoll.get(), ours.get()) ||
       !add_watch(epoll.get(), process->exit_fd())) {
     process->signal(SIGKILL);

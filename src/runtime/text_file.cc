@@ -15,7 +15,7 @@
 #include <system_error>
 
 #include "atomic_write.h"
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 
 namespace nightcap::runtime {
 namespace {
@@ -35,14 +35,14 @@ Result<std::size_t> read_some(int fd, char* buffer, std::size_t size) {
 }
 
 struct Temporary {
-  ScopedFileDescriptor fd;
+  UniqueFd fd;
   fs::path path;
 };
 
 Result<Temporary> create_temporary(const fs::path& target) {
   const fs::path directory = target.has_parent_path() ? target.parent_path() : fs::path(".");
   std::string pattern = (directory / ("." + name_of(target) + ".tmp.XXXXXX")).string();
-  ScopedFileDescriptor fd(::mkostemp(pattern.data(), O_CLOEXEC));
+  UniqueFd fd(::mkostemp(pattern.data(), O_CLOEXEC));
   if (fd.get() < 0 || ::fchmod(fd.get(), S_IRUSR | S_IWUSR) != 0) {
     const int error = errno;
     if (fd.get() >= 0) ::unlink(pattern.c_str());
@@ -62,7 +62,7 @@ Result<void> stopped() { return fail("stopped before the write finished"); }
 
 void sync_directory(const fs::path& target) {
   const fs::path directory = target.has_parent_path() ? target.parent_path() : fs::path(".");
-  const ScopedFileDescriptor fd(::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  const UniqueFd fd(::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   if (fd.get() >= 0) (void)::fsync(fd.get());
 }
 
@@ -87,7 +87,7 @@ bool WriteAll(int fd, std::string_view bytes) {
 TextRead ReadTextFile(const fs::path& path, bool missing_ok, std::size_t limit) {
   TextRead result;
   const std::string name = name_of(path);
-  const ScopedFileDescriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+  const UniqueFd fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
   if (fd.get() < 0) {
     const int error = errno;
     if (error == ENOENT && missing_ok) {
@@ -121,7 +121,7 @@ TextRead ReadTextFile(const fs::path& path, bool missing_ok, std::size_t limit) 
 }
 
 Result<std::string> ReadTextTail(const fs::path& path, std::size_t max_bytes) {
-  const ScopedFileDescriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+  const UniqueFd fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
   if (fd.get() < 0) return fail(path.string() + ": " + std::strerror(errno));
   struct stat info {};
   if (::fstat(fd.get(), &info) != 0 || !S_ISREG(info.st_mode)) return fail(path.string() + ": not a regular file");
@@ -180,7 +180,7 @@ Result<void> AtomicWritePrivate(const fs::path& target, std::string_view content
 }
 
 Result<void> CreatePrivateFile(const fs::path& path, std::string_view contents) {
-  ScopedFileDescriptor fd(
+  UniqueFd fd(
       ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR));
   if (fd.get() < 0) return fail(path.string() + ": " + ErrnoMessage("cannot create the file", errno));
   if (::fchmod(fd.get(), S_IRUSR | S_IWUSR) != 0 || !WriteAll(fd.get(), contents) || ::fsync(fd.get()) != 0 ||
@@ -199,7 +199,7 @@ Result<void> EnsurePrivateDirectory(const fs::path& path, ExistingDirectory exis
   if (made) return fail(path.parent_path().string() + ": " + made.message());
   bool created = ::mkdir(path.c_str(), S_IRWXU) == 0;
   if (!created && errno != EEXIST) return fail(path.string() + ": " + std::strerror(errno));
-  const ScopedFileDescriptor fd(::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+  const UniqueFd fd(::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
   if (fd.get() < 0) return fail(path.string() + " is not a directory, or is a link");
   struct stat info {};
   if (::fstat(fd.get(), &info) != 0 || !S_ISDIR(info.st_mode)) return fail(path.string() + " is not a directory");

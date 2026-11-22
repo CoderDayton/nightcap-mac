@@ -14,8 +14,8 @@
 #include <map>
 #include <string>
 
-#include "instance/test_support.h"
-#include "support/map_environment.h"
+#include "instance/fixtures.h"
+#include "support/environment.h"
 
 namespace nightcap::webview {
 namespace {

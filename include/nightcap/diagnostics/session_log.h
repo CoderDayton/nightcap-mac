@@ -13,16 +13,16 @@
 #include <string_view>
 
 #include "nightcap/base/result.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 #include "nightcap/runtime/paths.h"
 
 namespace nightcap::diagnostics {
 
 inline constexpr std::string_view kSessionLogWriterFlag = "--session-log-writer";
-inline constexpr std::size_t kSessionLogsKept = 20;
-inline constexpr std::uint64_t kSessionLogByteCap = 64ull << 20;
-inline constexpr std::size_t kCopiedLogBytes = 1u << 20;
 inline constexpr std::string_view kLogTruncatedLine = "[nightcap] log truncated\n";
+inline constexpr std::size_t kSessionLogsKept = 20;
+inline constexpr std::size_t kCopiedLogBytes = 1u << 20;
+inline constexpr std::uint64_t kSessionLogByteCap = 64ull << 20;
 
 struct SessionLogOptions {
   std::filesystem::path writer;
@@ -36,24 +36,24 @@ class SessionLog {
                           const SessionLogOptions& options);
 
   SessionLog() = default;
-  SessionLog(SessionLog&& other) noexcept;
-  SessionLog& operator=(SessionLog&& other) noexcept;
   SessionLog(const SessionLog&) = delete;
-  SessionLog& operator=(const SessionLog&) = delete;
+  SessionLog(SessionLog&& other) noexcept;
   ~SessionLog();
 
-  bool active() const { return active_; }
+  SessionLog& operator=(const SessionLog&) = delete;
+  SessionLog& operator=(SessionLog&& other) noexcept;
+
   explicit operator bool() const { return active_; }
+  bool active() const { return active_; }
   bool attempted() const { return attempted_; }
+  int terminal_stderr() const { return original_stderr_; }
   const std::filesystem::path& path() const { return path_; }
   const std::filesystem::path& latest_path() const { return latest_path_; }
   const std::string& error() const { return error_; }
   const std::string& warning() const { return warning_; }
-  int terminal_stderr() const { return original_stderr_; }
 
   std::string Header(const runtime::Environment& environment, const runtime::Paths& paths,
                      std::string_view graphics_backend) const;
-
   void Stop();
 
  private:
@@ -61,14 +61,14 @@ class SessionLog {
 
   bool active_ = false;
   bool attempted_ = false;
+  int original_stdout_ = -1;
+  int original_stderr_ = -1;
+  pid_t writer_ = -1;
+  std::chrono::system_clock::time_point started_at_{};
   std::filesystem::path path_;
   std::filesystem::path latest_path_;
   std::string error_;
   std::string warning_;
-  std::chrono::system_clock::time_point started_at_{};
-  int original_stdout_ = -1;
-  int original_stderr_ = -1;
-  pid_t writer_ = -1;
 };
 
 int RunSessionLogWriter(int argc, char** argv);

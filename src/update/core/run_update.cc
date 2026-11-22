@@ -11,7 +11,7 @@
 #include <cstdlib>
 #include <set>
 
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 #include "update/io/file_lock.h"
 #include "update/core/state_file.h"
 

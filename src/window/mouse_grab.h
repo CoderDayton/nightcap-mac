@@ -10,7 +10,7 @@
 #include <optional>
 #include <utility>
 
-#include "nightcap/base/cursor_image.h"
+#include "nightcap/platform/cursor.h"
 #include "window/client_hook.h"
 
 namespace nightcap::window {

@@ -13,7 +13,7 @@
 #include <string>
 
 #include "runtime/atomic_write.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::runtime {
 namespace {

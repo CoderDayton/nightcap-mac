@@ -8,7 +8,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::graphics {
 namespace {

@@ -13,7 +13,7 @@
 #include <functional>
 #include <string>
 
-#include "instance/test_support.h"
+#include "instance/fixtures.h"
 #include "nightcap/webview/host.h"
 
 namespace nightcap::webview {

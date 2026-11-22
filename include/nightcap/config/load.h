@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "nightcap/config/settings.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 
 namespace nightcap::config {
 

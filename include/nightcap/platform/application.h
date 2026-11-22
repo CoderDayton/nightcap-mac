@@ -4,7 +4,7 @@
 #ifndef NIGHTCAP_PLATFORM_APPLICATION_H_
 #define NIGHTCAP_PLATFORM_APPLICATION_H_
 
-#include "nightcap/base/status.h"
+#include "nightcap/base/result.h"
 
 struct SDL_Window;
 
@@ -15,11 +15,11 @@ inline constexpr char kApplicationName[] = "Nightcap";
 // with its launcher.
 inline constexpr char kApplicationId[] = "io.github.CoderDayton.nightcap-next";
 
-Status StartSdlApplication();
+Result<void> StartSdlApplication();
 void StopSdlApplication();
 
 // X11 needs this for _NET_WM_ICON; Wayland takes the icon from the app ID.
-Status ApplySdlWindowIcon(SDL_Window* window);
+Result<void> ApplySdlWindowIcon(SDL_Window* window);
 
 }
 

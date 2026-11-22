@@ -19,14 +19,14 @@
 #include <vector>
 
 #include "nightcap/auth/secure_string.h"
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 
 namespace nightcap::auth {
 namespace {
 
 namespace fs = std::filesystem;
 
-using Fd = ScopedFileDescriptor;
+using Fd = UniqueFd;
 
 constexpr auto kLockWait = std::chrono::seconds(1);
 

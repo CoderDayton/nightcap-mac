@@ -8,7 +8,7 @@
 #include <charconv>
 #include <sstream>
 
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 #include "nightcap/runtime/text_file.h"
 #include "settings/common/hash.h"
 #include "sky_internal.h"
@@ -65,7 +65,7 @@ std::optional<FaceStamp> Stat(const fs::path& file) {
 }
 
 Result<std::uint64_t> HashFile(const fs::path& file, const std::stop_token& stop) {
-  const ScopedFileDescriptor fd(::open(file.c_str(), O_RDONLY | O_CLOEXEC));
+  const UniqueFd fd(::open(file.c_str(), O_RDONLY | O_CLOEXEC));
   if (fd.get() < 0) return fail(runtime::ErrnoMessage("Cannot read " + file.filename().string(), errno));
   std::string buffer(1 << 20, '\0');
   std::uint64_t hash = common::kHashSeed;

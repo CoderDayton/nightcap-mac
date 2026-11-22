@@ -13,9 +13,12 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "keys.h"
 #include "nightcap/config/config_file.h"
@@ -62,25 +65,41 @@ bool IsNull(const yaml_node_t* node) {
   return text.empty() || text == "~" || text == "null";
 }
 
-bool Flatten(yaml_document_t* document, const yaml_node_t* mapping, const std::string& path, int depth,
-             FileValues* values, std::string* error) {
+bool Refuse(std::string* error, std::string reason) {
+  *error = std::move(reason);
+  return false;
+}
+
+struct MappingEntry {
+  std::string key;
+  const yaml_node_t* value = nullptr;
+  bool repeated = false;
+
+  bool Is(yaml_node_type_t type) const { return value != nullptr && value->type == type; }
+};
+
+std::vector<MappingEntry> EntriesOf(yaml_document_t* document, const yaml_node_t* mapping) {
+  const auto& pairs = mapping->data.mapping.pairs;
+  std::vector<MappingEntry> entries;
   std::unordered_set<std::string> seen;
-  for (yaml_node_pair_t* pair = mapping->data.mapping.pairs.start; pair != mapping->data.mapping.pairs.top; ++pair) {
-    const yaml_node_t* value = yaml_document_get_node(document, pair->value);
-    const std::string key = Scalar(yaml_document_get_node(document, pair->key));
-    if (key.empty() || value == nullptr) {
-      *error = path + " contains a non-scalar or empty key";
-      return false;
-    }
-    if (!seen.insert(key).second) {
-      *error = path + " contains duplicate key: " + key;
-      return false;
-    }
-    const std::string child = path + "." + key;
-    if (value->type == YAML_SCALAR_NODE) {
-      values->scalars[child] = Scalar(value);
-    } else if (value->type == YAML_MAPPING_NODE && depth < kMaximumDepth) {
-      if (!Flatten(document, value, child, depth + 1, values, error)) return false;
+  for (const yaml_node_pair_t& pair : std::span(pairs.start, pairs.top)) {
+    MappingEntry entry{Scalar(yaml_document_get_node(document, pair.key)), yaml_document_get_node(document, pair.value)};
+    entry.repeated = !entry.key.empty() && !seen.insert(entry.key).second;
+    entries.push_back(std::move(entry));
+  }
+  return entries;
+}
+
+bool ReadSection(yaml_document_t* document, const yaml_node_t* section, const std::string& path, int depth,
+                 FileValues* values, std::string* error) {
+  for (const MappingEntry& entry : EntriesOf(document, section)) {
+    if (entry.key.empty() || entry.value == nullptr) return Refuse(error, path + " contains a non-scalar or empty key");
+    if (entry.repeated) return Refuse(error, path + " contains duplicate key: " + entry.key);
+    const std::string child = path + "." + entry.key;
+    if (entry.Is(YAML_SCALAR_NODE)) {
+      values->scalars[child] = Scalar(entry.value);
+    } else if (entry.Is(YAML_MAPPING_NODE) && depth < kMaximumDepth) {
+      if (!ReadSection(document, entry.value, child, depth + 1, values, error)) return false;
     } else {
       values->shapeless.insert(child);
     }
@@ -88,59 +107,40 @@ bool Flatten(yaml_document_t* document, const yaml_node_t* mapping, const std::s
   return true;
 }
 
-bool ParseYaml(std::string_view contents, const std::string& source, FileValues* values, std::string* error) {
-  yaml_parser_t parser;
-  if (!yaml_parser_initialize(&parser)) {
-    *error = "cannot initialize YAML parser";
-    return false;
-  }
-  yaml_document_t document;
-  yaml_parser_set_input_string(&parser, reinterpret_cast<const unsigned char*>(contents.data()), contents.size());
-  if (!yaml_parser_load(&parser, &document)) {
-    *error = "invalid YAML in " + source;
-    yaml_parser_delete(&parser);
-    return false;
-  }
-  const yaml_node_t* root = yaml_document_get_root_node(&document);
-  bool valid = true;
-  if (root == nullptr) {
-    // An empty file sets nothing.
-  } else if (root->type != YAML_MAPPING_NODE) {
-    *error = "runtime configuration root must be a mapping";
-    valid = false;
-  } else {
-    std::unordered_set<std::string> seen;
-    for (yaml_node_pair_t* pair = root->data.mapping.pairs.start; valid && pair != root->data.mapping.pairs.top;
-         ++pair) {
-      const yaml_node_t* value = yaml_document_get_node(&document, pair->value);
-      const std::string key = Scalar(yaml_document_get_node(&document, pair->key));
-      if (key.empty() || !seen.insert(key).second) {
-        *error = "runtime configuration has an empty or duplicate key";
-        valid = false;
-      } else if (key == "version") {
-        if (value == nullptr || value->type != YAML_SCALAR_NODE) {
-          *error = "version must be a scalar";
-          valid = false;
-        } else {
-          values->scalars["version"] = Scalar(value);
-        }
-      } else if (!OwnedSections().contains(key)) {
-        continue;
-      } else if (value != nullptr && value->type == YAML_MAPPING_NODE) {
-        valid = Flatten(&document, value, key, 1, values, error);
-      } else if (value != nullptr && value->type == YAML_SCALAR_NODE && key == "device") {
-        values->scalars["device"] = Scalar(value);
-      } else if (IsNull(value)) {
-        // A section whose keys are all commented out, as in the first-run file.
-        continue;
-      } else {
-        *error = key + " must be a mapping";
-        valid = false;
-      }
+bool ReadRoot(yaml_document_t* document, FileValues* values, std::string* error) {
+  const yaml_node_t* root = yaml_document_get_root_node(document);
+  if (root == nullptr) return true;
+  if (root->type != YAML_MAPPING_NODE) return Refuse(error, "runtime configuration root must be a mapping");
+  for (const MappingEntry& entry : EntriesOf(document, root)) {
+    if (entry.key.empty() || entry.repeated) {
+      return Refuse(error, "runtime configuration has an empty or duplicate key");
+    }
+    if (entry.key == "version") {
+      if (!entry.Is(YAML_SCALAR_NODE)) return Refuse(error, "version must be a scalar");
+      values->scalars["version"] = Scalar(entry.value);
+    } else if (!OwnedSections().contains(entry.key)) {
+      continue;
+    } else if (entry.Is(YAML_MAPPING_NODE)) {
+      if (!ReadSection(document, entry.value, entry.key, 1, values, error)) return false;
+    } else if (entry.key == "device" && entry.Is(YAML_SCALAR_NODE)) {
+      values->scalars["device"] = Scalar(entry.value);
+    } else if (!IsNull(entry.value)) {
+      return Refuse(error, entry.key + " must be a mapping");
     }
   }
-  yaml_document_delete(&document);
+  return true;
+}
+
+bool ParseYaml(std::string_view contents, const std::string& source, FileValues* values, std::string* error) {
+  yaml_parser_t parser;
+  if (!yaml_parser_initialize(&parser)) return Refuse(error, "cannot initialize YAML parser");
+  yaml_parser_set_input_string(&parser, reinterpret_cast<const unsigned char*>(contents.data()), contents.size());
+  yaml_document_t document;
+  const bool parsed = yaml_parser_load(&parser, &document) != 0;
   yaml_parser_delete(&parser);
+  if (!parsed) return Refuse(error, "invalid YAML in " + source);
+  const bool valid = ReadRoot(&document, values, error);
+  yaml_document_delete(&document);
   return valid;
 }
 

@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 #include "nightcap/runtime/helper_program.h"
 #include "nightcap/runtime/paths.h"
 #include "update/io/file_lock.h"

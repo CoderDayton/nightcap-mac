@@ -13,6 +13,7 @@
 #include <array>
 #include <cerrno>
 
+#include "nightcap/runtime/text_file.h"
 #include "update/io/util.h"
 #include "update/io/zip_reader.h"
 
@@ -169,15 +170,8 @@ Result<void> ExtractZipEntry(const std::filesystem::path& archive, std::string_v
             outcome = fail("archive entry " + entry.name + " exceeds " + std::to_string(maximum_bytes) + " bytes");
             break;
           }
-          std::size_t offset = 0;
-          while (offset < *count) {
-            const ssize_t written = write(fd, buffer.data() + offset, *count - offset);
-            if (written < 0) {
-              if (errno == EINTR) continue;
-              outcome = fail("cannot write " + destination.string() + ": " + StrError(errno));
-              break;
-            }
-            offset += static_cast<std::size_t>(written);
+          if (!runtime::WriteAll(fd, std::string_view(buffer.data(), *count))) {
+            outcome = fail("cannot write " + destination.string() + ": " + StrError(errno));
           }
         }
         if (outcome && fsync(fd) != 0) outcome = fail("cannot sync " + destination.string() + ": " + StrError(errno));

@@ -15,7 +15,7 @@
 #include "helper/challenge_page.h"
 #include "helper/surface.h"
 #include "nightcap/network/proxy.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 
 namespace nightcap::webview {
 namespace {

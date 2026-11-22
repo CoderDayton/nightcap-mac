@@ -157,7 +157,7 @@ struct ServerInfoOverlay::State {
   std::atomic<bool> running{false};
   std::unique_ptr<GeoLookup> geo;
   std::thread watcher;
-  ScopedFileDescriptor watcher_stop;
+  UniqueFd watcher_stop;
   std::unique_ptr<OverlayConfigReloader> reloader;
   std::unique_ptr<FileWatch> watch;
   std::uint64_t bitmap_ids = 0;
@@ -446,7 +446,7 @@ void ServerInfoOverlay::Start() {
   state_->started = true;
   if (!state_->options.config_file.empty()) {
     Result<std::unique_ptr<FileWatch>> watch = FileWatch::Create(state_->options.config_file);
-    state_->watcher_stop = ScopedFileDescriptor(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK));
+    state_->watcher_stop = UniqueFd(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK));
     if (watch && state_->watcher_stop.get() >= 0) {
       state_->watch = std::move(*watch);
       state_->reloader =

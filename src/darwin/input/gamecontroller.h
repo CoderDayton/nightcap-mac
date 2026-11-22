@@ -5,7 +5,7 @@
 
 #include <chrono>
 
-#include "nightcap/platform/gamepad.h"
+#include "nightcap/platform/input/gamepad.h"
 
 namespace nightcap::darwin::gc {
 

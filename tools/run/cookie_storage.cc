@@ -23,7 +23,7 @@
 #include "nightcap/auth/private_file.h"
 #include "nightcap/auth/secure_string.h"
 #include "nightcap/desktop/dialog.h"
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 #include "nightcap/runtime/paths.h"
 
 namespace nightcap::run {

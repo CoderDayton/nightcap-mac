@@ -24,10 +24,10 @@
 
 #include "log_writer.h"
 #include "process.h"
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 #include "nightcap/perf/host_hardware.h"
 #include "nightcap/runtime/build_info.h"
-#include "nightcap/runtime/helper_environment.h"
+#include "nightcap/runtime/env.h"
 #include "nightcap/runtime/text_file.h"
 
 extern char** environ;
@@ -39,11 +39,11 @@ namespace fs = std::filesystem;
 
 constexpr auto kWriterGrace = std::chrono::seconds(2);
 
-Result<std::pair<ScopedFileDescriptor, ScopedFileDescriptor>> spare_pipe() {
+Result<std::pair<UniqueFd, UniqueFd>> spare_pipe() {
   int ends[2] = {-1, -1};
   if (::pipe2(ends, O_CLOEXEC) != 0) return fail(std::strerror(errno));
-  const ScopedFileDescriptor read_end(ends[0]);
-  const ScopedFileDescriptor write_end(ends[1]);
+  const UniqueFd read_end(ends[0]);
+  const UniqueFd write_end(ends[1]);
   NIGHTCAP_TRY(read_copy, SpareCopy(read_end.get()));
   NIGHTCAP_TRY(write_copy, SpareCopy(write_end.get()));
   return std::pair(std::move(read_copy), std::move(write_copy));
@@ -67,14 +67,14 @@ std::string iso_time(std::chrono::system_clock::time_point when) {
   return text;
 }
 
-Result<std::pair<ScopedFileDescriptor, fs::path>> create_log_file(const fs::path& sessions,
+Result<std::pair<UniqueFd, fs::path>> create_log_file(const fs::path& sessions,
                                                                   std::chrono::system_clock::time_point when) {
   const std::string stem = local_time(when, "%Y-%m-%d_%H-%M-%S");
   if (stem.empty()) return fail("cannot name the session log");
   for (int attempt = 1; attempt <= 999; ++attempt) {
     const std::string name = attempt == 1 ? stem + ".log" : stem + "-" + std::to_string(attempt) + ".log";
     const fs::path path = sessions / name;
-    ScopedFileDescriptor fd(
+    UniqueFd fd(
         ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR));
     if (fd.get() >= 0) {
       (void)::fchmod(fd.get(), S_IRUSR | S_IWUSR);
@@ -136,8 +136,8 @@ namespace {
 
 struct StartedWriter {
   pid_t pid = -1;
-  ScopedFileDescriptor stdout_write;
-  ScopedFileDescriptor stderr_write;
+  UniqueFd stdout_write;
+  UniqueFd stderr_write;
 };
 
 Result<StartedWriter> start_writer(const fs::path& writer, std::uint64_t cap, int original_stdout,
@@ -155,7 +155,7 @@ Result<StartedWriter> start_writer(const fs::path& writer, std::uint64_t cap, in
   std::string flag(kSessionLogWriterFlag);
   std::string cap_text = std::to_string(cap);
   char* argv[] = {program.data(), flag.data(), cap_text.data(), nullptr};
-  std::vector<char*> envp = runtime::BuildHelperEnvironment(environ);
+  std::vector<char*> envp = runtime::HelperEnvironment(environ);
   pid_t pid = -1;
   const DefaultSignals signals;
   if (const int spawned = ::posix_spawn(&pid, program.c_str(), actions.get(), signals.get(), argv, envp.data());
@@ -242,8 +242,8 @@ SessionLog SessionLog::Start(const runtime::Environment& environment, const runt
     const int failed = errno;
     (void)::dup2(original_stdout->get(), STDOUT_FILENO);
     (void)::dup2(original_stderr->get(), STDERR_FILENO);
-    writer->stdout_write = ScopedFileDescriptor();
-    writer->stderr_write = ScopedFileDescriptor();
+    writer->stdout_write = UniqueFd();
+    writer->stderr_write = UniqueFd();
     (void)Reap(writer->pid, kWriterGrace);
     return abandon(runtime::ErrnoMessage("cannot activate session log streams", failed));
   }

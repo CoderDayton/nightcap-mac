@@ -1,8 +1,7 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#ifndef NIGHTCAP_UPDATE_ZIP_ARCHIVE_H_
-#define NIGHTCAP_UPDATE_ZIP_ARCHIVE_H_
+#pragma once
 
 #include <cstddef>
 #include <cstdint>
@@ -21,12 +20,12 @@ struct ZipEntry {
   bool directory = false;
 };
 
-Result<std::vector<ZipEntry>> ListZipEntries(const std::filesystem::path& archive,
-                                             std::size_t maximum_entries = 100000);
-Result<void> ExtractZipEntry(const std::filesystem::path& archive, std::string_view entry,
-                             const std::filesystem::path& destination, std::size_t maximum_bytes);
 bool IsSafeArchivePath(std::string_view path);
 
-}  // namespace nightcap::update
+Result<std::vector<ZipEntry>> ListZipEntries(const std::filesystem::path& archive,
+                                             std::size_t maximum_entries = 100000);
 
-#endif  // NIGHTCAP_UPDATE_ZIP_ARCHIVE_H_
+Result<void> ExtractZipEntry(const std::filesystem::path& archive, std::string_view entry,
+                             const std::filesystem::path& destination, std::size_t maximum_bytes);
+
+}

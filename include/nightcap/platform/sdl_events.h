@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <mutex>
 
-#include "nightcap/platform/events.h"
+#include "nightcap/platform/event.h"
 
 union SDL_Event;
 struct SDL_Window;

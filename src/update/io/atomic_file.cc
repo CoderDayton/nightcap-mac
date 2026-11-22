@@ -10,6 +10,8 @@
 #include <atomic>
 #include <cerrno>
 
+#include "nightcap/runtime/text_file.h"
+
 namespace nightcap::update {
 namespace {
 
@@ -37,15 +39,7 @@ Result<void> WriteFileAtomic(const Path& target, std::string_view bytes, const A
   };
 
   if (FaultAt("atomic.write:" + name)) return abandon("injected failure writing the temporary file");
-  std::size_t offset = 0;
-  while (offset < bytes.size()) {
-    const ssize_t written = write(fd, bytes.data() + offset, bytes.size() - offset);
-    if (written < 0) {
-      if (errno == EINTR) continue;
-      return abandon("write failed: " + StrError(errno));
-    }
-    offset += static_cast<std::size_t>(written);
-  }
+  if (!runtime::WriteAll(fd, bytes)) return abandon("write failed: " + StrError(errno));
   if (fchmod(fd, options.mode) != 0) return abandon("chmod failed: " + StrError(errno));
   if (FaultAt("atomic.fsync:" + name)) return abandon("injected failure syncing the temporary file");
   if (fsync(fd) != 0) return abandon("fsync failed: " + StrError(errno));

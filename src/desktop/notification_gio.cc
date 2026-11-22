@@ -6,7 +6,7 @@
 #include <atomic>
 #include <cstdio>
 
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 #include "notification_variant.h"
 
 namespace nightcap::desktop {

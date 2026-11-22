@@ -13,7 +13,7 @@
 #include "nightcap/config/bootstrap.h"
 #include "nightcap/config/load.h"
 #include "nightcap/config/yaml_document.h"
-#include "support/map_environment.h"
+#include "support/environment.h"
 
 namespace nightcap::config {
 namespace {

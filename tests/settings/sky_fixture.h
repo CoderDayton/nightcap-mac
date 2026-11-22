@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "nightcap/settings/sky.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::settings::sky_test {
 

@@ -16,7 +16,7 @@
 #include <system_error>
 #include <utility>
 
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 
 #include "nightcap/instance/install.h"
 #include "nightcap/instance/launch_link.h"
@@ -168,8 +168,8 @@ Result<void> spawn_detached(const LaunchCommand& command) {
   const Prepared prepared = prepare(command);
   int ends[2];
   if (::pipe2(ends, O_CLOEXEC) != 0) return cannot_start(prepared.program, errno);
-  ScopedFileDescriptor read_end(ends[0]);
-  ScopedFileDescriptor write_end(ends[1]);
+  UniqueFd read_end(ends[0]);
+  UniqueFd write_end(ends[1]);
   const pid_t middle = ::_Fork();
   if (middle < 0) return cannot_start(prepared.program, errno);
   if (middle == 0) {
@@ -183,7 +183,7 @@ Result<void> spawn_detached(const LaunchCommand& command) {
     if (grandchild > 0) ::_exit(0);
     run_grandchild(prepared, write_end.get());
   }
-  write_end = ScopedFileDescriptor();
+  write_end = UniqueFd();
   int status = 0;
   while (::waitpid(middle, &status, 0) < 0 && errno == EINTR) {
   }

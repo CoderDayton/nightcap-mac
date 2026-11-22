@@ -3,11 +3,16 @@
 
 add_library(nightcap_runtime_support STATIC
   build_info.cc
-  command_line.cc
-  environment.cc
+  cli/environment.cc
+  cli/parse.cc
+  cli/usage.cc
+  env.cc
   file_transaction.cc
   helper_program.cc
-  launch_policy.cc
+  process/allocator_env.cc
+  process/launch_policy.cc
+  process/limits.cc
+  process/scheduling.cc
   paths.cc
   roblox_cache.cc
   roblox_theme.cc

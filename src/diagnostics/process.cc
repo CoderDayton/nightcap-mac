@@ -13,9 +13,9 @@
 
 namespace nightcap::diagnostics {
 
-Result<ScopedFileDescriptor> SpareCopy(int fd) {
+Result<UniqueFd> SpareCopy(int fd) {
   constexpr int kFirstSpareFd = 10;
-  ScopedFileDescriptor copy(::fcntl(fd, F_DUPFD_CLOEXEC, kFirstSpareFd));
+  UniqueFd copy(::fcntl(fd, F_DUPFD_CLOEXEC, kFirstSpareFd));
   if (copy.get() < 0) return fail(std::strerror(errno));
   return copy;
 }

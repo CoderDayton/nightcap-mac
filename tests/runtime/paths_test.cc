@@ -5,7 +5,7 @@
 
 #include <gtest/gtest.h>
 
-#include "support/map_environment.h"
+#include "support/environment.h"
 
 namespace nightcap::runtime {
 namespace {

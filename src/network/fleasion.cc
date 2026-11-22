@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include "nightcap/base/scoped_file_descriptor.h"
+#include "nightcap/base/fd.h"
 #include "nightcap/runtime/text_file.h"
 
 namespace nightcap::network {
@@ -64,7 +64,7 @@ bool same_file(const fs::path& a, const fs::path& b) {
 
 std::optional<std::string> read_source(const fs::path& path) {
   if (!path.is_absolute()) return std::nullopt;
-  ScopedFileDescriptor file(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOCTTY | O_NONBLOCK));
+  UniqueFd file(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOCTTY | O_NONBLOCK));
   if (file.get() < 0) return std::nullopt;
   struct stat info {};
   if (::fstat(file.get(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 1 ||
@@ -205,7 +205,7 @@ Result<std::string> merge_fleasion_flags(std::string_view base_json) {
 
 bool accepts_connections(int port, std::chrono::milliseconds timeout) {
   if (port < 1 || port > 65535) return false;
-  ScopedFileDescriptor socket(::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
+  UniqueFd socket(::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
   if (socket.get() < 0) return true;
   sockaddr_in address{};
   address.sin_family = AF_INET;

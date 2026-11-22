@@ -7,7 +7,7 @@
 #include <limits>
 #include <type_traits>
 
-#include "nightcap/platform/gamepad.h"
+#include "nightcap/platform/input/gamepad.h"
 
 namespace nightcap::platform {
 namespace {

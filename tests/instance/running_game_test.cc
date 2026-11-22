@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "nightcap/instance/instance_lock.h"
-#include "test_support.h"
+#include "fixtures.h"
 
 namespace nightcap::instance {
 namespace {

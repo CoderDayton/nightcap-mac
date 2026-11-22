@@ -10,7 +10,7 @@
 #include <filesystem>
 #include <string_view>
 
-#include "nightcap/runtime/environment.h"
+#include "nightcap/runtime/env.h"
 
 namespace nightcap::ui {
 

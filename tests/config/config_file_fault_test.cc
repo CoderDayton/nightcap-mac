@@ -15,7 +15,7 @@
 
 #include "config/file_ops.h"
 #include "nightcap/config/config_file.h"
-#include "support/scratch_dir.h"
+#include "support/scratch.h"
 
 namespace nightcap::config {
 namespace {

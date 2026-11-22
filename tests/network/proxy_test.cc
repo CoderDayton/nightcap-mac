@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "nightcap/network/proxy.h"
-#include "support/map_environment.h"
+#include "support/environment.h"
 
 #include <gtest/gtest.h>
 
