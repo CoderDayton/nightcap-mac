@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Mach-O callers of os_log, backtrace, sscanf_l, _res and _tlv_atexit; the
 // host test checks the results.

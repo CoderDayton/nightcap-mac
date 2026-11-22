@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Mach-O test executable covering each fixup kind RobloxPlayer uses: rebase,
 // bind (two-level and flat weak import), lazy bind, weak bind, and an

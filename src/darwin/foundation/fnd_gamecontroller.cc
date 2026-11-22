@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // GameController over the gamepads SDL reports: GCController with an extended
 // gamepad whose buttons, triggers, sticks and d-pad carry values and handlers.

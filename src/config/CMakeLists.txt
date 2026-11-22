@@ -1,5 +1,5 @@
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 # config.yaml: settings, loading, editing and the first-run file, from Nightcap 0.x.
 find_package(PkgConfig REQUIRED)

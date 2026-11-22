@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // objc_msgSend and its variants. The fast path probes the class's cache
 // table with only r10 and r11 (rax carries the vector-register count of

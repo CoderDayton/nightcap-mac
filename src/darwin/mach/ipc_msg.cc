@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // mach_msg over the in-process ports. Ports to kernel objects (task, host,
 // threads) are not queues: a message to one fails with MACH_SEND_INVALID_DEST,

@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // libc calls whose Darwin and glibc layouts agree, so Mach-O code reaches the
 // host's own: option parsing, the time zone globals and wide-string compare.

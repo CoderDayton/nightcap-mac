@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // nightcap-macho-inspect: prints what Nightcap's Mach-O parser sees in a file.
 // Output is tab-separated so it can be diffed against llvm-objdump.

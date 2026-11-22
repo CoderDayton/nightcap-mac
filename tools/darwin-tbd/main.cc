@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // nightcap-darwin-tbd [libobjc|foundation|corefoundation|appkit|carbon|coreservices|coregraphics|iokit]: prints a TBD v4
 // stub of Nightcap's libSystem or one of its frameworks, so Mach-O code built

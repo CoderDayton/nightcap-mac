@@ -1,5 +1,5 @@
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 # Cross-compiles x86-64 Mach-O code with clang and ld64.lld against the
 # sysroot `darwin_gen.py sysroot` writes. Pass -DNIGHTCAP_SDK=<that dir>.

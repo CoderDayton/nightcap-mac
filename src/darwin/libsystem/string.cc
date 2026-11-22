@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // <string.h>, <strings.h> and <wchar.h> string functions. Their ABI is the
 // same on Darwin and glibc, so most are the host's own.

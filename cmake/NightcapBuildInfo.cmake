@@ -1,5 +1,5 @@
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 # Facts about this build for the session log header. The git ones are read at
 # every build, not at configure time, so a log never shows a stale commit.

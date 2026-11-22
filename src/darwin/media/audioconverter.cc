@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // AudioConverter and AudioFormatGetProperty: PCM to PCM through SDL's audio
 // streams, AAC to and from PCM through libavcodec.

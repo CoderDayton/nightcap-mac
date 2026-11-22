@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Drives CoreMedia, CoreVideo and VideoToolbox the way a WebRTC-style codec
 // wrapper does. Host headers are unavailable, so the types are declared here.

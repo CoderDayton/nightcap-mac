@@ -1,5 +1,5 @@
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 # Builds small x86-64 Mach-O images from C sources for tests, using clang and
 # LLVM's ld64.lld. No Apple SDK is needed: fixtures use no system headers and

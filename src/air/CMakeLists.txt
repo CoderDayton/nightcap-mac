@@ -1,5 +1,5 @@
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 # Metal's compiled shaders (AIR, LLVM bitcode in a metallib) to SPIR-V.
 add_library(nightcap_air STATIC

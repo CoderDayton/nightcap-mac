@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // nightcap-loader-probe: loads a Mach-O executable and its dependencies with
 // every unresolved import stubbed, without running any of its code, and

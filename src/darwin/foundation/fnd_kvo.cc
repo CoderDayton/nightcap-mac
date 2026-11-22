@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Key-value observing on NSObject, for keys whose owner announces changes with
 // will/didChangeValueForKey:. Setters are not swizzled, so a key notifies only

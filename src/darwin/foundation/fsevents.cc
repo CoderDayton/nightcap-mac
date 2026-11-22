@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // FSEvents streams over inotify. A stream watches its directory trees on a
 // worker thread, coalesces for `latency` seconds, and hands each batch to the

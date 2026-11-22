@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Loads a compiled keyed-archive nib: custom objects, windows, custom views
 // and outlet connections. Menus, actions and layout data are skipped.

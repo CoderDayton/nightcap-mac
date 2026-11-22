@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Stand-in classes for Objective-C classes that a framework we do not
 // implement would define: every message logs once and answers nil or zero.

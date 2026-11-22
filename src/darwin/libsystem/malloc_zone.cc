@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Darwin malloc zones. The default zone is the host malloc family, the same
 // allocator _malloc and _free forward to, so malloc_default_zone() always

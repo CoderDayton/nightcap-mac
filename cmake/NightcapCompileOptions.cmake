@@ -1,5 +1,5 @@
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 # Warning and hardening flags shared by every Nightcap target.
 add_library(nightcap_compile_options INTERFACE)

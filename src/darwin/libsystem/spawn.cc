@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // posix_spawn. Darwin's posix_spawnattr_t and posix_spawn_file_actions_t are
 // pointers to objects that init allocates; ours hold the Darwin settings and

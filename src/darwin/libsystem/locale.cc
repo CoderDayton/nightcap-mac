@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Darwin's xlocale. A Darwin locale_t points to a Locale holding a glibc
 // locale; null is the C locale and LC_GLOBAL_LOCALE (-1) the global one. Each

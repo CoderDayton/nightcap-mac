@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Thin Mach-O callers of Darwin's system-information APIs; the host test checks
 // the results against Linux. An int result is 0 or Darwin's errno.

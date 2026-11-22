@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // AVFoundation camera capture. Frames come from a platform::CameraSource as NV12
 // and reach the client's sample buffer delegate as '420v' pixel buffers.

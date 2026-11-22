@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Files Nightcap puts in front of the client's own, for reads only. The
 // mappings are set before Mach-O code runs and never change after, so reads

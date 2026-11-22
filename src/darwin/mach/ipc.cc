@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Bootstrap, MIG reply ports and NDR_record. The process is its own launchd:
 // a name checked in here can be looked up here, and nothing else is known.

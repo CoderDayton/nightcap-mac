@@ -1,5 +1,5 @@
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 # What happens in a game: the client's log, server info, the overlay and Discord.
 find_package(nlohmann_json REQUIRED)

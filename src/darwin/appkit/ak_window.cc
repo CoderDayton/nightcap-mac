@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // AppKit's backend on Nightcap's SDL3 window host (src/window). Without the
 // host in the build there is no backend and make_sdl_backend returns null.

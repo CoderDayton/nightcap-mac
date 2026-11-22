@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Metal.framework as a host library: the Objective-C faces of Nightcap::Metal.
 // This file has the device, buffers and textures; metal_command.cc the queue

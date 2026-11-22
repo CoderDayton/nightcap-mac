@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // dlopen and friends over what the Linker holds: host libraries and loaded
 // Mach-O images. Nothing is loaded at run time; a library the Linker doesn't

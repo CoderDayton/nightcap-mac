@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Drives CoreAudio and AudioToolbox the way the client's FMOD, WebRTC and
 // AAC code does. Host headers are unavailable, so the types are declared here.

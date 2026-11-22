@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Mach task calls on the process's own task port. No other task has a port
 // here, so any other name is KERN_INVALID_ARGUMENT.

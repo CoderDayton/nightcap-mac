@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Hand-built images that are broken in one specific way. The parser has to
 // reject each with an error, never read out of bounds.

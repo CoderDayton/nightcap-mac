@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // A subclass compiled against a smaller superclass than the host defines,
 // which is how the client's own classes meet Nightcap's AppKit.

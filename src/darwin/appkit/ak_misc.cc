@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // AppKit's value classes, panels and controls. Most hold properties only: a
 // control stores what the client sets and draws nothing.

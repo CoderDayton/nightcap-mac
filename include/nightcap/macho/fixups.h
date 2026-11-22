@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Decoders for the rebase and bind opcode streams of LC_DYLD_INFO(_ONLY).
 // Addresses are the image's linked (unslid) vm addresses.

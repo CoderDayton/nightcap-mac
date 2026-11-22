@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Mach-O program importing libSystem two-level, as RobloxPlayer does. There
 // is no macOS SDK, so the prototypes below are written out by hand.

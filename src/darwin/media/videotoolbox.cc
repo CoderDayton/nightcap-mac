@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // VideoToolbox sessions on libavcodec. Decoding and encoding run in software
 // on the caller's thread, so every callback has run by the time a call returns.

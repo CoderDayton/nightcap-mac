@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Run loops, sources and timers. Every mode behaves as the common mode: a
 // loop services all its sources and timers whatever mode it runs in. The main

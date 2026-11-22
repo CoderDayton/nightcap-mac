@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Exceptions raised inside host code (Foundation, the forwarding path) must
 // unwind through its frames into a Mach-O @catch.

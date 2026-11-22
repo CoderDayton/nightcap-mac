@@ -1,5 +1,5 @@
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 # The SDL3 side of Nightcap: window, events, clipboard, displays, gamepads and
 # camera. Built only when the root finds SDL3 (NIGHTCAP_SDL).

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Summarizes `--profile` traces as a Markdown table for pull requests.
 
 Usage: summarize_profile_trace.py TRACE [TRACE ...]

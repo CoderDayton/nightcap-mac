@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Darwin's ctype. Its <ctype.h> macros compile to inline reads of
 // _DefaultRuneLocale.__runetype[c] for ASCII, and call __maskrune,

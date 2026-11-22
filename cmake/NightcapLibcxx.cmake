@@ -1,5 +1,5 @@
 # Copyright 2026 CoderDayton
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 # Builds the client's /usr/lib/libc++.1.dylib from pinned LLVM sources:
 # libc++ with libc++abi and libunwind linked in, as x86-64 Mach-O, against

@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // sysctl, sysctlbyname and proc_pidinfo. Values are read-only and come from
 // the host (CPUID, sysfs, /proc) or from identity.h. Buffer rules follow xnu:

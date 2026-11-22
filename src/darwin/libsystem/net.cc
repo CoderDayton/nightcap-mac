@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Sockets. Darwin's sockaddr starts with a length byte and a one-byte family
 // where Linux has a two-byte family; past that the common families agree.

@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Signals, setjmp/longjmp and ucontext. Darwin numbers signals differently
 // and packs its sigset_t into 32 bits. Darwin handlers run behind a host

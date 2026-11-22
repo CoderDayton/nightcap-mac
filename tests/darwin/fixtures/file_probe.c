@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Mach-O program using Darwin file APIs with macOS constants and layouts.
 // Each probe returns 0 on success or the number of the first failed check.

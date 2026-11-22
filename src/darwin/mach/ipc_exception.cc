@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Exception ports for the task, the host and each thread, and thread_get_state.
 // Nothing raises exceptions into these ports: the client's Crashpad only

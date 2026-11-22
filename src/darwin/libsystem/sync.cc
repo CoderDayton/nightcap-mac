@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Darwin mutexes, condition variables, rwlocks and __ulock. Darwin's static
 // initializers are a signature followed by zeroes, so every object must work

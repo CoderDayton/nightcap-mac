@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Loads the Mach-O fixtures from tests/macho/fixtures into this process and
 // runs them. macOS and Linux share the x86-64 SysV ABI, so they run natively.

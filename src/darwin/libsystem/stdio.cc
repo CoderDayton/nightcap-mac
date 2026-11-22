@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Darwin FILE objects wrapping glibc streams. A Darwin FILE is 152 bytes and
 // client code reads some of its fields inline, so it can't be a glibc FILE.

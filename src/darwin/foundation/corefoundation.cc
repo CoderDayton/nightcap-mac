@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // CoreFoundation as a thin C layer over Foundation. CF types are toll-free
 // bridged: a CFStringRef is an NSString, a CFArrayRef an NSArray, and so on,

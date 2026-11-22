@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // NSURL: RFC 3986 parsing and resolution. A URL keeps its parts percent-encoded
 // as written, plus an optional base URL it is relative to.

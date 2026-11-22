@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // The Blocks runtime: block and __block heap copies, refcounted in their
 // flags word as on Darwin, and the copy/dispose helpers' field calls.

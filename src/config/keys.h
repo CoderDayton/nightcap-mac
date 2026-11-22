@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // The one list of config.yaml keys. Loading, environment overrides and export
 // all walk it, so a key is added in one place.

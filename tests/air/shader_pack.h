@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifndef NIGHTCAP_TESTS_AIR_SHADER_PACK_H_
 #define NIGHTCAP_TESTS_AIR_SHADER_PACK_H_

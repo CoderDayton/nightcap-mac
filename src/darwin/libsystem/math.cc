@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // libm and compiler-rt helpers. Their ABI matches the host's, including
 // 80-bit long double, so these are the host functions.

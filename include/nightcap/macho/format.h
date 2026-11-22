@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Mach-O on-disk constants. Values follow Apple's published Mach-O format
 // (mach-o/loader.h, mach-o/fat.h, mach-o/nlist.h); names are our own.

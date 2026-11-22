@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Every gl function RobloxPlayer imports or looks up by name.
 GL(glBindTexture) GL(glBlendFunc) GL(glClear) GL(glClearColor) GL(glClearDepth) GL(glClearStencil) GL(glColorMask)

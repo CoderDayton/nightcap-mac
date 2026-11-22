@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Darwin's <math.h> for building Mach-O code: Apple doesn't publish Libm's
 // headers. Classification values are Darwin's, which differ from glibc's.
