@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "nightcap/settings/fflags/editor.h"
 #include "presets_file.h"
 
 namespace nightcap::settings {
@@ -26,6 +27,11 @@ std::expected<std::string, PresetError> NewName(const PresetState& state, std::s
 bool ValidText(const FlagValue& value) {
   const auto* text = std::get_if<std::string>(&value);
   return text == nullptr || fflags_internal::IsUtf8Text(*text);
+}
+
+FlagValue CatalogDefault(const CatalogFlag& catalog, std::size_t index) {
+  if (catalog.number) return catalog.number->fallback;
+  return ParseFlagValue(catalog.levels[catalog.default_level].values[index]).value_or(true);
 }
 
 void Put(Preset& preset, std::string_view name, const FlagValue& value, bool on) {
@@ -101,10 +107,7 @@ PresetResult FFlagsEditor::AddCatalogFlag(std::string_view preset_name, std::str
   const CatalogFlag* catalog = FindCatalogFlag(flag);
   if (catalog == nullptr) return std::unexpected(PresetError::kNoSuchFlag);
   for (std::size_t i = 0; i < catalog->names.size(); ++i) {
-    const FlagValue value = catalog->levels.empty()
-                                ? FlagValue(catalog->number ? catalog->number->fallback : 0)
-                                : ParseFlagValue(catalog->levels[catalog->default_level].values[i]).value_or(true);
-    Put(*preset, catalog->names[i], value, true);
+    Put(*preset, catalog->names[i], CatalogDefault(*catalog, i), true);
   }
   Touched(preset_name);
   return {};
@@ -127,6 +130,14 @@ PresetResult FFlagsEditor::SetOn(std::string_view preset_name, std::string_view 
   if (!row) return std::unexpected(PresetError::kNoSuchFlag);
   for (PresetFlag& flag : preset->flags) {
     if (std::ranges::find(row->names, flag.name) != row->names.end()) flag.on = on;
+  }
+  if (on && row->catalog != nullptr) {
+    for (std::size_t i = 0; i < row->catalog->names.size(); ++i) {
+      const std::string_view name = row->catalog->names[i];
+      if (std::ranges::find(row->names, name) == row->names.end()) {
+        preset->flags.push_back({std::string(name), CatalogDefault(*row->catalog, i), true});
+      }
+    }
   }
   Touched(preset_name);
   return {};

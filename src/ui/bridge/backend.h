@@ -15,7 +15,7 @@
 #include "bridge/audio_controller.h"
 #include "bridge/config_controller.h"
 #include "bridge/desktop.h"
-#include "bridge/fflags_controller.h"
+#include "bridge/fflags/controller.h"
 #include "bridge/file_watch.h"
 #include "bridge/fleasion_controller.h"
 #include "bridge/font_controller.h"

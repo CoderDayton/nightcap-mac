@@ -9,11 +9,11 @@ add_library(nightcap_settings_backend STATIC
   config/edits.cc
   config/history.cc
   fflags/catalogue.cc
-  fflags/values.cc
-  fflags/presets_file.cc
-  fflags/preset_ops.cc
-  fflags/editor.cc
+  fflags/preset.cc
   fflags/search.cc
+  fflags/editor/editor.cc
+  fflags/editor/preset_ops.cc
+  fflags/editor/presets_file.cc
   services/maintenance.cc
   services/devices.cc
   services/roblox_updates.cc)

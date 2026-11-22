@@ -1,7 +1,7 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "bridge/fflags_controller.h"
+#include "bridge/fflags/controller.h"
 
 #include <algorithm>
 

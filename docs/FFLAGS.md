@@ -1,13 +1,14 @@
 # FFlags
 
-How Nightcap passes Roblox's hidden client settings (fast flags) to the Mac client, and which ones it sets itself.
+The fast flags Roblox's Mac client applies, and how Nightcap passes them on.
 
 - [Set a flag](#set-a-flag)
+- [Flags](#flags)
 - [File rules](#file-rules)
 - [What Nightcap adds](#what-nightcap-adds)
 - [The editor](#the-editor)
 - [Presets](#presets)
-- [Limits](#limits)
+- [Checking a launch](#checking-a-launch)
 
 ## Set a flag
 
@@ -15,16 +16,48 @@ Open the FFlags tab in Settings, or edit `~/.config/nightcap/fflags.json`:
 
 ```json
 {
-  "DFIntTaskSchedulerTargetFps": 144,
-  "FFlagDebugDisplayFPS": true,
-  "FStringExample": "text"
+  "DFFlagTextureQualityOverrideEnabled": true,
+  "DFIntTextureQualityOverride": 2
 }
 ```
 
-Flags apply on the next launch. Names are the client's own, prefix included
-(`FFlag`, `DFFlag`, `FInt`, `DFInt`, `FString`, `DFString`, `FLog`). Roblox
-renames and removes flags between builds, and the client ignores a name it
-does not know; Nightcap does not check that a flag exists.
+Flags apply on the next launch.
+
+## Flags
+
+These are the flags the client applies.
+
+### Performance
+
+| Flag | Values | What it does |
+| --- | --- | --- |
+| `DFIntDebugFRMQualityLevelOverride` | 1 to 21 | Locks graphics quality, from 1 (fastest) to 21 (best). The in-game slider and automatic quality stop working. |
+| `DFIntTextureQualityOverride` with `DFFlagTextureQualityOverrideEnabled: true` | 0 to 3 | Texture quality. Lower uses less video memory; 2 suits 4 GB graphics cards, 3 is full quality. |
+| `FIntFRMMaxGrassDistance`, `FIntFRMMinGrassDistance` | 0 | Turns grass off. |
+| `DFFlagDebugPauseVoxelizer` | `true` | Stops lighting updates. Light and shadows can look wrong. |
+| `DFIntCSGLevelOfDetailSwitchingDistance` | Roblox uses 250 | How far away objects start losing detail. Lower is faster. |
+| `DFIntCSGLevelOfDetailSwitchingDistanceL12` | Roblox uses 500 | Distance for the second detail step. |
+| `DFIntCSGLevelOfDetailSwitchingDistanceL23` | Roblox uses 2000 | Distance for the third detail step. |
+| `DFIntCSGLevelOfDetailSwitchingDistanceL34` | Roblox uses 3000 | Distance for the last detail step. |
+
+### Look and feel
+
+| Flag | Values | What it does |
+| --- | --- | --- |
+| `FIntDebugForceMSAASamples` | 0, 2, 4 | Smooths jagged edges. Costs a little FPS. |
+| `FIntGrassMovementReducedMotionFactor` | 0 | Grass stops swaying. |
+| `FFlagDebugSkyGray` | `true` | Replaces the sky with plain grey and hides the stars. |
+| `DFFlagDisableDPIScale` | `true` | Ignores display scaling, so menus are smaller on sharp screens. |
+
+### Renderer
+
+| Flag | Values | What it does |
+| --- | --- | --- |
+| `FFlagDebugGraphicsPreferOpenGL` | `true` | Draws with OpenGL instead of Metal. Nightcap switches with it, as with `--graphics opengl`; an explicit `NIGHTCAP_METAL` or `--graphics` wins. |
+
+The frame-rate cap is not a flag. Set `graphics.frame_rate_limit` in
+[Configuration](CONFIGURATION.md#configyaml) and Nightcap writes it to the
+client's saved `FramerateCap` setting.
 
 ## File rules
 
@@ -44,46 +77,27 @@ and shown to the client as its `Contents/MacOS/ClientSettings/ClientAppSettings.
 The installed bundle is not modified. Applied in this order:
 
 1. **Your file.**
-2. **Frame rate**, when `graphics.frame_rate_limit` is set. Nightcap sets
-   `FFlagGameBasicSettingsFramerateCap5` to `True` and
-   `DFIntTaskSchedulerTargetFps` to the limit. A different value for
-   `DFIntTaskSchedulerTargetFps` in your file is an error, not a silent
-   override. Limits above 240 and `unlimited` go to the client's
-   `GlobalBasicSettings_13.xml` as `FramerateCap` instead. For a limit up
-   to 240, `FramerateCap` is set to the client menu's nearest cap at or
-   above it (60, 120, 144, 160, 165, 180, 200 or 240).
-3. **Fleasion**, when enabled. `FFlagAssetProviderUseAssetDeliveryV3` and
+2. **Fleasion**, when enabled. `FFlagAssetProviderUseAssetDeliveryV3` and
    `DFFlagHttpUseEmbeddedCaCerts` are set to `False` **unless your file sets
    them**.
-4. **Privacy policy, forced.** Backtrace and Sentry crash, error and log upload
-   flags (both `F` and `DF` prefixes, 27 names) are set to off, and
-   `DFFlagVoiceChatSkipPermissionCheckForTests` and
-   `FFlagVoiceChatSkipPermissionCheckForTests` to `False`. Your file cannot
-   override these.
-5. **Client updates, forced.** `FFlagDebugDisableAppUpdateChecks2` is set to
-   `True` and `EnableMacBackgroundAppUpdate` to `False` (both prefixes), so
-   the client never offers or downloads its own update; `nightcap-updater`
-   installs new versions. Your file cannot override these.
-6. **Theme.** `appearance.theme: light` or `dark` sets `ForceTheme` inside the
+3. **Theme.** `appearance.theme: light` or `dark` sets `ForceTheme` inside the
    `FStringAppConfigurationOverrideAppPolicy` payload, unless your file already
    sets that flag.
 
-`NIGHTCAP_CLIENT_SETTINGS_OVERRIDES_JSON`, an environment override in Nightcap
-0.x, is not read; the variable is only removed from helper programs'
-environments.
+Hand edits to `ClientAppSettings.json` in the state folder are overwritten at
+each launch. `NIGHTCAP_CLIENT_SETTINGS_OVERRIDES_JSON`, an environment override
+in Nightcap 0.x, is not read; the variable is only removed from helper
+programs' environments.
 
 ## The editor
 
-The FFlags tab lists 26 known flags in four groups: Graphics, Performance,
-Menus and sound, and Usage stats. Each row shows the flag's name and what it
-does.
+The FFlags tab lists the Performance and Look and feel flags above.
 
 - **Your flags** sits at the top and holds any flag you add by name. "Edit as
   text" opens the whole preset as JSON.
-- A known flag is a switch, a number, or a choice. "Roblox default" means the
-  flag is not sent.
-- Switching a flag off keeps its value. A flag Roblox no longer has is marked
-  and does nothing.
+- A flag is a switch, a number, or a choice. "Roblox default" means the flag
+  is not sent.
+- Switching a flag off keeps its value.
 - Search finds flags by name or description, and "Show" narrows the list to
   flags turned on or changed. Groups fold.
 - Changes are held until you apply or discard them, and the tab stays open
@@ -98,9 +112,8 @@ stays the file the launcher reads. On first use a preset called "My setup" is
 made from the existing `fflags.json`. The menu beside the preset list makes,
 duplicates, renames and deletes presets.
 
-## Limits
+## Checking a launch
 
-- Flags are not validated against the installed build.
-- Roblox may change what a flag does at any time.
-- Hand edits to `ClientAppSettings.json` in the state folder are overwritten at
-  each launch.
+Set `NIGHTCAP_FFLAGS_TRACE=1` (or `NIGHTCAP_TRACE_ALL=1`) and look for
+`[nightcap] FFlags:` in the session log. It lists each flag Nightcap sent and
+whether the client accepted or rejected it.

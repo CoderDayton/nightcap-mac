@@ -7,7 +7,7 @@ set(NIGHTCAP_UI_TEST_SOURCES
   ui/bridge_fixture.h
   ui/config_controller_test.cc
   ui/dialog_test.cc
-  ui/fflags_controller_test.cc
+  ui/fflags/controller_test.cc
   ui/glyph_image_test.cc
   ui/identity_test.cc
   ui/services_test.cc

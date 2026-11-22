@@ -5,6 +5,7 @@
 
 #include "nightcap/config/config_file.h"
 #include "nightcap/instance/instance_lock.h"
+#include "nightcap/settings/fflags/editor.h"
 #include "presets_file.h"
 
 namespace nightcap::settings {

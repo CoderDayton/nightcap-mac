@@ -20,7 +20,8 @@
 #include <unistd.h>
 #include <vector>
 
-#include "client_patches.h"
+#include "client_flags.h"
+#include "patches/patches.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/coregraphics.h"
@@ -44,6 +45,7 @@
 #include "nightcap/darwin/usr_libs.h"
 #include "nightcap/config/bootstrap.h"
 #include "nightcap/config/client_settings.h"
+#include "nightcap/config/fflags.h"
 #include "nightcap/config/load.h"
 #include "nightcap/instance/channel.h"
 #include "nightcap/instance/instance_dir.h"
@@ -65,7 +67,6 @@
 #include "nightcap/runtime/helper_program.h"
 #include "cookie_storage.h"
 #include "nightcap/runtime/roblox_theme.h"
-#include "nightcap/runtime/performance_policy.h"
 #include "nightcap/perf/frame_rate.h"
 #include "nightcap/perf/game_mode.h"
 #include "nightcap/perf/host_hardware.h"
@@ -636,7 +637,9 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     return std::nullopt;
   }
 
+  const bool opengl_by_flag = !*headless && nightcap::run::follow_opengl_flag(environment, paths);
   auto log = nightcap::diagnostics::SessionLog::Start(environment, paths, {self_program()});
+  if (opengl_by_flag) std::fputs("[nightcap] FFlagDebugGraphicsPreferOpenGL is on: drawing with OpenGL\n", stderr);
   if (log) {
     const char* graphics = *headless ? "headless" : nightcap::darwin::metal_offered() ? "metal" : "opengl";
     std::fputs(log.Header(environment, paths, graphics).c_str(), stdout);
@@ -709,12 +712,6 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
   const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(settings, fflags);
   std::string error = built.error;
   std::string json = built.json;
-  if (built) {
-    std::string guarded;
-    if (nightcap::runtime::MergeRuntimeClientSettingsOverrides(json, &guarded, &error)) {
-      json = std::move(guarded);
-    }
-  }
   const nightcap::config::Theme theme = settings.appearance.theme;
   if (built && (theme == nightcap::config::Theme::kLight || theme == nightcap::config::Theme::kDark)) {
     std::string themed;
@@ -737,6 +734,7 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     return false;
   }
   nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);
+  if (nightcap::run::fflags_trace_enabled(environment)) nightcap::run::report_submitted_flags(json);
   if (settings.fleasion.enabled) {
     nightcap::darwin::overlay_file(bundle / "Contents/Resources/ssl/cacert.pem", fleasion_bundle(paths));
     if (settings.fleasion.clear_cache_on_launch) {
@@ -752,6 +750,8 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     if (const auto written = nightcap::perf::write_saved_settings_cap(nightcap::runtime::RobloxDataRoot(paths), *cap);
         !written) {
       std::fprintf(stderr, "[nightcap] frame-rate cap: %s\n", written.error().message.c_str());
+    } else if (nightcap::run::fflags_trace_enabled(environment)) {
+      std::fprintf(stderr, "[nightcap] frame-rate cap: %d FPS in Mac client settings\n", *cap);
     }
   }
   if (settings.assets.overlay) {
@@ -1005,6 +1005,9 @@ int main(int argc, char** argv, char** envp) {
   }
 #endif
   if (session && !prepare_client_files(environment, paths, *session, bundle)) return 1;
+  if (session && nightcap::run::fflags_trace_enabled(environment)) {
+    nightcap::run::install_fflags_trace(linker.images().front().header_address);
+  }
   if (session) watch_game(session->settings, paths, bundle, headless, game_watch);
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
   if (session && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);

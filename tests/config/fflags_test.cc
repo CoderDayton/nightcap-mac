@@ -36,6 +36,14 @@ TEST(FflagsTest, ConvertsValuesToTheTextTheClientReads) {
   EXPECT_EQ(*checked, (FflagValues{{"DFIntC", "-3"}, {"FFlagA", "True"}, {"FFlagB", "False"}, {"FStringD", "x"}}));
 }
 
+TEST(FflagsTest, PrefersOpenGlOnlyWhenTheClientFlagIsTrue) {
+  EXPECT_FALSE(PrefersOpenGl({}));
+  EXPECT_TRUE(PrefersOpenGl({{"FFlagDebugGraphicsPreferOpenGL", "True"}}));
+  EXPECT_TRUE(PrefersOpenGl({{"FFlagDebugGraphicsPreferOpenGL", "true"}}));
+  EXPECT_FALSE(PrefersOpenGl({{"FFlagDebugGraphicsPreferOpenGL", "False"}}));
+  EXPECT_FALSE(PrefersOpenGl({{"FFlagDebugGraphicsPreferVulkan", "True"}}));
+}
+
 TEST(FflagsTest, ReportsEachFaultWithWhereAndWhat) {
   FflagsFault fault = FaultOf("{\n  \"a\": 1,\n  \"b\" 2\n}\n");
   EXPECT_EQ(fault.kind, Kind::kSyntax);

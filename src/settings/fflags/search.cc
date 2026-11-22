@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cctype>
 
-#include "nightcap/settings/fflags.h"
+#include "nightcap/settings/fflags/search.h"
 #include "settings/common/text.h"
 
 namespace nightcap::settings {

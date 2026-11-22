@@ -30,6 +30,8 @@ using FflagValues = std::map<std::string, std::string, std::less<>>;
 
 std::expected<FflagValues, FflagsFault> ValidateFflags(std::string_view text);
 
+bool PrefersOpenGl(const FflagValues& flags);
+
 struct FflagsMergeResult {
   std::string json;
   std::size_t count = 0;

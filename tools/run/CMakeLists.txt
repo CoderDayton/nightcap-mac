@@ -1,8 +1,21 @@
 # Copyright 2026 CoderDayton
 # SPDX-License-Identifier: Apache-2.0
 
-add_executable(nightcap main.cc client_patches.cc cookie_storage.cc)
+add_library(nightcap_client_patches STATIC
+  patches/crash_reporter.cc
+  patches/fflags_trace.cc
+  patches/legacy_textures.cc
+  patches/pattern.cc
+  patches/quic_ping.cc
+  patches/self_update.cc
+  patches/sky.cc
+  patches/title_bar.cc)
+target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(nightcap_client_patches PRIVATE Nightcap::CompileOptions)
+
+add_executable(nightcap main.cc client_flags.cc cookie_storage.cc)
 target_link_libraries(nightcap PRIVATE
+  nightcap_client_patches
   Nightcap::Darwin
   Nightcap::Auth
   Nightcap::Loader

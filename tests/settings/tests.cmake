@@ -17,9 +17,9 @@ target_link_libraries(settings_config_test PRIVATE
 gtest_discover_tests(settings_config_test)
 
 add_executable(settings_fflags_test
-  settings/fflags_catalogue_test.cc
-  settings/fflags_editor_test.cc
-  settings/fflags_property_test.cc)
+  settings/fflags/catalogue_test.cc
+  settings/fflags/editor_test.cc
+  settings/fflags/property_test.cc)
 target_include_directories(settings_fflags_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(settings_fflags_test PRIVATE
   Nightcap::Settings nlohmann_json::nlohmann_json Nightcap::CompileOptions GTest::gtest_main)

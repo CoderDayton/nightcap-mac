@@ -5,7 +5,7 @@
 
 #include <sys/stat.h>
 
-#include "nightcap/settings/fflags.h"
+#include "nightcap/settings/fflags/editor.h"
 #include "support/scratch_dir.h"
 
 namespace nightcap::settings {
@@ -88,13 +88,13 @@ TEST_F(FFlagsEditorTest, FirstOpenMakesMySetupFromFFlags) {
 
 TEST_F(FFlagsEditorTest, SavingWritesBothFilesPrivatelyAndKeepsOffFlags) {
   FFlagsEditor editor = Open();
-  ASSERT_TRUE(editor.AddCatalogFlag("My setup", "FFlagDebugDisplayFPS"));
+  ASSERT_TRUE(editor.AddCatalogFlag("My setup", "FFlagDebugSkyGray"));
   ASSERT_TRUE(editor.SetFlag("My setup", "FIntOther", std::int64_t{5}));
   ASSERT_TRUE(editor.SetOn("My setup", "FIntOther", false));
   EXPECT_TRUE(editor.IsDirty());
   ASSERT_EQ(editor.Save().value(), runtime::CommitOutcome::kCommitted);
   EXPECT_FALSE(editor.IsDirty());
-  EXPECT_EQ(Flags(), "{\n  \"FFlagDebugDisplayFPS\": true\n}\n");
+  EXPECT_EQ(Flags(), "{\n  \"FFlagDebugSkyGray\": true\n}\n");
   struct stat info {};
   ASSERT_EQ(::stat(files().fflags.c_str(), &info), 0);
   EXPECT_EQ(info.st_mode & 0777, 0600U);
@@ -194,10 +194,10 @@ TEST_F(FFlagsEditorTest, RowsAreAddressedByNameForLevelsNumbersAndRemoval) {
   ASSERT_TRUE(editor.SetLevel("My setup", "DFIntTextureQualityOverride", 0));
   EXPECT_EQ(editor.Rows("My setup").at(0).level, 0U);
   EXPECT_EQ(editor.SetLevel("My setup", "DFIntTextureQualityOverride", 9).error(), PresetError::kBadValue);
-  ASSERT_TRUE(editor.AddCatalogFlag("My setup", "FIntRenderShadowmapBias"));
-  ASSERT_TRUE(editor.SetNumber("My setup", "FIntRenderShadowmapBias", 120));
+  ASSERT_TRUE(editor.AddCatalogFlag("My setup", "DFIntCSGLevelOfDetailSwitchingDistance"));
+  ASSERT_TRUE(editor.SetNumber("My setup", "DFIntCSGLevelOfDetailSwitchingDistance", 120));
   EXPECT_EQ(editor.Rows("My setup").at(1).value, FlagValue(std::int64_t{120}));
-  ASSERT_TRUE(editor.AddCatalogFlag("My setup", "FIntRenderShadowmapBias"));
+  ASSERT_TRUE(editor.AddCatalogFlag("My setup", "DFIntCSGLevelOfDetailSwitchingDistance"));
   EXPECT_EQ(editor.staged().presets[0].flags.size(), 3U);
   ASSERT_TRUE(editor.RemoveRow("My setup", "DFIntTextureQualityOverride"));
   EXPECT_EQ(editor.Rows("My setup").size(), 1U);
@@ -212,6 +212,23 @@ TEST_F(FFlagsEditorTest, ASaveAfterAnotherWindowSavedIsRefused) {
   ASSERT_TRUE(second.SetFlag("My setup", "B", true));
   EXPECT_FALSE(second.Save().has_value());
   EXPECT_EQ(Flags(), "{\n  \"A\": true\n}\n");
+}
+
+TEST_F(FFlagsEditorTest, EnablingAPartialCatalogueGroupSavesItsMissingFlags) {
+  WriteFile(files().fflags, R"({"FIntFRMMaxGrassDistance": 12})");
+  FFlagsEditor editor = Open();
+  ASSERT_TRUE(editor.SetOn("My setup", "FIntFRMMaxGrassDistance", false));
+  ASSERT_TRUE(editor.Save());
+  const auto off = config::ValidateFflags(Flags());
+  ASSERT_TRUE(off);
+  EXPECT_TRUE(off->empty());
+
+  editor = Open();
+  ASSERT_TRUE(editor.SetOn("My setup", "FIntFRMMaxGrassDistance", true));
+  ASSERT_TRUE(editor.Save());
+  const auto on = config::ValidateFflags(Flags());
+  ASSERT_TRUE(on);
+  EXPECT_EQ(*on, (config::FflagValues{{"FIntFRMMaxGrassDistance", "12"}, {"FIntFRMMinGrassDistance", "0"}}));
 }
 
 }

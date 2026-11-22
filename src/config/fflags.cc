@@ -140,6 +140,13 @@ std::expected<FflagValues, FflagsFault> ValidateFflags(std::string_view text) {
   return flags;
 }
 
+bool PrefersOpenGl(const FflagValues& flags) {
+  const auto found = flags.find("FFlagDebugGraphicsPreferOpenGL");
+  if (found == flags.end()) return false;
+  return std::ranges::equal(found->second, std::string_view("true"),
+                            [](char a, char b) { return (a | 0x20) == b; });
+}
+
 FflagsMergeResult LoadAndMergeFflagsFile(const std::filesystem::path& file) {
   FflagsMergeResult result{"{}", 0, {}};
   if (file.empty()) return result;

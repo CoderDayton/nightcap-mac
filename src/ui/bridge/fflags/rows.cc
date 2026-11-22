@@ -5,7 +5,7 @@
 #include <set>
 #include <utility>
 
-#include "bridge/fflags_controller.h"
+#include "bridge/fflags/controller.h"
 #include "bridge/value_convert.h"
 
 namespace nightcap::ui {

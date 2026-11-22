@@ -31,12 +31,7 @@ ClientSettingsJson BuildClientSettings(const Settings& settings, const std::file
     return result;
   }
   result.from_file = fflags.count;
-  auto merged_frame_rate = perf::merge_frame_rate_flags(ToFrameRate(settings.graphics.frame_rate_limit), fflags.json);
-  if (!merged_frame_rate) {
-    result.error = "graphics.frame_rate_limit: " + merged_frame_rate.error().message;
-    return result;
-  }
-  result.json = std::move(*merged_frame_rate);
+  result.json = fflags.json;
   if (settings.fleasion.enabled) {
     auto merged = network::merge_fleasion_flags(result.json);
     if (!merged) {

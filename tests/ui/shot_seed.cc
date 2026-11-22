@@ -72,7 +72,7 @@ void SeedSettings(const std::filesystem::path& root) {
             "      enabled: true\n");
   WriteFile(ScratchConfigRoot(root) / "fflags.json",
             "{\n"
-            "  \"FFlagDebugDisplayFPS\": true,\n"
+            "  \"FFlagDebugSkyGray\": true,\n"
             "  \"FIntDebugForceMSAASamples\": 4,\n"
             "  \"DFIntTaskSchedulerTargetFps\": 240\n"
             "}\n");

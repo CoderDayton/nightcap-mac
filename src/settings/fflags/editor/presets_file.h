@@ -10,7 +10,8 @@
 #include <vector>
 
 #include "nightcap/base/result.h"
-#include "nightcap/settings/fflags.h"
+#include "nightcap/config/fflags.h"
+#include "nightcap/settings/fflags/preset.h"
 
 namespace nightcap::settings::fflags_internal {
 

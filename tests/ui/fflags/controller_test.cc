@@ -27,7 +27,7 @@ class FFlagsControllerTest : public BridgeTest {
 
   std::string Saved() const { return ReadFile(config_root() / "fflags.json"); }
 
-  const QString fps_ = QStringLiteral("FFlagDebugDisplayFPS");
+  const QString sky_ = QStringLiteral("FFlagDebugSkyGray");
   const QString msaa_ = QStringLiteral("FIntDebugForceMSAASamples");
 };
 
@@ -36,7 +36,7 @@ TEST_F(FFlagsControllerTest, TheListHoldsEveryCatalogueFlagAndStagesEditsUntilSa
   EXPECT_EQ(flags.flags()->count(), static_cast<int>(settings::FlagCatalogue().size()));
   EXPECT_EQ(flags.preset(), QStringLiteral("My setup"));
   EXPECT_FALSE(flags.dirty());
-  EXPECT_EQ(Field(flags, fps_, QStringLiteral("kind")).toString(), QStringLiteral("toggle"));
+  EXPECT_EQ(Field(flags, sky_, QStringLiteral("kind")).toString(), QStringLiteral("toggle"));
   EXPECT_EQ(Field(flags, msaa_, QStringLiteral("kind")).toString(), QStringLiteral("levels"));
   const QVariantList levels = Field(flags, msaa_, QStringLiteral("levels")).toList();
   ASSERT_EQ(levels.size(), 4);
@@ -50,12 +50,12 @@ TEST_F(FFlagsControllerTest, TheListHoldsEveryCatalogueFlagAndStagesEditsUntilSa
 
   QSignalSpy rows(flags.flags(), &QAbstractItemModel::dataChanged);
   QSignalSpy resets(flags.flags(), &QAbstractItemModel::modelReset);
-  ASSERT_TRUE(flags.setOn(fps_, true));
+  ASSERT_TRUE(flags.setOn(sky_, true));
   ASSERT_TRUE(flags.setLevel(msaa_, 2));
   EXPECT_EQ(rows.count(), 2);
   EXPECT_EQ(resets.count(), 0);
-  EXPECT_TRUE(Field(flags, fps_, QStringLiteral("on")).toBool());
-  EXPECT_TRUE(Field(flags, fps_, QStringLiteral("changed")).toBool());
+  EXPECT_TRUE(Field(flags, sky_, QStringLiteral("on")).toBool());
+  EXPECT_TRUE(Field(flags, sky_, QStringLiteral("changed")).toBool());
   EXPECT_EQ(Field(flags, msaa_, QStringLiteral("level")).toInt(), 2);
   EXPECT_TRUE(flags.dirty());
   EXPECT_EQ(flags.summary(), QStringLiteral("2 unsaved changes in “My setup”"));
@@ -66,8 +66,8 @@ TEST_F(FFlagsControllerTest, TheListHoldsEveryCatalogueFlagAndStagesEditsUntilSa
   EXPECT_TRUE(flags.busy());
   ASSERT_TRUE(WaitFor([&] { return saved.count() == 1; }));
   EXPECT_FALSE(flags.dirty());
-  EXPECT_FALSE(Field(flags, fps_, QStringLiteral("changed")).toBool());
-  EXPECT_NE(Saved().find("\"FFlagDebugDisplayFPS\": true"), std::string::npos);
+  EXPECT_FALSE(Field(flags, sky_, QStringLiteral("changed")).toBool());
+  EXPECT_NE(Saved().find("\"FFlagDebugSkyGray\": true"), std::string::npos);
   EXPECT_NE(Saved().find("\"FIntDebugForceMSAASamples\": 4"), std::string::npos);
   EXPECT_EQ(backend_->restart()->pending(), 1);
 }
@@ -107,7 +107,7 @@ TEST_F(FFlagsControllerTest, PresetNamesAreCheckedBeforeTheyAreUsed) {
 
 TEST_F(FFlagsControllerTest, SearchAndFiltersNarrowTheList) {
   FFlagsController& flags = Load();
-  ASSERT_TRUE(flags.setOn(fps_, true));
+  ASSERT_TRUE(flags.setOn(sky_, true));
   flags.setFilter(QStringLiteral("on"));
   EXPECT_EQ(flags.flags()->count(), 1);
   flags.setFilter(QStringLiteral("changed"));
@@ -122,8 +122,8 @@ TEST_F(FFlagsControllerTest, SearchAndFiltersNarrowTheList) {
 
 TEST_F(FFlagsControllerTest, TextEditsWorkOnTheStagedFlagsAndSayWhereTheyAreWrong) {
   FFlagsController& flags = Load();
-  ASSERT_TRUE(flags.setOn(fps_, true));
-  EXPECT_NE(flags.text().indexOf(fps_), -1);
+  ASSERT_TRUE(flags.setOn(sky_, true));
+  EXPECT_NE(flags.text().indexOf(sky_), -1);
   const QVariantMap bad = flags.applyText(QStringLiteral("{\n  \"FIntA\": 1,\n  oops\n}\n"));
   EXPECT_FALSE(bad.value(QStringLiteral("ok")).toBool());
   EXPECT_EQ(bad.value(QStringLiteral("line")).toInt(), 3);
@@ -131,12 +131,12 @@ TEST_F(FFlagsControllerTest, TextEditsWorkOnTheStagedFlagsAndSayWhereTheyAreWron
   const QVariantMap good = flags.applyText(QStringLiteral("{\n  \"FIntA\": 1\n}\n"));
   EXPECT_TRUE(good.value(QStringLiteral("ok")).toBool());
   EXPECT_GE(flags.flags()->Find("key", QStringLiteral("FIntA")), 0);
-  EXPECT_FALSE(Field(flags, fps_, QStringLiteral("on")).toBool());
+  EXPECT_FALSE(Field(flags, sky_, QStringLiteral("on")).toBool());
 }
 
 TEST_F(FFlagsControllerTest, AnEditFromOutsideReloadsACleanListAndWarnsADirtyOne) {
   FFlagsController& flags = Load();
-  ASSERT_TRUE(flags.setOn(fps_, true));
+  ASSERT_TRUE(flags.setOn(sky_, true));
   flags.save();
   ASSERT_TRUE(WaitFor([&] { return !flags.busy() && !flags.dirty(); }));
 

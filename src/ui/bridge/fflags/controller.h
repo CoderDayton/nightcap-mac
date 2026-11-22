@@ -13,7 +13,10 @@
 
 #include "bridge/record_list.h"
 #include "bridge/worker.h"
-#include "nightcap/settings/fflags.h"
+#include "nightcap/settings/fflags/catalogue.h"
+#include "nightcap/settings/fflags/editor.h"
+#include "nightcap/settings/fflags/preset.h"
+#include "nightcap/settings/fflags/search.h"
 
 namespace nightcap::ui {
 

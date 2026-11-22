@@ -46,15 +46,15 @@ TEST_F(ClientSettingsTest, AMissingFflagsJsonIsNoFlags) {
   const ClientSettingsJson built = BuildClientSettings(Settings(), dir_ / "fflags.json");
   ASSERT_TRUE(built) << built.error;
   EXPECT_EQ(built.from_file, 0u);
+  EXPECT_EQ(built.json, "{}");
 }
 
-TEST_F(ClientSettingsTest, AFixedFrameRateSetsTheSchedulerTarget) {
+TEST_F(ClientSettingsTest, AFixedFrameRateDoesNotAddLocalOverrides) {
   Settings settings;
   settings.graphics.frame_rate_limit = {FrameRateLimit::Mode::kFixed, 144};
   const ClientSettingsJson built = BuildClientSettings(settings, dir_ / "fflags.json");
   ASSERT_TRUE(built) << built.error;
-  EXPECT_NE(built.json.find(R"("DFIntTaskSchedulerTargetFps":"144")"), std::string::npos) << built.json;
-  EXPECT_NE(built.json.find(R"("FFlagGameBasicSettingsFramerateCap5":"True")"), std::string::npos) << built.json;
+  EXPECT_EQ(built.json, "{}");
 }
 
 TEST(ToFrameRateTest, MapsEachLimitToThePerfFrameRate) {
@@ -69,13 +69,13 @@ TEST(ToFrameRateTest, MapsEachLimitToThePerfFrameRate) {
   EXPECT_EQ(perf::saved_settings_cap(fixed), 300);
 }
 
-TEST_F(ClientSettingsTest, AFlagThatContradictsTheFrameRateIsAnError) {
+TEST_F(ClientSettingsTest, AnExplicitSchedulerFlagStillPassesThrough) {
   Settings settings;
   settings.graphics.frame_rate_limit = {FrameRateLimit::Mode::kFixed, 144};
   const ClientSettingsJson built =
       BuildClientSettings(settings, Fflags(R"({"DFIntTaskSchedulerTargetFps":"60"})"));
-  EXPECT_FALSE(built);
-  EXPECT_NE(built.error.find("DFIntTaskSchedulerTargetFps"), std::string::npos) << built.error;
+  ASSERT_TRUE(built) << built.error;
+  EXPECT_EQ(built.json, R"({"DFIntTaskSchedulerTargetFps":"60"})");
 }
 
 TEST_F(ClientSettingsTest, FleasionMakesTheClientTrustItsBundle) {

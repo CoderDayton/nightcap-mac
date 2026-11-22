@@ -1,5 +1,5 @@
 // Copyright 2026 CoderDayton
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
 
@@ -35,6 +35,7 @@ unsigned char* locate_engine_feature(std::span<unsigned char> text, std::span<un
                                      std::string_view name);
 
 void install_title_bar_patch(std::uintptr_t header_address);
+void install_fflags_trace(std::uintptr_t header_address);
 
 struct LegacyContentTable {
   unsigned char* insert = nullptr;

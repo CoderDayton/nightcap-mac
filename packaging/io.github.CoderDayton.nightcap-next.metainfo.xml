@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Modified by vii from komaruworld/mocktail. See README "About this fork". -->
+<!-- Modified by CoderDayton from komaruworld/mocktail. See README "About this fork". -->
 <!-- Copyright 2026 Mocktail Project Authors -->
 <!-- SPDX-License-Identifier: CC0-1.0 -->
 <component type="desktop-application">
@@ -9,7 +9,7 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>Apache-2.0</project_license>
   <developer id="io.github.coderdayton">
-    <name>vii</name>
+    <name>CoderDayton</name>
   </developer>
   <branding>
     <color type="primary" scheme_preference="light">#CEB3EF</color>

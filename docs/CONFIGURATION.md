@@ -77,7 +77,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `runtime.headless` | `false` | `NIGHTCAP_HEADLESS` | no window; the client stops at its OpenGL check |
 | `auth.keyring` | `true` | `NIGHTCAP_KEYRING` | keep the sign-in and keychain items in the desktop keyring when a Secret Service (GNOME Keyring, KWallet, KeePassXC) is running; otherwise, or with `false`, they stay in a private file. Needs a build that found libsecret. Turning it off signs you out. The old `auth.use_libsecret` is ignored |
 | `appearance.theme` | `roblox` | `NIGHTCAP_THEME` | `roblox`, `system`, `light`, `dark`. `light` and `dark` set `ForceTheme` in the client's app policy |
-| `graphics.frame_rate_limit` | unset | `NIGHTCAP_FRAME_RATE_LIMIT` | `display`, `unlimited`, a positive integer, or `-1`/unset to leave it to Roblox. Up to 240 goes to `DFIntTaskSchedulerTargetFps`, with the client menu's nearest cap at or above it as `FramerateCap` in the client's `GlobalBasicSettings_13.xml`; `unlimited` and higher values go to `FramerateCap` alone. A cap above your monitor's refresh rate applies only when frames don't wait for the display (`vsync: off`, or `present_mode` `mailbox` or `immediate`) |
+| `graphics.frame_rate_limit` | unset | `NIGHTCAP_FRAME_RATE_LIMIT` | `display`, `unlimited`, a positive integer, or `-1`/unset to leave it to Roblox. Nightcap writes fixed caps and `unlimited` to the Mac client's `GlobalBasicSettings_13.xml` as `FramerateCap`. Display synchronization can impose a lower cap. |
 | `graphics.vsync` | `off` | `NIGHTCAP_VSYNC` | `on` or `off`. `on` stops tearing and caps the frame rate at your monitor's refresh rate. Used only while `present_mode` is `auto`. An old `auto` is ignored |
 | `graphics.present_mode` | `auto` | `NIGHTCAP_PRESENT_MODE` | how frames reach the screen. `auto` follows `vsync`; `fifo` waits for the display, capped at its refresh rate; `mailbox` shows the newest frame without tearing; `immediate` shows each frame at once and can tear. Anything but `auto` overrides `vsync`, and Settings greys VSync out. A mode the driver lacks falls back, with one log line naming both. Under OpenGL, `mailbox` runs as `fifo` |
 | `assets.overlay` | `true` | `NIGHTCAP_ASSET_OVERLAY` | use the asset folder's cursors, fonts and sky |
@@ -141,7 +141,7 @@ Beyond the config variables above.
 
 | Variable | Effect |
 |---|---|
-| `NIGHTCAP_METAL=0` | force OpenGL instead of Metal on Vulkan (`--graphics opengl`) |
+| `NIGHTCAP_METAL=0` | force OpenGL instead of Metal on Vulkan (`--graphics opengl`). Unset, `FFlagDebugGraphicsPreferOpenGL: true` in `fflags.json` does the same |
 | `NIGHTCAP_VULKAN_DEVICE` | pick the Vulkan device by name; discrete GPUs come first otherwise |
 | `NIGHTCAP_CAMERA=1` | let the client see cameras; off otherwise |
 | `NIGHTCAP_SKIP_UPDATE_CHECK=1` | no startup update and no background check |
@@ -161,7 +161,7 @@ Beyond the config variables above.
 | `NIGHTCAP_GL_DUMP_SHADERS=<dir>` | save OpenGL shaders (OpenGL path) |
 | `NIGHTCAP_PACING=frames` | print late frames |
 | `NIGHTCAP_MEMORY_REPORT=<n>` | periodic memory report |
-| `NIGHTCAP_UPDATE_TRACE`, `NIGHTCAP_WINDOW_TRACE`, `NIGHTCAP_WEBVIEW_TRACE`, `NIGHTCAP_TRACE_ALL` | extra trace lines from the updater, window host and web view helper; `0` is off |
+| `NIGHTCAP_UPDATE_TRACE`, `NIGHTCAP_WINDOW_TRACE`, `NIGHTCAP_WEBVIEW_TRACE`, `NIGHTCAP_FFLAGS_TRACE`, `NIGHTCAP_TRACE_ALL` | extra trace lines from the updater, window host, web view helper and FFlag handoff ([FFLAGS.md](FFLAGS.md)); `0` is off |
 | `NIGHTCAP_WEBVIEW_TRACE=bodies` | web view traces plus the start of challenge and captcha response bodies, which can hold tokens |
 | `NIGHTCAP_UPDATE_COMPATIBILITY_PATH`, `NIGHTCAP_UPDATE_HELPER`, `NIGHTCAP_UPDATE_CANARY_BIN`, `NIGHTCAP_UPDATE_RUNTIME_BINARY` | point the updater at other files; used by the AppImage |
 

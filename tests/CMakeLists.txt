@@ -426,7 +426,6 @@ gtest_discover_tests(server_info_test)
 
 add_executable(runtime_base_test
   runtime/command_line_test.cc
-  runtime/crash_report_policy_test.cc
   runtime/helper_program_test.cc
   runtime/launch_policy_test.cc
   runtime/roblox_theme_test.cc)
@@ -764,10 +763,11 @@ if(TARGET Nightcap::Window)
 endif()
 
 add_executable(run_test
-  run/client_patches_test.cc
-  ${CMAKE_SOURCE_DIR}/tools/run/client_patches.cc)
-target_include_directories(run_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
-target_link_libraries(run_test PRIVATE Nightcap::CompileOptions GTest::gtest_main)
+  run/patches/legacy_textures_test.cc
+  run/patches/pattern_test.cc
+  run/patches/sky_test.cc
+  run/patches/title_bar_test.cc)
+target_link_libraries(run_test PRIVATE nightcap_client_patches Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(run_test)
 
 add_executable(cookie_storage_test

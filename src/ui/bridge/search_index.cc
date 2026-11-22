@@ -6,7 +6,7 @@
 #include <algorithm>
 
 #include "bridge/value_convert.h"
-#include "nightcap/settings/fflags.h"
+#include "nightcap/settings/fflags/catalogue.h"
 #include "nightcap/settings/layout.h"
 
 namespace nightcap::ui {

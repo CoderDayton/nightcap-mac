@@ -3,7 +3,6 @@
 
 #include "nightcap/perf/frame_rate.h"
 
-#define JSON_NOEXCEPTION 1
 #include <fcntl.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -12,7 +11,8 @@
 #include <array>
 #include <cerrno>
 #include <cstddef>
-#include <nlohmann/json.hpp>
+#include <string>
+#include <string_view>
 #include <system_error>
 
 #include "nightcap/base/scoped_file_descriptor.h"
@@ -22,26 +22,12 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr std::string_view kCapFlag = "FFlagGameBasicSettingsFramerateCap5";
-constexpr std::string_view kTargetFpsFlag = "DFIntTaskSchedulerTargetFps";
 constexpr std::string_view kSettingsFile = "GlobalBasicSettings_13.xml";
 constexpr std::string_view kCapOpen = "<int name=\"FramerateCap\">";
 constexpr std::string_view kCapClose = "</int>";
 constexpr std::string_view kPropertiesOpen = "<Properties>";
-constexpr std::array kMenuCaps{60, 120, 144, 160, 165, 180, 200, 240};
 
 std::string errno_text(int error) { return std::error_code(error, std::generic_category()).message(); }
-
-Result<void> set_flag(nlohmann::json& flags, std::string_view key, const std::string& value) {
-  const std::string name(key);
-  const auto found = flags.find(name);
-  if (found == flags.end()) {
-    flags[name] = value;
-    return {};
-  }
-  if (found->is_string() && found->get_ref<const std::string&>() == value) return {};
-  return fail("frame-rate policy conflicts with " + name);
-}
 
 int open_retrying(const char* path, int flags) {
   int descriptor;
@@ -84,7 +70,7 @@ Result<ReadFile> read_settings(const fs::path& file) {
   return result;
 }
 
-Result<void> replace_file(const fs::path& file, std::string_view bytes, mode_t mode) {
+Result<void> write_settings(const fs::path& file, std::string_view bytes, mode_t mode, bool create) {
   std::string temp = (file.parent_path() / ("." + file.filename().string() + ".XXXXXX")).string();
   ScopedFileDescriptor descriptor(::mkostemp(temp.data(), O_CLOEXEC));
   if (descriptor.get() < 0) return fail("cannot write " + file.string() + ": " + errno_text(errno));
@@ -104,7 +90,12 @@ Result<void> replace_file(const fs::path& file, std::string_view bytes, mode_t m
   }
   if (::fsync(descriptor.get()) != 0) return give_up("write", errno);
   if (::close(descriptor.release()) != 0) return give_up("write", errno);
-  if (::rename(temp.c_str(), file.c_str()) != 0) return give_up("replace", errno);
+  if (create) {
+    if (::link(temp.c_str(), file.c_str()) != 0) return give_up("create", errno);
+    ::unlink(temp.c_str());
+  } else if (::rename(temp.c_str(), file.c_str()) != 0) {
+    return give_up("replace", errno);
+  }
   ScopedFileDescriptor directory(open_retrying(file.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   if (directory.get() >= 0) ::fsync(directory.get());
   return {};
@@ -115,32 +106,32 @@ Result<void> replace_file(const fs::path& file, std::string_view bytes, mode_t m
 std::optional<int> saved_settings_cap(const FrameRate& rate) {
   if (rate.mode == FrameRate::Mode::kUnlimited) return kUnlimitedCap;
   if (rate.mode != FrameRate::Mode::kFixed || rate.fps <= 0) return std::nullopt;
-  for (const int cap : kMenuCaps) {
-    if (rate.fps <= cap) return cap;
-  }
   return rate.fps;
-}
-
-Result<std::string> merge_frame_rate_flags(const FrameRate& rate, std::string_view base_json) {
-  if (rate.mode == FrameRate::Mode::kFixed && rate.fps <= 0) return fail("invalid frame-rate policy");
-  nlohmann::json flags = nlohmann::json::parse(base_json.empty() ? std::string_view("{}") : base_json, nullptr, false, true);
-  if (flags.is_discarded() || !flags.is_object()) return fail("client-settings overrides must be a JSON object");
-  NIGHTCAP_TRY_VOID(set_flag(flags, kCapFlag, "True"));
-  if (rate.mode == FrameRate::Mode::kFixed && rate.fps <= kSchedulerFpsCeiling) {
-    NIGHTCAP_TRY_VOID(set_flag(flags, kTargetFpsFlag, std::to_string(rate.fps)));
-  }
-  return flags.dump();
 }
 
 Result<void> write_saved_settings_cap(const fs::path& settings_directory, int fps) {
   const fs::path named = settings_directory / kSettingsFile;
   std::error_code resolve_error;
   const fs::path resolved = fs::canonical(named, resolve_error);
-  const fs::path file = resolve_error ? named : resolved;
+  fs::path file = resolve_error ? named : resolved;
+  if (resolve_error && fs::is_symlink(named, resolve_error)) {
+    const fs::path target = fs::read_symlink(named, resolve_error);
+    if (!resolve_error) file = target.is_absolute() ? target : named.parent_path() / target;
+  }
   NIGHTCAP_TRY(current, read_settings(file));
-  if (current.missing) return {};
-  const std::string& bytes = current.bytes;
   const std::string value = std::to_string(fps);
+  if (current.missing) {
+    std::error_code error;
+    fs::create_directories(file.parent_path(), error);
+    if (error) return fail("cannot create " + file.parent_path().string() + ": " + error.message());
+    const std::string initial = "<roblox version=\"4\">\n"
+                                "\t<Item class=\"UserGameSettings\" referent=\"RBX0\">\n"
+                                "\t\t<Properties>\n\t\t\t" +
+                                std::string(kCapOpen) + value + std::string(kCapClose) +
+                                "\n\t\t</Properties>\n\t</Item>\n</roblox>\n";
+    return write_settings(file, initial, 0600, true);
+  }
+  const std::string& bytes = current.bytes;
   std::string updated;
   if (const std::size_t open = bytes.find(kCapOpen); open != std::string::npos) {
     const std::size_t start = open + kCapOpen.size();
@@ -168,7 +159,7 @@ Result<void> write_saved_settings_cap(const fs::path& settings_directory, int fp
     updated.reserve(bytes.size() + element.size() + 32);
     updated.append(bytes, 0, at).append(bytes, at, indent_end - at).append(element).append(newline).append(bytes, at);
   }
-  return replace_file(file, updated, current.mode);
+  return write_settings(file, updated, current.mode, false);
 }
 
 }

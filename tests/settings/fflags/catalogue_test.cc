@@ -8,7 +8,10 @@
 #include <cstdio>
 #include <set>
 
-#include "nightcap/settings/fflags.h"
+#include "nightcap/config/fflags.h"
+#include "nightcap/settings/fflags/catalogue.h"
+#include "nightcap/settings/fflags/preset.h"
+#include "nightcap/settings/fflags/search.h"
 
 namespace nightcap::settings {
 namespace {
@@ -43,7 +46,7 @@ TEST(FlagCatalogueTest, EntriesAreWellFormed) {
       }
     }
   }
-  EXPECT_EQ(FlagCatalogue().size(), 26U);
+  EXPECT_EQ(FlagCatalogue().size(), 12U);
 }
 
 TEST(FlagCatalogueTest, EveryLevelIsWhatNightcapLoads) {
@@ -75,7 +78,7 @@ TEST(FlagValueTest, ValuesCompareAsRobloxReadsThem) {
 TEST(FlagValueTest, RemovedFlagsAreKnown) {
   EXPECT_TRUE(IsRemovedFlag("FFlagDebugDisableTelemetryV2"));
   EXPECT_TRUE(IsRemovedFlag("FIntRuntimeMaxNumOfThreads"));
-  EXPECT_FALSE(IsRemovedFlag("FFlagDebugDisplayFPS"));
+  EXPECT_FALSE(IsRemovedFlag("FFlagDebugSkyGray"));
 }
 
 Preset Sample() {
@@ -119,11 +122,11 @@ TEST(PresetNameTest, NewNamesAreUniqueIgnoringCase) {
 }
 
 TEST(FlagSearchTest, SearchRanksNamesOverTextAndFiltersByGroup) {
-  const std::vector<SearchHit> fps = SearchFlags("fps", std::nullopt, nullptr);
-  ASSERT_FALSE(fps.empty());
-  EXPECT_EQ(fps.front().name, "FFlagDebugDisplayFPS");
-  for (const SearchHit& hit : SearchFlags("", FlagGroup::kUsageStats, nullptr)) {
-    EXPECT_EQ(hit.catalog->group, FlagGroup::kUsageStats);
+  const std::vector<SearchHit> sky = SearchFlags("sky", std::nullopt, nullptr);
+  ASSERT_FALSE(sky.empty());
+  EXPECT_EQ(sky.front().name, "FFlagDebugSkyGray");
+  for (const SearchHit& hit : SearchFlags("", FlagGroup::kLookAndFeel, nullptr)) {
+    EXPECT_EQ(hit.catalog->group, FlagGroup::kLookAndFeel);
   }
   EXPECT_FALSE(SearchFlags("MEMORY", std::nullopt, nullptr).empty());
   EXPECT_TRUE(SearchFlags("zzzz", std::nullopt, nullptr).empty());

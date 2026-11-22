@@ -7,8 +7,9 @@
 
 #include <random>
 
-#include "nightcap/settings/fflags.h"
-#include "settings/fflags/presets_file.h"
+#include "nightcap/settings/fflags/editor.h"
+#include "nightcap/settings/fflags/preset.h"
+#include "settings/fflags/editor/presets_file.h"
 #include "support/scratch_dir.h"
 
 namespace nightcap::settings {

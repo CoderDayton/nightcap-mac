@@ -28,99 +28,18 @@ constexpr FrameRate kDefault{FrameRate::Mode::kClientDefault, 0};
 constexpr FrameRate kDisplay{FrameRate::Mode::kDisplay, 0};
 constexpr FrameRate kUnlimited{FrameRate::Mode::kUnlimited, 0};
 
-TEST(SavedSettingsCapTest, FixedRatesUseTheNearestMenuCapAtOrAbove) {
+TEST(SavedSettingsCapTest, FixedRatesAreSavedAsAsked) {
   EXPECT_EQ(saved_settings_cap(kDefault), std::nullopt);
   EXPECT_EQ(saved_settings_cap(kDisplay), std::nullopt);
   EXPECT_EQ(saved_settings_cap(fixed(0)), std::nullopt);
   EXPECT_EQ(saved_settings_cap(kUnlimited), kUnlimitedCap);
-  EXPECT_EQ(saved_settings_cap(fixed(30)), 60);
+  EXPECT_EQ(saved_settings_cap(fixed(30)), 30);
   EXPECT_EQ(saved_settings_cap(fixed(60)), 60);
-  EXPECT_EQ(saved_settings_cap(fixed(75)), 120);
+  EXPECT_EQ(saved_settings_cap(fixed(75)), 75);
   EXPECT_EQ(saved_settings_cap(fixed(165)), 165);
   EXPECT_EQ(saved_settings_cap(fixed(240)), 240);
   EXPECT_EQ(saved_settings_cap(fixed(241)), 241);
   EXPECT_EQ(saved_settings_cap(fixed(360)), 360);
-}
-
-TEST(MergeFrameRateFlagsTest, EveryModeSetsTheCapFlag) {
-  for (const FrameRate& rate : {kDefault, kDisplay, kUnlimited, fixed(300)}) {
-    const auto merged = merge_frame_rate_flags(rate, "");
-    ASSERT_TRUE(merged) << merged.error().message;
-    EXPECT_EQ(*merged, R"({"FFlagGameBasicSettingsFramerateCap5":"True"})");
-  }
-}
-
-TEST(MergeFrameRateFlagsTest, FixedRatesUpToTheCeilingSetTheSchedulerTarget) {
-  auto merged = merge_frame_rate_flags(fixed(144), "{}");
-  ASSERT_TRUE(merged) << merged.error().message;
-  EXPECT_EQ(*merged, R"({"DFIntTaskSchedulerTargetFps":"144","FFlagGameBasicSettingsFramerateCap5":"True"})");
-  merged = merge_frame_rate_flags(fixed(240), "{}");
-  ASSERT_TRUE(merged);
-  EXPECT_EQ(*merged, R"({"DFIntTaskSchedulerTargetFps":"240","FFlagGameBasicSettingsFramerateCap5":"True"})");
-  merged = merge_frame_rate_flags(fixed(241), "{}");
-  ASSERT_TRUE(merged);
-  EXPECT_EQ(*merged, R"({"FFlagGameBasicSettingsFramerateCap5":"True"})");
-}
-
-TEST(MergeFrameRateFlagsTest, RejectsANonPositiveFixedRate) {
-  for (int fps : {0, -5}) {
-    const auto merged = merge_frame_rate_flags(fixed(fps), "{}");
-    ASSERT_FALSE(merged);
-    EXPECT_EQ(merged.error().message, "invalid frame-rate policy");
-  }
-}
-
-TEST(MergeFrameRateFlagsTest, RejectsAnythingButAnObject) {
-  for (const char* base : {"[]", "42", "\"text\"", "{", "not json"}) {
-    const auto merged = merge_frame_rate_flags(kDefault, base);
-    ASSERT_FALSE(merged) << base;
-    EXPECT_EQ(merged.error().message, "client-settings overrides must be a JSON object");
-  }
-}
-
-TEST(MergeFrameRateFlagsTest, AcceptsCommentsAndKeepsOtherKeys) {
-  const auto merged = merge_frame_rate_flags(fixed(60),
-                                             "{\n"
-                                             "  // a note\n"
-                                             "  \"FIntOther\": 3, /* block */\n"
-                                             "  \"FFlagThing\": \"False\"\n"
-                                             "}");
-  ASSERT_TRUE(merged) << merged.error().message;
-  EXPECT_EQ(*merged,
-            R"({"DFIntTaskSchedulerTargetFps":"60","FFlagGameBasicSettingsFramerateCap5":"True",)"
-            R"("FFlagThing":"False","FIntOther":3})");
-}
-
-TEST(MergeFrameRateFlagsTest, KeepsMatchingValues) {
-  const auto merged = merge_frame_rate_flags(
-      fixed(90), R"({"FFlagGameBasicSettingsFramerateCap5":"True","DFIntTaskSchedulerTargetFps":"90"})");
-  ASSERT_TRUE(merged) << merged.error().message;
-  EXPECT_EQ(*merged, R"({"DFIntTaskSchedulerTargetFps":"90","FFlagGameBasicSettingsFramerateCap5":"True"})");
-}
-
-TEST(MergeFrameRateFlagsTest, ReportsEachConflict) {
-  struct Case {
-    FrameRate rate;
-    const char* base;
-    const char* key;
-  };
-  const Case cases[] = {
-      {kDefault, R"({"FFlagGameBasicSettingsFramerateCap5":"False"})", "FFlagGameBasicSettingsFramerateCap5"},
-      {kUnlimited, R"({"FFlagGameBasicSettingsFramerateCap5":true})", "FFlagGameBasicSettingsFramerateCap5"},
-      {fixed(60), R"({"DFIntTaskSchedulerTargetFps":"30"})", "DFIntTaskSchedulerTargetFps"},
-      {fixed(60), R"({"DFIntTaskSchedulerTargetFps":60})", "DFIntTaskSchedulerTargetFps"},
-  };
-  for (const Case& test : cases) {
-    const auto merged = merge_frame_rate_flags(test.rate, test.base);
-    ASSERT_FALSE(merged) << test.base;
-    EXPECT_EQ(merged.error().message, std::string("frame-rate policy conflicts with ") + test.key);
-  }
-}
-
-TEST(MergeFrameRateFlagsTest, OnlyFixedRatesTouchTheSchedulerTarget) {
-  const auto merged = merge_frame_rate_flags(kUnlimited, R"({"DFIntTaskSchedulerTargetFps":"30"})");
-  ASSERT_TRUE(merged) << merged.error().message;
-  EXPECT_EQ(*merged, R"({"DFIntTaskSchedulerTargetFps":"30","FFlagGameBasicSettingsFramerateCap5":"True"})");
 }
 
 class SavedSettingsFileTest : public ::testing::Test {
@@ -138,10 +57,22 @@ TEST_F(SavedSettingsFileTest, ASymlinkedFileIsWrittenThroughAndStaysALink) {
   EXPECT_EQ(slurp(shared), "<roblox>\n<Properties>\n\t<int name=\"FramerateCap\">60</int>\n</Properties>\n</roblox>");
 }
 
-TEST_F(SavedSettingsFileTest, MissingFileIsLeftAlone) {
-  ASSERT_TRUE(write_saved_settings_cap(temp_.path(), 300));
-  EXPECT_FALSE(fs::exists(file()));
-  EXPECT_EQ(std::distance(fs::directory_iterator(temp_.path()), fs::directory_iterator()), 0);
+TEST_F(SavedSettingsFileTest, ADanglingLinkIsCreatedAtItsTarget) {
+  const fs::path shared = temp_.path() / "shared" / "settings.xml";
+  fs::create_symlink(fs::path("shared") / "settings.xml", file());
+  ASSERT_TRUE(write_saved_settings_cap(temp_.path(), 144));
+  EXPECT_TRUE(fs::is_symlink(file()));
+  EXPECT_NE(slurp(shared).find("<int name=\"FramerateCap\">144</int>"), std::string::npos);
+}
+
+TEST_F(SavedSettingsFileTest, CreatesPrivateSettingsForAFirstLaunch) {
+  const fs::path root = temp_.path() / "Library" / "Roblox";
+  const fs::path settings = root / file().filename();
+  ASSERT_TRUE(write_saved_settings_cap(root, 300));
+  EXPECT_NE(slurp(settings).find("<Item class=\"UserGameSettings\""), std::string::npos);
+  EXPECT_NE(slurp(settings).find("<int name=\"FramerateCap\">300</int>"), std::string::npos);
+  EXPECT_EQ(mode_of(settings), 0600);
+  EXPECT_EQ(std::distance(fs::directory_iterator(root), fs::directory_iterator()), 1);
 }
 
 TEST_F(SavedSettingsFileTest, ReplacesTheExistingValueAndKeepsTheRest) {
