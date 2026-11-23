@@ -133,6 +133,7 @@ struct CommandBuffer::State {
   std::shared_ptr<Completion> completion;
   std::vector<std::shared_ptr<Layer::Drawable>> presents;
   std::vector<std::shared_ptr<Texture>> touched;
+  std::vector<const Texture*> drawn;
   bool in_pass = false;
   bool committed = false;
   // A pass's draws could not be recorded: the commands cannot run.
@@ -146,6 +147,17 @@ struct CommandBuffer::State {
   Result<void> BeginRendering();
   void StopRendering();
 
+  void Touch(std::shared_ptr<Texture> texture) {
+    if (texture->owner() != nullptr && std::ranges::find(drawn, texture.get()) == drawn.end()) {
+      drawn.push_back(texture.get());
+    }
+    touched.push_back(std::move(texture));
+  }
+  void ForgetTouched() {
+    touched.clear();
+    drawn.clear();
+  }
+
   struct Held {
     std::vector<std::unique_lock<std::recursive_mutex>> locks;
     // False once a drawable the commands drew to has lost its image.
@@ -156,13 +168,9 @@ struct CommandBuffer::State {
   // so the owners of those drawn to, and of `more`, are held while the
   // caller records or submits: in one order for every thread.
   Held HoldDrawables(const std::vector<const Texture*>& more = {}) const {
-    std::vector<const Texture*> owned;
     std::vector<ImageOwner*> owners;
-    for (const auto& texture : touched) {
-      if (texture->owner() == nullptr) continue;
-      owned.push_back(texture.get());
-      owners.push_back(texture->owner());
-    }
+    owners.reserve(drawn.size() + more.size());
+    for (const Texture* texture : drawn) owners.push_back(texture->owner());
     for (const Texture* texture : more) {
       if (texture->owner() != nullptr) owners.push_back(texture->owner());
     }
@@ -170,7 +178,7 @@ struct CommandBuffer::State {
     owners.erase(std::unique(owners.begin(), owners.end()), owners.end());
     Held held;
     for (ImageOwner* owner : owners) held.locks.push_back(owner->Hold());
-    held.live = std::all_of(owned.begin(), owned.end(), [](const Texture* texture) { return texture->IsLive(); });
+    held.live = std::all_of(drawn.begin(), drawn.end(), [](const Texture* texture) { return texture->IsLive(); });
     return held;
   }
 };

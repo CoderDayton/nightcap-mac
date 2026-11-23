@@ -141,6 +141,35 @@ TEST_F(DescriptorCacheTest, ReleasingOneResourceDropsOnlyTheSetsThatPointAtIt) {
   EXPECT_EQ(cache.size(), 1U) << "a resource the client still holds keeps its sets";
 }
 
+TEST_F(DescriptorCacheTest, EverySetIsFoundAfterTheIndexGrowsWhateverTheLengthOfItsKey) {
+  DescriptorCache cache(device_);
+  auto sampler = MakeSampler();
+  ASSERT_NE(sampler, nullptr);
+  const VkDescriptorImageInfo image{sampler->handle(), VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+  VkWriteDescriptorSet write{};
+  write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  write.descriptorCount = 1;
+  write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+  write.pImageInfo = &image;
+  const auto key = [&](std::uint64_t n) {
+    std::vector<std::uint64_t> words(2 + n % 70, n);
+    words[0] = reinterpret_cast<std::uint64_t>(layout_);
+    return words;
+  };
+  std::vector<std::shared_ptr<const void>> keep;
+  std::vector<VkDescriptorSet> sets;
+  for (std::uint64_t n = 0; n < 3000; ++n) {
+    const Result<VkDescriptorSet> added = cache.Add(key(n), layout_, std::span(&write, 1), {sampler}, 1, keep);
+    ASSERT_TRUE(added) << n;
+    sets.push_back(*added);
+  }
+  std::vector<std::shared_ptr<const void>> later;
+  for (std::uint64_t n = 0; n < 3000; ++n) ASSERT_EQ(cache.Find(key(n), 2, later), sets[n]) << n;
+  std::vector<std::uint64_t> longer = key(69);
+  longer.push_back(0);
+  EXPECT_EQ(cache.Find(longer, 2, later), VK_NULL_HANDLE);
+}
+
 TEST_F(DescriptorCacheTest, AFullCacheEvictsItsLeastRecentlyUsedHalf) {
   DescriptorCache cache(device_);
   auto sampler = MakeSampler();

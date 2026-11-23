@@ -6,6 +6,8 @@
 #include "nightcap/perf/trace.h"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <chrono>
 #include <string>
 #include <utility>
@@ -117,7 +119,11 @@ struct DescriptorCache::Entry {
   std::shared_ptr<Pools> pools;
   VkDescriptorPool pool = VK_NULL_HANDLE;
   VkDescriptorSet set = VK_NULL_HANDLE;
-  std::vector<std::uint64_t> contents;
+  static constexpr std::size_t kInline = 32;
+  std::array<std::uint64_t, kInline> inline_contents{};
+  std::vector<std::uint64_t> spilled;
+  std::size_t length = 0;
+  std::uint64_t hash = 0;
   std::vector<std::shared_ptr<Held>> holds;
   std::uint64_t used = 0;
   std::uint64_t stamp = 0;
@@ -130,7 +136,31 @@ struct DescriptorCache::Entry {
   }
   Entry(const Entry&) = delete;
   Entry& operator=(const Entry&) = delete;
+
+  std::span<const std::uint64_t> contents() const {
+    return length <= kInline ? std::span<const std::uint64_t>(inline_contents.data(), length)
+                             : std::span<const std::uint64_t>(spilled);
+  }
+  void Hold(std::span<const std::uint64_t> words) {
+    length = words.size();
+    if (length <= kInline) {
+      std::ranges::copy(words, inline_contents.begin());
+    } else {
+      spilled.assign(words.begin(), words.end());
+    }
+  }
 };
+
+namespace {
+
+std::size_t Spread(std::uint64_t hash) {
+  hash ^= hash >> 33;
+  hash *= 0xff51afd7ed558ccdULL;
+  hash ^= hash >> 33;
+  return static_cast<std::size_t>(hash);
+}
+
+}
 
 DescriptorCache::DescriptorCache(std::shared_ptr<Device> device) : pools_(std::make_shared<Pools>()) {
   pools_->vk = device->vulkan().device();
@@ -138,11 +168,46 @@ DescriptorCache::DescriptorCache(std::shared_ptr<Device> device) : pools_(std::m
 }
 
 DescriptorCache::~DescriptorCache() {
-  std::unordered_multimap<std::uint64_t, std::shared_ptr<Entry>> entries;
+  std::vector<std::shared_ptr<Entry>> entries;
   {
     const std::lock_guard guard(lock_);
     entries.swap(entries_);
+    index_.clear();
   }
+}
+
+const DescriptorCache::Index* DescriptorCache::Lookup(std::uint64_t hash, std::span<const std::uint64_t> contents) const {
+  if (index_.empty()) return nullptr;
+  const std::size_t mask = index_.size() - 1;
+  for (std::size_t i = Spread(hash) & mask;; i = (i + 1) & mask) {
+    const Index& slot = index_[i];
+    if (slot.entry == nullptr) return nullptr;
+    if (slot.hash == hash && std::ranges::equal(slot.entry->contents(), contents)) return &slot;
+  }
+}
+
+void DescriptorCache::Place(std::size_t at) {
+  const std::size_t mask = index_.size() - 1;
+  Entry* entry = entries_[at].get();
+  std::size_t i = Spread(entry->hash) & mask;
+  while (index_[i].entry != nullptr) i = (i + 1) & mask;
+  index_[i] = {entry->hash, entry, at};
+}
+
+void DescriptorCache::Reindex() {
+  index_.assign(std::max<std::size_t>(1024, std::bit_ceil(entries_.size() * 2 + 1)), Index{});
+  for (std::size_t at = 0; at < entries_.size(); ++at) Place(at);
+}
+
+template <class Drop>
+void DescriptorCache::Evict(Drop drop, std::vector<std::shared_ptr<Entry>>& evicted) {
+  const std::size_t before = entries_.size();
+  std::erase_if(entries_, [&](std::shared_ptr<Entry>& entry) {
+    if (!drop(*entry)) return false;
+    evicted.push_back(std::move(entry));
+    return true;
+  });
+  if (entries_.size() != before) Reindex();
 }
 
 std::size_t DescriptorCache::size() {
@@ -165,27 +230,24 @@ VkDescriptorSet DescriptorCache::Find(std::span<const std::uint64_t> contents, s
   if (local != nullptr) {
     const Local::Slot& slot = local->slots[hash % local->slots.size()];
     if (slot.entry != nullptr && slot.hash == hash && slot.submission == submission &&
-        std::ranges::equal(slot.entry->contents, contents)) {
+        std::ranges::equal(slot.entry->contents(), contents)) {
       return slot.entry->set;
     }
   }
   std::vector<std::shared_ptr<Entry>> evicted;
   const std::lock_guard guard(lock_);
   if ((++lookups_ & 1023U) == 0) Maintain(false, evicted);
-  const auto [first, last] = entries_.equal_range(hash);
-  for (auto it = first; it != last; ++it) {
-    Entry& entry = *it->second;
-    if (!std::ranges::equal(entry.contents, contents)) continue;
-    entry.used = generation_;
-    entry.stamp = lookups_;
-    if (entry.kept_by != submission) {
-      keep.push_back(it->second);
-      entry.kept_by = submission;
-    }
-    Remember(local, hash, submission, &entry);
-    return entry.set;
+  const Index* found = Lookup(hash, contents);
+  if (found == nullptr) return VK_NULL_HANDLE;
+  Entry& entry = *found->entry;
+  entry.used = generation_;
+  entry.stamp = lookups_;
+  if (entry.kept_by != submission) {
+    keep.push_back(entries_[found->at]);
+    entry.kept_by = submission;
   }
-  return VK_NULL_HANDLE;
+  Remember(local, hash, submission, &entry);
+  return entry.set;
 }
 
 void DescriptorCache::Maintain(bool crowded, std::vector<std::shared_ptr<Entry>>& evicted) {
@@ -218,16 +280,11 @@ void DescriptorCache::DropOrphans(std::vector<std::shared_ptr<Entry>>& evicted) 
     it = held_.erase(it);
   }
   if (!any) return;
-  for (auto it = entries_.begin(); it != entries_.end();) {
-    const bool orphaned =
-        std::ranges::any_of(it->second->holds, [](const std::shared_ptr<Held>& held) { return held->dead; });
-    if (orphaned) {
-      evicted.push_back(std::move(it->second));
-      it = entries_.erase(it);
-    } else {
-      ++it;
-    }
-  }
+  Evict(
+      [](const Entry& entry) {
+        return std::ranges::any_of(entry.holds, [](const std::shared_ptr<Held>& held) { return held->dead; });
+      },
+      evicted);
 }
 
 Result<VkDescriptorSet> DescriptorCache::Add(std::span<const std::uint64_t> contents, VkDescriptorSetLayout layout,
@@ -241,10 +298,11 @@ Result<VkDescriptorSet> DescriptorCache::Add(std::span<const std::uint64_t> cont
   entry->set = made.second;
   for (VkWriteDescriptorSet& write : writes) write.dstSet = entry->set;
   vkUpdateDescriptorSets(pools_->vk, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
-  entry->contents.assign(contents.begin(), contents.end());
+  entry->Hold(contents);
   entry->kept_by = submission;
   keep.push_back(entry);
   const std::uint64_t hash = Mix(contents);
+  entry->hash = hash;
   Remember(local, hash, submission, entry.get());
 
   std::vector<std::shared_ptr<Entry>> evicted;
@@ -257,9 +315,15 @@ Result<VkDescriptorSet> DescriptorCache::Add(std::span<const std::uint64_t> cont
   }
   entry->used = generation_;
   entry->stamp = ++lookups_;
-  entries_.emplace(hash, entry);
+  entries_.push_back(std::move(entry));
+  if (entries_.size() * 2 > index_.size()) {
+    Reindex();
+  } else {
+    Place(entries_.size() - 1);
+  }
+  const VkDescriptorSet set = entries_.back()->set;
   Maintain(entries_.size() > kMostEntries, evicted);
-  return entry->set;
+  return set;
 }
 
 void DescriptorCache::Sweep(bool crowded, std::vector<std::shared_ptr<Entry>>& evicted) {
@@ -267,20 +331,15 @@ void DescriptorCache::Sweep(bool crowded, std::vector<std::shared_ptr<Entry>>& e
   if (crowded) {
     std::vector<std::uint64_t> stamps;
     stamps.reserve(entries_.size());
-    for (const auto& [hash, entry] : entries_) stamps.push_back(entry->stamp);
+    for (const auto& entry : entries_) stamps.push_back(entry->stamp);
     const auto middle = stamps.begin() + static_cast<std::ptrdiff_t>(stamps.size() / 2);
     std::nth_element(stamps.begin(), middle, stamps.end());
     oldest_kept = *middle;
   }
-  for (auto it = entries_.begin(); it != entries_.end();) {
-    const bool idle = crowded ? it->second->stamp < oldest_kept : it->second->used + 1 < generation_;
-    if (idle) {
-      evicted.push_back(std::move(it->second));
-      it = entries_.erase(it);
-    } else {
-      ++it;
-    }
-  }
+  const std::uint64_t generation = generation_;
+  Evict(
+      [&](const Entry& entry) { return crowded ? entry.stamp < oldest_kept : entry.used + 1 < generation; },
+      evicted);
   ++generation_;
 }
 

@@ -226,7 +226,7 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
                       : LoadOp(attachment.load);
     info.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     Transition(commands, texture, layout);
-    state_->touched.push_back(attachment.texture);
+    state_->Touch(attachment.texture);
     if (Resolves(attachment.store) && attachment.resolve_texture != nullptr) {
       Texture& resolve = *attachment.resolve_texture;
       info.resolveImageView = resolve.AttachmentView(0, 0);
@@ -235,7 +235,7 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
                                                                                      : VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
       info.resolveImageLayout = layout;
       Transition(commands, resolve, layout);
-      state_->touched.push_back(attachment.resolve_texture);
+      state_->Touch(attachment.resolve_texture);
     }
     const VkExtent3D extent = texture.LevelExtent(attachment.level);
     area.width = std::min(area.width, extent.width);
@@ -337,7 +337,7 @@ void CommandBuffer::EndRenderPass() {
     // One the pass also renders to stays as the pass needs it.
     if (std::find(pass.targets.begin(), pass.targets.end(), texture.get()) != pass.targets.end()) continue;
     Transition(commands, *texture, ShaderImageLayout(*texture));
-    state_->touched.push_back(std::move(texture));
+    state_->Touch(std::move(texture));
   }
   pass.reads.clear();
 }
@@ -403,7 +403,7 @@ Result<void> CommandBuffer::CopyBufferToTexture(std::shared_ptr<Buffer> buffer, 
   Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
   vkCmdCopyBufferToImage(commands, buffer->handle(), texture->image(), texture->layout(), 1, &copy);
   state_->submission.keep.push_back(std::move(buffer));
-  state_->touched.push_back(std::move(texture));
+  state_->Touch(std::move(texture));
   return {};
 }
 
@@ -418,7 +418,7 @@ Result<void> CommandBuffer::CopyTextureToBuffer(std::shared_ptr<Texture> texture
   Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
   vkCmdCopyImageToBuffer(commands, texture->image(), texture->layout(), buffer->handle(), 1, &copy);
   state_->submission.keep.push_back(std::move(buffer));
-  state_->touched.push_back(std::move(texture));
+  state_->Touch(std::move(texture));
   return {};
 }
 
@@ -526,7 +526,7 @@ Result<void> CommandBuffer::Commit() {
     if (!submission.submitted) texture->set_layout(VK_IMAGE_LAYOUT_UNDEFINED);
     submission.keep.push_back(texture);
   }
-  state_->touched.clear();
+  state_->ForgetTouched();
   submission.completion->Set(submission.submitted ? CommandStatus::kScheduled : CommandStatus::kError);
 
   Result<void> outcome = submission.submitted ? Result<void>{} : VulkanFail("vkQueueSubmit2", result);

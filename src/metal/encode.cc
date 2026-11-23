@@ -275,7 +275,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
         ++state.counts.splits;
       }
       Transition(commands, *texture, wanted);
-      state.touched.push_back(texture);
+      state.Touch(texture);
     }
   }
   if (!pass.rendering) NIGHTCAP_TRY_VOID(state.BeginRendering());
@@ -428,7 +428,7 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
   NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
   for (std::shared_ptr<Texture>& texture : textures) {
     Transition(commands, *texture, ShaderImageLayout(*texture));
-    state.touched.push_back(std::move(texture));
+    state.Touch(std::move(texture));
   }
   vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, made);
   vkCmdDispatch(commands, groups[0], groups[1], groups[2]);
@@ -464,8 +464,8 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
   copy.dstOffset = landing.origin;
   copy.extent = {std::min(from.width, to.width), std::min(from.height, to.height), region.size.depth};
   vkCmdCopyImage(commands, source->image(), source->layout(), target->image(), target->layout(), 1, &copy);
-  state.touched.push_back(std::move(source));
-  state.touched.push_back(std::move(target));
+  state.Touch(std::move(source));
+  state.Touch(std::move(target));
   return {};
 }
 
@@ -498,7 +498,7 @@ Result<void> CommandBuffer::GenerateMipmaps(std::shared_ptr<Texture> texture) {
                    &blit, VK_FILTER_LINEAR);
     Barrier(commands, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
   }
-  state.touched.push_back(std::move(texture));
+  state.Touch(std::move(texture));
   return {};
 }
 

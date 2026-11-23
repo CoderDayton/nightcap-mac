@@ -70,14 +70,25 @@ class DescriptorCache {
  private:
   struct Pools;
   struct Held;
+  struct Index {
+    std::uint64_t hash = 0;
+    Entry* entry = nullptr;
+    std::size_t at = 0;
+  };
   void Maintain(bool crowded, std::vector<std::shared_ptr<Entry>>& evicted);
   void Sweep(bool crowded, std::vector<std::shared_ptr<Entry>>& evicted);
   void DropOrphans(std::vector<std::shared_ptr<Entry>>& evicted);
+  template <class Drop>
+  void Evict(Drop drop, std::vector<std::shared_ptr<Entry>>& evicted);
+  const Index* Lookup(std::uint64_t hash, std::span<const std::uint64_t> contents) const;
+  void Place(std::size_t at);
+  void Reindex();
   static void Remember(Local* local, std::uint64_t hash, std::uint64_t submission, const Entry* entry);
 
   std::shared_ptr<Pools> pools_;
   std::mutex lock_;
-  std::unordered_multimap<std::uint64_t, std::shared_ptr<Entry>> entries_;
+  std::vector<std::shared_ptr<Entry>> entries_;
+  std::vector<Index> index_;
   std::unordered_map<const void*, std::shared_ptr<Held>> held_;
   std::uint64_t generation_ = 0;
   std::uint64_t lookups_ = 0;
