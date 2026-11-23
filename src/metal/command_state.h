@@ -128,7 +128,6 @@ struct CommandBuffer::State {
   std::shared_ptr<CommandQueue::Shared> queue;
   std::shared_ptr<Device> device;
   DescriptorCache* cache = nullptr;
-  DescriptorCache::Local local;
   std::uint64_t id = 0;
   Submission submission;
   std::shared_ptr<Completion> completion;

@@ -50,8 +50,9 @@ class DescriptorCache {
       std::uint64_t submission = 0;
       const Entry* entry = nullptr;
     };
-    std::array<Slot, 64> slots{};
+    std::array<Slot, 1024> slots{};
   };
+  static Local& ThisThread();
 
   VkDescriptorSet Find(std::span<const std::uint64_t> contents, std::uint64_t submission,
                        std::vector<std::shared_ptr<const void>>& keep, Local* local = nullptr);

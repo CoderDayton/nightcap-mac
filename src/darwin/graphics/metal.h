@@ -106,8 +106,9 @@ fnd::Builder descriptor_class(const char* name, void (*destroy)(fnd::Id, fnd::Se
 
 std::shared_ptr<metal::Device> device_of(fnd::Id device);
 std::shared_ptr<metal::Texture> texture_of(fnd::Id texture);
+const std::shared_ptr<metal::Texture>* plain_texture_of(fnd::Id texture);
 std::shared_ptr<metal::Texture> game_texture_of(fnd::Id texture);
-std::shared_ptr<metal::Buffer> buffer_of(fnd::Id buffer);
+const std::shared_ptr<metal::Buffer>& buffer_of(fnd::Id buffer);
 // An MTLTexture the caller owns.
 fnd::Id new_texture(fnd::Id device, std::shared_ptr<metal::Texture> texture);
 
@@ -133,10 +134,10 @@ void report_error(fnd::Id* error, const std::string& text, bool log = true);
 
 void define_pipeline_classes();
 void add_pipeline_methods(fnd::Builder& device);
-std::shared_ptr<metal::RenderPipeline> render_pipeline_of(fnd::Id state);
+const std::shared_ptr<metal::RenderPipeline>& render_pipeline_of(fnd::Id state);
 std::shared_ptr<metal::ComputePipeline> compute_pipeline_of(fnd::Id state);
 std::shared_ptr<const metal::DepthStencil> depth_stencil_of(fnd::Id state);
-std::shared_ptr<metal::Sampler> sampler_of(fnd::Id state);
+const std::shared_ptr<metal::Sampler>& sampler_of(fnd::Id state);
 
 // Every encoder's state: its command buffer, and a compute encoder's pipeline.
 struct EncoderState {

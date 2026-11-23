@@ -34,7 +34,11 @@ void set_buffer_offset(Id self, Sel, std::uint64_t offset, std::uint64_t index) 
 }
 template <Stage stage>
 void set_texture(Id self, Sel, Id texture, std::uint64_t index) {
-  commands(self).SetTexture(stage, index, texture_of(texture));
+  if (const std::shared_ptr<metal::Texture>* plain = plain_texture_of(texture)) {
+    commands(self).SetTexture(stage, index, *plain);
+  } else {
+    commands(self).SetTexture(stage, index, texture_of(texture));
+  }
 }
 template <Stage stage>
 void set_sampler(Id self, Sel, Id sampler, std::uint64_t index) {

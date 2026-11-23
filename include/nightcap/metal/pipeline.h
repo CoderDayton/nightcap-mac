@@ -7,6 +7,7 @@
 #include <vulkan/vulkan.h>
 
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -87,7 +88,12 @@ struct ShaderLayout {
   std::shared_ptr<Device> device;
   std::vector<Slot> slots;
   std::array<std::vector<std::uint32_t>, 3> by_set;
+  std::array<std::array<std::bitset<kTextureSlots>, 3>, 3> reads;
   std::array<VkDescriptorSetLayout, 3> sets{};
+
+  bool Reads(air::Stage stage, air::SlotKind kind, std::uint64_t index) const {
+    return index < kTextureSlots && reads[static_cast<std::size_t>(stage)][static_cast<std::size_t>(kind)].test(index);
+  }
   VkPipelineLayout layout = VK_NULL_HANDLE;
   VkShaderStageFlags push_stages = 0;
   std::uint32_t push_bytes = 0;

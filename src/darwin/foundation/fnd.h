@@ -134,7 +134,11 @@ T* state(Id self) {
 
 inline Id as_id(Class cls) { return reinterpret_cast<Id>(cls); }
 inline Class as_class(Id object) { return reinterpret_cast<Class>(object); }
-inline bool is_kind(Id object, Class cls) { return object != nullptr && objc::class_inherits(objc::class_of(object), cls); }
+inline bool is_kind(Id object, Class cls) {
+  if (object == nullptr) return false;
+  const Class own = objc::class_of(object);
+  return own == cls || objc::class_inherits(own, cls);
+}
 
 // A new owned instance with its state slot zeroed.
 Id make_instance(Class cls);

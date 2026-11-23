@@ -6,6 +6,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -63,8 +64,14 @@ class Buffer final {
   std::uint64_t length() const { return length_; }
   void* contents() const { return contents_; }
   StorageMode storage() const { return storage_; }
+  bool FirstUseBy(std::uint64_t submission) const {
+    if (used_by_.load(std::memory_order_relaxed) == submission) return false;
+    used_by_.store(submission, std::memory_order_relaxed);
+    return true;
+  }
 
  private:
+  mutable std::atomic<std::uint64_t> used_by_{0};
   std::shared_ptr<Device> device_;
   VkBuffer buffer_ = VK_NULL_HANDLE;
   VmaAllocation_T* allocation_ = nullptr;

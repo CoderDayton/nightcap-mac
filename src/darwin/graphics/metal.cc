@@ -516,6 +516,16 @@ std::shared_ptr<Texture> texture_of(Id texture) {
   return held.texture;
 }
 
+const std::shared_ptr<Texture>* plain_texture_of(Id texture) {
+  static const std::shared_ptr<Texture> kNone;
+  if (!is_kind(texture, g_texture_class)) return &kNone;
+  const TextureState& held = *state<TextureState>(texture);
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+  if (held.shown != nullptr) return nullptr;
+#endif
+  return &held.texture;
+}
+
 void texture_overrides_new_frame() {
 #if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
   if (const std::shared_ptr<graphics::TextureOverrides> overrides = g_texture_overrides.load(std::memory_order_acquire)) {
@@ -526,8 +536,9 @@ void texture_overrides_new_frame() {
 std::shared_ptr<Texture> game_texture_of(Id texture) {
   return is_kind(texture, g_texture_class) ? state<TextureState>(texture)->texture : nullptr;
 }
-std::shared_ptr<Buffer> buffer_of(Id buffer) {
-  return is_kind(buffer, g_buffer_class) ? state<BufferState>(buffer)->buffer : nullptr;
+const std::shared_ptr<Buffer>& buffer_of(Id buffer) {
+  static const std::shared_ptr<Buffer> kNone;
+  return is_kind(buffer, g_buffer_class) ? state<BufferState>(buffer)->buffer : kNone;
 }
 
 Id new_texture(Id device, std::shared_ptr<Texture> texture) {

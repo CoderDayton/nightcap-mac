@@ -150,6 +150,11 @@ std::size_t DescriptorCache::size() {
   return entries_.size();
 }
 
+DescriptorCache::Local& DescriptorCache::ThisThread() {
+  thread_local Local local;
+  return local;
+}
+
 void DescriptorCache::Remember(Local* local, std::uint64_t hash, std::uint64_t submission, const Entry* entry) {
   if (local != nullptr) local->slots[hash % local->slots.size()] = {hash, submission, entry};
 }
@@ -418,7 +423,7 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
       allocated = made;
       if (resources.counts != nullptr) ++resources.counts->set_writes;
     }
-    if (given != nullptr) given->contents[set] = contents;
+    if (given != nullptr) given->contents[set].swap(contents);
     if (given != nullptr && set < given->sets.size() && given->sets[set] == allocated) {
       if (resources.counts != nullptr) ++resources.counts->set_skipped;
       continue;

@@ -8,6 +8,7 @@
 
 #include "../air/assembly.h"
 #include "command_fixture.h"
+#include "metal/bindings.h"
 #include "test_shaders.h"
 
 namespace nightcap::metal {
@@ -562,6 +563,52 @@ TEST_F(MetalDrawTest, BindingResourcesAgainDrawsWithThem) {
   EXPECT_EQ(pixels[At(2, 2)], (Pixel{255, 0, 0, 255}));
   EXPECT_EQ(pixels[At(kSize - 2, kSize - 2)], (Pixel{0, 255, 0, 255}));
   EXPECT_EQ(pixels[At(kSize - 2, 2)], (Pixel{255, 0, 0, 255}));
+}
+
+TEST_F(MetalDrawTest, ASlotThePipelineDoesNotReadLeavesItsSetsAlone) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  ASSERT_TRUE(target && pipeline);
+  const auto encode = [&](bool touch_unread) {
+    auto buffer = NewBuffer();
+    EXPECT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(pipeline);
+    buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+    BindUniforms(*buffer);
+    EXPECT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+    if (touch_unread) {
+      buffer->SetBuffer(Stage::kFragment, 5, Holding<float>({0, 0, 0, 0}), 0);
+      buffer->SetBufferOffset(Stage::kVertex, 7, 16);
+    }
+    EXPECT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+    buffer->EndRenderPass();
+    (void)EncodeTotalsNow().Take();
+    Run(*buffer);
+    const EncodeCounts counts = EncodeTotalsNow().Take();
+    return std::array{counts.set_binds, counts.set_skipped, counts.pushes, counts.push_skipped};
+  };
+  EXPECT_EQ(encode(true), encode(false));
+}
+
+TEST_F(MetalDrawTest, ABindingMadeUnderAnotherPipelineIsUsedOnceAPipelineReadsIt) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto tint = Pipeline(Describe(kTintFragmentShader));
+  auto textured = Pipeline(Describe(kTextureFragmentShader));
+  ASSERT_TRUE(target && tint && textured);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  buffer->SetRenderPipeline(tint);
+  buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+  buffer->SetBuffer(Stage::kVertex, 1, Holding<float>({0, 0, 0, 0}), 0);
+  buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({1, 0, 0, 1}), 0);
+  ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->SetRenderPipeline(textured);
+  buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({0, 1, 0, 1}), 0);
+  buffer->SetRenderPipeline(tint);
+  ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->EndRenderPass();
+  Run(*buffer);
+  EXPECT_EQ(Read(target)[At(3, 3)], (Pixel{0, 255, 0, 255}));
 }
 
 TEST_F(MetalDrawTest, MipmapsAreFilteredDownFromTheTopLevel) {

@@ -231,8 +231,9 @@ Class define_array(const char* name) {
 
 }  // namespace
 
-std::shared_ptr<metal::RenderPipeline> render_pipeline_of(Id state) {
-  return is_kind(state, g_render_state_class) ? fnd::state<RenderStateHeld>(state)->pipeline : nullptr;
+const std::shared_ptr<metal::RenderPipeline>& render_pipeline_of(Id state) {
+  static const std::shared_ptr<metal::RenderPipeline> kNone;
+  return is_kind(state, g_render_state_class) ? fnd::state<RenderStateHeld>(state)->pipeline : kNone;
 }
 std::shared_ptr<metal::ComputePipeline> compute_pipeline_of(Id state) {
   return is_kind(state, g_compute_state_class) ? fnd::state<ComputeStateHeld>(state)->pipeline : nullptr;
@@ -240,8 +241,9 @@ std::shared_ptr<metal::ComputePipeline> compute_pipeline_of(Id state) {
 std::shared_ptr<const metal::DepthStencil> depth_stencil_of(Id state) {
   return is_kind(state, g_depth_state_class) ? fnd::state<DepthStateHeld>(state)->state : nullptr;
 }
-std::shared_ptr<metal::Sampler> sampler_of(Id state) {
-  return is_kind(state, g_sampler_state_class) ? fnd::state<SamplerStateHeld>(state)->sampler : nullptr;
+const std::shared_ptr<metal::Sampler>& sampler_of(Id state) {
+  static const std::shared_ptr<metal::Sampler> kNone;
+  return is_kind(state, g_sampler_state_class) ? fnd::state<SamplerStateHeld>(state)->sampler : kNone;
 }
 
 void add_pipeline_methods(Builder& device) {

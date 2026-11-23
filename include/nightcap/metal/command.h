@@ -111,13 +111,13 @@ class CommandBuffer final {
   Result<void> GenerateMipmaps(std::shared_ptr<Texture> texture);
 
   // A render pass starts with nothing bound; a slot Metal lacks is ignored.
-  void SetBuffer(air::Stage stage, std::uint64_t slot, std::shared_ptr<Buffer> buffer, std::uint64_t offset);
+  void SetBuffer(air::Stage stage, std::uint64_t slot, const std::shared_ptr<Buffer>& buffer, std::uint64_t offset);
   void SetBufferOffset(air::Stage stage, std::uint64_t slot, std::uint64_t offset);
-  void SetTexture(air::Stage stage, std::uint64_t slot, std::shared_ptr<Texture> texture);
-  void SetSampler(air::Stage stage, std::uint64_t slot, std::shared_ptr<Sampler> sampler);
+  void SetTexture(air::Stage stage, std::uint64_t slot, const std::shared_ptr<Texture>& texture);
+  void SetSampler(air::Stage stage, std::uint64_t slot, const std::shared_ptr<Sampler>& sampler);
   void ResetKernelBindings();
 
-  void SetRenderPipeline(std::shared_ptr<RenderPipeline> pipeline);
+  void SetRenderPipeline(const std::shared_ptr<RenderPipeline>& pipeline);
   void SetDepthStencil(std::shared_ptr<const DepthStencil> state);
   void SetViewport(const Viewport& viewport);
   void SetScissor(std::uint64_t x, std::uint64_t y, std::uint64_t width, std::uint64_t height);
@@ -134,7 +134,7 @@ class CommandBuffer final {
   Result<void> Draw(Primitive primitive, std::uint32_t first, std::uint32_t count, std::uint32_t instances,
                     std::uint32_t base_instance);
   // `wide` indices are 32 bits, the others 16.
-  Result<void> DrawIndexed(Primitive primitive, std::uint32_t count, bool wide, std::shared_ptr<Buffer> indices,
+  Result<void> DrawIndexed(Primitive primitive, std::uint32_t count, bool wide, const std::shared_ptr<Buffer>& indices,
                            std::uint64_t offset, std::uint32_t instances, std::int32_t base_vertex,
                            std::uint32_t base_instance);
   Result<void> Dispatch(std::shared_ptr<ComputePipeline> pipeline, const std::array<std::uint32_t, 3>& groups,
