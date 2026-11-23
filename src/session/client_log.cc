@@ -42,27 +42,62 @@ std::optional<GameEvent> ParseJoining(std::string_view line) {
   return event;
 }
 
+struct JoinMethod {
+  std::string_view name;
+  std::string_view type;
+  bool public_server;
+};
+
+constexpr JoinMethod kJoinMethods[] = {
+    {"::joinGamePostStandard:", "public", true},
+    {"::joinGamePostGameInstance:", "server", true},
+    {"::joinGamePostSpecificUser:", "follow", true},
+    {"::joinGamePostPlayTogetherGame:", "play-together", true},
+    {"::initiateTeleportToPlace:", "teleport", true},
+    {"::initiateTeleportToInstance:", "teleport", true},
+    {"::joinGamePostPrivateServer:", "private", false},
+    {"::joinGamePostReservedServer:", "reserved", false},
+    {"::joinGamePostPrivateParty:", "party", false},
+    {"::joinGamePostParty:", "party", false},
+    {"joinGamePostTeamTest:", "team-test", false},
+    {"joinGamePostIsolatedTeamTest:", "team-test", false},
+    {"::joinGamePostCrossExpVoice:", "voice", false},
+    {"::initiateTeleportToReservedServer:", "teleport-reserved", false},
+};
+
+std::int64_t NumberAfter(std::string_view line, std::string_view key) {
+  const std::size_t at = line.find(key);
+  if (at == std::string_view::npos) return 0;
+  const std::string_view rest = line.substr(at + key.size());
+  std::int64_t value = 0;
+  const auto [end, error] = std::from_chars(rest.data(), rest.data() + rest.size(), value);
+  return error == std::errc() && value > 0 ? value : 0;
+}
+
 std::optional<GameEvent> ParseJoinRequest(std::string_view line) {
   if (line.find("[FLog::GameJoinUtil]") == std::string_view::npos) return std::nullopt;
-  constexpr std::string_view kPublic[] = {
-      "::joinGamePostStandard:",        "::joinGamePostGameInstance:",  "::joinGamePostSpecificUser:",
-      "::joinGamePostPlayTogetherGame:", "::initiateTeleportToPlace:",    "::initiateTeleportToInstance:",
-  };
-  constexpr std::string_view kPrivate[] = {
-      "::joinGamePostPrivateServer:", "::joinGamePostReservedServer:", "::joinGamePostPrivateParty:",
-      "::joinGamePostParty:",         "joinGamePostTeamTest:",          "joinGamePostIsolatedTeamTest:",
-      "::joinGamePostCrossExpVoice:", "::initiateTeleportToReservedServer:",
-  };
-  GameEvent event;
-  event.kind = GameEvent::Kind::kJoinRequest;
-  for (const std::string_view name : kPrivate) {
-    if (line.find(name) != std::string_view::npos) return event;
-  }
-  for (const std::string_view name : kPublic) {
-    if (line.find(name) != std::string_view::npos) {
-      event.public_server = true;
-      return event;
+  constexpr std::string_view kFailed = "Game join failed.";
+  if (const std::size_t failed = line.find(kFailed); failed != std::string_view::npos) {
+    constexpr std::string_view kWhy = "Here's why:";
+    GameEvent event;
+    event.kind = GameEvent::Kind::kJoinFailed;
+    std::string_view why = line.substr(failed + kFailed.size());
+    if (const std::size_t at = why.find(kWhy); at != std::string_view::npos) {
+      why.remove_prefix(at + kWhy.size());
+      while (!why.empty() && why.front() == ' ') why.remove_prefix(1);
+      while (!why.empty() && (why.back() == '\r' || why.back() == ' ')) why.remove_suffix(1);
+      event.reason = std::string(why);
     }
+    return event;
+  }
+  for (const JoinMethod& method : kJoinMethods) {
+    if (line.find(method.name) == std::string_view::npos) continue;
+    GameEvent event;
+    event.kind = GameEvent::Kind::kJoinRequest;
+    event.join_type = std::string(method.type);
+    event.public_server = method.public_server;
+    event.place_id = NumberAfter(line, "\"placeId\":");
+    return event;
   }
   return std::nullopt;
 }
@@ -82,6 +117,13 @@ std::optional<GameEvent> ParseGameEvent(std::string_view line) {
   if (line.find("Report game_join_loadtime") != std::string_view::npos) {
     GameEvent event;
     event.kind = GameEvent::Kind::kPlaying;
+    constexpr std::string_view kJoinTime = "join_time:";
+    if (const std::size_t at = line.find(kJoinTime); at != std::string_view::npos) {
+      const std::string_view rest = line.substr(at + kJoinTime.size());
+      double seconds = 0;
+      const auto [end, error] = std::from_chars(rest.data(), rest.data() + rest.size(), seconds);
+      if (error == std::errc() && seconds > 0 && seconds < 3600) event.join_seconds = seconds;
+    }
     return event;
   }
   if (line.find("leaveUGCGameInternal") != std::string_view::npos ||

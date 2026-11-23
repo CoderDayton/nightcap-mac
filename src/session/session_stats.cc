@@ -42,6 +42,7 @@ std::optional<Join> SessionStats::OnGameEvent(const GameEvent& event) {
       return std::nullopt;
     case GameEvent::Kind::kJoinRequest:
     case GameEvent::Kind::kJoining:
+    case GameEvent::Kind::kJoinFailed:
       return std::nullopt;
   }
   return std::nullopt;

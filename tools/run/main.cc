@@ -87,6 +87,7 @@
 #include "nightcap/runtime/process/launch_policy.h"
 #include "nightcap/runtime/text_file.h"
 #include "nightcap/session/client_log.h"
+#include "nightcap/session/join_log.h"
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
 #include "nightcap/session/discord_presence.h"
 #endif
@@ -363,6 +364,10 @@ bool start_performance(const nightcap::config::Settings& settings, Performance& 
   return true;
 }
 
+nightcap::session::JoinLog g_join_log;
+
+void note_opened_link(std::string_view origin) { g_join_log.NoteLink(origin, std::chrono::steady_clock::now()); }
+
 struct GameWatch {
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
   std::unique_ptr<nightcap::session::ServerInfoOverlay> overlay;
@@ -385,6 +390,7 @@ const char* event_name(nightcap::session::GameEvent::Kind kind) {
     case Kind::kServer: return "server";
     case Kind::kPlaying: return "playing";
     case Kind::kLeft: return "left";
+    case Kind::kJoinFailed: return "join failed";
   }
   return "?";
 }
@@ -397,6 +403,9 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
               (event.port != 0 ? ":" + std::to_string(event.port) : "");
   }
   std::fprintf(stderr, "[nightcap] game %s%s\n", event_name(event.kind), detail.c_str());
+  if (const std::optional<std::string> join = g_join_log.On(event, std::chrono::steady_clock::now())) {
+    std::fprintf(stderr, "%s\n", join->c_str());
+  }
   using Kind = nightcap::session::GameEvent::Kind;
   if (event.kind == Kind::kJoining || event.kind == Kind::kLeft) {
     nightcap::darwin::appkit::set_game_session_active(event.kind == Kind::kJoining);
@@ -419,7 +428,8 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
       break;
     case Kind::kPlaying: discord->set(Phase::kPlaying, &launch); break;
     case Kind::kLeft: discord->set(Phase::kBrowsing, nullptr); break;
-    case Kind::kServer: break;
+    case Kind::kServer:
+    case Kind::kJoinFailed: break;
   }
 #endif
 }
@@ -895,6 +905,7 @@ int main(int argc, char** argv, char** envp) {
     report_launch_policy(launch_policy);
     if (!start_performance(session->settings, performance)) return 1;
     nightcap::darwin::set_open_url_source(take_launch_links);
+    nightcap::darwin::set_opened_link_observer(note_opened_link);
   }
 #ifdef NIGHTCAP_HAS_UPDATER
   nightcap::update::BackgroundUpdate background_update;

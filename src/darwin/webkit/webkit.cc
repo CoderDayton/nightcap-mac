@@ -664,6 +664,12 @@ void ask_policy(Id self, WebView* view, const Event& event) {
 void deliver(Id self, WebView* view, const Event& event) {
   switch (event.kind) {
     case EventKind::kNavigationRequest: ask_policy(self, view, event); break;
+    case EventKind::kLaunchLink:
+      if (webview::is_launch_link(event.text)) {
+        std::fputs("[nightcap] web view: the page's join link was handed to the game\n", stderr);
+        ak::open_in_app(event.text, "webview");
+      }
+      break;
     case EventKind::kReady: view->ready = true; break;
     case EventKind::kNavigationState: navigated(self, view, event); break;
     case EventKind::kSignIn: {
@@ -770,9 +776,11 @@ std::string host_of(const std::string& url) {
 }
 
 void hand_off(Id self, const std::string& url) {
-  if (url.starts_with("https://") || url.starts_with("http://")) {
-    const BrowserHandler browser = g_browser.load();
-    const bool opened = browser != nullptr && browser(url);
+  if (webview::is_launch_link(url)) {
+    std::fputs("[nightcap] web view: join link handed to the game\n", stderr);
+    ak::open_in_app(url, "webview");
+  } else if (url.starts_with("https://") || url.starts_with("http://")) {
+    const bool opened = ak::open_in_browser(url);
     std::fprintf(stderr, "[nightcap] web view: %s %s in the desktop browser\n", opened ? "opened" : "could not open",
                  host_of(url).c_str());
   }
@@ -1023,6 +1031,15 @@ void pump() { pump_all(nullptr); }
 }  // namespace webkit
 
 void set_browser_handler(BrowserHandler handler) { g_browser.store(handler); }
+
+namespace ak {
+
+bool open_in_browser(const std::string& url) {
+  const BrowserHandler browser = g_browser.load();
+  return browser != nullptr && browser(url);
+}
+
+}
 
 loader::HostLibrary make_webkit() {
   ensure_foundation_defined();

@@ -34,6 +34,7 @@ Result<std::string> normalize_host_url(std::string_view input);
 
 enum class PageAccess { kBlocked, kAllowed, kPrivileged };
 PageAccess classify_navigation(std::string_view uri);
+bool is_launch_link(std::string_view uri);
 
 bool is_essential_resource(std::string_view uri);
 bool http_error_hides_page(std::string_view uri);

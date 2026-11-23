@@ -52,6 +52,9 @@ Id* drag_slot(std::int64_t type) {
 }
 std::vector<Id> g_posted;
 std::atomic<OpenUrlSource> g_url_source{nullptr};
+std::atomic<OpenedLinkObserver> g_link_observer{nullptr};
+std::mutex g_own_links_lock;
+std::vector<std::pair<std::string, std::string>> g_own_links;
 
 struct Monitor {
   std::uint64_t mask;
@@ -353,13 +356,23 @@ void follow_focus(Id app) {
 
 void open_links(Id app) {
   const OpenUrlSource source = g_url_source.load();
-  if (source == nullptr) return;
-  const std::vector<std::string> links = source();
+  std::vector<std::pair<std::string, std::string>> links;
+  if (source != nullptr) {
+    for (std::string& link : source()) links.emplace_back(std::move(link), "link");
+  }
+  {
+    const std::lock_guard guard(g_own_links_lock);
+    for (auto& link : std::exchange(g_own_links, {})) links.push_back(std::move(link));
+  }
   Id delegate = S(app).delegate;
   if (links.empty() || delegate == nullptr || !responds(delegate, "application:openURLs:")) return;
+  const OpenedLinkObserver observer = g_link_observer.load();
   std::vector<Id> urls;
-  for (const std::string& link : links) {
-    if (Id url = cmsg(objc::class_named("NSURL"), "URLWithString:", string_utf8(link))) urls.push_back(url);
+  for (const auto& [link, origin] : links) {
+    Id url = cmsg(objc::class_named("NSURL"), "URLWithString:", string_utf8(link));
+    if (url == nullptr) continue;
+    urls.push_back(url);
+    if (observer != nullptr) observer(origin);
   }
   if (!urls.empty()) msg<void>(delegate, "application:openURLs:", app, array_from(urls));
 }
@@ -513,11 +526,21 @@ void note_window_closed() {
 
 void set_url_source(OpenUrlSource source) { g_url_source.store(source); }
 
+void open_in_app(std::string link, std::string_view origin) {
+  {
+    const std::lock_guard guard(g_own_links_lock);
+    g_own_links.emplace_back(std::move(link), std::string(origin));
+  }
+  appkit_backend().wake();
+}
+
 }
 
 namespace nightcap::darwin {
 
 void set_open_url_source(OpenUrlSource source) { ak::set_url_source(source); }
+
+void set_opened_link_observer(OpenedLinkObserver observer) { ak::g_link_observer.store(observer); }
 
 void reset_app_launch_for_testing() {
   ak::g_launched = false;
@@ -525,6 +548,13 @@ void reset_app_launch_for_testing() {
   ak::g_terminating = false;
   ak::g_window_closed = false;
   ak::g_terminate_reply_due.reset();
+}
+
+std::vector<std::string> take_app_links_for_testing() {
+  const std::lock_guard guard(ak::g_own_links_lock);
+  std::vector<std::string> links;
+  for (auto& link : std::exchange(ak::g_own_links, {})) links.push_back(std::move(link.first));
+  return links;
 }
 
 void request_app_quit() {

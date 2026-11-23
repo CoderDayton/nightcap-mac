@@ -202,8 +202,11 @@ appkit::Backend& appkit_backend();
 
 using OpenUrlSource = std::vector<std::string> (*)();
 void set_open_url_source(OpenUrlSource source);
+using OpenedLinkObserver = void (*)(std::string_view origin);
+void set_opened_link_observer(OpenedLinkObserver observer);
 
 void reset_app_launch_for_testing();
+std::vector<std::string> take_app_links_for_testing();
 
 void request_app_quit();
 

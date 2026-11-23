@@ -578,6 +578,43 @@ TEST_F(DarwinWebKit, AnOffRobloxLoadWithAWindowOpenGoesToTheDesktopBrowser) {
   objc::release(delegate);
 }
 
+TEST_F(DarwinWebKit, JoinLinksGoToTheGameAndWebLinksToTheDesktopBrowser) {
+  (void)take_app_links_for_testing();
+  Id delegate = make("NightcapTestWebDelegate");
+  Id view = msg<Id, ak::Rect>(msg(cls("WKWebView"), "alloc"), "initWithFrame:", ak::Rect{{0, 0}, {800, 600}});
+  msg<void>(view, "setNavigationDelegate:", delegate);
+  msg(view, "loadRequest:", request("https://www.roblox.com/games/1"));
+  ASSERT_EQ(browser_->opened, 1);
+
+  const std::string join = "roblox-player:1+launchmode:play+gameinfo:T+placelauncherurl:https%3A%2F%2Fx";
+  browser_->events = {{.kind = EventKind::kLaunchLink, .text = join}, {.kind = EventKind::kLaunchLink, .text = "https://evil.example/"}};
+  webkit::pump();
+  EXPECT_EQ(take_app_links_for_testing(), std::vector<std::string>{join}) << "only a launch link reaches the game";
+  EXPECT_TRUE(browser_->running) << "the page stays open";
+
+  msg(view, "loadRequest:", request("roblox://experiences/start?placeId=1"));
+  drain();
+  EXPECT_EQ(take_app_links_for_testing(), std::vector<std::string>{"roblox://experiences/start?placeId=1"});
+
+  Id workspace = msg(cls("NSWorkspace"), "sharedWorkspace");
+  const auto open = [&](const char* url) {
+    return msg<signed char>(workspace, "openURL:", msg(cls("NSURL"), "URLWithString:", fnd::string_utf8(url)));
+  };
+  set_browser_handler([](const std::string& url) { return g_browsed.push_back(url), true; });
+  EXPECT_EQ(open("roblox-player:1+launchmode:play"), 1);
+  EXPECT_EQ(open("https://www.roblox.com/info/terms"), 1);
+  EXPECT_EQ(open("file:///etc/passwd"), 0);
+  EXPECT_EQ(take_app_links_for_testing(), std::vector<std::string>{"roblox-player:1+launchmode:play"});
+  EXPECT_EQ(g_browsed, std::vector<std::string>{"https://www.roblox.com/info/terms"});
+  set_browser_handler(nullptr);
+  EXPECT_EQ(open("https://www.roblox.com/info/terms"), 0) << "no desktop browser to hand it to";
+
+  msg<void>(view, "viewDidMoveToWindow");
+  drain();
+  objc::release(view);
+  objc::release(delegate);
+}
+
 TEST_F(DarwinWebKit, SignOutAndAnEndedWebProcessReachTheClient) {
   Id store = cookie_store();
   msg<void>(store, "setCookie:completionHandler:", roblox_cookie(".ROBLOSECURITY", "kept"), static_cast<const void*>(nullptr));

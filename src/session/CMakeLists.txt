@@ -8,6 +8,7 @@ add_library(nightcap_session STATIC
   game_server.cc
   geo.cc
   hud_layout.cc
+  join_log.cc
   overlay_config.cc
   ping.cc
   session_stats.cc)

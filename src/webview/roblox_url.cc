@@ -201,6 +201,14 @@ PageAccess classify_navigation(std::string_view uri) {
   return is_roblox_host(*url->host) ? PageAccess::kPrivileged : PageAccess::kAllowed;
 }
 
+bool is_launch_link(std::string_view uri) {
+  if (uri.size() > kMaxUrlBytes || has_control_bytes(uri)) return false;
+  const std::size_t colon = uri.find(':');
+  if (colon == std::string_view::npos) return false;
+  const std::string_view scheme = uri.substr(0, colon);
+  return iequals(scheme, "roblox-player") || iequals(scheme, "roblox");
+}
+
 bool is_essential_resource(std::string_view uri) {
   if (classify_navigation(uri) == PageAccess::kBlocked) return false;
   const std::optional<Url> url = parse_url(uri);

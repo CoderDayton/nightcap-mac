@@ -59,6 +59,47 @@ TEST(ParseGameEvent, TellsPublicJoinsFromPrivateOnes) {
   EXPECT_FALSE(ParseGameEvent("[FLog::GameJoinUtil] GameJoinUtil::processing join parameters"));
 }
 
+TEST(ParseGameEvent, ReadsTheJoinTypePlaceTimeAndFailure) {
+  const auto follow = ParseGameEvent(
+      "2026-11-23T01:48:20.132Z,17.1,96bd4dc0,6,Info [FLog::GameJoinUtil] GameJoinUtil::joinGamePostSpecificUser: URL: "
+      "https://gamejoin.roblox.com/v1/play-with-user BODY: {\"userIdToFollow\":2450949836,\"placeId\":113882854711551,"
+      "\"gameJoinAttemptId\":\"87d7\"}");
+  ASSERT_TRUE(follow);
+  EXPECT_EQ(follow->kind, GameEvent::Kind::kJoinRequest);
+  EXPECT_EQ(follow->join_type, "follow");
+  EXPECT_EQ(follow->place_id, 113882854711551);
+  EXPECT_TRUE(follow->public_server);
+
+  const std::pair<const char*, const char*> types[] = {
+      {"joinGamePostStandard", "public"},          {"joinGamePostGameInstance", "server"},
+      {"joinGamePostPlayTogetherGame", "play-together"}, {"initiateTeleportToPlace", "teleport"},
+      {"initiateTeleportToInstance", "teleport"},  {"joinGamePostPrivateServer", "private"},
+      {"joinGamePostReservedServer", "reserved"},  {"joinGamePostPrivateParty", "party"},
+      {"initiateTeleportToReservedServer", "teleport-reserved"}};
+  for (const auto& [method, type] : types) {
+    const auto event = ParseGameEvent(std::string("[FLog::GameJoinUtil] GameJoinUtil::") + method + ": URL: x BODY: {}");
+    ASSERT_TRUE(event) << method;
+    EXPECT_EQ(event->join_type, type) << method;
+    EXPECT_EQ(event->place_id, 0) << method;
+  }
+
+  const auto playing = ParseGameEvent(
+      "[FLog::GameJoinLoadTime] Report game_join_loadtime: sid:a1, clienttime:1795398501.3299999237, "
+      "join_time:0.39940162999999984095, referral_page:, placeid:113882854711551");
+  ASSERT_TRUE(playing);
+  EXPECT_EQ(playing->kind, GameEvent::Kind::kPlaying);
+  EXPECT_NEAR(playing->join_seconds, 0.3994, 1e-4);
+
+  const auto failed = ParseGameEvent(
+      "2026-11-21T15:19:46.004Z,1140.0,595f86c0,6,Info [FLog::GameJoinUtil] Game join failed.  Here's why: Followed user "
+      "has left the experience");
+  ASSERT_TRUE(failed);
+  EXPECT_EQ(failed->kind, GameEvent::Kind::kJoinFailed);
+  EXPECT_EQ(failed->reason, "Followed user has left the experience");
+  EXPECT_EQ(ParseGameEvent("[FLog::GameJoinUtil] Game join failed.")->reason, "");
+  EXPECT_FALSE(ParseGameEvent("[FLog::GameJoinUtil] Game join succeeded."));
+}
+
 TEST(ParseGameEvent, IgnoresOtherLines) {
   EXPECT_FALSE(ParseGameEvent("[FLog::Output] (AppDelegate) applicationDidFinishLaunching"));
   EXPECT_FALSE(ParseGameEvent("[FLog::Output] ! Joining game '' place 5 at 1.2.3.4"));

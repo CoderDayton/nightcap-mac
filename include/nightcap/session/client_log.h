@@ -24,13 +24,17 @@ struct GameEvent {
     kServer,
     kPlaying,
     kLeft,
+    kJoinFailed,
   };
   Kind kind = Kind::kJoining;
   std::int64_t place_id = 0;
-  std::string job_id;
-  std::string address;
+  std::string job_id{};
+  std::string address{};
   std::uint16_t port = 0;
   bool public_server = false;
+  std::string join_type{};
+  std::string reason{};
+  double join_seconds = 0;
 };
 
 std::optional<GameEvent> ParseGameEvent(std::string_view line);

@@ -69,7 +69,7 @@ TEST(ProtocolTest, NavigationStatesRequestsAndDecisions) {
 TEST(ProtocolTest, StartRequestCarriesTheFirstLoad) {
   const Start start{"https://www.roblox.com/login", SignIn::kSet, "TOKEN", {theme()}, true};
   const std::string bytes = encode_start(start).value();
-  EXPECT_EQ(bytes, "NIGHTCAP-WEBVIEW 2\n28\nhttps://www.roblox.com/login1\ns5\nTOKEN1\n11\n140\nRBXThemeOverride\tdark\t.roblox.com\t/\t0\t-1"s);
+  EXPECT_EQ(bytes, "NIGHTCAP-WEBVIEW 3\n28\nhttps://www.roblox.com/login1\ns5\nTOKEN1\n11\n140\nRBXThemeOverride\tdark\t.roblox.com\t/\t0\t-1"s);
   EXPECT_EQ(decode_start(bytes).value(), start);
   EXPECT_FALSE(encode_start({"https://example.org/", SignIn::kRetain}));
   EXPECT_FALSE(encode_start({"https://www.roblox.com/", SignIn::kSet, ""}));
@@ -86,7 +86,7 @@ TEST(ProtocolTest, StartRequestCarriesTheFirstLoad) {
   EXPECT_LE(encoded->size(), kMaxStartBytes);
   EXPECT_EQ(decode_start(*encoded).value(), largest);
   EXPECT_FALSE(decode_start(bytes + "x"));
-  EXPECT_FALSE(decode_start("NIGHTCAP-WEBVIEW 1\n28\nhttps://www.roblox.com/login"));
+  EXPECT_FALSE(decode_start("NIGHTCAP-WEBVIEW 2\n28\nhttps://www.roblox.com/login"));
   EXPECT_FALSE(decode_start(bytes.substr(0, bytes.size() - 1)));
   EXPECT_FALSE(decode_start(std::string(kMaxStartBytes + 1, 'x')));
 }
@@ -129,7 +129,8 @@ TEST(ProtocolTest, EventsRoundTripAndRejectBadPayloads) {
         Event{.kind = EventKind::kSignIn, .text = "TOKEN"},
         Event{.kind = EventKind::kNavigationState, .state = {NavigationStage::kCommitted, true, true, "https://www.roblox.com/"}},
         Event{.kind = EventKind::kNavigationRequest, .request = {NavigationType::kOther, false, 0, 0, 3, "https://x/"}},
-        Event{.kind = EventKind::kWebProcessTerminated, .reason = TerminationReason::kMemoryLimit}}) {
+        Event{.kind = EventKind::kWebProcessTerminated, .reason = TerminationReason::kMemoryLimit},
+        Event{.kind = EventKind::kLaunchLink, .text = "roblox-player:1+launchmode:play+gameinfo:abc"}}) {
     const auto bytes = encode_event(event);
     ASSERT_TRUE(bytes) << static_cast<int>(event.kind);
     EXPECT_EQ(decode_event(*bytes).value(), event);
@@ -138,6 +139,12 @@ TEST(ProtocolTest, EventsRoundTripAndRejectBadPayloads) {
   EXPECT_FALSE(encode_event({.kind = EventKind::kHybridCommand, .text = std::string(kMaxHybridBytes + 1, 'x')}));
   EXPECT_TRUE(encode_event({.kind = EventKind::kHybridCommand, .text = std::string(kMaxHybridBytes, 'x')}));
   EXPECT_FALSE(encode_event({.kind = EventKind::kSignIn, .text = std::string(kMaxCookieValueBytes + 1, 'x')}));
+  for (const char* bad : {"", "https://www.roblox.com/", "roblox-studio:1", "roblox-player:1\n"}) {
+    EXPECT_FALSE(encode_event({.kind = EventKind::kLaunchLink, .text = bad})) << bad;
+  }
+  std::string launch = encode_event({.kind = EventKind::kLaunchLink, .text = "roblox:1"}).value();
+  launch.replace(launch.size() - 8, 6, "https:");
+  EXPECT_FALSE(decode_event(launch)) << "the helper cannot hand over a page as a launch link";
   std::string ready = encode_event({.kind = EventKind::kReady}).value();
   EXPECT_FALSE(decode_event(ready + "x"));
   ready[11] = 1;
@@ -180,7 +187,8 @@ class Corpus {
     }
   }
   Event event() {
-    switch (below(7)) {
+    switch (below(8)) {
+      case 6: return {.kind = EventKind::kLaunchLink, .text = "roblox-player:" + from("abc019+:%", 0, 40)};
       case 0: return {.kind = EventKind::kHybridCommand, .text = from("{}\":abc,\n", 1, 60)};
       case 1: return {.kind = EventKind::kSignIn, .text = from("abcXYZ019_|", 1, 40)};
       case 2:

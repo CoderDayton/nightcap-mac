@@ -16,7 +16,7 @@
 
 namespace nightcap::webview {
 
-inline constexpr std::uint8_t kProtocolVersion = 2;
+inline constexpr std::uint8_t kProtocolVersion = 3;
 inline constexpr int kChannelFd = 198;
 inline constexpr std::size_t kHeaderBytes = 12;
 inline constexpr std::size_t kMaxPayloadBytes = 65536;
@@ -31,7 +31,7 @@ inline constexpr std::size_t kMaxHybridBytes = 65536;
 inline constexpr std::size_t kMaxPageCookies = 16;
 inline constexpr std::size_t kMaxCookieBytes =
     kMaxCookieNameBytes + kMaxCookieValueBytes + kMaxCookieDomainBytes + kMaxCookiePathBytes + 1 + 9 + 5;
-inline constexpr std::string_view kStartMagic = "NIGHTCAP-WEBVIEW 2\n";
+inline constexpr std::string_view kStartMagic = "NIGHTCAP-WEBVIEW 3\n";
 inline constexpr std::size_t kMaxStartBytes =
     kStartMagic.size() + 4 * 8 + kMaxUrlBytes + kMaxCookieValueBytes + kMaxPageCookies * (kMaxCookieBytes + 8);
 
@@ -127,6 +127,7 @@ enum class EventKind : std::uint8_t {
   kNavigationState,
   kNavigationRequest,
   kWebProcessTerminated,
+  kLaunchLink,
 };
 
 struct Event {

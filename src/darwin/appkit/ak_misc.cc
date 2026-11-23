@@ -8,11 +8,14 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
+#include <string>
 #include <string_view>
 
 #include "foundation/fnd_string.h"
 #include "ak.h"
 #include "nightcap/darwin/dispatch.h"
+#include "nightcap/webview/roblox_url.h"
 
 namespace nightcap::darwin::ak {
 
@@ -164,7 +167,22 @@ Id workspace_shared(Class cls, Sel) {
   return workspace;
 }
 signed char workspace_open_url(Id, Sel, Id url) {
-  std::fprintf(stderr, "[nightcap] NSWorkspace openURL ignored: %s\n", url != nullptr ? utf8_of(msg(url, "absoluteString")).c_str() : "(nil)");
+  Id absolute = url != nullptr ? msg(url, "absoluteString") : nullptr;
+  const std::string text = absolute != nullptr ? utf8_of(absolute) : std::string();
+  if (webview::is_launch_link(text)) {
+    std::fputs("[nightcap] NSWorkspace openURL: join link handed to the game\n", stderr);
+    open_in_app(text, "client");
+    return 1;
+  }
+  const std::optional<webview::Url> parsed = webview::parse_url(text);
+  const std::string scheme = parsed ? webview::log_token(parsed->scheme) : "none";
+  if (parsed && parsed->host && (scheme == "https" || scheme == "http")) {
+    const bool opened = open_in_browser(text);
+    std::fprintf(stderr, "[nightcap] NSWorkspace openURL: %s host=%s in the desktop browser\n", opened ? "opened" : "could not open",
+                 webview::log_token(*parsed->host).c_str());
+    return opened ? 1 : 0;
+  }
+  std::fprintf(stderr, "[nightcap] NSWorkspace openURL ignored scheme=%s\n", scheme.c_str());
   return 0;
 }
 signed char workspace_open_with(Id, Sel, Id, Id) { return 0; }

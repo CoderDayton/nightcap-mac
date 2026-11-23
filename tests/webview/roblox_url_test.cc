@@ -74,6 +74,22 @@ TEST(RobloxUrlTest, InPageNavigationAllowsAnyTlsHostAndPrivilegesRoblox) {
   }
 }
 
+TEST(RobloxUrlTest, LaunchLinksAreTheGamesAndNeverPages) {
+  for (const char* uri : {"roblox-player:1+launchmode:play+gameinfo:abc+placelauncherurl:https%3A%2F%2Fx", "ROBLOX-PLAYER:1",
+                          "roblox://experiences/start?placeId=1", "Roblox://navigation/home"}) {
+    EXPECT_TRUE(is_launch_link(uri)) << uri;
+    EXPECT_EQ(classify_navigation(uri), PageAccess::kBlocked) << uri;
+  }
+  for (const char* uri : {"roblox-studio:1", "robloxmobile://x", "roblox-player", "xroblox:1", "https://www.roblox.com/", "",
+                          "javascript:roblox:1"}) {
+    EXPECT_FALSE(is_launch_link(uri)) << uri;
+  }
+  EXPECT_FALSE(is_launch_link("roblox-player:1\n2"));
+  EXPECT_FALSE(is_launch_link("roblox-player:1\x7f"));
+  EXPECT_TRUE(is_launch_link("roblox:" + std::string(kMaxUrlBytes - 7, 'a')));
+  EXPECT_FALSE(is_launch_link("roblox:" + std::string(kMaxUrlBytes - 6, 'a')));
+}
+
 TEST(RobloxUrlTest, EssentialResourcesAndTheHttpErrorRule) {
   for (const char* uri : {"https://css.rbxcdn.com/a.css", "https://js.rbxcdn.com/b.js", "https://apis.rbxcdn.com/captcha/v1/metadata",
                           "https://arkoselabs.roblox.com/v2/api.js", "https://arkoselabs.roblox.com/fc/gt2/public_key/x"}) {

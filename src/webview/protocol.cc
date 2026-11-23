@@ -317,6 +317,9 @@ std::optional<std::string> event_payload(const Event& event) {
     case EventKind::kSignIn:
       if (!is_sign_in_value(event.text)) return std::nullopt;
       return event.text;
+    case EventKind::kLaunchLink:
+      if (!is_launch_link(event.text)) return std::nullopt;
+      return event.text;
     case EventKind::kNavigationState: return encode_navigation_state(event.state);
     case EventKind::kNavigationRequest: return encode_navigation_request(event.request);
     case EventKind::kWebProcessTerminated: {
@@ -378,14 +381,15 @@ std::optional<std::string> encode_event(const Event& event) {
 Result<Event> decode_event(std::string_view bytes) {
   NIGHTCAP_TRY(opened, open_record(kEventMagic, bytes, "event"));
   if (opened.code < static_cast<std::uint8_t>(EventKind::kReady) ||
-      opened.code > static_cast<std::uint8_t>(EventKind::kWebProcessTerminated)) {
+      opened.code > static_cast<std::uint8_t>(EventKind::kLaunchLink)) {
     return fail("webview event type is unsupported");
   }
   Event event{.kind = static_cast<EventKind>(opened.code)};
   const std::string_view payload = opened.payload;
   switch (event.kind) {
     case EventKind::kHybridCommand:
-    case EventKind::kSignIn: event.text = std::string(payload); break;
+    case EventKind::kSignIn:
+    case EventKind::kLaunchLink: event.text = std::string(payload); break;
     case EventKind::kNavigationState: {
       auto state = decode_navigation_state(payload);
       if (!state) return fail("webview navigation state is malformed");

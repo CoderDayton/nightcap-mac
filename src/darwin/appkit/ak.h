@@ -133,6 +133,8 @@ Id key_window();
 const std::vector<Id>& open_windows();
 bool any_window_visible();
 void note_window_closed();
+void open_in_app(std::string link, std::string_view origin);
+bool open_in_browser(const std::string& url);
 void forget_drag_target(Id view);
 void note_focus_changed();
 void window_deliver(Id window, const appkit::RawEvent& event);

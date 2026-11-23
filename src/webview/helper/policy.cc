@@ -111,12 +111,32 @@ bool hold_for_host(Surface& surface, WebKitPolicyDecision* decision, const char*
   return true;
 }
 
+void hand_launch_link(Surface& surface, const char* uri) {
+  Context& context = *surface.context;
+  const char* page = surface.view != nullptr ? webkit_web_view_get_uri(surface.view) : nullptr;
+  const std::string scheme = scheme_token(uri);
+  if (context.terminating) return;
+  if (page == nullptr || classify_navigation(page) != PageAccess::kPrivileged) {
+    std::fprintf(stderr, "[webview] launch link scheme=%s ignored: the page is not on roblox.com (host=%s)\n", scheme.c_str(),
+                 host_token(page).c_str());
+    return;
+  }
+  if (context.send({.kind = EventKind::kLaunchLink, .text = uri}, "[webview] could not hand the launch link to the client")) {
+    std::fprintf(stderr, "[webview] launch link scheme=%s handed to the client\n", scheme.c_str());
+  }
+}
+
 gboolean on_decide(WebKitWebView*, WebKitPolicyDecision* decision, WebKitPolicyDecisionType type, gpointer data) {
   auto& surface = *static_cast<Surface*>(data);
   if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) return divert_challenge_response(surface, decision);
   WebKitNavigationAction* action = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
   WebKitURIRequest* request = webkit_navigation_action_get_request(action);
   const char* uri = request != nullptr ? webkit_uri_request_get_uri(request) : nullptr;
+  if (uri != nullptr && is_launch_link(uri)) {
+    hand_launch_link(surface, uri);
+    webkit_policy_decision_ignore(decision);
+    return TRUE;
+  }
   if (uri == nullptr || classify_navigation(uri) == PageAccess::kBlocked) {
     std::fprintf(stderr, "[webview] navigation blocked scheme=%s host=%s\n", scheme_token(uri).c_str(), host_token(uri).c_str());
     webkit_policy_decision_ignore(decision);
