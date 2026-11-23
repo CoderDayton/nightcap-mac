@@ -82,6 +82,7 @@ void Visit(S& s, F&& key) {
   key("performance.memory_limit_mb", "NIGHTCAP_MEMORY_LIMIT_MB", s.performance.memory_limit_mb, kMegabytes);
   key("performance.gamemode", "NIGHTCAP_GAMEMODE", s.performance.gamemode, Names<GameMode>{kGameModes});
   key("performance.mangohud", "MANGOHUD", s.performance.mangohud, Flag{});
+  key("performance.cull_small_shadows", "NIGHTCAP_CULL_SMALL_SHADOWS", s.performance.cull_small_shadows, Flag{});
   key("audio.output_device", "NIGHTCAP_AUDIO_OUTPUT_DEVICE", s.audio.output_device, kDeviceName);
   key("audio.input_device", "NIGHTCAP_AUDIO_INPUT_DEVICE", s.audio.input_device, kDeviceName);
   key("input.system_cursor", "NIGHTCAP_SYSTEM_CURSOR", s.input.system_cursor, Flag{});
@@ -177,6 +178,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "(default: 0)."},
     {"performance.gamemode", "auto", false, "Ask Feral GameMode for more speed, auto or off (default: auto)."},
     {"performance.mangohud", "false", false, "Show the MangoHud overlay (default: false)."},
+    {"performance.cull_small_shadows", "true", false,
+     "Leave objects under 8 pixels out of shadows, which cuts shadow draws in\ncrowds (default: true)."},
     {"audio.output_device", "default", false,
      "Sound output, default, id:<n> from the Settings list, or a device name\n(default: default)."},
     {"audio.input_device", "default", false,

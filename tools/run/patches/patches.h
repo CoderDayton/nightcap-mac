@@ -62,9 +62,12 @@ struct FrmProfileSite {
 
 std::optional<FrmProfileSite> locate_frm_profile(std::span<unsigned char> text, std::span<unsigned char> strings);
 
-void install_frm_profile(std::uintptr_t header_address, std::string_view client_settings_json);
+void install_frm_profile(std::uintptr_t header_address, std::string_view client_settings_json,
+                         bool cull_small_shadows);
 
 std::optional<std::string> frm_profile_from_settings(std::string_view client_settings_json);
+
+std::string frm_profile_for(std::string_view client_settings_json, bool cull_small_shadows);
 
 std::string merge_frm_profile(std::string_view client, std::string_view ours);
 

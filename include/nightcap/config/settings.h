@@ -59,6 +59,7 @@ struct PerformanceSettings {
   std::int64_t memory_limit_mb = 0;
   GameMode gamemode = GameMode::kAuto;
   bool mangohud = false;
+  bool cull_small_shadows = true;
 };
 
 struct AudioSettings {

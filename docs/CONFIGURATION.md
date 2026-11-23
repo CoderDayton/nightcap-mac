@@ -85,6 +85,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `performance.memory_limit_mb` | `0` | `NIGHTCAP_MEMORY_LIMIT_MB` | hard RSS plus swap cap for the Nightcap process, which the client runs in, in MiB; `0` is off |
 | `performance.gamemode` | `auto` | `NIGHTCAP_GAMEMODE` | `auto` or `off`. If GameMode would pin Nightcap to some CPUs, `auto` releases it; set `pin_cores=no` in `~/.config/gamemode.ini` to keep it |
 | `performance.mangohud` | `false` | `MANGOHUD` | MangoHud's Vulkan layer only; under OpenGL launch with `mangohud` |
+| `performance.cull_small_shadows` | `true` | `NIGHTCAP_CULL_SMALL_SHADOWS` | sets `CullPixelsShadowMapLow` and `CullPixelsShadowMapHigh` to `8.0` in the client's quality profile, so objects under 8 pixels on screen cast no shadow. In a crowded server this took shadow draws from about 2.2 to 1.5 per scene draw. Keys in `FStringFRMLockstepProfileOverride` take priority |
 | `audio.output_device` | `default` | `NIGHTCAP_AUDIO_OUTPUT_DEVICE` | an exact SDL device name printed at startup |
 | `audio.input_device` | `default` | `NIGHTCAP_AUDIO_INPUT_DEVICE` | a device name, `id:<number>` (may change between boots), or `disabled` to leave no microphone |
 | `input.system_cursor` | `false` | `NIGHTCAP_SYSTEM_CURSOR` | desktop arrow and text cursors in place of Roblox's |

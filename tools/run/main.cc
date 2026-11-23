@@ -1028,9 +1028,9 @@ int main(int argc, char** argv, char** envp) {
   if (session) {
     const nightcap::runtime::TextRead client_settings =
         nightcap::runtime::ReadTextFile(paths.state_root() / "ClientAppSettings.json", true, 1 << 22);
-    if (client_settings && !client_settings.missing) {
-      nightcap::run::install_frm_profile(linker.images().front().header_address, client_settings.text);
-    }
+    nightcap::run::install_frm_profile(linker.images().front().header_address,
+                                       client_settings && !client_settings.missing ? client_settings.text : "",
+                                       session->settings.performance.cull_small_shadows);
   }
   if (session && nightcap::run::fflags_trace_enabled(environment)) {
     nightcap::run::install_fflags_trace(linker.images().front().header_address);

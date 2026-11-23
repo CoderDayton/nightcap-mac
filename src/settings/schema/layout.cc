@@ -32,11 +32,12 @@ constexpr std::string_view kInputKeys[] = {"input.system_cursor"};
 constexpr Row kInputRows[] = {{.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow and text cursors"}};
 
 constexpr std::string_view kTuningKeys[] = {"performance.gamemode", "performance.mangohud",
-                                            "performance.memory_limit_mb"};
+                                            "performance.cull_small_shadows", "performance.memory_limit_mb"};
 constexpr Row kTuningRows[] = {
     {.keys = At(kTuningKeys, 0)},
     {.keys = At(kTuningKeys, 1), .hint = "Overlay on Vulkan; MangoHud must be installed"},
-    {.keys = At(kTuningKeys, 2), .unit = "MiB", .zero_label = "Off"}};
+    {.keys = At(kTuningKeys, 2), .hint = "Fewer shadow draws in crowds"},
+    {.keys = At(kTuningKeys, 3), .unit = "MiB", .zero_label = "Off"}};
 
 constexpr std::string_view kAudioKeys[] = {"audio.output_device", "audio.input_device"};
 constexpr Row kAudioRows[] = {{.keys = At(kAudioKeys, 0), .label = "Output"}, {.keys = At(kAudioKeys, 1), .label = "Input"}};

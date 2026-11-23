@@ -99,5 +99,26 @@ TEST(FrmProfileFromSettings, ReadsTheStringFlagAsAnObject) {
   EXPECT_EQ(frm_profile_from_settings(R"({"FStringFRMLockstepProfileOverride":3})"), "");
 }
 
+TEST(FrmProfileFor, CullsSmallShadowsByDefault) {
+  EXPECT_EQ(frm_profile_for("", true), R"({"CullPixelsShadowMapLow":8.0,"CullPixelsShadowMapHigh":8.0})");
+  EXPECT_EQ(frm_profile_for(R"({"FIntX":1})", true),
+            R"({"CullPixelsShadowMapLow":8.0,"CullPixelsShadowMapHigh":8.0})");
+  EXPECT_EQ(frm_profile_for(R"({"FStringFRMLockstepProfileOverride":"[1]"})", true),
+            R"({"CullPixelsShadowMapLow":8.0,"CullPixelsShadowMapHigh":8.0})");
+}
+
+TEST(FrmProfileFor, PutsTheFlagsKeysOverOurs) {
+  EXPECT_EQ(frm_profile_for(
+                R"({"FStringFRMLockstepProfileOverride":"{\"CullPixelsShadowMapHigh\":2.0,\"LegacyShadowHighCutoff\":22}"})",
+                true),
+            R"({"CullPixelsShadowMapLow":8.0,"CullPixelsShadowMapHigh":2.0,"LegacyShadowHighCutoff":22})");
+}
+
+TEST(FrmProfileFor, LeavesOnlyTheFlagWhenTurnedOff) {
+  EXPECT_EQ(frm_profile_for("", false), "");
+  EXPECT_EQ(frm_profile_for(R"({"FStringFRMLockstepProfileOverride":"{\"ShadowMapUpdatesMax\":2}"})", false),
+            R"({"ShadowMapUpdatesMax":2})");
+}
+
 }
 }

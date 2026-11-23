@@ -104,6 +104,8 @@ std::vector<Setting> Rows() {
       Pick("performance.gamemode", "GameMode", "Ask Feral GameMode to tune the system while you play.", kGameMode),
       Toggle("performance.mangohud", "MangoHud",
              "Show the MangoHud overlay on Vulkan backends. MangoHud must be installed."),
+      Toggle("performance.cull_small_shadows", "Skip tiny shadows",
+             "Objects under 8 pixels on screen cast no shadow. Cuts shadow draws in crowded places."),
       Number("performance.memory_limit_mb", "Memory limit", "Hard cap in MiB for Nightcap and Roblox. 0 is no cap.",
              256),
       {.key = "audio.output_device", .control = Control::kDevice, .label = "Output device", .choices = kOutputDevices},
