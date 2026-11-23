@@ -4,7 +4,6 @@
 #include <cstdint>
 
 #include "patches.h"
-#include "pattern.h"
 
 namespace nightcap::run {
 namespace {
@@ -12,8 +11,6 @@ namespace {
 // Nightcap owns client updates. With no updater the client skips its version
 // check and never starts RobloxPlayerInstaller to replace its own bundle.
 bool no_updater() { return false; }
-
-constexpr std::int16_t X = kAnyByte;
 
 // MacUpdateController's updater-exists check, through its second message
 // send. Unique in 0.746 and 0.747.

@@ -770,6 +770,8 @@ if(TARGET Nightcap::Window)
 endif()
 
 add_executable(run_test
+  run/patches/frm_profile_test.cc
+  run/patches/image_test.cc
   run/patches/legacy_textures_test.cc
   run/patches/pattern_test.cc
   run/patches/sky_test.cc

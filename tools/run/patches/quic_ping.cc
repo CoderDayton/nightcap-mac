@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -12,7 +11,6 @@
 #include <span>
 
 #include "patches.h"
-#include "pattern.h"
 
 extern "C" {
 __attribute__((visibility("hidden"))) void* nightcap_rtt_resume = nullptr;
@@ -81,28 +79,18 @@ void set_quic_rtt_observer(QuicRttObserver observer) { g_rtt_observer.store(obse
 extern "C" void nightcap_rtt_update(const unsigned char* connection) {
   const QuicRttObserver observer = g_rtt_observer.load(std::memory_order_acquire);
   if (observer == nullptr) return;
-  std::uint64_t min_rtt = 0;
-  std::uint64_t smoothed = 0;
-  std::memcpy(&min_rtt, connection + kMinRtt, sizeof min_rtt);
-  std::memcpy(&smoothed, connection + kSmoothedRtt, sizeof smoothed);
-  if (min_rtt == std::numeric_limits<std::uint64_t>::max()) return;
-  observer(reinterpret_cast<std::uintptr_t>(connection), smoothed);
+  if (read_at<std::uint64_t>(connection + kMinRtt) == std::numeric_limits<std::uint64_t>::max()) return;
+  observer(reinterpret_cast<std::uintptr_t>(connection), read_at<std::uint64_t>(connection + kSmoothedRtt));
 }
 
 void install_rtt_hook(std::uintptr_t header_address) {
-  const auto started = std::chrono::steady_clock::now();
+  PatchLog log("quic ping");
   const std::span<unsigned char> text = text_section(header_address);
   const std::optional<std::size_t> match = find_unique(text, kRttUpdate);
-  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
   unsigned char* target = match ? text.data() + *match : nullptr;
-  if (target == nullptr || !stores_smoothed_rtt(target)) {
-    std::fprintf(stderr, "[nightcap] patch 'quic ping' skipped: client code differs (%.1f ms)\n", ms);
-    return;
-  }
+  if (target == nullptr || !stores_smoothed_rtt(target)) return log.skipped();
   nightcap_rtt_resume = target + kRttPrologue;
-  const auto code = jump_to(reinterpret_cast<const void*>(&nightcap_rtt_stub));
-  std::fprintf(stderr, "[nightcap] patch 'quic ping' %s\n", write_code(target, code) ? "applied" : "failed");
-  std::fprintf(stderr, "[nightcap] patch 'quic ping' located at %p in %.1f ms\n", static_cast<void*>(target), ms);
+  log.jump(target, reinterpret_cast<const void*>(&nightcap_rtt_stub));
 }
 
 }

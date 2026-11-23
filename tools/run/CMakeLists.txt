@@ -1,9 +1,14 @@
 # Copyright 2026 CoderDayton
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+find_package(nlohmann_json REQUIRED)
+
 add_library(nightcap_client_patches STATIC
   patches/crash_reporter.cc
   patches/fflags_trace.cc
+  patches/frm_profile.cc
+  patches/image.cc
+  patches/install.cc
   patches/legacy_textures.cc
   patches/pattern.cc
   patches/quic_ping.cc
@@ -11,7 +16,7 @@ add_library(nightcap_client_patches STATIC
   patches/sky.cc
   patches/title_bar.cc)
 target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(nightcap_client_patches PRIVATE Nightcap::CompileOptions)
+target_link_libraries(nightcap_client_patches PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 
 add_executable(nightcap main.cc client_flags.cc cookie_storage.cc)
 target_link_libraries(nightcap PRIVATE

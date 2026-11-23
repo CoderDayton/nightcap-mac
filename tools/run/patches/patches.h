@@ -3,11 +3,15 @@
 
 #pragma once
 
+#include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -15,10 +19,7 @@ namespace nightcap::run {
 
 // Stands for a byte that differs between client builds: a call target or a RIP-relative offset.
 inline constexpr std::int16_t kAnyByte = -1;
-
-// Where `pattern` matches in `code`. Empty when it matches nowhere, and when
-// it matches twice, since a patch must not land on a guess.
-std::optional<std::size_t> find_unique(std::span<const unsigned char> code, std::span<const std::int16_t> pattern);
+inline constexpr std::int16_t X = kAnyByte;
 
 // `executable` is the main executable's file name, `header_address` its mapped Mach-O header.
 void apply_client_patches(std::string_view executable, std::uintptr_t header_address);
@@ -52,4 +53,87 @@ using QuicRttObserver = void (*)(std::uintptr_t connection, std::uint64_t smooth
 void set_quic_rtt_observer(QuicRttObserver observer);
 void install_rtt_hook(std::uintptr_t header_address);
 
-}  // namespace nightcap::run
+struct FrmProfileSite {
+  unsigned char* parse = nullptr;
+  unsigned char* moderate_branch = nullptr;
+  const unsigned char* moderate_flag = nullptr;
+  const unsigned char* override_string = nullptr;
+};
+
+std::optional<FrmProfileSite> locate_frm_profile(std::span<unsigned char> text, std::span<unsigned char> strings);
+
+void install_frm_profile(std::uintptr_t header_address, std::string_view client_settings_json);
+
+std::optional<std::string> frm_profile_from_settings(std::string_view client_settings_json);
+
+std::string merge_frm_profile(std::string_view client, std::string_view ours);
+
+struct Patch {
+  const char* executable;
+  const char* name;
+  std::span<const std::int16_t> pattern;
+  const void* hook;
+  bool (*prepare)(unsigned char* function);
+};
+
+const Patch& inert_crash_reporter();
+const Patch& no_client_self_update();
+
+template <typename T>
+T read_at(const void* at) {
+  T value{};
+  std::memcpy(&value, at, sizeof value);
+  return value;
+}
+
+// Where `pattern` matches in `code`. Empty when it matches nowhere, and when
+// it matches twice, since a patch must not land on a guess.
+std::optional<std::size_t> find_unique(std::span<const unsigned char> code, std::span<const std::int16_t> pattern);
+bool matches(std::span<const std::int16_t> pattern, const unsigned char* code);
+
+const unsigned char* rel32_target(const unsigned char* instruction, std::size_t operand, std::size_t length);
+
+unsigned char* inside(std::span<unsigned char> text, const unsigned char* address, std::size_t size);
+
+bool names_string(std::span<const unsigned char> strings, const unsigned char* at, std::string_view text);
+
+const unsigned char* unique_string(std::span<unsigned char> strings, std::string_view text);
+
+template <typename Visit>
+void for_each_rip_lea(std::span<unsigned char> text, Visit&& visit) {
+  constexpr std::size_t kLength = 7;
+  for (std::size_t at = 1; at + kLength <= text.size() + 1; ++at) {
+    const auto* opcode = static_cast<const unsigned char*>(std::memchr(text.data() + at, 0x8d, text.size() + 2 - kLength - at));
+    if (opcode == nullptr) return;
+    at = static_cast<std::size_t>(opcode - text.data());
+    if ((opcode[-1] & 0xfb) != 0x48 || (opcode[1] & 0xc7) != 0x05) continue;
+    if (!visit(at - 1, rel32_target(opcode - 1, 3, kLength))) return;
+  }
+}
+
+std::span<unsigned char> text_section(std::uintptr_t header_address, const char* name = "__text");
+std::string_view guest_string(std::uintptr_t string);
+
+std::array<unsigned char, 12> jump_to(const void* hook);
+bool write_code(void* target, std::span<const unsigned char> bytes);
+
+void* replay_prologue(const unsigned char* function, std::size_t length);
+
+class PatchLog {
+ public:
+  explicit PatchLog(const char* name);
+
+  double searched();
+  double since_search() const;
+
+  void skipped(std::string_view consequence = {});
+  bool jump(void* target, const void* hook, std::string_view detail = {});
+  void say(const char* format, ...) __attribute__((format(printf, 2, 3)));
+
+ private:
+  const char* name_;
+  std::chrono::steady_clock::time_point started_;
+  std::optional<double> search_ms_;
+};
+
+}

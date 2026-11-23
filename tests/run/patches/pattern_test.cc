@@ -44,5 +44,14 @@ TEST(FindUnique, FindsAMatchOverlappingAFalseStart) {
   EXPECT_EQ(find_unique(code, kPattern), 1U);
 }
 
+TEST(FindUnique, MatchesAPatternThatOpensWithADifferingByte) {
+  const std::int16_t pattern[] = {kAnyByte, 0x8a, kAnyByte, 0x10, 0x20, 0x30, kAnyByte};
+  const std::vector<unsigned char> code = {0x10, 0x20, 0x30, 0, 0x8a, 1, 0x10, 0x20, 0x30, 2};
+  EXPECT_EQ(find_unique(code, pattern), 3U);
+  const std::vector<unsigned char> cut = {0x8a, 1, 0x10, 0x20, 0x30};
+  EXPECT_FALSE(find_unique(cut, pattern));
+  EXPECT_FALSE(find_unique(code, std::span<const std::int16_t>(pattern, 1)));
+}
+
 }
 }

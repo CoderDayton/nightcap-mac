@@ -1,0 +1,79 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <array>
+#include <cstring>
+#include <span>
+#include <string_view>
+
+#include "patches.h"
+
+namespace nightcap::run {
+
+std::span<unsigned char> text_section(std::uintptr_t header_address, const char* name) {
+  constexpr std::uint32_t kMagic64 = 0xfeedfacf;
+  constexpr std::uint32_t kSegment64 = 0x19;
+  constexpr std::size_t kHeaderSize = 32, kSegmentSize = 72, kSectionSize = 80;
+  const auto* header = reinterpret_cast<const unsigned char*>(header_address);
+  if (read_at<std::uint32_t>(header) != kMagic64) return {};
+  const auto commands = read_at<std::uint32_t>(header + 16);
+  const unsigned char* command = header + kHeaderSize;
+  for (std::uint32_t i = 0; i < commands; ++i, command += read_at<std::uint32_t>(command + 4)) {
+    if (read_at<std::uint32_t>(command) != kSegment64 ||
+        std::strncmp(reinterpret_cast<const char*>(command + 8), "__TEXT", 16) != 0) {
+      continue;
+    }
+    const auto segment_address = read_at<std::uint64_t>(command + 24);
+    const unsigned char* section = command + kSegmentSize;
+    for (std::uint32_t s = 0; s < read_at<std::uint32_t>(command + 64); ++s, section += kSectionSize) {
+      if (std::strncmp(reinterpret_cast<const char*>(section), name, 16) != 0) continue;
+      return {reinterpret_cast<unsigned char*>(header_address + (read_at<std::uint64_t>(section + 32) - segment_address)),
+              read_at<std::uint64_t>(section + 40)};
+    }
+  }
+  return {};
+}
+
+std::string_view guest_string(std::uintptr_t string) {
+  if (string == 0) return {};
+  const auto* bytes = reinterpret_cast<const unsigned char*>(string);
+  if ((bytes[0] & 1) == 0) return {reinterpret_cast<const char*>(bytes + 1), static_cast<std::size_t>(bytes[0] >> 1)};
+  return {read_at<const char*>(bytes + 16), read_at<std::size_t>(bytes + 8)};
+}
+
+std::array<unsigned char, 12> jump_to(const void* hook) {
+  std::array<unsigned char, 12> code = {0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0};
+  const auto address = reinterpret_cast<std::uintptr_t>(hook);
+  std::memcpy(&code[2], &address, sizeof address);
+  return code;
+}
+
+bool write_code(void* target, std::span<const unsigned char> bytes) {
+  const auto page = static_cast<std::uintptr_t>(sysconf(_SC_PAGESIZE));
+  const auto start = reinterpret_cast<std::uintptr_t>(target) & ~(page - 1);
+  const auto end = (reinterpret_cast<std::uintptr_t>(target) + bytes.size() + page - 1) & ~(page - 1);
+  if (mprotect(reinterpret_cast<void*>(start), end - start, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return false;
+  std::memcpy(target, bytes.data(), bytes.size());
+  return mprotect(reinterpret_cast<void*>(start), end - start, PROT_READ | PROT_EXEC) == 0;
+}
+
+void* replay_prologue(const unsigned char* function, std::size_t length) {
+  std::array<unsigned char, 14> resume = {0xff, 0x25, 0, 0, 0, 0};
+  const auto rest = reinterpret_cast<std::uintptr_t>(function + length);
+  std::memcpy(&resume[6], &rest, sizeof rest);
+  const std::size_t size = length + resume.size();
+  void* code = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (code == MAP_FAILED) return nullptr;
+  std::memcpy(code, function, length);
+  std::memcpy(static_cast<unsigned char*>(code) + length, resume.data(), resume.size());
+  if (mprotect(code, size, PROT_READ | PROT_EXEC) != 0) {
+    munmap(code, size);
+    return nullptr;
+  }
+  return code;
+}
+
+}

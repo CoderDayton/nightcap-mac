@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -16,36 +15,13 @@
 #include <vector>
 
 #include "patches.h"
-#include "pattern.h"
-
-extern "C" {
-__attribute__((visibility("hidden"))) void* nightcap_legacy_resume = nullptr;
-void nightcap_legacy_original(std::uintptr_t table, const char* name, std::size_t size, const char* id,
-                              std::size_t id_size);
-}
-
-asm(R"(
-  .text
-  .p2align 4
-  .globl nightcap_legacy_original
-  .hidden nightcap_legacy_original
-  .type nightcap_legacy_original, @function
-nightcap_legacy_original:
-  pushq %rbp
-  movq %rsp, %rbp
-  pushq %r15
-  pushq %r14
-  pushq %r12
-  pushq %rbx
-  subq $0x60, %rsp
-  jmpq *nightcap_legacy_resume(%rip)
-  .size nightcap_legacy_original, . - nightcap_legacy_original
-)");
 
 namespace nightcap::run {
 namespace {
 
-constexpr std::int16_t X = kAnyByte;
+using LegacyInsert = void (*)(std::uintptr_t table, const char* name, std::size_t size, const char* id,
+                              std::size_t id_size);
+LegacyInsert g_legacy_insert = nullptr;
 
 constexpr std::string_view kLegacyTableName = "LegacyContentTableMx";
 constexpr std::string_view kAssetScheme = "rbxasset://";
@@ -71,7 +47,7 @@ void legacy_insert(std::uintptr_t table, const char* name, std::size_t size, con
                  static_cast<int>(size), name, skips, g_legacy_skipped_names.size());
     return;
   }
-  nightcap_legacy_original(table, name, size, id, id_size);
+  g_legacy_insert(table, name, size, id, id_size);
 }
 
 }
@@ -81,19 +57,14 @@ std::optional<LegacyContentTable> locate_legacy_content_table(std::span<unsigned
   const unsigned char* table_name = unique_string(strings, kLegacyTableName);
   if (table_name == nullptr) return std::nullopt;
   std::optional<std::size_t> anchor;
-  constexpr unsigned char kLeaName[] = {0x48, 0x8d, 0x35};
-  for (std::size_t at = 0; at + 7 <= text.size(); ++at) {
-    const auto* site = static_cast<unsigned char*>(memmem(text.data() + at, text.size() - at, kLeaName, sizeof kLeaName));
-    if (site == nullptr) break;
-    at = static_cast<std::size_t>(site - text.data());
-    if (at + 7 > text.size()) break;
-    std::int32_t displacement = 0;
-    std::memcpy(&displacement, site + 3, sizeof displacement);
-    if (site + 7 + displacement != table_name) continue;
-    if (anchor) return std::nullopt;
+  bool twice = false;
+  for_each_rip_lea(text, [&](std::size_t at, const unsigned char* target) {
+    if (text[at] != 0x48 || text[at + 2] != 0x35 || target != table_name) return true;
+    twice = anchor.has_value();
     anchor = at;
-  }
-  if (!anchor) return std::nullopt;
+    return !twice;
+  });
+  if (!anchor || twice) return std::nullopt;
 
   const unsigned char* const strings_end = strings.data() + strings.size();
   LegacyContentTable table;
@@ -101,21 +72,16 @@ std::optional<LegacyContentTable> locate_legacy_content_table(std::span<unsigned
   for (std::size_t at = *anchor; at + std::size(kLegacyInsertCall) <= end; ++at) {
     unsigned char* site = text.data() + at;
     if (site[0] != 0x48 || !matches(kLegacyInsertCall, site)) continue;
-    std::int32_t displacement = 0;
-    std::memcpy(&displacement, site + kLegacyCallAt + 1, sizeof displacement);
-    const std::ptrdiff_t target = static_cast<std::ptrdiff_t>(at + kLegacyCallAt + 5) + displacement;
-    if (target < 0 || static_cast<std::size_t>(target) + sizeof kLegacyInsertPrologue > text.size()) continue;
-    unsigned char* insert = text.data() + target;
+    unsigned char* insert = inside(text, rel32_target(site + kLegacyCallAt, 1, 5), sizeof kLegacyInsertPrologue);
+    if (insert == nullptr) continue;
     if (table.insert == nullptr) {
       if (std::memcmp(insert, kLegacyInsertPrologue, sizeof kLegacyInsertPrologue) != 0) return std::nullopt;
       table.insert = insert;
     } else if (insert != table.insert) {
       continue;
     }
-    std::memcpy(&displacement, site + 3, sizeof displacement);
-    const unsigned char* name = site + 7 + displacement;
-    std::uint32_t size = 0;
-    std::memcpy(&size, site + 15, sizeof size);
+    const unsigned char* name = rel32_target(site, 3, 7);
+    const auto size = read_at<std::uint32_t>(site + 15);
     if (name < strings.data() || size == 0 || size > kLongestLegacyName || name + size >= strings_end || name[size] != 0) {
       return std::nullopt;
     }
@@ -133,47 +99,36 @@ std::optional<LegacyContentTable> locate_legacy_content_table(std::span<unsigned
 
 void install_legacy_content_hook(std::uintptr_t header_address,
                                  const std::function<bool(std::string_view content_path)>& overlaid) {
-  constexpr const char* kName = "overlaid legacy textures";
-  const auto started = std::chrono::steady_clock::now();
+  PatchLog log("overlaid legacy textures");
   const std::optional<LegacyContentTable> table =
       locate_legacy_content_table(text_section(header_address), text_section(header_address, "__cstring"));
-  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-  if (!table) {
-    std::fprintf(stderr,
-                 "[nightcap] patch '%s' skipped: client code differs (%.1f ms); overlay files for classic textures "
-                 "will not show\n",
-                 kName, ms);
-    return;
-  }
+  const double ms = log.searched();
+  if (!table) return log.skipped("; overlay files for classic textures will not show");
   std::vector<const char*> skipped;
   for (const std::string_view name : table->names) {
     if (!name.starts_with(kAssetScheme)) continue;
     const std::string_view path = name.substr(kAssetScheme.size());
     if (path.empty() || path.front() == '/' || path.find("..") != std::string_view::npos ||
         path.find('\\') != std::string_view::npos) {
-      std::fprintf(stderr, "[nightcap] patch '%s': ignored the unexpected name %.*s\n", kName,
-                   static_cast<int>(name.size()), name.data());
+      log.say(": ignored the unexpected name %.*s", static_cast<int>(name.size()), name.data());
       continue;
     }
     if (overlaid(path)) skipped.push_back(name.data());
   }
-  const double checked_ms =
-      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() - ms;
+  const double checked_ms = log.since_search();
   if (skipped.empty()) {
-    std::fprintf(stderr, "[nightcap] patch '%s' not needed: the overlay replaces none of %zu (%.1f ms, %.1f ms checking files)\n",
-                 kName, table->names.size(), ms, checked_ms);
-    return;
+    return log.say(" not needed: the overlay replaces none of %zu (%.1f ms, %.1f ms checking files)",
+                   table->names.size(), ms, checked_ms);
   }
   std::sort(skipped.begin(), skipped.end());
   skipped.erase(std::unique(skipped.begin(), skipped.end()), skipped.end());
   g_legacy_skipped_names = std::move(skipped);
-  nightcap_legacy_resume = table->insert + kLegacyReplayed;
-  const auto code = jump_to(reinterpret_cast<const void*>(&legacy_insert));
-  const bool written = write_code(table->insert, code);
-  std::fprintf(stderr, "[nightcap] patch '%s' %s: %zu of %zu names come from the overlay (%.1f ms checking files)\n",
-               kName, written ? "applied" : "failed", g_legacy_skipped_names.size(), table->names.size(), checked_ms);
-  std::fprintf(stderr, "[nightcap] patch '%s' located at %p in %.1f ms\n", kName, static_cast<void*>(table->insert),
-               ms);
+  g_legacy_insert = reinterpret_cast<LegacyInsert>(replay_prologue(table->insert, kLegacyReplayed));
+  if (g_legacy_insert == nullptr) return log.say(" failed: no memory for its trampoline");
+  char detail[128];
+  std::snprintf(detail, sizeof detail, ": %zu of %zu names come from the overlay (%.1f ms checking files)",
+                g_legacy_skipped_names.size(), table->names.size(), checked_ms);
+  log.jump(table->insert, reinterpret_cast<const void*>(&legacy_insert), detail);
 }
 
 }

@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -17,12 +16,9 @@
 #include <vector>
 
 #include "patches.h"
-#include "pattern.h"
 
 namespace nightcap::run {
 namespace {
-
-constexpr std::int16_t X = kAnyByte;
 
 constexpr std::array<std::string_view, 6> kSkyFaces = {"bk", "dn", "ft", "lf", "rt", "up"};
 constexpr std::string_view kSkyName = "Sky.Skybox";
@@ -97,44 +93,34 @@ unsigned char* locate_sky_load(std::span<unsigned char> text, std::span<unsigned
   }
   unsigned char* load = nullptr;
   std::size_t callers = 0;
-  for (std::size_t at = 1; at + 7 <= text.size(); ++at) {
-    const auto* hit = static_cast<unsigned char*>(std::memchr(text.data() + at, 0x8d, text.size() - at - 6));
-    if (hit == nullptr) break;
-    at = static_cast<std::size_t>(hit - text.data());
-    // lea r64, [rip + disp32]
-    if ((hit[-1] & 0xfb) != 0x48 || (hit[1] & 0xc7) != 0x05) continue;
-    std::int32_t displacement = 0;
-    std::memcpy(&displacement, hit + 2, sizeof displacement);
-    if (std::find(names.begin(), names.end(), hit + 6 + displacement) == names.end()) continue;
-    const std::size_t end = std::min(text.size() - 5, at + kMaxSkyCallDistance);
-    for (std::size_t call = at + 6; call < end; ++call) {
+  bool refused = false;
+  for_each_rip_lea(text, [&](std::size_t at, const unsigned char* target) {
+    if (std::find(names.begin(), names.end(), target) == names.end()) return true;
+    const std::size_t end = std::min(text.size() - 5, at + 1 + kMaxSkyCallDistance);
+    for (std::size_t call = at + 7; call < end; ++call) {
       if (text[call] != 0xe8) continue;
-      std::memcpy(&displacement, &text[call + 1], sizeof displacement);
-      const std::ptrdiff_t target = static_cast<std::ptrdiff_t>(call) + 5 + displacement;
-      if (target < 0 || static_cast<std::size_t>(target) + std::size(kSkyLoad) > text.size()) continue;
-      unsigned char* callee = text.data() + target;
-      if (!matches(kSkyLoad, callee)) continue;
-      if (load != nullptr && load != callee) return nullptr;
+      unsigned char* callee = inside(text, rel32_target(&text[call], 1, 5), std::size(kSkyLoad));
+      if (callee == nullptr || !matches(kSkyLoad, callee)) continue;
+      if (load != nullptr && load != callee) {
+        refused = true;
+        return false;
+      }
       load = callee;
       ++callers;
       break;
     }
-  }
-  return callers >= kMinSkyCallers ? load : nullptr;
+    return true;
+  });
+  return !refused && callers >= kMinSkyCallers ? load : nullptr;
 }
 
 void install_sky_hook(std::uintptr_t header_address) {
-  const auto started = std::chrono::steady_clock::now();
+  PatchLog log("custom sky");
   unsigned char* load = locate_sky_load(text_section(header_address), text_section(header_address, "__cstring"));
-  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-  if (load == nullptr) {
-    std::fprintf(stderr, "[nightcap] patch 'custom sky' skipped: client code differs (%.1f ms)\n", ms);
-    return;
-  }
-  std::int32_t displacement = 0;
-  std::memcpy(&g_sky_slots, load + kSkySlotsAt, sizeof g_sky_slots);
-  std::memcpy(&displacement, load + kSkyCallAt + 1, sizeof displacement);
-  g_sky_inner = reinterpret_cast<SkyInner>(load + kSkyCallAt + 5 + displacement);
+  log.searched();
+  if (load == nullptr) return log.skipped();
+  g_sky_slots = read_at<std::uint32_t>(load + kSkySlotsAt);
+  g_sky_inner = reinterpret_cast<SkyInner>(rel32_target(load + kSkyCallAt, 1, 5));
   for (std::size_t face = 0; face < kSkyFaces.size(); ++face) {
     g_sky_ids[face] = "rbxasset://textures/sky/sky512_" + std::string(kSkyFaces[face]) + ".tex";
     GuestContent& content = g_sky_content[face];
@@ -143,9 +129,7 @@ void install_sky_hook(std::uintptr_t header_address) {
     content.size = g_sky_ids[face].size();
     content.data = g_sky_ids[face].c_str();
   }
-  const auto code = jump_to(reinterpret_cast<const void*>(&sky_load));
-  std::fprintf(stderr, "[nightcap] patch 'custom sky' %s\n", write_code(load, code) ? "applied" : "failed");
-  std::fprintf(stderr, "[nightcap] patch 'custom sky' located at %p in %.1f ms\n", static_cast<void*>(load), ms);
+  log.jump(load, reinterpret_cast<const void*>(&sky_load));
 }
 
 }

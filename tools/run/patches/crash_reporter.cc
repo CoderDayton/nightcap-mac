@@ -8,7 +8,6 @@
 #include <iterator>
 
 #include "patches.h"
-#include "pattern.h"
 
 namespace nightcap::run {
 namespace {
@@ -32,24 +31,16 @@ void install_inert_crash_handle() {
   *g_crash_handle = handle;
 }
 
-constexpr std::int16_t X = kAnyByte;
-
 constexpr std::int16_t kCrashInit[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x48, 0x81, 0xec, X,    X,
                                        0x00, 0x00, 0x48, 0x89, 0xfe, 0xc7, 0x45, 0xec, 0x05, 0x00, 0x00, 0x00,
                                        0x48, 0x8d, 0x9d, X,    X,    0xff, 0xff, 0x48, 0x89, 0xdf, 0xe8};
 constexpr std::size_t kCrashHandleStoreReach = 0x100;
-constexpr unsigned char kStoreOpcode[] = {0x4c, 0x89, 0x35};
-constexpr unsigned char kStoreFollower[] = {0x4d, 0x85, 0xf6};
+constexpr std::int16_t kHandleStore[] = {0x4c, 0x89, 0x35, X, X, X, X, 0x4d, 0x85, 0xf6};
 
 bool find_crash_handle(unsigned char* function) {
   for (unsigned char* store = function + std::size(kCrashInit); store < function + kCrashHandleStoreReach; ++store) {
-    if (std::memcmp(store, kStoreOpcode, sizeof kStoreOpcode) != 0 ||
-        std::memcmp(store + 7, kStoreFollower, sizeof kStoreFollower) != 0) {
-      continue;
-    }
-    std::int32_t displacement = 0;
-    std::memcpy(&displacement, store + 3, sizeof displacement);
-    g_crash_handle = reinterpret_cast<void***>(store + 7 + displacement);
+    if (!matches(kHandleStore, store)) continue;
+    g_crash_handle = reinterpret_cast<void***>(const_cast<unsigned char*>(rel32_target(store, 3, 7)));
     return true;
   }
   return false;
