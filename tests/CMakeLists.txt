@@ -517,6 +517,7 @@ gtest_discover_tests(instance_test)
 
 add_executable(perf_test
   perf/frame_rate_test.cc
+  perf/saved_graphics_test.cc
   perf/game_mode_test.cc
   perf/memory_watch_test.cc
   perf/host_hardware_test.cc

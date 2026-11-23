@@ -68,6 +68,7 @@
 #include "cookie_storage.h"
 #include "nightcap/runtime/roblox_theme.h"
 #include "nightcap/perf/frame_rate.h"
+#include "nightcap/perf/saved_graphics.h"
 #include "nightcap/perf/game_mode.h"
 #include "nightcap/perf/host_hardware.h"
 #include "nightcap/perf/memory_watch.h"
@@ -763,6 +764,14 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     } else if (nightcap::run::fflags_trace_enabled(environment)) {
       std::fprintf(stderr, "[nightcap] frame-rate cap: %d FPS in Mac client settings\n", *cap);
     }
+  }
+  const nightcap::runtime::TextRead saved_settings = nightcap::runtime::ReadTextFile(
+      nightcap::runtime::RobloxDataRoot(paths) / "GlobalBasicSettings_13.xml", true, 1 << 20);
+  if (saved_settings && !saved_settings.missing) {
+    const std::string quality = nightcap::perf::DescribeSavedGraphics(
+        nightcap::perf::ParseSavedGraphics(saved_settings.text),
+        nightcap::perf::FlagNumber(json, nightcap::perf::kQualityOverrideFlag));
+    std::fprintf(stderr, "%s\n", quality.c_str());
   }
   if (settings.assets.overlay) {
     nightcap::darwin::overlay_directory(bundle / "Contents/Resources", paths.asset_overlay_dir());
