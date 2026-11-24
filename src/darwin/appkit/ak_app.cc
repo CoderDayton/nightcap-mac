@@ -355,17 +355,18 @@ void follow_focus(Id app) {
 }
 
 void open_links(Id app) {
+  Id delegate = S(app).delegate;
+  const bool deliverable = delegate != nullptr && responds(delegate, "application:openURLs:");
   const OpenUrlSource source = g_url_source.load();
   std::vector<std::pair<std::string, std::string>> links;
   if (source != nullptr) {
     for (std::string& link : source()) links.emplace_back(std::move(link), "link");
   }
-  {
+  if (deliverable) {
     const std::lock_guard guard(g_own_links_lock);
     for (auto& link : std::exchange(g_own_links, {})) links.push_back(std::move(link));
   }
-  Id delegate = S(app).delegate;
-  if (links.empty() || delegate == nullptr || !responds(delegate, "application:openURLs:")) return;
+  if (links.empty() || !deliverable) return;
   const OpenedLinkObserver observer = g_link_observer.load();
   std::vector<Id> urls;
   for (const auto& [link, origin] : links) {
