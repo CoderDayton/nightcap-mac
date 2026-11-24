@@ -698,6 +698,30 @@ TEST_F(MetalDrawTest, ASlotThePipelineDoesNotReadLeavesItsSetsAlone) {
   EXPECT_EQ(encode(true), encode(false));
 }
 
+TEST_F(MetalDrawTest, CountsOffsetPushesThatComeWithABufferSetBind) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  ASSERT_TRUE(target && pipeline);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  buffer->SetRenderPipeline(pipeline);
+  buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+  buffer->SetBuffer(Stage::kVertex, 1, Holding<float>({0, 0, 0, 0}), 0);
+  buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({1, 0, 0, 1, 0, 1, 0, 1}), 0);
+  ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->SetBufferOffset(Stage::kFragment, 0, 16);
+  ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({0, 0, 1, 1}), 0);
+  ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->EndRenderPass();
+  (void)EncodeTotalsNow().Take();
+  Run(*buffer);
+  const EncodeCounts counts = EncodeTotalsNow().Take();
+  EXPECT_EQ(counts.pushes, 3U);
+  EXPECT_EQ(counts.buffer_set_binds, 2U);
+  EXPECT_EQ(counts.pushes_with_buffer_set, 2U);
+}
+
 TEST_F(MetalDrawTest, ABindingMadeUnderAnotherPipelineIsUsedOnceAPipelineReadsIt) {
   auto target = Target(kRGBA8Unorm, kSize);
   auto tint = Pipeline(Describe(kTintFragmentShader));

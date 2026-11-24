@@ -416,8 +416,13 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
                                   .textures = &pass.reads,
                                   .bound = &emitted.sets,
                                   .counts = &counts};
+  const std::uint64_t buffer_binds = counts.buffer_set_binds;
   NIGHTCAP_TRY_VOID(BindSets(resources, (render.dirty / kDirtySets) & kAllSets));
-  if ((render.dirty & kDirtyOffsets) != 0) NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
+  if ((render.dirty & kDirtyOffsets) != 0) {
+    const std::uint64_t pushes = counts.pushes;
+    NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
+    if (counts.pushes != pushes && counts.buffer_set_binds != buffer_binds) ++counts.pushes_with_buffer_set;
+  }
 
   if (pipeline != emitted.pipeline) {
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);

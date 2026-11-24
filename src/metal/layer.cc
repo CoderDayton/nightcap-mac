@@ -82,10 +82,11 @@ void SummarizeFrame(std::uint64_t now_ns) {
   std::fprintf(stderr,
                "[encode] per frame: %.0f draws (%.0f depth-only), %.1f passes (%.1f depth-only) %.1f splits, "
                "state %.0f sent %.0f skipped, sets %.0f bound "
-               "%.0f skipped %.1f written (%llu cached), pushes %.0f sent %.0f skipped\n",
+               "%.0f skipped %.1f written (%llu cached), pushes %.0f sent %.0f skipped, "
+               "%.0f with a buffer-set bind (%.0f buffer-set binds)\n",
                per(c.draws), per(c.depth_draws), per(c.passes), per(c.depth_passes), per(c.splits), per(c.state_calls), per(c.state_skipped), per(c.set_binds),
                per(c.set_skipped), per(c.set_writes), static_cast<unsigned long long>(CachedDescriptorSets()),
-               per(c.pushes), per(c.push_skipped));
+               per(c.pushes), per(c.push_skipped), per(c.pushes_with_buffer_set), per(c.buffer_set_binds));
   if (const std::optional<EncodeThreadCost> thread = TakeEncodeThreadCost()) {
     std::fprintf(stderr, "[encode] thread per frame: replay %.0fus, throttled %.0fus, peak backlog %llu chunks\n",
                  per(thread->replay_ns) / 1e3, per(thread->throttled_ns) / 1e3,

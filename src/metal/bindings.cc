@@ -367,6 +367,8 @@ void EncodeTotals::Add(const EncodeCounts& counts) {
   push_skipped.fetch_add(counts.push_skipped, kRelaxed);
   depth_passes.fetch_add(counts.depth_passes, kRelaxed);
   depth_draws.fetch_add(counts.depth_draws, kRelaxed);
+  buffer_set_binds.fetch_add(counts.buffer_set_binds, kRelaxed);
+  pushes_with_buffer_set.fetch_add(counts.pushes_with_buffer_set, kRelaxed);
 }
 
 EncodeCounts EncodeTotals::Take() {
@@ -375,7 +377,8 @@ EncodeCounts EncodeTotals::Take() {
           state_calls.exchange(0, kRelaxed),
           state_skipped.exchange(0, kRelaxed), set_binds.exchange(0, kRelaxed), set_skipped.exchange(0, kRelaxed),
           set_writes.exchange(0, kRelaxed), pushes.exchange(0, kRelaxed),     push_skipped.exchange(0, kRelaxed),
-          depth_passes.exchange(0, kRelaxed), depth_draws.exchange(0, kRelaxed)};
+          depth_passes.exchange(0, kRelaxed), depth_draws.exchange(0, kRelaxed),
+          buffer_set_binds.exchange(0, kRelaxed), pushes_with_buffer_set.exchange(0, kRelaxed)};
 }
 
 EncodeTotals& EncodeTotalsNow() {
@@ -494,7 +497,10 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
     }
     vkCmdBindDescriptorSets(resources.commands, resources.bind_point, layout.layout, set, 1, &allocated, 0, nullptr);
     if (given != nullptr && set < given->sets.size()) given->sets[set] = allocated;
-    if (resources.counts != nullptr) ++resources.counts->set_binds;
+    if (resources.counts != nullptr) {
+      ++resources.counts->set_binds;
+      if (set == air::DescriptorSet(air::SlotKind::kBuffer)) ++resources.counts->buffer_set_binds;
+    }
   }
   return {};
 }
