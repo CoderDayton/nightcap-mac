@@ -166,19 +166,30 @@ TEST_F(MetalCommandTest, RejectsPassesAndCopiesThatCannotWork) {
   EXPECT_FALSE(buffer->CopyTextureToBuffer(texture, Whole(8), pixels, 0, 0));
 }
 
-TEST_F(MetalCommandTest, AnUncommittedBufferIsDroppedAndItsStateReused) {
+TEST_F(MetalCommandTest, AnUncommittedBufferIsDroppedAndLeavesLayoutsAsTheyWere) {
   auto texture = Target(kRGBA8Unorm, 4);
-  ASSERT_TRUE(texture);
+  auto pixels = Shared(64);
+  ASSERT_TRUE(texture && pixels);
+  auto drawn = NewBuffer();
+  ASSERT_TRUE(drawn);
+  ASSERT_TRUE(drawn->BeginRenderPass(ClearPass(texture, {1, 0, 0, 1})));
+  drawn->EndRenderPass();
+  ASSERT_TRUE(drawn->CopyTextureToBuffer(texture, Whole(4), pixels, 0, 0));
+  Run(*drawn);
+  const VkImageLayout before = texture->layout();
   {
     auto dropped = NewBuffer();
     ASSERT_TRUE(dropped);
     ASSERT_TRUE(dropped->BeginRenderPass(ClearPass(texture, {})));
+    for (int i = 0; i < 600; ++i) dropped->SetViewport({});
     dropped->EndRenderPass();
     dropped->WaitUntilCompleted();
     EXPECT_EQ(dropped->status(), CommandStatus::kNotEnqueued);
   }
-  // Nothing ran, but the layout the dropped pass would have left is recorded.
-  texture->set_layout(VK_IMAGE_LAYOUT_UNDEFINED);
+  auto settle = NewBuffer();
+  ASSERT_TRUE(settle);
+  Run(*settle);
+  EXPECT_EQ(texture->layout(), before);
   auto buffer = NewBuffer();
   ASSERT_TRUE(buffer);
   ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(texture, {})));

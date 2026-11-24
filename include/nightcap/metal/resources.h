@@ -128,6 +128,8 @@ class Texture final {
   // buffers that share a texture must be committed in the order encoded.
   VkImageLayout layout() const { return layout_; }
   void set_layout(VkImageLayout layout) { layout_ = layout; }
+  void keep_submitted_layout() { submitted_layout_ = layout_; }
+  void restore_submitted_layout() { layout_ = submitted_layout_; }
   const TextureDescriptor& descriptor() const { return descriptor_; }
   const PixelFormat& format() const { return format_; }
   // Array layers as Vulkan counts them: a cube is six.
@@ -155,6 +157,7 @@ class Texture final {
   TextureDescriptor descriptor_;
   PixelFormat format_;
   VkImageLayout layout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+  VkImageLayout submitted_layout_ = VK_IMAGE_LAYOUT_UNDEFINED;
   std::shared_ptr<ImageOwner> owner_;
   std::uint64_t generation_ = 0;
   VkSemaphore acquire_wait_ = VK_NULL_HANDLE;

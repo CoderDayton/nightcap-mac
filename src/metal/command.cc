@@ -199,7 +199,9 @@ CommandBuffer::~CommandBuffer() {
     if (!state_->committed) state_->recorder->Drop();
     return;
   }
-  if (!state_->committed) state_->queue->Recycle(std::move(state_->submission.recording));
+  if (state_->committed) return;
+  for (const auto& texture : state_->touched) texture->restore_submitted_layout();
+  state_->queue->Recycle(std::move(state_->submission.recording));
 }
 
 Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
@@ -595,7 +597,11 @@ Result<void> CommandBuffer::Commit() {
   // What was not run left nothing in the layouts it recorded; any layout
   // may be left from "undefined", at the cost of the contents.
   for (const auto& texture : state_->touched) {
-    if (!submission.submitted) texture->set_layout(VK_IMAGE_LAYOUT_UNDEFINED);
+    if (submission.submitted) {
+      texture->keep_submitted_layout();
+    } else {
+      texture->set_layout(VK_IMAGE_LAYOUT_UNDEFINED);
+    }
     submission.keep.push_back(texture);
   }
   state_->ForgetTouched();
