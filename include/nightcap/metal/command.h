@@ -77,6 +77,15 @@ struct Viewport {
 
 class CommandQueue;
 
+template <class T>
+using Lookup = const std::shared_ptr<T>& (*)(void* handle, std::shared_ptr<T>& keep);
+
+struct HandleHooks {
+  void (*retain)(void* handle) = nullptr;
+  void (*release)(void* handle) = nullptr;
+};
+void SetHandleHooks(HandleHooks hooks);
+
 // One MTLCommandBuffer. Encoding is single-threaded, as in Metal; different
 // command buffers may be encoded on different threads.
 class CommandBuffer final {
@@ -115,10 +124,15 @@ class CommandBuffer final {
   void SetBufferOffset(air::Stage stage, std::uint64_t slot, std::uint64_t offset);
   void SetTexture(air::Stage stage, std::uint64_t slot, const std::shared_ptr<Texture>& texture);
   void SetSampler(air::Stage stage, std::uint64_t slot, const std::shared_ptr<Sampler>& sampler);
+  void SetBuffer(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Buffer> lookup, std::uint64_t offset);
+  void SetTexture(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Texture> lookup);
+  void SetSampler(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Sampler> lookup);
   void ResetKernelBindings();
 
   void SetRenderPipeline(const std::shared_ptr<RenderPipeline>& pipeline);
   void SetDepthStencil(std::shared_ptr<const DepthStencil> state);
+  void SetRenderPipeline(void* handle, Lookup<RenderPipeline> lookup);
+  void SetDepthStencil(void* handle, Lookup<const DepthStencil> lookup);
   void SetViewport(const Viewport& viewport);
   void SetScissor(std::uint64_t x, std::uint64_t y, std::uint64_t width, std::uint64_t height);
   // MTLCullMode and MTLWinding.
@@ -135,6 +149,9 @@ class CommandBuffer final {
                     std::uint32_t base_instance);
   // `wide` indices are 32 bits, the others 16.
   Result<void> DrawIndexed(Primitive primitive, std::uint32_t count, bool wide, const std::shared_ptr<Buffer>& indices,
+                           std::uint64_t offset, std::uint32_t instances, std::int32_t base_vertex,
+                           std::uint32_t base_instance);
+  Result<void> DrawIndexed(Primitive primitive, std::uint32_t count, bool wide, void* indices, Lookup<Buffer> lookup,
                            std::uint64_t offset, std::uint32_t instances, std::int32_t base_vertex,
                            std::uint32_t base_instance);
   Result<void> Dispatch(std::shared_ptr<ComputePipeline> pipeline, const std::array<std::uint32_t, 3>& groups,

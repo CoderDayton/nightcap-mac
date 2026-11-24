@@ -10,7 +10,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
-#include <iterator>
 #include <mutex>
 #include <set>
 #include <string>
@@ -33,20 +32,18 @@ void Said(const char* what, const Result<void>& result) {
   }
 }
 
-template <class T>
-void Append(std::vector<T>& known, std::vector<T>& fresh) {
-  known.insert(known.end(), std::make_move_iterator(fresh.begin()), std::make_move_iterator(fresh.end()));
-  fresh.clear();
-}
+std::atomic<void (*)(void*)> g_retain{nullptr};
+std::atomic<void (*)(void*)> g_release{nullptr};
 
 void Replay(Chunk& chunk) {
   Lane& lane = *chunk.lane;
-  Append(lane.buffers, chunk.buffers);
-  Append(lane.textures, chunk.textures);
-  Append(lane.samplers, chunk.samplers);
-  Append(lane.pipelines, chunk.pipelines);
-  Append(lane.depth_stencils, chunk.depth_stencils);
   CommandBuffer* const to = lane.target.get();
+  const bool replays = to != nullptr && !chunk.drop;
+  chunk.buffers.MoveInto(lane.buffers, lane.retained, replays);
+  chunk.textures.MoveInto(lane.textures, lane.retained, replays);
+  chunk.samplers.MoveInto(lane.samplers, lane.retained, replays);
+  chunk.pipelines.MoveInto(lane.pipelines, lane.retained, replays);
+  chunk.depth_stencils.MoveInto(lane.depth_stencils, lane.retained, replays);
   if (to == nullptr) return;
   if (chunk.drop) {
     lane.Release();
@@ -55,12 +52,12 @@ void Replay(Chunk& chunk) {
   for (const Record& record : chunk.records) {
     const auto stage = static_cast<air::Stage>(record.a);
     switch (record.op) {
-      case Op::kSetBuffer: to->SetBuffer(stage, record.u0, lane.buffers[record.u1], record.wide); break;
+      case Op::kSetBuffer: to->SetBuffer(stage, record.u0, lane.buffers(record, record.u1), record.wide); break;
       case Op::kSetBufferOffset: to->SetBufferOffset(stage, record.u0, record.wide); break;
-      case Op::kSetTexture: to->SetTexture(stage, record.u0, lane.textures[record.u1]); break;
-      case Op::kSetSampler: to->SetSampler(stage, record.u0, lane.samplers[record.u1]); break;
-      case Op::kSetPipeline: to->SetRenderPipeline(lane.pipelines[record.u1]); break;
-      case Op::kSetDepthStencil: to->SetDepthStencil(lane.depth_stencils[record.u1]); break;
+      case Op::kSetTexture: to->SetTexture(stage, record.u0, lane.textures(record, record.u1)); break;
+      case Op::kSetSampler: to->SetSampler(stage, record.u0, lane.samplers(record, record.u1)); break;
+      case Op::kSetPipeline: to->SetRenderPipeline(lane.pipelines(record, record.u1)); break;
+      case Op::kSetDepthStencil: to->SetDepthStencil(lane.depth_stencils(record, record.u1)); break;
       case Op::kSetViewport: to->SetViewport(chunk.viewports[record.u0]); break;
       case Op::kSetScissor: to->SetScissor(record.u1, record.u2, record.u3, record.u4); break;
       case Op::kSetCull: to->SetCullMode(record.u0); break;
@@ -78,7 +75,7 @@ void Replay(Chunk& chunk) {
         break;
       case Op::kDrawIndexed:
         Said("drawIndexedPrimitives",
-             to->DrawIndexed(static_cast<Primitive>(record.a), record.u0, record.b != 0, lane.buffers[record.u1],
+             to->DrawIndexed(static_cast<Primitive>(record.a), record.u0, record.b != 0, lane.buffers(record, record.u1),
                              record.wide, record.u2, std::bit_cast<std::int32_t>(record.u3), record.u4));
         break;
       case Op::kEndPass: to->EndRenderPass(); break;
@@ -245,23 +242,38 @@ class EncodeThread final {
 
 }
 
+void SetHandleHooks(HandleHooks hooks) {
+  g_retain.store(hooks.retain, std::memory_order_release);
+  g_release.store(hooks.release, std::memory_order_release);
+}
+
+void RetainHandle(void* handle) {
+  if (void (*const retain)(void*) = g_retain.load(std::memory_order_acquire)) retain(handle);
+}
+
+void ReleaseHandle(void* handle) {
+  if (void (*const release)(void*) = g_release.load(std::memory_order_acquire)) release(handle);
+}
+
 void Lane::Release() {
   target.reset();
-  buffers.clear();
-  textures.clear();
-  samplers.clear();
-  pipelines.clear();
-  depth_stencils.clear();
+  buffers.Clear();
+  textures.Clear();
+  samplers.Clear();
+  pipelines.Clear();
+  depth_stencils.Clear();
+  for (void* const handle : retained) ReleaseHandle(handle);
+  retained.clear();
 }
 
 void Chunk::Clear() {
   lane.reset();
   records.clear();
-  buffers.clear();
-  textures.clear();
-  samplers.clear();
-  pipelines.clear();
-  depth_stencils.clear();
+  buffers.Clear();
+  textures.Clear();
+  samplers.Clear();
+  pipelines.Clear();
+  depth_stencils.Clear();
   viewports.clear();
   calls.clear();
   commit = false;

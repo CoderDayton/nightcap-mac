@@ -191,6 +191,34 @@ void CommandBuffer::SetSampler(air::Stage stage, std::uint64_t slot, const std::
   }
 }
 
+void CommandBuffer::SetBuffer(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Buffer> lookup,
+                              std::uint64_t offset) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetBuffer(stage, slot, handle, lookup, offset);
+    return;
+  }
+  std::shared_ptr<Buffer> keep;
+  SetBuffer(stage, slot, lookup(handle, keep), offset);
+}
+
+void CommandBuffer::SetTexture(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Texture> lookup) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetTexture(stage, slot, handle, lookup);
+    return;
+  }
+  std::shared_ptr<Texture> keep;
+  SetTexture(stage, slot, lookup(handle, keep));
+}
+
+void CommandBuffer::SetSampler(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Sampler> lookup) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetSampler(stage, slot, handle, lookup);
+    return;
+  }
+  std::shared_ptr<Sampler> keep;
+  SetSampler(stage, slot, lookup(handle, keep));
+}
+
 void CommandBuffer::ResetKernelBindings() {
   if (Recorder* const tape = state_->recorder.get()) {
     if (!state_->committed) tape->Mark(Op::kResetKernel);
@@ -219,6 +247,24 @@ void CommandBuffer::SetDepthStencil(std::shared_ptr<const DepthStencil> state) {
   }
   state_->render.depth_stencil = std::move(state);
   state_->render.dirty |= kDirtyDepthStencil;
+}
+
+void CommandBuffer::SetRenderPipeline(void* handle, Lookup<RenderPipeline> lookup) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetRenderPipeline(handle, lookup);
+    return;
+  }
+  std::shared_ptr<RenderPipeline> keep;
+  SetRenderPipeline(lookup(handle, keep));
+}
+
+void CommandBuffer::SetDepthStencil(void* handle, Lookup<const DepthStencil> lookup) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetDepthStencil(handle, lookup);
+    return;
+  }
+  std::shared_ptr<const DepthStencil> keep;
+  SetDepthStencil(lookup(handle, keep));
 }
 
 void CommandBuffer::SetViewport(const Viewport& viewport) {
@@ -444,6 +490,19 @@ Result<void> CommandBuffer::Draw(Primitive primitive, std::uint32_t first, std::
   NIGHTCAP_TRY(commands, PrepareDraw(primitive));
   vkCmdDraw(commands, count, instances, first, base_instance);
   return {};
+}
+
+Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count, bool wide, void* indices,
+                                        Lookup<Buffer> lookup, std::uint64_t offset, std::uint32_t instances,
+                                        std::int32_t base_vertex, std::uint32_t base_instance) {
+  if (count == 0 || instances == 0) return {};
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (state_->committed || !state_->in_pass) return fail("a draw needs a render pass");
+    tape->DrawIndexed(primitive, count, wide, indices, lookup, offset, instances, base_vertex, base_instance);
+    return {};
+  }
+  std::shared_ptr<Buffer> keep;
+  return DrawIndexed(primitive, count, wide, lookup(indices, keep), offset, instances, base_vertex, base_instance);
 }
 
 Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count, bool wide,

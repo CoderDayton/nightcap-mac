@@ -9,6 +9,7 @@
 #include <string>
 
 #include "metal.h"
+#include "nightcap/darwin/libsystem.h"
 #include "nightcap/metal/command.h"
 
 namespace nightcap::darwin::mtl {
@@ -24,9 +25,36 @@ Class g_compute_class;
 CommandBuffer& commands(Id encoder) { return encoder_commands(encoder); }
 void report(const char* what, const Result<void>& result) { report_failure(what, result); }
 
+const std::shared_ptr<metal::Buffer>& find_buffer(void* handle, std::shared_ptr<metal::Buffer>&) {
+  return buffer_of(static_cast<Id>(handle));
+}
+const std::shared_ptr<metal::Texture>& find_texture(void* handle, std::shared_ptr<metal::Texture>& keep) {
+  const Id texture = static_cast<Id>(handle);
+  if (const std::shared_ptr<metal::Texture>* plain = plain_texture_of(texture)) return *plain;
+  keep = texture_of(texture);
+  return keep;
+}
+const std::shared_ptr<metal::Sampler>& find_sampler(void* handle, std::shared_ptr<metal::Sampler>&) {
+  return sampler_of(static_cast<Id>(handle));
+}
+const std::shared_ptr<metal::RenderPipeline>& find_pipeline(void* handle, std::shared_ptr<metal::RenderPipeline>&) {
+  return render_pipeline_of(static_cast<Id>(handle));
+}
+const std::shared_ptr<const metal::DepthStencil>& find_depth_stencil(
+    void* handle, std::shared_ptr<const metal::DepthStencil>& keep) {
+  keep = depth_stencil_of(static_cast<Id>(handle));
+  return keep;
+}
+
+void retain_handle(void* handle) { objc::retain(static_cast<Id>(handle)); }
+void release_handle(void* handle) {
+  attach_thread();
+  objc::release(static_cast<Id>(handle));
+}
+
 template <Stage stage>
 void set_buffer(Id self, Sel, Id buffer, std::uint64_t offset, std::uint64_t index) {
-  commands(self).SetBuffer(stage, index, buffer_of(buffer), offset);
+  commands(self).SetBuffer(stage, index, buffer, find_buffer, offset);
 }
 template <Stage stage>
 void set_buffer_offset(Id self, Sel, std::uint64_t offset, std::uint64_t index) {
@@ -34,19 +62,15 @@ void set_buffer_offset(Id self, Sel, std::uint64_t offset, std::uint64_t index) 
 }
 template <Stage stage>
 void set_texture(Id self, Sel, Id texture, std::uint64_t index) {
-  if (const std::shared_ptr<metal::Texture>* plain = plain_texture_of(texture)) {
-    commands(self).SetTexture(stage, index, *plain);
-  } else {
-    commands(self).SetTexture(stage, index, texture_of(texture));
-  }
+  commands(self).SetTexture(stage, index, texture, find_texture);
 }
 template <Stage stage>
 void set_sampler(Id self, Sel, Id sampler, std::uint64_t index) {
-  commands(self).SetSampler(stage, index, sampler_of(sampler));
+  commands(self).SetSampler(stage, index, sampler, find_sampler);
 }
 
-void render_set_pipeline(Id self, Sel, Id pipeline) { commands(self).SetRenderPipeline(render_pipeline_of(pipeline)); }
-void render_set_depth_stencil(Id self, Sel, Id state) { commands(self).SetDepthStencil(depth_stencil_of(state)); }
+void render_set_pipeline(Id self, Sel, Id pipeline) { commands(self).SetRenderPipeline(pipeline, find_pipeline); }
+void render_set_depth_stencil(Id self, Sel, Id state) { commands(self).SetDepthStencil(state, find_depth_stencil); }
 void render_set_viewport(Id self, Sel, ViewportRect v) {
   commands(self).SetViewport({v.x, v.y, v.width, v.height, v.near, v.far});
 }
@@ -78,7 +102,7 @@ void render_draw_indexed(Id self, Sel, std::uint64_t primitive, std::uint64_t co
                          std::uint64_t offset, std::uint64_t instances, std::int64_t base_vertex,
                          std::uint64_t base_instance) {
   report("drawIndexedPrimitives",
-         commands(self).DrawIndexed(static_cast<Primitive>(primitive), clamp32(count), type == 1, buffer_of(indices),
+         commands(self).DrawIndexed(static_cast<Primitive>(primitive), clamp32(count), type == 1, indices, find_buffer,
                                     offset, clamp32(instances), static_cast<std::int32_t>(base_vertex),
                                     clamp32(base_instance)));
 }
@@ -187,6 +211,7 @@ void add_compute_methods(Builder& command_buffer) {
 }
 
 void define_encoder_classes() {
+  metal::SetHandleHooks({retain_handle, release_handle});
   Builder compute = object_class("NightcapMTLComputeCommandEncoder", &dealloc<EncoderState>);
   compute.method("setComputePipelineState:", compute_set_pipeline)
       .method("setBuffer:offset:atIndex:", set_buffer<Stage::kKernel>)

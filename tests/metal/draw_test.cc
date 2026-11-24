@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cstring>
 #include <vector>
 
@@ -34,6 +35,63 @@ std::ostream& operator<<(std::ostream& out, const Pixel& p) {
 }
 constexpr Pixel kBlack{0, 0, 0, 255};
 constexpr Pixel kWhite{255, 255, 255, 255};
+
+struct Wrapped {
+  std::shared_ptr<Buffer> buffer;
+  std::shared_ptr<Texture> texture;
+  std::shared_ptr<Sampler> sampler;
+  std::shared_ptr<RenderPipeline> pipeline;
+};
+
+struct HandleCounts {
+  std::atomic<int> retained{0};
+  std::atomic<int> released{0};
+  std::atomic<int> looked_up{0};
+  std::atomic<int> looked_up_by_test{0};
+};
+HandleCounts g_handles;
+thread_local bool t_test_thread = false;
+
+void Looked() {
+  ++g_handles.looked_up;
+  if (t_test_thread) ++g_handles.looked_up_by_test;
+}
+const std::shared_ptr<Buffer>& WrappedBuffer(void* handle, std::shared_ptr<Buffer>&) {
+  Looked();
+  return static_cast<Wrapped*>(handle)->buffer;
+}
+const std::shared_ptr<Texture>& WrappedTexture(void* handle, std::shared_ptr<Texture>&) {
+  Looked();
+  return static_cast<Wrapped*>(handle)->texture;
+}
+const std::shared_ptr<Texture>& WrappedShown(void* handle, std::shared_ptr<Texture>& keep) {
+  Looked();
+  keep = static_cast<Wrapped*>(handle)->texture;
+  return keep;
+}
+const std::shared_ptr<Sampler>& WrappedSampler(void* handle, std::shared_ptr<Sampler>&) {
+  Looked();
+  return static_cast<Wrapped*>(handle)->sampler;
+}
+const std::shared_ptr<RenderPipeline>& WrappedPipeline(void* handle, std::shared_ptr<RenderPipeline>&) {
+  Looked();
+  return static_cast<Wrapped*>(handle)->pipeline;
+}
+
+struct CountedHandles {
+  CountedHandles() {
+    g_handles.retained = 0;
+    g_handles.released = 0;
+    g_handles.looked_up = 0;
+    g_handles.looked_up_by_test = 0;
+    t_test_thread = true;
+    SetHandleHooks({[](void*) { ++g_handles.retained; }, [](void*) { ++g_handles.released; }});
+  }
+  ~CountedHandles() {
+    SetHandleHooks({});
+    t_test_thread = false;
+  }
+};
 
 class MetalDrawTest : public MetalCommandTest {
  protected:
@@ -101,6 +159,55 @@ class MetalDrawTest : public MetalCommandTest {
   }
 
   static std::size_t At(std::uint32_t x, std::uint32_t y) { return std::size_t{y} * kSize + x; }
+
+  void DrawBandsThroughHandles() {
+    auto target = Target(kRGBA8Unorm, kSize);
+    auto red = Target(kRGBA8Unorm, 2);
+    auto green = Target(kRGBA8Unorm, 2);
+    auto pipeline = Pipeline(Describe(kTextureFragmentShader));
+    auto made = Sampler::Create(device_, {});
+    ASSERT_TRUE(target && red && green && pipeline && made);
+    const auto vertices = Holding<Vertex>(
+        {{{-1, 1, 0, 1}, {0, 0, 0, 0}}, {{3, 1, 0, 1}, {2, 0, 0, 0}}, {{-1, -3, 0, 1}, {0, 2, 0, 0}}});
+    Wrapped first{vertices, red, std::move(*made), pipeline};
+    Wrapped second{nullptr, green, nullptr, nullptr};
+    Wrapped indices{Holding<std::uint16_t>({0, 1, 2, 0}), nullptr, nullptr, nullptr};
+    const auto uniforms = Holding<float>({0, 0, 0, 0});
+    auto buffer = NewBuffer();
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(red, {1, 0, 0, 1})));
+    buffer->EndRenderPass();
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(green, {0, 1, 0, 1})));
+    buffer->EndRenderPass();
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(&first, WrappedPipeline);
+    const std::uint32_t band = kSize / 4;
+    for (std::uint32_t i = 0; i < 4; ++i) {
+      buffer->SetBuffer(Stage::kVertex, 0, &first, WrappedBuffer, 0);
+      buffer->SetBuffer(Stage::kVertex, 1, uniforms, 0);
+      if (i == 1) {
+        buffer->SetTexture(Stage::kFragment, 0, green);
+      } else if (i == 2) {
+        buffer->SetTexture(Stage::kFragment, 0, &second, WrappedShown);
+      } else {
+        if (i == 3) buffer->SetTexture(Stage::kFragment, 0, &second, WrappedShown);
+        buffer->SetTexture(Stage::kFragment, 0, &first, WrappedTexture);
+      }
+      buffer->SetSampler(Stage::kFragment, 0, &first, WrappedSampler);
+      buffer->SetScissor(0, i * band, kSize, band);
+      const Result<void> drawn = buffer->DrawIndexed(Primitive::kTriangle, 3, false, &indices, WrappedBuffer, 0, 1, 0, 0);
+      ASSERT_TRUE(drawn) << drawn.error().message;
+    }
+    buffer->EndRenderPass();
+    Run(*buffer);
+
+    const std::vector<Pixel> pixels = Read(target);
+    const Pixel kRed{255, 0, 0, 255};
+    const Pixel kGreen{0, 255, 0, 255};
+    EXPECT_EQ(pixels[At(1, 0)], kRed);
+    EXPECT_EQ(pixels[At(1, band)], kGreen);
+    EXPECT_EQ(pixels[At(1, 2 * band)], kGreen);
+    EXPECT_EQ(pixels[At(1, 3 * band)], kRed);
+  }
 };
 
 TEST_F(MetalDrawTest, DrawsWithVertexColoursAndBuffersBoundAtOffsets) {
@@ -697,6 +804,12 @@ TEST_F(MetalDrawTest, CopiesARegionBetweenTextures) {
   EXPECT_EQ(pixels[At(7, 4)], kBlack);
 }
 
+TEST_F(MetalDrawTest, DrawsWithObjectsBoundByHandle) {
+  const CountedHandles counted;
+  DrawBandsThroughHandles();
+  EXPECT_EQ(g_handles.retained, g_handles.released);
+}
+
 TEST_F(MetalDrawTest, SamplersTakeEveryFilterAndAddressMode) {
   for (std::uint64_t mode = 0; mode <= 5; ++mode) {
     SamplerDescriptor descriptor;
@@ -828,6 +941,15 @@ TEST_F(MetalWorkerDrawTest, AnUncommittedBufferEncodesNothing) {
   ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {1, 0, 0, 1})));
   Run(*buffer);
   EXPECT_EQ(Read(target)[At(5, 5)], (Pixel{255, 0, 0, 255}));
+}
+
+TEST_F(MetalWorkerDrawTest, HandlesAreHeldUntilTheEncodeThreadLooksEachUpOnce) {
+  const CountedHandles counted;
+  DrawBandsThroughHandles();
+  EXPECT_EQ(g_handles.retained, 5);
+  EXPECT_EQ(g_handles.released, 5);
+  EXPECT_EQ(g_handles.looked_up, 7);
+  EXPECT_EQ(g_handles.looked_up_by_test, 3);
 }
 
 TEST_F(MetalWorkerDrawTest, BuffersThatPresentNothingCannotQueueUpWithoutLimit) {

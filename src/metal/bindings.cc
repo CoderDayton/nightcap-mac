@@ -201,13 +201,18 @@ void DescriptorCache::Reindex() {
 
 template <class Drop>
 void DescriptorCache::Evict(Drop drop, std::vector<std::shared_ptr<Entry>>& evicted) {
-  const std::size_t before = entries_.size();
-  std::erase_if(entries_, [&](std::shared_ptr<Entry>& entry) {
-    if (!drop(*entry)) return false;
-    evicted.push_back(std::move(entry));
-    return true;
-  });
-  if (entries_.size() != before) Reindex();
+  std::size_t kept = 0;
+  for (std::size_t at = 0; at < entries_.size(); ++at) {
+    if (drop(*entries_[at])) {
+      evicted.push_back(std::move(entries_[at]));
+    } else {
+      if (kept != at) entries_[kept] = std::move(entries_[at]);
+      ++kept;
+    }
+  }
+  if (kept == entries_.size()) return;
+  entries_.resize(kept);
+  Reindex();
 }
 
 std::size_t DescriptorCache::size() {

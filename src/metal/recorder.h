@@ -8,6 +8,7 @@
 #include <bit>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -42,7 +43,7 @@ struct Record {
   Op op = Op::kCall;
   std::uint8_t a = 0;
   std::uint8_t b = 0;
-  std::uint8_t unused = 0;
+  std::uint8_t handle = 0;
   std::uint32_t u0 = 0;
   std::uint64_t wide = 0;
   std::uint32_t u1 = 0;
@@ -57,31 +58,86 @@ struct RecordedCall {
   std::function<Result<void>(CommandBuffer&)> run;
 };
 
+void RetainHandle(void* handle);
+void ReleaseHandle(void* handle);
+
+template <class T>
+struct Known {
+  std::vector<std::shared_ptr<T>> objects{nullptr};
+  std::vector<std::shared_ptr<T>> handles{nullptr};
+
+  const std::shared_ptr<T>& operator()(const Record& record, std::uint32_t index) const {
+    return record.handle != 0 ? handles[index] : objects[index];
+  }
+  void Clear() {
+    objects.clear();
+    handles.clear();
+  }
+};
+
+template <class T>
+struct Fresh {
+  struct Handle {
+    void* handle = nullptr;
+    Lookup<T> lookup = nullptr;
+  };
+  std::vector<std::shared_ptr<T>> objects;
+  std::vector<Handle> handles;
+
+  void MoveInto(Known<T>& known, std::vector<void*>& retained, bool resolve) {
+    known.objects.insert(known.objects.end(), std::make_move_iterator(objects.begin()),
+                         std::make_move_iterator(objects.end()));
+    objects.clear();
+    for (const Handle& held : handles) {
+      if (resolve && held.lookup != nullptr) {
+        std::shared_ptr<T> keep;
+        known.handles.push_back(held.lookup(held.handle, keep));
+      }
+      retained.push_back(held.handle);
+    }
+    handles.clear();
+  }
+  void Clear() {
+    objects.clear();
+    for (const Handle& held : handles) ReleaseHandle(held.handle);
+    handles.clear();
+  }
+};
+
 struct Lane {
   std::unique_ptr<CommandBuffer> target;
-  std::vector<std::shared_ptr<Buffer>> buffers{nullptr};
-  std::vector<std::shared_ptr<Texture>> textures{nullptr};
-  std::vector<std::shared_ptr<Sampler>> samplers{nullptr};
-  std::vector<std::shared_ptr<RenderPipeline>> pipelines{nullptr};
-  std::vector<std::shared_ptr<const DepthStencil>> depth_stencils{nullptr};
+  Known<Buffer> buffers;
+  Known<Texture> textures;
+  Known<Sampler> samplers;
+  Known<RenderPipeline> pipelines;
+  Known<const DepthStencil> depth_stencils;
+  std::vector<void*> retained;
 
+  Lane() = default;
+  Lane(const Lane&) = delete;
+  Lane& operator=(const Lane&) = delete;
+  ~Lane() { Release(); }
   void Release();
 };
 
 struct Chunk {
   std::shared_ptr<Lane> lane;
   std::vector<Record> records;
-  std::vector<std::shared_ptr<Buffer>> buffers;
-  std::vector<std::shared_ptr<Texture>> textures;
-  std::vector<std::shared_ptr<Sampler>> samplers;
-  std::vector<std::shared_ptr<RenderPipeline>> pipelines;
-  std::vector<std::shared_ptr<const DepthStencil>> depth_stencils;
+  Fresh<Buffer> buffers;
+  Fresh<Texture> textures;
+  Fresh<Sampler> samplers;
+  Fresh<RenderPipeline> pipelines;
+  Fresh<const DepthStencil> depth_stencils;
   std::vector<Viewport> viewports;
   std::vector<RecordedCall> calls;
   bool commit = false;
   bool shows = false;
   bool drop = false;
 
+  Chunk() = default;
+  Chunk(const Chunk&) = delete;
+  Chunk& operator=(const Chunk&) = delete;
+  ~Chunk() { Clear(); }
   void Clear();
 };
 
@@ -116,6 +172,39 @@ class Recorder {
     const std::uint32_t ref = Ref(sampler, chunk_->samplers, samplers_);
     Record& record = Put(Op::kSetSampler, stage);
     record.u0 = Narrow(slot);
+    record.u1 = ref;
+  }
+  void SetBuffer(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Buffer> lookup, std::uint64_t offset) {
+    const std::uint32_t ref = Ref(handle, lookup, chunk_->buffers, buffers_);
+    Record& record = Put(Op::kSetBuffer, stage);
+    record.handle = 1;
+    record.u0 = Narrow(slot);
+    record.u1 = ref;
+    record.wide = offset;
+  }
+  void SetTexture(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Texture> lookup) {
+    const std::uint32_t ref = RefHere(handle, lookup, chunk_->textures, textures_);
+    Record& record = Put(Op::kSetTexture, stage);
+    record.u0 = Narrow(slot);
+    record.u1 = ref;
+  }
+  void SetSampler(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Sampler> lookup) {
+    const std::uint32_t ref = Ref(handle, lookup, chunk_->samplers, samplers_);
+    Record& record = Put(Op::kSetSampler, stage);
+    record.handle = 1;
+    record.u0 = Narrow(slot);
+    record.u1 = ref;
+  }
+  void SetRenderPipeline(void* handle, Lookup<RenderPipeline> lookup) {
+    const std::uint32_t ref = Ref(handle, lookup, chunk_->pipelines, pipelines_);
+    Record& record = Put(Op::kSetPipeline);
+    record.handle = 1;
+    record.u1 = ref;
+  }
+  void SetDepthStencil(void* handle, Lookup<const DepthStencil> lookup) {
+    const std::uint32_t ref = Ref(handle, lookup, chunk_->depth_stencils, depth_stencils_);
+    Record& record = Put(Op::kSetDepthStencil);
+    record.handle = 1;
     record.u1 = ref;
   }
   void SetRenderPipeline(const std::shared_ptr<RenderPipeline>& pipeline) {
@@ -169,6 +258,21 @@ class Recorder {
     record.u3 = std::bit_cast<std::uint32_t>(base_vertex);
     record.u4 = base_instance;
   }
+  void DrawIndexed(Primitive primitive, std::uint32_t count, bool wide, void* indices, Lookup<Buffer> lookup,
+                   std::uint64_t offset, std::uint32_t instances, std::int32_t base_vertex,
+                   std::uint32_t base_instance) {
+    const std::uint32_t ref = Ref(indices, lookup, chunk_->buffers, buffers_);
+    Record& record = Put(Op::kDrawIndexed);
+    record.a = Small(static_cast<std::uint64_t>(primitive));
+    record.b = wide ? 1 : 0;
+    record.handle = 1;
+    record.u0 = count;
+    record.wide = offset;
+    record.u1 = ref;
+    record.u2 = instances;
+    record.u3 = std::bit_cast<std::uint32_t>(base_vertex);
+    record.u4 = base_instance;
+  }
 
   void Call(const char* what, std::function<Result<void>(CommandBuffer&)> run);
   void Present(std::shared_ptr<Layer::Drawable> drawable);
@@ -210,13 +314,44 @@ class Recorder {
     return static_cast<std::uint8_t>(std::min<std::uint64_t>(value, UINT8_MAX));
   }
 
+  struct Tally {
+    std::uint32_t objects = 0;
+    std::uint32_t handles = 0;
+    std::uintptr_t tag = 0;
+  };
+
   template <class T>
-  std::uint32_t Ref(const std::shared_ptr<T>& object, std::vector<std::shared_ptr<T>>& fresh, std::uint32_t& count) {
+  std::uint32_t Ref(const std::shared_ptr<T>& object, Fresh<T>& fresh, Tally& tally) {
     if (object == nullptr) return 0;
     if (const std::uint32_t known = seen_.Find(object.get())) return known;
-    fresh.push_back(object);
-    seen_.Add(object.get(), ++count);
-    return count;
+    fresh.objects.push_back(object);
+    seen_.Add(object.get(), ++tally.objects);
+    return tally.objects;
+  }
+  template <class T>
+  std::uint32_t Ref(void* handle, Lookup<T> lookup, Fresh<T>& fresh, Tally& tally) {
+    if (handle == nullptr) return 0;
+    const void* const key = static_cast<const char*>(handle) + tally.tag;
+    if (const std::uint32_t known = seen_.Find(key)) return known;
+    RetainHandle(handle);
+    fresh.handles.push_back({handle, lookup});
+    seen_.Add(key, ++tally.handles);
+    return tally.handles;
+  }
+  template <class T>
+  std::uint32_t RefHere(void* handle, Lookup<T> lookup, Fresh<T>& fresh, Tally& tally) {
+    if (handle == nullptr) return 0;
+    const void* const key = static_cast<const char*>(handle) + tally.tag;
+    if (const std::uint32_t known = seen_.Find(key)) return known;
+    std::shared_ptr<T> keep;
+    const std::shared_ptr<T>& found = lookup(handle, keep);
+    if (&found == &keep) return Ref(found, fresh, tally);
+    if (found == nullptr) return 0;
+    RetainHandle(handle);
+    fresh.objects.push_back(found);
+    fresh.handles.push_back({handle, nullptr});
+    seen_.Add(key, ++tally.objects);
+    return tally.objects;
   }
 
   Record& Put(Op op) {
@@ -237,11 +372,11 @@ class Recorder {
   std::shared_ptr<Lane> lane_;
   std::unique_ptr<Chunk> chunk_;
   Seen seen_;
-  std::uint32_t buffers_ = 0;
-  std::uint32_t textures_ = 0;
-  std::uint32_t samplers_ = 0;
-  std::uint32_t pipelines_ = 0;
-  std::uint32_t depth_stencils_ = 0;
+  Tally buffers_{0, 0, 1};
+  Tally textures_{0, 0, 2};
+  Tally samplers_{0, 0, 3};
+  Tally pipelines_{0, 0, 4};
+  Tally depth_stencils_{0, 0, 5};
   std::vector<std::weak_ptr<Layer::Drawable>> presents_;
 };
 
