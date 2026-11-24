@@ -183,7 +183,7 @@ std::optional<Json> get_json(network::HttpClient& http, const std::string& url, 
   if (!got) return std::nullopt;
   Json json = Json::parse(got->body, nullptr, false);
   if (json.is_discarded()) return std::nullopt;
-  return json;
+  return std::optional<Json>(std::in_place, std::move(json));
 }
 
 Place default_lookup(network::HttpClient& http, std::int64_t place_id, const std::atomic<bool>& cancel) {

@@ -413,7 +413,7 @@ class FakeDiscord {
     const std::optional<Frame> frame = Read(5000);
     if (!frame || frame->op != 0) return std::nullopt;
     if (!Send(1, R"({"cmd":"DISPATCH","evt":"READY","data":{"v":1}})")) return std::nullopt;
-    return json::parse(frame->payload, nullptr, false);
+    return std::optional<json>(std::in_place, json::parse(frame->payload, nullptr, false));
   }
 
   std::optional<json> ReadActivityCommand(int timeout_ms) {
@@ -426,7 +426,9 @@ class FakeDiscord {
       if (!frame) return std::nullopt;
       if (frame->op != 1) continue;
       json parsed = json::parse(frame->payload, nullptr, false);
-      if (parsed.is_object() && parsed.value("cmd", "") == "SET_ACTIVITY") return parsed;
+      if (parsed.is_object() && parsed.value("cmd", "") == "SET_ACTIVITY") {
+        return std::optional<json>(std::in_place, std::move(parsed));
+      }
     }
   }
 
