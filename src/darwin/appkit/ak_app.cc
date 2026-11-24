@@ -359,7 +359,7 @@ void open_links(Id app) {
   const bool deliverable = delegate != nullptr && responds(delegate, "application:openURLs:");
   const OpenUrlSource source = g_url_source.load();
   std::vector<std::pair<std::string, std::string>> links;
-  if (source != nullptr) {
+  if (deliverable && source != nullptr) {
     for (std::string& link : source()) links.emplace_back(std::move(link), "link");
   }
   if (deliverable) {
