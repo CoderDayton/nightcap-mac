@@ -18,6 +18,7 @@ enum class Theme { kRoblox, kSystem, kLight, kDark };
 enum class Vsync { kOn, kOff };
 enum class PresentMode { kAuto, kFifo, kMailbox, kImmediate };
 enum class GameMode { kAuto, kOff };
+enum class EncodeThread { kAuto, kOn, kOff };
 enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, kBottomRight };
 enum class FleasionProxyMode { kEnvironment, kHosts };
 
@@ -60,6 +61,7 @@ struct PerformanceSettings {
   GameMode gamemode = GameMode::kAuto;
   bool mangohud = false;
   bool cull_small_shadows = true;
+  EncodeThread encode_thread = EncodeThread::kAuto;
 };
 
 struct AudioSettings {

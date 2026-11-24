@@ -25,6 +25,7 @@ constexpr Choice kPositions[] = {{"top_center", "Top centre"},
                                  {"bottom_center", "Bottom centre"},
                                  {"bottom_right", "Bottom right"}};
 constexpr Choice kGameMode[] = {{"auto", "Automatic"}, {"off", "Off"}};
+constexpr Choice kEncodeThread[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
 constexpr Choice kOutputDevices[] = {{"default", "System default"}};
 constexpr Choice kInputDevices[] = {{"default", "System default"}, {"disabled", "Off"}};
 constexpr Choice kSchemes[] = {{"http", "HTTP"}, {"socks5", "SOCKS5"}};
@@ -106,6 +107,9 @@ std::vector<Setting> Rows() {
              "Show the MangoHud overlay on Vulkan backends. MangoHud must be installed."),
       Toggle("performance.cull_small_shadows", "Skip tiny shadows",
              "Objects under 8 pixels on screen cast no shadow. Cuts shadow draws in crowded places."),
+      Pick("performance.encode_thread", "Draw on a second thread",
+           "Turn Roblox's draw calls into Vulkan on a thread of their own, which frees its main thread.",
+           kEncodeThread),
       Number("performance.memory_limit_mb", "Memory limit", "Hard cap in MiB for Nightcap and Roblox. 0 is no cap.",
              256),
       {.key = "audio.output_device", .control = Control::kDevice, .label = "Output device", .choices = kOutputDevices},

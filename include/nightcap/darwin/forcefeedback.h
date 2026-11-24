@@ -18,5 +18,6 @@ loader::HostLibrary make_forcefeedback();
 loader::HostLibrary make_metal();
 // Whether the client is offered a Metal device: yes unless NIGHTCAP_METAL=0, or the build has no Vulkan path.
 bool metal_offered();
+void set_metal_encode_thread(bool on);
 
 }  // namespace nightcap::darwin

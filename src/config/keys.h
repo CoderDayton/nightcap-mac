@@ -49,6 +49,8 @@ inline constexpr Named<PresentMode> kPresentModes[] = {{PresentMode::kAuto, "aut
                                                        {PresentMode::kMailbox, "mailbox"},
                                                        {PresentMode::kImmediate, "immediate"}};
 inline constexpr Named<GameMode> kGameModes[] = {{GameMode::kAuto, "auto"}, {GameMode::kOff, "off"}};
+inline constexpr Named<EncodeThread> kEncodeThreads[] = {
+    {EncodeThread::kAuto, "auto"}, {EncodeThread::kOn, "on"}, {EncodeThread::kOff, "off"}};
 inline constexpr Named<OverlayPosition> kOverlayPositions[] = {{OverlayPosition::kTopCenter, "top_center"},
                                                                {OverlayPosition::kTopRight, "top_right"},
                                                                {OverlayPosition::kBottomLeft, "bottom_left"},
@@ -83,6 +85,8 @@ void Visit(S& s, F&& key) {
   key("performance.gamemode", "NIGHTCAP_GAMEMODE", s.performance.gamemode, Names<GameMode>{kGameModes});
   key("performance.mangohud", "MANGOHUD", s.performance.mangohud, Flag{});
   key("performance.cull_small_shadows", "NIGHTCAP_CULL_SMALL_SHADOWS", s.performance.cull_small_shadows, Flag{});
+  key("performance.encode_thread", "NIGHTCAP_ENCODE_THREAD", s.performance.encode_thread,
+      Names<EncodeThread>{kEncodeThreads});
   key("audio.output_device", "NIGHTCAP_AUDIO_OUTPUT_DEVICE", s.audio.output_device, kDeviceName);
   key("audio.input_device", "NIGHTCAP_AUDIO_INPUT_DEVICE", s.audio.input_device, kDeviceName);
   key("input.system_cursor", "NIGHTCAP_SYSTEM_CURSOR", s.input.system_cursor, Flag{});
@@ -180,6 +184,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"performance.mangohud", "false", false, "Show the MangoHud overlay (default: false)."},
     {"performance.cull_small_shadows", "true", false,
      "Leave objects under 8 pixels out of shadows, which cuts shadow draws in\ncrowds (default: true)."},
+    {"performance.encode_thread", "auto", false,
+     "Turn the client's draw calls into Vulkan on a second thread, auto, on or off.\nauto uses it with 4 or more "
+     "CPU threads (default: auto)."},
     {"audio.output_device", "default", false,
      "Sound output, default, id:<n> from the Settings list, or a device name\n(default: default)."},
     {"audio.input_device", "default", false,

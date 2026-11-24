@@ -70,6 +70,7 @@ struct CommandQueue::Shared {
   std::thread worker;
   std::mutex joining;
   bool stopping = false;
+  bool on_worker = false;
 
   void Stop() {
     {
@@ -194,11 +195,38 @@ struct CommandQueue::Shared {
 CommandBuffer::CommandBuffer(std::unique_ptr<State> state) : state_(std::move(state)) {}
 
 CommandBuffer::~CommandBuffer() {
+  if (state_->recorder != nullptr) {
+    if (!state_->committed) state_->recorder->Drop();
+    return;
+  }
   if (!state_->committed) state_->queue->Recycle(std::move(state_->submission.recording));
 }
 
 Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
   if (state_->committed || state_->in_pass) return fail("the command buffer cannot start a render pass now");
+  if (Recorder* const tape = state_->recorder.get()) {
+    bool any = false;
+    const auto usable = [&any](const Attachment& attachment) -> Result<void> {
+      if (attachment.texture == nullptr) return {};
+      any = true;
+      if (!attachment.texture->IsLive()) return fail(kDrawableGone);
+      if (attachment.texture->AttachmentView(attachment.level, attachment.slice) == VK_NULL_HANDLE) {
+        return fail("a render pass attachment names a level or slice it lacks");
+      }
+      if (Resolves(attachment.store) && attachment.resolve_texture != nullptr &&
+          attachment.resolve_texture->AttachmentView(0, 0) == VK_NULL_HANDLE) {
+        return fail("a resolve texture cannot be rendered to");
+      }
+      return {};
+    };
+    for (const Attachment& attachment : pass.colors) NIGHTCAP_TRY_VOID(usable(attachment));
+    NIGHTCAP_TRY_VOID(usable(pass.depth));
+    NIGHTCAP_TRY_VOID(usable(pass.stencil));
+    if (!any) return fail("a render pass needs an attachment");
+    state_->in_pass = true;
+    tape->Call("renderCommandEncoderWithDescriptor", [pass](CommandBuffer& to) { return to.BeginRenderPass(pass); });
+    return {};
+  }
   const VkCommandBuffer commands = state_->submission.recording.commands;
   PassState& recorded = state_->pass;
   recorded = {};
@@ -324,6 +352,10 @@ void CommandBuffer::State::StopRendering() {
 void CommandBuffer::EndRenderPass() {
   if (!state_->in_pass) return;
   state_->in_pass = false;
+  if (Recorder* const tape = state_->recorder.get()) {
+    tape->Mark(Op::kEndPass);
+    return;
+  }
   PassState& pass = state_->pass;
   if (!pass.rendering && !state_->broken) {
     const Result<void> cleared = state_->BeginRendering();
@@ -397,6 +429,13 @@ Result<void> CommandBuffer::CopyBufferToTexture(std::shared_ptr<Buffer> buffer, 
                                                 const TextureRegion& region) {
   const perf::TraceScope zone(perf::ActiveProfileTrace(), "record texture upload", "metal");
   NIGHTCAP_TRY(copy, CopyRegion(*buffer, offset, bytes_per_row, *texture, region));
+  if (Recorder* const tape = state_->recorder.get()) {
+    tape->Call("copyFromBuffer:toTexture:", [buffer = std::move(buffer), offset, bytes_per_row,
+                                             texture = std::move(texture), region](CommandBuffer& to) {
+      return to.CopyBufferToTexture(buffer, offset, bytes_per_row, texture, region);
+    });
+    return {};
+  }
   const State::Held held = state_->HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
   const VkCommandBuffer commands = state_->submission.recording.commands;
@@ -411,6 +450,13 @@ Result<void> CommandBuffer::CopyTextureToBuffer(std::shared_ptr<Texture> texture
                                                 std::shared_ptr<Buffer> buffer, std::uint64_t offset,
                                                 std::uint32_t bytes_per_row) {
   NIGHTCAP_TRY(copy, CopyRegion(*buffer, offset, bytes_per_row, *texture, region));
+  if (Recorder* const tape = state_->recorder.get()) {
+    tape->Call("copyFromTexture:toBuffer:", [texture = std::move(texture), region, buffer = std::move(buffer), offset,
+                                             bytes_per_row](CommandBuffer& to) {
+      return to.CopyTextureToBuffer(texture, region, buffer, offset, bytes_per_row);
+    });
+    return {};
+  }
   if (texture->layout() == VK_IMAGE_LAYOUT_UNDEFINED) return fail("the texture has no contents to copy");
   const State::Held held = state_->HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
@@ -434,6 +480,13 @@ Result<void> CommandBuffer::CopyBufferToBuffer(std::shared_ptr<Buffer> source, s
   }
   const std::uint64_t gap = source_offset > target_offset ? source_offset - target_offset : target_offset - source_offset;
   if (source == target && gap < size) return fail("the copy overlaps itself");
+  if (Recorder* const tape = state_->recorder.get()) {
+    tape->Call("copyFromBuffer:toBuffer:", [source = std::move(source), source_offset, target = std::move(target),
+                                            target_offset, size](CommandBuffer& to) {
+      return to.CopyBufferToBuffer(source, source_offset, target, target_offset, size);
+    });
+    return {};
+  }
   const State::Held held = state_->HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
   const VkBufferCopy copy{source_offset, target_offset, size};
@@ -445,15 +498,34 @@ Result<void> CommandBuffer::CopyBufferToBuffer(std::shared_ptr<Buffer> source, s
 
 void CommandBuffer::PresentDrawable(std::shared_ptr<Layer::Drawable> drawable) {
   if (drawable == nullptr || state_->committed) return;
+  if (Recorder* const tape = state_->recorder.get()) {
+    tape->Present(std::move(drawable));
+    return;
+  }
   state_->presents.push_back(std::move(drawable));
 }
 
 void CommandBuffer::OnCompleted(std::function<void()> handler) {
-  if (!state_->committed) state_->submission.handlers.push_back(std::move(handler));
+  if (state_->committed) return;
+  if (Recorder* const tape = state_->recorder.get()) {
+    tape->Call("addCompletedHandler", [handler = std::move(handler)](CommandBuffer& to) {
+      to.OnCompleted(handler);
+      return Result<void>{};
+    });
+    return;
+  }
+  state_->submission.handlers.push_back(std::move(handler));
 }
 
 Result<void> CommandBuffer::Commit() {
   if (state_->committed) return fail("the command buffer was already committed");
+  if (Recorder* const tape = state_->recorder.get()) {
+    state_->committed = true;
+    state_->in_pass = false;
+    state_->completion->Set(CommandStatus::kCommitted);
+    tape->Commit();
+    return {};
+  }
   EncodeTotalsNow().Add(state_->counts);
   state_->counts = {};
   perf::TraceScope scope(perf::ActiveProfileTrace(), "commit command buffer", "metal");
@@ -546,7 +618,7 @@ Result<void> CommandBuffer::Commit() {
     queue.pending.push_back(std::move(submission));
   }
   queue.wake.notify_one();
-  if (ends_frame) graphics::pacing::EndFrame();
+  if (ends_frame && !state_->replayed) graphics::pacing::EndFrame();
   return outcome;
 }
 
@@ -559,16 +631,24 @@ void CommandBuffer::WaitUntilCompleted() {
   completion.changed.wait(guard, [&] { return completion.finished; });
 }
 
+void CommandBuffer::WaitUntilScheduled() {
+  if (!state_->committed) return;
+  Completion& completion = *state_->completion;
+  std::unique_lock guard(completion.lock);
+  completion.changed.wait(guard, [&] { return completion.finished || completion.status != CommandStatus::kCommitted; });
+}
+
 CommandStatus CommandBuffer::status() const {
   Completion& completion = *state_->completion;
   const std::lock_guard guard(completion.lock);
   return completion.status;
 }
 
-Result<std::shared_ptr<CommandQueue>> CommandQueue::Create(std::shared_ptr<Device> device) {
+Result<std::shared_ptr<CommandQueue>> CommandQueue::Create(std::shared_ptr<Device> device, bool encode_on_worker) {
   std::shared_ptr<CommandQueue> out(new CommandQueue());
   out->shared_ = std::make_shared<Shared>();
   out->shared_->device = std::move(device);
+  out->shared_->on_worker = encode_on_worker;
   out->shared_->cache = std::make_unique<DescriptorCache>(out->shared_->device);
   // The thread keeps the state alive, so it can outlive this object when
   // the last reference goes from inside a completion handler.
@@ -577,7 +657,10 @@ Result<std::shared_ptr<CommandQueue>> CommandQueue::Create(std::shared_ptr<Devic
   return out;
 }
 
-CommandQueue::~CommandQueue() { shared_->Stop(); }
+CommandQueue::~CommandQueue() {
+  if (shared_->on_worker) DrainEncodeThread();
+  shared_->Stop();
+}
 
 Result<std::unique_ptr<CommandBuffer>> CommandQueue::MakeCommandBuffer() {
   const perf::TraceScope zone(perf::ActiveProfileTrace(), "make command buffer", "metal");
@@ -598,7 +681,16 @@ Result<std::unique_ptr<CommandBuffer>> CommandQueue::MakeCommandBuffer() {
   state->submission.recording = std::move(recording);
   state->completion = std::make_shared<Completion>();
   state->submission.completion = state->completion;
-  return std::unique_ptr<CommandBuffer>(new CommandBuffer(std::move(state)));
+  if (!shared_->on_worker) return std::unique_ptr<CommandBuffer>(new CommandBuffer(std::move(state)));
+  state->replayed = true;
+  auto front = std::make_unique<CommandBuffer::State>();
+  front->queue = shared_;
+  front->device = shared_->device;
+  front->id = state->id;
+  front->completion = state->completion;
+  front->bindings.reset();
+  front->recorder = std::make_unique<Recorder>(std::unique_ptr<CommandBuffer>(new CommandBuffer(std::move(state))));
+  return std::unique_ptr<CommandBuffer>(new CommandBuffer(std::move(front)));
 }
 
 }  // namespace nightcap::metal

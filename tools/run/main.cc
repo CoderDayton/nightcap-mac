@@ -362,6 +362,13 @@ bool start_performance(const nightcap::config::Settings& settings, Performance& 
   // MangoHud's Vulkan layer is implicit, enabled by this variable; OpenGL needs
   // its preload, which only a launch under `mangohud` gives.
   if (performance.mangohud) setenv("MANGOHUD", "1", 0);
+  using Encode = nightcap::config::EncodeThread;
+  const unsigned cpu_threads = std::thread::hardware_concurrency();
+  const bool encode_thread =
+      performance.encode_thread == Encode::kOn || (performance.encode_thread == Encode::kAuto && cpu_threads >= 4);
+  nightcap::darwin::set_metal_encode_thread(encode_thread);
+  std::fprintf(stderr, "[nightcap] Metal encode thread: %s (%u CPU threads)\n", encode_thread ? "on" : "off",
+               cpu_threads);
   return true;
 }
 

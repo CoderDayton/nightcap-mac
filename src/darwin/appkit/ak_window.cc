@@ -56,6 +56,7 @@ class SdlBackend : public Backend {
   ~SdlBackend() override {
     window::host::HookMouseLock(std::nullopt);
     window::host::HookEvents(std::nullopt);
+    window::host::HookBeforeVisibilityChange(nullptr);
     gc::set_rumble_sink(nullptr);
     pad_.shutdown();
     for (void* context : contexts_) window::host::DropGlContext(context);
@@ -74,6 +75,7 @@ class SdlBackend : public Backend {
     }
     window::host::HookEvents(window::EventHook{
         [](void* self, const platform::PlatformEvent& event) { static_cast<SdlBackend*>(self)->translate(event); }, this});
+    window::host::HookBeforeVisibilityChange(&mtl::settle_frames);
     const Result<void> pads = pad_.initialize(nullptr, [](void*, const platform::GamepadEvent& event) { gc::push(event); });
     if (!pads) std::fprintf(stderr, "[nightcap] %s\n", pads.error().message.c_str());
     else gc::set_rumble_sink(&platform::RumbleGamepad);

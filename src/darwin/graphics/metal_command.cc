@@ -239,8 +239,7 @@ void buffer_commit(Id self, Sel) {
 }
 
 void buffer_wait_completed(Id self, Sel) { commands_of(self).WaitUntilCompleted(); }
-// Commit submits before it returns, so a committed buffer is scheduled.
-void buffer_wait_scheduled(Id, Sel) {}
+void buffer_wait_scheduled(Id self, Sel) { commands_of(self).WaitUntilScheduled(); }
 void buffer_enqueue(Id, Sel) {}
 std::uint64_t buffer_status(Id self, Sel) { return static_cast<std::uint64_t>(commands_of(self).status()); }
 Id buffer_error(Id, Sel) { return nullptr; }
@@ -314,7 +313,7 @@ void attachments_set(Id self, Sel, Id attachment, std::uint64_t index) {
 CommandBuffer& commands_of(Id buffer) { return *state<BufferState>(buffer)->commands; }
 
 Id new_command_queue(Id device) {
-  auto queue = CommandQueue::Create(device_of(device));
+  auto queue = CommandQueue::Create(device_of(device), encodes_on_worker());
   if (!queue) {
     std::fprintf(stderr, "  [metal] newCommandQueue: %s\n", queue.error().message.c_str());
     return nullptr;

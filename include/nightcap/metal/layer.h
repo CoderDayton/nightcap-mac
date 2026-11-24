@@ -35,6 +35,8 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
     std::vector<std::function<void(bool shown)>> presented;
     std::atomic<double> presented_time{0};
     mutable std::atomic<bool> returned{false};
+    bool queued = false;
+    bool taken = false;
 
     ~Drawable();
   };
@@ -55,6 +57,9 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
   Result<void> Present(const Drawable& drawable);
   static Result<void> QueuePresent(std::shared_ptr<Drawable> drawable);
   static void DrainPresents();
+  static void DrainFrames();
+  static bool OnPresentThread();
+  static void AwaitTaken(const Drawable& drawable);
 
  private:
   Layer() = default;

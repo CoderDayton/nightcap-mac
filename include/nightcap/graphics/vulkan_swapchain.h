@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <vector>
@@ -75,6 +76,7 @@ class VulkanSwapchain final {
 
   // The window's size in pixels, from its resize events.
   void SetPixelSize(std::uint32_t width, std::uint32_t height);
+  void SetSubmitLock(std::mutex* lock) { submit_lock_ = lock; }
 
   static constexpr std::uint64_t kAcquireTimeoutNs = 1'000'000'000ULL;
 
@@ -90,6 +92,7 @@ class VulkanSwapchain final {
   // Counts rebuilds. A frame from an earlier one names images that no
   // longer exist and must not be drawn to or presented.
   std::uint64_t generation() const { return generation_; }
+  bool stale() const { return stale_.load(std::memory_order_acquire); }
   std::uint32_t hold_limit() const;
 
  private:
@@ -120,6 +123,7 @@ class VulkanSwapchain final {
   std::atomic<std::uint32_t> pixel_width_{0};
   std::atomic<std::uint32_t> pixel_height_{0};
   std::atomic<bool> stale_{true};
+  std::mutex* submit_lock_ = nullptr;
   PresentWatch watch_;
 };
 

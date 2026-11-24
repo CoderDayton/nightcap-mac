@@ -9,6 +9,7 @@
 #include "../air/assembly.h"
 #include "command_fixture.h"
 #include "metal/bindings.h"
+#include "metal/recorder.h"
 #include "test_shaders.h"
 
 namespace nightcap::metal {
@@ -708,6 +709,150 @@ TEST_F(MetalDrawTest, SamplersTakeEveryFilterAndAddressMode) {
     ASSERT_TRUE(sampler) << mode << ": " << sampler.error().message;
     EXPECT_NE((*sampler)->handle(), VK_NULL_HANDLE);
   }
+}
+
+class MetalWorkerDrawTest : public MetalDrawTest {
+ protected:
+  bool EncodesOnWorker() const override { return true; }
+
+  std::vector<Pixel> PaintCells(CommandQueue& queue, const std::shared_ptr<RenderPipeline>& pipeline) {
+    auto target = Target(kRGBA8Unorm, kSize);
+    auto made = queue.MakeCommandBuffer();
+    EXPECT_TRUE(made) << (made ? "" : made.error().message);
+    if (!made || target == nullptr) return {};
+    const std::unique_ptr<CommandBuffer> buffer = std::move(*made);
+    const auto vertices = Covering();
+    const auto still = Holding<float>({0, 0, 0, 0});
+    for (int round = 0; round < 3; ++round) {
+      EXPECT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+      buffer->SetRenderPipeline(pipeline);
+      buffer->SetBuffer(Stage::kVertex, 0, vertices, 0);
+      buffer->SetBuffer(Stage::kVertex, 1, still, 0);
+      for (std::uint32_t y = 0; y < kSize; ++y) {
+        for (std::uint32_t x = 0; x < kSize; ++x) {
+          buffer->SetScissor(x, y, 1, 1);
+          const float red = static_cast<float>(x) / 15.0F, green = static_cast<float>(y) / 15.0F;
+          buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({red, green, static_cast<float>(round) / 2.0F, 1}), 0);
+          EXPECT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+        }
+      }
+      buffer->EndRenderPass();
+    }
+    Run(*buffer);
+    return Read(target);
+  }
+};
+
+TEST_F(MetalWorkerDrawTest, ALongPassEncodedOnTheWorkerDrawsWhatDirectEncodingDraws) {
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  auto direct = CommandQueue::Create(device_);
+  ASSERT_TRUE(pipeline && direct);
+  const std::vector<Pixel> on_worker = PaintCells(*queue_, pipeline);
+  const std::vector<Pixel> expected = PaintCells(**direct, pipeline);
+  ASSERT_EQ(on_worker.size(), std::size_t{kSize} * kSize);
+  EXPECT_EQ(on_worker, expected);
+  EXPECT_EQ(on_worker[At(15, 0)], (Pixel{255, 0, 255, 255}));
+  EXPECT_EQ(on_worker[At(0, 15)], (Pixel{0, 255, 255, 255}));
+  EXPECT_EQ(on_worker[At(0, 0)], (Pixel{0, 0, 255, 255}));
+}
+
+TEST_F(MetalWorkerDrawTest, ADrawThatCannotRunIsLeftOutAndTheRestOfThePassDraws) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(target && pipeline && buffer);
+  EXPECT_FALSE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  EXPECT_FALSE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  EXPECT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->SetRenderPipeline(pipeline);
+  EXPECT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+  BindUniforms(*buffer);
+  EXPECT_TRUE(buffer->Draw(static_cast<Primitive>(9), 0, 3, 1, 0));
+  EXPECT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  buffer->EndRenderPass();
+  Run(*buffer);
+  EXPECT_FALSE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  EXPECT_EQ(Read(target)[At(3, 3)], kWhite);
+}
+
+TEST_F(MetalWorkerDrawTest, ACommittedBufferIsScheduledThenCompletedAndHandlersKeepCommitOrder) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  ASSERT_TRUE(target);
+  std::vector<int> order;
+  std::mutex lock;
+  std::vector<std::unique_ptr<CommandBuffer>> buffers;
+  for (int i = 0; i < 8; ++i) {
+    auto buffer = NewBuffer();
+    ASSERT_TRUE(buffer);
+    EXPECT_EQ(buffer->status(), CommandStatus::kNotEnqueued);
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+    buffer->OnCompleted([&, i] {
+      const std::lock_guard guard(lock);
+      order.push_back(i);
+    });
+    ASSERT_TRUE(buffer->Commit());
+    EXPECT_NE(buffer->status(), CommandStatus::kNotEnqueued);
+    EXPECT_FALSE(buffer->Commit());
+    buffers.push_back(std::move(buffer));
+  }
+  buffers.back()->WaitUntilScheduled();
+  const CommandStatus scheduled = buffers.back()->status();
+  EXPECT_TRUE(scheduled == CommandStatus::kScheduled || scheduled == CommandStatus::kCompleted);
+  for (const auto& buffer : buffers) {
+    buffer->WaitUntilCompleted();
+    EXPECT_EQ(buffer->status(), CommandStatus::kCompleted);
+  }
+  const std::lock_guard guard(lock);
+  EXPECT_EQ(order, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7}));
+}
+
+TEST_F(MetalWorkerDrawTest, AnUncommittedBufferEncodesNothing) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  ASSERT_TRUE(target);
+  {
+    auto dropped = NewBuffer();
+    ASSERT_TRUE(dropped);
+    ASSERT_TRUE(dropped->BeginRenderPass(ClearPass(target, {0, 1, 0, 1})));
+    dropped->SetViewport({});
+    dropped->WaitUntilCompleted();
+    EXPECT_EQ(dropped->status(), CommandStatus::kNotEnqueued);
+  }
+  auto settle = NewBuffer();
+  ASSERT_TRUE(settle);
+  Run(*settle);
+  EXPECT_EQ(target->layout(), VK_IMAGE_LAYOUT_UNDEFINED);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer);
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {1, 0, 0, 1})));
+  Run(*buffer);
+  EXPECT_EQ(Read(target)[At(5, 5)], (Pixel{255, 0, 0, 255}));
+}
+
+TEST_F(MetalWorkerDrawTest, BuffersThatPresentNothingCannotQueueUpWithoutLimit) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(target && pipeline && buffer);
+  (void)TakeEncodeThreadCost();
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  buffer->SetRenderPipeline(pipeline);
+  buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+  buffer->SetBuffer(Stage::kVertex, 1, Holding<float>({0, 0, 0, 0}), 0);
+  buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({0, 0, 1, 1}), 0);
+  for (std::uint32_t i = 0; i < 600'000; ++i) {
+    buffer->SetScissor(i % kSize, (i / kSize) % kSize, 1, 1);
+    ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+  }
+  buffer->EndRenderPass();
+  Run(*buffer);
+  const std::optional<EncodeThreadCost> cost = TakeEncodeThreadCost();
+  ASSERT_TRUE(cost);
+  EXPECT_LE(cost->peak_backlog, 256U);
+  EXPECT_GT(cost->replay_ns, 0U);
+  EXPECT_EQ(buffer->status(), CommandStatus::kCompleted);
+  EXPECT_EQ(Read(target)[At(5, 5)], (Pixel{0, 0, 255, 255}));
 }
 
 }  // namespace

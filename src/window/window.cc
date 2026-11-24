@@ -123,6 +123,11 @@ std::atomic<std::uint32_t> g_game_id{0};
 std::atomic<std::uint64_t> g_presents{0};
 std::atomic<std::uint64_t> g_first_present_ns{0};
 std::atomic<bool> g_show_request{false};
+std::atomic<void (*)()> g_before_visibility{nullptr};
+
+void BeforeVisibilityChange() {
+  if (void (*const before)() = g_before_visibility.load(std::memory_order_acquire)) before();
+}
 std::atomic<std::uint32_t> g_wake_type{0};
 std::atomic<bool> g_trace{false};
 std::atomic<bool> g_swap_logged{false};
@@ -222,6 +227,7 @@ void SaveWhenQuiet(Host& host) {
 
 void ShowGame(Host& host, const char* why) {
   if (host.game_window == nullptr || host.shown) return;
+  BeforeVisibilityChange();
   SDL_ShowWindow(host.game_window);
   SDL_RaiseWindow(host.game_window);
   host.shown = true;
@@ -714,6 +720,7 @@ void RevealWindow(std::uint32_t id, bool visible) {
   const std::optional<TableEntry> entry = Lookup(id);
   if (!entry) return;
   if (!entry->game) {
+    BeforeVisibilityChange();
     if (visible) {
       SDL_ShowWindow(entry->window);
     } else {
@@ -727,6 +734,7 @@ void RevealWindow(std::uint32_t id, bool visible) {
   if (!visible) {
     if (host->shown) {
       SaveNow(*host);
+      BeforeVisibilityChange();
       SDL_HideWindow(host->game_window);
       host->shown = false;
     }
@@ -831,6 +839,8 @@ bool HookEvents(std::optional<EventHook> hook) {
   }
   return g_observer.Attach(hook->fn, hook->context);
 }
+
+void HookBeforeVisibilityChange(void (*before)()) { g_before_visibility.store(before, std::memory_order_release); }
 
 bool HookMouseLock(std::optional<MouseLockHook> hook) {
   const std::shared_ptr<GameMouse> mouse = Mouse();

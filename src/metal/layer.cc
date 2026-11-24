@@ -86,6 +86,11 @@ void SummarizeFrame(std::uint64_t now_ns) {
                per(c.draws), per(c.depth_draws), per(c.passes), per(c.depth_passes), per(c.splits), per(c.state_calls), per(c.state_skipped), per(c.set_binds),
                per(c.set_skipped), per(c.set_writes), static_cast<unsigned long long>(CachedDescriptorSets()),
                per(c.pushes), per(c.push_skipped));
+  if (const std::optional<EncodeThreadCost> thread = TakeEncodeThreadCost()) {
+    std::fprintf(stderr, "[encode] thread per frame: replay %.0fus, throttled %.0fus, peak backlog %llu chunks\n",
+                 per(thread->replay_ns) / 1e3, per(thread->throttled_ns) / 1e3,
+                 static_cast<unsigned long long>(thread->peak_backlog));
+  }
   graphics::DriverWaits& waits = graphics::DriverWaitTotals();
   const auto us = [&](std::atomic<std::uint64_t>& ns) { return per(ns.exchange(0, std::memory_order_relaxed)) / 1e3; };
   const double acquire_us = us(waits.acquire_ns), submit_us = us(waits.submit_ns), present_us = us(waits.present_ns);
@@ -96,6 +101,8 @@ void SummarizeFrame(std::uint64_t now_ns) {
   frames = slow = hitches = 0;
   worst_ms = 0;
 }
+
+thread_local bool t_present_thread = false;
 
 class Presenter final {
  public:
@@ -112,6 +119,7 @@ class Presenter final {
     }
     if (!stopped_) {
       pending_ = std::move(drawable);
+      pending_->queued = true;
       queued_ns_ = graphics::pacing::Now();
     }
     changed_.notify_all();
@@ -121,6 +129,11 @@ class Presenter final {
   void Drain() {
     std::unique_lock guard(lock_);
     changed_.wait(guard, [&] { return (pending_ == nullptr && !busy_) || stopped_; });
+  }
+
+  void AwaitTaken(const Layer::Drawable& drawable) {
+    std::unique_lock guard(lock_);
+    changed_.wait(guard, [&] { return !drawable.queued || drawable.taken || stopped_; });
   }
 
  private:
@@ -141,6 +154,7 @@ class Presenter final {
 
   void Run() {
     pthread_setname_np(pthread_self(), "nightcap-present");
+    t_present_thread = true;
     for (;;) {
       std::shared_ptr<Layer::Drawable> drawable;
       std::uint64_t queued_ns = 0;
@@ -149,6 +163,7 @@ class Presenter final {
         changed_.wait(guard, [&] { return pending_ != nullptr || stopped_; });
         if (stopped_) return;
         drawable = std::move(pending_);
+        drawable->taken = true;
         queued_ns = queued_ns_;
         busy_ = true;
         changed_.notify_all();
@@ -195,6 +210,13 @@ class Presenter final {
 
 Result<void> Layer::QueuePresent(std::shared_ptr<Drawable> drawable) { return Presenter::Get().Queue(std::move(drawable)); }
 void Layer::DrainPresents() { Presenter::Get().Drain(); }
+bool Layer::OnPresentThread() { return t_present_thread; }
+void Layer::DrainFrames() {
+  if (OnPresentThread()) return;
+  DrainEncodeThread();
+  DrainPresents();
+}
+void Layer::AwaitTaken(const Drawable& drawable) { Presenter::Get().AwaitTaken(drawable); }
 
 Result<std::shared_ptr<Layer>> Layer::Create(std::shared_ptr<Device> device, SDL_Window* window) {
   if (window == nullptr) return fail("a Metal layer needs a window");
@@ -205,16 +227,19 @@ Result<std::shared_ptr<Layer>> Layer::Create(std::shared_ptr<Device> device, SDL
   std::shared_ptr<Layer> out(new Layer());
   out->window_ = window;
   out->device_ = std::move(device);
+  swapchain->SetSubmitLock(&out->device_->queue_lock());
   out->swapchain_ = std::move(swapchain);
   return out;
 }
 
 void Layer::Close() {
+  DrainEncodeThread();
   DrainPresents();
   const std::lock_guard guard(lock_);
-  // The swapchain waits for the device to go idle, which needs the queue.
-  const std::lock_guard queue(device_->queue_lock());
-  overlay_.reset();
+  {
+    const std::lock_guard queue(device_->queue_lock());
+    overlay_.reset();
+  }
   swapchain_.reset();
   window_ = nullptr;
 }
@@ -233,6 +258,12 @@ Result<std::shared_ptr<Layer::Drawable>> Layer::NextDrawable() {
   const graphics::pacing::Timed timed(graphics::pacing::Wait::kDrawable);
   using Clock = std::chrono::steady_clock;
   const Clock::time_point deadline = Clock::now() + std::chrono::nanoseconds(graphics::VulkanSwapchain::kAcquireTimeoutNs);
+  bool rebuilding = false;
+  {
+    const std::lock_guard guard(lock_);
+    rebuilding = swapchain_ != nullptr && swapchain_->stale();
+  }
+  if (rebuilding) DrainFrames();
   for (;;) {
     std::uint32_t limit = 0;
     {

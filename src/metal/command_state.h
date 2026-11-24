@@ -13,6 +13,7 @@
 
 #include "bindings.h"
 #include "nightcap/metal/command.h"
+#include "recorder.h"
 
 namespace nightcap::metal {
 
@@ -35,8 +36,11 @@ struct Completion {
   bool finished = false;
 
   void Set(CommandStatus value) {
-    const std::lock_guard guard(lock);
-    status = value;
+    {
+      const std::lock_guard guard(lock);
+      status = value;
+    }
+    changed.notify_all();
   }
   void Finish() {
     {
@@ -143,6 +147,8 @@ struct CommandBuffer::State {
   EmittedState emitted;
   std::unique_ptr<Bindings> bindings = std::make_unique<Bindings>();
   EncodeCounts counts;
+  std::unique_ptr<Recorder> recorder;
+  bool replayed = false;
 
   Result<void> BeginRendering();
   void StopRendering();

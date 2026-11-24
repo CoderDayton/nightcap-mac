@@ -67,6 +67,7 @@ class DarwinMetal : public ::testing::Test {
     if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to use the GPU";
     if (testing::SdlTestBackend() == nullptr) GTEST_SKIP() << "no SDL3 backend";
     mtl::forget_device_failure_for_testing();
+    set_metal_encode_thread(std::getenv("NIGHTCAP_TEST_ENCODE_THREAD") != nullptr);
     Load(true);
     ASSERT_EQ(call("_probe_has_device"), 1);
   }

@@ -38,6 +38,12 @@ namespace nightcap::darwin {
 
 void ensure_foundation_defined();
 
+namespace {
+std::atomic<bool> g_encode_on_worker{false};
+}
+
+void set_metal_encode_thread(bool on) { g_encode_on_worker.store(on, std::memory_order_relaxed); }
+
 bool metal_offered() {
 #if NIGHTCAP_HAVE_METAL
   const char* value = std::getenv("NIGHTCAP_METAL");
@@ -48,6 +54,8 @@ bool metal_offered() {
 }
 
 namespace mtl {
+
+bool encodes_on_worker() { return g_encode_on_worker.load(std::memory_order_relaxed); }
 
 #if NIGHTCAP_HAVE_METAL
 namespace {
@@ -581,24 +589,20 @@ void note_blit_upload(Id texture, std::uint64_t slice, std::uint64_t level, Trip
 #endif
 }
 
-Result<void> run_now(Id device, const std::function<Result<void>(metal::CommandBuffer&)>& encode, bool wait) {
+Result<void> run_now(Id device, const std::function<Result<void>(metal::CommandBuffer&)>& encode) {
   DeviceState& held = *state<DeviceState>(device);
   std::shared_ptr<metal::CommandQueue> queue;
   {
     const std::lock_guard guard(held.lock);
     if (held.utility_queue == nullptr) {
-      NIGHTCAP_TRY(made, metal::CommandQueue::Create(held.device));
+      NIGHTCAP_TRY(made, metal::CommandQueue::Create(held.device, encodes_on_worker()));
       held.utility_queue = std::move(made);
     }
     queue = held.utility_queue;
   }
   NIGHTCAP_TRY(commands, queue->MakeCommandBuffer());
   NIGHTCAP_TRY_VOID(encode(*commands));
-  NIGHTCAP_TRY_VOID(commands->Commit());
-  if (!wait) return {};
-  commands->WaitUntilCompleted();
-  if (commands->status() != metal::CommandStatus::kCompleted) return fail("the GPU did not finish the commands");
-  return {};
+  return commands->Commit();
 }
 #else
 void texture_overrides_new_frame() {}
@@ -606,6 +610,7 @@ fnd::Id shared_device() { return nullptr; }
 fnd::Id made_shared_device() { return nullptr; }
 void add_layer_methods(fnd::Builder&) {}
 void close_layers(int) {}
+void settle_frames() {}
 #endif
 
 }  // namespace mtl

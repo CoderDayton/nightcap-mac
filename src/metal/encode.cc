@@ -130,6 +130,10 @@ VkPrimitiveTopology Topology(Primitive primitive) {
 
 void CommandBuffer::SetBuffer(air::Stage stage, std::uint64_t slot, const std::shared_ptr<Buffer>& buffer,
                               std::uint64_t offset) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetBuffer(stage, slot, buffer, offset);
+    return;
+  }
   if (slot >= kBufferSlots || state_->bindings == nullptr) return;
   StageBindings::BufferBinding& binding = (*state_->bindings)[static_cast<std::size_t>(stage)].buffers[slot];
   RenderState& render = state_->render;
@@ -146,6 +150,10 @@ void CommandBuffer::SetBuffer(air::Stage stage, std::uint64_t slot, const std::s
 }
 
 void CommandBuffer::SetBufferOffset(air::Stage stage, std::uint64_t slot, std::uint64_t offset) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetBufferOffset(stage, slot, offset);
+    return;
+  }
   if (slot >= kBufferSlots || state_->bindings == nullptr) return;
   std::uint64_t& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].buffers[slot].offset;
   if (bound == offset) return;
@@ -156,6 +164,10 @@ void CommandBuffer::SetBufferOffset(air::Stage stage, std::uint64_t slot, std::u
 }
 
 void CommandBuffer::SetTexture(air::Stage stage, std::uint64_t slot, const std::shared_ptr<Texture>& texture) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetTexture(stage, slot, texture);
+    return;
+  }
   if (slot >= kTextureSlots || state_->bindings == nullptr) return;
   std::shared_ptr<Texture>& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].textures[slot];
   if (bound == texture) return;
@@ -166,6 +178,10 @@ void CommandBuffer::SetTexture(air::Stage stage, std::uint64_t slot, const std::
 }
 
 void CommandBuffer::SetSampler(air::Stage stage, std::uint64_t slot, const std::shared_ptr<Sampler>& sampler) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetSampler(stage, slot, sampler);
+    return;
+  }
   if (slot >= kSamplerSlots || state_->bindings == nullptr) return;
   std::shared_ptr<Sampler>& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].samplers[slot];
   if (bound == sampler) return;
@@ -176,10 +192,18 @@ void CommandBuffer::SetSampler(air::Stage stage, std::uint64_t slot, const std::
 }
 
 void CommandBuffer::ResetKernelBindings() {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->Mark(Op::kResetKernel);
+    return;
+  }
   if (state_->bindings != nullptr) (*state_->bindings)[static_cast<std::size_t>(air::Stage::kKernel)] = {};
 }
 
 void CommandBuffer::SetRenderPipeline(const std::shared_ptr<RenderPipeline>& pipeline) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetRenderPipeline(pipeline);
+    return;
+  }
   RenderState& render = state_->render;
   if (render.pipeline == pipeline) return;
   render.pipeline = pipeline;
@@ -189,16 +213,28 @@ void CommandBuffer::SetRenderPipeline(const std::shared_ptr<RenderPipeline>& pip
 }
 
 void CommandBuffer::SetDepthStencil(std::shared_ptr<const DepthStencil> state) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetDepthStencil(state);
+    return;
+  }
   state_->render.depth_stencil = std::move(state);
   state_->render.dirty |= kDirtyDepthStencil;
 }
 
 void CommandBuffer::SetViewport(const Viewport& viewport) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetViewport(viewport);
+    return;
+  }
   state_->render.viewport = viewport;
   state_->render.dirty |= kDirtyViewport;
 }
 
 void CommandBuffer::SetScissor(std::uint64_t x, std::uint64_t y, std::uint64_t width, std::uint64_t height) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetScissor(x, y, width, height);
+    return;
+  }
   // Metal refuses a rectangle outside the render target; Vulkan must not
   // be given one.
   const VkExtent2D area = state_->pass.area;
@@ -211,16 +247,28 @@ void CommandBuffer::SetScissor(std::uint64_t x, std::uint64_t y, std::uint64_t w
 }
 
 void CommandBuffer::SetCullMode(std::uint64_t mode) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetWhole(Op::kSetCull, mode);
+    return;
+  }
   state_->render.cull = mode;
   state_->render.dirty |= kDirtyRaster;
 }
 
 void CommandBuffer::SetFrontFacing(std::uint64_t winding) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetWhole(Op::kSetWinding, winding);
+    return;
+  }
   state_->render.winding = winding;
   state_->render.dirty |= kDirtyRaster;
 }
 
 void CommandBuffer::SetDepthBias(float bias, float slope_scale, float clamp) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetDepthBias(bias, slope_scale, clamp);
+    return;
+  }
   RenderState& render = state_->render;
   render.depth_bias = bias;
   render.slope_scale = slope_scale;
@@ -228,10 +276,27 @@ void CommandBuffer::SetDepthBias(float bias, float slope_scale, float clamp) {
   render.dirty |= kDirtyRaster;
 }
 
-void CommandBuffer::SetDepthClamp(bool clamp) { state_->render.depth_clamp = clamp; }
-void CommandBuffer::SetWireframe(bool wireframe) { state_->render.wireframe = wireframe; }
+void CommandBuffer::SetDepthClamp(bool clamp) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetWhole(Op::kSetDepthClamp, clamp ? 1 : 0);
+    return;
+  }
+  state_->render.depth_clamp = clamp;
+}
+
+void CommandBuffer::SetWireframe(bool wireframe) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetWhole(Op::kSetWireframe, wireframe ? 1 : 0);
+    return;
+  }
+  state_->render.wireframe = wireframe;
+}
 
 void CommandBuffer::SetStencilReference(std::uint32_t reference) {
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (!state_->committed) tape->SetWhole(Op::kSetStencilReference, reference);
+    return;
+  }
   state_->render.stencil_reference = reference;
   state_->render.dirty |= kDirtyStencilReference;
 }
@@ -371,6 +436,11 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
 Result<void> CommandBuffer::Draw(Primitive primitive, std::uint32_t first, std::uint32_t count,
                                  std::uint32_t instances, std::uint32_t base_instance) {
   if (count == 0 || instances == 0) return {};
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (state_->committed || !state_->in_pass) return fail("a draw needs a render pass");
+    tape->Draw(primitive, first, count, instances, base_instance);
+    return {};
+  }
   NIGHTCAP_TRY(commands, PrepareDraw(primitive));
   vkCmdDraw(commands, count, instances, first, base_instance);
   return {};
@@ -381,6 +451,11 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
                                         std::uint32_t instances, std::int32_t base_vertex,
                                         std::uint32_t base_instance) {
   if (count == 0 || instances == 0) return {};
+  if (Recorder* const tape = state_->recorder.get()) {
+    if (state_->committed || !state_->in_pass) return fail("a draw needs a render pass");
+    tape->DrawIndexed(primitive, count, wide, indices, offset, instances, base_vertex, base_instance);
+    return {};
+  }
   const std::uint64_t bytes = std::uint64_t{count} * (wide ? 4 : 2);
   if (indices == nullptr || offset > indices->length() || bytes > indices->length() - offset) {
     return fail("a draw's indices are outside its index buffer");
@@ -406,6 +481,12 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
   const auto zero = [](const std::array<std::uint32_t, 3>& size) { return size[0] == 0 || size[1] == 0 || size[2] == 0; };
   if (zero(threads_per_group)) return fail("a dispatch needs threads in its threadgroups");
   if (zero(groups)) return {};
+  if (Recorder* const tape = state.recorder.get()) {
+    tape->Call("dispatchThreadgroups", [pipeline = std::move(pipeline), groups, threads_per_group](CommandBuffer& to) {
+      return to.Dispatch(pipeline, groups, threads_per_group);
+    });
+    return {};
+  }
   NIGHTCAP_TRY(made, pipeline->Get(threads_per_group));
   const State::Held held = state.HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
@@ -451,6 +532,13 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
       source->descriptor().sample_count != target->descriptor().sample_count) {
     return fail("the copy's textures hold different kinds of texel");
   }
+  if (Recorder* const tape = state.recorder.get()) {
+    tape->Call("copyFromTexture:toTexture:", [source = std::move(source), region, target = std::move(target),
+                                              target_origin](CommandBuffer& direct) {
+      return direct.CopyTextureToTexture(source, region, target, target_origin);
+    });
+    return {};
+  }
   if (source->layout() == VK_IMAGE_LAYOUT_UNDEFINED) return fail("the texture has no contents to copy");
   const State::Held held = state.HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
@@ -477,6 +565,12 @@ Result<void> CommandBuffer::GenerateMipmaps(std::shared_ptr<Texture> texture) {
   // Vulkan filters neither compressed blocks nor depth.
   if (format.block_width != 1 || format.aspects != VK_IMAGE_ASPECT_COLOR_BIT) {
     return fail("the texture's format cannot be filtered into mipmaps");
+  }
+  if (Recorder* const tape = state.recorder.get()) {
+    tape->Call("generateMipmapsForTexture", [texture = std::move(texture)](CommandBuffer& to) {
+      return to.GenerateMipmaps(texture);
+    });
+    return {};
   }
   if (texture->layout() == VK_IMAGE_LAYOUT_UNDEFINED) return {};
   const State::Held held = state.HoldDrawables();

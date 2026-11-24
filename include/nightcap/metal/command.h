@@ -147,6 +147,7 @@ class CommandBuffer final {
   Result<void> Commit();
   // Returns at once for a buffer that was never committed.
   void WaitUntilCompleted();
+  void WaitUntilScheduled();
   CommandStatus status() const;
 
  private:
@@ -162,7 +163,7 @@ class CommandBuffer final {
 
 class CommandQueue final {
  public:
-  static Result<std::shared_ptr<CommandQueue>> Create(std::shared_ptr<Device> device);
+  static Result<std::shared_ptr<CommandQueue>> Create(std::shared_ptr<Device> device, bool encode_on_worker = false);
   ~CommandQueue();
 
   CommandQueue(const CommandQueue&) = delete;

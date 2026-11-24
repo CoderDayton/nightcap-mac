@@ -142,7 +142,7 @@ void drawable_present(Id self, Sel) {
   const Result<void> shown = run_now(device, [&](metal::CommandBuffer& commands) -> Result<void> {
     commands.PresentDrawable(held.drawable);
     return {};
-  }, false);
+  });
   if (!shown) {
     std::fprintf(stderr, "  [metal] present: %s\n", shown.error().message.c_str());
     return;
@@ -163,6 +163,11 @@ void close_layers(int window) {
   for (auto& [layer, held] : g_layers) {
     if (window == 0 || held.window == window) held.layer->Close();
   }
+}
+
+void settle_frames() {
+  if (g_exiting.load()) return;
+  metal::Layer::DrainFrames();
 }
 
 void add_layer_methods(Builder& metal_layer) {

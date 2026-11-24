@@ -294,6 +294,7 @@ TEST_F(MetalWindowTest, TheFirstCommandsToDrawWaitForTheImage) {
     ASSERT_TRUE(draw && draw->BeginRenderPass(ClearPass(texture, {0.6, 0.2, 0.1, 1.0})));
     draw->EndRenderPass();
     ASSERT_TRUE(draw->Commit());
+    draw->WaitUntilScheduled();
     EXPECT_EQ(texture->acquire_wait(), VK_NULL_HANDLE);
     auto present = NewBuffer();
     ASSERT_TRUE(present);
@@ -359,6 +360,22 @@ TEST_F(MetalWindowTest, AClosedLayerGivesNoDrawablesAndRefusesToPresent) {
   late->PresentDrawable(*drawable);
   ASSERT_TRUE(late->BeginRenderPass(ClearPass(offscreen, {})));
   Run(*late);  // the dead drawable is dropped, the rest runs
+}
+
+class MetalWorkerWindowTest : public MetalWindowTest {
+ protected:
+  bool EncodesOnWorker() const override { return true; }
+};
+
+TEST_F(MetalWorkerWindowTest, PresentsFramesEncodedOnTheWorkerAndFollowsAResize) {
+  auto layer = Layer::Create(device_, window_);
+  ASSERT_TRUE(layer) << layer.error().message;
+  layer_ = std::move(*layer);
+  PresentFrames(30);
+  ASSERT_TRUE(SDL_SetWindowSize(window_, 800, 450));
+  ASSERT_TRUE(SDL_SyncWindow(window_));
+  PresentFrames(30);
+  queue_.reset();
 }
 
 TEST(MetalLayer, NeedsAWindow) { EXPECT_FALSE(Layer::Create(nullptr, nullptr)); }

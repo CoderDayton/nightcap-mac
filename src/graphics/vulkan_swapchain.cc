@@ -113,6 +113,8 @@ Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDev
 }
 
 VulkanSwapchain::~VulkanSwapchain() {
+  std::unique_lock<std::mutex> submits;
+  if (submit_lock_ != nullptr) submits = std::unique_lock(*submit_lock_);
   vkDeviceWaitIdle(device_.device());
   DestroyImages();
   if (swapchain_ != VK_NULL_HANDLE) vkDestroySwapchainKHR(device_.device(), swapchain_, nullptr);
@@ -201,7 +203,11 @@ Result<bool> VulkanSwapchain::Rebuild() {
   info.oldSwapchain = swapchain_;
 
   // The old swapchain's images may still be in flight.
-  vkDeviceWaitIdle(device);
+  {
+    std::unique_lock<std::mutex> submits;
+    if (submit_lock_ != nullptr) submits = std::unique_lock(*submit_lock_);
+    vkDeviceWaitIdle(device);
+  }
   VkSwapchainKHR created = VK_NULL_HANDLE;
   const VkResult create_result =
       CreateSwapchainWithFallback(info, VK_PRESENT_MODE_FIFO_KHR, [&](const VkSwapchainCreateInfoKHR& i) {

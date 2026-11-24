@@ -39,6 +39,7 @@ void add_layer_methods(fnd::Builder& metal_layer);
 // Before a backend window is destroyed: its Metal layers let go of it.
 // 0 is every window.
 void close_layers(int window);
+void settle_frames();
 
 #if NIGHTCAP_HAVE_METAL
 
@@ -121,8 +122,8 @@ void note_blit_upload(fnd::Id texture, std::uint64_t slice, std::uint64_t level,
 metal::TextureRegion region_of(std::uint64_t slice, std::uint64_t level, Triple origin, Triple size);
 std::uint32_t clamp32(std::uint64_t value);
 
-Result<void> run_now(fnd::Id device, const std::function<Result<void>(metal::CommandBuffer&)>& encode,
-                     bool wait = true);
+Result<void> run_now(fnd::Id device, const std::function<Result<void>(metal::CommandBuffer&)>& encode);
+bool encodes_on_worker();
 
 void define_command_classes();
 void define_layer_classes();

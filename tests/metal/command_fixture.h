@@ -5,6 +5,7 @@
 #define NIGHTCAP_TESTS_METAL_COMMAND_FIXTURE_H_
 
 #include <array>
+#include <cstdlib>
 #include <memory>
 #include <utility>
 
@@ -21,7 +22,7 @@ class MetalCommandTest : public MetalDeviceTest {
   void SetUp() override {
     MetalDeviceTest::SetUp();
     if (IsSkipped() || HasFatalFailure()) return;
-    auto queue = CommandQueue::Create(device_);
+    auto queue = CommandQueue::Create(device_, EncodesOnWorker());
     ASSERT_TRUE(queue) << queue.error().message;
     queue_ = *queue;
   }
@@ -29,6 +30,8 @@ class MetalCommandTest : public MetalDeviceTest {
     queue_.reset();
     MetalDeviceTest::TearDown();
   }
+
+  virtual bool EncodesOnWorker() const { return std::getenv("NIGHTCAP_TEST_ENCODE_THREAD") != nullptr; }
 
   std::unique_ptr<CommandBuffer> NewBuffer() {
     auto buffer = queue_->MakeCommandBuffer();
