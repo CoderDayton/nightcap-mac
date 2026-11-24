@@ -80,6 +80,7 @@ struct Fresh {
   struct Handle {
     void* handle = nullptr;
     Lookup<T> lookup = nullptr;
+    const std::shared_ptr<T>* stable = nullptr;
   };
   std::vector<std::shared_ptr<T>> objects;
   std::vector<Handle> handles;
@@ -89,9 +90,9 @@ struct Fresh {
                          std::make_move_iterator(objects.end()));
     objects.clear();
     for (const Handle& held : handles) {
-      if (resolve && held.lookup != nullptr) {
+      if (resolve) {
         std::shared_ptr<T> keep;
-        known.handles.push_back(held.lookup(held.handle, keep));
+        known.handles.push_back(held.stable != nullptr ? *held.stable : held.lookup(held.handle, keep));
       }
       retained.push_back(held.handle);
     }
@@ -183,8 +184,10 @@ class Recorder {
     record.wide = offset;
   }
   void SetTexture(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Texture> lookup) {
-    const std::uint32_t ref = RefHere(handle, lookup, chunk_->textures, textures_);
+    std::uint8_t space = 0;
+    const std::uint32_t ref = RefHere(handle, lookup, chunk_->textures, textures_, space);
     Record& record = Put(Op::kSetTexture, stage);
+    record.handle = space;
     record.u0 = Narrow(slot);
     record.u1 = ref;
   }
@@ -339,19 +342,22 @@ class Recorder {
     return tally.handles;
   }
   template <class T>
-  std::uint32_t RefHere(void* handle, Lookup<T> lookup, Fresh<T>& fresh, Tally& tally) {
+  std::uint32_t RefHere(void* handle, Lookup<T> lookup, Fresh<T>& fresh, Tally& tally, std::uint8_t& space) {
+    space = 0;
     if (handle == nullptr) return 0;
     const void* const key = static_cast<const char*>(handle) + tally.tag;
-    if (const std::uint32_t known = seen_.Find(key)) return known;
+    if (const std::uint32_t known = seen_.Find(key)) {
+      space = 1;
+      return known;
+    }
     std::shared_ptr<T> keep;
     const std::shared_ptr<T>& found = lookup(handle, keep);
-    if (&found == &keep) return Ref(found, fresh, tally);
-    if (found == nullptr) return 0;
+    if (&found == &keep || found == nullptr) return Ref(found, fresh, tally);
     RetainHandle(handle);
-    fresh.objects.push_back(found);
-    fresh.handles.push_back({handle, nullptr});
-    seen_.Add(key, ++tally.objects);
-    return tally.objects;
+    fresh.handles.push_back({handle, nullptr, &found});
+    seen_.Add(key, ++tally.handles);
+    space = 1;
+    return tally.handles;
   }
 
   Record& Put(Op op) {

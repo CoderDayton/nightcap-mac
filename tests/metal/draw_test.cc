@@ -952,6 +952,25 @@ TEST_F(MetalWorkerDrawTest, HandlesAreHeldUntilTheEncodeThreadLooksEachUpOnce) {
   EXPECT_EQ(g_handles.looked_up_by_test, 3);
 }
 
+TEST_F(MetalWorkerDrawTest, APlainTextureBoundByHandleIsNotCopiedWhileRecording) {
+  const CountedHandles counted;
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto red = Target(kRGBA8Unorm, 2);
+  ASSERT_TRUE(target && red);
+  Wrapped held{nullptr, red, nullptr, nullptr};
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer);
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  const long before = red.use_count();
+  buffer->SetTexture(Stage::kFragment, 0, &held, WrappedTexture);
+  buffer->SetTexture(Stage::kFragment, 1, &held, WrappedTexture);
+  EXPECT_EQ(red.use_count(), before);
+  EXPECT_EQ(g_handles.retained, 1);
+  buffer->EndRenderPass();
+  Run(*buffer);
+  EXPECT_EQ(g_handles.released, 1);
+}
+
 TEST_F(MetalWorkerDrawTest, BuffersThatPresentNothingCannotQueueUpWithoutLimit) {
   auto target = Target(kRGBA8Unorm, kSize);
   auto pipeline = Pipeline(Describe(kTintFragmentShader));
