@@ -23,7 +23,7 @@ graphics with Vulkan. You get the full macOS desktop client, without emulation.
 
 This is the Mac edition of Nightcap. The
 [Android edition](https://github.com/CoderDayton/nightcap) runs Roblox's Android
-app instead. The Mac edition is in development at 0.1.0 and has no release yet.
+app instead.
 
 Nightcap is an independent community project. It is not affiliated with Roblox
 Corporation and does not ship the Roblox client; it downloads it from Roblox on
@@ -53,9 +53,9 @@ first launch.
 
 ## Install
 
-There's no release yet, so for now build it [from source](#from-source). You'll
-need Linux on x86-64 and a GPU with Vulkan 1.3. The first launch downloads
-Roblox, which takes a few minutes.
+Pick the package for your system below, or build it
+[from source](#from-source). You need Linux on x86-64 and a GPU with Vulkan
+1.3. The first launch downloads Roblox, which takes a few minutes.
 
 Every file on the [releases page](https://github.com/CoderDayton/nightcap-mac/releases/latest)
 has a `.sha256` beside it.
@@ -107,7 +107,7 @@ sudo dnf install ./nightcap-mac-<version>-1.fc45.x86_64.rpm
 ### Flatpak
 
 ```sh
-flatpak install --user https://coderdayton.github.io/nightcap/nightcap-mac.flatpakref
+flatpak install --user https://coderdayton.github.io/nightcap-mac/nightcap-mac.flatpakref
 flatpak run io.github.CoderDayton.nightcap-mac
 ```
 

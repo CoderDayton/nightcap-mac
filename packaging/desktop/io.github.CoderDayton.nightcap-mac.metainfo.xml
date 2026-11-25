@@ -62,9 +62,9 @@
   </content_rating>
 
   <releases>
-    <release version="0.1.0" date="2026-11-25" type="development">
+    <release version="0.1.0" date="2026-11-25">
       <description>
-        <p>The first build of the Mac edition, in development.</p>
+        <p>The first release of the Mac edition.</p>
       </description>
     </release>
   </releases>
