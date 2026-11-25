@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Stands in for `nightcap` in the perf tool tests; never starts a client.
+
+Environment: FAKE_START_MS (delay before the first present, default 50),
+FAKE_RSS (rss_mib, default 300), FAKE_FPS (default 60), FAKE_NO_MARKER=1
+(never present, wait until interrupted), FAKE_EXIT (exit code, default 0).
+Needs NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS, else exits 3.
+"""
+
+import os
+import sys
+import time
+
+
+def say(text: str) -> None:
+    print(text, file=sys.stderr, flush=True)
+
+
+def main() -> int:
+    after = os.environ.get("NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS")
+    if after is None:
+        say("[nightcap] auto-exit variable missing")
+        return 3
+    say("[nightcap] version=fake")
+    if os.environ.get("FAKE_NO_MARKER") == "1":
+        time.sleep(600)
+        return 0
+    time.sleep(int(os.environ.get("FAKE_START_MS", "50")) / 1000)
+    say("  [window] first Roblox frame presented")
+    rss = int(os.environ.get("FAKE_RSS", "300"))
+    fps = int(os.environ.get("FAKE_FPS", "60"))
+    say(f"  [perf] process rss_mib={rss - 20} swap_mib=0 threads=12 fds=40 "
+        f"presents=10 fps={fps}.0")
+    say(f"[frames] 60s: {fps * 60} frames, {fps} fps, p50 <9ms p99 <17ms, "
+        f"over 12.5ms 1.5%, over 33ms 2, worst 40ms")
+    say("[driver] per frame: acquire 10us, submit 20us, present 30us, "
+        "frame 16000us")
+    time.sleep(int(after) / 1000)
+    say(f"  [perf] process rss_mib={rss} swap_mib=0 threads=12 fds=40 "
+        f"presents=20 fps={fps}.0")
+    return int(os.environ.get("FAKE_EXIT", "0"))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

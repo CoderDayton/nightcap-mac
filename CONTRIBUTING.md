@@ -86,6 +86,54 @@ and the fix goes in the matching folder under `src/darwin`.
 - `NIGHTCAP_SDL_TEST=1 build/tests/darwin_test --gtest_filter='*Sdl*'` opens a
   real window. For GPU tests, set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`.
 
+## Performance tools
+
+These live in `tools/perf/`, run from the source tree, and are not installed or
+packaged. Point the XDG variables at a throwaway folder first, as above.
+
+**Heap counter** preloads a malloc wrapper into any process and counts calls,
+bytes allocated and freed, live bytes and the peak. It writes a
+`[heap] pid <pid>` line every `NIGHTCAP_HEAP_COUNTER_INTERVAL_MS` (default
+10000, 0 for none) to `NIGHTCAP_HEAP_COUNTER_FILE`, or stderr when unset, and a
+`total` line at exit. Child processes inherit the preload and report under
+their own pid. `ninja nightcap_heap_counter` builds it.
+
+```sh
+NIGHTCAP_HEAP_COUNTER_FILE=/tmp/heap.log \
+  LD_PRELOAD=build/tools/perf/heap-counter/libnightcap_heap_counter.so \
+  build/tools/run/nightcap
+```
+
+**Startup benchmark** runs a command several times with
+`NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS` set and prints a Markdown table: seconds
+to the first present, total run time, exit code, peak `rss_mib` from the
+`[perf]` lines and fps from the `[frames]` lines, with the median, min and max.
+A run that times out, exits non-zero or never presents is marked failed. An
+`@env` argument becomes `env NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS=<ms>`, for
+wrappers that reset the environment. `--json FILE` and `--log-dir DIR` keep the
+data and the raw logs.
+
+```sh
+tools/perf/startup-bench --runs 5 --json /tmp/startup.json -- build/tools/run/nightcap
+```
+
+**Build comparison** runs the startup benchmark on two builds, alternating
+A, B, A, B, and prints the median of each metric with the difference. Each side
+is a git ref, `worktree` for the current tree, or the path to a built
+`nightcap`. Refs are exported with their submodules and built (only the
+`nightcap` target) under `$XDG_CACHE_HOME/nightcap/bench-compare/`, and the
+export is removed unless you pass `--keep`; the builds stay and are reused for
+the same commit.
+`--dry-run` prints the git and cmake commands without running them, and
+`--wrap` runs each build's `nightcap` through a wrapper command.
+
+```sh
+tools/perf/bench-compare --runs 5 main worktree
+```
+
+`ctest --test-dir build -R perf_` runs the tests for all three, using a fake
+`nightcap`.
+
 ## Code rules
 
 New and rewritten files start with:

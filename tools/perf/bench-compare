@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Compares startup and memory of two Nightcap builds with startup-bench.
+
+Usage: bench-compare [--runs N] [--jobs J] [--build-type T]
+                     [--after-present-ms MS] [--timeout S] [--wrap COMMAND]
+                     [--repo DIR] [--log-dir DIR] [--keep] [--dry-run]
+                     A B [-- NIGHTCAP-ARGS...]
+
+A and B are each a git ref, the word `worktree` (the current working tree), or
+the path to a built `nightcap` executable. Refs are exported with git archive,
+submodules included at their pinned commits from the local checkout, into
+$XDG_CACHE_HOME/nightcap/bench-compare/<short-sha>/src and built into
+../build; a finished build is reused for the same sha. `worktree` builds the
+current tree into its own folder there and never touches build/. Only the
+`nightcap` target is built. Checkouts are removed afterwards unless --keep.
+
+--wrap runs the executable through a wrapper, for example
+`--wrap "some-wrapper @env"`; `@env` becomes the auto-exit variable, as in
+startup-bench. Words after `--` are passed to nightcap.
+
+Runs alternate A, B, A, B, ... and the table gives each median with B - A.
+--dry-run prints the git, cmake and startup-bench commands and runs none of
+them. Exit status: 0 ok, 1 a benchmark run failed, 2 bad usage or build error,
+130 interrupted.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+BENCH = HERE / "startup-bench"
+MARKER = ".bench-compare-built"
+ROWS = (("first_present_s", "first present (s)", 3),
+        ("total_s", "total (s)", 3),
+        ("peak_rss_mib", "peak RSS (MiB)", 1),
+        ("fps", "fps", 1))
+
+
+class Failure(Exception):
+    pass
+
+
+def load_bench():
+    loader = SourceFileLoader("startup_bench", str(BENCH))
+    spec = importlib.util.spec_from_loader("startup_bench", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def cache_root() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "nightcap" / "bench-compare"
+
+
+def show(command: list[str]) -> str:
+    return shlex.join(command)
+
+
+class Context:
+    def __init__(self, args: argparse.Namespace):
+        self.args = args
+        self.created: list[Path] = []
+        self.builds: list[Path] = []
+
+    def run(self, command: list[str]) -> None:
+        if self.args.dry_run:
+            print("+ " + show(command))
+            return
+        print("+ " + show(command), file=sys.stderr)
+        result = subprocess.run(command)
+        if result.returncode != 0:
+            raise Failure(f"command failed ({result.returncode}): "
+                          f"{show(command)}")
+
+    def git(self, *words: str) -> str:
+        result = subprocess.run(["git", "-C", str(self.args.repo), *words],
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            raise Failure(f"git {' '.join(words)}: {result.stderr.strip()}")
+        return result.stdout.strip()
+
+
+class Side:
+    def __init__(self, name: str, spec: str):
+        self.name = name
+        self.spec = spec
+        self.label = spec
+        self.exe: Path | None = None
+
+
+def export_tree(context: Context, repo: Path, commit: str, dest: Path) -> None:
+    archive = ["git", "-C", str(repo), "archive", "--format=tar", commit]
+    unpack = ["tar", "-x", "-C", str(dest)]
+    print("+ " + show(archive) + " | " + show(unpack),
+          file=sys.stdout if context.args.dry_run else sys.stderr)
+    if not context.args.dry_run:
+        dest.mkdir(parents=True, exist_ok=True)
+        producer = subprocess.Popen(archive, stdout=subprocess.PIPE)
+        consumer = subprocess.run(unpack, stdin=producer.stdout)
+        producer.stdout.close()
+        if producer.wait() != 0 or consumer.returncode != 0:
+            raise Failure(f"could not export {commit} from {repo}")
+    listing = subprocess.run(["git", "-C", str(repo), "ls-tree", "-r", "-z",
+                              commit], capture_output=True, text=True)
+    if listing.returncode != 0:
+        raise Failure(f"git ls-tree {commit}: {listing.stderr.strip()}")
+    for entry in filter(None, listing.stdout.split("\0")):
+        meta, path = entry.split("\t", 1)
+        _, kind, pinned = meta.split()
+        if kind != "commit":
+            continue
+        module = repo / path
+        check = subprocess.run(["git", "-C", str(module), "cat-file", "-e",
+                                f"{pinned}^{{commit}}"], capture_output=True)
+        if check.returncode != 0:
+            raise Failure(f"submodule {path} lacks {pinned[:12]}; run "
+                          f"git -C {repo} submodule update --init {path}")
+        export_tree(context, module, pinned, dest / path)
+
+
+def build_cmake(context: Context, source: Path, build: Path) -> Path:
+    args = context.args
+    if not (build / "CMakeCache.txt").exists():
+        context.run(["cmake", "-S", str(source), "-B", str(build), "-G",
+                     "Ninja", f"-DCMAKE_BUILD_TYPE={args.build_type}"])
+    context.run(["cmake", "--build", str(build), "--target", "nightcap",
+                 "-j", str(args.jobs)])
+    context.builds.append(build)
+    return build / "tools" / "run" / "nightcap"
+
+
+def resolve(context: Context, side: Side) -> None:
+    args = context.args
+    path = Path(side.spec)
+    if side.spec != "worktree" and path.is_file():
+        if not os.access(path, os.X_OK):
+            raise Failure(f"{side.spec} is not executable")
+        side.exe = path.resolve()
+        side.label = path.name
+        return
+    if side.spec == "worktree":
+        tag = hashlib.sha1(str(args.repo).encode()).hexdigest()[:8]
+        build = cache_root() / f"worktree-{tag}" / "build"
+        side.label = "worktree"
+        side.exe = build_cmake(context, args.repo, build)
+        return
+    sha = context.git("rev-parse", "--verify", f"{side.spec}^{{commit}}")
+    short = sha[:12]
+    side.label = f"{side.spec} ({short})"
+    base = cache_root() / short
+    source, build = base / "src", base / "build"
+    side.exe = build / "tools" / "run" / "nightcap"
+    marker = build / MARKER
+    if (side.exe.exists() and marker.exists()
+            and marker.read_text().strip() == args.build_type):
+        print(f"# reusing build for {short}", file=sys.stderr if not
+              args.dry_run else sys.stdout)
+        context.builds.append(build)
+        return
+    if not source.exists():
+        context.created.append(source)
+        export_tree(context, args.repo, sha, source)
+    build_cmake(context, source, build)
+    if not args.dry_run:
+        marker.write_text(args.build_type + "\n")
+
+
+def cleanup(context: Context) -> None:
+    if context.args.keep:
+        return
+    for source in context.created:
+        if context.args.dry_run:
+            print("+ " + show(["rm", "-rf", str(source)]))
+            continue
+        try:
+            shutil.rmtree(source)
+        except OSError as error:
+            print(f"bench-compare: could not remove {source}: {error}",
+                  file=sys.stderr)
+
+
+def tree_size(path: Path) -> int:
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def bench_command(context: Context, side: Side, logs: Path | None,
+                  out: Path, extra: list[str]) -> list[str]:
+    args = context.args
+    command = [sys.executable, str(BENCH), "--runs", "1",
+               "--after-present-ms", str(args.after_present_ms),
+               "--timeout", f"{args.timeout:g}", "--json", str(out)]
+    if logs:
+        command += ["--log-dir", str(logs)]
+    return command + ["--", *shlex.split(args.wrap), str(side.exe), *extra]
+
+
+def fmt(value: float | None, digits: int) -> str:
+    return "-" if value is None else f"{value:.{digits}f}"
+
+
+def to_markdown(sides: list[Side], summaries: list[dict],
+                runs: list[list[dict]]) -> str:
+    a, b = sides
+    lines = [f"| metric | A: {a.label} | B: {b.label} | B - A | B vs A |",
+             "|---|---:|---:|---:|---:|"]
+    ok = [sum(run["status"] == "ok" for run in side) for side in runs]
+    lines.append(f"| runs ok | {ok[0]}/{len(runs[0])} | "
+                 f"{ok[1]}/{len(runs[1])} | | |")
+    for key, label, digits in ROWS:
+        entries = [summary.get(key) for summary in summaries]
+        values = [entry["median"] if entry else None for entry in entries]
+        if values[0] is None and values[1] is None:
+            continue
+        delta = pct = "-"
+        if values[0] is not None and values[1] is not None:
+            diff = values[1] - values[0]
+            delta = f"{diff:+.{digits}f}"
+            if values[0]:
+                pct = f"{diff / values[0] * 100:+.1f}%"
+        lines.append(f"| {label} (median) | {fmt(values[0], digits)} | "
+                     f"{fmt(values[1], digits)} | {delta} | {pct} |")
+    return "\n".join(lines)
+
+
+def parse_args(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
+    extra: list[str] = []
+    if "--" in argv:
+        index = argv.index("--")
+        argv, extra = argv[:index], argv[index + 1:]
+    parser = argparse.ArgumentParser(
+        prog="bench-compare",
+        usage="%(prog)s [options] A B [-- NIGHTCAP-ARGS...]",
+        description="Compare two Nightcap builds with startup-bench.")
+    parser.add_argument("a", metavar="A")
+    parser.add_argument("b", metavar="B")
+    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--jobs", type=int,
+                        default=max(1, (os.cpu_count() or 2) // 2))
+    parser.add_argument("--build-type", default="RelWithDebInfo")
+    parser.add_argument("--after-present-ms", type=int, default=15000)
+    parser.add_argument("--timeout", type=float, default=180.0)
+    parser.add_argument("--wrap", default="")
+    parser.add_argument("--repo", type=Path, default=REPO)
+    parser.add_argument("--log-dir", type=Path)
+    parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+    if args.runs < 1 or args.jobs < 1:
+        parser.error("--runs and --jobs must be at least 1")
+    args.repo = args.repo.resolve()
+    return args, extra
+
+
+def main(argv: list[str]) -> int:
+    args, extra = parse_args(argv)
+    context = Context(args)
+    sides = [Side("A", args.a), Side("B", args.b)]
+    try:
+        try:
+            for side in sides:
+                resolve(context, side)
+            if args.dry_run:
+                with tempfile.TemporaryDirectory() as tmp:
+                    for side in sides:
+                        print("+ " + show(bench_command(
+                            context, side, args.log_dir,
+                            Path(tmp) / f"{side.name}.json", extra)))
+                return 0
+            return compare(context, sides, extra)
+        finally:
+            cleanup(context)
+    except Failure as error:
+        print(f"bench-compare: {error}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130
+
+
+def compare(context: Context, sides: list[Side], extra: list[str]) -> int:
+    args = context.args
+    bench = load_bench()
+    runs: list[list[dict]] = [[], []]
+    with tempfile.TemporaryDirectory() as tmp:
+        for index in range(1, args.runs + 1):
+            for position, side in enumerate(sides):
+                out = Path(tmp) / f"{side.name}-{index}.json"
+                logs = (args.log_dir / f"{side.name}-{index}"
+                        if args.log_dir else None)
+                print(f"bench-compare: {side.name} run {index}/{args.runs}",
+                      file=sys.stderr)
+                result = subprocess.run(
+                    bench_command(context, side, logs, out, extra),
+                    stdout=subprocess.DEVNULL)
+                if result.returncode == 130:
+                    raise KeyboardInterrupt
+                if not out.exists():
+                    raise Failure(f"startup-bench wrote no result for "
+                                  f"{side.name} (exit {result.returncode})")
+                data = json.loads(out.read_text())
+                for run in data["runs"]:
+                    run["index"] = index
+                    if run["status"] != "ok":
+                        print(f"bench-compare: {side.name} run {index} "
+                              f"failed: {run['reason']}", file=sys.stderr)
+                    runs[position].append(run)
+    summaries = [bench.summarize(side) for side in runs]
+    print(to_markdown(sides, summaries, runs))
+    for build in dict.fromkeys(context.builds):
+        size = tree_size(build) / (1 << 20)
+        print(f"bench-compare: build {build} ({size:.0f} MiB)",
+              file=sys.stderr)
+    failed = any(run["status"] != "ok" for side in runs for run in side)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

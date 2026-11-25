@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Measures how long a Nightcap command takes to present its first frame.
+
+Usage: startup-bench [--runs N] [--after-present-ms MS] [--timeout S]
+                     [--json FILE] [--log-dir DIR] -- COMMAND [ARGS...]
+
+Runs COMMAND N times in a row with NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS set, so
+each run quits MS after its first present. An argument that is exactly `@env`
+becomes `env NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS=MS`, which keeps the variable
+alive through wrappers that reset the environment:
+
+    startup-bench -- some-wrapper @env build/tools/run/nightcap
+
+A run is failed when it times out, exits non-zero, or never prints the
+first-present line. A timed-out run gets SIGINT, then SIGKILL after 10 s.
+Prints a Markdown table; --json writes the same data for bench-compare.
+Exit status: 0 all runs ok, 1 a run failed, 2 bad usage, 130 interrupted.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import signal
+import statistics
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+SCHEMA = 1
+ENV_NAME = "NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS"
+MARKER = "first Roblox frame presented"
+KILL_GRACE_S = 10
+PERF = re.compile(r"\[perf\].*?\brss_mib=(\d+)")
+FRAMES = re.compile(
+    r"\[frames\] (\d+(?:\.\d+)?)s: (\d+) frames, (\d+(?:\.\d+)?) fps, "
+    r"p50 (\S+) p99 (\S+), over 12\.5ms (\d+(?:\.\d+)?)%, "
+    r"over 33ms (\d+), worst (\d+)ms")
+METRICS = (("first_present_s", "first present (s)"),
+           ("total_s", "total (s)"),
+           ("peak_rss_mib", "peak RSS (MiB)"),
+           ("fps", "fps"))
+
+
+def parse_frames(line: str) -> dict | None:
+    match = FRAMES.search(line)
+    if not match:
+        return None
+    seconds, frames, fps, p50, p99, over, hitches, worst = match.groups()
+    return {"seconds": float(seconds), "frames": int(frames),
+            "fps": float(fps), "p50": p50, "p99": p99,
+            "over_12_5ms_pct": float(over), "hitches": int(hitches),
+            "worst_ms": int(worst)}
+
+
+def build_command(command: list[str], after_ms: int) -> list[str]:
+    result: list[str] = []
+    for argument in command:
+        if argument == "@env":
+            result += ["env", f"{ENV_NAME}={after_ms}"]
+        else:
+            result.append(argument)
+    return result
+
+
+def _stop(process: subprocess.Popen) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGINT)
+    except ProcessLookupError:
+        return
+    try:
+        process.wait(KILL_GRACE_S)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait()
+
+
+def run_once(command: list[str], after_ms: int, timeout: float,
+             log_path: Path | None) -> dict:
+    env = dict(os.environ, **{ENV_NAME: str(after_ms)})
+    lines: list[tuple[float, str]] = []
+    start = time.monotonic()
+    try:
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            env=env, text=True, errors="replace", bufsize=1,
+            start_new_session=True)
+    except OSError as error:
+        return {"status": "failed", "reason": f"cannot start: {error}",
+                "exit_code": None, "timed_out": False,
+                "first_present_s": None, "total_s": 0.0,
+                "rss_last_mib": None, "peak_rss_mib": None, "fps": None,
+                "frames": [], "log": None}
+
+    def read() -> None:
+        for line in process.stdout:
+            lines.append((time.monotonic() - start, line.rstrip("\n")))
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    timed_out = False
+    interrupted = False
+    try:
+        process.wait(timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _stop(process)
+    except KeyboardInterrupt:
+        interrupted = True
+        _stop(process)
+    total = time.monotonic() - start
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    reader.join(5)
+
+    first_present = None
+    rss_last = None
+    rss_max = None
+    frames = []
+    for stamp, line in list(lines):
+        if first_present is None and MARKER in line:
+            first_present = stamp
+        perf = PERF.search(line)
+        if perf:
+            rss_last = int(perf.group(1))
+            rss_max = max(rss_max or 0, rss_last)
+        parsed = parse_frames(line)
+        if parsed:
+            frames.append(parsed)
+    seconds = sum(item["seconds"] for item in frames)
+    fps = (sum(item["frames"] for item in frames) / seconds
+           if seconds else None)
+
+    log = None
+    if log_path is not None:
+        log_path.write_text("".join(f"[{stamp:9.3f}] {line}\n"
+                                    for stamp, line in lines))
+        log = str(log_path)
+
+    exit_code = process.returncode
+    if interrupted:
+        status, reason = "failed", "interrupted"
+    elif timed_out:
+        status, reason = "failed", f"timed out after {timeout:g}s"
+    elif exit_code != 0:
+        status, reason = "failed", f"exit code {exit_code}"
+    elif first_present is None:
+        status, reason = "failed", "no first-present line"
+    else:
+        status, reason = "ok", ""
+    return {"status": status, "reason": reason, "exit_code": exit_code,
+            "timed_out": timed_out, "interrupted": interrupted,
+            "first_present_s": first_present, "total_s": total,
+            "rss_last_mib": rss_last, "peak_rss_mib": rss_max, "fps": fps,
+            "frames": frames, "log": log}
+
+
+def stats(values: list[float]) -> dict | None:
+    if not values:
+        return None
+    return {"n": len(values), "median": statistics.median(values),
+            "min": min(values), "max": max(values)}
+
+
+def summarize(runs: list[dict]) -> dict:
+    return {key: stats([run[key] for run in runs if run[key] is not None])
+            for key, _ in METRICS}
+
+
+def _num(value: float | None, digits: int = 2) -> str:
+    return "-" if value is None else f"{value:.{digits}f}"
+
+
+def to_markdown(runs: list[dict], summary: dict) -> str:
+    header = ["run", "status", "exit"] + [label for _, label in METRICS]
+    lines = ["| " + " | ".join(header) + " |",
+             "|" + "|".join(["---:", "---", "---:"] + ["---:"] * len(METRICS))
+             + "|"]
+    for run in runs:
+        status = run["status"] if not run["reason"] else (
+            f"{run['status']} ({run['reason']})")
+        exit_code = "-" if run["exit_code"] is None else str(run["exit_code"])
+        cells = [str(run["index"]), status, exit_code]
+        cells += [_num(run[key], 1 if key == "peak_rss_mib" else 2)
+                  for key, _ in METRICS]
+        lines.append("| " + " | ".join(cells) + " |")
+    for name in ("median", "min", "max"):
+        cells = [f"**{name}**", "", ""]
+        for key, _ in METRICS:
+            entry = summary[key]
+            cells.append(_num(entry[name] if entry else None,
+                              1 if key == "peak_rss_mib" else 2))
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def split_command(argv: list[str]) -> tuple[list[str], list[str]]:
+    if "--" not in argv:
+        return argv, []
+    index = argv.index("--")
+    return argv[:index], argv[index + 1:]
+
+
+def positive(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
+
+
+def main(argv: list[str]) -> int:
+    options, command = split_command(argv)
+    parser = argparse.ArgumentParser(
+        prog="startup-bench", usage="%(prog)s [options] -- COMMAND [ARGS...]",
+        description="Time a command to its first presented frame.")
+    parser.add_argument("--runs", type=positive, default=3)
+    parser.add_argument("--after-present-ms", type=int, default=15000)
+    parser.add_argument("--timeout", type=float, default=180.0)
+    parser.add_argument("--json", type=Path, dest="json_path")
+    parser.add_argument("--log-dir", type=Path)
+    args = parser.parse_args(options)
+    if not command:
+        parser.error("missing COMMAND after --")
+    if args.after_present_ms < 0 or args.timeout <= 0:
+        parser.error("--after-present-ms and --timeout must be positive")
+    resolved = build_command(command, args.after_present_ms)
+    if args.log_dir:
+        args.log_dir.mkdir(parents=True, exist_ok=True)
+
+    runs: list[dict] = []
+    interrupted = False
+    for index in range(1, args.runs + 1):
+        log_path = args.log_dir / f"run-{index}.log" if args.log_dir else None
+        print(f"startup-bench: run {index}/{args.runs}", file=sys.stderr)
+        run = run_once(resolved, args.after_present_ms, args.timeout,
+                       log_path)
+        run["index"] = index
+        runs.append(run)
+        if run["status"] != "ok":
+            print(f"startup-bench: run {index} failed: {run['reason']}",
+                  file=sys.stderr)
+        if run.get("interrupted"):
+            interrupted = True
+            break
+    for run in runs:
+        run.pop("interrupted", None)
+
+    summary = summarize(runs)
+    print(to_markdown(runs, summary))
+    if args.json_path:
+        document = {"schema": SCHEMA, "command": resolved,
+                    "after_present_ms": args.after_present_ms,
+                    "runs": runs, "summary": summary}
+        args.json_path.write_text(json.dumps(document, indent=2) + "\n")
+    if interrupted:
+        return 130
+    return 0 if all(run["status"] == "ok" for run in runs) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
