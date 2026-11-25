@@ -62,13 +62,13 @@ has a `.sha256` beside it.
 
 ### AppImage
 
-Download `TODO: Nightcap-Mac-x86_64.AppImage` from the
+Download `Nightcap-Mac-x86_64.AppImage` from the
 [latest release](https://github.com/CoderDayton/nightcap-mac/releases/latest),
 make it executable, and run it:
 
 ```sh
-chmod +x TODO: Nightcap-Mac-x86_64.AppImage
-./TODO: Nightcap-Mac-x86_64.AppImage
+chmod +x Nightcap-Mac-x86_64.AppImage
+./Nightcap-Mac-x86_64.AppImage
 ```
 
 ### Arch Linux
