@@ -158,10 +158,6 @@ lists every key.
 - [Privacy](docs/PRIVACY.md): what Nightcap stores and what it connects to
 - [Contributing](CONTRIBUTING.md): building, the code map and code rules
 
-## License
-
-[GPL-3.0-or-later](LICENSE).
-
 ## Support
 
 Support Nightcap by giving it a star or with:
@@ -169,3 +165,7 @@ Support Nightcap by giving it a star or with:
 <a href='https://ko-fi.com/U7U01WTJF9' target='_blank'><img height='36' style='border:0px;height:36px;' src='https://storage.ko-fi.com/cdn/kofi2.png?v=6' border='0' alt='Buy Me a Coffee at ko-fi.com' /></a>
 
 LTC: `LdABR2ELRYrUESWZWrEk1uNx38gHHMuHUU`
+
+## License
+
+[GPL-3.0-or-later](LICENSE).
