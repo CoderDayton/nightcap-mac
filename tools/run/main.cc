@@ -873,7 +873,7 @@ int main(int argc, char** argv, char** envp) {
       std::fputs(nightcap::runtime::CommandLineUsage().c_str(), stdout);
       return 0;
     case nightcap::runtime::CommandMode::kVersion:
-      std::printf("nightcap %s\n",
+      std::printf("nightcap-mac %s\n",
                   nightcap::runtime::FormatBuildVersion(nightcap::runtime::CurrentBuildInfo()).c_str());
       return 0;
     case nightcap::runtime::CommandMode::kSettings:
