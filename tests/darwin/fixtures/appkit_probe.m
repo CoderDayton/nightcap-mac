@@ -633,4 +633,32 @@ int probe_alert_sheet_answer(void) {
   return (int)g_sheet_answer;
 }
 
+@interface NSTimer : NSObject
++ (id)scheduledTimerWithTimeInterval:(double)interval target:(id)target selector:(SEL)selector userInfo:(id)info repeats:(BOOL)repeats;
+- (void)invalidate;
+@end
+@interface NSApplication (Run)
+- (void)run;
+- (void)stop:(id)sender;
+@end
+
+static int g_loop_ticks;
+
+@interface LoopTicker : NSObject
+@end
+@implementation LoopTicker
+- (void)tick:(id)timer {
+  if (++g_loop_ticks < 40) return;
+  [timer invalidate];
+  [NSApp stop:nil];
+}
+@end
+
+int probe_run_with_timer(void) {
+  g_loop_ticks = 0;
+  [NSTimer scheduledTimerWithTimeInterval:0.0025 target:[LoopTicker new] selector:@selector(tick:) userInfo:nil repeats:YES];
+  [NSApp run];
+  return g_loop_ticks;
+}
+
 int main(void) { return 0; }

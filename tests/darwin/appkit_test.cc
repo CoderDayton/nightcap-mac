@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <ctime>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -71,6 +72,20 @@ TEST_F(DarwinAppKit, TitledWindowsAddATitleBarToTheFrame) { EXPECT_EQ(call("_pro
 TEST_F(DarwinAppKit, DisplayLinksTickOnTheRunLoopUntilInvalidated) { EXPECT_EQ(call("_probe_display_link_ticks"), 1); }
 
 TEST_F(DarwinAppKit, DisplayLinksHonourPreferredRateAndPause) { EXPECT_EQ(call("_probe_display_link_rate"), 1); }
+
+TEST_F(DarwinAppKit, TheAppLoopSleepsThroughTheLastMillisecondBeforeATimer) {
+  const auto cpu_ms = [] {
+    timespec t{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) / 1e6;
+  };
+  const auto wall_start = std::chrono::steady_clock::now();
+  const double cpu_start = cpu_ms();
+  EXPECT_EQ(call("_probe_run_with_timer"), 40);
+  const double cpu = cpu_ms() - cpu_start;
+  const double wall = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wall_start).count();
+  EXPECT_LT(cpu, wall * 0.1) << "the loop used " << cpu << " ms of CPU in " << wall << " ms";
+}
 
 TEST_F(DarwinAppKit, ContentViewFillsTheContentRect) {
   EXPECT_EQ(call("_probe_content_width"), 400);

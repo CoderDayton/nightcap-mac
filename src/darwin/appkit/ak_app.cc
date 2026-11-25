@@ -447,8 +447,13 @@ void app_run(Id app, Sel) {
   app_finish_launching(app, nullptr);
   g_stop = false;
   while (!g_stop) {
-    const double wait = std::min(runloop_next_wait(runloop_main()) * 1000.0, 100.0);
-    app_pump(static_cast<int>(wait));
+    const double wait = std::min(runloop_next_wait(runloop_main()), 0.1);
+    if (wait >= 0.001) {
+      app_pump(static_cast<int>(wait * 1000.0));
+      continue;
+    }
+    runloop_wait(runloop_main(), wait);
+    app_pump(0);
   }
   g_stop = false;
 }

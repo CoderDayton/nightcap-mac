@@ -208,6 +208,14 @@ double runloop_next_wait(Id loop) {
   return std::max(wait, 0.0);
 }
 
+void runloop_wait(Id loop, double seconds) {
+  if (seconds <= 0) return;
+  const auto ns = static_cast<long>(seconds * 1e9);
+  const timespec timeout{ns / 1'000'000'000, ns % 1'000'000'000};
+  pollfd fd{loop_of(loop).wake, POLLIN, 0};
+  ppoll(&fd, 1, &timeout, nullptr);
+}
+
 Id runloop_current() { return current_loop(); }
 Id runloop_main() { return main_loop(); }
 
@@ -227,6 +235,10 @@ int runloop_run(Id loop, double seconds, bool return_after_source) {
   const double deadline = now_seconds() + seconds;
   l.stop = false;
   for (;;) {
+    if (l.is_main) {
+      std::uint64_t woken;
+      [[maybe_unused]] const ssize_t cleared = read(l.wake, &woken, sizeof woken);
+    }
     void* pool = objc::pool_push();
     bool handled = false;
     std::vector<Id> timers, sources;
