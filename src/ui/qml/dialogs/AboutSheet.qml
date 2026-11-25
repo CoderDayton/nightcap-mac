@@ -98,12 +98,12 @@ Sheet {
         LinkButton {
             text: qsTr("Source code")
             detail: qsTr("Opens Nightcap's page on GitHub")
-            onClicked: sheet.desktop.openUrl("https://github.com/CoderDayton/nightcap")
+            onClicked: sheet.desktop.openUrl("https://github.com/CoderDayton/nightcap-mac")
         }
         LinkButton {
             text: qsTr("Report a problem")
             detail: qsTr("Opens Nightcap's issue list on GitHub")
-            onClicked: sheet.desktop.openUrl("https://github.com/CoderDayton/nightcap/issues")
+            onClicked: sheet.desktop.openUrl("https://github.com/CoderDayton/nightcap-mac/issues")
         }
         Item {
             Layout.fillWidth: true

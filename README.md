@@ -73,13 +73,13 @@ chmod +x Nightcap-Mac-x86_64.AppImage
 
 ### Arch Linux
 
-`TODO: nightcap-mac-bin` installs the latest release and `TODO: nightcap-mac-git`
+`nightcap-mac-bin` installs the latest release and `nightcap-mac-git`
 builds the current `main` branch. Install one or the other; they replace each
 other.
 
 ```sh
-paru -S TODO: nightcap-mac-bin    # or: yay -S TODO: nightcap-mac-bin
-paru -S TODO: nightcap-mac-git    # latest main, built from source
+paru -S nightcap-mac-bin    # or: yay -S nightcap-mac-bin
+paru -S nightcap-mac-git    # latest main, built from source
 ```
 
 Each release also has a pacman package:
@@ -107,7 +107,7 @@ sudo dnf install ./nightcap-mac-<version>-1.fc45.x86_64.rpm
 ### Flatpak
 
 ```sh
-flatpak install --user TODO: https://coderdayton.github.io/nightcap/nightcap-mac.flatpakref
+flatpak install --user https://coderdayton.github.io/nightcap/nightcap-mac.flatpakref
 flatpak run io.github.CoderDayton.nightcap-mac
 ```
 

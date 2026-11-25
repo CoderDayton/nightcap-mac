@@ -129,7 +129,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   meta = {
     description = "Runs Roblox's macOS client on Linux";
-    homepage = "https://github.com/CoderDayton/nightcap";
+    homepage = "https://github.com/CoderDayton/nightcap-mac";
     license = lib.licenses.gpl3Plus;
     platforms = [ "x86_64-linux" ];
     mainProgram = "nightcap";
