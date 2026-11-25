@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -65,8 +66,11 @@ void NoteFrame(double update_ms, double record_ms, bool shown) {
   const auto now = std::chrono::steady_clock::now();
   if (now - p.since < kPerfPeriod || p.frames == 0) return;
   const double seconds = std::chrono::duration<double>(now - p.since).count();
-  std::fprintf(stderr, "[perf] vr: %.1f frames/s to the headset, update %.2f ms (waits on the headset), record %.3f ms\n",
-               p.shown / seconds, p.update_ms / p.frames, p.shown > 0 ? p.record_ms / p.shown : 0.0);
+  std::fprintf(stderr,
+               "[perf] vr: %.1f frames/s to the headset, %.1f updates/s, update %.2f ms (waits on the headset), "
+               "record %.3f ms\n",
+               p.shown / seconds, p.frames / seconds, p.update_ms / p.frames,
+               p.shown > 0 ? p.record_ms / p.shown : 0.0);
   p.update_ms = p.record_ms = 0;
   p.frames = p.shown = 0;
   p.since = now;
@@ -115,6 +119,8 @@ vr::Options OptionsFrom(const config::VrSettings& settings) {
   return options;
 }
 
+void EndFrame(void* command_buffer);
+
 VrDeviceCalls Calls() {
   VrDeviceCalls calls;
   calls.active = [] { return g_headset->Active(); };
@@ -130,14 +136,19 @@ VrDeviceCalls Calls() {
   };
   calls.haptic = [](int hand, float amplitude) { g_headset->Haptic(hand, amplitude); };
   calls.recenter = [] { g_headset->Recenter(); };
+  calls.end_frame = EndFrame;
   return calls;
 }
 
-void Record(metal::FrameRecording& frame) {
-  void* ids[2] = {};
-  if (!vr_eye_textures(ids)) return;
-  const std::shared_ptr<metal::Texture> eyes[2] = {darwin::metal_texture_of(ids[0]), darwin::metal_texture_of(ids[1])};
-  if (eyes[0] == nullptr || eyes[1] == nullptr) return;
+// Logs each reason a frame skipped the headset, once.
+void Skipped(std::atomic<bool>& said, const char* why) {
+  if (!said.exchange(true)) std::fprintf(stderr, "[vr] a frame skipped the headset: %s\n", why);
+}
+
+using Eyes = std::array<std::shared_ptr<metal::Texture>, 2>;
+
+// May run on the encoding thread: it reads only what EndFrame resolved.
+void Record(metal::FrameRecording& frame, const Eyes& eyes) {
   const auto started = std::chrono::steady_clock::now();
   vr::EyeImage images[2];
   for (std::size_t eye = 0; eye < 2; ++eye) {
@@ -146,8 +157,26 @@ void Record(metal::FrameRecording& frame) {
     images[eye] = {eyes[eye]->image(), eyes[eye]->format().format,
                    {static_cast<std::uint32_t>(descriptor.width), static_cast<std::uint32_t>(descriptor.height)}};
   }
+  // False is routine (no headset frame due, or the runtime says not to
+  // render); real failures are logged where they happen.
   const bool shown = g_headset->Record(frame.commands(), images);
   NoteFrame(0, Ms(std::chrono::steady_clock::now() - started), shown);
+}
+
+// On the client's thread, before it commits; the encoding thread must not
+// read the client's eye objects.
+void EndFrame(void* command_buffer) {
+  static std::atomic<bool> no_eyes{false}, not_metal{false}, no_buffer{false};
+  void* ids[2] = {};
+  if (!vr_eye_textures(ids)) return Skipped(no_eyes, "the client has no eye textures");
+  Eyes eyes = {darwin::metal_texture_of(ids[0]), darwin::metal_texture_of(ids[1])};
+  if (eyes[0] == nullptr || eyes[1] == nullptr) return Skipped(not_metal, "an eye texture is not a Metal texture");
+  auto hook = std::make_shared<metal::CommitHook>();
+  hook->record = [eyes = std::move(eyes)](metal::FrameRecording& frame) { Record(frame, eyes); };
+  hook->submitted = [](bool ok) { g_headset->Submitted(ok); };
+  if (!darwin::metal_on_commit(command_buffer, std::move(hook))) {
+    Skipped(no_buffer, "the frame has no Metal command buffer");
+  }
 }
 
 void StartSession(metal::Device& device) {
@@ -204,10 +233,6 @@ bool StartVr(const config::VrSettings& settings, std::uintptr_t header_address, 
   };
   graphics::SetVulkanCreateHooks(std::move(vulkan_hooks));
   metal::SetDeviceCreatedHook(StartSession);
-  auto hook = std::make_shared<metal::PresentHook>();
-  hook->record = Record;
-  hook->submitted = [](bool ok) { g_headset->Submitted(ok); };
-  metal::SetPresentHook(std::move(hook));
   std::fprintf(stderr, "[vr] playing in the headset through %s\n", g_headset->runtime_name().c_str());
   return true;
 }

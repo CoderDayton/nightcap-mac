@@ -44,14 +44,6 @@ void Transition(VkCommandBuffer commands, Texture& texture, VkImageLayout layout
   texture.set_layout(layout);
 }
 
-namespace {
-
-std::atomic<std::shared_ptr<const PresentHook>> g_present_hook;
-
-}
-
-void SetPresentHook(std::shared_ptr<const PresentHook> hook) { g_present_hook.store(std::move(hook)); }
-
 void FrameRecording::Use(const std::shared_ptr<Texture>& texture, VkImageLayout layout) {
   Transition(commands_, *texture, layout);
   static_cast<CommandBuffer::State*>(state_)->Touch(texture);
@@ -533,6 +525,18 @@ void CommandBuffer::OnCompleted(std::function<void()> handler) {
   state_->submission.handlers.push_back(std::move(handler));
 }
 
+void CommandBuffer::OnCommit(std::shared_ptr<const CommitHook> hook) {
+  if (state_->committed) return;
+  if (Recorder* const tape = state_->recorder.get()) {
+    tape->Call("commit hook", [hook = std::move(hook)](CommandBuffer& to) {
+      to.OnCommit(hook);
+      return Result<void>{};
+    });
+    return;
+  }
+  state_->commit_hook = std::move(hook);
+}
+
 Result<void> CommandBuffer::Commit() {
   if (state_->committed) return fail("the command buffer was already committed");
   if (Recorder* const tape = state_->recorder.get()) {
@@ -559,7 +563,7 @@ Result<void> CommandBuffer::Commit() {
   std::erase_if(presents, [](const auto& drawable) { return !drawable->texture->IsLive(); });
   EndRenderPass();
   const bool runnable = held.live && !state_->broken;
-  const std::shared_ptr<const PresentHook> hook = presents.empty() ? nullptr : g_present_hook.load();
+  const std::shared_ptr<const CommitHook> hook = std::move(state_->commit_hook);
   if (hook != nullptr && runnable && hook->record) {
     FrameRecording recording(commands, state_.get());
     hook->record(recording);

@@ -312,6 +312,14 @@ void attachments_set(Id self, Sel, Id attachment, std::uint64_t index) {
 
 CommandBuffer& commands_of(Id buffer) { return *state<BufferState>(buffer)->commands; }
 
+bool on_commit(Id buffer, std::shared_ptr<const metal::CommitHook> hook) {
+  if (!is_kind(buffer, g_buffer_class)) return false;
+  BufferState& held = *state<BufferState>(buffer);
+  if (held.committed) return false;
+  held.commands->OnCommit(std::move(hook));
+  return true;
+}
+
 Id new_command_queue(Id device) {
   auto queue = CommandQueue::Create(device_of(device), encodes_on_worker());
   if (!queue) {

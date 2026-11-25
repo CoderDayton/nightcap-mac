@@ -41,6 +41,46 @@ TEST_F(MetalCommandTest, ClearsATextureAndReadsItBack) {
   }
 }
 
+class MetalCommitHookTest : public MetalCommandTest {
+ protected:
+  // The hook's commands run with the buffer's own, on a buffer with no drawable.
+  void ExpectHookRuns() {
+    auto texture = Target(kRGBA8Unorm, 16);
+    auto buffer = NewBuffer();
+    ASSERT_TRUE(texture && buffer);
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(texture, {1.0, 0.0, 0.0, 1.0})));
+    buffer->EndRenderPass();
+    auto hook = std::make_shared<CommitHook>();
+    std::atomic<int> recorded{0}, submitted{0};
+    hook->record = [&](FrameRecording& frame) {
+      EXPECT_NE(frame.commands(), VK_NULL_HANDLE);
+      frame.Use(texture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+      ++recorded;
+    };
+    hook->submitted = [&](bool ok) {
+      EXPECT_TRUE(ok);
+      ++submitted;
+    };
+    buffer->OnCommit(hook);
+    Run(*buffer);
+    EXPECT_EQ(recorded.load(), 1);
+    EXPECT_EQ(submitted.load(), 1);
+    EXPECT_EQ(texture->layout(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+
+    auto plain = NewBuffer();
+    ASSERT_TRUE(plain);
+    Run(*plain);
+    EXPECT_EQ(recorded.load(), 1);  // a hook runs on its own buffer only
+  }
+};
+class MetalWorkerCommitHookTest : public MetalCommitHookTest {
+ protected:
+  bool EncodesOnWorker() const override { return true; }
+};
+
+TEST_F(MetalCommitHookTest, RecordsIntoItsBufferAndHearsTheSubmit) { ExpectHookRuns(); }
+TEST_F(MetalWorkerCommitHookTest, RunsForABufferEncodedOnTheWorker) { ExpectHookRuns(); }
+
 TEST_F(MetalCommandTest, UploadsARegionWithARowPitchAndReadsItBack) {
   auto texture = Target(kRGBA8Unorm, 8);
   // 2x2 pixels in rows of 16 bytes: the second half of each row is padding.

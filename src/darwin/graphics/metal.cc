@@ -633,6 +633,16 @@ std::shared_ptr<metal::Texture> metal_texture_of(void* texture) {
 #endif
 }
 
+bool metal_on_commit(void* command_buffer, std::shared_ptr<const metal::CommitHook> hook) {
+#if NIGHTCAP_HAVE_METAL
+  return command_buffer != nullptr && mtl::on_commit(static_cast<fnd::Id>(command_buffer), std::move(hook));
+#else
+  (void)command_buffer;
+  (void)hook;
+  return false;
+#endif
+}
+
 namespace {
 
 // "Create" and "Copy": the caller owns what these return.

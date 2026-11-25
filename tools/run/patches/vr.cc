@@ -1,12 +1,14 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -38,7 +40,13 @@ constexpr std::size_t kEyeFramebuffers = 0x150, kEyeTextures = 0x170, kEyeWidth 
                       kEmulatorDevice = 0x198;
 constexpr std::size_t kMtlTexture = 0x68;
 constexpr std::int32_t kEmulatorEyeSize = 500;
-constexpr std::size_t kVtableSlots = 42;
+// Newer builds insert up to 3 slots before the eye-target slot (26 + shift),
+// moving it and everything after it.
+constexpr std::size_t kVtableSlots = 42, kMaxSlotShift = 3, kEyeTargetIndex = 26;
+// End-frame (28 + shift): DeviceMtl's present calls it with its frame before
+// committing the frame's command buffer, which it holds at +0x28. In VR the
+// client draws no window, so the eyes go to the headset from here.
+constexpr std::size_t kEndFrameIndex = 28, kFrameCommands = 0x28;
 enum Slot : std::size_t {
   kUpdate = 0x10,
   kHaptic = 0x18,
@@ -46,16 +54,36 @@ enum Slot : std::size_t {
   kGetState = 0x28,
   kName = 0x30,
   kType = 0x38,
-  kCreateEyeTargets = 0xd0,
 };
+// The eye-target function writes the valid, controller and ready bytes first.
+// Builds move its slot, so it is found by this, within the function's own
+// bytes: a neighbouring stub's window runs into it.
+constexpr unsigned char kSetsValid[] = {0x88, 0x8f, 0x47, 0x01, 0x00, 0x00, 0x88, 0x8f,
+                                        0x94, 0x00, 0x00, 0x00, 0x88, 0x8f, 0x44, 0x01};
+constexpr std::size_t kEyeTargetScan = 0x30;
+constexpr unsigned char kPopRet[] = {0x5d, 0xc3};
+// DeviceMtl::getVR (device slot 0x98) names the fields its present reads for
+// the VR device: mov rcx,[rdi+device]; xor eax,eax; test rcx,rcx; je;
+// cmp byte [rdi+enabled],0. They moved by 8 between builds.
+constexpr std::int16_t kDeviceGetVr[] = {0x55, 0x48, 0x89, 0xe5, 0x48, 0x8b, 0x8f, X,    X,    X,    X,    0x31, 0xc0,
+                                         0x48, 0x85, 0xc9, 0x74, X,    0x80, 0xbf, X,    X,    X,    X,    0x00};
+constexpr std::size_t kGetVrDeviceField = 7, kGetVrEnabledField = 20;
+constexpr std::size_t kDeletingDestructor = 1;
 // ValveIndex: 1 would swap Select and Start, 6 turns on the debug mirror.
 constexpr int kDeviceType = 3;
 
 VrDeviceCalls g_calls;
 std::mutex g_activate_lock;
 std::atomic<std::uintptr_t> g_emulator{0};
+// The graphics device that holds the emulator, and its VR-enabled byte.
+std::atomic<std::uintptr_t> g_device{0};
+std::atomic<unsigned char*> g_device_on{nullptr};
+std::uint32_t g_vr_field = 0;
+std::atomic<bool> g_emulator_deleted{false};
 bool g_failed = false;
-std::array<std::uintptr_t, 2 + kVtableSlots> g_vtable{};
+std::uintptr_t g_class_vtable = 0;
+std::array<std::uintptr_t, 2 + kVtableSlots + kMaxSlotShift> g_vtable{};
+std::size_t g_eye_target_slot = 0;
 
 std::mutex g_state_lock;
 alignas(8) std::array<unsigned char, kVrStateSize> g_state{};
@@ -82,6 +110,18 @@ void* emulator_state(void* out, std::uintptr_t) {
 }
 
 const char* emulator_name(std::uintptr_t) { return "Nightcap OpenXR"; }
+// VisualEngine and DeviceMtl both delete their VR device; it is left to exit,
+// as either may still use it.
+void emulator_delete(std::uintptr_t self) {
+  if (self == g_emulator.load(std::memory_order_acquire)) g_emulator_deleted.store(true, std::memory_order_release);
+}
+
+using EndFrame = void (*)(std::uintptr_t, std::uintptr_t);
+EndFrame g_original_end = nullptr;
+void emulator_end_frame(std::uintptr_t self, std::uintptr_t frame) {
+  g_original_end(self, frame);
+  g_calls.end_frame(frame != 0 ? field<void*>(frame, kFrameCommands) : nullptr);
+}
 int emulator_type(std::uintptr_t) { return kDeviceType; }
 
 bool is_emulator(std::uintptr_t emulator) {
@@ -92,18 +132,46 @@ bool is_emulator(std::uintptr_t emulator) {
   return name != 0 && std::string_view(reinterpret_cast<const char*>(name)) == kEmulatorType;
 }
 
-// Gives this one object a vtable with Nightcap's slots and makes its eye
-// targets, which nothing in the client does.
+bool make_vtable(std::uintptr_t vtable) {
+  const std::optional<std::size_t> eye_targets =
+      find_eye_target_slot({reinterpret_cast<const std::uintptr_t*>(vtable), kVtableSlots});
+  if (!eye_targets || *eye_targets / 8 < kEyeTargetIndex || *eye_targets / 8 > kEyeTargetIndex + kMaxSlotShift) {
+    return false;
+  }
+  const std::size_t shift = *eye_targets / 8 - kEyeTargetIndex;
+  std::memcpy(g_vtable.data(), reinterpret_cast<const void*>(vtable - 16),
+              (2 + kVtableSlots + shift) * sizeof(std::uintptr_t));
+  std::uintptr_t* slots = g_vtable.data() + 2;
+  slots[kUpdate / 8] = reinterpret_cast<std::uintptr_t>(&emulator_update);
+  slots[kHaptic / 8] = reinterpret_cast<std::uintptr_t>(&emulator_haptic);
+  slots[kRecenter / 8] = reinterpret_cast<std::uintptr_t>(&emulator_recenter);
+  slots[kGetState / 8] = reinterpret_cast<std::uintptr_t>(&emulator_state);
+  slots[kName / 8] = reinterpret_cast<std::uintptr_t>(&emulator_name);
+  slots[kType / 8] = reinterpret_cast<std::uintptr_t>(&emulator_type);
+  slots[kDeletingDestructor] = reinterpret_cast<std::uintptr_t>(&emulator_delete);
+  g_original_end = reinterpret_cast<EndFrame>(slots[kEndFrameIndex + shift]);
+  slots[kEndFrameIndex + shift] = reinterpret_cast<std::uintptr_t>(&emulator_end_frame);
+  g_class_vtable = vtable;
+  g_eye_target_slot = *eye_targets;
+  return true;
+}
+
+// Gives this one object Nightcap's vtable and makes its eye targets, which
+// nothing in the client does. A later emulator takes over only once the one
+// in use was deleted and its device does not hold it: a graphics device made
+// again. Further views on the same device keep using the one it holds.
 bool activate(std::uintptr_t engine, std::uintptr_t emulator) {
+  using CreateEyeTargets = void (*)(std::uintptr_t, std::uintptr_t);
   const std::lock_guard guard(g_activate_lock);
-  if (g_emulator.load(std::memory_order_acquire) == emulator) return true;
+  const std::uintptr_t current = g_emulator.load(std::memory_order_acquire);
+  if (current == emulator) return true;
   if (g_failed) return false;
   const auto fail = [](const char* why) {
     std::fprintf(stderr, "[vr] the client's VR device is not as expected (%s); staying on the desktop\n", why);
     g_failed = true;
     return false;
   };
-  if (g_emulator.load(std::memory_order_acquire) != 0) return fail("a second VR device");
+  if (current != 0 && !g_emulator_deleted.load(std::memory_order_acquire)) return false;
   if (!is_emulator(emulator)) return fail("not DebugDeviceVR");
   const auto device = field<std::uintptr_t>(emulator, kEmulatorDevice);
   if (device == 0 || device != field<std::uintptr_t>(engine, kEngineDevice)) return fail("device");
@@ -112,37 +180,52 @@ bool activate(std::uintptr_t engine, std::uintptr_t emulator) {
     return fail("eye size");
   }
 
+  const auto get_vr = read_at<std::uintptr_t>(reinterpret_cast<const void*>(field<std::uintptr_t>(device, 0) + kDeviceVrSlot));
+  if (!matches(kDeviceGetVr, reinterpret_cast<const unsigned char*>(get_vr))) return fail("graphics device");
+  const std::uint32_t vr_field = read_at<std::uint32_t>(reinterpret_cast<const void*>(get_vr + kGetVrDeviceField));
+  const std::uint32_t on_field = read_at<std::uint32_t>(reinterpret_cast<const void*>(get_vr + kGetVrEnabledField));
+  const auto held = field<std::uintptr_t>(device, vr_field);
+  if (current != 0 && held == current) return false;
+  if (held != 0) return fail("the graphics device has a VR device");
+
   const auto vtable = field<std::uintptr_t>(emulator, 0);
-  std::memcpy(g_vtable.data(), reinterpret_cast<const void*>(vtable - 16), sizeof g_vtable);
-  std::uintptr_t* slots = g_vtable.data() + 2;
-  slots[kUpdate / 8] = reinterpret_cast<std::uintptr_t>(&emulator_update);
-  slots[kHaptic / 8] = reinterpret_cast<std::uintptr_t>(&emulator_haptic);
-  slots[kRecenter / 8] = reinterpret_cast<std::uintptr_t>(&emulator_recenter);
-  slots[kGetState / 8] = reinterpret_cast<std::uintptr_t>(&emulator_state);
-  slots[kName / 8] = reinterpret_cast<std::uintptr_t>(&emulator_name);
-  slots[kType / 8] = reinterpret_cast<std::uintptr_t>(&emulator_type);
+  if (g_class_vtable == 0 && !make_vtable(vtable)) return fail("no eye-target slot");
+  if (vtable != g_class_vtable) return fail("a different VR device class");
 
   std::uint32_t width = 0, height = 0;
   g_calls.eye_size(&width, &height);
   std::memcpy(reinterpret_cast<void*>(emulator + kEyeWidth), &width, sizeof width);
   std::memcpy(reinterpret_cast<void*>(emulator + kEyeHeight), &height, sizeof height);
-  using CreateEyeTargets = void (*)(std::uintptr_t, std::uintptr_t);
-  reinterpret_cast<CreateEyeTargets>(read_at<std::uintptr_t>(reinterpret_cast<const void*>(vtable + kCreateEyeTargets)))(
+  reinterpret_cast<CreateEyeTargets>(read_at<std::uintptr_t>(reinterpret_cast<const void*>(vtable + g_eye_target_slot)))(
       emulator, device);
   for (std::size_t eye = 0; eye < 2; ++eye) {
     if (field<std::uintptr_t>(emulator, kEyeFramebuffers + eye * 16) == 0) return fail("no eye targets");
   }
-  const auto ours = reinterpret_cast<std::uintptr_t>(slots);
+  const auto ours = reinterpret_cast<std::uintptr_t>(g_vtable.data() + 2);
   std::memcpy(reinterpret_cast<void*>(emulator), &ours, sizeof ours);
+  std::memcpy(reinterpret_cast<void*>(device + vr_field), &emulator, sizeof emulator);
+  *reinterpret_cast<unsigned char*>(device + on_field) = 1;
+  g_vr_field = vr_field;
+  g_device.store(device, std::memory_order_relaxed);
+  g_device_on.store(reinterpret_cast<unsigned char*>(device + on_field), std::memory_order_relaxed);
+  g_emulator_deleted.store(false, std::memory_order_relaxed);
   g_emulator.store(emulator, std::memory_order_release);
-  std::fprintf(stderr, "[vr] client VR device on, eyes %ux%u\n", width, height);
+  std::fprintf(stderr, "[vr] client VR device on%s, eyes %ux%u\n", current != 0 ? " for a new graphics device" : "",
+               width, height);
   return true;
 }
 
 std::uintptr_t get_vr_device(std::uintptr_t engine) {
   const auto emulator = field<std::uintptr_t>(engine, kEngineEmulator);
-  if (emulator != 0 && g_calls.active() && activate(engine, emulator)) return emulator;
+  const bool active = emulator != 0 && g_calls.active();
   const auto device = field<std::uintptr_t>(engine, kEngineDevice);
+  // The device draws to the headset only while it is on, else to the window.
+  const std::uintptr_t ours = g_emulator.load(std::memory_order_acquire);
+  if (emulator != 0 && ours != 0 && device == g_device.load(std::memory_order_relaxed) &&
+      field<std::uintptr_t>(device, g_vr_field) == ours) {
+    *g_device_on.load(std::memory_order_relaxed) = active ? 1 : 0;
+  }
+  if (active && activate(engine, emulator)) return emulator;
   using VrOf = std::uintptr_t (*)(std::uintptr_t);
   return reinterpret_cast<VrOf>(field<std::uintptr_t>(field<std::uintptr_t>(device, 0), kDeviceVrSlot))(device);
 }
@@ -179,6 +262,19 @@ bool install_vr_patches(std::uintptr_t header_address, const VrDeviceCalls& call
   if (log.jump(sites->get_device, reinterpret_cast<const void*>(&get_vr_device))) return true;
   write_code(sites->emulator_gate, gate);
   return false;
+}
+
+std::optional<std::size_t> find_eye_target_slot(std::span<const std::uintptr_t> slots) {
+  std::optional<std::size_t> found;
+  for (std::size_t slot = 0; slot < slots.size(); ++slot) {
+    if (slots[slot] == 0) continue;  // past the vtable's end
+    const std::span code(reinterpret_cast<const unsigned char*>(slots[slot]), kEyeTargetScan);
+    const auto end = std::ranges::search(code, kPopRet).begin();
+    if (std::ranges::search(code.begin(), end, std::begin(kSetsValid), std::end(kSetsValid)).empty()) continue;
+    if (found) return std::nullopt;
+    found = slot * 8;
+  }
+  return found;
 }
 
 bool vr_eye_textures(void* (&textures)[2]) {

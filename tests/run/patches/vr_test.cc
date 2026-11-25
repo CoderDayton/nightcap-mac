@@ -65,5 +65,45 @@ TEST(VrPatchTest, RefusesAMissingGetter) {
   EXPECT_FALSE(locate_vr(text));
 }
 
+// A stub that ends right where the eye-target function starts, as in the
+// client, then the function setting the valid, controller and ready bytes.
+const std::vector<unsigned char> kStubThenEyeTargets = {
+    0x55, 0x48, 0x89, 0xe5, 0x5d, 0xc3,
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x48, 0x89, 0x75, 0xc8, 0xb1, 0x01,
+    0x88, 0x8f, 0x47, 0x01, 0x00, 0x00, 0x88, 0x8f, 0x94, 0x00, 0x00, 0x00, 0x88, 0x8f, 0x44, 0x01, 0x00, 0x00};
+const std::vector<unsigned char> kOtherStub = {0x55, 0x48, 0x89, 0xe5, 0x31, 0xc0, 0x5d, 0xc3};
+constexpr std::size_t kStubAt = 0x00, kEyeTargetsAt = 0x06, kOthersAt = 0x100;
+
+struct Vtable {
+  std::vector<unsigned char> code = std::vector<unsigned char>(0x400, 0xcc);
+  std::vector<std::uintptr_t> slots;
+  explicit Vtable(std::size_t eye_targets_slot) {
+    std::copy(kStubThenEyeTargets.begin(), kStubThenEyeTargets.end(), code.begin());
+    for (std::size_t slot = 0; slot < 42; ++slot) {
+      std::copy(kOtherStub.begin(), kOtherStub.end(), code.begin() + static_cast<std::ptrdiff_t>(kOthersAt + slot * 8));
+      slots.push_back(Address(kOthersAt + slot * 8));
+    }
+    slots[eye_targets_slot] = Address(kEyeTargetsAt);
+    slots[6] = Address(kStubAt);
+  }
+  std::uintptr_t Address(std::size_t at) const { return reinterpret_cast<std::uintptr_t>(code.data() + at); }
+};
+
+TEST(VrPatchTest, FindsTheEyeTargetSlotWhereverTheBuildPutsIt) {
+  for (const std::size_t slot : {std::size_t{0xd0 / 8}, std::size_t{0xe8 / 8}}) {
+    const Vtable vtable(slot);
+    EXPECT_EQ(find_eye_target_slot(vtable.slots), slot * 8);
+  }
+}
+
+TEST(VrPatchTest, RefusesNoneOrTwoEyeTargetSlots) {
+  Vtable none(0xd0 / 8);
+  none.slots[0xd0 / 8] = none.Address(kOthersAt);
+  EXPECT_FALSE(find_eye_target_slot(none.slots));
+  Vtable two(0xd0 / 8);
+  two.slots[0xe8 / 8] = two.Address(kEyeTargetsAt);
+  EXPECT_FALSE(find_eye_target_slot(two.slots));
+}
+
 }
 }

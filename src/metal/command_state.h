@@ -136,6 +136,7 @@ struct CommandBuffer::State {
   Submission submission;
   std::shared_ptr<Completion> completion;
   std::vector<std::shared_ptr<Layer::Drawable>> presents;
+  std::shared_ptr<const CommitHook> commit_hook;
   std::vector<std::shared_ptr<Texture>> touched;
   std::vector<const Texture*> drawn;
   bool in_pass = false;

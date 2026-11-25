@@ -15,6 +15,7 @@
 namespace nightcap::metal {
 class Buffer;
 class CommandBuffer;
+struct CommitHook;
 class ComputePipeline;
 struct DepthStencil;
 class Device;
@@ -146,6 +147,8 @@ struct EncoderState {
   std::shared_ptr<metal::ComputePipeline> pipeline;
 };
 metal::CommandBuffer& commands_of(fnd::Id command_buffer);
+// False when `command_buffer` is not one the client made, or was committed.
+bool on_commit(fnd::Id command_buffer, std::shared_ptr<const metal::CommitHook> hook);
 metal::CommandBuffer& encoder_commands(fnd::Id encoder);
 // Logs a failed call. A call that fails does so every frame: each reason is
 // logged once.

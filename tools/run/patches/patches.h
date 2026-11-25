@@ -80,6 +80,8 @@ struct VrDeviceCalls {
   void (*update)(void* state) = nullptr;
   void (*haptic)(int hand, float amplitude) = nullptr;
   void (*recenter)() = nullptr;
+  // Each frame, before the client commits `command_buffer` (an id<MTLCommandBuffer>, or null).
+  void (*end_frame)(void* command_buffer) = nullptr;
 };
 
 struct VrSites {
@@ -90,6 +92,9 @@ struct VrSites {
 std::optional<VrSites> locate_vr(std::span<unsigned char> text);
 // Nothing is patched when an anchor is missing.
 bool install_vr_patches(std::uintptr_t header_address, const VrDeviceCalls& calls);
+// Byte offset of the emulator's eye-target slot (0xd0 or 0xe8 so far), or
+// nothing unless exactly one slot matches.
+std::optional<std::size_t> find_eye_target_slot(std::span<const std::uintptr_t> slots);
 // The eyes' id<MTLTexture>, once the client's VR device is on.
 bool vr_eye_textures(void* (&textures)[2]);
 

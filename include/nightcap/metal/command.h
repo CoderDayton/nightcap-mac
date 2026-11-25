@@ -77,8 +77,7 @@ struct Viewport {
 
 class CommandQueue;
 
-// Commands added to a buffer that presents a drawable, recorded just before
-// it is submitted.
+// Commands a commit hook adds to its buffer, recorded just before it is submitted.
 class FrameRecording {
  public:
   VkCommandBuffer commands() const { return commands_; }
@@ -93,12 +92,10 @@ class FrameRecording {
 };
 
 // `submitted` runs after the submit, false when it failed or nothing ran.
-struct PresentHook {
+struct CommitHook {
   std::function<void(FrameRecording&)> record;
   std::function<void(bool submitted)> submitted;
 };
-// Null removes it.
-void SetPresentHook(std::shared_ptr<const PresentHook> hook);
 
 template <class T>
 using Lookup = const std::shared_ptr<T>& (*)(void* handle, std::shared_ptr<T>& keep);
@@ -182,6 +179,8 @@ class CommandBuffer final {
 
   void PresentDrawable(std::shared_ptr<Layer::Drawable> drawable);
   void OnCompleted(std::function<void()> handler);
+  // Runs at Commit; a later call replaces it.
+  void OnCommit(std::shared_ptr<const CommitHook> hook);
 
   // Once only. The buffer's work continues after this object is destroyed.
   Result<void> Commit();
