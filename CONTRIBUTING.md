@@ -123,8 +123,16 @@ in a scratch folder and don't install them over your own setup.
 |---|---|
 | AppImage | `make appimage` |
 | Arch | `make arch` or `makepkg` in `packaging/arch/` |
+| DEB (Ubuntu 26.04) | `make deb` |
+| RPM (Fedora 44, 45) | `make rpm`, or `make rpm FEDORA=45` for one release |
 | Flatpak | `make flatpak-build` (installs beside the 0.x Flatpak) |
 | Nix | `nix build` (untested) |
 
 The Arch, Flatpak and Nix recipes pin LLVM and the Apple tags by checksum, so
 they build offline.
+
+`make deb` and `make rpm` build inside a container (podman, or docker) from
+the distro's own packages and write each package with a `.sha256` beside it.
+They fetch LLVM and the Apple sources by tag on the first run, into
+`~/.cache/nightcap-packages`, and stop if configure would leave out any part
+of Nightcap.

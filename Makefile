@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := all
-.PHONY: all build debug test install uninstall run settings appimage arch flatpak flatpak-build run-flatpak update payload-status payload-rollback submodules clean clean-all help
+.PHONY: all build debug test install uninstall run settings appimage arch deb rpm flatpak flatpak-build run-flatpak update payload-status payload-rollback submodules clean clean-all help
 
 BUILD_DIR         ?= build-rel
 DEBUG_DIR         ?= build
@@ -9,6 +9,7 @@ JOBS              := $(shell nproc)
 PREFIX            ?= /usr
 DIST              ?= dist
 APPIMAGE          ?= $(DIST)/Nightcap-x86_64.AppImage
+FEDORA            ?= 44 45
 FLATPAK_BUILD_DIR ?= build-flatpak
 FLATPAK_MANIFEST  ?= packaging/flatpak/io.github.CoderDayton.nightcap-mac.yml
 
@@ -54,6 +55,12 @@ appimage: build ## AppImage from the Release build (needs quick-sharun)
 
 arch: ## Arch package of this checkout, written to dist/
 	@env -C packaging/arch PKGDEST="$(abspath $(DIST))" NIGHTCAP_SOURCE_DIR="$(CURDIR)" makepkg -f
+
+deb: ## Ubuntu 26.04 DEB of this checkout, built in a container, written to dist/
+	@packaging/distro/build.sh --distro ubuntu-26.04 --out "$(DIST)"
+
+rpm: ## Fedora RPMs of this checkout (FEDORA="44 45"), built in containers, written to dist/
+	@for v in $(FEDORA); do packaging/distro/build.sh --distro fedora-$$v --out "$(DIST)" || exit 1; done
 
 flatpak: ## Build and install the Flatpak for this user
 	@flatpak-builder --user --install --force-clean "$(FLATPAK_BUILD_DIR)" "$(FLATPAK_MANIFEST)"

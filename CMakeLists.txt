@@ -63,6 +63,7 @@ add_subdirectory(tools/update)
 include(NightcapMachOFixtures)
 include(NightcapLibcxx)
 include(NightcapInstall)
+include(NightcapPackage)
 
 include(CTest)
 if(BUILD_TESTING)

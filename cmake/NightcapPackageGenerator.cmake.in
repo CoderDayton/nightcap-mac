@@ -1,0 +1,8 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+if(CPACK_GENERATOR STREQUAL "DEB")
+  set(CPACK_INSTALLED_DIRECTORIES "@_extra@/deb;.")
+elseif(CPACK_GENERATOR STREQUAL "RPM")
+  set(CPACK_INSTALLED_DIRECTORIES "@_extra@/rpm;.")
+endif()
