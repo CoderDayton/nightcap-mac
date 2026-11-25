@@ -24,6 +24,7 @@ Arguments ParseArguments(std::span<const std::string_view> arguments) {
   if (flag == "--warning") return OneShot(Mode::kWarning, rest);
   if (flag == "--monitor" && rest.empty()) return {Mode::kMonitor, std::nullopt};
   if (flag == "--progress-monitor" && rest.empty()) return {Mode::kProgress, std::nullopt};
+  if (flag == "--alert" && rest.empty()) return {Mode::kAlert, std::nullopt};
   return {Mode::kInvalid, std::nullopt};
 }
 

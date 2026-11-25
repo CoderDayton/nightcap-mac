@@ -94,6 +94,14 @@ void FeedDialog(DialogSession& session, Mode mode) {
     session.OnPacket(desktop::kPacketPercent, "43");
     return;
   }
+  if (mode == Mode::kAlert) {
+    session.OnPacket(desktop::kPacketHeading, "Roblox");
+    session.OnPacket(desktop::kPacketMessage, "Failed to load settings.\n\nError Code: 1001");
+    session.OnPacket(desktop::kPacketButton, "Retry");
+    session.OnPacket(desktop::kPacketButton, "Cancel");
+    session.OnPacket(desktop::kPacketFailure, QByteArray());
+    return;
+  }
   if (mode != Mode::kMonitor) return;
   session.OnPacket(desktop::kPacketMessage,
                    "Nightcap could not start Roblox.\n\n"

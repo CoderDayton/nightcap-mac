@@ -585,4 +585,52 @@ int probe_editor_read_only(void) {
   return 0;
 }
 
+@interface NSTextField : NSView
++ (id)labelWithString:(id)text;
+@end
+@interface NSAlert : NSObject
+- (void)setMessageText:(id)text;
+- (void)setInformativeText:(id)text;
+- (void)setAccessoryView:(id)view;
+- (id)addButtonWithTitle:(id)title;
+- (NSInteger)runModal;
+- (void)beginSheetModalForWindow:(id)window completionHandler:(void (^)(NSInteger))handler;
+@end
+
+static NSInteger g_sheet_answer = -1;
+
+int probe_alert_modal(void) {
+  NSAlert* alert = [[NSAlert alloc] init];
+  [alert setMessageText:@"Roblox"];
+  [alert setInformativeText:@"Authentication failed."];
+  [alert setAccessoryView:[NSTextField labelWithString:@"Error Code: 403"]];
+  [alert addButtonWithTitle:@"Retry"];
+  [alert addButtonWithTitle:@"Cancel"];
+  return (int)[alert runModal];
+}
+
+int probe_alert_without_buttons(void) {
+  NSAlert* alert = [[NSAlert alloc] init];
+  [alert setMessageText:@"Roblox"];
+  return (int)[alert runModal];
+}
+
+int probe_alert_sheet(void) {
+  g_sheet_answer = -1;
+  NSAlert* alert = [[NSAlert alloc] init];
+  [alert setMessageText:@"Roblox"];
+  [alert addButtonWithTitle:@"Continue"];
+  [alert addButtonWithTitle:@"Cancel"];
+  [alert beginSheetModalForWindow:g_window
+                completionHandler:^(NSInteger answer) {
+                  g_sheet_answer = answer;
+                }];
+  return (int)g_sheet_answer;
+}
+
+int probe_alert_sheet_answer(void) {
+  [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+  return (int)g_sheet_answer;
+}
+
 int main(void) { return 0; }

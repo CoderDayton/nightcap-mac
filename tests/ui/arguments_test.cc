@@ -39,6 +39,8 @@ TEST(ArgumentsTest, MonitorsReadPackets) {
   EXPECT_TRUE(Parse({"--monitor"}).reads_packets());
   EXPECT_EQ(Parse({"--progress-monitor"}).mode, Mode::kProgress);
   EXPECT_TRUE(Parse({"--progress-monitor"}).is_dialog());
+  EXPECT_EQ(Parse({"--alert"}).mode, Mode::kAlert);
+  EXPECT_TRUE(Parse({"--alert"}).reads_packets());
 }
 
 TEST(ArgumentsTest, AnythingElseIsRefused) {
@@ -47,6 +49,7 @@ TEST(ArgumentsTest, AnythingElseIsRefused) {
                                                   {"--message", "a", "b"},
                                                   {"--monitor", "x"},
                                                   {"--progress-monitor", "x"},
+                                                  {"--alert", "x"},
                                                   {"message"},
                                                   {""}}) {
     EXPECT_EQ(ParseArguments(arguments).mode, Mode::kInvalid) << arguments.front();

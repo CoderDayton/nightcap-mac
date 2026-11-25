@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "nightcap/desktop/dialog_packets.h"
 #include "nightcap/runtime/env.h"
@@ -40,6 +41,8 @@ class DialogHelper {
                              const std::filesystem::path& log_folder = {}) const;
   bool Show(DialogKind kind, std::string_view message, const std::filesystem::path& log_folder = {}) const;
   std::optional<DialogMonitor> StartMonitor(std::string_view mode_flag) const;
+  std::optional<std::size_t> Ask(std::string_view heading, std::string_view message,
+                                 const std::vector<std::string>& buttons) const;
 
  private:
   explicit DialogHelper(std::filesystem::path program) : program_(std::move(program)) {}
@@ -60,6 +63,7 @@ class DialogMonitor {
   bool SendPercent(int percent);
   void Finish(char kind);
   pid_t Release();
+  std::optional<int> Wait();
 
  private:
   friend class DialogHelper;

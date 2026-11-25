@@ -60,10 +60,13 @@ std::optional<pid_t> spawn(const std::filesystem::path& program, std::vector<std
   return pid;
 }
 
-void wait_for(pid_t pid) {
+std::optional<int> wait_for(pid_t pid) {
   int status = 0;
-  while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+  pid_t done = -1;
+  while ((done = ::waitpid(pid, &status, 0)) < 0 && errno == EINTR) {
   }
+  if (done != pid || !WIFEXITED(status)) return std::nullopt;
+  return WEXITSTATUS(status);
 }
 
 }
@@ -109,6 +112,22 @@ bool DialogHelper::Show(DialogKind kind, std::string_view message, const std::fi
   if (!pid) return false;
   wait_for(*pid);
   return true;
+}
+
+std::optional<std::size_t> DialogHelper::Ask(std::string_view heading, std::string_view message,
+                                             const std::vector<std::string>& buttons) const {
+  std::optional<DialogMonitor> monitor = StartMonitor("--alert");
+  if (!monitor) return std::nullopt;
+  (void)monitor->Send(kPacketHeading, heading);
+  (void)monitor->Send(kPacketMessage, message);
+  const std::size_t offered = std::min(buttons.size(), kAlertMostButtons);
+  for (std::size_t i = 0; i < offered; ++i) (void)monitor->Send(kPacketButton, buttons[i]);
+  if (!monitor->Send(kPacketFailure, {})) return std::nullopt;
+  const std::optional<int> code = monitor->Wait();
+  if (!code || *code < kAlertExitFirstButton) return std::nullopt;
+  const auto picked = static_cast<std::size_t>(*code - kAlertExitFirstButton);
+  if (picked >= std::max<std::size_t>(offered, 1)) return std::nullopt;
+  return picked;
 }
 
 std::optional<DialogMonitor> DialogHelper::StartMonitor(std::string_view mode_flag) const {
@@ -158,6 +177,13 @@ pid_t DialogMonitor::Release() {
   const pid_t helper = std::exchange(helper_, -1);
   Finish(kPacketFailure);
   return helper;
+}
+
+std::optional<int> DialogMonitor::Wait() {
+  const pid_t helper = std::exchange(helper_, -1);
+  const std::optional<int> code = helper > 0 ? wait_for(helper) : std::nullopt;
+  if (channel_ >= 0) ::close(std::exchange(channel_, -1));
+  return code;
 }
 
 void DialogMonitor::Finish(char kind) {

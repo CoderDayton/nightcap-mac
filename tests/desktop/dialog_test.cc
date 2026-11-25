@@ -25,7 +25,7 @@ using nightcap::test_support::ScratchDir;
 using nightcap::test_support::WriteFile;
 
 constexpr std::string_view kFakeHelper = R"(#!/usr/bin/env python3
-import os, sys, time
+import os, select, sys, time
 log = open(os.environ["NIGHTCAP_TEST_DIALOG_LOG"], "a")
 one_shot = sys.argv[1] in ("--message", "--warning")
 if one_shot:
@@ -43,7 +43,12 @@ while True:
         log.write("log:" + packet[1:].decode() + "\n")
     log.flush()
     if packet[:1] in (b"S", b"F"):
+        if sys.argv[1] == "--alert":
+            ready = select.select([0], [], [], 0.2)[0]
+            log.write("parent gone\n" if ready else "parent waits\n")
+            log.flush()
         break
+sys.exit(int(os.environ.get("NIGHTCAP_TEST_DIALOG_EXIT", "0")))
 )";
 
 class DialogTest : public ::testing::Test {
@@ -58,7 +63,10 @@ class DialogTest : public ::testing::Test {
                                    {"XDG_STATE_HOME", (dir_.path() / "state").string()},
                                    {std::string(kFailureDialogHelperVariable), helper().string()}});
   }
-  void TearDown() override { ::unsetenv("NIGHTCAP_TEST_DIALOG_LOG"); }
+  void TearDown() override {
+    ::unsetenv("NIGHTCAP_TEST_DIALOG_LOG");
+    ::unsetenv("NIGHTCAP_TEST_DIALOG_EXIT");
+  }
 
   fs::path helper() const { return dir_.path() / "fake_dialog"; }
   fs::path log() const { return dir_.path() / "dialog.log"; }
@@ -125,6 +133,19 @@ TEST_F(DialogTest, MonitorSendsPacketsAndFinishes) {
     EXPECT_FALSE(monitor->Send('M', "late"));
   }
   EXPECT_EQ(ReadFile(log()), "MUpdating Roblox\n%100\nS\nF\n");
+}
+
+TEST_F(DialogTest, AlertsSendTheirPartsAndReadTheButtonFromTheExit) {
+  const std::optional<DialogHelper> helper = DialogHelper::Find(environment_);
+  ASSERT_TRUE(helper);
+  ::setenv("NIGHTCAP_TEST_DIALOG_EXIT", std::to_string(kAlertExitFirstButton + 1).c_str(), 1);
+  EXPECT_EQ(helper->Ask("Roblox", "Leave Roblox?", {"Continue", "Cancel"}), std::optional<std::size_t>(1));
+  EXPECT_EQ(ReadFile(log()), "HRoblox\nMLeave Roblox?\nBContinue\nBCancel\nF\nparent waits\n")
+      << "the channel stays open while the alert is up, so the helper sees the game go";
+  ::setenv("NIGHTCAP_TEST_DIALOG_EXIT", std::to_string(kAlertExitFirstButton + 1).c_str(), 1);
+  EXPECT_FALSE(helper->Ask("Roblox", "x", {"OK"})) << "a button that was not offered";
+  ::setenv("NIGHTCAP_TEST_DIALOG_EXIT", "1", 1);
+  EXPECT_FALSE(helper->Ask("Roblox", "x", {"OK"}));
 }
 
 std::size_t thread_count() {

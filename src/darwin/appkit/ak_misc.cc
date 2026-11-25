@@ -6,11 +6,14 @@
 
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 
 #include "foundation/fnd_string.h"
 #include "ak.h"
@@ -22,6 +25,7 @@ namespace nightcap::darwin::ak {
 namespace {
 
 constexpr std::int64_t kAlertFirstButton = 1000;
+std::atomic<AlertHandler> g_alert_handler{nullptr};
 constexpr std::uint64_t kNotFound = ~std::uint64_t{0} >> 1;
 
 Id fresh(Class cls) { return msg(cmsg(cls, "alloc"), "init"); }
@@ -209,14 +213,63 @@ Id alert_add_button(Id self, Sel, Id title) {
   return button;
 }
 Id alert_buttons(Id self, Sel) { return object_prop(self, "buttons") != nullptr ? object_prop(self, "buttons") : array_from({}); }
+std::string text_prop(Id object, const char* name) {
+  Id text = object != nullptr ? object_prop(object, name) : nullptr;
+  return text != nullptr ? utf8_of(text) : std::string();
+}
+AlertRequest alert_request(Id self) {
+  AlertRequest alert{text_prop(self, "messageText"), text_prop(self, "informativeText"), {}};
+  const std::string accessory = text_prop(object_prop(self, "accessoryView"), "stringValue");
+  if (!accessory.empty()) alert.informative += (alert.informative.empty() ? "" : "\n\n") + accessory;
+  if (const auto* buttons = array_items(object_prop(self, "buttons")); buttons != nullptr) {
+    for (Id button : *buttons) alert.buttons.push_back(text_prop(button, "title"));
+  }
+  if (alert.buttons.empty()) alert.buttons.emplace_back("OK");
+  std::fprintf(stderr, "[nightcap] NSAlert: %s\n", alert.message.c_str());
+  return alert;
+}
+std::int64_t alert_answer(AlertHandler handler, const AlertRequest& alert) {
+  const std::optional<std::size_t> picked = handler != nullptr ? handler(alert) : std::nullopt;
+  if (!picked || *picked >= alert.buttons.size()) return kAlertFirstButton;
+  return kAlertFirstButton + static_cast<std::int64_t>(*picked);
+}
 std::int64_t alert_run(Id self, Sel) {
-  Id text = object_prop(self, "messageText");
-  std::fprintf(stderr, "[nightcap] NSAlert: %s\n", text != nullptr ? utf8_of(text).c_str() : "");
-  return kAlertFirstButton;
+  const AlertRequest alert = alert_request(self);
+  const AlertHandler ask = g_alert_handler.load();
+  if (ask == nullptr) return kAlertFirstButton;
+  std::atomic<bool> done{false};
+  std::int64_t answer = kAlertFirstButton;
+  std::thread worker([&] {
+    answer = alert_answer(ask, alert);
+    done.store(true, std::memory_order_release);
+    appkit_backend().wake();
+  });
+  app_wait_modal(done);
+  worker.join();
+  return answer;
+}
+struct SheetAnswer {
+  void* block;
+  std::int64_t answer;
+};
+void sheet_answered(void* context) {
+  auto* sheet = static_cast<SheetAnswer*>(context);
+  call_block<void, std::int64_t>(sheet->block, sheet->answer);
+  block_release(sheet->block);
+  delete sheet;
 }
 void alert_sheet(Id self, Sel, Id, const void* handler) {
-  const std::int64_t answer = alert_run(self, nullptr);
-  if (handler != nullptr) call_block<void, std::int64_t>(handler, answer);
+  AlertRequest alert = alert_request(self);
+  const AlertHandler ask = g_alert_handler.load();
+  if (ask == nullptr) {
+    if (handler != nullptr) call_block<void, std::int64_t>(handler, kAlertFirstButton);
+    return;
+  }
+  void* block = handler != nullptr ? block_copy(handler) : nullptr;
+  std::thread([ask, alert = std::move(alert), block] {
+    const std::int64_t answer = alert_answer(ask, alert);
+    if (block != nullptr) queue_async_f(main_queue_object(), new SheetAnswer{block, answer}, sheet_answered);
+  }).detach();
 }
 Id panel_open(Class cls, Sel) { return keep(fresh(cls)); }
 std::int64_t panel_run(Id, Sel) { return 0; }
@@ -692,3 +745,9 @@ void text_input_deliver(Id window, const appkit::RawEvent& event) {
 }
 
 }  // namespace nightcap::darwin::ak
+
+namespace nightcap::darwin {
+
+void set_alert_handler(AlertHandler handler) { ak::g_alert_handler.store(handler); }
+
+}

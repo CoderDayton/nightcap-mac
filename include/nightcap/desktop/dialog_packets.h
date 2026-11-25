@@ -15,5 +15,10 @@ inline constexpr char kPacketProgress = 'P';
 inline constexpr char kPacketPercent = '%';
 inline constexpr char kPacketFailure = 'F';
 inline constexpr char kPacketSuccess = 'S';
+inline constexpr char kPacketHeading = 'H';
+inline constexpr char kPacketButton = 'B';
+
+inline constexpr std::size_t kAlertMostButtons = 8;
+inline constexpr int kAlertExitFirstButton = 100;
 
 }

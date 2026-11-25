@@ -25,6 +25,8 @@ QString DialogComponent(Mode mode) {
       return QStringLiteral("WarningDialog");
     case Mode::kProgress:
       return QStringLiteral("ProgressDialog");
+    case Mode::kAlert:
+      return QStringLiteral("AlertDialog");
     default:
       return QStringLiteral("FailureDialog");
   }

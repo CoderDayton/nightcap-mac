@@ -161,6 +161,7 @@ int Run(const QString& out, bool dark) {
   bool ok = ShootSettings(out, theme);
   ok = ShootDialog(out, theme, Mode::kMonitor, "FailureDialog", QStringLiteral("failure")) && ok;
   ok = ShootDialog(out, theme, Mode::kWarning, "WarningDialog", QStringLiteral("warning")) && ok;
+  ok = ShootDialog(out, theme, Mode::kAlert, "AlertDialog", QStringLiteral("alert")) && ok;
   ok = ShootDialog(out, theme, Mode::kProgress, "ProgressDialog", QStringLiteral("progress-0"), "0") && ok;
   ok = ShootDialog(out, theme, Mode::kProgress, "ProgressDialog", QStringLiteral("progress-42"), "42") && ok;
   ok = ShootDialog(out, theme, Mode::kProgress, "ProgressDialog", QStringLiteral("progress-unknown"), "") && ok;

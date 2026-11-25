@@ -9,7 +9,9 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "app/dialog_session.h"
 #include "app/packet_channel.h"
@@ -72,6 +74,61 @@ TEST(DialogStateTest, ProgressOpensOnTheFirstTextAndTracksPercent) {
   EXPECT_EQ(state.OnPacket('F', ""), DialogEffect::kQuit);
   EXPECT_EQ(DialogState(Channel(Mode::kProgress)).OnClosed(), DialogEffect::kQuit);
   EXPECT_EQ(DialogState(Channel(Mode::kProgress)).OnPacket('S', ""), DialogEffect::kQuit);
+}
+
+TEST(DialogStateTest, AlertsCollectTheirTextAndButtonsThenShow) {
+  DialogState state(Channel(Mode::kAlert));
+  EXPECT_EQ(state.Start(), DialogEffect::kNone);
+  EXPECT_EQ(state.OnPacket('H', "Roblox"), DialogEffect::kNone);
+  EXPECT_EQ(state.OnPacket('M', "Leave Roblox?"), DialogEffect::kNone);
+  EXPECT_EQ(state.OnPacket('B', "Continue"), DialogEffect::kNone);
+  EXPECT_EQ(state.OnPacket('B', "Cancel"), DialogEffect::kNone);
+  EXPECT_EQ(state.OnPacket('F', ""), DialogEffect::kShow);
+  EXPECT_EQ(state.OnPacket('B', "late"), DialogEffect::kNone);
+  EXPECT_EQ(state.heading(), "Roblox");
+  EXPECT_EQ(state.message(), "Leave Roblox?");
+  EXPECT_EQ(state.buttons(), (std::vector<std::string>{"Continue", "Cancel"}));
+  EXPECT_EQ(state.OnClosed(), DialogEffect::kQuit) << "an open alert goes when the game does";
+
+  DialogState crowded(Channel(Mode::kAlert));
+  for (int i = 0; i < 12; ++i) crowded.OnPacket('B', std::to_string(i));
+  EXPECT_EQ(crowded.buttons().size(), desktop::kAlertMostButtons);
+
+  EXPECT_EQ(DialogState(Channel(Mode::kAlert)).OnClosed(), DialogEffect::kQuit) << "no alert for a parent that is gone";
+}
+
+TEST(DialogSessionTest, AnAlertExitsWithTheButtonPickedAndClosingPicksCancel) {
+  const auto pick = [](std::vector<const char*> buttons, std::optional<int> clicked) {
+    DialogSession session(Channel(Mode::kAlert));
+    for (const char* button : buttons) session.OnPacket('B', button);
+    session.OnPacket('F', "");
+    QSignalSpy finished(&session, &DialogSession::finished);
+    if (clicked) {
+      session.choose(*clicked);
+    } else {
+      session.close();
+    }
+    if (finished.count() != 1) return -1;
+    session.choose(0);
+    session.close();
+    return finished.count() == 1 ? finished.at(0).at(0).toInt() : -2;
+  };
+  EXPECT_EQ(pick({"Retry", "Cancel"}, 0), desktop::kAlertExitFirstButton);
+  EXPECT_EQ(pick({"Retry", "Cancel"}, 1), desktop::kAlertExitFirstButton + 1);
+  EXPECT_EQ(pick({"Retry", "Cancel"}, std::nullopt), desktop::kAlertExitFirstButton + 1);
+  EXPECT_EQ(pick({"Cancel", "Retry", "Help"}, std::nullopt), desktop::kAlertExitFirstButton);
+  EXPECT_EQ(pick({"Retry", "Help", "cancel"}, std::nullopt), desktop::kAlertExitFirstButton + 2);
+  EXPECT_EQ(pick({"Retry", "Quit"}, std::nullopt), desktop::kAlertExitFirstButton) << "no Cancel: the default";
+  EXPECT_EQ(pick({"OK"}, std::nullopt), desktop::kAlertExitFirstButton);
+  EXPECT_EQ(pick({"OK"}, 5), -1) << "a button that is not there picks nothing";
+
+  DialogSession session(Channel(Mode::kAlert));
+  session.OnPacket('H', "Roblox");
+  session.OnPacket('M', "Authentication failed.\n\nError Code: 403");
+  session.OnPacket('F', "");
+  EXPECT_EQ(session.heading(), "Roblox");
+  EXPECT_EQ(session.body(), "Authentication failed.\n\nError Code: 403");
+  EXPECT_EQ(session.buttons(), QStringList{QStringLiteral("OK")}) << "an alert with no buttons has OK";
 }
 
 TEST(DialogSessionTest, SplitsTheMessageAndFallsBackOnBadText) {

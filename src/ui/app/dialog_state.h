@@ -5,6 +5,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "app/arguments.h"
 
@@ -20,6 +21,8 @@ class DialogState {
   bool shown() const { return shown_; }
   const std::string& message() const { return message_; }
   const std::string& log_folder() const { return log_folder_; }
+  const std::string& heading() const { return heading_; }
+  const std::vector<std::string>& buttons() const { return buttons_; }
   int percent() const { return percent_; }
 
   DialogEffect Start();
@@ -28,6 +31,7 @@ class DialogState {
 
  private:
   DialogEffect Show();
+  DialogEffect OnAlertPacket(char kind, std::string_view payload);
 
   Mode mode_;
   bool one_shot_;
@@ -35,6 +39,8 @@ class DialogState {
   bool succeeded_ = false;
   std::string message_;
   std::string log_folder_;
+  std::string heading_;
+  std::vector<std::string> buttons_;
   int percent_ = -1;
 };
 

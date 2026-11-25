@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <map>
 #include <optional>
 #include <string>
@@ -159,6 +160,7 @@ void define_gl();
 Id* app_variable();
 bool load_main_nib(Id app);
 void app_pump(int timeout_ms);
+void app_wait_modal(const std::atomic<bool>& done);
 int application_main(int argc, char** argv);
 
 void gl_view_changed(Id view);

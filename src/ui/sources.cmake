@@ -78,6 +78,7 @@ set(NIGHTCAP_UI_DIALOG_QML
   qml/components/Meter.qml
   qml/components/PushButton.qml
   qml/components/Words.qml
+  qml/dialogs/AlertDialog.qml
   qml/dialogs/DialogFrame.qml
   qml/dialogs/FailureDialog.qml
   qml/dialogs/ProgressDialog.qml

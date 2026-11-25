@@ -520,6 +520,39 @@ void app_pump(int timeout_ms) {
   quit_if_reply_overdue(app);
 }
 
+void app_wait_modal(const std::atomic<bool>& done) {
+  constexpr int kModalPollMs = 50;
+  const auto dropped = [](appkit::EventKind kind) {
+    using enum appkit::EventKind;
+    switch (kind) {
+      case kMouseDown:
+      case kMouseMoved:
+      case kMouseDragged:
+      case kScroll:
+      case kKeyDown:
+      case kMouseEntered:
+      case kMouseExited:
+      case kTextEditing:
+      case kTextInput:
+        return true;
+      default:
+        return false;
+    }
+  };
+  std::vector<appkit::RawEvent> held;
+  std::vector<appkit::RawEvent> raw;
+  while (!done.load(std::memory_order_acquire)) {
+    raw.clear();
+    appkit_backend().poll(kModalPollMs, raw);
+    for (appkit::RawEvent& event : raw) {
+      if (!dropped(event.kind)) held.push_back(std::move(event));
+    }
+  }
+  if (held.empty()) return;
+  Id app = app_shared(nullptr, nullptr);
+  for (const appkit::RawEvent& event : held) convert_raw(event, app);
+}
+
 void note_window_closed() {
   g_window_closed = true;
   appkit_backend().wake();

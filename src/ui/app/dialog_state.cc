@@ -30,8 +30,31 @@ DialogEffect DialogState::Show() {
 
 DialogEffect DialogState::Start() { return one_shot_ ? Show() : DialogEffect::kNone; }
 
+DialogEffect DialogState::OnAlertPacket(char kind, std::string_view payload) {
+  if (shown_ || succeeded_) return DialogEffect::kNone;
+  switch (kind) {
+    case desktop::kPacketHeading:
+      heading_ = payload;
+      return DialogEffect::kNone;
+    case desktop::kPacketMessage:
+      message_ = payload;
+      return DialogEffect::kNone;
+    case desktop::kPacketButton:
+      if (buttons_.size() < desktop::kAlertMostButtons) buttons_.emplace_back(payload);
+      return DialogEffect::kNone;
+    case desktop::kPacketFailure:
+      return Show();
+    case desktop::kPacketSuccess:
+      succeeded_ = true;
+      return DialogEffect::kQuit;
+    default:
+      return DialogEffect::kNone;
+  }
+}
+
 DialogEffect DialogState::OnPacket(char kind, std::string_view payload) {
   if (one_shot_) return DialogEffect::kNone;
+  if (mode_ == Mode::kAlert) return OnAlertPacket(kind, payload);
   if (mode_ == Mode::kProgress) {
     switch (kind) {
       case desktop::kPacketProgress:
@@ -67,6 +90,7 @@ DialogEffect DialogState::OnPacket(char kind, std::string_view payload) {
 }
 
 DialogEffect DialogState::OnClosed() {
+  if (mode_ == Mode::kAlert) return succeeded_ ? DialogEffect::kNone : DialogEffect::kQuit;
   if (one_shot_ || shown_ || succeeded_) return mode_ == Mode::kProgress ? DialogEffect::kQuit : DialogEffect::kNone;
   return mode_ == Mode::kProgress ? DialogEffect::kQuit : Show();
 }

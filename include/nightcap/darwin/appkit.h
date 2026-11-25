@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -204,6 +205,14 @@ using OpenUrlSource = std::vector<std::string> (*)();
 void set_open_url_source(OpenUrlSource source);
 using OpenedLinkObserver = void (*)(std::string_view origin);
 void set_opened_link_observer(OpenedLinkObserver observer);
+
+struct AlertRequest {
+  std::string message;
+  std::string informative;
+  std::vector<std::string> buttons;
+};
+using AlertHandler = std::optional<std::size_t> (*)(const AlertRequest& alert);
+void set_alert_handler(AlertHandler handler);
 
 void reset_app_launch_for_testing();
 std::vector<std::string> take_app_links_for_testing();

@@ -3,6 +3,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -531,6 +534,105 @@ TEST_F(DarwinAppKitTextInput, ShiftedAndAltGrTextComesThroughAsTyped) {
   EXPECT_EQ(at(0), 'A');
   EXPECT_EQ(at(1), '@');
   EXPECT_EQ(at(2), 0x20ac);
+}
+
+struct AlertLog {
+  std::mutex lock;
+  std::vector<AlertRequest> asked;
+  std::optional<std::size_t> answer;
+  std::vector<appkit::RawEvent> arriving;
+};
+AlertLog g_alerts;
+
+std::optional<std::size_t> RecordAlert(const AlertRequest& alert) {
+  std::vector<appkit::RawEvent> arriving;
+  {
+    const std::lock_guard guard(g_alerts.lock);
+    g_alerts.asked.push_back(alert);
+    arriving.swap(g_alerts.arriving);
+  }
+  if (!arriving.empty()) {
+    auto* headless = static_cast<appkit::HeadlessBackend*>(&appkit_backend());
+    for (appkit::RawEvent& event : arriving) headless->inject(std::move(event));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  const std::lock_guard guard(g_alerts.lock);
+  return g_alerts.answer;
+}
+
+class DarwinAppKitAlert : public DarwinAppKit {
+ protected:
+  void SetUp() override {
+    DarwinAppKit::SetUp();
+    const std::lock_guard guard(g_alerts.lock);
+    g_alerts.asked.clear();
+    g_alerts.arriving.clear();
+    g_alerts.answer = 1;
+    set_alert_handler(RecordAlert);
+  }
+  void TearDown() override { set_alert_handler(nullptr); }
+
+  std::vector<AlertRequest> asked() {
+    const std::lock_guard guard(g_alerts.lock);
+    return g_alerts.asked;
+  }
+};
+
+TEST_F(DarwinAppKitAlert, AModalAlertAsksTheHandlerAndReturnsTheButtonPicked) {
+  EXPECT_EQ(call("_probe_alert_modal"), 1001);
+  const std::vector<AlertRequest> alerts = asked();
+  ASSERT_EQ(alerts.size(), 1U);
+  EXPECT_EQ(alerts[0].message, "Roblox");
+  EXPECT_EQ(alerts[0].informative, "Authentication failed.\n\nError Code: 403");
+  EXPECT_EQ(alerts[0].buttons, (std::vector<std::string>{"Retry", "Cancel"}));
+}
+
+TEST_F(DarwinAppKitAlert, AModalAlertKeepsTheWindowAnsweringButHoldsBackInput) {
+  appkit::RawEvent key;
+  key.kind = appkit::EventKind::kKeyDown;
+  key.key = 36;
+  key.window = window_;
+  appkit::RawEvent resize;
+  resize.kind = appkit::EventKind::kWindowResized;
+  resize.dx = 500;
+  resize.dy = 400;
+  resize.window = window_;
+  {
+    const std::lock_guard guard(g_alerts.lock);
+    g_alerts.arriving = {key, resize};
+  }
+  const int keys = call("_probe_key_total");
+  const int resizes = call("_probe_resizes");
+  EXPECT_EQ(call("_probe_alert_modal"), 1001);
+  EXPECT_EQ(call("_probe_key_total"), keys) << "keys pressed at the game while the alert is up are dropped";
+  EXPECT_EQ(call("_probe_resizes"), resizes + 1) << "window changes still reach the game";
+}
+
+TEST_F(DarwinAppKitAlert, AnAlertWithNoButtonsOffersOk) {
+  EXPECT_EQ(call("_probe_alert_without_buttons"), 1000) << "the handler's 1 is not a button here";
+  const std::vector<AlertRequest> alerts = asked();
+  ASSERT_EQ(alerts.size(), 1U);
+  EXPECT_EQ(alerts[0].buttons, (std::vector<std::string>{"OK"}));
+}
+
+TEST_F(DarwinAppKitAlert, WithNoDialogTheFirstButtonIsTaken) {
+  {
+    const std::lock_guard guard(g_alerts.lock);
+    g_alerts.answer = std::nullopt;
+  }
+  EXPECT_EQ(call("_probe_alert_modal"), 1000);
+  set_alert_handler(nullptr);
+  EXPECT_EQ(call("_probe_alert_modal"), 1000);
+  EXPECT_EQ(asked().size(), 1U);
+}
+
+TEST_F(DarwinAppKitAlert, ASheetAnswersOnTheMainThreadAfterBeginReturns) {
+  EXPECT_EQ(call("_probe_alert_sheet"), -1);
+  int answer = -1;
+  for (int i = 0; i < 250 && answer == -1; ++i) answer = call("_probe_alert_sheet_answer");
+  EXPECT_EQ(answer, 1001);
+  ASSERT_EQ(asked().size(), 1U);
+  EXPECT_EQ(asked()[0].buttons, (std::vector<std::string>{"Continue", "Cancel"}));
 }
 
 }  // namespace

@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <utility>
 
+#include "nightcap/desktop/dialog_packets.h"
+
 namespace nightcap::ui {
 namespace {
 
@@ -37,6 +39,10 @@ QString DialogSession::Paragraph(bool first) const {
 
 QString DialogSession::heading() const {
   switch (state_.mode()) {
+    case Mode::kAlert: {
+      const QString heading = Decode(state_.heading());
+      return heading.isEmpty() ? tr("Nightcap") : heading;
+    }
     case Mode::kWarning:
       return details().isEmpty() ? tr("You were signed out") : Paragraph(true);
     case Mode::kProgress:
@@ -47,6 +53,7 @@ QString DialogSession::heading() const {
 }
 
 QString DialogSession::body() const {
+  if (state_.mode() == Mode::kAlert) return Decode(state_.message());
   const QString text = state_.mode() == Mode::kWarning && !details().isEmpty() ? details() : Paragraph(true);
   if (!text.isEmpty()) return text;
   switch (state_.mode()) {
@@ -59,7 +66,17 @@ QString DialogSession::body() const {
   }
 }
 
-QString DialogSession::details() const { return Paragraph(false); }
+QString DialogSession::details() const { return state_.mode() == Mode::kAlert ? QString() : Paragraph(false); }
+
+QStringList DialogSession::buttons() const {
+  QStringList buttons;
+  for (const std::string& button : state_.buttons()) {
+    const QString text = Decode(button);
+    buttons.append(text.isEmpty() ? tr("OK") : text);
+  }
+  if (buttons.isEmpty()) buttons.append(tr("OK"));
+  return buttons;
+}
 
 bool DialogSession::hasLogFolder() const {
   const QString folder = Decode(state_.log_folder());
@@ -103,6 +120,10 @@ void DialogSession::openLogFolder() {
 }
 
 void DialogSession::close() {
+  if (state_.mode() == Mode::kAlert) {
+    const qsizetype cancel = buttons().indexOf(QStringLiteral("Cancel"), 0, Qt::CaseInsensitive);
+    return choose(cancel >= 0 ? static_cast<int>(cancel) : 0);
+  }
   if (closing_) return;
   closing_ = true;
   if (!copied_ || !desktop_.ownsClipboard()) return Finish();
@@ -110,12 +131,17 @@ void DialogSession::close() {
   connect(&desktop_, &Desktop::clipboardChanged, this, [this] {
     if (!desktop_.ownsClipboard()) Finish();
   });
-  QTimer::singleShot(kClipboardHold, this, &DialogSession::Finish);
+  QTimer::singleShot(kClipboardHold, this, [this] { Finish(); });
 }
 
-void DialogSession::Finish() {
+void DialogSession::choose(int button) {
+  if (state_.mode() != Mode::kAlert || button < 0 || button >= buttons().size()) return;
+  Finish(desktop::kAlertExitFirstButton + button);
+}
+
+void DialogSession::Finish(int code) {
   if (std::exchange(finished_, true)) return;
-  emit finished(kExitOk);
+  emit finished(code);
 }
 
 }

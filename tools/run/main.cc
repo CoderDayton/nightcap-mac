@@ -111,6 +111,12 @@ nightcap::instance::LaunchCommand g_this_launch;
 std::weak_ptr<nightcap::instance::Channel> g_channel;
 std::vector<std::string> g_unbrokered_links;
 bool g_relaunch_pending = false;
+std::optional<nightcap::desktop::DialogHelper> g_alert_dialogs;
+
+std::optional<std::size_t> ask_alert(const nightcap::darwin::AlertRequest& alert) {
+  if (!g_alert_dialogs) return std::nullopt;
+  return g_alert_dialogs->Ask(alert.message, alert.informative, alert.buttons);
+}
 
 std::string self_program() {
   const char* self = std::getenv("NIGHTCAP_RUN_BIN");
@@ -1024,6 +1030,8 @@ int main(int argc, char** argv, char** envp) {
   if (session) {
     nightcap::run::install_cookie_storage(environment, paths);
     nightcap::darwin::set_exit_observer(on_client_exit);
+    if (!headless) g_alert_dialogs = nightcap::desktop::DialogHelper::Find(environment);
+    if (g_alert_dialogs) nightcap::darwin::set_alert_handler(ask_alert);
   }
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO
   if (session && !headless) {
