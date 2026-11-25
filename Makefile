@@ -9,6 +9,7 @@ JOBS              := $(shell nproc)
 PREFIX            ?= /usr
 DIST              ?= dist
 APPIMAGE          ?= $(DIST)/Nightcap-Mac-x86_64.AppImage
+APPIMAGE_FLAGS    ?=
 FEDORA            ?= 44 45
 FLATPAK_BUILD_DIR ?= build-flatpak
 FLATPAK_MANIFEST  ?= packaging/flatpak/io.github.CoderDayton.nightcap-mac.yml
@@ -51,7 +52,7 @@ settings: build ## Open Settings from the Release build
 	@$(BINARY) --settings
 
 appimage: build ## AppImage from the Release build (needs quick-sharun)
-	@packaging/appimage/build.sh --build-dir "$(BUILD_DIR)" --appimage "$(APPIMAGE)"
+	@packaging/appimage/build.sh --build-dir "$(BUILD_DIR)" --appimage "$(APPIMAGE)" $(APPIMAGE_FLAGS)
 
 arch: ## Arch package of this checkout, written to dist/
 	@env -C packaging/arch PKGDEST="$(abspath $(DIST))" NIGHTCAP_SOURCE_DIR="$(CURDIR)" makepkg -f

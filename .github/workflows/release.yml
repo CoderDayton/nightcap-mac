@@ -1,0 +1,256 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version (X.Y.Z)
+        required: true
+        type: string
+      publish:
+        description: Publish once every package is built
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check versions, changelog and tag
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          args=(--version "$VERSION" --check)
+          [ "$PUBLISH" != true ] || args+=(--publish)
+          packaging/release/release.sh "${args[@]}"
+
+  appimage:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    container: archlinux:base-devel
+    steps:
+      - name: Install git
+        run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Install build dependencies
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          source packaging/arch/PKGBUILD
+          pacman -S --noconfirm --needed "${depends[@]%%[<>=]*}" "${makedepends[@]%%[<>=]*}" \
+            binutils curl patchelf strace wget xorg-server-xvfb
+      - name: Fetch AppImage tools
+        run: |
+          packaging/appimage/fetch-tools.sh "$RUNNER_TEMP/appimage-tools" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/appimage-tools" >> "$GITHUB_PATH"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/nightcap-llvm
+          key: llvm-${{ hashFiles('cmake/NightcapLibcxx.cmake') }}
+      - name: Build
+        env:
+          APPIMAGE_FLAGS: --system-install
+        run: packaging/release/release.sh --version "$VERSION" --only appimage --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: dist/Nightcap-Mac-x86_64.AppImage
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: appimage-logs
+          path: dist/logs
+
+  arch:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    container: archlinux:base-devel
+    steps:
+      - name: Install git
+        run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Install build dependencies
+        run: |
+          source packaging/arch/PKGBUILD
+          pacman -S --noconfirm --needed "${depends[@]%%[<>=]*}" "${makedepends[@]%%[<>=]*}"
+          useradd -m builder
+          chown -R builder "$GITHUB_WORKSPACE"
+          sudo -u builder git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build
+        run: sudo -u builder env HOME=/home/builder packaging/release/release.sh --version "$VERSION" --only arch --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: arch-logs
+          path: dist/logs
+
+  distro:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: true
+      matrix:
+        format: [deb, rpm]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/nightcap-packages
+          key: packages-${{ matrix.format }}-${{ hashFiles('packaging/distro/*') }}
+      - name: Build
+        env:
+          FORMAT: ${{ matrix.format }}
+          NIGHTCAP_CONTAINER_ENGINE: docker
+        run: packaging/release/release.sh --version "$VERSION" --only "$FORMAT" --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.format }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{ matrix.format }}-logs
+          path: dist/logs
+
+  flatpak:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Prepare
+        env:
+          FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          [ -n "$FLATPAK_GPG_KEY" ] || { echo "the FLATPAK_GPG_KEY secret is not set" >&2; exit 1; }
+          printf '%s\n' "$FLATPAK_GPG_KEY" | gpg --batch --import
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          df -h "$GITHUB_WORKSPACE"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/nightcap-flatpak-state
+          key: flatpak-${{ hashFiles('packaging/flatpak/*.yml') }}-${{ github.sha }}
+          restore-keys: |
+            flatpak-${{ hashFiles('packaging/flatpak/*.yml') }}-
+            flatpak-
+      - name: Build
+        run: |
+          export NIGHTCAP_FLATPAK_STATE_DIR="$HOME/.cache/nightcap-flatpak-state"
+          packaging/release/release.sh --version "$VERSION" --only flatpak --out dist
+          tar -C dist -cf dist/flatpak-repo.tar repo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: |
+            dist/Nightcap-Mac-x86_64.flatpak
+            dist/flatpak-repo.tar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: flatpak-logs
+          path: dist/logs
+
+  publish:
+    needs: [check, appimage, arch, distro, flatpak]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: archlinux:base-devel
+    environment: release
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed git github-cli openssh curl
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Prepare
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          [ -n "$AUR_SSH_PRIVATE_KEY" ] || { echo "the AUR_SSH_PRIVATE_KEY secret is not set in the release environment" >&2; exit 1; }
+          tar -C dist -xf dist/flatpak-repo.tar
+          rm dist/flatpak-repo.tar
+          useradd -m builder
+          install -d -m 700 -o builder /home/builder/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > /home/builder/.ssh/aur
+          printf 'Host aur.archlinux.org\n  StrictHostKeyChecking accept-new\n' > /home/builder/.ssh/config
+          chown builder /home/builder/.ssh/aur /home/builder/.ssh/config
+          chmod 600 /home/builder/.ssh/aur /home/builder/.ssh/config
+          chown -R builder "$GITHUB_WORKSPACE"
+          sudo -u builder git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          sudo -u builder git config --global user.name "github-actions[bot]"
+          sudo -u builder git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo -u builder env HOME=/home/builder GH_TOKEN="$GH_TOKEN" NIGHTCAP_AUR_KEY=/home/builder/.ssh/aur \
+            packaging/release/release.sh --version "$VERSION" --out dist --prebuilt --publish
+      - name: Commit the AUR files
+        run: |
+          sudo -u builder env HOME=/home/builder VERSION="$VERSION" bash -euo pipefail -c '
+            rm -rf "$HOME/aur"
+            cp -a packaging/aur "$HOME/aur"
+            git fetch --quiet origin main
+            git checkout --quiet -B main origin/main
+            rm -rf packaging/aur
+            cp -a "$HOME/aur" packaging/aur
+            if git diff --quiet -- packaging/aur; then
+              echo "AUR files already up to date"
+              exit 0
+            fi
+            git add packaging/aur
+            git commit --quiet -m "chore(aur): update the packages to $VERSION"
+            git push --quiet origin main
+          '

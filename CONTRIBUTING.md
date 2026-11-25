@@ -192,23 +192,34 @@ of Nightcap.
 3. Put a `<release version="X.Y.Z" date="YYYY-MM-DD">` entry first in
    `<releases>` of `packaging/desktop/io.github.CoderDayton.nightcap-mac.metainfo.xml`.
    Its date must match the CHANGELOG date.
-4. `make release VERSION=X.Y.Z` builds every package into `dist/release/X.Y.Z`
-   and checks them. `OUT=DIR` and `ONLY=deb,flatpak` narrow it.
-5. `make release VERSION=X.Y.Z PUBLISH=1` tags `vX.Y.Z`, uploads the assets to a
-   GitHub release and pushes `nightcap-mac-bin` and `nightcap-mac-git` to the AUR.
-   Commit the AUR files it updates in `packaging/aur/`.
+4. Push to `main`, then run the **Release** workflow from the Actions tab with
+   the version. Leave **publish** off for a dry run.
 
-It needs `quick-sharun` (Arch host), `flatpak-builder`, `makepkg`, podman or
-docker, and for publishing `gh auth login` and the AUR key
-`~/.ssh/nightcap_aur_ed25519`. Publishing needs a clean `main` that matches
-`origin/main`.
+The workflow checks the version, changelog and tag, then builds the AppImage,
+Arch package, DEB, RPMs and Flatpak in parallel. Publishing starts only after
+every one of them has built: a draft GitHub release with all assets and
+`.sha256` files, the Flatpak repo on Pages, the `vX.Y.Z` tag, the published
+release, then `nightcap-mac-bin` and `nightcap-mac-git` on the AUR, and a commit
+of the updated `packaging/aur/` files to `main`. If a step fails, rerunning the
+workflow picks up after the last finished one.
+
+The workflow needs the repository secret `FLATPAK_GPG_KEY`, the armored secret
+signing key, and `AUR_SSH_PRIVATE_KEY` in the `release` environment, the SSH
+key registered on the AUR account that maintains the packages.
+
+`make release VERSION=X.Y.Z` runs the same script locally and builds every
+package into `dist/release/X.Y.Z`; `OUT=DIR` and `ONLY=deb,rpm` narrow it, and
+`PUBLISH=1` publishes. Locally it needs `makepkg`, podman or docker,
+`flatpak-builder`, `packaging/appimage/fetch-tools.sh` for the AppImage tools,
+and for publishing `gh auth login` and the AUR key `~/.ssh/nightcap_aur_ed25519`.
+Publishing needs a clean checkout of a commit on `origin/main`.
 
 The Flatpak repo lives on this repo's Pages site,
 `https://coderdayton.github.io/nightcap-mac/`, from the `gh-pages` branch. A
 publish builds the signed OSTree repo, replaces `gh-pages` with one orphan
 commit holding it, the `.flatpakref` and `.flatpakrepo` files, the public key and
 the icon, and creates the Pages site if it doesn't exist. Pages is served from
-that branch, which needs Actions turned on for the repo.
+that branch.
 
 The Flatpak repo is signed with GPG key
 `E9E8B4569F5AED3F2C3C1EDA0CBE52904180072E` ("Nightcap Mac Flatpak Signing"),

@@ -13,12 +13,15 @@ all_formats=appimage,arch,deb,rpm,flatpak
 
 usage() {
   cat >&2 <<EOF
-usage: $0 --version X.Y.Z [--out DIR] [--only LIST] [--publish]
+usage: $0 --version X.Y.Z [--out DIR] [--only LIST] [--check] [--prebuilt] [--publish]
 
   --version X.Y.Z  release version; must match CMakeLists.txt and packaging/arch/PKGBUILD
   --out DIR        output folder (default dist/release/X.Y.Z)
   --only LIST      comma list of: $all_formats (default all)
-  --publish        tag, push, create the GitHub release and update the AUR (needs all formats)
+  --check          check versions, changelog and git state, then stop
+  --prebuilt       build nothing; every asset (and repo/ for the Flatpak) is already in --out
+  --publish        publish once every format is built: draft release, Pages, tag,
+                   release, AUR. A rerun resumes after the last finished step.
 EOF
   exit 2
 }
@@ -32,12 +35,14 @@ warn() {
   echo "release: warning: $*" >&2
 }
 
-version='' out='' only=$all_formats publish=0
+version='' out='' only=$all_formats publish=0 check_only=0 prebuilt=0
 while (($#)); do
   case $1 in
     --version) (($# >= 2)) || usage; version=$2; shift 2 ;;
     --out) (($# >= 2)) || usage; out=$2; shift 2 ;;
     --only) (($# >= 2)) || usage; only=$2; shift 2 ;;
+    --check) check_only=1; shift ;;
+    --prebuilt) prebuilt=1; shift ;;
     --publish) publish=1; shift ;;
     -h|--help) usage ;;
     *) usage ;;
@@ -100,39 +105,46 @@ need() {
   command -v "$1" >/dev/null || die "missing tool: $1 ($2)"
 }
 
-need sha256sum "writes the .sha256 files"
-[[ -z ${want[appimage]:-} ]] || need quick-sharun "needed for the AppImage"
-[[ -z ${want[arch]:-} ]] || need makepkg "needed for the Arch package"
-if [[ -n ${want[deb]:-} || -n ${want[rpm]:-} ]]; then
-  engine=${NIGHTCAP_CONTAINER_ENGINE:-$(command -v podman || command -v docker || true)}
-  [[ -n $engine ]] || die "missing tool: podman or docker (needed for the DEB and RPM)"
-fi
-if [[ -n ${want[flatpak]:-} ]]; then
-  need flatpak-builder "needed for the Flatpak"
-  need flatpak "needed for the Flatpak"
-  need gpg "signs the Flatpak repo"
-  gpg --batch --list-secret-keys "$sign_key" >/dev/null 2>&1 ||
-    die "Flatpak signing key $sign_key is not in the secret keyring"
-fi
 [[ -r $root/packaging/flatpak/nightcap-mac-flatpak.gpg ]] || die "packaging/flatpak/nightcap-mac-flatpak.gpg is missing"
+
+head_sha=$(git -C "$root" rev-parse HEAD)
+tag_exists=0
+if ((publish)); then
+  [[ -z $(git -C "$root" status --porcelain) ]] || die "working tree is not clean"
+  git -C "$root" fetch --quiet origin main || die "cannot fetch origin"
+  git -C "$root" merge-base --is-ancestor HEAD origin/main || die "HEAD is not on origin/main"
+  remote_tag=$(git -C "$root" ls-remote origin "refs/tags/$tag^{}" "refs/tags/$tag") || die "cannot list tags on origin"
+  if [[ -n $remote_tag ]]; then
+    tagged=$(awk -v t="refs/tags/$tag^{}" '$2 == t { print $1 }' <<<"$remote_tag")
+    [[ -n $tagged ]] || tagged=$(awk '{ print $1; exit }' <<<"$remote_tag")
+    [[ $tagged == "$head_sha" ]] || die "tag $tag on origin points at ${tagged:0:12}, not HEAD ${head_sha:0:12}"
+    tag_exists=1
+  fi
+fi
+((check_only == 0)) || { echo "release: $version checks passed" >&2; exit 0; }
+
+need sha256sum "writes the .sha256 files"
+if ((prebuilt == 0)); then
+  [[ -z ${want[appimage]:-} ]] || need "${NIGHTCAP_ANYLINUX_PACKAGER:-quick-sharun}" "needed for the AppImage; packaging/appimage/fetch-tools.sh gets it"
+  [[ -z ${want[arch]:-} ]] || need makepkg "needed for the Arch package"
+  if [[ -n ${want[deb]:-} || -n ${want[rpm]:-} ]]; then
+    engine=${NIGHTCAP_CONTAINER_ENGINE:-$(command -v podman || command -v docker || true)}
+    [[ -n $engine ]] || die "missing tool: podman or docker (needed for the DEB and RPM)"
+  fi
+  if [[ -n ${want[flatpak]:-} ]]; then
+    need flatpak-builder "needed for the Flatpak"
+    need flatpak "needed for the Flatpak"
+    need gpg "signs the Flatpak repo"
+    gpg --batch --list-secret-keys "$sign_key" >/dev/null 2>&1 ||
+      die "Flatpak signing key $sign_key is not in the secret keyring"
+  fi
+fi
 
 if ((publish)); then
   need gh "needed for the GitHub release"
   need curl "checks the published flatpakref"
   need makepkg "regenerates the AUR .SRCINFO"
-  [[ $(git -C "$root" rev-parse --abbrev-ref HEAD) == main ]] || die "not on main"
-  [[ -z $(git -C "$root" status --porcelain) ]] || die "working tree is not clean"
-  git -C "$root" fetch --quiet origin main || die "cannot fetch origin"
-  [[ $(git -C "$root" rev-parse HEAD) == "$(git -C "$root" rev-parse origin/main)" ]] || die "HEAD is not origin/main"
-  ! git -C "$root" rev-parse -q --verify "refs/tags/$tag" >/dev/null || die "tag $tag exists locally"
-  rc=0
-  git -C "$root" ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || rc=$?
-  case $rc in
-    0) die "tag $tag exists on origin" ;;
-    2) ;;
-    *) die "cannot list tags on origin" ;;
-  esac
-  gh auth status >/dev/null 2>&1 || die "gh is not logged in (gh auth login)"
+  gh auth status >/dev/null 2>&1 || die "gh is not logged in (gh auth login or GH_TOKEN)"
   [[ -r $aur_key ]] || die "AUR key $aur_key is not readable"
 fi
 
@@ -151,9 +163,9 @@ step() {
 }
 
 build_flatpak() {
-  local work=$out/.flatpak repo=$out/repo
+  local work=$out/.flatpak repo=$out/repo state=${NIGHTCAP_FLATPAK_STATE_DIR:-$out/.flatpak-state}
   rm -rf "$work" "$repo"
-  mkdir -p "$work"
+  mkdir -p "$work" "$state"
   local rc=0
   git -C "$root" ls-remote --exit-code --heads origin gh-pages >/dev/null || rc=$?
   case $rc in
@@ -165,7 +177,7 @@ build_flatpak() {
     2) ;;
     *) die "cannot list branches on origin" ;;
   esac
-  flatpak-builder --force-clean --state-dir="$work/state" --repo="$repo" \
+  flatpak-builder --force-clean --state-dir="$state" --repo="$repo" --install-deps-from=flathub \
     --gpg-sign="$sign_key" --default-branch=stable "$work/build" "$root/packaging/flatpak/$app_id.yml"
   flatpak build-update-repo --gpg-sign="$sign_key" --generate-static-deltas --prune --prune-depth=3 \
     --title="Nightcap Mac" "$repo"
@@ -173,11 +185,14 @@ build_flatpak() {
     --runtime-repo="$flathub_repo"
 }
 
-[[ -z ${want[appimage]:-} ]] || step appimage make -C "$root" appimage APPIMAGE="$out/Nightcap-Mac-x86_64.AppImage"
-[[ -z ${want[arch]:-} ]] || step arch make -C "$root" arch DIST="$out"
-[[ -z ${want[deb]:-} ]] || step deb make -C "$root" deb DIST="$out"
-[[ -z ${want[rpm]:-} ]] || step rpm make -C "$root" rpm DIST="$out"
-[[ -z ${want[flatpak]:-} ]] || step flatpak build_flatpak
+if ((prebuilt == 0)); then
+  [[ -z ${want[appimage]:-} ]] || step appimage make -C "$root" appimage APPIMAGE="$out/Nightcap-Mac-x86_64.AppImage"
+  [[ -z ${want[arch]:-} ]] || step arch make -C "$root" arch DIST="$out"
+  [[ -z ${want[deb]:-} ]] || step deb make -C "$root" deb DIST="$out"
+  [[ -z ${want[rpm]:-} ]] || step rpm make -C "$root" rpm DIST="$out"
+  [[ -z ${want[flatpak]:-} ]] || step flatpak build_flatpak
+fi
+[[ -z ${want[flatpak]:-} || -d $out/repo ]] || die "expected the Flatpak repo in $out/repo"
 
 assets=()
 [[ -z ${want[appimage]:-} ]] || assets+=(Nightcap-Mac-x86_64.AppImage)
@@ -252,17 +267,66 @@ printf '%-52s %10s\n' release-notes.md "$(numfmt --to=iec "$(stat -c %s "$out/re
 
 ((publish)) || exit 0
 
-echo "==> tag $tag" >&2
-git -C "$root" tag -a "$tag" -m "Nightcap Mac $version"
-git -C "$root" push origin "$tag"
+publish_pages() {
+  echo "==> Pages" >&2
+  local site=$tmp/site code
+  mkdir -p "$site"
+  cp -a "$out/repo" "$site/repo"
+  cp "$out/nightcap-mac.flatpakref" "$out/nightcap-mac.flatpakrepo" "$site/"
+  cp "$root/packaging/flatpak/nightcap-mac-flatpak.gpg" "$site/"
+  cp "$root/packaging/$app_id.svg" "$site/nightcap-mac.svg"
+  touch "$site/.nojekyll"
+  git -C "$site" init --quiet -b gh-pages
+  git -C "$site" add -A
+  git -C "$site" \
+    -c user.name="$(git -C "$root" config user.name)" \
+    -c user.email="$(git -C "$root" config user.email)" \
+    commit --quiet -m "Flatpak repo for $version"
+  git -C "$root" fetch --quiet "$site" gh-pages
+  git -C "$root" push --quiet --force origin FETCH_HEAD:refs/heads/gh-pages
+  gh api "repos/$repo_slug/pages" >/dev/null 2>&1 ||
+    gh api -X POST "repos/$repo_slug/pages" -f 'source[branch]=gh-pages' -f 'source[path]=/' >/dev/null ||
+    die "cannot create the Pages site; turn on Pages for gh-pages in the repo settings and rerun"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -L "$pages/nightcap-mac.flatpakref" || true)
+  echo "$pages/nightcap-mac.flatpakref answered $code" >&2
+  [[ $code == 200 ]] || warn "flatpakref is not served yet (Pages can take minutes)"
+}
 
-echo "==> GitHub release" >&2
 upload=()
 for a in "${assets[@]}"; do
   upload+=("$out/$a" "$out/$a.sha256")
 done
-(cd "$root" && gh release create "$tag" --title "Nightcap Mac $version" \
-  --notes-file "$out/release-notes.md" "${upload[@]}")
+draft=$(gh release view "$tag" -R "$repo_slug" --json isDraft -q .isDraft 2>/dev/null || echo missing)
+case $draft in
+  missing)
+    echo "==> draft release" >&2
+    gh release create "$tag" -R "$repo_slug" --draft --target "$head_sha" --title "Nightcap Mac $version" \
+      --notes-file "$out/release-notes.md" "${upload[@]}"
+    draft=true
+    ;;
+  true)
+    echo "==> draft release (uploading again)" >&2
+    gh release upload "$tag" -R "$repo_slug" --clobber "${upload[@]}"
+    gh release edit "$tag" -R "$repo_slug" --notes-file "$out/release-notes.md"
+    ;;
+  false) echo "==> release $tag is already published" >&2 ;;
+  *) die "cannot read release $tag" ;;
+esac
+
+if [[ $draft == true ]]; then
+  publish_pages
+  if ((tag_exists == 0)); then
+    echo "==> tag $tag" >&2
+    if local_tag=$(git -C "$root" rev-parse -q --verify "refs/tags/$tag^{commit}"); then
+      [[ $local_tag == "$head_sha" ]] || die "local tag $tag points at ${local_tag:0:12}, not HEAD ${head_sha:0:12}"
+    else
+      git -C "$root" tag -a "$tag" -m "Nightcap Mac $version" "$head_sha"
+    fi
+    git -C "$root" push origin "refs/tags/$tag"
+  fi
+  echo "==> publish release" >&2
+  gh release edit "$tag" -R "$repo_slug" --draft=false --latest
+fi
 
 echo "==> AUR" >&2
 pkg_sha=$(awk '{ print $1 }' "$out/nightcap-mac-$version-1-x86_64.pkg.tar.zst.sha256")
@@ -293,31 +357,9 @@ aur_push() {
 aur_push nightcap-mac-bin "$bin_dir"
 aur_push nightcap-mac-git "$git_dir"
 
-echo "==> Pages" >&2
-site=$tmp/site
-mkdir -p "$site"
-cp -a "$out/repo" "$site/repo"
-cp "$out/nightcap-mac.flatpakref" "$out/nightcap-mac.flatpakrepo" "$site/"
-cp "$root/packaging/flatpak/nightcap-mac-flatpak.gpg" "$site/"
-cp "$root/packaging/$app_id.svg" "$site/nightcap-mac.svg"
-touch "$site/.nojekyll"
-git -C "$site" init --quiet -b gh-pages
-git -C "$site" add -A
-git -C "$site" \
-  -c user.name="$(git -C "$root" config user.name)" \
-  -c user.email="$(git -C "$root" config user.email)" \
-  commit --quiet -m "Flatpak repo for $version"
-git -C "$site" push --quiet --force "$(git -C "$root" remote get-url origin)" gh-pages
-if ! gh api "repos/$repo_slug/pages" >/dev/null 2>&1; then
-  gh api -X POST "repos/$repo_slug/pages" -f 'source[branch]=gh-pages' -f 'source[path]=/' >/dev/null ||
-    die "cannot create the Pages site"
-fi
-code=$(curl -s -o /dev/null -w '%{http_code}' -L "$pages/nightcap-mac.flatpakref" || true)
-echo "$pages/nightcap-mac.flatpakref answered $code"
-[[ $code == 200 ]] || warn "flatpakref is not served yet (Pages can take minutes, and private repos may not serve it)"
-
 cat <<EOF
 
 Released $tag.
 packaging/aur/nightcap-mac-bin and .SRCINFO files are modified in this checkout; commit them.
 EOF
+
