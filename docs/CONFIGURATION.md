@@ -131,8 +131,7 @@ Roblox's Mac client expects a Mac. Nightcap makes these behave the Linux way:
 - **Middle and side buttons** reach Roblox as the middle button and the two
   extra buttons, as a Mac mouse would send them.
 - **Shift lock and first person** lock the pointer to the middle of the
-  window. On Wayland the crosshair is the desktop cursor; on X11 the desktop
-  cursor is hidden while locked, so no crosshair shows.
+  window. On Wayland the crosshair is the desktop cursor.
 - **Losing focus** releases any held mouse button. Roblox ignores pointer
   movement until the window has focus again.
 - **Touchscreens** work as a mouse. The Mac client has no multi-touch input.
