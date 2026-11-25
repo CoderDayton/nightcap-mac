@@ -1,0 +1,542 @@
+#!/usr/bin/env python3
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Finds the VR offsets and vtable slots of a macOS RobloxPlayer build.
+
+Usage: vr-offsets [--json] [--patch-source FILE] [RobloxPlayer ...]
+
+Without a binary it checks every payload under
+$XDG_DATA_HOME/nightcap/payloads (default ~/.local/share/nightcap/payloads).
+
+Each value is found from the code that uses it, not from a fixed address:
+classes by their RTTI names, slots by what their functions do, fields by the
+displacements of the instructions that read them. Every value Nightcap's VR
+patch assumes is read from tools/run/patches/vr.cc and patches.h and compared.
+
+What it finds, per build:
+  DebugDeviceVR  vtable, slot count and shift (slots inserted before the
+                 eye-target slot), eye-target, begin-frame, end-frame and
+                 present-window slots, the state copy in getState, the eye
+                 framebuffer, texture and size fields
+  DeviceMtl      vtable, getVR/setVR slots and the fields they use, the slots
+                 that call the VR device's end-frame and present-window
+  VisualEngine   getVRDevice: the emulator and device fields, the device's
+                 VR slot and the DebugEnableVREmulator flag; the constructor's
+                 emulator gate, object size and default eye size
+
+Exit status: 0 every value found and as Nightcap assumes, 1 a value is
+missing or differs, 2 bad usage or an unreadable binary.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import struct
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+DEFAULT_SOURCES = [HERE.parent / "run" / "patches" / "vr.cc", HERE.parent / "run" / "patches" / "patches.h"]
+
+CPU_X86_64 = 0x01000007
+LC_SEGMENT_64 = 0x19
+FAT_MAGIC = 0xCAFEBABE
+MH_MAGIC_64 = 0xFEEDFACF
+POINTER_TARGET = (1 << 36) - 1
+
+EMULATOR_CLASS = "N3RBX8Graphics13DebugDeviceVRE"
+METAL_DEVICE_CLASS = "N3RBX8Graphics9DeviceMtlE"
+
+BASE_SLOTS = 42
+MAX_SHIFT = 3
+# Slot indices before the shift; everything from the eye-target slot on moves.
+EYE_TARGET_INDEX = 26
+BEGIN_FRAME_INDEX = 27
+END_FRAME_INDEX = 28
+PRESENT_WINDOW_INDEX = 31
+GET_STATE_SLOT = 0x28
+STATE_VALID_IN_STATE = 0x133
+
+PUSH_RBP = b"\x55\x48\x89\xe5"
+STUB_EMPTY = PUSH_RBP + b"\x5d\xc3"
+STUB_ZERO = PUSH_RBP + b"\x31\xc0\x5d\xc3"
+SETS_VALID = bytes.fromhex("888f47010000888f94000000888f4401")
+
+
+class NotFound(Exception):
+    pass
+
+
+# --- Mach-O image -----------------------------------------------------------
+
+
+@dataclass
+class Segment:
+    name: str
+    vm: int
+    data: bytes
+
+    def holds(self, vm: int, size: int = 1) -> bool:
+        return self.vm <= vm and vm + size <= self.vm + len(self.data)
+
+
+@dataclass
+class Image:
+    """A Mach-O x86_64 image's segments, addressed by VM address."""
+
+    segments: list[Segment]
+    base: int = 0x100000000
+    text_range: tuple[int, int] = (0, 0)
+
+    @classmethod
+    def load(cls, path: Path) -> "Image":
+        data = path.read_bytes()
+        start, size = 0, len(data)
+        if struct.unpack_from(">I", data)[0] == FAT_MAGIC:
+            for index in range(struct.unpack_from(">I", data, 4)[0]):
+                cpu, _, offset, length, _ = struct.unpack_from(">5I", data, 8 + index * 20)
+                if cpu == CPU_X86_64:
+                    start, size = offset, length
+                    break
+            else:
+                raise NotFound("no x86_64 slice")
+        image = data[start:start + size]
+        if struct.unpack_from("<I", image)[0] != MH_MAGIC_64:
+            raise NotFound("not a 64-bit Mach-O")
+        count = struct.unpack_from("<I", image, 16)[0]
+        cursor, segments, text = 32, [], (0, 0)
+        for _ in range(count):
+            command, length = struct.unpack_from("<II", image, cursor)
+            if command == LC_SEGMENT_64:
+                name = image[cursor + 8:cursor + 24].rstrip(b"\0").decode()
+                vm, vm_size, file_offset, file_size = struct.unpack_from("<4Q", image, cursor + 24)
+                sections = struct.unpack_from("<I", image, cursor + 64)[0]
+                if file_size:
+                    segments.append(Segment(name, vm, image[file_offset:file_offset + file_size]))
+                for section in range(sections):
+                    at = cursor + 72 + section * 80
+                    sect = image[at:at + 16].rstrip(b"\0").decode()
+                    seg = image[at + 16:at + 32].rstrip(b"\0").decode()
+                    address, sect_size = struct.unpack_from("<2Q", image, at + 32)
+                    if (seg, sect) == ("__TEXT", "__text"):
+                        text = (address, address + sect_size)
+            cursor += length
+        text_segment = next((s for s in segments if s.name == "__TEXT"), None)
+        if text_segment is None:
+            raise NotFound("no __TEXT segment")
+        return cls(segments, text_segment.vm, text)
+
+    def segment(self, vm: int, size: int = 1) -> Segment:
+        for segment in self.segments:
+            if segment.holds(vm, size):
+                return segment
+        raise NotFound(f"{vm:#x} is outside the image")
+
+    def read(self, vm: int, size: int) -> bytes:
+        segment = self.segment(vm, size)
+        return segment.data[vm - segment.vm:vm - segment.vm + size]
+
+    def u32(self, vm: int) -> int:
+        return struct.unpack("<I", self.read(vm, 4))[0]
+
+    def word(self, vm: int) -> int:
+        return struct.unpack("<Q", self.read(vm, 8))[0]
+
+    def decode(self, word: int) -> int | None:
+        """A rebased pointer: plain, or a chained fixup's target (vmaddr or image offset)."""
+        if word >> 63:
+            return None
+        target = word & POINTER_TARGET
+        return target + self.base if 0 < target < self.base else target
+
+    def pointer(self, vm: int) -> int | None:
+        return self.decode(self.word(vm))
+
+    def is_code(self, vm: int | None) -> bool:
+        return vm is not None and self.text_range[0] <= vm < self.text_range[1]
+
+    @property
+    def text(self) -> Segment:
+        return next(s for s in self.segments if s.name == "__TEXT")
+
+    def data_segments(self) -> list[Segment]:
+        return [s for s in self.segments if s.name.startswith("__DATA")]
+
+    def words_pointing_at(self, targets: set[int]) -> dict[int, list[int]]:
+        """Every data word that points at one of `targets`, by target."""
+        found: dict[int, list[int]] = {target: [] for target in targets}
+        for segment in self.data_segments():
+            view = memoryview(segment.data)[:len(segment.data) // 8 * 8]
+            for index, (word,) in enumerate(struct.iter_unpack("<Q", view)):
+                if word >> 63:
+                    continue
+                target = word & POINTER_TARGET
+                if 0 < target < self.base:
+                    target += self.base
+                if target in found:
+                    found[target].append(segment.vm + index * 8)
+        return found
+
+    def function(self, vm: int, limit: int = 0x1800) -> bytes:
+        """Code from `vm` up to the next frame-pointer prologue, at most `limit` bytes."""
+        code = self.read(vm, min(limit, self.text_range[1] - vm))
+        end = code.find(PUSH_RBP, len(PUSH_RBP))
+        return code if end < 0 else code[:end]
+
+
+# --- class and slot finders -------------------------------------------------
+
+
+def vtables_by_rtti(image: Image, names: list[str]) -> dict[str, int]:
+    """Itanium RTTI: the name string, the typeinfo pointing at it, the vtable
+    pointing at the typeinfo after a zero offset-to-top. Returns slot 0's address."""
+    text = image.text
+    name_at: dict[int, str] = {}
+    for name in names:
+        # A whole string, not the tail of a longer one such as a pointer's "P...".
+        match = re.search(rb"(?<![\w$.])" + re.escape(name.encode()) + rb"\0", text.data)
+        if match is None:
+            raise NotFound(f"no RTTI name {name}")
+        name_at[text.vm + match.start()] = name
+    typeinfo_at: dict[int, str] = {}
+    for target, hits in image.words_pointing_at(set(name_at)).items():
+        for hit in hits:
+            typeinfo_at[hit - 8] = name_at[target]
+    vtables: dict[str, int] = {}
+    for target, hits in image.words_pointing_at(set(typeinfo_at)).items():
+        for hit in hits:
+            if image.word(hit - 8) == 0 and image.is_code(image.pointer(hit + 8)):
+                vtables.setdefault(typeinfo_at[target], hit + 8)
+    for name in names:
+        if name not in vtables:
+            raise NotFound(f"no vtable for {name}")
+    return vtables
+
+
+def slots_of(image: Image, vtable: int, most: int = 64) -> list[int]:
+    slots = []
+    for index in range(most):
+        target = image.pointer(vtable + index * 8)
+        if not image.is_code(target):
+            break
+        slots.append(target)
+    return slots
+
+
+def eye_target_slots(image: Image, slots: list[int]) -> list[int]:
+    """Slots whose own bytes (before their pop rbp; ret) set the valid,
+    controller and ready bytes, as the eye-target function does first."""
+    hits = []
+    for index, target in enumerate(slots[:BASE_SLOTS]):
+        code = image.read(target, 0x30)
+        end = code.find(b"\x5d\xc3")
+        if SETS_VALID in (code if end < 0 else code[:end]):
+            hits.append(index)
+    return hits
+
+
+def rdi_leas(code: bytes) -> list[int]:
+    """Displacements of lea reg, [rdi + disp32]."""
+    return [struct.unpack("<i", m.group(1))[0]
+            for m in re.finditer(rb"[\x48\x4c]\x8d[\x87\x8f\x97\x9f\xa7\xaf\xb7\xbf](.{4})", code, re.S)]
+
+
+def load_displacements(code: bytes) -> set[int]:
+    """Displacements of 32-bit loads mov r32, [reg + disp32]."""
+    return {struct.unpack("<i", m.group(1))[0]
+            for m in re.finditer(rb"\x8b[\x80-\xbf](.{4})", code, re.S)}
+
+
+def slot_calls(code: bytes) -> set[int]:
+    """Vtable offsets of call [reg + disp8] and call [reg + disp32]."""
+    calls = {m.group(1)[0] for m in re.finditer(rb"\xff[\x50-\x53\x55-\x57](.)", code, re.S)}
+    calls |= {struct.unpack("<i", m.group(1))[0]
+              for m in re.finditer(rb"\xff[\x90-\x93\x95-\x97](.{4})", code, re.S)}
+    return calls
+
+
+def stub_kind(image: Image, target: int) -> str:
+    code = image.read(target, 8)
+    if code.startswith(STUB_ZERO):
+        return "returns 0"
+    if code.startswith(STUB_EMPTY):
+        return "does nothing"
+    return "code"
+
+
+# --- byte patterns with captures --------------------------------------------
+
+
+def pattern(spec: str) -> re.Pattern[bytes]:
+    """Hex bytes; `..` any byte; `(name:N)` a captured N-byte field."""
+    out = b""
+    for token in spec.split():
+        if token == "..":
+            out += b"."
+        elif token.startswith("("):
+            name, width = token[1:-1].split(":")
+            out += b"(?P<" + name.encode() + b">.{" + width.encode() + b"})"
+        else:
+            out += re.escape(bytes.fromhex(token))
+    return re.compile(out, re.S)
+
+
+def unique(image: Image, compiled: re.Pattern[bytes], what: str) -> re.Match[bytes]:
+    text = image.text
+    lo, hi = image.text_range[0] - text.vm, image.text_range[1] - text.vm
+    matches = list(compiled.finditer(text.data, lo, hi))
+    if len(matches) != 1:
+        raise NotFound(f"{what}: {len(matches)} matches")
+    return matches[0]
+
+
+def signed(raw: bytes) -> int:
+    return struct.unpack("<i" if len(raw) == 4 else "<b", raw)[0]
+
+
+# getVRDevice(VisualEngine*): the flag, then the emulator's getState and valid
+# byte, else the device's VR slot.
+GET_VR_DEVICE = pattern(
+    "55 48 89 e5 41 57 41 56 53 48 81 ec (frame:4) 48 89 fb 48 8d 05 (flag:4) 80 38 01 75 .."
+    " 4c 8b b3 (emulator:4) 4d 85 f6 74 .. 49 8b 06 4c 8d bd .. .. .. .. 4c 89 ff 4c 89 f6"
+    " ff 50 (get_state:1) 41 80 bf (valid:4) 00 75 .. 48 8b bb (device:4) 48 8b 07 ff 90 (vr_slot:4)")
+# VisualEngine's constructor: the emulator is made only while the flag is set.
+EMULATOR_GATE = pattern(
+    "48 8d 05 (flag:4) 80 38 01 75 .. bf (size:4) e8 .. .. .. .. 48 89 c3 48 89 c7"
+    " be (width:4) ba (height:4)")
+# DeviceMtl::getVR and setVR.
+DEVICE_GET_VR = pattern("55 48 89 e5 48 8b 8f (vr:4) 31 c0 48 85 c9 74 .. 80 bf (enabled:4) 00")
+DEVICE_SET_VR = pattern("55 48 89 e5 40 88 b7 (enabled:4) 5d c3")
+# getState: add rsi, state; mov edx, size; then the memcpy.
+GET_STATE = pattern("48 83 c6 (state:1) ba (size:4)")
+
+
+# --- the report -------------------------------------------------------------
+
+
+@dataclass
+class Row:
+    group: str
+    name: str
+    found: int | str | None
+    assumed: int | None = None
+    note: str = ""
+    decimal: bool = False
+
+    @property
+    def status(self) -> str:
+        if self.found == "-":
+            return "unchecked"
+        if self.found is None:
+            return "MISSING"
+        if self.assumed is None:
+            return "info"
+        return "ok" if self.found == self.assumed else "DIFFERS"
+
+
+@dataclass
+class Report:
+    binary: str
+    rows: list[Row] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+    def add(self, *args, **kwargs) -> None:
+        self.rows.append(Row(*args, **kwargs))
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors and all(r.status in ("ok", "info", "unchecked") for r in self.rows)
+
+
+def assumptions(sources: list[Path]) -> dict[str, int]:
+    """The k-constants Nightcap's VR patch hard-codes."""
+    values: dict[str, int] = {}
+    for source in sources:
+        if not source.exists():
+            continue
+        text = source.read_text()
+        for name, value in re.findall(r"\b(k[A-Z]\w*)\s*=\s*(0x[0-9a-fA-F]+|\d+)\b", text):
+            values.setdefault(name, int(value, 0))
+    return values
+
+
+def examine(image: Image, binary: str, assumed: dict[str, int]) -> Report:
+    report = Report(binary)
+    a = assumed.get
+
+    def attempt(what: str, work) -> None:
+        try:
+            work()
+        except NotFound as error:
+            report.errors.append(f"{what}: {error}")
+
+    vtables: dict[str, int] = {}
+    attempt("RTTI", lambda: vtables.update(vtables_by_rtti(image, [EMULATOR_CLASS, METAL_DEVICE_CLASS])))
+    shift_box: list[int] = []
+
+    def emulator() -> None:
+        vtable = vtables[EMULATOR_CLASS]
+        slots = slots_of(image, vtable)
+        report.add("DebugDeviceVR", "vtable", vtable)
+        report.add("DebugDeviceVR", "slots", len(slots), note="42 plus the shift", decimal=True)
+        eye = eye_target_slots(image, slots)
+        if len(eye) != 1:
+            raise NotFound(f"{len(eye)} eye-target slots")
+        shift = eye[0] - EYE_TARGET_INDEX
+        shift_box.append(shift)
+        report.add("DebugDeviceVR", "slot shift", shift, note=f"0..{MAX_SHIFT}", decimal=True)
+        if not 0 <= shift <= a("kMaxSlotShift", MAX_SHIFT) or len(slots) != BASE_SLOTS + shift:
+            report.errors.append(f"{len(slots)} slots with shift {shift}: the vtable layout changed")
+        if len(slots) > a("kVtableSlots", BASE_SLOTS) + a("kMaxSlotShift", MAX_SHIFT):
+            report.errors.append(f"{len(slots)} slots do not fit Nightcap's vtable copy")
+        report.add("DebugDeviceVR", "eye-target slot", eye[0] * 8, a("kEyeTargetIndex", EYE_TARGET_INDEX) * 8 + shift * 8)
+        for name, index in (("begin-frame slot", BEGIN_FRAME_INDEX), ("end-frame slot", END_FRAME_INDEX),
+                            ("present-window slot", PRESENT_WINDOW_INDEX)):
+            slot = (index + shift) * 8
+            if index + shift >= len(slots):
+                report.add("DebugDeviceVR", name, None)
+                continue
+            constant = {"end-frame slot": "kEndFrameIndex", "present-window slot": "kPresentWindowIndex"}.get(name)
+            expect = (a(constant) + shift) * 8 if constant and a(constant) is not None else None
+            report.add("DebugDeviceVR", name, slot, expect, stub_kind(image, slots[index + shift]))
+
+        body = image.function(slots[eye[0]], 0x400)
+        leas = sorted(set(rdi_leas(body)))
+        loads = load_displacements(body)
+        report.add("emulator fields", "eye framebuffers", leas[0] if leas else None, a("kEyeFramebuffers"))
+        report.add("emulator fields", "eye textures", leas[1] if len(leas) > 1 else None, a("kEyeTextures"))
+        width, height = a("kEyeWidth"), a("kEyeHeight")
+        report.add("emulator fields", "eye width", width if width in loads else None, width,
+                   "read by the eye-target function")
+        report.add("emulator fields", "eye height", height if height in loads else None, height)
+
+        state = GET_STATE.search(image.read(slots[GET_STATE_SLOT // 8], 0x30))
+        if state is None:
+            raise NotFound("getState copy")
+        state_at, size = state.group("state")[0], struct.unpack("<I", state.group("size"))[0]
+        report.add("emulator fields", "state", state_at)
+        report.add("emulator fields", "state size", size, a("kVrStateSize"))
+        report.add("emulator fields", "valid byte", state_at + STATE_VALID_IN_STATE, 0x147,
+                   "set by the eye-target function")
+
+    def device() -> None:
+        vtable = vtables[METAL_DEVICE_CLASS]
+        slots = slots_of(image, vtable, 128)
+        report.add("DeviceMtl", "vtable", vtable)
+        getters = [i for i, t in enumerate(slots) if DEVICE_GET_VR.match(image.read(t, 0x20))]
+        if len(getters) != 1:
+            raise NotFound(f"{len(getters)} getVR slots")
+        get = getters[0]
+        fields = DEVICE_GET_VR.match(image.read(slots[get], 0x20))
+        report.add("DeviceMtl", "getVR slot", get * 8, a("kDeviceVrSlot"))
+        report.add("DeviceMtl", "VR device field", signed(fields.group("vr")))
+        report.add("DeviceMtl", "VR enabled field", signed(fields.group("enabled")))
+        setter = DEVICE_SET_VR.match(image.read(slots[get + 1], 0x10)) if get + 1 < len(slots) else None
+        report.add("DeviceMtl", "setVR slot", (get + 1) * 8 if setter else None,
+                   note="writes the same enabled field" if setter and setter.group("enabled") == fields.group("enabled")
+                   else "")
+        if shift_box:
+            shift = shift_box[0]
+            for name, index in (("calls end-frame", END_FRAME_INDEX), ("calls present-window", PRESENT_WINDOW_INDEX)):
+                wanted = (index + shift) * 8
+                callers = [i * 8 for i, t in enumerate(slots) if wanted in slot_calls(image.function(t))]
+                report.add("DeviceMtl", name, ", ".join(f"{c:#x}" for c in callers) if callers else "none",
+                           note=f"slots that call VR slot {wanted:#x}")
+            if not any(r.name == "calls end-frame" and r.found != "none" for r in report.rows):
+                report.errors.append("no DeviceMtl slot calls the VR device's end-frame")
+
+    def engine() -> None:
+        get = unique(image, GET_VR_DEVICE, "getVRDevice")
+        at = image.text.vm + get.start()
+        flag = at + get.start("flag") - get.start() + 4 + signed(get.group("flag"))
+        report.add("VisualEngine", "getVRDevice", at)
+        report.add("VisualEngine", "emulator field", signed(get.group("emulator")), a("kEngineEmulator"))
+        report.add("VisualEngine", "device field", signed(get.group("device")), a("kEngineDevice"))
+        report.add("VisualEngine", "device VR slot", signed(get.group("vr_slot")), a("kDeviceVrSlot"))
+        report.add("VisualEngine", "getState slot", get.group("get_state")[0], a("kGetState"))
+        # Bytes kGetVrDevice in vr.cc matches literally.
+        report.add("VisualEngine", "getVRDevice frame size", struct.unpack("<I", get.group("frame"))[0], 0x138)
+        report.add("VisualEngine", "getVRDevice valid byte", signed(get.group("valid")), STATE_VALID_IN_STATE,
+                   "in the state copy")
+        report.add("VisualEngine", "DebugEnableVREmulator", flag)
+        gate = unique(image, EMULATOR_GATE, "emulator gate")
+        gate_at = image.text.vm + gate.start()
+        gate_flag = gate_at + 7 + signed(gate.group("flag"))
+        report.add("VisualEngine", "emulator gate", gate_at, note="same flag" if gate_flag == flag else "OTHER FLAG")
+        if gate_flag != flag:
+            report.errors.append("the emulator gate reads another flag than getVRDevice")
+        report.add("VisualEngine", "emulator size", struct.unpack("<I", gate.group("size"))[0])
+        report.add("VisualEngine", "default eye size", struct.unpack("<I", gate.group("width"))[0],
+                   a("kEmulatorEyeSize"))
+
+    if vtables:
+        attempt("DebugDeviceVR", emulator)
+        attempt("DeviceMtl", device)
+    attempt("VisualEngine", engine)
+    report.add("not checked", "emulator device field", "-", a("kEmulatorDevice"),
+               "checked at run time against the engine's device")
+    report.add("not checked", "TextureMtl id<MTLTexture>", "-", a("kMtlTexture"))
+    return report
+
+
+def shown(value, decimal: bool = False) -> str:
+    if value is None:
+        return "-"
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value) if decimal else f"{value:#x}"
+    return str(value)
+
+
+def print_report(report: Report) -> None:
+    print(f"## {report.binary}\n")
+    print("| Group | Value | Found | Nightcap assumes | Status | Note |")
+    print("|---|---|---|---|---|---|")
+    for row in report.rows:
+        print(f"| {row.group} | {row.name} | {shown(row.found, row.decimal)} | {shown(row.assumed, row.decimal)} | {row.status} | {row.note} |")
+    for error in report.errors:
+        print(f"\n> [!WARNING]\n> {error}")
+    print()
+
+
+def default_binaries() -> list[Path]:
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return sorted((data / "nightcap" / "payloads").glob("*/RobloxPlayer.app/Contents/MacOS/RobloxPlayer"))
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("binaries", nargs="*", type=Path)
+    parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    parser.add_argument("--patch-source", action="append", type=Path,
+                        help="a file with the patch's k-constants (default: vr.cc and patches.h)")
+    args = parser.parse_args(argv)
+    binaries = args.binaries or default_binaries()
+    if not binaries:
+        print("vr-offsets: no RobloxPlayer given and no payloads found", file=sys.stderr)
+        return 2
+    assumed = assumptions(args.patch_source or DEFAULT_SOURCES)
+    reports = []
+    for binary in binaries:
+        try:
+            image = Image.load(binary)
+        except (OSError, NotFound) as error:
+            print(f"vr-offsets: {binary}: {error}", file=sys.stderr)
+            return 2
+        reports.append(examine(image, str(binary), assumed))
+    if args.json:
+        print(json.dumps([{"binary": r.binary, "ok": r.ok, "errors": r.errors,
+                           "rows": [{"group": x.group, "name": x.name, "found": x.found, "assumed": x.assumed,
+                                     "status": x.status, "note": x.note} for x in r.rows]} for r in reports],
+                         indent=2))
+    else:
+        for report in reports:
+            print_report(report)
+    return 0 if all(r.ok for r in reports) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

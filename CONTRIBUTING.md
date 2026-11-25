@@ -72,6 +72,7 @@ sudo pacman -S --needed base-devel cmake ninja git pkgconf clang lld llvm \
 | `nightcap-loader-probe [--list] <exe>` | loads a client build without running it and lists the imports Nightcap doesn't bind yet |
 | `nightcap-macho-inspect` | prints what the Mach-O parser sees (`--summary`, `--dylibs`, `--rebases`, `--binds`, `--exports`) |
 | `nightcap --headless` | runs without SDL |
+| `tools/re/vr-offsets [--json] [RobloxPlayer ...]` | finds the VR vtable slots and fields of each client build (all payloads by default) and compares them with what the VR patch assumes; exits 1 on a difference |
 
 When the client calls a Mac function we don't implement, the probe names it,
 and the fix goes in the matching folder under `src/darwin`.
