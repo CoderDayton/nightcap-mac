@@ -78,7 +78,7 @@ foreach(file IN LISTS NIGHTCAP_UI_QML NIGHTCAP_UI_ICONS)
   list(APPEND _qml_paths "${CMAKE_CURRENT_SOURCE_DIR}/${file}")
 endforeach()
 set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-set(_logo "${PROJECT_SOURCE_DIR}/packaging/io.github.CoderDayton.nightcap-next.svg")
+set(_logo "${PROJECT_SOURCE_DIR}/packaging/io.github.CoderDayton.nightcap-mac.svg")
 set_source_files_properties("${_logo}" PROPERTIES QT_RESOURCE_ALIAS "logo.svg")
 
 qt_add_qml_module(nightcap_ui STATIC

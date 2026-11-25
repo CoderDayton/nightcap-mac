@@ -136,7 +136,7 @@ TEST_F(SdlEventsTest, WindowIconsApplyRepeatedly) {
     EXPECT_TRUE(applied || applied.error().message.starts_with("SDL_SetWindowIcon failed"));
   }
   EXPECT_FALSE(ApplySdlWindowIcon(nullptr));
-  EXPECT_STREQ(kApplicationId, "io.github.CoderDayton.nightcap-next");
+  EXPECT_STREQ(kApplicationId, "io.github.CoderDayton.nightcap-mac");
 }
 
 TEST_F(SdlEventsTest, RumbleFromAnotherThreadReportsAClosedGamepad) {

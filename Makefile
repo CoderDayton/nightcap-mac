@@ -10,7 +10,7 @@ PREFIX            ?= /usr
 DIST              ?= dist
 APPIMAGE          ?= $(DIST)/Nightcap-x86_64.AppImage
 FLATPAK_BUILD_DIR ?= build-flatpak
-FLATPAK_MANIFEST  ?= packaging/flatpak/io.github.CoderDayton.nightcap-next.yml
+FLATPAK_MANIFEST  ?= packaging/flatpak/io.github.CoderDayton.nightcap-mac.yml
 
 define build_tree
 	@git submodule update --init --recursive
@@ -62,7 +62,7 @@ flatpak-build: ## Build the Flatpak without installing it
 	@flatpak-builder --force-clean "$(FLATPAK_BUILD_DIR)" "$(FLATPAK_MANIFEST)"
 
 run-flatpak: ## Run the installed Flatpak
-	@flatpak run io.github.CoderDayton.nightcap-next
+	@flatpak run io.github.CoderDayton.nightcap-mac
 
 update: build ## Download and check the latest Roblox client
 	@$(UPDATER) update

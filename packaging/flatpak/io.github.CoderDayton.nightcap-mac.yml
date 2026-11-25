@@ -1,4 +1,4 @@
-app-id: io.github.CoderDayton.nightcap-next
+app-id: io.github.CoderDayton.nightcap-mac
 command: nightcap
 runtime: org.gnome.Platform
 runtime-version: '50'
@@ -113,7 +113,7 @@ modules:
       - -DNIGHTCAP_LLVM_INCLUDE_DIR=/usr/lib/sdk/llvm22/include
     post-install:
       - install -Dm644 /usr/lib/sdk/llvm22/lib/libLLVM.so.22.1 /app/lib/libLLVM.so.22.1
-      - install -Dm644 LICENSE /app/share/licenses/io.github.CoderDayton.nightcap-next/LICENSE
+      - install -Dm644 LICENSE /app/share/licenses/io.github.CoderDayton.nightcap-mac/LICENSE
     sources:
       - type: dir
         path: ../..

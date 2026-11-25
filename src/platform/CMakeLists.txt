@@ -8,7 +8,7 @@ if(NOT TARGET SDL3::SDL3)
 endif()
 
 # The 48 px icon, embedded for X11's _NET_WM_ICON.
-set(icon_png "${PROJECT_SOURCE_DIR}/packaging/icons/hicolor/48x48/apps/io.github.CoderDayton.nightcap-next.png")
+set(icon_png "${PROJECT_SOURCE_DIR}/packaging/icons/hicolor/48x48/apps/io.github.CoderDayton.nightcap-mac.png")
 set(icon_header "${PROJECT_BINARY_DIR}/generated/platform/window_icon_png.h")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${icon_png}")
 file(READ "${icon_png}" icon_hex HEX)

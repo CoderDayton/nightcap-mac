@@ -9,7 +9,7 @@
 
 namespace nightcap::desktop {
 
-inline constexpr std::string_view kDesktopEntry = "io.github.CoderDayton.nightcap-next";
+inline constexpr std::string_view kDesktopEntry = "io.github.CoderDayton.nightcap-mac";
 
 struct NotificationCall {
   std::string bus_name;

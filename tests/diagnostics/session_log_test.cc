@@ -94,7 +94,7 @@ TEST_F(SessionLogTest, TeesIntoAPrivateRedactedFile) {
 }
 
 TEST_F(SessionLogTest, HeaderNamesThePackageAndDisplay) {
-  environment_.Set("FLATPAK_ID", "io.github.CoderDayton.nightcap-next");
+  environment_.Set("FLATPAK_ID", "io.github.CoderDayton.nightcap-mac");
   environment_.Set("WAYLAND_DISPLAY", "wayland-0");
   const std::string header = SessionLog().Header(environment_, paths_, "");
   EXPECT_NE(header.find(" package=flatpak "), std::string::npos);

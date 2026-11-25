@@ -32,8 +32,8 @@ TEST(NotificationTest, SessionCallsNameTheApp) {
   EXPECT_EQ(call.method, "Notify");
   EXPECT_FALSE(call.portal);
   EXPECT_EQ(call.app_name, "Nightcap");
-  EXPECT_EQ(call.app_icon, "io.github.CoderDayton.nightcap-next");
-  EXPECT_EQ(call.desktop_entry, "io.github.CoderDayton.nightcap-next");
+  EXPECT_EQ(call.app_icon, "io.github.CoderDayton.nightcap-mac");
+  EXPECT_EQ(call.desktop_entry, "io.github.CoderDayton.nightcap-mac");
   EXPECT_EQ(call.title, "Title");
   EXPECT_EQ(call.body, "Body");
 }
@@ -46,7 +46,7 @@ TEST(NotificationTest, ParametersHaveTheSpecifiedShape) {
   EXPECT_NE(portal.find("'body': <'Body'>"), std::string::npos) << portal;
   const std::string session = PrintNotificationParameters(BuildNotificationCall(false, "Title", "Body", 7));
   EXPECT_EQ(session.rfind("(susssasa{sv}i) ('Nightcap', ", 0), 0u) << session;
-  for (const char* part : {"'Title'", "'Body'", "'desktop-entry': <'io.github.CoderDayton.nightcap-next'>", "-1)"}) {
+  for (const char* part : {"'Title'", "'Body'", "'desktop-entry': <'io.github.CoderDayton.nightcap-mac'>", "-1)"}) {
     EXPECT_NE(session.find(part), std::string::npos) << part << " in " << session;
   }
 }

@@ -1,7 +1,7 @@
 # Copyright 2026 CoderDayton
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-readonly app_id=io.github.CoderDayton.nightcap-next
+readonly app_id=io.github.CoderDayton.nightcap-mac
 readonly programs=(nightcap nightcap-updater)
 readonly helpers=(nightcap_settings nightcap_webview_helper)
 readonly libcxx=lib/nightcap/darwin-root/usr/lib/libc++.1.dylib
