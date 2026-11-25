@@ -20,11 +20,13 @@ WindowPoint Centre(WindowSize size) { return Clamp(WindowPoint{size.width / 2.0F
 
 }
 
-void GrabPolicy::ReportCursor(CursorShape shape, CursorImagePtr image) {
+void GrabPolicy::ReportCursor(CursorShape shape, CursorImagePtr image, bool hidden) {
   if (shape == CursorShape::kCustom && image == nullptr) shape = CursorShape::kHidden;
   if (shape != CursorShape::kCustom) image.reset();
-  reported_ = shape;
-  reported_image_ = std::move(image);
+  picture_ = shape;
+  picture_image_ = image;
+  reported_ = hidden ? CursorShape::kHidden : shape;
+  reported_image_ = hidden ? nullptr : std::move(image);
 }
 
 GrabPlan GrabPolicy::Plan(const GrabEvent& event, const GrabContext& context) {
@@ -122,6 +124,14 @@ GrabPlan GrabPolicy::Decide(const GrabContext& context) {
   if (!shown_.grabbed) {
     grab_cursor_ = free_shape;
     grab_image_ = free_image;
+    grab_picture_ = picture_;
+    grab_picture_image_ = picture_image_;
+  } else if (answered && picture_ != CursorShape::kHidden &&
+             (picture_ != grab_picture_ || picture_image_ != grab_picture_image_)) {
+    grab_picture_ = picture_;
+    grab_picture_image_ = picture_image_;
+    grab_cursor_ = picture_;
+    grab_image_ = picture_image_;
   }
   target.cursor = CursorShape::kHidden;
   if (options_.cursor_visible_while_grabbed) {

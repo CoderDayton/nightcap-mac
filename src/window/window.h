@@ -60,7 +60,7 @@ bool HookEvents(std::optional<EventHook> hook);
 bool HookMouseLock(std::optional<MouseLockHook> hook);
 void HookBeforeVisibilityChange(void (*before)());
 void MarkInGame(bool in_game);
-void ShowRobloxCursor(CursorShape shape, CursorImagePtr image = nullptr);
+void ShowRobloxCursor(CursorShape shape, CursorImagePtr image = nullptr, bool hidden = false);
 bool PublishImeCaret(std::optional<ImeCaret> caret);
 bool ImeLive();
 

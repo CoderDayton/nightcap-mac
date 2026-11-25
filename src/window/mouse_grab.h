@@ -115,7 +115,7 @@ class GrabPolicy final {
 
   explicit GrabPolicy(GrabOptions options = {}) : options_(options) {}
 
-  void ReportCursor(CursorShape shape, CursorImagePtr image);
+  void ReportCursor(CursorShape shape, CursorImagePtr image, bool hidden = false);
   GrabPlan Plan(const GrabEvent& event, const GrabContext& context);
   GrabNotes Settle(const GrabPlan& plan, bool applied);
 
@@ -154,8 +154,12 @@ class GrabPolicy final {
   bool position_held_ = false;
   CursorShape reported_ = CursorShape::kHidden;
   CursorImagePtr reported_image_;
+  CursorShape picture_ = CursorShape::kHidden;
+  CursorImagePtr picture_image_;
   CursorShape grab_cursor_ = CursorShape::kArrow;
   CursorImagePtr grab_image_;
+  CursorShape grab_picture_ = CursorShape::kHidden;
+  CursorImagePtr grab_picture_image_;
   MouseState shown_;
   bool release_motion_pending_ = false;
   std::uint64_t released_ms_ = 0;
@@ -194,7 +198,9 @@ class MouseGrab final {
   bool AttachLockQuery(MouseLockQueryCallback callback, void* context) { return lock_query_.Attach(callback, context); }
   void DetachLockQuery() { lock_query_.Detach(); }
   void SetInGame(bool in_game) { in_game_.store(in_game, std::memory_order_relaxed); }
-  void ReportCursor(CursorShape shape, CursorImagePtr image) { policy_.ReportCursor(shape, std::move(image)); }
+  void ReportCursor(CursorShape shape, CursorImagePtr image, bool hidden = false) {
+    policy_.ReportCursor(shape, std::move(image), hidden);
+  }
 
   bool Tick();
   bool Recentre();

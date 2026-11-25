@@ -193,6 +193,47 @@ TEST(GrabCursorTest, WaylandShowsTheCrosshairUnderALockAndKeepsTheDragCursor) {
   EXPECT_EQ(drag.cursor(), CursorShape::kPointer) << "the drag keeps the cursor it started with";
 }
 
+TEST(GrabCursorTest, WaylandDragTakesUpAPictureRobloxSetsWhileItHidesTheCursor) {
+  MouseRig drag(true);
+  drag.grab.SetInGame(true);
+  drag.grab.ReportCursor(CursorShape::kArrow, nullptr);
+  drag.grab.FocusGained();
+  drag.grab.RightButton(true, WindowPoint{3, 4});
+  drag.client.lock.current_position = true;
+  drag.grab.Tick();
+  ASSERT_TRUE(drag.grabbed());
+  drag.grab.ReportCursor(CursorShape::kArrow, nullptr, true);
+  drag.grab.Tick();
+  ASSERT_EQ(drag.cursor(), CursorShape::kArrow);
+
+  const CursorImagePtr crosshair = Picture(5);
+  drag.grab.ReportCursor(CursorShape::kCustom, crosshair, true);
+  drag.grab.Tick();
+  EXPECT_TRUE(drag.grabbed());
+  EXPECT_EQ(drag.cursor(), CursorShape::kCustom) << "a tool taken out mid-drag shows its cursor at once";
+  EXPECT_EQ(drag.grab.shown().image, crosshair);
+
+  drag.grab.ReportCursor(CursorShape::kArrow, nullptr);
+  drag.grab.Tick();
+  EXPECT_EQ(drag.cursor(), CursorShape::kArrow) << "putting it away mid-drag also shows";
+
+  drag.grab.RightButton(false, WindowPoint{3, 4});
+  drag.client.lock.current_position = false;
+  drag.grab.Tick();
+  EXPECT_FALSE(drag.grabbed());
+  EXPECT_EQ(drag.cursor(), CursorShape::kArrow);
+
+  MouseRig x11;
+  x11.grab.SetInGame(true);
+  x11.grab.FocusGained();
+  x11.grab.RightButton(true, WindowPoint{3, 4});
+  x11.client.lock.current_position = true;
+  x11.grab.Tick();
+  x11.grab.ReportCursor(CursorShape::kCustom, crosshair, true);
+  x11.grab.Tick();
+  EXPECT_EQ(x11.cursor(), CursorShape::kHidden) << "X11 still hides the cursor while grabbed";
+}
+
 TEST(GrabCentreTest, WaylandOrdersTheCentreAgainOnEachFrameUntilTheLockHasSettled) {
   MouseRig rig(true);
   rig.grab.ReportCursor(CursorShape::kCustom, Picture(9));

@@ -187,7 +187,7 @@ class SdlBackend : public Backend {
     window::host::AwaitEvents(timeout_ms);
     {
       const graphics::pacing::MainScope scope("publish cursor");
-      window::host::ShowRobloxCursor(cursor_hidden_ ? window::CursorShape::kHidden : cursor_shape_, cursor_image_);
+      window::host::ShowRobloxCursor(cursor_shape_, cursor_image_, cursor_hidden_);
     }
     out_ = &out;
     {

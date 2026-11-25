@@ -855,8 +855,8 @@ void MarkInGame(bool in_game) {
   if (const std::shared_ptr<GameMouse> mouse = Mouse()) mouse->grab.SetInGame(in_game);
 }
 
-void ShowRobloxCursor(CursorShape shape, CursorImagePtr image) {
-  if (const std::shared_ptr<GameMouse> mouse = Mouse()) mouse->grab.ReportCursor(shape, std::move(image));
+void ShowRobloxCursor(CursorShape shape, CursorImagePtr image, bool hidden) {
+  if (const std::shared_ptr<GameMouse> mouse = Mouse()) mouse->grab.ReportCursor(shape, std::move(image), hidden);
 }
 
 bool PublishImeCaret(std::optional<ImeCaret> caret) {
