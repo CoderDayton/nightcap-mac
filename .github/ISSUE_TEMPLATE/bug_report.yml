@@ -1,0 +1,69 @@
+name: Bug report
+description: Something in Nightcap Mac doesn't work
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Nightcap version
+      description: Output of `nightcap --version`
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distro and version
+      placeholder: Arch Linux (rolling), Fedora 45, Ubuntu 26.04
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      placeholder: NVIDIA GTX 950, driver 580.xx
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options:
+        - AppImage
+        - Arch package
+        - AUR -bin
+        - AUR -git
+        - DEB
+        - RPM
+        - Flatpak
+        - Built from source
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what you got instead
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Nightcap
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Attach or paste `~/.local/state/nightcap/logs/latest.log`
+    validations:
+      required: false
+  - type: textarea
+    id: bundle
+    attributes:
+      label: Support bundle
+      description: Attach a zip of `~/.local/state/nightcap/support/`
+    validations:
+      required: false

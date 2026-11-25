@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest something for Nightcap Mac
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What you want
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What you can't do today, or what it gets in the way of
+    validations:
+      required: true
