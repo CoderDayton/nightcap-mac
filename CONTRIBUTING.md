@@ -1,6 +1,6 @@
 # Contributing
 
-Nightcap 1.0 runs Roblox's macOS client on Linux through its own Darwin layer.
+Nightcap's Mac edition runs Roblox's macOS client on Linux through its own Darwin layer.
 This page covers building, finding your way around the code, and the rules new
 code follows.
 

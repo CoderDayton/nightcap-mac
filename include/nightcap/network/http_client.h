@@ -27,7 +27,7 @@ inline constexpr std::size_t kNoHttpBodyLimit = std::numeric_limits<std::size_t>
 struct HttpOptions {
   std::optional<Proxy> proxy;
   std::optional<std::filesystem::path> ca_bundle;
-  std::string user_agent = "Nightcap/1.0";
+  std::string user_agent = "Nightcap/0.1";
   std::chrono::milliseconds connect_timeout{2000};
   std::chrono::milliseconds total_timeout{3500};
   std::size_t body_limit = kDefaultHttpBodyLimit;

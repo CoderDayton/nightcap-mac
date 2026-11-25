@@ -1,6 +1,6 @@
 # Configuration
 
-Every `config.yaml` key, environment variable, command and flag of Nightcap 1.0, with the behavior that is not obvious.
+Every `config.yaml` key, environment variable, command and flag of Nightcap's Mac edition, with the behavior that is not obvious.
 
 - [Rules that apply everywhere](#rules-that-apply-everywhere)
 - [Files and folders](#files-and-folders)
