@@ -733,7 +733,7 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
                           const Session& session, const std::filesystem::path& bundle) {
   const nightcap::config::Settings& settings = session.settings;
   const std::filesystem::path fflags = paths.config_root() / "fflags.json";
-  const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(settings, fflags);
+  const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(fflags);
   std::string error = built.error;
   std::string json = built.json;
   const nightcap::config::Theme theme = settings.appearance.theme;

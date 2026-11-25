@@ -24,9 +24,7 @@ struct ClientSettingsJson {
 
 perf::FrameRate ToFrameRate(const FrameRateLimit& limit);
 
-// A setting that needs a flag fflags.json sets to something else is an
-// error, not a silent choice between them.
-ClientSettingsJson BuildClientSettings(const Settings& settings, const std::filesystem::path& fflags_file);
+ClientSettingsJson BuildClientSettings(const std::filesystem::path& fflags_file);
 
 // Writes `json` to `file` in one step, mode 0600.
 bool WriteClientSettingsFile(const std::filesystem::path& file, const std::string& json, std::string* error);

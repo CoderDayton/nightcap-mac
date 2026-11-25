@@ -22,7 +22,6 @@
 #include <cerrno>
 #include <climits>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -191,16 +190,6 @@ Result<int> build_fleasion_bundle(const fs::path& certificate, const fs::path& b
   if (!contents) return fail("cannot write generated Fleasion CA bundle: " + bundle.string());
   NIGHTCAP_TRY_VOID(install(bundle, *contents));
   return static_cast<int>(base->size());
-}
-
-Result<std::string> merge_fleasion_flags(std::string_view base_json) {
-  nlohmann::json flags =
-      nlohmann::json::parse(base_json.empty() ? std::string_view("{}") : base_json, nullptr, false, true);
-  if (flags.is_discarded() || !flags.is_object()) return fail("client-settings overrides must be a JSON object");
-  for (const char* key : {"FFlagAssetProviderUseAssetDeliveryV3", "DFFlagHttpUseEmbeddedCaCerts"}) {
-    if (!flags.contains(key)) flags[key] = "False";
-  }
-  return flags.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
 bool accepts_connections(int port, std::chrono::milliseconds timeout) {

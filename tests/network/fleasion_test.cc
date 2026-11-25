@@ -379,44 +379,6 @@ TEST(FleasionCertificatePathTest, UsesAnAbsoluteXdgConfigHomeOrTheHomeConfig) {
   EXPECT_EQ(fleasion_certificate_path(MapEnvironment(), "/home/u"), fs::path("/home/u/.config/Fleasion/proxy_ca/ca.crt"));
 }
 
-TEST(MergeFleasionFlagsTest, AddsBothFlagsToAnEmptyObject) {
-  const std::string expected =
-      R"({"DFFlagHttpUseEmbeddedCaCerts":"False","FFlagAssetProviderUseAssetDeliveryV3":"False"})";
-  EXPECT_EQ(merge_fleasion_flags(""), expected);
-  EXPECT_EQ(merge_fleasion_flags("{}"), expected);
-  EXPECT_EQ(merge_fleasion_flags(" { } "), expected);
-}
-
-TEST(MergeFleasionFlagsTest, TheUsersValueWins) {
-  EXPECT_EQ(merge_fleasion_flags(R"({"DFFlagHttpUseEmbeddedCaCerts":"True"})"),
-            R"({"DFFlagHttpUseEmbeddedCaCerts":"True","FFlagAssetProviderUseAssetDeliveryV3":"False"})");
-  EXPECT_EQ(merge_fleasion_flags(R"({"FFlagAssetProviderUseAssetDeliveryV3":true,"DFFlagHttpUseEmbeddedCaCerts":null})"),
-            R"({"DFFlagHttpUseEmbeddedCaCerts":null,"FFlagAssetProviderUseAssetDeliveryV3":true})");
-  EXPECT_EQ(merge_fleasion_flags(R"({"Other":{"x":[1,2]}})"),
-            R"({"DFFlagHttpUseEmbeddedCaCerts":"False","FFlagAssetProviderUseAssetDeliveryV3":"False","Other":{"x":[1,2]}})");
-}
-
-TEST(MergeFleasionFlagsTest, CommentsAreAllowed) {
-  EXPECT_EQ(merge_fleasion_flags("// mine\n{ /* keep */ \"A\": 1 }"),
-            R"({"A":1,"DFFlagHttpUseEmbeddedCaCerts":"False","FFlagAssetProviderUseAssetDeliveryV3":"False"})");
-}
-
-TEST(MergeFleasionFlagsTest, IsIdempotent) {
-  for (const char* base : {"", R"({"A":"b"})", R"({"DFFlagHttpUseEmbeddedCaCerts":"True"})"}) {
-    const auto once = merge_fleasion_flags(base);
-    ASSERT_TRUE(once);
-    EXPECT_EQ(merge_fleasion_flags(*once), *once) << base;
-  }
-}
-
-TEST(MergeFleasionFlagsTest, NonObjectsAreRejected) {
-  for (const char* base : {"[]", "1", "\"text\"", "null", "{", "{\"a\":}", "garbage", "{} {}", " ", "\xff"}) {
-    const auto merged = merge_fleasion_flags(base);
-    ASSERT_FALSE(merged) << base;
-    EXPECT_EQ(merged.error().message, "client-settings overrides must be a JSON object");
-  }
-}
-
 int listening_socket(int& port) {
   const int listener = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
   sockaddr_in address{};

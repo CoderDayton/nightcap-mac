@@ -36,24 +36,16 @@ class ClientSettingsTest : public ::testing::Test {
 };
 
 TEST_F(ClientSettingsTest, PassesFflagsJsonThrough) {
-  const ClientSettingsJson built = BuildClientSettings(Settings(), Fflags(R"({"FFlagDebugSomething":"True"})"));
+  const ClientSettingsJson built = BuildClientSettings(Fflags(R"({"FFlagDebugSomething":"True"})"));
   ASSERT_TRUE(built) << built.error;
   EXPECT_EQ(built.from_file, 1u);
   EXPECT_NE(built.json.find(R"("FFlagDebugSomething":"True")"), std::string::npos) << built.json;
 }
 
 TEST_F(ClientSettingsTest, AMissingFflagsJsonIsNoFlags) {
-  const ClientSettingsJson built = BuildClientSettings(Settings(), dir_ / "fflags.json");
+  const ClientSettingsJson built = BuildClientSettings(dir_ / "fflags.json");
   ASSERT_TRUE(built) << built.error;
   EXPECT_EQ(built.from_file, 0u);
-  EXPECT_EQ(built.json, "{}");
-}
-
-TEST_F(ClientSettingsTest, AFixedFrameRateDoesNotAddLocalOverrides) {
-  Settings settings;
-  settings.graphics.frame_rate_limit = {FrameRateLimit::Mode::kFixed, 144};
-  const ClientSettingsJson built = BuildClientSettings(settings, dir_ / "fflags.json");
-  ASSERT_TRUE(built) << built.error;
   EXPECT_EQ(built.json, "{}");
 }
 
@@ -70,26 +62,13 @@ TEST(ToFrameRateTest, MapsEachLimitToThePerfFrameRate) {
 }
 
 TEST_F(ClientSettingsTest, AnExplicitSchedulerFlagStillPassesThrough) {
-  Settings settings;
-  settings.graphics.frame_rate_limit = {FrameRateLimit::Mode::kFixed, 144};
-  const ClientSettingsJson built =
-      BuildClientSettings(settings, Fflags(R"({"DFIntTaskSchedulerTargetFps":"60"})"));
+  const ClientSettingsJson built = BuildClientSettings(Fflags(R"({"DFIntTaskSchedulerTargetFps":"60"})"));
   ASSERT_TRUE(built) << built.error;
   EXPECT_EQ(built.json, R"({"DFIntTaskSchedulerTargetFps":"60"})");
 }
 
-TEST_F(ClientSettingsTest, FleasionMakesTheClientTrustItsBundle) {
-  Settings settings;
-  settings.fleasion.enabled = true;
-  const ClientSettingsJson built = BuildClientSettings(settings, dir_ / "fflags.json");
-  ASSERT_TRUE(built) << built.error;
-  EXPECT_NE(built.json.find(R"("DFFlagHttpUseEmbeddedCaCerts":"False")"), std::string::npos) << built.json;
-  EXPECT_EQ(BuildClientSettings(Settings(), dir_ / "fflags.json").json.find("DFFlagHttpUseEmbeddedCaCerts"),
-            std::string::npos);
-}
-
 TEST_F(ClientSettingsTest, InvalidFflagsJsonIsAnError) {
-  const ClientSettingsJson built = BuildClientSettings(Settings(), Fflags("{not json"));
+  const ClientSettingsJson built = BuildClientSettings(Fflags("{not json"));
   EXPECT_FALSE(built);
 }
 
