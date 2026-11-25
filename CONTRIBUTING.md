@@ -136,3 +136,35 @@ the distro's own packages and write each package with a `.sha256` beside it.
 They fetch LLVM and the Apple sources by tag on the first run, into
 `~/.cache/nightcap-packages`, and stop if configure would leave out any part
 of Nightcap.
+
+## Releasing
+
+1. Bump the version in `CMakeLists.txt` and `packaging/arch/PKGBUILD`.
+2. Write the `## X.Y.Z - YYYY-MM-DD` section in `CHANGELOG.md`.
+3. Put a `<release version="X.Y.Z" date="YYYY-MM-DD">` entry first in
+   `<releases>` of `packaging/desktop/io.github.CoderDayton.nightcap-mac.metainfo.xml`.
+   Its date must match the CHANGELOG date.
+4. `make release VERSION=X.Y.Z` builds every package into `dist/release/X.Y.Z`
+   and checks them. `OUT=DIR` and `ONLY=deb,flatpak` narrow it.
+5. `make release VERSION=X.Y.Z PUBLISH=1` tags `vX.Y.Z`, uploads the assets to a
+   GitHub release and pushes `nightcap-mac-bin` and `nightcap-mac-git` to the AUR.
+   Commit the AUR files it updates in `packaging/aur/`.
+
+It needs `quick-sharun` (Arch host), `flatpak-builder`, `makepkg`, podman or
+docker, and for publishing `gh auth login` and the AUR key
+`~/.ssh/nightcap_aur_ed25519`. Publishing needs a clean `main` that matches
+`origin/main`.
+
+The Flatpak repo lives on this repo's Pages site,
+`https://coderdayton.github.io/nightcap-mac/`, from the `gh-pages` branch. A
+publish builds the signed OSTree repo, replaces `gh-pages` with one orphan
+commit holding it, the `.flatpakref` and `.flatpakrepo` files, the public key and
+the icon, and creates the Pages site if it doesn't exist. Pages is served from
+that branch, which needs Actions turned on for the repo.
+
+The Flatpak repo is signed with GPG key
+`E9E8B4569F5AED3F2C3C1EDA0CBE52904180072E` ("Nightcap Mac Flatpak Signing"),
+which must be in your keyring; `NIGHTCAP_FLATPAK_GPG_KEY` picks another. The
+public key is committed at `packaging/flatpak/nightcap-mac-flatpak.gpg`. Back up
+the secret key with `gpg --export-secret-keys E9E8B4569F5AED3F2C3C1EDA0CBE52904180072E > nightcap-mac-flatpak.key`
+and keep that file private. If the key is lost, users have to re-add the remote.

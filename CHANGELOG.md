@@ -1,0 +1,16 @@
+# Changelog
+
+This file lists Nightcap Mac's releases.
+
+## 0.1.0 - unreleased
+
+- Runs Roblox's macOS client on Linux through Nightcap's Darwin layer.
+- Draws Metal graphics with Vulkan.
+- Downloads and updates Roblox for you, and rolls back to the last working build.
+- Settings app with tabs for Game, Look, FFlags, Network, Discord and System.
+- FFlag editor with descriptions, dropped-flag marks and presets.
+- Custom sky packs, fonts and textures.
+- Fleasion support through a proxy or the hosts file.
+- Overlays for frame rate, ping and server location.
+- Discord presence with a join button for public servers.
+- AppImage, Arch, DEB, RPM and Flatpak packages.

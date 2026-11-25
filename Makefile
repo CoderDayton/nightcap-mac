@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := all
-.PHONY: all build debug test install uninstall run settings appimage arch deb rpm flatpak flatpak-build run-flatpak update payload-status payload-rollback submodules clean clean-all help
+.PHONY: all build debug test install uninstall run settings appimage arch deb rpm flatpak flatpak-build release run-flatpak update payload-status payload-rollback submodules clean clean-all help
 
 BUILD_DIR         ?= build-rel
 DEBUG_DIR         ?= build
@@ -67,6 +67,10 @@ flatpak: ## Build and install the Flatpak for this user
 
 flatpak-build: ## Build the Flatpak without installing it
 	@flatpak-builder --force-clean "$(FLATPAK_BUILD_DIR)" "$(FLATPAK_MANIFEST)"
+
+release: ## Build and check a release (VERSION=X.Y.Z required, PUBLISH=1 tags, uploads and pushes the AUR packages)
+	@test -n "$(VERSION)" || { echo "usage: make release VERSION=X.Y.Z [PUBLISH=1]"; exit 1; }
+	@packaging/release/release.sh --version "$(VERSION)" $(if $(OUT),--out "$(OUT)") $(if $(ONLY),--only "$(ONLY)") $(if $(PUBLISH),--publish)
 
 run-flatpak: ## Run the installed Flatpak
 	@flatpak run io.github.CoderDayton.nightcap-mac
