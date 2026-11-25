@@ -9,6 +9,7 @@ This file lists Nightcap Mac's releases.
 - Downloads and updates Roblox for you, and rolls back to the last working build.
 - Settings app with tabs for Game, Look, FFlags, Network, Discord and System.
 - FFlag editor with descriptions, dropped-flag marks and presets.
+- Light, dark and system themes, kept in step with the in-game choice.
 - Custom sky packs, fonts and textures.
 - Fleasion support through a proxy or the hosts file.
 - Overlays for frame rate, ping and server location.
