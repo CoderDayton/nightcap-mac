@@ -85,7 +85,7 @@ paru -S TODO: nightcap-mac-git    # latest main, built from source
 Each release also has a pacman package:
 
 ```sh
-sudo pacman -U TODO: nightcap-mac-<version>-1-x86_64.pkg.tar.zst
+sudo pacman -U nightcap-mac-<version>-1-x86_64.pkg.tar.zst
 ```
 
 ### Ubuntu
