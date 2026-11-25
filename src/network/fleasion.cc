@@ -114,7 +114,7 @@ std::optional<std::vector<X509Ptr>> read_all_certificates(const std::string& con
 }
 
 bool currently_valid_ca(const X509* certificate, std::time_t now) {
-  if (X509_check_ca(certificate) <= 0) return false;
+  if (X509_check_ca(const_cast<X509*>(certificate)) <= 0) return false;
   const ASN1_TIME* not_before = X509_get0_notBefore(certificate);
   const ASN1_TIME* not_after = X509_get0_notAfter(certificate);
   if (not_before == nullptr || not_after == nullptr) return false;
