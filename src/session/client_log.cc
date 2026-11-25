@@ -68,7 +68,8 @@ constexpr JoinMethod kJoinMethods[] = {
 std::int64_t NumberAfter(std::string_view line, std::string_view key) {
   const std::size_t at = line.find(key);
   if (at == std::string_view::npos) return 0;
-  const std::string_view rest = line.substr(at + key.size());
+  std::string_view rest = line.substr(at + key.size());
+  while (!rest.empty() && rest.front() == ' ') rest.remove_prefix(1);
   std::int64_t value = 0;
   const auto [end, error] = std::from_chars(rest.data(), rest.data() + rest.size(), value);
   return error == std::errc() && value > 0 ? value : 0;
