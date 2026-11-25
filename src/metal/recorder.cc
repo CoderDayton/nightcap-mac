@@ -247,6 +247,17 @@ void SetHandleHooks(HandleHooks hooks) {
   g_release.store(hooks.release, std::memory_order_release);
 }
 
+bool HandleHooksInstalled() {
+  if (g_retain.load(std::memory_order_acquire) != nullptr && g_release.load(std::memory_order_acquire) != nullptr) {
+    return true;
+  }
+  static std::once_flag warned;
+  std::call_once(warned, [] {
+    std::fprintf(stderr, "[metal] no handle hooks installed: objects bound by handle are looked up while recording\n");
+  });
+  return false;
+}
+
 void RetainHandle(void* handle) {
   if (void (*const retain)(void*) = g_retain.load(std::memory_order_acquire)) retain(handle);
 }

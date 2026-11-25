@@ -976,6 +976,15 @@ TEST_F(MetalWorkerDrawTest, HandlesAreHeldUntilTheEncodeThreadLooksEachUpOnce) {
   EXPECT_EQ(g_handles.looked_up_by_test, 3);
 }
 
+TEST_F(MetalWorkerDrawTest, WithoutHandleHooksObjectsAreLookedUpWhileRecording) {
+  const CountedHandles counted;
+  SetHandleHooks({});
+  DrawBandsThroughHandles();
+  EXPECT_EQ(g_handles.retained, 0);
+  EXPECT_GT(g_handles.looked_up, 0);
+  EXPECT_EQ(g_handles.looked_up_by_test, g_handles.looked_up) << "nothing is left for the encode thread to look up";
+}
+
 TEST_F(MetalWorkerDrawTest, APlainTextureBoundByHandleIsNotCopiedWhileRecording) {
   const CountedHandles counted;
   auto target = Target(kRGBA8Unorm, kSize);

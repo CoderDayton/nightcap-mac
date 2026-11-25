@@ -58,6 +58,7 @@ struct RecordedCall {
   std::function<Result<void>(CommandBuffer&)> run;
 };
 
+bool HandleHooksInstalled();
 void RetainHandle(void* handle);
 void ReleaseHandle(void* handle);
 
@@ -176,9 +177,10 @@ class Recorder {
     record.u1 = ref;
   }
   void SetBuffer(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Buffer> lookup, std::uint64_t offset) {
-    const std::uint32_t ref = Ref(handle, lookup, chunk_->buffers, buffers_);
+    std::uint8_t space = 0;
+    const std::uint32_t ref = Ref(handle, lookup, chunk_->buffers, buffers_, space);
     Record& record = Put(Op::kSetBuffer, stage);
-    record.handle = 1;
+    record.handle = space;
     record.u0 = Narrow(slot);
     record.u1 = ref;
     record.wide = offset;
@@ -192,22 +194,25 @@ class Recorder {
     record.u1 = ref;
   }
   void SetSampler(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Sampler> lookup) {
-    const std::uint32_t ref = Ref(handle, lookup, chunk_->samplers, samplers_);
+    std::uint8_t space = 0;
+    const std::uint32_t ref = Ref(handle, lookup, chunk_->samplers, samplers_, space);
     Record& record = Put(Op::kSetSampler, stage);
-    record.handle = 1;
+    record.handle = space;
     record.u0 = Narrow(slot);
     record.u1 = ref;
   }
   void SetRenderPipeline(void* handle, Lookup<RenderPipeline> lookup) {
-    const std::uint32_t ref = Ref(handle, lookup, chunk_->pipelines, pipelines_);
+    std::uint8_t space = 0;
+    const std::uint32_t ref = Ref(handle, lookup, chunk_->pipelines, pipelines_, space);
     Record& record = Put(Op::kSetPipeline);
-    record.handle = 1;
+    record.handle = space;
     record.u1 = ref;
   }
   void SetDepthStencil(void* handle, Lookup<const DepthStencil> lookup) {
-    const std::uint32_t ref = Ref(handle, lookup, chunk_->depth_stencils, depth_stencils_);
+    std::uint8_t space = 0;
+    const std::uint32_t ref = Ref(handle, lookup, chunk_->depth_stencils, depth_stencils_, space);
     Record& record = Put(Op::kSetDepthStencil);
-    record.handle = 1;
+    record.handle = space;
     record.u1 = ref;
   }
   void SetRenderPipeline(const std::shared_ptr<RenderPipeline>& pipeline) {
@@ -264,11 +269,12 @@ class Recorder {
   void DrawIndexed(Primitive primitive, std::uint32_t count, bool wide, void* indices, Lookup<Buffer> lookup,
                    std::uint64_t offset, std::uint32_t instances, std::int32_t base_vertex,
                    std::uint32_t base_instance) {
-    const std::uint32_t ref = Ref(indices, lookup, chunk_->buffers, buffers_);
+    std::uint8_t space = 0;
+    const std::uint32_t ref = Ref(indices, lookup, chunk_->buffers, buffers_, space);
     Record& record = Put(Op::kDrawIndexed);
     record.a = Small(static_cast<std::uint64_t>(primitive));
     record.b = wide ? 1 : 0;
-    record.handle = 1;
+    record.handle = space;
     record.u0 = count;
     record.wide = offset;
     record.u1 = ref;
@@ -332,13 +338,22 @@ class Recorder {
     return tally.objects;
   }
   template <class T>
-  std::uint32_t Ref(void* handle, Lookup<T> lookup, Fresh<T>& fresh, Tally& tally) {
+  std::uint32_t Ref(void* handle, Lookup<T> lookup, Fresh<T>& fresh, Tally& tally, std::uint8_t& space) {
+    space = 0;
     if (handle == nullptr) return 0;
     const void* const key = static_cast<const char*>(handle) + tally.tag;
-    if (const std::uint32_t known = seen_.Find(key)) return known;
+    if (const std::uint32_t known = seen_.Find(key)) {
+      space = 1;
+      return known;
+    }
+    if (!HandleHooksInstalled()) {
+      std::shared_ptr<T> keep;
+      return Ref(lookup(handle, keep), fresh, tally);
+    }
     RetainHandle(handle);
     fresh.handles.push_back({handle, lookup});
     seen_.Add(key, ++tally.handles);
+    space = 1;
     return tally.handles;
   }
   template <class T>
@@ -352,7 +367,7 @@ class Recorder {
     }
     std::shared_ptr<T> keep;
     const std::shared_ptr<T>& found = lookup(handle, keep);
-    if (&found == &keep || found == nullptr) return Ref(found, fresh, tally);
+    if (&found == &keep || found == nullptr || !HandleHooksInstalled()) return Ref(found, fresh, tally);
     RetainHandle(handle);
     fresh.handles.push_back({handle, nullptr, &found});
     seen_.Add(key, ++tally.handles);
