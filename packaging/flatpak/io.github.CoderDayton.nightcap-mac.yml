@@ -199,7 +199,6 @@ modules:
           - build-flatpak
           - build-priv
           - build-rel
-          - carryover
           - CLAUDE.md
           - docs/internal
           - dist
