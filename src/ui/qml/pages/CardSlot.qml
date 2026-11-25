@@ -5,16 +5,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
-Loader {
+CardSlotBase {
     id: slot
 
-    required property string cardId
-    required property string kind
-    required property string title
-    required property string description
-    required property SettingItem switchItem
-    required property RecordList rows
-    property Backend backend: null
     readonly property var kinds: ({
             "settings": plain,
             "sky": sky,

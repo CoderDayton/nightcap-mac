@@ -8,7 +8,7 @@ import QtQuick.Layouts
 RowLayout {
     id: control
 
-    required property FlagRow flag
+    required property FlagRowBase flag
 
     spacing: Style.unit * 2
 

@@ -110,8 +110,10 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/TopBar.qml
   qml/pages/AudioCard.qml
   qml/pages/CardSlot.qml
+  qml/pages/CardSlotBase.qml
   qml/pages/FlagNumber.qml
   qml/pages/FlagRow.qml
+  qml/pages/FlagRowBase.qml
   qml/pages/FlagSection.qml
   qml/pages/FlagValue.qml
   qml/pages/FlagsBar.qml

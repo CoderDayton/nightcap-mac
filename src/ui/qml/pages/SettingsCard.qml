@@ -8,7 +8,7 @@ import QtQuick.Layouts
 Card {
     id: card
 
-    required property CardSlot owner
+    required property CardSlotBase owner
     readonly property Backend backend: card.owner.backend
     property list<string> hiddenKeys: []
     property alias lead: lead.data
