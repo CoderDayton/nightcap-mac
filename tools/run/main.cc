@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -45,6 +46,7 @@
 #include "nightcap/darwin/usr_libs.h"
 #include "nightcap/config/bootstrap.h"
 #include "nightcap/config/client_settings.h"
+#include "nightcap/config/config_file.h"
 #include "nightcap/config/fflags.h"
 #include "nightcap/config/load.h"
 #include "nightcap/instance/channel.h"
@@ -73,6 +75,7 @@
 #include "nightcap/perf/host_hardware.h"
 #include "nightcap/perf/memory_watch.h"
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO
+#include "nightcap/desktop/appearance.h"
 #include "nightcap/desktop/browser.h"
 #include "nightcap/desktop/notification.h"
 #endif
@@ -727,6 +730,56 @@ bool use_system_cursors(const nightcap::runtime::Paths& paths, const std::filesy
   return true;
 }
 
+bool desktop_prefers_dark() {
+#ifdef NIGHTCAP_HAS_DESKTOP_GIO
+  return nightcap::desktop::ReadDesktopColorScheme() == nightcap::desktop::ColorScheme::kDark;
+#else
+  return false;
+#endif
+}
+
+std::optional<nightcap::runtime::GameTheme> theme_setting(nightcap::config::Theme theme) {
+  using nightcap::runtime::GameTheme;
+  switch (theme) {
+    case nightcap::config::Theme::kLight: return GameTheme::kLight;
+    case nightcap::config::Theme::kDark: return GameTheme::kDark;
+    case nightcap::config::Theme::kSystem: return GameTheme::kSystem;
+    case nightcap::config::Theme::kRoblox: break;
+  }
+  return std::nullopt;
+}
+
+void sync_theme(const nightcap::runtime::Paths& paths, nightcap::config::Theme setting) {
+  using nightcap::runtime::GameTheme;
+  const bool desktop_dark = desktop_prefers_dark();
+  const std::filesystem::path storage = nightcap::runtime::RobloxDataRoot(paths) / "LocalStorage/appStorage.json";
+  const std::filesystem::path synced = paths.state_root() / "theme-sync";
+  const std::optional<nightcap::runtime::ThemeSyncPlan> plan = nightcap::runtime::PlanThemeSync(
+      theme_setting(setting), nightcap::runtime::ReadGameTheme(storage), nightcap::runtime::ReadSyncedTheme(synced));
+  const GameTheme theme = plan ? plan->theme : GameTheme::kSystem;
+  bool saved = plan.has_value();
+  if (plan && plan->write_game) {
+    const nightcap::Result<void> written = nightcap::runtime::WriteGameTheme(storage, theme, desktop_dark);
+    if (!written) std::fprintf(stderr, "[nightcap] theme: %s\n", written.error().message.c_str());
+    saved = saved && written.has_value();
+  }
+  if (plan && plan->write_setting) {
+    const nightcap::config::ConfigText read = nightcap::config::ReadConfigText(paths.config_file());
+    const nightcap::config::Edit edit{"appearance.theme", std::string(nightcap::runtime::GameThemeName(theme))};
+    const nightcap::config::TextEdit edited =
+        read ? nightcap::config::SaveConfigEdits(paths.config_file(), read.text, std::span(&edit, 1))
+             : nightcap::config::TextEdit{{}, read.error};
+    if (!edited) std::fprintf(stderr, "[nightcap] theme: %s\n", edited.error.c_str());
+    saved = saved && static_cast<bool>(edited);
+  }
+  if (saved) (void)nightcap::runtime::WriteSyncedTheme(synced, theme);
+  const bool dark = theme == GameTheme::kDark || (theme == GameTheme::kSystem && desktop_dark);
+  nightcap::darwin::set_appearance(dark ? nightcap::darwin::appkit::Appearance::kDark
+                                        : nightcap::darwin::appkit::Appearance::kLight);
+  std::fprintf(stderr, "[nightcap] theme: %s, %s\n", std::string(nightcap::runtime::GameThemeName(theme)).c_str(),
+               dark ? "dark" : "light");
+}
+
 // The client reads its FFlags and assets from its bundle; Nightcap's are laid
 // over them there, so the installed client stays as the updater left it.
 bool prepare_client_files(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
@@ -735,21 +788,8 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
   const std::filesystem::path fflags = paths.config_root() / "fflags.json";
   const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(fflags);
   std::string error = built.error;
-  std::string json = built.json;
-  const nightcap::config::Theme theme = settings.appearance.theme;
-  if (built && (theme == nightcap::config::Theme::kLight || theme == nightcap::config::Theme::kDark)) {
-    std::string themed;
-    if (nightcap::runtime::MergeThemeClientSettingsOverride(
-            theme == nightcap::config::Theme::kLight ? "light" : "dark",
-            nightcap::runtime::RobloxDataRoot(paths) / "LocalStorage/appStorage.json",
-            bundle / "Contents/Resources/content/guac/defaultConfigs/GuacDefaultPolicy-GlobalDist.json", json,
-            &themed, &error)) {
-      json = std::move(themed);
-    } else {
-      std::fprintf(stderr, "[nightcap] theme: %s\n", error.c_str());
-      error.clear();
-    }
-  }
+  const std::string& json = built.json;
+  sync_theme(paths, settings.appearance.theme);
   const std::filesystem::path file = paths.state_root() / "ClientAppSettings.json";
   if (built && !nightcap::config::WriteClientSettingsFile(file, json, &error)) error = "FFlags: " + error;
   if (!error.empty()) {

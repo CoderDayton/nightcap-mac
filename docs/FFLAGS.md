@@ -72,17 +72,10 @@ client's saved `FramerateCap` setting.
 
 ## What Nightcap adds
 
-The merged result is written to `~/.local/state/nightcap/ClientAppSettings.json`
-and shown to the client as its `Contents/MacOS/ClientSettings/ClientAppSettings.json`.
-The installed bundle is not modified. Applied in this order:
-
-1. **Your file.**
-2. **Fleasion**, when enabled. `FFlagAssetProviderUseAssetDeliveryV3` and
-   `DFFlagHttpUseEmbeddedCaCerts` are set to `False` **unless your file sets
-   them**.
-3. **Theme.** `appearance.theme: light` or `dark` sets `ForceTheme` inside the
-   `FStringAppConfigurationOverrideAppPolicy` payload, unless your file already
-   sets that flag.
+Nothing. Your file is written as it is to
+`~/.local/state/nightcap/ClientAppSettings.json` and shown to the client as its
+`Contents/MacOS/ClientSettings/ClientAppSettings.json`. The installed bundle is
+not modified.
 
 Hand edits to `ClientAppSettings.json` in the state folder are overwritten at
 each launch. `NIGHTCAP_CLIENT_SETTINGS_OVERRIDES_JSON`, an environment override

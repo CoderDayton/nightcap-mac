@@ -662,4 +662,30 @@ int probe_run_with_timer(void) {
   return g_loop_ticks;
 }
 
+@interface NSAppearance : NSObject
+- (id)name;
+- (id)bestMatchFromAppearancesWithNames:(id)names;
+@end
+@interface NSApplication (Appearance)
+- (NSAppearance *)effectiveAppearance;
+@end
+@interface NSString (Appearance)
+- (BOOL)isEqualToString:(id)other;
+@end
+@interface NSArray (Appearance)
++ (id)arrayWithObjects:(const id *)objects count:(NSUInteger)count;
+@end
+extern id NSAppearanceNameAqua;
+extern id NSAppearanceNameDarkAqua;
+
+int probe_appearance_is_dark(void) {
+  id names[] = {NSAppearanceNameAqua, NSAppearanceNameDarkAqua};
+  id best = [[NSApp effectiveAppearance] bestMatchFromAppearancesWithNames:[NSArray arrayWithObjects:names count:2]];
+  return [best isEqualToString:NSAppearanceNameDarkAqua];
+}
+
+int probe_appearance_name_is_dark(void) {
+  return [[[NSApp effectiveAppearance] name] isEqualToString:NSAppearanceNameDarkAqua];
+}
+
 int main(void) { return 0; }

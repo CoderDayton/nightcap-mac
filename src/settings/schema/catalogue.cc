@@ -17,8 +17,8 @@ constexpr Alias kVsyncAliases[] = {{"auto", ""}};
 constexpr Choice kPresentModes[] = {
     {"", "Auto"}, {"fifo", "FIFO"}, {"mailbox", "Mailbox"}, {"immediate", "Immediate"}};
 constexpr Alias kPresentModeAliases[] = {{"auto", ""}};
-constexpr Choice kThemes[] = {
-    {"roblox", "Roblox account"}, {"system", "System"}, {"light", "Light"}, {"dark", "Dark"}};
+constexpr Choice kThemes[] = {{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}};
+constexpr Alias kThemeAliases[] = {{"roblox", "system"}};
 constexpr Choice kPositions[] = {{"top_center", "Top centre"},
                                  {"top_right", "Top right"},
                                  {"bottom_left", "Bottom left"},
@@ -77,7 +77,8 @@ std::vector<Setting> Rows() {
            "frame without tearing; Immediate shows frames at once and can tear.",
            kPresentModes, kPresentModeAliases),
       Toggle("window.high_dpi", "High-DPI rendering", "Render at the display's full pixel density. Sharper, but slower."),
-      Pick("appearance.theme", "Theme", "Roblox account uses the theme saved on your account.", kThemes),
+      Pick("appearance.theme", "Theme", "Roblox's theme. Matches the in-game setting; System follows your desktop.",
+           kThemes, kThemeAliases),
       {.key = "overlay.location", .control = Control::kToggle, .label = "Show after joining",
        .help = "A popup at the top center.", .legacy_key = "overlay.server_info"},
       {.key = "overlay.location_offset", .control = Control::kNumber, .label = "Distance from top",

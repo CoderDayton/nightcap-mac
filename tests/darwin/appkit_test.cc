@@ -630,6 +630,15 @@ TEST_F(DarwinAppKitAlert, AnAlertWithNoButtonsOffersOk) {
   EXPECT_EQ(alerts[0].buttons, (std::vector<std::string>{"OK"}));
 }
 
+TEST_F(DarwinAppKit, AppearanceFollowsTheDesktopScheme) {
+  set_appearance(appkit::Appearance::kDark);
+  EXPECT_EQ(call("_probe_appearance_is_dark"), 1);
+  EXPECT_EQ(call("_probe_appearance_name_is_dark"), 1);
+  set_appearance(appkit::Appearance::kLight);
+  EXPECT_EQ(call("_probe_appearance_is_dark"), 0);
+  EXPECT_EQ(call("_probe_appearance_name_is_dark"), 0);
+}
+
 TEST_F(DarwinAppKitAlert, WithNoDialogTheFirstButtonIsTaken) {
   {
     const std::lock_guard guard(g_alerts.lock);

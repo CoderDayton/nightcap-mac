@@ -6,61 +6,117 @@
 #define JSON_NOEXCEPTION 1
 #include <nlohmann/json.hpp>
 
+#include <string>
+#include <system_error>
+
 #include "nightcap/runtime/text_file.h"
 
 namespace nightcap::runtime {
 namespace {
 
-constexpr std::size_t kMaximumPolicyFile = 8 * 1024 * 1024;
+constexpr std::size_t kMaximumStorageFile = 64 * 1024 * 1024;
 
-nlohmann::json ReadObject(const std::filesystem::path& file) {
-  const TextRead read = ReadTextFile(file, true, kMaximumPolicyFile);
-  if (!read || read.missing || read.text.size() > kMaximumPolicyFile) return {};
-  nlohmann::json value = nlohmann::json::parse(read.text, nullptr, false, true);
-  return value.is_object() ? value : nlohmann::json{};
+std::optional<GameTheme> ThemeFromStored(std::string_view value) {
+  if (value == "light") return GameTheme::kLight;
+  if (value == "dark") return GameTheme::kDark;
+  if (value == "systemLight" || value == "systemDark") return GameTheme::kSystem;
+  return std::nullopt;
 }
 
-// JSON encoded in a string, twice.
-nlohmann::json CachedPolicy(const std::filesystem::path& app_storage) {
-  const nlohmann::json storage = ReadObject(app_storage);
-  const auto configuration = storage.find("AppConfiguration");
-  if (configuration == storage.end() || !configuration->is_string()) return {};
-  const nlohmann::json policies =
-      nlohmann::json::parse(configuration->get_ref<const std::string&>(), nullptr, false, true);
-  if (!policies.is_object()) return {};
-  const auto policy = policies.find("GUAC:-1:app-policy");
-  if (policy == policies.end() || !policy->is_string()) return {};
-  nlohmann::json value = nlohmann::json::parse(policy->get_ref<const std::string&>(), nullptr, false, true);
-  return value.is_object() ? value : nlohmann::json{};
+std::optional<GameTheme> ThemeFromName(std::string_view value) {
+  if (value == "light") return GameTheme::kLight;
+  if (value == "dark") return GameTheme::kDark;
+  if (value == "system") return GameTheme::kSystem;
+  return std::nullopt;
+}
+
+nlohmann::ordered_json ReadStorage(const std::filesystem::path& file) {
+  const TextRead read = ReadTextFile(file, true, kMaximumStorageFile);
+  if (!read || read.missing) return {};
+  nlohmann::ordered_json storage = nlohmann::ordered_json::parse(read.text, nullptr, false);
+  return storage.is_object() ? storage : nlohmann::ordered_json{};
+}
+
+std::string UserId(const nlohmann::ordered_json& storage) {
+  const auto user = storage.find("UserId");
+  if (user == storage.end()) return {};
+  if (user->is_string()) return user->get<std::string>();
+  if (user->is_number_unsigned()) return std::to_string(user->get<std::uint64_t>());
+  return {};
+}
+
+nlohmann::ordered_json Choices(const nlohmann::ordered_json& storage) {
+  const auto themes = storage.find("DeviceLevelTheme");
+  if (themes == storage.end() || !themes->is_string()) return nlohmann::ordered_json::object();
+  nlohmann::ordered_json choices = nlohmann::ordered_json::parse(themes->get_ref<const std::string&>(), nullptr, false);
+  return choices.is_object() ? choices : nlohmann::ordered_json{};
+}
+
+Result<void> Replace(const std::filesystem::path& file, std::string_view text) {
+  const Result<std::filesystem::path> temporary = WritePrivateTemporary(file, text);
+  if (!temporary) return std::unexpected(temporary.error());
+  std::error_code error;
+  std::filesystem::rename(*temporary, file, error);
+  if (!error) return {};
+  std::filesystem::remove(*temporary, error);
+  return fail("cannot replace " + file.string());
 }
 
 }  // namespace
 
-bool MergeThemeClientSettingsOverride(std::string_view theme, const std::filesystem::path& app_storage,
-                                      const std::filesystem::path& default_policy, std::string_view base_json,
-                                      std::string* merged_json, std::string* error) {
-  if (theme != "light" && theme != "dark") {
-    *error = "the theme must be light or dark";
-    return false;
+std::string_view GameThemeName(GameTheme theme) {
+  switch (theme) {
+    case GameTheme::kLight: return "light";
+    case GameTheme::kDark: return "dark";
+    case GameTheme::kSystem: return "system";
   }
-  nlohmann::json overrides =
-      nlohmann::json::parse(base_json.empty() ? std::string_view("{}") : base_json, nullptr, false, true);
-  if (overrides.is_discarded() || !overrides.is_object()) {
-    *error = "client-settings overrides must be a JSON object";
-    return false;
+  return "system";
+}
+
+std::optional<GameTheme> ReadGameTheme(const std::filesystem::path& app_storage) {
+  const nlohmann::ordered_json storage = ReadStorage(app_storage);
+  const std::string user = UserId(storage);
+  if (user.empty()) return std::nullopt;
+  const nlohmann::ordered_json choices = Choices(storage);
+  const auto choice = choices.find(user);
+  if (choice == choices.end() || !choice->is_string()) return std::nullopt;
+  return ThemeFromStored(choice->get_ref<const std::string&>());
+}
+
+Result<void> WriteGameTheme(const std::filesystem::path& app_storage, GameTheme theme, bool desktop_dark) {
+  nlohmann::ordered_json storage = ReadStorage(app_storage);
+  const std::string user = UserId(storage);
+  if (user.empty()) return fail("no signed-in account in " + app_storage.string());
+  nlohmann::ordered_json choices = Choices(storage);
+  if (choices.is_null()) choices = nlohmann::ordered_json::object();
+  std::string stored(GameThemeName(theme));
+  if (theme == GameTheme::kSystem) stored = desktop_dark ? "systemDark" : "systemLight";
+  choices[user] = stored;
+  storage["DeviceLevelTheme"] = choices.dump();
+  return Replace(app_storage, storage.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+}
+
+std::optional<ThemeSyncPlan> PlanThemeSync(std::optional<GameTheme> setting, std::optional<GameTheme> game,
+                                           std::optional<GameTheme> last_synced) {
+  if (!game) {
+    if (!setting) return std::nullopt;
+    return ThemeSyncPlan{*setting, false, true};
   }
-  if (!overrides.contains(kAppPolicyOverrideFlag)) {
-    nlohmann::json policy = CachedPolicy(app_storage);
-    if (policy.is_null()) policy = ReadObject(default_policy);
-    if (policy.is_null()) {
-      *error = "no app policy to set the theme in: " + default_policy.string();
-      return false;
-    }
-    policy["ForceTheme"] = theme;
-    overrides[std::string(kAppPolicyOverrideFlag)] = policy.dump();
-  }
-  *merged_json = overrides.dump();
-  return true;
+  const bool changed_in_game = !last_synced || game != last_synced;
+  if (!setting || changed_in_game) return ThemeSyncPlan{*game, setting != game, false};
+  return ThemeSyncPlan{*setting, false, setting != game};
+}
+
+std::optional<GameTheme> ReadSyncedTheme(const std::filesystem::path& file) {
+  const TextRead read = ReadTextFile(file, true, 64);
+  if (!read || read.missing) return std::nullopt;
+  std::string_view text = read.text;
+  while (!text.empty() && (text.back() == '\n' || text.back() == ' ')) text.remove_suffix(1);
+  return ThemeFromName(text);
+}
+
+Result<void> WriteSyncedTheme(const std::filesystem::path& file, GameTheme theme) {
+  return Replace(file, std::string(GameThemeName(theme)) + "\n");
 }
 
 }  // namespace nightcap::runtime

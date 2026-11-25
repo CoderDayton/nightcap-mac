@@ -167,8 +167,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: true)."},
     {"appearance.theme", "roblox", false,
-     "Theme of Nightcap's windows. roblox follows the theme saved on your account;\nsystem, light and dark "
-     "override it (default: roblox)."},
+     "Roblox's theme: system, light or dark. Kept in step with the in-game choice;\nsystem follows your "
+     "desktop. roblox takes the in-game choice (default: roblox)."},
     {"graphics.frame_rate_limit", "-1", true,
      "Frame rate cap. -1 leaves it to the in-game menu; display matches the screen;\nunlimited removes the cap; "
      "a positive number caps it there (default: -1)."},

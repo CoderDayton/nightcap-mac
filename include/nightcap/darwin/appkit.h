@@ -194,6 +194,8 @@ class HeadlessBackend : public Backend {
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state = {}, bool system_cursors = false);
 void set_game_session_active(bool active);
 
+enum class Appearance : std::uint8_t { kLight, kDark };
+
 }  // namespace appkit
 
 // Installs the backend AppKit draws on; call before the client starts. The
@@ -213,6 +215,8 @@ struct AlertRequest {
 };
 using AlertHandler = std::optional<std::size_t> (*)(const AlertRequest& alert);
 void set_alert_handler(AlertHandler handler);
+
+void set_appearance(appkit::Appearance appearance);
 
 void reset_app_launch_for_testing();
 std::vector<std::string> take_app_links_for_testing();

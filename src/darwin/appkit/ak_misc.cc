@@ -289,12 +289,19 @@ Id appearance_current(Class cls, Sel) {
   return appearance;
 }
 Id appearance_named(Class cls, Sel, Id) { return appearance_current(cls, nullptr); }
-Id appearance_name(Id, Sel) { return constant_string("NSAppearanceNameAqua"); }
+std::atomic<appkit::Appearance> g_appearance{appkit::Appearance::kLight};
+const char* appearance_constant() {
+  return g_appearance.load(std::memory_order_relaxed) == appkit::Appearance::kDark ? "NSAppearanceNameDarkAqua"
+                                                                                   : "NSAppearanceNameAqua";
+}
+Id appearance_name(Id, Sel) { return constant_string(appearance_constant()); }
 Id appearance_best_match(Id, Sel, Id names) {
   const auto* items = array_items(names);
   if (items == nullptr) return nullptr;
-  for (Id name : *items) {
-    if (utf8_of(name) == "NSAppearanceNameAqua") return name;
+  for (std::string_view wanted : {std::string_view(appearance_constant()), std::string_view("NSAppearanceNameAqua")}) {
+    for (Id name : *items) {
+      if (utf8_of(name) == wanted) return name;
+    }
   }
   return items->empty() ? nullptr : items->front();
 }
@@ -749,5 +756,6 @@ void text_input_deliver(Id window, const appkit::RawEvent& event) {
 namespace nightcap::darwin {
 
 void set_alert_handler(AlertHandler handler) { ak::g_alert_handler.store(handler); }
+void set_appearance(appkit::Appearance appearance) { ak::g_appearance.store(appearance, std::memory_order_relaxed); }
 
 }
