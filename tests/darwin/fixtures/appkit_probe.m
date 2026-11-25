@@ -27,6 +27,7 @@ typedef struct {
   Class isa;
 }
 + (id)alloc;
++ (id)new;
 - (id)init;
 @end
 
