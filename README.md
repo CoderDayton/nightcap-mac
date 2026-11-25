@@ -53,8 +53,67 @@ first launch.
 
 ## Install
 
-There's no release yet, so for now you build it yourself. You'll need Linux on
-x86-64 and a GPU with Vulkan 1.3.
+There's no release yet, so for now build it [from source](#from-source). You'll
+need Linux on x86-64 and a GPU with Vulkan 1.3. The first launch downloads
+Roblox, which takes a few minutes.
+
+Every file on the [releases page](https://github.com/CoderDayton/nightcap-mac/releases/latest)
+has a `.sha256` beside it.
+
+### AppImage
+
+Download `TODO: Nightcap-Mac-x86_64.AppImage` from the
+[latest release](https://github.com/CoderDayton/nightcap-mac/releases/latest),
+make it executable, and run it:
+
+```sh
+chmod +x TODO: Nightcap-Mac-x86_64.AppImage
+./TODO: Nightcap-Mac-x86_64.AppImage
+```
+
+### Arch Linux
+
+`TODO: nightcap-mac-bin` installs the latest release and `TODO: nightcap-mac-git`
+builds the current `main` branch. Install one or the other; they replace each
+other.
+
+```sh
+paru -S TODO: nightcap-mac-bin    # or: yay -S TODO: nightcap-mac-bin
+paru -S TODO: nightcap-mac-git    # latest main, built from source
+```
+
+Each release also has a pacman package:
+
+```sh
+sudo pacman -U TODO: nightcap-mac-<version>-1-x86_64.pkg.tar.zst
+```
+
+### Ubuntu
+
+The DEB is built for Ubuntu 26.04:
+
+```sh
+sudo apt install ./nightcap-mac_<version>-1_amd64.deb
+```
+
+### Fedora
+
+There's an RPM for Fedora 44 (`fc44`) and Fedora 45 (`fc45`):
+
+```sh
+sudo dnf install ./nightcap-mac-<version>-1.fc45.x86_64.rpm
+```
+
+### Flatpak
+
+```sh
+flatpak install --user TODO: https://coderdayton.github.io/nightcap/nightcap-mac.flatpakref
+flatpak run io.github.CoderDayton.nightcap-mac
+```
+
+Updates arrive through `flatpak update`.
+
+### From source
 
 ```sh
 make build
@@ -63,7 +122,6 @@ nightcap
 ```
 
 The packages to install first are listed in [CONTRIBUTING.md](CONTRIBUTING.md).
-The first launch downloads Roblox, which takes a few minutes.
 
 ## Settings
 
