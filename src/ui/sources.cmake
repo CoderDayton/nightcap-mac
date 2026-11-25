@@ -156,6 +156,7 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/eye.svg
   qml/icons/flag.svg
   qml/icons/game.svg
+  qml/icons/headset.svg
   qml/icons/info.svg
   qml/icons/look.svg
   qml/icons/more.svg

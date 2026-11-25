@@ -59,6 +59,10 @@ inline constexpr Named<OverlayPosition> kOverlayPositions[] = {{OverlayPosition:
 inline constexpr Named<FleasionProxyMode> kFleasionProxyModes[] = {{FleasionProxyMode::kEnvironment, "env"},
                                                                    {FleasionProxyMode::kHosts, "hosts"}};
 
+inline constexpr Named<VrMode> kVrModes[] = {{VrMode::kOff, "off"}, {VrMode::kOn, "on"}, {VrMode::kAuto, "auto"}};
+inline constexpr Named<VrHandPose> kVrHandPoses[] = {{VrHandPose::kAim, "aim"}, {VrHandPose::kGrip, "grip"}};
+inline constexpr Named<VrSrgb> kVrSrgbModes[] = {{VrSrgb::kAuto, "auto"}, {VrSrgb::kOn, "on"}, {VrSrgb::kOff, "off"}};
+
 inline constexpr Whole kPositive{1, 0x7fffffff, "a positive integer"};
 inline constexpr Whole kPort{1, 65535, "a port from 1 to 65535"};
 inline constexpr Whole kMegabytes{0, INT64_MAX / (1024 * 1024), "a non-negative integer"};
@@ -68,6 +72,10 @@ inline constexpr Text kLabel{32, false};
 inline constexpr Text kMessage{128, false};
 inline constexpr Text kPresence{128, true};
 inline constexpr Text kImage{512, true};
+inline constexpr Text kVrRuntime{4096, false};
+inline constexpr Whole kRenderScale{25, 200, "a percentage from 25 to 200"};
+inline constexpr Whole kWorldScale{25, 400, "a percentage from 25 to 400"};
+inline constexpr Whole kHandPitch{-90, 90, "a whole number of degrees from -90 to 90"};
 
 // Calls `key(path, variable, field, rule)` for every key Nightcap 1.0 reads.
 // `S` is Settings or const Settings.
@@ -141,6 +149,15 @@ void Visit(S& s, F&& key) {
   key("integrations.discord_rpc.images.small", "NIGHTCAP_DISCORD_RPC_IMAGE_SMALL", discord.images.small, kImage);
   key("integrations.discord_rpc.images.small_text", "NIGHTCAP_DISCORD_RPC_IMAGE_SMALL_TEXT",
       discord.images.small_text, kPresence);
+  key("vr.mode", "NIGHTCAP_VR", s.vr.mode, Names<VrMode>{kVrModes});
+  key("vr.runtime", "NIGHTCAP_VR_RUNTIME", s.vr.runtime, kVrRuntime);
+  key("vr.render_scale", "NIGHTCAP_VR_RENDER_SCALE", s.vr.render_scale, kRenderScale);
+  key("vr.frame_rate_limit", "NIGHTCAP_VR_FRAME_RATE_LIMIT", s.vr.frame_rate_limit, Rate{});
+  key("vr.hand_pose", "NIGHTCAP_VR_HAND_POSE", s.vr.hand_pose, Names<VrHandPose>{kVrHandPoses});
+  key("vr.hand_pitch", "NIGHTCAP_VR_HAND_PITCH", s.vr.hand_pitch, kHandPitch);
+  key("vr.world_scale", "NIGHTCAP_VR_WORLD_SCALE", s.vr.world_scale, kWorldScale);
+  key("vr.srgb", "NIGHTCAP_VR_SRGB", s.vr.srgb, Names<VrSrgb>{kVrSrgbModes});
+  key("vr.spatial_toolbar", "NIGHTCAP_VR_SPATIAL_TOOLBAR", s.vr.spatial_toolbar, Flag{});
 }
 
 // Keys only Nightcap 0.x (the Android client) read. A 0.x file that sets them
@@ -245,14 +262,34 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"integrations.discord_rpc.images.large_text", "{place_name}", true, ""},
     {"integrations.discord_rpc.images.small", "roblox_small", true, ""},
     {"integrations.discord_rpc.images.small_text", "Roblox", true, ""},
+    {"vr.mode", "off", false,
+     "OpenXR VR, off, on or auto. auto starts in VR when an OpenXR runtime reports\na headset (default: off)."},
+    {"vr.runtime", "auto", false,
+     "OpenXR runtime, auto, steamvr, monado, wivrn, or an absolute path to a\nruntime manifest. XR_RUNTIME_JSON wins "
+     "over it (default: auto)."},
+    {"vr.render_scale", "100", false,
+     "Eye image size as a percentage of the headset's recommended size, 25 to 200\n(default: 100)."},
+    {"vr.frame_rate_limit", "-1", true,
+     "Frame rate cap in VR, a positive number; anything else lets the headset pace\nframes (default: -1)."},
+    {"vr.hand_pose", "aim", false, "Which controller pose the hands follow, aim or grip (default: aim)."},
+    {"vr.hand_pitch", "0", false, "Degrees added to Roblox's own hand pitch, -90 to 90 (default: 0)."},
+    {"vr.world_scale", "100", false,
+     "Scales head, hand and eye movement, as a percentage, 25 to 400\n(default: 100)."},
+    {"vr.srgb", "auto", false,
+     "Eye images as sRGB, auto, on or off. auto uses sRGB, except on SteamVR\n(default: auto)."},
+    {"vr.spatial_toolbar", "true", false,
+     "Use Roblox's floating VR toolbar in games instead of the bottom bar\n(default: true)."},
 };
 
 inline constexpr std::string_view kNoDefaultInSettings[] = {
     "graphics.frame_rate_limit", "graphics.vsync",          "graphics.present_mode",
     "network.proxy_host",        "network.proxy_port",      "network.proxy_username",
     "network.proxy_password",    "network.ca_bundle",       "integrations.fleasion.ca_certificate",
-    "integrations.discord_rpc.application_id",
+    "integrations.discord_rpc.application_id", "vr.frame_rate_limit",
 };
+
+// Read by 0.x as the VR switch; true or false.
+inline constexpr std::string_view kLegacyVrEnabled = "vr.enabled";
 
 // Read by 0.x as a location overlay switch; off, notice or always.
 inline constexpr std::string_view kLegacyServerInfo = "overlay.server_info";

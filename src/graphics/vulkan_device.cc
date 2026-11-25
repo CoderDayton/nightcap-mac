@@ -8,13 +8,20 @@
 #include <SDL3/SDL_vulkan.h>
 #include <vk_mem_alloc.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace nightcap::graphics {
 namespace {
+
+VulkanCreateHooks& Hooks() {
+  static VulkanCreateHooks hooks;
+  return hooks;
+}
 
 void PinNvidiaDriver() {
   static bool pinned = false;
@@ -111,6 +118,8 @@ std::unexpected<Error> VulkanFail(const char* call, VkResult result) {
   return fail(std::string(call) + " failed: " + VulkanResultName(result));
 }
 
+void SetVulkanCreateHooks(VulkanCreateHooks hooks) { Hooks() = std::move(hooks); }
+
 std::optional<std::size_t> PickDevice(std::span<const DeviceCandidate> candidates, std::string_view wanted) {
   std::optional<std::size_t> best;
   for (std::size_t i = 0; i < candidates.size(); ++i) {
@@ -123,6 +132,18 @@ std::optional<std::size_t> PickDevice(std::span<const DeviceCandidate> candidate
 }
 
 Result<std::unique_ptr<VulkanDevice>> VulkanDevice::Create() {
+  const VulkanCreateHooks& hooks = Hooks();
+  if (hooks.create_instance || hooks.pick_device || hooks.create_device) {
+    Result<std::unique_ptr<VulkanDevice>> hooked = CreateWith(hooks);
+    if (hooked) return hooked;
+    std::fprintf(stderr, "  [vulkan] the OpenXR device failed (%s); using Nightcap's own\n",
+                 hooked.error().message.c_str());
+    Hooks() = {};
+  }
+  return CreateWith({});
+}
+
+Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreateHooks& hooks) {
   std::unique_ptr<VulkanDevice> out(new VulkanDevice());
 
   if (!SDL_Vulkan_LoadLibrary(nullptr)) return fail(std::string("SDL_Vulkan_LoadLibrary failed: ") + SDL_GetError());
@@ -140,7 +161,9 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::Create() {
   instance_info.pApplicationInfo = &application;
   instance_info.enabledExtensionCount = extension_count;
   instance_info.ppEnabledExtensionNames = extensions;
-  if (const VkResult result = vkCreateInstance(&instance_info, nullptr, &out->instance_); result != VK_SUCCESS) {
+  const VkResult instance_result = hooks.create_instance ? hooks.create_instance(instance_info, &out->instance_)
+                                                         : vkCreateInstance(&instance_info, nullptr, &out->instance_);
+  if (const VkResult result = instance_result; result != VK_SUCCESS) {
     return VulkanFail("vkCreateInstance", result);
   }
   PinNvidiaDriver();
@@ -161,7 +184,20 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::Create() {
   for (const VkPhysicalDevice device : devices) candidates.push_back(Describe(device));
 
   const char* wanted = std::getenv("NIGHTCAP_VULKAN_DEVICE");
-  const std::optional<std::size_t> picked = PickDevice(candidates, wanted != nullptr ? wanted : "");
+  std::optional<std::size_t> picked = PickDevice(candidates, wanted != nullptr ? wanted : "");
+  if (hooks.pick_device) {
+    const VkPhysicalDevice chosen = hooks.pick_device(out->instance_);
+    const auto at = std::find(devices.begin(), devices.end(), chosen);
+    if (at == devices.end() || !candidates[static_cast<std::size_t>(at - devices.begin())].usable) {
+      return fail("the device OpenXR picked cannot run Nightcap");
+    }
+    const auto index = static_cast<std::size_t>(at - devices.begin());
+    if (picked && *picked != index) {
+      std::fprintf(stderr, "  [vulkan] using %s, the headset's GPU, not %s\n", candidates[index].name.c_str(),
+                   candidates[*picked].name.c_str());
+    }
+    picked = index;
+  }
   if (!picked) {
     std::string seen;
     for (const DeviceCandidate& candidate : candidates) {
@@ -220,8 +256,10 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::Create() {
   device_info.pQueueCreateInfos = &queue_info;
   device_info.enabledExtensionCount = static_cast<std::uint32_t>(device_extensions.size());
   device_info.ppEnabledExtensionNames = device_extensions.data();
-  if (const VkResult result = vkCreateDevice(out->physical_device_, &device_info, nullptr, &out->device_);
-      result != VK_SUCCESS) {
+  const VkResult device_result = hooks.create_device
+                                     ? hooks.create_device(out->physical_device_, device_info, &out->device_)
+                                     : vkCreateDevice(out->physical_device_, &device_info, nullptr, &out->device_);
+  if (const VkResult result = device_result; result != VK_SUCCESS) {
     return VulkanFail("vkCreateDevice", result);
   }
   vkGetDeviceQueue(out->device_, out->queue_family_, 0, &out->queue_);

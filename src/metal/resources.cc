@@ -58,6 +58,12 @@ bool ValidDescriptor(const TextureDescriptor& d) {
 std::atomic<std::int64_t> g_live_buffers{0};
 std::atomic<std::int64_t> g_live_textures{0};
 
+std::mutex g_created_hook_lock;
+DeviceCreatedHook& CreatedHook() {
+  static auto* hook = new DeviceCreatedHook;
+  return *hook;
+}
+
 std::mutex g_recyclers_lock;
 std::vector<BufferRecycler*>& LiveRecyclers() {
   static auto* live = new std::vector<BufferRecycler*>;
@@ -65,6 +71,11 @@ std::vector<BufferRecycler*>& LiveRecyclers() {
 }
 
 }  // namespace
+
+void SetDeviceCreatedHook(DeviceCreatedHook hook) {
+  const std::lock_guard guard(g_created_hook_lock);
+  CreatedHook() = std::move(hook);
+}
 
 std::int64_t LiveBuffers() { return g_live_buffers.load(std::memory_order_relaxed); }
 std::int64_t LiveTextures() { return g_live_textures.load(std::memory_order_relaxed); }
@@ -82,8 +93,16 @@ Result<std::shared_ptr<Device>> Device::Create() {
       for (BufferRecycler* recycler : LiveRecyclers()) recycler->Stop();
     });
   });
-  const std::lock_guard guard(g_recyclers_lock);
-  LiveRecyclers().push_back(out->recycler_.get());
+  {
+    const std::lock_guard guard(g_recyclers_lock);
+    LiveRecyclers().push_back(out->recycler_.get());
+  }
+  DeviceCreatedHook hook;
+  {
+    const std::lock_guard guard(g_created_hook_lock);
+    hook = CreatedHook();
+  }
+  if (hook) hook(*out);
   return out;
 }
 

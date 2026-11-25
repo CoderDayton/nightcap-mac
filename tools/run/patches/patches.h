@@ -71,6 +71,28 @@ std::string frm_profile_for(std::string_view client_settings_json, bool cull_sma
 
 std::string merge_frm_profile(std::string_view client, std::string_view ours);
 
+inline constexpr std::size_t kVrStateSize = 0x138;
+
+// `update` fills the state in place; it keeps last frame's values.
+struct VrDeviceCalls {
+  bool (*active)() = nullptr;
+  void (*eye_size)(std::uint32_t* width, std::uint32_t* height) = nullptr;
+  void (*update)(void* state) = nullptr;
+  void (*haptic)(int hand, float amplitude) = nullptr;
+  void (*recenter)() = nullptr;
+};
+
+struct VrSites {
+  unsigned char* get_device = nullptr;
+  unsigned char* emulator_gate = nullptr;
+};
+
+std::optional<VrSites> locate_vr(std::span<unsigned char> text);
+// Nothing is patched when an anchor is missing.
+bool install_vr_patches(std::uintptr_t header_address, const VrDeviceCalls& calls);
+// The eyes' id<MTLTexture>, once the client's VR device is on.
+bool vr_eye_textures(void* (&textures)[2]);
+
 struct Patch {
   const char* executable;
   const char* name;

@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 
@@ -44,6 +45,10 @@ class Device final {
   std::atomic<std::uint64_t> allocated_bytes_{0};
   std::unique_ptr<BufferRecycler> recycler_;
 };
+
+// Runs on the creating thread once each Device is ready, before Create returns.
+using DeviceCreatedHook = std::function<void(Device&)>;
+void SetDeviceCreatedHook(DeviceCreatedHook hook);
 
 }
 

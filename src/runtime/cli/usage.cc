@@ -15,6 +15,7 @@ std::string CommandLineUsage() {
          "  --headless             run without a window\n"
          "  --windowed             open a window even if config.yaml says headless\n"
          "  --graphics <backend>   metal (default) or opengl\n"
+         "  --vr, --no-vr          play in an OpenXR headset, or on the desktop, this once\n"
          "  --launch-uri <link>    open a roblox-player: or roblox: link\n"
          "  --profile <file>       write a frame timing trace for ui.perfetto.dev\n"
          "  --continue             let calls to unbound imports return 0\n"

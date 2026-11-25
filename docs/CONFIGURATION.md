@@ -117,6 +117,15 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `integrations.discord_rpc.text.{title,state}` | `Roblox`, `by {creator_name}` | `NIGHTCAP_DISCORD_RPC_TEXT_TITLE`, `..._STATE` | may be `""` |
 | `integrations.discord_rpc.images.{large,large_text,small,small_text}` | `{place_icon}`, `{place_name}`, `roblox_small`, `Roblox` | `NIGHTCAP_DISCORD_RPC_IMAGE_*` | an `https://` URL or an asset key; `large: ""` hides both images |
 | `updates.automatic` | `true` | | read by the updater. `false` stops background downloads and startup updates; a first install then fails because no client exists |
+| `vr.mode` | `off` | `NIGHTCAP_VR` | `off`, `on` or `auto`: play in an OpenXR headset. The `vr.*` keys are described in [VR](VR.md#settings) |
+| `vr.runtime` | `auto` | `NIGHTCAP_VR_RUNTIME` | `auto`, `steamvr`, `monado`, `wivrn` or a runtime manifest path |
+| `vr.render_scale` | `100` | `NIGHTCAP_VR_RENDER_SCALE` | percent of the runtime's recommended eye size, 25 to 200 |
+| `vr.frame_rate_limit` | unset | `NIGHTCAP_VR_FRAME_RATE_LIMIT` | a positive integer caps headset frames; otherwise the headset paces them |
+| `vr.hand_pose` | `aim` | `NIGHTCAP_VR_HAND_POSE` | `aim` or `grip` |
+| `vr.hand_pitch` | `0` | `NIGHTCAP_VR_HAND_PITCH` | degrees added to Roblox's hand tilt, -90 to 90 |
+| `vr.world_scale` | `100` | `NIGHTCAP_VR_WORLD_SCALE` | percent, 25 to 400 |
+| `vr.srgb` | `auto` | `NIGHTCAP_VR_SRGB` | `auto`, `on` or `off`: sRGB eye images |
+| `vr.spatial_toolbar` | `true` | `NIGHTCAP_VR_SPATIAL_TOOLBAR` | Roblox's floating VR toolbar flags, unless `fflags.json` sets them |
 
 Text fields reject control bytes. `launch_after_update` under `updates` is
 accepted and ignored; `testing_latest_only` is ignored with a warning; any
@@ -188,6 +197,7 @@ exits with "already running"). Only one link per run.
 |---|---|
 | `--headless` / `--windowed` | run without a window / open one even if `config.yaml` says headless; not both |
 | `--graphics metal\|opengl` | same as `NIGHTCAP_METAL` |
+| `--vr` / `--no-vr` | `vr.mode` `on` / `off` for this launch; not both |
 | `--launch-uri <link>` | same as the positional link |
 | `--profile <file>` | write a frame-timing trace for ui.perfetto.dev (Metal path); `tools/graphics/summarize_profile_trace.py TRACE...` prints a Markdown table, one column per trace |
 | `--continue` | calls to unbound imports log and return 0 instead of aborting; always on for the installed client |
@@ -243,6 +253,7 @@ it, `OFF` skips it.
 | `NIGHTCAP_WEBVIEW` | `AUTO` | the WebKitGTK helper behind the client's in-app browser |
 | `NIGHTCAP_LIBSECRET` | `AUTO` | desktop keyring support |
 | `NIGHTCAP_FFMPEG` | `AUTO` | libavcodec for AAC, H.264 and HEVC |
+| `NIGHTCAP_VR` | `AUTO` | OpenXR VR; needs the OpenXR headers at build time, and loads the loader only when VR is on. A build without it has no VR tab, and `--vr` logs that and starts on the desktop |
 | `NIGHTCAP_BUILD_LIBCXX` | `ON` | build the Mach-O libc++ |
 | `NIGHTCAP_LLVM_SOURCE_DIR` | `~/.cache/nightcap-llvm/src` | llvm-project 23.1.4 sources |
 | `NIGHTCAP_DISCORD_APPLICATION_ID` | bundled | Discord application used by presence |

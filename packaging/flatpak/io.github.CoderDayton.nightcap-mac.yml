@@ -27,6 +27,15 @@ finish-args:
   - --filesystem=xdg-run/discord-ipc-7
   - --filesystem=xdg-run/discord-ipc-8
   - --filesystem=xdg-run/discord-ipc-9
+  # VR: the active OpenXR runtime, Flathub WiVRn, and SteamVR's runtime files.
+  - --filesystem=xdg-config/openxr:ro
+  - --filesystem=xdg-config/openvr:ro
+  - --filesystem=xdg-run/wivrn
+  - --filesystem=xdg-data/flatpak/app/io.github.wivrn.wivrn:ro
+  - --filesystem=/var/lib/flatpak/app/io.github.wivrn.wivrn:ro
+  - --filesystem=~/.var/app/io.github.wivrn.wivrn:ro
+  - --filesystem=xdg-data/Steam/steamapps/common/SteamVR:ro
+  - --filesystem=~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/SteamVR:ro
 
 build-options:
   no-debuginfo: true
@@ -79,6 +88,18 @@ modules:
       - type: archive
         url: https://github.com/KhronosGroup/SPIRV-Headers/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz
         sha256: 5b3a0d099f5c7649e29c0938476c462e71d66ad89a0bde42fa1ba3eb476956c9
+
+  - name: openxr-loader
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_TESTS=OFF
+    cleanup:
+      - /share/doc
+    sources:
+      - type: archive
+        url: https://github.com/KhronosGroup/OpenXR-SDK/archive/refs/tags/release-1.1.60.tar.gz
+        sha256: a55afd26df6cb41ea8217e8375e3d4ffabdef047141f22ffe725d1c3adb1c43b
 
   - name: minizip
     buildsystem: simple

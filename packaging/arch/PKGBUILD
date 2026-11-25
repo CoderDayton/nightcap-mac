@@ -45,13 +45,15 @@ makedepends=(
   'llvm>=22'
   'ninja'
   'nlohmann-json'
+  'openxr'
   'pkgconf'
   'python'
   'spirv-headers'
   'vulkan-headers'
   'vulkan-memory-allocator'
 )
-optdepends=('gamemode: Feral GameMode integration')
+optdepends=('gamemode: Feral GameMode integration'
+            'openxr: VR in OpenXR headsets')
 options=('!debug' '!lto' 'strip')
 
 # libc++ for the client is built from LLVM's runtimes; the Darwin sysroot

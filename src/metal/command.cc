@@ -3,6 +3,7 @@
 
 #include "nightcap/metal/command.h"
 
+#include <atomic>
 #include <cstdlib>
 #include <deque>
 #include <memory>
@@ -41,6 +42,19 @@ void Transition(VkCommandBuffer commands, Texture& texture, VkImageLayout layout
   dependency.pImageMemoryBarriers = &barrier;
   vkCmdPipelineBarrier2(commands, &dependency);
   texture.set_layout(layout);
+}
+
+namespace {
+
+std::atomic<std::shared_ptr<const PresentHook>> g_present_hook;
+
+}
+
+void SetPresentHook(std::shared_ptr<const PresentHook> hook) { g_present_hook.store(std::move(hook)); }
+
+void FrameRecording::Use(const std::shared_ptr<Texture>& texture, VkImageLayout layout) {
+  Transition(commands_, *texture, layout);
+  static_cast<CommandBuffer::State*>(state_)->Touch(texture);
 }
 
 namespace {
@@ -545,6 +559,11 @@ Result<void> CommandBuffer::Commit() {
   std::erase_if(presents, [](const auto& drawable) { return !drawable->texture->IsLive(); });
   EndRenderPass();
   const bool runnable = held.live && !state_->broken;
+  const std::shared_ptr<const PresentHook> hook = presents.empty() ? nullptr : g_present_hook.load();
+  if (hook != nullptr && runnable && hook->record) {
+    FrameRecording recording(commands, state_.get());
+    hook->record(recording);
+  }
 
   std::vector<VkSemaphoreSubmitInfo> waits, signals;
   const auto semaphore = [](VkSemaphore which) {
@@ -594,6 +613,7 @@ Result<void> CommandBuffer::Commit() {
   if (submission.submitted) {
     for (Texture* texture : acquiring) texture->clear_acquire_wait();
   }
+  if (hook != nullptr && hook->submitted) hook->submitted(submission.submitted);
   // What was not run left nothing in the layouts it recorded; any layout
   // may be left from "undefined", at the cost of the contents.
   for (const auto& texture : state_->touched) {

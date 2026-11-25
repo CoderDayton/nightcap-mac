@@ -14,7 +14,8 @@ add_library(nightcap_client_patches STATIC
   patches/quic_ping.cc
   patches/self_update.cc
   patches/sky.cc
-  patches/title_bar.cc)
+  patches/title_bar.cc
+  patches/vr.cc)
 target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(nightcap_client_patches PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 
@@ -56,4 +57,9 @@ endif()
 if(TARGET Nightcap::SettingsSky)
   target_link_libraries(nightcap PRIVATE Nightcap::SettingsSky)
   target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_SKY_PACK)
+endif()
+if(TARGET Nightcap::Vr AND TARGET Nightcap::Metal)
+  target_sources(nightcap PRIVATE vr_launch.cc)
+  target_link_libraries(nightcap PRIVATE Nightcap::Vr Nightcap::Metal nlohmann_json::nlohmann_json)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_VR)
 endif()

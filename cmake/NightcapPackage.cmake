@@ -19,6 +19,7 @@ set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_PACKAGE_DEPENDS
   "hicolor-icon-theme, qml6-module-org-kde-kirigami, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, qt6-svg-plugins")
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "mesa-vulkan-drivers | vulkan-icd, gamemode")
+set(CPACK_DEBIAN_PACKAGE_SUGGESTS libopenxr-loader1)
 
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 set(CPACK_RPM_PACKAGE_RELEASE 1)
@@ -28,7 +29,7 @@ set(CPACK_RPM_PACKAGE_LICENSE GPL-3.0-or-later)
 set(CPACK_RPM_PACKAGE_GROUP Amusements/Games)
 set(CPACK_RPM_PACKAGE_URL "${CPACK_PACKAGE_HOMEPAGE_URL}")
 set(CPACK_RPM_PACKAGE_REQUIRES "hicolor-icon-theme, kf6-kirigami, qt6-qtdeclarative, qt6-qtsvg")
-set(CPACK_RPM_PACKAGE_SUGGESTS gamemode)
+set(CPACK_RPM_PACKAGE_SUGGESTS "gamemode, openxr-libs")
 
 set(_extra "${PROJECT_BINARY_DIR}/cpack-extra")
 set(_share "${CPACK_PACKAGING_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}")

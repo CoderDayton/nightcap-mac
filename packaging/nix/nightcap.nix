@@ -28,6 +28,7 @@
   minizip,
   nlohmann_json,
   openssl,
+  openxr-loader,
   sdl3,
   sdl3-ttf,
   spirv-headers,
@@ -90,6 +91,7 @@ stdenv.mkDerivation (finalAttrs: {
     minizip
     nlohmann_json
     openssl
+    openxr-loader
     sdl3
     sdl3-ttf
     spirv-headers

@@ -31,11 +31,19 @@ TEST(LayoutTest, EverySettingIsLaidOutOnceAndEveryLaidOutKeyIsASetting) {
     ++seen[key];
     EXPECT_NE(FindSetting(key), nullptr) << key;
   }
-  for (const Setting& setting : Catalogue()) EXPECT_EQ(seen[setting.key], 1) << setting.key;
+#ifdef NIGHTCAP_HAS_VR
+  constexpr bool kVrTab = true;
+#else
+  constexpr bool kVrTab = false;
+#endif
+  // Without VR the vr.* keys stay valid in config.yaml but have no tab.
+  for (const Setting& setting : Catalogue()) {
+    EXPECT_EQ(seen[setting.key], kVrTab || !setting.key.starts_with("vr.") ? 1 : 0) << setting.key;
+  }
   EXPECT_EQ(seen.size(), Catalogue().size());
 }
 
-TEST(LayoutTest, SixTabsInTheDesignOrderWithUniqueGroupIds) {
+TEST(LayoutTest, SevenTabsInTheDesignOrderWithUniqueGroupIds) {
   std::vector<std::string_view> titles;
   std::set<std::string_view> groups;
   for (const Page& page : Layout()) {
@@ -48,7 +56,11 @@ TEST(LayoutTest, SixTabsInTheDesignOrderWithUniqueGroupIds) {
       EXPECT_FALSE(group.title.empty());
     }
   }
+#ifdef NIGHTCAP_HAS_VR
+  EXPECT_EQ(titles, (std::vector<std::string_view>{"Game", "Look", "FFlags", "Network", "Discord", "VR", "System"}));
+#else
   EXPECT_EQ(titles, (std::vector<std::string_view>{"Game", "Look", "FFlags", "Network", "Discord", "System"}));
+#endif
   EXPECT_EQ(FindPage("nowhere"), nullptr);
 }
 

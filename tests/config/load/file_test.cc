@@ -208,6 +208,48 @@ TEST(ConfigLoadTest, TheOverlayIsOffByDefaultAtTheBottomLeft) {
   EXPECT_TRUE(Says(Why(Text("overlay:\n  server_info: banana\n")), "overlay.server_info"));
 }
 
+TEST(ConfigLoadTest, ReadsVrSettingsAndThe0xSwitch) {
+  const LoadResult loaded = Text(R"yaml(
+vr:
+  mode: auto
+  runtime: /opt/monado/openxr_monado.json
+  render_scale: 150
+  frame_rate_limit: 72
+  hand_pose: grip
+  hand_pitch: -15
+  world_scale: 80
+  srgb: off
+  spatial_toolbar: false
+)yaml");
+  ASSERT_TRUE(Clean(loaded)) << Why(loaded);
+  const VrSettings& vr = loaded.settings.vr;
+  EXPECT_EQ(vr.mode, VrMode::kAuto);
+  EXPECT_EQ(vr.runtime, "/opt/monado/openxr_monado.json");
+  EXPECT_EQ(vr.render_scale, 150);
+  EXPECT_EQ(vr.frame_rate_limit, (FrameRateLimit{FrameRateLimit::Mode::kFixed, 72}));
+  EXPECT_EQ(vr.hand_pose, VrHandPose::kGrip);
+  EXPECT_EQ(vr.hand_pitch, -15);
+  EXPECT_EQ(vr.world_scale, 80);
+  EXPECT_EQ(vr.srgb, VrSrgb::kOff);
+  EXPECT_FALSE(vr.spatial_toolbar);
+
+  const VrSettings defaults = Text("").settings.vr;
+  EXPECT_EQ(defaults.mode, VrMode::kOff);
+  EXPECT_EQ(defaults.runtime, "auto");
+  EXPECT_EQ(defaults.render_scale, 100);
+  EXPECT_TRUE(defaults.spatial_toolbar);
+
+  for (const std::string line : {"render_scale: 10", "render_scale: 201", "hand_pitch: 91", "mode: maybe"}) {
+    EXPECT_FALSE(Clean(Text("vr:\n  " + line + "\n"))) << line;
+  }
+
+  EXPECT_EQ(Text("vr:\n  enabled: true\n").settings.vr.mode, VrMode::kOn);
+  EXPECT_EQ(Text("vr:\n  enabled: true\n  mode: auto\n").settings.vr.mode, VrMode::kAuto);
+  EXPECT_TRUE(Clean(Text("vr:\n  enabled: false\n")));
+  EXPECT_TRUE(Says(Why(Text("vr:\n  enabled: sometimes\n")), "vr.enabled"));
+  EXPECT_EQ(Text("", MapEnvironment({{"NIGHTCAP_VR", "on"}})).settings.vr.mode, VrMode::kOn);
+}
+
 TEST(ConfigLoadTest, LeavesOutKeysAndValuesFromANewerBuild) {
   const LoadResult loaded = Text(R"yaml(
 version: 1

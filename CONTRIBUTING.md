@@ -85,6 +85,15 @@ and the fix goes in the matching folder under `src/darwin`.
   is written.
 - `NIGHTCAP_SDL_TEST=1 build/tests/darwin_test --gtest_filter='*Sdl*'` opens a
   real window. For GPU tests, set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`.
+- `vr_xr_test` needs a running OpenXR runtime and `NIGHTCAP_TEST_XR=1`.
+  Monado's null compositor works. Its IPC socket must fit in 108 bytes, so
+  give it a short `XDG_RUNTIME_DIR`, and give it a stdin it can poll:
+
+  ```sh
+  export XDG_RUNTIME_DIR=/tmp/xr-test XRT_COMPOSITOR_NULL=1
+  sleep 60 | monado-service &
+  NIGHTCAP_TEST_XR=1 XR_RUNTIME_JSON=/usr/share/openxr/1/openxr_monado.json build/tests/vr_xr_test
+  ```
 
 ## Performance tools
 

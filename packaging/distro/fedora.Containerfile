@@ -6,7 +6,7 @@ FROM ${BASE}
 RUN dnf -y install --setopt=install_weak_deps=False \
       gcc-c++ cmake ninja-build git pkgconf python3 file rpm-build \
       clang lld llvm-devel \
-      json-devel spirv-headers-devel vulkan-headers vulkan-loader-devel VulkanMemoryAllocator-devel \
+      json-devel openxr-devel spirv-headers-devel vulkan-headers vulkan-loader-devel VulkanMemoryAllocator-devel \
       SDL3-devel SDL3_ttf-devel libcurl-devel openssl-devel libyaml-devel libpng-devel \
       elfutils-libelf-devel minizip-ng-compat-devel zlib-ng-compat-devel fontconfig-devel \
       freetype-devel glib2-devel gtk4-devel webkitgtk6.0-devel libsecret-devel ffmpeg-free-devel \

@@ -34,7 +34,11 @@ TEST_F(ServicesBridgeTest, RecordListsUpdateRowsInPlaceWhenTheKeysMatch) {
 TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
   Backend& backend = Start();
   RecordList* pages = backend.pages();
+#ifdef NIGHTCAP_HAS_VR
+  ASSERT_EQ(pages->count(), 7);
+#else
   ASSERT_EQ(pages->count(), 6);
+#endif
   EXPECT_EQ(pages->value(0, QStringLiteral("title")).toString(), QStringLiteral("Game"));
   EXPECT_EQ(pages->value(2, QStringLiteral("kind")).toString(), QStringLiteral("flags"));
   int rows_seen = 0;

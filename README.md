@@ -12,6 +12,7 @@
 <p align="center">
   <a href="docs/CONFIGURATION.md">Configuration</a> ·
   <a href="docs/FFLAGS.md">FFlags</a> ·
+  <a href="docs/VR.md">VR</a> ·
   <a href="docs/PRIVACY.md">Privacy</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="https://discord.gg/DbAUG9hBFU">Discord</a>
@@ -50,6 +51,8 @@ first launch.
 - **Overlays** for frame rate, ping and the server's location.
 - **Discord** shows the game you're playing, with a join button for public
   servers.
+- **VR** in any OpenXR headset (SteamVR, Monado, WiVRn, ALVR), through
+  Roblox's own VR support. Off by default; see [VR](docs/VR.md).
 
 ## Install
 
@@ -131,7 +134,7 @@ Open Settings from the app menu, or run:
 nightcap --settings
 ```
 
-It has six tabs: Game, Look, FFlags, Network, Discord and System. Text and
+It has seven tabs: Game, Look, FFlags, Network, Discord, VR and System. Text and
 controls follow your desktop font size.
 
 It edits `~/.config/nightcap/config.yaml`, keeps your comments and layout, and
@@ -155,6 +158,7 @@ lists every key.
 
 - [Configuration](docs/CONFIGURATION.md): every setting, variable and command
 - [FFlags](docs/FFLAGS.md): Roblox's hidden settings
+- [VR](docs/VR.md): playing in an OpenXR headset
 - [Privacy](docs/PRIVACY.md): what Nightcap stores and what it connects to
 - [Contributing](CONTRIBUTING.md): building, the code map and code rules
 

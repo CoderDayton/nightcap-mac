@@ -93,6 +93,18 @@ TEST(CommandLineTest, AppliesGraphicsAndWindowChoices) {
   unsetenv("NIGHTCAP_HEADLESS");
 }
 
+TEST(CommandLineTest, VrFlagsSetTheModeForOneLaunch) {
+  EXPECT_FALSE(Parse({"--vr", "--no-vr"}));
+  for (const auto& [flag, mode] : {std::pair{"--vr", "on"}, std::pair{"--no-vr", "off"}}) {
+    const CommandLineParseResult result = Parse({flag});
+    ASSERT_TRUE(result) << result.error;
+    std::string error;
+    ASSERT_TRUE(ApplyCommandLineEnvironment(result.options, &error)) << error;
+    EXPECT_STREQ(std::getenv("NIGHTCAP_VR"), mode);
+    unsetenv("NIGHTCAP_VR");
+  }
+}
+
 TEST(CommandLineTest, ProfileNamesAnAbsoluteTraceFile) {
   EXPECT_FALSE(Parse({"--profile"}));
   const CommandLineParseResult result = Parse({"--profile", "trace.json", "/app/RobloxPlayer"});

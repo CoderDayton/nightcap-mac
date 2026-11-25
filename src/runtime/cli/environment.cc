@@ -32,6 +32,9 @@ bool ApplyCommandLineEnvironment(const CommandLineOptions& options, std::string*
     }
     if (!Export("NIGHTCAP_PROFILE_TRACE", trace.c_str(), error)) return false;
   }
+  if (options.vr != VrChoice::kUnspecified && !Export("NIGHTCAP_VR", options.vr == VrChoice::kOn ? "on" : "off", error)) {
+    return false;
+  }
   switch (options.window_mode) {
     case WindowMode::kHeadless:
       return Export("NIGHTCAP_HEADLESS", "1", error);

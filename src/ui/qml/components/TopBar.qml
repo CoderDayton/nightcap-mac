@@ -11,12 +11,31 @@ Item {
     required property RecordList pages
     property int current: 0
     property bool tabsShown: true
-    readonly property bool compact: bar.width < Style.compactWidth
+    // Icons only once the labelled tabs no longer fit beside the tools.
+    readonly property bool compact: labelled.implicitWidth + 6 + tools.width + Style.unit * 8 > bar.width
     signal picked(int index)
     signal searchRequested
     signal aboutRequested
 
     implicitHeight: Style.px(52)
+
+    Row {
+        id: labelled
+
+        visible: false
+        spacing: 2
+
+        Repeater {
+            model: bar.pages
+
+            TabPill {
+                required property string title
+                required glyph
+
+                text: title
+            }
+        }
+    }
 
     Rectangle {
         visible: bar.tabsShown

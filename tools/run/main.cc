@@ -68,6 +68,9 @@
 #endif
 #include "nightcap/runtime/helper_program.h"
 #include "cookie_storage.h"
+#ifdef NIGHTCAP_HAS_VR
+#include "vr_launch.h"
+#endif
 #include "nightcap/runtime/roblox_theme.h"
 #include "nightcap/perf/frame_rate.h"
 #include "nightcap/perf/saved_graphics.h"
@@ -324,6 +327,7 @@ struct Session {
   nightcap::config::Settings settings;
   std::shared_ptr<nightcap::instance::Channel> channel;
   std::optional<nightcap::diagnostics::SupportWatch> support_watch;
+  bool vr = false;
 };
 
 struct Performance {
@@ -788,7 +792,10 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
   const std::filesystem::path fflags = paths.config_root() / "fflags.json";
   const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(fflags);
   std::string error = built.error;
-  const std::string& json = built.json;
+  std::string json = built.json;
+#ifdef NIGHTCAP_HAS_VR
+  if (session.vr) json = nightcap::run::AddVrFlags(json, settings.vr.spatial_toolbar);
+#endif
   sync_theme(paths, settings.appearance.theme);
   const std::filesystem::path file = paths.state_root() / "ClientAppSettings.json";
   if (built && !nightcap::config::WriteClientSettingsFile(file, json, &error)) error = "FFlags: " + error;
@@ -1060,6 +1067,13 @@ int main(int argc, char** argv, char** envp) {
                linker.weak_null_imports().size());
   nightcap::darwin::set_loaded_images(linker.images());
   nightcap::run::apply_client_patches(executable.filename().string(), linker.images().front().header_address);
+#ifdef NIGHTCAP_HAS_VR
+  if (session) session->vr = nightcap::run::StartVr(session->settings.vr, linker.images().front().header_address, headless);
+#else
+  if (session && session->settings.vr.mode != nightcap::config::VrMode::kOff) {
+    std::fputs("[vr] this Nightcap was built without VR; starting on the desktop\n", stderr);
+  }
+#endif
   nightcap::darwin::set_linker(&linker);
   g_linker = &linker;
   install_crash_report();

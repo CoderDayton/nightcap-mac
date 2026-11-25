@@ -9,10 +9,12 @@ namespace nightcap::runtime {
 
 enum class CommandMode { kRun, kHelp, kVersion, kSettings };
 enum class WindowMode { kUnspecified, kHeadless, kWindowed };
+enum class VrChoice { kUnspecified, kOn, kOff };
 
 struct CommandLineOptions {
   CommandMode mode = CommandMode::kRun;
   WindowMode window_mode = WindowMode::kUnspecified;
+  VrChoice vr = VrChoice::kUnspecified;
   std::string graphics_backend;
   std::string system_root;
   std::string profile_path;

@@ -21,6 +21,9 @@ enum class GameMode { kAuto, kOff };
 enum class EncodeThread { kAuto, kOn, kOff };
 enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, kBottomRight };
 enum class FleasionProxyMode { kEnvironment, kHosts };
+enum class VrMode { kOff, kOn, kAuto };
+enum class VrHandPose { kAim, kGrip };
+enum class VrSrgb { kAuto, kOn, kOff };
 
 // graphics.frame_rate_limit: -1 leaves the cap to Roblox's own settings.
 struct FrameRateLimit {
@@ -136,6 +139,20 @@ struct DiscordRpcSettings {
   } images;
 };
 
+// vr.runtime: "auto", "steamvr", "monado", "wivrn" or an absolute path to a
+// runtime manifest. Scales are percentages.
+struct VrSettings {
+  VrMode mode = VrMode::kOff;
+  std::string runtime = "auto";
+  int render_scale = 100;
+  FrameRateLimit frame_rate_limit;
+  VrHandPose hand_pose = VrHandPose::kAim;
+  int hand_pitch = 0;
+  int world_scale = 100;
+  VrSrgb srgb = VrSrgb::kAuto;
+  bool spatial_toolbar = true;
+};
+
 struct Settings {
   Settings();
 
@@ -152,6 +169,7 @@ struct Settings {
   NetworkSettings network;
   FleasionSettings fleasion;
   DiscordRpcSettings discord_rpc;
+  VrSettings vr;
 };
 
 std::optional<network::Proxy> FixedProxy(const NetworkSettings& network);

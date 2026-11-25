@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -34,6 +35,16 @@ struct DeviceCandidate {
 // case-sensitive substring of its name) if any, else discrete before
 // integrated before virtual before CPU. Earlier wins a tie.
 std::optional<std::size_t> PickDevice(std::span<const DeviceCandidate> candidates, std::string_view wanted = {});
+
+// Lets another API create the instance and device, as OpenXR must when it
+// shares them. An unset hook keeps Nightcap's own call. When hooked creation
+// fails, the hooks are dropped and Nightcap creates its own device.
+struct VulkanCreateHooks {
+  std::function<VkResult(const VkInstanceCreateInfo&, VkInstance*)> create_instance;
+  std::function<VkPhysicalDevice(VkInstance)> pick_device;
+  std::function<VkResult(VkPhysicalDevice, const VkDeviceCreateInfo&, VkDevice*)> create_device;
+};
+void SetVulkanCreateHooks(VulkanCreateHooks hooks);
 
 // One Vulkan 1.3 instance and logical device with a single graphics queue.
 // SDL's video subsystem must be up: SDL names the instance extensions its
@@ -62,6 +73,7 @@ class VulkanDevice final {
 
  private:
   VulkanDevice() = default;
+  static Result<std::unique_ptr<VulkanDevice>> CreateWith(const VulkanCreateHooks& hooks);
 
   VkInstance instance_ = VK_NULL_HANDLE;
   VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;

@@ -22,6 +22,7 @@
 
 #include "appkit/ak.h"
 #include "nightcap/darwin/forcefeedback.h"
+#include "nightcap/darwin/metal_texture.h"
 #include "nightcap/darwin/texture_overrides.h"
 #include "registry.h"
 
@@ -620,6 +621,15 @@ void set_texture_overrides(std::shared_ptr<graphics::TextureOverrides> overrides
   mtl::g_texture_overrides.store(std::move(overrides), std::memory_order_release);
 #else
   (void)overrides;
+#endif
+}
+
+std::shared_ptr<metal::Texture> metal_texture_of(void* texture) {
+#if NIGHTCAP_HAVE_METAL
+  return texture != nullptr ? mtl::game_texture_of(static_cast<fnd::Id>(texture)) : nullptr;
+#else
+  (void)texture;
+  return nullptr;
 #endif
 }
 

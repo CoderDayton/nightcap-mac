@@ -365,6 +365,16 @@ gtest_discover_tests(macho_test)
 gtest_discover_tests(loader_test)
 gtest_discover_tests(darwin_test)
 
+add_executable(vr_test vr/device_state_test.cc vr/runtime_choice_test.cc)
+target_link_libraries(vr_test PRIVATE Nightcap::VrState Nightcap::CompileOptions GTest::gtest_main)
+gtest_discover_tests(vr_test)
+
+if(TARGET nightcap_vr)
+  add_executable(vr_xr_test vr/headset_xr_test.cc)
+  target_link_libraries(vr_xr_test PRIVATE Nightcap::Vr Nightcap::CompileOptions GTest::gtest_main)
+  gtest_discover_tests(vr_xr_test)
+endif()
+
 add_executable(config_test
   config/bootstrap_test.cc
   config/load/file_test.cc
@@ -776,7 +786,8 @@ add_executable(run_test
   run/patches/legacy_textures_test.cc
   run/patches/pattern_test.cc
   run/patches/sky_test.cc
-  run/patches/title_bar_test.cc)
+  run/patches/title_bar_test.cc
+  run/patches/vr_test.cc)
 target_link_libraries(run_test PRIVATE nightcap_client_patches Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(run_test)
 

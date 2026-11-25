@@ -113,6 +113,19 @@ constexpr std::string_view kImageKeys[] = {
 constexpr Row kImageRows[] = {{.keys = At(kImageKeys, 0)}, {.keys = At(kImageKeys, 1)}, {.keys = At(kImageKeys, 2)},
                               {.keys = At(kImageKeys, 3)}};
 
+constexpr std::string_view kHeadsetKeys[] = {"vr.mode", "vr.runtime"};
+constexpr Row kHeadsetRows[] = {{.keys = At(kHeadsetKeys, 0)}, {.keys = At(kHeadsetKeys, 1), .hint = "auto"}};
+constexpr std::string_view kVrImageKeys[] = {"vr.render_scale", "vr.frame_rate_limit", "vr.srgb"};
+constexpr Row kVrImageRows[] = {{.keys = At(kVrImageKeys, 0), .unit = "%"},
+                                {.keys = At(kVrImageKeys, 1), .label = "Limit", .unit = "fps"},
+                                {.keys = At(kVrImageKeys, 2)}};
+constexpr std::string_view kVrBodyKeys[] = {"vr.hand_pose", "vr.hand_pitch", "vr.world_scale"};
+constexpr Row kVrBodyRows[] = {{.keys = At(kVrBodyKeys, 0)},
+                               {.keys = At(kVrBodyKeys, 1), .unit = "°"},
+                               {.keys = At(kVrBodyKeys, 2), .unit = "%"}};
+constexpr std::string_view kVrMenuKeys[] = {"vr.spatial_toolbar"};
+constexpr Row kVrMenuRows[] = {{.keys = At(kVrMenuKeys, 0), .hint = "Off keeps the older bottom bar"}};
+
 constexpr std::string_view kUpdateKeys[] = {"updates.automatic"};
 constexpr Row kUpdateRows[] = {
     {.keys = At(kUpdateKeys, 0), .label = "Automatic updates", .hint = "Off keeps the Roblox build you have"}};
@@ -151,6 +164,11 @@ constexpr Group kDiscord[] = {
     {"text", "Text", "A line whose value is missing is left out", kTextRows, {}, GroupKind::kTemplates},
     {"images", "Images", "An image key from the Discord app, or {place_icon}", kImageRows, {},
      GroupKind::kTemplates}};
+[[maybe_unused]] constexpr Group kVr[] = {
+    {"headset", "Headset", "Applies the next time Nightcap starts", kHeadsetRows},
+    {"vr_image", "Image", "What the headset shows, and how fast", kVrImageRows},
+    {"vr_body", "Hands and scale", "How your movements reach the game", kVrBodyRows},
+    {"vr_menus", "Menus", "Roblox's own VR menus", kVrMenuRows}};
 constexpr Group kSystem[] = {
     {"updates", "Updates", "Roblox stops old builds from joining after a while", kUpdateRows, {},
      GroupKind::kUpdates},
@@ -165,6 +183,9 @@ constexpr Page kPages[] = {
     {"fflags", "FFlags", "The flags Roblox starts with", "flag", {}, PageKind::kFlags},
     {"network", "Network", "How Roblox reaches the internet", "network", kNetwork},
     {"discord", "Discord", "What Discord shows while you play", "discord", kDiscord},
+#ifdef NIGHTCAP_HAS_VR
+    {"vr", "VR", "Play in an OpenXR headset", "headset", kVr},
+#endif
     {"system", "System", "Updates, sign-in, storage and logs", "system", kSystem},
 };
 

@@ -25,6 +25,10 @@ find_package(nlohmann_json REQUIRED)
 target_link_libraries(nightcap_settings_backend
   PUBLIC Nightcap::Config Nightcap::RuntimeSupport Nightcap::Instance
   PRIVATE Nightcap::Network Nightcap::Diagnostics nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+# Same test as tools/run: the VR tab shows only when nightcap can play in a headset.
+if(TARGET Nightcap::Vr AND TARGET Nightcap::Metal)
+  target_compile_definitions(nightcap_settings_backend PUBLIC NIGHTCAP_HAS_VR)
+endif()
 
 if(TARGET SDL3::SDL3)
   add_library(nightcap_settings_audio STATIC services/sdl_audio_devices.cc)

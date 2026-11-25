@@ -7,7 +7,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates build-essential cmake ninja-build git pkg-config python3 file dpkg-dev \
       clang-22 lld-22 llvm-22-dev \
-      nlohmann-json3-dev spirv-headers libvulkan-dev libvulkan-memory-allocator-dev \
+      nlohmann-json3-dev libopenxr-dev spirv-headers libvulkan-dev libvulkan-memory-allocator-dev \
       libsdl3-dev libsdl3-ttf-dev libcurl4-openssl-dev libssl-dev libyaml-dev libpng-dev \
       libelf-dev libminizip-dev zlib1g-dev libfontconfig-dev libfreetype-dev libglib2.0-dev \
       libgtk-4-dev libwebkitgtk-6.0-dev libsecret-1-dev libavcodec-dev libavutil-dev libswscale-dev \

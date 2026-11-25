@@ -311,6 +311,16 @@ LoadResult Resolve(const runtime::Environment& environment, const FileValues& fi
     }
   }
 
+  if (const auto legacy = file.scalars.find(keys::kLegacyVrEnabled); legacy != file.scalars.end()) {
+    known.insert(std::string(keys::kLegacyVrEnabled));
+    bool enabled = false;
+    if (Parse(legacy->second, enabled, keys::Flag{}, Origin::kFile)) {
+      result.ignored.push_back({legacy->first, "vr.enabled must be true or false", false, legacy->second});
+    } else if (!present.contains("vr.mode")) {
+      settings.vr.mode = enabled ? VrMode::kOn : VrMode::kOff;
+    }
+  }
+
   if (file.scalars.contains(keys::kLegacyUseLibsecret)) known.insert(std::string(keys::kLegacyUseLibsecret));
 
   const auto list_left_out = [&](const std::string& key, const std::string& value) {

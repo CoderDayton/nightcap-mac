@@ -31,6 +31,10 @@ constexpr Choice kInputDevices[] = {{"default", "System default"}, {"disabled", 
 constexpr Choice kSchemes[] = {{"http", "HTTP"}, {"socks5", "SOCKS5"}};
 constexpr Alias kSchemeAliases[] = {{"https", "http"}, {"socks", "socks5"}, {"socks5h", "socks5"}};
 constexpr Choice kRouting[] = {{"env", "Proxy"}, {"hosts", "Hosts file"}};
+constexpr Choice kVrModes[] = {{"off", "Off"}, {"on", "On"}, {"auto", "When a headset is on"}};
+constexpr Choice kVrFrameRates[] = {{"", "Headset"}, {"custom", "Custom"}};
+constexpr Choice kVrHandPoses[] = {{"aim", "Pointing"}, {"grip", "Grip"}};
+constexpr Choice kVrSrgb[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
 
 constexpr std::string_view kProxyParts[] = {"network.proxy_host", "network.proxy_port"};
 constexpr std::string_view kProxyClears[] = {"network.proxy_host", "network.proxy_port", "network.proxy_scheme",
@@ -169,6 +173,23 @@ std::vector<Setting> Rows() {
              "you out."),
       Toggle("runtime.headless", "Start without a window",
              "For testing. The game cannot be seen or played while this is on."),
+      Pick("vr.mode", "VR",
+           "Play in an OpenXR headset. When a headset is on starts in VR only if the OpenXR runtime reports one.",
+           kVrModes),
+      Text("vr.runtime", "OpenXR runtime",
+           "auto, steamvr, monado, wivrn, or the path to a runtime's JSON manifest."),
+      Number("vr.render_scale", "Render scale",
+             "Eye image size as a percentage of what the headset recommends. Lower is faster.", 5),
+      {.key = "vr.frame_rate_limit", .control = Control::kFrameRate, .label = "Frame rate limit",
+       .help = "Headset lets the headset's refresh rate pace frames.", .choices = kVrFrameRates},
+      Pick("vr.hand_pose", "Hands follow", "Pointing follows where the controller points; Grip follows the handle.",
+           kVrHandPoses),
+      Number("vr.hand_pitch", "Hand tilt", "Degrees added to Roblox's own hand tilt."),
+      Number("vr.world_scale", "World scale", "Scales how far your head and hands move in the game.", 5),
+      Pick("vr.srgb", "sRGB eyes", "Automatic uses sRGB, except on SteamVR. Change it if the headset looks too dark or "
+           "too bright.", kVrSrgb),
+      Toggle("vr.spatial_toolbar", "Floating toolbar",
+             "Roblox's floating VR toolbar in games, in place of the bottom bar."),
       Act("roblox_cache", Action::kClearCache, "Clear Roblox cache",
           "Downloaded game assets. Settings and sign-in are kept."),
       Act("config_folder", Action::kOpenConfigFolder, "Open config folder",

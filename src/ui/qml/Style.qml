@@ -19,7 +19,6 @@ QtObject {
     readonly property int page: 20
     readonly property int card: 14
     readonly property int content: px(860)
-    readonly property int compactWidth: px(560)
     readonly property int textSmall: px(12)
     readonly property int textBody: px(13)
     readonly property int textHeading: px(14)

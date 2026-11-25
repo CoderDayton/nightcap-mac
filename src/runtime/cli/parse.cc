@@ -76,6 +76,10 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
         return fail("--headless and --windowed cannot be combined");
       }
       options.window_mode = asked;
+    } else if (argument == "--vr" || argument == "--no-vr") {
+      const VrChoice asked = argument == "--vr" ? VrChoice::kOn : VrChoice::kOff;
+      if (options.vr != VrChoice::kUnspecified && options.vr != asked) return fail("--vr and --no-vr cannot be combined");
+      options.vr = asked;
     } else if (argument == "--graphics") {
       if (!take_value(options.graphics_backend)) return result;
       if (options.graphics_backend != "metal" && options.graphics_backend != "opengl") {

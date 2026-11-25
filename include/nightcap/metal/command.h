@@ -77,6 +77,29 @@ struct Viewport {
 
 class CommandQueue;
 
+// Commands added to a buffer that presents a drawable, recorded just before
+// it is submitted.
+class FrameRecording {
+ public:
+  VkCommandBuffer commands() const { return commands_; }
+  // Moves `texture` to `layout`; the buffer keeps it until its work is done.
+  void Use(const std::shared_ptr<Texture>& texture, VkImageLayout layout);
+
+ private:
+  friend class CommandBuffer;
+  FrameRecording(VkCommandBuffer commands, void* state) : commands_(commands), state_(state) {}
+  VkCommandBuffer commands_;
+  void* state_;
+};
+
+// `submitted` runs after the submit, false when it failed or nothing ran.
+struct PresentHook {
+  std::function<void(FrameRecording&)> record;
+  std::function<void(bool submitted)> submitted;
+};
+// Null removes it.
+void SetPresentHook(std::shared_ptr<const PresentHook> hook);
+
 template <class T>
 using Lookup = const std::shared_ptr<T>& (*)(void* handle, std::shared_ptr<T>& keep);
 
@@ -169,6 +192,7 @@ class CommandBuffer final {
 
  private:
   friend class CommandQueue;
+  friend class FrameRecording;
   struct State;
   explicit CommandBuffer(std::unique_ptr<State> state);
   Result<VkBufferImageCopy> CopyRegion(const Buffer& buffer, std::uint64_t offset, std::uint32_t bytes_per_row,

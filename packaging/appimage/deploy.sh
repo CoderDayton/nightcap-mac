@@ -109,10 +109,19 @@ settings=(
 )
 use_local_inputs
 
+# VR dlopens the OpenXR loader; bundle it when the build host has it.
+extra_libs=()
+if [[ -e /usr/lib/libopenxr_loader.so.1 ]]; then
+  extra_libs+=(/usr/lib/libopenxr_loader.so.1)
+else
+  say "no /usr/lib/libopenxr_loader.so.1; the AppImage uses the host's OpenXR loader"
+fi
+
 say "deploying the native /usr installation"
 env "${settings[@]}" "${packager}" \
   "${programs[@]/#//usr/bin/}" \
   "${helpers[@]/#//usr/lib/nightcap/}" \
+  "${extra_libs[@]}" \
   /usr/lib/nightcap /usr/share/nightcap
 restore_install_names
 check_appdir
