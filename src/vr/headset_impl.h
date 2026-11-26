@@ -61,6 +61,8 @@ struct Headset::Impl {
   float half_ipd = 0.032F;
   StereoFov fov;
   Transform origin;
+  // Set when a session starts; the first tracked head pose becomes the origin.
+  bool center_pending = true;
   std::uint64_t last_wait_ns = 0;
   std::array<Swapchain, 2> swapchains;
   bool swapchains_failed = false;

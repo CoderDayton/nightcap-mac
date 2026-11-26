@@ -185,6 +185,10 @@ TEST(VrHeadsetXrTest, RunsFramesAgainstARealRuntime) {
   EXPECT_GT(recorded, 60);
   EXPECT_GT(state.eye_fov[0][0], 0);
   EXPECT_GT(state.eye_offsets[1][0], 0);
+  // The session starts centred on the player, wherever they stand in the room.
+  const ClientPose& head = state.poses[static_cast<std::size_t>(PoseSlot::kHead)];
+  EXPECT_NEAR(head.position[0], 0, 0.05);
+  EXPECT_NEAR(head.position[2], 0, 0.05);
 
   vkDeviceWaitIdle(gpu.device);
   vkDestroyCommandPool(gpu.device, pool, nullptr);

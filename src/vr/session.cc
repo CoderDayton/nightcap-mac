@@ -10,6 +10,7 @@
 #include <cstring>
 #include <filesystem>
 #include <thread>
+#include <utility>
 
 #include "headset_impl.h"
 #include "nightcap/vr/runtime_choice.h"
@@ -318,6 +319,7 @@ void Headset::Impl::PollEvents() {
         begin.primaryViewConfigurationType = kStereo;
         running = Check(api.xrBeginSession(session, &begin), "xrBeginSession");
         first_fill = true;
+        center_pending = true;
         if (running) std::fputs("[vr] headset session started\n", stderr);
       } else if (state == XR_SESSION_STATE_STOPPING) {
         Check(api.xrEndSession(session), "xrEndSession");
@@ -439,7 +441,11 @@ void Headset::Update(ClientState& state) {
   locate(impl.view, in.head);
   for (std::size_t side = 0; side < 2; ++side) locate(impl.options.grip_pose ? impl.grip[side] : impl.aim[side], in.hands[side]);
   in.floor = {true, impl.stage ? Transform{} : Transform{{}, {0, -kStandingEyeHeight, 0}}};
-  if (in.head.valid) impl.head = in.head.pose;
+  if (in.head.valid) {
+    impl.head = in.head.pose;
+    // Stand the player on their avatar wherever they are in the room.
+    if (std::exchange(impl.center_pending, false)) impl.origin = RecenterOrigin(in.head.pose);
+  }
 
   auto views = Xr<XrViewLocateInfo>(XR_TYPE_VIEW_LOCATE_INFO);
   views.viewConfigurationType = kStereo;
