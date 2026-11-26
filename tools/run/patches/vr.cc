@@ -12,6 +12,8 @@
 #include <span>
 #include <string_view>
 
+#include <sys/mman.h>
+
 #include "patches.h"
 
 namespace nightcap::run {
@@ -72,6 +74,10 @@ constexpr std::size_t kDeletingDestructor = 1;
 // ValveIndex: 1 would swap Select and Start, 6 turns on the debug mirror.
 constexpr int kDeviceType = 3;
 
+// lea rsi, function; lea rcx, name: the middle of IsVRAppBuild's registration.
+constexpr unsigned char kLeaRsi[] = {0x48, 0x8d, 0x35}, kLeaRcx[] = {0x48, 0x8d, 0x0d};
+constexpr unsigned char kReturnsFalse[] = {0x55, 0x48, 0x89, 0xe5, 0x31, 0xc0, 0x5d, 0xc3};
+
 VrDeviceCalls g_calls;
 std::mutex g_activate_lock;
 std::atomic<std::uintptr_t> g_emulator{0};
@@ -123,6 +129,34 @@ void emulator_end_frame(std::uintptr_t self, std::uintptr_t frame) {
   g_calls.end_frame(frame != 0 ? field<void*>(frame, kFrameCommands) : nullptr);
 }
 int emulator_type(std::uintptr_t) { return kDeviceType; }
+
+// While false, Lua keeps the desktop's VR menus: they bunch up and a click moves the player.
+bool vr_app_build(const void*) { return g_calls.active != nullptr && g_calls.active(); }
+
+// The function is 8 bytes, too short for an absolute jump: a rel32 jump goes
+// to one placed nearby.
+void install_vr_app_build(std::uintptr_t header_address, PatchLog& log) {
+  std::span<unsigned char> text = text_section(header_address);
+  const unsigned char* name = unique_string(text_section(header_address, "__cstring"), "IsVRAppBuild");
+  unsigned char* function = inside(text, name != nullptr ? locate_vr_app_build(text, name) : nullptr, sizeof kReturnsFalse);
+  if (function == nullptr) {
+    log.say("IsVRAppBuild not found; the desktop's VR menus stay");
+    return;
+  }
+  const std::array<unsigned char, 12> jump = jump_to(reinterpret_cast<const void*>(&vr_app_build));
+  void* stub = map_near(function, jump.size());
+  if (stub == nullptr) {
+    log.say("no room near IsVRAppBuild; the desktop's VR menus stay");
+    return;
+  }
+  std::memcpy(stub, jump.data(), jump.size());
+  if (mprotect(stub, jump.size(), PROT_READ | PROT_EXEC) != 0) return;
+  std::array<unsigned char, 5> to_stub = {0xe9};
+  const auto offset = static_cast<std::int32_t>(reinterpret_cast<std::intptr_t>(stub) -
+                                                reinterpret_cast<std::intptr_t>(function + to_stub.size()));
+  std::memcpy(&to_stub[1], &offset, sizeof offset);
+  if (!write_code(function, to_stub)) log.say("IsVRAppBuild not patched; the desktop's VR menus stay");
+}
 
 bool is_emulator(std::uintptr_t emulator) {
   const auto vtable = field<std::uintptr_t>(emulator, 0);
@@ -232,6 +266,26 @@ std::uintptr_t get_vr_device(std::uintptr_t engine) {
 
 }
 
+const unsigned char* locate_vr_app_build(std::span<unsigned char> text, const unsigned char* name) {
+  const unsigned char* found = nullptr;
+  bool twice = false;
+  for_each_rip_lea(text, [&](std::size_t at, const unsigned char* target) {
+    if (target != name || at < 7 || std::memcmp(&text[at], kLeaRcx, sizeof kLeaRcx) != 0 ||
+        std::memcmp(&text[at - 7], kLeaRsi, sizeof kLeaRsi) != 0) {
+      return true;
+    }
+    const unsigned char* function = rel32_target(&text[at - 7], 3, 7);
+    if (inside(text, function, sizeof kReturnsFalse) == nullptr ||
+        std::memcmp(function, kReturnsFalse, sizeof kReturnsFalse) != 0) {
+      return true;
+    }
+    twice = found != nullptr;
+    found = function;
+    return !twice;
+  });
+  return twice ? nullptr : found;
+}
+
 std::optional<VrSites> locate_vr(std::span<unsigned char> text) {
   const std::optional<std::size_t> get = find_unique(text, kGetVrDevice);
   const std::optional<std::size_t> gate = find_unique(text, kEmulatorGate);
@@ -259,7 +313,10 @@ bool install_vr_patches(std::uintptr_t header_address, const VrDeviceCalls& call
     log.skipped("staying on the desktop");
     return false;
   }
-  if (log.jump(sites->get_device, reinterpret_cast<const void*>(&get_vr_device))) return true;
+  if (log.jump(sites->get_device, reinterpret_cast<const void*>(&get_vr_device))) {
+    install_vr_app_build(header_address, log);
+    return true;
+  }
   write_code(sites->emulator_gate, gate);
   return false;
 }

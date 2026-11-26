@@ -5,7 +5,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <cstring>
+#include <string_view>
 #include <vector>
 
 namespace nightcap::run {
@@ -63,6 +65,43 @@ TEST(VrPatchTest, RefusesAMissingGetter) {
   std::vector<unsigned char> text = Text();
   text[kGetAt + 30] = 0x00;
   EXPECT_FALSE(locate_vr(text));
+}
+
+// VRService's reflection registers IsVRAppBuild: lea rdi, descriptor; lea rsi,
+// function; lea rcx, "IsVRAppBuild"; mov r8d, 8; xor edx, edx; call.
+const std::vector<unsigned char> kRegister = {0x48, 0x8d, 0x3d, 0, 0, 0, 0, 0x48, 0x8d, 0x35, 0, 0, 0, 0,
+                                              0x48, 0x8d, 0x0d, 0, 0, 0, 0, 0x41, 0xb8, 0x08, 0, 0, 0, 0x31, 0xd2};
+const std::vector<unsigned char> kReturnsFalse = {0x55, 0x48, 0x89, 0xe5, 0x31, 0xc0, 0x5d, 0xc3};
+constexpr std::size_t kRegisterAt = 0x40, kFunctionAt = 0x200, kNameAt = 0x300;
+
+std::vector<unsigned char> AppBuildText(std::string_view name = "IsVRAppBuild") {
+  std::vector<unsigned char> text(0x400, 0xcc);
+  std::copy(kRegister.begin(), kRegister.end(), text.begin() + kRegisterAt);
+  std::copy(kReturnsFalse.begin(), kReturnsFalse.end(), text.begin() + kFunctionAt);
+  std::copy(name.begin(), name.end(), text.begin() + kNameAt);
+  text[kNameAt + name.size()] = 0;
+  PointLea(text, kRegisterAt + 7, kFunctionAt);
+  PointLea(text, kRegisterAt + 14, kNameAt);
+  return text;
+}
+
+TEST(VrPatchTest, FindsIsVrAppBuildThroughItsRegistration) {
+  std::vector<unsigned char> text = AppBuildText();
+  EXPECT_EQ(locate_vr_app_build(text, text.data() + kNameAt), text.data() + kFunctionAt);
+}
+
+TEST(VrPatchTest, RefusesAnIsVrAppBuildThatDoesMoreThanReturnFalse) {
+  std::vector<unsigned char> text = AppBuildText();
+  text[kFunctionAt + 4] = 0xb0;  // mov al, ...
+  EXPECT_EQ(locate_vr_app_build(text, text.data() + kNameAt), nullptr);
+}
+
+TEST(VrPatchTest, MapsAPageCloseEnoughForARel32Jump) {
+  static const unsigned char here = 0;
+  void* page = map_near(&here, 64);
+  ASSERT_NE(page, nullptr);
+  const auto distance = reinterpret_cast<std::intptr_t>(page) - reinterpret_cast<std::intptr_t>(&here);
+  EXPECT_LT(std::abs(distance), std::intptr_t{1} << 31);
 }
 
 // A stub that ends right where the eye-target function starts, as in the

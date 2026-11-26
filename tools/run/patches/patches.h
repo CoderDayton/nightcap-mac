@@ -97,6 +97,10 @@ bool install_vr_patches(std::uintptr_t header_address, const VrDeviceCalls& call
 std::optional<std::size_t> find_eye_target_slot(std::span<const std::uintptr_t> slots);
 // The eyes' id<MTLTexture>, once the client's VR device is on.
 bool vr_eye_textures(void* (&textures)[2]);
+// VRService::IsVRAppBuild, a function that only returns false, found through
+// the reflection call that registers it under `name` ("IsVRAppBuild" in
+// __cstring). Null unless exactly one registration matches.
+const unsigned char* locate_vr_app_build(std::span<unsigned char> text, const unsigned char* name);
 
 struct Patch {
   const char* executable;
@@ -148,6 +152,8 @@ std::array<unsigned char, 12> jump_to(const void* hook);
 bool write_code(void* target, std::span<const unsigned char> bytes);
 
 void* replay_prologue(const unsigned char* function, std::size_t length);
+// Read-write memory within a rel32 jump of `address`, or null.
+void* map_near(const void* address, std::size_t size);
 
 class PatchLog {
  public:

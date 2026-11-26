@@ -60,6 +60,25 @@ bool write_code(void* target, std::span<const unsigned char> bytes) {
   return mprotect(reinterpret_cast<void*>(start), end - start, PROT_READ | PROT_EXEC) == 0;
 }
 
+void* map_near(const void* address, std::size_t size) {
+  constexpr std::uintptr_t kStep = std::uintptr_t{1} << 24;  // 16 MiB
+  constexpr std::intptr_t kReach = (std::intptr_t{1} << 31) - (std::intptr_t{1} << 24);
+  const auto from = reinterpret_cast<std::uintptr_t>(address) & ~(kStep - 1);
+  for (std::uintptr_t step = 1; step < 120; ++step) {
+    for (const bool below : {true, false}) {
+      if (below && from < step * kStep) continue;
+      const std::uintptr_t hint = below ? from - step * kStep : from + step * kStep;
+      void* page = mmap(reinterpret_cast<void*>(hint), size, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+      if (page == MAP_FAILED) continue;
+      const auto distance = reinterpret_cast<std::intptr_t>(page) - reinterpret_cast<std::intptr_t>(address);
+      if (distance < kReach && distance > -kReach) return page;
+      munmap(page, size);
+    }
+  }
+  return nullptr;
+}
+
 void* replay_prologue(const unsigned char* function, std::size_t length) {
   std::array<unsigned char, 14> resume = {0xff, 0x25, 0, 0, 0, 0};
   const auto rest = reinterpret_cast<std::uintptr_t>(function + length);
