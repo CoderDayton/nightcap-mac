@@ -157,11 +157,13 @@ VkExtent2D SizeOf(const metal::Texture& texture) {
 void DrawMirror(metal::FrameRecording& frame, const std::shared_ptr<metal::Texture>& eye,
                 const std::shared_ptr<metal::Texture>& window) {
   const VkExtent2D from = SizeOf(*eye), to = SizeOf(*window);
-  if (from.width == 0 || from.height == 0 || to.width == 0 || to.height == 0) return;
+  if (to.width == 0 || to.height == 0) return;
+  // Cleared first, so a window image is never shown with nothing in it.
   frame.Use(window, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
   const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
   const VkClearColorValue black{};
   vkCmdClearColorImage(frame.commands(), window->image(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+  if (from.width == 0 || from.height == 0) return;
   const double scale = std::min(static_cast<double>(to.width) / from.width, static_cast<double>(to.height) / from.height);
   const auto width = static_cast<std::int32_t>(from.width * scale), height = static_cast<std::int32_t>(from.height * scale);
   const std::int32_t x = (static_cast<std::int32_t>(to.width) - width) / 2;

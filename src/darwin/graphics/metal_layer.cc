@@ -204,7 +204,16 @@ std::shared_ptr<metal::Texture> mirror_target(Id buffer) {
     }
     layer = g_mirror.layer;
   }
-  auto drawable = layer->NextDrawable();
+  // No client sets this layer's size, and a Wayland swapchain never goes
+  // out of date by itself, so follow the window.
+  int x = 0, y = 0, width = 0, height = 0;
+  appkit_backend().get_frame(backend, x, y, width, height);
+  const double scale = appkit_backend().window_scale(backend);
+  layer->SetDrawableSize(pixels(width * scale), pixels(height * scale));
+  // Never wait on the window here: this runs inside the headset's frame, and
+  // a monitor slower than the headset would hold it back. No free image just
+  // skips this desktop frame.
+  auto drawable = layer->NextDrawable(false);
   if (!drawable || *drawable == nullptr) return nullptr;
   std::shared_ptr<metal::Texture> texture = (*drawable)->texture;
   if (!present_on(buffer, std::move(*drawable), backend)) return nullptr;

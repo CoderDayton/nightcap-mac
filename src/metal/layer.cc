@@ -254,7 +254,7 @@ Layer::Drawable::~Drawable() {
   if (layer != nullptr) layer->Return(*this);
 }
 
-Result<std::shared_ptr<Layer::Drawable>> Layer::NextDrawable() {
+Result<std::shared_ptr<Layer::Drawable>> Layer::NextDrawable(bool wait) {
   perf::TraceScope scope(perf::ActiveProfileTrace(), "next drawable", "present");
   const graphics::pacing::Timed timed(graphics::pacing::Wait::kDrawable);
   using Clock = std::chrono::steady_clock;
@@ -272,9 +272,10 @@ Result<std::shared_ptr<Layer::Drawable>> Layer::NextDrawable() {
       if (swapchain_ == nullptr) return std::shared_ptr<Drawable>();
       const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - Clock::now()).count();
       const bool may_block = MayBlockOnAcquire();
-      const std::uint64_t wait_ns = may_block && left > 0 ? static_cast<std::uint64_t>(left) : 0;
+      const std::uint64_t wait_ns = wait && may_block && left > 0 ? static_cast<std::uint64_t>(left) : 0;
       NIGHTCAP_TRY(frame, swapchain_->Acquire(wait_ns));
       if (frame) return Wrap(*frame);
+      if (!wait) return std::shared_ptr<Drawable>();
       if (may_block || left <= 0) {
         if (Clock::now() >= deadline) {
           std::fprintf(stderr, "  [metal] nextDrawable: no image within %llu ms\n",

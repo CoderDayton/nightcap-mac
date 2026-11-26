@@ -48,8 +48,9 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
 
   void SetDrawableSize(std::uint32_t width, std::uint32_t height);
 
-  // Null while the window has no area.
-  Result<std::shared_ptr<Drawable>> NextDrawable();
+  // Null while the window has no area. With `wait` false it never blocks:
+  // null also when no image is free right now.
+  Result<std::shared_ptr<Drawable>> NextDrawable(bool wait = true);
 
   std::unique_lock<std::recursive_mutex> Hold() override { return std::unique_lock(lock_); }
   bool IsLive(std::uint64_t generation) override;
