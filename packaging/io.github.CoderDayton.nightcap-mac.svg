@@ -1,63 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Copyright 2026 CoderDayton -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100">
   <title>Nightcap</title>
-  <defs>
-    <!-- Low-contrast satin gradient: richer violet, no washed-out bottom. -->
-    <linearGradient id="surface" x1="-52" y1="-88" x2="32" y2="88" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#211b50"/>
-      <stop offset="0.30" stop-color="#2e256d"/>
-      <stop offset="0.58" stop-color="#4834a1"/>
-      <stop offset="0.82" stop-color="#684bd0"/>
-      <stop offset="1" stop-color="#8265e1"/>
-    </linearGradient>
-    <!-- A subtle ambient glow across the lower-left, separate from face color. -->
-    <radialGradient id="ambient" cx="-80" cy="100" r="177" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ae8bff" stop-opacity=".30"/>
-      <stop offset=".65" stop-color="#8c64f5" stop-opacity=".055"/>
-      <stop offset="1" stop-color="#8c64f5" stop-opacity="0"/>
-    </radialGradient>
-    <!-- Directional edge reflection; keeps the rim quiet on the upper right. -->
-    <linearGradient id="outerEdge" x1="-88" y1="88" x2="88" y2="-88" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#b59afa" stop-opacity=".95"/>
-      <stop offset=".43" stop-color="#9479dc" stop-opacity=".60"/>
-      <stop offset=".8" stop-color="#6353a4" stop-opacity=".38"/>
-      <stop offset="1" stop-color="#685a9d" stop-opacity=".48"/>
-    </linearGradient>
-    <linearGradient id="lowerLip" x1="-88" y1="88" x2="88" y2="-88" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#c8acff" stop-opacity=".62"/>
-      <stop offset=".52" stop-color="#a68af2" stop-opacity=".15"/>
-      <stop offset="1" stop-color="#a68af2" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="recessShadow" x1="-32" y1="-32" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#120e32" stop-opacity=".82"/>
-      <stop offset="1" stop-color="#21134e" stop-opacity=".58"/>
-    </linearGradient>
-    <linearGradient id="recessLight" x1="-32" y1="32" x2="32" y2="-32" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ad90f7" stop-opacity=".70"/>
-      <stop offset="1" stop-color="#8066d1" stop-opacity=".42"/>
-    </linearGradient>
-    <path id="silhouette" d="M-73 -88 H73 Q88 -88 88 -73 V73 Q88 88 73 88 H-73 Q-88 88 -88 73 V-73 Q-88 -88 -73 -88 Z"/>
-    <clipPath id="outerClip"><use href="#silhouette"/></clipPath>
-    <path id="faceWithHole" fill-rule="evenodd" d="M-73 -88 H73 Q88 -88 88 -73 V73 Q88 88 73 88 H-73 Q-88 88 -88 73 V-73 Q-88 -88 -73 -88 Z M-29 -29 V29 H29 V-29 Z"/>
-  </defs>
-  <!-- Scale leaves a little breathing room at the extreme rotated corners. -->
-  <g transform="translate(128 128) rotate(15) scale(1.14)">
-    <use href="#faceWithHole" fill="url(#surface)"/>
-    <use href="#faceWithHole" fill="url(#ambient)"/>
-
-    <!-- A restrained edge, clipped inward: no fuzzy exterior halo. -->
-    <g clip-path="url(#outerClip)">
-      <use href="#silhouette" fill="none" stroke="url(#outerEdge)" stroke-width="5"/>
-      <use href="#silhouette" fill="none" stroke="url(#lowerLip)" stroke-width="2.1"/>
-    </g>
-
-    <!-- The cutout is genuinely transparent, with four slim interior bevel faces. -->
-    <!-- Dark top / left, lit bottom / right creates readable recessed depth. -->
-    <path d="M-33 -33 H33 L29 -29 H-29 Z" fill="url(#recessShadow)"/>
-    <path d="M-33 -33 L-29 -29 V29 L-33 33 Z" fill="#17103d" opacity=".75"/>
-    <path d="M-33 33 H33 L29 29 H-29 Z" fill="url(#recessLight)"/>
-    <path d="M33 -33 V33 L29 29 V-29 Z" fill="#9778e6" opacity=".57"/>
-  </g>
+  <rect width="100" height="100" rx="24" fill="#101024"/>
+  <path d="M22 80V24L38 20V76Z" fill="#bba9ff"/>
+  <path d="M22 24L38 20L78 76L62 80Z" fill="#6f58e6"/>
+  <path d="M62 24L78 20V76L62 80Z" fill="#bba9ff"/>
 </svg>
