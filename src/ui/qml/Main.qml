@@ -35,8 +35,7 @@ QQC2.ApplicationWindow {
             Qt.callLater(slot.reveal, cardId, key)
     }
 
-    title: window.ready ? qsTr("Nightcap Settings — %1").arg(window.backend.pages.value(window.page, "title"))
-        : qsTr("Nightcap Settings")
+    title: qsTr("Nightcap Settings")
     width: Style.px(1040)
     height: Style.px(760)
     minimumWidth: 640
@@ -98,15 +97,6 @@ QQC2.ApplicationWindow {
         target: window
     }
 
-    header: TopBar {
-        pages: window.backend.pages
-        current: window.page
-        tabsShown: window.ready
-        onPicked: index => window.goTo(index)
-        onSearchRequested: search.open()
-        onAboutRequested: about.open()
-    }
-
     SearchSheet {
         id: search
 
@@ -145,24 +135,44 @@ QQC2.ApplicationWindow {
         }
     }
 
-    StackLayout {
+    RowLayout {
         anchors.fill: parent
-        currentIndex: window.ready ? window.page : window.backend.pages.count
+        spacing: 0
 
-        Repeater {
-            id: slots
-
-            model: window.ready ? window.backend.pages : null
-
-            PageSlot {
-                backend: window.backend
-                current: window.page
-            }
+        SideBar {
+            objectName: "sideBar"
+            Layout.fillHeight: true
+            pages: window.backend.pages
+            launch: window.backend.launch
+            restart: window.backend.restart
+            current: window.page
+            pagesShown: window.ready
+            compact: window.width < Style.px(820)
+            room: window.width
+            onPicked: index => window.goTo(index)
+            onSearchRequested: search.open()
+            onAboutRequested: about.open()
         }
-        Loader {
-            active: !window.ready
-            sourceComponent: ProblemPage {
-                backend: window.backend
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: window.ready ? window.page : window.backend.pages.count
+
+            Repeater {
+                id: slots
+
+                model: window.ready ? window.backend.pages : null
+
+                PageSlot {
+                    backend: window.backend
+                    current: window.page
+                }
+            }
+            Loader {
+                active: !window.ready
+                sourceComponent: ProblemPage {
+                    backend: window.backend
+                }
             }
         }
     }

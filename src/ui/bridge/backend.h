@@ -19,6 +19,7 @@
 #include "bridge/file_watch.h"
 #include "bridge/fleasion_controller.h"
 #include "bridge/font_controller.h"
+#include "bridge/launch_controller.h"
 #include "bridge/presence_preview.h"
 #include "bridge/record_list.h"
 #include "bridge/restart_controller.h"
@@ -28,6 +29,7 @@
 #include "bridge/updates_controller.h"
 #include "bridge/worker.h"
 #include "nightcap/runtime/env.h"
+#include "nightcap/vr/runtime_choice.h"
 
 namespace nightcap::ui {
 
@@ -44,6 +46,11 @@ struct BackendOptions {
   std::filesystem::path data_root;
   std::optional<std::filesystem::path> updater;
   std::optional<instance::InstanceDir> running;
+  std::filesystem::path game_program;
+  // Where to look for an OpenXR runtime; nullopt skips the check.
+  std::optional<vr::RuntimePlaces> vr_places;
+  std::optional<std::string> vr_runtime_forced;
+  std::optional<std::string> vr_runtime_env;
   std::shared_ptr<settings::AudioDeviceSource> audio;
   bool watch_files = true;
 
@@ -64,6 +71,7 @@ class Backend : public QObject {
   Q_PROPERTY(nightcap::ui::StorageController* storage READ storage CONSTANT)
   Q_PROPERTY(nightcap::ui::UpdatesController* updates READ updates CONSTANT)
   Q_PROPERTY(nightcap::ui::RestartController* restart READ restart CONSTANT)
+  Q_PROPERTY(nightcap::ui::LaunchController* launch READ launch CONSTANT)
   Q_PROPERTY(nightcap::ui::SearchIndex* search READ search CONSTANT)
   Q_PROPERTY(nightcap::ui::PresencePreview* presence READ presence CONSTANT)
   Q_PROPERTY(nightcap::ui::AppInfo* app READ app CONSTANT)
@@ -86,6 +94,7 @@ class Backend : public QObject {
   StorageController* storage() const { return storage_; }
   UpdatesController* updates() const { return updates_; }
   RestartController* restart() const { return restart_; }
+  LaunchController* launch() const { return launch_; }
   SearchIndex* search() const { return search_; }
   PresencePreview* presence() const { return presence_; }
   AppInfo* app() const { return app_; }
@@ -106,6 +115,7 @@ class Backend : public QObject {
 
  private:
   void OnAction(const QString& key);
+  void CheckVrRuntime();
   void SetStatus(const QString& status, bool undo);
 
   BackendOptions options_;
@@ -121,6 +131,7 @@ class Backend : public QObject {
   StorageController* storage_;
   UpdatesController* updates_;
   RestartController* restart_;
+  LaunchController* launch_;
   SearchIndex* search_;
   PresencePreview* presence_;
   AppInfo* app_;

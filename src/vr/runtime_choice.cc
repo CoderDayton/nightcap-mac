@@ -3,6 +3,7 @@
 
 #include "nightcap/vr/runtime_choice.h"
 
+#include <ranges>
 #include <vector>
 
 namespace nightcap::vr {
@@ -48,6 +49,47 @@ RuntimeChoice ChooseRuntime(std::string_view choice, std::optional<std::string_v
     if (exists(candidate)) return {candidate, {}};
   }
   return {{}, "the " + std::string(choice) + " OpenXR runtime is not installed"};
+}
+
+std::string MissingRuntime(std::string_view choice, std::optional<std::string_view> forced,
+                           const RuntimePlaces& places, const std::function<bool(const fs::path&)>& exists) {
+  if (forced && !forced->empty()) {
+    return exists(fs::path(*forced)) ? std::string() : "no OpenXR runtime manifest at " + std::string(*forced);
+  }
+  if (!choice.empty() && choice != "auto") {
+    return ChooseRuntime(choice, forced, places.home, places.data_home, exists).error;
+  }
+  // The loader reads the active runtime from XDG_CONFIG_HOME (or ~/.config),
+  // XDG_CONFIG_DIRS, then /etc.
+  std::vector<fs::path> folders;
+  if (!places.config_home.empty()) {
+    folders.push_back(places.config_home);
+  } else if (!places.home.empty()) {
+    folders.push_back(places.home / ".config");
+  }
+  const std::string_view dirs = places.config_dirs.empty() ? std::string_view("/etc/xdg") : places.config_dirs;
+  for (const auto part : std::views::split(dirs, ':')) {
+    if (!part.empty()) folders.emplace_back(std::string_view(part.begin(), part.end()));
+  }
+  folders.emplace_back("/etc");
+  // Newer loaders try active_runtime.<arch>.json first.
+#if defined(__x86_64__)
+  constexpr std::string_view kArchName = "openxr/1/active_runtime.x86_64.json";
+#elif defined(__aarch64__)
+  constexpr std::string_view kArchName = "openxr/1/active_runtime.aarch64.json";
+#else
+  constexpr std::string_view kArchName;
+#endif
+  for (const fs::path& folder : folders) {
+    if (exists(folder / "openxr/1/active_runtime.json")) return {};
+    if (!kArchName.empty() && exists(folder / kArchName)) return {};
+  }
+  for (const char* known : {"steamvr", "monado", "wivrn"}) {
+    if (ChooseRuntime(known, {}, places.home, places.data_home, exists).error.empty()) {
+      return std::string("no OpenXR runtime is active; set OpenXR runtime to ") + known + " on the VR page";
+    }
+  }
+  return "no OpenXR runtime is set up; install SteamVR, Monado or WiVRn";
 }
 
 }

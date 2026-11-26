@@ -15,7 +15,7 @@ Rectangle {
     property bool dismissible: false
     readonly property color ink: line.tone === "bad" ? Kirigami.Theme.negativeTextColor
         : line.tone === "warn" ? Kirigami.Theme.neutralTextColor
-        : line.tone === "good" ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.highlightColor
+        : line.tone === "good" ? Kirigami.Theme.positiveTextColor : Style.accentInk
     signal triggered
     signal dismissed
 

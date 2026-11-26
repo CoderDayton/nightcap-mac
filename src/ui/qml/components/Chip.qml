@@ -13,7 +13,7 @@ Rectangle {
     property bool dot: false
     readonly property color ink: chip.tone === "good" ? Kirigami.Theme.positiveTextColor
         : chip.tone === "warn" ? Kirigami.Theme.neutralTextColor
-        : chip.tone === "accent" ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+        : chip.tone === "accent" ? Style.accentInk : Kirigami.Theme.textColor
 
     implicitWidth: row.implicitWidth + Style.unit * 4
     implicitHeight: Style.px(22)

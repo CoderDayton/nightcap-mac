@@ -13,6 +13,7 @@ Flickable {
     required property Backend backend
     property string title: ""
     property string subtitle: ""
+    property string glyph: ""
     property RecordList cards: null
     readonly property int gutter: Math.max(Style.page, (page.width - Style.content) / 2)
 
@@ -47,25 +48,13 @@ Flickable {
         width: page.width - page.gutter * 2
         spacing: Style.unit * 3
 
-        ColumnLayout {
+        PageHeader {
             Layout.fillWidth: true
             Layout.bottomMargin: Style.unit
             visible: page.subtitle !== ""
-            spacing: 2
-
-            Words {
-                text: page.title
-                font.pixelSize: Style.textTitle
-                font.weight: Font.Bold
-                Accessible.role: Accessible.Heading
-            }
-            Words {
-                Layout.fillWidth: true
-                text: page.subtitle
-                font.pixelSize: Style.textBody
-                opacity: Style.muted
-                wrapMode: Text.Wrap
-            }
+            glyph: page.glyph
+            title: page.title
+            subtitle: page.subtitle
         }
 
         Repeater {

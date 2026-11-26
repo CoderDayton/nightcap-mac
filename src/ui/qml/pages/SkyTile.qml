@@ -86,7 +86,7 @@ ColumnLayout {
             visible: tile.current
             name: "check"
             size: 14
-            color: Kirigami.Theme.highlightColor
+            color: Style.accentInk
         }
         PushButton {
             id: more

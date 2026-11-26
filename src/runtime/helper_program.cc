@@ -56,6 +56,21 @@ fs::path FindHelperProgram(const Environment& environment, std::string_view over
   return {};
 }
 
+fs::path FindGameProgram(const Environment& environment) {
+  constexpr std::string_view kName = "nightcap";
+  if (fs::path found = FindHelperProgram(environment, "NIGHTCAP_GAME_PROGRAM", kName); !found.empty()) return found;
+  if (environment.Get("NIGHTCAP_GAME_PROGRAM")) return {};
+  // Helpers live in <prefix>/<libdir>/nightcap, the game in <prefix>/bin.
+  const std::optional<fs::path> exe = self_executable();
+  if (!exe) return {};
+  fs::path folder = exe->parent_path();
+  for (int depth = 0; depth < 4 && folder.has_relative_path(); ++depth, folder = folder.parent_path()) {
+    const fs::path candidate = folder / "bin" / kName;
+    if (executable_file(candidate, true)) return candidate;
+  }
+  return {};
+}
+
 fs::path InstalledSystemRoot() {
   const std::optional<fs::path> exe = self_executable();
   if (!exe) return {};

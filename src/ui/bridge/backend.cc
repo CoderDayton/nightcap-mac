@@ -5,6 +5,10 @@
 
 #include "bridge/pages.h"
 #include "bridge/value_convert.h"
+
+#include <QTimer>
+
+#include "nightcap/runtime/helper_program.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/roblox_cache.h"
 #include "nightcap/settings/sdl_audio_devices.h"
@@ -31,6 +35,12 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
   options.data_root = paths.data_root();
   options.updater = update::find_updater(environment);
   options.running = instance::InstanceDir::from_environment();
+  options.game_program = runtime::FindGameProgram(environment);
+  options.vr_places = vr::RuntimePlaces{paths.home(), environment.Get("XDG_DATA_HOME").value_or(""),
+                                        environment.Get("XDG_CONFIG_HOME").value_or(""),
+                                        environment.Get("XDG_CONFIG_DIRS").value_or("")};
+  options.vr_runtime_forced = environment.Get("XR_RUNTIME_JSON");
+  options.vr_runtime_env = environment.Get("NIGHTCAP_VR_RUNTIME");
   options.audio = settings::MakeSdlAudioDeviceSource();
   return options;
 }
@@ -49,6 +59,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       storage_(new StorageController(options_.cache, options_.running, &worker_, this)),
       updates_(new UpdatesController(options_.data_root, options_.updater, &worker_, this)),
       restart_(new RestartController(settings::RunningNightcap(options_.running), &worker_, this)),
+      launch_(new LaunchController(options_.game_program, this)),
       search_(new SearchIndex(this)),
       presence_(new PresencePreview(config_, this)),
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)) {
@@ -65,6 +76,20 @@ Backend::Backend(BackendOptions options, QObject* parent)
   connect(sky_, &SkyController::applied, this, applied);
   connect(font_, &FontController::applied, this, applied);
   connect(desktop_, &Desktop::failed, this, &Backend::say);
+  connect(config_, &ConfigController::saved, this, &Backend::CheckVrRuntime);
+  connect(config_, &ConfigController::refreshed, this, &Backend::CheckVrRuntime);
+  // The game can take a while to answer (it may update the client first):
+  // look every 2 s until it shows up, so Play can't start a second copy.
+  auto* watch = new QTimer(this);
+  watch->setInterval(2000);
+  connect(watch, &QTimer::timeout, restart_, &RestartController::probe);
+  connect(launch_, &LaunchController::launched, watch, qOverload<>(&QTimer::start));
+  connect(restart_, &RestartController::changed, this, [this] {
+    if (restart_->running()) launch_->Settle();
+  });
+  connect(launch_, &LaunchController::changed, this, [this, watch] {
+    if (!launch_->starting()) watch->stop();
+  });
   if (options_.watch_files) {
     watch_ = new FileWatch({options_.config.config_file, options_.fflags.fflags, options_.fflags.presets}, this);
     connect(watch_, &FileWatch::changed, this, &Backend::activate);
@@ -74,6 +99,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
 Backend::~Backend() = default;
 
 void Backend::start() {
+  CheckVrRuntime();
   restart_->probe();
   fflags_->load();
 }
@@ -82,6 +108,31 @@ void Backend::activate() {
   config_->refresh();
   fflags_->OnFilesChanged();
   restart_->probe();
+  CheckVrRuntime();
+}
+
+void Backend::CheckVrRuntime() {
+#ifndef NIGHTCAP_HAS_VR
+  launch_->SetVrMissing(tr("This build of Nightcap can't play in a headset"));
+  return;
+#endif
+  if (!options_.vr_places) return;
+  std::string choice = "auto";
+  if (options_.vr_runtime_env && !options_.vr_runtime_env->empty()) {
+    choice = *options_.vr_runtime_env;
+  } else if (const settings::ConfigEditor* editor = config_->editor()) {
+    if (const settings::Setting* setting = settings::FindSetting("vr.runtime")) {
+      const settings::Value value = settings::EffectiveValue(*setting, editor->Stored("vr.runtime"));
+      if (const auto* text = std::get_if<std::string>(&value)) choice = *text;
+    }
+  }
+  const std::optional<std::string_view> forced =
+      options_.vr_runtime_forced ? std::optional<std::string_view>(*options_.vr_runtime_forced) : std::nullopt;
+  const std::string missing = vr::MissingRuntime(choice, forced, *options_.vr_places, [](const std::filesystem::path& path) {
+    std::error_code error;
+    return std::filesystem::is_regular_file(path, error);
+  });
+  launch_->SetVrMissing(ToQString(missing));
 }
 
 void Backend::say(const QString& status) { SetStatus(status, false); }

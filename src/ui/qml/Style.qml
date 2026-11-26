@@ -33,6 +33,31 @@ QtObject {
     readonly property real tint: 0.16
     readonly property real muted: 0.68
     readonly property real dim: 0.5
+    // The accent for text and icons: its lightness moves away from the
+    // background, hue kept, until it reaches 7:1 contrast, so a dark accent on
+    // a dark theme stays bright.
+    readonly property color accentInk: {
+        const accent = Kirigami.Theme.highlightColor
+        const back = Kirigami.Theme.backgroundColor
+        const lighten = luminance(back) < 0.18
+        for (let step = 0; step <= 50; ++step) {
+            const lightness = Math.max(0, Math.min(1, accent.hslLightness + (lighten ? step : -step) * 0.02))
+            const ink = Qt.hsla(accent.hslHue, accent.hslSaturation, lightness, 1)
+            if (contrast(ink, back) >= 7)
+                return ink
+        }
+        return Kirigami.Theme.textColor
+    }
+
+    function luminance(color: color): real {
+        const linear = value => value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+        return 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    }
+    function contrast(a: color, b: color): real {
+        const la = luminance(a)
+        const lb = luminance(b)
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+    }
 
     function px(size: real): int {
         return Math.round(size * scale)

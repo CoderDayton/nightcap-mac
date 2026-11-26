@@ -64,6 +64,37 @@ TEST(VrRuntimeChoiceTest, AMissingOrRelativeRuntimeIsAnError) {
   EXPECT_EQ(Choose("/opt/x.json", {{"/opt/x.json"}}).manifest, "/opt/x.json");
 }
 
+TEST(VrRuntimeChoiceTest, AutoNeedsAnActiveRuntimeWhereTheLoaderLooks) {
+  const RuntimePlaces places{"/home/u", "", "/cfg", "/a:/b"};
+  EXPECT_FALSE(MissingRuntime("auto", {}, places, Disk{}).empty());
+  for (const char* folder : {"/cfg", "/a", "/b", "/etc"}) {
+    const Disk disk{{fs::path(folder) / "openxr/1/active_runtime.json"}};
+    EXPECT_EQ(MissingRuntime("auto", {}, places, disk), "") << folder;
+  }
+  // ~/.config stands in for XDG_CONFIG_HOME only when that is unset.
+  const Disk home_config{{"/home/u/.config/openxr/1/active_runtime.json"}};
+  EXPECT_FALSE(MissingRuntime("auto", {}, places, home_config).empty());
+  EXPECT_EQ(MissingRuntime("auto", {}, {"/home/u", "", "", ""}, home_config), "");
+#if defined(__x86_64__)
+  EXPECT_EQ(MissingRuntime("auto", {}, places, Disk{{"/cfg/openxr/1/active_runtime.x86_64.json"}}), "");
+#endif
+  const Disk system{{"/etc/xdg/openxr/1/active_runtime.json"}};
+  EXPECT_FALSE(MissingRuntime("", {}, places, system).empty());
+  EXPECT_EQ(MissingRuntime("", {}, {"/home/u", "", "", ""}, system), "");
+  const Disk installed{{"/usr/share/openxr/1/openxr_monado.json"}};
+  EXPECT_EQ(MissingRuntime("auto", {}, places, installed),
+            "no OpenXR runtime is active; set OpenXR runtime to monado on the VR page");
+}
+
+TEST(VrRuntimeChoiceTest, ANamedOrForcedRuntimeMustBeInstalled) {
+  const RuntimePlaces places{"/home/u", "", "", ""};
+  const Disk monado{{"/usr/share/openxr/1/openxr_monado.json"}};
+  EXPECT_EQ(MissingRuntime("monado", {}, places, monado), "");
+  EXPECT_EQ(MissingRuntime("steamvr", {}, places, monado), "the steamvr OpenXR runtime is not installed");
+  EXPECT_EQ(MissingRuntime("auto", "/usr/share/openxr/1/openxr_monado.json", places, monado), "");
+  EXPECT_EQ(MissingRuntime("monado", "/x/runtime.json", places, monado), "no OpenXR runtime manifest at /x/runtime.json");
+}
+
 TEST(VrBindingsTest, EveryProfileBindsPosesAndTriggers) {
   for (const Profile& profile : Profiles()) {
     EXPECT_TRUE(profile.path.starts_with("/interaction_profiles/")) << profile.path;

@@ -21,7 +21,7 @@ ColumnLayout {
     T.AbstractButton {
         id: thumb
 
-        readonly property color ink: tile.active || thumb.visualFocus ? Kirigami.Theme.highlightColor
+        readonly property color ink: tile.active || thumb.visualFocus ? Style.accentInk
             : Qt.alpha(Kirigami.Theme.textColor, thumb.hovered ? 0.6 : 0.35)
 
         Layout.fillWidth: true

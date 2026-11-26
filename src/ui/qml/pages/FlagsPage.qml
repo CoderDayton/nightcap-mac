@@ -11,6 +11,7 @@ Item {
     required property Backend backend
     property string title: ""
     property string subtitle: ""
+    property string glyph: ""
     readonly property FFlagsController fflags: page.backend.fflags
     readonly property bool empty: page.fflags.ready && page.fflags.flags.count === 0
     readonly property int gutter: Math.max(Style.page, (page.width - Style.content) / 2)
@@ -24,26 +25,14 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        ColumnLayout {
+        PageHeader {
             Layout.fillWidth: true
             Layout.topMargin: Style.unit * 4
             Layout.leftMargin: page.gutter
             Layout.rightMargin: page.gutter
-            spacing: 2
-
-            Words {
-                text: page.title
-                font.pixelSize: Style.textTitle
-                font.weight: Font.Bold
-                Accessible.role: Accessible.Heading
-            }
-            Words {
-                Layout.fillWidth: true
-                text: page.subtitle
-                font.pixelSize: Style.textBody
-                opacity: Style.muted
-                wrapMode: Text.Wrap
-            }
+            glyph: page.glyph
+            title: page.title
+            subtitle: page.subtitle
         }
         FlagsBar {
             id: bar

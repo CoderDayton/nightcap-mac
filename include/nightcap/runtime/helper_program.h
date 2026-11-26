@@ -13,6 +13,9 @@ namespace nightcap::runtime {
 
 std::filesystem::path FindHelperProgram(const Environment& environment, std::string_view override_variable,
                                         std::string_view name);
+// The `nightcap` program, for starting the game from a helper such as
+// Settings. NIGHTCAP_GAME_PROGRAM overrides it.
+std::filesystem::path FindGameProgram(const Environment& environment);
 std::filesystem::path InstalledSystemRoot();
 Result<void> ExecSettingsWindow(const Environment& environment);
 

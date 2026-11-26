@@ -24,6 +24,7 @@ class RestartController : public QObject {
   Q_PROPERTY(bool restarting READ restarting NOTIFY changed)
   Q_PROPERTY(QString error READ error NOTIFY changed)
   Q_PROPERTY(int pending READ pending NOTIFY changed)
+  Q_PROPERTY(bool running READ running NOTIFY changed)
 
  public:
   RestartController(settings::RunningNightcap running, Worker* worker, QObject* parent = nullptr);
@@ -37,6 +38,7 @@ class RestartController : public QObject {
   bool restarting() const { return restarting_; }
   QString error() const { return error_; }
   int pending() const { return pending_; }
+  bool running() const { return state_.state != settings::RunningState::kNotRunning || restarting_; }
   settings::RunningState state() const { return state_.state; }
   void set_timeout(std::chrono::milliseconds timeout) { timeout_ = timeout; }
 

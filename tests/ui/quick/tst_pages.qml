@@ -65,7 +65,7 @@ TestCase {
         window.goTo(data.index)
         compare(window.page, data.index)
         harness.settle()
-        verify(window.title.indexOf(harness.backend.pages.value(data.index, "title")) >= 0)
+        compare(window.title, "Nightcap Settings")
         compare(harness.unnamed(window.contentItem).join(", "), "")
         compare(rightAligned(window.contentItem).join(", "), "")
     }

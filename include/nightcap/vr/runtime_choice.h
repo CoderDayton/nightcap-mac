@@ -24,6 +24,21 @@ RuntimeChoice ChooseRuntime(std::string_view choice, std::optional<std::string_v
                             const std::filesystem::path& home, const std::filesystem::path& data_home,
                             const std::function<bool(const std::filesystem::path&)>& exists);
 
+struct RuntimePlaces {
+  std::filesystem::path home;
+  std::filesystem::path data_home;
+  std::filesystem::path config_home;
+  // XDG_CONFIG_DIRS, colon-separated; empty means /etc/xdg.
+  std::string config_dirs;
+};
+
+// Why the game could not open an OpenXR runtime for this choice, or empty
+// when one is installed. Only files are checked: no runtime is started, so a
+// headset that is switched off still counts as found.
+std::string MissingRuntime(std::string_view choice, std::optional<std::string_view> forced,
+                           const RuntimePlaces& places,
+                           const std::function<bool(const std::filesystem::path&)>& exists);
+
 }
 
 #endif

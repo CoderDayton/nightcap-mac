@@ -101,6 +101,13 @@ TEST_F(HelperProgramTest, NothingFoundIsEmpty) {
   EXPECT_TRUE(FindHelperProgram(MapEnvironment(), "NIGHTCAP_TEST_HELPER", "nightcap-no-such-helper").empty());
 }
 
+TEST_F(HelperProgramTest, TheGameProgramComesFromTheOverrideOrTheProjectRoot) {
+  const fs::path game = write_program(root_ / "bin" / "nightcap", "exit 0");
+  EXPECT_EQ(FindGameProgram(MapEnvironment({{"NIGHTCAP_GAME_PROGRAM", game.string()}})), game);
+  EXPECT_EQ(FindGameProgram(MapEnvironment({{"NIGHTCAP_PROJECT_ROOT", root_.string()}})), game);
+  EXPECT_TRUE(FindGameProgram(MapEnvironment({{"NIGHTCAP_GAME_PROGRAM", (root_ / "missing").string()}})).empty());
+}
+
 TEST_F(HelperProgramTest, AMissingSettingsWindowIsAnError) {
   const Result<void> opened =
       ExecSettingsWindow(MapEnvironment({{"NIGHTCAP_SETTINGS_HELPER", (root_ / "missing").string()}}));

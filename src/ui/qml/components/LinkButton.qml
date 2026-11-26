@@ -30,7 +30,7 @@ T.Button {
         font.pixelSize: link.font.pixelSize
         font.weight: link.font.weight
         font.underline: link.hovered || link.visualFocus
-        color: Kirigami.Theme.highlightColor
+        color: Style.accentInk
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
     }

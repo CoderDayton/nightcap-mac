@@ -34,7 +34,7 @@ T.Button {
 
         text: segment.text
         font: segment.font
-        color: segment.on ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+        color: segment.on ? Style.accentInk : Kirigami.Theme.textColor
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
     }

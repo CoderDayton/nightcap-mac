@@ -46,6 +46,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/fleasion_controller.h
   bridge/font_controller.cc
   bridge/font_controller.h
+  bridge/launch_controller.cc
+  bridge/launch_controller.h
   bridge/pages.cc
   bridge/pages.h
   bridge/presence_preview.cc
@@ -98,16 +100,16 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/LinkButton.qml
   qml/components/MenuEntry.qml
   qml/components/MessageLine.qml
+  qml/components/NavItem.qml
   qml/components/NoteLabel.qml
   qml/components/NumberField.qml
   qml/components/SecretControl.qml
   qml/components/Segment.qml
   qml/components/SettingControl.qml
   qml/components/SettingRow.qml
+  qml/components/SideBar.qml
   qml/components/StatusStrip.qml
-  qml/components/TabPill.qml
   qml/components/Toggle.qml
-  qml/components/TopBar.qml
   qml/pages/AudioCard.qml
   qml/pages/CardSlot.qml
   qml/pages/CardSlotBase.qml
@@ -124,6 +126,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/FontCard.qml
   qml/pages/LayoutRow.qml
   qml/pages/LogsCard.qml
+  qml/pages/PageHeader.qml
   qml/pages/PageSlot.qml
   qml/pages/PresenceCard.qml
   qml/pages/ProblemPage.qml
@@ -162,6 +165,7 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/more.svg
   qml/icons/network.svg
   qml/icons/person.svg
+  qml/icons/play.svg
   qml/icons/plus.svg
   qml/icons/reset.svg
   qml/icons/search.svg

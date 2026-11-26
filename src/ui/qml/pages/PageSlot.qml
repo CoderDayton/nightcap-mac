@@ -9,6 +9,7 @@ Loader {
 
     required property string title
     required property string subtitle
+    required property string glyph
     required property string kind
     required property RecordList cards
     required property int index
@@ -42,6 +43,7 @@ Loader {
             backend: slot.backend
             title: slot.title
             subtitle: slot.subtitle
+            glyph: slot.glyph
         }
     }
     Component {
@@ -51,6 +53,7 @@ Loader {
             backend: slot.backend
             title: slot.title
             subtitle: slot.subtitle
+            glyph: slot.glyph
             cards: slot.cards
         }
     }
