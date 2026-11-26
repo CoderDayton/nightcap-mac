@@ -36,9 +36,15 @@ constexpr const char* kToolbarFlags[] = {"FFlagLuaAppIECVREnabled8", "FFlagEnabl
                                          "FFlagSpatialUIEnableDrag"};
 // The Avatar page puts the character 6 studs ahead at head height, not at the
 // player's feet; startup renders continuously rather than at 1 Hz, which froze
-// head tracking in the menus.
-constexpr std::pair<const char*, const char*> kSessionFlags[] = {
-    {"FFlagFixVRAvatarPlacement", "True"}, {"FFlagSlowDownRendering", "False"}, {"FFlagVRHaptics", "True"}};
+// head tracking in the menus; the eyes render at the headset's full size.
+constexpr std::pair<const char*, const char*> kSessionFlags[] = {{"FFlagFixVRAvatarPlacement", "True"},
+                                                                 {"FFlagSlowDownRendering", "False"},
+                                                                 {"FFlagDebugDisableDRS", "True"},
+                                                                 {"FFlagVRHaptics", "True"}};
+// Variant 0 keeps the hamburger off the desktop side panel, which the VR
+// pointer can't use; a user's other variant stays.
+constexpr const char* kFlyoutVariant = "FIntFlyoutTestVariantRollout12";
+constexpr const char* kAppPolicy = "FStringAppConfigurationOverrideAppPolicy";
 
 // Left alive to exit: the runtime owns images on the device, which outlives main.
 vr::Headset* g_headset = nullptr;
@@ -290,6 +296,14 @@ std::string AddVrFlags(std::string_view json, bool spatial_toolbar) {
   for (const auto& [name, value] : kSessionFlags) {
     if (!flags.contains(name)) flags[name] = value;
   }
+  if (!flags.contains(kFlyoutVariant) || flags[kFlyoutVariant] == "2") flags[kFlyoutVariant] = "0";
+  nlohmann::json policy = nlohmann::json::object();
+  if (const auto set = flags.find(kAppPolicy); set != flags.end() && set->is_string()) {
+    nlohmann::json parsed = nlohmann::json::parse(set->get<std::string>(), nullptr, false);
+    if (parsed.is_object()) policy = std::move(parsed);
+  }
+  policy["ThrottleFramerate"] = false;
+  flags[kAppPolicy] = policy.dump();
   if (spatial_toolbar) {
     for (const char* name : kToolbarFlags) {
       if (!flags.contains(name)) flags[name] = "True";
