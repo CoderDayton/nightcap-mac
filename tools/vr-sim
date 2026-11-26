@@ -21,10 +21,9 @@ if [ -z "${DISPLAY:-}" ]; then
   echo "vr-sim: no X display (DISPLAY is unset); XWayland is needed for Monado's window" >&2
   exit 1
 fi
-if [ -z "${XAUTHORITY:-}" ]; then
-  for file in "$runtime_dir"/xauth_*; do
-    [ -f "$file" ] && XAUTHORITY="$file" && break
-  done
+# A shell started before the last login keeps an XAUTHORITY that is gone.
+if [ ! -f "${XAUTHORITY:-}" ]; then
+  XAUTHORITY=$(ls -t "$runtime_dir"/xauth_* 2>/dev/null | head -n 1)
 fi
 [ -n "${XAUTHORITY:-}" ] && export XAUTHORITY
 
