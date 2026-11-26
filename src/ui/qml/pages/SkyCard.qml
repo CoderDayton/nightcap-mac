@@ -78,7 +78,13 @@ SettingsCard {
                 SkyDropTile {
                     active: drop.containsDrag
                     enabled: !card.sky.importing
-                    onClicked: source.open()
+                    onClicked: tileSource.open()
+
+                    SkySource {
+                        id: tileSource
+
+                        sky: card.sky
+                    }
                 }
             }
         },
