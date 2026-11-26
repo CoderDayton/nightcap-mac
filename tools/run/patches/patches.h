@@ -176,8 +176,9 @@ class PatchLog {
   double searched();
   double since_search() const;
 
-  void skipped(std::string_view consequence = {});
-  bool jump(void* target, const void* hook, std::string_view detail = {});
+  // The defaults are "": %.*s may not be given a default view's null data.
+  void skipped(std::string_view consequence = "");
+  bool jump(void* target, const void* hook, std::string_view detail = "");
   void say(const char* format, ...) __attribute__((format(printf, 2, 3)));
 
  private:
