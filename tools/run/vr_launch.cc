@@ -34,6 +34,11 @@ constexpr std::chrono::seconds kAutoBudget{2}, kOnBudget{10};
 constexpr std::chrono::seconds kPerfPeriod{5};
 constexpr const char* kToolbarFlags[] = {"FFlagLuaAppIECVREnabled8", "FFlagEnableUIManagerPackgify8",
                                          "FFlagSpatialUIEnableDrag"};
+// The Avatar page puts the character 6 studs ahead at head height, not at the
+// player's feet; startup renders continuously rather than at 1 Hz, which froze
+// head tracking in the menus.
+constexpr std::pair<const char*, const char*> kSessionFlags[] = {
+    {"FFlagFixVRAvatarPlacement", "True"}, {"FFlagSlowDownRendering", "False"}, {"FFlagVRHaptics", "True"}};
 
 // Left alive to exit: the runtime owns images on the device, which outlives main.
 vr::Headset* g_headset = nullptr;
@@ -280,11 +285,15 @@ bool StartVr(const config::VrSettings& settings, std::uintptr_t header_address, 
 }
 
 std::string AddVrFlags(std::string_view json, bool spatial_toolbar) {
-  if (!spatial_toolbar) return std::string(json);
   nlohmann::json flags = nlohmann::json::parse(json, nullptr, false);
   if (!flags.is_object()) return std::string(json);
-  for (const char* name : kToolbarFlags) {
-    if (!flags.contains(name)) flags[name] = "True";
+  for (const auto& [name, value] : kSessionFlags) {
+    if (!flags.contains(name)) flags[name] = value;
+  }
+  if (spatial_toolbar) {
+    for (const char* name : kToolbarFlags) {
+      if (!flags.contains(name)) flags[name] = "True";
+    }
   }
   return flags.dump();
 }
