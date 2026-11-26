@@ -1,8 +1,8 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <QApplication>
 #include <QElapsedTimer>
-#include <QGuiApplication>
 
 #include <cstdio>
 #include <utility>
@@ -26,7 +26,8 @@ int RunSettings(int& argc, char** argv) {
 
   ChooseRenderer();
   ChoosePlatformTheme();
-  QGuiApplication application(argc, argv);
+  // Plasma gives the system file picker only to a QApplication.
+  QApplication application(argc, argv);
   ApplyIdentity(application);
   Backend backend(std::move(options));
   SettingsApp settings(&backend);

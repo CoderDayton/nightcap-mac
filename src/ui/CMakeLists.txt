@@ -15,9 +15,9 @@ function(nightcap_ui_missing what)
   message(WARNING "Nightcap: nightcap_settings is not built, so no failure or progress dialogs; it needs ${what}")
 endfunction()
 
-find_package(Qt6 6.8 QUIET COMPONENTS Core Gui Qml Quick QuickControls2)
+find_package(Qt6 6.8 QUIET COMPONENTS Core Gui Qml Quick QuickControls2 Widgets)
 if(NOT Qt6_FOUND)
-  nightcap_ui_missing("Qt 6.8 or newer (Core, Gui, Qml, Quick, QuickControls2)")
+  nightcap_ui_missing("Qt 6.8 or newer (Core, Gui, Qml, Quick, QuickControls2, Widgets)")
   return()
 endif()
 find_file(NIGHTCAP_KIRIGAMI_QMLDIR org/kde/kirigami/qmldir
@@ -95,7 +95,7 @@ target_include_directories(nightcap_ui
   PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include"
   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/app" "${CMAKE_CURRENT_SOURCE_DIR}/bridge")
 target_link_libraries(nightcap_ui
-  PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 ${_ui_links}
+  PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets ${_ui_links}
   PRIVATE Nightcap::CompileOptions)
 target_compile_options(nightcap_uiplugin PRIVATE -w)
 if(NIGHTCAP_UI_SETTINGS)
