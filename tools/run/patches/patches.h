@@ -101,6 +101,12 @@ bool vr_eye_textures(void* (&textures)[2]);
 // the reflection call that registers it under `name` ("IsVRAppBuild" in
 // __cstring). Null unless exactly one registration matches.
 const unsigned char* locate_vr_app_build(std::span<unsigned char> text, const unsigned char* name);
+// The two calls in the client's local-flags filter that look up one extra name
+// to allow. Nothing unless exactly two, both to the same lookup.
+std::optional<std::array<unsigned char*, 2>> locate_flag_filter_calls(std::span<unsigned char> text);
+// Lets `names` (full flag names, kept for the process) through that filter,
+// which otherwise drops every local flag outside Roblox's allowlist.
+bool install_flag_allowance(std::uintptr_t header_address, std::span<const std::string_view> names);
 
 struct Patch {
   const char* executable;
