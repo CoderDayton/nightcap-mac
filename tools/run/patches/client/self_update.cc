@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#include "patches.h"
+#include "patches/patches.h"
 
 namespace nightcap::run {
 namespace {

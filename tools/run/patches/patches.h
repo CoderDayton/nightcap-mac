@@ -101,6 +101,8 @@ bool vr_eye_textures(void* (&textures)[2]);
 // the reflection call that registers it under `name` ("IsVRAppBuild" in
 // __cstring). Null unless exactly one registration matches.
 const unsigned char* locate_vr_app_build(std::span<unsigned char> text, const unsigned char* name);
+// Makes it answer `in_headset()`, so the client's scripts run its VR app.
+void install_vr_app_build(std::uintptr_t header_address, bool (*in_headset)());
 // The two calls in the client's local-flags filter that look up one extra name
 // to allow. Nothing unless exactly two, both to the same lookup.
 std::optional<std::array<unsigned char*, 2>> locate_flag_filter_calls(std::span<unsigned char> text);
@@ -160,6 +162,12 @@ bool write_code(void* target, std::span<const unsigned char> bytes);
 void* replay_prologue(const unsigned char* function, std::size_t length);
 // Read-write memory within a rel32 jump of `address`, or null.
 void* map_near(const void* address, std::size_t size);
+// An absolute jump to `hook`, executable and within rel32 reach of `from`, or null.
+const void* jump_near(const void* from, const void* hook);
+
+inline constexpr unsigned char kCallRel32 = 0xe8, kJmpRel32 = 0xe9;
+inline constexpr std::size_t kRel32Length = 5;
+bool write_rel32(unsigned char* at, unsigned char opcode, const void* target);
 
 class PatchLog {
  public:

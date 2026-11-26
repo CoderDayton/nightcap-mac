@@ -7,7 +7,7 @@
 #include <span>
 #include <string_view>
 
-#include "patches.h"
+#include "patches/patches.h"
 
 namespace nightcap::run {
 namespace {

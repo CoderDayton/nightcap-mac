@@ -9,7 +9,7 @@
 #include <span>
 #include <string_view>
 
-#include "patches.h"
+#include "patches/patches.h"
 
 namespace nightcap::run {
 
@@ -77,6 +77,26 @@ void* map_near(const void* address, std::size_t size) {
     }
   }
   return nullptr;
+}
+
+const void* jump_near(const void* from, const void* hook) {
+  const std::array<unsigned char, 12> jump = jump_to(hook);
+  void* stub = map_near(from, jump.size());
+  if (stub == nullptr) return nullptr;
+  std::memcpy(stub, jump.data(), jump.size());
+  if (mprotect(stub, jump.size(), PROT_READ | PROT_EXEC) != 0) {
+    munmap(stub, jump.size());
+    return nullptr;
+  }
+  return stub;
+}
+
+bool write_rel32(unsigned char* at, unsigned char opcode, const void* target) {
+  std::array<unsigned char, kRel32Length> instruction = {opcode};
+  const auto offset = static_cast<std::int32_t>(reinterpret_cast<std::intptr_t>(target) -
+                                                reinterpret_cast<std::intptr_t>(at + instruction.size()));
+  std::memcpy(&instruction[1], &offset, sizeof offset);
+  return write_code(at, instruction);
 }
 
 void* replay_prologue(const unsigned char* function, std::size_t length) {

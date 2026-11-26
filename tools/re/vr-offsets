@@ -11,7 +11,7 @@ $XDG_DATA_HOME/nightcap/payloads (default ~/.local/share/nightcap/payloads).
 Each value is found from the code that uses it, not from a fixed address:
 classes by their RTTI names, slots by what their functions do, fields by the
 displacements of the instructions that read them. Every value Nightcap's VR
-patch assumes is read from tools/run/patches/vr.cc and patches.h and compared.
+patch assumes is read from tools/run/patches/vr/device.cc and patches.h and compared.
 
 What it finds, per build:
   DebugDeviceVR  vtable, slot count and shift (slots inserted before the
@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_SOURCES = [HERE.parent / "run" / "patches" / "vr.cc", HERE.parent / "run" / "patches" / "patches.h"]
+DEFAULT_SOURCES = [HERE.parent / "run" / "patches" / "vr" / "device.cc", HERE.parent / "run" / "patches" / "patches.h"]
 
 CPU_X86_64 = 0x01000007
 LC_SEGMENT_64 = 0x19
@@ -458,7 +458,7 @@ def examine(image: Image, binary: str, assumed: dict[str, int]) -> Report:
         report.add("VisualEngine", "device field", signed(get.group("device")), a("kEngineDevice"))
         report.add("VisualEngine", "device VR slot", signed(get.group("vr_slot")), a("kDeviceVrSlot"))
         report.add("VisualEngine", "getState slot", get.group("get_state")[0], a("kGetState"))
-        # Bytes kGetVrDevice in vr.cc matches literally.
+        # Bytes kGetVrDevice in vr/device.cc matches literally.
         report.add("VisualEngine", "getVRDevice frame size", struct.unpack("<I", get.group("frame"))[0], 0x138)
         report.add("VisualEngine", "getVRDevice valid byte", signed(get.group("valid")), STATE_VALID_IN_STATE,
                    "in the state copy")
@@ -512,7 +512,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("binaries", nargs="*", type=Path)
     parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     parser.add_argument("--patch-source", action="append", type=Path,
-                        help="a file with the patch's k-constants (default: vr.cc and patches.h)")
+                        help="a file with the patch's k-constants (default: vr/device.cc and patches.h)")
     args = parser.parse_args(argv)
     binaries = args.binaries or default_binaries()
     if not binaries:

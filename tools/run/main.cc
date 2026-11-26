@@ -796,14 +796,7 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
 #ifdef NIGHTCAP_HAS_VR
   if (session.vr) {
     json = nightcap::run::AddVrFlags(json, settings.vr.spatial_toolbar);
-    // The client opens its flat app's place, with a white sky. The headset gets
-    // the VR home it also ships, which the VR app's scripts expect.
-    const std::filesystem::path places = bundle / "Contents/Resources/ExtraContent/places";
-    if (std::error_code code; std::filesystem::exists(places / "Maquettes.rbxl", code)) {
-      nightcap::darwin::overlay_file(places / "Mobile.rbxl", places / "Maquettes.rbxl");
-    } else {
-      std::fprintf(stderr, "[vr] the client has no VR home; the flat app's place stays\n");
-    }
+    nightcap::run::UseVrHome(bundle);
   }
 #endif
   sync_theme(paths, settings.appearance.theme);

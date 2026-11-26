@@ -781,14 +781,18 @@ if(TARGET Nightcap::Window)
 endif()
 
 add_executable(run_test
-  run/patches/frm_profile_test.cc
-  run/patches/image_test.cc
-  run/patches/legacy_textures_test.cc
-  run/patches/pattern_test.cc
-  run/patches/sky_test.cc
-  run/patches/title_bar_test.cc
-  run/patches/vr_test.cc)
-target_link_libraries(run_test PRIVATE nightcap_client_patches Nightcap::CompileOptions GTest::gtest_main)
+  run/patches/client/title_bar_test.cc
+  run/patches/core/image_test.cc
+  run/patches/core/pattern_test.cc
+  run/patches/graphics/frm_profile_test.cc
+  run/patches/graphics/legacy_textures_test.cc
+  run/patches/graphics/sky_test.cc
+  run/patches/vr/app_test.cc
+  run/patches/vr/device_test.cc
+  run/vr_flags_test.cc)
+find_package(nlohmann_json REQUIRED)
+target_link_libraries(run_test PRIVATE
+  nightcap_client_patches nlohmann_json::nlohmann_json Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(run_test)
 
 add_executable(cookie_storage_test

@@ -6,6 +6,7 @@ How Nightcap plays Roblox in an OpenXR headset, and every setting that changes i
 - [Turning it on](#turning-it-on)
 - [Settings](#settings)
 - [Controls](#controls)
+- [The VR app](#the-vr-app)
 - [How it works](#how-it-works)
 - [Testing without a headset](#testing-without-a-headset)
 - [Limits](#limits)
@@ -94,6 +95,42 @@ offers `XR_EXT_hand_interaction`. Runtimes let you rebind them. Vibration
 goes to the matching hand. **Recenter** in Roblox's VR menu moves the play
 area's center to where you stand and turns it to face where you look. Each
 session starts that way, so you begin at your avatar.
+
+## The VR app
+
+In the headset, the menus around a game are Roblox's VR app: you stand in its
+VR home, a night landscape with your avatar, and point at the panels in front
+of you. The side panel behind the hamburger button is off, because the VR
+pointer cannot use it; its entries are on the **More** page.
+
+Nightcap sets this up for each VR launch and leaves the files of the installed
+client unchanged:
+
+- the client's scripts are told they run in the VR app;
+- the client opens the VR home it ships (`places/Maquettes.rbxl`) in place of
+  the flat app's scene;
+- the client is told to accept the flags below. On its own it drops every
+  local flag outside Roblox's allowlist, and none of these is on it.
+
+| Flag | Value | Effect |
+|---|---|---|
+| `FFlagFixVRAvatarPlacement` | `True` | the Avatar page puts your avatar ahead of you at head height |
+| `FFlagSlowDownRendering` | `False` | startup renders continuously, so head tracking keeps up |
+| `FFlagDebugDisableDRS` | `True` | the eyes render at full size |
+| `FFlagVRHaptics` | `True` | controller vibration |
+| `FFlagEnableFlyoutSidePanel15`, `FFlagEnableFlyoutOnNavRail` | `False` | no side panel |
+
+A value you set for one of these in `fflags.json` wins. The same goes for the
+three toolbar flags under [Settings](#settings).
+
+Nightcap also adds to `FStringAppConfigurationOverrideAppPolicy`. The frame
+throttle and the side panel are always off there. The More page gets the
+entries of Roblox's default policy, unless your own policy lists its entries.
+The rest of your policy is kept.
+
+When a client update moves the code Nightcap looks for, the log names what was
+skipped (`VR app build` or `VR flags`) and that part keeps the client's own
+behavior.
 
 ## How it works
 

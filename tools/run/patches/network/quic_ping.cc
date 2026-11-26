@@ -10,7 +10,7 @@
 #include <optional>
 #include <span>
 
-#include "patches.h"
+#include "patches/patches.h"
 
 extern "C" {
 __attribute__((visibility("hidden"))) void* nightcap_rtt_resume = nullptr;

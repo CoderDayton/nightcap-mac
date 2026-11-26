@@ -3,8 +3,6 @@
 
 #include "vr_launch.h"
 
-#include <nlohmann/json.hpp>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -15,16 +13,19 @@
 #include <memory>
 #include <mutex>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <vector>
 
 #include "nightcap/darwin/forcefeedback.h"
+#include "nightcap/darwin/libsystem.h"
 #include "nightcap/darwin/metal_texture.h"
 #include "nightcap/metal/command.h"
 #include "nightcap/metal/device.h"
 #include "nightcap/metal/resources.h"
 #include "nightcap/vr/headset.h"
 #include "patches/patches.h"
+#include "vr_flags.h"
 
 namespace nightcap::run {
 namespace {
@@ -33,26 +34,6 @@ static_assert(sizeof(vr::ClientState) == kVrStateSize);
 
 constexpr std::chrono::seconds kAutoBudget{2}, kOnBudget{10};
 constexpr std::chrono::seconds kPerfPeriod{5};
-constexpr const char* kToolbarFlags[] = {"FFlagLuaAppIECVREnabled8", "FFlagEnableUIManagerPackgify8",
-                                         "FFlagSpatialUIEnableDrag"};
-// The Avatar page puts the character 6 studs ahead at head height, not at the
-// player's feet; startup renders continuously rather than at 1 Hz, which froze
-// head tracking in the menus; the eyes render at the headset's full size.
-// The desktop side panel behind the hamburger can't be used with the VR
-// pointer.
-constexpr std::pair<const char*, const char*> kSessionFlags[] = {{"FFlagFixVRAvatarPlacement", "True"},
-                                                                 {"FFlagSlowDownRendering", "False"},
-                                                                 {"FFlagDebugDisableDRS", "True"},
-                                                                 {"FFlagVRHaptics", "True"},
-                                                                 {"FFlagEnableFlyoutSidePanel15", "False"},
-                                                                 {"FFlagEnableFlyoutOnNavRail", "False"}};
-constexpr const char* kAppPolicy = "FStringAppConfigurationOverrideAppPolicy";
-// With the side panel off, the More page replaces it, but the Mac policy lists
-// almost nothing there; these are the entries in the client's default policy.
-constexpr const char* kMorePage = R"({"Navigation":["Catalog","Blackbird","RM","Profile","Friends","Groups","Inventory",
-"Messages","TheHunt","CreateGames","Blog","Learn","Settings","About","SafetySupport","LoginCode","ReportLogs"],
-"Action":["LogOut"]})";
-
 // Left alive to exit: the runtime owns images on the device, which outlives main.
 vr::Headset* g_headset = nullptr;
 // The device OpenXR made; a device made after its hooks failed is not it.
@@ -257,18 +238,6 @@ void StartSession(metal::Device& device) {
 
 }
 
-// The client drops local flags outside Roblox's allowlist, which none of the
-// VR ones are on.
-static void AllowVrFlags(std::uintptr_t header_address) {
-  static const std::vector<std::string_view> names = [] {
-    std::vector<std::string_view> all = {kAppPolicy};
-    for (const auto& [name, value] : kSessionFlags) all.emplace_back(name);
-    for (const char* name : kToolbarFlags) all.emplace_back(name);
-    return all;
-  }();
-  install_flag_allowance(header_address, names);
-}
-
 bool StartVr(const config::VrSettings& settings, std::uintptr_t header_address, bool headless) {
   if (settings.mode == config::VrMode::kOff) return false;
   if (!darwin::metal_offered()) {
@@ -294,7 +263,9 @@ bool StartVr(const config::VrSettings& settings, std::uintptr_t header_address, 
     return false;
   }
   headset.release();
-  AllowVrFlags(header_address);
+  // The client drops local flags outside Roblox's allowlist, and no VR flag is on it.
+  static const std::vector<std::string_view> flag_names = VrFlagNames();
+  install_flag_allowance(header_address, flag_names);
   const char* perf_env = std::getenv("NIGHTCAP_VR_PERF");
   perf().on = perf_env != nullptr && std::string_view(perf_env) == "1";
   graphics::VulkanCreateHooks vulkan_hooks = g_headset->VulkanHooks();
@@ -310,29 +281,14 @@ bool StartVr(const config::VrSettings& settings, std::uintptr_t header_address, 
   return true;
 }
 
-std::string AddVrFlags(std::string_view json, bool spatial_toolbar) {
-  nlohmann::json flags = nlohmann::json::parse(json, nullptr, false);
-  if (!flags.is_object()) return std::string(json);
-  for (const auto& [name, value] : kSessionFlags) {
-    if (!flags.contains(name)) flags[name] = value;
+void UseVrHome(const std::filesystem::path& bundle) {
+  const std::filesystem::path places = bundle / "Contents/Resources/ExtraContent/places";
+  std::error_code error;
+  if (!std::filesystem::exists(places / "Maquettes.rbxl", error)) {
+    std::fputs("[vr] the client has no VR home; the flat app's place stays\n", stderr);
+    return;
   }
-  nlohmann::json policy = nlohmann::json::object();
-  if (const auto set = flags.find(kAppPolicy); set != flags.end() && set->is_string()) {
-    nlohmann::json parsed = nlohmann::json::parse(set->get<std::string>(), nullptr, false);
-    if (parsed.is_object()) policy = std::move(parsed);
-  }
-  policy["ThrottleFramerate"] = false;
-  policy["FlyoutSidePanelEnabled"] = false;
-  for (const char* key : {"MorePageContent", "MorePageContent2"}) {
-    if (!policy.contains(key)) policy[key] = nlohmann::json::parse(kMorePage);
-  }
-  flags[kAppPolicy] = policy.dump();
-  if (spatial_toolbar) {
-    for (const char* name : kToolbarFlags) {
-      if (!flags.contains(name)) flags[name] = "True";
-    }
-  }
-  return flags.dump();
+  darwin::overlay_file(places / "Mobile.rbxl", places / "Maquettes.rbxl");
 }
 
 }

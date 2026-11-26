@@ -7,7 +7,7 @@
 #include <cstring>
 #include <iterator>
 
-#include "patches.h"
+#include "patches/patches.h"
 
 namespace nightcap::run {
 namespace {

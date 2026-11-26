@@ -4,10 +4,10 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
-#include <string_view>
+#include <filesystem>
 
 #include "nightcap/config/settings.h"
+#include "vr_flags.h"
 
 namespace nightcap::run {
 
@@ -16,7 +16,8 @@ namespace nightcap::run {
 // desktop. Before client code runs.
 bool StartVr(const config::VrSettings& settings, std::uintptr_t header_address, bool headless);
 
-// The floating toolbar's flags, each unless `json` (fflags.json merged) sets it.
-std::string AddVrFlags(std::string_view json, bool spatial_toolbar);
+// The client in `bundle` opens its flat app's place, with a white sky. In VR it
+// gets the VR home it also ships, which its VR app's scripts expect.
+void UseVrHome(const std::filesystem::path& bundle);
 
 }

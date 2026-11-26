@@ -23,6 +23,8 @@ if [ -z "${DISPLAY:-}" ]; then
 fi
 # A shell started before the last login keeps an XAUTHORITY that is gone.
 if [ ! -f "${XAUTHORITY:-}" ]; then
+  # The newest by time: the names are the system's own, with no spaces.
+  # shellcheck disable=SC2012
   XAUTHORITY=$(ls -t "$runtime_dir"/xauth_* 2>/dev/null | head -n 1)
 fi
 [ -n "${XAUTHORITY:-}" ] && export XAUTHORITY
