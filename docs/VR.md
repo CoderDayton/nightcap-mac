@@ -109,14 +109,22 @@ the window skips frames instead.
 
 ## Testing without a headset
 
-Monado can run a simulated headset with no display:
+`tools/vr-sim` runs Monado as a simulated headset in a window that shows both
+eyes, with a head and two controllers you drive with keyboard and mouse. It
+prints the controls when it starts:
+
+```sh
+tools/vr-sim
+```
+
+Then set **OpenXR runtime** to **Monado** and click **Play in VR**, or run
+`nightcap --vr` with `NIGHTCAP_VR_RUNTIME=monado`. Ctrl+C in the script's
+terminal stops Monado. The window goes through XWayland.
+
+For a run with no window at all, such as on a machine without a display:
 
 ```sh
 XRT_COMPOSITOR_NULL=1 monado-service
-```
-
-```sh
-XR_RUNTIME_JSON=/usr/share/openxr/1/openxr_monado.json nightcap --vr
 ```
 
 The developer tests that need a runtime run with `NIGHTCAP_TEST_XR=1`; see

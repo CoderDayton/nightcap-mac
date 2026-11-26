@@ -1,0 +1,45 @@
+#!/bin/sh
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Runs Monado as a simulated headset you drive with keyboard and mouse, in a
+# window that shows both eyes. Start this, then Play in VR with OpenXR runtime
+# set to Monado. Ctrl+C stops it.
+set -eu
+
+if ! command -v monado-service >/dev/null 2>&1; then
+  echo "vr-sim: monado-service not found; install Monado" >&2
+  exit 1
+fi
+if pgrep -x monado-service >/dev/null 2>&1; then
+  echo "vr-sim: Monado is already running; stop it with: pkill monado-service" >&2
+  exit 1
+fi
+
+# The window goes through XWayland: Monado can't open a plain Wayland window.
+runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [ -z "${DISPLAY:-}" ]; then
+  echo "vr-sim: no X display (DISPLAY is unset); XWayland is needed for Monado's window" >&2
+  exit 1
+fi
+if [ -z "${XAUTHORITY:-}" ]; then
+  for file in "$runtime_dir"/xauth_*; do
+    [ -f "$file" ] && XAUTHORITY="$file" && break
+  done
+fi
+[ -n "${XAUTHORITY:-}" ] && export XAUTHORITY
+
+# A Monado that didn't shut down cleanly leaves these behind and blocks the next.
+rm -f "$runtime_dir/monado_comp_ipc" "$runtime_dir/monado.pid"
+
+cat <<'EOF'
+Simulated headset. Click Monado's window first, then:
+  WASD, Q/E      move, down/up
+  right-drag     look around
+  hold Ctrl/Alt  left/right controller: right-drag aims, left click is the
+                 trigger, middle click is the menu button
+  R              reset            F  controllers follow your head
+Now Play in VR in Nightcap's Settings (OpenXR runtime: Monado). Ctrl+C stops.
+EOF
+
+export SDL_VIDEODRIVER=x11 QWERTY_ENABLE=1 XRT_DEBUG_GUI=1 XRT_COMPOSITOR_FORCE_XCB=1
+exec monado-service "$@"
