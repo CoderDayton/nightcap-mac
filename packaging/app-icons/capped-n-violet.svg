@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 CoderDayton -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+  <title>Nightcap</title>
+  <rect width="128" height="128" rx="28" fill="#6C4FD1"/>
+  <g transform="translate(-2.76 -5.35)">
+    <path d="M26 44 L53 44 L74 88 L74 44 L92 44 L92 108 L65 108 L44 64 L44 108 L26 108Z" fill="#ece8ff" stroke="#ece8ff" stroke-width="5" stroke-linejoin="round"/>
+    <g transform="translate(83.5 46) rotate(12)">
+      <path d="M-12.5 0 L-12.5 -3 A19 16 0 0 1 25.5 -3 L21.5 -3 A4.5 4.5 0 0 0 12.5 -3 L12.5 0 Z" fill="none" stroke="#6C4FD1" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M-12.5 0 L-12.5 -3 A19 16 0 0 1 25.5 -3 L21.5 -3 A4.5 4.5 0 0 0 12.5 -3 L12.5 0 Z" fill="#ece8ff"/>
+      <circle cx="23.5" cy="2.4" r="6.2" fill="#6C4FD1"/>
+      <circle cx="23.5" cy="2.4" r="4" fill="#ece8ff"/>
+    </g>
+  </g>
+</svg>

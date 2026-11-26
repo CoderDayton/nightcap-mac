@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 CoderDayton -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100">
+  <title>Nightcap</title>
+  <rect width="100" height="100" rx="24" fill="#0e0c1c"/>
+  <path d="M22 80V24L38 20V76Z" fill="#c9a8ff"/>
+  <path d="M22 24L38 20L78 76L62 80Z" fill="#7b4fe0"/>
+  <path d="M62 24L78 20V76L62 80Z" fill="#c9a8ff"/>
+</svg>

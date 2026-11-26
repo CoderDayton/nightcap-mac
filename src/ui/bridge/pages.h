@@ -10,6 +10,8 @@
 
 namespace nightcap::ui {
 
-RecordList* BuildPages(const ConfigController& config, QObject* parent);
+// `app_icon` false leaves out the App icon card, for sandboxes that can't
+// write the user's icon theme.
+RecordList* BuildPages(const ConfigController& config, QObject* parent, bool app_icon = true);
 
 }

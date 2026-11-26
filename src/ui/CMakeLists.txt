@@ -80,6 +80,19 @@ endforeach()
 set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set(_logo "${PROJECT_SOURCE_DIR}/packaging/io.github.CoderDayton.nightcap-mac.svg")
 set_source_files_properties("${_logo}" PROPERTIES QT_RESOURCE_ALIAS "logo.svg")
+# The App icon choices. The default is the installed icon, under its own name.
+set(_app_icons)
+file(GLOB _app_icon_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/packaging/app-icons/*.svg")
+foreach(file IN LISTS _app_icon_files ITEMS "${_logo}")
+  get_filename_component(_name "${file}" NAME_WE)
+  if(file STREQUAL _logo)
+    set(_name midnight)
+  endif()
+  set(_copy "${CMAKE_CURRENT_BINARY_DIR}/app_icons/${_name}.svg")
+  configure_file("${file}" "${_copy}" COPYONLY)
+  set_source_files_properties("${_copy}" PROPERTIES QT_RESOURCE_ALIAS "app_icons/${_name}.svg")
+  list(APPEND _app_icons "${_copy}")
+endforeach()
 
 qt_add_qml_module(nightcap_ui STATIC
   URI Nightcap
@@ -89,7 +102,7 @@ qt_add_qml_module(nightcap_ui STATIC
   IMPORTS QtQuick QtQuick.Controls QtQuick.Layouts org.kde.kirigami
   SOURCES ${NIGHTCAP_UI_SOURCES}
   QML_FILES ${NIGHTCAP_UI_QML}
-  RESOURCES ${NIGHTCAP_UI_ICONS} "${_logo}")
+  RESOURCES ${NIGHTCAP_UI_ICONS} "${_logo}" ${_app_icons})
 add_library(Nightcap::Ui ALIAS nightcap_ui)
 target_include_directories(nightcap_ui
   PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include"

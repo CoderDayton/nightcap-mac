@@ -31,6 +31,8 @@ QString KindName(settings::GroupKind kind) {
       return QStringLiteral("logs");
     case settings::GroupKind::kUpdates:
       return QStringLiteral("updates");
+    case settings::GroupKind::kAppIcon:
+      return QStringLiteral("app_icon");
   }
   return QStringLiteral("settings");
 }
@@ -65,9 +67,10 @@ RecordList* BuildRows(const ConfigController& config, const settings::Group& gro
   return rows;
 }
 
-RecordList* BuildCards(const ConfigController& config, const settings::Page& page, QObject* parent) {
+RecordList* BuildCards(const ConfigController& config, const settings::Page& page, bool app_icon, QObject* parent) {
   auto* cards = new RecordList({"cardId", "kind", "title", "description", "switchItem", "rows"}, parent);
   for (const settings::Group& group : page.groups) {
+    if (group.kind == settings::GroupKind::kAppIcon && !app_icon) continue;
     cards->Append({ToQString(group.id), KindName(group.kind), ToQString(group.title), ToQString(group.description),
                    QVariant::fromValue(config.Find(group.switch_key)),
                    QVariant::fromValue(BuildRows(config, group, cards))});
@@ -77,12 +80,12 @@ RecordList* BuildCards(const ConfigController& config, const settings::Page& pag
 
 }
 
-RecordList* BuildPages(const ConfigController& config, QObject* parent) {
+RecordList* BuildPages(const ConfigController& config, QObject* parent, bool app_icon) {
   auto* pages = new RecordList({"pageId", "title", "subtitle", "glyph", "kind", "cards"}, parent);
   for (const settings::Page& page : settings::Layout()) {
     pages->Append({ToQString(page.id), ToQString(page.title), ToQString(page.subtitle), ToQString(page.icon),
                    page.kind == settings::PageKind::kFlags ? QStringLiteral("flags") : QStringLiteral("settings"),
-                   QVariant::fromValue(BuildCards(config, page, pages))});
+                   QVariant::fromValue(BuildCards(config, page, app_icon, pages))});
   }
   return pages;
 }

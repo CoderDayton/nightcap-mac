@@ -12,6 +12,7 @@ CardSlotBase {
             "settings": plain,
             "sky": sky,
             "font": font,
+            "app_icon": appIcon,
             "presence": presence,
             "templates": templates,
             "fleasion": fleasion,
@@ -46,6 +47,13 @@ CardSlotBase {
         id: font
 
         FontCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: appIcon
+
+        AppIconCard {
             owner: slot
         }
     }

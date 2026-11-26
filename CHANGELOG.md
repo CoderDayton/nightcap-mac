@@ -11,6 +11,7 @@ This file lists Nightcap Mac's releases.
 - FFlag editor with descriptions, dropped-flag marks and presets.
 - Light, dark and system themes, kept in step with the in-game choice.
 - Custom sky packs, fonts and textures.
+- A choice of app icons in Settings, outside the Flatpak.
 - Fleasion support through a proxy or the hosts file.
 - Overlays for frame rate, ping and server location.
 - VR in OpenXR headsets.

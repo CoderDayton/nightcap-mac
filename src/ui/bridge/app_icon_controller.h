@@ -1,0 +1,51 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QVariantList>
+#include <QtQml/qqmlregistration.h>
+
+#include <filesystem>
+
+namespace nightcap::ui {
+
+// Swaps the icon the desktop shows for Nightcap. The packages install the
+// default; another choice goes in the user's own hicolor theme, which desktops
+// search before the system's, and choosing the default removes it again.
+class AppIconController : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_UNCREATABLE("Provided by the application")
+  Q_PROPERTY(QVariantList choices READ choices CONSTANT)
+  Q_PROPERTY(QString current READ current NOTIFY changed)
+  Q_PROPERTY(QString error READ error NOTIFY changed)
+
+ public:
+  // `theme_root` is the user's hicolor folder; `choice_file` remembers the pick.
+  AppIconController(std::filesystem::path theme_root, std::filesystem::path choice_file, QObject* parent = nullptr);
+
+  QVariantList choices() const;
+  QString current() const { return current_; }
+  QString error() const { return error_; }
+
+  Q_INVOKABLE bool choose(const QString& id);
+  Q_INVOKABLE void dismiss();
+
+ signals:
+  void changed();
+  void applied(const QString& status);
+
+ private:
+  bool Install(const QString& source);
+  void Remove();
+
+  std::filesystem::path theme_root_;
+  std::filesystem::path choice_file_;
+  QString current_;
+  QString error_;
+};
+
+}

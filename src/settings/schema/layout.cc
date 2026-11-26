@@ -173,6 +173,7 @@ constexpr Group kSystem[] = {
     {"updates", "Updates", "Roblox stops old builds from joining after a while", kUpdateRows, {},
      GroupKind::kUpdates},
     {"sign_in", "Sign-in", "Turning the keyring off signs you out", kSignInRows},
+    {"app_icon", "App icon", "What your app menu and taskbar show for Nightcap", {}, {}, GroupKind::kAppIcon},
     {"storage", "Storage", "Downloaded game assets and Nightcap's own files", kStorageRows, {}, GroupKind::kStorage},
     {"runtime", "Runtime", "How Nightcap starts", kRuntimeRows},
     {"logs", "Logs", "What Nightcap wrote the last time it ran", {}, {}, GroupKind::kLogs}};
@@ -186,7 +187,7 @@ constexpr Page kPages[] = {
 #ifdef NIGHTCAP_HAS_VR
     {"vr", "VR", "Play in an OpenXR headset", "headset", kVr},
 #endif
-    {"system", "System", "Updates, sign-in, storage and logs", "system", kSystem},
+    {"system", "System", "Updates, sign-in, app icon, storage and logs", "system", kSystem},
 };
 
 }

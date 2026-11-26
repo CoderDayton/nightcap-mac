@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 
+#include "bridge/app_icon_controller.h"
 #include "bridge/app_info.h"
 #include "bridge/audio_controller.h"
 #include "bridge/config_controller.h"
@@ -44,6 +45,8 @@ struct BackendOptions {
   std::filesystem::path logs_root;
   std::filesystem::path texture_overrides;
   std::filesystem::path data_root;
+  // The user's hicolor icon folder; empty leaves out the App icon card.
+  std::filesystem::path icon_theme_root;
   std::optional<std::filesystem::path> updater;
   std::optional<instance::InstanceDir> running;
   std::filesystem::path game_program;
@@ -75,6 +78,7 @@ class Backend : public QObject {
   Q_PROPERTY(nightcap::ui::SearchIndex* search READ search CONSTANT)
   Q_PROPERTY(nightcap::ui::PresencePreview* presence READ presence CONSTANT)
   Q_PROPERTY(nightcap::ui::AppInfo* app READ app CONSTANT)
+  Q_PROPERTY(nightcap::ui::AppIconController* appIcon READ appIcon CONSTANT)
   Q_PROPERTY(nightcap::ui::Desktop* desktop READ desktop CONSTANT)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
   Q_PROPERTY(bool statusUndo READ statusUndo NOTIFY statusChanged)
@@ -98,6 +102,7 @@ class Backend : public QObject {
   SearchIndex* search() const { return search_; }
   PresencePreview* presence() const { return presence_; }
   AppInfo* app() const { return app_; }
+  AppIconController* appIcon() const { return app_icon_; }
   Desktop* desktop() const { return desktop_; }
   Worker* worker() { return &worker_; }
   QString status() const { return status_; }
@@ -135,6 +140,7 @@ class Backend : public QObject {
   SearchIndex* search_;
   PresencePreview* presence_;
   AppInfo* app_;
+  AppIconController* app_icon_;
   FileWatch* watch_ = nullptr;
   QString status_;
   bool status_undo_ = false;

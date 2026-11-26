@@ -33,6 +33,14 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
   options.logs_root = paths.logs_root();
   options.texture_overrides = paths.texture_override_dir();
   options.data_root = paths.data_root();
+  // A Flatpak can't write the host's icon theme.
+  if (!environment.HasNonEmpty("FLATPAK_ID")) {
+    const std::string data_home = environment.GetOr("XDG_DATA_HOME", "");
+    const std::filesystem::path base = !data_home.empty() && std::filesystem::path(data_home).is_absolute()
+                                           ? std::filesystem::path(data_home)
+                                           : paths.home() / ".local/share";
+    options.icon_theme_root = base / "icons/hicolor";
+  }
   options.updater = update::find_updater(environment);
   options.running = instance::InstanceDir::from_environment();
   options.game_program = runtime::FindGameProgram(environment);
@@ -50,7 +58,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       options_(std::move(options)),
       desktop_(new Desktop(this)),
       config_(new ConfigController(options_.config, this)),
-      pages_(BuildPages(*config_, this)),
+      pages_(BuildPages(*config_, this, !options_.icon_theme_root.empty())),
       fflags_(new FFlagsController(options_.fflags, &worker_, this)),
       sky_(new SkyController(options_.sky, &worker_, this)),
       font_(new FontController(options_.font_dir, &worker_, this)),
@@ -62,7 +70,8 @@ Backend::Backend(BackendOptions options, QObject* parent)
       launch_(new LaunchController(options_.game_program, this)),
       search_(new SearchIndex(this)),
       presence_(new PresencePreview(config_, this)),
-      app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)) {
+      app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
+      app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)) {
   connect(config_, &ConfigController::actionRequested, this, &Backend::OnAction);
   connect(config_, &ConfigController::statusChanged, this,
           [this] { SetStatus(config_->status(), config_->canUndo() && !config_->status().isEmpty()); });
@@ -76,6 +85,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
   connect(sky_, &SkyController::applied, this, applied);
   connect(font_, &FontController::applied, this, applied);
   connect(desktop_, &Desktop::failed, this, &Backend::say);
+  connect(app_icon_, &AppIconController::applied, this, &Backend::say);
   connect(config_, &ConfigController::saved, this, &Backend::CheckVrRuntime);
   connect(config_, &ConfigController::refreshed, this, &Backend::CheckVrRuntime);
   // The game can take a while to answer (it may update the client first):

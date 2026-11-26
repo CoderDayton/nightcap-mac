@@ -41,6 +41,7 @@ inline BackendOptions ScratchOptions(const std::filesystem::path& root,
   options.logs_root = root / "state" / "logs";
   options.texture_overrides = root / "data" / "textures";
   options.data_root = root / "data";
+  options.icon_theme_root = root / "icons" / "hicolor";
   options.game_program = root / "bin" / "nightcap";
   options.audio = std::move(audio);
   return options;
