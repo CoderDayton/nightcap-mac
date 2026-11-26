@@ -18,6 +18,10 @@ std::shared_ptr<metal::Texture> metal_texture_of(void* texture);
 // Runs `hook` when the client commits this id<MTLCommandBuffer>; false for
 // anything else, or one already committed.
 bool metal_on_commit(void* command_buffer, std::shared_ptr<const metal::CommitHook> hook);
+// A texture of the main window, shown when this id<MTLCommandBuffer>
+// commits; for drawing VR's desktop view. Null when there is none, or the
+// client draws to that window itself.
+std::shared_ptr<metal::Texture> metal_mirror_target(void* command_buffer);
 
 }
 

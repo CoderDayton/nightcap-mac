@@ -45,6 +45,9 @@ struct DrawableState {
 // Never destroyed: at exit the windows may already be gone.
 std::mutex g_lock;
 std::map<Id, LayerState>& g_layers = *new std::map<Id, LayerState>;
+// VR's desktop view while the client draws only to the headset. It gives
+// the window up when the client makes a layer of its own there.
+LayerState& g_mirror = *new LayerState;
 
 // Set when the process starts to exit. The Vulkan libraries were loaded
 // after Nightcap's statics were made, so their exit handlers run first and
@@ -58,6 +61,10 @@ std::uint32_t pixels(double value) { return value > 0 ? static_cast<std::uint32_
 LayerState* realize(Id self, Id device) {
   if (const auto it = g_layers.find(self); it != g_layers.end()) return &it->second;
   const int window = ak::layer_backend_window(self);
+  if (g_mirror.layer != nullptr && g_mirror.window == window) {
+    g_mirror.layer->Close();
+    g_mirror = {};
+  }
   auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(window));
   auto layer = Layer::Create(device_of(device), sdl);
   if (!layer) {
@@ -163,6 +170,45 @@ void close_layers(int window) {
   for (auto& [layer, held] : g_layers) {
     if (window == 0 || held.window == window) held.layer->Close();
   }
+  if (g_mirror.layer != nullptr && (window == 0 || g_mirror.window == window)) {
+    g_mirror.layer->Close();
+    g_mirror = {};
+  }
+}
+
+std::shared_ptr<metal::Texture> mirror_target(Id buffer) {
+  if (g_exiting.load()) return nullptr;
+  Id window = ak::main_window();
+  const int backend = window != nullptr ? ak::S(window).backend_id : 0;
+  Id device = shared_device();
+  if (backend == 0 || device_of(device) == nullptr) return nullptr;
+  std::shared_ptr<Layer> layer;
+  {
+    const std::lock_guard guard(g_lock);
+    for (const auto& [id, held] : g_layers) {
+      if (held.window == backend) return nullptr;
+    }
+    if (g_mirror.layer == nullptr || g_mirror.window != backend) {
+      if (g_mirror.layer != nullptr) g_mirror.layer->Close();
+      g_mirror = {};
+      auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(backend));
+      auto made = Layer::Create(device_of(device), sdl);
+      if (!made) {
+        static std::once_flag said;
+        std::call_once(said, [&] { std::fprintf(stderr, "  [metal] VR desktop view: %s\n", made.error().message.c_str()); });
+        return nullptr;
+      }
+      static std::once_flag once;
+      std::call_once(once, [] { std::atexit([] { g_exiting.store(true); }); });
+      g_mirror = {std::move(*made), backend};
+    }
+    layer = g_mirror.layer;
+  }
+  auto drawable = layer->NextDrawable();
+  if (!drawable || *drawable == nullptr) return nullptr;
+  std::shared_ptr<metal::Texture> texture = (*drawable)->texture;
+  if (!present_on(buffer, std::move(*drawable), backend)) return nullptr;
+  return texture;
 }
 
 void settle_frames() {

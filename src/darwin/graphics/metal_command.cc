@@ -320,6 +320,15 @@ bool on_commit(Id buffer, std::shared_ptr<const metal::CommitHook> hook) {
   return true;
 }
 
+bool present_on(Id buffer, std::shared_ptr<metal::Layer::Drawable> drawable, int window) {
+  if (!is_kind(buffer, g_buffer_class)) return false;
+  BufferState& held = *state<BufferState>(buffer);
+  if (held.committed) return false;
+  held.commands->PresentDrawable(std::move(drawable));
+  held.windows.push_back(window);
+  return true;
+}
+
 Id new_command_queue(Id device) {
   auto queue = CommandQueue::Create(device_of(device), encodes_on_worker());
   if (!queue) {

@@ -29,6 +29,7 @@
 #if NIGHTCAP_HAVE_METAL
 #include "nightcap/metal/command.h"
 #include "nightcap/metal/resources.h"
+#include "metal_layer.h"
 #endif
 #include "nightcap/perf/trace.h"
 #if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
@@ -640,6 +641,15 @@ bool metal_on_commit(void* command_buffer, std::shared_ptr<const metal::CommitHo
   (void)command_buffer;
   (void)hook;
   return false;
+#endif
+}
+
+std::shared_ptr<metal::Texture> metal_mirror_target(void* command_buffer) {
+#if NIGHTCAP_HAVE_METAL
+  return command_buffer != nullptr ? mtl::mirror_target(static_cast<fnd::Id>(command_buffer)) : nullptr;
+#else
+  (void)command_buffer;
+  return nullptr;
 #endif
 }
 

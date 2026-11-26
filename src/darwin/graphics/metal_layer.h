@@ -15,6 +15,13 @@ namespace nightcap::darwin::mtl {
 std::shared_ptr<metal::Layer::Drawable> drawable_of(fnd::Id drawable);
 // The backend window the drawable is shown in.
 int drawable_window(fnd::Id drawable);
+// Queues `drawable` to be shown in backend `window` when `command_buffer`
+// commits. False when the buffer is not the client's or was committed.
+bool present_on(fnd::Id command_buffer, std::shared_ptr<metal::Layer::Drawable> drawable, int window);
+// VR's desktop view: a drawable of the main window, queued to be shown when
+// `command_buffer` commits. Null when there is none, or the client draws to
+// that window itself.
+std::shared_ptr<metal::Texture> mirror_target(fnd::Id command_buffer);
 
 }
 

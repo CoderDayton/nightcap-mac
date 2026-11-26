@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -147,8 +148,43 @@ void Skipped(std::atomic<bool>& said, const char* why) {
 
 using Eyes = std::array<std::shared_ptr<metal::Texture>, 2>;
 
+VkExtent2D SizeOf(const metal::Texture& texture) {
+  const metal::TextureDescriptor& descriptor = texture.descriptor();
+  return {static_cast<std::uint32_t>(descriptor.width), static_cast<std::uint32_t>(descriptor.height)};
+}
+
+// The desktop view: the left eye, letterboxed into the window.
+void DrawMirror(metal::FrameRecording& frame, const std::shared_ptr<metal::Texture>& eye,
+                const std::shared_ptr<metal::Texture>& window) {
+  const VkExtent2D from = SizeOf(*eye), to = SizeOf(*window);
+  if (from.width == 0 || from.height == 0 || to.width == 0 || to.height == 0) return;
+  frame.Use(window, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+  const VkClearColorValue black{};
+  vkCmdClearColorImage(frame.commands(), window->image(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+  const double scale = std::min(static_cast<double>(to.width) / from.width, static_cast<double>(to.height) / from.height);
+  const auto width = static_cast<std::int32_t>(from.width * scale), height = static_cast<std::int32_t>(from.height * scale);
+  const std::int32_t x = (static_cast<std::int32_t>(to.width) - width) / 2;
+  const std::int32_t y = (static_cast<std::int32_t>(to.height) - height) / 2;
+  VkImageBlit blit{};
+  blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  blit.srcOffsets[1] = {static_cast<std::int32_t>(from.width), static_cast<std::int32_t>(from.height), 1};
+  blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  blit.dstOffsets[0] = {x, y, 0};
+  blit.dstOffsets[1] = {x + width, y + height, 1};
+  // The clear and the blit both write the image.
+  VkMemoryBarrier barrier{};
+  barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+  barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  vkCmdPipelineBarrier(frame.commands(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1,
+                       &barrier, 0, nullptr, 0, nullptr);
+  vkCmdBlitImage(frame.commands(), eye->image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, window->image(),
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+}
+
 // May run on the encoding thread: it reads only what EndFrame resolved.
-void Record(metal::FrameRecording& frame, const Eyes& eyes) {
+void Record(metal::FrameRecording& frame, const Eyes& eyes, const std::shared_ptr<metal::Texture>& mirror) {
   const auto started = std::chrono::steady_clock::now();
   vr::EyeImage images[2];
   for (std::size_t eye = 0; eye < 2; ++eye) {
@@ -160,6 +196,7 @@ void Record(metal::FrameRecording& frame, const Eyes& eyes) {
   // False is routine (no headset frame due, or the runtime says not to
   // render); real failures are logged where they happen.
   const bool shown = g_headset->Record(frame.commands(), images);
+  if (mirror != nullptr) DrawMirror(frame, eyes[0], mirror);
   NoteFrame(0, Ms(std::chrono::steady_clock::now() - started), shown);
 }
 
@@ -171,8 +208,11 @@ void EndFrame(void* command_buffer) {
   if (!vr_eye_textures(ids)) return Skipped(no_eyes, "the client has no eye textures");
   Eyes eyes = {darwin::metal_texture_of(ids[0]), darwin::metal_texture_of(ids[1])};
   if (eyes[0] == nullptr || eyes[1] == nullptr) return Skipped(not_metal, "an eye texture is not a Metal texture");
+  std::shared_ptr<metal::Texture> mirror = darwin::metal_mirror_target(command_buffer);
   auto hook = std::make_shared<metal::CommitHook>();
-  hook->record = [eyes = std::move(eyes)](metal::FrameRecording& frame) { Record(frame, eyes); };
+  hook->record = [eyes = std::move(eyes), mirror = std::move(mirror)](metal::FrameRecording& frame) {
+    Record(frame, eyes, mirror);
+  };
   hook->submitted = [](bool ok) { g_headset->Submitted(ok); };
   if (!darwin::metal_on_commit(command_buffer, std::move(hook))) {
     Skipped(no_buffer, "the frame has no Metal command buffer");
