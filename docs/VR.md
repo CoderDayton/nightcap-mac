@@ -28,7 +28,15 @@ How Nightcap plays Roblox in an OpenXR headset, and every setting that changes i
 
 ## Turning it on
 
-Set **VR** on the VR page in Settings, or `vr.mode` in `config.yaml`:
+**Play in VR** at the bottom of the Settings sidebar starts the game in the
+headset once (`--vr`), whatever the mode. **Play** follows the mode. Play in
+VR is greyed out when no OpenXR runtime is set up, and its tooltip says what
+is missing: for example, Monado installed but not the active runtime, which
+**OpenXR runtime** on the VR page fixes. The check only looks for the
+runtime's files, so a headset that is switched off still counts.
+
+To choose for every launch, set **VR** on the VR page, or `vr.mode` in
+`config.yaml`:
 
 | Mode | What happens at launch |
 |---|---|
@@ -84,7 +92,8 @@ Bindings are suggested for Valve Index, Oculus Touch, HTC Vive, Windows Mixed
 Reality, the Khronos simple controller, and hand tracking where the runtime
 offers `XR_EXT_hand_interaction`. Runtimes let you rebind them. Vibration
 goes to the matching hand. **Recenter** in Roblox's VR menu moves the play
-area's center to where you stand and turns it to face where you look.
+area's center to where you stand and turns it to face where you look. Each
+session starts that way, so you begin at your avatar.
 
 ## How it works
 
@@ -92,12 +101,11 @@ The Mac client has VR built in: VRService, a two-eye renderer and a debug
 headset it uses for testing. Nightcap turns that debug headset into a real
 one. It feeds it head and hand poses, eye positions and controller input from
 OpenXR, sizes its eye images to the headset, and copies those images into the
-runtime's swapchains on the GPU, in the same submission as the frame. The
-game's window keeps showing Roblox's own desktop view of VR.
+runtime's swapchains on the GPU, in the same submission as the frame.
 
-The client patches find their place by byte pattern. When a Roblox update
-changes either one, Nightcap patches nothing, logs `[patch] VR` with the
-reason, and starts on the desktop.
+The game's window shows the left eye, letterboxed to the window's size. It
+never holds the headset back: when the monitor is slower than the headset,
+the window skips frames instead.
 
 ## Testing without a headset
 

@@ -52,7 +52,8 @@ first launch.
 - **Discord** shows the game you're playing, with a join button for public
   servers.
 - **VR** in any OpenXR headset (SteamVR, Monado, WiVRn, ALVR), through
-  Roblox's own VR support. Off by default; see [VR](docs/VR.md).
+  Roblox's own VR support. Start it with Play in VR in Settings; the game
+  window shows the left eye while you play. See [VR](docs/VR.md).
 
 ## Install
 
@@ -134,7 +135,8 @@ Open Settings from the app menu, or run:
 nightcap --settings
 ```
 
-It has seven tabs: Game, Look, FFlags, Network, Discord, VR and System. Text and
+Its sidebar has seven pages (Game, Look, FFlags, Network, Discord, VR and
+System) and, at the bottom, Play and Play in VR to start the game. Text and
 controls follow your desktop font size.
 
 It edits `~/.config/nightcap/config.yaml`, keeps your comments and layout, and
