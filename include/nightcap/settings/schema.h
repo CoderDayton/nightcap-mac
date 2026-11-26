@@ -22,7 +22,23 @@ inline constexpr int kDefaultCustomFrameRate = 120;
 
 using Value = std::variant<std::monostate, bool, std::int64_t, double, std::string, FrameRate, std::filesystem::path>;
 
-enum class Control { kToggle, kChoice, kFrameRate, kNumber, kText, kSecret, kFile, kDevice, kHostPort, kAction };
+// kChoiceOrFile stores one of `choices`, or a file path when the last choice
+// ("custom") is picked.
+enum class Control {
+  kToggle,
+  kChoice,
+  kFrameRate,
+  kNumber,
+  kText,
+  kSecret,
+  kFile,
+  kChoiceOrFile,
+  kDevice,
+  kHostPort,
+  kAction
+};
+
+inline constexpr std::string_view kCustomChoice = "custom";
 
 enum class Action {
   kNone,

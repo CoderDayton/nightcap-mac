@@ -93,6 +93,12 @@ Value FromVariant(const Setting& setting, const QVariant& value) {
     case Control::kChoice:
     case Control::kDevice:
       return ToStdString(value.toString());
+    case Control::kChoiceOrFile: {
+      const QString text =
+          value.userType() == QMetaType::QUrl ? value.toUrl().toLocalFile() : value.toString().trimmed();
+      if (text.isEmpty()) return std::monostate{};
+      return ToStdString(text);
+    }
     case Control::kText:
     case Control::kSecret:
     case Control::kHostPort: {

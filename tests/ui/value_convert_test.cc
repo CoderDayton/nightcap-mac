@@ -39,6 +39,8 @@ std::vector<Value> Samples(const Setting& setting) {
       return {std::string("Speakers"), std::string()};
     case Control::kFile:
       return {std::filesystem::path("/tmp/a folder/ca.pem"), std::monostate{}};
+    case Control::kChoiceOrFile:
+      return {std::string("monado"), std::string("/tmp/a folder/runtime.json"), std::monostate{}};
     case Control::kAction:
       return {};
   }
@@ -58,7 +60,7 @@ TEST(ValueConvertTest, EveryControlKeepsItsValueThroughQmlAndBack) {
   }
   for (const Control control :
        {Control::kToggle, Control::kChoice, Control::kFrameRate, Control::kNumber, Control::kText, Control::kSecret,
-        Control::kFile, Control::kDevice, Control::kHostPort, Control::kAction}) {
+        Control::kFile, Control::kChoiceOrFile, Control::kDevice, Control::kHostPort, Control::kAction}) {
     EXPECT_TRUE(seen.contains(control)) << "no setting uses control " << static_cast<int>(control);
   }
 }

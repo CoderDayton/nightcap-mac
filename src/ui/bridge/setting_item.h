@@ -7,6 +7,7 @@
 #include <QString>
 #include <QVariant>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include "nightcap/settings/schema.h"
@@ -37,7 +38,7 @@ class SettingItem : public QObject {
   Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
  public:
-  enum Kind { Toggle, Segmented, Combo, FrameRate, Number, Text, Secret, File, Device, HostPort, Action };
+  enum Kind { Toggle, Segmented, Combo, FrameRate, Number, Text, Secret, File, Device, HostPort, Action, ChoiceOrFile };
   Q_ENUM(Kind)
 
   SettingItem(const settings::Setting& setting, ConfigController* controller);
@@ -61,6 +62,8 @@ class SettingItem : public QObject {
   QString error() const { return error_; }
 
   void SetDeviceChoices(QVariantList choices);
+  // A word shown after a choice's label, by choice value: "not installed".
+  void SetChoiceNotes(QVariantMap notes);
   void SetError(const QString& error);
   void NotifyValue();
   void NotifyState();
@@ -86,6 +89,9 @@ class SettingItem : public QObject {
   Kind kind_;
   QVariantList device_choices_;
   qint64 custom_rate_ = settings::kDefaultCustomFrameRate;
+  QVariantMap choice_notes_;
+  // Custom picked, before a file is: shows the file field, saves nothing.
+  bool custom_pending_ = false;
   QString error_;
 };
 

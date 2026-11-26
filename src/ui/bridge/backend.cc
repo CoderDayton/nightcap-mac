@@ -128,11 +128,21 @@ void Backend::CheckVrRuntime() {
   }
   const std::optional<std::string_view> forced =
       options_.vr_runtime_forced ? std::optional<std::string_view>(*options_.vr_runtime_forced) : std::nullopt;
-  const std::string missing = vr::MissingRuntime(choice, forced, *options_.vr_places, [](const std::filesystem::path& path) {
+  const auto exists = [](const std::filesystem::path& path) {
     std::error_code error;
     return std::filesystem::is_regular_file(path, error);
-  });
+  };
+  const std::string missing = vr::MissingRuntime(choice, forced, *options_.vr_places, exists);
   launch_->SetVrMissing(ToQString(missing));
+  if (SettingItem* runtime = config_->Find("vr.runtime")) {
+    QVariantMap notes;
+    for (const char* known : {"steamvr", "monado", "wivrn"}) {
+      if (!vr::ChooseRuntime(known, {}, options_.vr_places->home, options_.vr_places->data_home, exists).error.empty()) {
+        notes.insert(QString::fromLatin1(known), tr("not installed"));
+      }
+    }
+    runtime->SetChoiceNotes(std::move(notes));
+  }
 }
 
 void Backend::say(const QString& status) { SetStatus(status, false); }

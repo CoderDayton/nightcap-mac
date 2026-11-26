@@ -40,6 +40,8 @@ SettingItem::Kind KindOf(const Setting& setting) {
       return SettingItem::Secret;
     case Control::kFile:
       return SettingItem::File;
+    case Control::kChoiceOrFile:
+      return SettingItem::ChoiceOrFile;
     case Control::kDevice:
       return SettingItem::Device;
     case Control::kHostPort:
@@ -55,7 +57,8 @@ QVariantMap ChoiceEntry(const QString& value, const QString& label) {
 }
 
 bool ChoiceLike(SettingItem::Kind kind) {
-  return kind == SettingItem::Segmented || kind == SettingItem::Combo || kind == SettingItem::Device;
+  return kind == SettingItem::Segmented || kind == SettingItem::Combo || kind == SettingItem::Device ||
+         kind == SettingItem::ChoiceOrFile;
 }
 
 }
@@ -72,7 +75,10 @@ QVariantList SettingItem::choices() const {
   if (kind_ == Device && !device_choices_.isEmpty()) return device_choices_;
   QVariantList list;
   for (const settings::Choice& choice : setting_.choices) {
-    list.append(ChoiceEntry(ToQString(choice.value), ToQString(choice.label)));
+    const QString value = ToQString(choice.value);
+    const QString note = choice_notes_.value(value).toString();
+    const QString label = ToQString(choice.label);
+    list.append(ChoiceEntry(value, note.isEmpty() ? label : QStringLiteral("%1 (%2)").arg(label, note)));
   }
   const QString current = choice();
   const std::string raw = current.toStdString();
@@ -92,6 +98,12 @@ QString SettingItem::choice() const {
   const Value current = editor->Get(setting_.key);
   if (const auto* rate = std::get_if<settings::FrameRate>(&current)) return FrameRateChoice(*rate);
   const auto* text = std::get_if<std::string>(&current);
+  if (kind_ == ChoiceOrFile) {
+    // Anything that isn't a listed name is a file.
+    const auto named = settings::CanonicalChoice(setting_, text != nullptr ? *text : std::string());
+    if (custom_pending_ || !named || *named == settings::kCustomChoice) return ToQString(settings::kCustomChoice);
+    return ToQString(*named);
+  }
   if (text == nullptr) return QString();
   const auto canonical = settings::CanonicalChoice(setting_, *text);
   return canonical ? ToQString(*canonical) : ToQString(*text);
@@ -129,6 +141,12 @@ void SettingItem::SetDeviceChoices(QVariantList choices) {
   emit choicesChanged();
 }
 
+void SettingItem::SetChoiceNotes(QVariantMap notes) {
+  if (notes == choice_notes_) return;
+  choice_notes_ = std::move(notes);
+  emit choicesChanged();
+}
+
 void SettingItem::SetError(const QString& error) {
   if (error_ == error) return;
   error_ = error;
@@ -142,10 +160,19 @@ void SettingItem::NotifyValue() {
 
 void SettingItem::NotifyState() { emit stateChanged(); }
 
-bool SettingItem::set(const QVariant& value) { return controller_->Set(*this, FromVariant(setting_, value)); }
+bool SettingItem::set(const QVariant& value) {
+  custom_pending_ = false;
+  return controller_->Set(*this, FromVariant(setting_, value));
+}
 
 bool SettingItem::choose(const QString& choice) {
   if (choice == this->choice()) return true;
+  if (kind_ == ChoiceOrFile) {
+    custom_pending_ = choice == ToQString(settings::kCustomChoice);
+    const bool done = custom_pending_ || controller_->Set(*this, ToStdString(choice));
+    NotifyValue();
+    return done;
+  }
   if (kind_ == FrameRate) {
     custom_rate_ = number();
     return controller_->Set(*this, MakeFrameRate(choice, custom_rate_));

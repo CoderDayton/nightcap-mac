@@ -33,6 +33,11 @@ constexpr Alias kSchemeAliases[] = {{"https", "http"}, {"socks", "socks5"}, {"so
 constexpr Choice kRouting[] = {{"env", "Proxy"}, {"hosts", "Hosts file"}};
 constexpr Choice kVrModes[] = {{"off", "Off"}, {"on", "On"}, {"auto", "When a headset is on"}};
 constexpr Choice kVrFrameRates[] = {{"", "Headset"}, {"custom", "Custom"}};
+constexpr Choice kVrRuntimes[] = {{"auto", "Automatic"},
+                                  {"steamvr", "SteamVR"},
+                                  {"monado", "Monado"},
+                                  {"wivrn", "WiVRn"},
+                                  {kCustomChoice, "Custom manifest…"}};
 constexpr Choice kVrHandPoses[] = {{"aim", "Pointing"}, {"grip", "Grip"}};
 constexpr Choice kVrSrgb[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
 
@@ -176,8 +181,9 @@ std::vector<Setting> Rows() {
       Pick("vr.mode", "VR",
            "Play in an OpenXR headset. When a headset is on starts in VR only if the OpenXR runtime reports one.",
            kVrModes),
-      Text("vr.runtime", "OpenXR runtime",
-           "auto, steamvr, monado, wivrn, or the path to a runtime's JSON manifest."),
+      {.key = "vr.runtime", .control = Control::kChoiceOrFile, .label = "OpenXR runtime",
+       .help = "Automatic uses the system's active runtime. Custom manifest takes a runtime's JSON file.",
+       .choices = kVrRuntimes},
       Number("vr.render_scale", "Render scale",
              "Eye image size as a percentage of what the headset recommends. Lower is faster.", 5),
       {.key = "vr.frame_rate_limit", .control = Control::kFrameRate, .label = "Frame rate limit",

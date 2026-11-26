@@ -83,7 +83,7 @@ TEST(VrRuntimeChoiceTest, AutoNeedsAnActiveRuntimeWhereTheLoaderLooks) {
   EXPECT_EQ(MissingRuntime("", {}, {"/home/u", "", "", ""}, system), "");
   const Disk installed{{"/usr/share/openxr/1/openxr_monado.json"}};
   EXPECT_EQ(MissingRuntime("auto", {}, places, installed),
-            "no OpenXR runtime is active; set OpenXR runtime to monado on the VR page");
+            "no OpenXR runtime is active; pick Monado as the OpenXR runtime on the VR page");
 }
 
 TEST(VrRuntimeChoiceTest, ANamedOrForcedRuntimeMustBeInstalled) {

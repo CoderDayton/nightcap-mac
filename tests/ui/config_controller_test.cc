@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <QSignalSpy>
+#include <QUrl>
 
 #include <set>
 
@@ -127,6 +128,40 @@ TEST_F(ConfigControllerTest, PickingAPresentModeGreysOutVsync) {
   EXPECT_EQ(vsync->inactiveReason(), QStringLiteral("Present mode decides"));
   ASSERT_TRUE(present->choose(QStringLiteral("")));
   EXPECT_TRUE(vsync->active());
+}
+
+TEST_F(ConfigControllerTest, TheRuntimeIsANamedChoiceOrAManifestFile) {
+  ConfigController& config = Open();
+  SettingItem* runtime = config.item(QStringLiteral("vr.runtime"));
+  ASSERT_NE(runtime, nullptr);
+  EXPECT_EQ(runtime->kind(), SettingItem::ChoiceOrFile);
+  EXPECT_EQ(runtime->choice(), QStringLiteral("auto"));
+
+  ASSERT_TRUE(runtime->choose(QStringLiteral("monado")));
+  EXPECT_NE(ReadFile(config_file()).find("runtime: monado"), std::string::npos);
+
+  // Custom only opens the file field; nothing is saved until a file is picked.
+  QSignalSpy saved(&config, &ConfigController::saved);
+  ASSERT_TRUE(runtime->choose(QStringLiteral("custom")));
+  EXPECT_EQ(runtime->choice(), QStringLiteral("custom"));
+  EXPECT_EQ(saved.count(), 0);
+  EXPECT_EQ(ReadFile(config_file()).find("custom"), std::string::npos);
+  ASSERT_TRUE(runtime->set(QUrl::fromLocalFile(QStringLiteral("/opt/xr/runtime.json"))));
+  EXPECT_NE(ReadFile(config_file()).find("runtime: /opt/xr/runtime.json"), std::string::npos);
+  EXPECT_EQ(runtime->choice(), QStringLiteral("custom"));
+
+  ASSERT_TRUE(runtime->choose(QStringLiteral("auto")));
+  EXPECT_EQ(runtime->choice(), QStringLiteral("auto"));
+
+  runtime->SetChoiceNotes({{QStringLiteral("steamvr"), QStringLiteral("not installed")}});
+  bool noted = false;
+  for (const QVariant& entry : runtime->choices()) {
+    const QVariantMap choice = entry.toMap();
+    if (choice.value(QStringLiteral("value")) == QStringLiteral("steamvr")) {
+      noted = choice.value(QStringLiteral("label")) == QStringLiteral("SteamVR (not installed)");
+    }
+  }
+  EXPECT_TRUE(noted);
 }
 
 TEST_F(ConfigControllerTest, AnEditFromOutsideShowsUpWithoutBeingAsked) {

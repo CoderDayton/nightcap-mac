@@ -97,7 +97,8 @@ std::optional<std::string> FormatValue(const Setting& setting, const Value& valu
   if (const auto* number = std::get_if<std::int64_t>(&value)) return std::to_string(*number);
   if (const auto* real = std::get_if<double>(&value)) return std::to_string(NumberValue(setting, *real));
   if (const auto* text = std::get_if<std::string>(&value)) {
-    if (text->empty() && (setting.control == Control::kChoice || setting.control == Control::kDevice)) {
+    if (text->empty() && (setting.control == Control::kChoice || setting.control == Control::kDevice ||
+                          setting.control == Control::kChoiceOrFile)) {
       return std::nullopt;
     }
     return *text;

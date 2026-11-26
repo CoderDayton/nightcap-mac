@@ -12,7 +12,7 @@ RowLayout {
     required property SettingItem item
     property string label: ""
     property string placeholder: ""
-    readonly property string path: file.item.value ?? ""
+    property string path: file.item.value ?? ""
 
     spacing: Style.unit * 1.5
 

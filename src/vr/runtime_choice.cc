@@ -4,6 +4,7 @@
 #include "nightcap/vr/runtime_choice.h"
 
 #include <ranges>
+#include <utility>
 #include <vector>
 
 namespace nightcap::vr {
@@ -84,9 +85,11 @@ std::string MissingRuntime(std::string_view choice, std::optional<std::string_vi
     if (exists(folder / "openxr/1/active_runtime.json")) return {};
     if (!kArchName.empty() && exists(folder / kArchName)) return {};
   }
-  for (const char* known : {"steamvr", "monado", "wivrn"}) {
+  constexpr std::pair<std::string_view, std::string_view> kKnown[] = {
+      {"steamvr", "SteamVR"}, {"monado", "Monado"}, {"wivrn", "WiVRn"}};
+  for (const auto& [known, name] : kKnown) {
     if (ChooseRuntime(known, {}, places.home, places.data_home, exists).error.empty()) {
-      return std::string("no OpenXR runtime is active; set OpenXR runtime to ") + known + " on the VR page";
+      return "no OpenXR runtime is active; pick " + std::string(name) + " as the OpenXR runtime on the VR page";
     }
   }
   return "no OpenXR runtime is set up; install SteamVR, Monado or WiVRn";

@@ -14,10 +14,11 @@ Loader {
     property string unit: ""
     property string zeroLabel: ""
     readonly property list<Component> kinds: [
-        toggle, combo, combo, frameRate, number, text, secret, file, combo, text, action
+        toggle, combo, combo, frameRate, number, text, secret, file, combo, text, action, choiceOrFile
     ]
     readonly property bool typed: control.setting.kind === SettingItem.Text || control.setting.kind === SettingItem.Secret
         || control.setting.kind === SettingItem.File || control.setting.kind === SettingItem.HostPort
+        || (control.setting.kind === SettingItem.ChoiceOrFile && control.setting.choice === "custom")
 
     Layout.fillWidth: control.typed
     Layout.maximumWidth: control.typed ? 420 : -1
@@ -76,6 +77,31 @@ Loader {
                         rateField.flush()
                     }
                 }
+            }
+        }
+    }
+    Component {
+        id: choiceOrFile
+
+        RowLayout {
+            spacing: Style.unit * 2
+
+            Combo {
+                name: control.label
+                detail: control.setting.help
+                options: control.setting.choices
+                current: control.setting.choice
+                onPicked: value => control.setting.choose(value)
+            }
+            FileControl {
+                visible: control.setting.choice === "custom"
+                Layout.fillWidth: true
+                item: control.setting
+                label: qsTr("Runtime manifest")
+                placeholder: qsTr("Path to a runtime's JSON manifest")
+                // A listed name is not a path, so the field starts empty.
+                path: control.setting.choices.some(entry => entry.value === control.setting.value)
+                    ? "" : (control.setting.value ?? "")
             }
         }
     }

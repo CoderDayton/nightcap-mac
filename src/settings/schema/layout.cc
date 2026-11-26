@@ -114,7 +114,7 @@ constexpr Row kImageRows[] = {{.keys = At(kImageKeys, 0)}, {.keys = At(kImageKey
                               {.keys = At(kImageKeys, 3)}};
 
 constexpr std::string_view kHeadsetKeys[] = {"vr.mode", "vr.runtime"};
-constexpr Row kHeadsetRows[] = {{.keys = At(kHeadsetKeys, 0)}, {.keys = At(kHeadsetKeys, 1), .hint = "auto"}};
+constexpr Row kHeadsetRows[] = {{.keys = At(kHeadsetKeys, 0)}, {.keys = At(kHeadsetKeys, 1)}};
 constexpr std::string_view kVrImageKeys[] = {"vr.render_scale", "vr.frame_rate_limit", "vr.srgb"};
 constexpr Row kVrImageRows[] = {{.keys = At(kVrImageKeys, 0), .unit = "%"},
                                 {.keys = At(kVrImageKeys, 1), .label = "Limit", .unit = "fps"},
