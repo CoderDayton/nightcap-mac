@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace nightcap::audio {
 
@@ -223,14 +224,27 @@ Result<std::unique_ptr<RecordingStream>> RecordingStream::open(const RecordingOp
   const SDL_AudioSpec spec = sdl_spec(options.format);
   // A device period of half a slice hands over one slice per wake-up. SDL's
   // default (about 20 to 40 ms) delivered 10 ms slices in bursts, and voice
-  // chat sounded choppy.
-  const std::size_t slice_frames = bytes / bytes_per_frame(options.format);
+  // chat sounded choppy. Cost: about 200 wake-ups a second instead of 47, which
+  // measured 0.15% of one core against 0.06% (SDL dummy driver, Nov 2026).
+  // The hint counts frames at the device's rate, not the stream's.
+  std::size_t slice_frames = bytes / bytes_per_frame(options.format);
+  SDL_AudioSpec device{};
+  if (SDL_GetAudioDeviceFormat(target, &device, nullptr) && device.freq > 0 && options.format.rate > 0) {
+    slice_frames = slice_frames * static_cast<std::size_t>(device.freq) / static_cast<std::size_t>(options.format.rate);
+  }
   stream->stream_ =
       open_sdl_stream(target, spec, &RecordingStream::drain, stream.get(), std::max<std::size_t>(slice_frames / 2, 1));
   if (stream->stream_ == nullptr) {
     auto error = sdl_fail("SDL_OpenAudioDeviceStream(recording " + std::to_string(target) + ")");
     release_stream(Direction::kRecording);
     return error;
+  }
+  // Each wake-up costs the audio thread a callback; log the period SDL chose.
+  int period = 0;
+  if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream->stream_), &device, &period) && period > 0 &&
+      device.freq > 0) {
+    std::fprintf(stderr, "[audio] microphone wakes every %d frames (%.1f ms) at %d Hz\n", period,
+                 1000.0 * period / device.freq, device.freq);
   }
   return stream;
 }

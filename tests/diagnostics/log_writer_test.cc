@@ -4,6 +4,7 @@
 #include "diagnostics/log_writer.h"
 
 #include <fcntl.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include <gtest/gtest.h>
@@ -24,19 +25,27 @@ namespace {
 using nightcap::test_support::ReadFile;
 using nightcap::test_support::ScratchDir;
 
+// What stands in for the terminal on stdout. A socket can't be reopened
+// through /proc, so it takes the path that shares the caller's descriptor.
+enum class Terminal { kFile, kPipe, kSocket };
+
 class Writer {
  public:
-  // With terminal_read, stdout is a pipe whose read end the test holds.
-  explicit Writer(std::uint64_t cap = kSessionLogByteCap, int* terminal_read = nullptr) {
+  explicit Writer(std::uint64_t cap = kSessionLogByteCap, int* terminal_read = nullptr,
+                  Terminal terminal = Terminal::kPipe) {
     EXPECT_EQ(::pipe2(out_, O_CLOEXEC), 0);
     EXPECT_EQ(::pipe2(err_, O_CLOEXEC), 0);
     fds_.stdout_in = out_[0];
     fds_.stderr_in = err_[0];
-    if (terminal_read != nullptr) {
-      int terminal[2] = {-1, -1};
-      EXPECT_EQ(::pipe2(terminal, O_CLOEXEC), 0);
-      *terminal_read = terminal[0];
-      fds_.stdout_out = terminal[1];
+    if (terminal_read != nullptr && terminal != Terminal::kFile) {
+      int ends[2] = {-1, -1};
+      if (terminal == Terminal::kSocket) {
+        EXPECT_EQ(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends), 0);
+      } else {
+        EXPECT_EQ(::pipe2(ends, O_CLOEXEC), 0);
+      }
+      *terminal_read = ends[0];
+      fds_.stdout_out = ends[1];
     } else {
       fds_.stdout_out = open_file("stdout");
     }
@@ -54,8 +63,11 @@ class Writer {
     ::close(out_[1]);
     ::close(err_[1]);
     thread_.join();
+    stdout_flags_ = ::fcntl(fds_.stdout_out, F_GETFL);
     for (const int fd : {out_[0], err_[0], fds_.stdout_out, fds_.stderr_out, fds_.file}) ::close(fd);
   }
+
+  int StdoutFlags() const { return stdout_flags_; }
 
   std::string Log() const { return ReadFile(dir_.path() / "log"); }
   std::string Stdout() const { return ReadFile(dir_.path() / "stdout"); }
@@ -70,6 +82,7 @@ class Writer {
   int err_[2] = {-1, -1};
   LogWriterFds fds_;
   std::thread thread_;
+  int stdout_flags_ = -1;
 };
 
 TEST(LogWriterTest, RedactsALinkSplitAcrossWrites) {
@@ -113,26 +126,49 @@ std::string read_all(int fd) {
   return text;
 }
 
-TEST(LogWriterTest, AStalledTerminalNeverBlocksTheGame) {
+void expect_a_stalled_terminal_never_blocks(Terminal kind) {
   int terminal = -1;
-  Writer writer(kSessionLogByteCap, &terminal);
+  Writer writer(kSessionLogByteCap, &terminal, kind);
+  const int blocking = ::fcntl(terminal, F_GETFL);
   const std::string text = chatter(4 * 1024 * 1024);
-  auto sent = std::async(std::launch::async, [&] { writer.Out(text); });
+  const std::size_t head = 1024 * 1024;
+  writer.Out(std::string_view(text).substr(0, head));
+  // The terminal takes some, then stops (Ctrl+S): it has room again, but far
+  // less than the queued output, so one big write would wait on it forever.
+  std::string shown;
+  char some[16384];
+  while (shown.size() < 128 * 1024) {
+    const ssize_t got = ::read(terminal, some, sizeof(some));
+    if (got <= 0) break;
+    shown.append(some, static_cast<std::size_t>(got));
+  }
+  auto sent = std::async(std::launch::async, [&] { writer.Out(std::string_view(text).substr(head)); });
   const bool done = sent.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
   EXPECT_TRUE(done) << "the game's pipe stopped draining";
-  if (!done) {
-    // Unblock the writer so the test can finish.
-    std::thread([terminal] { (void)read_all(terminal); }).detach();
-    sent.wait();
-  }
+  // Read what the writer left; if it is stuck, this also frees it to finish.
+  std::thread reader([&] { shown += read_all(terminal); });
+  sent.wait();
   writer.Finish();
-  EXPECT_EQ(writer.Log(), text);
-  if (done) {
-    const std::string shown = read_all(terminal);
-    EXPECT_LT(shown.size(), 2u * 1024 * 1024);
-    EXPECT_EQ(text.compare(0, shown.size(), shown), 0);
-  }
+  reader.join();
   ::close(terminal);
+  EXPECT_EQ(writer.Log(), text);
+  // What the terminal got is the start of the output, then the note.
+  const std::size_t note = shown.find("[nightcap] the terminal fell behind; ");
+  ASSERT_NE(note, std::string::npos);
+  EXPECT_LT(note, 2u * 1024 * 1024);
+  const std::string start = shown.substr(0, note);
+  // The note starts its own line, so a cut-off line gains a newline.
+  const std::string_view cut = start.ends_with('\n') ? std::string_view(start).substr(0, start.size() - 1) : start;
+  EXPECT_TRUE(text.starts_with(start) || text.starts_with(cut));
+  // The shell shares this descriptor; it must be left blocking.
+  EXPECT_EQ(writer.StdoutFlags() & O_NONBLOCK, 0);
+  EXPECT_EQ(blocking & O_NONBLOCK, 0);
+}
+
+TEST(LogWriterTest, AStalledTerminalNeverBlocksTheGame) { expect_a_stalled_terminal_never_blocks(Terminal::kPipe); }
+
+TEST(LogWriterTest, AStalledTerminalItCannotReopenNeverBlocksTheGame) {
+  expect_a_stalled_terminal_never_blocks(Terminal::kSocket);
 }
 
 TEST(LogWriterTest, ATerminalThatCatchesUpSaysWhatItMissed) {

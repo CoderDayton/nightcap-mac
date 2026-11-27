@@ -13,22 +13,45 @@ namespace {
 constexpr std::uint64_t kMs = 1'000'000;
 constexpr double kRate = 48000;
 constexpr std::uint64_t kSlice = 480;
+// Steering moves a stamp by at most 1% of a 10 ms slice per slice.
+constexpr double kSteer = 0.1 * kMs;
 
 TEST(CaptureClock, SpacesABurstBySampleCount) {
   CaptureClock clock;
   EXPECT_EQ(clock.stamp(1000 * kMs, kSlice, kRate), 990 * kMs);
   // Three slices handed over together 30 ms later.
-  EXPECT_EQ(clock.stamp(1030 * kMs, kSlice, kRate), 1000 * kMs);
-  EXPECT_EQ(clock.stamp(1030 * kMs, kSlice, kRate), 1010 * kMs);
-  EXPECT_EQ(clock.stamp(1030 * kMs, kSlice, kRate), 1020 * kMs);
+  const std::uint64_t first = clock.stamp(1030 * kMs, kSlice, kRate);
+  const std::uint64_t second = clock.stamp(1030 * kMs, kSlice, kRate);
+  const std::uint64_t third = clock.stamp(1030 * kMs, kSlice, kRate);
+  EXPECT_NEAR(static_cast<double>(first), 1000.0 * kMs, kSteer);
+  EXPECT_NEAR(static_cast<double>(second - first), 10.0 * kMs, kSteer);
+  EXPECT_NEAR(static_cast<double>(third - second), 10.0 * kMs, kSteer);
 }
 
-TEST(CaptureClock, ReanchorsWhenTheCountDriftsFromTheClock) {
+TEST(CaptureClock, FollowsADriftingDeviceWithoutJumps) {
+  CaptureClock clock;
+  // The device runs 0.1% slow: each 10 ms slice arrives 10.01 ms after the last.
+  std::uint64_t now = 1000 * kMs;
+  std::uint64_t last = clock.stamp(now, kSlice, kRate);
+  double worst_step = 0;
+  double error = 0;
+  for (int slice = 1; slice < 60'000; ++slice) {  // ten minutes
+    now += 10 * kMs + 10'000;
+    const std::uint64_t stamp = clock.stamp(now, kSlice, kRate);
+    const double step = static_cast<double>(stamp - last) - 10.0 * kMs;
+    worst_step = std::max(worst_step, step < 0 ? -step : step);
+    error = static_cast<double>(now - 10 * kMs) - static_cast<double>(stamp);
+    last = stamp;
+  }
+  EXPECT_LE(worst_step, kSteer + 1);
+  EXPECT_LT(error < 0 ? -error : error, 2.0 * kMs) << "the count stopped following the clock";
+}
+
+TEST(CaptureClock, ResyncsAfterAStall) {
   CaptureClock clock;
   (void)clock.stamp(1000 * kMs, kSlice, kRate);
-  // A gap in delivery (a stalled device) longer than the slack.
   EXPECT_EQ(clock.stamp(2000 * kMs, kSlice, kRate), 1990 * kMs);
-  EXPECT_EQ(clock.stamp(2010 * kMs, kSlice, kRate), 2000 * kMs);
+  EXPECT_NEAR(static_cast<double>(clock.stamp(2010 * kMs, kSlice, kRate)), 2000.0 * kMs, kSteer);
 }
 
 TEST(CaptureClock, ResetStartsFromTheClock) {

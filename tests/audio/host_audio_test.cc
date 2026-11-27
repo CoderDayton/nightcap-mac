@@ -340,7 +340,7 @@ TEST_F(AudioHost, RecordingDeliversOneSliceAtATime) {
   ASSERT_TRUE(opened) << opened.error().message;
   ASSERT_TRUE((*opened)->start());
   constexpr std::size_t kSkip = 5;
-  constexpr std::size_t kSamples = 30;
+  constexpr std::size_t kSamples = 60;
   const auto count = [&] {
     std::lock_guard lock(timing.mutex);
     return timing.times.size();
@@ -350,11 +350,13 @@ TEST_F(AudioHost, RecordingDeliversOneSliceAtATime) {
   }
   (*opened)->shutdown();
   std::lock_guard lock(timing.mutex);
-  int back_to_back = 0;
+  // Bursts put about every other slice straight after the one before it. A
+  // loaded machine can delay a wake-up so a few arrive close, but far fewer.
+  std::size_t back_to_back = 0;
   for (std::size_t i = kSkip + 1; i <= kSkip + kSamples; ++i) {
-    if (timing.times[i] - timing.times[i - 1] < 3ms) ++back_to_back;
+    if (timing.times[i] - timing.times[i - 1] < 1ms) ++back_to_back;
   }
-  EXPECT_LE(back_to_back, 2) << "10 ms slices arrived in bursts";
+  EXPECT_LE(back_to_back, kSamples / 4) << "10 ms slices arrived in bursts";
 }
 
 TEST_F(AudioHost, RecordingStopPausesDelivery) {

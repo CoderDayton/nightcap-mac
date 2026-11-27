@@ -4,7 +4,6 @@
 #include "log_writer.h"
 
 #include <fcntl.h>
-#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -73,7 +72,7 @@ class TerminalSink {
     if (reopened >= 0) {
       owned_ = fd_ = reopened;
     } else {
-      chunk_ = PIPE_BUF;
+      shared_ = true;  // e.g. a tty owned by another user after su
     }
   }
   ~TerminalSink() {
@@ -84,6 +83,7 @@ class TerminalSink {
 
   bool Waiting() const { return fd_ >= 0 && sent_ < queue_.size(); }
   int fd() const { return fd_; }
+  bool HasDropped() const { return fd_ >= 0 && dropped_ > 0; }
 
   void Add(std::string_view text) {
     if (fd_ < 0) return;
@@ -91,26 +91,21 @@ class TerminalSink {
       dropped_ += text.size();
       return;
     }
-    if (dropped_ > 0) {
-      queue_ += "[nightcap] the terminal fell behind; " + std::to_string(dropped_) +
-                " bytes are left out here and kept in the session log\n";
-      dropped_ = 0;
-    }
+    NoteDropped();
     queue_.append(text);
+    if (!text.empty()) line_open_ = text.back() != '\n';
     if (Ready(0)) Send();
   }
 
   void Send() {
     while (Waiting()) {
-      const std::size_t size = std::min(queue_.size() - sent_, chunk_);
-      const ssize_t wrote = ::write(fd_, queue_.data() + sent_, size);
+      const ssize_t wrote = Write(queue_.data() + sent_, queue_.size() - sent_);
       if (wrote < 0) {
         if (errno == EINTR) continue;
         if (errno != EAGAIN && errno != EWOULDBLOCK) Close();
         break;
       }
       sent_ += static_cast<std::size_t>(wrote);
-      if (chunk_ != kNoLimit) break;
     }
     if (sent_ == queue_.size()) {
       queue_.clear();
@@ -129,6 +124,7 @@ class TerminalSink {
 
   // Hands over what is left, unless the terminal keeps refusing it.
   void Drain(std::chrono::steady_clock::time_point deadline) {
+    if (fd_ >= 0) NoteDropped();
     while (Waiting()) {
       const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline -
                                                                               std::chrono::steady_clock::now());
@@ -138,7 +134,32 @@ class TerminalSink {
   }
 
  private:
-  static constexpr std::size_t kNoLimit = static_cast<std::size_t>(-1);
+  // A shared descriptor is the shell's too, so O_NONBLOCK is set only for the
+  // write itself. A terminal with less room than the write would otherwise
+  // block us even after POLLOUT. If the flag can't be set, the terminal copy
+  // stops rather than risk blocking.
+  ssize_t Write(const char* data, std::size_t size) {
+    if (!shared_) return ::write(fd_, data, size);
+    const int flags = ::fcntl(fd_, F_GETFL);
+    if (flags < 0 || ::fcntl(fd_, F_SETFL, flags | O_NONBLOCK) < 0) {
+      errno = EBADF;
+      return -1;
+    }
+    const ssize_t wrote = ::write(fd_, data, size);
+    const int saved = errno;
+    (void)::fcntl(fd_, F_SETFL, flags);
+    errno = saved;
+    return wrote;
+  }
+
+  void NoteDropped() {
+    if (dropped_ == 0) return;
+    if (line_open_) queue_ += '\n';
+    queue_ += "[nightcap] the terminal fell behind; " + std::to_string(dropped_) +
+              " bytes are left out here and kept in the session log\n";
+    dropped_ = 0;
+    line_open_ = false;
+  }
 
   bool Ready(int timeout_ms) const {
     pollfd entry{fd_, POLLOUT, 0};
@@ -147,11 +168,11 @@ class TerminalSink {
 
   int fd_;
   int owned_ = -1;
-  // Without O_NONBLOCK, one write after POLLOUT is safe only up to PIPE_BUF.
-  std::size_t chunk_ = kNoLimit;
+  bool shared_ = false;  // writing through the caller's own descriptor
   std::string queue_;
   std::size_t sent_ = 0;
   std::uint64_t dropped_ = 0;
+  bool line_open_ = false;  // the last queued text ended mid-line
 };
 
 struct Stream {
@@ -239,9 +260,16 @@ void RunLogWriterLoop(const LogWriterFds& fds, std::uint64_t byte_cap) {
     }
   }
   (void)::fsync(fds.file);
+  // Short turns each, so a stalled stdout cannot use up stderr's share.
   const auto deadline = std::chrono::steady_clock::now() + kFinalDrain;
-  stdout_terminal.Drain(deadline);
-  stderr_terminal.Drain(deadline);
+  for (auto now = std::chrono::steady_clock::now();
+       now < deadline && (stdout_terminal.Waiting() || stderr_terminal.Waiting() ||
+                          stdout_terminal.HasDropped() || stderr_terminal.HasDropped());
+       now = std::chrono::steady_clock::now()) {
+    const auto turn = std::min(deadline, now + std::chrono::milliseconds(50));
+    stdout_terminal.Drain(turn);
+    stderr_terminal.Drain(turn);
+  }
 }
 
 int RunSessionLogWriter(int argc, char** argv) {
