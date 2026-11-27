@@ -35,6 +35,18 @@ TestCase {
             }
         }
     }
+    Component {
+        id: refusingSlider
+
+        // Its owner never takes the new value, as when a save is refused.
+        SliderControl {
+            width: 300
+            name: "Refused"
+            maximum: 50
+            unit: "%"
+            zeroLabel: "Off"
+        }
+    }
     SignalSpy {
         id: actions
 
@@ -127,6 +139,21 @@ TestCase {
         verify(setting.number > 20 && setting.number < 40, String(setting.number))
         pressReset(row)
         compare(setting.number, 0)
+        compare(readout.text, "Off")
+    }
+
+    function test_slider_shows_the_saved_value_when_a_save_is_refused() {
+        const slider = createTemporaryObject(refusingSlider, testCase)
+        verify(slider !== null)
+        waitForRendering(slider)
+        const track = slider.children[0]
+        const readout = slider.children[1]
+        track.forceActiveFocus()
+        keyClick(Qt.Key_Right)
+        compare(track.value, 0)
+        compare(readout.text, "Off")
+        mouseDrag(track, track.width * 0.1, track.height / 2, track.width * 0.5, 0)
+        compare(track.value, 0)
         compare(readout.text, "Off")
     }
 

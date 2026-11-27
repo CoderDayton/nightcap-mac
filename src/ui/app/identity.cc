@@ -3,7 +3,9 @@
 
 #include "app/identity.h"
 
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQuickStyle>
@@ -17,6 +19,22 @@
 
 namespace nightcap::ui {
 namespace {
+
+// A theme lookup for "...nightcap-mac" falls back to "...nightcap", the
+// Android edition's icon, when no theme holds ours under its exact name. The
+// default icon sits under the install prefix, outside every theme.
+bool ThemeHoldsIcon(const QString& id) {
+  for (const QString& root : QIcon::themeSearchPaths()) {
+    const QDir hicolor(root + QStringLiteral("/hicolor"));
+    for (const QString& size : hicolor.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+      const QString apps = hicolor.filePath(size + QStringLiteral("/apps/") + id);
+      if (QFileInfo::exists(apps + QStringLiteral(".svg")) || QFileInfo::exists(apps + QStringLiteral(".png"))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 bool IsDark(const QPalette& palette) { return palette.color(QPalette::Window).lightness() < 128; }
 
@@ -99,7 +117,8 @@ void ApplyIdentity(QGuiApplication& application) {
   QGuiApplication::setApplicationName(QStringLiteral("nightcap-settings"));
   QGuiApplication::setApplicationVersion(QString::fromStdString(runtime::CurrentBuildInfo().version));
   QGuiApplication::setDesktopFileName(id);
-  application.setWindowIcon(QIcon::fromTheme(id));
+  application.setWindowIcon(ThemeHoldsIcon(id) ? QIcon::fromTheme(id)
+                                               : QIcon(QStringLiteral(":/qt/qml/Nightcap/logo.svg")));
   ChooseControlsStyle();
   FollowColorScheme(application);
 }

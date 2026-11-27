@@ -25,6 +25,8 @@ RowLayout {
         const next = Math.round(track.value)
         if (next !== slider.value)
             slider.committed(next)
+        // Moving the track broke its binding; a refused value springs back.
+        track.value = Qt.binding(() => slider.value)
     }
 
     spacing: Style.unit * 3
