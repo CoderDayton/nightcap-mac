@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <future>
 #include <random>
 #include <string>
 #include <thread>
@@ -25,12 +26,20 @@ using nightcap::test_support::ScratchDir;
 
 class Writer {
  public:
-  explicit Writer(std::uint64_t cap = kSessionLogByteCap) {
+  // With terminal_read, stdout is a pipe whose read end the test holds.
+  explicit Writer(std::uint64_t cap = kSessionLogByteCap, int* terminal_read = nullptr) {
     EXPECT_EQ(::pipe2(out_, O_CLOEXEC), 0);
     EXPECT_EQ(::pipe2(err_, O_CLOEXEC), 0);
     fds_.stdout_in = out_[0];
     fds_.stderr_in = err_[0];
-    fds_.stdout_out = open_file("stdout");
+    if (terminal_read != nullptr) {
+      int terminal[2] = {-1, -1};
+      EXPECT_EQ(::pipe2(terminal, O_CLOEXEC), 0);
+      *terminal_read = terminal[0];
+      fds_.stdout_out = terminal[1];
+    } else {
+      fds_.stdout_out = open_file("stdout");
+    }
     fds_.stderr_out = open_file("stderr");
     fds_.file = open_file("log");
     thread_ = std::thread([this, cap] { RunLogWriterLoop(fds_, cap); });
@@ -89,6 +98,56 @@ TEST(LogWriterTest, StopsAtTheCapWithOneLine) {
   EXPECT_EQ(log.substr(log.size() - kLogTruncatedLine.size()), kLogTruncatedLine);
   EXPECT_EQ(log.find(kLogTruncatedLine), log.size() - kLogTruncatedLine.size());
   EXPECT_NE(writer.Stdout().find("line 49 of chatter"), std::string::npos);
+}
+
+std::string chatter(std::size_t bytes) {
+  std::string text;
+  for (int i = 0; text.size() < bytes; ++i) text += "[perf] frame " + std::to_string(i) + " took 16 ms\n";
+  return text;
+}
+
+std::string read_all(int fd) {
+  std::string text;
+  char buffer[65536];
+  for (ssize_t got; (got = ::read(fd, buffer, sizeof(buffer))) > 0;) text.append(buffer, static_cast<std::size_t>(got));
+  return text;
+}
+
+TEST(LogWriterTest, AStalledTerminalNeverBlocksTheGame) {
+  int terminal = -1;
+  Writer writer(kSessionLogByteCap, &terminal);
+  const std::string text = chatter(4 * 1024 * 1024);
+  auto sent = std::async(std::launch::async, [&] { writer.Out(text); });
+  const bool done = sent.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+  EXPECT_TRUE(done) << "the game's pipe stopped draining";
+  if (!done) {
+    // Unblock the writer so the test can finish.
+    std::thread([terminal] { (void)read_all(terminal); }).detach();
+    sent.wait();
+  }
+  writer.Finish();
+  EXPECT_EQ(writer.Log(), text);
+  if (done) {
+    const std::string shown = read_all(terminal);
+    EXPECT_LT(shown.size(), 2u * 1024 * 1024);
+    EXPECT_EQ(text.compare(0, shown.size(), shown), 0);
+  }
+  ::close(terminal);
+}
+
+TEST(LogWriterTest, ATerminalThatCatchesUpSaysWhatItMissed) {
+  int terminal = -1;
+  Writer writer(kSessionLogByteCap, &terminal);
+  writer.Out(chatter(3 * 1024 * 1024));
+  auto shown = std::async(std::launch::async, [terminal] { return read_all(terminal); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  writer.Out("back on screen\n");
+  writer.Finish();
+  const std::string text = shown.get();
+  EXPECT_NE(text.find("[nightcap] the terminal fell behind; "), std::string::npos);
+  EXPECT_TRUE(text.ends_with("back on screen\n")) << text.substr(text.size() > 200 ? text.size() - 200 : 0);
+  EXPECT_NE(writer.Log().find("back on screen\n"), std::string::npos);
+  ::close(terminal);
 }
 
 TEST(LogWriterTest, NeverWritesALaunchSecretWhateverTheChunking) {

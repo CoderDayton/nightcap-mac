@@ -17,3 +17,4 @@ This file lists Nightcap Mac's releases.
 - VR in OpenXR headsets.
 - Discord presence with a join button for public servers.
 - AppImage, Arch, DEB, RPM and Flatpak packages.
+- A terminal that stops reading never stalls the game; the session log keeps all of its output.
