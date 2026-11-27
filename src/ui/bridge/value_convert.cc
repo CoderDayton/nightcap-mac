@@ -80,6 +80,7 @@ Value FromVariant(const Setting& setting, const QVariant& value) {
     case Control::kToggle:
       return value.toBool();
     case Control::kNumber:
+    case Control::kSlider:
       return settings::NumberValue(setting, value.toDouble());
     case Control::kFrameRate: {
       const QVariantMap map = value.toMap();

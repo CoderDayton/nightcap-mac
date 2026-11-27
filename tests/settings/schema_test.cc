@@ -141,7 +141,7 @@ TEST(SchemaTest, ChoicesAreWhatTheLoaderAccepts) {
 
 TEST(SchemaTest, NumberRangesComeFromTheKeyTable) {
   for (const Setting& setting : Catalogue()) {
-    if (setting.control != Control::kNumber) continue;
+    if (setting.control != Control::kNumber && setting.control != Control::kSlider) continue;
     const config::KeyInfo* key = config::FindConfigKey(setting.key);
     ASSERT_NE(key, nullptr) << setting.key;
     EXPECT_EQ(setting.minimum, key->minimum) << setting.key;

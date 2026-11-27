@@ -34,6 +34,8 @@ SettingItem::Kind KindOf(const Setting& setting) {
       return SettingItem::FrameRate;
     case Control::kNumber:
       return SettingItem::Number;
+    case Control::kSlider:
+      return SettingItem::Slider;
     case Control::kText:
       return SettingItem::Text;
     case Control::kSecret:

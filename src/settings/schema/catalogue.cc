@@ -101,6 +101,9 @@ std::vector<Setting> Rows() {
       Number("window.height", "Height", "Starting height, in desktop units."),
       Text("window.title", "Title"),
       Toggle("input.system_cursor", "System cursor", "Use your desktop's arrow and text cursors instead of Roblox's."),
+      {.key = "input.controller_deadzone", .control = Control::kSlider, .label = "Stick deadzone",
+       .help = "Percent of a controller stick's travel ignored before it moves. 0 is off. Raise it if a stick "
+               "drifts; Roblox's own deadzone still applies."},
       {.key = "font", .control = Control::kAction, .label = "Font", .action = Action::kPickFont,
        .active_when_any = kNeedsOverlay, .inactive_reason = "Needs custom assets on"},
       {.key = "sky", .control = Control::kAction, .label = "Sky", .action = Action::kPickSky,
@@ -205,7 +208,7 @@ std::vector<Setting> Rows() {
     if (row.key.starts_with("overlay.")) row.applies = Applies::kLive;
     const config::KeyInfo* info = config::FindConfigKey(row.key);
     if (info == nullptr) continue;
-    if (row.control == Control::kNumber || row.control == Control::kFrameRate) {
+    if (row.control == Control::kNumber || row.control == Control::kSlider || row.control == Control::kFrameRate) {
       row.minimum = info->minimum;
       row.maximum = info->maximum;
     }

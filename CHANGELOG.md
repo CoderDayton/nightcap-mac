@@ -19,3 +19,5 @@ This file lists Nightcap Mac's releases.
 - AppImage, Arch, DEB, RPM and Flatpak packages.
 - A terminal that stops reading never stalls the game; the session log keeps all of its output.
 - Your mic reaches voice chat every 10 ms, evenly, instead of in choppy bursts.
+- Settings > Game > Input has a Stick deadzone slider, off by default, for controllers that drift.
+  The config key is `input.controller_deadzone`.

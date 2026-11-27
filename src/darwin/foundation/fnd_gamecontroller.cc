@@ -5,6 +5,7 @@
 // gamepad whose buttons, triggers, sticks and d-pad carry values and handlers.
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -18,6 +19,7 @@
 #include "input/gamecontroller.h"
 #include "fnd.h"
 #include "nightcap/darwin/dispatch.h"
+#include "nightcap/darwin/foundation.h"
 
 namespace nightcap::darwin {
 namespace {
@@ -35,6 +37,7 @@ struct Input {
   Id value_handler = nullptr;
   Id pressed_handler = nullptr;
   double value = 0, x = 0, y = 0;
+  double raw_x = 0, raw_y = 0;  // a stick's position before the deadzone
   bool pressed = false;
   std::map<std::string, Id> parts;
   std::int64_t instance = 0;
@@ -146,6 +149,17 @@ void set_pad(Id pad, double x, double y) {
 }
 
 double axis_value(std::int16_t raw) { return std::clamp(raw / 32767.0, -1.0, 1.0); }
+
+std::atomic<double> g_stick_deadzone{0.0};
+
+std::pair<double, double> past_deadzone(double x, double y) {
+  const double deadzone = g_stick_deadzone.load(std::memory_order_relaxed);
+  if (deadzone <= 0) return {x, y};
+  const double length = std::hypot(x, y);
+  if (length <= deadzone) return {0.0, 0.0};
+  const double scale = (std::min(length, 1.0) - deadzone) / ((1.0 - deadzone) * length);
+  return {x * scale, y * scale};
+}
 
 const char* button_name(int button) {
   switch (button) {
@@ -554,10 +568,14 @@ void apply_axis(const platform::GamepadAxisEvent& event) {
   }
   const bool left = event.axis == kLeftX || event.axis == kLeftY;
   Id stick = part(pad, left ? "leftThumbstick" : "rightThumbstick");
-  const Input& state = in(stick);
+  Input& state = in(stick);
   const bool horizontal = event.axis == kLeftX || event.axis == kRightX;
-  const double x = horizontal ? value : state.x;
-  const double y = horizontal ? state.y : -value;
+  if (horizontal) {
+    state.raw_x = value;
+  } else {
+    state.raw_y = -value;
+  }
+  const auto [x, y] = past_deadzone(state.raw_x, state.raw_y);
   if (x == state.x && y == state.y) return;
   set_pad(stick, x, y);
   call_gamepad_handler(pad, stick);
@@ -574,6 +592,10 @@ void set_player_index(Id self, Sel, std::int64_t index) { in(self).player = inde
 void set_paused_handler(Id self, Sel, Id block) { replace_block(in(self).value_handler, block); }
 
 }  // namespace
+
+void set_stick_deadzone(double fraction) {
+  g_stick_deadzone.store(std::isfinite(fraction) ? std::clamp(fraction, 0.0, 0.5) : 0.0, std::memory_order_relaxed);
+}
 
 namespace gc {
 

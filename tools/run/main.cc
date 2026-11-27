@@ -1060,6 +1060,10 @@ int main(int argc, char** argv, char** envp) {
     nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend(
         window_state, session && session->settings.input.system_cursor));
   }
+  if (session && session->settings.input.controller_deadzone > 0) {
+    nightcap::darwin::set_stick_deadzone(session->settings.input.controller_deadzone / 100.0);
+    std::fprintf(stderr, "[gamepad] stick deadzone %d%%\n", session->settings.input.controller_deadzone);
+  }
   nightcap::darwin::attach_objc(linker);
   const nightcap::Result<void> loaded = linker.load_executable(executable);
   if (!loaded) {

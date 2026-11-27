@@ -14,7 +14,7 @@ Loader {
     property string unit: ""
     property string zeroLabel: ""
     readonly property list<Component> kinds: [
-        toggle, combo, combo, frameRate, number, text, secret, file, combo, text, action, choiceOrFile
+        toggle, combo, combo, frameRate, number, text, secret, file, combo, text, action, choiceOrFile, slider
     ]
     readonly property bool typed: control.setting.kind === SettingItem.Text || control.setting.kind === SettingItem.Secret
         || control.setting.kind === SettingItem.File || control.setting.kind === SettingItem.HostPort
@@ -127,6 +127,21 @@ Loader {
                     numberField.flush()
                 }
             }
+        }
+    }
+    Component {
+        id: slider
+
+        SliderControl {
+            name: control.label
+            detail: control.setting.help
+            value: control.setting.number
+            minimum: control.setting.minimum
+            maximum: control.setting.maximum
+            step: control.setting.step
+            unit: control.unit
+            zeroLabel: control.zeroLabel
+            onCommitted: value => control.setting.setNumber(value)
         }
     }
     Component {

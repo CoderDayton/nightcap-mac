@@ -38,7 +38,7 @@ class SettingItem : public QObject {
   Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
  public:
-  enum Kind { Toggle, Segmented, Combo, FrameRate, Number, Text, Secret, File, Device, HostPort, Action, ChoiceOrFile };
+  enum Kind { Toggle, Segmented, Combo, FrameRate, Number, Text, Secret, File, Device, HostPort, Action, ChoiceOrFile, Slider };
   Q_ENUM(Kind)
 
   SettingItem(const settings::Setting& setting, ConfigController* controller);

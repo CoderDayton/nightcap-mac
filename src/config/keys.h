@@ -67,6 +67,7 @@ inline constexpr Whole kPositive{1, 0x7fffffff, "a positive integer"};
 inline constexpr Whole kPort{1, 65535, "a port from 1 to 65535"};
 inline constexpr Whole kMegabytes{0, INT64_MAX / (1024 * 1024), "a non-negative integer"};
 inline constexpr Whole kLocationOffset{0, kMaximumOverlayLocationOffset, "a whole number from 0 to 200"};
+inline constexpr Whole kControllerDeadzone{0, kMaximumControllerDeadzone, "a whole number from 0 to 50"};
 inline constexpr Text kDeviceName{512, false};
 inline constexpr Text kLabel{32, false};
 inline constexpr Text kMessage{128, false};
@@ -98,6 +99,7 @@ void Visit(S& s, F&& key) {
   key("audio.output_device", "NIGHTCAP_AUDIO_OUTPUT_DEVICE", s.audio.output_device, kDeviceName);
   key("audio.input_device", "NIGHTCAP_AUDIO_INPUT_DEVICE", s.audio.input_device, kDeviceName);
   key("input.system_cursor", "NIGHTCAP_SYSTEM_CURSOR", s.input.system_cursor, Flag{});
+  key("input.controller_deadzone", "NIGHTCAP_CONTROLLER_DEADZONE", s.input.controller_deadzone, kControllerDeadzone);
   key("overlay.location", "NIGHTCAP_OVERLAY_LOCATION", s.overlay.location, Flag{});
   key("overlay.location_offset", "NIGHTCAP_OVERLAY_LOCATION_OFFSET", s.overlay.location_offset, kLocationOffset);
   key("overlay.fps", "NIGHTCAP_OVERLAY_FPS", s.overlay.fps, Flag{});
@@ -210,6 +212,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "Microphone, default, id:<n>, a device name, or disabled (default: default)."},
     {"input.system_cursor", "false", false,
      "Use the desktop's own arrow and text cursors in place of Roblox's (default: false)."},
+    {"input.controller_deadzone", "0", false,
+     "How far a controller stick moves, 0 to 50 percent, before it counts. For\nsticks that drift; Roblox's own deadzone still applies (default: 0)."},
     {"overlay.location", "false", false,
      "After joining, show where the server is. This looks the server up on\nipinfo.io (default: false)."},
     {"overlay.location_offset", "12", false, "Distance of that popup from the top, 0 to 200 pixels (default: 12)."},

@@ -177,6 +177,19 @@ network:
   EXPECT_EQ(settings.network.ca_bundle, fs::path("/etc/ssl/custom.pem"));
 }
 
+TEST(ConfigLoadTest, TheStickDeadzoneIsOffByDefaultAndCapped) {
+  EXPECT_EQ(Text("").settings.input.controller_deadzone, 0);
+  const LoadResult set = Text("input:\n  controller_deadzone: 15\n");
+  ASSERT_TRUE(Clean(set)) << Why(set);
+  EXPECT_EQ(set.settings.input.controller_deadzone, 15);
+  for (const std::string value : {"51", "-1", "5%"}) {
+    const LoadResult bad = Text("input:\n  controller_deadzone: " + value + "\n");
+    EXPECT_FALSE(Clean(bad)) << value;
+    EXPECT_TRUE(Says(Why(bad), "input.controller_deadzone must be a whole number from 0 to 50"));
+    EXPECT_EQ(bad.settings.input.controller_deadzone, 0);
+  }
+}
+
 TEST(ConfigLoadTest, TheOverlayIsOffByDefaultAtTheBottomLeft) {
   const OverlaySettings defaults = Text("version: 1\n").settings.overlay;
   EXPECT_FALSE(defaults.location);

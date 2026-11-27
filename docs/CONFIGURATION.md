@@ -90,6 +90,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `audio.output_device` | `default` | `NIGHTCAP_AUDIO_OUTPUT_DEVICE` | an exact SDL device name printed at startup |
 | `audio.input_device` | `default` | `NIGHTCAP_AUDIO_INPUT_DEVICE` | a device name, `id:<number>` (may change between boots), or `disabled` to leave no microphone |
 | `input.system_cursor` | `false` | `NIGHTCAP_SYSTEM_CURSOR` | desktop arrow and text cursors in place of Roblox's |
+| `input.controller_deadzone` | `0` | `NIGHTCAP_CONTROLLER_DEADZONE` | 0 to 50 percent of a stick's travel ignored before it moves, with the rest scaled to the full range. 0 is off. Roblox's own deadzone still applies on top |
 | `overlay.location` | `false` | `NIGHTCAP_OVERLAY_LOCATION` | popup with the server's location after each join; queries `ipinfo.io` through the configured proxy. Places are cut to 48 characters and cached by /24 network (/48 for IPv6) for 7 days in `geo.json` |
 | `overlay.location_offset` | `12` | `NIGHTCAP_OVERLAY_LOCATION_OFFSET` | 0 to 200 pixels from the top |
 | `overlay.fps`, `overlay.ping` | `false` | `NIGHTCAP_OVERLAY_FPS`, `NIGHTCAP_OVERLAY_PING` | on-screen readouts; Metal path only |

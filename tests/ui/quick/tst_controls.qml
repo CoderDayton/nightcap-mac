@@ -71,6 +71,7 @@ TestCase {
             {"tag": "segmented", "kind": SettingItem.Segmented},
             {"tag": "frame rate", "kind": SettingItem.FrameRate},
             {"tag": "number", "kind": SettingItem.Number},
+            {"tag": "slider", "kind": SettingItem.Slider},
             {"tag": "text", "kind": SettingItem.Text},
             {"tag": "secret", "kind": SettingItem.Secret},
             {"tag": "file", "kind": SettingItem.File},
@@ -102,6 +103,31 @@ TestCase {
         pressReset(row)
         compare(setting.value, initial)
         verify(!setting.changed)
+    }
+
+    function test_slider_saves_once_per_drag_and_steps_by_key() {
+        const setting = harness.item("input.controller_deadzone")
+        const row = make(setting)
+        row.control.unit = "%"
+        row.control.zeroLabel = "Off"
+        setting.reset()
+        const track = row.control.item.children[0]
+        const readout = row.control.item.children[1]
+        compare(readout.text, "Off")
+        track.forceActiveFocus()
+        keyClick(Qt.Key_Right)
+        compare(setting.number, 1)
+        compare(readout.text, "1%")
+        let saves = 0
+        const counter = () => saves++
+        setting.valueChanged.connect(counter)
+        mouseDrag(track, track.width * 0.1, track.height / 2, track.width * 0.5, 0)
+        setting.valueChanged.disconnect(counter)
+        compare(saves, 1)
+        verify(setting.number > 20 && setting.number < 40, String(setting.number))
+        pressReset(row)
+        compare(setting.number, 0)
+        compare(readout.text, "Off")
     }
 
     function test_text_commits_on_enter_reverts_on_escape_and_resets() {

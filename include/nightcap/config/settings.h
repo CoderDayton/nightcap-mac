@@ -35,6 +35,7 @@ struct FrameRateLimit {
 };
 
 inline constexpr int kMaximumOverlayLocationOffset = 200;
+inline constexpr int kMaximumControllerDeadzone = 50;
 
 struct RuntimeSettings {
   bool headless = false;
@@ -76,6 +77,7 @@ struct AudioSettings {
 
 struct InputSettings {
   bool system_cursor = false;
+  int controller_deadzone = 0;  // percent of stick travel
 };
 
 struct OverlaySettings {

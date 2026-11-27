@@ -28,8 +28,9 @@ constexpr Row kWindowRows[] = {
     {.keys = At(kWindowKeys, 3), .hint = "Roblox"},
     {.keys = At(kWindowKeys, 4)}};
 
-constexpr std::string_view kInputKeys[] = {"input.system_cursor"};
-constexpr Row kInputRows[] = {{.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow and text cursors"}};
+constexpr std::string_view kInputKeys[] = {"input.system_cursor", "input.controller_deadzone"};
+constexpr Row kInputRows[] = {{.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow and text cursors"},
+                              {.keys = At(kInputKeys, 1), .hint = "For sticks that drift", .unit = "%", .zero_label = "Off"}};
 
 constexpr std::string_view kTuningKeys[] = {"performance.gamemode", "performance.mangohud",
                                             "performance.cull_small_shadows", "performance.encode_thread",
@@ -142,7 +143,7 @@ constexpr Row kRuntimeRows[] = {
 constexpr Group kGame[] = {
     {"frame_rate", "Frame rate", "Roblox setting leaves the cap to the in-game menu", kFrameRows},
     {"window", "Window", "Size and look when the game opens", kWindowRows},
-    {"input", "Input", "Mouse and keyboard", kInputRows},
+    {"input", "Input", "Mouse, keyboard and controller", kInputRows},
     {"performance", "Performance", "System tuning while you play", kTuningRows},
     {"stats", "Performance overlay", "Frame rate and ping while you play", kStatsRows},
     {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location"},

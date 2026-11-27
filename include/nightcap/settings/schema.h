@@ -29,6 +29,7 @@ enum class Control {
   kChoice,
   kFrameRate,
   kNumber,
+  kSlider,  // a whole number in a short range, dragged instead of typed
   kText,
   kSecret,
   kFile,

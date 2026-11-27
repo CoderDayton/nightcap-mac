@@ -29,6 +29,7 @@ std::vector<Value> Samples(const Setting& setting) {
       return {FrameRate{FrameRate::Mode::kUnmanaged, 0}, FrameRate{FrameRate::Mode::kDisplay, 0},
               FrameRate{FrameRate::Mode::kUnlimited, 0}, FrameRate{FrameRate::Mode::kFixed, 144}};
     case Control::kNumber:
+    case Control::kSlider:
       return {std::int64_t{setting.minimum}, std::int64_t{setting.maximum}};
     case Control::kText:
     case Control::kSecret:
@@ -59,7 +60,8 @@ TEST(ValueConvertTest, EveryControlKeepsItsValueThroughQmlAndBack) {
     }
   }
   for (const Control control :
-       {Control::kToggle, Control::kChoice, Control::kFrameRate, Control::kNumber, Control::kText, Control::kSecret,
+       {Control::kToggle, Control::kChoice, Control::kFrameRate, Control::kNumber, Control::kSlider, Control::kText,
+        Control::kSecret,
         Control::kFile, Control::kChoiceOrFile, Control::kDevice, Control::kHostPort, Control::kAction}) {
     EXPECT_TRUE(seen.contains(control)) << "no setting uses control " << static_cast<int>(control);
   }

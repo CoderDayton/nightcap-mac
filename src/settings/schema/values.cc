@@ -79,6 +79,7 @@ Value ParseValue(const Setting& setting, std::optional<std::string_view> text) {
       if (*text == "false") return false;
       break;
     case Control::kNumber:
+    case Control::kSlider:
       if (const auto number = WholeNumber(*text)) return *number;
       break;
     case Control::kFrameRate:

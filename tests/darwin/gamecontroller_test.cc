@@ -162,6 +162,44 @@ TEST_F(DarwinGameController, ThumbsticksReportXAndYWithYUp) {
   EXPECT_EQ(call("_probe_last_is_stick"), 1);
 }
 
+TEST_F(DarwinGameController, SticksHaveNoDeadzoneByDefault) {
+  plug();
+  send(axis(0, 3277));
+  EXPECT_NEAR(call("_probe_stick_x_percent"), 10, 1);
+  send(axis(0, 0));
+}
+
+TEST_F(DarwinGameController, TheStickDeadzoneIsRadialAndRescalesTheRest) {
+  set_stick_deadzone(0.2);
+  plug();
+  send(axis(0, 3277));
+  EXPECT_EQ(call("_probe_stick_x_percent"), 0);
+  // 60% of the travel is halfway through what is left past 20%.
+  send(axis(0, 19661));
+  EXPECT_NEAR(call("_probe_stick_x_percent"), 50, 1);
+  send(axis(0, 32767));
+  EXPECT_EQ(call("_probe_stick_x_percent"), 100);
+  // Small on both axes, but past the deadzone together.
+  send(axis(0, 4915));
+  send(axis(1, -4915));
+  EXPECT_GT(call("_probe_stick_x_percent"), 0);
+  EXPECT_GT(call("_probe_stick_y_percent"), 0);
+  set_stick_deadzone(0);
+  send(axis(0, 0));
+  send(axis(1, 0));
+}
+
+TEST_F(DarwinGameController, TheStickDeadzoneStaysInRange) {
+  set_stick_deadzone(0.9);
+  plug();
+  send(axis(0, 19661));
+  EXPECT_NEAR(call("_probe_stick_x_percent"), 20, 1);
+  set_stick_deadzone(std::nan(""));
+  send(axis(0, 3277));
+  EXPECT_NEAR(call("_probe_stick_x_percent"), 10, 1);
+  send(axis(0, 0));
+}
+
 TEST_F(DarwinGameController, TheDpadMakesItsDirectionsAnAxis) {
   plug();
   const int before = call("_probe_dpad_calls");
