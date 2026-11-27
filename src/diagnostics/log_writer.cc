@@ -105,6 +105,7 @@ class TerminalSink {
         if (errno != EAGAIN && errno != EWOULDBLOCK) Close();
         break;
       }
+      if (wrote == 0) break;  // no progress: wait for the next POLLOUT instead of spinning
       sent_ += static_cast<std::size_t>(wrote);
     }
     if (sent_ == queue_.size()) {
