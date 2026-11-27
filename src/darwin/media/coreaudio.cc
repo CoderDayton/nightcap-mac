@@ -27,6 +27,7 @@
 #ifdef NIGHTCAP_HAVE_SDL3
 #include <SDL3/SDL_audio.h>
 
+#include "nightcap/audio/capture_clock.h"
 #include "nightcap/audio/host_audio.h"
 #endif
 
@@ -558,6 +559,7 @@ struct ProcState {
   std::uint32_t frames = 512;
   std::vector<float> buffer;
   double sample_time = 0;
+  audio::CaptureClock capture_clock;
 #ifdef NIGHTCAP_HAVE_SDL3
   std::unique_ptr<audio::PlaybackStream> sink;
   std::unique_ptr<audio::RecordingStream> capture;
@@ -594,7 +596,9 @@ std::int32_t run_proc(ProcState& p, const ca::AudioBufferList* input, ca::AudioB
   const std::uint64_t now = ca::host_now();
   const std::uint64_t latency = frames_to_ns(frames, p.info.sample_rate);
   const ca::TimeStamp now_stamp = stamp(p.sample_time, now);
-  const ca::TimeStamp input_stamp = stamp(p.sample_time, now - std::min(now, latency));
+  const bool capturing = input != nullptr && input->count > 0;
+  const ca::TimeStamp input_stamp =
+      stamp(p.sample_time, capturing ? p.capture_clock.stamp(now, frames, p.info.sample_rate) : now - std::min(now, latency));
   const ca::TimeStamp output_stamp = stamp(p.sample_time, now + latency);
   t_current_proc = &p;
   p.fn(p.device, &now_stamp, input, &input_stamp, output, &output_stamp, p.data);
@@ -728,6 +732,7 @@ std::int32_t device_start(std::uint32_t device, void* id) {
     return kUnspecified;
   }
   p->sample_time = 0;
+  p->capture_clock.reset();
   p->running.store(true);
   status = p->info.output ? p->sink->play() : p->capture->start();
   if (!status) {

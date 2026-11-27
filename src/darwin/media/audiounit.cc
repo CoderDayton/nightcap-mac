@@ -19,6 +19,7 @@
 #include "registry.h"
 
 #ifdef NIGHTCAP_HAVE_SDL3
+#include "nightcap/audio/capture_clock.h"
 #include "nightcap/audio/host_audio.h"
 #endif
 
@@ -86,6 +87,7 @@ struct Unit {
   std::atomic<bool> running{false};
   std::mutex call;  // held while a client callback runs
   double sample_time = 0;
+  audio::CaptureClock capture_clock;
   int device_latency_frames = 512;
   std::vector<std::uint8_t> rendered, mapped;
   std::vector<int> channel_map;  // sink channel -> client channel, -1 silent
@@ -230,9 +232,8 @@ void push_capture(void* context, std::size_t size) {
   u.captured = static_cast<const std::uint8_t*>(u.capture->buffer());
   u.captured_frames = frames;
   std::uint32_t flags = 0;
-  const std::uint64_t now = ca::host_now();
-  const std::uint64_t age = ns_for(frames, u.capture_format.sample_rate);
-  const ca::TimeStamp time = unit_stamp(u.sample_time, now - std::min(now, age));
+  const ca::TimeStamp time =
+      unit_stamp(u.sample_time, u.capture_clock.stamp(ca::host_now(), frames, u.capture_format.sample_rate));
   u.input.proc(u.input.ref, &flags, &time, 1, frames, nullptr);
   u.captured = nullptr;
   u.captured_frames = 0;
@@ -319,6 +320,7 @@ std::int32_t output_start(void* handle) {
   }
   if (status) {
     u->sample_time = 0;
+    u->capture_clock.reset();
     u->running.store(true);
     status = rendering ? u->sink->play() : u->capture->start();
     if (!status) stop_unit(u);

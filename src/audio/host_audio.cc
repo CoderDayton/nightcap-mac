@@ -5,9 +5,11 @@
 
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_stdinc.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace nightcap::audio {
@@ -87,6 +89,19 @@ Result<SDL_AudioDeviceID> reserve_stream(Direction direction, std::uint32_t devi
   return device == kConfiguredDevice ? state.target[slot(direction)] : device;
 }
 
+// device_frames > 0 asks SDL for that device period, unless the user set
+// SDL_AUDIO_DEVICE_SAMPLE_FRAMES. The hint is process-wide, so it is set and
+// cleared under the host lock, which every stream open takes.
+SDL_AudioStream* open_sdl_stream(SDL_AudioDeviceID target, const SDL_AudioSpec& spec,
+                                 SDL_AudioStreamCallback callback, void* userdata, std::size_t device_frames) {
+  std::lock_guard lock(host().mutex);
+  const bool ours = device_frames > 0 && SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES) == nullptr;
+  if (ours) SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(device_frames).c_str());
+  SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(target, &spec, callback, userdata);
+  if (ours) SDL_ResetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES);
+  return stream;
+}
+
 void release_stream(Direction direction) {
   HostState& state = host();
   std::lock_guard lock(state.mutex);
@@ -145,7 +160,7 @@ Result<std::unique_ptr<PlaybackStream>> PlaybackStream::open(const PlaybackOptio
   NIGHTCAP_TRY(target, reserve_stream(Direction::kPlayback, options.device));
   std::unique_ptr<PlaybackStream> stream(new PlaybackStream(options));
   const SDL_AudioSpec spec = sdl_spec(options.format);
-  stream->stream_ = SDL_OpenAudioDeviceStream(target, &spec, &PlaybackStream::feed, stream.get());
+  stream->stream_ = open_sdl_stream(target, spec, &PlaybackStream::feed, stream.get(), 0);
   if (stream->stream_ == nullptr) {
     auto error = sdl_fail("SDL_OpenAudioDeviceStream(playback " + std::to_string(target) + ")");
     release_stream(Direction::kPlayback);
@@ -206,7 +221,12 @@ Result<std::unique_ptr<RecordingStream>> RecordingStream::open(const RecordingOp
   NIGHTCAP_TRY(target, reserve_stream(Direction::kRecording, options.device));
   std::unique_ptr<RecordingStream> stream(new RecordingStream(options, bytes));
   const SDL_AudioSpec spec = sdl_spec(options.format);
-  stream->stream_ = SDL_OpenAudioDeviceStream(target, &spec, &RecordingStream::drain, stream.get());
+  // A device period of half a slice hands over one slice per wake-up. SDL's
+  // default (about 20 to 40 ms) delivered 10 ms slices in bursts, and voice
+  // chat sounded choppy.
+  const std::size_t slice_frames = bytes / bytes_per_frame(options.format);
+  stream->stream_ =
+      open_sdl_stream(target, spec, &RecordingStream::drain, stream.get(), std::max<std::size_t>(slice_frames / 2, 1));
   if (stream->stream_ == nullptr) {
     auto error = sdl_fail("SDL_OpenAudioDeviceStream(recording " + std::to_string(target) + ")");
     release_stream(Direction::kRecording);

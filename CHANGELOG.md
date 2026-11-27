@@ -18,3 +18,4 @@ This file lists Nightcap Mac's releases.
 - Discord presence with a join button for public servers.
 - AppImage, Arch, DEB, RPM and Flatpak packages.
 - A terminal that stops reading never stalls the game; the session log keeps all of its output.
+- Your mic reaches voice chat every 10 ms, evenly, instead of in choppy bursts.

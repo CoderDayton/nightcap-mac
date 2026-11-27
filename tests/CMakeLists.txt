@@ -627,6 +627,7 @@ endif()
 if(TARGET Nightcap::Audio)
   find_package(Threads REQUIRED)
   add_executable(audio_test
+    audio/capture_clock_test.cc
     audio/device_setting_test.cc
     audio/host_audio_test.cc
     audio/pcm_format_test.cc

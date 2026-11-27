@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <mutex>
 #include <set>
 #include <string>
 #include <thread>
@@ -314,6 +315,46 @@ TEST_F(AudioHost, RecordingDeliversWholeFramesFromAFixedBuffer) {
   ASSERT_FALSE(after);
   EXPECT_TRUE(contains(after.error().message, "shut down")) << after.error().message;
   EXPECT_TRUE(configure_device(Direction::kRecording, "default", &listed));
+}
+
+struct Timing {
+  std::mutex mutex;
+  std::vector<std::chrono::steady_clock::time_point> times;
+};
+
+void time_frame(void* context, std::size_t) {
+  auto& timing = *static_cast<Timing*>(context);
+  std::lock_guard lock(timing.mutex);
+  timing.times.push_back(std::chrono::steady_clock::now());
+}
+
+TEST_F(AudioHost, RecordingDeliversOneSliceAtATime) {
+  ASSERT_TRUE(start_here());
+  Timing timing;
+  RecordingOptions options;
+  options.format = {SampleFormat::kF32, 48000, 1};
+  options.frame_ms = 10;
+  options.on_frame = &time_frame;
+  options.context = &timing;
+  auto opened = RecordingStream::open(options);
+  ASSERT_TRUE(opened) << opened.error().message;
+  ASSERT_TRUE((*opened)->start());
+  constexpr std::size_t kSkip = 5;
+  constexpr std::size_t kSamples = 30;
+  const auto count = [&] {
+    std::lock_guard lock(timing.mutex);
+    return timing.times.size();
+  };
+  if (!wait_for([&] { return count() >= kSkip + kSamples + 1; })) {
+    GTEST_SKIP() << "the dummy driver delivered no recorded audio";
+  }
+  (*opened)->shutdown();
+  std::lock_guard lock(timing.mutex);
+  int back_to_back = 0;
+  for (std::size_t i = kSkip + 1; i <= kSkip + kSamples; ++i) {
+    if (timing.times[i] - timing.times[i - 1] < 3ms) ++back_to_back;
+  }
+  EXPECT_LE(back_to_back, 2) << "10 ms slices arrived in bursts";
 }
 
 TEST_F(AudioHost, RecordingStopPausesDelivery) {
