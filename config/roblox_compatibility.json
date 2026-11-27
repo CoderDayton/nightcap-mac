@@ -2,6 +2,22 @@
   "schema_version": 1,
   "profiles": [
     {
+      "version_name": "0.748.0.7481526",
+      "client_version": "version-445548190fe44ee2",
+      "macho_uuid": "cb0e22d7b43d3979832a716d95b723f3",
+      "status": "supported",
+      "default_allowed": true,
+      "reason": "Played on the current Darwin layer; every client patch finds its byte pattern in this build."
+    },
+    {
+      "version_name": "0.747.0.7471481",
+      "client_version": "version-8001f8762ae44efe",
+      "macho_uuid": "d0b0a245483036089aeb584db58820ad",
+      "status": "supported",
+      "default_allowed": true,
+      "reason": "Played on the current Darwin layer; every client patch but the FFlags trace finds its byte pattern in this build, as on 0.746."
+    },
+    {
       "version_name": "0.746.0.7461264",
       "client_version": "version-2fc79d515be6449d",
       "macho_uuid": "ff9b7c5cd0cf326294d4584ff97c39ee",

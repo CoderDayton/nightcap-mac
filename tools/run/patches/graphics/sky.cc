@@ -24,7 +24,7 @@ constexpr std::array<std::string_view, 6> kSkyFaces = {"bk", "dn", "ft", "lf", "
 constexpr std::string_view kSkyName = "Sky.Skybox";
 
 // The face loads' wrapper: it hands its arguments on, with the texture slot
-// manager + 0x260 + 16 * index, and returns `out`. Unchanged in 0.746 and 0.747.
+// manager + 0x260 + 16 * index, and returns `out`. Unchanged in 0.746 to 0.748.
 constexpr std::int16_t kSkyLoad[] = {0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb, 0x89, 0xc8, 0x48, 0xc1,
                                      0xe0, 0x04, 0x48, 0x8d, 0x0c, 0x06, 0x48, 0x81, 0xc1, X,    X,    X,    X,
                                      0x0f, 0xb6, 0x45, 0x18, 0x50, 0xff, 0x75, 0x10, 0xe8, X,    X,    X,    X,
