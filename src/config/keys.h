@@ -83,6 +83,7 @@ inline constexpr Whole kHandPitch{-90, 90, "a whole number of degrees from -90 t
 template <class S, class F>
 void Visit(S& s, F&& key) {
   key("runtime.headless", "NIGHTCAP_HEADLESS", s.runtime.headless, Flag{});
+  key("runtime.app_menu_entry", "NIGHTCAP_APP_MENU_ENTRY", s.runtime.app_menu_entry, Flag{});
   key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
   key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
   key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -182,6 +183,8 @@ struct KeyDoc {
 
 inline constexpr KeyDoc kKeyDocs[] = {
     {"runtime.headless", "false", false, "Run without a window, for tests and servers (default: false)."},
+    {"runtime.app_menu_entry", "false", false,
+     "Add the AppImage you run Nightcap from to the app menu, where it also opens\nRoblox links. Packages have their own entry (default: false)."},
     {"auth.keyring", "true", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: true)."},

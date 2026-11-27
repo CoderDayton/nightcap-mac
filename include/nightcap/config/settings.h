@@ -39,6 +39,7 @@ inline constexpr int kMaximumControllerDeadzone = 50;
 
 struct RuntimeSettings {
   bool headless = false;
+  bool app_menu_entry = false;
 };
 
 struct AuthSettings {

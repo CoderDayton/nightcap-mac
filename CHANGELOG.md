@@ -24,3 +24,6 @@ This file lists Nightcap Mac's releases.
 - Roblox trusts the CA bundle set in Settings, on top of the system CAs, so mitmproxy and similar
   proxies work without Fleasion instead of showing a Connection Error. With Fleasion on, that bundle
   now adds to the system CAs as well rather than replacing them.
+- The AppImage offers to add itself to the app menu on its first run, where it also opens Roblox links.
+  The entry follows a moved AppImage, goes away with a deleted one, and can be turned off in
+  Settings > System.

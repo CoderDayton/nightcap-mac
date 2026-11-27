@@ -91,6 +91,11 @@ QVariantList AppIconController::choices() const {
   return list;
 }
 
+void AppIconController::KeepDefaultFor(std::filesystem::path entry, std::filesystem::path icon) {
+  default_entry_ = std::move(entry);
+  default_icon_ = std::move(icon);
+}
+
 bool AppIconController::choose(const QString& id) {
   if (!Known(id) || theme_root_.empty()) return false;
   if (id == current_ && error_.isEmpty()) return true;
@@ -100,6 +105,10 @@ bool AppIconController::choose(const QString& id) {
     Remove();
     std::error_code ignored;
     std::filesystem::remove(choice_file_, ignored);
+    if (!default_icon_.empty() && std::filesystem::exists(default_entry_, ignored)) {
+      QFile icon(QString::fromStdString(default_icon_.string()));
+      done = icon.open(QIODevice::ReadOnly) && Save(theme_root_ / "scalable/apps" / FileName(".svg"), icon.readAll());
+    }
   } else {
     done = Install(Source(id)) && Save(choice_file_, id.toUtf8());
     if (!done) Remove();

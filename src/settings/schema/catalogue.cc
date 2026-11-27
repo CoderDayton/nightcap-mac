@@ -181,6 +181,10 @@ std::vector<Setting> Rows() {
              "you out."),
       Toggle("runtime.headless", "Start without a window",
              "For testing. The game cannot be seen or played while this is on."),
+      Toggle("runtime.app_menu_entry", "Show in the app menu",
+             "Adds this AppImage to your app menu, with Settings. It opens Roblox links from the website unless "
+             "another app already does. The entry follows the AppImage when you move it and run it again, and goes "
+             "away when you delete it or install a Nightcap Mac package. Applies the next time Nightcap starts."),
       Pick("vr.mode", "VR",
            "Play in an OpenXR headset. When a headset is on starts in VR only if the OpenXR runtime reports one.",
            kVrModes),

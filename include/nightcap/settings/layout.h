@@ -20,6 +20,8 @@ struct Row {
   RowKind kind = RowKind::kSetting;
   // A short text field kept to the control column, not stretched across the card.
   bool short_text = false;
+  // Shown only while Settings runs from an AppImage.
+  bool appimage_only = false;
 };
 
 enum class GroupKind {

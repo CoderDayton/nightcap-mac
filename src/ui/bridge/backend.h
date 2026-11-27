@@ -47,6 +47,10 @@ struct BackendOptions {
   std::filesystem::path data_root;
   // The user's hicolor icon folder; empty leaves out the App icon card.
   std::filesystem::path icon_theme_root;
+  // Set when Settings runs from an AppImage.
+  bool appimage = false;
+  std::filesystem::path app_menu_entry;
+  std::filesystem::path appimage_icon;
   std::optional<std::filesystem::path> updater;
   std::optional<instance::InstanceDir> running;
   std::filesystem::path game_program;

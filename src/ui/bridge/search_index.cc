@@ -30,7 +30,7 @@ int Score(const QString& title, const QString& text, const QStringList& words) {
 
 }
 
-SearchIndex::SearchIndex(QObject* parent)
+SearchIndex::SearchIndex(QObject* parent, bool appimage)
     : QObject(parent), results_({"title", "detail", "where", "page", "card", "key"}, this) {
   int page_index = 0;
   int flags_page = 0;
@@ -44,6 +44,7 @@ SearchIndex::SearchIndex(QObject* parent)
             QString());
       }
       for (const settings::Row& row : group.rows) {
+        if (row.appimage_only && !appimage) continue;
         const settings::Setting* first = row.keys.empty() ? nullptr : settings::FindSetting(row.keys.front());
         if (first == nullptr) continue;
         QString extra = ToQString(row.hint);

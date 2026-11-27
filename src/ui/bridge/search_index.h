@@ -23,7 +23,7 @@ class SearchIndex : public QObject {
  public:
   static constexpr int kMaximumResults = 24;
 
-  explicit SearchIndex(QObject* parent = nullptr);
+  explicit SearchIndex(QObject* parent = nullptr, bool appimage = false);
 
   QString query() const { return query_; }
   void setQuery(const QString& query);

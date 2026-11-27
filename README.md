@@ -75,6 +75,11 @@ chmod +x Nightcap-Mac-x86_64.AppImage
 ./Nightcap-Mac-x86_64.AppImage
 ```
 
+The first run asks to add it to your app menu, where it also opens Roblox
+links from the website unless another app already does. Move the AppImage and run it once from its new place
+and the entry follows; delete it and the entry goes at the next start of any
+Nightcap. Settings > System > Runtime turns the entry on or off.
+
 ### Arch Linux
 
 `nightcap-mac-bin` installs the latest release and `nightcap-mac-git`

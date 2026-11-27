@@ -12,6 +12,7 @@
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/roblox_cache.h"
 #include "nightcap/settings/sdl_audio_devices.h"
+#include "nightcap/desktop/app_menu.h"
 #include "nightcap/settings/update_validator.h"
 #include "nightcap/update/client.h"
 
@@ -41,6 +42,11 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
                                            : paths.home() / ".local/share";
     options.icon_theme_root = base / "icons/hicolor";
   }
+  options.appimage = !desktop::running_appimage(environment).empty();
+  if (options.appimage) {
+    options.app_menu_entry = desktop::app_menu_places(environment, paths).entry;
+    options.appimage_icon = desktop::appimage_icon(environment);
+  }
   options.updater = update::find_updater(environment);
   options.running = instance::InstanceDir::from_environment();
   options.game_program = runtime::FindGameProgram(environment);
@@ -58,7 +64,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       options_(std::move(options)),
       desktop_(new Desktop(this)),
       config_(new ConfigController(options_.config, this)),
-      pages_(BuildPages(*config_, this, !options_.icon_theme_root.empty())),
+      pages_(BuildPages(*config_, this, !options_.icon_theme_root.empty(), options_.appimage)),
       fflags_(new FFlagsController(options_.fflags, &worker_, this)),
       sky_(new SkyController(options_.sky, &worker_, this)),
       font_(new FontController(options_.font_dir, &worker_, this)),
@@ -68,10 +74,11 @@ Backend::Backend(BackendOptions options, QObject* parent)
       updates_(new UpdatesController(options_.data_root, options_.updater, &worker_, this)),
       restart_(new RestartController(settings::RunningNightcap(options_.running), &worker_, this)),
       launch_(new LaunchController(options_.game_program, this)),
-      search_(new SearchIndex(this)),
+      search_(new SearchIndex(this, options_.appimage)),
       presence_(new PresencePreview(config_, this)),
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
       app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)) {
+  app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);
   connect(config_, &ConfigController::actionRequested, this, &Backend::OnAction);
   connect(config_, &ConfigController::statusChanged, this,
           [this] { SetStatus(config_->status(), config_->canUndo() && !config_->status().isEmpty()); });

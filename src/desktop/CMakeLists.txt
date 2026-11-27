@@ -1,7 +1,7 @@
 # Copyright 2026 CoderDayton
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-add_library(nightcap_desktop STATIC appearance.cc browser.cc dialog.cc notification.cc)
+add_library(nightcap_desktop STATIC app_menu.cc appearance.cc browser.cc dialog.cc link_defaults.cc notification.cc)
 add_library(Nightcap::Desktop ALIAS nightcap_desktop)
 target_include_directories(nightcap_desktop PUBLIC "${PROJECT_SOURCE_DIR}/include")
 find_package(Threads REQUIRED)

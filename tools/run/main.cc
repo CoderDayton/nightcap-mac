@@ -57,6 +57,7 @@
 #include "nightcap/loader/linker.h"
 #include "nightcap/runtime/env.h"
 #include "nightcap/runtime/paths.h"
+#include "nightcap/desktop/app_menu.h"
 #include "nightcap/desktop/dialog.h"
 #include "nightcap/diagnostics/session_log.h"
 #include "nightcap/diagnostics/support_bundle.h"
@@ -786,6 +787,16 @@ std::optional<nightcap::runtime::GameTheme> theme_setting(nightcap::config::Them
   return std::nullopt;
 }
 
+bool save_setting(const nightcap::runtime::Paths& paths, std::string_view key, std::string value) {
+  const nightcap::config::ConfigText read = nightcap::config::ReadConfigText(paths.config_file());
+  const nightcap::config::Edit edit{std::string(key), std::move(value)};
+  const nightcap::config::TextEdit edited =
+      read ? nightcap::config::SaveConfigEdits(paths.config_file(), read.text, std::span(&edit, 1))
+           : nightcap::config::TextEdit{{}, read.error};
+  if (!edited) std::fprintf(stderr, "[nightcap] %s: %s\n", std::string(key).c_str(), edited.error.c_str());
+  return static_cast<bool>(edited);
+}
+
 void sync_theme(const nightcap::runtime::Paths& paths, nightcap::config::Theme setting) {
   using nightcap::runtime::GameTheme;
   const bool desktop_dark = desktop_prefers_dark();
@@ -801,13 +812,7 @@ void sync_theme(const nightcap::runtime::Paths& paths, nightcap::config::Theme s
     saved = saved && written.has_value();
   }
   if (plan && plan->write_setting) {
-    const nightcap::config::ConfigText read = nightcap::config::ReadConfigText(paths.config_file());
-    const nightcap::config::Edit edit{"appearance.theme", std::string(nightcap::runtime::GameThemeName(theme))};
-    const nightcap::config::TextEdit edited =
-        read ? nightcap::config::SaveConfigEdits(paths.config_file(), read.text, std::span(&edit, 1))
-             : nightcap::config::TextEdit{{}, read.error};
-    if (!edited) std::fprintf(stderr, "[nightcap] theme: %s\n", edited.error.c_str());
-    saved = saved && static_cast<bool>(edited);
+    saved = save_setting(paths, "appearance.theme", std::string(nightcap::runtime::GameThemeName(theme))) && saved;
   }
   if (saved) (void)nightcap::runtime::WriteSyncedTheme(synced, theme);
   const bool dark = theme == GameTheme::kDark || (theme == GameTheme::kSystem && desktop_dark);
@@ -815,6 +820,63 @@ void sync_theme(const nightcap::runtime::Paths& paths, nightcap::config::Theme s
                                         : nightcap::darwin::appkit::Appearance::kLight);
   std::fprintf(stderr, "[nightcap] theme: %s, %s\n", std::string(nightcap::runtime::GameThemeName(theme)).c_str(),
                dark ? "dark" : "light");
+}
+
+// Desktops that read mimeinfo.cache learn of a new link handler from it. Run
+// from the host's own folders: the AppImage's copy of PATH leads into it.
+void refresh_app_cache(const std::filesystem::path& applications) {
+  for (const char* dir : {"/usr/local/bin", "/usr/bin", "/bin"}) {
+    const std::filesystem::path program = std::filesystem::path(dir) / "update-desktop-database";
+    if (::access(program.c_str(), X_OK) != 0) continue;
+    const nightcap::Result<void> started = nightcap::instance::spawn_detached(
+        {program, {program.string(), "-q", applications.string()}, {"PATH=/usr/local/bin:/usr/bin:/bin"}, {}});
+    if (!started) std::fprintf(stderr, "[appimage] %s\n", started.error().message.c_str());
+    return;
+  }
+}
+
+// An AppImage asks once to join the app menu, then keeps its entry in step
+// with runtime.app_menu_entry and with where the AppImage now is.
+void sync_app_menu(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
+                   nightcap::config::Settings& settings, bool headless) {
+  namespace desktop = nightcap::desktop;
+  const desktop::AppMenuPlaces places = desktop::app_menu_places(environment, paths);
+  const std::filesystem::path appimage = desktop::running_appimage(environment);
+  if (!headless && desktop::should_ask_for_app_menu(places, appimage, settings.runtime.app_menu_entry)) {
+    const std::optional<desktop::DialogHelper> dialogs = desktop::DialogHelper::Find(environment);
+    const std::optional<std::size_t> answer =
+        dialogs ? dialogs->Ask("Add Nightcap to the app menu?",
+                               "It opens this AppImage and Roblox links from the website. You can change this "
+                               "in Settings > System.",
+                               {"Not Now", "Add"})
+                : std::nullopt;
+    // An "Add" that could not be saved asks again next time.
+    if (answer && *answer == 1 && save_setting(paths, "runtime.app_menu_entry", "true")) {
+      settings.runtime.app_menu_entry = true;
+    }
+    if (answer && (*answer != 1 || settings.runtime.app_menu_entry)) {
+      if (const auto noted = desktop::note_app_menu_asked(places); !noted) {
+        std::fprintf(stderr, "[appimage] %s\n", noted.error().message.c_str());
+      }
+    }
+  }
+  const auto updated =
+      desktop::update_app_menu(places, appimage, desktop::appimage_icon(environment), settings.runtime.app_menu_entry);
+  if (!updated) {
+    std::fprintf(stderr, "[appimage] app menu entry: %s\n", updated.error().message.c_str());
+    return;
+  }
+  for (const std::string& warning : updated->warnings) std::fprintf(stderr, "[appimage] %s\n", warning.c_str());
+  if (updated->took_links) std::fputs("[appimage] Roblox links now open this AppImage\n", stderr);
+  if (updated->change != desktop::AppMenuChange::kNone) refresh_app_cache(places.entry.parent_path());
+  switch (updated->change) {
+    case desktop::AppMenuChange::kAdded: std::fprintf(stderr, "[appimage] added to the app menu\n"); break;
+    case desktop::AppMenuChange::kUpdated:
+      std::fprintf(stderr, "[appimage] app menu entry now opens %s\n", appimage.c_str());
+      break;
+    case desktop::AppMenuChange::kRemoved: std::fprintf(stderr, "[appimage] removed the app menu entry\n"); break;
+    case desktop::AppMenuChange::kNone: break;
+  }
 }
 
 // The client reads its FFlags and assets from its bundle; Nightcap's are laid
@@ -1009,6 +1071,7 @@ int main(int argc, char** argv, char** envp) {
     bool forwarded = false;
     session = start_session(environment, paths, &headless, link, &forwarded);
     if (!session) return forwarded ? 0 : 1;
+    sync_app_menu(environment, paths, session->settings, headless);
     session->support_watch = start_support_watch(session->log);
     report_launch_policy(launch_policy);
     if (!start_performance(session->settings, performance)) return 1;

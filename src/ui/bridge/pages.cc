@@ -42,11 +42,13 @@ bool Typed(SettingItem::Kind kind) {
          kind == SettingItem::HostPort;
 }
 
-RecordList* BuildRows(const ConfigController& config, const settings::Group& group, QObject* parent) {
+RecordList* BuildRows(const ConfigController& config, const settings::Group& group, bool appimage,
+                      QObject* parent) {
   auto* rows = new RecordList(
       {"label", "note", "placeholder", "unit", "zeroLabel", "joiner", "together", "wide", "fill", "items", "keys"},
       parent);
   for (const settings::Row& row : group.rows) {
+    if (row.appimage_only && !appimage) continue;
     QList<QObject*> items;
     QStringList keys;
     for (std::string_view key : row.keys) {
@@ -67,25 +69,26 @@ RecordList* BuildRows(const ConfigController& config, const settings::Group& gro
   return rows;
 }
 
-RecordList* BuildCards(const ConfigController& config, const settings::Page& page, bool app_icon, QObject* parent) {
+RecordList* BuildCards(const ConfigController& config, const settings::Page& page, bool app_icon, bool appimage,
+                       QObject* parent) {
   auto* cards = new RecordList({"cardId", "kind", "title", "description", "switchItem", "rows"}, parent);
   for (const settings::Group& group : page.groups) {
     if (group.kind == settings::GroupKind::kAppIcon && !app_icon) continue;
     cards->Append({ToQString(group.id), KindName(group.kind), ToQString(group.title), ToQString(group.description),
                    QVariant::fromValue(config.Find(group.switch_key)),
-                   QVariant::fromValue(BuildRows(config, group, cards))});
+                   QVariant::fromValue(BuildRows(config, group, appimage, cards))});
   }
   return cards;
 }
 
 }
 
-RecordList* BuildPages(const ConfigController& config, QObject* parent, bool app_icon) {
+RecordList* BuildPages(const ConfigController& config, QObject* parent, bool app_icon, bool appimage) {
   auto* pages = new RecordList({"pageId", "title", "subtitle", "glyph", "kind", "cards"}, parent);
   for (const settings::Page& page : settings::Layout()) {
     pages->Append({ToQString(page.id), ToQString(page.title), ToQString(page.subtitle), ToQString(page.icon),
                    page.kind == settings::PageKind::kFlags ? QStringLiteral("flags") : QStringLiteral("settings"),
-                   QVariant::fromValue(BuildCards(config, page, app_icon, pages))});
+                   QVariant::fromValue(BuildCards(config, page, app_icon, appimage, pages))});
   }
   return pages;
 }

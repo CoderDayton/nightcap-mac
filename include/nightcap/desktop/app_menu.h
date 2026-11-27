@@ -1,0 +1,58 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "nightcap/base/result.h"
+#include "nightcap/runtime/env.h"
+#include "nightcap/runtime/paths.h"
+
+namespace nightcap::desktop {
+
+// Packages install their own entry; an AppImage has none until it adds this.
+inline constexpr char kAppMenuEntryName[] = "io.github.CoderDayton.nightcap-mac.appimage.desktop";
+
+struct AppMenuPlaces {
+  std::filesystem::path entry;
+  // Named like the packages' icon, so the App icon choice in Settings applies.
+  std::filesystem::path icon;
+  std::filesystem::path icon_choice;
+  std::filesystem::path asked;
+  std::vector<std::filesystem::path> package_entries;
+  // Where desktops look up the default app for a link, in the spec's order.
+  std::vector<std::filesystem::path> link_defaults;
+  std::filesystem::path user_link_defaults;
+};
+
+AppMenuPlaces app_menu_places(const runtime::Environment& environment, const runtime::Paths& paths);
+
+std::filesystem::path running_appimage(const runtime::Environment& environment);
+
+std::filesystem::path appimage_icon(const runtime::Environment& environment);
+
+// Fails for a path a desktop entry can't hold (a line break or other control
+// character).
+Result<std::string> app_menu_entry(const std::filesystem::path& appimage);
+
+bool should_ask_for_app_menu(const AppMenuPlaces& places, const std::filesystem::path& appimage, bool wanted);
+Result<void> note_app_menu_asked(const AppMenuPlaces& places);
+
+enum class AppMenuChange { kNone, kAdded, kUpdated, kRemoved };
+
+struct AppMenuUpdate {
+  AppMenuChange change = AppMenuChange::kNone;
+  // Roblox links had no default app, so they now open the entry.
+  bool took_links = false;
+  // Problems that left the entry usable, such as an unreadable icon.
+  std::vector<std::string> warnings;
+};
+
+Result<AppMenuUpdate> update_app_menu(const AppMenuPlaces& places, const std::filesystem::path& appimage,
+                                      const std::filesystem::path& icon_source, bool wanted);
+
+}

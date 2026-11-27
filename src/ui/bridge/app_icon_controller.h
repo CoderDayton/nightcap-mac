@@ -31,6 +31,10 @@ class AppIconController : public QObject {
   QString current() const { return current_; }
   QString error() const { return error_; }
 
+  // An AppImage's menu entry has no package icon to fall back to: while
+  // `entry` exists, the default puts `icon` back instead of leaving none.
+  void KeepDefaultFor(std::filesystem::path entry, std::filesystem::path icon);
+
   Q_INVOKABLE bool choose(const QString& id);
   Q_INVOKABLE void dismiss();
 
@@ -44,6 +48,8 @@ class AppIconController : public QObject {
 
   std::filesystem::path theme_root_;
   std::filesystem::path choice_file_;
+  std::filesystem::path default_entry_;
+  std::filesystem::path default_icon_;
   QString current_;
   QString error_;
 };

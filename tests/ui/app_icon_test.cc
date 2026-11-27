@@ -77,6 +77,28 @@ TEST_F(AppIconTest, TheDefaultRemovesOnlyNightcapsIcons) {
   EXPECT_TRUE(fs::exists(other));
 }
 
+TEST_F(AppIconTest, TheDefaultPutsBackTheAppImagesIconWhileItsMenuEntryExists) {
+  const fs::path base(dir_.path().toStdString());
+  const fs::path entry = base / "applications/io.github.CoderDayton.nightcap-mac.appimage.desktop";
+  const fs::path bundled = base / "mount/io.github.CoderDayton.nightcap-mac.svg";
+  fs::create_directories(bundled.parent_path());
+  ASSERT_TRUE(QFile::copy(":/qt/qml/Nightcap/app_icons/midnight.svg", QString::fromStdString(bundled.string())));
+  AppIconController icons(Root(), Choice());
+  icons.KeepDefaultFor(entry, bundled);
+  ASSERT_TRUE(icons.choose("orchid"));
+  ASSERT_TRUE(icons.choose("midnight"));
+  EXPECT_FALSE(fs::exists(Svg())) << "no entry, so no icon is kept";
+  fs::create_directories(entry.parent_path());
+  QFile written(QString::fromStdString(entry.string()));
+  ASSERT_TRUE(written.open(QIODevice::WriteOnly));
+  written.close();
+  ASSERT_TRUE(icons.choose("orchid"));
+  ASSERT_TRUE(icons.choose("midnight"));
+  ASSERT_TRUE(fs::exists(Svg()));
+  EXPECT_EQ(fs::file_size(Svg()), fs::file_size(bundled));
+  EXPECT_FALSE(fs::exists(Png(48)));
+}
+
 TEST_F(AppIconTest, RejectsAnUnknownChoice) {
   AppIconController icons(Root(), Choice());
   EXPECT_FALSE(icons.choose("../../evil"));

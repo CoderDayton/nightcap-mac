@@ -136,9 +136,11 @@ constexpr Row kSignInRows[] = {
 constexpr std::string_view kStorageKeys[] = {"roblox_cache", "config_folder"};
 constexpr Row kStorageRows[] = {{.keys = At(kStorageKeys, 0), .label = "Roblox cache"},
                                 {.keys = At(kStorageKeys, 1), .label = "Config folder"}};
-constexpr std::string_view kRuntimeKeys[] = {"runtime.headless"};
+constexpr std::string_view kRuntimeKeys[] = {"runtime.headless", "runtime.app_menu_entry"};
 constexpr Row kRuntimeRows[] = {
-    {.keys = At(kRuntimeKeys, 0), .label = "No window", .hint = "For testing; the game can't be seen or played"}};
+    {.keys = At(kRuntimeKeys, 0), .label = "No window", .hint = "For testing; the game can't be seen or played"},
+    {.keys = At(kRuntimeKeys, 1), .label = "In the app menu", .hint = "This AppImage, and the Roblox links it opens",
+     .appimage_only = true}};
 
 constexpr Group kGame[] = {
     {"frame_rate", "Frame rate", "Roblox setting leaves the cap to the in-game menu", kFrameRows},
