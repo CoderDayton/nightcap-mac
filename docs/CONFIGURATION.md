@@ -6,6 +6,7 @@ Every `config.yaml` key, environment variable, command and flag of Nightcap's Ma
 - [Files and folders](#files-and-folders)
 - [config.yaml](#configyaml)
 - [Mouse and keyboard](#mouse-and-keyboard)
+- [Proxies that read TLS](#proxies-that-read-tls)
 - [Environment variables](#environment-variables)
 - [nightcap](#nightcap)
 - [nightcap-updater](#nightcap-updater)
@@ -102,7 +103,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `network.proxy_host`, `proxy_port` | unset | `NIGHTCAP_HTTP_PROXY_HOST`, `NIGHTCAP_HTTP_PROXY_PORT` | set together; host has no scheme; port 1 to 65535 |
 | `network.proxy_scheme` | `http` | `NIGHTCAP_HTTP_PROXY_SCHEME` | `http` or `socks5`; needs a host |
 | `network.proxy_username`, `proxy_password` | unset | `NIGHTCAP_HTTP_PROXY_USERNAME`, `NIGHTCAP_HTTP_PROXY_PASSWORD` | set together, username not empty, fixed proxy required. Stored as plain text |
-| `network.ca_bundle` | unset | `NIGHTCAP_CA_BUNDLE` | absolute path to a PEM bundle |
+| `network.ca_bundle` | unset | `NIGHTCAP_CA_BUNDLE` | absolute path to a PEM file of extra CAs; see [Proxies that read TLS](#proxies-that-read-tls) |
 | `integrations.fleasion.enabled` | `false` | `NIGHTCAP_FLEASION_ENABLED` | trust Fleasion's CA. Starts without Fleasion, with a notice, if its CA is unreadable or nothing listens on its port |
 | `integrations.fleasion.proxy_mode` | `env` | `NIGHTCAP_FLEASION_PROXY_MODE` | `env` or `hosts`; `hosts` takes no proxy |
 | `integrations.fleasion.proxy_port` | `58443` | `NIGHTCAP_FLEASION_PROXY_PORT` | in `env` mode a fixed proxy must be `http://127.0.0.1:<this port>` |
@@ -145,6 +146,22 @@ Roblox's Mac client expects a Mac. Nightcap makes these behave the Linux way:
 - **Losing focus** releases any held mouse button. Roblox ignores pointer
   movement until the window has focus again.
 - **Touchscreens** work as a mouse. The Mac client has no multi-touch input.
+
+## Proxies that read TLS
+
+mitmproxy, Charles and TLS-inspecting work networks sign Roblox's traffic with
+their own CA. Put that CA in a PEM file and set it as `network.ca_bundle`
+(Settings → Network → **CA bundle (PEM)**). Nightcap gives Roblox the system
+CAs plus the certificates in that file, so the game connects through the proxy
+and without it. For mitmproxy on its default port:
+
+1. Start mitmproxy once so it writes `~/.mitmproxy/mitmproxy-ca-cert.pem`.
+2. Set **CA bundle (PEM)** to the full path of that file.
+3. Set **Fixed proxy** to `127.0.0.1:8080`, and leave **Use Fleasion** off.
+
+Nightcap's own lookups (Discord place names, server locations) trust the same
+set. With Fleasion on, its CA is added on top. The launch stops with a message
+if the file can't be read or holds no certificates.
 
 ## Environment variables
 

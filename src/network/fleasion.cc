@@ -132,8 +132,7 @@ std::optional<std::string> encode(const std::vector<const X509*>& certificates) 
   return std::string(data, static_cast<std::size_t>(size));
 }
 
-Result<void> install(const fs::path& bundle, const std::string& contents) {
-  const std::string failure = "cannot write generated Fleasion CA bundle: " + bundle.string();
+Result<void> install(const fs::path& bundle, const std::string& contents, const std::string& failure) {
   std::error_code error;
   if (bundle.has_parent_path()) fs::create_directories(bundle.parent_path(), error);
   if (error) return fail(failure);
@@ -151,6 +150,22 @@ bool directory_exists(const fs::path& path) {
   return fs::is_directory(path, error);
 }
 
+}
+
+fs::path system_ca_bundle(const runtime::Environment& environment) {
+  std::vector<fs::path> candidates;
+  if (const auto chosen = environment.Get("SSL_CERT_FILE")) candidates.emplace_back(*chosen);
+  candidates.emplace_back(X509_get_default_cert_file());
+  // Debian/Arch, Arch/Alpine, Fedora/RHEL and openSUSE layouts.
+  for (const char* known : {"/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem",
+                            "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem"}) {
+    candidates.emplace_back(known);
+  }
+  for (const fs::path& candidate : candidates) {
+    std::error_code error;
+    if (candidate.is_absolute() && fs::is_regular_file(candidate, error)) return candidate;
+  }
+  return {};
 }
 
 fs::path fleasion_certificate_path(const runtime::Environment& environment, const fs::path& home) {
@@ -187,9 +202,51 @@ Result<int> build_fleasion_bundle(const fs::path& certificate, const fs::path& b
   }
   kept.push_back(ca.get());
   const auto contents = encode(kept);
-  if (!contents) return fail("cannot write generated Fleasion CA bundle: " + bundle.string());
-  NIGHTCAP_TRY_VOID(install(bundle, *contents));
+  const std::string unwritable = "cannot write generated Fleasion CA bundle: " + bundle.string();
+  if (!contents) return fail(unwritable);
+  NIGHTCAP_TRY_VOID(install(bundle, *contents, unwritable));
   return static_cast<int>(base->size());
+}
+
+Result<int> build_client_bundle(const fs::path& source, const fs::path& system, const fs::path& bundle) {
+  const ErrorQueueGuard guard;
+  if (same_file(bundle, source) || same_file(bundle, system)) {
+    return fail("the CA bundle must be outside the copy Roblox reads");
+  }
+  const std::string unreadable = "cannot read the CA bundle at " + source.string();
+  const auto text = read_source(source);
+  if (!text) return fail(unreadable);
+  auto added = read_all_certificates(*text);
+  if (!added) return fail(unreadable);
+  if (added->empty()) return fail("the CA bundle at " + source.string() + " holds no PEM certificates");
+  std::vector<X509Ptr> roots;
+  if (!system.empty()) {
+    const std::string unreadable_system = "cannot read the system CA bundle at " + system.string();
+    const auto system_text = read_source(system);
+    if (!system_text) return fail(unreadable_system);
+    auto read = read_all_certificates(*system_text);
+    if (!read) return fail(unreadable_system);
+    roots = std::move(*read);
+  }
+  if (roots.size() + added->size() > static_cast<std::size_t>(INT_MAX)) {
+    return fail("the CA bundles hold too many certificates");
+  }
+  std::vector<const X509*> kept;
+  kept.reserve(roots.size() + added->size());
+  for (const X509Ptr& entry : roots) kept.push_back(entry.get());
+  int count = 0;
+  for (const X509Ptr& entry : *added) {
+    const auto known = std::find_if(kept.begin(), kept.end(),
+                                    [&](const X509* other) { return X509_cmp(other, entry.get()) == 0; });
+    if (known != kept.end()) continue;
+    kept.push_back(entry.get());
+    ++count;
+  }
+  const std::string unwritable = "cannot write the CA bundle for Roblox: " + bundle.string();
+  const auto contents = encode(kept);
+  if (!contents) return fail(unwritable);
+  NIGHTCAP_TRY_VOID(install(bundle, *contents, unwritable));
+  return count;
 }
 
 bool accepts_connections(int port, std::chrono::milliseconds timeout) {

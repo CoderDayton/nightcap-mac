@@ -154,7 +154,7 @@ constexpr Group kLook[] = {
     {"files", "Custom files", "Your own assets and textures in place of Roblox's", kFilesRows}};
 constexpr Group kNetwork[] = {
     {"proxy", "Proxy", "Route Roblox through an HTTP or SOCKS5 proxy", kProxyRows},
-    {"certificates", "Certificates", "The CA certificates Roblox trusts, as one PEM file", kCertificateRows},
+    {"certificates", "Certificates", "CAs Roblox trusts besides the system ones, as one PEM file", kCertificateRows},
     {"fleasion", "Fleasion", "Trust Fleasion's certificate without editing Roblox files", kFleasionRows,
      "integrations.fleasion.enabled", GroupKind::kFleasion}};
 constexpr Group kDiscord[] = {

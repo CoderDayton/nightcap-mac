@@ -456,13 +456,18 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
 }
 
 std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths);
+std::filesystem::path client_bundle(const nightcap::runtime::Paths& paths);
 
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
 nightcap::network::HttpOptions http_options(const nightcap::config::Settings& settings,
                                             const nightcap::runtime::Paths& paths) {
   nightcap::network::HttpOptions options;
   options.proxy = nightcap::config::EffectiveProxy(settings);
-  options.ca_bundle = settings.fleasion.enabled ? std::optional(fleasion_bundle(paths)) : settings.network.ca_bundle;
+  if (settings.fleasion.enabled) {
+    options.ca_bundle = fleasion_bundle(paths);
+  } else if (settings.network.ca_bundle) {
+    options.ca_bundle = client_bundle(paths);
+  }
   return options;
 }
 #endif
@@ -541,8 +546,50 @@ std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths) {
   return paths.cache_root() / "fleasion/cacert.pem";
 }
 
-// Config, instance lock and session log, in that order, so a second launch
-// leaves no log behind. Returns nothing when the launch must stop.
+std::filesystem::path client_bundle(const nightcap::runtime::Paths& paths) {
+  return paths.cache_root() / "ca-bundle/cacert.pem";
+}
+
+// The CA files Roblox and Nightcap's lookups trust. Returns false when the
+// launch must stop.
+bool prepare_trust(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
+                   nightcap::config::Settings& settings) {
+  const std::filesystem::path system = nightcap::network::system_ca_bundle(environment);
+  // Roblox reads only the bundle in its app; a bad file there fails every request.
+  if (settings.network.ca_bundle) {
+    const auto trust = nightcap::network::build_client_bundle(*settings.network.ca_bundle, system, client_bundle(paths));
+    if (!trust) {
+      const std::string error = trust.error().message + "; fix or clear Network > Certificates in Settings";
+      std::fprintf(stderr, "nightcap: %s\n", error.c_str());
+      (void)nightcap::desktop::ShowFailureDialog(environment, error);
+      return false;
+    }
+    if (system.empty()) {
+      std::fprintf(stderr, "[network] no system CA bundle found; Roblox trusts only %s\n",
+                   settings.network.ca_bundle->c_str());
+    } else {
+      std::fprintf(stderr, "[network] Roblox trusts %s and %d more from %s\n", system.c_str(), *trust,
+                   settings.network.ca_bundle->c_str());
+    }
+  }
+  // Fleasion intercepts TLS, so the client must trust its CA or every request fails.
+  if (settings.fleasion.enabled) {
+    const std::filesystem::path base = settings.network.ca_bundle ? client_bundle(paths) : system;
+    const auto trust = nightcap::network::build_fleasion_bundle(
+        settings.fleasion.ca_certificate.value_or(
+            nightcap::network::fleasion_certificate_path(environment, paths.home())),
+        base, fleasion_bundle(paths), std::time(nullptr));
+    if (!trust) {
+      std::fprintf(stderr, "nightcap: %s; starting without Fleasion\n", trust.error().message.c_str());
+      settings.fleasion.enabled = false;
+    }
+  }
+  return true;
+}
+
+// Config, instance lock, network setup and session log, in that order, so a
+// second launch hands its link over without touching files the running one
+// uses, and leaves no log behind. Returns nothing when the launch must stop.
 std::optional<Session> start_session(const nightcap::runtime::Environment& environment,
                                      const nightcap::runtime::Paths& paths, bool* headless, const std::string& link,
                                      bool* forwarded) {
@@ -558,52 +605,6 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     return std::nullopt;
   }
   nightcap::config::Settings settings = config.settings;
-  // With nothing on Fleasion's port its proxy would fail every request,
-  // the update included, so this launch goes without it.
-  if (settings.fleasion.enabled && settings.fleasion.proxy_mode == nightcap::config::FleasionProxyMode::kEnvironment &&
-      !nightcap::network::accepts_connections(settings.fleasion.proxy_port, std::chrono::milliseconds(250))) {
-    std::fprintf(stderr, "nightcap: nothing is listening on Fleasion's proxy port %d; starting without Fleasion\n",
-                 settings.fleasion.proxy_port);
-    settings.fleasion.enabled = false;
-  }
-  // Fleasion intercepts TLS, so the client must trust its CA or every request fails.
-  if (settings.fleasion.enabled) {
-    std::filesystem::path base = settings.network.ca_bundle.value_or(std::filesystem::path{});
-    for (const char* system : {"/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt"}) {
-      std::error_code missing;
-      if (base.empty() && std::filesystem::is_regular_file(system, missing)) base = system;
-    }
-    const auto trust = nightcap::network::build_fleasion_bundle(
-        settings.fleasion.ca_certificate.value_or(
-            nightcap::network::fleasion_certificate_path(environment, paths.home())),
-        base, fleasion_bundle(paths), std::time(nullptr));
-    if (!trust) {
-      std::fprintf(stderr, "nightcap: %s; starting without Fleasion\n", trust.error().message.c_str());
-      settings.fleasion.enabled = false;
-    }
-  }
-#ifdef NIGHTCAP_HAS_NETWORK_GIO
-  if (settings.network.use_system_proxy && !nightcap::config::EffectiveProxy(settings)) {
-    const auto system = nightcap::network::resolve_system_proxy();
-    if (!system) {
-      std::fprintf(stderr, "[nightcap] system proxy: %s; connecting directly\n", system.error().message.c_str());
-    } else if (const auto& proxy = *system) {
-      settings.network.proxy_host = proxy->host;
-      settings.network.proxy_port = std::to_string(proxy->port);
-      settings.network.proxy_scheme = std::string(nightcap::network::scheme_name(proxy->scheme));
-      settings.network.use_system_proxy = false;
-      std::fprintf(stderr, "[nightcap] system proxy: %s\n", nightcap::network::proxy_url(*proxy).c_str());
-    }
-  }
-#endif
-  std::string error;
-  if (!nightcap::config::ExportEnvironment(settings, &error)) {
-    std::fprintf(stderr, "nightcap: %s\n", error.c_str());
-    return std::nullopt;
-  }
-  nightcap::graphics::SetPresentModePolicy(
-      nightcap::graphics::ResolvePresentModePolicy(settings.graphics.present_mode, settings.graphics.vsync));
-  *headless = *headless || settings.runtime.headless;
 
   // The updater's test launch runs beside the user's session, on its own lock.
   (void)nightcap::runtime::Paths::EnsureDirectory(paths.state_root());
@@ -634,6 +635,38 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     std::fputs("nightcap: Nightcap is already running\n", stderr);
     return std::nullopt;
   }
+
+  // With nothing on Fleasion's port its proxy would fail every request,
+  // the update included, so this launch goes without it.
+  if (settings.fleasion.enabled && settings.fleasion.proxy_mode == nightcap::config::FleasionProxyMode::kEnvironment &&
+      !nightcap::network::accepts_connections(settings.fleasion.proxy_port, std::chrono::milliseconds(250))) {
+    std::fprintf(stderr, "nightcap: nothing is listening on Fleasion's proxy port %d; starting without Fleasion\n",
+                 settings.fleasion.proxy_port);
+    settings.fleasion.enabled = false;
+  }
+  if (!prepare_trust(environment, paths, settings)) return std::nullopt;
+#ifdef NIGHTCAP_HAS_NETWORK_GIO
+  if (settings.network.use_system_proxy && !nightcap::config::EffectiveProxy(settings)) {
+    const auto system = nightcap::network::resolve_system_proxy();
+    if (!system) {
+      std::fprintf(stderr, "[nightcap] system proxy: %s; connecting directly\n", system.error().message.c_str());
+    } else if (const auto& proxy = *system) {
+      settings.network.proxy_host = proxy->host;
+      settings.network.proxy_port = std::to_string(proxy->port);
+      settings.network.proxy_scheme = std::string(nightcap::network::scheme_name(proxy->scheme));
+      settings.network.use_system_proxy = false;
+      std::fprintf(stderr, "[nightcap] system proxy: %s\n", nightcap::network::proxy_url(*proxy).c_str());
+    }
+  }
+#endif
+  std::string error;
+  if (!nightcap::config::ExportEnvironment(settings, &error)) {
+    std::fprintf(stderr, "nightcap: %s\n", error.c_str());
+    return std::nullopt;
+  }
+  nightcap::graphics::SetPresentModePolicy(
+      nightcap::graphics::ResolvePresentModePolicy(settings.graphics.present_mode, settings.graphics.vsync));
+  *headless = *headless || settings.runtime.headless;
   setenv(nightcap::instance::kInstanceDirVariable, dir->path().c_str(), 1);
 
   std::shared_ptr<nightcap::instance::Channel> channel;
@@ -809,6 +842,9 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
   }
   nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);
   if (nightcap::run::fflags_trace_enabled(environment)) nightcap::run::report_submitted_flags(json);
+  if (!settings.fleasion.enabled && settings.network.ca_bundle) {
+    nightcap::darwin::overlay_file(bundle / "Contents/Resources/ssl/cacert.pem", client_bundle(paths));
+  }
   if (settings.fleasion.enabled) {
     nightcap::darwin::overlay_file(bundle / "Contents/Resources/ssl/cacert.pem", fleasion_bundle(paths));
     if (settings.fleasion.clear_cache_on_launch) {

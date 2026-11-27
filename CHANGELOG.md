@@ -21,3 +21,6 @@ This file lists Nightcap Mac's releases.
 - Your mic reaches voice chat every 10 ms, evenly, instead of in choppy bursts.
 - Settings > Game > Input has a Stick deadzone slider, off by default, for controllers that drift.
   The config key is `input.controller_deadzone`.
+- Roblox trusts the CA bundle set in Settings, on top of the system CAs, so mitmproxy and similar
+  proxies work without Fleasion instead of showing a Connection Error. With Fleasion on, that bundle
+  now adds to the system CAs as well rather than replacing them.

@@ -369,6 +369,63 @@ TEST_F(FleasionBundleTest, AnUnwritableBundleLeavesNothingBehind) {
   EXPECT_EQ(names_in(occupied), (std::set<std::string>{"child"}));
 }
 
+TEST_F(FleasionBundleTest, AClientBundleAddsTheUsersCertificatesToTheSystemOnes) {
+  const fs::path system = directory_.path() / "system.pem";
+  put(system, root(0).pem + root(2).pem);
+  const fs::path source = directory_.path() / "mitm.pem";
+  // root(1) is new; root(2) is already a system root and is not repeated.
+  put(source, "# proxy CA\n" + ca().key + ca().pem + root(2).pem + root(1).pem);
+  const fs::path bundle = directory_.path() / "out" / "cacert.pem";
+  const auto count = build_client_bundle(source, system, bundle);
+  ASSERT_TRUE(count) << count.error().message;
+  EXPECT_EQ(*count, 2);
+  EXPECT_EQ(ERR_peek_error(), 0u);
+  const std::string written = slurp(bundle);
+  EXPECT_EQ(written, root(0).pem + root(2).pem + ca().pem + root(1).pem);
+  EXPECT_EQ(written.find("PRIVATE KEY"), std::string::npos);
+  EXPECT_EQ(mode_of(bundle), 0600u);
+}
+
+TEST_F(FleasionBundleTest, AClientBundleWithoutASystemBundleHoldsTheUsersOnly) {
+  const fs::path source = directory_.path() / "mitm.pem";
+  put(source, ca().pem);
+  const fs::path bundle = directory_.path() / "cacert.pem";
+  const auto count = build_client_bundle(source, {}, bundle);
+  ASSERT_TRUE(count) << count.error().message;
+  EXPECT_EQ(*count, 1);
+  EXPECT_EQ(slurp(bundle), ca().pem);
+}
+
+TEST_F(FleasionBundleTest, AClientBundleNeedsReadableCertificates) {
+  const fs::path bundle = directory_.path() / "cacert.pem";
+  const fs::path missing = directory_.path() / "missing.pem";
+  auto result = build_client_bundle(missing, base_file_, bundle);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message, "cannot read the CA bundle at " + missing.string());
+  const fs::path empty = directory_.path() / "empty.pem";
+  put(empty, "not a certificate\n");
+  result = build_client_bundle(empty, base_file_, bundle);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message, "the CA bundle at " + empty.string() + " holds no PEM certificates");
+  result = build_client_bundle(ca_file_, missing, bundle);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message, "cannot read the system CA bundle at " + missing.string());
+  put(bundle, ca().pem);
+  result = build_client_bundle(bundle, base_file_, bundle);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message, "the CA bundle must be outside the copy Roblox reads");
+  EXPECT_EQ(ERR_peek_error(), 0u);
+}
+
+TEST_F(FleasionBundleTest, TheSystemBundleHonorsSslCertFile) {
+  EXPECT_EQ(system_ca_bundle(MapEnvironment({{"SSL_CERT_FILE", base_file_.string()}})), base_file_);
+  // A relative or missing choice falls through to the distro's bundle.
+  const fs::path distro = system_ca_bundle(MapEnvironment());
+  EXPECT_EQ(system_ca_bundle(MapEnvironment({{"SSL_CERT_FILE", "base.pem"}})), distro);
+  EXPECT_EQ(system_ca_bundle(MapEnvironment({{"SSL_CERT_FILE", (directory_.path() / "none.pem").string()}})),
+            distro);
+}
+
 TEST(FleasionCertificatePathTest, UsesAnAbsoluteXdgConfigHomeOrTheHomeConfig) {
   EXPECT_EQ(fleasion_certificate_path(MapEnvironment({{"XDG_CONFIG_HOME", "/xdg"}}), "/home/u"),
             fs::path("/xdg/Fleasion/proxy_ca/ca.crt"));
