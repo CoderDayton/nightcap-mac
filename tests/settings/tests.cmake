@@ -30,6 +30,11 @@ target_link_libraries(settings_services_test PRIVATE
   Nightcap::Settings Nightcap::Instance Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(settings_services_test)
 
+add_executable(settings_replacements_test settings/replacements_test.cc)
+target_link_libraries(settings_replacements_test PRIVATE
+  Nightcap::Replacements Nightcap::CompileOptions GTest::gtest_main)
+gtest_discover_tests(settings_replacements_test)
+
 if(TARGET Nightcap::SettingsFont)
   add_executable(settings_font_test settings/font_test.cc)
   target_link_libraries(settings_font_test PRIVATE

@@ -31,6 +31,7 @@ target_link_libraries(nightcap PRIVATE
   Nightcap::RuntimeSupport
   Nightcap::Diagnostics
   Nightcap::Desktop
+  Nightcap::Replacements
   Nightcap::CustomFont
   Nightcap::Graphics
   Nightcap::Perf

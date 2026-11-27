@@ -55,6 +55,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/app_icon_controller.cc
   bridge/app_icon_controller.h
   bridge/record_list.cc
+  bridge/replacements_controller.cc
+  bridge/replacements_controller.h
   bridge/record_list.h
   bridge/restart_controller.cc
   bridge/restart_controller.h
@@ -126,6 +128,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/FlagsNotices.qml
   qml/pages/FlagsPage.qml
   qml/pages/FleasionCard.qml
+  qml/pages/CursorsCard.qml
   qml/pages/FontCard.qml
   qml/pages/AppIconCard.qml
   qml/pages/LayoutRow.qml
@@ -137,6 +140,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/SettingsCard.qml
   qml/pages/SettingsPage.qml
   qml/pages/SkyCard.qml
+  qml/pages/SoundsCard.qml
   qml/pages/SkyDropTile.qml
   qml/pages/SkySource.qml
   qml/pages/SkyTile.qml
@@ -173,5 +177,6 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/plus.svg
   qml/icons/reset.svg
   qml/icons/search.svg
+  qml/icons/sound.svg
   qml/icons/system.svg
   qml/icons/warn.svg)

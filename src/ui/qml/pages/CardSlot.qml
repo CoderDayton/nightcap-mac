@@ -12,6 +12,8 @@ CardSlotBase {
             "settings": plain,
             "sky": sky,
             "font": font,
+            "cursors": cursors,
+            "sounds": sounds,
             "app_icon": appIcon,
             "presence": presence,
             "templates": templates,
@@ -47,6 +49,20 @@ CardSlotBase {
         id: font
 
         FontCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: cursors
+
+        CursorsCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: sounds
+
+        SoundsCard {
             owner: slot
         }
     }

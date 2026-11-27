@@ -19,6 +19,7 @@
 #include "bridge/fflags/controller.h"
 #include "bridge/file_watch.h"
 #include "bridge/fleasion_controller.h"
+#include "bridge/replacements_controller.h"
 #include "bridge/font_controller.h"
 #include "bridge/launch_controller.h"
 #include "bridge/presence_preview.h"
@@ -42,6 +43,7 @@ struct BackendOptions {
   settings::FleasionProbe fleasion;
   std::filesystem::path config_root;
   std::filesystem::path font_dir;
+  std::filesystem::path replacements_dir;
   std::filesystem::path logs_root;
   std::filesystem::path texture_overrides;
   std::filesystem::path data_root;
@@ -73,6 +75,7 @@ class Backend : public QObject {
   Q_PROPERTY(nightcap::ui::FFlagsController* fflags READ fflags CONSTANT)
   Q_PROPERTY(nightcap::ui::SkyController* sky READ sky CONSTANT)
   Q_PROPERTY(nightcap::ui::FontController* font READ font CONSTANT)
+  Q_PROPERTY(nightcap::ui::ReplacementsController* replacements READ replacements CONSTANT)
   Q_PROPERTY(nightcap::ui::FleasionController* fleasion READ fleasion CONSTANT)
   Q_PROPERTY(nightcap::ui::AudioController* audio READ audio CONSTANT)
   Q_PROPERTY(nightcap::ui::StorageController* storage READ storage CONSTANT)
@@ -97,6 +100,7 @@ class Backend : public QObject {
   FFlagsController* fflags() const { return fflags_; }
   SkyController* sky() const { return sky_; }
   FontController* font() const { return font_; }
+  ReplacementsController* replacements() const { return replacements_; }
   FleasionController* fleasion() const { return fleasion_; }
   AudioController* audio() const { return audio_; }
   StorageController* storage() const { return storage_; }
@@ -135,6 +139,7 @@ class Backend : public QObject {
   FFlagsController* fflags_;
   SkyController* sky_;
   FontController* font_;
+  ReplacementsController* replacements_;
   FleasionController* fleasion_;
   AudioController* audio_;
   StorageController* storage_;

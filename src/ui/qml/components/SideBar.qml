@@ -234,17 +234,47 @@ Rectangle {
         Repeater {
             model: bar.pagesShown ? bar.pages : null
 
-            NavItem {
+            ColumnLayout {
+                id: entry
+
                 required property string title
+                required property string glyph
+                required property string heading
                 required property int index
-                required glyph
 
                 Layout.fillWidth: true
-                text: title
-                current: bar.current === index
-                compact: bar.compact
-                shortcut: qsTr("Ctrl+%1").arg(index + 1)
-                onClicked: bar.picked(index)
+                spacing: Style.unit
+
+                Words {
+                    visible: !bar.compact && entry.heading !== ""
+                    Layout.fillWidth: true
+                    Layout.topMargin: entry.index > 0 ? Style.unit * 3 : 0
+                    Layout.leftMargin: Style.unit * 3
+                    text: entry.heading.toUpperCase()
+                    font.pixelSize: Style.px(11)
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 0.6
+                    color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                    elide: Text.ElideRight
+                    Accessible.role: Accessible.Heading
+                }
+                Rectangle {
+                    visible: bar.compact && entry.heading !== "" && entry.index > 0
+                    Layout.fillWidth: true
+                    Layout.topMargin: Style.unit
+                    Layout.bottomMargin: Style.unit
+                    implicitHeight: 1
+                    color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+                }
+                NavItem {
+                    Layout.fillWidth: true
+                    text: entry.title
+                    glyph: entry.glyph
+                    current: bar.current === entry.index
+                    compact: bar.compact
+                    shortcut: qsTr("Ctrl+%1").arg(entry.index + 1)
+                    onClicked: bar.picked(entry.index)
+                }
             }
         }
 

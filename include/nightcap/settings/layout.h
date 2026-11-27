@@ -28,6 +28,8 @@ enum class GroupKind {
   kSettings,
   kSky,
   kFont,
+  kCursors,
+  kSounds,
   kPresence,
   kTemplates,
   kFleasion,
@@ -45,6 +47,8 @@ struct Group {
   std::span<const Row> rows{};
   std::string_view switch_key{};
   GroupKind kind = GroupKind::kSettings;
+  // A heading shown above this card when it differs from the card before.
+  std::string_view section{};
 };
 
 enum class PageKind { kSettings, kFlags };
@@ -56,6 +60,8 @@ struct Page {
   std::string_view icon;
   std::span<const Group> groups{};
   PageKind kind = PageKind::kSettings;
+  // The sidebar heading this page sits under; pages of one section are adjacent.
+  std::string_view section{};
 };
 
 std::span<const Page> Layout();

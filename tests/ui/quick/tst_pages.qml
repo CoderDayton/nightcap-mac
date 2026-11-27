@@ -32,6 +32,13 @@ TestCase {
     function cleanupTestCase() {
         window.destroy()
     }
+    function pageIndex(id: string): int {
+        for (let index = 0; index < harness.backend.pages.count; ++index) {
+            if (harness.backend.pages.value(index, "pageId") === id)
+                return index
+        }
+        return -1
+    }
     function cleanup() {
         compare(harness.warnings.length, 0, harness.warnings.join("\n"))
     }
@@ -93,7 +100,7 @@ TestCase {
     }
 
     function test_a_page_shows_its_content_again_after_leaving_it() {
-        window.goTo(1)
+        window.goTo(pageIndex("visuals"))
         harness.settle()
         const skies = findChild(window.contentItem, "skies")
         verify(skies !== null)
@@ -102,7 +109,7 @@ TestCase {
         window.goTo(0)
         harness.settle()
         verify(!skies.visible)
-        window.goTo(1)
+        window.goTo(pageIndex("visuals"))
         harness.settle()
         verify(skies.visible)
         verify(skies.height > 40)
@@ -111,9 +118,9 @@ TestCase {
     function test_sheets_open_and_close_data() {
         return [
             {"tag": "about", "page": 0, "call": sheet => sheet.open()},
-            {"tag": "nameSheet", "page": 2, "call": sheet => sheet.ask("new")},
-            {"tag": "textSheet", "page": 2, "call": sheet => sheet.open()},
-            {"tag": "skyNameSheet", "page": 1, "call": sheet => sheet.ask("Roblox")}
+            {"tag": "nameSheet", "page": pageIndex("fflags"), "call": sheet => sheet.ask("new")},
+            {"tag": "textSheet", "page": pageIndex("fflags"), "call": sheet => sheet.open()},
+            {"tag": "skyNameSheet", "page": pageIndex("visuals"), "call": sheet => sheet.ask("Roblox")}
         ]
     }
     function test_sheets_open_and_close(data) {
@@ -129,7 +136,7 @@ TestCase {
     }
 
     function test_sky_tiles_keep_one_size_however_many_there_are() {
-        window.goTo(1)
+        window.goTo(pageIndex("visuals"))
         harness.settle()
         const skies = findChild(window.contentItem, "skies")
         const tiles = skies.children.filter(item => item.visible && item.width > 0)

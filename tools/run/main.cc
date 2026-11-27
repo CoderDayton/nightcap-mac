@@ -62,6 +62,7 @@
 #include "nightcap/diagnostics/session_log.h"
 #include "nightcap/diagnostics/support_bundle.h"
 #include "nightcap/graphics/custom_font.h"
+#include "nightcap/settings/replacements.h"
 #include "nightcap/graphics/present_mode_policy.h"
 #include "nightcap/network/fleasion.h"
 #ifdef NIGHTCAP_HAS_SKY_PACK
@@ -949,6 +950,10 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     std::fprintf(stderr, "[nightcap] custom font: %zu fonts and %zu families use it\n", overlay->fonts_linked,
                  overlay->families_rewritten);
   }
+  const std::vector<nightcap::settings::ReplacementOverlay> replaced = nightcap::settings::PlanReplacementOverlays(
+      paths.replacements_dir(), bundle / "Contents/Resources", settings.input.system_cursor);
+  for (const auto& [guest, host] : replaced) nightcap::darwin::overlay_file(guest, host);
+  if (!replaced.empty()) std::fprintf(stderr, "[nightcap] your cursors and sounds: %zu files\n", replaced.size());
   if (settings.input.system_cursor && !use_system_cursors(paths, bundle, &error)) {
     std::fprintf(stderr, "[nightcap] system cursor: %s\n", error.c_str());
   }

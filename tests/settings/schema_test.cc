@@ -43,7 +43,7 @@ TEST(LayoutTest, EverySettingIsLaidOutOnceAndEveryLaidOutKeyIsASetting) {
   EXPECT_EQ(seen.size(), Catalogue().size());
 }
 
-TEST(LayoutTest, SevenTabsInTheDesignOrderWithUniqueGroupIds) {
+TEST(LayoutTest, TabsInTheDesignOrderWithUniqueGroupIds) {
   std::vector<std::string_view> titles;
   std::set<std::string_view> groups;
   for (const Page& page : Layout()) {
@@ -57,11 +57,33 @@ TEST(LayoutTest, SevenTabsInTheDesignOrderWithUniqueGroupIds) {
     }
   }
 #ifdef NIGHTCAP_HAS_VR
-  EXPECT_EQ(titles, (std::vector<std::string_view>{"Game", "Look", "FFlags", "Network", "Discord", "VR", "System"}));
+  EXPECT_EQ(titles, (std::vector<std::string_view>{"Game", "VR", "Visuals", "Sounds", "Network", "Discord", "FFlags",
+                                                   "System"}));
 #else
-  EXPECT_EQ(titles, (std::vector<std::string_view>{"Game", "Look", "FFlags", "Network", "Discord", "System"}));
+  EXPECT_EQ(titles,
+            (std::vector<std::string_view>{"Game", "Visuals", "Sounds", "Network", "Discord", "FFlags", "System"}));
 #endif
   EXPECT_EQ(FindPage("nowhere"), nullptr);
+}
+
+TEST(LayoutTest, EveryPageHasASidebarSectionAndSectionsStayTogether) {
+  std::set<std::string_view> finished;
+  std::string_view current;
+  for (const Page& page : Layout()) {
+    EXPECT_FALSE(page.section.empty()) << page.id;
+    if (page.section != current) {
+      EXPECT_FALSE(finished.contains(page.section)) << page.section << " is split by " << current;
+      finished.insert(current);
+      current = page.section;
+    }
+    std::set<std::string_view> headings;
+    std::string_view heading;
+    for (const Group& group : page.groups) {
+      if (group.section == heading) continue;
+      EXPECT_TRUE(headings.insert(group.section).second) << page.id << ": " << group.section << " is split";
+      heading = group.section;
+    }
+  }
 }
 
 TEST(LayoutTest, HeaderSwitchesAreTogglesAndRowsThatShareALineAreAlike) {

@@ -7,10 +7,15 @@ This file lists Nightcap Mac's releases.
 - Runs Roblox's macOS client on Linux through Nightcap's Darwin layer.
 - Draws Metal graphics with Vulkan.
 - Downloads and updates Roblox for you, and rolls back to the last working build.
-- Settings app with tabs for Game, Look, FFlags, Network, Discord, VR and System.
+- Settings app with pages for Game, VR, Visuals, Sounds, Network, Discord, FFlags and System, grouped
+  in the sidebar, with headings inside the longer pages.
 - FFlag editor with descriptions, dropped-flag marks and presets.
 - Light, dark and system themes, kept in step with the in-game choice.
 - Custom sky packs, fonts and textures.
+- Pick your own Arrow, Pointer and Text cursors (PNG, up to 256×256) in Settings > Visuals, and your
+  own Death, Jump, Landing, Footsteps, Falling, Swimming, Getting up and Splash sounds (OGG Vorbis,
+  MP3 or WAV, up to 8 MiB) in Settings > Sounds. Files are checked by content, so AAC is refused even
+  when renamed to .mp3. System cursor, when on, takes the place of picked cursors.
 - A choice of app icons in Settings, outside the Flatpak.
 - Fleasion support through a proxy or the hosts file.
 - Overlays for frame rate, ping and server location.

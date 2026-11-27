@@ -31,6 +31,7 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
   options.fleasion.home = paths.home();
   options.config_root = paths.config_root();
   options.font_dir = paths.custom_font_dir();
+  options.replacements_dir = paths.replacements_dir();
   options.logs_root = paths.logs_root();
   options.texture_overrides = paths.texture_override_dir();
   options.data_root = paths.data_root();
@@ -68,6 +69,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       fflags_(new FFlagsController(options_.fflags, &worker_, this)),
       sky_(new SkyController(options_.sky, &worker_, this)),
       font_(new FontController(options_.font_dir, &worker_, this)),
+      replacements_(new ReplacementsController(options_.replacements_dir, &worker_, this)),
       fleasion_(new FleasionController(config_, &worker_, options_.fleasion, this)),
       audio_(new AudioController(config_, &worker_, options_.audio, this)),
       storage_(new StorageController(options_.cache, options_.running, &worker_, this)),
@@ -91,6 +93,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
   connect(fflags_, &FFlagsController::saved, this, applied);
   connect(sky_, &SkyController::applied, this, applied);
   connect(font_, &FontController::applied, this, applied);
+  connect(replacements_, &ReplacementsController::applied, this, applied);
   connect(desktop_, &Desktop::failed, this, &Backend::say);
   connect(app_icon_, &AppIconController::applied, this, &Backend::say);
   connect(config_, &ConfigController::saved, this, &Backend::CheckVrRuntime);

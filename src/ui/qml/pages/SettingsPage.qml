@@ -17,12 +17,53 @@ Flickable {
     property RecordList cards: null
     readonly property int gutter: Math.max(Style.page, (page.width - Style.content) / 2)
 
+    component CardEntry: ColumnLayout {
+        id: entry
+
+        required property int index
+        required property string heading
+        required property string cardId
+        required property string kind
+        required property string title
+        required property string description
+        required property SettingItem switchItem
+        required property RecordList rows
+        readonly property CardSlot slot: cardSlot
+
+        Layout.fillWidth: true
+        spacing: Style.unit * 2
+
+        Words {
+            visible: entry.heading !== ""
+            Layout.fillWidth: true
+            Layout.topMargin: entry.index > 0 ? Style.unit * 3 : 0
+            Layout.leftMargin: Style.unit
+            text: entry.heading.toUpperCase()
+            font.pixelSize: Style.textSmall
+            font.weight: Font.DemiBold
+            font.letterSpacing: 0.6
+            color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+            Accessible.role: Accessible.Heading
+        }
+        CardSlot {
+            id: cardSlot
+
+            backend: page.backend
+            cardId: entry.cardId
+            kind: entry.kind
+            title: entry.title
+            description: entry.description
+            switchItem: entry.switchItem
+            rows: entry.rows
+        }
+    }
+
     function reveal(cardId: string, key: string) {
         for (let index = 0; index < repeater.count; ++index) {
-            const slot = repeater.itemAt(index) as CardSlot
+            const slot = (repeater.itemAt(index) as CardEntry)?.slot ?? null
             if (slot === null || slot.cardId !== cardId)
                 continue
-            const top = slot.y + column.y - Style.unit * 3
+            const top = slot.mapToItem(column, 0, 0).y + column.y - Style.unit * 3
             page.contentY = Math.max(0, Math.min(top, page.contentHeight - page.height))
             slot.flash(key)
             return
@@ -62,9 +103,7 @@ Flickable {
 
             model: page.cards
 
-            CardSlot {
-                backend: page.backend
-            }
+            CardEntry {}
         }
     }
 }

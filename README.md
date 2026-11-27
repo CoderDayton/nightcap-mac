@@ -43,8 +43,8 @@ first launch.
   emulation.
 - **Always up to date.** Nightcap downloads Roblox for you and keeps it
   current. If an update goes wrong, it goes back to the last build that worked.
-- **Custom assets.** Import sky packs, swap Roblox's fonts for your own, and
-  replace textures.
+- **Custom assets.** Import sky packs, swap Roblox's fonts, cursors and
+  character sounds for your own, and replace textures.
 - **FFlag editor.** Each known flag says what it does, dropped flags are
   marked, and sets of flags save as presets.
 - **Fleasion support** through a proxy or the hosts file.
@@ -140,8 +140,9 @@ Open Settings from the app menu, or run:
 nightcap --settings
 ```
 
-Its sidebar has seven pages (Game, Look, FFlags, Network, Discord, VR and
-System) and, at the bottom, Play and Play in VR to start the game. Text and
+Its sidebar groups eight pages under Play (Game, VR), Personalize (Visuals,
+Sounds), Online (Network, Discord) and Advanced (FFlags, System), with Play and
+Play in VR at the bottom to start the game. Text and
 controls follow your desktop font size.
 
 It edits `~/.config/nightcap/config.yaml`, keeps your comments and layout, and

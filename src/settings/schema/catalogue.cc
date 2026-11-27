@@ -100,7 +100,7 @@ std::vector<Setting> Rows() {
       Number("window.width", "Width", "Starting width, in desktop units."),
       Number("window.height", "Height", "Starting height, in desktop units."),
       Text("window.title", "Title"),
-      Toggle("input.system_cursor", "System cursor", "Use your desktop's arrow and text cursors instead of Roblox's."),
+      Toggle("input.system_cursor", "System cursor", "Use your desktop's arrow and text cursors instead of Roblox's or the ones picked in Visuals."),
       {.key = "input.controller_deadzone", .control = Control::kSlider, .label = "Stick deadzone",
        .help = "Percent of a controller stick's travel ignored before it moves. 0 is off. Raise it if a stick "
                "drifts; Roblox's own deadzone still applies."},

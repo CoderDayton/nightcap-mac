@@ -17,6 +17,10 @@ QString KindName(settings::GroupKind kind) {
       return QStringLiteral("sky");
     case settings::GroupKind::kFont:
       return QStringLiteral("font");
+    case settings::GroupKind::kCursors:
+      return QStringLiteral("cursors");
+    case settings::GroupKind::kSounds:
+      return QStringLiteral("sounds");
     case settings::GroupKind::kPresence:
       return QStringLiteral("presence");
     case settings::GroupKind::kTemplates:
@@ -71,12 +75,15 @@ RecordList* BuildRows(const ConfigController& config, const settings::Group& gro
 
 RecordList* BuildCards(const ConfigController& config, const settings::Page& page, bool app_icon, bool appimage,
                        QObject* parent) {
-  auto* cards = new RecordList({"cardId", "kind", "title", "description", "switchItem", "rows"}, parent);
+  auto* cards = new RecordList({"cardId", "kind", "title", "description", "switchItem", "rows", "heading"}, parent);
+  std::string_view section;
   for (const settings::Group& group : page.groups) {
     if (group.kind == settings::GroupKind::kAppIcon && !app_icon) continue;
     cards->Append({ToQString(group.id), KindName(group.kind), ToQString(group.title), ToQString(group.description),
                    QVariant::fromValue(config.Find(group.switch_key)),
-                   QVariant::fromValue(BuildRows(config, group, appimage, cards))});
+                   QVariant::fromValue(BuildRows(config, group, appimage, cards)),
+                   group.section != section ? ToQString(group.section) : QString()});
+    section = group.section;
   }
   return cards;
 }
@@ -84,11 +91,14 @@ RecordList* BuildCards(const ConfigController& config, const settings::Page& pag
 }
 
 RecordList* BuildPages(const ConfigController& config, QObject* parent, bool app_icon, bool appimage) {
-  auto* pages = new RecordList({"pageId", "title", "subtitle", "glyph", "kind", "cards"}, parent);
+  auto* pages = new RecordList({"pageId", "title", "subtitle", "glyph", "kind", "cards", "heading"}, parent);
+  std::string_view section;
   for (const settings::Page& page : settings::Layout()) {
     pages->Append({ToQString(page.id), ToQString(page.title), ToQString(page.subtitle), ToQString(page.icon),
                    page.kind == settings::PageKind::kFlags ? QStringLiteral("flags") : QStringLiteral("settings"),
-                   QVariant::fromValue(BuildCards(config, page, app_icon, appimage, pages))});
+                   QVariant::fromValue(BuildCards(config, page, app_icon, appimage, pages)),
+                   page.section != section ? ToQString(page.section) : QString()});
+    section = page.section;
   }
   return pages;
 }

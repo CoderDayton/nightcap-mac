@@ -142,18 +142,28 @@ constexpr Row kRuntimeRows[] = {
     {.keys = At(kRuntimeKeys, 1), .label = "In the app menu", .hint = "This AppImage, and the Roblox links it opens",
      .appimage_only = true}};
 
+constexpr auto kPlain = GroupKind::kSettings;
+
 constexpr Group kGame[] = {
-    {"frame_rate", "Frame rate", "Roblox setting leaves the cap to the in-game menu", kFrameRows},
-    {"window", "Window", "Size and look when the game opens", kWindowRows},
-    {"input", "Input", "Mouse, keyboard and controller", kInputRows},
-    {"performance", "Performance", "System tuning while you play", kTuningRows},
-    {"stats", "Performance overlay", "Frame rate and ping while you play", kStatsRows},
-    {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location"},
-    {"audio", "Audio", "The devices Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio}};
-constexpr Group kLook[] = {
-    {"sky", "Sky", "Applies the next time Nightcap starts", kSkyRows, {}, GroupKind::kSky},
-    {"font", "Font", "One font for Roblox's menus and games", kFontRows, {}, GroupKind::kFont},
-    {"files", "Custom files", "Your own assets and textures in place of Roblox's", kFilesRows}};
+    {"frame_rate", "Frame rate", "Roblox setting leaves the cap to the in-game menu", kFrameRows, {}, kPlain,
+     "Display"},
+    {"window", "Window", "Size and look when the game opens", kWindowRows, {}, kPlain, "Display"},
+    {"input", "Input", "Mouse, keyboard and controller", kInputRows, {}, kPlain, "Controls"},
+    {"stats", "Performance overlay", "Frame rate and ping while you play", kStatsRows, {}, kPlain, "Overlays"},
+    {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location",
+     kPlain, "Overlays"},
+    {"performance", "Performance", "System tuning while you play", kTuningRows, {}, kPlain, "Performance"},
+    {"audio", "Audio", "The devices Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio, "Audio"}};
+constexpr Group kVisuals[] = {
+    {"sky", "Sky", "Applies the next time Nightcap starts", kSkyRows, {}, GroupKind::kSky, "In game"},
+    {"font", "Font", "One font for Roblox's menus and games", kFontRows, {}, GroupKind::kFont, "In game"},
+    {"cursors", "Cursors", "Click one to pick a PNG. Applies the next time Nightcap starts", {}, {},
+     GroupKind::kCursors, "In game"},
+    {"files", "Custom files", "Your own assets and textures in place of Roblox's", kFilesRows, {}, kPlain,
+     "Your files"}};
+constexpr Group kSounds[] = {
+    {"character_sounds", "Character", "OGG, MP3 or WAV. Applies the next time Nightcap starts", {}, {},
+     GroupKind::kSounds}};
 constexpr Group kNetwork[] = {
     {"proxy", "Proxy", "Route Roblox through an HTTP or SOCKS5 proxy", kProxyRows},
     {"certificates", "Certificates", "CAs Roblox trusts besides the system ones, as one PEM file", kCertificateRows},
@@ -174,23 +184,29 @@ constexpr Group kDiscord[] = {
     {"vr_menus", "Menus", "Roblox's own VR menus", kVrMenuRows}};
 constexpr Group kSystem[] = {
     {"updates", "Updates", "Roblox stops old builds from joining after a while", kUpdateRows, {},
-     GroupKind::kUpdates},
-    {"sign_in", "Sign-in", "Turning the keyring off signs you out", kSignInRows},
-    {"app_icon", "App icon", "What your app menu and taskbar show for Nightcap", {}, {}, GroupKind::kAppIcon},
-    {"storage", "Storage", "Downloaded game assets and Nightcap's own files", kStorageRows, {}, GroupKind::kStorage},
-    {"runtime", "Runtime", "How Nightcap starts", kRuntimeRows},
-    {"logs", "Logs", "What Nightcap wrote the last time it ran", {}, {}, GroupKind::kLogs}};
+     GroupKind::kUpdates, "Account and updates"},
+    {"sign_in", "Sign-in", "Turning the keyring off signs you out", kSignInRows, {}, kPlain, "Account and updates"},
+    {"app_icon", "App icon", "What your app menu and taskbar show for Nightcap", {}, {}, GroupKind::kAppIcon,
+     "Desktop"},
+    {"runtime", "Runtime", "How Nightcap starts", kRuntimeRows, {}, kPlain, "Desktop"},
+    {"storage", "Storage", "Downloaded game assets and Nightcap's own files", kStorageRows, {}, GroupKind::kStorage,
+     "Files and logs"},
+    {"logs", "Logs", "What Nightcap wrote the last time it ran", {}, {}, GroupKind::kLogs, "Files and logs"}};
 
 constexpr Page kPages[] = {
-    {"game", "Game", "How Roblox runs, draws and what it shows on screen", "game", kGame},
-    {"look", "Look", "Sky, font and your own files", "look", kLook},
-    {"fflags", "FFlags", "The flags Roblox starts with", "flag", {}, PageKind::kFlags},
-    {"network", "Network", "How Roblox reaches the internet", "network", kNetwork},
-    {"discord", "Discord", "What Discord shows while you play", "discord", kDiscord},
+    {"game", "Game", "How Roblox runs, draws and what it shows on screen", "game", kGame, PageKind::kSettings, "Play"},
 #ifdef NIGHTCAP_HAS_VR
-    {"vr", "VR", "Play in an OpenXR headset", "headset", kVr},
+    {"vr", "VR", "Play in an OpenXR headset", "headset", kVr, PageKind::kSettings, "Play"},
 #endif
-    {"system", "System", "Updates, sign-in, app icon, storage and logs", "system", kSystem},
+    {"visuals", "Visuals", "Sky, font, cursors and your own files", "look", kVisuals, PageKind::kSettings,
+     "Personalize"},
+    {"sounds", "Sounds", "Your own sounds in place of Roblox's", "sound", kSounds, PageKind::kSettings,
+     "Personalize"},
+    {"network", "Network", "How Roblox reaches the internet", "network", kNetwork, PageKind::kSettings, "Online"},
+    {"discord", "Discord", "What Discord shows while you play", "discord", kDiscord, PageKind::kSettings, "Online"},
+    {"fflags", "FFlags", "The flags Roblox starts with", "flag", {}, PageKind::kFlags, "Advanced"},
+    {"system", "System", "Updates, sign-in, app icon, storage and logs", "system", kSystem, PageKind::kSettings,
+     "Advanced"},
 };
 
 }

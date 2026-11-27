@@ -40,6 +40,11 @@ else()
   message(STATUS "Nightcap: the settings audio device list needs SDL3; not built")
 endif()
 
+add_library(nightcap_replacements STATIC services/replacements.cc)
+add_library(Nightcap::Replacements ALIAS nightcap_replacements)
+target_include_directories(nightcap_replacements PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(nightcap_replacements PRIVATE Nightcap::CompileOptions)
+
 find_package(Fontconfig QUIET)
 find_package(Freetype QUIET)
 if(TARGET Fontconfig::Fontconfig AND TARGET Freetype::Freetype)

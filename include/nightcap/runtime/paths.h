@@ -36,6 +36,7 @@ class Paths {
   Path sky_library_dir() const { return data_root_ / "skies"; }
   Path custom_font_dir() const { return data_root_ / "custom_font"; }
   Path custom_font_overlay_dir() const { return data_root_ / "custom_font_overlay"; }
+  Path replacements_dir() const { return data_root_ / "replacements"; }
 
  private:
   Path home_;

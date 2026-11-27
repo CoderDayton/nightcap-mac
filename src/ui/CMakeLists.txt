@@ -59,7 +59,7 @@ include(sources.cmake)
 
 set(NIGHTCAP_UI_SOURCES ${NIGHTCAP_UI_DIALOG_SOURCES})
 set(NIGHTCAP_UI_QML ${NIGHTCAP_UI_DIALOG_QML})
-set(_ui_links Nightcap::RuntimeSupport Nightcap::Desktop)
+set(_ui_links Nightcap::RuntimeSupport Nightcap::Desktop Nightcap::Replacements)
 if(NIGHTCAP_UI_SETTINGS)
   list(APPEND NIGHTCAP_UI_SOURCES ${NIGHTCAP_UI_SETTINGS_SOURCES})
   list(APPEND NIGHTCAP_UI_QML ${NIGHTCAP_UI_SETTINGS_QML})

@@ -38,6 +38,7 @@ inline BackendOptions ScratchOptions(const std::filesystem::path& root,
   options.fleasion.home = root / "home";
   options.config_root = ScratchConfigRoot(root);
   options.font_dir = root / "data" / "custom_font";
+  options.replacements_dir = root / "data" / "replacements";
   options.logs_root = root / "state" / "logs";
   options.texture_overrides = root / "data" / "textures";
   options.data_root = root / "data";

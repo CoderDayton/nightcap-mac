@@ -5,6 +5,7 @@
 #include <QClipboard>
 #include <QSignalSpy>
 
+#include "bridge/value_convert.h"
 #include "ui/bridge_fixture.h"
 
 namespace nightcap::ui::testing {
@@ -35,12 +36,18 @@ TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
   Backend& backend = Start();
   RecordList* pages = backend.pages();
 #ifdef NIGHTCAP_HAS_VR
-  ASSERT_EQ(pages->count(), 7);
+  ASSERT_EQ(pages->count(), 8);
 #else
-  ASSERT_EQ(pages->count(), 6);
+  ASSERT_EQ(pages->count(), 7);
 #endif
   EXPECT_EQ(pages->value(0, QStringLiteral("title")).toString(), QStringLiteral("Game"));
-  EXPECT_EQ(pages->value(2, QStringLiteral("kind")).toString(), QStringLiteral("flags"));
+  EXPECT_EQ(pages->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Play"));
+  const int flags = pages->Find("pageId", QStringLiteral("fflags"));
+  ASSERT_GE(flags, 0);
+  EXPECT_EQ(pages->value(flags, QStringLiteral("kind")).toString(), QStringLiteral("flags"));
+  auto* game = pages->value(0, QStringLiteral("cards")).value<RecordList*>();
+  EXPECT_EQ(game->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Display"));
+  EXPECT_EQ(game->value(1, QStringLiteral("heading")).toString(), QString());
   int rows_seen = 0;
   for (int page = 0; page < pages->count(); ++page) {
     auto* cards = pages->value(page, QStringLiteral("cards")).value<RecordList*>();
@@ -68,13 +75,44 @@ TEST_F(ServicesBridgeTest, SearchFindsSettingsAndFlagsAndSaysWhereTheyLive) {
   EXPECT_FALSE(search->results()->value(0, QStringLiteral("card")).toString().isEmpty());
   search->setQuery(QStringLiteral("FIntDebugForceMSAASamples"));
   ASSERT_EQ(search->results()->count(), 1);
-  EXPECT_EQ(search->results()->value(0, QStringLiteral("page")).toInt(), 2);
+  EXPECT_EQ(search->results()->value(0, QStringLiteral("page")).toInt(),
+            backend.pages()->Find("pageId", QStringLiteral("fflags")));
   search->setQuery(QStringLiteral("proxy password"));
   EXPECT_GT(search->results()->count(), 0);
   search->setQuery(QStringLiteral("   "));
   EXPECT_EQ(search->results()->count(), 0);
   search->setQuery(QStringLiteral("a"));
   EXPECT_LE(search->results()->count(), SearchIndex::kMaximumResults);
+}
+
+TEST_F(ServicesBridgeTest, APickedCursorShowsUpAndResetGoesBackToRoblox) {
+  std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x20\0\0\0\x20\x08\x06\0\0\0", 29);
+  WriteFile(root() / "picked" / "arrow.png", png + std::string(32, '\0'));
+  ReplacementsController* replacements = Start().replacements();
+  const auto arrow = [&] { return replacements->cursors().front().toMap(); };
+  replacements->load();
+  ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
+  EXPECT_EQ(replacements->cursors().size(), 3);
+  EXPECT_EQ(replacements->sounds().size(), 8);
+  EXPECT_FALSE(arrow()["custom"].toBool());
+
+  replacements->choose(QStringLiteral("arrow"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
+  ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
+  EXPECT_TRUE(replacements->error().isEmpty()) << replacements->error().toStdString();
+  EXPECT_TRUE(arrow()["custom"].toBool());
+  EXPECT_EQ(arrow()["name"].toString(), QStringLiteral("arrow.png"));
+
+  replacements->choose(QStringLiteral("jump"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
+  ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
+  EXPECT_EQ(replacements->error(), QStringLiteral("arrow.png is not an OGG, MP3 or WAV sound."));
+
+  replacements->reset(QStringLiteral("arrow"));
+  ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
+  EXPECT_FALSE(arrow()["custom"].toBool());
+
+  replacements->load();
+  replacements->choose(QStringLiteral("arrow"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
+  ASSERT_TRUE(WaitFor([&] { return !replacements->busy() && arrow()["custom"].toBool(); }));
 }
 
 TEST_F(ServicesBridgeTest, TheCacheIsMeasuredAndClearedOffTheGuiThread) {
