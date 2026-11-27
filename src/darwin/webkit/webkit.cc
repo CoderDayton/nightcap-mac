@@ -417,7 +417,7 @@ void configuration_dealloc(Id self, Sel) {
 Id configuration_preferences(Id self, Sel) { return state<Configuration>(self)->preferences; }
 Id configuration_controller(Id self, Sel) { return state<Configuration>(self)->controller; }
 Id configuration_application_name(Id self, Sel) { return state<Configuration>(self)->application_name; }
-// The helper's user agent ends in the client's default name, Roblox/Darwin, whatever is set here.
+// The browser window appends this to its engine's user agent when it opens.
 void configuration_set_application_name(Id self, Sel, Id name) {
   Configuration* configuration = state<Configuration>(self);
   Id copy = name != nullptr ? msg(name, "copy") : nullptr;
@@ -661,14 +661,21 @@ void ask_policy(Id self, WebView* view, const Event& event) {
   if (delegate != nullptr) objc::release(delegate);
 }
 
+// The running client relaunches itself for a roblox-player link but joins a roblox:// deeplink
+// in place. Returns whether it joins in place, so the web view can close.
+bool join_in_app(const std::string& link) {
+  const std::optional<std::string> deeplink = webview::in_app_join_link(link);
+  std::fprintf(stderr, "[nightcap] web view: the page's join link was handed to the game%s\n",
+               deeplink ? "" : "; the client restarts to join it");
+  ak::open_in_app(deeplink.value_or(link), "webview");
+  return deeplink.has_value();
+}
+
 void deliver(Id self, WebView* view, const Event& event) {
   switch (event.kind) {
     case EventKind::kNavigationRequest: ask_policy(self, view, event); break;
     case EventKind::kLaunchLink:
-      if (webview::is_launch_link(event.text)) {
-        std::fputs("[nightcap] web view: the page's join link was handed to the game\n", stderr);
-        ak::open_in_app(event.text, "webview");
-      }
+      if (webview::is_launch_link(event.text) && join_in_app(event.text)) view->page->send(Control::of(ControlOp::kClose));
       break;
     case EventKind::kReady: view->ready = true; break;
     case EventKind::kNavigationState: navigated(self, view, event); break;
@@ -777,8 +784,8 @@ std::string host_of(const std::string& url) {
 
 void hand_off(Id self, const std::string& url) {
   if (webview::is_launch_link(url)) {
-    std::fputs("[nightcap] web view: join link handed to the game\n", stderr);
-    ak::open_in_app(url, "webview");
+    WebView* view = view_of(self);
+    if (join_in_app(url) && view != nullptr && view->page != nullptr) view->page->send(Control::of(ControlOp::kClose));
   } else if (url.starts_with("https://") || url.starts_with("http://")) {
     const bool opened = ak::open_in_browser(url);
     std::fprintf(stderr, "[nightcap] web view: %s %s in the desktop browser\n", opened ? "opened" : "could not open",
@@ -825,6 +832,15 @@ Id web_load(Id self, Sel, Id request) {
   }
   drop_page(view);
   webview::Start start{.url = text, .host_decides_navigation = client_decides(view)};
+  if (view->configuration != nullptr) {
+    if (Id name = state<Configuration>(view->configuration)->application_name) {
+      start.application_name = utf8_of(name);
+      if (!webview::is_application_name(start.application_name)) {
+        std::fputs("[nightcap] web view: the client's user agent name is not passed to the browser window\n", stderr);
+        start.application_name.clear();
+      }
+    }
+  }
   webkit::Opener opener;
   std::vector<webview::Cookie> cookies;
   {

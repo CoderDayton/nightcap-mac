@@ -69,7 +69,7 @@ TEST(ProtocolTest, NavigationStatesRequestsAndDecisions) {
 TEST(ProtocolTest, StartRequestCarriesTheFirstLoad) {
   const Start start{"https://www.roblox.com/login", SignIn::kSet, "TOKEN", {theme()}, true};
   const std::string bytes = encode_start(start).value();
-  EXPECT_EQ(bytes, "NIGHTCAP-WEBVIEW 3\n28\nhttps://www.roblox.com/login1\ns5\nTOKEN1\n11\n140\nRBXThemeOverride\tdark\t.roblox.com\t/\t0\t-1"s);
+  EXPECT_EQ(bytes, "NIGHTCAP-WEBVIEW 4\n28\nhttps://www.roblox.com/login1\ns5\nTOKEN1\n11\n140\nRBXThemeOverride\tdark\t.roblox.com\t/\t0\t-10\n"s);
   EXPECT_EQ(decode_start(bytes).value(), start);
   EXPECT_FALSE(encode_start({"https://example.org/", SignIn::kRetain}));
   EXPECT_FALSE(encode_start({"https://www.roblox.com/", SignIn::kSet, ""}));
@@ -80,15 +80,26 @@ TEST(ProtocolTest, StartRequestCarriesTheFirstLoad) {
                       std::vector<Cookie>(kMaxPageCookies, Cookie{std::string(kMaxCookieNameBytes, 'n'), std::string(kMaxCookieValueBytes, 'v'),
                                                                    "." + std::string(kMaxCookieDomainBytes - 12, 'd') + ".roblox.com",
                                                                    "/" + std::string(kMaxCookiePathBytes - 1, 'p'), true, 34560000}),
-                      true};
+                      true, std::string(kMaxApplicationNameBytes, 'r')};
   const auto encoded = encode_start(largest);
   ASSERT_TRUE(encoded);
   EXPECT_LE(encoded->size(), kMaxStartBytes);
   EXPECT_EQ(decode_start(*encoded).value(), largest);
   EXPECT_FALSE(decode_start(bytes + "x"));
-  EXPECT_FALSE(decode_start("NIGHTCAP-WEBVIEW 2\n28\nhttps://www.roblox.com/login"));
+  EXPECT_FALSE(decode_start("NIGHTCAP-WEBVIEW 3\n28\nhttps://www.roblox.com/login"));
   EXPECT_FALSE(decode_start(bytes.substr(0, bytes.size() - 1)));
   EXPECT_FALSE(decode_start(std::string(kMaxStartBytes + 1, 'x')));
+}
+
+// The client's applicationNameForUserAgent; the site only offers in-app joins when it sees it.
+TEST(ProtocolTest, StartRequestCarriesTheClientsApplicationName) {
+  Start start{"https://www.roblox.com/home", SignIn::kRetain};
+  start.application_name = "Roblox/Darwin RobloxApp/0.748.0.7481526 (GlobalDist; RobloxDirectDownload)";
+  EXPECT_EQ(decode_start(encode_start(start).value()).value(), start);
+  for (const std::string& bad : {"two\nlines"s, "tab\there"s, std::string(kMaxApplicationNameBytes + 1, 'r'), "nul\0"s}) {
+    start.application_name = bad;
+    EXPECT_FALSE(encode_start(start)) << bad;
+  }
 }
 
 TEST(ProtocolTest, ControlsRoundTripAndRejectBadPayloads) {

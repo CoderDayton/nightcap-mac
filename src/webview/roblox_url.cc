@@ -209,6 +209,149 @@ bool is_launch_link(std::string_view uri) {
   return iequals(scheme, "roblox-player") || iequals(scheme, "roblox");
 }
 
+namespace {
+
+enum class Shape { kDigits, kWord, kUuid, kEncoded };
+struct JoinField {
+  std::string_view launcher_key;  // lowercase, as PlaceLauncher.ashx spells it
+  std::string_view deeplink_key;
+  Shape shape;
+};
+// In deeplink order; launchData goes last because the client's pattern reads it to the end.
+constexpr JoinField kJoinFields[] = {
+    {"placeid", "placeId", Shape::kDigits},
+    {"userid", "userId", Shape::kDigits},
+    {"gameid", "gameInstanceId", Shape::kWord},
+    {"accesscode", "accessCode", Shape::kWord},
+    {"linkcode", "linkCode", Shape::kWord},
+    {"reservedserveraccesscode", "reservedServerAccessCode", Shape::kWord},
+    {"joinattemptid", "joinAttemptId", Shape::kUuid},
+    {"joinattemptorigin", "joinAttemptOrigin", Shape::kWord},
+    {"referredbyplayerid", "referredByPlayerId", Shape::kDigits},
+    {"eventid", "eventId", Shape::kDigits},
+    {"launchdata", "launchData", Shape::kEncoded},
+};
+
+bool has_shape(std::string_view value, Shape shape) {
+  if (value.empty()) return false;
+  const auto all = [&](auto keep) { return std::ranges::all_of(value, keep); };
+  const auto word = [](char c) { return is_digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-'; };
+  switch (shape) {
+    case Shape::kDigits: return value.size() <= 20 && all(is_digit);
+    case Shape::kWord: return value.size() <= 256 && all(word);
+    case Shape::kUuid:
+      return value.size() == 36 && all([](char c) { return c == '-' || hex_value(c) >= 0; }) && value[8] == '-' &&
+             value[13] == '-' && value[18] == '-' && value[23] == '-';
+    case Shape::kEncoded:
+      if (value.size() > 4096) return false;
+      for (std::size_t i = 0; i < value.size(); ++i) {
+        const char c = value[i];
+        if (c == '%') {
+          if (i + 2 >= value.size() || hex_value(value[i + 1]) < 0 || hex_value(value[i + 2]) < 0) return false;
+          i += 2;
+        } else if (!word(c) && c != '.' && c != '~' && c != '+') {
+          return false;
+        }
+      }
+      return true;
+  }
+  return false;
+}
+
+std::optional<std::string> percent_decoded(std::string_view text) {
+  std::string out;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (text[i] != '%') {
+      out.push_back(text[i]);
+      continue;
+    }
+    const int high = i + 2 < text.size() ? hex_value(text[i + 1]) : -1;
+    const int low = high >= 0 ? hex_value(text[i + 2]) : -1;
+    if (low < 0) return std::nullopt;
+    out.push_back(static_cast<char>(high * 16 + low));
+    i += 2;
+  }
+  return out;
+}
+
+// The query of the PlaceLauncher.ashx URL inside a roblox-player link.
+std::optional<std::string> launcher_query(std::string_view link) {
+  std::string_view rest = link.substr(link.find(':') + 1);
+  while (!rest.empty()) {
+    const std::size_t plus = rest.find('+');
+    const std::string_view part = rest.substr(0, plus);
+    rest = plus == std::string_view::npos ? std::string_view() : rest.substr(plus + 1);
+    constexpr std::string_view kKey = "placelauncherurl:";
+    if (part.size() < kKey.size() || lowered(part.substr(0, kKey.size())) != kKey) continue;
+    const auto url = percent_decoded(part.substr(kKey.size()));
+    if (!url || has_control_bytes(*url)) return std::nullopt;
+    const std::size_t question = url->find('?');
+    if (question == std::string::npos) return std::nullopt;
+    return url->substr(question + 1);
+  }
+  return std::nullopt;
+}
+
+}
+
+std::optional<std::string> in_app_join_link(std::string_view uri) {
+  if (!is_launch_link(uri)) return std::nullopt;
+  if (iequals(uri.substr(0, uri.find(':')), "roblox")) return std::string(uri);
+  const auto query = launcher_query(uri);
+  if (!query) return std::nullopt;
+
+  std::string request;
+  std::optional<std::string> values[std::size(kJoinFields)];
+  std::string_view rest = *query;
+  while (!rest.empty()) {
+    const std::size_t amp = rest.find('&');
+    const std::string_view pair = rest.substr(0, amp);
+    rest = amp == std::string_view::npos ? std::string_view() : rest.substr(amp + 1);
+    const std::size_t equals = pair.find('=');
+    if (equals == std::string_view::npos) continue;
+    std::string key = lowered(pair.substr(0, equals));
+    const std::string_view value = pair.substr(equals + 1);
+    // The private server list sends linkCode= with an access code; an empty field is no field.
+    if (value.empty()) continue;
+    if (key == "gameinstanceid") key = "gameid";
+    if (key == "privateserverlinkcode") key = "linkcode";
+    if (key == "request") {
+      if (!request.empty()) return std::nullopt;
+      request = lowered(value);
+      continue;
+    }
+    for (std::size_t i = 0; i < std::size(kJoinFields); ++i) {
+      if (key != kJoinFields[i].launcher_key) continue;
+      if (values[i] || !has_shape(value, kJoinFields[i].shape)) return std::nullopt;
+      values[i] = std::string(value);
+    }
+  }
+
+  const auto has = [&](std::string_view key) {
+    for (std::size_t i = 0; i < std::size(kJoinFields); ++i) {
+      if (kJoinFields[i].launcher_key == key) return values[i].has_value();
+    }
+    return false;
+  };
+  const bool place = has("placeid");
+  const bool joinable = (request == "requestgame" && place) || (request == "requestgamejob" && place && has("gameid")) ||
+                        (request == "requestprivategame" && place && (has("accesscode") || has("linkcode"))) ||
+                        (request == "requestfollowuser" && has("userid"));
+  if (!joinable) return std::nullopt;
+
+  std::string out = "roblox://experiences/start";
+  char separator = '?';
+  for (std::size_t i = 0; i < std::size(kJoinFields); ++i) {
+    if (!values[i]) continue;
+    out += separator;
+    out += kJoinFields[i].deeplink_key;
+    out += '=';
+    out += *values[i];
+    separator = '&';
+  }
+  return out;
+}
+
 bool is_essential_resource(std::string_view uri) {
   if (classify_navigation(uri) == PageAccess::kBlocked) return false;
   const std::optional<Url> url = parse_url(uri);

@@ -74,6 +74,51 @@ TEST(RobloxUrlTest, InPageNavigationAllowsAnyTlsHostAndPrivilegesRoblox) {
   }
 }
 
+std::string player_link(std::string_view launcher_query) {
+  std::string encoded;
+  for (char c : launcher_query) {
+    if (c == '=') encoded += "%3D";
+    else if (c == '&') encoded += "%26";
+    else encoded.push_back(c);
+  }
+  return "roblox-player:1+launchmode:play+gameinfo:TICKET+launchtime:1795759290217+placelauncherurl:"
+         "https%3A%2F%2Fwww.roblox.com%2FGame%2FPlaceLauncher.ashx%3F" +
+         encoded + "+browsertrackerid:17945+robloxLocale:en_us+gameLocale:en_us+channel:+LaunchExp:InApp";
+}
+
+// The running client joins in place only for roblox:// deeplinks; a roblox-player link makes it relaunch.
+TEST(RobloxUrlTest, JoinLinksBecomeInAppDeeplinks) {
+  constexpr const char* kJob = "0a1b2c3d-1111-2222-3333-444455556666";
+  constexpr const char* kAttempt = "9f0e1d2c-3b4a-5968-7a8b-9c0d1e2f3a4b";
+  const std::pair<std::string, std::string> cases[] = {
+      {"request=RequestGameJob&browserTrackerId=17945&placeId=6325043396&gameId=" + std::string(kJob) +
+           "&isPlayTogetherGame=false&joinAttemptId=" + kAttempt + "&joinAttemptOrigin=publicServerListJoin",
+       "roblox://experiences/start?placeId=6325043396&gameInstanceId=" + std::string(kJob) + "&joinAttemptId=" + kAttempt +
+           "&joinAttemptOrigin=publicServerListJoin"},
+      {"request=RequestGame&placeId=1818&isPlayTogetherGame=false", "roblox://experiences/start?placeId=1818"},
+      {"request=RequestPrivateGame&placeId=1818&linkCode=12345678901234567890", "roblox://experiences/start?placeId=1818&linkCode=12345678901234567890"},
+      {"request=RequestPrivateGame&placeId=1818&accessCode=ab-12", "roblox://experiences/start?placeId=1818&accessCode=ab-12"},
+      {"request=RequestPrivateGame&browserTrackerId=17945&placeId=113882854711551&accessCode=" + std::string(kJob) +
+           "&linkCode=&joinAttemptId=" + kAttempt + "&joinAttemptOrigin=privateServerListJoin",
+       "roblox://experiences/start?placeId=113882854711551&accessCode=" + std::string(kJob) + "&joinAttemptId=" + kAttempt +
+           "&joinAttemptOrigin=privateServerListJoin"},
+      {"request=RequestFollowUser&userId=156", "roblox://experiences/start?userId=156"},
+      {"request=RequestGame&placeId=1818&launchData=a%2520b", "roblox://experiences/start?placeId=1818&launchData=a%20b"},
+  };
+  for (const auto& [query, deeplink] : cases) EXPECT_EQ(in_app_join_link(player_link(query)), deeplink) << query;
+
+  EXPECT_EQ(in_app_join_link("roblox://experiences/start?placeId=1"), "roblox://experiences/start?placeId=1");
+  for (const std::string& kept : {player_link("request=RequestPlayTogetherGame&conversationId=7"),
+                                  player_link("request=RequestGame"), player_link("request=RequestGameJob&placeId=1"),
+                                  player_link("request=RequestPrivateGame&placeId=1"),
+                                  player_link("request=RequestPrivateGame&placeId=1&accessCode=&linkCode="), player_link("request=RequestFollowUser"),
+                                  player_link("request=RequestGame&placeId=1x"), player_link("request=RequestGame&placeId=1&placeId=2"),
+                                  player_link("request=RequestGameJob&placeId=1&gameId=a.b"),
+                                  std::string("roblox-player:1+launchmode:play"), std::string("https://www.roblox.com/")}) {
+    EXPECT_EQ(in_app_join_link(kept), std::nullopt) << kept;
+  }
+}
+
 TEST(RobloxUrlTest, LaunchLinksAreTheGamesAndNeverPages) {
   for (const char* uri : {"roblox-player:1+launchmode:play+gameinfo:abc+placelauncherurl:https%3A%2F%2Fx", "ROBLOX-PLAYER:1",
                           "roblox://experiences/start?placeId=1", "Roblox://navigation/home"}) {

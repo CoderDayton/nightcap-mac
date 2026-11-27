@@ -29,11 +29,12 @@ inline constexpr std::int64_t kMaxCookieAgeSeconds = 34560000;
 inline constexpr std::size_t kMaxScriptBytes = 65536;
 inline constexpr std::size_t kMaxHybridBytes = 65536;
 inline constexpr std::size_t kMaxPageCookies = 16;
+inline constexpr std::size_t kMaxApplicationNameBytes = 512;
 inline constexpr std::size_t kMaxCookieBytes =
     kMaxCookieNameBytes + kMaxCookieValueBytes + kMaxCookieDomainBytes + kMaxCookiePathBytes + 1 + 9 + 5;
-inline constexpr std::string_view kStartMagic = "NIGHTCAP-WEBVIEW 3\n";
-inline constexpr std::size_t kMaxStartBytes =
-    kStartMagic.size() + 4 * 8 + kMaxUrlBytes + kMaxCookieValueBytes + kMaxPageCookies * (kMaxCookieBytes + 8);
+inline constexpr std::string_view kStartMagic = "NIGHTCAP-WEBVIEW 4\n";
+inline constexpr std::size_t kMaxStartBytes = kStartMagic.size() + 5 * 8 + kMaxUrlBytes + kMaxCookieValueBytes +
+                                              kMaxPageCookies * (kMaxCookieBytes + 8) + kMaxApplicationNameBytes;
 
 enum class NavigationStage : std::uint8_t { kCommitted, kFinished, kFailed, kFailedProvisional };
 enum class NavigationType : std::uint8_t { kLinkClicked, kFormSubmitted, kBackForward, kReload, kFormResubmitted, kOther };
@@ -55,6 +56,8 @@ struct Start {
   std::string sign_in_value{};
   std::vector<Cookie> page_cookies{};
   bool host_decides_navigation = false;
+  // Appended to the engine's user agent, as WKWebView does with applicationNameForUserAgent.
+  std::string application_name{};
   friend bool operator==(const Start&, const Start&) = default;
 };
 
@@ -150,6 +153,7 @@ std::optional<Decision> decode_decision(std::string_view payload);
 
 bool is_cookie_octets(std::string_view value);
 bool is_sign_in_value(std::string_view value);
+bool is_application_name(std::string_view name);
 
 std::optional<std::string> encode_start(const Start& start);
 Result<Start> decode_start(std::string_view bytes);

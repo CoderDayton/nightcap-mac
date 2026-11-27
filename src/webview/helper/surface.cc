@@ -17,7 +17,14 @@ WebKitSettings* make_settings(const Context& context) {
   webkit_settings_set_enable_javascript(settings, TRUE);
   webkit_settings_set_enable_page_cache(settings, TRUE);
   webkit_settings_set_javascript_can_open_windows_automatically(settings, TRUE);
-  webkit_settings_set_user_agent_with_application_details(settings, "Roblox", "Darwin");
+  // As WKWebView: the engine's own user agent, then the client's applicationNameForUserAgent.
+  const std::string& name = context.start.application_name;
+  if (name.empty()) {
+    webkit_settings_set_user_agent_with_application_details(settings, "Roblox", "Darwin");
+  } else {
+    const std::string agent = std::string(webkit_settings_get_user_agent(settings)) + " " + name;
+    webkit_settings_set_user_agent(settings, agent.c_str());
+  }
   if (context.environment.software_compositing) {
     webkit_settings_set_hardware_acceleration_policy(settings, WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
   }

@@ -211,9 +211,15 @@ std::optional<Decision> decode_decision(std::string_view payload) {
   return Decision{*id, payload[colon + 1] == '1'};
 }
 
+bool is_application_name(std::string_view name) {
+  return name.size() <= kMaxApplicationNameBytes &&
+         std::ranges::all_of(name, [](char c) { return c >= 0x20 && c < 0x7f; });
+}
+
 std::optional<std::string> encode_start(const Start& start) {
   const auto kind = static_cast<std::size_t>(start.sign_in);
-  if (!validate_host_url(start.url) || kind >= kSignInCodes.size() || start.page_cookies.size() > kMaxPageCookies) {
+  if (!validate_host_url(start.url) || kind >= kSignInCodes.size() || start.page_cookies.size() > kMaxPageCookies ||
+      !is_application_name(start.application_name)) {
     return std::nullopt;
   }
   if (start.sign_in == SignIn::kSet ? !is_sign_in_value(start.sign_in_value) : !start.sign_in_value.empty()) {
@@ -235,6 +241,7 @@ std::optional<std::string> encode_start(const Start& start) {
     if (!encoded) return std::nullopt;
     field(*encoded);
   }
+  field(start.application_name);
   if (out.size() > kMaxStartBytes) return std::nullopt;
   return out;
 }
@@ -275,6 +282,9 @@ Result<Start> decode_start(std::string_view bytes) {
     if (!cookie) return fail("webview start request has a malformed page cookie");
     start.page_cookies.push_back(std::move(*cookie));
   }
+  const auto name = next();
+  if (!name || !is_application_name(*name)) return fail("webview start request has an invalid application name");
+  start.application_name = std::string(*name);
   if (!bytes.empty()) return fail("webview start request has trailing bytes");
   return start;
 }
