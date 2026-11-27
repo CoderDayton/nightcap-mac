@@ -221,5 +221,23 @@ TEST_F(DescriptorCacheTest, ASetKeepsWhatItPointsAtUntilItIsEvictedAndDone) {
   }
 }
 
+TEST_F(DescriptorCacheTest, ClearingStageBindingsLetsGoOfEverythingWritten) {
+  StageBindings bindings;
+  std::shared_ptr<Sampler> sampler = MakeSampler();
+  ASSERT_NE(sampler, nullptr);
+  const std::weak_ptr<Sampler> watched = sampler;
+  bindings.WriteSampler(kSamplerSlots - 1) = sampler;
+  bindings.WriteSampler(2) = std::move(sampler);
+  bindings.WriteBuffer(kBufferSlots - 1).offset = 64;
+  bindings.WriteBuffer(4).offset = 16;
+  bindings.Clear();
+  EXPECT_TRUE(watched.expired());
+  for (const auto& buffer : bindings.buffers) EXPECT_EQ(buffer.offset, 0U);
+  for (const auto& bound : bindings.samplers) EXPECT_EQ(bound, nullptr);
+  bindings.WriteBuffer(0).offset = 8;
+  bindings.Clear();
+  EXPECT_EQ(bindings.buffers[0].offset, 0U);
+}
+
 }
 }

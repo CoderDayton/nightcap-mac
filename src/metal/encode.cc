@@ -135,7 +135,7 @@ void CommandBuffer::SetBuffer(air::Stage stage, std::uint64_t slot, const std::s
     return;
   }
   if (slot >= kBufferSlots || state_->bindings == nullptr) return;
-  StageBindings::BufferBinding& binding = (*state_->bindings)[static_cast<std::size_t>(stage)].buffers[slot];
+  StageBindings::BufferBinding& binding = (*state_->bindings)[static_cast<std::size_t>(stage)].WriteBuffer(slot);
   RenderState& render = state_->render;
   const bool reads = PipelineReads(render, stage, air::SlotKind::kBuffer, slot);
   if (binding.buffer != buffer) {
@@ -155,7 +155,7 @@ void CommandBuffer::SetBufferOffset(air::Stage stage, std::uint64_t slot, std::u
     return;
   }
   if (slot >= kBufferSlots || state_->bindings == nullptr) return;
-  std::uint64_t& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].buffers[slot].offset;
+  std::uint64_t& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].WriteBuffer(slot).offset;
   if (bound == offset) return;
   bound = offset;
   RenderState& render = state_->render;
@@ -169,7 +169,7 @@ void CommandBuffer::SetTexture(air::Stage stage, std::uint64_t slot, const std::
     return;
   }
   if (slot >= kTextureSlots || state_->bindings == nullptr) return;
-  std::shared_ptr<Texture>& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].textures[slot];
+  std::shared_ptr<Texture>& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].WriteTexture(slot);
   if (bound == texture) return;
   bound = texture;
   if (PipelineReads(state_->render, stage, air::SlotKind::kTexture, slot)) {
@@ -183,7 +183,7 @@ void CommandBuffer::SetSampler(air::Stage stage, std::uint64_t slot, const std::
     return;
   }
   if (slot >= kSamplerSlots || state_->bindings == nullptr) return;
-  std::shared_ptr<Sampler>& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].samplers[slot];
+  std::shared_ptr<Sampler>& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].WriteSampler(slot);
   if (bound == sampler) return;
   bound = sampler;
   if (PipelineReads(state_->render, stage, air::SlotKind::kSampler, slot)) {
@@ -224,7 +224,7 @@ void CommandBuffer::ResetKernelBindings() {
     if (!state_->committed) tape->Mark(Op::kResetKernel);
     return;
   }
-  if (state_->bindings != nullptr) (*state_->bindings)[static_cast<std::size_t>(air::Stage::kKernel)] = {};
+  if (state_->bindings != nullptr) (*state_->bindings)[static_cast<std::size_t>(air::Stage::kKernel)].Clear();
 }
 
 void CommandBuffer::SetRenderPipeline(const std::shared_ptr<RenderPipeline>& pipeline) {
