@@ -153,19 +153,26 @@ void request_set_body_stream(Id self, Sel, Id stream) {
   replace(s.body_stream, stream);
   replace(s.body, nullptr);
 }
-// Reads a body stream through its own read:maxLength:, so guest subclasses work; capped at 64 MiB.
-std::string drain_stream(Id stream) {
+// Reads a body stream through its own read:maxLength:, so guest subclasses work. Nothing on a read
+// error or past 64 MiB, so a cut-short body is never sent.
+std::optional<std::string> drain_stream(Id stream) {
   constexpr std::size_t kLimit = 64u << 20;
   std::string bytes;
   msg<void>(stream, "open");
   char chunk[16384];
-  while (bytes.size() < kLimit) {
+  bool ok = true;
+  for (;;) {
     const auto got = msg<std::int64_t>(stream, "read:maxLength:", static_cast<void*>(chunk),
                                        static_cast<std::uint64_t>(sizeof chunk));
-    if (got <= 0) break;
+    if (got == 0) break;
+    if (got < 0 || bytes.size() + static_cast<std::size_t>(got) > kLimit) {
+      ok = false;
+      break;
+    }
     bytes.append(chunk, static_cast<std::size_t>(got));
   }
   msg<void>(stream, "close");
+  if (!ok) return std::nullopt;
   return bytes;
 }
 double request_timeout(Id self, Sel) { return req(self).timeout; }
@@ -669,7 +676,12 @@ bool job_from_request(Id request, Job& job, std::string& problem) {
     job.body = std::string(data_view(r.body));
     job.has_body = true;
   } else if (r.body_stream != nullptr) {
-    job.body = drain_stream(r.body_stream);
+    std::optional<std::string> body = drain_stream(r.body_stream);
+    if (!body) {
+      problem = "the request body stream could not be read";
+      return false;
+    }
+    job.body = std::move(*body);
     job.has_body = true;
   }
   bool has_cookie = false;
