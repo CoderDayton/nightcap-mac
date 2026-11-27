@@ -153,51 +153,53 @@ QQC2.ApplicationWindow {
             onSearchRequested: search.open()
             onAboutRequested: about.open()
         }
-        StackLayout {
+        // The status and restart bars sit under the pages only, not the sidebar.
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: window.ready ? window.page : window.backend.pages.count
+            spacing: 0
 
-            Repeater {
-                id: slots
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: window.ready ? window.page : window.backend.pages.count
 
-                model: window.ready ? window.backend.pages : null
+                Repeater {
+                    id: slots
 
-                PageSlot {
-                    backend: window.backend
-                    current: window.page
+                    model: window.ready ? window.backend.pages : null
+
+                    PageSlot {
+                        backend: window.backend
+                        current: window.page
+                    }
+                }
+                Loader {
+                    active: !window.ready
+                    sourceComponent: ProblemPage {
+                        backend: window.backend
+                    }
                 }
             }
-            Loader {
-                active: !window.ready
-                sourceComponent: ProblemPage {
-                    backend: window.backend
-                }
+            StatusStrip {
+                Layout.fillWidth: true
+                backend: window.backend
             }
-        }
-    }
+            FooterBar {
+                Layout.fillWidth: true
+                visible: window.backend.restart.visible
+                text: window.backend.restart.text
+                error: window.backend.restart.error
+                busy: window.backend.restart.restarting
+                onErrorDismissed: window.backend.restart.dismissError()
 
-    footer: ColumnLayout {
-        spacing: 0
-
-        StatusStrip {
-            Layout.fillWidth: true
-            backend: window.backend
-        }
-        FooterBar {
-            Layout.fillWidth: true
-            visible: window.backend.restart.visible
-            text: window.backend.restart.text
-            error: window.backend.restart.error
-            busy: window.backend.restart.restarting
-            onErrorDismissed: window.backend.restart.dismissError()
-
-            PushButton {
-                primary: true
-                enabled: window.backend.restart.canRestart
-                text: qsTr("Restart Nightcap")
-                tip: qsTr("Closes the game and starts it again with the new settings")
-                onClicked: window.backend.restart.restart()
+                PushButton {
+                    primary: true
+                    enabled: window.backend.restart.canRestart
+                    text: qsTr("Restart Nightcap")
+                    tip: qsTr("Closes the game and starts it again with the new settings")
+                    onClicked: window.backend.restart.restart()
+                }
             }
         }
     }

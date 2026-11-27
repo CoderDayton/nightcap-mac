@@ -129,6 +129,11 @@ bool ShootSettings(const QString& out, const QString& theme) {
       ok = Save(window, QStringLiteral("%1/%2-%3x%4-%5.png").arg(out, theme).arg(size.width).arg(size.height).arg(name)) && ok;
     }
   }
+  window->setProperty("page", 0);
+  backend.say(QStringLiteral("Font set to Inter"));
+  Settle(&backend);
+  ok = Save(window, QStringLiteral("%1/%2-status.png").arg(out, theme)) && ok;
+  backend.clearStatus();
   return ShootPopups(backend, window, out, theme) && ok;
 }
 
