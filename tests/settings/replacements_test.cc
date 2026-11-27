@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <string>
 
@@ -168,6 +170,24 @@ TEST_F(ReplacementsTest, PlanMapsEveryStockNameAndTheSystemCursorWins) {
   const std::vector<ReplacementOverlay> system = PlanReplacementOverlays(store, resources, true);
   EXPECT_TRUE(has(system, resources / "content/sounds/oof.ogg", death));
   EXPECT_FALSE(std::ranges::any_of(system, [&](const ReplacementOverlay& o) { return o.host == arrow; }));
+}
+
+// Settings can change a pick while the game runs; the game loads sounds late, so it must keep its own.
+TEST_F(ReplacementsTest, AHeldPlanStillReadsThePickAfterSettingsReplacesIt) {
+  const std::string first = OggWith("\x01vorbis") + "first";
+  ASSERT_TRUE(InstallReplacement(store, Slot("death"), Write("a.ogg", first)));
+  ASSERT_TRUE(InstallReplacement(store, Slot("arrow"), Write("arrow.png", Png(32, 32))));
+  const std::vector<ReplacementOverlay> held = HoldReplacementOverlays(PlanReplacementOverlays(store, scratch.path(), false));
+  ASSERT_FALSE(held.empty());
+
+  ASSERT_TRUE(InstallReplacement(store, Slot("death"), Write("b.ogg", OggWith("\x01vorbis") + "second")));
+  ASSERT_TRUE(RemoveReplacement(store, Slot("arrow")));
+  for (const ReplacementOverlay& overlay : held) {
+    std::ifstream in(overlay.host, std::ios::binary);
+    ASSERT_TRUE(in) << overlay.guest;
+    const std::string bytes{std::istreambuf_iterator<char>(in), {}};
+    EXPECT_EQ(bytes, overlay.guest.extension() == ".png" ? Png(32, 32) : first) << overlay.guest;
+  }
 }
 
 }

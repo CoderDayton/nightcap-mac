@@ -950,8 +950,9 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     std::fprintf(stderr, "[nightcap] custom font: %zu fonts and %zu families use it\n", overlay->fonts_linked,
                  overlay->families_rewritten);
   }
-  const std::vector<nightcap::settings::ReplacementOverlay> replaced = nightcap::settings::PlanReplacementOverlays(
-      paths.replacements_dir(), bundle / "Contents/Resources", settings.input.system_cursor);
+  const std::vector<nightcap::settings::ReplacementOverlay> replaced =
+      nightcap::settings::HoldReplacementOverlays(nightcap::settings::PlanReplacementOverlays(
+          paths.replacements_dir(), bundle / "Contents/Resources", settings.input.system_cursor));
   for (const auto& [guest, host] : replaced) nightcap::darwin::overlay_file(guest, host);
   if (!replaced.empty()) std::fprintf(stderr, "[nightcap] your cursors and sounds: %zu files\n", replaced.size());
   if (settings.input.system_cursor && !use_system_cursors(paths, bundle, &error)) {

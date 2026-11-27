@@ -3,10 +3,13 @@
 
 #include "nightcap/settings/replacements.h"
 
+#include <fcntl.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <string>
 #include <system_error>
 
@@ -225,6 +228,19 @@ Result<void> RemoveReplacement(const fs::path& store, const ReplacementSlot& slo
   fs::remove_all(dir, error);
   if (error) return fail("cannot remove " + dir.string() + ": " + error.message());
   return {};
+}
+
+std::vector<ReplacementOverlay> HoldReplacementOverlays(std::vector<ReplacementOverlay> plan) {
+  std::map<fs::path, fs::path> held;
+  for (ReplacementOverlay& overlay : plan) {
+    auto [at, fresh] = held.try_emplace(overlay.host, overlay.host);
+    if (fresh) {
+      const int fd = ::open(overlay.host.c_str(), O_RDONLY | O_CLOEXEC);
+      if (fd >= 0) at->second = "/proc/self/fd/" + std::to_string(fd);
+    }
+    overlay.host = at->second;
+  }
+  return plan;
 }
 
 std::vector<ReplacementOverlay> PlanReplacementOverlays(const fs::path& store, const fs::path& resources,
