@@ -17,6 +17,7 @@ RowLayout {
     property string name: ""
     property string detail: ""
     property int fieldWidth: Style.px(84)
+    property bool stretch: false  // fill the row instead of keeping fieldWidth
     readonly property bool resting: number.value === 0 && number.zeroLabel !== "" && !field.activeFocus
     signal committed(real value)
 
@@ -35,6 +36,7 @@ RowLayout {
         id: field
 
         implicitWidth: number.fieldWidth
+        Layout.fillWidth: number.stretch
         value: number.resting ? number.zeroLabel : number.value.toFixed(0)
         name: number.name
         detail: number.detail

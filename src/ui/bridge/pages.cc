@@ -62,7 +62,7 @@ RecordList* BuildRows(const ConfigController& config, const settings::Group& gro
     rows->Append({row.label.empty() ? first->label() : ToQString(row.label), typed ? QString() : hint,
                   typed ? hint : QString(), ToQString(row.unit), ToQString(row.zero_label), ToQString(row.joiner),
                   row.kind == settings::RowKind::kTogether, first->kind() == SettingItem::Toggle && items.size() == 1,
-                  typed, QVariant::fromValue(items), keys});
+                  typed && !row.short_text, QVariant::fromValue(items), keys});
   }
   return rows;
 }

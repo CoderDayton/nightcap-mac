@@ -20,7 +20,15 @@ Loader {
         || control.setting.kind === SettingItem.File || control.setting.kind === SettingItem.HostPort
         || (control.setting.kind === SettingItem.ChoiceOrFile && control.setting.choice === "custom")
 
-    Layout.fillWidth: control.typed
+    // Switches and buttons keep their size; the rest fill the row's control column.
+    readonly property bool stretches: control.setting.kind !== SettingItem.Toggle
+        && control.setting.kind !== SettingItem.Action
+    // False in a row that spans the card, such as a long text field.
+    property bool inColumn: true
+
+    Layout.fillWidth: control.typed || control.stretches
+    // Small, so the column width decides and a wide field cannot push it out.
+    Layout.preferredWidth: control.stretches && control.inColumn ? Style.px(60) : -1
     Layout.maximumWidth: control.typed ? 420 : -1
     sourceComponent: control.kinds[control.setting.kind]
 
@@ -52,6 +60,7 @@ Loader {
             spacing: Style.unit * 2
 
             Combo {
+                Layout.fillWidth: true
                 name: control.label
                 detail: control.setting.help
                 options: control.setting.choices
@@ -87,6 +96,7 @@ Loader {
             spacing: Style.unit * 2
 
             Combo {
+                Layout.fillWidth: control.setting.choice !== "custom"
                 name: control.label
                 detail: control.setting.help
                 options: control.setting.choices
@@ -119,6 +129,7 @@ Loader {
             step: control.setting.step
             unit: control.unit
             zeroLabel: control.zeroLabel
+            stretch: true
             onCommitted: value => control.setting.setNumber(value)
 
             Connections {

@@ -92,7 +92,9 @@ T.ComboBox {
 
     popup: QQC2.Popup {
         y: combo.height + 2
-        width: Math.max(combo.width, Style.px(140))
+        // A long name elides in the column; the list still shows it whole.
+        width: Math.max(combo.width, Style.px(140),
+                        Math.min(Style.px(360), Math.ceil(combo.widest()) + combo.leftPadding + Style.unit * 6))
         margins: Style.unit * 2
         height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding, 320)
         padding: 4

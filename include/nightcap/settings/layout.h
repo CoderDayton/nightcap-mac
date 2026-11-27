@@ -18,6 +18,8 @@ struct Row {
   std::string_view zero_label{};
   std::string_view joiner{};
   RowKind kind = RowKind::kSetting;
+  // A short text field kept to the control column, not stretched across the card.
+  bool short_text = false;
 };
 
 enum class GroupKind {

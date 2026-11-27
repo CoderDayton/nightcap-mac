@@ -25,7 +25,7 @@ constexpr std::string_view kWindowKeys[] = {"window.high_dpi", "window.width", "
 constexpr Row kWindowRows[] = {
     {.keys = At(kWindowKeys, 0), .hint = "Sharper, but slower"},
     {.keys = At(kWindowKeys, 1, 2), .label = "Starting size", .joiner = "×"},
-    {.keys = At(kWindowKeys, 3), .hint = "Roblox"},
+    {.keys = At(kWindowKeys, 3), .hint = "Roblox", .short_text = true},
     {.keys = At(kWindowKeys, 4)}};
 
 constexpr std::string_view kInputKeys[] = {"input.system_cursor", "input.controller_deadzone"};
@@ -99,7 +99,7 @@ constexpr std::string_view kJoinKeys[] = {"integrations.discord_rpc.join.public_
                                           "integrations.discord_rpc.join.button_label"};
 constexpr Row kJoinRows[] = {
     {.keys = At(kJoinKeys, 0), .label = "Public only", .hint = "Never share a private or reserved server"},
-    {.keys = At(kJoinKeys, 1), .label = "Label"}};
+    {.keys = At(kJoinKeys, 1), .label = "Label", .short_text = true}};
 
 constexpr std::string_view kTextKeys[] = {
     "integrations.discord_rpc.text.title",   "integrations.discord_rpc.text.playing",

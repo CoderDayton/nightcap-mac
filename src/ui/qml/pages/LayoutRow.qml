@@ -32,7 +32,7 @@ SettingRow {
             required property SettingItem modelData
             required property int index
 
-            Layout.fillWidth: row.fill
+            Layout.fillWidth: !row.together
             spacing: Style.unit * 2
 
             Words {
@@ -56,7 +56,13 @@ SettingRow {
                 placeholder: row.placeholder
                 unit: row.unit
                 zeroLabel: row.zeroLabel
+                inColumn: !row.fill
             }
         }
+    }
+    // Keeps grouped buttons together at the start of the column.
+    Item {
+        visible: row.together
+        Layout.fillWidth: true
     }
 }

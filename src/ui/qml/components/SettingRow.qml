@@ -83,6 +83,8 @@ Item {
                 id: slot
 
                 Layout.fillWidth: row.fill
+                Layout.minimumWidth: row.fill ? -1 : Style.field
+                Layout.preferredWidth: row.fill ? -1 : Math.max(Style.field, slot.implicitWidth)
                 spacing: Style.unit * 2
                 enabled: row.active && row.blocked === ""
             }
