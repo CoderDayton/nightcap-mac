@@ -459,16 +459,20 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
 std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths);
 std::filesystem::path client_bundle(const nightcap::runtime::Paths& paths);
 
+// The CA file Roblox reads in place of its own; Nightcap's lookups trust the same.
+std::optional<std::filesystem::path> roblox_ca_bundle(const nightcap::config::Settings& settings,
+                                                      const nightcap::runtime::Paths& paths) {
+  if (settings.fleasion.enabled) return fleasion_bundle(paths);
+  if (settings.network.ca_bundle) return client_bundle(paths);
+  return std::nullopt;
+}
+
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
 nightcap::network::HttpOptions http_options(const nightcap::config::Settings& settings,
                                             const nightcap::runtime::Paths& paths) {
   nightcap::network::HttpOptions options;
   options.proxy = nightcap::config::EffectiveProxy(settings);
-  if (settings.fleasion.enabled) {
-    options.ca_bundle = fleasion_bundle(paths);
-  } else if (settings.network.ca_bundle) {
-    options.ca_bundle = client_bundle(paths);
-  }
+  options.ca_bundle = roblox_ca_bundle(settings, paths);
   return options;
 }
 #endif
@@ -904,11 +908,10 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
   }
   nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);
   if (nightcap::run::fflags_trace_enabled(environment)) nightcap::run::report_submitted_flags(json);
-  if (!settings.fleasion.enabled && settings.network.ca_bundle) {
-    nightcap::darwin::overlay_file(bundle / "Contents/Resources/ssl/cacert.pem", client_bundle(paths));
+  if (const auto ca_bundle = roblox_ca_bundle(settings, paths)) {
+    nightcap::darwin::overlay_file(bundle / "Contents/Resources/ssl/cacert.pem", *ca_bundle);
   }
   if (settings.fleasion.enabled) {
-    nightcap::darwin::overlay_file(bundle / "Contents/Resources/ssl/cacert.pem", fleasion_bundle(paths));
     if (settings.fleasion.clear_cache_on_launch) {
       const auto cleared =
           nightcap::runtime::ClearRobloxCache(session.data_lock, nightcap::runtime::RobloxDataRoot(paths));

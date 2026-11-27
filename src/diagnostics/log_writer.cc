@@ -178,7 +178,7 @@ class TerminalSink {
 
 struct Stream {
   int in = -1;
-  TerminalSink* out = nullptr;
+  TerminalSink out;
   std::string pending;
   bool open = true;
 };
@@ -213,7 +213,7 @@ void pump(Stream& stream, FileSink& sink, std::array<char, kReadBytes>& buffer) 
     return;
   }
   const std::string_view chunk(buffer.data(), static_cast<std::size_t>(got));
-  stream.out->Add(chunk);
+  stream.out.Add(chunk);
   stream.pending.append(chunk);
   flush_lines(stream, sink);
 }
@@ -222,10 +222,8 @@ void pump(Stream& stream, FileSink& sink, std::array<char, kReadBytes>& buffer) 
 
 void RunLogWriterLoop(const LogWriterFds& fds, std::uint64_t byte_cap) {
   FileSink sink(fds.file, byte_cap);
-  TerminalSink stdout_terminal(fds.stdout_out);
-  TerminalSink stderr_terminal(fds.stderr_out);
-  std::array<Stream, 2> streams = {Stream{fds.stdout_in, &stdout_terminal, {}, true},
-                                   Stream{fds.stderr_in, &stderr_terminal, {}, true}};
+  std::array<Stream, 2> streams = {Stream{fds.stdout_in, TerminalSink(fds.stdout_out), {}, true},
+                                   Stream{fds.stderr_in, TerminalSink(fds.stderr_out), {}, true}};
   std::array<char, kReadBytes> buffer{};
   for (;;) {
     std::vector<pollfd> entries;
@@ -237,10 +235,10 @@ void RunLogWriterLoop(const LogWriterFds& fds, std::uint64_t byte_cap) {
       readers.push_back(&stream);
     }
     if (entries.empty()) break;
-    for (TerminalSink* terminal : {&stdout_terminal, &stderr_terminal}) {
-      if (!terminal->Waiting()) continue;
-      entries.push_back({terminal->fd(), POLLOUT, 0});
-      writers.push_back(terminal);
+    for (Stream& stream : streams) {
+      if (!stream.out.Waiting()) continue;
+      entries.push_back({stream.out.fd(), POLLOUT, 0});
+      writers.push_back(&stream.out);
     }
     const int ready = ::poll(entries.data(), entries.size(), -1);
     if (ready < 0) {
@@ -263,13 +261,11 @@ void RunLogWriterLoop(const LogWriterFds& fds, std::uint64_t byte_cap) {
   (void)::fsync(fds.file);
   // Short turns each, so a stalled stdout cannot use up stderr's share.
   const auto deadline = std::chrono::steady_clock::now() + kFinalDrain;
-  for (auto now = std::chrono::steady_clock::now();
-       now < deadline && (stdout_terminal.Waiting() || stderr_terminal.Waiting() ||
-                          stdout_terminal.HasDropped() || stderr_terminal.HasDropped());
+  const auto unsent = [](const Stream& stream) { return stream.out.Waiting() || stream.out.HasDropped(); };
+  for (auto now = std::chrono::steady_clock::now(); now < deadline && std::ranges::any_of(streams, unsent);
        now = std::chrono::steady_clock::now()) {
     const auto turn = std::min(deadline, now + std::chrono::milliseconds(50));
-    stdout_terminal.Drain(turn);
-    stderr_terminal.Drain(turn);
+    for (Stream& stream : streams) stream.out.Drain(turn);
   }
 }
 

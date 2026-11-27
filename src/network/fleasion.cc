@@ -132,11 +132,22 @@ std::optional<std::string> encode(const std::vector<const X509*>& certificates) 
   return std::string(data, static_cast<std::size_t>(size));
 }
 
-Result<void> install(const fs::path& bundle, const std::string& contents, const std::string& failure) {
+Result<std::vector<X509Ptr>> read_bundle(const fs::path& path, const std::string& failure) {
+  const auto text = read_source(path);
+  if (!text) return fail(failure);
+  auto certificates = read_all_certificates(*text);
+  if (!certificates) return fail(failure);
+  return std::move(*certificates);
+}
+
+Result<void> write_bundle(const fs::path& bundle, const std::vector<const X509*>& certificates,
+                          const std::string& failure) {
+  const auto contents = encode(certificates);
+  if (!contents) return fail(failure);
   std::error_code error;
   if (bundle.has_parent_path()) fs::create_directories(bundle.parent_path(), error);
   if (error) return fail(failure);
-  const Result<fs::path> temporary = runtime::WritePrivateTemporary(bundle, contents);
+  const Result<fs::path> temporary = runtime::WritePrivateTemporary(bundle, *contents);
   if (!temporary) return fail(failure);
   if (::rename(temporary->c_str(), bundle.c_str()) != 0) {
     ::unlink(temporary->c_str());
@@ -189,23 +200,17 @@ Result<int> build_fleasion_bundle(const fs::path& certificate, const fs::path& b
   if (!ca) return fail(unreadable_ca);
   if (!currently_valid_ca(ca.get(), now)) return fail("Fleasion CA must be a currently valid PEM CA certificate");
   const std::string unreadable_base = "cannot read base CA bundle for Fleasion: " + base_bundle.string();
-  const auto base_text = read_source(base_bundle);
-  if (!base_text) return fail(unreadable_base);
-  auto base = read_all_certificates(*base_text);
-  if (!base) return fail(unreadable_base);
-  if (base->empty()) return fail("base bundle must contain PEM certificates");
-  if (base->size() > static_cast<std::size_t>(INT_MAX)) return fail(unreadable_base);
+  NIGHTCAP_TRY(base, read_bundle(base_bundle, unreadable_base));
+  if (base.empty()) return fail("base bundle must contain PEM certificates");
+  if (base.size() > static_cast<std::size_t>(INT_MAX)) return fail(unreadable_base);
   std::vector<const X509*> kept;
-  kept.reserve(base->size() + 1);
-  for (const X509Ptr& entry : *base) {
+  kept.reserve(base.size() + 1);
+  for (const X509Ptr& entry : base) {
     if (X509_cmp(entry.get(), ca.get()) != 0) kept.push_back(entry.get());
   }
   kept.push_back(ca.get());
-  const auto contents = encode(kept);
-  const std::string unwritable = "cannot write generated Fleasion CA bundle: " + bundle.string();
-  if (!contents) return fail(unwritable);
-  NIGHTCAP_TRY_VOID(install(bundle, *contents, unwritable));
-  return static_cast<int>(base->size());
+  NIGHTCAP_TRY_VOID(write_bundle(bundle, kept, "cannot write generated Fleasion CA bundle: " + bundle.string()));
+  return static_cast<int>(base.size());
 }
 
 Result<int> build_client_bundle(const fs::path& source, const fs::path& system, const fs::path& bundle) {
@@ -213,39 +218,28 @@ Result<int> build_client_bundle(const fs::path& source, const fs::path& system, 
   if (same_file(bundle, source) || same_file(bundle, system)) {
     return fail("the CA bundle must be outside the copy Roblox reads");
   }
-  const std::string unreadable = "cannot read the CA bundle at " + source.string();
-  const auto text = read_source(source);
-  if (!text) return fail(unreadable);
-  auto added = read_all_certificates(*text);
-  if (!added) return fail(unreadable);
-  if (added->empty()) return fail("the CA bundle at " + source.string() + " holds no PEM certificates");
+  NIGHTCAP_TRY(added, read_bundle(source, "cannot read the CA bundle at " + source.string()));
+  if (added.empty()) return fail("the CA bundle at " + source.string() + " holds no PEM certificates");
   std::vector<X509Ptr> roots;
   if (!system.empty()) {
-    const std::string unreadable_system = "cannot read the system CA bundle at " + system.string();
-    const auto system_text = read_source(system);
-    if (!system_text) return fail(unreadable_system);
-    auto read = read_all_certificates(*system_text);
-    if (!read) return fail(unreadable_system);
-    roots = std::move(*read);
+    NIGHTCAP_TRY(read, read_bundle(system, "cannot read the system CA bundle at " + system.string()));
+    roots = std::move(read);
   }
-  if (roots.size() + added->size() > static_cast<std::size_t>(INT_MAX)) {
+  if (roots.size() + added.size() > static_cast<std::size_t>(INT_MAX)) {
     return fail("the CA bundles hold too many certificates");
   }
   std::vector<const X509*> kept;
-  kept.reserve(roots.size() + added->size());
+  kept.reserve(roots.size() + added.size());
   for (const X509Ptr& entry : roots) kept.push_back(entry.get());
   int count = 0;
-  for (const X509Ptr& entry : *added) {
+  for (const X509Ptr& entry : added) {
     const auto known = std::find_if(kept.begin(), kept.end(),
                                     [&](const X509* other) { return X509_cmp(other, entry.get()) == 0; });
     if (known != kept.end()) continue;
     kept.push_back(entry.get());
     ++count;
   }
-  const std::string unwritable = "cannot write the CA bundle for Roblox: " + bundle.string();
-  const auto contents = encode(kept);
-  if (!contents) return fail(unwritable);
-  NIGHTCAP_TRY_VOID(install(bundle, *contents, unwritable));
+  NIGHTCAP_TRY_VOID(write_bundle(bundle, kept, "cannot write the CA bundle for Roblox: " + bundle.string()));
   return count;
 }
 
