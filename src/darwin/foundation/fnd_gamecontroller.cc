@@ -157,8 +157,10 @@ std::pair<double, double> past_deadzone(double x, double y) {
   if (deadzone <= 0) return {x, y};
   const double length = std::hypot(x, y);
   if (length <= deadzone) return {0.0, 0.0};
-  const double scale = (std::min(length, 1.0) - deadzone) / ((1.0 - deadzone) * length);
-  return {x * scale, y * scale};
+  // A square-gated stick reaches past radius 1 in the corners; capping the
+  // radius would cut a full diagonal to 71% on each axis.
+  const double scale = (length - deadzone) / ((1.0 - deadzone) * length);
+  return {std::clamp(x * scale, -1.0, 1.0), std::clamp(y * scale, -1.0, 1.0)};
 }
 
 const char* button_name(int button) {

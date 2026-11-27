@@ -184,6 +184,11 @@ TEST_F(DarwinGameController, TheStickDeadzoneIsRadialAndRescalesTheRest) {
   send(axis(1, -4915));
   EXPECT_GT(call("_probe_stick_x_percent"), 0);
   EXPECT_GT(call("_probe_stick_y_percent"), 0);
+  // A full diagonal stays full on both axes.
+  send(axis(0, 32767));
+  send(axis(1, -32767));
+  EXPECT_EQ(call("_probe_stick_x_percent"), 100);
+  EXPECT_EQ(call("_probe_stick_y_percent"), 100);
   set_stick_deadzone(0);
   send(axis(0, 0));
   send(axis(1, 0));
