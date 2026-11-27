@@ -41,6 +41,8 @@ struct Input {
   bool pressed = false;
   std::map<std::string, Id> parts;
   std::int64_t instance = 0;
+  // Not updated on remap: a held button must release the element it pressed.
+  platform::GamepadFamily family = platform::GamepadFamily::kUnknown;
   std::string name;
   std::int64_t player = -1;
 
@@ -163,7 +165,17 @@ std::pair<double, double> past_deadzone(double x, double y) {
   return {std::clamp(x * scale, -1.0, 1.0), std::clamp(y * scale, -1.0, 1.0)};
 }
 
-const char* button_name(int button) {
+// Switch pads print A east, B south, X north, Y west; the client wants the printed letter.
+const char* button_name(int button, platform::GamepadFamily family) {
+  if (family == platform::GamepadFamily::kNintendoSwitch) {
+    switch (button) {
+      case kEast: return "buttonA";
+      case kSouth: return "buttonB";
+      case kNorth: return "buttonX";
+      case kWest: return "buttonY";
+      default: break;
+    }
+  }
   switch (button) {
     case kSouth: return "buttonA";
     case kEast: return "buttonB";
@@ -522,6 +534,7 @@ void apply_connection(const platform::GamepadConnectionEvent& event) {
   Id controller = cmsg(g_controller, "new");
   Input& input = in(controller);
   input.instance = event.instance_id;
+  input.family = event.descriptor.family;
   input.name = event.descriptor.name;
   input.parts["extendedGamepad"] = make_gamepad();
   if (event.descriptor.rumble) {
@@ -548,7 +561,7 @@ void apply_button(const platform::GamepadButtonEvent& event) {
     call_gamepad_handler(pad, dpad);
     return;
   }
-  const char* name = button_name(button);
+  const char* name = button_name(button, in(controller).family);
   if (name == nullptr) return;
   Id element = part(pad, name);
   if (!set_button(element, value, event.pressed)) return;

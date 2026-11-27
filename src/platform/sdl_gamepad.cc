@@ -28,6 +28,8 @@ GamepadFamily FamilyOf(SDL_GamepadType type) {
     case SDL_GAMEPAD_TYPE_PS3:
     case SDL_GAMEPAD_TYPE_PS4: return GamepadFamily::kPlayStation4;
     case SDL_GAMEPAD_TYPE_PS5: return GamepadFamily::kPlayStation5;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return GamepadFamily::kNintendoSwitch;
     default: return GamepadFamily::kUnknown;
   }
 }

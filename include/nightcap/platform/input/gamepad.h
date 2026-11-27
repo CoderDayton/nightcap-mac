@@ -14,7 +14,7 @@ struct SDL_Gamepad;
 
 namespace nightcap::platform {
 
-enum class GamepadFamily { kUnknown, kXbox, kPlayStation4, kPlayStation5 };
+enum class GamepadFamily { kUnknown, kXbox, kPlayStation4, kPlayStation5, kNintendoSwitch };
 
 struct GamepadDescriptor {
   GamepadFamily family = GamepadFamily::kUnknown;

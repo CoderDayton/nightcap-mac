@@ -161,5 +161,35 @@ TEST_F(SdlEventsTest, TheGamepadOwnerNeedsASinkAndStartsOnce) {
   EXPECT_FALSE(pads.handle_event(GamepadEvent{0, GamepadAxisEvent{1, 0, 0}}));
 }
 
+GamepadFamily FamilyOfVirtualPad(std::uint16_t vendor, std::uint16_t product) {
+  SdlGamepadManager pads;
+  GamepadFamily family = GamepadFamily::kUnknown;
+  const auto sink = [](void* context, const GamepadEvent& event) {
+    const auto* connection = std::get_if<GamepadConnectionEvent>(&event.payload);
+    if (connection != nullptr && connection->connected) *static_cast<GamepadFamily*>(context) = connection->descriptor.family;
+  };
+  EXPECT_TRUE(pads.initialize(&family, sink));
+  SDL_VirtualJoystickDesc desc;
+  SDL_INIT_INTERFACE(&desc);
+  desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+  desc.vendor_id = vendor;
+  desc.product_id = product;
+  desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+  desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+  desc.name = "Virtual Pad";
+  const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+  EXPECT_NE(id, 0U) << SDL_GetError();
+  pads.handle_event(GamepadEvent{0, GamepadConnectionEvent{id, true, {}, false}});
+  pads.shutdown();
+  SDL_DetachVirtualJoystick(id);
+  return family;
+}
+
+TEST_F(SdlEventsTest, SwitchControllersAreTheirOwnFamily) {
+  EXPECT_EQ(FamilyOfVirtualPad(0x057e, 0x2009), GamepadFamily::kNintendoSwitch) << "Switch Pro Controller";
+  EXPECT_EQ(FamilyOfVirtualPad(0x057e, 0x2008), GamepadFamily::kNintendoSwitch) << "Joy-Con pair";
+  EXPECT_EQ(FamilyOfVirtualPad(0x045e, 0x02ea), GamepadFamily::kXbox) << "Xbox One controller";
+}
+
 }
 }

@@ -22,10 +22,13 @@ using namespace platform;
 
 constexpr std::int64_t kPad = 7;
 
-GamepadEvent connection(bool connected, bool rumble = false, bool trigger_rumble = false) {
+GamepadEvent connection(bool connected, bool rumble = false, bool trigger_rumble = false,
+                        GamepadFamily family = GamepadFamily::kUnknown, bool remapped = false) {
   GamepadConnectionEvent event;
   event.instance_id = kPad;
   event.connected = connected;
+  event.remapped = remapped;
+  event.descriptor.family = family;
   event.descriptor.name = "Test Pad";
   event.descriptor.rumble = rumble;
   event.descriptor.trigger_rumble = trigger_rumble;
@@ -94,9 +97,24 @@ class DarwinGameController : public ::testing::Test {
     gc::flush();
   }
   // A fresh controller with fresh handlers, as a newly plugged pad has.
-  static void plug() {
-    send(connection(true));
+  static void plug(GamepadFamily family = GamepadFamily::kUnknown) {
+    send(connection(true, false, false, family));
     call("_probe_install");
+  }
+  static int face_pressed(int which) { return probe<int (*)(int)>(linker_, "_probe_face_pressed")(which); }
+  static int last_is_face(int which) { return probe<int (*)(int)>(linker_, "_probe_last_is_face")(which); }
+  // Presses and releases one SDL position; it must reach the face button `letter` (0..3 = A, B, X, Y) and no other.
+  static void expect_face(int position, int letter) {
+    send(button(position, true));
+    for (int which = 0; which < 4; ++which) {
+      EXPECT_EQ(face_pressed(which), which == letter ? 1 : 0) << "position " << position << ", letter " << which;
+    }
+    EXPECT_EQ(last_is_face(letter), 1) << "position " << position;
+    send(button(position, false));
+    for (int which = 0; which < 4; ++which) {
+      EXPECT_EQ(face_pressed(which), 0) << "position " << position << " released, letter " << which;
+    }
+    EXPECT_EQ(last_is_face(letter), 1) << "position " << position << " released";
   }
 
   static loader::Linker* linker_;
@@ -131,6 +149,36 @@ TEST_F(DarwinGameController, ButtonsCarryValuesAndTellTheirHandlers) {
   send(button(0, false));
   EXPECT_EQ(call("_probe_a_pressed"), 0);
   EXPECT_EQ(call("_probe_button_calls"), calls + 2);
+}
+
+constexpr int kSouth = 0, kEast = 1, kWest = 2, kNorth = 3;
+constexpr int kA = 0, kB = 1, kX = 2, kY = 3;
+
+TEST_F(DarwinGameController, XboxFaceButtonsFollowTheirPositions) {
+  plug(GamepadFamily::kXbox);
+  expect_face(kSouth, kA);
+  expect_face(kEast, kB);
+  expect_face(kWest, kX);
+  expect_face(kNorth, kY);
+}
+
+TEST_F(DarwinGameController, SwitchFaceButtonsArriveByTheirPrintedLetter) {
+  plug(GamepadFamily::kNintendoSwitch);
+  expect_face(kEast, kA);
+  expect_face(kSouth, kB);
+  expect_face(kNorth, kX);
+  expect_face(kWest, kY);
+}
+
+TEST_F(DarwinGameController, ARemappedSwitchControllerReleasesWhatItPressed) {
+  plug(GamepadFamily::kNintendoSwitch);
+  send(button(kEast, true));
+  ASSERT_EQ(face_pressed(kA), 1);
+  send(connection(true, false, false, GamepadFamily::kNintendoSwitch, true));
+  send(connection(true, false, false, GamepadFamily::kUnknown, true));
+  send(button(kEast, false));
+  for (int which = 0; which < 4; ++which) EXPECT_EQ(face_pressed(which), 0) << "letter " << which;
+  expect_face(kEast, kA);
 }
 
 TEST_F(DarwinGameController, TheMenuButtonRunsThePausedHandler) {

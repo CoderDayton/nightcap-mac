@@ -106,6 +106,9 @@ typedef long NSInteger;
 
 @interface GCExtendedGamepad : NSObject
 - (GCControllerButtonInput*)buttonA;
+- (GCControllerButtonInput*)buttonB;
+- (GCControllerButtonInput*)buttonX;
+- (GCControllerButtonInput*)buttonY;
 - (GCControllerButtonInput*)leftTrigger;
 - (GCControllerDirectionPad*)dpad;
 - (GCControllerDirectionPad*)leftThumbstick;
@@ -188,6 +191,19 @@ int probe_last_is_a(void) { return g_last_element == [[first() extendedGamepad] 
 int probe_last_is_stick(void) { return g_last_element == [[first() extendedGamepad] leftThumbstick]; }
 int probe_a_percent(void) { return (int)([[[first() extendedGamepad] buttonA] value] * 100.0f + 0.5f); }
 int probe_a_pressed(void) { return [[[first() extendedGamepad] buttonA] isPressed]; }
+
+// 0..3 = buttonA, buttonB, buttonX, buttonY.
+static GCControllerButtonInput* face(int which) {
+  GCExtendedGamepad* pad = [first() extendedGamepad];
+  switch (which) {
+    case 0: return [pad buttonA];
+    case 1: return [pad buttonB];
+    case 2: return [pad buttonX];
+    default: return [pad buttonY];
+  }
+}
+int probe_face_pressed(int which) { return [face(which) isPressed]; }
+int probe_last_is_face(int which) { return g_last_element == face(which); }
 int probe_trigger_percent(void) { return (int)([[[first() extendedGamepad] leftTrigger] value] * 100.0f + 0.5f); }
 int probe_stick_x_percent(void) { return (int)([[[[first() extendedGamepad] leftThumbstick] xAxis] value] * 100.0f); }
 int probe_stick_y_percent(void) { return (int)([[[[first() extendedGamepad] leftThumbstick] yAxis] value] * 100.0f); }
