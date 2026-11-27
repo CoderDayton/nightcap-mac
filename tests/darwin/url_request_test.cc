@@ -1,0 +1,75 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <gtest/gtest.h>
+
+#include "darwin/foundation/fnd.h"
+#include "darwin/objc/objc_runtime.h"
+#include "nightcap/darwin/foundation.h"
+#include "nightcap/darwin/libsystem.h"
+
+namespace nightcap::darwin {
+void ensure_foundation_defined();
+namespace {
+
+using fnd::msg;
+using objc::Id;
+
+class DarwinUrlRequest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    attach_thread();
+    ensure_foundation_defined();
+    pool_ = msg(msg(cls("NSAutoreleasePool"), "alloc"), "init");
+  }
+  void TearDown() override { msg<void>(pool_, "drain"); }
+
+  static Id cls(const char* name) { return fnd::as_id(objc::class_named(name)); }
+  static std::string utf8(Id text) { return text != nullptr ? fnd::utf8_of(text) : std::string(); }
+
+  Id pool_ = nullptr;
+};
+
+// The client builds its join requests this way after a web view hands it a link.
+TEST_F(DarwinUrlRequest, APlainInitRequestTakesAUrlMethodAndHeaders) {
+  Id request = msg(msg(cls("NSMutableURLRequest"), "alloc"), "init");
+  ASSERT_NE(request, nullptr);
+  EXPECT_EQ(msg(request, "URL"), nullptr);
+  EXPECT_EQ(utf8(msg(request, "HTTPMethod")), "GET");
+
+  Id url = msg(cls("NSURL"), "URLWithString:", fnd::string_utf8("https://apis.roblox.com/x"));
+  msg<void>(request, "setURL:", url);
+  msg<void>(request, "setHTTPMethod:", fnd::string_utf8("POST"));
+  msg<void>(request, "setValue:forHTTPHeaderField:", fnd::string_utf8("1"), fnd::string_utf8("X-One"));
+  EXPECT_EQ(utf8(msg(msg(request, "URL"), "absoluteString")), "https://apis.roblox.com/x");
+  EXPECT_EQ(utf8(msg(request, "HTTPMethod")), "POST");
+  EXPECT_EQ(utf8(msg(request, "valueForHTTPHeaderField:", fnd::string_utf8("x-one"))), "1");
+  objc::release(request);
+
+  Id fresh = msg(cls("NSURLRequest"), "new");
+  EXPECT_EQ(utf8(msg(fresh, "HTTPMethod")), "GET");
+  objc::release(fresh);
+}
+
+TEST_F(DarwinUrlRequest, ABodyStreamAndABodyReplaceEachOther) {
+  Id request = msg(msg(cls("NSMutableURLRequest"), "alloc"), "init");
+  Id stream = msg(msg(cls("NSInputStream"), "alloc"), "init");
+  Id data = msg(cls("NSData"), "dataWithBytes:length:", static_cast<const void*>("hi"), std::uint64_t{2});
+  msg<void>(request, "setHTTPBody:", data);
+  msg<void>(request, "setHTTPBodyStream:", stream);
+  EXPECT_EQ(msg(request, "HTTPBodyStream"), stream);
+  EXPECT_EQ(msg(request, "HTTPBody"), nullptr);
+
+  Id copy = msg(request, "mutableCopy");
+  EXPECT_EQ(msg(copy, "HTTPBodyStream"), stream);
+  objc::release(copy);
+
+  msg<void>(request, "setHTTPBody:", data);
+  EXPECT_EQ(msg(request, "HTTPBodyStream"), nullptr);
+  EXPECT_EQ(msg(request, "HTTPBody"), data);
+  objc::release(request);
+  objc::release(stream);
+}
+
+}
+}

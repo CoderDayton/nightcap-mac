@@ -63,6 +63,8 @@ struct RequestState {
   std::string method = "GET";
   Headers headers;
   Id body = nullptr;
+  // Mutually exclusive with `body`, as on macOS: setting one clears the other.
+  Id body_stream = nullptr;
   double timeout = 60;
   std::uint64_t policy = 0;
 };
@@ -89,6 +91,8 @@ Id request_init_url(Id self, Sel, Id url) {
   state_slot(self) = s;
   return self;
 }
+// [[NSMutableURLRequest alloc] init] then setURL: is how the client builds a join request.
+Id request_init(Id self, Sel) { return request_init_url(self, nullptr, nullptr); }
 Id request_init_url_policy(Id self, Sel, Id url, std::uint64_t policy, double timeout) {
   request_init_url(self, nullptr, url);
   req(self).policy = policy;
@@ -133,11 +137,36 @@ Id request_value(Id self, Sel, Id field) {
   return nullptr;
 }
 Id request_body(Id self, Sel) { return req(self).body; }
+void replace(Id& slot, Id value) {
+  if (value != nullptr) objc::retain(value);
+  if (slot != nullptr) objc::release(slot);
+  slot = value;
+}
 void request_set_body(Id self, Sel, Id data) {
   RequestState& s = req(self);
-  if (data != nullptr) objc::retain(data);
-  if (s.body != nullptr) objc::release(s.body);
-  s.body = data;
+  replace(s.body, data);
+  replace(s.body_stream, nullptr);
+}
+Id request_body_stream(Id self, Sel) { return req(self).body_stream; }
+void request_set_body_stream(Id self, Sel, Id stream) {
+  RequestState& s = req(self);
+  replace(s.body_stream, stream);
+  replace(s.body, nullptr);
+}
+// Reads a body stream through its own read:maxLength:, so guest subclasses work; capped at 64 MiB.
+std::string drain_stream(Id stream) {
+  constexpr std::size_t kLimit = 64u << 20;
+  std::string bytes;
+  msg<void>(stream, "open");
+  char chunk[16384];
+  while (bytes.size() < kLimit) {
+    const auto got = msg<std::int64_t>(stream, "read:maxLength:", static_cast<void*>(chunk),
+                                       static_cast<std::uint64_t>(sizeof chunk));
+    if (got <= 0) break;
+    bytes.append(chunk, static_cast<std::size_t>(got));
+  }
+  msg<void>(stream, "close");
+  return bytes;
 }
 double request_timeout(Id self, Sel) { return req(self).timeout; }
 void request_set_timeout(Id self, Sel, double seconds) { req(self).timeout = seconds; }
@@ -148,6 +177,7 @@ Id request_copy_as(Id self, Class cls) {
   req(copy).method = req(self).method;
   req(copy).headers = req(self).headers;
   request_set_body(copy, nullptr, req(self).body);
+  if (req(self).body_stream != nullptr) request_set_body_stream(copy, nullptr, req(self).body_stream);
   return copy;
 }
 Id request_copy(Id self, Sel, void*) { return keep(request_copy_as(self, g_request)); }
@@ -156,6 +186,7 @@ void request_dealloc(Id self, Sel) {
   if (auto* s = state<RequestState>(self)) {
     if (s->url != nullptr) objc::release(s->url);
     if (s->body != nullptr) objc::release(s->body);
+    if (s->body_stream != nullptr) objc::release(s->body_stream);
     delete s;
   }
   state_slot(self) = nullptr;
@@ -637,6 +668,9 @@ bool job_from_request(Id request, Job& job, std::string& problem) {
   if (r.body != nullptr) {
     job.body = std::string(data_view(r.body));
     job.has_body = true;
+  } else if (r.body_stream != nullptr) {
+    job.body = drain_stream(r.body_stream);
+    job.has_body = true;
   }
   bool has_cookie = false;
   for (const auto& h : job.headers) has_cookie = has_cookie || lower(h.first) == "cookie";
@@ -814,6 +848,7 @@ void define_net() {
                   .ivar("_impl")
                   .cmethod("requestWithURL:", request_with_url)
                   .cmethod("requestWithURL:cachePolicy:timeoutInterval:", request_with_url_policy)
+                  .method("init", request_init)
                   .method("initWithURL:", request_init_url)
                   .method("initWithURL:cachePolicy:timeoutInterval:", request_init_url_policy)
                   .method("URL", request_url)
@@ -821,6 +856,7 @@ void define_net() {
                   .method("allHTTPHeaderFields", request_headers)
                   .method("valueForHTTPHeaderField:", request_value)
                   .method("HTTPBody", request_body)
+                  .method("HTTPBodyStream", request_body_stream)
                   .method("timeoutInterval", request_timeout)
                   .method("cachePolicy", request_policy)
                   .method("copyWithZone:", request_copy)
@@ -834,6 +870,7 @@ void define_net() {
                           .method("setValue:forHTTPHeaderField:", request_set_value)
                           .method("addValue:forHTTPHeaderField:", request_add_value)
                           .method("setHTTPBody:", request_set_body)
+                          .method("setHTTPBodyStream:", request_set_body_stream)
                           .method("setTimeoutInterval:", request_set_timeout)
                           .method("setCachePolicy:", request_set_policy)
                           .finish();

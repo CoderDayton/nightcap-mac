@@ -40,6 +40,7 @@ add_executable(darwin_test
   darwin/video_test.cc
   darwin/webkit_test.cc
   darwin/dates_test.cc
+  darwin/url_request_test.cc
   darwin/gamecontroller_test.cc
   darwin/metal_test.cc
   darwin/opengl_test.cc
