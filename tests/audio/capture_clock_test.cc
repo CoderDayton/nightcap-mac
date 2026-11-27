@@ -47,6 +47,39 @@ TEST(CaptureClock, FollowsADriftingDeviceWithoutJumps) {
   EXPECT_LT(error < 0 ? -error : error, 2.0 * kMs) << "the count stopped following the clock";
 }
 
+TEST(CaptureClock, FollowsAFastDeviceWithoutJumps) {
+  CaptureClock clock;
+  std::uint64_t now = 1000 * kMs;
+  std::uint64_t last = clock.stamp(now, kSlice, kRate);
+  for (int slice = 1; slice < 60'000; ++slice) {
+    now += 10 * kMs - 10'000;
+    const std::uint64_t stamp = clock.stamp(now, kSlice, kRate);
+    ASSERT_LE(stamp, now - 10 * kMs);
+    ASSERT_NEAR(static_cast<double>(stamp - last), 10.0 * kMs, kSteer);
+    last = stamp;
+  }
+}
+
+TEST(CaptureClock, NeverStampsAfterTheClock) {
+  CaptureClock clock;
+  // Several slices queued before the first wake-up, then wake-ups up to 3 ms late.
+  std::uint64_t last = 0;
+  for (int slice = 0; slice < 4; ++slice) {
+    const std::uint64_t stamp = clock.stamp(1000 * kMs, kSlice, kRate);
+    EXPECT_LE(stamp, 990 * kMs);
+    EXPECT_GE(stamp, last);
+    last = stamp;
+  }
+  const std::uint64_t late[] = {0, 3, 1, 0, 2, 3, 0, 1};
+  for (std::uint64_t slice = 1; slice <= 400; ++slice) {
+    const std::uint64_t now = (1000 + 10 * slice + late[slice % 8]) * kMs;
+    const std::uint64_t stamp = clock.stamp(now, kSlice, kRate);
+    ASSERT_LE(stamp, now - 10 * kMs);
+    ASSERT_GE(stamp, last);
+    last = stamp;
+  }
+}
+
 TEST(CaptureClock, ResyncsAfterAStall) {
   CaptureClock clock;
   (void)clock.stamp(1000 * kMs, kSlice, kRate);

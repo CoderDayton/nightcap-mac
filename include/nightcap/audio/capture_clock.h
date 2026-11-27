@@ -10,10 +10,11 @@ namespace nightcap::audio {
 
 // Host times for captured slices, spaced by their sample count. SDL can hand
 // several slices over at once; stamping each from the clock would bunch them
-// together. The device clock drifts from the host clock, so the count is
-// steered toward the clock by at most 1% of a slice per slice: spacing stays
-// even and a drift of up to 1% is followed without a jump. Only a gap past
-// kResyncNs (a stall or a restart) re-anchors at once.
+// together. A slice is handed over only after it was captured, so the clock
+// can run late but never early: the count follows its lower edge. A clock
+// earlier than the count moves the count down to it at once; a later one
+// eases it up by at most 1% of a slice per slice, enough to follow a device
+// up to 1% slow. Only a gap past kResyncNs (a stall or a restart) re-anchors.
 class CaptureClock {
  public:
   static constexpr std::int64_t kResyncNs = 200'000'000;
@@ -29,8 +30,12 @@ class CaptureClock {
       const std::int64_t error = clock - counted;
       if (error <= kResyncNs && error >= -kResyncNs) {
         counted_frames_ += frames;
-        anchor_ += std::clamp(error / kSteerDivisor, -length / 100, length / 100);
-        return static_cast<std::uint64_t>(std::max<std::int64_t>(counted, 0));
+        if (error < 0) {
+          anchor_ += error;
+          return static_cast<std::uint64_t>(clock);
+        }
+        anchor_ += std::min(error / kSteerDivisor, length / 100);
+        return static_cast<std::uint64_t>(counted);
       }
     }
     anchored_ = true;
@@ -40,8 +45,8 @@ class CaptureClock {
   }
 
  private:
-  // Bursts make the clock error jump by a slice or two; a slow steer averages
-  // that out instead of passing it on.
+  // Late wake-ups make the clock error jump by a slice or two; a slow steer
+  // averages that out instead of passing it on.
   static constexpr std::int64_t kSteerDivisor = 32;
 
   static std::uint64_t ns_for(std::uint64_t frames, double rate) {

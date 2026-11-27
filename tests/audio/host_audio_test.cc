@@ -4,6 +4,7 @@
 #include "nightcap/audio/host_audio.h"
 
 #include <SDL3/SDL_audio.h>
+#include <SDL3/SDL_hints.h>
 #include <gtest/gtest.h>
 #include <stdlib.h>
 
@@ -326,6 +327,33 @@ void time_frame(void* context, std::size_t) {
   auto& timing = *static_cast<Timing*>(context);
   std::lock_guard lock(timing.mutex);
   timing.times.push_back(std::chrono::steady_clock::now());
+}
+
+TEST_F(AudioHost, TheMicPeriodHoldsWhileAMicStreamIsOpen) {
+  ASSERT_TRUE(start_here());
+  Timing timing;
+  RecordingOptions options;
+  options.format = {SampleFormat::kF32, 48000, 1};
+  options.frame_ms = 10;
+  options.on_frame = &time_frame;
+  options.context = &timing;
+  auto first = RecordingStream::open(options);
+  ASSERT_TRUE(first) << first.error().message;
+  auto second = RecordingStream::open(options);
+  ASSERT_TRUE(second) << second.error().message;
+  // SDL reads it again when it moves the stream to a new default device.
+  EXPECT_NE(SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES), nullptr);
+  (*first)->shutdown();
+  EXPECT_NE(SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES), nullptr);
+  (*second)->shutdown();
+  EXPECT_EQ(SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES), nullptr);
+
+  ASSERT_TRUE(SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512"));
+  auto users = RecordingStream::open(options);
+  ASSERT_TRUE(users) << users.error().message;
+  (*users)->shutdown();
+  EXPECT_STREQ(SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES), "512") << "the user's own value is kept";
+  SDL_ResetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES);
 }
 
 TEST_F(AudioHost, RecordingDeliversOneSliceAtATime) {

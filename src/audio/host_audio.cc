@@ -22,6 +22,8 @@ struct HostState {
   bool started = false;
   SDL_AudioDeviceID target[2] = {SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, SDL_AUDIO_DEVICE_DEFAULT_RECORDING};
   int open_streams[2] = {0, 0};
+  // Open streams that asked for a device period while the hint was ours.
+  int period_holders = 0;
 };
 
 HostState& host() {
@@ -91,16 +93,33 @@ Result<SDL_AudioDeviceID> reserve_stream(Direction direction, std::uint32_t devi
 }
 
 // device_frames > 0 asks SDL for that device period, unless the user set
-// SDL_AUDIO_DEVICE_SAMPLE_FRAMES. The hint is process-wide, so it is set and
-// cleared under the host lock, which every stream open takes.
+// SDL_AUDIO_DEVICE_SAMPLE_FRAMES; *holds_hint then says the stream must call
+// release_period_hint when it closes. SDL reads the hint again when it moves
+// a stream to a new default device (a headset plugged in), so it stays set
+// while such a stream is open. It is process-wide: a playback device opened
+// or moved meanwhile gets the same short period. On PipeWire the graph already
+// runs at the shortest period any stream asks for, so that adds little.
 SDL_AudioStream* open_sdl_stream(SDL_AudioDeviceID target, const SDL_AudioSpec& spec,
-                                 SDL_AudioStreamCallback callback, void* userdata, std::size_t device_frames) {
-  std::lock_guard lock(host().mutex);
-  const bool ours = device_frames > 0 && SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES) == nullptr;
-  if (ours) SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(device_frames).c_str());
+                                 SDL_AudioStreamCallback callback, void* userdata, std::size_t device_frames,
+                                 bool* holds_hint) {
+  HostState& state = host();
+  std::lock_guard lock(state.mutex);
+  const bool ours = device_frames > 0 &&
+                    (state.period_holders > 0 || SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES) == nullptr);
+  if (ours && state.period_holders == 0) {
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(device_frames).c_str());
+  }
   SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(target, &spec, callback, userdata);
-  if (ours) SDL_ResetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES);
+  if (ours && stream != nullptr) ++state.period_holders;
+  if (ours && state.period_holders == 0) SDL_ResetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES);
+  if (holds_hint != nullptr) *holds_hint = ours && stream != nullptr;
   return stream;
+}
+
+void release_period_hint() {
+  HostState& state = host();
+  std::lock_guard lock(state.mutex);
+  if (state.period_holders > 0 && --state.period_holders == 0) SDL_ResetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES);
 }
 
 void release_stream(Direction direction) {
@@ -161,7 +180,7 @@ Result<std::unique_ptr<PlaybackStream>> PlaybackStream::open(const PlaybackOptio
   NIGHTCAP_TRY(target, reserve_stream(Direction::kPlayback, options.device));
   std::unique_ptr<PlaybackStream> stream(new PlaybackStream(options));
   const SDL_AudioSpec spec = sdl_spec(options.format);
-  stream->stream_ = open_sdl_stream(target, spec, &PlaybackStream::feed, stream.get(), 0);
+  stream->stream_ = open_sdl_stream(target, spec, &PlaybackStream::feed, stream.get(), 0, nullptr);
   if (stream->stream_ == nullptr) {
     auto error = sdl_fail("SDL_OpenAudioDeviceStream(playback " + std::to_string(target) + ")");
     release_stream(Direction::kPlayback);
@@ -233,7 +252,8 @@ Result<std::unique_ptr<RecordingStream>> RecordingStream::open(const RecordingOp
     slice_frames = slice_frames * static_cast<std::size_t>(device.freq) / static_cast<std::size_t>(options.format.rate);
   }
   stream->stream_ =
-      open_sdl_stream(target, spec, &RecordingStream::drain, stream.get(), std::max<std::size_t>(slice_frames / 2, 1));
+      open_sdl_stream(target, spec, &RecordingStream::drain, stream.get(), std::max<std::size_t>(slice_frames / 2, 1),
+                      &stream->holds_period_hint_);
   if (stream->stream_ == nullptr) {
     auto error = sdl_fail("SDL_OpenAudioDeviceStream(recording " + std::to_string(target) + ")");
     release_stream(Direction::kRecording);
@@ -275,6 +295,8 @@ void RecordingStream::shutdown() {
   SDL_PauseAudioStreamDevice(stream_);
   SDL_DestroyAudioStream(stream_);
   stream_ = nullptr;
+  if (holds_period_hint_) release_period_hint();
+  holds_period_hint_ = false;
   release_stream(Direction::kRecording);
 }
 

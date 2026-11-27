@@ -95,6 +95,7 @@ class RecordingStream {
   std::mutex callback_mutex_;
   std::atomic<bool> closed_{false};
   SDL_AudioStream* stream_ = nullptr;
+  bool holds_period_hint_ = false;
 };
 
 }
