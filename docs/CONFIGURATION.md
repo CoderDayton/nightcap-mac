@@ -65,7 +65,8 @@ absolute paths; a relative one is ignored with a log line.
 | `~/.local/state/nightcap/logs/update-canary/` | logs of the last 10 test launches |
 | `~/.local/state/nightcap/support/` | support bundles (newest 5) |
 | `~/.local/state/nightcap/window-state.json`, `ClientAppSettings.json` | saved window geometry; the merged FFlags handed to the client |
-| `~/.cache/nightcap/` | update downloads, `fleasion/cacert.pem`, `cursors/`, `geo.json` (server locations) |
+| `~/.local/state/nightcap/app-menu-asked` | written once the AppImage has asked about the app menu, so it asks only once |
+| `~/.cache/nightcap/` | update downloads, `ca-bundle/cacert.pem` and `fleasion/cacert.pem` (the CAs handed to Roblox), `cursors/`, `geo.json` (server locations) |
 | `~/Library/Roblox`, `~/Library/Logs/Roblox` | the client's own data and logs, under your real `$HOME` |
 
 ## config.yaml
