@@ -41,7 +41,15 @@ QVariantList ReplacementsController::Slots(bool cursors) const {
     entry.insert(QStringLiteral("label"), ToQString(every[i].label));
     entry.insert(QStringLiteral("custom"), custom);
     entry.insert(QStringLiteral("name"), custom ? ToQString((*pick)->filename()) : tr("Roblox's"));
-    entry.insert(QStringLiteral("file"), custom ? QUrl::fromLocalFile(ToQString(**pick)) : QUrl());
+    QUrl file;
+    if (custom) {
+      // A new pick with the old file's name keeps its path; the stamp makes the preview reload.
+      file = QUrl::fromLocalFile(ToQString(**pick));
+      std::error_code error;
+      const auto stamp = std::filesystem::last_write_time(**pick, error);
+      if (!error) file.setQuery(QStringLiteral("v=%1").arg(stamp.time_since_epoch().count()));
+    }
+    entry.insert(QStringLiteral("file"), file);
     list.append(entry);
   }
   return list;
@@ -50,15 +58,22 @@ QVariantList ReplacementsController::Slots(bool cursors) const {
 QVariantList ReplacementsController::cursors() const { return Slots(true); }
 QVariantList ReplacementsController::sounds() const { return Slots(false); }
 
+// Each request clears the last error when it is made; queued work must not wipe an error raised meanwhile.
 template <typename Work>
 void ReplacementsController::Run(Work work, QString status, QString kind) {
+  error_.clear();
+  error_kind_.clear();
+  Start(std::move(work), std::move(status), std::move(kind));
+}
+
+template <typename Work>
+void ReplacementsController::Start(Work work, QString status, QString kind) {
   if (busy_) {
-    waiting_.push_back([this, work = std::move(work), status, kind]() mutable { Run(std::move(work), status, kind); });
+    waiting_.push_back([this, work = std::move(work), status, kind]() mutable { Start(std::move(work), status, kind); });
+    emit changed();
     return;
   }
   busy_ = true;
-  error_.clear();
-  error_kind_.clear();
   emit changed();
   worker_->Run(this, std::move(work), [this, status, kind](Result<Picks> outcome) {
     busy_ = false;

@@ -54,6 +54,8 @@ class ReplacementsController : public QObject {
 
   template <typename Work>
   void Run(Work work, QString status, QString kind);
+  template <typename Work>
+  void Start(Work work, QString status, QString kind);
   QVariantList Slots(bool cursors) const;
 
   std::filesystem::path store_;

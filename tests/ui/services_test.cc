@@ -113,6 +113,12 @@ TEST_F(ServicesBridgeTest, APickedCursorShowsUpAndResetGoesBackToRoblox) {
   replacements->load();
   replacements->choose(QStringLiteral("arrow"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
   ASSERT_TRUE(WaitFor([&] { return !replacements->busy() && arrow()["custom"].toBool(); }));
+
+  // A refusal stays on the card while a pick queued behind it runs.
+  replacements->choose(QStringLiteral("jump"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
+  replacements->choose(QStringLiteral("text"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
+  ASSERT_TRUE(WaitFor([&] { return !replacements->busy() && replacements->cursors()[2].toMap()["custom"].toBool(); }));
+  EXPECT_EQ(replacements->error(), QStringLiteral("arrow.png is not an OGG, MP3 or WAV sound."));
 }
 
 TEST_F(ServicesBridgeTest, TheCacheIsMeasuredAndClearedOffTheGuiThread) {
