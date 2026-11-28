@@ -674,7 +674,7 @@ TEST_P(UpscalerTest, ABufferRecordedBeforeAResizeStillRuns) {
 
 INSTANTIATE_TEST_SUITE_P(Upscalers, UpscalerTest,
                          ::testing::Values(Case{UpscalerKind::kSgsr2}, Case{UpscalerKind::kFsr3},
-                                           Case{UpscalerKind::kFsr3, true}, Case{UpscalerKind::kTaa, true}),
+                                           Case{UpscalerKind::kTaa, true}),
                          [](const ::testing::TestParamInfo<Case>& c) {
                            const char* const name = c.param.kind == UpscalerKind::kFsr3  ? "Fsr3"
                                                     : c.param.kind == UpscalerKind::kTaa ? "Taa"

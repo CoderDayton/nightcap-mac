@@ -158,13 +158,23 @@ TEST(SchemaTest, TheUpscalerSitsAboveTheRenderScaleItTurnsOn) {
   EXPECT_EQ(CanonicalChoice(*FindSetting("graphics.upscaler"), "off"), "");
 }
 
-TEST(SchemaTest, AlwaysSharpenSitsBelowTheUpscalerAndTurnsOnTheAmountWithoutOne) {
+TEST(SchemaTest, AntiAliasingAndSharpeningShareAGroupApartFromTheUpscaler) {
   const Placement picker = FindPlacement("graphics.upscaler");
+  const Placement anti_aliasing = FindPlacement("graphics.anti_aliasing");
   const Placement alone = FindPlacement("graphics.sharpen_without_upscaler");
+  const Placement amount = FindPlacement("graphics.sharpness");
   ASSERT_NE(picker.row, nullptr);
+  ASSERT_NE(anti_aliasing.row, nullptr);
   ASSERT_NE(alone.row, nullptr);
-  EXPECT_EQ(picker.group, alone.group);
-  EXPECT_EQ(picker.row + 1, alone.row);
+  ASSERT_NE(amount.row, nullptr);
+  EXPECT_NE(picker.group, anti_aliasing.group);
+  EXPECT_EQ(anti_aliasing.group, alone.group);
+  EXPECT_EQ(alone.group, amount.group);
+  EXPECT_EQ(anti_aliasing.row + 1, alone.row);
+  EXPECT_EQ(alone.row + 1, amount.row);
+}
+
+TEST(SchemaTest, AlwaysSharpenTurnsOnTheAmountWithoutAnUpscaler) {
   const Setting& sharpness = *FindSetting("graphics.sharpness");
   const Setting& sharpen_alone = *FindSetting("graphics.sharpen_without_upscaler");
   EXPECT_EQ(sharpen_alone.control, Control::kChoice);
@@ -185,13 +195,7 @@ TEST(SchemaTest, AlwaysSharpenSitsBelowTheUpscalerAndTurnsOnTheAmountWithoutOne)
   EXPECT_EQ(key->default_text, "off");
 }
 
-TEST(SchemaTest, AntiAliasingSitsAboveTheUpscalerAndOnlyCountsWithoutOne) {
-  const Placement anti_aliasing = FindPlacement("graphics.anti_aliasing");
-  const Placement picker = FindPlacement("graphics.upscaler");
-  ASSERT_NE(anti_aliasing.row, nullptr);
-  ASSERT_NE(picker.row, nullptr);
-  EXPECT_EQ(anti_aliasing.group, picker.group);
-  EXPECT_EQ(anti_aliasing.row + 1, picker.row);
+TEST(SchemaTest, AntiAliasingOnlyCountsWithoutAnUpscaler) {
   const Setting& setting = *FindSetting("graphics.anti_aliasing");
   EXPECT_EQ(setting.control, Control::kChoice);
   EXPECT_EQ(CanonicalChoice(setting, "off"), "");
@@ -209,7 +213,7 @@ TEST(SchemaTest, AntiAliasingSitsAboveTheUpscalerAndOnlyCountsWithoutOne) {
   const Setting& sharpness = *FindSetting("graphics.sharpness");
   EXPECT_FALSE(IsActive(sharpness, with(std::nullopt, std::nullopt)));
   EXPECT_TRUE(IsActive(sharpness, with(std::nullopt, "taa")));
-  EXPECT_TRUE(IsActive(sharpness, with(std::nullopt, "fsr3")));
+  EXPECT_FALSE(CanonicalChoice(setting, "fsr3").has_value()) << "TAA is the only anti-aliasing";
   const config::KeyInfo* key = config::FindConfigKey("graphics.anti_aliasing");
   ASSERT_NE(key, nullptr);
   EXPECT_EQ(key->default_text, "off");

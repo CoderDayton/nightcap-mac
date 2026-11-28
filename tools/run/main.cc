@@ -1258,9 +1258,7 @@ int main(int argc, char** argv, char** envp) {
     nightcap::darwin::set_metal_scene_sharpness(graphics.sharpness, sharpen_alone);
     const bool smoothing = graphics.upscaler == nightcap::config::Upscaler::kOff &&
                            graphics.anti_aliasing != nightcap::config::AntiAliasing::kOff;
-    const auto smoother = graphics.anti_aliasing == nightcap::config::AntiAliasing::kFsr3
-                              ? nightcap::upscale::UpscalerKind::kFsr3
-                              : nightcap::upscale::UpscalerKind::kTaa;
+    constexpr auto smoother = nightcap::upscale::UpscalerKind::kTaa;
     if (smoothing && nightcap::darwin::metal_offered()) {
       nightcap::darwin::set_metal_scene_anti_aliasing(smoother);
       std::fprintf(stderr, "[upscale] %s anti-aliases the 3D world under Metal\n",

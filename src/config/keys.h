@@ -47,7 +47,7 @@ inline constexpr Named<Vsync> kVsyncModes[] = {{Vsync::kOn, "on"}, {Vsync::kOff,
 inline constexpr Named<NativeSharpening> kNativeSharpenings[] = {{NativeSharpening::kOn, "on"},
                                                                  {NativeSharpening::kOff, "off"}};
 inline constexpr Named<AntiAliasing> kAntiAliasings[] = {
-    {AntiAliasing::kOff, "off"}, {AntiAliasing::kTaa, "taa"}, {AntiAliasing::kFsr3, "fsr3"}};
+    {AntiAliasing::kOff, "off"}, {AntiAliasing::kTaa, "taa"}};
 inline constexpr Named<PresentMode> kPresentModes[] = {{PresentMode::kAuto, "auto"},
                                                        {PresentMode::kFifo, "fifo"},
                                                        {PresentMode::kMailbox, "mailbox"},
@@ -222,7 +222,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"graphics.sharpen_without_upscaler", "off", false,
      "Sharpen the 3D world at full size while no upscaler runs, on or off\n(default: off)."},
     {"graphics.anti_aliasing", "off", false,
-     "Smooth the 3D world's edges at full size while no upscaler runs, off, taa\nor fsr3 (default: off)."},
+     "Smooth the 3D world's edges at full size with TAA while the upscaler is\noff, off or taa (default: off)."},
     {"assets.overlay", "true", false, "Use the asset folder for skies and fonts (default: true)."},
     {"assets.texture_overrides", "true", false, "Use the texture override folder (default: true)."},
     {"performance.memory_limit_mb", "0", false,

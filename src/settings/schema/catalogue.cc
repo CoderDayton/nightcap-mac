@@ -24,10 +24,9 @@ constexpr Check kNeedsUpscaler[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"}
 constexpr Check kNeedsSharpening[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"},
                                       {"graphics.upscaler", Test::kEqual, "fsr3"},
                                       {"graphics.anti_aliasing", Test::kEqual, "taa"},
-                                      {"graphics.anti_aliasing", Test::kEqual, "fsr3"},
                                       {"graphics.sharpen_without_upscaler", Test::kEqual, "on"}};
 constexpr Check kNoUpscaler[] = {{"graphics.upscaler", Test::kEqual, ""}};
-constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"taa", "TAA"}, {"fsr3", "FSR 3.1"}};
+constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"taa", "TAA"}};
 // FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
 constexpr Choice kRenderScales[] = {{"77", "Ultra quality (77%)"}, {"67", "Quality (67%)"},
                                     {"59", "Balanced (59%)"},       {"50", "Performance (50%)"},
@@ -103,8 +102,8 @@ std::vector<Setting> Rows() {
            "frame without tearing; Immediate shows frames at once and can tear.",
            kPresentModes, kPresentModeAliases),
       {.key = "graphics.anti_aliasing", .control = Control::kChoice, .label = "Anti-aliasing",
-       .help = "Smooths the 3D world's jagged edges at full size, from earlier frames. TAA is light; FSR 3.1 holds "
-               "up better in fast motion and costs about 2.7 times the GPU time.",
+       .help = "Smooths the 3D world's jagged edges at full size by blending earlier frames. Costs one light "
+               "full-screen pass.",
        .choices = kAntiAliasings, .aliases = kUpscalerAliases, .active_when_any = kNoUpscaler,
        .inactive_reason = "The upscaler anti-aliases"},
       Pick("graphics.upscaler", "Upscaler",

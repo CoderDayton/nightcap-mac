@@ -7,8 +7,8 @@ how to measure them.
 drawing the 3D world at full size, at 67% (the default) 15%. FSR 3.1 costs about
 1.5 times as much GPU time per frame: it gains 19% at 50%, breaks even at 67%
 and loses frames at 80%. Pick FSR 3.1 for its steadier thin detail and moving
-edges, not for speed. At full size, TAA anti-aliases for about a third of FSR
-3.1's GPU time and matches or beats it on still and slowly moving scenes.**
+edges, not for speed. Anti-aliasing at full size is TAA: about a third of FSR
+3.1's GPU time at 1:1, and as good or better on still and slowly moving scenes.**
 
 - [Upscalers](#upscalers)
 - [Anti-aliasing](#anti-aliasing)
@@ -45,9 +45,11 @@ the SA-RCAS sharpen. FSR 3.1 is eight passes; the largest, accumulate, takes
 
 ## Anti-aliasing
 
-`graphics.anti_aliasing` runs at full size, with no render scale. These are the
-upscaler benchmark's numbers, not in-game ones: the scene is synthetic, and the
-game has not been timed with it yet.
+`graphics.anti_aliasing` runs TAA at full size, with no render scale. In game,
+in a 3440×1360 window on the RTX 4090 at its own clocks, it takes 0.41 to
+0.45 ms per frame, 0.9 ms at worst. The image numbers below come from the
+upscaler benchmark's synthetic scene, with the upscalers run at 1:1 for
+comparison.
 
 | At 1280×720 | Still PSNR | Flicker | Pan PSNR | Fast pan PSNR | Shimmer |
 |---|---:|---:|---:|---:|---:|
@@ -59,7 +61,8 @@ game has not been timed with it yet.
 At 960×540 TAA leads on all but the fast pan: 32.74 dB still against FSR 3.1's
 29.39, and 0.23 flicker against 1.08. Higher PSNR is closer to an 8×8
 supersampled reference; flicker and shimmer are on a 0–255 luma scale, lower is
-steadier. SGSR 2 at 100% is not offered: TAA beats it on every measure.
+steadier. Neither upscaler is offered at 1:1: SGSR 2 loses to TAA on every
+measure, and FSR 3.1's small leads in fast motion cost 2.7 times the GPU time.
 
 | At 3440×1360, RTX 4090 at its own clocks | GPU time per frame |
 |---|---:|
@@ -71,7 +74,7 @@ Each includes the 0.04 ms depth copy and the 0.04 ms SA-RCAS pass. TAA is one
 pass that reads 5 colour and depth texels, five bilinear history reads and a
 last-frame luma per pixel. With its depth copies and output it holds 76 MiB of
 GPU images at 1920×1080 and 166 MiB at 3440×1360, against 178 and 390 MiB for
-FSR 3.1 at full size.
+FSR 3.1 at 1:1.
 
 ## How the numbers were taken
 
