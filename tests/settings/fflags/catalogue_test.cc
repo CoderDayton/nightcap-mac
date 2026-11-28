@@ -63,6 +63,14 @@ TEST(FlagCatalogueTest, EveryLevelIsWhatNightcapLoads) {
   }
 }
 
+TEST(FlagCatalogueTest, MsaaOffIsOneSample) {
+  const CatalogFlag* msaa = FindCatalogFlag("FIntDebugForceMSAASamples");
+  ASSERT_NE(msaa, nullptr);
+  ASSERT_FALSE(msaa->levels.empty());
+  EXPECT_EQ(msaa->levels.front().label, "Off");
+  EXPECT_EQ(msaa->levels.front().values.front(), "1");
+}
+
 TEST(FlagValueTest, ValuesCompareAsRobloxReadsThem) {
   EXPECT_TRUE(SameFlagValue(std::string("True"), true));
   EXPECT_TRUE(SameFlagValue(std::string("0"), std::int64_t{0}));

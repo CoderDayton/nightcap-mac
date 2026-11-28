@@ -45,8 +45,9 @@ constexpr N kCsg3[] = {"DFIntCSGLevelOfDetailSwitchingDistanceL34"};
 constexpr FlagEffect kCsgEffects[] = {{"Lower: more FPS", false}, {"Lower: blockier far objects", true}};
 
 constexpr N kMsaaNames[] = {"FIntDebugForceMSAASamples"};
-constexpr N kMsaa0[] = {"0"}, kMsaa2[] = {"2"}, kMsaa4[] = {"4"};
-constexpr FlagLevel kMsaaLevels[] = {{"Off", "", kMsaa0}, {"2x", "", kMsaa2}, {"4x", "", kMsaa4}};
+// 1 sample is MSAA off; 0 leaves the client's own choice, usually 4x.
+constexpr N kMsaa1[] = {"1"}, kMsaa2[] = {"2"}, kMsaa4[] = {"4"};
+constexpr FlagLevel kMsaaLevels[] = {{"Off", "", kMsaa1}, {"2x", "", kMsaa2}, {"4x", "", kMsaa4}};
 constexpr FlagEffect kMsaaEffects[] = {{"Smoother edges", false}, {"A little less FPS", true}};
 
 constexpr N kGrassMotionNames[] = {"FIntGrassMovementReducedMotionFactor"};

@@ -44,7 +44,7 @@ These are the flags the client applies.
 
 | Flag | Values | What it does |
 | --- | --- | --- |
-| `FIntDebugForceMSAASamples` | 0, 2, 4 | Smooths jagged edges. Costs a little FPS. |
+| `FIntDebugForceMSAASamples` | 1 (off), 2, 4 | Smooths jagged edges. Costs a little FPS. Without the flag the client picks its own level, usually 4. |
 | `FIntGrassMovementReducedMotionFactor` | 0 | Grass stops swaying. |
 | `FFlagDebugSkyGray` | `true` | Replaces the sky with plain grey and hides the stars. |
 | `DFFlagDisableDPIScale` | `true` | Ignores display scaling, so menus are smaller on sharp screens. |
