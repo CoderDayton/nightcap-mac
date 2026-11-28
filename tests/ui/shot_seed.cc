@@ -56,6 +56,8 @@ void SeedSettings(const std::filesystem::path& root) {
             "graphics:\n"
             "  vsync: on\n"
             "  frame_rate_limit: 144\n"
+            "  upscaler: sgsr2\n"
+            "  sharpness: 70\n"
             "window:\n"
             "  width: 1600\n"
             "  height: 900\n"

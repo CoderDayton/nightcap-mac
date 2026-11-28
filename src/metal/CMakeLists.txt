@@ -18,14 +18,17 @@ add_library(nightcap_metal STATIC
   capabilities.cc
   command.cc
   encode.cc
+  gpu_timing.cc
   layer.cc
+  pass_trace.cc
   pipeline.cc
   pixel_format.cc
   buffer_recycler.cc
   recorder.cc
   resources.cc
+  scene_upscale.cc
   shader.cc)
 add_library(Nightcap::Metal ALIAS nightcap_metal)
 target_link_libraries(nightcap_metal
-  PUBLIC Nightcap::Vulkan Nightcap::Air
-  PRIVATE Nightcap::Trace Nightcap::CompileOptions)
+  PUBLIC Nightcap::Vulkan Nightcap::Air Nightcap::UpscaleCamera
+  PRIVATE Nightcap::Upscale Nightcap::Trace Nightcap::CompileOptions)

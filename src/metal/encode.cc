@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
+#include <string>
 #include <utility>
 
 #include "command_state.h"
@@ -352,15 +354,17 @@ std::atomic<std::uint64_t>& DrawCounter() {
   return draws;
 }
 
-Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
-  DrawCounter().fetch_add(1, std::memory_order_relaxed);
+Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool again) {
   State& state = *state_;
-  ++state.counts.draws;
   RenderState& render = state.render;
   PassState& pass = *state.pass_state;
+  if (!again) {
+    DrawCounter().fetch_add(1, std::memory_order_relaxed);
+    ++state.counts.draws;
+  }
   if (state.committed || !state.in_pass) return fail("a draw needs a render pass");
   if (render.pipeline == nullptr) return fail("a draw needs a render pipeline");
-  if (pass.color_count == 0) ++state.counts.depth_draws;
+  if (pass.color_count == 0 && !again) ++state.counts.depth_draws;
   if (primitive > Primitive::kTriangleStrip) return fail("a draw names a primitive Metal does not have");
   const RenderVariant variant{primitive, render.wireframe, render.depth_clamp};
   const RenderVariant& last = render.made_variant;
@@ -390,8 +394,23 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
     }
   }
   if (!pass.rendering) NIGHTCAP_TRY_VOID(state.BeginRendering());
+  if (state.trace.on() && !again) {
+    state.trace.Draw(render.pipeline.get(), render.viewport, render.scissor, render.depth_stencil.get());
+  }
 
   const StageBindings& vertex = (*state.bindings)[static_cast<std::size_t>(air::Stage::kVertex)];
+  if (PassScene& scene = state.scene; scene.color != nullptr && !again) {
+    ++scene.draws;
+    const Viewport& v = render.viewport;
+    // Only a viewport in the top-left corner is the render scale's.
+    const VkExtent2D drawn = v.x == 0.0 && v.y == 0.0 ? VkExtent2D{static_cast<std::uint32_t>(std::lround(v.width)),
+                                                                    static_cast<std::uint32_t>(std::lround(v.height))}
+                                                      : scene.area;
+    scene.drawn = {std::max(scene.drawn.width, drawn.width), std::max(scene.drawn.height, drawn.height)};
+    if (scene.depth != nullptr && !scene.camera) {
+      scene.camera = ReadCamera(*render.pipeline, vertex, scene.camera_miss);
+    }
+  }
   const std::uint32_t fetched = render.pipeline->vertex_buffers();
   if ((render.dirty & kDirtyVertexBuffers) != 0) {
     for (std::uint32_t left = fetched; left != 0; left &= left - 1) {
@@ -415,7 +434,8 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
                                   .keep = &state.submission.keep,
                                   .textures = &pass.reads,
                                   .bound = &emitted.sets,
-                                  .counts = &counts};
+                                  .counts = &counts,
+                                  .mip_bias = state.scene.mip_bias};
   const std::uint64_t buffer_binds = counts.buffer_set_binds;
   NIGHTCAP_TRY_VOID(BindSets(resources, (render.dirty / kDirtySets) & kAllSets));
   if ((render.dirty & kDirtyOffsets) != 0) {
@@ -439,9 +459,15 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
   if ((render.dirty & kDirtyViewport) != 0) {
     // Upside down: the shaders keep Metal's clip space, whose y points up.
     const Viewport& v = render.viewport;
-    const VkViewport viewport{static_cast<float>(v.x),     static_cast<float>(v.y + v.height),
-                              static_cast<float>(v.width), -static_cast<float>(v.height),
-                              static_cast<float>(v.near),  static_cast<float>(v.far)};
+    VkViewport viewport{static_cast<float>(v.x),     static_cast<float>(v.y + v.height),
+                        static_cast<float>(v.width), -static_cast<float>(v.height),
+                        static_cast<float>(v.near),  static_cast<float>(v.far)};
+    // SGSR 2's jitter, on the render scale's top-left viewports only.
+    if (const PassScene& scene = state_->scene; scene.jitter && v.x == 0.0 && v.y == 0.0 &&
+                                                (v.width < scene.area.width || v.height < scene.area.height)) {
+      viewport.x += (*scene.jitter)[0];
+      viewport.y += (*scene.jitter)[1];
+    }
     if (Changed(emitted.viewport, viewport, counts)) vkCmdSetViewport(commands, 0, 1, &viewport);
   }
   if ((render.dirty & kDirtyScissor) != 0 && Changed(emitted.scissor, render.scissor, counts)) {
@@ -492,8 +518,12 @@ Result<void> CommandBuffer::Draw(Primitive primitive, std::uint32_t first, std::
     tape->Draw(primitive, first, count, instances, base_instance);
     return {};
   }
+  NIGHTCAP_TRY_VOID(CaptureSolidScene());
   NIGHTCAP_TRY(commands, PrepareDraw(primitive));
+  NIGHTCAP_TRY(replaced, UpscaleScene(commands));
+  if (replaced != nullptr) NIGHTCAP_TRY_VOID(PrepareDraw(primitive, true));
   vkCmdDraw(commands, count, instances, first, base_instance);
+  if (replaced != nullptr) SetTexture(air::Stage::kFragment, 0, replaced);
   return {};
 }
 
@@ -524,7 +554,10 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
   if (indices == nullptr || offset > indices->length() || bytes > indices->length() - offset) {
     return fail("a draw's indices are outside its index buffer");
   }
+  NIGHTCAP_TRY_VOID(CaptureSolidScene());
   NIGHTCAP_TRY(commands, PrepareDraw(primitive));
+  NIGHTCAP_TRY(replaced, UpscaleScene(commands));
+  if (replaced != nullptr) NIGHTCAP_TRY_VOID(PrepareDraw(primitive, true));
   const VkIndexType type = wide ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
   const std::array<std::uint64_t, 3> now{reinterpret_cast<std::uint64_t>(indices->handle()), offset,
                                          static_cast<std::uint64_t>(type)};
@@ -533,6 +566,7 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
     if (indices->FirstUseBy(state_->id)) state_->submission.keep.push_back(indices);
   }
   vkCmdDrawIndexed(commands, count, instances, 0, base_vertex, base_instance);
+  if (replaced != nullptr) SetTexture(air::Stage::kFragment, 0, replaced);
   return {};
 }
 
@@ -571,6 +605,12 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
                                   .counts = &state.counts};
   NIGHTCAP_TRY_VOID(BindSets(resources, kAllSets));
   NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
+  if (state.trace.on()) {
+    std::string line = "dispatch " + std::to_string(groups[0]) + "x" + std::to_string(groups[1]) + "x" +
+                       std::to_string(groups[2]) + " textures";
+    for (const std::shared_ptr<Texture>& texture : textures) line += " " + DescribeTexture(texture.get());
+    state.trace.Note(std::move(line));
+  }
   for (std::shared_ptr<Texture>& texture : textures) {
     Transition(commands, *texture, ShaderImageLayout(*texture));
     state.Touch(std::move(texture));
@@ -616,6 +656,10 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
   copy.dstOffset = landing.origin;
   copy.extent = {std::min(from.width, to.width), std::min(from.height, to.height), region.size.depth};
   vkCmdCopyImage(commands, source->image(), source->layout(), target->image(), target->layout(), 1, &copy);
+  if (state.trace.on()) {
+    state.trace.Note("copy " + DescribeTexture(source.get()) + " -> " + DescribeTexture(target.get()) + " " +
+                     std::to_string(copy.extent.width) + "x" + std::to_string(copy.extent.height));
+  }
   state.Touch(std::move(source));
   state.Touch(std::move(target));
   return {};

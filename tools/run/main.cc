@@ -1218,6 +1218,17 @@ int main(int argc, char** argv, char** envp) {
     nightcap::run::install_frm_profile(linker.images().front().header_address,
                                        client_settings && !client_settings.missing ? client_settings.text : "",
                                        session->settings.performance.cull_small_shadows);
+    const nightcap::config::GraphicsSettings& graphics = session->settings.graphics;
+    // A scaled world without SGSR 2 is only the client's blurry stretch.
+    const bool sgsr2 = graphics.upscaler == nightcap::config::Upscaler::kSgsr2 && graphics.render_scale < 100;
+    const bool metal = sgsr2 && nightcap::darwin::metal_offered();
+    if (sgsr2 && !metal) std::fprintf(stderr, "[upscale] SGSR 2 needs Metal; the 3D world is drawn at 100%%\n");
+    // The patch log says why when this client has no scale lookup to patch.
+    const bool upscaling =
+        metal && nightcap::run::install_render_scale(linker.images().front().header_address, graphics.render_scale);
+    nightcap::darwin::set_metal_scene_sharpness(graphics.sharpness);
+    nightcap::darwin::set_metal_scene_upscaling(upscaling, [] { nightcap::run::restore_full_render_scale(); });
+    if (upscaling) std::fprintf(stderr, "[upscale] SGSR 2 upscales the 3D world under Metal\n");
   }
   if (session && nightcap::run::fflags_trace_enabled(environment)) {
     nightcap::run::install_fflags_trace(linker.images().front().header_address);

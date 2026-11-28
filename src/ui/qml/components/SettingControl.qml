@@ -14,7 +14,8 @@ Loader {
     property string unit: ""
     property string zeroLabel: ""
     readonly property list<Component> kinds: [
-        toggle, combo, combo, frameRate, number, text, secret, file, combo, text, action, choiceOrFile, slider
+        toggle, combo, combo, frameRate, number, text, secret, file, combo, text, action, choiceOrFile, slider,
+        presetSlider
     ]
     readonly property bool typed: control.setting.kind === SettingItem.Text || control.setting.kind === SettingItem.Secret
         || control.setting.kind === SettingItem.File || control.setting.kind === SettingItem.HostPort
@@ -153,6 +154,35 @@ Loader {
             unit: control.unit
             zeroLabel: control.zeroLabel
             onCommitted: value => control.setting.setNumber(value)
+        }
+    }
+    Component {
+        id: presetSlider
+
+        ColumnLayout {
+            spacing: Style.unit
+
+            Combo {
+                Layout.fillWidth: true
+                name: control.label
+                detail: control.setting.help
+                options: control.setting.choices
+                current: control.setting.choice
+                onPicked: value => control.setting.choose(value)
+            }
+            SliderControl {
+                Layout.fillWidth: true
+                visible: control.setting.choice === "custom"
+                name: qsTr("Custom %1").arg(control.label.toLowerCase())
+                detail: control.setting.help
+                value: control.setting.number
+                minimum: control.setting.minimum
+                maximum: control.setting.maximum
+                step: control.setting.step
+                unit: control.unit
+                zeroLabel: control.zeroLabel
+                onCommitted: value => control.setting.setNumber(value)
+            }
         }
     }
     Component {

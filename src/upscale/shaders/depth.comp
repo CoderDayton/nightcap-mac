@@ -1,0 +1,32 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The client's reverse-Z scene depth, its nearest sample per pixel, as the
+// 0-near 1-far depth SGSR 2 reads.
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#ifdef MULTISAMPLED
+layout(binding = 0) uniform sampler2DMS scene_depth;
+#else
+layout(binding = 0) uniform sampler2D scene_depth;
+#endif
+layout(binding = 1, r32f) uniform writeonly image2D depth;
+
+layout(push_constant) uniform Size {
+  uvec2 render;
+  int samples;
+} size;
+
+void main() {
+  const ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+  if (any(greaterThanEqual(uvec2(at), size.render))) return;
+#ifdef MULTISAMPLED
+  float nearest = 0.0;
+  for (int i = 0; i < size.samples; ++i) nearest = max(nearest, texelFetch(scene_depth, at, i).r);
+#else
+  const float nearest = texelFetch(scene_depth, at, 0).r;
+#endif
+  imageStore(depth, at, vec4(1.0 - nearest));
+}

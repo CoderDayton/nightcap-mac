@@ -84,6 +84,7 @@ TestCase {
             {"tag": "frame rate", "kind": SettingItem.FrameRate},
             {"tag": "number", "kind": SettingItem.Number},
             {"tag": "slider", "kind": SettingItem.Slider},
+            {"tag": "preset slider", "kind": SettingItem.PresetSlider},
             {"tag": "text", "kind": SettingItem.Text},
             {"tag": "secret", "kind": SettingItem.Secret},
             {"tag": "file", "kind": SettingItem.File},
@@ -94,7 +95,12 @@ TestCase {
     }
     function test_every_kind_has_an_accessible_name(data) {
         verify(harness.item("network.proxy_username").set("someone"))
-        const row = make(harness.first(data.kind))
+        verify(harness.item("graphics.upscaler").choose("sgsr2"))
+        const setting = harness.first(data.kind)
+        // Custom shows the slider, so both parts are named.
+        if (data.kind === SettingItem.PresetSlider)
+            verify(setting.choose("custom"))
+        const row = make(setting)
         compare(harness.unnamed(row).join(", "), "")
         verify(harness.nameOf(row.control.item) !== "" || row.control.item.children.length > 0)
     }
@@ -177,7 +183,8 @@ TestCase {
     }
 
     function test_number_commits_clamps_reverts_and_resets() {
-        const setting = harness.first(SettingItem.Number)
+        // Its default is below its maximum, so a clamped value can be reset.
+        const setting = harness.item("window.width")
         const row = make(setting)
         setting.reset()
         const initial = setting.number

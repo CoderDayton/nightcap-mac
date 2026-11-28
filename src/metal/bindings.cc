@@ -434,7 +434,7 @@ Result<VkDescriptorSet> WriteSet(const ShaderResources& resources, std::uint32_t
     } else {
       const std::shared_ptr<Sampler>& sampler = bound.samplers[slot.index];
       write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-      images[n] = {sampler->handle(), VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+      images[n] = {sampler->Biased(resources.mip_bias), VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
       write.pImageInfo = &images[n];
       holds.push_back(sampler);
     }
@@ -476,7 +476,7 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
         const std::shared_ptr<Sampler>& sampler = bound.samplers[slot.index];
         if (sampler == nullptr) return std::unexpected(Unbound("sampler", slot));
         type = VK_DESCRIPTOR_TYPE_SAMPLER;
-        contents.push_back(reinterpret_cast<std::uint64_t>(sampler->handle()));
+        contents.push_back(reinterpret_cast<std::uint64_t>(sampler->Biased(resources.mip_bias)));
       }
       contents.push_back((std::uint64_t{slot.binding} << 32) | static_cast<std::uint32_t>(type));
     }

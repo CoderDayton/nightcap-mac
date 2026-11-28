@@ -223,7 +223,7 @@ modules:
           - CLAUDE.md
           - docs/internal
           - dist
-          - third_party
+          - third_party/Vulkan-Headers
       - type: archive
         dest: llvm-src
         url: https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.4/llvm-project-23.1.4.src.tar.xz

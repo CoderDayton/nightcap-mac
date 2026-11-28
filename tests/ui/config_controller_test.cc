@@ -203,6 +203,24 @@ TEST_F(ConfigControllerTest, TheFrameRateRowKeepsItsCustomNumber) {
   EXPECT_EQ(config.status(), QStringLiteral("Frame rate limit set to 144 fps"));
 }
 
+TEST_F(ConfigControllerTest, APresetSliderShowsCustomUntilAPresetIsPicked) {
+  ConfigController& config = Open();
+  SettingItem* scale = config.item(QStringLiteral("graphics.render_scale"));
+  ASSERT_NE(scale, nullptr);
+  EXPECT_EQ(scale->kind(), SettingItem::PresetSlider);
+  EXPECT_EQ(scale->choice(), QStringLiteral("67"));
+  ASSERT_TRUE(scale->choose(QStringLiteral("50")));
+  EXPECT_EQ(scale->number(), 50);
+  ASSERT_TRUE(scale->choose(QStringLiteral("custom")));
+  EXPECT_EQ(scale->number(), 50);
+  ASSERT_TRUE(scale->setNumber(59));
+  EXPECT_EQ(scale->choice(), QStringLiteral("custom"));
+  ASSERT_TRUE(scale->setNumber(83));
+  ASSERT_TRUE(scale->choose(QStringLiteral("77")));
+  EXPECT_EQ(scale->choice(), QStringLiteral("77"));
+  EXPECT_NE(ReadFile(config_file()).find("render_scale: 77"), std::string::npos);
+}
+
 TEST_F(ConfigControllerTest, ActionsOpenFoldersAndAskBeforeClearing) {
   ConfigController& config = Open();
   QSignalSpy clear(backend_.get(), &Backend::clearCacheRequested);

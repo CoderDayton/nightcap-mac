@@ -84,6 +84,9 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `graphics.frame_rate_limit` | unset | `NIGHTCAP_FRAME_RATE_LIMIT` | `display`, `unlimited`, a positive integer, or `-1`/unset to leave it to Roblox. Nightcap writes fixed caps and `unlimited` to the Mac client's `GlobalBasicSettings_13.xml` as `FramerateCap`. Display synchronization can impose a lower cap. |
 | `graphics.vsync` | `off` | `NIGHTCAP_VSYNC` | `on` or `off`. `on` stops tearing and caps the frame rate at your monitor's refresh rate. Used only while `present_mode` is `auto`. An old `auto` is ignored |
 | `graphics.present_mode` | `auto` | `NIGHTCAP_PRESENT_MODE` | how frames reach the screen. `auto` follows `vsync`; `fifo` waits for the display, capped at its refresh rate; `mailbox` shows the newest frame without tearing; `immediate` shows each frame at once and can tear. Anything but `auto` overrides `vsync`, and Settings greys VSync out. A mode the driver lacks falls back, with one log line naming both. Under OpenGL, `mailbox` runs as `fifo` |
+| `graphics.upscaler` | `off` | `NIGHTCAP_UPSCALER` | `off` or `sgsr2`. `sgsr2` draws the 3D world at `graphics.render_scale` and upscales it with Snapdragon Game Super Resolution 2, which rebuilds detail from earlier frames; menus and text stay at full size. Needs Metal and Roblox 0.747 or later. When SGSR 2 cannot run (under OpenGL, on an older client, or when it has not taken over a few seconds into a game) the 3D world is drawn at full size for the session, and the log says why |
+| `graphics.render_scale` | `67` | `NIGHTCAP_RENDER_SCALE` | `50` to `100`: the percentage of the window's width and height the 3D world is drawn at with an upscaler on. Unused while `graphics.upscaler` is `off` |
+| `graphics.sharpness` | `80` | `NIGHTCAP_SHARPNESS` | `0` to `100`: how strongly the upscaled 3D world is sharpened, as a percentage of FSR's contrast-adaptive sharpening (RCAS) at full strength. `0` is off; `87` matches FSR's suggested 0.2 stops. Higher values can outline edges. Unused while `graphics.upscaler` is `off` |
 | `assets.overlay` | `true` | `NIGHTCAP_ASSET_OVERLAY` | use the asset folder's cursors, fonts and sky |
 | `assets.texture_overrides` | `true` | `NIGHTCAP_TEXTURE_OVERRIDES` | use the PNGs in the textures folder; needs libpng |
 | `performance.memory_limit_mb` | `0` | `NIGHTCAP_MEMORY_LIMIT_MB` | hard RSS plus swap cap for the Nightcap process, which the client runs in, in MiB; `0` is off |
@@ -192,6 +195,7 @@ Beyond the config variables above.
 | `NIGHTCAP_GL_DUMP_SHADERS=<dir>` | save OpenGL shaders (OpenGL path) |
 | `NIGHTCAP_PACING=frames` | print late frames |
 | `NIGHTCAP_MEMORY_REPORT=<n>` | periodic memory report |
+| `NIGHTCAP_GPU_REPORT=<n>` | every `<n>` seconds, `[gpu]` lines with the GPU time per frame from timestamp queries (Metal only), and what SGSR 2 costs when it runs; compare `graphics.render_scale` settings with it when the CPU caps the frame rate |
 | `NIGHTCAP_UPDATE_TRACE`, `NIGHTCAP_WINDOW_TRACE`, `NIGHTCAP_WEBVIEW_TRACE`, `NIGHTCAP_FFLAGS_TRACE`, `NIGHTCAP_TRACE_ALL` | extra trace lines from the updater, window host, web view helper and FFlag handoff ([FFLAGS.md](FFLAGS.md)); `0` is off |
 | `NIGHTCAP_WEBVIEW_TRACE=bodies` | web view traces plus the start of challenge and captcha response bodies, which can hold tokens |
 | `NIGHTCAP_UPDATE_COMPATIBILITY_PATH`, `NIGHTCAP_UPDATE_HELPER`, `NIGHTCAP_UPDATE_CANARY_BIN`, `NIGHTCAP_UPDATE_RUNTIME_BINARY` | point the updater at other files; used by the AppImage |

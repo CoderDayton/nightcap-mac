@@ -29,7 +29,9 @@ enum class Control {
   kChoice,
   kFrameRate,
   kNumber,
-  kSlider,  // a whole number in a short range, dragged instead of typed
+  // A whole number in a short range, dragged instead of typed. With `choices`,
+  // numbered presets plus "custom", which shows the slider.
+  kSlider,
   kText,
   kSecret,
   kFile,

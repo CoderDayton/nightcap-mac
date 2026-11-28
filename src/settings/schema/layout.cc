@@ -28,6 +28,11 @@ constexpr Row kWindowRows[] = {
     {.keys = At(kWindowKeys, 3), .hint = "Roblox", .short_text = true},
     {.keys = At(kWindowKeys, 4)}};
 
+constexpr std::string_view kUpscaleKeys[] = {"graphics.upscaler", "graphics.render_scale", "graphics.sharpness"};
+constexpr Row kUpscaleRows[] = {{.keys = At(kUpscaleKeys, 0)},
+                                {.keys = At(kUpscaleKeys, 1), .label = "Render scale", .unit = "%"},
+                                {.keys = At(kUpscaleKeys, 2), .unit = "%"}};
+
 constexpr std::string_view kInputKeys[] = {"input.system_cursor", "input.controller_deadzone"};
 constexpr Row kInputRows[] = {{.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow and text cursors"},
                               {.keys = At(kInputKeys, 1), .hint = "For sticks that drift", .unit = "%", .zero_label = "Off"}};
@@ -148,6 +153,8 @@ constexpr Group kGame[] = {
     {"frame_rate", "Frame rate", "Roblox setting leaves the cap to the in-game menu", kFrameRows, {}, kPlain,
      "Display"},
     {"window", "Window", "Size and look when the game opens", kWindowRows, {}, kPlain, "Display"},
+    {"upscaling", "Upscaling", "Draws the 3D world smaller for speed and rebuilds it at full size", kUpscaleRows, {},
+     kPlain, "Display"},
     {"input", "Input", "Mouse, keyboard and controller", kInputRows, {}, kPlain, "Controls"},
     {"stats", "Performance overlay", "Frame rate and ping while you play", kStatsRows, {}, kPlain, "Overlays"},
     {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location",

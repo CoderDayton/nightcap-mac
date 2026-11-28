@@ -14,6 +14,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <atomic>
+#include <functional>
+#include <utility>
 #include <mutex>
 #include <string>
 #include <optional>
@@ -29,6 +31,7 @@
 #if NIGHTCAP_HAVE_METAL
 #include "nightcap/metal/command.h"
 #include "nightcap/metal/resources.h"
+#include "nightcap/metal/upscale.h"
 #include "metal_layer.h"
 #endif
 #include "nightcap/perf/trace.h"
@@ -45,6 +48,18 @@ std::atomic<bool> g_encode_on_worker{false};
 }
 
 void set_metal_encode_thread(bool on) { g_encode_on_worker.store(on, std::memory_order_relaxed); }
+
+void set_metal_scene_upscaling([[maybe_unused]] bool on, [[maybe_unused]] std::function<void()> give_up) {
+#if NIGHTCAP_HAVE_METAL
+  metal::SetSceneUpscaling(on, std::move(give_up));
+#endif
+}
+
+void set_metal_scene_sharpness([[maybe_unused]] int percent) {
+#if NIGHTCAP_HAVE_METAL
+  metal::SetSceneSharpness(static_cast<float>(percent) / 100.0F);
+#endif
+}
 
 bool metal_offered() {
 #if NIGHTCAP_HAVE_METAL
@@ -500,6 +515,8 @@ Id shared_device() {
   if (!created) {
     std::fprintf(stderr, "  [metal] no device: %s\n", created.error().message.c_str());
     g_device_failed.store(true, std::memory_order_release);
+    // The client falls back to OpenGL, which only stretches a scaled world.
+    metal::StopSceneUpscaling("no Metal device");
     return nullptr;
   }
   DeviceState* held = new DeviceState;

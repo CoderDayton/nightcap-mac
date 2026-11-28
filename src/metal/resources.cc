@@ -4,6 +4,7 @@
 #include "nightcap/metal/resources.h"
 
 #include "buffer_recycler.h"
+#include "scene_upscale.h"
 #include "nightcap/perf/trace.h"
 
 #include <vk_mem_alloc.h>
@@ -86,6 +87,7 @@ Result<std::shared_ptr<Device>> Device::Create() {
   out->capabilities_ = QueryCapabilities(vulkan->physical_device());
   out->recycler_ = std::make_unique<BufferRecycler>(vulkan->allocator());
   out->vulkan_ = std::move(vulkan);
+  out->upscaler_ = std::make_unique<SceneUpscaler>(*out);
   static std::once_flag registered;
   std::call_once(registered, [] {
     std::atexit([] {

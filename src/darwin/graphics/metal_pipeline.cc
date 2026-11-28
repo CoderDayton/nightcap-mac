@@ -117,6 +117,7 @@ void set_lod_max(Id self, Sel, float value) { ak::set_number_prop(self, "lodMaxC
 
 metal::RenderPipelineDescriptor read_render_descriptor(Id descriptor) {
   metal::RenderPipelineDescriptor out;
+  if (Id label = ak::object_prop(descriptor, "label"); label != nullptr) out.label = utf8_of(label);
   out.vertex = function_of(ak::object_prop(descriptor, "vertexFunction"));
   out.fragment = function_of(ak::object_prop(descriptor, "fragmentFunction"));
   Id colors = ak::object_prop(descriptor, "colorAttachments");

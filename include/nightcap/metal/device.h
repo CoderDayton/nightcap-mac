@@ -17,6 +17,7 @@
 namespace nightcap::metal {
 
 class BufferRecycler;
+class SceneUpscaler;
 
 // What every Metal object shares: the Vulkan device, its capability answers
 // and the lock around its one queue. Metal lets any thread commit and
@@ -28,6 +29,7 @@ class Device final {
   ~Device();
 
   BufferRecycler& recycler() const { return *recycler_; }
+  SceneUpscaler& upscaler() const { return *upscaler_; }
   const graphics::VulkanDevice& vulkan() const { return *vulkan_; }
   const DeviceCapabilities& capabilities() const { return capabilities_; }
   std::mutex& queue_lock() { return queue_lock_; }
@@ -44,6 +46,8 @@ class Device final {
   std::mutex queue_lock_;
   std::atomic<std::uint64_t> allocated_bytes_{0};
   std::unique_ptr<BufferRecycler> recycler_;
+  // Declared last: its Vulkan objects go before the device.
+  std::unique_ptr<SceneUpscaler> upscaler_;
 };
 
 // Runs on the creating thread once each Device is ready, before Create returns.

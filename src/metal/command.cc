@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "command_state.h"
+#include "gpu_timing.h"
 #include "nightcap/perf/trace.h"
 #include "nightcap/graphics/pacing.h"
 
@@ -123,10 +124,13 @@ struct CommandQueue::Shared {
 
   ~Shared() {
     const VkDevice vk = device->vulkan().device();
-    for (Recording& recording : idle) {
-      vkDestroyFence(vk, recording.fence, nullptr);
-      vkDestroyCommandPool(vk, recording.pool, nullptr);
-    }
+    for (Recording& recording : idle) Destroy(vk, recording);
+  }
+
+  static void Destroy(VkDevice vk, Recording& recording) {
+    if (recording.timing != VK_NULL_HANDLE) vkDestroyQueryPool(vk, recording.timing, nullptr);
+    vkDestroyFence(vk, recording.fence, nullptr);
+    vkDestroyCommandPool(vk, recording.pool, nullptr);
   }
 
   Result<Recording> Take() {
@@ -159,6 +163,7 @@ struct CommandQueue::Shared {
       vkDestroyCommandPool(vk, recording.pool, nullptr);
       return VulkanFail("vkAllocateCommandBuffers", result);
     }
+    recording.timing = gpu_timing::MakePool(device->vulkan());
     return recording;
   }
 
@@ -181,8 +186,7 @@ struct CommandQueue::Shared {
       idle.push_back(std::move(recording));
       return;
     }
-    vkDestroyFence(vk, recording.fence, nullptr);
-    vkDestroyCommandPool(vk, recording.pool, nullptr);
+    Destroy(vk, recording);
   }
 
   void Run() {
@@ -202,6 +206,7 @@ struct CommandQueue::Shared {
                VK_SUCCESS;
       }
       const std::uint64_t fence_ns = graphics::pacing::Now();
+      if (done) gpu_timing::Collect(device->vulkan().device(), submission.recording.timing, submission.presents);
       submission.keep.clear();
       submission.completion->Set(done ? CommandStatus::kCompleted : CommandStatus::kError);
       for (const std::function<void()>& handler : submission.handlers) handler();
@@ -322,9 +327,22 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
     recorded.stencil_format = pass.stencil.texture->format().format;
   }
   if (!any) return fail("a render pass needs an attachment");
+  if (state_->trace.on()) state_->trace.Begin(pass);
   recorded.has_depth = pass.depth.texture != nullptr;
   recorded.has_stencil = pass.stencil.texture != nullptr;
   recorded.area = area;
+  state_->scene = {};
+  if (SceneUpscaling()) {
+    state_->scene.color = pass.colors[0].texture;
+    state_->scene.depth = pass.depth.texture;
+    state_->scene.area = area;
+    const std::optional<SceneJitter> jitter =
+        pass.depth.texture != nullptr ? state_->device->upscaler().PassJitter(area) : std::nullopt;
+    if (jitter) {
+      state_->scene.jitter = jitter->offset;
+      state_->scene.mip_bias = jitter->mip_bias;
+    }
+  }
 
   // Each encoder starts from Metal's defaults, with nothing bound.
   state_->render = {};
@@ -391,6 +409,9 @@ void CommandBuffer::EndRenderPass() {
   }
   state_->StopRendering();
   const State::Held held = state_->HoldDrawables();
+  if (state_->trace.on()) state_->trace.End(pass.reads);
+  if (state_->scene.color != nullptr) state_->device->upscaler().PassEnded(state_->scene);
+  state_->scene = {};
   if (!held.live || state_->broken) return;
   const VkCommandBuffer commands = state_->submission.recording.commands;
   for (std::shared_ptr<Texture>& texture : pass.reads) {
@@ -612,6 +633,7 @@ Result<void> CommandBuffer::Commit() {
     signals.push_back(semaphore(drawable->frame.rendered));
   }
 
+  if (runnable) gpu_timing::Write(commands, submission.recording.timing, gpu_timing::kBufferEnd);
   VkResult result = runnable ? vkEndCommandBuffer(commands) : VK_ERROR_SURFACE_LOST_KHR;
   if (result == VK_SUCCESS) {
     VkCommandBufferSubmitInfo buffer{};
@@ -653,6 +675,7 @@ Result<void> CommandBuffer::Commit() {
 
   Result<void> outcome = submission.submitted ? Result<void>{} : VulkanFail("vkQueueSubmit2", result);
   const bool ends_frame = submission.submitted && !presents.empty();
+  submission.presents = ends_frame;
   held.locks.clear();
   if (submission.submitted) {
     for (std::shared_ptr<Layer::Drawable>& drawable : presents) {
@@ -669,6 +692,8 @@ Result<void> CommandBuffer::Commit() {
   }
   queue.wake.notify_one();
   if (ends_frame && !state_->replayed) graphics::pacing::EndFrame();
+  if (ends_frame) CountTracedFrame();
+  state_->trace.Flush(state_->id);
   return outcome;
 }
 
@@ -722,6 +747,7 @@ Result<std::unique_ptr<CommandBuffer>> CommandQueue::MakeCommandBuffer() {
     shared_->Recycle(std::move(recording));
     return VulkanFail("vkBeginCommandBuffer", result);
   }
+  gpu_timing::Begin(recording.commands, recording.timing);
   auto state = std::make_unique<CommandBuffer::State>();
   state->queue = shared_;
   state->device = shared_->device;

@@ -197,10 +197,33 @@ Result<std::unique_ptr<Sampler>> Sampler::Create(std::shared_ptr<Device> device,
       result != VK_SUCCESS) {
     return VulkanFail("vkCreateSampler", result);
   }
+  out->info_ = info;
   return out;
 }
 
-Sampler::~Sampler() { vkDestroySampler(device_->vulkan().device(), sampler_, nullptr); }
+VkSampler Sampler::Biased(float bias) {
+  // A shadow compare or a single level has no finer mipmap to reach.
+  if (bias == 0.0F || info_.compareEnable == VK_TRUE || info_.maxLod <= 0.25F) return sampler_;
+  const std::lock_guard guard(biased_lock_);
+  for (const auto& [made_for, sampler] : biased_) {
+    if (made_for == bias) return sampler;
+  }
+  VkSamplerCreateInfo info = info_;
+  VkPhysicalDeviceProperties properties{};
+  vkGetPhysicalDeviceProperties(device_->vulkan().physical_device(), &properties);
+  const float limit = properties.limits.maxSamplerLodBias;
+  info.mipLodBias = std::clamp(bias, -limit, limit);
+  VkSampler sampler = VK_NULL_HANDLE;
+  if (vkCreateSampler(device_->vulkan().device(), &info, nullptr, &sampler) != VK_SUCCESS) return sampler_;
+  biased_.emplace_back(bias, sampler);
+  return sampler;
+}
+
+Sampler::~Sampler() {
+  const VkDevice device = device_->vulkan().device();
+  vkDestroySampler(device, sampler_, nullptr);
+  for (const auto& [bias, sampler] : biased_) vkDestroySampler(device, sampler, nullptr);
+}
 
 ShaderLayout::~ShaderLayout() {
   if (device == nullptr) return;
@@ -230,6 +253,7 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
   NIGHTCAP_TRY_VOID(BuildLayout(out->layout_, std::move(device), {&vertex->entry, fragment_entry}));
 
   for (const air::Argument& argument : vertex->entry.arguments) {
+    if (argument.kind == air::Argument::Kind::kBuffer && argument.index == 0) out->vertex_buffer_zero_ = &argument;
     if (argument.kind != air::Argument::Kind::kVertexInput) continue;
     const bool described = argument.index < kVertexAttributes &&
                            Lookup(kVertexFormats, descriptor.attributes[argument.index].format)

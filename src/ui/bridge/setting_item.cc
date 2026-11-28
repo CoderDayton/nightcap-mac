@@ -35,7 +35,7 @@ SettingItem::Kind KindOf(const Setting& setting) {
     case Control::kNumber:
       return SettingItem::Number;
     case Control::kSlider:
-      return SettingItem::Slider;
+      return setting.choices.empty() ? SettingItem::Slider : SettingItem::PresetSlider;
     case Control::kText:
       return SettingItem::Text;
     case Control::kSecret:
@@ -99,6 +99,12 @@ QString SettingItem::choice() const {
   if (editor == nullptr) return QString();
   const Value current = editor->Get(setting_.key);
   if (const auto* rate = std::get_if<settings::FrameRate>(&current)) return FrameRateChoice(*rate);
+  if (kind_ == PresetSlider) {
+    const auto* number = std::get_if<std::int64_t>(&current);
+    const std::string shown = number != nullptr && !custom_pending_ ? std::to_string(*number) : std::string();
+    const bool preset = std::ranges::find(setting_.choices, shown, &settings::Choice::value) != setting_.choices.end();
+    return ToQString(preset ? std::string_view(shown) : settings::kCustomChoice);
+  }
   const auto* text = std::get_if<std::string>(&current);
   if (kind_ == ChoiceOrFile) {
     // Anything that isn't a listed name is a file.
@@ -179,6 +185,14 @@ bool SettingItem::choose(const QString& choice) {
     custom_rate_ = number();
     return controller_->Set(*this, MakeFrameRate(choice, custom_rate_));
   }
+  if (kind_ == PresetSlider) {
+    custom_pending_ = choice == ToQString(settings::kCustomChoice);
+    bool parsed = false;
+    const qint64 preset = choice.toLongLong(&parsed);
+    const bool done = custom_pending_ || (parsed && setNumber(preset));
+    NotifyValue();
+    return done;
+  }
   return controller_->Set(*this, ToStdString(choice));
 }
 
@@ -189,7 +203,10 @@ bool SettingItem::setNumber(qint64 number) {
   return controller_->Set(*this, MakeFrameRate(ToQString(kCustomFrameRate), clamped));
 }
 
-void SettingItem::reset() { controller_->Reset(*this); }
+void SettingItem::reset() {
+  custom_pending_ = false;
+  controller_->Reset(*this);
+}
 
 void SettingItem::trigger() { controller_->Trigger(key()); }
 

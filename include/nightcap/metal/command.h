@@ -196,7 +196,14 @@ class CommandBuffer final {
   explicit CommandBuffer(std::unique_ptr<State> state);
   Result<VkBufferImageCopy> CopyRegion(const Buffer& buffer, std::uint64_t offset, std::uint32_t bytes_per_row,
                                        const Texture& texture, const TextureRegion& region) const;
-  Result<VkCommandBuffer> PrepareDraw(Primitive primitive);
+  // `again` re-sends a draw's state without counting the draw twice.
+  Result<VkCommandBuffer> PrepareDraw(Primitive primitive, bool again = false);
+  // After PrepareDraw: the scene texture swapped out for SGSR 2's result, to
+  // put back after the draw, or null.
+  Result<std::shared_ptr<Texture>> UpscaleScene(VkCommandBuffer commands);
+  // Before PrepareDraw: copies the 3D scene for SGSR 2's reactive mask at its
+  // first see-through draw.
+  Result<void> CaptureSolidScene();
 
   std::unique_ptr<State> state_;
 };

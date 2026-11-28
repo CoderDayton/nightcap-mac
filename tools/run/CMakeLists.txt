@@ -12,6 +12,7 @@ add_library(nightcap_client_patches STATIC
   patches/core/install.cc
   patches/core/pattern.cc
   patches/graphics/frm_profile.cc
+  patches/graphics/render_scale.cc
   patches/graphics/legacy_textures.cc
   patches/graphics/sky.cc
   patches/network/quic_ping.cc

@@ -704,6 +704,15 @@ if(TARGET Nightcap::Vulkan)
   gtest_discover_tests(vulkan_test)
 endif()
 
+add_executable(upscale_test upscale/camera_test.cc)
+target_link_libraries(upscale_test PRIVATE Nightcap::UpscaleCamera Nightcap::CompileOptions GTest::gtest_main)
+gtest_discover_tests(upscale_test)
+if(TARGET Nightcap::Upscale)
+  add_executable(sgsr2_test upscale/sgsr2_test.cc)
+  target_link_libraries(sgsr2_test PRIVATE Nightcap::Upscale Nightcap::CompileOptions GTest::gtest_main)
+  gtest_discover_tests(sgsr2_test)
+endif()
+
 if(TARGET Nightcap::Metal)
   add_executable(metal_test
     metal/command_test.cc
@@ -788,6 +797,7 @@ add_executable(run_test
   run/patches/core/image_test.cc
   run/patches/core/pattern_test.cc
   run/patches/graphics/frm_profile_test.cc
+  run/patches/graphics/render_scale_test.cc
   run/patches/graphics/legacy_textures_test.cc
   run/patches/graphics/sky_test.cc
   run/patches/vr/app_test.cc

@@ -36,6 +36,14 @@ unsigned char* locate_engine_feature(std::span<unsigned char> text, std::span<un
                                      std::string_view name);
 
 void install_title_bar_patch(std::uintptr_t header_address);
+
+// The renderer's scale lookup. Null unless it matches once.
+unsigned char* locate_render_scale(std::span<unsigned char> text);
+// Draws the 3D world at `percent` of the window's width and height; the GUI
+// stays at full size. 100 leaves the client as it is. False when not installed.
+bool install_render_scale(std::uintptr_t header_address, int percent);
+// From any thread: the client draws the 3D world at full size from its next frame.
+void restore_full_render_scale();
 void install_fflags_trace(std::uintptr_t header_address);
 
 struct LegacyContentTable {

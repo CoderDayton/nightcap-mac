@@ -61,6 +61,12 @@ Result<std::shared_ptr<Library>> Library::Create(std::shared_ptr<Device> device,
   return library;
 }
 
+std::uint64_t Function::Fingerprint() const {
+  std::uint64_t hash = 0xcbf29ce484222325ULL;
+  for (const std::byte byte : source_.bitcode) hash = (hash ^ static_cast<std::uint8_t>(byte)) * 0x100000001b3ULL;
+  return hash;
+}
+
 std::shared_ptr<Function> Library::Find(std::string_view name) const {
   for (const std::shared_ptr<Function>& function : functions_) {
     if (function->name() == name) return function;

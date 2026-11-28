@@ -17,6 +17,7 @@ namespace nightcap::config {
 enum class Theme { kRoblox, kSystem, kLight, kDark };
 enum class Vsync { kOn, kOff };
 enum class PresentMode { kAuto, kFifo, kMailbox, kImmediate };
+enum class Upscaler { kOff, kSgsr2 };
 enum class GameMode { kAuto, kOff };
 enum class EncodeThread { kAuto, kOn, kOff };
 enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, kBottomRight };
@@ -54,6 +55,11 @@ struct GraphicsSettings {
   FrameRateLimit frame_rate_limit;
   Vsync vsync = Vsync::kOff;
   PresentMode present_mode = PresentMode::kAuto;
+  Upscaler upscaler = Upscaler::kOff;
+  // With an upscaler: percent of the window's width and height the 3D world is drawn at.
+  int render_scale = 67;
+  // With SGSR 2: percent of RCAS's full sharpening (FSR's suggested 0.2 stops is 87).
+  int sharpness = 80;
 };
 
 struct AssetSettings {

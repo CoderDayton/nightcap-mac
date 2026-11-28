@@ -1,0 +1,195 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#ifndef NIGHTCAP_SRC_METAL_SCENE_UPSCALE_H_
+#define NIGHTCAP_SRC_METAL_SCENE_UPSCALE_H_
+
+#include <vulkan/vulkan.h>
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "nightcap/base/result.h"
+#include "nightcap/metal/resources.h"
+#include "nightcap/metal/upscale.h"
+#include "nightcap/upscale/camera.h"
+
+namespace nightcap::upscale {
+class Sgsr2;
+}
+
+namespace nightcap::metal {
+
+class Device;
+class Function;
+class RenderPipeline;
+class Texture;
+struct StageBindings;
+
+// Why a pass's draws gave no camera; `why` points at a string literal.
+struct CameraMiss {
+  const char* why = nullptr;
+  std::uint64_t offset = 0;
+  std::uint64_t length = 0;
+  // The pass's first draw: its vertex function and what slot 0 held.
+  bool first_seen = false;
+  std::shared_ptr<Function> first_function;
+  std::uint64_t first_length = 0;
+  std::uint64_t first_offset = 0;
+  bool first_private = false;
+};
+
+std::optional<upscale::Camera> ReadCamera(const RenderPipeline& pipeline, const StageBindings& vertex,
+                                          CameraMiss& miss);
+
+// What a screen draw must sample to be the scene's: a texture the scene
+// was drawn to, or one the scene's target size. Pointers are only compared.
+struct SceneMatch {
+  bool any = false;
+  VkExtent2D area{};
+  std::array<const Texture*, 4> textures{};
+  bool Fits(const Texture* texture, VkExtent2D size) const;
+};
+
+struct SceneJitter {
+  std::array<float, 2> offset{};
+  // FSR 2's log2(render / display) - 1: -1.58 at 67%.
+  float mip_bias = 0.0F;
+};
+
+struct PassScene {
+  std::shared_ptr<Texture> color;
+  std::shared_ptr<Texture> depth;
+  VkExtent2D area{};
+  // The largest viewport its draws used; the client's render scale draws
+  // the scene into the top-left corner of full-size targets.
+  VkExtent2D drawn{};
+  std::optional<upscale::Camera> camera;
+  CameraMiss camera_miss;
+  std::uint32_t draws = 0;
+  // A screen pass: whether SGSR 2 replaced one of its draws, and the size
+  // of the first texture a draw sampled, for the log when none matched.
+  bool upscaled = false;
+  VkExtent2D first_sampled{};
+  // Render pixels added to its render-scaled viewports' origin.
+  std::optional<std::array<float, 2>> jitter;
+  float mip_bias = 0.0F;
+  std::optional<SceneMatch> match;
+  // The 3D pass: whether the reactive mask's solid-only copy was taken, at
+  // which draw see-through ones began, and how many depth-writing draws
+  // came after that point (drawn into the mask too).
+  static constexpr std::uint32_t kNoDraw = UINT32_MAX;
+  bool opaque_taken = false;
+  std::uint32_t see_through_at = kNoDraw;
+  std::uint32_t solid_after = 0;
+};
+
+class SceneUpscaler final {
+ public:
+  struct Scene {
+    std::shared_ptr<Texture> depth;
+    VkExtent2D extent{};
+    VkExtent2D area{};
+    upscale::Camera camera;
+    // Opaque() holds the scene before its see-through draws.
+    bool opaque = false;
+  };
+
+  explicit SceneUpscaler(Device& device);
+  ~SceneUpscaler();
+  SceneUpscaler(const SceneUpscaler&) = delete;
+  SceneUpscaler& operator=(const SceneUpscaler&) = delete;
+
+  void PassEnded(const PassScene& pass);
+  std::optional<VkExtent2D> Drawn(const Texture& texture);
+  std::optional<Scene> SceneOf(VkExtent2D extent);
+  // The scene drawn into a target of this size.
+  std::optional<Scene> SceneSized(VkExtent2D area);
+  SceneMatch Candidates();
+  // With the lock held. SGSR 2 showed the scene: a later frame needs its own.
+  void Used(VkExtent2D render, VkExtent2D display, const std::shared_ptr<Texture>& screen);
+  // This frame's jitter for a pass with depth of this size, while SGSR 2 is
+  // shown, or none.
+  std::optional<SceneJitter> PassJitter(VkExtent2D area);
+  // With the lock held. The image the client's own draw reads SGSR 2's
+  // result from, kept while its format and size stay the same.
+  Result<std::shared_ptr<Texture>> Shown(const std::shared_ptr<Device>& device, const TextureDescriptor& scene,
+                                         VkExtent2D size);
+  // With the lock held. The reactive mask's copy of the scene before its
+  // see-through draws, kept like Shown's.
+  Result<std::shared_ptr<Texture>> Opaque(const std::shared_ptr<Device>& device, const TextureDescriptor& scene,
+                                          VkExtent2D size);
+  const std::shared_ptr<Texture>& opaque() const { return opaque_; }
+  // What the last frame showed of its 3D pass, for the log.
+  std::string Describe();
+  void Swapped() { scaled_since_swap_.store(0, std::memory_order_relaxed); }
+
+  // With the lock held. Null once SGSR 2 failed to start.
+  upscale::Sgsr2* Sgsr2();
+  upscale::CameraHistory& history() { return history_; }
+  std::mutex& lock() { return lock_; }
+
+ private:
+  struct DrawnPart {
+    std::weak_ptr<Texture> texture;
+    VkExtent2D extent{};
+  };
+
+  Device& device_;
+  std::mutex lock_;
+  std::array<DrawnPart, 4> drawn_{};
+  std::size_t next_drawn_ = 0;
+  // Without its depth, which is held weakly: a texture keeps its Device alive.
+  std::optional<Scene> scene_;
+  std::weak_ptr<Texture> scene_depth_;
+  std::optional<Scene> WithDepth() const;
+  struct PassNote {
+    VkExtent2D area{};
+    VkExtent2D drawn{};
+    VkExtent2D first_sampled{};
+    std::uint32_t draws = 0;
+    bool depth = false;
+    bool screen = false;
+    bool camera = false;
+    bool upscaled = false;
+    CameraMiss miss;
+  };
+  void NotePass(const PassScene& pass);
+  static constexpr std::size_t kPassesNoted = 64;
+  static constexpr int kDumps = 6;
+  std::vector<PassNote> frame_passes_;
+  int last_shown_ = -1;
+  int dumps_ = 0;
+  VkExtent2D cameraless_{};
+  CameraMiss camera_miss_;
+  std::atomic<std::uint32_t> scaled_since_swap_{0};
+  std::atomic<bool> engaged_{false};
+  // The drawable SGSR 2 last drew to. Weak: a new drawable can reuse a
+  // freed one's address.
+  std::weak_ptr<Texture> shown_on_;
+  // Below this the offsets would round to whole pixels (Vulkan's minimum is 0).
+  static constexpr int kJitterSubPixelBits = 4;
+  int sub_pixel_bits_ = -1;
+  std::uint32_t jitter_index_ = 0;
+  std::uint32_t jitter_phases_ = 0;
+  float mip_bias_ = 0.0F;
+  VkExtent2D jitter_area_{};
+  // Held strongly, so the Device is kept until exit while SGSR 2 has run.
+  std::shared_ptr<Texture> shown_;
+  std::shared_ptr<Texture> opaque_;
+  int order_logs_ = 0;
+  std::uint64_t solid_after_passes_ = 0;
+  upscale::CameraHistory history_;
+  std::unique_ptr<upscale::Sgsr2> sgsr2_;
+  bool failed_ = false;
+};
+
+}
+
+#endif

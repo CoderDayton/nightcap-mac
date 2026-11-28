@@ -13,7 +13,9 @@
 
 #include "bindings.h"
 #include "nightcap/metal/command.h"
+#include "pass_trace.h"
 #include "recorder.h"
+#include "scene_upscale.h"
 
 namespace nightcap::metal {
 
@@ -25,6 +27,7 @@ struct Recording {
   VkCommandPool pool = VK_NULL_HANDLE;
   VkCommandBuffer commands = VK_NULL_HANDLE;
   VkFence fence = VK_NULL_HANDLE;
+  VkQueryPool timing = VK_NULL_HANDLE;  // see gpu_timing.h
 };
 
 struct Completion {
@@ -59,6 +62,9 @@ struct Submission {
   std::vector<std::shared_ptr<const void>> keep;
   std::uint64_t submitted_ns = 0;
   bool submitted = false;
+  bool presents = false;
+  // The upscale's timestamps are one pair per buffer: only the first is timed.
+  bool upscale_timed = false;
 };
 
 struct PassState {
@@ -152,6 +158,8 @@ struct CommandBuffer::State {
   EncodeCounts counts;
   std::unique_ptr<Recorder> recorder;
   bool replayed = false;
+  PassTrace trace;
+  PassScene scene;
 
   Result<void> BeginRendering();
   void StopRendering();

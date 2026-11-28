@@ -34,6 +34,8 @@ class Function final {
 
   const std::string& name() const { return source_.name; }
   air::Stage stage() const { return source_.stage; }
+  // FNV-1a of the function's bitcode: the same shader across runs.
+  std::uint64_t Fingerprint() const;
   // Translated to SPIR-V on first use, from any thread. The result is kept,
   // a failure included: the client makes thousands of functions and uses
   // few.

@@ -48,6 +48,7 @@ inline constexpr Named<PresentMode> kPresentModes[] = {{PresentMode::kAuto, "aut
                                                        {PresentMode::kFifo, "fifo"},
                                                        {PresentMode::kMailbox, "mailbox"},
                                                        {PresentMode::kImmediate, "immediate"}};
+inline constexpr Named<Upscaler> kUpscalers[] = {{Upscaler::kOff, "off"}, {Upscaler::kSgsr2, "sgsr2"}};
 inline constexpr Named<GameMode> kGameModes[] = {{GameMode::kAuto, "auto"}, {GameMode::kOff, "off"}};
 inline constexpr Named<EncodeThread> kEncodeThreads[] = {
     {EncodeThread::kAuto, "auto"}, {EncodeThread::kOn, "on"}, {EncodeThread::kOff, "off"}};
@@ -75,6 +76,8 @@ inline constexpr Text kPresence{128, true};
 inline constexpr Text kImage{512, true};
 inline constexpr Text kVrRuntime{4096, false};
 inline constexpr Whole kRenderScale{25, 200, "a percentage from 25 to 200"};
+inline constexpr Whole kWorldRenderScale{50, 100, "a percentage from 50 to 100"};
+inline constexpr Whole kSharpness{0, 100, "a percentage from 0 to 100"};
 inline constexpr Whole kWorldScale{25, 400, "a percentage from 25 to 400"};
 inline constexpr Whole kHandPitch{-90, 90, "a whole number of degrees from -90 to 90"};
 
@@ -89,6 +92,9 @@ void Visit(S& s, F&& key) {
   key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
   key("graphics.vsync", "NIGHTCAP_VSYNC", s.graphics.vsync, Names<Vsync>{kVsyncModes});
   key("graphics.present_mode", "NIGHTCAP_PRESENT_MODE", s.graphics.present_mode, Names<PresentMode>{kPresentModes});
+  key("graphics.upscaler", "NIGHTCAP_UPSCALER", s.graphics.upscaler, Names<Upscaler>{kUpscalers});
+  key("graphics.render_scale", "NIGHTCAP_RENDER_SCALE", s.graphics.render_scale, kWorldRenderScale);
+  key("graphics.sharpness", "NIGHTCAP_SHARPNESS", s.graphics.sharpness, kSharpness);
   key("assets.overlay", "NIGHTCAP_ASSET_OVERLAY", s.assets.overlay, Flag{});
   key("assets.texture_overrides", "NIGHTCAP_TEXTURE_OVERRIDES", s.assets.texture_overrides, Flag{});
   key("performance.memory_limit_mb", "NIGHTCAP_MEMORY_LIMIT_MB", s.performance.memory_limit_mb, kMegabytes);
@@ -197,6 +203,13 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"graphics.vsync", "off", true, "Line frames up with the display to stop tearing, on or off (default: off)."},
     {"graphics.present_mode", "auto", true,
      "How frames reach the screen, auto, fifo, mailbox or immediate (default: auto)."},
+    {"graphics.upscaler", "off", false,
+     "Draw the 3D world smaller and upscale it, off or sgsr2 (default: off)."},
+    {"graphics.render_scale", "67", false,
+     "With an upscaler: the percentage of the window's width and height the 3D\nworld is drawn at, 50 to 100; "
+     "the GUI stays sharp (default: 67)."},
+    {"graphics.sharpness", "80", false,
+     "With SGSR 2: how much the upscaled 3D world is sharpened, 0 to 100;\n0 is off (default: 80)."},
     {"assets.overlay", "true", false, "Use the asset folder for skies and fonts (default: true)."},
     {"assets.texture_overrides", "true", false, "Use the texture override folder (default: true)."},
     {"performance.memory_limit_mb", "0", false,

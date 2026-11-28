@@ -17,6 +17,8 @@ if(NIGHTCAP_LIBCXX_FOUND)
 endif()
 
 install(FILES config/roblox_compatibility.json DESTINATION "${CMAKE_INSTALL_DATADIR}/nightcap/metadata")
+# src/upscale/shaders.inc is compiled from it.
+install(FILES third_party/sgsr2/LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/nightcap/licenses" RENAME SGSR2)
 install(FILES "packaging/desktop/${_app_id}.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 install(FILES "packaging/desktop/${_app_id}.metainfo.xml" DESTINATION "${CMAKE_INSTALL_DATADIR}/metainfo")
 install(FILES "packaging/${_app_id}.svg" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")

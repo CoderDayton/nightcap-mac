@@ -38,7 +38,10 @@ class SettingItem : public QObject {
   Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
  public:
-  enum Kind { Toggle, Segmented, Combo, FrameRate, Number, Text, Secret, File, Device, HostPort, Action, ChoiceOrFile, Slider };
+  enum Kind {
+    Toggle, Segmented, Combo, FrameRate, Number, Text, Secret, File, Device, HostPort, Action, ChoiceOrFile, Slider,
+    PresetSlider
+  };
   Q_ENUM(Kind)
 
   SettingItem(const settings::Setting& setting, ConfigController* controller);
@@ -90,7 +93,8 @@ class SettingItem : public QObject {
   QVariantList device_choices_;
   qint64 custom_rate_ = settings::kDefaultCustomFrameRate;
   QVariantMap choice_notes_;
-  // Custom picked, before a file is: shows the file field, saves nothing.
+  // Custom picked, before a file is, or on a preset slider: shows the file
+  // field or slider until a preset is picked; saves nothing by itself.
   bool custom_pending_ = false;
   QString error_;
 };

@@ -17,6 +17,15 @@ constexpr Alias kVsyncAliases[] = {{"auto", ""}};
 constexpr Choice kPresentModes[] = {
     {"", "Auto"}, {"fifo", "FIFO"}, {"mailbox", "Mailbox"}, {"immediate", "Immediate"}};
 constexpr Alias kPresentModeAliases[] = {{"auto", ""}};
+constexpr Choice kUpscalers[] = {{"", "Off"}, {"sgsr2", "SGSR 2"}};
+constexpr Alias kUpscalerAliases[] = {{"off", ""}};
+constexpr Check kNeedsUpscaler[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"}};
+// FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
+constexpr Choice kRenderScales[] = {{"77", "Ultra quality (77%)"}, {"67", "Quality (67%)"},
+                                    {"59", "Balanced (59%)"},       {"50", "Performance (50%)"},
+                                    {kCustomChoice, "Custom"}};
+constexpr Choice kSharpnesses[] = {{"0", "Off"},           {"50", "Soft (50%)"}, {"80", "Standard (80%)"},
+                                   {"100", "Strong (100%)"}, {kCustomChoice, "Custom"}};
 constexpr Choice kThemes[] = {{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}};
 constexpr Alias kThemeAliases[] = {{"roblox", "system"}};
 constexpr Choice kPositions[] = {{"top_center", "Top centre"},
@@ -85,6 +94,17 @@ std::vector<Setting> Rows() {
            "How frames reach the screen. Auto follows VSync; FIFO waits for the display; Mailbox shows the newest "
            "frame without tearing; Immediate shows frames at once and can tear.",
            kPresentModes, kPresentModeAliases),
+      Pick("graphics.upscaler", "Upscaler",
+           "Draws the 3D world smaller and upscales it to the window. SGSR 2 rebuilds detail from earlier frames. "
+           "Menus and text stay sharp.",
+           kUpscalers, kUpscalerAliases),
+      {.key = "graphics.render_scale", .control = Control::kSlider, .label = "3D render scale",
+       .help = "The share of the window's size the 3D world is drawn at before it is upscaled. Lower is faster.",
+       .choices = kRenderScales, .active_when_any = kNeedsUpscaler, .inactive_reason = "Needs an upscaler"},
+      {.key = "graphics.sharpness", .control = Control::kSlider, .label = "Sharpening",
+       .help = "How much the upscaled 3D world is sharpened. 0 is off; higher brings back more edge detail, and "
+               "too high can outline edges.",
+       .choices = kSharpnesses, .active_when_any = kNeedsUpscaler, .inactive_reason = "Needs an upscaler"},
       Toggle("window.high_dpi", "High-DPI rendering", "Render at the display's full pixel density. Sharper, but slower."),
       Pick("appearance.theme", "Theme", "Roblox's theme. Matches the in-game setting; System follows your desktop.",
            kThemes, kThemeAliases),

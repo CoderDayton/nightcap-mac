@@ -137,6 +137,22 @@ TEST(SchemaTest, PresentModeSitsUnderVsyncAndTakesItOverUnlessAuto) {
   EXPECT_EQ(CanonicalChoice(*FindSetting("graphics.present_mode"), "auto"), "");
 }
 
+TEST(SchemaTest, TheUpscalerSitsAboveTheRenderScaleItTurnsOn) {
+  const Placement upscaler = FindPlacement("graphics.upscaler");
+  const Placement scale = FindPlacement("graphics.render_scale");
+  ASSERT_NE(upscaler.row, nullptr);
+  ASSERT_NE(scale.row, nullptr);
+  EXPECT_EQ(upscaler.group, scale.group);
+  EXPECT_EQ(upscaler.row + 1, scale.row);
+  const Setting& render_scale = *FindSetting("graphics.render_scale");
+  const auto with = [](std::optional<std::string> choice) {
+    return [choice](std::string_view key) { return key == "graphics.upscaler" && choice ? Value(*choice) : Value(); };
+  };
+  EXPECT_FALSE(IsActive(render_scale, with(std::nullopt)));
+  EXPECT_TRUE(IsActive(render_scale, with("sgsr2")));
+  EXPECT_EQ(CanonicalChoice(*FindSetting("graphics.upscaler"), "off"), "");
+}
+
 TEST(SchemaTest, EveryConfigKeyHasARowExceptThoseDeliberatelyLeftOut) {
   const std::set<std::string_view> without_row;
   const std::map<std::string_view, std::string_view> reached_through = {{"network.proxy_host", "network.proxy"},

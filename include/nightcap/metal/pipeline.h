@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "nightcap/base/result.h"
@@ -50,11 +51,18 @@ class Sampler final {
   Sampler& operator=(const Sampler&) = delete;
 
   VkSampler handle() const { return sampler_; }
+  // This sampler with its mip level moved by `bias`, made on first use; the
+  // plain one when the bias is 0 or the sampler has no mipmaps to move to.
+  VkSampler Biased(float bias);
 
  private:
   Sampler() = default;
   std::shared_ptr<Device> device_;
+  VkSamplerCreateInfo info_{};
   VkSampler sampler_ = VK_NULL_HANDLE;
+  std::mutex biased_lock_;
+  // Kept until the sampler goes: a command buffer may still use an old one.
+  std::vector<std::pair<float, VkSampler>> biased_;
 };
 
 struct StencilFace {
@@ -126,6 +134,7 @@ struct VertexLayout {
 };
 
 struct RenderPipelineDescriptor {
+  std::string label;
   std::shared_ptr<Function> vertex;
   std::shared_ptr<Function> fragment;
   std::array<ColorTarget, kColorTargets> colors;
@@ -160,6 +169,9 @@ class RenderPipeline final {
   const ShaderLayout& layout() const { return layout_; }
   const RenderPipelineDescriptor& descriptor() const { return descriptor_; }
   std::uint32_t vertex_buffers() const { return vertex_buffers_; }
+  // The vertex function's buffer argument at index 0, or null. It lives in
+  // the function the descriptor holds.
+  const air::Argument* vertex_buffer_zero() const { return vertex_buffer_zero_; }
   Result<VkPipeline> Get(const RenderVariant& variant);
 
  private:
@@ -172,6 +184,7 @@ class RenderPipeline final {
   VkShaderModule fragment_ = VK_NULL_HANDLE;
   std::vector<std::uint32_t> vertex_inputs_;
   std::uint32_t vertex_buffers_ = 0;
+  const air::Argument* vertex_buffer_zero_ = nullptr;
   std::array<VkFormat, kColorTargets> color_formats_{};
   VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
   VkFormat stencil_format_ = VK_FORMAT_UNDEFINED;
