@@ -42,6 +42,32 @@ DeclareCustomFetchBicubicSamplesMin16(FetchHistorySamples16, WrapHistory16)
 DeclareCustomTextureSampleMin16(HistorySample16, FFX_FSR3UPSCALER_GET_LANCZOS_SAMPLER1D(FFX_FSR3UPSCALER_OPTION_REPROJECT_USE_LANCZOS_TYPE), FetchHistorySamples16)
 #endif
 
+// Nightcap: Catmull-Rom from five bilinear reads (the corner taps dropped)
+// in place of the 16-read Lanczos.
+FfxFloat32x4 HistorySampleCatmullRom(FfxFloat32x2 fUv, FfxFloat32x2 fSize)
+{
+    const FfxFloat32x2 fPos = fUv * fSize;
+    const FfxFloat32x2 fCenter = floor(fPos - 0.5f) + 0.5f;
+    const FfxFloat32x2 f = fPos - fCenter;
+    const FfxFloat32x2 w0 = f * (-0.5f + f * (1.0f - 0.5f * f));
+    const FfxFloat32x2 w1 = 1.0f + f * f * (-2.5f + 1.5f * f);
+    const FfxFloat32x2 w2 = f * (0.5f + f * (2.0f - 1.5f * f));
+    const FfxFloat32x2 w3 = f * f * (-0.5f + 0.5f * f);
+    const FfxFloat32x2 w12 = w1 + w2;
+    const FfxFloat32x2 fTexel = 1.0f / fSize;
+    const FfxFloat32x2 uv0 = (fCenter - 1.0f) * fTexel;
+    const FfxFloat32x2 uv3 = (fCenter + 2.0f) * fTexel;
+    const FfxFloat32x2 uv12 = (fCenter + w2 / w12) * fTexel;
+
+    FfxFloat32x4 fColor = SampleHistory(FfxFloat32x2(uv12.x, uv0.y)) * (w12.x * w0.y);
+    fColor += SampleHistory(FfxFloat32x2(uv0.x, uv12.y)) * (w0.x * w12.y);
+    fColor += SampleHistory(uv12) * (w12.x * w12.y);
+    fColor += SampleHistory(FfxFloat32x2(uv3.x, uv12.y)) * (w3.x * w12.y);
+    fColor += SampleHistory(FfxFloat32x2(uv12.x, uv3.y)) * (w12.x * w3.y);
+    const FfxFloat32 fWeight = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return ffxMax(fColor / fWeight, FfxFloat32x4(0.0f, 0.0f, 0.0f, 0.0f));
+}
+
 FfxFloat32x2 GetMotionVector(FfxInt32x2 iPxHrPos, FfxFloat32x2 fHrUv)
 {
 #if FFX_FSR3UPSCALER_OPTION_LOW_RESOLUTION_MOTION_VECTORS
@@ -66,7 +92,7 @@ void ReprojectHistoryColor(const AccumulationPassCommonParams params, FFX_PARAME
 #if FFX_HALF && FFX_FSR3UPSCALER_OPTION_REPROJECT_SAMPLERS_USE_DATA_HALF
     const FfxFloat32x4 fReprojectedHistory = FfxFloat32x4(HistorySample16(params.fReprojectedHrUv, UpscaleSize()));
 #else
-    const FfxFloat32x4 fReprojectedHistory = HistorySample(params.fReprojectedHrUv, PreviousFrameUpscaleSize());
+    const FfxFloat32x4 fReprojectedHistory = HistorySampleCatmullRom(params.fReprojectedHrUv, PreviousFrameUpscaleSize());
 #endif
 
     data.fHistoryColor = fReprojectedHistory.rgb;
