@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 add_subdirectory(heap-counter)
+if(TARGET Nightcap::Upscale)
+  add_subdirectory(upscale-bench)
+endif()
 
 if(BUILD_TESTING)
   find_program(NIGHTCAP_PYTHON NAMES python3 python)

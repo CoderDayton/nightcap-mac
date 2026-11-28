@@ -141,6 +141,20 @@ the same commit.
 tools/perf/bench-compare --runs 5 main worktree
 ```
 
+**Upscaler benchmark** runs SGSR 2 and FSR 3.1 on a fixed synthetic frame
+(noise over a gradient, depth in blocks, a camera moving along x) and prints the
+GPU time of each step: depth, each upscaler pass, and the SA-RCAS sharpen. The
+default is both upscalers at 50, 67 and 80% of 3440x1360, 300 frames each after
+30 to warm up, with the median, mean and 90th percentile. It needs the GPU and
+a display for SDL. `--upscaler`, `--scale 50,67`, `--display WxH`, `--frames`,
+`--sharpness`, `--still` and `--json FILE` change the run. Compare builds on
+the same GPU clocks: the synthetic frame gives steady relative numbers, and the
+game's own frames cost somewhat more. `ninja nightcap-upscale-bench` builds it.
+
+```sh
+build/tools/perf/upscale-bench/upscale-bench --scale 67 --json /tmp/upscale.json
+```
+
 `ctest --test-dir build -R perf_` runs the tests for all three, using a fake
 `nightcap`.
 
