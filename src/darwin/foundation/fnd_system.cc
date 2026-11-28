@@ -126,6 +126,8 @@ bool thread_is_main(Class, Sel) {
   return std::this_thread::get_id() == main_id;
 }
 bool thread_instance_is_main(Id, Sel) { return thread_is_main(nullptr, nullptr); }
+// The client starts its worker threads before it could ask.
+bool thread_is_multithreaded(Class, Sel) { return true; }
 void thread_sleep(Class, Sel, double seconds) { std::this_thread::sleep_for(std::chrono::duration<double>(seconds)); }
 void thread_sleep_until(Class, Sel, Id date) {
   const double seconds = msg<double>(date, "timeIntervalSinceNow");
@@ -396,6 +398,7 @@ void define_system() {
                          .cmethod("detachNewThreadSelector:toTarget:withObject:", thread_detach)
                          .cmethod("mainThread", thread_main)
                          .cmethod("isMainThread", thread_is_main)
+                         .cmethod("isMultiThreaded", thread_is_multithreaded)
                          .cmethod("sleepForTimeInterval:", thread_sleep)
                          .cmethod("sleepUntilDate:", thread_sleep_until)
                          .method("isMainThread", thread_instance_is_main)
