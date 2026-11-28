@@ -24,7 +24,7 @@ void set_metal_encode_thread(bool on);
 // `kind` in place of the client's upscale of a scene drawn below 100%;
 // `give_up` runs once if it cannot take over (see metal::SetSceneUpscaling).
 void set_metal_scene_upscaling(bool on, upscale::UpscalerKind kind, std::function<void()> give_up);
-// 0 to 100 percent of SA-RCAS's full sharpening on the upscaler's result.
-void set_metal_scene_sharpness(int percent);
+// 0 to 100 percent of SA-RCAS's full sharpening; `alone` also sharpens while no upscaler runs.
+void set_metal_scene_sharpness(int percent, bool alone);
 
 }  // namespace nightcap::darwin

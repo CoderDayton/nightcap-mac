@@ -18,6 +18,7 @@
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/upscale/camera.h"
 #include "nightcap/upscale/kind.h"
+#include "nightcap/upscale/sharpen.h"
 
 struct VmaAllocation_T;
 
@@ -42,18 +43,6 @@ struct SceneInputs {
   // Called before each GPU step with its name and with null after the last,
   // so a trace can time the steps apart; empty when nothing is timed.
   std::function<void(const char* step)> step;
-};
-
-struct DrawTarget {
-  std::array<VkFormat, 8> colors{};
-  std::uint32_t color_count = 0;
-  VkFormat depth = VK_FORMAT_UNDEFINED;
-  VkFormat stencil = VK_FORMAT_UNDEFINED;
-  VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
-  // SA-RCAS strength, 0 to 1; 0 draws the result as it is.
-  float sharpness = 0.0F;
-
-  friend bool operator==(const DrawTarget&, const DrawTarget&) = default;
 };
 
 // What SGSR 2 and FSR 3.1 share: the depth resolve, the SA-RCAS draw of the
@@ -113,10 +102,6 @@ class Upscaler {
   const graphics::VulkanDevice& device_;
 
  private:
-  struct Blit {
-    DrawTarget target;
-    VkPipeline pipeline = VK_NULL_HANDLE;
-  };
   struct Retired {
     std::vector<Image> images;
     std::uint64_t frame = 0;
@@ -133,28 +118,20 @@ class Upscaler {
   std::vector<Image*> AllImages();
   // Images a resize replaced, freed once kSlots later frames were recorded.
   void FreeRetired(bool all);
-  Result<VkPipeline> BlitFor(const DrawTarget& target);
 
   std::mutex& queue_lock_;
   VkSampler linear_ = VK_NULL_HANDLE;
   VkSampler nearest_ = VK_NULL_HANDLE;
   VkDescriptorSetLayout depth_layout_ = VK_NULL_HANDLE;
-  VkDescriptorSetLayout blit_layout_ = VK_NULL_HANDLE;
   VkPipelineLayout depth_pipeline_layout_ = VK_NULL_HANDLE;
-  VkPipelineLayout blit_pipeline_layout_ = VK_NULL_HANDLE;
   VkPipeline depth_single_ = VK_NULL_HANDLE;
   VkPipeline depth_multisampled_ = VK_NULL_HANDLE;
-  VkShaderModule sa_rcas_vertex_ = VK_NULL_HANDLE;
-  VkShaderModule sa_rcas_fragment_ = VK_NULL_HANDLE;
-  std::vector<Blit> blits_;
+  std::unique_ptr<Sharpener> sharpener_;
   VkBuffer params_ = VK_NULL_HANDLE;
   VmaAllocation_T* params_memory_ = nullptr;
   void* params_mapped_ = nullptr;
   std::vector<VkDescriptorPool> pools_;
   std::uint64_t frame_ = 0;
-  // The last Record's output, from its slot's pool: a buffer recorded before
-  // a resize keeps the set and images it bound.
-  VkDescriptorSet shown_set_ = VK_NULL_HANDLE;
   std::vector<Retired> retired_;
   VkExtent2D render_{};
   VkExtent2D display_{};

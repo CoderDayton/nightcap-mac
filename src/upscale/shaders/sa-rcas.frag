@@ -8,6 +8,8 @@
 // Sharpness: 0 = original sampling bypass, 1 = maximum.
 layout(constant_id = 0) const float kSharpness = 0.0;
 layout(binding = 0) uniform sampler2D upscaled;
+// The top-left corner of the image that holds the picture, in texels.
+layout(push_constant) uniform Region { ivec2 used; } region;
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 color;
 
@@ -26,11 +28,11 @@ vec3 At(ivec2 p, ivec2 size) {
 void main() {
   const float strength = clamp(kSharpness, 0.0, 1.0);
   if (strength <= 0.0) {
-    color = vec4(textureLod(upscaled, uv, 0.0).rgb, 1.0);
+    color = vec4(textureLod(upscaled, uv * vec2(region.used) / vec2(textureSize(upscaled, 0)), 0.0).rgb, 1.0);
     return;
   }
 
-  const ivec2 size = textureSize(upscaled, 0);
+  const ivec2 size = region.used;
   const ivec2 p = ivec2(uv * vec2(size));
   const vec3 b = At(p + ivec2( 0, -1), size);
   const vec3 d = At(p + ivec2(-1,  0), size);

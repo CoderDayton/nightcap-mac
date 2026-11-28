@@ -44,6 +44,8 @@ struct Names {
 inline constexpr Named<Theme> kThemes[] = {
     {Theme::kRoblox, "roblox"}, {Theme::kSystem, "system"}, {Theme::kLight, "light"}, {Theme::kDark, "dark"}};
 inline constexpr Named<Vsync> kVsyncModes[] = {{Vsync::kOn, "on"}, {Vsync::kOff, "off"}};
+inline constexpr Named<NativeSharpening> kNativeSharpenings[] = {{NativeSharpening::kOn, "on"},
+                                                                 {NativeSharpening::kOff, "off"}};
 inline constexpr Named<PresentMode> kPresentModes[] = {{PresentMode::kAuto, "auto"},
                                                        {PresentMode::kFifo, "fifo"},
                                                        {PresentMode::kMailbox, "mailbox"},
@@ -96,6 +98,8 @@ void Visit(S& s, F&& key) {
   key("graphics.upscaler", "NIGHTCAP_UPSCALER", s.graphics.upscaler, Names<Upscaler>{kUpscalers});
   key("graphics.render_scale", "NIGHTCAP_RENDER_SCALE", s.graphics.render_scale, kWorldRenderScale);
   key("graphics.sharpness", "NIGHTCAP_SHARPNESS", s.graphics.sharpness, kSharpness);
+  key("graphics.sharpen_without_upscaler", "NIGHTCAP_SHARPEN_WITHOUT_UPSCALER", s.graphics.sharpen_without_upscaler,
+      Names<NativeSharpening>{kNativeSharpenings});
   key("assets.overlay", "NIGHTCAP_ASSET_OVERLAY", s.assets.overlay, Flag{});
   key("assets.texture_overrides", "NIGHTCAP_TEXTURE_OVERRIDES", s.assets.texture_overrides, Flag{});
   key("performance.memory_limit_mb", "NIGHTCAP_MEMORY_LIMIT_MB", s.performance.memory_limit_mb, kMegabytes);
@@ -210,7 +214,10 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "With an upscaler: the percentage of the window's width and height the 3D\nworld is drawn at, 50 to 100; "
      "the GUI stays sharp (default: 67)."},
     {"graphics.sharpness", "80", false,
-     "With an upscaler: how much the upscaled 3D world is sharpened, 0 to 100;\n0 is off (default: 80)."},
+     "How much the 3D world is sharpened, 0 to 100; 0 is off. Applies with an\nupscaler, or with "
+     "graphics.sharpen_without_upscaler (default: 80)."},
+    {"graphics.sharpen_without_upscaler", "off", false,
+     "Sharpen the 3D world at full size while no upscaler runs, on or off\n(default: off)."},
     {"assets.overlay", "true", false, "Use the asset folder for skies and fonts (default: true)."},
     {"assets.texture_overrides", "true", false, "Use the texture override folder (default: true)."},
     {"performance.memory_limit_mb", "0", false,

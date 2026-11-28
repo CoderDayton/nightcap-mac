@@ -25,6 +25,7 @@ namespace {
 std::atomic<bool> g_on{false};
 std::atomic<upscale::UpscalerKind> g_kind{upscale::UpscalerKind::kSgsr2};
 std::atomic<float> g_sharpness{0.8F};
+std::atomic<bool> g_sharpen_alone{false};
 std::mutex g_give_up_lock;
 std::function<void()> g_give_up;
 std::mutex g_skipped_lock;
@@ -48,7 +49,9 @@ bool Smaller(VkExtent2D part, VkExtent2D whole) {
 
 bool Same(VkExtent2D a, VkExtent2D b) { return a.width == b.width && a.height == b.height; }
 
-Result<void> ShowIn(VkCommandBuffer commands, upscale::Upscaler& upscaler, Texture& shown, VkExtent2D display) {
+using DrawShown = std::function<Result<void>(const upscale::DrawTarget&, const VkViewport&, const VkRect2D&)>;
+
+Result<void> ShowIn(VkCommandBuffer commands, Texture& shown, VkExtent2D display, const DrawShown& draw) {
   Transition(commands, shown, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
   VkRenderingAttachmentInfo color{};
   color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -69,7 +72,7 @@ Result<void> ShowIn(VkCommandBuffer commands, upscale::Upscaler& upscaler, Textu
   target.sharpness = g_sharpness.load(std::memory_order_relaxed);
   const VkViewport viewport{0.0F, 0.0F, static_cast<float>(display.width), static_cast<float>(display.height),
                             0.0F, 1.0F};
-  const Result<void> drawn = upscaler.Draw(commands, target, viewport, {{0, 0}, display});
+  const Result<void> drawn = draw(target, viewport, {{0, 0}, display});
   vkCmdEndRendering(commands);
   Transition(commands, shown, ShaderImageLayout(shown));
   return drawn;
@@ -83,7 +86,7 @@ void Skipped(const std::string& reason) {
   const std::lock_guard guard(g_skipped_lock);
   if (reason == g_skipped) return;
   g_skipped = reason;
-  if (!reason.empty()) std::fprintf(stderr, "[upscale] %s not used: %s\n", SceneUpscalerName(), reason.c_str());
+  if (!reason.empty()) std::fprintf(stderr, "[upscale] %s not used: %s\n", SceneEffectName(), reason.c_str());
 }
 
 void GiveUp(std::string_view why = {}) {
@@ -115,8 +118,16 @@ void SetSceneUpscaling(bool on, upscale::UpscalerKind kind, std::function<void()
 }
 bool SceneUpscaling() { return g_on.load(std::memory_order_relaxed); }
 const char* SceneUpscalerName() { return upscale::UpscalerName(g_kind.load(std::memory_order_relaxed)); }
+const char* SceneEffectName() { return SceneUpscaling() ? SceneUpscalerName() : "SA-RCAS"; }
+bool SceneSharpening() {
+  return !SceneUpscaling() && g_sharpen_alone.load(std::memory_order_relaxed) &&
+         g_sharpness.load(std::memory_order_relaxed) > 0.0F;
+}
 void StopSceneUpscaling(std::string_view why) { GiveUp(why); }
-void SetSceneSharpness(float sharpness) { g_sharpness.store(std::clamp(sharpness, 0.0F, 1.0F), std::memory_order_relaxed); }
+void SetSceneSharpness(float sharpness, bool alone) {
+  g_sharpness.store(std::clamp(sharpness, 0.0F, 1.0F), std::memory_order_relaxed);
+  g_sharpen_alone.store(alone, std::memory_order_relaxed);
+}
 
 // The pass's first draw, as the log shows it when no draw had a camera.
 std::string DescribeDraw(const CameraMiss& miss) {
@@ -205,7 +216,7 @@ void SceneUpscaler::NotePass(const PassScene& pass) {
   if (shown != last_shown_ && pass.first_sampled.width != 0 && dumps_ < kDumps) {
     ++dumps_;
     std::fprintf(stderr, "[upscale] a frame %s %s, pass by pass:\n", shown != 0 ? "with" : "without",
-                 SceneUpscalerName());
+                 SceneEffectName());
     for (const PassNote& note : frame_passes_) {
       std::fprintf(stderr, "[upscale]   %s %s drew %s, %u draws%s%s%s%s%s\n", note.screen ? "screen" : "pass",
                    Size(note.area).c_str(), Size(note.drawn).c_str(), note.draws, note.depth ? ", depth" : "",
@@ -240,10 +251,13 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
     }
     return;
   }
-  if (pass.color == nullptr || !Smaller(pass.drawn, pass.area)) return;
+  if (pass.color == nullptr) return;
+  // Sharpening alone takes the 3D pass at full size.
+  const bool scaled = Smaller(pass.drawn, pass.area);
+  if (!scaled && !SceneSharpening()) return;
   // Only frames that drew the 3D world count: menus and loading screens
   // are scaled too, and have nothing for the upscaler.
-  if (pass.camera && scaled_since_swap_.fetch_add(1, std::memory_order_relaxed) + 1 == kGiveUpAfter) {
+  if (scaled && pass.camera && scaled_since_swap_.fetch_add(1, std::memory_order_relaxed) + 1 == kGiveUpAfter) {
     GiveUp();
   }
   const std::lock_guard guard(lock_);
@@ -357,7 +371,7 @@ Result<std::shared_ptr<Texture>> SceneUpscaler::Shown(const std::shared_ptr<Devi
   NIGHTCAP_TRY(made, Texture::Create(device, descriptor));
   shown_ = std::move(made);
   std::fprintf(stderr, "[upscale] %s shows its result through the client's own draw, from a %ux%u image\n",
-               SceneUpscalerName(), size.width, size.height);
+               SceneEffectName(), size.width, size.height);
   return shown_;
 }
 
@@ -493,6 +507,26 @@ bool SceneMatch::Fits(const Texture* texture, VkExtent2D size) const {
   return false;
 }
 
+void SceneUpscaler::Sharpened(const std::shared_ptr<Texture>& screen) {
+  shown_on_ = screen;
+  scene_.reset();
+  scene_depth_.reset();
+}
+
+upscale::Sharpener* SceneUpscaler::SceneSharpener() {
+  if (sharpener_ == nullptr && !sharpener_failed_) {
+    Result<std::unique_ptr<upscale::Sharpener>> made = upscale::Sharpener::Create(device_.vulkan());
+    if (made) {
+      sharpener_ = std::move(*made);
+      std::fprintf(stderr, "[upscale] SA-RCAS sharpens the 3D world without an upscaler\n");
+    } else {
+      sharpener_failed_ = true;
+      std::fprintf(stderr, "[upscale] SA-RCAS is off: %s\n", made.error().message.c_str());
+    }
+  }
+  return sharpener_.get();
+}
+
 upscale::Upscaler* SceneUpscaler::Upscaler() {
   if (upscaler_ == nullptr && !failed_) {
     Result<std::unique_ptr<upscale::Upscaler>> made = upscale::Upscaler::Create(
@@ -510,7 +544,10 @@ upscale::Upscaler* SceneUpscaler::Upscaler() {
 Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer commands, Primitive primitive) {
   State& state = *state_;
   PassScene& scene = state.scene;
-  if (!SceneUpscaling() || scene.upscaled || scene.color == nullptr || !scene.color->is_drawable()) return nullptr;
+  const bool sharpen = SceneSharpening();
+  if ((!SceneUpscaling() && !sharpen) || scene.upscaled || scene.color == nullptr || !scene.color->is_drawable()) {
+    return nullptr;
+  }
   // The client's upscale draw is not always the screen's first: a frame can
   // start with a fill that samples a 1x1 texture. Each draw is tried.
   const std::shared_ptr<Texture>& source =
@@ -532,11 +569,14 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   const Viewport& v = state.render.viewport;
   const VkExtent2D display{static_cast<std::uint32_t>(std::lround(v.width)),
                            static_cast<std::uint32_t>(std::lround(v.height))};
-  if (display.width <= render.width || display.height <= render.height) return nullptr;
+  if (sharpen ? !Same(display, render) : (display.width <= render.width || display.height <= render.height)) {
+    return nullptr;
+  }
 
   const std::lock_guard guard(upscaler.lock());
-  upscale::Upscaler* const chosen = upscaler.Upscaler();
-  if (chosen == nullptr) {
+  upscale::Upscaler* const chosen = sharpen ? nullptr : upscaler.Upscaler();
+  upscale::Sharpener* const sharpener = sharpen ? upscaler.SceneSharpener() : nullptr;
+  if (chosen == nullptr && sharpener == nullptr) {
     Skipped("it failed to start");
     return nullptr;
   }
@@ -554,36 +594,51 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   // Tried once a pass: a failure below is logged and the client's draw runs.
   scene.upscaled = true;
   state.StopRendering();
-  Texture& depth = *frame->depth;
-  Transition(commands, depth, ShaderImageLayout(depth));
-  state.Touch(frame->depth);
-  upscale::SceneInputs inputs;
-  inputs.color = source->view();
-  inputs.color_layout = source->layout();
-  inputs.depth = depth.view();
-  inputs.depth_layout = depth.layout();
-  inputs.depth_samples = depth.descriptor().sample_count;
-  inputs.render = render;
-  inputs.display = display;
-  inputs.camera = upscaler.history().Next(frame->camera);
-  if (const std::shared_ptr<Texture>& opaque = upscaler.opaque();
-      frame->opaque && opaque != nullptr && opaque->descriptor().width >= render.width &&
-      opaque->descriptor().height >= render.height) {
-    Transition(commands, *opaque, ShaderImageLayout(*opaque));
-    state.Touch(opaque);
-    inputs.opaque = opaque->view();
-    inputs.opaque_layout = opaque->layout();
-  }
   const VkQueryPool timing =
       std::exchange(state.submission.upscale_timed, true) ? VK_NULL_HANDLE : state.submission.recording.timing;
+  std::function<void(const char*)> step;
   if (state.trace.on()) {
-    inputs.step = [&state, commands](const char* name) { state.trace.Step(commands, state.device->vulkan(), name); };
+    step = [&state, commands](const char* name) { state.trace.Step(commands, state.device->vulkan(), name); };
   }
   gpu_timing::Write(commands, timing, gpu_timing::kUpscaleStart);
-  Result<void> done = chosen->Record(commands, inputs);
-  if (inputs.step) inputs.step("sharpen");
-  if (done) done = ShowIn(commands, *chosen, **shown, display);
-  if (inputs.step) inputs.step(nullptr);
+  Result<void> done;
+  if (sharpen) {
+    Transition(commands, *source, ShaderImageLayout(*source));
+    if (step) step("sharpen");
+    done = ShowIn(commands, **shown, display, [&](const auto& target, const auto& viewport, const auto& scissor) {
+      return sharpener->Draw(commands, source->view(), source->layout(), render, target, viewport, scissor);
+    });
+  } else {
+    Texture& depth = *frame->depth;
+    Transition(commands, depth, ShaderImageLayout(depth));
+    state.Touch(frame->depth);
+    upscale::SceneInputs inputs;
+    inputs.color = source->view();
+    inputs.color_layout = source->layout();
+    inputs.depth = depth.view();
+    inputs.depth_layout = depth.layout();
+    inputs.depth_samples = depth.descriptor().sample_count;
+    inputs.render = render;
+    inputs.display = display;
+    inputs.camera = upscaler.history().Next(frame->camera);
+    if (const std::shared_ptr<Texture>& opaque = upscaler.opaque();
+        frame->opaque && opaque != nullptr && opaque->descriptor().width >= render.width &&
+        opaque->descriptor().height >= render.height) {
+      Transition(commands, *opaque, ShaderImageLayout(*opaque));
+      state.Touch(opaque);
+      inputs.opaque = opaque->view();
+      inputs.opaque_layout = opaque->layout();
+    }
+    inputs.step = step;
+    done = chosen->Record(commands, inputs);
+    if (step) step("sharpen");
+    if (done) {
+      done = ShowIn(commands, **shown, display, [&](const auto& target, const auto& viewport, const auto& scissor) {
+        return chosen->Draw(commands, target, viewport, scissor);
+      });
+    }
+  }
+  if (step) step(nullptr);
   gpu_timing::Write(commands, timing, gpu_timing::kUpscaleEnd);
   NIGHTCAP_TRY_VOID(state.BeginRendering());
   // Our pipelines left the client's state undefined: all of it is sent again.
@@ -593,12 +648,16 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   state.emitted_state->blend_constants = true;
   state.render.dirty = kDirtyEverything;
   if (!done) {
-    std::fprintf(stderr, "[upscale] %s skipped a frame: %s\n", chosen->name(), done.error().message.c_str());
+    std::fprintf(stderr, "[upscale] %s skipped a frame: %s\n", SceneEffectName(), done.error().message.c_str());
     NIGHTCAP_TRY_VOID(PrepareDraw(primitive, true));
     return nullptr;
   }
-  upscaler.Swapped();
-  upscaler.Used(render, display, scene.area, scene.color);
+  if (sharpen) {
+    upscaler.Sharpened(scene.color);
+  } else {
+    upscaler.Swapped();
+    upscaler.Used(render, display, scene.area, scene.color);
+  }
   state.Touch(*shown);
   std::shared_ptr<Texture> replaced = source;
   SetTexture(air::Stage::kFragment, 0, *shown);

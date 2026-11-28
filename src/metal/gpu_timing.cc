@@ -74,7 +74,7 @@ void Report(Totals& t, std::uint64_t now_ns) {
                static_cast<unsigned long long>(t.frames), static_cast<double>(t.frames) / seconds,
                t.busy_ns / frames / 1e6, 100.0 * t.busy_ns / (seconds * 1e9));
   if (t.upscales != 0) {
-    std::fprintf(stderr, "[gpu]   %s %.3f ms per run, %.3f ms worst, %llu runs\n", SceneUpscalerName(),
+    std::fprintf(stderr, "[gpu]   %s %.3f ms per run, %.3f ms worst, %llu runs\n", SceneEffectName(),
                  t.upscale_ns / static_cast<double>(t.upscales) / 1e6, t.worst_upscale_ns / 1e6,
                  static_cast<unsigned long long>(t.upscales));
   }

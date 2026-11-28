@@ -21,7 +21,6 @@ namespace {
 
 constexpr parts::Binding kDepthBindings[] = {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER},
                                              {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}};
-constexpr parts::Binding kBlitBindings[] = {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER}};
 
 struct DepthPush {
   std::uint32_t render[2];
@@ -47,21 +46,15 @@ Result<void> Upscaler::Init(std::span<const VkDescriptorPoolSize> pool_sizes, st
   nearest_ = nearest;
   NIGHTCAP_TRY(depth_layout, parts::SetLayout(device, kDepthBindings, VK_SHADER_STAGE_COMPUTE_BIT));
   depth_layout_ = depth_layout;
-  NIGHTCAP_TRY(blit_layout, parts::SetLayout(device, kBlitBindings, VK_SHADER_STAGE_FRAGMENT_BIT));
-  blit_layout_ = blit_layout;
   NIGHTCAP_TRY(depth_pipeline_layout,
                parts::PipelineLayout(device, depth_layout_, sizeof(DepthPush), VK_SHADER_STAGE_COMPUTE_BIT));
   depth_pipeline_layout_ = depth_pipeline_layout;
-  NIGHTCAP_TRY(blit_pipeline_layout, parts::PipelineLayout(device, blit_layout_, 0, 0));
-  blit_pipeline_layout_ = blit_pipeline_layout;
   NIGHTCAP_TRY(depth_single, parts::Compute(device, depth_pipeline_layout_, kDepthResolve));
   depth_single_ = depth_single;
   NIGHTCAP_TRY(depth_multisampled, parts::Compute(device, depth_pipeline_layout_, kDepthResolveMultisampled));
   depth_multisampled_ = depth_multisampled;
-  NIGHTCAP_TRY(sa_rcas_vertex, parts::Module(device, kSaRcasVertex));
-  sa_rcas_vertex_ = sa_rcas_vertex;
-  NIGHTCAP_TRY(sa_rcas_fragment, parts::Module(device, kSaRcasFragment));
-  sa_rcas_fragment_ = sa_rcas_fragment;
+  NIGHTCAP_TRY(sharpener, Sharpener::Create(device_));
+  sharpener_ = std::move(sharpener);
 
   VkBufferCreateInfo buffer{};
   buffer.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -78,13 +71,13 @@ Result<void> Upscaler::Init(std::span<const VkDescriptorPoolSize> pool_sizes, st
   }
   params_mapped_ = mapped.pMappedData;
 
-  // The depth resolve's set and the draw's join the subclass's.
+  // The depth resolve's set joins the subclass's.
   std::vector<VkDescriptorPoolSize> sizes(pool_sizes.begin(), pool_sizes.end());
-  sizes.push_back({VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2});
+  sizes.push_back({VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1});
   sizes.push_back({VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1});
   VkDescriptorPoolCreateInfo pool{};
   pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  pool.maxSets = sets + 2;
+  pool.maxSets = sets + 1;
   pool.poolSizeCount = static_cast<std::uint32_t>(sizes.size());
   pool.pPoolSizes = sizes.data();
   pools_.resize(kSlots);
@@ -110,19 +103,12 @@ Upscaler::~Upscaler() {
     if (pool != VK_NULL_HANDLE) vkDestroyDescriptorPool(device, pool, nullptr);
   }
   if (params_ != VK_NULL_HANDLE) vmaDestroyBuffer(device_.allocator(), params_, params_memory_);
-  for (const Blit& blit : blits_) vkDestroyPipeline(device, blit.pipeline, nullptr);
+  sharpener_.reset();
   for (const VkPipeline pipeline : {depth_single_, depth_multisampled_}) {
     if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
   }
-  for (const VkShaderModule module : {sa_rcas_vertex_, sa_rcas_fragment_}) {
-    if (module != VK_NULL_HANDLE) vkDestroyShaderModule(device, module, nullptr);
-  }
-  for (const VkPipelineLayout layout : {depth_pipeline_layout_, blit_pipeline_layout_}) {
-    if (layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, layout, nullptr);
-  }
-  for (const VkDescriptorSetLayout layout : {depth_layout_, blit_layout_}) {
-    if (layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, layout, nullptr);
-  }
+  if (depth_pipeline_layout_ != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, depth_pipeline_layout_, nullptr);
+  if (depth_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, depth_layout_, nullptr);
   for (const VkSampler sampler : {linear_, nearest_}) {
     if (sampler != VK_NULL_HANDLE) vkDestroySampler(device, sampler, nullptr);
   }
@@ -257,11 +243,8 @@ Result<void> Upscaler::Record(VkCommandBuffer commands, const SceneInputs& input
   frame.reset = inputs.camera.reset || !valid_;
   vkResetDescriptorPool(device_.device(), frame.pool, 0);
   NIGHTCAP_TRY(depth_set, Allocate(frame.pool, depth_layout_));
-  NIGHTCAP_TRY(shown_set, Allocate(frame.pool, blit_layout_));
   parts::Writes writes;
-  writes.Sampled(depth_set, 0, nearest_, inputs.depth, inputs.depth_layout)
-      .Storage(depth_set, 1, frame.depth)
-      .Sampled(shown_set, 0, linear_, output_.view, VK_IMAGE_LAYOUT_GENERAL);
+  writes.Sampled(depth_set, 0, nearest_, inputs.depth, inputs.depth_layout).Storage(depth_set, 1, frame.depth);
   writes.Send(device_.device());
 
   // The previous frame's draw read the output and history this frame writes.
@@ -280,101 +263,13 @@ Result<void> Upscaler::Record(VkCommandBuffer commands, const SceneInputs& input
   parts::Barrier(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
   depth_at_ ^= 1;
   valid_ = true;
-  shown_set_ = shown_set;
   return {};
-}
-
-Result<VkPipeline> Upscaler::BlitFor(const DrawTarget& target) {
-  for (const Blit& made : blits_) {
-    if (made.target == target) return made.pipeline;
-  }
-  VkPipelineShaderStageCreateInfo stages[2]{};
-  stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-  stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-  stages[0].module = sa_rcas_vertex_;
-  stages[0].pName = "main";
-  stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-  stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-  stages[1].module = sa_rcas_fragment_;
-  stages[1].pName = "main";
-  const VkSpecializationMapEntry sharpness_entry{0, 0, sizeof target.sharpness};
-  const VkSpecializationInfo specialization{1, &sharpness_entry, sizeof target.sharpness, &target.sharpness};
-  stages[1].pSpecializationInfo = &specialization;
-  VkPipelineVertexInputStateCreateInfo vertex_input{};
-  vertex_input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-  VkPipelineInputAssemblyStateCreateInfo assembly{};
-  assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-  assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-  VkPipelineViewportStateCreateInfo viewport{};
-  viewport.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-  viewport.viewportCount = 1;
-  viewport.scissorCount = 1;
-  VkPipelineRasterizationStateCreateInfo raster{};
-  raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-  raster.polygonMode = VK_POLYGON_MODE_FILL;
-  raster.cullMode = VK_CULL_MODE_NONE;
-  raster.lineWidth = 1.0F;
-  VkPipelineMultisampleStateCreateInfo multisample{};
-  multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-  multisample.rasterizationSamples = target.samples;
-  VkPipelineDepthStencilStateCreateInfo depth{};
-  depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-  // Only the first colour target is written, as by the client's upscale.
-  std::array<VkPipelineColorBlendAttachmentState, 8> blend{};
-  blend[0].colorWriteMask =
-      VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-  VkPipelineColorBlendStateCreateInfo blending{};
-  blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-  blending.attachmentCount = target.color_count;
-  blending.pAttachments = blend.data();
-  const VkDynamicState dynamic_states[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-  VkPipelineDynamicStateCreateInfo dynamic{};
-  dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-  dynamic.dynamicStateCount = 2;
-  dynamic.pDynamicStates = dynamic_states;
-  VkPipelineRenderingCreateInfo rendering{};
-  rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-  rendering.colorAttachmentCount = target.color_count;
-  rendering.pColorAttachmentFormats = target.colors.data();
-  rendering.depthAttachmentFormat = target.depth;
-  rendering.stencilAttachmentFormat = target.stencil;
-  VkGraphicsPipelineCreateInfo info{};
-  info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-  info.pNext = &rendering;
-  info.stageCount = 2;
-  info.pStages = stages;
-  info.pVertexInputState = &vertex_input;
-  info.pInputAssemblyState = &assembly;
-  info.pViewportState = &viewport;
-  info.pRasterizationState = &raster;
-  info.pMultisampleState = &multisample;
-  info.pDepthStencilState = &depth;
-  info.pColorBlendState = &blending;
-  info.pDynamicState = &dynamic;
-  info.layout = blit_pipeline_layout_;
-  VkPipeline pipeline = VK_NULL_HANDLE;
-  if (const VkResult result =
-          vkCreateGraphicsPipelines(device_.device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
-      result != VK_SUCCESS) {
-    return VulkanFail("vkCreateGraphicsPipelines", result);
-  }
-  blits_.push_back({target, pipeline});
-  return pipeline;
 }
 
 Result<void> Upscaler::Draw(VkCommandBuffer commands, const DrawTarget& target, const VkViewport& viewport,
                             const VkRect2D& scissor) {
   if (!valid_) return fail(std::string(name()) + " has nothing to draw yet");
-  if (target.color_count == 0) return fail(std::string(name()) + " draws into a colour target");
-  NIGHTCAP_TRY(pipeline, BlitFor(target));
-  vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-  vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, blit_pipeline_layout_, 0, 1, &shown_set_, 0,
-                          nullptr);
-  const VkViewport flipped{viewport.x, viewport.y + viewport.height, viewport.width, -viewport.height, 0.0F, 1.0F};
-  vkCmdSetViewport(commands, 0, 1, &flipped);
-  vkCmdSetScissor(commands, 0, 1, &scissor);
-  vkCmdDraw(commands, 3, 1, 0, 0);
-  return {};
+  return sharpener_->Draw(commands, output_.view, VK_IMAGE_LAYOUT_GENERAL, display_, target, viewport, scissor);
 }
 
 }  // namespace nightcap::upscale

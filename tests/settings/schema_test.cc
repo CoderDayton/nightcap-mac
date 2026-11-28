@@ -158,6 +158,33 @@ TEST(SchemaTest, TheUpscalerSitsAboveTheRenderScaleItTurnsOn) {
   EXPECT_EQ(CanonicalChoice(*FindSetting("graphics.upscaler"), "off"), "");
 }
 
+TEST(SchemaTest, TheSharpeningSwitchSitsBelowTheAmountItTurnsOnWithoutAnUpscaler) {
+  const Placement amount = FindPlacement("graphics.sharpness");
+  const Placement alone = FindPlacement("graphics.sharpen_without_upscaler");
+  ASSERT_NE(amount.row, nullptr);
+  ASSERT_NE(alone.row, nullptr);
+  EXPECT_EQ(amount.group, alone.group);
+  EXPECT_EQ(amount.row + 1, alone.row);
+  const Setting& sharpness = *FindSetting("graphics.sharpness");
+  const Setting& sharpen_alone = *FindSetting("graphics.sharpen_without_upscaler");
+  EXPECT_EQ(sharpen_alone.control, Control::kChoice);
+  const auto with = [](std::optional<std::string> upscaler, bool alone_on) {
+    return [upscaler, alone_on](std::string_view key) {
+      if (key == "graphics.upscaler" && upscaler) return Value(*upscaler);
+      if (key == "graphics.sharpen_without_upscaler") return Value(std::string(alone_on ? "on" : "off"));
+      return Value();
+    };
+  };
+  EXPECT_FALSE(IsActive(sharpness, with(std::nullopt, false)));
+  EXPECT_TRUE(IsActive(sharpness, with(std::nullopt, true)));
+  EXPECT_TRUE(IsActive(sharpness, with("sgsr2", false)));
+  EXPECT_TRUE(IsActive(sharpness, with("fsr3", false)));
+  EXPECT_TRUE(IsActive(sharpen_alone, with(std::nullopt, false)));
+  const config::KeyInfo* key = config::FindConfigKey("graphics.sharpen_without_upscaler");
+  ASSERT_NE(key, nullptr);
+  EXPECT_EQ(key->default_text, "off");
+}
+
 TEST(SchemaTest, EveryConfigKeyHasARowExceptThoseDeliberatelyLeftOut) {
   const std::set<std::string_view> without_row;
   const std::map<std::string_view, std::string_view> reached_through = {{"network.proxy_host", "network.proxy"},

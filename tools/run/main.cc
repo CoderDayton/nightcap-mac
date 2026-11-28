@@ -1251,7 +1251,11 @@ int main(int argc, char** argv, char** envp) {
     // The patch log says why when this client has no scale lookup to patch.
     const bool upscaling =
         metal && nightcap::run::install_render_scale(linker.images().front().header_address, graphics.render_scale);
-    nightcap::darwin::set_metal_scene_sharpness(graphics.sharpness);
+    const bool sharpen_alone = graphics.sharpen_without_upscaler == nightcap::config::NativeSharpening::kOn;
+    if (sharpen_alone && !upscaling && !nightcap::darwin::metal_offered()) {
+      std::fprintf(stderr, "[upscale] SA-RCAS needs Metal; the 3D world is not sharpened\n");
+    }
+    nightcap::darwin::set_metal_scene_sharpness(graphics.sharpness, sharpen_alone);
     nightcap::darwin::set_metal_scene_upscaling(upscaling, kind, [] { nightcap::run::restore_full_render_scale(); });
     if (upscaling) std::fprintf(stderr, "[upscale] %s upscales the 3D world under Metal\n", name);
   }

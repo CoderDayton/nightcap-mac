@@ -337,12 +337,14 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
   recorded.has_stencil = pass.stencil.texture != nullptr;
   recorded.area = area;
   state_->scene = {};
-  if (SceneUpscaling()) {
+  if (SceneUpscaling() || SceneSharpening()) {
     state_->scene.color = pass.colors[0].texture;
     state_->scene.depth = pass.depth.texture;
     state_->scene.area = area;
-    const std::optional<SceneJitter> jitter =
-        pass.depth.texture != nullptr ? state_->device->upscaler().PassJitter(area) : std::nullopt;
+    // Sharpening alone must not jitter: nothing would undo it.
+    const std::optional<SceneJitter> jitter = SceneUpscaling() && pass.depth.texture != nullptr
+                                                  ? state_->device->upscaler().PassJitter(area)
+                                                  : std::nullopt;
     if (jitter) {
       state_->scene.jitter = jitter->offset;
       state_->scene.mip_bias = jitter->mip_bias;

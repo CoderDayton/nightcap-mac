@@ -21,6 +21,9 @@ constexpr Choice kUpscalers[] = {{"", "Off"}, {"sgsr2", "SGSR 2"}, {"fsr3", "FSR
 constexpr Alias kUpscalerAliases[] = {{"off", ""}};
 constexpr Check kNeedsUpscaler[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"},
                                     {"graphics.upscaler", Test::kEqual, "fsr3"}};
+constexpr Check kNeedsSharpening[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"},
+                                      {"graphics.upscaler", Test::kEqual, "fsr3"},
+                                      {"graphics.sharpen_without_upscaler", Test::kEqual, "on"}};
 // FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
 constexpr Choice kRenderScales[] = {{"77", "Ultra quality (77%)"}, {"67", "Quality (67%)"},
                                     {"59", "Balanced (59%)"},       {"50", "Performance (50%)"},
@@ -103,9 +106,13 @@ std::vector<Setting> Rows() {
        .help = "The share of the window's size the 3D world is drawn at before it is upscaled. Lower is faster.",
        .choices = kRenderScales, .active_when_any = kNeedsUpscaler, .inactive_reason = "Needs an upscaler"},
       {.key = "graphics.sharpness", .control = Control::kSlider, .label = "Sharpening",
-       .help = "How much the upscaled 3D world is sharpened, with SA-RCAS. 0 is off; higher brings back more edge "
-               "detail, and too high can outline edges.",
-       .choices = kSharpnesses, .active_when_any = kNeedsUpscaler, .inactive_reason = "Needs an upscaler"},
+       .help = "How much the 3D world is sharpened, with SA-RCAS. 0 is off; higher brings back more edge detail, "
+               "and too high can outline edges.",
+       .choices = kSharpnesses, .active_when_any = kNeedsSharpening,
+       .inactive_reason = "Needs an upscaler or the switch below"},
+      Pick("graphics.sharpen_without_upscaler", "Without upscaler",
+           "Apply sharpening to the 3D world at full size while no upscaler runs. Costs one full-screen pass.",
+           kVsync),
       Toggle("window.high_dpi", "High-DPI rendering", "Render at the display's full pixel density. Sharper, but slower."),
       Pick("appearance.theme", "Theme", "Roblox's theme. Matches the in-game setting; System follows your desktop.",
            kThemes, kThemeAliases),

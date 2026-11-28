@@ -22,6 +22,7 @@
 
 namespace nightcap::upscale {
 class Upscaler;
+class Sharpener;
 }
 
 namespace nightcap::metal {
@@ -114,6 +115,8 @@ class SceneUpscaler final {
   SceneMatch Candidates();
   // With the lock held. The upscaler showed the scene: a later frame needs its own.
   void Used(VkExtent2D render, VkExtent2D display, VkExtent2D area, const std::shared_ptr<Texture>& screen);
+  // With the lock held. SA-RCAS alone showed the scene.
+  void Sharpened(const std::shared_ptr<Texture>& screen);
   std::optional<SceneJitter> PassJitter(VkExtent2D area);
   // With the lock held. The image the client's own draw reads the upscaler's
   // result from, kept while its format and size stay the same.
@@ -130,6 +133,8 @@ class SceneUpscaler final {
 
   // With the lock held. Null once the upscaler failed to start.
   upscale::Upscaler* Upscaler();
+  // With the lock held. SA-RCAS without an upscaler; null once it failed to start.
+  upscale::Sharpener* SceneSharpener();
   upscale::CameraHistory& history() { return history_; }
   std::mutex& lock() { return lock_; }
 
@@ -186,6 +191,8 @@ class SceneUpscaler final {
   upscale::CameraHistory history_;
   std::unique_ptr<upscale::Upscaler> upscaler_;
   bool failed_ = false;
+  std::unique_ptr<upscale::Sharpener> sharpener_;
+  bool sharpener_failed_ = false;
 };
 
 }

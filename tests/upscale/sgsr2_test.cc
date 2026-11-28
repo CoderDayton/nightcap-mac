@@ -143,6 +143,110 @@ class Sgsr2Test : public ::testing::Test {
   bool sdl_ = false;
 };
 
+// The 3D world at full size takes the top-left corner of a larger target:
+// SA-RCAS must read only that corner, and sharpen its edge where it lies.
+TEST_F(Sgsr2Test, SharpensOnlyTheUsedCornerOfAPicture) {
+  constexpr VkExtent2D kPicture{128, 64};
+  constexpr VkExtent2D kUsed{96, 48};
+  constexpr std::uint8_t kDark = 64, kLight = 192;
+  const Image picture = Make(kPicture, VK_FORMAT_R8G8B8A8_UNORM,
+                             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+  const Image target = Make(kUsed, VK_FORMAT_R8G8B8A8_UNORM,
+                            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                            VK_IMAGE_ASPECT_COLOR_BIT);
+  VkBufferCreateInfo buffer{};
+  buffer.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+  buffer.size = std::size_t{kPicture.width} * kPicture.height * 4;
+  buffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+  VmaAllocationCreateInfo host{};
+  host.usage = VMA_MEMORY_USAGE_AUTO;
+  host.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+  VmaAllocationInfo mapped{};
+  ASSERT_EQ(vmaCreateBuffer(device_->allocator(), &buffer, &host, &readback_, &readback_memory_, &mapped), VK_SUCCESS);
+  // Dark left, light right inside the corner; red outside it.
+  auto* bytes = static_cast<std::uint8_t*>(mapped.pMappedData);
+  for (std::uint32_t y = 0; y < kPicture.height; ++y) {
+    for (std::uint32_t x = 0; x < kPicture.width; ++x) {
+      std::uint8_t* pixel = bytes + (std::size_t{y} * kPicture.width + x) * 4;
+      const bool used = x < kUsed.width && y < kUsed.height;
+      const std::uint8_t grey = x < kUsed.width / 2 ? kDark : kLight;
+      pixel[0] = used ? grey : 255;
+      pixel[1] = used ? grey : 0;
+      pixel[2] = used ? grey : 0;
+      pixel[3] = 255;
+    }
+  }
+  vmaFlushAllocation(device_->allocator(), readback_memory_, 0, VK_WHOLE_SIZE);
+  Run([&](VkCommandBuffer commands) {
+    Layout(commands, picture.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkBufferImageCopy copy{};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageExtent = {kPicture.width, kPicture.height, 1};
+    vkCmdCopyBufferToImage(commands, readback_, picture.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    Layout(commands, picture.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  });
+
+  auto sharpener = Sharpener::Create(*device_);
+  ASSERT_TRUE(sharpener) << sharpener.error().message;
+  const auto draw_at = [&](float sharpness) {
+    Run([&](VkCommandBuffer commands) {
+      Layout(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+      VkRenderingAttachmentInfo attachment{};
+      attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+      attachment.imageView = target.view;
+      attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+      attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+      attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+      VkRenderingInfo rendering{};
+      rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+      rendering.renderArea.extent = kUsed;
+      rendering.layerCount = 1;
+      rendering.colorAttachmentCount = 1;
+      rendering.pColorAttachments = &attachment;
+      vkCmdBeginRendering(commands, &rendering);
+      DrawTarget draw;
+      draw.colors[0] = VK_FORMAT_R8G8B8A8_UNORM;
+      draw.color_count = 1;
+      draw.sharpness = sharpness;
+      const VkViewport viewport{0, 0, static_cast<float>(kUsed.width), static_cast<float>(kUsed.height), 0, 1};
+      ASSERT_TRUE((*sharpener)->Draw(commands, picture.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, kUsed, draw,
+                                     viewport, {{0, 0}, kUsed}));
+      vkCmdEndRendering(commands);
+      Layout(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+      VkBufferImageCopy copy{};
+      copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      copy.imageExtent = {kUsed.width, kUsed.height, 1};
+      vkCmdCopyImageToBuffer(commands, target.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_, 1, &copy);
+    });
+    vmaInvalidateAllocation(device_->allocator(), readback_memory_, 0, VK_WHOLE_SIZE);
+    std::vector<std::uint8_t> out(bytes, bytes + std::size_t{kUsed.width} * kUsed.height * 4);
+    return out;
+  };
+  const auto at = [&](const std::vector<std::uint8_t>& image, std::uint32_t x, std::uint32_t y) {
+    return &image[(std::size_t{y} * kUsed.width + x) * 4];
+  };
+
+  const std::vector<std::uint8_t> plain = draw_at(0.0F);
+  EXPECT_NEAR(at(plain, 47, 24)[0], kDark, 1);
+  EXPECT_NEAR(at(plain, 48, 24)[0], kLight, 1);
+  EXPECT_NEAR(at(plain, 95, 47)[0], kLight, 1);
+  EXPECT_NEAR(at(plain, 95, 47)[1], kLight, 1) << "nothing from outside the corner";
+
+  const std::vector<std::uint8_t> sharp = draw_at(1.0F);
+  EXPECT_NEAR(at(sharp, 10, 10)[0], kDark, 1) << "flat areas stay as they are";
+  EXPECT_LT(at(sharp, 47, 24)[0], kDark - 3) << "the dark side of the edge darkens";
+  EXPECT_GT(at(sharp, 48, 24)[0], kLight + 3) << "the light side brightens";
+  for (const std::uint32_t y : {0U, 47U}) {
+    const std::uint8_t* corner = at(sharp, 95, y);
+    EXPECT_EQ(corner[0], corner[1]) << "no red from outside the corner at row " << y;
+    EXPECT_EQ(corner[1], corner[2]);
+  }
+}
+
 // What both upscalers must do; the ramp tests below are SGSR 2's own.
 class UpscalerTest : public Sgsr2Test, public ::testing::WithParamInterface<UpscalerKind> {
  protected:
