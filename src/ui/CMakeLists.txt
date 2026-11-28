@@ -86,7 +86,7 @@ file(GLOB _app_icon_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/packaging/app
 foreach(file IN LISTS _app_icon_files ITEMS "${_logo}")
   get_filename_component(_name "${file}" NAME_WE)
   if(file STREQUAL _logo)
-    set(_name midnight)
+    set(_name deep-violet)
   endif()
   set(_copy "${CMAKE_CURRENT_BINARY_DIR}/app_icons/${_name}.svg")
   configure_file("${file}" "${_copy}" COPYONLY)

@@ -32,7 +32,7 @@ class AppIconTest : public ::testing::Test {
 
 TEST_F(AppIconTest, StartsOnTheDefaultWithNothingWritten) {
   AppIconController icons(Root(), Choice());
-  EXPECT_EQ(icons.current(), "midnight");
+  EXPECT_EQ(icons.current(), "deep-violet");
   EXPECT_FALSE(fs::exists(Root()));
 }
 
@@ -69,8 +69,8 @@ TEST_F(AppIconTest, TheDefaultRemovesOnlyNightcapsIcons) {
   ASSERT_TRUE(icons.choose("lavender"));
   const fs::path other = Root() / "48x48/apps/other.png";
   fs::copy_file(Png(48), other);
-  ASSERT_TRUE(icons.choose("midnight"));
-  EXPECT_EQ(icons.current(), "midnight");
+  ASSERT_TRUE(icons.choose("deep-violet"));
+  EXPECT_EQ(icons.current(), "deep-violet");
   EXPECT_FALSE(fs::exists(Svg()));
   EXPECT_FALSE(fs::exists(Png(48)));
   EXPECT_FALSE(fs::exists(Choice()));
@@ -82,18 +82,18 @@ TEST_F(AppIconTest, TheDefaultPutsBackTheAppImagesIconWhileItsMenuEntryExists) {
   const fs::path entry = base / "applications/io.github.CoderDayton.nightcap-mac.appimage.desktop";
   const fs::path bundled = base / "mount/io.github.CoderDayton.nightcap-mac.svg";
   fs::create_directories(bundled.parent_path());
-  ASSERT_TRUE(QFile::copy(":/qt/qml/Nightcap/app_icons/midnight.svg", QString::fromStdString(bundled.string())));
+  ASSERT_TRUE(QFile::copy(":/qt/qml/Nightcap/app_icons/deep-violet.svg", QString::fromStdString(bundled.string())));
   AppIconController icons(Root(), Choice());
   icons.KeepDefaultFor(entry, bundled);
   ASSERT_TRUE(icons.choose("orchid"));
-  ASSERT_TRUE(icons.choose("midnight"));
+  ASSERT_TRUE(icons.choose("deep-violet"));
   EXPECT_FALSE(fs::exists(Svg())) << "no entry, so no icon is kept";
   fs::create_directories(entry.parent_path());
   QFile written(QString::fromStdString(entry.string()));
   ASSERT_TRUE(written.open(QIODevice::WriteOnly));
   written.close();
   ASSERT_TRUE(icons.choose("orchid"));
-  ASSERT_TRUE(icons.choose("midnight"));
+  ASSERT_TRUE(icons.choose("deep-violet"));
   ASSERT_TRUE(fs::exists(Svg()));
   EXPECT_EQ(fs::file_size(Svg()), fs::file_size(bundled));
   EXPECT_FALSE(fs::exists(Png(48)));
@@ -102,14 +102,14 @@ TEST_F(AppIconTest, TheDefaultPutsBackTheAppImagesIconWhileItsMenuEntryExists) {
 TEST_F(AppIconTest, RejectsAnUnknownChoice) {
   AppIconController icons(Root(), Choice());
   EXPECT_FALSE(icons.choose("../../evil"));
-  EXPECT_EQ(icons.current(), "midnight");
+  EXPECT_EQ(icons.current(), "deep-violet");
   EXPECT_FALSE(fs::exists(Root()));
 }
 
 TEST_F(AppIconTest, ARememberedChoiceWhoseFilesAreGoneFallsBack) {
   { AppIconController(Root(), Choice()).choose("amethyst"); }
   fs::remove(Svg());
-  EXPECT_EQ(AppIconController(Root(), Choice()).current(), "midnight");
+  EXPECT_EQ(AppIconController(Root(), Choice()).current(), "deep-violet");
 }
 
 }
