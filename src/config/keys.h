@@ -48,7 +48,8 @@ inline constexpr Named<PresentMode> kPresentModes[] = {{PresentMode::kAuto, "aut
                                                        {PresentMode::kFifo, "fifo"},
                                                        {PresentMode::kMailbox, "mailbox"},
                                                        {PresentMode::kImmediate, "immediate"}};
-inline constexpr Named<Upscaler> kUpscalers[] = {{Upscaler::kOff, "off"}, {Upscaler::kSgsr2, "sgsr2"}};
+inline constexpr Named<Upscaler> kUpscalers[] = {
+    {Upscaler::kOff, "off"}, {Upscaler::kSgsr2, "sgsr2"}, {Upscaler::kFsr3, "fsr3"}};
 inline constexpr Named<GameMode> kGameModes[] = {{GameMode::kAuto, "auto"}, {GameMode::kOff, "off"}};
 inline constexpr Named<EncodeThread> kEncodeThreads[] = {
     {EncodeThread::kAuto, "auto"}, {EncodeThread::kOn, "on"}, {EncodeThread::kOff, "off"}};
@@ -204,12 +205,12 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"graphics.present_mode", "auto", true,
      "How frames reach the screen, auto, fifo, mailbox or immediate (default: auto)."},
     {"graphics.upscaler", "off", false,
-     "Draw the 3D world smaller and upscale it, off or sgsr2 (default: off)."},
+     "Draw the 3D world smaller and upscale it, off, sgsr2 or fsr3 (default: off)."},
     {"graphics.render_scale", "67", false,
      "With an upscaler: the percentage of the window's width and height the 3D\nworld is drawn at, 50 to 100; "
      "the GUI stays sharp (default: 67)."},
     {"graphics.sharpness", "80", false,
-     "With SGSR 2: how much the upscaled 3D world is sharpened, 0 to 100;\n0 is off (default: 80)."},
+     "With an upscaler: how much the upscaled 3D world is sharpened, 0 to 100;\n0 is off (default: 80)."},
     {"assets.overlay", "true", false, "Use the asset folder for skies and fonts (default: true)."},
     {"assets.texture_overrides", "true", false, "Use the texture override folder (default: true)."},
     {"performance.memory_limit_mb", "0", false,

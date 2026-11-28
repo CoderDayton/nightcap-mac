@@ -462,7 +462,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
     VkViewport viewport{static_cast<float>(v.x),     static_cast<float>(v.y + v.height),
                         static_cast<float>(v.width), -static_cast<float>(v.height),
                         static_cast<float>(v.near),  static_cast<float>(v.far)};
-    // SGSR 2's jitter, on the render scale's top-left viewports only.
+    // The upscaler's jitter, on the render scale's top-left viewports only.
     if (const PassScene& scene = state_->scene; scene.jitter && v.x == 0.0 && v.y == 0.0 &&
                                                 (v.width < scene.area.width || v.height < scene.area.height)) {
       viewport.x += (*scene.jitter)[0];

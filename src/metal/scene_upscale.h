@@ -21,7 +21,7 @@
 #include "nightcap/upscale/camera.h"
 
 namespace nightcap::upscale {
-class Sgsr2;
+class Upscaler;
 }
 
 namespace nightcap::metal {
@@ -73,7 +73,7 @@ struct PassScene {
   std::optional<upscale::Camera> camera;
   CameraMiss camera_miss;
   std::uint32_t draws = 0;
-  // A screen pass: whether SGSR 2 replaced one of its draws, and the size
+  // A screen pass: whether the upscaler replaced one of its draws, and the size
   // of the first texture a draw sampled, for the log when none matched.
   bool upscaled = false;
   VkExtent2D first_sampled{};
@@ -112,12 +112,10 @@ class SceneUpscaler final {
   // The scene drawn into a target of this size.
   std::optional<Scene> SceneSized(VkExtent2D area);
   SceneMatch Candidates();
-  // With the lock held. SGSR 2 showed the scene: a later frame needs its own.
+  // With the lock held. The upscaler showed the scene: a later frame needs its own.
   void Used(VkExtent2D render, VkExtent2D display, const std::shared_ptr<Texture>& screen);
-  // This frame's jitter for a pass with depth of this size, while SGSR 2 is
-  // shown, or none.
   std::optional<SceneJitter> PassJitter(VkExtent2D area);
-  // With the lock held. The image the client's own draw reads SGSR 2's
+  // With the lock held. The image the client's own draw reads the upscaler's
   // result from, kept while its format and size stay the same.
   Result<std::shared_ptr<Texture>> Shown(const std::shared_ptr<Device>& device, const TextureDescriptor& scene,
                                          VkExtent2D size);
@@ -130,8 +128,8 @@ class SceneUpscaler final {
   std::string Describe();
   void Swapped() { scaled_since_swap_.store(0, std::memory_order_relaxed); }
 
-  // With the lock held. Null once SGSR 2 failed to start.
-  upscale::Sgsr2* Sgsr2();
+  // With the lock held. Null once the upscaler failed to start.
+  upscale::Upscaler* Upscaler();
   upscale::CameraHistory& history() { return history_; }
   std::mutex& lock() { return lock_; }
 
@@ -170,7 +168,7 @@ class SceneUpscaler final {
   CameraMiss camera_miss_;
   std::atomic<std::uint32_t> scaled_since_swap_{0};
   std::atomic<bool> engaged_{false};
-  // The drawable SGSR 2 last drew to. Weak: a new drawable can reuse a
+  // The drawable the upscaler last drew to. Weak: a new drawable can reuse a
   // freed one's address.
   std::weak_ptr<Texture> shown_on_;
   // Below this the offsets would round to whole pixels (Vulkan's minimum is 0).
@@ -180,13 +178,13 @@ class SceneUpscaler final {
   std::uint32_t jitter_phases_ = 0;
   float mip_bias_ = 0.0F;
   VkExtent2D jitter_area_{};
-  // Held strongly, so the Device is kept until exit while SGSR 2 has run.
+  // Held strongly, so the Device is kept until exit while the upscaler has run.
   std::shared_ptr<Texture> shown_;
   std::shared_ptr<Texture> opaque_;
   int order_logs_ = 0;
   std::uint64_t solid_after_passes_ = 0;
   upscale::CameraHistory history_;
-  std::unique_ptr<upscale::Sgsr2> sgsr2_;
+  std::unique_ptr<upscale::Upscaler> upscaler_;
   bool failed_ = false;
 };
 

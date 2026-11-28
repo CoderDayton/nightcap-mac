@@ -154,6 +154,7 @@ TEST(SchemaTest, TheUpscalerSitsAboveTheRenderScaleItTurnsOn) {
   };
   EXPECT_FALSE(IsActive(render_scale, with(std::nullopt)));
   EXPECT_TRUE(IsActive(render_scale, with("sgsr2")));
+  EXPECT_TRUE(IsActive(render_scale, with("fsr3")));
   EXPECT_EQ(CanonicalChoice(*FindSetting("graphics.upscaler"), "off"), "");
 }
 

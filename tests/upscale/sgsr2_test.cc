@@ -1,7 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "nightcap/upscale/fsr3.h"
 #include "nightcap/upscale/sgsr2.h"
+#include "nightcap/upscale/upscaler.h"
 
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
@@ -141,7 +143,17 @@ class Sgsr2Test : public ::testing::Test {
   bool sdl_ = false;
 };
 
-TEST_F(Sgsr2Test, UpscalesAFlatSceneToItsColour) {
+// What both upscalers must do; the ramp tests below are SGSR 2's own.
+class UpscalerTest : public Sgsr2Test, public ::testing::WithParamInterface<UpscalerKind> {
+ protected:
+  void SetUp() override {
+    Sgsr2Test::SetUp();
+    if (IsSkipped() || HasFatalFailure() || GetParam() != UpscalerKind::kFsr3) return;
+    if (const char* const missing = Fsr3::Unsupported(*device_)) GTEST_SKIP() << missing;
+  }
+};
+
+TEST_P(UpscalerTest, UpscalesAFlatSceneToItsColour) {
   constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
   const Image color = Make(kRender, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
   const Image depth = Make(kRender, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT, VK_SAMPLE_COUNT_4_BIT);
@@ -160,8 +172,8 @@ TEST_F(Sgsr2Test, UpscalesAFlatSceneToItsColour) {
   VmaAllocationInfo mapped{};
   ASSERT_EQ(vmaCreateBuffer(device_->allocator(), &buffer, &host, &readback_, &readback_memory_, &mapped), VK_SUCCESS);
 
-  auto sgsr2 = Sgsr2::Create(*device_, queue_lock_);
-  ASSERT_TRUE(sgsr2) << sgsr2.error().message;
+  auto upscaler = Upscaler::Create(GetParam(), *device_, queue_lock_);
+  ASSERT_TRUE(upscaler) << upscaler.error().message;
   const VkClearColorValue sky{{0.25F, 0.5F, 0.75F, 1.0F}};
   const VkClearDepthStencilValue middle{0.5F, 0};
   const VkImageSubresourceRange colour_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -201,7 +213,7 @@ TEST_F(Sgsr2Test, UpscalesAFlatSceneToItsColour) {
       inputs.display = kDisplay;
       inputs.camera = history.Next(camera);
       if (frame >= 3) inputs.opaque = opaque.view;
-      ASSERT_TRUE((*sgsr2)->Record(commands, inputs));
+      ASSERT_TRUE((*upscaler)->Record(commands, inputs));
       VkRenderingAttachmentInfo attachment{};
       attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
       attachment.imageView = target.view;
@@ -219,7 +231,7 @@ TEST_F(Sgsr2Test, UpscalesAFlatSceneToItsColour) {
       draw.colors[0] = VK_FORMAT_R8G8B8A8_UNORM;
       draw.color_count = 1;
       const VkViewport viewport{0, 0, static_cast<float>(kDisplay.width), static_cast<float>(kDisplay.height), 0, 1};
-      ASSERT_TRUE((*sgsr2)->Draw(commands, draw, viewport, {{0, 0}, kDisplay}));
+      ASSERT_TRUE((*upscaler)->Draw(commands, draw, viewport, {{0, 0}, kDisplay}));
       vkCmdEndRendering(commands);
     });
   }
@@ -240,7 +252,7 @@ TEST_F(Sgsr2Test, UpscalesAFlatSceneToItsColour) {
     EXPECT_NEAR(pixel[2], 191, 3) << at[0] << "," << at[1];
     EXPECT_EQ(pixel[3], 255);
   }
-  EXPECT_GT((*sgsr2)->bytes(), 0U);
+  EXPECT_GT((*upscaler)->bytes(), 0U);
 }
 
 class Sgsr2RampTest : public Sgsr2Test {
@@ -452,14 +464,14 @@ TEST_F(Sgsr2RampTest, FollowsWhatMovesWithTheCameraAndWhatStaysInTheWorld) {
 
 // A buffer recorded before a resize is submitted after it: what it bound must
 // still exist (the validation layer reports it otherwise).
-TEST_F(Sgsr2Test, ABufferRecordedBeforeAResizeStillRuns) {
+TEST_P(UpscalerTest, ABufferRecordedBeforeAResizeStillRuns) {
   constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
   const Image color = Make(kRender, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
   const Image depth = Make(kRender, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT);
   const Image target = Make(kDisplay, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
                             VK_IMAGE_ASPECT_COLOR_BIT);
-  auto sgsr2 = Sgsr2::Create(*device_, queue_lock_);
-  ASSERT_TRUE(sgsr2) << sgsr2.error().message;
+  auto upscaler = Upscaler::Create(GetParam(), *device_, queue_lock_);
+  ASSERT_TRUE(upscaler) << upscaler.error().message;
   Run([&](VkCommandBuffer commands) {
     Layout(commands, color.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -479,7 +491,7 @@ TEST_F(Sgsr2Test, ABufferRecordedBeforeAResizeStillRuns) {
     inputs.render = kRender;
     inputs.display = display;
     inputs.camera = history.Next(camera);
-    ASSERT_TRUE((*sgsr2)->Record(commands, inputs));
+    ASSERT_TRUE((*upscaler)->Record(commands, inputs));
     VkRenderingAttachmentInfo attachment{};
     attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     attachment.imageView = target.view;
@@ -497,7 +509,7 @@ TEST_F(Sgsr2Test, ABufferRecordedBeforeAResizeStillRuns) {
     draw.colors[0] = VK_FORMAT_R8G8B8A8_UNORM;
     draw.color_count = 1;
     const VkViewport viewport{0, 0, static_cast<float>(kDisplay.width), static_cast<float>(kDisplay.height), 0, 1};
-    ASSERT_TRUE((*sgsr2)->Draw(commands, draw, viewport, {{0, 0}, kDisplay}));
+    ASSERT_TRUE((*upscaler)->Draw(commands, draw, viewport, {{0, 0}, kDisplay}));
     vkCmdEndRendering(commands);
   };
 
@@ -528,6 +540,11 @@ TEST_F(Sgsr2Test, ABufferRecordedBeforeAResizeStillRuns) {
   }
   vkFreeCommandBuffers(device_->device(), pool_, 2, buffers.data());
 }
+
+INSTANTIATE_TEST_SUITE_P(Upscalers, UpscalerTest, ::testing::Values(UpscalerKind::kSgsr2, UpscalerKind::kFsr3),
+                         [](const ::testing::TestParamInfo<UpscalerKind>& kind) {
+                           return kind.param == UpscalerKind::kFsr3 ? "Fsr3" : "Sgsr2";
+                         });
 
 }
 }

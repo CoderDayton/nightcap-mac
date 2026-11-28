@@ -17,9 +17,10 @@ constexpr Alias kVsyncAliases[] = {{"auto", "off"}};
 constexpr Choice kPresentModes[] = {
     {"", "Auto"}, {"fifo", "FIFO"}, {"mailbox", "Mailbox"}, {"immediate", "Immediate"}};
 constexpr Alias kPresentModeAliases[] = {{"auto", ""}};
-constexpr Choice kUpscalers[] = {{"", "Off"}, {"sgsr2", "SGSR 2"}};
+constexpr Choice kUpscalers[] = {{"", "Off"}, {"sgsr2", "SGSR 2"}, {"fsr3", "FSR 3.1"}};
 constexpr Alias kUpscalerAliases[] = {{"off", ""}};
-constexpr Check kNeedsUpscaler[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"}};
+constexpr Check kNeedsUpscaler[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"},
+                                    {"graphics.upscaler", Test::kEqual, "fsr3"}};
 // FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
 constexpr Choice kRenderScales[] = {{"77", "Ultra quality (77%)"}, {"67", "Quality (67%)"},
                                     {"59", "Balanced (59%)"},       {"50", "Performance (50%)"},
@@ -95,8 +96,8 @@ std::vector<Setting> Rows() {
            "frame without tearing; Immediate shows frames at once and can tear.",
            kPresentModes, kPresentModeAliases),
       Pick("graphics.upscaler", "Upscaler",
-           "Draws the 3D world smaller and upscales it to the window. SGSR 2 rebuilds detail from earlier frames. "
-           "Menus and text stay sharp.",
+           "Draws the 3D world smaller and upscales it to the window. SGSR 2 and FSR 3.1 rebuild detail from "
+           "earlier frames; FSR 3.1 is sharper and steadier, and costs more GPU time. Menus and text stay sharp.",
            kUpscalers, kUpscalerAliases),
       {.key = "graphics.render_scale", .control = Control::kSlider, .label = "3D render scale",
        .help = "The share of the window's size the 3D world is drawn at before it is upscaled. Lower is faster.",

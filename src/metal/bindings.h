@@ -175,7 +175,7 @@ struct ShaderResources {
   std::vector<std::shared_ptr<Texture>>* textures = nullptr;
   BoundSets* bound = nullptr;
   EncodeCounts* counts = nullptr;
-  // SGSR 2's passes sample textures for the size shown, not the size drawn.
+  // The upscaler's passes sample textures for the size shown, not the size drawn.
   float mip_bias = 0.0F;
 };
 

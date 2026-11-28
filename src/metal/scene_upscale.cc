@@ -16,13 +16,14 @@
 #include "command_state.h"
 #include "gpu_timing.h"
 #include "nightcap/metal/upscale.h"
-#include "nightcap/upscale/sgsr2.h"
+#include "nightcap/upscale/upscaler.h"
 
 namespace nightcap::metal {
 
 namespace {
 
 std::atomic<bool> g_on{false};
+std::atomic<upscale::UpscalerKind> g_kind{upscale::UpscalerKind::kSgsr2};
 std::atomic<float> g_sharpness{0.8F};
 std::mutex g_give_up_lock;
 std::function<void()> g_give_up;
@@ -47,7 +48,7 @@ bool Smaller(VkExtent2D part, VkExtent2D whole) {
 
 bool Same(VkExtent2D a, VkExtent2D b) { return a.width == b.width && a.height == b.height; }
 
-Result<void> ShowIn(VkCommandBuffer commands, upscale::Sgsr2& sgsr2, Texture& shown, VkExtent2D display) {
+Result<void> ShowIn(VkCommandBuffer commands, upscale::Upscaler& upscaler, Texture& shown, VkExtent2D display) {
   Transition(commands, shown, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
   VkRenderingAttachmentInfo color{};
   color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -68,7 +69,7 @@ Result<void> ShowIn(VkCommandBuffer commands, upscale::Sgsr2& sgsr2, Texture& sh
   target.sharpness = g_sharpness.load(std::memory_order_relaxed);
   const VkViewport viewport{0.0F, 0.0F, static_cast<float>(display.width), static_cast<float>(display.height),
                             0.0F, 1.0F};
-  const Result<void> drawn = sgsr2.Draw(commands, target, viewport, {{0, 0}, display});
+  const Result<void> drawn = upscaler.Draw(commands, target, viewport, {{0, 0}, display});
   vkCmdEndRendering(commands);
   Transition(commands, shown, ShaderImageLayout(shown));
   return drawn;
@@ -77,12 +78,12 @@ Result<void> ShowIn(VkCommandBuffer commands, upscale::Sgsr2& sgsr2, Texture& sh
 std::string Size(VkExtent2D size) { return std::to_string(size.width) + "x" + std::to_string(size.height); }
 
 // Logs why the client's upscale draw was left alone, once each time the
-// reason changes; an empty reason means SGSR 2 drew.
+// reason changes; an empty reason means the upscaler drew.
 void Skipped(const std::string& reason) {
   const std::lock_guard guard(g_skipped_lock);
   if (reason == g_skipped) return;
   g_skipped = reason;
-  if (!reason.empty()) std::fprintf(stderr, "[upscale] SGSR 2 not used: %s\n", reason.c_str());
+  if (!reason.empty()) std::fprintf(stderr, "[upscale] %s not used: %s\n", SceneUpscalerName(), reason.c_str());
 }
 
 void GiveUp(std::string_view why = {}) {
@@ -92,8 +93,8 @@ void GiveUp(std::string_view why = {}) {
     const std::lock_guard guard(g_skipped_lock);
     reason = g_skipped.empty() ? "it never found the client's upscale draw" : g_skipped;
   }
-  std::fprintf(stderr, "[upscale] SGSR 2 could not take over (%s); the 3D world is drawn at 100%%\n",
-               reason.c_str());
+  std::fprintf(stderr, "[upscale] %s could not take over (%s); the 3D world is drawn at 100%%\n",
+               SceneUpscalerName(), reason.c_str());
   std::function<void()> give_up;
   {
     const std::lock_guard guard(g_give_up_lock);
@@ -104,7 +105,8 @@ void GiveUp(std::string_view why = {}) {
 
 }  // namespace
 
-void SetSceneUpscaling(bool on, std::function<void()> give_up) {
+void SetSceneUpscaling(bool on, upscale::UpscalerKind kind, std::function<void()> give_up) {
+  g_kind.store(kind, std::memory_order_relaxed);
   {
     const std::lock_guard guard(g_give_up_lock);
     g_give_up = std::move(give_up);
@@ -112,6 +114,7 @@ void SetSceneUpscaling(bool on, std::function<void()> give_up) {
   g_on.store(on, std::memory_order_relaxed);
 }
 bool SceneUpscaling() { return g_on.load(std::memory_order_relaxed); }
+const char* SceneUpscalerName() { return upscale::UpscalerName(g_kind.load(std::memory_order_relaxed)); }
 void StopSceneUpscaling(std::string_view why) { GiveUp(why); }
 void SetSceneSharpness(float sharpness) { g_sharpness.store(std::clamp(sharpness, 0.0F, 1.0F), std::memory_order_relaxed); }
 
@@ -198,18 +201,17 @@ void SceneUpscaler::NotePass(const PassScene& pass) {
                                                                     pass.depth != nullptr, screen, pass.camera.has_value(),
                                                                     pass.upscaled, pass.camera_miss});
   if (!screen) return;
-  // A frame ends at the screen: its passes are logged when SGSR 2 starts or
-  // stops being shown, a few times, to tell the two layouts apart.
   const int shown = pass.upscaled ? 1 : 0;
   if (shown != last_shown_ && pass.first_sampled.width != 0 && dumps_ < kDumps) {
     ++dumps_;
-    std::fprintf(stderr, "[upscale] a frame %s SGSR 2, pass by pass:\n", shown != 0 ? "with" : "without");
+    std::fprintf(stderr, "[upscale] a frame %s %s, pass by pass:\n", shown != 0 ? "with" : "without",
+                 SceneUpscalerName());
     for (const PassNote& note : frame_passes_) {
       std::fprintf(stderr, "[upscale]   %s %s drew %s, %u draws%s%s%s%s%s\n", note.screen ? "screen" : "pass",
                    Size(note.area).c_str(), Size(note.drawn).c_str(), note.draws, note.depth ? ", depth" : "",
                    note.camera ? ", 3D camera" : "",
                    note.first_sampled.width != 0 ? (", first sampled " + Size(note.first_sampled)).c_str() : "",
-                   note.upscaled ? ", SGSR 2 drawn" : "",
+                   note.upscaled ? ", upscaled" : "",
                    note.depth && !note.camera && note.miss.first_seen
                        ? ("; " + std::string(note.miss.why != nullptr ? note.miss.why : "no camera") +
                           ", first draw " + DescribeDraw(note.miss))
@@ -222,7 +224,7 @@ void SceneUpscaler::NotePass(const PassScene& pass) {
 }
 
 void SceneUpscaler::PassEnded(const PassScene& pass) {
-  // An open menu adds a pass onto the drawable SGSR 2 just drew to: the
+  // An open menu adds a pass onto the drawable the upscaler just drew to: the
   // frame was upscaled, and that pass must not turn the jitter off.
   if (pass.color != nullptr && !pass.upscaled) {
     const std::lock_guard guard(lock_);
@@ -231,7 +233,7 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
   NotePass(pass);
   if (pass.color != nullptr && pass.color->is_drawable()) {
     if (!pass.upscaled && pass.first_sampled.width != 0) {
-      // Jitter only helps a frame SGSR 2 shows; the client's stretch would shake.
+      // Jitter only helps a frame the upscaler shows; the client's stretch would shake.
       engaged_.store(false, std::memory_order_relaxed);
       Skipped("no screen draw sampled the 3D scene (the first sampled a " + Size(pass.first_sampled) +
               " texture); " + Describe());
@@ -240,7 +242,7 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
   }
   if (pass.color == nullptr || !Smaller(pass.drawn, pass.area)) return;
   // Only frames that drew the 3D world count: menus and loading screens
-  // are scaled too, and have nothing for SGSR 2.
+  // are scaled too, and have nothing for the upscaler.
   if (pass.camera && scaled_since_swap_.fetch_add(1, std::memory_order_relaxed) + 1 == kGiveUpAfter) {
     GiveUp();
   }
@@ -351,8 +353,8 @@ Result<std::shared_ptr<Texture>> SceneUpscaler::Shown(const std::shared_ptr<Devi
   descriptor.storage = StorageMode::kPrivate;
   NIGHTCAP_TRY(made, Texture::Create(device, descriptor));
   shown_ = std::move(made);
-  std::fprintf(stderr, "[upscale] SGSR 2 shows its result through the client's own draw, from a %ux%u image\n",
-               size.width, size.height);
+  std::fprintf(stderr, "[upscale] %s shows its result through the client's own draw, from a %ux%u image\n",
+               SceneUpscalerName(), size.width, size.height);
   return shown_;
 }
 
@@ -454,7 +456,7 @@ std::optional<SceneJitter> SceneUpscaler::PassJitter(VkExtent2D area) {
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(device_.vulkan().physical_device(), &properties);
     sub_pixel_bits_ = static_cast<int>(properties.limits.viewportSubPixelBits);
-    std::fprintf(stderr, "[upscale] SGSR 2 jitter: %s (viewport sub-pixel bits %d)\n",
+    std::fprintf(stderr, "[upscale] %s jitter: %s (viewport sub-pixel bits %d)\n", SceneUpscalerName(),
                  sub_pixel_bits_ >= kJitterSubPixelBits ? "on" : "off, the GPU rounds viewports", sub_pixel_bits_);
   }
   // Only passes the size of the last 3D scene's: shadow maps are
@@ -486,17 +488,18 @@ bool SceneMatch::Fits(const Texture* texture, VkExtent2D size) const {
   return false;
 }
 
-upscale::Sgsr2* SceneUpscaler::Sgsr2() {
-  if (sgsr2_ == nullptr && !failed_) {
-    Result<std::unique_ptr<upscale::Sgsr2>> made = upscale::Sgsr2::Create(device_.vulkan(), device_.queue_lock());
+upscale::Upscaler* SceneUpscaler::Upscaler() {
+  if (upscaler_ == nullptr && !failed_) {
+    Result<std::unique_ptr<upscale::Upscaler>> made = upscale::Upscaler::Create(
+        g_kind.load(std::memory_order_relaxed), device_.vulkan(), device_.queue_lock());
     if (made) {
-      sgsr2_ = std::move(*made);
+      upscaler_ = std::move(*made);
     } else {
       failed_ = true;
-      std::fprintf(stderr, "[upscale] SGSR 2 is off: %s\n", made.error().message.c_str());
+      std::fprintf(stderr, "[upscale] %s is off: %s\n", SceneUpscalerName(), made.error().message.c_str());
     }
   }
-  return sgsr2_.get();
+  return upscaler_.get();
 }
 
 Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer commands, Primitive primitive) {
@@ -527,19 +530,19 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   if (display.width <= render.width || display.height <= render.height) return nullptr;
 
   const std::lock_guard guard(upscaler.lock());
-  upscale::Sgsr2* const sgsr2 = upscaler.Sgsr2();
-  if (sgsr2 == nullptr) {
-    Skipped("SGSR 2 failed to start");
+  upscale::Upscaler* const chosen = upscaler.Upscaler();
+  if (chosen == nullptr) {
+    Skipped("it failed to start");
     return nullptr;
   }
   // The client's draw reads the scene's `render` corner of `size` and fills
-  // `display`: SGSR 2's result goes in that corner of a larger image.
+  // `display`: the upscaler's result goes in that corner of a larger image.
   const VkExtent2D shown_size{
       static_cast<std::uint32_t>(std::lround(static_cast<double>(display.width) * size.width / render.width)),
       static_cast<std::uint32_t>(std::lround(static_cast<double>(display.height) * size.height / render.height))};
   const Result<std::shared_ptr<Texture>> shown = upscaler.Shown(state.device, source->descriptor(), shown_size);
   if (!shown) {
-    Skipped("no image to show SGSR 2's result in: " + shown.error().message);
+    Skipped("no image to show its result in: " + shown.error().message);
     return nullptr;
   }
   Skipped("");
@@ -569,8 +572,8 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   const VkQueryPool timing =
       std::exchange(state.submission.upscale_timed, true) ? VK_NULL_HANDLE : state.submission.recording.timing;
   gpu_timing::Write(commands, timing, gpu_timing::kUpscaleStart);
-  Result<void> done = sgsr2->Record(commands, inputs);
-  if (done) done = ShowIn(commands, *sgsr2, **shown, display);
+  Result<void> done = chosen->Record(commands, inputs);
+  if (done) done = ShowIn(commands, *chosen, **shown, display);
   gpu_timing::Write(commands, timing, gpu_timing::kUpscaleEnd);
   NIGHTCAP_TRY_VOID(state.BeginRendering());
   // Our pipelines left the client's state undefined: all of it is sent again.
@@ -580,7 +583,7 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   state.emitted_state->blend_constants = true;
   state.render.dirty = kDirtyEverything;
   if (!done) {
-    std::fprintf(stderr, "[upscale] SGSR 2 skipped a frame: %s\n", done.error().message.c_str());
+    std::fprintf(stderr, "[upscale] %s skipped a frame: %s\n", chosen->name(), done.error().message.c_str());
     NIGHTCAP_TRY_VOID(PrepareDraw(primitive, true));
     return nullptr;
   }

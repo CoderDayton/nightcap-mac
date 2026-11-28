@@ -49,9 +49,10 @@ std::atomic<bool> g_encode_on_worker{false};
 
 void set_metal_encode_thread(bool on) { g_encode_on_worker.store(on, std::memory_order_relaxed); }
 
-void set_metal_scene_upscaling([[maybe_unused]] bool on, [[maybe_unused]] std::function<void()> give_up) {
+void set_metal_scene_upscaling([[maybe_unused]] bool on, [[maybe_unused]] upscale::UpscalerKind kind,
+                               [[maybe_unused]] std::function<void()> give_up) {
 #if NIGHTCAP_HAVE_METAL
-  metal::SetSceneUpscaling(on, std::move(give_up));
+  metal::SetSceneUpscaling(on, kind, std::move(give_up));
 #endif
 }
 

@@ -229,6 +229,8 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreat
   vkGetPhysicalDeviceFeatures(out->physical_device_, &supported);
   out->features_.shaderStorageImageWriteWithoutFormat = supported.shaderStorageImageWriteWithoutFormat;
   out->features_.shaderStorageImageReadWithoutFormat = supported.shaderStorageImageReadWithoutFormat;
+  // FSR 3.1 writes r8, r16f and rg16f storage images.
+  out->features_.shaderStorageImageExtendedFormats = supported.shaderStorageImageExtendedFormats;
   out->features_.depthClamp = supported.depthClamp;
   out->features_.depthBiasClamp = supported.depthBiasClamp;
   out->features_.fillModeNonSolid = supported.fillModeNonSolid;
