@@ -4,9 +4,9 @@ What the upscalers cost and gain on a GPU-bound frame, and how to measure them.
 
 **SGSR 2 pays off at every render scale: at 50% it gives 38% more frames than
 drawing the 3D world at full size, at 67% (the default) 15%. FSR 3.1 costs about
-twice as much GPU time per frame, so it only gains at 50% and loses frames at
-67% and 80%. Pick FSR 3.1 for its steadier thin detail and moving edges, not
-for speed.**
+1.5 times as much GPU time per frame: it gains 19% at 50%, breaks even at 67%
+and loses frames at 80%. Pick FSR 3.1 for its steadier thin detail and moving
+edges, not for speed.**
 
 - [Upscalers](#upscalers)
 - [How the numbers were taken](#how-the-numbers-were-taken)
@@ -23,21 +23,22 @@ for speed.**
 | SGSR 2 50% | 257 | +38% | 3.45 ms | 0.61 ms |
 | SGSR 2 67% | 214 | +15% | 4.37 ms | 1.01 ms |
 | SGSR 2 80% | 204 | +10% | 4.52 ms | 0.98 ms |
-| FSR 3.1 50% | 205 | +10% | 4.45 ms | 1.77 ms |
-| FSR 3.1 67% | 169 | −9% | 5.47 ms | 1.90 ms |
-| FSR 3.1 80% | 142 | −24% | 6.58 ms | 2.32 ms |
+| FSR 3.1 50% | 222 | +19% | 4.20 ms | 1.26 ms |
+| FSR 3.1 67% | 182 | −2% | 4.94 ms | 1.47 ms |
+| FSR 3.1 80% | 155 | −17% | 6.06 ms | 2.12 ms |
 
 The 3D scene shrinks with the render scale, from 2.64 ms at full size to
 1.13 ms at 50%; shadow maps stay at about 0.5 ms because they don't follow the
 render scale. The upscaler runs at the end of the frame, in the pass that draws
 to the window, so its cost lands in the screen pass: 0.11 ms with no upscaler,
-0.7 to 1.2 ms with SGSR 2 and 2.0 to 2.3 ms with FSR 3.1. That fixed cost is
+0.7 to 1.2 ms with SGSR 2 and 1.3 to 2.1 ms with FSR 3.1. That fixed cost is
 why the gain falls off quickly as the render scale rises.
 
 SGSR 2 is two passes, convert at render size and upscale at window size, plus
-the SA-RCAS sharpen. FSR 3.1 is eight passes. On the synthetic frame of the
-upscaler benchmark at 67%, SGSR 2's steps take 0.05 ms (depth copy), 0.22 ms
-(convert), 0.29 ms (upscale) and 0.13 ms (sharpen).
+the SA-RCAS sharpen. FSR 3.1 is eight passes; the largest, accumulate, takes
+0.46 ms at 67% in game. On the synthetic frame of the upscaler benchmark at
+67%, SGSR 2's steps take 0.05 ms (depth copy), 0.22 ms (convert), 0.29 ms
+(upscale) and 0.13 ms (sharpen).
 
 ## How the numbers were taken
 
@@ -50,7 +51,7 @@ upscaler benchmark at 67%, SGSR 2's steps take 0.05 ms (depth copy), 0.22 ms
   standard deviation across them.
 - The split into scene, shadows, post and screen comes from
   `NIGHTCAP_METAL_PASS_TRACE=1`, which times every pass of a frame on the GPU,
-  averaged over 12 to 23 traced frames per run.
+  averaged over 13 to 23 traced frames per run.
 - Nightcap 0.1.0 with Roblox 0.748.
 
 ## Measuring on your machine
@@ -81,5 +82,3 @@ without the game; [Contributing](../CONTRIBUTING.md#performance-tools) covers it
   are noise.
 - When the CPU limits the frame rate, an upscaler adds GPU work without adding
   frames.
-- FSR 3.1's accumulate pass takes either about 0.7 or about 1.0 ms from one
-  launch to the next, without any change to the shader.
