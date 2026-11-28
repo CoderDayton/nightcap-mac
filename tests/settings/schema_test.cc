@@ -147,7 +147,7 @@ TEST(SchemaTest, TheUpscalerSitsAboveTheRenderScaleItTurnsOn) {
   ASSERT_NE(upscaler.row, nullptr);
   ASSERT_NE(scale.row, nullptr);
   EXPECT_EQ(upscaler.group, scale.group);
-  EXPECT_EQ(upscaler.row + 1, scale.row);
+  EXPECT_LT(upscaler.row, scale.row);
   const Setting& render_scale = *FindSetting("graphics.render_scale");
   const auto with = [](std::optional<std::string> choice) {
     return [choice](std::string_view key) { return key == "graphics.upscaler" && choice ? Value(*choice) : Value(); };
@@ -158,13 +158,13 @@ TEST(SchemaTest, TheUpscalerSitsAboveTheRenderScaleItTurnsOn) {
   EXPECT_EQ(CanonicalChoice(*FindSetting("graphics.upscaler"), "off"), "");
 }
 
-TEST(SchemaTest, TheSharpeningSwitchSitsBelowTheAmountItTurnsOnWithoutAnUpscaler) {
-  const Placement amount = FindPlacement("graphics.sharpness");
+TEST(SchemaTest, AlwaysSharpenSitsBelowTheUpscalerAndTurnsOnTheAmountWithoutOne) {
+  const Placement picker = FindPlacement("graphics.upscaler");
   const Placement alone = FindPlacement("graphics.sharpen_without_upscaler");
-  ASSERT_NE(amount.row, nullptr);
+  ASSERT_NE(picker.row, nullptr);
   ASSERT_NE(alone.row, nullptr);
-  EXPECT_EQ(amount.group, alone.group);
-  EXPECT_EQ(amount.row + 1, alone.row);
+  EXPECT_EQ(picker.group, alone.group);
+  EXPECT_EQ(picker.row + 1, alone.row);
   const Setting& sharpness = *FindSetting("graphics.sharpness");
   const Setting& sharpen_alone = *FindSetting("graphics.sharpen_without_upscaler");
   EXPECT_EQ(sharpen_alone.control, Control::kChoice);

@@ -109,8 +109,8 @@ std::vector<Setting> Rows() {
        .help = "How much the 3D world is sharpened, with SA-RCAS. 0 is off; higher brings back more edge detail, "
                "and too high can outline edges.",
        .choices = kSharpnesses, .active_when_any = kNeedsSharpening,
-       .inactive_reason = "Needs an upscaler or the switch below"},
-      Pick("graphics.sharpen_without_upscaler", "Without upscaler",
+       .inactive_reason = "Needs an upscaler or Always sharpen"},
+      Pick("graphics.sharpen_without_upscaler", "Always sharpen",
            "Apply sharpening to the 3D world at full size while no upscaler runs. Costs one full-screen pass.",
            kVsync),
       Toggle("window.high_dpi", "High-DPI rendering", "Render at the display's full pixel density. Sharper, but slower."),

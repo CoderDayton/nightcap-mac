@@ -28,12 +28,12 @@ constexpr Row kWindowRows[] = {
     {.keys = At(kWindowKeys, 3), .hint = "Roblox", .short_text = true},
     {.keys = At(kWindowKeys, 4)}};
 
-constexpr std::string_view kUpscaleKeys[] = {"graphics.upscaler", "graphics.render_scale", "graphics.sharpness",
-                                             "graphics.sharpen_without_upscaler"};
+constexpr std::string_view kUpscaleKeys[] = {"graphics.upscaler", "graphics.sharpen_without_upscaler",
+                                             "graphics.render_scale", "graphics.sharpness"};
 constexpr Row kUpscaleRows[] = {{.keys = At(kUpscaleKeys, 0)},
-                                {.keys = At(kUpscaleKeys, 1), .label = "Render scale", .unit = "%"},
-                                {.keys = At(kUpscaleKeys, 2), .unit = "%"},
-                                {.keys = At(kUpscaleKeys, 3)}};
+                                {.keys = At(kUpscaleKeys, 1)},
+                                {.keys = At(kUpscaleKeys, 2), .label = "Render scale", .unit = "%"},
+                                {.keys = At(kUpscaleKeys, 3), .unit = "%"}};
 
 constexpr std::string_view kInputKeys[] = {"input.system_cursor", "input.controller_deadzone"};
 constexpr Row kInputRows[] = {{.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow and text cursors"},
