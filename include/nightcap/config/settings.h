@@ -58,8 +58,7 @@ struct GraphicsSettings {
   Upscaler upscaler = Upscaler::kOff;
   // With an upscaler: percent of the window's width and height the 3D world is drawn at.
   int render_scale = 67;
-  // With SGSR 2: percent of RCAS's full sharpening (FSR's suggested 0.2 stops is
-  // 87), with RCAS's noise reduction, which halves it at most on grainy areas.
+  // With SGSR 2: percent of SA-RCAS's full sharpening.
   int sharpness = 80;
 };
 

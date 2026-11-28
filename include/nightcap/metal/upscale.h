@@ -17,7 +17,7 @@ void SetSceneUpscaling(bool on, std::function<void()> give_up = {});
 bool SceneUpscaling();
 // Turns it off and runs `give_up` now, when the client cannot reach it at all.
 void StopSceneUpscaling(std::string_view why);
-// RCAS strength for SGSR 2's result, 0 (off) to 1.
+// SA-RCAS strength for SGSR 2's result, 0 (off) to 1.
 void SetSceneSharpness(float sharpness);
 
 }

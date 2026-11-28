@@ -331,10 +331,10 @@ Result<void> Sgsr2::Init() {
   NIGHTCAP_TRY(upscale, Compute(device, pass_pipeline_layout_, kSgsr2Upscale,
                                 &specialization));
   upscale_ = upscale;
-  NIGHTCAP_TRY(blit_vertex, Module(device, kBlitVertex));
-  blit_vertex_ = blit_vertex;
-  NIGHTCAP_TRY(blit_fragment, Module(device, kBlitFragment));
-  blit_fragment_ = blit_fragment;
+  NIGHTCAP_TRY(sa_rcas_vertex, Module(device, kSaRcasVertex));
+  sa_rcas_vertex_ = sa_rcas_vertex;
+  NIGHTCAP_TRY(sa_rcas_fragment, Module(device, kSaRcasFragment));
+  sa_rcas_fragment_ = sa_rcas_fragment;
 
   VkBufferCreateInfo buffer{};
   buffer.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -407,7 +407,7 @@ Sgsr2::~Sgsr2() {
     if (pipeline != VK_NULL_HANDLE)
       vkDestroyPipeline(device, pipeline, nullptr);
   }
-  for (const VkShaderModule module : {blit_vertex_, blit_fragment_}) {
+  for (const VkShaderModule module : {sa_rcas_vertex_, sa_rcas_fragment_}) {
     if (module != VK_NULL_HANDLE)
       vkDestroyShaderModule(device, module, nullptr);
   }
@@ -740,11 +740,11 @@ Result<VkPipeline> Sgsr2::BlitFor(const DrawTarget &target) {
   VkPipelineShaderStageCreateInfo stages[2]{};
   stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
   stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-  stages[0].module = blit_vertex_;
+  stages[0].module = sa_rcas_vertex_;
   stages[0].pName = "main";
   stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
   stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-  stages[1].module = blit_fragment_;
+  stages[1].module = sa_rcas_fragment_;
   stages[1].pName = "main";
   const VkSpecializationMapEntry sharpness_entry{0, 0, sizeof target.sharpness};
   const VkSpecializationInfo specialization{

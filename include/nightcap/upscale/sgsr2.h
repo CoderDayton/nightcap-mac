@@ -44,7 +44,7 @@ struct DrawTarget {
   VkFormat depth = VK_FORMAT_UNDEFINED;
   VkFormat stencil = VK_FORMAT_UNDEFINED;
   VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
-  // RCAS strength, 2^-stops; 0 draws the result as it is.
+  // SA-RCAS strength, 0 to 1; 0 draws the result as it is.
   float sharpness = 0.0F;
 
   friend bool operator==(const DrawTarget&, const DrawTarget&) = default;
@@ -105,8 +105,8 @@ class Sgsr2 final {
   VkPipeline depth_multisampled_ = VK_NULL_HANDLE;
   VkPipeline convert_ = VK_NULL_HANDLE;
   VkPipeline upscale_ = VK_NULL_HANDLE;
-  VkShaderModule blit_vertex_ = VK_NULL_HANDLE;
-  VkShaderModule blit_fragment_ = VK_NULL_HANDLE;
+  VkShaderModule sa_rcas_vertex_ = VK_NULL_HANDLE;
+  VkShaderModule sa_rcas_fragment_ = VK_NULL_HANDLE;
   std::vector<Blit> blits_;
   VkBuffer params_ = VK_NULL_HANDLE;
   VmaAllocation_T* params_memory_ = nullptr;

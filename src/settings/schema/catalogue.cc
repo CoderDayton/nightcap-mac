@@ -102,8 +102,8 @@ std::vector<Setting> Rows() {
        .help = "The share of the window's size the 3D world is drawn at before it is upscaled. Lower is faster.",
        .choices = kRenderScales, .active_when_any = kNeedsUpscaler, .inactive_reason = "Needs an upscaler"},
       {.key = "graphics.sharpness", .control = Control::kSlider, .label = "Sharpening",
-       .help = "How much the upscaled 3D world is sharpened. 0 is off; higher brings back more edge detail, and "
-               "too high can outline edges.",
+       .help = "How much the upscaled 3D world is sharpened, with SA-RCAS. 0 is off; higher brings back more edge "
+               "detail, and too high can outline edges.",
        .choices = kSharpnesses, .active_when_any = kNeedsUpscaler, .inactive_reason = "Needs an upscaler"},
       Toggle("window.high_dpi", "High-DPI rendering", "Render at the display's full pixel density. Sharper, but slower."),
       Pick("appearance.theme", "Theme", "Roblox's theme. Matches the in-game setting; System follows your desktop.",

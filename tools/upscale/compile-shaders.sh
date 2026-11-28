@@ -18,8 +18,8 @@ emit() {
   printf '// third_party/sgsr2 (BSD-3-Clause, Qualcomm Innovation Center; see its LICENSE).\n\n'
   emit kDepthResolve -fshader-stage=compute "$ours/depth.comp"
   emit kDepthResolveMultisampled -fshader-stage=compute -DMULTISAMPLED "$ours/depth.comp"
-  emit kBlitVertex -fshader-stage=vertex "$ours/blit.vert"
-  emit kBlitFragment -fshader-stage=fragment "$ours/blit.frag"
+  emit kSaRcasVertex -fshader-stage=vertex "$ours/sa-rcas.vert"
+  emit kSaRcasFragment -fshader-stage=fragment "$ours/sa-rcas.frag"
   emit kSgsr2Convert -fshader-stage=compute -DREQUEST_NDC_Y_UP "$sgsr/sgsr2_convert.comp"
   emit kSgsr2Upscale -fshader-stage=compute -DREQUEST_NDC_Y_UP "$sgsr/sgsr2_upscale.comp"
 } > "$root/src/upscale/shaders.inc"

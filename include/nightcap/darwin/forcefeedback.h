@@ -23,7 +23,7 @@ void set_metal_encode_thread(bool on);
 // SGSR 2 in place of the client's upscale of a scene drawn below 100%;
 // `give_up` runs once if it cannot take over (see metal::SetSceneUpscaling).
 void set_metal_scene_upscaling(bool on, std::function<void()> give_up);
-// 0 to 100 percent of RCAS's full sharpening on SGSR 2's result.
+// 0 to 100 percent of SA-RCAS's full sharpening on SGSR 2's result.
 void set_metal_scene_sharpness(int percent);
 
 }  // namespace nightcap::darwin
