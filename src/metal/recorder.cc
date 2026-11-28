@@ -292,8 +292,6 @@ void Chunk::Clear() {
   drop = false;
 }
 
-Recorder::Seen::Seen() : slots_(1024) {}
-
 void Recorder::Seen::Place(const void* key, std::uint32_t index) {
   const std::size_t mask = slots_.size() - 1;
   std::size_t at = Spot(key) & mask;
@@ -302,6 +300,7 @@ void Recorder::Seen::Place(const void* key, std::uint32_t index) {
 }
 
 void Recorder::Seen::Add(const void* key, std::uint32_t index) {
+  if (slots_.empty()) slots_.resize(1024);
   if ((used_ + 1) * 2 > slots_.size()) {
     std::vector<Slot> old(slots_.size() * 2);
     old.swap(slots_);
@@ -330,6 +329,12 @@ void Recorder::Flush() {
   chunk_ = EncodeThread::Get().Fresh();
 }
 
+void Recorder::Finish() {
+  seen_.Free();
+  lane_.reset();
+  presents_ = {};
+}
+
 void Recorder::Call(const char* what, std::function<Result<void>(CommandBuffer&)> run) {
   Record& record = Put(Op::kCall);
   record.u0 = static_cast<std::uint32_t>(chunk_->calls.size());
@@ -348,6 +353,7 @@ void Recorder::Commit() {
   chunk_->commit = true;
   if (presents_.empty()) {
     Send();
+    Finish();
     return;
   }
   chunk_->shows = true;
@@ -366,12 +372,14 @@ void Recorder::Commit() {
     }
   }
   if (shows_a_frame) graphics::pacing::EndFrame();
+  Finish();
 }
 
 void Recorder::Drop() {
   if (chunk_ == nullptr) return;
   chunk_->drop = true;
   Send();
+  Finish();
 }
 
 void DrainEncodeThread() {

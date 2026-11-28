@@ -143,9 +143,11 @@ struct CommandBuffer::State {
   bool committed = false;
   // A pass's draws could not be recorded: the commands cannot run.
   bool broken = false;
-  PassState pass;
+  // Null in a recorder's front buffer, which only records: the client's
+  // upload threads leak those, so they stay small.
+  std::unique_ptr<PassState> pass_state = std::make_unique<PassState>();
   RenderState render;
-  EmittedState emitted;
+  std::unique_ptr<EmittedState> emitted_state = std::make_unique<EmittedState>();
   std::unique_ptr<Bindings> bindings = std::make_unique<Bindings>();
   EncodeCounts counts;
   std::unique_ptr<Recorder> recorder;

@@ -162,12 +162,27 @@ struct CommandQueue::Shared {
     return recording;
   }
 
+  // A load runs thousands of uploads at once; each pool keeps the driver
+  // memory it grew to, so only a few are kept for the next frames.
+  static constexpr std::size_t kIdleKept = 16;
+
   void Recycle(Recording recording) {
     const VkDevice vk = device->vulkan().device();
-    vkResetFences(vk, 1, &recording.fence);
-    vkResetCommandPool(vk, recording.pool, 0);
-    const std::lock_guard guard(lock);
-    idle.push_back(std::move(recording));
+    bool keep = false;
+    {
+      const std::lock_guard guard(lock);
+      keep = idle.size() < kIdleKept;
+    }
+    if (keep) {
+      // Outside the lock, which every commit takes.
+      vkResetFences(vk, 1, &recording.fence);
+      vkResetCommandPool(vk, recording.pool, 0);
+      const std::lock_guard guard(lock);
+      idle.push_back(std::move(recording));
+      return;
+    }
+    vkDestroyFence(vk, recording.fence, nullptr);
+    vkDestroyCommandPool(vk, recording.pool, nullptr);
   }
 
   void Run() {
@@ -188,12 +203,14 @@ struct CommandQueue::Shared {
       }
       const std::uint64_t fence_ns = graphics::pacing::Now();
       submission.keep.clear();
-      Recycle(std::move(submission.recording));
       submission.completion->Set(done ? CommandStatus::kCompleted : CommandStatus::kError);
       for (const std::function<void()>& handler : submission.handlers) handler();
       submission.handlers.clear();
       submission.completion->Finish();
       if (submission.submitted) graphics::pacing::GpuDone(submission.submitted_ns, fence_ns, graphics::pacing::Now());
+      // After the handlers: the client frees its upload staging buffers in
+      // them, and destroying a spare pool can take a while.
+      Recycle(std::move(submission.recording));
     }
   }
 };
@@ -236,7 +253,7 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
     return {};
   }
   const VkCommandBuffer commands = state_->submission.recording.commands;
-  PassState& recorded = state_->pass;
+  PassState& recorded = *state_->pass_state;
   recorded = {};
   VkExtent2D area{UINT32_MAX, UINT32_MAX};
   bool any = false;
@@ -322,6 +339,8 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
 }
 
 Result<void> CommandBuffer::State::BeginRendering() {
+  PassState& pass = *pass_state;
+  EmittedState& emitted = *emitted_state;
   const Held held = HoldDrawables(pass.targets);
   if (!held.live) {
     broken = true;
@@ -352,6 +371,7 @@ Result<void> CommandBuffer::State::BeginRendering() {
 }
 
 void CommandBuffer::State::StopRendering() {
+  PassState& pass = *pass_state;
   if (!pass.rendering) return;
   vkCmdEndRendering(submission.recording.commands);
   pass.rendering = false;
@@ -364,7 +384,7 @@ void CommandBuffer::EndRenderPass() {
     tape->Mark(Op::kEndPass);
     return;
   }
-  PassState& pass = state_->pass;
+  PassState& pass = *state_->pass_state;
   if (!pass.rendering && !state_->broken) {
     const Result<void> cleared = state_->BeginRendering();
     if (!cleared) state_->broken = true;
@@ -719,6 +739,8 @@ Result<std::unique_ptr<CommandBuffer>> CommandQueue::MakeCommandBuffer() {
   front->id = state->id;
   front->completion = state->completion;
   front->bindings.reset();
+  front->pass_state.reset();
+  front->emitted_state.reset();
   front->recorder = std::make_unique<Recorder>(std::unique_ptr<CommandBuffer>(new CommandBuffer(std::move(state))));
   return std::unique_ptr<CommandBuffer>(new CommandBuffer(std::move(front)));
 }

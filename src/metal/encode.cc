@@ -283,7 +283,7 @@ void CommandBuffer::SetScissor(std::uint64_t x, std::uint64_t y, std::uint64_t w
   }
   // Metal refuses a rectangle outside the render target; Vulkan must not
   // be given one.
-  const VkExtent2D area = state_->pass.area;
+  const VkExtent2D area = state_->pass_state->area;
   const auto left = static_cast<std::uint32_t>(std::min<std::uint64_t>(x, area.width));
   const auto top = static_cast<std::uint32_t>(std::min<std::uint64_t>(y, area.height));
   state_->render.scissor = {{static_cast<std::int32_t>(left), static_cast<std::int32_t>(top)},
@@ -357,7 +357,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
   State& state = *state_;
   ++state.counts.draws;
   RenderState& render = state.render;
-  PassState& pass = state.pass;
+  PassState& pass = *state.pass_state;
   if (state.committed || !state.in_pass) return fail("a draw needs a render pass");
   if (render.pipeline == nullptr) return fail("a draw needs a render pipeline");
   if (pass.color_count == 0) ++state.counts.depth_draws;
@@ -401,7 +401,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive) {
       }
     }
   }
-  EmittedState& emitted = state.emitted;
+  EmittedState& emitted = *state.emitted_state;
   EncodeCounts& counts = state.counts;
   const ShaderResources resources{.device = state.device->vulkan().device(),
                                   .commands = commands,
@@ -528,7 +528,7 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
   const VkIndexType type = wide ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
   const std::array<std::uint64_t, 3> now{reinterpret_cast<std::uint64_t>(indices->handle()), offset,
                                          static_cast<std::uint64_t>(type)};
-  if (Changed(state_->emitted.index, now, state_->counts)) {
+  if (Changed(state_->emitted_state->index, now, state_->counts)) {
     vkCmdBindIndexBuffer(commands, indices->handle(), offset, type);
     if (indices->FirstUseBy(state_->id)) state_->submission.keep.push_back(indices);
   }

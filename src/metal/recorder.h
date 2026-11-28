@@ -291,8 +291,8 @@ class Recorder {
  private:
   class Seen {
    public:
-    Seen();
     std::uint32_t Find(const void* key) const {
+      if (slots_.empty()) return 0;
       const std::size_t mask = slots_.size() - 1;
       for (std::size_t at = Spot(key) & mask;; at = (at + 1) & mask) {
         const Slot& slot = slots_[at];
@@ -301,6 +301,12 @@ class Recorder {
       }
     }
     void Add(const void* key, std::uint32_t index);
+    // Client threads without an autorelease pool leak committed buffers,
+    // so a committed recorder keeps no table.
+    void Free() {
+      slots_ = {};
+      used_ = 0;
+    }
 
    private:
     struct Slot {
@@ -389,6 +395,7 @@ class Recorder {
 
   void Send();
   void Flush();
+  void Finish();
 
   std::shared_ptr<Lane> lane_;
   std::unique_ptr<Chunk> chunk_;

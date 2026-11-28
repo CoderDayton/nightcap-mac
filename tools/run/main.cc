@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <fcntl.h>
+#include <malloc.h>
 #include <signal.h>
 #include <ucontext.h>
 
@@ -432,6 +433,8 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
   using Kind = nightcap::session::GameEvent::Kind;
   if (event.kind == Kind::kJoining || event.kind == Kind::kLeft) {
     nightcap::darwin::appkit::set_game_session_active(event.kind == Kind::kJoining);
+    // glibc keeps what the last game freed in its arenas until trimmed.
+    malloc_trim(0);
   }
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
   if (overlay != nullptr) overlay->OnGameEvent(event);
