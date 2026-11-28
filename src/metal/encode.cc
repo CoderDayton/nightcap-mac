@@ -520,8 +520,7 @@ Result<void> CommandBuffer::Draw(Primitive primitive, std::uint32_t first, std::
   }
   NIGHTCAP_TRY_VOID(CaptureSolidScene());
   NIGHTCAP_TRY(commands, PrepareDraw(primitive));
-  NIGHTCAP_TRY(replaced, UpscaleScene(commands));
-  if (replaced != nullptr) NIGHTCAP_TRY_VOID(PrepareDraw(primitive, true));
+  NIGHTCAP_TRY(replaced, UpscaleScene(commands, primitive));
   vkCmdDraw(commands, count, instances, first, base_instance);
   if (replaced != nullptr) SetTexture(air::Stage::kFragment, 0, replaced);
   return {};
@@ -556,8 +555,7 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
   }
   NIGHTCAP_TRY_VOID(CaptureSolidScene());
   NIGHTCAP_TRY(commands, PrepareDraw(primitive));
-  NIGHTCAP_TRY(replaced, UpscaleScene(commands));
-  if (replaced != nullptr) NIGHTCAP_TRY_VOID(PrepareDraw(primitive, true));
+  NIGHTCAP_TRY(replaced, UpscaleScene(commands, primitive));
   const VkIndexType type = wide ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
   const std::array<std::uint64_t, 3> now{reinterpret_cast<std::uint64_t>(indices->handle()), offset,
                                          static_cast<std::uint64_t>(type)};

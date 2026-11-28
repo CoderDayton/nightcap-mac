@@ -35,8 +35,10 @@ struct Params {
   float min_lerp;
   std::uint32_t same_camera;
   std::uint32_t reset;
+  // Last frame's jitter, as `jitter`.
+  float previous_jitter[2];
 };
-static_assert(sizeof(Params) == 136);
+static_assert(sizeof(Params) == 144);
 
 // More than the frames the queue can have in flight, so a slot's
 // descriptors and parameters are never rewritten while the GPU reads them.
@@ -240,9 +242,9 @@ private:
     return write;
   }
 
-  // The writes point into these arrays.
+  // The writes point into these arrays; a frame writes 18 images.
   std::array<VkDescriptorBufferInfo, 4> buffer_infos_{};
-  std::array<VkDescriptorImageInfo, 16> image_infos_{};
+  std::array<VkDescriptorImageInfo, 24> image_infos_{};
   std::size_t buffer_count_ = 0;
   std::size_t image_count_ = 0;
   std::vector<VkWriteDescriptorSet> writes_;
@@ -260,11 +262,14 @@ constexpr Binding kPassBindings[] = {
     {5, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE},
     {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
     {7, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER},
-    {8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}};
+    {8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE},
+    {9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER},
+    {10, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER}};
 
 // SGSR 2's Measured block: still then moving pixels, each a count and two
-// sums of luma error in 1/256; then reactive pixels and all pixels.
-constexpr std::size_t kMeasured = 8;
+// sums of luma error in 1/256; then reactive pixels, all pixels, and pixels
+// whose history was dropped, on the camera-held motion, and dropped for colour.
+constexpr std::size_t kMeasured = 11;
 
 bool Measuring() {
   static const bool on = std::getenv("NIGHTCAP_SGSR2_MEASURE") != nullptr;
@@ -275,7 +280,6 @@ constexpr Binding kBlitBindings[] = {
 
 struct DepthPush {
   std::uint32_t render[2];
-  std::int32_t samples;
 };
 
 } // namespace
@@ -361,7 +365,7 @@ Result<void> Sgsr2::Init() {
 
   const VkDescriptorPoolSize sizes[] = {
       {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
-      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 10},
+      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 14},
       {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 7},
       {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2}};
   VkDescriptorPoolCreateInfo pool{};
@@ -471,8 +475,8 @@ void Sgsr2::Destroy(Image &image) {
 }
 
 void Sgsr2::DestroyImages() {
-  for (Image *image : {&depth_, &velocity_, &motion_, &luma_, &reactive_,
-                       &history_[0], &history_[1], &output_})
+  for (Image *image : {&depth_[0], &depth_[1], &velocity_, &motion_, &luma_[0], &luma_[1],
+                       &reactive_, &history_[0], &history_[1], &output_})
     Destroy(*image);
   bytes_ = 0;
   render_ = {};
@@ -493,8 +497,8 @@ Result<void> Sgsr2::Resize(VkCommandBuffer commands, VkExtent2D render,
                            VkExtent2D display) {
   // Buffers recorded earlier, submitted or not yet, may still read these.
   Retired retired{{}, frame_};
-  for (Image *image : {&depth_, &velocity_, &motion_, &luma_, &reactive_,
-                       &history_[0], &history_[1], &output_}) {
+  for (Image *image : {&depth_[0], &depth_[1], &velocity_, &motion_, &luma_[0], &luma_[1],
+                       &reactive_, &history_[0], &history_[1], &output_}) {
     if (image->image != VK_NULL_HANDLE)
       retired.images.push_back(std::exchange(*image, {}));
   }
@@ -506,8 +510,10 @@ Result<void> Sgsr2::Resize(VkCommandBuffer commands, VkExtent2D render,
   history_valid_ = false;
   constexpr VkImageUsageFlags kReadWrite =
       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-  NIGHTCAP_TRY(depth, MakeImage(render, VK_FORMAT_R32_SFLOAT, kReadWrite));
-  depth_ = depth;
+  for (Image &depth : depth_) {
+    NIGHTCAP_TRY(made, MakeImage(render, VK_FORMAT_R32_SFLOAT, kReadWrite));
+    depth = made;
+  }
   NIGHTCAP_TRY(velocity, MakeImage(render, VK_FORMAT_R8_UNORM,
                                    VK_IMAGE_USAGE_SAMPLED_BIT |
                                        VK_IMAGE_USAGE_TRANSFER_DST_BIT));
@@ -515,9 +521,12 @@ Result<void> Sgsr2::Resize(VkCommandBuffer commands, VkExtent2D render,
   NIGHTCAP_TRY(motion,
                MakeImage(render, VK_FORMAT_R16G16B16A16_SFLOAT, kReadWrite));
   motion_ = motion;
-  NIGHTCAP_TRY(luma, MakeImage(render, VK_FORMAT_R32_UINT, kReadWrite));
-  luma_ = luma;
-  NIGHTCAP_TRY(reactive, MakeImage(render, VK_FORMAT_R32_SFLOAT, kReadWrite));
+  for (Image &luma : luma_) {
+    NIGHTCAP_TRY(made, MakeImage(render, VK_FORMAT_R32_UINT, kReadWrite));
+    luma = made;
+  }
+  // The reactive mask and the previous-depth check's mismatch.
+  NIGHTCAP_TRY(reactive, MakeImage(render, VK_FORMAT_R16G16B16A16_SFLOAT, kReadWrite));
   reactive_ = reactive;
   for (Image &history : history_) {
     NIGHTCAP_TRY(made, MakeImage(display, VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -531,8 +540,9 @@ Result<void> Sgsr2::Resize(VkCommandBuffer commands, VkExtent2D render,
   display_ = display;
   history_valid_ = false;
 
-  const VkImage images[] = {depth_.image,      velocity_.image,   motion_.image,     luma_.image,
-                            reactive_.image,   history_[0].image, history_[1].image, output_.image};
+  const VkImage images[] = {depth_[0].image, depth_[1].image,   velocity_.image,   motion_.image,
+                            luma_[0].image,  luma_[1].image,
+                            reactive_.image, history_[0].image, history_[1].image, output_.image};
   ToGeneral(commands, images);
   // No motion vectors from the client: a zero velocity makes SGSR 2 reproject
   // depth. History's w carries over every frame, so it must start at 0, not
@@ -609,6 +619,9 @@ Result<void> Sgsr2::Record(VkCommandBuffer commands,
   params.same_camera = 1;
   params.min_lerp = inputs.camera.same_camera ? kStillLerp : 0.0F;
   params.reset = reset ? 1 : 0;
+  params.previous_jitter[0] = previous_jitter_[0];
+  params.previous_jitter[1] = previous_jitter_[1];
+  previous_jitter_ = inputs.camera.jitter;
   const VkDeviceSize offset = slot_index * kSlotBytes;
   std::memcpy(static_cast<char *>(params_mapped_) + offset, &params,
               sizeof params);
@@ -619,14 +632,16 @@ Result<void> Sgsr2::Record(VkCommandBuffer commands,
   const Image &next = history_[history_at_ ^ 1];
   Writes writes;
   writes.Sampled(depth_set, 0, nearest_, inputs.depth, inputs.depth_layout)
-      .Storage(depth_set, 1, depth_.view);
+      .Storage(depth_set, 1, depth_[frame_at_].view);
   writes.Buffer(convert_set, 0, params_, offset, sizeof params)
       .Sampled(convert_set, 1, nearest_, inputs.color, inputs.color_layout)
-      .Sampled(convert_set, 2, nearest_, depth_.view, VK_IMAGE_LAYOUT_GENERAL)
+      .Sampled(convert_set, 2, nearest_, depth_[frame_at_].view, VK_IMAGE_LAYOUT_GENERAL)
+      .Sampled(convert_set, 9, nearest_, depth_[frame_at_ ^ 1].view, VK_IMAGE_LAYOUT_GENERAL)
+      .Sampled(convert_set, 10, nearest_, luma_[frame_at_ ^ 1].view, VK_IMAGE_LAYOUT_GENERAL)
       .Sampled(convert_set, 3, nearest_, velocity_.view,
                VK_IMAGE_LAYOUT_GENERAL)
       .Storage(convert_set, 4, motion_.view)
-      .Storage(convert_set, 5, luma_.view)
+      .Storage(convert_set, 5, luma_[frame_at_].view)
       // Without a solid-only image the shader reads none; the scene stands in.
       .Sampled(convert_set, 7, nearest_, opaque ? inputs.opaque : inputs.color,
                opaque ? inputs.opaque_layout : inputs.color_layout)
@@ -634,7 +649,7 @@ Result<void> Sgsr2::Record(VkCommandBuffer commands,
   writes.Buffer(upscale_set, 0, params_, offset, sizeof params)
       .Sampled(upscale_set, 1, linear_, previous.view, VK_IMAGE_LAYOUT_GENERAL)
       .Sampled(upscale_set, 2, linear_, motion_.view, VK_IMAGE_LAYOUT_GENERAL)
-      .Sampled(upscale_set, 3, nearest_, luma_.view, VK_IMAGE_LAYOUT_GENERAL)
+      .Sampled(upscale_set, 3, nearest_, luma_[frame_at_].view, VK_IMAGE_LAYOUT_GENERAL)
       .Storage(upscale_set, 4, output_.view)
       .Storage(upscale_set, 5, next.view)
       .Buffer(upscale_set, 6, measured_, offset,
@@ -647,8 +662,7 @@ Result<void> Sgsr2::Record(VkCommandBuffer commands,
   // The previous frame's draw read the output and history this frame writes.
   Barrier(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-  const DepthPush push{{render_.width, render_.height},
-                       static_cast<std::int32_t>(inputs.depth_samples)};
+  const DepthPush push{{render_.width, render_.height}};
   vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
                     inputs.depth_samples > 1 ? depth_multisampled_
                                              : depth_single_);
@@ -677,6 +691,7 @@ Result<void> Sgsr2::Record(VkCommandBuffer commands,
           VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
 
   history_at_ ^= 1;
+  frame_at_ ^= 1;
   history_valid_ = true;
   shown_set_ = shown_set;
   return {};
@@ -707,8 +722,13 @@ void Sgsr2::Measure(std::size_t slot) {
                               static_cast<double>(all),
                error(s[4], s[3]), error(s[5], s[3]), error(s[1], s[0]),
                error(s[2], s[0]));
-  std::fprintf(stderr, "[upscale] SGSR 2 reactive mask: %.2f%% of pixels\n",
-               s[7] == 0 ? 0.0 : 100.0 * static_cast<double>(s[6]) / static_cast<double>(s[7]));
+  const auto share = [&s](std::uint64_t count) {
+    return s[7] == 0 ? 0.0 : 100.0 * static_cast<double>(count) / static_cast<double>(s[7]);
+  };
+  std::fprintf(stderr,
+               "[upscale] SGSR 2 reactive mask: %.2f%% of pixels; history dropped: %.2f%% (for colour %.2f%%); "
+               "camera-held motion: %.2f%%\n",
+               share(s[6]), share(s[8]), share(s[10]), share(s[9]));
   measured_sums_ = {};
 }
 

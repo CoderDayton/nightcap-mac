@@ -115,7 +115,7 @@ class Sgsr2 final {
   VkBuffer measured_ = VK_NULL_HANDLE;
   VmaAllocation_T* measured_memory_ = nullptr;
   void* measured_mapped_ = nullptr;
-  std::array<std::uint64_t, 8> measured_sums_{};
+  std::array<std::uint64_t, 11> measured_sums_{};
   std::vector<Slot> slots_;
   std::uint64_t frame_ = 0;
   // The last Record's output, from its slot's pool: a buffer recorded before
@@ -129,10 +129,14 @@ class Sgsr2 final {
 
   VkExtent2D render_{};
   VkExtent2D display_{};
-  Image depth_;
+  // This frame's depth and luma at frame_at_ and the last one's beside them,
+  // for the previous-depth check and the camera-held motion's patch match.
+  std::array<Image, 2> depth_;
+  std::uint32_t frame_at_ = 0;
+  std::array<float, 2> previous_jitter_{};
   Image velocity_;
   Image motion_;
-  Image luma_;
+  std::array<Image, 2> luma_;
   Image reactive_;
   std::array<Image, 2> history_;
   Image output_;

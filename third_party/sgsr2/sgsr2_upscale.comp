@@ -52,9 +52,10 @@ layout(binding = 7) uniform highp sampler2D ReactiveMask;
 
 layout(constant_id = 0) const bool kMeasure = false;
 // Still then moving pixels: count, luma error with motion, without, in 1/256;
-// then reactive pixels and all pixels.
-layout(binding = 6, std430) buffer Measured { uint sums[8]; } measured;
-shared uint groupSums[8];
+// then reactive pixels, all pixels, pixels whose history was dropped, those
+// on the camera-held motion, and those dropped for colour.
+layout(binding = 6, std430) buffer Measured { uint sums[11]; } measured;
+shared uint groupSums[11];
 
 layout(binding = 0) uniform Params
 {
@@ -71,6 +72,7 @@ layout(binding = 0) uniform Params
     float                MinLerpContribution;
     uint                 sameCameraFrmNum;
     uint                 reset;
+    vec2                 previousJitter;
 } params;
 
 // Catmull-Rom over 4x4 texels from 5 bilinear taps (the corner taps' weights
@@ -138,11 +140,16 @@ void main()
     vec4 History = SampleHistory(PrevUV);
     vec3 HistoryColor = History.xyz;
     float Historyw = History.w;
-    float Wfactor = clamp(textureLod(ReactiveMask, Jitteruv, 0.0).x, 0.0, 1.0);
+    vec4 masks = textureLod(ReactiveMask, Jitteruv, 0.0);
+    float Wfactor = clamp(masks.x, 0.0, 1.0);
+    // Where last frame held another surface there is no history: the pixel
+    // is rebuilt as on a reset, with the widest kernel.
+    float mismatch = clamp(masks.y, 0.0, 1.0);
+    depthfactor = max(depthfactor, mismatch);
 
     /////upsample and compute box
     vec4 Upsampledcw = vec4(0.0);
-    float kernelfactor = clamp(Wfactor + float(params.reset), 0.0, 1.0);
+    float kernelfactor = clamp(Wfactor + float(params.reset) + mismatch, 0.0, 1.0);
     float biasmax = Biasmax_viewportXScale - Biasmax_viewportXScale * kernelfactor;
     float biasmin = max(1.0f, 0.3 + 0.3 * biasmax);
     float biasfactor = max(0.25f * depthfactor, kernelfactor);
@@ -334,12 +341,15 @@ void main()
 
     if (kMeasure)
     {
-        if (gl_LocalInvocationIndex < 8u) groupSums[gl_LocalInvocationIndex] = 0u;
+        if (gl_LocalInvocationIndex < 11u) groupSums[gl_LocalInvocationIndex] = 0u;
         barrier();
         // Moving: over a display pixel a frame (Motion is in NDC, 2 per screen).
         uint at = motion_viewport_len > 2.0 ? 3u : 0u;
         atomicAdd(groupSums[7], 1u);
         if (Wfactor > 0.01) atomicAdd(groupSums[6], 1u);
+        if (mismatch > 0.99) atomicAdd(groupSums[8], 1u);
+        if (masks.z > 0.5) atomicAdd(groupSums[9], 1u);
+        if (masks.w > 0.99) atomicAdd(groupSums[10], 1u);
         if (params.reset == 0u)
         {
             float still = SampleHistory(Hruv).x;
@@ -348,7 +358,7 @@ void main()
             atomicAdd(groupSums[at + 2u], uint(abs(still - Upsampledcw.x) * 256.0));
         }
         barrier();
-        if (gl_LocalInvocationIndex < 8u) atomicAdd(measured.sums[gl_LocalInvocationIndex], groupSums[gl_LocalInvocationIndex]);
+        if (gl_LocalInvocationIndex < 11u) atomicAdd(measured.sums[gl_LocalInvocationIndex], groupSums[gl_LocalInvocationIndex]);
     }
 
 	float OneMinusWfactor = 1.0f - Wfactor;

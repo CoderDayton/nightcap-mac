@@ -199,8 +199,9 @@ class CommandBuffer final {
   // `again` re-sends a draw's state without counting the draw twice.
   Result<VkCommandBuffer> PrepareDraw(Primitive primitive, bool again = false);
   // After PrepareDraw: the scene texture swapped out for SGSR 2's result, to
-  // put back after the draw, or null.
-  Result<std::shared_ptr<Texture>> UpscaleScene(VkCommandBuffer commands);
+  // put back after the draw, or null. Sends the draw's state again whenever
+  // it stopped rendering, the swap failed or not.
+  Result<std::shared_ptr<Texture>> UpscaleScene(VkCommandBuffer commands, Primitive primitive);
   // Before PrepareDraw: copies the 3D scene for SGSR 2's reactive mask at its
   // first see-through draw.
   Result<void> CaptureSolidScene();

@@ -7,11 +7,15 @@
 #include <gtest/gtest.h>
 #include <vk_mem_alloc.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <mutex>
+#include <vector>
 
 namespace nightcap::upscale {
 namespace {
@@ -237,6 +241,213 @@ TEST_F(Sgsr2Test, UpscalesAFlatSceneToItsColour) {
     EXPECT_EQ(pixel[3], 255);
   }
   EXPECT_GT((*sgsr2)->bytes(), 0U);
+}
+
+class Sgsr2RampTest : public Sgsr2Test {
+ protected:
+  // The camera slides this far (clip units at the near depth) a frame to
+  // move the picture 4 render pixels: 4 * 2 / 64 at w = 0.2.
+  static constexpr float kStep = 0.025F;
+
+  void SetUp() override {
+    Sgsr2Test::SetUp();
+    if (IsSkipped() || HasFatalFailure()) return;
+    constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    for (const int offset : {1, 0, -4, -8, -12, -16}) {
+      colors_[offset] = Make(kRender, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+    for (Image& image : depths_) image = Make(kRender, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT);
+    target_ = Make(kDisplay, VK_FORMAT_R8G8B8A8_UNORM,
+                   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    VkBufferCreateInfo buffer{};
+    buffer.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer.size = std::size_t{kRender.width} * kRender.height * 4 * (colors_.size() + 1);
+    buffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    VmaAllocationCreateInfo host{};
+    host.usage = VMA_MEMORY_USAGE_AUTO;
+    host.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VmaAllocationInfo mapped{};
+    ASSERT_EQ(vmaCreateBuffer(device_->allocator(), &buffer, &host, &staging_, &staging_memory_, &mapped), VK_SUCCESS);
+    auto* texels = static_cast<std::uint32_t*>(mapped.pMappedData);
+    std::size_t at = 0;
+    for (const auto& [offset, image] : colors_) {
+      for (std::uint32_t y = 0; y < kRender.height; ++y) {
+        for (std::uint32_t x = 0; x < kRender.width; ++x) texels[at++] = Ramp(static_cast<int>(x) + offset);
+      }
+    }
+    auto* edge = reinterpret_cast<float*>(texels + at);
+    for (std::uint32_t y = 0; y < kRender.height; ++y) {
+      for (std::uint32_t x = 0; x < kRender.width; ++x) *edge++ = x < 32 ? kDepths[1] : kDepths[0];
+    }
+    vmaFlushAllocation(device_->allocator(), staging_memory_, 0, VK_WHOLE_SIZE);
+    buffer.size = std::size_t{kDisplay.width} * kDisplay.height * 4;
+    buffer.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    host.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    ASSERT_EQ(vmaCreateBuffer(device_->allocator(), &buffer, &host, &readback_, &readback_memory_, &readback_info_),
+              VK_SUCCESS);
+    Run([&](VkCommandBuffer commands) {
+      VkDeviceSize from = 0;
+      for (const auto& [offset, image] : colors_) {
+        Layout(commands, image.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkBufferImageCopy copy{};
+        copy.bufferOffset = from;
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {kRender.width, kRender.height, 1};
+        vkCmdCopyBufferToImage(commands, staging_, image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+        Layout(commands, image.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        from += VkDeviceSize{kRender.width} * kRender.height * 4;
+      }
+      const VkImageSubresourceRange range{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+      for (std::size_t i = 0; i < depths_.size(); ++i) {
+        Layout(commands, depths_[i].image, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        if (i < kDepths.size()) {
+          const VkClearDepthStencilValue value{kDepths[i], 0};
+          vkCmdClearDepthStencilImage(commands, depths_[i].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &value, 1,
+                                      &range);
+        } else {
+          VkBufferImageCopy copy{};
+          copy.bufferOffset = from;
+          copy.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+          copy.imageExtent = {kRender.width, kRender.height, 1};
+          vkCmdCopyBufferToImage(commands, staging_, depths_[i].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+        }
+        Layout(commands, depths_[i].image, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+      }
+      Layout(commands, target_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    });
+  }
+  void TearDown() override {
+    if (staging_ != VK_NULL_HANDLE) vmaDestroyBuffer(device_->allocator(), staging_, staging_memory_);
+    Sgsr2Test::TearDown();
+  }
+
+  // Grey, 0 left of x = 16 and 1 right of x = 48.
+  static std::uint32_t Ramp(int x) {
+    const auto v = static_cast<std::uint32_t>(std::clamp((x - 16) / 32.0, 0.0, 1.0) * 1023.0 + 0.5);
+    return v | v << 10 | v << 20 | 3U << 30;
+  }
+
+  struct Frame {
+    int offset = 0;
+    std::size_t depth = 1;
+    float camera_x = 0.0F;
+  };
+
+  std::vector<int> Upscale(const std::vector<Frame>& frames) {
+    std::vector<int> row;
+    auto sgsr2 = Sgsr2::Create(*device_, queue_lock_);
+    EXPECT_TRUE(sgsr2) << sgsr2.error().message;
+    if (!sgsr2) return row;
+    CameraHistory history;
+    for (const Frame& frame : frames) {
+      Camera camera;
+      camera.view_projection = {1, 0, 0, frame.camera_x, 0, 1, 0, 0, 0, 0, 0, 0.1F, 0, 0, -1, 0};
+      Run([&](VkCommandBuffer commands) {
+        SceneInputs inputs;
+        inputs.color = colors_.at(frame.offset).view;
+        inputs.depth = depths_[frame.depth].view;
+        inputs.render = kRender;
+        inputs.display = kDisplay;
+        inputs.camera = history.Next(camera);
+        ASSERT_TRUE((*sgsr2)->Record(commands, inputs));
+        VkRenderingAttachmentInfo attachment{};
+        attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        attachment.imageView = target_.view;
+        attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        VkRenderingInfo rendering{};
+        rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+        rendering.renderArea.extent = kDisplay;
+        rendering.layerCount = 1;
+        rendering.colorAttachmentCount = 1;
+        rendering.pColorAttachments = &attachment;
+        vkCmdBeginRendering(commands, &rendering);
+        DrawTarget draw;
+        draw.colors[0] = VK_FORMAT_R8G8B8A8_UNORM;
+        draw.color_count = 1;
+        const VkViewport viewport{0, 0, static_cast<float>(kDisplay.width), static_cast<float>(kDisplay.height), 0, 1};
+        ASSERT_TRUE((*sgsr2)->Draw(commands, draw, viewport, {{0, 0}, kDisplay}));
+        vkCmdEndRendering(commands);
+      });
+    }
+    Run([&](VkCommandBuffer commands) {
+      Layout(commands, target_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+      VkBufferImageCopy copy{};
+      copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      copy.imageExtent = {kDisplay.width, kDisplay.height, 1};
+      vkCmdCopyImageToBuffer(commands, target_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_, 1, &copy);
+      Layout(commands, target_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    });
+    vmaInvalidateAllocation(device_->allocator(), readback_memory_, 0, VK_WHOLE_SIZE);
+    const auto* pixels = static_cast<const std::uint8_t*>(readback_info_.pMappedData);
+    for (std::uint32_t x = 40; x < 88; ++x) row.push_back(pixels[(std::size_t{32} * kDisplay.width + x) * 4]);
+    return row;
+  }
+
+  static double Difference(const std::vector<int>& a, const std::vector<int>& b) {
+    double sum = 0.0;
+    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) sum += std::abs(a[i] - b[i]);
+    return a.empty() ? 0.0 : sum / static_cast<double>(a.size());
+  }
+
+  // Reverse-Z: 0.5 is twice as near as 0.25.
+  static constexpr std::array<float, 2> kDepths{0.25F, 0.5F};
+  std::map<int, Image> colors_;
+  // kDepths, then the near one left of x = 32 and the far one right of it.
+  std::array<Image, 3> depths_{};
+  Image target_;
+  VkBuffer staging_ = VK_NULL_HANDLE;
+  VmaAllocation staging_memory_ = nullptr;
+  VmaAllocationInfo readback_info_{};
+};
+
+// Last frame's picture is one render pixel to the left of this frame's, so
+// it stays inside the colour box and only the depth can rule it out. Where
+// the depth is unchanged SGSR 2 keeps it; where a nearer surface took the
+// pixel's place it must show this frame alone, as a first frame does.
+TEST_F(Sgsr2RampTest, DropsHistoryWhereLastFrameHeldAnotherSurface) {
+  const std::vector<int> alone = Upscale({{1, 0}});
+  const std::vector<int> kept = Upscale({{0, 0}, {0, 0}, {0, 0}, {0, 0}, {1, 0}});
+  const std::vector<int> dropped = Upscale({{0, 0}, {0, 0}, {0, 0}, {0, 0}, {1, 1}});
+  ASSERT_EQ(alone.size(), 48U);
+  EXPECT_GT(Difference(kept, alone), 2.0) << "the test's history should have shown through";
+  EXPECT_LT(Difference(dropped, alone), 0.5) << "history from another surface was kept";
+}
+
+// A still camera over a depth edge keeps its history on both sides of it.
+TEST_F(Sgsr2RampTest, KeepsHistoryBesideADepthEdge) {
+  const std::vector<int> flat = Upscale(std::vector<Frame>(5, Frame{0, 1, 0.0F}));
+  const std::vector<int> edged = Upscale(std::vector<Frame>(5, Frame{0, 2, 0.0F}));
+  ASSERT_EQ(flat.size(), 48U);
+  int worst = 0;
+  for (std::size_t i = 0; i < flat.size(); ++i) worst = std::max(worst, std::abs(flat[i] - edged[i]));
+  EXPECT_LE(worst, 1) << "history was dropped beside the edge";
+}
+
+// The camera slides 4 render pixels a frame. Over a picture that moves with
+// it (the player's character) and one that stays in the world, the result
+// must be near what a still camera gives; a still camera blends history
+// differently, which leaves about 2 levels (camera motion alone gives 6.5).
+TEST_F(Sgsr2RampTest, FollowsWhatMovesWithTheCameraAndWhatStaysInTheWorld) {
+  std::vector<Frame> held;
+  std::vector<Frame> world;
+  for (int k = 0; k < 5; ++k) {
+    held.push_back({0, 1, kStep * static_cast<float>(k)});
+    world.push_back({-4 * k, 1, kStep * static_cast<float>(k)});
+  }
+  const std::vector<int> held_still = Upscale(std::vector<Frame>(5, Frame{0, 1, 0.0F}));
+  const std::vector<int> world_still = Upscale(std::vector<Frame>(5, Frame{-16, 1, 0.0F}));
+  ASSERT_EQ(held_still.size(), 48U);
+  EXPECT_LT(Difference(Upscale(held), held_still), 2.5) << "what moves with the camera smeared";
+  EXPECT_LT(Difference(Upscale(world), world_still), 1.0) << "the still world smeared";
 }
 
 // A buffer recorded before a resize is submitted after it: what it bound must

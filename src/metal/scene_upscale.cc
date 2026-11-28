@@ -499,7 +499,7 @@ upscale::Sgsr2* SceneUpscaler::Sgsr2() {
   return sgsr2_.get();
 }
 
-Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer commands) {
+Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer commands, Primitive primitive) {
   State& state = *state_;
   PassScene& scene = state.scene;
   if (!SceneUpscaling() || scene.upscaled || scene.color == nullptr || !scene.color->is_drawable()) return nullptr;
@@ -581,6 +581,7 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   state.render.dirty = kDirtyEverything;
   if (!done) {
     std::fprintf(stderr, "[upscale] SGSR 2 skipped a frame: %s\n", done.error().message.c_str());
+    NIGHTCAP_TRY_VOID(PrepareDraw(primitive, true));
     return nullptr;
   }
   upscaler.Swapped();
@@ -588,6 +589,10 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   state.Touch(*shown);
   std::shared_ptr<Texture> replaced = source;
   SetTexture(air::Stage::kFragment, 0, *shown);
+  if (Result<VkCommandBuffer> again = PrepareDraw(primitive, true); !again) {
+    SetTexture(air::Stage::kFragment, 0, replaced);
+    return std::unexpected(again.error());
+  }
   return replaced;
 }
 

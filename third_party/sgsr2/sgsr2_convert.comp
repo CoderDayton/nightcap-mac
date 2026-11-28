@@ -12,6 +12,10 @@
 // Vulkan bindings, unique within set 0, and a plain uniform block. Adds the
 // reactive mask SGSR 2 lacks, as FSR 2 builds it (ffx_fsr2_autogen_reactive_pass
 // with its sample's settings, then PreProcessReactiveMasks' dilation): see RawReactive and the end of main.
+// Adds a previous-depth check, as camera-only motion is wrong for whatever
+// moves on its own (see DepthMismatch), and a second motion, none on screen,
+// for what moves with the camera, such as the player's character (see the
+// end of main).
 
 vec2 decodeVelocityFromTexture(vec2 ev) {
     const float inv_div = 1.0f / (0.499f * 0.5f);
@@ -41,9 +45,14 @@ layout(binding = 2) uniform highp sampler2D InputDepth;
 layout(binding = 3) uniform highp sampler2D InputVelocity;
 layout(binding = 4, rgba16f) uniform writeonly mediump image2D MotionDepthClipAlphaBuffer;
 layout(binding = 5, r32ui) uniform writeonly highp uimage2D YCoCgColor;
+// Last frame's InputDepth and YCoCgColor.
+layout(binding = 9) uniform highp sampler2D PreviousDepth;
+layout(binding = 10) uniform highp usampler2D PreviousYCoCg;
 // The scene as it was before its first see-through draw, and the mask out.
 layout(binding = 7) uniform highp sampler2D OpaqueColor;
-layout(binding = 8, r32f) uniform writeonly highp image2D ReactiveMask;
+// Red the reactive mask; green how much history to drop; blue 1 where the
+// pixel took the camera-held motion; alpha the part of green from colour.
+layout(binding = 8, rgba16f) uniform writeonly mediump image2D ReactiveMask;
 
 layout(binding = 0) uniform Params
 {
@@ -60,8 +69,56 @@ layout(binding = 0) uniform Params
     float                MinLerpContribution;
     uint                 bSameCamera;
     uint                 reset;
+    vec2                 previousJitter;
 } params;
 
+// Relative distance two depths may differ by and still be one surface.
+const float kSlack = 0.05;
+// Mean tone-mapped luma difference of a patch above which neither motion
+// explains the pixel; its history is gone at twice this. Tunable.
+const float kMaxError = 0.08;
+const ivec2 kCross[5] = ivec2[5](ivec2(0, 0), ivec2(0, -1), ivec2(-1, 0), ivec2(1, 0), ivec2(0, 1));
+
+
+// How surely last frame held a different surface where this pixel's was,
+// 0 to 1. With reverse-Z, z = 1 - depth is proportional to 1 / distance, so
+// a relative difference in z is the relative difference in distance. The
+// expected z must lie within the 2x2 texels around `uv` (the footprint the
+// history is read from), widened by kSlack; at 2 kSlack outside it is 1.
+float DepthMismatch(vec2 uv, float expected)
+{
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
+    vec4 z = vec4(1.0) - textureGather(PreviousDepth, uv, 0);
+    float lo = min(min(z.x, z.y), min(z.z, z.w)) * (1.0 - kSlack);
+    float hi = max(max(z.x, z.y), max(z.z, z.w)) * (1.0 + kSlack);
+    float outside = max(max(lo - expected, expected - hi), 0.0);
+    return clamp(outside / max(expected * kSlack, 1.0e-7), 0.0, 1.0);
+}
+
+// YCoCgColor's luma: the colour over (its largest channel + exposure).
+float ToneLuma(vec3 rgb)
+{
+    rgb /= max(max(rgb.r, rgb.g), rgb.b) + params.preExposure;
+    return 0.25 * (rgb.r + 2.0 * rgb.g + rgb.b);
+}
+
+// Last frame's luma at `at` in render pixels (texel centres at + 0.5),
+// bilinear by hand: integer images are not filtered.
+float PreviousLuma(vec2 at)
+{
+    uvec4 packed = textureGather(PreviousYCoCg, at * params.ViewportSizeInverse, 0);
+    vec4 luma = vec4(packed >> 21u) / 2047.5;
+    vec2 f = fract(at - 0.5);
+    return mix(mix(luma.w, luma.z, f.x), mix(luma.x, luma.y, f.x), f.y);
+}
+
+// Weighted mean luma difference of the cross patch against last frame at `at`.
+float PatchError(vec2 at, float lumas[5], float weights[5], float total)
+{
+    float sum = 0.0;
+    for (int i = 0; i < 5; ++i) sum += weights[i] * abs(lumas[i] - PreviousLuma(at + vec2(kCross[i])));
+    return sum / total;
+}
 
 void main()
 {
@@ -113,6 +170,10 @@ void main()
     vec4 EncodedVelocity = texelFetch(InputVelocity, ivec2(gl_GlobalInvocationID.xy), 0);
 
     vec2 motion;
+    float mismatch = 0.0;
+    bool reprojected = false;
+    vec2 previousUV = vec2(0.0);
+    float expectedZ = 0.0;
     if (EncodedVelocity.x > 0.0)
     {
         motion = decodeVelocityFromTexture(EncodedVelocity.xy);
@@ -128,6 +189,19 @@ void main()
         vec4 PreClip = params.clipToPrevClip[3] + ((params.clipToPrevClip[2] * Position.z) + ((params.clipToPrevClip[1] * ScreenPos.y) + (params.clipToPrevClip[0] * ScreenPos.x)));
         vec2 PreScreen = PreClip.xy / PreClip.w;
         motion = Position.xy - PreScreen;
+        // clipToPrevClip ends in the client's reverse-Z clip space; the sky
+        // (nothing drawn) is skipped, as it has no distance to compare. The
+        // check follows the pixel's own depth: the nearest of its 3x3 would
+        // fail on the far side of every edge.
+        float ownDepth = texelFetch(InputDepth, ivec2(InputPos), 0).r;
+        if (params.reset == 0u && ownDepth < 1.0 - 1.0e-05f)
+        {
+            vec4 OwnClip = params.clipToPrevClip[3] + ((params.clipToPrevClip[2] * ownDepth) + ((params.clipToPrevClip[1] * ScreenPos.y) + (params.clipToPrevClip[0] * ScreenPos.x)));
+            vec2 OwnScreen = OwnClip.xy / OwnClip.w;
+            reprojected = true;
+            previousUV = vec2(0.5 * OwnScreen.x + 0.5, 0.5 - 0.5 * OwnScreen.y);
+            expectedZ = OwnClip.z / OwnClip.w;
+        }
     }
 
     ////////////compute luma
@@ -148,6 +222,53 @@ void main()
     uint z10 = uint(Colorycocg.z * 1023.5);
 
     imageStore(YCoCgColor, ivec2(gl_GlobalInvocationID.xy), uvec4(((x11 << 21u) | (y11 << 10u)) | z10));
+
+    // Two motions: the camera's (still world) and none on screen (held by
+    // the camera). The second is taken only on a clearly better patch match
+    // and a matching depth; when neither explains the pixel, history goes.
+    float held = 0.0;
+    float fromColour = 0.0;
+    if (reprojected)
+    {
+        ivec2 last = ivec2(params.renderSize) - 1;
+        float centreZ = 1.0 - texelFetch(InputDepth, ivec2(InputPos), 0).r;
+        float lumas[5];
+        float weights[5];
+        float total = 0.0;
+        // Neighbours on another surface than the centre's take no part.
+        for (int i = 0; i < 5; ++i)
+        {
+            ivec2 at = clamp(ivec2(InputPos) + kCross[i], ivec2(0), last);
+            lumas[i] = i == 0 ? Colorycocg.x : ToneLuma(texelFetch(InputColor, at, 0).rgb);
+            float z = 1.0 - texelFetch(InputDepth, at, 0).r;
+            weights[i] = 1.0 - clamp(abs(z - centreZ) / max(centreZ * kSlack, 1.0e-7) - 1.0, 0.0, 1.0);
+            total += weights[i];
+        }
+        // Each frame's texels are offset by its own jitter.
+        vec2 drift = params.previousJitter - params.jitterOffset;
+        vec2 moved = previousUV * vec2(params.renderSize) + drift;
+        vec2 kept = vec2(InputPos) + 0.5 + drift;
+        float movedError = PatchError(moved, lumas, weights, total);
+        float keptError = PatchError(kept, lumas, weights, total);
+        float keptMismatch = DepthMismatch(kept * ViewportSizeInverse, centreZ);
+        bool stays = keptMismatch < 0.5 && keptError <= kMaxError && keptError <= 0.5 * movedError &&
+                     movedError - keptError >= 0.01;
+        float error = movedError;
+        if (stays)
+        {
+            motion = vec2(0.0);
+            mismatch = keptMismatch;
+            error = keptError;
+            held = 1.0;
+        }
+        else
+        {
+            mismatch = DepthMismatch(moved * ViewportSizeInverse, expectedZ);
+        }
+        // Fewer taps on the centre's surface make the error less sure.
+        fromColour = clamp(error / kMaxError - 1.0, 0.0, 1.0) * (total / 5.0);
+        mismatch = max(mismatch, fromColour);
+    }
 
     mediump vec4 v29 = vec4(motion, depthclip, ColorMax);
     imageStore(MotionDepthClipAlphaBuffer, ivec2(gl_GlobalInvocationID.xy), v29);
@@ -179,5 +300,5 @@ void main()
             }
         }
     }
-    imageStore(ReactiveMask, ivec2(InputPos), vec4(reactive));
+    imageStore(ReactiveMask, ivec2(InputPos), vec4(reactive, mismatch, held, fromColour));
 }
