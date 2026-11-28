@@ -16,7 +16,8 @@
 // Adds a previous-depth check, as camera-only motion is wrong for whatever
 // moves on its own (see DepthMismatch), and a second motion, none on screen,
 // for what moves with the camera, such as the player's character (see
-// src/upscale/shaders/held_motion.glsl).
+// src/upscale/shaders/held_motion.glsl). Both read their neighbourhoods from a
+// tile in shared memory, each texel fetched and converted once (LoadTile).
 
 vec2 decodeVelocityFromTexture(vec2 ev) {
     const float inv_div = 1.0f / (0.499f * 0.5f);
@@ -85,8 +86,37 @@ float PreviousLuma(vec2 at)
 
 #include "held_motion.glsl"
 
+// The group's 8x8 pixels and a 1-texel border, edge-clamped as texelFetch
+// was: linear colour and ToneLuma, then 1 - depth and RawReactive.
+const int kTile = 10;
+shared vec4 tileColour[kTile * kTile];
+shared vec2 tileDepth[kTile * kTile];
+
+void LoadTile()
+{
+    ivec2 origin = ivec2(gl_WorkGroupID.xy) * 8 - 1;
+    ivec2 last = ivec2(params.renderSize) - 1;
+    for (int i = int(gl_LocalInvocationIndex); i < kTile * kTile; i += 64)
+    {
+        ivec2 at = clamp(origin + ivec2(i % kTile, i / kTile), ivec2(0), last);
+        vec3 s = texelFetch(InputColor, at, 0).rgb;
+        vec3 linear = LinearColor(s);
+        float raw = params.hasOpaque != 0.0 ? RawReactive(LinearColor(texelFetch(OpaqueColor, at, 0).rgb), linear) : 0.0;
+        tileColour[i] = vec4(linear, ToneLuma(s, params.preExposure));
+        tileDepth[i] = vec2(1.0 - texelFetch(InputDepth, at, 0).r, raw);
+    }
+    barrier();
+}
+
+int TileAt(ivec2 offset)
+{
+    ivec2 t = ivec2(gl_LocalInvocationID.xy) + 1 + offset;
+    return t.y * kTile + t.x;
+}
+
 void main()
 {
+    LoadTile();
     mediump float Exposure_co_rcp = params.preExposure;
     vec2 ViewportSizeInverse = params.ViewportSizeInverse.xy;
     uvec2 InputPos = gl_GlobalInvocationID.xy;
@@ -193,9 +223,16 @@ void main()
     float fromColour = 0.0;
     if (reprojected)
     {
-        HeldMotion choice = ChooseMotion(InputColor, InputDepth, ivec2(InputPos), params.renderSize, Colorycocg.x,
-                                         previousUV, expectedZ, params.jitterOffset, params.previousJitter,
-                                         params.preExposure);
+        float lumas[5];
+        float zs[5];
+        for (int i = 0; i < 5; ++i)
+        {
+            int t = TileAt(kCross[i]);
+            lumas[i] = i == 0 ? Colorycocg.x : tileColour[t].w;
+            zs[i] = tileDepth[t].x;
+        }
+        HeldMotion choice = ChooseMotionFrom(lumas, zs, ivec2(InputPos), params.renderSize, previousUV, expectedZ,
+                                             params.jitterOffset, params.previousJitter);
         if (choice.held)
         {
             motion = vec2(0.0);
@@ -213,16 +250,15 @@ void main()
     float reactive = 0.0;
     if (params.hasOpaque != 0.0)
     {
-        ivec2 last = ivec2(params.renderSize) - 1;
-        vec3 reference = LinearColor(texelFetch(InputColor, ivec2(InputPos), 0).rgb);
+        vec3 reference = tileColour[TileAt(ivec2(0))].rgb;
         vec3 colors[9];
         float raws[9];
         float sum = 0.0;
         for (int i = 0; i < 9; ++i)
         {
-            ivec2 at = clamp(ivec2(InputPos) + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), last);
-            colors[i] = LinearColor(texelFetch(InputColor, at, 0).rgb);
-            raws[i] = RawReactive(LinearColor(texelFetch(OpaqueColor, at, 0).rgb), colors[i]);
+            int t = TileAt(ivec2(i % 3 - 1, i / 3 - 1));
+            colors[i] = tileColour[t].rgb;
+            raws[i] = tileDepth[t].y;
             sum += raws[i];
         }
         if (sum > 0.0)

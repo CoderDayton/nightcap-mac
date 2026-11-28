@@ -54,25 +54,21 @@ struct HeldMotion
     float fromColour;
 };
 
+// `lumas` and `zs` are ToneLuma and 1 - depth over kCross, edge-clamped;
 // `previousUV` is where the camera's motion puts the pixel last frame and
 // `expectedZ` its reverse-Z there. The second motion is taken only on a
 // clearly better patch match and a matching depth.
-HeldMotion ChooseMotion(sampler2D color, sampler2D depth, ivec2 pixel, uvec2 renderSize, float centreLuma,
-                        vec2 previousUV, float expectedZ, vec2 jitter, vec2 previousJitter, float exposure)
+HeldMotion ChooseMotionFrom(float lumas[5], float zs[5], ivec2 pixel, uvec2 renderSize, vec2 previousUV,
+                            float expectedZ, vec2 jitter, vec2 previousJitter)
 {
-    ivec2 last = ivec2(renderSize) - 1;
     vec2 texel = 1.0 / vec2(renderSize);
-    float centreZ = 1.0 - texelFetch(depth, pixel, 0).r;
-    float lumas[5];
+    float centreZ = zs[0];
     float weights[5];
     float total = 0.0;
     // Neighbours on another surface than the centre's take no part.
     for (int i = 0; i < 5; ++i)
     {
-        ivec2 at = clamp(pixel + kCross[i], ivec2(0), last);
-        lumas[i] = i == 0 ? centreLuma : ToneLuma(texelFetch(color, at, 0).rgb, exposure);
-        float z = 1.0 - texelFetch(depth, at, 0).r;
-        weights[i] = 1.0 - clamp(abs(z - centreZ) / max(centreZ * kSlack, 1.0e-7) - 1.0, 0.0, 1.0);
+        weights[i] = 1.0 - clamp(abs(zs[i] - centreZ) / max(centreZ * kSlack, 1.0e-7) - 1.0, 0.0, 1.0);
         total += weights[i];
     }
     // Each frame's texels are offset by its own jitter.
@@ -91,4 +87,20 @@ HeldMotion ChooseMotion(sampler2D color, sampler2D depth, ivec2 pixel, uvec2 ren
     out_.fromColour = clamp(error / kMaxError - 1.0, 0.0, 1.0) * (total / 5.0);
     out_.mismatch = max(out_.mismatch, out_.fromColour);
     return out_;
+}
+
+// ChooseMotionFrom with its patch read from the scene's textures.
+HeldMotion ChooseMotion(sampler2D color, sampler2D depth, ivec2 pixel, uvec2 renderSize, float centreLuma,
+                        vec2 previousUV, float expectedZ, vec2 jitter, vec2 previousJitter, float exposure)
+{
+    ivec2 last = ivec2(renderSize) - 1;
+    float lumas[5];
+    float zs[5];
+    for (int i = 0; i < 5; ++i)
+    {
+        ivec2 at = clamp(pixel + kCross[i], ivec2(0), last);
+        lumas[i] = i == 0 ? centreLuma : ToneLuma(texelFetch(color, at, 0).rgb, exposure);
+        zs[i] = 1.0 - texelFetch(depth, at, 0).r;
+    }
+    return ChooseMotionFrom(lumas, zs, pixel, renderSize, previousUV, expectedZ, jitter, previousJitter);
 }
