@@ -42,9 +42,9 @@ fsr_pass() {
   emit kDepthResolveMultisampled -fshader-stage=compute -DMULTISAMPLED "$ours/depth.comp"
   emit kSaRcasVertex -fshader-stage=vertex "$ours/sa-rcas.vert"
   emit kSaRcasFragment -fshader-stage=fragment "$ours/sa-rcas.frag"
-  emit kSgsr2Convert -fshader-stage=compute -DREQUEST_NDC_Y_UP "$sgsr/sgsr2_convert.comp"
+  emit kSgsr2Convert -fshader-stage=compute -I"$ours" -DREQUEST_NDC_Y_UP "$sgsr/sgsr2_convert.comp"
   emit kSgsr2Upscale -fshader-stage=compute -DREQUEST_NDC_Y_UP "$sgsr/sgsr2_upscale.comp"
-  emit kFsr3Inputs -fshader-stage=compute "$ours/fsr3_inputs.comp"
+  emit kFsr3Inputs -fshader-stage=compute -I"$ours" "$ours/fsr3_inputs.comp"
   fsr_pass kFsr3PrepareInputs prepare_inputs
   fsr_pass kFsr3LumaPyramid luma_pyramid
   fsr_pass kFsr3ShadingChangePyramid shading_change_pyramid

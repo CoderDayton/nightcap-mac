@@ -47,6 +47,8 @@ class Fsr3 final : public Upscaler {
 
   Image motion_;
   Image reactive_;
+  // ToneLuma for held_motion.glsl's patch match, swapped each frame.
+  std::array<Image, 2> held_luma_;
   // FidelityFX's, named as in its SDK; pairs swap each frame.
   std::array<Image, 2> accumulation_;
   std::array<Image, 2> luma_;

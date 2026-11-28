@@ -352,7 +352,7 @@ class Sgsr2RampTest : public Sgsr2Test {
 
   std::vector<int> Upscale(const std::vector<Frame>& frames) {
     std::vector<int> row;
-    auto sgsr2 = Sgsr2::Create(*device_, queue_lock_);
+    auto sgsr2 = Upscaler::Create(kind_, *device_, queue_lock_);
     EXPECT_TRUE(sgsr2) << sgsr2.error().message;
     if (!sgsr2) return row;
     CameraHistory history;
@@ -412,6 +412,7 @@ class Sgsr2RampTest : public Sgsr2Test {
 
   // Reverse-Z: 0.5 is twice as near as 0.25.
   static constexpr std::array<float, 2> kDepths{0.25F, 0.5F};
+  UpscalerKind kind_ = UpscalerKind::kSgsr2;
   std::map<int, Image> colors_;
   // kDepths, then the near one left of x = 32 and the far one right of it.
   std::array<Image, 3> depths_{};
@@ -449,6 +450,23 @@ TEST_F(Sgsr2RampTest, KeepsHistoryBesideADepthEdge) {
 // must be near what a still camera gives; a still camera blends history
 // differently, which leaves about 2 levels (camera motion alone gives 6.5).
 TEST_F(Sgsr2RampTest, FollowsWhatMovesWithTheCameraAndWhatStaysInTheWorld) {
+  std::vector<Frame> held;
+  std::vector<Frame> world;
+  for (int k = 0; k < 5; ++k) {
+    held.push_back({0, 1, kStep * static_cast<float>(k)});
+    world.push_back({-4 * k, 1, kStep * static_cast<float>(k)});
+  }
+  const std::vector<int> held_still = Upscale(std::vector<Frame>(5, Frame{0, 1, 0.0F}));
+  const std::vector<int> world_still = Upscale(std::vector<Frame>(5, Frame{-16, 1, 0.0F}));
+  ASSERT_EQ(held_still.size(), 48U);
+  EXPECT_LT(Difference(Upscale(held), held_still), 2.5) << "what moves with the camera smeared";
+  EXPECT_LT(Difference(Upscale(world), world_still), 1.0) << "the still world smeared";
+}
+
+// FSR 3.1 takes the same choice of motion (held_motion.glsl).
+TEST_F(Sgsr2RampTest, Fsr3FollowsWhatMovesWithTheCameraAndWhatStaysInTheWorld) {
+  if (const char* why = Fsr3::Unsupported(*device_)) GTEST_SKIP() << why;
+  kind_ = UpscalerKind::kFsr3;
   std::vector<Frame> held;
   std::vector<Frame> world;
   for (int k = 0; k < 5; ++k) {

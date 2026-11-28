@@ -1,4 +1,5 @@
 #version 320 es
+#extension GL_GOOGLE_include_directive : require
 
 //============================================================================================================
 //
@@ -14,8 +15,8 @@
 // with its sample's settings, then PreProcessReactiveMasks' dilation): see RawReactive and the end of main.
 // Adds a previous-depth check, as camera-only motion is wrong for whatever
 // moves on its own (see DepthMismatch), and a second motion, none on screen,
-// for what moves with the camera, such as the player's character (see the
-// end of main).
+// for what moves with the camera, such as the player's character (see
+// src/upscale/shaders/held_motion.glsl).
 
 vec2 decodeVelocityFromTexture(vec2 ev) {
     const float inv_div = 1.0f / (0.499f * 0.5f);
@@ -72,36 +73,6 @@ layout(binding = 0) uniform Params
     vec2                 previousJitter;
 } params;
 
-// Relative distance two depths may differ by and still be one surface.
-const float kSlack = 0.05;
-// Mean tone-mapped luma difference of a patch above which neither motion
-// explains the pixel; its history is gone at twice this. Tunable.
-const float kMaxError = 0.08;
-const ivec2 kCross[5] = ivec2[5](ivec2(0, 0), ivec2(0, -1), ivec2(-1, 0), ivec2(1, 0), ivec2(0, 1));
-
-
-// How surely last frame held a different surface where this pixel's was,
-// 0 to 1. With reverse-Z, z = 1 - depth is proportional to 1 / distance, so
-// a relative difference in z is the relative difference in distance. The
-// expected z must lie within the 2x2 texels around `uv` (the footprint the
-// history is read from), widened by kSlack; at 2 kSlack outside it is 1.
-float DepthMismatch(vec2 uv, float expected)
-{
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
-    vec4 z = vec4(1.0) - textureGather(PreviousDepth, uv, 0);
-    float lo = min(min(z.x, z.y), min(z.z, z.w)) * (1.0 - kSlack);
-    float hi = max(max(z.x, z.y), max(z.z, z.w)) * (1.0 + kSlack);
-    float outside = max(max(lo - expected, expected - hi), 0.0);
-    return clamp(outside / max(expected * kSlack, 1.0e-7), 0.0, 1.0);
-}
-
-// YCoCgColor's luma: the colour over (its largest channel + exposure).
-float ToneLuma(vec3 rgb)
-{
-    rgb /= max(max(rgb.r, rgb.g), rgb.b) + params.preExposure;
-    return 0.25 * (rgb.r + 2.0 * rgb.g + rgb.b);
-}
-
 // Last frame's luma at `at` in render pixels (texel centres at + 0.5),
 // bilinear by hand: integer images are not filtered.
 float PreviousLuma(vec2 at)
@@ -112,13 +83,7 @@ float PreviousLuma(vec2 at)
     return mix(mix(luma.w, luma.z, f.x), mix(luma.x, luma.y, f.x), f.y);
 }
 
-// Weighted mean luma difference of the cross patch against last frame at `at`.
-float PatchError(vec2 at, float lumas[5], float weights[5], float total)
-{
-    float sum = 0.0;
-    for (int i = 0; i < 5; ++i) sum += weights[i] * abs(lumas[i] - PreviousLuma(at + vec2(kCross[i])));
-    return sum / total;
-}
+#include "held_motion.glsl"
 
 void main()
 {
@@ -223,51 +188,21 @@ void main()
 
     imageStore(YCoCgColor, ivec2(gl_GlobalInvocationID.xy), uvec4(((x11 << 21u) | (y11 << 10u)) | z10));
 
-    // Two motions: the camera's (still world) and none on screen (held by
-    // the camera). The second is taken only on a clearly better patch match
-    // and a matching depth; when neither explains the pixel, history goes.
+    // When neither motion explains the pixel, history goes (held_motion.glsl).
     float held = 0.0;
     float fromColour = 0.0;
     if (reprojected)
     {
-        ivec2 last = ivec2(params.renderSize) - 1;
-        float centreZ = 1.0 - texelFetch(InputDepth, ivec2(InputPos), 0).r;
-        float lumas[5];
-        float weights[5];
-        float total = 0.0;
-        // Neighbours on another surface than the centre's take no part.
-        for (int i = 0; i < 5; ++i)
-        {
-            ivec2 at = clamp(ivec2(InputPos) + kCross[i], ivec2(0), last);
-            lumas[i] = i == 0 ? Colorycocg.x : ToneLuma(texelFetch(InputColor, at, 0).rgb);
-            float z = 1.0 - texelFetch(InputDepth, at, 0).r;
-            weights[i] = 1.0 - clamp(abs(z - centreZ) / max(centreZ * kSlack, 1.0e-7) - 1.0, 0.0, 1.0);
-            total += weights[i];
-        }
-        // Each frame's texels are offset by its own jitter.
-        vec2 drift = params.previousJitter - params.jitterOffset;
-        vec2 moved = previousUV * vec2(params.renderSize) + drift;
-        vec2 kept = vec2(InputPos) + 0.5 + drift;
-        float movedError = PatchError(moved, lumas, weights, total);
-        float keptError = PatchError(kept, lumas, weights, total);
-        float keptMismatch = DepthMismatch(kept * ViewportSizeInverse, centreZ);
-        bool stays = keptMismatch < 0.5 && keptError <= kMaxError && keptError <= 0.5 * movedError &&
-                     movedError - keptError >= 0.01;
-        float error = movedError;
-        if (stays)
+        HeldMotion choice = ChooseMotion(InputColor, InputDepth, ivec2(InputPos), params.renderSize, Colorycocg.x,
+                                         previousUV, expectedZ, params.jitterOffset, params.previousJitter,
+                                         params.preExposure);
+        if (choice.held)
         {
             motion = vec2(0.0);
-            mismatch = keptMismatch;
-            error = keptError;
             held = 1.0;
         }
-        else
-        {
-            mismatch = DepthMismatch(moved * ViewportSizeInverse, expectedZ);
-        }
-        // Fewer taps on the centre's surface make the error less sure.
-        fromColour = clamp(error / kMaxError - 1.0, 0.0, 1.0) * (total / 5.0);
-        mismatch = max(mismatch, fromColour);
+        mismatch = choice.mismatch;
+        fromColour = choice.fromColour;
     }
 
     mediump vec4 v29 = vec4(motion, depthclip, ColorMax);

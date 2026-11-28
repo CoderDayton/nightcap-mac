@@ -25,8 +25,8 @@ constexpr std::uint32_t kLinearBinding = 1001;
 constexpr parts::Binding kLinear{kLinearBinding, VK_DESCRIPTOR_TYPE_SAMPLER};
 
 // Each pass's bindings, as its SPIR-V declares them.
-constexpr parts::Binding kInputsBindings[] = {
-    {0, kCombined}, {1, kCombined}, {2, kCombined}, {3, kStorage}, {4, kStorage}};
+constexpr parts::Binding kInputsBindings[] = {{0, kCombined}, {1, kCombined}, {2, kCombined}, {3, kStorage},
+                                              {4, kStorage},  {5, kCombined}, {6, kCombined}, {7, kStorage}};
 constexpr parts::Binding kPrepareInputsBindings[] = {{0, kTexture}, {1, kTexture}, {2, kTexture}, {3, kStorage},
                                                      {4, kStorage}, {5, kStorage}, {6, kStorage}, {7, kStorage},
                                                      {8, kBuffer}};
@@ -51,7 +51,7 @@ constexpr parts::Binding kAccumulateBindings[] = {{0, kTexture},  {1, kTexture},
                                                   kLinear};
 
 // One frame's eight sets.
-constexpr VkDescriptorPoolSize kPoolSizes[] = {{kCombined, 3},
+constexpr VkDescriptorPoolSize kPoolSizes[] = {{kCombined, 5},
                                                {kTexture, 40},
                                                {kStorage, 36},
                                                {kBuffer, 10},
@@ -96,8 +96,11 @@ struct InputsPush {
   float clip_to_previous[16];
   std::uint32_t render[2];
   std::uint32_t has_opaque;
-  std::uint32_t padding;
+  std::uint32_t reset;
+  float jitter[2];
+  float previous_jitter[2];
 };
+static_assert(sizeof(InputsPush) == 96);
 
 // The SPD constants sit apart from the main block, at the largest offset
 // alignment Vulkan allows.
@@ -186,7 +189,7 @@ std::vector<Upscaler::Image*> Fsr3::Images() {
           &luma_history_[0],  &luma_history_[1],   &intermediate_,          &shading_change_,
           &new_locks_,        &spd_mips_,          &farthest_depth_mip1_,   &spd_atomic_,
           &dilated_reactive_, &frame_info_,        &dilated_motion_,        &dilated_depth_,
-          &previous_nearest_depth_, &exposure_,    &transparency_};
+          &previous_nearest_depth_, &exposure_,    &transparency_, &held_luma_[0], &held_luma_[1]};
 }
 
 Result<void> Fsr3::MakeImages(VkExtent2D render, VkExtent2D display) {
@@ -204,6 +207,8 @@ Result<void> Fsr3::MakeImages(VkExtent2D render, VkExtent2D display) {
   const Made made[] = {
       {&motion_, render, VK_FORMAT_R16G16_SFLOAT, kReadWrite},
       {&reactive_, render, VK_FORMAT_R8_UNORM, kReadWrite},
+      {&held_luma_[0], render, VK_FORMAT_R16_SFLOAT, kCleared},
+      {&held_luma_[1], render, VK_FORMAT_R16_SFLOAT, kCleared},
       {&accumulation_[0], render, VK_FORMAT_R8_UNORM, kCleared},
       {&accumulation_[1], render, VK_FORMAT_R8_UNORM, kCleared},
       {&luma_[0], render, VK_FORMAT_R16_SFLOAT, kCleared},
@@ -240,7 +245,7 @@ void Fsr3::Prepare(VkCommandBuffer commands) {
   const VkClearColorValue zero{};
   for (const Image* image : {&accumulation_[0], &accumulation_[1], &luma_[0], &luma_[1], &upscaled_[0],
                              &upscaled_[1], &luma_history_[0], &luma_history_[1], &new_locks_, &spd_atomic_,
-                             &exposure_, &transparency_}) {
+                             &exposure_, &transparency_, &held_luma_[0], &held_luma_[1]}) {
     Clear(commands, image->image, zero);
   }
   odd_ = false;
@@ -342,7 +347,10 @@ Result<void> Fsr3::RecordPasses(VkCommandBuffer commands, const SceneInputs& inp
       .Sampled(in, 2, nearest, opaque ? inputs.opaque : inputs.color,
                opaque ? inputs.opaque_layout : inputs.color_layout)
       .Storage(in, 3, motion_.view)
-      .Storage(in, 4, reactive_.view);
+      .Storage(in, 4, reactive_.view)
+      .Sampled(in, 5, nearest, frame.previous_depth, VK_IMAGE_LAYOUT_GENERAL)
+      .Sampled(in, 6, linear(), held_luma_[odd_ ? 0 : 1].view, VK_IMAGE_LAYOUT_GENERAL)
+      .Storage(in, 7, held_luma_[odd_ ? 1 : 0].view);
   const auto cb = [&](VkDescriptorSet set, std::uint32_t binding) {
     writes.Buffer(set, binding, params(), frame.offset, sizeof(Constants));
   };
@@ -455,6 +463,11 @@ Result<void> Fsr3::RecordPasses(VkCommandBuffer commands, const SceneInputs& inp
   push.render[0] = render.width;
   push.render[1] = render.height;
   push.has_opaque = opaque ? 1 : 0;
+  push.reset = reset ? 1 : 0;
+  push.jitter[0] = inputs.camera.jitter[0];
+  push.jitter[1] = inputs.camera.jitter[1];
+  push.previous_jitter[0] = constants.previous_jitter[0];
+  push.previous_jitter[1] = constants.previous_jitter[1];
   vkCmdPushConstants(commands, stages_[kInputs].layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
 
   const VkExtent2D change_size{render.width / 2, render.height / 2};
