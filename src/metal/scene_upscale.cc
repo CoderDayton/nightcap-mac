@@ -12,6 +12,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "command_state.h"
 #include "gpu_timing.h"
@@ -256,6 +257,11 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
   }
   NotePass(pass);
   if (pass.color != nullptr && pass.color->is_drawable()) {
+    {
+      const std::lock_guard guard(lock_);
+      screen_area_ = pass.area;
+      frame_scene_taken_ = false;
+    }
     if (!pass.upscaled && pass.first_sampled.width != 0) {
       // Jitter only helps a frame the upscaler shows; the client's stretch would shake.
       engaged_.store(false, std::memory_order_relaxed);
@@ -274,6 +280,7 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
     GiveUp();
   }
   const std::lock_guard guard(lock_);
+  if (!scaled && !Same(pass.area, screen_area_)) return;
   bool kept = false;
   for (DrawnPart& part : drawn_) {
     if (part.texture.lock() == pass.color) {
@@ -287,7 +294,8 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
   }
   if (pass.depth == nullptr) return;
   if (pass.camera) {
-    scene_ = Scene{nullptr, pass.drawn, pass.area, *pass.camera, pass.opaque_taken};
+    if (!scaled && std::exchange(frame_scene_taken_, true)) return;
+    scene_ = Scene{nullptr, pass.drawn, pass.area, *pass.camera, pass.opaque_taken, pass.color};
     scene_->camera.jitter = pass.jitter.value_or(std::array<float, 2>{});
     if (pass.see_through_at != PassScene::kNoDraw) {
       if (pass.solid_after != 0) ++solid_after_passes_;
@@ -429,6 +437,8 @@ Result<void> CommandBuffer::CaptureSolidScene() {
     return {};
   }
   if (scene.see_through_at != PassScene::kNoDraw) return {};
+  SceneUpscaler& upscaler = state.device->upscaler();
+  if (!Smaller(scene.drawn, scene.area) && !upscaler.WholeScene(scene.area)) return {};
   scene.see_through_at = scene.draws;
 
   Texture& color = *scene.color;
@@ -439,7 +449,6 @@ Result<void> CommandBuffer::CaptureSolidScene() {
             std::min(static_cast<std::uint32_t>(std::lround(v.height)), scene.area.height)};
   }
   if (size.width == 0 || size.height == 0) return {};
-  SceneUpscaler& upscaler = state.device->upscaler();
   std::shared_ptr<Texture> opaque;
   {
     const std::lock_guard guard(upscaler.lock());
@@ -499,6 +508,11 @@ std::optional<SceneJitter> SceneUpscaler::PassJitter(VkExtent2D area) {
   return SceneJitter{upscale::JitterAt(jitter_index_, jitter_phases_), mip_bias_};
 }
 
+bool SceneUpscaler::WholeScene(VkExtent2D area) {
+  const std::lock_guard guard(lock_);
+  return Same(area, screen_area_) && !frame_scene_taken_;
+}
+
 SceneMatch SceneUpscaler::Candidates() {
   const std::lock_guard guard(lock_);
   SceneMatch out;
@@ -520,6 +534,12 @@ bool SceneMatch::Fits(const Texture* texture, VkExtent2D size) const {
     if (candidate == texture) return true;
   }
   return false;
+}
+
+void SceneUpscaler::NoteShownImage(bool own) {
+  if (std::exchange(shows_own_image_, own ? 1 : 0) == (own ? 1 : 0)) return;
+  std::fprintf(stderr, "[upscale] the screen shows %s\n",
+               own ? "the 3D pass's own image" : "an image made from the 3D pass after it ended");
 }
 
 void SceneUpscaler::Sharpened(const std::shared_ptr<Texture>& screen) {
@@ -590,6 +610,7 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   }
 
   const std::lock_guard guard(upscaler.lock());
+  upscaler.NoteShownImage(frame->color.lock() == source);
   upscale::Upscaler* const chosen = sharpen ? nullptr : upscaler.Upscaler();
   upscale::Sharpener* const sharpener = sharpen ? upscaler.SceneSharpener() : nullptr;
   if (chosen == nullptr && sharpener == nullptr) {

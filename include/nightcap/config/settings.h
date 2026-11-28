@@ -63,7 +63,7 @@ struct GraphicsSettings {
   // Percent of SA-RCAS's full sharpening, with an upscaler or with sharpen_without_upscaler.
   int sharpness = 80;
   NativeSharpening sharpen_without_upscaler = NativeSharpening::kOff;
-  // Temporal anti-aliasing of the 3D world at full size, while no upscaler runs.
+  // Temporal anti-aliasing of the 3D world at full size, with upscaler off.
   AntiAliasing anti_aliasing = AntiAliasing::kOff;
 };
 

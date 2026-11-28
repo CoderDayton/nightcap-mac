@@ -1256,7 +1256,8 @@ int main(int argc, char** argv, char** envp) {
       std::fprintf(stderr, "[upscale] SA-RCAS needs Metal; the 3D world is not sharpened\n");
     }
     nightcap::darwin::set_metal_scene_sharpness(graphics.sharpness, sharpen_alone);
-    const bool smoothing = !upscaling && graphics.anti_aliasing != nightcap::config::AntiAliasing::kOff;
+    const bool smoothing = graphics.upscaler == nightcap::config::Upscaler::kOff &&
+                           graphics.anti_aliasing != nightcap::config::AntiAliasing::kOff;
     const auto smoother = graphics.anti_aliasing == nightcap::config::AntiAliasing::kFsr3
                               ? nightcap::upscale::UpscalerKind::kFsr3
                               : nightcap::upscale::UpscalerKind::kTaa;

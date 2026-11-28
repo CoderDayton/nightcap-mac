@@ -100,6 +100,7 @@ class SceneUpscaler final {
     upscale::Camera camera;
     // Opaque() holds the scene before its see-through draws.
     bool opaque = false;
+    std::weak_ptr<Texture> color;
   };
 
   explicit SceneUpscaler(Device& device);
@@ -113,8 +114,13 @@ class SceneUpscaler final {
   // The scene drawn into a target of this size.
   std::optional<Scene> SceneSized(VkExtent2D area);
   SceneMatch Candidates();
+  // Whether a full-size pass of `area` can be this frame's 3D scene: the
+  // window's size, and the frame's first such pass with a camera. Icons and
+  // ViewportFrames draw 3D too, and later camera passes draw over the scene.
+  bool WholeScene(VkExtent2D area);
   // With the lock held. The upscaler showed the scene: a later frame needs its own.
   void Used(VkExtent2D render, VkExtent2D display, VkExtent2D area, const std::shared_ptr<Texture>& screen);
+  void NoteShownImage(bool own);
   // With the lock held. SA-RCAS alone showed the scene.
   void Sharpened(const std::shared_ptr<Texture>& screen);
   std::optional<SceneJitter> PassJitter(VkExtent2D area);
@@ -151,6 +157,9 @@ class SceneUpscaler final {
   // Without its depth, which is held weakly: a texture keeps its Device alive.
   std::optional<Scene> scene_;
   std::weak_ptr<Texture> scene_depth_;
+  VkExtent2D screen_area_{};
+  bool frame_scene_taken_ = false;
+  int shows_own_image_ = -1;
   std::optional<Scene> WithDepth() const;
   struct PassNote {
     VkExtent2D area{};
