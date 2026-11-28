@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -38,6 +39,9 @@ struct SceneInputs {
   VkExtent2D render{};
   VkExtent2D display{};
   Reprojection camera;
+  // Called before each GPU step with its name and with null after the last,
+  // so a trace can time the steps apart; empty when nothing is timed.
+  std::function<void(const char* step)> step;
 };
 
 struct DrawTarget {

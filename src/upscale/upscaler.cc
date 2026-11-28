@@ -266,6 +266,7 @@ Result<void> Upscaler::Record(VkCommandBuffer commands, const SceneInputs& input
 
   // The previous frame's draw read the output and history this frame writes.
   parts::Barrier(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+  if (inputs.step) inputs.step("depth");
   const DepthPush push{{render_.width, render_.height}};
   vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
                     inputs.depth_samples > 1 ? depth_multisampled_ : depth_single_);

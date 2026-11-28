@@ -220,12 +220,14 @@ Result<void> Sgsr2::RecordPasses(VkCommandBuffer commands, const SceneInputs& in
       .Sampled(upscale_set, 7, linear, reactive_.view, VK_IMAGE_LAYOUT_GENERAL);
   writes.Send(device_.device());
 
+  if (inputs.step) inputs.step("convert");
   vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, convert_);
   vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pass_pipeline_layout_, 0, 1, &convert_set, 0,
                           nullptr);
   vkCmdDispatch(commands, parts::Groups(render.width), parts::Groups(render.height), 1);
   parts::Barrier(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
 
+  if (inputs.step) inputs.step("upscale");
   vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, upscale_);
   vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pass_pipeline_layout_, 0, 1, &upscale_set, 0,
                           nullptr);

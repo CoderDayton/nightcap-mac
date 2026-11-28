@@ -144,24 +144,44 @@ PassTrace::~PassTrace() {
 }
 
 void PassTrace::Push(std::string line) {
-  if (stopped_) times_.push_back({lines_.size(), *std::exchange(stopped_, std::nullopt)});
+  if (stopped_) {
+    stopped_->line = lines_.size();
+    times_.push_back(*std::exchange(stopped_, std::nullopt));
+  }
   lines_.push_back(std::move(line));
 }
 
-void PassTrace::Start(VkCommandBuffer commands, const graphics::VulkanDevice& device) {
+bool PassTrace::Stamps(VkCommandBuffer commands, const graphics::VulkanDevice& device) {
   if (stamps_ == VK_NULL_HANDLE && device_ == nullptr) {
     device_ = &device;
     stamps_ = gpu_timing::MakeStamps(device, commands, kStamps);
   }
-  if (stamps_ == VK_NULL_HANDLE || used_ + 2 > kStamps) return;
+  return stamps_ != VK_NULL_HANDLE;
+}
+
+void PassTrace::Start(VkCommandBuffer commands, const graphics::VulkanDevice& device) {
+  if (!Stamps(commands, device) || used_ + 2 > kStamps) return;
   gpu_timing::Stamp(commands, stamps_, used_);
   started_ = used_++;
 }
 
+void PassTrace::Step(VkCommandBuffer commands, const graphics::VulkanDevice& device, const char* name) {
+  if (step_) {
+    gpu_timing::Stamp(commands, stamps_, used_);
+    times_.push_back({.line = lines_.size(), .start = step_->start, .end = used_++, .step = true});
+    lines_.push_back(std::format("frame {} step {}", frame_, step_->name));
+    step_.reset();
+  }
+  // Two stamps are kept back for the pass around the step.
+  if (name == nullptr || !Stamps(commands, device) || used_ + 4 > kStamps) return;
+  gpu_timing::Stamp(commands, stamps_, used_);
+  step_ = OpenStep{name, used_++};
+}
+
 void PassTrace::Stop(VkCommandBuffer commands) {
   if (!started_) return;
-  gpu_timing::Stamp(commands, stamps_, used_++);
-  stopped_ = std::exchange(started_, std::nullopt);
+  gpu_timing::Stamp(commands, stamps_, used_);
+  stopped_ = TracedTime{.start = *std::exchange(started_, std::nullopt), .end = used_++};
 }
 
 std::unique_ptr<TimedTrace> PassTrace::Flush(std::uint64_t buffer) {
@@ -197,10 +217,11 @@ void TimedTrace::Print() {
   }
   double total = 0.0;
   for (const TracedTime& time : times_) {
-    const std::size_t at = std::size_t{time.start} * 2;
-    if (results[at + 1] == 0 || results[at + 3] == 0) continue;
-    const double ms = gpu_timing::Milliseconds(device_, results[at], results[at + 2]);
-    total += ms;
+    const std::size_t from = std::size_t{time.start} * 2;
+    const std::size_t to = std::size_t{time.end} * 2;
+    if (results[from + 1] == 0 || results[to + 1] == 0) continue;
+    const double ms = gpu_timing::Milliseconds(device_, results[from], results[to]);
+    if (!time.step) total += ms;
     lines_[time.line] += std::format(" gpu {:.3f} ms", ms);
   }
   PrintLines(buffer_, lines_);

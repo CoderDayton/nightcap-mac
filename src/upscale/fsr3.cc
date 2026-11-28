@@ -117,6 +117,10 @@ void Clear(VkCommandBuffer commands, VkImage image, const VkClearColorValue& val
 
 VkExtent2D Half(VkExtent2D size) { return {std::max(1U, size.width / 2), std::max(1U, size.height / 2)}; }
 
+// The passes' names in a timed trace, in the order they run.
+constexpr const char* kStepNames[] = {"inputs",          "prepare inputs",     "luma pyramid",     "shading pyramid",
+                                      "shading change", "prepare reactivity", "luma instability", "accumulate"};
+
 }  // namespace
 
 const char* Fsr3::Unsupported(const graphics::VulkanDevice& device) {
@@ -442,6 +446,7 @@ Result<void> Fsr3::RecordPasses(VkCommandBuffer commands, const SceneInputs& inp
   // The SDK's clears: each frame the reprojected depth (to the far plane,
   // 1.0's bits), the SPD counter and mips; on a reset the accumulation it
   // reads and the frame info.
+  if (inputs.step) inputs.step("clears");
   parts::Barrier(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
   VkClearColorValue far{};
   far.uint32[0] = std::bit_cast<std::uint32_t>(1.0F);
@@ -481,8 +486,10 @@ Result<void> Fsr3::RecordPasses(VkCommandBuffer commands, const SceneInputs& inp
       {parts::Groups(render.width), parts::Groups(render.height)},
       {parts::Groups(display.width), parts::Groups(display.height)},
   }};
+  static_assert(std::size(kStepNames) == kPasses);
   for (std::size_t i = 0; i < kPasses; ++i) {
     if (i != 0) parts::Barrier(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    if (inputs.step) inputs.step(kStepNames[i]);
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, stages_[i].pipeline);
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, stages_[i].layout, 0, 1, &sets[i], 0, nullptr);
     vkCmdDispatch(commands, groups[i][0], groups[i][1], 1);

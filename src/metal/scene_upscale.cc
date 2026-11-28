@@ -429,6 +429,7 @@ Result<void> CommandBuffer::CaptureSolidScene() {
     state.StopRendering();
     ++state.counts.splits;
   }
+  if (state.trace.on()) state.trace.Step(commands, state.device->vulkan(), "opaque copy");
   Transition(commands, color, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
   Transition(commands, *opaque, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
   state.Touch(opaque);
@@ -444,6 +445,7 @@ Result<void> CommandBuffer::CaptureSolidScene() {
                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
   }
   Transition(commands, color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+  if (state.trace.on()) state.trace.Step(commands, state.device->vulkan(), nullptr);
   scene.opaque_taken = true;
   return {};
 }
@@ -574,9 +576,14 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   }
   const VkQueryPool timing =
       std::exchange(state.submission.upscale_timed, true) ? VK_NULL_HANDLE : state.submission.recording.timing;
+  if (state.trace.on()) {
+    inputs.step = [&state, commands](const char* name) { state.trace.Step(commands, state.device->vulkan(), name); };
+  }
   gpu_timing::Write(commands, timing, gpu_timing::kUpscaleStart);
   Result<void> done = chosen->Record(commands, inputs);
+  if (inputs.step) inputs.step("sharpen");
   if (done) done = ShowIn(commands, *chosen, **shown, display);
+  if (inputs.step) inputs.step(nullptr);
   gpu_timing::Write(commands, timing, gpu_timing::kUpscaleEnd);
   NIGHTCAP_TRY_VOID(state.BeginRendering());
   // Our pipelines left the client's state undefined: all of it is sent again.

@@ -24,10 +24,12 @@ inline constexpr std::uint64_t kPassTraceEvery = 600;
 
 void CountTracedFrame();
 
-// A pass's, dispatch's or copy's line and the timestamps around it.
 struct TracedTime {
   std::size_t line = 0;
   std::uint32_t start = 0;
+  std::uint32_t end = 0;
+  // A step, already counted in the pass around it.
+  bool step = false;
 };
 
 // A traced buffer whose lines carry GPU times, printed once its fence is done.
@@ -70,6 +72,10 @@ class PassTrace {
   // after Stop gets its GPU time.
   void Start(VkCommandBuffer commands, const graphics::VulkanDevice& device);
   void Stop(VkCommandBuffer commands);
+  // Times our own work, such as the upscaler's, step by step: ends the step
+  // before and starts `name`, or only ends it when null. Steps may sit inside
+  // a timed pass, outside a render pass instance.
+  void Step(VkCommandBuffer commands, const graphics::VulkanDevice& device, const char* name);
   // Prints the lines now, or hands them over to print after the fence when
   // they carry GPU times.
   std::unique_ptr<TimedTrace> Flush(std::uint64_t buffer);
@@ -77,6 +83,8 @@ class PassTrace {
  private:
   void Decide();
   void Push(std::string line);
+  // The pool, made at the first timed item; false when there is none.
+  bool Stamps(VkCommandBuffer commands, const graphics::VulkanDevice& device);
 
   bool decided_ = false;
   bool on_ = false;
@@ -94,7 +102,12 @@ class PassTrace {
   VkQueryPool stamps_ = VK_NULL_HANDLE;
   std::uint32_t used_ = 0;
   std::optional<std::uint32_t> started_;
-  std::optional<std::uint32_t> stopped_;
+  std::optional<TracedTime> stopped_;
+  struct OpenStep {
+    const char* name;
+    std::uint32_t start;
+  };
+  std::optional<OpenStep> step_;
   std::vector<TracedTime> times_;
 };
 
