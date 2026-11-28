@@ -126,8 +126,9 @@ struct StoreState {};
 
 Id store_create(void*, Id, void*, const Context*) { return make_ref(g_store, new StoreState); }
 
+// "Create": the caller owns the key and releases it, so it must not also sit in a pool.
 Id store_key(void*, Id domain, Id entity) {
-  return fnd::string_utf8(fnd::utf8_of(domain) + "/Network/Global/" + fnd::utf8_of(entity));
+  return fnd::new_string_utf8(fnd::utf8_of(domain) + "/Network/Global/" + fnd::utf8_of(entity));
 }
 
 Id store_copy_value(Id, Id key) {

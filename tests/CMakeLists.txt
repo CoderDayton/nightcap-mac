@@ -63,7 +63,8 @@ add_executable(darwin_test
   darwin/objc_test.cc
   darwin/pthread_test.cc
   darwin/spawn_test.cc
-  darwin/system_test.cc)
+  darwin/system_test.cc
+  darwin/systemconfiguration_test.cc)
 target_link_libraries(darwin_test PRIVATE
   Nightcap::Darwin
   Nightcap::CompileOptions
