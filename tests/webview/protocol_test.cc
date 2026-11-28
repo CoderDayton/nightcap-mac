@@ -6,13 +6,72 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cctype>
 #include <random>
 #include <string>
+#include <string_view>
 
 namespace nightcap::webview {
 namespace {
 
 using namespace std::string_literals;
+
+// WebKit's isValidUserAgentHeaderValue: product *( SP+ ( product / comment ) ),
+// product = token ["/" token].
+bool token_char(char c) {
+  return std::isalnum(static_cast<unsigned char>(c)) != 0 || std::string_view("!#$%&'*+-.^_`|~").find(c) != std::string_view::npos;
+}
+bool skip_token(std::string_view s, std::size_t& i) {
+  const std::size_t start = i;
+  while (i < s.size() && token_char(s[i])) ++i;
+  return i > start;
+}
+bool skip_product(std::string_view s, std::size_t& i) {
+  if (!skip_token(s, i)) return false;
+  if (i < s.size() && s[i] == '/') return skip_token(s, ++i);
+  return true;
+}
+bool skip_comment(std::string_view s, std::size_t& i) {
+  if (i >= s.size() || s[i] != '(') return false;
+  ++i;
+  while (i < s.size() && s[i] != ')') {
+    const auto c = static_cast<unsigned char>(s[i]);
+    if (c == '(') {
+      if (!skip_comment(s, i)) return false;
+    } else if (c == '\\' || (c < 0x20 && c != '\t') || c == 0x7f) {
+      return false;
+    } else {
+      ++i;
+    }
+  }
+  return i < s.size() && s[i++] == ')';
+}
+bool valid_user_agent(std::string_view s) {
+  std::size_t i = 0;
+  if (!skip_product(s, i)) return false;
+  while (i < s.size()) {
+    const std::size_t spaces = i;
+    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
+    if (i == spaces || i == s.size()) return false;
+    if (s[i] == '(' ? !skip_comment(s, i) : !skip_product(s, i)) return false;
+  }
+  return true;
+}
+
+TEST(ProtocolTest, UserAgentNamesFollowWebKitsGrammar) {
+  const std::string engine = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  EXPECT_EQ(user_agent_name("Roblox/Darwin RobloxApp/0.748.0.7481526 (GlobalDist; RobloxDirectDownload)"),
+            "Roblox/Darwin RobloxApp/0.748.0.7481526 (GlobalDist; RobloxDirectDownload)");
+  EXPECT_EQ(user_agent_name("Roblox/Darwin  RobloxApp/1 "), "Roblox/Darwin RobloxApp/1");
+  EXPECT_EQ(user_agent_name("Roblox/Darwin Device:MacBookPro16,1"), "Roblox/Darwin Device_MacBookPro16_1");
+  EXPECT_EQ(user_agent_name("a/b/c (x"), "a/b_c (x)");
+  EXPECT_EQ(user_agent_name(""), "");
+  for (const std::string name : {"Roblox/Darwin", "Roblox/Darwin  RobloxApp/1 ", "Roblox/Darwin Device:MacBookPro16,1",
+                                 "a/b/c (x", "/lead trail/ (a\\b) (nested (ok)) x)y", "(only comment)", ") ( ((", "k=v;w"}) {
+    const std::string cleaned = user_agent_name(name);
+    EXPECT_TRUE(cleaned.empty() || valid_user_agent(engine + " " + cleaned)) << name << " -> " << cleaned;
+  }
+}
 
 Cookie theme(std::string domain = ".roblox.com") { return {"RBXThemeOverride", "dark", std::move(domain), "/", false, -1}; }
 

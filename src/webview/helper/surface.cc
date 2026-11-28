@@ -18,13 +18,18 @@ WebKitSettings* make_settings(const Context& context) {
   webkit_settings_set_enable_page_cache(settings, TRUE);
   webkit_settings_set_javascript_can_open_windows_automatically(settings, TRUE);
   // As WKWebView: the engine's own user agent, then the client's applicationNameForUserAgent.
+  // WebKit keeps its old user agent when it refuses one, so check it took ours.
   const std::string& name = context.start.application_name;
-  if (name.empty()) {
-    webkit_settings_set_user_agent_with_application_details(settings, "Roblox", "Darwin");
-  } else {
-    const std::string agent = std::string(webkit_settings_get_user_agent(settings)) + " " + name;
+  const std::string cleaned = user_agent_name(name);
+  if (cleaned != name) std::fprintf(stderr, "[webview] user agent app name \"%s\" sent as \"%s\"\n", name.c_str(), cleaned.c_str());
+  bool applied = false;
+  if (!cleaned.empty()) {
+    const std::string agent = std::string(webkit_settings_get_user_agent(settings)) + " " + cleaned;
     webkit_settings_set_user_agent(settings, agent.c_str());
+    applied = agent == webkit_settings_get_user_agent(settings);
+    if (!applied) std::fprintf(stderr, "[webview] WebKit refused the user agent app name \"%s\"\n", cleaned.c_str());
   }
+  if (!applied) webkit_settings_set_user_agent_with_application_details(settings, "Roblox", "Darwin");
   if (context.environment.software_compositing) {
     webkit_settings_set_hardware_acceleration_policy(settings, WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
   }

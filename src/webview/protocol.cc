@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 
 namespace nightcap::webview {
 namespace {
@@ -214,6 +215,49 @@ std::optional<Decision> decode_decision(std::string_view payload) {
 bool is_application_name(std::string_view name) {
   return name.size() <= kMaxApplicationNameBytes &&
          std::ranges::all_of(name, [](char c) { return c >= 0x20 && c < 0x7f; });
+}
+
+std::string user_agent_name(std::string_view name) {
+  const auto token_char = [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || std::string_view("!#$%&'*+-.^_`|~").find(c) != std::string_view::npos;
+  };
+  const auto blank = [](char c) { return c == ' ' || c == '\t'; };
+  std::string out;
+  std::size_t i = 0;
+  while (i < name.size()) {
+    if (blank(name[i])) {
+      ++i;
+      continue;
+    }
+    if (!out.empty()) out += ' ';
+    if (name[i] == '(') {
+      // A comment: balanced brackets, no escapes or control characters.
+      int depth = 0;
+      for (; i < name.size(); ++i) {
+        const char c = name[i];
+        const auto byte = static_cast<unsigned char>(c);
+        depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+        out += (c == '\\' || byte < 0x20 || byte == 0x7f) ? '_' : c;
+        if (depth == 0) {
+          ++i;
+          break;
+        }
+      }
+      out.append(static_cast<std::size_t>(depth > 0 ? depth : 0), ')');
+      continue;
+    }
+    // A product: a token, then at most one "/" followed by another token.
+    const std::size_t start = out.size();
+    bool slash = false;
+    for (; i < name.size() && !blank(name[i]) && name[i] != '('; ++i) {
+      const char c = name[i];
+      const bool versioned = c == '/' && !slash && out.size() > start && i + 1 < name.size() && !blank(name[i + 1]) &&
+                             name[i + 1] != '(';
+      slash = slash || versioned;
+      out += token_char(c) || versioned ? c : '_';
+    }
+  }
+  return out;
 }
 
 std::optional<std::string> encode_start(const Start& start) {

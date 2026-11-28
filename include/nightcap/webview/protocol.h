@@ -154,6 +154,9 @@ std::optional<Decision> decode_decision(std::string_view payload);
 bool is_cookie_octets(std::string_view value);
 bool is_sign_in_value(std::string_view value);
 bool is_application_name(std::string_view name);
+// The client's applicationNameForUserAgent reshaped into the product and
+// comment words WebKit accepts after its own user agent; empty for none.
+std::string user_agent_name(std::string_view name);
 
 std::optional<std::string> encode_start(const Start& start);
 Result<Start> decode_start(std::string_view bytes);
