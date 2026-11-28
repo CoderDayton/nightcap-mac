@@ -5,17 +5,23 @@
 
 #include <dlfcn.h>
 #include <malloc.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "objc/objc_runtime.h"
 
@@ -47,6 +53,46 @@ std::string ProcStatus() {
       out += " " + std::string(key.substr(0, key.size() - 1)) + "=" + value;
       break;
     }
+  }
+  return out;
+}
+
+// Resident memory by mapping, shared ones marked: names what the heap and
+// shared-memory totals are made of.
+std::string Mappings() {
+  std::ifstream smaps("/proc/self/smaps");
+  std::unordered_map<std::string, std::uint64_t> rss_kb;
+  std::string line;
+  std::string* current = nullptr;
+  std::string key;
+  while (std::getline(smaps, line)) {
+    if (line.empty()) continue;
+    if (line.find('-') < line.find(' ')) {
+      std::size_t at = 0;
+      std::string perms;
+      for (int field = 0; field < 5 && at != std::string::npos; ++field) {
+        const std::size_t end = line.find(' ', at);
+        if (field == 1) perms = line.substr(at, end - at);
+        at = end == std::string::npos ? end : line.find_first_not_of(' ', end);
+      }
+      std::string name = at == std::string::npos ? "[anon]" : line.substr(at);
+      if (const std::size_t deleted = name.find(" (deleted)"); deleted != std::string::npos) name.resize(deleted);
+      if (name.starts_with('/') && !name.starts_with("/dev/") && !name.starts_with("/memfd:")) {
+        name = std::filesystem::path(name).filename().string();
+      }
+      key = (perms.size() > 3 && perms[3] == 's' ? "shared:" : "") + name;
+      current = &key;
+      continue;
+    }
+    if (current != nullptr && line.starts_with("Rss:")) {
+      rss_kb[*current] += std::strtoull(line.c_str() + 4, nullptr, 10);
+    }
+  }
+  std::vector<std::pair<std::string, std::uint64_t>> sorted(rss_kb.begin(), rss_kb.end());
+  std::ranges::sort(sorted, [](const auto& a, const auto& b) { return a.second > b.second; });
+  std::string out = " mappings:";
+  for (std::size_t i = 0; i < sorted.size() && i < 20 && sorted[i].second >= 4096; ++i) {
+    out += " " + sorted[i].first + "=" + std::to_string(sorted[i].second / 1024) + "MiB";
   }
   return out;
 }
@@ -137,9 +183,19 @@ void Report(std::uint64_t elapsed) {
                static_cast<long long>(static_cast<std::int64_t>(peak) / (1 << 20)),
                static_cast<double>(host.uordblks + host.hblkhd) / kMiB,
                static_cast<double>(host.arena + host.hblkhd) / kMiB, GpuHeaps().c_str());
+  std::fprintf(stderr, "[memory] t=%llus%s\n", static_cast<unsigned long long>(elapsed), Mappings().c_str());
   std::fprintf(stderr, "[memory] t=%llus%s\n", static_cast<unsigned long long>(elapsed), TopClasses().c_str());
 }
 
+}
+
+void LabelClientMapping(void* address, std::size_t length, int tag) {
+  static const bool on = std::getenv("NIGHTCAP_MEMORY_REPORT") != nullptr;
+  if (!on || address == nullptr || address == MAP_FAILED) return;
+  char name[32];
+  std::snprintf(name, sizeof name, "client-tag%d", tag);
+  prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, reinterpret_cast<unsigned long>(address), length,
+        reinterpret_cast<unsigned long>(name));
 }
 
 void StartMemoryReport(unsigned seconds) {

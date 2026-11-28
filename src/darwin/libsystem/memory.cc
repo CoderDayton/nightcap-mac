@@ -8,6 +8,7 @@
 #include <cstddef>
 
 #include "errno.h"
+#include "nightcap/darwin/memory_report.h"
 #include "generated/abi.h"
 #include "generated/translate.h"
 #include "registry.h"
@@ -18,13 +19,16 @@ namespace {
 // Darwin-only bits such as MAP_JIT have no host name and drop out.
 void* darwin_mmap(void* address, std::size_t length, int protection, int flags, int fd, off_t offset) {
   // An anonymous Darwin mapping's fd carries a VM tag (VM_MAKE_TAG), not a file.
-  if (flags & abi::DARWIN_MAP_ANON) fd = -1;
+  const bool anonymous = (flags & abi::DARWIN_MAP_ANON) != 0;
+  const int tag = anonymous && fd != -1 ? (fd >> 24) & 0xFF : 0;
+  if (anonymous) fd = -1;
   int host_flags = generated::mmap_to_host(flags);
   // Darwin treats a mapping that is not MAP_SHARED as private; Linux needs one of the two.
   if ((host_flags & (MAP_SHARED | MAP_PRIVATE)) == 0) host_flags |= MAP_PRIVATE;
   errno = 0;
   void* result = ::mmap(address, length, protection, host_flags, fd, offset);
   if (result == MAP_FAILED) store_host_errno();
+  if (anonymous) LabelClientMapping(result, length, tag);
   return result;
 }
 

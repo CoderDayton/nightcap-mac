@@ -6,6 +6,8 @@
 
 #include "mach.h"
 
+#include "nightcap/darwin/memory_report.h"
+
 #include <pthread.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -374,6 +376,7 @@ Return allocate_pages(std::uintptr_t* address, std::size_t size, bool anywhere) 
     munmap(mapped, length);
     return abi::DARWIN_KERN_NO_SPACE;
   }
+  LabelClientMapping(mapped, length, -1);
   *address = reinterpret_cast<std::uintptr_t>(mapped);
   return abi::DARWIN_KERN_SUCCESS;
 }
