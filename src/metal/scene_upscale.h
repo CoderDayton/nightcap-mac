@@ -113,7 +113,7 @@ class SceneUpscaler final {
   std::optional<Scene> SceneSized(VkExtent2D area);
   SceneMatch Candidates();
   // With the lock held. The upscaler showed the scene: a later frame needs its own.
-  void Used(VkExtent2D render, VkExtent2D display, const std::shared_ptr<Texture>& screen);
+  void Used(VkExtent2D render, VkExtent2D display, VkExtent2D area, const std::shared_ptr<Texture>& screen);
   std::optional<SceneJitter> PassJitter(VkExtent2D area);
   // With the lock held. The image the client's own draw reads the upscaler's
   // result from, kept while its format and size stay the same.

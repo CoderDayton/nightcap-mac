@@ -272,7 +272,6 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
                      pass.see_through_at, pass.draws, pass.solid_after);
       }
     }
-    jitter_area_ = pass.area;
     scene_depth_ = pass.depth;
   } else {
     cameraless_ = pass.drawn;
@@ -322,8 +321,12 @@ std::optional<SceneUpscaler::Scene> SceneUpscaler::SceneSized(VkExtent2D area) {
   return WithDepth();
 }
 
-void SceneUpscaler::Used(VkExtent2D render, VkExtent2D display, const std::shared_ptr<Texture>& screen) {
+void SceneUpscaler::Used(VkExtent2D render, VkExtent2D display, VkExtent2D area,
+                         const std::shared_ptr<Texture>& screen) {
   shown_on_ = screen;
+  // Only the upscaled scene's passes are jittered: shadow maps and other
+  // passes with the 3D camera are drawn between them and must not count.
+  jitter_area_ = area;
   jitter_phases_ = upscale::JitterPhases(render.width, display.width);
   static const std::optional<float> bias_override = []() -> std::optional<float> {
     const char* value = std::getenv("NIGHTCAP_SGSR2_MIP_BIAS");
@@ -588,7 +591,7 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     return nullptr;
   }
   upscaler.Swapped();
-  upscaler.Used(render, display, scene.color);
+  upscaler.Used(render, display, scene.area, scene.color);
   state.Touch(*shown);
   std::shared_ptr<Texture> replaced = source;
   SetTexture(air::Stage::kFragment, 0, *shown);
