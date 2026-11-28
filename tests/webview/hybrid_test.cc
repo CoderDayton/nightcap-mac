@@ -34,6 +34,16 @@ TEST(HybridTest, ParsesOnlyTypedCaptchaNavigationEvents) {
   }
 }
 
+TEST(HybridTest, DescribesCommandsByNameOnly) {
+  EXPECT_EQ(describe_hybrid_command(command("TwoStepVerification")),
+            "module=Navigation function=navigateToFeature feature=TwoStepVerification");
+  EXPECT_EQ(describe_hybrid_command(
+                R"({"moduleID":"Challenge","functionName":"complete","params":{"token":"secret-value"}})"),
+            "module=Challenge function=complete");
+  EXPECT_EQ(describe_hybrid_command(R"({"moduleID":"Bad\nName"})"), "module=? function=?");
+  EXPECT_EQ(describe_hybrid_command("not json"), "not a JSON object");
+}
+
 TEST(HybridTest, CommandsAreBoundedAndFeaturesNamed) {
   EXPECT_FALSE(is_hybrid_command(""));
   EXPECT_TRUE(is_hybrid_command(std::string(kMaxHybridBytes, 'x')));

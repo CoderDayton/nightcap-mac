@@ -70,4 +70,22 @@ std::optional<HybridEvent> parse_hybrid_event(std::string_view command) {
   return event;
 }
 
+std::string describe_hybrid_command(std::string_view command) {
+  const nlohmann::json root = nlohmann::json::parse(command.begin(), command.end(), nullptr, false);
+  if (!root.is_object()) return "not a JSON object";
+  const auto name = [](const nlohmann::json& object, const char* key) {
+    const std::string* text = string_field(object, key, kMaxHybridIdentifierBytes);
+    return text != nullptr ? *text : std::string("?");
+  };
+  std::string out = "module=" + name(root, "moduleID") + " function=" + name(root, "functionName");
+  const auto params = root.find("params");
+  if (params != root.end() && params->is_object()) {
+    const auto inner = params->find("params");
+    if (inner != params->end() && inner->is_object() && inner->contains("feature")) {
+      out += " feature=" + name(*inner, "feature");
+    }
+  }
+  return out;
+}
+
 }

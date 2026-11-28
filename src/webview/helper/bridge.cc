@@ -72,6 +72,8 @@ void on_message(WebKitUserContentManager*, JSCValue* value, gpointer data) {
   }
   if (const auto event = parse_hybrid_event(*command)) {
     std::fprintf(stderr, "[webview] hybrid event feature=%s\n", std::string(feature_name(event->feature)).c_str());
+  } else {
+    std::fprintf(stderr, "[webview] hybrid command %s\n", describe_hybrid_command(*command).c_str());
   }
   surface->context->send({.kind = EventKind::kHybridCommand, .text = *command}, "[webview] could not forward RobloxWKHybrid command");
   wipe(*command);
