@@ -302,7 +302,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
 };
 
 inline constexpr std::string_view kNoDefaultInSettings[] = {
-    "graphics.frame_rate_limit", "graphics.vsync",          "graphics.present_mode",
+    "graphics.frame_rate_limit", "graphics.present_mode",
     "network.proxy_host",        "network.proxy_port",      "network.proxy_username",
     "network.proxy_password",    "network.ca_bundle",       "integrations.fleasion.ca_certificate",
     "integrations.discord_rpc.application_id", "vr.frame_rate_limit",

@@ -154,7 +154,7 @@ TEST_F(EditorTest, AChangedRowIsTheOnlyOneAndResetPutsItBack) {
 }
 
 TEST_F(EditorTest, ResetCanTakeOutTheLastKey) {
-  Open("version: 1\ngraphics:\n  vsync: off\n");
+  Open("version: 1\ngraphics:\n  vsync: on\n");
   EXPECT_TRUE(editor().IsChanged("graphics.vsync"));
   ASSERT_TRUE(editor().Reset("graphics.vsync").has_value());
   EXPECT_FALSE(editor().IsSet("graphics.vsync"));

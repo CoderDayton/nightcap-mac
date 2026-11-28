@@ -12,8 +12,8 @@ namespace {
 
 constexpr Choice kFrameRates[] = {
     {"", "Roblox"}, {"display", "Display"}, {"unlimited", "Unlimited"}, {"custom", "Custom"}};
-constexpr Choice kVsync[] = {{"", "Default"}, {"on", "On"}, {"off", "Off"}};
-constexpr Alias kVsyncAliases[] = {{"auto", ""}};
+constexpr Choice kVsync[] = {{"on", "On"}, {"off", "Off"}};
+constexpr Alias kVsyncAliases[] = {{"auto", "off"}};
 constexpr Choice kPresentModes[] = {
     {"", "Auto"}, {"fifo", "FIFO"}, {"mailbox", "Mailbox"}, {"immediate", "Immediate"}};
 constexpr Alias kPresentModeAliases[] = {{"auto", ""}};

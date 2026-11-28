@@ -135,6 +135,10 @@ TEST(SchemaTest, PresentModeSitsUnderVsyncAndTakesItOverUnlessAuto) {
   EXPECT_TRUE(IsActive(vsync, with("auto")));
   for (const char* mode : {"fifo", "mailbox", "immediate"}) EXPECT_FALSE(IsActive(vsync, with(mode))) << mode;
   EXPECT_EQ(CanonicalChoice(*FindSetting("graphics.present_mode"), "auto"), "");
+  // Unset and an old `auto` both mean off, so there is no third choice.
+  ASSERT_EQ(vsync.choices.size(), 2U);
+  EXPECT_EQ(CanonicalChoice(vsync, ""), "off");
+  EXPECT_EQ(CanonicalChoice(vsync, "auto"), "off");
 }
 
 TEST(SchemaTest, TheUpscalerSitsAboveTheRenderScaleItTurnsOn) {
@@ -204,7 +208,7 @@ TEST(SchemaTest, DefaultsAreTheDocumentedOnes) {
   EXPECT_EQ(FindSetting("appearance.theme")->default_value, Value(std::string("roblox")));
   EXPECT_EQ(FindSetting("updates.automatic")->default_value, Value(true));
   EXPECT_EQ(FindSetting("assets.overlay")->default_value, Value(true));
-  EXPECT_EQ(FindSetting("graphics.vsync")->default_value, Value());
+  EXPECT_EQ(FindSetting("graphics.vsync")->default_value, Value(std::string("off")));
   EXPECT_EQ(EffectiveValue(*FindSetting("graphics.frame_rate_limit"), Value()), Value(FrameRate{}));
 }
 
@@ -215,7 +219,7 @@ TEST(SchemaTest, ChoicesMapDefaultsAndOtherSpellings) {
   EXPECT_EQ(CanonicalChoice(scheme, "socks5h"), "socks5");
   EXPECT_FALSE(CanonicalChoice(scheme, "ftp"));
   const Setting& vsync = *FindSetting("graphics.vsync");
-  EXPECT_EQ(CanonicalChoice(vsync, "auto"), "");
+  EXPECT_EQ(CanonicalChoice(vsync, "auto"), "off");
   EXPECT_TRUE(SameValue(scheme, Value(std::string("https")), Value()));
   EXPECT_FALSE(SameValue(scheme, Value(std::string("socks")), Value()));
 }
