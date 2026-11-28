@@ -167,6 +167,7 @@ lists every key.
 - [Configuration](docs/CONFIGURATION.md): every setting, variable and command
 - [FFlags](docs/FFLAGS.md): Roblox's hidden settings
 - [VR](docs/VR.md): playing in an OpenXR headset
+- [Performance](docs/PERFORMANCE.md): what the upscalers cost and gain, and how to measure them
 - [Privacy](docs/PRIVACY.md): what Nightcap stores and what it connects to
 - [Contributing](CONTRIBUTING.md): building, the code map and code rules
 
