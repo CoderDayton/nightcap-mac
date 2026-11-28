@@ -23,7 +23,11 @@ constexpr Check kNeedsUpscaler[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"}
                                     {"graphics.upscaler", Test::kEqual, "fsr3"}};
 constexpr Check kNeedsSharpening[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"},
                                       {"graphics.upscaler", Test::kEqual, "fsr3"},
+                                      {"graphics.anti_aliasing", Test::kEqual, "taa"},
+                                      {"graphics.anti_aliasing", Test::kEqual, "fsr3"},
                                       {"graphics.sharpen_without_upscaler", Test::kEqual, "on"}};
+constexpr Check kNoUpscaler[] = {{"graphics.upscaler", Test::kEqual, ""}};
+constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"taa", "TAA"}, {"fsr3", "FSR 3.1"}};
 // FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
 constexpr Choice kRenderScales[] = {{"77", "Ultra quality (77%)"}, {"67", "Quality (67%)"},
                                     {"59", "Balanced (59%)"},       {"50", "Performance (50%)"},
@@ -98,6 +102,11 @@ std::vector<Setting> Rows() {
            "How frames reach the screen. Auto follows VSync; FIFO waits for the display; Mailbox shows the newest "
            "frame without tearing; Immediate shows frames at once and can tear.",
            kPresentModes, kPresentModeAliases),
+      {.key = "graphics.anti_aliasing", .control = Control::kChoice, .label = "Anti-aliasing",
+       .help = "Smooths the 3D world's jagged edges at full size, from earlier frames. TAA is light; FSR 3.1 holds "
+               "up better in fast motion and costs about 2.7 times the GPU time.",
+       .choices = kAntiAliasings, .aliases = kUpscalerAliases, .active_when_any = kNoUpscaler,
+       .inactive_reason = "The upscaler anti-aliases"},
       Pick("graphics.upscaler", "Upscaler",
            "Draws the 3D world smaller and upscales it to the window. SGSR 2 and FSR 3.1 rebuild detail from "
            "earlier frames; FSR 3.1 is sharper and steadier, and costs more GPU time. Menus and text stay sharp.",
@@ -109,7 +118,7 @@ std::vector<Setting> Rows() {
        .help = "How much the 3D world is sharpened, with SA-RCAS. 0 is off; higher brings back more edge detail, "
                "and too high can outline edges.",
        .choices = kSharpnesses, .active_when_any = kNeedsSharpening,
-       .inactive_reason = "Needs an upscaler or Always sharpen"},
+       .inactive_reason = "Needs an upscaler, anti-aliasing or Always sharpen"},
       Pick("graphics.sharpen_without_upscaler", "Always sharpen",
            "Apply sharpening to the 3D world at full size while no upscaler runs. Costs one full-screen pass.",
            kVsync),

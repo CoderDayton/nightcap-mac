@@ -10,6 +10,7 @@
 
 #include "nightcap/upscale/fsr3.h"
 #include "nightcap/upscale/sgsr2.h"
+#include "nightcap/upscale/taa.h"
 #include "shaders.inc"
 #include "vulkan_parts.h"
 
@@ -32,6 +33,10 @@ Result<std::unique_ptr<Upscaler>> Upscaler::Create(UpscalerKind kind, const grap
                                                    std::mutex& queue_lock) {
   if (kind == UpscalerKind::kFsr3) {
     NIGHTCAP_TRY(made, Fsr3::Create(device, queue_lock));
+    return std::unique_ptr<Upscaler>(std::move(made));
+  }
+  if (kind == UpscalerKind::kTaa) {
+    NIGHTCAP_TRY(made, Taa::Create(device, queue_lock));
     return std::unique_ptr<Upscaler>(std::move(made));
   }
   NIGHTCAP_TRY(made, Sgsr2::Create(device, queue_lock));

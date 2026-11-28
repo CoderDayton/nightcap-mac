@@ -141,13 +141,20 @@ the same commit.
 tools/perf/bench-compare --runs 5 main worktree
 ```
 
-**Upscaler benchmark** runs SGSR 2 and FSR 3.1 on a fixed synthetic frame
+**Upscaler benchmark** runs SGSR 2, FSR 3.1 and TAA on a fixed synthetic frame
 (noise over a gradient, depth in blocks, a camera moving along x) and prints the
 GPU time of each step: depth, each upscaler pass, and the SA-RCAS sharpen. The
-default is both upscalers at 50, 67 and 80% of 3440x1360, 300 frames each after
-30 to warm up, with the median, mean and 90th percentile. It needs the GPU and
-a display for SDL. `--upscaler`, `--scale 50,67`, `--display WxH`, `--frames`,
-`--sharpness`, `--still` and `--json FILE` change the run. The opaque image
+default is the upscalers at 50, 67 and 80% of 3440x1360, 300 frames each after
+30 to warm up, with the median, mean and 90th percentile; TAA runs only at
+`--scale 100`, which also times FSR 3.1 and SGSR 2 anti-aliasing at full size.
+It needs the GPU and a display for SDL. `--upscaler sgsr2,fsr3,taa`,
+`--scale 50,67,100`, `--display WxH`, `--frames`, `--sharpness`, `--still` and
+`--json FILE` change the run. `--quality` scores the image instead: a
+CPU-drawn scene (thin wires, poles, a checkerboard and fine stripes at three
+depths) against an 8x8-supersampled reference, as PSNR still, while panning
+and while panning fast, plus flicker (luma's standard deviation on a still
+scene) and shimmer (how far frame-to-frame change strays from the
+reference's), with a no-anti-aliasing row at 100%. The opaque image
 differs from colour in one block in ten; `--no-opaque` leaves it out, as when
 nothing see-through is drawn. Compare builds on
 the same GPU clocks: the synthetic frame gives steady relative numbers, and the
@@ -156,6 +163,7 @@ in-game numbers. `ninja nightcap-upscale-bench` builds it.
 
 ```sh
 build/tools/perf/upscale-bench/upscale-bench --scale 67 --json /tmp/upscale.json
+build/tools/perf/upscale-bench/upscale-bench --quality --scale 100 --display 1280x720
 ```
 
 `ctest --test-dir build -R perf_` runs the tests for all three, using a fake

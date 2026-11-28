@@ -1,0 +1,34 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// An analytic 3D scene for judging anti-aliasing: thin wires, poles, sloped
+// edges and fine stripes at known depths, so a frame drawn with one sample a
+// pixel can be compared with one averaged over many.
+
+#ifndef NIGHTCAP_TOOLS_UPSCALE_BENCH_SCENE_H_
+#define NIGHTCAP_TOOLS_UPSCALE_BENCH_SCENE_H_
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace nightcap::upscale::bench {
+
+struct Shot {
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  // The camera's x; it looks down -z with a 90 degree field of view.
+  float camera_x = 0.0F;
+  // In pixels, x right and y down: the image moves by it, as in game.
+  std::array<float, 2> jitter{};
+};
+
+// One sample a pixel: A2B10G10R10 colour and reverse-Z depth (0.1 / distance).
+void DrawAliased(const Shot& shot, std::uint32_t* colour, float* depth);
+
+// `grid` x `grid` samples a pixel, unjittered, as 8-bit RGBA.
+std::vector<std::uint8_t> DrawReference(const Shot& shot, int grid);
+
+}  // namespace nightcap::upscale::bench
+
+#endif

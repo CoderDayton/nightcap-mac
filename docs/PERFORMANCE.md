@@ -1,14 +1,17 @@
 # Performance
 
-What the upscalers cost and gain on a GPU-bound frame, and how to measure them.
+What the upscalers and anti-aliasing cost and gain on a GPU-bound frame, and
+how to measure them.
 
 **SGSR 2 pays off at every render scale: at 50% it gives 38% more frames than
 drawing the 3D world at full size, at 67% (the default) 15%. FSR 3.1 costs about
 1.5 times as much GPU time per frame: it gains 19% at 50%, breaks even at 67%
 and loses frames at 80%. Pick FSR 3.1 for its steadier thin detail and moving
-edges, not for speed.**
+edges, not for speed. At full size, TAA anti-aliases for about a third of FSR
+3.1's GPU time and matches or beats it on still and slowly moving scenes.**
 
 - [Upscalers](#upscalers)
+- [Anti-aliasing](#anti-aliasing)
 - [How the numbers were taken](#how-the-numbers-were-taken)
 - [Measuring on your machine](#measuring-on-your-machine)
 - [Limits](#limits)
@@ -39,6 +42,36 @@ the SA-RCAS sharpen. FSR 3.1 is eight passes; the largest, accumulate, takes
 0.46 ms at 67% in game. On the synthetic frame of the upscaler benchmark at
 67%, SGSR 2's steps take 0.05 ms (depth copy), 0.22 ms (convert), 0.29 ms
 (upscale) and 0.13 ms (sharpen).
+
+## Anti-aliasing
+
+`graphics.anti_aliasing` runs at full size, with no render scale. These are the
+upscaler benchmark's numbers, not in-game ones: the scene is synthetic, and the
+game has not been timed with it yet.
+
+| At 1280×720 | Still PSNR | Flicker | Pan PSNR | Fast pan PSNR | Shimmer |
+|---|---:|---:|---:|---:|---:|
+| None | 23.49 dB | 0 | 23.47 dB | 23.35 dB | 10.04 |
+| TAA | 34.27 dB | 0.178 | 27.87 dB | 25.13 dB | 8.42 |
+| FSR 3.1 | 35.00 dB | 0.288 | 26.01 dB | 25.67 dB | 8.25 |
+| SGSR 2 at 100% | 30.03 dB | 0.875 | 26.59 dB | 24.08 dB | 9.05 |
+
+At 960×540 TAA leads on all but the fast pan: 32.74 dB still against FSR 3.1's
+29.39, and 0.23 flicker against 1.08. Higher PSNR is closer to an 8×8
+supersampled reference; flicker and shimmer are on a 0–255 luma scale, lower is
+steadier. SGSR 2 at 100% is not offered: TAA beats it on every measure.
+
+| At 3440×1360, RTX 4090 at its own clocks | GPU time per frame |
+|---|---:|
+| TAA | 0.27 ms |
+| SGSR 2 at 100% | 0.41 ms |
+| FSR 3.1 | 0.74 ms |
+
+Each includes the 0.04 ms depth copy and the 0.04 ms SA-RCAS pass. TAA is one
+pass that reads 5 colour and depth texels, five bilinear history reads and a
+last-frame luma per pixel. With its depth copies and output it holds 76 MiB of
+GPU images at 1920×1080 and 166 MiB at 3440×1360, against 178 and 390 MiB for
+FSR 3.1 at full size.
 
 ## How the numbers were taken
 
@@ -73,6 +106,10 @@ The upscaler benchmark times each upscaler step on a fixed synthetic frame,
 without the game; [Contributing](../CONTRIBUTING.md#performance-tools) covers it.
 
 ## Limits
+
+- The anti-aliasing numbers come from a synthetic scene of flat layers with no
+  lighting changes, so they do not show how each handles changing lights or
+  particles.
 
 - One GPU at one clock. A slower card spends a larger share of the frame in
   the 3D scene, so it gains more from a lower render scale, but the upscaler's

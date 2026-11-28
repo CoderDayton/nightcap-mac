@@ -185,6 +185,36 @@ TEST(SchemaTest, AlwaysSharpenSitsBelowTheUpscalerAndTurnsOnTheAmountWithoutOne)
   EXPECT_EQ(key->default_text, "off");
 }
 
+TEST(SchemaTest, AntiAliasingSitsAboveTheUpscalerAndOnlyCountsWithoutOne) {
+  const Placement anti_aliasing = FindPlacement("graphics.anti_aliasing");
+  const Placement picker = FindPlacement("graphics.upscaler");
+  ASSERT_NE(anti_aliasing.row, nullptr);
+  ASSERT_NE(picker.row, nullptr);
+  EXPECT_EQ(anti_aliasing.group, picker.group);
+  EXPECT_EQ(anti_aliasing.row + 1, picker.row);
+  const Setting& setting = *FindSetting("graphics.anti_aliasing");
+  EXPECT_EQ(setting.control, Control::kChoice);
+  EXPECT_EQ(CanonicalChoice(setting, "off"), "");
+  const auto with = [](std::optional<std::string> upscaler, std::optional<std::string> mode) {
+    return [upscaler, mode](std::string_view key) {
+      if (key == "graphics.upscaler" && upscaler) return Value(*upscaler);
+      if (key == "graphics.anti_aliasing" && mode) return Value(*mode);
+      return Value();
+    };
+  };
+  EXPECT_TRUE(IsActive(setting, with(std::nullopt, std::nullopt)));
+  EXPECT_TRUE(IsActive(setting, with("off", std::nullopt)));
+  EXPECT_FALSE(IsActive(setting, with("sgsr2", std::nullopt)));
+  EXPECT_FALSE(IsActive(setting, with("fsr3", std::nullopt)));
+  const Setting& sharpness = *FindSetting("graphics.sharpness");
+  EXPECT_FALSE(IsActive(sharpness, with(std::nullopt, std::nullopt)));
+  EXPECT_TRUE(IsActive(sharpness, with(std::nullopt, "taa")));
+  EXPECT_TRUE(IsActive(sharpness, with(std::nullopt, "fsr3")));
+  const config::KeyInfo* key = config::FindConfigKey("graphics.anti_aliasing");
+  ASSERT_NE(key, nullptr);
+  EXPECT_EQ(key->default_text, "off");
+}
+
 TEST(SchemaTest, EveryConfigKeyHasARowExceptThoseDeliberatelyLeftOut) {
   const std::set<std::string_view> without_row;
   const std::map<std::string_view, std::string_view> reached_through = {{"network.proxy_host", "network.proxy"},

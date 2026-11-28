@@ -1,8 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Runs SGSR 2 and FSR 3.1 on a fixed synthetic frame and prints the GPU time
-// of each step: the same work as in game, without the client.
+// Runs SGSR 2, FSR 3.1 and TAA on a fixed synthetic frame and prints the GPU
+// time of each step (the same work as in game, without the client), or with
+// --quality scores their image against an analytic scene.
 
 #include <SDL3/SDL.h>
 #include <vk_mem_alloc.h>
@@ -23,14 +24,20 @@
 
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/upscale/camera.h"
-#include "nightcap/upscale/fsr3.h"
 #include "nightcap/upscale/upscaler.h"
+#include "scene.h"
 
 namespace nightcap::upscale {
 namespace {
 
+constexpr std::pair<std::string_view, UpscalerKind> kKinds[] = {
+    {"sgsr2", UpscalerKind::kSgsr2}, {"fsr3", UpscalerKind::kFsr3}, {"taa", UpscalerKind::kTaa}};
+
+// TAA only runs with the scene at the display's size.
+bool Runs(UpscalerKind kind, int scale) { return kind != UpscalerKind::kTaa || scale == 100; }
+
 struct Options {
-  std::vector<UpscalerKind> kinds{UpscalerKind::kSgsr2, UpscalerKind::kFsr3};
+  std::vector<UpscalerKind> kinds{UpscalerKind::kSgsr2, UpscalerKind::kFsr3, UpscalerKind::kTaa};
   std::vector<int> scales{50, 67, 80};
   VkExtent2D display{3440, 1360};
   int frames = 300;
@@ -38,12 +45,25 @@ struct Options {
   float sharpness = 0.8F;
   bool still = false;
   bool opaque = true;
+  // Image quality against an analytic scene instead of GPU time.
+  bool quality = false;
   std::string json;
 };
 
+struct Quality {
+  double still_psnr = 0;
+  // Mean per-pixel standard deviation of luma over still frames, 0-255.
+  double flicker = 0;
+  double moving_psnr = 0;
+  // Panning eight times as fast: several pixels a frame up close.
+  double fast_psnr = 0;
+  // Mean |frame-to-frame luma change - the reference's| over the fast pan.
+  double shimmer = 0;
+};
+
 constexpr const char* kUsage =
-    "usage: upscale-bench [--upscaler sgsr2|fsr3|all] [--scale 50,67,80] [--display 3440x1360]\n"
-    "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE]\n";
+    "usage: upscale-bench [--upscaler sgsr2,fsr3,taa|all] [--scale 50,67,80,100] [--display 3440x1360]\n"
+    "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE] [--quality]\n";
 
 bool Parse(int argc, char** argv, Options& options) {
   for (int i = 1; i < argc; ++i) {
@@ -55,21 +75,29 @@ bool Parse(int argc, char** argv, Options& options) {
     };
     if (arg == "--still") {
       options.still = true;
+    } else if (arg == "--quality") {
+      options.quality = true;
     } else if (arg == "--no-opaque") {
       options.opaque = false;
     } else if (value == nullptr) {
       return false;
     } else if (arg == "--upscaler") {
-      const std::string_view kind = take();
-      if (kind == "sgsr2") options.kinds = {UpscalerKind::kSgsr2};
-      else if (kind == "fsr3") options.kinds = {UpscalerKind::kFsr3};
-      else if (kind != "all") return false;
+      std::string_view list = take();
+      if (list == "all") continue;
+      options.kinds.clear();
+      while (!list.empty()) {
+        const std::size_t comma = list.find(',');
+        const auto found = std::ranges::find(kKinds, list.substr(0, comma), &std::pair<std::string_view, UpscalerKind>::first);
+        if (found == std::end(kKinds)) return false;
+        options.kinds.push_back(found->second);
+        list = comma == std::string_view::npos ? std::string_view{} : list.substr(comma + 1);
+      }
     } else if (arg == "--scale") {
       options.scales.clear();
       for (const char* at = take(); *at != '\0';) {
         char* end = nullptr;
         const long scale = std::strtol(at, &end, 10);
-        if (end == at || scale < 10 || scale > 99) return false;
+        if (end == at || scale < 10 || scale > 100) return false;
         options.scales.push_back(static_cast<int>(scale));
         at = *end == ',' ? end + 1 : end;
       }
@@ -180,11 +208,12 @@ class Bench {
   }
 
   const std::string& gpu() const { return gpu_; }
+  Result<std::unique_ptr<Upscaler>> Make(UpscalerKind kind) { return Upscaler::Create(kind, *device_, queue_lock_); }
 
   // One upscaler at one size: each step's times over `frames`, after a warmup.
   bool Run(UpscalerKind kind, VkExtent2D render, const Options& options,
            std::map<std::string, std::vector<double>>& steps, std::vector<std::string>& order) {
-    auto made = Upscaler::Create(kind, *device_, queue_lock_);
+    auto made = Make(kind);
     if (!made) {
       std::fprintf(stderr, "upscale-bench: %s: %s\n", UpscalerName(kind), made.error().message.c_str());
       return false;
@@ -247,8 +276,187 @@ class Bench {
     return true;
   }
 
+  // Converges on a still camera, then pans; null measures the aliased frame.
+  Quality Measure(Upscaler* upscaler, VkExtent2D render, const Options& options) {
+    constexpr int kWarm = 64, kMeasured = 16, kGrid = 8;
+    constexpr float kPanPerFrame = 0.004F;
+    const VkExtent2D display = options.display;
+    MakeQualityImages(render, display);
+    const std::size_t render_pixels = std::size_t{render.width} * render.height;
+    const std::size_t display_pixels = std::size_t{display.width} * display.height;
+    const std::uint32_t phases = JitterPhases(render.width, display.width);
+    auto* const colour = static_cast<std::uint32_t*>(upload_mapped_);
+    auto* const depth = reinterpret_cast<float*>(colour + render_pixels);
+    const auto* const shown = static_cast<const std::uint8_t*>(readback_mapped_);
+
+    const auto luma = [](const std::uint8_t* p) { return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; };
+    const auto psnr = [&](const std::uint8_t* image, const std::vector<std::uint8_t>& reference) {
+      double error = 0;
+      for (std::size_t i = 0; i < display_pixels; ++i) {
+        const double d = luma(image + i * 4) - luma(&reference[i * 4]);
+        error += d * d;
+      }
+      error /= static_cast<double>(display_pixels);
+      return error <= 0 ? 99.0 : 10.0 * std::log10(255.0 * 255.0 / error);
+    };
+    // The aliased frame as 8-bit RGBA, for the no-AA row.
+    std::vector<std::uint8_t> plain(display_pixels * 4);
+    const auto unpack = [&] {
+      for (std::size_t i = 0; i < display_pixels; ++i) {
+        for (std::size_t c = 0; c < 3; ++c) {
+          const double v = static_cast<double>((colour[i] >> (10 * c)) & 1023U) / 1023.0;
+          plain[i * 4 + c] = static_cast<std::uint8_t>(std::lround(v * 255.0));
+        }
+        plain[i * 4 + 3] = 255;
+      }
+      return plain.data();
+    };
+
+    CameraHistory history;
+    const auto frame = [&](int n, float camera_x) -> const std::uint8_t* {
+      bench::Shot shot{render.width, render.height, camera_x, {}};
+      if (upscaler != nullptr) shot.jitter = JitterAt(static_cast<std::uint32_t>(n), phases);
+      bench::DrawAliased(shot, colour, depth);
+      if (upscaler == nullptr) return unpack();
+      Camera camera;
+      const Matrix projection{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0.1F, 0, 0, -1, 0};
+      const Matrix move{1, 0, 0, -camera_x, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+      camera.view_projection = Multiply(projection, move);
+      camera.position = {camera_x, 0, 0};
+      camera.jitter = shot.jitter;
+      Begin();
+      Upload(render);
+      SceneInputs inputs;
+      inputs.color = color_.view;
+      inputs.depth = depth_.view;
+      inputs.render = render;
+      inputs.display = display;
+      inputs.camera = history.Next(camera);
+      if (const Result<void> recorded = upscaler->Record(commands_, inputs); !recorded) {
+        std::fprintf(stderr, "upscale-bench: %s\n", recorded.error().message.c_str());
+      }
+      Options plain_draw = options;
+      plain_draw.sharpness = 0.0F;
+      Sharpen(*upscaler, plain_draw);
+      ReadBack(display);
+      Submit();
+      vmaInvalidateAllocation(device_->allocator(), readback_memory_, 0, VK_WHOLE_SIZE);
+      return shown;
+    };
+
+    Quality out;
+    const std::vector<std::uint8_t> still = bench::DrawReference({display.width, display.height, 0.0F, {}}, kGrid);
+    std::vector<double> sum(display_pixels), squares(display_pixels);
+    int n = 0;
+    for (; n < kWarm; ++n) frame(n, 0.0F);
+    for (int i = 0; i < kMeasured; ++i, ++n) {
+      const std::uint8_t* image = frame(n, 0.0F);
+      out.still_psnr += psnr(image, still) / kMeasured;
+      for (std::size_t p = 0; p < display_pixels; ++p) {
+        const double l = luma(image + p * 4);
+        sum[p] += l;
+        squares[p] += l * l;
+      }
+    }
+    for (std::size_t p = 0; p < display_pixels; ++p) {
+      const double mean = sum[p] / kMeasured;
+      out.flicker += std::sqrt(std::max(0.0, squares[p] / kMeasured - mean * mean));
+    }
+    out.flicker /= static_cast<double>(display_pixels);
+    const auto pan = [&](float per_frame, float start, double* shimmer) {
+      double sum_psnr = 0;
+      std::vector<std::uint8_t> last_image, last_reference;
+      for (int i = 0; i < kWarm / 2; ++i, ++n) frame(n, start + per_frame * static_cast<float>(i));
+      for (int i = kWarm / 2; i < kWarm / 2 + kMeasured; ++i, ++n) {
+        const float x = start + per_frame * static_cast<float>(i);
+        const std::uint8_t* image = frame(n, x);
+        std::vector<std::uint8_t> copy(image, image + display_pixels * 4);
+        std::vector<std::uint8_t> reference = bench::DrawReference({display.width, display.height, x, {}}, kGrid);
+        sum_psnr += psnr(copy.data(), reference);
+        if (shimmer != nullptr && !last_image.empty()) {
+          double change = 0;
+          for (std::size_t p = 0; p < display_pixels; ++p) {
+            const double ours = luma(&copy[p * 4]) - luma(&last_image[p * 4]);
+            const double truth = luma(&reference[p * 4]) - luma(&last_reference[p * 4]);
+            change += std::abs(ours - truth);
+          }
+          *shimmer += change / static_cast<double>(display_pixels) / (kMeasured - 1);
+        }
+        last_image = std::move(copy);
+        last_reference = std::move(reference);
+      }
+      return sum_psnr / kMeasured;
+    };
+    out.moving_psnr = pan(kPanPerFrame, 0.0F, nullptr);
+    out.fast_psnr = pan(8.0F * kPanPerFrame, 0.2F, &out.shimmer);
+    return out;
+  }
+
  private:
   static constexpr std::uint32_t kStamps = 64;
+
+  void MakeQualityImages(VkExtent2D render, VkExtent2D display) {
+    vkDeviceWaitIdle(device_->device());
+    DropImages();
+    constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    color_ = Make(render, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
+    depth_ = Make(render, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT);
+    target_ = Make(display, VK_FORMAT_R8G8B8A8_UNORM,
+                   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    const auto buffer = [&](VkDeviceSize size, VkBufferUsageFlags usage, VkBuffer& made, VmaAllocation& memory,
+                            void*& mapped) {
+      VkBufferCreateInfo info{};
+      info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+      info.size = size;
+      info.usage = usage;
+      VmaAllocationCreateInfo host{};
+      host.usage = VMA_MEMORY_USAGE_AUTO;
+      host.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+      VmaAllocationInfo info_out{};
+      vmaCreateBuffer(device_->allocator(), &info, &host, &made, &memory, &info_out);
+      mapped = info_out.pMappedData;
+    };
+    buffer(std::size_t{render.width} * render.height * 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, upload_, upload_memory_,
+           upload_mapped_);
+    buffer(std::size_t{display.width} * display.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, readback_,
+           readback_memory_, readback_mapped_);
+    Begin();
+    Layout(commands_, color_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    Layout(commands_, depth_.image, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    Layout(commands_, target_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+           VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    Submit();
+  }
+
+  void Upload(VkExtent2D render) {
+    vmaFlushAllocation(device_->allocator(), upload_memory_, 0, VK_WHOLE_SIZE);
+    const auto copy = [&](const Image& image, VkImageAspectFlags aspect, VkDeviceSize offset) {
+      Layout(commands_, image.image, aspect, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+      VkBufferImageCopy region{};
+      region.bufferOffset = offset;
+      region.imageSubresource = {aspect, 0, 0, 1};
+      region.imageExtent = {render.width, render.height, 1};
+      vkCmdCopyBufferToImage(commands_, upload_, image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+      Layout(commands_, image.image, aspect, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    };
+    copy(color_, VK_IMAGE_ASPECT_COLOR_BIT, 0);
+    copy(depth_, VK_IMAGE_ASPECT_DEPTH_BIT, std::size_t{render.width} * render.height * 4);
+  }
+
+  void ReadBack(VkExtent2D display) {
+    Layout(commands_, target_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {display.width, display.height, 1};
+    vkCmdCopyImageToBuffer(commands_, target_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_, 1, &region);
+    Layout(commands_, target_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+           VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+  }
 
   double Ms(std::uint64_t from, std::uint64_t to) const {
     return static_cast<double>((to - from) & mask_) * ns_per_tick_ / 1e6;
@@ -279,6 +487,9 @@ class Bench {
   }
 
   void DropImages() {
+    if (upload_ != VK_NULL_HANDLE) vmaDestroyBuffer(device_->allocator(), upload_, upload_memory_);
+    if (readback_ != VK_NULL_HANDLE) vmaDestroyBuffer(device_->allocator(), readback_, readback_memory_);
+    upload_ = readback_ = VK_NULL_HANDLE;
     for (Image* image : {&color_, &opaque_, &depth_, &target_}) {
       if (image->image == VK_NULL_HANDLE) continue;
       vkDestroyImageView(device_->device(), image->view, nullptr);
@@ -433,6 +644,10 @@ class Bench {
   std::uint64_t mask_ = 0;
   std::string gpu_;
   Image color_, opaque_, depth_, target_;
+  VkBuffer upload_ = VK_NULL_HANDLE, readback_ = VK_NULL_HANDLE;
+  VmaAllocation upload_memory_ = nullptr, readback_memory_ = nullptr;
+  void* upload_mapped_ = nullptr;
+  void* readback_mapped_ = nullptr;
 };
 
 }  // namespace
@@ -450,10 +665,38 @@ int main(int argc, char** argv) {
   std::printf("%s, display %ux%u, %d frames after %d to warm up, sharpness %.2f, camera %s\n", bench.gpu().c_str(),
               options.display.width, options.display.height, options.frames, options.warmup, options.sharpness,
               options.still ? "still" : "moving");
+  if (options.quality) {
+    std::printf("\n  %-24s %8s %8s %8s %8s %8s %8s\n", "method", "scale", "still dB", "flicker", "pan dB",
+                "fast dB", "shimmer");
+    for (const int scale : options.scales) {
+      const auto scaled = [scale](std::uint32_t size) {
+        return static_cast<std::uint32_t>(std::lround(static_cast<double>(size) * scale / 100.0));
+      };
+      const VkExtent2D render{scaled(options.display.width), scaled(options.display.height)};
+      const auto row = [&](const char* name, Upscaler* upscaler) {
+        const Quality q = bench.Measure(upscaler, render, options);
+        std::printf("  %-24s %7d%% %8.2f %8.3f %8.2f %8.2f %8.3f\n", name, scale, q.still_psnr, q.flicker,
+                    q.moving_psnr, q.fast_psnr, q.shimmer);
+        std::fflush(stdout);
+      };
+      if (scale == 100) row("no anti-aliasing", nullptr);
+      for (const UpscalerKind kind : options.kinds) {
+        if (!Runs(kind, scale)) continue;
+        auto made = bench.Make(kind);
+        if (!made) {
+          std::fprintf(stderr, "upscale-bench: %s\n", made.error().message.c_str());
+          return 1;
+        }
+        row(UpscalerName(kind), made->get());
+      }
+    }
+    return 0;
+  }
   std::string json = "[";
   bool ok = true;
   for (const UpscalerKind kind : options.kinds) {
     for (const int scale : options.scales) {
+      if (!Runs(kind, scale)) continue;
       const auto scaled = [scale](std::uint32_t size) {
         return static_cast<std::uint32_t>(std::lround(static_cast<double>(size) * scale / 100.0));
       };

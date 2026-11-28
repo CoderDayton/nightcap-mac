@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "command_state.h"
+#include "nightcap/metal/upscale.h"
 
 namespace nightcap::metal {
 namespace {
@@ -462,9 +463,14 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
     VkViewport viewport{static_cast<float>(v.x),     static_cast<float>(v.y + v.height),
                         static_cast<float>(v.width), -static_cast<float>(v.height),
                         static_cast<float>(v.near),  static_cast<float>(v.far)};
-    // The upscaler's jitter, on the render scale's top-left viewports only.
-    if (const PassScene& scene = state_->scene; scene.jitter && v.x == 0.0 && v.y == 0.0 &&
-                                                (v.width < scene.area.width || v.height < scene.area.height)) {
+    // The upscaler's jitter, on the render scale's top-left viewports only;
+    // anti-aliasing at full size jitters full-size ones too, off the screen:
+    // menus drawn on it after the resolve would shake.
+    const PassScene& scene = state_->scene;
+    const bool part = v.width < scene.area.width || v.height < scene.area.height;
+    const bool whole = v.width == scene.area.width && v.height == scene.area.height && scene.color != nullptr &&
+                       !scene.color->is_drawable();
+    if (scene.jitter && v.x == 0.0 && v.y == 0.0 && (part || (whole && SceneAntiAliasing()))) {
       viewport.x += (*scene.jitter)[0];
       viewport.y += (*scene.jitter)[1];
     }

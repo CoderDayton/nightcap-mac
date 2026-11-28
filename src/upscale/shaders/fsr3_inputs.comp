@@ -34,10 +34,7 @@ layout(push_constant) uniform Inputs {
 float PreviousLuma(vec2 at) { return textureLod(previous_luma, at / vec2(p.render), 0.0).r; }
 
 #include "held_motion.glsl"
-
-vec3 LinearColor(vec3 c) { return 4.0 * c * c; }
-
-vec3 Tonemap(vec3 c) { return c / (max(max(c.r, c.g), c.b) + 1.0); }
+#include "reactive.glsl"
 
 void main() {
   const uvec2 pixel = gl_GlobalInvocationID.xy;
@@ -67,13 +64,7 @@ void main() {
   }
   imageStore(motion, at, vec4(moved, 0.0, 0.0));
 
-  // FSR 2's auto-reactive value: 0.9 where see-through draws changed the
-  // tone-mapped scene by 0.2 or more in any channel; and as much where
-  // neither motion explains the pixel.
-  float mask = 0.0;
-  if (p.has_opaque != 0u) {
-    const vec3 change = abs(Tonemap(LinearColor(scene)) - Tonemap(LinearColor(texelFetch(opaque, at, 0).rgb)));
-    mask = max(change.r, max(change.g, change.b)) < 0.2 ? 0.0 : 0.9;
-  }
+  // As reactive where neither motion explains the pixel.
+  const float mask = p.has_opaque != 0u ? SeeThroughMask(scene, texelFetch(opaque, at, 0).rgb) : 0.0;
   imageStore(reactive, at, vec4(max(mask, 0.9 * unexplained)));
 }

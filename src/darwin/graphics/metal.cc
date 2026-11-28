@@ -56,6 +56,12 @@ void set_metal_scene_upscaling([[maybe_unused]] bool on, [[maybe_unused]] upscal
 #endif
 }
 
+void set_metal_scene_anti_aliasing([[maybe_unused]] upscale::UpscalerKind kind) {
+#if NIGHTCAP_HAVE_METAL
+  metal::SetSceneAntiAliasing(kind);
+#endif
+}
+
 void set_metal_scene_sharpness([[maybe_unused]] int percent, [[maybe_unused]] bool alone) {
 #if NIGHTCAP_HAVE_METAL
   metal::SetSceneSharpness(static_cast<float>(percent) / 100.0F, alone);

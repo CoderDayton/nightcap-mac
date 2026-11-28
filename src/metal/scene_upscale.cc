@@ -23,6 +23,7 @@ namespace nightcap::metal {
 namespace {
 
 std::atomic<bool> g_on{false};
+std::atomic<bool> g_native{false};
 std::atomic<upscale::UpscalerKind> g_kind{upscale::UpscalerKind::kSgsr2};
 std::atomic<float> g_sharpness{0.8F};
 std::atomic<bool> g_sharpen_alone{false};
@@ -96,8 +97,9 @@ void GiveUp(std::string_view why = {}) {
     const std::lock_guard guard(g_skipped_lock);
     reason = g_skipped.empty() ? "it never found the client's upscale draw" : g_skipped;
   }
-  std::fprintf(stderr, "[upscale] %s could not take over (%s); the 3D world is drawn at 100%%\n",
-               SceneUpscalerName(), reason.c_str());
+  std::fprintf(stderr, "[upscale] %s could not take over (%s); %s\n", SceneUpscalerName(), reason.c_str(),
+               g_native.load(std::memory_order_relaxed) ? "the 3D world is not anti-aliased"
+                                                        : "the 3D world is drawn at 100%");
   std::function<void()> give_up;
   {
     const std::lock_guard guard(g_give_up_lock);
@@ -114,9 +116,20 @@ void SetSceneUpscaling(bool on, upscale::UpscalerKind kind, std::function<void()
     const std::lock_guard guard(g_give_up_lock);
     g_give_up = std::move(give_up);
   }
+  g_native.store(false, std::memory_order_relaxed);
   g_on.store(on, std::memory_order_relaxed);
 }
+void SetSceneAntiAliasing(upscale::UpscalerKind kind) {
+  g_kind.store(kind, std::memory_order_relaxed);
+  {
+    const std::lock_guard guard(g_give_up_lock);
+    g_give_up = {};
+  }
+  g_native.store(true, std::memory_order_relaxed);
+  g_on.store(true, std::memory_order_relaxed);
+}
 bool SceneUpscaling() { return g_on.load(std::memory_order_relaxed); }
+bool SceneAntiAliasing() { return SceneUpscaling() && g_native.load(std::memory_order_relaxed); }
 const char* SceneUpscalerName() { return upscale::UpscalerName(g_kind.load(std::memory_order_relaxed)); }
 const char* SceneEffectName() { return SceneUpscaling() ? SceneUpscalerName() : "SA-RCAS"; }
 bool SceneSharpening() {
@@ -252,9 +265,9 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
     return;
   }
   if (pass.color == nullptr) return;
-  // Sharpening alone takes the 3D pass at full size.
+  // Sharpening alone and anti-aliasing take the 3D pass at full size.
   const bool scaled = Smaller(pass.drawn, pass.area);
-  if (!scaled && !SceneSharpening()) return;
+  if (!scaled && !SceneSharpening() && !SceneAntiAliasing()) return;
   // Only frames that drew the 3D world count: menus and loading screens
   // are scaled too, and have nothing for the upscaler.
   if (scaled && pass.camera && scaled_since_swap_.fetch_add(1, std::memory_order_relaxed) + 1 == kGiveUpAfter) {
@@ -400,10 +413,12 @@ Result<std::shared_ptr<Texture>> SceneUpscaler::Opaque(const std::shared_ptr<Dev
 Result<void> CommandBuffer::CaptureSolidScene() {
   State& state = *state_;
   PassScene& scene = state.scene;
-  // Only the render-scaled 3D pass: another pass with a camera would
-  // overwrite its copy, and a drawable cannot be copied.
+  // Only the render-scaled 3D pass, or the full-size one when anti-aliasing:
+  // another pass with a camera would overwrite its copy, and a drawable
+  // cannot be copied.
+  const bool taken = Smaller(scene.drawn, scene.area) || (SceneAntiAliasing() && Same(scene.drawn, scene.area));
   if (scene.color == nullptr || scene.depth == nullptr || !scene.camera || state.render.pipeline == nullptr ||
-      scene.color->is_drawable() || !Smaller(scene.drawn, scene.area)) {
+      scene.color->is_drawable() || !taken) {
     return {};
   }
   const DepthStencil* depth_state = state.render.depth_stencil.get();
@@ -569,7 +584,8 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   const Viewport& v = state.render.viewport;
   const VkExtent2D display{static_cast<std::uint32_t>(std::lround(v.width)),
                            static_cast<std::uint32_t>(std::lround(v.height))};
-  if (sharpen ? !Same(display, render) : (display.width <= render.width || display.height <= render.height)) {
+  const bool full_size = sharpen || SceneAntiAliasing();
+  if (full_size ? !Same(display, render) : (display.width <= render.width || display.height <= render.height)) {
     return nullptr;
   }
 

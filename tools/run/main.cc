@@ -1256,7 +1256,21 @@ int main(int argc, char** argv, char** envp) {
       std::fprintf(stderr, "[upscale] SA-RCAS needs Metal; the 3D world is not sharpened\n");
     }
     nightcap::darwin::set_metal_scene_sharpness(graphics.sharpness, sharpen_alone);
-    nightcap::darwin::set_metal_scene_upscaling(upscaling, kind, [] { nightcap::run::restore_full_render_scale(); });
+    const bool smoothing = !upscaling && graphics.anti_aliasing != nightcap::config::AntiAliasing::kOff;
+    const auto smoother = graphics.anti_aliasing == nightcap::config::AntiAliasing::kFsr3
+                              ? nightcap::upscale::UpscalerKind::kFsr3
+                              : nightcap::upscale::UpscalerKind::kTaa;
+    if (smoothing && nightcap::darwin::metal_offered()) {
+      nightcap::darwin::set_metal_scene_anti_aliasing(smoother);
+      std::fprintf(stderr, "[upscale] %s anti-aliases the 3D world under Metal\n",
+                   nightcap::upscale::UpscalerName(smoother));
+    } else {
+      if (smoothing) {
+        std::fprintf(stderr, "[upscale] %s needs Metal; the 3D world is not anti-aliased\n",
+                     nightcap::upscale::UpscalerName(smoother));
+      }
+      nightcap::darwin::set_metal_scene_upscaling(upscaling, kind, [] { nightcap::run::restore_full_render_scale(); });
+    }
     if (upscaling) std::fprintf(stderr, "[upscale] %s upscales the 3D world under Metal\n", name);
   }
   if (session && nightcap::run::fflags_trace_enabled(environment)) {

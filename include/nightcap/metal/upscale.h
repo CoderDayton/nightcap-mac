@@ -17,7 +17,11 @@ namespace nightcap::metal {
 // reaching the screen without the upscaler: the caller puts the scale back
 // to 100%.
 void SetSceneUpscaling(bool on, upscale::UpscalerKind kind, std::function<void()> give_up = {});
+// With the 3D scene at the window's size, `kind` anti-aliases it in place of
+// the client's plain copy to the screen. SceneUpscaling() is then on too.
+void SetSceneAntiAliasing(upscale::UpscalerKind kind);
 bool SceneUpscaling();
+bool SceneAntiAliasing();
 // The upscaler last chosen, for the log.
 const char* SceneUpscalerName();
 const char* SceneEffectName();

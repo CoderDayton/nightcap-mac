@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace nightcap::upscale {
@@ -247,22 +248,30 @@ TEST_F(Sgsr2Test, SharpensOnlyTheUsedCornerOfAPicture) {
   }
 }
 
-// What both upscalers must do; the ramp tests below are SGSR 2's own.
-class UpscalerTest : public Sgsr2Test, public ::testing::WithParamInterface<UpscalerKind> {
+// An upscaler, or with `native` the same one anti-aliasing a scene drawn at
+// the display's size.
+struct Case {
+  UpscalerKind kind;
+  bool native = false;
+};
+
+// What every upscaler must do; the ramp tests below are SGSR 2's own.
+class UpscalerTest : public Sgsr2Test, public ::testing::WithParamInterface<Case> {
  protected:
   void SetUp() override {
     Sgsr2Test::SetUp();
-    if (IsSkipped() || HasFatalFailure() || GetParam() != UpscalerKind::kFsr3) return;
+    if (IsSkipped() || HasFatalFailure() || GetParam().kind != UpscalerKind::kFsr3) return;
     if (const char* const missing = Fsr3::Unsupported(*device_)) GTEST_SKIP() << missing;
   }
+  static VkExtent2D Render() { return GetParam().native ? kDisplay : kRender; }
 };
 
 TEST_P(UpscalerTest, UpscalesAFlatSceneToItsColour) {
   constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-  const Image color = Make(kRender, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
-  const Image depth = Make(kRender, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT, VK_SAMPLE_COUNT_4_BIT);
+  const Image color = Make(Render(), VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
+  const Image depth = Make(Render(), VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT, VK_SAMPLE_COUNT_4_BIT);
   // Black before the see-through draws: the whole scene is reactive.
-  const Image opaque = Make(kRender, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
+  const Image opaque = Make(Render(), VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
   const Image target = Make(kDisplay, VK_FORMAT_R8G8B8A8_UNORM,
                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                             VK_IMAGE_ASPECT_COLOR_BIT);
@@ -276,7 +285,7 @@ TEST_P(UpscalerTest, UpscalesAFlatSceneToItsColour) {
   VmaAllocationInfo mapped{};
   ASSERT_EQ(vmaCreateBuffer(device_->allocator(), &buffer, &host, &readback_, &readback_memory_, &mapped), VK_SUCCESS);
 
-  auto upscaler = Upscaler::Create(GetParam(), *device_, queue_lock_);
+  auto upscaler = Upscaler::Create(GetParam().kind, *device_, queue_lock_);
   ASSERT_TRUE(upscaler) << upscaler.error().message;
   const VkClearColorValue sky{{0.25F, 0.5F, 0.75F, 1.0F}};
   const VkClearDepthStencilValue middle{0.5F, 0};
@@ -313,7 +322,7 @@ TEST_P(UpscalerTest, UpscalesAFlatSceneToItsColour) {
       inputs.color = color.view;
       inputs.depth = depth.view;
       inputs.depth_samples = 4;
-      inputs.render = kRender;
+      inputs.render = Render();
       inputs.display = kDisplay;
       inputs.camera = history.Next(camera);
       if (frame >= 3) inputs.opaque = opaque.view;
@@ -588,11 +597,11 @@ TEST_F(Sgsr2RampTest, Fsr3FollowsWhatMovesWithTheCameraAndWhatStaysInTheWorld) {
 // still exist (the validation layer reports it otherwise).
 TEST_P(UpscalerTest, ABufferRecordedBeforeAResizeStillRuns) {
   constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-  const Image color = Make(kRender, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
-  const Image depth = Make(kRender, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT);
+  const Image color = Make(Render(), VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
+  const Image depth = Make(Render(), VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT);
   const Image target = Make(kDisplay, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
                             VK_IMAGE_ASPECT_COLOR_BIT);
-  auto upscaler = Upscaler::Create(GetParam(), *device_, queue_lock_);
+  auto upscaler = Upscaler::Create(GetParam().kind, *device_, queue_lock_);
   ASSERT_TRUE(upscaler) << upscaler.error().message;
   Run([&](VkCommandBuffer commands) {
     Layout(commands, color.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
@@ -610,7 +619,7 @@ TEST_P(UpscalerTest, ABufferRecordedBeforeAResizeStillRuns) {
     SceneInputs inputs;
     inputs.color = color.view;
     inputs.depth = depth.view;
-    inputs.render = kRender;
+    inputs.render = GetParam().native ? display : kRender;
     inputs.display = display;
     inputs.camera = history.Next(camera);
     ASSERT_TRUE((*upscaler)->Record(commands, inputs));
@@ -663,9 +672,14 @@ TEST_P(UpscalerTest, ABufferRecordedBeforeAResizeStillRuns) {
   vkFreeCommandBuffers(device_->device(), pool_, 2, buffers.data());
 }
 
-INSTANTIATE_TEST_SUITE_P(Upscalers, UpscalerTest, ::testing::Values(UpscalerKind::kSgsr2, UpscalerKind::kFsr3),
-                         [](const ::testing::TestParamInfo<UpscalerKind>& kind) {
-                           return kind.param == UpscalerKind::kFsr3 ? "Fsr3" : "Sgsr2";
+INSTANTIATE_TEST_SUITE_P(Upscalers, UpscalerTest,
+                         ::testing::Values(Case{UpscalerKind::kSgsr2}, Case{UpscalerKind::kFsr3},
+                                           Case{UpscalerKind::kFsr3, true}, Case{UpscalerKind::kTaa, true}),
+                         [](const ::testing::TestParamInfo<Case>& c) {
+                           const char* const name = c.param.kind == UpscalerKind::kFsr3  ? "Fsr3"
+                                                    : c.param.kind == UpscalerKind::kTaa ? "Taa"
+                                                                                         : "Sgsr2";
+                           return std::string(name) + (c.param.native ? "Native" : "");
                          });
 
 }

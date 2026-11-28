@@ -24,6 +24,8 @@ void set_metal_encode_thread(bool on);
 // `kind` in place of the client's upscale of a scene drawn below 100%;
 // `give_up` runs once if it cannot take over (see metal::SetSceneUpscaling).
 void set_metal_scene_upscaling(bool on, upscale::UpscalerKind kind, std::function<void()> give_up);
+// `kind` anti-aliases the 3D world at full size (see metal::SetSceneAntiAliasing).
+void set_metal_scene_anti_aliasing(upscale::UpscalerKind kind);
 // 0 to 100 percent of SA-RCAS's full sharpening; `alone` also sharpens while no upscaler runs.
 void set_metal_scene_sharpness(int percent, bool alone);
 

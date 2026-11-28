@@ -1,0 +1,175 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Temporal anti-aliasing at render size = display size, in one pass: the
+// jittered neighbourhood resolved to the pixel centre, last frame's result
+// read with Catmull-Rom where the nearest depth's motion puts it, clipped to
+// the neighbourhood's box and blended by luma. The 4 neighbours alone match
+// the full 3x3 in upscale-bench --quality, for 10% less time.
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D color;
+// Conventional device depth (0 near), from depth.comp, this frame's and last.
+layout(binding = 1) uniform sampler2D depth;
+layout(binding = 2) uniform sampler2D PreviousDepth;
+// RGB and, in alpha, how many frames it holds.
+layout(binding = 3) uniform sampler2D history;
+layout(binding = 4) uniform sampler2D previous_luma;
+layout(binding = 5, rgba16f) uniform writeonly image2D history_out;
+layout(binding = 6, rgba16f) uniform writeonly image2D shown;
+layout(binding = 7, r16f) uniform writeonly image2D luma_out;
+layout(binding = 8) uniform sampler2D opaque;
+
+layout(push_constant) uniform Taa {
+  // This frame's clip space (NDC y up) to last frame's.
+  mat4 clip_to_previous;
+  uvec2 size;
+  vec2 jitter;
+  vec2 previous_jitter;
+  uint reset;
+  uint has_opaque;
+  // The most frames a pixel's history may stand for, still and moving.
+  float frames_still;
+  float frames_moving;
+} p;
+
+// Tuned with upscale-bench --quality against a 64-sample reference.
+// exp(-kKernel d^2): sharper than the usual 2.29 Blackman-Harris fit.
+const float kKernel = 4.0;
+// Motion of 1 / kMoving pixels or more counts as moving.
+const float kMoving = 20.0;
+// The history box in standard deviations: still pixels drop the min-max
+// bound, which only clips the jitter's own variation.
+const float kGammaStill = 2.0;
+const float kGammaMoving = 1.0;
+
+const int kTaps = 5;
+const ivec2 kOffsets[5] = ivec2[5](ivec2(0, 0), ivec2(0, -1), ivec2(-1, 0), ivec2(1, 0), ivec2(0, 1));
+
+float PreviousLuma(vec2 at) { return textureLod(previous_luma, at / vec2(p.size), 0.0).r; }
+
+#include "held_motion.glsl"
+#include "reactive.glsl"
+
+vec3 ToYCoCg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
+
+vec3 ToRgb(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+
+// Catmull-Rom from five bilinear reads, the four corner taps dropped.
+vec4 CatmullRom(vec2 uv) {
+  const vec2 size = vec2(p.size);
+  const vec2 at = uv * size;
+  const vec2 centre = floor(at - 0.5) + 0.5;
+  const vec2 f = at - centre;
+  const vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+  const vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  const vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+  const vec2 w3 = f * f * (-0.5 + 0.5 * f);
+  const vec2 w12 = w1 + w2;
+  const vec2 at0 = (centre - 1.0) / size;
+  const vec2 at3 = (centre + 2.0) / size;
+  const vec2 at12 = (centre + w2 / w12) / size;
+  vec4 sum = textureLod(history, vec2(at12.x, at0.y), 0.0) * (w12.x * w0.y);
+  sum += textureLod(history, vec2(at0.x, at12.y), 0.0) * (w0.x * w12.y);
+  sum += textureLod(history, at12, 0.0) * (w12.x * w12.y);
+  sum += textureLod(history, vec2(at3.x, at12.y), 0.0) * (w3.x * w12.y);
+  sum += textureLod(history, vec2(at12.x, at3.y), 0.0) * (w12.x * w3.y);
+  const float weight = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+  return max(sum / weight, vec4(0.0));
+}
+
+// Pulls `h` towards the box's centre until it lies inside.
+vec3 Clip(vec3 h, vec3 lo, vec3 hi) {
+  const vec3 centre = 0.5 * (lo + hi);
+  const vec3 extent = 0.5 * (hi - lo) + 1.0e-5;
+  const vec3 away = h - centre;
+  const vec3 out_by = abs(away / extent);
+  const float most = max(out_by.x, max(out_by.y, out_by.z));
+  return most > 1.0 ? centre + away / most : h;
+}
+
+vec2 PreviousUv(vec4 moved) {
+  const vec2 ndc = moved.xy / moved.w;
+  return vec2(0.5 * ndc.x + 0.5, 0.5 - 0.5 * ndc.y);
+}
+
+void main() {
+  const uvec2 pixel = gl_GlobalInvocationID.xy;
+  if (any(greaterThanEqual(pixel, p.size))) return;
+  const ivec2 at = ivec2(pixel);
+  const ivec2 last = ivec2(p.size) - 1;
+
+  vec3 sum = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0);
+  vec3 lo = vec3(1.0e9), hi = vec3(-1.0e9);
+  float weights = 0.0;
+  float nearest = 2.0;
+  ivec2 nearest_at = at;
+  vec3 centre_rgb = vec3(0.0);
+  for (int i = 0; i < kTaps; ++i) {
+    const ivec2 q = clamp(at + kOffsets[i], ivec2(0), last);
+    const vec3 rgb = texelFetch(color, q, 0).rgb;
+    if (i == 0) centre_rgb = rgb;
+    const vec3 c = ToYCoCg(rgb);
+    m1 += c;
+    m2 += c * c;
+    lo = min(lo, c);
+    hi = max(hi, c);
+    // Each texel shows the scene at its centre minus the jitter.
+    const vec2 off = vec2(kOffsets[i]) - p.jitter;
+    const float w = exp(-kKernel * dot(off, off));
+    sum += c * w;
+    weights += w;
+    const float z = texelFetch(depth, q, 0).r;
+    if (z < nearest) {
+      nearest = z;
+      nearest_at = q;
+    }
+  }
+  const vec3 current = sum / weights;
+  const float centre_luma = ToneLuma(centre_rgb, 1.0);
+  imageStore(luma_out, at, vec4(centre_luma));
+
+  float frames = 1.0;
+  vec3 blended = current;
+  const vec2 uv = (vec2(pixel) + 0.5) / vec2(p.size);
+  const vec2 nearest_uv = (vec2(nearest_at) + 0.5) / vec2(p.size);
+  const vec4 moved_nearest =
+      p.clip_to_previous * vec4(2.0 * nearest_uv.x - 1.0, 1.0 - 2.0 * nearest_uv.y, nearest, 1.0);
+  const float own_depth = texelFetch(depth, at, 0).r;
+  const vec4 moved_own = p.clip_to_previous * vec4(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, own_depth, 1.0);
+  if (p.reset == 0u && abs(moved_nearest.w) > 1.0e-6 && abs(moved_own.w) > 1.0e-6) {
+    vec2 previous_uv = uv + PreviousUv(moved_nearest) - nearest_uv;
+    const float moving = clamp(length((previous_uv - uv) * vec2(p.size)) * kMoving, 0.0, 1.0);
+    float keep = 1.0;
+    // The sky has no distance to compare.
+    if (own_depth < 1.0 - 1.0e-5) {
+      const HeldMotion choice = ChooseMotion(color, depth, at, p.size, centre_luma, PreviousUv(moved_own),
+                                             moved_own.z / moved_own.w, p.jitter, p.previous_jitter, 1.0);
+      if (choice.held) previous_uv = uv;
+      // Still, a colour mismatch is the jitter on detail finer than a pixel,
+      // not a change: dropping history there is what flickers.
+      keep = 1.0 - mix(max(choice.mismatch - choice.fromColour, 0.0), choice.mismatch, moving);
+    }
+    if (p.has_opaque != 0u) keep *= 1.0 - SeeThroughMask(centre_rgb, texelFetch(opaque, at, 0).rgb);
+    if (all(greaterThanEqual(previous_uv, vec2(0.0))) && all(lessThanEqual(previous_uv, vec2(1.0))) && keep > 0.0) {
+      const vec4 past = CatmullRom(previous_uv);
+      const vec3 mean = m1 / float(kTaps);
+      const vec3 spread = mix(kGammaStill, kGammaMoving, moving) * sqrt(max(m2 / float(kTaps) - mean * mean, vec3(0.0)));
+      const vec3 box_lo = mix(mean - spread, max(lo, mean - spread), moving);
+      const vec3 box_hi = mix(mean + spread, min(hi, mean + spread), moving);
+      const vec3 kept = Clip(ToYCoCg(past.rgb), box_lo, box_hi);
+      frames = min(past.a * keep + 1.0, mix(p.frames_still, p.frames_moving, moving));
+      // Weighted by 1 / (1 + luma), so one bright sample cannot flicker.
+      const float w_now = (1.0 / frames) / (1.0 + current.x);
+      const float w_past = (1.0 - 1.0 / frames) / (1.0 + kept.x);
+      blended = (current * w_now + kept * w_past) / (w_now + w_past);
+    }
+  }
+  const vec3 rgb = max(ToRgb(blended), vec3(0.0));
+  imageStore(history_out, at, vec4(rgb, frames));
+  imageStore(shown, at, vec4(rgb, 1.0));
+}

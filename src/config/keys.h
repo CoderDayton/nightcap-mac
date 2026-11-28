@@ -46,6 +46,8 @@ inline constexpr Named<Theme> kThemes[] = {
 inline constexpr Named<Vsync> kVsyncModes[] = {{Vsync::kOn, "on"}, {Vsync::kOff, "off"}};
 inline constexpr Named<NativeSharpening> kNativeSharpenings[] = {{NativeSharpening::kOn, "on"},
                                                                  {NativeSharpening::kOff, "off"}};
+inline constexpr Named<AntiAliasing> kAntiAliasings[] = {
+    {AntiAliasing::kOff, "off"}, {AntiAliasing::kTaa, "taa"}, {AntiAliasing::kFsr3, "fsr3"}};
 inline constexpr Named<PresentMode> kPresentModes[] = {{PresentMode::kAuto, "auto"},
                                                        {PresentMode::kFifo, "fifo"},
                                                        {PresentMode::kMailbox, "mailbox"},
@@ -100,6 +102,7 @@ void Visit(S& s, F&& key) {
   key("graphics.sharpness", "NIGHTCAP_SHARPNESS", s.graphics.sharpness, kSharpness);
   key("graphics.sharpen_without_upscaler", "NIGHTCAP_SHARPEN_WITHOUT_UPSCALER", s.graphics.sharpen_without_upscaler,
       Names<NativeSharpening>{kNativeSharpenings});
+  key("graphics.anti_aliasing", "NIGHTCAP_ANTI_ALIASING", s.graphics.anti_aliasing, Names<AntiAliasing>{kAntiAliasings});
   key("assets.overlay", "NIGHTCAP_ASSET_OVERLAY", s.assets.overlay, Flag{});
   key("assets.texture_overrides", "NIGHTCAP_TEXTURE_OVERRIDES", s.assets.texture_overrides, Flag{});
   key("performance.memory_limit_mb", "NIGHTCAP_MEMORY_LIMIT_MB", s.performance.memory_limit_mb, kMegabytes);
@@ -218,6 +221,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "graphics.sharpen_without_upscaler (default: 80)."},
     {"graphics.sharpen_without_upscaler", "off", false,
      "Sharpen the 3D world at full size while no upscaler runs, on or off\n(default: off)."},
+    {"graphics.anti_aliasing", "off", false,
+     "Smooth the 3D world's edges at full size while no upscaler runs, off, taa\nor fsr3 (default: off)."},
     {"assets.overlay", "true", false, "Use the asset folder for skies and fonts (default: true)."},
     {"assets.texture_overrides", "true", false, "Use the texture override folder (default: true)."},
     {"performance.memory_limit_mb", "0", false,
