@@ -24,6 +24,12 @@ Result<void> LoadIcon() {
 
 }
 
+const char* PreferredVideoDrivers(const char* wayland_display, const char* chosen) {
+  const bool wayland = wayland_display != nullptr && wayland_display[0] != '\0';
+  const bool user_chose = chosen != nullptr && chosen[0] != '\0';
+  return wayland && !user_chose ? "wayland,x11" : nullptr;
+}
+
 Result<void> StartSdlApplication() {
   if (!SDL_SetAppMetadata(kApplicationName, NIGHTCAP_PROJECT_VERSION, kApplicationId)) {
     return SdlFailure("SDL_SetAppMetadata");
@@ -32,6 +38,12 @@ Result<void> StartSdlApplication() {
     return SdlFailure("SDL_SetAppMetadataProperty(type)");
   }
   SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+  // XWayland can't hold a visible cursor still, so the grab hides it there.
+  const char* chosen = SDL_getenv("SDL_VIDEO_DRIVER");
+  if (chosen == nullptr) chosen = SDL_getenv("SDL_VIDEODRIVER");
+  if (const char* drivers = PreferredVideoDrivers(SDL_getenv("WAYLAND_DISPLAY"), chosen)) {
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, drivers);
+  }
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) return SdlFailure("SDL_Init");
   return {};
 }

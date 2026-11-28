@@ -30,6 +30,7 @@
 #include "window/present_gate.h"
 #include "window/sdl_mouse.h"
 #include "window/state_store.h"
+#include "window/x11_pointer.h"
 
 namespace nightcap::window {
 namespace {
@@ -61,11 +62,16 @@ struct TableEntry {
 std::uint64_t PresentedFrames();
 std::uint64_t NowMs();
 
+// Wayland and X11 show the cursor while grabbed; XWayland can't hold a
+// visible cursor still, so it hides it.
 struct GameMouse {
-  GameMouse(SDL_Window* window, bool wayland)
-      : mouse(window, wayland), grab(mouse, GrabClock{&PresentedFrames, &NowMs}, GrabOptions{wayland}) {}
+  GameMouse(SDL_Window* window, bool wayland, bool xwayland)
+      : mouse(window, wayland), grab(mouse, GrabClock{&PresentedFrames, &NowMs}, GrabOptions{!xwayland}) {
+    if (!wayland && !xwayland) x11.emplace(window);
+  }
   SdlMouse mouse;
   MouseGrab grab;
+  std::optional<X11Pointer> x11;
 };
 
 struct Host {
@@ -73,6 +79,7 @@ struct Host {
   bool ignore_close = false;
   long auto_exit_ms = 0;
   bool wayland = false;
+  bool xwayland = false;
   std::thread::id main_thread = std::this_thread::get_id();
   std::string title;
 
@@ -570,6 +577,9 @@ bool Start(int width, int height, const char* title) {
   }
   const char* driver = SDL_GetCurrentVideoDriver();
   host->wayland = driver != nullptr && std::string_view(driver) == "wayland";
+  const char* wayland_display = std::getenv("WAYLAND_DISPLAY");
+  host->xwayland = driver != nullptr && std::string_view(driver) == "x11" && wayland_display != nullptr &&
+                   wayland_display[0] != '\0';
   host->relative = std::make_unique<platform::RelativeModeTracker>();
 
   g_wake_type.store(SDL_RegisterEvents(1));
@@ -589,7 +599,8 @@ bool Start(int width, int height, const char* title) {
     Stop();
     return false;
   }
-  std::fprintf(stderr, "  [window] SDL video driver=%s\n", driver != nullptr ? driver : "unknown");
+  std::fprintf(stderr, "  [window] SDL video driver=%s%s\n", driver != nullptr ? driver : "unknown",
+               g_host->xwayland ? " (XWayland)" : "");
   return true;
 }
 
@@ -658,7 +669,7 @@ std::uint32_t OpenWindow(const WindowOptions& options) {
   host.ime_sink = std::make_unique<SdlImeSink>(window);
   host.ime = std::make_shared<ImeBridge>(*host.ime_sink);
   {
-    auto mouse = std::make_shared<GameMouse>(window, host.wayland);
+    auto mouse = std::make_shared<GameMouse>(window, host.wayland, host.xwayland);
     const std::lock_guard lock(g_input_mutex);
     g_mouse = std::move(mouse);
     g_ime = host.ime;
@@ -794,6 +805,9 @@ bool DispatchEvents() {
     std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
   }
   if (mouse != nullptr) SendRecenter(host, *mouse);
+  if (mouse != nullptr && mouse->x11) {
+    if (const std::optional<WindowPoint> at = mouse->grab.HeldAt()) mouse->x11->Hold(*at);
+  }
   if (host.wanted_fullscreen && SDL_GetTicksNS() - host.wanted_since_ns >= kFullscreenSettleNs) {
     host.wanted_fullscreen.reset();
     CaptureGeometry(host);

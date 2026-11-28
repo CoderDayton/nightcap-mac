@@ -241,6 +241,12 @@ bool GrabPolicy::TakeReleaseMotion(std::uint64_t event_ms, bool moved) {
 
 bool GrabPolicy::TakeRecenter() { return std::exchange(recenter_pending_, false); }
 
+std::optional<WindowPoint> GrabPolicy::HeldAt() const {
+  if (!shown_.grabbed || shown_.cursor == CursorShape::kHidden) return std::nullopt;
+  if (shown_.centered) return Centre(centred_size_);
+  return shown_.anchor;
+}
+
 MouseGrab::MouseGrab(MouseDevice& device, GrabClock clock, GrabOptions options)
     : device_(device), clock_(std::move(clock)), policy_(options) {}
 

@@ -161,7 +161,7 @@ TEST(GrabCursorTest, AnIdleReportIsAppliedOnce) {
   EXPECT_EQ(rig.mouse.orders.size(), before + 1);
 }
 
-TEST(GrabCursorTest, X11HidesTheCursorWhileGrabbed) {
+TEST(GrabCursorTest, XWaylandHidesTheCursorWhileGrabbed) {
   MouseRig rig;
   rig.grab.ReportCursor(CursorShape::kCustom, Picture(1));
   Lock(rig);
@@ -231,7 +231,40 @@ TEST(GrabCursorTest, WaylandDragTakesUpAPictureRobloxSetsWhileItHidesTheCursor) 
   x11.grab.Tick();
   x11.grab.ReportCursor(CursorShape::kCustom, crosshair, true);
   x11.grab.Tick();
-  EXPECT_EQ(x11.cursor(), CursorShape::kHidden) << "X11 still hides the cursor while grabbed";
+  EXPECT_EQ(x11.cursor(), CursorShape::kHidden) << "XWayland still hides the cursor while grabbed";
+}
+
+TEST(GrabHoldTest, AVisibleCursorIsHeldWhereTheDragStartedOrAtTheCentre) {
+  MouseRig drag(true);
+  drag.grab.SetInGame(true);
+  drag.grab.ReportCursor(CursorShape::kArrow, nullptr);
+  drag.grab.FocusGained();
+  EXPECT_FALSE(drag.grab.HeldAt().has_value());
+  drag.grab.RightButton(true, WindowPoint{3, 4});
+  drag.client.lock.current_position = true;
+  drag.grab.Tick();
+  ASSERT_TRUE(drag.grabbed());
+  EXPECT_EQ(drag.grab.HeldAt(), (WindowPoint{3, 4}));
+  drag.grab.RightButton(false, WindowPoint{3, 4});
+  drag.client.lock.current_position = false;
+  drag.grab.Tick();
+  EXPECT_FALSE(drag.grab.HeldAt().has_value());
+
+  MouseRig lock(true);
+  lock.grab.ReportCursor(CursorShape::kCustom, Picture(9));
+  Lock(lock);
+  EXPECT_FALSE(lock.grab.HeldAt().has_value()) << "the crosshair stays hidden while the centre settles";
+  lock.client.lock.center = true;
+  lock.clock.frames = GrabPolicy::kCentreSettleFrames;
+  lock.grab.Tick();
+  ASSERT_EQ(lock.cursor(), CursorShape::kCustom);
+  EXPECT_EQ(lock.grab.HeldAt(), (WindowPoint{400, 300}));
+
+  MouseRig hidden;
+  hidden.grab.ReportCursor(CursorShape::kCustom, Picture(9));
+  Lock(hidden);
+  ASSERT_TRUE(hidden.grabbed());
+  EXPECT_FALSE(hidden.grab.HeldAt().has_value()) << "a hidden cursor needs no holding";
 }
 
 TEST(GrabCentreTest, WaylandOrdersTheCentreAgainOnEachFrameUntilTheLockHasSettled) {

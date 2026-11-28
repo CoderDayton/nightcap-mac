@@ -12,9 +12,11 @@
 
 #include "window/mouse_grab.h"
 #include "window/sdl_mouse.h"
+#include "window/x11_pointer.h"
 
 #include <X11/Xlib.h>
 #include <X11/extensions/XTest.h>
+#undef CursorShape  // Xlib's XQueryBestSize class, not ours
 
 namespace nightcap::window {
 namespace {
@@ -93,6 +95,10 @@ class MouseGrabSdlTest : public ::testing::Test {
       SDL_PumpEvents();
       SDL_Event event;
       while (SDL_PollEvent(&event)) {
+        if (event.type == SDL_EVENT_MOUSE_MOTION && SDL_GetWindowRelativeMouseMode(window_)) {
+          turned_x_ += event.motion.xrel;
+          turned_y_ += event.motion.yrel;
+        }
         if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) grab_->FocusGained();
         if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) grab_->FocusLost();
         if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
@@ -101,6 +107,9 @@ class MouseGrabSdlTest : public ::testing::Test {
         }
       }
       grab_->Tick();
+      if (pointer_ != nullptr) {
+        if (const std::optional<WindowPoint> at = grab_->HeldAt()) pointer_->Hold(*at);
+      }
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
   }
@@ -124,6 +133,8 @@ class MouseGrabSdlTest : public ::testing::Test {
 
   std::unique_ptr<SdlMouse> mouse_;
   std::unique_ptr<MouseGrab> grab_;
+  std::unique_ptr<X11Pointer> pointer_;
+  float turned_x_ = 0.0F, turned_y_ = 0.0F;
 };
 
 TEST_F(MouseGrabSdlTest, RestoresThePressPositionAfterADrag) {
@@ -170,6 +181,23 @@ TEST_F(MouseGrabSdlTest, FocusLossDoesNotPullThePointerBack) {
   Where(&x, &y);
   EXPECT_EQ(x, 2300);
   EXPECT_EQ(y, 400);
+}
+
+TEST_F(MouseGrabSdlTest, AVisibleDragCursorStaysWhereItWasPressedAndStillTurns) {
+  grab_ = std::make_unique<MouseGrab>(*mouse_, GrabClock{&Frames, &Millis}, GrabOptions{true});
+  ASSERT_TRUE(grab_->AttachLockQuery(&Pans::Query, &client_));
+  grab_->SetInGame(true);
+  grab_->FocusGained();
+  grab_->ReportCursor(CursorShape::kArrow, nullptr);
+  pointer_ = std::make_unique<X11Pointer>(window_);
+  Drag();
+  ASSERT_EQ(grab_->shown().cursor, CursorShape::kArrow);
+  int x = 0, y = 0;
+  Where(&x, &y);
+  EXPECT_NEAR(x, 300, 1);
+  EXPECT_NEAR(y, 200, 1);
+  EXPECT_NEAR(turned_x_, 400.0F, 1.0F) << "holding the pointer adds no motion";
+  EXPECT_NEAR(turned_y_, 150.0F, 1.0F);
 }
 
 TEST_F(MouseGrabSdlTest, ANativeLockHoldsThePointerAtTheCentre) {

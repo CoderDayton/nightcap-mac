@@ -618,7 +618,8 @@ if(TARGET Nightcap::Platform)
   add_executable(platform_test
     platform/display_refresh_test.cc
     platform/mac_keys_test.cc
-    platform/sdl_events_test.cc)
+    platform/sdl_events_test.cc
+    platform/video_driver_test.cc)
   target_link_libraries(platform_test PRIVATE
     Nightcap::Platform
     Nightcap::CompileOptions

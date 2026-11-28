@@ -12,13 +12,14 @@ add_library(nightcap_window_support STATIC
   mouse_grab.cc
   pan_jump_log.cc
   sdl_mouse.cc
-  window_flags.cc)
+  window_flags.cc
+  x11_pointer.cc)
 add_library(Nightcap::WindowSupport ALIAS nightcap_window_support)
 # Includes are "window/<name>.h", private to the window module and its tests.
 target_include_directories(nightcap_window_support PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(nightcap_window_support
   PUBLIC Nightcap::Platform
-  PRIVATE Nightcap::CompileOptions)
+  PRIVATE ${CMAKE_DL_LIBS} Nightcap::CompileOptions)
 
 # The window host: SDL session, the game window with its saved geometry, GL
 # contexts and presents, and the event pump.

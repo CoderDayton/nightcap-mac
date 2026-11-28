@@ -121,6 +121,8 @@ class GrabPolicy final {
 
   bool TakeReleaseMotion(std::uint64_t event_ms, bool moved);
   bool TakeRecenter();
+  // Where a visible cursor should stay while grabbed: the centre or where the drag began.
+  std::optional<WindowPoint> HeldAt() const;
 
   const MouseState& shown() const { return shown_; }
   bool focused() const { return focused_; }
@@ -212,6 +214,7 @@ class MouseGrab final {
 
   bool TakeReleaseMotion(std::uint64_t event_ms, bool moved) { return policy_.TakeReleaseMotion(event_ms, moved); }
   bool TakeRecenter() { return policy_.TakeRecenter(); }
+  std::optional<WindowPoint> HeldAt() const { return policy_.HeldAt(); }
 
   const MouseState& shown() const { return policy_.shown(); }
   bool focused() const { return policy_.focused(); }

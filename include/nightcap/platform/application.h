@@ -15,6 +15,11 @@ inline constexpr char kApplicationName[] = "Nightcap";
 // with its launcher.
 inline constexpr char kApplicationId[] = "io.github.CoderDayton.nightcap-mac";
 
+// The video drivers to ask SDL for: native Wayland first on a Wayland session,
+// where SDL would otherwise pick XWayland on compositors without fifo-v1. Null
+// keeps SDL's own order, and a driver the user chose always wins.
+const char* PreferredVideoDrivers(const char* wayland_display, const char* chosen);
+
 Result<void> StartSdlApplication();
 void StopSdlApplication();
 
