@@ -5,17 +5,17 @@
   <title>Nightcap</title>
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1e1e42"/>
-      <stop offset="0.25" stop-color="#1a1a3b"/>
-      <stop offset="1" stop-color="#060610"/>
+      <stop offset="0" stop-color="#37246a"/>
+      <stop offset="0.25" stop-color="#331f66"/>
+      <stop offset="1" stop-color="#100824"/>
     </linearGradient>
     <!-- The grain's fade, in the tile's own colours: a renderer without
          feTurbulence draws it unfiltered, and then it doesn't show. -->
     <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1e1e42" stop-opacity="1"/>
-      <stop offset="0.25" stop-color="#1a1a3b" stop-opacity="0.57"/>
-      <stop offset="0.35" stop-color="#171735" stop-opacity="0.4"/>
-      <stop offset="0.6" stop-color="#11112a" stop-opacity="0"/>
+      <stop offset="0" stop-color="#37246a" stop-opacity="1"/>
+      <stop offset="0.25" stop-color="#331f66" stop-opacity="0.57"/>
+      <stop offset="0.35" stop-color="#2e1c5e" stop-opacity="0.4"/>
+      <stop offset="0.6" stop-color="#221548" stop-opacity="0"/>
     </linearGradient>
     <radialGradient id="edge" cx="0.5" cy="0.4" r="0.65">
       <stop offset="0.65" stop-color="#000" stop-opacity="0"/>
@@ -40,8 +40,8 @@
   <rect x="6" y="6" width="88" height="88" rx="21" fill="url(#fade)" opacity="0.1" filter="url(#grain)"/>
   <rect x="6.4" y="6.4" width="87.2" height="87.2" rx="20.6" fill="none" stroke="url(#rim)" stroke-width="0.8"/>
   <g transform="translate(6 6) scale(0.88)">
-    <path d="M22 80V24L38 20V76Z" fill="#bba9ff"/>
-    <path d="M22 24L38 20L78 76L62 80Z" fill="#6f58e6"/>
-    <path d="M62 24L78 20V76L62 80Z" fill="#bba9ff"/>
+    <path d="M22 80V24L38 20V76Z" fill="#e2d9ff"/>
+    <path d="M22 24L38 20L78 76L62 80Z" fill="#9b7bff"/>
+    <path d="M62 24L78 20V76L62 80Z" fill="#e2d9ff"/>
   </g>
 </svg>

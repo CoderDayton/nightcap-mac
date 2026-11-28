@@ -24,9 +24,9 @@ struct Choice {
   const char* name;
 };
 
-constexpr const char* kDefault = "deep-violet";
-constexpr std::array<Choice, 10> kChoices{{{"deep-violet", "Deep Violet"},
-                                           {"midnight", "Midnight"},
+constexpr const char* kDefault = "midnight";
+constexpr std::array<Choice, 10> kChoices{{{"midnight", "Midnight"},
+                                           {"deep-violet", "Deep Violet"},
                                            {"amethyst", "Amethyst"},
                                            {"orchid", "Orchid"},
                                            {"lavender", "Lavender"},
