@@ -37,12 +37,13 @@ struct Options {
   int warmup = 30;
   float sharpness = 0.8F;
   bool still = false;
+  bool opaque = true;
   std::string json;
 };
 
 constexpr const char* kUsage =
     "usage: upscale-bench [--upscaler sgsr2|fsr3|all] [--scale 50,67,80] [--display 3440x1360]\n"
-    "                     [--frames 300] [--sharpness 0.8] [--still] [--json FILE]\n";
+    "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE]\n";
 
 bool Parse(int argc, char** argv, Options& options) {
   for (int i = 1; i < argc; ++i) {
@@ -54,6 +55,8 @@ bool Parse(int argc, char** argv, Options& options) {
     };
     if (arg == "--still") {
       options.still = true;
+    } else if (arg == "--no-opaque") {
+      options.opaque = false;
     } else if (value == nullptr) {
       return false;
     } else if (arg == "--upscaler") {
@@ -214,7 +217,7 @@ class Bench {
       SceneInputs inputs;
       inputs.color = color_.view;
       inputs.depth = depth_.view;
-      inputs.opaque = opaque_.view;
+      if (options.opaque) inputs.opaque = opaque_.view;
       inputs.render = render;
       inputs.display = options.display;
       inputs.camera = history.Next(camera);
@@ -305,8 +308,9 @@ class Bench {
     vkCmdPipelineBarrier2(commands, &dependency);
   }
 
-  // Noisy colour over a gradient, the opaque scene a little darker, and depth
-  // in blocks at different distances so there are edges to find.
+  // Noisy colour over a gradient and depth in blocks at different distances,
+  // so there are edges to find. One block in ten has something see-through
+  // drawn over it: there the opaque scene is darker.
   void MakeScene(VkExtent2D render, VkExtent2D display) {
     vkDeviceWaitIdle(device_->device());
     DropImages();
@@ -340,8 +344,8 @@ class Bench {
         const float u = static_cast<float>(x) / static_cast<float>(render.width);
         const float v = static_cast<float>(y) / static_cast<float>(render.height);
         words[i] = pack(0.6F * u + 0.4F * noise, 0.6F * v + 0.3F * noise, 0.5F + 0.3F * noise);
-        words[pixels + i] = pack(0.5F * u, 0.5F * v, 0.4F);
         const std::uint32_t block = Hash((x / 64) * 977U + (y / 48)) % 100U;
+        words[pixels + i] = block % 10U == 0 ? pack(0.5F * u, 0.5F * v, 0.4F) : words[i];
         const float distance = 1.0F + static_cast<float>(block);
         const float depth = 0.1F / distance;
         std::memcpy(&words[2 * pixels + i], &depth, sizeof depth);
