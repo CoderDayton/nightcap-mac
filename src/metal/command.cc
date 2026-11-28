@@ -207,6 +207,8 @@ struct CommandQueue::Shared {
       }
       const std::uint64_t fence_ns = graphics::pacing::Now();
       if (done) gpu_timing::Collect(device->vulkan().device(), submission.recording.timing, submission.presents);
+      if (done && submission.trace) submission.trace->Print();
+      submission.trace.reset();
       submission.keep.clear();
       submission.completion->Set(done ? CommandStatus::kCompleted : CommandStatus::kError);
       for (const std::function<void()>& handler : submission.handlers) handler();
@@ -327,7 +329,10 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
     recorded.stencil_format = pass.stencil.texture->format().format;
   }
   if (!any) return fail("a render pass needs an attachment");
-  if (state_->trace.on()) state_->trace.Begin(pass);
+  if (state_->trace.on()) {
+    state_->trace.Begin(pass);
+    state_->trace.Start(state_->submission.recording.commands, state_->device->vulkan());
+  }
   recorded.has_depth = pass.depth.texture != nullptr;
   recorded.has_stencil = pass.stencil.texture != nullptr;
   recorded.area = area;
@@ -409,7 +414,10 @@ void CommandBuffer::EndRenderPass() {
   }
   state_->StopRendering();
   const State::Held held = state_->HoldDrawables();
-  if (state_->trace.on()) state_->trace.End(pass.reads);
+  if (state_->trace.on()) {
+    state_->trace.Stop(state_->submission.recording.commands);
+    state_->trace.End(pass.reads);
+  }
   if (state_->scene.color != nullptr) state_->device->upscaler().PassEnded(state_->scene);
   state_->scene = {};
   if (!held.live || state_->broken) return;
@@ -686,6 +694,7 @@ Result<void> CommandBuffer::Commit() {
   state_->bindings.reset();
   state_->render = {};
   state_->committed = true;
+  submission.trace = state_->trace.Flush(state_->id);
   {
     const std::lock_guard guard(queue.lock);
     queue.pending.push_back(std::move(submission));
@@ -693,7 +702,6 @@ Result<void> CommandBuffer::Commit() {
   queue.wake.notify_one();
   if (ends_frame && !state_->replayed) graphics::pacing::EndFrame();
   if (ends_frame) CountTracedFrame();
-  state_->trace.Flush(state_->id);
   return outcome;
 }
 

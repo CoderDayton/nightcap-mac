@@ -603,19 +603,24 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
                                   .counts = &state.counts};
   NIGHTCAP_TRY_VOID(BindSets(resources, kAllSets));
   NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
+  std::string traced;
   if (state.trace.on()) {
-    std::string line = "dispatch " + std::to_string(groups[0]) + "x" + std::to_string(groups[1]) + "x" +
-                       std::to_string(groups[2]) + " textures";
-    for (const std::shared_ptr<Texture>& texture : textures) line += " " + DescribeTexture(texture.get());
-    state.trace.Note(std::move(line));
+    traced = "dispatch " + std::to_string(groups[0]) + "x" + std::to_string(groups[1]) + "x" +
+             std::to_string(groups[2]) + " textures";
+    for (const std::shared_ptr<Texture>& texture : textures) traced += " " + DescribeTexture(texture.get());
   }
   for (std::shared_ptr<Texture>& texture : textures) {
     Transition(commands, *texture, ShaderImageLayout(*texture));
     state.Touch(std::move(texture));
   }
   vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, made);
+  if (state.trace.on()) state.trace.Start(commands, state.device->vulkan());
   vkCmdDispatch(commands, groups[0], groups[1], groups[2]);
   Barrier(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+  if (state.trace.on()) {
+    state.trace.Stop(commands);
+    state.trace.Note(std::move(traced));
+  }
   state.submission.keep.push_back(std::move(pipeline));
   return {};
 }
@@ -653,8 +658,10 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
   copy.dstSubresource = {target->format().aspects, landing.level, landing.slice, 1};
   copy.dstOffset = landing.origin;
   copy.extent = {std::min(from.width, to.width), std::min(from.height, to.height), region.size.depth};
+  if (state.trace.on()) state.trace.Start(commands, state.device->vulkan());
   vkCmdCopyImage(commands, source->image(), source->layout(), target->image(), target->layout(), 1, &copy);
   if (state.trace.on()) {
+    state.trace.Stop(commands);
     state.trace.Note("copy " + DescribeTexture(source.get()) + " -> " + DescribeTexture(target.get()) + " " +
                      std::to_string(copy.extent.width) + "x" + std::to_string(copy.extent.height));
   }

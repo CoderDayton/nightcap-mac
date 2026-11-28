@@ -10,6 +10,8 @@
 #include <cstring>
 #include <format>
 
+#include "gpu_timing.h"
+
 namespace nightcap::metal {
 
 namespace {
@@ -28,6 +30,14 @@ bool Wanted() {
 }
 
 constexpr std::size_t kPipelinesShown = 6;
+// Two per pass, dispatch or copy; a busier buffer leaves the rest untimed.
+constexpr std::uint32_t kStamps = 1024;
+
+void PrintLines(std::uint64_t buffer, const std::vector<std::string>& lines) {
+  for (const std::string& line : lines) {
+    std::fprintf(stderr, "  [metal] trace buffer %llu %s\n", static_cast<unsigned long long>(buffer), line.c_str());
+  }
+}
 
 std::string Describe(const char* name, const Attachment& attachment) {
   if (attachment.texture == nullptr) return {};
@@ -120,20 +130,84 @@ void PassTrace::End(const std::vector<std::shared_ptr<Texture>>& reads) {
     seen.push_back(texture.get());
     line += (seen.size() == 1 ? " reads " : ", ") + DescribeTexture(texture.get());
   }
-  lines_.push_back(std::move(line));
+  Push(std::move(line));
   for (const RenderPipeline* pipeline : pipelines_) lines_.push_back("    pipeline " + DescribePipeline(*pipeline));
   if (more_pipelines_ != 0) lines_.push_back(std::format("    and {} more pipelines", more_pipelines_));
 }
 
 void PassTrace::Note(std::string line) {
-  lines_.push_back(std::format("frame {} {}", frame_, line));
+  Push(std::format("frame {} {}", frame_, line));
 }
 
-void PassTrace::Flush(std::uint64_t buffer) {
-  for (const std::string& line : lines_) {
-    std::fprintf(stderr, "  [metal] trace buffer %llu %s\n", static_cast<unsigned long long>(buffer), line.c_str());
+PassTrace::~PassTrace() {
+  if (stamps_ != VK_NULL_HANDLE) vkDestroyQueryPool(device_->device(), stamps_, nullptr);
+}
+
+void PassTrace::Push(std::string line) {
+  if (stopped_) times_.push_back({lines_.size(), *std::exchange(stopped_, std::nullopt)});
+  lines_.push_back(std::move(line));
+}
+
+void PassTrace::Start(VkCommandBuffer commands, const graphics::VulkanDevice& device) {
+  if (stamps_ == VK_NULL_HANDLE && device_ == nullptr) {
+    device_ = &device;
+    stamps_ = gpu_timing::MakeStamps(device, commands, kStamps);
   }
+  if (stamps_ == VK_NULL_HANDLE || used_ + 2 > kStamps) return;
+  gpu_timing::Stamp(commands, stamps_, used_);
+  started_ = used_++;
+}
+
+void PassTrace::Stop(VkCommandBuffer commands) {
+  if (!started_) return;
+  gpu_timing::Stamp(commands, stamps_, used_++);
+  stopped_ = std::exchange(started_, std::nullopt);
+}
+
+std::unique_ptr<TimedTrace> PassTrace::Flush(std::uint64_t buffer) {
+  if (stamps_ != VK_NULL_HANDLE) {
+    auto timed = std::make_unique<TimedTrace>(*device_, std::exchange(stamps_, VK_NULL_HANDLE), used_, buffer,
+                                              std::move(lines_), std::move(times_));
+    lines_.clear();
+    times_.clear();
+    used_ = 0;
+    return timed;
+  }
+  PrintLines(buffer, lines_);
   lines_.clear();
+  return nullptr;
+}
+
+TimedTrace::TimedTrace(const graphics::VulkanDevice& device, VkQueryPool pool, std::uint32_t stamps,
+                       std::uint64_t buffer, std::vector<std::string> lines, std::vector<TracedTime> times)
+    : device_(device), pool_(pool), stamps_(stamps), buffer_(buffer), lines_(std::move(lines)),
+      times_(std::move(times)) {}
+
+TimedTrace::~TimedTrace() {
+  if (pool_ != VK_NULL_HANDLE) vkDestroyQueryPool(device_.device(), pool_, nullptr);
+}
+
+void TimedTrace::Print() {
+  // Pairs of value and availability.
+  std::vector<std::uint64_t> results(std::size_t{stamps_} * 2);
+  if (pool_ != VK_NULL_HANDLE && stamps_ != 0) {
+    vkGetQueryPoolResults(device_.device(), pool_, 0, stamps_, results.size() * sizeof(std::uint64_t),
+                          results.data(), 2 * sizeof(std::uint64_t),
+                          VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+  }
+  double total = 0.0;
+  for (const TracedTime& time : times_) {
+    const std::size_t at = std::size_t{time.start} * 2;
+    if (results[at + 1] == 0 || results[at + 3] == 0) continue;
+    const double ms = gpu_timing::Milliseconds(device_, results[at], results[at + 2]);
+    total += ms;
+    lines_[time.line] += std::format(" gpu {:.3f} ms", ms);
+  }
+  PrintLines(buffer_, lines_);
+  if (!times_.empty()) {
+    std::fprintf(stderr, "  [metal] trace buffer %llu gpu %.3f ms in %zu timed items\n",
+                 static_cast<unsigned long long>(buffer_), total, times_.size());
+  }
 }
 
 }

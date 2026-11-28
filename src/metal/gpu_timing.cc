@@ -105,6 +105,27 @@ VkQueryPool MakePool(const graphics::VulkanDevice& device) {
   return pool;
 }
 
+VkQueryPool MakeStamps(const graphics::VulkanDevice& device, VkCommandBuffer commands, std::uint32_t count) {
+  if (ClockOf(device).ns_per_tick == 0.0) return VK_NULL_HANDLE;
+  VkQueryPoolCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+  info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+  info.queryCount = count;
+  VkQueryPool pool = VK_NULL_HANDLE;
+  if (vkCreateQueryPool(device.device(), &info, nullptr, &pool) != VK_SUCCESS) return VK_NULL_HANDLE;
+  vkCmdResetQueryPool(commands, pool, 0, count);
+  return pool;
+}
+
+void Stamp(VkCommandBuffer commands, VkQueryPool pool, std::uint32_t index) {
+  vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, pool, index);
+}
+
+double Milliseconds(const graphics::VulkanDevice& device, std::uint64_t start, std::uint64_t end) {
+  const Clock& clock = ClockOf(device);
+  return static_cast<double>((end - start) & clock.mask) * clock.ns_per_tick / 1e6;
+}
+
 void Begin(VkCommandBuffer commands, VkQueryPool pool) {
   if (pool == VK_NULL_HANDLE) return;
   vkCmdResetQueryPool(commands, pool, 0, kMarks);
@@ -113,9 +134,11 @@ void Begin(VkCommandBuffer commands, VkQueryPool pool) {
 
 void Write(VkCommandBuffer commands, VkQueryPool pool, Mark mark) {
   if (pool == VK_NULL_HANDLE) return;
-  const bool starts = mark == kBufferStart || mark == kUpscaleStart;
-  vkCmdWriteTimestamp2(commands, starts ? VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                       pool, mark);
+  // The upscale's start waits for the work before it, or it would count
+  // that work's tail; only the buffer's start can be taken at once.
+  vkCmdWriteTimestamp2(
+      commands, mark == kBufferStart ? VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, pool,
+      mark);
 }
 
 void Collect(VkDevice device, VkQueryPool pool, bool frame) {

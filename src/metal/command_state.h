@@ -65,6 +65,8 @@ struct Submission {
   bool presents = false;
   // The upscale's timestamps are one pair per buffer: only the first is timed.
   bool upscale_timed = false;
+  // A traced buffer's lines, printed with their GPU times after the fence.
+  std::unique_ptr<TimedTrace> trace;
 };
 
 struct PassState {
