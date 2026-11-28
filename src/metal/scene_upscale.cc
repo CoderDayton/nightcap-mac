@@ -222,9 +222,10 @@ SceneUpscaler::~SceneUpscaler() = default;
 void SceneUpscaler::NotePass(const PassScene& pass) {
   const std::lock_guard guard(lock_);
   const bool screen = pass.color != nullptr && pass.color->is_drawable();
-  if (frame_passes_.size() < kPassesNoted) frame_passes_.push_back({pass.area, pass.drawn, pass.first_sampled, pass.draws,
-                                                                    pass.depth != nullptr, screen, pass.camera.has_value(),
-                                                                    pass.upscaled, pass.camera_miss});
+  if (frame_passes_.size() < kPassesNoted) {
+    frame_passes_.push_back({pass.area, pass.drawn, pass.first_sampled, pass.draws, pass.depth != nullptr, screen,
+                             pass.camera.has_value(), pass.upscaled, pass.camera_miss, pass.color.get()});
+  }
   if (!screen) return;
   const int shown = pass.upscaled ? 1 : 0;
   if (shown != last_shown_ && pass.first_sampled.width != 0 && dumps_ < kDumps) {
@@ -232,8 +233,12 @@ void SceneUpscaler::NotePass(const PassScene& pass) {
     std::fprintf(stderr, "[upscale] a frame %s %s, pass by pass:\n", shown != 0 ? "with" : "without",
                  SceneEffectName());
     for (const PassNote& note : frame_passes_) {
-      std::fprintf(stderr, "[upscale]   %s %s drew %s, %u draws%s%s%s%s%s\n", note.screen ? "screen" : "pass",
-                   Size(note.area).c_str(), Size(note.drawn).c_str(), note.draws, note.depth ? ", depth" : "",
+      // Passes into the same target share its number: the first pass to draw there.
+      std::size_t target = 0;
+      while (frame_passes_[target].target != note.target) ++target;
+      std::fprintf(stderr, "[upscale]   %s %s into #%zu drew %s, %u draws%s%s%s%s%s\n",
+                   note.screen ? "screen" : "pass", Size(note.area).c_str(), target, Size(note.drawn).c_str(),
+                   note.draws, note.depth ? ", depth" : "",
                    note.camera ? ", 3D camera" : "",
                    note.first_sampled.width != 0 ? (", first sampled " + Size(note.first_sampled)).c_str() : "",
                    note.upscaled ? ", upscaled" : "",
@@ -260,7 +265,7 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
     {
       const std::lock_guard guard(lock_);
       screen_area_ = pass.area;
-      frame_scene_taken_ = false;
+      frame_scene_.reset();
     }
     if (!pass.upscaled && pass.first_sampled.width != 0) {
       // Jitter only helps a frame the upscaler shows; the client's stretch would shake.
@@ -271,9 +276,10 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
     return;
   }
   if (pass.color == nullptr) return;
-  // Sharpening alone and anti-aliasing take the 3D pass at full size.
+  // Sharpening alone and anti-aliasing take the 3D pass at full size and
+  // ignore scaled ones, which only upscaling has use for or gives up over.
   const bool scaled = Smaller(pass.drawn, pass.area);
-  if (!scaled && !SceneSharpening() && !SceneAntiAliasing()) return;
+  if (scaled == (SceneSharpening() || SceneAntiAliasing())) return;
   // Only frames that drew the 3D world count: menus and loading screens
   // are scaled too, and have nothing for the upscaler.
   if (scaled && pass.camera && scaled_since_swap_.fetch_add(1, std::memory_order_relaxed) + 1 == kGiveUpAfter) {
@@ -294,8 +300,15 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
   }
   if (pass.depth == nullptr) return;
   if (pass.camera) {
-    if (!scaled && std::exchange(frame_scene_taken_, true)) return;
-    scene_ = Scene{nullptr, pass.drawn, pass.area, *pass.camera, pass.opaque_taken, pass.color};
+    bool opaque = pass.opaque_taken;
+    if (!scaled) {
+      const std::shared_ptr<Texture> frame_scene = frame_scene_.lock();
+      if (frame_scene != nullptr && frame_scene != pass.color) return;
+      // A later pass into the same target continues the scene; the copy an earlier one took still stands.
+      if (frame_scene != nullptr && scene_) opaque = opaque || scene_->opaque;
+      frame_scene_ = pass.color;
+    }
+    scene_ = Scene{nullptr, pass.drawn, pass.area, *pass.camera, opaque, pass.color};
     scene_->camera.jitter = pass.jitter.value_or(std::array<float, 2>{});
     if (pass.see_through_at != PassScene::kNoDraw) {
       if (pass.solid_after != 0) ++solid_after_passes_;
@@ -438,7 +451,7 @@ Result<void> CommandBuffer::CaptureSolidScene() {
   }
   if (scene.see_through_at != PassScene::kNoDraw) return {};
   SceneUpscaler& upscaler = state.device->upscaler();
-  if (!Smaller(scene.drawn, scene.area) && !upscaler.WholeScene(scene.area)) return {};
+  if (!Smaller(scene.drawn, scene.area) && !upscaler.WholeScene(scene.area, *scene.color)) return {};
   scene.see_through_at = scene.draws;
 
   Texture& color = *scene.color;
@@ -508,9 +521,10 @@ std::optional<SceneJitter> SceneUpscaler::PassJitter(VkExtent2D area) {
   return SceneJitter{upscale::JitterAt(jitter_index_, jitter_phases_), mip_bias_};
 }
 
-bool SceneUpscaler::WholeScene(VkExtent2D area) {
+bool SceneUpscaler::WholeScene(VkExtent2D area, const Texture& color) {
   const std::lock_guard guard(lock_);
-  return Same(area, screen_area_) && !frame_scene_taken_;
+  const std::shared_ptr<Texture> frame_scene = frame_scene_.lock();
+  return Same(area, screen_area_) && (frame_scene == nullptr || frame_scene.get() == &color);
 }
 
 SceneMatch SceneUpscaler::Candidates() {
