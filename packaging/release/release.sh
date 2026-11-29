@@ -81,7 +81,7 @@ else
   [[ $changelog_date =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "CHANGELOG.md section $version has bad date '$changelog_date'"
 fi
 
-metainfo=$root/packaging/desktop/$app_id.metainfo.xml
+metainfo=$root/packaging/desktop/$app_id.metainfo.xml.in
 first_release=$(sed -n '/<releases>/,$ p' "$metainfo" | grep -m1 -oE '<release [^>]*>' || true)
 meta_version=$(sed -n 's/.*version="\([^"]*\)".*/\1/p' <<<"$first_release")
 meta_date=$(sed -n 's/.*date="\([^"]*\)".*/\1/p' <<<"$first_release")

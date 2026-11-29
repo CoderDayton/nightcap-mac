@@ -173,9 +173,9 @@ Result<std::string> app_menu_entry(const fs::path& appimage) {
   const std::string id = platform::kApplicationId;
   return "[Desktop Entry]\n"
          "Type=Application\n"
-         "Name=Nightcap Mac\n"
-         "GenericName=Roblox Player\n"
-         "Comment=Play Roblox on Linux\n"
+         "Name=" + std::string(kAppName) + "\n"
+         "GenericName=" + kAppGenericName + "\n"
+         "Comment=" + kAppComment + "\n"
          "Icon=" + id + "\n"
          "TryExec=" + tryexec + "\n"
          "Exec=" + exec + " %u\n"

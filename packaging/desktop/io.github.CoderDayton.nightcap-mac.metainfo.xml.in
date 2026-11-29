@@ -2,13 +2,13 @@
 <!-- Copyright 2026 CoderDayton -->
 <!-- SPDX-License-Identifier: CC0-1.0 -->
 <component type="desktop-application">
-  <id>io.github.CoderDayton.nightcap-mac</id>
-  <launchable type="desktop-id">io.github.CoderDayton.nightcap-mac.desktop</launchable>
+  <id>@NIGHTCAP_APP_ID@</id>
+  <launchable type="desktop-id">@NIGHTCAP_APP_ID@.desktop</launchable>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
 
-  <name>Nightcap Mac</name>
-  <summary>Play Roblox on Linux</summary>
+  <name>@NIGHTCAP_APP_NAME@</name>
+  <summary>@NIGHTCAP_APP_COMMENT@</summary>
   <developer id="io.github.coderdayton">
     <name>CoderDayton</name>
   </developer>

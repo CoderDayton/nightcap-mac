@@ -1,14 +1,14 @@
 [Desktop Entry]
 Type=Application
-Name=Nightcap Mac
-GenericName=Roblox Player
-Comment=Play Roblox on Linux
-Icon=io.github.CoderDayton.nightcap-mac
+Name=@NIGHTCAP_APP_NAME@
+GenericName=@NIGHTCAP_APP_GENERIC_NAME@
+Comment=@NIGHTCAP_APP_COMMENT@
+Icon=@NIGHTCAP_APP_ID@
 Exec=nightcap %u
 Terminal=false
 Categories=Game;
 MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;
-StartupWMClass=io.github.CoderDayton.nightcap-mac
+StartupWMClass=@NIGHTCAP_APP_ID@
 Actions=settings;
 
 [Desktop Action settings]

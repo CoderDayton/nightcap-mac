@@ -1,0 +1,15 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Generated from cmake/NightcapIdentity.cmake; edit the values there.
+
+#pragma once
+
+namespace nightcap {
+
+inline constexpr char kAppId[] = "@NIGHTCAP_APP_ID@";
+inline constexpr char kAppName[] = "@NIGHTCAP_APP_NAME@";
+inline constexpr char kAppGenericName[] = "@NIGHTCAP_APP_GENERIC_NAME@";
+inline constexpr char kAppComment[] = "@NIGHTCAP_APP_COMMENT@";
+
+}

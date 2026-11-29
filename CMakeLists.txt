@@ -22,6 +22,7 @@ option(NIGHTCAP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(NightcapCompileOptions)
 include(NightcapBuildInfo)
+include(NightcapIdentity)
 
 # Found here so every directory sees the SDL3 targets.
 set(NIGHTCAP_SDL AUTO CACHE STRING "SDL3 window system: AUTO uses it when found, ON requires it, OFF skips it")
