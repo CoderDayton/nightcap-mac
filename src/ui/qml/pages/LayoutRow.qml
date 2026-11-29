@@ -9,14 +9,12 @@ SettingRow {
     id: row
 
     required label
-    required wide
     required fill
     required property string note
     required property string placeholder
     required property string unit
     required property string zeroLabel
     required property string joiner
-    required property bool together
     required property var items
     required property list<string> keys
 
@@ -32,7 +30,7 @@ SettingRow {
             required property SettingItem modelData
             required property int index
 
-            Layout.fillWidth: !row.together
+            Layout.fillWidth: true
             spacing: Style.unit * 2
 
             Words {
@@ -40,17 +38,7 @@ SettingRow {
                 text: row.joiner
                 opacity: Style.muted
             }
-            Segment {
-                visible: row.together
-                multi: true
-                text: part.modelData.label
-                groupName: row.label
-                on: part.modelData.value === true
-                onClicked: part.modelData.set(!on)
-            }
             SettingControl {
-                active: !row.together
-                visible: active
                 setting: part.modelData
                 label: row.items.length > 1 ? part.modelData.label : row.label
                 placeholder: row.placeholder
@@ -59,10 +47,5 @@ SettingRow {
                 inColumn: !row.fill
             }
         }
-    }
-    // Keeps grouped buttons together at the start of the column.
-    Item {
-        visible: row.together
-        Layout.fillWidth: true
     }
 }

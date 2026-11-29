@@ -6,6 +6,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <ranges>
 
 #include "bridge/config_controller.h"
 #include "bridge/value_convert.h"
@@ -72,6 +73,13 @@ QString SettingItem::key() const { return ToQString(setting_.key); }
 QString SettingItem::label() const { return ToQString(setting_.label); }
 QString SettingItem::help() const { return ToQString(setting_.help); }
 QString SettingItem::tip() const { return ToQString(setting_.tip); }
+
+bool SettingItem::switchable() const {
+  if (kind_ == Toggle) return true;
+  const auto values = setting_.choices | std::views::transform(&settings::Choice::value);
+  return setting_.control == Control::kChoice && setting_.choices.size() == 2 &&
+         std::ranges::contains(values, "on") && std::ranges::contains(values, "off");
+}
 QString SettingItem::inactiveReason() const { return ToQString(setting_.inactive_reason); }
 
 QVariantList SettingItem::choices() const {

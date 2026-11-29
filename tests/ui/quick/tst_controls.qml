@@ -111,16 +111,34 @@ TestCase {
         setting.reset()
         const initial = setting.value
         compare(harness.nameOf(row.control.item), setting.label)
-        mouseClick(row.control.item)
+        const off = row.control.item.children[0]
+        const on = row.control.item.children[1]
+        compare(off.text, "Off")
+        compare(on.text, "On")
+        mouseClick(initial ? off : on)
         compare(setting.value, !initial)
         verify(setting.changed)
-        row.control.item.forceActiveFocus()
+        mouseClick(initial ? off : on)
+        compare(setting.value, !initial, "picking the side already chosen keeps it")
+        const back = initial ? on : off
+        back.forceActiveFocus()
         keyClick(Qt.Key_Space)
         compare(setting.value, initial)
-        keyClick(Qt.Key_Space)
+        mouseClick(initial ? off : on)
         pressReset(row)
         compare(setting.value, initial)
         verify(!setting.changed)
+    }
+
+    function test_on_off_choice_saves_its_own_words() {
+        const setting = harness.item("graphics.sharpen_without_upscaler")
+        const row = make(setting)
+        setting.reset()
+        compare(setting.choice, "off")
+        mouseClick(row.control.item.children[1])
+        compare(setting.choice, "on")
+        mouseClick(row.control.item.children[0])
+        compare(setting.choice, "off")
     }
 
     function test_slider_saves_once_per_drag_and_steps_by_key() {
@@ -204,7 +222,7 @@ TestCase {
     }
 
     function test_a_choice_picks_from_its_dropdown_and_resets() {
-        const setting = harness.first(SettingItem.Segmented)
+        const setting = harness.item("graphics.present_mode")
         const row = make(setting)
         setting.reset()
         const initial = setting.choice

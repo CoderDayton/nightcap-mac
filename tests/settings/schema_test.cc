@@ -86,7 +86,7 @@ TEST(LayoutTest, EveryPageHasASidebarSectionAndSectionsStayTogether) {
   }
 }
 
-TEST(LayoutTest, HeaderSwitchesAreTogglesAndRowsThatShareALineAreAlike) {
+TEST(LayoutTest, CardSwitchesAreTogglesAndRowsThatShareALineAreAlike) {
   for (const Page& page : Layout()) {
     for (const Group& group : page.groups) {
       if (!group.switch_key.empty()) {
@@ -96,7 +96,6 @@ TEST(LayoutTest, HeaderSwitchesAreTogglesAndRowsThatShareALineAreAlike) {
         ASSERT_FALSE(row.keys.empty()) << group.id;
         const Control first = FindSetting(row.keys.front())->control;
         for (std::string_view key : row.keys) EXPECT_EQ(FindSetting(key)->control, first) << key;
-        EXPECT_TRUE(row.kind != RowKind::kTogether || first == Control::kToggle) << group.id;
         EXPECT_TRUE(row.keys.size() == 1 || !row.label.empty()) << group.id;
         EXPECT_TRUE(row.zero_label.empty() || FindSetting(row.keys.front())->minimum == 0) << row.keys.front();
       }

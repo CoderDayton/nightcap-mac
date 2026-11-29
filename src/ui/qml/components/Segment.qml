@@ -11,6 +11,8 @@ T.Button {
 
     property bool on: false
     property bool multi: false
+    // Off when picking this side means "nothing on", so a chosen Off doesn't read as active.
+    property bool accent: true
     property string groupName: ""
 
     implicitWidth: label.implicitWidth + Style.unit * 6
@@ -34,17 +36,18 @@ T.Button {
 
         text: segment.text
         font: segment.font
-        color: segment.on ? Style.accentInk : Kirigami.Theme.textColor
+        color: segment.on && segment.accent ? Style.accentInk : Kirigami.Theme.textColor
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
     }
 
     background: Rectangle {
         radius: Style.radiusSmall
-        color: segment.on ? Qt.alpha(Kirigami.Theme.highlightColor, Style.tint)
-            : Qt.alpha(Kirigami.Theme.textColor, segment.down ? Style.tint : segment.hovered ? Style.hover : Style.fill)
+        color: segment.on && segment.accent ? Qt.alpha(Kirigami.Theme.highlightColor, Style.tint)
+            : Qt.alpha(Kirigami.Theme.textColor, segment.on || segment.down ? Style.tint
+                                                 : segment.hovered ? Style.hover : Style.fill)
         border.width: segment.visualFocus ? 2 : 1
-        border.color: segment.on || segment.visualFocus ? Kirigami.Theme.highlightColor
-            : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+        border.color: (segment.on && segment.accent) || segment.visualFocus ? Kirigami.Theme.highlightColor
+            : Qt.alpha(Kirigami.Theme.textColor, segment.on ? Style.hairline * 2 : Style.hairline)
     }
 }

@@ -14,7 +14,7 @@ QtObject {
     readonly property int radiusSmall: 6
     readonly property int control: px(30)
     readonly property int row: px(38)
-    readonly property int label: px(132)
+    readonly property int label: px(152)
     // Every row's control takes this width, so control edges and hints line up.
     readonly property int field: px(200)
     readonly property int skyTile: px(120)

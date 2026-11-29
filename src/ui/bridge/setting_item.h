@@ -25,6 +25,8 @@ class SettingItem : public QObject {
   Q_PROPERTY(QString label READ label CONSTANT)
   Q_PROPERTY(QString help READ help CONSTANT)
   Q_PROPERTY(QString tip READ tip CONSTANT)
+  // A toggle, or a choice of exactly on and off: drawn as an Off | On pair.
+  Q_PROPERTY(bool switchable READ switchable CONSTANT)
   Q_PROPERTY(QString inactiveReason READ inactiveReason CONSTANT)
   Q_PROPERTY(qint64 minimum READ minimum CONSTANT)
   Q_PROPERTY(qint64 maximum READ maximum CONSTANT)
@@ -53,6 +55,7 @@ class SettingItem : public QObject {
   QString label() const;
   QString help() const;
   QString tip() const;
+  bool switchable() const;
   QString inactiveReason() const;
   qint64 minimum() const { return setting_.minimum; }
   qint64 maximum() const { return setting_.maximum; }

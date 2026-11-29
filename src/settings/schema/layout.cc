@@ -64,8 +64,7 @@ constexpr Row kLocationRows[] = {
     {.keys = At(kLocationKeys, 0), .hint = "12 lines it up with the top bar", .unit = "px"}};
 
 constexpr std::string_view kStatsKeys[] = {"overlay.fps", "overlay.ping", "overlay.position"};
-constexpr Row kStatsRows[] = {{.keys = At(kStatsKeys, 0, 2), .label = "Show", .kind = RowKind::kTogether},
-                              {.keys = At(kStatsKeys, 2)}};
+constexpr Row kStatsRows[] = {{.keys = At(kStatsKeys, 0)}, {.keys = At(kStatsKeys, 1)}, {.keys = At(kStatsKeys, 2)}};
 
 constexpr std::string_view kFilesKeys[] = {"assets.overlay", "assets.texture_overrides", "asset_folder",
                                            "textures_folder"};

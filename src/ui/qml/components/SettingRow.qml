@@ -13,14 +13,15 @@ Item {
     property string label: ""
     property string hint: ""
     property SettingItem item: null
-    property bool wide: false
     property bool fill: false
+    // The card already says why the row is blocked, in its own banner.
+    property bool quietConflict: false
     property string rowKey: row.item?.key ?? ""
     default property alias content: slot.data
     readonly property bool active: row.item === null || row.item.active
     readonly property string blocked: row.item?.conflict ?? ""
     readonly property string message: !row.active ? row.item.inactiveReason
-        : row.blocked !== "" ? row.blocked : row.hint
+        : row.blocked !== "" && !row.quietConflict ? row.blocked : row.hint
 
     function flash() {
         flashAnimation.restart()
@@ -65,16 +66,17 @@ Item {
             spacing: Style.unit * 3
 
             RowLayout {
-                // The spacer below would otherwise make this column take a wide row's spare width.
                 Layout.fillWidth: false
-                Layout.preferredWidth: row.wide ? Math.max(Style.label, implicitWidth) : Style.label
-                Layout.maximumWidth: row.wide ? Style.px(220) : Style.label
+                Layout.preferredWidth: Style.label
+                Layout.maximumWidth: Style.label
                 spacing: Style.unit
 
                 Words {
                     id: labelText
 
-                    Layout.maximumWidth: parent.width - (tipMark.visible ? tipMark.width + parent.spacing : 0)
+                    // Its text, or what's left beside the "?" so a long label elides instead of overlapping it.
+                    Layout.preferredWidth: Math.min(implicitWidth,
+                                                    Style.label - (tipMark.visible ? tipMark.implicitWidth + Style.unit : 0))
                     text: row.label
                     font.pixelSize: Style.textBody
                     elide: Text.ElideRight

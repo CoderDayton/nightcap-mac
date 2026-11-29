@@ -114,6 +114,18 @@ TEST_F(ConfigControllerTest, AnEditOverAHandEditIsRefusedAndSaidOnTheRow) {
   EXPECT_TRUE(vsync->error().isEmpty());
 }
 
+TEST_F(ConfigControllerTest, TogglesAndOnOffChoicesAreDrawnAsOffAndOn) {
+  ConfigController& config = Open();
+  for (const char* key : {"graphics.vsync", "graphics.sharpen_without_upscaler", "window.high_dpi", "overlay.location"}) {
+    ASSERT_NE(config.item(QString::fromLatin1(key)), nullptr) << key;
+    EXPECT_TRUE(config.item(QString::fromLatin1(key))->switchable()) << key;
+  }
+  for (const char* key : {"graphics.anti_aliasing", "graphics.present_mode", "performance.gamemode"}) {
+    ASSERT_NE(config.item(QString::fromLatin1(key)), nullptr) << key;
+    EXPECT_FALSE(config.item(QString::fromLatin1(key))->switchable()) << key;
+  }
+}
+
 TEST_F(ConfigControllerTest, PickingAPresentModeGreysOutVsync) {
   ConfigController& config = Open();
   SettingItem* vsync = config.item(QStringLiteral("graphics.vsync"));

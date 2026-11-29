@@ -108,6 +108,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/NoteLabel.qml
   qml/components/NumberField.qml
   qml/components/SecretControl.qml
+  qml/components/OnOff.qml
   qml/components/Segment.qml
   qml/components/SettingControl.qml
   qml/components/SettingRow.qml

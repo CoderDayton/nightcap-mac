@@ -70,23 +70,34 @@ Rectangle {
                 Layout.alignment: Qt.AlignVCenter
                 spacing: Style.unit * 1.5
             }
-            Toggle {
-                visible: card.switchItem !== null
-                name: card.title
-                detail: card.blocked !== "" ? card.blocked : (card.switchItem?.help ?? "")
-                enabled: card.blocked === ""
-                on: card.switchItem?.value === true
-                onFlipped: on => card.switchItem.set(on)
-            }
         }
 
         Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: Style.card
             Layout.rightMargin: Style.card
-            visible: body.visibleChildren.length > 0
+            visible: body.visibleChildren.length > 0 || card.switchItem !== null
             implicitHeight: 1
             color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+        }
+
+        // The card's own on/off, first in the body and never disabled by itself.
+        Loader {
+            Layout.fillWidth: true
+            Layout.leftMargin: Style.card
+            Layout.rightMargin: Style.card
+            Layout.topMargin: active ? Style.unit : 0
+            active: card.switchItem !== null
+            visible: active
+            sourceComponent: SettingRow {
+                item: card.switchItem
+                label: card.switchItem.label
+                quietConflict: true
+
+                SettingControl {
+                    setting: card.switchItem
+                }
+            }
         }
 
         ColumnLayout {
@@ -95,7 +106,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: Style.card
             Layout.rightMargin: Style.card
-            Layout.topMargin: visibleChildren.length > 0 ? Style.unit : 0
+            Layout.topMargin: visibleChildren.length > 0 && card.switchItem === null ? Style.unit : 0
             Layout.bottomMargin: visibleChildren.length > 0 ? Style.unit : 0
             spacing: 0
             enabled: card.on

@@ -49,7 +49,7 @@ bool Typed(SettingItem::Kind kind) {
 RecordList* BuildRows(const ConfigController& config, const settings::Group& group, bool appimage,
                       QObject* parent) {
   auto* rows = new RecordList(
-      {"label", "note", "placeholder", "unit", "zeroLabel", "joiner", "together", "wide", "fill", "items", "keys"},
+      {"label", "note", "placeholder", "unit", "zeroLabel", "joiner", "fill", "items", "keys"},
       parent);
   for (const settings::Row& row : group.rows) {
     if (row.appimage_only && !appimage) continue;
@@ -67,7 +67,6 @@ RecordList* BuildRows(const ConfigController& config, const settings::Group& gro
     const bool typed = Typed(first->kind());
     rows->Append({row.label.empty() ? first->label() : ToQString(row.label), typed ? QString() : hint,
                   typed ? hint : QString(), ToQString(row.unit), ToQString(row.zero_label), ToQString(row.joiner),
-                  row.kind == settings::RowKind::kTogether, first->kind() == SettingItem::Toggle && items.size() == 1,
                   typed && !row.short_text, QVariant::fromValue(items), keys});
   }
   return rows;

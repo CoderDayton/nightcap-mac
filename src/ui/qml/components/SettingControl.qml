@@ -21,9 +21,8 @@ Loader {
         || control.setting.kind === SettingItem.File || control.setting.kind === SettingItem.HostPort
         || (control.setting.kind === SettingItem.ChoiceOrFile && control.setting.choice === "custom")
 
-    // Switches and buttons keep their size; the rest fill the row's control column.
-    readonly property bool stretches: control.setting.kind !== SettingItem.Toggle
-        && control.setting.kind !== SettingItem.Action
+    // Buttons keep their size; the rest fill the row's control column.
+    readonly property bool stretches: control.setting.kind !== SettingItem.Action
     // False in a row that spans the card, such as a long text field.
     property bool inColumn: true
 
@@ -31,16 +30,18 @@ Loader {
     // Small, so the column width decides and a wide field cannot push it out.
     Layout.preferredWidth: control.stretches && control.inColumn ? Style.px(60) : -1
     Layout.maximumWidth: control.typed ? 420 : -1
-    sourceComponent: control.kinds[control.setting.kind]
+    sourceComponent: control.setting.switchable ? toggle : control.kinds[control.setting.kind]
 
     Component {
         id: toggle
 
-        Toggle {
+        OnOff {
+            readonly property bool named: control.setting.kind !== SettingItem.Toggle
+
             name: control.label
             detail: control.setting.help
-            on: control.setting.value === true
-            onFlipped: on => control.setting.set(on)
+            on: named ? control.setting.choice === "on" : control.setting.value === true
+            onFlipped: on => named ? control.setting.choose(on ? "on" : "off") : control.setting.set(on)
         }
     }
     Component {

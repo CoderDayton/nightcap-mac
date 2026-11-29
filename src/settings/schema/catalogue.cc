@@ -239,7 +239,7 @@ std::vector<Setting> Rows() {
        .tip = "Only needed if a proxy or security tool checks your traffic\n"
               "with its own certificate. Pick that certificate file here\n"
               "so Roblox trusts it."},
-      Toggle("integrations.discord_rpc.enabled", "Show activity in Discord",
+      Toggle("integrations.discord_rpc.enabled", "Show activity",
              "Never signs in to Discord or reads an account token."),
       Toggle("integrations.discord_rpc.show_place_name", "Show the experience name"),
       Toggle("integrations.discord_rpc.show_elapsed_time", "Show elapsed time"),

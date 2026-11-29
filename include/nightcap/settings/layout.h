@@ -8,8 +8,6 @@
 
 namespace nightcap::settings {
 
-enum class RowKind { kSetting, kTogether };
-
 struct Row {
   std::span<const std::string_view> keys;
   std::string_view label{};
@@ -17,7 +15,6 @@ struct Row {
   std::string_view unit{};
   std::string_view zero_label{};
   std::string_view joiner{};
-  RowKind kind = RowKind::kSetting;
   // A short text field kept to the control column, not stretched across the card.
   bool short_text = false;
   // Shown only while Settings runs from an AppImage.
