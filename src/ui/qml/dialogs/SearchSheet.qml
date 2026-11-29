@@ -59,7 +59,7 @@ Sheet {
         keyNavigationWraps: true
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Results")
-        QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+        QQC2.ScrollBar.vertical: Scroller {}
 
         Kirigami.WheelHandler {
             target: list

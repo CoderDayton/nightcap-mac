@@ -24,7 +24,7 @@ Flickable {
     interactive: home.contentHeight > home.height
     boundsBehavior: Flickable.StopAtBounds
     clip: true
-    QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+    QQC2.ScrollBar.vertical: Scroller {}
 
     Glow {
         x: (home.width - width) / 2

@@ -52,7 +52,7 @@ Sheet {
             contentWidth: width
             contentHeight: editor.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
-            QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+            QQC2.ScrollBar.vertical: Scroller {}
 
             Kirigami.WheelHandler {
                 target: view

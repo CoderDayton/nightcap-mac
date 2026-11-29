@@ -34,7 +34,7 @@ ListView {
     section.property: "section"
     Accessible.role: Accessible.List
     Accessible.name: qsTr("Flags")
-    QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+    QQC2.ScrollBar.vertical: Scroller {}
 
     Kirigami.WheelHandler {
         target: list

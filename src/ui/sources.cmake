@@ -119,6 +119,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/SettingControl.qml
   qml/components/SettingRow.qml
   qml/components/SideBar.qml
+  qml/components/Scroller.qml
   qml/components/SliderControl.qml
   qml/components/StatusStrip.qml
   qml/components/Toggle.qml

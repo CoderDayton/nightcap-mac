@@ -180,7 +180,7 @@ Rectangle {
             interactive: list.contentHeight > list.height
             boundsBehavior: Flickable.StopAtBounds
             clip: list.interactive
-            QQC2.ScrollBar.vertical: QQC2.ScrollBar {
+            QQC2.ScrollBar.vertical: Scroller {
                 policy: list.interactive ? QQC2.ScrollBar.AsNeeded : QQC2.ScrollBar.AlwaysOff
             }
 
