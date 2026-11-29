@@ -21,6 +21,10 @@ void ChoosePlatformTheme();
 void ApplyIdentity(QGuiApplication& application);
 void ReportFirstFrame(QObject* root, const QElapsedTimer& started);
 
+// The logo's violet, used while the desktop leaves the accent at a toolkit's stock blue.
+inline constexpr QColor kNightcapAccent(0x6f, 0x58, 0xe6);
+
+QColor AccentFor(const QPalette& system);
 bool WantsPortalTheme(std::string_view desktop, bool theme_chosen);
 QPalette BreezePalette(bool dark);
 std::optional<QPalette> PaletteFor(Qt::ColorScheme scheme, const QPalette& current);

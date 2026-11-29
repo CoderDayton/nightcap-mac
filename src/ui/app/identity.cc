@@ -12,6 +12,7 @@
 #include <QQuickWindow>
 #include <QStyleHints>
 
+#include <algorithm>
 #include <cstdio>
 
 #include "nightcap/platform/application.h"
@@ -38,15 +39,25 @@ bool ThemeHoldsIcon(const QString& id) {
 
 bool IsDark(const QPalette& palette) { return palette.color(QPalette::Window).lightness() < 128; }
 
+void SetAccent(QPalette& palette, const QColor& accent) {
+  palette.setColor(QPalette::Highlight, accent);
+  palette.setColor(QPalette::Accent, accent);
+  palette.setColor(QPalette::HighlightedText, QColor(0xfc, 0xfc, 0xfc));
+}
+
 void FollowColorScheme(QGuiApplication& application) {
   auto follow = [&application, overridden = false]() mutable {
     if (overridden) {
       QGuiApplication::setPalette(QPalette());
       overridden = false;
     }
-    const std::optional<QPalette> palette = PaletteFor(QGuiApplication::styleHints()->colorScheme(), QGuiApplication::palette());
-    if (!palette) return;
-    QGuiApplication::setPalette(*palette);
+    const QPalette system = QGuiApplication::palette();
+    const std::optional<QPalette> replaced = PaletteFor(QGuiApplication::styleHints()->colorScheme(), system);
+    const QColor accent = AccentFor(system);
+    if (!replaced && accent == system.color(QPalette::Highlight)) return;
+    QPalette palette = replaced.value_or(system);
+    SetAccent(palette, accent);
+    QGuiApplication::setPalette(palette);
     overridden = true;
   };
   follow();
@@ -105,11 +116,20 @@ QPalette BreezePalette(bool dark) {
   return palette;
 }
 
+QColor AccentFor(const QPalette& system) {
+  // Breeze, Qt's built-in palette and GNOME's default: what a desktop reports when nobody picked an accent.
+  static constexpr QRgb kStock[] = {0x3daee9, 0x308cc6, 0x3584e4};
+  const QColor highlight = system.color(QPalette::Highlight);
+  return std::ranges::contains(kStock, highlight.rgb() & 0xffffffU) ? kNightcapAccent : highlight;
+}
+
 std::optional<QPalette> PaletteFor(Qt::ColorScheme scheme, const QPalette& current) {
   if (scheme == Qt::ColorScheme::Unknown) return std::nullopt;
   const bool dark = scheme == Qt::ColorScheme::Dark;
   if (IsDark(current) == dark) return std::nullopt;
-  return BreezePalette(dark);
+  QPalette palette = BreezePalette(dark);
+  SetAccent(palette, AccentFor(current));
+  return palette;
 }
 
 void ApplyIdentity(QGuiApplication& application) {

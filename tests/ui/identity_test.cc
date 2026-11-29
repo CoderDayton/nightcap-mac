@@ -37,6 +37,35 @@ TEST(ColorScheme, APaletteThatMatchesTheDesktopIsKept) {
   EXPECT_FALSE(PaletteFor(Qt::ColorScheme::Unknown, QPalette(kLight)));
 }
 
+TEST(Accent, AStockToolkitBlueBecomesNightcapPurple) {
+  for (const QColor stock : {QColor(0x3d, 0xae, 0xe9), QColor(0x30, 0x8c, 0xc6), QColor(0x35, 0x84, 0xe4)}) {
+    QPalette palette(kDark);
+    palette.setColor(QPalette::Highlight, stock);
+    EXPECT_EQ(AccentFor(palette), kNightcapAccent) << stock.name().toStdString();
+  }
+  EXPECT_EQ(AccentFor(QPalette()), kNightcapAccent) << "Qt's own default highlight";
+}
+
+TEST(Accent, AnAccentTheUserPickedIsKept) {
+  QPalette palette(kDark);
+  palette.setColor(QPalette::Highlight, QColor(0xe9, 0x3d, 0x58));
+  EXPECT_EQ(AccentFor(palette), QColor(0xe9, 0x3d, 0x58));
+}
+
+TEST(Accent, TheReplacementPaletteKeepsTheAccent) {
+  QPalette light(kLight);
+  light.setColor(QPalette::Highlight, QColor(0xe9, 0x3d, 0x58));
+  const std::optional<QPalette> palette = PaletteFor(Qt::ColorScheme::Dark, light);
+  ASSERT_TRUE(palette);
+  EXPECT_EQ(palette->color(QPalette::Highlight), QColor(0xe9, 0x3d, 0x58));
+  EXPECT_EQ(palette->color(QPalette::Accent), QColor(0xe9, 0x3d, 0x58));
+  QPalette breeze(kLight);
+  breeze.setColor(QPalette::Highlight, QColor(0x3d, 0xae, 0xe9));
+  const std::optional<QPalette> stock = PaletteFor(Qt::ColorScheme::Dark, breeze);
+  ASSERT_TRUE(stock);
+  EXPECT_EQ(stock->color(QPalette::Highlight), kNightcapAccent);
+}
+
 TEST(ColorScheme, TheAppMatchesTheDesktop) {
   const Qt::ColorScheme scheme = QGuiApplication::styleHints()->colorScheme();
   if (scheme == Qt::ColorScheme::Unknown) GTEST_SKIP() << "this platform reports no colour scheme";
