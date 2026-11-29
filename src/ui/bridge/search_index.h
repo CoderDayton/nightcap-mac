@@ -19,6 +19,8 @@ class SearchIndex : public QObject {
   QML_UNCREATABLE("Provided by the application")
   Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
   Q_PROPERTY(nightcap::ui::RecordList* results READ results CONSTANT)
+  // Every match, before `results` is cut to kMaximumResults.
+  Q_PROPERTY(int total READ total NOTIFY totalChanged)
 
  public:
   static constexpr int kMaximumResults = 24;
@@ -28,9 +30,11 @@ class SearchIndex : public QObject {
   QString query() const { return query_; }
   void setQuery(const QString& query);
   RecordList* results() { return &results_; }
+  int total() const { return total_; }
 
  signals:
   void queryChanged();
+  void totalChanged();
 
  private:
   struct Entry {
@@ -40,6 +44,7 @@ class SearchIndex : public QObject {
     int page = 0;
     QString card;
     QString key;
+    QString icon;
     QString title_lower;
     QString text_lower;
   };
@@ -49,6 +54,7 @@ class SearchIndex : public QObject {
   std::vector<Entry> entries_;
   RecordList results_;
   QString query_;
+  int total_ = 0;
 };
 
 }

@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 
 #include "bridge/record_list.h"
@@ -25,7 +26,8 @@ namespace nightcap::ui {
 class LaunchController;
 
 // The past servers on Home and Servers. Names and states come from Roblox's public APIs on a worker of their
-// own, only while `watching` (one of those pages shows), at most once a minute.
+// own, only while `watching` (one of those pages shows), at most once a minute. Place icons are fetched once
+// per place and session, shrunk and kept in the thumbnail folder; `thumbnail` is the cached file's URL.
 class ServersController : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -51,6 +53,8 @@ class ServersController : public QObject {
   void set_check_interval(std::chrono::milliseconds interval) { interval_ = interval; }
   void set_fetch(session::FetchText fetch) { fetch_ = std::move(fetch); }
   void set_lookup(session::discord::PlaceLookup lookup) { lookup_ = std::move(lookup); }
+  // Empty keeps icons off.
+  void set_thumbnail_dir(std::filesystem::path dir) { thumbnails_ = std::move(dir); }
 
   Q_INVOKABLE void load();
   Q_INVOKABLE void refresh();
@@ -76,6 +80,7 @@ class ServersController : public QObject {
 
   std::filesystem::path history_file_;
   std::filesystem::path config_file_;
+  std::filesystem::path thumbnails_;
   LaunchController* launch_;
   bool online_;
   RecordList* list_;
@@ -90,6 +95,9 @@ class ServersController : public QObject {
 #endif
   session::ServerList servers_;
   std::map<std::string, session::ServerStatus> states_;
+  // Places with an icon on disk and its write time, and places whose icon this session already tried to fetch.
+  std::map<std::int64_t, std::int64_t> pictured_;
+  std::set<std::int64_t> tried_;
   std::size_t keep_ = 20;
   Worker::Id check_id_ = 0;
   bool check_ = true;

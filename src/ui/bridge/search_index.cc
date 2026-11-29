@@ -31,16 +31,21 @@ int Score(const QString& title, const QString& text, const QStringList& words) {
 }
 
 SearchIndex::SearchIndex(QObject* parent, bool appimage)
-    : QObject(parent), results_({"title", "detail", "where", "page", "card", "key"}, this) {
+    : QObject(parent), results_({"title", "detail", "where", "page", "card", "key", "pageIcon"}, this) {
   int page_index = 0;
   int flags_page = 0;
+  QString flags_icon;
   for (const settings::Page& page : settings::Layout()) {
-    if (page.kind == settings::PageKind::kFlags) flags_page = page_index;
+    const QString icon = ToQString(page.icon);
+    if (page.kind == settings::PageKind::kFlags) {
+      flags_page = page_index;
+      flags_icon = icon;
+    }
     for (const settings::Group& group : page.groups) {
       const QString where = QStringLiteral("%1 · %2").arg(ToQString(page.title), ToQString(group.title));
       if (!group.switch_key.empty()) {
         Add({ToQString(group.title), ToQString(group.description), ToQString(page.title), page_index,
-             ToQString(group.id), ToQString(group.switch_key), {}, {}},
+             ToQString(group.id), ToQString(group.switch_key), icon, {}, {}},
             QString());
       }
       for (const settings::Row& row : group.rows) {
@@ -55,7 +60,7 @@ SearchIndex::SearchIndex(QObject* parent, bool appimage)
           for (const settings::Choice& choice : setting->choices) extra += QLatin1Char(' ') + ToQString(choice.label);
         }
         Add({row.label.empty() ? ToQString(first->label) : ToQString(row.label), ToQString(first->help), where,
-             page_index, ToQString(group.id), ToQString(first->key), {}, {}},
+             page_index, ToQString(group.id), ToQString(first->key), icon, {}, {}},
             extra);
       }
     }
@@ -65,7 +70,7 @@ SearchIndex::SearchIndex(QObject* parent, bool appimage)
     QString names;
     for (std::string_view name : flag.names) names += QLatin1Char(' ') + ToQString(name);
     Add({ToQString(flag.summary), ToQString(flag.details), tr("FFlags"), flags_page, QString(),
-         ToQString(flag.name()), {}, {}},
+         ToQString(flag.name()), flags_icon, {}, {}},
         names);
   }
 }
@@ -88,10 +93,14 @@ void SearchIndex::setQuery(const QString& query) {
     }
   }
   std::ranges::stable_sort(hits, std::greater<>(), &std::pair<int, const Entry*>::first);
+  if (const int total = static_cast<int>(hits.size()); total != total_) {
+    total_ = total;
+    emit totalChanged();
+  }
   if (hits.size() > kMaximumResults) hits.resize(kMaximumResults);
   QList<QVariantList> records;
   for (const auto& [score, entry] : hits) {
-    records.append({entry->title, entry->detail, entry->where, entry->page, entry->card, entry->key});
+    records.append({entry->title, entry->detail, entry->where, entry->page, entry->card, entry->key, entry->icon});
   }
   results_.Replace(std::move(records));
 }

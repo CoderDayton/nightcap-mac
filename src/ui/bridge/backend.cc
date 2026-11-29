@@ -37,6 +37,7 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
   options.texture_overrides = paths.texture_override_dir();
   options.data_root = paths.data_root();
   options.server_history = session::ServerHistoryFile(paths.state_root());
+  options.thumbnails = paths.cache_root() / "thumbnails";
   // A Flatpak can't write the host's icon theme.
   if (!environment.HasNonEmpty("FLATPAK_ID")) {
     const std::string data_home = environment.GetOr("XDG_DATA_HOME", "");
@@ -85,6 +86,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
       app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)) {
   app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);
+  servers_->set_thumbnail_dir(options_.thumbnails);
   connect(config_, &ConfigController::actionRequested, this, &Backend::OnAction);
   connect(config_, &ConfigController::statusChanged, this,
           [this] { SetStatus(config_->status(), config_->canUndo() && !config_->status().isEmpty()); });

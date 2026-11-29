@@ -105,6 +105,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/DockButton.qml
   qml/components/FooterBar.qml
   qml/components/Glow.qml
+  qml/components/Keycap.qml
   qml/components/LaunchDock.qml
   qml/components/LinkButton.qml
   qml/components/MenuEntry.qml

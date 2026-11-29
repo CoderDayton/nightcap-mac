@@ -81,8 +81,12 @@ TEST_F(ServicesBridgeTest, SearchFindsSettingsAndFlagsAndSaysWhereTheyLive) {
   EXPECT_FALSE(search->results()->value(0, QStringLiteral("card")).toString().isEmpty());
   search->setQuery(QStringLiteral("FIntDebugForceMSAASamples"));
   ASSERT_EQ(search->results()->count(), 1);
+  EXPECT_EQ(search->total(), 1);
   EXPECT_EQ(search->results()->value(0, QStringLiteral("page")).toInt(),
             backend.pages()->Find("pageId", QStringLiteral("fflags")));
+  search->setQuery(QStringLiteral("e"));
+  EXPECT_EQ(search->results()->count(), SearchIndex::kMaximumResults);
+  EXPECT_GT(search->total(), SearchIndex::kMaximumResults) << "the total counts past the cut";
   search->setQuery(QStringLiteral("proxy password"));
   EXPECT_GT(search->results()->count(), 0);
   search->setQuery(QStringLiteral("   "));

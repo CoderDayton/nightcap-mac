@@ -143,6 +143,7 @@ Flickable {
                 required played
                 required publicServer
                 required rejoinable
+                required thumbnail
 
                 visible: !home.firstRun
                 Layout.fillWidth: true

@@ -6,6 +6,8 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QLinearGradient>
+#include <QPainter>
 #include <QPalette>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
@@ -105,7 +107,13 @@ bool ShootPopups(Backend& backend, QQuickWindow* window, const QString& out, con
                             ? QMetaObject::invokeMethod(sheet, "ask", Q_ARG(QString, popup.argument.toString()))
                             : QMetaObject::invokeMethod(sheet, "open");
     if (!opened) std::fprintf(stderr, "[shots] cannot open %s\n", popup.object);
-    if (std::string_view(popup.name) == "search") backend.search()->setQuery(QStringLiteral("frame"));
+    if (std::string_view(popup.name) == "search") {
+      if (QObject* field = FindIn(window->contentItem(), QStringLiteral("searchField")); field != nullptr) {
+        field->setProperty("text", QStringLiteral("frame"));
+      } else {
+        backend.search()->setQuery(QStringLiteral("frame"));
+      }
+    }
     Settle(&backend);
     if (popup.property != nullptr) sheet->setProperty(popup.property, popup.value);
     Settle(&backend);
@@ -178,8 +186,24 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                           "s.send(b\"%42\")'\n"
                           "sleep 30\n");
   std::filesystem::permissions(updater, std::filesystem::perms::owner_all);
+  // Cached icons for two places; the private one keeps the stand-in glyph.
+  std::filesystem::create_directories(root / "thumbnails");
+  for (const auto& [place, from, to] : {std::tuple{1, 0xff2f6fd6u, 0xff1a2b5au}, std::tuple{2, 0xffe0533au, 0xff7a1f3du}}) {
+    QImage icon(128, 128, QImage::Format_ARGB32);
+    QPainter paint(&icon);
+    QLinearGradient fill(0, 0, 128, 128);
+    fill.setColorAt(0, QColor::fromRgba(from));
+    fill.setColorAt(1, QColor::fromRgba(to));
+    paint.fillRect(icon.rect(), fill);
+    paint.setBrush(QColor(255, 255, 255, 200));
+    paint.setPen(Qt::NoPen);
+    paint.drawEllipse(QPoint(64, 64), 26, 26);
+    paint.end();
+    icon.save(QString::fromStdString((root / "thumbnails" / (std::to_string(place) + ".png")).string()));
+  }
   BackendOptions options = ScratchOptions(root, std::make_shared<FakeAudio>());
   options.updater = updater;
+  options.thumbnails = root / "thumbnails";
   Backend backend(std::move(options));
   backend.desktop()->set_opener([](const QUrl&) { return true; });
   backend.servers()->set_fetch([](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {

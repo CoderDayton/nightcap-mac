@@ -49,6 +49,8 @@ struct BackendOptions {
   std::filesystem::path texture_overrides;
   std::filesystem::path data_root;
   std::filesystem::path server_history;
+  // Place icons the server list keeps; empty shows none.
+  std::filesystem::path thumbnails;
   // Off in tests and ui_shots: the server list never asks Roblox.
   bool online = true;
   // The user's hicolor icon folder; empty leaves out the App icon card.

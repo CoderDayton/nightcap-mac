@@ -19,6 +19,7 @@ QQC2.Popup {
     anchors.centerIn: parent
     width: Math.min(sheet.preferredWidth, (sheet.parent?.width ?? sheet.preferredWidth) - Style.page * 2)
     padding: Style.page
+    spacing: Style.unit * 3
     modal: true
     focus: true
     closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside
@@ -44,7 +45,7 @@ QQC2.Popup {
     contentItem: ColumnLayout {
         id: column
 
-        spacing: Style.unit * 3
+        spacing: sheet.spacing
         Accessible.role: Accessible.Dialog
         Accessible.name: sheet.name
 

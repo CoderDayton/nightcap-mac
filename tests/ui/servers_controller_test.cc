@@ -1,7 +1,10 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <QBuffer>
+#include <QImage>
 #include <QTest>
+#include <QUrl>
 
 #include <gtest/gtest.h>
 
@@ -64,6 +67,7 @@ class ServersControllerTest : public ::testing::Test {
     return servers;
   }
   QString Status(ServersController& servers, int row) { return servers.list()->value(row, "status").toString(); }
+  static QString Icon(RecordList& list, int row) { return QUrl(list.value(row, "thumbnail").toString()).toLocalFile(); }
   std::string Args() {
     std::ifstream in(root_ / "args");
     std::stringstream text;
@@ -120,6 +124,102 @@ TEST_F(ServersControllerTest, HomeListsOnlyServersItCanJoin) {
   ASSERT_TRUE(QTest::qWaitFor([&] { return Status(*servers, 2) == "closed"; }, 5000));
   ASSERT_EQ(servers->recent()->count(), 1) << "a closed server is left off";
   EXPECT_EQ(servers->recent()->value(0, "jobId").toString(), kOpen);
+}
+
+TEST_F(ServersControllerTest, PlaceIconsAreFetchedOnceShrunkAndSharedByBothLists) {
+  Seed();
+  const fs::path icons = root_ / "thumbnails";
+  fs::create_directories(icons);
+  std::ofstream(icons / "404.png") << "a place no longer listed";
+  QImage big(512, 512, QImage::Format_RGB32);
+  big.fill(Qt::red);
+  QByteArray png;
+  QBuffer buffer(&png);
+  buffer.open(QIODevice::WriteOnly);
+  ASSERT_TRUE(big.save(&buffer, "PNG"));
+
+  auto servers = Controller();
+  servers->set_thumbnail_dir(icons);
+  int icon_fetches = 0;
+  servers->set_fetch([&](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+    if (url.find("rbxcdn.com") != std::string::npos) {
+      ++icon_fetches;
+      return png.toStdString();
+    }
+    return std::string(R"({"nextPageCursor":null,"data":[{"id":")") + kOpen + R"(","playing":3,"maxPlayers":10}]})";
+  });
+  servers->set_lookup([](std::int64_t place, const std::atomic<bool>&) {
+    return session::discord::Place{.name = "Named",
+                                   .creator = {},
+                                   .icon_url = place == 7 ? "https://tr.rbxcdn.com/abc/512/512/Image/Png"
+                                                          : "https://example.com?.rbxcdn.com/9.png"};
+  });
+  servers->setWatching(true);
+  servers->load();
+  const QString seven = QString::fromStdString((icons / "7.png").string());
+  ASSERT_TRUE(QTest::qWaitFor([&] { return Icon(*servers->list(), 1) == seven; }, 5000));
+  EXPECT_EQ(Icon(*servers->list(), 2), seven) << "one icon per place";
+  EXPECT_EQ(Icon(*servers->recent(), 0), seven);
+  EXPECT_EQ(servers->list()->value(0, "thumbnail").toString(), "") << "only Roblox's image CDN is asked";
+  EXPECT_EQ(icon_fetches, 1);
+  EXPECT_EQ(QImage(QString::fromStdString((icons / "7.png").string())).width(), 128);
+  EXPECT_FALSE(fs::exists(icons / "404.png"));
+
+  // The next launcher start shows the cached icon without asking.
+  auto again = Controller();
+  again->set_thumbnail_dir(icons);
+  again->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return again->list()->count() == 3; }, 5000));
+  EXPECT_EQ(Icon(*again->list(), 1), seven);
+  EXPECT_TRUE(urls_.empty());
+}
+
+TEST_F(ServersControllerTest, AStaleIconIsFetchedAgainUnderANewUrlAndAFreshOneCostsNoCheck) {
+  std::ofstream(config_) << "launcher:\n  check_servers: false\n";
+  ASSERT_TRUE(session::UpdateServerHistory(history_, [](session::ServerList& list) {
+    AddServer(list,
+              {.place_id = 7, .job_id = kOpen, .public_server = true, .last_played = 1, .place_name = "Seven",
+               .icon_url = "https://tr.rbxcdn.com/abc/512/512/Image/Png"},
+              20);
+  }));
+  const fs::path icons = root_ / "thumbnails";
+  fs::create_directories(icons);
+  QImage old(128, 128, QImage::Format_RGB32);
+  old.fill(Qt::blue);
+  ASSERT_TRUE(old.save(QString::fromStdString((icons / "7.png").string())));
+  fs::last_write_time(icons / "7.png", fs::file_time_type::clock::now() - std::chrono::days(8));
+  QByteArray png;
+  QBuffer buffer(&png);
+  buffer.open(QIODevice::WriteOnly);
+  ASSERT_TRUE(old.save(&buffer, "PNG"));
+
+  int icon_fetches = 0;
+  const auto counting = [&](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
+    ++icon_fetches;
+    return png.toStdString();
+  };
+  auto servers = Controller();
+  servers->set_thumbnail_dir(icons);
+  servers->set_fetch(counting);
+  servers->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 1; }, 5000));
+  const QString stale = servers->list()->value(0, "thumbnail").toString();
+  EXPECT_FALSE(stale.isEmpty()) << "the stale icon shows until the new one arrives";
+  servers->setWatching(true);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->value(0, "thumbnail").toString() != stale; }, 5000));
+  EXPECT_EQ(icon_fetches, 1);
+
+  auto again = Controller();
+  again->set_thumbnail_dir(icons);
+  again->set_fetch(counting);
+  bool checked = false;
+  QObject::connect(again.get(), &ServersController::changed, [&] { checked = checked || again->checking(); });
+  again->setWatching(true);
+  again->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return again->list()->count() == 1; }, 5000));
+  QTest::qWait(50);
+  EXPECT_FALSE(checked) << "named, fresh and checks off: nothing to ask";
+  EXPECT_EQ(icon_fetches, 1);
 }
 
 TEST_F(ServersControllerTest, ClosedServersGoWhenTheSettingAsks) {

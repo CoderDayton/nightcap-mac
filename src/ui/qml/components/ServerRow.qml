@@ -15,6 +15,8 @@ Rectangle {
     property string status: ""
     property string players: ""
     property string played: ""
+    // The cached place icon's file URL; the game glyph stands in until it exists.
+    property string thumbnail: ""
     property bool publicServer: true
     // False when the join has nothing to repeat (a party, say); Play then opens the place.
     property bool rejoinable: true
@@ -40,17 +42,39 @@ Rectangle {
         spacing: Style.unit * 3
 
         Rectangle {
-            implicitWidth: Style.px(40)
-            implicitHeight: Style.px(40)
+            implicitWidth: Style.px(48)
+            implicitHeight: Style.px(48)
             radius: Style.radius
             color: Qt.alpha(Kirigami.Theme.highlightColor, 0.16)
             Accessible.ignored: true
 
             Glyph {
                 anchors.centerIn: parent
+                visible: icon.status !== Image.Ready
                 name: "game"
                 size: 20
                 color: Style.accentInk
+            }
+            Kirigami.ShadowedImage {
+                id: icon
+
+                anchors.fill: parent
+                visible: icon.status === Image.Ready
+                source: row.thumbnail
+                sourceSize.width: Style.px(96)
+                sourceSize.height: Style.px(96)
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                color: "transparent"
+                radius: Style.radius
+            }
+            Rectangle {
+                anchors.fill: parent
+                visible: icon.visible
+                radius: Style.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
             }
         }
         ColumnLayout {
