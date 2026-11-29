@@ -7,12 +7,12 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-// The launcher's front page: icon, versions, the download while one runs, and the last three servers.
+// The launcher's front page: icon, versions, the download while one runs, and the last three servers Rejoin can reach.
 Flickable {
     id: home
 
     required property Backend backend
-    readonly property RecordList servers: home.backend.servers.list
+    readonly property RecordList servers: home.backend.servers.recent
     readonly property bool roomy: home.height > Style.px(600)
     // First launch: nothing to rejoin until Roblox is in, so the download takes the middle.
     readonly property bool firstRun: home.backend.updates.notInstalled || home.backend.updates.downloading
@@ -125,7 +125,7 @@ Flickable {
             }
             LinkButton {
                 objectName: "allServers"
-                visible: home.servers.count > 3
+                visible: home.backend.servers.list.count > home.servers.count
                 text: qsTr("All servers")
                 onClicked: home.allServersRequested()
             }
@@ -136,7 +136,7 @@ Flickable {
             ServerRow {
                 id: recent
 
-                required property int index
+                required property int row
                 required name
                 required status
                 required players
@@ -144,11 +144,11 @@ Flickable {
                 required publicServer
                 required rejoinable
 
-                visible: !home.firstRun && recent.index < 3
+                visible: !home.firstRun
                 Layout.fillWidth: true
                 busy: !home.backend.launch.available || home.backend.launch.starting || home.backend.updates.downloading
                     || home.backend.updates.notInstalled
-                onRejoined: home.backend.servers.rejoin(recent.index)
+                onRejoined: home.backend.servers.rejoin(recent.row)
             }
         }
     }

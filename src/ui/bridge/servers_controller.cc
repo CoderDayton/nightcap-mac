@@ -39,6 +39,8 @@ using session::ServerState;
 
 std::int64_t Now() { return QDateTime::currentSecsSinceEpoch(); }
 
+constexpr qsizetype kRecent = 3;
+
 QString StateName(ServerState state) {
   switch (state) {
     case ServerState::kOpen: return QStringLiteral("open");
@@ -57,9 +59,15 @@ ServersController::ServersController(std::filesystem::path history_file, std::fi
       config_file_(std::move(config_file)),
       launch_(launch),
       online_(online),
-      list_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "status", "players", "rejoinable"}, this)) {}
+      list_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "status", "players", "rejoinable"}, this)),
+      recent_(new RecordList(
+          {"placeId", "jobId", "name", "publicServer", "played", "status", "players", "rejoinable", "row"}, this)) {}
 
-ServersController::~ServersController() { worker_.Drain(); }
+ServersController::~ServersController() {
+  // A check can wait on several pages per place; only the history writes need to finish.
+  StopCheck();
+  worker_.Drain();
+}
 
 void ServersController::setWatching(bool watching) {
   if (watching == watching_) return;
@@ -84,7 +92,11 @@ void ServersController::load() {
         check_ = loaded.launcher.check_servers;
         remove_closed_ = loaded.launcher.remove_closed_servers;
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
-        if (online_ && !fetch_ && !lookup_) {
+        // Rebuilt when the proxy changes, so lookups never leave by a proxy the user replaced.
+        const bool ours = built_ || (!fetch_ && !lookup_);
+        if (online_ && ours && (!built_ || proxy_ != loaded.proxy)) {
+          built_ = true;
+          proxy_ = loaded.proxy;
           network::HttpOptions options;
           options.proxy = loaded.proxy;
           auto http = std::make_shared<network::HttpClient>(options);
@@ -110,16 +122,19 @@ void ServersController::load() {
 }
 
 void ServersController::refresh() {
-  if (!watching_ || checking_ || !check_ || servers_.empty()) return;
+  if (!watching_ || checking_ || servers_.empty()) return;
   const auto now = std::chrono::steady_clock::now();
   if (checked_once_ && now - last_check_ < interval_) return;
   std::set<std::int64_t> unnamed;
   std::map<std::int64_t, std::set<std::string>> public_jobs;
   for (const session::PastServer& server : servers_) {
     if (server.place_name.empty()) unnamed.insert(server.place_id);
-    if (server.public_server && !server.job_id.empty()) public_jobs[server.place_id].insert(server.job_id);
+    // Turning checks off stops the open/closed check only; names are still looked up.
+    if (check_ && server.public_server && !server.job_id.empty()) {
+      public_jobs[server.place_id].insert(server.job_id);
+    }
   }
-  if (!fetch_ && !lookup_) return;
+  if ((!fetch_ || public_jobs.empty()) && (!lookup_ || unnamed.empty())) return;
   checked_once_ = true;
   last_check_ = now;
   checking_ = true;
@@ -192,6 +207,7 @@ void ServersController::Show(session::ServerList servers) {
   servers_ = std::move(servers);
   const std::int64_t now = Now();
   QList<QVariantList> rows;
+  QList<QVariantList> recent;
   for (const session::PastServer& server : servers_) {
     const auto status = states_.find(server.job_id);
     const bool known = server.public_server && status != states_.end();
@@ -200,10 +216,15 @@ void ServersController::Show(session::ServerList servers) {
                                 ? QStringLiteral("%1/%2").arg(status->second.playing).arg(status->second.max_players)
                                 : QString();
     const QString name = server.place_name.empty() ? tr("Place %1").arg(server.place_id) : ToQString(server.place_name);
+    const bool rejoinable = session::CanRejoin(server);
     rows.append({QString::number(server.place_id), ToQString(server.job_id), name, server.public_server,
-                 Ago(server.last_played, now), state, players, session::CanRejoin(server)});
+                 Ago(server.last_played, now), state, players, rejoinable});
+    if (rejoinable && state != QLatin1String("closed") && recent.size() < kRecent) {
+      recent.append(rows.back() + QVariantList{rows.size() - 1});
+    }
   }
   list_->Replace(std::move(rows));
+  recent_->Replace(std::move(recent));
 }
 
 void ServersController::rejoin(int row) {

@@ -111,7 +111,7 @@ std::uint64_t LateNs() {
   static const std::uint64_t late = [] {
     const char* value = std::getenv("NIGHTCAP_PACING_LATE_MS");
     const double ms = value != nullptr ? std::strtod(value, nullptr) : 0.0;
-    // Up to a minute; inf and NaN fall back too, since they don't convert.
+    // Up to a minute; inf and NaN fail the range check and fall back too.
     return static_cast<std::uint64_t>((ms > 0 && ms <= 60'000 ? ms : kDefaultLateMs) * 1e6);
   }();
   return late;

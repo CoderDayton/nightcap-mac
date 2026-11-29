@@ -10,10 +10,12 @@
 #include <chrono>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 
 #include "bridge/record_list.h"
 #include "bridge/worker.h"
+#include "nightcap/network/proxy.h"
 #include "nightcap/session/discord_presence.h"
 #include "nightcap/session/server_history.h"
 #include "nightcap/session/server_status.h"
@@ -29,6 +31,8 @@ class ServersController : public QObject {
   QML_ELEMENT
   QML_UNCREATABLE("Provided by the application")
   Q_PROPERTY(nightcap::ui::RecordList* list READ list CONSTANT)
+  // Home's few: servers Rejoin can reach, not closed ones; `row` is the entry in `list`.
+  Q_PROPERTY(nightcap::ui::RecordList* recent READ recent CONSTANT)
   Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
   Q_PROPERTY(bool checking READ checking NOTIFY changed)
   Q_PROPERTY(QString error READ error NOTIFY changed)
@@ -39,6 +43,7 @@ class ServersController : public QObject {
   ~ServersController() override;
 
   RecordList* list() const { return list_; }
+  RecordList* recent() const { return recent_; }
   bool watching() const { return watching_; }
   void setWatching(bool watching);
   bool checking() const { return checking_; }
@@ -74,9 +79,15 @@ class ServersController : public QObject {
   LaunchController* launch_;
   bool online_;
   RecordList* list_;
+  RecordList* recent_;
   Worker worker_;
   session::FetchText fetch_;
   session::discord::PlaceLookup lookup_;
+#ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
+  // Set once fetch_ and lookup_ are this controller's own, built for proxy_.
+  bool built_ = false;
+  std::optional<network::Proxy> proxy_;
+#endif
   session::ServerList servers_;
   std::map<std::string, session::ServerStatus> states_;
   std::size_t keep_ = 20;

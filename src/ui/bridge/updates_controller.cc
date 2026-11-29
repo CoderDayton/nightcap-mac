@@ -38,6 +38,8 @@ UpdatesController::~UpdatesController() {
     process_->terminate();
     process_->waitForFinished(3000);
   }
+  // Its notifier goes before the descriptor it watches.
+  delete channel_;
   if (channel_fd_ >= 0) ::close(channel_fd_);
 }
 

@@ -107,6 +107,21 @@ TEST_F(ServersControllerTest, WatchingFillsNamesAndStatesAndKeepsTheNames) {
   EXPECT_EQ(urls_.size(), 1u) << "at most one check a minute";
 }
 
+TEST_F(ServersControllerTest, HomeListsOnlyServersItCanJoin) {
+  Seed();
+  auto servers = Controller();
+  servers->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+  // The private server has no code to get back in with.
+  ASSERT_EQ(servers->recent()->count(), 2);
+  EXPECT_EQ(servers->recent()->value(0, "jobId").toString(), kOpen);
+  EXPECT_EQ(servers->recent()->value(0, "row").toInt(), 1);
+  servers->setWatching(true);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return Status(*servers, 2) == "closed"; }, 5000));
+  ASSERT_EQ(servers->recent()->count(), 1) << "a closed server is left off";
+  EXPECT_EQ(servers->recent()->value(0, "jobId").toString(), kOpen);
+}
+
 TEST_F(ServersControllerTest, ClosedServersGoWhenTheSettingAsks) {
   Seed("launcher:\n  remove_closed_servers: true\n");
   auto servers = Controller();
@@ -149,14 +164,15 @@ TEST_F(ServersControllerTest, ClearDoesNotWaitForARunningCheck) {
   EXPECT_TRUE(session::ReadServerHistory(history_).empty());
 }
 
-TEST_F(ServersControllerTest, ChecksStayOffWhenTheSettingSaysSo) {
+TEST_F(ServersControllerTest, ChecksStayOffWhenTheSettingSaysSoButNamesStillCome) {
   Seed("launcher:\n  check_servers: false\n");
   auto servers = Controller();
   servers->setWatching(true);
   servers->load();
-  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->value(0, "name").toString() == "Place 9 name"; }, 5000));
   QTest::qWait(50);
   EXPECT_TRUE(urls_.empty());
+  EXPECT_EQ(Status(*servers, 1), "");
 }
 
 TEST_F(ServersControllerTest, RejoinOpensTheServerAndAClosedOneOpensThePlace) {

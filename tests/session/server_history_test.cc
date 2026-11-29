@@ -112,6 +112,8 @@ TEST(ServerListTest, JoinLinksComeFromAnIdOrARobloxLink) {
             start + "42&gameInstanceId=" + kJob);
   EXPECT_EQ(JoinLink("roblox://experiences/start?placeId=42&linkCode=77"), start + "42&linkCode=77");
   EXPECT_EQ(JoinLink("roblox://placeId=42"), start + "42");
+  EXPECT_EQ(JoinLink("https://www.roblox.com/games/920587237#!/game-instances"), start + "920587237");
+  EXPECT_EQ(JoinLink("https://www.roblox.com/games/42/X?privateServerLinkCode=77#!/about"), start + "42&linkCode=77");
 
   EXPECT_FALSE(JoinLink(""));
   EXPECT_FALSE(JoinLink("Adopt Me"));

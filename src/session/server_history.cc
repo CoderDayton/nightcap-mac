@@ -154,7 +154,8 @@ Result<void> UpdateServerHistory(const fs::path& file, const std::function<void(
   ServerList list = ReadServerHistory(file);
   const ServerList before = list;
   change(list);
-  if (list == before && fs::exists(file)) return {};
+  std::error_code missing;
+  if (list == before && fs::exists(file, missing)) return {};
   json servers = json::array();
   for (const PastServer& server : list) servers.push_back(ToJson(server));
   return runtime::AtomicWritePrivate(file, json{{"servers", servers}}.dump(1) + "\n");
@@ -214,6 +215,8 @@ bool StripPrefix(std::string_view& text, std::string_view prefix) {
 
 std::optional<std::string> JoinLink(std::string_view typed) {
   std::string_view text = Trim(typed);
+  // A web page's #!/about or #!/game-instances is not part of the game's link.
+  text = text.substr(0, text.find('#'));
   if (const std::int64_t place = PlaceNumber(text)) return RejoinLink({.place_id = place});
   PastServer server{.public_server = true};
   std::string_view query;

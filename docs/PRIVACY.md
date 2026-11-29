@@ -18,7 +18,8 @@ What Nightcap stores and what it connects to.
   link or access code so Rejoin can get back in. Clear history removes them. While the launcher shows them, it asks
   Roblox's public server list whether each still runs and fetches game names
   from Roblox's public website, through your configured proxy, without your
-  sign-in. `launcher.check_servers: false` turns the check off.
+  sign-in. `launcher.check_servers: false` turns the server check off; game names are
+  still fetched.
 - **Server location** in the overlay is off by default. When on, it looks up
   the server's city with `ipinfo.io`, through your configured proxy. Results
   are cached on disk by /24 network for 7 days, so a server seen recently is
