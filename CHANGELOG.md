@@ -7,8 +7,13 @@ This file lists Nightcap Mac's releases.
 - Runs Roblox's macOS client on Linux through Nightcap's Darwin layer.
 - Draws Metal graphics with Vulkan.
 - Downloads and updates Roblox for you, and rolls back to the last working build.
-- Settings app with pages for Game, VR, Visuals, Sounds, Network, Discord, FFlags and System, grouped
-  in the sidebar, with headings inside the longer pages.
+- A launcher opens from the app menu: Home with Download Roblox on first start and the last three
+  servers, Servers with up to 100 past servers, whether each still runs, Rejoin that repeats the
+  original join (private servers included) and a box to join any game by ID or roblox.com link.
+  Play, Play in VR and "Open straight into the game" sit at the bottom of every page. `--play`
+  skips it, and `launcher.after_play` keeps, minimizes or closes it once the game shows.
+- Settings pages for Game, VR, Visuals, Sounds, Network, Discord, FFlags and System, grouped in the
+  launcher's sidebar, with headings inside the longer pages.
 - FFlag editor with descriptions, dropped-flag marks and presets.
 - Light, dark and system themes, kept in step with the in-game choice.
 - Custom sky packs, fonts and textures.

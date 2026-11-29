@@ -226,7 +226,8 @@ nightcap --launcher | --settings
 ```
 
 With no arguments it opens the launcher (Home), unless
-`launcher.open_game_directly` is on. `--play`, any option below or a link
+`launcher.open_game_directly` or `runtime.headless` is on, there is no desktop
+session, or the build has no launcher window. `--play`, any option below or a link
 starts the game instead. With no executable it updates and runs the installed client. A link opens in
 it, or is handed to the Nightcap already running (a second launch otherwise
 exits with "already running"). Only one link per run.
@@ -288,7 +289,7 @@ it, `OFF` skips it.
 |---|---|---|
 | `NIGHTCAP_SDL` | `AUTO` | SDL3 window system for AppKit; without it only the headless backend exists |
 | `NIGHTCAP_CURL` | `AUTO` | libcurl for URL loading; without it every request fails |
-| `NIGHTCAP_UI` | `AUTO` | the Kirigami Settings app and its dialogs (Qt 6.8+); under `AUTO`, a build without SDL3, FreeType/Fontconfig or the updater still gets the dialogs |
+| `NIGHTCAP_UI` | `AUTO` | the Kirigami launcher (`nightcap_launcher`) and its dialogs (Qt 6.8+); without the launcher window, a plain `nightcap` starts the game; under `AUTO`, a build without SDL3, FreeType/Fontconfig or the updater still gets the dialogs |
 | `NIGHTCAP_WEBVIEW` | `AUTO` | the WebKitGTK helper behind the client's in-app browser |
 | `NIGHTCAP_LIBSECRET` | `AUTO` | desktop keyring support |
 | `NIGHTCAP_FFMPEG` | `AUTO` | libavcodec for AAC, H.264 and HEVC |

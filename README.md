@@ -52,7 +52,7 @@ first launch.
 - **Discord** shows the game you're playing, with a join button for public
   servers.
 - **VR** in any OpenXR headset (SteamVR, Monado, WiVRn, ALVR), through
-  Roblox's own VR support. Start it with Play in VR in Settings; the game
+  Roblox's own VR support. Start it with Play in VR in the launcher; the game
   window shows the left eye while you play. See [VR](docs/VR.md).
 
 ## Install
@@ -136,8 +136,10 @@ The packages to install first are listed in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Starting Nightcap from the app menu opens the launcher. Its Home page has
 Download Roblox on first start, then the three servers you played on last, each
-with Rejoin (or Play when that server has closed). Servers lists up to
-`launcher.server_history` past servers and whether each still runs. Play and
+with Rejoin (or Play when that server has closed). Rejoin repeats the join you
+used, so a private server comes back through its link or access code. Servers
+lists up to `launcher.server_history` past servers and whether each still runs,
+and joins any game by place ID or roblox.com link. Play and
 Play in VR sit at the bottom of every page, next to "Open straight into the
 game", which skips the launcher from then on. Once the game shows, the launcher
 stays open, minimizes or closes (`launcher.after_play`).
