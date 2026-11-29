@@ -25,6 +25,8 @@ This file lists Nightcap Mac's releases.
   MP3 or WAV, up to 8 MiB) in Settings > Sounds. Files are checked by content, so AAC is refused even
   when renamed to .mp3. System cursor, when on, takes the place of picked cursors.
 - A choice of app icons in Settings, outside the Flatpak.
+- Settings > System > Roblox links makes Nightcap the app for `roblox-player:` and `roblox:` links,
+  so joining from the website starts the game, and shows which app has them otherwise.
 - Fleasion support through a proxy or the hosts file.
 - Overlays for frame rate, ping and server location.
 - VR in OpenXR headsets.

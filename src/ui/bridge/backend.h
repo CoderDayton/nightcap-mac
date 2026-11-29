@@ -22,6 +22,7 @@
 #include "bridge/replacements_controller.h"
 #include "bridge/font_controller.h"
 #include "bridge/launch_controller.h"
+#include "bridge/links_controller.h"
 #include "bridge/presence_preview.h"
 #include "bridge/record_list.h"
 #include "bridge/restart_controller.h"
@@ -59,6 +60,7 @@ struct BackendOptions {
   bool appimage = false;
   std::filesystem::path app_menu_entry;
   std::filesystem::path appimage_icon;
+  LinkPlaces links;
   std::optional<std::filesystem::path> updater;
   std::optional<instance::InstanceDir> running;
   std::filesystem::path game_program;
@@ -93,6 +95,7 @@ class Backend : public QObject {
   Q_PROPERTY(nightcap::ui::PresencePreview* presence READ presence CONSTANT)
   Q_PROPERTY(nightcap::ui::AppInfo* app READ app CONSTANT)
   Q_PROPERTY(nightcap::ui::AppIconController* appIcon READ appIcon CONSTANT)
+  Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
   Q_PROPERTY(nightcap::ui::Desktop* desktop READ desktop CONSTANT)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
   Q_PROPERTY(bool statusUndo READ statusUndo NOTIFY statusChanged)
@@ -119,6 +122,7 @@ class Backend : public QObject {
   PresencePreview* presence() const { return presence_; }
   AppInfo* app() const { return app_; }
   AppIconController* appIcon() const { return app_icon_; }
+  LinksController* links() const { return links_; }
   Desktop* desktop() const { return desktop_; }
   Worker* worker() { return &worker_; }
   QString status() const { return status_; }
@@ -162,6 +166,7 @@ class Backend : public QObject {
   PresencePreview* presence_;
   AppInfo* app_;
   AppIconController* app_icon_;
+  LinksController* links_;
   FileWatch* watch_ = nullptr;
   QString status_;
   bool status_undo_ = false;

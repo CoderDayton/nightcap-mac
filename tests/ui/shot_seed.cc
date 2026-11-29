@@ -51,6 +51,9 @@ void WriteSky(const std::filesystem::path& library, const SeedSky& sky) {
 }
 
 void SeedSettings(const std::filesystem::path& root) {
+  WriteFile(root / "apps/io.github.CoderDayton.nightcap-mac.desktop", "[Desktop Entry]\nName=Nightcap\n");
+  WriteFile(root / "apps/sober.desktop", "[Desktop Entry]\nName=Sober\n");
+  WriteFile(root / "apps/mimeapps.list", "[Default Applications]\nx-scheme-handler/roblox-player=sober.desktop\n");
   WriteFile(ScratchConfigRoot(root) / "config.yaml",
             "version: 1\n"
             "graphics:\n"

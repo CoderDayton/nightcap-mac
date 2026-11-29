@@ -37,6 +37,8 @@ QString KindName(settings::GroupKind kind) {
       return QStringLiteral("updates");
     case settings::GroupKind::kAppIcon:
       return QStringLiteral("app_icon");
+    case settings::GroupKind::kLinks:
+      return QStringLiteral("links");
   }
   return QStringLiteral("settings");
 }

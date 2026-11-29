@@ -494,6 +494,7 @@ gtest_discover_tests(custom_font_test)
 
 add_executable(desktop_test
   desktop/app_menu_test.cc
+  desktop/link_handler_test.cc
   desktop/appearance_test.cc
   desktop/browser_test.cc
   desktop/dialog_test.cc

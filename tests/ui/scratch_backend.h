@@ -45,6 +45,10 @@ inline BackendOptions ScratchOptions(const std::filesystem::path& root,
   options.server_history = root / "state" / "servers.json";
   options.online = false;
   options.icon_theme_root = root / "icons" / "hicolor";
+  options.links = {{root / "config" / "mimeapps.list", root / "apps" / "mimeapps.list"},
+                   root / "config" / "mimeapps.list",
+                   {root / "apps"},
+                   {root / "apps" / "io.github.CoderDayton.nightcap-mac.desktop"}};
   options.game_program = root / "bin" / "nightcap";
   options.audio = std::move(audio);
   return options;

@@ -54,6 +54,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/presence_preview.h
   bridge/app_icon_controller.cc
   bridge/app_icon_controller.h
+  bridge/links_controller.cc
+  bridge/links_controller.h
   bridge/record_list.cc
   bridge/replacements_controller.cc
   bridge/replacements_controller.h
@@ -140,6 +142,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/FontCard.qml
   qml/pages/HomePage.qml
   qml/pages/AppIconCard.qml
+  qml/pages/LinksCard.qml
   qml/pages/LayoutRow.qml
   qml/pages/LogsCard.qml
   qml/pages/PageHeader.qml

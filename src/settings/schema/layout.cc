@@ -231,6 +231,8 @@ constexpr Group kSystem[] = {
     {"sign_in", "Sign-in", "Turning the keyring off signs you out", kSignInRows, {}, kPlain, "Account and updates"},
     {"app_icon", "App icon", "What your app menu and taskbar show for Nightcap", {}, {}, GroupKind::kAppIcon,
      "Desktop"},
+    {"links", "Roblox links", "What opens roblox-player: and roblox: links from the website", {}, {},
+     GroupKind::kLinks, "Desktop"},
     {"runtime", "Runtime", "How Nightcap starts", kRuntimeRows, {}, kPlain, "Desktop"},
     {"storage", "Storage", "Downloaded game assets and Nightcap's own files", kStorageRows, {}, GroupKind::kStorage,
      "Files and logs"},

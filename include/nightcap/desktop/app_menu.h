@@ -27,6 +27,8 @@ struct AppMenuPlaces {
   // Where desktops look up the default app for a link, in the spec's order.
   std::vector<std::filesystem::path> link_defaults;
   std::filesystem::path user_link_defaults;
+  // Where desktop entries live, the user's first.
+  std::vector<std::filesystem::path> application_dirs;
 };
 
 AppMenuPlaces app_menu_places(const runtime::Environment& environment, const runtime::Paths& paths);

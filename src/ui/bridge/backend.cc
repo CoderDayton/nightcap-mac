@@ -47,9 +47,22 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.icon_theme_root = base / "icons/hicolor";
   }
   options.appimage = !desktop::running_appimage(environment).empty();
+  const desktop::AppMenuPlaces menu = desktop::app_menu_places(environment, paths);
   if (options.appimage) {
-    options.app_menu_entry = desktop::app_menu_places(environment, paths).entry;
+    options.app_menu_entry = menu.entry;
     options.appimage_icon = desktop::appimage_icon(environment);
+  }
+  // The desktop never reads the Flatpak's own mimeapps.list.
+  if (environment.HasNonEmpty("FLATPAK_ID")) {
+    options.links.install = "flatpak";
+  } else {
+    options.links = {menu.link_defaults, menu.user_link_defaults, menu.application_dirs, {}};
+    if (options.appimage) {
+      options.links.entries.push_back(menu.entry);
+      options.links.install = "appimage";
+    }
+    options.links.entries.insert(options.links.entries.end(), menu.package_entries.begin(),
+                                 menu.package_entries.end());
   }
   options.updater = update::find_updater(environment);
   options.running = instance::InstanceDir::from_environment();
@@ -84,7 +97,8 @@ Backend::Backend(BackendOptions options, QObject* parent)
       search_(new SearchIndex(this, options_.appimage)),
       presence_(new PresencePreview(config_, this)),
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
-      app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)) {
+      app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)),
+      links_(new LinksController(options_.links, this)) {
   app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);
   servers_->set_thumbnail_dir(options_.thumbnails);
   connect(config_, &ConfigController::actionRequested, this, &Backend::OnAction);
@@ -142,6 +156,7 @@ void Backend::activate() {
   restart_->probe();
   CheckVrRuntime();
   servers_->load();
+  links_->Recheck();
 }
 
 QString Backend::Stored(const char* key) const {

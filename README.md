@@ -141,36 +141,31 @@ The packages to install first are listed in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Launcher and settings
 
-Starting Nightcap from the app menu opens the launcher. Its Home page has
-Download Roblox on first start, then the last three servers you can rejoin;
-closed ones, and private servers without a saved link or access code, are left
-off. Rejoin repeats the join you used, so a private server comes back through
-its link or access code. Servers lists up to `launcher.server_history` past
-servers and whether each still runs (Play opens the game when one has closed),
-and joins any game by place ID or roblox.com link. Play and
-Play in VR sit at the bottom of every page, next to "Open straight into the
-game", which skips the launcher from then on. Once the game shows, the launcher
-stays open, minimizes or closes (`launcher.after_play`).
+Nightcap opens to the launcher from the app menu. A Roblox link from the
+website skips it and starts the game.
+
+- **Home**: Download Roblox on first start, then the last three servers you
+  can rejoin. Rejoin repeats the original join, private servers included.
+- **Servers**: up to `launcher.server_history` past servers with their game
+  icons and whether each still runs, plus a box that joins any game by place
+  ID or roblox.com link.
+- **Play** and **Play in VR** sit at the bottom of every page. "Open straight
+  into the game" skips the launcher from then on, and `launcher.after_play`
+  keeps it open, minimizes or closes it once the game shows.
+- **Settings**: nine pages under Play, Personalize, Online and Advanced.
+  Ctrl+F searches every setting and FFlag. System > Roblox links makes
+  Nightcap the app that opens join links.
 
 ```sh
 nightcap --launcher   # Home
-nightcap --settings   # straight to the settings pages
+nightcap --settings   # the settings pages
 nightcap --play       # the game, without the launcher
 ```
 
-The sidebar groups nine settings pages under Play (Game, Graphics, VR),
-Personalize (Visuals, Sounds), Online (Network, Discord) and Advanced (FFlags,
-System). Longer cards split into small subsections, such as Smoothing and
-Sharpening, and a switch's label flips it too. Text and controls follow your
-desktop font size.
-
-It edits `~/.config/nightcap/config.yaml`, keeps your comments and layout, and
-saves each change at once. It only saves values Nightcap can start with.
-Overlay changes apply right away, even in game; the rest apply the next time
-Nightcap starts.
-
-You can also edit the file by hand; [Configuration](docs/CONFIGURATION.md)
-lists every key.
+Settings writes `~/.config/nightcap/config.yaml` as you change things and
+keeps your comments and layout. Overlay changes apply at once, even in game;
+the rest apply the next time Nightcap starts. To edit the file by hand, see
+[Configuration](docs/CONFIGURATION.md) for every key.
 
 ## If something goes wrong
 

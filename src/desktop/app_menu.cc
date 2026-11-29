@@ -106,6 +106,7 @@ AppMenuPlaces app_menu_places(const runtime::Environment& environment, const run
   places.icon_choice = paths.data_root() / "app-icon";
   places.asked = paths.state_root() / "app-menu-asked";
   places.package_entries.push_back(home / "applications" / (id + ".desktop"));
+  places.application_dirs.push_back(home / "applications");
   // The AppImage puts its own folders on the XDG lists; those aren't installed.
   const fs::path app_dir = absolute_variable(environment, "APPDIR");
   const auto dirs_of = [&](std::string_view variable, std::string_view fallback) {
@@ -118,7 +119,10 @@ AppMenuPlaces app_menu_places(const runtime::Environment& environment, const run
     return dirs;
   };
   const std::vector<fs::path> data_dirs = dirs_of("XDG_DATA_DIRS", "/usr/local/share:/usr/share");
-  for (const fs::path& dir : data_dirs) places.package_entries.push_back(dir / "applications" / (id + ".desktop"));
+  for (const fs::path& dir : data_dirs) {
+    places.package_entries.push_back(dir / "applications" / (id + ".desktop"));
+    places.application_dirs.push_back(dir / "applications");
+  }
 
   std::vector<std::string> desktops;
   for (std::string desktop : split(environment.GetOr("XDG_CURRENT_DESKTOP", ""), ':')) {

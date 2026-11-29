@@ -15,6 +15,7 @@ CardSlotBase {
             "cursors": cursors,
             "sounds": sounds,
             "app_icon": appIcon,
+            "links": links,
             "presence": presence,
             "templates": templates,
             "fleasion": fleasion,
@@ -70,6 +71,13 @@ CardSlotBase {
         id: appIcon
 
         AppIconCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: links
+
+        LinksCard {
             owner: slot
         }
     }
