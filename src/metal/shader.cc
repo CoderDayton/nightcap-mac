@@ -3,7 +3,6 @@
 
 #include "nightcap/metal/shader.h"
 
-#include "nightcap/graphics/pacing.h"
 #include "nightcap/perf/trace.h"
 
 #include <chrono>
@@ -22,7 +21,6 @@ Result<const Function::Compiled*> Function::Compile() {
   const std::lock_guard guard(lock_);
   if (!compiled_) {
     const perf::TraceScope zone(perf::ActiveProfileTrace(), "translate shader", "pipeline");
-    const graphics::pacing::Call call("AIR to SPIR-V translate + vkCreateShaderModule", graphics::pacing::Wait::kPipeline);
     const auto started = std::chrono::steady_clock::now();
     compiled_ = [&]() -> Result<Compiled> {
       NIGHTCAP_TRY(shader, air::Translate(source_.bitcode, source_.name));

@@ -8,7 +8,6 @@
 #include <utility>
 
 #include "bloom_scale.h"
-#include "nightcap/graphics/pacing.h"
 #include "nightcap/perf/trace.h"
 #include "nightcap/metal/pixel_format.h"
 
@@ -195,9 +194,7 @@ Result<std::unique_ptr<Sampler>> Sampler::Create(std::shared_ptr<Device> device,
   info.compareEnable = descriptor.compare != 0 ? VK_TRUE : VK_FALSE;
   info.compareOp = CompareOp(descriptor.compare);
   info.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
-  if (const VkResult result = graphics::pacing::Calling("vkCreateSampler", graphics::pacing::Wait::kAllocate, [&] {
-        return vkCreateSampler(out->device_->vulkan().device(), &info, nullptr, &out->sampler_);
-      });
+  if (const VkResult result = vkCreateSampler(out->device_->vulkan().device(), &info, nullptr, &out->sampler_);
       result != VK_SUCCESS) {
     return VulkanFail("vkCreateSampler", result);
   }
@@ -218,11 +215,7 @@ VkSampler Sampler::Biased(float bias) {
   const float limit = properties.limits.maxSamplerLodBias;
   info.mipLodBias = std::clamp(bias, -limit, limit);
   VkSampler sampler = VK_NULL_HANDLE;
-  if (graphics::pacing::Calling("vkCreateSampler", graphics::pacing::Wait::kAllocate, [&] {
-        return vkCreateSampler(device_->vulkan().device(), &info, nullptr, &sampler);
-      }) != VK_SUCCESS) {
-    return sampler_;
-  }
+  if (vkCreateSampler(device_->vulkan().device(), &info, nullptr, &sampler) != VK_SUCCESS) return sampler_;
   biased_.emplace_back(bias, sampler);
   return sampler;
 }
@@ -430,9 +423,8 @@ Result<VkPipeline> RenderPipeline::Make(std::uint32_t key) const {
   info.layout = layout_.layout;
   VkPipeline pipeline = VK_NULL_HANDLE;
   const perf::TraceScope zone(perf::ActiveProfileTrace(), "vkCreateGraphicsPipelines", "pipeline");
-  if (const VkResult result = graphics::pacing::Calling("vkCreateGraphicsPipelines", graphics::pacing::Wait::kPipeline, [&] {
-        return vkCreateGraphicsPipelines(layout_.device->vulkan().device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
-      });
+  if (const VkResult result =
+          vkCreateGraphicsPipelines(layout_.device->vulkan().device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
       result != VK_SUCCESS) {
     return VulkanFail("vkCreateGraphicsPipelines", result);
   }
@@ -474,9 +466,8 @@ Result<VkPipeline> ComputePipeline::Get(const std::array<std::uint32_t, 3>& thre
   info.layout = layout_.layout;
   VkPipeline pipeline = VK_NULL_HANDLE;
   const perf::TraceScope zone(perf::ActiveProfileTrace(), "vkCreateComputePipelines", "pipeline");
-  if (const VkResult result = graphics::pacing::Calling("vkCreateComputePipelines", graphics::pacing::Wait::kPipeline, [&] {
-        return vkCreateComputePipelines(layout_.device->vulkan().device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
-      });
+  if (const VkResult result =
+          vkCreateComputePipelines(layout_.device->vulkan().device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
       result != VK_SUCCESS) {
     return VulkanFail("vkCreateComputePipelines", result);
   }

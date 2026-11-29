@@ -10,12 +10,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <limits>
 #include <string>
 #include <utility>
 
-#include "nightcap/graphics/pacing.h"
 #include "nightcap/graphics/vulkan_present_mode.h"
 #include "nightcap/perf/trace.h"
 
@@ -54,12 +52,6 @@ Result<VkSemaphore> NewSemaphore(VkDevice device) {
     return VulkanFail("vkCreateSemaphore", result);
   }
   return semaphore;
-}
-
-std::uint32_t PreferredImages() {
-  const char* value = std::getenv("NIGHTCAP_SWAPCHAIN_IMAGES");
-  const long images = value != nullptr ? std::strtol(value, nullptr, 10) : 0;
-  return images > 0 ? static_cast<std::uint32_t>(images) : kPreferredSwapchainImages;
 }
 
 }  // namespace
@@ -227,7 +219,7 @@ Result<bool> VulkanSwapchain::Rebuild() {
   VkSwapchainCreateInfoKHR info{};
   info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
   info.surface = surface_;
-  info.minImageCount = SwapchainImageCount(capabilities.minImageCount, capabilities.maxImageCount, PreferredImages());
+  info.minImageCount = SwapchainImageCount(capabilities.minImageCount, capabilities.maxImageCount);
   info.imageFormat = format.format;
   info.imageColorSpace = format.colorSpace;
   info.imageExtent = extent;
@@ -264,6 +256,7 @@ Result<bool> VulkanSwapchain::Rebuild() {
     return VulkanFail("vkGetSwapchainImagesKHR", result);
   }
   ++generation_;
+  surface_min_images_ = capabilities.minImageCount;
   images_.resize(count);
   if (const VkResult result = vkGetSwapchainImagesKHR(device, swapchain_, &count, images_.data());
       result != VK_SUCCESS) {
@@ -294,6 +287,12 @@ Result<bool> VulkanSwapchain::Rebuild() {
   return true;
 }
 
+std::uint32_t VulkanSwapchain::hold_limit() const {
+  const auto images = static_cast<std::uint32_t>(images_.size());
+  if (images == 0) return std::numeric_limits<std::uint32_t>::max();
+  return images > surface_min_images_ ? images - surface_min_images_ + 1 : 1;
+}
+
 Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint64_t timeout_ns) {
   // Twice: an out-of-date swapchain is rebuilt once and tried again.
   for (int attempt = 0; attempt < 2; ++attempt) {
@@ -306,10 +305,8 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint
     std::uint32_t index = 0;
     TraceScope acquire(ActiveProfileTrace(), "acquire swapchain image", "present");
     const std::uint64_t acquire_start = NowNs();
-    const VkResult result = [&] {
-      const pacing::Call call("vkAcquireNextImageKHR");
-      return vkAcquireNextImageKHR(device_.device(), swapchain_, timeout_ns, semaphore, VK_NULL_HANDLE, &index);
-    }();
+    const VkResult result =
+        vkAcquireNextImageKHR(device_.device(), swapchain_, timeout_ns, semaphore, VK_NULL_HANDLE, &index);
     DriverWaitTotals().acquire_ns.fetch_add(NowNs() - acquire_start, std::memory_order_relaxed);
     acquire.Arg("result", result);
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR) {
@@ -342,10 +339,7 @@ Result<void> VulkanSwapchain::Present(const Frame& frame) {
   const std::uint64_t present_start = NowNs();
   watch_.Begin(present_start);
   TraceScope present(ActiveProfileTrace(), "vkQueuePresentKHR", "present");
-  const VkResult result = [&] {
-    const pacing::Call call("vkQueuePresentKHR");
-    return vkQueuePresentKHR(device_.queue(), &info);
-  }();
+  const VkResult result = vkQueuePresentKHR(device_.queue(), &info);
   DriverWaitTotals().present_ns.fetch_add(NowNs() - present_start, std::memory_order_relaxed);
   present.Arg("result", result);
   watch_.End();

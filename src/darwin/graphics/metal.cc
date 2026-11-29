@@ -26,7 +26,6 @@
 #include "nightcap/darwin/forcefeedback.h"
 #include "nightcap/darwin/metal_texture.h"
 #include "nightcap/darwin/texture_overrides.h"
-#include "nightcap/graphics/pacing.h"
 #include "registry.h"
 
 #if NIGHTCAP_HAVE_METAL
@@ -349,7 +348,6 @@ void texture_replace(Id self, Sel, Region region, std::uint64_t level, std::uint
     for (std::uint64_t row = 0; row < rows; ++row, out += tight) std::memcpy(out, in + plane * image + row * pitch, tight);
   }
   const std::shared_ptr<Buffer> source = std::move(*staging);
-  const graphics::pacing::Call call("MTLTexture replaceRegion (staged copy, run now)");
   const Result<void> done = run_now(held.device.object, [&](metal::CommandBuffer& commands) {
     return commands.CopyBufferToTexture(source, 0, 0, held.texture, target);
   });

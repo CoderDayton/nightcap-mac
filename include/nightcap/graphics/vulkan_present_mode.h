@@ -26,8 +26,7 @@ PresentModeChoice ChoosePresentMode(PresentModePolicy policy, std::span<const Vk
 PresentModeChoice ChoosePresentMode(PresentModePolicy policy, std::span<const VkPresentModeKHR> available,
                                     std::atomic<bool>& fallback_logged);
 
-std::uint32_t SwapchainImageCount(std::uint32_t surface_min, std::uint32_t surface_max,
-                                  std::uint32_t preferred = kPreferredSwapchainImages);
+std::uint32_t SwapchainImageCount(std::uint32_t surface_min, std::uint32_t surface_max);
 
 using SwapchainCreate = std::function<VkResult(const VkSwapchainCreateInfoKHR&)>;
 VkResult CreateSwapchainWithFallback(VkSwapchainCreateInfoKHR& info, VkPresentModeKHR fallback,

@@ -3,12 +3,8 @@
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 
 #include "command_fixture.h"
@@ -321,57 +317,6 @@ class MetalWindowTest : public MetalCommandTest {
   SDL_Window* window_ = nullptr;
   std::shared_ptr<Layer> layer_;
 };
-
-// NIGHTCAP_PRESENT_PROBE=<seconds> draws uncapped through the layer and
-// prints the slowest waits for a drawable.
-TEST_F(MetalWindowTest, PresentProbe) {
-  const char* seconds_text = std::getenv("NIGHTCAP_PRESENT_PROBE");
-  if (seconds_text == nullptr) GTEST_SKIP() << "set NIGHTCAP_PRESENT_PROBE=<seconds>";
-  SDL_MaximizeWindow(window_);
-  SDL_SyncWindow(window_);
-  auto layer = Layer::Create(device_, window_);
-  ASSERT_TRUE(layer) << layer.error().message;
-  layer_ = std::move(*layer);
-  using Clock = std::chrono::steady_clock;
-  const auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
-  const Clock::time_point end = Clock::now() + std::chrono::seconds(std::atoi(seconds_text));
-  std::uint64_t frames = 0, over2 = 0, over5 = 0;
-  double worst_wait = 0, worst_frame = 0;
-  Clock::time_point previous = Clock::now();
-  while (Clock::now() < end) {
-    SDL_Event event;
-    while (SDL_PollEvent(&event)) {
-    }
-    int width = 0, height = 0;
-    ASSERT_TRUE(SDL_GetWindowSizeInPixels(window_, &width, &height));
-    layer_->SetDrawableSize(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
-    const Clock::time_point asked = Clock::now();
-    auto drawable = layer_->NextDrawable();
-    const double wait = ms(Clock::now() - asked);
-    ASSERT_TRUE(drawable) << drawable.error().message;
-    if (*drawable == nullptr) continue;
-    auto buffer = NewBuffer();
-    ASSERT_TRUE(buffer);
-    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass((*drawable)->texture, {0.1, 0.1, 0.1, 1.0})));
-    buffer->PresentDrawable(*drawable);
-    ASSERT_TRUE(buffer->Commit());
-    const Clock::time_point now = Clock::now();
-    const double frame = ms(now - previous);
-    previous = now;
-    ++frames;
-    worst_wait = std::max(worst_wait, wait);
-    worst_frame = std::max(worst_frame, frame);
-    over2 += frame > 2 ? 1 : 0;
-    if (frame > 5) {
-      ++over5;
-      std::printf("[probe] slow frame %.2fms: drawable wait %.2f\n", frame, wait);
-    }
-  }
-  std::printf("[probe] %llu frames, worst frame %.2fms, drawable wait %.2fms, %llu over 2ms, %llu over 5ms\n",
-              static_cast<unsigned long long>(frames), worst_frame, worst_wait, static_cast<unsigned long long>(over2),
-              static_cast<unsigned long long>(over5));
-  queue_.reset();
-}
 
 TEST_F(MetalWindowTest, PresentsDrawablesAndFollowsAResize) {
   auto layer = Layer::Create(device_, window_);

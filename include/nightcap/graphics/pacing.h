@@ -4,7 +4,6 @@
 #pragma once
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -24,21 +23,10 @@ enum class Wait : std::uint8_t {
   kDrawable,
   kGpuWait,
   kPresentQueue,
-  kPipeline,
-  kAllocate,
-  kSubmit,
   kOther,
   kCount,
 };
 inline constexpr std::size_t kWaitKinds = static_cast<std::size_t>(Wait::kCount);
-inline constexpr std::array<const char*, kWaitKinds> kWaitNames{
-    "mutex",  "rwlock",       "cond",          "ulock",    "semaphore", "dispatch sync", "once",  "sleep",
-    "kevent", "nextDrawable", "gpu wait",      "present queue", "pipeline", "allocate",  "submit",        "other",
-};
-
-// What the render thread is in now, by name, for the stall sampler.
-inline std::atomic<const char*> g_render_doing{nullptr};
-inline thread_local bool t_render_thread = false;
 
 struct ThreadWaits {
   std::array<std::uint64_t, kWaitKinds> ns{};
@@ -76,15 +64,8 @@ inline void TimedOut(std::uint64_t asked_ns, std::uint64_t took_ns) {
 
 class Timed {
  public:
-  explicit Timed(Wait kind) : kind_(kind), start_ns_(Now()) {
-    if (t_render_thread) {
-      previous_ = g_render_doing.exchange(kWaitNames[static_cast<std::size_t>(kind)], std::memory_order_relaxed);
-    }
-  }
-  ~Timed() {
-    Record(kind_, start_ns_, Now());
-    if (t_render_thread) g_render_doing.store(previous_, std::memory_order_relaxed);
-  }
+  explicit Timed(Wait kind) : kind_(kind), start_ns_(Now()) {}
+  ~Timed() { Record(kind_, start_ns_, Now()); }
   Timed(const Timed&) = delete;
   Timed& operator=(const Timed&) = delete;
 
@@ -93,32 +74,7 @@ class Timed {
  private:
   Wait kind_;
   std::uint64_t start_ns_;
-  const char* previous_ = nullptr;
 };
-
-// Times one host call by its API name. Its time off the CPU counts as a
-// `kind` wait (none for kCount), and with NIGHTCAP_PACING=frames a call over
-// NIGHTCAP_PACING_SLOW_CALL_MS prints with its UTC time and thread.
-class Call {
- public:
-  explicit Call(const char* name, Wait kind = Wait::kCount);
-  ~Call();
-  Call(const Call&) = delete;
-  Call& operator=(const Call&) = delete;
-
- private:
-  const char* name_;
-  Wait kind_;
-  std::uint64_t start_ns_, cpu_ns_;
-  const char* previous_ = nullptr;
-};
-
-// Runs f as a Call.
-template <typename F>
-decltype(auto) Calling(const char* name, Wait kind, F&& f) {
-  const Call call(name, kind);
-  return f();
-}
 
 void EndFrame();
 void GpuDone(std::uint64_t submitted_ns, std::uint64_t fence_ns, std::uint64_t handlers_ns);

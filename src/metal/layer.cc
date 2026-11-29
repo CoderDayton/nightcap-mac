@@ -266,20 +266,12 @@ Result<std::shared_ptr<Layer::Drawable>> Layer::NextDrawable(bool wait) {
   }
   if (rebuilding) DrainFrames();
   for (;;) {
-    std::uint32_t held = 0;
+    std::uint32_t limit = 0;
     {
-      std::unique_lock guard(lock_, std::defer_lock);
-      {
-        const graphics::pacing::Call call("layer lock wait (nextDrawable)");
-        guard.lock();
-      }
+      const std::lock_guard guard(lock_);
       if (swapchain_ == nullptr) return std::shared_ptr<Drawable>();
       const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - Clock::now()).count();
-      held = HeldDrawables();
-      // Presenting needs lock_. While one of our drawables waits to be
-      // presented, presenting it frees an image, so acquire must not block
-      // under the lock: a compositor hiccup would then stall every thread.
-      const bool may_block = held == 0;
+      const bool may_block = MayBlockOnAcquire();
       const std::uint64_t wait_ns = wait && may_block && left > 0 ? static_cast<std::uint64_t>(left) : 0;
       NIGHTCAP_TRY(frame, swapchain_->Acquire(wait_ns));
       if (frame) return Wrap(*frame);
@@ -291,22 +283,20 @@ Result<std::shared_ptr<Layer::Drawable>> Layer::NextDrawable(bool wait) {
         }
         return std::shared_ptr<Drawable>();
       }
+      limit = swapchain_->hold_limit();
     }
-    // Polled too, for an image the compositor frees in the meantime.
-    constexpr auto kPoll = std::chrono::milliseconds(1);
-    const graphics::pacing::Call call("wait for a queued drawable to be presented");
-    std::unique_lock lock(held_lock_);
-    held_changed_.wait_until(lock, std::min(deadline, Clock::now() + kPoll), [&] { return held_ < held; });
+    std::unique_lock held(held_lock_);
+    held_changed_.wait_until(held, deadline, [&] { return held_ < limit; });
   }
 }
 
-std::uint32_t Layer::HeldDrawables() {
+bool Layer::MayBlockOnAcquire() {
   const std::lock_guard held(held_lock_);
   if (held_generation_ != swapchain_->generation()) {
     held_generation_ = swapchain_->generation();
     held_ = 0;
   }
-  return held_;
+  return held_ < swapchain_->hold_limit();
 }
 
 std::shared_ptr<Layer::Drawable> Layer::Wrap(const graphics::VulkanSwapchain::Frame& frame) {
@@ -347,27 +337,18 @@ Result<void> Layer::Present(const Drawable& drawable) {
   SummarizeFrame(presented_ns);
   if (trace != nullptr) RecordProfiledFrame(trace, presented_ns);
   perf::TraceScope scope(trace, "present drawable", "present");
-  std::unique_lock guard(lock_, std::defer_lock);
-  {
-    const graphics::pacing::Call call("layer lock wait (present)");
-    guard.lock();
-  }
+  const std::lock_guard guard(lock_);
   struct Returned {
     Layer* layer;
     const Drawable& drawable;
     ~Returned() { layer->Return(drawable); }
   } returned{this, drawable};
   if (!drawable.texture->IsLive()) return fail("the drawable's image is gone");
-  std::unique_lock queue(device_->queue_lock(), std::defer_lock);
-  {
-    const graphics::pacing::Call call("queue lock wait (present)");
-    queue.lock();
-  }
+  const std::lock_guard queue(device_->queue_lock());
   graphics::VulkanSwapchain::Frame frame = drawable.frame;
   if (!overlay_failed_) {
     if (const std::shared_ptr<const graphics::OverlayFrame> shown =
             graphics::OverlayCompositor::Showing(window_, frame.extent)) {
-      const graphics::pacing::Call call("overlay draw");
       DrawOverlay(frame, *shown);
     }
   }

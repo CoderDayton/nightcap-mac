@@ -71,9 +71,9 @@ PresentModeChoice ChoosePresentMode(PresentModePolicy policy, std::span<const Vk
   return choice;
 }
 
-std::uint32_t SwapchainImageCount(std::uint32_t surface_min, std::uint32_t surface_max, std::uint32_t preferred) {
+std::uint32_t SwapchainImageCount(std::uint32_t surface_min, std::uint32_t surface_max) {
   const std::uint32_t most = surface_max == 0 ? std::numeric_limits<std::uint32_t>::max() : surface_max;
-  return std::clamp(preferred, std::min(surface_min, most), most);
+  return std::clamp(kPreferredSwapchainImages, std::min(surface_min, most), most);
 }
 
 VkResult CreateSwapchainWithFallback(VkSwapchainCreateInfoKHR& info, VkPresentModeKHR fallback,
