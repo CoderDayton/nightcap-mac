@@ -43,6 +43,13 @@ first launch.
   emulation.
 - **Always up to date.** Nightcap downloads Roblox for you and keeps it
   current. If an update goes wrong, it goes back to the last build that worked.
+- **Server history.** The launcher keeps the servers you played on, checks
+  which still run and rejoins them the way you first joined, private servers
+  included. Paste a roblox.com link or place ID to join any game.
+- **Upscaling.** SGSR 2 or FSR 3.1 draw the 3D world smaller and rebuild it
+  at full size; menus and text stay sharp. Without an upscaler, TAA smooths
+  edges, and SA-RCAS sharpening works either way. See
+  [Performance](docs/PERFORMANCE.md).
 - **Custom assets.** Import sky packs, swap Roblox's fonts, cursors and
   character sounds for your own, and replace textures.
 - **FFlag editor.** Each known flag says what it does, dropped flags are
@@ -135,10 +142,11 @@ The packages to install first are listed in [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Launcher and settings
 
 Starting Nightcap from the app menu opens the launcher. Its Home page has
-Download Roblox on first start, then the three servers you played on last, each
-with Rejoin (or Play when that server has closed). Rejoin repeats the join you
-used, so a private server comes back through its link or access code. Servers
-lists up to `launcher.server_history` past servers and whether each still runs,
+Download Roblox on first start, then the last three servers you can rejoin;
+closed ones, and private servers without a saved link or access code, are left
+off. Rejoin repeats the join you used, so a private server comes back through
+its link or access code. Servers lists up to `launcher.server_history` past
+servers and whether each still runs (Play opens the game when one has closed),
 and joins any game by place ID or roblox.com link. Play and
 Play in VR sit at the bottom of every page, next to "Open straight into the
 game", which skips the launcher from then on. Once the game shows, the launcher
@@ -150,9 +158,11 @@ nightcap --settings   # straight to the settings pages
 nightcap --play       # the game, without the launcher
 ```
 
-The sidebar groups eight settings pages under Play (Game, VR), Personalize
-(Visuals, Sounds), Online (Network, Discord) and Advanced (FFlags, System).
-Text and controls follow your desktop font size.
+The sidebar groups nine settings pages under Play (Game, Graphics, VR),
+Personalize (Visuals, Sounds), Online (Network, Discord) and Advanced (FFlags,
+System). Longer cards split into small subsections, such as Smoothing and
+Sharpening, and a switch's label flips it too. Text and controls follow your
+desktop font size.
 
 It edits `~/.config/nightcap/config.yaml`, keeps your comments and layout, and
 saves each change at once. It only saves values Nightcap can start with.
