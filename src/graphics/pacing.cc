@@ -530,11 +530,17 @@ void DisplayTick(std::int64_t late_ns) {
   if (late_ns > 500'000) ++r.ticks_over_500us;
 }
 
-Call::Call(const char* name, Wait kind) : name_(name), kind_(kind), start_ns_(Now()), cpu_ns_(ThreadCpuNs()) {
+// Free unless NIGHTCAP_PACING=frames: the thread CPU clock is a syscall,
+// and these run several times a frame.
+Call::Call(const char* name, Wait kind) : name_(name), kind_(kind), start_ns_(0), cpu_ns_(0) {
+  if (!PrintLateFrames()) return;
+  start_ns_ = Now();
+  cpu_ns_ = ThreadCpuNs();
   if (t_render_thread) previous_ = g_render_doing.exchange(name, std::memory_order_relaxed);
 }
 
 Call::~Call() {
+  if (start_ns_ == 0) return;
   const std::uint64_t wall = Now() - start_ns_;
   const std::uint64_t cpu = ThreadCpuNs() - cpu_ns_;
   if (t_render_thread) g_render_doing.store(previous_, std::memory_order_relaxed);
