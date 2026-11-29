@@ -4,6 +4,7 @@
 #include "nightcap/graphics/pacing.h"
 
 #include <sys/resource.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -20,7 +21,7 @@ namespace nightcap::graphics::pacing {
 namespace {
 
 constexpr std::uint64_t kWindowNs = 60'000'000'000ULL;
-constexpr std::uint64_t kLateNs = 12'500'000ULL;
+constexpr double kDefaultLateMs = 12.5;
 
 constexpr std::array<const char*, kWaitKinds> kNames{
     "mutex", "rwlock", "cond", "ulock", "semaphore", "dispatch sync", "once", "sleep",
@@ -106,6 +107,15 @@ Report& Shared() {
   return *report;
 }
 
+std::uint64_t LateNs() {
+  static const std::uint64_t late = [] {
+    const char* value = std::getenv("NIGHTCAP_PACING_LATE_MS");
+    const double ms = value != nullptr ? std::strtod(value, nullptr) : 0.0;
+    return static_cast<std::uint64_t>((ms > 0 ? ms : kDefaultLateMs) * 1e6);
+  }();
+  return late;
+}
+
 bool PrintLateFrames() {
   static const bool print = [] {
     const char* value = std::getenv("NIGHTCAP_PACING");
@@ -134,9 +144,10 @@ double Ms(double ns) { return ns / 1e6; }
 void Print(Report& r, std::uint64_t now_ns) {
   const double seconds = static_cast<double>(now_ns - r.window_start_ns) / 1e9;
   const auto per = [](const Sums& s, double v) { return s.frames == 0 ? 0.0 : v / static_cast<double>(s.frames); };
-  std::fprintf(stderr, "[pacing] %.0fs, render thread %d: %llu frames, %llu late (>12.5ms), %llu frames on other threads\n",
+  std::fprintf(stderr, "[pacing] %.0fs, render thread %d: %llu frames, %llu late (>%.1fms), %llu frames on other threads\n",
                seconds, static_cast<int>(r.thread), static_cast<unsigned long long>(r.all.frames),
-               static_cast<unsigned long long>(r.late.frames), static_cast<unsigned long long>(r.other_threads));
+               static_cast<unsigned long long>(r.late.frames), Ms(static_cast<double>(LateNs())),
+               static_cast<unsigned long long>(r.other_threads));
   std::fprintf(stderr, "[pacing]   per frame              all frames | late frames\n");
   const auto row = [&](const char* name, double a, double l, const char* unit) {
     std::fprintf(stderr, "[pacing]   %-20s %8.3f%s | %8.3f%s\n", name, per(r.all, a), unit, per(r.late, l), unit);
@@ -233,7 +244,7 @@ void EndFrame() {
   for (const std::uint64_t ns : waits.ns) waited += static_cast<double>(ns);
   const double rest = wall - used - waited;
   const rusage delta = Minus(usage, previous.usage);
-  const bool late = now - previous.wall_ns > kLateNs;
+  const bool late = now - previous.wall_ns > LateNs();
 
   Report& r = Shared();
   const std::lock_guard guard(r.lock);
@@ -249,8 +260,16 @@ void EndFrame() {
   if (late) {
     r.late.Add(wall, used, rest, waits, delta);
     if (PrintLateFrames()) {
-      std::fprintf(stderr, "[pacing] late frame %.2fms: cpu %.2f, runnable/untracked %.2f, preempted %ld, faults %ld",
-                   Ms(wall), Ms(used), Ms(rest), delta.ru_nivcsw, delta.ru_minflt + delta.ru_majflt);
+      // UTC wall time, so a frame lines up with the client's own log.
+      timespec utc{};
+      clock_gettime(CLOCK_REALTIME, &utc);
+      tm parts{};
+      gmtime_r(&utc.tv_sec, &parts);
+      std::fprintf(stderr,
+                   "[pacing] late frame %02d:%02d:%02d.%03ldZ %.2fms: cpu %.2f, runnable/untracked %.2f, preempted %ld, "
+                   "faults %ld",
+                   parts.tm_hour, parts.tm_min, parts.tm_sec, utc.tv_nsec / 1'000'000, Ms(wall), Ms(used), Ms(rest),
+                   delta.ru_nivcsw, delta.ru_minflt + delta.ru_majflt);
       for (std::size_t i = 0; i < kWaitKinds; ++i) {
         if (waits.ns[i] >= 100'000) std::fprintf(stderr, ", %s %.2f", kNames[i], Ms(static_cast<double>(waits.ns[i])));
       }
