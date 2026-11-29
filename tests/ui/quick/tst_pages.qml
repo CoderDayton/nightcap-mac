@@ -73,7 +73,7 @@ TestCase {
         compare(window.page, data.index)
         harness.settle()
         compare(window.view, "")
-        compare(window.title, "Nightcap Launcher")
+        compare(window.title, harness.backend.pages.value(data.index, "title") + " — Nightcap")
         compare(harness.unnamed(window.contentItem).join(", "), "")
         compare(rightAligned(window.contentItem).join(", "), "")
     }

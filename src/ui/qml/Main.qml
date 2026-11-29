@@ -55,7 +55,10 @@ QQC2.ApplicationWindow {
             Qt.callLater(slot.reveal, cardId, key)
     }
 
-    title: qsTr("Nightcap Launcher")
+    // "Page — App", as KDE apps name their windows.
+    title: qsTr("%1 — Nightcap").arg(window.view === "home" ? qsTr("Home")
+        : window.view === "servers" ? qsTr("Servers")
+        : window.backend.pages.value(window.page, "title"))
     width: Style.px(1040)
     height: Style.px(760)
     minimumWidth: 640
