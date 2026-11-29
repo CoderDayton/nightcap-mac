@@ -10,13 +10,15 @@
 
 namespace nightcap::ui {
 
-enum class Mode { kSettings, kFailure, kWarning, kMonitor, kProgress, kAlert, kInvalid };
+enum class Mode { kLauncher, kFailure, kWarning, kMonitor, kProgress, kAlert, kInvalid };
+enum class StartPage { kHome, kSettings };
 
 struct Arguments {
-  Mode mode = Mode::kSettings;
+  Mode mode = Mode::kLauncher;
   std::optional<std::string> text;
+  StartPage page = StartPage::kHome;
 
-  bool is_dialog() const { return mode != Mode::kSettings && mode != Mode::kInvalid; }
+  bool is_dialog() const { return mode != Mode::kLauncher && mode != Mode::kInvalid; }
   bool reads_packets() const { return is_dialog() && !text.has_value(); }
 };
 

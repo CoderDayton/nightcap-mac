@@ -62,6 +62,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/restart_controller.h
   bridge/search_index.cc
   bridge/search_index.h
+  bridge/servers_controller.cc
+  bridge/servers_controller.h
   bridge/setting_item.cc
   bridge/setting_item.h
   bridge/settings_list.cc
@@ -100,7 +102,10 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/EmptyState.qml
   qml/components/Field.qml
   qml/components/FileControl.qml
+  qml/components/DockButton.qml
   qml/components/FooterBar.qml
+  qml/components/Glow.qml
+  qml/components/LaunchDock.qml
   qml/components/LinkButton.qml
   qml/components/MenuEntry.qml
   qml/components/MessageLine.qml
@@ -108,6 +113,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/NoteLabel.qml
   qml/components/NumberField.qml
   qml/components/SecretControl.qml
+  qml/components/ServerRow.qml
   qml/components/OnOff.qml
   qml/components/Segment.qml
   qml/components/SettingControl.qml
@@ -131,6 +137,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/FleasionCard.qml
   qml/pages/CursorsCard.qml
   qml/pages/FontCard.qml
+  qml/pages/HomePage.qml
   qml/pages/AppIconCard.qml
   qml/pages/LayoutRow.qml
   qml/pages/LogsCard.qml
@@ -139,6 +146,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/PresenceCard.qml
   qml/pages/ProblemPage.qml
   qml/pages/SettingsCard.qml
+  qml/pages/ServersPage.qml
   qml/pages/SettingsPage.qml
   qml/pages/SkyCard.qml
   qml/pages/SoundsCard.qml
@@ -171,6 +179,7 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/game.svg
   qml/icons/headset.svg
   qml/icons/help.svg
+  qml/icons/home.svg
   qml/icons/info.svg
   qml/icons/look.svg
   qml/icons/more.svg
@@ -180,6 +189,8 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/plus.svg
   qml/icons/reset.svg
   qml/icons/search.svg
+  qml/icons/servers.svg
+  qml/icons/edit.svg
   qml/icons/sound.svg
   qml/icons/system.svg
   qml/icons/warn.svg)

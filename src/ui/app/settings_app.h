@@ -14,7 +14,8 @@ class SettingsApp {
  public:
   explicit SettingsApp(Backend* backend);
 
-  bool Load();
+  // start_page: "home" or "settings", Main.qml's startPage.
+  bool Load(const QString& start_page);
   QQuickWindow* window() const { return window_; }
   QQmlApplicationEngine& engine() { return engine_; }
   void Raise(const QString& activation_token = QString());

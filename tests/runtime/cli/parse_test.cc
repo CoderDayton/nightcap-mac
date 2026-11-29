@@ -32,9 +32,27 @@ TEST(CommandLineTest, HelpAndVersionStopParsing) {
   EXPECT_EQ(Parse({"--version"}).options.mode, CommandMode::kVersion);
 }
 
-TEST(CommandLineTest, SettingsMustBeAlone) {
-  EXPECT_EQ(Parse({"--settings"}).options.mode, CommandMode::kSettings);
+TEST(CommandLineTest, LauncherAndSettingsMustBeAlone) {
+  const CommandLineParseResult launcher = Parse({"--launcher"});
+  EXPECT_EQ(launcher.options.mode, CommandMode::kLauncher);
+  EXPECT_EQ(launcher.options.launcher_page, LauncherPage::kHome);
+  const CommandLineParseResult settings = Parse({"--settings"});
+  EXPECT_EQ(settings.options.mode, CommandMode::kLauncher);
+  EXPECT_EQ(settings.options.launcher_page, LauncherPage::kSettings);
   EXPECT_FALSE(Parse({"--settings", "--headless"}));
+  EXPECT_FALSE(Parse({"--launcher", "--play"}));
+}
+
+TEST(CommandLineTest, OnlyAPlainStartOpensTheLauncher) {
+  EXPECT_TRUE(StartsInLauncher(Parse({}).options));
+  for (const std::vector<const char*>& game :
+       {std::vector<const char*>{"--play"}, {"--vr"}, {"--no-vr"}, {"--headless"}, {"--windowed"},
+        {"--graphics", "opengl"}, {"--profile", "/tmp/p"}, {"--continue"}, {"--system-root", "/r"},
+        {"roblox-player:1+launchmode:play"}, {"/app/RobloxPlayer"}, {"--launcher"}, {"--version"}}) {
+    const CommandLineParseResult parsed = Parse(game);
+    ASSERT_TRUE(parsed) << game.front() << ": " << parsed.error;
+    EXPECT_FALSE(StartsInLauncher(parsed.options)) << game.front();
+  }
 }
 
 TEST(CommandLineTest, OptionsStopAtTheExecutable) {

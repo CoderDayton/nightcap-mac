@@ -13,6 +13,12 @@ Rectangle {
     property string detail: ""
     readonly property bool unknown: meter.percent < 0
 
+    // The sweep leaves the fill wherever it stopped; a known share fills from the left again.
+    onUnknownChanged: {
+        if (!meter.unknown)
+            fill.x = 0
+    }
+
     implicitWidth: 200
     implicitHeight: 6
     radius: 3

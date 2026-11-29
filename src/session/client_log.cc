@@ -5,6 +5,8 @@
 
 #include <time.h>
 
+#include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cstring>
 #include <fstream>
@@ -75,6 +77,23 @@ std::int64_t NumberAfter(std::string_view line, std::string_view key) {
   return error == std::errc() && value > 0 ? value : 0;
 }
 
+// The JSON body ("accessCode":"x") or a teleport's query (accessCode=x). A value with anything but
+// letters, digits, '-' and '_' is dropped, so it can go into a link unescaped.
+std::string CodeAfter(std::string_view line, std::string_view key) {
+  constexpr std::size_t kCodeMax = 128;
+  for (const std::string& form : {"\"" + std::string(key) + "\":\"", std::string(key) + "="}) {
+    const std::size_t at = line.find(form);
+    if (at == std::string_view::npos) continue;
+    const std::string_view rest = line.substr(at + form.size());
+    const std::size_t end = rest.find_first_of(form.front() == '"' ? "\"" : "&\r\n ");
+    const std::string_view value = rest.substr(0, end);
+    const bool safe = std::ranges::all_of(value, [](unsigned char c) { return std::isalnum(c) != 0 || c == '-' || c == '_'; });
+    if (value.empty() || value.size() > kCodeMax || !safe || (form.front() == '"' && end == std::string_view::npos)) return {};
+    return std::string(value);
+  }
+  return {};
+}
+
 std::optional<GameEvent> ParseJoinRequest(std::string_view line) {
   if (line.find("[FLog::GameJoinUtil]") == std::string_view::npos) return std::nullopt;
   constexpr std::string_view kFailed = "Game join failed.";
@@ -98,6 +117,10 @@ std::optional<GameEvent> ParseJoinRequest(std::string_view line) {
     event.join_type = std::string(method.type);
     event.public_server = method.public_server;
     event.place_id = NumberAfter(line, "\"placeId\":");
+    if (!method.public_server) {
+      event.access_code = CodeAfter(line, "accessCode");
+      event.link_code = CodeAfter(line, "linkCode");
+    }
     return event;
   }
   return std::nullopt;

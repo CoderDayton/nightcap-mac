@@ -75,5 +75,50 @@ TEST_F(UpdatesBridgeTest, AFailedCheckShowsTheReason) {
   EXPECT_TRUE(updates.error().startsWith(QStringLiteral("Cannot check for a new Roblox: ")));
 }
 
+// A stand-in updater that sends progress packets on the socket it was given, the way the real one does.
+std::string PacketUpdater(int code, std::string_view stderr_line) {
+  return "#!/bin/sh\n"
+         "/usr/bin/python3 -I -c 'import os, socket\n"
+         "s = socket.socket(fileno=int(os.environ[\"NIGHTCAP_UPDATE_PROGRESS_FD\"]))\n"
+         "s.send(b\"PDownloading RobloxPlayer.zip... 40 of 100 MiB at 9.0 MiB/s\")\n"
+         "s.send(b\"%40\")'\n"
+         "sleep 0.3\n"
+         "echo '" + std::string(stderr_line) + "' >&2\n"
+         "exit " + std::to_string(code) + "\n";
+}
+
+TEST_F(UpdatesBridgeTest, DownloadShowsTheUpdatersProgressThenTheNewBuild) {
+  if (!std::filesystem::exists("/usr/bin/python3")) GTEST_SKIP() << "needs /usr/bin/python3 for the stand-in updater";
+  const std::filesystem::path updater = root() / "nightcap-updater";
+  WriteFile(updater, PacketUpdater(0, "[native-updater] installed"));
+  ::chmod(updater.c_str(), 0700);
+  UpdatesController& updates = Make(updater);
+  QSignalSpy downloaded(&updates, &UpdatesController::downloaded);
+  updates.download();
+  ASSERT_TRUE(updates.downloading());
+  EXPECT_FALSE(updates.canDownload());
+  ASSERT_TRUE(QTest::qWaitFor([&] { return updates.percent() == 40; }, 5000));
+  EXPECT_EQ(updates.progress(), QStringLiteral("Downloading RobloxPlayer.zip… 40 of 100 MiB at 9.0 MiB/s"));
+  Installed();
+  ASSERT_TRUE(downloaded.wait(5000));
+  EXPECT_FALSE(updates.downloading());
+  EXPECT_TRUE(updates.downloadError().isEmpty());
+  ASSERT_TRUE(QTest::qWaitFor([&] { return updates.installedName() == QStringLiteral("0.748.0.1"); }, 5000));
+}
+
+TEST_F(UpdatesBridgeTest, AFailedDownloadShowsTheUpdatersReason) {
+  if (!std::filesystem::exists("/usr/bin/python3")) GTEST_SKIP() << "needs /usr/bin/python3 for the stand-in updater";
+  const std::filesystem::path updater = root() / "nightcap-updater";
+  WriteFile(updater, PacketUpdater(1, "[native-updater] the download from setup.rbxcdn.com failed"));
+  ::chmod(updater.c_str(), 0700);
+  UpdatesController& updates = Make(updater);
+  updates.download();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !updates.downloading(); }, 5000));
+  EXPECT_EQ(updates.downloadError(), QStringLiteral("the download from setup.rbxcdn.com failed"));
+  EXPECT_TRUE(updates.canDownload());
+  updates.dismissDownloadError();
+  EXPECT_TRUE(updates.downloadError().isEmpty());
+}
+
 }
 }

@@ -11,6 +11,10 @@ QQC2.ApplicationWindow {
     id: window
 
     required property Backend backend
+    // "home" or "settings": what --launcher and --settings asked for.
+    property string startPage: "home"
+    // "home", "servers", or "" while settings page `page` shows.
+    property string view: window.startPage === "home" ? "home" : ""
     property int page: 0
     readonly property bool ready: window.backend.config.ready
     readonly property bool typing: (window.activeFocusItem as TextInput) !== null
@@ -18,15 +22,31 @@ QQC2.ApplicationWindow {
 
     readonly property bool unsaved: window.backend.fflags.dirty
 
+    readonly property bool leavingFlags: window.view === "" && window.unsaved
+        && window.backend.pages.value(window.page, "kind") === "flags"
+
     function goTo(index: int) {
-        if (index < 0 || index >= window.backend.pages.count || index === window.page)
+        if (index < 0 || index >= window.backend.pages.count || (index === window.page && window.view === ""))
             return
-        if (window.unsaved && window.backend.pages.value(window.page, "kind") === "flags") {
+        if (index !== window.page && window.leavingFlags) {
             guard.target = index
+            guard.targetView = ""
             guard.open()
             return
         }
+        window.view = ""
         window.page = index
+    }
+    function show(view: string) {
+        if (view === window.view)
+            return
+        if (window.leavingFlags) {
+            guard.target = window.page
+            guard.targetView = view
+            guard.open()
+            return
+        }
+        window.view = view
     }
     function reveal(index: int, cardId: string, key: string) {
         window.goTo(index)
@@ -35,7 +55,7 @@ QQC2.ApplicationWindow {
             Qt.callLater(slot.reveal, cardId, key)
     }
 
-    title: qsTr("Nightcap Settings")
+    title: "Nightcap"
     width: Style.px(1040)
     height: Style.px(760)
     minimumWidth: 640
@@ -57,22 +77,33 @@ QQC2.ApplicationWindow {
         guard.target = -1
         guard.open()
     }
-    Component.onCompleted: window.backend.start()
+    onViewChanged: {
+        if (window.view === "servers")
+            serversSlot.visited = true
+    }
+    Component.onCompleted: {
+        window.backend.start()
+        const automatic = window.backend.config.ready ? window.backend.config.item("updates.automatic") : null
+        if (automatic === null || automatic.value !== false)
+            window.backend.updates.check()
+    }
 
-    Repeater {
-        model: window.ready ? window.backend.pages.count : 0
+    Binding {
+        target: window.backend.servers
+        property: "watching"
+        value: window.view !== "" && window.visibility !== Window.Minimized && window.visibility !== Window.Hidden
+    }
+    Connections {
+        target: window.backend
 
-        Item {
-            id: key
-
-            required property int index
-
-            Shortcut {
-                sequences: ["Ctrl+" + (key.index + 1)]
-                onActivated: window.goTo(key.index)
-            }
+        function onGameShown(afterPlay: string) {
+            if (afterPlay === "minimize")
+                window.showMinimized()
+            else if (afterPlay === "close")
+                window.close()
         }
     }
+
     Shortcut {
         sequences: [StandardKey.Undo]
         enabled: !window.typing && window.backend.config.canUndo
@@ -118,6 +149,7 @@ QQC2.ApplicationWindow {
         id: guard
 
         property int target: -1
+        property string targetView: ""
 
         objectName: "discardGuard"
 
@@ -128,79 +160,98 @@ QQC2.ApplicationWindow {
         destructive: true
         onAccepted: {
             window.backend.fflags.discard()
-            if (guard.target >= 0)
+            if (guard.target >= 0) {
+                window.view = guard.targetView
                 window.page = guard.target
-            else
+            } else {
                 window.close()
+            }
         }
     }
 
-    RowLayout {
+    ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
-        SideBar {
-            objectName: "sideBar"
-            Layout.fillHeight: true
-            pages: window.backend.pages
-            launch: window.backend.launch
-            restart: window.backend.restart
-            current: window.page
-            pagesShown: window.ready
-            compact: window.width < Style.px(820)
-            room: window.width
-            onPicked: index => window.goTo(index)
-            onSearchRequested: search.open()
-            onAboutRequested: about.open()
-        }
-        // The status and restart bars sit under the pages only, not the sidebar.
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
 
-            StackLayout {
+            SideBar {
+                objectName: "sideBar"
+                Layout.fillHeight: true
+                pages: window.backend.pages
+                view: window.view
+                current: window.page
+                pagesShown: window.ready
+                compact: window.width < Style.px(820)
+                room: window.width
+                onPicked: index => window.goTo(index)
+                onHomeRequested: window.show("home")
+                onServersRequested: window.show("servers")
+                onSearchRequested: search.open()
+                onAboutRequested: about.open()
+            }
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: window.ready ? window.page : window.backend.pages.count
+                spacing: 0
 
-                Repeater {
-                    id: slots
+                StackLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    // Home, Servers, the settings pages, then the page that says why config.yaml can't be read.
+                    currentIndex: window.view === "home" ? 0
+                        : window.view === "servers" ? 1
+                        : window.ready ? 2 + window.page
+                        : 2 + window.backend.pages.count
 
-                    model: window.ready ? window.backend.pages : null
-
-                    PageSlot {
+                    HomePage {
+                        objectName: "home"
                         backend: window.backend
-                        current: window.page
+                        onAllServersRequested: window.show("servers")
+                    }
+                    Loader {
+                        id: serversSlot
+
+                        // Loaded the first time Servers shows, then kept.
+                        property bool visited: false
+
+                        active: serversSlot.visited
+                        sourceComponent: ServersPage {
+                            objectName: "servers"
+                            backend: window.backend
+                        }
+                    }
+                    Repeater {
+                        id: slots
+
+                        model: window.ready ? window.backend.pages : null
+
+                        PageSlot {
+                            backend: window.backend
+                            current: window.view === "" ? window.page : -1
+                        }
+                    }
+                    Loader {
+                        active: !window.ready
+                        sourceComponent: ProblemPage {
+                            backend: window.backend
+                        }
                     }
                 }
-                Loader {
-                    active: !window.ready
-                    sourceComponent: ProblemPage {
-                        backend: window.backend
-                    }
+                StatusStrip {
+                    Layout.fillWidth: true
+                    backend: window.backend
                 }
             }
-            StatusStrip {
-                Layout.fillWidth: true
-                backend: window.backend
-            }
-            FooterBar {
-                Layout.fillWidth: true
-                visible: window.backend.restart.visible
-                text: window.backend.restart.text
-                error: window.backend.restart.error
-                busy: window.backend.restart.restarting
-                onErrorDismissed: window.backend.restart.dismissError()
-
-                PushButton {
-                    primary: true
-                    enabled: window.backend.restart.canRestart
-                    text: qsTr("Restart Nightcap")
-                    tip: qsTr("Closes the game and starts it again with the new settings")
-                    onClicked: window.backend.restart.restart()
-                }
-            }
+        }
+        LaunchDock {
+            objectName: "dock"
+            Layout.fillWidth: true
+            backend: window.backend
+            narrow: window.width < Style.px(820)
         }
     }
 }

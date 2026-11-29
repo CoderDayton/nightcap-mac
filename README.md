@@ -132,18 +132,25 @@ nightcap
 
 The packages to install first are listed in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Settings
+## Launcher and settings
 
-Open Settings from the app menu, or run:
+Starting Nightcap from the app menu opens the launcher. Its Home page has
+Download Roblox on first start, then the three servers you played on last, each
+with Rejoin (or Play when that server has closed). Servers lists up to
+`launcher.server_history` past servers and whether each still runs. Play and
+Play in VR sit at the bottom of every page, next to "Open straight into the
+game", which skips the launcher from then on. Once the game shows, the launcher
+stays open, minimizes or closes (`launcher.after_play`).
 
 ```sh
-nightcap --settings
+nightcap --launcher   # Home
+nightcap --settings   # straight to the settings pages
+nightcap --play       # the game, without the launcher
 ```
 
-Its sidebar groups eight pages under Play (Game, VR), Personalize (Visuals,
-Sounds), Online (Network, Discord) and Advanced (FFlags, System), with Play and
-Play in VR at the bottom to start the game. Text and
-controls follow your desktop font size.
+The sidebar groups eight settings pages under Play (Game, VR), Personalize
+(Visuals, Sounds), Online (Network, Discord) and Advanced (FFlags, System).
+Text and controls follow your desktop font size.
 
 It edits `~/.config/nightcap/config.yaml`, keeps your comments and layout, and
 saves each change at once. It only saves values Nightcap can start with.

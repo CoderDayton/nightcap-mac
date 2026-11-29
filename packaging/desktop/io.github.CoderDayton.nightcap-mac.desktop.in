@@ -9,7 +9,11 @@ Terminal=false
 Categories=Game;
 MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;
 StartupWMClass=@NIGHTCAP_APP_ID@
-Actions=settings;
+Actions=launcher;settings;
+
+[Desktop Action launcher]
+Name=Open Launcher
+Exec=nightcap --launcher
 
 [Desktop Action settings]
 Name=Settings

@@ -1,0 +1,110 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+// One past server: the place, whether it still runs, when you played, Rejoin.
+Rectangle {
+    id: row
+
+    property string name: ""
+    // "open", "closed", or empty when unknown.
+    property string status: ""
+    property string players: ""
+    property string played: ""
+    property bool publicServer: true
+    // False when the join has nothing to repeat (a party, say); Play then opens the place.
+    property bool rejoinable: true
+    property bool removable: false
+    property bool busy: false
+    signal rejoined
+    signal removed
+
+    implicitHeight: content.implicitHeight + Style.unit * 5
+    radius: Style.radius + 2
+    color: Qt.alpha(Kirigami.Theme.textColor, 0.04)
+    border.width: 1
+    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
+    Accessible.role: Accessible.ListItem
+    Accessible.name: row.name
+
+    RowLayout {
+        id: content
+
+        anchors.fill: parent
+        anchors.leftMargin: Style.unit * 3
+        anchors.rightMargin: Style.unit * 3
+        spacing: Style.unit * 3
+
+        Rectangle {
+            implicitWidth: Style.px(40)
+            implicitHeight: Style.px(40)
+            radius: Style.radius
+            color: Qt.alpha(Kirigami.Theme.highlightColor, 0.16)
+            Accessible.ignored: true
+
+            Glyph {
+                anchors.centerIn: parent
+                name: "game"
+                size: 20
+                color: Style.accentInk
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            spacing: 2
+
+            Words {
+                Layout.fillWidth: true
+                text: row.name
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                font.pixelSize: Style.textHeading
+                font.weight: Font.DemiBold
+            }
+            RowLayout {
+                spacing: Style.unit * 2
+
+                Chip {
+                    visible: row.status !== ""
+                    dot: true
+                    tone: row.status === "open" ? "good" : "plain"
+                    text: row.status === "open" ? (row.players !== "" ? qsTr("Open · %1").arg(row.players) : qsTr("Open"))
+                        : qsTr("Closed")
+                }
+                Words {
+                    Layout.fillWidth: true
+                    text: [row.publicServer ? "" : qsTr("Private server"), row.played].filter(part => part !== "").join(" · ")
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    font.pixelSize: Style.textSmall
+                    color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                }
+            }
+        }
+        PushButton {
+            objectName: "rejoin"
+            text: row.status === "closed" || !row.rejoinable ? qsTr("Play") : qsTr("Rejoin")
+            glyph: "play"
+            tip: row.status === "closed" ? qsTr("The server closed; Roblox picks another one of this place")
+                : !row.rejoinable ? qsTr("This join can't be repeated by link; this opens the place")
+                : row.publicServer ? qsTr("Joins the same server")
+                : qsTr("Joins the private server the way you joined it before")
+            enabled: !row.busy
+            onClicked: row.rejoined()
+        }
+        PushButton {
+            objectName: "removeServer"
+            visible: row.removable
+            quiet: true
+            glyph: "close"
+            tip: qsTr("Remove from the list")
+            Accessible.name: qsTr("Remove %1").arg(row.name)
+            onClicked: row.removed()
+        }
+    }
+}

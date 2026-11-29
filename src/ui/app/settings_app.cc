@@ -9,8 +9,9 @@ namespace nightcap::ui {
 
 SettingsApp::SettingsApp(Backend* backend) : backend_(backend) {}
 
-bool SettingsApp::Load() {
-  engine_.setInitialProperties({{QStringLiteral("backend"), QVariant::fromValue(backend_)}});
+bool SettingsApp::Load(const QString& start_page) {
+  engine_.setInitialProperties(
+      {{QStringLiteral("backend"), QVariant::fromValue(backend_)}, {QStringLiteral("startPage"), start_page}});
   engine_.loadFromModule("Nightcap", "Main");
   if (engine_.rootObjects().isEmpty()) return false;
   window_ = qobject_cast<QQuickWindow*>(engine_.rootObjects().constFirst());

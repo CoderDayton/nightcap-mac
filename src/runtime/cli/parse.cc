@@ -68,8 +68,11 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
       options.mode = CommandMode::kVersion;
       return result;
     }
-    if (argument == "--settings") {
-      options.mode = CommandMode::kSettings;
+    if (argument == "--launcher" || argument == "--settings") {
+      options.mode = CommandMode::kLauncher;
+      options.launcher_page = argument == "--launcher" ? LauncherPage::kHome : LauncherPage::kSettings;
+    } else if (argument == "--play") {
+      options.play = true;
     } else if (argument == "--headless" || argument == "--windowed") {
       const WindowMode asked = argument == "--headless" ? WindowMode::kHeadless : WindowMode::kWindowed;
       if (options.window_mode != WindowMode::kUnspecified && options.window_mode != asked) {
@@ -110,7 +113,10 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
     options.executable_index = index;
   }
 
-  if (options.mode == CommandMode::kSettings && argc != 2) return fail("--settings must be used on its own");
+  if (options.mode == CommandMode::kLauncher && argc != 2) {
+    return fail(options.launcher_page == LauncherPage::kHome ? "--launcher must be used on its own"
+                                                            : "--settings must be used on its own");
+  }
   if (options.child && (options.executable_index < 0 || !options.link.empty())) {
     return fail("--child needs an executable");
   }
@@ -123,6 +129,13 @@ void ScrubCommandLineLaunchArguments(const CommandLineOptions& options, int argc
   if (link == nullptr) return;
   volatile char* wiped = link;
   for (std::size_t left = std::strlen(link); left > 0; --left) *wiped++ = '\0';
+}
+
+bool StartsInLauncher(const CommandLineOptions& options) {
+  return options.mode == CommandMode::kRun && !options.play && options.executable_index < 0 &&
+         options.link.empty() && options.window_mode == WindowMode::kUnspecified &&
+         options.vr == VrChoice::kUnspecified && options.graphics_backend.empty() && options.system_root.empty() &&
+         options.profile_path.empty() && !options.continue_unbound && !options.child;
 }
 
 }

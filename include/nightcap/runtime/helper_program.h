@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "nightcap/base/result.h"
+#include "nightcap/runtime/cli/options.h"
 #include "nightcap/runtime/env.h"
 
 namespace nightcap::runtime {
@@ -17,6 +18,6 @@ std::filesystem::path FindHelperProgram(const Environment& environment, std::str
 // Settings. NIGHTCAP_GAME_PROGRAM overrides it.
 std::filesystem::path FindGameProgram(const Environment& environment);
 std::filesystem::path InstalledSystemRoot();
-Result<void> ExecSettingsWindow(const Environment& environment);
+Result<void> ExecLauncher(const Environment& environment, LauncherPage page);
 
 }

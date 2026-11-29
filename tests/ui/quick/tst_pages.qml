@@ -72,7 +72,8 @@ TestCase {
         window.goTo(data.index)
         compare(window.page, data.index)
         harness.settle()
-        compare(window.title, "Nightcap Settings")
+        compare(window.view, "")
+        compare(window.title, "Nightcap")
         compare(harness.unnamed(window.contentItem).join(", "), "")
         compare(rightAligned(window.contentItem).join(", "), "")
     }
@@ -191,6 +192,44 @@ TestCase {
         harness.settle()
     }
 
+    function test_the_launcher_opens_on_home_and_switches_views() {
+        const home = findChild(window.contentItem, "home")
+        verify(home !== null)
+        window.show("home")
+        harness.settle()
+        verify(home.visible)
+        compare(harness.unnamed(window.contentItem).join(", "), "")
+        window.show("servers")
+        harness.settle()
+        const servers = findChild(window.contentItem, "servers")
+        verify(servers !== null)
+        verify(servers.visible)
+        verify(!home.visible)
+        compare(harness.unnamed(window.contentItem).join(", "), "")
+        window.goTo(1)
+        compare(window.view, "")
+        compare(window.page, 1)
+        harness.settle()
+        verify(!servers.visible)
+    }
+
+    function test_servers_has_a_join_field() {
+        window.show("servers")
+        harness.settle()
+        const field = findChild(window.contentItem, "joinGame")
+        verify(field !== null, "the Servers page has the join field")
+        compare(field.placeholderText, "Join a game by ID or roblox.com link")
+    }
+
+    function test_the_dock_holds_play_and_the_skip_toggle() {
+        const dock = findChild(window.contentItem, "dock")
+        verify(dock !== null)
+        for (const name of ["play", "playVr", "skipLauncher", "dockHeadline"])
+            verify(findChild(dock, name) !== null, name)
+        verify(findChild(window.contentItem, "sideBar") !== null)
+        verify(findChild(findChild(window.contentItem, "sideBar"), "play") === null, "Play moved out of the sidebar")
+    }
+
     function test_unsaved_flags_hold_the_page() {
         const fflags = harness.backend.fflags
         let flagsPage = -1
@@ -204,6 +243,8 @@ TestCase {
         verify(fflags.dirty)
         window.goTo(0)
         compare(window.page, flagsPage)
+        window.show("home")
+        compare(window.view, "")
         fflags.discard()
         verify(!fflags.dirty)
         window.goTo(0)

@@ -1,0 +1,161 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+// Every past server kept, newest first, with whether it still runs.
+Flickable {
+    id: page
+
+    required property Backend backend
+    readonly property ServersController servers: page.backend.servers
+    readonly property int gutter: Math.max(Style.page, (page.width - Style.content) / 2)
+
+    contentWidth: width
+    contentHeight: column.implicitHeight + Style.page * 2
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
+    QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+
+    ColumnLayout {
+        id: column
+
+        x: page.gutter
+        y: Style.page
+        width: page.width - page.gutter * 2
+        spacing: Style.unit * 3
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.bottomMargin: Style.unit * 2
+            spacing: Style.unit * 3
+
+            PageHeader {
+                Layout.fillWidth: true
+                glyph: "servers"
+                title: qsTr("Servers")
+                subtitle: qsTr("Where you played, and whether those servers still run")
+            }
+            QQC2.BusyIndicator {
+                Layout.preferredWidth: 18
+                Layout.preferredHeight: 18
+                visible: page.servers.checking
+                running: page.servers.checking
+            }
+            PushButton {
+                objectName: "clearServers"
+                visible: page.servers.list.count > 0
+                quiet: true
+                text: qsTr("Clear history")
+                onClicked: clearAsk.open()
+            }
+        }
+        // Any game by place id or link, not only one from the history.
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: joinRow.implicitHeight + Style.unit * 3
+            radius: Style.radius
+            color: Qt.alpha(Kirigami.Theme.textColor, 0.04)
+            border.color: joinField.invalid ? Kirigami.Theme.negativeTextColor : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+
+            RowLayout {
+                id: joinRow
+
+                anchors.fill: parent
+                anchors.leftMargin: Style.unit * 1.5
+                anchors.rightMargin: Style.unit * 3
+                spacing: Style.unit * 2
+
+                Field {
+                    id: joinField
+
+                    objectName: "joinGame"
+                    Layout.fillWidth: true
+                    name: qsTr("Join a game")
+                    placeholderText: qsTr("Join a game by ID or roblox.com link")
+                    enabled: page.backend.launch.available && !page.backend.launch.starting
+                        && !page.backend.updates.downloading && !page.backend.updates.notInstalled
+                    background: null
+                    onTextChanged: joinField.invalid = false
+                    onAccepted: {
+                        if (page.servers.join(joinField.text))
+                            joinField.text = ""
+                        else
+                            joinField.invalid = joinField.text.trim() !== ""
+                    }
+                }
+                Glyph {
+                    name: "edit"
+                    size: 16
+                    opacity: Style.muted
+                }
+            }
+        }
+        MessageLine {
+            visible: joinField.invalid
+            Layout.fillWidth: true
+            text: qsTr("That isn't a place ID or a roblox.com game link")
+            tone: "bad"
+        }
+        MessageLine {
+            visible: page.servers.error !== ""
+            Layout.fillWidth: true
+            text: page.servers.error
+            tone: "bad"
+        }
+        EmptyState {
+            visible: page.servers.list.count === 0
+            Layout.fillWidth: true
+            Layout.topMargin: Style.unit * 12
+            glyph: "servers"
+            heading: qsTr("No servers yet")
+            text: qsTr("Servers you play on show up here, so you can get back into them.")
+        }
+        Repeater {
+            model: page.servers.list
+
+            ServerRow {
+                id: entry
+
+                required property int index
+                required name
+                required status
+                required players
+                required played
+                required publicServer
+                required rejoinable
+
+                Layout.fillWidth: true
+                removable: true
+                busy: !page.backend.launch.available || page.backend.launch.starting || page.backend.updates.downloading
+                    || page.backend.updates.notInstalled
+                onRejoined: page.servers.rejoin(entry.index)
+                onRemoved: page.servers.remove(entry.index)
+            }
+        }
+        Words {
+            visible: page.servers.list.count > 0
+            Layout.fillWidth: true
+            Layout.topMargin: Style.unit * 2
+            wrapMode: Text.Wrap
+            font.pixelSize: Style.textSmall
+            color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+            text: qsTr("Rejoin asks Roblox for the same server, or a new one if it has closed, the way you joined it before. Paste a roblox.com link to join any game. Open and Closed come from Roblox's public server list; private servers and very busy places show no state.")
+        }
+    }
+
+    Ask {
+        id: clearAsk
+
+        heading: qsTr("Clear server history?")
+        text: qsTr("Every server leaves the list. Nightcap adds the ones you play on from now.")
+        acceptText: qsTr("Clear")
+        rejectText: qsTr("Keep")
+        destructive: true
+        onAccepted: page.servers.clear()
+    }
+}

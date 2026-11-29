@@ -14,7 +14,8 @@ Arguments Parse(std::vector<std::string_view> arguments) { return ParseArguments
 
 TEST(ArgumentsTest, NoArgumentsOpensSettings) {
   const Arguments parsed = Parse({});
-  EXPECT_EQ(parsed.mode, Mode::kSettings);
+  EXPECT_EQ(parsed.mode, Mode::kLauncher);
+  EXPECT_EQ(parsed.page, StartPage::kHome);
   EXPECT_FALSE(parsed.is_dialog());
   EXPECT_FALSE(parsed.reads_packets());
 }
@@ -46,6 +47,9 @@ TEST(ArgumentsTest, MonitorsReadPackets) {
 TEST(ArgumentsTest, AnythingElseIsRefused) {
   for (const std::vector<std::string_view>& arguments :
        std::vector<std::vector<std::string_view>>{{"--settings"},
+                                                  {"--page"},
+                                                  {"--page", "game"},
+                                                  {"--page", "home", "x"},
                                                   {"--message", "a", "b"},
                                                   {"--monitor", "x"},
                                                   {"--progress-monitor", "x"},
@@ -56,8 +60,16 @@ TEST(ArgumentsTest, AnythingElseIsRefused) {
   }
 }
 
+TEST(ArgumentsTest, PageChoosesWhereTheLauncherOpens) {
+  EXPECT_EQ(Parse({"--page", "home"}).page, StartPage::kHome);
+  const Arguments settings = Parse({"--page", "settings"});
+  EXPECT_EQ(settings.mode, Mode::kLauncher);
+  EXPECT_EQ(settings.page, StartPage::kSettings);
+  EXPECT_FALSE(settings.is_dialog());
+}
+
 TEST(ArgumentsTest, ArgvFormSkipsTheProgramName) {
-  char program[] = "nightcap_settings";
+  char program[] = "nightcap_launcher";
   char flag[] = "--warning";
   char text[] = "Sign in again.";
   char* argv[] = {program, flag, text, nullptr};

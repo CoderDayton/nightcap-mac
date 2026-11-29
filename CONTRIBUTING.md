@@ -62,7 +62,7 @@ sudo pacman -S --needed base-devel cmake ninja git pkgconf clang lld llvm \
 | `src/metal`, `src/air` | Metal on Vulkan, and the client's AIR shaders translated to SPIR-V |
 | `src/window`, `src/platform`, `src/graphics` | the SDL window host, input, and the Vulkan device and swapchain |
 | `src/update`, `src/config`, `src/session` | the client updater, settings and FFlags, the overlay and Discord |
-| `src/settings`, `src/ui` | the Settings backend, and the Kirigami Settings app that also shows the failure, sign-in and update dialogs |
+| `src/settings`, `src/ui` | the Settings backend, and the Kirigami launcher (`nightcap_launcher`: Home, Servers, Settings) that also shows the failure, sign-in and update dialogs |
 | `include/nightcap/<module>/`, `tests/`, `tools/` | public headers, GoogleTest tests, dev tools |
 
 ## Dev tools

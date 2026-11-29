@@ -186,7 +186,9 @@ std::optional<Json> get_json(network::HttpClient& http, const std::string& url, 
   return std::optional<Json>(std::in_place, std::move(json));
 }
 
-Place default_lookup(network::HttpClient& http, std::int64_t place_id, const std::atomic<bool>& cancel) {
+}
+
+Place LookupPlace(network::HttpClient& http, std::int64_t place_id, const std::atomic<bool>& cancel) {
   Place place;
   try {
     const std::optional<Json> universe_json = get_json(
@@ -221,10 +223,12 @@ Place default_lookup(network::HttpClient& http, std::int64_t place_id, const std
   return place;
 }
 
+namespace {
+
 PlaceLookup http_lookup(const network::HttpOptions& options) {
   auto http = std::make_shared<network::HttpClient>(options);
   return [http](std::int64_t place_id, const std::atomic<bool>& cancel) {
-    return default_lookup(*http, place_id, cancel);
+    return LookupPlace(*http, place_id, cancel);
   };
 }
 

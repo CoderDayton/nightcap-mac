@@ -101,6 +101,7 @@
 #include "nightcap/runtime/text_file.h"
 #include "nightcap/session/client_log.h"
 #include "nightcap/session/join_log.h"
+#include "nightcap/session/server_history.h"
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
 #include "nightcap/session/discord_presence.h"
 #endif
@@ -432,9 +433,15 @@ struct GameWatch {
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
   std::unique_ptr<nightcap::session::discord::Presence> discord;
   nightcap::session::discord::Launch launch;
-  bool public_join = false;
 #endif
+  // The join request says how the client asked to get in; the join that follows names the server.
+  nightcap::session::GameEvent request;
+  nightcap::session::PastServer joined;
+  std::filesystem::path history_file;
+  std::size_t history_keep = 0;
   nightcap::session::ClientLogTail tail;
+
+  void Remember(const nightcap::session::GameEvent& event);
 
   void On(const nightcap::session::GameEvent& event);
 };
@@ -474,6 +481,7 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
     nightcap::metal::RestartFrameReport();
     nightcap::graphics::pacing::RestartWindow();
   }
+  Remember(event);
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
   if (overlay != nullptr) overlay->OnGameEvent(event);
 #endif
@@ -481,21 +489,48 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
   if (discord == nullptr) return;
   using Phase = nightcap::session::discord::Phase;
   switch (event.kind) {
-    case Kind::kJoinRequest: public_join = event.public_server; break;
     case Kind::kJoining:
       launch = {};
-      launch.place_id = event.place_id;
-      launch.server_id = event.job_id;
-      launch.private_server = !public_join;
-      public_join = false;
+      launch.place_id = joined.place_id;
+      launch.server_id = joined.job_id;
+      launch.private_server = !joined.public_server;
       discord->set(Phase::kJoining, &launch);
       break;
     case Kind::kPlaying: discord->set(Phase::kPlaying, &launch); break;
     case Kind::kLeft: discord->set(Phase::kBrowsing, nullptr); break;
+    case Kind::kJoinRequest:
     case Kind::kServer:
     case Kind::kJoinFailed: break;
   }
 #endif
+}
+
+void GameWatch::Remember(const nightcap::session::GameEvent& event) {
+  using Kind = nightcap::session::GameEvent::Kind;
+  switch (event.kind) {
+    case Kind::kJoinRequest: request = event; return;
+    case Kind::kJoining:
+      joined = {.place_id = event.place_id,
+                .job_id = event.job_id,
+                .public_server = request.public_server,
+                .join_type = request.join_type,
+                .access_code = request.access_code,
+                .link_code = request.link_code};
+      request = {};
+      return;
+    case Kind::kPlaying: break;
+    // A failed or ended join's codes must not reach the next join, which may log no request of its own.
+    case Kind::kJoinFailed:
+    case Kind::kLeft: request = {}; return;
+    default: return;
+  }
+  if (history_file.empty() || joined.place_id <= 0) return;
+  nightcap::session::PastServer server = joined;
+  server.last_played =
+      std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+  const nightcap::Result<void> saved = nightcap::session::UpdateServerHistory(
+      history_file, [&](nightcap::session::ServerList& list) { AddServer(list, server, history_keep); });
+  if (!saved) std::fprintf(stderr, "[nightcap] server history: %s\n", saved.error().message.c_str());
 }
 
 std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths);
@@ -547,6 +582,8 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
   (void)bundle;
   (void)headless;
 #endif
+  watch.history_file = nightcap::session::ServerHistoryFile(paths.state_root());
+  watch.history_keep = static_cast<std::size_t>(settings.launcher.server_history);
   std::string error;
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
   if (settings.discord_rpc.enabled) {
@@ -573,20 +610,45 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
 }
 
 // Replaces this process with the Settings window. Returns only on failure.
-int open_settings(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths) {
+int open_launcher(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
+                  nightcap::runtime::LauncherPage page) {
   // The window finds and restarts a running Nightcap through these.
   const auto dir = instance_dir_for(paths);
   if (dir) {
     setenv(nightcap::instance::kInstanceDirVariable, dir->path().c_str(), 1);
   } else {
-    std::fprintf(stderr, "[nightcap] Settings cannot restart Nightcap: %s\n", dir.error().message.c_str());
+    std::fprintf(stderr, "[nightcap] the launcher cannot restart Nightcap: %s\n", dir.error().message.c_str());
   }
-  const nightcap::Result<void> opened = nightcap::runtime::ExecSettingsWindow(environment);
-  const std::string error = opened ? std::string("the settings window did not start") : opened.error().message;
+  const nightcap::Result<void> opened = nightcap::runtime::ExecLauncher(environment, page);
+  const std::string error = opened ? std::string("the launcher did not start") : opened.error().message;
   std::fprintf(stderr, "nightcap: %s\n", error.c_str());
   // Started from the app menu there is no terminal to read that on.
   (void)nightcap::desktop::ShowFailureDialog(environment, error);
   return 1;
+}
+
+// A plain start from the app menu opens the launcher unless launcher.open_game_directly is on. A config that
+// can't be read leaves the decision to the game, which reports the problem.
+bool opens_launcher(const nightcap::runtime::CommandLineOptions& command,
+                    const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths) {
+#ifndef NIGHTCAP_HAS_LAUNCHER
+  // A build whose nightcap_launcher shows only dialogs has no launcher window to open.
+  (void)command;
+  (void)environment;
+  (void)paths;
+  return false;
+#else
+  if (!nightcap::runtime::StartsInLauncher(command)) return false;
+  if (nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY")) return false;
+  // Without a desktop or a launcher build there is nothing to open; the game runs as before.
+  if (!nightcap::desktop::HasGraphicalSession(environment)) return false;
+  if (nightcap::runtime::FindHelperProgram(environment, "NIGHTCAP_LAUNCHER_HELPER", "nightcap_launcher").empty()) {
+    return false;
+  }
+  if (!nightcap::config::EnsureConfigFile(paths.config_file(), paths.config_file_0x())) return false;
+  const nightcap::config::LoadResult config = nightcap::config::Load(environment, paths.config_file());
+  return config && !config.settings.launcher.open_game_directly && !config.settings.runtime.headless;
+#endif
 }
 
 std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths) {
@@ -1074,11 +1136,16 @@ int main(int argc, char** argv, char** envp) {
       std::printf("nightcap-mac %s\n",
                   nightcap::runtime::FormatBuildVersion(nightcap::runtime::CurrentBuildInfo()).c_str());
       return 0;
-    case nightcap::runtime::CommandMode::kSettings:
-      return open_settings(environment, paths);
+    case nightcap::runtime::CommandMode::kLauncher:
+      return open_launcher(environment, paths, command.launcher_page);
     case nightcap::runtime::CommandMode::kRun:
       break;
   }
+  if (opens_launcher(command, environment, paths)) {
+    return open_launcher(environment, paths, nightcap::runtime::LauncherPage::kHome);
+  }
+  // A restart drops the link; without --play the bare command would open the launcher.
+  if (g_this_launch.arguments.size() == 1) g_this_launch.arguments.emplace_back("--play");
   nightcap::runtime::ScrubCommandLineLaunchArguments(command, argc, argv);
   std::string apply_error;
   if (!nightcap::runtime::ApplyCommandLineEnvironment(command, &apply_error)) {

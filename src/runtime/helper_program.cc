@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include "nightcap/instance/spawn.h"
 
@@ -83,10 +84,12 @@ fs::path InstalledSystemRoot() {
   return {};
 }
 
-Result<void> ExecSettingsWindow(const Environment& environment) {
-  const fs::path program = FindHelperProgram(environment, "NIGHTCAP_SETTINGS_HELPER", "nightcap_settings");
-  if (program.empty()) return fail("the settings window program (nightcap_settings) is not installed");
-  return instance::replace_process({program, {program.string()}, {}, {}});
+Result<void> ExecLauncher(const Environment& environment, LauncherPage page) {
+  const fs::path program = FindHelperProgram(environment, "NIGHTCAP_LAUNCHER_HELPER", "nightcap_launcher");
+  if (program.empty()) return fail("the launcher program (nightcap_launcher) is not installed");
+  std::vector<std::string> arguments{program.string()};
+  if (page == LauncherPage::kSettings) arguments.insert(arguments.end(), {"--page", "settings"});
+  return instance::replace_process({program, std::move(arguments), {}, {}});
 }
 
 }

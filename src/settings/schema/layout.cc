@@ -139,6 +139,15 @@ constexpr Row kVrBodyRows[] = {{.keys = At(kVrBodyKeys, 0)},
 constexpr std::string_view kVrMenuKeys[] = {"vr.spatial_toolbar"};
 constexpr Row kVrMenuRows[] = {{.keys = At(kVrMenuKeys, 0), .hint = "Off keeps the older bottom bar"}};
 
+constexpr std::string_view kLauncherKeys[] = {"launcher.open_game_directly", "launcher.after_play",
+                                             "launcher.server_history", "launcher.check_servers",
+                                             "launcher.remove_closed_servers"};
+constexpr Row kLauncherRows[] = {
+    {.keys = At(kLauncherKeys, 0), .label = "Skip the launcher", .hint = "The app menu entry starts the game"},
+    {.keys = At(kLauncherKeys, 1), .label = "After Play"},
+    {.keys = At(kLauncherKeys, 2), .label = "Servers kept", .unit = "servers"},
+    {.keys = At(kLauncherKeys, 3), .label = "Check servers", .hint = "Asks Roblox if they're still running"},
+    {.keys = At(kLauncherKeys, 4), .label = "Remove closed", .hint = "Once a check finds one closed"}};
 constexpr std::string_view kUpdateKeys[] = {"updates.automatic"};
 constexpr Row kUpdateRows[] = {
     {.keys = At(kUpdateKeys, 0), .label = "Automatic updates", .hint = "Off keeps the Roblox build you have"}};
@@ -201,6 +210,8 @@ constexpr Group kDiscord[] = {
     {"vr_body", "Hands and scale", "How your movements reach the game", kVrBodyRows},
     {"vr_menus", "Menus", "Roblox's own VR menus", kVrMenuRows}};
 constexpr Group kSystem[] = {
+    {"launcher", "Launcher", "What the app menu entry opens, and the server list", kLauncherRows, {}, kPlain,
+     "Launcher"},
     {"updates", "Updates", "Roblox stops old builds from joining after a while", kUpdateRows, {},
      GroupKind::kUpdates, "Account and updates"},
     {"sign_in", "Sign-in", "Turning the keyring off signs you out", kSignInRows, {}, kPlain, "Account and updates"},
@@ -226,7 +237,7 @@ constexpr Page kPages[] = {
     {"network", "Network", "How Roblox reaches the internet", "network", kNetwork, PageKind::kSettings, "Online"},
     {"discord", "Discord", "What Discord shows while you play", "discord", kDiscord, PageKind::kSettings, "Online"},
     {"fflags", "FFlags", "The flags Roblox starts with", "flag", {}, PageKind::kFlags, "Advanced"},
-    {"system", "System", "Updates, sign-in, app icon, storage and logs", "system", kSystem, PageKind::kSettings,
+    {"system", "System", "Launcher, updates, sign-in, app icon, storage and logs", "system", kSystem, PageKind::kSettings,
      "Advanced"},
 };
 

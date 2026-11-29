@@ -108,20 +108,21 @@ TEST_F(HelperProgramTest, TheGameProgramComesFromTheOverrideOrTheProjectRoot) {
   EXPECT_TRUE(FindGameProgram(MapEnvironment({{"NIGHTCAP_GAME_PROGRAM", (root_ / "missing").string()}})).empty());
 }
 
-TEST_F(HelperProgramTest, AMissingSettingsWindowIsAnError) {
-  const Result<void> opened =
-      ExecSettingsWindow(MapEnvironment({{"NIGHTCAP_SETTINGS_HELPER", (root_ / "missing").string()}}));
+TEST_F(HelperProgramTest, AMissingLauncherIsAnError) {
+  const Result<void> opened = ExecLauncher(
+      MapEnvironment({{"NIGHTCAP_LAUNCHER_HELPER", (root_ / "missing").string()}}), LauncherPage::kHome);
   ASSERT_FALSE(opened);
-  EXPECT_EQ(opened.error().message, "the settings window program (nightcap_settings) is not installed");
+  EXPECT_EQ(opened.error().message, "the launcher program (nightcap_launcher) is not installed");
 }
 
-TEST_F(HelperProgramTest, TheSettingsWindowReplacesThisProcess) {
+TEST_F(HelperProgramTest, TheLauncherReplacesThisProcess) {
   const fs::path out = root_ / "out";
-  const fs::path helper = write_program(root_ / "nightcap_settings", "echo \"$0\" > '" + out.string() + "'; exit 7");
+  const fs::path helper = write_program(root_ / "nightcap_launcher", "echo \"$0 $*\" > '" + out.string() + "'; exit 7");
   const pid_t child = ::fork();
   ASSERT_GE(child, 0);
   if (child == 0) {
-    const Result<void> opened = ExecSettingsWindow(MapEnvironment({{"NIGHTCAP_SETTINGS_HELPER", helper.string()}}));
+    const Result<void> opened =
+        ExecLauncher(MapEnvironment({{"NIGHTCAP_LAUNCHER_HELPER", helper.string()}}), LauncherPage::kSettings);
     ::_exit(opened ? 3 : 4);
   }
   int status = 0;
@@ -131,7 +132,7 @@ TEST_F(HelperProgramTest, TheSettingsWindowReplacesThisProcess) {
   std::ifstream input(out);
   std::stringstream text;
   text << input.rdbuf();
-  EXPECT_EQ(text.str(), helper.string() + "\n");
+  EXPECT_EQ(text.str(), helper.string() + " --page settings\n");
 }
 
 }

@@ -9,6 +9,8 @@
 
 #include <chrono>
 #include <filesystem>
+#include <string>
+#include <vector>
 
 namespace nightcap::ui {
 
@@ -37,15 +39,22 @@ class LaunchController : public QObject {
   void set_settle(std::chrono::milliseconds settle) { settle_ = settle; }
   // The game is up (or gone): the buttons follow the running state again.
   void Settle();
+  // The running game was seen: emits shown() once for the launch that started it.
+  void Shown();
 
   Q_INVOKABLE void play(bool vr);
+  // A roblox: link; a running Nightcap takes it over.
+  Q_INVOKABLE void open(const QString& link);
   Q_INVOKABLE void dismissError();
 
  signals:
   void changed();
   void launched();
+  void shown();
 
  private:
+  void Start(std::vector<std::string> arguments);
+
   std::filesystem::path program_;
   std::chrono::milliseconds settle_{std::chrono::seconds(60)};
   bool starting_ = false;

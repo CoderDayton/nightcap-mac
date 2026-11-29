@@ -65,6 +65,8 @@ inline constexpr Named<OverlayPosition> kOverlayPositions[] = {{OverlayPosition:
 inline constexpr Named<FleasionProxyMode> kFleasionProxyModes[] = {{FleasionProxyMode::kEnvironment, "env"},
                                                                    {FleasionProxyMode::kHosts, "hosts"}};
 
+inline constexpr Named<AfterPlay> kAfterPlay[] = {
+    {AfterPlay::kKeep, "keep"}, {AfterPlay::kMinimize, "minimize"}, {AfterPlay::kClose, "close"}};
 inline constexpr Named<VrMode> kVrModes[] = {{VrMode::kOff, "off"}, {VrMode::kOn, "on"}, {VrMode::kAuto, "auto"}};
 inline constexpr Named<VrHandPose> kVrHandPoses[] = {{VrHandPose::kAim, "aim"}, {VrHandPose::kGrip, "grip"}};
 inline constexpr Named<VrSrgb> kVrSrgbModes[] = {{VrSrgb::kAuto, "auto"}, {VrSrgb::kOn, "on"}, {VrSrgb::kOff, "off"}};
@@ -87,6 +89,7 @@ inline constexpr Whole kBloom{0, 100, "a percentage from 0 to 100"};
 inline constexpr Whole kBloomThreshold{0, 400, "a percentage from 0 to 400"};
 inline constexpr Whole kWorldScale{25, 400, "a percentage from 25 to 400"};
 inline constexpr Whole kHandPitch{-90, 90, "a whole number of degrees from -90 to 90"};
+inline constexpr Whole kServerHistory{kMinimumServerHistory, kMaximumServerHistory, "a whole number from 5 to 100"};
 
 // Calls `key(path, variable, field, rule)` for every key Nightcap 1.0 reads.
 // `S` is Settings or const Settings.
@@ -94,6 +97,11 @@ template <class S, class F>
 void Visit(S& s, F&& key) {
   key("runtime.headless", "NIGHTCAP_HEADLESS", s.runtime.headless, Flag{});
   key("runtime.app_menu_entry", "NIGHTCAP_APP_MENU_ENTRY", s.runtime.app_menu_entry, Flag{});
+  key("launcher.open_game_directly", "NIGHTCAP_OPEN_GAME_DIRECTLY", s.launcher.open_game_directly, Flag{});
+  key("launcher.after_play", "NIGHTCAP_AFTER_PLAY", s.launcher.after_play, Names<AfterPlay>{kAfterPlay});
+  key("launcher.server_history", "NIGHTCAP_SERVER_HISTORY", s.launcher.server_history, kServerHistory);
+  key("launcher.check_servers", "NIGHTCAP_CHECK_SERVERS", s.launcher.check_servers, Flag{});
+  key("launcher.remove_closed_servers", "NIGHTCAP_REMOVE_CLOSED_SERVERS", s.launcher.remove_closed_servers, Flag{});
   key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
   key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
   key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -203,6 +211,15 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"runtime.headless", "false", false, "Run without a window, for tests and servers (default: false)."},
     {"runtime.app_menu_entry", "false", false,
      "Add the AppImage you run Nightcap from to the app menu, where it also opens\nRoblox links. Packages have their own entry (default: false)."},
+    {"launcher.open_game_directly", "false", true,
+     "Start the game from the app menu without the launcher window. Roblox links\nalways go straight to the game (default: false)."},
+    {"launcher.after_play", "keep", true,
+     "What the launcher does once the game window shows: keep, minimize or close\n(default: keep)."},
+    {"launcher.server_history", "20", true, "How many past servers the launcher lists, 5 to 100 (default: 20)."},
+    {"launcher.check_servers", "true", true,
+     "Ask Roblox's public server list whether past servers are still running, while\nthe launcher shows them. Sends the place id, not your sign-in (default: true)."},
+    {"launcher.remove_closed_servers", "false", true,
+     "Drop a server from the list once a check finds it closed (default: false)."},
     {"auth.keyring", "true", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: true)."},

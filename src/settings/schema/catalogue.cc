@@ -60,6 +60,7 @@ constexpr Choice kVrRuntimes[] = {{"auto", "Automatic"},
                                   {kCustomChoice, "Custom manifest…"}};
 constexpr Choice kVrHandPoses[] = {{"aim", "Pointing"}, {"grip", "Grip"}};
 constexpr Choice kVrSrgb[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
+constexpr Choice kAfterPlay[] = {{"keep", "Stay open"}, {"minimize", "Minimize"}, {"close", "Close"}};
 
 constexpr std::string_view kProxyParts[] = {"network.proxy_host", "network.proxy_port"};
 constexpr std::string_view kProxyClears[] = {"network.proxy_host", "network.proxy_port", "network.proxy_scheme",
@@ -300,6 +301,16 @@ std::vector<Setting> Rows() {
              "Saves the Roblox sign-in in your desktop keyring, such as GNOME Keyring or KWallet, when one is "
              "running, and in a private file otherwise. Applies the next time Nightcap starts. Turning it off signs "
              "you out."),
+      Toggle("launcher.open_game_directly", "Open straight into the game",
+             "The app menu entry starts Roblox without the launcher. Open Launcher in the entry's menu still opens "
+             "it, and Roblox links always go straight to the game."),
+      Pick("launcher.after_play", "After Play", "What the launcher does once the game window shows.", kAfterPlay),
+      Number("launcher.server_history", "Server history", "How many past servers Servers lists.", 5),
+      Toggle("launcher.check_servers", "Check servers",
+             "Asks Roblox's public server list whether the servers you played on are still running, while Home or "
+             "Servers is open. Sends the place, not your sign-in."),
+      Toggle("launcher.remove_closed_servers", "Remove closed servers",
+             "Takes a server off the list once a check finds it closed."),
       Toggle("runtime.headless", "Start without a window",
              "For testing. The game cannot be seen or played while this is on."),
       Toggle("runtime.app_menu_entry", "Show in the app menu",
@@ -334,7 +345,7 @@ std::vector<Setting> Rows() {
           "Where config.yaml and fflags.json are kept."),
   };
   for (Setting& row : rows) {
-    if (row.key.starts_with("overlay.")) row.applies = Applies::kLive;
+    if (row.key.starts_with("overlay.") || row.key.starts_with("launcher.")) row.applies = Applies::kLive;
     const config::KeyInfo* info = config::FindConfigKey(row.key);
     if (info == nullptr) continue;
     if (row.control == Control::kNumber || row.control == Control::kSlider || row.control == Control::kFrameRate) {

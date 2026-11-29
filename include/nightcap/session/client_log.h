@@ -33,6 +33,9 @@ struct GameEvent {
   std::uint16_t port = 0;
   bool public_server = false;
   std::string join_type{};
+  // A private or reserved join's codes, which a rejoin link repeats; kept only when link-safe.
+  std::string access_code{};
+  std::string link_code{};
   std::string reason{};
   double join_seconds = 0;
 };

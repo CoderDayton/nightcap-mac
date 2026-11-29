@@ -1,0 +1,94 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QtQml/qqmlregistration.h>
+
+#include <chrono>
+#include <filesystem>
+#include <map>
+#include <string>
+
+#include "bridge/record_list.h"
+#include "bridge/worker.h"
+#include "nightcap/session/discord_presence.h"
+#include "nightcap/session/server_history.h"
+#include "nightcap/session/server_status.h"
+
+namespace nightcap::ui {
+
+class LaunchController;
+
+// The past servers on Home and Servers. Names and states come from Roblox's public APIs on a worker of their
+// own, only while `watching` (one of those pages shows), at most once a minute.
+class ServersController : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_UNCREATABLE("Provided by the application")
+  Q_PROPERTY(nightcap::ui::RecordList* list READ list CONSTANT)
+  Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
+  Q_PROPERTY(bool checking READ checking NOTIFY changed)
+  Q_PROPERTY(QString error READ error NOTIFY changed)
+
+ public:
+  ServersController(std::filesystem::path history_file, std::filesystem::path config_file,
+                    LaunchController* launch, bool online = false, QObject* parent = nullptr);
+  ~ServersController() override;
+
+  RecordList* list() const { return list_; }
+  bool watching() const { return watching_; }
+  void setWatching(bool watching);
+  bool checking() const { return checking_; }
+  QString error() const { return error_; }
+  void set_check_interval(std::chrono::milliseconds interval) { interval_ = interval; }
+  void set_fetch(session::FetchText fetch) { fetch_ = std::move(fetch); }
+  void set_lookup(session::discord::PlaceLookup lookup) { lookup_ = std::move(lookup); }
+
+  Q_INVOKABLE void load();
+  Q_INVOKABLE void refresh();
+  Q_INVOKABLE void rejoin(int row);
+  // A place id or a roblox.com / roblox:// link; false when it is neither.
+  Q_INVOKABLE bool join(const QString& typed);
+  Q_INVOKABLE void remove(int row);
+  Q_INVOKABLE void clear();
+
+  static QString Ago(std::int64_t then, std::int64_t now);
+
+ signals:
+  void changed();
+  void watchingChanged();
+
+ private:
+  struct Loaded;
+  struct Checked;
+
+  void Show(session::ServerList servers);
+  void Change(std::function<void(session::ServerList&)> change);
+  void StopCheck();
+
+  std::filesystem::path history_file_;
+  std::filesystem::path config_file_;
+  LaunchController* launch_;
+  bool online_;
+  RecordList* list_;
+  Worker worker_;
+  session::FetchText fetch_;
+  session::discord::PlaceLookup lookup_;
+  session::ServerList servers_;
+  std::map<std::string, session::ServerStatus> states_;
+  std::size_t keep_ = 20;
+  Worker::Id check_id_ = 0;
+  bool check_ = true;
+  bool remove_closed_ = false;
+  bool watching_ = false;
+  bool checking_ = false;
+  QString error_;
+  std::chrono::milliseconds interval_{std::chrono::minutes(1)};
+  std::chrono::steady_clock::time_point last_check_{};
+  bool checked_once_ = false;
+};
+
+}

@@ -8,9 +8,10 @@ namespace nightcap::runtime {
 std::string CommandLineUsage() {
   return "usage: nightcap [options] [<roblox-player: or roblox: link>]\n"
          "       nightcap [options] <executable> [args...]\n"
-         "       nightcap --settings\n"
-         "  With no executable, updates and runs the installed Roblox client. A link opens\n"
-         "  in it, or in the Nightcap already running.\n\n"
+         "       nightcap --launcher | --settings\n"
+         "  With nothing else, opens the launcher (or, with launcher.open_game_directly,\n"
+         "  updates and runs the installed Roblox client). A link opens in the client, or in\n"
+         "  the Nightcap already running.\n\n"
          "options:\n"
          "  --headless             run without a window\n"
          "  --windowed             open a window even if config.yaml says headless\n"
@@ -21,7 +22,9 @@ std::string CommandLineUsage() {
          "  --continue             let calls to unbound imports return 0\n"
          "  --system-root <dir>    the Darwin system root the client loads from\n"
          "  --child                run a program the client spawned, under the session that started it\n"
-         "  --settings             open Nightcap Settings\n"
+         "  --play                 start the game, not the launcher\n"
+         "  --launcher             open the launcher on Home\n"
+         "  --settings             open the launcher on its settings pages\n"
          "  --version              print the version\n"
          "  --help, -h             print this help\n";
 }

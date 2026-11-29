@@ -16,7 +16,7 @@
 
 namespace nightcap::ui {
 
-int RunSettings(int& argc, char** argv) {
+int RunLauncher(const Arguments& arguments, int& argc, char** argv) {
   QElapsedTimer started;
   started.start();
   const runtime::ProcessEnvironment environment;
@@ -31,8 +31,8 @@ int RunSettings(int& argc, char** argv) {
   ApplyIdentity(application);
   Backend backend(std::move(options));
   SettingsApp settings(&backend);
-  if (!settings.Load()) {
-    std::fprintf(stderr, "[settings] cannot load the Settings window\n");
+  if (!settings.Load(arguments.page == StartPage::kHome ? QStringLiteral("home") : QStringLiteral("settings"))) {
+    std::fprintf(stderr, "[launcher] cannot load the launcher window\n");
     return kExitFailed;
   }
   QObject::connect(&instance, &SingleInstance::raiseRequested, &application,

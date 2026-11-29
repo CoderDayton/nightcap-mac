@@ -3,7 +3,7 @@
 
 readonly app_id=io.github.CoderDayton.nightcap-mac
 readonly programs=(nightcap nightcap-updater)
-readonly helpers=(nightcap_settings nightcap_webview_helper)
+readonly helpers=(nightcap_launcher nightcap_webview_helper)
 readonly libcxx=lib/nightcap/darwin-root/usr/lib/libc++.1.dylib
 readonly catalog=share/nightcap/metadata/roblox_compatibility.json
 

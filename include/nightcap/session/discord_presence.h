@@ -46,6 +46,9 @@ std::string activity_json(const Activity& activity);
 
 using PlaceLookup = std::function<Place(std::int64_t place_id, const std::atomic<bool>& cancel)>;
 
+// Name, creator and icon from Roblox's public games API; fields it can't get stay empty.
+Place LookupPlace(network::HttpClient& http, std::int64_t place_id, const std::atomic<bool>& cancel);
+
 struct PresenceOptions {
   config::DiscordRpcSettings settings;
   std::vector<std::string> socket_dirs;

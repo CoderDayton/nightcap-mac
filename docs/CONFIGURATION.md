@@ -16,7 +16,7 @@ Every `config.yaml` key, environment variable, command and flag of Nightcap's Ma
 ## Rules that apply everywhere
 
 - `config.yaml` is created once, with mode 0600, on first start. Nightcap
-  never replaces your edits. Settings (`nightcap --settings`) writes only
+  never replaces your edits. The launcher's Settings (`nightcap --settings`) writes only
   values the loader accepts and changes only the keys you set, leaving
   comments and layout alone. If the file changed on disk in the meantime,
   Settings re-applies its change on top; it reports a conflict only when the
@@ -66,6 +66,7 @@ absolute paths; a relative one is ignored with a log line.
 | `~/.local/state/nightcap/logs/update-canary/` | logs of the last 10 test launches |
 | `~/.local/state/nightcap/support/` | support bundles (newest 5) |
 | `~/.local/state/nightcap/window-state.json`, `ClientAppSettings.json` | saved window geometry; the merged FFlags handed to the client |
+| `~/.local/state/nightcap/servers.json` | the servers you played on, newest first, for Home and Servers, with how you joined each and a private server's link or access code so Rejoin can repeat the join (mode 0600; `launcher.server_history` entries) |
 | `~/.local/state/nightcap/app-menu-asked` | written once the AppImage has asked about the app menu, so it asks only once |
 | `~/.cache/nightcap/` | update downloads, `ca-bundle/cacert.pem` and `fleasion/cacert.pem` (the CAs handed to Roblox), `cursors/`, `geo.json` (server locations) |
 | `~/Library/Roblox`, `~/Library/Logs/Roblox` | the client's own data and logs, under your real `$HOME` |
@@ -79,6 +80,11 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `version` | `1` | | only `1` is accepted |
 | `runtime.headless` | `false` | `NIGHTCAP_HEADLESS` | no window; the client stops at its OpenGL check |
 | `runtime.app_menu_entry` | `false` | `NIGHTCAP_APP_MENU_ENTRY` | AppImage only: add `~/.local/share/applications/io.github.CoderDayton.nightcap-mac.appimage.desktop`, which opens this AppImage and Roblox links. The first AppImage run without a package installed asks, once. Applied at each AppImage start, so the entry follows a moved AppImage; `false` removes it. Roblox links open it only when no other app is their default (it adds itself to `~/.config/mimeapps.list` and takes itself out again on removal). Left out while a package's own Nightcap Mac entry is installed. An entry whose AppImage is gone is removed by any Nightcap start |
+| `launcher.open_game_directly` | `false` | `NIGHTCAP_OPEN_GAME_DIRECTLY` | plain `nightcap` starts Roblox instead of opening the launcher ("Open straight into the game" in the launcher) |
+| `launcher.after_play` | `keep` | `NIGHTCAP_AFTER_PLAY` | what the launcher does once the game window shows: `keep`, `minimize` or `close` |
+| `launcher.server_history` | `20` | `NIGHTCAP_SERVER_HISTORY` | servers kept in `servers.json`, 5 to 100; Home shows the newest 3 |
+| `launcher.check_servers` | `true` | `NIGHTCAP_CHECK_SERVERS` | while Servers or Home is open, ask Roblox's public server list whether each past server still runs (at most once a minute, up to 5 pages of 100 servers per place) |
+| `launcher.remove_closed_servers` | `false` | `NIGHTCAP_REMOVE_CLOSED_SERVERS` | drop a server from the history once the check finds it closed |
 | `auth.keyring` | `true` | `NIGHTCAP_KEYRING` | keep the sign-in and keychain items in the desktop keyring when a Secret Service (GNOME Keyring, KWallet, KeePassXC) is running; otherwise, or with `false`, they stay in a private file. Needs a build that found libsecret. Turning it off signs you out. The old `auth.use_libsecret` is ignored |
 | `appearance.theme` | `roblox` | `NIGHTCAP_THEME` | `system`, `light` or `dark`: Roblox's theme. Kept in step with the in-game choice: at launch, a theme picked in game since the last launch replaces this value, and a value changed here is saved into the game. `system` follows your desktop's light or dark style. `roblox` takes the in-game choice at the next launch |
 | `graphics.frame_rate_limit` | unset | `NIGHTCAP_FRAME_RATE_LIMIT` | `display`, `unlimited`, a positive integer, or `-1`/unset to leave it to Roblox. Nightcap writes fixed caps and `unlimited` to the Mac client's `GlobalBasicSettings_13.xml` as `FramerateCap`. Display synchronization can impose a lower cap. |
@@ -205,10 +211,10 @@ Beyond the config variables above.
 | `NIGHTCAP_WEBVIEW_TRACE=bodies` | web view traces plus the start of challenge and captcha response bodies, which can hold tokens |
 | `NIGHTCAP_UPDATE_COMPATIBILITY_PATH`, `NIGHTCAP_UPDATE_HELPER`, `NIGHTCAP_UPDATE_CANARY_BIN`, `NIGHTCAP_UPDATE_RUNTIME_BINARY` | point the updater at other files; used by the AppImage |
 
-Programs the installed build starts (`nightcap_settings`, which also shows
+Programs the installed build starts (`nightcap_launcher`, which also shows
 the failure, sign-in and update dialogs and Roblox's own alerts, and
 `nightcap_webview_helper`) can
-be moved with `NIGHTCAP_SETTINGS_HELPER`, `NIGHTCAP_FAILURE_DIALOG_HELPER`,
+be moved with `NIGHTCAP_LAUNCHER_HELPER`, `NIGHTCAP_FAILURE_DIALOG_HELPER`,
 `NIGHTCAP_UPDATE_PROGRESS_HELPER` and `NIGHTCAP_WEBVIEW_HELPER`.
 
 ## nightcap
@@ -216,10 +222,12 @@ be moved with `NIGHTCAP_SETTINGS_HELPER`, `NIGHTCAP_FAILURE_DIALOG_HELPER`,
 ```text
 nightcap [options] [<roblox-player: or roblox: link>]
 nightcap [options] <executable> [args...]
-nightcap --settings
+nightcap --launcher | --settings
 ```
 
-With no executable it updates and runs the installed client. A link opens in
+With no arguments it opens the launcher (Home), unless
+`launcher.open_game_directly` is on. `--play`, any option below or a link
+starts the game instead. With no executable it updates and runs the installed client. A link opens in
 it, or is handed to the Nightcap already running (a second launch otherwise
 exits with "already running"). Only one link per run.
 
@@ -233,7 +241,8 @@ exits with "already running"). Only one link per run.
 | `--continue` | calls to unbound imports log and return 0 instead of aborting; always on for the installed client |
 | `--system-root <dir>` | the Darwin system root the client loads from |
 | `--child` | run a program the client spawned, under the session that started it; needs a running Nightcap |
-| `--settings` | open Settings; must be the only argument |
+| `--play` | start the game without opening the launcher |
+| `--launcher` / `--settings` | open the launcher on Home / on its Settings pages; must be the only argument |
 | `--version`, `--help` / `-h` | print and exit |
 
 Exit codes: 2 for a command-line error, 1 for a failed launch. The link is

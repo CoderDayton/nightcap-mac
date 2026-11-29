@@ -47,6 +47,10 @@ if(TARGET Nightcap::UpdateClient AND TARGET Nightcap::Update)
     NIGHTCAP_HAS_UPDATER
     NIGHTCAP_DEFAULT_SYSTEM_ROOT="${CMAKE_BINARY_DIR}/darwin-root")
 endif()
+# A plain nightcap opens the launcher only when nightcap_launcher has its window, not only the dialogs.
+if(TARGET nightcap_launcher AND NIGHTCAP_UI_SETTINGS)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_LAUNCHER)
+endif()
 if(TARGET Nightcap::TextureOverride AND TARGET Nightcap::Metal)
   target_link_libraries(nightcap PRIVATE Nightcap::TextureOverride)
   target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_TEXTURE_OVERRIDES)

@@ -406,7 +406,9 @@ gtest_discover_tests(config_document_test)
 find_package(nlohmann_json REQUIRED)
 add_executable(session_test
   session/client_log_test.cc
-  session/join_log_test.cc)
+  session/join_log_test.cc
+  session/server_history_test.cc
+  session/server_status_test.cc)
 target_link_libraries(session_test PRIVATE
   Nightcap::GameSession
   nlohmann_json::nlohmann_json

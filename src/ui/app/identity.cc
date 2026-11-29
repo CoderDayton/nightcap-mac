@@ -134,7 +134,7 @@ std::optional<QPalette> PaletteFor(Qt::ColorScheme scheme, const QPalette& curre
 
 void ApplyIdentity(QGuiApplication& application) {
   const QString id = QString::fromLatin1(platform::kApplicationId);
-  QGuiApplication::setApplicationName(QStringLiteral("nightcap-settings"));
+  QGuiApplication::setApplicationName(QStringLiteral("nightcap-launcher"));
   QGuiApplication::setApplicationVersion(QString::fromStdString(runtime::CurrentBuildInfo().version));
   QGuiApplication::setDesktopFileName(id);
   application.setWindowIcon(ThemeHoldsIcon(id) ? QIcon::fromTheme(id)

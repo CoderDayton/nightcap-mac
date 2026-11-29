@@ -183,8 +183,12 @@ Result<std::string> app_menu_entry(const fs::path& appimage) {
          "Categories=Game;\n"
          "MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;\n"
          "StartupWMClass=" + id + "\n"
-         "Actions=settings;\n" +
+         "Actions=launcher;settings;\n" +
          std::string(kTargetKey) + path + "\n"
+         "\n"
+         "[Desktop Action launcher]\n"
+         "Name=Open Launcher\n"
+         "Exec=" + exec + " --launcher\n"
          "\n"
          "[Desktop Action settings]\n"
          "Name=Settings\n"

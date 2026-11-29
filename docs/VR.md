@@ -29,7 +29,7 @@ How Nightcap plays Roblox in an OpenXR headset, and every setting that changes i
 
 ## Turning it on
 
-**Play in VR** at the bottom of the Settings sidebar starts the game in the
+**Play in VR** at the bottom of the launcher starts the game in the
 headset once (`--vr`), whatever the mode. **Play** follows the mode. Play in
 VR is greyed out when no OpenXR runtime is set up, and its tooltip says what
 is missing: for example, Monado installed but not the active runtime, which

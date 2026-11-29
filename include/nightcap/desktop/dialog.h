@@ -20,7 +20,7 @@
 namespace nightcap::desktop {
 
 inline constexpr std::string_view kFailureDialogHelperVariable = "NIGHTCAP_FAILURE_DIALOG_HELPER";
-inline constexpr std::string_view kDialogHelperName = "nightcap_settings";
+inline constexpr std::string_view kDialogHelperName = "nightcap_launcher";
 inline constexpr std::size_t kDialogTextBytes = 2048;
 bool HasGraphicalSession(const runtime::Environment& environment);
 bool DialogsEnabled(const runtime::Environment& environment);

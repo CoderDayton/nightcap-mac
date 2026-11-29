@@ -1,7 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <QDateTime>
 #include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QPalette>
@@ -13,12 +15,14 @@
 
 #include <cstdio>
 #include <memory>
+#include <vector>
 
 #include "app/arguments.h"
 #include "app/dialog_session.h"
 #include "app/identity.h"
 #include "app/settings_app.h"
 #include "nightcap/desktop/dialog.h"
+#include "nightcap/session/server_history.h"
 #include "support/scratch.h"
 #include "ui/scratch_backend.h"
 #include "ui/shot_seed.h"
@@ -118,7 +122,7 @@ bool ShootSettings(const QString& out, const QString& theme) {
   Backend backend(ScratchOptions(scratch.path(), std::make_shared<FakeAudio>()));
   backend.desktop()->set_opener([](const QUrl&) { return true; });
   SettingsApp settings(&backend);
-  if (!settings.Load()) return false;
+  if (!settings.Load(QStringLiteral("settings"))) return false;
   QQuickWindow* window = settings.window();
   bool ok = true;
   for (const Size& size : kSizes) {
@@ -136,6 +140,81 @@ bool ShootSettings(const QString& out, const QString& theme) {
   ok = Save(window, QStringLiteral("%1/%2-status.png").arg(out, theme)) && ok;
   backend.clearStatus();
   return ShootPopups(backend, window, out, theme) && ok;
+}
+
+// Home and Servers with three seeded servers (one open, one closed, one private), then the dock while Roblox
+// is missing and while a stand-in updater downloads it.
+bool ShootLauncher(const QString& out, const QString& theme) {
+  test_support::ScratchDir scratch;
+  const std::filesystem::path root = scratch.path();
+  SeedSettings(root);
+  const std::filesystem::path installed = root / "data" / "current.json";
+  test_support::WriteFile(installed, R"({"version_name":"0.748.0.1","client_version":"version-aa"})");
+  const std::filesystem::path history = root / "state" / "servers.json";
+  const std::int64_t now = QDateTime::currentSecsSinceEpoch();
+  (void)session::UpdateServerHistory(history, [now](session::ServerList& list) {
+    AddServer(list, {.place_id = 3, .job_id = "cc-33", .public_server = false, .last_played = now - 3 * 86400,
+                     .place_name = "Natural Disaster Survival"}, 20);
+    AddServer(list, {.place_id = 2, .job_id = "bb-22", .public_server = true, .last_played = now - 26 * 3600,
+                     .place_name = "Work at a Pizza Place"}, 20);
+    AddServer(list, {.place_id = 1, .job_id = "aa-11", .public_server = true, .last_played = now - 40 * 60,
+                     .place_name = "Jailbreak"}, 20);
+  });
+  const std::filesystem::path updater = root / "bin" / "nightcap-updater";
+  test_support::WriteFile(updater,
+                          "#!/bin/sh\n"
+                          "/usr/bin/python3 -I -c 'import os, socket\n"
+                          "s = socket.socket(fileno=int(os.environ[\"NIGHTCAP_UPDATE_PROGRESS_FD\"]))\n"
+                          "s.send(b\"PDownloading RobloxPlayer.zip... 47 of 112 MiB at 18.4 MiB/s\")\n"
+                          "s.send(b\"%42\")'\n"
+                          "sleep 30\n");
+  std::filesystem::permissions(updater, std::filesystem::perms::owner_all);
+  BackendOptions options = ScratchOptions(root, std::make_shared<FakeAudio>());
+  options.updater = updater;
+  Backend backend(std::move(options));
+  backend.desktop()->set_opener([](const QUrl&) { return true; });
+  backend.servers()->set_fetch([](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+    if (url.find("/games/1/") != std::string::npos) {
+      return std::string(R"({"nextPageCursor":null,"data":[{"id":"aa-11","playing":24,"maxPlayers":30}]})");
+    }
+    return std::string(R"({"nextPageCursor":null,"data":[]})");
+  });
+  SettingsApp app(&backend);
+  if (!app.Load(QStringLiteral("home"))) return false;
+  QQuickWindow* window = app.window();
+  bool ok = true;
+  for (const char* view : {"home", "servers"}) {
+    window->setProperty("view", QString::fromLatin1(view));
+    for (const Size& size : kSizes) {
+      window->resize(size.width, size.height);
+      Settle(&backend);
+      QTest::qWait(200);
+      ok = Save(window, QStringLiteral("%1/%2-%3x%4-%5.png").arg(out, theme).arg(size.width).arg(size.height).arg(view)) && ok;
+    }
+  }
+  window->setProperty("view", QStringLiteral("home"));
+  std::filesystem::remove(installed);
+  backend.updates()->load();
+  for (const Size& size : {kSizes[1], kSizes[2]}) {
+    window->resize(size.width, size.height);
+    Settle(&backend);
+    ok = Save(window, QStringLiteral("%1/%2-%3x%4-not-installed.png").arg(out, theme).arg(size.width).arg(size.height)) && ok;
+  }
+  if (!std::filesystem::exists("/usr/bin/python3")) {
+    std::fprintf(stderr, "[shots] skipping the downloading shots: the stand-in updater needs /usr/bin/python3\n");
+    return ok;
+  }
+  backend.updates()->download();
+  if (!QTest::qWaitFor([&backend] { return backend.updates()->percent() == 42; }, 5000)) {
+    std::fprintf(stderr, "[shots] the stand-in updater sent no progress\n");
+    ok = false;
+  }
+  for (const Size& size : {kSizes[1], kSizes[2]}) {
+    window->resize(size.width, size.height);
+    QTest::qWait(300);
+    ok = Save(window, QStringLiteral("%1/%2-%3x%4-downloading.png").arg(out, theme).arg(size.width).arg(size.height)) && ok;
+  }
+  return ok;
 }
 
 bool ShootDialog(const QString& out, const QString& theme, Mode mode, const char* component, const QString& name,
@@ -163,7 +242,45 @@ bool ShootDialog(const QString& out, const QString& theme, Mode mode, const char
   return Save(window, QStringLiteral("%1/%2-dialog-%3.png").arg(out, theme, name));
 }
 
-int Run(const QString& out, bool dark) {
+// Design mockups: QML files loaded with a seeded backend. A file may list states in a `mockStates` property;
+// each is set as `mock` and shot at every size.
+bool ShootMockups(const QString& out, const QString& theme, const QStringList& files) {
+  test_support::ScratchDir scratch;
+  SeedSettings(scratch.path());
+  Backend backend(ScratchOptions(scratch.path(), std::make_shared<FakeAudio>()));
+  backend.desktop()->set_opener([](const QUrl&) { return true; });
+  bool ok = true;
+  for (const QString& file : files) {
+    QQmlApplicationEngine engine;
+    engine.setInitialProperties({{QStringLiteral("backend"), QVariant::fromValue(&backend)}});
+    engine.load(QUrl::fromLocalFile(QFileInfo(file).absoluteFilePath()));
+    auto* window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
+    if (window == nullptr) {
+      std::fprintf(stderr, "[shots] cannot load %s\n", qPrintable(file));
+      ok = false;
+      continue;
+    }
+    window->show();
+    QStringList states = window->property("mockStates").toStringList();
+    if (states.isEmpty()) states << QString();
+    const QString base = QFileInfo(file).baseName();
+    const QStringList fixed = window->property("mockSize").toString().split(QLatin1Char('x'));
+    std::vector<Size> sizes = {kSizes[1], kSizes[2]};
+    if (fixed.size() == 2) sizes = {{fixed[0].toInt(), fixed[1].toInt()}};
+    for (const Size& size : sizes) {
+      window->resize(size.width, size.height);
+      for (const QString& state : states) {
+        if (!state.isEmpty()) window->setProperty("mock", state);
+        Settle(&backend);
+        const QString suffix = state.isEmpty() ? QString() : QStringLiteral("-") + state;
+        ok = Save(window, QStringLiteral("%1/%2-%3%4-%5x%6.png").arg(out, theme, base, suffix).arg(size.width).arg(size.height)) && ok;
+      }
+    }
+  }
+  return ok;
+}
+
+int Run(const QString& out, bool dark, const QStringList& mockups) {
   QDir().mkpath(out);
   QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
   // Breeze with no accent picked, as most desktops start out.
@@ -172,7 +289,9 @@ int Run(const QString& out, bool dark) {
   palette.setColor(QPalette::Accent, AccentFor(palette));
   QGuiApplication::setPalette(palette);
   const QString theme = dark ? QStringLiteral("dark") : QStringLiteral("light");
+  if (!mockups.isEmpty()) return ShootMockups(out, theme, mockups) ? 0 : 1;
   bool ok = ShootSettings(out, theme);
+  ok = ShootLauncher(out, theme) && ok;
   ok = ShootDialog(out, theme, Mode::kMonitor, "FailureDialog", QStringLiteral("failure")) && ok;
   ok = ShootDialog(out, theme, Mode::kMonitor, "FailureDialog", QStringLiteral("crash"), nullptr,
                    "Roblox crashed: invalid memory access in Roblox.\n"
@@ -194,14 +313,16 @@ int Run(const QString& out, bool dark) {
 }
 
 int main(int argc, char** argv) {
-  const QByteArray theme = argc == 3 ? QByteArray(argv[2]) : QByteArray();
+  const QByteArray theme = argc >= 3 ? QByteArray(argv[2]) : QByteArray();
   if (theme != "light" && theme != "dark") {
-    std::fprintf(stderr, "usage: ui_shots <output folder> light|dark\n");
+    std::fprintf(stderr, "usage: ui_shots <output folder> light|dark [mockup.qml ...]\n");
     return 2;
   }
   if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
   QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
   nightcap::ui::ChooseControlsStyle();
+  QStringList mockups;
+  for (int i = 3; i < argc; ++i) mockups << QString::fromLocal8Bit(argv[i]);
   QGuiApplication application(argc, argv);
-  return nightcap::ui::testing::Run(QString::fromLocal8Bit(argv[1]), theme == "dark");
+  return nightcap::ui::testing::Run(QString::fromLocal8Bit(argv[1]), theme == "dark", mockups);
 }

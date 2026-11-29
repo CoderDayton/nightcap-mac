@@ -26,6 +26,7 @@
 #include "bridge/record_list.h"
 #include "bridge/restart_controller.h"
 #include "bridge/search_index.h"
+#include "bridge/servers_controller.h"
 #include "bridge/sky_controller.h"
 #include "bridge/storage_controller.h"
 #include "bridge/updates_controller.h"
@@ -47,6 +48,9 @@ struct BackendOptions {
   std::filesystem::path logs_root;
   std::filesystem::path texture_overrides;
   std::filesystem::path data_root;
+  std::filesystem::path server_history;
+  // Off in tests and ui_shots: the server list never asks Roblox.
+  bool online = true;
   // The user's hicolor icon folder; empty leaves out the App icon card.
   std::filesystem::path icon_theme_root;
   // Set when Settings runs from an AppImage.
@@ -82,6 +86,7 @@ class Backend : public QObject {
   Q_PROPERTY(nightcap::ui::UpdatesController* updates READ updates CONSTANT)
   Q_PROPERTY(nightcap::ui::RestartController* restart READ restart CONSTANT)
   Q_PROPERTY(nightcap::ui::LaunchController* launch READ launch CONSTANT)
+  Q_PROPERTY(nightcap::ui::ServersController* servers READ servers CONSTANT)
   Q_PROPERTY(nightcap::ui::SearchIndex* search READ search CONSTANT)
   Q_PROPERTY(nightcap::ui::PresencePreview* presence READ presence CONSTANT)
   Q_PROPERTY(nightcap::ui::AppInfo* app READ app CONSTANT)
@@ -107,6 +112,7 @@ class Backend : public QObject {
   UpdatesController* updates() const { return updates_; }
   RestartController* restart() const { return restart_; }
   LaunchController* launch() const { return launch_; }
+  ServersController* servers() const { return servers_; }
   SearchIndex* search() const { return search_; }
   PresencePreview* presence() const { return presence_; }
   AppInfo* app() const { return app_; }
@@ -125,11 +131,14 @@ class Backend : public QObject {
  signals:
   void statusChanged();
   void clearCacheRequested();
+  // The game window showed after Play: "keep", "minimize" or "close", from launcher.after_play.
+  void gameShown(const QString& after_play);
 
  private:
   void OnAction(const QString& key);
   void CheckVrRuntime();
   void SetStatus(const QString& status, bool undo);
+  QString Stored(const char* key) const;
 
   BackendOptions options_;
   Worker worker_;
@@ -146,6 +155,7 @@ class Backend : public QObject {
   UpdatesController* updates_;
   RestartController* restart_;
   LaunchController* launch_;
+  ServersController* servers_;
   SearchIndex* search_;
   PresencePreview* presence_;
   AppInfo* app_;

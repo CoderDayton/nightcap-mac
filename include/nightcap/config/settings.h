@@ -27,6 +27,7 @@ enum class FleasionProxyMode { kEnvironment, kHosts };
 enum class VrMode { kOff, kOn, kAuto };
 enum class VrHandPose { kAim, kGrip };
 enum class VrSrgb { kAuto, kOn, kOff };
+enum class AfterPlay { kKeep, kMinimize, kClose };
 
 // graphics.frame_rate_limit: -1 leaves the cap to Roblox's own settings.
 struct FrameRateLimit {
@@ -43,6 +44,18 @@ inline constexpr int kMaximumControllerDeadzone = 50;
 struct RuntimeSettings {
   bool headless = false;
   bool app_menu_entry = false;
+};
+
+// launcher.server_history: how many past servers the launcher keeps.
+inline constexpr int kMinimumServerHistory = 5;
+inline constexpr int kMaximumServerHistory = 100;
+
+struct LauncherSettings {
+  bool open_game_directly = false;
+  AfterPlay after_play = AfterPlay::kKeep;
+  int server_history = 20;
+  bool check_servers = true;
+  bool remove_closed_servers = false;
 };
 
 struct AuthSettings {
@@ -175,6 +188,7 @@ struct Settings {
   Settings();
 
   RuntimeSettings runtime;
+  LauncherSettings launcher;
   AuthSettings auth;
   AppearanceSettings appearance;
   GraphicsSettings graphics;

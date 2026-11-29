@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := all
-.PHONY: all build debug test install uninstall run settings appimage arch deb rpm flatpak flatpak-build release run-flatpak update payload-status payload-rollback submodules clean clean-all help
+.PHONY: all build debug test install uninstall run launcher settings appimage arch deb rpm flatpak flatpak-build release run-flatpak update payload-status payload-rollback submodules clean clean-all help
 
 BUILD_DIR         ?= build-rel
 DEBUG_DIR         ?= build
@@ -46,9 +46,12 @@ uninstall: ## Remove what make install put in place (sudo make uninstall)
 	@xargs -r -d '\n' rm -fv -- < "$(BUILD_DIR)/install_manifest.txt"
 
 run: build ## Update and run the client from the Release build (real config and data)
-	@$(BINARY)
+	@$(BINARY) --play
 
-settings: build ## Open Settings from the Release build
+launcher: build ## Open the launcher from the Release build
+	@$(BINARY) --launcher
+
+settings: build ## Open the launcher's Settings from the Release build
 	@$(BINARY) --settings
 
 appimage: build ## AppImage from the Release build (needs quick-sharun)

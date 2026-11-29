@@ -15,16 +15,27 @@ LaunchController::LaunchController(std::filesystem::path program, QObject* paren
 
 void LaunchController::play(bool vr) {
   if (starting_ || (vr && !vr_missing_.isEmpty())) return;
+  // Without --play a plain `nightcap` would open this window again.
+  std::vector<std::string> arguments{"--play"};
+  if (vr) arguments.emplace_back("--vr");
+  Start(std::move(arguments));
+}
+
+void LaunchController::open(const QString& link) {
+  if (starting_ || link.isEmpty()) return;
+  Start({link.toStdString()});
+}
+
+void LaunchController::Start(std::vector<std::string> arguments) {
   error_.clear();
   if (program_.empty()) {
-    error_ = tr("Nightcap's game program wasn't found next to Settings");
+    error_ = tr("Nightcap's game program wasn't found next to the launcher");
     emit changed();
     return;
   }
-  // Settings inherits the launcher's environment and network, so the game
-  // starts the same way it would from the desktop entry.
+  // The launcher inherits the desktop entry's environment and network, so the game starts as it would from there.
   instance::LaunchCommand command{program_, {program_.string()}, {}, {}};
-  if (vr) command.arguments.emplace_back("--vr");
+  for (std::string& argument : arguments) command.arguments.push_back(std::move(argument));
   if (const Result<void> started = instance::spawn_detached(command); !started) {
     error_ = tr("Nightcap didn't start: %1").arg(ToQString(started.error().message));
     emit changed();
@@ -37,6 +48,12 @@ void LaunchController::play(bool vr) {
   QTimer::singleShot(settle_, this, [this, launch] {
     if (launch == launch_count_) Settle();
   });
+}
+
+void LaunchController::Shown() {
+  if (!starting_) return;
+  emit shown();
+  Settle();
 }
 
 void LaunchController::Settle() {

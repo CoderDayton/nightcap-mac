@@ -7,8 +7,8 @@
 
 namespace nightcap::ui {
 
-int RunSettings(int&, char**) {
-  std::fprintf(stderr, "[settings] this build of Nightcap has the dialogs but not the Settings window\n");
+int RunLauncher(const Arguments&, int&, char**) {
+  std::fprintf(stderr, "[launcher] this build of Nightcap has the dialogs but not the launcher window\n");
   return kExitFailed;
 }
 

@@ -14,6 +14,7 @@
 #include "nightcap/settings/sdl_audio_devices.h"
 #include "nightcap/desktop/app_menu.h"
 #include "nightcap/settings/update_validator.h"
+#include "nightcap/session/server_history.h"
 #include "nightcap/update/client.h"
 
 namespace nightcap::ui {
@@ -35,6 +36,7 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
   options.logs_root = paths.logs_root();
   options.texture_overrides = paths.texture_override_dir();
   options.data_root = paths.data_root();
+  options.server_history = session::ServerHistoryFile(paths.state_root());
   // A Flatpak can't write the host's icon theme.
   if (!environment.HasNonEmpty("FLATPAK_ID")) {
     const std::string data_home = environment.GetOr("XDG_DATA_HOME", "");
@@ -76,6 +78,8 @@ Backend::Backend(BackendOptions options, QObject* parent)
       updates_(new UpdatesController(options_.data_root, options_.updater, &worker_, this)),
       restart_(new RestartController(settings::RunningNightcap(options_.running), &worker_, this)),
       launch_(new LaunchController(options_.game_program, this)),
+      servers_(new ServersController(options_.server_history, options_.config.config_file, launch_, options_.online,
+                                     this)),
       search_(new SearchIndex(this, options_.appimage)),
       presence_(new PresencePreview(config_, this)),
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
@@ -105,13 +109,17 @@ Backend::Backend(BackendOptions options, QObject* parent)
   connect(watch, &QTimer::timeout, restart_, &RestartController::probe);
   connect(launch_, &LaunchController::launched, watch, qOverload<>(&QTimer::start));
   connect(restart_, &RestartController::changed, this, [this] {
-    if (restart_->running()) launch_->Settle();
+    if (restart_->running()) launch_->Shown();
   });
+  connect(launch_, &LaunchController::shown, this, [this] { emit gameShown(Stored("launcher.after_play")); });
+  connect(config_, &ConfigController::saved, servers_, &ServersController::load);
   connect(launch_, &LaunchController::changed, this, [this, watch] {
     if (!launch_->starting()) watch->stop();
   });
   if (options_.watch_files) {
-    watch_ = new FileWatch({options_.config.config_file, options_.fflags.fflags, options_.fflags.presets}, this);
+    watch_ = new FileWatch({options_.config.config_file, options_.fflags.fflags, options_.fflags.presets,
+                            options_.server_history},
+                           this);
     connect(watch_, &FileWatch::changed, this, &Backend::activate);
   }
 }
@@ -122,6 +130,8 @@ void Backend::start() {
   CheckVrRuntime();
   restart_->probe();
   fflags_->load();
+  updates_->load();
+  servers_->load();
 }
 
 void Backend::activate() {
@@ -129,6 +139,16 @@ void Backend::activate() {
   fflags_->OnFilesChanged();
   restart_->probe();
   CheckVrRuntime();
+  servers_->load();
+}
+
+QString Backend::Stored(const char* key) const {
+  const settings::ConfigEditor* editor = config_->editor();
+  const settings::Setting* setting = settings::FindSetting(key);
+  if (editor == nullptr || setting == nullptr) return {};
+  const settings::Value value = settings::EffectiveValue(*setting, editor->Stored(key));
+  const auto* text = std::get_if<std::string>(&value);
+  return text != nullptr ? ToQString(*text) : QString();
 }
 
 void Backend::CheckVrRuntime() {

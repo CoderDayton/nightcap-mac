@@ -49,7 +49,7 @@ class LaunchControllerTest : public ::testing::Test {
   fs::path root_;
 };
 
-TEST_F(LaunchControllerTest, PlayInVrAddsTheVrFlagAndPlayDoesNot) {
+TEST_F(LaunchControllerTest, PlayAsksForTheGameAndVrAddsTheVrFlag) {
   LaunchController launch(FakeGame());
   launch.set_settle(std::chrono::milliseconds(10));
   QSignalSpy launched(&launch, &LaunchController::launched);
@@ -57,13 +57,13 @@ TEST_F(LaunchControllerTest, PlayInVrAddsTheVrFlagAndPlayDoesNot) {
   launch.play(true);
   EXPECT_TRUE(launch.starting());
   ASSERT_TRUE(QTest::qWaitFor([&] { return fs::exists(root_ / "args"); }, 5000));
-  EXPECT_EQ(Args(), "--vr\n");
+  EXPECT_EQ(Args(), "--play\n--vr\n");
   ASSERT_TRUE(QTest::qWaitFor([&] { return !launch.starting(); }, 5000));
 
   fs::remove(root_ / "args");
   launch.play(false);
   ASSERT_TRUE(QTest::qWaitFor([&] { return fs::exists(root_ / "args"); }, 5000));
-  EXPECT_EQ(Args(), "");
+  EXPECT_EQ(Args(), "--play\n");
   EXPECT_EQ(launched.count(), 2);
   EXPECT_TRUE(launch.error().isEmpty());
 }

@@ -1,0 +1,155 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+// The launcher's front page: icon, versions, the download while one runs, and the last three servers.
+Flickable {
+    id: home
+
+    required property Backend backend
+    readonly property RecordList servers: home.backend.servers.list
+    readonly property bool roomy: home.height > Style.px(600)
+    // First launch: nothing to rejoin until Roblox is in, so the download takes the middle.
+    readonly property bool firstRun: home.backend.updates.notInstalled || home.backend.updates.downloading
+    signal allServersRequested
+
+    // Centred while it fits; scrolls from the top in a short window.
+    contentWidth: width
+    contentHeight: Math.max(home.height, column.implicitHeight + Style.page * 2)
+    interactive: home.contentHeight > home.height
+    boundsBehavior: Flickable.StopAtBounds
+    clip: true
+    QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+
+    Glow {
+        x: (home.width - width) / 2
+        y: column.y + logo.y + logo.height / 2 - height / 2
+        width: Style.px(520)
+        height: width
+    }
+
+    ColumnLayout {
+        id: column
+
+        x: (home.width - width) / 2
+        y: (home.contentHeight - column.implicitHeight) / 2
+        width: Math.min(home.width - Style.unit * 12, Style.px(460))
+        spacing: Style.unit * 2
+
+        Image {
+            id: logo
+
+            Layout.alignment: Qt.AlignHCenter
+            source: "qrc:/qt/qml/Nightcap/logo.svg"
+            sourceSize: Qt.size(Style.px(home.roomy ? 120 : 84), Style.px(home.roomy ? 120 : 84))
+            smooth: true
+            Accessible.ignored: true
+        }
+        Text {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: Style.unit * 2
+            text: "Nightcap"
+            font.pixelSize: Style.px(30)
+            font.weight: Font.Bold
+            color: Kirigami.Theme.textColor
+            Accessible.role: Accessible.Heading
+        }
+        Text {
+            objectName: "versions"
+            Layout.alignment: Qt.AlignHCenter
+            text: home.backend.updates.installedName !== ""
+                ? qsTr("Roblox %1  ·  %2").arg(home.backend.updates.installedName).arg(home.backend.app.version)
+                : home.backend.app.version
+            font.pixelSize: Style.textBody
+            color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+        }
+
+        ColumnLayout {
+            visible: home.backend.updates.downloading
+            Layout.fillWidth: true
+            Layout.topMargin: Style.unit * (home.roomy ? 6 : 3)
+            spacing: Style.unit * 1.5
+
+            Meter {
+                Layout.fillWidth: true
+                percent: home.backend.updates.percent
+                name: qsTr("Roblox download")
+            }
+            Words {
+                Layout.alignment: Qt.AlignHCenter
+                text: home.backend.updates.progress
+                font.pixelSize: Style.textSmall
+                color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+            }
+        }
+
+        DockButton {
+            objectName: "downloadRoblox"
+            visible: home.backend.updates.notInstalled && !home.backend.updates.downloading
+            Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: Style.unit * (home.roomy ? 6 : 3)
+            Layout.preferredWidth: Style.px(220)
+            implicitHeight: Style.px(48)
+            primary: true
+            glyph: "download"
+            text: qsTr("Download Roblox")
+            enabled: home.backend.updates.canDownload && !home.backend.restart.running
+            onClicked: home.backend.updates.download()
+        }
+        Words {
+            visible: home.backend.updates.notInstalled && !home.backend.updates.downloading
+            Layout.alignment: Qt.AlignHCenter
+            text: qsTr("Nightcap downloads Roblox's Mac client from Roblox")
+            font.pixelSize: Style.textSmall
+            color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+        }
+
+        RowLayout {
+            visible: !home.firstRun && home.servers.count > 0
+            Layout.fillWidth: true
+            Layout.topMargin: Style.unit * (home.roomy ? 8 : 4)
+
+            Words {
+                Layout.fillWidth: true
+                text: qsTr("JUMP BACK IN")
+                font.pixelSize: Style.px(11)
+                font.weight: Font.DemiBold
+                font.letterSpacing: 0.6
+                color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                Accessible.role: Accessible.Heading
+            }
+            LinkButton {
+                objectName: "allServers"
+                visible: home.servers.count > 3
+                text: qsTr("All servers")
+                onClicked: home.allServersRequested()
+            }
+        }
+        Repeater {
+            model: home.servers
+
+            ServerRow {
+                id: recent
+
+                required property int index
+                required name
+                required status
+                required players
+                required played
+                required publicServer
+                required rejoinable
+
+                visible: !home.firstRun && recent.index < 3
+                Layout.fillWidth: true
+                busy: !home.backend.launch.available || home.backend.launch.starting || home.backend.updates.downloading
+                    || home.backend.updates.notInstalled
+                onRejoined: home.backend.servers.rejoin(recent.index)
+            }
+        }
+    }
+}

@@ -56,7 +56,7 @@ TEST(SpawnTest, ThisLaunchStripsLaunchLinks) {
 TEST(SpawnTest, ThisLaunchLeavesOutTheAppImageMount) {
   const ScopedVariable appdir("APPDIR", "/tmp/.mount_nightcapTEST");
   const ScopedVariable appimage("APPIMAGE", "/home/user/Nightcap.AppImage");
-  const ScopedVariable helper("NIGHTCAP_SPAWN_TEST_HELPER", "/tmp/.mount_nightcapTEST/usr/bin/nightcap_settings");
+  const ScopedVariable helper("NIGHTCAP_SPAWN_TEST_HELPER", "/tmp/.mount_nightcapTEST/usr/bin/nightcap_launcher");
   const ScopedVariable paths("NIGHTCAP_SPAWN_TEST_PATH",
                              "/tmp/.mount_nightcapTEST/usr/lib:/usr/local/lib:/tmp/.mount_nightcapTEST:/opt/lib");
   const ScopedVariable sibling("NIGHTCAP_SPAWN_TEST_SIBLING", "/tmp/.mount_nightcapTESTER/lib");

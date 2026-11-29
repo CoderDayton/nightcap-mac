@@ -7,7 +7,7 @@ set(_private "${CMAKE_INSTALL_LIBDIR}/nightcap")
 set(_app_id "${NIGHTCAP_APP_ID}")
 
 install(TARGETS nightcap nightcap-updater RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-foreach(helper nightcap_settings nightcap_webview_helper)
+foreach(helper nightcap_launcher nightcap_webview_helper)
   if(TARGET ${helper})
     install(TARGETS ${helper} RUNTIME DESTINATION "${_private}")
   endif()

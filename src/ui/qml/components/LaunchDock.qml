@@ -1,0 +1,223 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+// Across the bottom of every page: what Nightcap is doing, "Open straight into the game", Play in VR and Play
+// (Restart while a change waits for one). Before there's a Roblox, Home holds Download and the dock links it.
+Rectangle {
+    id: dock
+
+    required property Backend backend
+    property bool narrow: false
+    readonly property UpdatesController updates: dock.backend.updates
+    readonly property LaunchController launch: dock.backend.launch
+    readonly property RestartController restart: dock.backend.restart
+    readonly property SettingItem skip: dock.backend.config.ready ? dock.backend.config.item("launcher.open_game_directly") : null
+    readonly property bool downloading: dock.updates.downloading
+    readonly property bool missing: dock.updates.notInstalled
+    readonly property bool running: dock.restart.running
+    readonly property bool restartable: dock.running && dock.restart.pending > 0 && dock.restart.canRestart
+    readonly property bool canPlay: dock.launch.available && !dock.launch.starting && !dock.running && !dock.downloading
+        && !dock.missing
+    readonly property string error: dock.updates.downloadError !== "" ? dock.updates.downloadError
+        : dock.launch.error !== "" ? dock.launch.error
+        : dock.restart.error
+    readonly property string headline: dock.error !== "" ? dock.error
+        : dock.launch.starting ? qsTr("Starting Nightcap…")
+        : dock.restart.restarting ? qsTr("Restarting Nightcap…")
+        : dock.running ? (dock.restart.pending > 0 ? dock.restart.text : qsTr("Nightcap is running"))
+        : !dock.launch.available ? qsTr("Nightcap's game program wasn't found")
+        : !dock.updates.known ? qsTr("Looking for Roblox…")
+        : dock.missing ? qsTr("Roblox isn't installed")
+        : dock.updates.newer !== "" ? qsTr("Roblox %1 is out").arg(dock.updates.newer)
+        : qsTr("Ready to play")
+    readonly property string detail: dock.error !== "" ? qsTr("Click to dismiss")
+        : dock.missing && !dock.running ? qsTr("Download it to play")
+        : dock.updates.newer !== "" && !dock.running ? qsTr("Download it now, or Play installs it first")
+        : dock.canPlay ? qsTr("Roblox is up to date")
+        : ""
+    readonly property string tone: dock.error !== "" ? "bad"
+        : dock.canPlay ? "good"
+        : dock.running || dock.launch.starting ? "busy"
+        : "plain"
+
+    function dismiss() {
+        dock.updates.dismissDownloadError()
+        dock.launch.dismissError()
+        dock.restart.dismissError()
+    }
+
+    implicitHeight: Style.px(68)
+    color: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.045))
+    Accessible.role: Accessible.ToolBar
+    Accessible.name: qsTr("Play")
+
+    Rectangle {
+        width: parent.width
+        height: 1
+        color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: Style.unit * 5
+        anchors.rightMargin: Style.unit * 4
+        spacing: Style.unit * 4
+
+        RowLayout {
+            objectName: "dockStatus"
+            visible: !dock.downloading
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            spacing: Style.unit * 2.5
+
+            Rectangle {
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: Style.px(8)
+                implicitHeight: Style.px(8)
+                radius: width / 2
+                color: dock.tone === "bad" ? Kirigami.Theme.negativeTextColor
+                    : dock.tone === "good" ? Kirigami.Theme.positiveTextColor
+                    : dock.tone === "busy" ? Kirigami.Theme.highlightColor
+                    : Qt.alpha(Kirigami.Theme.textColor, Style.dim)
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 1
+
+                Words {
+                    objectName: "dockHeadline"
+                    Layout.fillWidth: true
+                    text: dock.headline
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    font.pixelSize: Style.textBody
+                    font.weight: Font.DemiBold
+                    color: dock.error !== "" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: dock.headline
+                }
+                RowLayout {
+                    visible: !dock.narrow && (dock.detail !== "" || downloadNow.visible)
+                    spacing: Style.unit * 2
+
+                    Words {
+                        visible: dock.detail !== ""
+                        text: dock.detail
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        font.pixelSize: Style.textSmall
+                        color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                    }
+                    LinkButton {
+                        id: downloadNow
+
+                        objectName: "downloadNow"
+                        visible: dock.error === "" && (dock.updates.newer !== "" || dock.missing) && !dock.running
+                        enabled: dock.updates.canDownload
+                        text: qsTr("Download")
+                        onClicked: dock.updates.download()
+                    }
+                }
+            }
+
+            TapHandler {
+                enabled: dock.error !== ""
+                onTapped: dock.dismiss()
+            }
+        }
+        ColumnLayout {
+            objectName: "dockProgress"
+            visible: dock.downloading
+            Layout.fillWidth: true
+            Layout.maximumWidth: dock.narrow ? Style.px(220) : Style.px(360)
+            spacing: Style.unit * 1.5
+
+            Words {
+                Layout.fillWidth: true
+                text: dock.updates.percent >= 0 ? qsTr("Downloading Roblox… %1%").arg(dock.updates.percent)
+                    : qsTr("Downloading Roblox…")
+                elide: Text.ElideRight
+                font.pixelSize: Style.textBody
+                font.weight: Font.DemiBold
+            }
+            Meter {
+                Layout.fillWidth: true
+                percent: dock.updates.percent
+                name: qsTr("Roblox download")
+            }
+            Words {
+                visible: !dock.narrow && dock.updates.progress !== ""
+                Layout.fillWidth: true
+                text: dock.updates.progress
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                font.pixelSize: Style.textSmall
+                color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+            }
+        }
+        Item {
+            visible: dock.downloading
+            Layout.fillWidth: true
+        }
+
+        RowLayout {
+            objectName: "skipLauncher"
+            visible: dock.skip !== null
+            spacing: Style.unit * 2.5
+
+            Toggle {
+                on: dock.skip !== null && dock.skip.value === true
+                name: qsTr("Open straight into the game")
+                detail: qsTr("The app menu entry starts Roblox without this window")
+                onFlipped: on => dock.skip.set(on)
+            }
+            Text {
+                text: dock.narrow ? qsTr("Skip launcher") : qsTr("Open straight into the game")
+                font.pixelSize: Style.textBody
+                color: Kirigami.Theme.textColor
+
+                TapHandler {
+                    onTapped: dock.skip.set(!(dock.skip.value === true))
+                }
+            }
+        }
+        Rectangle {
+            implicitWidth: 1
+            implicitHeight: Style.px(30)
+            color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+        }
+        DockButton {
+            id: playVr
+
+            objectName: "playVr"
+            glyph: "headset"
+            text: dock.narrow ? "" : qsTr("Play in VR")
+            tip: qsTr("Starts Roblox in your headset this time")
+            enabled: dock.canPlay
+            blocked: dock.launch.vrReady ? "" : dock.launch.vrMissing.charAt(0).toUpperCase() + dock.launch.vrMissing.slice(1)
+            onClicked: if (playVr.live) dock.launch.play(true)
+        }
+        DockButton {
+            objectName: "play"
+            Layout.preferredWidth: dock.restartable ? -1 : Style.px(dock.narrow ? 96 : 150)
+            primary: true
+            glyph: dock.restartable ? "reset" : "play"
+            text: dock.restartable ? qsTr("Restart") : qsTr("Play")
+            tip: dock.restartable ? qsTr("Closes the game and starts it again with the new settings") : ""
+            blocked: dock.missing && !dock.restartable ? qsTr("Download Roblox first") : ""
+            enabled: dock.restartable || dock.canPlay
+            onClicked: {
+                if (dock.restartable)
+                    dock.restart.restart()
+                else if (dock.canPlay)
+                    dock.launch.play(false)
+            }
+        }
+    }
+}

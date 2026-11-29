@@ -274,13 +274,15 @@ TEST(SchemaTest, NumberRangesComeFromTheKeyTable) {
   EXPECT_EQ(FindSetting("integrations.fleasion.proxy_port")->minimum, 1);
 }
 
-TEST(SchemaTest, OnlyOverlaySettingsApplyWithoutARestart) {
+TEST(SchemaTest, OnlyOverlayAndLauncherSettingsApplyWithoutARestart) {
   std::set<std::string_view> live;
   for (const Setting& setting : Catalogue()) {
     if (setting.applies == Applies::kLive) live.insert(setting.key);
   }
   EXPECT_EQ(live, (std::set<std::string_view>{"overlay.location", "overlay.location_offset", "overlay.fps",
-                                              "overlay.ping", "overlay.position"}));
+                                              "overlay.ping", "overlay.position", "launcher.open_game_directly",
+                                              "launcher.after_play", "launcher.server_history",
+                                              "launcher.check_servers", "launcher.remove_closed_servers"}));
 }
 
 TEST(SchemaTest, DefaultsAreTheDocumentedOnes) {

@@ -59,6 +59,27 @@ TEST(ParseGameEvent, TellsPublicJoinsFromPrivateOnes) {
   EXPECT_FALSE(ParseGameEvent("[FLog::GameJoinUtil] GameJoinUtil::processing join parameters"));
 }
 
+TEST(ParseGameEvent, KeepsTheCodesAPrivateJoinUsed) {
+  const auto link = ParseGameEvent(
+      "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostPrivateServer: URL: https://gamejoin.roblox.com/v1/"
+      "join-private-game BODY: {\"placeId\":42,\"accessCode\":\"9a1f-77\",\"linkCode\":\"0123456789\"}");
+  ASSERT_TRUE(link);
+  EXPECT_EQ(link->access_code, "9a1f-77");
+  EXPECT_EQ(link->link_code, "0123456789");
+  const auto reserved = ParseGameEvent(
+      "[FLog::GameJoinUtil] GameJoinUtil::initiateTeleportToReservedServer: "
+      "request=RequestPrivateGame&placeId=42&accessCode=c0de-1&linkCode=&privateGameMode=ReservedServer");
+  ASSERT_TRUE(reserved);
+  EXPECT_EQ(reserved->access_code, "c0de-1");
+  EXPECT_TRUE(reserved->link_code.empty());
+  const auto odd = ParseGameEvent(
+      "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostPrivateServer: URL: x BODY: {\"accessCode\":\"a&b\","
+      "\"linkCode\":null}");
+  ASSERT_TRUE(odd);
+  EXPECT_TRUE(odd->access_code.empty()) << "a code that can't go into a link is dropped";
+  EXPECT_TRUE(odd->link_code.empty());
+}
+
 TEST(ParseGameEvent, ReadsTheJoinTypePlaceTimeAndFailure) {
   const auto follow = ParseGameEvent(
       "2026-11-23T01:48:20.132Z,17.1,96bd4dc0,6,Info [FLog::GameJoinUtil] GameJoinUtil::joinGamePostSpecificUser: URL: "
