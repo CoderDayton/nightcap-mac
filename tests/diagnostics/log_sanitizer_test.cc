@@ -38,6 +38,11 @@ TEST(LogSanitizerTest, KeepsDiagnosticLinesAndDropsSecrets) {
   }
 }
 
+TEST(LogSanitizerTest, LeavesFailedRequestBodiesOutOfBundles) {
+  EXPECT_EQ(SanitizeSupportLog("[nightcap] HTTP 404 from users.roblox.com/v1/users/12345: {\"errors\":[]}\n", "/home/u"),
+            "");
+}
+
 TEST(LogSanitizerTest, CutsLongLinesAtACodePoint) {
   std::string line = "[perf] ";
   while (line.size() < 2000) line += "\xc3\xa9";

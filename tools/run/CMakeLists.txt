@@ -15,6 +15,7 @@ add_library(nightcap_client_patches STATIC
   patches/graphics/render_scale.cc
   patches/graphics/legacy_textures.cc
   patches/graphics/sky.cc
+  patches/network/http_failure_body.cc
   patches/network/quic_ping.cc
   patches/vr/app.cc
   patches/vr/device.cc

@@ -57,6 +57,15 @@ std::optional<LegacyContentTable> locate_legacy_content_table(std::span<unsigned
 void install_legacy_content_hook(std::uintptr_t header_address,
                                  const std::function<bool(std::string_view content_path)>& overlaid);
 
+// Roblox's HTTP trace function, found from its status line's format string.
+unsigned char* locate_http_trace(std::span<unsigned char> text, std::span<unsigned char> strings);
+// The log line for a failed response's body: printable, cut at 300 bytes, and
+// withheld when it names a cookie, ticket or token. Empty without a body.
+std::optional<std::string> http_failure_line(int status, std::string_view url, std::string_view body);
+// After each HttpTraceError line for a 4xx or 5xx response, logs its body once
+// per distinct failure, for the first 256 of them.
+void install_http_failure_body(std::uintptr_t header_address);
+
 using QuicRttObserver = void (*)(std::uintptr_t connection, std::uint64_t smoothed_ns);
 void set_quic_rtt_observer(QuicRttObserver observer);
 void install_rtt_hook(std::uintptr_t header_address);

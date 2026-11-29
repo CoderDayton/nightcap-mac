@@ -1284,6 +1284,7 @@ int main(int argc, char** argv, char** envp) {
   if (session && nightcap::run::fflags_trace_enabled(environment)) {
     nightcap::run::install_fflags_trace(linker.images().front().header_address);
   }
+  if (session) nightcap::run::install_http_failure_body(linker.images().front().header_address);
   if (session) watch_game(session->settings, paths, bundle, headless, game_watch);
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
   if (session && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);

@@ -84,6 +84,10 @@ and the fix goes in the matching folder under `src/darwin`.
 - A crash anywhere in a session, or a non-zero exit, leaves a support bundle
   in `~/.local/state/nightcap/support/`. With the session log off, no bundle
   is written.
+- After the client's `HttpTraceError` line for a 4xx or 5xx response, a
+  `[nightcap] HTTP <status> from <host/path>: <body>` line gives the body, up
+  to 300 bytes, once per distinct failure. A body that names a cookie, ticket
+  or token is withheld.
 - `NIGHTCAP_SDL_TEST=1 build/tests/darwin_test --gtest_filter='*Sdl*'` opens a
   real window. For GPU tests, set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`.
 - `vr_xr_test` needs a running OpenXR runtime and `NIGHTCAP_TEST_XR=1`.

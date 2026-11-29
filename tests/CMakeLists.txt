@@ -802,6 +802,7 @@ add_executable(run_test
   run/patches/graphics/render_scale_test.cc
   run/patches/graphics/legacy_textures_test.cc
   run/patches/graphics/sky_test.cc
+  run/patches/network/http_failure_body_test.cc
   run/patches/vr/app_test.cc
   run/patches/vr/device_test.cc
   run/vr_flags_test.cc)
