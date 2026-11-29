@@ -242,7 +242,8 @@ void runloop_wake(Id loop);
 void runloop_stop(Id loop);
 int runloop_run(Id loop, double seconds, bool return_after_source);
 double runloop_next_wait(Id loop);
-void runloop_wait(Id loop, double seconds);
+// True when the loop was woken before the timeout.
+bool runloop_wait(Id loop, double seconds);
 void set_wake_hook(void (*hook)());  // called after any loop is woken, from any thread
 
 }

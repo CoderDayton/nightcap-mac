@@ -452,10 +452,18 @@ void quit_if_reply_overdue(Id app) {
 void app_run(Id app, Sel) {
   app_finish_launching(app, nullptr);
   g_stop = false;
+  // Work posted to the main thread wakes the run loop's eventfd directly. SDL's
+  // own wake goes through a compositor round trip on Wayland: 72 us mean, 320 us
+  // p99, against 9 us and 70 us for the eventfd. So the first part of a wait is
+  // on the eventfd alone; input that arrives then waits at most this long.
+  constexpr double kDirectWaitSeconds = 0.002;
   while (!g_stop) {
     const double wait = std::min(runloop_next_wait(runloop_main()), 0.1);
     if (wait >= 0.001) {
-      app_pump(static_cast<int>(wait * 1000.0));
+      const double direct = std::min(wait, kDirectWaitSeconds);
+      const double rest = wait - direct;
+      const bool woken = runloop_wait(runloop_main(), direct);
+      app_pump(!woken && rest >= 0.001 ? static_cast<int>(rest * 1000.0) : 0);
       continue;
     }
     runloop_wait(runloop_main(), wait);

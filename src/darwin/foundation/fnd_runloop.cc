@@ -208,12 +208,12 @@ double runloop_next_wait(Id loop) {
   return std::max(wait, 0.0);
 }
 
-void runloop_wait(Id loop, double seconds) {
-  if (seconds <= 0) return;
+bool runloop_wait(Id loop, double seconds) {
+  if (seconds <= 0) return false;
   const auto ns = static_cast<long>(seconds * 1e9);
   const timespec timeout{ns / 1'000'000'000, ns % 1'000'000'000};
   pollfd fd{loop_of(loop).wake, POLLIN, 0};
-  ppoll(&fd, 1, &timeout, nullptr);
+  return ppoll(&fd, 1, &timeout, nullptr) > 0;
 }
 
 Id runloop_current() { return current_loop(); }
