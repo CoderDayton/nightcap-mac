@@ -16,6 +16,8 @@ Flickable {
     property string glyph: ""
     property RecordList cards: null
     readonly property int gutter: Math.max(Style.page, (page.width - Style.content) / 2)
+    // The scroll bar sits over the page's right edge; the cards keep a full gutter clear of it.
+    readonly property int rightGutter: bar.size < 1 ? Math.max(page.gutter, Style.page + bar.width) : page.gutter
 
     component CardEntry: ColumnLayout {
         id: entry
@@ -75,7 +77,9 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     clip: true
 
-    QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+    QQC2.ScrollBar.vertical: QQC2.ScrollBar {
+        id: bar
+    }
 
     Kirigami.WheelHandler {
         target: page
@@ -86,7 +90,7 @@ Flickable {
 
         x: page.gutter
         y: Style.unit * 4
-        width: page.width - page.gutter * 2
+        width: page.width - page.gutter - page.rightGutter
         spacing: Style.unit * 3
 
         PageHeader {
