@@ -17,7 +17,11 @@ SettingRow {
     required property string joiner
     required property var items
     required property list<string> keys
+    required property string section
+    required property int index
 
+    heading: row.section
+    first: row.index === 0
     hint: row.note
     item: row.items[0] as SettingItem
 

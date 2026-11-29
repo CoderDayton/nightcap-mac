@@ -13,13 +13,13 @@ QtObject {
     readonly property int radius: 8
     readonly property int radiusSmall: 6
     readonly property int control: px(30)
-    readonly property int row: px(38)
-    readonly property int label: px(152)
+    readonly property int row: px(42)
+    readonly property int label: px(184)
     // Every row's control takes this width, so control edges and hints line up.
     readonly property int field: px(200)
     readonly property int skyTile: px(120)
-    readonly property int page: 20
-    readonly property int card: 14
+    readonly property int page: 24
+    readonly property int card: 18
     readonly property int content: px(860)
     readonly property int textSmall: px(12)
     readonly property int textBody: px(13)

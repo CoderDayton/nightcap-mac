@@ -21,8 +21,9 @@ Loader {
         || control.setting.kind === SettingItem.File || control.setting.kind === SettingItem.HostPort
         || (control.setting.kind === SettingItem.ChoiceOrFile && control.setting.choice === "custom")
 
-    // Buttons keep their size; the rest fill the row's control column.
-    readonly property bool stretches: control.setting.kind !== SettingItem.Action
+    readonly property bool isSwitch: control.setting.switchable || control.setting.kind === SettingItem.Toggle
+    // Buttons and switches keep their size; the rest fill the row's control column.
+    readonly property bool stretches: control.setting.kind !== SettingItem.Action && !control.isSwitch
     // False in a row that spans the card, such as a long text field.
     property bool inColumn: true
 
@@ -35,7 +36,7 @@ Loader {
     Component {
         id: toggle
 
-        OnOff {
+        Toggle {
             readonly property bool named: control.setting.kind !== SettingItem.Toggle
 
             name: control.label

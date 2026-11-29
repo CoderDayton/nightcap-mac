@@ -40,13 +40,13 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: Style.card
             Layout.rightMargin: Style.card
-            Layout.topMargin: Style.unit * 3
-            Layout.bottomMargin: Style.unit * 3
+            Layout.topMargin: Style.unit * 4
+            Layout.bottomMargin: Style.unit * 4
             spacing: Style.unit * 2
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 1
+                spacing: 3
 
                 Words {
                     Layout.fillWidth: true
@@ -106,8 +106,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: Style.card
             Layout.rightMargin: Style.card
-            Layout.topMargin: visibleChildren.length > 0 && card.switchItem === null ? Style.unit : 0
-            Layout.bottomMargin: visibleChildren.length > 0 ? Style.unit : 0
+            Layout.topMargin: visibleChildren.length > 0 && card.switchItem === null ? Style.unit * 2 : 0
+            Layout.bottomMargin: visibleChildren.length > 0 ? Style.unit * 3 : 0
             spacing: 0
             enabled: card.on
         }

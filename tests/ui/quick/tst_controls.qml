@@ -110,21 +110,18 @@ TestCase {
         const row = make(setting)
         setting.reset()
         const initial = setting.value
-        compare(harness.nameOf(row.control.item), setting.label)
-        const off = row.control.item.children[0]
-        const on = row.control.item.children[1]
-        compare(off.text, "Off")
-        compare(on.text, "On")
-        mouseClick(initial ? off : on)
+        const control = row.control.item
+        compare(harness.nameOf(control), setting.label)
+        compare(control.checked, initial === true)
+        mouseClick(control)
         compare(setting.value, !initial)
+        compare(control.checked, !initial, "the switch follows the saved value")
         verify(setting.changed)
-        mouseClick(initial ? off : on)
-        compare(setting.value, !initial, "picking the side already chosen keeps it")
-        const back = initial ? on : off
-        back.forceActiveFocus()
+        control.forceActiveFocus()
         keyClick(Qt.Key_Space)
         compare(setting.value, initial)
-        mouseClick(initial ? off : on)
+        mouseClick(findChild(row, "rowLabel"))
+        compare(setting.value, !initial, "the label flips it too")
         pressReset(row)
         compare(setting.value, initial)
         verify(!setting.changed)
@@ -135,9 +132,9 @@ TestCase {
         const row = make(setting)
         setting.reset()
         compare(setting.choice, "off")
-        mouseClick(row.control.item.children[1])
+        mouseClick(row.control.item)
         compare(setting.choice, "on")
-        mouseClick(row.control.item.children[0])
+        mouseClick(findChild(row, "rowLabel"))
         compare(setting.choice, "off")
     }
 

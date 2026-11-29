@@ -19,6 +19,8 @@ struct Row {
   bool short_text = false;
   // Shown only while Settings runs from an AppImage.
   bool appimage_only = false;
+  // A subheading inside the card, shown above this row when it differs from the row before.
+  std::string_view section{};
 };
 
 enum class GroupKind {

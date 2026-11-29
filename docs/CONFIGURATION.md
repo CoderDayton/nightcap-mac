@@ -173,7 +173,7 @@ and without it. For mitmproxy on its default port:
 
 1. Start mitmproxy once so it writes `~/.mitmproxy/mitmproxy-ca-cert.pem`.
 2. Set **CA bundle (PEM)** to the full path of that file.
-3. Set **Fixed proxy** to `127.0.0.1:8080`, and leave **Use Fleasion** off.
+3. Under **Fixed proxy**, set **Address** to `127.0.0.1:8080`, and leave **Use Fleasion** off.
 
 Nightcap's own lookups (Discord place names, server locations) trust the same
 set. With Fleasion on, its CA is added on top. The launch stops with a message

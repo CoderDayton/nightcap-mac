@@ -17,8 +17,14 @@ Item {
     // The card already says why the row is blocked, in its own banner.
     property bool quietConflict: false
     property string rowKey: row.item?.key ?? ""
+    // A subsection title shown above this row; `first` drops the divider at the top of a card.
+    property string heading: ""
+    property bool first: false
     default property alias content: slot.data
     readonly property bool active: row.item === null || row.item.active
+    // On/off rows flip from their label too, as a checkbox's label does.
+    readonly property bool flipsFromLabel: row.item !== null
+        && (row.item.switchable || row.item.kind === SettingItem.Toggle)
     readonly property string blocked: row.item?.conflict ?? ""
     readonly property string message: !row.active ? row.item.inactiveReason
         : row.blocked !== "" && !row.quietConflict ? row.blocked : row.hint
@@ -34,6 +40,7 @@ Item {
         id: flashFill
 
         anchors.fill: parent
+        anchors.topMargin: subheading.visible ? subheading.height : 0
         anchors.leftMargin: -Style.unit * 2
         anchors.rightMargin: -Style.unit * 2
         radius: Style.radiusSmall
@@ -60,6 +67,35 @@ Item {
         anchors.right: parent.right
         spacing: 0
 
+        ColumnLayout {
+            id: subheading
+
+            visible: row.heading !== ""
+            Layout.fillWidth: true
+            spacing: 0
+
+            Rectangle {
+                visible: !row.first
+                Layout.fillWidth: true
+                Layout.topMargin: Style.unit * 3
+                implicitHeight: 1
+                color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline * 0.6)
+            }
+            Words {
+                Layout.fillWidth: true
+                Layout.topMargin: row.first ? Style.unit * 2 : Style.unit * 4
+                Layout.bottomMargin: Style.unit
+                text: row.heading.toUpperCase()
+                font.pixelSize: Style.px(11)
+                font.weight: Font.DemiBold
+                font.letterSpacing: 0.6
+                color: Style.accentInk
+                opacity: 0.85
+                elide: Text.ElideRight
+                Accessible.role: Accessible.Heading
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             Layout.minimumHeight: Style.row
@@ -74,6 +110,8 @@ Item {
                 Words {
                     id: labelText
 
+                    objectName: "rowLabel"
+
                     // Its text, or what's left beside the "?" so a long label elides instead of overlapping it.
                     Layout.preferredWidth: Math.min(implicitWidth,
                                                     Style.label - (tipMark.visible ? tipMark.implicitWidth + Style.unit : 0))
@@ -87,6 +125,17 @@ Item {
 
                     HoverHandler {
                         id: labelHover
+
+                        cursorShape: row.flipsFromLabel ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    }
+                    TapHandler {
+                        enabled: row.flipsFromLabel && row.enabled && row.active && row.blocked === ""
+                        onTapped: {
+                            if (row.item.kind === SettingItem.Toggle)
+                                row.item.set(row.item.value !== true)
+                            else
+                                row.item.choose(row.item.choice === "on" ? "off" : "on")
+                        }
                     }
                 }
                 Glyph {

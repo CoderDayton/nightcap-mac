@@ -40,6 +40,8 @@ Rectangle {
     }
 
     ColumnLayout {
+        id: content
+
         anchors.fill: parent
         anchors.margins: bar.compact ? Style.unit * 3 : Style.unit * 3.5
         anchors.rightMargin: (bar.compact ? Style.unit * 3 : Style.unit * 3.5) + 1
@@ -180,7 +182,12 @@ Rectangle {
             interactive: list.contentHeight > list.height
             boundsBehavior: Flickable.StopAtBounds
             clip: list.interactive
+            // At the sidebar's edge, clear of the entries, instead of inside the column's margin.
             QQC2.ScrollBar.vertical: Scroller {
+                parent: bar
+                x: bar.width - width - 2
+                y: content.y + list.y
+                height: list.height
                 policy: list.interactive ? QQC2.ScrollBar.AsNeeded : QQC2.ScrollBar.AlwaysOff
             }
 

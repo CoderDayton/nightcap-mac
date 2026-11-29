@@ -116,18 +116,18 @@ TEST(LayoutTest, AKeyIsFoundWithItsPageGroupAndRow) {
 }
 
 TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
-  for (const char* key : {"graphics.frame_rate_limit", "graphics.upscaler", "graphics.anti_aliasing",
-                          "graphics.sharpness", "graphics.bloom", "graphics.bloom_threshold"}) {
-    const Placement placement = FindPlacement(key);
-    ASSERT_NE(placement.page, nullptr) << key;
-    EXPECT_EQ(placement.page->id, "graphics") << key;
-  }
-  for (const char* key : {"window.high_dpi", "input.system_cursor", "overlay.fps", "performance.gamemode",
-                          "audio.output_device"}) {
-    const Placement placement = FindPlacement(key);
-    ASSERT_NE(placement.page, nullptr) << key;
-    EXPECT_EQ(placement.page->id, "game") << key;
-  }
+  const auto on = [](const char* page, std::initializer_list<const char*> keys) {
+    for (const char* key : keys) {
+      const Placement placement = FindPlacement(key);
+      ASSERT_NE(placement.page, nullptr) << key;
+      EXPECT_EQ(placement.page->id, page) << key;
+    }
+  };
+  on("graphics", {"graphics.frame_rate_limit", "graphics.upscaler", "graphics.anti_aliasing", "graphics.sharpness",
+                  "graphics.bloom", "graphics.bloom_threshold", "performance.gamemode"});
+  on("game", {"window.high_dpi", "input.system_cursor", "overlay.fps", "performance.mangohud"});
+  on("sounds", {"audio.output_device"});
+  on("visuals", {"appearance.theme"});
   const Placement strength = FindPlacement("graphics.bloom");
   const Placement threshold = FindPlacement("graphics.bloom_threshold");
   EXPECT_EQ(strength.group, threshold.group);

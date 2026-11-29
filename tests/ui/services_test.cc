@@ -51,7 +51,7 @@ TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
   auto* graphics = pages->value(pages->Find("pageId", QStringLiteral("graphics")), QStringLiteral("cards"))
                        .value<RecordList*>();
   ASSERT_NE(graphics, nullptr);
-  EXPECT_EQ(graphics->value(1, QStringLiteral("heading")).toString(), QStringLiteral("3D world"));
+  EXPECT_EQ(graphics->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Image quality"));
   EXPECT_EQ(graphics->value(2, QStringLiteral("heading")).toString(), QString());
   int rows_seen = 0;
   for (int page = 0; page < pages->count(); ++page) {

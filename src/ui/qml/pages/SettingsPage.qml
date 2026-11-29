@@ -33,12 +33,12 @@ Flickable {
         readonly property CardSlot slot: cardSlot
 
         Layout.fillWidth: true
-        spacing: Style.unit * 2
+        spacing: Style.unit * 2.5
 
         Words {
             visible: entry.heading !== ""
             Layout.fillWidth: true
-            Layout.topMargin: entry.index > 0 ? Style.unit * 3 : 0
+            Layout.topMargin: entry.index > 0 ? Style.unit * 5 : 0
             Layout.leftMargin: Style.unit
             text: entry.heading.toUpperCase()
             font.pixelSize: Style.textSmall
@@ -89,13 +89,13 @@ Flickable {
         id: column
 
         x: page.gutter
-        y: Style.unit * 4
+        y: Style.unit * 6
         width: page.width - page.gutter - page.rightGutter
-        spacing: Style.unit * 3
+        spacing: Style.unit * 4
 
         PageHeader {
             Layout.fillWidth: true
-            Layout.bottomMargin: Style.unit
+            Layout.bottomMargin: Style.unit * 2
             visible: page.subtitle !== ""
             glyph: page.glyph
             title: page.title

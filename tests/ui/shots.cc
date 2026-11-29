@@ -134,6 +134,15 @@ bool ShootSettings(const QString& out, const QString& theme) {
       ok = Save(window, QStringLiteral("%1/%2-%3x%4-%5.png").arg(out, theme).arg(size.width).arg(size.height).arg(name)) && ok;
     }
   }
+  // Whole pages, top to bottom, for reviewing a page's order and spacing at a glance.
+  for (int page = 0; page < backend.pages()->count(); ++page) {
+    window->resize(1040, 3000);
+    window->setProperty("page", page);
+    Settle(&backend);
+    const QString name = backend.pages()->value(page, QStringLiteral("pageId")).toString();
+    ok = Save(window, QStringLiteral("%1/%2-full-%3.png").arg(out, theme, name)) && ok;
+  }
+  window->resize(kSizes[0].width, kSizes[0].height);
   window->setProperty("page", 0);
   backend.say(QStringLiteral("Font set to Inter"));
   Settle(&backend);
