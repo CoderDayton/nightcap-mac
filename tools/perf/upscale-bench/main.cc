@@ -43,6 +43,8 @@ struct Options {
   int frames = 300;
   int warmup = 30;
   float sharpness = 0.8F;
+  // --quality scores the unsharpened image unless --sharpness is given.
+  bool sharpness_given = false;
   bool still = false;
   bool opaque = true;
   // Image quality against an analytic scene instead of GPU time.
@@ -110,6 +112,7 @@ bool Parse(int argc, char** argv, Options& options) {
       if (options.frames < 1) return false;
     } else if (arg == "--sharpness") {
       options.sharpness = std::clamp(static_cast<float>(std::atof(take())), 0.0F, 1.0F);
+      options.sharpness_given = true;
     } else if (arg == "--json") {
       options.json = take();
     } else {
@@ -336,7 +339,7 @@ class Bench {
         std::fprintf(stderr, "upscale-bench: %s\n", recorded.error().message.c_str());
       }
       Options plain_draw = options;
-      plain_draw.sharpness = 0.0F;
+      if (!options.sharpness_given) plain_draw.sharpness = 0.0F;
       Sharpen(*upscaler, plain_draw);
       ReadBack(display);
       Submit();
