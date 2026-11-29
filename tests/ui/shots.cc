@@ -15,6 +15,9 @@
 #include <QStyleHints>
 #include <QTest>
 
+#include <chrono>
+#include <thread>
+
 #include <cstdio>
 #include <memory>
 #include <vector>
@@ -171,7 +174,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
   const std::int64_t now = QDateTime::currentSecsSinceEpoch();
   (void)session::UpdateServerHistory(history, [now](session::ServerList& list) {
     AddServer(list, {.place_id = 3, .job_id = "cc-33", .public_server = false, .last_played = now - 3 * 86400,
-                     .place_name = "Natural Disaster Survival"}, 20);
+                     .place_name = "Natural Disaster Survival", .icon_url = "https://tr.rbxcdn.com/nds/Png"}, 20);
     AddServer(list, {.place_id = 2, .job_id = "bb-22", .public_server = true, .last_played = now - 26 * 3600,
                      .place_name = "Work at a Pizza Place"}, 20);
     AddServer(list, {.place_id = 1, .job_id = "aa-11", .public_server = true, .last_played = now - 40 * 60,
@@ -186,27 +189,33 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                           "s.send(b\"%42\")'\n"
                           "sleep 30\n");
   std::filesystem::permissions(updater, std::filesystem::perms::owner_all);
-  // Cached icons for two places; the private one keeps the stand-in glyph.
+  // Cached icons for two places, corners cut as the controller saves them; the arrow points up, so a flipped
+  // render shows. The private one's icon never arrives and shows the spinner.
   std::filesystem::create_directories(root / "thumbnails");
   for (const auto& [place, from, to] : {std::tuple{1, 0xff2f6fd6u, 0xff1a2b5au}, std::tuple{2, 0xffe0533au, 0xff7a1f3du}}) {
-    QImage icon(128, 128, QImage::Format_ARGB32);
+    QImage icon(128, 128, QImage::Format_ARGB32_Premultiplied);
+    icon.fill(Qt::transparent);
     QPainter paint(&icon);
+    paint.setRenderHint(QPainter::Antialiasing);
     QLinearGradient fill(0, 0, 128, 128);
     fill.setColorAt(0, QColor::fromRgba(from));
     fill.setColorAt(1, QColor::fromRgba(to));
-    paint.fillRect(icon.rect(), fill);
-    paint.setBrush(QColor(255, 255, 255, 200));
     paint.setPen(Qt::NoPen);
-    paint.drawEllipse(QPoint(64, 64), 26, 26);
+    paint.setBrush(fill);
+    paint.drawRoundedRect(icon.rect(), 128 * 8.0 / 48.0, 128 * 8.0 / 48.0);
+    paint.setBrush(QColor(255, 255, 255, 220));
+    paint.drawPolygon(QPolygon({QPoint(64, 28), QPoint(98, 92), QPoint(30, 92)}));
     paint.end();
-    icon.save(QString::fromStdString((root / "thumbnails" / (std::to_string(place) + ".png")).string()));
+    icon.save(QString::fromStdString((root / "thumbnails" / ("place-" + std::to_string(place) + ".png")).string()));
   }
   BackendOptions options = ScratchOptions(root, std::make_shared<FakeAudio>());
   options.updater = updater;
   options.thumbnails = root / "thumbnails";
   Backend backend(std::move(options));
   backend.desktop()->set_opener([](const QUrl&) { return true; });
-  backend.servers()->set_fetch([](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+  backend.servers()->set_fetch([](const std::string& url, const std::atomic<bool>& cancel) -> Result<std::string> {
+    // The third icon never arrives, so its tile shows the spinner.
+    while (url.find("rbxcdn") != std::string::npos && !cancel) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     if (url.find("/games/1/") != std::string::npos) {
       return std::string(R"({"nextPageCursor":null,"data":[{"id":"aa-11","playing":24,"maxPlayers":30}]})");
     }

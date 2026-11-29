@@ -5,6 +5,8 @@
 
 #include <QDateTime>
 #include <QImage>
+#include <QPainter>
+#include <QPainterPath>
 #include <QLocale>
 #include <QUrl>
 
@@ -36,8 +38,6 @@ struct ServersController::Loaded {
 struct ServersController::Checked {
   std::map<std::int64_t, session::discord::Place> places;
   std::map<std::string, session::ServerStatus> states;
-  std::map<std::int64_t, std::int64_t> pictured;
-  std::set<std::int64_t> tried;
 };
 
 namespace {
@@ -49,10 +49,13 @@ std::int64_t Now() { return QDateTime::currentSecsSinceEpoch(); }
 constexpr qsizetype kRecent = 3;
 // Twice the largest tile, for 2x screens.
 constexpr int kThumbnailPixels = 128;
+// The tile's corner radius over its width (8 of 48 px), baked in: the launcher's software renderer draws a
+// shader-rounded image upside down.
+constexpr double kThumbnailCorner = kThumbnailPixels * 8.0 / 48.0;
 constexpr std::int64_t kThumbnailFreshSeconds = 7 * 86400;
 
 std::filesystem::path ThumbnailFile(const std::filesystem::path& dir, std::int64_t place) {
-  return dir / (std::to_string(place) + ".png");
+  return dir / ("place-" + std::to_string(place) + ".png");
 }
 
 // Only Roblox's image CDN, whatever the history file says.
@@ -79,6 +82,18 @@ bool SaveThumbnail(const std::string& body, const std::filesystem::path& file) {
   QImage image;
   if (!image.loadFromData(QByteArray::fromRawData(body.data(), static_cast<qsizetype>(body.size())))) return false;
   image = image.scaled(kThumbnailPixels, kThumbnailPixels, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+  QImage rounded(kThumbnailPixels, kThumbnailPixels, QImage::Format_ARGB32_Premultiplied);
+  rounded.fill(Qt::transparent);
+  {
+    QPainter paint(&rounded);
+    paint.setRenderHint(QPainter::Antialiasing);
+    paint.setRenderHint(QPainter::SmoothPixmapTransform);
+    QPainterPath corners;
+    corners.addRoundedRect(rounded.rect(), kThumbnailCorner, kThumbnailCorner);
+    paint.setClipPath(corners);
+    paint.drawImage(QPoint((kThumbnailPixels - image.width()) / 2, (kThumbnailPixels - image.height()) / 2), image);
+  }
+  image = std::move(rounded);
   std::error_code error;
   std::filesystem::create_directories(file.parent_path(), error);
   std::filesystem::path temp = file;
@@ -91,8 +106,10 @@ bool SaveThumbnail(const std::string& body, const std::filesystem::path& file) {
 std::map<std::int64_t, std::int64_t> KeepThumbnails(const std::filesystem::path& dir,
                                                     const session::ServerList& servers) {
   std::map<std::int64_t, std::int64_t> pictured;
-  std::set<std::string> wanted;
-  for (const session::PastServer& server : servers) wanted.insert(std::to_string(server.place_id) + ".png");
+  std::map<std::string, std::int64_t> wanted;
+  for (const session::PastServer& server : servers) {
+    wanted.emplace(ThumbnailFile({}, server.place_id).filename().string(), server.place_id);
+  }
   std::error_code error;
   // The throwing operator++ would end the worker thread on a read error.
   for (std::filesystem::directory_iterator it(dir, error); !error && it != std::filesystem::directory_iterator();
@@ -100,16 +117,32 @@ std::map<std::int64_t, std::int64_t> KeepThumbnails(const std::filesystem::path&
     std::error_code skip;
     const std::string name = it->path().filename().string();
     if (!it->is_regular_file(skip)) continue;
-    if (wanted.contains(name)) {
-      if (const std::optional<std::int64_t> written = Written(it->path())) {
-        pictured[std::stoll(it->path().stem().string())] = *written;
-      }
+    if (const auto place = wanted.find(name); place != wanted.end()) {
+      if (const std::optional<std::int64_t> written = Written(it->path())) pictured[place->second] = *written;
     } else if (name.ends_with(".png") || name.ends_with(".tmp")) {
       std::filesystem::remove(it->path(), skip);
     }
   }
   return pictured;
 }
+
+struct Icon {
+  std::int64_t place = 0;
+  std::optional<std::int64_t> written;
+  // False when cancelled, so a later refresh tries again.
+  bool done = false;
+};
+
+#ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
+session::FetchText MakeFetch(std::shared_ptr<network::HttpClient> http) {
+  return [http](const std::string& url, const std::atomic<bool>& cancel) -> Result<std::string> {
+    network::HttpResult got = http->Get(url, &cancel);
+    if (!got) return fail(network::DescribeHttpError(got.error()));
+    if (got->status != 200) return fail("HTTP " + std::to_string(got->status));
+    return std::move(got->body);
+  };
+}
+#endif
 
 QString StateName(ServerState state) {
   switch (state) {
@@ -129,11 +162,11 @@ ServersController::ServersController(std::filesystem::path history_file, std::fi
       config_file_(std::move(config_file)),
       launch_(launch),
       online_(online),
-      list_(new RecordList(
-          {"placeId", "jobId", "name", "publicServer", "played", "status", "players", "rejoinable", "thumbnail"},
-          this)),
+      list_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "status", "players",
+                            "rejoinable", "thumbnail", "thumbnailLoading"},
+                           this)),
       recent_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "status", "players",
-                              "rejoinable", "thumbnail", "row"},
+                              "rejoinable", "thumbnail", "thumbnailLoading", "row"},
                              this)) {}
 
 ServersController::~ServersController() {
@@ -179,12 +212,8 @@ void ServersController::load() {
           network::HttpOptions options;
           options.proxy = loaded.proxy;
           auto http = std::make_shared<network::HttpClient>(options);
-          fetch_ = [http](const std::string& url, const std::atomic<bool>& cancel) -> Result<std::string> {
-            network::HttpResult got = http->Get(url, &cancel);
-            if (!got) return fail(network::DescribeHttpError(got.error()));
-            if (got->status != 200) return fail("HTTP " + std::to_string(got->status));
-            return std::move(got->body);
-          };
+          fetch_ = MakeFetch(http);
+          for (session::FetchText& lane : icon_fetch_) lane = MakeFetch(std::make_shared<network::HttpClient>(options));
           lookup_ = [http](std::int64_t place, const std::atomic<bool>& cancel) {
             return session::discord::LookupPlace(*http, place, cancel);
           };
@@ -200,27 +229,39 @@ void ServersController::load() {
       OnQuit::kCancel);
 }
 
+bool ServersController::WantsIcon(std::int64_t place, const std::string& url) const {
+  if (!icon_fetch_[0] || thumbnails_.empty() || loading_.contains(place) || tried_.contains(place)) return false;
+  const auto pictured = pictured_.find(place);
+  return (pictured == pictured_.end() || !Fresh(pictured->second)) && CdnImage(url);
+}
+
 void ServersController::refresh() {
-  if (!watching_ || checking_ || servers_.empty()) return;
+  if (!watching_ || servers_.empty()) return;
+  std::map<std::int64_t, std::string> pictures;
+  for (const session::PastServer& server : servers_) {
+    if (WantsIcon(server.place_id, server.icon_url)) pictures.emplace(server.place_id, server.icon_url);
+  }
+  FetchIcons(pictures);
+  if (checking_) return;
   const auto now = std::chrono::steady_clock::now();
   if (checked_once_ && now - last_check_ < interval_) return;
   std::set<std::int64_t> unnamed;
   std::map<std::int64_t, std::set<std::string>> public_jobs;
-  std::map<std::int64_t, std::string> pictures;
   for (const session::PastServer& server : servers_) {
     if (server.place_name.empty()) unnamed.insert(server.place_id);
-    const auto pictured = pictured_.find(server.place_id);
-    const bool fresh = pictured != pictured_.end() && Fresh(pictured->second);
-    if (!thumbnails_.empty() && !fresh && !tried_.contains(server.place_id) && CdnImage(server.icon_url)) {
-      pictures.emplace(server.place_id, server.icon_url);
-    }
     // Turning checks off stops the open/closed check only; names are still looked up.
     if (check_ && server.public_server && !server.job_id.empty()) {
       public_jobs[server.place_id].insert(server.job_id);
     }
   }
-  const bool picture = fetch_ && !thumbnails_.empty();
-  if ((!fetch_ || public_jobs.empty()) && (!lookup_ || unnamed.empty()) && (!picture || pictures.empty())) return;
+  if ((!fetch_ || public_jobs.empty()) && (!lookup_ || unnamed.empty())) return;
+  // The icon URL of an unnamed place comes with its name.
+  std::set<std::int64_t> waiting;
+  if (lookup_ && icon_fetch_[0] && !thumbnails_.empty()) {
+    for (const std::int64_t place : unnamed) {
+      if (!pictured_.contains(place) && loading_.insert(place).second) waiting.insert(place);
+    }
+  }
   checked_once_ = true;
   last_check_ = now;
   checking_ = true;
@@ -228,8 +269,7 @@ void ServersController::refresh() {
   emit changed();
   check_id_ = worker_.Run(
       this,
-      [unnamed, public_jobs, pictures, picture, dir = thumbnails_, fetch = fetch_, lookup = lookup_](
-          std::stop_token stop) mutable {
+      [unnamed, public_jobs, fetch = fetch_, lookup = lookup_](std::stop_token stop) {
         std::atomic<bool> cancel{false};
         const std::stop_callback on_stop(stop, [&cancel] { cancel = true; });
         Checked checked;
@@ -237,28 +277,7 @@ void ServersController::refresh() {
           for (const std::int64_t place : unnamed) {
             if (cancel) break;
             session::discord::Place found = lookup(place, cancel);
-            if (!found.name.empty()) {
-              if (CdnImage(found.icon_url)) pictures.emplace(place, found.icon_url);
-              checked.places[place] = std::move(found);
-            }
-          }
-        }
-        if (picture) {
-          for (const auto& [place, url] : pictures) {
-            if (cancel) break;
-            const std::filesystem::path file = ThumbnailFile(dir, place);
-            const std::optional<std::int64_t> before = Written(file);
-            const bool fresh = before && Fresh(*before);
-            const Result<std::string> body = fresh ? Result<std::string>(std::string()) : fetch(url, cancel);
-            // A cancelled fetch is tried again by the next check.
-            if (cancel) break;
-            checked.tried.insert(place);
-            if (!fresh && body && SaveThumbnail(*body, file)) {
-              if (const std::optional<std::int64_t> written = Written(file)) checked.pictured[place] = *written;
-              continue;
-            }
-            // A stale icon still beats none when the refetch fails.
-            if (before) checked.pictured[place] = *before;
+            if (!found.name.empty()) checked.places[place] = std::move(found);
           }
         }
         if (fetch) {
@@ -269,11 +288,15 @@ void ServersController::refresh() {
         }
         return checked;
       },
-      [this](Checked checked) {
+      [this, waiting](Checked checked) {
         checking_ = false;
         for (auto& [job, status] : checked.states) states_[job] = status;
-        tried_.merge(checked.tried);
-        for (const auto& [place, written] : checked.pictured) pictured_[place] = written;
+        for (const std::int64_t place : waiting) loading_.erase(place);
+        std::map<std::int64_t, std::string> named;
+        for (const auto& [place, found] : checked.places) {
+          if (WantsIcon(place, found.icon_url)) named.emplace(place, found.icon_url);
+        }
+        FetchIcons(named);
         std::set<std::string> closed;
         if (remove_closed_) {
           for (const auto& [job, status] : checked.states) {
@@ -296,6 +319,35 @@ void ServersController::refresh() {
         emit changed();
       },
       OnQuit::kCancel);
+}
+
+void ServersController::FetchIcons(const std::map<std::int64_t, std::string>& pictures) {
+  if (pictures.empty()) return;
+  for (const auto& [place, url] : pictures) {
+    if (!loading_.insert(place).second) continue;
+    const std::size_t lane = next_lane_++ % icons_.size();
+    icons_[lane].Run(
+        this,
+        [place, url, file = ThumbnailFile(thumbnails_, place), fetch = icon_fetch_[lane]](std::stop_token stop) {
+          std::atomic<bool> cancel{false};
+          const std::stop_callback on_stop(stop, [&cancel] { cancel = true; });
+          // A stale icon still beats none when the refetch fails.
+          Icon icon{.place = place, .written = Written(file)};
+          const Result<std::string> body = fetch(url, cancel);
+          if (cancel) return icon;
+          icon.done = true;
+          if (body && SaveThumbnail(*body, file)) icon.written = Written(file);
+          return icon;
+        },
+        [this](Icon icon) {
+          loading_.erase(icon.place);
+          if (icon.done) tried_.insert(icon.place);
+          if (icon.written) pictured_[icon.place] = *icon.written;
+          Show(servers_);
+        },
+        OnQuit::kCancel);
+  }
+  Show(servers_);
 }
 
 void ServersController::Change(std::function<void(session::ServerList&)> change) {
@@ -335,13 +387,15 @@ void ServersController::Show(session::ServerList servers) {
       thumbnail = url.toString();
     }
     rows.append({QString::number(server.place_id), ToQString(server.job_id), name, server.public_server,
-                 Ago(server.last_played, now), state, players, rejoinable, thumbnail});
+                 Ago(server.last_played, now), state, players, rejoinable, thumbnail,
+                 loading_.contains(server.place_id)});
     if (rejoinable && state != QLatin1String("closed") && recent.size() < kRecent) {
       recent.append(rows.back() + QVariantList{rows.size() - 1});
     }
   }
-  list_->Replace(std::move(rows));
-  recent_->Replace(std::move(recent));
+  // In place when the rows are the same servers, so an icon arriving doesn't reload every row.
+  list_->Sync(std::move(rows), "jobId");
+  recent_->Sync(std::move(recent), "jobId");
 }
 
 void ServersController::rejoin(int row) {

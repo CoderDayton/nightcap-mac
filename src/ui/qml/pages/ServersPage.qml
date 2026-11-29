@@ -129,6 +129,7 @@ Flickable {
                 required publicServer
                 required rejoinable
                 required thumbnail
+                required thumbnailLoading
 
                 Layout.fillWidth: true
                 removable: true

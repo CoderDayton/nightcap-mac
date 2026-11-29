@@ -18,8 +18,7 @@ What Nightcap stores and what it connects to.
   link or access code so Rejoin can get back in. Clear history removes them. While the launcher shows them, it asks
   Roblox's public server list whether each still runs and fetches game names
   and icons from Roblox's public website and image CDN, through your configured
-  proxy, without your sign-in. Each icon is shrunk to 128 pixels on its short
-  side, kept in `~/.cache/nightcap/thumbnails` and fetched again after 7 days;
+  proxy, without your sign-in. Each icon is shrunk to 128×128 pixels, kept in `~/.cache/nightcap/thumbnails` and fetched again after 7 days;
   icons of games no longer listed are deleted. `launcher.check_servers: false` turns the server check
   off; game names and icons are still fetched.
 - **Server location** in the overlay is off by default. When on, it looks up

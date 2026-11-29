@@ -7,6 +7,7 @@
 #include <QString>
 #include <QtQml/qqmlregistration.h>
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <map>
@@ -51,7 +52,10 @@ class ServersController : public QObject {
   bool checking() const { return checking_; }
   QString error() const { return error_; }
   void set_check_interval(std::chrono::milliseconds interval) { interval_ = interval; }
-  void set_fetch(session::FetchText fetch) { fetch_ = std::move(fetch); }
+  void set_fetch(session::FetchText fetch) {
+    icon_fetch_.fill(fetch);
+    fetch_ = std::move(fetch);
+  }
   void set_lookup(session::discord::PlaceLookup lookup) { lookup_ = std::move(lookup); }
   // Empty keeps icons off.
   void set_thumbnail_dir(std::filesystem::path dir) { thumbnails_ = std::move(dir); }
@@ -77,6 +81,9 @@ class ServersController : public QObject {
   void Show(session::ServerList servers);
   void Change(std::function<void(session::ServerList&)> change);
   void StopCheck();
+  // One job per place on icons_, so each icon shows as soon as it is saved.
+  void FetchIcons(const std::map<std::int64_t, std::string>& pictures);
+  bool WantsIcon(std::int64_t place, const std::string& url) const;
 
   std::filesystem::path history_file_;
   std::filesystem::path config_file_;
@@ -86,7 +93,12 @@ class ServersController : public QObject {
   RecordList* list_;
   RecordList* recent_;
   Worker worker_;
+  // Three at once, so one slow icon holds up no other.
+  std::array<Worker, 3> icons_;
+  std::size_t next_lane_ = 0;
   session::FetchText fetch_;
+  // A client per icon lane, so icons never queue behind each other or a slow server-list page.
+  std::array<session::FetchText, 3> icon_fetch_;
   session::discord::PlaceLookup lookup_;
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
   // Set once fetch_ and lookup_ are this controller's own, built for proxy_.
@@ -98,6 +110,8 @@ class ServersController : public QObject {
   // Places with an icon on disk and its write time, and places whose icon this session already tried to fetch.
   std::map<std::int64_t, std::int64_t> pictured_;
   std::set<std::int64_t> tried_;
+  // Places whose icon is queued, being fetched, or waiting on the name lookup for its URL.
+  std::set<std::int64_t> loading_;
   std::size_t keep_ = 20;
   Worker::Id check_id_ = 0;
   bool check_ = true;

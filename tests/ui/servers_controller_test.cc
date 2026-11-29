@@ -133,6 +133,9 @@ TEST_F(ServersControllerTest, PlaceIconsAreFetchedOnceShrunkAndSharedByBothLists
   std::ofstream(icons / "404.png") << "a place no longer listed";
   QImage big(512, 512, QImage::Format_RGB32);
   big.fill(Qt::red);
+  for (int y = 256; y < 512; ++y) {
+    for (int x = 0; x < 512; ++x) big.setPixel(x, y, qRgb(0, 0, 255));
+  }
   QByteArray png;
   QBuffer buffer(&png);
   buffer.open(QIODevice::WriteOnly);
@@ -156,13 +159,17 @@ TEST_F(ServersControllerTest, PlaceIconsAreFetchedOnceShrunkAndSharedByBothLists
   });
   servers->setWatching(true);
   servers->load();
-  const QString seven = QString::fromStdString((icons / "7.png").string());
+  const QString seven = QString::fromStdString((icons / "place-7.png").string());
   ASSERT_TRUE(QTest::qWaitFor([&] { return Icon(*servers->list(), 1) == seven; }, 5000));
   EXPECT_EQ(Icon(*servers->list(), 2), seven) << "one icon per place";
   EXPECT_EQ(Icon(*servers->recent(), 0), seven);
   EXPECT_EQ(servers->list()->value(0, "thumbnail").toString(), "") << "only Roblox's image CDN is asked";
   EXPECT_EQ(icon_fetches, 1);
-  EXPECT_EQ(QImage(QString::fromStdString((icons / "7.png").string())).width(), 128);
+  const QImage cached(seven);
+  EXPECT_EQ(cached.width(), 128);
+  EXPECT_EQ(qAlpha(cached.pixel(0, 0)), 0) << "the corners are cut in the file";
+  EXPECT_EQ(cached.pixelColor(64, 10), QColor(Qt::red)) << "top stays on top";
+  EXPECT_EQ(cached.pixelColor(64, 118), QColor(Qt::blue));
   EXPECT_FALSE(fs::exists(icons / "404.png"));
 
   // The next launcher start shows the cached icon without asking.
@@ -186,8 +193,8 @@ TEST_F(ServersControllerTest, AStaleIconIsFetchedAgainUnderANewUrlAndAFreshOneCo
   fs::create_directories(icons);
   QImage old(128, 128, QImage::Format_RGB32);
   old.fill(Qt::blue);
-  ASSERT_TRUE(old.save(QString::fromStdString((icons / "7.png").string())));
-  fs::last_write_time(icons / "7.png", fs::file_time_type::clock::now() - std::chrono::days(8));
+  ASSERT_TRUE(old.save(QString::fromStdString((icons / "place-7.png").string())));
+  fs::last_write_time(icons / "place-7.png", fs::file_time_type::clock::now() - std::chrono::days(8));
   QByteArray png;
   QBuffer buffer(&png);
   buffer.open(QIODevice::WriteOnly);
@@ -220,6 +227,43 @@ TEST_F(ServersControllerTest, AStaleIconIsFetchedAgainUnderANewUrlAndAFreshOneCo
   QTest::qWait(50);
   EXPECT_FALSE(checked) << "named, fresh and checks off: nothing to ask";
   EXPECT_EQ(icon_fetches, 1);
+}
+
+TEST_F(ServersControllerTest, EachIconShowsWhenItArrivesWhileASlowOneStillLoads) {
+  std::ofstream(config_) << "launcher:\n  check_servers: false\n";
+  ASSERT_TRUE(session::UpdateServerHistory(history_, [](session::ServerList& list) {
+    AddServer(list,
+              {.place_id = 7, .job_id = kGone, .last_played = 1, .place_name = "Slow",
+               .icon_url = "https://tr.rbxcdn.com/slow/Png"},
+              20);
+    AddServer(list,
+              {.place_id = 9, .job_id = kOpen, .last_played = 2, .place_name = "Quick",
+               .icon_url = "https://tr.rbxcdn.com/quick/Png"},
+              20);
+  }));
+  QImage image(64, 64, QImage::Format_RGB32);
+  image.fill(Qt::green);
+  QByteArray png;
+  QBuffer buffer(&png);
+  buffer.open(QIODevice::WriteOnly);
+  ASSERT_TRUE(image.save(&buffer, "PNG"));
+  std::atomic<bool> release{false};
+  auto servers = Controller();
+  servers->set_thumbnail_dir(root_ / "thumbnails");
+  servers->set_fetch([&](const std::string& url, const std::atomic<bool>& cancel) -> Result<std::string> {
+    while (url.find("slow") != std::string::npos && !release && !cancel) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return png.toStdString();
+  });
+  servers->setWatching(true);
+  servers->load();
+  // Newest first: row 0 is place 9, row 1 the slow place 7.
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !Icon(*servers->list(), 0).isEmpty(); }, 5000));
+  EXPECT_FALSE(servers->list()->value(0, "thumbnailLoading").toBool());
+  EXPECT_TRUE(servers->list()->value(1, "thumbnailLoading").toBool()) << "the slow one shows a spinner";
+  EXPECT_TRUE(Icon(*servers->list(), 1).isEmpty());
+  release = true;
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !Icon(*servers->list(), 1).isEmpty(); }, 5000));
+  EXPECT_FALSE(servers->list()->value(1, "thumbnailLoading").toBool());
 }
 
 TEST_F(ServersControllerTest, ClosedServersGoWhenTheSettingAsks) {

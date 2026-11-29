@@ -144,6 +144,7 @@ Flickable {
                 required publicServer
                 required rejoinable
                 required thumbnail
+                required thumbnailLoading
 
                 visible: !home.firstRun
                 Layout.fillWidth: true

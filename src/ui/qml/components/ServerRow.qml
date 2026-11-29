@@ -17,6 +17,8 @@ Rectangle {
     property string played: ""
     // The cached place icon's file URL; the game glyph stands in until it exists.
     property string thumbnail: ""
+    // True while the icon is being fetched; a spinner stands in until it arrives.
+    property bool thumbnailLoading: false
     property bool publicServer: true
     // False when the join has nothing to repeat (a party, say); Play then opens the place.
     property bool rejoinable: true
@@ -50,23 +52,63 @@ Rectangle {
 
             Glyph {
                 anchors.centerIn: parent
-                visible: icon.status !== Image.Ready
+                visible: icon.status !== Image.Ready && !spinner.running
                 name: "game"
                 size: 20
                 color: Style.accentInk
             }
-            Kirigami.ShadowedImage {
+            // A three-quarter ring in the accent, turning while the icon loads.
+            Canvas {
+                id: spinner
+
+                readonly property bool running: icon.status !== Image.Ready
+                                                && (row.thumbnailLoading || icon.status === Image.Loading)
+                property color ink: Style.accentInk
+
+                anchors.centerIn: parent
+                width: Style.px(22)
+                height: Style.px(22)
+                visible: spinner.running
+                Accessible.role: Accessible.Animation
+                Accessible.name: qsTr("Loading the game's icon")
+                onInkChanged: spinner.requestPaint()
+                onPaint: {
+                    const context = spinner.getContext("2d")
+                    const line = Style.px(2.5)
+                    context.reset()
+                    context.lineWidth = line
+                    context.lineCap = "round"
+                    context.strokeStyle = spinner.ink
+                    context.beginPath()
+                    context.arc(width / 2, height / 2, (width - line) / 2, 0, Math.PI * 1.5)
+                    context.stroke()
+                }
+
+                RotationAnimator on rotation {
+                    running: spinner.running
+                    from: 0
+                    to: 360
+                    duration: 900
+                    loops: Animation.Infinite
+                }
+            }
+            // A plain Image: the corners are baked into the cached file.
+            Image {
                 id: icon
 
                 anchors.fill: parent
                 visible: icon.status === Image.Ready
+                opacity: icon.visible ? 1 : 0
+                Behavior on opacity {
+                    NumberAnimation { duration: Style.normal }
+                }
                 source: row.thumbnail
                 sourceSize.width: Style.px(96)
                 sourceSize.height: Style.px(96)
-                fillMode: Image.PreserveAspectCrop
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
                 asynchronous: true
-                color: "transparent"
-                radius: Style.radius
             }
             Rectangle {
                 anchors.fill: parent
