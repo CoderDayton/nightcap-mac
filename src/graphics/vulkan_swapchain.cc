@@ -90,16 +90,7 @@ std::optional<std::uint64_t> PresentWatch::TakeStall(std::uint64_t now_ns) {
 
 Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDevice& device, SDL_Window* window) {
   std::unique_ptr<VulkanSwapchain> out(new VulkanSwapchain(device, window));
-  if (!SDL_Vulkan_CreateSurface(window, device.instance(), nullptr, &out->surface_)) {
-    return fail(std::string("SDL_Vulkan_CreateSurface failed: ") + SDL_GetError());
-  }
-  VkBool32 can_present = VK_FALSE;
-  if (const VkResult result = vkGetPhysicalDeviceSurfaceSupportKHR(device.physical_device(), device.queue_family(),
-                                                                   out->surface_, &can_present);
-      result != VK_SUCCESS) {
-    return VulkanFail("vkGetPhysicalDeviceSurfaceSupportKHR", result);
-  }
-  if (can_present != VK_TRUE) return fail(device.name() + " cannot present to this window");
+  NIGHTCAP_TRY_VOID(out->OpenSurface());
 
   int width = 0;
   int height = 0;
@@ -110,6 +101,45 @@ Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDev
   NIGHTCAP_TRY(built, out->Rebuild());
   (void)built;
   return out;
+}
+
+Result<void> VulkanSwapchain::OpenSurface() {
+  if (!SDL_Vulkan_CreateSurface(window_, device_.instance(), nullptr, &surface_)) {
+    return fail(std::string("SDL_Vulkan_CreateSurface failed: ") + SDL_GetError());
+  }
+  VkBool32 can_present = VK_FALSE;
+  if (const VkResult result = vkGetPhysicalDeviceSurfaceSupportKHR(device_.physical_device(), device_.queue_family(),
+                                                                   surface_, &can_present);
+      result != VK_SUCCESS) {
+    return VulkanFail("vkGetPhysicalDeviceSurfaceSupportKHR", result);
+  }
+  if (can_present != VK_TRUE) return fail(device_.name() + " cannot present to this window");
+  return {};
+}
+
+Result<void> VulkanSwapchain::ReplaceSurface() {
+  {
+    std::unique_lock<std::mutex> submits;
+    if (submit_lock_ != nullptr) submits = std::unique_lock(*submit_lock_);
+    vkDeviceWaitIdle(device_.device());
+  }
+  // A new swapchain can't retire one made on another surface.
+  DestroyImages();
+  if (swapchain_ != VK_NULL_HANDLE) vkDestroySwapchainKHR(device_.device(), swapchain_, nullptr);
+  swapchain_ = VK_NULL_HANDLE;
+  // Queued drawables check it before presenting the destroyed images.
+  ++generation_;
+  SDL_Vulkan_DestroySurface(device_.instance(), surface_, nullptr);
+  surface_ = VK_NULL_HANDLE;
+  std::fputs("  [vulkan] window surface lost; opening a new one\n", stderr);
+  if (Result<void> opened = OpenSurface(); !opened) {
+    // Stays lost, so the next acquire tries again instead of using no surface.
+    if (surface_ != VK_NULL_HANDLE) SDL_Vulkan_DestroySurface(device_.instance(), surface_, nullptr);
+    surface_ = VK_NULL_HANDLE;
+    return opened;
+  }
+  surface_lost_.store(false, std::memory_order_release);
+  return {};
 }
 
 VulkanSwapchain::~VulkanSwapchain() {
@@ -266,6 +296,7 @@ std::uint32_t VulkanSwapchain::hold_limit() const {
 Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint64_t timeout_ns) {
   // Twice: an out-of-date swapchain is rebuilt once and tried again.
   for (int attempt = 0; attempt < 2; ++attempt) {
+    if (surface_lost_.load(std::memory_order_acquire)) NIGHTCAP_TRY_VOID(ReplaceSurface());
     if (stale_.load(std::memory_order_acquire) || swapchain_ == VK_NULL_HANDLE) {
       NIGHTCAP_TRY(built, Rebuild());
       if (!built) return std::nullopt;
@@ -278,7 +309,8 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint
         vkAcquireNextImageKHR(device_.device(), swapchain_, timeout_ns, semaphore, VK_NULL_HANDLE, &index);
     DriverWaitTotals().acquire_ns.fetch_add(NowNs() - acquire_start, std::memory_order_relaxed);
     acquire.Arg("result", result);
-    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR) {
+      if (result == VK_ERROR_SURFACE_LOST_KHR) surface_lost_.store(true, std::memory_order_release);
       stale_.store(true, std::memory_order_release);
       continue;
     }
@@ -292,7 +324,8 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint
     return Frame{index,   images_[index], views_[index],               format_.format,
                  extent_, semaphore,      rendered_semaphores_[index], generation_};
   }
-  return fail("the swapchain stayed out of date after a rebuild");
+  return fail(surface_lost_.load(std::memory_order_acquire) ? "the window surface was lost again after it was replaced"
+                            : "the swapchain stayed out of date after a rebuild");
 }
 
 Result<void> VulkanSwapchain::Present(const Frame& frame) {
@@ -310,7 +343,8 @@ Result<void> VulkanSwapchain::Present(const Frame& frame) {
   DriverWaitTotals().present_ns.fetch_add(NowNs() - present_start, std::memory_order_relaxed);
   present.Arg("result", result);
   watch_.End();
-  if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
+  if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_SURFACE_LOST_KHR) {
+    if (result == VK_ERROR_SURFACE_LOST_KHR) surface_lost_.store(true, std::memory_order_release);
     stale_.store(true, std::memory_order_release);
     return {};
   }

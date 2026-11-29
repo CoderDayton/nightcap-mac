@@ -101,6 +101,10 @@ class VulkanSwapchain final {
   // False when the window has no area; the old swapchain is kept.
   Result<bool> Rebuild();
   void DestroyImages();
+  Result<void> OpenSurface();
+  // After VK_ERROR_SURFACE_LOST_KHR: drops the swapchain and the surface and
+  // opens a new surface on the same window.
+  Result<void> ReplaceSurface();
 
   const VulkanDevice& device_;
   SDL_Window* window_;
@@ -123,6 +127,7 @@ class VulkanSwapchain final {
   std::atomic<std::uint32_t> pixel_width_{0};
   std::atomic<std::uint32_t> pixel_height_{0};
   std::atomic<bool> stale_{true};
+  std::atomic<bool> surface_lost_{false};
   std::mutex* submit_lock_ = nullptr;
   PresentWatch watch_;
 };
