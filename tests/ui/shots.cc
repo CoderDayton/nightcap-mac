@@ -79,6 +79,7 @@ bool ShootPopups(Backend& backend, QQuickWindow* window, const QString& out, con
   const Popup popups[] = {
       {"search", "game", "search", {}, nullptr, {}},
       {"about", "game", "about", {}, nullptr, {}},
+      {"tip", "game", "tip", {}, nullptr, {}},
       {"unsaved", "fflags", "discardGuard", {}, nullptr, {}},
       {"preset-name", "fflags", "nameSheet", QStringLiteral("new"), nullptr, {}},
       {"text-error", "fflags", "textSheet", {}, "problem", QStringLiteral("Line 3: a value must follow the colon")},
@@ -161,7 +162,11 @@ bool ShootDialog(const QString& out, const QString& theme, Mode mode, const char
 int Run(const QString& out, bool dark) {
   QDir().mkpath(out);
   QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
-  QGuiApplication::setPalette(BreezePalette(dark));
+  // Breeze with no accent picked, as most desktops start out.
+  QPalette palette = BreezePalette(dark);
+  palette.setColor(QPalette::Highlight, AccentFor(palette));
+  palette.setColor(QPalette::Accent, AccentFor(palette));
+  QGuiApplication::setPalette(palette);
   const QString theme = dark ? QStringLiteral("dark") : QStringLiteral("light");
   bool ok = ShootSettings(out, theme);
   ok = ShootDialog(out, theme, Mode::kMonitor, "FailureDialog", QStringLiteral("failure")) && ok;

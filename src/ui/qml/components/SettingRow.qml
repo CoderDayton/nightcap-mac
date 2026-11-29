@@ -64,19 +64,53 @@ Item {
             Layout.minimumHeight: Style.row
             spacing: Style.unit * 3
 
-            Words {
+            RowLayout {
+                // The spacer below would otherwise make this column take a wide row's spare width.
+                Layout.fillWidth: false
                 Layout.preferredWidth: row.wide ? Math.max(Style.label, implicitWidth) : Style.label
                 Layout.maximumWidth: row.wide ? Style.px(220) : Style.label
-                text: row.label
-                font.pixelSize: Style.textBody
-                elide: Text.ElideRight
-                opacity: row.enabled && row.active ? 1 : Style.dim
-                QQC2.ToolTip.visible: labelHover.hovered && (row.item?.help ?? "") !== ""
-                QQC2.ToolTip.text: row.item?.help ?? ""
-                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                spacing: Style.unit
 
-                HoverHandler {
-                    id: labelHover
+                Words {
+                    id: labelText
+
+                    Layout.maximumWidth: parent.width - (tipMark.visible ? tipMark.width + parent.spacing : 0)
+                    text: row.label
+                    font.pixelSize: Style.textBody
+                    elide: Text.ElideRight
+                    opacity: row.enabled && row.active ? 1 : Style.dim
+                    QQC2.ToolTip.visible: labelHover.hovered && (row.item?.help ?? "") !== ""
+                    QQC2.ToolTip.text: row.item?.help ?? ""
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+
+                    HoverHandler {
+                        id: labelHover
+                    }
+                }
+                Glyph {
+                    id: tipMark
+
+                    // Kept open by open() for screenshots, which can't hover.
+                    property bool pinned: false
+
+                    function open() { pinned = true }
+                    function close() { pinned = false }
+
+                    objectName: "tip"
+                    visible: (row.item?.tip ?? "") !== ""
+                    name: "help"
+                    size: 14
+                    opacity: tipHover.hovered ? 1 : Style.muted
+                    QQC2.ToolTip.visible: tipHover.hovered || pinned
+                    QQC2.ToolTip.text: row.item?.tip ?? ""
+                    QQC2.ToolTip.delay: 0
+
+                    HoverHandler {
+                        id: tipHover
+                    }
+                }
+                Item {
+                    Layout.fillWidth: true
                 }
             }
             RowLayout {

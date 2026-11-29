@@ -89,39 +89,81 @@ Setting Text(std::string_view key, std::string_view label, std::string_view help
 Setting Act(std::string_view key, Action action, std::string_view label, std::string_view help = {}) {
   return {.key = key, .control = Control::kAction, .label = label, .help = help, .action = action};
 }
+Setting Tip(Setting setting, std::string_view tip) {
+  setting.tip = tip;
+  return setting;
+}
 
 std::vector<Setting> Rows() {
   std::vector<Setting> rows = {
       {.key = "graphics.frame_rate_limit", .control = Control::kFrameRate, .label = "Frame rate limit",
-       .help = "Roblox setting leaves the cap to the in-game menu.", .choices = kFrameRates},
+       .help = "Roblox setting leaves the cap to the in-game menu.",
+       .tip = "How many frames the game may draw each second.\n"
+              "• Roblox: use the cap in Roblox's own menu\n"
+              "• Display: match your screen's refresh rate\n"
+              "• Unlimited: no cap; uses the most power\n"
+              "• Custom: your own number",
+       .choices = kFrameRates},
       {.key = "graphics.vsync", .control = Control::kChoice, .label = "VSync",
-       .help = "Lines frames up with the display to stop tearing.", .choices = kVsync, .aliases = kVsyncAliases,
+       .help = "Lines frames up with the display to stop tearing.",
+       .tip = "Waits for your screen before showing each frame.\n"
+              "• On: no tearing, a little more input delay\n"
+              "• Off: least delay, but the picture can tear\n"
+              "Only used while Present mode is Auto.",
+       .choices = kVsync, .aliases = kVsyncAliases,
        .active_when_any = kPresentModeAuto, .inactive_reason = "Present mode decides"},
-      Pick("graphics.present_mode", "Present mode",
-           "How frames reach the screen. Auto follows VSync; FIFO waits for the display; Mailbox shows the newest "
-           "frame without tearing; Immediate shows frames at once and can tear.",
-           kPresentModes, kPresentModeAliases),
+      Tip(Pick("graphics.present_mode", "Present mode",
+               "How frames reach the screen. Auto follows VSync; FIFO waits for the display; Mailbox shows the "
+               "newest frame without tearing; Immediate shows frames at once and can tear.",
+               kPresentModes, kPresentModeAliases),
+          "How finished frames reach your screen. Auto suits most people.\n"
+          "• FIFO: the same as VSync on\n"
+          "• Mailbox: no tearing, low delay\n"
+          "• Immediate: least delay, but the picture can tear"),
       {.key = "graphics.anti_aliasing", .control = Control::kChoice, .label = "Anti-aliasing",
        .help = "Smooths the 3D world's jagged edges at full size by blending earlier frames. Costs one light "
                "full-screen pass.",
+       .tip = "Smooths jagged, stair-stepped edges.\n"
+              "TAA blends recent frames, which softens the picture a little.\n"
+              "Set Sharpening to 50–80% to bring the detail back.",
        .choices = kAntiAliasings, .aliases = kUpscalerAliases, .active_when_any = kNoUpscaler,
        .inactive_reason = "The upscaler anti-aliases"},
-      Pick("graphics.upscaler", "Upscaler",
-           "Draws the 3D world smaller and upscales it to the window. SGSR 2 and FSR 3.1 rebuild detail from "
-           "earlier frames; FSR 3.1 is sharper and steadier, and costs more GPU time. Menus and text stay sharp.",
-           kUpscalers, kUpscalerAliases),
+      {.key = "graphics.upscaler", .control = Control::kChoice, .label = "Upscaler",
+       .help = "Draws the 3D world smaller and upscales it to the window. SGSR 2 and FSR 3.1 rebuild detail from "
+               "earlier frames; FSR 3.1 is sharper and steadier, and costs more GPU time. Menus and text stay sharp.",
+       .tip = "Draws the 3D world smaller, then rebuilds it at full size, for more frames.\n"
+              "• SGSR 2: the biggest frame rate gain\n"
+              "• FSR 3.1: steadier fine detail, but slower; only gains\n"
+              "  frames at low render scales\n"
+              "Menus and text always stay sharp.",
+       .choices = kUpscalers, .aliases = kUpscalerAliases},
       {.key = "graphics.render_scale", .control = Control::kSlider, .label = "3D render scale",
        .help = "The share of the window's size the 3D world is drawn at before it is upscaled. Lower is faster.",
+       .tip = "How big the 3D world is drawn before it's upscaled.\n"
+              "Start at Quality (67%). Lower gives more frames and a softer picture.\n"
+              "If your frame rate doesn't change, your CPU is the limit\n"
+              "and a lower scale won't help.",
        .choices = kRenderScales, .active_when_any = kNeedsUpscaler, .inactive_reason = "Needs an upscaler"},
       {.key = "graphics.sharpness", .control = Control::kSlider, .label = "Sharpening",
        .help = "How much the 3D world is sharpened, with SA-RCAS. 0 is off; higher brings back more edge detail, "
                "and too high can outline edges.",
+       .tip = "Brings back detail that upscaling or anti-aliasing softens.\n"
+              "• With an upscaler: 80%\n"
+              "• With TAA: 50–80%\n"
+              "Too high draws outlines around edges. Every amount runs\n"
+              "equally fast.",
        .choices = kSharpnesses, .active_when_any = kNeedsSharpening,
        .inactive_reason = "Needs an upscaler, anti-aliasing or Always sharpen"},
-      Pick("graphics.sharpen_without_upscaler", "Always sharpen",
-           "Apply sharpening to the 3D world at full size while no upscaler runs. Costs one full-screen pass.",
-           kVsync),
-      Toggle("window.high_dpi", "High-DPI rendering", "Render at the display's full pixel density. Sharper, but slower."),
+      Tip(Pick("graphics.sharpen_without_upscaler", "Always sharpen",
+               "Apply sharpening to the 3D world at full size while no upscaler runs. Costs one full-screen pass.",
+               kVsync),
+          "Sharpens the 3D world even with no upscaler or anti-aliasing.\n"
+          "Turn it on if the game looks soft to you."),
+      Tip(Toggle("window.high_dpi", "High-DPI rendering",
+                 "Render at the display's full pixel density. Sharper, but slower."),
+          "For screens with display scaling, such as 4K at 200%.\n"
+          "Draws at the screen's real resolution: sharper, but the GPU\n"
+          "draws many more pixels."),
       Pick("appearance.theme", "Theme", "Roblox's theme. Matches the in-game setting; System follows your desktop.",
            kThemes, kThemeAliases),
       {.key = "overlay.location", .control = Control::kToggle, .label = "Show after joining",
@@ -139,7 +181,9 @@ std::vector<Setting> Rows() {
       Toggle("input.system_cursor", "System cursor", "Use your desktop's arrow and text cursors instead of Roblox's or the ones picked in Visuals."),
       {.key = "input.controller_deadzone", .control = Control::kSlider, .label = "Stick deadzone",
        .help = "Percent of a controller stick's travel ignored before it moves. 0 is off. Raise it if a stick "
-               "drifts; Roblox's own deadzone still applies."},
+               "drifts; Roblox's own deadzone still applies.",
+       .tip = "If your character moves when you aren't touching the stick,\n"
+              "raise this until it stops. Leave it at 0 otherwise."},
       {.key = "font", .control = Control::kAction, .label = "Font", .action = Action::kPickFont,
        .active_when_any = kNeedsOverlay, .inactive_reason = "Needs custom assets on"},
       {.key = "sky", .control = Control::kAction, .label = "Sky", .action = Action::kPickSky,
@@ -151,16 +195,29 @@ std::vector<Setting> Rows() {
           "Cursors, fonts and the sky, laid out like Roblox's content folder."),
       Act("textures_folder", Action::kOpenTexturesFolder, "Open textures folder",
           "Replacement textures, named by the texture they replace."),
-      Pick("performance.gamemode", "GameMode", "Ask Feral GameMode to tune the system while you play.", kGameMode),
-      Toggle("performance.mangohud", "MangoHud",
-             "Show the MangoHud overlay on Vulkan backends. MangoHud must be installed."),
-      Toggle("performance.cull_small_shadows", "Skip tiny shadows",
-             "Objects under 8 pixels on screen cast no shadow. Cuts shadow draws in crowded places."),
-      Pick("performance.encode_thread", "Draw on a second thread",
-           "Turn Roblox's draw calls into Vulkan on a thread of their own, which frees its main thread.",
-           kEncodeThread),
-      Number("performance.memory_limit_mb", "Memory limit", "Hard cap in MiB for Nightcap and Roblox. 0 is no cap.",
-             256),
+      Tip(Pick("performance.gamemode", "GameMode", "Ask Feral GameMode to tune the system while you play.",
+               kGameMode),
+          "Feral GameMode switches your system to a faster profile\n"
+          "while you play. It must be installed to do anything."),
+      Tip(Toggle("performance.mangohud", "MangoHud",
+                 "Show the MangoHud overlay on Vulkan backends. MangoHud must be installed."),
+          "An on-screen overlay with frame rate, frame times and CPU\n"
+          "and GPU load. MangoHud must be installed."),
+      Tip(Toggle("performance.cull_small_shadows", "Skip tiny shadows",
+                 "Objects under 8 pixels on screen cast no shadow. Cuts shadow draws in crowded places."),
+          "Objects smaller than 8 pixels on screen stop casting shadows.\n"
+          "Hard to notice, and it saves work in crowded servers."),
+      Tip(Pick("performance.encode_thread", "Draw on a second thread",
+               "Turn Roblox's draw calls into Vulkan on a thread of their own, which frees its main thread.",
+               kEncodeThread),
+          "Moves part of the drawing work off the game's main thread.\n"
+          "Helps when the CPU holds the frame rate back. Automatic\n"
+          "turns it on with 4 or more CPU threads."),
+      Tip(Number("performance.memory_limit_mb", "Memory limit",
+                 "Hard cap in MiB for Nightcap and Roblox. 0 is no cap.", 256),
+          "The most memory the game may use. If it goes over, the game\n"
+          "closes. Keeps a runaway game from slowing your whole system.\n"
+          "0 means no limit."),
       {.key = "audio.output_device", .control = Control::kDevice, .label = "Output device", .choices = kOutputDevices},
       {.key = "audio.input_device", .control = Control::kDevice, .label = "Input device",
        .help = "Off keeps the microphone closed.", .choices = kInputDevices},
@@ -178,12 +235,17 @@ std::vector<Setting> Rows() {
       {.key = "network.proxy_password", .control = Control::kSecret, .label = "Proxy password",
        .help = "Saved as plain text in config.yaml.", .active_when_any = kNeedsUsername,
        .inactive_reason = "Needs a username", .unset_writes_empty = true},
-      {.key = "network.ca_bundle", .control = Control::kFile, .label = "CA bundle (PEM)"},
+      {.key = "network.ca_bundle", .control = Control::kFile, .label = "CA bundle (PEM)",
+       .tip = "Only needed if a proxy or security tool checks your traffic\n"
+              "with its own certificate. Pick that certificate file here\n"
+              "so Roblox trusts it."},
       Toggle("integrations.discord_rpc.enabled", "Show activity in Discord",
              "Never signs in to Discord or reads an account token."),
       Toggle("integrations.discord_rpc.show_place_name", "Show the experience name"),
       Toggle("integrations.discord_rpc.show_elapsed_time", "Show elapsed time"),
-      Text("integrations.discord_rpc.application_id", "Application ID"),
+      Tip(Text("integrations.discord_rpc.application_id", "Application ID"),
+          "The ID of your own Discord app, to show its name and images\n"
+          "in your status. Leave empty to use Nightcap's."),
       Toggle("integrations.discord_rpc.join.enabled", "Let friends join",
              "Adds a button that opens the experience you are in."),
       Toggle("integrations.discord_rpc.join.public_servers_only", "Public servers only",
@@ -201,7 +263,10 @@ std::vector<Setting> Rows() {
       Text("integrations.discord_rpc.images.small_text", "Small image text"),
       Toggle("integrations.fleasion.enabled", "Use Fleasion",
              "Trust Fleasion's certificate without editing Roblox files."),
-      Pick("integrations.fleasion.proxy_mode", "Routing", "Match the mode set in Fleasion.", kRouting),
+      Tip(Pick("integrations.fleasion.proxy_mode", "Routing", "Match the mode set in Fleasion.", kRouting),
+          "Must match the mode set in Fleasion.\n"
+          "• Proxy: Roblox connects through Fleasion's proxy\n"
+          "• Hosts file: Fleasion redirects Roblox with your hosts file"),
       {.key = "integrations.fleasion.proxy_port", .control = Control::kNumber, .label = "Proxy port",
        .help = "Fleasion's local proxy port, used by Proxy routing.", .step = 1,
        .active_when_any = kNeedsProxyRouting, .inactive_reason = "Only used by Proxy routing"},
@@ -226,9 +291,13 @@ std::vector<Setting> Rows() {
            kVrModes),
       {.key = "vr.runtime", .control = Control::kChoiceOrFile, .label = "OpenXR runtime",
        .help = "Automatic uses the system's active runtime. Custom manifest takes a runtime's JSON file.",
+       .tip = "The program that connects to your headset, such as SteamVR\n"
+              "or Monado. Automatic uses the one your system has active.",
        .choices = kVrRuntimes},
-      Number("vr.render_scale", "Render scale",
-             "Eye image size as a percentage of what the headset recommends. Lower is faster.", 5),
+      Tip(Number("vr.render_scale", "Render scale",
+                 "Eye image size as a percentage of what the headset recommends. Lower is faster.", 5),
+          "Each eye's image size, compared with what the headset suggests.\n"
+          "Lower for more frames, higher for a sharper picture."),
       {.key = "vr.frame_rate_limit", .control = Control::kFrameRate, .label = "Frame rate limit",
        .help = "Headset lets the headset's refresh rate pace frames.", .choices = kVrFrameRates},
       Pick("vr.hand_pose", "Hands follow", "Pointing follows where the controller points; Grip follows the handle.",

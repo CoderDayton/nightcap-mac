@@ -71,6 +71,7 @@ SettingItem::SettingItem(const Setting& setting, ConfigController* controller)
 QString SettingItem::key() const { return ToQString(setting_.key); }
 QString SettingItem::label() const { return ToQString(setting_.label); }
 QString SettingItem::help() const { return ToQString(setting_.help); }
+QString SettingItem::tip() const { return ToQString(setting_.tip); }
 QString SettingItem::inactiveReason() const { return ToQString(setting_.inactive_reason); }
 
 QVariantList SettingItem::choices() const {

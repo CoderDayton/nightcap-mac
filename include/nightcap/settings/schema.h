@@ -79,6 +79,8 @@ struct Setting {
   Control control = Control::kAction;
   std::string_view label{};
   std::string_view help{};
+  // Advice shown behind a "?" next to the label, such as the values to start from.
+  std::string_view tip{};
   std::span<const Choice> choices{};
   std::span<const Alias> aliases{};
   std::int64_t minimum = 0;
