@@ -65,7 +65,9 @@
 #include "nightcap/diagnostics/support_bundle.h"
 #include "nightcap/graphics/custom_font.h"
 #include "nightcap/settings/replacements.h"
+#include "nightcap/graphics/pacing.h"
 #include "nightcap/graphics/present_mode_policy.h"
+#include "nightcap/metal/layer.h"
 #include "nightcap/network/fleasion.h"
 #ifdef NIGHTCAP_HAS_SKY_PACK
 #include "nightcap/settings/sky.h"
@@ -466,6 +468,11 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
     nightcap::darwin::appkit::set_game_session_active(event.kind == Kind::kJoining);
     // glibc keeps what the last game freed in its arenas until trimmed.
     malloc_trim(0);
+  }
+  if (event.kind == Kind::kPlaying) {
+    // Frame reports then cover play alone, not the load into the game.
+    nightcap::metal::RestartFrameReport();
+    nightcap::graphics::pacing::RestartWindow();
   }
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
   if (overlay != nullptr) overlay->OnGameEvent(event);

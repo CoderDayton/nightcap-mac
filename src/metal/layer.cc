@@ -39,12 +39,29 @@ void RecordProfiledFrame(perf::TraceWriter* trace, std::uint64_t present_start_n
   }
 }
 
+struct FrameWindow {
+  std::mutex lock;
+  std::array<std::uint32_t, 101> histogram{};
+  std::uint64_t previous_ns = 0, window_start_ns = 0, frames = 0, slow = 0, hitches = 0;
+  double worst_ms = 0;
+
+  void Clear(std::uint64_t start_ns) {
+    histogram.fill(0);
+    window_start_ns = start_ns;
+    frames = slow = hitches = 0;
+    worst_ms = 0;
+  }
+};
+
+FrameWindow& Window() {
+  static auto* const window = new FrameWindow;
+  return *window;
+}
+
 void SummarizeFrame(std::uint64_t now_ns) {
   constexpr std::uint64_t kWindowNs = 60'000'000'000ULL;
-  static std::mutex lock;
-  static std::array<std::uint32_t, 101> histogram{};
-  static std::uint64_t previous_ns = 0, window_start_ns = 0, frames = 0, slow = 0, hitches = 0;
-  static double worst_ms = 0;
+  FrameWindow& w = Window();
+  auto& [lock, histogram, previous_ns, window_start_ns, frames, slow, hitches, worst_ms] = w;
   const std::lock_guard guard(lock);
   if (previous_ns == 0) {
     previous_ns = window_start_ns = now_ns;
@@ -65,11 +82,11 @@ void SummarizeFrame(std::uint64_t now_ns) {
     for (std::size_t i = 0; i + 1 < histogram.size(); ++i) {
       seen += histogram[i];
       if (seen > target) {
-        std::snprintf(text.data(), text.size(), "<%zums", i + 1);
+        std::snprintf(text.data(), text.size(), "<%ums", static_cast<unsigned char>(i + 1));
         return text;
       }
     }
-    std::snprintf(text.data(), text.size(), ">=%zums", histogram.size() - 1);
+    std::snprintf(text.data(), text.size(), ">=%ums", static_cast<unsigned char>(histogram.size() - 1));
     return text;
   };
   const double seconds = static_cast<double>(now_ns - window_start_ns) / 1e9;
@@ -97,10 +114,7 @@ void SummarizeFrame(std::uint64_t now_ns) {
   const double acquire_us = us(waits.acquire_ns), submit_us = us(waits.submit_ns), present_us = us(waits.present_ns);
   std::fprintf(stderr, "[driver] per frame: acquire %.0fus, submit %.0fus, present %.0fus, frame %.0fus\n", acquire_us,
                submit_us, present_us, 1e6 * seconds / static_cast<double>(frames));
-  histogram.fill(0);
-  window_start_ns = now_ns;
-  frames = slow = hitches = 0;
-  worst_ms = 0;
+  w.Clear(now_ns);
 }
 
 thread_local bool t_present_thread = false;
@@ -371,6 +385,18 @@ void Layer::DrawOverlay(graphics::VulkanSwapchain::Frame& frame, const graphics:
     std::fprintf(stderr, "[nightcap] overlay off: %s\n", drawn.error().message.c_str());
     overlay_.reset();
     overlay_failed_ = true;
+  }
+}
+
+void RestartFrameReport() {
+  FrameWindow& w = Window();
+  const std::lock_guard guard(w.lock);
+  w.Clear(w.previous_ns);
+  (void)EncodeTotalsNow().Take();
+  (void)TakeEncodeThreadCost();
+  graphics::DriverWaits& waits = graphics::DriverWaitTotals();
+  for (std::atomic<std::uint64_t>* ns : {&waits.acquire_ns, &waits.submit_ns, &waits.present_ns}) {
+    ns->store(0, std::memory_order_relaxed);
   }
 }
 

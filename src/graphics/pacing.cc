@@ -141,6 +141,22 @@ rusage Minus(const rusage& a, const rusage& b) {
 
 double Ms(double ns) { return ns / 1e6; }
 
+void Clear(Report& r) {
+  r.all = {};
+  r.late = {};
+  r.worst_overshoot = 0;
+  r.other_threads = 0;
+  r.fence = {};
+  r.handlers = {};
+  r.wake = {};
+  r.main_items.clear();
+  r.blame.clear();
+  r.spreads = {};
+  r.present = {};
+  r.tick_late = {};
+  r.ticks_early = r.ticks_over_500us = 0;
+}
+
 void Print(Report& r, std::uint64_t now_ns) {
   const double seconds = static_cast<double>(now_ns - r.window_start_ns) / 1e9;
   const auto per = [](const Sums& s, double v) { return s.frames == 0 ? 0.0 : v / static_cast<double>(s.frames); };
@@ -173,13 +189,6 @@ void Print(Report& r, std::uint64_t now_ns) {
   std::fprintf(stderr, "[pacing] present thread: %llu presents, queued->start %.0fus avg %.0fus worst, present %.0fus avg %.0fus worst\n",
                static_cast<unsigned long long>(r.present.count), r.wake.Mean() / 1e3, r.wake.worst / 1e3,
                r.present.Mean() / 1e3, r.present.worst / 1e3);
-  r.all = {};
-  r.late = {};
-  r.worst_overshoot = 0;
-  r.other_threads = 0;
-  r.fence = {};
-  r.handlers = {};
-  r.wake = {};
   std::fprintf(stderr, "[pacing] display link: %llu ticks, late %.0fus avg %.0fus worst, %llu over 0.5ms, %llu early\n",
                static_cast<unsigned long long>(r.tick_late.count + r.ticks_early), r.tick_late.Mean() / 1e3,
                r.tick_late.worst / 1e3, static_cast<unsigned long long>(r.ticks_over_500us),
@@ -210,12 +219,7 @@ void Print(Report& r, std::uint64_t now_ns) {
     std::fprintf(stderr, "[pacing] late timer (>0.5ms) while running %-30s %6llu times, %7.0fms late in total\n", name.c_str(),
                  static_cast<unsigned long long>(b.count), ns / 1e6);
   }
-  r.main_items.clear();
-  r.blame.clear();
-  r.spreads = {};
-  r.present = {};
-  r.tick_late = {};
-  r.ticks_early = r.ticks_over_500us = 0;
+  Clear(r);
   r.window_start_ns = now_ns;
 }
 
@@ -277,6 +281,13 @@ void EndFrame() {
     }
   }
   if (now - r.window_start_ns >= kWindowNs) Print(r, now);
+}
+
+void RestartWindow() {
+  Report& r = Shared();
+  const std::lock_guard guard(r.lock);
+  Clear(r);
+  r.window_start_ns = 0;
 }
 
 void GpuDone(std::uint64_t submitted_ns, std::uint64_t fence_ns, std::uint64_t handlers_ns) {

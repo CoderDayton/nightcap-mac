@@ -82,6 +82,10 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
   std::uint32_t held_ = 0;
 };
 
+// Starts a new [frames] window now, so the next one leaves out what came before
+// (the load into a game).
+void RestartFrameReport();
+
 }
 
 #endif

@@ -77,6 +77,9 @@ class Timed {
 };
 
 void EndFrame();
+// Starts a new report window now, so the next one leaves out what came before
+// (the load into a game).
+void RestartWindow();
 void GpuDone(std::uint64_t submitted_ns, std::uint64_t fence_ns, std::uint64_t handlers_ns);
 void Presented(std::uint64_t queued_ns, std::uint64_t started_ns, std::uint64_t finished_ns);
 void DisplayTick(std::int64_t late_ns);
