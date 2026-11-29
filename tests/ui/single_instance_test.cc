@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <thread>
 
@@ -40,6 +41,34 @@ TEST(SingleInstanceTest, TheSecondLaunchAsksTheFirstToRaise) {
   second.join();
   EXPECT_EQ(role.load(), static_cast<int>(Role::kSecond));
   EXPECT_EQ(tokens, QStringList{QStringLiteral("token-1")});
+}
+
+TEST(SingleInstanceTest, TheSecondLaunchPassesThePageItAskedFor) {
+  const ScratchDir runtime;
+  SingleInstance first(SocketIn(runtime));
+  ASSERT_EQ(first.Claim(), Role::kFirst);
+  first.Watch();
+  QStringList pages;
+  QString token = QStringLiteral("unset");
+  QObject::connect(&first, &SingleInstance::raiseRequested, [&](const QString& given, const QString& page) {
+    token = given;
+    pages.append(page);
+  });
+  for (const char* page : {"settings", "home", "bogus"}) {
+    std::atomic<bool> done{false};
+    std::thread second([&] {
+      SingleInstance other(SocketIn(runtime));
+      (void)other.Claim("token-2", page);
+      done = true;
+    });
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_TRUE(QTest::qWaitFor([&] { return done.load(); }, 10000));
+    second.join();
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(200)) << "no wait for a second line";
+  }
+  EXPECT_EQ(token, QStringLiteral("token-2"));
+  EXPECT_EQ(pages, (QStringList{QStringLiteral("settings"), QStringLiteral("home"), QString()}))
+      << "an unknown page raises without switching";
 }
 
 TEST(SingleInstanceTest, ALaunchWithoutATokenStillRaises) {

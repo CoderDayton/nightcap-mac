@@ -18,7 +18,8 @@ class SettingsApp {
   bool Load(const QString& start_page);
   QQuickWindow* window() const { return window_; }
   QQmlApplicationEngine& engine() { return engine_; }
-  void Raise(const QString& activation_token = QString());
+  // `page` "home" shows Home, "settings" the settings pages; empty leaves the view as it is.
+  void Raise(const QString& activation_token = QString(), const QString& page = QString());
 
  private:
   Backend* backend_;

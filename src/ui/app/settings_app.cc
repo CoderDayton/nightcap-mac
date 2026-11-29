@@ -18,8 +18,13 @@ bool SettingsApp::Load(const QString& start_page) {
   return window_ != nullptr;
 }
 
-void SettingsApp::Raise(const QString& activation_token) {
+void SettingsApp::Raise(const QString& activation_token, const QString& page) {
   if (window_ == nullptr) return;
+  if (!page.isEmpty()) {
+    // Main.qml's show() keeps the unsaved-FFlags guard; "" is the settings page last open.
+    const QString view = page == QStringLiteral("home") ? page : QString();
+    QMetaObject::invokeMethod(window_, "show", Q_ARG(QString, view));
+  }
   if (window_->visibility() == QWindow::Minimized) window_->showNormal();
   PassActivationToken(*window_, activation_token);
   window_->raise();

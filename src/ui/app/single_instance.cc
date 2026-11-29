@@ -13,6 +13,7 @@
 
 #include <QCryptographicHash>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -26,6 +27,8 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view kRaise = "raise";
+// A second line, so a window from before pages reads only the first and still raises.
+constexpr std::string_view kPage = "page ";
 constexpr std::size_t kMessageLimit = 255;
 constexpr int kConnectTries = 40;
 constexpr useconds_t kConnectPause = 50'000;
@@ -55,11 +58,16 @@ sockaddr_un Address(const fs::path& socket) {
   return address;
 }
 
-bool Ask(const fs::path& socket, std::string_view token) {
+bool Ask(const fs::path& socket, std::string_view token, std::string_view page) {
   const sockaddr_un address = Address(socket);
+  constexpr std::size_t kPageMax = 16;
+  token = token.substr(0, token.find('\n'));
+  page = page.substr(0, std::min(page.find('\n'), kPageMax));
   std::string message(kRaise);
-  if (!token.empty()) message.append(" ").append(token.substr(0, kMessageLimit - kRaise.size() - 2));
+  const std::size_t room = kMessageLimit - kRaise.size() - 3 - kPage.size() - kPageMax;
+  if (!token.empty()) message.append(" ").append(token.substr(0, room));
   message.push_back('\n');
+  message.append(kPage).append(page).push_back('\n');
   for (int attempt = 0; attempt < kConnectTries; ++attempt) {
     const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return false;
@@ -108,7 +116,7 @@ void SingleInstance::Release() {
   lock_ = -1;
 }
 
-SingleInstance::Role SingleInstance::Claim(std::string_view activation_token) {
+SingleInstance::Role SingleInstance::Claim(std::string_view activation_token, std::string_view page) {
   if (server_ >= 0) return Role::kFirst;
   if (socket_.empty() || socket_.native().size() >= sizeof(sockaddr_un{}.sun_path)) return Role::kUnavailable;
   const fs::path folder = socket_.parent_path();
@@ -120,7 +128,7 @@ SingleInstance::Role SingleInstance::Claim(std::string_view activation_token) {
   if (::flock(lock_, LOCK_EX | LOCK_NB) != 0) {
     ::close(lock_);
     lock_ = -1;
-    if (!Ask(socket_, activation_token)) std::fprintf(stderr, "[settings] the open Settings window did not answer\n");
+    if (!Ask(socket_, activation_token, page)) std::fprintf(stderr, "[launcher] the open launcher window did not answer\n");
     return Role::kSecond;
   }
   ::unlink(socket_.c_str());
@@ -147,7 +155,7 @@ void SingleInstance::OnPeer() {
   if (SameUser(peer)) {
     LimitWait(peer, 250);
     char buffer[kMessageLimit + 1];
-    while (message.size() < kMessageLimit && message.find('\n') == std::string::npos) {
+    while (message.size() < kMessageLimit && std::ranges::count(message, '\n') < 2) {
       const ssize_t got = ::recv(peer, buffer, kMessageLimit - message.size(), 0);
       if (got <= 0) break;
       message.append(buffer, static_cast<std::size_t>(got));
@@ -160,7 +168,14 @@ void SingleInstance::OnPeer() {
   ::close(peer);
   if (!raise) return;
   const std::string token = end > kRaise.size() ? message.substr(kRaise.size() + 1, end - kRaise.size() - 1) : "";
-  emit raiseRequested(QString::fromStdString(token));
+  std::string_view rest = std::string_view(message).substr(end + 1);
+  rest = rest.substr(0, rest.find('\n'));
+  QString page;
+  if (rest.starts_with(kPage)) {
+    const std::string_view named = rest.substr(kPage.size());
+    if (named == "home" || named == "settings") page = QString::fromLatin1(named.data(), static_cast<qsizetype>(named.size()));
+  }
+  emit raiseRequested(QString::fromStdString(token), page);
 }
 
 }

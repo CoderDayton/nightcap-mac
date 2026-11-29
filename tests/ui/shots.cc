@@ -192,7 +192,14 @@ bool ShootLauncher(const QString& out, const QString& theme) {
       ok = Save(window, QStringLiteral("%1/%2-%3x%4-%5.png").arg(out, theme).arg(size.width).arg(size.height).arg(view)) && ok;
     }
   }
-  window->setProperty("view", QStringLiteral("home"));
+  // A second launch's page reaches the open window through Raise.
+  app.Raise({}, QStringLiteral("settings"));
+  const bool to_settings = window->property("view").toString().isEmpty();
+  app.Raise({}, QStringLiteral("home"));
+  if (!to_settings || window->property("view").toString() != QStringLiteral("home")) {
+    std::fprintf(stderr, "[shots] Raise did not switch the launcher's page\n");
+    ok = false;
+  }
   std::filesystem::remove(installed);
   backend.updates()->load();
   for (const Size& size : {kSizes[1], kSizes[2]}) {

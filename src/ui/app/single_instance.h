@@ -26,11 +26,13 @@ class SingleInstance : public QObject {
   explicit SingleInstance(std::filesystem::path socket, QObject* parent = nullptr);
   ~SingleInstance() override;
 
-  Role Claim(std::string_view activation_token = {});
+  // `page` ("home" or "settings") goes to the open window; an older one ignores it.
+  Role Claim(std::string_view activation_token = {}, std::string_view page = {});
   void Watch();
 
  signals:
-  void raiseRequested(const QString& activation_token);
+  // `page` is empty when the launch named none, or one this window doesn't know.
+  void raiseRequested(const QString& activation_token, const QString& page);
 
  private:
   void OnPeer();

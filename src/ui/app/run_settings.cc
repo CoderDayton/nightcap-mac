@@ -22,7 +22,8 @@ int RunLauncher(const Arguments& arguments, int& argc, char** argv) {
   const runtime::ProcessEnvironment environment;
   BackendOptions options = BackendOptions::FromEnvironment(environment);
   SingleInstance instance(SingleInstance::SocketFor(environment, options.config_root));
-  if (instance.Claim(environment.GetOr("XDG_ACTIVATION_TOKEN", "")) == SingleInstance::Role::kSecond) return 0;
+  const std::string_view page = arguments.page == StartPage::kHome ? "home" : "settings";
+  if (instance.Claim(environment.GetOr("XDG_ACTIVATION_TOKEN", ""), page) == SingleInstance::Role::kSecond) return 0;
 
   ChooseRenderer();
   ChoosePlatformTheme();
@@ -36,7 +37,7 @@ int RunLauncher(const Arguments& arguments, int& argc, char** argv) {
     return kExitFailed;
   }
   QObject::connect(&instance, &SingleInstance::raiseRequested, &application,
-                   [&settings](const QString& token) { settings.Raise(token); });
+                   [&settings](const QString& token, const QString& asked) { settings.Raise(token, asked); });
   instance.Watch();
   ReportFirstFrame(settings.window(), started);
   return QCoreApplication::exec();
