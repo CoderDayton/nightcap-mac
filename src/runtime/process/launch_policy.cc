@@ -13,6 +13,7 @@ LaunchPolicyReport ApplyLaunchPolicy() {
   LaunchPolicyReport report;
   LeaveRealTimeScheduling(report);
   RaiseCpuTimeLimit(report);
+  ReserveDescriptorTable(report);
   std::string error;
   for (const std::string& name : ClearMimallocEnvironment(&error)) {
     report.notes.push_back("inherited " + name + " cleared before the client's mimalloc reads it");

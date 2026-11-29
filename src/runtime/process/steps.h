@@ -14,5 +14,6 @@ inline std::string ErrnoText(int error) { return std::strerror(error); }
 
 void LeaveRealTimeScheduling(LaunchPolicyReport& report);
 void RaiseCpuTimeLimit(LaunchPolicyReport& report);
+void ReserveDescriptorTable(LaunchPolicyReport& report);
 
 }

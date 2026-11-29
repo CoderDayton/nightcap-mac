@@ -1,10 +1,17 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <vector>
 
 #include "child_check.h"
 #include "nightcap/runtime/process/launch_policy.h"
@@ -46,6 +53,47 @@ int KeepsTheWatchdogAndItsSignal() {
   struct sigaction handler {};
   if (::sigaction(SIGXCPU, nullptr, &handler) != 0 || handler.sa_handler != SIG_DFL) return 12;
   return 0;
+}
+
+int OpenDescriptors() {
+  int open = 0;
+  for (int fd = 0; fd < 8192; ++fd) open += ::fcntl(fd, F_GETFD) != -1 ? 1 : 0;
+  return open;
+}
+
+// Growing the fd table in a threaded process waits out an RCU grace period,
+// about 10 ms each time it doubles; grown at launch, no later open waits.
+int OpensFdsWithoutGrowingTheTable() {
+  ::alarm(15);
+  const int before = OpenDescriptors();
+  (void)ApplyLaunchPolicy();
+  if (OpenDescriptors() != before) return 10;
+  std::atomic<bool> stop{false};
+  std::thread other([&] {
+    while (!stop) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  });
+  std::vector<int> fds;
+  double worst_ms = 0;
+  for (int i = 0; i < 600; ++i) {
+    const auto start = std::chrono::steady_clock::now();
+    const int fd = ::fcntl(0, F_DUPFD_CLOEXEC, 0);
+    worst_ms = std::max(worst_ms, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    if (fd < 0) break;
+    fds.push_back(fd);
+  }
+  stop = true;
+  other.join();
+  for (const int fd : fds) ::close(fd);
+  if (fds.size() != 600) return 11;
+  return worst_ms < 2.0 ? 0 : 12;
+}
+
+TEST(LaunchPolicyTest, ReservesTheFdTableSoLaterOpensDoNotStall) {
+  rlimit files{};
+  ASSERT_EQ(::getrlimit(RLIMIT_NOFILE, &files), 0);
+  if (files.rlim_cur < 1024) GTEST_SKIP() << "needs an fd limit of at least 1024";
+  if (::fcntl(0, F_GETFD) == -1) GTEST_SKIP() << "needs stdin open";
+  NIGHTCAP_EXPECT_IN_CHILD(OpensFdsWithoutGrowingTheTable);
 }
 
 TEST(LaunchPolicyTest, LiftsAnInheritedSoftCpuLimitBeforeItKills) {

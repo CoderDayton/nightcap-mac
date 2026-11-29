@@ -1,8 +1,11 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <fcntl.h>
 #include <sys/resource.h>
+#include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 
 #include "steps.h"
@@ -12,6 +15,32 @@ namespace {
 
 std::string Seconds(rlim_t limit) { return std::to_string(static_cast<unsigned long long>(limit)) + " s"; }
 
+// About 32 KB of kernel table, beyond what the client and the GPU driver
+// keep open.
+constexpr rlim_t kReservedDescriptors = 4096;
+
+}
+
+void ReserveDescriptorTable(LaunchPolicyReport& report) {
+  // The kernel grows the fd table by doubling, and in a threaded process
+  // each growth waits out an RCU grace period: 5-15 ms on whichever thread
+  // opened the fd, often the render thread in the driver's acquire. With one
+  // thread it costs nothing, and the table never shrinks.
+  rlimit limit{};
+  if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) return;
+  const rlim_t size = std::min(kReservedDescriptors, limit.rlim_cur);
+  if (size < 2) return;
+  const int source = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+  if (source < 0) {
+    report.problems.push_back("cannot reserve the fd table: " + ErrnoText(errno));
+    return;
+  }
+  // The lowest free fd at or above the top: never one already in use.
+  const int top = ::fcntl(source, F_DUPFD_CLOEXEC, static_cast<int>(size - 1));
+  const int error = errno;
+  if (top >= 0) ::close(top);
+  ::close(source);
+  if (top < 0) report.problems.push_back("cannot reserve the fd table: " + ErrnoText(error));
 }
 
 void RaiseCpuTimeLimit(LaunchPolicyReport& report) {
