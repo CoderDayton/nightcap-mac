@@ -13,4 +13,4 @@ add_library(Nightcap::Diagnostics ALIAS nightcap_diagnostics)
 target_include_directories(nightcap_diagnostics PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_diagnostics
   PUBLIC Nightcap::RuntimeSupport
-  PRIVATE Nightcap::Instance Nightcap::Perf nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+  PRIVATE Nightcap::Desktop Nightcap::Instance Nightcap::Perf nlohmann_json::nlohmann_json Nightcap::CompileOptions)

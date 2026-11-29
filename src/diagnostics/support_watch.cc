@@ -7,15 +7,23 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <span>
+#include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
+#include "nightcap/desktop/dialog.h"
+#include "nightcap/diagnostics/log_sanitizer.h"
 #include "nightcap/diagnostics/support_bundle.h"
+#include "nightcap/runtime/text_file.h"
 #include "process.h"
 
 namespace nightcap::diagnostics {
@@ -26,6 +34,8 @@ namespace fs = std::filesystem;
 constexpr auto kSettleStep = std::chrono::milliseconds(100);
 constexpr int kSettleRounds = 30;
 constexpr auto kStartGrace = std::chrono::seconds(5);
+constexpr std::size_t kCrashLogBytes = 64 * 1024;
+constexpr std::string_view kSignalLine = "nightcap: signal ";
 
 std::atomic<int> g_watch_fd{-1};
 
@@ -54,6 +64,111 @@ void wait_for_log_to_settle(const fs::path& log) {
   }
 }
 
+const char* crash_kind(int signal_number) {
+  switch (signal_number) {
+    case SIGSEGV: return "invalid memory access";
+    case SIGBUS: return "bus error";
+    case SIGILL: return "illegal instruction";
+    case SIGFPE: return "arithmetic error";
+    case SIGABRT: return "aborted";
+    default: return "fatal signal";
+  }
+}
+
+std::string_view trimmed(std::string_view text) {
+  while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
+  while (!text.empty() && (text.back() == ' ' || text.back() == '\r')) text.remove_suffix(1);
+  return text;
+}
+
+std::vector<std::string_view> lines_of(std::string_view text) {
+  std::vector<std::string_view> lines;
+  while (!text.empty()) {
+    const std::size_t end = text.find('\n');
+    lines.push_back(text.substr(0, end));
+    if (end == std::string_view::npos) break;
+    text.remove_prefix(end + 1);
+  }
+  return lines;
+}
+
+// "  rip 0x...  <library>+0x<offset>  <symbol>": "<library name>+0x<offset>".
+std::string_view crash_place(std::string_view rip_line) {
+  std::string_view rest = trimmed(rip_line);
+  if (!rest.starts_with("rip ")) return {};
+  rest = trimmed(rest.substr(4));
+  rest = trimmed(rest.substr(std::min(rest.find(' '), rest.size())));
+  const std::string_view place = rest.substr(0, rest.find(' '));
+  const std::size_t slash = place.rfind('/');
+  return slash == std::string_view::npos ? place : place.substr(slash + 1);
+}
+
+// A report line with each path cut to its file name, and without the Mach-O
+// header symbol that stands in for "no symbol".
+std::string short_line(std::string_view line) {
+  std::string out;
+  for (std::string_view rest = trimmed(line); !rest.empty();) {
+    const std::size_t end = rest.find(' ');
+    std::string_view word = rest.substr(0, end);
+    rest = end == std::string_view::npos ? std::string_view() : rest.substr(end + 1);
+    if (word.empty() || word == "__mh_execute_header") continue;
+    if (const std::size_t slash = word.rfind('/'); slash != std::string_view::npos) word.remove_prefix(slash + 1);
+    if (!out.empty()) out += ' ';
+    out += word;
+  }
+  return out;
+}
+
+constexpr std::size_t kSnippetFrames = 10, kSnippetStackWords = 6;
+
+// The signal line and the frames under it; the raw stack words only when the
+// frame chain gave nothing.
+std::string crash_snippet(std::span<const std::string_view> report) {
+  std::string frames, stack;
+  std::size_t frame_count = 0, stack_count = 0;
+  for (const std::string_view line : report.subspan(1)) {
+    const std::string_view text = trimmed(line);
+    const bool frame = text.starts_with("rip ") || text.starts_with("frame ");
+    if (!frame && !text.starts_with("stack ")) break;
+    if (frame && frame_count++ < kSnippetFrames) frames += short_line(text) + "\n";
+    if (!frame && stack_count++ < kSnippetStackWords) stack += short_line(text) + "\n";
+  }
+  std::string snippet = std::string(trimmed(report.front())) + "\n" + (frame_count > 1 ? frames : frames + stack);
+  snippet.pop_back();
+  return snippet;
+}
+
+// The forms glibc, assert(), libstdc++ and libc++abi print just before an
+// abort. Any other line could be unrelated output.
+bool says_why_it_aborted(std::string_view text) {
+  for (const std::string_view start : {"double free", "corrupted ", "Fatal glibc error", "terminate called",
+                                       "libc++abi: ", "*** ", "pure virtual method called"}) {
+    if (text.starts_with(start)) return true;
+  }
+  return text.find("(): ") != std::string_view::npos || text.find("Assertion `") != std::string_view::npos;
+}
+
+// An uncaught exception's what() wins over the terminate line above it.
+std::string_view abort_message(std::span<const std::string_view> before) {
+  for (auto line = before.rbegin(); line != before.rend() && line - before.rbegin() < 8; ++line) {
+    const std::string_view text = trimmed(*line);
+    if (text.starts_with("what():")) return trimmed(text.substr(7));
+    if (says_why_it_aborted(text)) return text;
+  }
+  return {};
+}
+
+void show_crash_dialog(const runtime::Environment& environment, const runtime::Paths& paths,
+                       const fs::path& source_log, int signal_number, const fs::path& bundle) {
+  const std::optional<desktop::DialogHelper> helper = desktop::DialogHelper::Find(environment);
+  if (!helper) return;
+  const std::string home = paths.home().string();
+  const std::string log =
+      SanitizeSupportLog(runtime::ReadTextTail(source_log, kCrashLogBytes).value_or(std::string()), home);
+  const std::string message = CrashDialogMessage(log, signal_number);
+  (void)helper->Show(desktop::DialogKind::kFailure, desktop::DialogText(message), bundle);
+}
+
 bool starts_with_any(std::string_view entry, std::initializer_list<std::string_view> names) {
   for (const std::string_view name : names) {
     if (entry.size() > name.size() && entry.starts_with(name) && entry[name.size()] == '=') return true;
@@ -71,6 +186,7 @@ void SupportRecords::Feed(std::string_view bytes) {
     const int value = static_cast<unsigned char>(partial_[at + 1]);
     if (kind == 'S') crash_ = SupportOutcome{true, value};
     if (kind == 'E') exit_ = SupportOutcome{false, value};
+    if (kind == 'Q') quitting_ = true;
   }
   partial_.erase(0, at);
 }
@@ -79,6 +195,27 @@ std::optional<SupportBundleRequest> SupportRecords::Request() const {
   if (crash_) return SupportBundleRequest{SupportReason::kCrash, 128 + crash_->value, {}};
   if (exit_ && exit_->value != 0) return SupportBundleRequest{SupportReason::kExitFailure, exit_->value, {}};
   return std::nullopt;
+}
+
+std::string CrashDialogMessage(std::string_view log, int signal_number) {
+  const std::vector<std::string_view> lines = lines_of(log);
+  std::size_t at = lines.size();
+  while (at > 0 && !lines[at - 1].starts_with(kSignalLine)) --at;
+  std::string text = std::string("Roblox crashed: ") + crash_kind(signal_number);
+  std::string error;
+  if (at > 0) {
+    const std::string_view place = at < lines.size() ? crash_place(lines[at]) : std::string_view();
+    const std::string_view library = place.substr(0, place.find('+'));
+    if (!library.empty()) text += " in " + std::string(library == "RobloxPlayer" ? "Roblox" : library);
+    if (signal_number == SIGABRT) {
+      const std::string_view said = abort_message(std::span(lines).first(at - 1));
+      if (!said.empty()) error = std::string(said) + "\n";
+    }
+    error += crash_snippet(std::span(lines).subspan(at - 1));
+  } else {
+    error = "signal " + std::to_string(signal_number);
+  }
+  return text + ".\nNightcap saved a crash report. Attach its files when you report the problem.\n\n" + error;
 }
 
 int WatchSupportChannel(const runtime::Environment& environment, const runtime::Paths& paths, int fd,
@@ -99,6 +236,9 @@ int WatchSupportChannel(const runtime::Environment& environment, const runtime::
   if (!collected) {
     std::fprintf(stderr, "[nightcap] support bundle: %s\n", collected.error().message.c_str());
     return 1;
+  }
+  if (request->reason == SupportReason::kCrash && !records.quitting() && *collected) {
+    show_crash_dialog(environment, paths, source_log, request->exit_code - 128, **collected);
   }
   return 0;
 }
@@ -188,5 +328,7 @@ SupportWatch::~SupportWatch() {
 void SupportWatch::ReportExit(int status) noexcept { send_record('E', status); }
 
 void SupportWatch::ReportSignal(int signal_number) noexcept { send_record('S', signal_number); }
+
+void SupportWatch::ReportQuitting() noexcept { send_record('Q', 0); }
 
 }

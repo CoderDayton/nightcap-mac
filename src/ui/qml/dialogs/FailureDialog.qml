@@ -27,7 +27,7 @@ DialogFrame {
             text: dialog.session.details
             font.family: "monospace"
             font.pixelSize: Style.textSmall
-            wrapMode: Text.WrapAnywhere
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             elide: Text.ElideRight
             opacity: 0.8
             Accessible.name: qsTr("Details")

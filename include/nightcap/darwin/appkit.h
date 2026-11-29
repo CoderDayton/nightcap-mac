@@ -222,6 +222,8 @@ void reset_app_launch_for_testing();
 std::vector<std::string> take_app_links_for_testing();
 
 void request_app_quit();
+// True once the app was asked to quit: by Nightcap, the window or the client.
+bool app_quit_asked();
 
 loader::HostLibrary make_appkit();
 loader::HostLibrary make_quartzcore();

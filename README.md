@@ -157,7 +157,9 @@ lists every key.
 
 - The log of the last session is `~/.local/state/nightcap/logs/latest.log`.
 - A crash leaves a support bundle in `~/.local/state/nightcap/support/`, with
-  folder names and links removed. It's never uploaded.
+  folder names and links removed. It's never uploaded. A crash during play
+  also opens a dialog with the error and a button to the bundle; one after you
+  quit doesn't.
 - If a Roblox update breaks something, `nightcap-updater rollback` goes back to
   the previous build.
 - Ask on [Discord](https://discord.gg/DbAUG9hBFU).

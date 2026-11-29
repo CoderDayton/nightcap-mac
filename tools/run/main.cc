@@ -265,6 +265,7 @@ void describe(const char* label, std::uintptr_t address) {
 void report_crash(int sig, siginfo_t* info, void* context) {
   static std::atomic<bool> reporting{false};
   if (reporting.exchange(true)) return;
+  if (nightcap::darwin::app_quit_asked()) nightcap::diagnostics::SupportWatch::ReportQuitting();
   nightcap::diagnostics::SupportWatch::ReportSignal(sig);
   const auto* regs = &static_cast<ucontext_t*>(context)->uc_mcontext;
   const auto rip = static_cast<std::uintptr_t>(regs->gregs[REG_RIP]);
@@ -321,6 +322,8 @@ bool g_support_watch = false;
 
 void on_client_exit(int status) {
   nightcap::run::flush_cookie_storage();
+  // A crash in the client's exit handlers comes after the player quit.
+  if (g_support_watch) nightcap::diagnostics::SupportWatch::ReportQuitting();
   if (g_support_watch) nightcap::diagnostics::SupportWatch::ReportExit(status);
 }
 
@@ -329,10 +332,16 @@ void report_launch_policy(const nightcap::runtime::LaunchPolicyReport& report) {
   for (const std::string& problem : report.problems) std::fprintf(stderr, "[nightcap] launch problem: %s\n", problem.c_str());
 }
 
-std::optional<nightcap::diagnostics::SupportWatch> start_support_watch(const nightcap::diagnostics::SessionLog& log) {
+std::optional<nightcap::diagnostics::SupportWatch> start_support_watch(const nightcap::diagnostics::SessionLog& log, bool headless) {
   if (!log.active()) return std::nullopt;
   std::vector<std::string> environment;
-  for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) environment.emplace_back(*entry);
+  bool headless_set = false;
+  for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
+    environment.emplace_back(*entry);
+    headless_set = headless_set || environment.back().starts_with("NIGHTCAP_HEADLESS=");
+  }
+  // Headless from config.yaml alone: the watcher must not open a crash dialog.
+  if (headless && !headless_set) environment.emplace_back("NIGHTCAP_HEADLESS=1");
   nightcap::Result<nightcap::diagnostics::SupportWatch> watch =
       nightcap::diagnostics::SupportWatch::Start({self_program(), std::move(environment), log.path(), log.terminal_stderr()});
   if (!watch) {
@@ -1106,7 +1115,7 @@ int main(int argc, char** argv, char** envp) {
     session = start_session(environment, paths, &headless, link, &forwarded);
     if (!session) return forwarded ? 0 : 1;
     sync_app_menu(environment, paths, session->settings, headless);
-    session->support_watch = start_support_watch(session->log);
+    session->support_watch = start_support_watch(session->log, headless);
     report_launch_policy(launch_policy);
     if (!start_performance(session->settings, performance)) return 1;
     nightcap::darwin::set_open_url_source(take_launch_links);

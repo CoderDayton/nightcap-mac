@@ -46,12 +46,20 @@ class SupportRecords {
  public:
   void Feed(std::string_view bytes);
   std::optional<SupportBundleRequest> Request() const;
+  // A crash after the app was asked to quit costs the player nothing.
+  bool quitting() const { return quitting_; }
 
  private:
   std::string partial_;
+  bool quitting_ = false;
   std::optional<SupportOutcome> crash_;
   std::optional<SupportOutcome> exit_;
 };
+
+// The crash dialog's text from the end of a session log: what failed and in
+// which library, then the error itself (an abort's message, the signal line
+// and its frames). The dialog's folder button opens the report.
+std::string CrashDialogMessage(std::string_view log, int signal_number);
 
 int WatchSupportChannel(const runtime::Environment& environment, const runtime::Paths& paths, int fd,
                         const std::filesystem::path& source_log);
@@ -77,6 +85,7 @@ class SupportWatch {
 
   static void ReportExit(int status) noexcept;
   static void ReportSignal(int signal_number) noexcept;
+  static void ReportQuitting() noexcept;
 
  private:
   explicit SupportWatch(int fd) : fd_(fd) {}

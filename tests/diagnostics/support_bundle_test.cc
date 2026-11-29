@@ -169,6 +169,81 @@ TEST(SupportRecordsTest, ACrashAnywhereWins) {
   EXPECT_EQ(failed->exit_code, 3);
 }
 
+TEST(SupportRecordsTest, NotesACrashWhileQuitting) {
+  using namespace std::string_view_literals;
+  SupportRecords quitting;
+  quitting.Feed("Q\0S\x0b"sv);
+  EXPECT_TRUE(quitting.quitting());
+  EXPECT_TRUE(quitting.Request());
+  SupportRecords playing;
+  playing.Feed("S\x0b"sv);
+  EXPECT_FALSE(playing.quitting());
+}
+
+constexpr std::string_view kAttach =
+    ".\nNightcap saved a crash report. Attach its files when you report the problem.\n\n";
+
+TEST(CrashDialogMessageTest, NamesTheCrashAndShowsItsFrames) {
+  const std::string log =
+      "[perf] process rss_mib=1358\n"
+      "nightcap: signal 11, fault address (nil), rip 0x7fb2e49feb60\n"
+      "  rip 0x7fb2e49feb60  ~/.local/share/nightcap/payloads/v/RobloxPlayer.app/Contents/MacOS/RobloxPlayer+0x2db60  "
+      "__mh_execute_header\n"
+      "  frame 0x7fb2ebdce940  ~/x/RobloxPlayer+0x73fd940  _Render\n"
+      "  stack 0x1  ~/x/RobloxPlayer+0x1  __mh_execute_header\n"
+      "[nightcap] support bundle: ~/s\n";
+  EXPECT_EQ(CrashDialogMessage(log, 11),
+            "Roblox crashed: invalid memory access in Roblox" + std::string(kAttach) +
+                "nightcap: signal 11, fault address (nil), rip 0x7fb2e49feb60\n"
+                "rip 0x7fb2e49feb60 RobloxPlayer+0x2db60\n"
+                "frame 0x7fb2ebdce940 RobloxPlayer+0x73fd940 _Render");
+}
+
+TEST(CrashDialogMessageTest, ShowsTheStackWhenThereAreNoFrames) {
+  const std::string log =
+      "nightcap: signal 11, fault address (nil), rip 0x564f6d5b955a\n"
+      "  stack 0x7fb2e49feb60  ~/p/RobloxPlayer+0x2db60  __mh_execute_header\n";
+  EXPECT_EQ(CrashDialogMessage(log, 11),
+            "Roblox crashed: invalid memory access" + std::string(kAttach) +
+                "nightcap: signal 11, fault address (nil), rip 0x564f6d5b955a\n"
+                "stack 0x7fb2e49feb60 RobloxPlayer+0x2db60");
+}
+
+TEST(CrashDialogMessageTest, KeepsAnAbortsOwnMessage) {
+  const std::string log =
+      "free(): invalid pointer\n"
+      "[nightcap] AppKit: something\n"
+      "nightcap: signal 6, fault address 0x1, rip 0x2\n"
+      "  rip 0x2  /usr/lib/libc.so.6+0x9a  abort\n";
+  EXPECT_EQ(CrashDialogMessage(log, 6),
+            "Roblox crashed: aborted in libc.so.6" + std::string(kAttach) +
+                "free(): invalid pointer\n"
+                "nightcap: signal 6, fault address 0x1, rip 0x2\n"
+                "rip 0x2 libc.so.6+0x9a abort");
+}
+
+TEST(CrashDialogMessageTest, TakesAnUncaughtExceptionsWhat) {
+  const std::string log =
+      "terminate called after throwing an instance of 'std::runtime_error'\n"
+      "  what():  vector too long\n"
+      "nightcap: signal 6, fault address 0x1, rip 0x2\n";
+  EXPECT_EQ(CrashDialogMessage(log, 6), "Roblox crashed: aborted" + std::string(kAttach) +
+                                            "vector too long\n"
+                                            "nightcap: signal 6, fault address 0x1, rip 0x2");
+}
+
+TEST(CrashDialogMessageTest, IgnoresUnrelatedOutputBeforeAnAbort) {
+  const std::string log =
+      "Warning: something the client printed\n"
+      "nightcap: signal 6, fault address 0x1, rip 0x2\n";
+  EXPECT_EQ(CrashDialogMessage(log, 6),
+            "Roblox crashed: aborted" + std::string(kAttach) + "nightcap: signal 6, fault address 0x1, rip 0x2");
+}
+
+TEST(CrashDialogMessageTest, NeedsNoReportInTheLog) {
+  EXPECT_EQ(CrashDialogMessage("", 7), "Roblox crashed: bus error" + std::string(kAttach) + "signal 7");
+}
+
 TEST_F(SupportBundleTest, ChannelBundlesOnlyFailures) {
   WriteFile(log(), "nightcap: signal 11\n");
   for (const std::string_view sent : {std::string_view("E\0", 2), std::string_view("S\x0b", 2)}) {

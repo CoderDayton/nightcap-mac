@@ -139,14 +139,18 @@ bool ShootSettings(const QString& out, const QString& theme) {
 }
 
 bool ShootDialog(const QString& out, const QString& theme, Mode mode, const char* component, const QString& name,
-                 const char* percent = nullptr) {
+                 const char* percent = nullptr, const char* message = nullptr) {
   DialogSession session(DialogArguments(mode));
   QQmlApplicationEngine engine;
   engine.setInitialProperties({{QStringLiteral("session"), QVariant::fromValue(&session)}});
   engine.loadFromModule("Nightcap", component);
   if (engine.rootObjects().isEmpty()) return false;
   session.Start();
-  if (percent == nullptr) {
+  if (message != nullptr) {
+    session.OnPacket(desktop::kPacketMessage, message);
+    session.OnPacket(desktop::kPacketLogFolder, "/tmp");
+    session.OnPacket(desktop::kPacketFailure, QByteArray());
+  } else if (percent == nullptr) {
     FeedDialog(session, mode);
   } else {
     session.OnPacket(desktop::kPacketProgress, "Downloading Roblox… 48 of 112 MiB at 6.2 MiB/s");
@@ -170,6 +174,14 @@ int Run(const QString& out, bool dark) {
   const QString theme = dark ? QStringLiteral("dark") : QStringLiteral("light");
   bool ok = ShootSettings(out, theme);
   ok = ShootDialog(out, theme, Mode::kMonitor, "FailureDialog", QStringLiteral("failure")) && ok;
+  ok = ShootDialog(out, theme, Mode::kMonitor, "FailureDialog", QStringLiteral("crash"), nullptr,
+                   "Roblox crashed: invalid memory access in Roblox.\n"
+                   "Nightcap saved a crash report. Attach its files when you report the problem.\n\n"
+                   "nightcap: signal 11, fault address 0x5651b77b8548, rip 0x7fddd3608ffc\n"
+                   "rip 0x7fddd3608ffc RobloxPlayer+0x2c20ffc\n"
+                   "frame 0x7fddd36c1a20 RobloxPlayer+0x2cd9a20\n"
+                   "frame 0x7fddd3712f88 RobloxPlayer+0x2d2af88") &&
+       ok;
   ok = ShootDialog(out, theme, Mode::kWarning, "WarningDialog", QStringLiteral("warning")) && ok;
   ok = ShootDialog(out, theme, Mode::kAlert, "AlertDialog", QStringLiteral("alert")) && ok;
   ok = ShootDialog(out, theme, Mode::kProgress, "ProgressDialog", QStringLiteral("progress-0"), "0") && ok;

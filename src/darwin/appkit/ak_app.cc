@@ -34,6 +34,8 @@ Id g_current_event = nullptr;
 bool g_launched = false;
 bool g_stop = false;
 bool g_terminating = false;
+// Set once anything asks the app to quit; read from crash handlers.
+std::atomic<bool> g_quit_asked{false};
 bool g_window_closed = false;
 constexpr std::int64_t kTerminateNow = 1, kTerminateLater = 2;
 constexpr std::chrono::seconds kTerminateReplyWait{10};
@@ -408,11 +410,14 @@ void app_terminate(Id app, Sel, Id) {
   Id delegate = S(app).delegate;
   if (delegate != nullptr && responds(delegate, "applicationShouldTerminate:")) {
     const std::int64_t answer = msg<std::int64_t>(delegate, "applicationShouldTerminate:", app);
-    if (answer == kTerminateLater && !g_terminate_reply_due) {
-      g_terminate_reply_due = std::chrono::steady_clock::now() + kTerminateReplyWait;
+    if (answer == kTerminateLater) {
+      g_quit_asked.store(true, std::memory_order_relaxed);
+      if (!g_terminate_reply_due) g_terminate_reply_due = std::chrono::steady_clock::now() + kTerminateReplyWait;
     }
+    // A cancelled quit keeps the session playing.
     if (answer != kTerminateNow) return;
   }
+  g_quit_asked.store(true, std::memory_order_relaxed);
   g_terminating = true;
   tell_delegate(app, "applicationWillTerminate:", notification("NSApplicationWillTerminateNotification", app));
   g_stop = true;
@@ -422,6 +427,7 @@ void app_terminate(Id app, Sel, Id) {
 void app_reply_terminate(Id, Sel, signed char should) {
   g_terminate_reply_due.reset();
   if (should == 0) return;
+  g_quit_asked.store(true, std::memory_order_relaxed);
   g_terminating = true;
   g_stop = true;
   appkit_backend().wake();
@@ -586,6 +592,7 @@ void reset_app_launch_for_testing() {
   ak::g_stop = false;
   ak::g_terminating = false;
   ak::g_window_closed = false;
+  ak::g_quit_asked.store(false, std::memory_order_relaxed);
   ak::g_terminate_reply_due.reset();
 }
 
@@ -596,7 +603,10 @@ std::vector<std::string> take_app_links_for_testing() {
   return links;
 }
 
+bool app_quit_asked() { return ak::g_quit_asked.load(std::memory_order_relaxed); }
+
 void request_app_quit() {
+  ak::g_quit_asked.store(true, std::memory_order_relaxed);
   queue_async_f(main_queue_object(), nullptr,
                 [](void*) { ak::msg<void>(ak::app_shared(nullptr, nullptr), "terminate:", nullptr); });
 }
