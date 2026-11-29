@@ -659,7 +659,12 @@ Result<void> CommandBuffer::Commit() {
     submit.pSignalSemaphoreInfos = signals.data();
     const std::uint64_t submit_start = graphics::SteadyNowNs();
     {
-      const std::lock_guard guard(queue.device->queue_lock());
+      std::unique_lock guard(queue.device->queue_lock(), std::defer_lock);
+      {
+        const graphics::pacing::Call call("queue lock wait (submit)", graphics::pacing::Wait::kSubmit);
+        guard.lock();
+      }
+      const graphics::pacing::Call call("vkQueueSubmit2", graphics::pacing::Wait::kSubmit);
       result = vkQueueSubmit2(vulkan.queue(), 1, &submit, submission.recording.fence);
     }
     submission.submitted_ns = graphics::pacing::Now();

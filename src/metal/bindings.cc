@@ -3,6 +3,8 @@
 
 #include "bindings.h"
 
+#include "nightcap/graphics/pacing.h"
+
 #include "nightcap/perf/trace.h"
 
 #include <algorithm>
@@ -53,7 +55,8 @@ struct DescriptorCache::Pools {
       info.descriptorSetCount = 1;
       info.pSetLayouts = &layout;
       VkDescriptorSet set = VK_NULL_HANDLE;
-      const VkResult result = vkAllocateDescriptorSets(vk, &info, &set);
+      const VkResult result = graphics::pacing::Calling("vkAllocateDescriptorSets", graphics::pacing::Wait::kAllocate,
+                                                        [&] { return vkAllocateDescriptorSets(vk, &info, &set); });
       if (result == VK_SUCCESS) return std::pair{pools[current], set};
       if (result != VK_ERROR_OUT_OF_POOL_MEMORY && result != VK_ERROR_FRAGMENTED_POOL) {
         return VulkanFail("vkAllocateDescriptorSets", result);
@@ -71,7 +74,9 @@ struct DescriptorCache::Pools {
     create.pPoolSizes = kSizes;
     VkDescriptorPool pool = VK_NULL_HANDLE;
     const perf::TraceScope zone(perf::ActiveProfileTrace(), "grow descriptor pool", "metal");
-    if (const VkResult result = vkCreateDescriptorPool(vk, &create, nullptr, &pool); result != VK_SUCCESS) {
+    if (const VkResult result = graphics::pacing::Calling("vkCreateDescriptorPool", graphics::pacing::Wait::kAllocate,
+                                                          [&] { return vkCreateDescriptorPool(vk, &create, nullptr, &pool); });
+        result != VK_SUCCESS) {
       return VulkanFail("vkCreateDescriptorPool", result);
     }
     pools.push_back(pool);
@@ -82,7 +87,9 @@ struct DescriptorCache::Pools {
     info.descriptorSetCount = 1;
     info.pSetLayouts = &layout;
     VkDescriptorSet set = VK_NULL_HANDLE;
-    if (const VkResult result = vkAllocateDescriptorSets(vk, &info, &set); result != VK_SUCCESS) {
+    if (const VkResult result = graphics::pacing::Calling("vkAllocateDescriptorSets", graphics::pacing::Wait::kAllocate,
+                                                          [&] { return vkAllocateDescriptorSets(vk, &info, &set); });
+        result != VK_SUCCESS) {
       return VulkanFail("vkAllocateDescriptorSets", result);
     }
     return std::pair{pool, set};

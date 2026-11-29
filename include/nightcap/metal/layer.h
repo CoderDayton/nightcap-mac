@@ -66,7 +66,7 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
   Layer() = default;
   void DrawOverlay(graphics::VulkanSwapchain::Frame& frame, const graphics::OverlayFrame& overlay);
   std::shared_ptr<Drawable> Wrap(const graphics::VulkanSwapchain::Frame& frame);
-  bool MayBlockOnAcquire();
+  std::uint32_t HeldDrawables();
   void Return(const Drawable& drawable);
 
   std::shared_ptr<Device> device_;

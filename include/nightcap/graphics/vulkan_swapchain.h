@@ -88,12 +88,12 @@ class VulkanSwapchain final {
   VkExtent2D extent() const { return extent_; }
   VkImageUsageFlags usage() const { return usage_; }
   VkPresentModeKHR present_mode() const { return present_mode_; }
+  std::size_t image_count() const { return images_.size(); }
   PresentWatch& watch() { return watch_; }
   // Counts rebuilds. A frame from an earlier one names images that no
   // longer exist and must not be drawn to or presented.
   std::uint64_t generation() const { return generation_; }
   bool stale() const { return stale_.load(std::memory_order_acquire); }
-  std::uint32_t hold_limit() const;
 
  private:
   VulkanSwapchain(const VulkanDevice& device, SDL_Window* window) : device_(device), window_(window) {}
@@ -123,7 +123,6 @@ class VulkanSwapchain final {
   VkSemaphore spare_acquire_ = VK_NULL_HANDLE;
   std::vector<VkSemaphore> rendered_semaphores_;
   std::uint64_t generation_ = 0;
-  std::uint32_t surface_min_images_ = 0;
   std::atomic<std::uint32_t> pixel_width_{0};
   std::atomic<std::uint32_t> pixel_height_{0};
   std::atomic<bool> stale_{true};

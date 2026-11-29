@@ -3,6 +3,8 @@
 
 #include "nightcap/graphics/pacing.h"
 
+#include <fcntl.h>
+#include <pthread.h>
 #include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
@@ -11,10 +13,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace nightcap::graphics::pacing {
@@ -23,10 +27,7 @@ namespace {
 constexpr std::uint64_t kWindowNs = 60'000'000'000ULL;
 constexpr double kDefaultLateMs = 12.5;
 
-constexpr std::array<const char*, kWaitKinds> kNames{
-    "mutex", "rwlock", "cond", "ulock", "semaphore", "dispatch sync", "once", "sleep",
-    "kevent", "nextDrawable", "gpu wait", "present queue", "other",
-};
+constexpr const std::array<const char*, kWaitKinds>& kNames = kWaitNames;
 
 struct Sums {
   std::uint64_t frames = 0;
@@ -122,6 +123,195 @@ bool PrintLateFrames() {
     return value != nullptr && std::string_view(value) == "frames";
   }();
   return print;
+}
+
+std::uint64_t SlowCallNs() {
+  static const std::uint64_t slow = [] {
+    const char* value = std::getenv("NIGHTCAP_PACING_SLOW_CALL_MS");
+    const double ms = value != nullptr ? std::strtod(value, nullptr) : 0.0;
+    return static_cast<std::uint64_t>((ms > 0 ? ms : 1.0) * 1e6);
+  }();
+  return slow;
+}
+
+// UTC wall time, so a line matches the client's own log.
+std::array<char, 32> UtcNow() {
+  timespec utc{};
+  clock_gettime(CLOCK_REALTIME, &utc);
+  tm parts{};
+  gmtime_r(&utc.tv_sec, &parts);
+  std::array<char, 32> text{};
+  std::snprintf(text.data(), text.size(), "%02d:%02d:%02d.%03ldZ", parts.tm_hour, parts.tm_min, parts.tm_sec,
+                utc.tv_nsec / 1'000'000);
+  return text;
+}
+
+std::array<char, 16> ThreadName() {
+  std::array<char, 16> name{};
+  if (pthread_getname_np(pthread_self(), name.data(), name.size()) != 0) name[0] = '\0';
+  return name;
+}
+
+// While a render-thread frame runs past kSampleAfterNs, a thread reads what
+// it is blocked in from /proc: the syscall, the file behind its fd, and the
+// kernel function it sleeps in, beside the named call it is inside.
+constexpr std::uint64_t kSampleAfterNs = 2'000'000;
+constexpr long kSampleEveryNs = 500'000;
+constexpr std::size_t kMaxSamples = 256;
+
+std::atomic<std::uint64_t> g_frame_start_ns{0};
+
+struct StallSample {
+  std::uint64_t at_ns = 0;
+  const char* doing = nullptr;
+  char state = '?';
+  std::array<char, 112> where{};
+};
+
+struct Stalls {
+  std::mutex lock;
+  std::uint64_t frame_ns = 0;
+  std::vector<StallSample> samples;
+};
+
+Stalls& SharedStalls() {
+  static Stalls* stalls = new Stalls;
+  return *stalls;
+}
+
+const char* SyscallName(long nr) {
+  switch (nr) {
+    case 0: return "read";
+    case 1: return "write";
+    case 3: return "close";
+    case 5: return "fstat";
+    case 7: return "poll";
+    case 9: return "mmap";
+    case 10: return "mprotect";
+    case 11: return "munmap";
+    case 16: return "ioctl";
+    case 17: return "pread64";
+    case 18: return "pwrite64";
+    case 19: return "readv";
+    case 20: return "writev";
+    case 23: return "select";
+    case 24: return "sched_yield";
+    case 25: return "mremap";
+    case 28: return "madvise";
+    case 35: return "nanosleep";
+    case 74: return "fsync";
+    case 75: return "fdatasync";
+    case 202: return "futex";
+    case 230: return "clock_nanosleep";
+    case 232: return "epoll_wait";
+    case 257: return "openat";
+    case 271: return "ppoll";
+    case 281: return "epoll_pwait";
+    case 441: return "epoll_pwait2";
+    default: return nullptr;
+  }
+}
+
+bool TakesFd(long nr) {
+  switch (nr) {
+    case 0: case 1: case 3: case 5: case 16: case 17: case 18: case 19: case 20: case 74: case 75:
+      return true;
+    default:
+      return false;
+  }
+}
+
+std::string_view ReadProc(int fd, char* buffer, std::size_t size) {
+  const ssize_t got = pread(fd, buffer, size - 1, 0);
+  if (got <= 0) return {};
+  std::size_t n = static_cast<std::size_t>(got);
+  while (n > 0 && (buffer[n - 1] == '\n' || buffer[n - 1] == ' ')) --n;
+  return {buffer, n};
+}
+
+void DescribeBlock(int syscall_fd, int wchan_fd, int stat_fd, StallSample& s) {
+  char text[256];
+  const std::string_view stat = ReadProc(stat_fd, text, sizeof(text));
+  if (const std::size_t close = stat.rfind(')'); close != std::string_view::npos && close + 2 < stat.size()) {
+    s.state = stat[close + 2];
+  }
+  char wchan[64];
+  std::string_view sleeping = ReadProc(wchan_fd, wchan, sizeof(wchan));
+  if (sleeping == "0") sleeping = {};
+  const std::string_view call = ReadProc(syscall_fd, text, sizeof(text));
+  std::string what;
+  if (call.starts_with("running")) {
+    what = "running";
+  } else {
+    const long nr = std::strtol(std::string(call.substr(0, call.find(' '))).c_str(), nullptr, 10);
+    if (nr < 0) {
+      what = "no syscall";
+    } else {
+      const char* name = SyscallName(nr);
+      what = name != nullptr ? name : "syscall " + std::to_string(nr);
+      if (TakesFd(nr)) {
+        const std::size_t arg = call.find("0x");
+        const long fd = arg == std::string_view::npos ? -1 : std::strtol(call.data() + arg, nullptr, 16);
+        char target[80] = "?";
+        const std::string link = "/proc/self/fd/" + std::to_string(fd);
+        const ssize_t len = readlink(link.c_str(), target, sizeof(target) - 1);
+        if (len > 0) target[len] = '\0';
+        what += "(" + std::string(target) + ")";
+      }
+    }
+  }
+  if (!sleeping.empty()) what += " in " + std::string(sleeping);
+  std::snprintf(s.where.data(), s.where.size(), "%s", what.c_str());
+}
+
+void SampleStalls(pid_t tid) {
+  pthread_setname_np(pthread_self(), "nightcap-stalls");
+  const std::string task = "/proc/self/task/" + std::to_string(tid) + "/";
+  const int syscall_fd = open((task + "syscall").c_str(), O_RDONLY | O_CLOEXEC);
+  const int wchan_fd = open((task + "wchan").c_str(), O_RDONLY | O_CLOEXEC);
+  const int stat_fd = open((task + "stat").c_str(), O_RDONLY | O_CLOEXEC);
+  if (syscall_fd < 0 || wchan_fd < 0 || stat_fd < 0) {
+    std::fprintf(stderr, "[pacing] stall sampler off: cannot read %s\n", task.c_str());
+    return;
+  }
+  Stalls& stalls = SharedStalls();
+  for (;;) {
+    const timespec pause{0, kSampleEveryNs};
+    clock_nanosleep(CLOCK_MONOTONIC, 0, &pause, nullptr);
+    const std::uint64_t start = g_frame_start_ns.load(std::memory_order_acquire);
+    const std::uint64_t now = Now();
+    if (start == 0 || now < start + kSampleAfterNs) continue;
+    StallSample s;
+    s.at_ns = now - start;
+    s.doing = g_render_doing.load(std::memory_order_relaxed);
+    DescribeBlock(syscall_fd, wchan_fd, stat_fd, s);
+    const std::lock_guard guard(stalls.lock);
+    if (stalls.frame_ns != start) {
+      stalls.frame_ns = start;
+      stalls.samples.clear();
+    }
+    if (stalls.samples.size() < kMaxSamples) stalls.samples.push_back(s);
+  }
+}
+
+// Prints the samples taken during the frame that began at frame_ns, runs of
+// the same place folded into one line.
+void PrintStalls(std::uint64_t frame_ns) {
+  Stalls& stalls = SharedStalls();
+  const std::lock_guard guard(stalls.lock);
+  if (stalls.frame_ns != frame_ns) return;
+  const std::vector<StallSample>& all = stalls.samples;
+  for (std::size_t i = 0; i < all.size();) {
+    std::size_t j = i + 1;
+    while (j < all.size() && all[j].doing == all[i].doing && all[j].state == all[i].state &&
+           std::strcmp(all[j].where.data(), all[i].where.data()) == 0) {
+      ++j;
+    }
+    std::fprintf(stderr, "[pacing]   at %.1fms: in %s, state %c, %s x%zu\n", static_cast<double>(all[i].at_ns) / 1e6,
+                 all[i].doing != nullptr ? all[i].doing : "client code", all[i].state, all[i].where.data(), j - i);
+    i = j;
+  }
+  stalls.samples.clear();
 }
 
 std::uint64_t ThreadCpuNs() {
@@ -249,31 +439,37 @@ void EndFrame() {
   Report& r = Shared();
   const std::lock_guard guard(r.lock);
   const pid_t self = gettid();
-  if (r.thread == 0) r.thread = self;
+  if (r.thread == 0) {
+    r.thread = self;
+    t_render_thread = true;
+    if (PrintLateFrames()) {
+      std::fprintf(stderr, "[pacing] render thread %d, pid %d\n", static_cast<int>(self), static_cast<int>(getpid()));
+      std::thread(SampleStalls, self).detach();
+    }
+  }
   if (r.thread != self) {
     ++r.other_threads;
     return;
   }
+  g_frame_start_ns.store(now, std::memory_order_release);
   if (r.window_start_ns == 0) r.window_start_ns = now;
   r.all.Add(wall, used, rest, waits, delta);
   r.worst_overshoot = std::max(r.worst_overshoot, static_cast<double>(waits.worst_overshoot_ns));
   if (late) {
     r.late.Add(wall, used, rest, waits, delta);
     if (PrintLateFrames()) {
-      // UTC wall time, so a frame lines up with the client's own log.
-      timespec utc{};
-      clock_gettime(CLOCK_REALTIME, &utc);
-      tm parts{};
-      gmtime_r(&utc.tv_sec, &parts);
       std::fprintf(stderr,
-                   "[pacing] late frame %02d:%02d:%02d.%03ldZ %.2fms: cpu %.2f, runnable/untracked %.2f, preempted %ld, "
-                   "faults %ld",
-                   parts.tm_hour, parts.tm_min, parts.tm_sec, utc.tv_nsec / 1'000'000, Ms(wall), Ms(used), Ms(rest),
-                   delta.ru_nivcsw, delta.ru_minflt + delta.ru_majflt);
+                   "[pacing] late frame %s %.2fms: cpu %.2f, runnable/untracked %.2f, preempted %ld, blocked %ld, "
+                   "faults %ld (major %ld)",
+                   UtcNow().data(), Ms(wall), Ms(used), Ms(rest), delta.ru_nivcsw, delta.ru_nvcsw,
+                   delta.ru_minflt + delta.ru_majflt, delta.ru_majflt);
       for (std::size_t i = 0; i < kWaitKinds; ++i) {
-        if (waits.ns[i] >= 100'000) std::fprintf(stderr, ", %s %.2f", kNames[i], Ms(static_cast<double>(waits.ns[i])));
+        if (waits.ns[i] >= 100'000) {
+          std::fprintf(stderr, ", %s %.2f x%u", kNames[i], Ms(static_cast<double>(waits.ns[i])), waits.count[i]);
+        }
       }
       std::fprintf(stderr, "\n");
+      PrintStalls(previous.wall_ns);
     }
   }
   if (now - r.window_start_ns >= kWindowNs) Print(r, now);
@@ -291,6 +487,10 @@ thread_local std::size_t t_next_item = 0;
 
 void MainItem(const char* name, std::uint64_t start_ns, std::uint64_t end_ns) {
   t_items[t_next_item++ % t_items.size()] = {name, start_ns, end_ns};
+  if (PrintLateFrames() && end_ns - start_ns > SlowCallNs()) {
+    std::fprintf(stderr, "[pacing] slow main item %s %s: %.2fms\n", UtcNow().data(), name,
+                 Ms(static_cast<double>(end_ns - start_ns)));
+  }
   Report& r = Shared();
   const std::lock_guard guard(r.lock);
   r.main_items[name].Add(static_cast<double>(end_ns - start_ns));
@@ -328,6 +528,25 @@ void DisplayTick(std::int64_t late_ns) {
   }
   r.tick_late.Add(static_cast<double>(late_ns));
   if (late_ns > 500'000) ++r.ticks_over_500us;
+}
+
+Call::Call(const char* name, Wait kind) : name_(name), kind_(kind), start_ns_(Now()), cpu_ns_(ThreadCpuNs()) {
+  if (t_render_thread) previous_ = g_render_doing.exchange(name, std::memory_order_relaxed);
+}
+
+Call::~Call() {
+  const std::uint64_t wall = Now() - start_ns_;
+  const std::uint64_t cpu = ThreadCpuNs() - cpu_ns_;
+  if (t_render_thread) g_render_doing.store(previous_, std::memory_order_relaxed);
+  if (kind_ != Wait::kCount) {
+    const auto i = static_cast<std::size_t>(kind_);
+    t_waits.ns[i] += wall > cpu ? wall - cpu : 0;
+    ++t_waits.count[i];
+  }
+  if (PrintLateFrames() && wall > SlowCallNs()) {
+    std::fprintf(stderr, "[pacing] slow call %s %s: %.2fms, cpu %.2fms, on %s\n", UtcNow().data(), name_,
+                 Ms(static_cast<double>(wall)), Ms(static_cast<double>(cpu)), ThreadName().data());
+  }
 }
 
 void Presented(std::uint64_t queued_ns, std::uint64_t started_ns, std::uint64_t finished_ns) {

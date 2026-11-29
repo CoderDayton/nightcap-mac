@@ -5,6 +5,7 @@
 
 #include "buffer_recycler.h"
 #include "scene_upscale.h"
+#include "nightcap/graphics/pacing.h"
 #include "nightcap/perf/trace.h"
 
 #include <vk_mem_alloc.h>
@@ -159,8 +160,10 @@ Result<std::shared_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
   }
   std::shared_ptr<Buffer> out = std::make_shared<Buffer>(Key{});
   VmaAllocationInfo allocated{};
-  if (const VkResult result = vmaCreateBuffer(device->vulkan().allocator(), &info, &allocation, &out->buffer_,
-                                              &out->allocation_, &allocated);
+  if (const VkResult result = graphics::pacing::Calling("vmaCreateBuffer", graphics::pacing::Wait::kAllocate, [&] {
+        return vmaCreateBuffer(device->vulkan().allocator(), &info, &allocation, &out->buffer_, &out->allocation_,
+                               &allocated);
+      });
       result != VK_SUCCESS) {
     return VulkanFail("vmaCreateBuffer", result);
   }
@@ -183,7 +186,10 @@ Result<std::shared_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
 Buffer::~Buffer() {
   if (device_ == nullptr) return;
   const BufferRecycler::Held held{buffer_, allocation_, contents_, length_, allocated_, storage_, {}};
-  if (!device_->recycler().Give(held)) vmaDestroyBuffer(device_->vulkan().allocator(), buffer_, allocation_);
+  if (!device_->recycler().Give(held)) {
+    const graphics::pacing::Call call("vmaDestroyBuffer", graphics::pacing::Wait::kAllocate);
+    vmaDestroyBuffer(device_->vulkan().allocator(), buffer_, allocation_);
+  }
   device_->NoteFreed(allocated_);
   g_live_buffers.fetch_sub(1, std::memory_order_relaxed);
 }
@@ -237,8 +243,10 @@ Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device,
   VmaAllocationCreateInfo allocation{};
   allocation.usage = VMA_MEMORY_USAGE_AUTO;
   VmaAllocationInfo allocated{};
-  if (const VkResult result = vmaCreateImage(device->vulkan().allocator(), &info, &allocation, &out->image_,
-                                             &out->allocation_, &allocated);
+  if (const VkResult result = graphics::pacing::Calling("vmaCreateImage", graphics::pacing::Wait::kAllocate, [&] {
+        return vmaCreateImage(device->vulkan().allocator(), &info, &allocation, &out->image_, &out->allocation_,
+                              &allocated);
+      });
       result != VK_SUCCESS) {
     return VulkanFail("vmaCreateImage", result);
   }
@@ -263,7 +271,9 @@ Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device,
   const bool depth = (format->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
   const VkImageAspectFlags sampled = depth ? VkImageAspectFlags{VK_IMAGE_ASPECT_DEPTH_BIT} : format->aspects;
   view.subresourceRange = {sampled, 0, info.mipLevels, 0, info.arrayLayers};
-  if (const VkResult result = vkCreateImageView(out->device_->vulkan().device(), &view, nullptr, &out->view_);
+  if (const VkResult result = graphics::pacing::Calling("vkCreateImageView", graphics::pacing::Wait::kAllocate, [&] {
+        return vkCreateImageView(out->device_->vulkan().device(), &view, nullptr, &out->view_);
+      });
       result != VK_SUCCESS) {
     return VulkanFail("vkCreateImageView", result);
   }
@@ -308,7 +318,11 @@ VkImageView Texture::AttachmentView(std::uint32_t level, std::uint32_t slice) {
   info.viewType = VK_IMAGE_VIEW_TYPE_2D;
   info.format = format_.format;
   info.subresourceRange = {format_.aspects, level, 1, slice, 1};
-  if (vkCreateImageView(device_->vulkan().device(), &info, nullptr, &cached) != VK_SUCCESS) cached = VK_NULL_HANDLE;
+  if (graphics::pacing::Calling("vkCreateImageView", graphics::pacing::Wait::kAllocate, [&] {
+        return vkCreateImageView(device_->vulkan().device(), &info, nullptr, &cached);
+      }) != VK_SUCCESS) {
+    cached = VK_NULL_HANDLE;
+  }
   return cached;
 }
 
@@ -318,7 +332,8 @@ Texture::~Texture() {
     if (view != VK_NULL_HANDLE) vkDestroyImageView(device_->vulkan().device(), view, nullptr);
   }
   if (view_ != VK_NULL_HANDLE) vkDestroyImageView(device_->vulkan().device(), view_, nullptr);
-  vmaDestroyImage(device_->vulkan().allocator(), image_, allocation_);
+  graphics::pacing::Calling("vmaDestroyImage", graphics::pacing::Wait::kAllocate,
+                            [&] { vmaDestroyImage(device_->vulkan().allocator(), image_, allocation_); });
   device_->NoteFreed(allocated_);
   g_live_textures.fetch_sub(1, std::memory_order_relaxed);
 }

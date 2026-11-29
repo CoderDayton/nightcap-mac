@@ -6,7 +6,10 @@
 #include <gtest/gtest.h>
 #include <vk_mem_alloc.h>
 
+#include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -468,6 +471,55 @@ TEST_F(VulkanWindowTest, PresentsClearedFramesAndFollowsAResize) {
   const VkExtent2D pixels = PixelSize();
   EXPECT_EQ(chain.extent().width, pixels.width);
   EXPECT_EQ(chain.extent().height, pixels.height);
+}
+
+// NIGHTCAP_PRESENT_PROBE=<seconds> presents cleared frames uncapped and
+// prints the slowest acquires and presents.
+TEST_F(VulkanWindowTest, PresentProbe) {
+  const char* seconds_text = std::getenv("NIGHTCAP_PRESENT_PROBE");
+  if (seconds_text == nullptr) GTEST_SKIP() << "set NIGHTCAP_PRESENT_PROBE=<seconds>";
+  auto device = VulkanDevice::Create();
+  ASSERT_TRUE(device) << device.error().message;
+  SDL_MaximizeWindow(window_);
+  SDL_SyncWindow(window_);
+  auto swapchain = VulkanSwapchain::Create(**device, window_);
+  ASSERT_TRUE(swapchain) << swapchain.error().message;
+  VulkanSwapchain& chain = **swapchain;
+  ClearRenderer renderer(**device);
+
+  using Clock = std::chrono::steady_clock;
+  const auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+  const Clock::time_point end = Clock::now() + std::chrono::seconds(std::atoi(seconds_text));
+  std::uint64_t frames = 0, over5 = 0;
+  double worst_acquire = 0, worst_present = 0, worst_frame = 0;
+  Clock::time_point previous = Clock::now();
+  while (Clock::now() < end) {
+    PumpEvents();
+    const VkExtent2D pixels = PixelSize();
+    chain.SetPixelSize(pixels.width, pixels.height);
+    const Clock::time_point t0 = Clock::now();
+    auto frame = chain.Acquire();
+    const Clock::time_point t1 = Clock::now();
+    ASSERT_TRUE(frame) << frame.error().message;
+    if (!*frame) continue;
+    renderer.Clear(**frame, false, {0.1F, 0.1F, 0.1F, 1.0F});
+    const Clock::time_point t2 = Clock::now();
+    ASSERT_TRUE(chain.Present(**frame));
+    const Clock::time_point t3 = Clock::now();
+    ++frames;
+    worst_acquire = std::max(worst_acquire, ms(t1 - t0));
+    worst_present = std::max(worst_present, ms(t3 - t2));
+    const double frame_ms = ms(t3 - previous);
+    worst_frame = std::max(worst_frame, frame_ms);
+    if (frame_ms > 5) {
+      ++over5;
+      std::printf("[probe] slow frame %.2fms: acquire %.2f, present %.2f\n", frame_ms, ms(t1 - t0), ms(t3 - t2));
+    }
+    previous = t3;
+  }
+  std::printf("[probe] %llu frames, %zu images, worst frame %.2fms, acquire %.2fms, present %.2fms, %llu over 5ms\n",
+              static_cast<unsigned long long>(frames), chain.image_count(), worst_frame, worst_acquire, worst_present,
+              static_cast<unsigned long long>(over5));
 }
 
 std::shared_ptr<const OverlayBitmap> Square(std::uint64_t id, std::uint8_t red, std::uint8_t green) {

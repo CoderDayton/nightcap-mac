@@ -197,8 +197,10 @@ Beyond the config variables above.
 | `NIGHTCAP_TEXTURE_DUMP_DIR` | write each texture as `<hash>_<w>x<h>.png`, once per hash and size, to find hashes for overrides; existing files are kept |
 | `NIGHTCAP_FILE_TRACE=<text>` | log each file read whose path contains `<text>`, with its redirect |
 | `NIGHTCAP_GL_DUMP_SHADERS=<dir>` | save OpenGL shaders (OpenGL path) |
-| `NIGHTCAP_PACING=frames` | print each late frame with its UTC time, to match the client's log |
+| `NIGHTCAP_PACING=frames` | print each late frame with its UTC time, to match the client's log, and what the render thread was blocked in (syscall, file, kernel function, Nightcap call) when the frame ran past 2 ms; also print slow host calls and main-thread items |
 | `NIGHTCAP_PACING_LATE_MS=<ms>` | how long a frame must take to count as late in `[pacing]` reports (default `12.5`) |
+| `NIGHTCAP_PACING_SLOW_CALL_MS=<ms>` | how long a host call (Vulkan, a lock, a present) must take to print with `NIGHTCAP_PACING=frames` (default `1`) |
+| `NIGHTCAP_SWAPCHAIN_IMAGES=<n>` | swapchain images to ask for, within what the surface allows (default `3`) |
 | `NIGHTCAP_MEMORY_REPORT=<n>` | periodic memory report |
 | `NIGHTCAP_GPU_REPORT=<n>` | every `<n>` seconds, `[gpu]` lines with the GPU time per frame from timestamp queries (Metal only), and what the upscaler costs when it runs; compare `graphics.render_scale` settings with it when the CPU caps the frame rate |
 | `NIGHTCAP_UPDATE_TRACE`, `NIGHTCAP_WINDOW_TRACE`, `NIGHTCAP_WEBVIEW_TRACE`, `NIGHTCAP_FFLAGS_TRACE`, `NIGHTCAP_TRACE_ALL` | extra trace lines from the updater, window host, web view helper and FFlag handoff ([FFLAGS.md](FFLAGS.md)); `0` is off |

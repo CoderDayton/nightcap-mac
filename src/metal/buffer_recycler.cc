@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 
+#include "nightcap/graphics/pacing.h"
 #include "nightcap/perf/trace.h"
 
 namespace nightcap::metal {
@@ -129,6 +130,8 @@ bool BufferRecycler::MakeRoom(std::uint64_t bytes, std::vector<Held>& doomed) {
 }
 
 void BufferRecycler::Destroy(const std::vector<Held>& doomed) {
+  if (doomed.empty()) return;
+  const graphics::pacing::Call call("vmaDestroyBuffer (recycler)", graphics::pacing::Wait::kAllocate);
   for (const Held& h : doomed) vmaDestroyBuffer(allocator_, h.buffer, h.allocation);
 }
 
