@@ -35,6 +35,8 @@ constexpr Choice kSharpnesses[] = {{"0", "Off"},           {"50", "Soft (50%)"},
                                    {"100", "Strong (100%)"}, {kCustomChoice, "Custom"}};
 constexpr Choice kBloomStrengths[] = {{"0", "Off"}, {"50", "Half (50%)"}, {"100", "As the game sets it"},
                                       {kCustomChoice, "Custom"}};
+constexpr Choice kBloomThresholds[] = {{"0", "As the game sets it"}, {"100", "White and up (100%)"},
+                                       {"150", "Brightest only (150%)"}, {kCustomChoice, "Custom"}};
 constexpr Choice kThemes[] = {{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}};
 constexpr Alias kThemeAliases[] = {{"roblox", "system"}};
 constexpr Choice kPositions[] = {{"top_center", "Top centre"},
@@ -168,6 +170,15 @@ std::vector<Setting> Rows() {
               "The glow keeps its size, and every amount runs equally fast.\n"
               "Applies the next time Nightcap starts.",
        .choices = kBloomStrengths},
+      {.key = "graphics.bloom_threshold", .control = Control::kSlider, .label = "Bloom threshold",
+       .help = "How bright a part must be to glow, as a percentage of white. 0 keeps the game's own threshold.",
+       .tip = "Stops pale floors, snow and walls from glowing while neon\n"
+              "and lights still do.\n"
+              "• 100%: only white and brighter glows\n"
+              "• 150%: only the brightest lights glow\n"
+              "A game whose own threshold is higher keeps it.\n"
+              "Applies the next time Nightcap starts.",
+       .choices = kBloomThresholds},
       Tip(Toggle("window.high_dpi", "High-DPI rendering",
                  "Render at the display's full pixel density. Sharper, but slower."),
           "For screens with display scaling, such as 4K at 200%.\n"

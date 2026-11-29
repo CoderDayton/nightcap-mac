@@ -106,6 +106,17 @@ TEST(ScaleOnceTest, ScalesWhatTheClientWroteOnce) {
   EXPECT_FLOAT_EQ(ScaleOnce(memo, params.data(), 0.25F), 1.0F);
 }
 
+TEST(RaiseThresholdTest, RaisesALowThresholdAndKeepsAHigherOne) {
+  float threshold = 0.2F;
+  auto* const at = reinterpret_cast<std::byte*>(&threshold);
+  EXPECT_FLOAT_EQ(RaiseThreshold(at, 1.5F), 1.5F);
+  EXPECT_FLOAT_EQ(RaiseThreshold(at, 1.5F), 1.5F);
+  EXPECT_FLOAT_EQ(threshold, 1.5F);
+  threshold = 2.0F;
+  EXPECT_FLOAT_EQ(RaiseThreshold(at, 1.5F), 2.0F);
+  EXPECT_FLOAT_EQ(threshold, 2.0F);
+}
+
 TEST(ScaleOnceTest, KeepsTrackOfSeveralPlaces) {
   BloomMemo memo;
   std::array<float, 8> params{};
@@ -142,7 +153,7 @@ std::shared_ptr<Function> FirstVariant(const std::shared_ptr<Device>& device, st
 }
 
 TEST_F(MetalDeviceTest, ScalesOnlyTheClientsBloomShaders) {
-  SetBloomStrength(50, NIGHTCAP_SHADER_PACK);
+  SetBloom(50, 0, NIGHTCAP_SHADER_PACK);
   const std::shared_ptr<Function> bloom = FirstVariant(device_, "DownSampleGjoelLinearFS");
   const std::shared_ptr<Function> other = FirstVariant(device_, "ImageProcessFS");
   ASSERT_NE(bloom, nullptr);
@@ -150,8 +161,8 @@ TEST_F(MetalDeviceTest, ScalesOnlyTheClientsBloomShaders) {
   const auto bloom_code = bloom->Compile();
   const auto other_code = other->Compile();
   ASSERT_TRUE(bloom_code && other_code);
-  EXPECT_EQ(BloomIntensitySlot(*bloom, (*bloom_code)->entry), 1U);
-  EXPECT_EQ(BloomIntensitySlot(*other, (*other_code)->entry), std::nullopt);
+  EXPECT_EQ(BloomParamsSlot(*bloom, (*bloom_code)->entry), 1U);
+  EXPECT_EQ(BloomParamsSlot(*other, (*other_code)->entry), std::nullopt);
 }
 #endif
 

@@ -40,8 +40,10 @@ struct BloomMemo {
   std::size_t next = 0;
 };
 float ScaleOnce(BloomMemo& memo, std::byte* at, float strength);
+// Raising it again leaves it, so it needs no memo.
+float RaiseThreshold(std::byte* at, float floor);
 
-std::optional<std::uint32_t> BloomIntensitySlot(const Function& fragment, const air::EntryPoint& entry);
+std::optional<std::uint32_t> BloomParamsSlot(const Function& fragment, const air::EntryPoint& entry);
 // Before a draw whose pipeline has a bloom slot.
 void ScaleBloom(const StageBindings& fragment, std::uint32_t slot);
 

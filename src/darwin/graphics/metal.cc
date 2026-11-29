@@ -69,9 +69,10 @@ void set_metal_scene_sharpness([[maybe_unused]] int percent, [[maybe_unused]] bo
 #endif
 }
 
-void set_metal_bloom([[maybe_unused]] int percent, [[maybe_unused]] const std::filesystem::path& pack) {
+void set_metal_bloom([[maybe_unused]] int percent, [[maybe_unused]] int threshold_percent,
+                     [[maybe_unused]] const std::filesystem::path& pack) {
 #if NIGHTCAP_HAVE_METAL
-  metal::SetBloomStrength(percent, pack);
+  metal::SetBloom(percent, threshold_percent, pack);
 #endif
 }
 

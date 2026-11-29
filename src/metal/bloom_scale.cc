@@ -40,9 +40,10 @@ constexpr std::size_t kMetallibReach = 32, kMetallibSizeAt = 0x10;
 constexpr std::string_view kBloomShaders[] = {"DownSampleGjoelFS", "DownSampleGjoelLinearFS",
                                               "DownSampleGlowTemporal8x8FS", "DownSampleGlowTemporalLinear8x8FS"};
 constexpr std::string_view kParamsType = "CB1";
-constexpr std::uint64_t kIntensityAt = 11 * 16;
+constexpr std::uint64_t kIntensityAt = 11 * 16, kThresholdAt = kIntensityAt + 4;
 
 std::atomic<float> g_strength{1.0F};
+std::atomic<float> g_threshold{0.0F};
 std::mutex g_lock;
 std::vector<std::uint64_t> g_fingerprints;
 BloomMemo g_memo;
@@ -137,12 +138,19 @@ float ScaleOnce(BloomMemo& memo, std::byte* at, float strength) {
   return scaled;
 }
 
-std::optional<std::uint32_t> BloomIntensitySlot(const Function& fragment, const air::EntryPoint& entry) {
-  if (g_strength.load(std::memory_order_acquire) >= 1.0F) return std::nullopt;
+float RaiseThreshold(std::byte* at, float floor) {
+  float now = 0.0F;
+  std::memcpy(&now, at, sizeof now);
+  if (!(now >= floor)) std::memcpy(at, &floor, sizeof floor);
+  return std::max(now, floor);
+}
+
+std::optional<std::uint32_t> BloomParamsSlot(const Function& fragment, const air::EntryPoint& entry) {
+  if (g_fingerprints.empty()) return std::nullopt;
   if (!std::ranges::binary_search(g_fingerprints, fragment.Fingerprint())) return std::nullopt;
   for (const air::Argument& argument : entry.arguments) {
     if (argument.kind == air::Argument::Kind::kBuffer && argument.type_name == kParamsType &&
-        argument.buffer_size >= kIntensityAt + sizeof(float) && argument.index < kBufferSlots) {
+        argument.buffer_size >= kThresholdAt + sizeof(float) && argument.index < kBufferSlots) {
       return argument.index;
     }
   }
@@ -151,7 +159,7 @@ std::optional<std::uint32_t> BloomIntensitySlot(const Function& fragment, const 
 
 void ScaleBloom(const StageBindings& fragment, std::uint32_t slot) {
   const StageBindings::BufferBinding& bound = fragment.buffers[slot];
-  if (bound.buffer == nullptr || bound.offset + kIntensityAt + sizeof(float) > bound.buffer->length()) return;
+  if (bound.buffer == nullptr || bound.offset + kThresholdAt + sizeof(float) > bound.buffer->length()) return;
   auto* const contents = static_cast<std::byte*>(bound.buffer->contents());
   if (contents == nullptr) {
     static std::atomic<bool> told{false};
@@ -161,19 +169,24 @@ void ScaleBloom(const StageBindings& fragment, std::uint32_t slot) {
     }
     return;
   }
-  std::byte* const at = contents + bound.offset + kIntensityAt;
+  std::byte* const params = contents + bound.offset;
   const std::lock_guard guard(g_lock);
-  float before = 0.0F;
-  std::memcpy(&before, at, sizeof before);
-  const float after = ScaleOnce(g_memo, at, g_strength.load(std::memory_order_relaxed));
+  float intensity = 0.0F, threshold = 0.0F;
+  std::memcpy(&intensity, params + kIntensityAt, sizeof intensity);
+  std::memcpy(&threshold, params + kThresholdAt, sizeof threshold);
+  const float strength = g_strength.load(std::memory_order_relaxed);
+  const float floor = g_threshold.load(std::memory_order_relaxed);
+  const float drawn = strength < 1.0F ? ScaleOnce(g_memo, params + kIntensityAt, strength) : intensity;
+  const float above = floor > 0.0F ? RaiseThreshold(params + kThresholdAt, floor) : threshold;
   static std::atomic<bool> told{false};
-  if (after != before && !told.exchange(true)) {
-    std::fprintf(stderr, "[bloom] the game's bloom intensity %.3f is drawn at %.3f\n", before, after);
+  if ((drawn != intensity || above != threshold) && !told.exchange(true)) {
+    std::fprintf(stderr, "[bloom] the game's bloom intensity %.3f and threshold %.3f are drawn as %.3f and %.3f\n",
+                 intensity, threshold, drawn, above);
   }
 }
 
-void SetBloomStrength(int percent, const std::filesystem::path& pack) {
-  if (percent >= 100) return;
+void SetBloom(int percent, int threshold_percent, const std::filesystem::path& pack) {
+  if (percent >= 100 && threshold_percent <= 0) return;
   const std::span<const std::byte> data = MapFile(pack);
   if (data.empty()) {
     std::fprintf(stderr, "[bloom] could not read %s; bloom stays as the game sets it\n", pack.c_str());
@@ -203,9 +216,14 @@ void SetBloomStrength(int percent, const std::filesystem::path& pack) {
   const auto [first, last] = std::ranges::unique(fingerprints);
   fingerprints.erase(first, last);
   g_fingerprints = std::move(fingerprints);
-  g_strength.store(static_cast<float>(std::max(percent, 0)) / 100.0F, std::memory_order_release);
-  std::fprintf(stderr, "[bloom] bloom at %d%% of what each game sets, in %zu shader variants\n", std::max(percent, 0),
-               g_fingerprints.size());
+  percent = std::clamp(percent, 0, 100);
+  threshold_percent = std::max(threshold_percent, 0);
+  g_strength.store(static_cast<float>(percent) / 100.0F, std::memory_order_relaxed);
+  g_threshold.store(static_cast<float>(threshold_percent) / 100.0F, std::memory_order_relaxed);
+  const std::string from =
+      threshold_percent > 0 ? "from " + std::to_string(threshold_percent) + "% of white up" : "at the game's threshold";
+  std::fprintf(stderr, "[bloom] bloom at %d%% of what each game sets, %s, in %zu shader variants\n", percent,
+               from.c_str(), g_fingerprints.size());
 }
 
 }

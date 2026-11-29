@@ -1280,10 +1280,12 @@ int main(int argc, char** argv, char** envp) {
       nightcap::darwin::set_metal_scene_upscaling(upscaling, kind, [] { nightcap::run::restore_full_render_scale(); });
     }
     if (upscaling) std::fprintf(stderr, "[upscale] %s upscales the 3D world under Metal\n", name);
-    if (graphics.bloom < 100 && !nightcap::darwin::metal_offered()) {
-      std::fputs("[bloom] bloom strength needs Metal; bloom stays as the game sets it\n", stderr);
-    } else if (graphics.bloom < 100) {
-      nightcap::darwin::set_metal_bloom(graphics.bloom, bundle / "Contents/Resources/shaders/shaders_metal_osx.pack");
+    const bool bloom_changed = graphics.bloom < 100 || graphics.bloom_threshold > 0;
+    if (bloom_changed && !nightcap::darwin::metal_offered()) {
+      std::fputs("[bloom] bloom settings need Metal; bloom stays as the game sets it\n", stderr);
+    } else if (bloom_changed) {
+      nightcap::darwin::set_metal_bloom(graphics.bloom, graphics.bloom_threshold,
+                                        bundle / "Contents/Resources/shaders/shaders_metal_osx.pack");
     }
   }
   if (session && nightcap::run::fflags_trace_enabled(environment)) {

@@ -36,9 +36,9 @@ TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
   Backend& backend = Start();
   RecordList* pages = backend.pages();
 #ifdef NIGHTCAP_HAS_VR
-  ASSERT_EQ(pages->count(), 8);
+  ASSERT_EQ(pages->count(), 9);
 #else
-  ASSERT_EQ(pages->count(), 7);
+  ASSERT_EQ(pages->count(), 8);
 #endif
   EXPECT_EQ(pages->value(0, QStringLiteral("title")).toString(), QStringLiteral("Game"));
   EXPECT_EQ(pages->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Play"));
@@ -47,7 +47,12 @@ TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
   EXPECT_EQ(pages->value(flags, QStringLiteral("kind")).toString(), QStringLiteral("flags"));
   auto* game = pages->value(0, QStringLiteral("cards")).value<RecordList*>();
   EXPECT_EQ(game->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Display"));
-  EXPECT_EQ(game->value(1, QStringLiteral("heading")).toString(), QString());
+  EXPECT_EQ(game->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Controls"));
+  auto* graphics = pages->value(pages->Find("pageId", QStringLiteral("graphics")), QStringLiteral("cards"))
+                       .value<RecordList*>();
+  ASSERT_NE(graphics, nullptr);
+  EXPECT_EQ(graphics->value(1, QStringLiteral("heading")).toString(), QStringLiteral("3D world"));
+  EXPECT_EQ(graphics->value(2, QStringLiteral("heading")).toString(), QString());
   int rows_seen = 0;
   for (int page = 0; page < pages->count(); ++page) {
     auto* cards = pages->value(page, QStringLiteral("cards")).value<RecordList*>();
@@ -71,7 +76,8 @@ TEST_F(ServicesBridgeTest, SearchFindsSettingsAndFlagsAndSaysWhereTheyLive) {
   search->setQuery(QStringLiteral("vsync"));
   ASSERT_GT(search->results()->count(), 0);
   EXPECT_EQ(search->results()->value(0, QStringLiteral("key")).toString(), QStringLiteral("graphics.vsync"));
-  EXPECT_EQ(search->results()->value(0, QStringLiteral("page")).toInt(), 0);
+  EXPECT_EQ(search->results()->value(0, QStringLiteral("page")).toInt(),
+            backend.pages()->Find("pageId", QStringLiteral("graphics")));
   EXPECT_FALSE(search->results()->value(0, QStringLiteral("card")).toString().isEmpty());
   search->setQuery(QStringLiteral("FIntDebugForceMSAASamples"));
   ASSERT_EQ(search->results()->count(), 1);

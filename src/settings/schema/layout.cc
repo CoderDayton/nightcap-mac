@@ -37,8 +37,9 @@ constexpr std::string_view kSmoothKeys[] = {"graphics.anti_aliasing", "graphics.
 constexpr Row kSmoothRows[] = {
     {.keys = At(kSmoothKeys, 0)}, {.keys = At(kSmoothKeys, 1)}, {.keys = At(kSmoothKeys, 2), .unit = "%"}};
 
-constexpr std::string_view kBloomKeys[] = {"graphics.bloom"};
-constexpr Row kBloomRows[] = {{.keys = At(kBloomKeys, 0), .label = "Strength", .unit = "%", .zero_label = "Off"}};
+constexpr std::string_view kBloomKeys[] = {"graphics.bloom", "graphics.bloom_threshold"};
+constexpr Row kBloomRows[] = {{.keys = At(kBloomKeys, 0), .label = "Strength", .unit = "%", .zero_label = "Off"},
+                              {.keys = At(kBloomKeys, 1), .label = "Threshold", .unit = "%"}};
 
 constexpr std::string_view kInputKeys[] = {"input.system_cursor", "input.controller_deadzone"};
 constexpr Row kInputRows[] = {{.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow and text cursors"},
@@ -155,15 +156,16 @@ constexpr Row kRuntimeRows[] = {
 
 constexpr auto kPlain = GroupKind::kSettings;
 
-constexpr Group kGame[] = {
+constexpr Group kGraphics[] = {
     {"frame_rate", "Frame rate", "Roblox setting leaves the cap to the in-game menu", kFrameRows, {}, kPlain,
-     "Display"},
-    {"window", "Window", "Size and look when the game opens", kWindowRows, {}, kPlain, "Display"},
+     "Frames"},
     {"upscaling", "Upscaling", "Draws the 3D world smaller for speed and rebuilds it at full size", kUpscaleRows,
-     {}, kPlain, "Display"},
+     {}, kPlain, "3D world"},
     {"anti_aliasing", "Anti-aliasing & sharpening", "Smooths and sharpens the 3D world; menus and text stay as they are",
-     kSmoothRows, {}, kPlain, "Display"},
-    {"bloom", "Bloom", "The glow Roblox draws around bright and neon parts", kBloomRows, {}, kPlain, "Display"},
+     kSmoothRows, {}, kPlain, "3D world"},
+    {"bloom", "Bloom", "The glow Roblox draws around bright and neon parts", kBloomRows, {}, kPlain, "3D world"}};
+constexpr Group kGame[] = {
+    {"window", "Window", "Size and look when the game opens", kWindowRows, {}, kPlain, "Display"},
     {"input", "Input", "Mouse, keyboard and controller", kInputRows, {}, kPlain, "Controls"},
     {"stats", "Performance overlay", "Frame rate and ping while you play", kStatsRows, {}, kPlain, "Overlays"},
     {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location",
@@ -210,7 +212,10 @@ constexpr Group kSystem[] = {
     {"logs", "Logs", "What Nightcap wrote the last time it ran", {}, {}, GroupKind::kLogs, "Files and logs"}};
 
 constexpr Page kPages[] = {
-    {"game", "Game", "How Roblox runs, draws and what it shows on screen", "game", kGame, PageKind::kSettings, "Play"},
+    {"game", "Game", "How Roblox runs, what it shows on screen and its sound", "game", kGame, PageKind::kSettings,
+     "Play"},
+    {"graphics", "Graphics", "Frame rate and how the 3D world is drawn", "display", kGraphics, PageKind::kSettings,
+     "Play"},
 #ifdef NIGHTCAP_HAS_VR
     {"vr", "VR", "Play in an OpenXR headset", "headset", kVr, PageKind::kSettings, "Play"},
 #endif

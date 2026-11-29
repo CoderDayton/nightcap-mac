@@ -250,7 +250,7 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
     NIGHTCAP_TRY(fragment, descriptor.fragment->Compile());
     out->fragment_ = fragment->module;
     fragment_entry = &fragment->entry;
-    out->bloom_intensity_slot_ = BloomIntensitySlot(*descriptor.fragment, fragment->entry);
+    out->bloom_params_slot_ = BloomParamsSlot(*descriptor.fragment, fragment->entry);
   }
   NIGHTCAP_TRY_VOID(BuildLayout(out->layout_, std::move(device), {&vertex->entry, fragment_entry}));
 

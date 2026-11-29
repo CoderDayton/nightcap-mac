@@ -172,8 +172,8 @@ class RenderPipeline final {
   // The vertex function's buffer argument at index 0, or null. It lives in
   // the function the descriptor holds.
   const air::Argument* vertex_buffer_zero() const { return vertex_buffer_zero_; }
-  // The fragment buffer slot whose bloom intensity is scaled before each draw.
-  std::optional<std::uint32_t> bloom_intensity_slot() const { return bloom_intensity_slot_; }
+  // The fragment buffer slot whose bloom settings are changed before each draw.
+  std::optional<std::uint32_t> bloom_params_slot() const { return bloom_params_slot_; }
   Result<VkPipeline> Get(const RenderVariant& variant);
 
  private:
@@ -187,7 +187,7 @@ class RenderPipeline final {
   std::vector<std::uint32_t> vertex_inputs_;
   std::uint32_t vertex_buffers_ = 0;
   const air::Argument* vertex_buffer_zero_ = nullptr;
-  std::optional<std::uint32_t> bloom_intensity_slot_;
+  std::optional<std::uint32_t> bloom_params_slot_;
   std::array<VkFormat, kColorTargets> color_formats_{};
   VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
   VkFormat stencil_format_ = VK_FORMAT_UNDEFINED;

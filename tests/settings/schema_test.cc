@@ -57,11 +57,11 @@ TEST(LayoutTest, TabsInTheDesignOrderWithUniqueGroupIds) {
     }
   }
 #ifdef NIGHTCAP_HAS_VR
-  EXPECT_EQ(titles, (std::vector<std::string_view>{"Game", "VR", "Visuals", "Sounds", "Network", "Discord", "FFlags",
+  EXPECT_EQ(titles, (std::vector<std::string_view>{"Game", "Graphics", "VR", "Visuals", "Sounds", "Network", "Discord", "FFlags",
                                                    "System"}));
 #else
   EXPECT_EQ(titles,
-            (std::vector<std::string_view>{"Game", "Visuals", "Sounds", "Network", "Discord", "FFlags", "System"}));
+            (std::vector<std::string_view>{"Game", "Graphics", "Visuals", "Sounds", "Network", "Discord", "FFlags", "System"}));
 #endif
   EXPECT_EQ(FindPage("nowhere"), nullptr);
 }
@@ -113,6 +113,25 @@ TEST(LayoutTest, AKeyIsFoundWithItsPageGroupAndRow) {
   EXPECT_EQ(fleasion.group->id, "fleasion");
   EXPECT_EQ(fleasion.row, nullptr);
   EXPECT_EQ(FindPlacement("no.such.key").page, nullptr);
+}
+
+TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
+  for (const char* key : {"graphics.frame_rate_limit", "graphics.upscaler", "graphics.anti_aliasing",
+                          "graphics.sharpness", "graphics.bloom", "graphics.bloom_threshold"}) {
+    const Placement placement = FindPlacement(key);
+    ASSERT_NE(placement.page, nullptr) << key;
+    EXPECT_EQ(placement.page->id, "graphics") << key;
+  }
+  for (const char* key : {"window.high_dpi", "input.system_cursor", "overlay.fps", "performance.gamemode",
+                          "audio.output_device"}) {
+    const Placement placement = FindPlacement(key);
+    ASSERT_NE(placement.page, nullptr) << key;
+    EXPECT_EQ(placement.page->id, "game") << key;
+  }
+  const Placement strength = FindPlacement("graphics.bloom");
+  const Placement threshold = FindPlacement("graphics.bloom_threshold");
+  EXPECT_EQ(strength.group, threshold.group);
+  EXPECT_LT(strength.row, threshold.row);
 }
 
 TEST(SchemaTest, EveryDependentSettingSaysWhyItIsOff) {

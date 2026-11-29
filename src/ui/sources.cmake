@@ -164,6 +164,7 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/chevron.svg
   qml/icons/close.svg
   qml/icons/discord.svg
+  qml/icons/display.svg
   qml/icons/download.svg
   qml/icons/eye.svg
   qml/icons/flag.svg

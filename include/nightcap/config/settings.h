@@ -67,6 +67,8 @@ struct GraphicsSettings {
   AntiAliasing anti_aliasing = AntiAliasing::kOff;
   // Percent of the bloom intensity each game sets.
   int bloom = 100;
+  // Percent of white a part must pass to glow; 0 keeps each game's own threshold.
+  int bloom_threshold = 0;
 };
 
 struct AssetSettings {

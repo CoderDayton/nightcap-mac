@@ -413,7 +413,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
       scene.camera = ReadCamera(*render.pipeline, vertex, scene.camera_miss);
     }
   }
-  if (const std::optional<std::uint32_t> bloom = render.pipeline->bloom_intensity_slot(); bloom && !again) {
+  if (const std::optional<std::uint32_t> bloom = render.pipeline->bloom_params_slot(); bloom && !again) {
     ScaleBloom((*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)], *bloom);
   }
   const std::uint32_t fetched = render.pipeline->vertex_buffers();
