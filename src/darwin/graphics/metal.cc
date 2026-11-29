@@ -29,6 +29,7 @@
 #include "registry.h"
 
 #if NIGHTCAP_HAVE_METAL
+#include "nightcap/metal/bloom.h"
 #include "nightcap/metal/command.h"
 #include "nightcap/metal/resources.h"
 #include "nightcap/metal/upscale.h"
@@ -65,6 +66,12 @@ void set_metal_scene_anti_aliasing([[maybe_unused]] upscale::UpscalerKind kind) 
 void set_metal_scene_sharpness([[maybe_unused]] int percent, [[maybe_unused]] bool alone) {
 #if NIGHTCAP_HAVE_METAL
   metal::SetSceneSharpness(static_cast<float>(percent) / 100.0F, alone);
+#endif
+}
+
+void set_metal_bloom([[maybe_unused]] int percent, [[maybe_unused]] const std::filesystem::path& pack) {
+#if NIGHTCAP_HAVE_METAL
+  metal::SetBloomStrength(percent, pack);
 #endif
 }
 

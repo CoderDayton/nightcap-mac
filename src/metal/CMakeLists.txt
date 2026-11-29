@@ -15,6 +15,7 @@ endif()
 
 add_library(nightcap_metal STATIC
   bindings.cc
+  bloom_scale.cc
   capabilities.cc
   command.cc
   encode.cc

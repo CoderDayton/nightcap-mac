@@ -33,6 +33,8 @@ constexpr Choice kRenderScales[] = {{"77", "Ultra quality (77%)"}, {"67", "Quali
                                     {kCustomChoice, "Custom"}};
 constexpr Choice kSharpnesses[] = {{"0", "Off"},           {"50", "Soft (50%)"}, {"80", "Standard (80%)"},
                                    {"100", "Strong (100%)"}, {kCustomChoice, "Custom"}};
+constexpr Choice kBloomStrengths[] = {{"0", "Off"}, {"50", "Half (50%)"}, {"100", "As the game sets it"},
+                                      {kCustomChoice, "Custom"}};
 constexpr Choice kThemes[] = {{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}};
 constexpr Alias kThemeAliases[] = {{"roblox", "system"}};
 constexpr Choice kPositions[] = {{"top_center", "Top centre"},
@@ -159,6 +161,13 @@ std::vector<Setting> Rows() {
                kVsync),
           "Sharpens the 3D world even with no upscaler or anti-aliasing.\n"
           "Turn it on if the game looks soft to you."),
+      {.key = "graphics.bloom", .control = Control::kSlider, .label = "Bloom strength",
+       .help = "How strong the glow around bright and neon parts is, as a share of what each game sets.",
+       .tip = "Some games set their glow so high that bright parts turn white.\n"
+              "Lower it to see them again; 0% turns bloom off.\n"
+              "The glow keeps its size, and every amount runs equally fast.\n"
+              "Applies the next time Nightcap starts.",
+       .choices = kBloomStrengths},
       Tip(Toggle("window.high_dpi", "High-DPI rendering",
                  "Render at the display's full pixel density. Sharper, but slower."),
           "For screens with display scaling, such as 4K at 200%.\n"

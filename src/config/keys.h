@@ -83,6 +83,7 @@ inline constexpr Text kVrRuntime{4096, false};
 inline constexpr Whole kRenderScale{25, 200, "a percentage from 25 to 200"};
 inline constexpr Whole kWorldRenderScale{50, 100, "a percentage from 50 to 100"};
 inline constexpr Whole kSharpness{0, 100, "a percentage from 0 to 100"};
+inline constexpr Whole kBloom{0, 100, "a percentage from 0 to 100"};
 inline constexpr Whole kWorldScale{25, 400, "a percentage from 25 to 400"};
 inline constexpr Whole kHandPitch{-90, 90, "a whole number of degrees from -90 to 90"};
 
@@ -103,6 +104,7 @@ void Visit(S& s, F&& key) {
   key("graphics.sharpen_without_upscaler", "NIGHTCAP_SHARPEN_WITHOUT_UPSCALER", s.graphics.sharpen_without_upscaler,
       Names<NativeSharpening>{kNativeSharpenings});
   key("graphics.anti_aliasing", "NIGHTCAP_ANTI_ALIASING", s.graphics.anti_aliasing, Names<AntiAliasing>{kAntiAliasings});
+  key("graphics.bloom", "NIGHTCAP_BLOOM", s.graphics.bloom, kBloom);
   key("assets.overlay", "NIGHTCAP_ASSET_OVERLAY", s.assets.overlay, Flag{});
   key("assets.texture_overrides", "NIGHTCAP_TEXTURE_OVERRIDES", s.assets.texture_overrides, Flag{});
   key("performance.memory_limit_mb", "NIGHTCAP_MEMORY_LIMIT_MB", s.performance.memory_limit_mb, kMegabytes);
@@ -223,6 +225,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "Sharpen the 3D world at full size while no upscaler runs, on or off\n(default: off)."},
     {"graphics.anti_aliasing", "off", false,
      "Smooth the 3D world's edges at full size with TAA while the upscaler is\noff, off or taa (default: off)."},
+    {"graphics.bloom", "100", false,
+     "How strong the glow around bright and neon parts is, 0 to 100 percent of\nwhat each game sets; 0 is off (default: 100)."},
     {"assets.overlay", "true", false, "Use the asset folder for skies and fonts (default: true)."},
     {"assets.texture_overrides", "true", false, "Use the texture override folder (default: true)."},
     {"performance.memory_limit_mb", "0", false,

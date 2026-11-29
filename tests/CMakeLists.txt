@@ -717,6 +717,7 @@ endif()
 
 if(TARGET Nightcap::Metal)
   add_executable(metal_test
+    metal/bloom_scale_test.cc
     metal/command_test.cc
     metal/descriptor_cache_test.cc
     metal/draw_test.cc

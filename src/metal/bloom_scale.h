@@ -1,0 +1,50 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#ifndef NIGHTCAP_SRC_METAL_BLOOM_SCALE_H_
+#define NIGHTCAP_SRC_METAL_BLOOM_SCALE_H_
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+#include "nightcap/air/translate.h"
+#include "nightcap/base/result.h"
+
+namespace nightcap::metal {
+
+class Function;
+struct StageBindings;
+
+struct PackShader {
+  std::string_view name;
+  std::span<const std::byte> metallib;
+};
+
+// Every variant in `pack` (shaders_metal_osx.pack) of the shaders `names`.
+Result<std::vector<PackShader>> ReadShaderPack(std::span<const std::byte> pack,
+                                               std::span<const std::string_view> names);
+
+// The intensities scaled last, by address: one still holding what was
+// written there is not scaled again.
+struct BloomMemo {
+  struct Written {
+    const std::byte* at = nullptr;
+    float value = 0.0F;
+  };
+  std::array<Written, 8> written{};
+  std::size_t next = 0;
+};
+float ScaleOnce(BloomMemo& memo, std::byte* at, float strength);
+
+std::optional<std::uint32_t> BloomIntensitySlot(const Function& fragment, const air::EntryPoint& entry);
+// Before a draw whose pipeline has a bloom slot.
+void ScaleBloom(const StageBindings& fragment, std::uint32_t slot);
+
+}
+
+#endif

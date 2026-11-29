@@ -65,6 +65,8 @@ struct GraphicsSettings {
   NativeSharpening sharpen_without_upscaler = NativeSharpening::kOff;
   // Temporal anti-aliasing of the 3D world at full size, with upscaler off.
   AntiAliasing anti_aliasing = AntiAliasing::kOff;
+  // Percent of the bloom intensity each game sets.
+  int bloom = 100;
 };
 
 struct AssetSettings {

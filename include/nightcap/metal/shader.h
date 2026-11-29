@@ -21,6 +21,9 @@
 
 namespace nightcap::metal {
 
+// FNV-1a of a function's bitcode, as ReadMetallib gives it.
+std::uint64_t BitcodeFingerprint(std::span<const std::byte> bitcode);
+
 class Function final {
  public:
   struct Compiled {

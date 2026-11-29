@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <string_view>
 
@@ -28,5 +29,7 @@ void set_metal_scene_upscaling(bool on, upscale::UpscalerKind kind, std::functio
 void set_metal_scene_anti_aliasing(upscale::UpscalerKind kind);
 // 0 to 100 percent of SA-RCAS's full sharpening; `alone` also sharpens while no upscaler runs.
 void set_metal_scene_sharpness(int percent, bool alone);
+// 0 to 100 percent of each game's bloom intensity; `pack` is the client's shaders_metal_osx.pack.
+void set_metal_bloom(int percent, const std::filesystem::path& pack);
 
 }  // namespace nightcap::darwin
