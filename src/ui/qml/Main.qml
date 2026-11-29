@@ -55,7 +55,7 @@ QQC2.ApplicationWindow {
             Qt.callLater(slot.reveal, cardId, key)
     }
 
-    title: "Nightcap"
+    title: qsTr("Nightcap Launcher")
     width: Style.px(1040)
     height: Style.px(760)
     minimumWidth: 640
