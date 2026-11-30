@@ -9,6 +9,9 @@ export HOME=/tmp/home NIGHTCAP_APPLE_OSS=/cache/apple-oss
 mkdir -p "$HOME"
 git config --global --add safe.directory '*'
 
+# Read by this configure and by the libc++ one under it.
+[[ ${NIGHTCAP_CCACHE:-1} == 0 ]] || export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
+
 cmake -S /src -B "$build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX=/usr \
@@ -25,6 +28,7 @@ if grep -E 'not built|disabled:|not translated|holds only the dialogs' /tmp/conf
 fi
 
 cmake --build "$build" -j"${JOBS:-$(nproc)}"
+[[ ${NIGHTCAP_CCACHE:-1} == 0 ]] || ccache --show-stats
 cpack --config "$build/CPackConfig.cmake" -G "$generator" -B /tmp/pkg
 
 shopt -s nullglob

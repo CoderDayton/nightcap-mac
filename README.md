@@ -129,6 +129,21 @@ flatpak run io.github.CoderDayton.nightcap-mac
 
 Updates arrive through `flatpak update`.
 
+### Nix
+
+The flake builds Nightcap for `x86_64-linux`. Releases are prebuilt in the
+`nightcap-mac` Cachix cache; without it, Nix compiles Nightcap and its libc++:
+
+```sh
+cachix use nightcap-mac
+nix profile install github:CoderDayton/nightcap-mac/v<version>
+nightcap
+```
+
+To update, install the newer release tag. On NixOS, add the flake as an input
+and use `packages.x86_64-linux.nightcap-mac` or `overlays.default`, which adds
+`pkgs.nightcap-mac`.
+
 ### From source
 
 ```sh

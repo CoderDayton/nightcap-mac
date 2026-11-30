@@ -41,7 +41,8 @@ This file lists Nightcap Mac's releases.
 - Overlays for frame rate, ping and server location.
 - VR in OpenXR headsets.
 - Discord presence with a join button for public servers.
-- AppImage, Arch, DEB, RPM and Flatpak packages.
+- AppImage, Arch, DEB, RPM and Flatpak packages, and a Nix flake with prebuilt releases in a Cachix
+  cache.
 - A terminal that stops reading never stalls the game; the session log keeps all of its output.
 - Your mic reaches voice chat every 10 ms, evenly, instead of in choppy bursts.
 - Settings > Game > Input has a Stick deadzone slider, off by default, for controllers that drift.

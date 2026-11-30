@@ -153,6 +153,12 @@ if ((prebuilt == 0)); then
   fi
 fi
 
+# ccache for every CMake build below, libc++ included; NIGHTCAP_CCACHE=0 turns it off.
+if ((prebuilt == 0)) && [[ ${NIGHTCAP_CCACHE:-1} != 0 ]] && command -v ccache >/dev/null; then
+  export CMAKE_C_COMPILER_LAUNCHER=${CMAKE_C_COMPILER_LAUNCHER:-ccache}
+  export CMAKE_CXX_COMPILER_LAUNCHER=${CMAKE_CXX_COMPILER_LAUNCHER:-ccache}
+fi
+
 if ((publish)); then
   need gh "needed for the GitHub release"
   need curl "checks the published flatpakref"
@@ -190,7 +196,9 @@ build_flatpak() {
     2) ;;
     *) die "cannot list branches on origin" ;;
   esac
-  flatpak-builder --force-clean --state-dir="$state" --repo="$repo" --install-deps-from=flathub \
+  local cache=()
+  [[ ${NIGHTCAP_CCACHE:-1} == 0 ]] || cache=(--ccache)
+  flatpak-builder --force-clean "${cache[@]}" --state-dir="$state" --repo="$repo" --install-deps-from=flathub \
     --gpg-sign="$sign_key" --default-branch=stable "$work/build" "$root/packaging/flatpak/$app_id.yml"
   flatpak build-update-repo --gpg-sign="$sign_key" --generate-static-deltas --prune --prune-depth=3 \
     --title="Nightcap Mac" "$repo"

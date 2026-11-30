@@ -5,7 +5,7 @@ ARG BASE=ubuntu:26.04
 FROM ${BASE}
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates build-essential cmake ninja-build git pkg-config python3 file dpkg-dev \
+      ca-certificates build-essential cmake ninja-build git pkg-config python3 file dpkg-dev ccache \
       clang-22 lld-22 llvm-22-dev \
       nlohmann-json3-dev libopenxr-dev spirv-headers libvulkan-dev libvulkan-memory-allocator-dev \
       libsdl3-dev libsdl3-ttf-dev libcurl4-openssl-dev libssl-dev libyaml-dev libpng-dev \

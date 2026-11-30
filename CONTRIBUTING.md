@@ -214,7 +214,7 @@ in a scratch folder and don't install them over your own setup.
 | DEB (Ubuntu 26.04) | `make deb` |
 | RPM (Fedora 44, 45) | `make rpm`, or `make rpm FEDORA=45` for one release |
 | Flatpak | `make flatpak-build` (installs beside the 0.x Flatpak) |
-| Nix | `nix build` (untested) |
+| Nix | `nix build .#nightcap-mac` |
 
 The Arch, Flatpak and Nix recipes pin LLVM and the Apple tags by checksum, so
 they build offline.
@@ -224,6 +224,11 @@ the distro's own packages and write each package with a `.sha256` beside it.
 They fetch LLVM and the Apple sources by tag on the first run, into
 `~/.cache/nightcap-packages`, and stop if configure would leave out any part
 of Nightcap.
+
+Release builds compile through ccache: `release.sh` sets the CMake compiler
+launcher when `ccache` is installed, the DEB and RPM containers keep one cache
+per distro in `~/.cache/nightcap-packages/ccache-<distro>`, and the Flatpak
+uses `flatpak-builder --ccache`. `NIGHTCAP_CCACHE=0` turns all of it off.
 
 ## Releasing
 
@@ -236,15 +241,19 @@ of Nightcap.
    the version. Leave **publish** off for a dry run.
 
 The workflow checks the version, changelog and tag, then builds the AppImage,
-Arch package, DEB, RPMs and Flatpak in parallel. Publishing starts only after
+Arch package, DEB, RPMs, Flatpak and the Nix flake in parallel. The Nix build
+must report the release version and commit; on a publishing run it is pushed
+to the `nightcap-mac` Cachix cache, so `nix profile install` downloads it
+instead of compiling. Publishing starts only after
 every one of them has built: a draft GitHub release with all assets and
 `.sha256` files, the Flatpak repo on Pages, the `vX.Y.Z` tag, the published
 release, then `nightcap-mac-bin` and `nightcap-mac-git` on the AUR, and a commit
 of the updated `packaging/aur/` files to `main`. If a step fails, rerunning the
 workflow picks up after the last finished one.
 
-The workflow needs the repository secret `FLATPAK_GPG_KEY`, the armored secret
-signing key, and in the `release` environment `AUR_SSH_PRIVATE_KEY`, the SSH
+The workflow needs the repository secrets `FLATPAK_GPG_KEY`, the armored secret
+signing key, and `CACHIX_AUTH_TOKEN`, a write token for the Cachix cache, and in
+the `release` environment `AUR_SSH_PRIVATE_KEY`, the SSH
 key registered on the AUR account that maintains the packages, and
 `RELEASE_SIGNING_KEY`, the Ed25519 private key (PEM) that signs `SHA256SUMS`.
 Its public half is `packaging/release/nightcap-mac-release.pub`; every build

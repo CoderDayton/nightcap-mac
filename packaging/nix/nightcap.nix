@@ -10,7 +10,6 @@
   ninja,
   pkg-config,
   python3,
-  makeWrapper,
   llvmPackages_22,
 
   curl,
@@ -37,6 +36,9 @@
   vulkan-memory-allocator,
   webkitgtk_6_0,
   zlib,
+
+  # The flake passes its commit; the build has no .git to read it from.
+  gitCommit ? "",
 }:
 let
   sources = callPackage ./sources.nix { };
@@ -55,7 +57,7 @@ let
   '';
 in
 stdenv.mkDerivation (finalAttrs: {
-  pname = "nightcap";
+  pname = "nightcap-mac";
   version =
     if declared == [ ] then throw "could not find VERSION in CMakeLists.txt" else builtins.head declared;
   src = ../..;
@@ -66,7 +68,7 @@ stdenv.mkDerivation (finalAttrs: {
     ninja
     pkg-config
     python3
-    makeWrapper
+    kdePackages.wrapQtAppsHook
     llvmPackages_22.clang-unwrapped
     llvmPackages_22.lld
   ];
@@ -110,6 +112,7 @@ stdenv.mkDerivation (finalAttrs: {
     (lib.cmakeBool "NIGHTCAP_CURL" true)
     (lib.cmakeBool "NIGHTCAP_UI" true)
     (lib.cmakeBool "NIGHTCAP_WEBVIEW" true)
+    (lib.cmakeFeature "NIGHTCAP_GIT_COMMIT" gitCommit)
   ];
 
   preConfigure = ''
@@ -120,12 +123,15 @@ stdenv.mkDerivation (finalAttrs: {
     cmakeFlagsArray+=("-DNIGHTCAP_LLVM_SOURCE_DIR=$NIX_BUILD_TOP/llvm-src")
   '';
 
+  # wrapQtAppsHook wraps every program with Qt's plugin and QML paths; these go in the same wrapper.
+  preFixup = ''
+    qtWrapperArgs+=(
+      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath finalAttrs.buildInputs}
+      --prefix GIO_EXTRA_MODULES : "${glib-networking}/lib/gio/modules"
+    )
+  '';
+
   postInstall = ''
-    for program in "$out"/bin/*; do
-      wrapProgram "$program" \
-        --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath finalAttrs.buildInputs} \
-        --prefix GIO_EXTRA_MODULES : "${glib-networking}/lib/gio/modules"
-    done
     install -Dm644 ${finalAttrs.src}/LICENSE "$out/share/licenses/${finalAttrs.pname}/LICENSE"
   '';
 

@@ -10,6 +10,11 @@ if(CMAKE_SCRIPT_MODE_FILE)
   set(dirty "unknown")
   set(revision "unknown")
   find_package(Git QUIET)
+  # A source tree without .git (the Nix flake) passes its commit in.
+  if(GIT_COMMIT MATCHES "^[0-9a-f]+$" AND NOT EXISTS "${SOURCE_DIR}/.git")
+    set(commit "${GIT_COMMIT}")
+    set(dirty "false")
+  endif()
   if(Git_FOUND AND EXISTS "${SOURCE_DIR}/.git")
     execute_process(
       COMMAND "${GIT_EXECUTABLE}" rev-parse --short=12 HEAD
@@ -62,9 +67,10 @@ if(CMAKE_SCRIPT_MODE_FILE)
   return()
 endif()
 
+set(NIGHTCAP_GIT_COMMIT "" CACHE STRING "Commit to report when the source tree has no .git")
 set(NIGHTCAP_BUILD_INFO_DIR "${PROJECT_BINARY_DIR}/generated/build_info")
 add_custom_target(nightcap_build_info
-  COMMAND "${CMAKE_COMMAND}" -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+  COMMAND "${CMAKE_COMMAND}" -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DGIT_COMMIT=${NIGHTCAP_GIT_COMMIT}
           -DOUTPUT=${NIGHTCAP_BUILD_INFO_DIR}/git_build_info.h
           -P "${CMAKE_CURRENT_LIST_FILE}"
   BYPRODUCTS "${NIGHTCAP_BUILD_INFO_DIR}/git_build_info.h"

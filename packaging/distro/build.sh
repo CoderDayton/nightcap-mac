@@ -31,7 +31,8 @@ engine=${NIGHTCAP_CONTAINER_ENGINE:-$(command -v podman || command -v docker || 
 [[ -n $engine ]] || { echo "build.sh: needs podman or docker" >&2; exit 1; }
 
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/nightcap-packages
-mkdir -p "$out" "$cache"
+# One ccache per distro: their compilers differ, so they would never share a hit.
+mkdir -p "$out" "$cache/ccache-$distro"
 out=$(realpath "$out")
 image=nightcap-mac-build:$distro
 jobs=${JOBS:-$(($(nproc) < 8 ? $(nproc) : 8))}
@@ -45,5 +46,6 @@ fi
 "$engine" build -t "$image" --build-arg "BASE=$family:${distro#*-}" -f "$here/$family.Containerfile" "$here"
 "$engine" run --rm "${user[@]}" --memory "${NIGHTCAP_PACKAGE_MEMORY:-10g}" \
   -v "$root:/src:ro" -v "$cache:/cache" -v "$out:/out" \
-  -e JOBS="$jobs" \
+  -e JOBS="$jobs" -e NIGHTCAP_CCACHE="${NIGHTCAP_CCACHE:-1}" -e CCACHE_DIR="/cache/ccache-$distro" \
+  -e CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-2G}" \
   "$image" bash /src/packaging/distro/package.sh "$generator"

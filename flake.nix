@@ -4,23 +4,39 @@
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs =
-    { nixpkgs, ... }:
+    { self, nixpkgs }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
-      nightcap = pkgs.callPackage ./packaging/nix/nightcap.nix { };
+      recipe = ./packaging/nix/nightcap.nix;
+      # Unset for a tree with uncommitted changes, as the log header then cannot name one commit.
+      gitCommit = if self ? rev then builtins.substring 0 12 self.rev else "";
+      nightcap-mac = pkgs.callPackage recipe { inherit gitCommit; };
     in
     {
-      packages.${system}.default = nightcap;
+      packages.${system} = {
+        default = nightcap-mac;
+        inherit nightcap-mac;
+      };
+
+      apps.${system}.default = {
+        type = "app";
+        program = "${nightcap-mac}/bin/nightcap";
+        meta.description = nightcap-mac.meta.description;
+      };
+
+      overlays.default = final: _prev: {
+        nightcap-mac = final.callPackage recipe { inherit gitCommit; };
+      };
 
       devShells.${system}.default = pkgs.mkShell {
-        inputsFrom = [ nightcap ];
+        inputsFrom = [ nightcap-mac ];
         packages = [
           pkgs.llvmPackages_22.clang-tools
           pkgs.gdb
         ];
         shellHook = ''
-          export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:${pkgs.lib.makeLibraryPath nightcap.buildInputs}"
+          export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:${pkgs.lib.makeLibraryPath nightcap-mac.buildInputs}"
         '';
       };
     };

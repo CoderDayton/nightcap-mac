@@ -4,7 +4,7 @@
 ARG BASE=fedora:45
 FROM ${BASE}
 RUN dnf -y install --setopt=install_weak_deps=False \
-      gcc-c++ cmake ninja-build git pkgconf python3 file rpm-build \
+      gcc-c++ cmake ninja-build git pkgconf python3 file rpm-build ccache \
       clang lld llvm-devel \
       json-devel openxr-devel spirv-headers-devel vulkan-headers vulkan-loader-devel VulkanMemoryAllocator-devel \
       SDL3-devel SDL3_ttf-devel libcurl-devel openssl-devel libyaml-devel libpng-devel \
