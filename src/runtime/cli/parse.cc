@@ -71,6 +71,9 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
     if (argument == "--launcher" || argument == "--settings") {
       options.mode = CommandMode::kLauncher;
       options.launcher_page = argument == "--launcher" ? LauncherPage::kHome : LauncherPage::kSettings;
+    } else if (argument == "--add-to-app-menu" || argument == "--open-roblox-links") {
+      options.mode = CommandMode::kDesktopSetup;
+      (argument == "--add-to-app-menu" ? options.add_to_app_menu : options.open_roblox_links) = true;
     } else if (argument == "--play") {
       options.play = true;
     } else if (argument == "--headless" || argument == "--windowed") {
@@ -116,6 +119,10 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
   if (options.mode == CommandMode::kLauncher && argc != 2) {
     return fail(options.launcher_page == LauncherPage::kHome ? "--launcher must be used on its own"
                                                             : "--settings must be used on its own");
+  }
+  if (options.mode == CommandMode::kDesktopSetup &&
+      argc != 1 + int{options.add_to_app_menu} + int{options.open_roblox_links}) {
+    return fail("--add-to-app-menu and --open-roblox-links take no other options");
   }
   if (options.child && (options.executable_index < 0 || !options.link.empty())) {
     return fail("--child needs an executable");

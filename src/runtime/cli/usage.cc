@@ -9,6 +9,7 @@ std::string CommandLineUsage() {
   return "usage: nightcap [options] [<roblox-player: or roblox: link>]\n"
          "       nightcap [options] <executable> [args...]\n"
          "       nightcap --launcher | --settings\n"
+         "       nightcap [--add-to-app-menu] [--open-roblox-links]\n"
          "  With nothing else, opens the launcher (or, with launcher.open_game_directly,\n"
          "  updates and runs the installed Roblox client). A link opens in the client, or in\n"
          "  the Nightcap already running.\n\n"
@@ -25,6 +26,8 @@ std::string CommandLineUsage() {
          "  --play                 start the game, not the launcher\n"
          "  --launcher             open the launcher on Home\n"
          "  --settings             open the launcher on its settings pages\n"
+         "  --add-to-app-menu      AppImage: add this copy to the app menu (runtime.app_menu_entry)\n"
+         "  --open-roblox-links    make Nightcap open roblox-player: and roblox: links from the website\n"
          "  --version              print the version\n"
          "  --help, -h             print this help\n";
 }

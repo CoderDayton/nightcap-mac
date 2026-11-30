@@ -4,6 +4,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -56,5 +57,22 @@ struct AppMenuUpdate {
 
 Result<AppMenuUpdate> update_app_menu(const AppMenuPlaces& places, const std::filesystem::path& appimage,
                                       const std::filesystem::path& icon_source, bool wanted);
+
+// `nightcap --add-to-app-menu --open-roblox-links`, for install scripts.
+struct DesktopSetup {
+  bool app_menu = false;
+  bool roblox_links = false;
+};
+
+struct DesktopSetupResult {
+  AppMenuChange change = AppMenuChange::kNone;
+  std::vector<std::string> warnings;
+};
+
+// An AppImage needs its own entry for either, so `save_app_menu_setting` turns on runtime.app_menu_entry
+// first; without it the next start would remove the entry. A package's entry is used as it is.
+Result<DesktopSetupResult> set_up_desktop(const AppMenuPlaces& places, const std::filesystem::path& appimage,
+                                          const std::filesystem::path& icon_source, DesktopSetup what,
+                                          const std::function<bool()>& save_app_menu_setting);
 
 }

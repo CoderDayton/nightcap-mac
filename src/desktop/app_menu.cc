@@ -9,6 +9,7 @@
 #include <system_error>
 
 #include "link_defaults.h"
+#include "nightcap/desktop/link_handler.h"
 #include "nightcap/platform/application.h"
 #include "nightcap/runtime/text_file.h"
 #include "text_lines.h"
@@ -238,6 +239,38 @@ Result<AppMenuUpdate> update_app_menu(const AppMenuPlaces& places, const fs::pat
     update.warnings.push_back("cannot make it open Roblox links: " + took.error().message);
   }
   return update;
+}
+
+Result<DesktopSetupResult> set_up_desktop(const AppMenuPlaces& places, const fs::path& appimage,
+                                          const fs::path& icon_source, DesktopSetup what,
+                                          const std::function<bool()>& save_app_menu_setting) {
+  DesktopSetupResult result;
+  const auto package = std::ranges::find_if(places.package_entries, present);
+  const bool packaged = package != places.package_entries.end();
+  if (!packaged && !appimage.empty() && (what.app_menu || what.roblox_links)) {
+    if (!save_app_menu_setting()) return fail("cannot save runtime.app_menu_entry");
+    if (auto noted = note_app_menu_asked(places); !noted) result.warnings.push_back(noted.error().message);
+    NIGHTCAP_TRY(updated, update_app_menu(places, appimage, icon_source, true));
+    result.change = updated.change;
+    result.warnings.insert(result.warnings.end(), updated.warnings.begin(), updated.warnings.end());
+  }
+  const fs::path entry = packaged ? *package : appimage.empty() ? fs::path() : places.entry;
+  if (entry.empty() || !present(entry)) {
+    return fail("Nightcap has no app menu entry here; only the AppImage adds its own");
+  }
+  if (!what.roblox_links) return result;
+  const std::string name = entry.filename().string();
+  NIGHTCAP_TRY_VOID(set_roblox_link_default(places.user_link_defaults, name));
+  // A list read before the user's own, such as <desktop>-mimeapps.list, still decides.
+  for (const fs::path& list : places.link_defaults) {
+    if (list == places.user_link_defaults) break;
+    const RobloxLinkDefaults named = roblox_link_defaults({list}, places.application_dirs);
+    const auto other = [&](const std::string& app) { return !app.empty() && app != name; };
+    if (other(named.player) || other(named.deeplink)) {
+      return fail(list.string() + " picks another app for Roblox links first");
+    }
+  }
+  return result;
 }
 
 }

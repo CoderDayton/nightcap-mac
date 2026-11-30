@@ -1038,6 +1038,32 @@ void refresh_app_cache(const std::filesystem::path& applications) {
   }
 }
 
+int set_up_desktop(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
+                   const nightcap::runtime::CommandLineOptions& command) {
+  namespace desktop = nightcap::desktop;
+  if (environment.HasNonEmpty("FLATPAK_ID")) {
+    std::fputs("nightcap: the Flatpak cannot change your desktop's defaults; pick Nightcap for Roblox links in its "
+               "default apps settings\n",
+               stderr);
+    return 1;
+  }
+  const desktop::AppMenuPlaces places = desktop::app_menu_places(environment, paths);
+  const std::filesystem::path appimage = desktop::running_appimage(environment);
+  const auto done = desktop::set_up_desktop(
+      places, appimage, desktop::appimage_icon(environment),
+      {.app_menu = command.add_to_app_menu, .roblox_links = command.open_roblox_links},
+      [&] { return save_setting(paths, "runtime.app_menu_entry", "true"); });
+  if (!done) {
+    std::fprintf(stderr, "nightcap: %s\n", done.error().message.c_str());
+    return 1;
+  }
+  for (const std::string& warning : done->warnings) std::fprintf(stderr, "nightcap: %s\n", warning.c_str());
+  if (done->change != desktop::AppMenuChange::kNone) refresh_app_cache(places.entry.parent_path());
+  if (command.add_to_app_menu) std::puts("Nightcap is in the app menu");
+  if (command.open_roblox_links) std::puts("Roblox links from the website open Nightcap");
+  return 0;
+}
+
 // An AppImage asks once to join the app menu, then keeps its entry in step
 // with runtime.app_menu_entry and with where the AppImage now is.
 void sync_app_menu(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
@@ -1233,6 +1259,8 @@ int main(int argc, char** argv, char** envp) {
       return 0;
     case nightcap::runtime::CommandMode::kLauncher:
       return open_launcher(environment, paths, command.launcher_page);
+    case nightcap::runtime::CommandMode::kDesktopSetup:
+      return set_up_desktop(environment, paths, command);
     case nightcap::runtime::CommandMode::kRun:
       break;
   }

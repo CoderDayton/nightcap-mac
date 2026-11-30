@@ -228,6 +228,7 @@ be moved with `NIGHTCAP_LAUNCHER_HELPER`, `NIGHTCAP_FAILURE_DIALOG_HELPER`,
 nightcap [options] [<roblox-player: or roblox: link>]
 nightcap [options] <executable> [args...]
 nightcap --launcher | --settings
+nightcap [--add-to-app-menu] [--open-roblox-links]
 ```
 
 With no arguments it opens the launcher (Home), unless
@@ -249,6 +250,8 @@ exits with "already running"). Only one link per run.
 | `--child` | run a program the client spawned, under the session that started it; needs a running Nightcap |
 | `--play` | start the game without opening the launcher |
 | `--launcher` / `--settings` | open the launcher on Home / on its Settings pages; must be the only argument |
+| `--add-to-app-menu` | AppImage: turn on `runtime.app_menu_entry` and add the entry now; a package's own entry already does this. Then exits |
+| `--open-roblox-links` | make Nightcap the default app for `roblox-player:` and `roblox:` links in `~/.config/mimeapps.list`, the same as Settings > System > Desktop > Roblox links. From an AppImage it adds the app menu entry first, since links need one. Fails in the Flatpak, which can't change the desktop's defaults, and when a `<desktop>-mimeapps.list` still picks another app. Then exits |
 | `--version`, `--help` / `-h` | print and exit |
 
 Exit codes: 2 for a command-line error, 1 for a failed launch. The link is

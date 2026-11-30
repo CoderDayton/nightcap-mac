@@ -9,6 +9,7 @@
 #include <fstream>
 #include <string>
 
+#include "nightcap/desktop/link_handler.h"
 #include "support/environment.h"
 #include "support/scratch.h"
 
@@ -201,6 +202,75 @@ TEST_F(AppMenu, PlacesSkipTheAppImagesOwnFolders) {
   EXPECT_EQ(running_appimage(environment), appimage_);
   EXPECT_EQ(appimage_icon(environment), icon_source_);
   EXPECT_EQ(running_appimage(MapEnvironment({{"APPIMAGE", "relative.AppImage"}})), fs::path());
+}
+
+class DesktopSetupTest : public AppMenu {
+ protected:
+  void SetUp() override {
+    AppMenu::SetUp();
+    places_.application_dirs = {root_ / "data/applications", root_ / "usr/share/applications"};
+  }
+
+  Result<DesktopSetupResult> setup(DesktopSetup what, const fs::path& appimage, bool saves = true) {
+    return set_up_desktop(places_, appimage, icon_source_, what, [&] {
+      ++saved_;
+      return saves;
+    });
+  }
+
+  std::string links_open() const {
+    const RobloxLinkDefaults now = roblox_link_defaults(places_.link_defaults, places_.application_dirs);
+    return now.player == now.deeplink ? now.player : now.player + "|" + now.deeplink;
+  }
+
+  int saved_ = 0;
+};
+
+TEST_F(DesktopSetupTest, AnAppImageGetsItsEntryAndTakesLinksFromAnotherApp) {
+  put(root_ / "usr/share/applications/org.vinegarhq.Sober.desktop", "[Desktop Entry]\n");
+  put(system_defaults(), "[Default Applications]\nx-scheme-handler/roblox-player=org.vinegarhq.Sober.desktop\n"
+                         "x-scheme-handler/roblox=org.vinegarhq.Sober.desktop\n");
+  const auto done = setup({.app_menu = true, .roblox_links = true}, appimage_);
+  ASSERT_TRUE(done) << done.error().message;
+  EXPECT_EQ(saved_, 1) << "the choice must outlast this run, or the next start removes the entry";
+  EXPECT_EQ(done->change, AppMenuChange::kAdded);
+  EXPECT_TRUE(fs::exists(places_.entry));
+  EXPECT_TRUE(fs::exists(places_.asked));
+  EXPECT_EQ(links_open(), kAppMenuEntryName);
+}
+
+TEST_F(DesktopSetupTest, LinksAloneStillNeedTheAppImagesEntry) {
+  const auto done = setup({.roblox_links = true}, appimage_);
+  ASSERT_TRUE(done) << done.error().message;
+  EXPECT_EQ(saved_, 1);
+  EXPECT_EQ(links_open(), kAppMenuEntryName);
+}
+
+TEST_F(DesktopSetupTest, APackageUsesItsOwnEntry) {
+  put(places_.package_entries.front(), "[Desktop Entry]\n");
+  const auto done = setup({.app_menu = true, .roblox_links = true}, {});
+  ASSERT_TRUE(done) << done.error().message;
+  EXPECT_EQ(saved_, 0);
+  EXPECT_FALSE(fs::exists(places_.entry));
+  EXPECT_EQ(links_open(), "io.github.CoderDayton.nightcap-mac.desktop");
+}
+
+TEST_F(DesktopSetupTest, FailsWithoutAnEntryOrAnUnsavedChoice) {
+  EXPECT_FALSE(setup({.app_menu = true}, {}));
+  EXPECT_FALSE(setup({.roblox_links = true}, {}));
+  EXPECT_FALSE(setup({.app_menu = true}, appimage_, false));
+  EXPECT_FALSE(fs::exists(places_.entry));
+  EXPECT_EQ(links_open(), "");
+}
+
+TEST_F(DesktopSetupTest, ReportsAListThatStillPicksAnotherApp) {
+  put(root_ / "usr/share/applications/org.vinegarhq.Sober.desktop", "[Desktop Entry]\n");
+  places_.link_defaults.insert(places_.link_defaults.begin(), root_ / "config/kde-mimeapps.list");
+  put(places_.link_defaults.front(), "[Default Applications]\nx-scheme-handler/roblox-player=org.vinegarhq.Sober.desktop\n");
+  put(places_.package_entries.front(), "[Desktop Entry]\n");
+  const auto done = setup({.roblox_links = true}, {});
+  ASSERT_FALSE(done);
+  EXPECT_NE(done.error().message.find("kde-mimeapps.list"), std::string::npos) << done.error().message;
 }
 
 TEST_F(AppMenu, FindsTheIconAsDirIconToo) {

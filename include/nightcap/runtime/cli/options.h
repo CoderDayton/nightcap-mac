@@ -7,7 +7,7 @@
 
 namespace nightcap::runtime {
 
-enum class CommandMode { kRun, kHelp, kVersion, kLauncher };
+enum class CommandMode { kRun, kHelp, kVersion, kLauncher, kDesktopSetup };
 enum class LauncherPage { kHome, kSettings };
 enum class WindowMode { kUnspecified, kHeadless, kWindowed };
 enum class VrChoice { kUnspecified, kOn, kOff };
@@ -24,6 +24,8 @@ struct CommandLineOptions {
   std::string profile_path;
   bool continue_unbound = false;
   bool child = false;
+  bool add_to_app_menu = false;
+  bool open_roblox_links = false;
   std::string link;
   int link_index = -1;
   int executable_index = -1;

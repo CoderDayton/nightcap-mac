@@ -43,6 +43,21 @@ TEST(CommandLineTest, LauncherAndSettingsMustBeAlone) {
   EXPECT_FALSE(Parse({"--launcher", "--play"}));
 }
 
+TEST(CommandLineTest, DesktopSetupTakesOnlyItsTwoOptions) {
+  const CommandLineParseResult both = Parse({"--add-to-app-menu", "--open-roblox-links"});
+  ASSERT_TRUE(both) << both.error;
+  EXPECT_EQ(both.options.mode, CommandMode::kDesktopSetup);
+  EXPECT_TRUE(both.options.add_to_app_menu);
+  EXPECT_TRUE(both.options.open_roblox_links);
+  const CommandLineParseResult links = Parse({"--open-roblox-links"});
+  EXPECT_EQ(links.options.mode, CommandMode::kDesktopSetup);
+  EXPECT_FALSE(links.options.add_to_app_menu);
+  EXPECT_FALSE(Parse({"--open-roblox-links", "--headless"}));
+  EXPECT_FALSE(Parse({"--add-to-app-menu", "roblox-player:1+launchmode:play"}));
+  EXPECT_FALSE(Parse({"--play", "--add-to-app-menu"}));
+  EXPECT_FALSE(StartsInLauncher(links.options));
+}
+
 TEST(CommandLineTest, OnlyAPlainStartOpensTheLauncher) {
   EXPECT_TRUE(StartsInLauncher(Parse({}).options));
   for (const std::vector<const char*>& game :

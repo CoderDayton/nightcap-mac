@@ -263,6 +263,11 @@ hash_missing "${assets[@]}"
 write_flatpakref
 assets+=(nightcap-mac.flatpakref)
 hash_missing nightcap-mac.flatpakref
+# releases/latest/download/install.sh is the one-line install.
+install -m 0755 "$root/packaging/install/install.sh" "$out/install.sh"
+rm -f "$out/install.sh.sha256"
+assets+=(install.sh)
+hash_missing install.sh
 
 # Nightcap's updater installs a download only when its line in SHA256SUMS carries this signature.
 signed=()

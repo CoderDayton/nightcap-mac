@@ -885,6 +885,12 @@ if(NIGHTCAP_LLVM_OBJDUMP AND Python3_Interpreter_FOUND AND NIGHTCAP_MACHO_FIXTUR
             "${fixture_dir}/fixture" "${fixture_dir}/libfixture.dylib" ${NIGHTCAP_MACHO_SAMPLES})
 endif()
 
+find_program(NIGHTCAP_BASH bash)
+find_program(NIGHTCAP_OPENSSL openssl)
+if(NIGHTCAP_BASH AND NIGHTCAP_OPENSSL)
+  add_test(NAME install_script COMMAND "${NIGHTCAP_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/install/install_test.sh")
+endif()
+
 # src/darwin/generated must match a fresh run of the generator. Skips (77)
 # without the fetched Apple headers or clang.
 if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.11)

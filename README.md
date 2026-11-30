@@ -64,11 +64,30 @@ first launch.
 
 ## Install
 
-Pick the package for your system below, or build it
-[from source](#from-source). You need Linux on x86-64 and a GPU with Vulkan
-1.3. The first launch downloads Roblox, which takes a few minutes.
+You need Linux on x86-64 and a GPU with Vulkan 1.3. The first launch downloads
+Roblox, which takes a few minutes.
 
-Every file on the [releases page](https://github.com/CoderDayton/nightcap-mac/releases/latest)
+### Quick install
+
+```sh
+curl -fsSL https://github.com/CoderDayton/nightcap-mac/releases/latest/download/install.sh | bash
+```
+
+The script looks at your system and offers what fits it, best first: the AUR on
+Arch-based systems, the package on Fedora 44/45 and Ubuntu 26.04, Nix on
+NixOS, the Flatpak on SteamOS and Fedora Atomic, and the AppImage everywhere
+else. It then asks whether Nightcap should open Roblox's Play buttons on the
+website. Downloads are installed only when they match the release's signed
+`SHA256SUMS`. Run it again to update.
+
+Options go after `bash -s --`, for example `... | bash -s -- --method flatpak`:
+`--method` skips the question, `--version X.Y.Z` installs that release,
+`--yes` takes the recommended answers, and `--uninstall` removes Nightcap
+(`--purge` also deletes its settings and the Roblox it downloaded).
+
+To install by hand instead, pick the package for your system below, or build it
+[from source](#from-source). Every file on the
+[releases page](https://github.com/CoderDayton/nightcap-mac/releases/latest)
 has a `.sha256` beside it.
 
 ### AppImage
