@@ -10,11 +10,14 @@ import org.kde.kirigami as Kirigami
 Item {
     id: edges
 
+    // The window's corner rounding, for the outline.
+    property real radius: 0
     readonly property int grip: Style.px(5)
     readonly property int corner: Style.px(10)
 
     Rectangle {
         anchors.fill: parent
+        radius: edges.radius
         color: "transparent"
         border.width: 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)

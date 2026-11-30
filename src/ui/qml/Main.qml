@@ -28,6 +28,18 @@ QQC2.ApplicationWindow {
         return item === null || item.value !== true
     }
 
+    // launcher.corner_radius, only on our own frame and not while it fills the screen.
+    readonly property int cornerRadius: {
+        const item = window.ready ? window.backend.config.item("launcher.corner_radius") : null
+        const whole = window.visibility === Window.Maximized || window.visibility === Window.FullScreen
+        return item === null || !window.ownTitleBar || whole ? 0 : Style.px(item.number)
+    }
+    // launcher.window_opacity, for the backgrounds; text and controls stay solid.
+    readonly property real fill: {
+        const item = window.ready ? window.backend.config.item("launcher.window_opacity") : null
+        return item === null ? 1 : Math.max(0.5, Math.min(1, item.number / 100))
+    }
+
     // A shown window keeps the desktop's frame until its next resize, so map it again to switch at once.
     function reframe() {
         const state = window.visibility
@@ -87,7 +99,8 @@ QQC2.ApplicationWindow {
     minimumHeight: 560
     flags: window.ownTitleBar ? Qt.Window | Qt.FramelessWindowHint : Qt.Window
     visible: true
-    color: Kirigami.Theme.backgroundColor
+    color: "transparent"
+    background: null
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
     Kirigami.Theme.inherit: false
 
@@ -195,6 +208,14 @@ QQC2.ApplicationWindow {
         }
     }
 
+    // The page area's background. The sidebar and dock draw their own, so none stack when see-through.
+    Rectangle {
+        anchors.fill: parent
+        anchors.leftMargin: sideBar.width
+        anchors.bottomMargin: dock.height
+        topRightRadius: window.cornerRadius
+        color: Qt.alpha(Kirigami.Theme.backgroundColor, window.fill)
+    }
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -205,8 +226,12 @@ QQC2.ApplicationWindow {
             spacing: 0
 
             SideBar {
+                id: sideBar
+
                 objectName: "sideBar"
                 Layout.fillHeight: true
+                fill: window.fill
+                topLeftRadius: window.cornerRadius
                 pages: window.backend.pages
                 view: window.view
                 current: window.page
@@ -292,14 +317,20 @@ QQC2.ApplicationWindow {
             }
         }
         LaunchDock {
+            id: dock
+
             objectName: "dock"
             Layout.fillWidth: true
             backend: window.backend
             narrow: window.width < Style.px(820)
+            fill: window.fill
+            bottomLeftRadius: window.cornerRadius
+            bottomRightRadius: window.cornerRadius
         }
     }
     WindowEdges {
         anchors.fill: parent
+        radius: window.cornerRadius
         visible: window.ownTitleBar && window.visibility !== Window.Maximized
             && window.visibility !== Window.FullScreen
     }

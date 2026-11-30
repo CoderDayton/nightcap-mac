@@ -49,6 +49,9 @@ struct RuntimeSettings {
 // launcher.server_history: how many past servers the launcher keeps; 0 keeps none.
 inline constexpr int kMinimumServerHistory = 0;
 inline constexpr int kMaximumServerHistory = 100;
+// launcher.corner_radius in pixels, launcher.window_opacity in percent.
+inline constexpr int kMaximumCornerRadius = 20;
+inline constexpr int kMinimumWindowOpacity = 50;
 
 struct LauncherSettings {
   bool open_game_directly = false;
@@ -58,6 +61,8 @@ struct LauncherSettings {
   bool remove_closed_servers = false;
   bool play_time = true;
   bool system_title_bar = false;
+  int corner_radius = 0;
+  int window_opacity = 100;
 };
 
 struct AuthSettings {

@@ -13,6 +13,8 @@ Rectangle {
 
     required property Backend backend
     property bool narrow: false
+    // How solid the background is, from launcher.window_opacity.
+    property real fill: 1
     readonly property UpdatesController updates: dock.backend.updates
     readonly property LaunchController launch: dock.backend.launch
     readonly property RestartController restart: dock.backend.restart
@@ -52,7 +54,7 @@ Rectangle {
     }
 
     implicitHeight: Style.px(68)
-    color: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.045))
+    color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.045)), dock.fill)
     Accessible.role: Accessible.ToolBar
     Accessible.name: qsTr("Play")
 

@@ -26,6 +26,7 @@ constexpr Check kNeedsSharpening[] = {{"graphics.upscaler", Test::kEqual, "sgsr2
                                       {"graphics.anti_aliasing", Test::kEqual, "taa"},
                                       {"graphics.sharpen_without_upscaler", Test::kEqual, "on"}};
 constexpr Check kNoUpscaler[] = {{"graphics.upscaler", Test::kEqual, ""}};
+constexpr Check kOwnTitleBar[] = {{"launcher.system_title_bar", Test::kOff, ""}};
 constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"taa", "TAA"}};
 // FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
 constexpr Choice kRenderScales[] = {{"77", "Ultra quality (77%)"}, {"67", "Quality (67%)"},
@@ -315,6 +316,12 @@ std::vector<Setting> Rows() {
              "Adds up the time you spend in each game and shows it on Servers. Kept on this computer only."),
       Toggle("launcher.system_title_bar", "Use the system title bar",
              "Gives the launcher your desktop's title bar in place of Nightcap's own."),
+      {.key = "launcher.corner_radius", .control = Control::kSlider, .label = "Corner rounding",
+       .help = "Rounds the launcher window's corners. Needs Nightcap's own title bar; your desktop shapes its own frame.",
+       .active_when_any = kOwnTitleBar, .inactive_reason = "Needs Nightcap's title bar"},
+      {.key = "launcher.window_opacity", .control = Control::kSlider, .label = "Window opacity",
+       .help = "How solid the launcher's backgrounds are. Lower lets the desktop show through; text and buttons stay "
+               "solid."},
       Toggle("runtime.headless", "Start without a window",
              "For testing. The game cannot be seen or played while this is on."),
       Toggle("runtime.app_menu_entry", "Show in the app menu",

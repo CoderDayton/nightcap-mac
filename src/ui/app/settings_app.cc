@@ -5,11 +5,15 @@
 
 #include "app/activation.h"
 
+#include <QQuickWindow>
+
 namespace nightcap::ui {
 
 SettingsApp::SettingsApp(Backend* backend) : backend_(backend) {}
 
 bool SettingsApp::Load(const QString& start_page) {
+  // launcher.window_opacity and corner_radius show the desktop through the window's backgrounds.
+  QQuickWindow::setDefaultAlphaBuffer(true);
   engine_.setInitialProperties(
       {{QStringLiteral("backend"), QVariant::fromValue(backend_)}, {QStringLiteral("startPage"), start_page}});
   engine_.loadFromModule("Nightcap", "Main");

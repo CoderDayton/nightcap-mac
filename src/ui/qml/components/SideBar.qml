@@ -20,6 +20,10 @@ Rectangle {
     property bool compact: false
     // The window's width; the bar takes 22% of it, between 248 and 340.
     property real room: 0
+    // How solid the background is, from launcher.window_opacity.
+    property real fill: 1
+    // The bar's colour at full opacity, also for the fade that hides entries.
+    readonly property color solid: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.03))
     signal picked(int index)
     signal homeRequested
     signal serversRequested
@@ -27,7 +31,7 @@ Rectangle {
     signal aboutRequested
 
     implicitWidth: bar.compact ? Style.px(64) : Math.round(Math.max(Style.px(248), Math.min(Style.px(340), bar.room * 0.22)))
-    color: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.03))
+    color: Qt.alpha(bar.solid, bar.fill)
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Pages")
 
@@ -202,9 +206,10 @@ Rectangle {
                 height: Style.px(40)
                 opacity: list.interactive && list.contentY + list.height < list.contentHeight - 1 ? 1 : 0
                 visible: more.opacity > 0
+                // Over a see-through bar the fade would stack into a darker band, so only the chevron shows.
                 gradient: Gradient {
-                    GradientStop { position: 0; color: Qt.alpha(bar.color, 0) }
-                    GradientStop { position: 0.7; color: bar.color }
+                    GradientStop { position: 0; color: Qt.alpha(bar.solid, 0) }
+                    GradientStop { position: 0.7; color: bar.fill < 1 ? Qt.alpha(bar.solid, 0) : bar.solid }
                 }
 
                 Behavior on opacity {

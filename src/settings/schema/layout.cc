@@ -151,13 +151,17 @@ constexpr Row kVrBodyRows[] = {{.keys = At(kVrBodyKeys, 0)},
 constexpr std::string_view kLauncherKeys[] = {"launcher.open_game_directly", "launcher.after_play",
                                              "launcher.server_history", "launcher.check_servers",
                                              "launcher.remove_closed_servers", "launcher.play_time",
-                                             "launcher.system_title_bar"};
+                                             "launcher.system_title_bar", "launcher.corner_radius",
+                                             "launcher.window_opacity"};
 constexpr Row kLauncherRows[] = {
     {.keys = At(kLauncherKeys, 0), .label = "Skip the launcher", .hint = "The app menu entry starts the game",
      .section = "Starting"},
     {.keys = At(kLauncherKeys, 1), .label = "After Play", .section = "Starting"},
     {.keys = At(kLauncherKeys, 6), .label = "System title bar", .hint = "Your desktop's, in place of Nightcap's",
      .section = "Window"},
+    {.keys = At(kLauncherKeys, 7), .label = "Corner rounding", .unit = "px", .zero_label = "Square",
+     .section = "Window"},
+    {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%", .section = "Window"},
     {.keys = At(kLauncherKeys, 2), .label = "Servers kept", .unit = "servers", .section = "Server list"},
     {.keys = At(kLauncherKeys, 3), .label = "Check servers", .hint = "Asks Roblox if they're still running",
      .section = "Server list"},

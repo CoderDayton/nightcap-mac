@@ -258,6 +258,27 @@ bool ShootLauncher(const QString& out, const QString& theme) {
     }
     title_bar->set(false);
   }
+  SettingItem* rounding = backend.config()->item(QStringLiteral("launcher.corner_radius"));
+  SettingItem* opacity = backend.config()->item(QStringLiteral("launcher.window_opacity"));
+  if (rounding == nullptr || opacity == nullptr || !rounding->setNumber(14) || !opacity->setNumber(80)) {
+    std::fprintf(stderr, "[shots] cannot shape the launcher window\n");
+    ok = false;
+  } else {
+    for (const char* view : {"home", "servers"}) {
+      window->setProperty("view", QString::fromLatin1(view));
+      window->resize(kSizes[1].width, kSizes[1].height);
+      Settle(&backend);
+      QTest::qWait(200);
+      ok = Save(window, QStringLiteral("%1/%2-%3x%4-%5-shaped.png")
+                            .arg(out, theme)
+                            .arg(kSizes[1].width)
+                            .arg(kSizes[1].height)
+                            .arg(view)) &&
+           ok;
+    }
+    rounding->reset();
+    opacity->reset();
+  }
   // A second launch's page reaches the open window through Raise.
   app.Raise({}, QStringLiteral("settings"));
   const bool to_settings = window->property("view").toString().isEmpty();

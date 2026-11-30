@@ -90,6 +90,8 @@ inline constexpr Whole kBloomThreshold{0, 400, "a percentage from 0 to 400"};
 inline constexpr Whole kWorldScale{25, 400, "a percentage from 25 to 400"};
 inline constexpr Whole kHandPitch{-90, 90, "a whole number of degrees from -90 to 90"};
 inline constexpr Whole kServerHistory{kMinimumServerHistory, kMaximumServerHistory, "a whole number from 0 to 100"};
+inline constexpr Whole kCornerRadius{0, kMaximumCornerRadius, "a whole number of pixels from 0 to 20"};
+inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage from 50 to 100"};
 
 // Calls `key(path, variable, field, rule)` for every key Nightcap 1.0 reads.
 // `S` is Settings or const Settings.
@@ -104,6 +106,8 @@ void Visit(S& s, F&& key) {
   key("launcher.remove_closed_servers", "NIGHTCAP_REMOVE_CLOSED_SERVERS", s.launcher.remove_closed_servers, Flag{});
   key("launcher.play_time", "NIGHTCAP_PLAY_TIME", s.launcher.play_time, Flag{});
   key("launcher.system_title_bar", "NIGHTCAP_SYSTEM_TITLE_BAR", s.launcher.system_title_bar, Flag{});
+  key("launcher.corner_radius", "NIGHTCAP_CORNER_RADIUS", s.launcher.corner_radius, kCornerRadius);
+  key("launcher.window_opacity", "NIGHTCAP_WINDOW_OPACITY", s.launcher.window_opacity, kWindowOpacity);
   key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
   key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
   key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -226,6 +230,10 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "Count the time you spend in each game, shown on Servers. Kept on this computer\n(default: true)."},
     {"launcher.system_title_bar", "false", true,
      "Give the launcher your desktop's title bar in place of Nightcap's own\n(default: false)."},
+    {"launcher.corner_radius", "0", true,
+     "Round the launcher window's corners by this many pixels, 0 to 20, with\nNightcap's own title bar (default: 0)."},
+    {"launcher.window_opacity", "100", true,
+     "How solid the launcher's backgrounds are, 50 to 100 percent. Text and buttons\nstay solid (default: 100)."},
     {"auth.keyring", "true", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: true)."},
