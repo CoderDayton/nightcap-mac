@@ -22,6 +22,12 @@ QQC2.ApplicationWindow {
 
     readonly property bool unsaved: window.backend.fflags.dirty
 
+    // Off on desktops that give the launcher no title bar: ours over the page area, with resize edges.
+    readonly property bool ownTitleBar: {
+        const item = window.ready ? window.backend.config.item("launcher.system_title_bar") : null
+        return item !== null && item.value === false
+    }
+
     readonly property bool leavingFlags: window.view === "" && window.unsaved
         && window.backend.pages.value(window.page, "kind") === "flags"
 
@@ -63,6 +69,7 @@ QQC2.ApplicationWindow {
     height: Style.px(760)
     minimumWidth: 640
     minimumHeight: 560
+    flags: window.ownTitleBar ? Qt.Window | Qt.FramelessWindowHint : Qt.Window
     visible: true
     color: Kirigami.Theme.backgroundColor
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
@@ -201,6 +208,13 @@ QQC2.ApplicationWindow {
                 Layout.fillHeight: true
                 spacing: 0
 
+                TitleBar {
+                    objectName: "titleBar"
+                    visible: window.ownTitleBar
+                    Layout.fillWidth: true
+                    target: window
+                    desktop: window.backend?.desktop ?? null
+                }
                 StackLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -256,5 +270,10 @@ QQC2.ApplicationWindow {
             backend: window.backend
             narrow: window.width < Style.px(820)
         }
+    }
+    WindowEdges {
+        anchors.fill: parent
+        visible: window.ownTitleBar && window.visibility !== Window.Maximized
+            && window.visibility !== Window.FullScreen
     }
 }

@@ -283,7 +283,7 @@ TEST(SchemaTest, OnlyOverlayAndLauncherSettingsApplyWithoutARestart) {
                                               "overlay.ping", "overlay.position", "launcher.open_game_directly",
                                               "launcher.after_play", "launcher.server_history",
                                               "launcher.check_servers", "launcher.remove_closed_servers",
-                                              "launcher.play_time"}));
+                                              "launcher.play_time", "launcher.system_title_bar"}));
 }
 
 TEST(SchemaTest, DefaultsAreTheDocumentedOnes) {

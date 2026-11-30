@@ -23,6 +23,7 @@ set(NIGHTCAP_UI_DIALOG_SOURCES
 
 set(NIGHTCAP_UI_SETTINGS_SOURCES
   app/activation.cc
+  app/window_menu.cc
   app/activation.h
   app/run_settings.cc
   app/settings_app.cc
@@ -124,7 +125,9 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/Scroller.qml
   qml/components/SliderControl.qml
   qml/components/StatusStrip.qml
+  qml/components/TitleBar.qml
   qml/components/Toggle.qml
+  qml/components/WindowEdges.qml
   qml/pages/AudioCard.qml
   qml/pages/CardSlot.qml
   qml/pages/CardSlotBase.qml

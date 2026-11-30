@@ -3,6 +3,8 @@
 
 #include "bridge/desktop.h"
 
+#include "app/window_menu.h"
+
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
@@ -42,5 +44,7 @@ bool Desktop::showInFolder(const QString& path) { return openFolder(QFileInfo(pa
 void Desktop::copy(const QString& text) {
   if (QClipboard* clipboard = QGuiApplication::clipboard()) clipboard->setText(text);
 }
+
+bool Desktop::showWindowMenu(QWindow* window) { return window != nullptr && ShowWindowMenu(*window); }
 
 }

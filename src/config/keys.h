@@ -103,6 +103,7 @@ void Visit(S& s, F&& key) {
   key("launcher.check_servers", "NIGHTCAP_CHECK_SERVERS", s.launcher.check_servers, Flag{});
   key("launcher.remove_closed_servers", "NIGHTCAP_REMOVE_CLOSED_SERVERS", s.launcher.remove_closed_servers, Flag{});
   key("launcher.play_time", "NIGHTCAP_PLAY_TIME", s.launcher.play_time, Flag{});
+  key("launcher.system_title_bar", "NIGHTCAP_SYSTEM_TITLE_BAR", s.launcher.system_title_bar, Flag{});
   key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
   key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
   key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -223,6 +224,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "Drop a server from the list once a check finds it closed (default: false)."},
     {"launcher.play_time", "true", true,
      "Count the time you spend in each game, shown on Servers. Kept on this computer\n(default: true)."},
+    {"launcher.system_title_bar", "true", true,
+     "Give the launcher your desktop's title bar; false draws Nightcap's own, for\ndesktops that draw none (default: true)."},
     {"auth.keyring", "true", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: true)."},

@@ -115,10 +115,10 @@ if(NIGHTCAP_UI_SETTINGS)
   find_package(Qt6 6.8 QUIET COMPONENTS WaylandClientPrivate)
   if(TARGET Qt6::WaylandClientPrivate)
     target_link_libraries(nightcap_ui PRIVATE Qt6::WaylandClientPrivate)
-    set_source_files_properties(app/activation.cc PROPERTIES
+    set_source_files_properties(app/activation.cc app/window_menu.cc PROPERTIES
       COMPILE_DEFINITIONS NIGHTCAP_UI_WAYLAND_TOKEN=1 COMPILE_OPTIONS -w)
   else()
-    message(STATUS "Nightcap: no Qt WaylandClient private headers; Settings passes its activation token through the environment")
+    message(STATUS "Nightcap: no Qt WaylandClient private headers; Settings passes its activation token through the environment and the launcher's own title bar shows its own window menu")
   endif()
 endif()
 

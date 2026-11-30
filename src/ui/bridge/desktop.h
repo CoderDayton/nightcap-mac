@@ -10,6 +10,8 @@
 
 #include <functional>
 
+class QWindow;
+
 namespace nightcap::ui {
 
 class Desktop : public QObject {
@@ -31,6 +33,8 @@ class Desktop : public QObject {
   Q_INVOKABLE bool openFolder(const QString& path);
   Q_INVOKABLE bool showInFolder(const QString& path);
   Q_INVOKABLE void copy(const QString& text);
+  // False when the desktop has no window menu to show.
+  Q_INVOKABLE bool showWindowMenu(QWindow* window);
 
  signals:
   void failed(const QString& reason);
