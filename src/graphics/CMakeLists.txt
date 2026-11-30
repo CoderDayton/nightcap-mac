@@ -46,6 +46,31 @@ target_link_libraries(nightcap_vulkan_present
   PRIVATE Nightcap::CompileOptions)
 
 find_package(VulkanMemoryAllocator CONFIG QUIET)
+# VMA is one header, and Arch keeps it in the AUR: without a system copy, the release tag is
+# fetched by checksum (the Flatpak pins the same one), or read from NIGHTCAP_VMA_SOURCE_DIR.
+set(NIGHTCAP_VMA_SOURCE_DIR "" CACHE PATH "Unpacked VulkanMemoryAllocator 3.5.0, used when the system has none")
+if(NOT TARGET GPUOpen::VulkanMemoryAllocator)
+  set(_vma_dir "${NIGHTCAP_VMA_SOURCE_DIR}")
+  if(NOT _vma_dir)
+    set(_vma_dir "${PROJECT_BINARY_DIR}/_deps/VulkanMemoryAllocator-3.5.0")
+    if(NOT EXISTS "${_vma_dir}/include/vk_mem_alloc.h")
+      set(_vma_archive "${PROJECT_BINARY_DIR}/_deps/VulkanMemoryAllocator-3.5.0.tar.gz")
+      file(DOWNLOAD
+        "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.tar.gz"
+        "${_vma_archive}"
+        EXPECTED_HASH SHA256=c5f3db848fca9cb9726b41f256cc3007773321fa92a86d1e0902e66474e8a9e3
+        STATUS _vma_status)
+      list(GET _vma_status 0 _vma_code)
+      if(_vma_code EQUAL 0)
+        file(ARCHIVE_EXTRACT INPUT "${_vma_archive}" DESTINATION "${PROJECT_BINARY_DIR}/_deps")
+      endif()
+    endif()
+  endif()
+  if(EXISTS "${_vma_dir}/include/vk_mem_alloc.h")
+    add_library(GPUOpen::VulkanMemoryAllocator INTERFACE IMPORTED GLOBAL)
+    target_include_directories(GPUOpen::VulkanMemoryAllocator SYSTEM INTERFACE "${_vma_dir}/include")
+  endif()
+endif()
 if(NOT TARGET Vulkan::Vulkan OR NOT TARGET SDL3::SDL3 OR NOT TARGET GPUOpen::VulkanMemoryAllocator)
   message(STATUS "Nightcap: the Vulkan path needs the Vulkan loader, SDL3 and VulkanMemoryAllocator; not built")
   return()

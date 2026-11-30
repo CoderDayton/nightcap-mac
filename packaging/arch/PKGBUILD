@@ -50,7 +50,6 @@ makedepends=(
   'python'
   'spirv-headers'
   'vulkan-headers'
-  'vulkan-memory-allocator'
 )
 optdepends=('gamemode: Feral GameMode integration'
             'openxr: VR in OpenXR headsets')
@@ -68,12 +67,17 @@ _apple=(
   'libplatform-375.120.2'
   'libmalloc-812.100.31'
 )
-source=("https://github.com/llvm/llvm-project/releases/download/llvmorg-${_llvm}/llvm-project-${_llvm}.src.tar.xz")
+_vma=3.5.0
+source=(
+  "https://github.com/llvm/llvm-project/releases/download/llvmorg-${_llvm}/llvm-project-${_llvm}.src.tar.xz"
+  "VulkanMemoryAllocator-${_vma}.tar.gz::https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v${_vma}.tar.gz"
+)
 for _tag in "${_apple[@]}"; do
   source+=("${_tag}.tar.gz::https://github.com/apple-oss-distributions/${_tag%-*}/archive/refs/tags/${_tag}.tar.gz")
 done
 sha256sums=(
   '819ecf7351f1a66f76b2d701d8942faaf5faeb324cb90c9d5b090de142434bb2'
+  'c5f3db848fca9cb9726b41f256cc3007773321fa92a86d1e0902e66474e8a9e3'
   '3898466e5f4ba16c6e2ea291987e097792349a0b34dda89191c4b5e8da29118c'
   'b7b6c6d185ef59187c392824ef464a0ebdb6b962d1574abbb93d3aa15e20d826'
   'c815492b81044b1cf8d53b124a9ac9503697439e96325daac982adad934d7cd4'
@@ -105,7 +109,8 @@ build() {
     -DNIGHTCAP_CURL=ON \
     -DNIGHTCAP_UI=ON \
     -DNIGHTCAP_WEBVIEW=ON \
-    -DNIGHTCAP_LLVM_SOURCE_DIR="${srcdir}/llvm-project-${_llvm}.src"
+    -DNIGHTCAP_LLVM_SOURCE_DIR="${srcdir}/llvm-project-${_llvm}.src" \
+    -DNIGHTCAP_VMA_SOURCE_DIR="${srcdir}/VulkanMemoryAllocator-${_vma}"
   NIGHTCAP_APPLE_OSS="${srcdir}/apple-oss" cmake --build build
 }
 

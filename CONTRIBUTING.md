@@ -45,7 +45,7 @@ Linux x86-64. You need:
 ```sh
 sudo pacman -S --needed base-devel cmake ninja git pkgconf clang lld llvm \
   llvm-libs python nlohmann-json spirv-headers vulkan-headers \
-  vulkan-memory-allocator vulkan-icd-loader sdl3 sdl3_ttf curl openssl \
+  vulkan-icd-loader sdl3 sdl3_ttf curl openssl \
   libyaml libpng libelf minizip fontconfig gtk4 webkitgtk-6.0 \
   qt6-declarative qt6-svg kirigami \
   libsecret ffmpeg gtest
@@ -201,6 +201,10 @@ To supply the sources yourself, set `NIGHTCAP_APPLE_OSS=<dir>` (one folder per
 Apple tag: `xnu-12377.121.6`, `Libc-1752.120.2`, `libpthread-539.100.4`,
 `Libinfo-600`, `dyld-1378`, `libplatform-375.120.2`, `libmalloc-812.100.31`)
 and `-DNIGHTCAP_LLVM_SOURCE_DIR=<dir>` (the unpacked llvm-project 23.1.4).
+
+Without a system VulkanMemoryAllocator (Arch has it only in the AUR), configure
+downloads its 3.5.0 tag by checksum into the build tree;
+`-DNIGHTCAP_VMA_SOURCE_DIR=<dir>` points at an unpacked copy instead.
 
 ## Packages
 
