@@ -44,12 +44,13 @@ QQC2.ApplicationWindow {
     function reframe() {
         const state = window.visibility
         window.hide()
+        // Not window.show(): this file's show(view) switches pages and would leave the window hidden.
         if (state === Window.Maximized)
             window.showMaximized()
         else if (state === Window.FullScreen)
             window.showFullScreen()
         else
-            window.show()
+            window.visible = true
     }
     onOwnTitleBarChanged: {
         if (window.visible)

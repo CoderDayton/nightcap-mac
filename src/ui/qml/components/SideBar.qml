@@ -179,6 +179,7 @@ Rectangle {
         Flickable {
             id: list
 
+            objectName: "pageList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: width
@@ -199,6 +200,7 @@ Rectangle {
             Rectangle {
                 id: more
 
+                objectName: "moreHint"
                 parent: list
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -219,6 +221,8 @@ Rectangle {
                 }
 
                 Glyph {
+                    id: chevron
+
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: Style.unit
@@ -226,8 +230,11 @@ Rectangle {
                     size: 16
                     opacity: 0.45
                 }
+                // Only the chevron takes clicks, so the half-shown entry under the fade stays clickable.
                 MouseArea {
-                    anchors.fill: parent
+                    anchors.centerIn: chevron
+                    width: Style.px(32)
+                    height: Style.px(24)
                     cursorShape: Qt.PointingHandCursor
                     onClicked: list.contentY = list.contentHeight - list.height
                 }
@@ -236,6 +243,7 @@ Rectangle {
             ColumnLayout {
                 id: nav
 
+                objectName: "navColumn"
                 width: list.width
                 spacing: Style.unit
 

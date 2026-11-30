@@ -52,6 +52,66 @@ TestCase {
         }
     }
 
+    // Switching between our title bar and the desktop's maps the window again; it must come back.
+    function test_switching_the_title_bar_keeps_the_window_shown() {
+        const setting = harness.item("launcher.system_title_bar")
+        verify(setting !== null)
+        for (const system of [true, false]) {
+            verify(setting.set(system))
+            tryCompare(window, "ownTitleBar", !system)
+            wait(50)
+            tryVerify(() => window.visible, 2000, "the window stayed hidden after the switch")
+        }
+    }
+
+    Component {
+        id: sideBarComponent
+
+        SideBar {
+            pages: harness.backend.pages
+        }
+    }
+
+    // The entry half-hidden under the "more below" fade still takes a click off the chevron.
+    function test_the_entry_under_the_more_fade_takes_clicks() {
+        const bar = createTemporaryObject(sideBarComponent, testCase, {width: 260, height: 320})
+        waitForRendering(bar)
+        const list = findChild(bar, "pageList")
+        const more = findChild(bar, "moreHint")
+        const nav = findChild(bar, "navColumn")
+        verify(list.interactive)
+        tryVerify(() => more.visible)
+        const x = 30
+        const y = more.height - 8
+        const entryAt = (item, point) => {
+            for (const child of item.children) {
+                if (!child.visible)
+                    continue
+                const local = child.mapFromItem(nav, point)
+                if (child instanceof NavItem && child.contains(local))
+                    return child
+                const inner = entryAt(child, point)
+                if (inner !== null)
+                    return inner
+            }
+            return null
+        }
+        let entry = null
+        for (let step = 0; step < 40 && entry === null; ++step) {
+            entry = entryAt(nav, more.mapToItem(nav, x, y))
+            if (entry === null)
+                list.contentY += 2
+        }
+        verify(entry !== null, "no entry under the fade")
+        verify(more.visible)
+        const spy = createTemporaryQmlObject("import QtTest; SignalSpy { signalName: \"clicked\" }", testCase)
+        spy.target = entry
+        const before = list.contentY
+        mouseClick(more, x, y)
+        compare(spy.count, 1)
+        compare(list.contentY, before)
+    }
+
     function test_an_icon_only_button_centres_its_icon() {
         const button = createTemporaryObject(iconButton, testCase, {width: 40, height: 36})
         waitForRendering(button)
