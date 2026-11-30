@@ -16,7 +16,9 @@ add_library(nightcap_settings_backend STATIC
   fflags/editor/presets_file.cc
   services/maintenance.cc
   services/devices.cc
-  services/roblox_updates.cc)
+  services/roblox_updates.cc
+  services/nightcap_updates.cc
+  services/updater_process.cc)
 add_library(Nightcap::Settings ALIAS nightcap_settings_backend)
 target_include_directories(nightcap_settings_backend
   PUBLIC "${PROJECT_SOURCE_DIR}/include"

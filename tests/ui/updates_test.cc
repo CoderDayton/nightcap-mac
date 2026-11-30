@@ -120,5 +120,101 @@ TEST_F(UpdatesBridgeTest, AFailedDownloadShowsTheUpdatersReason) {
   EXPECT_TRUE(updates.downloadError().isEmpty());
 }
 
+class NightcapUpdatesBridgeTest : public BridgeTest {
+ protected:
+  // A stand-in updater: `check-latest --product nightcap` prints `check`; `update --product nightcap` sends a
+  // progress packet and exits with `code`.
+  std::filesystem::path Updater(std::string_view check, int code = 0, std::string_view stderr_line = "") {
+    const std::filesystem::path file = root() / "nightcap-updater";
+    WriteFile(file, "#!/bin/sh\n"
+                    "echo \"$*\" >> '" + (root() / "calls").string() + "'\n"
+                    "if [ \"$1\" = check-latest ]; then echo '" + std::string(check) + "'; exit 0; fi\n"
+                    "/usr/bin/python3 -I -c 'import os, socket\n"
+                    "s = socket.socket(fileno=int(os.environ[\"NIGHTCAP_UPDATE_PROGRESS_FD\"]))\n"
+                    "s.send(b\"%55\")'\n"
+                    "sleep 0.3\n"
+                    "echo '" + std::string(stderr_line) + "' >&2\n"
+                    "exit " + std::to_string(code) + "\n");
+    ::chmod(file.c_str(), 0700);
+    return file;
+  }
+  NightcapUpdatesController& Make(std::optional<std::filesystem::path> updater) {
+    controller_ = std::make_unique<NightcapUpdatesController>(QStringLiteral("0.1.0"), std::move(updater), &worker_);
+    return *controller_;
+  }
+  std::string Calls() { return test_support::ReadFile(root() / "calls"); }
+
+  Worker worker_;
+  std::unique_ptr<NightcapUpdatesController> controller_;
+};
+
+constexpr std::string_view kNewerAppImage =
+    R"({"installed":"0.1.0","latest":"0.2.0","page":"https://example.invalid/v0.2.0","kind":"appimage",)"
+    R"("package":"","checked_at":1,"newer":true,"can_install":true,"command":"","note":""})";
+
+TEST_F(NightcapUpdatesBridgeTest, LoadAsksQuietlyAndCheckAsksGithub) {
+  NightcapUpdatesController& updates = Make(Updater(kNewerAppImage));
+  updates.load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !updates.checking() && updates.newer(); }, 5000));
+  EXPECT_EQ(updates.latest(), QStringLiteral("0.2.0"));
+  EXPECT_EQ(updates.installKind(), QStringLiteral("AppImage"));
+  EXPECT_TRUE(updates.canInstall());
+  EXPECT_TRUE(updates.message().isEmpty()) << "a quiet load says nothing";
+  updates.check();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !updates.checking(); }, 5000));
+  EXPECT_EQ(updates.message(), QStringLiteral("Nightcap 0.2.0 is out"));
+  EXPECT_EQ(Calls(), "check-latest --product nightcap\ncheck-latest --product nightcap --force\n");
+}
+
+TEST_F(NightcapUpdatesBridgeTest, FlatpakGetsTheCommandInsteadOfUpdate) {
+  NightcapUpdatesController& updates = Make(Updater(
+      R"({"installed":"0.1.0","latest":"0.2.0","kind":"flatpak","newer":true,"can_install":false,)"
+      R"("command":"flatpak update io.github.CoderDayton.nightcap-mac","note":"Flatpak installs its own updates."})"));
+  updates.load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return updates.newer(); }, 5000));
+  EXPECT_FALSE(updates.canInstall());
+  EXPECT_EQ(updates.command(), QStringLiteral("flatpak update io.github.CoderDayton.nightcap-mac"));
+  updates.install();
+  EXPECT_FALSE(updates.installing());
+}
+
+TEST_F(NightcapUpdatesBridgeTest, UpdateShowsProgressThenAsksForARestart) {
+  if (!std::filesystem::exists("/usr/bin/python3")) GTEST_SKIP() << "needs /usr/bin/python3 for the stand-in updater";
+  NightcapUpdatesController& updates = Make(Updater(kNewerAppImage));
+  updates.load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return updates.canInstall(); }, 5000));
+  updates.install();
+  ASSERT_TRUE(updates.installing());
+  EXPECT_FALSE(updates.canInstall());
+  ASSERT_TRUE(QTest::qWaitFor([&] { return updates.percent() == 55; }, 5000));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !updates.installing(); }, 5000));
+  EXPECT_TRUE(updates.restartNeeded());
+  EXPECT_FALSE(updates.canInstall());
+  EXPECT_EQ(updates.message(), QStringLiteral("Nightcap 0.2.0 is installed. Restart Nightcap to use it"));
+  EXPECT_NE(Calls().find("update --product nightcap\n"), std::string::npos);
+}
+
+TEST_F(NightcapUpdatesBridgeTest, AFailedUpdateShowsTheReason) {
+  if (!std::filesystem::exists("/usr/bin/python3")) GTEST_SKIP() << "needs /usr/bin/python3 for the stand-in updater";
+  NightcapUpdatesController& updates =
+      Make(Updater(kNewerAppImage, 1, "[native-updater] the administrator prompt was dismissed"));
+  updates.load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return updates.canInstall(); }, 5000));
+  updates.install();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !updates.installing(); }, 5000));
+  EXPECT_EQ(updates.error(), QStringLiteral("Nightcap was not updated: the administrator prompt was dismissed"));
+  EXPECT_TRUE(updates.canInstall());
+  EXPECT_FALSE(updates.restartNeeded());
+}
+
+TEST_F(NightcapUpdatesBridgeTest, NoUpdaterMeansNoChecks) {
+  NightcapUpdatesController& updates = Make(std::nullopt);
+  updates.load();
+  updates.check();
+  EXPECT_FALSE(updates.checking());
+  EXPECT_FALSE(updates.canCheck());
+  EXPECT_EQ(updates.version(), QStringLiteral("0.1.0"));
+}
+
 }
 }

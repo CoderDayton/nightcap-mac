@@ -8,8 +8,12 @@ SettingsCard {
     id: card
 
     readonly property UpdatesController updates: card.backend.updates
+    readonly property NightcapUpdatesController nightcap: card.backend.nightcapUpdates
 
-    Component.onCompleted: card.updates.load()
+    Component.onCompleted: {
+        card.updates.load()
+        card.nightcap.load()
+    }
 
     lead: [
         SettingRow {
@@ -38,6 +42,77 @@ SettingsCard {
             tone: "bad"
             dismissible: true
             onDismissed: card.updates.dismiss()
+        }
+    ]
+
+    trail: [
+        SettingRow {
+            objectName: "nightcapVersion"
+            heading: qsTr("Nightcap")
+            label: qsTr("Version")
+            hint: card.nightcap.installKind
+
+            Words {
+                text: qsTr("Nightcap %1").arg(card.nightcap.version)
+            }
+            PushButton {
+                visible: !card.nightcap.canInstall && !card.nightcap.installing
+                text: card.nightcap.checking ? qsTr("Checking…") : qsTr("Check now")
+                tip: qsTr("Asks GitHub for the newest Nightcap release")
+                enabled: card.nightcap.canCheck
+                onClicked: card.nightcap.check()
+            }
+            PushButton {
+                objectName: "nightcapUpdate"
+                visible: card.nightcap.canInstall || card.nightcap.installing
+                primary: true
+                text: card.nightcap.installing ? qsTr("Updating…") : qsTr("Update to %1").arg(card.nightcap.latest)
+                tip: card.nightcap.kind === "appimage"
+                     ? qsTr("Downloads the new AppImage and puts it in place of this one")
+                     : qsTr("Downloads the new package and installs it; your desktop asks for your password")
+                enabled: card.nightcap.canInstall
+                onClicked: card.nightcap.install()
+            }
+        },
+        Meter {
+            visible: card.nightcap.installing
+            width: parent?.width ?? 0
+            percent: card.nightcap.percent
+            name: qsTr("Nightcap update")
+            detail: card.nightcap.progress
+        },
+        MessageLine {
+            objectName: "nightcapNote"
+            visible: card.nightcap.newer && !card.nightcap.canInstall && !card.nightcap.restartNeeded
+                     && card.nightcap.note !== ""
+            text: card.nightcap.command !== ""
+                  ? qsTr("Nightcap %1 is out. %2 Run: %3").arg(card.nightcap.latest).arg(card.nightcap.note)
+                        .arg(card.nightcap.command)
+                  : qsTr("Nightcap %1 is out. %2").arg(card.nightcap.latest).arg(card.nightcap.note)
+            actionText: card.nightcap.command !== "" ? qsTr("Copy command")
+                        : card.nightcap.page !== "" ? qsTr("Open release page") : ""
+            onTriggered: {
+                if (card.nightcap.command !== "") {
+                    card.backend.desktop.copy(card.nightcap.command)
+                    card.backend.say(qsTr("Copied the update command"))
+                } else {
+                    card.backend.desktop.openUrl(card.nightcap.page)
+                }
+            }
+        },
+        MessageLine {
+            visible: card.nightcap.message !== ""
+            text: card.nightcap.message
+            tone: "good"
+            dismissible: !card.nightcap.restartNeeded
+            onDismissed: card.nightcap.dismiss()
+        },
+        MessageLine {
+            visible: card.nightcap.error !== ""
+            text: card.nightcap.error
+            tone: "bad"
+            dismissible: true
+            onDismissed: card.nightcap.dismiss()
         }
     ]
 }

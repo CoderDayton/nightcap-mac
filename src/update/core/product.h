@@ -121,6 +121,10 @@ class Product {
                                              const std::string& approval_path) = 0;
   virtual Result<void> VerifyForActivation(RunContext& context, const StagedPayload& staged,
                                            const std::string& approval_path) = 0;
+  // Puts the payload in place outside the store before the store records it as current; Roblox runs from the store.
+  virtual Result<void> Install(RunContext&, const StagedPayload&) { return {}; }
+  // True when Install changes the system, so a later store failure cannot undo the update.
+  virtual bool InstallsOutsideStore() const { return false; }
   virtual std::optional<PayloadSummary> ActiveSummary(RunContext& context) = 0;
   virtual bool IsStale(const std::optional<PayloadSummary>& active, const nlohmann::json& state) = 0;
   virtual CleanupTally CleanStale(RunContext& context) = 0;

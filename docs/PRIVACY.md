@@ -10,6 +10,10 @@ What Nightcap stores and what it connects to.
   turned off.
 - **Updates** are checked with Roblox now and then while you play.
   `updates.automatic: false` turns that off.
+- **Nightcap's own updates** are looked up on GitHub's public releases
+  (`api.github.com`) when Settings > System opens, at most once every six
+  hours, and whenever you press Check now. The request carries no sign-in.
+  Nothing is downloaded until you press Update.
 - **Discord** shows the game you're playing, if Discord is open. Game names and
   icons come from Roblox's public website. `integrations.discord_rpc.enabled:
   false` turns it off.

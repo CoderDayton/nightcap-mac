@@ -136,6 +136,7 @@ class Runner {
           " payload is out of date and joining an experience can be refused");
     }
     outcome.message = message_;
+    outcome.installed_version = installed_version_;
     if (active) outcome.active_payload_id = active->payload_id;
     return outcome;
   }
@@ -307,15 +308,27 @@ class Runner {
         continue;
       }
       progress_.Send("Installing " + display_ + "...");
+      if (auto installed = product_.Install(context_, *payload); !installed) {
+        reasons.push_back(label + " could not be installed: " + installed.error().message);
+        continue;
+      }
       const auto started = std::chrono::steady_clock::now();
       auto activated = store_.Activate(*manifest, [&] {
         return product_.VerifyForActivation(context_, *payload, approval_path);
       });
       Trace("promote", Millis(started));
+      if (!activated && product_.InstallsOutsideStore()) {
+        Log("[native-updater] warning: " + label + " is installed but not recorded: " + activated.error().message);
+        message_ = "installed " + label;
+        installed_version_ = candidate.release.version_name;
+        phase_ = "current";
+        return {};
+      }
       if (!activated) {
         reasons.push_back(label + " could not be prepared: " + activated.error().message);
         continue;
       }
+      installed_version_ = candidate.release.version_name;
       message_ = candidate.listed ? "installed " + label : label + " passed two test launches and is current";
       for (std::size_t i = 0; i < reasons.size(); ++i) message_ += (i == 0 ? "; " : ", ") + reasons[i];
       message_ += CollectGarbage(examined);
@@ -377,6 +390,7 @@ class Runner {
   Path state_path_;
   std::string message_;
   std::string phase_ = "current";
+  std::string installed_version_;
 };
 
 }  // namespace

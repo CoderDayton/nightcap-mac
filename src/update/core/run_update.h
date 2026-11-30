@@ -19,6 +19,8 @@ struct RunOutcome {
   int exit_code = 0;
   std::string message;
   std::string active_payload_id;
+  // The version this run made current; empty when it installed nothing.
+  std::string installed_version;
 };
 
 RunOutcome RunUpdate(Product& product, const RunOptions& options, const RunServices& services);

@@ -76,6 +76,10 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/sky_jobs.cc
   bridge/storage_controller.cc
   bridge/storage_controller.h
+  bridge/nightcap_updates_controller.cc
+  bridge/nightcap_updates_controller.h
+  bridge/updater_job.cc
+  bridge/updater_job.h
   bridge/updates_controller.cc
   bridge/updates_controller.h
   bridge/value_convert.cc

@@ -3,20 +3,7 @@
 
 #include "bridge/updates_controller.h"
 
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
-#include <QProcessEnvironment>
-
-#include <cerrno>
-#include <csignal>
-#include <cstring>
-
-#include "app/packet_channel.h"
 #include "bridge/value_convert.h"
-#include "nightcap/desktop/dialog_packets.h"
 
 namespace nightcap::ui {
 namespace {
@@ -30,17 +17,13 @@ QString NewerThan(const std::optional<settings::RobloxBuild>& installed, const s
 
 UpdatesController::UpdatesController(std::filesystem::path data_root, std::optional<std::filesystem::path> updater,
                                      Worker* worker, QObject* parent)
-    : QObject(parent), data_root_(std::move(data_root)), updater_(std::move(updater)), worker_(worker) {}
-
-UpdatesController::~UpdatesController() {
-  if (process_ != nullptr) {
-    process_->disconnect(this);
-    process_->terminate();
-    process_->waitForFinished(3000);
-  }
-  // Its notifier goes before the descriptor it watches.
-  delete channel_;
-  if (channel_fd_ >= 0) ::close(channel_fd_);
+    : QObject(parent),
+      data_root_(std::move(data_root)),
+      updater_(std::move(updater)),
+      worker_(worker),
+      job_(new UpdaterJob(this)) {
+  connect(job_, &UpdaterJob::changed, this, &UpdatesController::changed);
+  connect(job_, &UpdaterJob::finished, this, &UpdatesController::OnFinished);
 }
 
 QString UpdatesController::installed() const {
@@ -112,83 +95,19 @@ void UpdatesController::dismiss() {
 
 void UpdatesController::download() {
   if (!canDownload()) return;
-  int ends[2] = {-1, -1};
-  if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends) != 0) {
-    download_error_ = tr("Cannot start the download: %1").arg(ToQString(std::strerror(errno)));
-    emit changed();
-    return;
-  }
-  channel_fd_ = ends[0];
-  const int child_end = ends[1];
-  auto* process = new QProcess(this);
-  QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-  environment.insert(QStringLiteral("NIGHTCAP_UPDATE_PROGRESS_FD"), QString::number(child_end));
-  process->setProcessEnvironment(environment);
-  process->setProgram(ToQString(updater_->string()));
-  process->setArguments({QStringLiteral("update")});
-  process->setProcessChannelMode(QProcess::SeparateChannels);
-  process->setStandardOutputFile(QProcess::nullDevice());
-  // The socket's child end loses CLOEXEC in the child only, so the updater inherits it.
-  process->setChildProcessModifier([child_end] {
-    const int flags = ::fcntl(child_end, F_GETFD);
-    if (flags >= 0) (void)::fcntl(child_end, F_SETFD, flags & ~FD_CLOEXEC);
-  });
-  connect(process, &QProcess::readyReadStandardError, this,
-          [this, process] { output_.feed(process->readAllStandardError().toStdString()); });
-  connect(process, &QProcess::finished, this, &UpdatesController::OnFinished);
-  channel_ = new PacketChannel(channel_fd_, this);
-  connect(channel_, &PacketChannel::packet, this, &UpdatesController::OnPacket);
-  output_ = {};
-  percent_ = -1;
-  progress_ = tr("Checking Roblox…");
   download_error_.clear();
-  process_ = process;
-  process->start();
-  ::close(child_end);
-  if (!process->waitForStarted(5000)) {
-    process_ = nullptr;
-    process->deleteLater();
-    download_error_ = tr("The updater didn't start: %1").arg(process->errorString());
-    delete channel_;
-    channel_ = nullptr;
-    ::close(channel_fd_);
-    channel_fd_ = -1;
-  }
+  QString error;
+  if (!job_->Start(*updater_, {QStringLiteral("update")}, tr("Checking Roblox…"), &error)) download_error_ = error;
   emit changed();
 }
 
-void UpdatesController::OnPacket(char kind, const QByteArray& payload) {
-  if (kind == desktop::kPacketPercent) {
-    bool ok = false;
-    const int value = payload.toInt(&ok);
-    if (ok && value >= 0 && value <= 100) percent_ = value;
-  } else if (kind == desktop::kPacketProgress) {
-    progress_ = QString::fromUtf8(payload).replace(QStringLiteral("..."), QStringLiteral("…"));
-  } else {
-    return;
-  }
-  emit changed();
-}
-
-void UpdatesController::OnFinished(int code, QProcess::ExitStatus status) {
-  if (process_ != nullptr) output_.feed(process_->readAllStandardError().toStdString());
-  output_.finish();
-  if (process_ != nullptr) process_->deleteLater();
-  process_ = nullptr;
-  delete channel_;
-  channel_ = nullptr;
-  if (channel_fd_ >= 0) ::close(channel_fd_);
-  channel_fd_ = -1;
-  // On a crash Qt reports the signal as the exit code.
-  const int wait_status = status == QProcess::NormalExit ? (code & 0xff) << 8 : code > 0 ? code & 0x7f : SIGKILL;
-  if (status == QProcess::NormalExit && code == 0) {
+void UpdatesController::OnFinished(bool ok, const QString& error) {
+  if (ok) {
     newer_.clear();
-    progress_.clear();
     emit downloaded();
   } else {
-    download_error_ = ToQString(update::exit_details(wait_status, output_.failure()));
+    download_error_ = error;
   }
-  percent_ = -1;
   emit changed();
   load();
 }

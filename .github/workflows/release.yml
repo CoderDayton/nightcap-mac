@@ -206,7 +206,7 @@ jobs:
       pages: write
     steps:
       - name: Install tools
-        run: pacman -Syu --noconfirm --needed git github-cli openssh curl
+        run: pacman -Syu --noconfirm --needed git github-cli openssh curl openssl
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -217,16 +217,19 @@ jobs:
       - name: Prepare
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           [ -n "$AUR_SSH_PRIVATE_KEY" ] || { echo "the AUR_SSH_PRIVATE_KEY secret is not set in the release environment" >&2; exit 1; }
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "the RELEASE_SIGNING_KEY secret is not set in the release environment" >&2; exit 1; }
           tar -C dist -xf dist/flatpak-repo.tar
           rm dist/flatpak-repo.tar
           useradd -m builder
           install -d -m 700 -o builder /home/builder/.ssh
           printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > /home/builder/.ssh/aur
           printf 'Host aur.archlinux.org\n  StrictHostKeyChecking accept-new\n' > /home/builder/.ssh/config
-          chown builder /home/builder/.ssh/aur /home/builder/.ssh/config
-          chmod 600 /home/builder/.ssh/aur /home/builder/.ssh/config
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > /home/builder/.ssh/release.pem
+          chown builder /home/builder/.ssh/aur /home/builder/.ssh/config /home/builder/.ssh/release.pem
+          chmod 600 /home/builder/.ssh/aur /home/builder/.ssh/config /home/builder/.ssh/release.pem
           chown -R builder "$GITHUB_WORKSPACE"
           sudo -u builder git config --global --add safe.directory "$GITHUB_WORKSPACE"
           sudo -u builder git config --global user.name "github-actions[bot]"
@@ -236,6 +239,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sudo -u builder env HOME=/home/builder GH_TOKEN="$GH_TOKEN" NIGHTCAP_AUR_KEY=/home/builder/.ssh/aur \
+            NIGHTCAP_RELEASE_KEY=/home/builder/.ssh/release.pem \
             packaging/release/release.sh --version "$VERSION" --out dist --prebuilt --publish
       - name: Commit the AUR files
         run: |

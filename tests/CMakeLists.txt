@@ -835,13 +835,17 @@ if(TARGET Nightcap::Update)
     update/store_test.cc
     update/roblox_test.cc
     update/flow_test.cc
-    update/cli_test.cc)
+    update/cli_test.cc
+    update/nightcap_install_test.cc
+    update/nightcap_release_test.cc
+    update/nightcap_product_test.cc)
   target_include_directories(update_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
   target_compile_definitions(update_test PRIVATE
     NIGHTCAP_SHIPPED_CATALOG="${PROJECT_SOURCE_DIR}/config/roblox_compatibility.json")
   target_link_libraries(update_test PRIVATE
     Nightcap::Update
     CURL::libcurl
+    OpenSSL::Crypto
     PkgConfig::MINIZIP
     nlohmann_json::nlohmann_json
     Nightcap::CompileOptions

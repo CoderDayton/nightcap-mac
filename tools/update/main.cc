@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <signal.h>
+#include <spawn.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -15,12 +17,17 @@
 #include <string_view>
 #include <vector>
 
+#include "nightcap/runtime/build_info.h"
 #include "nightcap/runtime/env.h"
 #include "nightcap/runtime/helper_program.h"
 #include "nightcap/runtime/paths.h"
-#include "update/io/file_lock.h"
-#include "update/roblox/provider.h"
+#include "release_key.h"
 #include "update/core/run_update.h"
+#include "update/io/file_lock.h"
+#include "update/nightcap/product.h"
+#include "update/roblox/provider.h"
+
+extern char** environ;
 
 #ifndef NIGHTCAP_DEFAULT_COMPATIBILITY_MANIFEST
 #define NIGHTCAP_DEFAULT_COMPATIBILITY_MANIFEST ""
@@ -39,7 +46,9 @@ using nightcap::update::Path;
 constexpr char kUsage[] =
     "usage: nightcap-updater COMMAND [OPTIONS]\n"
     "  update [--startup-preflight] [--no-latest-check] [--skip-canary] [--download-only]\n"
+    "  update --product nightcap\n"
     "  check-latest\n"
+    "  check-latest --product nightcap [--force]\n"
     "  verify-current\n"
     "  status\n"
     "  rollback\n"
@@ -116,6 +125,75 @@ nightcap::update::RobloxEnvironment ResolveEnvironment() {
   return env;
 }
 
+// Waits for `argv` with this process's terminal and session, so pkexec can reach the desktop's agent.
+nightcap::Result<int> RunProgram(const std::vector<std::string>& argv) {
+  std::vector<char*> args;
+  for (const std::string& arg : argv) args.push_back(const_cast<char*>(arg.c_str()));
+  args.push_back(nullptr);
+  pid_t pid = -1;
+  if (const int error = posix_spawnp(&pid, args[0], nullptr, nullptr, args.data(), environ); error != 0) {
+    return nightcap::fail("cannot run " + argv[0] + ": " + nightcap::update::StrError(error));
+  }
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0) {
+    if (errno != EINTR) return nightcap::fail("cannot wait for " + argv[0] + ": " + nightcap::update::StrError(errno));
+  }
+  if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+  return WEXITSTATUS(status);
+}
+
+nightcap::update::NightcapEnvironment NightcapSetup() {
+  const nightcap::runtime::ProcessEnvironment process;
+  const nightcap::runtime::Paths paths = nightcap::runtime::Paths::FromEnvironment(process);
+  nightcap::update::NightcapEnvironment env;
+  env.config_file = paths.config_file();
+  env.data_root = paths.data_root();
+  env.running_version = nightcap::runtime::CurrentBuildInfo().version;
+  env.public_key_pem = kReleasePublicKey;
+  env.method = nightcap::update::DetectInstallMethod(nightcap::update::SystemInstallProbe());
+  env.run = RunProgram;
+  return env;
+}
+
+int RunNightcapUpdate() {
+  nightcap::update::NightcapEnvironment env = NightcapSetup();
+  nightcap::update::RunServices services;
+  services.progress = nightcap::update::Progress::FromEnvironment();
+  services.cache_dir = nightcap::runtime::Paths::FromEnvironment(nightcap::runtime::ProcessEnvironment()).cache_root() /
+                       "update";
+  nightcap::update::NightcapProduct product(std::move(env));
+  const nightcap::update::RunOutcome outcome =
+      nightcap::update::RunUpdate(product, nightcap::update::RunOptions{}, services);
+  if (outcome.exit_code != 0) return outcome.exit_code;
+  // Exit 0 means a newer Nightcap is in place; "newest release" and "another update is running" are not that.
+  if (!product.Updated(outcome)) return Failure(outcome.message.empty() ? "nothing was installed" : outcome.message);
+  std::printf("%s\n", outcome.message.c_str());
+  return 0;
+}
+
+int CheckNightcap(bool force) {
+  nightcap::update::NightcapProduct product(NightcapSetup());
+  auto status = product.Check(force);
+  if (!status) return Failure(status.error().message);
+  std::fputs(nightcap::update::DumpJson(status->ToJson()).c_str(), stdout);
+  return 0;
+}
+
+// Strips "--product nightcap" from `args`; true when it was there.
+bool TakeNightcapProduct(std::vector<std::string>& args, std::string& error) {
+  for (std::size_t i = 0; i < args.size(); ++i) {
+    if (args[i] != "--product") continue;
+    if (i + 1 >= args.size() || (args[i + 1] != "nightcap" && args[i + 1] != "roblox")) {
+      error = "--product takes nightcap or roblox";
+      return false;
+    }
+    const bool nightcap = args[i + 1] == "nightcap";
+    args.erase(args.begin() + static_cast<std::ptrdiff_t>(i), args.begin() + static_cast<std::ptrdiff_t>(i) + 2);
+    return nightcap;
+  }
+  return false;
+}
+
 bool ArmBackgroundMode() {
   (void)setpriority(PRIO_PROCESS, 0, 19);
   const char* parent = std::getenv("NIGHTCAP_UPDATE_PARENT_PID");
@@ -163,7 +241,22 @@ int RunUpdateCommand(const std::vector<std::string>& args) {
 int Run(int argc, char** argv) {
   if (argc < 2) return UsageError("a command is required");
   const std::string command = argv[1];
-  const std::vector<std::string> args(argv + 2, argv + argc);
+  std::vector<std::string> args(argv + 2, argv + argc);
+  std::string product_error;
+  const bool takes_product = command == "update" || command == "check-latest";
+  const bool nightcap = takes_product && TakeNightcapProduct(args, product_error);
+  if (!product_error.empty()) return UsageError(product_error);
+  if (nightcap) {
+    if (command == "update") {
+      if (!args.empty()) return UsageError("unknown option: " + args.front());
+      return RunNightcapUpdate();
+    }
+    if (command == "check-latest") {
+      const bool force = args.size() == 1 && args.front() == "--force";
+      if (!args.empty() && !force) return UsageError("unknown option: " + args.front());
+      return CheckNightcap(force);
+    }
+  }
   if (command == "update") return RunUpdateCommand(args);
 
   constexpr auto kLockWait = std::chrono::seconds(30);

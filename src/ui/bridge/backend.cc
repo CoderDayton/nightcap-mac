@@ -8,6 +8,7 @@
 
 #include <QTimer>
 
+#include "nightcap/runtime/build_info.h"
 #include "nightcap/runtime/helper_program.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/roblox_cache.h"
@@ -90,6 +91,10 @@ Backend::Backend(BackendOptions options, QObject* parent)
       audio_(new AudioController(config_, &worker_, options_.audio, this)),
       storage_(new StorageController(options_.cache, options_.running, &worker_, this)),
       updates_(new UpdatesController(options_.data_root, options_.updater, &worker_, this)),
+      // Offline backends (tests, ui_shots) never ask GitHub.
+      nightcap_updates_(new NightcapUpdatesController(ToQString(runtime::CurrentBuildInfo().version),
+                                                      options_.online ? options_.updater : std::nullopt, &worker_,
+                                                      this)),
       restart_(new RestartController(settings::RunningNightcap(options_.running), &worker_, this)),
       launch_(new LaunchController(options_.game_program, this)),
       servers_(new ServersController(options_.server_history, options_.config.config_file, launch_, options_.online,

@@ -9,6 +9,7 @@ pages=https://coderdayton.github.io/nightcap-mac
 sign_key=${NIGHTCAP_FLATPAK_GPG_KEY:-E9E8B4569F5AED3F2C3C1EDA0CBE52904180072E}
 flathub_repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 aur_key=${NIGHTCAP_AUR_KEY:-$HOME/.ssh/nightcap_aur_ed25519}
+release_key=${NIGHTCAP_RELEASE_KEY:-$HOME/.ssh/nightcap_release_ed25519.pem}
 all_formats=appimage,arch,deb,rpm,flatpak
 
 usage() {
@@ -106,6 +107,9 @@ need() {
 }
 
 [[ -r $root/packaging/flatpak/nightcap-mac-flatpak.gpg ]] || die "packaging/flatpak/nightcap-mac-flatpak.gpg is missing"
+# Built into every package; without it a release cannot update itself.
+public_key=${NIGHTCAP_RELEASE_PUBLIC_KEY:-$root/packaging/release/nightcap-mac-release.pub}
+[[ -r $public_key ]] || die "release public key $public_key is missing"
 
 head_sha=$(git -C "$root" rev-parse HEAD)
 tag_exists=0
@@ -124,6 +128,15 @@ fi
 ((check_only == 0)) || { echo "release: $version checks passed" >&2; exit 0; }
 
 need sha256sum "writes the .sha256 files"
+sign=0
+if [[ -r $release_key ]]; then
+  need openssl "signs SHA256SUMS"
+  sign=1
+elif ((publish)); then
+  die "release signing key $release_key is not readable; Nightcap only installs signed releases"
+else
+  warn "no release signing key at $release_key; SHA256SUMS stays unsigned"
+fi
 if ((prebuilt == 0)); then
   [[ -z ${want[appimage]:-} ]] || need "${NIGHTCAP_ANYLINUX_PACKAGER:-quick-sharun}" "needed for the AppImage; packaging/appimage/fetch-tools.sh gets it"
   [[ -z ${want[arch]:-} ]] || need makepkg "needed for the Arch package"
@@ -243,6 +256,18 @@ write_flatpakref
 assets+=(nightcap-mac.flatpakref)
 hash_missing nightcap-mac.flatpakref
 
+# Nightcap's updater installs a download only when its line in SHA256SUMS carries this signature.
+signed=()
+for a in "${assets[@]}"; do cat "$out/$a.sha256"; done >"$out/SHA256SUMS"
+if ((sign)); then
+  rm -f "$out/SHA256SUMS.sig"
+  openssl pkeyutl -sign -inkey "$release_key" -rawin -in "$out/SHA256SUMS" -out "$out/SHA256SUMS.sig"
+  openssl pkeyutl -verify -pubin -inkey "$public_key" -rawin -in "$out/SHA256SUMS" \
+    -sigfile "$out/SHA256SUMS.sig" >/dev/null ||
+    die "SHA256SUMS.sig does not verify with $public_key; the signing key does not match it"
+  signed=(SHA256SUMS.sig)
+fi
+
 awk -v v="$version" '
   $0 ~ "^## " v " - " { on = 1; next }
   on && /^## / { exit }
@@ -263,7 +288,9 @@ for a in "${assets[@]}"; do
     printf '%-52s %10s\n' "$f" "$(numfmt --to=iec "$(stat -c %s "$out/$f")")"
   done
 done
-printf '%-52s %10s\n' release-notes.md "$(numfmt --to=iec "$(stat -c %s "$out/release-notes.md")")"
+for f in SHA256SUMS "${signed[@]}" release-notes.md; do
+  printf '%-52s %10s\n' "$f" "$(numfmt --to=iec "$(stat -c %s "$out/$f")")"
+done
 
 ((publish)) || exit 0
 
@@ -295,6 +322,9 @@ publish_pages() {
 upload=()
 for a in "${assets[@]}"; do
   upload+=("$out/$a" "$out/$a.sha256")
+done
+for f in SHA256SUMS "${signed[@]}"; do
+  upload+=("$out/$f")
 done
 draft=$(gh release view "$tag" -R "$repo_slug" --json isDraft -q .isDraft 2>/dev/null || echo missing)
 case $draft in

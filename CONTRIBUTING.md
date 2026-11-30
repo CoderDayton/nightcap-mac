@@ -244,14 +244,20 @@ of the updated `packaging/aur/` files to `main`. If a step fails, rerunning the
 workflow picks up after the last finished one.
 
 The workflow needs the repository secret `FLATPAK_GPG_KEY`, the armored secret
-signing key, and `AUR_SSH_PRIVATE_KEY` in the `release` environment, the SSH
-key registered on the AUR account that maintains the packages.
+signing key, and in the `release` environment `AUR_SSH_PRIVATE_KEY`, the SSH
+key registered on the AUR account that maintains the packages, and
+`RELEASE_SIGNING_KEY`, the Ed25519 private key (PEM) that signs `SHA256SUMS`.
+Its public half is `packaging/release/nightcap-mac-release.pub`; every build
+embeds it (`-DNIGHTCAP_RELEASE_KEY=` points elsewhere), and Nightcap installs
+an update only when `SHA256SUMS.sig` verifies with it. `release.sh` refuses to
+start without the public key and to publish without the private one.
 
 `make release VERSION=X.Y.Z` runs the same script locally and builds every
 package into `dist/release/X.Y.Z`; `OUT=DIR` and `ONLY=deb,rpm` narrow it, and
 `PUBLISH=1` publishes. Locally it needs `makepkg`, podman or docker,
 `flatpak-builder`, `packaging/appimage/fetch-tools.sh` for the AppImage tools,
-and for publishing `gh auth login` and the AUR key `~/.ssh/nightcap_aur_ed25519`.
+and for publishing `gh auth login`, the AUR key `~/.ssh/nightcap_aur_ed25519`
+and the signing key `~/.ssh/nightcap_release_ed25519.pem` (`NIGHTCAP_RELEASE_KEY`).
 Publishing needs a clean checkout of a commit on `origin/main`.
 
 The Flatpak repo lives on this repo's Pages site,

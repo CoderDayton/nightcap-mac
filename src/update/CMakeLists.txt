@@ -52,7 +52,10 @@ add_library(nightcap_update STATIC
   roblox/approval.cc
   roblox/unpack.cc
   roblox/canary.cc
-  roblox/provider.cc)
+  roblox/provider.cc
+  nightcap/install_method.cc
+  nightcap/release.cc
+  nightcap/product.cc)
 add_library(Nightcap::Update ALIAS nightcap_update)
 target_include_directories(nightcap_update
   PUBLIC "${PROJECT_SOURCE_DIR}/include"

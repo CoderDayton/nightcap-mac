@@ -87,7 +87,9 @@ class CliTest : public ::testing::Test {
 
 TEST_F(CliTest, UsageErrorsExitTwoAndPrintUsage) {
   for (const std::vector<std::string>& args : std::vector<std::vector<std::string>>{
-           {}, {"bogus"}, {"update", "--bogus"}, {"status", "extra"}, {"prepare-client", "only-one"}}) {
+           {}, {"bogus"}, {"update", "--bogus"}, {"status", "extra"}, {"prepare-client", "only-one"},
+           {"status", "--product", "roblox"}, {"rollback", "--product", "nightcap"},
+           {"update", "--product", "bogus"}, {"check-latest", "--product", "nightcap", "--bogus"}}) {
     const CommandResult result = Run(args);
     EXPECT_EQ(result.code, 2) << (args.empty() ? "" : args[0]);
     EXPECT_NE(result.err.find("usage: nightcap-updater"), std::string::npos) << result.err;

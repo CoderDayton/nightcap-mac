@@ -7,6 +7,11 @@ This file lists Nightcap Mac's releases.
 - Runs Roblox's macOS client on Linux through Nightcap's Darwin layer.
 - Draws Metal graphics with Vulkan.
 - Downloads and updates Roblox for you, and rolls back to the last working build.
+- Updates itself from Settings > System. An AppImage is replaced in place, keeping the old one
+  as `<name>.previous`. The Arch, DEB and Fedora RPM packages install through your desktop's
+  password prompt. A Flatpak install shows the command that updates it; Nix and AUR installs say
+  how to update them. Downloads are
+  checked against a SHA256SUMS signed with the release key built into Nightcap.
 - A launcher opens from the app menu: Home with Download Roblox on first start and the last three
   servers you can rejoin, Servers with up to 100 past servers, each with its game icon and whether
   it still runs, Rejoin that repeats the original join (private servers included) and a box to join

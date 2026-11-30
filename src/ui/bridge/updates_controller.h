@@ -4,24 +4,19 @@
 #pragma once
 
 #include <QObject>
-#include <QPointer>
-#include <QProcess>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
 
 #include <filesystem>
 #include <optional>
 
+#include "bridge/updater_job.h"
 #include "bridge/worker.h"
 #include "nightcap/settings/roblox_updates.h"
-#include "nightcap/update/client.h"
 
 namespace nightcap::ui {
 
-class PacketChannel;
-
-// The installed Roblox, newer builds, and the launcher's Download: `nightcap-updater update` with its progress
-// packets on a socket, the same ones the startup progress window reads.
+// The installed Roblox, newer builds, and the launcher's Download: `nightcap-updater update`.
 class UpdatesController : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -44,7 +39,7 @@ class UpdatesController : public QObject {
  public:
   UpdatesController(std::filesystem::path data_root, std::optional<std::filesystem::path> updater, Worker* worker,
                     QObject* parent = nullptr);
-  ~UpdatesController() override;
+  ~UpdatesController() override = default;
 
   QString installed() const;
   QString installedName() const;
@@ -52,15 +47,15 @@ class UpdatesController : public QObject {
   bool notInstalled() const { return state_.has_value() && !state_->installed.has_value(); }
   // The version name of a build newer than the installed one, once a check found it.
   QString newer() const { return newer_; }
-  bool canCheck() const { return updater_.has_value() && !checking_ && process_ == nullptr; }
+  bool canCheck() const { return updater_.has_value() && !checking_ && !job_->running(); }
   bool checking() const { return checking_; }
   QString message() const { return message_; }
   QString error() const { return error_; }
-  bool canDownload() const { return updater_.has_value() && process_ == nullptr; }
-  bool downloading() const { return process_ != nullptr; }
+  bool canDownload() const { return updater_.has_value() && !job_->running(); }
+  bool downloading() const { return job_->running(); }
   // -1 until the updater sends a share.
-  int percent() const { return percent_; }
-  QString progress() const { return progress_; }
+  int percent() const { return job_->percent(); }
+  QString progress() const { return job_->progress(); }
   QString downloadError() const { return download_error_; }
 
   static QString Describe(const std::optional<settings::RobloxBuild>& installed, const settings::RobloxBuild& latest);
@@ -76,8 +71,7 @@ class UpdatesController : public QObject {
   void downloaded();
 
  private:
-  void OnPacket(char kind, const QByteArray& payload);
-  void OnFinished(int code, QProcess::ExitStatus status);
+  void OnFinished(bool ok, const QString& error);
 
   std::filesystem::path data_root_;
   std::optional<std::filesystem::path> updater_;
@@ -89,12 +83,7 @@ class UpdatesController : public QObject {
   QString message_;
   QString error_;
   QString newer_;
-  QPointer<QProcess> process_;
-  PacketChannel* channel_ = nullptr;
-  int channel_fd_ = -1;
-  update::UpdaterOutput output_;
-  int percent_ = -1;
-  QString progress_;
+  UpdaterJob* job_;
   QString download_error_;
 };
 

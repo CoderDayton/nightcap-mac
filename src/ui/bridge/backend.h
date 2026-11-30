@@ -23,6 +23,7 @@
 #include "bridge/font_controller.h"
 #include "bridge/launch_controller.h"
 #include "bridge/links_controller.h"
+#include "bridge/nightcap_updates_controller.h"
 #include "bridge/presence_preview.h"
 #include "bridge/record_list.h"
 #include "bridge/restart_controller.h"
@@ -88,6 +89,7 @@ class Backend : public QObject {
   Q_PROPERTY(nightcap::ui::AudioController* audio READ audio CONSTANT)
   Q_PROPERTY(nightcap::ui::StorageController* storage READ storage CONSTANT)
   Q_PROPERTY(nightcap::ui::UpdatesController* updates READ updates CONSTANT)
+  Q_PROPERTY(nightcap::ui::NightcapUpdatesController* nightcapUpdates READ nightcapUpdates CONSTANT)
   Q_PROPERTY(nightcap::ui::RestartController* restart READ restart CONSTANT)
   Q_PROPERTY(nightcap::ui::LaunchController* launch READ launch CONSTANT)
   Q_PROPERTY(nightcap::ui::ServersController* servers READ servers CONSTANT)
@@ -115,6 +117,7 @@ class Backend : public QObject {
   AudioController* audio() const { return audio_; }
   StorageController* storage() const { return storage_; }
   UpdatesController* updates() const { return updates_; }
+  NightcapUpdatesController* nightcapUpdates() const { return nightcap_updates_; }
   RestartController* restart() const { return restart_; }
   LaunchController* launch() const { return launch_; }
   ServersController* servers() const { return servers_; }
@@ -159,6 +162,7 @@ class Backend : public QObject {
   AudioController* audio_;
   StorageController* storage_;
   UpdatesController* updates_;
+  NightcapUpdatesController* nightcap_updates_;
   RestartController* restart_;
   LaunchController* launch_;
   ServersController* servers_;
