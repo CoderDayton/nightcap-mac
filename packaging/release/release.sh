@@ -198,7 +198,8 @@ build_flatpak() {
   esac
   local cache=()
   [[ ${NIGHTCAP_CCACHE:-1} == 0 ]] || cache=(--ccache)
-  flatpak-builder --force-clean "${cache[@]}" --state-dir="$state" --repo="$repo" --install-deps-from=flathub \
+  # CI containers can't start rofiles-fuse; it only guards the build cache, not the output.
+  flatpak-builder --force-clean --disable-rofiles-fuse "${cache[@]}" --state-dir="$state" --repo="$repo" --install-deps-from=flathub \
     --gpg-sign="$sign_key" --default-branch=stable "$work/build" "$root/packaging/flatpak/$app_id.yml"
   flatpak build-update-repo --gpg-sign="$sign_key" --generate-static-deltas --prune --prune-depth=3 \
     --title="Nightcap Mac" "$repo"
