@@ -6,7 +6,7 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-// Across the bottom of every page: what Nightcap is doing, "Open straight into the game", Play in VR and Play
+// Across the bottom of every page: what Nightcap is doing, "Skip launcher", Play in VR and Play
 // (Restart while a change waits for one). Before there's a Roblox, Home holds Download and the dock links it.
 Rectangle {
     id: dock
@@ -173,12 +173,12 @@ Rectangle {
 
             Toggle {
                 on: dock.skip !== null && dock.skip.value === true
-                name: qsTr("Open straight into the game")
+                name: qsTr("Skip launcher")
                 detail: qsTr("The app menu entry starts Roblox without this window")
                 onFlipped: on => dock.skip.set(on)
             }
             Text {
-                text: dock.narrow ? qsTr("Skip launcher") : qsTr("Open straight into the game")
+                text: qsTr("Skip launcher")
                 font.pixelSize: Style.textBody
                 color: Kirigami.Theme.textColor
 

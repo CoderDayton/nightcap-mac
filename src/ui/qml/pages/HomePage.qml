@@ -116,10 +116,9 @@ Flickable {
 
             Words {
                 Layout.fillWidth: true
-                text: qsTr("JUMP BACK IN")
-                font.pixelSize: Style.px(11)
+                text: qsTr("Jump back in")
+                font.pixelSize: Style.textSmall
                 font.weight: Font.DemiBold
-                font.letterSpacing: 0.6
                 color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
                 Accessible.role: Accessible.Heading
             }

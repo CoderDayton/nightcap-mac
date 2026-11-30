@@ -11,7 +11,7 @@ This file lists Nightcap Mac's releases.
   servers you can rejoin, Servers with up to 100 past servers, each with its game icon and whether
   it still runs, Rejoin that repeats the original join (private servers included) and a box to join
   any game by ID or roblox.com link.
-  Play, Play in VR and "Open straight into the game" sit at the bottom of every page. `--play`
+  Play, Play in VR and "Skip launcher" sit at the bottom of every page. `--play`
   skips it, and `launcher.after_play` keeps, minimizes or closes it once the game shows.
 - Settings pages for Game, Graphics, VR, Visuals, Sounds, Network, Discord, FFlags and System,
   grouped in the launcher's sidebar, with headings inside the longer pages and subsections inside

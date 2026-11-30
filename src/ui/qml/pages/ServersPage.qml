@@ -47,6 +47,13 @@ Flickable {
                 running: page.servers.checking
             }
             PushButton {
+                objectName: "serversHelp"
+                quiet: true
+                glyph: "info"
+                tip: qsTr("Rejoin asks Roblox for the same server, or a new one if it has closed, the way you joined it before. Paste a roblox.com link to join any game. Open and Closed come from Roblox's public server list; private servers and very busy places show no state. A server's city shows when Server location is on.")
+                Accessible.name: qsTr("About Servers")
+            }
+            PushButton {
                 objectName: "clearServers"
                 visible: page.servers.list.count > 0
                 quiet: true
@@ -142,15 +149,6 @@ Flickable {
                 onRejoined: page.servers.rejoin(entry.index)
                 onRemoved: page.servers.remove(entry.index)
             }
-        }
-        Words {
-            visible: page.servers.list.count > 0
-            Layout.fillWidth: true
-            Layout.topMargin: Style.unit * 2
-            wrapMode: Text.Wrap
-            font.pixelSize: Style.textSmall
-            color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
-            text: qsTr("Rejoin asks Roblox for the same server, or a new one if it has closed, the way you joined it before. Paste a roblox.com link to join any game. Open and Closed come from Roblox's public server list; private servers and very busy places show no state. A server's city shows when Server location is on.")
         }
     }
 
