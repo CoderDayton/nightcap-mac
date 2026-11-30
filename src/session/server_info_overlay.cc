@@ -339,6 +339,7 @@ void ServerInfoOverlay::State::OnPlace(const GeoResult& result) {
     signal->woken = true;
   }
   signal->changed.notify_all();
+  if (options.on_place && !result.place.empty()) options.on_place(result.place);
 }
 
 void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool log) {

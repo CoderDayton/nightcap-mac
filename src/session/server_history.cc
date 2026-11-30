@@ -56,6 +56,7 @@ json ToJson(const PastServer& server) {
                 {"last_played", server.last_played}};
   if (!server.place_name.empty()) entry["name"] = server.place_name;
   if (!server.icon_url.empty()) entry["icon"] = server.icon_url;
+  if (!server.region.empty()) entry["region"] = server.region;
   if (!server.join_type.empty()) entry["join"] = server.join_type;
   if (!server.access_code.empty()) entry["access_code"] = server.access_code;
   if (!server.link_code.empty()) entry["link_code"] = server.link_code;
@@ -112,6 +113,7 @@ ServerList ReadServerHistory(const fs::path& file) {
     if (played != entry.end() && played->is_number_integer()) server.last_played = played->get<std::int64_t>();
     server.place_name = Text(entry, "name");
     server.icon_url = Text(entry, "icon");
+    server.region = Text(entry, "region");
     server.join_type = Text(entry, "join");
     server.access_code = Text(entry, "access_code");
     server.link_code = Text(entry, "link_code");
@@ -129,6 +131,7 @@ void AddServer(ServerList& list, PastServer server, std::size_t keep) {
   if (old != list.end()) {
     if (server.place_name.empty()) server.place_name = old->place_name;
     if (server.icon_url.empty()) server.icon_url = old->icon_url;
+    if (server.region.empty()) server.region = old->region;
     list.erase(old);
   }
   // A later visit to the place by another server still has its name.
@@ -251,6 +254,98 @@ std::optional<std::string> JoinLink(std::string_view typed) {
 
 bool CanRejoin(const PastServer& server) {
   return !server.link_code.empty() || !server.access_code.empty() || (server.public_server && !server.job_id.empty());
+}
+
+fs::path PlayTimeFile(const fs::path& state_root) { return state_root / "play_time.json"; }
+
+PlayTimes ReadPlayTime(const fs::path& file) {
+  const runtime::TextRead read = runtime::ReadTextFile(file, true, kReadLimit);
+  if (!read || read.missing) return {};
+  const json document = json::parse(read.text, nullptr, false);
+  if (!document.is_object() || !document.contains("places") || !document["places"].is_array()) return {};
+  PlayTimes times;
+  for (const json& entry : document["places"]) {
+    if (!entry.is_object()) continue;
+    const auto place = entry.find("place_id");
+    const auto seconds = entry.find("seconds");
+    if (place == entry.end() || !place->is_number_integer() || place->get<std::int64_t>() <= 0) continue;
+    if (seconds == entry.end() || !seconds->is_number_integer() || seconds->get<std::int64_t>() < 0) continue;
+    PlayTime& time = times[place->get<std::int64_t>()];
+    time.seconds = seconds->get<std::int64_t>();
+    if (const auto last = entry.find("last_played"); last != entry.end() && last->is_number_integer()) {
+      time.last_played = last->get<std::int64_t>();
+    }
+  }
+  return times;
+}
+
+namespace {
+
+Result<void> WritePlayTime(const fs::path& file, const PlayTimes& times) {
+  json places = json::array();
+  for (const auto& [place, time] : times) {
+    places.push_back({{"place_id", place}, {"seconds", time.seconds}, {"last_played", time.last_played}});
+  }
+  return runtime::AtomicWritePrivate(file, json{{"places", places}}.dump(1) + "\n");
+}
+
+}
+
+Result<void> AddPlayTime(const fs::path& file, std::int64_t place_id, std::int64_t seconds, std::int64_t now) {
+  if (place_id <= 0 || seconds <= 0) return {};
+  if (const Result<void> folder = runtime::EnsurePrivateDirectory(file.parent_path(), runtime::ExistingDirectory::kKeepMode);
+      !folder) {
+    return folder;
+  }
+  const FileLock lock(file);
+  if (!lock) return fail(runtime::ErrnoMessage("lock " + file.string(), errno));
+  PlayTimes times = ReadPlayTime(file);
+  PlayTime& time = times[place_id];
+  time.seconds += seconds;
+  time.last_played = std::max(time.last_played, now);
+  while (times.size() > kPlayTimeKeep) {
+    times.erase(std::ranges::min_element(times, {}, [](const auto& entry) { return entry.second.last_played; }));
+  }
+  return WritePlayTime(file, times);
+}
+
+std::optional<PlayClock::Lap> PlayClock::Take(Clock::time_point now) {
+  if (!running() || now <= since_) return std::nullopt;
+  const auto whole = std::chrono::duration_cast<std::chrono::seconds>(now - since_);
+  since_ += whole;
+  if (whole.count() <= 0) return std::nullopt;
+  return Lap{.place_id = place_, .seconds = whole.count()};
+}
+
+std::optional<PlayClock::Lap> PlayClock::Start(std::int64_t place_id, Clock::time_point now) {
+  std::optional<Lap> ended = Stop(now);
+  if (place_id > 0) {
+    place_ = place_id;
+    since_ = now;
+  }
+  return ended;
+}
+
+std::optional<PlayClock::Lap> PlayClock::Stop(Clock::time_point now) {
+  std::optional<Lap> lap = Take(now);
+  place_ = 0;
+  return lap;
+}
+
+std::optional<PlayClock::Lap> PlayClock::Due(Clock::time_point now) {
+  if (!running() || now - since_ < kSaveEvery) return std::nullopt;
+  return Take(now);
+}
+
+Result<void> ClearPlayTime(const fs::path& file) {
+  std::error_code missing;
+  if (!fs::exists(file, missing)) return {};
+  const FileLock lock(file);
+  if (!lock) return fail(runtime::ErrnoMessage("lock " + file.string(), errno));
+  std::error_code error;
+  fs::remove(file, error);
+  if (error) return fail("remove " + file.string() + ": " + error.message());
+  return {};
 }
 
 }

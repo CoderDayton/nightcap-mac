@@ -112,8 +112,10 @@ Flickable {
             Layout.fillWidth: true
             Layout.topMargin: Style.unit * 12
             glyph: "servers"
-            heading: qsTr("No servers yet")
-            text: qsTr("Servers you play on show up here, so you can get back into them.")
+            heading: page.servers.historyOff ? qsTr("Server history is off") : qsTr("No servers yet")
+            text: page.servers.historyOff
+                ? qsTr("Set Servers kept above 0 in Settings, under System > Launcher, to list the servers you play on.")
+                : qsTr("Servers you play on show up here, so you can get back into them.")
         }
         Repeater {
             model: page.servers.list
@@ -130,6 +132,8 @@ Flickable {
                 required rejoinable
                 required thumbnail
                 required thumbnailLoading
+                required region
+                required playTime
 
                 Layout.fillWidth: true
                 removable: true
@@ -146,7 +150,7 @@ Flickable {
             wrapMode: Text.Wrap
             font.pixelSize: Style.textSmall
             color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
-            text: qsTr("Rejoin asks Roblox for the same server, or a new one if it has closed, the way you joined it before. Paste a roblox.com link to join any game. Open and Closed come from Roblox's public server list; private servers and very busy places show no state.")
+            text: qsTr("Rejoin asks Roblox for the same server, or a new one if it has closed, the way you joined it before. Paste a roblox.com link to join any game. Open and Closed come from Roblox's public server list; private servers and very busy places show no state. A server's city shows when Server location is on.")
         }
     }
 
@@ -154,7 +158,7 @@ Flickable {
         id: clearAsk
 
         heading: qsTr("Clear server history?")
-        text: qsTr("Every server leaves the list. Nightcap adds the ones you play on from now.")
+        text: qsTr("Every server and the play time counted leave the list. Nightcap adds the ones you play on from now.")
         acceptText: qsTr("Clear")
         rejectText: qsTr("Keep")
         destructive: true

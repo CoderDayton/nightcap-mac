@@ -282,7 +282,8 @@ TEST(SchemaTest, OnlyOverlayAndLauncherSettingsApplyWithoutARestart) {
   EXPECT_EQ(live, (std::set<std::string_view>{"overlay.location", "overlay.location_offset", "overlay.fps",
                                               "overlay.ping", "overlay.position", "launcher.open_game_directly",
                                               "launcher.after_play", "launcher.server_history",
-                                              "launcher.check_servers", "launcher.remove_closed_servers"}));
+                                              "launcher.check_servers", "launcher.remove_closed_servers",
+                                              "launcher.play_time"}));
 }
 
 TEST(SchemaTest, DefaultsAreTheDocumentedOnes) {

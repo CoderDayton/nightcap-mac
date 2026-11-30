@@ -305,12 +305,14 @@ std::vector<Setting> Rows() {
              "The app menu entry starts Roblox without the launcher. Open Launcher in the entry's menu still opens "
              "it, and Roblox links always go straight to the game."),
       Pick("launcher.after_play", "After Play", "What the launcher does once the game window shows.", kAfterPlay),
-      Number("launcher.server_history", "Server history", "How many past servers Servers lists.", 5),
+      Number("launcher.server_history", "Server history", "How many past servers Servers lists. 0 keeps none, and no play time either.", 5),
       Toggle("launcher.check_servers", "Check servers",
              "Asks Roblox's public server list whether the servers you played on are still running, while Home or "
              "Servers is open. Sends the place, not your sign-in."),
       Toggle("launcher.remove_closed_servers", "Remove closed servers",
              "Takes a server off the list once a check finds it closed."),
+      Toggle("launcher.play_time", "Count play time",
+             "Adds up the time you spend in each game and shows it on Servers. Kept on this computer only."),
       Toggle("runtime.headless", "Start without a window",
              "For testing. The game cannot be seen or played while this is on."),
       Toggle("runtime.app_menu_entry", "Show in the app menu",

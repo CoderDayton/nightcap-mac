@@ -55,6 +55,21 @@ TEST(ServerListTest, ARepeatVisitMovesToTheFrontAndKeepsItsName) {
   EXPECT_EQ(list[1].place_id, 2);
 }
 
+TEST(ServerListTest, ARepeatVisitKeepsTheRegionUntilANewOneIsFound) {
+  ServerList list;
+  PastServer first = Server(1, kJob, 10);
+  first.region = "Frankfurt, Germany";
+  AddServer(list, first, 20);
+  AddServer(list, Server(1, kJob, 12), 20);
+  EXPECT_EQ(list[0].region, "Frankfurt, Germany");
+  PastServer moved = Server(1, kJob, 13);
+  moved.region = "Paris, France";
+  AddServer(list, moved, 20);
+  EXPECT_EQ(list[0].region, "Paris, France");
+  AddServer(list, Server(1, "aa-bb", 14), 20);
+  EXPECT_EQ(list[0].region, "") << "another server of the place may be elsewhere";
+}
+
 TEST(ServerListTest, AnotherServerOfAKnownPlaceTakesItsName) {
   ServerList list;
   PastServer known = Server(1, kJob);
@@ -125,6 +140,7 @@ TEST(ServerListTest, JoinLinksComeFromAnIdOrARobloxLink) {
 
 TEST_F(ServerHistoryTest, TheJoinsCodesRoundTrip) {
   PastServer server = Server(99, kJob, 1700000000, false);
+  server.region = "Ashburn, United States";
   server.join_type = "private";
   server.access_code = "9a1f-77";
   server.link_code = "0123";
@@ -167,6 +183,80 @@ TEST_F(ServerHistoryTest, EntriesThatDoNotParseAreSkipped) {
 TEST_F(ServerHistoryTest, AFileThatIsNotJsonIsAnEmptyList) {
   Write("not json");
   EXPECT_TRUE(ReadServerHistory(file_).empty());
+}
+
+TEST_F(ServerHistoryTest, PlayTimeAddsUpPerPlaceInAPrivateFile) {
+  const fs::path file = PlayTimeFile(root_ / "state");
+  EXPECT_TRUE(ReadPlayTime(file).empty());
+  ASSERT_TRUE(AddPlayTime(file, 42, 600, 100));
+  ASSERT_TRUE(AddPlayTime(file, 7, 30, 150));
+  ASSERT_TRUE(AddPlayTime(file, 42, 60, 200));
+  ASSERT_TRUE(AddPlayTime(file, 42, 0, 300)) << "nothing to add is not an error";
+  ASSERT_TRUE(AddPlayTime(file, -1, 60, 300));
+  const PlayTimes times = ReadPlayTime(file);
+  ASSERT_EQ(times.size(), 2u);
+  EXPECT_EQ(times.at(42).seconds, 660);
+  EXPECT_EQ(times.at(42).last_played, 200);
+  EXPECT_EQ(times.at(7).seconds, 30);
+  struct stat info {};
+  ASSERT_EQ(::stat(file.c_str(), &info), 0);
+  EXPECT_EQ(info.st_mode & 0777, 0600u);
+
+  ASSERT_TRUE(ClearPlayTime(file));
+  EXPECT_TRUE(ReadPlayTime(file).empty());
+}
+
+TEST_F(ServerHistoryTest, PlayTimeKeepsTheMostRecentPlaces) {
+  const fs::path file = PlayTimeFile(root_ / "state");
+  for (std::int64_t place = 1; place <= static_cast<std::int64_t>(kPlayTimeKeep) + 2; ++place) {
+    ASSERT_TRUE(AddPlayTime(file, place, 60, place));
+  }
+  const PlayTimes times = ReadPlayTime(file);
+  EXPECT_EQ(times.size(), kPlayTimeKeep);
+  EXPECT_FALSE(times.contains(1));
+  EXPECT_FALSE(times.contains(2));
+  EXPECT_TRUE(times.contains(3));
+}
+
+TEST(PlayClockTest, LapsAddUpToTheTimePlayedInEachPlace) {
+  using std::chrono::seconds;
+  const PlayClock::Clock::time_point t0{};
+  PlayClock clock;
+  EXPECT_FALSE(clock.Stop(t0)) << "nothing running";
+  EXPECT_FALSE(clock.Start(42, t0));
+  EXPECT_TRUE(clock.running());
+  EXPECT_FALSE(clock.Due(t0 + seconds(299)));
+  const auto first = clock.Due(t0 + seconds(300) + std::chrono::milliseconds(700));
+  ASSERT_TRUE(first);
+  EXPECT_EQ(first->place_id, 42);
+  EXPECT_EQ(first->seconds, 300);
+  // The 700 ms left over count toward the next lap.
+  const auto teleport = clock.Start(7, t0 + seconds(400) + std::chrono::milliseconds(400));
+  ASSERT_TRUE(teleport);
+  EXPECT_EQ(teleport->place_id, 42);
+  EXPECT_EQ(teleport->seconds, 100);
+  const auto left = clock.Stop(t0 + seconds(460) + std::chrono::milliseconds(400));
+  ASSERT_TRUE(left);
+  EXPECT_EQ(left->place_id, 7);
+  EXPECT_EQ(left->seconds, 60);
+  EXPECT_FALSE(clock.running());
+  EXPECT_FALSE(clock.Stop(t0 + seconds(500)));
+  EXPECT_FALSE(clock.Start(0, t0 + seconds(500))) << "no place, no count";
+  EXPECT_FALSE(clock.running());
+}
+
+TEST_F(ServerHistoryTest, PlayTimeSkipsEntriesThatDoNotParse) {
+  const fs::path file = PlayTimeFile(root_ / "state");
+  fs::create_directories(file.parent_path());
+  std::ofstream(file) << R"({"places": [
+    {"place_id": 5, "seconds": 90, "last_played": 3},
+    {"place_id": 6, "seconds": -4},
+    {"place_id": "7", "seconds": 9},
+    8
+  ]})";
+  const PlayTimes times = ReadPlayTime(file);
+  ASSERT_EQ(times.size(), 1u);
+  EXPECT_EQ(times.at(5).seconds, 90);
 }
 
 }

@@ -38,7 +38,7 @@ Flickable {
 
         x: (home.width - width) / 2
         y: (home.contentHeight - column.implicitHeight) / 2
-        width: Math.min(home.width - Style.unit * 12, Style.px(460))
+        width: Math.min(home.width - Style.unit * 12, Style.px(520))
         spacing: Style.unit * 2
 
         Image {
@@ -145,8 +145,10 @@ Flickable {
                 required rejoinable
                 required thumbnail
                 required thumbnailLoading
+                required playTime
 
                 visible: !home.firstRun
+                playedWord: false
                 Layout.fillWidth: true
                 busy: !home.backend.launch.available || home.backend.launch.starting || home.backend.updates.downloading
                     || home.backend.updates.notInstalled

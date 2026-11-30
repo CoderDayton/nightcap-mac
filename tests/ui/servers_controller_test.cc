@@ -340,15 +340,60 @@ TEST_F(ServersControllerTest, RejoinOpensTheServerAndAClosedOneOpensThePlace) {
 
 TEST_F(ServersControllerTest, RemoveAndClearWriteTheFile) {
   Seed();
+  const fs::path play_time = session::PlayTimeFile(history_.parent_path());
+  ASSERT_TRUE(session::AddPlayTime(play_time, 7, 600, 2));
   auto servers = Controller();
   servers->load();
   ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
   servers->remove(0);
   ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 2; }, 5000));
   EXPECT_EQ(session::ReadServerHistory(history_).size(), 2u);
+  EXPECT_EQ(session::ReadPlayTime(play_time).size(), 1u) << "removing one server keeps the game's time";
   servers->clear();
   ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 0; }, 5000));
   EXPECT_TRUE(session::ReadServerHistory(history_).empty());
+  EXPECT_TRUE(session::ReadPlayTime(play_time).empty());
+}
+
+TEST_F(ServersControllerTest, RowsShowWhereTheServerIsAndTheTimeInItsGame) {
+  Seed();
+  ASSERT_TRUE(session::UpdateServerHistory(history_, [](session::ServerList& list) {
+    for (PastServer& server : list) {
+      if (server.place_id == 9) server.region = "Frankfurt, Germany";
+    }
+  }));
+  ASSERT_TRUE(session::AddPlayTime(session::PlayTimeFile(history_.parent_path()), 7, 3 * 3600 + 40 * 60, 2));
+  auto servers = Controller();
+  servers->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+  EXPECT_EQ(servers->list()->value(0, "region").toString(), "Frankfurt, Germany");
+  EXPECT_EQ(servers->list()->value(0, "playTime").toString(), "") << "no time counted in place 9";
+  EXPECT_EQ(servers->list()->value(1, "playTime").toString(), "3 h 40 min");
+  EXPECT_EQ(servers->list()->value(2, "playTime").toString(), "3 h 40 min") << "the game's total on each server";
+  EXPECT_EQ(servers->recent()->value(0, "playTime").toString(), "3 h 40 min");
+  EXPECT_FALSE(servers->historyOff());
+}
+
+TEST_F(ServersControllerTest, PlayTimeHidesWhenTheSettingIsOff) {
+  Seed("launcher:\n  play_time: false\n");
+  ASSERT_TRUE(session::AddPlayTime(session::PlayTimeFile(history_.parent_path()), 7, 3600, 2));
+  auto servers = Controller();
+  servers->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+  EXPECT_EQ(servers->list()->value(1, "playTime").toString(), "");
+}
+
+TEST_F(ServersControllerTest, NoHistoryKeptListsNothing) {
+  Seed("launcher:\n  server_history: 0\n");
+  const fs::path play_time = session::PlayTimeFile(history_.parent_path());
+  ASSERT_TRUE(session::AddPlayTime(play_time, 7, 600, 2));
+  auto servers = Controller();
+  servers->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->historyOff(); }, 5000));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return session::ReadServerHistory(history_).empty(); }, 5000));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !fs::exists(play_time); }, 5000)) << "0 keeps no play time either";
+  EXPECT_EQ(servers->list()->count(), 0);
+  EXPECT_EQ(servers->recent()->count(), 0);
 }
 
 TEST(ServersAgoTest, RecentTimesReadAsAgo) {
@@ -358,6 +403,15 @@ TEST(ServersAgoTest, RecentTimesReadAsAgo) {
   EXPECT_EQ(ServersController::Ago(1000, 1000 + 30 * 3600), "Yesterday");
   EXPECT_EQ(ServersController::Ago(1000, 1000 + 4 * 86400), "4 days ago");
   EXPECT_EQ(ServersController::Ago(0, 1000), "");
+}
+
+TEST(ServersAgoTest, PlayTimeReadsInHoursAndMinutes) {
+  EXPECT_EQ(ServersController::PlayedFor(59), "");
+  EXPECT_EQ(ServersController::PlayedFor(60), "1 min");
+  EXPECT_EQ(ServersController::PlayedFor(59 * 60), "59 min");
+  EXPECT_EQ(ServersController::PlayedFor(3600), "1 h");
+  EXPECT_EQ(ServersController::PlayedFor(3600 + 5 * 60), "1 h 5 min");
+  EXPECT_EQ(ServersController::PlayedFor(10 * 3600 + 59 * 60), "10 h");
 }
 
 }

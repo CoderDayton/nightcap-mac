@@ -39,6 +39,8 @@ class ServersController : public QObject {
   Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
   Q_PROPERTY(bool checking READ checking NOTIFY changed)
   Q_PROPERTY(QString error READ error NOTIFY changed)
+  // Server history is set to keep none.
+  Q_PROPERTY(bool historyOff READ historyOff NOTIFY changed)
 
  public:
   ServersController(std::filesystem::path history_file, std::filesystem::path config_file,
@@ -51,6 +53,7 @@ class ServersController : public QObject {
   void setWatching(bool watching);
   bool checking() const { return checking_; }
   QString error() const { return error_; }
+  bool historyOff() const { return loaded_once_ && keep_ == 0; }
   void set_check_interval(std::chrono::milliseconds interval) { interval_ = interval; }
   void set_fetch(session::FetchText fetch) {
     icon_fetch_.fill(fetch);
@@ -69,6 +72,8 @@ class ServersController : public QObject {
   Q_INVOKABLE void clear();
 
   static QString Ago(std::int64_t then, std::int64_t now);
+  // Empty under a minute.
+  static QString PlayedFor(std::int64_t seconds);
 
  signals:
   void changed();
@@ -106,6 +111,9 @@ class ServersController : public QObject {
   std::optional<network::Proxy> proxy_;
 #endif
   session::ServerList servers_;
+  session::PlayTimes play_;
+  bool count_play_ = true;
+  bool loaded_once_ = false;
   std::map<std::string, session::ServerStatus> states_;
   // Places with an icon on disk and its write time, and places whose icon this session already tried to fetch.
   std::map<std::int64_t, std::int64_t> pictured_;

@@ -46,8 +46,8 @@ struct RuntimeSettings {
   bool app_menu_entry = false;
 };
 
-// launcher.server_history: how many past servers the launcher keeps.
-inline constexpr int kMinimumServerHistory = 5;
+// launcher.server_history: how many past servers the launcher keeps; 0 keeps none.
+inline constexpr int kMinimumServerHistory = 0;
 inline constexpr int kMaximumServerHistory = 100;
 
 struct LauncherSettings {
@@ -56,6 +56,7 @@ struct LauncherSettings {
   int server_history = 20;
   bool check_servers = true;
   bool remove_closed_servers = false;
+  bool play_time = true;
 };
 
 struct AuthSettings {

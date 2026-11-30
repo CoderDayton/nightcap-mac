@@ -15,7 +15,11 @@ What Nightcap stores and what it connects to.
   false` turns it off.
 - **Past servers** are kept on this machine only, in
   `~/.local/state/nightcap/servers.json` (mode 0600), with a private server's
-  link or access code so Rejoin can get back in. Clear history removes them. While the launcher shows them, it asks
+  link or access code so Rejoin can get back in, and the server's city when
+  Server location found it. The time you spend in each game is kept in
+  `~/.local/state/nightcap/play_time.json` (mode 0600); `launcher.play_time:
+  false` stops counting it. `launcher.server_history: 0` keeps neither and
+  empties both files. Clear history removes both. While the launcher shows them, it asks
   Roblox's public server list whether each still runs and fetches game names
   and icons from Roblox's public website and image CDN, through your configured
   proxy, without your sign-in. Each icon is shrunk to 128×128 pixels, kept in `~/.cache/nightcap/thumbnails` and fetched again after 7 days;

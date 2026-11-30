@@ -15,6 +15,12 @@ Rectangle {
     property string status: ""
     property string players: ""
     property string played: ""
+    // Where the server is, when the location lookup found it.
+    property string region: ""
+    // Time in this game in all, already worded.
+    property string playTime: ""
+    // Off where the row is too narrow for "played" after the time.
+    property bool playedWord: true
     // The cached place icon's file URL; the game glyph stands in until it exists.
     property string thumbnail: ""
     // True while the icon is being fetched; a spinner stands in until it arrives.
@@ -144,7 +150,8 @@ Rectangle {
                 }
                 Words {
                     Layout.fillWidth: true
-                    text: [row.publicServer ? "" : qsTr("Private server"), row.played].filter(part => part !== "").join(" · ")
+                    text: [row.publicServer ? "" : qsTr("Private server"), row.played,
+                           row.playTime !== "" && row.playedWord ? qsTr("%1 played").arg(row.playTime) : row.playTime, row.region].filter(part => part !== "").join(" · ")
                     elide: Text.ElideRight
                     maximumLineCount: 1
                     font.pixelSize: Style.textSmall

@@ -30,6 +30,7 @@ namespace nightcap::ui {
 
 struct ServersController::Loaded {
   session::ServerList servers;
+  session::PlayTimes play;
   config::LauncherSettings launcher;
   std::optional<network::Proxy> proxy;
   std::map<std::int64_t, std::int64_t> pictured;
@@ -163,10 +164,10 @@ ServersController::ServersController(std::filesystem::path history_file, std::fi
       launch_(launch),
       online_(online),
       list_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "status", "players",
-                            "rejoinable", "thumbnail", "thumbnailLoading"},
+                            "rejoinable", "thumbnail", "thumbnailLoading", "region", "playTime"},
                            this)),
       recent_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "status", "players",
-                              "rejoinable", "thumbnail", "thumbnailLoading", "row"},
+                              "rejoinable", "thumbnail", "thumbnailLoading", "region", "playTime", "row"},
                              this)) {}
 
 ServersController::~ServersController() {
@@ -188,6 +189,7 @@ void ServersController::load() {
       [history = history_file_, config_file = config_file_, thumbnails = thumbnails_](std::stop_token) {
         Loaded loaded;
         loaded.servers = session::ReadServerHistory(history);
+        loaded.play = session::ReadPlayTime(session::PlayTimeFile(history.parent_path()));
         if (!thumbnails.empty()) loaded.pictured = KeepThumbnails(thumbnails, loaded.servers);
         const config::LoadResult config = config::Load(runtime::ProcessEnvironment(), config_file);
         loaded.launcher = config.settings.launcher;
@@ -198,6 +200,9 @@ void ServersController::load() {
         keep_ = static_cast<std::size_t>(loaded.launcher.server_history);
         check_ = loaded.launcher.check_servers;
         remove_closed_ = loaded.launcher.remove_closed_servers;
+        count_play_ = loaded.launcher.play_time && keep_ > 0;
+        play_ = std::move(loaded.play);
+        loaded_once_ = true;
         // KeepThumbnails deletes icons of unlisted places, so one that comes back needs a new fetch.
         for (const auto& [place, written] : pictured_) {
           if (!loaded.pictured.contains(place)) tried_.erase(place);
@@ -220,10 +225,17 @@ void ServersController::load() {
         }
 #endif
         // The game keeps the limit it started with, so a lower one is applied to the file here.
-        if (loaded.servers.size() > keep_) {
-          Change([keep = keep_](session::ServerList& list) { list.resize(std::min(list.size(), keep)); });
+        if (loaded.servers.size() > keep_ || (keep_ == 0 && !play_.empty())) {
+          if (keep_ == 0) play_.clear();
+          Change([keep = keep_, play_time = session::PlayTimeFile(history_file_.parent_path())](
+                     session::ServerList& list) {
+            list.resize(std::min(list.size(), keep));
+            // Keeping no servers keeps no play time either.
+            if (keep == 0) (void)session::ClearPlayTime(play_time);
+          });
         }
         Show(std::move(loaded.servers));
+        emit changed();
         refresh();
       },
       OnQuit::kCancel);
@@ -386,9 +398,11 @@ void ServersController::Show(session::ServerList servers) {
       url.setQuery(QStringLiteral("v=%1").arg(pictured->second));
       thumbnail = url.toString();
     }
+    const auto time = play_.find(server.place_id);
+    const QString play_time = count_play_ && time != play_.end() ? PlayedFor(time->second.seconds) : QString();
     rows.append({QString::number(server.place_id), ToQString(server.job_id), name, server.public_server,
                  Ago(server.last_played, now), state, players, rejoinable, thumbnail,
-                 loading_.contains(server.place_id)});
+                 loading_.contains(server.place_id), ToQString(server.region), play_time});
     if (rejoinable && state != QLatin1String("closed") && recent.size() < kRecent) {
       recent.append(rows.back() + QVariantList{rows.size() - 1});
     }
@@ -432,7 +446,11 @@ void ServersController::StopCheck() {
 
 void ServersController::clear() {
   StopCheck();
-  Change([](session::ServerList& list) { list.clear(); });
+  play_.clear();
+  Change([play_time = session::PlayTimeFile(history_file_.parent_path())](session::ServerList& list) {
+    list.clear();
+    (void)session::ClearPlayTime(play_time);
+  });
 }
 
 QString ServersController::Ago(std::int64_t then, std::int64_t now) {
@@ -444,6 +462,16 @@ QString ServersController::Ago(std::int64_t then, std::int64_t now) {
   if (seconds < 2 * 86400) return tr("Yesterday");
   if (seconds < 7 * 86400) return tr("%n days ago", nullptr, static_cast<int>(seconds / 86400));
   return QLocale().toString(QDateTime::fromSecsSinceEpoch(then).date(), QLocale::ShortFormat);
+}
+
+QString ServersController::PlayedFor(std::int64_t seconds) {
+  const auto minutes = static_cast<int>(seconds / 60);
+  if (minutes < 1) return {};
+  if (minutes < 60) return tr("%n min", nullptr, minutes);
+  const int hours = minutes / 60;
+  // Past 10 hours the minutes are noise.
+  if (hours >= 10 || minutes % 60 == 0) return tr("%n h", nullptr, hours);
+  return tr("%1 h %2 min").arg(hours).arg(minutes % 60);
 }
 
 }

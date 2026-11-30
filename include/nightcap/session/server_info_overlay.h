@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <string>
 
 #include "nightcap/config/settings.h"
 #include "nightcap/session/client_log.h"
@@ -29,6 +30,8 @@ struct OverlayOptions {
   GeoFetch fetch;
   std::function<void(DatagramHook)> install_datagram_hook;
   std::function<void(QuicRttHook)> install_quic_hook;
+  // The current server's location once found, off the lookup's thread.
+  std::function<void(const std::string& place)> on_place;
 };
 
 class ServerInfoOverlay {

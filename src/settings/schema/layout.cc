@@ -150,7 +150,7 @@ constexpr Row kVrBodyRows[] = {{.keys = At(kVrBodyKeys, 0)},
 
 constexpr std::string_view kLauncherKeys[] = {"launcher.open_game_directly", "launcher.after_play",
                                              "launcher.server_history", "launcher.check_servers",
-                                             "launcher.remove_closed_servers"};
+                                             "launcher.remove_closed_servers", "launcher.play_time"};
 constexpr Row kLauncherRows[] = {
     {.keys = At(kLauncherKeys, 0), .label = "Skip the launcher", .hint = "The app menu entry starts the game",
      .section = "Starting"},
@@ -159,6 +159,8 @@ constexpr Row kLauncherRows[] = {
     {.keys = At(kLauncherKeys, 3), .label = "Check servers", .hint = "Asks Roblox if they're still running",
      .section = "Server list"},
     {.keys = At(kLauncherKeys, 4), .label = "Remove closed", .hint = "Once a check finds one closed",
+     .section = "Server list"},
+    {.keys = At(kLauncherKeys, 5), .label = "Count play time", .hint = "Time in each game, on Servers",
      .section = "Server list"}};
 constexpr std::string_view kUpdateKeys[] = {"updates.automatic"};
 constexpr Row kUpdateRows[] = {

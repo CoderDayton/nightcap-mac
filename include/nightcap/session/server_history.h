@@ -7,9 +7,11 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -25,6 +27,7 @@ struct PastServer {
   std::int64_t last_played = 0;
   std::string place_name{};
   std::string icon_url{};
+  std::string region{};
   // The file is 0600 because of these codes.
   std::string join_type{};
   std::string access_code{};
@@ -39,7 +42,7 @@ std::filesystem::path ServerHistoryFile(const std::filesystem::path& state_root)
 ServerList ReadServerHistory(const std::filesystem::path& file);
 
 // Replaces the entry with the same job id (or, without one, the same place) and
-// keeps its name and icon when `server` has none; the list is cut to `keep`.
+// keeps its name, icon and region when `server` has none; the list is cut to `keep`.
 void AddServer(ServerList& list, PastServer server, std::size_t keep);
 
 Result<void> UpdateServerHistory(const std::filesystem::path& file, const std::function<void(ServerList&)>& change);
@@ -50,5 +53,47 @@ bool CanRejoin(const PastServer& server);
 
 // Only roblox.com and roblox:// links; codes outside [A-Za-z0-9_-] are refused.
 std::optional<std::string> JoinLink(std::string_view typed);
+
+// Time in game per place, in <state>/play_time.json (0600), kept apart from the
+// server list so it outlasts the servers that fall off it.
+struct PlayTime {
+  std::int64_t seconds = 0;
+  std::int64_t last_played = 0;
+};
+
+using PlayTimes = std::map<std::int64_t, PlayTime>;
+
+inline constexpr std::size_t kPlayTimeKeep = 500;
+
+std::filesystem::path PlayTimeFile(const std::filesystem::path& state_root);
+PlayTimes ReadPlayTime(const std::filesystem::path& file);
+Result<void> AddPlayTime(const std::filesystem::path& file, std::int64_t place_id, std::int64_t seconds,
+                         std::int64_t now);
+Result<void> ClearPlayTime(const std::filesystem::path& file);
+
+// Counts time in one place at a time. Each lap hands over whole seconds and keeps
+// the remainder, so laps add up to the time played.
+class PlayClock {
+ public:
+  using Clock = std::chrono::steady_clock;
+  struct Lap {
+    std::int64_t place_id = 0;
+    std::int64_t seconds = 0;
+  };
+  static constexpr std::chrono::minutes kSaveEvery{5};
+
+  // A count already running is ended and returned.
+  std::optional<Lap> Start(std::int64_t place_id, Clock::time_point now);
+  std::optional<Lap> Stop(Clock::time_point now);
+  // The time so far, once kSaveEvery has passed since the last lap; counting goes on.
+  std::optional<Lap> Due(Clock::time_point now);
+  bool running() const { return place_ > 0; }
+
+ private:
+  std::optional<Lap> Take(Clock::time_point now);
+
+  std::int64_t place_ = 0;
+  Clock::time_point since_{};
+};
 
 }

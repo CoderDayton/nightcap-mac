@@ -176,10 +176,13 @@ bool ShootLauncher(const QString& out, const QString& theme) {
     AddServer(list, {.place_id = 3, .job_id = "cc-33", .public_server = false, .last_played = now - 3 * 86400,
                      .place_name = "Natural Disaster Survival", .icon_url = "https://tr.rbxcdn.com/nds/Png"}, 20);
     AddServer(list, {.place_id = 2, .job_id = "bb-22", .public_server = true, .last_played = now - 26 * 3600,
-                     .place_name = "Work at a Pizza Place"}, 20);
+                     .place_name = "Work at a Pizza Place", .region = "Ashburn, United States"}, 20);
     AddServer(list, {.place_id = 1, .job_id = "aa-11", .public_server = true, .last_played = now - 40 * 60,
-                     .place_name = "Jailbreak"}, 20);
+                     .place_name = "Jailbreak", .region = "Frankfurt, Germany"}, 20);
   });
+  const std::filesystem::path play_time = session::PlayTimeFile(history.parent_path());
+  (void)session::AddPlayTime(play_time, 1, 3 * 3600 + 40 * 60, now - 40 * 60);
+  (void)session::AddPlayTime(play_time, 2, 25 * 60, now - 26 * 3600);
   const std::filesystem::path updater = root / "bin" / "nightcap-updater";
   test_support::WriteFile(updater,
                           "#!/bin/sh\n"

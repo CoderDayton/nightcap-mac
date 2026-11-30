@@ -16,6 +16,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -323,8 +324,11 @@ struct ExitReport {
 
 bool g_support_watch = false;
 
+void stop_play_clock();
+
 void on_client_exit(int status) {
   nightcap::run::flush_cookie_storage();
+  stop_play_clock();
   // A crash in the client's exit handlers comes after the player quit.
   if (g_support_watch) nightcap::diagnostics::SupportWatch::ReportQuitting();
   if (g_support_watch) nightcap::diagnostics::SupportWatch::ReportExit(status);
@@ -439,12 +443,81 @@ struct GameWatch {
   nightcap::session::PastServer joined;
   std::filesystem::path history_file;
   std::size_t history_keep = 0;
+  std::filesystem::path play_time_file;
+  // Guards `joined`, `history_written`, `server_known` and `clock`, which the location lookup and the exit reach
+  // from other threads.
+  std::mutex history_lock;
+  bool history_written = false;
+  // The join's own server is known; until then a location found is the last server's.
+  bool server_known = false;
+  nightcap::session::PlayClock clock;
+  std::atomic<bool> clock_running{false};
   nightcap::session::ClientLogTail tail;
 
+  GameWatch() = default;
+  GameWatch(const GameWatch&) = delete;
+  GameWatch& operator=(const GameWatch&) = delete;
+  ~GameWatch();
+
   void Remember(const nightcap::session::GameEvent& event);
+  void OnRegion(const std::string& region);
+  // Saves the time played so far, every PlayClock::kSaveEvery; called per client log line.
+  void Tick();
+  void StopClock();
+  void SaveLap(const std::optional<nightcap::session::PlayClock::Lap>& lap);
 
   void On(const nightcap::session::GameEvent& event);
 };
+
+std::atomic<GameWatch*> g_game_watch{nullptr};
+
+GameWatch::~GameWatch() {
+  g_game_watch = nullptr;
+  tail.Stop();
+#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
+  // Its lookup thread calls OnRegion, so it goes before the members that uses.
+  overlay.reset();
+#endif
+  StopClock();
+}
+
+void stop_play_clock() {
+  if (GameWatch* const watch = g_game_watch.load(); watch != nullptr) watch->StopClock();
+}
+
+void GameWatch::SaveLap(const std::optional<nightcap::session::PlayClock::Lap>& lap) {
+  if (!lap || play_time_file.empty()) return;
+  const std::int64_t now =
+      std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+  const nightcap::Result<void> added = nightcap::session::AddPlayTime(play_time_file, lap->place_id, lap->seconds, now);
+  if (!added) std::fprintf(stderr, "[nightcap] play time: %s\n", added.error().message.c_str());
+}
+
+void GameWatch::Tick() {
+  if (!clock_running.load(std::memory_order_relaxed)) return;
+  const std::lock_guard guard(history_lock);
+  SaveLap(clock.Due(std::chrono::steady_clock::now()));
+}
+
+void GameWatch::StopClock() {
+  const std::lock_guard guard(history_lock);
+  SaveLap(clock.Stop(std::chrono::steady_clock::now()));
+  clock_running = false;
+}
+
+void GameWatch::OnRegion(const std::string& region) {
+  const std::lock_guard guard(history_lock);
+  if (!server_known) return;
+  joined.region = region;
+  if (!history_written) return;
+  const nightcap::Result<void> written = nightcap::session::UpdateServerHistory(
+      history_file, [&](nightcap::session::ServerList& list) {
+        for (nightcap::session::PastServer& server : list) {
+          if (server.place_id == joined.place_id && server.job_id == joined.job_id) server.region = region;
+        }
+      });
+  if (!written) std::fprintf(stderr, "[nightcap] server history: %s\n", written.error().message.c_str());
+}
 
 const char* event_name(nightcap::session::GameEvent::Kind kind) {
   using Kind = nightcap::session::GameEvent::Kind;
@@ -507,9 +580,16 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
 
 void GameWatch::Remember(const nightcap::session::GameEvent& event) {
   using Kind = nightcap::session::GameEvent::Kind;
+  const std::lock_guard guard(history_lock);
+  const auto now = std::chrono::steady_clock::now();
   switch (event.kind) {
     case Kind::kJoinRequest: request = event; return;
     case Kind::kJoining:
+      // A teleport starts a join without leaving first.
+      SaveLap(clock.Stop(now));
+      clock_running = false;
+      history_written = false;
+      server_known = false;
       joined = {.place_id = event.place_id,
                 .job_id = event.job_id,
                 .public_server = request.public_server,
@@ -518,13 +598,24 @@ void GameWatch::Remember(const nightcap::session::GameEvent& event) {
                 .link_code = request.link_code};
       request = {};
       return;
+    case Kind::kServer: server_known = true; return;
     case Kind::kPlaying: break;
     // A failed or ended join's codes must not reach the next join, which may log no request of its own.
-    case Kind::kJoinFailed:
-    case Kind::kLeft: request = {}; return;
+    // A failed join leaves the player where they were, so only leaving stops the clock.
+    case Kind::kJoinFailed: request = {}; return;
+    case Kind::kLeft:
+      request = {};
+      SaveLap(clock.Stop(now));
+      clock_running = false;
+      return;
     default: return;
   }
-  if (history_file.empty() || joined.place_id <= 0) return;
+  if (!play_time_file.empty()) {
+    SaveLap(clock.Start(joined.place_id, now));
+    clock_running = clock.running();
+  }
+  if (history_file.empty() || history_keep == 0 || joined.place_id <= 0) return;
+  history_written = true;
   nightcap::session::PastServer server = joined;
   server.last_played =
       std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -575,6 +666,7 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
       nightcap::darwin::set_datagram_observer(hook);
     };
     options.install_quic_hook = [](nightcap::session::QuicRttHook hook) { nightcap::run::set_quic_rtt_observer(hook); };
+    options.on_place = [&watch](const std::string& place) { watch.OnRegion(place); };
     watch.overlay = std::make_unique<nightcap::session::ServerInfoOverlay>(std::move(options));
     watch.overlay->Start();
   }
@@ -584,6 +676,8 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
 #endif
   watch.history_file = nightcap::session::ServerHistoryFile(paths.state_root());
   watch.history_keep = static_cast<std::size_t>(settings.launcher.server_history);
+  if (settings.launcher.play_time && settings.launcher.server_history > 0) watch.play_time_file = nightcap::session::PlayTimeFile(paths.state_root());
+  g_game_watch = &watch;
   std::string error;
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
   if (settings.discord_rpc.enabled) {
@@ -601,6 +695,7 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
   const bool started = watch.tail.Start(
       paths.home() / "Library/Logs/Roblox",
       [&watch](std::string_view line) {
+        watch.Tick();
         if (const std::optional<nightcap::session::GameEvent> event = nightcap::session::ParseGameEvent(line)) {
           watch.On(*event);
         }

@@ -27,6 +27,8 @@ This file lists Nightcap Mac's releases.
 - A choice of app icons in Settings, outside the Flatpak.
 - Settings > System > Roblox links makes Nightcap the app for `roblox-player:` and `roblox:` links,
   so joining from the website starts the game, and shows which app has them otherwise.
+- Servers shows the time you've spent in each game and the city of each server (with Server
+  location on). Count play time turns it off, and Servers kept at 0 keeps no history at all.
 - Fleasion support through a proxy or the hosts file.
 - Overlays for frame rate, ping and server location.
 - VR in OpenXR headsets.
