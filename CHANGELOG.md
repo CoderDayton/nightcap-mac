@@ -29,8 +29,8 @@ This file lists Nightcap Mac's releases.
   so joining from the website starts the game, and shows which app has them otherwise.
 - Servers shows the time you've spent in each game and the city of each server (with Server
   location on). Count play time turns it off, and Servers kept at 0 keeps no history at all.
-- The launcher can draw its own title bar, for desktops that give it none: turn off "Use the
-  system title bar" in Launcher settings.
+- The launcher draws its own title bar, so it looks the same on every desktop. "Use the system
+  title bar" in Launcher settings brings back your desktop's.
 - Fleasion support through a proxy or the hosts file.
 - Overlays for frame rate, ping and server location.
 - VR in OpenXR headsets.

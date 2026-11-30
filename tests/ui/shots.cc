@@ -238,8 +238,8 @@ bool ShootLauncher(const QString& out, const QString& theme) {
     }
   }
   SettingItem* title_bar = backend.config()->item(QStringLiteral("launcher.system_title_bar"));
-  if (title_bar == nullptr || !title_bar->set(false)) {
-    std::fprintf(stderr, "[shots] cannot turn off the system title bar\n");
+  if (title_bar == nullptr || !title_bar->set(true)) {
+    std::fprintf(stderr, "[shots] cannot turn on the system title bar\n");
     ok = false;
   } else {
     for (const char* view : {"home", "servers"}) {
@@ -248,7 +248,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
         window->resize(size.width, size.height);
         Settle(&backend);
         QTest::qWait(200);
-        ok = Save(window, QStringLiteral("%1/%2-%3x%4-%5-title-bar.png")
+        ok = Save(window, QStringLiteral("%1/%2-%3x%4-%5-system-title-bar.png")
                               .arg(out, theme)
                               .arg(size.width)
                               .arg(size.height)
@@ -256,7 +256,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
              ok;
       }
     }
-    title_bar->set(true);
+    title_bar->set(false);
   }
   // A second launch's page reaches the open window through Raise.
   app.Raise({}, QStringLiteral("settings"));

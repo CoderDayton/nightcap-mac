@@ -57,7 +57,7 @@ struct LauncherSettings {
   bool check_servers = true;
   bool remove_closed_servers = false;
   bool play_time = true;
-  bool system_title_bar = true;
+  bool system_title_bar = false;
 };
 
 struct AuthSettings {

@@ -314,7 +314,7 @@ std::vector<Setting> Rows() {
       Toggle("launcher.play_time", "Count play time",
              "Adds up the time you spend in each game and shows it on Servers. Kept on this computer only."),
       Toggle("launcher.system_title_bar", "Use the system title bar",
-             "Off, the launcher draws its own title bar, for desktops that give it none or one that doesn't fit."),
+             "Gives the launcher your desktop's title bar in place of Nightcap's own."),
       Toggle("runtime.headless", "Start without a window",
              "For testing. The game cannot be seen or played while this is on."),
       Toggle("runtime.app_menu_entry", "Show in the app menu",

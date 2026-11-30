@@ -13,14 +13,16 @@ Flickable {
 
     required property Backend backend
     readonly property RecordList servers: home.backend.servers.recent
-    readonly property bool roomy: home.height > Style.px(600)
+    // Room left at the top for a title bar drawn over the page.
+    property real topInset: 0
+    readonly property bool roomy: home.height - home.topInset > Style.px(600)
     // First launch: nothing to rejoin until Roblox is in, so the download takes the middle.
     readonly property bool firstRun: home.backend.updates.notInstalled || home.backend.updates.downloading
     signal allServersRequested
 
     // Centred while it fits; scrolls from the top in a short window.
     contentWidth: width
-    contentHeight: Math.max(home.height, column.implicitHeight + Style.page * 2)
+    contentHeight: Math.max(home.height, home.topInset + column.implicitHeight + Style.page * 2)
     interactive: home.contentHeight > home.height
     boundsBehavior: Flickable.StopAtBounds
     clip: true
@@ -37,7 +39,7 @@ Flickable {
         id: column
 
         x: (home.width - width) / 2
-        y: (home.contentHeight - column.implicitHeight) / 2
+        y: home.topInset + (home.contentHeight - home.topInset - column.implicitHeight) / 2
         width: Math.min(home.width - Style.unit * 12, Style.px(520))
         spacing: Style.unit * 2
 

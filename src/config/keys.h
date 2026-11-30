@@ -224,8 +224,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "Drop a server from the list once a check finds it closed (default: false)."},
     {"launcher.play_time", "true", true,
      "Count the time you spend in each game, shown on Servers. Kept on this computer\n(default: true)."},
-    {"launcher.system_title_bar", "true", true,
-     "Give the launcher your desktop's title bar; false draws Nightcap's own, for\ndesktops that draw none (default: true)."},
+    {"launcher.system_title_bar", "false", true,
+     "Give the launcher your desktop's title bar in place of Nightcap's own\n(default: false)."},
     {"auth.keyring", "true", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: true)."},

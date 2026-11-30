@@ -22,10 +22,26 @@ QQC2.ApplicationWindow {
 
     readonly property bool unsaved: window.backend.fflags.dirty
 
-    // Off on desktops that give the launcher no title bar: ours over the page area, with resize edges.
+    // Ours over the page area, with resize edges, unless launcher.system_title_bar asks for the desktop's.
     readonly property bool ownTitleBar: {
         const item = window.ready ? window.backend.config.item("launcher.system_title_bar") : null
-        return item !== null && item.value === false
+        return item === null || item.value !== true
+    }
+
+    // A shown window keeps the desktop's frame until its next resize, so map it again to switch at once.
+    function reframe() {
+        const state = window.visibility
+        window.hide()
+        if (state === Window.Maximized)
+            window.showMaximized()
+        else if (state === Window.FullScreen)
+            window.showFullScreen()
+        else
+            window.show()
+    }
+    onOwnTitleBarChanged: {
+        if (window.visible)
+            Qt.callLater(window.reframe)
     }
 
     readonly property bool leavingFlags: window.view === "" && window.unsaved
@@ -208,54 +224,65 @@ QQC2.ApplicationWindow {
                 Layout.fillHeight: true
                 spacing: 0
 
-                TitleBar {
-                    objectName: "titleBar"
-                    visible: window.ownTitleBar
-                    Layout.fillWidth: true
-                    target: window
-                    desktop: window.backend?.desktop ?? null
-                }
-                StackLayout {
+                // The title bar floats over the page area. Home runs under it so its glow isn't cut; the other
+                // pages start below it.
+                Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    // Home, Servers, the settings pages, then the page that says why config.yaml can't be read.
-                    currentIndex: window.view === "home" ? 0
-                        : window.view === "servers" ? 1
-                        : window.ready ? 2 + window.page
-                        : 2 + window.backend.pages.count
 
-                    HomePage {
-                        objectName: "home"
-                        backend: window.backend
-                        onAllServersRequested: window.show("servers")
-                    }
-                    Loader {
-                        id: serversSlot
+                    StackLayout {
+                        anchors.fill: parent
+                        anchors.topMargin: window.ownTitleBar && window.view !== "home" ? titleBar.height : 0
+                        // Home, Servers, the settings pages, then the page that says why config.yaml can't be read.
+                        currentIndex: window.view === "home" ? 0
+                            : window.view === "servers" ? 1
+                            : window.ready ? 2 + window.page
+                            : 2 + window.backend.pages.count
 
-                        // Loaded the first time Servers shows, then kept.
-                        property bool visited: false
-
-                        active: serversSlot.visited
-                        sourceComponent: ServersPage {
-                            objectName: "servers"
+                        HomePage {
+                            objectName: "home"
                             backend: window.backend
+                            topInset: window.ownTitleBar ? titleBar.height : 0
+                            onAllServersRequested: window.show("servers")
+                        }
+                        Loader {
+                            id: serversSlot
+
+                            // Loaded the first time Servers shows, then kept.
+                            property bool visited: false
+
+                            active: serversSlot.visited
+                            sourceComponent: ServersPage {
+                                objectName: "servers"
+                                backend: window.backend
+                            }
+                        }
+                        Repeater {
+                            id: slots
+
+                            model: window.ready ? window.backend.pages : null
+
+                            PageSlot {
+                                backend: window.backend
+                                current: window.view === "" ? window.page : -1
+                            }
+                        }
+                        Loader {
+                            active: !window.ready
+                            sourceComponent: ProblemPage {
+                                backend: window.backend
+                            }
                         }
                     }
-                    Repeater {
-                        id: slots
+                    TitleBar {
+                        id: titleBar
 
-                        model: window.ready ? window.backend.pages : null
-
-                        PageSlot {
-                            backend: window.backend
-                            current: window.view === "" ? window.page : -1
-                        }
-                    }
-                    Loader {
-                        active: !window.ready
-                        sourceComponent: ProblemPage {
-                            backend: window.backend
-                        }
+                        objectName: "titleBar"
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        visible: window.ownTitleBar
+                        target: window
+                        desktop: window.backend?.desktop ?? null
                     }
                 }
                 StatusStrip {

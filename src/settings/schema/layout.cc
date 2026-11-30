@@ -156,7 +156,7 @@ constexpr Row kLauncherRows[] = {
     {.keys = At(kLauncherKeys, 0), .label = "Skip the launcher", .hint = "The app menu entry starts the game",
      .section = "Starting"},
     {.keys = At(kLauncherKeys, 1), .label = "After Play", .section = "Starting"},
-    {.keys = At(kLauncherKeys, 6), .label = "System title bar", .hint = "Off draws Nightcap's own",
+    {.keys = At(kLauncherKeys, 6), .label = "System title bar", .hint = "Your desktop's, in place of Nightcap's",
      .section = "Window"},
     {.keys = At(kLauncherKeys, 2), .label = "Servers kept", .unit = "servers", .section = "Server list"},
     {.keys = At(kLauncherKeys, 3), .label = "Check servers", .hint = "Asks Roblox if they're still running",
