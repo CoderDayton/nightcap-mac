@@ -246,9 +246,29 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreat
        {VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME, VK_EXT_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME}) {
     if (!HasExtension(out->physical_device_, name)) continue;
     device_extensions.push_back(name);
+    latest_ready.pNext = features13.pNext;
     features13.pNext = &latest_ready;
     out->fifo_latest_ready_ = true;
     break;
+  }
+  // Mesa 26.3 RADV only initializes device->ps_epilogs when an EDS3-class
+  // feature is enabled, even though Vulkan 1.3 pipelines can still trigger a
+  // dynamic PS epilog lookup at draw time and crash on a null ops pointer.
+  VkPhysicalDeviceExtendedDynamicState3FeaturesEXT eds3{};
+  eds3.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT;
+  if (HasExtension(out->physical_device_, VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME)) {
+    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT supported_eds3{};
+    supported_eds3.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT;
+    VkPhysicalDeviceFeatures2 supported_features2{};
+    supported_features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    supported_features2.pNext = &supported_eds3;
+    vkGetPhysicalDeviceFeatures2(out->physical_device_, &supported_features2);
+    if (supported_eds3.extendedDynamicState3ColorWriteMask == VK_TRUE) {
+      eds3.extendedDynamicState3ColorWriteMask = VK_TRUE;
+      eds3.pNext = features13.pNext;
+      features13.pNext = &eds3;
+      device_extensions.push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME);
+    }
   }
   VkDeviceCreateInfo device_info{};
   device_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
