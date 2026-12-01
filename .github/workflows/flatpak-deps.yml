@@ -1,0 +1,97 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds the Flatpak's dependency modules (Qt, Kirigami, SDL and the rest, everything before nightcap)
+# into the cache the Release workflow restores. Run it on main after changing those modules, or after
+# the GNOME runtime updates; the release only restores this cache.
+name: Flatpak dependencies
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flatpak-deps
+  cancel-in-progress: false
+
+env:
+  MANIFEST: packaging/flatpak/io.github.CoderDayton.nightcap-mac.yml
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      options: --privileged
+      # The runner's preinstalled SDKs, emptied below: building Qt needs the room.
+      volumes:
+        - /usr/share/dotnet:/host/dotnet
+        - /usr/local/lib/android:/host/android
+        - /opt/ghc:/host/ghc
+        - /opt/hostedtoolcache:/host/toolcache
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - name: Free disk space
+        run: |
+          rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/toolcache/*
+          df -h /__w
+      - uses: actions/checkout@v7
+      - name: Prepare
+        run: flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Cache key
+        id: key
+        run: echo "key=$(packaging/flatpak/deps-cache-key.sh "$MANIFEST")" >> "$GITHUB_OUTPUT"
+      # Any older cache seeds the build: flatpak-builder rebuilds only the modules that changed.
+      - uses: actions/cache/restore@v6
+        id: restore
+        with:
+          path: |
+            ~/.cache/nightcap-flatpak-state
+            !~/.cache/nightcap-flatpak-state/build
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: flatpak-
+      - name: Build the dependencies
+        if: steps.restore.outputs.cache-hit != 'true'
+        run: |
+          STATE=$HOME/.cache/nightcap-flatpak-state
+          mkdir -p "$STATE"
+          # GitHub's release-asset links sometimes arrive expired (HTTP 618); a fresh request gets a new one.
+          for try in 1 2 3; do
+            flatpak-builder --download-only --state-dir="$STATE" build "$MANIFEST" && break
+            [ "$try" -lt 3 ] || exit 1
+            sleep $((try * 15))
+          done
+          # CI containers can't start rofiles-fuse; it only guards the build cache, not the output.
+          flatpak-builder --force-clean --disable-rofiles-fuse --disable-download --ccache --state-dir="$STATE" \
+            --install-deps-from=flathub --stop-at=nightcap build "$MANIFEST"
+          rm -rf "$STATE/build"
+          du -sh "$STATE"/*
+      - uses: actions/cache/save@v6
+        if: steps.restore.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cache/nightcap-flatpak-state
+            !~/.cache/nightcap-flatpak-state/build
+          key: ${{ steps.key.outputs.key }}
+
+  # Keeps only this cache, so stale ones don't crowd it out of the repo's 10 GB.
+  prune:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete older Flatpak caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ needs.build.outputs.key }}
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --key flatpak- --limit 100 --json id,key \
+            --jq ".[] | select(.key != \"$KEY\") | .id" |
+            while read -r id; do gh cache delete -R "$GITHUB_REPOSITORY" "$id"; done
+          gh cache list -R "$GITHUB_REPOSITORY" --key flatpak-
