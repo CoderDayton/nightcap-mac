@@ -54,6 +54,13 @@ LayerState& g_mirror = *new LayerState;
 // nothing may call into them from then on.
 std::atomic<bool> g_exiting{false};
 
+// Registered once Vulkan is loaded, so it runs before Vulkan's exit handlers: the swapchains go
+// while Vulkan still works, and before SDL closes the window system during static teardown.
+void close_layers_at_exit() {
+  close_layers(0);
+  g_exiting.store(true);
+}
+
 std::uint32_t pixels(double value) { return value > 0 ? static_cast<std::uint32_t>(value) : 0; }
 
 // The layer's swapchain, made when its first drawable is asked for: only
@@ -72,7 +79,7 @@ LayerState* realize(Id self, Id device) {
     return nullptr;
   }
   static std::once_flag once;
-  std::call_once(once, [] { std::atexit([] { g_exiting.store(true); }); });
+  std::call_once(once, [] { std::atexit(close_layers_at_exit); });
   const ak::Slot& size = ak::slot(self, "drawableSize");
   if (size.v[0] > 0 && size.v[1] > 0) (*layer)->SetDrawableSize(pixels(size.v[0]), pixels(size.v[1]));
   return &g_layers.emplace(self, LayerState{std::move(*layer), window}).first->second;
@@ -199,7 +206,7 @@ std::shared_ptr<metal::Texture> mirror_target(Id buffer) {
         return nullptr;
       }
       static std::once_flag once;
-      std::call_once(once, [] { std::atexit([] { g_exiting.store(true); }); });
+      std::call_once(once, [] { std::atexit(close_layers_at_exit); });
       g_mirror = {std::move(*made), backend};
     }
     layer = g_mirror.layer;
