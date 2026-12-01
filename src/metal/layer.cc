@@ -194,9 +194,11 @@ class Presenter final {
         }
       }
       const std::uint64_t started_ns = graphics::pacing::Now();
-      last_present_ns_ = started_ns;
       Result<void> shown = drawable->layer->Present(*drawable);
-      graphics::pacing::Presented(queued_ns, started_ns, graphics::pacing::Now());
+      // afterMinimumDuration counts from when the last frame was shown, the time presentedTime reports.
+      const std::uint64_t shown_ns = graphics::pacing::Now();
+      last_present_ns_ = shown_ns;
+      graphics::pacing::Presented(queued_ns, started_ns, shown_ns);
       for (const std::function<void(bool)>& handler : std::exchange(drawable->presented, {})) handler(static_cast<bool>(shown));
       if (!shown) std::fprintf(stderr, "  [metal] present: %s\n", shown.error().message.c_str());
       drawable.reset();
