@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Check versions, changelog and tag
@@ -48,7 +48,7 @@ jobs:
     steps:
       - name: Install git
         run: pacman -Syu --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: recursive
@@ -62,11 +62,11 @@ jobs:
         run: |
           packaging/appimage/fetch-tools.sh "$RUNNER_TEMP/appimage-tools" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/appimage-tools" >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/nightcap-llvm
           key: llvm-${{ hashFiles('cmake/NightcapLibcxx.cmake') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/ccache
           key: ccache-appimage-${{ github.sha }}
@@ -78,12 +78,12 @@ jobs:
         run: |
           packaging/release/release.sh --version "$VERSION" --only appimage --out dist
           ccache --show-stats
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: appimage
           path: dist/Nightcap-Mac-x86_64.AppImage
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: appimage-logs
@@ -97,7 +97,7 @@ jobs:
     steps:
       - name: Install git
         run: pacman -Syu --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: recursive
@@ -108,7 +108,7 @@ jobs:
           useradd -m builder
           chown -R builder "$GITHUB_WORKSPACE"
           sudo -u builder git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: /home/builder/.cache/ccache
           key: ccache-arch-${{ github.sha }}
@@ -121,12 +121,12 @@ jobs:
           sudo -u builder env HOME=/home/builder CCACHE_MAXSIZE=2G \
             packaging/release/release.sh --version "$VERSION" --only arch --out dist
           sudo -u builder env HOME=/home/builder ccache --show-stats
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: arch
           path: dist/*.pkg.tar.zst
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: arch-logs
@@ -141,11 +141,11 @@ jobs:
       matrix:
         format: [deb, rpm]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: recursive
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/nightcap-packages
           key: packages-${{ matrix.format }}-${{ hashFiles('packaging/distro/*') }}-${{ github.sha }}
@@ -157,14 +157,14 @@ jobs:
           FORMAT: ${{ matrix.format }}
           NIGHTCAP_CONTAINER_ENGINE: docker
         run: packaging/release/release.sh --version "$VERSION" --only "$FORMAT" --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.format }}
           path: |
             dist/*.deb
             dist/*.rpm
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: ${{ matrix.format }}-logs
@@ -188,7 +188,7 @@ jobs:
         run: |
           rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/toolcache/*
           df -h /__w
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: recursive
@@ -201,7 +201,7 @@ jobs:
           printf '%s\n' "$FLATPAK_GPG_KEY" | gpg --batch --import
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           df -h "$GITHUB_WORKSPACE"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/nightcap-flatpak-state
           key: flatpak-${{ hashFiles('packaging/flatpak/*.yml') }}-${{ github.sha }}
@@ -213,14 +213,14 @@ jobs:
           export NIGHTCAP_FLATPAK_STATE_DIR="$HOME/.cache/nightcap-flatpak-state"
           packaging/release/release.sh --version "$VERSION" --only flatpak --out dist
           tar -C dist -cf dist/flatpak-repo.tar repo
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: flatpak
           path: |
             dist/Nightcap-Mac-x86_64.flatpak
             dist/flatpak-repo.tar
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: flatpak-logs
@@ -240,7 +240,7 @@ jobs:
         run: '[ -n "$CACHIX_AUTH_TOKEN" ] || { echo "the CACHIX_AUTH_TOKEN secret is not set" >&2; exit 1; }'
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: cachix/install-nix-action@v31
@@ -279,10 +279,10 @@ jobs:
     steps:
       - name: Install tools
         run: pacman -Syu --noconfirm --needed git github-cli openssh curl openssl
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
