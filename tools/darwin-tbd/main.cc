@@ -23,6 +23,10 @@
 #include "nightcap/darwin/libobjc.h"
 #include "nightcap/darwin/libsystem.h"
 
+// Making the libraries creates Foundation's constant strings, which live for the
+// whole process; in a sanitizer build LeakSanitizer would fail the build step.
+extern "C" const char* __lsan_default_options() { return "detect_leaks=0"; }
+
 int main(int argc, char** argv) {
   const std::string which = argc > 1 ? argv[1] : "libsystem";
   const bool system = which == "libsystem";
