@@ -217,7 +217,9 @@ jobs:
           df -h "$GITHUB_WORKSPACE"
       - uses: actions/cache/restore@v6
         with:
-          path: ~/.cache/nightcap-flatpak-state
+          path: |
+            ~/.cache/nightcap-flatpak-state
+            !~/.cache/nightcap-flatpak-state/build
           key: flatpak-${{ hashFiles('packaging/flatpak/*.yml') }}-${{ github.sha }}
           restore-keys: |
             flatpak-${{ hashFiles('packaging/flatpak/*.yml') }}-
@@ -227,11 +229,20 @@ jobs:
           export NIGHTCAP_FLATPAK_STATE_DIR="$HOME/.cache/nightcap-flatpak-state"
           packaging/release/release.sh --version "$VERSION" --only flatpak --out dist
           tar -C dist -cf dist/flatpak-repo.tar repo
+      # A failed module leaves its build tree, which the cache doesn't need and a full disk can't archive.
+      - name: Trim the build cache
+        if: always()
+        run: |
+          rm -rf "$HOME/.cache/nightcap-flatpak-state/build"
+          du -sh "$HOME"/.cache/nightcap-flatpak-state/* 2>/dev/null || true
+          df -h /__w
       # Saved even when the build fails or is cancelled, so finished modules such as Qt are kept.
       - uses: actions/cache/save@v6
         if: always()
         with:
-          path: ~/.cache/nightcap-flatpak-state
+          path: |
+            ~/.cache/nightcap-flatpak-state
+            !~/.cache/nightcap-flatpak-state/build
           key: flatpak-${{ hashFiles('packaging/flatpak/*.yml') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v7
         with:

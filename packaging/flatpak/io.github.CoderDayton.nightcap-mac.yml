@@ -39,6 +39,9 @@ finish-args:
 
 build-options:
   no-debuginfo: true
+  # No debug info is shipped, so skip making it: it multiplies Qt's build tree and CI runs out of disk.
+  cflags: -g0
+  cxxflags: -g0
 
 cleanup:
   - /include
