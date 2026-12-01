@@ -209,6 +209,10 @@ modules:
       - type: archive
         url: https://download.kde.org/stable/frameworks/6.32/kirigami-6.32.0.tar.xz
         sha256: 1cb13ef3ad1885726c383bcd1a35c494db3e9c2cf87b49398ea34d63129cf6d7
+      # Its translations need qttools' Linguist; the launcher is English only, and ECM skips a missing folder.
+      - type: shell
+        commands:
+          - rm -rf poqm
 
   - name: nightcap
     buildsystem: cmake-ninja
