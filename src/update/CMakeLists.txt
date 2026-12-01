@@ -33,6 +33,11 @@ foreach(imported CURL::libcurl OpenSSL::Crypto nlohmann_json::nlohmann_json Thre
     set_target_properties(${imported} PROPERTIES IMPORTED_GLOBAL TRUE)
   endif()
 endforeach()
+# curl's own CMake package exports CURL::curl beside the library; it refuses to load in
+# later directories when only part of its targets is visible there.
+if(TARGET CURL::curl)
+  set_target_properties(CURL::curl PROPERTIES IMPORTED_GLOBAL TRUE)
+endif()
 
 add_library(nightcap_update STATIC
   io/util.cc
