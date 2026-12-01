@@ -52,6 +52,7 @@ cleanup:
   - /share/man
   - '*.a'
   - '*.la'
+  - /share/doc
 
 modules:
   - name: sdl3
@@ -120,13 +121,19 @@ modules:
   - name: qtbase
     buildsystem: cmake-ninja
     builddir: true
-    cleanup:
+    # Qt's build tools, module descriptions and SBOMs; nothing reads them at run time.
+    cleanup: &qt-cleanup
       - /bin
+      - /libexec
+      - /metatypes
       - /mkspecs
+      - /modules
+      - /sbom
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DQT_BUILD_EXAMPLES=OFF
       - -DQT_BUILD_TESTS=OFF
+      - -DQT_UNITY_BUILD=ON
       - -DFEATURE_sql=OFF
       - -DFEATURE_wayland=ON
     sources:
@@ -134,13 +141,15 @@ modules:
         url: https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtbase-everywhere-src-6.12.1.tar.xz
         sha256: cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53
 
+  # Compiles Qt Quick's shaders at build time; only Quick3D, which isn't built, loads it at run time.
   - name: qtshadertools
     buildsystem: cmake-ninja
     builddir: true
     cleanup:
-      - /bin
+      - '*'
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      - -DQT_UNITY_BUILD=ON
     sources:
       - type: archive
         url: https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtshadertools-everywhere-src-6.12.1.tar.xz
@@ -149,12 +158,20 @@ modules:
   - name: qtdeclarative
     buildsystem: cmake-ninja
     builddir: true
-    cleanup:
-      - /bin
+    cleanup: *qt-cleanup
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DQT_BUILD_EXAMPLES=OFF
       - -DQT_BUILD_TESTS=OFF
+      - -DQT_UNITY_BUILD=ON
+      # The launcher sets the Fusion style, which builds on Basic.
+      - -DFEATURE_quickcontrols2_fluentwinui3=OFF
+      - -DFEATURE_quickcontrols2_imagine=OFF
+      - -DFEATURE_quickcontrols2_material=OFF
+      - -DFEATURE_quickcontrols2_stylekit=OFF
+      - -DFEATURE_quickcontrols2_universal=OFF
+      - -DFEATURE_quick_designer=OFF
+      - -DFEATURE_quick_particles=OFF
     sources:
       - type: archive
         url: https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtdeclarative-everywhere-src-6.12.1.tar.xz
@@ -163,8 +180,10 @@ modules:
   - name: qtsvg
     buildsystem: cmake-ninja
     builddir: true
+    cleanup: *qt-cleanup
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      - -DQT_UNITY_BUILD=ON
     sources:
       - type: archive
         url: https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtsvg-everywhere-src-6.12.1.tar.xz
