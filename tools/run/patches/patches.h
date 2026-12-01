@@ -124,7 +124,8 @@ void install_vr_app_build(std::uintptr_t header_address, bool (*in_headset)());
 // to allow. Nothing unless exactly two, both to the same lookup.
 std::optional<std::array<unsigned char*, 2>> locate_flag_filter_calls(std::span<unsigned char> text);
 // Lets `names` (full flag names, kept for the process) through that filter,
-// which otherwise drops every local flag outside Roblox's allowlist.
+// which otherwise drops every local flag outside Roblox's allowlist. A later
+// call adds its names to those already allowed.
 bool install_flag_allowance(std::uintptr_t header_address, std::span<const std::string_view> names);
 
 struct Patch {

@@ -19,6 +19,7 @@ add_library(nightcap_client_patches STATIC
   patches/network/quic_ping.cc
   patches/vr/app.cc
   patches/vr/device.cc
+  update_prompt.cc
   vr_flags.cc)
 target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(nightcap_client_patches PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)

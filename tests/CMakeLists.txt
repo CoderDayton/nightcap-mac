@@ -809,7 +809,8 @@ add_executable(run_test
   run/patches/network/http_failure_body_test.cc
   run/patches/vr/app_test.cc
   run/patches/vr/device_test.cc
-  run/vr_flags_test.cc)
+  run/vr_flags_test.cc
+  run/update_prompt_test.cc)
 find_package(nlohmann_json REQUIRED)
 target_link_libraries(run_test PRIVATE
   nightcap_client_patches nlohmann_json::nlohmann_json Nightcap::CompileOptions GTest::gtest_main)

@@ -72,10 +72,14 @@ client's saved `FramerateCap` setting.
 
 ## What Nightcap adds
 
-Nothing. Your file is written as it is to
-`~/.local/state/nightcap/ClientAppSettings.json` and shown to the client as its
-`Contents/MacOS/ClientSettings/ClientAppSettings.json`. The installed bundle is
-not modified.
+Your file is written to `~/.local/state/nightcap/ClientAppSettings.json` and
+shown to the client as its `Contents/MacOS/ClientSettings/ClientAppSettings.json`.
+The installed bundle is not modified.
+
+Nightcap adds `FStringDebugAppUpdateStatus` and `DFStringDebugAppUpdateStatus`
+set to `NotAvailable`, so Play doesn't stop at Roblox's "Update Required" prompt
+when Roblox ships a version Nightcap hasn't approved yet. A value you set for
+either stays.
 
 Hand edits to `ClientAppSettings.json` in the state folder are overwritten at
 each launch. `NIGHTCAP_CLIENT_SETTINGS_OVERRIDES_JSON`, an environment override

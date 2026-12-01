@@ -26,6 +26,7 @@
 
 #include "client_flags.h"
 #include "patches/patches.h"
+#include "update_prompt.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/coregraphics.h"
@@ -1116,7 +1117,7 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
   const std::filesystem::path fflags = paths.config_root() / "fflags.json";
   const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(fflags);
   std::string error = built.error;
-  std::string json = built.json;
+  std::string json = nightcap::run::AddUpdatePromptFlags(built.json);
 #ifdef NIGHTCAP_HAS_VR
   if (session.vr) {
     json = nightcap::run::AddVrFlags(json, settings.vr.spatial_toolbar);
@@ -1413,6 +1414,10 @@ int main(int argc, char** argv, char** envp) {
                linker.weak_null_imports().size());
   nightcap::darwin::set_loaded_images(linker.images());
   nightcap::run::apply_client_patches(executable.filename().string(), linker.images().front().header_address);
+  if (session) {
+    static const std::vector<std::string_view> update_flags = nightcap::run::UpdatePromptFlagNames();
+    nightcap::run::install_flag_allowance(linker.images().front().header_address, update_flags);
+  }
 #ifdef NIGHTCAP_HAS_VR
   if (session) session->vr = nightcap::run::StartVr(session->settings.vr, linker.images().front().header_address, headless);
 #else

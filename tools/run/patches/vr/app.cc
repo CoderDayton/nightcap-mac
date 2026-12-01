@@ -38,7 +38,7 @@ bool (*g_in_headset)() = nullptr;
 // and a click moves the player.
 bool vr_app_build(const void*) { return g_in_headset(); }
 
-unsigned char* allow_vr_flags(void* map, const GuestView* extra) {
+unsigned char* allow_own_flags(void* map, const GuestView* extra) {
   for (const std::string_view name : g_allowed_flags) {
     const GuestView view{name.data(), name.size()};
     if (unsigned char* entry = g_find_flag(map, &view)) entry[kEntryAllowed] = 1;
@@ -100,27 +100,31 @@ std::optional<std::array<unsigned char*, 2>> locate_flag_filter_calls(std::span<
 }
 
 bool install_flag_allowance(std::uintptr_t header_address, std::span<const std::string_view> names) {
-  PatchLog log("VR flags");
+  if (g_find_flag != nullptr) {
+    g_allowed_flags.insert(g_allowed_flags.end(), names.begin(), names.end());
+    return true;
+  }
+  PatchLog log("local flags");
   std::span<unsigned char> text = text_section(header_address);
   const auto calls = locate_flag_filter_calls(text);
   log.searched();
   const unsigned char* find = calls ? rel32_target(calls->at(0), 1, kRel32Length) : nullptr;
   const void* stub = find != nullptr && inside(text, find, 1) != nullptr
-                         ? jump_near(calls->at(0), reinterpret_cast<const void*>(&allow_vr_flags))
+                         ? jump_near(calls->at(0), reinterpret_cast<const void*>(&allow_own_flags))
                          : nullptr;
   if (stub == nullptr) {
-    log.skipped("the client drops Nightcap's VR flags");
+    log.skipped("the client drops Nightcap's own flags");
     return false;
   }
   g_find_flag = reinterpret_cast<FindFlag>(find);
   g_allowed_flags.assign(names.begin(), names.end());
   for (unsigned char* call : *calls) {
     if (!write_rel32(call, kCallRel32, stub)) {
-      log.skipped("some of Nightcap's VR flags may be dropped");
+      log.skipped("some of Nightcap's own flags may be dropped");
       return false;
     }
   }
-  log.say(" applied: the client accepts Nightcap's %zu VR flags", names.size());
+  log.say(" applied: the client accepts Nightcap's %zu own flags", names.size());
   return true;
 }
 
