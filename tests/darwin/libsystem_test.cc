@@ -10,12 +10,14 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <string>
 
 #include "darwin/libsystem/errno.h"
+#include "nightcap/darwin/libsystem.h"
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
 #include "probe_image.h"
 #endif
@@ -44,6 +46,30 @@ TEST(DarwinErrno, MapsDarwinNumbersToHost) {
   EXPECT_EQ(to_host_errno(45), ENOTSUP);
   EXPECT_EQ(to_host_errno(102), EOPNOTSUPP);
   EXPECT_EQ(to_host_errno(88), 0) << "EBADMACHO has no host equivalent";
+}
+
+// macOS code passes NSData.bytes, which is nil for empty data, with a length of 0. Darwin's
+// libc takes that; under UBSan this fails if a wrapper hands the nil to glibc's nonnull arguments.
+template <typename F>
+F* host_function(const loader::HostLibrary& library, const char* name) {
+  const std::optional<std::uintptr_t> address = library.find(name);
+  EXPECT_TRUE(address.has_value()) << name;
+  return reinterpret_cast<F*>(address.value_or(0));
+}
+
+TEST(DarwinString, ZeroLengthCallsTakeNullPointers) {
+  using Copy = void*(void*, const void*, std::size_t);
+  using CheckedCopy = void*(void*, const void*, std::size_t, std::size_t);
+  const loader::HostLibrary lib = make_libsystem();
+  char buffer[4] = {};
+  EXPECT_EQ(host_function<Copy>(lib, "_memcpy")(buffer, nullptr, 0), buffer);
+  EXPECT_EQ(host_function<Copy>(lib, "_memmove")(buffer, nullptr, 0), buffer);
+  EXPECT_EQ(host_function<void*(void*, int, std::size_t)>(lib, "_memset")(nullptr, 0, 0), nullptr);
+  EXPECT_EQ(host_function<int(const void*, const void*, std::size_t)>(lib, "_memcmp")(nullptr, nullptr, 0), 0);
+  EXPECT_EQ(host_function<void*(const void*, int, std::size_t)>(lib, "_memchr")(nullptr, 0, 0), nullptr);
+  EXPECT_EQ(host_function<CheckedCopy>(lib, "___memcpy_chk")(buffer, nullptr, 0, sizeof buffer), buffer);
+  EXPECT_EQ(host_function<CheckedCopy>(lib, "___memmove_chk")(buffer, nullptr, 0, sizeof buffer), buffer);
+  EXPECT_EQ(host_function<void*(void*, int, std::size_t, std::size_t)>(lib, "___memset_chk")(nullptr, 0, 0, 0), nullptr);
 }
 
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR

@@ -467,31 +467,6 @@ struct tm * f_localtime_r(const long * a0, struct tm * a1) {
   return forward<struct tm *>(result);
 }
 
-void * f_memchr(const void * a0, int a1, unsigned long a2) {
-  auto result = (::memchr)(a0, a1, a2);
-  return forward<void *>(result);
-}
-
-int f_memcmp(const void * a0, const void * a1, unsigned long a2) {
-  auto result = (::memcmp)(a0, a1, a2);
-  return forward<int>(result);
-}
-
-void * f_memcpy(void * a0, const void * a1, unsigned long a2) {
-  auto result = (::memcpy)(a0, a1, a2);
-  return forward<void *>(result);
-}
-
-void * f_memmove(void * a0, const void * a1, unsigned long a2) {
-  auto result = (::memmove)(a0, a1, a2);
-  return forward<void *>(result);
-}
-
-void * f_memset(void * a0, int a1, unsigned long a2) {
-  auto result = (::memset)(a0, a1, a2);
-  return forward<void *>(result);
-}
-
 int f_mkdir(const char * a0, unsigned short a1) {
   errno = 0;
   auto result = (::mkdir)(a0, static_cast<unsigned int>(a1));
@@ -1153,11 +1128,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_listen", &f_listen);
   define(library, "_localtime", &f_localtime);
   define(library, "_localtime_r", &f_localtime_r);
-  define(library, "_memchr", &f_memchr);
-  define(library, "_memcmp", &f_memcmp);
-  define(library, "_memcpy", &f_memcpy);
-  define(library, "_memmove", &f_memmove);
-  define(library, "_memset", &f_memset);
   define(library, "_mkdir", &f_mkdir);
   define(library, "_mkdtemp", &f_mkdtemp);
   define(library, "_mkstemp", &f_mkstemp);

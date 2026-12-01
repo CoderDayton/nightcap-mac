@@ -53,19 +53,27 @@ void check(bool overflow) {
   if (overflow) buffer_overflow();
 }
 
+// Darwin takes null with a length of 0 (empty NSData.bytes is nil); glibc marks it
+// nonnull. An opaque pointer drops that for free; a length check cost 0.4 ns a call.
+template <typename F>
+F* host(F* function) {
+  asm("" : "+r"(function));
+  return function;
+}
+
 // The _FORTIFY_SOURCE checks clang emits for macOS: the last argument is the
 // destination's size as the compiler knew it.
 void* memcpy_chk(void* d, const void* s, std::size_t n, std::size_t room) {
   check(n > room);
-  return std::memcpy(d, s, n);
+  return host(&::memcpy)(d, s, n);
 }
 void* memmove_chk(void* d, const void* s, std::size_t n, std::size_t room) {
   check(n > room);
-  return std::memmove(d, s, n);
+  return host(&::memmove)(d, s, n);
 }
 void* memset_chk(void* d, int c, std::size_t n, std::size_t room) {
   check(n > room);
-  return std::memset(d, c, n);
+  return host(&::memset)(d, c, n);
 }
 char* strcpy_chk(char* d, const char* s, std::size_t room) {
   check(std::strlen(s) >= room);
@@ -95,6 +103,13 @@ std::size_t strlcat_chk(char* d, const char* s, std::size_t n, std::size_t room)
 }  // namespace
 
 void register_string(loader::HostLibrary& library) {
+  // glibc's own code, not a C++ call through its nonnull declarations, so the
+  // null pointers Darwin allows with a length of 0 reach it safely.
+  define(library, "_memcpy", &::memcpy);
+  define(library, "_memmove", &::memmove);
+  define(library, "_memset", &::memset);
+  define(library, "_memcmp", &::memcmp);
+  define(library, "_memchr", static_cast<const void* (*)(const void*, int, std::size_t)>(&::memchr));
   define(library, "___bzero", &::bzero);
   define(library, "_memset_pattern4", &memset_pattern<4>);
   define(library, "_memset_pattern8", &memset_pattern<8>);
