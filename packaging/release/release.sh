@@ -178,20 +178,26 @@ step() {
   local name=$1
   shift
   echo "==> $name (log: $logs/$name.log)" >&2
-  "$@" >"$logs/$name.log" 2>&1 || die "step '$name' failed; log: $logs/$name.log"
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    # Long CI builds would otherwise show nothing until the step ends.
+    "$@" 2>&1 | tee "$logs/$name.log" || die "step '$name' failed; log: $logs/$name.log"
+  else
+    "$@" >"$logs/$name.log" 2>&1 || die "step '$name' failed; log: $logs/$name.log"
+  fi
 }
 
+# step() runs this left of ||, where set -e is off: each command returns on failure itself.
 build_flatpak() {
   local work=$out/.flatpak repo=$out/repo state=${NIGHTCAP_FLATPAK_STATE_DIR:-$out/.flatpak-state}
-  rm -rf "$work" "$repo"
-  mkdir -p "$work" "$state"
+  rm -rf "$work" "$repo" || return
+  mkdir -p "$work" "$state" || return
   local rc=0
   git -C "$root" ls-remote --exit-code --heads origin gh-pages >/dev/null || rc=$?
   case $rc in
     0)
-      git -C "$root" fetch --quiet origin gh-pages
-      git -C "$root" archive --format=tar FETCH_HEAD repo | tar -x -C "$work"
-      mv "$work/repo" "$repo"
+      git -C "$root" fetch --quiet origin gh-pages || return
+      git -C "$root" archive --format=tar FETCH_HEAD repo | tar -x -C "$work" || return
+      mv "$work/repo" "$repo" || return
       ;;
     2) ;;
     *) die "cannot list branches on origin" ;;
@@ -200,9 +206,9 @@ build_flatpak() {
   [[ ${NIGHTCAP_CCACHE:-1} == 0 ]] || cache=(--ccache)
   # CI containers can't start rofiles-fuse; it only guards the build cache, not the output.
   flatpak-builder --force-clean --disable-rofiles-fuse "${cache[@]}" --state-dir="$state" --repo="$repo" --install-deps-from=flathub \
-    --gpg-sign="$sign_key" --default-branch=stable "$work/build" "$root/packaging/flatpak/$app_id.yml"
+    --gpg-sign="$sign_key" --default-branch=stable "$work/build" "$root/packaging/flatpak/$app_id.yml" || return
   flatpak build-update-repo --gpg-sign="$sign_key" --generate-static-deltas --prune --prune-depth=3 \
-    --title="Nightcap Mac" "$repo"
+    --title="Nightcap Mac" "$repo" || return
   flatpak build-bundle "$repo" "$out/Nightcap-Mac-x86_64.flatpak" "$app_id" stable \
     --runtime-repo="$flathub_repo"
 }
