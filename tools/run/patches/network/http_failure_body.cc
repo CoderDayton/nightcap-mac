@@ -18,7 +18,7 @@
 namespace nightcap::run {
 namespace {
 
-// Roblox's HTTP trace (0.746 to 0.748): void trace(client, response, body
+// Roblox's HTTP trace (0.746 to 0.749): void trace(client, response, body
 // size, url). It writes the HttpTraceError line with the status and body size
 // but never the body.
 constexpr std::int16_t kTracePrologue[] = {

@@ -47,6 +47,37 @@ TEST(VrAppPatchTest, RefusesAnIsVrAppBuildThatDoesMoreThanReturnFalse) {
   EXPECT_EQ(locate_vr_app_build(text, text.data() + kNameAt), nullptr);
 }
 
+// 0.749 stores the function in the descriptor after its constructor: lea rdx,
+// "IsVRAppBuild"; mov ecx, 8; mov rsi, rax; call; mov [descriptor], rbx;
+// lea rdi, descriptor; lea rax, function; mov [descriptor + 0xa8], rax.
+const std::vector<unsigned char> kStoredRegister = {
+    0x48, 0x8d, 0x15, 0, 0, 0, 0, 0xb9, 0x08, 0, 0, 0, 0x48, 0x89, 0xc6, 0xe8, 0, 0, 0, 0, 0x48, 0x89,
+    0x1d, 0,    0,    0, 0, 0x48, 0x8d, 0x3d, 0, 0, 0, 0, 0x48, 0x8d, 0x05, 0, 0, 0, 0, 0x48, 0x89, 0x05, 0, 0, 0, 0};
+constexpr std::size_t kStoredNameLea = 0, kStoredFunctionLea = 34;
+
+std::vector<unsigned char> StoredAppBuildText() {
+  std::vector<unsigned char> text(0x400, 0xcc);
+  std::copy(kStoredRegister.begin(), kStoredRegister.end(), text.begin() + kRegisterAt);
+  std::copy(kReturnsFalse.begin(), kReturnsFalse.end(), text.begin() + kFunctionAt);
+  const std::string_view name = "IsVRAppBuild";
+  std::copy(name.begin(), name.end(), text.begin() + kNameAt);
+  text[kNameAt + name.size()] = 0;
+  PointLea(text, kRegisterAt + kStoredNameLea, kNameAt);
+  PointLea(text, kRegisterAt + kStoredFunctionLea, kFunctionAt);
+  return text;
+}
+
+TEST(VrAppPatchTest, FindsIsVrAppBuildStoredInItsDescriptor) {
+  std::vector<unsigned char> text = StoredAppBuildText();
+  EXPECT_EQ(locate_vr_app_build(text, text.data() + kNameAt), text.data() + kFunctionAt);
+}
+
+TEST(VrAppPatchTest, RefusesAStoredIsVrAppBuildThatDoesMoreThanReturnFalse) {
+  std::vector<unsigned char> text = StoredAppBuildText();
+  text[kFunctionAt + 4] = 0xb0;
+  EXPECT_EQ(locate_vr_app_build(text, text.data() + kNameAt), nullptr);
+}
+
 // The flag filter's extra allowed name: lea rdi, [rbp-0x70]; call find; if it
 // is there, mark it allowed.
 const std::vector<unsigned char> kExtraAllowed = {0x48, 0x8d, 0x7d, 0x90, 0xe8, 0, 0, 0, 0, 0x48, 0x85,

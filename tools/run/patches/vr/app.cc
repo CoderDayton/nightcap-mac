@@ -1,6 +1,7 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -14,9 +15,12 @@
 namespace nightcap::run {
 namespace {
 
-// lea rsi, function; lea rcx, name: the middle of IsVRAppBuild's registration.
-constexpr unsigned char kLeaRsi[] = {0x48, 0x8d, 0x35}, kLeaRcx[] = {0x48, 0x8d, 0x0d};
-constexpr std::size_t kLeaLength = 7;
+// lea rsi, function; lea rcx, name: the middle of IsVRAppBuild's registration
+// up to 0.748. From 0.749, lea rdx, name; then, after the descriptor is built,
+// lea rax, function; mov [descriptor + 0xa8], rax.
+constexpr unsigned char kLeaRsi[] = {0x48, 0x8d, 0x35}, kLeaRcx[] = {0x48, 0x8d, 0x0d}, kLeaRdx[] = {0x48, 0x8d, 0x15},
+                        kLeaRax[] = {0x48, 0x8d, 0x05}, kStoreRax[] = {0x48, 0x89, 0x05};
+constexpr std::size_t kLeaLength = 7, kStoreWithin = 0x40;
 constexpr unsigned char kReturnsFalse[] = {0x55, 0x48, 0x89, 0xe5, 0x31, 0xc0, 0x5d, 0xc3};
 // lea rdi, [rbp+disp8]; call find(map, &name); test rax, rax; je; mov byte [rax+0x10], 1.
 constexpr std::int16_t kExtraAllowed[] = {0x48, 0x8d, 0x7d, X,    0xe8, X,    X,    X,    X,    0x48, 0x85,
@@ -48,15 +52,33 @@ unsigned char* allow_own_flags(void* map, const GuestView* extra) {
 
 }
 
+namespace {
+
+const unsigned char* registered_function(std::span<unsigned char> text, std::size_t name_lea) {
+  const unsigned char* lea = &text[name_lea];
+  if (std::memcmp(lea, kLeaRcx, sizeof kLeaRcx) == 0) {
+    if (name_lea < kLeaLength || std::memcmp(lea - kLeaLength, kLeaRsi, sizeof kLeaRsi) != 0) return nullptr;
+    return rel32_target(lea - kLeaLength, sizeof kLeaRsi, kLeaLength);
+  }
+  if (std::memcmp(lea, kLeaRdx, sizeof kLeaRdx) != 0) return nullptr;
+  const std::size_t end = std::min(text.size(), name_lea + kStoreWithin);
+  for (std::size_t at = name_lea + kLeaLength; at + 2 * kLeaLength <= end; ++at) {
+    if (std::memcmp(&text[at], kLeaRax, sizeof kLeaRax) == 0 &&
+        std::memcmp(&text[at + kLeaLength], kStoreRax, sizeof kStoreRax) == 0) {
+      return rel32_target(&text[at], sizeof kLeaRax, kLeaLength);
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
 const unsigned char* locate_vr_app_build(std::span<unsigned char> text, const unsigned char* name) {
   const unsigned char* found = nullptr;
   bool twice = false;
   for_each_rip_lea(text, [&](std::size_t at, const unsigned char* target) {
-    if (target != name || at < kLeaLength || std::memcmp(&text[at], kLeaRcx, sizeof kLeaRcx) != 0 ||
-        std::memcmp(&text[at - kLeaLength], kLeaRsi, sizeof kLeaRsi) != 0) {
-      return true;
-    }
-    const unsigned char* function = rel32_target(&text[at - kLeaLength], sizeof kLeaRsi, kLeaLength);
+    const unsigned char* function = target == name ? registered_function(text, at) : nullptr;
+    if (function == nullptr) return true;
     if (inside(text, function, sizeof kReturnsFalse) == nullptr ||
         std::memcmp(function, kReturnsFalse, sizeof kReturnsFalse) != 0) {
       return true;

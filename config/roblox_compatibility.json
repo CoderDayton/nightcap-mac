@@ -2,6 +2,14 @@
   "schema_version": 1,
   "profiles": [
     {
+      "version_name": "0.749.0.7491426",
+      "client_version": "version-b1d67a8b6a484cff",
+      "macho_uuid": "2ca25a45d06532b1a1e585efdf130b3c",
+      "status": "supported",
+      "default_allowed": true,
+      "reason": "Every client patch finds its byte pattern in this build; IsVRAppBuild is found where 0.749 now stores it in its descriptor."
+    },
+    {
       "version_name": "0.748.0.7481526",
       "client_version": "version-445548190fe44ee2",
       "macho_uuid": "cb0e22d7b43d3979832a716d95b723f3",
