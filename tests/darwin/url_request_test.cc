@@ -71,5 +71,20 @@ TEST_F(DarwinUrlRequest, ABodyStreamAndABodyReplaceEachOther) {
   objc::release(stream);
 }
 
+// copy and mutableCopy hand the caller the only reference, as ARC expects; none goes to the pool.
+TEST_F(DarwinUrlRequest, CopiesBelongToTheCallerAlone) {
+  Id request = msg(msg(cls("NSMutableURLRequest"), "alloc"), "init");
+  for (const char* selector : {"copy", "mutableCopy"}) {
+    Id pool = msg(msg(cls("NSAutoreleasePool"), "alloc"), "init");
+    Id copy = msg(request, selector);
+    objc::retain(copy);
+    msg<void>(pool, "drain");
+    const std::uint32_t count = objc::retain_count(copy);
+    EXPECT_EQ(count, 2U) << selector;
+    for (std::uint32_t i = 0; i < count; ++i) objc::release(copy);
+  }
+  objc::release(request);
+}
+
 }
 }

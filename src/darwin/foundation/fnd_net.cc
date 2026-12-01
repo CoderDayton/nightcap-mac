@@ -187,8 +187,8 @@ Id request_copy_as(Id self, Class cls) {
   if (req(self).body_stream != nullptr) request_set_body_stream(copy, nullptr, req(self).body_stream);
   return copy;
 }
-Id request_copy(Id self, Sel, void*) { return keep(request_copy_as(self, g_request)); }
-Id request_mutable_copy(Id self, Sel, void*) { return keep(request_copy_as(self, g_mutable_request)); }
+Id request_copy(Id self, Sel, void*) { return request_copy_as(self, g_request); }
+Id request_mutable_copy(Id self, Sel, void*) { return request_copy_as(self, g_mutable_request); }
 void request_dealloc(Id self, Sel) {
   if (auto* s = state<RequestState>(self)) {
     if (s->url != nullptr) objc::release(s->url);
