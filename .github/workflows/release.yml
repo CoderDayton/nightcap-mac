@@ -215,7 +215,7 @@ jobs:
           printf '%s\n' "$FLATPAK_GPG_KEY" | gpg --batch --import
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           df -h "$GITHUB_WORKSPACE"
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         with:
           path: ~/.cache/nightcap-flatpak-state
           key: flatpak-${{ hashFiles('packaging/flatpak/*.yml') }}-${{ github.sha }}
@@ -227,6 +227,12 @@ jobs:
           export NIGHTCAP_FLATPAK_STATE_DIR="$HOME/.cache/nightcap-flatpak-state"
           packaging/release/release.sh --version "$VERSION" --only flatpak --out dist
           tar -C dist -cf dist/flatpak-repo.tar repo
+      # Saved even when the build fails or is cancelled, so finished modules such as Qt are kept.
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: ~/.cache/nightcap-flatpak-state
+          key: flatpak-${{ hashFiles('packaging/flatpak/*.yml') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v7
         with:
           name: flatpak
