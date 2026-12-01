@@ -204,9 +204,17 @@ build_flatpak() {
   esac
   local cache=()
   [[ ${NIGHTCAP_CCACHE:-1} == 0 ]] || cache=(--ccache)
+  local manifest=$root/packaging/flatpak/$app_id.yml try
+  # GitHub's release-asset links sometimes arrive expired (HTTP 618); a fresh request gets a new one.
+  for try in 1 2 3; do
+    flatpak-builder --download-only --state-dir="$state" "$work/build" "$manifest" && break
+    ((try < 3)) || return
+    echo "release: source download failed, retrying ($try of 3)" >&2
+    sleep $((try * 15))
+  done
   # CI containers can't start rofiles-fuse; it only guards the build cache, not the output.
-  flatpak-builder --force-clean --disable-rofiles-fuse "${cache[@]}" --state-dir="$state" --repo="$repo" --install-deps-from=flathub \
-    --gpg-sign="$sign_key" --default-branch=stable "$work/build" "$root/packaging/flatpak/$app_id.yml" || return
+  flatpak-builder --force-clean --disable-rofiles-fuse --disable-download "${cache[@]}" --state-dir="$state" --repo="$repo" --install-deps-from=flathub \
+    --gpg-sign="$sign_key" --default-branch=stable "$work/build" "$manifest" || return
   flatpak build-update-repo --gpg-sign="$sign_key" --generate-static-deltas --prune --prune-depth=3 \
     --title="Nightcap Mac" "$repo" || return
   flatpak build-bundle "$repo" "$out/Nightcap-Mac-x86_64.flatpak" "$app_id" stable \

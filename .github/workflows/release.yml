@@ -13,6 +13,10 @@ on:
         description: Publish once every package is built
         type: boolean
         default: false
+      only:
+        description: Build only these jobs, comma separated (appimage,arch,distro,flatpak,nix); empty builds all
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -35,13 +39,20 @@ jobs:
       - name: Check versions, changelog and tag
         env:
           PUBLISH: ${{ inputs.publish }}
+          ONLY: ${{ inputs.only }}
         run: |
+          if [ -n "$ONLY" ]; then
+            [ "$PUBLISH" != true ] || { echo "publish builds every package; leave only empty" >&2; exit 1; }
+            [[ $ONLY =~ ^(appimage|arch|distro|flatpak|nix)(,(appimage|arch|distro|flatpak|nix))*$ ]] ||
+              { echo "only: '$ONLY' is not a comma list of appimage, arch, distro, flatpak, nix" >&2; exit 1; }
+          fi
           args=(--version "$VERSION" --check)
           [ "$PUBLISH" != true ] || args+=(--publish)
           packaging/release/release.sh "${args[@]}"
 
   appimage:
     needs: check
+    if: inputs.only == '' || contains(format(',{0},', inputs.only), ',appimage,')
     runs-on: ubuntu-latest
     timeout-minutes: 150
     container: archlinux:base-devel
@@ -91,6 +102,7 @@ jobs:
 
   arch:
     needs: check
+    if: inputs.only == '' || contains(format(',{0},', inputs.only), ',arch,')
     runs-on: ubuntu-latest
     timeout-minutes: 150
     container: archlinux:base-devel
@@ -134,6 +146,7 @@ jobs:
 
   distro:
     needs: check
+    if: inputs.only == '' || contains(format(',{0},', inputs.only), ',distro,')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -172,6 +185,7 @@ jobs:
 
   flatpak:
     needs: check
+    if: inputs.only == '' || contains(format(',{0},', inputs.only), ',flatpak,')
     runs-on: ubuntu-latest
     timeout-minutes: 330
     container:
@@ -228,6 +242,7 @@ jobs:
 
   nix:
     needs: check
+    if: inputs.only == '' || contains(format(',{0},', inputs.only), ',nix,')
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
