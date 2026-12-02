@@ -906,4 +906,7 @@ if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.11)
   add_test(NAME darwin_generated_is_current
     COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/darwin-gen/darwin_gen.py" check)
   set_tests_properties(darwin_generated_is_current PROPERTIES SKIP_RETURN_CODE 77)
+  add_test(NAME darwin_ownership_rules
+    COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/darwin/ownership_rules.py"
+      "${PROJECT_SOURCE_DIR}/src/darwin")
 endif()
