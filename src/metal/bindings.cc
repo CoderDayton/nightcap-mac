@@ -348,6 +348,44 @@ void DescriptorCache::Sweep(bool crowded, std::vector<std::shared_ptr<Entry>>& e
   ++generation_;
 }
 
+namespace {
+
+std::size_t PointerSpot(const void* pointer) {
+  return static_cast<std::size_t>((reinterpret_cast<std::uintptr_t>(pointer) >> 4) * 0x9E3779B97F4A7C15ULL >> 32);
+}
+
+}
+
+void TextureReads::Place(const Texture* texture) {
+  const std::size_t mask = slots_.size() - 1;
+  std::size_t at = PointerSpot(texture) & mask;
+  while (slots_[at] != nullptr) at = (at + 1) & mask;
+  slots_[at] = texture;
+}
+
+void TextureReads::Add(const std::shared_ptr<Texture>& texture) {
+  const Texture* const key = texture.get();
+  if (!slots_.empty()) {
+    const std::size_t mask = slots_.size() - 1;
+    for (std::size_t at = PointerSpot(key) & mask; slots_[at] != nullptr; at = (at + 1) & mask) {
+      if (slots_[at] == key) return;
+    }
+  }
+  items_.push_back(texture);
+  if (items_.size() * 2 > slots_.size()) {
+    slots_.assign(std::max<std::size_t>(64, slots_.size() * 2), nullptr);
+    for (const std::shared_ptr<Texture>& item : items_) Place(item.get());
+  } else {
+    Place(key);
+  }
+}
+
+void TextureReads::Clear() {
+  if (items_.empty()) return;
+  items_.clear();
+  std::ranges::fill(slots_, nullptr);
+}
+
 VkImageLayout ShaderImageLayout(const Texture& texture) {
   return (texture.descriptor().usage & kTextureUsageShaderWrite) != 0 ? VK_IMAGE_LAYOUT_GENERAL
                                                                       : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -394,8 +432,6 @@ BoundSets* BoundFor(const ShaderResources& resources) {
     bound->layout = resources.layout->layout;
     bound->sets = {};
     for (std::vector<std::uint64_t>& contents : bound->contents) contents.clear();
-    bound->pushed = false;
-    bound->offsets = {};
   }
   return bound;
 }
@@ -470,8 +506,7 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
         type = slot.storage ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         contents.push_back(reinterpret_cast<std::uint64_t>(texture->view()));
         contents.push_back(static_cast<std::uint32_t>(ShaderImageLayout(*texture)));
-        std::vector<std::shared_ptr<Texture>>& reads = *resources.textures;
-        if (std::find(reads.begin(), reads.end(), texture) == reads.end()) reads.push_back(texture);
+        resources.textures->Add(texture);
       } else {
         const std::shared_ptr<Sampler>& sampler = bound.samplers[slot.index];
         if (sampler == nullptr) return std::unexpected(Unbound("sampler", slot));
@@ -514,14 +549,6 @@ Result<void> PushBufferOffsets(const ShaderResources& resources) {
     const std::uint64_t offset = (*resources.bindings)[static_cast<std::size_t>(slot.stage)].buffers[slot.index].offset;
     if (offset % 4 != 0 || offset > 0xFFFFFFFFU) return std::unexpected(Unbound("buffer", slot));
     offsets[slot.push_offset / 4] = static_cast<std::uint32_t>(offset);
-  }
-  if (BoundSets* bound = BoundFor(resources); bound != nullptr) {
-    if (bound->pushed && bound->offsets == offsets) {
-      if (resources.counts != nullptr) ++resources.counts->push_skipped;
-      return {};
-    }
-    bound->pushed = true;
-    bound->offsets = offsets;
   }
   if (resources.counts != nullptr) ++resources.counts->pushes;
   vkCmdPushConstants(resources.commands, layout.layout, layout.push_stages, 0, layout.push_bytes, offsets.data());

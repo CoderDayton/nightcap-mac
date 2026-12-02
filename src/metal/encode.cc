@@ -598,7 +598,7 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
   if (!held.live) return fail(kDrawableGone);
 
   const VkCommandBuffer commands = state.submission.recording.commands;
-  std::vector<std::shared_ptr<Texture>> textures;
+  TextureReads textures;
   const ShaderResources resources{.device = state.device->vulkan().device(),
                                   .commands = commands,
                                   .bind_point = VK_PIPELINE_BIND_POINT_COMPUTE,
@@ -617,9 +617,9 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
   if (state.trace.on()) {
     traced = "dispatch " + std::to_string(groups[0]) + "x" + std::to_string(groups[1]) + "x" +
              std::to_string(groups[2]) + " textures";
-    for (const std::shared_ptr<Texture>& texture : textures) traced += " " + DescribeTexture(texture.get());
+    for (const std::shared_ptr<Texture>& texture : textures.items()) traced += " " + DescribeTexture(texture.get());
   }
-  for (std::shared_ptr<Texture>& texture : textures) {
+  for (std::shared_ptr<Texture>& texture : textures.items()) {
     Transition(commands, *texture, ShaderImageLayout(*texture));
     state.Touch(std::move(texture));
   }

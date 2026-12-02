@@ -725,6 +725,7 @@ if(TARGET Nightcap::Metal)
     metal/command_test.cc
     metal/descriptor_cache_test.cc
     metal/draw_test.cc
+    metal/encode_bench.cc
     metal/metal_test.cc
     metal/shader_test.cc)
   target_include_directories(metal_test PRIVATE "${PROJECT_SOURCE_DIR}/src")

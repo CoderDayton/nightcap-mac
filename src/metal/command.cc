@@ -418,19 +418,19 @@ void CommandBuffer::EndRenderPass() {
   const State::Held held = state_->HoldDrawables();
   if (state_->trace.on()) {
     state_->trace.Stop(state_->submission.recording.commands);
-    state_->trace.End(pass.reads);
+    state_->trace.End(pass.reads.items());
   }
   if (state_->scene.color != nullptr) state_->device->upscaler().PassEnded(state_->scene);
   state_->scene = {};
   if (!held.live || state_->broken) return;
   const VkCommandBuffer commands = state_->submission.recording.commands;
-  for (std::shared_ptr<Texture>& texture : pass.reads) {
+  for (std::shared_ptr<Texture>& texture : pass.reads.items()) {
     // One the pass also renders to stays as the pass needs it.
     if (std::find(pass.targets.begin(), pass.targets.end(), texture.get()) != pass.targets.end()) continue;
     Transition(commands, *texture, ShaderImageLayout(*texture));
     state_->Touch(std::move(texture));
   }
-  pass.reads.clear();
+  pass.reads.Clear();
 }
 
 Result<VkExtent3D> RegionFits(const Texture& texture, const TextureRegion& region) {

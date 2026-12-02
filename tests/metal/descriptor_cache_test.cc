@@ -239,5 +239,34 @@ TEST_F(DescriptorCacheTest, ClearingStageBindingsLetsGoOfEverythingWritten) {
   EXPECT_EQ(bindings.buffers[0].offset, 0U);
 }
 
+// The list only compares pointers, so these stand-ins are never dereferenced.
+std::shared_ptr<Texture> StandIn(const std::shared_ptr<int>& owner, std::uintptr_t n) {
+  return std::shared_ptr<Texture>(owner, reinterpret_cast<Texture*>(n * 64));
+}
+
+TEST(TextureReadsTest, KeepsEachTextureOnceInTheOrderFirstRead) {
+  const auto owner = std::make_shared<int>();
+  TextureReads reads;
+  for (const std::uintptr_t n : {3U, 1U, 3U, 2U, 1U, 3U}) reads.Add(StandIn(owner, n));
+  ASSERT_EQ(reads.items().size(), 3U);
+  EXPECT_EQ(reads.items()[0], StandIn(owner, 3));
+  EXPECT_EQ(reads.items()[1], StandIn(owner, 1));
+  EXPECT_EQ(reads.items()[2], StandIn(owner, 2));
+}
+
+TEST(TextureReadsTest, StaysExactPastItsFirstTableAndAfterClearing) {
+  const auto owner = std::make_shared<int>();
+  TextureReads reads;
+  for (int round = 0; round < 3; ++round) {
+    for (std::uintptr_t n = 1; n <= 1000; ++n) reads.Add(StandIn(owner, n));
+    for (std::uintptr_t n = 1000; n >= 1; --n) reads.Add(StandIn(owner, n));
+    ASSERT_EQ(reads.items().size(), 1000U) << round;
+    EXPECT_EQ(reads.items().back(), StandIn(owner, 1000));
+    reads.Clear();
+    EXPECT_TRUE(reads.items().empty());
+  }
+  EXPECT_EQ(owner.use_count(), 1);
+}
+
 }
 }

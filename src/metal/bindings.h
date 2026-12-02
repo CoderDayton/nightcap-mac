@@ -152,8 +152,22 @@ struct BoundSets {
   VkPipelineLayout layout = VK_NULL_HANDLE;
   std::array<VkDescriptorSet, 3> sets{};
   std::array<std::vector<std::uint64_t>, 3> contents;
-  bool pushed = false;
-  std::array<std::uint32_t, 2 * air::kMostBuffersPerStage> offsets{};
+};
+
+// The textures a pass or dispatch reads, each once, in the order first read.
+class TextureReads {
+ public:
+  void Add(const std::shared_ptr<Texture>& texture);
+  std::vector<std::shared_ptr<Texture>>& items() { return items_; }
+  const std::vector<std::shared_ptr<Texture>>& items() const { return items_; }
+  void Clear();
+
+ private:
+  void Place(const Texture* texture);
+
+  std::vector<std::shared_ptr<Texture>> items_;
+  // Open addressing on the pointer; at most half full.
+  std::vector<const Texture*> slots_;
 };
 
 // The layout a texture is in while shaders use it: one a shader may write
@@ -172,7 +186,7 @@ struct ShaderResources {
   DescriptorCache::Local* local = nullptr;
   std::uint64_t submission = 0;
   std::vector<std::shared_ptr<const void>>* keep = nullptr;
-  std::vector<std::shared_ptr<Texture>>* textures = nullptr;
+  TextureReads* textures = nullptr;
   BoundSets* bound = nullptr;
   EncodeCounts* counts = nullptr;
   // The upscaler's passes sample textures for the size shown, not the size drawn.

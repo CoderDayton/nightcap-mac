@@ -83,7 +83,7 @@ struct PassState {
   VkExtent2D area{};
   std::vector<const Texture*> targets;
   bool rendering = false;
-  std::vector<std::shared_ptr<Texture>> reads;
+  TextureReads reads;
 };
 
 inline constexpr std::uint32_t kDirtyViewport = 1;
