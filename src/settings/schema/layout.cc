@@ -244,7 +244,7 @@ constexpr Group kSystem[] = {
      "Launcher"},
     {"updates", "Updates", "Roblox stops old builds from joining after a while", kUpdateRows, {},
      GroupKind::kUpdates, "Account and updates"},
-    {"sign_in", "Sign-in", "Turning the keyring off signs you out", kSignInRows, {}, kPlain, "Account and updates"},
+    {"sign_in", "Sign-in", "Where the Roblox sign-in is kept", kSignInRows, {}, kPlain, "Account and updates"},
     {"app_icon", "App icon", "What your app menu and taskbar show for Nightcap", {}, {}, GroupKind::kAppIcon,
      "Desktop"},
     {"links", "Roblox links", "What opens roblox-player: and roblox: links from the website", {}, {},

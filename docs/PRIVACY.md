@@ -2,9 +2,9 @@
 
 What Nightcap stores and what it connects to.
 
-- **Your sign-in stays on your computer**, in your desktop keyring when one
-  is running, or else in your own user folder (`~/.local/share/nightcap/`,
-  readable only by you). Nightcap has no servers and no account of its own.
+- **Your sign-in stays on your computer**, in your own user folder
+  (`~/.local/share/nightcap/`, readable only by you), or in your desktop
+  keyring if you turn on `auth.keyring`. Nightcap has no servers and no account of its own.
 - **Roblox** is downloaded from Roblox's own servers, and the game talks to
   Roblox the same way it does on a Mac. Roblox's crash and error reporting is
   turned off.

@@ -317,8 +317,9 @@ std::vector<Setting> Rows() {
        .default_value = true},
       Toggle("auth.keyring", "Keep the sign-in in the keyring",
              "Saves the Roblox sign-in in your desktop keyring, such as GNOME Keyring or KWallet, when one is "
-             "running, and in a private file otherwise. Applies the next time Nightcap starts. Turning it off signs "
-             "you out."),
+             "running, and in a private file otherwise. If the keyring is locked when Nightcap starts, it asks for "
+             "the keyring's password. Applies the next time Nightcap starts. Turned off, the sign-in moves back "
+             "into the file, provided the keyring is unlocked then."),
       Toggle("launcher.open_game_directly", "Open straight into the game",
              "The app menu entry starts Roblox without the launcher. Open Launcher in the entry's menu still opens "
              "it, and Roblox links always go straight to the game."),

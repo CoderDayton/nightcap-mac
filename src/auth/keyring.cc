@@ -3,6 +3,7 @@
 
 #include "nightcap/auth/keyring.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <exception>
@@ -70,8 +71,12 @@ void run_worker(const std::shared_ptr<Worker>& worker, const std::shared_ptr<Key
 
 class TimedKeyring final : public Keyring {
  public:
-  TimedKeyring(std::shared_ptr<Keyring> backend, std::chrono::milliseconds timeout)
-      : backend_(std::move(backend)), timeout_(timeout), worker_(std::make_shared<Worker>()) {}
+  TimedKeyring(std::shared_ptr<Keyring> backend, std::chrono::milliseconds timeout,
+               std::chrono::milliseconds unlock_timeout)
+      : backend_(std::move(backend)),
+        timeout_(timeout),
+        unlock_timeout_(unlock_timeout),
+        worker_(std::make_shared<Worker>()) {}
 
   ~TimedKeyring() override {
     {
@@ -82,19 +87,39 @@ class TimedKeyring final : public Keyring {
   }
 
   Result<std::optional<std::string>> lookup(const KeyringSchema& schema, const std::string& key) override {
-    return call<std::optional<std::string>>(
-        [schema, key](Keyring& backend) { return backend.lookup(schema, key); });
+    if (refused_.load()) return fail(std::string(kKeyringLocked));
+    const auto read = [schema, key](Keyring& backend) { return backend.lookup(schema, key); };
+    const Result<bool> is_locked = locked(schema, key);
+    if (!is_locked) return std::unexpected(is_locked.error());
+    if (!*is_locked) return call<std::optional<std::string>>(read, timeout_);
+    Result<std::optional<std::string>> found =
+        call<std::optional<std::string>>(read, schema.waits_for_unlock ? unlock_timeout_ : timeout_);
+    // A dismissed or unanswered prompt reads as nothing found.
+    if ((found && !found->has_value()) || (!found && found.error().message == kNoAnswer)) {
+      refused_.store(true);
+      return fail(std::string(kKeyringLocked));
+    }
+    return found;
+  }
+
+  Result<bool> locked(const KeyringSchema& schema, const std::string& key) override {
+    if (refused_.load()) return fail(std::string(kKeyringLocked));
+    return call<bool>([schema, key](Keyring& backend) { return backend.locked(schema, key); }, timeout_);
   }
 
   Result<void> store(const KeyringSchema& schema, const std::string& key, const std::string& label,
                      const std::string& secret) override {
-    return call<void>([schema, key, label, secret = wiped_copy(secret)](Keyring& backend) {
-      return backend.store(schema, key, label, *secret);
-    });
+    if (refused_.load()) return fail(std::string(kKeyringLocked));
+    return call<void>(
+        [schema, key, label, secret = wiped_copy(secret)](Keyring& backend) {
+          return backend.store(schema, key, label, *secret);
+        },
+        timeout_);
   }
 
   Result<bool> clear(const KeyringSchema& schema, const std::string& key) override {
-    return call<bool>([schema, key](Keyring& backend) { return backend.clear(schema, key); });
+    if (refused_.load()) return fail(std::string(kKeyringLocked));
+    return call<bool>([schema, key](Keyring& backend) { return backend.clear(schema, key); }, timeout_);
   }
 
  private:
@@ -110,7 +135,7 @@ class TimedKeyring final : public Keyring {
   }
 
   template <typename T, typename Operation>
-  Result<T> call(Operation operation) {
+  Result<T> call(Operation operation, std::chrono::milliseconds wait) {
     auto slot = std::make_shared<Slot<T>>();
     std::unique_lock lock(worker_->mutex);
     if (worker_->unavailable) return fail(std::string(kNoAnswer));
@@ -140,7 +165,7 @@ class TimedKeyring final : public Keyring {
     });
     worker_->wake.notify_one();
     const bool answered =
-        worker_->finished.wait_for(lock, timeout_, [&] { return slot->done || worker_->unavailable; });
+        worker_->finished.wait_for(lock, wait, [&] { return slot->done || worker_->unavailable; });
     if (!answered || !slot->done) {
       slot->abandoned = true;
       worker_->unavailable = true;
@@ -154,7 +179,9 @@ class TimedKeyring final : public Keyring {
 
   std::shared_ptr<Keyring> backend_;
   std::chrono::milliseconds timeout_;
+  std::chrono::milliseconds unlock_timeout_;
   std::shared_ptr<Worker> worker_;
+  std::atomic<bool> refused_{false};
 };
 
 #ifdef NIGHTCAP_HAVE_LIBSECRET
@@ -173,6 +200,27 @@ class SecretServiceKeyring final : public Keyring {
     std::optional<std::string> found(std::in_place, password);
     secret_password_free(password);
     return found;
+  }
+
+  Result<bool> locked(const KeyringSchema& schema, const std::string& key) override {
+    const SecretSchema native = make_schema(schema);
+    GError* error = nullptr;
+    SecretService* service = secret_service_get_sync(SECRET_SERVICE_NONE, nullptr, &error);
+    if (error != nullptr) return fail_with(error);
+    GHashTable* attributes =
+        secret_attributes_build(&native, schema.attribute.c_str(), key.c_str(), static_cast<char*>(nullptr));
+    // Without SECRET_SEARCH_UNLOCK the search never prompts.
+    GList* items = secret_service_search_sync(service, &native, attributes, SECRET_SEARCH_ALL, nullptr, &error);
+    g_hash_table_unref(attributes);
+    g_object_unref(service);
+    if (error != nullptr) return fail_with(error);
+    bool any_locked = false;
+    bool any_unlocked = false;
+    for (GList* entry = items; entry != nullptr; entry = entry->next) {
+      (secret_item_get_locked(static_cast<SecretItem*>(entry->data)) ? any_locked : any_unlocked) = true;
+    }
+    g_list_free_full(items, g_object_unref);
+    return any_locked && !any_unlocked;
   }
 
   Result<void> store(const KeyringSchema& schema, const std::string& key, const std::string& label,
@@ -216,6 +264,7 @@ class SecretServiceKeyring final : public Keyring {
 class UnbuiltKeyring final : public Keyring {
  public:
   Result<std::optional<std::string>> lookup(const KeyringSchema&, const std::string&) override { return unbuilt(); }
+  Result<bool> locked(const KeyringSchema&, const std::string&) override { return unbuilt(); }
   Result<void> store(const KeyringSchema&, const std::string&, const std::string&, const std::string&) override {
     return unbuilt();
   }
@@ -238,18 +287,28 @@ GVariant* ask_bus(GDBusConnection* bus, const char* method, GVariant* arguments,
   return answer;
 }
 
-bool probe_secret_service() {
-  GError* error = nullptr;
-  GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &error);
-  if (error != nullptr) g_error_free(error);
-  if (bus == nullptr) return false;
-  bool found = false;
+bool secrets_owned(GDBusConnection* bus) {
+  bool owned = false;
   if (GVariant* owner = ask_bus(bus, "NameHasOwner", g_variant_new("(s)", kSecretsName), G_VARIANT_TYPE("(b)"))) {
     gboolean has_owner = FALSE;
     g_variant_get(owner, "(b)", &has_owner);
-    found = has_owner != FALSE;
+    owned = has_owner != FALSE;
     g_variant_unref(owner);
   }
+  return owned;
+}
+
+GDBusConnection* session_bus() {
+  GError* error = nullptr;
+  GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &error);
+  if (error != nullptr) g_error_free(error);
+  return bus;
+}
+
+bool probe_secret_service() {
+  GDBusConnection* bus = session_bus();
+  if (bus == nullptr) return false;
+  bool found = secrets_owned(bus);
   if (!found) {
     if (GVariant* names = ask_bus(bus, "ListActivatableNames", nullptr, G_VARIANT_TYPE("(as)"))) {
       GVariantIter* iter = nullptr;
@@ -267,7 +326,7 @@ bool probe_secret_service() {
 
 std::shared_ptr<Keyring> make_desktop_keyring() {
 #ifdef NIGHTCAP_HAVE_LIBSECRET
-  return make_timed_keyring(std::make_shared<SecretServiceKeyring>(), kKeyringTimeout);
+  return make_timed_keyring(std::make_shared<SecretServiceKeyring>(), kKeyringTimeout, kUnlockTimeout);
 #else
   return std::make_shared<UnbuiltKeyring>();
 #endif
@@ -275,8 +334,9 @@ std::shared_ptr<Keyring> make_desktop_keyring() {
 
 }
 
-std::shared_ptr<Keyring> make_timed_keyring(std::shared_ptr<Keyring> backend, std::chrono::milliseconds timeout) {
-  return std::make_shared<TimedKeyring>(std::move(backend), timeout);
+std::shared_ptr<Keyring> make_timed_keyring(std::shared_ptr<Keyring> backend, std::chrono::milliseconds timeout,
+                                            std::chrono::milliseconds unlock_timeout) {
+  return std::make_shared<TimedKeyring>(std::move(backend), timeout, unlock_timeout);
 }
 
 std::shared_ptr<Keyring> desktop_keyring() {
@@ -296,6 +356,18 @@ bool secret_service_running() {
 #ifdef NIGHTCAP_HAVE_LIBSECRET
   static const bool running = probe_secret_service();
   return running;
+#else
+  return false;
+#endif
+}
+
+bool secret_service_active() {
+#ifdef NIGHTCAP_HAVE_LIBSECRET
+  GDBusConnection* bus = session_bus();
+  if (bus == nullptr) return false;
+  const bool owned = secrets_owned(bus);
+  g_object_unref(bus);
+  return owned;
 #else
   return false;
 #endif

@@ -61,7 +61,7 @@ TEST_F(ConfigBootstrapTest, CreatesAPrivateFirstRunFileThatLoadsCleanly) {
   ASSERT_TRUE(Clean(loaded)) << Why(loaded);
   EXPECT_TRUE(loaded.file_loaded);
   EXPECT_EQ(loaded.settings.appearance.theme, Theme::kRoblox);
-  EXPECT_TRUE(loaded.settings.auth.keyring);
+  EXPECT_FALSE(loaded.settings.auth.keyring);
   EXPECT_EQ(loaded.settings.graphics.frame_rate_limit.mode, FrameRateLimit::Mode::kUnmanaged);
   EXPECT_EQ(loaded.settings.graphics.vsync, Vsync::kOff);
   EXPECT_EQ(loaded.settings.performance.memory_limit_mb, 0);

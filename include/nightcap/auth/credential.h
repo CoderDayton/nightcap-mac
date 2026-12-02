@@ -32,6 +32,8 @@ class CredentialStore {
  private:
   bool keyring_usable() const;
   void keyring_failed();
+  std::shared_ptr<Keyring> leftover_keyring() const;
+  std::optional<std::string> take_from_keyring();
 
   std::filesystem::path file_;
   std::string key_;

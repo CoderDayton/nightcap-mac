@@ -68,7 +68,7 @@ struct LauncherSettings {
 };
 
 struct AuthSettings {
-  bool keyring = true;
+  bool keyring = false;
 };
 
 struct AppearanceSettings {

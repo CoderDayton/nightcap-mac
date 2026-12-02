@@ -241,9 +241,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "How solid the launcher's backgrounds are, 50 to 100 percent. Text and buttons\nstay solid (default: 100)."},
     {"launcher.own_colors", "false", true,
      "Give the launcher Nightcap's dark look and purple in place of your desktop's\ncolors, from the launcher's next start (default: false)."},
-    {"auth.keyring", "true", false,
+    {"auth.keyring", "false", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
-     "private file (default: true)."},
+     "private file (default: false)."},
     {"appearance.theme", "roblox", false,
      "Roblox's theme: system, light or dark. Kept in step with the in-game choice;\nsystem follows your "
      "desktop. roblox takes the in-game choice (default: roblox)."},

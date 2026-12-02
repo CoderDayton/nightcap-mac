@@ -98,7 +98,7 @@ updates:
   source: apk-pure
 )yaml");
   ASSERT_TRUE(loaded) << loaded.error;
-  EXPECT_TRUE(loaded.settings.auth.keyring);
+  EXPECT_FALSE(loaded.settings.auth.keyring);
   EXPECT_EQ(loaded.settings.appearance.theme, Theme::kDark);
   EXPECT_EQ(loaded.settings.graphics.frame_rate_limit, (FrameRateLimit{FrameRateLimit::Mode::kFixed, 144}));
   EXPECT_EQ(loaded.settings.graphics.vsync, Vsync::kOff);
@@ -322,15 +322,15 @@ input:
   EXPECT_EQ(loaded.settings.audio.input_device, "default");
 }
 
-TEST(ConfigLoadTest, TheOldKeyringSwitchGivesWayToTheKeyringDefault) {
+TEST(ConfigLoadTest, TheOldKeyringSwitchIsIgnored) {
   for (const std::string old : {"true", "false"}) {
     const LoadResult loaded = Text("auth:\n  use_libsecret: " + old + "\n");
     ASSERT_TRUE(Clean(loaded)) << Why(loaded);
-    EXPECT_TRUE(loaded.settings.auth.keyring) << old;
+    EXPECT_FALSE(loaded.settings.auth.keyring) << old;
   }
-  const LoadResult off = Text("auth:\n  use_libsecret: true\n  keyring: false\n");
-  ASSERT_TRUE(Clean(off)) << Why(off);
-  EXPECT_FALSE(off.settings.auth.keyring);
+  const LoadResult on = Text("auth:\n  use_libsecret: false\n  keyring: true\n");
+  ASSERT_TRUE(Clean(on)) << Why(on);
+  EXPECT_TRUE(on.settings.auth.keyring);
 }
 
 }

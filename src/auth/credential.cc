@@ -24,6 +24,9 @@ constexpr std::string_view kUnsafeFile =
 constexpr std::string_view kStaleFile =
     "The Roblox session is in the keyring, but the old sign-in file could not be removed.";
 constexpr std::string_view kNotSaved = "The Roblox session could not be saved. You may need to sign in again.";
+constexpr std::string_view kLocked =
+    "Your keyring is locked, so Nightcap couldn't read your saved Roblox sign-in. Unlock the keyring and "
+    "restart Nightcap, or sign in again.";
 constexpr std::string_view kFileFallback =
     "The keyring is unavailable, so the Roblox session is saved in Nightcap's private file instead.";
 
@@ -107,6 +110,37 @@ bool CredentialStore::keyring_usable() const { return use_keyring_ && keyring_ !
 
 void CredentialStore::keyring_failed() { keyring_ok_.store(false); }
 
+// With the keyring off, a sign-in it still holds from when it was on. Only an unlocked one is touched, so this never
+// shows an unlock prompt or starts a keyring that isn't running.
+std::shared_ptr<Keyring> CredentialStore::leftover_keyring() const {
+  if (keyring_ != nullptr) return keyring_;
+  return keyring_built() && secret_service_active() ? desktop_keyring() : nullptr;
+}
+
+std::optional<std::string> CredentialStore::take_from_keyring() {
+  const std::shared_ptr<Keyring> keyring = leftover_keyring();
+  if (keyring == nullptr) return std::nullopt;
+  const Result<bool> locked = keyring->locked(kCookieSchema, key_);
+  if (!locked || *locked) return std::nullopt;
+  Result<std::optional<std::string>> found = keyring->lookup(kCookieSchema, key_);
+  if (!found || !found->has_value()) return std::nullopt;
+  std::optional<std::string> value = normalize(**found);
+  if (!value) return value;
+  std::string stored = std::string(kPrefix) + *value + '\n';
+  const Result<void> written = write_private_file(file_, stored);
+  wipe(stored);
+  if (!written) {
+    std::fprintf(stderr, "[auth] the keyring sign-in stays there: %s\n", written.error().message.c_str());
+    return value;
+  }
+  if (const Result<bool> cleared = keyring->clear(kCookieSchema, key_); !cleared) {
+    std::fprintf(stderr, "[auth] the keyring copy of the sign-in was not removed: %s\n",
+                 cleared.error().message.c_str());
+  }
+  std::fprintf(stderr, "[auth] moved the saved sign-in from the keyring into Nightcap's private file\n");
+  return value;
+}
+
 Result<std::optional<std::string>> CredentialStore::load() {
   Result<PrivateRead> read = read_private_file(file_);
   if (!read) return fail("the saved sign-in could not be read: " + read.error().message);
@@ -117,10 +151,13 @@ Result<std::optional<std::string>> CredentialStore::load() {
     Result<std::optional<std::string>> found = keyring_->lookup(kCookieSchema, key_);
     if (!found) {
       keyring_failed();
+      if (found.error().message == kKeyringLocked) warn(kLocked);
       return fail("the keyring sign-in could not be read: " + found.error().message);
     }
     if (!found->has_value()) return std::optional<std::string>();
     raw = std::move(**found);
+  } else if (!use_keyring_) {
+    return take_from_keyring();
   } else {
     return std::optional<std::string>();
   }
@@ -174,7 +211,15 @@ Result<void> CredentialStore::clear() {
   if (::unlink(file_.c_str()) != 0 && errno != ENOENT) {
     return fail(file_.string() + ": cannot remove: " + std::error_code(errno, std::generic_category()).message());
   }
-  if (!use_keyring_ || keyring_ == nullptr) return {};
+  if (!use_keyring_) {
+    if (const std::shared_ptr<Keyring> keyring = leftover_keyring()) {
+      if (const Result<bool> locked = keyring->locked(kCookieSchema, key_); locked && !*locked) {
+        (void)keyring->clear(kCookieSchema, key_);
+      }
+    }
+    return {};
+  }
+  if (keyring_ == nullptr) return {};
   const Result<bool> cleared = keyring_->clear(kCookieSchema, key_);
   if (!cleared) {
     keyring_failed();

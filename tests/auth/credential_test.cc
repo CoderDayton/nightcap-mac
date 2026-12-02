@@ -8,6 +8,7 @@
 #include <sys/file.h>
 #include <unistd.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -64,10 +65,10 @@ class Credential : public ::testing::Test {
 TEST_F(Credential, NothingSavedLoadsAsNothing) {
   CredentialStore credential = store(true);
   EXPECT_EQ(loaded(credential), std::nullopt);
-  EXPECT_EQ(fake_->lookups, 1);
   CredentialStore file_only = store(false);
   EXPECT_EQ(loaded(file_only), std::nullopt);
-  EXPECT_EQ(fake_->lookups, 1);
+  EXPECT_FALSE(fs::exists(file_));
+  EXPECT_EQ(fake_->prompts, 0);
 }
 
 TEST_F(Credential, TheFileWinsOverTheKeyring) {
@@ -82,8 +83,42 @@ TEST_F(Credential, TheKeyringIsReadWhenTheFileIsMissing) {
   fake_->items[cookie_item(key_)] = ".ROBLOSECURITY=from-keyring";
   CredentialStore with = store(true);
   EXPECT_EQ(loaded(with), "from-keyring");
-  CredentialStore without = store(false);
-  EXPECT_EQ(loaded(without), std::nullopt);
+  EXPECT_EQ(fake_->items.size(), 1u);
+  EXPECT_FALSE(fs::exists(file_));
+}
+
+// Turning the keyring off, or its default changing, keeps the sign-in.
+TEST_F(Credential, WithTheKeyringOffItsSignInMovesIntoTheFile) {
+  fake_->items[cookie_item(key_)] = ".ROBLOSECURITY=from-keyring";
+  CredentialStore credential = store(false);
+  EXPECT_EQ(loaded(credential), "from-keyring");
+  EXPECT_EQ(slurp(file_), ".ROBLOSECURITY=from-keyring\n");
+  EXPECT_TRUE(fake_->items.empty());
+  const int calls = fake_->calls();
+  CredentialStore next_start = store(false);
+  EXPECT_EQ(loaded(next_start), "from-keyring");
+  EXPECT_EQ(fake_->calls(), calls);
+  EXPECT_TRUE(shown().empty());
+}
+
+TEST_F(Credential, WithTheKeyringOffALockedSignInIsLeftWithoutAPrompt) {
+  fake_->items[cookie_item(key_)] = ".ROBLOSECURITY=from-keyring";
+  fake_->locked_items.insert(cookie_item(key_));
+  CredentialStore credential = store(false);
+  EXPECT_EQ(loaded(credential), std::nullopt);
+  EXPECT_EQ(fake_->prompts, 0);
+  EXPECT_EQ(fake_->lookups, 0);
+  EXPECT_EQ(fake_->items.size(), 1u);
+  EXPECT_FALSE(fs::exists(file_));
+  EXPECT_TRUE(shown().empty());
+}
+
+TEST_F(Credential, WithTheKeyringOffAKeyringErrorLoadsAsNothing) {
+  fake_->items[cookie_item(key_)] = ".ROBLOSECURITY=from-keyring";
+  fake_->fail_lookup = true;
+  CredentialStore credential = store(false);
+  EXPECT_EQ(loaded(credential), std::nullopt);
+  EXPECT_TRUE(shown().empty());
 }
 
 TEST_F(Credential, TheKeyIsTheNormalAbsolutePath) {
@@ -125,6 +160,15 @@ TEST_F(Credential, AKeyringErrorIsALoadError) {
   fake_->fail_lookup = true;
   CredentialStore credential = store(true);
   EXPECT_FALSE(credential.load());
+}
+
+TEST_F(Credential, ALockedKeyringIsExplained) {
+  fake_->items[cookie_item(key_)] = ".ROBLOSECURITY=from-keyring";
+  fake_->locked_items.insert(cookie_item(key_));
+  CredentialStore credential({file_, true, make_timed_keyring(fake_, std::chrono::seconds(5))});
+  EXPECT_FALSE(credential.load());
+  ASSERT_EQ(shown().size(), 1u);
+  EXPECT_NE(shown()[0].find("keyring is locked"), std::string::npos) << shown()[0];
 }
 
 TEST_F(Credential, SaveWritesTheFileWhenTheKeyringIsOff) {
@@ -241,12 +285,41 @@ TEST_F(Credential, ClearFailsWhenTheKeyringKeepsTheItem) {
   EXPECT_FALSE(failing.clear());
 }
 
-TEST_F(Credential, ClearWithoutTheKeyringOnlyRemovesTheFile) {
+TEST_F(Credential, TheDesktopKeyringSignInMovesIntoTheFile) {
+  if (std::getenv("NIGHTCAP_KEYRING_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_KEYRING_TEST=1 to use the desktop keyring";
+  CredentialStore on({file_, true, desktop_keyring()});
+  ASSERT_TRUE(on.save("_|moved-by-test"));
+  ASSERT_FALSE(fs::exists(file_));
+  CredentialStore off({file_, false, nullptr});
+  EXPECT_EQ(loaded(off), "_|moved-by-test");
+  EXPECT_EQ(slurp(file_), ".ROBLOSECURITY=_|moved-by-test\n");
+  EXPECT_EQ(desktop_keyring()->lookup(kCookieSchema, key_).value_or("left"), std::nullopt);
+  ASSERT_TRUE(off.clear());
+}
+
+TEST_F(Credential, ClearWithTheKeyringOffRemovesTheFile) {
   put(file_, ".ROBLOSECURITY=old\n", kPrivate);
   CredentialStore credential = store(false);
   ASSERT_TRUE(credential.clear());
   EXPECT_FALSE(fs::exists(file_));
-  EXPECT_EQ(fake_->calls(), 0);
+  EXPECT_EQ(fake_->stores + fake_->prompts, 0);
+}
+
+// Otherwise the next start would move it back and sign the user in again.
+TEST_F(Credential, SigningOutWithTheKeyringOffRemovesAnUnlockedKeyringCopy) {
+  put(file_, ".ROBLOSECURITY=old\n", kPrivate);
+  fake_->items[cookie_item(key_)] = ".ROBLOSECURITY=stale";
+  CredentialStore credential = store(false);
+  ASSERT_TRUE(credential.clear());
+  EXPECT_FALSE(fs::exists(file_));
+  EXPECT_TRUE(fake_->items.empty());
+  EXPECT_EQ(loaded(credential), std::nullopt);
+
+  fake_->items[cookie_item(key_)] = ".ROBLOSECURITY=stale";
+  fake_->locked_items.insert(cookie_item(key_));
+  ASSERT_TRUE(credential.clear());
+  EXPECT_EQ(fake_->prompts, 0);
+  EXPECT_EQ(fake_->items.size(), 1u);
 }
 
 }

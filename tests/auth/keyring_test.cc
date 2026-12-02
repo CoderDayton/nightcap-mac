@@ -27,6 +27,7 @@ TEST(Keyring, SchemaNamesStayFixed) {
   EXPECT_EQ(kKeychainSchema.name, "io.github.CoderDayton.nightcap.Keychain");
   EXPECT_EQ(kKeychainSchema.attribute, "account");
   EXPECT_EQ(kKeyringTimeout, 15s);
+  EXPECT_EQ(kUnlockTimeout, 2min);
 }
 
 TEST(Keyring, DesktopKeyringIsOneInstance) { EXPECT_EQ(desktop_keyring(), desktop_keyring()); }
@@ -92,6 +93,62 @@ TEST(Keyring, AQueuedCallBehindAStuckOneIsNeverRun) {
   std::this_thread::sleep_for(50ms);
   EXPECT_EQ(fake->stores, 0);
   EXPECT_TRUE(fake->items.empty());
+}
+
+// Typing the keyring password takes longer than the usual wait.
+TEST(Keyring, TheUnlockPromptGetsTimeToBeAnswered) {
+  const auto fake = std::make_shared<FakeKeyring>();
+  const auto keyring = make_timed_keyring(fake, 50ms, 5s);
+  fake->items[cookie_item("k")] = "secret";
+  fake->locked_items.insert(cookie_item("k"));
+  fake->unlock_on_prompt = true;
+  fake->prompt_answer = 300ms;
+  const Result<std::optional<std::string>> found = keyring->lookup(kCookieSchema, "k");
+  ASSERT_TRUE(found) << found.error().message;
+  EXPECT_EQ(found->value_or(""), "secret");
+  EXPECT_EQ(fake->prompts, 1);
+}
+
+TEST(Keyring, AKeyringLeftLockedIsSaidSoAndNotAskedAgain) {
+  const auto fake = std::make_shared<FakeKeyring>();
+  const auto keyring = make_timed_keyring(fake, 5s, 5s);
+  fake->items[cookie_item("k")] = "secret";
+  fake->locked_items.insert(cookie_item("k"));
+  const Result<std::optional<std::string>> refused = keyring->lookup(kCookieSchema, "k");
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message, kKeyringLocked);
+  const Result<std::optional<std::string>> again = keyring->lookup(kCookieSchema, "other");
+  ASSERT_FALSE(again);
+  EXPECT_EQ(again.error().message, kKeyringLocked);
+  EXPECT_FALSE(keyring->store(kCookieSchema, "k", "label", "new"));
+  EXPECT_FALSE(keyring->clear(kCookieSchema, "k"));
+  EXPECT_EQ(fake->prompts, 1);
+  EXPECT_EQ(fake->stores + fake->clears, 0);
+  EXPECT_EQ(fake->items[cookie_item("k")], "secret");
+}
+
+TEST(Keyring, AKeychainReadKeepsTheShortWait) {
+  const auto fake = std::make_shared<FakeKeyring>();
+  const auto keyring = make_timed_keyring(fake, 50ms, 5s);
+  fake->items[{kKeychainSchema.name + "/" + kKeychainSchema.attribute, "k"}] = "secret";
+  fake->locked_items.insert({kKeychainSchema.name + "/" + kKeychainSchema.attribute, "k"});
+  fake->unlock_on_prompt = true;
+  fake->prompt_answer = 300ms;
+  const auto start = std::chrono::steady_clock::now();
+  const Result<std::optional<std::string>> found = keyring->lookup(kKeychainSchema, "k");
+  EXPECT_LT(std::chrono::steady_clock::now() - start, 250ms);
+  ASSERT_FALSE(found);
+  EXPECT_EQ(found.error().message, kKeyringLocked);
+  std::this_thread::sleep_for(400ms);
+}
+
+TEST(Keyring, AnUnlockedKeyringNeverPrompts) {
+  const auto fake = std::make_shared<FakeKeyring>();
+  const auto keyring = make_timed_keyring(fake, 5s, 5s);
+  fake->items[cookie_item("k")] = "secret";
+  EXPECT_EQ(keyring->lookup(kCookieSchema, "k").value_or(std::nullopt), "secret");
+  EXPECT_EQ(keyring->lookup(kCookieSchema, "none").value_or("x"), std::nullopt);
+  EXPECT_EQ(fake->prompts, 0);
 }
 
 TEST(Keyring, BuiltWithoutLibsecretEveryCallFails) {
