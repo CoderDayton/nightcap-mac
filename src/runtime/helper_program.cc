@@ -92,4 +92,31 @@ Result<void> ExecLauncher(const Environment& environment, LauncherPage page) {
   return instance::replace_process({program, std::move(arguments), {}, {}});
 }
 
+namespace {
+constexpr std::size_t kPendingJoinLimit = 64 * 1024;
+}
+
+std::string EncodePendingJoin(const std::vector<std::string>& arguments) {
+  std::string text;
+  for (const std::string& argument : arguments) {
+    if (argument.empty() || argument.find('\n') != std::string::npos) return {};
+    if (!text.empty()) text += '\n';
+    text += argument;
+  }
+  return text.size() <= kPendingJoinLimit ? text : std::string();
+}
+
+std::vector<std::string> DecodePendingJoin(std::string_view text) {
+  std::vector<std::string> arguments;
+  if (text.empty() || text.size() > kPendingJoinLimit) return arguments;
+  for (std::size_t start = 0;;) {
+    const std::size_t end = text.find('\n', start);
+    const std::string_view argument = text.substr(start, end == std::string_view::npos ? end : end - start);
+    if (argument.empty()) return {};
+    arguments.emplace_back(argument);
+    if (end == std::string_view::npos) return arguments;
+    start = end + 1;
+  }
+}
+
 }

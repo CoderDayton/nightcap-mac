@@ -252,10 +252,6 @@ using nightcap::test_support::MapEnvironment;
 
 constexpr const char* kFakeUpdater =
     "#!/bin/sh\n"
-    "if [ -n \"$FAKE_RUNS\" ]; then\n"
-    "  printf '%s|%s|%s|%s|%s\\n' \"$*\" \"$NIGHTCAP_UPDATE_PARENT_PID\" \"$NIGHTCAP_DATA_ROOT\" "
-    "\"$$\" \"$(cut -d' ' -f19 /proc/$$/stat)\" >> \"$FAKE_RUNS\"\n"
-    "fi\n"
     "if [ -n \"$FAKE_OUT\" ]; then\n"
     "  {\n"
     "    for argument in \"$@\"; do printf 'arg=%s\\n' \"$argument\"; done\n"
@@ -264,7 +260,6 @@ constexpr const char* kFakeUpdater =
     "    printf 'cache=%s\\n' \"$NIGHTCAP_CACHE_ROOT\"\n"
     "    printf 'state=%s\\n' \"$NIGHTCAP_STATE_ROOT\"\n"
     "    printf 'progress=%s\\n' \"${NIGHTCAP_UPDATE_PROGRESS_FD-unset}\"\n"
-    "    printf 'parent=%s\\n' \"${NIGHTCAP_UPDATE_PARENT_PID-unset}\"\n"
     "    printf 'config_entries=%s\\n' \"$(env | grep -c '^NIGHTCAP_CONFIG_ROOT=')\"\n"
     "    printf 'progress_entries=%s\\n' \"$(env | grep -c '^NIGHTCAP_UPDATE_PROGRESS_FD=')\"\n"
     "    if [ -n \"$NIGHTCAP_UPDATE_PROGRESS_FD\" ] && [ -e /proc/$$/fd/$NIGHTCAP_UPDATE_PROGRESS_FD ]; then\n"
@@ -274,12 +269,15 @@ constexpr const char* kFakeUpdater =
     "  } > \"$FAKE_OUT.tmp\"\n"
     "  mv \"$FAKE_OUT.tmp\" \"$FAKE_OUT\"\n"
     "fi\n"
+    "if [ \"$1\" = assess ]; then\n"
+    "  if [ \"$2\" = --offline ]; then printf '%s\\n' \"$FAKE_ASSESS_OFFLINE\"; exit \"${FAKE_OFFLINE_EXIT:-0}\"; fi\n"
+    "  if [ -n \"$FAKE_ONLINE_SLEEP\" ]; then sleep \"$FAKE_ONLINE_SLEEP\"; fi\n"
+    "  printf '%s\\n' \"$FAKE_ASSESS\"\n"
+    "  exit \"${FAKE_EXIT:-0}\"\n"
+    "fi\n"
     "if [ -n \"$NIGHTCAP_UPDATE_PROGRESS_FD\" ]; then printf 'Pchecking' >&$NIGHTCAP_UPDATE_PROGRESS_FD; fi\n"
     "if [ -n \"$FAKE_STDERR\" ]; then printf '%b' \"$FAKE_STDERR\" >&2; fi\n"
     "if [ -n \"$FAKE_BIG\" ]; then head -c \"$FAKE_BIG\" /dev/zero | tr '\\000' 'z' >&2; fi\n"
-    "if [ -n \"$FAKE_IGNORE_TERM\" ]; then trap '' TERM; fi\n"
-    "if [ -n \"$FAKE_PID\" ]; then echo $$ > \"$FAKE_PID.tmp\"; mv \"$FAKE_PID.tmp\" \"$FAKE_PID\"; fi\n"
-    "if [ -n \"$FAKE_SLEEP\" ]; then exec sleep \"$FAKE_SLEEP\"; fi\n"
     "if [ -n \"$FAKE_SIGNAL\" ]; then kill -\"$FAKE_SIGNAL\" $$; fi\n"
     "exit \"${FAKE_EXIT:-0}\"\n";
 
@@ -328,8 +326,8 @@ class UpdaterProcessTest : public ::testing::Test {
     for (const char* name :
          {"DISPLAY", "WAYLAND_DISPLAY", "NIGHTCAP_SKIP_UPDATE_CHECK", "NIGHTCAP_ISOLATED_CANARY", "NIGHTCAP_HEADLESS",
           "NIGHTCAP_DISABLE_UPDATE_PROGRESS", "NIGHTCAP_DISABLE_FAILURE_DIALOG", "NIGHTCAP_PROJECT_ROOT",
-          "NIGHTCAP_UPDATE_PROGRESS_HELPER", "NIGHTCAP_UPDATE_PARENT_PID", "FAKE_RUNS", "FAKE_STDERR", "FAKE_BIG",
-          "FAKE_PID", "FAKE_IGNORE_TERM", "FAKE_SLEEP", "FAKE_SIGNAL", "FAKE_EXIT", "PROGRESS_OUT"}) {
+          "NIGHTCAP_UPDATE_PROGRESS_HELPER", "FAKE_STDERR", "FAKE_BIG", "FAKE_SIGNAL", "FAKE_EXIT", "PROGRESS_OUT", "FAKE_ASSESS",
+          "FAKE_ASSESS_OFFLINE", "FAKE_OFFLINE_EXIT", "FAKE_ONLINE_SLEEP"}) {
       set(name, std::nullopt);
     }
     set("NIGHTCAP_UPDATE_HELPER", updater_.string());
@@ -414,7 +412,6 @@ TEST_F(UpdaterProcessTest, SuccessPassesTheRootsAndNoProgressChannel) {
   EXPECT_EQ(report["config_entries"], "1");
   EXPECT_EQ(report["progress"], "unset");
   EXPECT_EQ(report["progress_entries"], "0");
-  EXPECT_EQ(report["parent"], "unset");
 }
 
 TEST_F(UpdaterProcessTest, WithoutAStderrPipeTheUpdaterStillRuns) {
@@ -611,183 +608,68 @@ TEST_F(ActiveClientTest, TheExecutableMustBeARegularFile) {
   EXPECT_EQ(active_client_executable(paths_), executable("v"));
 }
 
-int thread_count() {
-  int count = 0;
-  for (const auto& entry : fs::directory_iterator("/proc/self/task")) {
-    (void)entry;
-    ++count;
-  }
-  return count;
-}
-
-template <typename Condition>
-bool eventually(Condition condition, std::chrono::milliseconds wait = std::chrono::seconds(20)) {
-  const auto deadline = std::chrono::steady_clock::now() + wait;
-  while (!condition()) {
-    if (std::chrono::steady_clock::now() >= deadline) return false;
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  return true;
-}
-
-std::vector<std::vector<std::string>> run_lines(const fs::path& path) {
-  std::vector<std::vector<std::string>> lines;
-  std::istringstream input(slurp(path));
-  for (std::string line; std::getline(input, line);) {
-    std::vector<std::string> fields;
-    std::size_t start = 0;
-    for (std::size_t bar = line.find('|'); bar != std::string::npos; bar = line.find('|', start)) {
-      fields.push_back(line.substr(start, bar - start));
-      start = bar + 1;
-    }
-    fields.push_back(line.substr(start));
-    lines.push_back(fields);
-  }
-  return lines;
-}
-
-bool process_gone(pid_t pid) { return ::kill(pid, 0) != 0 && errno == ESRCH; }
-
-pid_t read_pid(const fs::path& path) {
-  const std::string text = slurp(path);
-  return text.empty() ? -1 : static_cast<pid_t>(std::stol(text));
-}
-
-class BackgroundUpdateTest : public UpdaterProcessTest {
+class StartupCheckTest : public UpdaterProcessTest {
  protected:
-  void SetUp() override {
-    UpdaterProcessTest::SetUp();
-    runs_file_ = directory_.path() / "runs";
-    pid_file_ = directory_.path() / "pid";
-    set("FAKE_OUT", std::nullopt);
-    set("FAKE_RUNS", runs_file_.string());
+  StartupRoblox check(std::chrono::milliseconds online_wait = std::chrono::seconds(10)) {
+    return check_startup_roblox(runtime::ProcessEnvironment(), paths_, online_wait);
   }
-
-  fs::path runs_file_;
-  fs::path pid_file_;
+  void install() {
+    const fs::path executable =
+        paths_.data_root() / "payloads" / "v" / "RobloxPlayer.app" / "Contents" / "MacOS" / "RobloxPlayer";
+    fs::create_directories(executable.parent_path());
+    put(executable, "x");
+    put(paths_.data_root() / "current.json", R"({"payload_id":"v"})");
+  }
 };
 
-TEST_F(BackgroundUpdateTest, RunsRepeatedlyAtLowPriorityWithTheRoots) {
-  errno = 0;
-  const int own_nice = ::getpriority(PRIO_PROCESS, 0);
-  ASSERT_EQ(errno, 0);
-  const int threads = thread_count();
-  ::testing::internal::CaptureStderr();
-  BackgroundUpdate background;
-  background.start(runtime::ProcessEnvironment(), paths_, {std::chrono::milliseconds(0), std::chrono::milliseconds(50)});
-  const bool three = eventually([&] { return background.runs() >= 3; });
-  background.stop();
-  const std::string log = ::testing::internal::GetCapturedStderr();
-  ASSERT_TRUE(three);
-  const auto lines = run_lines(runs_file_);
-  ASSERT_GE(lines.size(), 3u);
-  EXPECT_EQ(static_cast<int>(lines.size()), background.runs());
-  for (const auto& fields : lines) {
-    ASSERT_EQ(fields.size(), 5u);
-    EXPECT_EQ(fields[0], "update --download-only");
-    EXPECT_EQ(fields[1], std::to_string(::getpid()));
-    EXPECT_EQ(fields[2], paths_.data_root().string());
-    EXPECT_GE(std::stoi(fields[4]), std::min(own_nice + 10, 19));
-  }
-  std::size_t logged = 0;
-  for (std::size_t at = log.find("  [update] background check took "); at != std::string::npos;
-       at = log.find("  [update] background check took ", at + 1)) {
-    ++logged;
-  }
-  EXPECT_EQ(logged, lines.size());
-  EXPECT_NE(log.find(" s CPU, peak "), std::string::npos);
-  EXPECT_NE(log.find(" MiB, status 0\n"), std::string::npos);
-  EXPECT_TRUE(eventually([&] { return thread_count() == threads; }));
-}
-
-TEST_F(BackgroundUpdateTest, StopDuringALongFirstWaitIsPrompt) {
-  BackgroundUpdate background;
-  background.start(runtime::ProcessEnvironment(), paths_, {std::chrono::hours(1), std::chrono::hours(1)});
-  const auto started = std::chrono::steady_clock::now();
-  background.stop();
-  EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(1));
-  EXPECT_EQ(background.runs(), 0);
-  EXPECT_FALSE(fs::exists(runs_file_));
-}
-
-TEST_F(BackgroundUpdateTest, StopEndsARunningCheck) {
-  set("FAKE_SLEEP", "60");
-  set("FAKE_PID", pid_file_.string());
-  ::testing::internal::CaptureStderr();
-  BackgroundUpdate background;
-  background.start(runtime::ProcessEnvironment(), paths_, {std::chrono::milliseconds(0), std::chrono::hours(1)});
-  const bool running = eventually([&] { return fs::exists(pid_file_); });
-  const auto started = std::chrono::steady_clock::now();
-  background.stop();
-  const auto took = std::chrono::steady_clock::now() - started;
-  const std::string log = ::testing::internal::GetCapturedStderr();
-  ASSERT_TRUE(running);
-  EXPECT_LT(took, std::chrono::seconds(2));
-  EXPECT_TRUE(process_gone(read_pid(pid_file_)));
-  EXPECT_EQ(background.runs(), 1);
-  EXPECT_NE(log.find("status -1\n"), std::string::npos) << log;
-}
-
-TEST_F(BackgroundUpdateTest, StopKillsACheckThatIgnoresTerm) {
-  set("FAKE_SLEEP", "60");
-  set("FAKE_IGNORE_TERM", "1");
-  set("FAKE_PID", pid_file_.string());
-  ::testing::internal::CaptureStderr();
-  BackgroundUpdate background;
-  background.start(runtime::ProcessEnvironment(), paths_, {std::chrono::milliseconds(0), std::chrono::hours(1)});
-  const bool running = eventually([&] { return fs::exists(pid_file_); });
-  const auto started = std::chrono::steady_clock::now();
-  background.stop();
-  const auto took = std::chrono::steady_clock::now() - started;
-  (void)::testing::internal::GetCapturedStderr();
-  ASSERT_TRUE(running);
-  EXPECT_GE(took, std::chrono::milliseconds(4900));
-  EXPECT_LT(took, std::chrono::seconds(8));
-  EXPECT_TRUE(process_gone(read_pid(pid_file_)));
-}
-
-TEST_F(BackgroundUpdateTest, DisablingConditionsStartNothing) {
-  const int threads = thread_count();
-  const auto expect_nothing = [&](BackgroundSchedule schedule, const std::string& what) {
-    BackgroundUpdate background;
-    background.start(runtime::ProcessEnvironment(), paths_, schedule);
-    EXPECT_EQ(thread_count(), threads) << what;
-    background.stop();
-    EXPECT_EQ(background.runs(), 0) << what;
+TEST_F(StartupCheckTest, OnlyMissingOrRequiredSendsYouToTheLauncher) {
+  const std::pair<const char*, StartupRoblox> cases[] = {
+      {"current 0.749.0.1 0.749.0.1", StartupRoblox::kPlay},
+      {"available 0.748.0.1 0.749.0.1", StartupRoblox::kPlay},
+      {"required 0.747.0.1 0.749.0.1", StartupRoblox::kUpdate},
+      {"missing - 0.749.0.1", StartupRoblox::kUpdate},
   };
-  const BackgroundSchedule fast{std::chrono::milliseconds(0), std::chrono::milliseconds(50)};
-  expect_nothing({std::chrono::milliseconds(-1), std::chrono::milliseconds(50)}, "negative first");
-  expect_nothing({std::chrono::milliseconds(0), std::chrono::milliseconds(0)}, "zero every");
-  expect_nothing({std::chrono::milliseconds(0), std::chrono::milliseconds(-5)}, "negative every");
-  set("NIGHTCAP_SKIP_UPDATE_CHECK", "1");
-  expect_nothing(fast, "skip");
-  set("NIGHTCAP_SKIP_UPDATE_CHECK", std::nullopt);
-  set("NIGHTCAP_ISOLATED_CANARY", "yes");
-  expect_nothing(fast, "canary");
-  set("NIGHTCAP_ISOLATED_CANARY", "0");
-  set("NIGHTCAP_UPDATE_HELPER", (directory_.path() / "missing").string());
-  expect_nothing(fast, "no updater");
-  EXPECT_FALSE(fs::exists(runs_file_));
+  for (const auto& [line, expected] : cases) {
+    set("FAKE_ASSESS", line);
+    EXPECT_EQ(check(), expected) << line;
+  }
+  const auto report = read_report(report_);
+  EXPECT_EQ(report.at("arg"), "assess");
+  EXPECT_EQ(report.at("data"), paths_.data_root().string());
 }
 
-TEST_F(BackgroundUpdateTest, StartTwiceStartsOneWorkerAndStopIsIdempotent) {
-  const int threads = thread_count();
-  BackgroundUpdate idle;
-  idle.stop();
-  idle.stop();
-  {
-    BackgroundUpdate background;
-    const BackgroundSchedule schedule{std::chrono::hours(1), std::chrono::hours(1)};
-    background.start(runtime::ProcessEnvironment(), paths_, schedule);
-    background.start(runtime::ProcessEnvironment(), paths_, schedule);
-    EXPECT_EQ(thread_count(), threads + 1);
-    background.stop();
-    background.stop();
-    EXPECT_TRUE(eventually([&] { return thread_count() == threads; }));
-    background.start(runtime::ProcessEnvironment(), paths_, schedule);
-    EXPECT_EQ(thread_count(), threads + 1);
-  }
-  EXPECT_TRUE(eventually([&] { return thread_count() == threads; }));
+TEST_F(StartupCheckTest, ASlowOrFailedCheckFallsBackToTheLastOneSeen) {
+  set("FAKE_ONLINE_SLEEP", "1");
+  set("FAKE_ASSESS_OFFLINE", "required 0.747.0.1 0.749.0.1");
+  const auto started = std::chrono::steady_clock::now();
+  EXPECT_EQ(check(std::chrono::milliseconds(200)), StartupRoblox::kUpdate);
+  EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(2));
+  set("FAKE_ONLINE_SLEEP", std::nullopt);
+  set("FAKE_EXIT", "1");
+  set("FAKE_ASSESS_OFFLINE", "current 0.749.0.1 0.749.0.1");
+  EXPECT_EQ(check(), StartupRoblox::kPlay);
+  set("FAKE_EXIT", std::nullopt);
+  set("FAKE_ASSESS", "nonsense");
+  set("FAKE_ASSESS_OFFLINE", "missing - -");
+  EXPECT_EQ(check(), StartupRoblox::kUpdate);
+}
+
+TEST_F(StartupCheckTest, WithoutAnyAnswerAnInstalledRobloxPlays) {
+  set("FAKE_EXIT", "1");
+  set("FAKE_OFFLINE_EXIT", "1");
+  EXPECT_EQ(check(), StartupRoblox::kUpdate);
+  install();
+  EXPECT_EQ(check(), StartupRoblox::kPlay);
+}
+
+TEST_F(StartupCheckTest, SkippedOrWithoutAnUpdaterItPlays) {
+  set("FAKE_ASSESS", "required 0.747.0.1 0.749.0.1");
+  set("NIGHTCAP_SKIP_UPDATE_CHECK", "1");
+  EXPECT_EQ(check(), StartupRoblox::kPlay);
+  EXPECT_FALSE(fs::exists(report_));
+  set("NIGHTCAP_SKIP_UPDATE_CHECK", std::nullopt);
+  set("NIGHTCAP_UPDATE_HELPER", (directory_.path() / "missing").string());
+  EXPECT_EQ(check(), StartupRoblox::kPlay);
 }
 
 }

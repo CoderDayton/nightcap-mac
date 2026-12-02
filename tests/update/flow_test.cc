@@ -64,6 +64,7 @@ class Harness {
     };
     canary_log_ =
         "[nightcap] patch 'inert crash reporter' applied\n[nightcap] patch 'no client self-update' applied\n"
+        "[nightcap] every client pattern found\n"
         "[window] first Roblox frame presented\n[window] SwapBuffers #20\n[window] automatic exit requested\n";
     std::filesystem::create_directories(env_.data_root);
   }
@@ -200,31 +201,17 @@ TEST(Flow, ListedLatestInstallsWithoutCanary) {
   close(sockets[1]);
 }
 
-TEST(Flow, DownloadOnlyStagesThenStartupRunsTwoCanaries) {
+TEST(Flow, AnUnlistedBuildBecomesCurrentAfterTwoCanaries) {
   Harness h;
   REQUIRE_FIXTURE(h);
   h.Catalog({kOld});
   h.Install(kOld);
   h.release_ = h.AddBuild(kNew);
-  RunOptions download_only;
-  download_only.download_only = true;
-  const RunOutcome staged = h.Run(download_only);
-  ASSERT_EQ(staged.exit_code, 0) << staged.message;
-  EXPECT_EQ(staged.message, std::string("Roblox ") + kNew + " is downloaded for the next launch");
-  EXPECT_EQ(h.canaries_, 0);
-  EXPECT_EQ(h.State()["phase"], "ready");
-  EXPECT_EQ(h.State()["latest_downloaded"]["version_name"], kNew);
-  EXPECT_EQ(h.Current()["version_name"], kOld);
-
-  h.discover_ok_ = false;
-  RunOptions startup;
-  startup.startup_preflight = true;
-  const RunOutcome started = h.Run(startup);
+  const RunOutcome started = h.Run();
   ASSERT_EQ(started.exit_code, 0) << started.message;
   EXPECT_NE(started.message.find("passed two test launches and is current"), std::string::npos) << started.message;
   EXPECT_EQ(h.canaries_, 2);
   EXPECT_EQ(h.lock_text_during_canary_, std::to_string(getpid()) + "\n");
-  EXPECT_EQ(h.State()["metadata_status"], "deferred");
   const nlohmann::json current = h.Current();
   EXPECT_EQ(current["version_name"], kNew);
   ASSERT_TRUE(current.contains("approval_path"));
@@ -242,13 +229,8 @@ TEST(Flow, FailingCanaryWritesMarkerAndKeepsCurrent) {
   h.Catalog({kOld});
   h.Install(kOld);
   h.release_ = h.AddBuild(kNew);
-  RunOptions download_only;
-  download_only.download_only = true;
-  ASSERT_EQ(h.Run(download_only).exit_code, 0);
   h.canary_log_ = "boom\n";
-  RunOptions startup;
-  startup.startup_preflight = true;
-  const RunOutcome outcome = h.Run(startup);
+  const RunOutcome outcome = h.Run();
   EXPECT_EQ(outcome.exit_code, 0);
   EXPECT_NE(outcome.message.find("kept Roblox " + std::string(kOld)), std::string::npos) << outcome.message;
   EXPECT_NE(outcome.message.find("was rejected"), std::string::npos) << outcome.message;
@@ -256,7 +238,9 @@ TEST(Flow, FailingCanaryWritesMarkerAndKeepsCurrent) {
   EXPECT_EQ(h.Current()["version_name"], kOld);
   EXPECT_EQ(h.Markers(), 1u);
   EXPECT_EQ(h.canaries_, 1);
-  const RunOutcome again = h.Run(startup);
+  RunOptions automatic;
+  automatic.automatic = true;
+  const RunOutcome again = h.Run(automatic);
   EXPECT_NE(again.message.find("already failed its test launch with this Nightcap"), std::string::npos) << again.message;
   EXPECT_EQ(h.canaries_, 1);
 }
@@ -267,13 +251,8 @@ TEST(Flow, SpawnEagainRecordsNothing) {
   h.Catalog({kOld});
   h.Install(kOld);
   h.release_ = h.AddBuild(kNew);
-  RunOptions download_only;
-  download_only.download_only = true;
-  ASSERT_EQ(h.Run(download_only).exit_code, 0);
   h.canary_spawn_error_ = EAGAIN;
-  RunOptions startup;
-  startup.startup_preflight = true;
-  const RunOutcome outcome = h.Run(startup);
+  const RunOutcome outcome = h.Run();
   EXPECT_EQ(outcome.exit_code, 0);
   EXPECT_NE(outcome.message.find("could not be prepared"), std::string::npos) << outcome.message;
   EXPECT_EQ(h.Markers(), 0u);
@@ -315,9 +294,9 @@ TEST(Flow, AutomaticFalsePaths) {
   EXPECT_EQ(h.Current()["version_name"], kOld);
   const RunOutcome kept = h.Run(startup);
   EXPECT_EQ(kept.message, "automatic Roblox updates are disabled");
-  RunOptions download_only;
-  download_only.download_only = true;
-  EXPECT_EQ(h.Run(download_only).message, "automatic Roblox updates are disabled");
+  RunOptions automatic;
+  automatic.automatic = true;
+  EXPECT_EQ(h.Run(automatic).message, "automatic Roblox updates are disabled");
   EXPECT_EQ(h.downloads_, 0);
 }
 
@@ -331,11 +310,6 @@ TEST(Flow, DiscoveryFailureWarnsAndContinues) {
   EXPECT_EQ(outcome.exit_code, 0);
   EXPECT_EQ(h.State()["metadata_status"], "unavailable");
   EXPECT_EQ(outcome.message, std::string("Roblox ") + kOld + " is installed");
-  RunOptions download_only;
-  download_only.download_only = true;
-  const RunOutcome background = h.Run(download_only);
-  EXPECT_EQ(background.message, "cannot discover a newer Roblox release");
-  EXPECT_EQ(h.State()["phase"], "metadata-unavailable");
 }
 
 TEST(Flow, StaleWhenTheNewerBuildCannotBePrepared) {
@@ -389,18 +363,56 @@ TEST(Flow, HeldBackBlocksReinstallUntilNewerVersionIsDiscovered) {
   EXPECT_FALSE(h.State().contains("held_back"));
 }
 
-TEST(Flow, DownloadOnlyExitsQuietlyWhenAnotherUpdateRuns) {
+TEST(Flow, AnAutomaticInstallKeepsARollbackUntilANewerBuild) {
+  Harness h;
+  REQUIRE_FIXTURE(h);
+  h.Catalog({kOld, kNew});
+  h.Install(kOld);
+  h.release_ = h.AddBuild(kNew);
+  const std::string held = PayloadSummary{"version-held", kNew, h.VersionFor(kNew)}.ToJson().dump();
+  WriteText(h.env_.data_root / "update.json",
+            std::string(R"({"schema_version":1,"held_back":)") + held + "}", 0600);
+  RunOptions automatic;
+  automatic.automatic = true;
+  const RunOutcome kept = h.Run(automatic);
+  EXPECT_EQ(kept.exit_code, 0) << kept.message;
+  EXPECT_EQ(h.downloads_, 0);
+  EXPECT_EQ(h.Current()["version_name"], kOld);
+  EXPECT_TRUE(h.State().contains("held_back"));
+  h.Catalog({kOld, kNew, kNewer});
+  h.release_ = h.AddBuild(kNewer);
+  const RunOutcome newer = h.Run(automatic);
+  ASSERT_EQ(newer.exit_code, 0) << newer.message;
+  EXPECT_EQ(h.Current()["version_name"], kNewer);
+  EXPECT_FALSE(h.State().contains("held_back"));
+}
+
+TEST(Flow, AssessNamesABuildThisNightcapRejected) {
   Harness h;
   REQUIRE_FIXTURE(h);
   h.Catalog({kOld});
-  std::filesystem::create_directories(h.env_.data_root);
-  auto lock = AcquireFileLock(h.env_.data_root / ".native-update.lock", std::chrono::milliseconds(0));
-  ASSERT_TRUE(lock && *lock);
-  RunOptions download_only;
-  download_only.download_only = true;
-  const RunOutcome outcome = h.Run(download_only);
-  EXPECT_EQ(outcome.exit_code, 0);
-  EXPECT_EQ(outcome.message, "another update is running");
+  h.Install(kOld);
+  h.release_ = h.AddBuild(kNew);
+  const auto assess = [&] {
+    RobloxProduct product(h.env_);
+    Store store = product.OpenStore(std::chrono::seconds(2));
+    return product.Assess(store, true);
+  };
+  const auto before = assess();
+  ASSERT_TRUE(before) << before.error().message;
+  EXPECT_EQ(before->state, RobloxState::kAvailable);
+  EXPECT_FALSE(before->newest_rejected);
+  h.canary_log_ = "[nightcap] client patterns missing: render scale\n";
+  ASSERT_EQ(h.Run().exit_code, 0);
+  ASSERT_EQ(h.Markers(), 1u);
+  const auto after = assess();
+  ASSERT_TRUE(after) << after.error().message;
+  EXPECT_EQ(after->newest, kNew);
+  EXPECT_TRUE(after->newest_rejected);
+  h.Catalog({kOld, kNew});
+  const auto listed = assess();
+  ASSERT_TRUE(listed);
+  EXPECT_FALSE(listed->newest_rejected);
 }
 
 TEST(Flow, CleanStartRemovesLeftovers) {
@@ -491,19 +503,17 @@ TEST(Flow, KilledExtractionLeavesStageThatNextRunRemoves) {
   h.Catalog({kOld});
   h.Install(kOld);
   h.release_ = h.AddBuild(kNew);
-  RunOptions download_only;
-  download_only.download_only = true;
   SetFaultHook([](std::string_view point) {
     return point == "extract.file:1" ? FaultAction::kCrash : FaultAction::kNone;
   });
-  (void)h.Run(download_only);
+  (void)h.Run();
   SetFaultHook(nullptr);
   ResetCrashed();
   bool stage_left = false;
   for (const std::string& name : h.Entries(h.env_.data_root / "payloads")) stage_left |= name.rfind(".stage-", 0) == 0;
   EXPECT_TRUE(stage_left);
   EXPECT_EQ(h.Current()["version_name"], kOld);
-  const RunOutcome again = h.Run(download_only);
+  const RunOutcome again = h.Run();
   EXPECT_EQ(again.exit_code, 0) << again.message;
   for (const std::string& name : h.Entries(h.env_.data_root / "payloads")) EXPECT_NE(name.rfind(".stage-", 0), 0u);
   EXPECT_EQ(h.Entries(h.env_.data_root / "payloads").size(), 2u);
@@ -514,11 +524,13 @@ TEST(Flow, CorruptedStagedFileIsRefusedAtActivation) {
   REQUIRE_FIXTURE(h);
   h.Catalog({kOld, kNew});
   h.Install(kOld);
-  h.release_ = h.AddBuild(kNew);
-  RunOptions download_only;
-  download_only.download_only = true;
-  ASSERT_EQ(h.Run(download_only).exit_code, 0);
-  const std::string id = ClientVersion('b') + "-" + h.uuid_;
+  const auto staged = h.Install(kNew, false);
+  const std::string id = staged.metadata.payload_id();
+  WriteText(h.env_.data_root / "update.json",
+            DumpJson({{"schema_version", 1},
+                      {"latest_downloaded", PayloadSummary{id, kNew, staged.metadata.client_version}.ToJson()}}),
+            0600);
+  h.discover_ok_ = false;
   const Path resource = h.env_.data_root / "payloads" / id / "RobloxPlayer.app" / "Contents" / "Resources" / "content.txt";
   chmod(resource.parent_path().c_str(), 0755);
   WriteText(resource, "tampered", 0444);

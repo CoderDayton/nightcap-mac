@@ -247,6 +247,7 @@ TEST(SchemaTest, EveryConfigKeyHasARowExceptThoseDeliberatelyLeftOut) {
     EXPECT_NE(FindSetting(via == reached_through.end() ? key.path : via->second), nullptr) << key.path;
   }
   EXPECT_NE(FindSetting("updates.automatic"), nullptr);
+  EXPECT_NE(FindSetting("updates.nightcap_automatic"), nullptr);
 }
 
 TEST(SchemaTest, ChoicesAreWhatTheLoaderAccepts) {
@@ -291,6 +292,7 @@ TEST(SchemaTest, DefaultsAreTheDocumentedOnes) {
   EXPECT_EQ(FindSetting("overlay.location_offset")->default_value, Value(std::int64_t{12}));
   EXPECT_EQ(FindSetting("appearance.theme")->default_value, Value(std::string("roblox")));
   EXPECT_EQ(FindSetting("updates.automatic")->default_value, Value(true));
+  EXPECT_EQ(FindSetting("updates.nightcap_automatic")->default_value, Value(true));
   EXPECT_EQ(FindSetting("assets.overlay")->default_value, Value(true));
   EXPECT_EQ(FindSetting("graphics.vsync")->default_value, Value(std::string("off")));
   EXPECT_EQ(EffectiveValue(*FindSetting("graphics.frame_rate_limit"), Value()), Value(FrameRate{}));

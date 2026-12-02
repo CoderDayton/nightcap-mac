@@ -72,6 +72,35 @@ TEST_F(RobloxUpdatesTest, CheckFailureCarriesTheUpdatersReason) {
   EXPECT_FALSE(CheckLatestRoblox(scratch_.path() / "missing"));
 }
 
+TEST_F(RobloxUpdatesTest, AssessReadsTheStateOnlineOrOffline) {
+  const fs::path updater = Script(
+      "[ \"$1\" = assess ] || exit 9\n"
+      "if [ \"$2\" = --offline ]; then echo 'available 0.749.0.1 0.750.0.1'; "
+      "else echo 'required 0.749.0.1 0.751.0.1 rejected'; fi\n");
+  const Result<RobloxAssessment> online = AssessInstalledRoblox(updater, true);
+  ASSERT_TRUE(online) << online.error().message;
+  EXPECT_EQ(online->state, "required");
+  EXPECT_EQ(online->installed, "0.749.0.1");
+  EXPECT_EQ(online->newest, "0.751.0.1");
+  EXPECT_TRUE(online->newest_rejected);
+  const Result<RobloxAssessment> offline = AssessInstalledRoblox(updater, false);
+  ASSERT_TRUE(offline);
+  EXPECT_EQ(offline->state, "available");
+  EXPECT_FALSE(offline->newest_rejected);
+  const Result<RobloxAssessment> missing = AssessInstalledRoblox(Script("echo 'missing - -'\n"), true);
+  ASSERT_TRUE(missing);
+  EXPECT_EQ(missing->installed, "");
+  EXPECT_EQ(missing->newest, "");
+  EXPECT_FALSE(online->stale);
+  const Result<RobloxAssessment> stale =
+      AssessInstalledRoblox(Script("echo 'available 0.749.0.1 0.750.0.1 stale'\n"), true);
+  ASSERT_TRUE(stale);
+  EXPECT_TRUE(stale->stale);
+  EXPECT_FALSE(stale->newest_rejected);
+  EXPECT_FALSE(AssessInstalledRoblox(Script("echo 'odd 1 2'\n"), true));
+  EXPECT_FALSE(AssessInstalledRoblox(Script("echo 'oops' >&2\nexit 1\n"), true));
+}
+
 TEST_F(RobloxUpdatesTest, CheckStopsWhenCancelledOrSlow) {
   const fs::path updater = Script("exec sleep 30\n");
   std::stop_source stop;

@@ -3,8 +3,6 @@
 
 #include <signal.h>
 #include <spawn.h>
-#include <sys/prctl.h>
-#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -45,10 +43,11 @@ using nightcap::update::Path;
 
 constexpr char kUsage[] =
     "usage: nightcap-updater COMMAND [OPTIONS]\n"
-    "  update [--startup-preflight] [--no-latest-check] [--skip-canary] [--download-only]\n"
+    "  update [--startup-preflight] [--no-latest-check] [--skip-canary] [--automatic]\n"
     "  update --product nightcap\n"
     "  check-latest\n"
     "  check-latest --product nightcap [--force]\n"
+    "  assess [--offline]   prints <state> <installed> <newest> [rejected] [stale]\n"
     "  verify-current\n"
     "  status\n"
     "  rollback\n"
@@ -194,17 +193,6 @@ bool TakeNightcapProduct(std::vector<std::string>& args, std::string& error) {
   return false;
 }
 
-bool ArmBackgroundMode() {
-  (void)setpriority(PRIO_PROCESS, 0, 19);
-  const char* parent = std::getenv("NIGHTCAP_UPDATE_PARENT_PID");
-  if (parent == nullptr || *parent == '\0') return true;
-  char* end = nullptr;
-  const long pid = std::strtol(parent, &end, 10);
-  if (end == parent || *end != '\0' || pid <= 0) return true;
-  (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
-  if (kill(static_cast<pid_t>(pid), 0) != 0 && errno == ESRCH) return false;
-  return true;
-}
 
 int RunUpdateCommand(const std::vector<std::string>& args) {
   nightcap::update::RunOptions options;
@@ -219,13 +207,12 @@ int RunUpdateCommand(const std::vector<std::string>& args) {
       options.no_latest_check = true;
     } else if (arg == "--skip-canary") {
       options.skip_canary = true;
-    } else if (arg == "--download-only") {
-      options.download_only = true;
+    } else if (arg == "--automatic") {
+      options.automatic = true;
     } else {
       return UsageError("unknown option: " + arg);
     }
   }
-  if (options.download_only && !ArmBackgroundMode()) return 0;
   nightcap::update::RobloxEnvironment env = ResolveEnvironment();
   nightcap::update::RunServices services;
   services.progress = nightcap::update::Progress::FromEnvironment();
@@ -260,6 +247,19 @@ int Run(int argc, char** argv) {
   if (command == "update") return RunUpdateCommand(args);
 
   constexpr auto kLockWait = std::chrono::seconds(30);
+  if (command == "assess") {
+    const bool offline = args.size() == 1 && args.front() == "--offline";
+    if (!args.empty() && !offline) return UsageError("unknown option: " + args.front());
+    nightcap::update::RobloxProduct product(ResolveEnvironment());
+    // Never waits for the store: a download running in the launcher doesn't hold it up.
+    auto assessed = product.Assess(product.OpenStore(std::chrono::milliseconds(0)), !offline);
+    if (!assessed) return Failure(assessed.error().message);
+    const auto shown = [](const std::string& name) { return name.empty() ? std::string("-") : name; };
+    std::printf("%s %s %s%s%s\n", std::string(nightcap::update::StateName(assessed->state)).c_str(),
+                shown(assessed->installed).c_str(), shown(assessed->newest).c_str(),
+                assessed->newest_rejected ? " rejected" : "", assessed->stale ? " stale" : "");
+    return 0;
+  }
   if (command == "check-latest" || command == "verify-current" || command == "status" || command == "rollback") {
     if (!args.empty()) return UsageError("unknown option: " + args.front());
     nightcap::update::RobloxProduct product(ResolveEnvironment());

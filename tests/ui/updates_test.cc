@@ -50,7 +50,7 @@ TEST_F(UpdatesBridgeTest, ShowsTheInstalledBuild) {
 
 TEST_F(UpdatesBridgeTest, CheckNowSaysWhetherANewerBuildIsOut) {
   Installed();
-  UpdatesController& updates = Make(Updater("0.748.0.1 version-aa"));
+  UpdatesController& updates = Make(Updater("current 0.748.0.1 0.748.0.1"));
   updates.load();
   ASSERT_TRUE(Settled(updates));
   updates.check();
@@ -58,13 +58,49 @@ TEST_F(UpdatesBridgeTest, CheckNowSaysWhetherANewerBuildIsOut) {
   EXPECT_FALSE(updates.canCheck());
   ASSERT_TRUE(Settled(updates));
   EXPECT_EQ(updates.message(), QStringLiteral("Roblox 0.748.0.1 is the newest build"));
-  Make(Updater("0.749.0.2 version-bb"));
-  controller_->load();
-  ASSERT_TRUE(Settled(*controller_));
+  EXPECT_EQ(updates.state(), QStringLiteral("current"));
+  EXPECT_TRUE(updates.newer().isEmpty());
+  Make(Updater("available 0.748.0.1 0.749.0.2"));
   controller_->check();
   ASSERT_TRUE(Settled(*controller_));
-  EXPECT_TRUE(controller_->message().startsWith(QStringLiteral("Roblox 0.749.0.2 is out")));
+  EXPECT_EQ(controller_->message(), QStringLiteral("Roblox 0.749.0.2 is out"));
+  EXPECT_EQ(controller_->newer(), QStringLiteral("0.749.0.2"));
+  EXPECT_FALSE(controller_->required());
   EXPECT_TRUE(controller_->error().isEmpty());
+}
+
+TEST_F(UpdatesBridgeTest, AQuietCheckSaysWhetherRobloxCanStillJoin) {
+  UpdatesController& updates = Make(Updater("required 0.748.0.1 0.750.0.1 rejected"));
+  QSignalSpy assessed(&updates, &UpdatesController::assessed);
+  updates.Assess(true);
+  ASSERT_TRUE(assessed.wait(5000));
+  EXPECT_TRUE(updates.required());
+  EXPECT_TRUE(updates.needsNightcap());
+  EXPECT_EQ(updates.newer(), QStringLiteral("0.750.0.1"));
+  EXPECT_TRUE(updates.message().isEmpty()) << "a quiet check says nothing";
+  Make(Updater("missing - 0.750.0.1"));
+  QSignalSpy again(controller_.get(), &UpdatesController::assessed);
+  controller_->Assess(false);
+  ASSERT_TRUE(again.wait(5000));
+  EXPECT_TRUE(controller_->required());
+  EXPECT_FALSE(controller_->needsNightcap());
+}
+
+TEST_F(UpdatesBridgeTest, AnAutomaticDownloadTellsTheUpdater) {
+  const std::filesystem::path calls = root() / "calls";
+  const std::filesystem::path updater = root() / "nightcap-updater";
+  WriteFile(updater, "#!/bin/sh\necho \"$*\" >> '" + calls.string() + "'\n");
+  ::chmod(updater.c_str(), 0700);
+  UpdatesController& updates = Make(updater);
+  QSignalSpy downloaded(&updates, &UpdatesController::downloaded);
+  updates.DownloadAutomatically();
+  ASSERT_TRUE(downloaded.wait(5000));
+  updates.download();
+  ASSERT_TRUE(downloaded.wait(5000));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !updates.checking(); }, 5000));
+  const std::string text = test_support::ReadFile(calls);
+  EXPECT_NE(text.find("update --automatic\n"), std::string::npos) << text;
+  EXPECT_NE(text.find("update\n"), std::string::npos) << text;
 }
 
 TEST_F(UpdatesBridgeTest, AFailedCheckShowsTheReason) {
@@ -118,6 +154,86 @@ TEST_F(UpdatesBridgeTest, AFailedDownloadShowsTheUpdatersReason) {
   EXPECT_TRUE(updates.canDownload());
   updates.dismissDownloadError();
   EXPECT_TRUE(updates.downloadError().isEmpty());
+}
+
+// A start that opened the launcher to wait for a Roblox update: the stand-in updater answers `assess` from a
+// file, and `update` makes Roblox current; the stand-in game writes what it was started with.
+class WaitingJoinTest : public BridgeTest {
+ protected:
+  Backend& Open(std::string_view state, bool automatic) {
+    put(root() / "state", std::string(state) + "\n");
+    const std::filesystem::path updater = root() / "nightcap-updater";
+    WriteFile(updater, "#!/bin/sh\n"
+                       "echo \"$*\" >> '" + (root() / "calls").string() + "'\n"
+                       "case \"$1\" in\n"
+                       "  assess) cat '" + (root() / "state").string() + "' ;;\n"
+                       "  update) echo 'current 0.749.0.1 0.749.0.1' > '" + (root() / "state").string() + "' ;;\n"
+                       "esac\n");
+    ::chmod(updater.c_str(), 0700);
+    const std::filesystem::path game = root() / "bin" / "nightcap";
+    std::filesystem::create_directories(game.parent_path());
+    WriteFile(game, "#!/bin/sh\necho \"$* $NIGHTCAP_FROM_LAUNCHER\" >> '" + (root() / "game").string() + "'\n");
+    ::chmod(game.c_str(), 0700);
+    if (!automatic) {
+      std::filesystem::create_directories(config_file().parent_path());
+      WriteFile(config_file(), "version: 1\nupdates:\n  automatic: false\n");
+    }
+    BackendOptions options = ScratchOptions(root(), audio_);
+    options.updater = updater;
+    options.pending_join = {"roblox-player:1+launchmode:play", "--vr"};
+    backend_ = std::make_unique<Backend>(std::move(options));
+    backend_->start();
+    return *backend_;
+  }
+  static void put(const std::filesystem::path& file, const std::string& text) { WriteFile(file, text); }
+  std::string Calls() const { return test_support::ReadFile(root() / "calls"); }
+  std::string Game() const {
+    return std::filesystem::exists(root() / "game") ? test_support::ReadFile(root() / "game") : std::string();
+  }
+  static constexpr std::string_view kJoined = "roblox-player:1+launchmode:play --vr 1\n";
+};
+
+TEST_F(WaitingJoinTest, ItJoinsOnceRobloxIsUpdated) {
+  Backend& backend = Open("required 0.747.0.1 0.749.0.1", true);
+  ASSERT_TRUE(backend.pendingJoin());
+  backend.updates()->Assess(false);
+  ASSERT_TRUE(WaitFor([&] { return Game() == kJoined; })) << Calls() << Game();
+  EXPECT_NE(Calls().find("update --automatic\n"), std::string::npos) << Calls();
+  EXPECT_FALSE(backend.pendingJoin());
+}
+
+TEST_F(WaitingJoinTest, WithUpdatesOffItWaitsForJoinGame) {
+  Backend& backend = Open("required 0.747.0.1 0.749.0.1", false);
+  QSignalSpy assessed(backend.updates(), &UpdatesController::assessed);
+  backend.updates()->Assess(false);
+  ASSERT_TRUE(assessed.wait(5000));
+  QTest::qWait(300);
+  EXPECT_EQ(Calls().find("update"), std::string::npos) << Calls();
+  EXPECT_TRUE(backend.pendingJoin());
+  EXPECT_TRUE(Game().empty());
+  backend.joinNow();
+  ASSERT_TRUE(WaitFor([&] { return Game() == kJoined; })) << Game();
+}
+
+TEST_F(WaitingJoinTest, AFirstInstallWaitsForDownload) {
+  Backend& backend = Open("missing - 0.749.0.1", true);
+  QSignalSpy assessed(backend.updates(), &UpdatesController::assessed);
+  backend.updates()->Assess(false);
+  ASSERT_TRUE(assessed.wait(5000));
+  QTest::qWait(300);
+  EXPECT_EQ(Calls().find("update"), std::string::npos) << Calls();
+  EXPECT_TRUE(backend.pendingJoin());
+  backend.updates()->download();
+  ASSERT_TRUE(WaitFor([&] { return Game() == kJoined; })) << Calls() << Game();
+  EXPECT_NE(Calls().find("update\n"), std::string::npos) << Calls();
+}
+
+TEST_F(WaitingJoinTest, ARobloxThatStillJoinsPlaysFirstAndUpdatesLater) {
+  Backend& backend = Open("available 0.748.0.1 0.749.0.1", true);
+  backend.updates()->Assess(false);
+  ASSERT_TRUE(WaitFor([&] { return Game() == kJoined; })) << Game();
+  QTest::qWait(300);
+  EXPECT_EQ(Calls().find("update"), std::string::npos) << "nothing installs while the game starts: " << Calls();
 }
 
 class NightcapUpdatesBridgeTest : public BridgeTest {

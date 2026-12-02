@@ -129,6 +129,40 @@ TEST(Catalog, VersionOrder) {
   EXPECT_GT(CompareVersionNames("1.0.1", "1"), 0);
 }
 
+TEST(Catalog, RequiredAfterDefaultsAndLoads) {
+  TempDir dir;
+  const std::string profile =
+      R"({"version_name":"0.749.0.1","client_version":"version-aaaaaaaaaaaaaaaa","macho_uuid":"00000000000000000000000000000001","status":"supported","default_allowed":true})";
+  WriteText(dir / "a.json", R"({"schema_version":1,"profiles":[)" + profile + "]}");
+  auto plain = LoadCatalog(dir / "a.json");
+  ASSERT_TRUE(plain) << plain.error().message;
+  EXPECT_EQ(plain->required_after, kDefaultRequiredAfter);
+  WriteText(dir / "b.json", R"({"schema_version":1,"required_after":2,"profiles":[)" + profile + "]}");
+  auto set = LoadCatalog(dir / "b.json");
+  ASSERT_TRUE(set) << set.error().message;
+  EXPECT_EQ(set->required_after, 2);
+  for (const char* bad : {"-1", "101", "\"1\"", "1.5"}) {
+    WriteText(dir / "c.json", std::string(R"({"schema_version":1,"required_after":)") + bad + R"(,"profiles":[)" +
+                                  profile + "]}");
+    EXPECT_FALSE(LoadCatalog(dir / "c.json")) << bad;
+  }
+}
+
+TEST(Catalog, AssessRoblox) {
+  EXPECT_EQ(AssessRoblox("", "0.749.0.1", 1), RobloxState::kMissing);
+  EXPECT_EQ(AssessRoblox("", "", 1), RobloxState::kMissing);
+  EXPECT_EQ(AssessRoblox("0.749.0.1", "", 1), RobloxState::kCurrent);
+  EXPECT_EQ(AssessRoblox("0.749.0.1", "0.749.0.1", 1), RobloxState::kCurrent);
+  EXPECT_EQ(AssessRoblox("0.749.0.2", "0.749.0.1", 1), RobloxState::kCurrent);
+  EXPECT_EQ(AssessRoblox("0.749.0.1", "0.749.0.2", 1), RobloxState::kAvailable);
+  EXPECT_EQ(AssessRoblox("0.748.0.1", "0.749.0.1", 1), RobloxState::kAvailable);
+  EXPECT_EQ(AssessRoblox("0.747.0.1", "0.749.0.1", 1), RobloxState::kRequired);
+  EXPECT_EQ(AssessRoblox("0.748.0.1", "0.749.0.1", 0), RobloxState::kRequired);
+  EXPECT_EQ(AssessRoblox("0.747.0.1", "0.749.0.1", 2), RobloxState::kAvailable);
+  EXPECT_EQ(AssessRoblox("0.999.0.1", "1.0.0.1", 5), RobloxState::kRequired);
+  EXPECT_EQ(StateName(RobloxState::kRequired), "required");
+}
+
 TEST(Catalog, ShippedCatalogLoads) {
 #ifdef NIGHTCAP_SHIPPED_CATALOG
   auto catalog = LoadCatalog(NIGHTCAP_SHIPPED_CATALOG);

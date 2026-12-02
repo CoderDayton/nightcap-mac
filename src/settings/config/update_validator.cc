@@ -17,8 +17,12 @@
 namespace nightcap::settings {
 namespace {
 
-constexpr std::array<std::string_view, 5> kUpdateKeys{"version", "updates.automatic", "updates.launch_after_update",
-                                                       "updates.testing_latest_only", "updates.source"};
+constexpr std::array<std::string_view, 6> kUpdateKeys{"version",
+                                                       "updates.automatic",
+                                                       "updates.nightcap_automatic",
+                                                       "updates.launch_after_update",
+                                                       "updates.testing_latest_only",
+                                                       "updates.source"};
 
 std::optional<std::string> Fingerprint(std::string_view candidate) {
   std::string print;

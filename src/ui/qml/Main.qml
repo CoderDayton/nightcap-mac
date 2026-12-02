@@ -21,6 +21,8 @@ QQC2.ApplicationWindow {
         || (window.activeFocusItem as TextEdit) !== null
 
     readonly property bool unsaved: window.backend.fflags.dirty
+    // Set once the user agreed to stop an update by closing.
+    property bool closeWhileUpdating: false
 
     // Ours over the page area, with resize edges, unless launcher.system_title_bar asks for the desktop's.
     readonly property bool ownTitleBar: {
@@ -111,22 +113,27 @@ QQC2.ApplicationWindow {
     }
     onClosing: close => {
         window.backend.config.flush()
-        if (!window.unsaved)
+        // Unsaved flags ask first, so stopping an update never discards them unasked.
+        if (window.unsaved) {
+            close.accepted = false
+            guard.target = -1
+            guard.open()
             return
-        close.accepted = false
-        guard.target = -1
-        guard.open()
+        }
+        if (window.closeWhileUpdating) {
+            window.closeWhileUpdating = false
+            return
+        }
+        if (window.backend.updates.downloading || window.backend.nightcapUpdates.installing) {
+            close.accepted = false
+            updatingGuard.open()
+        }
     }
     onViewChanged: {
         if (window.view === "servers")
             serversSlot.visited = true
     }
-    Component.onCompleted: {
-        window.backend.start()
-        const automatic = window.backend.config.ready ? window.backend.config.item("updates.automatic") : null
-        if (automatic === null || automatic.value !== false)
-            window.backend.updates.check()
-    }
+    Component.onCompleted: window.backend.start()
 
     Binding {
         target: window.backend.servers
@@ -184,6 +191,22 @@ QQC2.ApplicationWindow {
         app: window.backend.app
         updates: window.backend.updates
         desktop: window.backend.desktop
+    }
+    Ask {
+        id: updatingGuard
+
+        objectName: "updatingGuard"
+        heading: qsTr("Stop the update?")
+        text: window.backend.updates.downloading
+            ? qsTr("Closing stops the Roblox download. It starts again the next time the launcher opens.")
+            : qsTr("Closing stops the Nightcap update. It starts again the next time the launcher opens.")
+        acceptText: qsTr("Close Anyway")
+        rejectText: qsTr("Keep Updating")
+        destructive: true
+        onAccepted: {
+            window.closeWhileUpdating = true
+            window.close()
+        }
     }
     Ask {
         id: guard

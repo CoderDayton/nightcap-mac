@@ -108,6 +108,22 @@ TEST_F(HelperProgramTest, TheGameProgramComesFromTheOverrideOrTheProjectRoot) {
   EXPECT_TRUE(FindGameProgram(MapEnvironment({{"NIGHTCAP_GAME_PROGRAM", (root_ / "missing").string()}})).empty());
 }
 
+TEST(PendingJoinTest, RoundTripsTheStartsArguments) {
+  const std::vector<std::string> join = {"roblox-player:1+launchmode:play+gameinfo:abc", "--vr", "--window-mode",
+                                         "fullscreen"};
+  EXPECT_EQ(DecodePendingJoin(EncodePendingJoin(join)), join);
+  EXPECT_EQ(DecodePendingJoin(EncodePendingJoin({"--play"})), std::vector<std::string>{"--play"});
+}
+
+TEST(PendingJoinTest, NothingUnusableIsCarried) {
+  EXPECT_EQ(EncodePendingJoin({}), "");
+  EXPECT_EQ(EncodePendingJoin({"a\nb"}), "");
+  EXPECT_EQ(EncodePendingJoin({"ok", ""}), "");
+  EXPECT_TRUE(DecodePendingJoin("").empty());
+  EXPECT_TRUE(DecodePendingJoin("a\n\nb").empty());
+  EXPECT_TRUE(DecodePendingJoin(std::string(70000, 'x')).empty());
+}
+
 TEST_F(HelperProgramTest, AMissingLauncherIsAnError) {
   const Result<void> opened = ExecLauncher(
       MapEnvironment({{"NIGHTCAP_LAUNCHER_HELPER", (root_ / "missing").string()}}), LauncherPage::kHome);

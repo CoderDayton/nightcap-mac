@@ -100,6 +100,9 @@ Result<UpdateConfig> LoadUpdateConfig(const std::filesystem::path& path) {
     if (name == "automatic") {
       auto set = SetBool(value, name, &config.automatic);
       if (!set) return fail(path.string() + ": " + set.error().message);
+    } else if (name == "nightcap_automatic") {
+      auto set = SetBool(value, name, &config.nightcap_automatic);
+      if (!set) return fail(path.string() + ": " + set.error().message);
     } else if (name == "launch_after_update") {
       auto set = SetBool(value, name, &ignored);
       if (!set) return fail(path.string() + ": " + set.error().message);

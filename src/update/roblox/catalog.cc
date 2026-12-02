@@ -47,6 +47,34 @@ int CompareVersionNames(std::string_view a, std::string_view b) {
   return 0;
 }
 
+std::string_view StateName(RobloxState state) {
+  switch (state) {
+    case RobloxState::kMissing:
+      return "missing";
+    case RobloxState::kCurrent:
+      return "current";
+    case RobloxState::kAvailable:
+      return "available";
+    case RobloxState::kRequired:
+      return "required";
+  }
+  return "current";
+}
+
+RobloxState AssessRoblox(std::string_view installed, std::string_view newest, int required_after) {
+  if (installed.empty()) return RobloxState::kMissing;
+  if (newest.empty() || CompareVersionNames(newest, installed) <= 0) return RobloxState::kCurrent;
+  // Roblox numbers its releases by the second part: 0.749 is one version after 0.748.
+  const std::vector<std::uint64_t> have = Parts(installed);
+  const std::vector<std::uint64_t> want = Parts(newest);
+  const std::uint64_t from = have.size() > 1 ? have[1] : 0;
+  const std::uint64_t to = want.size() > 1 ? want[1] : 0;
+  const bool newer_major = !have.empty() && !want.empty() && want[0] > have[0];
+  const std::uint64_t behind = to > from ? to - from : 0;
+  if (newer_major || behind > static_cast<std::uint64_t>(std::max(required_after, 0))) return RobloxState::kRequired;
+  return RobloxState::kAvailable;
+}
+
 bool IsClientVersion(std::string_view text) {
   return text.size() == 8 + 16 && text.substr(0, 8) == "version-" && IsLowerHex(text.substr(8), 16);
 }
@@ -90,6 +118,12 @@ Result<Catalog> LoadCatalog(const Path& file) {
   if (profiles == root.end() || !profiles->is_array()) return fail(where + "profiles must be an array");
   Catalog catalog;
   catalog.file_sha256 = Sha256Hex(bytes);
+  if (const auto after = root.find("required_after"); after != root.end()) {
+    if (!after->is_number_integer() || after->get<long long>() < 0 || after->get<long long>() > 100) {
+      return fail(where + "required_after must be an integer from 0 to 100");
+    }
+    catalog.required_after = static_cast<int>(after->get<long long>());
+  }
   for (const nlohmann::json& entry : *profiles) {
     if (!entry.is_object()) continue;
     const auto status = entry.find("status");

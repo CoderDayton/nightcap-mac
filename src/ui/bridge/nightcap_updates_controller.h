@@ -71,6 +71,8 @@ class NightcapUpdatesController : public QObject {
 
  signals:
   void changed();
+  void answered();
+  void installed(bool ok);
 
  private:
   void Ask(bool force);

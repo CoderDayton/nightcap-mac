@@ -14,6 +14,8 @@ namespace nightcap::update {
 
 struct UpdateConfig {
   bool automatic = true;
+  // The launcher installs Nightcap updates without a click; read by the launcher only.
+  bool nightcap_automatic = true;
   bool file_loaded = false;
   std::vector<std::string> warnings;
 };

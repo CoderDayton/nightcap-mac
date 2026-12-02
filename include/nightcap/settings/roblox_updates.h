@@ -9,6 +9,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <vector>
 
 #include "nightcap/base/result.h"
 
@@ -31,5 +32,21 @@ Result<RobloxUpdates> ReadRobloxUpdates(const std::filesystem::path& data_root);
 
 Result<RobloxBuild> CheckLatestRoblox(const std::filesystem::path& updater, std::stop_token stop = {},
                                       std::chrono::milliseconds timeout = std::chrono::seconds(60));
+
+// `nightcap-updater assess`: whether the installed Roblox is missing, current, available (a newer build is
+// out) or required (too old to join games). Never downloads.
+struct RobloxAssessment {
+  std::string state;
+  std::string installed;
+  std::string newest;
+  // Only a Nightcap update can run the newest build.
+  bool newest_rejected = false;
+  // Roblox didn't answer; `newest` is the last build seen.
+  bool stale = false;
+};
+
+Result<RobloxAssessment> AssessInstalledRoblox(const std::filesystem::path& updater, bool online,
+                                               std::stop_token stop = {},
+                                               std::chrono::milliseconds timeout = std::chrono::seconds(60));
 
 }

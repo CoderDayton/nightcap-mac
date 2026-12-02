@@ -730,28 +730,40 @@ int open_launcher(const nightcap::runtime::Environment& environment, const night
   return 1;
 }
 
-// A plain start from the app menu opens the launcher unless launcher.open_game_directly is on. A config that
-// can't be read leaves the decision to the game, which reports the problem.
-bool opens_launcher(const nightcap::runtime::CommandLineOptions& command,
-                    const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths) {
+// Unset when the window can't be shown; an unreadable config leaves the problem for the game to report.
+std::optional<nightcap::config::Settings> launcher_settings(const nightcap::runtime::Environment& environment,
+                                                            const nightcap::runtime::Paths& paths) {
 #ifndef NIGHTCAP_HAS_LAUNCHER
   // A build whose nightcap_launcher shows only dialogs has no launcher window to open.
-  (void)command;
   (void)environment;
   (void)paths;
-  return false;
+  return std::nullopt;
 #else
-  if (!nightcap::runtime::StartsInLauncher(command)) return false;
-  if (nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY")) return false;
-  // Without a desktop or a launcher build there is nothing to open; the game runs as before.
-  if (!nightcap::desktop::HasGraphicalSession(environment)) return false;
+  if (nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY")) return std::nullopt;
+  if (!nightcap::desktop::HasGraphicalSession(environment)) return std::nullopt;
   if (nightcap::runtime::FindHelperProgram(environment, "NIGHTCAP_LAUNCHER_HELPER", "nightcap_launcher").empty()) {
-    return false;
+    return std::nullopt;
   }
-  if (!nightcap::config::EnsureConfigFile(paths.config_file(), paths.config_file_0x())) return false;
+  if (!nightcap::config::EnsureConfigFile(paths.config_file(), paths.config_file_0x())) return std::nullopt;
   const nightcap::config::LoadResult config = nightcap::config::Load(environment, paths.config_file());
-  return config && !config.settings.launcher.open_game_directly && !config.settings.runtime.headless;
+  if (!config || config.settings.runtime.headless) return std::nullopt;
+  return config.settings;
 #endif
+}
+
+// A plain start from the app menu opens the launcher unless launcher.open_game_directly is on.
+bool opens_launcher(const nightcap::runtime::CommandLineOptions& command,
+                    const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths) {
+  if (!nightcap::runtime::StartsInLauncher(command)) return false;
+  const std::optional<nightcap::config::Settings> settings = launcher_settings(environment, paths);
+  return settings && !settings->launcher.open_game_directly;
+}
+
+bool game_running(const nightcap::runtime::Paths& paths) {
+  const auto dir = instance_dir_for(paths);
+  if (!dir) return false;
+  const nightcap::Result<bool> held = nightcap::instance::lock_held(dir->lock_path());
+  return held && *held;
 }
 
 std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths) {
@@ -1207,11 +1219,12 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
 }
 
 #ifdef NIGHTCAP_HAS_UPDATER
-// Lets the updater install or switch the client, then names its executable.
-// Empty when the launch must stop.
+// The installed client's executable, after updating it here when `update` asks for that. Empty when the
+// launch must stop.
 std::filesystem::path installed_client(const nightcap::runtime::Environment& environment,
-                                       const nightcap::runtime::Paths& paths) {
-  const auto updated = nightcap::update::run_startup_update(environment, paths);
+                                       const nightcap::runtime::Paths& paths, bool update) {
+  const nightcap::Result<bool> updated = update ? nightcap::update::run_startup_update(environment, paths)
+                                                : nightcap::Result<bool>(nightcap::update::find_updater(environment).has_value());
   if (!updated) {
     const std::string reason = nightcap::update::describe_update_failure(updated.error().message);
     std::fprintf(stderr, "nightcap: Roblox update preflight failed: %s\n", reason.c_str());
@@ -1275,6 +1288,25 @@ int main(int argc, char** argv, char** envp) {
   if (opens_launcher(command, environment, paths)) {
     return open_launcher(environment, paths, nightcap::runtime::LauncherPage::kHome);
   }
+#ifdef NIGHTCAP_HAS_UPDATER
+  // Roblox updates only in the launcher, which runs this start once it's done; with no launcher, it updates here.
+  bool update_here = false;
+  if (command.executable_index < 0 && !command.child &&
+      !nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY") &&
+      !nightcap::runtime::enabled(environment, nightcap::runtime::kFromLauncherVariable) && !game_running(paths) &&
+      nightcap::update::check_startup_roblox(environment, paths) == nightcap::update::StartupRoblox::kUpdate) {
+    std::vector<std::string> join(argv + 1, argv + argc);
+    if (join.empty()) join.emplace_back("--play");
+    const std::string pending = nightcap::runtime::EncodePendingJoin(join);
+    if (command.window_mode != nightcap::runtime::WindowMode::kHeadless && !pending.empty() &&
+        launcher_settings(environment, paths)) {
+      std::fputs("[nightcap] Roblox needs an update first; opening the launcher\n", stderr);
+      setenv(nightcap::runtime::kPendingJoinVariable, pending.c_str(), 1);
+      return open_launcher(environment, paths, nightcap::runtime::LauncherPage::kHome);
+    }
+    update_here = true;
+  }
+#endif
   // A restart drops the link; without --play the bare command would open the launcher.
   if (g_this_launch.arguments.size() == 1) g_this_launch.arguments.emplace_back("--play");
   nightcap::runtime::ScrubCommandLineLaunchArguments(command, argc, argv);
@@ -1327,9 +1359,8 @@ int main(int argc, char** argv, char** envp) {
     nightcap::darwin::set_opened_link_observer(note_opened_link);
   }
 #ifdef NIGHTCAP_HAS_UPDATER
-  nightcap::update::BackgroundUpdate background_update;
   if (installed) {
-    executable = installed_client(environment, paths);
+    executable = installed_client(environment, paths, update_here);
     if (executable.empty()) return 1;
     // The client calls into frameworks Nightcap has not finished.
     options.unbound_calls_return_zero = true;
@@ -1343,7 +1374,6 @@ int main(int argc, char** argv, char** envp) {
             installed_root.empty() ? std::filesystem::path(NIGHTCAP_DEFAULT_SYSTEM_ROOT) : installed_root;
       }
     }
-    background_update.start(environment, paths);
   }
 #endif
 
@@ -1421,6 +1451,9 @@ int main(int argc, char** argv, char** envp) {
                linker.weak_null_imports().size());
   nightcap::darwin::set_loaded_images(linker.images());
   nightcap::run::apply_client_patches(executable.filename().string(), linker.images().front().header_address);
+  if (nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY")) {
+    nightcap::run::report_client_patterns(linker.images().front().header_address);
+  }
   if (session) {
     static const std::vector<std::string_view> update_flags = nightcap::run::UpdatePromptFlagNames();
     nightcap::run::install_flag_allowance(linker.images().front().header_address, update_flags);

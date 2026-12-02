@@ -6,7 +6,9 @@
 #include <sys/wait.h>
 
 #include <nlohmann/json.hpp>
+#include <sstream>
 #include <utility>
+#include <vector>
 
 #include "nightcap/runtime/text_file.h"
 #include "settings/services/updater_process.h"
@@ -65,6 +67,32 @@ Result<RobloxBuild> CheckLatestRoblox(const fs::path& updater, std::stop_token s
     return fail("the updater gave an answer Settings cannot read");
   }
   return RobloxBuild{line.substr(0, space), line.substr(space + 1)};
+}
+
+Result<RobloxAssessment> AssessInstalledRoblox(const fs::path& updater, bool online, std::stop_token stop,
+                                               std::chrono::milliseconds timeout) {
+  std::vector<std::string> arguments{"assess"};
+  if (!online) arguments.emplace_back("--offline");
+  NIGHTCAP_TRY(finished, RunUpdater(updater, arguments, std::move(stop), timeout));
+  if (!WIFEXITED(finished.status) || WEXITSTATUS(finished.status) != 0) {
+    const std::string reason = LastLine(finished.err);
+    return fail(reason.empty() ? "the updater could not check Roblox" : reason);
+  }
+  std::istringstream words(LastLine(finished.out));
+  RobloxAssessment assessment;
+  words >> assessment.state >> assessment.installed >> assessment.newest;
+  for (std::string flag; words >> flag;) {
+    if (flag == "rejected") assessment.newest_rejected = true;
+    if (flag == "stale") assessment.stale = true;
+  }
+  const bool known = assessment.state == "missing" || assessment.state == "current" ||
+                     assessment.state == "available" || assessment.state == "required";
+  if (!known || assessment.installed.empty() || assessment.newest.empty()) {
+    return fail("the updater gave an answer Settings cannot read");
+  }
+  if (assessment.installed == "-") assessment.installed.clear();
+  if (assessment.newest == "-") assessment.newest.clear();
+  return assessment;
 }
 
 }

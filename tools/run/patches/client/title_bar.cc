@@ -42,6 +42,10 @@ unsigned char* locate_engine_feature(std::span<unsigned char> text, std::span<un
   return refused ? nullptr : getter;
 }
 
+unsigned char* locate_title_bar(std::span<unsigned char> text, std::span<unsigned char> strings) {
+  return locate_engine_feature(text, strings, kCustomTitleBar);
+}
+
 void install_title_bar_patch(std::uintptr_t header_address) {
   PatchLog log("desktop title bar");
   unsigned char* getter = locate_engine_feature(text_section(header_address), text_section(header_address, "__cstring"),

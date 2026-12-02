@@ -24,6 +24,11 @@ inline constexpr std::int16_t X = kAnyByte;
 // `executable` is the main executable's file name, `header_address` its mapped Mach-O header.
 void apply_client_patches(std::string_view executable, std::uintptr_t header_address);
 
+// Runs every patch's search without patching and logs which found their code. A test launch of a
+// Roblox build that isn't listed fails unless all of them do.
+std::vector<std::string_view> missing_client_patterns(std::uintptr_t header_address);
+void report_client_patterns(std::uintptr_t header_address);
+
 // The wrapper every "Sky.Skybox.." name in `strings` is passed to, found from
 // at least six of those loads in `text`. Null when they call more than one.
 unsigned char* locate_sky_load(std::span<unsigned char> text, std::span<unsigned char> strings);
@@ -35,6 +40,7 @@ void install_sky_hook(std::uintptr_t header_address);
 unsigned char* locate_engine_feature(std::span<unsigned char> text, std::span<unsigned char> strings,
                                      std::string_view name);
 
+unsigned char* locate_title_bar(std::span<unsigned char> text, std::span<unsigned char> strings);
 void install_title_bar_patch(std::uintptr_t header_address);
 
 // The renderer's scale lookup. Null unless it matches once.
@@ -68,6 +74,7 @@ void install_http_failure_body(std::uintptr_t header_address);
 
 using QuicRttObserver = void (*)(std::uintptr_t connection, std::uint64_t smoothed_ns);
 void set_quic_rtt_observer(QuicRttObserver observer);
+unsigned char* locate_rtt_update(std::span<unsigned char> text);
 void install_rtt_hook(std::uintptr_t header_address);
 
 struct FrmProfileSite {

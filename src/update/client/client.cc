@@ -9,8 +9,6 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
-#include <sys/eventfd.h>
-#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -51,7 +49,6 @@ constexpr std::size_t kFailureLimit = 400;
 constexpr std::size_t kKeptLineBytes = kLinePrefix.size() + kFailureLimit + 2;
 constexpr std::string_view kUpdaterName = "nightcap-updater";
 constexpr std::size_t kMaximumStateBytes = 1u << 20;
-constexpr auto kTerminateGrace = std::chrono::seconds(5);
 constexpr int kFallbackPollMilliseconds = 50;
 constexpr std::array<std::string_view, 5> kReplacedVariables = {
     "NIGHTCAP_CONFIG_ROOT", "NIGHTCAP_DATA_ROOT", "NIGHTCAP_CACHE_ROOT", "NIGHTCAP_STATE_ROOT",
@@ -249,32 +246,12 @@ Result<int> run_updater(const fs::path& updater, std::vector<std::string> enviro
   return fail(exit_details(status, output.failure()));
 }
 
-void lower_priority() {
-  const auto thread = static_cast<id_t>(::gettid());
-  errno = 0;
-  int current = ::getpriority(PRIO_PROCESS, thread);
-  if (current == -1 && errno != 0) current = 0;
-  (void)::setpriority(PRIO_PROCESS, thread, std::min(current + 10, 19));
-  (void)::syscall(SYS_ioprio_set, 1, ::gettid(), (2 << 13) | 7);
-}
-
 int milliseconds_until(Clock::time_point deadline) {
   const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
   return static_cast<int>(std::clamp<long long>(left, 0, INT_MAX));
 }
 
 void pause_after_poll_error() { std::this_thread::sleep_for(std::chrono::milliseconds(kFallbackPollMilliseconds)); }
-
-bool sleep_or_stop(int wake, std::chrono::milliseconds duration) {
-  const Clock::time_point deadline = Clock::now() + duration;
-  for (;;) {
-    pollfd entry{wake, POLLIN, 0};
-    const int ready = ::poll(&entry, 1, milliseconds_until(deadline));
-    if (ready > 0) return true;
-    if (ready < 0 && errno != EINTR) pause_after_poll_error();
-    if (Clock::now() >= deadline) return false;
-  }
-}
 
 bool exited_unreaped(pid_t pid) {
   siginfo_t info{};
@@ -310,47 +287,45 @@ Waited wait_child(pid_t pid, int pidfd, int wake, std::optional<Clock::time_poin
   }
 }
 
-bool run_background_check(const fs::path& updater, std::vector<std::string>& environment, int wake) {
+// The first stdout line of `nightcap-updater <arguments>`, or nothing when it fails or outlasts `wait`.
+std::optional<std::string> updater_answer(const fs::path& updater, std::vector<std::string> arguments,
+                                          std::vector<std::string> environment, std::chrono::milliseconds wait) {
+  int ends[2] = {-1, -1};
+  if (::pipe2(ends, O_CLOEXEC) != 0) return std::nullopt;
+  UniqueFd read_end(ends[0]);
+  UniqueFd write_end(ends[1]);
+  FileActions actions;
   SpawnAttributes attributes;
-  if (!attributes.reset_signals()) {
-    std::fprintf(stderr, "  [update] cannot start the background check: %s\n", std::strerror(ENOMEM));
-    return false;
-  }
-  const Clock::time_point started = Clock::now();
+  if (!actions.dup2(write_end.get(), STDOUT_FILENO) || !attributes.reset_signals()) return std::nullopt;
   pid_t pid = -1;
-  if (const int spawned = spawn(pid, updater, {"update", "--download-only"}, environment, nullptr, attributes.get());
-      spawned != 0) {
-    std::fprintf(stderr, "  [update] cannot start the background check: %s\n", std::strerror(spawned));
-    return false;
-  }
+  const int spawned = spawn(pid, updater, std::move(arguments), environment, actions.get(), attributes.get());
+  write_end = UniqueFd();
+  if (spawned != 0) return std::nullopt;
   const UniqueFd pidfd(static_cast<int>(::syscall(SYS_pidfd_open, pid, 0)));
-  if (wait_child(pid, pidfd.get(), wake, std::nullopt) != Waited::kExited) {
-    (void)::kill(pid, SIGTERM);
-    if (wait_child(pid, pidfd.get(), -1, Clock::now() + kTerminateGrace) != Waited::kExited) {
-      (void)::kill(pid, SIGKILL);
-    }
-  }
+  const bool exited = wait_child(pid, pidfd.get(), -1, Clock::now() + wait) == Waited::kExited;
+  // Only reads and replaces update.json atomically, so stopping it outright loses nothing.
+  if (!exited) (void)::kill(pid, SIGKILL);
   int status = 0;
-  rusage usage{};
-  while (::wait4(pid, &status, 0, &usage) < 0 && errno == EINTR) {
+  (void)wait_status_of(pid, status);
+  if (!exited || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return std::nullopt;
+  std::string out;
+  std::array<char, 512> buffer{};
+  for (;;) {
+    const ssize_t got = ::read(read_end.get(), buffer.data(), buffer.size());
+    if (got < 0 && errno == EINTR) continue;
+    if (got <= 0 || out.size() > 4096) break;
+    out.append(buffer.data(), static_cast<std::size_t>(got));
   }
-  const double seconds = std::chrono::duration<double>(Clock::now() - started).count();
-  const double cpu = static_cast<double>(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) +
-                     static_cast<double>(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6;
-  const int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-  std::fprintf(stderr, "  [update] background check took %.1f s, %.1f s CPU, peak %ld MiB, status %d\n", seconds,
-               cpu, usage.ru_maxrss / 1024, code);
-  return true;
+  return out.substr(0, out.find('\n'));
 }
 
-void background_worker(fs::path updater, std::vector<std::string> environment, BackgroundSchedule schedule,
-                       int wake, std::atomic<int>* runs) {
-  lower_priority();
-  if (sleep_or_stop(wake, schedule.first)) return;
-  for (;;) {
-    if (run_background_check(updater, environment, wake)) runs->fetch_add(1, std::memory_order_acq_rel);
-    if (sleep_or_stop(wake, schedule.every)) return;
-  }
+// What an `assess` answer ("<state> <installed> <newest> …") means for this start; nothing when it can't be read.
+std::optional<StartupRoblox> choice_for(const std::optional<std::string>& answer) {
+  if (!answer) return std::nullopt;
+  const std::string_view state = std::string_view(*answer).substr(0, answer->find(' '));
+  if (state == "missing" || state == "required") return StartupRoblox::kUpdate;
+  if (state == "current" || state == "available") return StartupRoblox::kPlay;
+  return std::nullopt;
 }
 
 }
@@ -460,38 +435,21 @@ fs::path active_client_executable(const runtime::Paths& paths) {
   return fs::is_regular_file(executable, error) ? executable : fs::path();
 }
 
-BackgroundUpdate::~BackgroundUpdate() { stop(); }
-
-void BackgroundUpdate::start(const runtime::Environment& environment, const runtime::Paths& paths,
-                             BackgroundSchedule schedule) {
-  const std::lock_guard lock(mutex_);
-  if (worker_.joinable()) return;
-  if (schedule.first < std::chrono::milliseconds(0) || schedule.every <= std::chrono::milliseconds(0)) return;
-  if (enabled(environment, "NIGHTCAP_SKIP_UPDATE_CHECK") || enabled(environment, "NIGHTCAP_ISOLATED_CANARY")) return;
-  auto updater = find_updater(environment);
-  if (!updater) return;
-  const int wake = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-  if (wake < 0) return;
-  std::vector<std::string> child =
-      child_environment(paths, {"NIGHTCAP_UPDATE_PARENT_PID=" + std::to_string(::getpid())});
-  try {
-    worker_ = std::thread(background_worker, std::move(*updater), std::move(child), schedule, wake, &runs_);
-  } catch (const std::system_error&) {
-    ::close(wake);
-    return;
+StartupRoblox check_startup_roblox(const runtime::Environment& environment, const runtime::Paths& paths,
+                                   std::chrono::milliseconds online_wait) {
+  if (enabled(environment, "NIGHTCAP_SKIP_UPDATE_CHECK")) return StartupRoblox::kPlay;
+  const auto updater = find_updater(environment);
+  if (!updater) return StartupRoblox::kPlay;
+  const std::vector<std::string> child = child_environment(paths, {});
+  std::optional<std::string> answer = updater_answer(*updater, {"assess"}, child, online_wait);
+  std::optional<StartupRoblox> choice = choice_for(answer);
+  if (!choice) {
+    answer = updater_answer(*updater, {"assess", "--offline"}, child, std::chrono::seconds(15));
+    choice = choice_for(answer);
   }
-  wake_ = wake;
-}
-
-void BackgroundUpdate::stop() {
-  const std::lock_guard lock(mutex_);
-  if (!worker_.joinable()) return;
-  const std::uint64_t one = 1;
-  while (::write(wake_, &one, sizeof(one)) < 0 && errno == EINTR) {
-  }
-  worker_.join();
-  ::close(wake_);
-  wake_ = -1;
+  if (!choice) return active_client_executable(paths).empty() ? StartupRoblox::kUpdate : StartupRoblox::kPlay;
+  std::fprintf(stderr, "  [update] Roblox: %s\n", answer->c_str());
+  return *choice;
 }
 
 }

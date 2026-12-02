@@ -71,6 +71,31 @@ TEST(SingleInstanceTest, TheSecondLaunchPassesThePageItAskedFor) {
       << "an unknown page raises without switching";
 }
 
+TEST(SingleInstanceTest, TheSecondLaunchHandsOverAWaitingJoin) {
+  const ScratchDir runtime;
+  SingleInstance first(SocketIn(runtime));
+  ASSERT_EQ(first.Claim(), Role::kFirst);
+  first.Watch();
+  std::vector<QStringList> joins;
+  int raises = 0;
+  QObject::connect(&first, &SingleInstance::raiseRequested, [&] { ++raises; });
+  QObject::connect(&first, &SingleInstance::joinRequested, [&](const QStringList& join) { joins.push_back(join); });
+  const std::string link = "roblox-player:1+launchmode:play+gameinfo:" + std::string(3000, 'x');
+  for (const std::string& join : {link + "\n--vr", std::string()}) {
+    std::atomic<bool> done{false};
+    std::thread second([&] {
+      SingleInstance other(SocketIn(runtime));
+      (void)other.Claim("token-3", "home", join);
+      done = true;
+    });
+    EXPECT_TRUE(QTest::qWaitFor([&] { return done.load() && raises > 0; }, 10000));
+    second.join();
+    raises = 0;
+  }
+  ASSERT_EQ(joins.size(), 1u) << "a launch without a join hands none over";
+  EXPECT_EQ(joins[0], (QStringList{QString::fromStdString(link), QStringLiteral("--vr")}));
+}
+
 TEST(SingleInstanceTest, ALaunchWithoutATokenStillRaises) {
   const ScratchDir runtime;
   SingleInstance first(SocketIn(runtime));

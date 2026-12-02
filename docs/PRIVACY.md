@@ -8,12 +8,16 @@ What Nightcap stores and what it connects to.
 - **Roblox** is downloaded from Roblox's own servers, and the game talks to
   Roblox the same way it does on a Mac. Roblox's crash and error reporting is
   turned off.
-- **Updates** are checked with Roblox now and then while you play.
-  `updates.automatic: false` turns that off.
+- **Roblox updates** are checked with Roblox each time the launcher opens,
+  and when the game starts without it. Nothing is checked while you play.
+  `updates.automatic: false` keeps the check but waits for you to press
+  Download.
 - **Nightcap's own updates** are looked up on GitHub's public releases
-  (`api.github.com`) when Settings > System opens, at most once every six
-  hours, and whenever you press Check now. The request carries no sign-in.
-  Nothing is downloaded until you press Update.
+  (`api.github.com`) when the launcher opens, at most once every six hours,
+  and whenever you press Check now. The request carries no sign-in. An
+  AppImage installs a new release by itself unless
+  `updates.nightcap_automatic` is `false`; other installs download nothing
+  until you press Update.
 - **Discord** shows the game you're playing, if Discord is open. Game names and
   icons come from Roblox's public website, as do the images a game names for
   its own status. `integrations.discord_rpc.enabled: false` turns it off.

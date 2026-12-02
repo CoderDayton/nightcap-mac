@@ -83,12 +83,16 @@ extern "C" void nightcap_rtt_update(const unsigned char* connection) {
   observer(reinterpret_cast<std::uintptr_t>(connection), read_at<std::uint64_t>(connection + kSmoothedRtt));
 }
 
-void install_rtt_hook(std::uintptr_t header_address) {
-  PatchLog log("quic ping");
-  const std::span<unsigned char> text = text_section(header_address);
+unsigned char* locate_rtt_update(std::span<unsigned char> text) {
   const std::optional<std::size_t> match = find_unique(text, kRttUpdate);
   unsigned char* target = match ? text.data() + *match : nullptr;
-  if (target == nullptr || !stores_smoothed_rtt(target)) return log.skipped();
+  return target != nullptr && stores_smoothed_rtt(target) ? target : nullptr;
+}
+
+void install_rtt_hook(std::uintptr_t header_address) {
+  PatchLog log("quic ping");
+  unsigned char* target = locate_rtt_update(text_section(header_address));
+  if (target == nullptr) return log.skipped();
   nightcap_rtt_resume = target + kRttPrologue;
   log.jump(target, reinterpret_cast<const void*>(&nightcap_rtt_stub));
 }

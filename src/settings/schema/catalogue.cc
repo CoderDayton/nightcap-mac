@@ -308,7 +308,12 @@ std::vector<Setting> Rows() {
       Toggle("integrations.fleasion.clear_cache_on_launch", "Clear Roblox cache on launch",
              "Loads new replacements. Roblox downloads assets again."),
       {.key = "updates.automatic", .control = Control::kToggle, .label = "Update Roblox automatically",
-       .help = "Off keeps the Roblox build you have. Roblox stops old builds from joining after a while.",
+       .help = "The launcher installs new Roblox builds when it opens, never while you play. The first install "
+               "and, with this off, every update wait for Download, even when Roblox is too old to join games.",
+       .default_value = true},
+      {.key = "updates.nightcap_automatic", .control = Control::kToggle, .label = "Update Nightcap automatically",
+       .help = "The launcher installs new Nightcap releases when it opens, never while you play. A Flatpak or "
+               "a distribution package updates through its package manager instead.",
        .default_value = true},
       Toggle("auth.keyring", "Keep the sign-in in the keyring",
              "Saves the Roblox sign-in in your desktop keyring, such as GNOME Keyring or KWallet, when one is "

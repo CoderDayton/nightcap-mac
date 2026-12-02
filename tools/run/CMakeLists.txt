@@ -8,6 +8,7 @@ add_library(nightcap_client_patches STATIC
   patches/client/fflags_trace.cc
   patches/client/self_update.cc
   patches/client/title_bar.cc
+  patches/core/check.cc
   patches/core/image.cc
   patches/core/install.cc
   patches/core/pattern.cc

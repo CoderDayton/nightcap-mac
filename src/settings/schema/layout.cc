@@ -173,9 +173,10 @@ constexpr Row kLauncherRows[] = {
      .section = "Server list"},
     {.keys = At(kLauncherKeys, 5), .label = "Count play time", .hint = "Time in each game, on Servers",
      .section = "Server list"}};
-constexpr std::string_view kUpdateKeys[] = {"updates.automatic"};
+constexpr std::string_view kUpdateKeys[] = {"updates.automatic", "updates.nightcap_automatic"};
 constexpr Row kUpdateRows[] = {
-    {.keys = At(kUpdateKeys, 0), .label = "Automatic updates", .hint = "Off keeps the Roblox build you have"}};
+    {.keys = At(kUpdateKeys, 0), .label = "Update Roblox", .hint = "When the launcher opens; off waits for Download"},
+    {.keys = At(kUpdateKeys, 1), .label = "Update Nightcap", .hint = "When the launcher opens; off waits for Update"}};
 constexpr std::string_view kSignInKeys[] = {"auth.keyring"};
 constexpr Row kSignInRows[] = {
     {.keys = At(kSignInKeys, 0), .label = "Keyring", .hint = "Keep the Roblox sign-in in your desktop keyring"}};

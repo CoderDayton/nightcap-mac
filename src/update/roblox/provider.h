@@ -72,6 +72,17 @@ class RobloxProduct final : public Product {
   Result<void> LoadCatalogNow();
   const Catalog& catalog() const { return catalog_; }
   Result<ReleaseInfo> CheckLatest();
+  struct Assessment {
+    RobloxState state = RobloxState::kMissing;
+    std::string installed;
+    std::string newest;
+    // The newest build failed its test launch with this Nightcap; only a Nightcap update can run it.
+    bool newest_rejected = false;
+    // Roblox was asked but didn't answer; `newest` is the last build seen.
+    bool stale = false;
+  };
+  // Never downloads. `online` asks Roblox for its newest build; otherwise the last one seen is used.
+  Result<Assessment> Assess(const Store& store, bool online);
   Result<PayloadSummary> VerifyCurrent(const Store& store);
   Result<PayloadSummary> Rollback(const Store& store);
   Result<nlohmann::json> Status(const Store& store);
@@ -93,7 +104,7 @@ class RobloxProduct final : public Product {
     std::uint64_t file_count = 0;
   };
 
-  Result<Inspection> Inspect(const Store& store, bool cheap);
+  Result<Inspection> Inspect(const Store& store);
   Result<void> VerifyManifestPayload(const Store& store, const nlohmann::json& manifest);
   bool IsListed(const PayloadMetadata& metadata) const;
   Path DigestCache() const { return env_.cache_root / "update" / "digests"; }
@@ -101,6 +112,7 @@ class RobloxProduct final : public Product {
   std::string CanonicalExecutable(const Path& payload_dir) const;
   Result<RuntimeIdentity> Runtime() const;
   Path RejectionMarker(const Store& store, const std::string& payload_id) const;
+  bool RejectedRecently(const Store& store, const std::string& client_version) const;
   CanaryConfig CanarySettings() const;
 
   RobloxEnvironment env_;

@@ -74,6 +74,7 @@ void NightcapUpdatesController::Ask(bool force) {
           error_ = tr("Cannot check for a new Nightcap: %1").arg(ToQString(answer.error().message));
         }
         emit changed();
+        if (answer) emit answered();
       },
       OnQuit::kCancel);
 }
@@ -98,6 +99,7 @@ void NightcapUpdatesController::OnFinished(bool ok, const QString& error) {
     error_ = tr("Nightcap was not updated: %1").arg(error);
   }
   emit changed();
+  emit installed(ok);
 }
 
 void NightcapUpdatesController::dismiss() {

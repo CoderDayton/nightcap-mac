@@ -7,7 +7,8 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
 // Across the bottom of every page: what Nightcap is doing, "Skip launcher", Play in VR and Play
-// (Restart while a change waits for one). Before there's a Roblox, Home holds Download and the dock links it.
+// (Restart while a change waits for one, Join game while a start waits for a Roblox update). Before there's a
+// Roblox, Home holds Download and the dock links it.
 Rectangle {
     id: dock
 
@@ -18,6 +19,9 @@ Rectangle {
     readonly property UpdatesController updates: dock.backend.updates
     readonly property LaunchController launch: dock.backend.launch
     readonly property RestartController restart: dock.backend.restart
+    readonly property NightcapUpdatesController nightcap: dock.backend.nightcapUpdates
+    readonly property bool joining: dock.backend.pendingJoin
+    readonly property bool tooOld: dock.updates.required && !dock.missing
     readonly property SettingItem skip: dock.backend.config.ready ? dock.backend.config.item("launcher.open_game_directly") : null
     readonly property bool downloading: dock.updates.downloading
     readonly property bool missing: dock.updates.notInstalled
@@ -35,11 +39,20 @@ Rectangle {
         : !dock.launch.available ? qsTr("Nightcap's game program wasn't found")
         : !dock.updates.known ? qsTr("Looking for Roblox…")
         : dock.missing ? qsTr("Roblox isn't installed")
+        : dock.updates.needsNightcap && dock.nightcap.newer
+            ? qsTr("Roblox %1 needs Nightcap %2").arg(dock.updates.newer).arg(dock.nightcap.latest)
+        : dock.updates.needsNightcap ? qsTr("Roblox %1 needs a Nightcap update that isn't out yet").arg(dock.updates.newer)
+        : dock.tooOld ? qsTr("Roblox %1 is too old to join games").arg(dock.updates.installedName)
         : dock.updates.newer !== "" ? qsTr("Roblox %1 is out").arg(dock.updates.newer)
         : qsTr("Ready to play")
     readonly property string detail: dock.error !== "" ? qsTr("Click to dismiss")
-        : dock.missing && !dock.running ? qsTr("Download it to play")
-        : dock.updates.newer !== "" && !dock.running ? qsTr("Download it now, or Play installs it first")
+        : dock.running && (dock.tooOld || dock.updates.newer !== "") ? qsTr("It installs once the game closes")
+        : dock.running ? ""
+        : dock.missing ? qsTr("Download it to play")
+        : dock.updates.needsNightcap && dock.nightcap.newer ? qsTr("Update Nightcap in Settings, then Roblox follows")
+        : dock.updates.needsNightcap ? qsTr("Play still tries the Roblox you have")
+        : dock.tooOld ? qsTr("Download the new one to join games")
+        : dock.updates.newer !== "" ? qsTr("The one you have still joins games")
         : dock.canPlay ? qsTr("Roblox is up to date")
         : ""
     readonly property string tone: dock.error !== "" ? "bad"
@@ -121,6 +134,7 @@ Rectangle {
 
                         objectName: "downloadNow"
                         visible: dock.error === "" && (dock.updates.newer !== "" || dock.missing) && !dock.running
+                            && !dock.updates.needsNightcap
                         enabled: dock.updates.canDownload
                         text: qsTr("Download")
                         onClicked: dock.updates.download()
@@ -142,7 +156,10 @@ Rectangle {
 
             Words {
                 Layout.fillWidth: true
-                text: dock.updates.percent >= 0 ? qsTr("Downloading Roblox… %1%").arg(dock.updates.percent)
+                text: dock.joining
+                    ? (dock.updates.percent >= 0 ? qsTr("Updating Roblox, then joining… %1%").arg(dock.updates.percent)
+                        : qsTr("Updating Roblox, then joining…"))
+                    : dock.updates.percent >= 0 ? qsTr("Downloading Roblox… %1%").arg(dock.updates.percent)
                     : qsTr("Downloading Roblox…")
                 elide: Text.ElideRight
                 font.pixelSize: Style.textBody
@@ -210,13 +227,16 @@ Rectangle {
             Layout.preferredWidth: dock.restartable ? -1 : Style.px(dock.narrow ? 96 : 150)
             primary: true
             glyph: dock.restartable ? "reset" : "play"
-            text: dock.restartable ? qsTr("Restart") : qsTr("Play")
-            tip: dock.restartable ? qsTr("Closes the game and starts it again with the new settings") : ""
+            text: dock.restartable ? qsTr("Restart") : dock.joining ? qsTr("Join game") : qsTr("Play")
+            tip: dock.restartable ? qsTr("Closes the game and starts it again with the new settings")
+                : dock.joining ? qsTr("Joins now with the Roblox you have") : ""
             blocked: dock.missing && !dock.restartable ? qsTr("Download Roblox first") : ""
             enabled: dock.restartable || dock.canPlay
             onClicked: {
                 if (dock.restartable)
                     dock.restart.restart()
+                else if (dock.canPlay && dock.joining)
+                    dock.backend.joinNow()
                 else if (dock.canPlay)
                     dock.launch.play(false)
             }

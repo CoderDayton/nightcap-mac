@@ -20,7 +20,8 @@ struct RunOptions {
   bool startup_preflight = false;
   bool no_latest_check = false;
   bool skip_canary = false;
-  bool download_only = false;
+  // Started without a click: keeps a rollback and skips builds that already failed their test launch.
+  bool automatic = false;
 };
 
 struct PayloadSummary {

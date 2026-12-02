@@ -47,6 +47,20 @@ std::string Label(const std::string& version, const std::string& client_version)
   return "Roblox " + version + " (" + client_version + ")";
 }
 
+void RecordLatest(const Path& state_path, const ReleaseInfo& discovered) {
+  (void)UpdateState(state_path, [&](nlohmann::json& state) {
+    state["metadata_status"] = "available";
+    state["checked_at"] = NowEpoch();
+    const std::string seen = state.contains("latest_seen") && state["latest_seen"].is_object()
+                                 ? JsonString(state["latest_seen"], "version_name")
+                                 : std::string();
+    if (seen.empty() || CompareVersionNames(discovered.version_name, seen) > 0) {
+      state["latest_seen"] = {{"version_name", discovered.version_name},
+                              {"client_version", discovered.client_version}};
+    }
+  });
+}
+
 }  // namespace
 
 Result<ReleaseInfo> ParseDiscoveryResponse(std::string_view body) {
@@ -142,7 +156,7 @@ Result<RuntimeIdentity> RobloxProduct::Runtime() const {
   return *runtime_identity_;
 }
 
-Result<RobloxProduct::Inspection> RobloxProduct::Inspect(const Store& store, bool cheap) {
+Result<RobloxProduct::Inspection> RobloxProduct::Inspect(const Store& store) {
   Inspection result;
   NIGHTCAP_TRY(manifest, store.ReadManifest(store.current_path()));
   if (!manifest) {
@@ -181,11 +195,9 @@ Result<RobloxProduct::Inspection> RobloxProduct::Inspect(const Store& store, boo
   result.listed = IsListed(*metadata);
   const std::string approval = JsonString(*manifest, "approval_path");
   result.has_approval_reference = !approval.empty();
-  if (!cheap) {
-    if (auto executable = VerifyExecutable(directory, *metadata, DigestCache()); !executable) {
-      result.problem = executable.error().message;
-      return result;
-    }
+  if (auto executable = VerifyExecutable(directory, *metadata, DigestCache()); !executable) {
+    result.problem = executable.error().message;
+    return result;
   }
   if (!result.listed) {
     if (!result.has_approval_reference) {
@@ -199,7 +211,7 @@ Result<RobloxProduct::Inspection> RobloxProduct::Inspect(const Store& store, boo
     }
   }
   result.runnable = true;
-  if (!cheap && !manifest->contains("payload_sha256")) {
+  if (!manifest->contains("payload_sha256")) {
     nlohmann::json filled = *manifest;
     filled["payload_sha256"] = metadata->executable_sha256;
     (void)store.WriteCurrentOnly(*manifest, filled);
@@ -229,7 +241,7 @@ Result<PayloadSummary> RobloxProduct::VerifyCurrent(const Store& store) {
   NIGHTCAP_TRY_VOID(LoadCatalogNow());
   NIGHTCAP_TRY(pair, store.ReadPair());
   if (!pair.current) return fail("no payload is installed");
-  NIGHTCAP_TRY(inspection, Inspect(store, false));
+  NIGHTCAP_TRY(inspection, Inspect(store));
   if (!inspection.runnable) return fail(inspection.problem);
   return *inspection.installed;
 }
@@ -242,6 +254,60 @@ Result<nlohmann::json> RobloxProduct::Status(const Store& store) {
   status["current"] = pair.current ? *pair.current : nlohmann::json(nullptr);
   status["previous_good"] = pair.previous_good ? *pair.previous_good : nlohmann::json(nullptr);
   return status;
+}
+
+Result<RobloxProduct::Assessment> RobloxProduct::Assess(const Store& store, bool online) {
+  NIGHTCAP_TRY_VOID(LoadCatalogNow());
+  NIGHTCAP_TRY(inspected, Inspect(store));
+  Assessment result;
+  if (inspected.runnable) result.installed = inspected.installed->version_name;
+  const Path state_path = store.root() / "update.json";
+  std::string newest_client;
+  if (online) {
+    if (auto discovered = env_.discover()) {
+      // An update holding the store writes update.json too; only write it when nothing else does.
+      if (const auto lock = store.Lock()) RecordLatest(state_path, *discovered);
+      result.newest = discovered->version_name;
+      newest_client = discovered->client_version;
+    } else {
+      result.stale = true;
+      Log("[native-updater] warning: update metadata is temporarily unavailable: " + discovered.error().message);
+    }
+  }
+  if (result.newest.empty()) {
+    const nlohmann::json state = LoadStateOrEmpty(state_path);
+    if (const auto seen = state.find("latest_seen"); seen != state.end() && seen->is_object()) {
+      result.newest = JsonString(*seen, "version_name");
+      newest_client = JsonString(*seen, "client_version");
+    }
+  }
+  // A Nightcap update can name a newer supported build before anything asked Roblox.
+  if (const CatalogProfile* preferred = catalog_.Preferred();
+      preferred != nullptr && CompareVersionNames(preferred->version_name, result.newest) > 0) {
+    result.newest = preferred->version_name;
+    newest_client = preferred->client_version;
+  }
+  result.state = AssessRoblox(result.installed, result.newest, catalog_.required_after);
+  if (!newest_client.empty() && catalog_.Find(result.newest, newest_client) == nullptr) {
+    result.newest_rejected = RejectedRecently(store, newest_client);
+  }
+  return result;
+}
+
+bool RobloxProduct::RejectedRecently(const Store& store, const std::string& client_version) const {
+  // Markers are named <payload id>-<runtime>-<key>.txt, and a payload id starts with its client version.
+  const std::string tail = RejectionMarker(store, "").filename().string();
+  const std::string head = client_version + "-";
+  std::error_code error;
+  for (std::filesystem::directory_iterator it(RejectionDirectory(), error), end; !error && it != end;
+       it.increment(error)) {
+    const std::string name = it->path().filename().string();
+    if (!name.starts_with(head) || !name.ends_with(tail)) continue;
+    std::error_code time_error;
+    const auto written = std::filesystem::last_write_time(it->path(), time_error);
+    if (!time_error && std::filesystem::file_time_type::clock::now() - written < kRejectionLifetime) return true;
+  }
+  return false;
 }
 
 Result<PayloadSummary> RobloxProduct::Rollback(const Store& store) {
@@ -295,21 +361,21 @@ Result<Plan> RobloxProduct::MakePlan(RunContext& context) {
   const Store& store = *context.store;
   const Path& state_path = context.state_path;
   Plan plan;
-  const bool background = options.startup_preflight || options.download_only;
-  NIGHTCAP_TRY(inspected, Inspect(store, options.download_only));
+  const bool background = options.startup_preflight || options.automatic;
+  NIGHTCAP_TRY(inspected, Inspect(store));
   if (inspected.runnable) plan.current = inspected.installed;
 
   if (!context.config.automatic && background) {
     (void)UpdateState(state_path, [](nlohmann::json& state) { state["phase"] = "disabled"; });
     plan.phase = "disabled";
-    if (inspected.runnable || options.download_only) {
+    if (inspected.runnable) {
       plan.finished = true;
       plan.message = "automatic Roblox updates are disabled";
       return plan;
     }
     auto restored = Rollback(store);
     if (restored) {
-      NIGHTCAP_TRY(again, Inspect(store, false));
+      NIGHTCAP_TRY(again, Inspect(store));
       if (again.runnable) {
         plan.finished = true;
         plan.message = "automatic Roblox updates are disabled; using the installed Roblox " + restored->version_name +
@@ -323,7 +389,6 @@ Result<Plan> RobloxProduct::MakePlan(RunContext& context) {
   }
 
   std::optional<ReleaseInfo> latest;
-  bool discovery_failed = false;
   if (!(options.no_latest_check || options.startup_preflight)) {
     const auto started = std::chrono::steady_clock::now();
     auto discovered = env_.discover();
@@ -335,19 +400,8 @@ Result<Plan> RobloxProduct::MakePlan(RunContext& context) {
     }
     if (discovered) {
       latest = *discovered;
-      (void)UpdateState(state_path, [&](nlohmann::json& state) {
-        state["metadata_status"] = "available";
-        state["checked_at"] = NowEpoch();
-        const std::string seen =
-            state.contains("latest_seen") && state["latest_seen"].is_object() ? JsonString(state["latest_seen"], "version_name")
-                                                                                : std::string();
-        if (seen.empty() || CompareVersionNames(discovered->version_name, seen) > 0) {
-          state["latest_seen"] = {{"version_name", discovered->version_name},
-                                  {"client_version", discovered->client_version}};
-        }
-      });
+      RecordLatest(state_path, *discovered);
     } else {
-      discovery_failed = true;
       (void)UpdateState(state_path, [](nlohmann::json& state) { state["metadata_status"] = "unavailable"; });
       Log("[native-updater] warning: update metadata is temporarily unavailable: " + discovered.error().message);
     }
@@ -362,6 +416,11 @@ Result<Plan> RobloxProduct::MakePlan(RunContext& context) {
     (void)UpdateState(state_path, [](nlohmann::json& value) { value.erase("held_back"); });
     held.reset();
   }
+  // No build the user rolled back from, nor an older one, comes back without a click.
+  const auto held_from = [&](const std::string& version_name) {
+    return held && CompareVersionNames(version_name, held->version_name) <= 0;
+  };
+  if (latest && held_from(latest->version_name)) latest.reset();
 
   if (state.contains("latest_downloaded")) {
     if (const auto downloaded = PayloadSummary::FromJson(state["latest_downloaded"])) {
@@ -381,14 +440,8 @@ Result<Plan> RobloxProduct::MakePlan(RunContext& context) {
   }
   plan.latest = latest;
 
-  if (options.download_only && !latest) {
-    plan.finished = true;
-    plan.message = "cannot discover a newer Roblox release";
-    plan.phase = discovery_failed ? "metadata-unavailable" : "current";
-    return plan;
-  }
-
   const CatalogProfile* preferred = catalog_.Preferred();
+  if (preferred != nullptr && held_from(preferred->version_name)) preferred = nullptr;
   const bool latest_newer =
       latest && (!plan.current || CompareVersionNames(latest->version_name, plan.current->version_name) > 0);
   const bool preferred_newer =
@@ -396,7 +449,7 @@ Result<Plan> RobloxProduct::MakePlan(RunContext& context) {
   if (plan.current && !latest_newer && !preferred_newer) {
     plan.finished = true;
     plan.message = "Roblox " + plan.current->version_name + " is installed";
-    plan.run_gc = !options.download_only;
+    plan.run_gc = true;
     return plan;
   }
 

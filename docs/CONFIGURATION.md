@@ -141,7 +141,8 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `integrations.discord_rpc.text.{browsing,joining,playing,unknown_place}` | English text | `NIGHTCAP_DISCORD_RPC_TEXT_*` | up to 128 characters; `{place_name}`, `{creator_name}`, `{place_icon}` expand. A line expanding an empty placeholder is left out |
 | `integrations.discord_rpc.text.{title,state}` | `Roblox`, `by {creator_name}` | `NIGHTCAP_DISCORD_RPC_TEXT_TITLE`, `..._STATE` | may be `""` |
 | `integrations.discord_rpc.images.{large,large_text,small,small_text}` | `{place_icon}`, `{place_name}`, `roblox_small`, `Roblox` | `NIGHTCAP_DISCORD_RPC_IMAGE_*` | an `https://` URL or an asset key; `large: ""` hides both images |
-| `updates.automatic` | `true` | | read by the updater. `false` stops background downloads and startup updates; a first install then fails because no client exists |
+| `updates.automatic` | `true` | | the launcher installs a newer Roblox when it opens, and once the game closes if it is running. The first install always waits for Download. `false` waits for Download, even when Roblox is too old to join games. Either way the launcher checks, and never undoes a rollback by itself |
+| `updates.nightcap_automatic` | `true` | | the launcher installs a newer Nightcap AppImage when it opens. Packages ask for a password, so they wait for Update; the Flatpak, Nix and distribution packages update through their package manager |
 | `vr.mode` | `off` | `NIGHTCAP_VR` | `off`, `on` or `auto`: play in an OpenXR headset. The `vr.*` keys are described in [VR](VR.md#settings) |
 | `vr.runtime` | `auto` | `NIGHTCAP_VR_RUNTIME` | `auto`, `steamvr`, `monado`, `wivrn` or a runtime manifest path |
 | `vr.render_scale` | `100` | `NIGHTCAP_VR_RENDER_SCALE` | percent of the runtime's recommended eye size, 25 to 200 |
@@ -195,7 +196,7 @@ Beyond the config variables above.
 | `NIGHTCAP_METAL=0` | force OpenGL instead of Metal on Vulkan (`--graphics opengl`). Unset, `FFlagDebugGraphicsPreferOpenGL: true` in `fflags.json` does the same |
 | `NIGHTCAP_VULKAN_DEVICE` | pick the Vulkan device by name; discrete GPUs come first otherwise |
 | `NIGHTCAP_CAMERA=1` | let the client see cameras; off otherwise |
-| `NIGHTCAP_SKIP_UPDATE_CHECK=1` | no startup update and no background check |
+| `NIGHTCAP_SKIP_UPDATE_CHECK=1` | the game doesn't check Roblox at start |
 | `NIGHTCAP_KEEP_MIMALLOC_ENV=1` | keep inherited `MIMALLOC_*` variables, which are cleared by default |
 | `NIGHTCAP_PIN_MAIN=0` | stop pinning the client's main thread to performance cores on hybrid CPUs (10 s after start) |
 | `NIGHTCAP_DISABLE_SESSION_LOG=1` | write no session log |
@@ -236,7 +237,10 @@ nightcap [--add-to-app-menu] [--open-roblox-links]
 With no arguments it opens the launcher (Home), unless
 `launcher.open_game_directly` or `runtime.headless` is on, there is no desktop
 session, or the build has no launcher window. `--play`, any option below or a link
-starts the game instead. With no executable it updates and runs the installed client. A link opens in
+starts the game instead. With no executable it runs the installed client. If that client is missing or too old
+to join games, the launcher opens instead, updates it (a first install waits for Download) and then joins (Join game joins at once); without a launcher
+window the update runs first in a progress window. The check asks Roblox for 3 s at most, then uses the newest build
+it saw last. Starts from the launcher skip it. A link opens in
 it, or is handed to the Nightcap already running (a second launch otherwise
 exits with "already running"). Only one link per run.
 
@@ -263,7 +267,8 @@ erased from the process's arguments after parsing.
 
 | Command | Effect |
 |---|---|
-| `update [--startup-preflight] [--no-latest-check] [--skip-canary] [--download-only]` | install or update the client; prints the active payload ID. `--startup-preflight` never asks Roblox for the latest build; `--download-only` runs at low priority, exits if its parent died and does not wait for a lock |
+| `update [--startup-preflight] [--no-latest-check] [--skip-canary] [--automatic]` | install or update the client; prints the active payload ID. `--startup-preflight` never asks Roblox for the latest build; `--automatic` (the launcher's own installs) keeps a rolled-back build and skips one that failed its test launch |
+| `assess [--offline]` | print `<state> <installed> <newest> [rejected] [stale]` without downloading. The state is `missing`, `current`, `available` (newer build out, this one still joins) or `required` (more than `required_after` minor versions behind, or an older major version). `rejected`: the newest build failed its test launch with this Nightcap. `stale`: Roblox didn't answer, so `<newest>` is the newest build seen last. `--offline` uses that build instead of asking Roblox |
 | `check-latest` | print the published version name and client version |
 | `verify-current` | fully verify the installed client; prints its payload ID |
 | `status` | print `update.json`, `current.json` and `previous_good.json` as JSON |
@@ -276,7 +281,9 @@ soon as it verifies. Any other build runs two test launches of `nightcap`
 (isolated home, XDG roots and instance lock; the game window shows for about
 8 s; exit 5 s after the first frame) and is stored with a receipt tied to
 that client and that `nightcap`. A failed build is remembered for 6 hours. A
-rolled-back build is held back until Roblox publishes a newer one. Old builds
+rolled-back build is held back until Roblox publishes a newer one. `required_after`
+in `roblox_compatibility.json` (0 to 100, default 1) sets how many minor versions
+an installed build may fall behind before it counts as too old to join games. Old builds
 are deleted except the current, the previous good, the newest downloaded and
 the held-back one; `NIGHTCAP_KEEP_OLD_PAYLOADS=1` keeps them all. Downloads
 come from `setup.rbxcdn.com`, capped at 1 GiB. The updater takes a lock and

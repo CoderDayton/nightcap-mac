@@ -142,16 +142,5 @@ TEST_F(CliTest, UpdateWithoutNetworkReportsTheInstalledBuild) {
   EXPECT_NE(status.out.find("\"phase\": \"current\""), std::string::npos) << status.out;
 }
 
-TEST_F(CliTest, DownloadOnlyExitsWhenTheParentIsGone) {
-  const pid_t dead = fork();
-  if (dead == 0) _exit(0);
-  int status = 0;
-  waitpid(dead, &status, 0);
-  const CommandResult result = Run({"update", "--download-only"}, {"NIGHTCAP_UPDATE_PARENT_PID=" + std::to_string(dead)});
-  EXPECT_EQ(result.code, 0);
-  EXPECT_TRUE(result.err.empty()) << result.err;
-  EXPECT_FALSE(std::filesystem::exists(dir_ / "data" / "update.json"));
-}
-
 }  // namespace
 }  // namespace nightcap::update

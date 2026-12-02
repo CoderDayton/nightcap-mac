@@ -5,6 +5,7 @@
 #include <QElapsedTimer>
 
 #include <cstdio>
+#include <cstdlib>
 #include <utility>
 
 #include "app/identity.h"
@@ -13,6 +14,7 @@
 #include "app/single_instance.h"
 #include "bridge/backend.h"
 #include "nightcap/runtime/env.h"
+#include "nightcap/runtime/helper_program.h"
 
 namespace nightcap::ui {
 
@@ -21,9 +23,14 @@ int RunLauncher(const Arguments& arguments, int& argc, char** argv) {
   started.start();
   const runtime::ProcessEnvironment environment;
   BackendOptions options = BackendOptions::FromEnvironment(environment);
+  // The game started from here gets the join as arguments, not this.
+  ::unsetenv(runtime::kPendingJoinVariable);
   SingleInstance instance(SingleInstance::SocketFor(environment, options.config_root));
   const std::string_view page = arguments.page == StartPage::kHome ? "home" : "settings";
-  if (instance.Claim(environment.GetOr("XDG_ACTIVATION_TOKEN", ""), page) == SingleInstance::Role::kSecond) return 0;
+  if (instance.Claim(environment.GetOr("XDG_ACTIVATION_TOKEN", ""), page,
+                     runtime::EncodePendingJoin(options.pending_join)) == SingleInstance::Role::kSecond) {
+    return 0;
+  }
 
   ChooseRenderer();
   ChoosePlatformTheme();
@@ -38,6 +45,11 @@ int RunLauncher(const Arguments& arguments, int& argc, char** argv) {
   }
   QObject::connect(&instance, &SingleInstance::raiseRequested, &application,
                    [&settings](const QString& token, const QString& asked) { settings.Raise(token, asked); });
+  QObject::connect(&instance, &SingleInstance::joinRequested, &backend, [&backend](const QStringList& join) {
+    std::vector<std::string> start;
+    for (const QString& argument : join) start.push_back(argument.toStdString());
+    backend.SetPendingJoin(std::move(start));
+  });
   instance.Watch();
   ReportFirstFrame(settings.window(), started);
   return QCoreApplication::exec();

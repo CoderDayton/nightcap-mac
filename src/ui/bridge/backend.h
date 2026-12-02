@@ -5,11 +5,15 @@
 
 #include <QObject>
 #include <QString>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
+#include <string>
+#include <vector>
 
 #include "bridge/app_icon_controller.h"
 #include "bridge/app_info.h"
@@ -65,6 +69,10 @@ struct BackendOptions {
   std::optional<std::filesystem::path> updater;
   std::optional<instance::InstanceDir> running;
   std::filesystem::path game_program;
+  // What starts the newly installed Nightcap after its update: the AppImage file, or the game program.
+  std::filesystem::path restart_program;
+  // A start that opened the launcher to update Roblox first; it runs once Roblox can join games.
+  std::vector<std::string> pending_join;
   // Where to look for an OpenXR runtime; nullopt skips the check.
   std::optional<vr::RuntimePlaces> vr_places;
   std::optional<std::string> vr_runtime_forced;
@@ -99,6 +107,7 @@ class Backend : public QObject {
   Q_PROPERTY(nightcap::ui::AppIconController* appIcon READ appIcon CONSTANT)
   Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
   Q_PROPERTY(nightcap::ui::Desktop* desktop READ desktop CONSTANT)
+  Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY joinChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
   Q_PROPERTY(bool statusUndo READ statusUndo NOTIFY statusChanged)
   Q_PROPERTY(int statusSerial READ statusSerial NOTIFY statusChanged)
@@ -131,14 +140,20 @@ class Backend : public QObject {
   QString status() const { return status_; }
   bool statusUndo() const { return status_undo_; }
   int statusSerial() const { return status_serial_; }
+  bool pendingJoin() const { return !pending_join_.empty(); }
+  // A start from a second launcher, or the game, that waits for a Roblox update.
+  void SetPendingJoin(std::vector<std::string> arguments);
 
   Q_INVOKABLE void start();
   Q_INVOKABLE void activate();
   Q_INVOKABLE void say(const QString& status);
   Q_INVOKABLE void clearStatus();
+  // Runs the waiting start now, even with Roblox out of date.
+  Q_INVOKABLE void joinNow();
 
  signals:
   void statusChanged();
+  void joinChanged();
   void clearCacheRequested();
   // The game window showed after Play: "keep", "minimize" or "close", from launcher.after_play.
   void gameShown(const QString& after_play);
@@ -148,6 +163,11 @@ class Backend : public QObject {
   void CheckVrRuntime();
   void SetStatus(const QString& status, bool undo);
   QString Stored(const char* key) const;
+  bool StoredBool(const char* key) const;
+  void AutoUpdate();
+  bool TryInstallNightcap();
+  void JoinIfReady();
+  bool RestartIntoJoin();
 
   BackendOptions options_;
   Worker worker_;
@@ -172,6 +192,14 @@ class Backend : public QObject {
   AppIconController* app_icon_;
   LinksController* links_;
   FileWatch* watch_ = nullptr;
+  FileWatch* installed_watch_ = nullptr;
+  QTimer* game_watch_ = nullptr;
+  std::vector<std::string> pending_join_;
+  // Waits for the game to close before installing anything.
+  bool waiting_for_game_ = false;
+  // Each automatic install runs once per newest build, so a failed one isn't retried in a loop.
+  std::set<QString> roblox_tried_;
+  bool nightcap_tried_ = false;
   QString status_;
   bool status_undo_ = false;
   int status_serial_ = 0;

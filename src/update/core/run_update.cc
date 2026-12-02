@@ -34,10 +34,7 @@ std::optional<PayloadSummary> PayloadSummary::FromJson(const nlohmann::json& val
   return summary;
 }
 
-std::chrono::milliseconds RunLockWait(const RunOptions& options) {
-  if (options.download_only) return std::chrono::milliseconds(0);
-  return std::chrono::minutes(10);
-}
+std::chrono::milliseconds RunLockWait(const RunOptions&) { return std::chrono::minutes(10); }
 
 namespace {
 
@@ -234,7 +231,7 @@ class Runner {
   Result<void> RunCandidates(const Plan& plan) {
     std::vector<std::string> reasons;
     std::set<std::string> examined;
-    const bool background = options_.startup_preflight || options_.download_only;
+    const bool background = options_.startup_preflight || options_.automatic;
     for (const Candidate& candidate : plan.candidates) {
       const std::string label = Label(candidate.release.version_name, candidate.release.client_version);
       std::optional<StagedPayload> payload;
@@ -255,11 +252,6 @@ class Runner {
       if (background && product_.PriorRejection(context_, *payload)) {
         reasons.push_back(label + " already failed its test launch with this Nightcap");
         continue;
-      }
-      if (options_.download_only) {
-        message_ = display_ + " " + candidate.release.version_name + " is downloaded for the next launch";
-        phase_ = "ready";
-        return {};
       }
       SetPhase("verifying");
       progress_.Send("Verifying " + display_ + "...");
@@ -347,7 +339,7 @@ class Runner {
   }
 
   std::string CollectGarbage(const std::set<std::string>& examined) {
-    if (options_.download_only || KeepOldPayloads()) return {};
+    if (KeepOldPayloads()) return {};
     auto pair = store_.ReadPair();
     if (!pair) {
       Log("[native-updater] warning: skipped cleanup: " + pair.error().message);

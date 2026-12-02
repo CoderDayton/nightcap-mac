@@ -6,8 +6,12 @@
 #include "bridge/pages.h"
 #include "bridge/value_convert.h"
 
+#include <QCoreApplication>
 #include <QTimer>
 
+#include <utility>
+
+#include "nightcap/instance/spawn.h"
 #include "nightcap/runtime/build_info.h"
 #include "nightcap/runtime/helper_program.h"
 #include "nightcap/runtime/paths.h"
@@ -68,6 +72,11 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
   options.updater = update::find_updater(environment);
   options.running = instance::InstanceDir::from_environment();
   options.game_program = runtime::FindGameProgram(environment);
+  const std::string appimage = environment.GetOr("APPIMAGE", "");
+  options.restart_program = options.appimage && std::filesystem::path(appimage).is_absolute()
+                                ? std::filesystem::path(appimage)
+                                : options.game_program;
+  options.pending_join = runtime::DecodePendingJoin(environment.GetOr(runtime::kPendingJoinVariable, ""));
   options.vr_places = vr::RuntimePlaces{paths.home(), environment.Get("XDG_DATA_HOME").value_or(""),
                                         environment.Get("XDG_CONFIG_HOME").value_or(""),
                                         environment.Get("XDG_CONFIG_DIRS").value_or("")};
@@ -103,7 +112,8 @@ Backend::Backend(BackendOptions options, QObject* parent)
       presence_(new PresencePreview(config_, this)),
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
       app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)),
-      links_(new LinksController(options_.links, this)) {
+      links_(new LinksController(options_.links, this)),
+      pending_join_(options_.pending_join) {
   app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);
   servers_->set_thumbnail_dir(options_.thumbnails);
   connect(config_, &ConfigController::actionRequested, this, &Backend::OnAction);
@@ -142,7 +152,36 @@ Backend::Backend(BackendOptions options, QObject* parent)
                             options_.server_history},
                            this);
     connect(watch_, &FileWatch::changed, this, &Backend::activate);
+    // The updater, the game or another launcher can change what is installed.
+    installed_watch_ =
+        new FileWatch({options_.data_root / "current.json", options_.data_root / "update.json"}, this);
+    connect(installed_watch_, &FileWatch::changed, this, [this] {
+      updates_->load();
+      if (!updates_->downloading()) updates_->Assess(false);
+    });
   }
+  connect(updates_, &UpdatesController::assessed, this, [this] {
+    JoinIfReady();
+    AutoUpdate();
+  });
+  connect(updates_, &UpdatesController::downloadFailed, this, &Backend::AutoUpdate);
+  connect(nightcap_updates_, &NightcapUpdatesController::answered, this, &Backend::AutoUpdate);
+  connect(nightcap_updates_, &NightcapUpdatesController::installed, this, [this](bool ok) {
+    if (ok && !pending_join_.empty() && updates_->needsNightcap() && RestartIntoJoin()) return;
+    AutoUpdate();
+  });
+  // Nothing else probes the game once it is up, so its exit would go unseen.
+  game_watch_ = new QTimer(this);
+  game_watch_->setInterval(10000);
+  connect(game_watch_, &QTimer::timeout, restart_, &RestartController::probe);
+  const auto game_closed = [this] {
+    if (waiting_for_game_ && !restart_->running() && !launch_->starting()) AutoUpdate();
+  };
+  connect(restart_, &RestartController::changed, this, game_closed);
+  connect(launch_, &LaunchController::changed, this, game_closed);
+  connect(launch_, &LaunchController::changed, this, [this] {
+    if (!launch_->starting()) JoinIfReady();
+  });
 }
 
 Backend::~Backend() = default;
@@ -152,7 +191,89 @@ void Backend::start() {
   restart_->probe();
   fflags_->load();
   updates_->load();
+  // Every launcher start asks Roblox and GitHub; the toggles only decide whether an update installs by itself.
+  if (options_.online) updates_->Assess(true);
+  nightcap_updates_->load();
   servers_->load();
+}
+
+bool Backend::StoredBool(const char* key) const {
+  const settings::ConfigEditor* editor = config_->editor();
+  const settings::Setting* setting = settings::FindSetting(key);
+  if (editor == nullptr || setting == nullptr) return false;
+  const settings::Value value = settings::EffectiveValue(*setting, editor->Stored(key));
+  const auto* flag = std::get_if<bool>(&value);
+  return flag != nullptr && *flag;
+}
+
+// Only an AppImage replaces itself without a password prompt. Runs once per launcher start.
+bool Backend::TryInstallNightcap() {
+  if (nightcap_tried_ || !StoredBool("updates.nightcap_automatic") || !nightcap_updates_->newer() ||
+      !nightcap_updates_->canInstall() || nightcap_updates_->kind() != QStringLiteral("appimage")) {
+    return false;
+  }
+  nightcap_tried_ = true;
+  nightcap_updates_->install();
+  return true;
+}
+
+void Backend::AutoUpdate() {
+  if (updates_->downloading() || nightcap_updates_->installing()) return;
+  // Nothing installs under a running game, nor one on its way up.
+  waiting_for_game_ = restart_->running() || launch_->starting();
+  if (waiting_for_game_) {
+    game_watch_->start();
+    return;
+  }
+  game_watch_->stop();
+  if (updates_->needsNightcap()) {
+    (void)TryInstallNightcap();
+    return;
+  }
+  // behind() leaves out a missing Roblox: the first install always waits for Download.
+  if (updates_->behind() && !updates_->newestRejected() && StoredBool("updates.automatic") &&
+      roblox_tried_.insert(updates_->newest()).second) {
+    updates_->DownloadAutomatically();
+    return;
+  }
+  (void)TryInstallNightcap();
+}
+
+void Backend::SetPendingJoin(std::vector<std::string> arguments) {
+  if (arguments.empty()) return;
+  pending_join_ = std::move(arguments);
+  emit joinChanged();
+  // The game decided Roblox was too old; ask again before joining or downloading.
+  updates_->Assess(options_.online);
+}
+
+void Backend::JoinIfReady() {
+  if (pending_join_.empty() || updates_->downloading() || updates_->required() || updates_->state().isEmpty()) {
+    return;
+  }
+  joinNow();
+}
+
+void Backend::joinNow() {
+  // A start on its way up would refuse it; the join runs once that start settles.
+  if (pending_join_.empty() || launch_->starting()) return;
+  launch_->Join(std::exchange(pending_join_, {}));
+  emit joinChanged();
+}
+
+// The new Nightcap checks Roblox again on its way into the game.
+// Unsaved flags keep this launcher open; the join then waits for Join game.
+bool Backend::RestartIntoJoin() {
+  if (options_.restart_program.empty() || fflags_->dirty()) return false;
+  instance::LaunchCommand command{options_.restart_program, {options_.restart_program.string()}, {}, {}};
+  for (const std::string& argument : pending_join_) command.arguments.push_back(argument);
+  if (!instance::spawn_detached(command)) return false;
+  pending_join_.clear();
+  emit joinChanged();
+  config_->flush();
+  // exit, not quit: quit asks the window, whose close guards can refuse.
+  QCoreApplication::exit(0);
+  return true;
 }
 
 void Backend::activate() {

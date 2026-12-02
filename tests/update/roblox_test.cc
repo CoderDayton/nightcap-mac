@@ -401,6 +401,7 @@ struct CanaryCase {
 std::string GoodLog(int swap = 20, bool with_signal_after = false) {
   std::string log =
       "[nightcap] patch 'inert crash reporter' applied\n[nightcap] patch 'no client self-update' applied\n"
+      "[nightcap] every client pattern found\n"
       "[window] first Roblox frame presented\n[window] SwapBuffers #1\n[window] SwapBuffers #" +
       std::to_string(swap) + "\n[window] automatic exit requested\n";
   if (with_signal_after) log += "nightcap: signal 11 (Segmentation fault)\n";
@@ -423,6 +424,12 @@ TEST_F(RobloxTest, ReadinessLogTable) {
        CanaryKind::kFail, "readiness marker is missing: [nightcap] patch 'inert crash reporter' applied"},
       {"no self update", Without(GoodLog(), "[nightcap] patch 'no client self-update' applied"), false, 0,
        CanaryKind::kFail, "readiness marker is missing: [nightcap] patch 'no client self-update' applied"},
+      {"no pattern check", Without(GoodLog(), "[nightcap] every client pattern found"), false, 0, CanaryKind::kFail,
+       "readiness marker is missing: [nightcap] every client pattern found"},
+      {"patterns missing",
+       Without(GoodLog(), "[nightcap] every client pattern found") +
+           "[nightcap] client patterns missing: render scale, custom sky\n",
+       false, 0, CanaryKind::kFail, "don't find their code in this Roblox: render scale, custom sky"},
       {"no first frame", Without(GoodLog(), "[window] first Roblox frame presented"), false, 0, CanaryKind::kFail,
        "readiness marker is missing: [window] first Roblox frame presented"},
       {"no exit request", Without(GoodLog(), "[window] automatic exit requested"), false, 0, CanaryKind::kFail,

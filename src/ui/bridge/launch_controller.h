@@ -46,6 +46,8 @@ class LaunchController : public QObject {
   // A roblox: link; a running Nightcap takes it over.
   Q_INVOKABLE void open(const QString& link);
   Q_INVOKABLE void dismissError();
+  // `nightcap` with these arguments: a start that waited for a Roblox update.
+  void Join(std::vector<std::string> arguments);
 
  signals:
   void changed();
