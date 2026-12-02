@@ -4,8 +4,10 @@
 #ifndef NIGHTCAP_GRAPHICS_SURFACE_COMMITS_H_
 #define NIGHTCAP_GRAPHICS_SURFACE_COMMITS_H_
 
+#include <atomic>
 #include <chrono>
 #include <mutex>
+#include <thread>
 #include <utility>
 
 namespace nightcap::graphics {
@@ -37,10 +39,20 @@ class SurfaceCommits {
     std::unique_lock<std::timed_mutex> lock_;
   };
 
-  Hold ForPresent() { return Holding() ? Hold({}) : Hold(std::unique_lock(mutex_)); }
+  // A waiting commit goes first: a presenter swapping back to back would otherwise take the lock straight back and
+  // run the commit out of time. Uncontended, this costs one relaxed load.
+  Hold ForPresent() {
+    if (Holding()) return Hold({});
+    while (commits_waiting_.load(std::memory_order_relaxed) != 0) std::this_thread::yield();
+    return Hold(std::unique_lock(mutex_));
+  }
 
   Hold ForCommit(std::chrono::milliseconds wait = kCommitWait) {
-    return Holding() ? Hold({}) : Hold(std::unique_lock(mutex_, wait));
+    if (Holding()) return Hold({});
+    commits_waiting_.fetch_add(1, std::memory_order_relaxed);
+    std::unique_lock lock(mutex_, wait);
+    commits_waiting_.fetch_sub(1, std::memory_order_relaxed);
+    return Hold(std::move(lock));
   }
 
  private:
@@ -50,6 +62,7 @@ class SurfaceCommits {
   }
 
   std::timed_mutex mutex_;
+  std::atomic<int> commits_waiting_{0};
 };
 
 inline SurfaceCommits& WindowSurfaceCommits() {

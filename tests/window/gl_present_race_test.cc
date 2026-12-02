@@ -5,6 +5,7 @@
 #include <dlfcn.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -28,6 +29,10 @@ void* WaylandSymbol(const char* name) {
 TEST(GlPresentRace, CommitsDuringSwapsKeepTheConnection) {
   if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a window";
   ASSERT_TRUE(host::Start(640, 360, "Nightcap GL race"));
+  // A failed assertion below must not leave the host running for later tests.
+  struct Stopper {
+    ~Stopper() { host::Stop(); }
+  } stopper;
   if (std::string_view(SDL_GetCurrentVideoDriver()) != "wayland") {
     host::Stop();
     GTEST_SKIP() << "Wayland only";
@@ -89,6 +94,59 @@ TEST(GlPresentRace, CommitsDuringSwapsKeepTheConnection) {
   host::CloseWindow(id);
   host::Stop();
   EXPECT_EQ(error, 0) << "the compositor ended the connection";
+  EXPECT_GT(swaps.load(), 100);
+}
+
+// A presenter swapping back to back must not keep the commit lock from a waiting commit. A commit that times out goes
+// ahead unlocked, which is the race above.
+TEST(GlPresentRace, SwapsDoNotStarveCommits) {
+  if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a window";
+  ASSERT_TRUE(host::Start(640, 360, "Nightcap GL commits"));
+  struct Stopper {
+    ~Stopper() { host::Stop(); }
+  } stopper;
+  if (std::string_view(SDL_GetCurrentVideoDriver()) != "wayland") GTEST_SKIP() << "Wayland only";
+  WindowOptions options;
+  options.title = "client";
+  options.width = 640;
+  options.height = 360;
+  options.surface = Surface::kOpenGl;
+  const std::uint32_t id = host::OpenWindow(options);
+  ASSERT_NE(id, 0U);
+  void* context = host::MakeGlContext(id, 3, 2);
+  ASSERT_NE(context, nullptr);
+  ASSERT_TRUE(host::BindGlContext(id, nullptr));
+  host::RevealWindow(id, true);
+
+  std::atomic<bool> stop{false};
+  std::atomic<int> swaps{0};
+  std::thread presenter([&] {
+    if (!host::BindGlContext(id, context)) return;
+    host::ChooseSwapInterval(0);
+    while (!stop.load()) {
+      if (host::PresentGl(id)) swaps.fetch_add(1);
+    }
+    host::BindGlContext(id, nullptr);
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  std::chrono::duration<double> longest{0};
+  int unlocked = 0;
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  for (int i = 0; std::chrono::steady_clock::now() < until; ++i) {
+    const auto asked = std::chrono::steady_clock::now();
+    {
+      const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+      if (!commits.held()) ++unlocked;
+    }
+    longest = std::max<std::chrono::duration<double>>(longest, std::chrono::steady_clock::now() - asked);
+    std::this_thread::sleep_for(std::chrono::microseconds(500));
+    if (i % 100 == 0) host::DispatchEvents();
+  }
+  stop.store(true);
+  presenter.join();
+  host::DropGlContext(context);
+  host::CloseWindow(id);
+  EXPECT_EQ(unlocked, 0) << "commits timed out; the longest waited " << longest.count() * 1000 << " ms";
   EXPECT_GT(swaps.load(), 100);
 }
 
