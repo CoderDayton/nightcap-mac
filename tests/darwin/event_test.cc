@@ -316,10 +316,15 @@ TEST_F(DarwinEvent, NamedSemaphores) {
   EXPECT_EQ(fn<int (*)(const char*)>("_probe_sem_unlink")(name.c_str()), 0);
   EXPECT_EQ(fn<void* (*)(const char*)>("_probe_sem_open")(name.c_str()), kSemFailed);
   EXPECT_EQ(error(), abi::DARWIN_ENOENT);
+  // macOS reads the pointer as a descriptor, so a null one is a bad descriptor.
+  for (const char* call : {"_probe_sem_wait", "_probe_sem_post", "_probe_sem_close"}) {
+    EXPECT_EQ(fn<int (*)(void*)>(call)(nullptr), -1) << call;
+    EXPECT_EQ(error(), abi::DARWIN_EBADF) << call;
+  }
   EXPECT_EQ(fn<void* (*)(const char*)>("_probe_sem_open")("/nightcap-a-name-longer-than-31-chars"), kSemFailed);
   EXPECT_EQ(error(), abi::DARWIN_ENAMETOOLONG);
   EXPECT_EQ(fn<int (*)(void*)>("_probe_sem_post")(kSemFailed), -1);
-  EXPECT_EQ(error(), abi::DARWIN_EINVAL);
+  EXPECT_EQ(error(), abi::DARWIN_EBADF);
 }
 
 TEST_F(DarwinEvent, TermiosRoundTripOnAPty) {

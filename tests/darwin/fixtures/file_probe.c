@@ -63,6 +63,8 @@ int fcntl(int, int, ...);
 int stat(const char*, struct stat*) __asm("_stat$INODE64");
 int fstat(int, struct stat*) __asm("_fstat$INODE64");
 int statfs(const char*, struct statfs*) __asm("_statfs$INODE64");
+int fstatfs(int, struct statfs*) __asm("_fstatfs$INODE64");
+int removexattr(const char*, const char*, int);
 DIR* opendir(const char*) __asm("_opendir$INODE64");
 struct dirent* readdir(DIR*) __asm("_readdir$INODE64");
 int closedir(DIR*);
@@ -146,6 +148,9 @@ int probe_stat(const char* dir) {
   int fd = open(path, 0);
   struct stat by_fd;
   if (fstat(fd, &by_fd) != 0 || by_fd.st_ino != st.st_ino || by_fd.st_dev != st.st_dev) return 6;
+  // The kernel reports a null result buffer as a bad address.
+  if (fstat(fd, 0) != -1 || *__error() != 14) return 10;
+  if (fstatfs(fd, 0) != -1 || *__error() != 14) return 11;
   close(fd);
   if (stat("/nonexistent/nightcap", &st) != -1 || *__error() != 2) return 7;
   struct statfs fs;
@@ -179,6 +184,9 @@ int probe_directory(const char* parent) {
   if (strcmp(list[0]->d_name, ".") || strcmp(list[2]->d_name, "a.txt") || strcmp(list[3]->d_name, "b.txt")) return 5;
   for (int i = 0; i < count; ++i) free(list[i]);
   free(list);
+  // macOS opens the path straight away, so a null one fails with a bad address.
+  if (opendir(0) != 0 || *__error() != 14) return 6;
+  if (scandir(0, &list, 0, by_name) != -1 || *__error() != 14) return 7;
   return 0;
 }
 
@@ -226,6 +234,12 @@ int probe_xattr(const char* dir) {
   if (getxattr(path, "com.nightcap.test", value, sizeof value, 0, 0) != 2 || strcmp(value, "v1")) return 2;
   if (getxattr(path, "com.nightcap.none", value, sizeof value, 0, 0) != -1 || *__error() != 93) return 3;
   if (setxattr(path, "com.nightcap.test", "v2", 2, 0, 2) != -1 || *__error() != 17) return 4;
+  // A null name is a bad address, as the macOS kernel reports it.
+  if (getxattr(path, 0, value, sizeof value, 0, 0) != -1 || *__error() != 14) return 6;
+  // getxattr looks the path up first.
+  if (getxattr("/nonexistent/nightcap", 0, value, sizeof value, 0, 0) != -1 || *__error() != 2) return 9;
+  if (setxattr(path, 0, "v", 1, 0, 0) != -1 || *__error() != 14) return 7;
+  if (removexattr(path, 0, 0) != -1 || *__error() != 14) return 8;
   return 0;
 }
 

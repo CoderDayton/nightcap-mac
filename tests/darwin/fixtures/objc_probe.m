@@ -184,6 +184,30 @@ int probe_protocol(void) {
   return conforms * 100 + greeted;
 }
 
+typedef struct objc_ivar* Ivar;
+BOOL class_addIvar(Class, const char*, unsigned long, unsigned char, const char*);
+id class_createInstance(Class, unsigned long);
+long ivar_getOffset(Ivar);
+Ivar class_getInstanceVariable(Class, const char*);
+Class objc_getClass(const char*);
+Class objc_lookUpClass(const char*);
+BOOL class_addMethod(Class, SEL, void (*)(void), const char*);
+void (*class_getMethodImplementation(Class, SEL))(void);
+SEL sel_registerName(const char*);
+
+// A nil class or ivar is refused, not followed.
+int probe_nil_class(void) {
+  if (class_addIvar((Class)0, "x", 4, 2, "i")) return 1;
+  if (class_createInstance((Class)0, 0) != nil) return 2;
+  if (ivar_getOffset((Ivar)0) != 0) return 3;
+  if (objc_getClass(0) != (Class)0 || objc_lookUpClass(0) != (Class)0) return 4;
+  SEL sel = sel_registerName("count");
+  if (class_addMethod((Class)0, sel, 0, "i@:")) return 5;
+  if (class_getMethodImplementation((Class)0, sel) != 0) return 6;
+  if (class_getInstanceVariable(objc_getClass("NSObject"), 0) != (Ivar)0) return 7;
+  return 0;
+}
+
 int probe_reflection(void) {
   Counter* c = [Counter new];
   int is_counter = [c isKindOfClass:[Counter class]];

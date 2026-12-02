@@ -163,6 +163,8 @@ int stat_impl(int dirfd, const char* path, int flags, abi::stat* out) {
   const int result =
       host_call([&] { return ::statx(dirfd, path, flags, STATX_BASIC_STATS | STATX_BTIME, &host); });
   if (result != 0) return result;
+  // Darwin's kernel reports a null result buffer as a bad address.
+  if (out == nullptr) return darwin_error(abi::DARWIN_EFAULT);
   *out = abi::stat{};
   out->st_dev = darwin_dev(host.stx_dev_major, host.stx_dev_minor);
   out->st_mode = host.stx_mode;
@@ -246,6 +248,7 @@ int darwin_statfs(const char* path, abi::statfs* out) {
 int darwin_fstatfs(int fd, abi::statfs* out) {
   struct statfs host{};
   const int result = host_call([&] { return ::fstatfs(fd, &host); });
+  if (result == 0 && out == nullptr) return darwin_error(abi::DARWIN_EFAULT);
   if (result == 0) fill_statfs(host, out);
   return result;
 }
@@ -267,7 +270,9 @@ void fill_dirent(const dirent& host, abi::dirent* out) {
   out->d_name[length] = '\0';
 }
 
+// Darwin opens the path straight away; glibc reads it first.
 DarwinDir* darwin_opendir(const char* path) {
+  if (path == nullptr) return darwin_error(abi::DARWIN_EFAULT), nullptr;
   errno = 0;
   ::DIR* host = ::opendir(path);
   if (host == nullptr) {
@@ -467,6 +472,15 @@ long xattr_result(long result) {
 
 ssize_t darwin_getxattr(const char* path, const char* name, void* value, std::size_t size, std::uint32_t,
                         int options) {
+  // Darwin looks the path up before it reads the name.
+  if (name == nullptr) {
+    if (path == nullptr) return darwin_error(abi::DARWIN_EFAULT);
+    struct stat found{};
+    errno = 0;
+    const int looked = options & abi::DARWIN_XATTR_NOFOLLOW ? ::lstat(path, &found) : ::stat(path, &found);
+    if (looked != 0) return xattr_result(looked);
+    return darwin_error(abi::DARWIN_EFAULT);
+  }
   const std::string host_name = host_xattr_name(name);
   errno = 0;
   const ssize_t result = options & abi::DARWIN_XATTR_NOFOLLOW ? ::lgetxattr(path, host_name.c_str(), value, size)
@@ -476,6 +490,7 @@ ssize_t darwin_getxattr(const char* path, const char* name, void* value, std::si
 
 int darwin_setxattr(const char* path, const char* name, const void* value, std::size_t size, std::uint32_t,
                     int options) {
+  if (name == nullptr) return darwin_error(abi::DARWIN_EFAULT);
   const std::string host_name = host_xattr_name(name);
   const int flags = generated::xattr_to_host(options);
   errno = 0;
@@ -486,6 +501,7 @@ int darwin_setxattr(const char* path, const char* name, const void* value, std::
 }
 
 int darwin_removexattr(const char* path, const char* name, int options) {
+  if (name == nullptr) return darwin_error(abi::DARWIN_EFAULT);
   const std::string host_name = host_xattr_name(name);
   errno = 0;
   const int result = options & abi::DARWIN_XATTR_NOFOLLOW ? ::lremovexattr(path, host_name.c_str())

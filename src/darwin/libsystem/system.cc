@@ -111,6 +111,7 @@ abi::passwd* darwin_getpwuid(unsigned uid) {
 
 int darwin_getrusage(int who, abi::rusage* out) {
   if (who != RUSAGE_SELF && who != RUSAGE_CHILDREN) return darwin_error(abi::DARWIN_EINVAL);
+  if (out == nullptr) return darwin_error(abi::DARWIN_EFAULT);
   ::rusage host{};
   errno = 0;
   if (::getrusage(who, &host) != 0) {

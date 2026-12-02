@@ -389,7 +389,9 @@ bool iov_to_host(const abi::msghdr& message, ::msghdr& host) {
   return true;
 }
 
+// Darwin's kernel copies the header in before it looks at the socket.
 ssize_t darwin_sendmsg(int fd, const abi::msghdr* message, int flags) {
+  if (message == nullptr) return darwin_error(abi::DARWIN_EFAULT);
   ::msghdr host{};
   HostAddress name;
   if (message->msg_name != nullptr) {
@@ -409,6 +411,7 @@ ssize_t darwin_sendmsg(int fd, const abi::msghdr* message, int flags) {
 }
 
 ssize_t darwin_recvmsg(int fd, abi::msghdr* message, int flags) {
+  if (message == nullptr) return darwin_error(abi::DARWIN_EFAULT);
   ::msghdr host{};
   HostAddress name;
   if (message->msg_name != nullptr) {

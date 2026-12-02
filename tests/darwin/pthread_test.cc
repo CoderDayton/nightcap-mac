@@ -50,6 +50,7 @@ TEST_F(DarwinPthread, KeysAreEightBytesAndRunDestructors) { EXPECT_EQ(probe<int 
 TEST_F(DarwinPthread, DetachStateUsesDarwinValues) { EXPECT_EQ(probe<int (*)()>("_probe_detach_state")(), 2); }
 TEST_F(DarwinPthread, GsSlotZeroIsSelf) { EXPECT_EQ(probe<int (*)()>("_probe_gs_self")(), 1); }
 TEST_F(DarwinPthread, ThreadInfo) { EXPECT_EQ(probe<int (*)()>("_probe_thread_info")(), 0); }
+TEST_F(DarwinPthread, ANullThreadIsNoSuchThread) { EXPECT_EQ(probe<int (*)()>("_probe_null_thread")(), 0); }
 TEST_F(DarwinPthread, Ulock64) { EXPECT_EQ(probe<int (*)()>("_probe_ulock")(), 0); }
 
 #endif

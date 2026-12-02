@@ -87,7 +87,9 @@ std::size_t darwin_fread(void* buffer, std::size_t size, std::size_t count, Darw
   return result;
 }
 
+// Darwin's stdio answers a zero size before it touches the stream.
 std::size_t darwin_fwrite(const void* buffer, std::size_t size, std::size_t count, DarwinFile* file) {
+  if (size == 0 || count == 0) return 0;
   const std::size_t result = host_call([&] { return ::fwrite(buffer, size, count, host(file)); },
                                        [&](std::size_t done) { return done < count && ::ferror(host(file)); });
   sync_flags(file);
@@ -95,6 +97,7 @@ std::size_t darwin_fwrite(const void* buffer, std::size_t size, std::size_t coun
 }
 
 char* darwin_fgets(char* buffer, int size, DarwinFile* file) {
+  if (size <= 0) return nullptr;
   char* result = host_call([&] { return ::fgets(buffer, size, host(file)); });
   sync_flags(file);
   return result;

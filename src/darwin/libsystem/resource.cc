@@ -33,9 +33,11 @@ int host_resource(int darwin) {
   return host < 0 ? darwin_error(abi::DARWIN_EINVAL) : host;
 }
 
+// As Darwin's kernel: getrlimit checks the resource before its buffer, setrlimit reads the buffer first.
 int darwin_getrlimit(int resource, DarwinRlimit* out) {
   const int host = host_resource(resource);
   if (host < 0) return -1;
+  if (out == nullptr) return darwin_error(abi::DARWIN_EFAULT);
   rlimit limit{};
   errno = 0;
   if (::getrlimit(static_cast<__rlimit_resource_t>(host), &limit) != 0) {
@@ -47,6 +49,7 @@ int darwin_getrlimit(int resource, DarwinRlimit* out) {
 }
 
 int darwin_setrlimit(int resource, const DarwinRlimit* in) {
+  if (in == nullptr) return darwin_error(abi::DARWIN_EFAULT);
   const int host = host_resource(resource);
   if (host < 0) return -1;
   const rlimit limit{to_host(in->cur), to_host(in->max)};

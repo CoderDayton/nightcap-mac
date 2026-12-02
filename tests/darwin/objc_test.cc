@@ -59,6 +59,8 @@ TEST_F(DarwinObjc, MessagesToNilReturnZero) { EXPECT_EQ(call("_probe_nil_message
 
 TEST_F(DarwinObjc, ProtocolConformanceIsReported) { EXPECT_EQ(call("_probe_protocol"), 107); }
 
+TEST_F(DarwinObjc, ANilClassOrIvarIsRefused) { EXPECT_EQ(call("_probe_nil_class"), 0); }
+
 TEST_F(DarwinObjc, ReflectionAnswersFromTheClassTable) { EXPECT_EQ(call("_probe_reflection"), 1010); }
 
 TEST_F(DarwinObjc, RetainCountsFollowRetainAndRelease) { EXPECT_EQ(call("_probe_retain_counts"), 3); }

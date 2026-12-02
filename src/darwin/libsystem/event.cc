@@ -942,7 +942,8 @@ sem_t* darwin_sem_open(const char* name, int oflag, unsigned mode, unsigned valu
 
 template <int (*F)(sem_t*)>
 int sem_call(sem_t* sem) {
-  if (sem == nullptr || sem == kSemFailed) return darwin_error(abi::DARWIN_EINVAL);
+  // Darwin's kernel reads the pointer as a descriptor.
+  if (sem == nullptr || sem == kSemFailed) return darwin_error(abi::DARWIN_EBADF);
   return host_call([&] { return F(sem); });
 }
 

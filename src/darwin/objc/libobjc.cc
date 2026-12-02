@@ -254,22 +254,29 @@ bool catch_can_catch(const EhType* catch_type, const void* thrown_type, void** a
 
 // The runtime's public C API, for Mach-O code that asks for classes by name.
 
-Class objc_get_class(const char* name) { return class_named(name); }
+Class objc_get_class(const char* name) { return name != nullptr ? class_named(name) : nullptr; }
 Sel sel_register_name(const char* name) { return sel_register(name); }
 const char* sel_get_name(Sel sel) { return sel; }
 Class object_get_class(Id object) { return object == nullptr ? nullptr : class_of(object); }
 const char* class_get_name(Class cls) { return cls == nullptr ? "nil" : class_name_of(cls); }
 Class class_get_superclass(Class cls) { return cls == nullptr ? nullptr : cls->superclass; }
-Id class_create_instance(Class cls, std::size_t extra) { return instance_create(cls, extra); }
+// objc4 refuses a nil class or ivar in these.
+Id class_create_instance(Class cls, std::size_t extra) { return cls != nullptr ? instance_create(cls, extra) : nullptr; }
 Class objc_allocate_class_pair(Class super, const char* name, std::size_t extra) { return class_allocate_pair(super, name, extra); }
 void objc_register_class_pair(Class cls) { class_register_pair(cls); }
-bool class_add_method_export(Class cls, Sel sel, Imp imp, const char* types) { return class_add_method(cls, sel, imp, types); }
-bool class_add_ivar_export(Class cls, const char* name, std::size_t size, std::uint8_t alignment, const char* types) {
-  return class_add_ivar(cls, name, size, alignment, types);
+bool class_add_method_export(Class cls, Sel sel, Imp imp, const char* types) {
+  return cls != nullptr && class_add_method(cls, sel, imp, types);
 }
-Imp class_get_method_implementation(Class cls, Sel sel) { return lookup_imp(cls, sel); }
-Ivar* class_get_instance_variable(Class cls, const char* name) { return class_find_ivar(cls, name); }
-std::ptrdiff_t ivar_get_offset(Ivar* ivar) { return *ivar->offset; }
+bool class_add_ivar_export(Class cls, const char* name, std::size_t size, std::uint8_t alignment, const char* types) {
+  return cls != nullptr && class_add_ivar(cls, name, size, alignment, types);
+}
+Imp class_get_method_implementation(Class cls, Sel sel) {
+  return cls != nullptr && sel != nullptr ? lookup_imp(cls, sel) : nullptr;
+}
+Ivar* class_get_instance_variable(Class cls, const char* name) {
+  return cls != nullptr && name != nullptr ? class_find_ivar(cls, name) : nullptr;
+}
+std::ptrdiff_t ivar_get_offset(Ivar* ivar) { return ivar != nullptr ? *ivar->offset : 0; }
 
 }  // namespace
 

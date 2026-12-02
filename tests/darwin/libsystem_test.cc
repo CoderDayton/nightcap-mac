@@ -115,6 +115,7 @@ TEST_F(LibSystem, BsdStringFunctions) {
   EXPECT_EQ(bytes[7], 0xab);
 }
 
+TEST_F(LibSystem, NullBuffersAreAnsweredNotFollowed) { EXPECT_EQ(probe<int (*)()>("_probe_null_buffers")(), 0); }
 TEST_F(LibSystem, Malloc) { EXPECT_EQ(probe<int (*)()>("_probe_malloc")(), 1); }
 
 TEST_F(LibSystem, StrerrorTakesDarwinNumbers) {

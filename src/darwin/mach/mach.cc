@@ -196,6 +196,7 @@ Name darwin_mach_thread_self() {
 }
 
 Name darwin_pthread_mach_thread_np(pthread_t thread) {
+  if (thread == 0) return 0;
   if (pthread_equal(thread, pthread_self())) return darwin_mach_thread_self();
   const pid_t tid = pthread_gettid_np(thread);
   return tid > 0 ? thread_port(tid) : 0;

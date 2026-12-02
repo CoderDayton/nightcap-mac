@@ -419,6 +419,7 @@ TEST_F(DarwinSystem, UserAndUsageMatchTheHost) {
   getrusage(RUSAGE_SELF, &before);
   abi::rusage usage{};
   ASSERT_EQ(fn<int (*)(int, void*)>("_probe_getrusage")(0, &usage), 0);
+  EXPECT_EQ(fn<int (*)(int, void*)>("_probe_getrusage")(0, nullptr), abi::DARWIN_EFAULT);
   EXPECT_GE(usage.ru_maxrss, before.ru_maxrss * 1024) << "Darwin counts bytes, Linux kilobytes";
   EXPECT_LT(usage.ru_utime.tv_usec, 1'000'000);
 

@@ -175,8 +175,9 @@ int create(pthread_t* out, const Attr* attr, void* (*function)(void*), void* arg
   return ret(result);
 }
 
-int join(pthread_t thread, void** value) { return ret(pthread_join(thread, value)); }
-int detach(pthread_t thread) { return ret(pthread_detach(thread)); }
+// Darwin checks a thread before using it: a null one is ESRCH. glibc would follow it.
+int join(pthread_t thread, void** value) { return thread == 0 ? abi::DARWIN_ESRCH : ret(pthread_join(thread, value)); }
+int detach(pthread_t thread) { return thread == 0 ? abi::DARWIN_ESRCH : ret(pthread_detach(thread)); }
 
 int threadid_np(pthread_t thread, std::uint64_t* id) {
   if (id == nullptr) return abi::DARWIN_EINVAL;
@@ -195,7 +196,9 @@ int stack_attr(pthread_t thread, void** low, std::size_t* size) {
 }
 
 // Darwin returns the top of the stack, its highest address.
+// For a null thread both stack queries return ESRCH itself, as Darwin does.
 void* get_stackaddr_np(pthread_t thread) {
+  if (thread == 0) return reinterpret_cast<void*>(abi::DARWIN_ESRCH);
   void* low = nullptr;
   std::size_t size = 0;
   if (stack_attr(thread, &low, &size) != 0) return nullptr;
@@ -203,15 +206,17 @@ void* get_stackaddr_np(pthread_t thread) {
 }
 
 std::size_t get_stacksize_np(pthread_t thread) {
+  if (thread == 0) return abi::DARWIN_ESRCH;
   void* low = nullptr;
   std::size_t size = 0;
   return stack_attr(thread, &low, &size) == 0 ? size : 0;
 }
 
 // Darwin names only the calling thread; Linux caps names at 15 bytes.
+// A null name clears it, as on Darwin.
 int setname_np(const char* name) {
   char truncated[16] = {};
-  std::strncpy(truncated, name, sizeof truncated - 1);
+  if (name != nullptr) std::strncpy(truncated, name, sizeof truncated - 1);
   return ret(pthread_setname_np(pthread_self(), truncated));
 }
 
@@ -252,12 +257,14 @@ unsigned qos_class_self_np() {
 }
 
 int cpu_number_np(std::size_t* out) {
+  if (out == nullptr) return abi::DARWIN_EINVAL;
   const int cpu = sched_getcpu();
   *out = cpu < 0 ? 0 : static_cast<std::size_t>(cpu);
   return 0;
 }
 
 int getschedparam(pthread_t thread, int* policy, SchedParam* param) {
+  if (thread == 0) return abi::DARWIN_ESRCH;
   int host_policy_value = 0;
   sched_param host{};
   if (const int result = pthread_getschedparam(thread, &host_policy_value, &host); result != 0) {

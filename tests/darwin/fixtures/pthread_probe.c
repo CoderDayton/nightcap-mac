@@ -50,6 +50,13 @@ int pthread_attr_setstacksize(pthread_attr_t*, size_t);
 int pthread_attr_destroy(pthread_attr_t*);
 int pthread_create(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*);
 int pthread_join(pthread_t, void**);
+int pthread_detach(pthread_t);
+struct sched_param { int sched_priority; char opaque[4]; };
+int pthread_getschedparam(pthread_t, int*, struct sched_param*);
+unsigned pthread_mach_thread_np(pthread_t);
+size_t pthread_get_stacksize_np(pthread_t);
+void* pthread_get_stackaddr_np(pthread_t);
+int pthread_cpu_number_np(size_t*);
 pthread_t pthread_self(void);
 int pthread_key_create(pthread_key_t*, void (*)(void*));
 int pthread_setspecific(pthread_key_t, const void*);
@@ -213,6 +220,9 @@ int probe_thread_info(void) {
   uint64_t id = 0;
   if (pthread_threadid_np(0, &id) != 0 || id == 0) return 1;
   if (pthread_setname_np("a name longer than linux allows") != 0) return 2;
+  // A null name clears it; a null CPU number is refused.
+  if (pthread_setname_np(0) != 0) return 3;
+  if (pthread_cpu_number_np(0) != 22) return 4;
   return 0;
 }
 
@@ -232,6 +242,20 @@ int probe_ulock(void) {
   }
   pthread_join(thread, 0);
   return __ulock_wait(UL_COMPARE_AND_WAIT64, (void*)&ulock_word, 0x100000001ull, 1000) == -1 ? 0 : 1;
+}
+
+// A null thread is ESRCH; the stack queries return that number itself, as macOS does.
+int probe_null_thread(void) {
+  enum { kEsrch = 3 };
+  if (pthread_detach(0) != kEsrch) return 1;
+  if (pthread_join(0, 0) != kEsrch) return 2;
+  int policy = 0;
+  struct sched_param param;
+  if (pthread_getschedparam(0, &policy, &param) != kEsrch) return 3;
+  if (pthread_mach_thread_np(0) != 0) return 4;
+  if (pthread_get_stacksize_np(0) != kEsrch) return 5;
+  if (pthread_get_stackaddr_np(0) != (void*)kEsrch) return 6;
+  return 0;
 }
 
 int main(void) { return 0; }

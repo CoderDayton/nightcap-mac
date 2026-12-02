@@ -39,6 +39,7 @@ int fclose(FILE*);
 int fprintf(FILE*, const char*, ...);
 int fputs(const char*, FILE*);
 char* fgets(char*, int, FILE*);
+size_t fwrite(const void*, size_t, size_t, FILE*);
 int fseek(FILE*, long, int);
 long ftell(FILE*);
 int feof(FILE*);
@@ -487,6 +488,20 @@ int probe_fiber(void) {
     return 5;
   }
   return trace == 1142 ? 0 : 6;
+}
+
+// Calls macOS answers without following a null buffer or stream: stdio checks the size first, and the
+// kernel reports EFAULT.
+int probe_null_buffers(void) {
+  enum { kEfault = 14, kRlimitNofile = 8 };
+  char buffer[4];
+  if (fgets(buffer, 0, 0) != 0) return 1;
+  if (fwrite(buffer, 1, 0, 0) != 0) return 2;
+  if (getrlimit(kRlimitNofile, 0) != -1 || *__error() != kEfault) return 3;
+  if (setrlimit(kRlimitNofile, 0) != -1 || *__error() != kEfault) return 4;
+  if (sendmsg(-1, 0, 0) != -1 || *__error() != kEfault) return 5;
+  if (recvmsg(-1, 0, 0) != -1 || *__error() != kEfault) return 6;
+  return 0;
 }
 
 int main(void) { return 0; }
