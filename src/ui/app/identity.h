@@ -24,6 +24,10 @@ void ReportFirstFrame(QObject* root, const QElapsedTimer& started);
 // The logo's violet, used while the desktop leaves the accent at a toolkit's stock blue.
 inline constexpr QColor kNightcapAccent(0x6f, 0x58, 0xe6);
 
+// launcher.own_colors: Nightcap's dark palette and purple in place of the desktop's.
+QPalette NightcapPalette();
+void UseOwnColors(bool on);
+
 QColor AccentFor(const QPalette& system);
 bool WantsPortalTheme(std::string_view desktop, bool theme_chosen);
 QPalette BreezePalette(bool dark);

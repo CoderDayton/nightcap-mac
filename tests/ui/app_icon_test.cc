@@ -59,6 +59,16 @@ TEST_F(AppIconTest, AChoiceFillsEverySizeTheDesktopLooksFor) {
   }
 }
 
+TEST_F(AppIconTest, TheSourceShowsTheChosenIcon) {
+  AppIconController icons(Root(), Choice());
+  EXPECT_EQ(icons.source(), "qrc:/qt/qml/Nightcap/app_icons/midnight.svg");
+  QSignalSpy changed(&icons, &AppIconController::changed);
+  ASSERT_TRUE(icons.choose("orchid"));
+  EXPECT_EQ(icons.source(), "qrc:/qt/qml/Nightcap/app_icons/orchid.svg");
+  EXPECT_EQ(changed.count(), 1);
+  EXPECT_FALSE(QImage(icons.source().mid(3)).isNull());
+}
+
 TEST_F(AppIconTest, TheChoiceIsRememberedAcrossStarts) {
   { AppIconController(Root(), Choice()).choose("capped-n"); }
   EXPECT_EQ(AppIconController(Root(), Choice()).current(), "capped-n");

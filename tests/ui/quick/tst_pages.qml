@@ -64,6 +64,14 @@ TestCase {
         }
     }
 
+    function test_home_shows_the_chosen_app_icon() {
+        window.show("home")
+        harness.settle()
+        const logo = findChild(window.contentItem, "logo")
+        verify(logo !== null)
+        compare(String(logo.source), harness.backend.appIcon.source)
+    }
+
     Component {
         id: sideBarComponent
 

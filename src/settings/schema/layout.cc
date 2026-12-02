@@ -156,11 +156,13 @@ constexpr std::string_view kLauncherKeys[] = {"launcher.open_game_directly", "la
                                              "launcher.server_history", "launcher.check_servers",
                                              "launcher.remove_closed_servers", "launcher.play_time",
                                              "launcher.system_title_bar", "launcher.corner_radius",
-                                             "launcher.window_opacity"};
+                                             "launcher.window_opacity", "launcher.own_colors"};
 constexpr Row kLauncherRows[] = {
     {.keys = At(kLauncherKeys, 0), .label = "Skip the launcher", .hint = "The app menu entry starts the game",
      .section = "Starting"},
     {.keys = At(kLauncherKeys, 1), .label = "After Play", .section = "Starting"},
+    {.keys = At(kLauncherKeys, 9), .label = "Nightcap's colors", .hint = "Dark and purple; from the launcher's next start",
+     .section = "Window"},
     {.keys = At(kLauncherKeys, 6), .label = "System title bar", .hint = "Your desktop's, in place of Nightcap's",
      .section = "Window"},
     {.keys = At(kLauncherKeys, 7), .label = "Corner rounding", .unit = "px", .zero_label = "Square",

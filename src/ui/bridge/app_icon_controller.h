@@ -21,6 +21,8 @@ class AppIconController : public QObject {
   QML_UNCREATABLE("Provided by the application")
   Q_PROPERTY(QVariantList choices READ choices CONSTANT)
   Q_PROPERTY(QString current READ current NOTIFY changed)
+  // The chosen icon as an image URL, for the launcher's own pages.
+  Q_PROPERTY(QString source READ source NOTIFY changed)
   Q_PROPERTY(QString error READ error NOTIFY changed)
 
  public:
@@ -29,6 +31,7 @@ class AppIconController : public QObject {
 
   QVariantList choices() const;
   QString current() const { return current_; }
+  QString source() const;
   QString error() const { return error_; }
 
   // An AppImage's menu entry has no package icon to fall back to: while

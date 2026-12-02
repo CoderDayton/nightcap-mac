@@ -4,6 +4,10 @@
 #include "app/settings_app.h"
 
 #include "app/activation.h"
+#include "app/identity.h"
+#include "bridge/backend.h"
+#include "bridge/config_controller.h"
+#include "bridge/setting_item.h"
 
 #include <QQuickWindow>
 
@@ -12,6 +16,10 @@ namespace nightcap::ui {
 SettingsApp::SettingsApp(Backend* backend) : backend_(backend) {}
 
 bool SettingsApp::Load(const QString& start_page) {
+  // Kirigami reads the palette once, when its first item loads, so launcher.own_colors applies before the window.
+  if (const SettingItem* colors = backend_->config()->item(QStringLiteral("launcher.own_colors"))) {
+    UseOwnColors(colors->value().toBool());
+  }
   // launcher.window_opacity and corner_radius show the desktop through the window's backgrounds.
   QQuickWindow::setDefaultAlphaBuffer(true);
   engine_.setInitialProperties(

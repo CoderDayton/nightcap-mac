@@ -64,6 +64,7 @@ struct LauncherSettings {
   bool system_title_bar = false;
   int corner_radius = 0;
   int window_opacity = 100;
+  bool own_colors = false;
 };
 
 struct AuthSettings {

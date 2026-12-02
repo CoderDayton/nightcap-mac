@@ -80,6 +80,8 @@ AppIconController::AppIconController(std::filesystem::path theme_root, std::file
   if (Known(id) && std::filesystem::exists(theme_root_ / "scalable/apps" / FileName(".svg"), missing)) current_ = id;
 }
 
+QString AppIconController::source() const { return QStringLiteral("qrc") + Source(current_); }
+
 QVariantList AppIconController::choices() const {
   QVariantList list;
   for (const Choice& choice : kChoices) {

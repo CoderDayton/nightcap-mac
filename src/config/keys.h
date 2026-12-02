@@ -110,6 +110,7 @@ void Visit(S& s, F&& key) {
   key("launcher.system_title_bar", "NIGHTCAP_SYSTEM_TITLE_BAR", s.launcher.system_title_bar, Flag{});
   key("launcher.corner_radius", "NIGHTCAP_CORNER_RADIUS", s.launcher.corner_radius, kCornerRadius);
   key("launcher.window_opacity", "NIGHTCAP_WINDOW_OPACITY", s.launcher.window_opacity, kWindowOpacity);
+  key("launcher.own_colors", "NIGHTCAP_OWN_COLORS", s.launcher.own_colors, Flag{});
   key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
   key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
   key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -238,6 +239,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "Round the launcher window's corners by this many pixels, 0 to 20, with\nNightcap's own title bar (default: 0)."},
     {"launcher.window_opacity", "100", true,
      "How solid the launcher's backgrounds are, 50 to 100 percent. Text and buttons\nstay solid (default: 100)."},
+    {"launcher.own_colors", "false", true,
+     "Give the launcher Nightcap's dark look and purple in place of your desktop's\ncolors, from the launcher's next start (default: false)."},
     {"auth.keyring", "true", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: true)."},

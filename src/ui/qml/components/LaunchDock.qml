@@ -14,6 +14,8 @@ Rectangle {
 
     required property Backend backend
     property bool narrow: false
+    // Home shows the download's own meter, so the dock keeps only its line.
+    property bool home: false
     // How solid the background is, from launcher.window_opacity.
     property real fill: 1
     readonly property UpdatesController updates: dock.backend.updates
@@ -166,12 +168,14 @@ Rectangle {
                 font.weight: Font.DemiBold
             }
             Meter {
+                objectName: "dockMeter"
+                visible: !dock.home
                 Layout.fillWidth: true
                 percent: dock.updates.percent
                 name: qsTr("Roblox download")
             }
             Words {
-                visible: !dock.narrow && dock.updates.progress !== ""
+                visible: !dock.home && !dock.narrow && dock.updates.progress !== ""
                 Layout.fillWidth: true
                 text: dock.updates.progress
                 elide: Text.ElideRight

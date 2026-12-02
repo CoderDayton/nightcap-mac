@@ -45,23 +45,40 @@ void SetAccent(QPalette& palette, const QColor& accent) {
   palette.setColor(QPalette::HighlightedText, QColor(0xfc, 0xfc, 0xfc));
 }
 
+struct Colors {
+  bool own = false;
+  bool overridden = false;
+};
+
+Colors& ColorState() {
+  static Colors colors;
+  return colors;
+}
+
+void ApplyColors() {
+  Colors& colors = ColorState();
+  if (colors.overridden) {
+    QGuiApplication::setPalette(QPalette());
+    colors.overridden = false;
+  }
+  if (colors.own) {
+    QGuiApplication::setPalette(NightcapPalette());
+    colors.overridden = true;
+    return;
+  }
+  const QPalette system = QGuiApplication::palette();
+  const std::optional<QPalette> replaced = PaletteFor(QGuiApplication::styleHints()->colorScheme(), system);
+  const QColor accent = AccentFor(system);
+  if (!replaced && accent == system.color(QPalette::Highlight)) return;
+  QPalette palette = replaced.value_or(system);
+  SetAccent(palette, accent);
+  QGuiApplication::setPalette(palette);
+  colors.overridden = true;
+}
+
 void FollowColorScheme(QGuiApplication& application) {
-  auto follow = [&application, overridden = false]() mutable {
-    if (overridden) {
-      QGuiApplication::setPalette(QPalette());
-      overridden = false;
-    }
-    const QPalette system = QGuiApplication::palette();
-    const std::optional<QPalette> replaced = PaletteFor(QGuiApplication::styleHints()->colorScheme(), system);
-    const QColor accent = AccentFor(system);
-    if (!replaced && accent == system.color(QPalette::Highlight)) return;
-    QPalette palette = replaced.value_or(system);
-    SetAccent(palette, accent);
-    QGuiApplication::setPalette(palette);
-    overridden = true;
-  };
-  follow();
-  QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &application, follow);
+  ApplyColors();
+  QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &application, &ApplyColors);
 }
 
 }
@@ -114,6 +131,19 @@ QPalette BreezePalette(bool dark) {
   palette.setColor(QPalette::HighlightedText, QColor(0xfc, 0xfc, 0xfc));
   palette.setColor(QPalette::Link, dark ? QColor(0x1d, 0x99, 0xf3) : QColor(0x29, 0x80, 0xb9));
   return palette;
+}
+
+QPalette NightcapPalette() {
+  QPalette palette = BreezePalette(true);
+  SetAccent(palette, kNightcapAccent);
+  return palette;
+}
+
+void UseOwnColors(bool on) {
+  Colors& colors = ColorState();
+  if (colors.own == on) return;
+  colors.own = on;
+  ApplyColors();
 }
 
 QColor AccentFor(const QPalette& system) {

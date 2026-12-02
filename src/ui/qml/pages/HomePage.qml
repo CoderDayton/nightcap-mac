@@ -28,13 +28,6 @@ Flickable {
     clip: true
     QQC2.ScrollBar.vertical: Scroller {}
 
-    Glow {
-        x: (home.width - width) / 2
-        y: column.y + logo.y + logo.height / 2 - height / 2
-        width: Style.px(520)
-        height: width
-    }
-
     ColumnLayout {
         id: column
 
@@ -46,8 +39,9 @@ Flickable {
         Image {
             id: logo
 
+            objectName: "logo"
             Layout.alignment: Qt.AlignHCenter
-            source: "qrc:/qt/qml/Nightcap/logo.svg"
+            source: home.backend.appIcon.source
             sourceSize: Qt.size(Style.px(home.roomy ? 120 : 84), Style.px(home.roomy ? 120 : 84))
             smooth: true
             Accessible.ignored: true
@@ -106,6 +100,8 @@ Flickable {
         Words {
             visible: home.backend.updates.notInstalled && !home.backend.updates.downloading
             Layout.alignment: Qt.AlignHCenter
+            // As far below the button as the button is below the versions, so it sits centred between them.
+            Layout.topMargin: Style.unit * (home.roomy ? 6 : 3)
             text: qsTr("Nightcap downloads Roblox's Mac client from Roblox")
             font.pixelSize: Style.textSmall
             color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)

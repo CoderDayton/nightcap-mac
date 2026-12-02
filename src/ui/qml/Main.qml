@@ -273,8 +273,7 @@ QQC2.ApplicationWindow {
                 Layout.fillHeight: true
                 spacing: 0
 
-                // The title bar floats over the page area. Home runs under it so its glow isn't cut; the other
-                // pages start below it.
+                // The title bar floats over the page area. Home runs under it; the other pages start below it.
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -347,6 +346,7 @@ QQC2.ApplicationWindow {
             Layout.fillWidth: true
             backend: window.backend
             narrow: window.width < Style.px(820)
+            home: window.view === "home"
             fill: window.fill
             bottomLeftRadius: window.cornerRadius
             bottomRightRadius: window.cornerRadius

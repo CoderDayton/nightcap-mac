@@ -74,6 +74,31 @@ TEST(ColorScheme, TheAppMatchesTheDesktop) {
   QGuiApplication::setPalette(QPalette());
 }
 
+TEST(OwnColors, NightcapsPaletteIsDarkWithItsPurple) {
+  const QPalette palette = NightcapPalette();
+  EXPECT_LT(palette.color(QPalette::Window).lightness(), 128);
+  EXPECT_GT(palette.color(QPalette::WindowText).lightness(), 128);
+  EXPECT_EQ(palette.color(QPalette::Highlight), kNightcapAccent);
+  EXPECT_EQ(palette.color(QPalette::Accent), kNightcapAccent);
+}
+
+TEST(OwnColors, NightcapsColorsReplaceTheDesktopsUntilTurnedOff) {
+  QGuiApplication::setPalette(QPalette());
+  const QColor platform = QGuiApplication::palette().color(QPalette::Window);
+  UseOwnColors(true);
+  EXPECT_EQ(QGuiApplication::palette().color(QPalette::Window), NightcapPalette().color(QPalette::Window));
+  EXPECT_EQ(QGuiApplication::palette().color(QPalette::Highlight), kNightcapAccent);
+  UseOwnColors(false);
+  const Qt::ColorScheme scheme = QGuiApplication::styleHints()->colorScheme();
+  const QColor window = QGuiApplication::palette().color(QPalette::Window);
+  if (scheme == Qt::ColorScheme::Unknown) {
+    EXPECT_EQ(window, platform);
+  } else {
+    EXPECT_EQ(window.lightness() < 128, scheme == Qt::ColorScheme::Dark);
+  }
+  QGuiApplication::setPalette(QPalette());
+}
+
 TEST(ColorScheme, ThePortalThemeIsUsedOutsidePlasmaUnlessOneIsChosen) {
   EXPECT_TRUE(WantsPortalTheme("GNOME", false));
   EXPECT_TRUE(WantsPortalTheme("ubuntu:GNOME", false));
