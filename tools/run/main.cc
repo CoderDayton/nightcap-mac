@@ -545,6 +545,17 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
     std::fprintf(stderr, "%s\n", join->c_str());
   }
   using Kind = nightcap::session::GameEvent::Kind;
+  if (event.kind == Kind::kJoinFailed) {
+    std::optional<std::string> fallback;
+    {
+      const std::lock_guard guard(history_lock);
+      fallback = nightcap::session::PlaceLinkAfterFailedJoin(request);
+    }
+    if (fallback) {
+      std::fputs("[nightcap] that server is gone, so Nightcap joins the game on another server\n", stderr);
+      nightcap::darwin::open_link_in_app(std::move(*fallback), "fallback");
+    }
+  }
   if (event.kind == Kind::kJoining || event.kind == Kind::kLeft) {
     nightcap::darwin::appkit::set_game_session_active(event.kind == Kind::kJoining);
     // glibc keeps what the last game freed in its arenas until trimmed.

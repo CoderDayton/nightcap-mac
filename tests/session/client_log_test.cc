@@ -172,5 +172,25 @@ TEST_F(ClientLogTailTest, FollowsANewerLog) {
   EXPECT_EQ(lines_, (std::vector<std::string>{"a", "b"}));
 }
 
+TEST(ServerFallbackTest, AFailedJoinToAGoneServerJoinsThePlaceInstead) {
+  const std::optional<GameEvent> request = ParseGameEvent(
+      "2026-12-01T06:47:53.921Z,0.9,72fcddc0,6,Info [FLog::GameJoinUtil] GameJoinUtil::joinGamePostGameInstance: URL: "
+      "https://gamejoin.roblox.com/v1/join-game-instance BODY: {\"placeId\":142823291,\"gameId\":\"ee1cd820-1e55\"}");
+  ASSERT_TRUE(request);
+  EXPECT_EQ(PlaceLinkAfterFailedJoin(*request), "roblox://experiences/start?placeId=142823291");
+}
+
+TEST(ServerFallbackTest, OtherFailedJoinsAreLeftAlone) {
+  for (const char* method : {"joinGamePostStandard", "joinGamePostPrivateServer", "joinGamePostSpecificUser"}) {
+    const std::optional<GameEvent> request = ParseGameEvent(
+        std::string("2026-12-01T06:47:53.921Z,0.9,72fcddc0,6,Info [FLog::GameJoinUtil] GameJoinUtil::") + method +
+        ": URL: https://gamejoin.roblox.com/v1/join-game BODY: {\"placeId\":142823291}");
+    ASSERT_TRUE(request) << method;
+    EXPECT_EQ(PlaceLinkAfterFailedJoin(*request), std::nullopt) << method;
+  }
+  EXPECT_EQ(PlaceLinkAfterFailedJoin(GameEvent{.kind = GameEvent::Kind::kJoinRequest, .join_type = "server"}),
+            std::nullopt);
+}
+
 }
 }

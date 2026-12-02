@@ -595,6 +595,8 @@ void set_open_url_source(OpenUrlSource source) { ak::set_url_source(source); }
 
 void set_opened_link_observer(OpenedLinkObserver observer) { ak::g_link_observer.store(observer); }
 
+void open_link_in_app(std::string link, std::string_view origin) { ak::open_in_app(std::move(link), origin); }
+
 void reset_app_launch_for_testing() {
   ak::g_launched = false;
   ak::g_stop = false;

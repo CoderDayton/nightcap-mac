@@ -159,6 +159,11 @@ std::optional<GameEvent> ParseGameEvent(std::string_view line) {
   return std::nullopt;
 }
 
+std::optional<std::string> PlaceLinkAfterFailedJoin(const GameEvent& request) {
+  if (request.join_type != "server" || request.place_id <= 0) return std::nullopt;
+  return "roblox://experiences/start?placeId=" + std::to_string(request.place_id);
+}
+
 ClientLogTail::~ClientLogTail() { Stop(); }
 
 void ClientLogTail::PrepareForTesting(fs::path folder, std::function<void(std::string_view)> on_line) {

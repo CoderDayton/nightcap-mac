@@ -207,6 +207,8 @@ using OpenUrlSource = std::vector<std::string> (*)();
 void set_open_url_source(OpenUrlSource source);
 using OpenedLinkObserver = void (*)(std::string_view origin);
 void set_opened_link_observer(OpenedLinkObserver observer);
+// Opens a roblox:// link in the running client, as if the system handed it over; any thread.
+void open_link_in_app(std::string link, std::string_view origin);
 
 struct AlertRequest {
   std::string message;

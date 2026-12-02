@@ -42,6 +42,9 @@ struct GameEvent {
 
 std::optional<GameEvent> ParseGameEvent(std::string_view line);
 
+// After a failed join to one server (it closed), the link that joins its place on any server.
+std::optional<std::string> PlaceLinkAfterFailedJoin(const GameEvent& request);
+
 class ClientLogTail final {
  public:
   ClientLogTail() = default;
