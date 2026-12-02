@@ -18,6 +18,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(NIGHTCAP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(NIGHTCAP_EXPORT_STRESS "Build export_stress, which calls every Darwin export with edge-case arguments" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(NightcapCompileOptions)

@@ -7,11 +7,18 @@
 
 #include "nightcap/loader/host_library.h"
 
+#ifdef NIGHTCAP_EXPORT_STRESS
+#include "export_stress.h"
+#endif
+
 namespace nightcap::darwin {
 
 // Names are Mach-O names, with the leading underscore.
 template <typename T>
 void define(loader::HostLibrary& library, std::string name, T* address) {
+#ifdef NIGHTCAP_EXPORT_STRESS
+  stress::note(name, address);
+#endif
   library.define(std::move(name), reinterpret_cast<const void*>(address));
 }
 

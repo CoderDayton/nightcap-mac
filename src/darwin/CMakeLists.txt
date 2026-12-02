@@ -127,6 +127,11 @@ add_library(nightcap_darwin STATIC
   webkit/webkit.h)
 add_library(Nightcap::Darwin ALIAS nightcap_darwin)
 
+# Test builds only: records every exported function for tests/darwin/export_stress.
+if(NIGHTCAP_EXPORT_STRESS)
+  target_compile_definitions(nightcap_darwin PUBLIC NIGHTCAP_EXPORT_STRESS=1)
+endif()
+
 # SDL3 carries audio, and AppKit's windows through Nightcap's window host;
 # without the host only the headless backend exists.
 if(TARGET Nightcap::Platform)

@@ -337,6 +337,17 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     # Keeps the run off the user's real config and logs.
     ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_hello;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/state")
   add_dependencies(darwin_test darwin_fixture_hello nightcap)
+  if(NIGHTCAP_EXPORT_STRESS)
+    add_executable(export_stress darwin/export_stress.cc)
+    target_link_libraries(export_stress PRIVATE Nightcap::Darwin Nightcap::CompileOptions)
+    target_include_directories(export_stress PRIVATE "${PROJECT_SOURCE_DIR}/src/darwin")
+    add_dependencies(export_stress darwin_fixture_hello)
+    add_test(NAME darwin_export_stress
+      COMMAND export_stress "${fixture_dir}/hello" --known "${CMAKE_CURRENT_SOURCE_DIR}/darwin/export_stress_known.tsv")
+    set_tests_properties(darwin_export_stress PROPERTIES
+      TIMEOUT 1800
+      ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0:handle_abort=1;UBSAN_OPTIONS=print_stacktrace=1")
+  endif()
   if(NIGHTCAP_LIBCXX_FOUND)
     nightcap_macho_fixture(darwin_fixture_cxx_probe CXX
       SOURCES darwin/fixtures/cxx_probe.cc
