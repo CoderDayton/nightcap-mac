@@ -65,6 +65,8 @@ inline constexpr Named<OverlayPosition> kOverlayPositions[] = {{OverlayPosition:
 inline constexpr Named<FleasionProxyMode> kFleasionProxyModes[] = {{FleasionProxyMode::kEnvironment, "env"},
                                                                    {FleasionProxyMode::kHosts, "hosts"}};
 
+inline constexpr Named<DiscordApp> kDiscordApps[] = {{DiscordApp::kNightcap, "nightcap"},
+                                                     {DiscordApp::kRoblox, "roblox"}};
 inline constexpr Named<AfterPlay> kAfterPlay[] = {
     {AfterPlay::kKeep, "keep"}, {AfterPlay::kMinimize, "minimize"}, {AfterPlay::kClose, "close"}};
 inline constexpr Named<VrMode> kVrModes[] = {{VrMode::kOff, "off"}, {VrMode::kOn, "on"}, {VrMode::kAuto, "auto"}};
@@ -163,6 +165,8 @@ void Visit(S& s, F&& key) {
       Flag{});
   key("integrations.discord_rpc.show_elapsed_time", "NIGHTCAP_DISCORD_RPC_SHOW_ELAPSED_TIME",
       discord.show_elapsed_time, Flag{});
+  key("integrations.discord_rpc.game_status", "NIGHTCAP_DISCORD_RPC_GAME_STATUS", discord.game_status, Flag{});
+  key("integrations.discord_rpc.app", "NIGHTCAP_DISCORD_APP", discord.app, Names<DiscordApp>{kDiscordApps});
   key("integrations.discord_rpc.application_id", "NIGHTCAP_DISCORD_APPLICATION_ID", discord.application_id,
       Snowflake{});
   key("integrations.discord_rpc.join.enabled", "NIGHTCAP_DISCORD_RPC_JOIN_ENABLED", discord.join_enabled, Flag{});
@@ -315,8 +319,12 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"integrations.discord_rpc.enabled", "true", false, "Show what you play on Discord (default: true)."},
     {"integrations.discord_rpc.show_place_name", "true", false, "Name the experience (default: true)."},
     {"integrations.discord_rpc.show_elapsed_time", "true", false, "Show the time played (default: true)."},
+    {"integrations.discord_rpc.game_status", "true", false,
+     "Let a game set its own status text and images (default: true)."},
+    {"integrations.discord_rpc.app", "nightcap", false,
+     "Which Discord app shows your status, nightcap or roblox (default: nightcap)."},
     {"integrations.discord_rpc.application_id", "123456789012345678", true,
-     "Your own Discord application, by its ID (default: the one Nightcap ships)."},
+     "Your own Discord application, by its ID; it replaces the app above\n(default: none)."},
     {"integrations.discord_rpc.join.enabled", "true", false, "Offer a join button on Discord (default: true)."},
     {"integrations.discord_rpc.join.public_servers_only", "true", false,
      "Offer it only in public servers (default: true)."},
@@ -330,7 +338,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"integrations.discord_rpc.text.title", "Roblox", true, ""},
     {"integrations.discord_rpc.text.state", "by {creator_name}", true, ""},
     {"integrations.discord_rpc.images.large", "{place_icon}", true,
-     "Images, an https URL or an asset key of the application. The small image\nshows only beside a large one."},
+     "Images, an https URL or an asset key of the application. Roblox's app has\nno asset keys, so only URLs "
+     "show there. The small image shows only beside\na large one."},
     {"integrations.discord_rpc.images.large_text", "{place_name}", true, ""},
     {"integrations.discord_rpc.images.small", "roblox_small", true, ""},
     {"integrations.discord_rpc.images.small_text", "Roblox", true, ""},

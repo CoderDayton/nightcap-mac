@@ -11,8 +11,14 @@
 
 namespace nightcap::config {
 
+Settings::Settings() = default;
+
 // The package maintainer may bundle a Discord application.
-Settings::Settings() { discord_rpc.application_id = NIGHTCAP_DISCORD_APPLICATION_ID; }
+std::string DiscordApplicationId(const DiscordRpcSettings& discord) {
+  constexpr std::string_view kBundled = NIGHTCAP_DISCORD_APPLICATION_ID;
+  if (!discord.application_id.empty() && discord.application_id != kBundled) return discord.application_id;
+  return std::string(discord.app == DiscordApp::kRoblox ? kRobloxDiscordApplicationId : kBundled);
+}
 
 std::optional<FrameRateLimit> ParseFrameRateLimit(std::string_view value) {
   using Mode = FrameRateLimit::Mode;

@@ -132,7 +132,9 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `integrations.fleasion.ca_certificate` | `~/.config/Fleasion/proxy_ca/ca.crt` | `NIGHTCAP_FLEASION_CA_CERTIFICATE` | absolute path to the public CA. Never the `.key` |
 | `integrations.discord_rpc.enabled` | **`true`** | `NIGHTCAP_DISCORD_RPC_ENABLED` | presence through Discord Desktop's local socket; no Discord sign-in |
 | `integrations.discord_rpc.show_place_name`, `show_elapsed_time` | `true` | `NIGHTCAP_DISCORD_RPC_SHOW_PLACE_NAME`, `..._SHOW_ELAPSED_TIME` | |
-| `integrations.discord_rpc.application_id` | the bundled app | `NIGHTCAP_DISCORD_APPLICATION_ID` | 17 to 20 digits |
+| `integrations.discord_rpc.game_status` | `true` | `NIGHTCAP_DISCORD_RPC_GAME_STATUS` | a game that prints `[BloxstrapRPC]` SetRichPresence messages sets its own text, times and images while you play it; `<reset>` brings Nightcap's back. Ignored while `show_place_name` is off |
+| `integrations.discord_rpc.app` | `nightcap` | `NIGHTCAP_DISCORD_APP` | `nightcap` (the bundled app) or `roblox` (Roblox's own Discord app, which has no asset keys, so only image URLs show) |
+| `integrations.discord_rpc.application_id` | none | `NIGHTCAP_DISCORD_APPLICATION_ID` | 17 to 20 digits; your own app, which replaces `app` |
 | `integrations.discord_rpc.join.enabled` | `true` | `NIGHTCAP_DISCORD_RPC_JOIN_ENABLED` | join button; needs a public join seen in the log |
 | `integrations.discord_rpc.join.public_servers_only` | `true` | `NIGHTCAP_DISCORD_RPC_PUBLIC_SERVERS_ONLY` | never expose private or reserved joins |
 | `integrations.discord_rpc.join.button_label` | `Join Server` | `NIGHTCAP_DISCORD_RPC_JOIN_BUTTON_LABEL` | up to 32 characters |
@@ -304,5 +306,5 @@ it, `OFF` skips it.
 | `NIGHTCAP_VR` | `AUTO` | OpenXR VR; needs the OpenXR headers at build time, and loads the loader only when VR is on. A build without it has no VR tab, and `--vr` logs that and starts on the desktop |
 | `NIGHTCAP_BUILD_LIBCXX` | `ON` | build the Mach-O libc++ |
 | `NIGHTCAP_LLVM_SOURCE_DIR` | `~/.cache/nightcap-llvm/src` | llvm-project 23.1.4 sources |
-| `NIGHTCAP_DISCORD_APPLICATION_ID` | bundled | Discord application used by presence |
+| `NIGHTCAP_DISCORD_APPLICATION_ID` | bundled | Discord application behind `integrations.discord_rpc.app: nightcap` |
 | `NIGHTCAP_WARNINGS_AS_ERRORS` | `OFF` | treat warnings as errors |

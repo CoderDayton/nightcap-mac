@@ -15,8 +15,8 @@ What Nightcap stores and what it connects to.
   hours, and whenever you press Check now. The request carries no sign-in.
   Nothing is downloaded until you press Update.
 - **Discord** shows the game you're playing, if Discord is open. Game names and
-  icons come from Roblox's public website. `integrations.discord_rpc.enabled:
-  false` turns it off.
+  icons come from Roblox's public website, as do the images a game names for
+  its own status. `integrations.discord_rpc.enabled: false` turns it off.
 - **Past servers** are kept on this machine only, in
   `~/.local/state/nightcap/servers.json` (mode 0600), with a private server's
   link or access code so Rejoin can get back in, and the server's city when

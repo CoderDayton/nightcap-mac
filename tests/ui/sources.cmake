@@ -13,6 +13,7 @@ set(NIGHTCAP_UI_TEST_SOURCES
   ui/identity_test.cc
   ui/launch_controller_test.cc
   ui/links_controller_test.cc
+  ui/presence_preview_test.cc
   ui/servers_controller_test.cc
   ui/services_test.cc
   ui/signals_test.cc

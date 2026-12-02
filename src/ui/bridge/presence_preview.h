@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 #include <QtQml/qqmlregistration.h>
 
 #include "bridge/config_controller.h"
@@ -22,6 +23,7 @@ class PresencePreview : public QObject {
   Q_PROPERTY(QString elapsed READ elapsed NOTIFY changed)
   Q_PROPERTY(QString button READ button NOTIFY changed)
   Q_PROPERTY(QStringList placeholders READ placeholders CONSTANT)
+  Q_PROPERTY(QUrl logo READ logo NOTIFY changed)
 
  public:
   explicit PresencePreview(ConfigController* config, QObject* parent = nullptr);
@@ -32,6 +34,8 @@ class PresencePreview : public QObject {
   QString elapsed() const;
   QString button() const;
   QStringList placeholders() const;
+  // The icon Discord shows for the app in use: Roblox's while its app is picked, else Nightcap's.
+  QUrl logo() const;
 
   static QString Render(QString text, bool named);
 

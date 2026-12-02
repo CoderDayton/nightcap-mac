@@ -238,6 +238,60 @@ TEST(DiscordBuildActivity, NoTimerWhenDisabledOrNotStarted) {
   EXPECT_FALSE(build_activity(Defaults(), Phase::kPlaying, nullptr, FullPlace(), 0).start);
 }
 
+TEST(DiscordBuildActivity, RobloxAppKeepsUrlsButDropsAssetKeys) {
+  config::DiscordRpcSettings settings = Defaults();
+  settings.application_id.clear();
+  settings.app = config::DiscordApp::kRoblox;
+  Activity a = build_activity(settings, Phase::kPlaying, nullptr, FullPlace(), 1000);
+  EXPECT_EQ(a.large_image, "https://tr.rbxcdn.com/icon.png");
+  EXPECT_EQ(a.small_image, "");
+  EXPECT_EQ(a.small_text, "");
+  settings.images.large = "my_logo";
+  a = build_activity(settings, Phase::kPlaying, nullptr, FullPlace(), 1000);
+  EXPECT_EQ(a.large_image, "");
+}
+
+GameStatus Status(std::string details, std::string state) {
+  GameStatus status;
+  status.details = {Change::kSet, std::move(details)};
+  status.state = {Change::kSet, std::move(state)};
+  return status;
+}
+
+TEST(DiscordGameStatus, ReplacesOnlyWhatTheGameSet) {
+  const Launch launch{5, "job", false};
+  const Activity base = build_activity(Defaults(), Phase::kPlaying, &launch, FullPlace(), 1000);
+  GameStatus status = Status("Wave 12", "");
+  status.state.change = Change::kClear;
+  status.end = {Change::kSet, 2000};
+  const Activity a = apply_game_status(base, status, {});
+  EXPECT_EQ(a.details, "Wave 12");
+  EXPECT_EQ(a.state, "");
+  EXPECT_EQ(a.start, base.start);
+  EXPECT_EQ(a.end, 2000);
+  EXPECT_EQ(a.large_image, base.large_image);
+  EXPECT_EQ(a.button_url, base.button_url);
+  EXPECT_EQ(json::parse(activity_json(a))["timestamps"]["end"], 2000);
+}
+
+TEST(DiscordGameStatus, ImagesUseLookedUpUrlsAndFallBackWhileMissing) {
+  const Activity base = build_activity(Defaults(), Phase::kPlaying, nullptr, FullPlace(), 1000);
+  GameStatus status;
+  status.large.asset = {Change::kSet, 77};
+  status.large.text = {Change::kSet, "Map"};
+  status.small.asset = {Change::kClear, 0};
+  Activity a = apply_game_status(base, status, {{77, "https://tr.rbxcdn.com/map.png"}});
+  EXPECT_EQ(a.large_image, "https://tr.rbxcdn.com/map.png");
+  EXPECT_EQ(a.large_text, "Map");
+  EXPECT_EQ(a.small_image, "");
+  a = apply_game_status(base, status, {});
+  EXPECT_EQ(a.large_image, base.large_image);
+  EXPECT_EQ(a.large_text, base.large_text);
+  a = apply_game_status(base, status, {{77, ""}});
+  EXPECT_EQ(a.large_image, base.large_image);
+  EXPECT_EQ(a.large_text, base.large_text);
+}
+
 TEST(DiscordJoinUrl, WithAndWithoutServerId) {
   EXPECT_EQ(join_url({5, "", false}), "https://www.roblox.com/games/start?placeId=5");
   EXPECT_EQ(join_url({5, "abc-1._~", false}),
@@ -474,9 +528,23 @@ TEST(DiscordPresence, StartFailsWithoutApplicationId) {
   ASSERT_TRUE(fake.ok());
   PresenceOptions options = OptionsFor(fake, FullLookup());
   options.settings.application_id.clear();
+  if (!config::DiscordApplicationId(options.settings).empty()) GTEST_SKIP() << "this build bundles an app";
   const Result<std::unique_ptr<Presence>> started = Presence::start(std::move(options));
   ASSERT_FALSE(started.has_value());
   EXPECT_EQ(started.error().message, "no Discord application ID is bundled");
+}
+
+TEST(DiscordPresence, RobloxAppIsUsedWithoutAnOwnId) {
+  FakeDiscord fake;
+  ASSERT_TRUE(fake.ok());
+  PresenceOptions options = OptionsFor(fake, FullLookup());
+  options.settings.application_id.clear();
+  options.settings.app = config::DiscordApp::kRoblox;
+  const std::unique_ptr<Presence> presence = StartPresence(std::move(options));
+  ASSERT_NE(presence, nullptr);
+  const std::optional<json> handshake = fake.Handshake();
+  ASSERT_TRUE(handshake.has_value());
+  EXPECT_EQ((*handshake)["client_id"], "363445589247131668");
 }
 
 TEST(DiscordPresence, StartFailsWhenDisabled) {
@@ -627,6 +695,63 @@ TEST(DiscordPresence, DestructionCancelsRunningLookup) {
   const auto begin = std::chrono::steady_clock::now();
   presence.reset();
   EXPECT_LT(std::chrono::steady_clock::now() - begin, std::chrono::seconds(3));
+}
+
+std::string Details(const json& command) { return command["args"]["activity"].value("details", ""); }
+
+TEST(DiscordPresence, GameStatusShowsWhilePlayingAndANewJoinClearsIt) {
+  FakeDiscord fake;
+  ASSERT_TRUE(fake.ok());
+  PresenceOptions options = OptionsFor(fake, FullLookup());
+  std::atomic<std::int64_t> asked{0};
+  options.asset_lookup = [&](std::int64_t id, const std::atomic<bool>&) {
+    asked = id;
+    return std::string("https://tr.rbxcdn.com/asset.png");
+  };
+  const std::unique_ptr<Presence> presence = StartPresence(std::move(options));
+  ASSERT_NE(presence, nullptr);
+  ASSERT_TRUE(fake.Handshake().has_value());
+  ASSERT_TRUE(fake.ReadActivityCommand(3000).has_value());
+  const Launch launch{42, "job", false};
+  presence->set(Phase::kPlaying, &launch);
+  ASSERT_TRUE(fake.ReadActivityCommand(3000).has_value());
+
+  GameStatus status = Status("Wave 12", "Squad");
+  status.large.asset = {Change::kSet, 99};
+  presence->apply(status);
+  std::optional<json> command = fake.ReadActivityCommand(3000);
+  ASSERT_TRUE(command.has_value());
+  EXPECT_EQ(Details(*command), "Wave 12");
+  EXPECT_EQ((*command)["args"]["activity"]["assets"]["large_image"], "https://tr.rbxcdn.com/asset.png");
+  EXPECT_EQ(asked.load(), 99);
+
+  presence->apply(status);
+  EXPECT_FALSE(fake.ReadActivityCommand(500).has_value());
+
+  const Launch next{43, "job-2", false};
+  presence->set(Phase::kJoining, &next);
+  command = fake.ReadActivityCommand(3000);
+  ASSERT_TRUE(command.has_value());
+  EXPECT_EQ(command->dump().find("Wave 12"), std::string::npos);
+}
+
+TEST(DiscordPresence, GameStatusIsIgnoredWhenOffOrThePlaceIsHidden) {
+  for (const bool hide_place : {false, true}) {
+    FakeDiscord fake;
+    ASSERT_TRUE(fake.ok());
+    PresenceOptions options = OptionsFor(fake, FullLookup());
+    options.settings.game_status = hide_place;
+    options.settings.show_place_name = !hide_place;
+    const std::unique_ptr<Presence> presence = StartPresence(std::move(options));
+    ASSERT_NE(presence, nullptr);
+    ASSERT_TRUE(fake.Handshake().has_value());
+    ASSERT_TRUE(fake.ReadActivityCommand(3000).has_value());
+    const Launch launch{42, "job", false};
+    presence->set(Phase::kPlaying, &launch);
+    ASSERT_TRUE(fake.ReadActivityCommand(3000).has_value());
+    presence->apply(Status("Wave 12", "Squad"));
+    EXPECT_FALSE(fake.ReadActivityCommand(800).has_value());
+  }
 }
 
 TEST(DiscordPresence, RateLimitsToFiveSendsPerWindow) {

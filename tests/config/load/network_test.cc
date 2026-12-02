@@ -42,6 +42,29 @@ TEST(ConfigLoadTest, DiscordPresenceFieldsMayBeEmptyButNotHoldControlBytes) {
   EXPECT_FALSE(own_app.settings.discord_rpc.join_enabled);
 }
 
+TEST(ConfigLoadTest, DiscordAppIsPickedByNameAndAnOwnIdReplacesIt) {
+  const Settings defaults;
+  EXPECT_EQ(defaults.discord_rpc.app, DiscordApp::kNightcap);
+  EXPECT_TRUE(defaults.discord_rpc.game_status);
+  EXPECT_EQ(defaults.discord_rpc.application_id, "");
+
+  const LoadResult roblox = Discord("    app: roblox\n    game_status: false\n");
+  ASSERT_TRUE(Clean(roblox)) << Why(roblox);
+  EXPECT_EQ(roblox.settings.discord_rpc.app, DiscordApp::kRoblox);
+  EXPECT_FALSE(roblox.settings.discord_rpc.game_status);
+  EXPECT_EQ(DiscordApplicationId(roblox.settings.discord_rpc), kRobloxDiscordApplicationId);
+  EXPECT_FALSE(Clean(Discord("    app: steam\n")));
+
+  const LoadResult own = Discord("    app: roblox\n    application_id: \"123456789012345678\"\n");
+  ASSERT_TRUE(Clean(own)) << Why(own);
+  EXPECT_EQ(DiscordApplicationId(own.settings.discord_rpc), "123456789012345678");
+
+  DiscordRpcSettings bundled_saved;
+  bundled_saved.app = DiscordApp::kRoblox;
+  bundled_saved.application_id = DiscordApplicationId(DiscordRpcSettings{});
+  EXPECT_EQ(DiscordApplicationId(bundled_saved), kRobloxDiscordApplicationId);
+}
+
 TEST(ConfigLoadTest, RefusesAnIncompleteOrInvalidProxy) {
   const LoadResult host_only = Text("network:\n  proxy_host: proxy.example.test\n");
   EXPECT_FALSE(host_only);

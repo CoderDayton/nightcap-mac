@@ -28,6 +28,7 @@ enum class VrMode { kOff, kOn, kAuto };
 enum class VrHandPose { kAim, kGrip };
 enum class VrSrgb { kAuto, kOn, kOff };
 enum class AfterPlay { kKeep, kMinimize, kClose };
+enum class DiscordApp { kNightcap, kRoblox };
 
 // graphics.frame_rate_limit: -1 leaves the cap to Roblox's own settings.
 struct FrameRateLimit {
@@ -155,9 +156,13 @@ struct DiscordRpcSettings {
   bool enabled = true;
   bool show_place_name = true;
   bool show_elapsed_time = true;
+  // Lets a game set its own text and images through "[BloxstrapRPC]" log lines.
+  bool game_status = true;
+  DiscordApp app = DiscordApp::kNightcap;
   bool join_enabled = true;
   bool public_servers_only = true;
   std::string join_button_label = "Join Server";
+  // An app of your own; replaces `app` when set.
   std::string application_id;
   struct {
     std::string title = "Roblox";
@@ -168,7 +173,7 @@ struct DiscordRpcSettings {
     std::string unknown_place = "Unknown experience";
   } text;
   // An https URL or a Discord application asset key; the small image shows
-  // only beside a large one.
+  // only beside a large one. Roblox's app has no asset keys, so only URLs show there.
   struct {
     std::string large = "{place_icon}";
     std::string large_text = "{place_name}";
@@ -210,6 +215,11 @@ struct Settings {
   DiscordRpcSettings discord_rpc;
   VrSettings vr;
 };
+
+inline constexpr std::string_view kRobloxDiscordApplicationId = "363445589247131668";
+
+// The Discord app presence speaks as. A saved copy of the bundled ID counts as no own app.
+std::string DiscordApplicationId(const DiscordRpcSettings& discord);
 
 std::optional<network::Proxy> FixedProxy(const NetworkSettings& network);
 std::optional<network::Proxy> EffectiveProxy(const Settings& settings);

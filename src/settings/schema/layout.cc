@@ -106,14 +106,18 @@ constexpr Row kFleasionRows[] = {
     {.keys = At(kFleasionKeys, 3), .label = "Clear cache on launch",
      .hint = "Loads new replacements; Roblox downloads assets again", .section = "Replacements"}};
 
-constexpr std::string_view kPresenceKeys[] = {"integrations.discord_rpc.show_place_name",
-                                              "integrations.discord_rpc.show_elapsed_time",
-                                              "integrations.discord_rpc.application_id"};
+constexpr std::string_view kPresenceKeys[] = {
+    "integrations.discord_rpc.show_place_name", "integrations.discord_rpc.show_elapsed_time",
+    "integrations.discord_rpc.game_status",     "integrations.discord_rpc.app",
+    "integrations.discord_rpc.application_id"};
 constexpr Row kPresenceRows[] = {
     {.keys = At(kPresenceKeys, 0), .label = "Experience name", .hint = "Show the experience you're in",
      .section = "Shown"},
     {.keys = At(kPresenceKeys, 1), .label = "Elapsed time", .section = "Shown"},
-    {.keys = At(kPresenceKeys, 2), .hint = "Empty uses Nightcap's own Discord app", .section = "Discord app"}};
+    {.keys = At(kPresenceKeys, 2), .label = "Game status", .hint = "Text and images a game sends", .section = "Shown"},
+    {.keys = At(kPresenceKeys, 3), .hint = "Roblox shows as Roblox itself", .section = "Discord app"},
+    {.keys = At(kPresenceKeys, 4), .label = "Own app ID", .hint = "Replaces the app above",
+     .section = "Discord app"}};
 
 constexpr std::string_view kJoinKeys[] = {"integrations.discord_rpc.join.public_servers_only",
                                           "integrations.discord_rpc.join.button_label"};
@@ -226,7 +230,7 @@ constexpr Group kDiscord[] = {
     {"join", "Join button", "Lets friends open the experience you're in", kJoinRows,
      "integrations.discord_rpc.join.enabled"},
     {"text", "Text", "A line whose value is missing is left out", kTextRows, {}, GroupKind::kTemplates},
-    {"images", "Images", "An image key from the Discord app, or {place_icon}", kImageRows, {},
+    {"images", "Images", "An https URL, {place_icon}, or an image key from Nightcap's or your own app", kImageRows, {},
      GroupKind::kTemplates}};
 [[maybe_unused]] constexpr Group kVr[] = {
     {"headset", "Headset", "Applies the next time Nightcap starts", kHeadsetRows},

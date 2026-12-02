@@ -699,7 +699,14 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
         watch.Tick();
         if (const std::optional<nightcap::session::GameEvent> event = nightcap::session::ParseGameEvent(line)) {
           watch.On(*event);
+          return;
         }
+#ifdef NIGHTCAP_HAS_DISCORD_RPC
+        if (watch.discord == nullptr) return;
+        if (const std::optional<nightcap::session::GameStatus> status = nightcap::session::ParseGameStatus(line)) {
+          watch.discord->apply(*status);
+        }
+#endif
       },
       &error);
   if (!started) std::fprintf(stderr, "nightcap: %s\n", error.c_str());

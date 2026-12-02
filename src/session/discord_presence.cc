@@ -45,6 +45,8 @@ constexpr std::size_t kFrameMax = std::size_t{1} << 20;
 constexpr int kSocketTimeoutMs = 2000;
 constexpr int kPollSliceMs = 500;
 constexpr int kSendLimit = 5;
+constexpr std::size_t kAssetCacheMax = 64;
+constexpr auto kAssetRetry = std::chrono::seconds(60);
 
 std::string cut_utf8(std::string text, std::size_t max) {
   if (text.size() <= max) return text;
@@ -72,8 +74,6 @@ bool asset_key(std::string_view key) {
            c == '-';
   });
 }
-
-bool valid_image(std::string_view image) { return safe_image_url(image) || asset_key(image); }
 
 struct Values {
   std::string_view name;
@@ -223,12 +223,36 @@ Place LookupPlace(network::HttpClient& http, std::int64_t place_id, const std::a
   return place;
 }
 
+std::string LookupAssetImage(network::HttpClient& http, std::int64_t asset_id, const std::atomic<bool>& cancel) {
+  try {
+    const std::optional<Json> thumbs = get_json(http,
+                                                "https://thumbnails.roblox.com/v1/assets?assetIds=" +
+                                                    std::to_string(asset_id) +
+                                                    "&returnPolicy=PlaceHolder&size=512x512&format=Png&isCircular=false",
+                                                cancel);
+    if (!thumbs) return {};
+    const Json* entry = first_datum(*thumbs);
+    if (entry == nullptr || !field_is(*entry, "state", "Completed")) return {};
+    std::string url = string_value(field(*entry, "imageUrl"));
+    return safe_image_url(url) ? url : std::string{};
+  } catch (...) {
+    return {};
+  }
+}
+
 namespace {
 
 PlaceLookup http_lookup(const network::HttpOptions& options) {
   auto http = std::make_shared<network::HttpClient>(options);
   return [http](std::int64_t place_id, const std::atomic<bool>& cancel) {
     return LookupPlace(*http, place_id, cancel);
+  };
+}
+
+AssetLookup http_asset_lookup(const network::HttpOptions& options) {
+  auto http = std::make_shared<network::HttpClient>(options);
+  return [http](std::int64_t asset_id, const std::atomic<bool>& cancel) {
+    return LookupAssetImage(*http, asset_id, cancel);
   };
 }
 
@@ -315,6 +339,11 @@ Activity build_activity(const config::DiscordRpcSettings& settings, Phase phase,
     }
   }
 
+  // Asset keys belong to the app that uploaded them; Roblox's has none.
+  const bool keys = config::DiscordApplicationId(settings) != config::kRobloxDiscordApplicationId;
+  const auto valid_image = [keys](std::string_view image) {
+    return safe_image_url(image) || (keys && asset_key(image));
+  };
   const std::string large = render(settings.images.large, values);
   if (!valid_image(large)) return activity;
   activity.large_image = large;
@@ -335,6 +364,7 @@ std::string activity_json(const Activity& activity) {
   if (!activity.name.empty()) json["name"] = activity.name;
   if (!activity.state.empty()) json["state"] = activity.state;
   if (activity.start) json["timestamps"]["start"] = *activity.start;
+  if (activity.end) json["timestamps"]["end"] = *activity.end;
   if (!activity.large_image.empty()) {
     Json& assets = json["assets"];
     assets["large_image"] = activity.large_image;
@@ -354,6 +384,38 @@ std::string activity_json(const Activity& activity) {
   return dump(json);
 }
 
+Activity apply_game_status(Activity activity, const GameStatus& status, const AssetUrls& asset_urls) {
+  const auto text = [](std::string& out, const StatusField<std::string>& field) {
+    if (field.change == Change::kSet && !has_control(field.value)) out = cut_utf8(field.value, kTextMax);
+    if (field.change == Change::kClear) out.clear();
+  };
+  const auto time = [](std::optional<std::int64_t>& out, const StatusField<std::int64_t>& field) {
+    if (field.change == Change::kSet && field.value > 0) out = field.value;
+    if (field.change == Change::kClear) out.reset();
+  };
+  const auto image = [&](std::string& url, std::string& hover, const StatusImage& game) {
+    if (game.asset.change == Change::kClear) {
+      url.clear();
+      hover.clear();
+      return;
+    }
+    if (game.asset.change == Change::kSet) {
+      const auto found = asset_urls.find(game.asset.value);
+      // The game's hover text belongs to its image; keep ours until that shows.
+      if (found == asset_urls.end() || !safe_image_url(found->second)) return;
+      url = found->second;
+    }
+    text(hover, game.text);
+  };
+  text(activity.details, status.details);
+  text(activity.state, status.state);
+  time(activity.start, status.start);
+  time(activity.end, status.end);
+  image(activity.large_image, activity.large_text, status.large);
+  image(activity.small_image, activity.small_text, status.small);
+  return activity;
+}
+
 struct Presence::Impl {
   using Clock = std::chrono::steady_clock;
 
@@ -361,6 +423,7 @@ struct Presence::Impl {
     Phase phase = Phase::kBrowsing;
     std::optional<Launch> launch;
     std::int64_t started_at = 0;
+    GameStatus status;
     std::uint64_t seq = 1;
   };
 
@@ -380,6 +443,7 @@ struct Presence::Impl {
       : options(std::move(opts)),
         dirs(options.socket_dirs.empty() ? default_socket_dirs() : options.socket_dirs),
         lookup(options.lookup ? options.lookup : http_lookup(options.http)),
+        asset_lookup(options.asset_lookup ? options.asset_lookup : http_asset_lookup(options.http)),
         wake_fd(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) {}
 
   ~Impl() {
@@ -390,6 +454,7 @@ struct Presence::Impl {
   PresenceOptions options;
   std::vector<std::string> dirs;
   PlaceLookup lookup;
+  AssetLookup asset_lookup;
   int wake_fd;
   std::atomic<bool> stop{false};
   std::atomic<bool> cancel{false};
@@ -401,8 +466,12 @@ struct Presence::Impl {
   std::uint64_t nonce = 0;
   std::deque<Clock::time_point> sends;
   std::map<std::int64_t, CacheEntry> cache;
+  AssetUrls asset_urls;
+  std::map<std::int64_t, Clock::time_point> asset_retry;
+  std::uint64_t asset_version = 0;
   std::uint64_t sent_seq = 0;
   std::uint64_t sent_entry_version = 0;
+  std::uint64_t sent_asset_version = 0;
   std::uint64_t fail_seq = 0;
   Clock::time_point next_connect{};
 
@@ -547,7 +616,7 @@ struct Presence::Impl {
     if (!open_socket()) return false;
     Json hello;
     hello["v"] = 1;
-    hello["client_id"] = options.settings.application_id;
+    hello["client_id"] = config::DiscordApplicationId(options.settings);
     if (!send_frame(0, dump(hello))) return false;
     for (int i = 0; i < 3; ++i) {
       if (!wait_readable(kSocketTimeoutMs)) return false;
@@ -661,6 +730,59 @@ struct Presence::Impl {
                  static_cast<long long>(place_id));
   }
 
+  bool shows_status(const Desired& d) const {
+    return d.phase == Phase::kPlaying && options.settings.game_status && options.settings.show_place_name;
+  }
+
+  // An asset not looked up yet, or one whose failed lookup is due again.
+  std::optional<std::int64_t> pending_asset(const GameStatus& status, Clock::time_point now) const {
+    for (const StatusImage* image : {&status.large, &status.small}) {
+      if (image->asset.change != Change::kSet) continue;
+      const auto retry = asset_retry.find(image->asset.value);
+      if (!asset_urls.contains(image->asset.value) || (retry != asset_retry.end() && now >= retry->second)) {
+        return image->asset.value;
+      }
+    }
+    return std::nullopt;
+  }
+
+  std::optional<Clock::time_point> next_asset_retry(const GameStatus& status) const {
+    std::optional<Clock::time_point> next;
+    for (const StatusImage* image : {&status.large, &status.small}) {
+      if (image->asset.change != Change::kSet) continue;
+      const auto retry = asset_retry.find(image->asset.value);
+      if (retry != asset_retry.end() && (!next || retry->second < *next)) next = retry->second;
+    }
+    return next;
+  }
+
+  void look_up_asset(std::int64_t asset_id, const GameStatus& status) {
+    std::string url;
+    try {
+      url = asset_lookup(asset_id, cancel);
+    } catch (...) {
+    }
+    if (stop.load()) return;
+    if (!asset_urls.contains(asset_id) && asset_urls.size() >= kAssetCacheMax) {
+      // Full: keep only what the game shows now.
+      const auto unused = [&status](std::int64_t id) {
+        return id != status.large.asset.value && id != status.small.asset.value;
+      };
+      std::erase_if(asset_urls, [&unused](const auto& e) { return unused(e.first); });
+      std::erase_if(asset_retry, [&unused](const auto& e) { return unused(e.first); });
+    }
+    if (!safe_image_url(url)) url.clear();
+    if (url.empty()) {
+      asset_retry[asset_id] = Clock::now() + kAssetRetry;
+    } else {
+      asset_retry.erase(asset_id);
+    }
+    const auto [it, added] = asset_urls.try_emplace(asset_id);
+    if (!added && it->second == url) return;
+    it->second = std::move(url);
+    ++asset_version;
+  }
+
   bool rate_limited(Clock::time_point& until) {
     const auto now = Clock::now();
     while (!sends.empty() && now - sends.front() >= std::chrono::seconds(20)) sends.pop_front();
@@ -670,12 +792,14 @@ struct Presence::Impl {
   }
 
   void publish(const Desired& d, const Place& place, std::uint64_t entry_version) {
-    const Activity activity = build_activity(options.settings, d.phase, d.launch ? &*d.launch : nullptr,
-                                             place, d.started_at);
+    Activity activity = build_activity(options.settings, d.phase, d.launch ? &*d.launch : nullptr,
+                                       place, d.started_at);
+    if (shows_status(d)) activity = apply_game_status(std::move(activity), d.status, asset_urls);
     sends.push_back(Clock::now());
     if (!send_activity(Json::parse(activity_json(activity)))) return;
     sent_seq = d.seq;
     sent_entry_version = entry_version;
+    sent_asset_version = asset_version;
     std::fprintf(stderr, "  [discord-rpc] sent phase=%s\n", phase_name(d.phase));
   }
 
@@ -706,7 +830,15 @@ struct Presence::Impl {
         do_lookup(d.launch->place_id, *entry);
         continue;
       }
-      const bool dirty = d.seq != sent_seq || (entry != nullptr && entry->version != sent_entry_version);
+      const bool status = shows_status(d);
+      if (status) {
+        if (const std::optional<std::int64_t> asset = pending_asset(d.status, now)) {
+          look_up_asset(*asset, d.status);
+          continue;
+        }
+      }
+      const bool dirty = d.seq != sent_seq || (entry != nullptr && entry->version != sent_entry_version) ||
+                         (status && asset_version != sent_asset_version);
       if (dirty) {
         Clock::time_point until;
         if (rate_limited(until)) {
@@ -720,7 +852,11 @@ struct Presence::Impl {
         do_lookup(d.launch->place_id, *entry);
         continue;
       }
-      idle(missing ? entry->next_try : now + std::chrono::hours(1));
+      Clock::time_point wake_at = missing ? entry->next_try : now + std::chrono::hours(1);
+      if (status) {
+        if (const std::optional<Clock::time_point> retry = next_asset_retry(d.status)) wake_at = std::min(wake_at, *retry);
+      }
+      idle(wake_at);
     }
     farewell();
   }
@@ -733,7 +869,7 @@ Presence::~Presence() {
 }
 
 Result<std::unique_ptr<Presence>> Presence::start(PresenceOptions options) {
-  if (options.settings.application_id.empty()) return fail("no Discord application ID is bundled");
+  if (config::DiscordApplicationId(options.settings).empty()) return fail("no Discord application ID is bundled");
   if (!options.settings.enabled) return fail("Discord presence is disabled");
   auto impl = std::make_unique<Impl>(std::move(options));
   if (impl->wake_fd < 0) return fail(std::string("cannot create wake descriptor: ") + std::strerror(errno));
@@ -757,10 +893,23 @@ void Presence::set(Phase phase, const Launch* launch) {
       impl_->desired.launch.reset();
     }
     impl_->desired.started_at = started_at;
+    if (phase != Phase::kPlaying) impl_->desired.status = {};
     ++impl_->desired.seq;
   }
   std::fprintf(stderr, "  [discord-rpc] queued phase=%s place_id=%lld\n", phase_name(phase),
                static_cast<long long>(launch != nullptr ? launch->place_id : 0));
+  impl_->wake();
+}
+
+void Presence::apply(const GameStatus& status) {
+  if (!impl_->options.settings.game_status || !impl_->options.settings.show_place_name) return;
+  {
+    const std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (impl_->desired.phase == Phase::kBrowsing) return;
+    if (!Merge(impl_->desired.status, status) || impl_->desired.phase != Phase::kPlaying) return;
+    ++impl_->desired.seq;
+  }
+  std::fprintf(stderr, "  [discord-rpc] queued game status\n");
   impl_->wake();
 }
 

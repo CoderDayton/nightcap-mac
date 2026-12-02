@@ -35,7 +35,7 @@ SettingsCard {
 
             Image {
                 Layout.alignment: Qt.AlignTop
-                source: "qrc:/qt/qml/Nightcap/logo.svg"
+                source: card.preview.logo
                 sourceSize.width: 64
                 sourceSize.height: 64
                 Accessible.ignored: true

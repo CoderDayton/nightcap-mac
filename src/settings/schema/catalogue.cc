@@ -62,6 +62,7 @@ constexpr Choice kVrRuntimes[] = {{"auto", "Automatic"},
 constexpr Choice kVrHandPoses[] = {{"aim", "Pointing"}, {"grip", "Grip"}};
 constexpr Choice kVrSrgb[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
 constexpr Choice kAfterPlay[] = {{"keep", "Stay open"}, {"minimize", "Minimize"}, {"close", "Close"}};
+constexpr Choice kDiscordApps[] = {{"nightcap", "Nightcap"}, {"roblox", "Roblox"}};
 
 constexpr std::string_view kProxyParts[] = {"network.proxy_host", "network.proxy_port"};
 constexpr std::string_view kProxyClears[] = {"network.proxy_host", "network.proxy_port", "network.proxy_scheme",
@@ -76,6 +77,7 @@ constexpr Check kFixedProxyEditable[] = {{"network.proxy", Test::kSet, {}},
                                          {"network.use_system_proxy", Test::kOff, {}}};
 constexpr Check kNeedsProxyHost[] = {{"network.proxy_host", Test::kSet, {}}};
 constexpr Check kNeedsUsername[] = {{"network.proxy_username", Test::kSet, {}}};
+constexpr Check kNeedsPlaceName[] = {{"integrations.discord_rpc.show_place_name", Test::kOn, {}}};
 constexpr Check kNeedsProxyRouting[] = {{"integrations.fleasion.proxy_mode", Test::kNotEqual, "hosts"}};
 
 Setting Toggle(std::string_view key, std::string_view label, std::string_view help = {}) {
@@ -265,9 +267,19 @@ std::vector<Setting> Rows() {
              "Never signs in to Discord or reads an account token."),
       Toggle("integrations.discord_rpc.show_place_name", "Show the experience name"),
       Toggle("integrations.discord_rpc.show_elapsed_time", "Show elapsed time"),
+      {.key = "integrations.discord_rpc.game_status", .control = Control::kToggle,
+       .label = "Let games set their status",
+       .help = "Games that support it show their own text and images, such as the round or map.",
+       .tip = "Some games send their own status, like the round you're on.\n"
+              "It replaces Nightcap's text while you play that game.",
+       .active_when_any = kNeedsPlaceName, .inactive_reason = "Off while the experience name is hidden"},
+      Tip(Pick("integrations.discord_rpc.app", "Discord app", "Which app your status shows as.", kDiscordApps),
+          "Nightcap shows its own name and images.\n"
+          "Roblox shows as Roblox itself, with the art Discord has\n"
+          "for it."),
       Tip(Text("integrations.discord_rpc.application_id", "Application ID"),
           "The ID of your own Discord app, to show its name and images\n"
-          "in your status. Leave empty to use Nightcap's."),
+          "in your status. Leave empty to use the app picked above."),
       Toggle("integrations.discord_rpc.join.enabled", "Let friends join",
              "Adds a button that opens the experience you are in."),
       Toggle("integrations.discord_rpc.join.public_servers_only", "Public servers only",
