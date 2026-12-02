@@ -7,6 +7,8 @@
 
 #include <algorithm>
 
+#include "nightcap/graphics/surface_commits.h"
+
 namespace nightcap::window {
 namespace {
 
@@ -107,11 +109,18 @@ bool SdlMouse::Apply(const MouseOrder& order) {
 bool SdlMouse::ApplyMode(const MouseOrder& order) {
   const bool entering = order.relative && !relative_;
   const bool leaving = !order.relative && relative_;
+  const bool recentring = order.relative && order.center && (!centered_ || order.recentre);
+  if (!entering && !leaving && !recentring) {
+    centered_ = order.relative && order.center;
+    return true;
+  }
+  // Warps commit the window surface on Wayland, SDL's own too when relative mode ends.
+  const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
   if (entering) {
     if (wayland_ && order.anchor) SDL_WarpMouseInWindow(window_, order.anchor->x, order.anchor->y);
     SDL_SetWindowMouseGrab(window_, true);
   }
-  if (order.relative && order.center && (!centered_ || order.recentre)) {
+  if (recentring) {
     const WindowSize size = Size();
     SDL_WarpMouseInWindow(window_, size.width / 2.0F, size.height / 2.0F);
     if (relative_) {

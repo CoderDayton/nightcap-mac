@@ -14,6 +14,7 @@
 #include <string>
 #include <utility>
 
+#include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/vulkan_present_mode.h"
 #include "nightcap/perf/trace.h"
 
@@ -336,6 +337,7 @@ Result<void> VulkanSwapchain::Present(const Frame& frame) {
   info.swapchainCount = 1;
   info.pSwapchains = &swapchain_;
   info.pImageIndices = &frame.index;
+  const SurfaceCommits::Hold commits = WindowSurfaceCommits().ForPresent();
   const std::uint64_t present_start = NowNs();
   watch_.Begin(present_start);
   TraceScope present(ActiveProfileTrace(), "vkQueuePresentKHR", "present");

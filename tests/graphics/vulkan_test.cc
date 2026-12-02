@@ -7,13 +7,19 @@
 #include <vk_mem_alloc.h>
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <string>
+#include <string_view>
+#include <thread>
 #include <vector>
 
 #include "nightcap/graphics/overlay_compositor.h"
 #include "nightcap/graphics/overlay_source.h"
+#include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/graphics/vulkan_swapchain.h"
 
@@ -543,6 +549,88 @@ TEST_F(VulkanWindowTest, CompositorDrawsTheOverlayOverTheFrame) {
   }
   EXPECT_GT(checked, 0);
   SetOverlaySource(nullptr);
+}
+
+// SDL opens libwayland-client privately, so its symbols aren't global.
+void* WaylandSymbol(const char* name) {
+  static void* const library = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_NOLOAD);
+  return library != nullptr ? dlsym(library, name) : nullptr;
+}
+
+int WaylandError(SDL_Window* window) {
+  void* display = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER,
+                                         nullptr);
+  using GetError = int (*)(void*);
+  const auto get_error = reinterpret_cast<GetError>(WaylandSymbol("wl_display_get_error"));
+  return display != nullptr && get_error != nullptr ? get_error(display) : 0;
+}
+
+void CommitSurface(SDL_Window* window) {
+  void* surface = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER,
+                                         nullptr);
+  using Marshal = void* (*)(void*, std::uint32_t, const void*, std::uint32_t, std::uint32_t, ...);
+  using Version = std::uint32_t (*)(void*);
+  static const auto marshal = reinterpret_cast<Marshal>(WaylandSymbol("wl_proxy_marshal_flags"));
+  static const auto version = reinterpret_cast<Version>(WaylandSymbol("wl_proxy_get_version"));
+  constexpr std::uint32_t kCommit = 6;
+  if (surface != nullptr && marshal != nullptr && version != nullptr) marshal(surface, kCommit, nullptr, version(surface), 0);
+}
+
+// Without the present lock this fails within 400 ms on KWin with NVIDIA: syncobj error 3 or 5.
+TEST_F(VulkanWindowTest, SdlCommitsDuringPresentsKeepTheConnection) {
+  if (std::string_view(SDL_GetCurrentVideoDriver()) != "wayland") GTEST_SKIP() << "Wayland only";
+  ASSERT_NE(WaylandSymbol("wl_proxy_marshal_flags"), nullptr);
+  auto device = VulkanDevice::Create();
+  ASSERT_TRUE(device) << device.error().message;
+  auto swapchain = VulkanSwapchain::Create(**device, window_);
+  ASSERT_TRUE(swapchain) << swapchain.error().message;
+  VulkanSwapchain& chain = **swapchain;
+  ClearRenderer renderer(**device);
+  const std::array<float, 4> colour = {0.2F, 0.1F, 0.3F, 1.0F};
+
+  std::atomic<bool> stop{false};
+  std::atomic<int> presented{0};
+  std::string failure;
+  std::atomic<bool> failed{false};
+  std::thread presenter([&] {
+    while (!stop.load()) {
+      auto frame = chain.Acquire();
+      if (!frame) {
+        failure = frame.error().message;
+        failed.store(true);
+        return;
+      }
+      if (!*frame) continue;
+      renderer.Clear(**frame, false, colour);
+      if (const Result<void> shown = chain.Present(**frame); !shown) {
+        failure = shown.error().message;
+        failed.store(true);
+        return;
+      }
+      presented.fetch_add(1);
+    }
+  });
+  int error = 0;
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  for (int i = 0; std::chrono::steady_clock::now() < until && error == 0 && !failed.load(); ++i) {
+    {
+      const SurfaceCommits::Hold commits = WindowSurfaceCommits().ForCommit();
+      CommitSurface(window_);
+    }
+    // Back-to-back holds would starve the presents; SDL commits are far rarer than this.
+    std::this_thread::sleep_for(std::chrono::microseconds(100));
+    if (i % 100 == 0) {
+      PumpEvents();
+      error = WaylandError(window_);
+    }
+  }
+  PumpEvents();
+  error = error != 0 ? error : WaylandError(window_);
+  stop.store(true);
+  presenter.join();
+  EXPECT_EQ(error, 0) << "the compositor ended the connection";
+  EXPECT_TRUE(failure.empty()) << failure;
+  EXPECT_GT(presented.load(), 100);
 }
 
 }  // namespace

@@ -27,6 +27,7 @@
 #include "nightcap/darwin/coreaudio.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/graphics/pacing.h"
+#include "nightcap/graphics/surface_commits.h"
 #include "nightcap/platform/sdl/clipboard.h"
 #include "nightcap/platform/display_refresh.h"
 #include "nightcap/platform/input/gamepad.h"
@@ -120,6 +121,8 @@ class SdlBackend : public Backend {
   void set_frame(int window, int x, int y, int width, int height) override {
     SDL_Window* w = find(window);
     if (w == nullptr) return;
+    // Moving a fullscreen window commits its surface.
+    const nightcap::graphics::SurfaceCommits::Hold commits = nightcap::graphics::WindowSurfaceCommits().ForCommit();
     SDL_SetWindowSize(w, width, height);
     SDL_SetWindowPosition(w, x, y);
   }

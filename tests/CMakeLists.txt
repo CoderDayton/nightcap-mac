@@ -669,11 +669,14 @@ if(TARGET Nightcap::WindowSupport)
 endif()
 
 if(TARGET Nightcap::Graphics)
-  add_executable(graphics_test graphics/overlay_plan_test.cc graphics/present_mode_policy_test.cc)
+  find_package(Threads REQUIRED)
+  add_executable(graphics_test graphics/overlay_plan_test.cc graphics/present_mode_policy_test.cc
+    graphics/surface_commits_test.cc)
   target_link_libraries(graphics_test PRIVATE
     Nightcap::Graphics
     Nightcap::CompileOptions
-    GTest::gtest_main)
+    GTest::gtest_main
+    Threads::Threads)
   if(TARGET Nightcap::VulkanPresentMode)
     target_sources(graphics_test PRIVATE graphics/vulkan_present_mode_test.cc)
     target_link_libraries(graphics_test PRIVATE Nightcap::VulkanPresentMode)

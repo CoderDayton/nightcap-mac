@@ -20,6 +20,7 @@
 #include <variant>
 
 #include "nightcap/graphics/present_mode_policy.h"
+#include "nightcap/graphics/surface_commits.h"
 #include "nightcap/platform/application.h"
 #include "nightcap/platform/display_refresh.h"
 #include "nightcap/platform/sdl_events.h"
@@ -235,8 +236,11 @@ void SaveWhenQuiet(Host& host) {
 void ShowGame(Host& host, const char* why) {
   if (host.game_window == nullptr || host.shown) return;
   BeforeVisibilityChange();
-  SDL_ShowWindow(host.game_window);
-  SDL_RaiseWindow(host.game_window);
+  {
+    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+    SDL_ShowWindow(host.game_window);
+    SDL_RaiseWindow(host.game_window);
+  }
   host.shown = true;
   std::fprintf(stderr, "  [window] shown %s\n", why);
 }
@@ -254,7 +258,12 @@ bool ChangeFullscreen(Host& host, bool fullscreen, const char* reason) {
     return true;
   }
   CaptureGeometry(host);
-  if (!SDL_SetWindowFullscreen(host.game_window, fullscreen)) {
+  bool changed = false;
+  {
+    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+    changed = SDL_SetWindowFullscreen(host.game_window, fullscreen);
+  }
+  if (!changed) {
     std::fprintf(stderr, "  [fullscreen] SDL request failed: %s\n", SDL_GetError());
     return false;
   }
@@ -732,6 +741,7 @@ void RevealWindow(std::uint32_t id, bool visible) {
   if (!entry) return;
   if (!entry->game) {
     BeforeVisibilityChange();
+    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
     if (visible) {
       SDL_ShowWindow(entry->window);
     } else {
@@ -746,6 +756,7 @@ void RevealWindow(std::uint32_t id, bool visible) {
     if (host->shown) {
       SaveNow(*host);
       BeforeVisibilityChange();
+      const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
       SDL_HideWindow(host->game_window);
       host->shown = false;
     }
@@ -757,7 +768,10 @@ void RevealWindow(std::uint32_t id, bool visible) {
 bool MakeFullscreen(std::uint32_t id, bool fullscreen) {
   const std::optional<TableEntry> entry = Lookup(id);
   if (!entry) return false;
-  if (!entry->game) return SDL_SetWindowFullscreen(entry->window, fullscreen);
+  if (!entry->game) {
+    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+    return SDL_SetWindowFullscreen(entry->window, fullscreen);
+  }
   Host* host = MainHost();
   return host != nullptr && ChangeFullscreen(*host, fullscreen, "client request");
 }
