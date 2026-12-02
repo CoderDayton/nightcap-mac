@@ -82,6 +82,7 @@ target_compile_options(nightcap_vma PRIVATE -w)
 
 add_library(nightcap_vulkan STATIC
   overlay_compositor.cc
+  present_scaler.cc
   vulkan_device.cc
   vulkan_swapchain.cc)
 add_library(Nightcap::Vulkan ALIAS nightcap_vulkan)

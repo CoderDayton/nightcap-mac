@@ -10,10 +10,12 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #include "nightcap/base/result.h"
 #include "nightcap/graphics/overlay_compositor.h"
+#include "nightcap/graphics/present_scaler.h"
 #include "nightcap/graphics/vulkan_swapchain.h"
 #include "nightcap/metal/device.h"
 #include "nightcap/metal/resources.h"
@@ -30,6 +32,8 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
     std::shared_ptr<Layer> layer;
     graphics::VulkanSwapchain::Frame frame;
     std::shared_ptr<Texture> texture;
+    // Drawn at this size apart from the window's image, and scaled into it when presented.
+    bool scaled = false;
     std::uint64_t present_at_ns = 0;
     std::uint64_t min_interval_ns = 0;
     std::vector<std::function<void(bool shown)>> presented;
@@ -66,6 +70,8 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
   Layer() = default;
   void DrawOverlay(graphics::VulkanSwapchain::Frame& frame, const graphics::OverlayFrame& overlay);
   std::shared_ptr<Drawable> Wrap(const graphics::VulkanSwapchain::Frame& frame);
+  // Where frame is drawn when the client's drawableSize differs from the window's fixed size.
+  std::optional<graphics::PresentScaler::Target> ScaledTarget(const graphics::VulkanSwapchain::Frame& frame);
   bool MayBlockOnAcquire();
   void Return(const Drawable& drawable);
 
@@ -73,8 +79,10 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
   std::recursive_mutex lock_;
   std::unique_ptr<graphics::VulkanSwapchain> swapchain_;
   std::unique_ptr<graphics::OverlayCompositor> overlay_;
+  std::unique_ptr<graphics::PresentScaler> scaler_;
   SDL_Window* window_ = nullptr;
   bool overlay_failed_ = false;
+  bool scaler_failed_ = false;
 
   std::mutex held_lock_;
   std::condition_variable held_changed_;

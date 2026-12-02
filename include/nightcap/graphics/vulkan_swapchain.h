@@ -86,6 +86,10 @@ class VulkanSwapchain final {
 
   VkFormat format() const { return format_.format; }
   VkExtent2D extent() const { return extent_; }
+  // The size set with SetPixelSize; extent() differs from it where the surface fixes its own size (X11).
+  VkExtent2D pixel_size() const {
+    return {pixel_width_.load(std::memory_order_acquire), pixel_height_.load(std::memory_order_acquire)};
+  }
   VkImageUsageFlags usage() const { return usage_; }
   VkPresentModeKHR present_mode() const { return present_mode_; }
   PresentWatch& watch() { return watch_; }

@@ -256,6 +256,7 @@ void Layer::Close() {
   {
     const std::lock_guard queue(device_->queue_lock());
     overlay_.reset();
+    scaler_.reset();
   }
   swapchain_.reset();
   window_ = nullptr;
@@ -327,9 +328,45 @@ std::shared_ptr<Layer::Drawable> Layer::Wrap(const graphics::VulkanSwapchain::Fr
   auto drawable = std::make_shared<Drawable>();
   drawable->layer = shared_from_this();
   drawable->frame = frame;
-  drawable->texture = Texture::WrapSwapchainImage(frame.image, frame.view, frame.acquired, *FindMetalFormat(frame.format),
-                                                  frame.extent, drawable->layer, frame.generation);
+  VkImage image = frame.image;
+  VkImageView view = frame.view;
+  VkExtent2D extent = frame.extent;
+  if (const std::optional<graphics::PresentScaler::Target> target = ScaledTarget(frame)) {
+    image = target->image;
+    view = target->view;
+    extent = target->extent;
+    drawable->scaled = true;
+  }
+  drawable->texture = Texture::WrapSwapchainImage(image, view, frame.acquired, *FindMetalFormat(frame.format), extent,
+                                                  drawable->layer, frame.generation);
   return drawable;
+}
+
+std::optional<graphics::PresentScaler::Target> Layer::ScaledTarget(const graphics::VulkanSwapchain::Frame& frame) {
+  const VkExtent2D wanted = swapchain_->pixel_size();
+  if (scaler_failed_ || wanted.width == 0 || wanted.height == 0 ||
+      (wanted.width == frame.extent.width && wanted.height == frame.extent.height)) {
+    return std::nullopt;
+  }
+  if (scaler_ == nullptr) {
+    Result<std::unique_ptr<graphics::PresentScaler>> made =
+        graphics::PresentScaler::Create(device_->vulkan(), *swapchain_);
+    if (!made) {
+      std::fprintf(stderr, "  [metal] drawableSize stays the window's: %s\n", made.error().message.c_str());
+      scaler_failed_ = true;
+      return std::nullopt;
+    }
+    scaler_ = std::move(*made);
+    std::fprintf(stderr, "  [metal] the window fixes its size; drawables are drawn at %ux%u and scaled into %ux%u, one extra image per window image\n",
+                 wanted.width, wanted.height, frame.extent.width, frame.extent.height);
+  }
+  Result<graphics::PresentScaler::Target> target = scaler_->TargetFor(frame, wanted);
+  if (!target) {
+    std::fprintf(stderr, "  [metal] drawableSize stays the window's: %s\n", target.error().message.c_str());
+    scaler_failed_ = true;
+    return std::nullopt;
+  }
+  return *target;
 }
 
 void Layer::Return(const Drawable& drawable) {
@@ -362,6 +399,20 @@ Result<void> Layer::Present(const Drawable& drawable) {
   if (!drawable.texture->IsLive()) return fail("the drawable's image is gone");
   const std::lock_guard queue(device_->queue_lock());
   graphics::VulkanSwapchain::Frame frame = drawable.frame;
+  if (drawable.scaled) {
+    Result<VkSemaphore> scaled = scaler_ != nullptr ? scaler_->Scale(frame) : fail("the scaler was dropped");
+    if (scaled) {
+      frame.rendered = *scaled;
+    } else {
+      // The image is still presented, unscaled, so it goes back to the swapchain. Later drawables take the
+      // window's size instead of failing every frame.
+      std::fprintf(stderr, "  [metal] scaling the drawable: %s\n", scaled.error().message.c_str());
+      if (scaler_ != nullptr) scaler_failed_ = true;
+    }
+  } else if (scaler_ != nullptr) {
+    // Back at the window's size: free the scaler's images. Waits for the queue once.
+    scaler_.reset();
+  }
   if (!overlay_failed_) {
     if (const std::shared_ptr<const graphics::OverlayFrame> shown =
             graphics::OverlayCompositor::Showing(window_, frame.extent)) {

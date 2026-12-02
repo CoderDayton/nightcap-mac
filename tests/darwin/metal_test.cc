@@ -132,6 +132,12 @@ TEST_F(DarwinMetal, LayerGivesDrawablesOfItsWindowAndFollowsItsSize) {
   resize(320, 200);
   EXPECT_EQ(frames(3), 3);
   EXPECT_EQ(call("_probe_layer_width"), 320);
+  resize(640, 360);  // back to the window's size; on X11 this drops the scaler's images
+  EXPECT_EQ(frames(3), 3);
+  EXPECT_EQ(call("_probe_layer_width"), 640);
+  resize(320, 200);
+  EXPECT_EQ(frames(3), 3);
+  EXPECT_EQ(call("_probe_layer_width"), 320);
   EXPECT_EQ(call("_probe_layer_close"), 1);
 }
 
