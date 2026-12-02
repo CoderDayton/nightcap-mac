@@ -33,6 +33,7 @@
 
 #include "nightcap/base/fd.h"
 #include "nightcap/desktop/dialog.h"
+#include "nightcap/runtime/helper_program.h"
 #include "nightcap/runtime/text_file.h"
 
 extern char** environ;
@@ -95,9 +96,15 @@ std::optional<fs::path> find_updater(const runtime::Environment& environment) {
   const fs::path executable = fs::read_symlink("/proc/self/exe", error);
   if (error || !executable.is_absolute()) return std::nullopt;
   const fs::path directory = executable.parent_path();
-  return first_runnable({directory / kUpdaterName, directory / ".." / "update" / kUpdaterName,
-                         directory / ".." / "libexec" / "nightcap" / kUpdaterName,
-                         directory / ".." / NIGHTCAP_INSTALL_LIBDIR / "nightcap" / kUpdaterName});
+  if (auto found = first_runnable({directory / kUpdaterName, directory / ".." / "update" / kUpdaterName,
+                                   directory / ".." / "libexec" / "nightcap" / kUpdaterName,
+                                   directory / ".." / NIGHTCAP_INSTALL_LIBDIR / "nightcap" / kUpdaterName})) {
+    return found;
+  }
+  // The launcher lives in <libdir>/nightcap; the updater is installed beside the game in bin.
+  const fs::path game = runtime::FindGameProgram(environment);
+  if (game.empty()) return std::nullopt;
+  return first_runnable({game.parent_path() / kUpdaterName});
 }
 
 namespace {

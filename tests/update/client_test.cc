@@ -672,5 +672,14 @@ TEST_F(StartupCheckTest, SkippedOrWithoutAnUpdaterItPlays) {
   EXPECT_EQ(check(), StartupRoblox::kPlay);
 }
 
+TEST(FindUpdaterTest, AnInstalledLauncherFindsTheUpdaterBesideTheGame) {
+  TempDir directory;
+  const fs::path bin = directory.path() / "bin";
+  fs::create_directories(bin);
+  const fs::path game = write_script(bin / "nightcap", "#!/bin/sh\n");
+  const fs::path updater = write_script(bin / "nightcap-updater", "#!/bin/sh\n");
+  EXPECT_EQ(find_updater(MapEnvironment({{"NIGHTCAP_GAME_PROGRAM", game.string()}})), updater);
+}
+
 }
 }
