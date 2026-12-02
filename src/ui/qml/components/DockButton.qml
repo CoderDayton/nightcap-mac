@@ -17,13 +17,13 @@ T.Button {
     // Set when the button can't be used: it stays hoverable so the reason shows as its tooltip.
     property string blocked: ""
     readonly property bool live: button.enabled && button.blocked === ""
-    readonly property color ink: button.primary ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+    readonly property color ink: !button.live ? Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+        : button.primary ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
 
     implicitHeight: Style.px(40)
     implicitWidth: row.implicitWidth + Style.unit * (button.text === "" ? 6 : 10)
     font.pixelSize: Style.textBody
     font.weight: Font.DemiBold
-    opacity: button.live ? 1 : Style.dim
     Accessible.name: button.text !== "" ? button.text : button.tip
     Accessible.description: button.blocked !== "" ? button.blocked : button.tip
 
@@ -56,11 +56,12 @@ T.Button {
 
     background: Rectangle {
         radius: Style.radius
-        color: button.primary
-            ? Qt.alpha(Kirigami.Theme.highlightColor, !button.live ? 1 : button.down ? 0.8 : button.hovered ? 0.9 : 1)
-            : Qt.alpha(Kirigami.Theme.highlightColor, !button.live ? 0.06 : button.down ? 0.22 : button.hovered ? 0.14 : 0.06)
-        border.width: button.visualFocus ? 2 : button.primary ? 0 : 1
+        color: !button.live ? Qt.alpha(Kirigami.Theme.textColor, Style.hover)
+            : button.primary ? Qt.alpha(Kirigami.Theme.highlightColor, button.down ? 0.8 : button.hovered ? 0.9 : 1)
+            : Qt.alpha(Kirigami.Theme.highlightColor, button.down ? 0.22 : button.hovered ? 0.14 : 0.06)
+        border.width: button.visualFocus ? 2 : button.primary && button.live ? 0 : 1
         border.color: button.visualFocus && button.primary ? Kirigami.Theme.highlightedTextColor
+            : !button.live ? Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
             : Kirigami.Theme.highlightColor
     }
 
