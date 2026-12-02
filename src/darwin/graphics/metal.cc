@@ -319,6 +319,7 @@ std::uint64_t texture_format(Id self, Sel) { return desc(self).pixel_format; }
 std::uint64_t texture_type(Id self, Sel) { return static_cast<std::uint64_t>(desc(self).type); }
 std::uint64_t texture_mips(Id self, Sel) { return desc(self).mip_levels; }
 std::uint64_t texture_samples(Id self, Sel) { return desc(self).sample_count; }
+std::uint64_t texture_allocated(Id self, Sel) { return state<TextureState>(self)->texture->allocated(); }
 std::uint64_t texture_array_length(Id self, Sel) { return desc(self).array_length; }
 std::uint64_t texture_usage(Id self, Sel) { return desc(self).usage; }
 std::uint64_t texture_storage(Id self, Sel) { return static_cast<std::uint64_t>(desc(self).storage); }
@@ -447,6 +448,7 @@ void define_classes() {
       .method("textureType", texture_type)
       .method("mipmapLevelCount", texture_mips)
       .method("sampleCount", texture_samples)
+      .method("allocatedSize", texture_allocated)
       .method("arrayLength", texture_array_length)
       .method("usage", texture_usage)
       .method("storageMode", texture_storage)

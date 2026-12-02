@@ -137,6 +137,8 @@ class Texture final {
   // The size of one mip level; depth is 1 unless the texture is 3D.
   VkExtent3D LevelExtent(std::uint32_t level) const;
   bool is_drawable() const { return device_ == nullptr; }
+  // Bytes of device memory the texture holds; 0 for a drawable's, which the swapchain owns.
+  std::uint64_t allocated() const { return allocated_; }
   // Null unless the texture is a drawable's.
   ImageOwner* owner() const { return owner_.get(); }
   // Always true for a texture that owns its image.

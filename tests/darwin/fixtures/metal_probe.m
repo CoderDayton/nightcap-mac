@@ -170,6 +170,7 @@ static void pump_events(void) {
 
 @protocol MTLTexture
 - (id)device;
+- (NSUInteger)allocatedSize;
 - (NSUInteger)width;
 - (NSUInteger)height;
 - (NSUInteger)depth;
@@ -284,7 +285,9 @@ int probe_texture(void) {
   [texture setLabel:nil];
   int ok = [texture width] == 3 && [texture height] == 3 && [texture depth] == 1 && [texture pixelFormat] == 80 &&
            [texture textureType] == 2 && [texture mipmapLevelCount] == 1 && [texture storageMode] == 2 &&
-           ![texture isFramebufferOnly] && [texture device] == (id)device() && [device() currentAllocatedSize] > before;
+           ![texture isFramebufferOnly] && [texture device] == (id)device() && [device() currentAllocatedSize] > before &&
+           [texture allocatedSize] >= 3 * 3 * 4 &&
+           [texture allocatedSize] <= [device() currentAllocatedSize] - before;
   [texture release];
   return ok && [device() currentAllocatedSize] == before;
 }
