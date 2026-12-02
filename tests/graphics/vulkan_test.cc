@@ -682,9 +682,10 @@ const UnlockedCall kUnlockedCalls[] = {
     {"SetWindowTitle", [](SDL_Window* w, int i) { SDL_SetWindowTitle(w, i % 2 == 0 ? "Nightcap a" : "Nightcap b"); }},
     {"CursorShape",
      [](SDL_Window*, int i) {
-       static SDL_Cursor* const cursors[] = {SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_DEFAULT),
-                                             SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER)};
-       SDL_SetCursor(cursors[i % 2]);
+       // Made again each run: the fixture's SDL_Quit frees cursors.
+       static SDL_Cursor* pointer = nullptr;
+       if (i == 0) pointer = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER);
+       SDL_SetCursor(i % 2 == 0 ? SDL_GetDefaultCursor() : pointer);
      }},
     {"ShowHideCursor", [](SDL_Window*, int i) { i % 2 == 0 ? (void)SDL_HideCursor() : (void)SDL_ShowCursor(); }},
 };

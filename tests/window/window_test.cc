@@ -23,7 +23,7 @@ namespace {
 class WindowHostTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_TRUE(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen"));
+    ASSERT_TRUE(SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "offscreen", SDL_HINT_OVERRIDE));
     char pattern[] = "/tmp/nightcap_window_host_XXXXXX";
     ASSERT_NE(mkdtemp(pattern), nullptr);
     directory_ = pattern;
@@ -31,6 +31,8 @@ class WindowHostTest : public ::testing::Test {
 
   void TearDown() override {
     host::Stop();
+    // An override outlives the test; later tests in this binary choose their own driver.
+    SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
     std::error_code error;
     std::filesystem::remove_all(directory_, error);
   }
