@@ -8,6 +8,7 @@
 
 #include <array>
 #include <atomic>
+#include <functional>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -576,22 +577,41 @@ void CommitSurface(SDL_Window* window) {
   if (surface != nullptr && marshal != nullptr && version != nullptr) marshal(surface, kCommit, nullptr, version(surface), 0);
 }
 
-// Without the present lock this fails within 400 ms on KWin with NVIDIA: syncobj error 3 or 5.
-TEST_F(VulkanWindowTest, SdlCommitsDuringPresentsKeepTheConnection) {
-  if (std::string_view(SDL_GetCurrentVideoDriver()) != "wayland") GTEST_SKIP() << "Wayland only";
-  ASSERT_NE(WaylandSymbol("wl_proxy_marshal_flags"), nullptr);
+void PumpWindowEvents() {
+  SDL_Event event;
+  while (SDL_PollEvent(&event)) {
+  }
+}
+
+struct RaceOutcome {
+  int wayland_error = 0;
+  std::string failure;
+  int presented = 0;
+  int calls = 0;
+};
+
+// Presents on a second thread while `call` runs on this one, as the game's present thread and SDL's do.
+RaceOutcome RaceWithPresents(SDL_Window* window, std::chrono::milliseconds length, std::chrono::microseconds gap,
+                             const std::function<void(int)>& call) {
+  RaceOutcome outcome;
   auto device = VulkanDevice::Create();
-  ASSERT_TRUE(device) << device.error().message;
-  auto swapchain = VulkanSwapchain::Create(**device, window_);
-  ASSERT_TRUE(swapchain) << swapchain.error().message;
+  if (!device) {
+    outcome.failure = device.error().message;
+    return outcome;
+  }
+  auto swapchain = VulkanSwapchain::Create(**device, window);
+  if (!swapchain) {
+    outcome.failure = swapchain.error().message;
+    return outcome;
+  }
   VulkanSwapchain& chain = **swapchain;
   ClearRenderer renderer(**device);
   const std::array<float, 4> colour = {0.2F, 0.1F, 0.3F, 1.0F};
 
   std::atomic<bool> stop{false};
   std::atomic<int> presented{0};
-  std::string failure;
   std::atomic<bool> failed{false};
+  std::string failure;
   std::thread presenter([&] {
     while (!stop.load()) {
       auto frame = chain.Acquire();
@@ -610,28 +630,81 @@ TEST_F(VulkanWindowTest, SdlCommitsDuringPresentsKeepTheConnection) {
       presented.fetch_add(1);
     }
   });
+  const auto until = std::chrono::steady_clock::now() + length;
   int error = 0;
-  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-  for (int i = 0; std::chrono::steady_clock::now() < until && error == 0 && !failed.load(); ++i) {
-    {
-      const SurfaceCommits::Hold commits = WindowSurfaceCommits().ForCommit();
-      CommitSurface(window_);
-    }
-    // Back-to-back holds would starve the presents; SDL commits are far rarer than this.
-    std::this_thread::sleep_for(std::chrono::microseconds(100));
-    if (i % 100 == 0) {
-      PumpEvents();
-      error = WaylandError(window_);
+  int i = 0;
+  for (; std::chrono::steady_clock::now() < until && error == 0 && !failed.load(); ++i) {
+    call(i);
+    std::this_thread::sleep_for(gap);
+    if (i % 10 == 0) {
+      PumpWindowEvents();
+      error = WaylandError(window);
     }
   }
-  PumpEvents();
-  error = error != 0 ? error : WaylandError(window_);
+  PumpWindowEvents();
   stop.store(true);
   presenter.join();
-  EXPECT_EQ(error, 0) << "the compositor ended the connection";
-  EXPECT_TRUE(failure.empty()) << failure;
-  EXPECT_GT(presented.load(), 100);
+  outcome.wayland_error = error != 0 ? error : WaylandError(window);
+  outcome.failure = failure;
+  outcome.presented = presented.load();
+  outcome.calls = i;
+  return outcome;
 }
+
+// Without the present lock this fails within 400 ms on KWin with NVIDIA: syncobj error 3 or 5.
+TEST_F(VulkanWindowTest, SdlCommitsDuringPresentsKeepTheConnection) {
+  if (std::string_view(SDL_GetCurrentVideoDriver()) != "wayland") GTEST_SKIP() << "Wayland only";
+  ASSERT_NE(WaylandSymbol("wl_proxy_marshal_flags"), nullptr);
+  // Back-to-back holds would starve the presents; SDL commits are far rarer than this.
+  const RaceOutcome outcome = RaceWithPresents(window_, std::chrono::seconds(3), std::chrono::microseconds(100), [&](int) {
+    const SurfaceCommits::Hold commits = WindowSurfaceCommits().ForCommit();
+    CommitSurface(window_);
+  });
+  EXPECT_EQ(outcome.wayland_error, 0) << "the compositor ended the connection";
+  EXPECT_TRUE(outcome.failure.empty()) << outcome.failure;
+  EXPECT_GT(outcome.presented, 100);
+}
+
+struct UnlockedCall {
+  const char* name;
+  void (*run)(SDL_Window* window, int i);
+};
+
+// SDL window calls the game makes without the commit lock. Each must leave the window surface's commits to the
+// present; if an SDL update changes that, the compositor ends the connection here first. An unlocked raw commit
+// fails this within 500 calls on KWin with NVIDIA.
+const UnlockedCall kUnlockedCalls[] = {
+    {"SetWindowSize", [](SDL_Window* w, int i) { SDL_SetWindowSize(w, i % 2 == 0 ? 640 : 652, 360); }},
+    {"SetWindowPosition", [](SDL_Window* w, int i) { SDL_SetWindowPosition(w, 40 + i % 2 * 8, 40); }},
+    {"MinimizeRestore",
+     [](SDL_Window* w, int i) { i % 2 == 0 ? (void)SDL_MinimizeWindow(w) : (void)SDL_RestoreWindow(w); }},
+    {"RelativeMouseMode", [](SDL_Window* w, int i) { SDL_SetWindowRelativeMouseMode(w, i % 2 == 0); }},
+    {"SetWindowTitle", [](SDL_Window* w, int i) { SDL_SetWindowTitle(w, i % 2 == 0 ? "Nightcap a" : "Nightcap b"); }},
+    {"CursorShape",
+     [](SDL_Window*, int i) {
+       static SDL_Cursor* const cursors[] = {SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_DEFAULT),
+                                             SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER)};
+       SDL_SetCursor(cursors[i % 2]);
+     }},
+    {"ShowHideCursor", [](SDL_Window*, int i) { i % 2 == 0 ? (void)SDL_HideCursor() : (void)SDL_ShowCursor(); }},
+};
+
+void PrintTo(const UnlockedCall& call, std::ostream* out) { *out << call.name; }
+
+class UnlockedSdlCallTest : public VulkanWindowTest, public ::testing::WithParamInterface<UnlockedCall> {};
+
+TEST_P(UnlockedSdlCallTest, LeavesTheConnectionOpenDuringPresents) {
+  if (std::string_view(SDL_GetCurrentVideoDriver()) != "wayland") GTEST_SKIP() << "Wayland only";
+  const UnlockedCall call = GetParam();
+  const RaceOutcome outcome = RaceWithPresents(window_, std::chrono::seconds(2), std::chrono::microseconds(500),
+                                               [&](int i) { call.run(window_, i); });
+  EXPECT_EQ(outcome.wayland_error, 0) << call.name << " ended the connection after " << outcome.calls << " calls";
+  EXPECT_TRUE(outcome.failure.empty()) << outcome.failure;
+  EXPECT_GT(outcome.calls, 100);
+}
+
+INSTANTIATE_TEST_SUITE_P(SdlCalls, UnlockedSdlCallTest, ::testing::ValuesIn(kUnlockedCalls),
+                         [](const ::testing::TestParamInfo<UnlockedCall>& param) { return param.param.name; });
 
 }  // namespace
 }  // namespace nightcap::graphics

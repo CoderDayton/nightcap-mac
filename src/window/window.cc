@@ -957,6 +957,7 @@ bool PresentGl(std::uint32_t id) {
   if (!scope) return false;
   const std::optional<TableEntry> entry = PresentTarget(id);
   if (!entry) return false;
+  const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForPresent();
   if (!SDL_GL_SwapWindow(entry->window)) {
     std::fprintf(stderr, "  [window] SDL_GL_SwapWindow failed: %s\n", SDL_GetError());
     return false;
