@@ -81,12 +81,16 @@ class Buffer final {
     used_by_.store(submission, std::memory_order_relaxed);
     return true;
   }
+  // Where the last copies into and out of it stand in submission order (see copy_order.h).
+  std::atomic<std::uint64_t>& copy_wrote() const { return copy_wrote_; }
+  std::atomic<std::uint64_t>& copy_read() const { return copy_read_; }
 
  private:
   VkBuffer JoinGpu() const;
 
   mutable std::atomic<std::uint64_t> used_by_{0};
   mutable std::atomic<std::uint64_t> copied_{0};
+  mutable std::atomic<std::uint64_t> copy_wrote_{0}, copy_read_{0};
   std::shared_ptr<Device> device_;
   mutable std::atomic<VkBuffer> buffer_{VK_NULL_HANDLE};
   VmaAllocation_T* allocation_ = nullptr;

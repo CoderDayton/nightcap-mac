@@ -424,6 +424,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
                                   .textures = &pass.reads,
                                   .bound = &emitted.sets,
                                   .counts = &counts,
+                                  .copies = &state.copies,
                                   .mip_bias = state.scene.mip_bias};
   const std::uint64_t buffer_binds = counts.buffer_set_binds;
   NIGHTCAP_TRY_VOID(BindSets(resources, (render.dirty / kDirtySets) & kAllSets));
@@ -497,6 +498,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
       const std::array<std::uint64_t, 2> now{reinterpret_cast<std::uint64_t>(handle), binding.offset};
       if (!Changed(emitted.vertex[slot], now, counts)) continue;
       vkCmdBindVertexBuffers(commands, slot, 1, &handle, &binding.offset);
+      state.copies.Use(*binding.buffer, false);
       if (binding.buffer->FirstUseBy(state.id)) state.submission.keep.push_back(binding.buffer);
     }
   }
@@ -555,6 +557,7 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
                                          static_cast<std::uint64_t>(type)};
   if (Changed(state_->emitted_state->index, now, state_->counts)) {
     vkCmdBindIndexBuffer(commands, indices->handle(), offset, type);
+    state_->copies.Use(*indices, false);
     if (indices->FirstUseBy(state_->id)) state_->submission.keep.push_back(indices);
   }
   vkCmdDrawIndexed(commands, count, instances, 0, base_vertex, base_instance);
@@ -595,7 +598,8 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
                                   .submission = state.id,
                                   .keep = &state.submission.keep,
                                   .textures = &textures,
-                                  .counts = &state.counts};
+                                  .counts = &state.counts,
+                                  .copies = &state.copies};
   NIGHTCAP_TRY_VOID(BindSets(resources, kAllSets));
   NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
   std::string traced;

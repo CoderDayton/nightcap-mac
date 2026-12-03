@@ -174,6 +174,8 @@ class TextureReads {
 // stays writable, as a draw's layout cannot change inside a render pass.
 VkImageLayout ShaderImageLayout(const Texture& texture);
 
+struct CopyOrder;
+
 struct ShaderResources {
   VkDevice device = VK_NULL_HANDLE;
   VkCommandBuffer commands = VK_NULL_HANDLE;
@@ -189,6 +191,7 @@ struct ShaderResources {
   TextureReads* textures = nullptr;
   BoundSets* bound = nullptr;
   EncodeCounts* counts = nullptr;
+  CopyOrder* copies = nullptr;
   // The upscaler's passes sample textures for the size shown, not the size drawn.
   float mip_bias = 0.0F;
 };

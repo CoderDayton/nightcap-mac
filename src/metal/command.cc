@@ -117,6 +117,9 @@ struct CommandQueue::Shared {
   // Each submit signals the next value; taken under the device's queue lock.
   VkSemaphore timeline = VK_NULL_HANDLE;
   std::uint64_t last_value = 0;
+  // Submitted ahead of commands that use copies no barrier orders yet (see copy_order.h).
+  VkCommandPool order_pool = VK_NULL_HANDLE;
+  VkCommandBuffer order_copies = VK_NULL_HANDLE;
   std::thread worker;
   std::mutex joining;
   bool stopping = false;
@@ -169,6 +172,37 @@ struct CommandQueue::Shared {
     const VkDevice vk = device->vulkan().device();
     for (Recording& recording : idle) Destroy(vk, recording);
     if (timeline != VK_NULL_HANDLE) vkDestroySemaphore(vk, timeline, nullptr);
+    if (order_pool != VK_NULL_HANDLE) vkDestroyCommandPool(vk, order_pool, nullptr);
+  }
+
+  Result<void> RecordOrderCopies() {
+    const VkDevice vk = device->vulkan().device();
+    VkCommandPoolCreateInfo pool{};
+    pool.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pool.queueFamilyIndex = device->vulkan().queue_family();
+    if (const VkResult result = vkCreateCommandPool(vk, &pool, nullptr, &order_pool); result != VK_SUCCESS) {
+      return VulkanFail("vkCreateCommandPool", result);
+    }
+    VkCommandBufferAllocateInfo allocate{};
+    allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    allocate.commandPool = order_pool;
+    allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocate.commandBufferCount = 1;
+    if (const VkResult result = vkAllocateCommandBuffers(vk, &allocate, &order_copies); result != VK_SUCCESS) {
+      return VulkanFail("vkAllocateCommandBuffers", result);
+    }
+    // Recorded once; any number of submits may hold it at a time.
+    VkCommandBufferBeginInfo begin{};
+    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin.flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT;
+    if (const VkResult result = vkBeginCommandBuffer(order_copies, &begin); result != VK_SUCCESS) {
+      return VulkanFail("vkBeginCommandBuffer", result);
+    }
+    Barrier(order_copies, VK_PIPELINE_STAGE_2_COPY_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+    if (const VkResult result = vkEndCommandBuffer(order_copies); result != VK_SUCCESS) {
+      return VulkanFail("vkEndCommandBuffer", result);
+    }
+    return {};
   }
 
   static void Destroy(VkDevice vk, Recording& recording) {
@@ -560,6 +594,8 @@ Result<void> CommandBuffer::CopyBufferToTexture(std::shared_ptr<Buffer> buffer, 
   copy.bufferOffset = source.offset;
   const VkCommandBuffer commands = state_->submission.recording.commands;
   state_->OrderCopy(buffer.get(), nullptr);
+  state_->copies.Use(*buffer, false);
+  if (buffer->on_gpu()) state_->copies.Copied(buffer.get(), nullptr);
   Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
   vkCmdCopyBufferToImage(commands, source.buffer, texture->image(), texture->layout(), 1, &copy);
   state_->submission.keep.push_back(std::move(buffer));
@@ -584,6 +620,8 @@ Result<void> CommandBuffer::CopyTextureToBuffer(std::shared_ptr<Texture> texture
   const VkCommandBuffer commands = state_->submission.recording.commands;
   Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
   state_->OrderCopy(nullptr, buffer.get());
+  state_->copies.Use(*buffer, true);
+  state_->copies.Copied(nullptr, buffer.get());
   vkCmdCopyImageToBuffer(commands, texture->image(), texture->layout(), buffer->handle(), 1, &copy);
   state_->submission.keep.push_back(std::move(buffer));
   state_->Touch(std::move(texture));
@@ -616,6 +654,10 @@ Result<void> CommandBuffer::CopyBufferToBuffer(std::shared_ptr<Buffer> source, s
   NIGHTCAP_TRY(from, state_->uploads.Stage(state_->device, source, source_offset, size, 16, state_->submission.keep));
   const VkBufferCopy copy{from.offset, target_offset, size};
   state_->OrderCopy(source.get(), target.get());
+  state_->copies.Use(*source, false);
+  state_->copies.Use(*target, true);
+  // A staged source is read from its snapshot, not itself.
+  state_->copies.Copied(source->on_gpu() ? source.get() : nullptr, target.get());
   vkCmdCopyBuffer(state_->submission.recording.commands, from.buffer, to, 1, &copy);
   state_->submission.keep.push_back(std::move(source));
   state_->submission.keep.push_back(std::move(target));
@@ -711,22 +753,17 @@ Result<void> CommandBuffer::Commit() {
     signals.push_back(semaphore(drawable->frame.rendered));
   }
 
-  if (runnable) {
-    // The next buffer's commands may read what these copies wrote.
-    state_->FlushCopies();
-    gpu_timing::Write(commands, submission.recording.timing, gpu_timing::kBufferEnd);
-  }
+  if (runnable) gpu_timing::Write(commands, submission.recording.timing, gpu_timing::kBufferEnd);
   VkResult result = runnable ? vkEndCommandBuffer(commands) : VK_ERROR_SURFACE_LOST_KHR;
   if (result == VK_SUCCESS) {
-    VkCommandBufferSubmitInfo buffer{};
-    buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-    buffer.commandBuffer = commands;
+    std::array<VkCommandBufferSubmitInfo, 2> buffers{};
+    for (VkCommandBufferSubmitInfo& buffer : buffers) buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    buffers[0].commandBuffer = queue.order_copies;
+    buffers[1].commandBuffer = commands;
     VkSubmitInfo2 submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     submit.waitSemaphoreInfoCount = static_cast<std::uint32_t>(waits.size());
     submit.pWaitSemaphoreInfos = waits.data();
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &buffer;
     signals.push_back(semaphore(queue.timeline));
     submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(signals.size());
     submit.pSignalSemaphoreInfos = signals.data();
@@ -735,7 +772,16 @@ Result<void> CommandBuffer::Commit() {
       const std::lock_guard guard(queue.device->queue_lock());
       // Values must rise in submission order, so they are taken here.
       submission.value = signals.back().value = ++queue.last_value;
+      Device& device = *queue.device;
+      const std::uint64_t place = device.NextSubmit();
+      const bool order = state_->copies.after > device.copies_ordered();
+      submit.commandBufferInfoCount = order ? 2 : 1;
+      submit.pCommandBufferInfos = order ? &buffers[0] : &buffers[1];
       result = vkQueueSubmit2(vulkan.queue(), 1, &submit, VK_NULL_HANDLE);
+      if (result == VK_SUCCESS) {
+        if (order) device.OrderCopiesBefore(place);
+        state_->copies.Submitted(place);
+      }
     }
     submission.submitted_ns = graphics::pacing::Now();
     graphics::DriverWaitTotals().submit_ns.fetch_add(graphics::SteadyNowNs() - submit_start, std::memory_order_relaxed);
@@ -743,6 +789,8 @@ Result<void> CommandBuffer::Commit() {
   submission.submitted = result == VK_SUCCESS;
   if (submission.submitted) {
     for (Texture* texture : acquiring) texture->clear_acquire_wait();
+  } else {
+    state_->copies.Submitted(0);
   }
   if (hook != nullptr && hook->submitted) hook->submitted(submission.submitted);
   // What was not run left nothing in the layouts it recorded; any layout
@@ -821,6 +869,7 @@ Result<std::shared_ptr<CommandQueue>> CommandQueue::Create(std::shared_ptr<Devic
       result != VK_SUCCESS) {
     return VulkanFail("vkCreateSemaphore", result);
   }
+  NIGHTCAP_TRY_VOID(out->shared_->RecordOrderCopies());
   // The thread keeps the state alive, so it can outlive this object when
   // the last reference goes from inside a completion handler.
   out->shared_->worker = std::thread([shared = out->shared_] { shared->Run(); });
@@ -847,6 +896,7 @@ Result<std::unique_ptr<CommandBuffer>> CommandQueue::MakeCommandBuffer() {
   auto state = std::make_unique<CommandBuffer::State>();
   state->queue = shared_;
   state->device = shared_->device;
+  state->copies.device = state->device.get();
   state->cache = shared_->cache.get();
   static std::atomic<std::uint64_t> next_id{1};
   state->id = next_id.fetch_add(1, std::memory_order_relaxed);

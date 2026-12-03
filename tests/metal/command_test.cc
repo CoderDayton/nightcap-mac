@@ -174,6 +174,37 @@ TEST_F(MetalCommandTest, CopiesInOneBufferSeeEachOther) {
   }
 }
 
+// Across command buffers too: Metal runs a queue's buffers in commit order.
+TEST_F(MetalCommandTest, LaterBuffersSeeEarlierCopies) {
+  constexpr std::uint64_t kSize = 64 << 10;
+  auto first = Shared(kSize);
+  auto second = Shared(kSize);
+  auto middle = Buffer::Create(device_, kSize, StorageMode::kPrivate);
+  auto read_first = Shared(kSize);
+  auto read_second = Shared(kSize);
+  ASSERT_TRUE(first && second && middle && read_first && read_second);
+  std::memset(first->contents(), 0x11, kSize);
+  std::memset(second->contents(), 0x22, kSize);
+  for (int round = 0; round < 20; ++round) {
+    std::memset(read_first->contents(), 0, kSize);
+    std::memset(read_second->contents(), 0, kSize);
+    const std::array<std::pair<std::shared_ptr<Buffer>, std::shared_ptr<Buffer>>, 4> copies{
+        {{first, *middle}, {*middle, read_first}, {second, *middle}, {*middle, read_second}}};
+    std::unique_ptr<CommandBuffer> last;
+    for (const auto& [from, to] : copies) {
+      last = NewBuffer();
+      ASSERT_TRUE(last);
+      ASSERT_TRUE(last->CopyBufferToBuffer(from, 0, to, 0, kSize));
+      ASSERT_TRUE(last->Commit());
+    }
+    last->WaitUntilCompleted();
+    const auto* a = static_cast<const std::uint8_t*>(read_first->contents());
+    const auto* b = static_cast<const std::uint8_t*>(read_second->contents());
+    ASSERT_TRUE(std::all_of(a, a + kSize, [](std::uint8_t v) { return v == 0x11; })) << "round " << round;
+    ASSERT_TRUE(std::all_of(b, b + kSize, [](std::uint8_t v) { return v == 0x22; })) << "round " << round;
+  }
+}
+
 TEST_F(MetalCommandTest, CopiesBetweenAndWithinBuffers) {
   auto source = Shared(16);
   auto target = Shared(16);

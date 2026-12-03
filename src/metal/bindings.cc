@@ -3,6 +3,7 @@
 
 #include "bindings.h"
 
+#include "copy_order.h"
 #include "nightcap/perf/trace.h"
 
 #include <algorithm>
@@ -497,6 +498,7 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
       if (slot.kind == air::SlotKind::kBuffer) {
         const std::shared_ptr<Buffer>& buffer = bound.buffers[slot.index].buffer;
         if (buffer == nullptr) return std::unexpected(Unbound("buffer", slot));
+        if (resources.copies != nullptr) resources.copies->Use(*buffer, true);
         contents.push_back(reinterpret_cast<std::uint64_t>(buffer->handle()));
       } else if (slot.kind == air::SlotKind::kTexture) {
         const std::shared_ptr<Texture>& texture = bound.textures[slot.index];

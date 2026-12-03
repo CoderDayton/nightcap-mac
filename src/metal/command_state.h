@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "bindings.h"
+#include "copy_order.h"
 #include "nightcap/metal/command.h"
 #include "pass_trace.h"
 #include "recorder.h"
@@ -174,6 +175,7 @@ struct CommandBuffer::State {
   void OrderCopy(const Buffer* reads, const Buffer* writes);
   // Before anything else that may read what copies wrote; free when none did.
   void FlushCopies();
+  CopyOrder copies;
   PassTrace trace;
   PassScene scene;
 
