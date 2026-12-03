@@ -349,8 +349,7 @@ std::vector<Setting> Rows() {
        .help = "How solid the launcher's backgrounds are. Lower lets the desktop show through; text and buttons stay "
                "solid."},
       {.key = "launcher.text_size", .control = Control::kSlider, .label = "Text size",
-       .help = "Makes the launcher's text and controls bigger or smaller. 100% is the size picked for your screen: "
-               "larger on a screen with more pixels per inch, and with a larger desktop font."},
+       .help = "Makes the launcher's text and controls bigger or smaller."},
       Toggle("runtime.headless", "Start without a window",
              "For testing. The game cannot be seen or played while this is on."),
       Toggle("runtime.app_menu_entry", "Show in the app menu",

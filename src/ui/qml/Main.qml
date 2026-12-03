@@ -42,13 +42,6 @@ QQC2.ApplicationWindow {
         return item === null ? 1 : Math.max(0.5, Math.min(1, item.number / 100))
     }
 
-    // Text size: the screen the window is on, then launcher.text_size on top. Screen follows the window when moved.
-    Binding {
-        target: Style
-        property: "screenDpi"
-        // pixelDensity is already in device-independent pixels, as Qt's scale leaves them.
-        value: window.screen ? window.screen.pixelDensity * 25.4 : 96
-    }
     Binding {
         target: Style
         property: "textSize"
