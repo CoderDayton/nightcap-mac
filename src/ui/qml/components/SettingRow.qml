@@ -191,6 +191,13 @@ Item {
                 tip: qsTr("Reset %1 to its default").arg(row.label)
                 onClicked: row.item.reset()
             }
+            // A switch is narrower than the common control width; this keeps its reset in the same column as
+            // every other row's.
+            Item {
+                visible: !row.fill && slot.compact && row.item !== null && row.item.kind !== SettingItem.Action
+                // Less the row's spacing, which this item adds once more.
+                Layout.preferredWidth: Math.max(0, Style.field - slot.implicitWidth - Style.unit * 3)
+            }
             RowLayout {
                 id: slot
 

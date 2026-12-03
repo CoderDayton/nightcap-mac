@@ -30,7 +30,6 @@ Loader {
     Layout.fillWidth: control.typed || control.stretches
     // Small, so the column width decides and a wide field cannot push it out.
     Layout.preferredWidth: control.stretches && control.inColumn ? Style.px(60) : -1
-    Layout.maximumWidth: control.typed ? 420 : -1
     sourceComponent: control.setting.switchable ? toggle : control.kinds[control.setting.kind]
 
     Component {

@@ -40,6 +40,7 @@ RowLayout {
         value: number.resting ? number.zeroLabel : number.value.toFixed(0)
         name: number.name
         detail: number.detail
+        suffix: number.unit
         inputMethodHints: Qt.ImhFormattedNumbersOnly
         Accessible.role: Accessible.SpinBox
         onCommitted: text => {
@@ -51,11 +52,5 @@ RowLayout {
         }
         Keys.onUpPressed: number.nudge(1)
         Keys.onDownPressed: number.nudge(-1)
-    }
-    Words {
-        visible: number.unit !== ""
-        text: number.unit
-        font.pixelSize: Style.textSmall
-        opacity: Style.muted
     }
 }

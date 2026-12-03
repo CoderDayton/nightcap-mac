@@ -14,6 +14,10 @@ T.TextField {
     property string detail: ""
     property bool mono: false
     property bool invalid: false
+    // A unit shown inside the box at its end, such as fps.
+    property string suffix: ""
+    // Room kept at the end of the box for a button placed there.
+    property real trailing: 0
     readonly property bool edited: field.text !== field.value
     signal committed(string text)
 
@@ -28,7 +32,7 @@ T.TextField {
     implicitWidth: Style.px(220)
     implicitHeight: Style.control
     leftPadding: Style.unit * 2.5
-    rightPadding: Style.unit * 2.5
+    rightPadding: Style.unit * 2.5 + (field.suffix !== "" ? unitText.implicitWidth + Style.unit * 1.5 : 0) + field.trailing
     verticalAlignment: TextInput.AlignVCenter
     horizontalAlignment: TextInput.AlignLeft
     text: field.value
@@ -64,6 +68,18 @@ T.TextField {
         color: field.placeholderTextColor
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
+    }
+
+    Text {
+        id: unitText
+
+        anchors.right: parent.right
+        anchors.rightMargin: Style.unit * 2.5 + field.trailing
+        anchors.verticalCenter: parent.verticalCenter
+        visible: field.suffix !== ""
+        text: field.suffix
+        font.pixelSize: Style.textSmall
+        color: Qt.alpha(Kirigami.Theme.textColor, 0.6)
     }
 
     background: Rectangle {

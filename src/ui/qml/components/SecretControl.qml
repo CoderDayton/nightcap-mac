@@ -24,6 +24,7 @@ RowLayout {
         value: secret.item.value ?? ""
         placeholderText: secret.placeholder
         echoMode: secret.shown ? TextInput.Normal : TextInput.Password
+        trailing: eye.width
         invalid: secret.item.error !== ""
         onCommitted: text => {
             if (secret.item.set(text))
@@ -36,13 +37,19 @@ RowLayout {
                 field.flush()
             }
         }
-    }
-    PushButton {
-        quiet: true
-        glyph: "eye"
-        checkable: true
-        checked: secret.shown
-        tip: secret.shown ? qsTr("Hide %1").arg(secret.label) : qsTr("Show %1").arg(secret.label)
-        onClicked: secret.shown = !secret.shown
+        // Inside the box, so the box ends where every other control does.
+        PushButton {
+            id: eye
+
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            height: parent.height
+            quiet: true
+            glyph: "eye"
+            checkable: true
+            checked: secret.shown
+            tip: secret.shown ? qsTr("Hide %1").arg(secret.label) : qsTr("Show %1").arg(secret.label)
+            onClicked: secret.shown = !secret.shown
+        }
     }
 }

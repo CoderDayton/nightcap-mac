@@ -37,6 +37,8 @@ SettingsCard {
 
             Words {
                 Layout.fillWidth: true
+                // At the edge, as every other row's value is.
+                horizontalAlignment: Text.AlignRight
                 text: card.font.installed ? qsTr("%1 · The quick brown fox").arg(card.font.family) : card.font.family
                 font.family: sample.status === FontLoader.Ready ? sample.name : Kirigami.Theme.defaultFont.family
                 font.pixelSize: card.font.installed ? Style.px(16) : Style.textBody

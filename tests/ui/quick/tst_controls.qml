@@ -144,8 +144,8 @@ TestCase {
         row.control.unit = "%"
         row.control.zeroLabel = "Off"
         setting.reset()
-        const track = row.control.item.children[0]
-        const readout = row.control.item.children[1]
+        const readout = row.control.item.children[0]
+        const track = row.control.item.children[1]
         compare(readout.text, "Off")
         track.forceActiveFocus()
         keyClick(Qt.Key_Right)
@@ -167,8 +167,8 @@ TestCase {
         const slider = createTemporaryObject(refusingSlider, testCase)
         verify(slider !== null)
         waitForRendering(slider)
-        const track = slider.children[0]
-        const readout = slider.children[1]
+        const readout = slider.children[0]
+        const track = slider.children[1]
         track.forceActiveFocus()
         keyClick(Qt.Key_Right)
         compare(track.value, 0)

@@ -31,6 +31,15 @@ RowLayout {
 
     spacing: Style.unit * 3
 
+    // The value leads, so the track ends where every other control does.
+    Words {
+        Layout.minimumWidth: Style.px(40)
+        horizontalAlignment: Text.AlignRight
+        text: Math.round(track.value) === 0 && slider.zeroLabel !== "" ? slider.zeroLabel
+            : Math.round(track.value) + slider.unit
+        font.pixelSize: Style.textBody
+        font.features: { "tnum": 1 }
+    }
     T.Slider {
         id: track
 
@@ -87,12 +96,5 @@ RowLayout {
                 }
             }
         }
-    }
-    Words {
-        Layout.minimumWidth: Style.px(40)
-        text: Math.round(track.value) === 0 && slider.zeroLabel !== "" ? slider.zeroLabel
-            : Math.round(track.value) + slider.unit
-        font.pixelSize: Style.textBody
-        font.features: { "tnum": 1 }
     }
 }

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Layouts
 
 SettingsCard {
     id: card
@@ -34,7 +35,10 @@ SettingsCard {
             first: true
             label: qsTr("Version")
 
+            // Takes the row's spare width, so the button stays at the edge.
             Words {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
                 text: card.updates.installed
             }
             PushButton {
@@ -68,25 +72,24 @@ SettingsCard {
             hint: card.nightcap.installKind
 
             Words {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
                 text: qsTr("Nightcap %1").arg(card.nightcap.version)
             }
+            // Checks for a release, or installs one once it's found.
             PushButton {
-                visible: !card.nightcap.canInstall && !card.nightcap.installing
-                text: card.nightcap.checking ? qsTr("Checking…") : qsTr("Check now")
-                tip: qsTr("Asks GitHub for the newest Nightcap release")
-                enabled: card.nightcap.canCheck
-                onClicked: card.nightcap.check()
-            }
-            PushButton {
-                objectName: "nightcapUpdate"
-                visible: card.nightcap.canInstall || card.nightcap.installing
-                primary: true
-                text: card.nightcap.installing ? qsTr("Updating…") : qsTr("Update to %1").arg(card.nightcap.latest)
-                tip: card.nightcap.kind === "appimage"
-                     ? qsTr("Downloads the new AppImage and puts it in place of this one")
-                     : qsTr("Downloads the new package and installs it; your desktop asks for your password")
-                enabled: card.nightcap.canInstall
-                onClicked: card.nightcap.install()
+                readonly property bool installs: card.nightcap.canInstall || card.nightcap.installing
+
+                objectName: installs ? "nightcapUpdate" : "nightcapCheck"
+                primary: installs
+                text: card.nightcap.installing ? qsTr("Updating…")
+                    : installs ? qsTr("Update to %1").arg(card.nightcap.latest)
+                    : card.nightcap.checking ? qsTr("Checking…") : qsTr("Check now")
+                tip: !installs ? qsTr("Asks GitHub for the newest Nightcap release")
+                    : card.nightcap.kind === "appimage" ? qsTr("Downloads the new AppImage and puts it in place of this one")
+                    : qsTr("Downloads the new package and installs it; your desktop asks for your password")
+                enabled: installs ? card.nightcap.canInstall : card.nightcap.canCheck
+                onClicked: installs ? card.nightcap.install() : card.nightcap.check()
             }
         },
         Meter {
