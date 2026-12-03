@@ -27,7 +27,6 @@ std::atomic<std::uint64_t>& DrawCounter();
 struct Recording {
   VkCommandPool pool = VK_NULL_HANDLE;
   VkCommandBuffer commands = VK_NULL_HANDLE;
-  VkFence fence = VK_NULL_HANDLE;
   VkQueryPool timing = VK_NULL_HANDLE;  // see gpu_timing.h
 };
 
@@ -62,6 +61,8 @@ struct Submission {
   // What the commands use, alive until the GPU is done with it.
   std::vector<std::shared_ptr<const void>> keep;
   std::uint64_t submitted_ns = 0;
+  // What the queue's timeline reaches when the commands are done.
+  std::uint64_t value = 0;
   bool submitted = false;
   bool presents = false;
   // The upscale's timestamps are one pair per buffer: only the first is timed.

@@ -225,6 +225,11 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreat
   // discard fragments by demoting them.
   features13.maintenance4 = VK_TRUE;
   features13.shaderDemoteToHelperInvocation = VK_TRUE;
+  // One timeline per Metal queue tracks its buffers: fences cost 0.2-14 ms each to create on NVIDIA.
+  VkPhysicalDeviceVulkan12Features features12{};
+  features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+  features12.timelineSemaphore = VK_TRUE;
+  features13.pNext = &features12;
   VkPhysicalDeviceFeatures supported{};
   vkGetPhysicalDeviceFeatures(out->physical_device_, &supported);
   out->features_.shaderStorageImageWriteWithoutFormat = supported.shaderStorageImageWriteWithoutFormat;

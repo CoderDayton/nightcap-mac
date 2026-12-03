@@ -3,9 +3,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <mutex>
+#include <vector>
 
 #include "command_fixture.h"
 
@@ -105,6 +108,41 @@ TEST_F(MetalCommandTest, UploadsARegionWithARowPitchAndReadsItBack) {
   EXPECT_EQ(std::memcmp(at(4, 3), in + 16, 8), 0);
   EXPECT_EQ(at(3, 2)[0], 0);
   EXPECT_EQ(at(6, 2)[0], 0);
+}
+
+// A load commits hundreds at once, more than the queue keeps spare.
+TEST_F(MetalCommandTest, CompletesABurstOfBuffersInFlightInOrder) {
+  auto target = Shared(4 * 200);
+  ASSERT_TRUE(target);
+  std::vector<std::unique_ptr<CommandBuffer>> buffers;
+  std::vector<int> finished;
+  std::mutex lock;
+  for (int round = 0; round < 2; ++round) {
+    for (int i = 0; i < 100; ++i) {
+      auto source = Shared(4);
+      auto buffer = NewBuffer();
+      ASSERT_TRUE(source && buffer);
+      const int n = round * 100 + i;
+      std::memcpy(source->contents(), &n, 4);
+      ASSERT_TRUE(buffer->CopyBufferToBuffer(source, 0, target, 4 * static_cast<std::uint64_t>(n), 4));
+      buffer->OnCompleted([&, n] {
+        const std::lock_guard guard(lock);
+        finished.push_back(n);
+      });
+      ASSERT_TRUE(buffer->Commit());
+      buffers.push_back(std::move(buffer));
+    }
+    buffers.back()->WaitUntilCompleted();
+  }
+  for (auto& buffer : buffers) {
+    buffer->WaitUntilCompleted();
+    EXPECT_EQ(buffer->status(), CommandStatus::kCompleted);
+  }
+  const auto* out = static_cast<const int*>(target->contents());
+  for (int n = 0; n < 200; ++n) EXPECT_EQ(out[n], n);
+  const std::lock_guard guard(lock);
+  ASSERT_EQ(finished.size(), 200U);
+  EXPECT_TRUE(std::ranges::is_sorted(finished));
 }
 
 TEST_F(MetalCommandTest, CopiesBetweenAndWithinBuffers) {

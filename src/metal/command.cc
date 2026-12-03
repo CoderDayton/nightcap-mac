@@ -75,6 +75,9 @@ struct CommandQueue::Shared {
   std::condition_variable wake;
   std::deque<Submission> pending;
   std::vector<Recording> idle;
+  // Each submit signals the next value; taken under the device's queue lock.
+  VkSemaphore timeline = VK_NULL_HANDLE;
+  std::uint64_t last_value = 0;
   std::thread worker;
   std::mutex joining;
   bool stopping = false;
@@ -126,11 +129,11 @@ struct CommandQueue::Shared {
   ~Shared() {
     const VkDevice vk = device->vulkan().device();
     for (Recording& recording : idle) Destroy(vk, recording);
+    if (timeline != VK_NULL_HANDLE) vkDestroySemaphore(vk, timeline, nullptr);
   }
 
   static void Destroy(VkDevice vk, Recording& recording) {
     if (recording.timing != VK_NULL_HANDLE) vkDestroyQueryPool(vk, recording.timing, nullptr);
-    vkDestroyFence(vk, recording.fence, nullptr);
     vkDestroyCommandPool(vk, recording.pool, nullptr);
   }
 
@@ -156,11 +159,7 @@ struct CommandQueue::Shared {
     allocate.commandPool = recording.pool;
     allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     allocate.commandBufferCount = 1;
-    VkFenceCreateInfo fence{};
-    fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    VkResult result = vkAllocateCommandBuffers(vk, &allocate, &recording.commands);
-    if (result == VK_SUCCESS) result = vkCreateFence(vk, &fence, nullptr, &recording.fence);
-    if (result != VK_SUCCESS) {
+    if (const VkResult result = vkAllocateCommandBuffers(vk, &allocate, &recording.commands); result != VK_SUCCESS) {
       vkDestroyCommandPool(vk, recording.pool, nullptr);
       return VulkanFail("vkAllocateCommandBuffers", result);
     }
@@ -181,7 +180,6 @@ struct CommandQueue::Shared {
     }
     if (keep) {
       // Outside the lock, which every commit takes.
-      vkResetFences(vk, 1, &recording.fence);
       vkResetCommandPool(vk, recording.pool, 0);
       const std::lock_guard guard(lock);
       idle.push_back(std::move(recording));
@@ -203,8 +201,12 @@ struct CommandQueue::Shared {
       bool done = submission.submitted;
       if (done) {
         const perf::TraceScope zone(perf::ActiveProfileTrace(), "gpu work (fence wait)", "gpu");
-        done = vkWaitForFences(device->vulkan().device(), 1, &submission.recording.fence, VK_TRUE, UINT64_MAX) ==
-               VK_SUCCESS;
+        VkSemaphoreWaitInfo wait{};
+        wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+        wait.semaphoreCount = 1;
+        wait.pSemaphores = &timeline;
+        wait.pValues = &submission.value;
+        done = vkWaitSemaphores(device->vulkan().device(), &wait, UINT64_MAX) == VK_SUCCESS;
       }
       const std::uint64_t fence_ns = graphics::pacing::Now();
       if (done) gpu_timing::Collect(device->vulkan().device(), submission.recording.timing, submission.presents);
@@ -675,12 +677,15 @@ Result<void> CommandBuffer::Commit() {
     submit.pWaitSemaphoreInfos = waits.data();
     submit.commandBufferInfoCount = 1;
     submit.pCommandBufferInfos = &buffer;
+    signals.push_back(semaphore(queue.timeline));
     submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(signals.size());
     submit.pSignalSemaphoreInfos = signals.data();
     const std::uint64_t submit_start = graphics::SteadyNowNs();
     {
       const std::lock_guard guard(queue.device->queue_lock());
-      result = vkQueueSubmit2(vulkan.queue(), 1, &submit, submission.recording.fence);
+      // Values must rise in submission order, so they are taken here.
+      submission.value = signals.back().value = ++queue.last_value;
+      result = vkQueueSubmit2(vulkan.queue(), 1, &submit, VK_NULL_HANDLE);
     }
     submission.submitted_ns = graphics::pacing::Now();
     graphics::DriverWaitTotals().submit_ns.fetch_add(graphics::SteadyNowNs() - submit_start, std::memory_order_relaxed);
@@ -755,6 +760,17 @@ Result<std::shared_ptr<CommandQueue>> CommandQueue::Create(std::shared_ptr<Devic
   out->shared_->device = std::move(device);
   out->shared_->on_worker = encode_on_worker;
   out->shared_->cache = std::make_unique<DescriptorCache>(out->shared_->device);
+  VkSemaphoreTypeCreateInfo type{};
+  type.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+  type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+  VkSemaphoreCreateInfo timeline{};
+  timeline.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+  timeline.pNext = &type;
+  if (const VkResult result = vkCreateSemaphore(out->shared_->device->vulkan().device(), &timeline, nullptr,
+                                                &out->shared_->timeline);
+      result != VK_SUCCESS) {
+    return VulkanFail("vkCreateSemaphore", result);
+  }
   // The thread keeps the state alive, so it can outlive this object when
   // the last reference goes from inside a completion handler.
   out->shared_->worker = std::thread([shared = out->shared_] { shared->Run(); });
