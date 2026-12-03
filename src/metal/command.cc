@@ -486,7 +486,18 @@ Result<VkBufferImageCopy> CommandBuffer::CopyRegion(const Buffer& buffer, std::u
 Result<void> CommandBuffer::CopyBufferToTexture(std::shared_ptr<Buffer> buffer, std::uint64_t offset,
                                                 std::uint32_t bytes_per_row, std::shared_ptr<Texture> texture,
                                                 const TextureRegion& region) {
-  const perf::TraceScope zone(perf::ActiveProfileTrace(), "record texture upload", "metal");
+  perf::TraceScope zone(perf::ActiveProfileTrace(), "record texture upload", "metal");
+  if (perf::ActiveProfileTrace() != nullptr) {
+    // Which texture, its shape, the region and its layout, packed 16 bits a field.
+    const TextureDescriptor& d = texture->descriptor();
+    const auto pack = [](std::uint64_t a, std::uint64_t b, std::uint64_t c, std::uint64_t e) {
+      return static_cast<std::int64_t>((a & 0xFFFF) | (b & 0xFFFF) << 16 | (c & 0xFFFF) << 32 | (e & 0x7FFF) << 48);
+    };
+    zone.Arg("texture", static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(texture.get())));
+    zone.Arg("whd_type", pack(d.width, d.height, std::max(d.depth, d.array_length), static_cast<std::uint64_t>(d.type)));
+    zone.Arg("region_level", pack(region.size.width, region.size.height, region.size.depth, region.level));
+    zone.Arg("format_bpr", pack(d.pixel_format, bytes_per_row & 0xFFFF, bytes_per_row >> 16, buffer->length() >> 20));
+  }
   NIGHTCAP_TRY(copy, CopyRegion(*buffer, offset, bytes_per_row, *texture, region));
   if (Recorder* const tape = state_->recorder.get()) {
     tape->Call("copyFromBuffer:toTexture:", [buffer = std::move(buffer), offset, bytes_per_row,
