@@ -108,6 +108,8 @@ KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_key
   const auto shift_only = static_cast<SDL_Keymod>(mod & SDL_KMOD_SHIFT);
   KeyCharacters out{KeyText(SDL_GetKeyFromScancode(scancode, mod, false)),
                     KeyText(SDL_GetKeyFromScancode(scancode, shift_only, false))};
+  // Escape carries its control character on a Mac, typing or not; Roblox sends it on to the game as text.
+  if (scancode == SDL_SCANCODE_ESCAPE) return KeyCharacters{"\x1b", "\x1b"};
   if (text_input_active && (mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) == 0) out.text.clear();
   return out;
 }
