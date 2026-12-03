@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <map>
 
+#include "nightcap/graphics/gpu_value.h"
 #include "nightcap/settings/services.h"
 
 namespace nightcap::settings {
@@ -21,6 +22,7 @@ bool IsDeviceNumber(std::string_view value) {
 }
 
 DeviceKind DeviceKindOf(const Setting& setting) {
+  if (setting.key == "graphics.gpu") return DeviceKind::kGpu;
   return setting.key == "audio.input_device" ? DeviceKind::kInput : DeviceKind::kOutput;
 }
 
@@ -45,6 +47,41 @@ DeviceChoices MakeDeviceChoices(const Setting& setting, const Result<std::vector
     kept.mark = DeviceMark::kNotUnique;
   } else if (!devices) {
     kept.mark = DeviceMark::kNone;
+  }
+  out.options.push_back(std::move(kept));
+  return out;
+}
+
+DeviceChoices MakeGpuChoices(const Setting& setting, const Result<std::vector<DeviceOption>>& gpus,
+                             std::string_view current) {
+  DeviceChoices out;
+  for (const Choice& choice : setting.choices) out.options.push_back({std::string(choice.value), std::string(choice.label)});
+  if (gpus) {
+    for (const DeviceOption& gpu : *gpus) {
+      if (!HasValue(out.options, gpu.value)) out.options.push_back(gpu);
+    }
+  } else {
+    out.status = DeviceListStatus::kUnavailable;
+  }
+  if (current.empty() || HasValue(out.options, current)) return out;
+  const graphics::GpuValue saved = graphics::ParseGpuValue(current);
+  DeviceOption kept{std::string(current), std::string(saved.name), gpus ? DeviceMark::kNotFound : DeviceMark::kNone};
+  if (gpus) {
+    const auto count = [&](auto matches) {
+      return std::ranges::count_if(*gpus, [&](const DeviceOption& gpu) {
+        return matches(graphics::ParseGpuValue(gpu.value).name);
+      });
+    };
+    const auto whole = count([&](std::string_view name) { return name == saved.name; });
+    const auto part = count([&](std::string_view name) { return name.find(saved.name) != std::string_view::npos; });
+    // As PickDevice: an id that isn't here falls to its whole name; a bare name may match in part.
+    if (!saved.id.empty() && whole > 0) {
+      kept.mark = DeviceMark::kSameModel;
+    } else if (saved.id.empty() && whole > 1) {
+      kept.mark = DeviceMark::kNotUnique;
+    } else if (saved.id.empty() && (whole == 1 || (whole == 0 && part > 0))) {
+      kept.mark = DeviceMark::kByName;
+    }
   }
   out.options.push_back(std::move(kept));
   return out;

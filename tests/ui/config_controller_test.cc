@@ -248,7 +248,8 @@ TEST_F(ConfigControllerTest, ActionsOpenFoldersAndAskBeforeClearing) {
 TEST_F(ConfigControllerTest, DeviceRowsOfferWhatIsPluggedInAndKeepASavedName) {
   ConfigController& config = Open();
   backend_->audio()->refresh();
-  ASSERT_TRUE(WaitFor([&] { return backend_->audio()->listed(); }));
+  backend_->gpus()->refresh();
+  ASSERT_TRUE(WaitFor([&] { return backend_->audio()->listed() && backend_->gpus()->listed(); }));
   int devices = 0;
   for (const settings::Setting& setting : settings::Catalogue()) {
     if (setting.control != settings::Control::kDevice) continue;
@@ -259,6 +260,16 @@ TEST_F(ConfigControllerTest, DeviceRowsOfferWhatIsPluggedInAndKeepASavedName) {
   }
   EXPECT_GT(devices, 0);
   EXPECT_TRUE(backend_->audio()->note().isEmpty());
+  EXPECT_EQ(config.Find("graphics.gpu")->choices().size(), 3);
+}
+
+TEST_F(ConfigControllerTest, AMissingGpuIsMarkedInGpuWords) {
+  ConfigController& config = Open("version: 1\ngraphics:\n  gpu: Intel Arc A770@11111111111111111111111111111111\n");
+  backend_->gpus()->refresh();
+  ASSERT_TRUE(WaitFor([&] { return backend_->gpus()->listed(); }));
+  const QVariantList choices = config.Find("graphics.gpu")->choices();
+  ASSERT_FALSE(choices.isEmpty());
+  EXPECT_EQ(choices.back().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Intel Arc A770 (not found)"));
 }
 
 }

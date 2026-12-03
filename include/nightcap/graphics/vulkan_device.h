@@ -16,25 +16,15 @@
 #include <string_view>
 
 #include "nightcap/base/result.h"
+#include "nightcap/graphics/vulkan_gpus.h"
 
 struct VmaAllocator_T;
 
 namespace nightcap::graphics {
 
-// What device selection looks at, so it can be tested without a GPU.
-struct DeviceCandidate {
-  std::string name;
-  VkPhysicalDeviceType type = VK_PHYSICAL_DEVICE_TYPE_OTHER;
-  std::uint32_t api_version = 0;
-  // Dynamic rendering, synchronization2, a graphics queue and the swapchain
-  // extension.
-  bool usable = false;
-};
-
-// The usable candidate to render on: the one named by `wanted` (a
-// case-sensitive substring of its name) if any, else discrete before
-// integrated before virtual before CPU. Earlier wins a tie.
-std::optional<std::size_t> PickDevice(std::span<const DeviceCandidate> candidates, std::string_view wanted = {});
+// The GPU named in graphics.gpu, for the devices created after this. "auto"
+// picks by type; until this is called, NIGHTCAP_VULKAN_DEVICE names it.
+void SetPreferredGpu(std::string name);
 
 // Lets another API create the instance and device, as OpenXR must when it
 // shares them. An unset hook keeps Nightcap's own call. When hooked creation

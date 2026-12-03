@@ -17,6 +17,9 @@
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/roblox_cache.h"
 #include "nightcap/settings/sdl_audio_devices.h"
+#if NIGHTCAP_UI_HAS_GPUS
+#include "nightcap/settings/vulkan_gpus.h"
+#endif
 #include "nightcap/desktop/app_menu.h"
 #include "nightcap/settings/update_validator.h"
 #include "nightcap/session/server_history.h"
@@ -83,6 +86,9 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
   options.vr_runtime_forced = environment.Get("XR_RUNTIME_JSON");
   options.vr_runtime_env = environment.Get("NIGHTCAP_VR_RUNTIME");
   options.audio = settings::MakeSdlAudioDeviceSource();
+#if NIGHTCAP_UI_HAS_GPUS
+  options.gpus = settings::MakeVulkanGpuSource();
+#endif
   return options;
 }
 
@@ -98,6 +104,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       replacements_(new ReplacementsController(options_.replacements_dir, &worker_, this)),
       fleasion_(new FleasionController(config_, &worker_, options_.fleasion, this)),
       audio_(new AudioController(config_, &worker_, options_.audio, this)),
+      gpus_(new GpuController(config_, &worker_, options_.gpus, this)),
       storage_(new StorageController(options_.cache, options_.running, &worker_, this)),
       updates_(new UpdatesController(options_.data_root, options_.updater, &worker_, this)),
       // Offline backends (tests, ui_shots) never ask GitHub.

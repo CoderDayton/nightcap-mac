@@ -19,12 +19,25 @@ QString Marked(const settings::DeviceOption& option) {
       return AudioController::tr("%1 (name used by several devices)").arg(label);
     case settings::DeviceMark::kDeviceNumber:
       return AudioController::tr("%1 (by device number)").arg(label);
+    case settings::DeviceMark::kSameModel:
+    case settings::DeviceMark::kByName:
     case settings::DeviceMark::kNone:
       break;
   }
   return label;
 }
 
+}
+
+QVariantList DeviceChoiceList(const settings::DeviceChoices& choices, MarkedLabel marked) {
+  QVariantList list;
+  for (const settings::DeviceOption& option : choices.options) {
+    QVariantMap entry;
+    entry.insert(QStringLiteral("value"), ToQString(option.value));
+    entry.insert(QStringLiteral("label"), marked(option));
+    list.append(entry);
+  }
+  return list;
 }
 
 AudioController::AudioController(ConfigController* config, Worker* worker,
@@ -56,20 +69,15 @@ void AudioController::Fill(const Listing& listing) {
     if (setting.control != settings::Control::kDevice) continue;
     SettingItem* item = config_->Find(setting.key);
     if (item == nullptr) continue;
-    const bool input = settings::DeviceKindOf(setting) == settings::DeviceKind::kInput;
+    const settings::DeviceKind kind = settings::DeviceKindOf(setting);
+    if (kind == settings::DeviceKind::kGpu) continue;
+    const bool input = kind == settings::DeviceKind::kInput;
     const settings::DeviceChoices choices =
         settings::MakeDeviceChoices(setting, input ? listing.input : listing.output, item->choice().toStdString());
     if (choices.status == settings::DeviceListStatus::kUnavailable) {
       note_ = tr("The audio devices could not be listed. The saved names still apply.");
     }
-    QVariantList list;
-    for (const settings::DeviceOption& option : choices.options) {
-      QVariantMap entry;
-      entry.insert(QStringLiteral("value"), ToQString(option.value));
-      entry.insert(QStringLiteral("label"), Marked(option));
-      list.append(entry);
-    }
-    item->SetDeviceChoices(std::move(list));
+    item->SetDeviceChoices(DeviceChoiceList(choices, Marked));
   }
 }
 

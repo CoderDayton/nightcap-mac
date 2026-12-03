@@ -4,7 +4,6 @@
 #include "nightcap/graphics/vulkan_device.h"
 
 #include <SDL3/SDL_error.h>
-#include <dlfcn.h>
 #include <SDL3/SDL_vulkan.h>
 #include <vk_mem_alloc.h>
 
@@ -23,73 +22,13 @@ VulkanCreateHooks& Hooks() {
   return hooks;
 }
 
-void PinNvidiaDriver() {
-  static bool pinned = false;
-  if (pinned) return;
-  if (dlopen("libGLX_nvidia.so.0", RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE) == nullptr) return;
-  pinned = true;
-  std::fputs("  [vulkan] NVIDIA driver kept loaded for the process\n", stderr);
+std::optional<std::string>& PreferredGpu() {
+  static std::optional<std::string> name;
+  return name;
 }
-
-// Vulkan 1.3, spelled out because the header's macros use C casts.
-constexpr std::uint32_t kApiVersion = (1U << 22) | (3U << 12);
 
 std::string VersionText(std::uint32_t version) {
   return std::to_string((version >> 22) & 0x7FU) + "." + std::to_string((version >> 12) & 0x3FFU);
-}
-
-int TypeRank(VkPhysicalDeviceType type) {
-  switch (type) {
-    case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return 0;
-    case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return 1;
-    case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: return 2;
-    case VK_PHYSICAL_DEVICE_TYPE_CPU: return 3;
-    default: return 4;
-  }
-}
-
-std::optional<std::uint32_t> GraphicsQueueFamily(VkPhysicalDevice device) {
-  std::uint32_t count = 0;
-  vkGetPhysicalDeviceQueueFamilyProperties(device, &count, nullptr);
-  std::vector<VkQueueFamilyProperties> families(count);
-  vkGetPhysicalDeviceQueueFamilyProperties(device, &count, families.data());
-  for (std::uint32_t i = 0; i < count; ++i) {
-    if ((families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0) return i;
-  }
-  return std::nullopt;
-}
-
-bool HasExtension(VkPhysicalDevice device, const char* name) {
-  std::uint32_t count = 0;
-  if (vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr) != VK_SUCCESS) return false;
-  std::vector<VkExtensionProperties> extensions(count);
-  if (vkEnumerateDeviceExtensionProperties(device, nullptr, &count, extensions.data()) != VK_SUCCESS) return false;
-  for (const VkExtensionProperties& extension : extensions) {
-    if (std::strcmp(extension.extensionName, name) == 0) return true;
-  }
-  return false;
-}
-
-DeviceCandidate Describe(VkPhysicalDevice device) {
-  VkPhysicalDeviceProperties properties{};
-  vkGetPhysicalDeviceProperties(device, &properties);
-  DeviceCandidate candidate;
-  candidate.name = properties.deviceName;
-  candidate.type = properties.deviceType;
-  candidate.api_version = properties.apiVersion;
-  if (properties.apiVersion < kApiVersion) return candidate;
-
-  VkPhysicalDeviceVulkan13Features features13{};
-  features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
-  VkPhysicalDeviceFeatures2 features{};
-  features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-  features.pNext = &features13;
-  vkGetPhysicalDeviceFeatures2(device, &features);
-  // All four are required of any Vulkan 1.3 driver.
-  candidate.usable = features13.dynamicRendering == VK_TRUE && features13.synchronization2 == VK_TRUE &&
-                     features13.maintenance4 == VK_TRUE && features13.shaderDemoteToHelperInvocation == VK_TRUE &&
-                     GraphicsQueueFamily(device).has_value() && HasExtension(device, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-  return candidate;
 }
 
 }  // namespace
@@ -120,16 +59,7 @@ std::unexpected<Error> VulkanFail(const char* call, VkResult result) {
 
 void SetVulkanCreateHooks(VulkanCreateHooks hooks) { Hooks() = std::move(hooks); }
 
-std::optional<std::size_t> PickDevice(std::span<const DeviceCandidate> candidates, std::string_view wanted) {
-  std::optional<std::size_t> best;
-  for (std::size_t i = 0; i < candidates.size(); ++i) {
-    const DeviceCandidate& candidate = candidates[i];
-    if (!candidate.usable) continue;
-    if (!wanted.empty() && candidate.name.find(wanted) != std::string::npos) return i;
-    if (!best || TypeRank(candidate.type) < TypeRank(candidates[*best].type)) best = i;
-  }
-  return best;
-}
+void SetPreferredGpu(std::string name) { PreferredGpu() = std::move(name); }
 
 Result<std::unique_ptr<VulkanDevice>> VulkanDevice::Create() {
   const VulkanCreateHooks& hooks = Hooks();
@@ -155,7 +85,7 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreat
   VkApplicationInfo application{};
   application.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
   application.pApplicationName = "Nightcap";
-  application.apiVersion = kApiVersion;
+  application.apiVersion = kVulkanApiVersion;
   VkInstanceCreateInfo instance_info{};
   instance_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
   instance_info.pApplicationInfo = &application;
@@ -183,8 +113,21 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreat
   candidates.reserve(devices.size());
   for (const VkPhysicalDevice device : devices) candidates.push_back(Describe(device));
 
-  const char* wanted = std::getenv("NIGHTCAP_VULKAN_DEVICE");
-  std::optional<std::size_t> picked = PickDevice(candidates, wanted != nullptr ? wanted : "");
+  const char* from_environment = std::getenv("NIGHTCAP_VULKAN_DEVICE");
+  std::string wanted = PreferredGpu().value_or(from_environment != nullptr ? from_environment : "");
+  if (wanted == "auto") wanted.clear();
+  std::optional<std::size_t> picked = PickDevice(candidates, wanted);
+  if (const GpuValue asked = ParseGpuValue(wanted); picked && !wanted.empty()) {
+    const DeviceCandidate& got = candidates[*picked];
+    const bool found = asked.id.empty() ? got.name.find(asked.name) != std::string::npos
+                                        : got.id == asked.id && got.name == asked.name;
+    if (!found && got.name == asked.name) {
+      std::fprintf(stderr, "  [vulkan] the chosen %s is not here; using another of that model\n", got.name.c_str());
+    } else if (!found) {
+      std::fprintf(stderr, "  [vulkan] the chosen %.*s is not here or can't run Nightcap; using %s\n",
+                   static_cast<int>(asked.name.size()), asked.name.data(), got.name.c_str());
+    }
+  }
   if (hooks.pick_device) {
     const VkPhysicalDevice chosen = hooks.pick_device(out->instance_);
     const auto at = std::find(devices.begin(), devices.end(), chosen);
@@ -308,7 +251,7 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreat
   allocator_info.physicalDevice = out->physical_device_;
   allocator_info.device = out->device_;
   allocator_info.instance = out->instance_;
-  allocator_info.vulkanApiVersion = kApiVersion;
+  allocator_info.vulkanApiVersion = kVulkanApiVersion;
   if (const VkResult result = vmaCreateAllocator(&allocator_info, &out->allocator_); result != VK_SUCCESS) {
     return VulkanFail("vmaCreateAllocator", result);
   }

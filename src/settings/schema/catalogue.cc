@@ -49,6 +49,7 @@ constexpr Choice kGameMode[] = {{"auto", "Automatic"}, {"off", "Off"}};
 constexpr Choice kEncodeThread[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
 constexpr Choice kOutputDevices[] = {{"default", "System default"}};
 constexpr Choice kInputDevices[] = {{"default", "System default"}, {"disabled", "Off"}};
+constexpr Choice kGpus[] = {{"auto", "Automatic"}};
 constexpr Choice kSchemes[] = {{"http", "HTTP"}, {"socks5", "SOCKS5"}};
 constexpr Alias kSchemeAliases[] = {{"https", "http"}, {"socks", "socks5"}, {"socks5h", "socks5"}};
 constexpr Choice kRouting[] = {{"env", "Proxy"}, {"hosts", "Hosts file"}};
@@ -174,6 +175,10 @@ std::vector<Setting> Rows() {
               "The glow keeps its size, and every amount runs equally fast.\n"
               "Applies the next time Nightcap starts.",
        .choices = kBloomStrengths},
+      {.key = "graphics.gpu", .control = Control::kDevice, .label = "GPU",
+       .help = "Automatic picks a dedicated graphics card over one built into the CPU. Applies the next time "
+               "Nightcap starts.",
+       .choices = kGpus},
       {.key = "graphics.bloom_threshold", .control = Control::kSlider, .label = "Bloom threshold",
        .help = "How bright a part must be to glow, as a percentage of white. 0 keeps the game's own threshold.",
        .tip = "Stops pale floors, snow and walls from glowing while neon\n"

@@ -55,6 +55,9 @@ constexpr Row kTuningRows[] = {
     {.keys = At(kTuningKeys, 2), .section = "System"},
     {.keys = At(kTuningKeys, 3), .unit = "MiB", .zero_label = "Off", .section = "System"}};
 
+constexpr std::string_view kGpuKeys[] = {"graphics.gpu"};
+constexpr Row kGpuRows[] = {{.keys = At(kGpuKeys, 0)}};
+
 constexpr std::string_view kAudioKeys[] = {"audio.output_device", "audio.input_device"};
 constexpr Row kAudioRows[] = {{.keys = At(kAudioKeys, 0), .label = "Output"}, {.keys = At(kAudioKeys, 1), .label = "Input"}};
 
@@ -202,6 +205,7 @@ constexpr Group kGraphics[] = {
      kSmoothRows, {}, kPlain, "Image quality"},
     {"bloom", "Bloom", "The glow Roblox draws around bright and neon parts", kBloomRows, {}, kPlain,
      "Image quality"},
+    {"gpu", "Graphics card", "For computers with more than one", kGpuRows, {}, GroupKind::kGpu, "Performance"},
     {"performance", "Tuning", "How Nightcap and your system spend their time while you play", kTuningRows, {},
      kPlain, "Performance"}};
 constexpr Group kGame[] = {

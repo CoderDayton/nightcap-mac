@@ -139,6 +139,7 @@ runtime:
 graphics:
   frame_rate_limit: unlimited
   present_mode: mailbox
+  gpu: AMD Radeon 780M
 assets:
   overlay: false
   texture_overrides: false
@@ -163,6 +164,7 @@ network:
   EXPECT_TRUE(settings.runtime.headless);
   EXPECT_EQ(settings.graphics.frame_rate_limit.mode, FrameRateLimit::Mode::kUnlimited);
   EXPECT_EQ(settings.graphics.present_mode, PresentMode::kMailbox);
+  EXPECT_EQ(settings.graphics.gpu, "AMD Radeon 780M");
   EXPECT_FALSE(settings.assets.overlay);
   EXPECT_FALSE(settings.assets.texture_overrides);
   EXPECT_EQ(settings.performance.gamemode, GameMode::kOff);

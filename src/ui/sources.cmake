@@ -47,6 +47,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/fleasion_controller.h
   bridge/font_controller.cc
   bridge/font_controller.h
+  bridge/gpu_controller.cc
+  bridge/gpu_controller.h
   bridge/launch_controller.cc
   bridge/launch_controller.h
   bridge/pages.cc
@@ -146,6 +148,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/FleasionCard.qml
   qml/pages/CursorsCard.qml
   qml/pages/FontCard.qml
+  qml/pages/GpuCard.qml
   qml/pages/HomePage.qml
   qml/pages/AppIconCard.qml
   qml/pages/LinksCard.qml

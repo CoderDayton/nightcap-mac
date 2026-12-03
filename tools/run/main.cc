@@ -1503,6 +1503,7 @@ int main(int argc, char** argv, char** envp) {
                                        client_settings && !client_settings.missing ? client_settings.text : "",
                                        session->settings.performance.cull_small_shadows);
     const nightcap::config::GraphicsSettings& graphics = session->settings.graphics;
+    nightcap::darwin::set_metal_gpu(graphics.gpu);
     // A scaled world without an upscaler is only the client's blurry stretch.
     const auto kind = graphics.upscaler == nightcap::config::Upscaler::kFsr3 ? nightcap::upscale::UpscalerKind::kFsr3
                                                                             : nightcap::upscale::UpscalerKind::kSgsr2;

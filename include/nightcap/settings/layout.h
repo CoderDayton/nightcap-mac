@@ -33,6 +33,7 @@ enum class GroupKind {
   kTemplates,
   kFleasion,
   kAudio,
+  kGpu,
   kStorage,
   kLogs,
   kUpdates,

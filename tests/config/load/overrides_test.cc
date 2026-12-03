@@ -24,6 +24,7 @@ TEST(ConfigLoadTest, TheEnvironmentOverridesTheFile) {
       {"NIGHTCAP_FRAME_RATE_LIMIT", "144"},
       {"NIGHTCAP_VSYNC", "off"},
       {"NIGHTCAP_PRESENT_MODE", "immediate"},
+      {"NIGHTCAP_VULKAN_DEVICE", "NVIDIA GeForce RTX 4060"},
       {"NIGHTCAP_MEMORY_LIMIT_MB", "8192"},
       {"NIGHTCAP_GAMEMODE", "off"},
       {"NIGHTCAP_AUDIO_OUTPUT_DEVICE", "Environment Headset"},
@@ -40,6 +41,7 @@ graphics:
   frame_rate_limit: 60
   vsync: on
   present_mode: fifo
+  gpu: AMD Radeon 780M
 performance:
   memory_limit_mb: 4096
   gamemode: auto
@@ -57,6 +59,7 @@ network:
   EXPECT_EQ(settings.graphics.frame_rate_limit.fixed_fps, 144);
   EXPECT_EQ(settings.graphics.vsync, Vsync::kOff);
   EXPECT_EQ(settings.graphics.present_mode, PresentMode::kImmediate);
+  EXPECT_EQ(settings.graphics.gpu, "NVIDIA GeForce RTX 4060");
   EXPECT_EQ(settings.performance.memory_limit_mb, 8192);
   EXPECT_EQ(settings.performance.gamemode, GameMode::kOff);
   EXPECT_EQ(settings.audio.output_device, "Environment Headset");

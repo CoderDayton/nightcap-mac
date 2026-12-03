@@ -91,6 +91,8 @@ struct GraphicsSettings {
   int bloom = 100;
   // Percent of white a part must pass to glow; 0 keeps each game's own threshold.
   int bloom_threshold = 0;
+  // "<name>@<id>" or a name naming the Vulkan device, or "auto" for discrete before integrated.
+  std::string gpu = "auto";
 };
 
 struct AssetSettings {

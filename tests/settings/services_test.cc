@@ -126,6 +126,36 @@ TEST_F(ServicesTest, DeviceRowsOfferTheirChoicesThenTheDevices) {
   EXPECT_EQ(DeviceKindOf(*input), DeviceKind::kInput);
 }
 
+TEST_F(ServicesTest, TheGpuRowOffersAutomaticThenEachGpu) {
+  const Setting* gpu = FindSetting("graphics.gpu");
+  ASSERT_NE(gpu, nullptr);
+  EXPECT_EQ(gpu->control, Control::kDevice);
+  EXPECT_EQ(DeviceKindOf(*gpu), DeviceKind::kGpu);
+  const std::string a = "NVIDIA GeForce RTX 3060@0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+  const std::string b = "NVIDIA GeForce RTX 3060@ffeeddccbbaa99887766554433221100";
+  const std::string amd = "AMD Radeon 780M@00000000000000000000000000000abc";
+  const Result<std::vector<DeviceOption>> gpus = std::vector<DeviceOption>{
+      {a, "NVIDIA GeForce RTX 3060 (PCI 01:00.0)"}, {b, "NVIDIA GeForce RTX 3060 (PCI 02:00.0)"}, {amd, "AMD Radeon 780M"}};
+  std::vector<std::string> values;
+  for (const DeviceOption& option : MakeGpuChoices(*gpu, gpus, "auto").options) values.push_back(option.value);
+  EXPECT_EQ(values, (std::vector<std::string>{"auto", a, b, amd}));
+  EXPECT_EQ(MakeGpuChoices(*gpu, gpus, b).options.size(), 4U);
+  const DeviceOption gone = MakeGpuChoices(*gpu, gpus, "Intel Arc A770@11111111111111111111111111111111").options.back();
+  EXPECT_EQ(gone.mark, DeviceMark::kNotFound);
+  EXPECT_EQ(gone.label, "Intel Arc A770");
+  // A swapped card of the same model is what the game uses.
+  const DeviceOption swapped =
+      MakeGpuChoices(*gpu, gpus, "NVIDIA GeForce RTX 3060@11111111111111111111111111111111").options.back();
+  EXPECT_EQ(swapped.mark, DeviceMark::kSameModel);
+  EXPECT_EQ(swapped.label, "NVIDIA GeForce RTX 3060");
+  // Names typed by hand resolve as the game resolves them: whole, then in part.
+  EXPECT_EQ(MakeGpuChoices(*gpu, gpus, "AMD Radeon 780M").options.back().mark, DeviceMark::kByName);
+  EXPECT_EQ(MakeGpuChoices(*gpu, gpus, "780M").options.back().mark, DeviceMark::kByName);
+  EXPECT_EQ(MakeGpuChoices(*gpu, gpus, "NVIDIA GeForce RTX 3060").options.back().mark, DeviceMark::kNotUnique);
+  EXPECT_EQ(MakeGpuChoices(*gpu, gpus, "Arc").options.back().mark, DeviceMark::kNotFound);
+  EXPECT_EQ(MakeGpuChoices(*gpu, fail("no Vulkan"), amd).status, DeviceListStatus::kUnavailable);
+}
+
 TEST_F(ServicesTest, LogsGiveTheirFolderAndABoundedTail) {
   const fs::path logs = scratch_.path() / "logs";
   EXPECT_FALSE(SessionLogs(logs).latest);

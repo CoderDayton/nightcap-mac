@@ -24,6 +24,15 @@ class FakeAudio : public settings::AudioDeviceSource {
   bool fails = false;
 };
 
+class FakeGpus : public settings::GpuSource {
+ public:
+  Result<std::vector<settings::DeviceOption>> List() override { return gpus; }
+
+  std::vector<settings::DeviceOption> gpus{
+      {"AMD Radeon 780M@00000000000000000000000000000abc", "AMD Radeon 780M"},
+      {"NVIDIA GeForce RTX 4060 Laptop GPU@0a1b2c3d4e5f60718293a4b5c6d7e8f9", "NVIDIA GeForce RTX 4060 Laptop GPU"}};
+};
+
 inline std::filesystem::path ScratchConfigRoot(const std::filesystem::path& root) {
   return root / "config" / "nightcap";
 }
@@ -51,6 +60,7 @@ inline BackendOptions ScratchOptions(const std::filesystem::path& root,
                    {root / "apps" / "io.github.CoderDayton.nightcap-mac.desktop"}};
   options.game_program = root / "bin" / "nightcap";
   options.audio = std::move(audio);
+  options.gpus = std::make_shared<FakeGpus>();
   return options;
 }
 

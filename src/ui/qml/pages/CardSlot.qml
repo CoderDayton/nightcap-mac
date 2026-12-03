@@ -20,6 +20,7 @@ CardSlotBase {
             "templates": templates,
             "fleasion": fleasion,
             "audio": audio,
+            "gpu": gpu,
             "storage": storage,
             "logs": logs,
             "updates": updates
@@ -106,6 +107,13 @@ CardSlotBase {
         id: audio
 
         AudioCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: gpu
+
+        GpuCard {
             owner: slot
         }
     }

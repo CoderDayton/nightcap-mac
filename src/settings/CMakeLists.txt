@@ -42,6 +42,16 @@ else()
   message(STATUS "Nightcap: the settings audio device list needs SDL3; not built")
 endif()
 
+if(TARGET Nightcap::VulkanGpus)
+  add_library(nightcap_settings_gpus STATIC services/vulkan_gpus.cc)
+  add_library(Nightcap::SettingsGpus ALIAS nightcap_settings_gpus)
+  target_link_libraries(nightcap_settings_gpus
+    PUBLIC Nightcap::Settings
+    PRIVATE Nightcap::VulkanGpus Nightcap::CompileOptions)
+else()
+  message(STATUS "Nightcap: the settings GPU list needs Vulkan; not built")
+endif()
+
 add_library(nightcap_replacements STATIC services/replacements.cc)
 add_library(Nightcap::Replacements ALIAS nightcap_replacements)
 target_include_directories(nightcap_replacements PUBLIC "${PROJECT_SOURCE_DIR}/include")

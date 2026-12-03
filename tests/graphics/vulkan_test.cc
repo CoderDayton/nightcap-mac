@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <vk_mem_alloc.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <functional>
@@ -73,6 +74,70 @@ TEST(PickDevice, NamedDeviceWinsWhenUsable) {
   EXPECT_EQ(PickDevice(candidates, "Intel"), 1U);
   EXPECT_EQ(PickDevice(candidates, "broken"), 0U);
   EXPECT_EQ(PickDevice(candidates, "no such device"), 0U);
+}
+
+// The GPU setting saves a full name, which may also be the start of another's.
+TEST(PickDevice, AnExactNameWinsOverOneContainingIt) {
+  const std::vector<DeviceCandidate> candidates = {
+      Candidate("NVIDIA GeForce RTX 4090 D", VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU),
+      Candidate("NVIDIA GeForce RTX 4090", VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU),
+  };
+  EXPECT_EQ(PickDevice(candidates, "NVIDIA GeForce RTX 4090"), 1U);
+  EXPECT_EQ(PickDevice(candidates, "4090"), 0U);
+}
+
+constexpr std::string_view kTwin = "NVIDIA GeForce RTX 3060";
+constexpr std::string_view kIdA = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+constexpr std::string_view kIdB = "ffeeddccbbaa99887766554433221100";
+constexpr std::string_view kIdC = "00000000000000000000000000000abc";
+
+DeviceCandidate WithId(DeviceCandidate candidate, std::string_view id, std::string pci = {}) {
+  candidate.id = std::string(id);
+  candidate.pci = std::move(pci);
+  return candidate;
+}
+
+std::string Value(std::string_view name, std::string_view id) { return std::string(name) + "@" + std::string(id); }
+
+TEST(PickDevice, NameAndIdPickOneOfTwinGpus) {
+  const std::vector<DeviceCandidate> candidates = {
+      WithId(Candidate(kTwin.data(), VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU), kIdA),
+      WithId(Candidate(kTwin.data(), VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU), kIdB),
+  };
+  EXPECT_EQ(PickDevice(candidates, Value(kTwin, kIdB)), 1U);
+  EXPECT_EQ(PickDevice(candidates, Value(kTwin, kIdA)), 0U);
+  // A card swapped for the same model is still found by its name.
+  EXPECT_EQ(PickDevice(candidates, Value(kTwin, kIdC)), 0U);
+  // The id alone is not enough.
+  EXPECT_EQ(PickDevice(candidates, Value("NVIDIA GeForce RTX 4090", kIdB)), 0U);
+}
+
+// A saved GPU whose model is gone falls back to automatic, not to a model whose name contains it.
+TEST(PickDevice, ASavedGpuNeverPicksAnotherModelByPartOfItsName) {
+  const std::vector<DeviceCandidate> candidates = {
+      Candidate("Intel Arc A770", VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU),
+      WithId(Candidate("NVIDIA GeForce RTX 3060 Ti", VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU), kIdB),
+  };
+  EXPECT_EQ(PickDevice(candidates, Value(kTwin, kIdA)), 0U);
+  EXPECT_EQ(PickDevice(candidates, kTwin), 1U);
+}
+
+TEST(GpuChoices, TwinGpusGetAnEntryEachNamedBySlot) {
+  const std::vector<DeviceCandidate> candidates = {
+      WithId(Candidate(kTwin.data(), VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU), kIdA, "0000:01:00.0"),
+      WithId(Candidate(kTwin.data(), VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU), kIdB, "0000:02:00.0"),
+      WithId(Candidate("AMD Radeon 780M", VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU), kIdC, "0000:c4:00.0"),
+      Candidate("llvmpipe", VK_PHYSICAL_DEVICE_TYPE_CPU),
+      Candidate("old discrete", VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, false),
+  };
+  std::vector<std::string> values, labels;
+  for (const GpuChoice& choice : GpuChoices(candidates)) {
+    values.push_back(choice.value);
+    labels.push_back(choice.label);
+  }
+  EXPECT_EQ(values, (std::vector<std::string>{Value(kTwin, kIdA), Value(kTwin, kIdB), Value("AMD Radeon 780M", kIdC)}));
+  EXPECT_EQ(labels, (std::vector<std::string>{"NVIDIA GeForce RTX 3060 (PCI 01:00.0)",
+                                              "NVIDIA GeForce RTX 3060 (PCI 02:00.0)", "AMD Radeon 780M"}));
 }
 
 TEST(VulkanResultName, NamesKnownResultsAndNumbersTheRest) {
@@ -389,6 +454,17 @@ class VulkanWindowTest : public ::testing::Test {
   SDL_Window* window_ = nullptr;
   bool sdl_ = false;
 };
+
+// Settings lists GPUs from an instance of its own; the game's must be among them.
+TEST_F(VulkanWindowTest, TheGpuListHoldsTheGpuTheDeviceUses) {
+  auto device = VulkanDevice::Create();
+  ASSERT_TRUE(device) << device.error().message;
+  const std::string used = Describe((*device)->physical_device()).name;
+  const auto gpus = ListGpus();
+  ASSERT_TRUE(gpus) << gpus.error().message;
+  EXPECT_TRUE(std::ranges::any_of(*gpus, [&](const DeviceCandidate& gpu) { return gpu.usable && gpu.name == used; }))
+      << used;
+}
 
 TEST_F(VulkanWindowTest, AllocatorGivesMappedBufferMemory) {
   auto device = VulkanDevice::Create();

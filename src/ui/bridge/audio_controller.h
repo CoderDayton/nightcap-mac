@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
 #include <memory>
@@ -14,6 +15,10 @@
 #include "nightcap/settings/services.h"
 
 namespace nightcap::ui {
+
+// The choices of a device row, each label marked in the row's own words.
+using MarkedLabel = QString (*)(const settings::DeviceOption& option);
+QVariantList DeviceChoiceList(const settings::DeviceChoices& choices, MarkedLabel marked);
 
 class AudioController : public QObject {
   Q_OBJECT

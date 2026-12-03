@@ -18,6 +18,7 @@
 #include "bridge/app_icon_controller.h"
 #include "bridge/app_info.h"
 #include "bridge/audio_controller.h"
+#include "bridge/gpu_controller.h"
 #include "bridge/config_controller.h"
 #include "bridge/desktop.h"
 #include "bridge/fflags/controller.h"
@@ -78,6 +79,7 @@ struct BackendOptions {
   std::optional<std::string> vr_runtime_forced;
   std::optional<std::string> vr_runtime_env;
   std::shared_ptr<settings::AudioDeviceSource> audio;
+  std::shared_ptr<settings::GpuSource> gpus;
   bool watch_files = true;
 
   static BackendOptions FromEnvironment(const runtime::Environment& environment);
@@ -95,6 +97,7 @@ class Backend : public QObject {
   Q_PROPERTY(nightcap::ui::ReplacementsController* replacements READ replacements CONSTANT)
   Q_PROPERTY(nightcap::ui::FleasionController* fleasion READ fleasion CONSTANT)
   Q_PROPERTY(nightcap::ui::AudioController* audio READ audio CONSTANT)
+  Q_PROPERTY(nightcap::ui::GpuController* gpus READ gpus CONSTANT)
   Q_PROPERTY(nightcap::ui::StorageController* storage READ storage CONSTANT)
   Q_PROPERTY(nightcap::ui::UpdatesController* updates READ updates CONSTANT)
   Q_PROPERTY(nightcap::ui::NightcapUpdatesController* nightcapUpdates READ nightcapUpdates CONSTANT)
@@ -124,6 +127,7 @@ class Backend : public QObject {
   ReplacementsController* replacements() const { return replacements_; }
   FleasionController* fleasion() const { return fleasion_; }
   AudioController* audio() const { return audio_; }
+  GpuController* gpus() const { return gpus_; }
   StorageController* storage() const { return storage_; }
   UpdatesController* updates() const { return updates_; }
   NightcapUpdatesController* nightcapUpdates() const { return nightcap_updates_; }
@@ -180,6 +184,7 @@ class Backend : public QObject {
   ReplacementsController* replacements_;
   FleasionController* fleasion_;
   AudioController* audio_;
+  GpuController* gpus_;
   StorageController* storage_;
   UpdatesController* updates_;
   NightcapUpdatesController* nightcap_updates_;

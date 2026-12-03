@@ -29,6 +29,8 @@ QString KindName(settings::GroupKind kind) {
       return QStringLiteral("fleasion");
     case settings::GroupKind::kAudio:
       return QStringLiteral("audio");
+    case settings::GroupKind::kGpu:
+      return QStringLiteral("gpu");
     case settings::GroupKind::kStorage:
       return QStringLiteral("storage");
     case settings::GroupKind::kLogs:

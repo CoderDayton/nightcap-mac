@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <string>
 #include <string_view>
 
 #include "nightcap/loader/host_library.h"
@@ -32,5 +33,7 @@ void set_metal_scene_sharpness(int percent, bool alone);
 // 0 to 100 percent of each game's bloom intensity, from parts brighter than
 // `threshold_percent` of white; `pack` is the client's shaders_metal_osx.pack.
 void set_metal_bloom(int percent, int threshold_percent, const std::filesystem::path& pack);
+// The GPU Metal renders on, by name; "auto" picks by type (see graphics::SetPreferredGpu).
+void set_metal_gpu(const std::string& name);
 
 }  // namespace nightcap::darwin

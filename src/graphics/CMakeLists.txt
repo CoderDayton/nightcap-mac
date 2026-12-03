@@ -45,6 +45,13 @@ target_link_libraries(nightcap_vulkan_present
   PUBLIC Nightcap::Graphics Vulkan::Headers
   PRIVATE Nightcap::CompileOptions)
 
+if(TARGET Vulkan::Vulkan)
+  add_library(nightcap_vulkan_gpus STATIC vulkan_gpus.cc)
+  add_library(Nightcap::VulkanGpus ALIAS nightcap_vulkan_gpus)
+  target_include_directories(nightcap_vulkan_gpus PUBLIC "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(nightcap_vulkan_gpus PUBLIC Vulkan::Vulkan PRIVATE Nightcap::CompileOptions)
+endif()
+
 find_package(VulkanMemoryAllocator CONFIG QUIET)
 # VMA is one header, and Arch keeps it in the AUR: without a system copy, the release tag is
 # fetched by checksum (the Flatpak pins the same one), or read from NIGHTCAP_VMA_SOURCE_DIR.
@@ -87,5 +94,5 @@ add_library(nightcap_vulkan STATIC
   vulkan_swapchain.cc)
 add_library(Nightcap::Vulkan ALIAS nightcap_vulkan)
 target_link_libraries(nightcap_vulkan
-  PUBLIC Nightcap::VulkanPresentMode Vulkan::Vulkan SDL3::SDL3 nightcap_vma
+  PUBLIC Nightcap::VulkanPresentMode Nightcap::VulkanGpus Vulkan::Vulkan SDL3::SDL3 nightcap_vma
   PRIVATE Nightcap::Trace Nightcap::CompileOptions)

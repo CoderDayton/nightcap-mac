@@ -124,7 +124,7 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
     }
   };
   on("graphics", {"graphics.frame_rate_limit", "graphics.upscaler", "graphics.anti_aliasing", "graphics.sharpness",
-                  "graphics.bloom", "graphics.bloom_threshold", "performance.gamemode"});
+                  "graphics.bloom", "graphics.bloom_threshold", "graphics.gpu", "performance.gamemode"});
   on("game", {"window.high_dpi", "input.system_cursor", "overlay.fps", "performance.mangohud"});
   on("sounds", {"audio.output_device"});
   on("visuals", {"appearance.theme"});
