@@ -13,7 +13,6 @@ compile_commands.json
 __pycache__/
 *.py[cod]
 
-/assets/
 /docs/internal/
 /docs/plans/
 

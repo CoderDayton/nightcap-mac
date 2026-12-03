@@ -1,24 +1,63 @@
 # Performance
 
-What the upscalers and anti-aliasing cost and gain on a GPU-bound frame, and
-how to measure them.
+What each graphics mode gets in game, what the upscalers and anti-aliasing
+cost on the GPU, and how to measure them.
 
-**SGSR 2 pays off at every render scale: at 50% it gives 38% more frames than
-drawing the 3D world at full size, at 67% (the default) 15%. FSR 3.1 costs about
-1.5 times as much GPU time per frame: it gains 19% at 50%, breaks even at 67%
-and loses frames at 80%. Pick FSR 3.1 for its steadier thin detail and moving
-edges, not for speed. Anti-aliasing at full size is TAA: about a third of FSR
-3.1's GPU time at 1:1, and as good or better on still and slowly moving scenes.**
+**In game on an RTX 4090, SGSR 2 at 67% (the default render scale) gives 38%
+more frames than drawing the 3D world at full size standing and 11% more
+walking, and lifts the walking 1% low from 175 to 227 fps. FSR 3.1 at 67% gains
+47% standing, nothing walking, and has the shortest worst frames. TAA at full
+size costs 7% standing and 22% walking. On the GPU alone, FSR 3.1 costs about
+1.5 times as much per frame as SGSR 2: pick it for its steadier thin detail and
+moving edges, not for speed.**
 
-- [Upscalers](#upscalers)
+- [In game](#in-game)
+- [What the upscalers cost on the GPU](#what-the-upscalers-cost-on-the-gpu)
 - [Anti-aliasing](#anti-aliasing)
-- [How the numbers were taken](#how-the-numbers-were-taken)
+- [How the GPU cost numbers were taken](#how-the-gpu-cost-numbers-were-taken)
 - [Measuring on your machine](#measuring-on-your-machine)
 - [Limits](#limits)
 
-## Upscalers
+## In game
 
-![Frame rate and GPU time per frame for SGSR 2 and FSR 3.1 at 50, 67 and 80% render scale](images/upscaler-performance.png)
+![Frame rate standing and walking, and how frame times spread, for full size with TAA, full size without anti-aliasing, SGSR 2 and FSR 3.1 at 67%](../assets/graphs/in-game-modes.png)
+
+| At 3440×1360 | Standing avg / 1% / 0.1% low | Walking avg / 1% / 0.1% low | Worst frame, standing / walking |
+|---|---:|---:|---:|
+| Full size, TAA | 188 / 132 / 117 | 432 / 155 / 123 | 9.2 / 18.4 ms |
+| Full size, no anti-aliasing | 202 / 145 / 132 | 556 / 175 / 140 | 8.1 / 20.8 ms |
+| SGSR 2, 67% | 279 / 198 / 179 | 615 / 227 / 182 | 6.3 / 10.6 ms |
+| FSR 3.1, 67% | 296 / 213 / 193 | 546 / 219 / 175 | 5.8 / 7.9 ms |
+
+The GPU was 90 to 98% busy in every run, so the 3D world's size sets the frame
+rate even at full clocks. Both upscalers raise the lows as well as the average:
+the 1% low walking goes from 175 fps at full size to 227 with SGSR 2 and 219
+with FSR 3.1, and the 99.9th percentile frame from 6.3 ms to 4.8 and 5.0 ms.
+SGSR 2 is the faster of the two walking, where the frame rate is highest and
+FSR 3.1's eight passes weigh most; FSR 3.1 had the shortest worst frame in both
+passes. TAA costs 7% of the average standing and 22% walking.
+
+Standing, the frame rate holds within 2 fps from second to second. Walking, it
+follows the view, so the band spans ±110 to ±150 fps; the walking route is the
+same in every run. GPU busy and memory under each mode are from the walking
+pass; the upscalers' images add 185.5 MiB (SGSR 2) and 249.5 MiB (FSR 3.1) at
+this size, and TAA holds 166 MiB.
+
+Each pass is 60 s of MangoHud frame times in
+[poolrooms (showcase)](https://www.roblox.com/games/91076787724552) (place
+91076787724552, universe 10010807486), standing at one spot, then walking the
+same route. RTX 4090 at its own clocks, i9-13900K, no frame rate limit,
+sharpness 80 with the upscalers, Nightcap 0.1.0 with Roblox 0.749. One run per
+mode, so differences under about 5% are noise.
+
+## What the upscalers cost on the GPU
+
+These runs lock the RTX 4090 at 600 MHz so the GPU is the only limit, which
+isolates what each upscaler costs. Their frame rates are far below what the
+card gets at its own clocks: read the percentages and milliseconds, and
+[In game](#in-game) for the frame rates players get.
+
+![Frame rate and GPU time per frame for SGSR 2 and FSR 3.1 at 50, 67 and 80% render scale](../assets/graphs/upscaler-performance.png)
 
 | Run | fps | vs off | GPU busy per frame | Upscaler per frame |
 |---|---:|---:|---:|---:|
@@ -76,7 +115,7 @@ last-frame luma per pixel. With its depth copies and output it holds 76 MiB of
 GPU images at 1920×1080 and 166 MiB at 3440×1360, against 178 and 390 MiB for
 FSR 3.1 at 1:1.
 
-## How the numbers were taken
+## How the GPU cost numbers were taken
 
 - RTX 4090 with its core clock locked at 600 MHz (`nvidia-smi -lgc 600,600`),
   so the GPU, not the CPU, limits the frame rate. Driver 620.73.04, i9-13900K.

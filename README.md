@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/images/logo.svg" alt="Nightcap logo" width="128">
+  <img src="assets/logo.svg" alt="Nightcap logo" width="128">
   <h1 style="margin-top: 5px;">
     Nightcap
     <br>
