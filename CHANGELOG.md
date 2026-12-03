@@ -18,6 +18,9 @@ This file lists Nightcap Mac's releases.
   any game by ID or roblox.com link.
   Play, Play in VR and "Skip launcher" sit at the bottom of every page. `--play`
   skips it, and `launcher.after_play` keeps, minimizes or closes it once the game shows.
+  A status dot beside them is green when Roblox and Nightcap are up to date, orange when an
+  update is out and red when the game can't start; hovering it shows both versions.
+- Text size in Launcher settings scales the launcher from 80 to 160 percent.
 - Settings pages for Game, Graphics, VR, Visuals, Sounds, Network, Discord, FFlags and System,
   grouped in the launcher's sidebar, with headings inside the longer pages and subsections inside
   the longer cards. Ctrl+F searches every setting and FFlag, with matches marked and the keyboard
@@ -48,6 +51,8 @@ This file lists Nightcap Mac's releases.
   --add-to-app-menu --open-roblox-links` does the same from the command line.
 - A terminal that stops reading never stalls the game; the session log keeps all of its output.
 - Your mic reaches voice chat every 10 ms, evenly, instead of in choppy bursts.
+- Settings > Graphics picks the GPU to render on (`graphics.gpu`), telling two cards of the same
+  model apart. Listing the GPUs keeps no graphics driver loaded in the launcher.
 - Settings > Game > Input has a Stick deadzone slider, off by default, for controllers that drift.
   The config key is `input.controller_deadzone`.
 - Roblox trusts the CA bundle set in Settings, on top of the system CAs, so mitmproxy and similar
