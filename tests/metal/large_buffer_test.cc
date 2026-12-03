@@ -136,6 +136,28 @@ TEST_F(MetalLargeBufferTest, CostsOnlyThePagesWrittenAndStartsZeroed) {
   EXPECT_LT(ResidentBytes() - before, std::uint64_t{32} << 20);
 }
 
+// The client stages 256 KiB-1 MiB uploads in shared buffers and blits them
+// into private ones. The staging buffer gives the bytes and stays off the GPU.
+TEST_F(MetalLargeBufferTest, BlitsAStagedBufferWithoutTakingItOntoTheGpu) {
+  constexpr std::uint64_t kStaged = 576 << 10;
+  auto staged = Shared(kStaged);
+  auto gpu = Buffer::Create(device_, kStaged, StorageMode::kPrivate);
+  auto back = Shared(64);
+  ASSERT_TRUE(staged && gpu && back);
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(buffer);
+  ASSERT_TRUE(buffer->CopyBufferToBuffer(staged, 300 << 10, *gpu, 1024, 64));
+  auto* in = static_cast<std::uint8_t*>(staged->contents()) + (300 << 10);
+  for (std::uint8_t i = 0; i < 64; ++i) in[i] = static_cast<std::uint8_t>(i * 3 + 1);
+  Run(*buffer);
+  auto readback = NewBuffer();
+  ASSERT_TRUE(readback);
+  ASSERT_TRUE(readback->CopyBufferToBuffer(*gpu, 1024, back, 0, 64));
+  Run(*readback);
+  EXPECT_EQ(std::memcmp(back->contents(), in, 64), 0);
+  EXPECT_FALSE(staged->on_gpu());
+}
+
 TEST_F(MetalLargeBufferTest, UploadsWhatWasWrittenBeforeCommit) { UploadsWhatWasWrittenBeforeCommit(); }
 TEST_F(MetalWorkerLargeBufferTest, UploadsWhatWasWrittenBeforeCommit) { UploadsWhatWasWrittenBeforeCommit(); }
 TEST_F(MetalLargeBufferTest, SharesItsMemoryWithTheGpuOnceUsed) { SharesItsMemoryWithTheGpuOnceUsed(); }

@@ -569,8 +569,11 @@ Result<void> CommandBuffer::CopyBufferToBuffer(std::shared_ptr<Buffer> source, s
   }
   const State::Held held = state_->HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
-  const VkBufferCopy copy{source_offset, target_offset, size};
-  vkCmdCopyBuffer(state_->submission.recording.commands, source->handle(), target->handle(), 1, &copy);
+  // The target first: a copy within one buffer then reads it on the GPU.
+  const VkBuffer to = target->handle();
+  NIGHTCAP_TRY(from, state_->uploads.Stage(state_->device, source, source_offset, size, 16, state_->submission.keep));
+  const VkBufferCopy copy{from.offset, target_offset, size};
+  vkCmdCopyBuffer(state_->submission.recording.commands, from.buffer, to, 1, &copy);
   state_->submission.keep.push_back(std::move(source));
   state_->submission.keep.push_back(std::move(target));
   return {};

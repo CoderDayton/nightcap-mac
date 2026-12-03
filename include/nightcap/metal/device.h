@@ -35,7 +35,9 @@ class Device final {
   std::mutex& queue_lock() { return queue_lock_; }
   // Shared buffers this large start host-backed (see host_memory.h).
   bool host_backed() const { return host_backed_; }
-  static constexpr std::uint64_t kHostBackedSmallest = std::uint64_t{4} << 20;
+  // The client's upload threads make 256 KiB-1 MiB staging buffers by the
+  // hundred; from VMA, each new block it pinned stalled them 5-13 ms.
+  static constexpr std::uint64_t kHostBackedSmallest = std::uint64_t{256} << 10;
 
   std::uint64_t allocated_bytes() const { return allocated_bytes_.load(std::memory_order_relaxed); }
   void NoteAllocated(std::uint64_t bytes) { allocated_bytes_.fetch_add(bytes, std::memory_order_relaxed); }

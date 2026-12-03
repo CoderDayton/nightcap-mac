@@ -17,10 +17,10 @@
 
 namespace nightcap::metal {
 
-// The client stages a whole texture's worth in a fresh large buffer and
-// uploads a few slices of it. A host-backed buffer the GPU has not taken
-// gives only those bytes, copied when the commands are committed: Metal lets
-// the client write the buffer until then.
+// The client stages uploads in fresh shared buffers, often a whole texture's
+// worth for a few slices. A host-backed buffer the GPU has not taken gives
+// only the bytes a copy reads, taken when the commands are committed: Metal
+// lets the client write the buffer until then.
 class UploadStaging {
  public:
   struct Source {
