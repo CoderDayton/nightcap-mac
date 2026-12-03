@@ -8,19 +8,27 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include "patches/patches.h"
 
 namespace nightcap::run {
 namespace {
 
-// Back(weak_ptr<DataModel>*): lock it, find GuiService (DataModel + 0x1f0), fire its +0x1a0 signal.
+// Back(weak_ptr<DataModel>*): lock it, find GuiService (DataModel + 0x1f0), fire ShowLeaveConfirmation, the
+// signal at GuiService + kBackSignal (0x1a0 in 0.748, 0x1a8 in 0.749).
 constexpr std::int16_t kBack[] = {0x55, 0x48, 0x89, 0xe5, 0x53, 0x48, 0x83, 0xec, 0x18, 0x48, 0x89, 0xfb, 0x0f, 0x57,
                                   0xc0, 0x0f, 0x29, 0x45, 0xe0, 0x48, 0x8b, 0x7f, 0x08, 0x48, 0x85, 0xff, 0x74, X,
                                   0xe8, X,    X,    X,    X,    0x48, 0x89, 0x45, 0xe8, 0x48, 0x85, 0xc0, 0x74, X,
                                   0x48, 0x8b, 0x3b, 0x48, 0x89, 0x7d, 0xe0, 0x48, 0x85, 0xff, 0x74, X,    0x48, 0x81,
                                   0xc7, 0xf0, 0x01, 0x00, 0x00, 0xe8, X,    X,    X,    X,    0x48, 0x85, 0xc0, 0x74,
-                                  X,    0x48, 0x05, 0xa0, 0x01, 0x00, 0x00, 0x48, 0x89, 0xc7, 0xe8};
+                                  X,    0x48, 0x05, X,    X,    0x00, 0x00, 0x48, 0x89, 0xc7, 0xe8};
+constexpr std::size_t kBackSignal = 73;
+// The signal's reflection: lea rdi, descriptor; lea rdx, name; mov esi, offset.
+constexpr unsigned char kLeaRdi[] = {0x48, 0x8d, 0x3d}, kLeaRdx[] = {0x48, 0x8d, 0x15};
+constexpr unsigned char kMovEsi = 0xbe;
+constexpr std::size_t kLeaLength = 7;
+constexpr std::string_view kSignalName = "ShowLeaveConfirmation";
 // The input bridge getter: kind 3 picks the second of two statics.
 constexpr std::int16_t kInputBridge[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x89, 0xfb, 0x8a, 0x05, X,
                                          X,    X,    X,    0x84, 0xc0, 0x74, X,    0x8a, 0x05, X,    X,    X,
@@ -87,10 +95,32 @@ void unlock_owner(void* control) {
 
 const unsigned char* call_target(const unsigned char* call) { return rel32_target(call, 1, kRel32Length); }
 
+// Where GuiService keeps ShowLeaveConfirmation, from the one place the name is registered.
+std::optional<std::uint32_t> registered_signal(std::span<unsigned char> text, std::span<unsigned char> strings) {
+  const unsigned char* name = unique_string(strings, kSignalName);
+  if (name == nullptr) return std::nullopt;
+  std::optional<std::uint32_t> offset;
+  bool twice = false;
+  for_each_rip_lea(text, [&](std::size_t at, const unsigned char* target) {
+    if (target != name || at < kLeaLength || at + kLeaLength + 5 > text.size()) return true;
+    const unsigned char* lea = &text[at];
+    if (std::memcmp(lea, kLeaRdx, sizeof kLeaRdx) != 0 || std::memcmp(lea - kLeaLength, kLeaRdi, sizeof kLeaRdi) != 0 ||
+        lea[kLeaLength] != kMovEsi) {
+      return true;
+    }
+    twice = offset.has_value();
+    offset = read_at<std::uint32_t>(lea + kLeaLength + 1);
+    return !twice;
+  });
+  return twice ? std::nullopt : offset;
 }
 
-std::optional<BackButtonSites> locate_back_button(std::span<unsigned char> text) {
+}
+
+std::optional<BackButtonSites> locate_back_button(std::span<unsigned char> text, std::span<unsigned char> strings) {
   const std::optional<std::size_t> back = find_unique(text, kBack);
+  const std::optional<std::uint32_t> signal = registered_signal(text, strings);
+  if (!back || !signal || read_at<std::uint32_t>(&text[*back + kBackSignal]) != *signal) return std::nullopt;
   const std::optional<std::size_t> bridge = find_unique(text, kInputBridge);
   const std::optional<std::size_t> submit = find_unique(text, kSubmit);
   if (!back || !bridge || !submit || *submit < kLockWithin) return std::nullopt;
@@ -117,7 +147,8 @@ std::optional<BackButtonSites> locate_back_button(std::span<unsigned char> text)
 
 bool install_back_button(std::uintptr_t header_address) {
   PatchLog log("back button");
-  const std::optional<BackButtonSites> sites = locate_back_button(text_section(header_address));
+  const std::optional<BackButtonSites> sites =
+      locate_back_button(text_section(header_address), text_section(header_address, "__cstring"));
   log.searched();
   if (!sites) {
     log.skipped(": Escape doesn't close Roblox's menus");

@@ -146,7 +146,7 @@ struct BackButtonSites {
   std::uint32_t data_model = 0;  // offset of the bridge's weak_ptr<DataModel>
 };
 
-std::optional<BackButtonSites> locate_back_button(std::span<unsigned char> text);
+std::optional<BackButtonSites> locate_back_button(std::span<unsigned char> text, std::span<unsigned char> strings);
 bool install_back_button(std::uintptr_t header_address);
 // Goes back as Android's Back does: closes the app's search or overlay, else the page. Any thread.
 void press_back_button();
