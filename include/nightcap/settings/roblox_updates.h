@@ -43,6 +43,8 @@ struct RobloxAssessment {
   bool newest_rejected = false;
   // Roblox didn't answer; `newest` is the last build seen.
   bool stale = false;
+  // The newest build's download, while none is installed.
+  std::optional<std::uint64_t> download_bytes;
 };
 
 Result<RobloxAssessment> AssessInstalledRoblox(const std::filesystem::path& updater, bool online,

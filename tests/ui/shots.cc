@@ -12,6 +12,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QStyleHints>
 #include <QTest>
 
@@ -198,6 +199,8 @@ bool ShootLauncher(const QString& out, const QString& theme) {
   test_support::WriteFile(updater,
                           "#!/bin/sh\n"
                           "case \"$*\" in *\"--product nightcap\"*) cat \"$(dirname \"$0\")/nightcap-latest.json\"; exit 0;; esac\n"
+                          "[ \"$1\" = assess ] && [ ! -e '" + installed.string() + "' ] && "
+                          "{ echo 'missing - 0.749.0.1 size=160396112'; exit 0; }\n"
                           "/usr/bin/python3 -I -c 'import os, socket\n"
                           "s = socket.socket(fileno=int(os.environ[\"NIGHTCAP_UPDATE_PROGRESS_FD\"]))\n"
                           "s.send(b\"PDownloading RobloxPlayer.zip... 47 of 112 MiB at 18.4 MiB/s\")\n"
@@ -374,6 +377,12 @@ bool ShootLauncher(const QString& out, const QString& theme) {
   }
   std::filesystem::remove(installed);
   backend.updates()->load();
+  QSignalSpy assessed(backend.updates(), &UpdatesController::assessed);
+  backend.updates()->Assess(true);
+  if (!assessed.wait(5000) || backend.updates()->downloadSize().isEmpty()) {
+    std::fprintf(stderr, "[shots] the stand-in updater gave no download size\n");
+    ok = false;
+  }
   for (const Size& size : {kSizes[1], kSizes[2]}) {
     window->resize(size.width, size.height);
     Settle(&backend);

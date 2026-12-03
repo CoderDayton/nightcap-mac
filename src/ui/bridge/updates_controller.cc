@@ -3,6 +3,8 @@
 
 #include "bridge/updates_controller.h"
 
+#include <QLocale>
+
 #include <utility>
 
 #include "bridge/value_convert.h"
@@ -29,6 +31,11 @@ QString UpdatesController::installed() const {
 
 QString UpdatesController::installedName() const {
   return state_ && state_->installed ? ToQString(state_->installed->version_name) : QString();
+}
+
+QString UpdatesController::downloadSize() const {
+  if (!assessment_ || !assessment_->download_bytes) return {};
+  return QLocale().formattedDataSize(static_cast<qint64>(*assessment_->download_bytes), 0, QLocale::DataSizeSIFormat);
 }
 
 void UpdatesController::load() {
@@ -78,6 +85,11 @@ void UpdatesController::Ask(bool online, bool report) {
       [this, report](Result<settings::RobloxAssessment> answer) {
         checking_ = false;
         if (answer) {
+          // An offline check never sizes the download; the build it names is still the one sized before.
+          if (assessment_ && !answer->download_bytes && answer->state == "missing" &&
+              answer->newest == assessment_->newest) {
+            answer->download_bytes = assessment_->download_bytes;
+          }
           assessment_ = std::move(*answer);
           newer_ = behind() ? ToQString(assessment_->newest) : QString();
           if (report && assessment_->stale) {

@@ -19,10 +19,10 @@ This file lists Nightcap Mac's releases.
 
 ### Launcher
 
-- A launcher opens from the app menu: Home with Download Roblox on first start and the last three
-  servers you can rejoin, Servers with up to 100 past servers, each with its game icon and whether
-  it still runs, Rejoin that repeats the original join (private servers included) and a box to join
-  any game by ID or roblox.com link.
+- A launcher opens from the app menu: Home with Download Roblox and its size on first start and
+  the last three servers you can rejoin, Servers with up to 100 past servers, each with its game
+  icon and whether it still runs, Rejoin that repeats the original join (private servers included)
+  and a box to join any game by ID or roblox.com link.
 - Play, Play in VR and "Skip launcher" sit at the bottom of every page. `--play` skips the
   launcher, and `launcher.after_play` keeps, minimizes or closes it once the game shows.
 - A status dot beside them is green when Roblox and Nightcap are up to date, orange when an update

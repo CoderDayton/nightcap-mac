@@ -97,6 +97,13 @@ TEST_F(RobloxUpdatesTest, AssessReadsTheStateOnlineOrOffline) {
   ASSERT_TRUE(stale);
   EXPECT_TRUE(stale->stale);
   EXPECT_FALSE(stale->newest_rejected);
+  EXPECT_FALSE(missing->download_bytes);
+  const Result<RobloxAssessment> sized = AssessInstalledRoblox(Script("echo 'missing - 0.750.0.1 size=160396112'\n"), true);
+  ASSERT_TRUE(sized);
+  EXPECT_EQ(sized->download_bytes, std::optional<std::uint64_t>(160396112));
+  const Result<RobloxAssessment> junk = AssessInstalledRoblox(Script("echo 'missing - 0.750.0.1 size=12x'\n"), true);
+  ASSERT_TRUE(junk);
+  EXPECT_FALSE(junk->download_bytes);
   EXPECT_FALSE(AssessInstalledRoblox(Script("echo 'odd 1 2'\n"), true));
   EXPECT_FALSE(AssessInstalledRoblox(Script("echo 'oops' >&2\nexit 1\n"), true));
 }

@@ -1,6 +1,7 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <QLocale>
 #include <QSignalSpy>
 #include <sys/stat.h>
 
@@ -84,6 +85,44 @@ TEST_F(UpdatesBridgeTest, AQuietCheckSaysWhetherRobloxCanStillJoin) {
   ASSERT_TRUE(again.wait(5000));
   EXPECT_TRUE(controller_->required());
   EXPECT_FALSE(controller_->needsNightcap());
+}
+
+TEST_F(UpdatesBridgeTest, AMissingRobloxNamesTheDownloadSize) {
+  UpdatesController& updates = Make(Updater("missing - 0.750.0.1 size=160396112"));
+  EXPECT_TRUE(updates.downloadSize().isEmpty());
+  QSignalSpy assessed(&updates, &UpdatesController::assessed);
+  updates.Assess(true);
+  ASSERT_TRUE(assessed.wait(5000));
+  EXPECT_EQ(updates.downloadSize(), QLocale().formattedDataSize(160396112, 0, QLocale::DataSizeSIFormat));
+  Make(Updater("missing - 0.750.0.1"));
+  QSignalSpy again(controller_.get(), &UpdatesController::assessed);
+  controller_->Assess(true);
+  ASSERT_TRUE(again.wait(5000));
+  EXPECT_TRUE(controller_->downloadSize().isEmpty());
+}
+
+TEST_F(UpdatesBridgeTest, AnOfflineCheckKeepsTheSizeOfTheSameBuild) {
+  const std::filesystem::path answer = root() / "answer";
+  const std::filesystem::path updater = root() / "nightcap-updater";
+  WriteFile(updater, "#!/bin/sh\nif [ \"$2\" = --offline ]; then cat '" + answer.string() +
+                         "'; else echo 'missing - 0.750.0.1 size=160396112'; fi\n");
+  ::chmod(updater.c_str(), 0700);
+  UpdatesController& updates = Make(updater);
+  QSignalSpy assessed(&updates, &UpdatesController::assessed);
+  updates.Assess(true);
+  ASSERT_TRUE(assessed.wait(5000));
+  WriteFile(answer, "missing - 0.750.0.1\n");
+  updates.Assess(false);
+  ASSERT_TRUE(assessed.wait(5000));
+  EXPECT_EQ(updates.downloadSize(), QLocale().formattedDataSize(160396112, 0, QLocale::DataSizeSIFormat)) << "the check update.json's write sets off";
+  WriteFile(answer, "missing - 0.751.0.1\n");
+  updates.Assess(false);
+  ASSERT_TRUE(assessed.wait(5000));
+  EXPECT_TRUE(updates.downloadSize().isEmpty()) << "another build's size is unknown";
+  WriteFile(answer, "current 0.751.0.1 0.751.0.1\n");
+  updates.Assess(false);
+  ASSERT_TRUE(assessed.wait(5000));
+  EXPECT_TRUE(updates.downloadSize().isEmpty());
 }
 
 TEST_F(UpdatesBridgeTest, AnAutomaticDownloadTellsTheUpdater) {

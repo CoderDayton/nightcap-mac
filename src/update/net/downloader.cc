@@ -315,28 +315,22 @@ bool Decide(Transfer& t) {
   return true;
 }
 
-bool HeaderLine(Transfer& t, std::string_view data) {
-  if (data.size() > kMaximumHeaderBytes) return false;
+enum class HeaderKind { kStatus, kEnd, kField };
+
+// One response header line into `h`; a status line starts a new response.
+HeaderKind ReadHeader(Headers& h, std::string_view data) {
   const std::string line = Trim(data);
   if (line.rfind("HTTP/", 0) == 0) {
-    t.headers = Headers{};
-    t.headers_done = false;
+    h = Headers{};
     const std::size_t space = line.find(' ');
-    if (space != std::string::npos) t.headers.status = std::strtol(line.c_str() + space + 1, nullptr, 10);
-    return true;
+    if (space != std::string::npos) h.status = std::strtol(line.c_str() + space + 1, nullptr, 10);
+    return HeaderKind::kStatus;
   }
-  if (line.empty()) {
-    if (t.headers.status >= 200 && !t.headers_done) {
-      t.headers_done = true;
-      if (!Decide(t)) return false;
-    }
-    return true;
-  }
+  if (line.empty()) return HeaderKind::kEnd;
   const std::size_t colon = line.find(':');
-  if (colon == std::string::npos) return true;
+  if (colon == std::string::npos) return HeaderKind::kField;
   const std::string name = ToLower(Trim(std::string_view(line).substr(0, colon)));
   const std::string value = Trim(std::string_view(line).substr(colon + 1));
-  Headers& h = t.headers;
   if (name == "etag") {
     h.etag = value;
   } else if (name == "content-range") {
@@ -353,6 +347,24 @@ bool HeaderLine(Transfer& t, std::string_view data) {
     char* end = nullptr;
     const long seconds = std::strtol(value.c_str(), &end, 10);
     if (end != value.c_str() && seconds > 0) h.retry_after = static_cast<int>(std::min<long>(seconds, 60));
+  }
+  return HeaderKind::kField;
+}
+
+bool HeaderLine(Transfer& t, std::string_view data) {
+  if (data.size() > kMaximumHeaderBytes) return false;
+  switch (ReadHeader(t.headers, data)) {
+    case HeaderKind::kStatus:
+      t.headers_done = false;
+      return true;
+    case HeaderKind::kEnd:
+      if (t.headers.status >= 200 && !t.headers_done) {
+        t.headers_done = true;
+        return Decide(t);
+      }
+      return true;
+    case HeaderKind::kField:
+      return true;
   }
   return true;
 }
@@ -551,6 +563,43 @@ Result<std::string> DownloadToMemory(const DownloadRequest& request) {
   std::string body;
   NIGHTCAP_TRY_VOID(Retry(request, nullptr, &body));
   return body;
+}
+
+Result<std::uint64_t> DownloadSize(const DownloadRequest& request) {
+  NIGHTCAP_TRY(parsed, ParseUrl(std::string(), request.url, request.allowed_hosts));
+  Transfer t;
+  t.request = &request;
+  t.host = parsed.host;
+  network::HttpOptions options = TransferOptions(request, t);
+  options.headers.push_back("Range: bytes=0-0");
+  network::HttpClient client(options);
+  Headers headers;
+  bool done = false;
+  network::HttpSink sink;
+  // Not HeaderLine, which acts on the answer as a download.
+  sink.on_header = [&](std::string_view data) {
+    if (data.size() > kMaximumHeaderBytes) return false;
+    const HeaderKind kind = ReadHeader(headers, data);
+    if (kind == HeaderKind::kStatus) done = false;
+    if (kind == HeaderKind::kEnd) done = headers.status >= 200;
+    return true;
+  };
+  sink.on_body = [](std::string_view) { return false; };
+  const network::HttpResult result = client.Get(parsed.url, sink);
+  if (!done) {
+    if (!result && result.error().kind != network::HttpErrorKind::kStatus) {
+      return fail(t.host + " did not answer: " + result.error().message);
+    }
+    return fail(t.host + " sent no headers");
+  }
+  std::uint64_t start = 0;
+  std::uint64_t end = 0;
+  std::uint64_t total = 0;
+  if (headers.status == 206 && headers.content_range && ParseContentRange(*headers.content_range, &start, &end, &total)) {
+    return total;
+  }
+  if (headers.status == 200 && headers.content_length) return *headers.content_length;
+  return fail(t.host + " returned status " + std::to_string(headers.status) + " without a size");
 }
 
 Result<void> DownloadToFile(const DownloadRequest& request, const Path& destination) {

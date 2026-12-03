@@ -38,6 +38,8 @@ std::string DownloadHost(const std::string& url);
 
 Result<std::string> DownloadToMemory(const DownloadRequest& request);
 Result<void> DownloadToFile(const DownloadRequest& request, const Path& destination);
+// The file's size from one ranged request; never reads the body or follows a redirect.
+Result<std::uint64_t> DownloadSize(const DownloadRequest& request);
 
 }  // namespace nightcap::update
 

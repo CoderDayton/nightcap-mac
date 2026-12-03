@@ -387,6 +387,45 @@ TEST(Flow, AnAutomaticInstallKeepsARollbackUntilANewerBuild) {
   EXPECT_FALSE(h.State().contains("held_back"));
 }
 
+TEST(Flow, AssessSizesTheDownloadOnlyWhileRobloxIsMissing) {
+  Harness h;
+  REQUIRE_FIXTURE(h);
+  h.Catalog({kNew});
+  h.release_ = h.AddBuild(kNew);
+  std::vector<std::string> asked;
+  h.env_.measure = [&](const ReleaseInfo& release) -> Result<std::uint64_t> {
+    asked.push_back(release.url);
+    return 160396112;
+  };
+  const auto assess = [&](bool online) {
+    RobloxProduct product(h.env_);
+    Store store = product.OpenStore(std::chrono::seconds(2));
+    return product.Assess(store, online);
+  };
+  const auto missing = assess(true);
+  ASSERT_TRUE(missing) << missing.error().message;
+  EXPECT_EQ(missing->state, RobloxState::kMissing);
+  EXPECT_EQ(missing->download_size, std::optional<std::uint64_t>(160396112));
+  ASSERT_EQ(asked.size(), 1u);
+  EXPECT_NE(asked[0].find(h.release_.client_version), std::string::npos) << asked[0];
+  const auto offline = assess(false);
+  ASSERT_TRUE(offline);
+  EXPECT_FALSE(offline->download_size) << "an offline check asks nothing";
+  h.env_.measure = [&](const ReleaseInfo&) -> Result<std::uint64_t> { return fail("no answer"); };
+  const auto unmeasured = assess(true);
+  ASSERT_TRUE(unmeasured) << "a size that can't be read never fails the check";
+  EXPECT_FALSE(unmeasured->download_size);
+  h.Install(kNew);
+  h.env_.measure = [&](const ReleaseInfo& release) -> Result<std::uint64_t> {
+    asked.push_back(release.url);
+    return 1;
+  };
+  const auto installed = assess(true);
+  ASSERT_TRUE(installed);
+  EXPECT_FALSE(installed->download_size);
+  EXPECT_EQ(asked.size(), 1u) << "an installed Roblox is never sized";
+}
+
 TEST(Flow, AssessNamesABuildThisNightcapRejected) {
   Harness h;
   REQUIRE_FIXTURE(h);

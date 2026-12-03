@@ -270,7 +270,7 @@ erased from the process's arguments after parsing.
 | Command | Effect |
 |---|---|
 | `update [--startup-preflight] [--no-latest-check] [--skip-canary] [--automatic]` | install or update the client; prints the active payload ID. `--startup-preflight` never asks Roblox for the latest build; `--automatic` (the launcher's own installs) keeps a rolled-back build and skips one that failed its test launch |
-| `assess [--offline]` | print `<state> <installed> <newest> [rejected] [stale]` without downloading. The state is `missing`, `current`, `available` (newer build out, this one still joins) or `required` (more than `required_after` minor versions behind, or an older major version). `rejected`: the newest build failed its test launch with this Nightcap. `stale`: Roblox didn't answer, so `<newest>` is the newest build seen last. `--offline` uses that build instead of asking Roblox |
+| `assess [--offline]` | print `<state> <installed> <newest> [rejected] [stale] [size=<bytes>]` without downloading. The state is `missing`, `current`, `available` (newer build out, this one still joins) or `required` (more than `required_after` minor versions behind, or an older major version). `rejected`: the newest build failed its test launch with this Nightcap. `stale`: Roblox didn't answer, so `<newest>` is the newest build seen last. `size`: the download size of `<newest>`, given only while Roblox is missing and Roblox answered. `--offline` uses that build instead of asking Roblox |
 | `check-latest` | print the published version name and client version |
 | `verify-current` | fully verify the installed client; prints its payload ID |
 | `status` | print `update.json`, `current.json` and `previous_good.json` as JSON |

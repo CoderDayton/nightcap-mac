@@ -38,6 +38,8 @@ class UpdatesController : public QObject {
   Q_PROPERTY(int percent READ percent NOTIFY changed)
   Q_PROPERTY(QString progress READ progress NOTIFY changed)
   Q_PROPERTY(QString downloadError READ downloadError NOTIFY changed)
+  // How big Download Roblox is, such as "160 MB"; empty when unknown.
+  Q_PROPERTY(QString downloadSize READ downloadSize NOTIFY changed)
 
  public:
   UpdatesController(std::filesystem::path data_root, std::optional<std::filesystem::path> updater, Worker* worker,
@@ -70,6 +72,7 @@ class UpdatesController : public QObject {
   int percent() const { return job_->percent(); }
   QString progress() const { return job_->progress(); }
   QString downloadError() const { return download_error_; }
+  QString downloadSize() const;
 
   Q_INVOKABLE void load();
   Q_INVOKABLE void check();

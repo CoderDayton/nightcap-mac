@@ -28,6 +28,8 @@ struct RobloxEnvironment {
   Path runtime_binary;
   std::function<Result<ReleaseInfo>()> discover;
   std::function<Result<void>(RunContext& context, const Candidate& candidate, const Path& destination)> download;
+  // The size of a build's download.
+  std::function<Result<std::uint64_t>(const ReleaseInfo& release)> measure;
   CanaryRunner canary_runner;
   EnvironmentReader environment;
   std::optional<RuntimeIdentity> runtime_identity;
@@ -80,6 +82,8 @@ class RobloxProduct final : public Product {
     bool newest_rejected = false;
     // Roblox was asked but didn't answer; `newest` is the last build seen.
     bool stale = false;
+    // The newest build's download, while none is installed and Roblox answered.
+    std::optional<std::uint64_t> download_size;
   };
   // Never downloads. `online` asks Roblox for its newest build; otherwise the last one seen is used.
   Result<Assessment> Assess(const Store& store, bool online);

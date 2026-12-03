@@ -33,6 +33,15 @@ int main(int argc, char** argv) {
   if (const char* expected = std::getenv("NIGHTCAP_TEST_EXPECTED_SHA256"); expected != nullptr && *expected != '\0') {
     request.expected_sha256 = expected;
   }
+  if (EnvNumber("NIGHTCAP_TEST_SIZE_ONLY", 0) != 0) {
+    auto size = nightcap::update::DownloadSize(request);
+    if (!size) {
+      std::fprintf(stderr, "size failed: %s\n", size.error().message.c_str());
+      return 1;
+    }
+    std::printf("%llu\n", static_cast<unsigned long long>(*size));
+    return 0;
+  }
   auto downloaded = nightcap::update::DownloadToFile(request, argv[2]);
   if (!downloaded) {
     std::fprintf(stderr, "download failed: %s\n", downloaded.error().message.c_str());

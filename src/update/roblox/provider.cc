@@ -120,6 +120,16 @@ RobloxProduct::RobloxProduct(RobloxEnvironment environment) : env_(std::move(env
       return DownloadToFile(request, destination);
     };
   }
+  if (!env_.measure) {
+    env_.measure = [](const ReleaseInfo& release) -> Result<std::uint64_t> {
+      DownloadRequest request;
+      request.url = release.url;
+      request.allowed_hosts = release.allowed_hosts;
+      request.connect_timeout = std::chrono::seconds(5);
+      request.total_timeout = std::chrono::seconds(10);
+      return DownloadSize(request);
+    };
+  }
 }
 
 Store RobloxProduct::OpenStore(std::chrono::milliseconds lock_wait, std::function<void()> on_busy) const {
@@ -290,6 +300,9 @@ Result<RobloxProduct::Assessment> RobloxProduct::Assess(const Store& store, bool
   result.state = AssessRoblox(result.installed, result.newest, catalog_.required_after);
   if (!newest_client.empty() && catalog_.Find(result.newest, newest_client) == nullptr) {
     result.newest_rejected = RejectedRecently(store, newest_client);
+  }
+  if (online && !result.stale && result.state == RobloxState::kMissing && !newest_client.empty()) {
+    if (auto size = env_.measure(ReleaseFor(result.newest, newest_client))) result.download_size = *size;
   }
   return result;
 }

@@ -102,7 +102,9 @@ Flickable {
             Layout.alignment: Qt.AlignHCenter
             // As far below the button as the button is below the versions, so it sits centred between them.
             Layout.topMargin: Style.unit * (home.roomy ? 6 : 3)
-            text: qsTr("Nightcap downloads Roblox's Mac client from Roblox")
+            text: home.backend.updates.downloadSize !== ""
+                ? qsTr("Nightcap downloads Roblox's Mac client (%1) from Roblox").arg(home.backend.updates.downloadSize)
+                : qsTr("Nightcap downloads Roblox's Mac client from Roblox")
             font.pixelSize: Style.textSmall
             color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
         }

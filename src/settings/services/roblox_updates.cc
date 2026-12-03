@@ -6,6 +6,7 @@
 #include <sys/wait.h>
 
 #include <nlohmann/json.hpp>
+#include <charconv>
 #include <sstream>
 #include <utility>
 #include <vector>
@@ -84,6 +85,13 @@ Result<RobloxAssessment> AssessInstalledRoblox(const fs::path& updater, bool onl
   for (std::string flag; words >> flag;) {
     if (flag == "rejected") assessment.newest_rejected = true;
     if (flag == "stale") assessment.stale = true;
+    if (flag.starts_with("size=")) {
+      std::uint64_t bytes = 0;
+      const char* first = flag.data() + 5;
+      const char* last = flag.data() + flag.size();
+      const auto [end, error] = std::from_chars(first, last, bytes);
+      if (error == std::errc() && end == last && end != first) assessment.download_bytes = bytes;
+    }
   }
   const bool known = assessment.state == "missing" || assessment.state == "current" ||
                      assessment.state == "available" || assessment.state == "required";

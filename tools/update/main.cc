@@ -47,7 +47,7 @@ constexpr char kUsage[] =
     "  update --product nightcap\n"
     "  check-latest\n"
     "  check-latest --product nightcap [--force]\n"
-    "  assess [--offline]   prints <state> <installed> <newest> [rejected] [stale]\n"
+    "  assess [--offline]   prints <state> <installed> <newest> [rejected] [stale] [size=<bytes>]\n"
     "  verify-current\n"
     "  status\n"
     "  rollback\n"
@@ -255,9 +255,11 @@ int Run(int argc, char** argv) {
     auto assessed = product.Assess(product.OpenStore(std::chrono::milliseconds(0)), !offline);
     if (!assessed) return Failure(assessed.error().message);
     const auto shown = [](const std::string& name) { return name.empty() ? std::string("-") : name; };
-    std::printf("%s %s %s%s%s\n", std::string(nightcap::update::StateName(assessed->state)).c_str(),
+    const std::string size =
+        assessed->download_size ? " size=" + std::to_string(*assessed->download_size) : std::string();
+    std::printf("%s %s %s%s%s%s\n", std::string(nightcap::update::StateName(assessed->state)).c_str(),
                 shown(assessed->installed).c_str(), shown(assessed->newest).c_str(),
-                assessed->newest_rejected ? " rejected" : "", assessed->stale ? " stale" : "");
+                assessed->newest_rejected ? " rejected" : "", assessed->stale ? " stale" : "", size.c_str());
     return 0;
   }
   if (command == "check-latest" || command == "verify-current" || command == "status" || command == "rollback") {

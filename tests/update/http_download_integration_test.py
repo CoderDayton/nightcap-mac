@@ -298,6 +298,20 @@ def main():
 
         result, _, _ = run(directory, cert, port, "/plain", url="http://%s/plain" % HOST)
         expect(result.returncode == 1 and "only https" in result.stderr, "http URL refused %r" % result.stderr)
+
+        sizing = {"NIGHTCAP_TEST_SIZE_ONLY": "1"}
+        result, dest, _ = run(directory, cert, port, "/resume", env=sizing)
+        expect(result.returncode == 0 and result.stdout.strip() == str(len(DATA)),
+               "size from Content-Range %r %r" % (result.stdout, result.stderr))
+        expect(LOG == [("/resume", "bytes=0-0", None)], "size asks for one byte %r" % LOG)
+        expect(not os.path.exists(dest) and not os.path.exists(dest + ".part"), "sizing writes nothing")
+        result, _, _ = run(directory, cert, port, "/plain", env=sizing)
+        expect(result.returncode == 0 and result.stdout.strip() == str(len(DATA)),
+               "size from Content-Length when the range is ignored %r %r" % (result.stdout, result.stderr))
+        result, _, _ = run(directory, cert, port, "/missing", env=sizing)
+        expect(result.returncode == 1 and len(LOG) == 1, "no size from a 404 %r" % result.stderr)
+        result, _, _ = run(directory, cert, port, "/redirect-evil", env=sizing)
+        expect(result.returncode == 1 and len(LOG) == 1, "no size through a redirect %r" % LOG)
     print("OK")
 
 
