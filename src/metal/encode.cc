@@ -43,22 +43,6 @@ bool Changed(std::optional<T>& last, const T& now, EncodeCounts& counts) {
   return true;
 }
 
-// Orders what was written before against what reads it next. Vulkan runs a
-// command buffer's commands in order only where it is told they depend.
-void Barrier(VkCommandBuffer commands, VkPipelineStageFlags2 from, VkPipelineStageFlags2 to) {
-  VkMemoryBarrier2 barrier{};
-  barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-  barrier.srcStageMask = from;
-  barrier.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
-  barrier.dstStageMask = to;
-  barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
-  VkDependencyInfo dependency{};
-  dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-  dependency.memoryBarrierCount = 1;
-  dependency.pMemoryBarriers = &barrier;
-  vkCmdPipelineBarrier2(commands, &dependency);
-}
-
 VkStencilOpState StencilOps(const std::optional<StencilFace>& face) {
   VkStencilOpState ops{};
   ops.compareOp = VK_COMPARE_OP_ALWAYS;
@@ -598,6 +582,7 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
   if (!held.live) return fail(kDrawableGone);
 
   const VkCommandBuffer commands = state.submission.recording.commands;
+  state.FlushCopies();
   TextureReads textures;
   const ShaderResources resources{.device = state.device->vulkan().device(),
                                   .commands = commands,

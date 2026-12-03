@@ -135,6 +135,9 @@ struct RenderState {
 inline constexpr const char* kDrawableGone = "a drawable the commands draw to has lost its image";
 
 void Transition(VkCommandBuffer commands, Texture& texture, VkImageLayout layout);
+// Orders what was written before against what reads it next. Vulkan runs a
+// command buffer's commands in order only where it is told they depend.
+void Barrier(VkCommandBuffer commands, VkPipelineStageFlags2 from, VkPipelineStageFlags2 to);
 // Fails for a drawable's texture, or a region that is not inside a level.
 Result<VkExtent3D> RegionFits(const Texture& texture, const TextureRegion& region);
 
@@ -163,6 +166,14 @@ struct CommandBuffer::State {
   std::unique_ptr<Recorder> recorder;
   bool replayed = false;
   UploadStaging uploads;
+  // Metal runs a buffer's blits in order; Vulkan overlaps copies it is not
+  // told depend. The buffers copies read and wrote since the last barrier.
+  std::vector<const Buffer*> copy_reads, copy_writes;
+
+  // Before a copy: a barrier only if it would race one since the last.
+  void OrderCopy(const Buffer* reads, const Buffer* writes);
+  // Before anything else that may read what copies wrote; free when none did.
+  void FlushCopies();
   PassTrace trace;
   PassScene scene;
 

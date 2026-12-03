@@ -46,6 +46,45 @@ void Transition(VkCommandBuffer commands, Texture& texture, VkImageLayout layout
   texture.set_layout(layout);
 }
 
+void Barrier(VkCommandBuffer commands, VkPipelineStageFlags2 from, VkPipelineStageFlags2 to) {
+  VkMemoryBarrier2 barrier{};
+  barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+  barrier.srcStageMask = from;
+  barrier.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+  barrier.dstStageMask = to;
+  barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+  VkDependencyInfo dependency{};
+  dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+  dependency.memoryBarrierCount = 1;
+  dependency.pMemoryBarriers = &barrier;
+  vkCmdPipelineBarrier2(commands, &dependency);
+}
+
+void CommandBuffer::State::OrderCopy(const Buffer* reads, const Buffer* writes) {
+  // An upload burst reads a few staging buffers many times; past this many
+  // distinct ones, one barrier is cheaper than the searches.
+  constexpr std::size_t kTracked = 1024;
+  const auto has = [](const std::vector<const Buffer*>& seen, const Buffer* buffer) {
+    return buffer != nullptr && std::ranges::find(seen, buffer) != seen.end();
+  };
+  if (has(copy_writes, reads) || has(copy_writes, writes) || has(copy_reads, writes) ||
+      copy_reads.size() + copy_writes.size() >= kTracked) {
+    Barrier(submission.recording.commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+    copy_reads.clear();
+    copy_writes.clear();
+  }
+  if (reads != nullptr && !has(copy_reads, reads)) copy_reads.push_back(reads);
+  if (writes != nullptr && !has(copy_writes, writes)) copy_writes.push_back(writes);
+}
+
+void CommandBuffer::State::FlushCopies() {
+  // Only what copies wrote can be read stale; reads stay tracked for the next copy.
+  if (copy_writes.empty()) return;
+  Barrier(submission.recording.commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+  copy_reads.clear();
+  copy_writes.clear();
+}
+
 void FrameRecording::Use(const std::shared_ptr<Texture>& texture, VkImageLayout layout) {
   Transition(commands_, *texture, layout);
   static_cast<CommandBuffer::State*>(state_)->Touch(texture);
@@ -383,6 +422,7 @@ Result<void> CommandBuffer::State::BeginRendering() {
   if (pass.has_depth) rendering.pDepthAttachment = &pass.depth;
   if (pass.has_stencil) rendering.pStencilAttachment = &pass.stencil;
   const VkCommandBuffer commands = submission.recording.commands;
+  FlushCopies();
   vkCmdBeginRendering(commands, &rendering);
   pass.rendering = true;
   for (VkRenderingAttachmentInfo& info : pass.colors) {
@@ -519,6 +559,7 @@ Result<void> CommandBuffer::CopyBufferToTexture(std::shared_ptr<Buffer> buffer, 
                                              state_->submission.keep));
   copy.bufferOffset = source.offset;
   const VkCommandBuffer commands = state_->submission.recording.commands;
+  state_->OrderCopy(buffer.get(), nullptr);
   Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
   vkCmdCopyBufferToImage(commands, source.buffer, texture->image(), texture->layout(), 1, &copy);
   state_->submission.keep.push_back(std::move(buffer));
@@ -542,6 +583,7 @@ Result<void> CommandBuffer::CopyTextureToBuffer(std::shared_ptr<Texture> texture
   if (!held.live) return fail(kDrawableGone);
   const VkCommandBuffer commands = state_->submission.recording.commands;
   Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+  state_->OrderCopy(nullptr, buffer.get());
   vkCmdCopyImageToBuffer(commands, texture->image(), texture->layout(), buffer->handle(), 1, &copy);
   state_->submission.keep.push_back(std::move(buffer));
   state_->Touch(std::move(texture));
@@ -573,6 +615,7 @@ Result<void> CommandBuffer::CopyBufferToBuffer(std::shared_ptr<Buffer> source, s
   const VkBuffer to = target->handle();
   NIGHTCAP_TRY(from, state_->uploads.Stage(state_->device, source, source_offset, size, 16, state_->submission.keep));
   const VkBufferCopy copy{from.offset, target_offset, size};
+  state_->OrderCopy(source.get(), target.get());
   vkCmdCopyBuffer(state_->submission.recording.commands, from.buffer, to, 1, &copy);
   state_->submission.keep.push_back(std::move(source));
   state_->submission.keep.push_back(std::move(target));
@@ -668,7 +711,11 @@ Result<void> CommandBuffer::Commit() {
     signals.push_back(semaphore(drawable->frame.rendered));
   }
 
-  if (runnable) gpu_timing::Write(commands, submission.recording.timing, gpu_timing::kBufferEnd);
+  if (runnable) {
+    // The next buffer's commands may read what these copies wrote.
+    state_->FlushCopies();
+    gpu_timing::Write(commands, submission.recording.timing, gpu_timing::kBufferEnd);
+  }
   VkResult result = runnable ? vkEndCommandBuffer(commands) : VK_ERROR_SURFACE_LOST_KHR;
   if (result == VK_SUCCESS) {
     VkCommandBufferSubmitInfo buffer{};
