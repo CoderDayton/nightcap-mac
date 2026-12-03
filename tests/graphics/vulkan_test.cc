@@ -122,6 +122,18 @@ TEST(PickDevice, ASavedGpuNeverPicksAnotherModelByPartOfItsName) {
   EXPECT_EQ(PickDevice(candidates, kTwin), 1U);
 }
 
+// Settings never offers a CPU renderer, so naming one picks as Automatic does; with nothing else it still runs.
+TEST(PickDevice, ANamedCpuRendererIsPassedOverForAGpu) {
+  const std::vector<DeviceCandidate> candidates = {
+      Candidate("llvmpipe (LLVM 19.1.7, 256 bits)", VK_PHYSICAL_DEVICE_TYPE_CPU),
+      WithId(Candidate("AMD Radeon 780M", VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU), kIdC, "0000:c4:00.0"),
+  };
+  EXPECT_EQ(PickDevice(candidates, "llvmpipe (LLVM 19.1.7, 256 bits)"), 1U);
+  EXPECT_EQ(PickDevice(candidates, "llvmpipe"), 1U);
+  const std::vector<DeviceCandidate> only_cpu = {Candidate("llvmpipe", VK_PHYSICAL_DEVICE_TYPE_CPU)};
+  EXPECT_EQ(PickDevice(only_cpu, "llvmpipe"), 0U);
+}
+
 TEST(GpuChoices, TwinGpusGetAnEntryEachNamedBySlot) {
   const std::vector<DeviceCandidate> candidates = {
       WithId(Candidate(kTwin.data(), VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU), kIdA, "0000:01:00.0"),

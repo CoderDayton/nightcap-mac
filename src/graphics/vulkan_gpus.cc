@@ -30,12 +30,14 @@ std::optional<std::size_t> PickDevice(std::span<const DeviceCandidate> candidate
   for (std::size_t i = 0; i < candidates.size(); ++i) {
     const DeviceCandidate& candidate = candidates[i];
     if (!candidate.usable) continue;
+    if (!best || TypeRank(candidate.type) < TypeRank(candidates[*best].type)) best = i;
+    // As in GpuChoices: a CPU renderer is never chosen by name, only as the last resort.
+    if (candidate.type == VK_PHYSICAL_DEVICE_TYPE_CPU) continue;
     if (!asked.id.empty() && candidate.id == asked.id && candidate.name == asked.name) return i;
     if (!asked.name.empty() && !named && candidate.name == asked.name) named = i;
     if (asked.id.empty() && !asked.name.empty() && !containing && candidate.name.find(asked.name) != std::string::npos) {
       containing = i;
     }
-    if (!best || TypeRank(candidate.type) < TypeRank(candidates[*best].type)) best = i;
   }
   return named ? named : containing ? containing : best;
 }

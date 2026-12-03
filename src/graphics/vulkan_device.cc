@@ -117,7 +117,8 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreat
   std::string wanted = PreferredGpu().value_or(from_environment != nullptr ? from_environment : "");
   if (wanted == "auto") wanted.clear();
   std::optional<std::size_t> picked = PickDevice(candidates, wanted);
-  if (const GpuValue asked = ParseGpuValue(wanted); picked && !wanted.empty()) {
+  // OpenXR's pick replaces this one, so only Nightcap's own pick explains itself.
+  if (const GpuValue asked = ParseGpuValue(wanted); picked && !wanted.empty() && !hooks.pick_device) {
     const DeviceCandidate& got = candidates[*picked];
     const bool found = asked.id.empty() ? got.name.find(asked.name) != std::string::npos
                                         : got.id == asked.id && got.name == asked.name;
