@@ -355,6 +355,53 @@ TEST_F(ServersControllerTest, RemoveAndClearWriteTheFile) {
   EXPECT_TRUE(session::ReadPlayTime(play_time).empty());
 }
 
+TEST_F(ServersControllerTest, UndoPutsBackAClearedHistoryAndItsPlayTime) {
+  Seed();
+  const fs::path play_time = session::PlayTimeFile(history_.parent_path());
+  ASSERT_TRUE(session::AddPlayTime(play_time, 7, 600, 2));
+  auto servers = Controller();
+  servers->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+  EXPECT_FALSE(servers->canUndoClear());
+  servers->clear();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->canUndoClear(); }, 5000));
+  EXPECT_EQ(servers->list()->count(), 0);
+
+  servers->undoClear();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+  EXPECT_FALSE(servers->canUndoClear());
+  const session::ServerList restored = session::ReadServerHistory(history_);
+  ASSERT_EQ(restored.size(), 3u);
+  EXPECT_EQ(restored[0].job_id, "cc") << "in the order they were played";
+  const session::PlayTimes times = session::ReadPlayTime(play_time);
+  ASSERT_TRUE(times.contains(7));
+  EXPECT_EQ(times.at(7).seconds, 600);
+  EXPECT_EQ(times.at(7).last_played, 2);
+}
+
+TEST_F(ServersControllerTest, UndoKeepsWhatWasPlayedSinceTheClear) {
+  Seed();
+  const fs::path play_time = session::PlayTimeFile(history_.parent_path());
+  ASSERT_TRUE(session::AddPlayTime(play_time, 7, 600, 2));
+  auto servers = Controller();
+  servers->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+  servers->clear();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->canUndoClear(); }, 5000));
+  ASSERT_TRUE(session::UpdateServerHistory(history_, [](session::ServerList& list) {
+    AddServer(list, {.place_id = 7, .job_id = kOpen, .public_server = true, .last_played = 5}, 20);
+  }));
+  ASSERT_TRUE(session::AddPlayTime(play_time, 7, 60, 5));
+
+  servers->undoClear();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+  const session::ServerList restored = session::ReadServerHistory(history_);
+  ASSERT_EQ(restored.size(), 3u) << "the server played again is listed once";
+  EXPECT_EQ(restored[0].job_id, kOpen);
+  EXPECT_EQ(restored[0].last_played, 5);
+  EXPECT_EQ(session::ReadPlayTime(play_time).at(7).seconds, 660);
+}
+
 TEST_F(ServersControllerTest, RowsShowWhereTheServerIsAndTheTimeInItsGame) {
   Seed();
   ASSERT_TRUE(session::UpdateServerHistory(history_, [](session::ServerList& list) {

@@ -291,6 +291,24 @@ bool ShootLauncher(const QString& out, const QString& theme) {
     rounding->reset();
     opacity->reset();
   }
+  // Just after Clear history, with its Undo; undone again for the shots below.
+  window->setProperty("view", QStringLiteral("servers"));
+  window->resize(kSizes[1].width, kSizes[1].height);
+  backend.servers()->clear();
+  if (!QTest::qWaitFor([&backend] { return backend.servers()->canUndoClear(); }, 5000)) {
+    std::fprintf(stderr, "[shots] clearing the server history offered no undo\n");
+    ok = false;
+  } else {
+    Settle(&backend);
+    QTest::qWait(200);
+    ok = Save(window, QStringLiteral("%1/%2-%3x%4-servers-cleared.png").arg(out, theme).arg(kSizes[1].width).arg(kSizes[1].height)) &&
+         ok;
+    backend.servers()->undoClear();
+    if (!QTest::qWaitFor([&backend] { return backend.servers()->list()->count() == 3; }, 5000)) {
+      std::fprintf(stderr, "[shots] undo did not bring the servers back\n");
+      ok = false;
+    }
+  }
   // Nightcap 0.2.0 is out: the dock's dot turns orange and names what you have.
   nightcap_answer("0.2.0", true);
   backend.nightcapUpdates()->set_updater(updater);

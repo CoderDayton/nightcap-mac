@@ -29,6 +29,7 @@ This file lists Nightcap Mac's releases.
   is out and red when the game can't start; hovering it shows both versions.
 - Servers shows the time you've spent in each game and the city of each server (with Server
   location on). Count play time turns it off, and Servers kept at 0 keeps no history at all.
+  Clear history can be undone until the launcher closes.
 - The launcher draws its own title bar, so it looks the same on every desktop. "Use the system
   title bar" in Launcher settings brings back your desktop's. Corner rounding and Opacity shape the
   window, and Text size scales it from 80 to 160 percent.

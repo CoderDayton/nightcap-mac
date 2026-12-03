@@ -41,6 +41,8 @@ class ServersController : public QObject {
   Q_PROPERTY(QString error READ error NOTIFY changed)
   // Server history is set to keep none.
   Q_PROPERTY(bool historyOff READ historyOff NOTIFY changed)
+  // Since the last clear, until undone or dismissed.
+  Q_PROPERTY(bool canUndoClear READ canUndoClear NOTIFY changed)
 
  public:
   ServersController(std::filesystem::path history_file, std::filesystem::path config_file,
@@ -70,6 +72,10 @@ class ServersController : public QObject {
   Q_INVOKABLE bool join(const QString& typed);
   Q_INVOKABLE void remove(int row);
   Q_INVOKABLE void clear();
+  bool canUndoClear() const { return cleared_.has_value(); }
+  // Merged with whatever was played since the clear.
+  Q_INVOKABLE void undoClear();
+  Q_INVOKABLE void dismissClear();
 
   static QString Ago(std::int64_t then, std::int64_t now);
   // Empty under a minute.
@@ -112,6 +118,11 @@ class ServersController : public QObject {
 #endif
   session::ServerList servers_;
   session::PlayTimes play_;
+  struct Cleared {
+    session::ServerList servers;
+    session::PlayTimes play;
+  };
+  std::optional<Cleared> cleared_;
   bool count_play_ = true;
   bool loaded_once_ = false;
   std::map<std::string, session::ServerStatus> states_;

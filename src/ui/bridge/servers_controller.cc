@@ -10,11 +10,14 @@
 #include <QLocale>
 #include <QUrl>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <optional>
 #include <set>
 #include <stop_token>
+#include <tuple>
+#include <utility>
 
 #include "bridge/launch_controller.h"
 #include "bridge/value_convert.h"
@@ -447,10 +450,60 @@ void ServersController::StopCheck() {
 void ServersController::clear() {
   StopCheck();
   play_.clear();
-  Change([play_time = session::PlayTimeFile(history_file_.parent_path())](session::ServerList& list) {
-    list.clear();
-    (void)session::ClearPlayTime(play_time);
-  });
+  cleared_.reset();
+  worker_.Run(
+      this,
+      [file = history_file_](std::stop_token) {
+        const std::filesystem::path play_time = session::PlayTimeFile(file.parent_path());
+        Cleared before{session::ReadServerHistory(file), session::ReadPlayTime(play_time)};
+        Result<void> saved = session::UpdateServerHistory(file, [](session::ServerList& list) { list.clear(); });
+        if (saved) saved = session::ClearPlayTime(play_time);
+        return std::make_pair(saved ? std::string() : saved.error().message, std::move(before));
+      },
+      [this](std::pair<std::string, Cleared> result) {
+        error_ = ToQString(result.first);
+        if (result.first.empty() && !result.second.servers.empty()) cleared_ = std::move(result.second);
+        Show({});
+        emit changed();
+      });
+}
+
+void ServersController::undoClear() {
+  if (!cleared_) return;
+  StopCheck();
+  Cleared before = *std::exchange(cleared_, std::nullopt);
+  worker_.Run(
+      this,
+      [file = history_file_, keep = keep_, before = std::move(before)](std::stop_token) {
+        const std::filesystem::path play_time = session::PlayTimeFile(file.parent_path());
+        Result<void> saved = session::UpdateServerHistory(file, [&](session::ServerList& list) {
+          for (const session::PastServer& old : before.servers) {
+            const bool again = std::ranges::any_of(list, [&](const session::PastServer& server) {
+              return server.place_id == old.place_id && server.job_id == old.job_id;
+            });
+            if (!again) list.push_back(old);
+          }
+          if (list.size() > keep) list.resize(keep);
+        });
+        for (const auto& [place, time] : before.play) {
+          if (!saved) break;
+          saved = session::AddPlayTime(play_time, place, time.seconds, time.last_played);
+        }
+        return std::make_tuple(saved ? std::string() : saved.error().message, session::ReadServerHistory(file),
+                               session::ReadPlayTime(play_time));
+      },
+      [this](std::tuple<std::string, session::ServerList, session::PlayTimes> result) {
+        error_ = ToQString(std::get<0>(result));
+        play_ = std::move(std::get<2>(result));
+        Show(std::move(std::get<1>(result)));
+        emit changed();
+      });
+}
+
+void ServersController::dismissClear() {
+  if (!cleared_) return;
+  cleared_.reset();
+  emit changed();
 }
 
 QString ServersController::Ago(std::int64_t then, std::int64_t now) {

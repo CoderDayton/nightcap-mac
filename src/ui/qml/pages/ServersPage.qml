@@ -114,6 +114,17 @@ Flickable {
             text: page.servers.error
             tone: "bad"
         }
+        MessageLine {
+            objectName: "serversCleared"
+            visible: page.servers.canUndoClear
+            Layout.fillWidth: true
+            text: qsTr("Server history cleared.")
+            tone: "info"
+            actionText: qsTr("Undo")
+            dismissible: true
+            onTriggered: page.servers.undoClear()
+            onDismissed: page.servers.dismissClear()
+        }
         EmptyState {
             visible: page.servers.list.count === 0
             Layout.fillWidth: true
