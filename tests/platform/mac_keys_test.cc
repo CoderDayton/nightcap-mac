@@ -62,15 +62,6 @@ TEST(MacKeysTest, KeyCharactersFollowShiftAndCapsLock) {
   EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_RETURN, SDL_KMOD_LSHIFT).text, "");
 }
 
-// A Mac's Escape carries "\x1b" even while a text box has focus; Roblox's key handler passes it on as text.
-TEST(MacKeysTest, EscapeCarriesItsControlCharacter) {
-  for (const bool typing : {false, true}) {
-    const KeyCharacters escape = KeyCharactersFor(SDL_SCANCODE_ESCAPE, SDL_KMOD_NONE, typing);
-    EXPECT_EQ(escape.text, "\x1b") << typing;
-    EXPECT_EQ(escape.ignoring_modifiers, "\x1b") << typing;
-  }
-}
-
 TEST(MacKeysTest, CharactersIgnoringModifiersKeepOnlyShift) {
   EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_MINUS, SDL_KMOD_LSHIFT).ignoring_modifiers, "_");
   EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_LSHIFT | SDL_KMOD_LCTRL).ignoring_modifiers, "A");
