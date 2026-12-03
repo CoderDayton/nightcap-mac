@@ -8,9 +8,11 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -103,6 +105,19 @@ const char* selector_for(std::int64_t type) {
   return nullptr;
 }
 
+// NIGHTCAP_INPUT_TRACE=1 (or NIGHTCAP_TRACE_ALL) logs key and button events and the view each one reaches.
+// Read once; off, it costs one test of a static.
+bool input_trace() {
+  static const bool on = [] {
+    for (const char* name : {"NIGHTCAP_INPUT_TRACE", "NIGHTCAP_TRACE_ALL"}) {
+      const char* value = std::getenv(name);
+      if (value != nullptr && value[0] != '\0' && std::string_view(value) != "0") return true;
+    }
+    return false;
+  }();
+  return on;
+}
+
 void window_send_event(Id window, Sel, Id event) {
   const auto type = static_cast<std::int64_t>(number_prop(event, "type"));
   const char* selector = selector_for(type);
@@ -122,6 +137,10 @@ void window_send_event(Id window, Sel, Id event) {
       target = *held;
       if (type == kLeftUp || type == kRightUp || type == kOtherUp) *held = nullptr;
     }
+  }
+  if (input_trace() && type != kMoved && type != kLeftDrag && type != kRightDrag && type != kOtherDrag) {
+    std::fprintf(stderr, "[nightcap] input %s -> %s\n", selector,
+                 target != nullptr ? objc::class_name_of(objc::class_of(target)) : "nobody");
   }
   if (target != nullptr) objc::send<void>(target, objc::sel_register(selector), event);
 }
@@ -204,6 +223,11 @@ void send_paste(Id window) {
 
 void convert_raw(const appkit::RawEvent& raw, Id app) {
   using appkit::EventKind;
+  if (input_trace() && raw.kind != EventKind::kMouseMoved && raw.kind != EventKind::kMouseDragged) {
+    std::fprintf(stderr, "[nightcap] input raw kind=%d button=%d key=%u mods=%#x relative=%d at=%.0f,%.0f window=%d\n",
+                 static_cast<int>(raw.kind), raw.button, raw.key, raw.modifiers, raw.relative ? 1 : 0, raw.x, raw.y,
+                 raw.window);
+  }
   Id window = window_for_backend(raw.window);
   std::int64_t type = 0;
   switch (raw.kind) {

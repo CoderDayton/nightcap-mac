@@ -217,7 +217,7 @@ Beyond the config variables above.
 | `NIGHTCAP_PACING_LATE_MS=<ms>` | how long a frame must take to count as late in `[pacing]` reports (default `12.5`) |
 | `NIGHTCAP_MEMORY_REPORT=<n>` | periodic memory report |
 | `NIGHTCAP_GPU_REPORT=<n>` | every `<n>` seconds, `[gpu]` lines with the GPU time per frame from timestamp queries (Metal only), and what the upscaler costs when it runs; compare `graphics.render_scale` settings with it when the CPU caps the frame rate |
-| `NIGHTCAP_UPDATE_TRACE`, `NIGHTCAP_WINDOW_TRACE`, `NIGHTCAP_WEBVIEW_TRACE`, `NIGHTCAP_FFLAGS_TRACE`, `NIGHTCAP_TRACE_ALL` | extra trace lines from the updater, window host, web view helper and FFlag handoff ([FFLAGS.md](FFLAGS.md)); `0` is off |
+| `NIGHTCAP_UPDATE_TRACE`, `NIGHTCAP_WINDOW_TRACE`, `NIGHTCAP_WEBVIEW_TRACE`, `NIGHTCAP_FFLAGS_TRACE`, `NIGHTCAP_INPUT_TRACE`, `NIGHTCAP_TRACE_ALL` | extra trace lines from the updater, window host, web view helper, FFlag handoff ([FFLAGS.md](FFLAGS.md)) and input (each key and mouse button event, and the view it reaches); `0` is off |
 | `NIGHTCAP_WEBVIEW_TRACE=bodies` | web view traces plus the start of challenge and captcha response bodies, which can hold tokens |
 | `NIGHTCAP_UPDATE_COMPATIBILITY_PATH`, `NIGHTCAP_UPDATE_HELPER`, `NIGHTCAP_UPDATE_CANARY_BIN`, `NIGHTCAP_UPDATE_RUNTIME_BINARY` | point the updater at other files; used by the AppImage |
 
