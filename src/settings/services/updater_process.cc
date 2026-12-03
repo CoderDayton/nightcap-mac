@@ -41,15 +41,16 @@ std::string LastLine(std::string_view text) {
   return std::string(start == std::string_view::npos ? text : text.substr(start + 1));
 }
 
-Result<UpdaterRun> RunUpdater(const std::filesystem::path& program, const std::vector<std::string>& args,
-                              std::stop_token stop, std::chrono::milliseconds timeout) {
+Result<HelperRun> RunHelper(const std::filesystem::path& program, const std::vector<std::string>& args,
+                            std::stop_token stop, std::chrono::milliseconds timeout, std::string_view what) {
+  const std::string cannot_start = "cannot start " + std::string(what) + ": ";
   int out[2] = {-1, -1};
   int err[2] = {-1, -1};
-  if (::pipe2(out, O_CLOEXEC) != 0) return fail(std::string("cannot start the updater: ") + std::strerror(errno));
+  if (::pipe2(out, O_CLOEXEC) != 0) return fail(cannot_start + std::strerror(errno));
   if (::pipe2(err, O_CLOEXEC) != 0) {
     const int saved = errno;
     ::close(out[0]), ::close(out[1]);
-    return fail(std::string("cannot start the updater: ") + std::strerror(saved));
+    return fail(cannot_start + std::strerror(saved));
   }
   posix_spawn_file_actions_t actions;
   posix_spawn_file_actions_init(&actions);
@@ -66,9 +67,9 @@ Result<UpdaterRun> RunUpdater(const std::filesystem::path& program, const std::v
   ::close(out[1]), ::close(err[1]);
   if (spawned != 0) {
     ::close(out[0]), ::close(err[0]);
-    return fail("cannot start the updater: " + std::string(std::strerror(spawned)));
+    return fail(cannot_start + std::strerror(spawned));
   }
-  UpdaterRun finished;
+  HelperRun finished;
   bool out_open = true;
   bool err_open = true;
   bool stopped = false;
@@ -91,7 +92,7 @@ Result<UpdaterRun> RunUpdater(const std::filesystem::path& program, const std::v
   ::close(out[0]), ::close(err[0]);
   while (::waitpid(pid, &finished.status, 0) < 0 && errno == EINTR) {
   }
-  if (stopped) return fail(stop.stop_requested() ? "the check was cancelled" : "the updater did not answer in time");
+  if (stopped) return fail(stop.stop_requested() ? "the check was cancelled" : std::string(what) + " did not answer in time");
   return finished;
 }
 

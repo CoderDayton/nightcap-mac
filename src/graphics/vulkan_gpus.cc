@@ -24,6 +24,12 @@ int TypeRank(VkPhysicalDeviceType type) {
 
 }
 
+bool Names(const DeviceCandidate& candidate, const GpuValue& asked) {
+  if (asked.name.empty()) return false;
+  return asked.id.empty() ? candidate.name.find(asked.name) != std::string::npos
+                          : candidate.id == asked.id && candidate.name == asked.name;
+}
+
 std::optional<std::size_t> PickDevice(std::span<const DeviceCandidate> candidates, std::string_view wanted) {
   const GpuValue asked = ParseGpuValue(wanted);
   std::optional<std::size_t> best, named, containing;
@@ -33,11 +39,11 @@ std::optional<std::size_t> PickDevice(std::span<const DeviceCandidate> candidate
     if (!best || TypeRank(candidate.type) < TypeRank(candidates[*best].type)) best = i;
     // As in GpuChoices: a CPU renderer is never chosen by name, only as the last resort.
     if (candidate.type == VK_PHYSICAL_DEVICE_TYPE_CPU) continue;
-    if (!asked.id.empty() && candidate.id == asked.id && candidate.name == asked.name) return i;
-    if (!asked.name.empty() && !named && candidate.name == asked.name) named = i;
-    if (asked.id.empty() && !asked.name.empty() && !containing && candidate.name.find(asked.name) != std::string::npos) {
-      containing = i;
+    if (Names(candidate, asked)) {
+      if (!asked.id.empty()) return i;
+      if (!containing) containing = i;
     }
+    if (!asked.name.empty() && !named && candidate.name == asked.name) named = i;
   }
   return named ? named : containing ? containing : best;
 }

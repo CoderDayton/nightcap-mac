@@ -15,6 +15,9 @@
 #include "app/dialog_session.h"
 #include "app/identity.h"
 #include "app/packet_channel.h"
+#if NIGHTCAP_UI_HAS_GPUS
+#include "nightcap/settings/vulkan_gpus.h"
+#endif
 
 namespace nightcap::ui {
 namespace {
@@ -32,6 +35,15 @@ QString DialogComponent(Mode mode) {
   }
 }
 
+}
+
+int RunGpuList() {
+#if NIGHTCAP_UI_HAS_GPUS
+  return settings::PrintGpuList(stdout) == 0 ? 0 : kExitFailed;
+#else
+  std::fputs("this launcher was built without the GPU list\n", stderr);
+  return kExitFailed;
+#endif
 }
 
 int RunDialog(const Arguments& arguments, int& argc, char** argv) {

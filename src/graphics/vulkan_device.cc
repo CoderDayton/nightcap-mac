@@ -120,9 +120,14 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreat
   // OpenXR's pick replaces this one, so only Nightcap's own pick explains itself.
   if (const GpuValue asked = ParseGpuValue(wanted); picked && !wanted.empty() && !hooks.pick_device) {
     const DeviceCandidate& got = candidates[*picked];
-    const bool found = asked.id.empty() ? got.name.find(asked.name) != std::string::npos
-                                        : got.id == asked.id && got.name == asked.name;
-    if (!found && got.name == asked.name) {
+    const bool found = Names(got, asked);
+    const bool asked_cpu = std::ranges::any_of(candidates, [&asked](const DeviceCandidate& c) {
+      return c.type == VK_PHYSICAL_DEVICE_TYPE_CPU && Names(c, asked);
+    });
+    if (!found && asked_cpu) {
+      std::fprintf(stderr, "  [vulkan] %.*s is a CPU renderer, which Nightcap doesn't pick by name; using %s\n",
+                   static_cast<int>(asked.name.size()), asked.name.data(), got.name.c_str());
+    } else if (!found && got.name == asked.name) {
       std::fprintf(stderr, "  [vulkan] the chosen %s is not here; using another of that model\n", got.name.c_str());
     } else if (!found) {
       std::fprintf(stderr, "  [vulkan] the chosen %.*s is not here or can't run Nightcap; using %s\n",

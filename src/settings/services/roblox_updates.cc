@@ -56,7 +56,7 @@ Result<RobloxUpdates> ReadRobloxUpdates(const fs::path& data_root) {
 }
 
 Result<RobloxBuild> CheckLatestRoblox(const fs::path& updater, std::stop_token stop, std::chrono::milliseconds timeout) {
-  NIGHTCAP_TRY(finished, RunUpdater(updater, {"check-latest"}, std::move(stop), timeout));
+  NIGHTCAP_TRY(finished, RunHelper(updater, {"check-latest"}, std::move(stop), timeout));
   if (!WIFEXITED(finished.status) || WEXITSTATUS(finished.status) != 0) {
     const std::string reason = LastLine(finished.err);
     return fail(reason.empty() ? "the updater could not check for a new Roblox" : reason);
@@ -73,7 +73,7 @@ Result<RobloxAssessment> AssessInstalledRoblox(const fs::path& updater, bool onl
                                                std::chrono::milliseconds timeout) {
   std::vector<std::string> arguments{"assess"};
   if (!online) arguments.emplace_back("--offline");
-  NIGHTCAP_TRY(finished, RunUpdater(updater, arguments, std::move(stop), timeout));
+  NIGHTCAP_TRY(finished, RunHelper(updater, arguments, std::move(stop), timeout));
   if (!WIFEXITED(finished.status) || WEXITSTATUS(finished.status) != 0) {
     const std::string reason = LastLine(finished.err);
     return fail(reason.empty() ? "the updater could not check Roblox" : reason);

@@ -87,7 +87,10 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
   options.vr_runtime_env = environment.Get("NIGHTCAP_VR_RUNTIME");
   options.audio = settings::MakeSdlAudioDeviceSource();
 #if NIGHTCAP_UI_HAS_GPUS
-  options.gpus = settings::MakeVulkanGpuSource();
+  // The launcher lists GPUs by running itself with --list-gpus, so the Vulkan driver stays out of this process.
+  std::error_code self_error;
+  const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", self_error);
+  if (!self_error) options.gpus = settings::MakeVulkanGpuSource(self);
 #endif
   return options;
 }

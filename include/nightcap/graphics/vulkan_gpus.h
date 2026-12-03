@@ -40,6 +40,9 @@ struct DeviceCandidate {
 // without an id, the first whose name contains it (case-sensitive), else
 // discrete before integrated before virtual before CPU. A CPU renderer never
 // matches by name, as Settings never lists one. Earlier wins a tie.
+// Whether `asked` names this candidate: its name and id, or for a name alone, a name containing it.
+bool Names(const DeviceCandidate& candidate, const GpuValue& asked);
+
 std::optional<std::size_t> PickDevice(std::span<const DeviceCandidate> candidates, std::string_view wanted = {});
 
 DeviceCandidate Describe(VkPhysicalDevice device);

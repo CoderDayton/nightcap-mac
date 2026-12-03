@@ -35,6 +35,13 @@ target_link_libraries(settings_replacements_test PRIVATE
   Nightcap::Replacements Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(settings_replacements_test)
 
+if(TARGET Nightcap::SettingsGpus)
+  add_executable(settings_gpus_test settings/vulkan_gpus_test.cc)
+  target_link_libraries(settings_gpus_test PRIVATE
+    Nightcap::SettingsGpus Nightcap::CompileOptions GTest::gtest_main)
+  gtest_discover_tests(settings_gpus_test)
+endif()
+
 if(TARGET Nightcap::SettingsFont)
   add_executable(settings_font_test settings/font_test.cc)
   target_link_libraries(settings_font_test PRIVATE

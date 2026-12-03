@@ -9,5 +9,7 @@ namespace nightcap::ui {
 
 int RunDialog(const Arguments& arguments, int& argc, char** argv);
 int RunLauncher(const Arguments& arguments, int& argc, char** argv);
+// `nightcap_launcher --list-gpus`, run by Settings; kExitFailed where the GPU list isn't built.
+int RunGpuList();
 
 }

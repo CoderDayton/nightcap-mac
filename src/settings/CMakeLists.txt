@@ -45,6 +45,7 @@ endif()
 if(TARGET Nightcap::VulkanGpus)
   add_library(nightcap_settings_gpus STATIC services/vulkan_gpus.cc)
   add_library(Nightcap::SettingsGpus ALIAS nightcap_settings_gpus)
+  target_include_directories(nightcap_settings_gpus PRIVATE "${PROJECT_SOURCE_DIR}/src")
   target_link_libraries(nightcap_settings_gpus
     PUBLIC Nightcap::Settings
     PRIVATE Nightcap::VulkanGpus Nightcap::CompileOptions)

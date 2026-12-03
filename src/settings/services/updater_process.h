@@ -14,15 +14,17 @@
 
 namespace nightcap::settings {
 
-struct UpdaterRun {
+struct HelperRun {
   int status = 0;
   std::string out;
   std::string err;
 };
 
-// Runs `nightcap-updater args...` with no input and keeps the first 16 KiB of each output; SIGTERM on stop or timeout.
-Result<UpdaterRun> RunUpdater(const std::filesystem::path& program, const std::vector<std::string>& args,
-                              std::stop_token stop, std::chrono::milliseconds timeout);
+// Runs `program args...` with no input and keeps the first 16 KiB of each output; SIGTERM on stop or timeout.
+// `what` names it in errors, e.g. "the updater".
+Result<HelperRun> RunHelper(const std::filesystem::path& program, const std::vector<std::string>& args,
+                            std::stop_token stop, std::chrono::milliseconds timeout,
+                            std::string_view what = "the updater");
 
 std::string LastLine(std::string_view text);
 

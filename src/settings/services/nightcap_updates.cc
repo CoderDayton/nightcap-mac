@@ -16,7 +16,7 @@ Result<NightcapUpdate> CheckNightcapUpdate(const std::filesystem::path& updater,
                                            std::chrono::milliseconds timeout) {
   std::vector<std::string> args = {"check-latest", "--product", "nightcap"};
   if (force) args.emplace_back("--force");
-  NIGHTCAP_TRY(finished, RunUpdater(updater, args, std::move(stop), timeout));
+  NIGHTCAP_TRY(finished, RunHelper(updater, args, std::move(stop), timeout));
   if (!WIFEXITED(finished.status) || WEXITSTATUS(finished.status) != 0) {
     const std::string reason = LastLine(finished.err);
     return fail(reason.empty() ? "the updater could not check for a new Nightcap" : reason);
