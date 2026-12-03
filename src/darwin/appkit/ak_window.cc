@@ -39,6 +39,9 @@ namespace nightcap::darwin::appkit {
 
 namespace {
 
+// Between joining a game and leaving it.
+std::atomic<bool> g_in_game{false};
+
 using platform::IsModifierScancode;
 using platform::KeyText;
 using platform::MacKeyCode;
@@ -288,6 +291,18 @@ class SdlBackend : public Backend {
   static std::uint32_t id_of(int window) { return window > 0 ? static_cast<std::uint32_t>(window) : 0; }
   static SDL_Window* find(int window) { return window::host::SdlWindowOf(id_of(window)); }
 
+  // A click of the Back mouse button where the pointer is.
+  void click_back(int window) {
+    RawEvent click;
+    click.window = window;
+    click.button = platform::kMacBackButton;
+    click.relative = true;
+    for (const EventKind kind : {EventKind::kMouseDown, EventKind::kMouseUp}) {
+      click.kind = kind;
+      out_->push_back(click);
+    }
+  }
+
   void translate(const platform::PlatformEvent& event) {
     if (out_ == nullptr) return;
     RawEvent r;
@@ -355,6 +370,10 @@ class SdlBackend : public Backend {
           r.text = std::move(typed.text);
           r.unmodified_text = std::move(typed.ignoring_modifiers);
         }
+        if (key->pressed && platform::EscapeGoesBack(key->scancode, key->modifiers, key->repeat, g_in_game.load())) {
+          out_->push_back(std::move(r));
+          return click_back(static_cast<int>(event.window_id));
+        }
       }
     } else if (const auto* typed = std::get_if<platform::TextInputEvent>(&event.payload)) {
       r.kind = EventKind::kTextInput;
@@ -417,7 +436,10 @@ class SdlBackend : public Backend {
 
 }  // namespace
 
-void set_game_session_active(bool active) { window::host::MarkInGame(active); }
+void set_game_session_active(bool active) {
+  g_in_game.store(active);
+  window::host::MarkInGame(active);
+}
 
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state, bool system_cursors) {
   auto backend = std::make_unique<SdlBackend>();

@@ -120,4 +120,9 @@ bool PastesIntoTextBox(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, boo
   return SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(sdl_scancode), SDL_KMOD_NONE, false) == SDLK_V;
 }
 
+bool EscapeGoesBack(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool repeat, bool in_game) {
+  constexpr std::uint32_t kHeld = SDL_KMOD_SHIFT | SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI;
+  return sdl_scancode == SDL_SCANCODE_ESCAPE && (sdl_keymod & kHeld) == 0 && !repeat && !in_game;
+}
+
 }  // namespace nightcap::platform

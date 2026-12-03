@@ -71,6 +71,14 @@ TEST(MacKeysTest, EscapeCarriesItsControlCharacter) {
   }
 }
 
+TEST(MacKeysTest, EscapeGoesBackOnlyInTheAppsMenus) {
+  EXPECT_TRUE(EscapeGoesBack(SDL_SCANCODE_ESCAPE, SDL_KMOD_NONE, false, false));
+  EXPECT_FALSE(EscapeGoesBack(SDL_SCANCODE_ESCAPE, SDL_KMOD_NONE, false, true)) << "a game keeps Escape for its menu";
+  EXPECT_FALSE(EscapeGoesBack(SDL_SCANCODE_ESCAPE, SDL_KMOD_NONE, true, false)) << "held keys go back once";
+  EXPECT_FALSE(EscapeGoesBack(SDL_SCANCODE_ESCAPE, SDL_KMOD_LSHIFT, false, false));
+  EXPECT_FALSE(EscapeGoesBack(SDL_SCANCODE_Q, SDL_KMOD_NONE, false, false));
+}
+
 TEST(MacKeysTest, CharactersIgnoringModifiersKeepOnlyShift) {
   EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_MINUS, SDL_KMOD_LSHIFT).ignoring_modifiers, "_");
   EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_A, SDL_KMOD_LSHIFT | SDL_KMOD_LCTRL).ignoring_modifiers, "A");
