@@ -28,11 +28,6 @@ struct KeyCharacters {
 KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool text_input_active = false);
 // True when the key press should paste: Ctrl+V on the keyboard's own layout while a text box has focus.
 bool PastesIntoTextBox(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool text_box_focused);
-// The Mac mouse button Roblox's menus take as Back (a mouse's front thumb button).
-inline constexpr int kMacBackButton = 4;
-// True when a bare Escape press should also click kMacBackButton, as Android's Back did in Nightcap 0.x: Roblox's
-// menus outside a game close on it, Escape alone doesn't.
-bool EscapeGoesBack(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool repeat, bool in_game);
 
 }
 
