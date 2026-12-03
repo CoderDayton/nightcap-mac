@@ -146,7 +146,10 @@ flatpak install --user https://coderdayton.github.io/nightcap-mac/nightcap-mac.f
 flatpak run io.github.CoderDayton.nightcap-mac
 ```
 
-Updates arrive through `flatpak update`.
+Updates arrive through `flatpak update`. To open Roblox links, the Flatpak
+needs your `~/.config/mimeapps.list`; Settings > System > Roblox links shows
+the command that shares it. A desktop's own list, such as
+`gnome-mimeapps.list`, stays outside the sandbox and is read first.
 
 ### Nix
 

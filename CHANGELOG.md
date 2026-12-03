@@ -55,7 +55,8 @@ This file lists Nightcap Mac's releases.
 ### Online
 
 - Settings > System > Roblox links makes Nightcap the app for `roblox-player:` and `roblox:` links,
-  so joining from the website starts the game, and shows which app has them otherwise.
+  so joining from the website starts the game, and shows which app has them otherwise. The Flatpak
+  names the `flatpak override` command that lets it change your default apps, with a copy button.
 - Discord presence with a join button for public servers.
 - Fleasion support through a proxy or the hosts file.
 - Roblox trusts the CA bundle set in Settings, on top of the system CAs, so mitmproxy and similar

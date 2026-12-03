@@ -21,6 +21,7 @@
 #include "nightcap/settings/vulkan_gpus.h"
 #endif
 #include "nightcap/desktop/app_menu.h"
+#include "nightcap/desktop/link_handler.h"
 #include "nightcap/settings/update_validator.h"
 #include "nightcap/session/server_history.h"
 #include "nightcap/update/client.h"
@@ -60,9 +61,15 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.app_menu_entry = menu.entry;
     options.appimage_icon = desktop::appimage_icon(environment);
   }
-  // The desktop never reads the Flatpak's own mimeapps.list.
+  // The desktop never reads the Flatpak's own mimeapps.list, only its own once kFlatpakLinksGrant shares it.
   if (environment.HasNonEmpty("FLATPAK_ID")) {
     options.links.install = "flatpak";
+    if (const std::filesystem::path shared = desktop::flatpak_shared_link_list(environment, paths.home());
+        !shared.empty()) {
+      options.links.lookup = {shared};
+      options.links.user_file = shared;
+      options.links.entries = menu.package_entries;
+    }
   } else {
     options.links = {menu.link_defaults, menu.user_link_defaults, menu.application_dirs, {}};
     if (options.appimage) {

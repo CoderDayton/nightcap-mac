@@ -52,6 +52,10 @@ void LinksController::set(bool on) {
   }
 }
 
+QString LinksController::grant() const {
+  return places_.install == "flatpak" ? QString::fromLatin1(desktop::kFlatpakLinksGrant) : QString();
+}
+
 void LinksController::dismiss() {
   if (error_.isEmpty()) return;
   error_.clear();

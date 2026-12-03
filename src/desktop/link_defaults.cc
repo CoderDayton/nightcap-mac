@@ -134,6 +134,14 @@ Result<void> clear_roblox_link_default(const fs::path& user_file, std::string_vi
   return release_roblox_links(user_file, entry);
 }
 
+fs::path flatpak_shared_link_list(const runtime::Environment& environment, const fs::path& home) {
+  if (!environment.HasNonEmpty("FLATPAK_ID")) return {};
+  const fs::path named(environment.GetOr("HOST_XDG_CONFIG_HOME", ""));
+  const fs::path list = (named.is_absolute() ? named : home / ".config") / "mimeapps.list";
+  std::error_code error;
+  return fs::is_regular_file(list, error) ? list : fs::path();
+}
+
 std::string desktop_entry_name(const std::vector<fs::path>& application_dirs, std::string_view entry) {
   if (entry.empty() || fs::path(entry).filename() != fs::path(entry)) return {};
   for (const fs::path& dir : application_dirs) {

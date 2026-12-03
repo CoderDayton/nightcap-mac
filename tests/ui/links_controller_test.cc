@@ -55,6 +55,32 @@ TEST_F(LinksTest, TheSwitchTakesLinksFromAnotherAppAndGivesThemBack) {
   EXPECT_EQ(links.other(), "Sober") << "the system default applies again";
 }
 
+TEST_F(LinksTest, AFlatpakSwitchesTheSharedListAndNamesTheGrantUntilThen) {
+  LinkPlaces unshared;
+  unshared.install = "flatpak";
+  LinksController locked(unshared);
+  locked.refresh();
+  EXPECT_FALSE(locked.available());
+  EXPECT_TRUE(locked.grant().contains("flatpak override --user --filesystem=xdg-config/mimeapps.list "));
+  EXPECT_TRUE(LinksController(Places()).grant().isEmpty()) << "only the Flatpak needs it";
+
+  // The host's apps aren't visible in the sandbox, so none is skipped as missing.
+  const fs::path shared = Root() / "host/mimeapps.list";
+  Put(shared, "[Default Applications]\nx-scheme-handler/roblox-player=org.vinegarhq.Sober.desktop;\n");
+  const fs::path ours = Root() / "app/share/applications/io.github.CoderDayton.nightcap-mac.desktop";
+  Put(ours, "[Desktop Entry]\nName=Nightcap\n");
+  LinksController links({{shared}, shared, {}, {ours}, "flatpak"});
+  links.refresh();
+  ASSERT_TRUE(links.available());
+  EXPECT_EQ(links.other(), "org.vinegarhq.Sober");
+  links.set(true);
+  EXPECT_TRUE(links.handled());
+  EXPECT_EQ(links.error(), "");
+  links.set(false);
+  EXPECT_FALSE(links.handled());
+  EXPECT_EQ(links.other(), "org.vinegarhq.Sober");
+}
+
 TEST_F(LinksTest, WithoutAnInstalledEntryThereIsNothingToSwitch) {
   LinksController links(Places());
   links.refresh();

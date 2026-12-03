@@ -26,14 +26,24 @@ SettingsCard {
             }
         },
         NoteLabel {
-            visible: !card.links.available
+            visible: !card.links.available && card.links.grant === ""
             width: parent?.width ?? 0
-            text: card.links.install === "flatpak"
-                ? qsTr("Pick Nightcap for Roblox links in your desktop's default apps settings")
-                : card.links.install === "appimage"
+            text: card.links.install === "appimage"
                 ? qsTr("Turn on In the app menu under Runtime; the switch shows here after Nightcap next starts")
                 : qsTr("Nightcap has no app menu entry for links to open")
             opacity: Style.muted
+        },
+        MessageLine {
+            objectName: "linksGrant"
+            visible: !card.links.available && card.links.grant !== ""
+            text: qsTr("Nightcap's sandbox can't change your default apps. Allow it once, then restart Nightcap: %1")
+                .arg(card.links.grant)
+            tone: "info"
+            actionText: qsTr("Copy command")
+            onTriggered: {
+                card.backend.desktop.copy(card.links.grant)
+                card.backend.say(qsTr("Copied the command"))
+            }
         },
         MessageLine {
             visible: card.links.error !== ""
