@@ -41,7 +41,7 @@ Flickable {
             Layout.topMargin: entry.index > 0 ? Style.unit * 5 : 0
             Layout.leftMargin: Style.unit
             text: entry.heading.toUpperCase()
-            font.pixelSize: Style.textSmall
+            font.pixelSize: Style.px(16)
             font.weight: Font.DemiBold
             font.letterSpacing: 0.6
             color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
@@ -83,6 +83,7 @@ Flickable {
 
     Kirigami.WheelHandler {
         target: page
+        onWheel: bar.poke()
     }
 
     ColumnLayout {

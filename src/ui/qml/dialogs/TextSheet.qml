@@ -52,10 +52,13 @@ Sheet {
             contentWidth: width
             contentHeight: editor.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
-            QQC2.ScrollBar.vertical: Scroller {}
+            QQC2.ScrollBar.vertical: Scroller {
+                id: bar
+            }
 
             Kirigami.WheelHandler {
                 target: view
+                onWheel: bar.poke()
             }
 
             TextEdit {

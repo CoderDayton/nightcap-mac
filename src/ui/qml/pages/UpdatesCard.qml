@@ -10,14 +10,29 @@ SettingsCard {
     readonly property UpdatesController updates: card.backend.updates
     readonly property NightcapUpdatesController nightcap: card.backend.nightcapUpdates
 
+    // Nightcap's own switch, shown below its version so each half reads version, then updates.
+    readonly property string nightcapKey: "updates.nightcap_automatic"
+    readonly property int nightcapRow: {
+        const rows = card.owner.rows
+        for (let index = 0; index < rows.count; ++index) {
+            if (rows.value(index, "keys").indexOf(card.nightcapKey) >= 0)
+                return index
+        }
+        return -1
+    }
+
     Component.onCompleted: {
         card.updates.load()
         card.nightcap.load()
     }
 
+    hiddenKeys: [card.nightcapKey]
+
     lead: [
         SettingRow {
-            label: qsTr("Installed")
+            heading: qsTr("Roblox")
+            first: true
+            label: qsTr("Version")
 
             Words {
                 text: card.updates.installed
@@ -113,6 +128,17 @@ SettingsCard {
             tone: "bad"
             dismissible: true
             onDismissed: card.nightcap.dismiss()
+        },
+        SettingRow {
+            id: nightcapAuto
+
+            item: card.owner.rows.value(card.nightcapRow, "items")[0] as SettingItem
+            label: card.owner.rows.value(card.nightcapRow, "label")
+            hint: card.owner.rows.value(card.nightcapRow, "note")
+
+            SettingControl {
+                setting: nightcapAuto.item
+            }
         }
     ]
 }

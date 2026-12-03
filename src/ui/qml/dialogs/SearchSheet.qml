@@ -91,10 +91,13 @@ Sheet {
         highlightResizeDuration: 0
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Results")
-        QQC2.ScrollBar.vertical: Scroller {}
+        QQC2.ScrollBar.vertical: Scroller {
+            id: bar
+        }
 
         Kirigami.WheelHandler {
             target: list
+            onWheel: bar.poke()
         }
 
         highlight: Rectangle {

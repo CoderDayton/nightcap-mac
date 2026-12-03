@@ -34,10 +34,13 @@ ListView {
     section.property: "section"
     Accessible.role: Accessible.List
     Accessible.name: qsTr("Flags")
-    QQC2.ScrollBar.vertical: Scroller {}
+    QQC2.ScrollBar.vertical: Scroller {
+        id: bar
+    }
 
     Kirigami.WheelHandler {
         target: list
+        onWheel: bar.poke()
     }
 
     header: FlagSection {

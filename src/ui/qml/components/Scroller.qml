@@ -10,21 +10,36 @@ import org.kde.kirigami as Kirigami
 T.ScrollBar {
     id: bar
 
-    readonly property bool shown: bar.policy === T.ScrollBar.AlwaysOn
-        || (bar.policy === T.ScrollBar.AsNeeded && bar.size < 1 && (bar.active || bar.hovered))
+    // Kirigami's WheelHandler moves the view without making it `moving`, so `active` misses wheel scrolls; its
+    // `wheel` signal calls this. Jumps made by code don't, so they never flash the bar.
+    function poke() {
+        bar.scrolled = true
+        settle.restart()
+    }
 
-    implicitWidth: Style.px(8)
-    implicitHeight: Style.px(8)
+    property bool scrolled: false
+    readonly property bool shown: bar.policy === T.ScrollBar.AlwaysOn
+        || (bar.policy === T.ScrollBar.AsNeeded && bar.size < 1 && (bar.active || bar.hovered || bar.scrolled))
+
+    implicitWidth: Style.px(10)
+    implicitHeight: Style.px(10)
     padding: Style.px(2)
     minimumSize: 0.1
     visible: bar.policy !== T.ScrollBar.AlwaysOff && bar.size < 1
 
+    Timer {
+        id: settle
+
+        interval: 150
+        onTriggered: bar.scrolled = false
+    }
+
     contentItem: Rectangle {
-        implicitWidth: Style.px(4)
-        implicitHeight: Style.px(4)
+        implicitWidth: Style.px(6)
+        implicitHeight: Style.px(6)
         radius: width / 2
         color: Kirigami.Theme.textColor
-        opacity: !bar.shown ? 0 : bar.pressed ? 0.45 : bar.hovered ? 0.32 : 0.2
+        opacity: !bar.shown ? 0 : bar.pressed ? 0.6 : bar.hovered ? 0.48 : 0.36
 
         Behavior on opacity {
             SequentialAnimation {

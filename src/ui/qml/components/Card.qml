@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
@@ -70,34 +71,46 @@ Rectangle {
                 Layout.alignment: Qt.AlignVCenter
                 spacing: Style.unit * 1.5
             }
+            // The card's own on/off; the banner above the card says why it's blocked. The tip hangs on the
+            // Loader, which stays enabled, so it still shows the reason while the switch is disabled.
+            Loader {
+                Layout.alignment: Qt.AlignVCenter
+                active: card.switchItem !== null
+                visible: active
+                QQC2.ToolTip.visible: active && switchHover.hovered
+                QQC2.ToolTip.text: !active ? ""
+                    : card.switchItem.active ? card.switchItem.label : card.switchItem.inactiveReason
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                sourceComponent: SettingControl {
+                    setting: card.switchItem
+                    enabled: card.switchItem.active && card.blocked === ""
+                }
+
+                HoverHandler {
+                    id: switchHover
+                }
+            }
+        }
+
+        MessageLine {
+            Layout.fillWidth: true
+            Layout.leftMargin: Style.card
+            Layout.rightMargin: Style.card
+            Layout.bottomMargin: Style.unit * 2
+            visible: text !== ""
+            text: card.switchItem?.error ?? ""
+            tone: "bad"
+            dismissible: true
+            onDismissed: card.switchItem.dismissError()
         }
 
         Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: Style.card
             Layout.rightMargin: Style.card
-            visible: body.visibleChildren.length > 0 || card.switchItem !== null
+            visible: body.visibleChildren.length > 0
             implicitHeight: 1
             color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
-        }
-
-        // The card's own on/off, first in the body and never disabled by itself.
-        Loader {
-            Layout.fillWidth: true
-            Layout.leftMargin: Style.card
-            Layout.rightMargin: Style.card
-            Layout.topMargin: active ? Style.unit : 0
-            active: card.switchItem !== null
-            visible: active
-            sourceComponent: SettingRow {
-                item: card.switchItem
-                label: card.switchItem.label
-                quietConflict: true
-
-                SettingControl {
-                    setting: card.switchItem
-                }
-            }
         }
 
         ColumnLayout {
@@ -106,7 +119,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: Style.card
             Layout.rightMargin: Style.card
-            Layout.topMargin: visibleChildren.length > 0 && card.switchItem === null ? Style.unit * 2 : 0
+            Layout.topMargin: visibleChildren.length > 0 ? Style.unit * 2 : 0
             Layout.bottomMargin: visibleChildren.length > 0 ? Style.unit * 3 : 0
             spacing: 0
             enabled: card.on

@@ -173,19 +173,25 @@ Item {
                 spacing: Style.unit * 2
                 enabled: row.active && row.blocked === ""
             }
-            PushButton {
-                objectName: "reset"
-                visible: row.item !== null && row.item.changed && row.item.kind !== SettingItem.Action
-                opacity: hover.hovered || activeFocus ? 1 : 0.35
-                quiet: true
-                glyph: "reset"
-                tip: qsTr("Reset %1 to its default").arg(row.label)
-                onClicked: row.item.reset()
-            }
             NoteLabel {
                 visible: !row.fill || row.message !== ""
                 text: row.message
                 opacity: Style.muted
+            }
+            // At the row's end, its space kept when hidden, so resets line up and notes never shift.
+            PushButton {
+                readonly property bool shown: row.item !== null && row.item.changed
+                    && row.item.kind !== SettingItem.Action
+
+                objectName: "reset"
+                visible: row.item !== null && row.item.kind !== SettingItem.Action
+                enabled: shown
+                opacity: !shown ? 0 : hover.hovered || activeFocus ? 1 : 0.35
+                Accessible.ignored: !shown
+                quiet: true
+                glyph: "reset"
+                tip: qsTr("Reset %1 to its default").arg(row.label)
+                onClicked: row.item.reset()
             }
         }
 

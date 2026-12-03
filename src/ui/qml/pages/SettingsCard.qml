@@ -16,9 +16,20 @@ Card {
     property bool explainsBlock: true
 
     function flash(key: string): bool {
+        // No key reveals the card alone; rows the card draws without a key would match "".
+        if (key === "")
+            return false
         for (let index = 0; index < repeater.count; ++index) {
             const row = repeater.itemAt(index) as LayoutRow
-            if (row !== null && row.keys.indexOf(key) >= 0) {
+            if (row !== null && card.hiddenKeys.indexOf(row.keys[0]) < 0 && row.keys.indexOf(key) >= 0) {
+                row.flash()
+                return true
+            }
+        }
+        // A hidden layout row may be drawn by the card itself, in lead or trail.
+        for (const child of [...lead.children, ...trail.children]) {
+            const row = child as SettingRow
+            if (row !== null && row.rowKey === key) {
                 row.flash()
                 return true
             }

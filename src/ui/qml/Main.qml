@@ -92,6 +92,19 @@ QQC2.ApplicationWindow {
             Qt.callLater(slot.reveal, cardId, key)
     }
 
+    function revealCard(cardId: string) {
+        const pages = window.backend.pages
+        for (let page = 0; page < pages.count; ++page) {
+            const cards = pages.value(page, "cards") as RecordList
+            for (let card = 0; cards !== null && card < cards.count; ++card) {
+                if (cards.value(card, "cardId") === cardId) {
+                    window.reveal(page, cardId, "")
+                    return
+                }
+            }
+        }
+    }
+
     // "Page — App", as KDE apps name their windows.
     title: qsTr("%1 — Nightcap").arg(window.view === "home" ? qsTr("Home")
         : window.view === "servers" ? qsTr("Servers")
@@ -350,6 +363,7 @@ QQC2.ApplicationWindow {
             fill: window.fill
             bottomLeftRadius: window.cornerRadius
             bottomRightRadius: window.cornerRadius
+            onOpenUpdates: window.revealCard("updates")
         }
     }
     WindowEdges {
