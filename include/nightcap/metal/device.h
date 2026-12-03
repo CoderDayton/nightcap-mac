@@ -33,6 +33,9 @@ class Device final {
   const graphics::VulkanDevice& vulkan() const { return *vulkan_; }
   const DeviceCapabilities& capabilities() const { return capabilities_; }
   std::mutex& queue_lock() { return queue_lock_; }
+  // Shared buffers this large start host-backed (see host_memory.h).
+  bool host_backed() const { return host_backed_; }
+  static constexpr std::uint64_t kHostBackedSmallest = std::uint64_t{4} << 20;
 
   std::uint64_t allocated_bytes() const { return allocated_bytes_.load(std::memory_order_relaxed); }
   void NoteAllocated(std::uint64_t bytes) { allocated_bytes_.fetch_add(bytes, std::memory_order_relaxed); }
@@ -45,6 +48,7 @@ class Device final {
   DeviceCapabilities capabilities_;
   std::mutex queue_lock_;
   std::atomic<std::uint64_t> allocated_bytes_{0};
+  bool host_backed_ = false;
   std::unique_ptr<BufferRecycler> recycler_;
   // Declared last: its Vulkan objects go before the device.
   std::unique_ptr<SceneUpscaler> upscaler_;

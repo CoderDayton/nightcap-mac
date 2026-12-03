@@ -270,6 +270,8 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreat
       device_extensions.push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME);
     }
   }
+  const bool host_import = HasExtension(out->physical_device_, VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);
+  if (host_import) device_extensions.push_back(VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);
   VkDeviceCreateInfo device_info{};
   device_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
   device_info.pNext = &features13;
@@ -285,6 +287,17 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreat
     return VulkanFail("vkCreateDevice", result);
   }
   vkGetDeviceQueue(out->device_, out->queue_family_, 0, &out->queue_);
+  if (host_import) {
+    VkPhysicalDeviceExternalMemoryHostPropertiesEXT host{};
+    host.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT;
+    VkPhysicalDeviceProperties2 properties{};
+    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    properties.pNext = &host;
+    vkGetPhysicalDeviceProperties2(out->physical_device_, &properties);
+    out->host_pointer_properties_ = reinterpret_cast<PFN_vkGetMemoryHostPointerPropertiesEXT>(
+        vkGetDeviceProcAddr(out->device_, "vkGetMemoryHostPointerPropertiesEXT"));
+    if (out->host_pointer_properties_ != nullptr) out->host_import_alignment_ = host.minImportedHostPointerAlignment;
+  }
 
   VmaAllocatorCreateInfo allocator_info{};
   allocator_info.physicalDevice = out->physical_device_;

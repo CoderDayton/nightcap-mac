@@ -20,6 +20,7 @@ add_library(nightcap_metal STATIC
   command.cc
   encode.cc
   gpu_timing.cc
+  host_memory.cc
   layer.cc
   pass_trace.cc
   pipeline.cc
@@ -28,7 +29,8 @@ add_library(nightcap_metal STATIC
   recorder.cc
   resources.cc
   scene_upscale.cc
-  shader.cc)
+  shader.cc
+  upload_staging.cc)
 add_library(Nightcap::Metal ALIAS nightcap_metal)
 target_link_libraries(nightcap_metal
   PUBLIC Nightcap::Vulkan Nightcap::Air Nightcap::UpscaleCamera

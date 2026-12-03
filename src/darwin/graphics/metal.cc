@@ -189,7 +189,7 @@ Result<void> ShownTexture::Show(const graphics::Replacement& replacement) {
   NIGHTCAP_TRY(texture, Texture::Create(device, made));
   std::uint64_t total = 0;
   for (const graphics::RgbaImage& level : replacement.levels) total += level.pixels.size();
-  NIGHTCAP_TRY(staging, Buffer::Create(device, total, StorageMode::kShared));
+  NIGHTCAP_TRY(staging, Buffer::CreateStaging(device, total));
   auto* out = static_cast<std::uint8_t*>(staging->contents());
   for (const graphics::RgbaImage& level : replacement.levels) {
     std::memcpy(out, level.pixels.data(), level.pixels.size());
@@ -340,7 +340,7 @@ void texture_replace(Id self, Sel, Region region, std::uint64_t level, std::uint
   if (tight == 0 || rows == 0 || planes == 0 || pitch < tight || image < pitch * rows) {
     return failed("the region or its row pitch is not valid");
   }
-  auto staging = Buffer::Create(device_of(held.device.object), tight * rows * planes, StorageMode::kShared);
+  auto staging = Buffer::CreateStaging(device_of(held.device.object), tight * rows * planes);
   if (!staging) return failed(staging.error().message);
   // Row by row: the caller's last row need not be a whole pitch long.
   auto* out = static_cast<std::uint8_t*>((*staging)->contents());

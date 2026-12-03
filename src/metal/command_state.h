@@ -16,6 +16,7 @@
 #include "pass_trace.h"
 #include "recorder.h"
 #include "scene_upscale.h"
+#include "upload_staging.h"
 
 namespace nightcap::metal {
 
@@ -160,6 +161,7 @@ struct CommandBuffer::State {
   EncodeCounts counts;
   std::unique_ptr<Recorder> recorder;
   bool replayed = false;
+  UploadStaging uploads;
   PassTrace trace;
   PassScene scene;
 

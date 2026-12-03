@@ -67,6 +67,10 @@ class VulkanDevice final {
   VmaAllocator_T* allocator() const { return allocator_; }
   const std::string& name() const { return name_; }
   bool fifo_latest_ready() const { return fifo_latest_ready_; }
+  // VK_EXT_external_memory_host: memory the CPU allocated, used by the GPU in
+  // place. Null, and an alignment of 0, without it.
+  PFN_vkGetMemoryHostPointerPropertiesEXT host_pointer_properties() const { return host_pointer_properties_; }
+  std::uint64_t host_import_alignment() const { return host_import_alignment_; }
   // The optional features that were enabled: those the GPU has of the ones
   // Metal's translation can use.
   const VkPhysicalDeviceFeatures& features() const { return features_; }
@@ -84,6 +88,8 @@ class VulkanDevice final {
   std::string name_;
   bool sdl_loaded_ = false;
   bool fifo_latest_ready_ = false;
+  PFN_vkGetMemoryHostPointerPropertiesEXT host_pointer_properties_ = nullptr;
+  std::uint64_t host_import_alignment_ = 0;
   VkPhysicalDeviceFeatures features_{};
 };
 

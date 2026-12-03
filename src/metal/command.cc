@@ -8,6 +8,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <string>
 #include <thread>
 #include <utility>
@@ -508,9 +509,16 @@ Result<void> CommandBuffer::CopyBufferToTexture(std::shared_ptr<Buffer> buffer, 
   }
   const State::Held held = state_->HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
+  const PixelFormat& format = texture->format();
+  const std::uint64_t pitch = std::uint64_t{copy.bufferRowLength} / format.block_width * format.block_bytes;
+  const std::uint64_t rows = (std::uint64_t{region.size.height} + format.block_height - 1) / format.block_height;
+  NIGHTCAP_TRY(source, state_->uploads.Stage(state_->device, buffer, offset, pitch * rows * region.size.depth,
+                                             std::lcm(std::uint64_t{16}, std::uint64_t{format.block_bytes}),
+                                             state_->submission.keep));
+  copy.bufferOffset = source.offset;
   const VkCommandBuffer commands = state_->submission.recording.commands;
   Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-  vkCmdCopyBufferToImage(commands, buffer->handle(), texture->image(), texture->layout(), 1, &copy);
+  vkCmdCopyBufferToImage(commands, source.buffer, texture->image(), texture->layout(), 1, &copy);
   state_->submission.keep.push_back(std::move(buffer));
   state_->Touch(std::move(texture));
   return {};
@@ -611,6 +619,7 @@ Result<void> CommandBuffer::Commit() {
   EncodeTotalsNow().Add(state_->counts);
   state_->counts = {};
   perf::TraceScope scope(perf::ActiveProfileTrace(), "commit command buffer", "metal");
+  state_->uploads.Fill();
   scope.Arg("presents", static_cast<std::int64_t>(state_->presents.size()));
   CommandQueue::Shared& queue = *state_->queue;
   const graphics::VulkanDevice& vulkan = queue.device->vulkan();

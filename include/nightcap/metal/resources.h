@@ -49,6 +49,8 @@ class Buffer final {
   // A private buffer has no contents(); the others stay mapped for life.
   static Result<std::shared_ptr<Buffer>> Create(std::shared_ptr<Device> device, std::uint64_t length,
                                                 StorageMode storage);
+  // For Nightcap's own uploads, written whole before use: not zeroed, never host-backed.
+  static Result<std::shared_ptr<Buffer>> CreateStaging(std::shared_ptr<Device> device, std::uint64_t length);
   ~Buffer();
 
  private:
@@ -60,7 +62,17 @@ class Buffer final {
   Buffer(const Buffer&) = delete;
   Buffer& operator=(const Buffer&) = delete;
 
-  VkBuffer handle() const { return buffer_; }
+  // A host-backed buffer joins the GPU the first time this is asked.
+  VkBuffer handle() const {
+    const VkBuffer buffer = buffer_.load(std::memory_order_acquire);
+    return buffer != VK_NULL_HANDLE ? buffer : JoinGpu();
+  }
+  bool on_gpu() const { return buffer_.load(std::memory_order_acquire) != VK_NULL_HANDLE; }
+  // Copying out stops paying once it has copied the buffer's length: a ring
+  // reused for uploads then joins the GPU instead.
+  bool CopyOut(std::uint64_t bytes) const {
+    return copied_.fetch_add(bytes, std::memory_order_relaxed) + bytes <= length_;
+  }
   std::uint64_t length() const { return length_; }
   void* contents() const { return contents_; }
   StorageMode storage() const { return storage_; }
@@ -71,10 +83,17 @@ class Buffer final {
   }
 
  private:
+  VkBuffer JoinGpu() const;
+
   mutable std::atomic<std::uint64_t> used_by_{0};
+  mutable std::atomic<std::uint64_t> copied_{0};
   std::shared_ptr<Device> device_;
-  VkBuffer buffer_ = VK_NULL_HANDLE;
+  mutable std::atomic<VkBuffer> buffer_{VK_NULL_HANDLE};
   VmaAllocation_T* allocation_ = nullptr;
+  // A host-backed buffer's pages (length 0 otherwise) and, once on the GPU, their import.
+  std::uint64_t host_size_ = 0;
+  mutable VkDeviceMemory host_memory_ = VK_NULL_HANDLE;
+  bool staging_ = false;
   std::uint64_t length_ = 0;
   std::uint64_t allocated_ = 0;
   void* contents_ = nullptr;

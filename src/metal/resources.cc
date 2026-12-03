@@ -4,6 +4,7 @@
 #include "nightcap/metal/resources.h"
 
 #include "buffer_recycler.h"
+#include "host_memory.h"
 #include "scene_upscale.h"
 #include "nightcap/perf/trace.h"
 
@@ -65,6 +66,9 @@ DeviceCreatedHook& CreatedHook() {
   return *hook;
 }
 
+// Joins are rare: once per large buffer the GPU uses.
+std::mutex g_join_lock;
+
 std::mutex g_recyclers_lock;
 std::vector<BufferRecycler*>& LiveRecyclers() {
   static auto* live = new std::vector<BufferRecycler*>;
@@ -86,6 +90,7 @@ Result<std::shared_ptr<Device>> Device::Create() {
   std::shared_ptr<Device> out(new Device());
   out->capabilities_ = QueryCapabilities(vulkan->physical_device());
   out->recycler_ = std::make_unique<BufferRecycler>(vulkan->allocator());
+  out->host_backed_ = CanImportHostPages(*vulkan);
   out->vulkan_ = std::move(vulkan);
   out->upscaler_ = std::make_unique<SceneUpscaler>(*out);
   static std::once_flag registered;
@@ -125,13 +130,25 @@ Result<std::shared_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
   if (length > device->capabilities().max_buffer_length) {
     return fail("buffer of " + std::to_string(length) + " bytes is over the device's limit");
   }
+  if (storage != StorageMode::kPrivate && device->host_backed() && length >= Device::kHostBackedSmallest) {
+    // mmap's pages are zero, as Metal's new buffers are.
+    NIGHTCAP_TRY(pages, MapHostPages(device->vulkan(), length));
+    std::shared_ptr<Buffer> out = std::make_shared<Buffer>(Key{});
+    out->length_ = length;
+    out->allocated_ = pages.size;
+    out->host_size_ = pages.size;
+    out->contents_ = pages.pointer;
+    out->storage_ = storage;
+    device->NoteAllocated(out->allocated_);
+    g_live_buffers.fetch_add(1, std::memory_order_relaxed);
+    zone.Arg("host", 1);
+    out->device_ = std::move(device);
+    return out;
+  }
   VkBufferCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
   info.size = length;
-  info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-               VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-               VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-               VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+  info.usage = kBufferUsage;
   if (storage != StorageMode::kPrivate) {
     if (const auto reused = device->recycler().Take(length, storage)) {
       std::shared_ptr<Buffer> out = std::make_shared<Buffer>(Key{});
@@ -159,11 +176,13 @@ Result<std::shared_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
   }
   std::shared_ptr<Buffer> out = std::make_shared<Buffer>(Key{});
   VmaAllocationInfo allocated{};
-  if (const VkResult result = vmaCreateBuffer(device->vulkan().allocator(), &info, &allocation, &out->buffer_,
-                                              &out->allocation_, &allocated);
+  VkBuffer made = VK_NULL_HANDLE;
+  if (const VkResult result =
+          vmaCreateBuffer(device->vulkan().allocator(), &info, &allocation, &made, &out->allocation_, &allocated);
       result != VK_SUCCESS) {
     return VulkanFail("vmaCreateBuffer", result);
   }
+  out->buffer_.store(made, std::memory_order_relaxed);
   out->length_ = length;
   out->allocated_ = allocated.size;
   out->contents_ = allocated.pMappedData;
@@ -180,10 +199,62 @@ Result<std::shared_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
   return out;
 }
 
+Result<std::shared_ptr<Buffer>> Buffer::CreateStaging(std::shared_ptr<Device> device, std::uint64_t length) {
+  if (length == 0) return fail("a buffer needs a length");
+  VkBufferCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+  info.size = length;
+  info.usage = kBufferUsage;
+  VmaAllocationCreateInfo allocation{};
+  allocation.usage = VMA_MEMORY_USAGE_AUTO;
+  allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+  std::shared_ptr<Buffer> out = std::make_shared<Buffer>(Key{});
+  VmaAllocationInfo allocated{};
+  VkBuffer made = VK_NULL_HANDLE;
+  if (const VkResult result =
+          vmaCreateBuffer(device->vulkan().allocator(), &info, &allocation, &made, &out->allocation_, &allocated);
+      result != VK_SUCCESS) {
+    return VulkanFail("vmaCreateBuffer", result);
+  }
+  out->buffer_.store(made, std::memory_order_relaxed);
+  out->length_ = length;
+  out->allocated_ = allocated.size;
+  out->contents_ = allocated.pMappedData;
+  out->staging_ = true;
+  device->NoteAllocated(out->allocated_);
+  g_live_buffers.fetch_add(1, std::memory_order_relaxed);
+  out->device_ = std::move(device);
+  return out;
+}
+
+VkBuffer Buffer::JoinGpu() const {
+  if (host_size_ == 0) return VK_NULL_HANDLE;
+  const std::lock_guard guard(g_join_lock);
+  if (const VkBuffer joined = buffer_.load(std::memory_order_relaxed); joined != VK_NULL_HANDLE) return joined;
+  perf::TraceScope zone(perf::ActiveProfileTrace(), "join buffer to gpu", "memory");
+  zone.Arg("kib", static_cast<std::int64_t>(length_ >> 10));
+  auto import = ImportHostPages(device_->vulkan(), {contents_, host_size_});
+  if (!import) {
+    static std::atomic<bool> told{false};
+    if (!told.exchange(true)) std::fprintf(stderr, "[metal] buffer cannot join the GPU: %s\n", import.error().message.c_str());
+    return VK_NULL_HANDLE;
+  }
+  host_memory_ = import->memory;
+  buffer_.store(import->buffer, std::memory_order_release);
+  return import->buffer;
+}
+
 Buffer::~Buffer() {
   if (device_ == nullptr) return;
-  const BufferRecycler::Held held{buffer_, allocation_, contents_, length_, allocated_, storage_, {}};
-  if (!device_->recycler().Give(held)) vmaDestroyBuffer(device_->vulkan().allocator(), buffer_, allocation_);
+  const VkBuffer buffer = buffer_.load(std::memory_order_acquire);
+  if (host_size_ != 0) {
+    // Vulkan needs imported pages mapped until their memory is freed.
+    ReleaseHostImport(device_->vulkan(), {buffer, host_memory_});
+    UnmapHostPages({contents_, host_size_});
+  } else {
+    const BufferRecycler::Held held{buffer, allocation_, contents_, length_, allocated_, storage_, {}};
+    if (staging_ || !device_->recycler().Give(held)) vmaDestroyBuffer(device_->vulkan().allocator(), buffer, allocation_);
+  }
   device_->NoteFreed(allocated_);
   g_live_buffers.fetch_sub(1, std::memory_order_relaxed);
 }
