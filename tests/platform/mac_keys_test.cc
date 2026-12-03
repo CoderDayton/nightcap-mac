@@ -25,6 +25,16 @@ TEST(MacKeysTest, MapsScancodesToMacVirtualKeys) {
   EXPECT_EQ(MacKeyCode(SDL_SCANCODE_PRINTSCREEN), kNoMacKey);
 }
 
+TEST(MacKeysTest, CtrlVPastesOnlyIntoAFocusedTextBox) {
+  EXPECT_TRUE(PastesIntoTextBox(SDL_SCANCODE_V, SDL_KMOD_LCTRL, true));
+  EXPECT_TRUE(PastesIntoTextBox(SDL_SCANCODE_V, SDL_KMOD_RCTRL | SDL_KMOD_LSHIFT | SDL_KMOD_NUM, true));
+  EXPECT_FALSE(PastesIntoTextBox(SDL_SCANCODE_V, SDL_KMOD_LCTRL, false)) << "a game's own Ctrl+V binding";
+  EXPECT_FALSE(PastesIntoTextBox(SDL_SCANCODE_V, SDL_KMOD_NONE, true));
+  EXPECT_FALSE(PastesIntoTextBox(SDL_SCANCODE_V, SDL_KMOD_LGUI, true));
+  EXPECT_FALSE(PastesIntoTextBox(SDL_SCANCODE_V, SDL_KMOD_LCTRL | SDL_KMOD_LALT, true));
+  EXPECT_FALSE(PastesIntoTextBox(SDL_SCANCODE_C, SDL_KMOD_LCTRL, true));
+}
+
 TEST(MacKeysTest, MapsModifiersToEventFlags) {
   EXPECT_EQ(MacModifierFlags(SDL_KMOD_NONE), 0U);
   EXPECT_EQ(MacModifierFlags(SDL_KMOD_RSHIFT | SDL_KMOD_LCTRL), kMacFlagShift | kMacFlagControl);

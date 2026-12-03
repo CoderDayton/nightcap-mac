@@ -112,4 +112,10 @@ KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_key
   return out;
 }
 
+bool PastesIntoTextBox(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool text_box_focused) {
+  const auto mod = static_cast<SDL_Keymod>(sdl_keymod);
+  if (!text_box_focused || (mod & SDL_KMOD_CTRL) == 0 || (mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0) return false;
+  return SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(sdl_scancode), SDL_KMOD_NONE, false) == SDLK_V;
+}
+
 }  // namespace nightcap::platform

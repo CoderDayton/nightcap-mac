@@ -194,6 +194,14 @@ void follow_lock_crossing() {
   }
 }
 
+// As the Edit menu's Paste does: the first responder, or the nearest view above it, that can paste gets it.
+void send_paste(Id window) {
+  if (window == nullptr) return;
+  for (Id target = S(window).first_responder; target != nullptr && target != window; target = S(target).superview) {
+    if (responds(target, "paste:")) return msg<void>(target, "paste:", nullptr);
+  }
+}
+
 void convert_raw(const appkit::RawEvent& raw, Id app) {
   using appkit::EventKind;
   Id window = window_for_backend(raw.window);
@@ -217,6 +225,7 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     }
     case EventKind::kTextEditing:
     case EventKind::kTextInput: text_input_deliver(window != nullptr ? window : key_window(), raw); return;
+    case EventKind::kPaste: send_paste(window != nullptr ? window : key_window()); return;
     case EventKind::kQuit: msg<void>(app, "terminate:", nullptr); return;
     case EventKind::kNone:
     case EventKind::kWake: return;
@@ -553,6 +562,7 @@ void app_wait_modal(const std::atomic<bool>& done) {
       case kMouseExited:
       case kTextEditing:
       case kTextInput:
+      case kPaste:
         return true;
       default:
         return false;

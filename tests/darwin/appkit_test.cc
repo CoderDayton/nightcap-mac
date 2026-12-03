@@ -192,6 +192,30 @@ TEST_F(DarwinAppKit, TypingIntoATextViewInsertsTextAndTellsTheDelegate) {
   EXPECT_EQ(call("_probe_editor_clear"), 0);
 }
 
+TEST_F(DarwinAppKit, APasteReachesTheFocusedViewInPlaceOfItsKey) {
+  appkit::RawEvent down;
+  down.kind = appkit::EventKind::kMouseDown;
+  down.x = 10;
+  down.y = 10;
+  deliver(down);
+  appkit::RawEvent paste;
+  paste.kind = appkit::EventKind::kPaste;
+  paste.key = 9;
+  deliver(paste);
+  EXPECT_EQ(call("_probe_pastes"), 1);
+  EXPECT_EQ(call("_probe_key_total"), 0) << "the V press is used up by the paste, as a Mac menu shortcut's is";
+}
+
+TEST_F(DarwinAppKit, APasteIntoATextViewInsertsTheClipboardAsTyping) {
+  ASSERT_EQ(call("_probe_editor_setup"), 1);
+  backend()->set_clipboard("hi");
+  appkit::RawEvent paste;
+  paste.kind = appkit::EventKind::kPaste;
+  deliver(paste);
+  EXPECT_EQ(call("_probe_editor_text"), 'h' * 256 + 'i');
+  EXPECT_EQ(call("_probe_pastes"), 0) << "the text view takes the paste before the view behind it";
+}
+
 TEST_F(DarwinAppKit, ViewLayersKeepTheirTreeAndProperties) { EXPECT_EQ(call("_probe_layer"), 127); }
 
 std::vector<std::string>& queued_links() {

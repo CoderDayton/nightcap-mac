@@ -106,7 +106,7 @@ typedef struct {
 
 extern id NSApp;
 
-static int g_down, g_key, g_scroll, g_resize, g_moved_dx, g_precise_scrolls, g_entered, g_exited, g_tracking_updates;
+static int g_down, g_key, g_scroll, g_resize, g_moved_dx, g_precise_scrolls, g_entered, g_exited, g_tracking_updates, g_pastes;
 static id g_tracking;
 static id g_rect_cursor;
 static double g_x, g_y, g_moved_x, g_moved_y;
@@ -126,6 +126,9 @@ static id g_window;
 }
 - (void)keyDown:(id)event {
   g_key += [event keyCode];
+}
+- (void)paste:(id)sender {
+  g_pastes++;
 }
 - (void)scrollWheel:(id)event {
   g_scroll += (int)[event scrollingDeltaY];
@@ -186,6 +189,7 @@ int probe_mouse_x(void) { return (int)g_x; }
 int probe_mouse_y(void) { return (int)g_y; }
 int probe_key_total(void) { return g_key; }
 int probe_scroll_total(void) { return g_scroll; }
+int probe_pastes(void) { return g_pastes; }
 int probe_precise_scrolls(void) { return g_precise_scrolls; }
 int probe_track(void) {
   id view = [g_window contentView];

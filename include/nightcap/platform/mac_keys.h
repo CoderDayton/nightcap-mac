@@ -26,6 +26,8 @@ struct KeyCharacters {
   std::string ignoring_modifiers;
 };
 KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool text_input_active = false);
+// True when the key press should paste: Ctrl+V on the keyboard's own layout while a text box has focus.
+bool PastesIntoTextBox(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool text_box_focused);
 
 }
 

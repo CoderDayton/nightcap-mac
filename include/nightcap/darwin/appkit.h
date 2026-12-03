@@ -47,6 +47,8 @@ enum class EventKind : std::uint8_t {
   kWake,
   kTextEditing,
   kTextInput,
+  // Ctrl+V in a focused text box, sent as the Edit menu's paste: action.
+  kPaste,
 };
 
 struct RawEvent {

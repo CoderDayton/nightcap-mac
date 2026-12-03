@@ -448,6 +448,12 @@ void text_interpret(Id self, Sel, Id events) {
   }
 }
 void text_key_down(Id self, Sel, Id event) { msg<void>(self, "interpretKeyEvents:", array_from({event})); }
+// The clipboard's text goes in as typed text would, so the delegate hears of it the same way.
+void text_paste(Id self, Sel, Id) {
+  if (msg<signed char>(self, "isEditable") == 0) return;
+  const std::string text = appkit_backend().clipboard();
+  if (!text.empty()) msg<void>(self, "insertText:", string_utf8(text));
+}
 
 Id tracking_init(Id self, Sel, Rect rect, std::uint64_t options, Id owner, Id info) {
   slot(self, "rect").v[0] = rect.origin.x;
@@ -651,6 +657,7 @@ void define_controls() {
       .method("setString:", text_set_string)
       .method("replaceCharactersInRange:withString:", text_replace)
       .method("insertText:", text_insert)
+      .method("paste:", text_paste)
       .method("insertText:replacementRange:", text_insert_replacing)
       .method("deleteBackward:", text_delete_backward)
       .method("interpretKeyEvents:", text_interpret)

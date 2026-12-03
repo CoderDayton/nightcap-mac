@@ -347,10 +347,14 @@ class SdlBackend : public Backend {
         r.kind = EventKind::kFlagsChanged;
       } else {
         r.kind = key->pressed ? EventKind::kKeyDown : EventKind::kKeyUp;
-        platform::KeyCharacters typed =
-            platform::KeyCharactersFor(key->scancode, key->modifiers, key->pressed && window::host::ImeLive());
-        r.text = std::move(typed.text);
-        r.unmodified_text = std::move(typed.ignoring_modifiers);
+        const bool typing = key->pressed && window::host::ImeLive();
+        if (platform::PastesIntoTextBox(key->scancode, key->modifiers, typing)) {
+          r.kind = EventKind::kPaste;
+        } else {
+          platform::KeyCharacters typed = platform::KeyCharactersFor(key->scancode, key->modifiers, typing);
+          r.text = std::move(typed.text);
+          r.unmodified_text = std::move(typed.ignoring_modifiers);
+        }
       }
     } else if (const auto* typed = std::get_if<platform::TextInputEvent>(&event.payload)) {
       r.kind = EventKind::kTextInput;
