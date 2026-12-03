@@ -267,8 +267,11 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
   set_number_prop(event, "repeat", raw.repeat);
   set_number_prop(event, "deltaX", dx);
   set_number_prop(event, "deltaY", dy);
-  set_number_prop(event, "scrollingDeltaX", dx);
-  set_number_prop(event, "scrollingDeltaY", dy);
+  // Roblox scales a non-precise wheel's scrollingDelta by 500/1000 (MacScrollWheel*GainThousandths), expecting
+  // macOS's accelerated wheel values; twice the tick count gives one step per tick, as on Windows.
+  constexpr double kWheelTick = 2;
+  set_number_prop(event, "scrollingDeltaX", type == kScroll ? dx * kWheelTick : dx);
+  set_number_prop(event, "scrollingDeltaY", type == kScroll ? dy * kWheelTick : dy);
   set_number_prop(event, "hasPreciseScrollingDeltas", 0);
   set_number_prop(event, "timestamp", static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
                                                               std::chrono::steady_clock::now().time_since_epoch())

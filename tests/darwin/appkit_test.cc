@@ -251,7 +251,9 @@ TEST_F(DarwinAppKit, ScrollEventsCarryTheirDelta) {
   scroll.y = 5;
   scroll.dy = 3;
   deliver(scroll);
-  EXPECT_EQ(call("_probe_scroll_total"), 3);
+  // Roblox halves a wheel's scrollingDeltaY (MacScrollWheelYGainThousandths = 500), so each tick is sent as
+  // 2 to move one step, as on Windows.
+  EXPECT_EQ(call("_probe_scroll_total"), 6);
   EXPECT_EQ(call("_probe_precise_scrolls"), 0);
 }
 
