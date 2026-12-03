@@ -95,89 +95,88 @@ Item {
             }
         }
 
+        // Name with its description under it on the left; the reset, then the control, at the right edge.
         RowLayout {
             Layout.fillWidth: true
             Layout.minimumHeight: Style.row
             spacing: Style.unit * 3
 
-            RowLayout {
-                Layout.fillWidth: false
-                Layout.preferredWidth: Style.label
-                Layout.maximumWidth: Style.label
-                spacing: Style.unit
+            ColumnLayout {
+                Layout.fillWidth: !row.fill
+                Layout.preferredWidth: row.fill ? Style.label : -1
+                Layout.maximumWidth: row.fill ? Style.label : -1
+                Layout.minimumWidth: 0
+                Layout.topMargin: Style.unit * 1.5
+                Layout.bottomMargin: Style.unit * 1.5
+                spacing: 1
 
-                Words {
-                    id: labelText
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Style.unit
 
-                    objectName: "rowLabel"
+                    Words {
+                        id: labelText
 
-                    // Its text, or what's left beside the "?" so a long label elides instead of overlapping it.
-                    Layout.preferredWidth: Math.min(implicitWidth,
-                                                    Style.label - (tipMark.visible ? tipMark.implicitWidth + Style.unit : 0))
-                    text: row.label
-                    font.pixelSize: Style.textBody
-                    elide: Text.ElideRight
-                    opacity: row.enabled && row.active ? 1 : Style.dim
-                    QQC2.ToolTip.visible: labelHover.hovered && (row.item?.help ?? "") !== ""
-                    QQC2.ToolTip.text: row.item?.help ?? ""
-                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        objectName: "rowLabel"
 
-                    HoverHandler {
-                        id: labelHover
+                        // Its text, or what's left beside the "?" so a long label elides instead of overlapping it.
+                        Layout.preferredWidth: implicitWidth
+                        Layout.minimumWidth: 0
+                        text: row.label
+                        font.pixelSize: Style.textBody
+                        elide: Text.ElideRight
+                        opacity: row.enabled && row.active ? 1 : Style.dim
+                        QQC2.ToolTip.visible: labelHover.hovered && (row.item?.help ?? "") !== ""
+                        QQC2.ToolTip.text: row.item?.help ?? ""
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
 
-                        cursorShape: row.flipsFromLabel ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    }
-                    TapHandler {
-                        enabled: row.flipsFromLabel && row.enabled && row.active && row.blocked === ""
-                        onTapped: {
-                            if (row.item.kind === SettingItem.Toggle)
-                                row.item.set(row.item.value !== true)
-                            else
-                                row.item.choose(row.item.choice === "on" ? "off" : "on")
+                        HoverHandler {
+                            id: labelHover
+
+                            cursorShape: row.flipsFromLabel ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        }
+                        TapHandler {
+                            enabled: row.flipsFromLabel && row.enabled && row.active && row.blocked === ""
+                            onTapped: {
+                                if (row.item.kind === SettingItem.Toggle)
+                                    row.item.set(row.item.value !== true)
+                                else
+                                    row.item.choose(row.item.choice === "on" ? "off" : "on")
+                            }
                         }
                     }
-                }
-                Glyph {
-                    id: tipMark
+                    Glyph {
+                        id: tipMark
 
-                    // Kept open by open() for screenshots, which can't hover.
-                    property bool pinned: false
+                        // Kept open by open() for screenshots, which can't hover.
+                        property bool pinned: false
 
-                    function open() { pinned = true }
-                    function close() { pinned = false }
+                        function open() { pinned = true }
+                        function close() { pinned = false }
 
-                    objectName: "tip"
-                    visible: (row.item?.tip ?? "") !== ""
-                    name: "help"
-                    size: 14
-                    opacity: tipHover.hovered ? 1 : Style.muted
-                    QQC2.ToolTip.visible: tipHover.hovered || pinned
-                    QQC2.ToolTip.text: row.item?.tip ?? ""
-                    QQC2.ToolTip.delay: 0
+                        objectName: "tip"
+                        visible: (row.item?.tip ?? "") !== ""
+                        name: "help"
+                        size: 14
+                        opacity: tipHover.hovered ? 1 : Style.muted
+                        QQC2.ToolTip.visible: tipHover.hovered || pinned
+                        QQC2.ToolTip.text: row.item?.tip ?? ""
+                        QQC2.ToolTip.delay: 0
 
-                    HoverHandler {
-                        id: tipHover
+                        HoverHandler {
+                            id: tipHover
+                        }
+                    }
+                    Item {
+                        Layout.fillWidth: true
                     }
                 }
-                Item {
-                    Layout.fillWidth: true
+                NoteLabel {
+                    visible: row.message !== ""
+                    text: row.message
                 }
             }
-            RowLayout {
-                id: slot
-
-                Layout.fillWidth: row.fill
-                Layout.minimumWidth: row.fill ? -1 : Style.field
-                Layout.preferredWidth: row.fill ? -1 : Math.max(Style.field, slot.implicitWidth)
-                spacing: Style.unit * 2
-                enabled: row.active && row.blocked === ""
-            }
-            NoteLabel {
-                visible: !row.fill || row.message !== ""
-                text: row.message
-                opacity: Style.muted
-            }
-            // At the row's end, its space kept when hidden, so resets line up and notes never shift.
+            // Beside its control, its space kept when hidden so the controls never shift.
             PushButton {
                 readonly property bool shown: row.item !== null && row.item.changed
                     && row.item.kind !== SettingItem.Action
@@ -185,12 +184,27 @@ Item {
                 objectName: "reset"
                 visible: row.item !== null && row.item.kind !== SettingItem.Action
                 enabled: shown
-                opacity: !shown ? 0 : hover.hovered || activeFocus ? 1 : 0.35
+                opacity: !shown ? 0 : hover.hovered || activeFocus ? 1 : Style.muted
                 Accessible.ignored: !shown
                 quiet: true
                 glyph: "reset"
                 tip: qsTr("Reset %1 to its default").arg(row.label)
                 onClicked: row.item.reset()
+            }
+            RowLayout {
+                id: slot
+
+                // Switches and buttons keep their own width at the edge; other controls get a common width so
+                // they line up.
+                readonly property bool compact: row.item !== null
+                    ? row.item.kind === SettingItem.Toggle || row.item.kind === SettingItem.Action || row.item.switchable
+                    : Array.from(slot.children).every(child => child instanceof Toggle || child instanceof PushButton)
+
+                Layout.fillWidth: row.fill
+                Layout.preferredWidth: row.fill ? -1 : slot.compact ? slot.implicitWidth
+                    : Math.max(Style.field, slot.implicitWidth)
+                spacing: Style.unit * 2
+                enabled: row.active && row.blocked === ""
             }
         }
 

@@ -32,35 +32,28 @@ SettingsCard {
                 required property var modelData
 
                 label: soundRow.modelData.label
+                hint: soundRow.modelData.name
                 rowKey: "sound." + soundRow.modelData.id
-                fill: true
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Style.unit * 2
+                // As on every row: the reset beside its control, shown once a sound of yours replaces Roblox's.
+                PushButton {
+                    readonly property bool shown: soundRow.modelData.custom
 
-                    Words {
-                        Layout.fillWidth: true
-                        text: soundRow.modelData.name
-                        color: soundRow.modelData.custom ? Kirigami.Theme.textColor
-                            : Qt.alpha(Kirigami.Theme.textColor, Style.muted)
-                        elide: Text.ElideMiddle
-                    }
-                    PushButton {
-                        text: qsTr("Choose…")
-                        tip: qsTr("Pick an OGG, MP3 or WAV file for %1").arg(soundRow.modelData.label)
-                        enabled: !card.replacements.busy
-                        onClicked: {
-                            card.picking = soundRow.modelData.id
-                            picker.active = true
-                        }
-                    }
-                    PushButton {
-                        quiet: true
-                        glyph: "reset"
-                        tip: qsTr("Use Roblox's %1 sound").arg(soundRow.modelData.label)
-                        enabled: soundRow.modelData.custom && !card.replacements.busy
-                        onClicked: card.replacements.reset(soundRow.modelData.id)
+                    quiet: true
+                    glyph: "reset"
+                    tip: qsTr("Use Roblox's %1 sound").arg(soundRow.modelData.label)
+                    enabled: shown && !card.replacements.busy
+                    opacity: shown ? Style.muted : 0
+                    Accessible.ignored: !shown
+                    onClicked: card.replacements.reset(soundRow.modelData.id)
+                }
+                PushButton {
+                    text: qsTr("Choose…")
+                    tip: qsTr("Pick an OGG, MP3 or WAV file for %1").arg(soundRow.modelData.label)
+                    enabled: !card.replacements.busy
+                    onClicked: {
+                        card.picking = soundRow.modelData.id
+                        picker.active = true
                     }
                 }
             }
