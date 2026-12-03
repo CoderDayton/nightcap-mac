@@ -135,6 +135,22 @@ std::optional<std::array<unsigned char*, 2>> locate_flag_filter_calls(std::span<
 // call adds its names to those already allowed.
 bool install_flag_allowance(std::uintptr_t header_address, std::span<const std::string_view> names);
 
+// The client's Back (it fires GuiService.ShowLeaveConfirmation), unused on macOS, and what runs it as an engine
+// task: Lua must only see the signal on the engine's thread.
+struct BackButtonSites {
+  const unsigned char* back = nullptr;
+  const unsigned char* input_bridge = nullptr;
+  const unsigned char* make_task = nullptr;
+  const unsigned char* submit_task = nullptr;
+  const unsigned char* free_task = nullptr;
+  std::uint32_t data_model = 0;  // offset of the bridge's weak_ptr<DataModel>
+};
+
+std::optional<BackButtonSites> locate_back_button(std::span<unsigned char> text);
+bool install_back_button(std::uintptr_t header_address);
+// Goes back as Android's Back does: closes the app's search or overlay, else the page. Any thread.
+void press_back_button();
+
 struct Patch {
   const char* executable;
   const char* name;

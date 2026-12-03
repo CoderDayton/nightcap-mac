@@ -819,6 +819,7 @@ if(TARGET Nightcap::Window)
 endif()
 
 add_executable(run_test
+  run/patches/client/back_button_test.cc
   run/patches/client/title_bar_test.cc
   run/patches/core/image_test.cc
   run/patches/core/pattern_test.cc

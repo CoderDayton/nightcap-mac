@@ -1551,6 +1551,9 @@ int main(int argc, char** argv, char** envp) {
   if (session && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);
 #endif
   if (session && !headless) nightcap::run::install_title_bar_patch(linker.images().front().header_address);
+  if (session && !headless && nightcap::run::install_back_button(linker.images().front().header_address)) {
+    nightcap::darwin::appkit::set_back_action(&nightcap::run::press_back_button);
+  }
   if (session && session->settings.assets.overlay) {
     const std::filesystem::path resources = bundle / "Contents/Resources";
     nightcap::run::install_legacy_content_hook(

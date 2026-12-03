@@ -20,6 +20,7 @@ std::vector<std::string_view> missing_client_patterns(std::uintptr_t header_addr
       {inert_crash_reporter().name, find_unique(text, inert_crash_reporter().pattern).has_value()},
       {no_client_self_update().name, find_unique(text, no_client_self_update().pattern).has_value()},
       {"desktop title bar", locate_title_bar(text, strings) != nullptr},
+      {"back button", locate_back_button(text).has_value()},
       {"quic ping", locate_rtt_update(text) != nullptr},
       {"http failure body", locate_http_trace(text, strings) != nullptr},
       {"frm profile", locate_frm_profile(text, strings).has_value()},

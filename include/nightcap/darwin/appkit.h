@@ -195,6 +195,8 @@ class HeadlessBackend : public Backend {
 // keeps none.
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state = {}, bool system_cursors = false);
 void set_game_session_active(bool active);
+// Called on a bare Escape press outside a game; the key still reaches the client.
+void set_back_action(void (*back)());
 
 enum class Appearance : std::uint8_t { kLight, kDark };
 

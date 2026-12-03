@@ -39,6 +39,9 @@ namespace nightcap::darwin::appkit {
 
 namespace {
 
+std::atomic<bool> g_in_game{false};
+std::atomic<void (*)()> g_back{nullptr};
+
 using platform::IsModifierScancode;
 using platform::KeyText;
 using platform::MacKeyCode;
@@ -355,6 +358,11 @@ class SdlBackend : public Backend {
           r.text = std::move(typed.text);
           r.unmodified_text = std::move(typed.ignoring_modifiers);
         }
+        void (*back)() = g_back.load();
+        if (back != nullptr && key->pressed &&
+            platform::EscapeGoesBack(key->scancode, key->modifiers, key->repeat, g_in_game.load())) {
+          back();
+        }
       }
     } else if (const auto* typed = std::get_if<platform::TextInputEvent>(&event.payload)) {
       r.kind = EventKind::kTextInput;
@@ -417,7 +425,12 @@ class SdlBackend : public Backend {
 
 }  // namespace
 
-void set_game_session_active(bool active) { window::host::MarkInGame(active); }
+void set_game_session_active(bool active) {
+  g_in_game.store(active);
+  window::host::MarkInGame(active);
+}
+
+void set_back_action(void (*back)()) { g_back.store(back); }
 
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state, bool system_cursors) {
   auto backend = std::make_unique<SdlBackend>();
@@ -433,6 +446,7 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_st
 namespace nightcap::darwin::appkit {
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&, bool) { return nullptr; }
 void set_game_session_active(bool) {}
+void set_back_action(void (*)()) {}
 }  // namespace nightcap::darwin::appkit
 
 #endif
