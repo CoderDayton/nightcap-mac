@@ -9,6 +9,10 @@ import org.kde.kirigami as Kirigami
 T.Button {
     id: link
 
+    HoverHandler {
+        cursorShape: Qt.PointingHandCursor
+    }
+
     property string detail: ""
 
     implicitWidth: label.implicitWidth + Style.unit * 2

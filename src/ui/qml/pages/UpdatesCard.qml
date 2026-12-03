@@ -132,9 +132,10 @@ SettingsCard {
         SettingRow {
             id: nightcapAuto
 
-            item: card.owner.rows.value(card.nightcapRow, "items")[0] as SettingItem
-            label: card.owner.rows.value(card.nightcapRow, "label")
-            hint: card.owner.rows.value(card.nightcapRow, "note")
+            visible: card.nightcapRow >= 0
+            item: card.nightcapRow >= 0 ? card.owner.rows.value(card.nightcapRow, "items")[0] as SettingItem : null
+            label: card.nightcapRow >= 0 ? card.owner.rows.value(card.nightcapRow, "label") : ""
+            hint: card.nightcapRow >= 0 ? card.owner.rows.value(card.nightcapRow, "note") : ""
 
             SettingControl {
                 setting: nightcapAuto.item

@@ -11,6 +11,10 @@ import org.kde.kirigami as Kirigami
 T.Switch {
     id: control
 
+    HoverHandler {
+        cursorShape: Qt.PointingHandCursor
+    }
+
     property string name: ""
     property string detail: ""
     property bool on: false

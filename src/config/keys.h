@@ -94,6 +94,7 @@ inline constexpr Whole kHandPitch{-90, 90, "a whole number of degrees from -90 t
 inline constexpr Whole kServerHistory{kMinimumServerHistory, kMaximumServerHistory, "a whole number from 0 to 100"};
 inline constexpr Whole kCornerRadius{0, kMaximumCornerRadius, "a whole number of pixels from 0 to 20"};
 inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage from 50 to 100"};
+inline constexpr Whole kTextSize{kMinimumTextSize, kMaximumTextSize, "a percentage from 80 to 160"};
 
 // Calls `key(path, variable, field, rule)` for every key Nightcap 1.0 reads.
 // `S` is Settings or const Settings.
@@ -110,6 +111,7 @@ void Visit(S& s, F&& key) {
   key("launcher.system_title_bar", "NIGHTCAP_SYSTEM_TITLE_BAR", s.launcher.system_title_bar, Flag{});
   key("launcher.corner_radius", "NIGHTCAP_CORNER_RADIUS", s.launcher.corner_radius, kCornerRadius);
   key("launcher.window_opacity", "NIGHTCAP_WINDOW_OPACITY", s.launcher.window_opacity, kWindowOpacity);
+  key("launcher.text_size", "NIGHTCAP_TEXT_SIZE", s.launcher.text_size, kTextSize);
   key("launcher.own_colors", "NIGHTCAP_OWN_COLORS", s.launcher.own_colors, Flag{});
   key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
   key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
@@ -240,6 +242,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "Round the launcher window's corners by this many pixels, 0 to 20, with\nNightcap's own title bar (default: 0)."},
     {"launcher.window_opacity", "100", true,
      "How solid the launcher's backgrounds are, 50 to 100 percent. Text and buttons\nstay solid (default: 100)."},
+    {"launcher.text_size", "100", true,
+     "The launcher's text and controls, 80 to 160 percent of the size it picks for\nthe screen (default: 100)."},
     {"launcher.own_colors", "false", true,
      "Give the launcher Nightcap's dark look and purple in place of your desktop's\ncolors, from the launcher's next start (default: false)."},
     {"auth.keyring", "false", false,

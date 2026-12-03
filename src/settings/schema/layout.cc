@@ -159,7 +159,8 @@ constexpr std::string_view kLauncherKeys[] = {"launcher.open_game_directly", "la
                                              "launcher.server_history", "launcher.check_servers",
                                              "launcher.remove_closed_servers", "launcher.play_time",
                                              "launcher.system_title_bar", "launcher.corner_radius",
-                                             "launcher.window_opacity", "launcher.own_colors"};
+                                             "launcher.window_opacity", "launcher.own_colors",
+                                             "launcher.text_size"};
 constexpr Row kLauncherRows[] = {
     {.keys = At(kLauncherKeys, 0), .label = "Skip the launcher", .hint = "The app menu entry starts the game",
      .section = "Starting"},
@@ -171,6 +172,7 @@ constexpr Row kLauncherRows[] = {
     {.keys = At(kLauncherKeys, 7), .label = "Corner rounding", .unit = "px", .zero_label = "Square",
      .section = "Window"},
     {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%", .section = "Window"},
+    {.keys = At(kLauncherKeys, 10), .label = "Text size", .unit = "%", .section = "Window"},
     {.keys = At(kLauncherKeys, 2), .label = "Servers kept", .unit = "servers", .section = "Server list"},
     {.keys = At(kLauncherKeys, 3), .label = "Check servers", .hint = "Asks Roblox if they're still running",
      .section = "Server list"},

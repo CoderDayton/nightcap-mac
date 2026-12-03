@@ -286,13 +286,16 @@ TEST(SchemaTest, OnlyOverlayAndLauncherSettingsApplyWithoutARestart) {
                                               "launcher.check_servers", "launcher.remove_closed_servers",
                                               "launcher.play_time", "launcher.system_title_bar",
                                               "launcher.corner_radius", "launcher.window_opacity",
-                                              "launcher.own_colors"}));
+                                              "launcher.text_size", "launcher.own_colors"}));
 }
 
 TEST(SchemaTest, DefaultsAreTheDocumentedOnes) {
   EXPECT_EQ(FindSetting("overlay.location_offset")->default_value, Value(std::int64_t{12}));
   EXPECT_EQ(FindSetting("appearance.theme")->default_value, Value(std::string("roblox")));
   EXPECT_EQ(FindSetting("updates.automatic")->default_value, Value(true));
+  EXPECT_EQ(FindSetting("launcher.text_size")->default_value, Value(std::int64_t{100}));
+  EXPECT_EQ(FindSetting("launcher.text_size")->minimum, 80);
+  EXPECT_EQ(FindSetting("launcher.text_size")->maximum, 160);
   EXPECT_EQ(FindSetting("updates.nightcap_automatic")->default_value, Value(true));
   EXPECT_EQ(FindSetting("assets.overlay")->default_value, Value(true));
   EXPECT_EQ(FindSetting("graphics.vsync")->default_value, Value(std::string("off")));

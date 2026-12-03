@@ -10,6 +10,10 @@ import org.kde.kirigami as Kirigami
 T.Button {
     id: control
 
+    HoverHandler {
+        cursorShape: Qt.PointingHandCursor
+    }
+
     property bool primary: false
     property bool danger: false
     property bool quiet: false

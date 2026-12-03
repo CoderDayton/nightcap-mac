@@ -9,6 +9,10 @@ import org.kde.kirigami as Kirigami
 T.Button {
     id: segment
 
+    HoverHandler {
+        cursorShape: Qt.PointingHandCursor
+    }
+
     property bool on: false
     property bool multi: false
     // Off when picking this side means "nothing on", so a chosen Off doesn't read as active.

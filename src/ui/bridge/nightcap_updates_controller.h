@@ -68,6 +68,8 @@ class NightcapUpdatesController : public QObject {
   Q_INVOKABLE void check();
   Q_INVOKABLE void install();
   Q_INVOKABLE void dismiss();
+  // For ui_shots, whose offline backend has none: a stand-in updater to answer check().
+  void set_updater(std::filesystem::path updater) { updater_ = std::move(updater); }
 
  signals:
   void changed();

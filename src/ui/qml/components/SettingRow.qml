@@ -85,10 +85,9 @@ Item {
                 Layout.fillWidth: true
                 Layout.topMargin: row.first ? Style.unit * 2 : Style.unit * 4
                 Layout.bottomMargin: Style.unit
-                text: row.heading.toUpperCase()
-                font.pixelSize: Style.px(11)
+                text: row.heading
+                font.pixelSize: Style.textSmall
                 font.weight: Font.DemiBold
-                font.letterSpacing: 0.6
                 color: Style.accentInk
                 opacity: 0.85
                 elide: Text.ElideRight

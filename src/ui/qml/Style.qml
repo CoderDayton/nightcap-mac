@@ -8,7 +8,13 @@ import org.kde.kirigami as Kirigami
 QtObject {
     readonly property font desktopFont: Kirigami.Theme.defaultFont
     readonly property real fontPoints: desktopFont.pointSize > 0 ? desktopFont.pointSize : desktopFont.pixelSize * 0.75
-    readonly property real scale: Math.min(1.5, Math.max(1, 1 + (fontPoints - 10) / 20))
+    // The window's screen in dots per inch, set by Main; a value no real screen has counts as 96.
+    property real screenDpi: 96
+    // launcher.text_size over 100, set by Main.
+    property real textSize: 1
+    readonly property real fontFactor: Math.min(1.5, Math.max(1, 1 + (fontPoints - 10) / 20))
+    readonly property real screenFactor: screenDpi < 60 || screenDpi > 400 ? 1 : Math.min(1.4, Math.max(1, screenDpi / 96))
+    readonly property real scale: Math.min(2, fontFactor * screenFactor) * Math.min(1.6, Math.max(0.8, textSize))
     readonly property int unit: 4
     readonly property int radius: 8
     readonly property int radiusSmall: 6

@@ -10,6 +10,10 @@ import org.kde.kirigami as Kirigami
 T.ComboBox {
     id: combo
 
+    HoverHandler {
+        cursorShape: Qt.PointingHandCursor
+    }
+
     property var options: []
     property string current: ""
     property string name: ""

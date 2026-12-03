@@ -53,6 +53,9 @@ inline constexpr int kMaximumServerHistory = 100;
 // launcher.corner_radius in pixels, launcher.window_opacity in percent.
 inline constexpr int kMaximumCornerRadius = 20;
 inline constexpr int kMinimumWindowOpacity = 50;
+// launcher.text_size in percent, on top of the size the launcher picks for the screen.
+inline constexpr int kMinimumTextSize = 80;
+inline constexpr int kMaximumTextSize = 160;
 
 struct LauncherSettings {
   bool open_game_directly = false;
@@ -64,6 +67,7 @@ struct LauncherSettings {
   bool system_title_bar = false;
   int corner_radius = 0;
   int window_opacity = 100;
+  int text_size = 100;
   bool own_colors = false;
 };
 

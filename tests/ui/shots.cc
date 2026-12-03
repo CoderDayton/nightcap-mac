@@ -27,6 +27,7 @@
 #include "app/identity.h"
 #include "app/settings_app.h"
 #include "nightcap/desktop/dialog.h"
+#include "nightcap/runtime/build_info.h"
 #include "nightcap/session/server_history.h"
 #include "support/scratch.h"
 #include "ui/scratch_backend.h"
@@ -184,8 +185,19 @@ bool ShootLauncher(const QString& out, const QString& theme) {
   (void)session::AddPlayTime(play_time, 1, 3 * 3600 + 40 * 60, now - 40 * 60);
   (void)session::AddPlayTime(play_time, 2, 25 * 60, now - 26 * 3600);
   const std::filesystem::path updater = root / "bin" / "nightcap-updater";
+  // Nightcap's own check answers from nightcap-latest.json beside it: up to date, until a shot says otherwise.
+  const std::filesystem::path nightcap_latest = root / "bin" / "nightcap-latest.json";
+  // An AppImage installs its own updates; a package doesn't.
+  const auto nightcap_answer = [&nightcap_latest](const std::string& latest, bool newer, bool appimage = false) {
+    test_support::WriteFile(nightcap_latest, R"({"latest":")" + latest + R"(","kind":")" +
+                                                 (appimage ? "appimage" : "package") + R"(","newer":)" +
+                                                 (newer ? "true" : "false") + R"(,"can_install":)" +
+                                                 (appimage ? "true" : "false") + "}\n");
+  };
+  nightcap_answer(runtime::CurrentBuildInfo().version, false);
   test_support::WriteFile(updater,
                           "#!/bin/sh\n"
+                          "case \"$*\" in *\"--product nightcap\"*) cat \"$(dirname \"$0\")/nightcap-latest.json\"; exit 0;; esac\n"
                           "/usr/bin/python3 -I -c 'import os, socket\n"
                           "s = socket.socket(fileno=int(os.environ[\"NIGHTCAP_UPDATE_PROGRESS_FD\"]))\n"
                           "s.send(b\"PDownloading RobloxPlayer.zip... 47 of 112 MiB at 18.4 MiB/s\")\n"
@@ -278,6 +290,61 @@ bool ShootLauncher(const QString& out, const QString& theme) {
     }
     rounding->reset();
     opacity->reset();
+  }
+  // Nightcap 0.2.0 is out: the dock's dot turns orange and names what you have.
+  nightcap_answer("0.2.0", true);
+  backend.nightcapUpdates()->set_updater(updater);
+  backend.nightcapUpdates()->check();
+  if (!QTest::qWaitFor([&backend] { return backend.nightcapUpdates()->newer(); }, 5000)) {
+    std::fprintf(stderr, "[shots] the stand-in updater did not report a new Nightcap\n");
+    ok = false;
+  } else {
+    window->setProperty("view", QStringLiteral("home"));
+    window->resize(kSizes[1].width, kSizes[1].height);
+    Settle(&backend);
+    QTest::qWait(300);
+    const QString shot = QStringLiteral("%1/%2-%3x%4-nightcap-update").arg(out, theme).arg(kSizes[1].width)
+                             .arg(kSizes[1].height);
+    ok = Save(window, shot + QStringLiteral(".png")) && ok;
+    // Hovering the dot swaps the second line for both versions.
+    auto* dot = window->findChild<QQuickItem*>(QStringLiteral("dockDot"));
+    if (dot == nullptr) {
+      std::fprintf(stderr, "[shots] the dock has no status dot\n");
+      ok = false;
+    } else {
+      QTest::mouseMove(window, dot->mapToScene(QPointF(dot->width() / 2, dot->height() / 2)).toPoint());
+      QTest::qWait(400);
+      ok = Save(window, shot + QStringLiteral("-hover.png")) && ok;
+      QTest::mouseMove(window, QPoint(window->width() / 2, window->height() / 3));
+    }
+  }
+  const auto dock_shot = [&](const char* name) {
+    window->setProperty("view", QStringLiteral("home"));
+    window->resize(kSizes[1].width, kSizes[1].height);
+    Settle(&backend);
+    QTest::qWait(300);
+    ok = Save(window, QStringLiteral("%1/%2-%3x%4-%5.png").arg(out, theme).arg(kSizes[1].width).arg(kSizes[1].height)
+                          .arg(QString::fromLatin1(name))) &&
+         ok;
+  };
+  // The check fails: the dock's second line says so.
+  std::filesystem::remove(nightcap_latest);
+  backend.nightcapUpdates()->check();
+  if (!QTest::qWaitFor([&backend] { return !backend.nightcapUpdates()->error().isEmpty(); }, 5000)) {
+    std::fprintf(stderr, "[shots] a failed Nightcap check left no error\n");
+    ok = false;
+  } else {
+    dock_shot("nightcap-check-failed");
+  }
+  // 0.2.0 can install, and automatic updates (on by default) install it: the dock asks for a restart. That lasts
+  // until Nightcap restarts, so it comes last.
+  nightcap_answer("0.2.0", true, true);
+  backend.nightcapUpdates()->check();
+  if (!QTest::qWaitFor([&backend] { return backend.nightcapUpdates()->restartNeeded(); }, 5000)) {
+    std::fprintf(stderr, "[shots] Nightcap 0.2.0 did not install\n");
+    ok = false;
+  } else {
+    dock_shot("nightcap-restart");
   }
   // A second launch's page reaches the open window through Raise.
   app.Raise({}, QStringLiteral("settings"));

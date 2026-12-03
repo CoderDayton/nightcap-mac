@@ -31,7 +31,17 @@ Rectangle {
     signal aboutRequested
 
     implicitWidth: bar.compact ? Style.px(64) : Math.round(Math.max(Style.px(248), Math.min(Style.px(340), bar.room * 0.22)))
-    color: Qt.alpha(bar.solid, bar.fill)
+    // A touch lighter at the top, settling to the bar's own shade at the foot.
+    gradient: Gradient {
+        GradientStop {
+            position: 0
+            color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.055)), bar.fill)
+        }
+        GradientStop {
+            position: 0.55
+            color: Qt.alpha(bar.solid, bar.fill)
+        }
+    }
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Pages")
 
@@ -103,6 +113,16 @@ Rectangle {
                     color: Qt.alpha(Kirigami.Theme.textColor, brand.down ? Style.tint : brand.hovered ? Style.hover : 0)
                     border.width: brand.visualFocus ? 2 : 0
                     border.color: Kirigami.Theme.highlightColor
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Style.fast
+                        }
+                    }
+                }
+
+                HoverHandler {
+                    cursorShape: Qt.PointingHandCursor
                 }
 
                 QQC2.ToolTip.visible: brand.hovered
@@ -167,7 +187,22 @@ Rectangle {
                 color: Qt.alpha(Kirigami.Theme.textColor, search.down ? Style.tint : search.hovered ? Style.hover : Style.fill)
                 border.width: search.visualFocus ? 2 : 1
                 border.color: search.visualFocus ? Kirigami.Theme.highlightColor
-                    : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+                    : Qt.alpha(Kirigami.Theme.textColor, search.hovered ? Style.hairline * 1.6 : Style.hairline)
+
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Style.fast
+                    }
+                }
+                Behavior on border.color {
+                    ColorAnimation {
+                        duration: Style.fast
+                    }
+                }
+            }
+
+            HoverHandler {
+                cursorShape: Qt.PointingHandCursor
             }
 
             QQC2.ToolTip.visible: bar.compact && search.hovered
@@ -285,10 +320,9 @@ Rectangle {
                             Layout.fillWidth: true
                             Layout.topMargin: Style.unit * 3
                             Layout.leftMargin: Style.unit * 3
-                            text: entry.heading.toUpperCase()
-                            font.pixelSize: Style.px(11)
+                            text: entry.heading
+                            font.pixelSize: Style.textSmall
                             font.weight: Font.DemiBold
-                            font.letterSpacing: 0.6
                             color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
                             elide: Text.ElideRight
                             Accessible.role: Accessible.Heading

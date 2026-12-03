@@ -35,185 +35,75 @@ Rectangle {
     readonly property string error: dock.updates.downloadError !== "" ? dock.updates.downloadError
         : dock.launch.error !== "" ? dock.launch.error
         : dock.restart.error
-    readonly property string headline: dock.error !== "" ? dock.error
-        : dock.launch.starting ? qsTr("Starting Nightcap…")
-        : dock.restart.restarting ? qsTr("Restarting Nightcap…")
-        : dock.running ? (dock.restart.pending > 0 ? dock.restart.text : qsTr("Nightcap is running"))
-        : !dock.launch.available ? qsTr("Nightcap's game program wasn't found")
-        : !dock.updates.known ? qsTr("Looking for Roblox…")
-        : dock.missing ? qsTr("Roblox isn't installed")
-        : dock.updates.needsNightcap && dock.nightcap.newer
-            ? qsTr("Roblox %1 needs Nightcap %2").arg(dock.updates.newer).arg(dock.nightcap.latest)
-        : dock.updates.needsNightcap ? qsTr("Roblox %1 needs a Nightcap update that isn't out yet").arg(dock.updates.newer)
-        : dock.tooOld ? qsTr("Roblox %1 is too old to join games").arg(dock.updates.installedName)
-        : dock.updates.newer !== "" ? qsTr("Roblox %1 is out").arg(dock.updates.newer)
-        : qsTr("Ready to play")
-    readonly property string detail: dock.error !== "" ? qsTr("Click to dismiss")
-        : dock.running && (dock.tooOld || dock.updates.newer !== "") ? qsTr("It installs once the game closes")
-        : dock.running ? ""
-        : dock.missing ? qsTr("Download it to play")
-        : dock.updates.needsNightcap && dock.nightcap.newer ? qsTr("Update Nightcap in Settings, then Roblox follows")
-        : dock.updates.needsNightcap ? qsTr("Play still tries the Roblox you have")
-        : dock.tooOld ? qsTr("Download the new one to join games")
-        : dock.updates.newer !== "" ? qsTr("The one you have still joins games")
-        : ""
-    readonly property string tone: dock.error !== "" ? "bad"
-        : dock.canPlay ? "good"
-        : dock.running || dock.launch.starting ? "busy"
-        : "plain"
+    // What the dock reports, most pressing first; every line, the dot and the links follow from it.
+    readonly property string status: dock.error !== "" ? "error"
+        : dock.launch.starting ? "starting"
+        : dock.restart.restarting ? "restarting"
+        : dock.running ? "running"
+        : !dock.launch.available ? "noGame"
+        : !dock.updates.known ? "looking"
+        : dock.missing ? "missing"
+        : dock.updates.needsNightcap ? (dock.nightcap.newer ? "needsNightcapOut" : "needsNightcap")
+        : dock.tooOld ? "tooOld"
+        : dock.updates.newer !== "" ? "robloxNew"
+        : dock.nightcap.restartNeeded ? "nightcapRestart"
+        : dock.nightcap.installing ? "nightcapInstalling"
+        : dock.nightcap.error !== "" ? "nightcapFailed"
+        : dock.nightcap.newer ? "nightcapNew"
+        : "ready"
+    // [headline, second line, dot]. The dot: red when you can't play, orange when an update waits, green when
+    // all is current.
+    readonly property var view: {
+        const roblox = dock.updates.newer, have = dock.updates.installedName, latest = dock.nightcap.latest
+        switch (dock.status) {
+        case "error": return [dock.error, qsTr("Click to dismiss"), "bad"]
+        case "starting": return [qsTr("Starting Nightcap…"), "", "busy"]
+        case "restarting": return [qsTr("Restarting Nightcap…"), "", "busy"]
+        case "running":
+            return [dock.restart.pending > 0 ? dock.restart.text : qsTr("Nightcap is running"),
+                    dock.tooOld || roblox !== "" ? qsTr("It installs once the game closes") : "", "busy"]
+        case "noGame": return [qsTr("Nightcap's game program wasn't found"), "", "bad"]
+        case "looking": return [qsTr("Looking for Roblox…"), "", "plain"]
+        case "missing": return [qsTr("Roblox isn't installed"), qsTr("Download it to play"), "bad"]
+        case "needsNightcapOut":
+            return [qsTr("Roblox %1 needs Nightcap %2").arg(roblox).arg(latest),
+                    qsTr("Update Nightcap in Settings, then Roblox follows"), "warn"]
+        case "needsNightcap":
+            return [qsTr("Roblox %1 needs a Nightcap update that isn't out yet").arg(roblox),
+                    qsTr("Play still tries the Roblox you have"), "warn"]
+        case "tooOld":
+            return [qsTr("Roblox %1 is too old to join games").arg(have), qsTr("Download the new one to join games"), "bad"]
+        case "robloxNew":
+            return [qsTr("Roblox %1 is out").arg(roblox), qsTr("You have %1, which still joins games").arg(have), "warn"]
+        case "nightcapRestart": return [qsTr("Nightcap %1 is installed").arg(latest), qsTr("Restart Nightcap to use it"), "warn"]
+        case "nightcapInstalling": return [qsTr("Updating Nightcap…"), dock.nightcap.progress, "busy"]
+        case "nightcapFailed":
+            return [dock.nightcap.newer ? qsTr("Nightcap %1 is out").arg(latest) : qsTr("Ready to play"),
+                    qsTr("Nightcap update failed"), dock.nightcap.newer ? "warn" : "good"]
+        case "nightcapNew": return [qsTr("Nightcap %1 is out").arg(latest), qsTr("You have %1").arg(dock.nightcap.version), "warn"]
+        default:
+            return [qsTr("Ready to play"),
+                    latest !== "" ? qsTr("Roblox and Nightcap are up to date") : qsTr("Roblox is up to date"), "good"]
+        }
+    }
+    readonly property string headline: dock.view[0]
+    readonly property string detail: dock.view[1]
+    readonly property string tone: dock.view[2]
+    // Hovering the dot or the headline puts both versions on the second line; the links below stay put.
+    readonly property bool showVersions: (dotHover.hovered || headlineHover.hovered) && dock.error === ""
+    readonly property string versions: dock.missing || !dock.updates.known
+        ? qsTr("Nightcap %1").arg(dock.nightcap.version)
+        : qsTr("Roblox %1 · Nightcap %2").arg(dock.updates.installedName).arg(dock.nightcap.version)
 
-    // Something is happening, so the dock says what instead of showing the versions.
-    readonly property bool busy: dock.error !== "" || dock.launch.starting || dock.restart.restarting || dock.running
-        || !dock.launch.available
-    // Roblox "0.749.0.7491426" reads as "0.749", unless only the build number tells two apart.
-    readonly property bool robloxFull: dock.updates.newer !== ""
-        && dock.updates.newer.split(".").slice(0, 2).join(".") === dock.updates.installedName.split(".").slice(0, 2).join(".")
-
-    // Nightcap's line asks for the Updates card.
+    // The Update link asks for the Updates card.
     signal openUpdates()
 
-    function robloxVersion(version: string): string {
-        return dock.robloxFull ? version : version.split(".").slice(0, 2).join(".")
-    }
-
-    // One app in the stack: a dot with a halo, its name, its version, and a tag that's a button when there's
-    // something to do.
-    component AppLine: RowLayout {
-        id: line
-
-        property string name: ""
-        property string version: ""
-        // good, new, bad, busy or none.
-        property string tone: "none"
-        property string tag: ""
-        property bool acts: false
-        property bool actEnabled: true
-        property string tip: ""
-        readonly property color ink: line.tone === "good" ? Kirigami.Theme.positiveTextColor
-            : line.tone === "bad" ? Kirigami.Theme.negativeTextColor
-            : line.tone === "new" || line.tone === "busy" ? Kirigami.Theme.highlightColor
-            : Qt.alpha(Kirigami.Theme.textColor, Style.muted)
-
-        signal acted()
-
-        Layout.fillWidth: true
-        spacing: Style.unit * 2.5
-        Accessible.role: Accessible.StatusBar
-        Accessible.name: [line.name, line.version, line.tag].filter(part => part !== "").join(", ")
-        Accessible.description: line.tip
-
-        Item {
-            Layout.alignment: Qt.AlignVCenter
-            implicitWidth: Style.px(14)
-            implicitHeight: Style.px(14)
-
-            Rectangle {
-                id: halo
-
-                anchors.centerIn: parent
-                width: parent.width
-                height: width
-                radius: width / 2
-                color: line.ink
-                opacity: 0.2
-
-                SequentialAnimation on scale {
-                    running: line.tone === "busy" && line.visible
-                    loops: Animation.Infinite
-                    onRunningChanged: if (!running) halo.scale = 1
-
-                    NumberAnimation { from: 0.7; to: 1.25; duration: 900; easing.type: Easing.OutQuad }
-                    NumberAnimation { to: 0.7; duration: 900; easing.type: Easing.InQuad }
-                }
-            }
-            Rectangle {
-                anchors.centerIn: parent
-                width: Style.px(7)
-                height: width
-                radius: width / 2
-                color: line.ink
-            }
-        }
-        Words {
-            Layout.preferredWidth: nameMetrics.width + Style.unit * 2
-            text: line.name
-            font.pixelSize: Style.textBody
-            font.weight: Font.DemiBold
-        }
-        // A column of its own, kept when empty, so both tags start at the same place.
-        Words {
-            Layout.minimumWidth: versionMetrics.width
-            text: line.version
-            font.pixelSize: Style.textSmall
-            font.features: { "tnum": 1 }
-            opacity: Style.muted
-        }
-        // Tinted by the line's tone; filled and clickable when it's an action.
-        Rectangle {
-            id: chip
-
-            visible: line.tag !== ""
-            Layout.alignment: Qt.AlignVCenter
-            Layout.maximumWidth: Style.px(260)
-            implicitWidth: chipText.implicitWidth + Style.unit * 5
-            implicitHeight: Style.px(20)
-            radius: height / 2
-            color: Qt.alpha(line.ink, !line.acts ? 0.12 : chipHover.hovered && line.actEnabled ? 0.34 : 0.22)
-            border.width: line.acts ? 1 : 0
-            border.color: Qt.alpha(line.ink, 0.45)
-            opacity: line.acts && !line.actEnabled ? Style.dim : 1
-            Accessible.role: line.acts ? Accessible.Button : Accessible.StaticText
-            Accessible.name: line.tag
-            Accessible.onPressAction: if (line.acts && line.actEnabled) line.acted()
-            QQC2.ToolTip.visible: chipHover.hovered && line.tip !== ""
-            QQC2.ToolTip.text: line.tip
-            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-
-            Behavior on color {
-                ColorAnimation {
-                    duration: Style.fast
-                }
-            }
-            Words {
-                id: chipText
-
-                anchors.centerIn: parent
-                width: Math.min(implicitWidth, chip.width - Style.unit * 5)
-                text: line.acts ? line.tag + "  →" : line.tag
-                elide: Text.ElideRight
-                font.pixelSize: Style.textSmall
-                font.weight: Font.DemiBold
-                font.features: { "tnum": 1 }
-                color: line.tone === "none" ? Kirigami.Theme.textColor : line.ink
-            }
-            HoverHandler {
-                id: chipHover
-
-                cursorShape: line.acts && line.actEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            }
-            TapHandler {
-                enabled: line.acts && line.actEnabled
-                onTapped: line.acted()
-            }
-        }
-        Item {
-            Layout.fillWidth: true
-        }
-    }
-
-    TextMetrics {
-        id: nameMetrics
-
-        font.pixelSize: Style.textBody
-        font.weight: Font.DemiBold
-        text: qsTr("Nightcap")
-    }
-    TextMetrics {
-        id: versionMetrics
-
-        font.pixelSize: Style.textSmall
-        font.features: { "tnum": 1 }
-        text: "00.000.0"
+    function toneColor(tone: string): color {
+        return tone === "bad" ? Kirigami.Theme.negativeTextColor
+            : tone === "warn" ? Kirigami.Theme.neutralTextColor
+            : tone === "good" ? Kirigami.Theme.positiveTextColor
+            : tone === "busy" ? Kirigami.Theme.highlightColor
+            : Qt.alpha(Kirigami.Theme.textColor, Style.dim)
     }
 
     function dismiss() {
@@ -241,20 +131,53 @@ Rectangle {
 
         RowLayout {
             objectName: "dockStatus"
-            visible: !dock.downloading && dock.busy
+            visible: !dock.downloading
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             spacing: Style.unit * 2.5
 
-            Rectangle {
+            // One dot for both apps, in a soft halo that brightens while the status is hovered.
+            Item {
+                objectName: "dockDot"
                 Layout.alignment: Qt.AlignVCenter
-                implicitWidth: Style.px(8)
-                implicitHeight: Style.px(8)
-                radius: width / 2
-                color: dock.tone === "bad" ? Kirigami.Theme.negativeTextColor
-                    : dock.tone === "good" ? Kirigami.Theme.positiveTextColor
-                    : dock.tone === "busy" ? Kirigami.Theme.highlightColor
-                    : Qt.alpha(Kirigami.Theme.textColor, Style.dim)
+                implicitWidth: Style.px(16)
+                implicitHeight: Style.px(16)
+                Accessible.role: Accessible.Indicator
+                Accessible.name: dock.versions
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: width / 2
+                    color: dock.toneColor(dock.tone)
+                    opacity: dock.tone === "plain" ? 0 : dock.showVersions ? 0.3 : 0.18
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Style.normal
+                        }
+                    }
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: Style.fast
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Style.px(8)
+                    height: width
+                    radius: width / 2
+                    color: dock.toneColor(dock.tone)
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Style.normal
+                        }
+                    }
+                }
+                HoverHandler {
+                    id: dotHover
+                }
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -272,28 +195,67 @@ Rectangle {
                     color: dock.error !== "" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: dock.headline
+
+                    HoverHandler {
+                        id: headlineHover
+                    }
                 }
                 RowLayout {
-                    visible: !dock.narrow && (dock.detail !== "" || downloadNow.visible)
+                    visible: !dock.narrow && (dock.detail !== "" || downloadNow.visible || updateNightcap.visible
+                                              || dock.showVersions)
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: Style.unit * 2
 
                     Words {
-                        visible: dock.detail !== ""
-                        text: dock.detail
+                        visible: text !== ""
+                        text: dock.showVersions ? dock.versions : dock.detail
                         elide: Text.ElideRight
                         maximumLineCount: 1
                         font.pixelSize: Style.textSmall
                         color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
                     }
+                    // Hover for why the Nightcap update failed.
+                    Rectangle {
+                        visible: dock.status === "nightcapFailed" && !dock.showVersions
+                        implicitWidth: Style.px(15)
+                        implicitHeight: Style.px(15)
+                        radius: width / 2
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Qt.alpha(Kirigami.Theme.textColor, whyHover.hovered ? 0.7 : Style.muted)
+                        QQC2.ToolTip.visible: whyHover.hovered
+                        QQC2.ToolTip.text: dock.nightcap.error
+                        QQC2.ToolTip.delay: 0
+
+                        Words {
+                            anchors.centerIn: parent
+                            text: "?"
+                            font.pixelSize: Style.px(10)
+                            font.weight: Font.DemiBold
+                            color: parent.border.color
+                        }
+                        HoverHandler {
+                            id: whyHover
+                        }
+                    }
                     LinkButton {
                         id: downloadNow
 
                         objectName: "downloadNow"
-                        visible: dock.error === "" && (dock.updates.newer !== "" || dock.missing) && !dock.running
-                            && !dock.updates.needsNightcap
+                        visible: ["missing", "tooOld", "robloxNew"].includes(dock.status) && !dock.showVersions
                         enabled: dock.updates.canDownload
                         text: qsTr("Download")
                         onClicked: dock.updates.download()
+                    }
+                    LinkButton {
+                        id: updateNightcap
+
+                        objectName: "updateNightcap"
+                        visible: (["needsNightcapOut", "nightcapNew"].includes(dock.status)
+                                  || dock.status === "nightcapFailed" && dock.nightcap.newer) && !dock.showVersions
+                        text: qsTr("Update")
+                        onClicked: dock.openUpdates()
                     }
                 }
             }
@@ -301,66 +263,6 @@ Rectangle {
             TapHandler {
                 enabled: dock.error !== ""
                 onTapped: dock.dismiss()
-            }
-        }
-        // At rest: Roblox and Nightcap stacked, each with its version and where it stands.
-        ColumnLayout {
-            objectName: "dockApps"
-            visible: !dock.downloading && !dock.busy
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            spacing: Style.unit * 1.5
-
-            AppLine {
-                readonly property string installed: dock.updates.installedName
-                readonly property string newer: dock.updates.newer
-
-                objectName: "robloxLine"
-                name: qsTr("Roblox")
-                version: dock.updates.known && !dock.missing ? dock.robloxVersion(installed) : ""
-                tone: !dock.updates.known ? "none"
-                    : dock.missing ? "new"
-                    : dock.tooOld ? "bad"
-                    : newer !== "" ? "new"
-                    : "good"
-                tag: !dock.updates.known ? qsTr("Looking…")
-                    : dock.missing ? qsTr("Download")
-                    : dock.updates.needsNightcap ? qsTr("%1 needs a newer Nightcap").arg(dock.robloxVersion(newer))
-                    : newer !== "" ? qsTr("Get %1").arg(dock.robloxVersion(newer))
-                    : qsTr("Up to date")
-                acts: dock.updates.known && (dock.missing || newer !== "") && !dock.updates.needsNightcap
-                actEnabled: dock.updates.canDownload
-                tip: !dock.updates.known ? ""
-                    : dock.missing ? qsTr("Roblox isn't installed; Download gets it")
-                    : dock.tooOld ? qsTr("Roblox %1 is too old to join games; %2 is out").arg(installed).arg(newer)
-                    : newer !== "" ? qsTr("Roblox %1 is out; you have %2, which still joins games").arg(newer).arg(installed)
-                    : qsTr("Roblox %1").arg(installed)
-                onActed: dock.updates.download()
-            }
-            AppLine {
-                readonly property bool settling: dock.nightcap.installing || dock.nightcap.restartNeeded
-
-                objectName: "nightcapLine"
-                name: qsTr("Nightcap")
-                version: dock.nightcap.version
-                tone: settling ? "busy"
-                    : dock.nightcap.newer ? "new"
-                    : dock.nightcap.latest !== "" ? "good"
-                    : "none"
-                tag: dock.nightcap.installing ? (dock.nightcap.percent >= 0
-                        ? qsTr("Updating %1%").arg(dock.nightcap.percent) : qsTr("Updating…"))
-                    : dock.nightcap.restartNeeded ? qsTr("Restart to finish")
-                    : dock.nightcap.newer ? qsTr("Update to %1").arg(dock.nightcap.latest)
-                    : dock.nightcap.error !== "" ? qsTr("Couldn't check")
-                    : dock.nightcap.latest !== "" ? qsTr("Up to date")
-                    : ""
-                acts: dock.nightcap.newer && !settling
-                tip: dock.nightcap.restartNeeded ? dock.nightcap.message
-                    : dock.nightcap.installing ? dock.nightcap.progress
-                    : dock.nightcap.error !== "" ? dock.nightcap.error
-                    : dock.nightcap.newer ? qsTr("Nightcap %1 is out; Update opens it in Settings").arg(dock.nightcap.latest)
-                    : ""
-                onActed: dock.openUpdates()
             }
         }
         ColumnLayout {
