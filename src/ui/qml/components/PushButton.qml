@@ -23,13 +23,16 @@ T.Button {
         : control.primary ? Kirigami.Theme.highlightedTextColor
         : control.danger ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
     readonly property color tone: control.danger ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+    // 0 at rest, 1 hovered, 2 pressed.
+    readonly property int stage: !control.enabled ? 0 : control.down ? 2 : control.hovered ? 1 : 0
 
+    hoverEnabled: true
     implicitWidth: Math.max(Style.control, implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Style.control
     leftPadding: control.text === "" ? 0 : Style.unit * 3
     rightPadding: leftPadding
     font.pixelSize: Style.textBody
-    font.weight: control.primary ? Font.DemiBold : Font.Normal
+    font.weight: control.primary ? Font.DemiBold : Font.Medium
     Accessible.name: control.text !== "" ? control.text : control.tip
     Accessible.description: control.text !== "" ? control.tip : ""
 
@@ -64,16 +67,32 @@ T.Button {
         }
     }
 
+    // Flat, solid faces that step up on hover and down on press. Primary: the accent itself. Plain and danger:
+    // an opaque surface over the window, red-tinted for danger. Quiet: no face until hovered.
     background: Rectangle {
+        objectName: "buttonFace"
         radius: Style.radiusSmall
-        color: !control.enabled ? Qt.alpha(Kirigami.Theme.textColor, control.quiet ? 0 : Style.hover)
-            : control.primary
-            ? Qt.alpha(Kirigami.Theme.highlightColor, control.down ? 0.8 : control.hovered ? 0.9 : 1)
-            : Qt.alpha(control.tone, control.down ? Style.tint : control.hovered ? Style.hover
-                : control.quiet ? 0 : Style.fill)
-        border.width: control.visualFocus ? 2 : control.quiet || control.primary && control.enabled ? 0 : 1
+        color: control.primary && control.enabled
+            ? [Kirigami.Theme.highlightColor, Qt.lighter(Kirigami.Theme.highlightColor, 1.12),
+               Qt.darker(Kirigami.Theme.highlightColor, 1.14)][control.stage]
+            : control.quiet && control.stage === 0 ? "transparent"
+            : Qt.tint(Kirigami.Theme.backgroundColor,
+                      Qt.alpha(control.tone, [control.quiet ? 0 : 0.07, 0.12, 0.17][control.stage]))
+        border.width: control.visualFocus ? 2 : control.primary && control.enabled || control.quiet ? 0 : 1
         border.color: control.visualFocus ? Kirigami.Theme.highlightColor
-            : Qt.alpha(control.enabled ? control.tone : Kirigami.Theme.textColor, Style.hairline)
+            : Qt.alpha(control.tone, !control.enabled ? 0.08 : control.danger ? [0.3, 0.45, 0.45][control.stage]
+                       : [0.13, 0.22, 0.22][control.stage])
+
+        Behavior on color {
+            ColorAnimation {
+                duration: Style.fast
+            }
+        }
+        Behavior on border.color {
+            ColorAnimation {
+                duration: Style.fast
+            }
+        }
     }
 
     QQC2.ToolTip.visible: control.tip !== "" && control.text === "" && control.hovered

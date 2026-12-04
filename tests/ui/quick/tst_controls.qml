@@ -245,6 +245,33 @@ TestCase {
         compare(setting.value, before)
     }
 
+    Component {
+        id: buttonComponent
+
+        PushButton {
+            text: "Apply"
+        }
+    }
+
+    // A button's face answers the pointer: one step up on hover, another on press, back at rest.
+    function test_a_button_face_steps_with_hover_and_press() {
+        const button = createTemporaryObject(buttonComponent, testCase, {"x": 20, "y": 20})
+        const face = findChild(button, "buttonFace")
+        verify(face !== null)
+        mouseMove(testCase, 0, 0)
+        tryCompare(button, "stage", 0)
+        const rest = face.color.toString()
+        mouseMove(button, button.width / 2, button.height / 2)
+        tryCompare(button, "stage", 1)
+        tryVerify(() => face.color.toString() !== rest)
+        mousePress(button, button.width / 2, button.height / 2)
+        tryCompare(button, "stage", 2)
+        mouseRelease(button, button.width / 2, button.height / 2)
+        mouseMove(testCase, 0, 0)
+        tryCompare(button, "stage", 0)
+        tryVerify(() => face.color.toString() === rest, 3000, face.color + " " + rest)
+    }
+
     function test_an_action_reports_its_key() {
         const setting = harness.first(SettingItem.Action)
         const row = make(setting)
