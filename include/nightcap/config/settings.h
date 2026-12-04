@@ -66,7 +66,7 @@ struct LauncherSettings {
   bool remove_closed_servers = false;
   bool play_time = true;
   bool system_title_bar = false;
-  int corner_radius = 0;
+  int corner_radius = 7;
   int window_opacity = 100;
   int text_size = 100;
   bool desktop_colors = false;
