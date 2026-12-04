@@ -17,7 +17,7 @@ T.Button {
     readonly property color ink: item.current ? Style.accentInk : Kirigami.Theme.textColor
 
     implicitWidth: item.compact ? Style.px(40) : row.implicitWidth + Style.unit * 6
-    implicitHeight: Style.px(38)
+    implicitHeight: Style.px(36)
     font.pixelSize: Style.textBody
     font.weight: item.current ? Font.DemiBold : Font.Medium
     // Gives a little under the pointer, and springs back.

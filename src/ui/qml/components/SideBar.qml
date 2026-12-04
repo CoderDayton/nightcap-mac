@@ -22,7 +22,7 @@ Rectangle {
     property real room: 0
     // How solid the background is, from launcher.window_opacity.
     property real fill: 1
-    // The bar's colour at full opacity, also for the fade that hides entries.
+    // The bar's colour at full opacity.
     readonly property color solid: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.03))
     signal picked(int index)
     signal homeRequested
@@ -45,6 +45,10 @@ Rectangle {
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Pages")
 
+    HoverHandler {
+        id: pointer
+    }
+
     Rectangle {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
@@ -59,13 +63,15 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: bar.compact ? Style.unit * 3 : Style.unit * 3.5
         anchors.rightMargin: (bar.compact ? Style.unit * 3 : Style.unit * 3.5) + 1
+        // The dock below already sets the list apart.
+        anchors.bottomMargin: Style.unit
         spacing: Style.unit
 
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: bar.compact ? 0 : Style.unit * 2
             Layout.topMargin: Style.unit
-            Layout.bottomMargin: Style.unit * 3
+            Layout.bottomMargin: Style.unit * 2
             spacing: Style.unit * 2
 
             ColumnLayout {
@@ -136,7 +142,7 @@ Rectangle {
 
             visible: bar.pagesShown
             Layout.fillWidth: true
-            Layout.bottomMargin: Style.unit * 4
+            Layout.bottomMargin: Style.unit * 3
             implicitHeight: Style.px(38)
             font.pixelSize: Style.textBody
             Accessible.name: qsTr("Search settings")
@@ -210,7 +216,7 @@ Rectangle {
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
-        // Ten entries and three headings outgrow a short window; the list scrolls then.
+        // Every entry fits at the launcher's first size; a shorter window scrolls the list.
         Flickable {
             id: list
 
@@ -224,55 +230,37 @@ Rectangle {
             clip: list.interactive
             // At the sidebar's edge, clear of the entries, instead of inside the column's margin.
             QQC2.ScrollBar.vertical: Scroller {
+                id: scroller
+
+                objectName: "pageScroller"
                 parent: bar
                 x: bar.width - width - 2
                 y: content.y + list.y
                 height: list.height
+                implicitWidth: Style.px(8)
+                near: pointer.hovered && list.contains(list.mapFromItem(bar, pointer.point.position))
                 policy: list.interactive ? QQC2.ScrollBar.AsNeeded : QQC2.ScrollBar.AlwaysOff
             }
 
-            // A faded edge and a chevron while entries hide below; clicking it scrolls to the end.
-            Rectangle {
+            // Moves the list without leaving it `moving`, so the next click reaches the entry under it.
+            Kirigami.WheelHandler {
+                target: list
+                onWheel: scroller.poke()
+            }
+
+            // An arrow while entries hide below. It takes no input, so the entry under it gets every click.
+            Glyph {
                 id: more
 
                 objectName: "moreHint"
                 parent: list
-                anchors.left: parent.left
-                anchors.right: parent.right
+                anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
-                height: Style.px(40)
-                opacity: list.interactive && list.contentY + list.height < list.contentHeight - 1 ? 1 : 0
-                visible: more.opacity > 0
-                // Over a see-through bar the fade would stack into a darker band, so only the chevron shows.
-                gradient: Gradient {
-                    GradientStop { position: 0; color: Qt.alpha(bar.solid, 0) }
-                    GradientStop { position: 0.7; color: bar.fill < 1 ? Qt.alpha(bar.solid, 0) : bar.solid }
-                }
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: Style.normal
-                    }
-                }
-
-                Glyph {
-                    id: chevron
-
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: Style.unit
-                    name: "chevron"
-                    size: 16
-                    opacity: 0.45
-                }
-                // Only the chevron takes clicks, so the half-shown entry under the fade stays clickable.
-                MouseArea {
-                    anchors.centerIn: chevron
-                    width: Style.px(32)
-                    height: Style.px(24)
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: list.contentY = list.contentHeight - list.height
-                }
+                anchors.bottomMargin: Style.unit
+                visible: list.interactive && list.contentY + list.height < list.contentHeight - 1
+                name: "chevron"
+                size: 16
+                opacity: 0.45
             }
 
             ColumnLayout {
@@ -318,7 +306,7 @@ Rectangle {
                         Words {
                             visible: !bar.compact && entry.heading !== ""
                             Layout.fillWidth: true
-                            Layout.topMargin: Style.unit * 3
+                            Layout.topMargin: Style.unit * 2
                             Layout.leftMargin: Style.unit * 3
                             text: entry.heading
                             font.pixelSize: Style.textSmall

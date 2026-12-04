@@ -80,8 +80,11 @@ TestCase {
         }
     }
 
-    // The entry half-hidden under the "more below" fade still takes a click off the chevron.
-    function test_the_entry_under_the_more_fade_takes_clicks() {
+    function test_the_entry_under_the_more_arrow_takes_clicks_data() {
+        return [{tag: "beside the arrow", x: 30}, {tag: "on the arrow", x: -1}]
+    }
+    // The entry half-hidden under the "more below" arrow takes every click, the arrow's spot included.
+    function test_the_entry_under_the_more_arrow_takes_clicks(data) {
         const bar = createTemporaryObject(sideBarComponent, testCase, {width: 260, height: 320})
         waitForRendering(bar)
         const list = findChild(bar, "pageList")
@@ -89,7 +92,7 @@ TestCase {
         const nav = findChild(bar, "navColumn")
         verify(list.interactive)
         tryVerify(() => more.visible)
-        const x = 30
+        const x = data.x < 0 ? more.width / 2 : data.x
         const y = more.height - 8
         const entryAt = (item, point) => {
             for (const child of item.children) {
@@ -118,6 +121,54 @@ TestCase {
         mouseClick(more, x, y)
         compare(spy.count, 1)
         compare(list.contentY, before)
+    }
+
+    // A click straight after a wheel scroll opens the entry under it.
+    function test_an_entry_takes_a_click_right_after_a_wheel_scroll() {
+        const bar = createTemporaryObject(sideBarComponent, testCase, {width: 260, height: 320})
+        waitForRendering(bar)
+        const list = findChild(bar, "pageList")
+        verify(list.interactive)
+        const spy = createTemporaryQmlObject("import QtTest; SignalSpy { signalName: \"picked\" }", testCase)
+        spy.target = bar
+        mouseWheel(list, list.width / 2, list.height / 2, 0, -240)
+        verify(list.contentY > 0)
+        // The lowest entry in view, where the list just scrolled to.
+        let spot = null
+        const lowest = item => {
+            for (const child of item.children) {
+                if (child instanceof NavItem && child.visible) {
+                    const centre = child.mapToItem(list, child.width / 2, child.height / 2)
+                    if (centre.y > 0 && centre.y < list.height && (spot === null || centre.y > spot.y))
+                        spot = centre
+                }
+                lowest(child)
+            }
+        }
+        lowest(findChild(bar, "navColumn"))
+        verify(spot !== null, "an entry is in view after the scroll")
+        mouseClick(list, spot.x, spot.y)
+        compare(spy.count, 1)
+    }
+
+    // Pointing at the list shows its scroll bar, before any scrolling.
+    function test_pointing_at_the_list_shows_its_scroll_bar() {
+        const height = window.height
+        window.height = 420
+        try {
+            const bar = findChild(window.contentItem, "sideBar")
+            const list = findChild(bar, "pageList")
+            const scroller = findChild(bar, "pageScroller")
+            tryVerify(() => list.interactive)
+            mouseMove(bar, bar.width / 2, 4)
+            tryVerify(() => !scroller.shown)
+            mouseMove(list, list.width / 2, list.height / 2)
+            tryVerify(() => scroller.shown)
+            mouseMove(bar, bar.width / 2, 4)
+            tryVerify(() => !scroller.shown)
+        } finally {
+            window.height = height
+        }
     }
 
     function test_an_icon_only_button_centres_its_icon() {

@@ -18,8 +18,11 @@ T.ScrollBar {
     }
 
     property bool scrolled: false
+    // The pointer is over what the bar scrolls; the view sets this when it wants the bar shown then.
+    property bool near: false
     readonly property bool shown: bar.policy === T.ScrollBar.AlwaysOn
-        || (bar.policy === T.ScrollBar.AsNeeded && bar.size < 1 && (bar.active || bar.hovered || bar.scrolled))
+        || (bar.policy === T.ScrollBar.AsNeeded && bar.size < 1
+            && (bar.active || bar.hovered || bar.scrolled || bar.near))
 
     implicitWidth: Style.px(10)
     implicitHeight: Style.px(10)
