@@ -76,7 +76,6 @@
 #endif
 #include "nightcap/runtime/helper_program.h"
 #include "cookie_storage.h"
-#include "culling_flags.h"
 #include "thumbnail_flags.h"
 #ifdef NIGHTCAP_HAS_VR
 #include "vr_launch.h"
@@ -1531,8 +1530,6 @@ int main(int argc, char** argv, char** envp) {
     nightcap::run::install_flag_allowance(linker.images().front().header_address, update_flags);
     static const std::vector<std::string_view> thumbnail_flags = nightcap::run::ThumbnailFlagNames();
     nightcap::run::install_flag_allowance(linker.images().front().header_address, thumbnail_flags);
-    static const std::vector<std::string_view> culling_flags = nightcap::run::CullingFlagNames();
-    nightcap::run::install_flag_allowance(linker.images().front().header_address, culling_flags);
   }
 #ifdef NIGHTCAP_HAS_VR
   if (session) session->vr = nightcap::run::StartVr(session->settings.vr, linker.images().front().header_address, headless);
