@@ -20,8 +20,16 @@ TEST(ThumbnailFlagsTest, FetchesOneThumbnailBatchAtATime) {
   EXPECT_EQ(flags.at("FIntOther"), "3");
 }
 
+// Roblox allows 5 batch requests a second per address.
+TEST(ThumbnailFlagsTest, StartsAtMostFourBatchesASecond) {
+  EXPECT_EQ(Added(nlohmann::json::object()).at("DFIntBatchThumbnailJobRunsPerSecond"), "4");
+}
+
 TEST(ThumbnailFlagsTest, KeepsTheUsersOwnValue) {
-  EXPECT_EQ(Added({{"DFIntBatchThumbnailMaxReqests", "4"}}).at("DFIntBatchThumbnailMaxReqests"), "4");
+  const nlohmann::json flags =
+      Added({{"DFIntBatchThumbnailMaxReqests", "4"}, {"DFIntBatchThumbnailJobRunsPerSecond", "30"}});
+  EXPECT_EQ(flags.at("DFIntBatchThumbnailMaxReqests"), "4");
+  EXPECT_EQ(flags.at("DFIntBatchThumbnailJobRunsPerSecond"), "30");
 }
 
 // A flag the client is not told to accept is silently dropped.

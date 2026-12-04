@@ -5,22 +5,35 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
+#include <utility>
+
 namespace nightcap::run {
 namespace {
 
-// The batch thumbnail fetcher's requests in flight. 20 requests one after another all succeed; 50 at once
-// got 45 refusals.
-constexpr const char* kMaxRequests = "DFIntBatchThumbnailMaxReqests";
+// thumbnails.roblox.com/v1/batch allows 5 requests a second per address (x-ratelimit-limit: 5;w=1). A 429
+// makes the client hold every queued request to it for Retry-After (5 s) and then fail them, and the
+// fetcher never asks again. One batch in flight, started at most 4 times a second, stays under it.
+constexpr std::array<std::pair<const char*, const char*>, 2> kFlags = {{
+    {"DFIntBatchThumbnailMaxReqests", "1"},
+    {"DFIntBatchThumbnailJobRunsPerSecond", "4"},
+}};
 
 }
 
 std::string AddThumbnailFlags(std::string_view json) {
   nlohmann::json flags = nlohmann::json::parse(json, nullptr, false);
   if (!flags.is_object()) return std::string(json);
-  if (!flags.contains(kMaxRequests)) flags[kMaxRequests] = "1";
+  for (const auto& [name, value] : kFlags) {
+    if (!flags.contains(name)) flags[name] = value;
+  }
   return flags.dump();
 }
 
-std::vector<std::string_view> ThumbnailFlagNames() { return {kMaxRequests}; }
+std::vector<std::string_view> ThumbnailFlagNames() {
+  std::vector<std::string_view> names;
+  for (const auto& [name, value] : kFlags) names.emplace_back(name);
+  return names;
+}
 
 }

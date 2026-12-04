@@ -17,8 +17,9 @@ This file lists Nightcap Mac's releases.
 - Your mic reaches voice chat every 10 ms, evenly, instead of in choppy bursts.
 - A terminal that stops reading never stalls the game; the session log keeps all of its output.
 - Games see each monitor's size at 96 dpi, so their UI is laid out for the screen you play on.
-- Thumbnails are fetched one batch at a time (`DFIntBatchThumbnailMaxReqests` 1), so a page full of
-  images no longer trips Roblox's rate limit and stays blank. A value in your FFlags still wins.
+- Thumbnails are fetched one batch at a time, at most 4 a second (`DFIntBatchThumbnailMaxReqests` 1,
+  `DFIntBatchThumbnailJobRunsPerSecond` 4), so paging quickly through images no longer trips Roblox's
+  rate limit and leaves them blank. A value in your FFlags still wins.
 
 ### Launcher
 
