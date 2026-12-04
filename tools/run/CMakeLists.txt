@@ -21,6 +21,7 @@ add_library(nightcap_client_patches STATIC
   patches/network/quic_ping.cc
   patches/vr/app.cc
   patches/vr/device.cc
+  thumbnail_flags.cc
   update_prompt.cc
   vr_flags.cc)
 target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
