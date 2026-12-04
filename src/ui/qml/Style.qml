@@ -36,7 +36,7 @@ QtObject {
     readonly property real hover: 0.09
     readonly property real tint: 0.16
     readonly property real muted: 0.68
-    readonly property real dim: 0.5
+    readonly property real dim: 0.6
     // The accent for text and icons: its lightness moves away from the
     // background, hue kept, until it reaches 7:1 contrast, so a dark accent on
     // a dark theme stays bright.

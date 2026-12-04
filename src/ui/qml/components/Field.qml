@@ -41,7 +41,8 @@ T.TextField {
     color: Kirigami.Theme.textColor
     selectionColor: Kirigami.Theme.highlightColor
     selectedTextColor: Kirigami.Theme.highlightedTextColor
-    placeholderTextColor: Qt.alpha(Kirigami.Theme.textColor, 0.45)
+    // A disabled field fades as a whole; its placeholder keeps its strength so it stays readable.
+    placeholderTextColor: Qt.alpha(Kirigami.Theme.textColor, field.enabled ? 0.45 : 0.45 / Style.dim)
     selectByMouse: true
     opacity: field.enabled ? 1 : Style.dim
     Accessible.name: field.name
