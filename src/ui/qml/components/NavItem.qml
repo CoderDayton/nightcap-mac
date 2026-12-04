@@ -14,7 +14,9 @@ T.Button {
     property bool current: false
     property bool compact: false
     property string shortcut: ""
-    readonly property color ink: item.current ? Style.accentInk : Kirigami.Theme.textColor
+    // The current page's ink: the text color with a hint of the accent, so it reads clearly on its fill.
+    readonly property color ink: item.current ? Qt.tint(Style.accentInk, Qt.alpha(Kirigami.Theme.textColor, 0.8))
+        : Kirigami.Theme.textColor
 
     implicitWidth: item.compact ? Style.px(40) : row.implicitWidth + Style.unit * 6
     implicitHeight: Style.px(36)
