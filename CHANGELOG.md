@@ -45,7 +45,7 @@ This file lists Nightcap Mac's releases.
   the longer cards. Ctrl+F searches every setting and FFlag, with matches marked and the keyboard
   doing the rest.
 - FFlag editor with descriptions, dropped-flag marks and presets.
-- The running game picks up the stick deadzone, memory limit, GameMode, sharpening, the VR frame
+- The running game picks up the stick deadzone, memory limit, sharpening, the VR frame
   rate limit, hand pose, hand tilt and world scale, the window title and Discord's text, images and
   join button as soon as you change them, with no restart.
 - Light, dark and system themes, kept in step with the in-game choice.

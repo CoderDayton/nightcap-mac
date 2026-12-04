@@ -10,7 +10,9 @@
 #include <vector>
 
 #include "nightcap/base/result.h"
+#include "nightcap/config/load.h"
 #include "nightcap/config/settings.h"
+#include "nightcap/runtime/env.h"
 
 namespace nightcap::session {
 
@@ -22,13 +24,22 @@ bool SameLive(const config::Settings& a, const config::Settings& b);
 config::Settings FollowLive(config::Settings current, const config::Settings& seen, const config::Settings& read,
                             const std::vector<std::string>& rejected);
 
-// Follows config.yaml on its own thread and calls `apply` once the live settings change.
+// config.yaml read once at launch: `loaded` with the environment's overrides, `file` with only the file's own
+// values, for LiveConfig to tell later saves from what the game started with.
+struct LaunchConfig {
+  config::LoadResult loaded;
+  config::Settings file;
+};
+LaunchConfig LoadAtLaunch(const runtime::Environment& environment, const std::filesystem::path& path);
+
+// Follows config.yaml on its own thread and calls `apply` once the live settings change, starting with any
+// change saved since `file` was read.
 class LiveConfig {
  public:
   using Apply = std::function<void(const config::Settings& before, const config::Settings& after)>;
 
-  static Result<std::unique_ptr<LiveConfig>> Start(std::filesystem::path file, const config::Settings& launched,
-                                                   Apply apply);
+  static Result<std::unique_ptr<LiveConfig>> Start(std::filesystem::path path, const config::Settings& launched,
+                                                   const config::Settings& file, Apply apply);
   ~LiveConfig();
   LiveConfig(const LiveConfig&) = delete;
   LiveConfig& operator=(const LiveConfig&) = delete;

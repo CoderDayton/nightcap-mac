@@ -36,10 +36,15 @@ auto Display(const DiscordRpcSettings& s) {
 bool SameDiscordDisplay(const DiscordRpcSettings& a, const DiscordRpcSettings& b) { return Display(a) == Display(b); }
 
 bool GameFollowsLive(std::string_view key) {
-  constexpr std::string_view kKeys[] = {
-      "input.controller_deadzone", "performance.memory_limit_mb", "performance.gamemode", "graphics.sharpness",
-      "graphics.sharpen_without_upscaler", "vr.frame_rate_limit", "vr.hand_pose", "vr.hand_pitch",
-      "vr.world_scale", "window.title"};
+  constexpr std::string_view kKeys[] = {"input.controller_deadzone",
+                                        "performance.memory_limit_mb",
+                                        "graphics.sharpness",
+                                        "graphics.sharpen_without_upscaler",
+                                        "vr.frame_rate_limit",
+                                        "vr.hand_pose",
+                                        "vr.hand_pitch",
+                                        "vr.world_scale",
+                                        "window.title"};
   constexpr std::string_view kDiscord = "integrations.discord_rpc.";
   // A new app or the on/off switch needs another connection to Discord.
   if (key.starts_with(kDiscord)) {

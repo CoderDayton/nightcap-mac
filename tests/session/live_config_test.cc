@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "nightcap/config/key_table.h"
+#include "support/environment.h"
 #include "support/scratch.h"
 
 namespace nightcap::session {
@@ -29,6 +30,8 @@ TEST(FollowLive, FollowsExactlyTheKeysTheLauncherCallsLive) {
   }
   EXPECT_GT(live, 10);
   EXPECT_FALSE(FollowsLive("integrations.discord_rpc.enabled"));
+  // libgamemode works on the threads it finds when asked, so it is only asked at launch.
+  EXPECT_FALSE(FollowsLive("performance.gamemode"));
 }
 
 TEST(FollowLive, TakesOnlyTheLiveSettingsTheFileChanged) {
@@ -78,17 +81,47 @@ TEST(FollowLive, DiscordFollowsWhatItShowsButNotItsSwitchOrApp) {
             seen.discord_rpc.text.playing);
 }
 
+TEST(FollowLive, ARefusedDiscordValueHoldsBackOnlyItself) {
+  config::Settings seen;
+  config::Settings read = seen;
+  read.discord_rpc.text.playing = "In {place_name}";
+  read.discord_rpc.join_button_label = "Come along";
+  const config::Settings next = FollowLive(seen, seen, read, {"integrations.discord_rpc.images.large"});
+  EXPECT_EQ(next.discord_rpc.text.playing, "In {place_name}");
+  EXPECT_EQ(next.discord_rpc.join_button_label, "Come along");
+  EXPECT_EQ(next.discord_rpc.images.large, seen.discord_rpc.images.large);
+}
+
+TEST(LoadAtLaunch, KeepsTheFilesOwnValuesBesideTheEnvironments) {
+  test_support::ScratchDir scratch;
+  const std::filesystem::path file = scratch.path() / "config.yaml";
+  WriteFile(file, "version: 1\ninput:\n  controller_deadzone: 10\nwindow:\n  title: Mine\n");
+  const test_support::MapEnvironment environment({{"NIGHTCAP_WIN_TITLE", "From the shell"}});
+  const LaunchConfig launch = LoadAtLaunch(environment, file);
+  ASSERT_TRUE(launch.loaded) << launch.loaded.error;
+  EXPECT_EQ(launch.loaded.settings.window.title, "From the shell");
+  EXPECT_EQ(launch.file.window.title, "Mine");
+  EXPECT_EQ(launch.file.input.controller_deadzone, 10);
+
+  WriteFile(file, "version: 1\ninput: [\n");
+  const LaunchConfig broken = LoadAtLaunch(environment, file);
+  EXPECT_FALSE(broken.loaded);
+  EXPECT_NE(broken.loaded.error.find("config.yaml"), std::string::npos) << broken.loaded.error;
+}
+
 class LiveConfigTest : public ::testing::Test {
  protected:
   std::filesystem::path File() const { return scratch_.path() / "nightcap/config.yaml"; }
   void Write(std::string_view text) const { WriteFile(File(), text); }
 
-  std::unique_ptr<LiveConfig> Start(const config::Settings& launched) {
-    auto started = LiveConfig::Start(File(), launched, [this](const config::Settings&, const config::Settings& after) {
-      const std::lock_guard guard(lock_);
-      applied_.push_back(after);
-      changed_.notify_all();
-    });
+  std::unique_ptr<LiveConfig> Start(const config::Settings& launched) { return Start(launched, launched); }
+  std::unique_ptr<LiveConfig> Start(const config::Settings& launched, const config::Settings& file) {
+    auto started =
+        LiveConfig::Start(File(), launched, file, [this](const config::Settings&, const config::Settings& after) {
+          const std::lock_guard guard(lock_);
+          applied_.push_back(after);
+          changed_.notify_all();
+        });
     EXPECT_TRUE(started) << (started ? "" : started.error().message);
     return started ? std::move(*started) : nullptr;
   }
@@ -122,6 +155,18 @@ TEST_F(LiveConfigTest, AppliesALiveChangeAndSkipsTheRest) {
 
   Write("version: 1\ninput: [\n");
   EXPECT_FALSE(Next(std::chrono::milliseconds(400))) << "a broken file was applied";
+}
+
+// Saved between the game reading the file and the watch starting, as while the game loads.
+TEST_F(LiveConfigTest, AppliesAChangeSavedBeforeTheWatchStarted) {
+  Write("version: 1\n");
+  const config::Settings launched;
+  Write("version: 1\ninput:\n  controller_deadzone: 20\n");
+  const std::unique_ptr<LiveConfig> live = Start(launched);
+  ASSERT_NE(live, nullptr);
+  const std::optional<config::Settings> after = Next(std::chrono::seconds(3));
+  ASSERT_TRUE(after) << "the save made while the game loaded was dropped";
+  EXPECT_EQ(after->input.controller_deadzone, 20);
 }
 
 TEST_F(LiveConfigTest, StopsPromptly) {

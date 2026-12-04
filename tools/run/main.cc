@@ -368,6 +368,8 @@ struct Session {
   nightcap::runtime::RobloxDataLock data_lock;
   nightcap::diagnostics::SessionLog log;
   nightcap::config::Settings settings;
+  // What config.yaml itself said at launch, without the environment's overrides.
+  nightcap::config::Settings file_settings;
   std::shared_ptr<nightcap::instance::Channel> channel;
   std::optional<nightcap::diagnostics::SupportWatch> support_watch;
   bool vr = false;
@@ -488,18 +490,14 @@ void apply_live_settings(const nightcap::config::Settings& before, const nightca
       if (const auto started = watch_memory->start(static_cast<std::uint64_t>(after.performance.memory_limit_mb) << 20);
           started) {
         performance.memory_limit = std::move(watch_memory);
+        std::fprintf(stderr, "[nightcap] memory limit: %lld MiB\n",
+                     static_cast<long long>(after.performance.memory_limit_mb));
       } else {
         std::fprintf(stderr, "[nightcap] memory limit: %s\n", started.error().message.c_str());
       }
+    } else {
+      std::fputs("[nightcap] memory limit: off\n", stderr);
     }
-    std::fprintf(stderr, "[nightcap] memory limit: %lld MiB\n", static_cast<long long>(after.performance.memory_limit_mb));
-  }
-  if (after.performance.gamemode != before.performance.gamemode) {
-    using Policy = nightcap::perf::GameModePolicy;
-    performance.game_mode.reset();
-    const bool on = after.performance.gamemode != nightcap::config::GameMode::kOff;
-    performance.game_mode.emplace(nightcap::perf::GameModeSession::start(on ? Policy::kAuto : Policy::kOff));
-    std::fprintf(stderr, "[nightcap] GameMode: %s\n", on ? "asked for" : "off");
   }
   const nightcap::config::GraphicsSettings& graphics = after.graphics;
   if (graphics.sharpness != before.graphics.sharpness ||
@@ -507,11 +505,13 @@ void apply_live_settings(const nightcap::config::Settings& before, const nightca
     nightcap::darwin::set_metal_scene_sharpness(
         graphics.sharpness, graphics.sharpen_without_upscaler == nightcap::config::NativeSharpening::kOn);
   }
+#ifdef NIGHTCAP_HAS_VR
   const nightcap::config::VrSettings& vr = after.vr;
   if (vr.frame_rate_limit != before.vr.frame_rate_limit || vr.hand_pose != before.vr.hand_pose ||
       vr.hand_pitch != before.vr.hand_pitch || vr.world_scale != before.vr.world_scale) {
     nightcap::run::TuneVr(vr);
   }
+#endif
   if (after.window.title != before.window.title) nightcap::darwin::appkit::set_game_title(after.window.title);
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
   if (watch.discord != nullptr && !nightcap::config::SameDiscordDisplay(after.discord_rpc, before.discord_rpc)) {
@@ -884,7 +884,8 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     std::fprintf(stderr, "nightcap: %s: %s\n", paths.config_file().c_str(), bootstrapped.error.c_str());
     return std::nullopt;
   }
-  const nightcap::config::LoadResult config = nightcap::config::Load(environment, paths.config_file());
+  nightcap::session::LaunchConfig launch = nightcap::session::LoadAtLaunch(environment, paths.config_file());
+  const nightcap::config::LoadResult& config = launch.loaded;
   if (!config) {
     std::fprintf(stderr, "nightcap: %s: %s\n", paths.config_file().c_str(), config.error.c_str());
     return std::nullopt;
@@ -1005,7 +1006,13 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     std::fprintf(stderr, "[nightcap] config: %s%s\n", ignored.reason.c_str(),
                  ignored.retired ? "; the next Settings save removes it" : "");
   }
-  return Session{std::move(*lock), std::move(**data_lock), std::move(log), std::move(settings), std::move(channel), {}};
+  return Session{std::move(*lock),
+                 std::move(**data_lock),
+                 std::move(log),
+                 std::move(settings),
+                 std::move(launch.file),
+                 std::move(channel),
+                 {}};
 }
 
 constexpr unsigned char kArrowStandIn[] = {
@@ -1601,7 +1608,7 @@ int main(int argc, char** argv, char** envp) {
   if (session) watch_game(session->settings, paths, bundle, headless, game_watch);
   if (session) {
     auto started = nightcap::session::LiveConfig::Start(
-        paths.config_file(), session->settings,
+        paths.config_file(), session->settings, session->file_settings,
         [&performance, &game_watch](const nightcap::config::Settings& before, const nightcap::config::Settings& after) {
           apply_live_settings(before, after, performance, game_watch);
         });

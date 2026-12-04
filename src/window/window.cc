@@ -850,7 +850,7 @@ void SetGameTitle(std::string title) {
     const std::unique_ptr<std::string> next(static_cast<std::string*>(data));
     Host* host = MainHost();
     if (host == nullptr) return;
-    host->title = *next;
+    host->title = next->empty() ? "Roblox" : *next;
     if (host->game_window != nullptr) SDL_SetWindowTitle(host->game_window, host->title.c_str());
   };
   // Runs on the next event pump; the call takes the string either way.

@@ -10,7 +10,9 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <fstream>
 #include <optional>
+#include <sstream>
 #include <string_view>
 #include <thread>
 
@@ -26,22 +28,25 @@ using config::Settings;
 constexpr int kSettleMs = 50;
 
 struct LiveKey {
-  // A config key, or a whole section when it ends in '.'.
   std::string_view key;
   bool (*same)(const Settings&, const Settings&);
   void (*take)(Settings&, const Settings&);
 };
 
-template <auto kSection, auto kField>
+// The setting at the end of a path of members, from Settings down.
+template <auto... kPath>
 constexpr LiveKey Field(std::string_view key) {
-  return {key, [](const Settings& a, const Settings& b) { return a.*kSection.*kField == b.*kSection.*kField; },
-          [](Settings& to, const Settings& from) { to.*kSection.*kField = from.*kSection.*kField; }};
+  return {key, [](const Settings& a, const Settings& b) { return (a.*....*kPath) == (b.*....*kPath); },
+          [](Settings& to, const Settings& from) { (to.*....*kPath) = (from.*....*kPath); }};
 }
+
+using Discord = config::DiscordRpcSettings;
+using DiscordText = decltype(Discord::text);
+using DiscordImages = decltype(Discord::images);
 
 const LiveKey kLive[] = {
     Field<&Settings::input, &config::InputSettings::controller_deadzone>("input.controller_deadzone"),
     Field<&Settings::performance, &config::PerformanceSettings::memory_limit_mb>("performance.memory_limit_mb"),
-    Field<&Settings::performance, &config::PerformanceSettings::gamemode>("performance.gamemode"),
     Field<&Settings::graphics, &config::GraphicsSettings::sharpness>("graphics.sharpness"),
     Field<&Settings::graphics, &config::GraphicsSettings::sharpen_without_upscaler>(
         "graphics.sharpen_without_upscaler"),
@@ -50,21 +55,29 @@ const LiveKey kLive[] = {
     Field<&Settings::vr, &config::VrSettings::hand_pitch>("vr.hand_pitch"),
     Field<&Settings::vr, &config::VrSettings::world_scale>("vr.world_scale"),
     Field<&Settings::window, &config::WindowSettings::title>("window.title"),
-    // Presence keeps the app it connected as and its on/off switch until the next start.
-    {"integrations.discord_rpc.",
-     [](const Settings& a, const Settings& b) { return config::SameDiscordDisplay(a.discord_rpc, b.discord_rpc); },
-     [](Settings& to, const Settings& from) {
-       config::DiscordRpcSettings next = from.discord_rpc;
-       next.enabled = to.discord_rpc.enabled;
-       next.app = to.discord_rpc.app;
-       next.application_id = to.discord_rpc.application_id;
-       to.discord_rpc = std::move(next);
-     }},
+    // What presence shows; its on/off switch and app wait for the next start.
+    Field<&Settings::discord_rpc, &Discord::show_place_name>("integrations.discord_rpc.show_place_name"),
+    Field<&Settings::discord_rpc, &Discord::show_elapsed_time>("integrations.discord_rpc.show_elapsed_time"),
+    Field<&Settings::discord_rpc, &Discord::game_status>("integrations.discord_rpc.game_status"),
+    Field<&Settings::discord_rpc, &Discord::join_enabled>("integrations.discord_rpc.join.enabled"),
+    Field<&Settings::discord_rpc, &Discord::public_servers_only>("integrations.discord_rpc.join.public_servers_only"),
+    Field<&Settings::discord_rpc, &Discord::join_button_label>("integrations.discord_rpc.join.button_label"),
+    Field<&Settings::discord_rpc, &Discord::text, &DiscordText::title>("integrations.discord_rpc.text.title"),
+    Field<&Settings::discord_rpc, &Discord::text, &DiscordText::browsing>("integrations.discord_rpc.text.browsing"),
+    Field<&Settings::discord_rpc, &Discord::text, &DiscordText::joining>("integrations.discord_rpc.text.joining"),
+    Field<&Settings::discord_rpc, &Discord::text, &DiscordText::playing>("integrations.discord_rpc.text.playing"),
+    Field<&Settings::discord_rpc, &Discord::text, &DiscordText::state>("integrations.discord_rpc.text.state"),
+    Field<&Settings::discord_rpc, &Discord::text, &DiscordText::unknown_place>(
+        "integrations.discord_rpc.text.unknown_place"),
+    Field<&Settings::discord_rpc, &Discord::images, &DiscordImages::large>("integrations.discord_rpc.images.large"),
+    Field<&Settings::discord_rpc, &Discord::images, &DiscordImages::large_text>(
+        "integrations.discord_rpc.images.large_text"),
+    Field<&Settings::discord_rpc, &Discord::images, &DiscordImages::small>("integrations.discord_rpc.images.small"),
+    Field<&Settings::discord_rpc, &Discord::images, &DiscordImages::small_text>(
+        "integrations.discord_rpc.images.small_text"),
 };
 
-bool Covers(const LiveKey& live, std::string_view key) {
-  return live.key.ends_with('.') ? key.starts_with(live.key) && config::GameFollowsLive(key) : key == live.key;
-}
+bool Covers(const LiveKey& live, std::string_view key) { return key == live.key; }
 
 class NoEnvironment final : public runtime::Environment {
  public:
@@ -84,11 +97,28 @@ std::optional<Reading> Read(const std::filesystem::path& file) {
   }
   Reading reading{std::move(loaded.settings), {}};
   for (const config::IgnoredKey& ignored : loaded.ignored) {
-    if (!ignored.unknown_key) reading.rejected.push_back(ignored.key);
+    if (!ignored.unknown_key && !ignored.retired) reading.rejected.push_back(ignored.key);
   }
   return reading;
 }
 
+}
+
+LaunchConfig LoadAtLaunch(const runtime::Environment& environment, const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  std::ostringstream text;
+  text << in.rdbuf();
+  if (!in || in.bad()) {
+    LaunchConfig launch{config::Load(environment, path), {}};
+    launch.file = launch.loaded.settings;
+    return launch;
+  }
+  // Both from the one text, so a save in between can't land in one and not the other.
+  const std::string contents = text.str();
+  LaunchConfig launch{config::LoadText(environment, contents), config::LoadText(NoEnvironment{}, contents).settings};
+  // Parsed again from the file for an error that names it.
+  if (!launch.loaded) launch.loaded = config::Load(environment, path);
+  return launch;
 }
 
 bool FollowsLive(std::string_view key) {
@@ -136,6 +166,8 @@ struct LiveConfig::State {
   }
 
   void Run() {
+    // Catches a save made after the game read the file and before the watch began.
+    Reload();
     pollfd ends[2] = {{watch->fd(), POLLIN, 0}, {stop.get(), POLLIN, 0}};
     for (;;) {
       if (::poll(ends, 2, -1) < 0) {
@@ -160,17 +192,16 @@ LiveConfig::~LiveConfig() {
   if (state_->thread.joinable()) state_->thread.join();
 }
 
-Result<std::unique_ptr<LiveConfig>> LiveConfig::Start(std::filesystem::path file, const Settings& launched,
-                                                      Apply apply) {
-  Result<std::unique_ptr<FileWatch>> watch = FileWatch::Create(file);
+Result<std::unique_ptr<LiveConfig>> LiveConfig::Start(std::filesystem::path path, const Settings& launched,
+                                                      const Settings& file, Apply apply) {
+  Result<std::unique_ptr<FileWatch>> watch = FileWatch::Create(path);
   if (!watch) return fail(watch.error().message);
   auto state = std::make_unique<State>();
   state->stop = UniqueFd(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK));
   if (state->stop.get() < 0) return fail("no eventfd");
-  state->file = std::move(file);
+  state->file = std::move(path);
   state->current = launched;
-  state->seen = launched;
-  if (std::optional<Reading> read = Read(state->file)) state->seen = std::move(read->settings);
+  state->seen = file;
   state->apply = std::move(apply);
   state->watch = std::move(*watch);
   State* raw = state.get();

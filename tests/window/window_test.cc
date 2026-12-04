@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <string_view>
 #include <thread>
 #include <variant>
 #include <vector>
@@ -116,6 +117,14 @@ TEST_F(WindowHostTest, ANewTitleFromAnotherThreadReachesTheGameWindowOnTheNextPu
   const std::uint32_t again = host::OpenWindow(Plain(640, 480));
   ASSERT_EQ(host::GameWindowId(), again);
   EXPECT_STREQ(SDL_GetWindowTitle(host::SdlWindowOf(again)), "Renamed");
+
+  std::thread([] { host::SetGameTitle(""); }).join();
+  // A pump right after another may skip the OS queue, where the title waits.
+  for (int i = 0; i < 50 && std::string_view(SDL_GetWindowTitle(host::SdlWindowOf(again))) != "Roblox"; ++i) {
+    SDL_Delay(10);
+    Pump();
+  }
+  EXPECT_STREQ(SDL_GetWindowTitle(host::SdlWindowOf(again)), "Roblox");
 }
 
 TEST_F(WindowHostTest, TheGameWindowStaysHiddenUntilAFrame) {

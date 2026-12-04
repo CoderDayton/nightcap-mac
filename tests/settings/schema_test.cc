@@ -287,7 +287,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                       "launcher.play_time", "launcher.system_title_bar", "launcher.corner_radius",
                       "launcher.window_opacity", "launcher.text_size", "launcher.desktop_colors",
                       "launcher.reopen_after_game", "input.controller_deadzone", "performance.memory_limit_mb",
-                      "performance.gamemode", "graphics.sharpness", "graphics.sharpen_without_upscaler",
+                      "graphics.sharpness", "graphics.sharpen_without_upscaler",
                       "vr.frame_rate_limit", "vr.hand_pose", "vr.hand_pitch", "vr.world_scale", "window.title",
                       "integrations.discord_rpc.show_place_name", "integrations.discord_rpc.show_elapsed_time",
                       "integrations.discord_rpc.game_status", "integrations.discord_rpc.join.enabled",
