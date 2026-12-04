@@ -1,0 +1,14 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+---
+Language: Cpp
+BasedOnStyle: Google
+ColumnLimit: 120
+DerivePointerAlignment: false
+PointerAlignment: Left
+# Namespaces close with a bare brace.
+FixNamespaceComments: false
+WrapNamespaceBodyWithEmptyLines: Leave
+# Include order is chosen by hand.
+SortIncludes: Never
+AllowShortCaseLabelsOnASingleLine: true
