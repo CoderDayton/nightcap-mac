@@ -272,6 +272,23 @@ TestCase {
         tryVerify(() => face.color.toString() === rest, 3000, face.color + " " + rest)
     }
 
+    Component {
+        id: dockButtonComponent
+
+        DockButton {
+            text: "Play"
+        }
+    }
+
+    function test_a_dock_button_shows_the_hand_only_when_it_can_be_used() {
+        const button = createTemporaryObject(dockButtonComponent, testCase)
+        const pointer = findChild(button, "pointer")
+        verify(pointer !== null)
+        compare(pointer.cursorShape, Qt.PointingHandCursor)
+        button.blocked = "Not now"
+        compare(pointer.cursorShape, Qt.ArrowCursor)
+    }
+
     function test_an_action_reports_its_key() {
         const setting = harness.first(SettingItem.Action)
         const row = make(setting)

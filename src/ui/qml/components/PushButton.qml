@@ -55,7 +55,9 @@ T.Button {
                 visible: control.glyph !== ""
                 name: control.glyph
                 size: 15
-                color: control.ink
+                // A plain button's icon carries the accent; its words stay neutral.
+                color: control.enabled && !control.primary && !control.danger && control.text !== "" ? Style.accentInk
+                    : control.ink
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -67,21 +69,20 @@ T.Button {
         }
     }
 
-    // Flat, solid faces that step up on hover and down on press. Primary: the accent itself. Plain and danger:
-    // an opaque surface over the window, red-tinted for danger. Quiet: no face until hovered.
+    // Flat faces that brighten on hover and press in (darker) when pressed. Primary: the accent itself. Plain and
+    // danger: a face clearly lighter than whatever it sits on, red-tinted for danger. Quiet: no face until hovered.
     background: Rectangle {
         objectName: "buttonFace"
         radius: Style.radiusSmall
         color: control.primary && control.enabled
             ? [Kirigami.Theme.highlightColor, Qt.lighter(Kirigami.Theme.highlightColor, 1.12),
                Qt.darker(Kirigami.Theme.highlightColor, 1.14)][control.stage]
-            : control.quiet && control.stage === 0 ? "transparent"
-            : Qt.tint(Kirigami.Theme.backgroundColor,
-                      Qt.alpha(control.tone, [control.quiet ? 0 : 0.07, 0.12, 0.17][control.stage]))
+            : !control.enabled ? Qt.alpha(Kirigami.Theme.textColor, control.quiet ? 0 : 0.04)
+            : Qt.alpha(control.tone, [control.quiet ? 0 : 0.1, 0.16, 0.06][control.stage])
         border.width: control.visualFocus ? 2 : control.primary && control.enabled || control.quiet ? 0 : 1
         border.color: control.visualFocus ? Kirigami.Theme.highlightColor
-            : Qt.alpha(control.tone, !control.enabled ? 0.08 : control.danger ? [0.3, 0.45, 0.45][control.stage]
-                       : [0.13, 0.22, 0.22][control.stage])
+            : Qt.alpha(control.tone, !control.enabled ? 0.08 : control.danger ? [0.35, 0.5, 0.35][control.stage]
+                       : [0.2, 0.3, 0.16][control.stage])
 
         Behavior on color {
             ColorAnimation {

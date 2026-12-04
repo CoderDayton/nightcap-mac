@@ -22,6 +22,11 @@ T.Button {
     readonly property color accent: Kirigami.Theme.highlightColor
     readonly property bool raised: button.primary && button.live
 
+    HoverHandler {
+        objectName: "pointer"
+        cursorShape: button.live ? Qt.PointingHandCursor : Qt.ArrowCursor
+    }
+
     // A press sinks the button a little.
     scale: button.down ? 0.98 : 1
 
