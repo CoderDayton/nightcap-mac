@@ -22,8 +22,10 @@ class BridgeTest : public ::testing::Test {
   std::filesystem::path config_root() const { return ScratchConfigRoot(root()); }
   std::filesystem::path config_file() const { return config_root() / "config.yaml"; }
 
-  Backend& Start() {
-    backend_ = std::make_unique<Backend>(ScratchOptions(root(), audio_));
+  Backend& Start(const std::function<void(BackendOptions&)>& adjust = {}) {
+    BackendOptions options = ScratchOptions(root(), audio_);
+    if (adjust) adjust(options);
+    backend_ = std::make_unique<Backend>(std::move(options));
     backend_->desktop()->set_opener([this](const QUrl& url) {
       opened_.push_back(url);
       return true;

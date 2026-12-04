@@ -72,4 +72,13 @@ Result<void> restart_game(const InstanceDir& dir, std::chrono::milliseconds time
   }
 }
 
+void wait_for_game_end(const InstanceDir& dir, std::chrono::milliseconds poll, int quiet_polls) {
+  for (int quiet = 0; quiet < quiet_polls;) {
+    std::this_thread::sleep_for(poll);
+    const Result<bool> held = lock_held(dir.lock_path());
+    // A lock that can't be read counts as free: the waiter must not outlive the game for good.
+    quiet = !held || !*held ? quiet + 1 : 0;
+  }
+}
+
 }

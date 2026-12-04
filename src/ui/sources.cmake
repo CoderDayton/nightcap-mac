@@ -26,6 +26,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   app/window_menu.cc
   app/activation.h
   app/run_settings.cc
+  app/after_play.cc
+  app/after_play.h
   app/settings_app.cc
   app/settings_app.h
   app/single_instance.cc

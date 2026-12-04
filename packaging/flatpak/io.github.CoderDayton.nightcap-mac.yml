@@ -16,6 +16,8 @@ finish-args:
   - --device=all
   - --talk-name=com.feralinteractive.GameMode
   - --talk-name=org.freedesktop.secrets
+  # The tray icon that "Minimize to tray" leaves while the game runs.
+  - --talk-name=org.kde.StatusNotifierWatcher
   - --filesystem=xdg-run/app/com.discordapp.Discord
   - --filesystem=xdg-run/discord-ipc-0
   - --filesystem=xdg-run/discord-ipc-1

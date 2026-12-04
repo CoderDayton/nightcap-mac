@@ -37,6 +37,7 @@ void SettingsApp::Raise(const QString& activation_token, const QString& page) {
     const QString view = page == QStringLiteral("home") ? page : QString();
     QMetaObject::invokeMethod(window_, "show", Q_ARG(QString, view));
   }
+  if (!window_->isVisible()) window_->show();
   if (window_->visibility() == QWindow::Minimized) window_->showNormal();
   PassActivationToken(*window_, activation_token);
   window_->raise();

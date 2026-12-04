@@ -188,7 +188,8 @@ website skips it and starts the game.
   ID or roblox.com link.
 - **Play** and **Play in VR** sit at the bottom of every page. "Skip
   launcher" opens the game directly from then on, and `launcher.after_play`
-  keeps the launcher open, minimizes or closes it once the game shows.
+  keeps the launcher open, hides it to the tray or closes it once the game
+  shows. `launcher.reopen_after_game` brings it back when the game closes.
 - **Settings**: nine pages under Play, Personalize, Online and Advanced.
   Ctrl+F searches every setting and FFlag. System > Roblox links makes
   Nightcap the app that opens join links.

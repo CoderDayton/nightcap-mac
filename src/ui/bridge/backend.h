@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -70,6 +71,8 @@ struct BackendOptions {
   std::optional<std::filesystem::path> updater;
   std::optional<instance::InstanceDir> running;
   std::filesystem::path game_program;
+  // This launcher's own program, left waiting for the game to close when it should reopen.
+  std::filesystem::path launcher_program;
   // What starts the newly installed Nightcap after its update: the AppImage file, or the game program.
   std::filesystem::path restart_program;
   // A start that opened the launcher to update Roblox first; it runs once Roblox can join games.
@@ -154,6 +157,7 @@ class Backend : public QObject {
   Q_INVOKABLE void clearStatus();
   // Runs the waiting start now, even with Roblox out of date.
   Q_INVOKABLE void joinNow();
+  void set_game_end_poll(std::chrono::milliseconds poll);
 
  signals:
   void statusChanged();
@@ -161,6 +165,8 @@ class Backend : public QObject {
   void clearCacheRequested();
   // The game window showed after Play: "keep", "minimize" or "close", from launcher.after_play.
   void gameShown(const QString& after_play);
+  // The game closed after "minimize" with launcher.reopen_after_game on.
+  void gameEnded();
 
  private:
   void OnAction(const QString& key);
@@ -172,6 +178,9 @@ class Backend : public QObject {
   bool TryInstallNightcap();
   void JoinIfReady();
   bool RestartIntoJoin();
+  void OnGameShown();
+  void CheckGameEnd();
+  bool LeaveLauncherWaiting();
 
   BackendOptions options_;
   Worker worker_;
@@ -199,6 +208,8 @@ class Backend : public QObject {
   FileWatch* watch_ = nullptr;
   FileWatch* installed_watch_ = nullptr;
   QTimer* game_watch_ = nullptr;
+  QTimer* game_end_watch_ = nullptr;
+  int game_end_quiet_ = 0;
   std::vector<std::string> pending_join_;
   // Waits for the game to close before installing anything.
   bool waiting_for_game_ = false;

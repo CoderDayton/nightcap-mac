@@ -70,6 +70,21 @@ void RestartController::restart() {
       });
 }
 
+void RestartController::stop() {
+  if (stopping_ || restarting_ || state_.state != settings::RunningState::kRunning) return;
+  stopping_ = true;
+  error_.clear();
+  emit changed();
+  worker_->Run(
+      this, [running = running_, timeout = timeout_](std::stop_token stop) { return running.Stop(timeout, stop); },
+      [this](Result<void> result) {
+        stopping_ = false;
+        if (!result) error_ = ToQString(result.error().message);
+        emit changed();
+        probe();
+      });
+}
+
 void RestartController::dismissError() {
   error_.clear();
   emit changed();

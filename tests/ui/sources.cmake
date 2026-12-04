@@ -3,6 +3,7 @@
 
 set(NIGHTCAP_UI_TEST_SOURCES
   ui/main.cc
+  ui/after_play_test.cc
   ui/app_icon_test.cc
   ui/arguments_test.cc
   ui/bridge_fixture.h

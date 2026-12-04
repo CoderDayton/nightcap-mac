@@ -27,6 +27,7 @@ constexpr Check kNeedsSharpening[] = {{"graphics.upscaler", Test::kEqual, "sgsr2
                                       {"graphics.sharpen_without_upscaler", Test::kEqual, "on"}};
 constexpr Check kNoUpscaler[] = {{"graphics.upscaler", Test::kEqual, ""}};
 constexpr Check kOwnTitleBar[] = {{"launcher.system_title_bar", Test::kOff, ""}};
+constexpr Check kLeavesAfterPlay[] = {{"launcher.after_play", Test::kNotEqual, "keep"}};
 constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"taa", "TAA"}};
 // FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
 constexpr Choice kRenderScales[] = {{"77", "Ultra quality (77%)"}, {"67", "Quality (67%)"},
@@ -62,7 +63,7 @@ constexpr Choice kVrRuntimes[] = {{"auto", "Automatic"},
                                   {kCustomChoice, "Custom manifest…"}};
 constexpr Choice kVrHandPoses[] = {{"aim", "Pointing"}, {"grip", "Grip"}};
 constexpr Choice kVrSrgb[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
-constexpr Choice kAfterPlay[] = {{"keep", "Stay open"}, {"minimize", "Minimize"}, {"close", "Close"}};
+constexpr Choice kAfterPlay[] = {{"keep", "Stay open"}, {"minimize", "Minimize to tray"}, {"close", "Close"}};
 constexpr Choice kDiscordApps[] = {{"nightcap", "Nightcap"}, {"roblox", "Roblox"}};
 
 constexpr std::string_view kProxyParts[] = {"network.proxy_host", "network.proxy_port"};
@@ -328,7 +329,12 @@ std::vector<Setting> Rows() {
       Toggle("launcher.open_game_directly", "Open straight into the game",
              "The app menu entry starts Roblox without the launcher. Open Launcher in the entry's menu still opens "
              "it, and Roblox links always go straight to the game."),
-      Pick("launcher.after_play", "After Play", "What the launcher does once the game window shows.", kAfterPlay),
+      Pick("launcher.after_play", "After Play",
+           "What the launcher does once the game window shows. Without a tray, Minimize to tray minimizes.",
+           kAfterPlay),
+      {.key = "launcher.reopen_after_game", .control = Control::kToggle, .label = "Reopen when the game closes",
+       .help = "Brings the launcher back once the game ends, crashes included.",
+       .active_when_any = kLeavesAfterPlay, .inactive_reason = "The launcher stays open"},
       Number("launcher.server_history", "Server history", "How many past servers Servers lists. 0 keeps none, and no play time either.", 5),
       Toggle("launcher.check_servers", "Check servers",
              "Asks Roblox's public server list whether the servers you played on are still running, while Home or "

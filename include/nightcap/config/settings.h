@@ -60,6 +60,7 @@ inline constexpr int kMaximumTextSize = 160;
 struct LauncherSettings {
   bool open_game_directly = false;
   AfterPlay after_play = AfterPlay::kKeep;
+  bool reopen_after_game = false;
   int server_history = 20;
   bool check_servers = true;
   bool remove_closed_servers = false;

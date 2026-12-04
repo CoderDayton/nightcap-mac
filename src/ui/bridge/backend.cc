@@ -9,8 +9,14 @@
 #include <QCoreApplication>
 #include <QTimer>
 
+#include <unistd.h>
+
+#include <cstdio>
+#include <string_view>
 #include <utility>
 
+#include "nightcap/instance/instance_lock.h"
+#include "nightcap/instance/running_game.h"
 #include "nightcap/instance/spawn.h"
 #include "nightcap/runtime/build_info.h"
 #include "nightcap/runtime/helper_program.h"
@@ -99,6 +105,8 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
   const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", self_error);
   if (!self_error) options.gpus = settings::MakeVulkanGpuSource(self);
 #endif
+  std::error_code launcher_error;
+  options.launcher_program = std::filesystem::read_symlink("/proc/self/exe", launcher_error);
   return options;
 }
 
@@ -159,7 +167,10 @@ Backend::Backend(BackendOptions options, QObject* parent)
   connect(restart_, &RestartController::changed, this, [this] {
     if (restart_->running()) launch_->Shown();
   });
-  connect(launch_, &LaunchController::shown, this, [this] { emit gameShown(Stored("launcher.after_play")); });
+  connect(launch_, &LaunchController::shown, this, &Backend::OnGameShown);
+  game_end_watch_ = new QTimer(this);
+  game_end_watch_->setInterval(instance::kGameEndPoll);
+  connect(game_end_watch_, &QTimer::timeout, this, &Backend::CheckGameEnd);
   connect(config_, &ConfigController::saved, servers_, &ServersController::load);
   connect(launch_, &LaunchController::changed, this, [this, watch] {
     if (!launch_->starting()) watch->stop();
@@ -301,6 +312,48 @@ void Backend::activate() {
   servers_->load();
   links_->Recheck();
 }
+
+void Backend::OnGameShown() {
+  QString action = Stored("launcher.after_play");
+  if (action != QLatin1String("keep") && StoredBool("launcher.reopen_after_game") && options_.running) {
+    // Without a launcher left waiting, a minimized one is still the way back.
+    if (action == QLatin1String("close") && !LeaveLauncherWaiting()) action = QStringLiteral("minimize");
+    if (action == QLatin1String("minimize")) {
+      game_end_quiet_ = 0;
+      game_end_watch_->start();
+    }
+  }
+  emit gameShown(action);
+}
+
+// Only the lock is read, so the game itself never hears from the launcher.
+void Backend::CheckGameEnd() {
+  const Result<bool> held = instance::lock_held(options_.running->lock_path());
+  game_end_quiet_ = !held || !*held ? game_end_quiet_ + 1 : 0;
+  if (game_end_quiet_ < instance::kGameEndQuietPolls) return;
+  game_end_watch_->stop();
+  emit gameEnded();
+}
+
+bool Backend::LeaveLauncherWaiting() {
+  if (options_.launcher_program.empty()) return false;
+  instance::LaunchCommand command{options_.launcher_program, {options_.launcher_program.string(), "--after-game"}, {}, {}};
+  const std::string_view dir_variable = instance::kInstanceDirVariable;
+  for (char* const* entry = environ; *entry != nullptr; ++entry) {
+    const std::string_view text = *entry;
+    if (!(text.starts_with(dir_variable) && text.size() > dir_variable.size() && text[dir_variable.size()] == '=')) {
+      command.environment.emplace_back(text);
+    }
+  }
+  command.environment.push_back(std::string(dir_variable) + "=" + options_.running->path().string());
+  if (const Result<void> started = instance::spawn_detached(command); !started) {
+    std::fprintf(stderr, "[launcher] can't wait for the game to close: %s\n", started.error().message.c_str());
+    return false;
+  }
+  return true;
+}
+
+void Backend::set_game_end_poll(std::chrono::milliseconds poll) { game_end_watch_->setInterval(poll); }
 
 QString Backend::Stored(const char* key) const {
   const settings::ConfigEditor* editor = config_->editor();

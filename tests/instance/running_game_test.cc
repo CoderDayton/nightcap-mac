@@ -7,11 +7,13 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "nightcap/instance/instance_lock.h"
@@ -179,6 +181,42 @@ TEST_F(RunningGameTest, StopTimesOutWhenTheGameStays) {
   EXPECT_EQ(stopped.error().message, "Nightcap did not close within 1 seconds. If it closes later, start it again");
   EXPECT_GE(std::chrono::steady_clock::now() - started, std::chrono::milliseconds(200));
   EXPECT_TRUE(*lock_held(dir_->lock_path()));
+}
+
+TEST_F(RunningGameTest, WaitingForTheEndReturnsOnceTheLockStaysFree) {
+  auto acquired = InstanceLock::acquire(dir_->lock_path());
+  ASSERT_TRUE(acquired && acquired->owned());
+  std::optional<InstanceLock> lock(std::move(*acquired));
+  const auto started = std::chrono::steady_clock::now();
+  std::thread owner([&lock] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    lock.reset();
+  });
+  wait_for_game_end(*dir_, std::chrono::milliseconds(20), 3);
+  owner.join();
+  EXPECT_GE(std::chrono::steady_clock::now() - started, std::chrono::milliseconds(240));
+}
+
+TEST_F(RunningGameTest, WaitingForTheEndSitsThroughARestart) {
+  auto acquired = InstanceLock::acquire(dir_->lock_path());
+  ASSERT_TRUE(acquired && acquired->owned());
+  std::optional<InstanceLock> lock(std::move(*acquired));
+  std::atomic<bool> ended{false};
+  std::thread waiter([&] {
+    wait_for_game_end(*dir_, std::chrono::milliseconds(100), 3);
+    ended = true;
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  lock.reset();
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  auto taken = InstanceLock::acquire(dir_->lock_path());
+  ASSERT_TRUE(taken && taken->owned());
+  std::optional<InstanceLock> replacement(std::move(*taken));
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  EXPECT_FALSE(ended) << "a restart's gap counted as the end";
+  replacement.reset();
+  waiter.join();
+  EXPECT_TRUE(ended);
 }
 
 }

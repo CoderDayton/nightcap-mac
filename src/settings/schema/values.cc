@@ -52,7 +52,7 @@ bool Passes(const Check& check, const ValueLookup& stored) {
     case Test::kOff: return !IsOn(check.key, stored);
     case Test::kSet: return IsSet(stored(check.key));
     case Test::kEqual: return Equals(check, stored);
-    case Test::kNotEqual: return Text(stored(check.key)) != check.value;
+    case Test::kNotEqual: return !Equals(check, stored);
   }
   return true;
 }

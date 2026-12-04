@@ -17,6 +17,8 @@ struct Arguments {
   Mode mode = Mode::kLauncher;
   std::optional<std::string> text;
   StartPage page = StartPage::kHome;
+  // Waits for the running game to close before the window opens.
+  bool after_game = false;
 
   bool is_dialog() const { return mode != Mode::kLauncher && mode != Mode::kInvalid; }
   bool reads_packets() const { return is_dialog() && !text.has_value(); }

@@ -68,6 +68,12 @@ Result<void> RunningNightcap::Restart(std::chrono::milliseconds timeout, std::st
   return instance::restart_game(*dir_, timeout);
 }
 
+Result<void> RunningNightcap::Stop(std::chrono::milliseconds timeout, std::stop_token stop) const {
+  if (!dir_) return {};
+  if (stop.stop_requested()) return fail("cancelled");
+  return instance::stop_game(*dir_, timeout);
+}
+
 LogFiles SessionLogs(const std::filesystem::path& logs_root) {
   LogFiles files{logs_root, std::nullopt};
   std::error_code error;

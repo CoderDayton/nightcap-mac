@@ -162,17 +162,6 @@ QQC2.ApplicationWindow {
         property: "watching"
         value: window.view !== "" && window.visibility !== Window.Minimized && window.visibility !== Window.Hidden
     }
-    Connections {
-        target: window.backend
-
-        function onGameShown(afterPlay: string) {
-            if (afterPlay === "minimize")
-                window.showMinimized()
-            else if (afterPlay === "close")
-                window.close()
-        }
-    }
-
     Shortcut {
         sequences: [StandardKey.Undo]
         enabled: !window.typing && window.backend.config.canUndo

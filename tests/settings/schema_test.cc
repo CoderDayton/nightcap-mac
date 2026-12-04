@@ -286,7 +286,28 @@ TEST(SchemaTest, OnlyOverlayAndLauncherSettingsApplyWithoutARestart) {
                                               "launcher.check_servers", "launcher.remove_closed_servers",
                                               "launcher.play_time", "launcher.system_title_bar",
                                               "launcher.corner_radius", "launcher.window_opacity",
-                                              "launcher.text_size", "launcher.own_colors"}));
+                                              "launcher.text_size", "launcher.own_colors",
+                                              "launcher.reopen_after_game"}));
+}
+
+TEST(SchemaTest, ReopeningFollowsAfterPlay) {
+  const Setting& reopen = *FindSetting("launcher.reopen_after_game");
+  EXPECT_EQ(reopen.default_value, Value(false));
+  ASSERT_EQ(reopen.active_when_any.size(), 1u);
+  EXPECT_EQ(reopen.active_when_any.front().key, "launcher.after_play");
+  EXPECT_EQ(reopen.active_when_any.front().test, settings::Test::kNotEqual);
+  EXPECT_EQ(reopen.active_when_any.front().value, "keep");
+  const auto with = [](std::optional<std::string> choice) {
+    return [choice](std::string_view key) { return key == "launcher.after_play" && choice ? Value(*choice) : Value(); };
+  };
+  EXPECT_FALSE(IsActive(reopen, with(std::nullopt))) << "unset is Stay open";
+  EXPECT_FALSE(IsActive(reopen, with("keep")));
+  EXPECT_TRUE(IsActive(reopen, with("minimize")));
+  EXPECT_TRUE(IsActive(reopen, with("close")));
+  const std::span<const Choice> after_play = FindSetting("launcher.after_play")->choices;
+  ASSERT_EQ(after_play.size(), 3u);
+  EXPECT_EQ(after_play[1].value, "minimize");
+  EXPECT_EQ(after_play[1].label, "Minimize to tray");
 }
 
 TEST(SchemaTest, DefaultsAreTheDocumentedOnes) {

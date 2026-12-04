@@ -25,6 +25,7 @@ Arguments ParseArguments(std::span<const std::string_view> arguments) {
   if (flag == "--monitor" && rest.empty()) return {Mode::kMonitor, std::nullopt};
   if (flag == "--progress-monitor" && rest.empty()) return {Mode::kProgress, std::nullopt};
   if (flag == "--alert" && rest.empty()) return {Mode::kAlert, std::nullopt};
+  if (flag == "--after-game" && rest.empty()) return {Mode::kLauncher, std::nullopt, StartPage::kHome, true};
   if (flag == "--page" && rest.size() == 1 && (rest.front() == "home" || rest.front() == "settings")) {
     return {Mode::kLauncher, std::nullopt, rest.front() == "home" ? StartPage::kHome : StartPage::kSettings};
   }

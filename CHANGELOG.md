@@ -24,9 +24,11 @@ This file lists Nightcap Mac's releases.
   icon and whether it still runs, Rejoin that repeats the original join (private servers included)
   and a box to join any game by ID or roblox.com link.
 - Play, Play in VR and "Skip launcher" sit at the bottom of every page. `--play` skips the
-  launcher, and `launcher.after_play` keeps, minimizes or closes it once the game shows.
+  launcher, and `launcher.after_play` keeps it, hides it to the system tray or closes it once the
+  game shows. The tray menu opens the launcher, rejoins the last server or stops the game.
+  "Reopen when the game closes" brings the launcher back when the game ends, crashes included.
 - A status dot beside them is green when Roblox and Nightcap are up to date, orange when an update
-  is out and red when the game can't start; hovering it shows both versions.
+  is out and red when the game can't start; hovering the status shows both versions.
 - Servers shows the time you've spent in each game and the city of each server (with Server
   location on). Count play time turns it off, and Servers kept at 0 keeps no history at all.
   Clear history can be undone until the launcher closes.

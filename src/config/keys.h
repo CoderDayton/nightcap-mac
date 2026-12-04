@@ -104,6 +104,7 @@ void Visit(S& s, F&& key) {
   key("runtime.app_menu_entry", "NIGHTCAP_APP_MENU_ENTRY", s.runtime.app_menu_entry, Flag{});
   key("launcher.open_game_directly", "NIGHTCAP_OPEN_GAME_DIRECTLY", s.launcher.open_game_directly, Flag{});
   key("launcher.after_play", "NIGHTCAP_AFTER_PLAY", s.launcher.after_play, Names<AfterPlay>{kAfterPlay});
+  key("launcher.reopen_after_game", "NIGHTCAP_REOPEN_AFTER_GAME", s.launcher.reopen_after_game, Flag{});
   key("launcher.server_history", "NIGHTCAP_SERVER_HISTORY", s.launcher.server_history, kServerHistory);
   key("launcher.check_servers", "NIGHTCAP_CHECK_SERVERS", s.launcher.check_servers, Flag{});
   key("launcher.remove_closed_servers", "NIGHTCAP_REMOVE_CLOSED_SERVERS", s.launcher.remove_closed_servers, Flag{});
@@ -228,7 +229,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.open_game_directly", "false", true,
      "Start the game from the app menu without the launcher window. Roblox links\nalways go straight to the game (default: false)."},
     {"launcher.after_play", "keep", true,
-     "What the launcher does once the game window shows: keep, minimize or close\n(default: keep)."},
+     "What the launcher does once the game window shows: keep, minimize (to the\ntray when the desktop has one) or close (default: keep)."},
+    {"launcher.reopen_after_game", "false", true,
+     "Bring the launcher back when the game closes, after minimize or close\n(default: false)."},
     {"launcher.server_history", "20", true, "How many past servers the launcher lists, 0 to 100; 0 keeps none and no play\ntime (default: 20)."},
     {"launcher.check_servers", "true", true,
      "Ask Roblox's public server list whether past servers are still running, while\nthe launcher shows them. Sends the place id, not your sign-in (default: true)."},

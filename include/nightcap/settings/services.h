@@ -74,6 +74,7 @@ class RunningNightcap {
   bool reachable() const { return dir_.has_value(); }
   RunningProbe Probe() const;
   Result<void> Restart(std::chrono::milliseconds timeout, std::stop_token stop = {}) const;
+  Result<void> Stop(std::chrono::milliseconds timeout, std::stop_token stop = {}) const;
 
  private:
   std::optional<instance::InstanceDir> dir_;

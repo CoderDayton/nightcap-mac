@@ -68,6 +68,15 @@ TEST(ArgumentsTest, PageChoosesWhereTheLauncherOpens) {
   EXPECT_FALSE(settings.is_dialog());
 }
 
+TEST(ArgumentsTest, AfterGameOpensHomeOnceTheGameEnds) {
+  const Arguments after = Parse({"--after-game"});
+  EXPECT_EQ(after.mode, Mode::kLauncher);
+  EXPECT_EQ(after.page, StartPage::kHome);
+  EXPECT_TRUE(after.after_game);
+  EXPECT_FALSE(Parse({"--page", "home"}).after_game);
+  EXPECT_EQ(Parse({"--after-game", "x"}).mode, Mode::kInvalid);
+}
+
 TEST(ArgumentsTest, ArgvFormSkipsTheProgramName) {
   char program[] = "nightcap_launcher";
   char flag[] = "--warning";

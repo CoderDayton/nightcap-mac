@@ -25,6 +25,7 @@ class RestartController : public QObject {
   Q_PROPERTY(QString error READ error NOTIFY changed)
   Q_PROPERTY(int pending READ pending NOTIFY changed)
   Q_PROPERTY(bool running READ running NOTIFY changed)
+  Q_PROPERTY(bool stopping READ stopping NOTIFY changed)
 
  public:
   RestartController(settings::RunningNightcap running, Worker* worker, QObject* parent = nullptr);
@@ -36,6 +37,7 @@ class RestartController : public QObject {
   QString text() const;
   bool canRestart() const { return state_.state == settings::RunningState::kRunning && !restarting_; }
   bool restarting() const { return restarting_; }
+  bool stopping() const { return stopping_; }
   QString error() const { return error_; }
   int pending() const { return pending_; }
   bool running() const { return state_.state != settings::RunningState::kNotRunning || restarting_; }
@@ -46,6 +48,8 @@ class RestartController : public QObject {
 
   Q_INVOKABLE void probe();
   Q_INVOKABLE void restart();
+  // Asks the running game to quit, as closing its window would.
+  Q_INVOKABLE void stop();
   Q_INVOKABLE void dismissError();
 
  signals:
@@ -63,6 +67,7 @@ class RestartController : public QObject {
   bool probing_ = false;
   bool probe_again_ = false;
   bool restarting_ = false;
+  bool stopping_ = false;
   QString error_;
 };
 
