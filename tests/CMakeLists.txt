@@ -832,6 +832,7 @@ add_executable(run_test
   run/patches/vr/app_test.cc
   run/patches/vr/device_test.cc
   run/vr_flags_test.cc
+  run/culling_flags_test.cc
   run/thumbnail_flags_test.cc
   run/update_prompt_test.cc)
 find_package(nlohmann_json REQUIRED)
