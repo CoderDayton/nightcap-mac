@@ -77,6 +77,9 @@ class Presence {
   void set(Phase phase, const Launch* launch);
   // Held until the next join or leave; shown only while playing.
   void apply(const GameStatus& status);
+  // Shows new text, images and join settings on the open connection. The app and
+  // the on/off switch keep their start values.
+  void update(config::DiscordRpcSettings settings);
 
  private:
   struct Impl;

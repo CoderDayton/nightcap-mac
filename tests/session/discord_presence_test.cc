@@ -735,6 +735,55 @@ TEST(DiscordPresence, GameStatusShowsWhilePlayingAndANewJoinClearsIt) {
   EXPECT_EQ(command->dump().find("Wave 12"), std::string::npos);
 }
 
+TEST(DiscordPresence, NewSettingsShowOnTheSameConnection) {
+  FakeDiscord fake;
+  ASSERT_TRUE(fake.ok());
+  const std::unique_ptr<Presence> presence = StartPresence(OptionsFor(fake, FullLookup()));
+  ASSERT_NE(presence, nullptr);
+  ASSERT_TRUE(fake.Handshake().has_value());
+  ASSERT_TRUE(fake.ReadActivityCommand(3000).has_value());
+  const Launch launch{42, "job", false};
+  presence->set(Phase::kPlaying, &launch);
+  ASSERT_TRUE(fake.ReadActivityCommand(3000).has_value());
+
+  config::DiscordRpcSettings next = Defaults();
+  next.text.playing = "In {place_name}";
+  next.show_elapsed_time = false;
+  // The app and the on/off switch stay as started: changing them means another connection.
+  next.app = config::DiscordApp::kRoblox;
+  next.enabled = false;
+  presence->update(next);
+  const std::optional<json> command = fake.ReadActivityCommand(3000);
+  ASSERT_TRUE(command.has_value()) << "no new activity on the same connection";
+  EXPECT_EQ(Details(*command), "In Foo Game");
+  EXPECT_FALSE((*command)["args"]["activity"].contains("timestamps"));
+
+  presence->update(next);
+  EXPECT_FALSE(fake.ReadActivityCommand(500).has_value()) << "unchanged settings sent again";
+}
+
+TEST(DiscordPresence, GameStatusFollowsTheSettingOnceUpdated) {
+  FakeDiscord fake;
+  ASSERT_TRUE(fake.ok());
+  PresenceOptions options = OptionsFor(fake, FullLookup());
+  options.settings.game_status = false;
+  const std::unique_ptr<Presence> presence = StartPresence(std::move(options));
+  ASSERT_NE(presence, nullptr);
+  ASSERT_TRUE(fake.Handshake().has_value());
+  ASSERT_TRUE(fake.ReadActivityCommand(3000).has_value());
+  const Launch launch{42, "job", false};
+  presence->set(Phase::kPlaying, &launch);
+  ASSERT_TRUE(fake.ReadActivityCommand(3000).has_value());
+  config::DiscordRpcSettings next = Defaults();
+  next.game_status = true;
+  presence->update(next);
+  ASSERT_TRUE(fake.ReadActivityCommand(3000).has_value());
+  presence->apply(Status("Wave 12", "Squad"));
+  const std::optional<json> command = fake.ReadActivityCommand(3000);
+  ASSERT_TRUE(command.has_value());
+  EXPECT_EQ(Details(*command), "Wave 12");
+}
+
 TEST(DiscordPresence, GameStatusIsIgnoredWhenOffOrThePlaceIsHidden) {
   for (const bool hide_place : {false, true}) {
     FakeDiscord fake;

@@ -10,6 +10,7 @@ add_library(nightcap_session STATIC
   geo.cc
   hud_layout.cc
   join_log.cc
+  live_config.cc
   overlay_config.cc
   ping.cc
   server_history.cc

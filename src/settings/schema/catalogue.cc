@@ -390,7 +390,9 @@ std::vector<Setting> Rows() {
           "Where config.yaml and fflags.json are kept."),
   };
   for (Setting& row : rows) {
-    if (row.key.starts_with("overlay.") || row.key.starts_with("launcher.")) row.applies = Applies::kLive;
+    if (row.key.starts_with("overlay.") || row.key.starts_with("launcher.") || config::GameFollowsLive(row.key)) {
+      row.applies = Applies::kLive;
+    }
     const config::KeyInfo* info = config::FindConfigKey(row.key);
     if (info == nullptr) continue;
     if (row.control == Control::kNumber || row.control == Control::kSlider || row.control == Control::kFrameRate) {

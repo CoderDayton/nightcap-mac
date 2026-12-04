@@ -438,6 +438,7 @@ add_executable(server_info_test
   session/game_server_test.cc
   session/geo_test.cc
   session/hud_layout_test.cc
+  session/live_config_test.cc
   session/overlay_config_test.cc
   session/ping_test.cc
   session/session_stats_test.cc)

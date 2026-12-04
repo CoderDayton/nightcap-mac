@@ -843,6 +843,20 @@ bool DispatchEvents() {
   return !host.quit_requested;
 }
 
+void SetGameTitle(std::string title) {
+  if (!g_initialised.load()) return;
+  auto held = std::make_unique<std::string>(std::move(title));
+  const auto apply = [](void* data) {
+    const std::unique_ptr<std::string> next(static_cast<std::string*>(data));
+    Host* host = MainHost();
+    if (host == nullptr) return;
+    host->title = *next;
+    if (host->game_window != nullptr) SDL_SetWindowTitle(host->game_window, host->title.c_str());
+  };
+  // Runs on the next event pump; the call takes the string either way.
+  if (SDL_RunOnMainThread(apply, held.get(), false)) held.release();
+}
+
 void AwaitEvents(int timeout_ms) {
   if (g_initialised.load() && timeout_ms > 0) SDL_WaitEventTimeout(nullptr, timeout_ms);
 }

@@ -238,6 +238,10 @@ void StartSession(metal::Device& device) {
 
 }
 
+void TuneVr(const config::VrSettings& settings) {
+  if (g_headset != nullptr) g_headset->Tune(OptionsFrom(settings));
+}
+
 bool StartVr(const config::VrSettings& settings, std::uintptr_t header_address, bool headless) {
   if (settings.mode == config::VrMode::kOff) return false;
   if (!darwin::metal_offered()) {

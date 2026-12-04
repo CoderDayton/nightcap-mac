@@ -33,6 +33,15 @@ Every `config.yaml` key, environment variable, command and flag of Nightcap's Ma
 - A symlink as `config.yaml` is refused.
 - After loading, Nightcap exports the settings it resolved as `NIGHTCAP_*`
   variables for the session, so helper programs see the same values.
+- A running game follows saves to `config.yaml` for `overlay.*`,
+  `input.controller_deadzone`, `performance.memory_limit_mb`,
+  `performance.gamemode`, `graphics.sharpness`,
+  `graphics.sharpen_without_upscaler`, `vr.frame_rate_limit`, `vr.hand_pose`,
+  `vr.hand_pitch`, `vr.world_scale`, `window.title` and the Discord text, image,
+  join and display keys. It takes only the keys the save changed, so a value set
+  by an environment variable stays until the file changes it. The rest, including
+  `integrations.discord_rpc.enabled`, `app` and `application_id`, apply at the
+  next start. A memory limit below what the game already uses ends it within 0.1 s.
 - Keys only Nightcap 0.x reads (the `device` and `compatibility` sections,
   `runtime.roblox_library`, `graphics.backend`, `graphics.texture_compression`,
   `graphics.smooth_texture_loading`, `graphics.small_texture_upscale`,

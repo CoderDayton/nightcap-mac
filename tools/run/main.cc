@@ -103,6 +103,7 @@
 #include "nightcap/runtime/text_file.h"
 #include "nightcap/session/client_log.h"
 #include "nightcap/session/join_log.h"
+#include "nightcap/session/live_config.h"
 #include "nightcap/session/server_history.h"
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
 #include "nightcap/session/discord_presence.h"
@@ -471,6 +472,55 @@ struct GameWatch {
 };
 
 std::atomic<GameWatch*> g_game_watch{nullptr};
+
+// Settings saved while the game runs, on the config thread; none of them touches a frame.
+void apply_live_settings(const nightcap::config::Settings& before, const nightcap::config::Settings& after,
+                         Performance& performance, GameWatch& watch) {
+  if (after.input.controller_deadzone != before.input.controller_deadzone) {
+    nightcap::darwin::set_stick_deadzone(after.input.controller_deadzone / 100.0);
+    std::fprintf(stderr, "[gamepad] stick deadzone %d%%\n", after.input.controller_deadzone);
+  }
+  if (after.performance.memory_limit_mb != before.performance.memory_limit_mb) {
+    if (performance.memory_limit) performance.memory_limit->stop();
+    performance.memory_limit.reset();
+    if (after.performance.memory_limit_mb > 0) {
+      auto watch_memory = std::make_unique<nightcap::perf::MemoryWatch>();
+      if (const auto started = watch_memory->start(static_cast<std::uint64_t>(after.performance.memory_limit_mb) << 20);
+          started) {
+        performance.memory_limit = std::move(watch_memory);
+      } else {
+        std::fprintf(stderr, "[nightcap] memory limit: %s\n", started.error().message.c_str());
+      }
+    }
+    std::fprintf(stderr, "[nightcap] memory limit: %lld MiB\n", static_cast<long long>(after.performance.memory_limit_mb));
+  }
+  if (after.performance.gamemode != before.performance.gamemode) {
+    using Policy = nightcap::perf::GameModePolicy;
+    performance.game_mode.reset();
+    const bool on = after.performance.gamemode != nightcap::config::GameMode::kOff;
+    performance.game_mode.emplace(nightcap::perf::GameModeSession::start(on ? Policy::kAuto : Policy::kOff));
+    std::fprintf(stderr, "[nightcap] GameMode: %s\n", on ? "asked for" : "off");
+  }
+  const nightcap::config::GraphicsSettings& graphics = after.graphics;
+  if (graphics.sharpness != before.graphics.sharpness ||
+      graphics.sharpen_without_upscaler != before.graphics.sharpen_without_upscaler) {
+    nightcap::darwin::set_metal_scene_sharpness(
+        graphics.sharpness, graphics.sharpen_without_upscaler == nightcap::config::NativeSharpening::kOn);
+  }
+  const nightcap::config::VrSettings& vr = after.vr;
+  if (vr.frame_rate_limit != before.vr.frame_rate_limit || vr.hand_pose != before.vr.hand_pose ||
+      vr.hand_pitch != before.vr.hand_pitch || vr.world_scale != before.vr.world_scale) {
+    nightcap::run::TuneVr(vr);
+  }
+  if (after.window.title != before.window.title) nightcap::darwin::appkit::set_game_title(after.window.title);
+#ifdef NIGHTCAP_HAS_DISCORD_RPC
+  if (watch.discord != nullptr && !nightcap::config::SameDiscordDisplay(after.discord_rpc, before.discord_rpc)) {
+    watch.discord->update(after.discord_rpc);
+  }
+#else
+  (void)watch;
+#endif
+}
 
 GameWatch::~GameWatch() {
   g_game_watch = nullptr;
@@ -1348,6 +1398,8 @@ int main(int argc, char** argv, char** envp) {
   ExitReport exit_report;
   Performance performance;
   GameWatch game_watch;
+  // After what it changes, so it stops first.
+  std::unique_ptr<nightcap::session::LiveConfig> live_config;
   if (child) {
     // A child shares its parent's lock and log, so it needs a live parent.
     const std::optional<nightcap::instance::InstanceDir> parent = nightcap::instance::InstanceDir::from_environment();
@@ -1547,6 +1599,18 @@ int main(int argc, char** argv, char** envp) {
   }
   if (session) nightcap::run::install_http_failure_body(linker.images().front().header_address);
   if (session) watch_game(session->settings, paths, bundle, headless, game_watch);
+  if (session) {
+    auto started = nightcap::session::LiveConfig::Start(
+        paths.config_file(), session->settings,
+        [&performance, &game_watch](const nightcap::config::Settings& before, const nightcap::config::Settings& after) {
+          apply_live_settings(before, after, performance, game_watch);
+        });
+    if (started) {
+      live_config = std::move(*started);
+    } else {
+      std::fprintf(stderr, "[nightcap] config changes need a restart: %s\n", started.error().message.c_str());
+    }
+  }
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
   if (session && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);
 #endif

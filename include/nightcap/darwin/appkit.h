@@ -197,6 +197,8 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_st
 void set_game_session_active(bool active);
 // Called on a bare Escape press outside a game; the key still reaches the client.
 void set_back_action(void (*back)());
+// From any thread; the game window takes it on its next event pump.
+void set_game_title(std::string title);
 
 enum class Appearance : std::uint8_t { kLight, kDark };
 

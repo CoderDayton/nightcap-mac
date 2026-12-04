@@ -21,6 +21,7 @@
 #include <deque>
 #include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string_view>
 #include <system_error>
@@ -424,6 +425,8 @@ struct Presence::Impl {
     std::optional<Launch> launch;
     std::int64_t started_at = 0;
     GameStatus status;
+    // What the activity shows; Presence::update swaps it while the game runs.
+    std::shared_ptr<const config::DiscordRpcSettings> settings;
     std::uint64_t seq = 1;
   };
 
@@ -444,7 +447,9 @@ struct Presence::Impl {
         dirs(options.socket_dirs.empty() ? default_socket_dirs() : options.socket_dirs),
         lookup(options.lookup ? options.lookup : http_lookup(options.http)),
         asset_lookup(options.asset_lookup ? options.asset_lookup : http_asset_lookup(options.http)),
-        wake_fd(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) {}
+        wake_fd(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) {
+    desired.settings = std::make_shared<const config::DiscordRpcSettings>(options.settings);
+  }
 
   ~Impl() {
     close_socket();
@@ -731,7 +736,7 @@ struct Presence::Impl {
   }
 
   bool shows_status(const Desired& d) const {
-    return d.phase == Phase::kPlaying && options.settings.game_status && options.settings.show_place_name;
+    return d.phase == Phase::kPlaying && d.settings->game_status && d.settings->show_place_name;
   }
 
   // An asset not looked up yet, or one whose failed lookup is due again.
@@ -792,7 +797,7 @@ struct Presence::Impl {
   }
 
   void publish(const Desired& d, const Place& place, std::uint64_t entry_version) {
-    Activity activity = build_activity(options.settings, d.phase, d.launch ? &*d.launch : nullptr,
+    Activity activity = build_activity(*d.settings, d.phase, d.launch ? &*d.launch : nullptr,
                                        place, d.started_at);
     if (shows_status(d)) activity = apply_game_status(std::move(activity), d.status, asset_urls);
     sends.push_back(Clock::now());
@@ -902,14 +907,31 @@ void Presence::set(Phase phase, const Launch* launch) {
 }
 
 void Presence::apply(const GameStatus& status) {
-  if (!impl_->options.settings.game_status || !impl_->options.settings.show_place_name) return;
   {
     const std::lock_guard<std::mutex> lock(impl_->mutex);
+    const config::DiscordRpcSettings& settings = *impl_->desired.settings;
+    if (!settings.game_status || !settings.show_place_name) return;
     if (impl_->desired.phase == Phase::kBrowsing) return;
     if (!Merge(impl_->desired.status, status) || impl_->desired.phase != Phase::kPlaying) return;
     ++impl_->desired.seq;
   }
   std::fprintf(stderr, "  [discord-rpc] queued game status\n");
+  impl_->wake();
+}
+
+void Presence::update(config::DiscordRpcSettings settings) {
+  {
+    const std::lock_guard<std::mutex> lock(impl_->mutex);
+    const config::DiscordRpcSettings& current = *impl_->desired.settings;
+    // The connection was made for this app; another one, or turning presence off, waits for the next start.
+    settings.enabled = current.enabled;
+    settings.app = current.app;
+    settings.application_id = current.application_id;
+    if (config::SameDiscordDisplay(settings, current)) return;
+    impl_->desired.settings = std::make_shared<const config::DiscordRpcSettings>(std::move(settings));
+    ++impl_->desired.seq;
+  }
+  std::fprintf(stderr, "  [discord-rpc] queued new settings\n");
   impl_->wake();
 }
 

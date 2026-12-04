@@ -432,6 +432,8 @@ void set_game_session_active(bool active) {
 
 void set_back_action(void (*back)()) { g_back.store(back); }
 
+void set_game_title(std::string title) { window::host::SetGameTitle(std::move(title)); }
+
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state, bool system_cursors) {
   auto backend = std::make_unique<SdlBackend>();
   backend->system_cursors = system_cursors;
@@ -447,6 +449,7 @@ namespace nightcap::darwin::appkit {
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&, bool) { return nullptr; }
 void set_game_session_active(bool) {}
 void set_back_action(void (*)()) {}
+void set_game_title(std::string) {}
 }  // namespace nightcap::darwin::appkit
 
 #endif

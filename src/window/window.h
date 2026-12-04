@@ -54,6 +54,8 @@ bool MakeFullscreen(std::uint32_t window, bool fullscreen);
 bool DispatchEvents();
 void AwaitEvents(int timeout_ms);
 void WakeLoop();
+// Retitles the game window from any thread, and the game windows opened after it.
+void SetGameTitle(std::string title);
 bool WantsUnthrottledPresents();
 
 bool HookEvents(std::optional<EventHook> hook);

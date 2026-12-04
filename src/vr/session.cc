@@ -401,9 +401,10 @@ void Headset::Update(ClientState& state) {
   }
   const Api& api = impl.api;
   if (!impl.waited) {
+    const int frame_rate_cap = impl.options.frame_rate_cap;
     guard.unlock();
-    if (impl.options.frame_rate_cap > 0) {
-      const auto interval = static_cast<std::uint64_t>(1e9 / impl.options.frame_rate_cap);
+    if (frame_rate_cap > 0) {
+      const auto interval = static_cast<std::uint64_t>(1e9 / frame_rate_cap);
       const std::uint64_t now = NowNs();
       if (impl.last_wait_ns != 0 && now < impl.last_wait_ns + interval) {
         std::this_thread::sleep_for(std::chrono::nanoseconds(impl.last_wait_ns + interval - now));
@@ -498,6 +499,14 @@ void Headset::Haptic(int hand, float amplitude) {
 void Headset::Recenter() {
   const std::lock_guard guard(impl_->lock);
   impl_->origin = RecenterOrigin(impl_->head);
+}
+
+void Headset::Tune(const Options& options) {
+  const std::lock_guard guard(impl_->lock);
+  impl_->options.frame_rate_cap = options.frame_rate_cap;
+  impl_->options.grip_pose = options.grip_pose;
+  impl_->options.hand_pitch = options.hand_pitch;
+  impl_->options.world_scale = options.world_scale;
 }
 
 }

@@ -102,6 +102,22 @@ TEST_F(WindowHostTest, TheFirstClientWindowIsTheGameWindowAtTheConfiguredSize) {
   EXPECT_EQ(host::SdlWindowOf(game), nullptr);
 }
 
+TEST_F(WindowHostTest, ANewTitleFromAnotherThreadReachesTheGameWindowOnTheNextPump) {
+  ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+  const std::uint32_t game = host::OpenWindow(Plain(640, 480));
+  ASSERT_NE(game, 0U);
+  const std::uint32_t other = host::OpenWindow(Plain(320, 200));
+  std::thread([] { host::SetGameTitle("Renamed"); }).join();
+  Pump();
+  EXPECT_STREQ(SDL_GetWindowTitle(host::SdlWindowOf(game)), "Renamed");
+  EXPECT_STREQ(SDL_GetWindowTitle(host::SdlWindowOf(other)), "client");
+
+  host::CloseWindow(game);
+  const std::uint32_t again = host::OpenWindow(Plain(640, 480));
+  ASSERT_EQ(host::GameWindowId(), again);
+  EXPECT_STREQ(SDL_GetWindowTitle(host::SdlWindowOf(again)), "Renamed");
+}
+
 TEST_F(WindowHostTest, TheGameWindowStaysHiddenUntilAFrame) {
   ASSERT_TRUE(host::Start(640, 480, "Roblox"));
   const std::uint32_t game = host::OpenWindow(Plain(640, 480));

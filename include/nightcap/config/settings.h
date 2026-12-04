@@ -228,6 +228,10 @@ inline constexpr std::string_view kRobloxDiscordApplicationId = "363445589247131
 
 // The Discord app presence speaks as. A saved copy of the bundled ID counts as no own app.
 std::string DiscordApplicationId(const DiscordRpcSettings& discord);
+// Equal in all that presence shows: everything but the app and the on/off switch.
+bool SameDiscordDisplay(const DiscordRpcSettings& a, const DiscordRpcSettings& b);
+// A key the running game takes from config.yaml without a restart.
+bool GameFollowsLive(std::string_view key);
 
 std::optional<network::Proxy> FixedProxy(const NetworkSettings& network);
 std::optional<network::Proxy> EffectiveProxy(const Settings& settings);

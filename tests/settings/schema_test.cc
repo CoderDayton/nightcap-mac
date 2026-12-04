@@ -275,19 +275,29 @@ TEST(SchemaTest, NumberRangesComeFromTheKeyTable) {
   EXPECT_EQ(FindSetting("integrations.fleasion.proxy_port")->minimum, 1);
 }
 
-TEST(SchemaTest, OnlyOverlayAndLauncherSettingsApplyWithoutARestart) {
+TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
   std::set<std::string_view> live;
   for (const Setting& setting : Catalogue()) {
     if (setting.applies == Applies::kLive) live.insert(setting.key);
   }
-  EXPECT_EQ(live, (std::set<std::string_view>{"overlay.location", "overlay.location_offset", "overlay.fps",
-                                              "overlay.ping", "overlay.position", "launcher.open_game_directly",
-                                              "launcher.after_play", "launcher.server_history",
-                                              "launcher.check_servers", "launcher.remove_closed_servers",
-                                              "launcher.play_time", "launcher.system_title_bar",
-                                              "launcher.corner_radius", "launcher.window_opacity",
-                                              "launcher.text_size", "launcher.own_colors",
-                                              "launcher.reopen_after_game"}));
+  EXPECT_EQ(live, (std::set<std::string_view>{
+                      "overlay.location", "overlay.location_offset", "overlay.fps", "overlay.ping",
+                      "overlay.position", "launcher.open_game_directly", "launcher.after_play",
+                      "launcher.server_history", "launcher.check_servers", "launcher.remove_closed_servers",
+                      "launcher.play_time", "launcher.system_title_bar", "launcher.corner_radius",
+                      "launcher.window_opacity", "launcher.text_size", "launcher.own_colors",
+                      "launcher.reopen_after_game", "input.controller_deadzone", "performance.memory_limit_mb",
+                      "performance.gamemode", "graphics.sharpness", "graphics.sharpen_without_upscaler",
+                      "vr.frame_rate_limit", "vr.hand_pose", "vr.hand_pitch", "vr.world_scale", "window.title",
+                      "integrations.discord_rpc.show_place_name", "integrations.discord_rpc.show_elapsed_time",
+                      "integrations.discord_rpc.game_status", "integrations.discord_rpc.join.enabled",
+                      "integrations.discord_rpc.join.public_servers_only",
+                      "integrations.discord_rpc.join.button_label", "integrations.discord_rpc.text.title",
+                      "integrations.discord_rpc.text.playing", "integrations.discord_rpc.text.state",
+                      "integrations.discord_rpc.text.browsing", "integrations.discord_rpc.text.joining",
+                      "integrations.discord_rpc.text.unknown_place", "integrations.discord_rpc.images.large",
+                      "integrations.discord_rpc.images.large_text", "integrations.discord_rpc.images.small",
+                      "integrations.discord_rpc.images.small_text"}));
 }
 
 TEST(SchemaTest, ReopeningFollowsAfterPlay) {

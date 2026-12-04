@@ -58,6 +58,8 @@ class Headset final {
   void Update(ClientState& state);
   void Haptic(int hand, float amplitude);
   void Recenter();
+  // Takes the frame rate cap, hand pose, hand pitch and world scale on the next frame.
+  void Tune(const Options& options);
 
   // False when this frame shows nothing; Submitted still ends it.
   bool Record(VkCommandBuffer commands, const EyeImage (&eyes)[2]);
