@@ -268,6 +268,8 @@ QQC2.ApplicationWindow {
                 fill: window.fill
                 topLeftRadius: window.cornerRadius
                 pages: window.backend.pages
+                iconSource: window.backend.appIcon.source
+                version: window.backend.nightcapUpdates.version
                 view: window.view
                 current: window.page
                 pagesShown: window.ready

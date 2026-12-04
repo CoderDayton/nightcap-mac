@@ -80,6 +80,24 @@ TestCase {
         }
     }
 
+    // The whole brand row opens About, in the wide bar and the narrow one.
+    function test_the_brand_row_opens_about_data() {
+        return [{tag: "wide", compact: false, width: 260}, {tag: "narrow", compact: true, width: 64}]
+    }
+    function test_the_brand_row_opens_about(data) {
+        const bar = createTemporaryObject(sideBarComponent, testCase,
+                                          {width: data.width, height: 320, compact: data.compact, version: "9.8.7"})
+        waitForRendering(bar)
+        const brand = findChild(bar, "brand")
+        verify(brand !== null)
+        const spy = createTemporaryQmlObject("import QtTest; SignalSpy { signalName: \"aboutRequested\" }", testCase)
+        spy.target = bar
+        mouseClick(brand, brand.width / 2, brand.height / 2)
+        compare(spy.count, 1)
+        if (!data.compact)
+            compare(findChild(bar, "brandVersion").text, "Mac edition · 9.8.7")
+    }
+
     function test_the_entry_under_the_more_arrow_takes_clicks_data() {
         return [{tag: "beside the arrow", x: 30}, {tag: "on the arrow", x: -1}]
     }

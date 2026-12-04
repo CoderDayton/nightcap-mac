@@ -18,6 +18,9 @@ Rectangle {
     property int current: 0
     property bool pagesShown: true
     property bool compact: false
+    // The brand row's icon and the version under the name.
+    property string iconSource: ""
+    property string version: ""
     // The window's width; the bar takes 22% of it, between 248 and 340.
     property real room: 0
     // How solid the background is, from launcher.window_opacity.
@@ -67,74 +70,90 @@ Rectangle {
         anchors.bottomMargin: Style.unit
         spacing: Style.unit
 
-        RowLayout {
+        // The brand: the whole row opens About.
+        T.Button {
+            id: brand
+
+            objectName: "brand"
             Layout.fillWidth: true
-            Layout.leftMargin: bar.compact ? 0 : Style.unit * 2
-            Layout.topMargin: Style.unit
             Layout.bottomMargin: Style.unit * 2
-            spacing: Style.unit * 2
+            implicitHeight: Style.px(56)
+            hoverEnabled: true
+            Accessible.name: qsTr("About Nightcap")
+            onClicked: bar.aboutRequested()
+            Keys.onReturnPressed: brand.clicked()
+            Keys.onEnterPressed: brand.clicked()
 
-            ColumnLayout {
-                visible: !bar.compact
-                spacing: 2
+            contentItem: Item {
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: bar.compact ? 0 : Style.unit * 1.5
+                    anchors.rightMargin: bar.compact ? 0 : Style.unit * 2.5
+                    spacing: Style.unit * 2.5
 
-                Text {
-                    text: "Nightcap"
-                    font.pixelSize: Style.textTitle + 4
-                    font.weight: Font.Bold
-                    color: Kirigami.Theme.textColor
-                    Accessible.role: Accessible.Heading
-                }
-                Text {
-                    text: qsTr("Launcher and settings")
-                    font.pixelSize: Style.textBody
-                    color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
-                }
-            }
-            Item {
-                visible: !bar.compact
-                Layout.fillWidth: true
-            }
-            T.Button {
-                id: brand
+                    Image {
+                        Layout.alignment: Qt.AlignCenter
+                        Layout.fillWidth: bar.compact
+                        Layout.preferredWidth: Style.px(40)
+                        Layout.preferredHeight: Style.px(40)
+                        source: bar.iconSource
+                        sourceSize: Qt.size(Style.px(40), Style.px(40))
+                        fillMode: Image.PreserveAspectFit
+                        Accessible.ignored: true
+                    }
+                    ColumnLayout {
+                        visible: !bar.compact
+                        Layout.fillWidth: true
+                        spacing: 1
 
-                Layout.fillWidth: bar.compact
-                Layout.alignment: Qt.AlignVCenter
-                implicitWidth: Style.px(32)
-                implicitHeight: Style.px(32)
-                Accessible.name: qsTr("About Nightcap")
-                onClicked: bar.aboutRequested()
-
-                contentItem: Item {
+                        Words {
+                            Layout.fillWidth: true
+                            text: "Nightcap"
+                            font.pixelSize: Style.textTitle
+                            font.weight: Font.Bold
+                            elide: Text.ElideRight
+                            Accessible.role: Accessible.Heading
+                        }
+                        Words {
+                            objectName: "brandVersion"
+                            Layout.fillWidth: true
+                            text: qsTr("Mac edition · %1").arg(bar.version)
+                            font.pixelSize: Style.textSmall
+                            color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                            elide: Text.ElideRight
+                        }
+                    }
                     Glyph {
-                        anchors.centerIn: parent
-                        name: "info"
-                        size: 16
+                        visible: !bar.compact
+                        name: "chevron"
+                        rotation: -90
+                        size: 14
                         color: Qt.alpha(Kirigami.Theme.textColor, brand.hovered ? 0.95 : Style.muted)
                     }
                 }
+            }
 
-                background: Rectangle {
-                    radius: Style.radius
-                    color: Qt.alpha(Kirigami.Theme.textColor, brand.down ? Style.tint : brand.hovered ? Style.hover : 0)
-                    border.width: brand.visualFocus ? 2 : 0
-                    border.color: Kirigami.Theme.highlightColor
+            background: Rectangle {
+                radius: Style.radius + 2
+                color: Qt.alpha(Kirigami.Theme.textColor, brand.down ? Style.hover : brand.hovered ? Style.fill : 0)
+                border.width: brand.visualFocus ? 2 : 1
+                border.color: brand.visualFocus ? Kirigami.Theme.highlightColor
+                    : Qt.alpha(Kirigami.Theme.textColor, brand.hovered ? 0.08 : 0)
 
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: Style.fast
-                        }
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Style.fast
                     }
                 }
-
-                HoverHandler {
-                    cursorShape: Qt.PointingHandCursor
-                }
-
-                QQC2.ToolTip.visible: brand.hovered
-                QQC2.ToolTip.text: qsTr("About Nightcap")
-                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
+
+            HoverHandler {
+                cursorShape: Qt.PointingHandCursor
+            }
+
+            QQC2.ToolTip.visible: brand.hovered
+            QQC2.ToolTip.text: qsTr("About Nightcap")
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
         T.Button {
