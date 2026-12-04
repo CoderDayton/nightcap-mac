@@ -5,6 +5,7 @@
 
 #include <QGuiApplication>
 #include <QPalette>
+#include <QQuickStyle>
 #include <QStyleHints>
 
 #include "app/identity.h"
@@ -97,6 +98,14 @@ TEST(OwnColors, NightcapsColorsReplaceTheDesktopsUntilTurnedOff) {
     EXPECT_EQ(window.lightness() < 128, scheme == Qt::ColorScheme::Dark);
   }
   QGuiApplication::setPalette(QPalette());
+}
+
+// Plasma names org.kde.breeze, whose Kirigami plugin reads KDE's color scheme and never Nightcap's palette.
+TEST(ControlsStyle, TheLauncherKeepsItsOwnStyleOverTheDesktops) {
+  if (qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE")) GTEST_SKIP() << "QT_QUICK_CONTROLS_STYLE is set";
+  QQuickStyle::setStyle(QStringLiteral("org.kde.breeze"));
+  ChooseControlsStyle();
+  EXPECT_EQ(QQuickStyle::name(), QStringLiteral("Fusion"));
 }
 
 TEST(ColorScheme, ThePortalThemeIsUsedOutsidePlasmaUnlessOneIsChosen) {

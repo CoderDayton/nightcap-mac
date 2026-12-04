@@ -539,9 +539,10 @@ int main(int argc, char** argv) {
   }
   if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
   QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
-  nightcap::ui::ChooseControlsStyle();
   QStringList mockups;
   for (int i = 3; i < argc; ++i) mockups << QString::fromLocal8Bit(argv[i]);
   QGuiApplication application(argc, argv);
+  // After the application, as the launcher does: a platform theme names its style while the application starts.
+  nightcap::ui::ChooseControlsStyle();
   return nightcap::ui::testing::Run(QString::fromLocal8Bit(argv[1]), theme == "dark", mockups);
 }

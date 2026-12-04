@@ -104,7 +104,9 @@ void ChooseRenderer() {
 }
 
 void ChooseControlsStyle() {
-  if (qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE") || !QQuickStyle::name().isEmpty()) return;
+  // Also over the desktop's pick: Kirigami follows the style's own colors (KDE's scheme under org.kde.breeze)
+  // in place of the palette that carries Nightcap's colors and launcher.desktop_colors.
+  if (qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE")) return;
   QQuickStyle::setStyle(QStringLiteral("Fusion"));
 }
 
