@@ -1,66 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Copyright 2026 CoderDayton -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="17.0 16.6 68.57 68.57">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="10.5 10.5 79 79">
   <title>Nightcap</title>
   <defs>
-    <linearGradient id="face" gradientUnits="userSpaceOnUse" x1="30.03" y1="17.11" x2="63.97" y2="75.89">
-      <stop stop-color="#921f9c"/>
-      <stop offset="1" stop-color="#c853bc"/>
-    </linearGradient>
-    <linearGradient id="glint" gradientUnits="userSpaceOnUse" x1="30.03" y1="17.11" x2="76.39" y2="29.53">
-      <stop offset=".03" stop-color="#fff" stop-opacity="0"/>
-      <stop offset=".15" stop-color="#fff"/>
-      <stop offset=".34" stop-color="#fff" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="fo0" gradientUnits="userSpaceOnUse" x1="53.21" y1="23.32" x2="52.80" y2="24.86"><stop stop-color="#e9bcdb" stop-opacity="0.3"/><stop offset="0.45" stop-color="#e9bcdb" stop-opacity="0.1"/><stop offset="1" stop-color="#e9bcdb" stop-opacity="0"/></linearGradient>
-    <linearGradient id="fo1" gradientUnits="userSpaceOnUse" x1="70.18" y1="52.71" x2="68.64" y2="52.30"><stop stop-color="#e9bcdb" stop-opacity="0.3"/><stop offset="0.45" stop-color="#e9bcdb" stop-opacity="0.1"/><stop offset="1" stop-color="#e9bcdb" stop-opacity="0"/></linearGradient>
-    <linearGradient id="fo2" gradientUnits="userSpaceOnUse" x1="40.79" y1="69.68" x2="41.20" y2="68.14"><stop stop-color="#e9bcdb" stop-opacity="0.3"/><stop offset="0.45" stop-color="#e9bcdb" stop-opacity="0.1"/><stop offset="1" stop-color="#e9bcdb" stop-opacity="0"/></linearGradient>
-    <linearGradient id="fo3" gradientUnits="userSpaceOnUse" x1="23.82" y1="40.29" x2="25.36" y2="40.70"><stop stop-color="#e9bcdb" stop-opacity="0.3"/><stop offset="0.45" stop-color="#e9bcdb" stop-opacity="0.1"/><stop offset="1" stop-color="#e9bcdb" stop-opacity="0"/></linearGradient>
-    <linearGradient id="fh0" gradientUnits="userSpaceOnUse" x1="49.46" y1="37.32" x2="49.80" y2="36.07"><stop stop-color="#e9bcdb" stop-opacity="0.22"/><stop offset="0.45" stop-color="#e9bcdb" stop-opacity="0.07"/><stop offset="1" stop-color="#e9bcdb" stop-opacity="0"/></linearGradient>
-    <linearGradient id="fh1" gradientUnits="userSpaceOnUse" x1="56.18" y1="48.96" x2="57.43" y2="49.30"><stop stop-color="#e9bcdb" stop-opacity="0.22"/><stop offset="0.45" stop-color="#e9bcdb" stop-opacity="0.07"/><stop offset="1" stop-color="#e9bcdb" stop-opacity="0"/></linearGradient>
-    <linearGradient id="fh2" gradientUnits="userSpaceOnUse" x1="44.54" y1="55.68" x2="44.20" y2="56.93"><stop stop-color="#e9bcdb" stop-opacity="0.22"/><stop offset="0.45" stop-color="#e9bcdb" stop-opacity="0.07"/><stop offset="1" stop-color="#e9bcdb" stop-opacity="0"/></linearGradient>
-    <linearGradient id="fh3" gradientUnits="userSpaceOnUse" x1="37.82" y1="44.04" x2="36.57" y2="43.70"><stop stop-color="#e9bcdb" stop-opacity="0.22"/><stop offset="0.45" stop-color="#e9bcdb" stop-opacity="0.07"/><stop offset="1" stop-color="#e9bcdb" stop-opacity="0"/></linearGradient>
+    <linearGradient id="base" gradientUnits="userSpaceOnUse" x1="28.79" y1="13.26" x2="71.21" y2="86.74"><stop stop-color="#52005d"/><stop offset="1" stop-color="#610469"/></linearGradient>
+    <linearGradient id="pL" gradientUnits="userSpaceOnUse" x1="13.26" y1="71.21" x2="47.67" y2="58.69"><stop stop-color="#b541b1"/><stop offset="1" stop-color="#a531a7"/></linearGradient>
+    <linearGradient id="pR" gradientUnits="userSpaceOnUse" x1="71.21" y1="86.74" x2="48.45" y2="55.80"><stop stop-color="#c876bd"/><stop offset="1" stop-color="#c759bf"/></linearGradient>
     <filter id="shadow" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
-      <feGaussianBlur in="SourceAlpha" stdDeviation=".55"/><feOffset dx=".45" dy=".7" result="c"/>
-      <feFlood flood-color="#220126" flood-opacity=".32"/><feComposite in2="c" operator="in" result="contact"/>
-      <feGaussianBlur in="SourceAlpha" stdDeviation="1.9"/><feOffset dx="1.05" dy="1.55" result="a"/>
-      <feFlood flood-color="#220126" flood-opacity=".24"/><feComposite in2="a" operator="in" result="ambient"/>
+      <feGaussianBlur in="SourceAlpha" stdDeviation=".7"/><feOffset dx=".5" dy=".8" result="c"/>
+      <feFlood flood-color="#0d022e" flood-opacity=".35"/><feComposite in2="c" operator="in" result="contact"/>
+      <feGaussianBlur in="SourceAlpha" stdDeviation="2.2"/><feOffset dx="1.1" dy="1.7" result="a"/>
+      <feFlood flood-color="#0d022e" flood-opacity=".25"/><feComposite in2="a" operator="in" result="ambient"/>
       <feMerge><feMergeNode in="ambient"/><feMergeNode in="contact"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
   </defs>
   <g filter="url(#shadow)">
-    <!-- inside of the block, seen through the glass -->
-    <path d="M30.03 17.11L76.39 29.53L82.89 37.03L70.47 83.39L24.11 70.97L17.61 63.47ZM46.78 42.36L43.30 55.34L53.72 58.14L57.20 45.16Z" fill="#34013a"/>
-    <path d="M36.53 24.61L82.89 37.03L70.47 83.39L24.11 70.97ZM46.78 42.36L41.86 60.72L60.22 65.64L65.14 47.28Z" fill="#3c0345"/>
-    <path d="M30.03 17.11L17.61 63.47L24.11 70.97L36.53 24.61Z" fill="#41044e"/>
-    <path d="M30.03 17.11L76.39 29.53L82.89 37.03L36.53 24.61Z" fill="#5a0268"/>
-    <path d="M58.64 39.78L53.72 58.14L60.22 65.64L65.14 47.28Z" fill="#590166"/>
-    <path d="M53.72 58.14L35.36 53.22L41.86 60.72L60.22 65.64Z" fill="#41004e"/>
-    <!-- hole walls in direct view -->
-    <path d="M35.36 53.22L35.36 53.22L40.28 34.86L46.78 42.36L43.30 55.34Z" fill="#62026b" fill-opacity=".9"/>
-    <path d="M46.78 42.36L40.28 34.86L58.64 39.78L58.64 39.78L57.20 45.16Z" fill="#5a0265" fill-opacity=".9"/>
-    <!-- outer faces, translucent -->
-    <path d="M76.39 29.53L63.97 75.89L70.47 83.39L82.89 37.03Z" fill="#7e2278" fill-opacity=".7"/>
-    <path d="M63.97 75.89L17.61 63.47L24.11 70.97L70.47 83.39Z" fill="#690874" fill-opacity=".75"/>
-    <path d="M30.03 17.11L76.39 29.53L63.97 75.89L17.61 63.47ZM40.28 34.86L35.36 53.22L53.72 58.14L58.64 39.78Z" fill="url(#face)" fill-opacity=".66"/>
-    <!-- frost and edge light, inside the front face -->
-    <path d="M30.03 17.11L76.39 29.53L74.43 30.66L31.16 19.07Z" fill="url(#fo0)"/>
-    <path d="M76.39 29.53L63.97 75.89L62.84 73.93L74.43 30.66Z" fill="url(#fo1)"/>
-    <path d="M63.97 75.89L17.61 63.47L19.57 62.34L62.84 73.93Z" fill="url(#fo2)"/>
-    <path d="M17.61 63.47L30.03 17.11L31.16 19.07L19.57 62.34Z" fill="url(#fo3)"/>
-    <path d="M40.28 34.86L58.64 39.78L60.23 38.86L39.36 33.27Z" fill="url(#fh0)"/>
-    <path d="M58.64 39.78L53.72 58.14L54.64 59.73L60.23 38.86Z" fill="url(#fh1)"/>
-    <path d="M53.72 58.14L35.36 53.22L33.77 54.14L54.64 59.73Z" fill="url(#fh2)"/>
-    <path d="M35.36 53.22L40.28 34.86L39.36 33.27L33.77 54.14Z" fill="url(#fh3)"/>
-    <path d="M17.61 63.47L30.03 17.11L30.42 17.78L18.28 63.08Z" fill="#fad9ee" fill-opacity="0.6"/>
-    <path d="M30.03 17.11L76.39 29.53L75.72 29.92L30.42 17.78Z" fill="#fad9ee" fill-opacity="0.6"/>
-    <path d="M76.39 29.53L63.97 75.89L63.65 75.34L75.84 29.85Z" fill="#e9bcdb" fill-opacity="0.5"/>
-    <path d="M63.97 75.89L17.61 63.47L18.16 63.15L63.65 75.34Z" fill="#e9bcdb" fill-opacity="0.5"/>
-    <path d="M58.64 39.78L53.72 58.14L54.04 58.69L59.19 39.46Z" fill="#f9d7ed" fill-opacity="0.55"/>
-    <path d="M53.72 58.14L35.36 53.22L34.81 53.54L54.04 58.69Z" fill="#f9d7ed" fill-opacity="0.55"/>
-    <path d="M35.36 53.22L40.28 34.86L40.00 34.38L34.88 53.50Z" fill="#e18ed0" fill-opacity="0.4"/>
-    <path d="M40.28 34.86L58.64 39.78L59.12 39.50L40.00 34.38Z" fill="#e18ed0" fill-opacity="0.4"/>
-    <path d="M30.03 17.11L76.39 29.53L75.72 29.92L30.42 17.78Z" fill="url(#glint)"/>
+    <path d="M28.787 13.258L86.742 28.787L71.213 86.742L13.258 71.213ZM43.636 38.977L61.023 43.636L56.364 61.023L38.977 56.364Z" fill="url(#base)" fill-rule="evenodd"/>
+    <path d="M23.449 33.180L56.724 82.860L13.258 71.213Z" fill="url(#pL)"/>
+    <path d="M23.514 32.936L52.445 76.130L52.130 76.342L23.383 33.424Z" fill="#e897cf" fill-opacity=".55"/>
+    <path d="M81.404 48.709L71.213 86.742L27.747 75.095Z" fill="url(#pR)"/>
+    <path d="M81.476 48.439L27.439 75.013L28.055 75.178L81.332 48.979Z" fill="#fae2f3" fill-opacity=".8"/>
+    <path d="M23.514 32.936L28.787 13.258L86.742 28.787L85.640 29.423L29.423 14.360L24.179 33.930ZM13.258 71.213L23.383 33.423L24.049 34.417L14.360 70.577Z" fill="#eab8dc" fill-opacity=".45"/>
   </g>
 </svg>
