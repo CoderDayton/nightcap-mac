@@ -38,6 +38,12 @@ int probe_display(void) {
          8 * (size.width > 0 && size.height > 0) + 16 * (CGRectZero.size.width == 0);
 }
 
+// A display's size in tenths of a millimetre, rounded.
+int probe_screen_size(unsigned display, int height) {
+  const CGSize size = CGDisplayScreenSize(display);
+  return (int)((height ? size.height : size.width) * 10 + 0.5);
+}
+
 int probe_event(void) {
   CFTypeRef event = CGEventCreateKeyboardEvent(0, 4, 1);
   CGEventSetFlags(event, 0x100);

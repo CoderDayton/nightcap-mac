@@ -16,6 +16,7 @@ This file lists Nightcap Mac's releases.
   The config key is `input.controller_deadzone`.
 - Your mic reaches voice chat every 10 ms, evenly, instead of in choppy bursts.
 - A terminal that stops reading never stalls the game; the session log keeps all of its output.
+- Games see each monitor's size at 96 dpi, so their UI is laid out for the screen you play on.
 
 ### Launcher
 

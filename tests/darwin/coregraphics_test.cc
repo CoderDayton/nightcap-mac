@@ -3,6 +3,11 @@
 
 #include <gtest/gtest.h>
 
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
@@ -42,6 +47,27 @@ class DarwinCoreGraphics : public ::testing::Test {
 };
 
 TEST_F(DarwinCoreGraphics, ReportsOneDisplay) { EXPECT_EQ(call("_probe_display"), 31); }
+
+class TwoDisplays : public appkit::HeadlessBackend {
+ public:
+  std::vector<appkit::Display> displays() override {
+    return {appkit::Display{0, 0, 3440, 1440, 1, 60, "wide"}, appkit::Display{3440, 0, 1920, 1080, 1, 60, "side"}};
+  }
+};
+
+// The client takes NSScreen's width over this size as the screen's dpi, which picks its UI layout:
+// each display reads as a desktop monitor at 96 dpi.
+TEST_F(DarwinCoreGraphics, ScreenSizeIsEachDisplayAtDesktopDpi) {
+  std::unique_ptr<appkit::Backend> previous = set_appkit_backend(std::make_unique<TwoDisplays>());
+  const auto size = probe<int (*)(unsigned, int)>(linker_, "_probe_screen_size");
+  ASSERT_NE(size, nullptr);
+  EXPECT_EQ(size(1, 0), 9102);  // 3440 px
+  EXPECT_EQ(size(1, 1), 3810);  // 1440 px
+  EXPECT_EQ(size(2, 0), 5080);  // 1920 px
+  EXPECT_EQ(size(2, 1), 2858);  // 1080 px
+  EXPECT_EQ(size(9, 0), 9102) << "an unknown display reads as the main one";
+  set_appkit_backend(std::move(previous));
+}
 
 TEST_F(DarwinCoreGraphics, EventsCanBeCreatedPostedAndReleased) { EXPECT_EQ(call("_probe_event"), 1); }
 

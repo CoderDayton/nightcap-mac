@@ -146,6 +146,8 @@ void text_input_deliver(Id window, const appkit::RawEvent& event);
 Id view_hit_test(Id view, Point in_view);
 Point window_to_screen(Id window, Point p);
 double screen_height();
+// The host's displays, main first, refreshed at most once a second.
+std::vector<appkit::Display> screen_displays();
 std::optional<Point> key_window_centre();
 bool is_key_window_centre(double global_x, double global_y);
 void note_centre_warp(double global_x, double global_y);

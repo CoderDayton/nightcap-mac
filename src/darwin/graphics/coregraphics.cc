@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <map>
 #include <mutex>
+#include <vector>
 
 #include "appkit/ak.h"
 #include "foundation/fnd.h"
@@ -35,7 +36,9 @@ struct Rect {
 
 constexpr std::uint32_t kMainDisplay = 1;
 constexpr Size kPixels = {1920, 1080};
-constexpr Size kMillimetres = {527, 296};
+// Games take NSScreen's width over CGDisplayScreenSize as the dpi that picks their UI layout,
+// so every display reads as a desktop monitor at 96 dpi.
+constexpr double kDesktopDpi = 96;
 
 Point g_point_zero{};
 Size g_size_zero{};
@@ -43,7 +46,13 @@ Rect g_rect_zero{};
 
 std::uint32_t main_display() { return kMainDisplay; }
 Rect display_bounds(std::uint32_t) { return {{0, 0}, kPixels}; }
-Size display_screen_size(std::uint32_t) { return kMillimetres; }
+Size display_screen_size(std::uint32_t display) {
+  const std::vector<appkit::Display> displays = ak::screen_displays();
+  if (displays.empty()) return {kPixels.width * 25.4 / kDesktopDpi, kPixels.height * 25.4 / kDesktopDpi};
+  // NSScreenNumber is the screen's index plus one.
+  const appkit::Display& d = display >= 1 && display <= displays.size() ? displays[display - 1] : displays.front();
+  return {d.width * 25.4 / kDesktopDpi, d.height * 25.4 / kDesktopDpi};
+}
 std::uint32_t display_opengl_mask(std::uint32_t) { return 1; }
 std::uint32_t display_service_port(std::uint32_t display) { return display == kMainDisplay ? kDisplayService : 0; }
 int online_displays(std::uint32_t max, std::uint32_t* displays, std::uint32_t* count) {

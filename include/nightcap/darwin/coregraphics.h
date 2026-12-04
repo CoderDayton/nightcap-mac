@@ -12,7 +12,8 @@ namespace nightcap::darwin {
 inline constexpr std::string_view kCoreGraphicsInstallName =
     "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics";
 
-// One 1920x1080 display, rectangle helpers and input events that are kept but never delivered.
+// One 1920x1080 display whose physical size follows the host's displays at 96 dpi, rectangle helpers
+// and input events that are kept but never delivered.
 loader::HostLibrary make_coregraphics();
 
 // False while the client holds the pointer with
