@@ -89,8 +89,8 @@ Rectangle {
     readonly property string headline: dock.view[0]
     readonly property string detail: dock.view[1]
     readonly property string tone: dock.view[2]
-    // Hovering the dot or the headline puts both versions on the second line; the links below stay put.
-    readonly property bool showVersions: (dotHover.hovered || headlineHover.hovered) && dock.error === ""
+    // Hovering anywhere in the status puts both versions on the second line; the links below stay put.
+    readonly property bool showVersions: statusHover.hovered && dock.error === ""
     readonly property string versions: dock.missing || !dock.updates.known
         ? qsTr("Nightcap %1").arg(dock.nightcap.version)
         : qsTr("Roblox %1 · Nightcap %2").arg(dock.updates.installedName).arg(dock.nightcap.version)
@@ -136,6 +136,11 @@ Rectangle {
             Layout.minimumWidth: 0
             spacing: Style.unit * 2.5
 
+            // The whole status, out to the buttons, shows the versions; not just the words.
+            HoverHandler {
+                id: statusHover
+            }
+
             // One dot for both apps, in a soft halo that brightens while the status is hovered.
             Item {
                 objectName: "dockDot"
@@ -175,9 +180,6 @@ Rectangle {
                         }
                     }
                 }
-                HoverHandler {
-                    id: dotHover
-                }
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -195,10 +197,6 @@ Rectangle {
                     color: dock.error !== "" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: dock.headline
-
-                    HoverHandler {
-                        id: headlineHover
-                    }
                 }
                 RowLayout {
                     visible: !dock.narrow && (dock.detail !== "" || downloadNow.visible || updateNightcap.visible

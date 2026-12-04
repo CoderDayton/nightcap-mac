@@ -298,6 +298,21 @@ TestCase {
         verify(findChild(findChild(window.contentItem, "sideBar"), "play") === null, "Play moved out of the sidebar")
     }
 
+    function test_the_whole_status_shows_the_versions() {
+        const dock = findChild(window.contentItem, "dock")
+        const status = findChild(dock, "dockStatus")
+        const headline = findChild(dock, "dockHeadline")
+        mouseMove(window.contentItem, 0, 0)
+        verify(!dock.showVersions)
+        // Past the end of the headline's words and below its line.
+        const spot = status.mapFromItem(headline, headline.contentWidth + Math.round(status.width / 4), headline.height + 2)
+        verify(spot.x < status.width && spot.y < status.height, "the spot lies inside the status")
+        mouseMove(status, spot.x, spot.y)
+        tryVerify(() => dock.showVersions)
+        mouseMove(window.contentItem, 0, 0)
+        tryVerify(() => !dock.showVersions)
+    }
+
     function test_unsaved_flags_hold_the_page() {
         const fflags = harness.backend.fflags
         let flagsPage = -1
