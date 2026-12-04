@@ -161,6 +161,37 @@ bool ShootSettings(const QString& out, const QString& theme) {
   Settle(&backend);
   ok = Save(window, QStringLiteral("%1/%2-status.png").arg(out, theme)) && ok;
   backend.clearStatus();
+  // Desktop colors switched on and off while the window is open. Kirigami keeps one theme for the process,
+  // made in the first engine, so this runs here rather than in a later window.
+  const QString first = QStringLiteral("%1/%2-%3x%4-%5.png")
+                            .arg(out, theme)
+                            .arg(kSizes[0].width)
+                            .arg(kSizes[0].height)
+                            .arg(backend.pages()->value(0, QStringLiteral("pageId")).toString());
+  const auto shoot = [&](const QString& name) {
+    backend.clearStatus();
+    Settle(&backend);
+    QTest::qWait(200);
+    const QString path = QStringLiteral("%1/%2-%3.png").arg(out, theme, name);
+    return Save(window, path) ? QImage(path) : QImage();
+  };
+  SettingItem* desktop = backend.config()->item(QStringLiteral("launcher.desktop_colors"));
+  if (desktop == nullptr || !desktop->set(true)) {
+    std::fprintf(stderr, "[shots] cannot turn on desktop colors\n");
+    ok = false;
+  } else {
+    const QImage on = shoot(QStringLiteral("desktop-colors"));
+    desktop->set(false);
+    const QImage off = shoot(QStringLiteral("desktop-colors-off"));
+    if (on.isNull() || on == QImage(first)) {
+      std::fprintf(stderr, "[shots] turning on desktop colors left the window as it was\n");
+      ok = false;
+    }
+    if (off.isNull() || off != QImage(first)) {
+      std::fprintf(stderr, "[shots] turning off desktop colors left the window different from its first shot\n");
+      ok = false;
+    }
+  }
   return ShootPopups(backend, window, out, theme) && ok;
 }
 

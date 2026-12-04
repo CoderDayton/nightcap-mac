@@ -69,7 +69,7 @@ struct LauncherSettings {
   int corner_radius = 0;
   int window_opacity = 100;
   int text_size = 100;
-  bool own_colors = false;
+  bool desktop_colors = false;
 };
 
 struct AuthSettings {

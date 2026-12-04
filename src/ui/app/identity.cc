@@ -55,25 +55,31 @@ Colors& ColorState() {
   return colors;
 }
 
-void ApplyColors() {
+QPalette ChosenPalette() {
   Colors& colors = ColorState();
   if (colors.overridden) {
     QGuiApplication::setPalette(QPalette());
     colors.overridden = false;
   }
   if (colors.own) {
-    QGuiApplication::setPalette(NightcapPalette());
     colors.overridden = true;
-    return;
+    return NightcapPalette();
   }
   const QPalette system = QGuiApplication::palette();
   const std::optional<QPalette> replaced = PaletteFor(QGuiApplication::styleHints()->colorScheme(), system);
   const QColor accent = AccentFor(system);
-  if (!replaced && accent == system.color(QPalette::Highlight)) return;
+  if (!replaced && accent == system.color(QPalette::Highlight)) return system;
   QPalette palette = replaced.value_or(system);
   SetAccent(palette, accent);
-  QGuiApplication::setPalette(palette);
   colors.overridden = true;
+  return palette;
+}
+
+void ApplyColors() {
+  QGuiApplication::setPalette(ChosenPalette());
+  // QML's SystemPalette, which Kirigami's theme reads, only hears of a new palette through the style hints.
+  QEvent changed(QEvent::ApplicationPaletteChange);
+  QCoreApplication::sendEvent(QGuiApplication::styleHints(), &changed);
 }
 
 void FollowColorScheme(QGuiApplication& application) {
@@ -134,7 +140,18 @@ QPalette BreezePalette(bool dark) {
 }
 
 QPalette NightcapPalette() {
+  // Nightcap 0.x's dark greys.
+  const QColor window(0x1f, 0x1f, 0x23);
+  const QColor text(0xe6, 0xe6, 0xea);
   QPalette palette = BreezePalette(true);
+  palette.setColor(QPalette::Window, window);
+  palette.setColor(QPalette::Base, window);
+  palette.setColor(QPalette::AlternateBase, QColor(0x26, 0x26, 0x2b));
+  palette.setColor(QPalette::Button, QColor(0x2a, 0x2a, 0x30));
+  palette.setColor(QPalette::Text, text);
+  palette.setColor(QPalette::WindowText, text);
+  palette.setColor(QPalette::ButtonText, text);
+  palette.setColor(QPalette::PlaceholderText, QColor(0xa1, 0xa1, 0xa6));
   SetAccent(palette, kNightcapAccent);
   return palette;
 }

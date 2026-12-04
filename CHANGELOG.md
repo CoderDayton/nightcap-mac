@@ -35,6 +35,8 @@ This file lists Nightcap Mac's releases.
 - The launcher draws its own title bar, so it looks the same on every desktop. "Use the system
   title bar" in Launcher settings brings back your desktop's. Corner rounding and Opacity shape the
   window, and Text size scales it from 80 to 160 percent.
+- The launcher is dark grey with a purple accent. "Use your desktop's colors" switches it to your
+  desktop's light or dark mode and accent, right away.
 
 ### Settings
 

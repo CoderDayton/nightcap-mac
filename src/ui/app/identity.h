@@ -21,10 +21,10 @@ void ChoosePlatformTheme();
 void ApplyIdentity(QGuiApplication& application);
 void ReportFirstFrame(QObject* root, const QElapsedTimer& started);
 
-// The logo's violet, used while the desktop leaves the accent at a toolkit's stock blue.
-inline constexpr QColor kNightcapAccent(0x6f, 0x58, 0xe6);
+// Nightcap's violet, also used while the desktop leaves the accent at a toolkit's stock blue.
+inline constexpr QColor kNightcapAccent(0x5b, 0x4a, 0x9c);
 
-// launcher.own_colors: Nightcap's dark palette and purple in place of the desktop's.
+// Nightcap's dark palette and purple, unless launcher.desktop_colors asks for the desktop's.
 QPalette NightcapPalette();
 void UseOwnColors(bool on);
 

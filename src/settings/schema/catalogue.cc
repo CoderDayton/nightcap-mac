@@ -343,9 +343,8 @@ std::vector<Setting> Rows() {
              "Takes a server off the list once a check finds it closed."),
       Toggle("launcher.play_time", "Count play time",
              "Adds up the time you spend in each game and shows it on Servers. Kept on this computer only."),
-      Toggle("launcher.own_colors", "Use Nightcap's colors",
-             "Gives the launcher Nightcap's dark look and purple in place of your desktop's colors. "
-             "Applies the next time the launcher opens."),
+      Toggle("launcher.desktop_colors", "Use your desktop's colors",
+             "Follows your desktop's light or dark mode and accent in place of Nightcap's dark grey and purple."),
       Toggle("launcher.system_title_bar", "Use the system title bar",
              "Gives the launcher your desktop's title bar in place of Nightcap's own."),
       {.key = "launcher.corner_radius", .control = Control::kSlider, .label = "Corner rounding",

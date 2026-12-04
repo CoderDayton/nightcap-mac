@@ -285,7 +285,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                       "overlay.position", "launcher.open_game_directly", "launcher.after_play",
                       "launcher.server_history", "launcher.check_servers", "launcher.remove_closed_servers",
                       "launcher.play_time", "launcher.system_title_bar", "launcher.corner_radius",
-                      "launcher.window_opacity", "launcher.text_size", "launcher.own_colors",
+                      "launcher.window_opacity", "launcher.text_size", "launcher.desktop_colors",
                       "launcher.reopen_after_game", "input.controller_deadzone", "performance.memory_limit_mb",
                       "performance.gamemode", "graphics.sharpness", "graphics.sharpen_without_upscaler",
                       "vr.frame_rate_limit", "vr.hand_pose", "vr.hand_pitch", "vr.world_scale", "window.title",
