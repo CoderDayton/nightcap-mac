@@ -358,17 +358,6 @@ bool ShootLauncher(const QString& out, const QString& theme) {
     const QString shot = QStringLiteral("%1/%2-%3x%4-nightcap-update").arg(out, theme).arg(kSizes[1].width)
                              .arg(kSizes[1].height);
     ok = Save(window, shot + QStringLiteral(".png")) && ok;
-    // Hovering the dot swaps the second line for both versions.
-    auto* dot = window->findChild<QQuickItem*>(QStringLiteral("dockDot"));
-    if (dot == nullptr) {
-      std::fprintf(stderr, "[shots] the dock has no status dot\n");
-      ok = false;
-    } else {
-      QTest::mouseMove(window, dot->mapToScene(QPointF(dot->width() / 2, dot->height() / 2)).toPoint());
-      QTest::qWait(400);
-      ok = Save(window, shot + QStringLiteral("-hover.png")) && ok;
-      QTest::mouseMove(window, QPoint(window->width() / 2, window->height() / 3));
-    }
   }
   const auto dock_shot = [&](const char* name) {
     window->setProperty("view", QStringLiteral("home"));

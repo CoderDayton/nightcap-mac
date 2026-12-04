@@ -81,16 +81,12 @@ Rectangle {
             return [dock.nightcap.newer ? qsTr("Nightcap %1 is out").arg(latest) : qsTr("Ready to play"),
                     qsTr("Nightcap update failed"), dock.nightcap.newer ? "warn" : "good"]
         case "nightcapNew": return [qsTr("Nightcap %1 is out").arg(latest), qsTr("You have %1").arg(dock.nightcap.version), "warn"]
-        default:
-            return [qsTr("Ready to play"),
-                    latest !== "" ? qsTr("Roblox and Nightcap are up to date") : qsTr("Roblox is up to date"), "good"]
+        default: return [qsTr("Ready to play"), dock.versions, "good"]
         }
     }
     readonly property string headline: dock.view[0]
     readonly property string detail: dock.view[1]
     readonly property string tone: dock.view[2]
-    // Hovering anywhere in the status puts both versions on the second line; the links below stay put.
-    readonly property bool showVersions: statusHover.hovered && dock.error === ""
     readonly property string versions: dock.missing || !dock.updates.known
         ? qsTr("Nightcap %1").arg(dock.nightcap.version)
         : qsTr("Roblox %1 · Nightcap %2").arg(dock.updates.installedName).arg(dock.nightcap.version)
@@ -136,12 +132,7 @@ Rectangle {
             Layout.minimumWidth: 0
             spacing: Style.unit * 2.5
 
-            // The whole status, out to the buttons, shows the versions; not just the words.
-            HoverHandler {
-                id: statusHover
-            }
-
-            // One dot for both apps, in a soft halo that brightens while the status is hovered.
+            // One dot for both apps, in a soft halo.
             Item {
                 objectName: "dockDot"
                 Layout.alignment: Qt.AlignVCenter
@@ -154,16 +145,11 @@ Rectangle {
                     anchors.fill: parent
                     radius: width / 2
                     color: dock.toneColor(dock.tone)
-                    opacity: dock.tone === "plain" ? 0 : dock.showVersions ? 0.3 : 0.18
+                    opacity: dock.tone === "plain" ? 0 : 0.18
 
                     Behavior on color {
                         ColorAnimation {
                             duration: Style.normal
-                        }
-                    }
-                    Behavior on opacity {
-                        NumberAnimation {
-                            duration: Style.fast
                         }
                     }
                 }
@@ -199,15 +185,15 @@ Rectangle {
                     Accessible.name: dock.headline
                 }
                 RowLayout {
-                    visible: !dock.narrow && (dock.detail !== "" || downloadNow.visible || updateNightcap.visible
-                                              || dock.showVersions)
+                    visible: !dock.narrow && (dock.detail !== "" || downloadNow.visible || updateNightcap.visible)
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     spacing: Style.unit * 2
 
                     Words {
+                        objectName: "dockDetail"
                         visible: text !== ""
-                        text: dock.showVersions ? dock.versions : dock.detail
+                        text: dock.detail
                         elide: Text.ElideRight
                         maximumLineCount: 1
                         font.pixelSize: Style.textSmall
@@ -215,7 +201,7 @@ Rectangle {
                     }
                     // Hover for why the Nightcap update failed.
                     Rectangle {
-                        visible: dock.status === "nightcapFailed" && !dock.showVersions
+                        visible: dock.status === "nightcapFailed"
                         implicitWidth: Style.px(15)
                         implicitHeight: Style.px(15)
                         radius: width / 2
@@ -241,7 +227,7 @@ Rectangle {
                         id: downloadNow
 
                         objectName: "downloadNow"
-                        visible: ["missing", "tooOld", "robloxNew"].includes(dock.status) && !dock.showVersions
+                        visible: ["missing", "tooOld", "robloxNew"].includes(dock.status)
                         enabled: dock.updates.canDownload
                         text: qsTr("Download")
                         onClicked: dock.updates.download()
@@ -250,8 +236,8 @@ Rectangle {
                         id: updateNightcap
 
                         objectName: "updateNightcap"
-                        visible: (["needsNightcapOut", "nightcapNew"].includes(dock.status)
-                                  || dock.status === "nightcapFailed" && dock.nightcap.newer) && !dock.showVersions
+                        visible: ["needsNightcapOut", "nightcapNew"].includes(dock.status)
+                                 || dock.status === "nightcapFailed" && dock.nightcap.newer
                         text: qsTr("Update")
                         onClicked: dock.openUpdates()
                     }

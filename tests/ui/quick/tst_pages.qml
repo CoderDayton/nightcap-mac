@@ -349,19 +349,19 @@ TestCase {
         verify(findChild(findChild(window.contentItem, "sideBar"), "play") === null, "Play moved out of the sidebar")
     }
 
-    function test_the_whole_status_shows_the_versions() {
+    // The status's second line is the same with the pointer on it or away; ready puts both versions there.
+    function test_the_status_line_does_not_change_on_hover() {
         const dock = findChild(window.contentItem, "dock")
         const status = findChild(dock, "dockStatus")
-        const headline = findChild(dock, "dockHeadline")
+        const detail = findChild(dock, "dockDetail")
+        verify(detail !== null)
         mouseMove(window.contentItem, 0, 0)
-        verify(!dock.showVersions)
-        // Past the end of the headline's words and below its line.
-        const spot = status.mapFromItem(headline, headline.contentWidth + Math.round(status.width / 4), headline.height + 2)
-        verify(spot.x < status.width && spot.y < status.height, "the spot lies inside the status")
-        mouseMove(status, spot.x, spot.y)
-        tryVerify(() => dock.showVersions)
+        const away = detail.text
+        mouseMove(status, status.width / 2, status.height / 2)
+        wait(100)
+        compare(detail.text, away)
+        compare(dock.showVersions, undefined, "no hover-only versions")
         mouseMove(window.contentItem, 0, 0)
-        tryVerify(() => !dock.showVersions)
     }
 
     function test_unsaved_flags_hold_the_page() {

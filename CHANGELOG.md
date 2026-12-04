@@ -32,7 +32,7 @@ This file lists Nightcap Mac's releases.
   game shows. The tray menu opens the launcher, rejoins the last server or stops the game.
   "Reopen when the game closes" brings the launcher back when the game ends, crashes included.
 - A status dot beside them is green when Roblox and Nightcap are up to date, orange when an update
-  is out and red when the game can't start; hovering the status shows both versions.
+  is out and red when the game can't start. When all is current, both versions sit under "Ready to play".
 - Servers shows the time you've spent in each game and the city of each server (with Server
   location on). Count play time turns it off, and Servers kept at 0 keeps no history at all.
   Clear history can be undone until the launcher closes.
