@@ -172,10 +172,21 @@ int ThreadsNamed(const std::string& name) {
   return count;
 }
 
+// A joined thread can stay listed for a moment after join() returns.
+bool OverrideThreadsGone() {
+  const auto deadline = Clock::now() + std::chrono::seconds(5);
+  while (ThreadsNamed("nightcap-textur") + ThreadsNamed("nightcap-dump") > 0) {
+    if (Clock::now() > deadline) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  return true;
+}
+
 TEST_F(TextureOverrideTest, StartsOnlyTheThreadsItsFeaturesNeed) {
   TextureOverrideOptions options;
   options.prefetch = false;
   const auto threads = [&](const fs::path& pack, const fs::path& dump) {
+    EXPECT_TRUE(OverrideThreadsGone());
     const TextureOverrides overrides(pack, dump, options);
     return std::pair(ThreadsNamed("nightcap-textur"), ThreadsNamed("nightcap-dump"));
   };
