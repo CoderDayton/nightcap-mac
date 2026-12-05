@@ -76,6 +76,7 @@
 #endif
 #include "nightcap/runtime/helper_program.h"
 #include "cookie_storage.h"
+#include "msaa_flags.h"
 #include "thumbnail_flags.h"
 #ifdef NIGHTCAP_HAS_VR
 #include "vr_launch.h"
@@ -1205,7 +1206,8 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
   const std::filesystem::path fflags = paths.config_root() / "fflags.json";
   const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(fflags);
   std::string error = built.error;
-  std::string json = nightcap::run::AddThumbnailFlags(nightcap::run::AddUpdatePromptFlags(built.json));
+  std::string json = nightcap::run::AddMsaaFlags(
+      nightcap::run::AddThumbnailFlags(nightcap::run::AddUpdatePromptFlags(built.json)));
 #ifdef NIGHTCAP_HAS_VR
   if (session.vr) {
     json = nightcap::run::AddVrFlags(json, settings.vr.spatial_toolbar);
@@ -1530,6 +1532,8 @@ int main(int argc, char** argv, char** envp) {
     nightcap::run::install_flag_allowance(linker.images().front().header_address, update_flags);
     static const std::vector<std::string_view> thumbnail_flags = nightcap::run::ThumbnailFlagNames();
     nightcap::run::install_flag_allowance(linker.images().front().header_address, thumbnail_flags);
+    static const std::vector<std::string_view> msaa_flags = nightcap::run::MsaaFlagNames();
+    nightcap::run::install_flag_allowance(linker.images().front().header_address, msaa_flags);
   }
 #ifdef NIGHTCAP_HAS_VR
   if (session) session->vr = nightcap::run::StartVr(session->settings.vr, linker.images().front().header_address, headless);

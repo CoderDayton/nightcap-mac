@@ -45,7 +45,7 @@ constexpr N kCsg3[] = {"DFIntCSGLevelOfDetailSwitchingDistanceL34"};
 constexpr FlagEffect kCsgEffects[] = {{"Lower: more FPS", false}, {"Lower: blockier far objects", true}};
 
 constexpr N kMsaaNames[] = {"FIntDebugForceMSAASamples"};
-// 1 sample is MSAA off; 0 leaves the client's own choice, usually 4x.
+// 1 sample is MSAA off, Nightcap's default; 0 leaves the client's own choice, usually 4x.
 constexpr N kMsaa1[] = {"1"}, kMsaa2[] = {"2"}, kMsaa4[] = {"4"};
 constexpr FlagLevel kMsaaLevels[] = {{"Off", "", kMsaa1}, {"2x", "", kMsaa2}, {"4x", "", kMsaa4}};
 constexpr FlagEffect kMsaaEffects[] = {{"Smoother edges", false}, {"A little less FPS", true}};
@@ -80,7 +80,7 @@ const CatalogFlag kCatalogue[] = {
      kCsgEffects, {}, 0, FlagNumber{0, 10000, 50, 2000}},
     {kCsg3, G::kPerformance, "Last detail step.", "Distance for the last detail step. Roblox uses 3000.",
      kCsgEffects, {}, 0, FlagNumber{0, 10000, 50, 3000}},
-    {kMsaaNames, G::kLookAndFeel, "Smooths jagged edges.", "Smooths jagged edges. Costs a little FPS.",
+    {kMsaaNames, G::kLookAndFeel, "Smooths jagged edges.", "Smooths jagged edges. Costs a little FPS. Off unless you pick a level.",
      kMsaaEffects, kMsaaLevels, 1, std::nullopt},
     {kGrassMotionNames, G::kLookAndFeel, "Grass stops swaying.", "", kGrassMotionEffects, kOnZero, 0,
      std::nullopt},

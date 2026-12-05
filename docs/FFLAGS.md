@@ -44,7 +44,7 @@ These are the flags the client applies.
 
 | Flag | Values | What it does |
 | --- | --- | --- |
-| `FIntDebugForceMSAASamples` | 1 (off), 2, 4 | Smooths jagged edges. Costs a little FPS. Without the flag the client picks its own level, usually 4. |
+| `FIntDebugForceMSAASamples` | 1 (off), 2, 4 | Smooths jagged edges. Costs a little FPS. Without the flag Nightcap sets 1; `0` leaves the client's own choice, usually 4. |
 | `FIntGrassMovementReducedMotionFactor` | 0 | Grass stops swaying. |
 | `FFlagDebugSkyGray` | `true` | Replaces the sky with plain grey and hides the stars. |
 | `DFFlagDisableDPIScale` | `true` | Ignores display scaling, so menus are smaller on sharp screens. |
@@ -80,6 +80,9 @@ Nightcap adds `FStringDebugAppUpdateStatus` and `DFStringDebugAppUpdateStatus`
 set to `NotAvailable`, so Play doesn't stop at Roblox's "Update Required" prompt
 when Roblox ships a version Nightcap hasn't approved yet. A value you set for
 either stays.
+
+Nightcap also sets `FIntDebugForceMSAASamples` to 1, which turns MSAA off. A
+value you set stays.
 
 Hand edits to `ClientAppSettings.json` in the state folder are overwritten at
 each launch. `NIGHTCAP_CLIENT_SETTINGS_OVERRIDES_JSON`, an environment override
