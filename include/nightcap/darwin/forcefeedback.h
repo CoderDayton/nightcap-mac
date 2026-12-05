@@ -28,6 +28,8 @@ void set_metal_encode_thread(bool on);
 void set_metal_scene_upscaling(bool on, upscale::UpscalerKind kind, std::function<void()> give_up);
 // `kind` anti-aliases the 3D world at full size (see metal::SetSceneAntiAliasing).
 void set_metal_scene_anti_aliasing(upscale::UpscalerKind kind);
+// SMAA on the 3D world at full size (see metal::SetSceneSmaa).
+void set_metal_scene_smaa();
 // 0 to 100 percent of SA-RCAS's full sharpening; `alone` also sharpens while no upscaler runs.
 void set_metal_scene_sharpness(int percent, bool alone);
 // 0 to 100 percent of each game's bloom intensity, from parts brighter than

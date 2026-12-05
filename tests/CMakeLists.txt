@@ -732,6 +732,10 @@ if(TARGET Nightcap::Upscale)
   add_executable(sgsr2_test upscale/sgsr2_test.cc)
   target_link_libraries(sgsr2_test PRIVATE Nightcap::Upscale Nightcap::CompileOptions GTest::gtest_main)
   gtest_discover_tests(sgsr2_test)
+
+  add_executable(smaa_test upscale/smaa_test.cc)
+  target_link_libraries(smaa_test PRIVATE Nightcap::Upscale Nightcap::CompileOptions GTest::gtest_main)
+  gtest_discover_tests(smaa_test)
 endif()
 
 if(TARGET Nightcap::Metal)

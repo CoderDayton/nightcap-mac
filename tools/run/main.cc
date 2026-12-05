@@ -1587,15 +1587,19 @@ int main(int argc, char** argv, char** envp) {
     nightcap::darwin::set_metal_scene_sharpness(graphics.sharpness, sharpen_alone);
     const bool smoothing = graphics.upscaler == nightcap::config::Upscaler::kOff &&
                            graphics.anti_aliasing != nightcap::config::AntiAliasing::kOff;
-    constexpr auto smoother = nightcap::upscale::UpscalerKind::kTaa;
+    constexpr auto temporal = nightcap::upscale::UpscalerKind::kTaa;
+    const bool smaa = graphics.anti_aliasing == nightcap::config::AntiAliasing::kSmaa;
+    const char* const smoother = smaa ? "SMAA" : nightcap::upscale::UpscalerName(temporal);
     if (smoothing && nightcap::darwin::metal_offered()) {
-      nightcap::darwin::set_metal_scene_anti_aliasing(smoother);
-      std::fprintf(stderr, "[upscale] %s anti-aliases the 3D world under Metal\n",
-                   nightcap::upscale::UpscalerName(smoother));
+      if (smaa) {
+        nightcap::darwin::set_metal_scene_smaa();
+      } else {
+        nightcap::darwin::set_metal_scene_anti_aliasing(temporal);
+      }
+      std::fprintf(stderr, "[upscale] %s anti-aliases the 3D world under Metal\n", smoother);
     } else {
       if (smoothing) {
-        std::fprintf(stderr, "[upscale] %s needs Metal; the 3D world is not anti-aliased\n",
-                     nightcap::upscale::UpscalerName(smoother));
+        std::fprintf(stderr, "[upscale] %s needs Metal; the 3D world is not anti-aliased\n", smoother);
       }
       nightcap::darwin::set_metal_scene_upscaling(upscaling, kind, [] { nightcap::run::restore_full_render_scale(); });
     }

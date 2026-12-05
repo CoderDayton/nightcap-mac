@@ -413,7 +413,7 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
   recorded.has_stencil = pass.stencil.texture != nullptr;
   recorded.area = area;
   state_->scene = {};
-  if (SceneUpscaling() || SceneSharpening()) {
+  if (SceneUpscaling() || SceneSharpening() || SceneSmaa()) {
     state_->scene.color = pass.colors[0].texture;
     state_->scene.depth = pass.depth.texture;
     state_->scene.area = area;

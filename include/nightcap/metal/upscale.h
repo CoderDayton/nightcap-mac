@@ -22,6 +22,9 @@ void SetSceneUpscaling(bool on, upscale::UpscalerKind kind, std::function<void()
 void SetSceneAntiAliasing(upscale::UpscalerKind kind);
 bool SceneUpscaling();
 bool SceneAntiAliasing();
+// Needs no jitter; SetSceneSharpness's strength applies to its result.
+void SetSceneSmaa(bool on);
+bool SceneSmaa();
 // The upscaler last chosen, for the log.
 const char* SceneUpscalerName();
 const char* SceneEffectName();

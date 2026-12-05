@@ -47,7 +47,7 @@ inline constexpr Named<Vsync> kVsyncModes[] = {{Vsync::kOn, "on"}, {Vsync::kOff,
 inline constexpr Named<NativeSharpening> kNativeSharpenings[] = {{NativeSharpening::kOn, "on"},
                                                                  {NativeSharpening::kOff, "off"}};
 inline constexpr Named<AntiAliasing> kAntiAliasings[] = {
-    {AntiAliasing::kOff, "off"}, {AntiAliasing::kTaa, "taa"}};
+    {AntiAliasing::kOff, "off"}, {AntiAliasing::kTaa, "taa"}, {AntiAliasing::kSmaa, "smaa"}};
 inline constexpr Named<PresentMode> kPresentModes[] = {{PresentMode::kAuto, "auto"},
                                                        {PresentMode::kFifo, "fifo"},
                                                        {PresentMode::kMailbox, "mailbox"},
@@ -272,7 +272,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"graphics.sharpen_without_upscaler", "off", false,
      "Sharpen the 3D world at full size while no upscaler runs, on or off\n(default: off)."},
     {"graphics.anti_aliasing", "off", false,
-     "Smooth the 3D world's edges at full size with TAA while the upscaler is\noff, off or taa (default: off)."},
+     "Smooth the 3D world's edges at full size while the upscaler is off:\noff, smaa or taa (default: off)."},
     {"graphics.bloom", "100", false,
      "How strong the glow around bright and neon parts is, 0 to 100 percent of\nwhat each game sets; 0 is off (default: 100)."},
     {"graphics.bloom_threshold", "0", false,

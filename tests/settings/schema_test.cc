@@ -231,7 +231,9 @@ TEST(SchemaTest, AntiAliasingOnlyCountsWithoutAnUpscaler) {
   const Setting& sharpness = *FindSetting("graphics.sharpness");
   EXPECT_FALSE(IsActive(sharpness, with(std::nullopt, std::nullopt)));
   EXPECT_TRUE(IsActive(sharpness, with(std::nullopt, "taa")));
-  EXPECT_FALSE(CanonicalChoice(setting, "fsr3").has_value()) << "TAA is the only anti-aliasing";
+  EXPECT_TRUE(IsActive(sharpness, with(std::nullopt, "smaa")));
+  EXPECT_EQ(CanonicalChoice(setting, "smaa"), "smaa");
+  EXPECT_FALSE(CanonicalChoice(setting, "fsr3").has_value()) << "an upscaler is not an anti-aliasing choice";
   const config::KeyInfo* key = config::FindConfigKey("graphics.anti_aliasing");
   ASSERT_NE(key, nullptr);
   EXPECT_EQ(key->default_text, "off");

@@ -23,6 +23,7 @@
 namespace nightcap::upscale {
 class Upscaler;
 class Sharpener;
+class Smaa;
 }
 
 namespace nightcap::metal {
@@ -144,6 +145,11 @@ class SceneUpscaler final {
   upscale::Upscaler* Upscaler();
   // With the lock held. SA-RCAS without an upscaler; null once it failed to start.
   upscale::Sharpener* SceneSharpener();
+  // With the lock held. Null once SMAA failed to start.
+  upscale::Smaa* SceneSmoother();
+  // With the lock held. SMAA's result before it is sharpened, kept like Shown's.
+  Result<std::shared_ptr<Texture>> Smoothed(const std::shared_ptr<Device>& device, const TextureDescriptor& scene,
+                                            VkExtent2D size);
   upscale::CameraHistory& history() { return history_; }
   std::mutex& lock() { return lock_; }
 
@@ -210,6 +216,9 @@ class SceneUpscaler final {
   bool failed_ = false;
   std::unique_ptr<upscale::Sharpener> sharpener_;
   bool sharpener_failed_ = false;
+  std::unique_ptr<upscale::Smaa> smaa_;
+  std::shared_ptr<Texture> smoothed_;
+  bool smaa_failed_ = false;
 };
 
 }

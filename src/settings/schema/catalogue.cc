@@ -24,11 +24,12 @@ constexpr Check kNeedsUpscaler[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"}
 constexpr Check kNeedsSharpening[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"},
                                       {"graphics.upscaler", Test::kEqual, "fsr3"},
                                       {"graphics.anti_aliasing", Test::kEqual, "taa"},
+                                      {"graphics.anti_aliasing", Test::kEqual, "smaa"},
                                       {"graphics.sharpen_without_upscaler", Test::kEqual, "on"}};
 constexpr Check kNoUpscaler[] = {{"graphics.upscaler", Test::kEqual, ""}};
 constexpr Check kOwnTitleBar[] = {{"launcher.system_title_bar", Test::kOff, ""}};
 constexpr Check kLeavesAfterPlay[] = {{"launcher.after_play", Test::kNotEqual, "keep"}};
-constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"taa", "TAA"}};
+constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"smaa", "SMAA"}, {"taa", "TAA"}};
 // FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
 constexpr Choice kRenderScales[] = {{"77", "Ultra quality (77%)"}, {"67", "Quality (67%)"},
                                     {"59", "Balanced (59%)"},       {"50", "Performance (50%)"},
@@ -131,9 +132,10 @@ std::vector<Setting> Rows() {
           "• Mailbox: no tearing, low delay\n"
           "• Immediate: least delay, but the picture can tear"),
       {.key = "graphics.anti_aliasing", .control = Control::kChoice, .label = "Anti-aliasing",
-       .help = "Smooths the 3D world's jagged edges at full size by blending earlier frames. Costs one light "
-               "full-screen pass.",
+       .help = "Smooths the 3D world's jagged edges at full size. SMAA works on the current frame; TAA blends "
+               "earlier frames.",
        .tip = "Smooths jagged, stair-stepped edges.\n"
+              "SMAA finds edges in each frame and blends along them.\n"
               "TAA blends recent frames, which softens the picture a little.\n"
               "Set Sharpening to 50–80% to bring the detail back.",
        .choices = kAntiAliasings, .aliases = kUpscalerAliases, .active_when_any = kNoUpscaler,

@@ -19,7 +19,7 @@ enum class Vsync { kOn, kOff };
 enum class PresentMode { kAuto, kFifo, kMailbox, kImmediate };
 enum class Upscaler { kOff, kSgsr2, kFsr3 };
 enum class NativeSharpening { kOn, kOff };
-enum class AntiAliasing { kOff, kTaa };
+enum class AntiAliasing { kOff, kTaa, kSmaa };
 enum class GameMode { kAuto, kOff };
 enum class EncodeThread { kAuto, kOn, kOff };
 enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, kBottomRight };
@@ -90,7 +90,7 @@ struct GraphicsSettings {
   // Percent of SA-RCAS's full sharpening, with an upscaler or with sharpen_without_upscaler.
   int sharpness = 80;
   NativeSharpening sharpen_without_upscaler = NativeSharpening::kOff;
-  // Temporal anti-aliasing of the 3D world at full size, with upscaler off.
+  // Anti-aliasing of the 3D world at full size, with upscaler off.
   AntiAliasing anti_aliasing = AntiAliasing::kOff;
   // Percent of the bloom intensity each game sets.
   int bloom = 100;

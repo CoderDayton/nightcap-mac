@@ -17,6 +17,7 @@
 #include "command_state.h"
 #include "gpu_timing.h"
 #include "nightcap/metal/upscale.h"
+#include "nightcap/upscale/smaa.h"
 #include "nightcap/upscale/upscaler.h"
 
 namespace nightcap::metal {
@@ -28,6 +29,7 @@ std::atomic<bool> g_native{false};
 std::atomic<upscale::UpscalerKind> g_kind{upscale::UpscalerKind::kSgsr2};
 std::atomic<float> g_sharpness{0.8F};
 std::atomic<bool> g_sharpen_alone{false};
+std::atomic<bool> g_smaa{false};
 std::mutex g_give_up_lock;
 std::function<void()> g_give_up;
 std::mutex g_skipped_lock;
@@ -132,7 +134,9 @@ void SetSceneAntiAliasing(upscale::UpscalerKind kind) {
 bool SceneUpscaling() { return g_on.load(std::memory_order_relaxed); }
 bool SceneAntiAliasing() { return SceneUpscaling() && g_native.load(std::memory_order_relaxed); }
 const char* SceneUpscalerName() { return upscale::UpscalerName(g_kind.load(std::memory_order_relaxed)); }
-const char* SceneEffectName() { return SceneUpscaling() ? SceneUpscalerName() : "SA-RCAS"; }
+void SetSceneSmaa(bool on) { g_smaa.store(on, std::memory_order_relaxed); }
+bool SceneSmaa() { return !SceneUpscaling() && g_smaa.load(std::memory_order_relaxed); }
+const char* SceneEffectName() { return SceneUpscaling() ? SceneUpscalerName() : SceneSmaa() ? "SMAA" : "SA-RCAS"; }
 bool SceneSharpening() {
   return !SceneUpscaling() && g_sharpen_alone.load(std::memory_order_relaxed) &&
          g_sharpness.load(std::memory_order_relaxed) > 0.0F;
@@ -280,7 +284,7 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
   // Sharpening alone and anti-aliasing take the 3D pass at full size and
   // ignore scaled ones, which only upscaling has use for or gives up over.
   const bool scaled = Smaller(pass.drawn, pass.area);
-  if (scaled == (SceneSharpening() || SceneAntiAliasing())) return;
+  if (scaled == (SceneSharpening() || SceneAntiAliasing() || SceneSmaa())) return;
   // Only frames that drew the 3D world count: menus and loading screens
   // are scaled too, and have nothing for the upscaler.
   if (scaled && pass.camera && scaled_since_swap_.fetch_add(1, std::memory_order_relaxed) + 1 == kGiveUpAfter) {
@@ -589,6 +593,37 @@ upscale::Sharpener* SceneUpscaler::SceneSharpener() {
   return sharpener_.get();
 }
 
+upscale::Smaa* SceneUpscaler::SceneSmoother() {
+  if (smaa_ == nullptr && !smaa_failed_) {
+    Result<std::unique_ptr<upscale::Smaa>> made = upscale::Smaa::Create(device_.vulkan());
+    if (made) {
+      smaa_ = std::move(*made);
+    } else {
+      smaa_failed_ = true;
+      std::fprintf(stderr, "[upscale] SMAA is off: %s\n", made.error().message.c_str());
+    }
+  }
+  return smaa_.get();
+}
+
+Result<std::shared_ptr<Texture>> SceneUpscaler::Smoothed(const std::shared_ptr<Device>& device,
+                                                         const TextureDescriptor& scene, VkExtent2D size) {
+  if (smoothed_ != nullptr && smoothed_->descriptor().pixel_format == scene.pixel_format &&
+      smoothed_->descriptor().width == size.width && smoothed_->descriptor().height == size.height) {
+    return smoothed_;
+  }
+  smoothed_.reset();
+  TextureDescriptor descriptor;
+  descriptor.pixel_format = scene.pixel_format;
+  descriptor.width = size.width;
+  descriptor.height = size.height;
+  descriptor.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
+  descriptor.storage = StorageMode::kPrivate;
+  NIGHTCAP_TRY(made, Texture::Create(device, descriptor));
+  smoothed_ = std::move(made);
+  return smoothed_;
+}
+
 upscale::Upscaler* SceneUpscaler::Upscaler() {
   if (upscaler_ == nullptr && !failed_) {
     Result<std::unique_ptr<upscale::Upscaler>> made = upscale::Upscaler::Create(
@@ -606,8 +641,9 @@ upscale::Upscaler* SceneUpscaler::Upscaler() {
 Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer commands, Primitive primitive) {
   State& state = *state_;
   PassScene& scene = state.scene;
-  const bool sharpen = SceneSharpening();
-  if ((!SceneUpscaling() && !sharpen) || scene.upscaled || scene.color == nullptr || !scene.color->is_drawable()) {
+  const bool smaa = SceneSmaa();
+  const bool sharpen = !smaa && SceneSharpening();
+  if ((!SceneUpscaling() && !sharpen && !smaa) || scene.upscaled || scene.color == nullptr || !scene.color->is_drawable()) {
     return nullptr;
   }
   // The client's upscale draw is not always the screen's first: a frame can
@@ -631,16 +667,23 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   const Viewport& v = state.render.viewport;
   const VkExtent2D display{static_cast<std::uint32_t>(std::lround(v.width)),
                            static_cast<std::uint32_t>(std::lround(v.height))};
-  const bool full_size = sharpen || SceneAntiAliasing();
+  const bool full_size = sharpen || smaa || SceneAntiAliasing();
   if (full_size ? !Same(display, render) : (display.width <= render.width || display.height <= render.height)) {
     return nullptr;
   }
 
   const std::lock_guard guard(upscaler.lock());
   upscaler.NoteShownImage(frame->color.lock() == source);
-  upscale::Upscaler* const chosen = sharpen ? nullptr : upscaler.Upscaler();
-  upscale::Sharpener* const sharpener = sharpen ? upscaler.SceneSharpener() : nullptr;
-  if (chosen == nullptr && sharpener == nullptr) {
+  // SMAA reads all of its picture, so one the 3D pass only part filled would smear stale pixels in.
+  if (smaa && !Same(size, render)) {
+    Skipped("the 3D pass drew " + Size(render) + " of a " + Size(size) + " image");
+    return nullptr;
+  }
+  const bool sharpened_smaa = smaa && g_sharpness.load(std::memory_order_relaxed) > 0.0F;
+  upscale::Upscaler* const chosen = sharpen || smaa ? nullptr : upscaler.Upscaler();
+  upscale::Sharpener* const sharpener = sharpen || sharpened_smaa ? upscaler.SceneSharpener() : nullptr;
+  upscale::Smaa* const smoother = smaa ? upscaler.SceneSmoother() : nullptr;
+  if (smaa ? smoother == nullptr : chosen == nullptr && sharpener == nullptr) {
     Skipped("it failed to start");
     return nullptr;
   }
@@ -666,7 +709,32 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   }
   gpu_timing::Write(commands, timing, gpu_timing::kUpscaleStart);
   Result<void> done;
-  if (sharpen) {
+  if (smaa) {
+    Transition(commands, *source, ShaderImageLayout(*source));
+    if (step) step("smaa");
+    done = smoother->Record(commands, source->view(), source->layout(), size);
+    // Sharpened, the blend goes to an image of its own first.
+    std::shared_ptr<Texture> blended = *shown;
+    if (done && sharpener != nullptr) {
+      if (Result<std::shared_ptr<Texture>> made = upscaler.Smoothed(state.device, source->descriptor(), size); made) {
+        blended = *made;
+      } else {
+        done = std::unexpected(made.error());
+      }
+    }
+    if (done) {
+      // SMAA draws all `size` pixels, which Shown holds at full size too.
+      done = ShowIn(commands, *blended, size,
+                    [&](const auto& target, const auto&, const auto&) { return smoother->Draw(commands, target); });
+      state.Touch(blended);
+    }
+    if (done && blended != *shown) {
+      if (step) step("sharpen");
+      done = ShowIn(commands, **shown, display, [&](const auto& target, const auto& viewport, const auto& scissor) {
+        return sharpener->Draw(commands, blended->view(), blended->layout(), render, target, viewport, scissor);
+      });
+    }
+  } else if (sharpen) {
     Transition(commands, *source, ShaderImageLayout(*source));
     if (step) step("sharpen");
     done = ShowIn(commands, **shown, display, [&](const auto& target, const auto& viewport, const auto& scissor) {
@@ -716,7 +784,7 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     NIGHTCAP_TRY_VOID(PrepareDraw(primitive, true));
     return nullptr;
   }
-  if (sharpen) {
+  if (sharpen || smaa) {
     upscaler.Sharpened(scene.color);
   } else {
     upscaler.Swapped();
