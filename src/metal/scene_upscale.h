@@ -133,6 +133,9 @@ class SceneUpscaler final {
   Result<std::shared_ptr<Texture>> Opaque(const std::shared_ptr<Device>& device, const TextureDescriptor& scene,
                                           VkExtent2D size);
   const std::shared_ptr<Texture>& opaque() const { return opaque_; }
+  // With the lock held. Counts this frame's copies for the reactive mask: false
+  // for one a later copy will replace, as the last frame's last copy did.
+  bool TakesOpaque();
   // What the last frame showed of its 3D pass, for the log.
   std::string Describe();
   void Swapped() { scaled_since_swap_.store(0, std::memory_order_relaxed); }
@@ -197,6 +200,9 @@ class SceneUpscaler final {
   // Held strongly, so the Device is kept until exit while the upscaler has run.
   std::shared_ptr<Texture> shown_;
   std::shared_ptr<Texture> opaque_;
+  std::uint32_t opaque_copies_ = 0;
+  std::uint32_t last_opaque_copies_ = 0;
+  bool logged_skip_ = false;
   int order_logs_ = 0;
   std::uint64_t solid_after_passes_ = 0;
   upscale::CameraHistory history_;

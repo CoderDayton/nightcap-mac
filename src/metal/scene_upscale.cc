@@ -266,6 +266,7 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
       const std::lock_guard guard(lock_);
       screen_area_ = pass.area;
       frame_scene_.reset();
+      last_opaque_copies_ = std::exchange(opaque_copies_, 0);
     }
     if (!pass.upscaled && pass.first_sampled.width != 0) {
       // Jitter only helps a frame the upscaler shows; the client's stretch would shake.
@@ -409,6 +410,16 @@ Result<std::shared_ptr<Texture>> SceneUpscaler::Shown(const std::shared_ptr<Devi
   return shown_;
 }
 
+bool SceneUpscaler::TakesOpaque() {
+  if (++opaque_copies_ >= last_opaque_copies_) return true;
+  if (!logged_skip_) {
+    logged_skip_ = true;
+    std::fprintf(stderr, "[upscale] reactive mask: copying the scene once a frame, before the last of its %u passes "
+                         "with see-through draws\n", last_opaque_copies_);
+  }
+  return false;
+}
+
 Result<std::shared_ptr<Texture>> SceneUpscaler::Opaque(const std::shared_ptr<Device>& device,
                                                        const TextureDescriptor& scene, VkExtent2D size) {
   if (opaque_ != nullptr && opaque_->descriptor().pixel_format == scene.pixel_format &&
@@ -465,6 +476,8 @@ Result<void> CommandBuffer::CaptureSolidScene() {
   std::shared_ptr<Texture> opaque;
   {
     const std::lock_guard guard(upscaler.lock());
+    // An earlier pass's copy would only be overwritten by this frame's last.
+    if (!upscaler.TakesOpaque()) return {};
     Result<std::shared_ptr<Texture>> made = upscaler.Opaque(state.device, color.descriptor(), size);
     if (!made) {
       static std::once_flag logged;
