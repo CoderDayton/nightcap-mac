@@ -12,14 +12,24 @@ foreach(helper nightcap_launcher nightcap_webview_helper)
     install(TARGETS ${helper} RUNTIME DESTINATION "${_private}")
   endif()
 endforeach()
+set(_licenses "${CMAKE_INSTALL_DATADIR}/nightcap/licenses")
 if(NIGHTCAP_LIBCXX_FOUND)
   install(FILES "${NIGHTCAP_LIBCXX_DYLIB}" DESTINATION "${_private}/darwin-root/usr/lib")
+  # libc++abi and libunwind are linked into it.
+  foreach(_runtime libcxx libcxxabi libunwind)
+    install(FILES "${NIGHTCAP_LLVM_SOURCE_DIR}/${_runtime}/LICENSE.TXT" DESTINATION "${_licenses}" RENAME ${_runtime})
+  endforeach()
 endif()
 
 install(FILES config/roblox_compatibility.json DESTINATION "${CMAKE_INSTALL_DATADIR}/nightcap/metadata")
 # src/upscale/shaders.inc is compiled from these.
-install(FILES third_party/sgsr2/LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/nightcap/licenses" RENAME SGSR2)
-install(FILES third_party/fsr3/LICENSE.txt DESTINATION "${CMAKE_INSTALL_DATADIR}/nightcap/licenses" RENAME FSR3)
+install(FILES third_party/sgsr2/LICENSE DESTINATION "${_licenses}" RENAME SGSR2)
+install(FILES third_party/fsr3/LICENSE.txt DESTINATION "${_licenses}" RENAME FSR3)
+# src/upscale/smaa.inc is compiled from third_party/smaa.
+install(FILES third_party/smaa/LICENSE-SMAA-ACE.txt DESTINATION "${_licenses}" RENAME SMAA)
+# Header-only libraries compiled into the programs.
+install(FILES third_party/licenses/VulkanMemoryAllocator.txt DESTINATION "${_licenses}" RENAME VulkanMemoryAllocator)
+install(FILES third_party/licenses/nlohmann-json.txt DESTINATION "${_licenses}" RENAME nlohmann-json)
 install(FILES "${NIGHTCAP_IDENTITY_DIR}/${_app_id}.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 install(FILES "${NIGHTCAP_IDENTITY_DIR}/${_app_id}.metainfo.xml" DESTINATION "${CMAKE_INSTALL_DATADIR}/metainfo")
 install(FILES "packaging/${_app_id}.svg" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
