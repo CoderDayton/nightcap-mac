@@ -40,14 +40,14 @@ jobs:
         run: |
           rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/toolcache/*
           df -h /__w
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare
         run: flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - name: Cache key
         id: key
         run: echo "key=$(packaging/flatpak/deps-cache-key.sh "$MANIFEST")" >> "$GITHUB_OUTPUT"
       # Any older cache seeds the build: flatpak-builder rebuilds only the modules that changed.
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: restore
         with:
           path: |
@@ -71,7 +71,7 @@ jobs:
             --install-deps-from=flathub --stop-at=nightcap build "$MANIFEST"
           rm -rf "$STATE/build"
           du -sh "$STATE"/*
-      - uses: actions/cache/save@v6
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.restore.outputs.cache-hit != 'true'
         with:
           path: |
