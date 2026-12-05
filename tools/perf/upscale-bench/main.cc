@@ -61,6 +61,8 @@ struct Quality {
   double fast_psnr = 0;
   // Mean |frame-to-frame luma change - the reference's| over the fast pan.
   double shimmer = 0;
+  // FNV-1a over every frame read back: equal only for the same pixels.
+  std::uint64_t checksum = 0xcbf29ce484222325ULL;
 };
 
 constexpr const char* kUsage =
@@ -316,6 +318,7 @@ class Bench {
     };
 
     CameraHistory history;
+    std::uint64_t checksum = Quality{}.checksum;
     const auto frame = [&](int n, float camera_x) -> const std::uint8_t* {
       bench::Shot shot{render.width, render.height, camera_x, {}};
       if (upscaler != nullptr) shot.jitter = JitterAt(static_cast<std::uint32_t>(n), phases);
@@ -344,6 +347,7 @@ class Bench {
       ReadBack(display);
       Submit();
       vmaInvalidateAllocation(device_->allocator(), readback_memory_, 0, VK_WHOLE_SIZE);
+      for (std::size_t i = 0; i < display_pixels * 4; ++i) checksum = (checksum ^ shown[i]) * 0x100000001b3ULL;
       return shown;
     };
 
@@ -392,6 +396,7 @@ class Bench {
     };
     out.moving_psnr = pan(kPanPerFrame, 0.0F, nullptr);
     out.fast_psnr = pan(8.0F * kPanPerFrame, 0.2F, &out.shimmer);
+    out.checksum = checksum;
     return out;
   }
 
@@ -678,8 +683,8 @@ int main(int argc, char** argv) {
       const VkExtent2D render{scaled(options.display.width), scaled(options.display.height)};
       const auto row = [&](const char* name, Upscaler* upscaler) {
         const Quality q = bench.Measure(upscaler, render, options);
-        std::printf("  %-24s %7d%% %8.2f %8.3f %8.2f %8.2f %8.3f\n", name, scale, q.still_psnr, q.flicker,
-                    q.moving_psnr, q.fast_psnr, q.shimmer);
+        std::printf("  %-24s %7d%% %8.2f %8.3f %8.2f %8.2f %8.3f  frames %016llx\n", name, scale, q.still_psnr,
+                    q.flicker, q.moving_psnr, q.fast_psnr, q.shimmer, static_cast<unsigned long long>(q.checksum));
         std::fflush(stdout);
       };
       if (scale == 100) row("no anti-aliasing", nullptr);
