@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 namespace nightcap::session {
@@ -257,6 +258,44 @@ TEST_F(ServerHistoryTest, PlayTimeSkipsEntriesThatDoNotParse) {
   const PlayTimes times = ReadPlayTime(file);
   ASSERT_EQ(times.size(), 1u);
   EXPECT_EQ(times.at(5).seconds, 90);
+}
+
+std::string Contents(const fs::path& file) {
+  std::ifstream in(file);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+
+TEST_F(ServerHistoryTest, AnUpdateSetsABrokenFileAsideInsteadOfErasingIt) {
+  Write("{\"servers\": [ cut short");
+  ASSERT_TRUE(UpdateServerHistory(file_, [](ServerList& list) { AddServer(list, Server(1, kJob), 20); }));
+  EXPECT_EQ(Contents(file_.string() + ".bad"), "{\"servers\": [ cut short");
+  ASSERT_EQ(ReadServerHistory(file_).size(), 1u);
+}
+
+TEST_F(ServerHistoryTest, AnUpdateLeavesAFileItCannotReadAlone) {
+  const fs::path real = root_ / "elsewhere.json";
+  std::ofstream(real) << "kept";
+  fs::create_directories(file_.parent_path());
+  fs::create_symlink(real, file_);
+  EXPECT_FALSE(UpdateServerHistory(file_, [](ServerList& list) { AddServer(list, Server(1, kJob), 20); }));
+  EXPECT_TRUE(fs::is_symlink(file_));
+  EXPECT_EQ(Contents(real), "kept");
+}
+
+TEST_F(ServerHistoryTest, PlayTimeSetsABrokenFileAsideAndLeavesAnUnreadableOneAlone) {
+  const fs::path file = PlayTimeFile(root_ / "state");
+  fs::create_directories(file.parent_path());
+  std::ofstream(file) << "{\"places\": [";
+  ASSERT_TRUE(AddPlayTime(file, 42, 60, 1));
+  EXPECT_EQ(Contents(file.string() + ".bad"), "{\"places\": [");
+  EXPECT_EQ(ReadPlayTime(file).at(42).seconds, 60);
+
+  const fs::path real = root_ / "elsewhere.json";
+  std::ofstream(real) << "kept";
+  fs::remove(file);
+  fs::create_symlink(real, file);
+  EXPECT_FALSE(AddPlayTime(file, 42, 60, 2));
+  EXPECT_EQ(Contents(real), "kept");
 }
 
 }

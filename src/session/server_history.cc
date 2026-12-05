@@ -89,6 +89,20 @@ class FileLock {
   int fd_ = -1;
 };
 
+// Writers rebuild the file from what they read, so one they cannot read is left alone and
+// one that doesn't parse is kept beside it rather than replaced by an empty list.
+Result<void> ReadyToRewrite(const fs::path& file, const char* key) {
+  const runtime::TextRead read = runtime::ReadTextFile(file, true, kReadLimit);
+  if (!read) return fail(read.error);
+  if (read.missing) return {};
+  const json document = json::parse(read.text, nullptr, false);
+  if (document.is_object() && document.contains(key) && document[key].is_array()) return {};
+  std::error_code error;
+  fs::rename(file, file.string() + ".bad", error);
+  if (error) return fail("set aside " + file.string() + ": " + error.message());
+  return {};
+}
+
 }
 
 fs::path ServerHistoryFile(const fs::path& state_root) { return state_root / "servers.json"; }
@@ -154,6 +168,7 @@ Result<void> UpdateServerHistory(const fs::path& file, const std::function<void(
   }
   const FileLock lock(file);
   if (!lock) return fail(runtime::ErrnoMessage("lock " + file.string(), errno));
+  NIGHTCAP_TRY_VOID(ReadyToRewrite(file, "servers"));
   ServerList list = ReadServerHistory(file);
   const ServerList before = list;
   change(list);
@@ -299,6 +314,7 @@ Result<void> AddPlayTime(const fs::path& file, std::int64_t place_id, std::int64
   }
   const FileLock lock(file);
   if (!lock) return fail(runtime::ErrnoMessage("lock " + file.string(), errno));
+  NIGHTCAP_TRY_VOID(ReadyToRewrite(file, "places"));
   PlayTimes times = ReadPlayTime(file);
   PlayTime& time = times[place_id];
   time.seconds += seconds;
