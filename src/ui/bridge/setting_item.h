@@ -57,7 +57,7 @@ class SettingItem : public QObject {
   QString tip() const;
   bool switchable() const;
   QString inactiveReason() const;
-  qint64 minimum() const { return setting_.minimum; }
+  qint64 minimum() const { return setting_.floor > 0 ? setting_.floor : setting_.minimum; }
   qint64 maximum() const { return setting_.maximum; }
   qint64 step() const { return setting_.step; }
   QVariantList choices() const;

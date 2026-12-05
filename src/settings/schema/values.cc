@@ -122,8 +122,10 @@ Value EffectiveValue(const Setting& setting, const Value& stored) {
 
 std::int64_t NumberValue(const Setting& setting, double requested) {
   if (!std::isfinite(requested)) return setting.minimum;
-  const double clamped = std::clamp(std::round(requested), static_cast<double>(setting.minimum),
-                                    static_cast<double>(setting.maximum));
+  if (setting.floor > 0 && std::round(requested) <= 0.0) return 0;
+  const std::int64_t least = setting.floor > 0 ? setting.floor : setting.minimum;
+  const double clamped =
+      std::clamp(std::round(requested), static_cast<double>(least), static_cast<double>(setting.maximum));
   if (clamped >= static_cast<double>(setting.maximum)) return setting.maximum;
   return static_cast<std::int64_t>(clamped);
 }
@@ -140,6 +142,15 @@ bool SameValue(const Setting& setting, const Value& a, const Value& b) {
     return l == r && !lc && !rc;
   }
   return left == right;
+}
+
+bool IsRequired(const Setting& setting, const ValueLookup& stored) {
+  return std::ranges::any_of(setting.required_when_any, [&](const Check& check) { return Passes(check, stored); });
+}
+
+std::int64_t ShownNumber(const Setting& setting, std::int64_t number, bool required) {
+  if (number <= 0) return required ? setting.required_value : 0;
+  return std::max(number, setting.floor);
 }
 
 bool IsActive(const Setting& setting, const ValueLookup& stored) {

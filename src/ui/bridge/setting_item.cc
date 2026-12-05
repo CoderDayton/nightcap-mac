@@ -85,7 +85,10 @@ QString SettingItem::inactiveReason() const { return ToQString(setting_.inactive
 QVariantList SettingItem::choices() const {
   if (kind_ == Device && !device_choices_.isEmpty()) return device_choices_;
   QVariantList list;
+  const settings::ConfigEditor* editor = controller_->editor();
+  const bool required = editor != nullptr && editor->IsRequired(setting_.key);
   for (const settings::Choice& choice : setting_.choices) {
+    if (required && choice.value == "0") continue;  // it cannot be off now
     const QString value = ToQString(choice.value);
     const QString note = choice_notes_.value(value).toString();
     const QString label = ToQString(choice.label);
@@ -172,7 +175,7 @@ void SettingItem::SetError(const QString& error) {
 
 void SettingItem::NotifyValue() {
   emit valueChanged();
-  if (ChoiceLike(kind_)) emit choicesChanged();
+  if (ChoiceLike(kind_) || !setting_.required_when_any.empty()) emit choicesChanged();
 }
 
 void SettingItem::NotifyState() { emit stateChanged(); }

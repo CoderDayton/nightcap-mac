@@ -48,8 +48,6 @@ const LiveKey kLive[] = {
     Field<&Settings::input, &config::InputSettings::controller_deadzone>("input.controller_deadzone"),
     Field<&Settings::performance, &config::PerformanceSettings::memory_limit_mb>("performance.memory_limit_mb"),
     Field<&Settings::graphics, &config::GraphicsSettings::sharpness>("graphics.sharpness"),
-    Field<&Settings::graphics, &config::GraphicsSettings::sharpen_without_upscaler>(
-        "graphics.sharpen_without_upscaler"),
     Field<&Settings::vr, &config::VrSettings::frame_rate_limit>("vr.frame_rate_limit"),
     Field<&Settings::vr, &config::VrSettings::hand_pose>("vr.hand_pose"),
     Field<&Settings::vr, &config::VrSettings::hand_pitch>("vr.hand_pitch"),

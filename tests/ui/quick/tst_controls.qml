@@ -128,7 +128,7 @@ TestCase {
     }
 
     function test_on_off_choice_saves_its_own_words() {
-        const setting = harness.item("graphics.sharpen_without_upscaler")
+        const setting = harness.item("graphics.vsync")
         const row = make(setting)
         setting.reset()
         compare(setting.choice, "off")

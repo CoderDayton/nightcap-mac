@@ -30,9 +30,9 @@ const char* SceneUpscalerName();
 const char* SceneEffectName();
 // Turns it off and runs `give_up` now, when the client cannot reach it at all.
 void StopSceneUpscaling(std::string_view why);
-// SA-RCAS strength for the 3D world, 0 (off) to 1, on the upscaler's
-// result; with `alone`, also on the scene at its own size without one.
-void SetSceneSharpness(float sharpness, bool alone);
+// SA-RCAS strength for the 3D world, 0 (off) to 1: on the upscaler's result,
+// or without one on the scene at its own size.
+void SetSceneSharpness(float sharpness);
 // Whether SA-RCAS alone sharpens the 3D world.
 bool SceneSharpening();
 

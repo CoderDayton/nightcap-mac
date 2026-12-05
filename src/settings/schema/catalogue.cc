@@ -21,11 +21,10 @@ constexpr Choice kUpscalers[] = {{"", "Off"}, {"sgsr2", "SGSR 2"}, {"fsr3", "FSR
 constexpr Alias kUpscalerAliases[] = {{"off", ""}};
 constexpr Check kNeedsUpscaler[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"},
                                     {"graphics.upscaler", Test::kEqual, "fsr3"}};
-constexpr Check kNeedsSharpening[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"},
+constexpr Check kKeepsSharpening[] = {{"graphics.upscaler", Test::kEqual, "sgsr2"},
                                       {"graphics.upscaler", Test::kEqual, "fsr3"},
                                       {"graphics.anti_aliasing", Test::kEqual, "taa"},
-                                      {"graphics.anti_aliasing", Test::kEqual, "smaa"},
-                                      {"graphics.sharpen_without_upscaler", Test::kEqual, "on"}};
+                                      {"graphics.anti_aliasing", Test::kEqual, "smaa"}};
 constexpr Check kNoUpscaler[] = {{"graphics.upscaler", Test::kEqual, ""}};
 constexpr Check kOwnTitleBar[] = {{"launcher.system_title_bar", Test::kOff, ""}};
 constexpr Check kLeavesAfterPlay[] = {{"launcher.after_play", Test::kNotEqual, "keep"}};
@@ -157,20 +156,15 @@ std::vector<Setting> Rows() {
               "and a lower scale won't help.",
        .choices = kRenderScales, .active_when_any = kNeedsUpscaler, .inactive_reason = "Needs an upscaler"},
       {.key = "graphics.sharpness", .control = Control::kSlider, .label = "Sharpening",
-       .help = "How much the 3D world is sharpened, with SA-RCAS. 0 is off; higher brings back more edge detail, "
-               "and too high can outline edges.",
+       .help = "How much the 3D world is sharpened, with SA-RCAS. Higher brings back more edge detail, and too "
+               "high can outline edges. An upscaler or anti-aliasing keeps it on.",
        .tip = "Brings back detail that upscaling or anti-aliasing softens.\n"
               "• With an upscaler: 80%\n"
               "• With TAA: 50–80%\n"
               "Too high draws outlines around edges. Every amount runs\n"
               "equally fast.",
-       .choices = kSharpnesses, .active_when_any = kNeedsSharpening,
-       .inactive_reason = "Needs an upscaler, anti-aliasing or Always sharpen"},
-      Tip(Pick("graphics.sharpen_without_upscaler", "Always sharpen",
-               "Apply sharpening to the 3D world at full size while no upscaler runs. Costs one full-screen pass.",
-               kVsync),
-          "Sharpens the 3D world even with no upscaler or anti-aliasing.\n"
-          "Turn it on if the game looks soft to you."),
+       .choices = kSharpnesses, .floor = config::kMinimumSharpness, .required_when_any = kKeepsSharpening,
+       .required_value = config::kKeptSharpness},
       {.key = "graphics.bloom", .control = Control::kSlider, .label = "Bloom strength",
        .help = "How strong the glow around bright and neon parts is, as a share of what each game sets.",
        .tip = "Some games set their glow so high that bright parts turn white.\n"

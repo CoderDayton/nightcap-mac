@@ -39,7 +39,6 @@ bool GameFollowsLive(std::string_view key) {
   constexpr std::string_view kKeys[] = {"input.controller_deadzone",
                                         "performance.memory_limit_mb",
                                         "graphics.sharpness",
-                                        "graphics.sharpen_without_upscaler",
                                         "vr.frame_rate_limit",
                                         "vr.hand_pose",
                                         "vr.hand_pitch",

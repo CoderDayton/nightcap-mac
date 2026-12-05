@@ -23,6 +23,7 @@ const std::vector<std::string>& TrackedKeys() {
       for (std::string_view key : setting.parts) add(key);
       for (std::string_view key : setting.unset_with) add(key);
       for (const Check& check : setting.active_when_any) add(check.key);
+      for (const Check& check : setting.required_when_any) add(check.key);
       if (!setting.companion.empty()) add(setting.companion);
       if (!setting.legacy_key.empty()) add(setting.legacy_key);
     }
@@ -103,7 +104,18 @@ Value ConfigEditor::Stored(std::string_view key) const {
 
 Value ConfigEditor::Get(std::string_view key) const {
   const Setting* setting = FindSetting(key);
-  return setting == nullptr ? Stored(key) : EffectiveValue(*setting, Stored(key));
+  if (setting == nullptr) return Stored(key);
+  Value value = EffectiveValue(*setting, Stored(key));
+  if (const auto* number = std::get_if<std::int64_t>(&value); number != nullptr && setting->floor > 0) {
+    return ShownNumber(*setting, *number, IsRequired(key));
+  }
+  return value;
+}
+
+bool ConfigEditor::IsRequired(std::string_view key) const {
+  const Setting* setting = FindSetting(key);
+  return setting != nullptr &&
+         settings::IsRequired(*setting, [this](std::string_view other) { return Stored(other); });
 }
 
 bool ConfigEditor::IsSet(std::string_view key) const {
@@ -127,7 +139,8 @@ ConfigEditor::Snapshot ConfigEditor::Rows() const {
   Snapshot rows;
   for (const Setting& setting : Catalogue()) {
     if (!setting.stores_value()) continue;
-    rows[setting.key] = {Stored(setting.key), IsActive(setting.key), Conflict(setting.key).has_value()};
+    rows[setting.key] = {Stored(setting.key), IsActive(setting.key), Conflict(setting.key).has_value(),
+                         IsRequired(setting.key)};
   }
   for (const Setting& setting : Catalogue()) {
     if (!setting.stores_value()) rows[setting.key] = {Value(), IsActive(setting.key), false};
@@ -142,6 +155,8 @@ ChangeSet ConfigEditor::Diff(const Snapshot& before) const {
     if (!(was.value == now.value)) {
       changes.values.emplace_back(key);
       if (FindSetting(key)->applies == Applies::kRestart) changes.needs_restart = true;
+    } else if (was.required != now.required) {
+      changes.values.emplace_back(key);  // shown differently, though stored the same
     }
     if (was.active != now.active) changes.enabled.emplace_back(key);
     if (was.conflict != now.conflict) changes.conflicts.emplace_back(key);

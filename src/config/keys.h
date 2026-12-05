@@ -44,8 +44,6 @@ struct Names {
 inline constexpr Named<Theme> kThemes[] = {
     {Theme::kRoblox, "roblox"}, {Theme::kSystem, "system"}, {Theme::kLight, "light"}, {Theme::kDark, "dark"}};
 inline constexpr Named<Vsync> kVsyncModes[] = {{Vsync::kOn, "on"}, {Vsync::kOff, "off"}};
-inline constexpr Named<NativeSharpening> kNativeSharpenings[] = {{NativeSharpening::kOn, "on"},
-                                                                 {NativeSharpening::kOff, "off"}};
 inline constexpr Named<AntiAliasing> kAntiAliasings[] = {
     {AntiAliasing::kOff, "off"}, {AntiAliasing::kTaa, "taa"}, {AntiAliasing::kSmaa, "smaa"}};
 inline constexpr Named<PresentMode> kPresentModes[] = {{PresentMode::kAuto, "auto"},
@@ -122,8 +120,6 @@ void Visit(S& s, F&& key) {
   key("graphics.upscaler", "NIGHTCAP_UPSCALER", s.graphics.upscaler, Names<Upscaler>{kUpscalers});
   key("graphics.render_scale", "NIGHTCAP_RENDER_SCALE", s.graphics.render_scale, kWorldRenderScale);
   key("graphics.sharpness", "NIGHTCAP_SHARPNESS", s.graphics.sharpness, kSharpness);
-  key("graphics.sharpen_without_upscaler", "NIGHTCAP_SHARPEN_WITHOUT_UPSCALER", s.graphics.sharpen_without_upscaler,
-      Names<NativeSharpening>{kNativeSharpenings});
   key("graphics.anti_aliasing", "NIGHTCAP_ANTI_ALIASING", s.graphics.anti_aliasing, Names<AntiAliasing>{kAntiAliasings});
   key("graphics.bloom", "NIGHTCAP_BLOOM", s.graphics.bloom, kBloom);
   key("graphics.bloom_threshold", "NIGHTCAP_BLOOM_THRESHOLD", s.graphics.bloom_threshold, kBloomThreshold);
@@ -266,11 +262,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"graphics.render_scale", "67", false,
      "With an upscaler: the percentage of the window's width and height the 3D\nworld is drawn at, 50 to 100; "
      "the GUI stays sharp (default: 67)."},
-    {"graphics.sharpness", "80", false,
-     "How much the 3D world is sharpened, 0 to 100; 0 is off. Applies with an\nupscaler, or with "
-     "graphics.sharpen_without_upscaler (default: 80)."},
-    {"graphics.sharpen_without_upscaler", "off", false,
-     "Sharpen the 3D world at full size while no upscaler runs, on or off\n(default: off)."},
+    {"graphics.sharpness", "0", false,
+     "How much the 3D world is sharpened, 20 to 100, or 0 for off. An upscaler or\nanti-aliasing keeps it on, "
+     "at 80 when this is 0 (default: 0)."},
     {"graphics.anti_aliasing", "off", false,
      "Smooth the 3D world's edges at full size while the upscaler is off:\noff, smaa or taa (default: off)."},
     {"graphics.bloom", "100", false,
@@ -389,6 +383,8 @@ inline constexpr std::string_view kLegacyVrEnabled = "vr.enabled";
 inline constexpr std::string_view kLegacyServerInfo = "overlay.server_info";
 
 inline constexpr std::string_view kLegacyUseLibsecret = "auth.use_libsecret";
+// graphics.sharpness does this now; files that still set it load without a warning.
+inline constexpr std::string_view kLegacySharpenAlone = "graphics.sharpen_without_upscaler";
 
 inline constexpr std::string_view kOtherOwnersKeys[] = {"updates.automatic", "updates.nightcap_automatic"};
 

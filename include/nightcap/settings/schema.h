@@ -91,6 +91,11 @@ struct Setting {
   Action action = Action::kNone;
   std::span<const Check> active_when_any{};
   std::string_view inactive_reason{};
+  // A number whose 0 means off: the least it can be while on. While any of
+  // `required_when_any` passes it cannot be off, and shows `required_value` for 0.
+  std::int64_t floor = 0;
+  std::span<const Check> required_when_any{};
+  std::int64_t required_value = 0;
   std::span<const std::string_view> parts{};
   std::span<const std::string_view> unset_with{};
   std::string_view companion{};
@@ -119,5 +124,9 @@ std::int64_t NumberValue(const Setting& setting, double requested);
 bool SameValue(const Setting& setting, const Value& a, const Value& b);
 
 bool IsActive(const Setting& setting, const ValueLookup& stored);
+
+bool IsRequired(const Setting& setting, const ValueLookup& stored);
+
+std::int64_t ShownNumber(const Setting& setting, std::int64_t number, bool required);
 
 }

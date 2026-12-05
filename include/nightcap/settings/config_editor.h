@@ -57,6 +57,7 @@ class ConfigEditor {
   Value Get(std::string_view key) const;
   bool IsSet(std::string_view key) const;
   bool IsActive(std::string_view key) const;
+  bool IsRequired(std::string_view key) const;
   bool IsChanged(std::string_view key) const;
   std::optional<std::string> Conflict(std::string_view key) const;
   std::optional<std::string> Check(std::string_view key, const Value& value) const;
@@ -81,6 +82,7 @@ class ConfigEditor {
     Value value;
     bool active = true;
     bool conflict = false;
+    bool required = false;
   };
   using Raw = std::map<std::string, std::optional<std::string>, std::less<>>;
   using Snapshot = std::map<std::string_view, RowState>;

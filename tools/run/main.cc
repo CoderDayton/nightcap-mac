@@ -502,10 +502,9 @@ void apply_live_settings(const nightcap::config::Settings& before, const nightca
     }
   }
   const nightcap::config::GraphicsSettings& graphics = after.graphics;
-  if (graphics.sharpness != before.graphics.sharpness ||
-      graphics.sharpen_without_upscaler != before.graphics.sharpen_without_upscaler) {
-    nightcap::darwin::set_metal_scene_sharpness(
-        graphics.sharpness, graphics.sharpen_without_upscaler == nightcap::config::NativeSharpening::kOn);
+  // The upscaler and anti-aliasing in `after` are the launch's: they apply only then.
+  if (nightcap::config::EffectiveSharpness(graphics) != nightcap::config::EffectiveSharpness(before.graphics)) {
+    nightcap::darwin::set_metal_scene_sharpness(nightcap::config::EffectiveSharpness(graphics));
   }
 #ifdef NIGHTCAP_HAS_VR
   const nightcap::config::VrSettings& vr = after.vr;
@@ -1580,11 +1579,11 @@ int main(int argc, char** argv, char** envp) {
     // The patch log says why when this client has no scale lookup to patch.
     const bool upscaling =
         metal && nightcap::run::install_render_scale(linker.images().front().header_address, graphics.render_scale);
-    const bool sharpen_alone = graphics.sharpen_without_upscaler == nightcap::config::NativeSharpening::kOn;
-    if (sharpen_alone && !upscaling && !nightcap::darwin::metal_offered()) {
+    const int sharpness = nightcap::config::EffectiveSharpness(graphics);
+    if (sharpness > 0 && !upscaling && !nightcap::darwin::metal_offered()) {
       std::fprintf(stderr, "[upscale] SA-RCAS needs Metal; the 3D world is not sharpened\n");
     }
-    nightcap::darwin::set_metal_scene_sharpness(graphics.sharpness, sharpen_alone);
+    nightcap::darwin::set_metal_scene_sharpness(sharpness);
     const bool smoothing = graphics.upscaler == nightcap::config::Upscaler::kOff &&
                            graphics.anti_aliasing != nightcap::config::AntiAliasing::kOff;
     constexpr auto temporal = nightcap::upscale::UpscalerKind::kTaa;

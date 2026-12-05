@@ -70,9 +70,9 @@ void set_metal_scene_smaa() {
 #endif
 }
 
-void set_metal_scene_sharpness([[maybe_unused]] int percent, [[maybe_unused]] bool alone) {
+void set_metal_scene_sharpness([[maybe_unused]] int percent) {
 #if NIGHTCAP_HAVE_METAL
-  metal::SetSceneSharpness(static_cast<float>(percent) / 100.0F, alone);
+  metal::SetSceneSharpness(static_cast<float>(percent) / 100.0F);
 #endif
 }
 

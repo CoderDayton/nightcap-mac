@@ -179,38 +179,52 @@ TEST(SchemaTest, TheUpscalerSitsAboveTheRenderScaleItTurnsOn) {
 TEST(SchemaTest, AntiAliasingAndSharpeningShareAGroupApartFromTheUpscaler) {
   const Placement picker = FindPlacement("graphics.upscaler");
   const Placement anti_aliasing = FindPlacement("graphics.anti_aliasing");
-  const Placement alone = FindPlacement("graphics.sharpen_without_upscaler");
   const Placement amount = FindPlacement("graphics.sharpness");
   ASSERT_NE(picker.row, nullptr);
   ASSERT_NE(anti_aliasing.row, nullptr);
-  ASSERT_NE(alone.row, nullptr);
   ASSERT_NE(amount.row, nullptr);
   EXPECT_NE(picker.group, anti_aliasing.group);
-  EXPECT_EQ(anti_aliasing.group, alone.group);
-  EXPECT_EQ(alone.group, amount.group);
-  EXPECT_EQ(anti_aliasing.row + 1, alone.row);
-  EXPECT_EQ(alone.row + 1, amount.row);
+  EXPECT_EQ(anti_aliasing.group, amount.group);
+  EXPECT_EQ(anti_aliasing.row + 1, amount.row);
 }
 
-TEST(SchemaTest, AlwaysSharpenTurnsOnTheAmountWithoutAnUpscaler) {
+TEST(SchemaTest, SharpeningIsOffAloneAndStaysOnWithAnUpscalerOrAntiAliasing) {
   const Setting& sharpness = *FindSetting("graphics.sharpness");
-  const Setting& sharpen_alone = *FindSetting("graphics.sharpen_without_upscaler");
-  EXPECT_EQ(sharpen_alone.control, Control::kChoice);
-  const auto with = [](std::optional<std::string> upscaler, bool alone_on) {
-    return [upscaler, alone_on](std::string_view key) {
-      if (key == "graphics.upscaler" && upscaler) return Value(*upscaler);
-      if (key == "graphics.sharpen_without_upscaler") return Value(std::string(alone_on ? "on" : "off"));
-      return Value();
-    };
+  EXPECT_EQ(FindSetting("graphics.sharpen_without_upscaler"), nullptr);
+  const auto with = [](std::string_view row, std::string choice) {
+    return [row, choice](std::string_view key) { return key == row ? Value(choice) : Value(); };
   };
-  EXPECT_FALSE(IsActive(sharpness, with(std::nullopt, false)));
-  EXPECT_TRUE(IsActive(sharpness, with(std::nullopt, true)));
-  EXPECT_TRUE(IsActive(sharpness, with("sgsr2", false)));
-  EXPECT_TRUE(IsActive(sharpness, with("fsr3", false)));
-  EXPECT_TRUE(IsActive(sharpen_alone, with(std::nullopt, false)));
-  const config::KeyInfo* key = config::FindConfigKey("graphics.sharpen_without_upscaler");
+  const auto nothing = with("", "");
+  EXPECT_TRUE(IsActive(sharpness, nothing)) << "sharpening alone needs no other setting";
+  EXPECT_FALSE(IsRequired(sharpness, nothing));
+  EXPECT_EQ(ShownNumber(sharpness, 0, false), 0);
+  for (const auto& on : {with("graphics.upscaler", "sgsr2"), with("graphics.upscaler", "fsr3"),
+                         with("graphics.anti_aliasing", "taa"), with("graphics.anti_aliasing", "smaa")}) {
+    EXPECT_TRUE(IsRequired(sharpness, on));
+  }
+  EXPECT_EQ(ShownNumber(sharpness, 0, true), 80);
+  EXPECT_EQ(ShownNumber(sharpness, 35, true), 35);
+  EXPECT_EQ(ShownNumber(sharpness, 5, false), 20);
+  EXPECT_EQ(NumberValue(sharpness, 0), 0) << "the Off choice";
+  EXPECT_EQ(NumberValue(sharpness, 7), 20);
+  EXPECT_EQ(NumberValue(sharpness, 100), 100);
+  const config::KeyInfo* key = config::FindConfigKey("graphics.sharpness");
   ASSERT_NE(key, nullptr);
-  EXPECT_EQ(key->default_text, "off");
+  EXPECT_EQ(key->default_text, "0");
+}
+
+TEST(SchemaTest, TheGameSharpensWhatTheSettingsPageShows) {
+  config::GraphicsSettings graphics;
+  EXPECT_EQ(config::EffectiveSharpness(graphics), 0);
+  graphics.sharpness = 5;
+  EXPECT_EQ(config::EffectiveSharpness(graphics), 20);
+  graphics.sharpness = 0;
+  graphics.anti_aliasing = config::AntiAliasing::kSmaa;
+  EXPECT_EQ(config::EffectiveSharpness(graphics), 80);
+  graphics.anti_aliasing = config::AntiAliasing::kOff;
+  graphics.upscaler = config::Upscaler::kSgsr2;
+  graphics.sharpness = 45;
+  EXPECT_EQ(config::EffectiveSharpness(graphics), 45);
 }
 
 TEST(SchemaTest, AntiAliasingOnlyCountsWithoutAnUpscaler) {
@@ -228,10 +242,6 @@ TEST(SchemaTest, AntiAliasingOnlyCountsWithoutAnUpscaler) {
   EXPECT_TRUE(IsActive(setting, with("off", std::nullopt)));
   EXPECT_FALSE(IsActive(setting, with("sgsr2", std::nullopt)));
   EXPECT_FALSE(IsActive(setting, with("fsr3", std::nullopt)));
-  const Setting& sharpness = *FindSetting("graphics.sharpness");
-  EXPECT_FALSE(IsActive(sharpness, with(std::nullopt, std::nullopt)));
-  EXPECT_TRUE(IsActive(sharpness, with(std::nullopt, "taa")));
-  EXPECT_TRUE(IsActive(sharpness, with(std::nullopt, "smaa")));
   EXPECT_EQ(CanonicalChoice(setting, "smaa"), "smaa");
   EXPECT_FALSE(CanonicalChoice(setting, "fsr3").has_value()) << "an upscaler is not an anti-aliasing choice";
   const config::KeyInfo* key = config::FindConfigKey("graphics.anti_aliasing");
@@ -289,7 +299,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                       "launcher.play_time", "launcher.system_title_bar", "launcher.corner_radius",
                       "launcher.window_opacity", "launcher.text_size", "launcher.desktop_colors",
                       "launcher.reopen_after_game", "input.controller_deadzone", "performance.memory_limit_mb",
-                      "graphics.sharpness", "graphics.sharpen_without_upscaler",
+                      "graphics.sharpness",
                       "vr.frame_rate_limit", "vr.hand_pose", "vr.hand_pitch", "vr.world_scale", "window.title",
                       "integrations.discord_rpc.show_place_name", "integrations.discord_rpc.show_elapsed_time",
                       "integrations.discord_rpc.game_status", "integrations.discord_rpc.join.enabled",

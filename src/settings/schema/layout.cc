@@ -33,11 +33,9 @@ constexpr std::string_view kUpscaleKeys[] = {"graphics.upscaler", "graphics.rend
 constexpr Row kUpscaleRows[] = {{.keys = At(kUpscaleKeys, 0)},
                                 {.keys = At(kUpscaleKeys, 1), .label = "Render scale", .unit = "%"}};
 
-constexpr std::string_view kSmoothKeys[] = {"graphics.anti_aliasing", "graphics.sharpen_without_upscaler",
-                                            "graphics.sharpness"};
+constexpr std::string_view kSmoothKeys[] = {"graphics.anti_aliasing", "graphics.sharpness"};
 constexpr Row kSmoothRows[] = {{.keys = At(kSmoothKeys, 0), .section = "Smoothing"},
-                               {.keys = At(kSmoothKeys, 1), .section = "Sharpening"},
-                               {.keys = At(kSmoothKeys, 2), .label = "Amount", .unit = "%", .section = "Sharpening"}};
+                               {.keys = At(kSmoothKeys, 1), .label = "Amount", .unit = "%", .section = "Sharpening"}};
 
 constexpr std::string_view kBloomKeys[] = {"graphics.bloom", "graphics.bloom_threshold"};
 constexpr Row kBloomRows[] = {{.keys = At(kBloomKeys, 0), .label = "Strength", .unit = "%", .zero_label = "Off"},

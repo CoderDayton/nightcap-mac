@@ -114,9 +114,41 @@ TEST_F(ConfigControllerTest, AnEditOverAHandEditIsRefusedAndSaidOnTheRow) {
   EXPECT_TRUE(vsync->error().isEmpty());
 }
 
+TEST_F(ConfigControllerTest, SharpeningLosesItsOffChoiceWhileAntiAliasingIsOn) {
+  ConfigController& config = Open();
+  SettingItem* sharpness = config.item(QStringLiteral("graphics.sharpness"));
+  SettingItem* anti_aliasing = config.item(QStringLiteral("graphics.anti_aliasing"));
+  ASSERT_NE(sharpness, nullptr);
+  ASSERT_NE(anti_aliasing, nullptr);
+  const auto offers_off = [&] {
+    for (const QVariant& entry : sharpness->choices()) {
+      if (entry.toMap().value(QStringLiteral("value")).toString() == QStringLiteral("0")) return true;
+    }
+    return false;
+  };
+  EXPECT_EQ(sharpness->minimum(), 20);
+  EXPECT_EQ(sharpness->number(), 0);
+  EXPECT_TRUE(offers_off());
+  QSignalSpy shown(sharpness, &SettingItem::valueChanged);
+  QSignalSpy offered(sharpness, &SettingItem::choicesChanged);
+  ASSERT_TRUE(anti_aliasing->choose(QStringLiteral("smaa")));
+  EXPECT_GE(shown.count(), 1);
+  EXPECT_GE(offered.count(), 1);
+  EXPECT_EQ(sharpness->number(), 80);
+  EXPECT_EQ(sharpness->choice(), QStringLiteral("80"));
+  EXPECT_FALSE(offers_off());
+  ASSERT_TRUE(sharpness->setNumber(3));
+  EXPECT_EQ(sharpness->number(), 20);
+  ASSERT_TRUE(anti_aliasing->choose(QString()));
+  EXPECT_EQ(sharpness->number(), 20) << "a chosen amount stays";
+  EXPECT_TRUE(offers_off());
+  ASSERT_TRUE(sharpness->choose(QStringLiteral("0")));
+  EXPECT_EQ(sharpness->number(), 0);
+}
+
 TEST_F(ConfigControllerTest, TogglesAndOnOffChoicesAreDrawnAsOffAndOn) {
   ConfigController& config = Open();
-  for (const char* key : {"graphics.vsync", "graphics.sharpen_without_upscaler", "window.high_dpi", "overlay.location"}) {
+  for (const char* key : {"graphics.vsync", "window.high_dpi", "overlay.location"}) {
     ASSERT_NE(config.item(QString::fromLatin1(key)), nullptr) << key;
     EXPECT_TRUE(config.item(QString::fromLatin1(key))->switchable()) << key;
   }

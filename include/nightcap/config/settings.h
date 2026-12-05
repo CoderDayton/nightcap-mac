@@ -18,7 +18,6 @@ enum class Theme { kRoblox, kSystem, kLight, kDark };
 enum class Vsync { kOn, kOff };
 enum class PresentMode { kAuto, kFifo, kMailbox, kImmediate };
 enum class Upscaler { kOff, kSgsr2, kFsr3 };
-enum class NativeSharpening { kOn, kOff };
 enum class AntiAliasing { kOff, kTaa, kSmaa };
 enum class GameMode { kAuto, kOff };
 enum class EncodeThread { kAuto, kOn, kOff };
@@ -87,9 +86,8 @@ struct GraphicsSettings {
   Upscaler upscaler = Upscaler::kOff;
   // With an upscaler: percent of the window's width and height the 3D world is drawn at.
   int render_scale = 67;
-  // Percent of SA-RCAS's full sharpening, with an upscaler or with sharpen_without_upscaler.
-  int sharpness = 80;
-  NativeSharpening sharpen_without_upscaler = NativeSharpening::kOff;
+  // Percent of SA-RCAS's full sharpening; 0 is off. See EffectiveSharpness.
+  int sharpness = 0;
   // Anti-aliasing of the 3D world at full size, with upscaler off.
   AntiAliasing anti_aliasing = AntiAliasing::kOff;
   // Percent of the bloom intensity each game sets.
@@ -99,6 +97,17 @@ struct GraphicsSettings {
   // "<name>@<id>" or a name naming the Vulkan device, or "auto" for discrete before integrated.
   std::string gpu = "auto";
 };
+
+// The least sharpness that is on, and where it starts when an upscaler or
+// anti-aliasing keeps it on.
+inline constexpr int kMinimumSharpness = 20;
+inline constexpr int kKeptSharpness = 80;
+
+inline int EffectiveSharpness(const GraphicsSettings& graphics) {
+  if (graphics.sharpness > 0) return graphics.sharpness < kMinimumSharpness ? kMinimumSharpness : graphics.sharpness;
+  const bool kept = graphics.upscaler != Upscaler::kOff || graphics.anti_aliasing != AntiAliasing::kOff;
+  return kept ? kKeptSharpness : 0;
+}
 
 struct AssetSettings {
   bool overlay = true;

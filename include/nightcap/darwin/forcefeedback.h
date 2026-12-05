@@ -30,8 +30,8 @@ void set_metal_scene_upscaling(bool on, upscale::UpscalerKind kind, std::functio
 void set_metal_scene_anti_aliasing(upscale::UpscalerKind kind);
 // SMAA on the 3D world at full size (see metal::SetSceneSmaa).
 void set_metal_scene_smaa();
-// 0 to 100 percent of SA-RCAS's full sharpening; `alone` also sharpens while no upscaler runs.
-void set_metal_scene_sharpness(int percent, bool alone);
+// 0 to 100 percent of SA-RCAS's full sharpening, with an upscaler or without.
+void set_metal_scene_sharpness(int percent);
 // 0 to 100 percent of each game's bloom intensity, from parts brighter than
 // `threshold_percent` of white; `pack` is the client's shaders_metal_osx.pack.
 void set_metal_bloom(int percent, int threshold_percent, const std::filesystem::path& pack);

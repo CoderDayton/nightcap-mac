@@ -27,8 +27,7 @@ namespace {
 std::atomic<bool> g_on{false};
 std::atomic<bool> g_native{false};
 std::atomic<upscale::UpscalerKind> g_kind{upscale::UpscalerKind::kSgsr2};
-std::atomic<float> g_sharpness{0.8F};
-std::atomic<bool> g_sharpen_alone{false};
+std::atomic<float> g_sharpness{0.0F};
 std::atomic<bool> g_smaa{false};
 std::mutex g_give_up_lock;
 std::function<void()> g_give_up;
@@ -138,13 +137,11 @@ void SetSceneSmaa(bool on) { g_smaa.store(on, std::memory_order_relaxed); }
 bool SceneSmaa() { return !SceneUpscaling() && g_smaa.load(std::memory_order_relaxed); }
 const char* SceneEffectName() { return SceneUpscaling() ? SceneUpscalerName() : SceneSmaa() ? "SMAA" : "SA-RCAS"; }
 bool SceneSharpening() {
-  return !SceneUpscaling() && g_sharpen_alone.load(std::memory_order_relaxed) &&
-         g_sharpness.load(std::memory_order_relaxed) > 0.0F;
+  return !SceneUpscaling() && g_sharpness.load(std::memory_order_relaxed) > 0.0F;
 }
 void StopSceneUpscaling(std::string_view why) { GiveUp(why); }
-void SetSceneSharpness(float sharpness, bool alone) {
+void SetSceneSharpness(float sharpness) {
   g_sharpness.store(std::clamp(sharpness, 0.0F, 1.0F), std::memory_order_relaxed);
-  g_sharpen_alone.store(alone, std::memory_order_relaxed);
 }
 
 // The pass's first draw, as the log shows it when no draw had a camera.
