@@ -231,6 +231,25 @@ TEST_F(SmaaTest, BlendsAStepAndNothingElse) {
   }
 }
 
+// Slanted edges, as a model's outline draws them: stairs of every row.
+TEST_F(SmaaTest, SoftensSlantedEdges) {
+  for (const int run : {1, 2, 4, -2}) {  // columns per row; negative: rows per column
+    Grey in(std::size_t{kSize.width} * kSize.height);
+    for (std::uint32_t y = 0; y < kSize.height; ++y) {
+      for (std::uint32_t x = 0; x < kSize.width; ++x) {
+        const int at = static_cast<int>(x);
+        const int edge = run > 0 ? 20 + static_cast<int>(y) * run / 2 : 20 + static_cast<int>(y) / -run;
+        in[At(x, y)] = at < edge ? kDark : kLight;
+      }
+    }
+    const Grey out = Smooth(in);
+    int between = 0;
+    for (const std::uint8_t value : out) between += value > kDark + 12 && value < kLight - 12;
+    std::printf("run %d: %d in-between pixels\n", run, between);
+    EXPECT_GT(between, 8) << "run " << run;
+  }
+}
+
 // A step on a tile corner must come out as one inside a tile does.
 TEST_F(SmaaTest, TreatsATileBoundaryLikeAnyOtherPixel) {
   const Grey inside = Smooth(Step(24, 49));
