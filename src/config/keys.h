@@ -336,7 +336,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"integrations.discord_rpc.join.public_servers_only", "true", false,
      "Offer it only in public servers (default: true)."},
     {"integrations.discord_rpc.join.button_label", "Join Server", true, "Button text (default: Join Server)."},
-    {"integrations.discord_rpc.text.browsing", "Browsing experiences", true,
+    {"integrations.discord_rpc.text.browsing", "Idle", true,
      "Status text. {place_name}, {place_icon} and {creator_name} are filled in;\na line that comes out empty is "
      "left out."},
     {"integrations.discord_rpc.text.joining", "Joining an experience", true, ""},

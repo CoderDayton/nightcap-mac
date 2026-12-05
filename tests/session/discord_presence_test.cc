@@ -40,7 +40,7 @@ Place FullPlace() { return Place{"Foo Game", "Maker", "https://tr.rbxcdn.com/ico
 TEST(DiscordBuildActivity, BrowsingText) {
   const Activity a = build_activity(Defaults(), Phase::kBrowsing, nullptr, {}, 0);
   EXPECT_EQ(a.name, "Roblox");
-  EXPECT_EQ(a.details, "Browsing experiences");
+  EXPECT_EQ(a.details, "Idle");
   EXPECT_EQ(a.state, "");
   EXPECT_FALSE(a.start.has_value());
   EXPECT_EQ(a.button_url, "");
@@ -575,7 +575,7 @@ TEST(DiscordPresence, InitialStateIsBrowsing) {
   ASSERT_TRUE(fake.Handshake().has_value());
   const std::optional<json> command = fake.ReadActivityCommand(3000);
   ASSERT_TRUE(command.has_value());
-  EXPECT_EQ((*command)["args"]["activity"]["details"], "Browsing experiences");
+  EXPECT_EQ((*command)["args"]["activity"]["details"], "Idle");
   EXPECT_EQ((*command)["args"]["pid"], static_cast<std::int64_t>(::getpid()));
   EXPECT_EQ((*command)["nonce"], "1");
 }

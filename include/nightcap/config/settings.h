@@ -183,7 +183,7 @@ struct DiscordRpcSettings {
   std::string application_id;
   struct {
     std::string title = "Roblox";
-    std::string browsing = "Browsing experiences";
+    std::string browsing = "Idle";
     std::string joining = "Joining an experience";
     std::string playing = "Playing {place_name}";
     std::string state = "by {creator_name}";
