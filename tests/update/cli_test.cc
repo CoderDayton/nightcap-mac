@@ -28,7 +28,7 @@ class CliTest : public ::testing::Test {
     GTEST_SKIP() << "nightcap-updater is not built";
 #endif
     for (const char* name : {"config", "data", "cache", "state"}) std::filesystem::create_directories(dir_ / name);
-    testing::WriteCatalog(dir_ / "catalog.json", {{"0.746.0.1", ClientVersion('a'), std::string(32, 'a')}});
+    testing::WriteCatalog(dir_ / "catalog.json", {{"0.746.0.1", ClientVersion('a'), std::string(32, 'a'), Sha256Hex("binary")}});
   }
 
   CommandResult Run(const std::vector<std::string>& args, const std::vector<std::string>& extra = {}) {

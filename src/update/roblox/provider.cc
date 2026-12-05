@@ -148,7 +148,8 @@ Result<ReleaseInfo> RobloxProduct::CheckLatest() { return env_.discover(); }
 
 bool RobloxProduct::IsListed(const PayloadMetadata& metadata) const {
   const CatalogProfile* profile = catalog_.Find(metadata.version_name, metadata.client_version);
-  return profile != nullptr && profile->macho_uuid == metadata.macho_uuid;
+  return profile != nullptr && profile->macho_uuid == metadata.macho_uuid &&
+         profile->executable_sha256 == metadata.executable_sha256;
 }
 
 std::string RobloxProduct::CanonicalExecutable(const Path& payload_dir) const {
@@ -359,6 +360,7 @@ Result<Path> RobloxProduct::PrepareClient(const Path& output, const Path& zip, c
   request.expected_version_name = profile->version_name;
   request.client_version = profile->client_version;
   request.expected_uuid = profile->macho_uuid;
+  request.expected_executable_sha256 = profile->executable_sha256;
   request.source = "native-local-import";
   request.listed = true;
   auto unpacked = UnpackClientArchive(request);
@@ -540,6 +542,7 @@ Result<StagedPayload> RobloxProduct::Unpack(RunContext& context, const Candidate
   if (candidate.listed) {
     if (const CatalogProfile* profile = catalog_.Find(candidate.release.version_name, candidate.release.client_version)) {
       request.expected_uuid = profile->macho_uuid;
+      request.expected_executable_sha256 = profile->executable_sha256;
     }
   }
   NIGHTCAP_TRY(metadata, UnpackClientArchive(request));
@@ -566,6 +569,10 @@ Acceptance RobloxProduct::Accept(RunContext&, const StagedPayload& staged, const
   const CatalogProfile* profile = catalog_.Find(candidate.release.version_name, candidate.release.client_version);
   if (profile != nullptr && profile->macho_uuid != metadata->macho_uuid) {
     acceptance.reason = "its LC_UUID differs from the catalog's build";
+    return acceptance;
+  }
+  if (profile != nullptr && profile->executable_sha256 != metadata->executable_sha256) {
+    acceptance.reason = "its executable differs from the catalog's build";
     return acceptance;
   }
   acceptance.kind = profile != nullptr ? AcceptKind::kListed : AcceptKind::kNeedsCheck;

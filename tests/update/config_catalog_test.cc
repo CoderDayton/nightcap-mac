@@ -89,8 +89,8 @@ TEST(Catalog, LoadsListedProfilesAndPicksPreferred) {
   TempDir dir;
   WriteText(dir / "c.json",
             R"({"schema_version":1,"profiles":[
-  {"version_name":"0.746.0.7461264","client_version":"version-2fc79d515be6449d","macho_uuid":"FF9B7C5CD0CF326294D4584FF97C39EE","status":"supported","default_allowed":true},
-  {"version_name":"0.745.0.1","client_version":"version-aaaaaaaaaaaaaaaa","macho_uuid":"00000000000000000000000000000001","status":"supported","default_allowed":true},
+  {"version_name":"0.746.0.7461264","client_version":"version-2fc79d515be6449d","macho_uuid":"FF9B7C5CD0CF326294D4584FF97C39EE","executable_sha256":"C05E82284F5B30EEB8B88D08A5B0EFC093CE0749B700B3B07EA420A1C88AB811","status":"supported","default_allowed":true},
+  {"version_name":"0.745.0.1","client_version":"version-aaaaaaaaaaaaaaaa","macho_uuid":"00000000000000000000000000000001","executable_sha256":"1111111111111111111111111111111111111111111111111111111111111111","status":"supported","default_allowed":true},
   {"version_name":"0.999.0.1","client_version":"version-bbbbbbbbbbbbbbbb","macho_uuid":"00000000000000000000000000000002","status":"experimental","default_allowed":true},
   {"version_name":"0.998.0.1","client_version":"version-cccccccccccccccc","macho_uuid":"00000000000000000000000000000003","status":"supported","default_allowed":false},
   "skipped"]})");
@@ -99,6 +99,7 @@ TEST(Catalog, LoadsListedProfilesAndPicksPreferred) {
   EXPECT_EQ(catalog->profiles.size(), 2u);
   EXPECT_EQ(catalog->Preferred()->version_name, "0.746.0.7461264");
   EXPECT_EQ(catalog->Preferred()->macho_uuid, "ff9b7c5cd0cf326294d4584ff97c39ee");
+  EXPECT_EQ(catalog->Preferred()->executable_sha256, "c05e82284f5b30eeb8b88d08a5b0efc093ce0749b700b3b07ea420a1c88ab811");
   EXPECT_NE(catalog->Find("0.746.0.7461264", "version-2fc79d515be6449d"), nullptr);
   EXPECT_EQ(catalog->Find("0.746.0.7461264", "version-aaaaaaaaaaaaaaaa"), nullptr);
 }
@@ -116,9 +117,12 @@ TEST(Catalog, Errors) {
   expect_error(R"({"schema_version":1,"profiles":[{"status":5,"default_allowed":true}]})");
   expect_error(R"({"schema_version":1,"profiles":[{"status":"supported","default_allowed":"yes"}]})");
   expect_error(R"({"schema_version":1,"profiles":[{"status":"supported","default_allowed":true}]})");
-  expect_error(R"({"schema_version":1,"profiles":[{"version_name":"","client_version":"version-2fc79d515be6449d","macho_uuid":"ff9b7c5cd0cf326294d4584ff97c39ee","status":"supported","default_allowed":true}]})");
-  expect_error(R"({"schema_version":1,"profiles":[{"version_name":"1","client_version":"version-XYZ","macho_uuid":"ff9b7c5cd0cf326294d4584ff97c39ee","status":"supported","default_allowed":true}]})");
-  expect_error(R"({"schema_version":1,"profiles":[{"version_name":"1","client_version":"version-2fc79d515be6449d","macho_uuid":"short","status":"supported","default_allowed":true}]})");
+  expect_error(R"({"schema_version":1,"profiles":[{"version_name":"","client_version":"version-2fc79d515be6449d","macho_uuid":"ff9b7c5cd0cf326294d4584ff97c39ee","executable_sha256":"1111111111111111111111111111111111111111111111111111111111111111","status":"supported","default_allowed":true}]})");
+  expect_error(R"({"schema_version":1,"profiles":[{"version_name":"1","client_version":"version-XYZ","macho_uuid":"ff9b7c5cd0cf326294d4584ff97c39ee","executable_sha256":"1111111111111111111111111111111111111111111111111111111111111111","status":"supported","default_allowed":true}]})");
+  expect_error(R"({"schema_version":1,"profiles":[{"version_name":"1","client_version":"version-2fc79d515be6449d","macho_uuid":"short","executable_sha256":"1111111111111111111111111111111111111111111111111111111111111111","status":"supported","default_allowed":true}]})");
+  // A listed build is trusted without a test launch, so its executable hash is required.
+  expect_error(R"({"schema_version":1,"profiles":[{"version_name":"1","client_version":"version-2fc79d515be6449d","macho_uuid":"ff9b7c5cd0cf326294d4584ff97c39ee","status":"supported","default_allowed":true}]})");
+  expect_error(R"({"schema_version":1,"profiles":[{"version_name":"1","client_version":"version-2fc79d515be6449d","macho_uuid":"ff9b7c5cd0cf326294d4584ff97c39ee","executable_sha256":"abc","status":"supported","default_allowed":true}]})");
 }
 
 TEST(Catalog, VersionOrder) {
@@ -132,7 +136,7 @@ TEST(Catalog, VersionOrder) {
 TEST(Catalog, RequiredAfterDefaultsAndLoads) {
   TempDir dir;
   const std::string profile =
-      R"({"version_name":"0.749.0.1","client_version":"version-aaaaaaaaaaaaaaaa","macho_uuid":"00000000000000000000000000000001","status":"supported","default_allowed":true})";
+      R"({"version_name":"0.749.0.1","client_version":"version-aaaaaaaaaaaaaaaa","macho_uuid":"00000000000000000000000000000001","executable_sha256":"1111111111111111111111111111111111111111111111111111111111111111","status":"supported","default_allowed":true})";
   WriteText(dir / "a.json", R"({"schema_version":1,"profiles":[)" + profile + "]}");
   auto plain = LoadCatalog(dir / "a.json");
   ASSERT_TRUE(plain) << plain.error().message;

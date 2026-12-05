@@ -188,12 +188,14 @@ inline nlohmann::json ManifestFor(const PayloadMetadata& metadata, const std::st
   return manifest;
 }
 
-inline void WriteCatalog(const Path& file, const std::vector<std::tuple<std::string, std::string, std::string>>& rows) {
+inline void WriteCatalog(const Path& file,
+                         const std::vector<std::tuple<std::string, std::string, std::string, std::string>>& rows) {
   nlohmann::json profiles = nlohmann::json::array();
-  for (const auto& [version, client, uuid] : rows) {
+  for (const auto& [version, client, uuid, executable_sha256] : rows) {
     profiles.push_back({{"version_name", version},
                         {"client_version", client},
                         {"macho_uuid", uuid},
+                        {"executable_sha256", executable_sha256},
                         {"status", "supported"},
                         {"default_allowed", true},
                         {"reason", "test"}});

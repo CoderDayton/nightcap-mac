@@ -78,8 +78,10 @@ class Harness {
   bool ready() const { return executable_.has_value(); }
 
   void Catalog(const std::vector<std::string>& listed) {
-    std::vector<std::tuple<std::string, std::string, std::string>> rows;
-    for (const std::string& version : listed) rows.emplace_back(version, VersionFor(version), uuid_);
+    std::vector<std::tuple<std::string, std::string, std::string, std::string>> rows;
+    for (const std::string& version : listed) {
+      rows.emplace_back(version, VersionFor(version), uuid_, Sha256Hex(*executable_));
+    }
     testing::WriteCatalog(env_.catalog_path, rows);
   }
 
@@ -99,7 +101,7 @@ class Harness {
   testing::BuiltPayload Install(const std::string& version, bool current = true, bool listed_uuid = true) {
     const char digit = VersionFor(version)[8];
     auto built = testing::BuildPayload(env_.data_root, version, digit, listed_uuid ? uuid_ : std::string(32, digit),
-                                       "binary-" + version);
+                                       listed_uuid ? *executable_ : "binary-" + version);
     if (current) WriteText(env_.data_root / "current.json", DumpJson(testing::ManifestFor(built.metadata, "", 100)));
     return built;
   }
@@ -326,6 +328,22 @@ TEST(Flow, StaleWhenTheNewerBuildCannotBePrepared) {
             std::string::npos);
   EXPECT_EQ(h.State()["stale"], true);
   EXPECT_EQ(h.State()["phase"], "blocked");
+}
+
+TEST(Flow, AListedBuildWithOtherBytesIsRefused) {
+  Harness h;
+  REQUIRE_FIXTURE(h);
+  h.Catalog({kOld, kNew});
+  h.Install(kOld);
+  const std::string client = h.VersionFor(kNew);
+  const Path zip = h.dir_ / "zips" / (client + ".zip");
+  testing::WriteZip(zip, testing::ClientItems(kNew, *h.executable_ + "patched"));
+  h.zips_[client] = zip.string();
+  h.release_ = ReleaseFor(kNew, client);
+  const RunOutcome outcome = h.Run();
+  EXPECT_NE(outcome.message.find("not the catalog's build"), std::string::npos) << outcome.message;
+  EXPECT_EQ(h.canaries_, 0);
+  EXPECT_EQ(h.Current()["version_name"], kOld);
 }
 
 TEST(Flow, NoCurrentAndNothingInstallableFails) {

@@ -18,6 +18,7 @@ struct CatalogProfile {
   std::string version_name;
   std::string client_version;
   std::string macho_uuid;
+  std::string executable_sha256;
 };
 
 // How many Roblox versions an installed client may trail the newest one and still join games.

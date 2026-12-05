@@ -184,6 +184,9 @@ Result<PayloadMetadata> UnpackClientArchive(const UnpackRequest& request) {
   TreeDigest digest = builder.Finish();
   const std::string* executable_hash = digest.FindFile(kExecutableInApp);
   if (executable_hash == nullptr) return fail("the archive has no " + std::string(kExecutableInApp));
+  if (request.expected_executable_sha256 && *executable_hash != *request.expected_executable_sha256) {
+    return fail("downloaded Roblox build is not the catalog's build: its executable hash differs");
+  }
 
   PayloadMetadata metadata;
   metadata.version_name = request.expected_version_name;

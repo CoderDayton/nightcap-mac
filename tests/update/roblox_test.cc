@@ -157,7 +157,7 @@ class GoldenStoreTest : public RobloxTest {
     std::filesystem::create_directories(env_.data_root);
     listed_ = BuildPayload(env_.data_root, "0.746.0.1", 'a', std::string(32, 'a'), "listed-binary");
     unlisted_ = BuildPayload(env_.data_root, "0.747.0.1", 'b', std::string(32, 'b'), "unlisted-binary");
-    testing::WriteCatalog(env_.catalog_path, {{"0.746.0.1", ClientVersion('a'), std::string(32, 'a')}});
+    testing::WriteCatalog(env_.catalog_path, {{"0.746.0.1", ClientVersion('a'), std::string(32, 'a'), listed_.metadata.executable_sha256}});
     WriteApprovals();
   }
 

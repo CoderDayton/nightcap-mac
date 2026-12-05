@@ -139,18 +139,23 @@ Result<Catalog> LoadCatalog(const Path& file) {
     CatalogProfile profile;
     for (const auto& [key, target] : {std::pair<const char*, std::string*>{"version_name", &profile.version_name},
                                       {"client_version", &profile.client_version},
-                                      {"macho_uuid", &profile.macho_uuid}}) {
+                                      {"macho_uuid", &profile.macho_uuid},
+                                      {"executable_sha256", &profile.executable_sha256}}) {
       const auto value = entry.find(key);
       if (value == entry.end() || !value->is_string()) return fail(where + "a supported profile lacks " + key);
       *target = value->get<std::string>();
     }
     profile.macho_uuid = ToLower(profile.macho_uuid);
+    profile.executable_sha256 = ToLower(profile.executable_sha256);
     if (profile.version_name.empty()) return fail(where + "a supported profile has an empty version_name");
     if (!IsClientVersion(profile.client_version)) {
       return fail(where + "a supported profile has a bad client_version: " + profile.client_version);
     }
     if (!IsLowerHex(profile.macho_uuid, 32)) {
       return fail(where + "a supported profile has a bad macho_uuid: " + profile.macho_uuid);
+    }
+    if (!IsLowerHex(profile.executable_sha256, 64)) {
+      return fail(where + "a supported profile has a bad executable_sha256: " + profile.executable_sha256);
     }
     catalog.profiles.push_back(std::move(profile));
   }
