@@ -325,10 +325,12 @@ jobs:
           useradd -m builder
           install -d -m 700 -o builder /home/builder/.ssh
           printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > /home/builder/.ssh/aur
-          printf 'Host aur.archlinux.org\n  StrictHostKeyChecking accept-new\n' > /home/builder/.ssh/config
+          # The AUR's host key; its fingerprint is published on https://aur.archlinux.org/.
+          printf 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN\n' > /home/builder/.ssh/known_hosts
+          printf 'Host aur.archlinux.org\n  StrictHostKeyChecking yes\n  HostKeyAlgorithms ssh-ed25519\n' > /home/builder/.ssh/config
           printf '%s\n' "$RELEASE_SIGNING_KEY" > /home/builder/.ssh/release.pem
-          chown builder /home/builder/.ssh/aur /home/builder/.ssh/config /home/builder/.ssh/release.pem
-          chmod 600 /home/builder/.ssh/aur /home/builder/.ssh/config /home/builder/.ssh/release.pem
+          chown builder /home/builder/.ssh/aur /home/builder/.ssh/config /home/builder/.ssh/known_hosts /home/builder/.ssh/release.pem
+          chmod 600 /home/builder/.ssh/aur /home/builder/.ssh/config /home/builder/.ssh/known_hosts /home/builder/.ssh/release.pem
           chown -R builder "$GITHUB_WORKSPACE"
           sudo -u builder git config --global --add safe.directory "$GITHUB_WORKSPACE"
           sudo -u builder git config --global user.name "github-actions[bot]"
