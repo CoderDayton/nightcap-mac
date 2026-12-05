@@ -29,6 +29,9 @@ class Taa final : public Upscaler {
   void Prepare(VkCommandBuffer commands) override;
   std::vector<Image*> Images() override;
   Result<void> RecordPasses(VkCommandBuffer commands, const SceneInputs& inputs, const Frame& frame) override;
+  // The history just written holds the result's colour.
+  bool UsesOutput() const override { return false; }
+  VkImageView Shown() const override { return history_[at_ ^ 1U].view; }
 
   VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
   VkPipelineLayout pipeline_layout_ = VK_NULL_HANDLE;

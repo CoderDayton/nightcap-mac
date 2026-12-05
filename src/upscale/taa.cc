@@ -16,8 +16,8 @@ constexpr VkDescriptorType kSampled = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 constexpr VkDescriptorType kStorage = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 
 constexpr parts::Binding kBindings[] = {{0, kSampled}, {1, kSampled}, {2, kSampled}, {3, kSampled}, {4, kSampled},
-                                        {5, kStorage}, {6, kStorage}, {7, kStorage}, {8, kSampled}};
-constexpr VkDescriptorPoolSize kPoolSizes[] = {{kSampled, 6}, {kStorage, 3}};
+                                        {5, kStorage}, {7, kStorage}, {8, kSampled}};
+constexpr VkDescriptorPoolSize kPoolSizes[] = {{kSampled, 6}, {kStorage, 2}};
 
 // Tuned with upscale-bench --quality: long history where nothing moves, short
 // where it does, so moving edges don't smear.
@@ -104,7 +104,6 @@ Result<void> Taa::RecordPasses(VkCommandBuffer commands, const SceneInputs& inpu
       .Sampled(set, 3, linear(), history_[before].view, VK_IMAGE_LAYOUT_GENERAL)
       .Sampled(set, 4, linear(), luma_[before].view, VK_IMAGE_LAYOUT_GENERAL)
       .Storage(set, 5, history_[at_].view)
-      .Storage(set, 6, output().view)
       .Storage(set, 7, luma_[at_].view)
       .Sampled(set, 8, nearest(), opaque ? inputs.opaque : inputs.color,
                opaque ? inputs.opaque_layout : inputs.color_layout);

@@ -16,11 +16,10 @@ layout(binding = 0) uniform sampler2D color;
 // Conventional device depth (0 near), from depth.comp, this frame's and last.
 layout(binding = 1) uniform sampler2D depth;
 layout(binding = 2) uniform sampler2D PreviousDepth;
-// RGB and, in alpha, how many frames it holds.
+// RGB and, in alpha, how many frames it holds. The sharpener shows its RGB.
 layout(binding = 3) uniform sampler2D history;
 layout(binding = 4) uniform sampler2D previous_luma;
 layout(binding = 5, rgba16f) uniform writeonly image2D history_out;
-layout(binding = 6, rgba16f) uniform writeonly image2D shown;
 layout(binding = 7, r16f) uniform writeonly image2D luma_out;
 layout(binding = 8) uniform sampler2D opaque;
 
@@ -171,5 +170,4 @@ void main() {
   }
   const vec3 rgb = max(ToRgb(blended), vec3(0.0));
   imageStore(history_out, at, vec4(rgb, frames));
-  imageStore(shown, at, vec4(rgb, 1.0));
 }

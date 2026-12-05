@@ -113,6 +113,10 @@ class Upscaler {
   virtual void Prepare(VkCommandBuffer commands) = 0;
   virtual std::vector<Image*> Images() = 0;
   virtual Result<void> RecordPasses(VkCommandBuffer commands, const SceneInputs& inputs, const Frame& frame) = 0;
+  // The last result, which Draw sharpens: output() unless the subclass keeps it in an image of its own, which
+  // then needs no output().
+  virtual bool UsesOutput() const { return true; }
+  virtual VkImageView Shown() const { return output_.view; }
 
   Result<void> Resize(VkCommandBuffer commands, VkExtent2D render, VkExtent2D display);
   std::vector<Image*> AllImages();

@@ -213,11 +213,15 @@ Result<void> Upscaler::Resize(VkCommandBuffer commands, VkExtent2D render, VkExt
     NIGHTCAP_TRY(made, MakeImage(render, VK_FORMAT_R32_SFLOAT, kReadWrite));
     depth = made;
   }
-  NIGHTCAP_TRY(output, MakeImage(display, VK_FORMAT_R16G16B16A16_SFLOAT, kReadWrite));
-  output_ = output;
+  if (UsesOutput()) {
+    NIGHTCAP_TRY(output, MakeImage(display, VK_FORMAT_R16G16B16A16_SFLOAT, kReadWrite));
+    output_ = output;
+  }
   NIGHTCAP_TRY_VOID(MakeImages(render, display));
   std::vector<VkImage> images;
-  for (Image* image : AllImages()) images.push_back(image->image);
+  for (Image* image : AllImages()) {
+    if (image->image != VK_NULL_HANDLE) images.push_back(image->image);
+  }
   parts::ToGeneral(commands, images);
   Prepare(commands);
   parts::Barrier(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
@@ -274,7 +278,7 @@ Result<void> Upscaler::Record(VkCommandBuffer commands, const SceneInputs& input
 Result<void> Upscaler::Draw(VkCommandBuffer commands, const DrawTarget& target, const VkViewport& viewport,
                             const VkRect2D& scissor) {
   if (!valid_) return fail(std::string(name()) + " has nothing to draw yet");
-  return sharpener_->Draw(commands, output_.view, VK_IMAGE_LAYOUT_GENERAL, display_, target, viewport, scissor);
+  return sharpener_->Draw(commands, Shown(), VK_IMAGE_LAYOUT_GENERAL, display_, target, viewport, scissor);
 }
 
 }  // namespace nightcap::upscale
