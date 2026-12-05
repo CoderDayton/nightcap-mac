@@ -3,6 +3,8 @@
 
 #include "nightcap/macho/fixups.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <string>
 
 #include "byte_reader.h"
@@ -15,8 +17,7 @@ using detail::ByteReader;
 constexpr std::uint64_t kPointerSize = 8;
 
 // Resolves (segment, offset) to an address, rejecting anything outside the
-// segment. Every emitted fixup goes through here, which also bounds the
-// repeat-count opcodes: a runaway count walks off the segment and fails.
+// segment. Every emitted fixup goes through here.
 Result<std::uint64_t> fixup_address(const Image& image, std::uint64_t segment_index,
                                     std::uint64_t offset, const ByteReader& stream) {
   if (segment_index >= image.segments.size()) {
@@ -43,6 +44,17 @@ Result<std::span<const std::byte>> stream_bytes(const Image& image, FileRange ra
   return image.file_bytes(range);
 }
 
+// A stream never fixes up more pointers than the mapped segments hold. This bounds repeat
+// counts whose skip wraps the offset back inside a segment, which the address check can't.
+std::uint64_t pointer_slots(const Image& image) {
+  std::uint64_t slots = 0;
+  for (const Segment& segment : image.segments) {
+    if (segment.initial_protection == 0) continue;
+    slots += std::min(segment.vm_size / kPointerSize, UINT64_MAX - slots);
+  }
+  return slots;
+}
+
 }  // namespace
 
 Result<std::vector<Rebase>> decode_rebases(const Image& image) {
@@ -55,9 +67,11 @@ Result<std::vector<Rebase>> decode_rebases(const Image& image) {
   std::uint64_t segment = 0;
   std::uint64_t offset = 0;
   bool have_segment = false;
+  const std::uint64_t slots = pointer_slots(image);
 
   const auto emit = [&]() -> Result<void> {
     if (!have_segment) return fail(r.where() + ": rebase before a segment was set");
+    if (rebases.size() >= slots) return fail(r.where() + ": more rebases than the image has pointers");
     NIGHTCAP_TRY(address, fixup_address(image, segment, offset, r));
     rebases.push_back(Rebase{address, type});
     return {};
@@ -147,9 +161,11 @@ Result<BindTable> decode_binds(const Image& image, BindKind kind) {
   std::uint64_t offset = 0;
   bool have_segment = false;
   std::size_t entry_start = 0;
+  const std::uint64_t slots = pointer_slots(image);
 
   const auto emit = [&]() -> Result<void> {
     if (!have_segment) return fail(r.where() + ": bind before a segment was set");
+    if (table.binds.size() >= slots) return fail(r.where() + ": more binds than the image has pointers");
     if (symbol.empty()) return fail(r.where() + ": bind without a symbol");
     NIGHTCAP_TRY(address, fixup_address(image, segment, offset, r));
     Bind bind;

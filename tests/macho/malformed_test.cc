@@ -183,6 +183,64 @@ TEST(MachOMalformed, RejectsExportTrieCycle) {
   EXPECT_FALSE(decode_exports(*image));
 }
 
+TEST(MachOMalformed, RejectsAHeaderShorterThanItsReservedField) {
+  ImageBuilder b;
+  b.header(kMagic64, 0, 0);
+  b.bytes().resize(28);
+  EXPECT_FALSE(parse_image(b.bytes()));
+}
+
+// One readable 4 KiB segment and a fixup stream at the end of the file.
+std::vector<std::byte> ImageWithStream(bool binds, const std::vector<std::byte>& stream) {
+  ImageBuilder b;
+  b.header(kMagic64, 2, 120);
+  std::vector<std::byte> segment = zeros(64);
+  std::memcpy(segment.data(), "__DATA", 6);
+  const std::uint64_t vm_size = 0x1000;
+  const std::uint32_t read_write = 3;
+  std::memcpy(segment.data() + 24, &vm_size, 8);
+  std::memcpy(segment.data() + 48, &read_write, 4);
+  std::memcpy(segment.data() + 52, &read_write, 4);
+  b.command(load_command::kSegment64, 72, segment);
+  std::vector<std::byte> info = zeros(40);
+  const std::uint32_t at = 152, size = static_cast<std::uint32_t>(stream.size());
+  std::memcpy(info.data() + (binds ? 8 : 0), &at, 4);
+  std::memcpy(info.data() + (binds ? 12 : 4), &size, 4);
+  b.command(load_command::kDyldInfoOnly, 48, info);
+  b.bytes().insert(b.bytes().end(), stream.begin(), stream.end());
+  return b.bytes();
+}
+
+// 2^64 - 8 as ULEB128: a skip that cancels the pointer step, so the offset never moves.
+void AppendWrappingCountAndSkip(std::vector<std::byte>& stream) {
+  for (int round = 0; round < 2; ++round) {
+    stream.push_back(std::byte{0xf8});
+    stream.insert(stream.end(), 8, std::byte{0xff});
+    stream.push_back(std::byte{0x01});
+  }
+}
+
+TEST(MachOMalformed, RejectsARebaseRunThatWrapsInsideItsSegment) {
+  std::vector<std::byte> stream = {std::byte{0x20}, std::byte{0x00},  // segment 0, offset 0
+                                   std::byte{0x80}};
+  AppendWrappingCountAndSkip(stream);
+  const std::vector<std::byte> bytes = ImageWithStream(false, stream);
+  const Result<Image> image = parse_image(bytes);
+  ASSERT_TRUE(image) << image.error().message;
+  EXPECT_FALSE(decode_rebases(*image));
+}
+
+TEST(MachOMalformed, RejectsABindRunThatWrapsInsideItsSegment) {
+  std::vector<std::byte> stream = {std::byte{0x11},                                                  // ordinal 1
+                                   std::byte{0x40}, std::byte{'_'}, std::byte{'x'}, std::byte{0},  // "_x"
+                                   std::byte{0x70}, std::byte{0x00}, std::byte{0xc0}};
+  AppendWrappingCountAndSkip(stream);
+  const std::vector<std::byte> bytes = ImageWithStream(true, stream);
+  const Result<Image> image = parse_image(bytes);
+  ASSERT_TRUE(image) << image.error().message;
+  EXPECT_FALSE(decode_binds(*image, BindKind::kRegular));
+}
+
 TEST(MachOMalformed, RejectsTruncatedUniversalHeader) {
   std::vector<std::byte> bytes = {std::byte{0xca}, std::byte{0xfe}, std::byte{0xba},
                                   std::byte{0xbe}, std::byte{0},    std::byte{0},

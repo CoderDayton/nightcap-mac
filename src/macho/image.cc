@@ -335,7 +335,7 @@ Result<Image> parse_image(std::span<const std::byte> bytes) {
   image.file_type = static_cast<FileType>(file_type);
   image.flags = flags;
 
-  if (commands_size > bytes.size() - kHeaderSize) {
+  if (bytes.size() < kHeaderSize || commands_size > bytes.size() - kHeaderSize) {
     return fail("load commands (" + std::to_string(commands_size) + " bytes) run past end of file");
   }
   const std::span<const std::byte> commands = bytes.subspan(kHeaderSize, commands_size);
