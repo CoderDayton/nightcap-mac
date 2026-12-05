@@ -151,6 +151,8 @@ TEST_F(DarwinMalloc, MimallocRegistrationSequence) {
   zfree(def, host);
   zfree(custom, mine);
   EXPECT_EQ(count(kFree), 1);
+  fn<void (*)(void*)>("_probe_free")(zmalloc(custom, 24));
+  EXPECT_EQ(count(kFree), 2) << "plain free hands a client zone's pointer back to that zone";
 
   void* batch[4] = {};
   ASSERT_EQ(fn<unsigned (*)(Zone*, std::size_t, void**, unsigned)>("_probe_batch_malloc")(custom, 16, batch, 4), 4u);

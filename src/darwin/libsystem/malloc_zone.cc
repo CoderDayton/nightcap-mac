@@ -278,6 +278,24 @@ struct Snapshot {
   unsigned count;
 };
 
+// The registered zones that are not ours, for frees of pointers mimalloc doesn't own. It is
+// rebuilt under registry_lock on each registration change and read without a lock; replaced
+// copies are kept, as a free may still be reading one (registrations are few).
+struct ClientZones {
+  Zone* zones[kMaxZones];
+  unsigned count;
+};
+std::atomic<const ClientZones*> published_clients{nullptr};
+
+void publish_client_zones() {
+  auto* next = new ClientZones{};
+  for (unsigned i = 0; i < zone_count; ++i) {
+    if (!is_host_zone(zones[i])) next->zones[next->count++] = zones[i];
+  }
+  published_clients.store(next->count == 0 ? nullptr : next, std::memory_order_release);
+  if (next->count == 0) delete next;
+}
+
 // Zone code runs outside the lock: it may register zones itself.
 Snapshot snapshot() {
   Snapshot out{};
@@ -303,6 +321,7 @@ void darwin_malloc_zone_register(Zone* zone) {
     return;
   }
   zones[zone_count++] = zone;
+  publish_client_zones();
 }
 
 void darwin_malloc_zone_unregister(Zone* zone) {
@@ -311,6 +330,7 @@ void darwin_malloc_zone_unregister(Zone* zone) {
     if (zones[i] != zone) continue;
     std::memmove(&zones[i], &zones[i + 1], (zone_count - i - 1) * sizeof(Zone*));
     zones[--zone_count] = nullptr;
+    publish_client_zones();
     return;
   }
   report("malloc_zone_unregister: zone %p is not registered\n", static_cast<void*>(zone));
@@ -472,10 +492,11 @@ bool in_mimalloc(const void* pointer) {
 // finds the owner this way, because mimalloc memory reaches free() from
 // libc++'s operator delete.
 Zone* foreign_owner(const void* pointer) {
-  const Snapshot all = snapshot();
-  for (unsigned i = 0; i < all.count; ++i) {
-    Zone* zone = all.zones[i];
-    if (!all.host[i] && zone->size != nullptr && zone->size(zone, pointer) != 0) return zone;
+  const ClientZones* clients = published_clients.load(std::memory_order_acquire);
+  if (clients == nullptr) return nullptr;
+  for (unsigned i = 0; i < clients->count; ++i) {
+    Zone* zone = clients->zones[i];
+    if (zone->size != nullptr && zone->size(zone, pointer) != 0) return zone;
   }
   return nullptr;
 }
