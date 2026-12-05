@@ -12,7 +12,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Only pull request runs replace each other. Pushes and calls from Release (which would otherwise share
+  # main's group) each get their own, so no pending run is dropped.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -30,7 +32,9 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           source packaging/arch/PKGBUILD
-          pacman -S --noconfirm --needed "${depends[@]%%[<>=]*}" "${makedepends[@]%%[<>=]*}" ccache gtest
+          # Past the build: a software Vulkan driver, a virtual display and a font for the tests that need them.
+          pacman -S --noconfirm --needed "${depends[@]%%[<>=]*}" "${makedepends[@]%%[<>=]*}" ccache gtest \
+            python ttf-dejavu vulkan-swrast xorg-server-xvfb xorg-xauth
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/nightcap-llvm
@@ -44,7 +48,7 @@ jobs:
         env:
           CCACHE_MAXSIZE: 2G
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNIGHTCAP_WARNINGS_AS_ERRORS=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build
           ccache --show-stats
@@ -53,4 +57,8 @@ jobs:
         run: |
           useradd -m ci
           chown -R ci: .
-          su ci -c 'QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -j"$(nproc)"'
+          systemd-machine-id-setup
+          # The SGSR 2 ramp check measures exactly its limit on the software driver; it needs a real GPU.
+          su ci -c 'NIGHTCAP_SDL_TEST=1 QT_QPA_PLATFORM=offscreen xvfb-run -a -s "-screen 0 1920x1080x24" \
+            ctest --test-dir build --output-on-failure -j"$(nproc)" --timeout 300 \
+            -E "^Sgsr2RampTest\.FollowsWhatMoves"'

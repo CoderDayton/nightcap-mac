@@ -115,6 +115,10 @@ target_link_libraries(nightcap_ui
   PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets ${_ui_links}
   PRIVATE Nightcap::CompileOptions)
 target_compile_options(nightcap_uiplugin PRIVATE -w)
+# Qt's QML compiler writes C++ that narrows; our warning set applies to our own sources.
+get_target_property(_ui_generated nightcap_ui SOURCES)
+list(FILTER _ui_generated INCLUDE REGEX "qmlcache")
+set_source_files_properties(${_ui_generated} PROPERTIES COMPILE_OPTIONS "-Wno-conversion;-Wno-float-conversion")
 if(_ui_gpus)
   target_compile_definitions(nightcap_ui PRIVATE NIGHTCAP_UI_HAS_GPUS=1)
 endif()
