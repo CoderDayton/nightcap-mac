@@ -318,5 +318,23 @@ TEST_F(StoreTest, StateFileMergesAndKeepsUnknownKeys) {
   EXPECT_EQ(info.st_mode & 0777, 0600u);
 }
 
+TEST_F(StoreTest, ConcurrentStateUpdatesKeepEveryChange) {
+  TempDir dir;
+  const Path file = dir / "update.json";
+  constexpr int kEach = 200;
+  const auto count = [&](const char* key) {
+    for (int i = 0; i < kEach; ++i) {
+      ASSERT_TRUE(UpdateState(file, [&](nlohmann::json& state) { state[key] = state.value(key, 0) + 1; }));
+    }
+  };
+  std::thread launcher(count, "launcher");
+  std::thread updater(count, "updater");
+  launcher.join();
+  updater.join();
+  const auto state = LoadStateOrEmpty(file);
+  EXPECT_EQ(state.value("launcher", 0), kEach);
+  EXPECT_EQ(state.value("updater", 0), kEach);
+}
+
 }  // namespace
 }  // namespace nightcap::update
