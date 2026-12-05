@@ -32,6 +32,8 @@ class Taa final : public Upscaler {
   // The history just written holds the result's colour.
   bool UsesOutput() const override { return false; }
   VkImageView Shown() const override { return history_[at_ ^ 1U].view; }
+  // The resolve reads a single-sample scene's depth directly; a multisampled one still needs the depth pass.
+  bool ConvertsDepth(const SceneInputs& inputs) const override { return inputs.depth_samples == 1; }
 
   VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
   VkPipelineLayout pipeline_layout_ = VK_NULL_HANDLE;

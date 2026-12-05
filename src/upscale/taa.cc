@@ -16,8 +16,8 @@ constexpr VkDescriptorType kSampled = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 constexpr VkDescriptorType kStorage = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 
 constexpr parts::Binding kBindings[] = {{0, kSampled}, {1, kSampled}, {2, kSampled}, {3, kSampled}, {4, kSampled},
-                                        {5, kStorage}, {7, kStorage}, {8, kSampled}};
-constexpr VkDescriptorPoolSize kPoolSizes[] = {{kSampled, 6}, {kStorage, 2}};
+                                        {5, kStorage}, {6, kStorage}, {7, kStorage}, {8, kSampled}};
+constexpr VkDescriptorPoolSize kPoolSizes[] = {{kSampled, 6}, {kStorage, 3}};
 
 // Tuned with upscale-bench --quality: long history where nothing moves, short
 // where it does, so moving edges don't smear.
@@ -34,8 +34,9 @@ struct Push {
   std::uint32_t has_opaque;
   float frames_still;
   float frames_moving;
+  std::uint32_t scene_depth;
 };
-static_assert(sizeof(Push) == 104);
+static_assert(sizeof(Push) == 108);
 
 }  // namespace
 
@@ -97,13 +98,16 @@ Result<void> Taa::RecordPasses(VkCommandBuffer commands, const SceneInputs& inpu
   NIGHTCAP_TRY(set, Allocate(frame.pool, set_layout_));
   const std::uint32_t before = at_ ^ 1U;
   const bool opaque = inputs.opaque != VK_NULL_HANDLE;
+  const bool scene_depth = ConvertsDepth(inputs);
   parts::Writes writes;
   writes.Sampled(set, 0, nearest(), inputs.color, inputs.color_layout)
-      .Sampled(set, 1, nearest(), frame.depth, VK_IMAGE_LAYOUT_GENERAL)
+      .Sampled(set, 1, nearest(), scene_depth ? inputs.depth : frame.depth,
+               scene_depth ? inputs.depth_layout : VK_IMAGE_LAYOUT_GENERAL)
       .Sampled(set, 2, nearest(), frame.previous_depth, VK_IMAGE_LAYOUT_GENERAL)
       .Sampled(set, 3, linear(), history_[before].view, VK_IMAGE_LAYOUT_GENERAL)
       .Sampled(set, 4, linear(), luma_[before].view, VK_IMAGE_LAYOUT_GENERAL)
       .Storage(set, 5, history_[at_].view)
+      .Storage(set, 6, frame.depth)
       .Storage(set, 7, luma_[at_].view)
       .Sampled(set, 8, nearest(), opaque ? inputs.opaque : inputs.color,
                opaque ? inputs.opaque_layout : inputs.color_layout);
@@ -121,6 +125,7 @@ Result<void> Taa::RecordPasses(VkCommandBuffer commands, const SceneInputs& inpu
   push.has_opaque = opaque ? 1 : 0;
   push.frames_still = kFramesStill;
   push.frames_moving = kFramesMoving;
+  push.scene_depth = scene_depth ? 1 : 0;
   previous_jitter_ = inputs.camera.jitter;
 
   if (inputs.step) inputs.step("resolve");

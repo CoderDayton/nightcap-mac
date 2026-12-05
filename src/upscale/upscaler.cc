@@ -251,22 +251,24 @@ Result<void> Upscaler::Record(VkCommandBuffer commands, const SceneInputs& input
   frame.previous_depth = depth_[depth_at_ ^ 1].view;
   frame.reset = inputs.camera.reset || !valid_;
   vkResetDescriptorPool(device_.device(), frame.pool, 0);
-  NIGHTCAP_TRY(depth_set, Allocate(frame.pool, depth_layout_));
-  parts::Writes writes;
-  writes.Sampled(depth_set, 0, nearest_, inputs.depth, inputs.depth_layout).Storage(depth_set, 1, frame.depth);
-  writes.Send(device_.device());
 
   // The previous frame's draw read the output and history this frame writes.
   parts::Barrier(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-  if (inputs.step) inputs.step("depth");
-  const DepthPush push{{render_.width, render_.height}};
-  vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
-                    inputs.depth_samples > 1 ? depth_multisampled_ : depth_single_);
-  vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, depth_pipeline_layout_, 0, 1, &depth_set, 0,
-                          nullptr);
-  vkCmdPushConstants(commands, depth_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
-  vkCmdDispatch(commands, parts::Groups(render_.width), parts::Groups(render_.height), 1);
-  parts::Barrier(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+  if (!ConvertsDepth(inputs)) {
+    NIGHTCAP_TRY(depth_set, Allocate(frame.pool, depth_layout_));
+    parts::Writes writes;
+    writes.Sampled(depth_set, 0, nearest_, inputs.depth, inputs.depth_layout).Storage(depth_set, 1, frame.depth);
+    writes.Send(device_.device());
+    if (inputs.step) inputs.step("depth");
+    const DepthPush push{{render_.width, render_.height}};
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
+                      inputs.depth_samples > 1 ? depth_multisampled_ : depth_single_);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, depth_pipeline_layout_, 0, 1, &depth_set, 0,
+                            nullptr);
+    vkCmdPushConstants(commands, depth_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
+    vkCmdDispatch(commands, parts::Groups(render_.width), parts::Groups(render_.height), 1);
+    parts::Barrier(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+  }
 
   NIGHTCAP_TRY_VOID(RecordPasses(commands, inputs, frame));
   parts::Barrier(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);

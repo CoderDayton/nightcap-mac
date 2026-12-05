@@ -117,6 +117,11 @@ class Upscaler {
   // then needs no output().
   virtual bool UsesOutput() const { return true; }
   virtual VkImageView Shown() const { return output_.view; }
+  // RecordPasses reads the scene's depth itself and writes frame.depth, so the depth pass is skipped.
+  virtual bool ConvertsDepth(const SceneInputs& inputs) const {
+    (void)inputs;
+    return false;
+  }
 
   Result<void> Resize(VkCommandBuffer commands, VkExtent2D render, VkExtent2D display);
   std::vector<Image*> AllImages();
