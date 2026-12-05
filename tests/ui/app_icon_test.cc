@@ -45,6 +45,14 @@ TEST_F(AppIconTest, OffersEveryChoiceWithAPreviewThatLoads) {
   }
 }
 
+TEST_F(AppIconTest, OffersTheFacetLogoInEveryColour) {
+  AppIconController icons(Root(), Choice());
+  for (const char* id : {"facet", "facet-deep-violet", "facet-amethyst", "facet-black", "facet-lavender"}) {
+    EXPECT_TRUE(icons.choose(id)) << id;
+    EXPECT_FALSE(QImage(icons.source().mid(3)).isNull()) << id;
+  }
+}
+
 TEST_F(AppIconTest, AChoiceFillsEverySizeTheDesktopLooksFor) {
   AppIconController icons(Root(), Choice());
   QSignalSpy applied(&icons, &AppIconController::applied);

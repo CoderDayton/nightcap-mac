@@ -25,11 +25,16 @@ struct Choice {
 };
 
 constexpr const char* kDefault = "midnight";
-constexpr std::array<Choice, 10> kChoices{{{"midnight", "Midnight"},
-                                           {"deep-violet", "Deep Violet"},
-                                           {"amethyst", "Amethyst"},
-                                           {"orchid", "Orchid"},
-                                           {"lavender", "Lavender"},
+constexpr std::array<Choice, 15> kChoices{{{"midnight", "Paper"},
+                                           {"deep-violet", "Paper Deep Violet"},
+                                           {"amethyst", "Paper Amethyst"},
+                                           {"orchid", "Paper Black"},
+                                           {"lavender", "Paper Lavender"},
+                                           {"facet", "Facet"},
+                                           {"facet-deep-violet", "Facet Deep Violet"},
+                                           {"facet-amethyst", "Facet Amethyst"},
+                                           {"facet-black", "Facet Black"},
+                                           {"facet-lavender", "Facet Lavender"},
                                            {"capped-n", "Capped N"},
                                            {"capped-n-violet", "Capped N Violet"},
                                            {"capped-n-black", "Capped N Black"},
