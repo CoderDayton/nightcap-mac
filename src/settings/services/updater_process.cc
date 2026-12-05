@@ -14,6 +14,8 @@
 #include <cerrno>
 #include <cstring>
 
+#include "diagnostics/process.h"
+
 extern char** environ;
 
 namespace nightcap::settings {
@@ -22,6 +24,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr std::size_t kOutputLimit = 16u << 10;
+constexpr std::chrono::milliseconds kTermGrace{500};
 
 void ReadInto(int descriptor, std::string& into, bool& open) {
   char buffer[4096];
@@ -62,7 +65,8 @@ Result<HelperRun> RunHelper(const std::filesystem::path& program, const std::vec
   for (const std::string& arg : args) argv.push_back(const_cast<char*>(arg.c_str()));
   argv.push_back(nullptr);
   pid_t pid = -1;
-  const int spawned = ::posix_spawn(&pid, path.c_str(), &actions, nullptr, argv.data(), environ);
+  const diagnostics::DefaultSignals signals;
+  const int spawned = ::posix_spawn(&pid, path.c_str(), &actions, signals.get(), argv.data(), environ);
   posix_spawn_file_actions_destroy(&actions);
   ::close(out[1]), ::close(err[1]);
   if (spawned != 0) {
@@ -90,8 +94,16 @@ Result<HelperRun> RunHelper(const std::filesystem::path& program, const std::vec
     if (fds[1].revents != 0) ReadInto(err[0], finished.err, err_open);
   }
   ::close(out[0]), ::close(err[0]);
-  while (::waitpid(pid, &finished.status, 0) < 0 && errno == EINTR) {
+  if (!stopped) {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+    if (const std::optional<int> status = diagnostics::WaitWithin(pid, std::max(left, std::chrono::milliseconds(0)))) {
+      finished.status = *status;
+      return finished;
+    }
+    stopped = true;
+    ::kill(pid, SIGTERM);
   }
+  (void)diagnostics::Reap(pid, kTermGrace);
   if (stopped) return fail(stop.stop_requested() ? "the check was cancelled" : std::string(what) + " did not answer in time");
   return finished;
 }

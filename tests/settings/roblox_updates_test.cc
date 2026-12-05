@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <gtest/gtest.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/stat.h>
 
 #include <chrono>
@@ -123,6 +125,27 @@ TEST_F(RobloxUpdatesTest, CheckStopsWhenCancelledOrSlow) {
   ASSERT_FALSE(slow);
   EXPECT_EQ(slow.error().message, "the updater did not answer in time");
   EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(5));
+}
+
+TEST_F(RobloxUpdatesTest, ACancelledUpdaterThatIgnoresTermIsStillStopped) {
+  const fs::path updater = Script("trap '' TERM\nexec sleep 30\n");
+  const auto started = std::chrono::steady_clock::now();
+  EXPECT_FALSE(CheckLatestRoblox(updater, {}, std::chrono::milliseconds(150)));
+  EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(5));
+}
+
+TEST_F(RobloxUpdatesTest, TheUpdaterDoesNotInheritABlockedTerm) {
+  const fs::path updater = Script("exec sleep 30\n");
+  sigset_t term;
+  sigemptyset(&term);
+  sigaddset(&term, SIGTERM);
+  sigset_t old;
+  ASSERT_EQ(::pthread_sigmask(SIG_BLOCK, &term, &old), 0);
+  const auto started = std::chrono::steady_clock::now();
+  EXPECT_FALSE(CheckLatestRoblox(updater, {}, std::chrono::milliseconds(150)));
+  const auto took = std::chrono::steady_clock::now() - started;
+  ::pthread_sigmask(SIG_SETMASK, &old, nullptr);
+  EXPECT_LT(took, std::chrono::seconds(1)) << "SIGTERM should end it without waiting for SIGKILL";
 }
 
 }
