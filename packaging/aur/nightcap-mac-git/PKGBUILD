@@ -92,8 +92,6 @@ sha256sums=(
   'a2966b7790c9dc7b66af22160070b9f7faa9aceb8eb1f89b36cbeb82811d5fff'
 )
 
-_nightcap_source_dir="${srcdir}/nightcap-mac"
-
 pkgver() {
   cd "${srcdir}/nightcap-mac"
   if git describe --long --tags >/dev/null 2>&1; then
@@ -120,7 +118,7 @@ prepare() {
 
 build() {
   NIGHTCAP_APPLE_OSS="${srcdir}/apple-oss" \
-  cmake -S "${_nightcap_source_dir}" -B build -G Ninja \
+  cmake -S "${srcdir}/nightcap-mac" -B build -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DCMAKE_INSTALL_LIBDIR=lib \
@@ -136,6 +134,6 @@ build() {
 
 package() {
   DESTDIR="${pkgdir}" cmake --install build
-  install -Dm644 "${_nightcap_source_dir}/LICENSE" \
+  install -Dm644 "${srcdir}/nightcap-mac/LICENSE" \
     "${pkgdir}/usr/share/licenses/nightcap-mac/LICENSE"
 }
