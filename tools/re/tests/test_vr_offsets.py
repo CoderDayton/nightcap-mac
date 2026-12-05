@@ -25,6 +25,7 @@ def load_script():
     loader = importlib.machinery.SourceFileLoader("vr_offsets", str(SCRIPT))
     spec = importlib.util.spec_from_loader("vr_offsets", loader)
     module = importlib.util.module_from_spec(spec)
+    sys.modules["vr_offsets"] = module  # dataclasses look the module up while it loads
     loader.exec_module(module)
     return module
 

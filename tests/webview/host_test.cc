@@ -90,7 +90,10 @@ TEST_F(HostTest, SendsTheStartRequestWithACleanProcessState) {
   EXPECT_NE(text.find("fds=0,1,2,198,\n"), std::string::npos) << text;
   EXPECT_NE(text.find("term_default=1\n"), std::string::npos) << text;
   EXPECT_NE(text.find("SigBlk:\t0000000000000000\n"), std::string::npos) << text;
-  EXPECT_NE(text.find("SigIgn:\t0000000000000000\n"), std::string::npos) << text;
+  // glibc keeps signals 32 and 33 for itself: no spawn can reset them, and some containers start with them ignored.
+  const std::size_t ignored = text.find("SigIgn:\t");
+  ASSERT_NE(ignored, std::string::npos) << text;
+  EXPECT_EQ(std::stoull(text.substr(ignored + 8, 16), nullptr, 16) & ~0x180000000ull, 0u) << text;
   EXPECT_NE(text.find("overrides=0\nextra=yes\n"), std::string::npos) << text;
   EXPECT_TRUE(helper->running());
   const Clock::time_point before = Clock::now();

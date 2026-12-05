@@ -289,8 +289,12 @@ jobs:
           [ "$line" = "$want" ] || { echo "expected $want" >&2; exit 1; }
           ./result/bin/nightcap-updater status >/dev/null
 
+  test:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
   publish:
-    needs: [check, appimage, arch, distro, flatpak, nix]
+    needs: [check, test, appimage, arch, distro, flatpak, nix]
     if: inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 60

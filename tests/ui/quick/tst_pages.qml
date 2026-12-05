@@ -150,7 +150,7 @@ TestCase {
         const spy = createTemporaryQmlObject("import QtTest; SignalSpy { signalName: \"picked\" }", testCase)
         spy.target = bar
         mouseWheel(list, list.width / 2, list.height / 2, 0, -240)
-        verify(list.contentY > 0)
+        tryVerify(() => list.contentY > 0)
         // The lowest entry in view, where the list just scrolled to.
         let spot = null
         const lowest = item => {
