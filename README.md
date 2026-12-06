@@ -3,6 +3,7 @@
   <h1 style="margin-top: 5px;">
     Nightcap
     <br>
+    <a href="https://github.com/CoderDayton/nightcap-mac/actions/workflows/ci.yml"><img src="https://github.com/CoderDayton/nightcap-mac/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg" alt="License: GPL-3.0-or-later"></a>
     <a href="https://github.com/CoderDayton/nightcap-mac/stargazers"><img src="https://img.shields.io/github/stars/CoderDayton/nightcap-mac?style=flat&logo=github" alt="Stars"></a>
     <a href="https://discord.gg/DbAUG9hBFU"><img alt="Discord" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2FDbAUG9hBFU%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=Discord&logo=discord&logoColor=white&color=5865F2&suffix=%20members"></a>
