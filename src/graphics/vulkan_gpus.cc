@@ -3,6 +3,8 @@
 
 #include "nightcap/graphics/vulkan_gpus.h"
 
+#include "nightcap/graphics/host_vulkan_drivers.h"
+
 #include <dlfcn.h>
 
 #include <cstdio>
@@ -143,6 +145,7 @@ void PinNvidiaDriver() {
 }
 
 Result<std::vector<DeviceCandidate>> ListGpus() {
+  PrepareHostVulkanDrivers();
   VkApplicationInfo application{};
   application.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
   application.pApplicationName = "Nightcap";

@@ -46,10 +46,12 @@ target_link_libraries(nightcap_vulkan_present
   PRIVATE Nightcap::CompileOptions)
 
 if(TARGET Vulkan::Vulkan)
-  add_library(nightcap_vulkan_gpus STATIC vulkan_gpus.cc)
+  add_library(nightcap_vulkan_gpus STATIC vulkan_gpus.cc host_vulkan_drivers.cc)
   add_library(Nightcap::VulkanGpus ALIAS nightcap_vulkan_gpus)
   target_include_directories(nightcap_vulkan_gpus PUBLIC "${PROJECT_SOURCE_DIR}/include")
-  target_link_libraries(nightcap_vulkan_gpus PUBLIC Vulkan::Vulkan PRIVATE Nightcap::CompileOptions)
+  target_link_libraries(nightcap_vulkan_gpus
+    PUBLIC Vulkan::Vulkan
+    PRIVATE nlohmann_json::nlohmann_json ${CMAKE_DL_LIBS} Nightcap::CompileOptions)
 endif()
 
 find_package(VulkanMemoryAllocator CONFIG QUIET)

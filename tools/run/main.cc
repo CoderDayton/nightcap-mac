@@ -1423,6 +1423,8 @@ int main(int argc, char** argv, char** envp) {
     bool forwarded = false;
     session = start_session(environment, paths, &headless, link, &forwarded);
     if (!session) return forwarded ? 0 : 1;
+    // While this process has one thread, and after the session log takes stderr.
+    nightcap::darwin::prepare_metal_drivers();
     sync_app_menu(environment, paths, session->settings, headless);
     session->support_watch = start_support_watch(session->log, headless);
     report_launch_policy(launch_policy);

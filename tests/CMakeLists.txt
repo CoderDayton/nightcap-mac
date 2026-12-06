@@ -725,6 +725,30 @@ if(TARGET Nightcap::Vulkan)
   gtest_discover_tests(vulkan_test)
 endif()
 
+if(TARGET Nightcap::VulkanGpus)
+  # The driver needs the dep by name, with no RUNPATH, and the dep sits where no linker looks.
+  add_library(nightcap_test_driver_dep SHARED graphics/host_driver_dep.cc)
+  set_target_properties(nightcap_test_driver_dep PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/host_driver_hidden")
+  add_library(nightcap_test_driver SHARED graphics/host_driver.cc)
+  target_link_libraries(nightcap_test_driver PRIVATE nightcap_test_driver_dep)
+  set_target_properties(nightcap_test_driver PROPERTIES
+    SKIP_BUILD_RPATH ON
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/host_driver")
+  add_executable(host_vulkan_drivers_test graphics/host_vulkan_drivers_test.cc)
+  add_dependencies(host_vulkan_drivers_test nightcap_test_driver)
+  target_compile_definitions(host_vulkan_drivers_test PRIVATE
+    NIGHTCAP_TEST_DRIVER="$<TARGET_FILE:nightcap_test_driver>"
+    NIGHTCAP_TEST_DRIVER_DEP_DIR="$<TARGET_FILE_DIR:nightcap_test_driver_dep>"
+    NIGHTCAP_TEST_DRIVER_DEP_NAME="$<TARGET_SONAME_FILE_NAME:nightcap_test_driver_dep>")
+  target_link_libraries(host_vulkan_drivers_test PRIVATE
+    Nightcap::VulkanGpus
+    Nightcap::CompileOptions
+    GTest::gtest_main
+    ${CMAKE_DL_LIBS})
+  gtest_discover_tests(host_vulkan_drivers_test)
+endif()
+
 add_executable(upscale_test upscale/camera_test.cc)
 target_link_libraries(upscale_test PRIVATE Nightcap::UpscaleCamera Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(upscale_test)

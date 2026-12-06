@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "nightcap/graphics/host_vulkan_drivers.h"
+
 namespace nightcap::graphics {
 namespace {
 
@@ -76,6 +78,7 @@ Result<std::unique_ptr<VulkanDevice>> VulkanDevice::Create() {
 Result<std::unique_ptr<VulkanDevice>> VulkanDevice::CreateWith(const VulkanCreateHooks& hooks) {
   std::unique_ptr<VulkanDevice> out(new VulkanDevice());
 
+  PrepareHostVulkanDrivers();
   if (!SDL_Vulkan_LoadLibrary(nullptr)) return fail(std::string("SDL_Vulkan_LoadLibrary failed: ") + SDL_GetError());
   out->sdl_loaded_ = true;
   Uint32 extension_count = 0;

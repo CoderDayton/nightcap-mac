@@ -33,6 +33,7 @@
 #include "nightcap/metal/command.h"
 #include "nightcap/metal/resources.h"
 #include "nightcap/metal/upscale.h"
+#include "nightcap/graphics/host_vulkan_drivers.h"
 #include "nightcap/graphics/vulkan_device.h"
 #include "metal_layer.h"
 #endif
@@ -86,6 +87,12 @@ void set_metal_bloom([[maybe_unused]] int percent, [[maybe_unused]] int threshol
 void set_metal_gpu([[maybe_unused]] const std::string& name) {
 #if NIGHTCAP_HAVE_METAL
   graphics::SetPreferredGpu(name);
+#endif
+}
+
+void prepare_metal_drivers() {
+#if NIGHTCAP_HAVE_METAL
+  if (metal_offered()) graphics::PrepareHostVulkanDrivers();
 #endif
 }
 

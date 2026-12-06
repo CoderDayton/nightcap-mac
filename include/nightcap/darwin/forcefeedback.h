@@ -37,5 +37,8 @@ void set_metal_scene_sharpness(int percent);
 void set_metal_bloom(int percent, int threshold_percent, const std::filesystem::path& pack);
 // The GPU Metal renders on, by name; "auto" picks by type (see graphics::SetPreferredGpu).
 void set_metal_gpu(const std::string& name);
+// Readies host Vulkan drivers in the AppImage (see graphics::PrepareHostVulkanDrivers). It forks: call it
+// before the process starts threads.
+void prepare_metal_drivers();
 
 }  // namespace nightcap::darwin
