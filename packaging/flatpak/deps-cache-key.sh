@@ -31,5 +31,7 @@ inputs=$(awk '
 ' "$manifest")
 for ref in "${refs[@]}"; do inputs+=$'\n'"$ref $(commit "$ref")"; done
 inputs+=$'\n'$(flatpak-builder --version)
+# Where builds read the manifest names flatpak-builder's cache, so a move there needs a fresh cache.
+inputs+=$'\n'$(sha256sum <"$(dirname "${BASH_SOURCE[0]}")/pin-manifest.sh")
 
 printf 'flatpak-deps-%s\n' "$(printf '%s\n' "$inputs" | sha256sum | cut -c1-16)"

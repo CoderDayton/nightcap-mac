@@ -60,15 +60,17 @@ jobs:
         run: |
           STATE=$HOME/.cache/nightcap-flatpak-state
           mkdir -p "$STATE"
+          # The release reads the manifest from this same path; the build cache is named after it.
+          PINNED=$(packaging/flatpak/pin-manifest.sh "$STATE")
           # GitHub's release-asset links sometimes arrive expired (HTTP 618); a fresh request gets a new one.
           for try in 1 2 3; do
-            flatpak-builder --download-only --state-dir="$STATE" build "$MANIFEST" && break
+            flatpak-builder --download-only --state-dir="$STATE" build "$PINNED" && break
             [ "$try" -lt 3 ] || exit 1
             sleep $((try * 15))
           done
           # CI containers can't start rofiles-fuse; it only guards the build cache, not the output.
           flatpak-builder --force-clean --disable-rofiles-fuse --disable-download --ccache --state-dir="$STATE" \
-            --install-deps-from=flathub --stop-at=nightcap build "$MANIFEST"
+            --install-deps-from=flathub --stop-at=nightcap build "$PINNED"
           rm -rf "$STATE/build"
           du -sh "$STATE"/*
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
