@@ -24,4 +24,16 @@ if ! grep -q -e "-DNIGHTCAP_GIT_COMMIT=$commit\$" "$manifest" || ! grep -q -e "^
   echo "pin-manifest: cannot pin the commit in $manifest" >&2
   exit 1
 fi
+
+# A cache filed under another manifest path still holds these modules: stages match by checksum, not
+# by path, so a stale copy costs nothing beyond the build it would have run anyway.
+heads=$(realpath -m "$state")/cache/refs/heads
+branch=$(flatpak --default-arch)-$(printf '%s' "${manifest#/}" | sed 's|/|_2F|g')
+if [[ -d $heads && ! -e $heads/$branch && ${manifest#/} =~ ^[A-Za-z0-9._~/-]+$ ]]; then
+  newest=
+  for old in "$heads"/*_2F"$app_id.yml"; do
+    [[ -d $old && ( -z $newest || $old -nt $newest ) ]] && newest=$old
+  done
+  [[ -z $newest ]] || cp -r "$newest" "$heads/$branch"
+fi
 printf '%s\n' "$manifest"
