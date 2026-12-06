@@ -1,0 +1,165 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Roblox client check
+
+# Checks each new Roblox Mac client the day it ships: whether every client patch still finds its code,
+# and whether it imports anything the current default build doesn't. Opens one issue per new build.
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: roblox-check
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.latest.outputs.version }}
+      client: ${{ steps.latest.outputs.client }}
+      baseline: ${{ steps.latest.outputs.baseline }}
+      new: ${{ steps.latest.outputs.new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: config/roblox_compatibility.json
+          sparse-checkout-cone-mode: false
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          reply=$(curl -fsS --max-time 30 https://clientsettingscdn.roblox.com/v2/client-version/MacPlayer)
+          version=$(jq -r .version <<<"$reply")
+          client=$(jq -r .clientVersionUpload <<<"$reply")
+          # Outside input: only well-formed values go any further.
+          [[ $version =~ ^[0-9]+(\.[0-9]+){3}$ ]] || { echo "unexpected version: $version"; exit 1; }
+          [[ $client =~ ^version-[0-9a-f]{16}$ ]] || { echo "unexpected client version: $client"; exit 1; }
+          catalog=config/roblox_compatibility.json
+          baseline=$(jq -r '[.profiles[] | select(.status == "supported" and .default_allowed)][0].client_version' "$catalog")
+          [[ $baseline =~ ^version-[0-9a-f]{16}$ ]] || { echo "no default build in $catalog"; exit 1; }
+          new=true
+          if jq -e --arg c "$client" 'any(.profiles[]; .client_version == $c)' "$catalog" >/dev/null; then
+            echo "Roblox $version ($client) is in the catalog"
+            new=false
+          elif [ "$(gh issue list -R "$GITHUB_REPOSITORY" --state all --search "$client in:title" --json number --jq length)" != 0 ]; then
+            echo "Roblox $version ($client) already has an issue"
+            new=false
+          fi
+          { echo "version=$version"; echo "client=$client"; echo "baseline=$baseline"; echo "new=$new"; } >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: detect
+    if: needs.detect.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: archlinux:base-devel
+    env:
+      VERSION: ${{ needs.detect.outputs.version }}
+      CLIENT: ${{ needs.detect.outputs.client }}
+      BASELINE: ${{ needs.detect.outputs.baseline }}
+    steps:
+      - name: Install git
+        run: pacman -Syu --noconfirm --needed git github-cli
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Install build dependencies
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          source packaging/arch/PKGBUILD
+          pacman -S --noconfirm --needed "${depends[@]%%[<>=]*}" "${makedepends[@]%%[<>=]*}" ccache python unzip
+      # CI's caches, read only.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/nightcap-llvm/src
+          key: llvm-src-${{ hashFiles('cmake/NightcapLibcxx.cmake') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/nightcap-llvm/libcxx
+          key: libcxx-${{ github.sha }}
+          restore-keys: libcxx-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ccache
+          key: ccache-ci-${{ github.sha }}
+          restore-keys: ccache-ci-
+      - name: Build the loader probe
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNIGHTCAP_WARNINGS_AS_ERRORS=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build --target nightcap-loader-probe nightcap_libcxx
+      - name: Download both clients
+        run: |
+          for build in "$CLIENT" "$BASELINE"; do
+            curl -fsS --max-time 600 -o "$RUNNER_TEMP/$build.zip" "https://setup.rbxcdn.com/mac/$build-RobloxPlayer.zip"
+            unzip -q "$RUNNER_TEMP/$build.zip" 'RobloxPlayer.app/Contents/MacOS/RobloxPlayer' -d "$RUNNER_TEMP/$build"
+          done
+      - name: Check the new client
+        run: |
+          # A probe that fails must fail the job, not leave an empty import list behind.
+          set -o pipefail
+          probe=build/tools/loader-probe/nightcap-loader-probe
+          root=build/darwin-root
+          exe() { echo "$RUNNER_TEMP/$1/RobloxPlayer.app/Contents/MacOS/RobloxPlayer"; }
+          new=$(exe "$CLIENT")
+
+          set +e
+          "$probe" --patterns --system-root "$root" "$new" > patterns.txt 2>&1
+          patterns_rc=$?
+          set -e
+          for build in "$CLIENT" "$BASELINE"; do
+            "$probe" --list --system-root "$root" "$(exe "$build")" | awk -F'\t' '$1 == "symbol" {print $2 "\t" $3}' | sort -u > "$build.unbound"
+          done
+          comm -23 "$CLIENT.unbound" "$BASELINE.unbound" > new-imports.txt
+
+          sha=$(sha256sum "$new" | cut -d' ' -f1)
+          uuid=$(llvm-objdump --macho --private-headers "$new" | awk '$1 == "uuid" {print tolower($2)}' | tr -d -)
+          missing=$(grep -c '^pattern-missing' patterns.txt || true)
+          imports=$(wc -l < new-imports.txt)
+          if [ "$patterns_rc" -eq 0 ] && [ "$imports" -eq 0 ]; then
+            verdict="passes"
+          elif [ "$patterns_rc" -le 3 ]; then
+            verdict="needs work"
+          else
+            verdict="could not be checked"
+          fi
+
+          {
+            echo "Roblox shipped Mac client $VERSION ($CLIENT). Checked against the default build, $BASELINE."
+            echo
+            echo "| Check | Result |"
+            echo "|---|---|"
+            if [ "$patterns_rc" -eq 0 ]; then echo "| Client patches | all found |"
+            elif [ "$patterns_rc" -eq 3 ]; then echo "| Client patches | $missing missing |"
+            else echo "| Client patches | probe failed (exit $patterns_rc) |"; fi
+            echo "| Imports Nightcap lacks that $BASELINE doesn't | $imports |"
+            echo
+            if [ "$patterns_rc" -ne 0 ]; then
+              echo "### Probe output"; echo; echo '```'; cat patterns.txt; echo '```'; echo
+            fi
+            if [ "$imports" -ne 0 ]; then
+              echo "### New imports"; echo; echo '```'; cat new-imports.txt; echo '```'; echo
+            fi
+            echo "### Catalog entry"
+            echo
+            echo '```json'
+            jq -n --arg v "$VERSION" --arg c "$CLIENT" --arg u "$uuid" --arg s "$sha" \
+              '{version_name: $v, client_version: $c, macho_uuid: $u, executable_sha256: $s}'
+            echo '```'
+            echo
+            echo "A test play decides its status and default before it goes into \`config/roblox_compatibility.json\`."
+          } > issue.md
+          echo "TITLE=Roblox $VERSION ($CLIENT) $verdict" >> "$GITHUB_ENV"
+          cat issue.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Open the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue create -R "$GITHUB_REPOSITORY" --title "$TITLE" --body-file issue.md
