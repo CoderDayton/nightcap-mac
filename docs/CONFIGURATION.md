@@ -323,5 +323,6 @@ it, `OFF` skips it.
 | `NIGHTCAP_VR` | `AUTO` | OpenXR VR; needs the OpenXR headers at build time, and loads the loader only when VR is on. A build without it has no VR tab, and `--vr` logs that and starts on the desktop |
 | `NIGHTCAP_BUILD_LIBCXX` | `ON` | build the Mach-O libc++ |
 | `NIGHTCAP_LLVM_SOURCE_DIR` | `~/.cache/nightcap-llvm/src` | llvm-project 23.1.4 sources |
+| `NIGHTCAP_LIBCXX_CACHE_DIR` | `~/.cache/nightcap-llvm/libcxx` | built copies of the Mach-O libc++ (the 4 most recently used), reused when the tools, toolchain, options and Darwin sysroot all match; empty keeps none |
 | `NIGHTCAP_DISCORD_APPLICATION_ID` | bundled | Discord application behind `integrations.discord_rpc.app: nightcap` |
 | `NIGHTCAP_WARNINGS_AS_ERRORS` | `OFF` | treat warnings as errors |

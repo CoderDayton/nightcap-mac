@@ -37,8 +37,14 @@ jobs:
             python ttf-dejavu vulkan-swrast xorg-server-xvfb xorg-xauth
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/nightcap-llvm
-          key: llvm-${{ hashFiles('cmake/NightcapLibcxx.cmake') }}
+          path: ~/.cache/nightcap-llvm/src
+          key: llvm-src-${{ hashFiles('cmake/NightcapLibcxx.cmake') }}
+      # The build reuses a copy only when everything libc++ is built from matches (NightcapLibcxxBuild.cmake).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/nightcap-llvm/libcxx
+          key: libcxx-${{ github.sha }}
+          restore-keys: libcxx-
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ccache

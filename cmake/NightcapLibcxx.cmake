@@ -15,6 +15,8 @@
 
 option(NIGHTCAP_BUILD_LIBCXX "Build the Mach-O libc++ (clang, ld64.lld, git, network on first configure)" ON)
 set(NIGHTCAP_LLVM_SOURCE_DIR "$ENV{HOME}/.cache/nightcap-llvm/src" CACHE PATH "Sparse llvm-project clone")
+set(NIGHTCAP_LIBCXX_CACHE_DIR "$ENV{HOME}/.cache/nightcap-llvm/libcxx" CACHE PATH
+    "Built copies of the Mach-O libc++, reused when its inputs match; empty keeps none")
 
 set(NIGHTCAP_LIBCXX_FOUND FALSE)
 set(_llvm_tag llvmorg-23.1.4)
@@ -114,43 +116,21 @@ add_custom_command(
 add_custom_target(nightcap_darwin_sdk
   DEPENDS "${NIGHTCAP_DARWIN_SDK}/flags.txt" "${NIGHTCAP_DARWIN_SDK}/usr/lib/libSystem.tbd")
 
-# try_compile builds static libraries (see the toolchain), so library probes
-# would all pass; none of these exist on Darwin.
-set(_absent_libs)
-foreach(lib C_LIB DL_LIB GCC_LIB GCC_S_LIB PTHREAD_LIB)
-  list(APPEND _absent_libs -DLIBCXXABI_HAS_${lib}=OFF -DLIBUNWIND_HAS_${lib}=OFF)
-endforeach()
-
-include(ExternalProject)
-ExternalProject_Add(nightcap_libcxx
-  SOURCE_DIR "${NIGHTCAP_LLVM_SOURCE_DIR}/runtimes"
-  BINARY_DIR "${_libcxx_build}"
-  CMAKE_GENERATOR Ninja
-  LIST_SEPARATOR |
-  CMAKE_ARGS
-    -DCMAKE_TOOLCHAIN_FILE=${PROJECT_SOURCE_DIR}/cmake/NightcapDarwinToolchain.cmake
-    -DNIGHTCAP_SDK=${NIGHTCAP_DARWIN_SDK}
-    -DCMAKE_BUILD_TYPE=Release
-    -DCMAKE_INSTALL_NAME_DIR=/usr/lib
-    -DCMAKE_BUILD_WITH_INSTALL_NAME_DIR=ON
-    -DLLVM_ENABLE_RUNTIMES=libcxx|libcxxabi|libunwind
-    -DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXXABI_INCLUDE_TESTS=OFF -DLIBUNWIND_INCLUDE_TESTS=OFF
-    -DLIBCXX_INCLUDE_BENCHMARKS=OFF
-    # The client imports neither.
-    -DLIBCXX_ENABLE_FILESYSTEM=OFF -DLIBCXX_ENABLE_TIME_ZONE_DATABASE=OFF
-    # One dylib: libc++ with libc++abi and libunwind inside.
-    -DLIBCXX_ENABLE_STATIC=OFF -DLIBCXXABI_ENABLE_SHARED=OFF -DLIBUNWIND_ENABLE_SHARED=OFF
-    -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON -DLIBCXXABI_USE_LLVM_UNWINDER=ON
-    -DLIBCXXABI_ENABLE_STATIC_UNWINDER=ON
-    -DLIBCXXABI_STATICALLY_LINK_UNWINDER_IN_SHARED_LIBRARY=ON
-    -DLIBCXXABI_STATICALLY_LINK_UNWINDER_IN_STATIC_LIBRARY=ON
-    -DLIBCXX_HAS_GCC_S_LIB=OFF ${_absent_libs}
-  BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --target cxx
-  INSTALL_COMMAND "${CMAKE_COMMAND}" -E copy <BINARY_DIR>/lib/libc++.1.0.dylib "${NIGHTCAP_LIBCXX_DYLIB}"
-  BUILD_BYPRODUCTS "${NIGHTCAP_LIBCXX_DYLIB}"
-  DEPENDS nightcap_darwin_sdk
-  # Relinks after libSystem.tbd changes; a no-op build is quick.
-  BUILD_ALWAYS ON
-  USES_TERMINAL_BUILD ON)
+set(_libcxx_script "${PROJECT_SOURCE_DIR}/cmake/NightcapLibcxxBuild.cmake")
+set(_libcxx_toolchain "${PROJECT_SOURCE_DIR}/cmake/NightcapDarwinToolchain.cmake")
+set(_libcxx_options "${PROJECT_SOURCE_DIR}/cmake/NightcapLibcxxOptions.cmake")
+add_custom_command(
+  OUTPUT "${NIGHTCAP_LIBCXX_DYLIB}"
+  COMMAND "${CMAKE_COMMAND}"
+          "-DSOURCE=${NIGHTCAP_LLVM_SOURCE_DIR}/runtimes" "-DBINARY=${_libcxx_build}"
+          "-DSDK=${NIGHTCAP_DARWIN_SDK}" "-DTOOLCHAIN=${_libcxx_toolchain}" "-DOPTIONS=${_libcxx_options}"
+          "-DDYLIB=${NIGHTCAP_LIBCXX_DYLIB}" "-DLLVM_ID=${_llvm_tag} ${_llvm_commit}"
+          "-DCACHE_DIR=${NIGHTCAP_LIBCXX_CACHE_DIR}" -P "${_libcxx_script}"
+  DEPENDS "${_libcxx_script}" "${_libcxx_toolchain}" "${_libcxx_options}"
+          "${NIGHTCAP_DARWIN_SDK}/flags.txt" "${NIGHTCAP_DARWIN_SDK}/usr/lib/libSystem.tbd"
+  COMMENT "Building the Mach-O libc++"
+  USES_TERMINAL
+  VERBATIM)
+add_custom_target(nightcap_libcxx DEPENDS "${NIGHTCAP_LIBCXX_DYLIB}")
 
 set(NIGHTCAP_LIBCXX_FOUND TRUE)
