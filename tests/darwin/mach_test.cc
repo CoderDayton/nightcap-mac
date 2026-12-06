@@ -146,9 +146,16 @@ TEST_F(DarwinMach, ThreadInfoCountsTheCallersTime) {
   unsigned count = abi::DARWIN_THREAD_BASIC_INFO_COUNT;
   ASSERT_EQ(thread_info(self, abi::DARWIN_THREAD_BASIC_INFO, &before, &count), abi::DARWIN_KERN_SUCCESS);
   EXPECT_EQ(before.run_state, abi::DARWIN_TH_STATE_RUNNING);
-  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(30);
+  // Spin on this thread's own CPU clock: a busy runner can give 30 ms of wall time less than 10 ms of CPU.
+  const auto cpu_micros = [] {
+    timespec now{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+    return std::int64_t{now.tv_sec} * 1'000'000 + now.tv_nsec / 1'000;
+  };
+  const std::int64_t start = cpu_micros();
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
   volatile std::uint64_t spin = 0;
-  while (std::chrono::steady_clock::now() < end) spin = spin + 1;
+  while (cpu_micros() - start < 15'000 && std::chrono::steady_clock::now() < deadline) spin = spin + 1;
   abi::thread_basic_info after{};
   ASSERT_EQ(thread_info(self, abi::DARWIN_THREAD_BASIC_INFO, &after, &count), abi::DARWIN_KERN_SUCCESS);
   const auto micros = [](const abi::thread_basic_info& i) {
