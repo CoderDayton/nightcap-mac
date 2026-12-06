@@ -131,6 +131,7 @@ add_custom_command(
   COMMENT "Building the Mach-O libc++"
   USES_TERMINAL
   VERBATIM)
-add_custom_target(nightcap_libcxx DEPENDS "${NIGHTCAP_LIBCXX_DYLIB}")
+# In ALL: installs ship the dylib even when no test asks for it.
+add_custom_target(nightcap_libcxx ALL DEPENDS "${NIGHTCAP_LIBCXX_DYLIB}")
 
 set(NIGHTCAP_LIBCXX_FOUND TRUE)
