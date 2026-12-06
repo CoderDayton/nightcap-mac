@@ -144,6 +144,7 @@ Flickable {
                 required rejoinable
                 required thumbnail
                 required thumbnailLoading
+                required region
                 required playTime
 
                 visible: !home.firstRun

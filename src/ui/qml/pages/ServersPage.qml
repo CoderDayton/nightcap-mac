@@ -14,6 +14,17 @@ Flickable {
     required property Backend backend
     readonly property ServersController servers: page.backend.servers
     readonly property int gutter: Math.max(Style.page, (page.width - Style.content) / 2)
+    readonly property int pageSize: 10
+    readonly property int pageCount: Math.max(1, Math.ceil(page.servers.list.count / page.pageSize))
+    // Removing the last server of the last page steps back one.
+    readonly property int shown: Math.min(page.wanted, page.pageCount - 1)
+    readonly property int first: page.shown * page.pageSize
+    property int wanted: 0
+
+    function turn(by: int) {
+        page.wanted = page.shown + by
+        page.contentY = 0
+    }
 
     contentWidth: width
     contentHeight: column.implicitHeight + Style.page * 2
@@ -153,12 +164,47 @@ Flickable {
                 required region
                 required playTime
 
+                visible: entry.index >= page.first && entry.index < page.first + page.pageSize
                 Layout.fillWidth: true
                 removable: true
                 busy: !page.backend.launch.available || page.backend.launch.starting || page.backend.updates.downloading
                     || page.backend.updates.notInstalled
                 onRejoined: page.servers.rejoin(entry.index)
                 onRemoved: page.servers.remove(entry.index)
+            }
+        }
+        RowLayout {
+            objectName: "serverPager"
+            visible: page.pageCount > 1
+            Layout.fillWidth: true
+            spacing: Style.unit
+
+            Words {
+                objectName: "serverRange"
+                Layout.fillWidth: true
+                Layout.leftMargin: Style.unit
+                text: qsTr("%1–%2 of %3").arg(page.first + 1)
+                    .arg(Math.min(page.first + page.pageSize, page.servers.list.count)).arg(page.servers.list.count)
+                font.pixelSize: Style.textSmall
+                color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+            }
+            PushButton {
+                objectName: "previousServers"
+                quiet: true
+                glyph: "chevron"
+                rotation: 90
+                tip: qsTr("Newer servers")
+                enabled: page.shown > 0
+                onClicked: page.turn(-1)
+            }
+            PushButton {
+                objectName: "nextServers"
+                quiet: true
+                glyph: "chevron"
+                rotation: -90
+                tip: qsTr("Older servers")
+                enabled: page.shown < page.pageCount - 1
+                onClicked: page.turn(1)
             }
         }
     }

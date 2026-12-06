@@ -358,6 +358,43 @@ TestCase {
         compare(field.placeholderText, "Join a game by ID or roblox.com link")
     }
 
+    // Two servers of one game differ by where they are.
+    function test_home_rows_show_the_server_city() {
+        window.show("home")
+        harness.settle()
+        const home = findChild(window.contentItem, "home")
+        tryVerify(() => harness.backend.servers.recent.count > 0, 5000)
+        const details = findChild(home, "serverDetails")
+        verify(details !== null)
+        verify(details.text.indexOf("City 15") >= 0, details.text)
+    }
+
+    function test_servers_pages_through_the_history() {
+        window.show("servers")
+        harness.settle()
+        const servers = findChild(window.contentItem, "servers")
+        tryCompare(harness.backend.servers.list, "count", 15, 5000)
+        const pager = findChild(servers, "serverPager")
+        const range = findChild(pager, "serverRange")
+        const previous = findChild(pager, "previousServers")
+        const next = findChild(pager, "nextServers")
+        // The pager sits under the rows, so it is scrolled to first, as a user would.
+        const press = button => {
+            servers.contentY = Math.max(0, servers.contentHeight - servers.height)
+            wait(50)
+            mouseClick(button)
+        }
+        verify(pager.visible)
+        compare(range.text, "1–10 of 15")
+        verify(!previous.enabled)
+        press(next)
+        compare(range.text, "11–15 of 15")
+        compare(servers.contentY, 0, "a new page starts at the top")
+        verify(!next.enabled)
+        press(previous)
+        compare(range.text, "1–10 of 15")
+    }
+
     function test_the_dock_holds_play_and_the_skip_toggle() {
         const dock = findChild(window.contentItem, "dock")
         verify(dock !== null)

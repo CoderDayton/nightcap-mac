@@ -7,6 +7,7 @@
 #include <QQmlContext>
 #include <QTest>
 
+#include "nightcap/session/server_history.h"
 #include "ui/scratch_backend.h"
 #include "ui/shot_seed.h"
 
@@ -38,9 +39,17 @@ void Walk(QQuickItem* item, QStringList& unnamed) {
 
 Harness::Harness(QQmlEngine* engine) : QObject(engine) {
   SeedSettings(scratch_.path());
+  // More servers than one page of Servers holds, under the default limit of 20, each in its own city.
+  (void)session::UpdateServerHistory(scratch_.path() / "state" / "servers.json", [](session::ServerList& list) {
+    for (int place = 1; place <= 15; ++place) {
+      AddServer(list, {.place_id = place, .job_id = "0000-" + std::to_string(place), .public_server = true,
+                       .last_played = place, .region = "City " + std::to_string(place)}, 100);
+    }
+  });
   backend_ = std::make_unique<Backend>(ScratchOptions(scratch_.path(), std::make_shared<FakeAudio>()));
   backend_->desktop()->set_opener([](const QUrl&) { return true; });
   QQmlEngine::setObjectOwnership(backend_.get(), QQmlEngine::CppOwnership);
+  backend_->servers()->load();
   connect(engine, &QQmlEngine::warnings, this, &Harness::Note);
 }
 

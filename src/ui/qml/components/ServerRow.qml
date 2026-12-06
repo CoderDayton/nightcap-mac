@@ -149,9 +149,11 @@ Rectangle {
                         : qsTr("Closed")
                 }
                 Words {
+                    objectName: "serverDetails"
                     Layout.fillWidth: true
-                    text: [row.publicServer ? "" : qsTr("Private server"), row.played,
-                           row.playTime !== "" && row.playedWord ? qsTr("%1 played").arg(row.playTime) : row.playTime, row.region].filter(part => part !== "").join(" · ")
+                    // The city before play time: play time is per game, so only the city tells two of its servers apart.
+                    text: [row.publicServer ? "" : qsTr("Private server"), row.played, row.region,
+                           row.playTime !== "" && row.playedWord ? qsTr("%1 played").arg(row.playTime) : row.playTime].filter(part => part !== "").join(" · ")
                     elide: Text.ElideRight
                     maximumLineCount: 1
                     font.pixelSize: Style.textSmall
