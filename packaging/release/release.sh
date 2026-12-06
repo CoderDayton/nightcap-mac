@@ -204,7 +204,14 @@ build_flatpak() {
   esac
   local cache=()
   [[ ${NIGHTCAP_CCACHE:-1} == 0 ]] || cache=(--ccache)
-  local manifest=$root/packaging/flatpak/$app_id.yml try
+  # The build copy of the tree has no .git, so the commit goes in as a CMake option. The copy lives in
+  # the work folder, hence the absolute source path.
+  local manifest=$work/$app_id.yml try
+  sed -e "s|^      - -DNIGHTCAP_WEBVIEW=ON\$|&\n      - -DNIGHTCAP_GIT_COMMIT=$(git -C "$root" rev-parse --short=12 HEAD)|" \
+    -e "s|^        path: \.\./\.\.\$|        path: $root|" \
+    "$root/packaging/flatpak/$app_id.yml" >"$manifest" || return
+  grep -q -e '-DNIGHTCAP_GIT_COMMIT=[0-9a-f]\{12\}$' "$manifest" && grep -q -e "^        path: $root\$" "$manifest" ||
+    { echo "release: cannot pin the commit in the Flatpak manifest" >&2; return 1; }
   # GitHub's release-asset links sometimes arrive expired (HTTP 618); a fresh request gets a new one.
   for try in 1 2 3; do
     flatpak-builder --download-only --state-dir="$state" "$work/build" "$manifest" && break
