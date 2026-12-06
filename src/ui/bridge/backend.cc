@@ -315,13 +315,16 @@ void Backend::activate() {
 
 void Backend::OnGameShown() {
   QString action = Stored("launcher.after_play");
+  raise_on_game_end_ = false;
   if (action != QLatin1String("keep") && StoredBool("launcher.reopen_after_game") && options_.running) {
     // Without a launcher left waiting, a minimized one is still the way back.
     if (action == QLatin1String("close") && !LeaveLauncherWaiting()) action = QStringLiteral("minimize");
-    if (action == QLatin1String("minimize")) {
-      game_end_quiet_ = 0;
-      game_end_watch_->start();
-    }
+    raise_on_game_end_ = action == QLatin1String("minimize");
+  }
+  // Watched whatever after_play says, so the status shows the game closed within a few polls.
+  if (options_.running) {
+    game_end_quiet_ = 0;
+    game_end_watch_->start();
   }
   emit gameShown(action);
 }
@@ -332,7 +335,8 @@ void Backend::CheckGameEnd() {
   game_end_quiet_ = !held || !*held ? game_end_quiet_ + 1 : 0;
   if (game_end_quiet_ < instance::kGameEndQuietPolls) return;
   game_end_watch_->stop();
-  emit gameEnded();
+  restart_->probe();
+  if (std::exchange(raise_on_game_end_, false)) emit gameEnded();
 }
 
 bool Backend::LeaveLauncherWaiting() {

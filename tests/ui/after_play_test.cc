@@ -153,6 +153,20 @@ TEST_F(AfterPlayTest, MinimizeAloneNeverReopens) {
   EXPECT_EQ(ended.count(), 0);
 }
 
+TEST_F(AfterPlayTest, KeepShowsTheGameClosedSoonAfterItEnds) {
+  Backend& backend = StartWith("  after_play: keep\n");
+  FakeGame game;
+  StartGame(game);
+  QSignalSpy ended(&backend, &Backend::gameEnded);
+  PlayUntilShown(backend);
+  RestartController* restart = backend.restart();
+  restart->probe();
+  ASSERT_TRUE(WaitFor([&] { return restart->running(); }));
+  game.Quit();
+  EXPECT_TRUE(WaitFor([&] { return !restart->running(); }, 1500)) << "the launcher still shows the game running";
+  EXPECT_EQ(ended.count(), 0) << "keep never raises the launcher";
+}
+
 TEST_F(AfterPlayTest, StopGameAsksTheRunningGameToQuit) {
   Backend& backend = StartWith("  after_play: minimize\n");
   auto lock = instance::InstanceLock::acquire(dir_->lock_path());

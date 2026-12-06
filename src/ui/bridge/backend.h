@@ -210,6 +210,7 @@ class Backend : public QObject {
   QTimer* game_watch_ = nullptr;
   QTimer* game_end_watch_ = nullptr;
   int game_end_quiet_ = 0;
+  bool raise_on_game_end_ = false;
   std::vector<std::string> pending_join_;
   // Waits for the game to close before installing anything.
   bool waiting_for_game_ = false;
