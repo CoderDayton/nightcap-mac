@@ -224,7 +224,7 @@ The Arch, Flatpak and Nix recipes pin LLVM and the Apple tags by checksum, so
 they build offline.
 
 `make deb` and `make rpm` build inside a container (podman, or docker) from
-the distro's own packages and write each package with a `.sha256` beside it.
+the distro's own packages.
 They fetch LLVM and the Apple sources by tag on the first run, into
 `~/.cache/nightcap-packages`, and stop if configure would leave out any part
 of Nightcap.
@@ -250,7 +250,7 @@ must report the release version and commit; on a publishing run it is pushed
 to the `nightcap-mac` Cachix cache, so `nix profile install` downloads it
 instead of compiling. Publishing starts only after
 every one of them has built: a draft GitHub release with all assets and
-`.sha256` files, the Flatpak repo on Pages, the `vX.Y.Z` tag, the published
+a signed `SHA256SUMS`, the Flatpak repo on Pages, the `vX.Y.Z` tag, the published
 release, then `nightcap-mac-bin` and `nightcap-mac-git` on the AUR, and a commit
 of the updated `packaging/aur/` files to `main`. If a step fails, rerunning the
 workflow picks up after the last finished one.

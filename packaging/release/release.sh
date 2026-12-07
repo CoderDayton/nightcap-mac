@@ -127,7 +127,7 @@ if ((publish)); then
 fi
 ((check_only == 0)) || { echo "release: $version checks passed" >&2; exit 0; }
 
-need sha256sum "writes the .sha256 files"
+need sha256sum "writes SHA256SUMS"
 sign=0
 if [[ -r $release_key ]]; then
   need openssl "signs SHA256SUMS"
@@ -242,13 +242,6 @@ for a in "${assets[@]}"; do
   [[ -f $out/$a ]] || die "expected asset $a was not produced in $out"
 done
 
-hash_missing() {
-  local a
-  for a in "$@"; do
-    [[ -f $out/$a.sha256 ]] || (cd "$out" && sha256sum -- "$a" >"$a.sha256")
-  done
-}
-
 write_flatpakref() {
   local key=$root/packaging/flatpak/nightcap-mac-flatpak.gpg
   cat >"$out/nightcap-mac.flatpakrepo" <<EOF
@@ -276,19 +269,15 @@ IsRuntime=false
 EOF
 }
 
-hash_missing "${assets[@]}"
 write_flatpakref
 assets+=(nightcap-mac.flatpakref)
-hash_missing nightcap-mac.flatpakref
 # releases/latest/download/install.sh is the one-line install.
 install -m 0755 "$root/packaging/install/install.sh" "$out/install.sh"
-rm -f "$out/install.sh.sha256"
 assets+=(install.sh)
-hash_missing install.sh
 
 # Nightcap's updater installs a download only when its line in SHA256SUMS carries this signature.
 signed=()
-for a in "${assets[@]}"; do cat "$out/$a.sha256"; done >"$out/SHA256SUMS"
+(cd "$out" && sha256sum -- "${assets[@]}") >"$out/SHA256SUMS"
 if ((sign)); then
   rm -f "$out/SHA256SUMS.sig"
   openssl pkeyutl -sign -inkey "$release_key" -rawin -in "$out/SHA256SUMS" -out "$out/SHA256SUMS.sig"
@@ -313,12 +302,7 @@ awk -v v="$version" '
 
 echo
 printf '%-52s %10s\n' ASSET SIZE
-for a in "${assets[@]}"; do
-  for f in "$a" "$a.sha256"; do
-    printf '%-52s %10s\n' "$f" "$(numfmt --to=iec "$(stat -c %s "$out/$f")")"
-  done
-done
-for f in SHA256SUMS "${signed[@]}" release-notes.md; do
+for f in "${assets[@]}" SHA256SUMS "${signed[@]}" release-notes.md; do
   printf '%-52s %10s\n' "$f" "$(numfmt --to=iec "$(stat -c %s "$out/$f")")"
 done
 
@@ -350,10 +334,7 @@ publish_pages() {
 }
 
 upload=()
-for a in "${assets[@]}"; do
-  upload+=("$out/$a" "$out/$a.sha256")
-done
-for f in SHA256SUMS "${signed[@]}"; do
+for f in "${assets[@]}" SHA256SUMS "${signed[@]}"; do
   upload+=("$out/$f")
 done
 draft=$(gh release view "$tag" -R "$repo_slug" --json isDraft -q .isDraft 2>/dev/null || echo missing)
@@ -389,7 +370,9 @@ if [[ $draft == true ]]; then
 fi
 
 echo "==> AUR" >&2
-pkg_sha=$(awk '{ print $1 }' "$out/nightcap-mac-$version-1-x86_64.pkg.tar.zst.sha256")
+pkg=nightcap-mac-$version-1-x86_64.pkg.tar.zst
+pkg_sha=$(awk -v f="$pkg" '$2 == f || $2 == "*" f { print $1 }' "$out/SHA256SUMS")
+[[ $pkg_sha =~ ^[0-9a-f]{64}$ ]] || die "$pkg is not in SHA256SUMS"
 bin_dir=$root/packaging/aur/nightcap-mac-bin
 git_dir=$root/packaging/aur/nightcap-mac-git
 sed -i \

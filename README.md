@@ -87,9 +87,9 @@ Options go after `bash -s --`, for example `... | bash -s -- --method flatpak`:
 (`--purge` also deletes its settings and the Roblox it downloaded).
 
 To install by hand instead, pick the package for your system below, or build it
-[from source](#from-source). Every file on the
+[from source](#from-source). The signed `SHA256SUMS` on the
 [releases page](https://github.com/CoderDayton/nightcap-mac/releases/latest)
-has a `.sha256` beside it.
+covers every file.
 
 ### AppImage
 

@@ -35,6 +35,5 @@ shopt -s nullglob
 for file in /tmp/pkg/*.deb /tmp/pkg/*.rpm; do
   name=${file##*/}
   cp "$file" "/out/$name"
-  (cd /out && sha256sum "$name" > "$name.sha256")
   echo "wrote /out/$name"
 done
