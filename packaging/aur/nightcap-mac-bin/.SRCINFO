@@ -35,6 +35,7 @@ pkgbase = nightcap-mac-bin
 	depends = webkitgtk-6.0
 	depends = zlib
 	optdepends = gamemode: Feral GameMode integration
+	optdepends = openxr: VR in OpenXR headsets
 	provides = nightcap-mac
 	conflicts = nightcap-mac
 	conflicts = nightcap-mac-git
@@ -42,6 +43,6 @@ pkgbase = nightcap-mac-bin
 	options = !debug
 	options = !strip
 	source = https://github.com/CoderDayton/nightcap-mac/releases/download/v0.1.0/nightcap-mac-0.1.0-1-x86_64.pkg.tar.zst
-	sha256sums = SKIP
+	sha256sums = f0ceb4b0da61e203abd01b2ac975b4cf32349a779b6b3df7407053cb4d55bfa2
 
 pkgname = nightcap-mac-bin
