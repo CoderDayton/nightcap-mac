@@ -383,6 +383,11 @@ sed -i \
 env -C "$bin_dir" makepkg --printsrcinfo >"$bin_dir/.SRCINFO"
 env -C "$git_dir" makepkg --printsrcinfo >"$git_dir/.SRCINFO"
 
+echo "==> Nix" >&2
+appimage_sha=$(awk '$2 == "Nightcap-Mac-x86_64.AppImage" || $2 == "*Nightcap-Mac-x86_64.AppImage" { print $1 }' "$out/SHA256SUMS")
+[[ $appimage_sha =~ ^[0-9a-f]{64}$ ]] || die "Nightcap-Mac-x86_64.AppImage is not in SHA256SUMS"
+printf '{\n  "version": "%s",\n  "appimageSha256": "%s"\n}\n' "$version" "$appimage_sha" >"$root/packaging/nix/release.json"
+
 aur_push() {
   local name=$1 src=$2 clone=$tmp/aur-$1
   GIT_SSH_COMMAND="ssh -i $aur_key -o IdentitiesOnly=yes" \
@@ -403,6 +408,6 @@ aur_push nightcap-mac-git "$git_dir"
 cat <<EOF
 
 Released $tag.
-packaging/aur/nightcap-mac-bin and .SRCINFO files are modified in this checkout; commit them.
+packaging/aur/nightcap-mac-bin, .SRCINFO files and packaging/nix/release.json are modified in this checkout; commit them.
 EOF
 

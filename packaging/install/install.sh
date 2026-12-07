@@ -183,8 +183,13 @@ install_method() {
       as_root dnf install -y "$work/nightcap-mac-$version-1.fc$VERSION_ID.x86_64.rpm"
       ;;
     nix)
-      command -v cachix >/dev/null && run cachix use nightcap-mac
-      run nix --extra-experimental-features 'nix-command flakes' profile install "github:$repo/v$version"
+      # main's default package is the newest release's AppImage; an older tag only has the source build.
+      if [[ $version == "$(latest_version)" ]]; then
+        run nix --extra-experimental-features 'nix-command flakes' profile install "github:$repo"
+      else
+        command -v cachix >/dev/null && run cachix use nightcap-mac
+        run nix --extra-experimental-features 'nix-command flakes' profile install "github:$repo/v$version"
+      fi
       nightcap=$HOME/.nix-profile/bin/nightcap
       ;;
     *) fail "unknown method '$method' (see --help)" ;;

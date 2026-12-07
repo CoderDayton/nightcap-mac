@@ -154,18 +154,22 @@ the command that shares it. A desktop's own list, such as
 
 ### Nix
 
-The flake builds Nightcap for `x86_64-linux`. Releases are prebuilt in the
-`nightcap-mac` Cachix cache; without it, Nix compiles Nightcap and its libc++:
+The flake's default package is the latest release's AppImage, so installing
+needs no compiling and no extra setup:
 
 ```sh
-cachix use nightcap-mac
-nix profile install github:CoderDayton/nightcap-mac/v<version>
+nix profile install github:CoderDayton/nightcap-mac
 nightcap
 ```
 
-To update, install the newer release tag. On NixOS, add the flake as an input
-and use `packages.x86_64-linux.nightcap-mac` or `overlays.default`, which adds
-`pkgs.nightcap-mac`.
+To update, run `nix profile upgrade --all`. On NixOS, add
+`github:CoderDayton/nightcap-mac` as a flake input and put
+`packages.x86_64-linux.nightcap-mac` in `environment.systemPackages`, or use
+`overlays.default`, which adds `pkgs.nightcap-mac`.
+
+`nightcap-mac-src` builds from source instead. Releases of it are prebuilt in
+the `nightcap-mac` Cachix cache (`cachix use nightcap-mac`); without that, Nix
+compiles Nightcap and its libc++.
 
 ### From source
 

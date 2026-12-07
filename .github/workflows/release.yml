@@ -275,10 +275,10 @@ jobs:
           skipPush: ${{ !inputs.publish }}
       - name: Build
         run: |
-          built=$(nix eval --raw .#nightcap-mac.version)
+          built=$(nix eval --raw .#nightcap-mac-src.version)
           [ "$built" = "$VERSION" ] || { echo "the flake builds $built, not $VERSION" >&2; exit 1; }
           nix flake check --no-build
-          nix build .#nightcap-mac -L
+          nix build .#nightcap-mac-src -L
       - name: Smoke test
         run: |
           scratch=$(mktemp -d)
@@ -342,22 +342,24 @@ jobs:
           sudo -u builder env HOME=/home/builder GH_TOKEN="$GH_TOKEN" NIGHTCAP_AUR_KEY=/home/builder/.ssh/aur \
             NIGHTCAP_RELEASE_KEY=/home/builder/.ssh/release.pem \
             packaging/release/release.sh --version "$VERSION" --out dist --prebuilt --publish
-      - name: Commit the AUR files
+      - name: Commit the AUR and Nix files
         run: |
           sudo -u builder env HOME=/home/builder VERSION="$VERSION" bash -euo pipefail -c '
             rm -rf "$HOME/aur"
             cp -a packaging/aur "$HOME/aur"
+            cp packaging/nix/release.json "$HOME/nix-release.json"
             # release.sh edited these in place; main may have changed them since, which would stop the switch.
-            git checkout --quiet -- packaging/aur
+            git checkout --quiet -- packaging/aur packaging/nix/release.json
             git fetch --quiet origin main
             git checkout --quiet -B main origin/main
             rm -rf packaging/aur
             cp -a "$HOME/aur" packaging/aur
-            if git diff --quiet -- packaging/aur; then
-              echo "AUR files already up to date"
+            cp "$HOME/nix-release.json" packaging/nix/release.json
+            if git diff --quiet -- packaging/aur packaging/nix/release.json; then
+              echo "AUR and Nix files already up to date"
               exit 0
             fi
-            git add packaging/aur
-            git commit --quiet -m "chore(aur): update the packages to $VERSION"
+            git add packaging/aur packaging/nix/release.json
+            git commit --quiet -m "chore(release): update the AUR and Nix packages to $VERSION"
             git push --quiet origin main
           '

@@ -218,7 +218,7 @@ in a scratch folder and don't install them over your own setup.
 | DEB (Ubuntu 26.04) | `make deb` |
 | RPM (Fedora 44, 45) | `make rpm`, or `make rpm FEDORA=45` for one release |
 | Flatpak | `make flatpak-build` (installs beside the 0.x Flatpak) |
-| Nix | `nix build .#nightcap-mac` |
+| Nix | `nix build .#nightcap-mac-src` |
 
 The Arch, Flatpak and Nix recipes pin LLVM and the Apple tags by checksum, so
 they build offline.
@@ -247,12 +247,13 @@ uses `flatpak-builder --ccache`. `NIGHTCAP_CCACHE=0` turns all of it off.
 The workflow checks the version, changelog and tag, then builds the AppImage,
 Arch package, DEB, RPMs, Flatpak and the Nix flake in parallel. The Nix build
 must report the release version and commit; on a publishing run it is pushed
-to the `nightcap-mac` Cachix cache, so `nix profile install` downloads it
-instead of compiling. Publishing starts only after
+to the `nightcap-mac` Cachix cache for the flake's source package. The
+default package wraps the release AppImage, named with its checksum in
+`packaging/nix/release.json`. Publishing starts only after
 every one of them has built: a draft GitHub release with all assets and
 a signed `SHA256SUMS`, the Flatpak repo on Pages, the `vX.Y.Z` tag, the published
 release, then `nightcap-mac-bin` and `nightcap-mac-git` on the AUR, and a commit
-of the updated `packaging/aur/` files to `main`. If a step fails, rerunning the
+of the updated `packaging/aur/` files and `packaging/nix/release.json` to `main`. If a step fails, rerunning the
 workflow picks up after the last finished one.
 
 The workflow needs the repository secrets `FLATPAK_GPG_KEY`, the armored secret
