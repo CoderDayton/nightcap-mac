@@ -198,6 +198,8 @@ build_flatpak() {
       git -C "$root" fetch --quiet origin gh-pages || return
       git -C "$root" archive --format=tar FETCH_HEAD repo | tar -x -C "$work" || return
       mv "$work/repo" "$repo" || return
+      # Git keeps no empty folders, and OSTree can't list refs or commit without these.
+      mkdir -p "$repo"/refs/{heads,remotes,mirrors} "$repo"/{tmp/cache,state,extensions} || return
       ;;
     2) ;;
     *) die "cannot list branches on origin" ;;
