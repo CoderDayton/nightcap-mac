@@ -30,7 +30,8 @@ add_library(nightcap_metal STATIC
   resources.cc
   scene_upscale.cc
   shader.cc
-  upload_staging.cc)
+  upload_staging.cc
+  layout_book.cc)
 add_library(Nightcap::Metal ALIAS nightcap_metal)
 target_link_libraries(nightcap_metal
   PUBLIC Nightcap::Vulkan Nightcap::Air Nightcap::UpscaleCamera

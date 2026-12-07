@@ -369,13 +369,13 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
       const std::shared_ptr<Texture>& texture = (*state.bindings)[static_cast<std::size_t>(slot.stage)].textures[slot.index];
       if (texture == nullptr || texture->is_drawable()) continue;
       const VkImageLayout wanted = ShaderImageLayout(*texture);
-      if (texture->layout() == wanted) continue;
+      if (state.LayoutOf(*texture) == wanted) continue;
       if (std::find(pass.targets.begin(), pass.targets.end(), texture.get()) != pass.targets.end()) continue;
       if (pass.rendering) {
         state.StopRendering();
         ++state.counts.splits;
       }
-      Transition(commands, *texture, wanted);
+      state.Transition(commands, *texture, wanted);
       state.Touch(texture);
     }
   }
@@ -609,7 +609,7 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
     for (const std::shared_ptr<Texture>& texture : textures.items()) traced += " " + DescribeTexture(texture.get());
   }
   for (std::shared_ptr<Texture>& texture : textures.items()) {
-    Transition(commands, *texture, ShaderImageLayout(*texture));
+    state.Transition(commands, *texture, ShaderImageLayout(*texture));
     state.Touch(std::move(texture));
   }
   vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, made);
@@ -645,12 +645,12 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
     });
     return {};
   }
-  if (source->layout() == VK_IMAGE_LAYOUT_UNDEFINED) return fail("the texture has no contents to copy");
+  if (state.LayoutOf(*source) == VK_IMAGE_LAYOUT_UNDEFINED) return fail("the texture has no contents to copy");
   const State::Held held = state.HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
   const VkCommandBuffer commands = state.submission.recording.commands;
-  Transition(commands, *source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-  Transition(commands, *target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  state.Transition(commands, *source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+  state.Transition(commands, *target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
   VkImageCopy copy{};
   copy.srcSubresource = {source->format().aspects, region.level, region.slice, 1};
   copy.srcOffset = region.origin;
@@ -658,7 +658,8 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
   copy.dstOffset = landing.origin;
   copy.extent = {std::min(from.width, to.width), std::min(from.height, to.height), region.size.depth};
   if (state.trace.on()) state.trace.Start(commands, state.device->vulkan());
-  vkCmdCopyImage(commands, source->image(), source->layout(), target->image(), target->layout(), 1, &copy);
+  vkCmdCopyImage(commands, source->image(), state.LayoutOf(*source), target->image(), state.LayoutOf(*target), 1,
+                 &copy);
   if (state.trace.on()) {
     state.trace.Stop(commands);
     state.trace.Note("copy " + DescribeTexture(source.get()) + " -> " + DescribeTexture(target.get()) + " " +
@@ -684,12 +685,12 @@ Result<void> CommandBuffer::GenerateMipmaps(std::shared_ptr<Texture> texture) {
     });
     return {};
   }
-  if (texture->layout() == VK_IMAGE_LAYOUT_UNDEFINED) return {};
+  if (state.LayoutOf(*texture) == VK_IMAGE_LAYOUT_UNDEFINED) return {};
   const State::Held held = state.HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
   const VkCommandBuffer commands = state.submission.recording.commands;
   // Every level stays in one layout, which serves both ends of a copy.
-  Transition(commands, *texture, VK_IMAGE_LAYOUT_GENERAL);
+  state.Transition(commands, *texture, VK_IMAGE_LAYOUT_GENERAL);
   const auto corner = [](VkExtent3D extent) {
     return VkOffset3D{static_cast<std::int32_t>(extent.width), static_cast<std::int32_t>(extent.height),
                       static_cast<std::int32_t>(extent.depth)};

@@ -384,6 +384,11 @@ bool Layer::IsLive(std::uint64_t generation) {
   return swapchain_ != nullptr && generation == swapchain_->generation();
 }
 
+void Layer::Waited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value) {
+  const std::lock_guard guard(lock_);
+  if (swapchain_ != nullptr) swapchain_->NoteWaited(acquired, timeline, value);
+}
+
 Result<void> Layer::Present(const Drawable& drawable) {
   perf::TraceWriter* const trace = perf::ActiveProfileTrace();
   const std::uint64_t presented_ns = perf::TraceClockNanos();

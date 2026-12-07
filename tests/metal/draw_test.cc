@@ -760,7 +760,7 @@ TEST_F(MetalDrawTest, MipmapsAreFilteredDownFromTheTopLevel) {
   auto buffer = NewBuffer();
   // Nothing to filter yet: Metal allows it, and nothing is recorded.
   EXPECT_TRUE(buffer->GenerateMipmaps(texture));
-  EXPECT_EQ(texture->layout(), VK_IMAGE_LAYOUT_UNDEFINED);
+  EXPECT_EQ(texture->recorded_layout(), VK_IMAGE_LAYOUT_UNDEFINED);
   EXPECT_FALSE(buffer->GenerateMipmaps(nullptr));
   EXPECT_FALSE(buffer->GenerateMipmaps(Target(kDepth32Float, 4)));
   ASSERT_TRUE(buffer->CopyBufferToTexture(Holding(texels), 0, 0, texture, {0, 0, {0, 0, 0}, {4, 4, 1}}));
@@ -959,7 +959,7 @@ TEST_F(MetalWorkerDrawTest, AnUncommittedBufferEncodesNothing) {
   auto settle = NewBuffer();
   ASSERT_TRUE(settle);
   Run(*settle);
-  EXPECT_EQ(target->layout(), VK_IMAGE_LAYOUT_UNDEFINED);
+  EXPECT_EQ(target->recorded_layout(), VK_IMAGE_LAYOUT_UNDEFINED);
   auto buffer = NewBuffer();
   ASSERT_TRUE(buffer);
   ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {1, 0, 0, 1})));
