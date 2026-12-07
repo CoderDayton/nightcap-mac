@@ -10,6 +10,7 @@ set(NIGHTCAP_UI_TEST_SOURCES
   ui/config_controller_test.cc
   ui/dialog_test.cc
   ui/fflags/controller_test.cc
+  ui/file_picker_test.cc
   ui/glyph_image_test.cc
   ui/identity_test.cc
   ui/launch_controller_test.cc

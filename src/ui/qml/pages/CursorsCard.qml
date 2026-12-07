@@ -3,7 +3,6 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
@@ -126,10 +125,10 @@ SettingsCard {
         id: picker
 
         active: false
-        sourceComponent: FileDialog {
+        sourceComponent: SystemFileDialog {
             title: qsTr("Choose a Cursor")
             nameFilters: [qsTr("PNG images (*.png)")]
-            visible: true
+            Component.onCompleted: open()
             onAccepted: {
                 card.replacements.choose(card.picking, selectedFile)
                 picker.active = false

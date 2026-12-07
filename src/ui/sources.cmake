@@ -43,6 +43,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/fflags/controller.cc
   bridge/fflags/controller.h
   bridge/fflags/rows.cc
+  bridge/file_picker.cc
+  bridge/file_picker.h
   bridge/file_watch.cc
   bridge/file_watch.h
   bridge/fleasion_controller.cc

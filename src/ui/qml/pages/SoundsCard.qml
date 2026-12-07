@@ -3,7 +3,6 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
@@ -64,10 +63,10 @@ SettingsCard {
         id: picker
 
         active: false
-        sourceComponent: FileDialog {
+        sourceComponent: SystemFileDialog {
             title: qsTr("Choose a Sound")
             nameFilters: [qsTr("Sounds (*.ogg *.mp3 *.wav)"), qsTr("All files (*)")]
-            visible: true
+            Component.onCompleted: open()
             onAccepted: {
                 card.replacements.choose(card.picking, selectedFile)
                 picker.active = false

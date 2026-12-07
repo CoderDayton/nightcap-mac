@@ -3,7 +3,6 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 RowLayout {
@@ -54,9 +53,9 @@ RowLayout {
         id: picker
 
         active: false
-        sourceComponent: FileDialog {
+        sourceComponent: SystemFileDialog {
             title: file.label
-            visible: true
+            Component.onCompleted: open()
             onAccepted: {
                 file.item.set(selectedFile)
                 picker.active = false
