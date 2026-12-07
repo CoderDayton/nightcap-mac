@@ -1,0 +1,42 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Cache prune
+
+# The repo has 10 GB of caches. CI and Release save a new ccache and libc++ under every commit, and
+# GitHub evicts what was used least recently once the limit is passed: often the Flatpak dependency
+# cache, which only a release restores. After each of those workflows, every cache family (its key
+# without the trailing hash) keeps only its newest entry per branch, the one restore-keys would pick.
+# A save that failed created no newer entry, so the cache it would have replaced stays.
+on:
+  workflow_run:
+    workflows: [CI, Release, Flatpak dependencies]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Delete superseded caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stale=$(gh cache list -R "$GITHUB_REPOSITORY" --limit 1000 --json id,key,ref,createdAt --jq '
+            def family: .key | sub("-[0-9a-f]{16,}$"; "");
+            group_by([family, .ref]) | map(sort_by(.createdAt) | .[:-1][]) | .[] | "\(.id)\t\(.key)\t\(.ref)"')
+          while IFS=$'\t' read -r id key ref; do
+            [ -n "$id" ] || continue
+            echo "delete $key ($ref)"
+            # Another run may have deleted it first.
+            gh cache delete -R "$GITHUB_REPOSITORY" "$id" || true
+          done <<<"$stale"
+          gh cache list -R "$GITHUB_REPOSITORY" --limit 1000 --json key,ref,sizeInBytes \
+            --jq '"\(length) caches, \((map(.sizeInBytes) | add // 0) / 1048576 | floor) MB"'

@@ -33,8 +33,6 @@ jobs:
         - /usr/local/lib/android:/host/android
         - /opt/ghc:/host/ghc
         - /opt/hostedtoolcache:/host/toolcache
-    outputs:
-      key: ${{ steps.key.outputs.key }}
     steps:
       - name: Free disk space
         run: |
@@ -83,20 +81,3 @@ jobs:
             ~/.cache/nightcap-flatpak-state
             !~/.cache/nightcap-flatpak-state/build
           key: ${{ steps.key.outputs.key }}
-
-  # Keeps only this cache, so stale ones don't crowd it out of the repo's 10 GB.
-  prune:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - name: Delete older Flatpak caches
-        env:
-          GH_TOKEN: ${{ github.token }}
-          KEY: ${{ needs.build.outputs.key }}
-        run: |
-          gh cache list -R "$GITHUB_REPOSITORY" --key flatpak- --limit 100 --json id,key \
-            --jq ".[] | select(.key != \"$KEY\") | .id" |
-            while read -r id; do gh cache delete -R "$GITHUB_REPOSITORY" "$id"; done
-          gh cache list -R "$GITHUB_REPOSITORY" --key flatpak-
