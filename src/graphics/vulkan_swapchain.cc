@@ -157,6 +157,10 @@ void VulkanSwapchain::DestroyImages() {
   for (const VkSemaphore semaphore : acquire_semaphores_) vkDestroySemaphore(device_.device(), semaphore, nullptr);
   for (const VkSemaphore semaphore : rendered_semaphores_) vkDestroySemaphore(device_.device(), semaphore, nullptr);
   vkDestroySemaphore(device_.device(), spare_acquire_, nullptr);
+  {
+    const std::lock_guard guard(waited_lock_);
+    waited_.clear();
+  }
   views_.clear();
   images_.clear();
   acquire_semaphores_.clear();
@@ -303,6 +307,19 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint
       if (!built) return std::nullopt;
     }
     const VkSemaphore semaphore = spare_acquire_;
+    if (std::optional<Waited> waited = TakeWaited(semaphore)) {
+      VkSemaphoreWaitInfo wait{};
+      wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+      wait.semaphoreCount = 1;
+      wait.pSemaphores = &waited->timeline;
+      wait.pValues = &waited->value;
+      const VkResult done = vkWaitSemaphores(device_.device(), &wait, timeout_ns);
+      if (done == VK_TIMEOUT) {
+        NoteWaited(waited->acquired, waited->timeline, waited->value);
+        return std::nullopt;
+      }
+      if (done != VK_SUCCESS) return VulkanFail("vkWaitSemaphores", done);
+    }
     std::uint32_t index = 0;
     TraceScope acquire(ActiveProfileTrace(), "acquire swapchain image", "present");
     const std::uint64_t acquire_start = NowNs();
@@ -327,6 +344,20 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint
   }
   return fail(surface_lost_.load(std::memory_order_acquire) ? "the window surface was lost again after it was replaced"
                             : "the swapchain stayed out of date after a rebuild");
+}
+
+void VulkanSwapchain::NoteWaited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value) {
+  const std::lock_guard guard(waited_lock_);
+  waited_.push_back({acquired, timeline, value});
+}
+
+std::optional<VulkanSwapchain::Waited> VulkanSwapchain::TakeWaited(VkSemaphore acquired) {
+  const std::lock_guard guard(waited_lock_);
+  const auto found = std::ranges::find(waited_, acquired, &Waited::acquired);
+  if (found == waited_.end()) return std::nullopt;
+  const Waited waited = *found;
+  waited_.erase(found);
+  return waited;
 }
 
 Result<void> VulkanSwapchain::Present(const Frame& frame) {

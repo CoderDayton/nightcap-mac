@@ -58,6 +58,7 @@ class Layer final : public ImageOwner, public std::enable_shared_from_this<Layer
 
   std::unique_lock<std::recursive_mutex> Hold() override { return std::unique_lock(lock_); }
   bool IsLive(std::uint64_t generation) override;
+  void Waited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value) override;
   // After the submit that signals the drawable's `rendered` semaphore.
   Result<void> Present(const Drawable& drawable);
   static Result<void> QueuePresent(std::shared_ptr<Drawable> drawable);

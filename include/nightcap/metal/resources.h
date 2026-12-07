@@ -128,6 +128,8 @@ class ImageOwner {
   // Keeps the images as they are while a caller checks and uses one.
   virtual std::unique_lock<std::recursive_mutex> Hold() = 0;
   virtual bool IsLive(std::uint64_t generation) = 0;
+  // A submit that waits on the image's acquire semaphore signals `value` on `timeline`.
+  virtual void Waited(VkSemaphore /*acquired*/, VkSemaphore /*timeline*/, std::uint64_t /*value*/) {}
 };
 
 class Texture final : public std::enable_shared_from_this<Texture> {

@@ -83,6 +83,9 @@ class VulkanSwapchain final {
   // Empty while no image can be had. Every frame returned must be presented.
   Result<std::optional<Frame>> Acquire(std::uint64_t timeout_ns = kAcquireTimeoutNs);
   Result<void> Present(const Frame& frame);
+  // The submit that waits on a frame's `acquired` semaphore signals `value`
+  // on `timeline`. Acquire reuses the semaphore only once that is reached.
+  void NoteWaited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value);
 
   VkFormat format() const { return format_.format; }
   VkExtent2D extent() const { return extent_; }
@@ -121,10 +124,18 @@ class VulkanSwapchain final {
   std::vector<VkImage> images_;
   std::vector<VkImageView> views_;
   // Each image's last acquire semaphore, and a spare for the next acquire.
-  // An image comes back only after its last frame was presented, which
-  // waited on that semaphore, so it is free to become the spare again.
+  // An image coming back does not prove the submit that waited on its last
+  // semaphore has finished, so the spare waits for that submit first.
   std::vector<VkSemaphore> acquire_semaphores_;
   VkSemaphore spare_acquire_ = VK_NULL_HANDLE;
+  struct Waited {
+    VkSemaphore acquired = VK_NULL_HANDLE;
+    VkSemaphore timeline = VK_NULL_HANDLE;
+    std::uint64_t value = 0;
+  };
+  std::mutex waited_lock_;
+  std::vector<Waited> waited_;
+  std::optional<Waited> TakeWaited(VkSemaphore acquired);
   std::vector<VkSemaphore> rendered_semaphores_;
   std::uint64_t generation_ = 0;
   std::uint32_t surface_min_images_ = 0;

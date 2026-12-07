@@ -845,7 +845,11 @@ Result<void> CommandBuffer::Commit() {
   }
   submission.submitted = result == VK_SUCCESS;
   if (submission.submitted) {
-    for (Texture* texture : acquiring) texture->clear_acquire_wait();
+    for (Texture* texture : acquiring) {
+      // Before the present below, the only way the image, and so the semaphore, comes back.
+      if (texture->owner() != nullptr) texture->owner()->Waited(texture->acquire_wait(), queue.timeline, submission.value);
+      texture->clear_acquire_wait();
+    }
   } else {
     state_->copies.Submitted(0);
   }
