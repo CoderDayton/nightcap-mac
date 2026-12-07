@@ -230,9 +230,10 @@ std::vector<Setting> Rows() {
           "An on-screen overlay with frame rate, frame times and CPU\n"
           "and GPU load. MangoHud must be installed."),
       Tip(Toggle("performance.cull_small_shadows", "Skip tiny shadows",
-                 "Objects under 8 pixels on screen cast no shadow. Cuts shadow draws in crowded places."),
-          "Objects smaller than 8 pixels on screen stop casting shadows.\n"
-          "Hard to notice, and it saves work in crowded servers."),
+                 "Objects under 8 pixels on screen cast no shadow, so small or far-off parts lose theirs."),
+          "Anything under 8 pixels on screen casts no shadow, which\n"
+          "steadies the frame rate. Most visible zoomed out over\n"
+          "many small parts."),
       Tip(Pick("performance.encode_thread", "Draw on a second thread",
                "Turn Roblox's draw calls into Vulkan on a thread of their own, which frees its main thread.",
                kEncodeThread),

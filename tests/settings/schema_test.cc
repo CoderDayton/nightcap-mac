@@ -115,6 +115,18 @@ TEST(LayoutTest, AKeyIsFoundWithItsPageGroupAndRow) {
   EXPECT_EQ(FindPlacement("no.such.key").page, nullptr);
 }
 
+TEST(LayoutTest, SkippingTinyShadowsSaysItsEffectNotWhereItWasMeasured) {
+  const Placement shadows = FindPlacement("performance.cull_small_shadows");
+  ASSERT_NE(shadows.row, nullptr);
+  EXPECT_NE(shadows.row->hint.find("frame rate"), std::string_view::npos);
+  EXPECT_NE(shadows.row->hint.find("lose their shadows"), std::string_view::npos);
+  // Only how small an object looks from the camera decides it, so no "crowd" anywhere in its text.
+  for (std::string_view text : {shadows.row->hint, FindSetting("performance.cull_small_shadows")->help,
+                                FindSetting("performance.cull_small_shadows")->tip}) {
+    EXPECT_EQ(text.find("crowd"), std::string_view::npos) << text;
+  }
+}
+
 TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
   const auto on = [](const char* page, std::initializer_list<const char*> keys) {
     for (const char* key : keys) {
