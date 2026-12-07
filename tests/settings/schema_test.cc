@@ -286,6 +286,18 @@ TEST(SchemaTest, ChoicesAreWhatTheLoaderAccepts) {
   }
 }
 
+TEST(SchemaTest, TheUpdateIntervalOffersTimesTheLoaderAccepts) {
+  const Setting* interval = FindSetting("overlay.update_interval_ms");
+  ASSERT_NE(interval, nullptr);
+  EXPECT_EQ(interval->default_value, Value(std::string("500")));
+  std::vector<std::string_view> labels;
+  for (const Choice& choice : interval->choices) {
+    EXPECT_FALSE(config::ConfigValueRefusal(interval->key, choice.value)) << choice.value;
+    labels.push_back(choice.label);
+  }
+  EXPECT_EQ(labels, (std::vector<std::string_view>{"0.25 s", "0.5 s", "1 s", "2 s", "4 s"}));
+}
+
 TEST(SchemaTest, NumberRangesComeFromTheKeyTable) {
   for (const Setting& setting : Catalogue()) {
     if (setting.control != Control::kNumber && setting.control != Control::kSlider) continue;
@@ -306,7 +318,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
   }
   EXPECT_EQ(live, (std::set<std::string_view>{
                       "overlay.location", "overlay.location_offset", "overlay.fps", "overlay.ping",
-                      "overlay.position", "launcher.open_game_directly", "launcher.after_play",
+                      "overlay.position", "overlay.update_interval_ms", "launcher.open_game_directly", "launcher.after_play",
                       "launcher.server_history", "launcher.check_servers", "launcher.remove_closed_servers",
                       "launcher.play_time", "launcher.system_title_bar", "launcher.corner_radius",
                       "launcher.window_opacity", "launcher.text_size", "launcher.desktop_colors",

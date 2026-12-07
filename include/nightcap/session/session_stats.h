@@ -35,8 +35,6 @@ class SessionStats {
 
   static constexpr std::int64_t kNoticeUs = 6'000'000;
   static constexpr std::int64_t kLatePlaceUs = 20'000'000;
-  static constexpr std::int64_t kFpsWindowUs = 1'000'000;
-  static constexpr std::int64_t kPingShownUs = 500'000;
   static constexpr std::int64_t kSilentUs = 10'000'000;
   static constexpr std::int64_t kLogEveryUs = 30'000'000;
 
@@ -44,7 +42,7 @@ class SessionStats {
 
   std::optional<Join> OnGameEvent(const GameEvent& event);
   bool OnPlace(std::uint64_t generation, const std::string& place);
-  void OnFrames(std::uint64_t presented);
+  void OnFrames(std::uint64_t presented, int interval_ms);
   void OnPing(std::optional<int> ms);
   void OnPacket();
 

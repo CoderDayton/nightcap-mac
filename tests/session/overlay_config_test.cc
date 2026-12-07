@@ -50,6 +50,18 @@ TEST_F(OverlayConfigTest, ReloadAppliesOnlyTheOverlaySettingsTheFileChanged) {
   EXPECT_TRUE(offset->fps);
 }
 
+TEST_F(OverlayConfigTest, ReloadFollowsTheUpdateInterval) {
+  Write("version: 1\noverlay:\n  fps: true\n");
+  config::OverlaySettings launched;
+  launched.fps = true;
+  OverlayConfigReloader reloader(File(), launched);
+  Write("version: 1\noverlay:\n  fps: true\n  update_interval_ms: 250\n");
+  std::string error;
+  const auto changed = reloader.Reload(launched, &error);
+  ASSERT_TRUE(changed) << error;
+  EXPECT_EQ(changed->update_interval_ms, 250);
+}
+
 TEST_F(OverlayConfigTest, NoticesAChangeWithinTheSameSecond) {
   Write("version: 1\noverlay:\n  fps: false\n");
   OverlayConfigReloader reloader(File(), {});
@@ -106,7 +118,7 @@ TEST_F(OverlayConfigTest, DescribesTheSettingsForTheLog) {
   settings.fps = true;
   settings.position = config::OverlayPosition::kTopRight;
   EXPECT_EQ(DescribeOverlay(settings),
-            "  [server-info] location off, fps on, ping off, stats at top_right, location offset 12");
+            "  [server-info] location off, fps on, ping off, stats at top_right, location offset 12, every 500 ms");
   EXPECT_TRUE(AnyOverlay(settings));
   EXPECT_FALSE(AnyOverlay({}));
 }

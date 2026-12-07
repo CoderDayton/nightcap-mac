@@ -60,6 +60,9 @@ inline constexpr Named<OverlayPosition> kOverlayPositions[] = {{OverlayPosition:
                                                                {OverlayPosition::kBottomLeft, "bottom_left"},
                                                                {OverlayPosition::kBottomCenter, "bottom_center"},
                                                                {OverlayPosition::kBottomRight, "bottom_right"}};
+// The overlay wakes every 250 ms, so only whole steps of it are offered.
+inline constexpr Named<int> kOverlayIntervals[] = {
+    {250, "250"}, {500, "500"}, {1000, "1000"}, {2000, "2000"}, {4000, "4000"}};
 inline constexpr Named<FleasionProxyMode> kFleasionProxyModes[] = {{FleasionProxyMode::kEnvironment, "env"},
                                                                    {FleasionProxyMode::kHosts, "hosts"}};
 
@@ -141,6 +144,8 @@ void Visit(S& s, F&& key) {
   key("overlay.fps", "NIGHTCAP_OVERLAY_FPS", s.overlay.fps, Flag{});
   key("overlay.ping", "NIGHTCAP_OVERLAY_PING", s.overlay.ping, Flag{});
   key("overlay.position", "NIGHTCAP_OVERLAY_POSITION", s.overlay.position, Names<OverlayPosition>{kOverlayPositions});
+  key("overlay.update_interval_ms", "NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS", s.overlay.update_interval_ms,
+      Names<int>{kOverlayIntervals});
   key("window.width", "NIGHTCAP_WIN_WIDTH", s.window.width, kPositive);
   key("window.height", "NIGHTCAP_WIN_HEIGHT", s.window.height, kPositive);
   key("window.title", "NIGHTCAP_WIN_TITLE", s.window.title, NonEmpty{});
@@ -301,6 +306,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"overlay.position", "bottom_left", false,
      "Corner for the frame rate and ping, top_center, top_right, bottom_left,\nbottom_center or bottom_right "
      "(default: bottom_left)."},
+    {"overlay.update_interval_ms", "500", false,
+     "How often the frame rate and ping change, in milliseconds: 250, 500, 1000,\n2000 or 4000 (default: 500)."},
     {"window.width", "1280", false, "Window width in pixels (default: 1280)."},
     {"window.height", "720", false, "Window height in pixels (default: 720)."},
     {"window.title", "Roblox", false, "Window title (default: Roblox)."},

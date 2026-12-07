@@ -218,6 +218,15 @@ TEST(ConfigLoadTest, TheOverlayIsOffByDefaultAtTheBottomLeft) {
   EXPECT_TRUE(Says(Why(Text("overlay:\n  position: middle\n")),
                    "must be top_center, top_right, bottom_left, bottom_center, or bottom_right"));
 
+  EXPECT_EQ(defaults.update_interval_ms, 500);
+  EXPECT_EQ(Text("overlay:\n  update_interval_ms: 250\n").settings.overlay.update_interval_ms, 250);
+  for (const std::string interval : {"100", "300", "5000", "1s"}) {
+    const LoadResult bad = Text("overlay:\n  update_interval_ms: " + interval + "\n");
+    EXPECT_FALSE(Clean(bad)) << interval;
+    EXPECT_TRUE(Says(Why(bad), "must be 250, 500, 1000, 2000, or 4000")) << Why(bad);
+    EXPECT_EQ(bad.settings.overlay.update_interval_ms, 500);
+  }
+
   EXPECT_FALSE(Text("overlay:\n  server_info: off\n").settings.overlay.location);
   EXPECT_FALSE(Text("overlay:\n  server_info: always\n  location: false\n").settings.overlay.location);
   EXPECT_TRUE(Says(Why(Text("overlay:\n  server_info: banana\n")), "overlay.server_info"));

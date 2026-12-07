@@ -46,6 +46,8 @@ constexpr Choice kPositions[] = {{"top_center", "Top centre"},
                                  {"bottom_left", "Bottom left"},
                                  {"bottom_center", "Bottom centre"},
                                  {"bottom_right", "Bottom right"}};
+constexpr Choice kUpdateIntervals[] = {
+    {"250", "0.25 s"}, {"500", "0.5 s"}, {"1000", "1 s"}, {"2000", "2 s"}, {"4000", "4 s"}};
 constexpr Choice kGameMode[] = {{"auto", "Automatic"}, {"off", "Off"}};
 constexpr Choice kEncodeThread[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
 constexpr Choice kOutputDevices[] = {{"default", "System default"}};
@@ -200,6 +202,9 @@ std::vector<Setting> Rows() {
       Toggle("overlay.fps", "Frame rate"),
       Toggle("overlay.ping", "Ping"),
       {.key = "overlay.position", .control = Control::kChoice, .label = "Position", .choices = kPositions,
+       .active_when_any = kNeedsAStat, .inactive_reason = "Needs frame rate or ping shown"},
+      {.key = "overlay.update_interval_ms", .control = Control::kChoice, .label = "Update every",
+       .help = "How often the frame rate and ping change.", .choices = kUpdateIntervals,
        .active_when_any = kNeedsAStat, .inactive_reason = "Needs frame rate or ping shown"},
       Number("window.width", "Width", "Starting width, in desktop units."),
       Number("window.height", "Height", "Starting height, in desktop units."),

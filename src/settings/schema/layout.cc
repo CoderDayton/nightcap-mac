@@ -70,12 +70,13 @@ constexpr Row kLocationRows[] = {
     {.keys = At(kLocationKeys, 0), .hint = "12 lines it up with the top bar", .unit = "px"}};
 
 constexpr std::string_view kStatsKeys[] = {"overlay.fps", "overlay.ping", "overlay.position",
-                                           "performance.mangohud"};
+                                           "overlay.update_interval_ms", "performance.mangohud"};
 constexpr Row kStatsRows[] = {
     {.keys = At(kStatsKeys, 0), .section = "Nightcap"},
     {.keys = At(kStatsKeys, 1), .section = "Nightcap"},
     {.keys = At(kStatsKeys, 2), .section = "Nightcap"},
-    {.keys = At(kStatsKeys, 3), .hint = "Overlay on Vulkan; MangoHud must be installed", .section = "MangoHud"}};
+    {.keys = At(kStatsKeys, 3), .section = "Nightcap"},
+    {.keys = At(kStatsKeys, 4), .hint = "Overlay on Vulkan; MangoHud must be installed", .section = "MangoHud"}};
 
 constexpr std::string_view kFilesKeys[] = {"assets.overlay", "asset_folder", "assets.texture_overrides",
                                            "textures_folder"};

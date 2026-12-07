@@ -123,19 +123,19 @@ TEST_F(SessionStatsTest, IgnoresAServerLineWithoutAnAddress) {
 TEST_F(SessionStatsTest, CountsFramesOverEachSecond) {
   At(100);
   stats_.OnGameEvent(Server());
-  stats_.OnFrames(1000);
+  stats_.OnFrames(1000, 1000);
   At(100.5);
-  stats_.OnFrames(1030);
+  stats_.OnFrames(1030, 1000);
   EXPECT_EQ(stats_.View(All()).fps, -1);
   At(101);
-  stats_.OnFrames(1060);
+  stats_.OnFrames(1060, 1000);
   EXPECT_EQ(stats_.View(All()).fps, 60);
   config::OverlaySettings no_fps = All();
   no_fps.fps = false;
   EXPECT_EQ(stats_.View(no_fps).fps, -1);
 }
 
-TEST_F(SessionStatsTest, UpdatesTheShownPingAtMostTwiceASecond) {
+TEST_F(SessionStatsTest, UpdatesTheShownPingTwiceASecondByDefault) {
   At(100);
   stats_.OnGameEvent(Server());
   stats_.OnPing(40);
@@ -145,6 +145,35 @@ TEST_F(SessionStatsTest, UpdatesTheShownPingAtMostTwiceASecond) {
   EXPECT_EQ(stats_.View(All()).ping, 40);
   At(100.6);
   EXPECT_EQ(stats_.View(All()).ping, 55);
+}
+
+TEST_F(SessionStatsTest, FrameRateAndPingEachFollowTheChosenInterval) {
+  config::OverlaySettings settings = All();
+  settings.update_interval_ms = 250;
+  At(100);
+  stats_.OnGameEvent(Server());
+  stats_.OnFrames(1000, settings.update_interval_ms);
+  stats_.OnPing(40);
+  EXPECT_EQ(stats_.View(settings).ping, 40);
+  At(100.25);
+  stats_.OnFrames(1015, settings.update_interval_ms);
+  stats_.OnPing(55);
+  StatsView view = stats_.View(settings);
+  EXPECT_EQ(view.fps, 60);
+  EXPECT_EQ(view.ping, 55);
+
+  settings.update_interval_ms = 4000;
+  At(103);
+  stats_.OnFrames(1100, settings.update_interval_ms);
+  stats_.OnPing(70);
+  view = stats_.View(settings);
+  EXPECT_EQ(view.fps, 60);
+  EXPECT_EQ(view.ping, 55);
+  At(104.25);
+  stats_.OnFrames(1135, settings.update_interval_ms);
+  view = stats_.View(settings);
+  EXPECT_EQ(view.fps, 30);
+  EXPECT_EQ(view.ping, 70);
 }
 
 TEST_F(SessionStatsTest, LongSilenceFromTheServerEndsTheGame) {
