@@ -108,7 +108,10 @@ KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_key
   const auto shift_only = static_cast<SDL_Keymod>(mod & SDL_KMOD_SHIFT);
   KeyCharacters out{KeyText(SDL_GetKeyFromScancode(scancode, mod, false)),
                     KeyText(SDL_GetKeyFromScancode(scancode, shift_only, false))};
-  if (text_input_active && (mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) == 0) out.text.clear();
+  // SDL names the keypad divide key instead of the character it types, as a Mac keyboard reports it.
+  if (scancode == SDL_SCANCODE_KP_DIVIDE) out = {"/", "/"};
+  // Roblox drops a lone "/" from the text view and types it from the key press instead.
+  if (text_input_active && (mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) == 0 && out.text != "/") out.text.clear();
   return out;
 }
 

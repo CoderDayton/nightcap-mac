@@ -86,5 +86,13 @@ TEST(MacKeysTest, ActiveTextInputLeavesTypedTextToTheInputMethod) {
   EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_1, SDL_KMOD_LSHIFT, false).text, "!");
 }
 
+// Roblox drops a lone "/" from the text view and types it from the key press instead.
+TEST(MacKeysTest, ActiveTextInputKeepsTheSlashOnTheKeyPress) {
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_SLASH, SDL_KMOD_NONE, true).text, "/");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_KP_DIVIDE, SDL_KMOD_NUM, true).text, "/");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_SLASH, SDL_KMOD_LSHIFT, true).text, "");
+  EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_PERIOD, SDL_KMOD_NONE, true).text, "");
+}
+
 }  // namespace
 }  // namespace nightcap::platform
