@@ -1,5 +1,6 @@
 # Copyright 2026 CoderDayton
 # SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=bash disable=SC2034 # Sourced: the scripts that source it read these.
 
 readonly app_id=io.github.CoderDayton.nightcap-mac
 readonly programs=(nightcap nightcap-updater)

@@ -8,7 +8,7 @@ usage() {
   exit 2
 }
 
-distro= out=
+distro='' out=''
 while (($#)); do
   (($# >= 2)) || usage
   case $1 in

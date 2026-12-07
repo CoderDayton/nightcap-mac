@@ -35,6 +35,14 @@ jobs:
           # Past the build: a software Vulkan driver, a virtual display and a font for the tests that need them.
           pacman -S --noconfirm --needed "${depends[@]%%[<>=]*}" "${makedepends[@]%%[<>=]*}" ccache gtest \
             python ttf-dejavu vulkan-swrast xorg-server-xvfb xorg-xauth
+      # Packaging and release scripts otherwise run only at release time.
+      - name: Lint workflows and shell scripts
+        run: |
+          pacman -S --noconfirm --needed actionlint shellcheck
+          actionlint
+          { git ls-files '*.sh'
+            git ls-files -z | xargs -0 awk 'FNR == 1 && /^#!.*[\/ ](ba)?sh( |$)/ { print FILENAME } { nextfile }'
+          } | sort -u | xargs shellcheck -x
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/nightcap-llvm/src
@@ -65,6 +73,7 @@ jobs:
           chown -R ci: .
           systemd-machine-id-setup
           # The SGSR 2 ramp check measures exactly its limit on the software driver; it needs a real GPU.
+          # shellcheck disable=SC2016 # $(nproc) expands in the ci user's shell.
           su ci -c 'NIGHTCAP_SDL_TEST=1 QT_QPA_PLATFORM=offscreen xvfb-run -a -s "-screen 0 1920x1080x24" \
             ctest --test-dir build --output-on-failure -j"$(nproc)" --timeout 300 \
             -E "^Sgsr2RampTest\.FollowsWhatMoves"'
