@@ -42,7 +42,10 @@ jobs:
           df -h /__w
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare
-        run: flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+        run: |
+          # The container's root doesn't own the checkout; pin-manifest.sh reads its commit.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - name: Cache key
         id: key
         run: echo "key=$(packaging/flatpak/deps-cache-key.sh "$MANIFEST")" >> "$GITHUB_OUTPUT"
