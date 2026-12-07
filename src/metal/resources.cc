@@ -170,6 +170,9 @@ Result<std::shared_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
   if (storage != StorageMode::kPrivate) {
     // The client reads these back as well as writing them.
     allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    // Metal's shared memory needs no flush either way; Intel GPUs without a
+    // shared LLC offer cached memory only as non-coherent.
+    allocation.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     if (length >= BufferRecycler::kSmallest) {
       allocation.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
     }
