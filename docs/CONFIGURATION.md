@@ -128,6 +128,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `overlay.location_offset` | `12` | `NIGHTCAP_OVERLAY_LOCATION_OFFSET` | 0 to 200 pixels from the top |
 | `overlay.fps`, `overlay.ping` | `false` | `NIGHTCAP_OVERLAY_FPS`, `NIGHTCAP_OVERLAY_PING` | on-screen readouts; Metal path only |
 | `overlay.position` | `bottom_left` | `NIGHTCAP_OVERLAY_POSITION` | `top_center`, `top_right`, `bottom_left`, `bottom_center`, `bottom_right` |
+| `overlay.update_interval_ms` | `500` | `NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS` | how often the frame rate and ping change: `250`, `500`, `1000`, `2000` or `4000` ms |
 | `window.width`, `window.height` | `1280`, `720` | `NIGHTCAP_WIN_WIDTH`, `NIGHTCAP_WIN_HEIGHT` | starting size in desktop units; the saved size wins afterwards |
 | `window.title` | `Roblox` | `NIGHTCAP_WIN_TITLE` | not empty |
 | `window.high_dpi` | `false` | `NIGHTCAP_WIN_HIGH_DPI` | render at physical pixel density |

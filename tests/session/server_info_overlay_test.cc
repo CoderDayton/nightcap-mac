@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <functional>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -154,6 +155,45 @@ TEST_F(ServerInfoOverlayTest, LeavingTheGameHidesTheHud) {
   overlay->OnGameEvent(left);
   ASSERT_TRUE(Eventually([&] { return source->Frame() == nullptr; }, std::chrono::milliseconds(600)));
   EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::milliseconds(600));
+}
+
+TEST_F(ServerInfoOverlayTest, ANewUpdateIntervalInTheConfigAppliesWhilePlaying) {
+  if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
+  config::OverlaySettings settings;
+  settings.fps = true;
+  settings.update_interval_ms = 4000;
+  Write("version: 1\noverlay:\n  fps: true\n  update_interval_ms: 4000\n");
+  auto overlay = Make(settings);
+  overlay->Start();
+  const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
+  ASSERT_NE(source, nullptr);
+  std::atomic<bool> playing{true};
+  // Frames at an uneven pace, so each new frame-rate reading differs from the last.
+  std::thread frames([&] {
+    for (int i = 0; playing; ++i) {
+      source->NoteView(1280, 720, 1.0F);
+      std::this_thread::sleep_for(std::chrono::milliseconds(i % 50 < 25 ? 2 : 7));
+    }
+  });
+  overlay->OnGameEvent(Server());
+  const auto readings_within = [&](std::chrono::milliseconds span) {
+    std::set<std::uint64_t> seen;
+    const auto until = std::chrono::steady_clock::now() + span;
+    while (std::chrono::steady_clock::now() < until) {
+      if (const auto frame = source->Frame(); frame != nullptr && frame->layers[1].bitmap != nullptr) {
+        seen.insert(frame->layers[1].bitmap->id);
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return seen.size();
+  };
+  const std::size_t slow = readings_within(std::chrono::milliseconds(1500));
+  Write("version: 1\noverlay:\n  fps: true\n  update_interval_ms: 250\n");
+  const std::size_t fast = readings_within(std::chrono::milliseconds(2000));
+  playing = false;
+  frames.join();
+  EXPECT_LE(slow, 1U);
+  EXPECT_GE(fast, 4U);
 }
 
 TEST_F(ServerInfoOverlayTest, ShowsTheLocationAsItsOwnLayer) {

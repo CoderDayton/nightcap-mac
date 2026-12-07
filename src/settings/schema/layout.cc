@@ -48,7 +48,8 @@ constexpr Row kInputRows[] = {{.keys = At(kInputKeys, 0), .hint = "Your desktop'
 constexpr std::string_view kTuningKeys[] = {"performance.cull_small_shadows", "performance.encode_thread",
                                             "performance.gamemode", "performance.memory_limit_mb"};
 constexpr Row kTuningRows[] = {
-    {.keys = At(kTuningKeys, 0), .hint = "Fewer shadow draws in crowds", .section = "Rendering"},
+    {.keys = At(kTuningKeys, 0), .hint = "Steadier frame rate; small or far-off objects lose their shadows",
+     .section = "Rendering"},
     {.keys = At(kTuningKeys, 1), .hint = "Automatic uses it with 4 or more CPU threads", .section = "Rendering"},
     {.keys = At(kTuningKeys, 2), .section = "System"},
     {.keys = At(kTuningKeys, 3), .unit = "MiB", .zero_label = "Off", .section = "System"}};
@@ -69,12 +70,13 @@ constexpr Row kLocationRows[] = {
     {.keys = At(kLocationKeys, 0), .hint = "12 lines it up with the top bar", .unit = "px"}};
 
 constexpr std::string_view kStatsKeys[] = {"overlay.fps", "overlay.ping", "overlay.position",
-                                           "performance.mangohud"};
+                                           "overlay.update_interval_ms", "performance.mangohud"};
 constexpr Row kStatsRows[] = {
     {.keys = At(kStatsKeys, 0), .section = "Nightcap"},
     {.keys = At(kStatsKeys, 1), .section = "Nightcap"},
     {.keys = At(kStatsKeys, 2), .section = "Nightcap"},
-    {.keys = At(kStatsKeys, 3), .hint = "Overlay on Vulkan; MangoHud must be installed", .section = "MangoHud"}};
+    {.keys = At(kStatsKeys, 3), .section = "Nightcap"},
+    {.keys = At(kStatsKeys, 4), .hint = "Overlay on Vulkan; MangoHud must be installed", .section = "MangoHud"}};
 
 constexpr std::string_view kFilesKeys[] = {"assets.overlay", "asset_folder", "assets.texture_overrides",
                                            "textures_folder"};

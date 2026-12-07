@@ -46,6 +46,8 @@ constexpr Choice kPositions[] = {{"top_center", "Top centre"},
                                  {"bottom_left", "Bottom left"},
                                  {"bottom_center", "Bottom centre"},
                                  {"bottom_right", "Bottom right"}};
+constexpr Choice kUpdateIntervals[] = {
+    {"250", "0.25 s"}, {"500", "0.5 s"}, {"1000", "1 s"}, {"2000", "2 s"}, {"4000", "4 s"}};
 constexpr Choice kGameMode[] = {{"auto", "Automatic"}, {"off", "Off"}};
 constexpr Choice kEncodeThread[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
 constexpr Choice kOutputDevices[] = {{"default", "System default"}};
@@ -201,6 +203,9 @@ std::vector<Setting> Rows() {
       Toggle("overlay.ping", "Ping"),
       {.key = "overlay.position", .control = Control::kChoice, .label = "Position", .choices = kPositions,
        .active_when_any = kNeedsAStat, .inactive_reason = "Needs frame rate or ping shown"},
+      {.key = "overlay.update_interval_ms", .control = Control::kChoice, .label = "Update every",
+       .help = "How often the frame rate and ping change.", .choices = kUpdateIntervals,
+       .active_when_any = kNeedsAStat, .inactive_reason = "Needs frame rate or ping shown"},
       Number("window.width", "Width", "Starting width, in desktop units."),
       Number("window.height", "Height", "Starting height, in desktop units."),
       Text("window.title", "Title"),
@@ -230,9 +235,10 @@ std::vector<Setting> Rows() {
           "An on-screen overlay with frame rate, frame times and CPU\n"
           "and GPU load. MangoHud must be installed."),
       Tip(Toggle("performance.cull_small_shadows", "Skip tiny shadows",
-                 "Objects under 8 pixels on screen cast no shadow. Cuts shadow draws in crowded places."),
-          "Objects smaller than 8 pixels on screen stop casting shadows.\n"
-          "Hard to notice, and it saves work in crowded servers."),
+                 "Objects under 8 pixels on screen cast no shadow, so small or far-off parts lose theirs."),
+          "Anything under 8 pixels on screen casts no shadow, which\n"
+          "steadies the frame rate. Most visible zoomed out over\n"
+          "many small parts."),
       Tip(Pick("performance.encode_thread", "Draw on a second thread",
                "Turn Roblox's draw calls into Vulkan on a thread of their own, which frees its main thread.",
                kEncodeThread),

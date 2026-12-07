@@ -260,7 +260,7 @@ void ServerInfoOverlay::State::Run() {
       }
       stats.OnPing(quic ? quic : ack.EstimateMs(now));
     }
-    stats.OnFrames(source->presented());
+    stats.OnFrames(source->presented(), current.update_interval_ms);
     const StatsView view = stats.View(current);
     if (view.log_line) std::fprintf(stderr, "%s\n", view.log_line->c_str());
     const std::uint32_t width = source->width();

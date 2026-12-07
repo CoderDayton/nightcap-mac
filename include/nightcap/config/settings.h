@@ -140,6 +140,8 @@ struct OverlaySettings {
   bool fps = false;
   bool ping = false;
   OverlayPosition position = OverlayPosition::kBottomLeft;
+  // How often the frame rate and ping readouts change, in milliseconds.
+  int update_interval_ms = 500;
 };
 
 struct WindowSettings {

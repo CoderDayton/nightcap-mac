@@ -62,7 +62,7 @@ bool SessionStats::OnPlace(std::uint64_t generation, const std::string& place) {
   return true;
 }
 
-void SessionStats::OnFrames(std::uint64_t presented) {
+void SessionStats::OnFrames(std::uint64_t presented, int interval_ms) {
   const std::int64_t now = clock_();
   if (!frames_started_ || presented < frames_base_) {
     frames_started_ = true;
@@ -71,7 +71,7 @@ void SessionStats::OnFrames(std::uint64_t presented) {
     return;
   }
   const std::int64_t elapsed = now - frames_at_;
-  if (elapsed < kFpsWindowUs) return;
+  if (elapsed < std::int64_t{interval_ms} * 1000) return;
   fps_ = static_cast<int>(std::lround(static_cast<double>(presented - frames_base_) * 1e6 / static_cast<double>(elapsed)));
   frames_base_ = presented;
   frames_at_ = now;
@@ -93,7 +93,8 @@ StatsView SessionStats::View(const config::OverlaySettings& settings) {
   view.popup = settings.location && view.in_game && now < popup_until_;
   if (view.popup) view.place = place_;
   view.hud = (settings.fps || settings.ping) && view.in_game;
-  if (ping_shown_at_ == 0 || now - ping_shown_at_ >= kPingShownUs || !ping_ != (shown_ping_ < 0)) {
+  if (ping_shown_at_ == 0 || now - ping_shown_at_ >= std::int64_t{settings.update_interval_ms} * 1000 ||
+      !ping_ != (shown_ping_ < 0)) {
     shown_ping_ = ping_.value_or(-1);
     ping_shown_at_ = now;
   }

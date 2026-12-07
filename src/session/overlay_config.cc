@@ -38,7 +38,7 @@ const char* OnOff(bool on) { return on ? "on" : "off"; }
 
 bool SameOverlay(const config::OverlaySettings& a, const config::OverlaySettings& b) {
   return a.location == b.location && a.location_offset == b.location_offset && a.fps == b.fps && a.ping == b.ping &&
-         a.position == b.position;
+         a.position == b.position && a.update_interval_ms == b.update_interval_ms;
 }
 
 bool AnyOverlay(const config::OverlaySettings& settings) { return settings.location || settings.fps || settings.ping; }
@@ -46,7 +46,7 @@ bool AnyOverlay(const config::OverlaySettings& settings) { return settings.locat
 std::string DescribeOverlay(const config::OverlaySettings& settings) {
   return std::string("  [server-info] location ") + OnOff(settings.location) + ", fps " + OnOff(settings.fps) +
          ", ping " + OnOff(settings.ping) + ", stats at " + PositionName(settings.position) + ", location offset " +
-         std::to_string(settings.location_offset);
+         std::to_string(settings.location_offset) + ", every " + std::to_string(settings.update_interval_ms) + " ms";
 }
 
 Result<config::OverlaySettings> ReadOverlaySettings(const std::filesystem::path& file) {
@@ -89,6 +89,7 @@ std::optional<config::OverlaySettings> OverlayConfigReloader::Reload(const confi
   if (read->fps != seen_.fps) next.fps = read->fps;
   if (read->ping != seen_.ping) next.ping = read->ping;
   if (read->position != seen_.position) next.position = read->position;
+  if (read->update_interval_ms != seen_.update_interval_ms) next.update_interval_ms = read->update_interval_ms;
   seen_ = *read;
   if (SameOverlay(next, current)) return std::nullopt;
   return next;
