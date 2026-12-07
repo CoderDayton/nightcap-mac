@@ -42,7 +42,8 @@ class UploadStaging {
     std::shared_ptr<Buffer> from;
     std::uint64_t offset = 0;
     std::uint64_t bytes = 0;
-    std::byte* to = nullptr;
+    std::shared_ptr<Buffer> chunk;
+    std::uint64_t at = 0;
   };
   std::vector<Pending> pending_;
   std::shared_ptr<Buffer> chunk_;

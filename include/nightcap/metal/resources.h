@@ -75,6 +75,9 @@ class Buffer final {
   }
   std::uint64_t length() const { return length_; }
   void* contents() const { return contents_; }
+  // Makes CPU writes to a VMA-backed range visible to the GPU. Free on
+  // coherent memory; Intel GPUs without a shared LLC have none that is cached.
+  void Flush(std::uint64_t offset, std::uint64_t bytes) const;
   StorageMode storage() const { return storage_; }
   bool FirstUseBy(std::uint64_t submission) const {
     if (used_by_.load(std::memory_order_relaxed) == submission) return false;

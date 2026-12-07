@@ -21,13 +21,15 @@ Result<UploadStaging::Source> UploadStaging::Stage(const std::shared_ptr<Device>
     at = 0;
   }
   used_ = at + bytes;
-  pending_.push_back({from, offset, bytes, static_cast<std::byte*>(chunk_->contents()) + at});
+  pending_.push_back({from, offset, bytes, chunk_, at});
   return Source{chunk_->handle(), at};
 }
 
 void UploadStaging::Fill() {
   for (const Pending& copy : pending_) {
-    std::memcpy(copy.to, static_cast<const std::byte*>(copy.from->contents()) + copy.offset, copy.bytes);
+    std::memcpy(static_cast<std::byte*>(copy.chunk->contents()) + copy.at,
+                static_cast<const std::byte*>(copy.from->contents()) + copy.offset, copy.bytes);
+    copy.chunk->Flush(copy.at, copy.bytes);
   }
   pending_.clear();
   chunk_.reset();
