@@ -316,6 +316,31 @@ TEST_F(DarwinAppKit, FractionalMotionAddsUpToWholePoints) {
   EXPECT_EQ(call("_probe_moved_dx") - before, 2);
 }
 
+// SDL on Wayland moves a window to 0,0 on fullscreen, and back on leaving it, without a move event.
+TEST_F(DarwinAppKit, FullscreenChangesFollowTheBackendWindowPosition) {
+  EXPECT_EQ(call("_probe_content_left"), 50);
+  EXPECT_EQ(call("_probe_content_top"), 730);
+  backend()->set_frame(window_, 0, 0, 1920, 1080);
+  appkit::RawEvent change;
+  change.kind = appkit::EventKind::kWindowFullscreen;
+  deliver(change);
+  change.kind = appkit::EventKind::kWindowResized;
+  change.dx = 1920;
+  change.dy = 1080;
+  deliver(change);
+  EXPECT_EQ(call("_probe_content_left"), 0);
+  EXPECT_EQ(call("_probe_content_top"), 0);
+  backend()->set_frame(window_, 50, 730, 400, 300);
+  change.kind = appkit::EventKind::kWindowWindowed;
+  deliver(change);
+  change.kind = appkit::EventKind::kWindowResized;
+  change.dx = 400;
+  change.dy = 300;
+  deliver(change);
+  EXPECT_EQ(call("_probe_content_left"), 50);
+  EXPECT_EQ(call("_probe_content_top"), 730);
+}
+
 TEST_F(DarwinAppKit, ResizeUpdatesTheContentViewAndTellsTheDelegate) {
   appkit::RawEvent resize;
   resize.kind = appkit::EventKind::kWindowResized;

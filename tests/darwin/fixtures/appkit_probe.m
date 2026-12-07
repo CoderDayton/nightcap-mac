@@ -181,6 +181,11 @@ int probe_pump(void) {
 int probe_frame_height(void) { return (int)[g_window frame].size.height; }
 int probe_content_width(void) { return (int)[[g_window contentView] frame].size.width; }
 int probe_content_height(void) { return (int)[[g_window contentView] frame].size.height; }
+// The content's top-left in top-down screen points, where screen mouse positions put it.
+int probe_content_left(void) { return (int)[g_window frame].origin.x; }
+int probe_content_top(void) {
+  return (int)([[NSScreen mainScreen] frame].size.height - ([g_window frame].origin.y + [[g_window contentView] frame].size.height));
+}
 int probe_is_key(void) { return [g_window isKeyWindow]; }
 int probe_view_has_window(void) { return [[g_window contentView] window] == g_window; }
 int probe_first_responder_is_view(void) { return [g_window firstResponder] == [g_window contentView]; }
