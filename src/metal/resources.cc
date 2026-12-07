@@ -227,6 +227,10 @@ Result<std::shared_ptr<Buffer>> Buffer::CreateStaging(std::shared_ptr<Device> de
   return out;
 }
 
+void Buffer::Flush(std::uint64_t offset, std::uint64_t bytes) const {
+  if (allocation_ != nullptr) vmaFlushAllocation(device_->vulkan().allocator(), allocation_, offset, bytes);
+}
+
 VkBuffer Buffer::JoinGpu() const {
   if (host_size_ == 0) return VK_NULL_HANDLE;
   const std::lock_guard guard(g_join_lock);
