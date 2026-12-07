@@ -236,13 +236,15 @@ uses `flatpak-builder --ccache`. `NIGHTCAP_CCACHE=0` turns all of it off.
 
 ## Releasing
 
-1. Bump the version in `CMakeLists.txt` and `packaging/arch/PKGBUILD`.
-2. Write the `## X.Y.Z - YYYY-MM-DD` section in `CHANGELOG.md`.
-3. Put a `<release version="X.Y.Z" date="YYYY-MM-DD">` entry first in
-   `<releases>` of `packaging/desktop/io.github.CoderDayton.nightcap-mac.metainfo.xml`.
-   Its date must match the CHANGELOG date.
-4. Push to `main`, then run the **Release** workflow from the Actions tab with
-   the version. Leave **publish** off for a dry run.
+1. Finish the `## X.Y.Z - YYYY-MM-DD` section in `CHANGELOG.md`. Pull requests add
+   their entries under `## X.Y.Z - unreleased`; replace `unreleased` with the date.
+2. Run `make bump VERSION=X.Y.Z SUMMARY="..."`. It sets the version in
+   `CMakeLists.txt` and `packaging/arch/PKGBUILD` and puts a `<release>` entry dated
+   today, with `SUMMARY` as its note, first in
+   `packaging/desktop/io.github.CoderDayton.nightcap-mac.metainfo.xml.in`. The dates
+   must match; `packaging/release/bump-version.sh --date YYYY-MM-DD` sets another.
+3. Merge the change into `main`, then run the **Release** workflow from the Actions
+   tab with the version. Leave **publish** off for a dry run.
 
 The workflow checks the version, changelog and tag, then builds the AppImage,
 Arch package, DEB, RPMs, Flatpak and the Nix flake in parallel. The Nix build
@@ -252,9 +254,10 @@ default package wraps the release AppImage, named with its checksum in
 `packaging/nix/release.json`. Publishing starts only after
 every one of them has built: a draft GitHub release with all assets and
 a signed `SHA256SUMS`, the Flatpak repo on Pages, the `vX.Y.Z` tag, the published
-release, then `nightcap-mac-bin` and `nightcap-mac-git` on the AUR, and a commit
-of the updated `packaging/aur/` files and `packaging/nix/release.json` to `main`. If a step fails, rerunning the
-workflow picks up after the last finished one.
+release, then `nightcap-mac-bin` and `nightcap-mac-git` on the AUR, and a pull
+request to `main` with the updated `packaging/aur/` files and
+`packaging/nix/release.json`. If a step fails, rerunning the workflow picks up
+after the last finished one.
 
 The workflow needs the repository secrets `FLATPAK_GPG_KEY`, the armored secret
 signing key, and `CACHIX_AUTH_TOKEN`, a write token for the Cachix cache, and in

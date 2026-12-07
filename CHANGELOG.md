@@ -2,6 +2,39 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.1.1 - 2026-12-07
+
+### Game and graphics
+
+- **Intel graphics:** Textures no longer show up as speckled noise on Intel GPUs whose memory the CPU caches
+  separately, such as Gemini Lake, Apollo Lake and Meteor Lake. Texture uploads and shared buffers now reach
+  the GPU in full.
+- **Cursor in fullscreen:** The game sees the mouse where it is after you switch to fullscreen on Wayland.
+  Before, hovers and clicks landed above the cursor by the distance the window had been from the top.
+- **Wayland sessions stay up:** The game window shows as soon as it's made, not with Roblox's first frame,
+  so wlroots compositors such as Umbriel no longer crash the desktop when the game starts. A window restored
+  to fullscreen no longer freezes.
+- **Steadier rendering:** Frames drawn out of order no longer leave textures in the wrong state on the GPU,
+  and the window no longer reuses a frame's wait before the GPU has finished with it.
+- **Overlay update rate:** Choose how often the frame rate and ping change, from every 0.25 s to every 4 s,
+  in Settings (`overlay.update_interval_ms`, 0.5 s by default).
+
+### Launcher
+
+- **Typing "/":** "/" reaches chat and other text boxes while one is focused, and the keypad's divide key
+  types it too.
+- **Your file picker:** Every Browse button opens your desktop's file picker, on KDE and elsewhere, then
+  falls back to kdialog, zenity or the launcher's own picker.
+- **AppImage on openSUSE:** The launcher starts on openSUSE; the AppImage had been missing libraries some of
+  its settings controls need.
+- **Clearer shadow setting:** Skip tiny shadows says that small or far-off parts lose their shadows.
+
+### Install
+
+- **Nix without compiling:** The flake's `nightcap-mac` package installs the release AppImage, so Nix and
+  NixOS need no build and no binary cache setup. The source build is `nightcap-mac-src`.
+- **One checksum file:** Releases carry one signed `SHA256SUMS` instead of a `.sha256` file per download.
+
 ## 0.1.0 - 2026-12-06
 
 ### Game and graphics

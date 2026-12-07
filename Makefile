@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := all
-.PHONY: all build debug test install uninstall run launcher settings appimage arch deb rpm flatpak flatpak-build release run-flatpak update payload-status payload-rollback submodules clean clean-all help
+.PHONY: all build debug test install uninstall run launcher settings appimage arch deb rpm flatpak flatpak-build bump release run-flatpak update payload-status payload-rollback submodules clean clean-all help
 
 BUILD_DIR         ?= build-rel
 DEBUG_DIR         ?= build
@@ -71,6 +71,10 @@ flatpak: ## Build and install the Flatpak for this user
 
 flatpak-build: ## Build the Flatpak without installing it
 	@flatpak-builder --force-clean "$(FLATPAK_BUILD_DIR)" "$(FLATPAK_MANIFEST)"
+
+bump: ## Set the release version (VERSION=X.Y.Z required, SUMMARY="..." adds an app store note)
+	@test -n "$(VERSION)" || { echo "usage: make bump VERSION=X.Y.Z [SUMMARY=...]"; exit 1; }
+	@packaging/release/bump-version.sh "$(VERSION)" $(if $(SUMMARY),--summary "$(SUMMARY)")
 
 release: ## Build and check a release (VERSION=X.Y.Z required, PUBLISH=1 tags, uploads and pushes the AUR packages)
 	@test -n "$(VERSION)" || { echo "usage: make release VERSION=X.Y.Z [PUBLISH=1]"; exit 1; }
