@@ -54,8 +54,9 @@ bool Same(VkExtent2D a, VkExtent2D b) { return a.width == b.width && a.height ==
 
 using DrawShown = std::function<Result<void>(const upscale::DrawTarget&, const VkViewport&, const VkRect2D&)>;
 
-Result<void> ShowIn(VkCommandBuffer commands, Texture& shown, VkExtent2D display, const DrawShown& draw) {
-  Transition(commands, shown, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+Result<void> ShowIn(LayoutBook& layouts, VkCommandBuffer commands, Texture& shown, VkExtent2D display,
+                    const DrawShown& draw) {
+  Transition(layouts, commands, shown, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
   VkRenderingAttachmentInfo color{};
   color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
   color.imageView = shown.view();
@@ -77,7 +78,7 @@ Result<void> ShowIn(VkCommandBuffer commands, Texture& shown, VkExtent2D display
                             0.0F, 1.0F};
   const Result<void> drawn = draw(target, viewport, {{0, 0}, display});
   vkCmdEndRendering(commands);
-  Transition(commands, shown, ShaderImageLayout(shown));
+  Transition(layouts, commands, shown, ShaderImageLayout(shown));
   return drawn;
 }
 
@@ -495,8 +496,8 @@ Result<void> CommandBuffer::CaptureSolidScene() {
     ++state.counts.splits;
   }
   if (state.trace.on()) state.trace.Step(commands, state.device->vulkan(), "opaque copy");
-  Transition(commands, color, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-  Transition(commands, *opaque, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  state.Transition(commands, color, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+  state.Transition(commands, *opaque, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
   state.Touch(opaque);
   const VkImageSubresourceLayers layers{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
   const VkExtent3D extent{size.width, size.height, 1};
@@ -509,7 +510,7 @@ Result<void> CommandBuffer::CaptureSolidScene() {
     vkCmdCopyImage(commands, color.image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, opaque->image(),
                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
   }
-  Transition(commands, color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+  state.Transition(commands, color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
   if (state.trace.on()) state.trace.Step(commands, state.device->vulkan(), nullptr);
   scene.opaque_taken = true;
   return {};
@@ -707,9 +708,9 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
   gpu_timing::Write(commands, timing, gpu_timing::kUpscaleStart);
   Result<void> done;
   if (smaa) {
-    Transition(commands, *source, ShaderImageLayout(*source));
+    state.Transition(commands, *source, ShaderImageLayout(*source));
     if (step) step("smaa");
-    done = smoother->Record(commands, source->view(), source->layout(), size);
+    done = smoother->Record(commands, source->view(), state.LayoutOf(*source), size);
     // Sharpened, the blend goes to an image of its own first.
     std::shared_ptr<Texture> blended = *shown;
     if (done && sharpener != nullptr) {
@@ -721,31 +722,35 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     }
     if (done) {
       // SMAA draws all `size` pixels, which Shown holds at full size too.
-      done = ShowIn(commands, *blended, size,
+      done = ShowIn(state.layouts, commands, *blended, size,
                     [&](const auto& target, const auto&, const auto&) { return smoother->Draw(commands, target); });
       state.Touch(blended);
     }
     if (done && blended != *shown) {
       if (step) step("sharpen");
-      done = ShowIn(commands, **shown, display, [&](const auto& target, const auto& viewport, const auto& scissor) {
-        return sharpener->Draw(commands, blended->view(), blended->layout(), render, target, viewport, scissor);
+      const VkImageLayout blended_layout = state.LayoutOf(*blended);
+      done = ShowIn(state.layouts, commands, **shown, display,
+                    [&](const auto& target, const auto& viewport, const auto& scissor) {
+        return sharpener->Draw(commands, blended->view(), blended_layout, render, target, viewport, scissor);
       });
     }
   } else if (sharpen) {
-    Transition(commands, *source, ShaderImageLayout(*source));
+    state.Transition(commands, *source, ShaderImageLayout(*source));
     if (step) step("sharpen");
-    done = ShowIn(commands, **shown, display, [&](const auto& target, const auto& viewport, const auto& scissor) {
-      return sharpener->Draw(commands, source->view(), source->layout(), render, target, viewport, scissor);
+    const VkImageLayout source_layout = state.LayoutOf(*source);
+    done = ShowIn(state.layouts, commands, **shown, display,
+                  [&](const auto& target, const auto& viewport, const auto& scissor) {
+      return sharpener->Draw(commands, source->view(), source_layout, render, target, viewport, scissor);
     });
   } else {
     Texture& depth = *frame->depth;
-    Transition(commands, depth, ShaderImageLayout(depth));
+    state.Transition(commands, depth, ShaderImageLayout(depth));
     state.Touch(frame->depth);
     upscale::SceneInputs inputs;
     inputs.color = source->view();
-    inputs.color_layout = source->layout();
+    inputs.color_layout = state.LayoutOf(*source);
     inputs.depth = depth.view();
-    inputs.depth_layout = depth.layout();
+    inputs.depth_layout = state.LayoutOf(depth);
     inputs.depth_samples = depth.descriptor().sample_count;
     inputs.render = render;
     inputs.display = display;
@@ -753,16 +758,17 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     if (const std::shared_ptr<Texture>& opaque = upscaler.opaque();
         frame->opaque && opaque != nullptr && opaque->descriptor().width >= render.width &&
         opaque->descriptor().height >= render.height) {
-      Transition(commands, *opaque, ShaderImageLayout(*opaque));
+      state.Transition(commands, *opaque, ShaderImageLayout(*opaque));
       state.Touch(opaque);
       inputs.opaque = opaque->view();
-      inputs.opaque_layout = opaque->layout();
+      inputs.opaque_layout = state.LayoutOf(*opaque);
     }
     inputs.step = step;
     done = chosen->Record(commands, inputs);
     if (step) step("sharpen");
     if (done) {
-      done = ShowIn(commands, **shown, display, [&](const auto& target, const auto& viewport, const auto& scissor) {
+      done = ShowIn(state.layouts, commands, **shown, display,
+                    [&](const auto& target, const auto& viewport, const auto& scissor) {
         return chosen->Draw(commands, target, viewport, scissor);
       });
     }

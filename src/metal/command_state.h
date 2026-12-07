@@ -17,6 +17,7 @@
 #include "pass_trace.h"
 #include "recorder.h"
 #include "scene_upscale.h"
+#include "layout_book.h"
 #include "upload_staging.h"
 
 namespace nightcap::metal {
@@ -57,6 +58,8 @@ struct Completion {
 
 struct Submission {
   Recording recording;
+  // Run first: barriers to the layouts `recording` expects. Usually empty.
+  Recording fixup;
   std::shared_ptr<Completion> completion;
   std::vector<std::function<void()>> handlers;
   // What the commands use, alive until the GPU is done with it.
@@ -135,7 +138,9 @@ struct RenderState {
 
 inline constexpr const char* kDrawableGone = "a drawable the commands draw to has lost its image";
 
-void Transition(VkCommandBuffer commands, Texture& texture, VkImageLayout layout);
+// A barrier into `layout` from where the commands `layouts` describes leave the image so far.
+void Transition(LayoutBook& layouts, VkCommandBuffer commands, Texture& texture, VkImageLayout layout);
+
 // Orders what was written before against what reads it next. Vulkan runs a
 // command buffer's commands in order only where it is told they depend.
 void Barrier(VkCommandBuffer commands, VkPipelineStageFlags2 from, VkPipelineStageFlags2 to);
@@ -167,6 +172,12 @@ struct CommandBuffer::State {
   std::unique_ptr<Recorder> recorder;
   bool replayed = false;
   UploadStaging uploads;
+  LayoutBook layouts;
+
+  void Transition(VkCommandBuffer commands, Texture& texture, VkImageLayout layout) {
+    metal::Transition(layouts, commands, texture, layout);
+  }
+  VkImageLayout LayoutOf(Texture& texture) { return layouts.Of(texture).leaves; }
   // Metal runs a buffer's blits in order; Vulkan overlaps copies it is not
   // told depend. The buffers copies read and wrote since the last barrier.
   std::vector<const Buffer*> copy_reads, copy_writes;
@@ -189,6 +200,7 @@ struct CommandBuffer::State {
     touched.push_back(std::move(texture));
   }
   void ForgetTouched() {
+    layouts.Clear();
     touched.clear();
     drawn.clear();
   }

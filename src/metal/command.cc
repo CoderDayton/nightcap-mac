@@ -22,9 +22,10 @@ namespace nightcap::metal {
 
 using graphics::VulkanFail;
 
-void Transition(VkCommandBuffer commands, Texture& texture, VkImageLayout layout) {
-  if (texture.layout() == layout) return;
-  const bool discard = texture.layout() == VK_IMAGE_LAYOUT_UNDEFINED;
+namespace {
+
+VkImageMemoryBarrier2 LayoutBarrier(const Texture& texture, VkImageLayout from, VkImageLayout layout) {
+  const bool discard = from == VK_IMAGE_LAYOUT_UNDEFINED;
   const bool present = layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
   VkImageMemoryBarrier2 barrier{};
   barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
@@ -32,18 +33,32 @@ void Transition(VkCommandBuffer commands, Texture& texture, VkImageLayout layout
   barrier.srcAccessMask = discard ? 0 : VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
   barrier.dstStageMask = present ? VK_PIPELINE_STAGE_2_NONE : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
   barrier.dstAccessMask = present ? 0 : VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
-  barrier.oldLayout = texture.layout();
+  barrier.oldLayout = from;
   barrier.newLayout = layout;
   barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   barrier.image = texture.image();
   barrier.subresourceRange = {texture.format().aspects, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+  return barrier;
+}
+
+void Barriers(VkCommandBuffer commands, std::span<const VkImageMemoryBarrier2> barriers) {
   VkDependencyInfo dependency{};
   dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-  dependency.imageMemoryBarrierCount = 1;
-  dependency.pImageMemoryBarriers = &barrier;
+  dependency.imageMemoryBarrierCount = static_cast<std::uint32_t>(barriers.size());
+  dependency.pImageMemoryBarriers = barriers.data();
   vkCmdPipelineBarrier2(commands, &dependency);
-  texture.set_layout(layout);
+}
+
+}  // namespace
+
+void Transition(LayoutBook& layouts, VkCommandBuffer commands, Texture& texture, VkImageLayout layout) {
+  LayoutBook::Page& page = layouts.Of(texture);
+  if (page.leaves == layout) return;
+  const VkImageMemoryBarrier2 barrier = LayoutBarrier(texture, page.leaves, layout);
+  Barriers(commands, {&barrier, 1});
+  page.leaves = layout;
+  texture.set_recorded_layout(layout);
 }
 
 void Barrier(VkCommandBuffer commands, VkPipelineStageFlags2 from, VkPipelineStageFlags2 to) {
@@ -86,8 +101,9 @@ void CommandBuffer::State::FlushCopies() {
 }
 
 void FrameRecording::Use(const std::shared_ptr<Texture>& texture, VkImageLayout layout) {
-  Transition(commands_, *texture, layout);
-  static_cast<CommandBuffer::State*>(state_)->Touch(texture);
+  auto* const state = static_cast<CommandBuffer::State*>(state_);
+  state->Transition(commands_, *texture, layout);
+  state->Touch(texture);
 }
 
 namespace {
@@ -240,6 +256,23 @@ struct CommandQueue::Shared {
     return recording;
   }
 
+  // Under the device's queue lock; this queue's own lock is never held around that one.
+  Result<VkCommandBuffer> RecordFixes(Submission& submission, std::span<const VkImageMemoryBarrier2> barriers) {
+    NIGHTCAP_TRY(recording, Take());
+    VkCommandBufferBeginInfo begin{};
+    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    VkResult result = vkBeginCommandBuffer(recording.commands, &begin);
+    if (result == VK_SUCCESS) {
+      Barriers(recording.commands, barriers);
+      result = vkEndCommandBuffer(recording.commands);
+    }
+    const VkCommandBuffer commands = recording.commands;
+    submission.fixup = std::move(recording);
+    if (result != VK_SUCCESS) return VulkanFail("vkBeginCommandBuffer", result);
+    return commands;
+  }
+
   // A load runs thousands of uploads at once; each pool keeps the driver
   // memory it grew to, so only a few are kept for the next frames.
   static constexpr std::size_t kIdleKept = 16;
@@ -294,6 +327,7 @@ struct CommandQueue::Shared {
       // After the handlers: the client frees its upload staging buffers in
       // them, and destroying a spare pool can take a while.
       Recycle(std::move(submission.recording));
+      if (submission.fixup.pool != VK_NULL_HANDLE) Recycle(std::move(submission.fixup));
     }
   }
 };
@@ -306,7 +340,9 @@ CommandBuffer::~CommandBuffer() {
     return;
   }
   if (state_->committed) return;
-  for (const auto& texture : state_->touched) texture->restore_submitted_layout();
+  for (const LayoutBook::Page& page : state_->layouts.pages()) {
+    page.texture->set_recorded_layout(page.texture->submitted_layout());
+  }
   state_->queue->Recycle(std::move(state_->submission.recording));
 }
 
@@ -357,11 +393,11 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
     if (info.imageView == VK_NULL_HANDLE) return fail("a render pass attachment names a level or slice it lacks");
     info.imageLayout = layout;
     // Loading an image that was never drawn to is undefined in Vulkan.
-    info.loadOp = attachment.load == LoadAction::kLoad && texture.layout() == VK_IMAGE_LAYOUT_UNDEFINED
+    info.loadOp = attachment.load == LoadAction::kLoad && state_->LayoutOf(texture) == VK_IMAGE_LAYOUT_UNDEFINED
                       ? VK_ATTACHMENT_LOAD_OP_DONT_CARE
                       : LoadOp(attachment.load);
     info.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    Transition(commands, texture, layout);
+    state_->Transition(commands, texture, layout);
     state_->Touch(attachment.texture);
     if (Resolves(attachment.store) && attachment.resolve_texture != nullptr) {
       Texture& resolve = *attachment.resolve_texture;
@@ -370,7 +406,7 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
       info.resolveMode = (texture.format().aspects & VK_IMAGE_ASPECT_COLOR_BIT) != 0 ? VK_RESOLVE_MODE_AVERAGE_BIT
                                                                                      : VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
       info.resolveImageLayout = layout;
-      Transition(commands, resolve, layout);
+      state_->Transition(commands, resolve, layout);
       state_->Touch(attachment.resolve_texture);
     }
     const VkExtent3D extent = texture.LevelExtent(attachment.level);
@@ -504,7 +540,7 @@ void CommandBuffer::EndRenderPass() {
   for (std::shared_ptr<Texture>& texture : pass.reads.items()) {
     // One the pass also renders to stays as the pass needs it.
     if (std::find(pass.targets.begin(), pass.targets.end(), texture.get()) != pass.targets.end()) continue;
-    Transition(commands, *texture, ShaderImageLayout(*texture));
+    state_->Transition(commands, *texture, ShaderImageLayout(*texture));
     state_->Touch(std::move(texture));
   }
   pass.reads.Clear();
@@ -596,8 +632,8 @@ Result<void> CommandBuffer::CopyBufferToTexture(std::shared_ptr<Buffer> buffer, 
   state_->OrderCopy(buffer.get(), nullptr);
   state_->copies.Use(*buffer, false);
   if (buffer->on_gpu()) state_->copies.Copied(buffer.get(), nullptr);
-  Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-  vkCmdCopyBufferToImage(commands, source.buffer, texture->image(), texture->layout(), 1, &copy);
+  state_->Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  vkCmdCopyBufferToImage(commands, source.buffer, texture->image(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
   state_->submission.keep.push_back(std::move(buffer));
   state_->Touch(std::move(texture));
   return {};
@@ -614,15 +650,15 @@ Result<void> CommandBuffer::CopyTextureToBuffer(std::shared_ptr<Texture> texture
     });
     return {};
   }
-  if (texture->layout() == VK_IMAGE_LAYOUT_UNDEFINED) return fail("the texture has no contents to copy");
+  if (state_->LayoutOf(*texture) == VK_IMAGE_LAYOUT_UNDEFINED) return fail("the texture has no contents to copy");
   const State::Held held = state_->HoldDrawables();
   if (!held.live) return fail(kDrawableGone);
   const VkCommandBuffer commands = state_->submission.recording.commands;
-  Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+  state_->Transition(commands, *texture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
   state_->OrderCopy(nullptr, buffer.get());
   state_->copies.Use(*buffer, true);
   state_->copies.Copied(nullptr, buffer.get());
-  vkCmdCopyImageToBuffer(commands, texture->image(), texture->layout(), buffer->handle(), 1, &copy);
+  vkCmdCopyImageToBuffer(commands, texture->image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer->handle(), 1, &copy);
   state_->submission.keep.push_back(std::move(buffer));
   state_->Touch(std::move(texture));
   return {};
@@ -748,7 +784,7 @@ Result<void> CommandBuffer::Commit() {
   };
   for (const auto& texture : state_->touched) wait_for(*texture);
   for (const std::shared_ptr<Layer::Drawable>& drawable : presents) {
-    Transition(commands, *drawable->texture, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    state_->Transition(commands, *drawable->texture, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     wait_for(*drawable->texture);
     signals.push_back(semaphore(drawable->frame.rendered));
   }
@@ -756,10 +792,9 @@ Result<void> CommandBuffer::Commit() {
   if (runnable) gpu_timing::Write(commands, submission.recording.timing, gpu_timing::kBufferEnd);
   VkResult result = runnable ? vkEndCommandBuffer(commands) : VK_ERROR_SURFACE_LOST_KHR;
   if (result == VK_SUCCESS) {
-    std::array<VkCommandBufferSubmitInfo, 2> buffers{};
+    std::array<VkCommandBufferSubmitInfo, 3> buffers{};
     for (VkCommandBufferSubmitInfo& buffer : buffers) buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-    buffers[0].commandBuffer = queue.order_copies;
-    buffers[1].commandBuffer = commands;
+    std::vector<VkImageMemoryBarrier2> fixes;
     VkSubmitInfo2 submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     submit.waitSemaphoreInfoCount = static_cast<std::uint32_t>(waits.size());
@@ -775,12 +810,34 @@ Result<void> CommandBuffer::Commit() {
       Device& device = *queue.device;
       const std::uint64_t place = device.NextSubmit();
       const bool order = state_->copies.after > device.copies_ordered();
-      submit.commandBufferInfoCount = order ? 2 : 1;
-      submit.pCommandBufferInfos = order ? &buffers[0] : &buffers[1];
+      // Buffers committed out of the order they were encoded in find images
+      // elsewhere than their first barriers expect.
+      for (const LayoutBook::Page& page : state_->layouts.pages()) {
+        const VkImageLayout real = page.texture->submitted_layout();
+        if (page.expects != real && page.expects != VK_IMAGE_LAYOUT_UNDEFINED) {
+          fixes.push_back(LayoutBarrier(*page.texture, real, page.expects));
+        }
+      }
+      std::uint32_t count = 0;
+      if (order) buffers[count++].commandBuffer = queue.order_copies;
+      if (!fixes.empty()) {
+        if (Result<VkCommandBuffer> fixed = queue.RecordFixes(submission, fixes)) {
+          buffers[count++].commandBuffer = *fixed;
+        } else {
+          std::fprintf(stderr, "[metal] cannot correct image layouts: %s\n", fixed.error().message.c_str());
+        }
+      }
+      buffers[count++].commandBuffer = commands;
+      submit.commandBufferInfoCount = count;
+      submit.pCommandBufferInfos = buffers.data();
       result = vkQueueSubmit2(vulkan.queue(), 1, &submit, VK_NULL_HANDLE);
       if (result == VK_SUCCESS) {
         if (order) device.OrderCopiesBefore(place);
         state_->copies.Submitted(place);
+        // Undefined only where the commands never moved the image: it stays put.
+        for (const LayoutBook::Page& page : state_->layouts.pages()) {
+          if (page.leaves != VK_IMAGE_LAYOUT_UNDEFINED) page.texture->set_submitted_layout(page.leaves);
+        }
       }
     }
     submission.submitted_ns = graphics::pacing::Now();
@@ -793,16 +850,12 @@ Result<void> CommandBuffer::Commit() {
     state_->copies.Submitted(0);
   }
   if (hook != nullptr && hook->submitted) hook->submitted(submission.submitted);
-  // What was not run left nothing in the layouts it recorded; any layout
-  // may be left from "undefined", at the cost of the contents.
-  for (const auto& texture : state_->touched) {
-    if (submission.submitted) {
-      texture->keep_submitted_layout();
-    } else {
-      texture->set_layout(VK_IMAGE_LAYOUT_UNDEFINED);
+  if (!submission.submitted) {
+    for (const LayoutBook::Page& page : state_->layouts.pages()) {
+      page.texture->set_recorded_layout(page.texture->submitted_layout());
     }
-    submission.keep.push_back(texture);
   }
+  for (const auto& texture : state_->touched) submission.keep.push_back(texture);
   state_->ForgetTouched();
   submission.completion->Set(submission.submitted ? CommandStatus::kScheduled : CommandStatus::kError);
 

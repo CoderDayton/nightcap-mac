@@ -130,7 +130,7 @@ class ImageOwner {
   virtual bool IsLive(std::uint64_t generation) = 0;
 };
 
-class Texture final {
+class Texture final : public std::enable_shared_from_this<Texture> {
  public:
   // Fails for a pixel format, size or sample count the device cannot make.
   static Result<std::unique_ptr<Texture>> Create(std::shared_ptr<Device> device, const TextureDescriptor& descriptor);
@@ -150,12 +150,14 @@ class Texture final {
   // One level of one slice, for rendering into. Null if it cannot be made.
   VkImageView AttachmentView(std::uint32_t level, std::uint32_t slice);
 
-  // The whole image's layout after the commands encoded so far. Command
-  // buffers that share a texture must be committed in the order encoded.
-  VkImageLayout layout() const { return layout_; }
-  void set_layout(VkImageLayout layout) { layout_ = layout; }
-  void keep_submitted_layout() { submitted_layout_ = layout_; }
-  void restore_submitted_layout() { layout_ = submitted_layout_; }
+  // The whole image's layout once the queue has run everything submitted so
+  // far. Written only under the device's queue lock.
+  VkImageLayout submitted_layout() const { return submitted_layout_.load(std::memory_order_relaxed); }
+  void set_submitted_layout(VkImageLayout layout) { submitted_layout_.store(layout, std::memory_order_relaxed); }
+  // The layout the last encoded commands left: where a command buffer that
+  // has not used the image yet expects to find it. Submits correct a wrong guess.
+  VkImageLayout recorded_layout() const { return recorded_layout_.load(std::memory_order_relaxed); }
+  void set_recorded_layout(VkImageLayout layout) { recorded_layout_.store(layout, std::memory_order_relaxed); }
   const TextureDescriptor& descriptor() const { return descriptor_; }
   const PixelFormat& format() const { return format_; }
   // Array layers as Vulkan counts them: a cube is six.
@@ -184,8 +186,8 @@ class Texture final {
   std::uint64_t allocated_ = 0;
   TextureDescriptor descriptor_;
   PixelFormat format_;
-  VkImageLayout layout_ = VK_IMAGE_LAYOUT_UNDEFINED;
-  VkImageLayout submitted_layout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+  std::atomic<VkImageLayout> recorded_layout_{VK_IMAGE_LAYOUT_UNDEFINED};
+  std::atomic<VkImageLayout> submitted_layout_{VK_IMAGE_LAYOUT_UNDEFINED};
   std::shared_ptr<ImageOwner> owner_;
   std::uint64_t generation_ = 0;
   VkSemaphore acquire_wait_ = VK_NULL_HANDLE;

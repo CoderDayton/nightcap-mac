@@ -68,7 +68,7 @@ class MetalCommitHookTest : public MetalCommandTest {
     Run(*buffer);
     EXPECT_EQ(recorded.load(), 1);
     EXPECT_EQ(submitted.load(), 1);
-    EXPECT_EQ(texture->layout(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    EXPECT_EQ(texture->submitted_layout(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 
     auto plain = NewBuffer();
     ASSERT_TRUE(plain);
@@ -108,6 +108,35 @@ TEST_F(MetalCommandTest, UploadsARegionWithARowPitchAndReadsItBack) {
   EXPECT_EQ(std::memcmp(at(4, 3), in + 16, 8), 0);
   EXPECT_EQ(at(3, 2)[0], 0);
   EXPECT_EQ(at(6, 2)[0], 0);
+}
+
+// Metal runs buffers in the order they are committed, which need not be the order they were encoded in.
+TEST_F(MetalCommandTest, BuffersCommittedOutOfEncodingOrderLeaveTheLayoutTheQueueRan) {
+  auto texture = Target(kRGBA8Unorm, 4);
+  auto source = Shared(4 * 4 * 4);
+  auto pixels = Shared(4 * 4 * 4);
+  ASSERT_TRUE(texture && source && pixels);
+  auto clear = NewBuffer();
+  ASSERT_TRUE(clear);
+  ASSERT_TRUE(clear->BeginRenderPass(ClearPass(texture, {0, 0, 0, 1})));
+  clear->EndRenderPass();
+  Run(*clear);
+
+  auto upload = NewBuffer();
+  auto readback = NewBuffer();
+  ASSERT_TRUE(upload && readback);
+  ASSERT_TRUE(upload->CopyBufferToTexture(source, 0, 16, texture, Whole(4)));
+  ASSERT_TRUE(readback->CopyTextureToBuffer(texture, Whole(4), pixels, 0, 0));
+  Run(*readback);
+  Run(*upload);
+  EXPECT_EQ(texture->submitted_layout(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+  // The next buffer starts from the layout the upload left.
+  auto after = NewBuffer();
+  ASSERT_TRUE(after);
+  ASSERT_TRUE(after->CopyTextureToBuffer(texture, Whole(4), pixels, 0, 0));
+  Run(*after);
+  EXPECT_EQ(texture->submitted_layout(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 }
 
 // A load commits hundreds at once, more than the queue keeps spare.
@@ -314,7 +343,7 @@ TEST_F(MetalCommandTest, AnUncommittedBufferIsDroppedAndLeavesLayoutsAsTheyWere)
   drawn->EndRenderPass();
   ASSERT_TRUE(drawn->CopyTextureToBuffer(texture, Whole(4), pixels, 0, 0));
   Run(*drawn);
-  const VkImageLayout before = texture->layout();
+  const VkImageLayout before = texture->recorded_layout();
   {
     auto dropped = NewBuffer();
     ASSERT_TRUE(dropped);
@@ -327,7 +356,8 @@ TEST_F(MetalCommandTest, AnUncommittedBufferIsDroppedAndLeavesLayoutsAsTheyWere)
   auto settle = NewBuffer();
   ASSERT_TRUE(settle);
   Run(*settle);
-  EXPECT_EQ(texture->layout(), before);
+  EXPECT_EQ(texture->recorded_layout(), before);
+  EXPECT_EQ(texture->submitted_layout(), before);
   auto buffer = NewBuffer();
   ASSERT_TRUE(buffer);
   ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(texture, {})));
@@ -501,7 +531,7 @@ TEST_F(MetalWindowTest, AClosedLayerGivesNoDrawablesAndRefusesToPresent) {
   stale->WaitUntilCompleted();
   EXPECT_EQ(stale->status(), CommandStatus::kError);
   EXPECT_EQ(handled, 1);
-  EXPECT_EQ(offscreen->layout(), VK_IMAGE_LAYOUT_UNDEFINED);
+  EXPECT_EQ(offscreen->recorded_layout(), VK_IMAGE_LAYOUT_UNDEFINED);
 
   auto late = NewBuffer();
   ASSERT_TRUE(late);
