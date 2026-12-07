@@ -34,7 +34,7 @@ jobs:
           source packaging/arch/PKGBUILD
           # Past the build: a software Vulkan driver, a virtual display and a font for the tests that need them.
           pacman -S --noconfirm --needed "${depends[@]%%[<>=]*}" "${makedepends[@]%%[<>=]*}" ccache gtest \
-            python ttf-dejavu vulkan-swrast xorg-server-xvfb xorg-xauth
+            python ttf-dejavu vulkan-swrast vulkan-validation-layers xorg-server-xvfb xorg-xauth
       # Packaging and release scripts otherwise run only at release time.
       - name: Lint workflows and shell scripts
         run: |
@@ -73,7 +73,10 @@ jobs:
           chown -R ci: .
           systemd-machine-id-setup
           # The SGSR 2 ramp check measures exactly its limit on the software driver; it needs a real GPU.
+          # A Vulkan validation error stops its test with SIGTRAP, so it fails.
           # shellcheck disable=SC2016 # $(nproc) expands in the ci user's shell.
-          su ci -c 'NIGHTCAP_SDL_TEST=1 QT_QPA_PLATFORM=offscreen xvfb-run -a -s "-screen 0 1920x1080x24" \
+          su ci -c 'VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_KHRONOS_VALIDATION_REPORT_FLAGS=error \
+            VK_KHRONOS_VALIDATION_DEBUG_ACTION=VK_DBG_LAYER_ACTION_LOG_MSG,VK_DBG_LAYER_ACTION_BREAK \
+            NIGHTCAP_SDL_TEST=1 QT_QPA_PLATFORM=offscreen xvfb-run -a -s "-screen 0 1920x1080x24" \
             ctest --test-dir build --output-on-failure -j"$(nproc)" --timeout 300 \
             -E "^Sgsr2RampTest\.FollowsWhatMoves"'
