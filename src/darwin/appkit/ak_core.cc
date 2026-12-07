@@ -809,6 +809,18 @@ double view_refresh_hz(Id view) {
   return display_of(screen != nullptr ? screen : screen_make(0)).refresh_hz;
 }
 
+// Puts the content's top-left at backend point (x, y).
+void place_content_at(State& s, double x, double y) {
+  s.frame.origin = Point{x, screen_height() - y - s.frame.size.height + ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0)};
+}
+
+// SDL can move a window without a move event: on Wayland, fullscreen puts it at 0,0 and leaving puts it back.
+void follow_backend_position(State& s) {
+  int x = 0, y = 0, width = 0, height = 0;
+  appkit_backend().get_frame(s.backend_id, x, y, width, height);
+  if (width > 0 && height > 0) place_content_at(s, x, y);
+}
+
 void window_deliver(Id window, const appkit::RawEvent& event) {
   using appkit::EventKind;
   State& s = S(window);
@@ -817,13 +829,14 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
       const double h = event.dy + ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0);
       s.frame.origin.y += s.frame.size.height - h;
       s.frame.size = Size{event.dx, h};
+      follow_backend_position(s);
       layout_content(window);
       post("NSWindowDidResizeNotification", window);
       tell_delegate(window, "windowDidResize:", nullptr);
       break;
     }
     case EventKind::kWindowMoved:
-      s.frame.origin = Point{event.x, screen_height() - event.y - s.frame.size.height + ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0)};
+      place_content_at(s, event.x, event.y);
       tell_delegate(window, "windowDidMove:", nullptr);
       break;
     case EventKind::kWindowFocus:
@@ -845,10 +858,12 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
       break;
     case EventKind::kWindowFullscreen:
       s.fullscreen = true;
+      follow_backend_position(s);
       tell_delegate(window, "windowDidEnterFullScreen:", nullptr);
       break;
     case EventKind::kWindowWindowed:
       s.fullscreen = false;
+      follow_backend_position(s);
       tell_delegate(window, "windowDidExitFullScreen:", nullptr);
       break;
     default: break;
