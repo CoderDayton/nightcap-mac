@@ -347,6 +347,8 @@ jobs:
           sudo -u builder env HOME=/home/builder VERSION="$VERSION" bash -euo pipefail -c '
             rm -rf "$HOME/aur"
             cp -a packaging/aur "$HOME/aur"
+            # release.sh edited these in place; main may have changed them since, which would stop the switch.
+            git checkout --quiet -- packaging/aur
             git fetch --quiet origin main
             git checkout --quiet -B main origin/main
             rm -rf packaging/aur
