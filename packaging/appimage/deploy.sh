@@ -40,6 +40,18 @@ check_appdir() {
   [[ -f "${appdir}/AppRun.sh" && -f "${appdir}/AppRun.lib" ]] || die "missing quick-sharun startup hooks"
   cmp -s -- "/usr/${libcxx}" "${appdir}/${libcxx}" || die "the Mach-O libc++ was changed or omitted"
   [[ -r "${appdir}/${catalog}" ]] || die "quick-sharun did not deploy the client build catalog"
+  check_qml_plugins
+}
+
+# A QML plugin whose libraries are missing fails only when the launcher imports it.
+check_qml_plugins() {
+  local plugin needed missing=()
+  while IFS= read -r -d '' plugin; do
+    while read -r needed; do
+      [[ -e "${appdir}/lib/${needed}" ]] || missing+=("${plugin#"${appdir}/lib/"} needs ${needed}")
+    done < <(LC_ALL=C readelf -d -- "${plugin}" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+  done < <(find "${appdir}/lib/qt6/qml" -name '*.so' -type f -print0)
+  (( ${#missing[@]} == 0 )) || die "QML plugins without their libraries: ${missing[*]}"
 }
 
 restore_install_names() {
@@ -117,11 +129,16 @@ else
   say "no /usr/lib/libopenxr_loader.so.1; the AppImage uses the host's OpenXR loader"
 fi
 
+# quick-sharun copies the whole QML folder but collects libraries only for plugins
+# at most six folders down; Kirigami's form styles sit deeper.
+mapfile -t -d '' deep_qml < <(find /usr/lib/qt6/qml -mindepth 7 -name '*.so' -type f -print0)
+
 say "deploying the native /usr installation"
 env "${settings[@]}" "${packager}" \
   "${programs[@]/#//usr/bin/}" \
   "${helpers[@]/#//usr/lib/nightcap/}" \
   "${extra_libs[@]}" \
+  "${deep_qml[@]}" \
   /usr/lib/nightcap /usr/share/nightcap
 restore_install_names
 check_appdir
