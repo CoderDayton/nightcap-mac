@@ -691,7 +691,14 @@ std::uint32_t OpenWindow(const WindowOptions& options) {
     g_table[id] = TableEntry{window, true};
   }
   g_game_id.store(id);
-  std::fprintf(stderr, "  [window] hidden until first Roblox frame\n");
+  // A Wayland window appears only with its first frame, so showing it now changes nothing on
+  // screen. Showing it later lets a frame reach the bare surface first, and if that frame is
+  // still rendering when the surface becomes a window, wlroots compositors abort.
+  if (host.wayland) {
+    ShowGame(host, "before first frame");
+  } else {
+    std::fprintf(stderr, "  [window] hidden until first Roblox frame\n");
+  }
   return id;
 }
 

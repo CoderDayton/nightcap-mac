@@ -303,6 +303,7 @@ jobs:
     permissions:
       contents: write
       pages: write
+      pull-requests: write
     steps:
       - name: Install tools
         run: pacman -Syu --noconfirm --needed git github-cli openssh curl openssl
@@ -342,9 +343,12 @@ jobs:
           sudo -u builder env HOME=/home/builder GH_TOKEN="$GH_TOKEN" NIGHTCAP_AUR_KEY=/home/builder/.ssh/aur \
             NIGHTCAP_RELEASE_KEY=/home/builder/.ssh/release.pem \
             packaging/release/release.sh --version "$VERSION" --out dist --prebuilt --publish
-      - name: Commit the AUR and Nix files
+      # main takes changes only through pull requests, so the updated files arrive as one.
+      - name: Open a pull request with the AUR and Nix files
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sudo -u builder env HOME=/home/builder VERSION="$VERSION" bash -euo pipefail -c '
+          sudo -u builder env HOME=/home/builder VERSION="$VERSION" GH_TOKEN="$GH_TOKEN" bash -euo pipefail -c '
             rm -rf "$HOME/aur"
             cp -a packaging/aur "$HOME/aur"
             cp packaging/nix/release.json "$HOME/nix-release.json"
@@ -359,7 +363,14 @@ jobs:
               echo "AUR and Nix files already up to date"
               exit 0
             fi
+            branch="release/packages-$VERSION"
+            git checkout --quiet -B "$branch"
             git add packaging/aur packaging/nix/release.json
             git commit --quiet -m "chore(release): update the AUR and Nix packages to $VERSION"
-            git push --quiet origin main
+            git push --quiet --force origin "$branch"
+            if [ -z "$(gh pr list --head "$branch" --state open --json number --jq ".[].number")" ]; then
+              gh pr create --base main --head "$branch" \
+                --title "chore(release): update the AUR and Nix packages to $VERSION" \
+                --body "The AUR and Nix files that release $VERSION published."
+            fi
           '
