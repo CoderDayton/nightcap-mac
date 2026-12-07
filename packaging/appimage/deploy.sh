@@ -22,7 +22,7 @@ check_install() {
   done
   [[ -r "/usr/${libcxx}" ]] || die "missing the Mach-O libc++"
   [[ -r "/usr/${catalog}" ]] || die "missing the client build catalog"
-  LC_ALL=C readelf -l /usr/bin/nightcap | grep -q 'ld-linux.*so' || die "AnyLinux requires a glibc runtime"
+  grep -q 'ld-linux.*so' < <(LC_ALL=C readelf -l /usr/bin/nightcap) || die "AnyLinux requires a glibc runtime"
 }
 
 check_appdir() {

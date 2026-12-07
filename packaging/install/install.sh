@@ -240,8 +240,8 @@ uninstall() {
     found=1
     as_root dnf remove -y nightcap-mac
   fi
-  if command -v nix >/dev/null && nix --extra-experimental-features nix-command profile list 2>/dev/null |
-    grep -q "$repo"; then
+  if command -v nix >/dev/null &&
+    grep -q "$repo" < <(nix --extra-experimental-features nix-command profile list 2>/dev/null); then
     found=1
     run nix --extra-experimental-features 'nix-command flakes' profile remove nightcap-mac
   fi

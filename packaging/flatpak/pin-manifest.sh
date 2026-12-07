@@ -34,6 +34,6 @@ if [[ -d $heads && ! -e $heads/$branch && ${manifest#/} =~ ^[A-Za-z0-9._~/-]+$ ]
   for old in "$heads"/*_2F"$app_id.yml"; do
     [[ -d $old && ( -z $newest || $old -nt $newest ) ]] && newest=$old
   done
-  [[ -z $newest ]] || cp -r "$newest" "$heads/$branch"
+  [[ -z $newest ]] || cp -R "$newest" "$heads/$branch"
 fi
 printf '%s\n' "$manifest"
