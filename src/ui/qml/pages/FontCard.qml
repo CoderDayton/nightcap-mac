@@ -3,7 +3,6 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
@@ -65,10 +64,10 @@ SettingsCard {
         id: picker
 
         active: false
-        sourceComponent: FileDialog {
+        sourceComponent: SystemFileDialog {
             title: qsTr("Choose a Font")
             nameFilters: [qsTr("Fonts (*.ttf *.otf)")]
-            visible: true
+            Component.onCompleted: open()
             onAccepted: {
                 card.font.choose(selectedFile)
                 picker.active = false

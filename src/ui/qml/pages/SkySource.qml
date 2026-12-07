@@ -3,7 +3,6 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Dialogs
 
 ActionMenu {
     id: menu
@@ -27,10 +26,10 @@ ActionMenu {
     Component {
         id: file
 
-        FileDialog {
+        SystemFileDialog {
             title: qsTr("Import Skies")
             nameFilters: [qsTr("Zip files (*.zip)")]
-            visible: true
+            Component.onCompleted: open()
             onAccepted: {
                 menu.sky.importFrom(selectedFile)
                 picker.sourceComponent = null
@@ -41,11 +40,12 @@ ActionMenu {
     Component {
         id: folder
 
-        FolderDialog {
+        SystemFileDialog {
             title: qsTr("Import Skies")
-            visible: true
+            selectFolder: true
+            Component.onCompleted: open()
             onAccepted: {
-                menu.sky.importFrom(selectedFolder)
+                menu.sky.importFrom(selectedFile)
                 picker.sourceComponent = null
             }
             onRejected: picker.sourceComponent = null
