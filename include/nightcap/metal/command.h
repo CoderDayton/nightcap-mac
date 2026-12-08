@@ -76,6 +76,7 @@ struct Viewport {
 };
 
 class CommandQueue;
+class Recorder;
 
 // Commands a commit hook adds to its buffer, recorded just before it is submitted.
 class FrameRecording {
@@ -207,6 +208,9 @@ class CommandBuffer final {
   Result<void> CaptureSolidScene();
 
   std::unique_ptr<State> state_;
+  // A recording buffer's tape until commit or drop, read first by every
+  // setter; null in a buffer that encodes directly.
+  Recorder* tape_ = nullptr;
 };
 
 class CommandQueue final {

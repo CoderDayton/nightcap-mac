@@ -937,6 +937,32 @@ TEST_F(MetalWorkerDrawTest, ALongPassEncodedOnTheWorkerDrawsWhatDirectEncodingDr
   EXPECT_EQ(on_worker[At(0, 0)], (Pixel{0, 0, 255, 255}));
 }
 
+TEST_F(MetalWorkerDrawTest, ABufferBindsWhatItWasGivenWhateverTheLastBufferOnItsThreadBound) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  ASSERT_TRUE(target && pipeline);
+  const auto red = Holding<float>({1, 0, 0, 1});
+  const auto paint = [&](const std::vector<std::shared_ptr<Buffer>>& colors) {
+    auto buffer = NewBuffer();
+    ASSERT_TRUE(buffer);
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(pipeline);
+    buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+    buffer->SetBuffer(Stage::kVertex, 1, Holding<float>({0, 0, 0, 0}), 0);
+    for (const std::shared_ptr<Buffer>& color : colors) {
+      buffer->SetBuffer(Stage::kFragment, 0, color, 0);
+      EXPECT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+    }
+    buffer->EndRenderPass();
+    Run(*buffer);
+  };
+  // Red is the fourth buffer the first one binds; the second binds four
+  // others, white fourth, before red.
+  paint({Holding<float>({0, 1, 0, 1}), red});
+  paint({Holding<float>({0, 0, 1, 1}), Holding<float>({1, 1, 1, 1}), red});
+  EXPECT_EQ(Read(target)[At(3, 3)], (Pixel{255, 0, 0, 255}));
+}
+
 TEST_F(MetalWorkerDrawTest, ADrawThatCannotRunIsLeftOutAndTheRestOfThePassDraws) {
   auto target = Target(kRGBA8Unorm, kSize);
   auto pipeline = Pipeline(Describe(kTintFragmentShader));
