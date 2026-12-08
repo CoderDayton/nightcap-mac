@@ -10,8 +10,11 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <mutex>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "nightcap/graphics/surface_commits.h"
 #include "window/window.h"
@@ -98,7 +101,8 @@ TEST(GlPresentRace, CommitsDuringSwapsKeepTheConnection) {
 }
 
 // A presenter swapping back to back must not keep the commit lock from a waiting commit. A commit that times out goes
-// ahead unlocked, which is the race above.
+// ahead unlocked, which is the race above. One swap the driver stalls for longer than the wait (a busy GPU can hold
+// one for half a second) times commits out by design, so only timeouts no single swap explains count as starving.
 TEST(GlPresentRace, SwapsDoNotStarveCommits) {
   if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a window";
   ASSERT_TRUE(host::Start(640, 360, "Nightcap GL commits"));
@@ -120,25 +124,33 @@ TEST(GlPresentRace, SwapsDoNotStarveCommits) {
 
   std::atomic<bool> stop{false};
   std::atomic<int> swaps{0};
+  using Clock = std::chrono::steady_clock;
+  constexpr auto kWait = graphics::SurfaceCommits::kCommitWait;
+  std::mutex long_swaps_lock;
+  std::vector<std::pair<Clock::time_point, Clock::time_point>> long_swaps;
   std::thread presenter([&] {
     if (!host::BindGlContext(id, context)) return;
     host::ChooseSwapInterval(0);
     while (!stop.load()) {
+      const Clock::time_point start = Clock::now();
       if (host::PresentGl(id)) swaps.fetch_add(1);
+      const Clock::time_point end = Clock::now();
+      if (end - start >= kWait) {
+        const std::lock_guard guard(long_swaps_lock);
+        long_swaps.emplace_back(start, end);
+      }
     }
     host::BindGlContext(id, nullptr);
   });
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
-  std::chrono::duration<double> longest{0};
-  int unlocked = 0;
-  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  for (int i = 0; std::chrono::steady_clock::now() < until; ++i) {
-    const auto asked = std::chrono::steady_clock::now();
+  std::vector<Clock::time_point> timed_out;
+  const auto until = Clock::now() + std::chrono::seconds(2);
+  for (int i = 0; Clock::now() < until; ++i) {
+    const Clock::time_point asked = Clock::now();
     {
       const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
-      if (!commits.held()) ++unlocked;
+      if (!commits.held()) timed_out.push_back(asked);
     }
-    longest = std::max<std::chrono::duration<double>>(longest, std::chrono::steady_clock::now() - asked);
     std::this_thread::sleep_for(std::chrono::microseconds(500));
     if (i % 100 == 0) host::DispatchEvents();
   }
@@ -146,7 +158,16 @@ TEST(GlPresentRace, SwapsDoNotStarveCommits) {
   presenter.join();
   host::DropGlContext(context);
   host::CloseWindow(id);
-  EXPECT_EQ(unlocked, 0) << "commits timed out; the longest waited " << longest.count() * 1000 << " ms";
+  // A timeout is the stalled swap's when that one swap held the lock through the commit's whole wait.
+  int starved = 0;
+  for (const Clock::time_point asked : timed_out) {
+    const bool stalled = std::ranges::any_of(long_swaps, [&](const auto& swap) {
+      return swap.first <= asked && swap.second >= asked + kWait - std::chrono::milliseconds(1);
+    });
+    if (!stalled) ++starved;
+  }
+  EXPECT_EQ(starved, 0) << starved << " of " << timed_out.size() << " timed-out commits had no single stalled swap "
+                        << "to wait behind (" << long_swaps.size() << " swaps over " << kWait.count() << " ms)";
   EXPECT_GT(swaps.load(), 100);
 }
 
