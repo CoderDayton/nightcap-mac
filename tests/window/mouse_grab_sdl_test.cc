@@ -108,6 +108,7 @@ protected:
                 }
             }
             grab_->Tick();
+            grab_->Pin();
             if (pointer_ != nullptr) {
                 if (const std::optional<WindowPoint> at = grab_->HeldAt()) pointer_->Hold(*at);
             }
@@ -182,6 +183,24 @@ TEST_F(MouseGrabSdlTest, FocusLossDoesNotPullThePointerBack) {
     Where(&x, &y);
     EXPECT_EQ(x, 2300);
     EXPECT_EQ(y, 400);
+}
+
+TEST_F(MouseGrabSdlTest, FocusLossDuringANativeLockLeavesThePointerAtTheCentre) {
+    client_.lock.center = true;
+    Dispatch();
+    ASSERT_TRUE(grab_->shown().centered);
+    for (int i = 0; i < 10; ++i) Nudge(60, 45);
+    Dispatch();
+    other_ = XCreateSimpleWindow(display_, DefaultRootWindow(display_), 2000, 100, 600, 600, 0, 0, 0);
+    XMapWindow(display_, other_);
+    XSync(display_, False);
+    Focus(other_);
+    Dispatch();
+    ASSERT_FALSE(grabbed());
+    int x = 0, y = 0;
+    Where(&x, &y);
+    EXPECT_NEAR(x, kWindowX + kWidth / 2, 1);
+    EXPECT_NEAR(y, kWindowY + kHeight / 2, 1);
 }
 
 TEST_F(MouseGrabSdlTest, AVisibleDragCursorStaysWhereItWasPressedAndStillTurns) {

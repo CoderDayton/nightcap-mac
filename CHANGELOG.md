@@ -4,6 +4,13 @@ This file lists Nightcap Mac's releases.
 
 ## 0.1.3 - unreleased
 
+### Mouse
+
+- **The cursor stays visible in first person with System cursor on:** The desktop cursor sits at the centre of the
+  view, as the game's own cursor does, and is still there when you zoom back out.
+- **Alt-tab leaves the pointer where it was:** Switching away while the game holds the mouse leaves the pointer at the
+  centre in first person, or where a drag began, instead of at an edge or corner of the window.
+
 ### Roblox
 
 - **Roblox 0.750 installs:** Nightcap finds the FRM profile code in 0.750, so the new build passes its test launch
