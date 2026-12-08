@@ -52,6 +52,7 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
   options.texture_overrides = paths.texture_override_dir();
   options.data_root = paths.data_root();
   options.server_history = session::ServerHistoryFile(paths.state_root());
+  options.sign_in_file = paths.cookie_file();
   options.thumbnails = paths.cache_root() / "thumbnails";
   // A Flatpak can't write the host's icon theme.
   if (!environment.HasNonEmpty("FLATPAK_ID")) {
@@ -141,6 +142,11 @@ Backend::Backend(BackendOptions options, QObject* parent)
       pending_join_(options_.pending_join) {
   app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);
   servers_->set_thumbnail_dir(options_.thumbnails);
+  servers_->set_sign_in_file(options_.sign_in_file);
+  // What the Servers page's join field checks, asked again once a share link resolves.
+  servers_->set_can_join([this] {
+    return launch_->available() && !launch_->starting() && !updates_->downloading() && !updates_->notInstalled();
+  });
   connect(config_, &ConfigController::actionRequested, this, &Backend::OnAction);
   connect(config_, &ConfigController::statusChanged, this,
           [this] { SetStatus(config_->status(), config_->canUndo() && !config_->status().isEmpty()); });

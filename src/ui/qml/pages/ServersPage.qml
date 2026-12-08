@@ -83,9 +83,16 @@ Flickable {
             RowLayout {
                 id: joinRow
 
+                function submit() {
+                    if (page.servers.join(joinField.text))
+                        joinField.text = ""
+                    else
+                        joinField.invalid = joinField.text.trim() !== ""
+                }
+
                 anchors.fill: parent
                 anchors.leftMargin: Style.unit * 1.5
-                anchors.rightMargin: Style.unit * 3
+                anchors.rightMargin: Style.unit
                 spacing: Style.unit * 2
 
                 Field {
@@ -99,24 +106,21 @@ Flickable {
                         && !page.backend.updates.downloading && !page.backend.updates.notInstalled
                     background: null
                     onTextChanged: joinField.invalid = false
-                    onAccepted: {
-                        if (page.servers.join(joinField.text))
-                            joinField.text = ""
-                        else
-                            joinField.invalid = joinField.text.trim() !== ""
-                    }
+                    onAccepted: if (!page.servers.joining) joinRow.submit()
                 }
-                Glyph {
-                    name: "edit"
-                    size: 16
-                    opacity: Style.muted
+                // Flat like the update banner's button: Play stays the only accent button in the window.
+                PushButton {
+                    objectName: "joinGameButton"
+                    text: page.servers.joining ? qsTr("Joining…") : qsTr("Join")
+                    enabled: joinField.enabled && !page.servers.joining && joinField.text.trim() !== ""
+                    onClicked: joinRow.submit()
                 }
             }
         }
         MessageLine {
             visible: joinField.invalid
             Layout.fillWidth: true
-            text: qsTr("That isn't a place ID or a roblox.com game link")
+            text: qsTr("That isn't a place ID, a roblox.com game link or a private server link")
             tone: "bad"
         }
         MessageLine {

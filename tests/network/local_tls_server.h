@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cctype>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
@@ -57,6 +58,8 @@ struct Reply {
   int status = 200;
   std::string body;
   bool hang = false;
+  // Extra response header lines, each ending in \r\n.
+  std::string headers{};
 };
 
 class LocalTlsServer {
@@ -85,6 +88,10 @@ class LocalTlsServer {
   std::string last_head() const {
     const std::lock_guard guard(head_lock_);
     return last_head_;
+  }
+  std::string last_body() const {
+    const std::lock_guard guard(head_lock_);
+    return last_body_;
   }
 
  private:
@@ -149,10 +156,20 @@ class LocalTlsServer {
       }
       const std::string head = pending.substr(0, end);
       pending.erase(0, end + 4);
+      const std::size_t length = ContentLength(head);
+      while (pending.size() < length) {
+        if (SSL_pending(ssl) == 0 && !WaitReadable(client, stop_)) return;
+        char buffer[4096];
+        const int got = SSL_read(ssl, buffer, sizeof buffer);
+        if (got <= 0) return;
+        pending.append(buffer, static_cast<std::size_t>(got));
+      }
       {
         const std::lock_guard guard(head_lock_);
         last_head_ = head;
+        last_body_ = pending.substr(0, length);
       }
+      pending.erase(0, length);
       ++requests_;
       const std::size_t space = head.find(' ');
       const std::string path = head.substr(space + 1, head.find(' ', space + 1) - space - 1);
@@ -162,7 +179,7 @@ class LocalTlsServer {
         return;
       }
       const std::string response = "HTTP/1.1 " + std::to_string(reply.status) +
-                                   " X\r\nContent-Type: application/json\r\nContent-Length: " +
+                                   " X\r\n" + reply.headers + "Content-Type: application/json\r\nContent-Length: " +
                                    std::to_string(reply.body.size()) + "\r\n\r\n" + reply.body;
       if (SSL_write(ssl, response.data(), static_cast<int>(response.size())) <= 0) return;
     }
@@ -175,8 +192,16 @@ class LocalTlsServer {
   std::atomic<bool> stop_{false};
   std::atomic<int> connections_{0};
   std::atomic<int> requests_{0};
+  static std::size_t ContentLength(const std::string& head) {
+    std::string lower = head;
+    for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::size_t at = lower.find("\r\ncontent-length:");
+    return at == std::string::npos ? 0 : std::stoul(head.substr(at + 17));
+  }
+
   mutable std::mutex head_lock_;
   std::string last_head_;
+  std::string last_body_;
   std::thread thread_;
 };
 

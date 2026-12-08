@@ -43,6 +43,8 @@ class ServersController : public QObject {
   Q_PROPERTY(bool historyOff READ historyOff NOTIFY changed)
   // Since the last clear, until undone or dismissed.
   Q_PROPERTY(bool canUndoClear READ canUndoClear NOTIFY changed)
+  // A share link is being resolved before its join starts.
+  Q_PROPERTY(bool joining READ joining NOTIFY changed)
 
  public:
   ServersController(std::filesystem::path history_file, std::filesystem::path config_file,
@@ -62,13 +64,19 @@ class ServersController : public QObject {
     fetch_ = std::move(fetch);
   }
   void set_lookup(session::discord::PlaceLookup lookup) { lookup_ = std::move(lookup); }
+  void set_share_post(session::PostSignedIn post) { share_post_ = std::move(post); }
+  // The game's saved sign-in, which share links are resolved with.
+  void set_sign_in_file(std::filesystem::path file) { sign_in_file_ = std::move(file); }
+  bool joining() const { return joining_; }
+  // Whether the game may start now; a share link checks it once resolved, a second or two after Join.
+  void set_can_join(std::function<bool()> can_join) { can_join_ = std::move(can_join); }
   // Empty keeps icons off.
   void set_thumbnail_dir(std::filesystem::path dir) { thumbnails_ = std::move(dir); }
 
   Q_INVOKABLE void load();
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void rejoin(int row);
-  // A place id or a roblox.com / roblox:// link; false when it is neither.
+  // A place id or a roblox.com / roblox:// link; false when it is neither. A share link joins once resolved.
   Q_INVOKABLE bool join(const QString& typed);
   Q_INVOKABLE void remove(int row);
   Q_INVOKABLE void clear();
@@ -92,6 +100,7 @@ class ServersController : public QObject {
   void Show(session::ServerList servers);
   void Change(std::function<void(session::ServerList&)> change);
   void StopCheck();
+  void StartShare(std::string code);
   // One job per place on icons_, so each icon shows as soon as it is saved.
   void FetchIcons(const std::map<std::int64_t, std::string>& pictures);
   bool WantsIcon(std::int64_t place, const std::string& url) const;
@@ -111,6 +120,13 @@ class ServersController : public QObject {
   // A client per icon lane, so icons never queue behind each other or a slow server-list page.
   std::array<session::FetchText, 3> icon_fetch_;
   session::discord::PlaceLookup lookup_;
+  session::PostSignedIn share_post_;
+  std::filesystem::path sign_in_file_;
+  // Apart from worker_, so a join never waits behind a server check.
+  Worker share_;
+  bool joining_ = false;
+  std::optional<std::string> pending_share_;
+  std::function<bool()> can_join_;
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
   // Set once fetch_ and lookup_ are this controller's own, built for proxy_.
   bool built_ = false;

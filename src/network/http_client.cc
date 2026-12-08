@@ -5,8 +5,11 @@
 
 #include <curl/curl.h>
 
+#include <initializer_list>
 #include <mutex>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace nightcap::network {
 namespace {
@@ -37,7 +40,7 @@ std::size_t Collect(char* data, std::size_t size, std::size_t count, void* user)
   }
   body->received += bytes;
   try {
-    if (body->sink == nullptr) {
+    if (body->sink == nullptr || !body->sink->on_body) {
       body->text.append(data, bytes);
     } else if (body->sink->on_body && !body->sink->on_body(std::string_view(data, bytes))) {
       return 0;
@@ -62,6 +65,18 @@ int Progress(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
   const auto* cancel = static_cast<const std::atomic<bool>*>(user);
   return cancel != nullptr && cancel->load(std::memory_order_relaxed) ? 1 : 0;
 }
+
+// A post's headers can carry a sign-in, so they are wiped before libcurl frees them.
+struct RequestHeaders {
+  curl_slist* list = nullptr;
+  ~RequestHeaders() {
+    for (curl_slist* node = list; node != nullptr; node = node->next) {
+      volatile char* text = node->data;
+      while (*text != '\0') *text++ = '\0';
+    }
+    curl_slist_free_all(list);
+  }
+};
 
 HttpError Failure(HttpErrorKind kind, std::string message, int code = 0, long status = 0) {
   return HttpError{kind, code, status, std::move(message), {}};
@@ -94,7 +109,13 @@ HttpResult HttpClient::Get(std::string_view url, const HttpSink& sink, const std
   return Perform(url, &sink, cancel);
 }
 
-HttpResult HttpClient::Perform(std::string_view url, const HttpSink* sink, const std::atomic<bool>* cancel) {
+HttpResult HttpClient::Post(std::string_view url, const HttpPost& post, const HttpSink* sink,
+                            const std::atomic<bool>* cancel) {
+  return Perform(url, sink, cancel, &post);
+}
+
+HttpResult HttpClient::Perform(std::string_view url, const HttpSink* sink, const std::atomic<bool>* cancel,
+                               const HttpPost* post) {
   if (cancel != nullptr && cancel->load()) return std::unexpected(Failure(HttpErrorKind::kCancelled, "cancelled"));
   if (!CurlReady()) return std::unexpected(Failure(HttpErrorKind::kUnavailable, "libcurl did not initialise"));
   const std::lock_guard guard(lock_);
@@ -120,7 +141,22 @@ HttpResult HttpClient::Perform(std::string_view url, const HttpSink* sink, const
   handles_->error[0] = '\0';
   const std::string target(url);
   curl_easy_setopt(easy, CURLOPT_URL, target.c_str());
-  curl_easy_setopt(easy, CURLOPT_HTTPGET, 1L);
+  RequestHeaders extra;
+  if (post == nullptr) {
+    curl_easy_setopt(easy, CURLOPT_HTTPGET, 1L);
+  } else {
+    for (const std::vector<std::string>* list :
+         std::initializer_list<const std::vector<std::string>*>{&options_.headers, &post->headers}) {
+      for (const std::string& header : *list) {
+        curl_slist* grown = curl_slist_append(extra.list, header.c_str());
+        if (grown == nullptr) return std::unexpected(Failure(HttpErrorKind::kUnavailable, "out of memory"));
+        extra.list = grown;
+      }
+    }
+    curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(post->body.size()));
+    // A null body would make libcurl read the post from stdin.
+    curl_easy_setopt(easy, CURLOPT_POSTFIELDS, post->body.data() != nullptr ? post->body.data() : "");
+  }
   curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
   curl_easy_setopt(easy, CURLOPT_REDIR_PROTOCOLS_STR, "https");
   curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, 0L);
@@ -129,7 +165,7 @@ HttpResult HttpClient::Perform(std::string_view url, const HttpSink* sink, const
   curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, static_cast<long>(options_.total_timeout.count()));
   curl_easy_setopt(easy, CURLOPT_USERAGENT, options_.user_agent.c_str());
   if (options_.decode_content) curl_easy_setopt(easy, CURLOPT_ACCEPT_ENCODING, "");
-  curl_easy_setopt(easy, CURLOPT_HTTPHEADER, handles_->headers);
+  curl_easy_setopt(easy, CURLOPT_HTTPHEADER, post == nullptr ? handles_->headers : extra.list);
   if (options_.body_limit != kNoHttpBodyLimit) {
     curl_easy_setopt(easy, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(options_.body_limit));
   }

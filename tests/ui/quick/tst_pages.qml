@@ -356,6 +356,12 @@ TestCase {
         const field = findChild(window.contentItem, "joinGame")
         verify(field !== null, "the Servers page has the join field")
         compare(field.placeholderText, "Join a game by ID or roblox.com link")
+        const button = findChild(window.contentItem, "joinGameButton")
+        verify(button !== null, "the join field has a Join button")
+        verify(!button.enabled, "nothing typed, nothing to join")
+        field.text = "920587237"
+        compare(button.enabled, field.enabled, "the button can join exactly when the field can")
+        field.text = ""
     }
 
     // Two servers of one game differ by where they are.

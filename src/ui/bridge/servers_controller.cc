@@ -26,6 +26,13 @@
 #include "nightcap/session/discord_presence.h"
 
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
+#include <cctype>
+#include <cstdlib>
+
+#include "nightcap/auth/cookie_jar.h"
+#include "nightcap/auth/credential.h"
+#include "nightcap/auth/keyring.h"
+#include "nightcap/auth/secure_string.h"
 #include "nightcap/network/http_client.h"
 #endif
 
@@ -148,6 +155,46 @@ session::FetchText MakeFetch(std::shared_ptr<network::HttpClient> http) {
 }
 #endif
 
+#ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
+// The sign-in is read for each request and wiped after it; only Roblox's API host ever gets it.
+session::PostSignedIn MakeSignedInPost(network::HttpOptions options, std::filesystem::path sign_in_file) {
+  auto http = std::make_shared<network::HttpClient>(std::move(options));
+  return [http, sign_in_file](const std::string& url, const std::string& body, const std::string& csrf_token,
+                              const std::atomic<bool>& cancel) -> Result<session::SignedInReply> {
+    if (!url.starts_with("https://apis.roblox.com/")) return fail("the sign-in goes only to apis.roblox.com");
+    auth::CredentialStore store({sign_in_file, auth::use_keyring(std::getenv("NIGHTCAP_KEYRING")), nullptr});
+    Result<std::optional<std::string>> stored = store.load();
+    if (!stored) return fail(stored.error().message);
+    if (!stored->has_value()) return session::SignedInReply{401, "", ""};
+    network::HttpPost post{body, {"Content-Type: application/json"}};
+    post.headers.push_back("Cookie: " + std::string(auth::kSignInCookie) + "=" + **stored);
+    auth::wipe(**stored);
+    if (!csrf_token.empty()) post.headers.push_back("X-CSRF-TOKEN: " + csrf_token);
+    std::string token;
+    network::HttpSink sink;
+    sink.on_header = [&token](std::string_view line) {
+      constexpr std::string_view kName = "x-csrf-token:";
+      if (line.size() > kName.size() &&
+          std::ranges::equal(line.substr(0, kName.size()), kName, [](char a, char b) {
+            return std::tolower(static_cast<unsigned char>(a)) == b;
+          })) {
+        std::string_view value = line.substr(kName.size());
+        while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.remove_prefix(1);
+        token = std::string(value.substr(0, value.find_first_of("\r\n")));
+      }
+      return true;
+    };
+    network::HttpResult got = http->Post(url, post, &sink, &cancel);
+    for (std::string& header : post.headers) auth::wipe(header);
+    if (got) return session::SignedInReply{got->status, std::move(got->body), std::move(token)};
+    if (got.error().kind == network::HttpErrorKind::kStatus) {
+      return session::SignedInReply{got.error().status, "", std::move(token)};
+    }
+    return fail(network::DescribeHttpError(got.error()));
+  };
+}
+#endif
+
 QString StateName(ServerState state) {
   switch (state) {
     case ServerState::kOpen: return QStringLiteral("open");
@@ -225,6 +272,7 @@ void ServersController::load() {
           lookup_ = [http](std::int64_t place, const std::atomic<bool>& cancel) {
             return session::discord::LookupPlace(*http, place, cancel);
           };
+          if (!sign_in_file_.empty()) share_post_ = MakeSignedInPost(options, sign_in_file_);
         }
 #endif
         // The game keeps the limit it started with, so a lower one is applied to the file here.
@@ -238,6 +286,11 @@ void ServersController::load() {
           });
         }
         Show(std::move(loaded.servers));
+        if (pending_share_) {
+          std::string code = std::move(*pending_share_);
+          pending_share_.reset();
+          StartShare(std::move(code));
+        }
         emit changed();
         refresh();
       },
@@ -425,10 +478,58 @@ void ServersController::rejoin(int row) {
 }
 
 bool ServersController::join(const QString& typed) {
+  if (const std::optional<std::string> code = session::ServerShareCode(typed.toStdString())) {
+    if (joining_) return true;
+    // The clients that resolve it are built with the loaded proxy setting.
+    if (!loaded_once_) {
+      pending_share_ = *code;
+      joining_ = true;
+      error_.clear();
+      emit changed();
+      return true;
+    }
+    StartShare(*code);
+    return true;
+  }
   const std::optional<std::string> link = session::JoinLink(typed.toStdString());
   if (!link) return false;
+  if (!error_.isEmpty()) {
+    error_.clear();
+    emit changed();
+  }
   launch_->open(ToQString(*link));
   return true;
+}
+
+void ServersController::StartShare(std::string code) {
+  if (!share_post_ || !fetch_) {
+    joining_ = false;
+    error_ = tr("Joining from a share link needs Nightcap to reach Roblox");
+    emit changed();
+    return;
+  }
+  joining_ = true;
+  error_.clear();
+  emit changed();
+  share_.Run(
+      this,
+      [code = std::move(code), post = share_post_, fetch = fetch_](std::stop_token stop) {
+        std::atomic<bool> cancel{false};
+        const std::stop_callback on_stop(stop, [&cancel] { cancel = true; });
+        return session::ResolveServerShare(code, post, fetch, cancel);
+      },
+      [this](Result<std::string> link) {
+        joining_ = false;
+        if (!link) {
+          error_ = ToQString(link.error().message);
+        } else if (can_join_ && !can_join_()) {
+          error_ = tr("The game can't start right now, so the private server wasn't joined");
+        } else {
+          launch_->open(ToQString(*link));
+        }
+        emit changed();
+      },
+      OnQuit::kCancel);
 }
 
 void ServersController::remove(int row) {

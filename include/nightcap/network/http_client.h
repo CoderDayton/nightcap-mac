@@ -61,6 +61,12 @@ struct HttpSink {
   std::function<bool(std::string_view chunk)> on_body;
 };
 
+struct HttpPost {
+  std::string_view body;
+  // Sent with this request only, after HttpOptions::headers; wiped from libcurl's copy once it is done.
+  std::vector<std::string> headers;
+};
+
 class HttpClient final {
  public:
   explicit HttpClient(HttpOptions options);
@@ -70,13 +76,16 @@ class HttpClient final {
 
   HttpResult Get(std::string_view url, const std::atomic<bool>* cancel = nullptr);
   HttpResult Get(std::string_view url, const HttpSink& sink, const std::atomic<bool>* cancel = nullptr);
+  HttpResult Post(std::string_view url, const HttpPost& post, const HttpSink* sink = nullptr,
+                  const std::atomic<bool>* cancel = nullptr);
 
   const HttpOptions& options() const { return options_; }
 
  private:
   struct Handles;
 
-  HttpResult Perform(std::string_view url, const HttpSink* sink, const std::atomic<bool>* cancel);
+  HttpResult Perform(std::string_view url, const HttpSink* sink, const std::atomic<bool>* cancel,
+                     const HttpPost* post = nullptr);
 
   HttpOptions options_;
   std::mutex lock_;
