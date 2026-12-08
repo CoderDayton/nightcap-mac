@@ -133,14 +133,14 @@ Rectangle {
             font.pixelSize: Style.textSmall
             color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
         }
-        DockButton {
+        // Flat, not the dock's Play button: Play stays the only accent button in the window.
+        PushButton {
             id: button
 
             objectName: "bannerButton"
             visible: banner.forRoblox || banner.forNightcap
-            implicitHeight: Style.px(30)
-            primary: true
-            text: banner.forNightcap && !banner.nightcap.canInstall ? qsTr("How to update") : qsTr("Update")
+            // Installs where Nightcap can; otherwise opens the Updates card, like the dock's link.
+            text: qsTr("Update")
             enabled: !banner.waiting && (!banner.forRoblox || banner.updates.canDownload)
             onClicked: {
                 if (banner.forRoblox)
