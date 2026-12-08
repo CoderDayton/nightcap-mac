@@ -21,6 +21,7 @@ enum class Upscaler { kOff, kSgsr2, kFsr3 };
 enum class AntiAliasing { kOff, kTaa, kSmaa };
 enum class GameMode { kAuto, kOff };
 enum class EncodeThread { kAuto, kOn, kOff };
+enum class Renderer { kAuto, kMetal, kOpenGl };
 enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, kBottomRight };
 enum class FleasionProxyMode { kEnvironment, kHosts };
 enum class VrMode { kOff, kOn, kAuto };
@@ -96,7 +97,16 @@ struct GraphicsSettings {
   int bloom_threshold = 0;
   // "<name>@<id>" or a name naming the Vulkan device, or "auto" for discrete before integrated.
   std::string gpu = "auto";
+  Renderer renderer = Renderer::kAuto;
 };
+
+// The NIGHTCAP_METAL value a renderer choice sets; automatic sets none, leaving Metal unless the
+// client's FFlags prefer OpenGL.
+inline std::optional<std::string_view> MetalVariable(Renderer renderer) {
+  if (renderer == Renderer::kMetal) return "1";
+  if (renderer == Renderer::kOpenGl) return "0";
+  return std::nullopt;
+}
 
 // The least sharpness that is on, and where it starts when an upscaler or
 // anti-aliasing keeps it on.
@@ -120,7 +130,11 @@ struct PerformanceSettings {
   bool mangohud = false;
   bool cull_small_shadows = true;
   EncodeThread encode_thread = EncodeThread::kAuto;
+  // CPU threads the game may run on, fastest first; 0 is all of them.
+  std::int64_t cpu_cores = 0;
 };
+
+inline constexpr std::int64_t kMaximumCpuCores = 1024;
 
 struct AudioSettings {
   std::string output_device = "default";

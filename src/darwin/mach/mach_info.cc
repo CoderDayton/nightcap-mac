@@ -5,6 +5,7 @@
 // /proc and getrusage. Counts are in natural_t words; a flavor that has grown
 // fills the largest revision that fits the caller's count, as xnu does.
 
+#include <sched.h>
 #include <sys/resource.h>
 #include <unistd.h>
 
@@ -25,6 +26,7 @@
 #include "generated/abi.h"
 #include "mach.h"
 #include "registry.h"
+#include "nightcap/darwin/core_pinning.h"
 
 namespace nightcap::darwin::mach {
 namespace {
@@ -314,14 +316,28 @@ Return darwin_host_processor_info(Name host, int flavor, std::uint32_t* processo
                                   std::uint32_t* info_count) {
   if (host != kHostPort || flavor != abi::DARWIN_PROCESSOR_CPU_LOAD_INFO) return abi::DARWIN_KERN_INVALID_ARGUMENT;
   if (processors == nullptr || info == nullptr || info_count == nullptr) return abi::DARWIN_KERN_INVALID_ARGUMENT;
-  const auto cpus = static_cast<std::size_t>(std::max(1L, sysconf(_SC_NPROCESSORS_CONF)));
-  const std::vector<Ticks> ticks = cpu_ticks(cpus);
+  const auto configured = static_cast<std::size_t>(std::max(1L, sysconf(_SC_NPROCESSORS_CONF)));
+  const std::vector<Ticks> ticks = cpu_ticks(configured);
+  // With performance.cpu_cores, one row per CPU the game may run on.
+  std::vector<std::size_t> ids;
+  const auto told = static_cast<std::size_t>(ReportedCpus(static_cast<int>(configured)));
+  cpu_set_t allowed;
+  CPU_ZERO(&allowed);
+  if (told < configured && sched_getaffinity(0, sizeof allowed, &allowed) == 0) {
+    for (std::size_t cpu = 0; cpu < configured && ids.size() < told; ++cpu) {
+      if (CPU_ISSET(cpu, &allowed)) ids.push_back(cpu);
+    }
+  }
+  if (ids.empty()) {
+    for (std::size_t cpu = 0; cpu < told; ++cpu) ids.push_back(cpu);
+  }
+  const std::size_t cpus = ids.size();
   std::uintptr_t address = 0;
   if (const Return error = allocate_pages(&address, cpus * sizeof(abi::processor_cpu_load_info), true); error != 0) {
     return abi::DARWIN_KERN_RESOURCE_SHORTAGE;
   }
   auto* rows = reinterpret_cast<abi::processor_cpu_load_info*>(address);
-  for (std::size_t i = 0; i < cpus; ++i) std::memcpy(rows[i].cpu_ticks, ticks[i + 1].state, sizeof rows[i].cpu_ticks);
+  for (std::size_t i = 0; i < cpus; ++i) std::memcpy(rows[i].cpu_ticks, ticks[ids[i] + 1].state, sizeof rows[i].cpu_ticks);
   *processors = static_cast<std::uint32_t>(cpus);
   *info = rows;
   *info_count = static_cast<std::uint32_t>(cpus) * abi::DARWIN_PROCESSOR_CPU_LOAD_INFO_COUNT;

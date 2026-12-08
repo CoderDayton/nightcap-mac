@@ -9,6 +9,7 @@ typedef unsigned long size_t;
 int* __error(void);
 int sysctl(int*, unsigned, void*, size_t*, void*, size_t);
 int sysctlbyname(const char*, void*, size_t*, void*, size_t);
+long sysconf(int);
 int proc_pidinfo(int, int, unsigned long long, void*, int);
 int uname(void*);
 void* getpwuid(unsigned);
@@ -32,6 +33,8 @@ static int result(int rc) { return rc == 0 ? 0 : *__error(); }
 int probe_sysctlbyname(const char* name, void* out, size_t* size) {
   return result(sysctlbyname(name, out, size, 0, 0));
 }
+
+long probe_sysconf(int name) { return sysconf(name); }
 
 int probe_sysctl(int* mib, unsigned count, void* out, size_t* size, void* in, size_t in_size) {
   return result(sysctl(mib, count, out, size, in, in_size));

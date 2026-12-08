@@ -6,6 +6,8 @@
 #include <pthread.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
@@ -56,6 +58,7 @@ struct Pin {
 thread_local Pin t_pin;
 std::mutex g_main_lock;
 Pin g_main_pin;
+std::atomic<int> g_reported_limit{0};
 
 bool is_main() { return gettid() == getpid(); }
 
@@ -158,6 +161,13 @@ const char* PinForQos(unsigned qos) {
     return narrow(0, g_main_pin, qos);
   }
   return narrow(0, t_pin, qos);
+}
+
+void SetReportedCpuLimit(int limit) { g_reported_limit.store(std::max(limit, 0), std::memory_order_relaxed); }
+
+int ReportedCpus(int host) {
+  const int limit = g_reported_limit.load(std::memory_order_relaxed);
+  return limit > 0 ? std::min(host, limit) : host;
 }
 
 std::optional<cpu_set_t> UnpinnedAffinity() {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <map>
 #include <set>
@@ -304,8 +305,11 @@ TEST(SchemaTest, NumberRangesComeFromTheKeyTable) {
     const config::KeyInfo* key = config::FindConfigKey(setting.key);
     ASSERT_NE(key, nullptr) << setting.key;
     EXPECT_EQ(setting.minimum, key->minimum) << setting.key;
+    if (setting.key == "performance.cpu_cores") continue;
     EXPECT_EQ(setting.maximum, key->maximum) << setting.key;
   }
+  // The slider stops at this computer's CPU threads; the file takes up to 1024.
+  EXPECT_EQ(FindSetting("performance.cpu_cores")->maximum, sysconf(_SC_NPROCESSORS_ONLN));
   EXPECT_EQ(FindSetting("window.width")->maximum, 0x7fffffff);
   EXPECT_EQ(FindSetting("overlay.location_offset")->maximum, 200);
   EXPECT_EQ(FindSetting("integrations.fleasion.proxy_port")->minimum, 1);

@@ -22,6 +22,11 @@ const char* PinForQos(unsigned qos);
 
 std::optional<cpu_set_t> UnpinnedAffinity();
 
+// performance.cpu_cores: the client sizes its thread pools from the CPU count it is told, so with a limit every
+// count it reads is capped at it. 0 removes the cap.
+void SetReportedCpuLimit(int limit);
+int ReportedCpus(int host);
+
 }
 
 #endif

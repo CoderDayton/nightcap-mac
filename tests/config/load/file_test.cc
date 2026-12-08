@@ -192,6 +192,34 @@ TEST(ConfigLoadTest, TheStickDeadzoneIsOffByDefaultAndCapped) {
   }
 }
 
+TEST(ConfigLoadTest, TheRendererIsAutomaticByDefaultAndSetsNightcapMetal) {
+  EXPECT_EQ(Text("").settings.graphics.renderer, Renderer::kAuto);
+  EXPECT_EQ(MetalVariable(Renderer::kAuto), std::nullopt);
+  const LoadResult metal = Text("graphics:\n  renderer: metal\n");
+  ASSERT_TRUE(Clean(metal)) << Why(metal);
+  EXPECT_EQ(MetalVariable(metal.settings.graphics.renderer), "1");
+  const LoadResult opengl = Text("graphics:\n  renderer: opengl\n");
+  ASSERT_TRUE(Clean(opengl)) << Why(opengl);
+  EXPECT_EQ(MetalVariable(opengl.settings.graphics.renderer), "0");
+  const LoadResult bad = Text("graphics:\n  renderer: vulkan\n");
+  EXPECT_FALSE(Clean(bad));
+  EXPECT_TRUE(Says(Why(bad), "graphics.renderer must be auto, metal, or opengl")) << Why(bad);
+  EXPECT_EQ(bad.settings.graphics.renderer, Renderer::kAuto);
+}
+
+TEST(ConfigLoadTest, CpuCoresAreAllByDefaultAndCapped) {
+  EXPECT_EQ(Text("").settings.performance.cpu_cores, 0);
+  const LoadResult set = Text("performance:\n  cpu_cores: 4\n");
+  ASSERT_TRUE(Clean(set)) << Why(set);
+  EXPECT_EQ(set.settings.performance.cpu_cores, 4);
+  for (const std::string value : {"1025", "-1", "half"}) {
+    const LoadResult bad = Text("performance:\n  cpu_cores: " + value + "\n");
+    EXPECT_FALSE(Clean(bad)) << value;
+    EXPECT_TRUE(Says(Why(bad), "performance.cpu_cores must be a whole number from 0 to 1024")) << Why(bad);
+    EXPECT_EQ(bad.settings.performance.cpu_cores, 0);
+  }
+}
+
 TEST(ConfigLoadTest, TheOverlayIsOffByDefaultAtTheBottomLeft) {
   const OverlaySettings defaults = Text("version: 1\n").settings.overlay;
   EXPECT_FALSE(defaults.location);

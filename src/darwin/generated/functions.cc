@@ -912,13 +912,6 @@ int f_symlink(const char * a0, const char * a1) {
   return forward<int>(result);
 }
 
-long f_sysconf(int a0) {
-  errno = 0;
-  auto result = (::sysconf)(sysconf_to_host(a0, -1));
-  store_host_errno();
-  return forward<long>(result);
-}
-
 int f_system(const char * a0) {
   errno = 0;
   auto result = (::system)(a0);
@@ -1195,7 +1188,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_strtoull", &f_strtoull);
   define(library, "_swprintf", &f_swprintf);
   define(library, "_symlink", &f_symlink);
-  define(library, "_sysconf", &f_sysconf);
   define(library, "_system", &f_system);
   define(library, "_time", &f_time);
   define(library, "_truncate", &f_truncate);

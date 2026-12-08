@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "fnd_string.h"
+#include "nightcap/darwin/core_pinning.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libsystem.h"
@@ -78,7 +79,9 @@ double process_uptime(Id, Sel) {
 std::uint64_t process_memory(Id, Sel) {
   return static_cast<std::uint64_t>(sysconf(_SC_PHYS_PAGES)) * static_cast<std::uint64_t>(sysconf(_SC_PAGE_SIZE));
 }
-std::uint64_t process_cores(Id, Sel) { return static_cast<std::uint64_t>(sysconf(_SC_NPROCESSORS_ONLN)); }
+std::uint64_t process_cores(Id, Sel) {
+  return static_cast<std::uint64_t>(ReportedCpus(static_cast<int>(sysconf(_SC_NPROCESSORS_ONLN))));
+}
 std::int64_t process_thermal(Id, Sel) { return 0; }
 bool process_low_power(Id, Sel) { return false; }
 struct OSVersion {

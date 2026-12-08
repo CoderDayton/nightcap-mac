@@ -31,6 +31,7 @@
 #include "clock.h"
 #include "futex.h"
 #include "generated/abi.h"
+#include "nightcap/darwin/core_pinning.h"
 #include "nightcap/darwin/libsystem.h"
 #include "registry.h"
 
@@ -238,7 +239,8 @@ constexpr auto kIdleExit = std::chrono::seconds(10);
 constexpr std::int64_t kStarvationCheckNs = 20'000'000;
 
 int concurrency() {
-  static const int value = std::max(2, static_cast<int>(std::thread::hardware_concurrency()));
+  // Read once: performance.cpu_cores is set before the client is loaded.
+  static const int value = std::max(2, ReportedCpus(static_cast<int>(std::thread::hardware_concurrency())));
   return value;
 }
 

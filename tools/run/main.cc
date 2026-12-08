@@ -82,6 +82,7 @@
 #include "vr_launch.h"
 #endif
 #include "nightcap/runtime/roblox_theme.h"
+#include "nightcap/perf/cpu_cores.h"
 #include "nightcap/perf/frame_rate.h"
 #include "nightcap/perf/saved_graphics.h"
 #include "nightcap/perf/game_mode.h"
@@ -130,6 +131,19 @@ std::weak_ptr<nightcap::instance::Channel> g_channel;
 std::vector<std::string> g_unbrokered_links;
 bool g_relaunch_pending = false;
 std::optional<nightcap::desktop::DialogHelper> g_alert_dialogs;
+// The CPU set before performance.cpu_cores, once the limit is on.
+cpu_set_t g_cpus_before_limit;
+std::atomic<bool> g_cpus_limited{false};
+
+// A Nightcap started from this one inherits the forking thread's CPU set, so it gets the set from before the limit
+// and applies its own settings to that.
+nightcap::Result<void> spawn_with_cpus_before_limit(const nightcap::instance::LaunchCommand& command) {
+  if (!g_cpus_limited.load(std::memory_order_acquire)) return nightcap::instance::spawn_after_exit(command);
+  nightcap::Result<void> started;
+  nightcap::perf::WithThreadCpus(g_cpus_before_limit,
+                                 [&] { started = nightcap::instance::spawn_after_exit(command); });
+  return started;
+}
 
 std::optional<std::size_t> ask_alert(const nightcap::darwin::AlertRequest& alert) {
   if (!g_alert_dialogs) return std::nullopt;
@@ -155,7 +169,7 @@ void open_after_exit(std::string link) {
   const std::string self = self_program();
   std::fflush(nullptr);
   const nightcap::Result<void> started =
-      nightcap::instance::spawn_after_exit({self, {self, std::move(link)}, g_launch_environment, {}});
+      spawn_with_cpus_before_limit({self, {self, std::move(link)}, g_launch_environment, {}});
   if (!started) {
     std::fprintf(stderr, "nightcap: cannot restart for the join link: %s\n", started.error().message.c_str());
   }
@@ -220,7 +234,7 @@ std::atomic<bool> g_restarting{false};
 
 nightcap::Result<void> restart_self() {
   if (g_restarting.exchange(true)) return {};
-  const nightcap::Result<void> started = nightcap::instance::spawn_after_exit(g_this_launch);
+  const nightcap::Result<void> started = spawn_with_cpus_before_limit(g_this_launch);
   if (!started) {
     std::fprintf(stderr, "[nightcap] cannot restart: %s\n", started.error().message.c_str());
     g_restarting = false;
@@ -386,6 +400,20 @@ struct Performance {
 // libgamemode keeps its D-Bus connection, so it is asked from the game's own process.
 bool start_performance(const nightcap::config::Settings& settings, Performance& running) {
   const nightcap::config::PerformanceSettings& performance = settings.performance;
+  unsigned cpu_threads = std::thread::hardware_concurrency();
+  // First, so GameMode, core pinning and every thread the client starts stay inside the set.
+  if (performance.cpu_cores > 0) {
+    if (const auto limit = nightcap::perf::LimitProcessCpus(static_cast<int>(performance.cpu_cores)); limit) {
+      g_cpus_before_limit = limit->from;
+      g_cpus_limited.store(true, std::memory_order_release);
+      nightcap::darwin::SetReportedCpuLimit(limit->count);
+      cpu_threads = static_cast<unsigned>(limit->count);
+      std::fprintf(stderr, "[nightcap] CPU cores: %d of %d (%s)\n", limit->count, limit->of,
+                   nightcap::perf::CpuListText(limit->kept).c_str());
+    } else {
+      std::fprintf(stderr, "[nightcap] CPU cores: not limited: %s\n", limit.error().message.c_str());
+    }
+  }
   using Policy = nightcap::perf::GameModePolicy;
   const Policy policy = performance.gamemode == nightcap::config::GameMode::kOff ? Policy::kOff : Policy::kAuto;
   running.game_mode.emplace(nightcap::perf::GameModeSession::start(policy));
@@ -423,7 +451,6 @@ bool start_performance(const nightcap::config::Settings& settings, Performance& 
   // its preload, which only a launch under `mangohud` gives.
   if (performance.mangohud) setenv("MANGOHUD", "1", 0);
   using Encode = nightcap::config::EncodeThread;
-  const unsigned cpu_threads = std::thread::hardware_concurrency();
   const bool encode_thread =
       performance.encode_thread == Encode::kOn || (performance.encode_thread == Encode::kAuto && cpu_threads >= 4);
   nightcap::darwin::set_metal_encode_thread(encode_thread);
@@ -954,6 +981,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
   nightcap::graphics::SetPresentModePolicy(
       nightcap::graphics::ResolvePresentModePolicy(settings.graphics.present_mode, settings.graphics.vsync));
   *headless = *headless || settings.runtime.headless;
+  nightcap::run::choose_renderer(environment, settings.graphics.renderer);
   setenv(nightcap::instance::kInstanceDirVariable, dir->path().c_str(), 1);
 
   std::shared_ptr<nightcap::instance::Channel> channel;
