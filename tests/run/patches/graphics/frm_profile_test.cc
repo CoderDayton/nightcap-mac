@@ -64,6 +64,19 @@ TEST(LocateFrmProfile, FindsTheParserAndTheSetupBranch) {
     EXPECT_EQ(site->override_string, image.at(FrmImage::kSetupAt + 26 + 0x200));
 }
 
+// Roblox 0.750 keeps the client in r13 and the string at rbp-0x48; the offsets the patch uses don't move.
+TEST(LocateFrmProfile, FindsTheSetupWithOtherRegistersAndStackSlot) {
+    FrmImage image;
+    image.bytes[FrmImage::kSetupAt + 54] = 0xef;
+    image.bytes[FrmImage::kSetupAt + 72] = 0xb8;
+    image.bytes[FrmImage::kSetupAt + 81] = 0xb8;
+    image.bytes[FrmImage::kSetupAt + 84] = 0xee;
+    const auto site = locate_frm_profile(image.text(), image.strings());
+    ASSERT_TRUE(site);
+    EXPECT_EQ(site->parse, image.at(FrmImage::kParseAt));
+    EXPECT_EQ(site->moderate_branch, image.at(FrmImage::kSetupAt + 13));
+}
+
 TEST(LocateFrmProfile, RefusesAParserThatDoesNotReportProfiles) {
     FrmImage image(1, false);
     EXPECT_FALSE(locate_frm_profile(image.text(), image.strings()));

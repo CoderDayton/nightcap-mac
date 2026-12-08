@@ -4,6 +4,14 @@ This file lists Nightcap Mac's releases.
 
 ## 0.1.3 - unreleased
 
+### Roblox
+
+- **Roblox 0.750 installs:** Nightcap finds the FRM profile code in 0.750, so the new build passes its test launch
+  instead of being turned down, and small shadows stay culled on it.
+- **New Roblox builds can pass without a Nightcap release:** The test launch checks Nightcap's patterns before
+  patching the client. It checked after, so two patches that had just applied counted as missing and every
+  build not yet on Nightcap's list failed.
+
 ### Launcher
 
 - **A Roblox update that can't run yet says so:** When a new Roblox fails Nightcap's test launch, the launcher
