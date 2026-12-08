@@ -4,7 +4,6 @@
 // NSFileManager's URL methods and NSFileHandle.
 
 #include <fcntl.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <filesystem>

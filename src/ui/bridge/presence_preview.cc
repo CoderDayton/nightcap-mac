@@ -3,8 +3,6 @@
 
 #include "bridge/presence_preview.h"
 
-#include <utility>
-
 #include "nightcap/config/settings.h"
 
 namespace nightcap::ui {

@@ -5,7 +5,6 @@
 
 #include <cstdarg>
 #include <cstdio>
-#include <cwctype>
 #include <mutex>
 #include <unordered_map>
 

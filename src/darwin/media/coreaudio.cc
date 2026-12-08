@@ -4,7 +4,6 @@
 #include "nightcap/darwin/coreaudio.h"
 
 #include <time.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>

@@ -5,10 +5,7 @@
 // over libcurl, plus NSHTTPCookie, NSHTTPCookieStorage and NSOperationQueue.
 
 #include <atomic>
-#include <chrono>
-#include <condition_variable>
 #include <cstdio>
-#include <functional>
 #include <ctime>
 #include <mutex>
 #include <optional>

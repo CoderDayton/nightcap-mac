@@ -6,11 +6,9 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <sched.h>
-#include <sys/types.h>
 
 #include <cerrno>
 #include <charconv>
-#include <cstring>
 #include <utility>
 
 namespace nightcap::perf {

@@ -3,8 +3,6 @@
 
 #include "nightcap/settings/roblox_updates.h"
 
-#include <sys/wait.h>
-
 #include <nlohmann/json.hpp>
 #include <charconv>
 #include <sstream>

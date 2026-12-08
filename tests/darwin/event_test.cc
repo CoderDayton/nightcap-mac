@@ -5,7 +5,6 @@
 
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
 
-#include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <pty.h>
@@ -13,7 +12,6 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/socket.h>
-#include <sys/uio.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>

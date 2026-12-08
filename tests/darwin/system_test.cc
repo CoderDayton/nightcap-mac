@@ -8,7 +8,6 @@
 #include <net/if.h>
 #include <pwd.h>
 #include <sys/resource.h>
-#include <sys/time.h>
 #include <unistd.h>
 
 #include <algorithm>

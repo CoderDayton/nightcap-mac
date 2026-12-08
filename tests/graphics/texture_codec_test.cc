@@ -7,7 +7,6 @@
 #include <array>
 #include <cstring>
 #include <filesystem>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -15,7 +14,6 @@
 #include "catalog.h"
 #include "dds_io.h"
 #include "png_io.h"
-#include "resample.h"
 
 namespace nightcap::graphics::texture {
 namespace {

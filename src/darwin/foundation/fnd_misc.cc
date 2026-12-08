@@ -3,8 +3,6 @@
 
 // NSLocale, NSTimeZone, NSUserDefaults and NSOrderedSet.
 
-#include <unistd.h>
-
 #include <chrono>
 #include <cmath>
 #include <cstdio>

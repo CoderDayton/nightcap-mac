@@ -13,7 +13,6 @@
 #include <cstring>
 #include <cwchar>
 
-#include "errno.h"
 #include "generated/abi.h"
 #include "registry.h"
 

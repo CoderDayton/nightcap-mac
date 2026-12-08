@@ -3,8 +3,6 @@
 
 #include "nightcap/desktop/dialog.h"
 
-#include <sys/stat.h>
-
 #include <gtest/gtest.h>
 
 #include <cstdlib>

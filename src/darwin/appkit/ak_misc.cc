@@ -15,7 +15,6 @@
 #include <thread>
 #include <utility>
 
-#include "foundation/fnd_string.h"
 #include "ak.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/webview/roblox_url.h"

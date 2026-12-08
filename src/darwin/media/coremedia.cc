@@ -1,7 +1,6 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <limits>

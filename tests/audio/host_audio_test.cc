@@ -12,7 +12,6 @@
 #include <chrono>
 #include <cmath>
 #include <mutex>
-#include <set>
 #include <string>
 #include <thread>
 #include <vector>

@@ -13,7 +13,6 @@
 
 #include <chrono>
 #include <regex>
-#include <thread>
 
 #include "nightcap/diagnostics/support_bundle.h"
 #include "nightcap/runtime/text_file.h"

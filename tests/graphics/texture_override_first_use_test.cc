@@ -1,7 +1,6 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>

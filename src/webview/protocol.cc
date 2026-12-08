@@ -4,7 +4,6 @@
 #include "nightcap/webview/protocol.h"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 
 namespace nightcap::webview {

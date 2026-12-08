@@ -5,7 +5,6 @@
 
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
 
-#include <sys/mman.h>
 #include <unistd.h>
 
 #include <atomic>

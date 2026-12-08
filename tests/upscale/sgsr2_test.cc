@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "nightcap/upscale/fsr3.h"
-#include "nightcap/upscale/sgsr2.h"
 #include "nightcap/upscale/upscaler.h"
 
 #include <SDL3/SDL.h>

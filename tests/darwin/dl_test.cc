@@ -5,10 +5,7 @@
 
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
 
-#include <unistd.h>
-
 #include <cstdint>
-#include <cstring>
 #include <string>
 
 #include "probe_image.h"

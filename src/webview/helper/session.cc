@@ -3,7 +3,6 @@
 
 #include "helper/session.h"
 
-#include <glib/gstdio.h>
 #include <sys/stat.h>
 
 #include <cerrno>

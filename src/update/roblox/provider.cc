@@ -3,11 +3,9 @@
 
 #include "update/roblox/provider.h"
 
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
-#include <cerrno>
 
 #include "update/io/atomic_file.h"
 #include "update/net/downloader.h"

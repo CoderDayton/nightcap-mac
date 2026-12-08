@@ -4,8 +4,6 @@
 // Loads a compiled keyed-archive nib: custom objects, windows, custom views
 // and outlet connections. Menus, actions and layout data are skipped.
 
-#include <sys/stat.h>
-
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -13,7 +11,6 @@
 
 #include "foundation/fnd_string.h"
 #include "ak.h"
-#include "nightcap/darwin/foundation.h"
 
 namespace nightcap::darwin::ak {
 

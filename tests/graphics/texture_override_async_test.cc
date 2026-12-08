@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 
-#include "bc_decode.h"
 #include "dump_worker.h"
 #include "texture_override_fixture.h"
 

@@ -5,7 +5,6 @@
 
 #include "darwin/foundation/fnd.h"
 #include "darwin/objc/objc_runtime.h"
-#include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libsystem.h"
 
 namespace nightcap::darwin {

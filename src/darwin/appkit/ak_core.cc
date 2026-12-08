@@ -13,7 +13,6 @@
 #include <string_view>
 #include <unordered_set>
 
-#include "foundation/fnd_string.h"
 #include "graphics/metal.h"
 #include "ak.h"
 #include "nightcap/graphics/present_mode_policy.h"

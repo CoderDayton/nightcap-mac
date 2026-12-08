@@ -5,7 +5,6 @@
 #include <fcntl.h>
 #include <malloc.h>
 #include <signal.h>
-#include <ucontext.h>
 
 #include <atomic>
 #include <chrono>
@@ -51,7 +50,6 @@
 #include "nightcap/config/bootstrap.h"
 #include "nightcap/config/client_settings.h"
 #include "nightcap/config/config_file.h"
-#include "nightcap/config/fflags.h"
 #include "nightcap/config/load.h"
 #include "nightcap/instance/channel.h"
 #include "nightcap/instance/instance_dir.h"

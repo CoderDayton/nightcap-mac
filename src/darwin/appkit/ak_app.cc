@@ -16,13 +16,11 @@
 #include <utility>
 #include <vector>
 
-#include "foundation/fnd_string.h"
 #include "ak.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/perf/trace.h"
 #include "nightcap/graphics/pacing.h"
-#include "nightcap/darwin/foundation.h"
 
 namespace nightcap::darwin::ak {
 

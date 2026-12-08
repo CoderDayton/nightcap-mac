@@ -3,7 +3,6 @@
 
 #include <cstdint>
 
-#include "foundation/fnd.h"
 #include "nightcap/darwin/forcefeedback.h"
 #include "registry.h"
 

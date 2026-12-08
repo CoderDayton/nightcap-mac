@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
-#include <cctype>
 #include <set>
 
 #include "nightcap/update/zip_archive.h"

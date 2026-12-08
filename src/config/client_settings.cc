@@ -4,7 +4,6 @@
 #include "nightcap/config/client_settings.h"
 
 #include <system_error>
-#include <utility>
 
 #include "nightcap/config/fflags.h"
 #include "nightcap/runtime/text_file.h"

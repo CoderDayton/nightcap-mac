@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <functional>
 
-#include "update/io/file_lock.h"
 #include "update/roblox/provider.h"
 #include "update/core/run_update.h"
 #include "update/core/state_file.h"

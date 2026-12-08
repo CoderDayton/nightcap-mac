@@ -3,8 +3,6 @@
 
 #include "nightcap/settings/vulkan_gpus.h"
 
-#include <sys/wait.h>
-
 #include <chrono>
 #include <string_view>
 

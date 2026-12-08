@@ -5,7 +5,6 @@
 
 #include <sys/mman.h>
 
-#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>

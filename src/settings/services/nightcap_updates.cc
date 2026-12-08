@@ -3,8 +3,6 @@
 
 #include "nightcap/settings/nightcap_updates.h"
 
-#include <sys/wait.h>
-
 #include <nlohmann/json.hpp>
 #include <utility>
 

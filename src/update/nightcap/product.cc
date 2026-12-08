@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <cerrno>
 
-#include "update/core/state_file.h"
 #include "update/io/atomic_file.h"
 
 namespace nightcap::update {

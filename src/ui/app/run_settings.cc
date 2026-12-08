@@ -5,7 +5,6 @@
 #include <QElapsedTimer>
 
 #include <cstdio>
-#include <cstdlib>
 #include <utility>
 
 #include "app/after_play.h"

@@ -11,7 +11,6 @@
 // Darwin does, and a kqueue's state with its own descriptor.
 
 #include <fcntl.h>
-#include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <semaphore.h>
 #include <signal.h>
@@ -25,7 +24,6 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/timerfd.h>
-#include <sys/uio.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>

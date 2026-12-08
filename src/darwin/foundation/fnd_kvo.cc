@@ -5,7 +5,6 @@
 // will/didChangeValueForKey:. Setters are not swizzled, so a key notifies only
 // where our classes call those two.
 
-#include <cstring>
 #include <map>
 #include <mutex>
 #include <string>

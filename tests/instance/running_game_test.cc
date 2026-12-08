@@ -14,7 +14,6 @@
 #include <optional>
 #include <string>
 #include <thread>
-#include <vector>
 
 #include "nightcap/instance/instance_lock.h"
 #include "fixtures.h"

@@ -19,7 +19,6 @@
 #include "nightcap/air/metallib.h"
 #include "nightcap/metal/bloom.h"
 #include "nightcap/metal/pipeline.h"
-#include "nightcap/metal/resources.h"
 #include "nightcap/metal/shader.h"
 
 namespace nightcap::metal {
