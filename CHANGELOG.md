@@ -4,6 +4,10 @@ This file lists Nightcap Mac's releases.
 
 ## 0.1.2 - unreleased
 
+### Game and graphics
+
+- **Fast typing in chat:** Letters typed quickly in chat all arrive, instead of some being dropped.
+
 ### Install
 
 - **Flatpak keeps game settings:** Graphics quality, the frame rate cap, the theme and Roblox's caches stay
