@@ -6,6 +6,10 @@ pre-commit:
     shell-syntax:
       glob: "**/*.sh"
       run: for f in {staged_files}; do bash -n "$f" || exit 1; done
+    clang-format:
+      glob: "**/*.{c,cc,h,mm}"
+      run: clang-format -i {staged_files}
+      stage_fixed: true
     json:
       glob: "**/*.json"
       run: for f in {staged_files}; do jq empty "$f" || exit 1; done
