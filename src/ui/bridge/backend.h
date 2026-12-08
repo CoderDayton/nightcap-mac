@@ -57,6 +57,8 @@ struct BackendOptions {
   std::filesystem::path texture_overrides;
   std::filesystem::path data_root;
   std::filesystem::path server_history;
+  // The game's saved Roblox sign-in; empty keeps share links from joining.
+  std::filesystem::path sign_in_file;
   // Place icons the server list keeps; empty shows none.
   std::filesystem::path thumbnails;
   // Off in tests and ui_shots: the server list never asks Roblox.

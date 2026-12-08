@@ -338,6 +338,101 @@ TEST_F(ServersControllerTest, RejoinOpensTheServerAndAClosedOneOpensThePlace) {
   EXPECT_EQ(Args(), "roblox://experiences/start?placeId=7\n");
 }
 
+TEST_F(ServersControllerTest, AShareLinkJoinsTheServerItResolvesTo) {
+  Seed();
+  auto servers = Controller();
+  launch_->set_settle(std::chrono::milliseconds(1));
+  std::vector<std::string> posted;
+  servers->set_share_post([&](const std::string&, const std::string& body, const std::string&,
+                              const std::atomic<bool>&) -> Result<session::SignedInReply> {
+    posted.push_back(body);
+    return session::SignedInReply{
+        200, R"({"privateServerInviteData":{"status":"Valid","universeId":42,"linkCode":"77"}})", ""};
+  });
+  servers->set_fetch([](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
+    return std::string(R"({"data":[{"rootPlaceId":920587237}]})");
+  });
+  servers->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+
+  EXPECT_TRUE(servers->join("https://www.roblox.com/share?code=4f2a&type=Server"));
+  EXPECT_TRUE(servers->joining());
+  ASSERT_TRUE(QTest::qWaitFor([&] { return fs::exists(root_ / "args"); }, 5000));
+  EXPECT_EQ(Args(), "roblox://experiences/start?placeId=920587237&linkCode=77\n");
+  EXPECT_EQ(posted.size(), 1u);
+  EXPECT_FALSE(servers->joining());
+  EXPECT_EQ(servers->error(), "");
+}
+
+TEST_F(ServersControllerTest, AShareLinkThatCannotResolveSaysWhyAndStartsNothing) {
+  Seed();
+  auto servers = Controller();
+  servers->set_share_post([](const std::string&, const std::string&, const std::string&,
+                             const std::atomic<bool>&) -> Result<session::SignedInReply> {
+    return session::SignedInReply{401, "", ""};
+  });
+  servers->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+
+  EXPECT_TRUE(servers->join("https://www.roblox.com/share?code=4f2a&type=Server"));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !servers->joining(); }, 5000));
+  EXPECT_TRUE(servers->error().contains("Sign in")) << servers->error().toStdString();
+  QTest::qWait(50);
+  EXPECT_FALSE(fs::exists(root_ / "args"));
+
+  auto offline = std::make_unique<ServersController>(history_, config_, launch_.get());
+  EXPECT_TRUE(offline->join("https://www.roblox.com/share?code=4f2a&type=Server"));
+  offline->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !offline->joining(); }, 5000));
+  EXPECT_FALSE(offline->error().isEmpty()) << "no network here, said rather than silently dropped";
+}
+
+TEST_F(ServersControllerTest, AShareLinkGivenBeforeTheListLoadsJoinsOnceItHas) {
+  Seed();
+  // As in the launcher, the clients that resolve share links only exist once the list has loaded.
+  auto servers = std::make_unique<ServersController>(history_, config_, launch_.get());
+  launch_->set_settle(std::chrono::milliseconds(1));
+  EXPECT_TRUE(servers->join("https://www.roblox.com/share?code=4f2a&type=Server"));
+  EXPECT_TRUE(servers->joining());
+  EXPECT_EQ(servers->error(), "");
+
+  servers->set_share_post([](const std::string&, const std::string&, const std::string&,
+                             const std::atomic<bool>&) -> Result<session::SignedInReply> {
+    return session::SignedInReply{
+        200, R"({"privateServerInviteData":{"status":"Valid","universeId":42,"linkCode":"77"}})", ""};
+  });
+  servers->set_fetch([](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
+    return std::string(R"({"data":[{"rootPlaceId":920587237}]})");
+  });
+  servers->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return fs::exists(root_ / "args"); }, 5000));
+  EXPECT_EQ(Args(), "roblox://experiences/start?placeId=920587237&linkCode=77\n");
+}
+
+TEST_F(ServersControllerTest, AShareLinkStartsNothingIfTheGameCannotStartOnceResolved) {
+  Seed();
+  auto servers = Controller();
+  servers->set_share_post([](const std::string&, const std::string&, const std::string&,
+                             const std::atomic<bool>&) -> Result<session::SignedInReply> {
+    return session::SignedInReply{
+        200, R"({"privateServerInviteData":{"status":"Valid","universeId":42,"linkCode":"77"}})", ""};
+  });
+  servers->set_fetch([](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
+    return std::string(R"({"data":[{"rootPlaceId":920587237}]})");
+  });
+  bool can_start = true;
+  servers->set_can_join([&] { return can_start; });
+  servers->load();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+
+  EXPECT_TRUE(servers->join("https://www.roblox.com/share?code=4f2a&type=Server"));
+  can_start = false;  // An update starts downloading while the link resolves.
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !servers->joining(); }, 5000));
+  QTest::qWait(50);
+  EXPECT_FALSE(fs::exists(root_ / "args"));
+  EXPECT_FALSE(servers->error().isEmpty());
+}
+
 TEST_F(ServersControllerTest, RemoveAndClearWriteTheFile) {
   Seed();
   const fs::path play_time = session::PlayTimeFile(history_.parent_path());

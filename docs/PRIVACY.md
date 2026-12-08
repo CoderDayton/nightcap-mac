@@ -35,6 +35,12 @@ What Nightcap stores and what it connects to.
   proxy, without your sign-in. Each icon is shrunk to 128×128 pixels, kept in `~/.cache/nightcap/thumbnails` and fetched again after 7 days;
   icons of games no longer listed are deleted. `launcher.check_servers: false` turns the server check
   off; game names and icons are still fetched.
+- **Private server share links** (`roblox.com/share?code=…&type=Server`) name
+  no game, so pressing Join on one sends the link's code to Roblox's share-link
+  API (`apis.roblox.com`) with your Roblox sign-in, as roblox.com does in a
+  browser, then looks up the game on Roblox's public website without it. Both go
+  through your configured proxy. The sign-in is read for that request only and
+  is sent to no other host.
 - **Server location** in the overlay is off by default. When on, it looks up
   the server's city with `ipinfo.io`, through your configured proxy. Results
   are cached on disk by /24 network for 7 days, so a server seen recently is

@@ -267,6 +267,60 @@ std::optional<std::string> JoinLink(std::string_view typed) {
   return RejoinLink(server);
 }
 
+std::optional<std::string> ServerShareCode(std::string_view typed) {
+  std::string_view text = Trim(typed);
+  text = text.substr(0, text.find('#'));
+  StripPrefix(text, "https://") || StripPrefix(text, "http://");
+  StripPrefix(text, "www.");
+  if (!StripPrefix(text, "roblox.com/share")) return std::nullopt;
+  StripPrefix(text, "/");
+  if (!StripPrefix(text, "?")) return std::nullopt;
+  const std::string_view type = Parameter(text, "type").value_or("");
+  const std::string_view code = Parameter(text, "code").value_or("");
+  const bool server = std::ranges::equal(type, std::string_view("server"), [](char a, char b) {
+    return std::tolower(static_cast<unsigned char>(a)) == b;
+  });
+  if (!server || code.empty() || !LinkSafe(code)) return std::nullopt;
+  return std::string(code);
+}
+
+Result<std::string> ResolveServerShare(std::string_view code, const PostSignedIn& post, const FetchText& fetch,
+                                       const std::atomic<bool>& cancel) {
+  const std::string url = "https://apis.roblox.com/sharelinks/v1/resolve-link";
+  const std::string body = json{{"linkId", std::string(code)}, {"linkType", "Server"}}.dump();
+  NIGHTCAP_TRY(reply, post(url, body, "", cancel));
+  if (reply.status == 403 && !reply.csrf_token.empty()) {
+    NIGHTCAP_TRY(again, post(url, body, reply.csrf_token, cancel));
+    reply = std::move(again);
+  }
+  if (reply.status == 401) return fail("Sign in to Roblox in Nightcap to join from a share link");
+  if (reply.status != 200) return fail("Roblox didn't open the share link (HTTP " + std::to_string(reply.status) + ")");
+
+  const json answer = json::parse(reply.body, nullptr, false);
+  const json invite = answer.is_object() ? answer.value("privateServerInviteData", json()) : json();
+  if (!invite.is_object()) return fail("Roblox's answer for the share link wasn't understood");
+  const std::string status = invite.value("status", "");
+  if (status != "Valid" && status != "Expired") return fail("That private server link is no longer valid");
+  const json universe = invite.value("universeId", json());
+  const std::string link_code = invite.value("linkCode", "");
+  if (!universe.is_number_integer() || universe.get<std::int64_t>() <= 0 || link_code.empty() || !LinkSafe(link_code)) {
+    return fail("Roblox's answer for the share link wasn't understood");
+  }
+
+  NIGHTCAP_TRY(games, fetch("https://games.roblox.com/v1/games?universeIds=" +
+                                std::to_string(universe.get<std::int64_t>()),
+                            cancel));
+  const json found = json::parse(games, nullptr, false);
+  const json listed = found.is_object() ? found.value("data", json()) : json();
+  const json place = listed.is_array() && !listed.empty() && listed[0].is_object()
+                         ? listed[0].value("rootPlaceId", json())
+                         : json();
+  if (!place.is_number_integer() || place.get<std::int64_t>() <= 0) {
+    return fail("Roblox didn't say which game the private server is in");
+  }
+  return RejoinLink({.place_id = place.get<std::int64_t>(), .link_code = link_code});
+}
+
 bool CanRejoin(const PastServer& server) {
   return !server.link_code.empty() || !server.access_code.empty() || (server.public_server && !server.job_id.empty());
 }

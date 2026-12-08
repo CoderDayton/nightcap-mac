@@ -7,11 +7,13 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 namespace nightcap::session {
 namespace {
@@ -137,6 +139,94 @@ TEST(ServerListTest, JoinLinksComeFromAnIdOrARobloxLink) {
   EXPECT_FALSE(JoinLink("https://www.roblox.com.evil.example/games/42"));
   EXPECT_FALSE(JoinLink("https://www.roblox.com/games/42?privateServerLinkCode=a%26b")) << "codes stay link-safe";
   EXPECT_FALSE(JoinLink("0"));
+}
+
+TEST(ServerListTest, ServerShareLinksGiveTheirCode) {
+  EXPECT_EQ(ServerShareCode("https://www.roblox.com/share?code=4f2a9c0d1e&type=Server"), "4f2a9c0d1e");
+  EXPECT_EQ(ServerShareCode(" roblox.com/share?type=server&code=4f2a "), "4f2a");
+  EXPECT_EQ(ServerShareCode("https://roblox.com/share/?code=4f2a&type=Server&stamp=1"), "4f2a");
+
+  EXPECT_FALSE(ServerShareCode("https://www.roblox.com/share?code=4f2a&type=ExperienceInvite"))
+      << "other share kinds are not servers";
+  EXPECT_FALSE(ServerShareCode("https://www.roblox.com/share?type=Server"));
+  EXPECT_FALSE(ServerShareCode("https://evil.example/share?code=4f2a&type=Server"));
+  EXPECT_FALSE(ServerShareCode("https://www.roblox.com/share?code=a%26b&type=Server")) << "codes stay link-safe";
+  EXPECT_FALSE(JoinLink("https://www.roblox.com/share?code=4f2a&type=Server")) << "no place without resolving";
+}
+
+constexpr std::atomic<bool> kGo{false};
+
+// Roblox's share-link and games APIs, answering as roblox.com does.
+struct ShareRoblox {
+  std::string invite = R"({"privateServerInviteData":{"status":"Valid","universeId":42,"linkCode":"77"}})";
+  std::string games = R"({"data":[{"id":42,"rootPlaceId":920587237}]})";
+  bool asks_for_token = true;
+  long status = 200;
+  std::vector<std::string> posts;
+  std::vector<std::string> tokens;
+  std::vector<std::string> fetched;
+
+  PostSignedIn post() {
+    return [this](const std::string& url, const std::string& body, const std::string& token,
+                  const std::atomic<bool>&) -> Result<SignedInReply> {
+      posts.push_back(url + " " + body);
+      tokens.push_back(token);
+      if (asks_for_token && token.empty()) return SignedInReply{403, "", "t0ken"};
+      return SignedInReply{status, status == 200 ? invite : "", ""};
+    };
+  }
+  FetchText fetch() {
+    return [this](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+      fetched.push_back(url);
+      return games;
+    };
+  }
+};
+
+TEST(ServerShareTest, AShareCodeResolvesToItsServersLink) {
+  ShareRoblox roblox;
+  const Result<std::string> link = ResolveServerShare("4f2a", roblox.post(), roblox.fetch(), kGo);
+  ASSERT_TRUE(link) << link.error().message;
+  EXPECT_EQ(*link, "roblox://experiences/start?placeId=920587237&linkCode=77");
+  ASSERT_EQ(roblox.posts.size(), 2u) << "one retry with the token Roblox asks for";
+  EXPECT_EQ(roblox.posts[0], R"(https://apis.roblox.com/sharelinks/v1/resolve-link {"linkId":"4f2a","linkType":"Server"})");
+  EXPECT_EQ(roblox.tokens, (std::vector<std::string>{"", "t0ken"}));
+  EXPECT_EQ(roblox.fetched, (std::vector<std::string>{"https://games.roblox.com/v1/games?universeIds=42"}));
+}
+
+TEST(ServerShareTest, AnExpiredInviteStillJoinsAsOnRobloxCom) {
+  ShareRoblox roblox;
+  roblox.invite = R"({"privateServerInviteData":{"status":"Expired","universeId":42,"linkCode":"77"}})";
+  EXPECT_TRUE(ResolveServerShare("4f2a", roblox.post(), roblox.fetch(), kGo));
+}
+
+TEST(ServerShareTest, ALinkThatCannotJoinSaysWhy) {
+  ShareRoblox invalid;
+  invalid.invite = R"({"privateServerInviteData":{"status":"Invalid","universeId":42,"linkCode":"77"}})";
+  const Result<std::string> dead = ResolveServerShare("4f2a", invalid.post(), invalid.fetch(), kGo);
+  ASSERT_FALSE(dead);
+  EXPECT_NE(dead.error().message.find("no longer"), std::string::npos) << dead.error().message;
+  EXPECT_TRUE(invalid.fetched.empty());
+
+  ShareRoblox signed_out;
+  signed_out.status = 401;
+  const Result<std::string> refused = ResolveServerShare("4f2a", signed_out.post(), signed_out.fetch(), kGo);
+  ASSERT_FALSE(refused);
+  EXPECT_NE(refused.error().message.find("Sign in"), std::string::npos) << refused.error().message;
+
+  ShareRoblox unsafe;
+  unsafe.invite = R"({"privateServerInviteData":{"status":"Valid","universeId":42,"linkCode":"7&x=1"}})";
+  EXPECT_FALSE(ResolveServerShare("4f2a", unsafe.post(), unsafe.fetch(), kGo)) << "codes stay link-safe";
+
+  ShareRoblox placeless;
+  placeless.games = R"({"data":[]})";
+  EXPECT_FALSE(ResolveServerShare("4f2a", placeless.post(), placeless.fetch(), kGo));
+
+  ShareRoblox stubborn;
+  stubborn.status = 403;
+  const Result<std::string> denied = ResolveServerShare("4f2a", stubborn.post(), stubborn.fetch(), kGo);
+  ASSERT_FALSE(denied);
+  EXPECT_EQ(stubborn.posts.size(), 2u) << "no second retry";
 }
 
 TEST_F(ServerHistoryTest, TheJoinsCodesRoundTrip) {

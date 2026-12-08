@@ -35,6 +35,11 @@ This file lists Nightcap Mac's releases.
 - **New releases show right away:** Nightcap is checked every time the launcher opens, instead of at most once
   every six hours, and again, with Roblox, when a game started from the launcher closes. A Roblox that came out
   while you played waits for Download, unless yours can no longer join games.
+- **Join button:** The Servers page's join field has a Join button, so pressing Enter is no longer the only
+  way to join.
+- **Private server share links:** Links from a private server's Copy link button
+  (`roblox.com/share?code=…&type=Server`) join that server. Nightcap asks Roblox which server the link is for,
+  using your Roblox sign-in, only when you press Join on one.
 
 ## 0.1.1 - 2026-12-07
 

@@ -30,6 +30,7 @@ Reply Route(const std::string& path) {
   if (path == "/big") return {200, std::string(4096, 'x')};
   if (path == "/large") return {200, std::string(kDefaultHttpBodyLimit * 2, 'y')};
   if (path == "/hang") return {200, {}, true};
+  if (path == "/token") return {403, "", false, "x-csrf-token: t0ken\r\n"};
   return {500, {}};
 }
 
@@ -266,6 +267,40 @@ TEST_F(HttpClientTest, AHeaderSinkThatRefusesStopsBeforeTheBody) {
   EXPECT_EQ(got.error().kind, HttpErrorKind::kTransport);
   EXPECT_EQ(got.error().curl_code, 23);
   EXPECT_FALSE(body_seen);
+}
+
+TEST_F(HttpClientTest, APostSendsItsBodyAndHeadersForThatRequestOnly) {
+  HttpClient client(Trusting());
+  const HttpResult posted =
+      client.Post(server_.Url("/ok"), {R"({"linkId":"4f2a"})", {"Content-Type: application/json", "X-Test: yes"}});
+  ASSERT_TRUE(posted) << DescribeHttpError(posted.error());
+  EXPECT_EQ(posted->body, R"({"city":"Ashburn"})");
+  EXPECT_TRUE(server_.last_head().starts_with("POST /ok ")) << server_.last_head();
+  EXPECT_NE(server_.last_head().find("X-Test: yes"), std::string::npos);
+  EXPECT_NE(server_.last_head().find("Accept: application/json"), std::string::npos) << "the client's own headers too";
+  EXPECT_EQ(server_.last_body(), R"({"linkId":"4f2a"})");
+
+  ASSERT_TRUE(client.Get(server_.Url("/ok")));
+  EXPECT_TRUE(server_.last_head().starts_with("GET /ok ")) << server_.last_head();
+  EXPECT_EQ(server_.last_head().find("X-Test"), std::string::npos) << "a post's headers stay with it";
+}
+
+TEST_F(HttpClientTest, AHeaderOnlySinkSeesTheHeadersOfARefusal) {
+  HttpClient client(Trusting());
+  Captured captured;
+  HttpSink sink;
+  sink.on_header = [&](std::string_view line) {
+    captured.headers.emplace_back(line);
+    return true;
+  };
+  const HttpResult posted = client.Post(server_.Url("/token"), {"{}", {}}, &sink);
+  ASSERT_FALSE(posted);
+  EXPECT_EQ(posted.error().status, 403);
+  EXPECT_TRUE(captured.Saw("x-csrf-token: t0ken"));
+
+  const HttpResult got = client.Get(server_.Url("/ok"), sink);
+  ASSERT_TRUE(got);
+  EXPECT_EQ(got->body, R"({"city":"Ashburn"})") << "without on_body the body is kept";
 }
 
 TEST_F(HttpClientTest, StreamingKeepsTheBodyLimit) {
