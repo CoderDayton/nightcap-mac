@@ -11,6 +11,9 @@ This file lists Nightcap Mac's releases.
   less while new effects and areas load. `NIGHTCAP_PIPELINE_WARM=0` turns it off.
 - **CPU cores setting:** Graphics → Tuning has a slider for how many CPU threads the game may use, fastest
   cores first. Roblox is told the same number, so it doesn't crowd extra workers onto the cores it has.
+- **Lighter frame recording:** Metal calls are recorded for the encode thread with less work per call and no
+  per-frame table allocation. On CPUs with few cores, where the game and the encode thread share a core, a
+  busy frame's encode finishes about 2.5% sooner.
 
 ### Game and graphics
 
