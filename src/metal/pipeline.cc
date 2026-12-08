@@ -3,8 +3,14 @@
 
 #include "nightcap/metal/pipeline.h"
 
+#include <pthread.h>
+
 #include <algorithm>
+#include <condition_variable>
+#include <cstdlib>
+#include <deque>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "bloom_scale.h"
@@ -170,6 +176,75 @@ void DestroyAll(const Device& device, auto& pipelines) {
   for (const auto& [key, pipeline] : pipelines) vkDestroyPipeline(device.vulkan().device(), pipeline, nullptr);
 }
 
+// One thread that makes pipelines ahead of their first draw. It is never
+// destroyed; at exit it stops and leaves what is still queued unmade.
+class Warmer final {
+ public:
+  static Warmer& Get() {
+    static auto* const warmer = new Warmer();
+    return *warmer;
+  }
+
+  void Push(std::shared_ptr<RenderPipeline> pipeline) {
+    {
+      const std::lock_guard guard(lock_);
+      if (stopping_) return;
+      queue_.push_back(std::move(pipeline));
+      ++pushed_;
+    }
+    wake_.notify_one();
+  }
+
+  void Await() {
+    std::unique_lock guard(lock_);
+    const std::uint64_t upto = pushed_;
+    settled_.wait(guard, [&] { return done_ >= upto || stopping_; });
+  }
+
+ private:
+  Warmer() {
+    thread_ = std::thread([this] { Run(); });
+    std::atexit([] { Get().Stop(); });
+  }
+
+  void Stop() {
+    {
+      const std::lock_guard guard(lock_);
+      stopping_ = true;
+    }
+    wake_.notify_all();
+    settled_.notify_all();
+    if (thread_.joinable() && thread_.get_id() != std::this_thread::get_id()) thread_.join();
+  }
+
+  void Run() {
+    pthread_setname_np(pthread_self(), "nightcap-warm");
+    std::unique_lock guard(lock_);
+    for (;;) {
+      wake_.wait(guard, [&] { return stopping_ || !queue_.empty(); });
+      if (stopping_) return;
+      std::shared_ptr<RenderPipeline> pipeline = std::move(queue_.front());
+      queue_.pop_front();
+      guard.unlock();
+      // A failure here is the draw's to report; it makes the same call.
+      (void)pipeline->Get({});
+      pipeline.reset();
+      guard.lock();
+      ++done_;
+      settled_.notify_all();
+    }
+  }
+
+  std::mutex lock_;
+  std::condition_variable wake_;
+  std::condition_variable settled_;
+  std::deque<std::shared_ptr<RenderPipeline>> queue_;
+  std::uint64_t pushed_ = 0;
+  std::uint64_t done_ = 0;
+  bool stopping_ = false;
+  std::thread thread_;
+};
+
 }  // namespace
 
 Result<std::unique_ptr<Sampler>> Sampler::Create(std::shared_ptr<Device> device, const SamplerDescriptor& descriptor) {
@@ -292,14 +367,36 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
 
 RenderPipeline::~RenderPipeline() { DestroyAll(*layout_.device, made_); }
 
+// Each variant is made outside the lock, so a draw needing one variant never
+// waits on another's build; a second caller for the same one waits for it.
 Result<VkPipeline> RenderPipeline::Get(const RenderVariant& variant) {
   const std::uint32_t key = VariantKey(*layout_.device, variant);
-  const std::lock_guard guard(lock_);
+  const std::uint32_t bit = 1U << key;
+  std::unique_lock guard(lock_);
+  built_.wait(guard, [&] { return (building_ & bit) == 0; });
   if (const auto found = made_.find(key); found != made_.end()) return found->second;
-  NIGHTCAP_TRY(pipeline, Make(key));
-  made_.emplace(key, pipeline);
-  return pipeline;
+  building_ |= bit;
+  guard.unlock();
+  Result<VkPipeline> made = Make(key);
+  guard.lock();
+  building_ &= ~bit;
+  if (made) made_.emplace(key, *made);
+  guard.unlock();
+  built_.notify_all();
+  return made;
 }
+
+bool RenderPipeline::Made(const RenderVariant& variant) {
+  const std::uint32_t key = VariantKey(*layout_.device, variant);
+  const std::lock_guard guard(lock_);
+  return made_.contains(key);
+}
+
+void RenderPipeline::Warm(std::shared_ptr<RenderPipeline> pipeline) {
+  if (pipeline != nullptr) Warmer::Get().Push(std::move(pipeline));
+}
+
+void RenderPipeline::AwaitWarmed() { Warmer::Get().Await(); }
 
 Result<VkPipeline> RenderPipeline::Make(std::uint32_t key) const {
   std::vector<VkPipelineShaderStageCreateInfo> stages;
