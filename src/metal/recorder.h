@@ -289,37 +289,51 @@ class Recorder {
   void Drop();
 
  private:
+  // What this buffer has referenced so far. The table is borrowed from the
+  // recording thread and handed back at commit or drop, emptied by moving
+  // to its next era: a slot written in an earlier era reads as empty.
   class Seen {
    public:
+    Seen() = default;
+    Seen(const Seen&) = delete;
+    Seen& operator=(const Seen&) = delete;
+    ~Seen() { Free(); }
+
     std::uint32_t Find(const void* key) const {
-      if (slots_.empty()) return 0;
-      const std::size_t mask = slots_.size() - 1;
+      if (table_ == nullptr) return 0;
+      const std::size_t mask = table_->slots.size() - 1;
       for (std::size_t at = Spot(key) & mask;; at = (at + 1) & mask) {
-        const Slot& slot = slots_[at];
+        const Slot& slot = table_->slots[at];
+        if (slot.era != table_->era) return 0;
         if (slot.key == key) return slot.index;
-        if (slot.key == nullptr) return 0;
       }
     }
     void Add(const void* key, std::uint32_t index);
     // Client threads without an autorelease pool leak committed buffers,
     // so a committed recorder keeps no table.
-    void Free() {
-      slots_ = {};
-      used_ = 0;
-    }
+    void Free();
 
-   private:
     struct Slot {
       const void* key = nullptr;
       std::uint32_t index = 0;
+      std::uint32_t era = 0;
     };
+    struct Table {
+      std::vector<Slot> slots;
+      std::size_t used = 0;
+      std::uint32_t era = 1;
+    };
+
+   private:
     static std::size_t Spot(const void* key) {
       return static_cast<std::size_t>((reinterpret_cast<std::uintptr_t>(key) >> 4) * 0x9E3779B97F4A7C15ULL >> 32);
     }
-    void Place(const void* key, std::uint32_t index);
+    static constexpr std::size_t kSpareTables = 4;
+    // The calling thread's spare tables, or null once the thread is ending.
+    static std::vector<std::unique_ptr<Table>>* Spares();
+    static void Place(Table& table, const void* key, std::uint32_t index);
 
-    std::vector<Slot> slots_;
-    std::size_t used_ = 0;
+    std::unique_ptr<Table> table_;
   };
 
   static std::uint32_t Narrow(std::uint64_t value) {

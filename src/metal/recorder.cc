@@ -292,24 +292,60 @@ void Chunk::Clear() {
   drop = false;
 }
 
-void Recorder::Seen::Place(const void* key, std::uint32_t index) {
-  const std::size_t mask = slots_.size() - 1;
+namespace {
+thread_local bool t_spares_gone = false;
+}
+
+std::vector<std::unique_ptr<Recorder::Seen::Table>>* Recorder::Seen::Spares() {
+  struct Kept {
+    std::vector<std::unique_ptr<Table>> tables;
+    ~Kept() { t_spares_gone = true; }
+  };
+  if (t_spares_gone) return nullptr;
+  thread_local Kept kept;
+  return &kept.tables;
+}
+
+void Recorder::Seen::Place(Table& table, const void* key, std::uint32_t index) {
+  const std::size_t mask = table.slots.size() - 1;
   std::size_t at = Spot(key) & mask;
-  while (slots_[at].key != nullptr) at = (at + 1) & mask;
-  slots_[at] = {key, index};
+  while (table.slots[at].era == table.era) at = (at + 1) & mask;
+  table.slots[at] = {key, index, table.era};
 }
 
 void Recorder::Seen::Add(const void* key, std::uint32_t index) {
-  if (slots_.empty()) slots_.resize(1024);
-  if ((used_ + 1) * 2 > slots_.size()) {
-    std::vector<Slot> old(slots_.size() * 2);
-    old.swap(slots_);
-    for (const Slot& slot : old) {
-      if (slot.key != nullptr) Place(slot.key, slot.index);
+  if (table_ == nullptr) {
+    if (std::vector<std::unique_ptr<Table>>* const spares = Spares(); spares != nullptr && !spares->empty()) {
+      table_ = std::move(spares->back());
+      spares->pop_back();
+    } else {
+      table_ = std::make_unique<Table>();
+      table_->slots.resize(1024);
     }
   }
-  Place(key, index);
-  ++used_;
+  Table& table = *table_;
+  if ((table.used + 1) * 2 > table.slots.size()) {
+    std::vector<Slot> old(table.slots.size() * 2);
+    old.swap(table.slots);
+    for (const Slot& slot : old) {
+      if (slot.era == table.era) Place(table, slot.key, slot.index);
+    }
+  }
+  Place(table, key, index);
+  ++table.used;
+}
+
+void Recorder::Seen::Free() {
+  if (table_ == nullptr) return;
+  table_->used = 0;
+  if (++table_->era == 0) {
+    std::ranges::fill(table_->slots, Slot{});
+    table_->era = 1;
+  }
+  if (std::vector<std::unique_ptr<Table>>* const spares = Spares(); spares != nullptr && spares->size() < kSpareTables) {
+    spares->push_back(std::move(table_));
+  }
+  table_.reset();
 }
 
 Recorder::Recorder(std::unique_ptr<CommandBuffer> target)
