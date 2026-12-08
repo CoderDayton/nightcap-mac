@@ -595,6 +595,48 @@ int probe_editor_read_only(void) {
   return 0;
 }
 
+// RobloxPlayer's InputMethodHandler: each selection change commits the whole
+// string, then a main-queue task empties it; changes before that task runs are
+// ignored.
+@interface NSTextView (Replace)
+- (void)replaceCharactersInRange:(NSRange)range withString:(id)string;
+@end
+typedef struct dispatch_queue_s* dispatch_queue_t;
+extern struct dispatch_queue_s _dispatch_main_q;
+void dispatch_async_f(dispatch_queue_t, void*, void (*)(void*));
+
+static int g_composed;
+static BOOL g_composer_clearing;
+
+static void composer_clear(void* view) {
+  [(id)view replaceCharactersInRange:(NSRange){0, [[(id)view string] length]} withString:@""];
+  g_composer_clearing = NO;
+}
+
+@interface Composer : NSTextView
+@end
+@implementation Composer
+- (void)textViewDidChangeSelection:(id)notification {
+  if (g_composer_clearing) return;
+  id text = [self string];
+  if ([text length] == 0) return;
+  for (NSUInteger i = 0; i < [text length]; ++i) g_composed = g_composed * 256 + [text characterAtIndex:i];
+  g_composer_clearing = YES;
+  dispatch_async_f(&_dispatch_main_q, self, composer_clear);
+}
+@end
+
+int probe_composer_setup(void) {
+  id composer = [[Composer alloc] initWithFrame:(NSRect){{0, 0}, {100, 20}}];
+  [composer setDelegate:composer];
+  [[g_window contentView] addSubview:composer];
+  g_composed = 0;
+  g_composer_clearing = NO;
+  return [g_window makeFirstResponder:composer];
+}
+// Everything committed so far, one byte per character.
+int probe_composed(void) { return g_composed; }
+
 @interface NSTextField : NSView
 + (id)labelWithString:(id)text;
 @end

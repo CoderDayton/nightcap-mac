@@ -602,6 +602,45 @@ TEST_F(DarwinAppKitTextInput, ShiftedAndAltGrTextComesThroughAsTyped) {
   EXPECT_EQ(at(2), 0x20ac);
 }
 
+class DarwinAppKitComposer : public DarwinAppKit {
+ protected:
+  void SetUp() override {
+    DarwinAppKit::SetUp();
+    ASSERT_EQ(call("_probe_composer_setup"), 1);
+  }
+
+  // Every event in one poll, as fast typing arrives within a frame.
+  void together(std::vector<appkit::RawEvent> events) {
+    for (appkit::RawEvent& event : events) {
+      event.window = window_;
+      backend()->inject(std::move(event));
+    }
+    call("_probe_pump");
+    call("_probe_pump");
+  }
+
+  static appkit::RawEvent typed(appkit::EventKind kind, const char* text) {
+    appkit::RawEvent event;
+    event.kind = kind;
+    event.text = text;
+    return event;
+  }
+};
+
+TEST_F(DarwinAppKitComposer, TextTypedWithinOnePollIsAllCommitted) {
+  together({typed(appkit::EventKind::kTextInput, "a"), typed(appkit::EventKind::kTextInput, "b")});
+  EXPECT_EQ(call("_probe_composed"), 'a' * 256 + 'b');
+}
+
+TEST_F(DarwinAppKitComposer, KeysCarryingTextWithinOnePollAreAllCommitted) {
+  appkit::RawEvent a = typed(appkit::EventKind::kKeyDown, "a");
+  a.key = 0;
+  appkit::RawEvent slash = typed(appkit::EventKind::kKeyDown, "/");
+  slash.key = 44;
+  together({a, slash});
+  EXPECT_EQ(call("_probe_composed"), 'a' * 256 + '/');
+}
+
 struct AlertLog {
   std::mutex lock;
   std::vector<AlertRequest> asked;
