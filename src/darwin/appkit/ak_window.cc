@@ -33,6 +33,8 @@
 #include "nightcap/platform/input/gamepad.h"
 #include "nightcap/platform/mac_keys.h"
 #include "graphics/metal.h"
+#include "libsystem/file_overlay.h"
+#include "window/stock_cursors.h"
 #include "window/window.h"
 
 namespace nightcap::darwin::appkit {
@@ -41,6 +43,9 @@ namespace {
 
 std::atomic<bool> g_in_game{false};
 std::atomic<void (*)()> g_back{nullptr};
+std::atomic<bool> g_system_cursors{false};
+// Filled before the client starts, then only read.
+window::StockCursors g_stock_cursors;
 
 using platform::IsModifierScancode;
 using platform::KeyText;
@@ -201,7 +206,9 @@ public:
         window::host::AwaitEvents(timeout_ms);
         {
             const graphics::pacing::MainScope scope("publish cursor");
-            window::host::ShowRobloxCursor(cursor_shape_, cursor_image_, cursor_hidden_);
+            const bool desktop = cursor_stock_ && g_system_cursors.load(std::memory_order_relaxed);
+            window::host::ShowRobloxCursor(desktop ? *cursor_stock_ : cursor_shape_, desktop ? nullptr : cursor_image_,
+                                           cursor_hidden_);
         }
         out_ = &out;
         {
@@ -251,15 +258,15 @@ public:
             last_cursor_kind_ = shape;
         }
         cursor_image_.reset();
+        cursor_stock_.reset();
         if (shape == 3 && rgba != nullptr && width > 0 && height > 0) {
-            if (system_cursors) {
-                if (const std::optional<window::CursorShape> stand_in = stand_in_shape(rgba, width, height)) {
-                    cursor_shape_ = *stand_in;
-                    return;
-                }
-            }
             cursor_shape_ = window::CursorShape::kCustom;
             cursor_image_ = custom_cursor(rgba, width, height, hot_x, hot_y);
+            if (cursor_image_ != matched_image_) {
+                matched_image_ = cursor_image_;
+                matched_stock_ = g_stock_cursors.Match(*cursor_image_);
+            }
+            cursor_stock_ = matched_stock_;
         } else {
             cursor_shape_ = shape == 1   ? window::CursorShape::kText
                             : shape == 2 ? window::CursorShape::kPointer
@@ -411,31 +418,14 @@ private:
     window::CursorImagePtr last_custom_;
     window::CursorShape cursor_shape_ = window::CursorShape::kArrow;
     window::CursorImagePtr cursor_image_;
+    std::optional<window::CursorShape> cursor_stock_;
+    window::CursorImagePtr matched_image_;
+    std::optional<window::CursorShape> matched_stock_;
     bool cursor_hidden_ = false;
     bool mouse_lock_registered_ = false;
     std::atomic<float> pointer_x_{0.0F};
     std::atomic<float> pointer_y_{0.0F};
     int last_cursor_kind_ = -1;
-
-public:
-    bool system_cursors = false;
-
-private:
-    static std::optional<window::CursorShape> stand_in_shape(const unsigned char* rgba, int width, int height) {
-        constexpr unsigned char kTag[] = {1, 2, 3};
-        unsigned char seen[4] = {};
-        std::size_t count = 0;
-        const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
-        for (std::size_t i = 3; i < size; i += 4) {
-            if (rgba[i] == 0) continue;
-            if (count == std::size(seen)) return std::nullopt;
-            seen[count++] = rgba[i];
-        }
-        if (count != std::size(seen) || !std::equal(std::begin(kTag), std::end(kTag), seen)) return std::nullopt;
-        if (seen[3] == 1) return window::CursorShape::kArrow;
-        if (seen[3] == 2) return window::CursorShape::kText;
-        return std::nullopt;
-    }
 };
 
 }  // namespace
@@ -449,9 +439,16 @@ void set_back_action(void (*back)()) { g_back.store(back); }
 
 void set_game_title(std::string title) { window::host::SetGameTitle(std::move(title)); }
 
-std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state, bool system_cursors) {
+void set_system_cursors(bool on) { g_system_cursors.store(on, std::memory_order_relaxed); }
+
+bool add_stock_cursor(const std::filesystem::path& guest_png, bool text) {
+    std::string storage;
+    return g_stock_cursors.Add(overlay_read_path(guest_png.c_str(), storage),
+                               text ? window::CursorShape::kText : window::CursorShape::kArrow);
+}
+
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state) {
     auto backend = std::make_unique<SdlBackend>();
-    backend->system_cursors = system_cursors;
     if (!backend->init(window_state)) return nullptr;
     return backend;
 }
@@ -461,7 +458,9 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_st
 #else
 
 namespace nightcap::darwin::appkit {
-std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&, bool) { return nullptr; }
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&) { return nullptr; }
+void set_system_cursors(bool) {}
+bool add_stock_cursor(const std::filesystem::path&, bool) { return false; }
 void set_game_session_active(bool) {}
 void set_back_action(void (*)()) {}
 void set_game_title(std::string) {}

@@ -41,12 +41,11 @@ struct ReplacementOverlay {
 };
 
 // Every client file under `resources` that a picked file stands in for.
-// Cursors are left out while `system_cursor` is on.
 // Opens every pick in the plan and points it at /proc/self/fd, so the game keeps reading the
 // files it started with after Settings replaces or removes them. The files stay open for the
 // life of the process; a pick that cannot be opened keeps its path.
 std::vector<ReplacementOverlay> HoldReplacementOverlays(std::vector<ReplacementOverlay> plan);
 std::vector<ReplacementOverlay> PlanReplacementOverlays(const std::filesystem::path& store,
-                                                        const std::filesystem::path& resources, bool system_cursor);
+                                                        const std::filesystem::path& resources);
 
 }

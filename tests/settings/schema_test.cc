@@ -344,6 +344,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "launcher.text_size",
                         "launcher.desktop_colors",
                         "launcher.reopen_after_game",
+                        "input.system_cursor",
                         "input.controller_deadzone",
                         "performance.memory_limit_mb",
                         "graphics.sharpness",

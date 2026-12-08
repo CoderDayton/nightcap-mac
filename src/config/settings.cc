@@ -38,6 +38,7 @@ bool SameDiscordDisplay(const DiscordRpcSettings& a, const DiscordRpcSettings& b
 bool GameFollowsLive(std::string_view key) {
     constexpr std::string_view kKeys[] = {
         "input.controller_deadzone",
+        "input.system_cursor",
         "performance.memory_limit_mb",
         "graphics.sharpness",
         "vr.frame_rate_limit",

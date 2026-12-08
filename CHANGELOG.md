@@ -10,6 +10,8 @@ This file lists Nightcap Mac's releases.
   view, as the game's own cursor does, and is still there when you zoom back out.
 - **Alt-tab leaves the pointer where it was:** Switching away while the game holds the mouse leaves the pointer at the
   centre in first person, or where a drag began, instead of at an edge or corner of the window.
+- **System cursor switches while you play:** Turning it on or off changes the cursor in the running game, without a
+  restart.
 
 ### Roblox
 
