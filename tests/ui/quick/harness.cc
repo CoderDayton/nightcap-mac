@@ -88,6 +88,40 @@ void Harness::settle() const {
   QTest::qWait(50);
 }
 
+void Harness::offerNightcap(const QString& latest, bool newer) {
+  const std::filesystem::path updater = scratch_.path() / "nightcap-updater";
+  test_support::WriteFile(updater, std::string("#!/bin/sh\necho '{\"latest\":\"") + latest.toStdString() +
+                                       "\",\"kind\":\"rpm\",\"newer\":" + (newer ? "true" : "false") + "}'\n");
+  std::filesystem::permissions(updater, std::filesystem::perms::owner_all);
+  backend_->nightcapUpdates()->set_updater(updater);
+  backend_->nightcapUpdates()->check();
+}
+
+void Harness::failNightcapCheck() {
+  const std::filesystem::path updater = scratch_.path() / "nightcap-updater";
+  test_support::WriteFile(updater, "#!/bin/sh\nexit 1\n");
+  std::filesystem::permissions(updater, std::filesystem::perms::owner_all);
+  backend_->nightcapUpdates()->set_updater(updater);
+  backend_->nightcapUpdates()->check();
+}
+
+void Harness::offerRoblox(const QString& answer) {
+  const std::filesystem::path current = scratch_.path() / "data" / "current.json";
+  const std::filesystem::path updater = scratch_.path() / "roblox-updater";
+  if (answer.isEmpty()) {
+    std::filesystem::remove(current);
+  } else {
+    test_support::WriteFile(current, R"({"version_name":"0.748.0.1","client_version":"version-aa"})");
+  }
+  test_support::WriteFile(updater, "#!/bin/sh\necho '" +
+                                       (answer.isEmpty() ? std::string("missing - 0.750.0.1") : answer.toStdString()) +
+                                       "'\n");
+  std::filesystem::permissions(updater, std::filesystem::perms::owner_all);
+  backend_->updates()->set_updater(updater);
+  backend_->updates()->load();
+  backend_->updates()->Assess(false);
+}
+
 void Setup::qmlEngineAvailable(QQmlEngine* engine) {
   engine->rootContext()->setContextProperty(QStringLiteral("harness"), new Harness(engine));
 }

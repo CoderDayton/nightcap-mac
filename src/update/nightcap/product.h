@@ -4,7 +4,6 @@
 #ifndef NIGHTCAP_UPDATE_NIGHTCAP_PRODUCT_H_
 #define NIGHTCAP_UPDATE_NIGHTCAP_PRODUCT_H_
 
-#include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
@@ -19,8 +18,6 @@
 namespace nightcap::update {
 
 inline constexpr char kLatestReleaseUrl[] = "https://api.github.com/repos/CoderDayton/nightcap-mac/releases/latest";
-// GitHub allows 60 unauthenticated API requests an hour per address.
-inline constexpr std::chrono::hours kCheckInterval{6};
 
 struct NightcapEnvironment {
   Path config_file;
@@ -84,7 +81,8 @@ class NightcapProduct final : public Product {
   CleanupTally CleanStale(RunContext& context) override;
   void CollectExtras(RunContext& context) override;
 
-  // Asks GitHub at most every kCheckInterval unless `force`; otherwise answers from the last check.
+  // Asks GitHub. When it can't be reached (or refuses: 60 unauthenticated requests an hour per address), the last
+  // answer stands in, unless `force`.
   Result<NightcapStatus> Check(bool force);
 
   // A run that ended with a release newer than the running one in place, by this run or an earlier one.
