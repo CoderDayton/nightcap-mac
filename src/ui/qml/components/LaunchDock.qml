@@ -47,7 +47,8 @@ Rectangle {
             ? (dock.nightcap.newer ? "needsNightcapOut" : dock.nightcap.latest !== "" ? "needsNightcap" : "needsNightcapUnknown")
         : dock.tooOld ? "tooOld"
         // A build that failed its test launch leaves the line to the Nightcap that may run it.
-        : dock.updates.newer !== "" && !(dock.updates.newestRejected && dock.nightcap.newer) ? "robloxNew"
+        : dock.updates.newer !== "" && !(dock.updates.newestRejected && dock.nightcap.newer)
+            && !dock.updates.rejectionSeen ? "robloxNew"
         : dock.nightcap.restartNeeded ? "nightcapRestart"
         : dock.nightcap.installing ? "nightcapInstalling"
         : dock.nightcap.installFailed ? "nightcapFailed"
@@ -63,7 +64,8 @@ Rectangle {
         case "restarting": return [qsTr("Restarting Nightcap…"), "", "busy"]
         case "running":
             return [dock.restart.pending > 0 ? dock.restart.text : qsTr("Nightcap is running"),
-                    dock.tooOld || roblox !== "" && !dock.backend.robloxWaits ? qsTr("It installs once the game closes") : "",
+                    dock.tooOld || roblox !== "" && !dock.backend.robloxWaits && !dock.updates.rejectionSeen
+                        ? qsTr("It installs once the game closes") : "",
                     "busy"]
         case "noGame": return [qsTr("Nightcap's game program wasn't found"), "", "bad"]
         case "looking": return [qsTr("Looking for Roblox…"), "", "plain"]

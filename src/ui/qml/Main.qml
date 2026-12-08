@@ -204,6 +204,26 @@ QQC2.ApplicationWindow {
         desktop: window.backend.desktop
     }
     Ask {
+        id: rejectedNotice
+
+        readonly property string build: window.backend.updates.rejectionNotice
+        // Held while open: reading the notice clears `build`.
+        property string shown: ""
+
+        objectName: "rejectedNotice"
+        heading: qsTr("Roblox %1 can't run yet").arg(rejectedNotice.shown)
+        text: qsTr("Nightcap tried it before switching and it didn't start, so you're still on Roblox %1, which joins games as usual. Once Nightcap updates, it tries Roblox %2 again.")
+            .arg(window.backend.updates.installedName).arg(rejectedNotice.shown)
+        rejectText: ""
+        onBuildChanged: {
+            if (rejectedNotice.build === "")
+                return
+            rejectedNotice.shown = rejectedNotice.build
+            rejectedNotice.open()
+        }
+        onClosed: window.backend.updates.noticeSeen()
+    }
+    Ask {
         id: updatingGuard
 
         objectName: "updatingGuard"

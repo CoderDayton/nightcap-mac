@@ -5,11 +5,20 @@
 
 #include <QLocale>
 
+#include <fstream>
+#include <string>
 #include <utility>
 
 #include "bridge/value_convert.h"
 
 namespace nightcap::ui {
+
+namespace {
+
+// The last rejected build the launcher told about.
+std::filesystem::path NoticeFile(const std::filesystem::path& data_root) { return data_root / "rejection-noticed"; }
+
+}
 
 UpdatesController::UpdatesController(std::filesystem::path data_root, std::optional<std::filesystem::path> updater,
                                      Worker* worker, QObject* parent)
@@ -20,6 +29,9 @@ UpdatesController::UpdatesController(std::filesystem::path data_root, std::optio
       job_(new UpdaterJob(this)) {
     connect(job_, &UpdaterJob::changed, this, &UpdatesController::changed);
     connect(job_, &UpdaterJob::finished, this, &UpdatesController::OnFinished);
+    std::string noticed;
+    if (std::ifstream file(NoticeFile(data_root_)); file) std::getline(file, noticed);
+    noticed_ = ToQString(noticed);
 }
 
 QString UpdatesController::installed() const {
@@ -143,6 +155,14 @@ void UpdatesController::OnFinished(bool ok, const QString& error) {
 
 void UpdatesController::dismissDownloadError() {
     download_error_.clear();
+    emit changed();
+}
+
+void UpdatesController::noticeSeen() {
+    const QString shown = rejectionNotice();
+    if (shown.isEmpty()) return;
+    noticed_ = shown;
+    std::ofstream(NoticeFile(data_root_), std::ios::trunc) << noticed_.toStdString() << '\n';
     emit changed();
 }
 

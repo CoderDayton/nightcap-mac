@@ -2,6 +2,15 @@
   "schema_version": 1,
   "profiles": [
     {
+      "version_name": "0.750.0.7502041",
+      "client_version": "version-9dfb6a41b3924b16",
+      "macho_uuid": "98d2c4e692fd39d1a917e1590a4e084b",
+      "executable_sha256": "f38deb6d00040b9fd589b1ccde028b6909975072dc3ceade782ec24dc1ae7d9a",
+      "status": "supported",
+      "default_allowed": true,
+      "reason": "Every client patch finds its byte pattern in this build once the FRM profile setup allows another register and stack slot; passes the update test launch."
+    },
+    {
       "version_name": "0.749.0.7491426",
       "client_version": "version-b1d67a8b6a484cff",
       "macho_uuid": "2ca25a45d06532b1a1e585efdf130b3c",

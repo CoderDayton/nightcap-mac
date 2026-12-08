@@ -30,6 +30,8 @@ class UpdatesController : public QObject {
     Q_PROPERTY(bool required READ required NOTIFY changed)
     Q_PROPERTY(bool needsNightcap READ needsNightcap NOTIFY changed)
     Q_PROPERTY(bool newestRejected READ newestRejected NOTIFY changed)
+    Q_PROPERTY(QString rejectionNotice READ rejectionNotice NOTIFY changed)
+    Q_PROPERTY(bool rejectionSeen READ rejectionSeen NOTIFY changed)
     Q_PROPERTY(bool canCheck READ canCheck NOTIFY changed)
     Q_PROPERTY(bool checking READ checking NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
@@ -65,6 +67,15 @@ public:
     bool needsNightcap() const { return required() && assessment_->newest_rejected; }
     bool newestRejected() const { return assessment_ && assessment_->newest_rejected; }
     QString newest() const { return assessment_ ? QString::fromStdString(assessment_->newest) : QString(); }
+    // The newest build, once: it failed its test launch while the installed one still joins games.
+    QString rejectionNotice() const {
+        if (!assessment_ || assessment_->state != "available" || !newestRejected() || newest() == noticed_) return {};
+        return newest();
+    }
+    // That notice was read: Home stops offering the build until a Nightcap update lets it be tried again.
+    bool rejectionSeen() const {
+        return assessment_ && assessment_->state == "available" && newestRejected() && newest() == noticed_;
+    }
     // "missing", "current", "available" or "required"; empty until a check answers.
     QString state() const { return assessment_ ? QString::fromStdString(assessment_->state) : QString(); }
     bool canCheck() const { return updater_.has_value() && !checking_ && !job_->running(); }
@@ -84,6 +95,8 @@ public:
     Q_INVOKABLE void dismiss();
     Q_INVOKABLE void download();
     Q_INVOKABLE void dismissDownloadError();
+    // Remembers the notice was read, across launcher starts.
+    Q_INVOKABLE void noticeSeen();
     // Asks quietly: online when the launcher opens, offline after the installed files change.
     void Assess(bool online);
     // Installs without a click: keeps a rollback and skips a build that already failed its test launch.
@@ -115,6 +128,7 @@ private:
     QString newer_;
     UpdaterJob* job_;
     QString download_error_;
+    QString noticed_;
 };
 
 }
