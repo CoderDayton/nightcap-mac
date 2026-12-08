@@ -62,6 +62,11 @@
   </content_rating>
 
   <releases>
+    <release version="0.1.2" date="2026-12-08">
+      <description>
+        <p>Less stutter in new games and lighter frame recording. Adds renderer and CPU core settings, an update banner, a Join button and private server share links. Fixes dropped letters when typing fast in chat and Flatpak game settings resetting.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-07">
       <description>
         <p>Fixes speckled textures on some Intel GPUs, the cursor offset after going fullscreen on Wayland, and desktop crashes on wlroots compositors. Adds a setting for how often the overlay updates.</p>
