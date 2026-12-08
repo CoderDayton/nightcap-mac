@@ -1,0 +1,6 @@
+# Formatting-only commits. git blame skips them with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# GitHub's blame view reads this file on its own.
+
+# chore(format): reformat C++ with 4-space indents
+df35de0fa9581c628be6c8f1f8f0d657e1b791d8
