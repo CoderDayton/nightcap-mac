@@ -38,6 +38,15 @@ TEST(LogSanitizerTest, KeepsDiagnosticLinesAndDropsSecrets) {
   }
 }
 
+TEST(LogSanitizerTest, KeepsVrLines) {
+  const std::string kept = SanitizeSupportLog(
+      "[vr] playing in the headset through SteamVR/OpenXR\n"
+      "[vr] session created, stage space\n",
+      "/home/u");
+  EXPECT_NE(kept.find("[vr] playing in the headset through SteamVR/OpenXR"), std::string::npos);
+  EXPECT_NE(kept.find("[vr] session created, stage space"), std::string::npos);
+}
+
 TEST(LogSanitizerTest, LeavesFailedRequestBodiesOutOfBundles) {
   EXPECT_EQ(SanitizeSupportLog("[nightcap] HTTP 404 from users.roblox.com/v1/users/12345: {\"errors\":[]}\n", "/home/u"),
             "");
@@ -83,7 +92,7 @@ TEST(LogSanitizerTest, NeverEmitsASecretFromTheCorpus) {
       "roblox-player:1+launchmode:play+gameinfo:{}+placelauncherurl:x", "authenticationTicket={}",
       "openURLs:roblox-player:1+gameinfo:{}"};
   const std::vector<std::string> markers = {"[FATAL] ", "[window] ", "[vulkan] ", "nightcap: ", "  rip 0x1 ",
-                                            "[nightcap] version=1 ", "[perf] "};
+                                            "[nightcap] version=1 ", "[perf] ", "[vr] "};
   std::mt19937 random(20261118);
   for (int round = 0; round < 2000; ++round) {
     std::string tail;

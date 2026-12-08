@@ -11,11 +11,11 @@ namespace {
 constexpr std::array<std::string_view, 7> kSecretMarkers = {
     ".ROBLOSECURITY", "Authorization:", "authenticationTicket", "roblox-player:", "gameinfo:", "http://", "https://"};
 
-constexpr std::array<std::string_view, 18> kKeptMarkers = {
+constexpr std::array<std::string_view, 19> kKeptMarkers = {
     "[FATAL]",          "[window]",           "[vulkan]",          "[metal]",           "[input]",
     "[perf]",           "[native-updater]",   "[nightcap] version=", "[nightcap] patch ", "[nightcap] AppKit:",
     " unbound imports", "nightcap objc:",     "nightcap:",         "  rip 0x",          "  frame 0x",
-    "  stack 0x",       "Segmentation fault", "core dumped"};
+    "  stack 0x",       "Segmentation fault", "core dumped",       "[vr]"};
 
 bool contains_any(std::string_view line, auto markers) {
   for (const std::string_view marker : markers) {
