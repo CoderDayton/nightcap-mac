@@ -57,12 +57,12 @@ void set_exit_observer(ExitObserver observer);
 void set_spawn_runner(std::vector<std::string> command);
 
 struct SpawnRequest {
-  std::string program;
-  std::vector<std::string> arguments;
-  std::vector<std::string> environment;
-  std::string directory;
-  bool search_path = false;
-  int input_fd = -1, output_fd = -1, error_fd = -1;
+    std::string program;
+    std::vector<std::string> arguments;
+    std::vector<std::string> environment;
+    std::string directory;
+    bool search_path = false;
+    int input_fd = -1, output_fd = -1, error_fd = -1;
 };
 
 // Starts a host process, wrapping Mach-O programs in the runner; returns an errno.

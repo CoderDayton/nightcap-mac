@@ -14,30 +14,29 @@
 #include <string_view>
 #include <thread>
 
-
 namespace nightcap::session {
 
 struct GameEvent {
-  enum class Kind {
-    kJoinRequest,
-    kJoining,
-    kServer,
-    kPlaying,
-    kLeft,
-    kJoinFailed,
-  };
-  Kind kind = Kind::kJoining;
-  std::int64_t place_id = 0;
-  std::string job_id{};
-  std::string address{};
-  std::uint16_t port = 0;
-  bool public_server = false;
-  std::string join_type{};
-  // A private or reserved join's codes, which a rejoin link repeats; kept only when link-safe.
-  std::string access_code{};
-  std::string link_code{};
-  std::string reason{};
-  double join_seconds = 0;
+    enum class Kind {
+        kJoinRequest,
+        kJoining,
+        kServer,
+        kPlaying,
+        kLeft,
+        kJoinFailed,
+    };
+    Kind kind = Kind::kJoining;
+    std::int64_t place_id = 0;
+    std::string job_id{};
+    std::string address{};
+    std::uint16_t port = 0;
+    bool public_server = false;
+    std::string join_type{};
+    // A private or reserved join's codes, which a rejoin link repeats; kept only when link-safe.
+    std::string access_code{};
+    std::string link_code{};
+    std::string reason{};
+    double join_seconds = 0;
 };
 
 std::optional<GameEvent> ParseGameEvent(std::string_view line);
@@ -46,32 +45,32 @@ std::optional<GameEvent> ParseGameEvent(std::string_view line);
 std::optional<std::string> PlaceLinkAfterFailedJoin(const GameEvent& request);
 
 class ClientLogTail final {
- public:
-  ClientLogTail() = default;
-  ~ClientLogTail();
-  ClientLogTail(const ClientLogTail&) = delete;
-  ClientLogTail& operator=(const ClientLogTail&) = delete;
+public:
+    ClientLogTail() = default;
+    ~ClientLogTail();
+    ClientLogTail(const ClientLogTail&) = delete;
+    ClientLogTail& operator=(const ClientLogTail&) = delete;
 
-  bool Start(std::filesystem::path folder, std::function<void(std::string_view)> on_line, std::string* error);
-  void Stop();
+    bool Start(std::filesystem::path folder, std::function<void(std::string_view)> on_line, std::string* error);
+    void Stop();
 
-  void PrepareForTesting(std::filesystem::path folder, std::function<void(std::string_view)> on_line);
-  void PollForTesting() { Poll(); }
+    void PrepareForTesting(std::filesystem::path folder, std::function<void(std::string_view)> on_line);
+    void PollForTesting() { Poll(); }
 
- private:
-  void Run();
-  void Poll();
+private:
+    void Run();
+    void Poll();
 
-  std::filesystem::path folder_;
-  std::function<void(std::string_view)> on_line_;
-  std::filesystem::file_time_type started_;
-  std::filesystem::path file_;
-  std::uintmax_t offset_ = 0;
-  std::map<std::filesystem::path, std::uintmax_t> offsets_;
-  std::string partial_;
-  std::atomic<bool> stop_{false};
-  std::thread worker_;
-  bool running_ = false;
+    std::filesystem::path folder_;
+    std::function<void(std::string_view)> on_line_;
+    std::filesystem::file_time_type started_;
+    std::filesystem::path file_;
+    std::uintmax_t offset_ = 0;
+    std::map<std::filesystem::path, std::uintmax_t> offsets_;
+    std::string partial_;
+    std::atomic<bool> stop_{false};
+    std::thread worker_;
+    bool running_ = false;
 };
 
 }

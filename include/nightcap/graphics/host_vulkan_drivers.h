@@ -20,10 +20,10 @@ std::vector<std::filesystem::path> VulkanDriverManifests();
 std::string VulkanDriverLibrary(const std::filesystem::path& manifest);
 
 struct DriverCheck {
-  enum class Outcome { kLoads, kFails, kUnknown };
-  Outcome outcome = Outcome::kUnknown;
-  std::vector<std::string> preloads;  // Host libraries to load first, dependencies before what needs them.
-  std::string error;
+    enum class Outcome { kLoads, kFails, kUnknown };
+    Outcome outcome = Outcome::kUnknown;
+    std::vector<std::string> preloads;  // Host libraries to load first, dependencies before what needs them.
+    std::string error;
 };
 
 // Loads `library` in a short-lived child. A library this process's linker can't find is looked up by

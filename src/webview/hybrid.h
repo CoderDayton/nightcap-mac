@@ -17,9 +17,9 @@ inline constexpr std::size_t kMaxHybridCallbackBytes = 1024;
 enum class HybridFeature { kCaptchaShown, kCaptchaSuccess };
 
 struct HybridEvent {
-  HybridFeature feature = HybridFeature::kCaptchaShown;
-  bool has_callback = false;
-  friend bool operator==(const HybridEvent&, const HybridEvent&) = default;
+    HybridFeature feature = HybridFeature::kCaptchaShown;
+    bool has_callback = false;
+    friend bool operator==(const HybridEvent&, const HybridEvent&) = default;
 };
 
 bool is_hybrid_command(std::string_view command);

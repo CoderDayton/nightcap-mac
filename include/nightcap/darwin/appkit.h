@@ -16,178 +16,179 @@
 namespace nightcap::darwin {
 
 inline constexpr std::string_view kAppKitInstallName = "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit";
-inline constexpr std::string_view kQuartzCoreInstallName = "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore";
+inline constexpr std::string_view kQuartzCoreInstallName =
+    "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore";
 
 // What the window system underneath AppKit has to provide. Coordinates are
 // top-left origin pixels of the host desktop, as the host sees them.
 namespace appkit {
 
 enum class EventKind : std::uint8_t {
-  kNone,
-  kMouseDown,
-  kMouseUp,
-  kMouseMoved,
-  kMouseDragged,
-  kScroll,
-  kKeyDown,
-  kKeyUp,
-  kFlagsChanged,
-  kMouseEntered,
-  kMouseExited,
-  kWindowResized,
-  kWindowMoved,
-  kWindowFocus,
-  kWindowBlur,
-  kWindowClose,
-  kWindowMinimized,
-  kWindowRestored,
-  kWindowFullscreen,
-  kWindowWindowed,
-  kQuit,
-  kWake,
-  kTextEditing,
-  kTextInput,
-  // Ctrl+V in a focused text box, sent as the Edit menu's paste: action.
-  kPaste,
+    kNone,
+    kMouseDown,
+    kMouseUp,
+    kMouseMoved,
+    kMouseDragged,
+    kScroll,
+    kKeyDown,
+    kKeyUp,
+    kFlagsChanged,
+    kMouseEntered,
+    kMouseExited,
+    kWindowResized,
+    kWindowMoved,
+    kWindowFocus,
+    kWindowBlur,
+    kWindowClose,
+    kWindowMinimized,
+    kWindowRestored,
+    kWindowFullscreen,
+    kWindowWindowed,
+    kQuit,
+    kWake,
+    kTextEditing,
+    kTextInput,
+    // Ctrl+V in a focused text box, sent as the Edit menu's paste: action.
+    kPaste,
 };
 
 struct RawEvent {
-  EventKind kind = EventKind::kNone;
-  int window = 0;
-  double x = 0, y = 0;
-  double dx = 0, dy = 0;
-  int button = 0;
-  int click_count = 1;
-  std::uint32_t key = 0;
-  std::uint32_t modifiers = 0;
-  bool repeat = false;
-  bool relative = false;
-  std::string text;
-  std::string unmodified_text;
-  int selection_start = -1;
-  int selection_length = -1;
+    EventKind kind = EventKind::kNone;
+    int window = 0;
+    double x = 0, y = 0;
+    double dx = 0, dy = 0;
+    int button = 0;
+    int click_count = 1;
+    std::uint32_t key = 0;
+    std::uint32_t modifiers = 0;
+    bool repeat = false;
+    bool relative = false;
+    std::string text;
+    std::string unmodified_text;
+    int selection_start = -1;
+    int selection_length = -1;
 };
 
 struct TextInputRect {
-  double x = 0, y = 0, width = 0, height = 0;
+    double x = 0, y = 0, width = 0, height = 0;
 };
 
 struct Display {
-  double x = 0, y = 0, width = 0, height = 0;
-  double scale = 1;
-  double refresh_hz = 60;
-  std::string name;
+    double x = 0, y = 0, width = 0, height = 0;
+    double scale = 1;
+    double refresh_hz = 60;
+    std::string name;
 };
 
 enum class Surface { kNone, kOpenGl, kVulkan };
 
 struct WindowSpec {
-  std::string title;
-  int x = 0, y = 0, width = 800, height = 600;
-  bool resizable = true;
-  bool borderless = false;
-  Surface surface = Surface::kNone;
-  // A hidden drawable for a GL context with no view; never the game window.
-  bool scratch = false;
+    std::string title;
+    int x = 0, y = 0, width = 800, height = 600;
+    bool resizable = true;
+    bool borderless = false;
+    Surface surface = Surface::kNone;
+    // A hidden drawable for a GL context with no view; never the game window.
+    bool scratch = false;
 };
 
 class Backend {
- public:
-  virtual ~Backend() = default;
-  virtual int create_window(const WindowSpec& spec) = 0;
-  virtual void destroy_window(int window) = 0;
-  virtual void set_title(int window, const std::string& title) = 0;
-  virtual void set_frame(int window, int x, int y, int width, int height) = 0;
-  virtual void get_frame(int window, int& x, int& y, int& width, int& height) = 0;
-  virtual void show(int window, bool visible) = 0;
-  virtual void raise(int window) = 0;
-  virtual void minimize(int window) = 0;
-  virtual void restore(int window) = 0;
-  virtual void set_fullscreen(int window, bool fullscreen) = 0;
-  virtual double window_scale(int window) = 0;
-  virtual std::vector<Display> displays() = 0;
-  virtual void mouse_position(double& x, double& y) = 0;
+public:
+    virtual ~Backend() = default;
+    virtual int create_window(const WindowSpec& spec) = 0;
+    virtual void destroy_window(int window) = 0;
+    virtual void set_title(int window, const std::string& title) = 0;
+    virtual void set_frame(int window, int x, int y, int width, int height) = 0;
+    virtual void get_frame(int window, int& x, int& y, int& width, int& height) = 0;
+    virtual void show(int window, bool visible) = 0;
+    virtual void raise(int window) = 0;
+    virtual void minimize(int window) = 0;
+    virtual void restore(int window) = 0;
+    virtual void set_fullscreen(int window, bool fullscreen) = 0;
+    virtual double window_scale(int window) = 0;
+    virtual std::vector<Display> displays() = 0;
+    virtual void mouse_position(double& x, double& y) = 0;
 
-  virtual void poll(int timeout_ms, std::vector<RawEvent>& out) = 0;
-  virtual void wake() = 0;
+    virtual void poll(int timeout_ms, std::vector<RawEvent>& out) = 0;
+    virtual void wake() = 0;
 
-  virtual std::string clipboard() = 0;
-  virtual void set_clipboard(const std::string& text) = 0;
-  virtual void set_cursor_visible(bool visible) = 0;
-  // Shape 0 arrow, 1 text, 2 pointing hand, 3 custom: rgba is w*h*4 bytes, hot spot in pixels.
-  virtual void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
-    (void)shape, (void)rgba, (void)width, (void)height, (void)hot_x, (void)hot_y;
-  }
+    virtual std::string clipboard() = 0;
+    virtual void set_clipboard(const std::string& text) = 0;
+    virtual void set_cursor_visible(bool visible) = 0;
+    // Shape 0 arrow, 1 text, 2 pointing hand, 3 custom: rgba is w*h*4 bytes, hot spot in pixels.
+    virtual void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
+        (void)shape, (void)rgba, (void)width, (void)height, (void)hot_x, (void)hot_y;
+    }
 
-  // OpenGL contexts; 0 is failure. Core profile 3.2 or later.
-  virtual int create_gl_context(int window, int major, int minor) = 0;
-  virtual void destroy_gl_context(int context) = 0;
-  virtual void make_current(int context, int window) = 0;
-  virtual void swap(int window) = 0;
-  virtual void set_swap_interval(int interval) = 0;
-  virtual void* gl_proc(const char* name) = 0;
+    // OpenGL contexts; 0 is failure. Core profile 3.2 or later.
+    virtual int create_gl_context(int window, int major, int minor) = 0;
+    virtual void destroy_gl_context(int context) = 0;
+    virtual void make_current(int context, int window) = 0;
+    virtual void swap(int window) = 0;
+    virtual void set_swap_interval(int interval) = 0;
+    virtual void* gl_proc(const char* name) = 0;
 
-  // Metal: the SDL_Window of a Surface::kVulkan window, and the notice that
-  // a frame was presented to it. A backend without windows has neither.
-  virtual void* vulkan_window(int window) {
-    (void)window;
-    return nullptr;
-  }
-  virtual void presented(int window) { (void)window; }
+    // Metal: the SDL_Window of a Surface::kVulkan window, and the notice that
+    // a frame was presented to it. A backend without windows has neither.
+    virtual void* vulkan_window(int window) {
+        (void)window;
+        return nullptr;
+    }
+    virtual void presented(int window) { (void)window; }
 
-  virtual void start_text_input(int window, const TextInputRect& caret) { (void)window, (void)caret; }
-  virtual void stop_text_input(int window) { (void)window; }
+    virtual void start_text_input(int window, const TextInputRect& caret) { (void)window, (void)caret; }
+    virtual void stop_text_input(int window) { (void)window; }
 };
 
 // No display: windows are bookkeeping and the caller pushes events.
 class HeadlessBackend : public Backend {
- public:
-  struct Window;
-  HeadlessBackend();
-  ~HeadlessBackend() override;
-  int create_window(const WindowSpec&) override;
-  void destroy_window(int) override;
-  void set_title(int, const std::string&) override;
-  void set_frame(int, int, int, int, int) override;
-  void get_frame(int, int&, int&, int&, int&) override;
-  void show(int, bool) override;
-  void raise(int) override;
-  void minimize(int) override;
-  void restore(int) override;
-  void set_fullscreen(int, bool) override;
-  double window_scale(int) override { return 1; }
-  std::vector<Display> displays() override;
-  void mouse_position(double& x, double& y) override;
-  void poll(int, std::vector<RawEvent>& out) override;
-  void wake() override;
-  std::string clipboard() override { return clipboard_; }
-  void set_clipboard(const std::string& text) override { clipboard_ = text; }
-  void set_cursor_visible(bool) override {}
-  int create_gl_context(int, int, int) override { return 0; }
-  void destroy_gl_context(int) override {}
-  void make_current(int, int) override {}
-  void swap(int) override {}
-  void set_swap_interval(int) override {}
-  void* gl_proc(const char*) override { return nullptr; }
+public:
+    struct Window;
+    HeadlessBackend();
+    ~HeadlessBackend() override;
+    int create_window(const WindowSpec&) override;
+    void destroy_window(int) override;
+    void set_title(int, const std::string&) override;
+    void set_frame(int, int, int, int, int) override;
+    void get_frame(int, int&, int&, int&, int&) override;
+    void show(int, bool) override;
+    void raise(int) override;
+    void minimize(int) override;
+    void restore(int) override;
+    void set_fullscreen(int, bool) override;
+    double window_scale(int) override { return 1; }
+    std::vector<Display> displays() override;
+    void mouse_position(double& x, double& y) override;
+    void poll(int, std::vector<RawEvent>& out) override;
+    void wake() override;
+    std::string clipboard() override { return clipboard_; }
+    void set_clipboard(const std::string& text) override { clipboard_ = text; }
+    void set_cursor_visible(bool) override {}
+    int create_gl_context(int, int, int) override { return 0; }
+    void destroy_gl_context(int) override {}
+    void make_current(int, int) override {}
+    void swap(int) override {}
+    void set_swap_interval(int) override {}
+    void* gl_proc(const char*) override { return nullptr; }
 
-  void start_text_input(int window, const TextInputRect& caret) override;
-  void stop_text_input(int window) override;
+    void start_text_input(int window, const TextInputRect& caret) override;
+    void stop_text_input(int window) override;
 
-  struct TextInputState {
-    int window = 0;
-    bool active = false;
-    TextInputRect caret;
-    int starts = 0;
-    int stops = 0;
-  };
-  TextInputState text_input() const;
+    struct TextInputState {
+        int window = 0;
+        bool active = false;
+        TextInputRect caret;
+        int starts = 0;
+        int stops = 0;
+    };
+    TextInputState text_input() const;
 
-  void inject(RawEvent event);
+    void inject(RawEvent event);
 
- private:
-  struct Impl;
-  std::unique_ptr<Impl> impl_;
-  std::string clipboard_;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+    std::string clipboard_;
 };
 
 // Null when the build has no SDL3 window host or it fails to initialise.
@@ -217,9 +218,9 @@ void set_opened_link_observer(OpenedLinkObserver observer);
 void open_link_in_app(std::string link, std::string_view origin);
 
 struct AlertRequest {
-  std::string message;
-  std::string informative;
-  std::vector<std::string> buttons;
+    std::string message;
+    std::string informative;
+    std::vector<std::string> buttons;
 };
 using AlertHandler = std::optional<std::size_t> (*)(const AlertRequest& alert);
 void set_alert_handler(AlertHandler handler);

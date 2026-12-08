@@ -15,23 +15,23 @@ namespace nightcap::update {
 constexpr std::uint64_t kCatalogLimit = 4 * kMiB;
 
 struct CatalogProfile {
-  std::string version_name;
-  std::string client_version;
-  std::string macho_uuid;
-  std::string executable_sha256;
+    std::string version_name;
+    std::string client_version;
+    std::string macho_uuid;
+    std::string executable_sha256;
 };
 
 // How many Roblox versions an installed client may trail the newest one and still join games.
 constexpr int kDefaultRequiredAfter = 1;
 
 struct Catalog {
-  std::vector<CatalogProfile> profiles;
-  std::string file_sha256;
-  int required_after = kDefaultRequiredAfter;
+    std::vector<CatalogProfile> profiles;
+    std::string file_sha256;
+    int required_after = kDefaultRequiredAfter;
 
-  const CatalogProfile* Preferred() const;
-  const CatalogProfile* Find(std::string_view version_name, std::string_view client_version) const;
-  const CatalogProfile* FindClient(std::string_view client_version) const;
+    const CatalogProfile* Preferred() const;
+    const CatalogProfile* Find(std::string_view version_name, std::string_view client_version) const;
+    const CatalogProfile* FindClient(std::string_view client_version) const;
 };
 
 Result<Catalog> LoadCatalog(const Path& file);

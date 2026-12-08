@@ -49,10 +49,20 @@ extern int __math_errhandling(void);
 #define isunordered(x, y) __builtin_isunordered((x), (y))
 
 // Each name in its double, float (f) and long double (l) forms.
-#define __NC_MATH1(n) double n(double); float n##f(float); long double n##l(long double);
-#define __NC_MATH2(n) double n(double, double); float n##f(float, float); long double n##l(long double, long double);
-#define __NC_MATH_RET(r, n) r n(double); r n##f(float); r n##l(long double);
+#define __NC_MATH1(n)  \
+    double n(double);  \
+    float n##f(float); \
+    long double n##l(long double);
+#define __NC_MATH2(n)         \
+    double n(double, double); \
+    float n##f(float, float); \
+    long double n##l(long double, long double);
+#define __NC_MATH_RET(r, n) \
+    r n(double);            \
+    r n##f(float);          \
+    r n##l(long double);
 
+// clang-format off
 __NC_MATH1(acos) __NC_MATH1(asin) __NC_MATH1(atan) __NC_MATH2(atan2)
 __NC_MATH1(cos) __NC_MATH1(sin) __NC_MATH1(tan)
 __NC_MATH1(acosh) __NC_MATH1(asinh) __NC_MATH1(atanh)
@@ -66,8 +76,9 @@ __NC_MATH2(fmod) __NC_MATH2(remainder) __NC_MATH2(copysign) __NC_MATH2(nextafter
 __NC_MATH2(fdim) __NC_MATH2(fmax) __NC_MATH2(fmin)
 __NC_MATH_RET(int, ilogb) __NC_MATH_RET(long, lrint) __NC_MATH_RET(long long, llrint)
 __NC_MATH_RET(long, lround) __NC_MATH_RET(long long, llround)
+    // clang-format on
 
-double modf(double, double*);
+    double modf(double, double*);
 float modff(float, float*);
 long double modfl(long double, long double*);
 double ldexp(double, int);

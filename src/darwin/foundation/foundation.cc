@@ -19,8 +19,7 @@ namespace nightcap::darwin::ak {
 void define_all();
 }
 
-namespace nightcap::darwin::fnd {
-}
+namespace nightcap::darwin::fnd {}
 
 namespace nightcap::darwin {
 void ensure_foundation_defined();
@@ -32,235 +31,308 @@ namespace {
 using namespace fnd;
 
 struct Rect {
-  double x, y, width, height;
+    double x, y, width, height;
 };
 struct Point {
-  double x, y;
+    double x, y;
 };
 struct Size {
-  double width, height;
+    double width, height;
 };
 
 void ns_logv(Id format, std::va_list args) {
-  const std::string text = format_utf8(utf8_of(format), args);
-  std::time_t now = std::time(nullptr);
-  std::tm local{};
-  localtime_r(&now, &local);
-  char stamp[64];
-  std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M:%S", &local);
-  std::fprintf(stderr, "%s %d NSLog: %s\n", stamp, static_cast<int>(getpid()), text.c_str());
+    const std::string text = format_utf8(utf8_of(format), args);
+    std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_r(&now, &local);
+    char stamp[64];
+    std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M:%S", &local);
+    std::fprintf(stderr, "%s %d NSLog: %s\n", stamp, static_cast<int>(getpid()), text.c_str());
 }
 void ns_log(Id format, ...) {
-  std::va_list args;
-  va_start(args, format);
-  ns_logv(format, args);
-  va_end(args);
+    std::va_list args;
+    va_start(args, format);
+    ns_logv(format, args);
+    va_end(args);
 }
 Id ns_string_from_class(objc::Class cls) { return cls == nullptr ? nullptr : string_utf8(objc::class_name_of(cls)); }
 objc::Class ns_class_from_string(Id name) { return name == nullptr ? nullptr : objc::class_named(utf8_pointer(name)); }
 Id ns_string_from_selector(objc::Sel sel) { return sel == nullptr ? nullptr : string_utf8(sel); }
-objc::Sel ns_selector_from_string(Id name) { return name == nullptr ? nullptr : objc::sel_register(utf8_pointer(name)); }
-Id ns_search_paths(std::int64_t directory, std::uint64_t, bool) {
-  return array_from({fnd::search_path(directory)});
+objc::Sel ns_selector_from_string(Id name) {
+    return name == nullptr ? nullptr : objc::sel_register(utf8_pointer(name));
 }
+Id ns_search_paths(std::int64_t directory, std::uint64_t, bool) { return array_from({fnd::search_path(directory)}); }
 Id ns_home_directory() {
-  const char* home = std::getenv("HOME");
-  return string_utf8(home != nullptr ? home : "/");
+    const char* home = std::getenv("HOME");
+    return string_utf8(home != nullptr ? home : "/");
 }
 Id ns_temporary_directory() { return string_utf8("/tmp/"); }
 Rect ns_inset_rect(Rect r, double dx, double dy) { return {r.x + dx, r.y + dy, r.width - 2 * dx, r.height - 2 * dy}; }
-bool ns_point_in_rect(Point p, Rect r) { return p.x >= r.x && p.y >= r.y && p.x < r.x + r.width && p.y < r.y + r.height; }
+bool ns_point_in_rect(Point p, Rect r) {
+    return p.x >= r.x && p.y >= r.y && p.x < r.x + r.width && p.y < r.y + r.height;
+}
 
 Rect g_zero_rect{};
 Size g_zero_size{};
 std::map<std::string, Id>& constants() {
-  static std::map<std::string, Id> table;
-  return table;
+    static std::map<std::string, Id> table;
+    return table;
 }
 
 void define_all() {
-  objc::register_root_class();
-  define_core();
-  define_strings();
-  define_values();
-  define_collections();
-  define_dictionaries();
-  define_data();
-  define_system();
-  define_extra();
-  define_url();
-  define_net();
-  define_files();
-  define_tasks();
-  define_bundle();
-  define_misc();
-  define_date_formatter();
-  define_runloop();
-  define_kvo();
-  define_gamecontroller();
-  define_coreml();
-  define_notifications();
-  define_capture();
-  ak::define_all();
-  define_webkit();
-  // Apple's values: the error and cookie keys differ from their symbol names.
-  const std::pair<const char*, const char*> keyed[] = {
-      {"NSLocalizedDescriptionKey", "NSLocalizedDescription"}, {"NSUnderlyingErrorKey", "NSUnderlyingError"},
-      {"NSHTTPCookieDomain", "Domain"}, {"NSHTTPCookieExpires", "Expires"}, {"NSHTTPCookieName", "Name"},
-      {"NSHTTPCookiePath", "Path"}, {"NSHTTPCookieSecure", "Secure"}, {"NSHTTPCookieValue", "Value"},
-      {"NSHTTPCookieVersion", "Version"}};
-  for (const auto& [name, value] : keyed) constants()[std::string("_") + name] = constant_string(value);
-  for (const char* name : {"NSArgumentDomain", "NSProcessInfoPowerStateDidChangeNotification", "NSProcessInfoThermalStateDidChangeNotification",
-                           "NSInvalidArgumentException", "NSRangeException", "NSGenericException", "NSInternalInconsistencyException"}) {
-    constants()[std::string("_") + name] = constant_string(name);
-  }
+    objc::register_root_class();
+    define_core();
+    define_strings();
+    define_values();
+    define_collections();
+    define_dictionaries();
+    define_data();
+    define_system();
+    define_extra();
+    define_url();
+    define_net();
+    define_files();
+    define_tasks();
+    define_bundle();
+    define_misc();
+    define_date_formatter();
+    define_runloop();
+    define_kvo();
+    define_gamecontroller();
+    define_coreml();
+    define_notifications();
+    define_capture();
+    ak::define_all();
+    define_webkit();
+    // Apple's values: the error and cookie keys differ from their symbol names.
+    const std::pair<const char*, const char*> keyed[] = {
+        {"NSLocalizedDescriptionKey", "NSLocalizedDescription"},
+        {"NSUnderlyingErrorKey", "NSUnderlyingError"},
+        {"NSHTTPCookieDomain", "Domain"},
+        {"NSHTTPCookieExpires", "Expires"},
+        {"NSHTTPCookieName", "Name"},
+        {"NSHTTPCookiePath", "Path"},
+        {"NSHTTPCookieSecure", "Secure"},
+        {"NSHTTPCookieValue", "Value"},
+        {"NSHTTPCookieVersion", "Version"}};
+    for (const auto& [name, value] : keyed) constants()[std::string("_") + name] = constant_string(value);
+    for (const char* name :
+         {"NSArgumentDomain", "NSProcessInfoPowerStateDidChangeNotification",
+          "NSProcessInfoThermalStateDidChangeNotification", "NSInvalidArgumentException", "NSRangeException",
+          "NSGenericException", "NSInternalInconsistencyException"}) {
+        constants()[std::string("_") + name] = constant_string(name);
+    }
 }
 
 void ensure_defined() {
-  static std::once_flag once;
-  std::call_once(once, define_all);
+    static std::once_flag once;
+    std::call_once(once, define_all);
 }
 
 }  // namespace
 
 loader::HostLibrary make_foundation() {
-  ensure_defined();
-  loader::HostLibrary library{std::string(kFoundationInstallName)};
-  const struct {
-    const char* name;
-    objc::Class cls;
-  } classes[] = {
-      {"NSString", g_classes.string},       {"NSMutableString", g_classes.mutable_string},
-      {"NSConstantString", g_classes.constant_string}, {"NSNumber", g_classes.number},
-      {"NSNull", g_classes.null},           {"NSDate", g_classes.date},
-      {"NSUUID", g_classes.uuid},           {"NSData", g_classes.data},
-      {"NSMutableData", g_classes.mutable_data}, {"NSArray", g_classes.array},
-      {"NSMutableArray", g_classes.mutable_array}, {"NSDictionary", g_classes.dictionary},
-      {"NSMutableDictionary", g_classes.mutable_dictionary}, {"NSSet", g_classes.set},
-      {"NSMutableSet", g_classes.mutable_set}, {"NSException", g_classes.exception},
-      {"NSLock", g_classes.lock},           {"NSRecursiveLock", g_classes.recursive_lock},
-      {"NSCondition", g_classes.condition}, {"NSAutoreleasePool", g_classes.pool},
-      {"NSThread", g_classes.thread},       {"NSMethodSignature", g_classes.signature},
-      {"NSInvocation", g_classes.invocation}, {"NSNotification", g_classes.notification},
-      {"NSNotificationCenter", g_classes.notification_center}, {"NSProcessInfo", g_classes.process_info},
-      {"NSBundle", g_classes.bundle},       {"NSFileManager", g_classes.file_manager},
-      {"NSInputStream", g_classes.input_stream},
-  };
-  for (const auto& [name, cls] : classes) {
-    define(library, std::string("_OBJC_CLASS_$_") + name, cls);
-    define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
-  }
-  for (const char* name :
-       {"NSError", "NSCharacterSet", "NSJSONSerialization", "NSAssertionHandler", "NSLayoutConstraint", "NSURLRequest",
-        "NSMutableURLRequest", "NSHTTPURLResponse", "NSURLSession", "NSURLSessionDataTask", "NSURLConnection", "NSHTTPCookie",
-        "NSHTTPCookieStorage", "NSOperationQueue", "NSFileHandle", "NSTask", "NSPredicate", "NSDistributedNotificationCenter",
-        "NSKeyedArchiver", "NSKeyedUnarchiver", "NSAppleEventManager", "NSBackgroundActivityScheduler", "NSDateFormatter"}) {
-    objc::Class cls = objc::class_named(name);
-    define(library, std::string("_OBJC_CLASS_$_") + name, cls);
-    define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
-  }
-  for (auto& [name, value] : constants()) define(library, name, &value);
-  define(library, "_NSLog", &ns_log);
-  define(library, "_NSLogv", &ns_logv);
-  define(library, "_NSStringFromClass", &ns_string_from_class);
-  define(library, "_NSClassFromString", &ns_class_from_string);
-  define(library, "_NSStringFromSelector", &ns_string_from_selector);
-  define(library, "_NSSelectorFromString", &ns_selector_from_string);
-  define(library, "_NSSearchPathForDirectoriesInDomains", &ns_search_paths);
-  define(library, "_NSHomeDirectory", &ns_home_directory);
-  define(library, "_NSTemporaryDirectory", &ns_temporary_directory);
-  define(library, "_NSInsetRect", &ns_inset_rect);
-  define(library, "_NSPointInRect", &ns_point_in_rect);
-  define(library, "_NSZeroRect", &g_zero_rect);
-  define(library, "_NSZeroSize", &g_zero_size);
-  return library;
+    ensure_defined();
+    loader::HostLibrary library{std::string(kFoundationInstallName)};
+    const struct {
+        const char* name;
+        objc::Class cls;
+    } classes[] = {
+        {"NSString", g_classes.string},
+        {"NSMutableString", g_classes.mutable_string},
+        {"NSConstantString", g_classes.constant_string},
+        {"NSNumber", g_classes.number},
+        {"NSNull", g_classes.null},
+        {"NSDate", g_classes.date},
+        {"NSUUID", g_classes.uuid},
+        {"NSData", g_classes.data},
+        {"NSMutableData", g_classes.mutable_data},
+        {"NSArray", g_classes.array},
+        {"NSMutableArray", g_classes.mutable_array},
+        {"NSDictionary", g_classes.dictionary},
+        {"NSMutableDictionary", g_classes.mutable_dictionary},
+        {"NSSet", g_classes.set},
+        {"NSMutableSet", g_classes.mutable_set},
+        {"NSException", g_classes.exception},
+        {"NSLock", g_classes.lock},
+        {"NSRecursiveLock", g_classes.recursive_lock},
+        {"NSCondition", g_classes.condition},
+        {"NSAutoreleasePool", g_classes.pool},
+        {"NSThread", g_classes.thread},
+        {"NSMethodSignature", g_classes.signature},
+        {"NSInvocation", g_classes.invocation},
+        {"NSNotification", g_classes.notification},
+        {"NSNotificationCenter", g_classes.notification_center},
+        {"NSProcessInfo", g_classes.process_info},
+        {"NSBundle", g_classes.bundle},
+        {"NSFileManager", g_classes.file_manager},
+        {"NSInputStream", g_classes.input_stream},
+    };
+    for (const auto& [name, cls] : classes) {
+        define(library, std::string("_OBJC_CLASS_$_") + name, cls);
+        define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
+    }
+    for (const char* name :
+         {"NSError",
+          "NSCharacterSet",
+          "NSJSONSerialization",
+          "NSAssertionHandler",
+          "NSLayoutConstraint",
+          "NSURLRequest",
+          "NSMutableURLRequest",
+          "NSHTTPURLResponse",
+          "NSURLSession",
+          "NSURLSessionDataTask",
+          "NSURLConnection",
+          "NSHTTPCookie",
+          "NSHTTPCookieStorage",
+          "NSOperationQueue",
+          "NSFileHandle",
+          "NSTask",
+          "NSPredicate",
+          "NSDistributedNotificationCenter",
+          "NSKeyedArchiver",
+          "NSKeyedUnarchiver",
+          "NSAppleEventManager",
+          "NSBackgroundActivityScheduler",
+          "NSDateFormatter"}) {
+        objc::Class cls = objc::class_named(name);
+        define(library, std::string("_OBJC_CLASS_$_") + name, cls);
+        define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
+    }
+    for (auto& [name, value] : constants()) define(library, name, &value);
+    define(library, "_NSLog", &ns_log);
+    define(library, "_NSLogv", &ns_logv);
+    define(library, "_NSStringFromClass", &ns_string_from_class);
+    define(library, "_NSClassFromString", &ns_class_from_string);
+    define(library, "_NSStringFromSelector", &ns_string_from_selector);
+    define(library, "_NSSelectorFromString", &ns_selector_from_string);
+    define(library, "_NSSearchPathForDirectoriesInDomains", &ns_search_paths);
+    define(library, "_NSHomeDirectory", &ns_home_directory);
+    define(library, "_NSTemporaryDirectory", &ns_temporary_directory);
+    define(library, "_NSInsetRect", &ns_inset_rect);
+    define(library, "_NSPointInRect", &ns_point_in_rect);
+    define(library, "_NSZeroRect", &g_zero_rect);
+    define(library, "_NSZeroSize", &g_zero_size);
+    return library;
 }
 
 loader::HostLibrary string_constants(const char* framework, std::initializer_list<const char*> names,
                                      std::initializer_list<std::pair<const char*, const char*>> valued = {}) {
-  ensure_defined();
-  loader::HostLibrary library{std::string("/System/Library/Frameworks/") + framework + ".framework/Versions/A/" + framework};
-  static std::deque<Id> slots;
-  for (const char* name : names) {
-    slots.push_back(fnd::constant_string(name));
-    define(library, std::string("_") + name, &slots.back());
-  }
-  for (const auto& [name, value] : valued) {
-    slots.push_back(fnd::constant_string(value));
-    define(library, std::string("_") + name, &slots.back());
-  }
-  return library;
+    ensure_defined();
+    loader::HostLibrary library{
+        std::string("/System/Library/Frameworks/") + framework + ".framework/Versions/A/" + framework};
+    static std::deque<Id> slots;
+    for (const char* name : names) {
+        slots.push_back(fnd::constant_string(name));
+        define(library, std::string("_") + name, &slots.back());
+    }
+    for (const auto& [name, value] : valued) {
+        slots.push_back(fnd::constant_string(value));
+        define(library, std::string("_") + name, &slots.back());
+    }
+    return library;
 }
 
 void export_classes(loader::HostLibrary& library, std::initializer_list<const char*> names) {
-  for (const char* name : names) {
-    objc::Class cls = objc::class_named(name);
-    define(library, std::string("_OBJC_CLASS_$_") + name, cls);
-    define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
-  }
+    for (const char* name : names) {
+        objc::Class cls = objc::class_named(name);
+        define(library, std::string("_OBJC_CLASS_$_") + name, cls);
+        define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
+    }
 }
 
 loader::HostLibrary make_avfoundation() {
-  loader::HostLibrary library = string_constants("AVFoundation",
-                          {"AVCaptureDeviceWasConnectedNotification", "AVCaptureDeviceWasDisconnectedNotification",
-                           "AVCaptureSessionDidStartRunningNotification", "AVCaptureSessionDidStopRunningNotification",
-                           "AVCaptureSessionErrorKey", "AVCaptureSessionRuntimeErrorNotification"},
-                          {{"AVMediaTypeAudio", "soun"}, {"AVMediaTypeVideo", "vide"}});
-  export_classes(library, {"AVCaptureDevice", "AVCaptureDeviceFormat", "AVFrameRateRange", "AVCaptureDeviceInput", "AVCaptureSession",
-                           "AVCaptureVideoDataOutput"});
-  return library;
+    loader::HostLibrary library =
+        string_constants("AVFoundation",
+                         {"AVCaptureDeviceWasConnectedNotification", "AVCaptureDeviceWasDisconnectedNotification",
+                          "AVCaptureSessionDidStartRunningNotification", "AVCaptureSessionDidStopRunningNotification",
+                          "AVCaptureSessionErrorKey", "AVCaptureSessionRuntimeErrorNotification"},
+                         {{"AVMediaTypeAudio", "soun"}, {"AVMediaTypeVideo", "vide"}});
+    export_classes(library, {"AVCaptureDevice", "AVCaptureDeviceFormat", "AVFrameRateRange", "AVCaptureDeviceInput",
+                             "AVCaptureSession", "AVCaptureVideoDataOutput"});
+    return library;
 }
 
 loader::HostLibrary make_contacts() {
-  loader::HostLibrary library = string_constants("Contacts", {"CNContactFamilyNameKey", "CNContactGivenNameKey", "CNContactPhoneNumbersKey"});
-  export_classes(library, {"CNContactStore", "CNContactFetchRequest"});
-  return library;
+    loader::HostLibrary library =
+        string_constants("Contacts", {"CNContactFamilyNameKey", "CNContactGivenNameKey", "CNContactPhoneNumbersKey"});
+    export_classes(library, {"CNContactStore", "CNContactFetchRequest"});
+    return library;
 }
 
 loader::HostLibrary make_coreml() {
-  loader::HostLibrary library = string_constants("CoreML", {});
-  export_classes(library, {"MLModel", "MLModelConfiguration", "MLPredictionOptions", "MLMultiArray", "MLFeatureValue"});
-  return library;
+    loader::HostLibrary library = string_constants("CoreML", {});
+    export_classes(library,
+                   {"MLModel", "MLModelConfiguration", "MLPredictionOptions", "MLMultiArray", "MLFeatureValue"});
+    return library;
 }
 
 loader::HostLibrary make_usernotifications() {
-  loader::HostLibrary library =
-      string_constants("UserNotifications", {},
-                       {{"UNNotificationDefaultActionIdentifier", "com.apple.UNNotificationDefaultActionIdentifier"},
-                        {"UNNotificationDismissActionIdentifier", "com.apple.UNNotificationDismissActionIdentifier"}});
-  export_classes(library, {"UNUserNotificationCenter", "UNNotificationSettings", "UNNotificationContent",
-                           "UNMutableNotificationContent", "UNNotificationRequest", "UNNotificationAttachment",
-                           "UNNotificationAction", "UNNotificationCategory"});
-  return library;
+    loader::HostLibrary library = string_constants(
+        "UserNotifications", {},
+        {{"UNNotificationDefaultActionIdentifier", "com.apple.UNNotificationDefaultActionIdentifier"},
+         {"UNNotificationDismissActionIdentifier", "com.apple.UNNotificationDismissActionIdentifier"}});
+    export_classes(library, {"UNUserNotificationCenter", "UNNotificationSettings", "UNNotificationContent",
+                             "UNMutableNotificationContent", "UNNotificationRequest", "UNNotificationAttachment",
+                             "UNNotificationAction", "UNNotificationCategory"});
+    return library;
 }
 
 loader::HostLibrary make_corehaptics() {
-  loader::HostLibrary library = string_constants(
-      "CoreHaptics", {"CHHapticDynamicParameterIDHapticIntensityControl", "CHHapticEventParameterIDHapticIntensity",
-                      "CHHapticEventTypeHapticContinuous"});
-  export_classes(library, {"CHHapticDynamicParameter", "CHHapticEvent", "CHHapticEventParameter", "CHHapticPattern", "CHHapticEngine"});
-  return library;
+    loader::HostLibrary library = string_constants(
+        "CoreHaptics", {"CHHapticDynamicParameterIDHapticIntensityControl", "CHHapticEventParameterIDHapticIntensity",
+                        "CHHapticEventTypeHapticContinuous"});
+    export_classes(library, {"CHHapticDynamicParameter", "CHHapticEvent", "CHHapticEventParameter", "CHHapticPattern",
+                             "CHHapticEngine"});
+    return library;
 }
 
 loader::HostLibrary make_gamecontroller() {
-  static float infinite = 1e38f;
-  loader::HostLibrary library = string_constants(
-      "GameController",
-      {"GCControllerDidConnectNotification", "GCControllerDidDisconnectNotification", "GCHapticsLocalityHandles",
-       "GCHapticsLocalityLeftHandle", "GCHapticsLocalityLeftTrigger", "GCHapticsLocalityRightHandle",
-       "GCHapticsLocalityRightTrigger", "GCHapticsLocalityTriggers", "GCInputButtonA", "GCInputButtonB",
-       "GCInputButtonMenu", "GCInputButtonOptions", "GCInputButtonX", "GCInputButtonY", "GCInputDirectionPad",
-       "GCInputDualShockTouchpadButton", "GCInputDualShockTouchpadOne", "GCInputDualShockTouchpadTwo",
-       "GCInputLeftShoulder", "GCInputLeftThumbstick", "GCInputLeftThumbstickButton", "GCInputLeftTrigger",
-       "GCInputRightShoulder", "GCInputRightThumbstick", "GCInputRightThumbstickButton", "GCInputRightTrigger",
-       "GCInputXboxPaddleFour", "GCInputXboxPaddleOne", "GCInputXboxPaddleThree", "GCInputXboxPaddleTwo"});
-  define(library, "_GCHapticDurationInfinite", &infinite);
-  for (const char* name : {"GCController", "GCExtendedGamepad", "GCControllerButtonInput", "GCControllerAxisInput", "GCControllerDirectionPad"}) {
-    objc::Class cls = objc::class_named(name);
-    define(library, std::string("_OBJC_CLASS_$_") + name, cls);
-    define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
-  }
-  return library;
+    static float infinite = 1e38f;
+    // clang-format off
+    loader::HostLibrary library = string_constants("GameController", {
+        "GCControllerDidConnectNotification",
+        "GCControllerDidDisconnectNotification",
+        "GCHapticsLocalityHandles",
+        "GCHapticsLocalityLeftHandle",
+        "GCHapticsLocalityLeftTrigger",
+        "GCHapticsLocalityRightHandle",
+        "GCHapticsLocalityRightTrigger",
+        "GCHapticsLocalityTriggers",
+        "GCInputButtonA",
+        "GCInputButtonB",
+        "GCInputButtonMenu",
+        "GCInputButtonOptions",
+        "GCInputButtonX",
+        "GCInputButtonY",
+        "GCInputDirectionPad",
+        "GCInputDualShockTouchpadButton",
+        "GCInputDualShockTouchpadOne",
+        "GCInputDualShockTouchpadTwo",
+        "GCInputLeftShoulder",
+        "GCInputLeftThumbstick",
+        "GCInputLeftThumbstickButton",
+        "GCInputLeftTrigger",
+        "GCInputRightShoulder",
+        "GCInputRightThumbstick",
+        "GCInputRightThumbstickButton",
+        "GCInputRightTrigger",
+        "GCInputXboxPaddleFour",
+        "GCInputXboxPaddleOne",
+        "GCInputXboxPaddleThree",
+        "GCInputXboxPaddleTwo",
+    });
+    // clang-format on
+    define(library, "_GCHapticDurationInfinite", &infinite);
+    for (const char* name :
+         {"GCController", "GCExtendedGamepad", "GCControllerButtonInput", "GCControllerAxisInput",
+          "GCControllerDirectionPad"}) {
+        objc::Class cls = objc::class_named(name);
+        define(library, std::string("_OBJC_CLASS_$_") + name, cls);
+        define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
+    }
+    return library;
 }
 
 void ensure_foundation_defined() { ensure_defined(); }

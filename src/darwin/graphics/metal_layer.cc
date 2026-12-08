@@ -31,14 +31,14 @@ using metal::Layer;
 Class g_drawable_class;
 
 struct LayerState {
-  std::shared_ptr<Layer> layer;
-  int window = 0;
+    std::shared_ptr<Layer> layer;
+    int window = 0;
 };
 struct DrawableState {
-  Retained layer;
-  Retained texture;
-  std::shared_ptr<Layer::Drawable> drawable;
-  int window = 0;
+    Retained layer;
+    Retained texture;
+    std::shared_ptr<Layer::Drawable> drawable;
+    int window = 0;
 };
 
 // Layers live in CALayer's own state, so their swapchains are kept here.
@@ -57,8 +57,8 @@ std::atomic<bool> g_exiting{false};
 // Registered once Vulkan is loaded, so it runs before Vulkan's exit handlers: the swapchains go
 // while Vulkan still works, and before SDL closes the window system during static teardown.
 void close_layers_at_exit() {
-  close_layers(0);
-  g_exiting.store(true);
+    close_layers(0);
+    g_exiting.store(true);
 }
 
 std::uint32_t pixels(double value) { return value > 0 ? static_cast<std::uint32_t>(value) : 0; }
@@ -66,186 +66,190 @@ std::uint32_t pixels(double value) { return value > 0 ? static_cast<std::uint32_
 // The layer's swapchain, made when its first drawable is asked for: only
 // then is the layer sure to be on a view in a window.
 LayerState* realize(Id self, Id device) {
-  if (const auto it = g_layers.find(self); it != g_layers.end()) return &it->second;
-  const int window = ak::layer_backend_window(self);
-  if (g_mirror.layer != nullptr && g_mirror.window == window) {
-    g_mirror.layer->Close();
-    g_mirror = {};
-  }
-  auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(window));
-  auto layer = Layer::Create(device_of(device), sdl);
-  if (!layer) {
-    std::fprintf(stderr, "  [metal] nextDrawable: %s\n", layer.error().message.c_str());
-    return nullptr;
-  }
-  static std::once_flag once;
-  std::call_once(once, [] { std::atexit(close_layers_at_exit); });
-  const ak::Slot& size = ak::slot(self, "drawableSize");
-  if (size.v[0] > 0 && size.v[1] > 0) (*layer)->SetDrawableSize(pixels(size.v[0]), pixels(size.v[1]));
-  return &g_layers.emplace(self, LayerState{std::move(*layer), window}).first->second;
+    if (const auto it = g_layers.find(self); it != g_layers.end()) return &it->second;
+    const int window = ak::layer_backend_window(self);
+    if (g_mirror.layer != nullptr && g_mirror.window == window) {
+        g_mirror.layer->Close();
+        g_mirror = {};
+    }
+    auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(window));
+    auto layer = Layer::Create(device_of(device), sdl);
+    if (!layer) {
+        std::fprintf(stderr, "  [metal] nextDrawable: %s\n", layer.error().message.c_str());
+        return nullptr;
+    }
+    static std::once_flag once;
+    std::call_once(once, [] { std::atexit(close_layers_at_exit); });
+    const ak::Slot& size = ak::slot(self, "drawableSize");
+    if (size.v[0] > 0 && size.v[1] > 0) (*layer)->SetDrawableSize(pixels(size.v[0]), pixels(size.v[1]));
+    return &g_layers.emplace(self, LayerState{std::move(*layer), window}).first->second;
 }
 
 Id layer_next_drawable(Id self, Sel) {
-  Id device = ak::object_prop(self, "device");
-  if (device_of(device) == nullptr) return nullptr;
-  texture_overrides_new_frame();
-  const std::lock_guard guard(g_lock);
-  LayerState* held = realize(self, device);
-  if (held == nullptr) return nullptr;
-  auto drawable = held->layer->NextDrawable();
-  if (!drawable) {
-    std::fprintf(stderr, "  [metal] nextDrawable: %s\n", drawable.error().message.c_str());
-    return nullptr;
-  }
-  if (*drawable == nullptr) return nullptr;
-  Id texture = new_texture(device, (*drawable)->texture);
-  return keep(make(g_drawable_class, new DrawableState{{objc::retain(self)}, {texture}, std::move(*drawable), held->window}));
+    Id device = ak::object_prop(self, "device");
+    if (device_of(device) == nullptr) return nullptr;
+    texture_overrides_new_frame();
+    const std::lock_guard guard(g_lock);
+    LayerState* held = realize(self, device);
+    if (held == nullptr) return nullptr;
+    auto drawable = held->layer->NextDrawable();
+    if (!drawable) {
+        std::fprintf(stderr, "  [metal] nextDrawable: %s\n", drawable.error().message.c_str());
+        return nullptr;
+    }
+    if (*drawable == nullptr) return nullptr;
+    Id texture = new_texture(device, (*drawable)->texture);
+    return keep(
+        make(g_drawable_class, new DrawableState{{objc::retain(self)}, {texture}, std::move(*drawable), held->window}));
 }
 
 void layer_set_drawable_size(Id self, Sel, ak::Size size) {
-  ak::Slot& slot = ak::slot(self, "drawableSize");
-  slot.v[0] = size.width;
-  slot.v[1] = size.height;
-  const std::lock_guard guard(g_lock);
-  if (const auto it = g_layers.find(self); it != g_layers.end()) {
-    it->second.layer->SetDrawableSize(pixels(size.width), pixels(size.height));
-  }
+    ak::Slot& slot = ak::slot(self, "drawableSize");
+    slot.v[0] = size.width;
+    slot.v[1] = size.height;
+    const std::lock_guard guard(g_lock);
+    if (const auto it = g_layers.find(self); it != g_layers.end()) {
+        it->second.layer->SetDrawableSize(pixels(size.width), pixels(size.height));
+    }
 }
 
 void layer_dealloc(Id self, Sel) {
-  {
-    const std::lock_guard guard(g_lock);
-    if (const auto it = g_layers.find(self); it != g_layers.end()) {
-      it->second.layer->Close();
-      g_layers.erase(it);
+    {
+        const std::lock_guard guard(g_lock);
+        if (const auto it = g_layers.find(self); it != g_layers.end()) {
+            it->second.layer->Close();
+            g_layers.erase(it);
+        }
     }
-  }
-  ak::ak_dealloc(self, nullptr);
+    ak::ak_dealloc(self, nullptr);
 }
 
 Id drawable_texture(Id self, Sel) { return state<DrawableState>(self)->texture.object; }
 Id drawable_layer(Id self, Sel) { return state<DrawableState>(self)->layer.object; }
 double drawable_presented_time(Id self, Sel) {
-  const DrawableState& held = *state<DrawableState>(self);
-  return held.drawable != nullptr ? held.drawable->presented_time.load() : 0;
+    const DrawableState& held = *state<DrawableState>(self);
+    return held.drawable != nullptr ? held.drawable->presented_time.load() : 0;
 }
 
 void drawable_add_presented(Id self, Sel, const void* block) {
-  DrawableState& held = *state<DrawableState>(self);
-  if (block == nullptr || held.drawable == nullptr) return;
-  static std::once_flag noted;
-  std::call_once(noted, [] { std::fprintf(stderr, "  [metal] the client watches presents with addPresentedHandler:\n"); });
-  const std::shared_ptr<void> copy(block_copy(block), [](void* b) { block_release(b); });
-  Layer::Drawable* const shown = held.drawable.get();
-  held.drawable->presented.push_back([copy, shown, kept = objc::retain(self)](bool displayed) {
-    attach_thread();
-    if (displayed) {
-      timespec media{};
-      clock_gettime(kUptimeClock, &media);
-      shown->presented_time.store(static_cast<double>(media.tv_sec) + static_cast<double>(media.tv_nsec) * 1e-9);
-    }
-    call_block<void>(copy.get(), kept);
-    objc::release(kept);
-  });
+    DrawableState& held = *state<DrawableState>(self);
+    if (block == nullptr || held.drawable == nullptr) return;
+    static std::once_flag noted;
+    std::call_once(noted,
+                   [] { std::fprintf(stderr, "  [metal] the client watches presents with addPresentedHandler:\n"); });
+    const std::shared_ptr<void> copy(block_copy(block), [](void* b) { block_release(b); });
+    Layer::Drawable* const shown = held.drawable.get();
+    held.drawable->presented.push_back([copy, shown, kept = objc::retain(self)](bool displayed) {
+        attach_thread();
+        if (displayed) {
+            timespec media{};
+            clock_gettime(kUptimeClock, &media);
+            shown->presented_time.store(static_cast<double>(media.tv_sec) + static_cast<double>(media.tv_nsec) * 1e-9);
+        }
+        call_block<void>(copy.get(), kept);
+        objc::release(kept);
+    });
 }
 
 // -present with no command buffer: shown as it is.
 void drawable_present(Id self, Sel) {
-  const DrawableState& held = *state<DrawableState>(self);
-  Id device = ak::object_prop(held.layer.object, "device");
-  const Result<void> shown = run_now(device, [&](metal::CommandBuffer& commands) -> Result<void> {
-    commands.PresentDrawable(held.drawable);
-    return {};
-  });
-  if (!shown) {
-    std::fprintf(stderr, "  [metal] present: %s\n", shown.error().message.c_str());
-    return;
-  }
-  appkit_backend().presented(held.window);
+    const DrawableState& held = *state<DrawableState>(self);
+    Id device = ak::object_prop(held.layer.object, "device");
+    const Result<void> shown = run_now(device, [&](metal::CommandBuffer& commands) -> Result<void> {
+        commands.PresentDrawable(held.drawable);
+        return {};
+    });
+    if (!shown) {
+        std::fprintf(stderr, "  [metal] present: %s\n", shown.error().message.c_str());
+        return;
+    }
+    appkit_backend().presented(held.window);
 }
 
 }  // namespace
 
 std::shared_ptr<Layer::Drawable> drawable_of(Id drawable) {
-  return is_kind(drawable, g_drawable_class) ? state<DrawableState>(drawable)->drawable : nullptr;
+    return is_kind(drawable, g_drawable_class) ? state<DrawableState>(drawable)->drawable : nullptr;
 }
 int drawable_window(Id drawable) { return state<DrawableState>(drawable)->window; }
 
 void close_layers(int window) {
-  if (g_exiting.load()) return;
-  const std::lock_guard guard(g_lock);
-  for (auto& [layer, held] : g_layers) {
-    if (window == 0 || held.window == window) held.layer->Close();
-  }
-  if (g_mirror.layer != nullptr && (window == 0 || g_mirror.window == window)) {
-    g_mirror.layer->Close();
-    g_mirror = {};
-  }
+    if (g_exiting.load()) return;
+    const std::lock_guard guard(g_lock);
+    for (auto& [layer, held] : g_layers) {
+        if (window == 0 || held.window == window) held.layer->Close();
+    }
+    if (g_mirror.layer != nullptr && (window == 0 || g_mirror.window == window)) {
+        g_mirror.layer->Close();
+        g_mirror = {};
+    }
 }
 
 std::shared_ptr<metal::Texture> mirror_target(Id buffer) {
-  if (g_exiting.load()) return nullptr;
-  Id window = ak::main_window();
-  const int backend = window != nullptr ? ak::S(window).backend_id : 0;
-  Id device = shared_device();
-  if (backend == 0 || device_of(device) == nullptr) return nullptr;
-  std::shared_ptr<Layer> layer;
-  {
-    const std::lock_guard guard(g_lock);
-    for (const auto& [id, held] : g_layers) {
-      if (held.window == backend) return nullptr;
+    if (g_exiting.load()) return nullptr;
+    Id window = ak::main_window();
+    const int backend = window != nullptr ? ak::S(window).backend_id : 0;
+    Id device = shared_device();
+    if (backend == 0 || device_of(device) == nullptr) return nullptr;
+    std::shared_ptr<Layer> layer;
+    {
+        const std::lock_guard guard(g_lock);
+        for (const auto& [id, held] : g_layers) {
+            if (held.window == backend) return nullptr;
+        }
+        if (g_mirror.layer == nullptr || g_mirror.window != backend) {
+            if (g_mirror.layer != nullptr) g_mirror.layer->Close();
+            g_mirror = {};
+            auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(backend));
+            auto made = Layer::Create(device_of(device), sdl);
+            if (!made) {
+                static std::once_flag said;
+                std::call_once(said, [&] {
+                    std::fprintf(stderr, "  [metal] VR desktop view: %s\n", made.error().message.c_str());
+                });
+                return nullptr;
+            }
+            static std::once_flag once;
+            std::call_once(once, [] { std::atexit(close_layers_at_exit); });
+            g_mirror = {std::move(*made), backend};
+        }
+        layer = g_mirror.layer;
     }
-    if (g_mirror.layer == nullptr || g_mirror.window != backend) {
-      if (g_mirror.layer != nullptr) g_mirror.layer->Close();
-      g_mirror = {};
-      auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(backend));
-      auto made = Layer::Create(device_of(device), sdl);
-      if (!made) {
-        static std::once_flag said;
-        std::call_once(said, [&] { std::fprintf(stderr, "  [metal] VR desktop view: %s\n", made.error().message.c_str()); });
-        return nullptr;
-      }
-      static std::once_flag once;
-      std::call_once(once, [] { std::atexit(close_layers_at_exit); });
-      g_mirror = {std::move(*made), backend};
-    }
-    layer = g_mirror.layer;
-  }
-  // No client sets this layer's size, and a Wayland swapchain never goes
-  // out of date by itself, so follow the window.
-  int x = 0, y = 0, width = 0, height = 0;
-  appkit_backend().get_frame(backend, x, y, width, height);
-  const double scale = appkit_backend().window_scale(backend);
-  layer->SetDrawableSize(pixels(width * scale), pixels(height * scale));
-  // Never wait on the window here: this runs inside the headset's frame, and
-  // a monitor slower than the headset would hold it back. No free image just
-  // skips this desktop frame.
-  auto drawable = layer->NextDrawable(false);
-  if (!drawable || *drawable == nullptr) return nullptr;
-  std::shared_ptr<metal::Texture> texture = (*drawable)->texture;
-  if (!present_on(buffer, std::move(*drawable), backend)) return nullptr;
-  return texture;
+    // No client sets this layer's size, and a Wayland swapchain never goes
+    // out of date by itself, so follow the window.
+    int x = 0, y = 0, width = 0, height = 0;
+    appkit_backend().get_frame(backend, x, y, width, height);
+    const double scale = appkit_backend().window_scale(backend);
+    layer->SetDrawableSize(pixels(width * scale), pixels(height * scale));
+    // Never wait on the window here: this runs inside the headset's frame, and
+    // a monitor slower than the headset would hold it back. No free image just
+    // skips this desktop frame.
+    auto drawable = layer->NextDrawable(false);
+    if (!drawable || *drawable == nullptr) return nullptr;
+    std::shared_ptr<metal::Texture> texture = (*drawable)->texture;
+    if (!present_on(buffer, std::move(*drawable), backend)) return nullptr;
+    return texture;
 }
 
 void settle_frames() {
-  if (g_exiting.load()) return;
-  metal::Layer::DrainFrames();
+    if (g_exiting.load()) return;
+    metal::Layer::DrainFrames();
 }
 
 void add_layer_methods(Builder& metal_layer) {
-  metal_layer.method("nextDrawable", layer_next_drawable)
-      .method("setDrawableSize:", layer_set_drawable_size)
-      .method("dealloc", layer_dealloc);
+    metal_layer.method("nextDrawable", layer_next_drawable)
+        .method("setDrawableSize:", layer_set_drawable_size)
+        .method("dealloc", layer_dealloc);
 }
 
 void define_layer_classes() {
-  Builder drawable = object_class("NightcapCAMetalDrawable", &dealloc<DrawableState>);
-  drawable.method("texture", drawable_texture)
-      .method("layer", drawable_layer)
-      .method("present", drawable_present)
-      .method("presentedTime", drawable_presented_time)
-      .method("addPresentedHandler:", drawable_add_presented);
-  g_drawable_class = drawable.finish();
+    Builder drawable = object_class("NightcapCAMetalDrawable", &dealloc<DrawableState>);
+    drawable.method("texture", drawable_texture)
+        .method("layer", drawable_layer)
+        .method("present", drawable_present)
+        .method("presentedTime", drawable_presented_time)
+        .method("addPresentedHandler:", drawable_add_presented);
+    g_drawable_class = drawable.finish();
 }
 
 }  // namespace nightcap::darwin::mtl

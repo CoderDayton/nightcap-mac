@@ -22,18 +22,18 @@ constexpr std::array<std::pair<const char*, const char*>, 2> kFlags = {{
 }
 
 std::string AddThumbnailFlags(std::string_view json) {
-  nlohmann::json flags = nlohmann::json::parse(json, nullptr, false);
-  if (!flags.is_object()) return std::string(json);
-  for (const auto& [name, value] : kFlags) {
-    if (!flags.contains(name)) flags[name] = value;
-  }
-  return flags.dump();
+    nlohmann::json flags = nlohmann::json::parse(json, nullptr, false);
+    if (!flags.is_object()) return std::string(json);
+    for (const auto& [name, value] : kFlags) {
+        if (!flags.contains(name)) flags[name] = value;
+    }
+    return flags.dump();
 }
 
 std::vector<std::string_view> ThumbnailFlagNames() {
-  std::vector<std::string_view> names;
-  for (const auto& [name, value] : kFlags) names.emplace_back(name);
-  return names;
+    std::vector<std::string_view> names;
+    for (const auto& [name, value] : kFlags) names.emplace_back(name);
+    return names;
 }
 
 }

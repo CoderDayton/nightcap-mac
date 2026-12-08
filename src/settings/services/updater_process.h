@@ -15,9 +15,9 @@
 namespace nightcap::settings {
 
 struct HelperRun {
-  int status = 0;
-  std::string out;
-  std::string err;
+    int status = 0;
+    std::string out;
+    std::string err;
 };
 
 // Runs `program args...` with no input and keeps the first 16 KiB of each output; SIGTERM on stop or timeout.

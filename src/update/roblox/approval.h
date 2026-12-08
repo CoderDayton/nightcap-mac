@@ -13,16 +13,16 @@
 namespace nightcap::update {
 
 struct RuntimeIdentity {
-  std::string sha256;
-  std::string build_id;
+    std::string sha256;
+    std::string build_id;
 };
 
 struct ApprovalInput {
-  PayloadMetadata metadata;
-  std::string canonical_executable;
-  RuntimeIdentity runtime;
-  std::array<std::string, 2> log_sha256;
-  std::int64_t epoch = 0;
+    PayloadMetadata metadata;
+    std::string canonical_executable;
+    RuntimeIdentity runtime;
+    std::array<std::string, 2> log_sha256;
+    std::int64_t epoch = 0;
 };
 
 Result<RuntimeIdentity> ReadRuntimeIdentity(const Path& binary);

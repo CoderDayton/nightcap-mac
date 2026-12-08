@@ -16,14 +16,14 @@ inline constexpr std::uint64_t kPixelFormatBC1RGBA = 130;
 inline constexpr std::uint64_t kPixelFormatDepth24UnormStencil8 = 255;
 
 struct PixelFormat {
-  VkFormat format = VK_FORMAT_UNDEFINED;
-  VkImageAspectFlags aspects = VK_IMAGE_ASPECT_COLOR_BIT;
-  // Block size in pixels and bytes; 1x1 for uncompressed formats.
-  std::uint8_t block_width = 1;
-  std::uint8_t block_height = 1;
-  std::uint8_t block_bytes = 0;
-  // Metal's A8Unorm is stored as R8 and read back through a swizzled view.
-  bool alpha_in_red = false;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkImageAspectFlags aspects = VK_IMAGE_ASPECT_COLOR_BIT;
+    // Block size in pixels and bytes; 1x1 for uncompressed formats.
+    std::uint8_t block_width = 1;
+    std::uint8_t block_height = 1;
+    std::uint8_t block_bytes = 0;
+    // Metal's A8Unorm is stored as R8 and read back through a swizzled view.
+    bool alpha_in_red = false;
 };
 
 // The Vulkan side of an MTLPixelFormat, or nothing for a format Vulkan on

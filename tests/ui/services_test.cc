@@ -16,185 +16,186 @@ using test_support::WriteFile;
 class ServicesBridgeTest : public BridgeTest {};
 
 TEST_F(ServicesBridgeTest, RecordListsUpdateRowsInPlaceWhenTheKeysMatch) {
-  RecordList list({"key", "value"});
-  list.Replace({{QStringLiteral("a"), 1}, {QStringLiteral("b"), 2}});
-  QSignalSpy rows(&list, &QAbstractItemModel::dataChanged);
-  QSignalSpy resets(&list, &QAbstractItemModel::modelReset);
-  list.Sync({{QStringLiteral("a"), 1}, {QStringLiteral("b"), 3}}, "key");
-  ASSERT_EQ(rows.count(), 1);
-  EXPECT_EQ(rows.at(0).at(0).toModelIndex().row(), 1);
-  EXPECT_EQ(resets.count(), 0);
-  EXPECT_EQ(list.value(1, QStringLiteral("value")).toInt(), 3);
-  list.Sync({{QStringLiteral("b"), 3}}, "key");
-  EXPECT_EQ(resets.count(), 1);
-  EXPECT_EQ(list.count(), 1);
-  EXPECT_EQ(list.Find("key", QStringLiteral("b")), 0);
-  EXPECT_EQ(list.Find("key", QStringLiteral("a")), -1);
+    RecordList list({"key", "value"});
+    list.Replace({{QStringLiteral("a"), 1}, {QStringLiteral("b"), 2}});
+    QSignalSpy rows(&list, &QAbstractItemModel::dataChanged);
+    QSignalSpy resets(&list, &QAbstractItemModel::modelReset);
+    list.Sync({{QStringLiteral("a"), 1}, {QStringLiteral("b"), 3}}, "key");
+    ASSERT_EQ(rows.count(), 1);
+    EXPECT_EQ(rows.at(0).at(0).toModelIndex().row(), 1);
+    EXPECT_EQ(resets.count(), 0);
+    EXPECT_EQ(list.value(1, QStringLiteral("value")).toInt(), 3);
+    list.Sync({{QStringLiteral("b"), 3}}, "key");
+    EXPECT_EQ(resets.count(), 1);
+    EXPECT_EQ(list.count(), 1);
+    EXPECT_EQ(list.Find("key", QStringLiteral("b")), 0);
+    EXPECT_EQ(list.Find("key", QStringLiteral("a")), -1);
 }
 
 TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
-  Backend& backend = Start();
-  RecordList* pages = backend.pages();
+    Backend& backend = Start();
+    RecordList* pages = backend.pages();
 #ifdef NIGHTCAP_HAS_VR
-  ASSERT_EQ(pages->count(), 9);
+    ASSERT_EQ(pages->count(), 9);
 #else
-  ASSERT_EQ(pages->count(), 8);
+    ASSERT_EQ(pages->count(), 8);
 #endif
-  EXPECT_EQ(pages->value(0, QStringLiteral("title")).toString(), QStringLiteral("Game"));
-  EXPECT_EQ(pages->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Play"));
-  const int flags = pages->Find("pageId", QStringLiteral("fflags"));
-  ASSERT_GE(flags, 0);
-  EXPECT_EQ(pages->value(flags, QStringLiteral("kind")).toString(), QStringLiteral("flags"));
-  auto* game = pages->value(0, QStringLiteral("cards")).value<RecordList*>();
-  EXPECT_EQ(game->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Display"));
-  EXPECT_EQ(game->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Controls"));
-  auto* graphics = pages->value(pages->Find("pageId", QStringLiteral("graphics")), QStringLiteral("cards"))
-                       .value<RecordList*>();
-  ASSERT_NE(graphics, nullptr);
-  EXPECT_EQ(graphics->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Image quality"));
-  EXPECT_EQ(graphics->value(2, QStringLiteral("heading")).toString(), QString());
-  int rows_seen = 0;
-  for (int page = 0; page < pages->count(); ++page) {
-    auto* cards = pages->value(page, QStringLiteral("cards")).value<RecordList*>();
-    ASSERT_NE(cards, nullptr);
-    for (int card = 0; card < cards->count(); ++card) {
-      auto* rows = cards->value(card, QStringLiteral("rows")).value<RecordList*>();
-      ASSERT_NE(rows, nullptr);
-      for (int row = 0; row < rows->count(); ++row) {
-        ++rows_seen;
-        EXPECT_FALSE(rows->value(row, QStringLiteral("label")).toString().isEmpty());
-        EXPECT_FALSE(rows->value(row, QStringLiteral("items")).value<QList<QObject*>>().isEmpty());
-      }
+    EXPECT_EQ(pages->value(0, QStringLiteral("title")).toString(), QStringLiteral("Game"));
+    EXPECT_EQ(pages->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Play"));
+    const int flags = pages->Find("pageId", QStringLiteral("fflags"));
+    ASSERT_GE(flags, 0);
+    EXPECT_EQ(pages->value(flags, QStringLiteral("kind")).toString(), QStringLiteral("flags"));
+    auto* game = pages->value(0, QStringLiteral("cards")).value<RecordList*>();
+    EXPECT_EQ(game->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Display"));
+    EXPECT_EQ(game->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Controls"));
+    auto* graphics =
+        pages->value(pages->Find("pageId", QStringLiteral("graphics")), QStringLiteral("cards")).value<RecordList*>();
+    ASSERT_NE(graphics, nullptr);
+    EXPECT_EQ(graphics->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Image quality"));
+    EXPECT_EQ(graphics->value(2, QStringLiteral("heading")).toString(), QString());
+    int rows_seen = 0;
+    for (int page = 0; page < pages->count(); ++page) {
+        auto* cards = pages->value(page, QStringLiteral("cards")).value<RecordList*>();
+        ASSERT_NE(cards, nullptr);
+        for (int card = 0; card < cards->count(); ++card) {
+            auto* rows = cards->value(card, QStringLiteral("rows")).value<RecordList*>();
+            ASSERT_NE(rows, nullptr);
+            for (int row = 0; row < rows->count(); ++row) {
+                ++rows_seen;
+                EXPECT_FALSE(rows->value(row, QStringLiteral("label")).toString().isEmpty());
+                EXPECT_FALSE(rows->value(row, QStringLiteral("items")).value<QList<QObject*>>().isEmpty());
+            }
+        }
     }
-  }
-  EXPECT_GT(rows_seen, 30);
+    EXPECT_GT(rows_seen, 30);
 }
 
 TEST_F(ServicesBridgeTest, SearchFindsSettingsAndFlagsAndSaysWhereTheyLive) {
-  Backend& backend = Start();
-  SearchIndex* search = backend.search();
-  search->setQuery(QStringLiteral("vsync"));
-  ASSERT_GT(search->results()->count(), 0);
-  EXPECT_EQ(search->results()->value(0, QStringLiteral("key")).toString(), QStringLiteral("graphics.vsync"));
-  EXPECT_EQ(search->results()->value(0, QStringLiteral("page")).toInt(),
-            backend.pages()->Find("pageId", QStringLiteral("graphics")));
-  EXPECT_FALSE(search->results()->value(0, QStringLiteral("card")).toString().isEmpty());
-  search->setQuery(QStringLiteral("FIntDebugForceMSAASamples"));
-  ASSERT_EQ(search->results()->count(), 1);
-  EXPECT_EQ(search->total(), 1);
-  EXPECT_EQ(search->results()->value(0, QStringLiteral("page")).toInt(),
-            backend.pages()->Find("pageId", QStringLiteral("fflags")));
-  search->setQuery(QStringLiteral("e"));
-  EXPECT_EQ(search->results()->count(), SearchIndex::kMaximumResults);
-  EXPECT_GT(search->total(), SearchIndex::kMaximumResults) << "the total counts past the cut";
-  search->setQuery(QStringLiteral("proxy password"));
-  EXPECT_GT(search->results()->count(), 0);
-  search->setQuery(QStringLiteral("   "));
-  EXPECT_EQ(search->results()->count(), 0);
-  search->setQuery(QStringLiteral("a"));
-  EXPECT_LE(search->results()->count(), SearchIndex::kMaximumResults);
+    Backend& backend = Start();
+    SearchIndex* search = backend.search();
+    search->setQuery(QStringLiteral("vsync"));
+    ASSERT_GT(search->results()->count(), 0);
+    EXPECT_EQ(search->results()->value(0, QStringLiteral("key")).toString(), QStringLiteral("graphics.vsync"));
+    EXPECT_EQ(search->results()->value(0, QStringLiteral("page")).toInt(),
+              backend.pages()->Find("pageId", QStringLiteral("graphics")));
+    EXPECT_FALSE(search->results()->value(0, QStringLiteral("card")).toString().isEmpty());
+    search->setQuery(QStringLiteral("FIntDebugForceMSAASamples"));
+    ASSERT_EQ(search->results()->count(), 1);
+    EXPECT_EQ(search->total(), 1);
+    EXPECT_EQ(search->results()->value(0, QStringLiteral("page")).toInt(),
+              backend.pages()->Find("pageId", QStringLiteral("fflags")));
+    search->setQuery(QStringLiteral("e"));
+    EXPECT_EQ(search->results()->count(), SearchIndex::kMaximumResults);
+    EXPECT_GT(search->total(), SearchIndex::kMaximumResults) << "the total counts past the cut";
+    search->setQuery(QStringLiteral("proxy password"));
+    EXPECT_GT(search->results()->count(), 0);
+    search->setQuery(QStringLiteral("   "));
+    EXPECT_EQ(search->results()->count(), 0);
+    search->setQuery(QStringLiteral("a"));
+    EXPECT_LE(search->results()->count(), SearchIndex::kMaximumResults);
 }
 
 TEST_F(ServicesBridgeTest, APickedCursorShowsUpAndResetGoesBackToRoblox) {
-  std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x20\0\0\0\x20\x08\x06\0\0\0", 29);
-  WriteFile(root() / "picked" / "arrow.png", png + std::string(32, '\0'));
-  ReplacementsController* replacements = Start().replacements();
-  const auto arrow = [&] { return replacements->cursors().front().toMap(); };
-  replacements->load();
-  ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
-  EXPECT_EQ(replacements->cursors().size(), 3);
-  EXPECT_EQ(replacements->sounds().size(), 8);
-  EXPECT_FALSE(arrow()["custom"].toBool());
+    std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x20\0\0\0\x20\x08\x06\0\0\0", 29);
+    WriteFile(root() / "picked" / "arrow.png", png + std::string(32, '\0'));
+    ReplacementsController* replacements = Start().replacements();
+    const auto arrow = [&] { return replacements->cursors().front().toMap(); };
+    replacements->load();
+    ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
+    EXPECT_EQ(replacements->cursors().size(), 3);
+    EXPECT_EQ(replacements->sounds().size(), 8);
+    EXPECT_FALSE(arrow()["custom"].toBool());
 
-  replacements->choose(QStringLiteral("arrow"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
-  ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
-  EXPECT_TRUE(replacements->error().isEmpty()) << replacements->error().toStdString();
-  EXPECT_TRUE(arrow()["custom"].toBool());
-  EXPECT_EQ(arrow()["name"].toString(), QStringLiteral("arrow.png"));
+    replacements->choose(QStringLiteral("arrow"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
+    ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
+    EXPECT_TRUE(replacements->error().isEmpty()) << replacements->error().toStdString();
+    EXPECT_TRUE(arrow()["custom"].toBool());
+    EXPECT_EQ(arrow()["name"].toString(), QStringLiteral("arrow.png"));
 
-  replacements->choose(QStringLiteral("jump"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
-  ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
-  EXPECT_EQ(replacements->error(), QStringLiteral("arrow.png is not an OGG, MP3 or WAV sound."));
+    replacements->choose(QStringLiteral("jump"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
+    ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
+    EXPECT_EQ(replacements->error(), QStringLiteral("arrow.png is not an OGG, MP3 or WAV sound."));
 
-  replacements->reset(QStringLiteral("arrow"));
-  ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
-  EXPECT_FALSE(arrow()["custom"].toBool());
+    replacements->reset(QStringLiteral("arrow"));
+    ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
+    EXPECT_FALSE(arrow()["custom"].toBool());
 
-  replacements->load();
-  replacements->choose(QStringLiteral("arrow"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
-  ASSERT_TRUE(WaitFor([&] { return !replacements->busy() && arrow()["custom"].toBool(); }));
+    replacements->load();
+    replacements->choose(QStringLiteral("arrow"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
+    ASSERT_TRUE(WaitFor([&] { return !replacements->busy() && arrow()["custom"].toBool(); }));
 
-  // A refusal stays on the card while a pick queued behind it runs.
-  replacements->choose(QStringLiteral("jump"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
-  replacements->choose(QStringLiteral("text"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
-  ASSERT_TRUE(WaitFor([&] { return !replacements->busy() && replacements->cursors()[2].toMap()["custom"].toBool(); }));
-  EXPECT_EQ(replacements->error(), QStringLiteral("arrow.png is not an OGG, MP3 or WAV sound."));
+    // A refusal stays on the card while a pick queued behind it runs.
+    replacements->choose(QStringLiteral("jump"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
+    replacements->choose(QStringLiteral("text"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
+    ASSERT_TRUE(
+        WaitFor([&] { return !replacements->busy() && replacements->cursors()[2].toMap()["custom"].toBool(); }));
+    EXPECT_EQ(replacements->error(), QStringLiteral("arrow.png is not an OGG, MP3 or WAV sound."));
 }
 
 TEST_F(ServicesBridgeTest, TheCacheIsMeasuredAndClearedOffTheGuiThread) {
-  WriteFile(root() / "roblox" / "rbx-storage" / "a", std::string(2048, 'x'));
-  StorageController* storage = Start().storage();
-  EXPECT_FALSE(storage->canClear());
-  storage->measure();
-  ASSERT_TRUE(WaitFor([&] { return storage->canClear(); }));
-  EXPECT_TRUE(storage->usage().startsWith(QStringLiteral("Using ")));
-  storage->clear();
-  EXPECT_TRUE(storage->busy());
-  ASSERT_TRUE(WaitFor([&] { return !storage->busy(); }));
-  EXPECT_TRUE(storage->message().startsWith(QStringLiteral("Cleared ")));
-  EXPECT_EQ(storage->usage(), QStringLiteral("Nothing to clear"));
-  EXPECT_FALSE(storage->canClear());
+    WriteFile(root() / "roblox" / "rbx-storage" / "a", std::string(2048, 'x'));
+    StorageController* storage = Start().storage();
+    EXPECT_FALSE(storage->canClear());
+    storage->measure();
+    ASSERT_TRUE(WaitFor([&] { return storage->canClear(); }));
+    EXPECT_TRUE(storage->usage().startsWith(QStringLiteral("Using ")));
+    storage->clear();
+    EXPECT_TRUE(storage->busy());
+    ASSERT_TRUE(WaitFor([&] { return !storage->busy(); }));
+    EXPECT_TRUE(storage->message().startsWith(QStringLiteral("Cleared ")));
+    EXPECT_EQ(storage->usage(), QStringLiteral("Nothing to clear"));
+    EXPECT_FALSE(storage->canClear());
 }
 
 TEST_F(ServicesBridgeTest, AFileThatIsNotAFontIsRefusedAndTheFontIsUnchanged) {
-  WriteFile(root() / "not-a-font.ttf", "hello");
-  FontController* font = Start().font();
-  font->load();
-  ASSERT_TRUE(WaitFor([&] { return !font->busy(); }));
-  EXPECT_FALSE(font->installed());
-  EXPECT_EQ(font->family(), QStringLiteral("Roblox's fonts"));
-  font->choose(QUrl::fromLocalFile(QString::fromStdString((root() / "not-a-font.ttf").string())));
-  ASSERT_TRUE(WaitFor([&] { return !font->busy(); }));
-  EXPECT_EQ(font->error(), QStringLiteral("not-a-font.ttf is not a font Nightcap can read."));
-  EXPECT_FALSE(font->installed());
+    WriteFile(root() / "not-a-font.ttf", "hello");
+    FontController* font = Start().font();
+    font->load();
+    ASSERT_TRUE(WaitFor([&] { return !font->busy(); }));
+    EXPECT_FALSE(font->installed());
+    EXPECT_EQ(font->family(), QStringLiteral("Roblox's fonts"));
+    font->choose(QUrl::fromLocalFile(QString::fromStdString((root() / "not-a-font.ttf").string())));
+    ASSERT_TRUE(WaitFor([&] { return !font->busy(); }));
+    EXPECT_EQ(font->error(), QStringLiteral("not-a-font.ttf is not a font Nightcap can read."));
+    EXPECT_FALSE(font->installed());
 }
 
 TEST_F(ServicesBridgeTest, TheSkyGalleryStartsWithRobloxAndListsTheLibrary) {
-  std::filesystem::create_directories(root() / "data" / "skies");
-  SkyController* sky = Start().sky();
-  sky->load();
-  ASSERT_TRUE(WaitFor([&] { return sky->tiles()->count() >= 1; }));
-  EXPECT_EQ(sky->tiles()->value(0, QStringLiteral("kind")).toString(), QStringLiteral("roblox"));
-  EXPECT_TRUE(sky->tiles()->value(0, QStringLiteral("current")).toBool());
-  sky->importFrom(QUrl::fromLocalFile(QString::fromStdString((root() / "missing.zip").string())));
-  ASSERT_TRUE(WaitFor([&] { return !sky->busy(); }));
-  EXPECT_FALSE(sky->importing());
-  EXPECT_FALSE(sky->error().isEmpty() && sky->note().isEmpty());
+    std::filesystem::create_directories(root() / "data" / "skies");
+    SkyController* sky = Start().sky();
+    sky->load();
+    ASSERT_TRUE(WaitFor([&] { return sky->tiles()->count() >= 1; }));
+    EXPECT_EQ(sky->tiles()->value(0, QStringLiteral("kind")).toString(), QStringLiteral("roblox"));
+    EXPECT_TRUE(sky->tiles()->value(0, QStringLiteral("current")).toBool());
+    sky->importFrom(QUrl::fromLocalFile(QString::fromStdString((root() / "missing.zip").string())));
+    ASSERT_TRUE(WaitFor([&] { return !sky->busy(); }));
+    EXPECT_FALSE(sky->importing());
+    EXPECT_FALSE(sky->error().isEmpty() && sky->note().isEmpty());
 }
 
 TEST_F(ServicesBridgeTest, TheRecentLogIsCutToItsLastLinesAndCopied) {
-  EXPECT_EQ(AppInfo::LastLines(QStringLiteral("a\nb\nc\n"), 2), QStringLiteral("b\nc\n"));
-  EXPECT_EQ(AppInfo::LastLines(QStringLiteral("a\nb\nc"), 2), QStringLiteral("b\nc"));
-  EXPECT_EQ(AppInfo::LastLines(QStringLiteral("a\nb"), 5), QStringLiteral("a\nb"));
-  EXPECT_EQ(AppInfo::LastLines(QString(), 5), QString());
-  AppInfo* app = Start().app();
-  EXPECT_TRUE(app->version().startsWith(QStringLiteral("Nightcap ")));
-  app->copyVersion();
-  EXPECT_EQ(QGuiApplication::clipboard()->text(), app->version());
-  app->openLogFolder();
-  ASSERT_EQ(opened_.size(), 1U);
-  EXPECT_TRUE(std::filesystem::is_directory(root() / "state" / "logs"));
+    EXPECT_EQ(AppInfo::LastLines(QStringLiteral("a\nb\nc\n"), 2), QStringLiteral("b\nc\n"));
+    EXPECT_EQ(AppInfo::LastLines(QStringLiteral("a\nb\nc"), 2), QStringLiteral("b\nc"));
+    EXPECT_EQ(AppInfo::LastLines(QStringLiteral("a\nb"), 5), QStringLiteral("a\nb"));
+    EXPECT_EQ(AppInfo::LastLines(QString(), 5), QString());
+    AppInfo* app = Start().app();
+    EXPECT_TRUE(app->version().startsWith(QStringLiteral("Nightcap ")));
+    app->copyVersion();
+    EXPECT_EQ(QGuiApplication::clipboard()->text(), app->version());
+    app->openLogFolder();
+    ASSERT_EQ(opened_.size(), 1U);
+    EXPECT_TRUE(std::filesystem::is_directory(root() / "state" / "logs"));
 }
 
 TEST_F(ServicesBridgeTest, NothingRunningMeansNoRestartButtonAndChangesAreCounted) {
-  Backend& backend = Start();
-  RestartController* restart = backend.restart();
-  EXPECT_FALSE(restart->visible());
-  restart->probe();
-  ASSERT_TRUE(backend.config()->item(QStringLiteral("graphics.vsync"))->choose(QStringLiteral("off")));
-  ASSERT_TRUE(WaitFor([&] { return !backend.worker()->busy(); }));
-  EXPECT_FALSE(restart->canRestart());
-  EXPECT_EQ(restart->state(), settings::RunningState::kNotRunning);
+    Backend& backend = Start();
+    RestartController* restart = backend.restart();
+    EXPECT_FALSE(restart->visible());
+    restart->probe();
+    ASSERT_TRUE(backend.config()->item(QStringLiteral("graphics.vsync"))->choose(QStringLiteral("off")));
+    ASSERT_TRUE(WaitFor([&] { return !backend.worker()->busy(); }));
+    EXPECT_FALSE(restart->canRestart());
+    EXPECT_EQ(restart->state(), settings::RunningState::kNotRunning);
 }
 
 }

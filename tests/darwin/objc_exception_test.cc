@@ -14,37 +14,37 @@ using testing::load_probe;
 using testing::probe;
 
 class DarwinObjcExceptions : public ::testing::Test {
- protected:
-  void SetUp() override {
-    loader::LoadOptions options;
-    options.system_root = NIGHTCAP_DARWIN_ROOT;
-    linker_ = load_probe("objc_exception_probe", options, true);
-  }
+protected:
+    void SetUp() override {
+        loader::LoadOptions options;
+        options.system_root = NIGHTCAP_DARWIN_ROOT;
+        linker_ = load_probe("objc_exception_probe", options, true);
+    }
 
-  int call(const char* name) {
-    const auto fn = probe<int (*)()>(linker_, name);
-    return fn != nullptr ? fn() : -1;
-  }
+    int call(const char* name) {
+        const auto fn = probe<int (*)()>(linker_, name);
+        return fn != nullptr ? fn() : -1;
+    }
 
-  loader::Linker* linker_ = nullptr;
+    loader::Linker* linker_ = nullptr;
 };
 
 TEST_F(DarwinObjcExceptions, CppExceptionsPassObjcCatchClauses) {
-  // 42 thrown, one destructor ran on the way; @catch(id) must not take an int.
-  EXPECT_EQ(call("_probe_cpp_through_objc_frame"), 1042);
+    // 42 thrown, one destructor ran on the way; @catch(id) must not take an int.
+    EXPECT_EQ(call("_probe_cpp_through_objc_frame"), 1042);
 }
 
 TEST_F(DarwinObjcExceptions, ObjcTryInsideCppTryStillReachesTheCppCatch) {
-  EXPECT_EQ(call("_probe_cpp_caught_around_objc_try"), 7);
+    EXPECT_EQ(call("_probe_cpp_caught_around_objc_try"), 7);
 }
 
 TEST_F(DarwinObjcExceptions, ThrownObjectsAreCaughtByTheirClass) {
-  EXPECT_EQ(call("_probe_throw_objc_object"), 2);
-  EXPECT_EQ(call("_probe_throw_objc_object_caught_as_id"), 3);
+    EXPECT_EQ(call("_probe_throw_objc_object"), 2);
+    EXPECT_EQ(call("_probe_throw_objc_object_caught_as_id"), 3);
 }
 
 TEST_F(DarwinObjcExceptions, FinallyBlocksRunWhileUnwinding) {
-  EXPECT_EQ(call("_probe_finally_runs_during_unwind"), 10);
+    EXPECT_EQ(call("_probe_finally_runs_during_unwind"), 10);
 }
 
 }  // namespace

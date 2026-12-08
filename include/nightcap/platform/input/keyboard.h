@@ -9,21 +9,21 @@
 namespace nightcap::platform {
 
 struct KeyEvent {
-  bool pressed = false;
-  bool repeat = false;
-  std::uint32_t scancode = 0;
-  std::uint32_t keycode = 0;
-  std::uint32_t modifiers = 0;
+    bool pressed = false;
+    bool repeat = false;
+    std::uint32_t scancode = 0;
+    std::uint32_t keycode = 0;
+    std::uint32_t modifiers = 0;
 };
 
 struct TextInputEvent {
-  std::string text;
+    std::string text;
 };
 
 struct TextEditingEvent {
-  std::string text;
-  int start = -1;
-  int length = -1;
+    std::string text;
+    int start = -1;
+    int length = -1;
 };
 
 }

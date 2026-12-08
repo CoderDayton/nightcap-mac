@@ -17,17 +17,17 @@
 namespace nightcap::update {
 
 class UpdaterOutput {
- public:
-  void feed(std::string_view bytes);
-  void finish();
-  const std::string& failure() const { return failure_; }
+public:
+    void feed(std::string_view bytes);
+    void finish();
+    const std::string& failure() const { return failure_; }
 
- private:
-  void complete_line();
+private:
+    void complete_line();
 
-  std::string line_;
-  bool overflow_ = false;
-  std::string failure_;
+    std::string line_;
+    bool overflow_ = false;
+    std::string failure_;
 };
 
 std::string_view utf8_prefix(std::string_view text, std::size_t max_bytes);

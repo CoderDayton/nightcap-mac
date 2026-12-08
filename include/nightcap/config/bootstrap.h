@@ -11,12 +11,12 @@
 namespace nightcap::config {
 
 struct BootstrapResult {
-  bool created = false;
-  bool imported = false;
-  std::string error;
-  std::string warning;
+    bool created = false;
+    bool imported = false;
+    std::string error;
+    std::string warning;
 
-  explicit operator bool() const { return error.empty(); }
+    explicit operator bool() const { return error.empty(); }
 };
 
 std::string_view DefaultConfigYaml();

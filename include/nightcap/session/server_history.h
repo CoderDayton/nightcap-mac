@@ -23,19 +23,19 @@
 namespace nightcap::session {
 
 struct PastServer {
-  std::int64_t place_id = 0;
-  std::string job_id{};
-  bool public_server = false;
-  std::int64_t last_played = 0;
-  std::string place_name{};
-  std::string icon_url{};
-  std::string region{};
-  // The file is 0600 because of these codes.
-  std::string join_type{};
-  std::string access_code{};
-  std::string link_code{};
+    std::int64_t place_id = 0;
+    std::string job_id{};
+    bool public_server = false;
+    std::int64_t last_played = 0;
+    std::string place_name{};
+    std::string icon_url{};
+    std::string region{};
+    // The file is 0600 because of these codes.
+    std::string join_type{};
+    std::string access_code{};
+    std::string link_code{};
 
-  friend bool operator==(const PastServer&, const PastServer&) = default;
+    friend bool operator==(const PastServer&, const PastServer&) = default;
 };
 
 using ServerList = std::vector<PastServer>;
@@ -61,15 +61,14 @@ std::optional<std::string> JoinLink(std::string_view typed);
 std::optional<std::string> ServerShareCode(std::string_view typed);
 
 struct SignedInReply {
-  long status = 0;
-  std::string body;
-  // The x-csrf-token Roblox sends with a 403, for the one retry it allows.
-  std::string csrf_token;
+    long status = 0;
+    std::string body;
+    // The x-csrf-token Roblox sends with a 403, for the one retry it allows.
+    std::string csrf_token;
 };
 // A JSON POST sent with the Roblox sign-in; `csrf_token` is empty on the first try.
-using PostSignedIn = std::function<Result<SignedInReply>(const std::string& url, const std::string& body,
-                                                         const std::string& csrf_token,
-                                                         const std::atomic<bool>& cancel)>;
+using PostSignedIn = std::function<Result<SignedInReply>(
+    const std::string& url, const std::string& body, const std::string& csrf_token, const std::atomic<bool>& cancel)>;
 
 // As roblox.com's share page does it: the code gives a universe and link code, the universe its root place.
 Result<std::string> ResolveServerShare(std::string_view code, const PostSignedIn& post, const FetchText& fetch,
@@ -78,8 +77,8 @@ Result<std::string> ResolveServerShare(std::string_view code, const PostSignedIn
 // Time in game per place, in <state>/play_time.json (0600), kept apart from the
 // server list so it outlasts the servers that fall off it.
 struct PlayTime {
-  std::int64_t seconds = 0;
-  std::int64_t last_played = 0;
+    std::int64_t seconds = 0;
+    std::int64_t last_played = 0;
 };
 
 using PlayTimes = std::map<std::int64_t, PlayTime>;
@@ -95,26 +94,26 @@ Result<void> ClearPlayTime(const std::filesystem::path& file);
 // Counts time in one place at a time. Each lap hands over whole seconds and keeps
 // the remainder, so laps add up to the time played.
 class PlayClock {
- public:
-  using Clock = std::chrono::steady_clock;
-  struct Lap {
-    std::int64_t place_id = 0;
-    std::int64_t seconds = 0;
-  };
-  static constexpr std::chrono::minutes kSaveEvery{5};
+public:
+    using Clock = std::chrono::steady_clock;
+    struct Lap {
+        std::int64_t place_id = 0;
+        std::int64_t seconds = 0;
+    };
+    static constexpr std::chrono::minutes kSaveEvery{5};
 
-  // A count already running is ended and returned.
-  std::optional<Lap> Start(std::int64_t place_id, Clock::time_point now);
-  std::optional<Lap> Stop(Clock::time_point now);
-  // The time so far, once kSaveEvery has passed since the last lap; counting goes on.
-  std::optional<Lap> Due(Clock::time_point now);
-  bool running() const { return place_ > 0; }
+    // A count already running is ended and returned.
+    std::optional<Lap> Start(std::int64_t place_id, Clock::time_point now);
+    std::optional<Lap> Stop(Clock::time_point now);
+    // The time so far, once kSaveEvery has passed since the last lap; counting goes on.
+    std::optional<Lap> Due(Clock::time_point now);
+    bool running() const { return place_ > 0; }
 
- private:
-  std::optional<Lap> Take(Clock::time_point now);
+private:
+    std::optional<Lap> Take(Clock::time_point now);
 
-  std::int64_t place_ = 0;
-  Clock::time_point since_{};
+    std::int64_t place_ = 0;
+    Clock::time_point since_{};
 };
 
 }

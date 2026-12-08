@@ -12,32 +12,32 @@
 namespace nightcap::ui {
 
 class GlyphImage : public QQuickPaintedItem {
-  Q_OBJECT
-  QML_ELEMENT
-  Q_PROPERTY(QString name READ name WRITE setName NOTIFY nameChanged)
-  Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged)
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QString name READ name WRITE setName NOTIFY nameChanged)
+    Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged)
 
- public:
-  explicit GlyphImage(QQuickItem* parent = nullptr);
+public:
+    explicit GlyphImage(QQuickItem* parent = nullptr);
 
-  QString name() const { return name_; }
-  QColor color() const { return color_; }
-  void setName(const QString& name);
-  void setColor(const QColor& color);
+    QString name() const { return name_; }
+    QColor color() const { return color_; }
+    void setName(const QString& name);
+    void setColor(const QColor& color);
 
-  void paint(QPainter* painter) override;
+    void paint(QPainter* painter) override;
 
-  static QImage Tinted(const QString& name, int pixels, const QColor& color);
+    static QImage Tinted(const QString& name, int pixels, const QColor& color);
 
- signals:
-  void nameChanged();
-  void colorChanged();
+signals:
+    void nameChanged();
+    void colorChanged();
 
- private:
-  QString name_;
-  QColor color_ = Qt::black;
-  QImage drawn_;
-  int drawn_pixels_ = 0;
+private:
+    QString name_;
+    QColor color_ = Qt::black;
+    QImage drawn_;
+    int drawn_pixels_ = 0;
 };
 
 }

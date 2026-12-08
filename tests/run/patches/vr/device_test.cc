@@ -26,92 +26,93 @@ const std::vector<unsigned char> kGate = {0x48, 0x8d, 0x05, 0x00, 0x00, 0x00, 0x
 constexpr std::size_t kGetAt = 0x40, kGateAt = 0x200, kFlagAt = 0x400;
 
 void PointLea(std::vector<unsigned char>& text, std::size_t lea, std::size_t target) {
-  const auto offset = static_cast<std::int32_t>(static_cast<std::int64_t>(target) - static_cast<std::int64_t>(lea + 7));
-  std::memcpy(&text[lea + 3], &offset, sizeof offset);
+    const auto offset =
+        static_cast<std::int32_t>(static_cast<std::int64_t>(target) - static_cast<std::int64_t>(lea + 7));
+    std::memcpy(&text[lea + 3], &offset, sizeof offset);
 }
 
 std::vector<unsigned char> Text(std::size_t gate_flag = kFlagAt) {
-  std::vector<unsigned char> text(0x500, 0xcc);
-  std::copy(kGetVrDevice.begin(), kGetVrDevice.end(), text.begin() + kGetAt);
-  std::copy(kGate.begin(), kGate.end(), text.begin() + kGateAt);
-  PointLea(text, kGetAt + 19, kFlagAt);
-  PointLea(text, kGateAt, gate_flag);
-  return text;
+    std::vector<unsigned char> text(0x500, 0xcc);
+    std::copy(kGetVrDevice.begin(), kGetVrDevice.end(), text.begin() + kGetAt);
+    std::copy(kGate.begin(), kGate.end(), text.begin() + kGateAt);
+    PointLea(text, kGetAt + 19, kFlagAt);
+    PointLea(text, kGateAt, gate_flag);
+    return text;
 }
 
 TEST(VrPatchTest, FindsBothSitesOnTheSameFlag) {
-  std::vector<unsigned char> text = Text();
-  const std::optional<VrSites> sites = locate_vr(text);
-  ASSERT_TRUE(sites);
-  EXPECT_EQ(sites->get_device, text.data() + kGetAt);
-  EXPECT_EQ(sites->emulator_gate, text.data() + kGateAt + 10);
-  EXPECT_EQ(*sites->emulator_gate, 0x75);
+    std::vector<unsigned char> text = Text();
+    const std::optional<VrSites> sites = locate_vr(text);
+    ASSERT_TRUE(sites);
+    EXPECT_EQ(sites->get_device, text.data() + kGetAt);
+    EXPECT_EQ(sites->emulator_gate, text.data() + kGateAt + 10);
+    EXPECT_EQ(*sites->emulator_gate, 0x75);
 }
 
 TEST(VrPatchTest, RefusesAGateOnAnotherFlag) {
-  std::vector<unsigned char> text = Text(kFlagAt + 8);
-  EXPECT_FALSE(locate_vr(text));
+    std::vector<unsigned char> text = Text(kFlagAt + 8);
+    EXPECT_FALSE(locate_vr(text));
 }
 
 TEST(VrPatchTest, RefusesASecondGate) {
-  std::vector<unsigned char> text = Text();
-  std::copy(kGate.begin(), kGate.end(), text.begin() + 0x300);
-  PointLea(text, 0x300, kFlagAt);
-  EXPECT_FALSE(locate_vr(text));
+    std::vector<unsigned char> text = Text();
+    std::copy(kGate.begin(), kGate.end(), text.begin() + 0x300);
+    PointLea(text, 0x300, kFlagAt);
+    EXPECT_FALSE(locate_vr(text));
 }
 
 TEST(VrPatchTest, RefusesAMissingGetter) {
-  std::vector<unsigned char> text = Text();
-  text[kGetAt + 30] = 0x00;
-  EXPECT_FALSE(locate_vr(text));
+    std::vector<unsigned char> text = Text();
+    text[kGetAt + 30] = 0x00;
+    EXPECT_FALSE(locate_vr(text));
 }
 
 TEST(VrPatchTest, MapsAPageCloseEnoughForARel32Jump) {
-  static const unsigned char here = 0;
-  void* page = map_near(&here, 64);
-  ASSERT_NE(page, nullptr);
-  const auto distance = reinterpret_cast<std::intptr_t>(page) - reinterpret_cast<std::intptr_t>(&here);
-  EXPECT_LT(std::abs(distance), std::intptr_t{1} << 31);
+    static const unsigned char here = 0;
+    void* page = map_near(&here, 64);
+    ASSERT_NE(page, nullptr);
+    const auto distance = reinterpret_cast<std::intptr_t>(page) - reinterpret_cast<std::intptr_t>(&here);
+    EXPECT_LT(std::abs(distance), std::intptr_t{1} << 31);
 }
 
 // A stub that ends right where the eye-target function starts, as in the
 // client, then the function setting the valid, controller and ready bytes.
 const std::vector<unsigned char> kStubThenEyeTargets = {
-    0x55, 0x48, 0x89, 0xe5, 0x5d, 0xc3,
-    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x48, 0x89, 0x75, 0xc8, 0xb1, 0x01,
+    0x55, 0x48, 0x89, 0xe5, 0x5d, 0xc3, 0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x48, 0x89, 0x75, 0xc8, 0xb1, 0x01,
     0x88, 0x8f, 0x47, 0x01, 0x00, 0x00, 0x88, 0x8f, 0x94, 0x00, 0x00, 0x00, 0x88, 0x8f, 0x44, 0x01, 0x00, 0x00};
 const std::vector<unsigned char> kOtherStub = {0x55, 0x48, 0x89, 0xe5, 0x31, 0xc0, 0x5d, 0xc3};
 constexpr std::size_t kStubAt = 0x00, kEyeTargetsAt = 0x06, kOthersAt = 0x100;
 
 struct Vtable {
-  std::vector<unsigned char> code = std::vector<unsigned char>(0x400, 0xcc);
-  std::vector<std::uintptr_t> slots;
-  explicit Vtable(std::size_t eye_targets_slot) {
-    std::copy(kStubThenEyeTargets.begin(), kStubThenEyeTargets.end(), code.begin());
-    for (std::size_t slot = 0; slot < 42; ++slot) {
-      std::copy(kOtherStub.begin(), kOtherStub.end(), code.begin() + static_cast<std::ptrdiff_t>(kOthersAt + slot * 8));
-      slots.push_back(Address(kOthersAt + slot * 8));
+    std::vector<unsigned char> code = std::vector<unsigned char>(0x400, 0xcc);
+    std::vector<std::uintptr_t> slots;
+    explicit Vtable(std::size_t eye_targets_slot) {
+        std::copy(kStubThenEyeTargets.begin(), kStubThenEyeTargets.end(), code.begin());
+        for (std::size_t slot = 0; slot < 42; ++slot) {
+            std::copy(kOtherStub.begin(), kOtherStub.end(),
+                      code.begin() + static_cast<std::ptrdiff_t>(kOthersAt + slot * 8));
+            slots.push_back(Address(kOthersAt + slot * 8));
+        }
+        slots[eye_targets_slot] = Address(kEyeTargetsAt);
+        slots[6] = Address(kStubAt);
     }
-    slots[eye_targets_slot] = Address(kEyeTargetsAt);
-    slots[6] = Address(kStubAt);
-  }
-  std::uintptr_t Address(std::size_t at) const { return reinterpret_cast<std::uintptr_t>(code.data() + at); }
+    std::uintptr_t Address(std::size_t at) const { return reinterpret_cast<std::uintptr_t>(code.data() + at); }
 };
 
 TEST(VrPatchTest, FindsTheEyeTargetSlotWhereverTheBuildPutsIt) {
-  for (const std::size_t slot : {std::size_t{0xd0 / 8}, std::size_t{0xe8 / 8}}) {
-    const Vtable vtable(slot);
-    EXPECT_EQ(find_eye_target_slot(vtable.slots), slot * 8);
-  }
+    for (const std::size_t slot : {std::size_t{0xd0 / 8}, std::size_t{0xe8 / 8}}) {
+        const Vtable vtable(slot);
+        EXPECT_EQ(find_eye_target_slot(vtable.slots), slot * 8);
+    }
 }
 
 TEST(VrPatchTest, RefusesNoneOrTwoEyeTargetSlots) {
-  Vtable none(0xd0 / 8);
-  none.slots[0xd0 / 8] = none.Address(kOthersAt);
-  EXPECT_FALSE(find_eye_target_slot(none.slots));
-  Vtable two(0xd0 / 8);
-  two.slots[0xe8 / 8] = two.Address(kEyeTargetsAt);
-  EXPECT_FALSE(find_eye_target_slot(two.slots));
+    Vtable none(0xd0 / 8);
+    none.slots[0xd0 / 8] = none.Address(kOthersAt);
+    EXPECT_FALSE(find_eye_target_slot(none.slots));
+    Vtable two(0xd0 / 8);
+    two.slots[0xe8 / 8] = two.Address(kEyeTargetsAt);
+    EXPECT_FALSE(find_eye_target_slot(two.slots));
 }
 
 }

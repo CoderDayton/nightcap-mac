@@ -17,9 +17,9 @@
 namespace nightcap::perf {
 
 struct HostCpu {
-  int id = 0;
-  std::int64_t max_khz = 0;  // 0 when the host doesn't say
-  int sibling = 0;           // 0 for a core's first thread, 1 for its SMT sibling
+    int id = 0;
+    std::int64_t max_khz = 0;  // 0 when the host doesn't say
+    int sibling = 0;           // 0 for a core's first thread, 1 for its SMT sibling
 };
 
 // Up to `count` of `allowed`: fastest first, so performance cores before efficiency cores, and one thread on every
@@ -29,10 +29,10 @@ cpu_set_t PickCpus(const cpu_set_t& allowed, std::span<const HostCpu> cpus, int 
 std::vector<HostCpu> ReadHostCpus(const cpu_set_t& allowed);
 
 struct CpuLimit {
-  cpu_set_t kept{};
-  int count = 0;
-  int of = 0;
-  cpu_set_t from{};  // the set before the limit
+    cpu_set_t kept{};
+    int count = 0;
+    int of = 0;
+    cpu_set_t from{};  // the set before the limit
 };
 
 // Threads started later inherit the set, so this covers the whole game when it runs before the client loads.

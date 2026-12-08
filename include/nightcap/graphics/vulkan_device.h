@@ -30,9 +30,9 @@ void SetPreferredGpu(std::string name);
 // shares them. An unset hook keeps Nightcap's own call. When hooked creation
 // fails, the hooks are dropped and Nightcap creates its own device.
 struct VulkanCreateHooks {
-  std::function<VkResult(const VkInstanceCreateInfo&, VkInstance*)> create_instance;
-  std::function<VkPhysicalDevice(VkInstance)> pick_device;
-  std::function<VkResult(VkPhysicalDevice, const VkDeviceCreateInfo&, VkDevice*)> create_device;
+    std::function<VkResult(const VkInstanceCreateInfo&, VkInstance*)> create_instance;
+    std::function<VkPhysicalDevice(VkInstance)> pick_device;
+    std::function<VkResult(VkPhysicalDevice, const VkDeviceCreateInfo&, VkDevice*)> create_device;
 };
 void SetVulkanCreateHooks(VulkanCreateHooks hooks);
 
@@ -40,47 +40,47 @@ void SetVulkanCreateHooks(VulkanCreateHooks hooks);
 // SDL's video subsystem must be up: SDL names the instance extensions its
 // windows need. `NIGHTCAP_VULKAN_DEVICE` picks a device by name.
 class VulkanDevice final {
- public:
-  static Result<std::unique_ptr<VulkanDevice>> Create();
-  ~VulkanDevice();
+public:
+    static Result<std::unique_ptr<VulkanDevice>> Create();
+    ~VulkanDevice();
 
-  VulkanDevice(const VulkanDevice&) = delete;
-  VulkanDevice& operator=(const VulkanDevice&) = delete;
+    VulkanDevice(const VulkanDevice&) = delete;
+    VulkanDevice& operator=(const VulkanDevice&) = delete;
 
-  VkInstance instance() const { return instance_; }
-  VkPhysicalDevice physical_device() const { return physical_device_; }
-  VkDevice device() const { return device_; }
-  // Not internally synchronized: submit and present from one thread at a time.
-  VkQueue queue() const { return queue_; }
-  std::uint32_t queue_family() const { return queue_family_; }
-  // Every buffer and image takes its memory from here (vk_mem_alloc.h).
-  VmaAllocator_T* allocator() const { return allocator_; }
-  const std::string& name() const { return name_; }
-  bool fifo_latest_ready() const { return fifo_latest_ready_; }
-  // VK_EXT_external_memory_host: memory the CPU allocated, used by the GPU in
-  // place. Null, and an alignment of 0, without it.
-  PFN_vkGetMemoryHostPointerPropertiesEXT host_pointer_properties() const { return host_pointer_properties_; }
-  std::uint64_t host_import_alignment() const { return host_import_alignment_; }
-  // The optional features that were enabled: those the GPU has of the ones
-  // Metal's translation can use.
-  const VkPhysicalDeviceFeatures& features() const { return features_; }
+    VkInstance instance() const { return instance_; }
+    VkPhysicalDevice physical_device() const { return physical_device_; }
+    VkDevice device() const { return device_; }
+    // Not internally synchronized: submit and present from one thread at a time.
+    VkQueue queue() const { return queue_; }
+    std::uint32_t queue_family() const { return queue_family_; }
+    // Every buffer and image takes its memory from here (vk_mem_alloc.h).
+    VmaAllocator_T* allocator() const { return allocator_; }
+    const std::string& name() const { return name_; }
+    bool fifo_latest_ready() const { return fifo_latest_ready_; }
+    // VK_EXT_external_memory_host: memory the CPU allocated, used by the GPU in
+    // place. Null, and an alignment of 0, without it.
+    PFN_vkGetMemoryHostPointerPropertiesEXT host_pointer_properties() const { return host_pointer_properties_; }
+    std::uint64_t host_import_alignment() const { return host_import_alignment_; }
+    // The optional features that were enabled: those the GPU has of the ones
+    // Metal's translation can use.
+    const VkPhysicalDeviceFeatures& features() const { return features_; }
 
- private:
-  VulkanDevice() = default;
-  static Result<std::unique_ptr<VulkanDevice>> CreateWith(const VulkanCreateHooks& hooks);
+private:
+    VulkanDevice() = default;
+    static Result<std::unique_ptr<VulkanDevice>> CreateWith(const VulkanCreateHooks& hooks);
 
-  VkInstance instance_ = VK_NULL_HANDLE;
-  VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
-  VkDevice device_ = VK_NULL_HANDLE;
-  VkQueue queue_ = VK_NULL_HANDLE;
-  VmaAllocator_T* allocator_ = nullptr;
-  std::uint32_t queue_family_ = 0;
-  std::string name_;
-  bool sdl_loaded_ = false;
-  bool fifo_latest_ready_ = false;
-  PFN_vkGetMemoryHostPointerPropertiesEXT host_pointer_properties_ = nullptr;
-  std::uint64_t host_import_alignment_ = 0;
-  VkPhysicalDeviceFeatures features_{};
+    VkInstance instance_ = VK_NULL_HANDLE;
+    VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
+    VkDevice device_ = VK_NULL_HANDLE;
+    VkQueue queue_ = VK_NULL_HANDLE;
+    VmaAllocator_T* allocator_ = nullptr;
+    std::uint32_t queue_family_ = 0;
+    std::string name_;
+    bool sdl_loaded_ = false;
+    bool fifo_latest_ready_ = false;
+    PFN_vkGetMemoryHostPointerPropertiesEXT host_pointer_properties_ = nullptr;
+    std::uint64_t host_import_alignment_ = 0;
+    VkPhysicalDeviceFeatures features_{};
 };
 
 // "VK_ERROR_DEVICE_LOST" for the results this module reports, else the number.

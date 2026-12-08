@@ -15,8 +15,8 @@ namespace nightcap::instance {
 enum class GameState { kNotRunning, kRunning, kUnreachable };
 
 struct GameProbe {
-  GameState state = GameState::kNotRunning;
-  std::optional<RunningDescription> description;
+    GameState state = GameState::kNotRunning;
+    std::optional<RunningDescription> description;
 };
 
 GameProbe probe_game(const InstanceDir& dir);

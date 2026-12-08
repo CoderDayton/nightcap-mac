@@ -37,109 +37,118 @@ inline constexpr std::size_t kMaxStartBytes = kStartMagic.size() + 5 * 8 + kMaxU
                                               kMaxPageCookies * (kMaxCookieBytes + 8) + kMaxApplicationNameBytes;
 
 enum class NavigationStage : std::uint8_t { kCommitted, kFinished, kFailed, kFailedProvisional };
-enum class NavigationType : std::uint8_t { kLinkClicked, kFormSubmitted, kBackForward, kReload, kFormResubmitted, kOther };
+enum class NavigationType : std::uint8_t {
+    kLinkClicked,
+    kFormSubmitted,
+    kBackForward,
+    kReload,
+    kFormResubmitted,
+    kOther
+};
 enum Modifier : std::uint8_t { kShift = 1, kControl = 2, kAlt = 4, kSuper = 8 };
 enum class TerminationReason : std::uint8_t { kCrashed, kMemoryLimit, kApi, kUnknown };
 
 struct Cookie {
-  std::string name{}, value{}, domain{}, path{};
-  bool secure = false;
-  std::int64_t max_age = -1;
-  friend bool operator==(const Cookie&, const Cookie&) = default;
+    std::string name{}, value{}, domain{}, path{};
+    bool secure = false;
+    std::int64_t max_age = -1;
+    friend bool operator==(const Cookie&, const Cookie&) = default;
 };
 
 enum class SignIn : std::uint8_t { kSet, kRetain, kClear };
 
 struct Start {
-  std::string url{};
-  SignIn sign_in = SignIn::kRetain;
-  std::string sign_in_value{};
-  std::vector<Cookie> page_cookies{};
-  bool host_decides_navigation = false;
-  // Appended to the engine's user agent, as WKWebView does with applicationNameForUserAgent.
-  std::string application_name{};
-  friend bool operator==(const Start&, const Start&) = default;
+    std::string url{};
+    SignIn sign_in = SignIn::kRetain;
+    std::string sign_in_value{};
+    std::vector<Cookie> page_cookies{};
+    bool host_decides_navigation = false;
+    // Appended to the engine's user agent, as WKWebView does with applicationNameForUserAgent.
+    std::string application_name{};
+    friend bool operator==(const Start&, const Start&) = default;
 };
 
 struct NavigationState {
-  NavigationStage stage = NavigationStage::kCommitted;
-  bool can_go_back = false, can_go_forward = false;
-  std::string url{};
-  friend bool operator==(const NavigationState&, const NavigationState&) = default;
+    NavigationStage stage = NavigationStage::kCommitted;
+    bool can_go_back = false, can_go_forward = false;
+    std::string url{};
+    friend bool operator==(const NavigationState&, const NavigationState&) = default;
 };
 
 struct NavigationRequest {
-  NavigationType type = NavigationType::kOther;
-  bool new_window = false;
-  std::uint8_t button = 0, modifiers = 0;
-  std::uint32_t id = 0;
-  std::string url{};
-  friend bool operator==(const NavigationRequest&, const NavigationRequest&) = default;
+    NavigationType type = NavigationType::kOther;
+    bool new_window = false;
+    std::uint8_t button = 0, modifiers = 0;
+    std::uint32_t id = 0;
+    std::string url{};
+    friend bool operator==(const NavigationRequest&, const NavigationRequest&) = default;
 };
 
 struct Decision {
-  std::uint32_t id = 0;
-  bool allow = false;
-  friend bool operator==(const Decision&, const Decision&) = default;
+    std::uint32_t id = 0;
+    bool allow = false;
+    friend bool operator==(const Decision&, const Decision&) = default;
 };
 
 enum class ControlOp : std::uint8_t {
-  kLoadUrl = 1,
-  kEvaluateJavaScript,
-  kClose,
-  kSignInSet,
-  kSignInRetain,
-  kSignInClear,
-  kGoBack,
-  kGoForward,
-  kSetCookie,
-  kDeleteCookie,
-  kDecideNavigation,
-  kSetNavigationPolicy,
+    kLoadUrl = 1,
+    kEvaluateJavaScript,
+    kClose,
+    kSignInSet,
+    kSignInRetain,
+    kSignInClear,
+    kGoBack,
+    kGoForward,
+    kSetCookie,
+    kDeleteCookie,
+    kDecideNavigation,
+    kSetNavigationPolicy,
 };
 
 struct Control {
-  ControlOp op = ControlOp::kClose;
-  std::string text{};
-  Cookie cookie{};
-  Decision decision{};
-  bool flag = false;
-  friend bool operator==(const Control&, const Control&) = default;
+    ControlOp op = ControlOp::kClose;
+    std::string text{};
+    Cookie cookie{};
+    Decision decision{};
+    bool flag = false;
+    friend bool operator==(const Control&, const Control&) = default;
 
-  static Control of(ControlOp op) { return Control{.op = op}; }
-  static Control load_url(std::string url) { return Control{.op = ControlOp::kLoadUrl, .text = std::move(url)}; }
-  static Control evaluate(std::string script) {
-    return Control{.op = ControlOp::kEvaluateJavaScript, .text = std::move(script)};
-  }
-  static Control sign_in_set(std::string value) { return Control{.op = ControlOp::kSignInSet, .text = std::move(value)}; }
-  static Control set_cookie(Cookie c) { return Control{.op = ControlOp::kSetCookie, .cookie = std::move(c)}; }
-  static Control delete_cookie(Cookie c) { return Control{.op = ControlOp::kDeleteCookie, .cookie = std::move(c)}; }
-  static Control decide(std::uint32_t id, bool allow) {
-    return Control{.op = ControlOp::kDecideNavigation, .decision = {.id = id, .allow = allow}};
-  }
-  static Control navigation_policy(bool host_decides) {
-    return Control{.op = ControlOp::kSetNavigationPolicy, .flag = host_decides};
-  }
+    static Control of(ControlOp op) { return Control{.op = op}; }
+    static Control load_url(std::string url) { return Control{.op = ControlOp::kLoadUrl, .text = std::move(url)}; }
+    static Control evaluate(std::string script) {
+        return Control{.op = ControlOp::kEvaluateJavaScript, .text = std::move(script)};
+    }
+    static Control sign_in_set(std::string value) {
+        return Control{.op = ControlOp::kSignInSet, .text = std::move(value)};
+    }
+    static Control set_cookie(Cookie c) { return Control{.op = ControlOp::kSetCookie, .cookie = std::move(c)}; }
+    static Control delete_cookie(Cookie c) { return Control{.op = ControlOp::kDeleteCookie, .cookie = std::move(c)}; }
+    static Control decide(std::uint32_t id, bool allow) {
+        return Control{.op = ControlOp::kDecideNavigation, .decision = {.id = id, .allow = allow}};
+    }
+    static Control navigation_policy(bool host_decides) {
+        return Control{.op = ControlOp::kSetNavigationPolicy, .flag = host_decides};
+    }
 };
 
 enum class EventKind : std::uint8_t {
-  kReady = 1,
-  kHybridCommand,
-  kSignIn,
-  kSignedOut,
-  kNavigationState,
-  kNavigationRequest,
-  kWebProcessTerminated,
-  kLaunchLink,
+    kReady = 1,
+    kHybridCommand,
+    kSignIn,
+    kSignedOut,
+    kNavigationState,
+    kNavigationRequest,
+    kWebProcessTerminated,
+    kLaunchLink,
 };
 
 struct Event {
-  EventKind kind = EventKind::kReady;
-  std::string text{};
-  NavigationState state{};
-  NavigationRequest request{};
-  TerminationReason reason = TerminationReason::kUnknown;
-  friend bool operator==(const Event&, const Event&) = default;
+    EventKind kind = EventKind::kReady;
+    std::string text{};
+    NavigationState state{};
+    NavigationRequest request{};
+    TerminationReason reason = TerminationReason::kUnknown;
+    friend bool operator==(const Event&, const Event&) = default;
 };
 
 std::optional<std::string> encode_cookie(const Cookie& cookie);

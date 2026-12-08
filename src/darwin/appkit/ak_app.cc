@@ -16,20 +16,20 @@
 #include <utility>
 #include <vector>
 
-#include "foundation/fnd_string.h"
 #include "ak.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/perf/trace.h"
 #include "nightcap/graphics/pacing.h"
-#include "nightcap/darwin/foundation.h"
 
 namespace nightcap::darwin::ak {
 
 namespace {
 
-constexpr std::int64_t kLeftDown = 1, kLeftUp = 2, kRightDown = 3, kRightUp = 4, kMoved = 5, kLeftDrag = 6, kRightDrag = 7;
-constexpr std::int64_t kKeyDown = 10, kKeyUp = 11, kFlags = 12, kScroll = 22, kOtherDown = 25, kOtherUp = 26, kOtherDrag = 27;
+constexpr std::int64_t kLeftDown = 1, kLeftUp = 2, kRightDown = 3, kRightUp = 4, kMoved = 5, kLeftDrag = 6,
+                       kRightDrag = 7;
+constexpr std::int64_t kKeyDown = 10, kKeyUp = 11, kFlags = 12, kScroll = 22, kOtherDown = 25, kOtherUp = 26,
+                       kOtherDrag = 27;
 
 Id g_app = nullptr;
 Id g_current_event = nullptr;
@@ -49,10 +49,10 @@ bool g_resign_owed = false;
 Id g_drag_targets[3] = {};
 
 Id* drag_slot(std::int64_t type) {
-  if (type == kLeftDown || type == kLeftUp || type == kLeftDrag) return &g_drag_targets[0];
-  if (type == kRightDown || type == kRightUp || type == kRightDrag) return &g_drag_targets[1];
-  if (type == kOtherDown || type == kOtherUp || type == kOtherDrag) return &g_drag_targets[2];
-  return nullptr;
+    if (type == kLeftDown || type == kLeftUp || type == kLeftDrag) return &g_drag_targets[0];
+    if (type == kRightDown || type == kRightUp || type == kRightDrag) return &g_drag_targets[1];
+    if (type == kOtherDown || type == kOtherUp || type == kOtherDrag) return &g_drag_targets[2];
+    return nullptr;
 }
 std::vector<Id> g_posted;
 std::atomic<OpenUrlSource> g_url_source{nullptr};
@@ -61,117 +61,120 @@ std::mutex g_own_links_lock;
 std::vector<std::pair<std::string, std::string>> g_own_links;
 
 struct Monitor {
-  std::uint64_t mask;
-  const void* block;
+    std::uint64_t mask;
+    const void* block;
 };
 std::map<Id, Monitor>& monitors() {
-  static std::map<Id, Monitor> table;
-  return table;
+    static std::map<Id, Monitor> table;
+    return table;
 }
 
 // ---- NSEvent.
 
 double content_height(Id window) {
-  const State& s = S(window);
-  if (s.content_view != nullptr) return S(s.content_view).frame.size.height;
-  return s.frame.size.height;
+    const State& s = S(window);
+    if (s.content_view != nullptr) return S(s.content_view).frame.size.height;
+    return s.frame.size.height;
 }
 
 Id make_event(std::int64_t type, Id window, Point location) {
-  Id event = make_instance(objc::class_named("NSEvent"));
-  set_number_prop(event, "type", static_cast<double>(type));
-  set_object_prop(event, "window", window);
-  slot(event, "locationInWindow").v[0] = location.x;
-  slot(event, "locationInWindow").v[1] = location.y;
-  set_number_prop(event, "windowNumber", window != nullptr ? static_cast<double>(S(window).number) : 0);
-  return event;
+    Id event = make_instance(objc::class_named("NSEvent"));
+    set_number_prop(event, "type", static_cast<double>(type));
+    set_object_prop(event, "window", window);
+    slot(event, "locationInWindow").v[0] = location.x;
+    slot(event, "locationInWindow").v[1] = location.y;
+    set_number_prop(event, "windowNumber", window != nullptr ? static_cast<double>(S(window).number) : 0);
+    return event;
 }
 
 struct Selectors {
-  std::int64_t type;
-  const char* selector;
+    std::int64_t type;
+    const char* selector;
 };
 const Selectors kMouseSelectors[] = {
-    {kLeftDown, "mouseDown:"},        {kLeftUp, "mouseUp:"},           {kRightDown, "rightMouseDown:"}, {kRightUp, "rightMouseUp:"},
-    {kMoved, "mouseMoved:"},          {kLeftDrag, "mouseDragged:"},    {kRightDrag, "rightMouseDragged:"},
-    {kOtherDown, "otherMouseDown:"},  {kOtherUp, "otherMouseUp:"},     {kOtherDrag, "otherMouseDragged:"},
-    {kKeyDown, "keyDown:"},           {kKeyUp, "keyUp:"},              {kFlags, "flagsChanged:"},       {kScroll, "scrollWheel:"},
+    {kLeftDown, "mouseDown:"},          {kLeftUp, "mouseUp:"},           {kRightDown, "rightMouseDown:"},
+    {kRightUp, "rightMouseUp:"},        {kMoved, "mouseMoved:"},         {kLeftDrag, "mouseDragged:"},
+    {kRightDrag, "rightMouseDragged:"}, {kOtherDown, "otherMouseDown:"}, {kOtherUp, "otherMouseUp:"},
+    {kOtherDrag, "otherMouseDragged:"}, {kKeyDown, "keyDown:"},          {kKeyUp, "keyUp:"},
+    {kFlags, "flagsChanged:"},          {kScroll, "scrollWheel:"},
 };
 
 const char* selector_for(std::int64_t type) {
-  for (const Selectors& s : kMouseSelectors) {
-    if (s.type == type) return s.selector;
-  }
-  return nullptr;
+    for (const Selectors& s : kMouseSelectors) {
+        if (s.type == type) return s.selector;
+    }
+    return nullptr;
 }
 
 // NIGHTCAP_INPUT_TRACE=1 (or NIGHTCAP_TRACE_ALL) logs key and button events and the view each one reaches.
 // Read once; off, it costs one test of a static.
 bool input_trace() {
-  static const bool on = [] {
-    for (const char* name : {"NIGHTCAP_INPUT_TRACE", "NIGHTCAP_TRACE_ALL"}) {
-      const char* value = std::getenv(name);
-      if (value != nullptr && value[0] != '\0' && std::string_view(value) != "0") return true;
-    }
-    return false;
-  }();
-  return on;
+    static const bool on = [] {
+        for (const char* name : {"NIGHTCAP_INPUT_TRACE", "NIGHTCAP_TRACE_ALL"}) {
+            const char* value = std::getenv(name);
+            if (value != nullptr && value[0] != '\0' && std::string_view(value) != "0") return true;
+        }
+        return false;
+    }();
+    return on;
 }
 
 void window_send_event(Id window, Sel, Id event) {
-  const auto type = static_cast<std::int64_t>(number_prop(event, "type"));
-  const char* selector = selector_for(type);
-  if (selector == nullptr) return;
-  State& s = S(window);
-  Id target = nullptr;
-  if (type == kKeyDown || type == kKeyUp || type == kFlags) {
-    target = s.first_responder != nullptr ? s.first_responder : window;
-  } else if (s.content_view != nullptr) {
-    const Point at = Point{slot(event, "locationInWindow").v[0], slot(event, "locationInWindow").v[1]};
-    target = view_hit_test(s.content_view, at);
-    Id* held = drag_slot(type);
-    if (type == kLeftDown || type == kRightDown || type == kOtherDown) {
-      *held = target;
-      if (msg<signed char>(target, "acceptsFirstResponder") != 0) msg<signed char>(window, "makeFirstResponder:", target);
-    } else if (held != nullptr && *held != nullptr) {
-      target = *held;
-      if (type == kLeftUp || type == kRightUp || type == kOtherUp) *held = nullptr;
+    const auto type = static_cast<std::int64_t>(number_prop(event, "type"));
+    const char* selector = selector_for(type);
+    if (selector == nullptr) return;
+    State& s = S(window);
+    Id target = nullptr;
+    if (type == kKeyDown || type == kKeyUp || type == kFlags) {
+        target = s.first_responder != nullptr ? s.first_responder : window;
+    } else if (s.content_view != nullptr) {
+        const Point at = Point{slot(event, "locationInWindow").v[0], slot(event, "locationInWindow").v[1]};
+        target = view_hit_test(s.content_view, at);
+        Id* held = drag_slot(type);
+        if (type == kLeftDown || type == kRightDown || type == kOtherDown) {
+            *held = target;
+            if (msg<signed char>(target, "acceptsFirstResponder") != 0)
+                msg<signed char>(window, "makeFirstResponder:", target);
+        } else if (held != nullptr && *held != nullptr) {
+            target = *held;
+            if (type == kLeftUp || type == kRightUp || type == kOtherUp) *held = nullptr;
+        }
     }
-  }
-  if (input_trace() && type != kMoved && type != kLeftDrag && type != kRightDrag && type != kOtherDrag) {
-    std::fprintf(stderr, "[nightcap] input %s -> %s\n", selector,
-                 target != nullptr ? objc::class_name_of(objc::class_of(target)) : "nobody");
-  }
-  if (target != nullptr) objc::send<void>(target, objc::sel_register(selector), event);
+    if (input_trace() && type != kMoved && type != kLeftDrag && type != kRightDrag && type != kOtherDrag) {
+        std::fprintf(stderr, "[nightcap] input %s -> %s\n", selector,
+                     target != nullptr ? objc::class_name_of(objc::class_of(target)) : "nobody");
+    }
+    if (target != nullptr) objc::send<void>(target, objc::sel_register(selector), event);
 }
 
 void dispatch_event(Id event) {
-  for (auto& [token, monitor] : monitors()) {
-    if (monitor.mask != 0 && (monitor.mask >> static_cast<std::uint64_t>(number_prop(event, "type")) & 1) == 0) continue;
-    event = call_block<Id>(monitor.block, event);
-    if (event == nullptr) return;
-  }
-  if (event != g_current_event) {
-    objc::retain(event);
-    if (g_current_event != nullptr) objc::release(g_current_event);
-    g_current_event = event;
-  }
-  if (Id window = object_prop(event, "window")) {
-    msg<void>(window, "sendEvent:", event);
-  } else if (Id key = key_window()) {
-    msg<void>(key, "sendEvent:", event);
-  }
+    for (auto& [token, monitor] : monitors()) {
+        if (monitor.mask != 0 && (monitor.mask >> static_cast<std::uint64_t>(number_prop(event, "type")) & 1) == 0)
+            continue;
+        event = call_block<Id>(monitor.block, event);
+        if (event == nullptr) return;
+    }
+    if (event != g_current_event) {
+        objc::retain(event);
+        if (g_current_event != nullptr) objc::release(g_current_event);
+        g_current_event = event;
+    }
+    if (Id window = object_prop(event, "window")) {
+        msg<void>(window, "sendEvent:", event);
+    } else if (Id key = key_window()) {
+        msg<void>(key, "sendEvent:", event);
+    }
 }
 
 void app_send_event(Id, Sel, Id event) {
-  void* pool = objc::pool_push();
-  dispatch_event(event);
-  objc::pool_pop(pool);
+    void* pool = objc::pool_push();
+    dispatch_event(event);
+    objc::pool_pop(pool);
 }
 
 struct PointerState {
-  double x = 0, y = 0;
-  double carry_x = 0, carry_y = 0;
+    double x = 0, y = 0;
+    double carry_x = 0, carry_y = 0;
 };
 PointerState g_pointer;
 std::mutex g_warp_lock;
@@ -181,76 +184,80 @@ constexpr std::uint64_t kTrackingEnteredAndExited = 0x01;
 constexpr std::int64_t kEntered = 8, kExited = 9;
 
 void cross_view(Id view, Id window, bool entered) {
-  const std::vector<Id> areas = S(view).tracking_areas;
-  for (Id area : areas) {
-    if ((static_cast<std::uint64_t>(number_prop(area, "options")) & kTrackingEnteredAndExited) == 0) continue;
-    Id owner = object_prop(area, "owner");
-    const char* selector = entered ? "mouseEntered:" : "mouseExited:";
-    if (owner == nullptr || !responds(owner, selector)) continue;
-    Id event = make_event(entered ? kEntered : kExited, window, Point{g_pointer.x, content_height(window) - g_pointer.y});
-    set_object_prop(event, "trackingArea", area);
-    msg<void>(owner, selector, event);
-    objc::release(event);
-  }
-  const std::vector<Id> subviews = S(view).subviews;
-  for (Id sub : subviews) cross_view(sub, window, entered);
+    const std::vector<Id> areas = S(view).tracking_areas;
+    for (Id area : areas) {
+        if ((static_cast<std::uint64_t>(number_prop(area, "options")) & kTrackingEnteredAndExited) == 0) continue;
+        Id owner = object_prop(area, "owner");
+        const char* selector = entered ? "mouseEntered:" : "mouseExited:";
+        if (owner == nullptr || !responds(owner, selector)) continue;
+        Id event =
+            make_event(entered ? kEntered : kExited, window, Point{g_pointer.x, content_height(window) - g_pointer.y});
+        set_object_prop(event, "trackingArea", area);
+        msg<void>(owner, selector, event);
+        objc::release(event);
+    }
+    const std::vector<Id> subviews = S(view).subviews;
+    for (Id sub : subviews) cross_view(sub, window, entered);
 }
 
 std::optional<bool> g_client_inside;
 bool g_pointer_inside = true;
 
 void deliver_crossing(Id window, bool entered) {
-  if (window == nullptr || S(window).content_view == nullptr) return;
-  g_client_inside = entered;
-  cross_view(S(window).content_view, window, entered);
+    if (window == nullptr || S(window).content_view == nullptr) return;
+    g_client_inside = entered;
+    cross_view(S(window).content_view, window, entered);
 }
 
 void follow_lock_crossing() {
-  Id window = key_window();
-  if (window == nullptr || S(window).content_view == nullptr) return;
-  if (mouse_associated() && g_client_inside == true && !g_pointer_inside) {
-    deliver_crossing(window, false);
-  }
+    Id window = key_window();
+    if (window == nullptr || S(window).content_view == nullptr) return;
+    if (mouse_associated() && g_client_inside == true && !g_pointer_inside) {
+        deliver_crossing(window, false);
+    }
 }
 
 // As the Edit menu's Paste does: the first responder, or the nearest view above it, that can paste gets it.
 void send_paste(Id window) {
-  if (window == nullptr) return;
-  for (Id target = S(window).first_responder; target != nullptr && target != window; target = S(target).superview) {
-    if (responds(target, "paste:")) return msg<void>(target, "paste:", nullptr);
-  }
+    if (window == nullptr) return;
+    for (Id target = S(window).first_responder; target != nullptr && target != window; target = S(target).superview) {
+        if (responds(target, "paste:")) return msg<void>(target, "paste:", nullptr);
+    }
 }
 
 bool typing(appkit::EventKind kind) {
-  using appkit::EventKind;
-  return kind == EventKind::kKeyDown || kind == EventKind::kTextInput || kind == EventKind::kTextEditing;
+    using appkit::EventKind;
+    return kind == EventKind::kKeyDown || kind == EventKind::kTextInput || kind == EventKind::kTextEditing;
 }
 
 void convert_raw(const appkit::RawEvent& raw, Id app) {
-  using appkit::EventKind;
-  if (input_trace() && raw.kind != EventKind::kMouseMoved && raw.kind != EventKind::kMouseDragged) {
-    std::fprintf(stderr, "[nightcap] input raw kind=%d button=%d key=%u mods=%#x relative=%d at=%.0f,%.0f window=%d\n",
-                 static_cast<int>(raw.kind), raw.button, raw.key, raw.modifiers, raw.relative ? 1 : 0, raw.x, raw.y,
-                 raw.window);
-  }
-  Id window = window_for_backend(raw.window);
-  std::int64_t type = 0;
-  switch (raw.kind) {
+    using appkit::EventKind;
+    if (input_trace() && raw.kind != EventKind::kMouseMoved && raw.kind != EventKind::kMouseDragged) {
+        std::fprintf(stderr,
+                     "[nightcap] input raw kind=%d button=%d key=%u mods=%#x relative=%d at=%.0f,%.0f window=%d\n",
+                     static_cast<int>(raw.kind), raw.button, raw.key, raw.modifiers, raw.relative ? 1 : 0, raw.x, raw.y,
+                     raw.window);
+    }
+    Id window = window_for_backend(raw.window);
+    std::int64_t type = 0;
+    switch (raw.kind) {
     case EventKind::kMouseDown: type = raw.button == 0 ? kLeftDown : raw.button == 1 ? kRightDown : kOtherDown; break;
     case EventKind::kMouseUp: type = raw.button == 0 ? kLeftUp : raw.button == 1 ? kRightUp : kOtherUp; break;
     case EventKind::kMouseMoved: type = kMoved; break;
-    case EventKind::kMouseDragged: type = raw.button == 0 ? kLeftDrag : raw.button == 1 ? kRightDrag : kOtherDrag; break;
+    case EventKind::kMouseDragged:
+        type = raw.button == 0 ? kLeftDrag : raw.button == 1 ? kRightDrag : kOtherDrag;
+        break;
     case EventKind::kScroll: type = kScroll; break;
     case EventKind::kKeyDown: type = kKeyDown; break;
     case EventKind::kKeyUp: type = kKeyUp; break;
     case EventKind::kFlagsChanged: type = kFlags; break;
     case EventKind::kMouseEntered:
     case EventKind::kMouseExited: {
-      const bool entered = raw.kind == EventKind::kMouseEntered;
-      g_pointer_inside = entered;
-      if (!entered && !mouse_associated()) return;
-      if (g_client_inside != entered) deliver_crossing(window, entered);
-      return;
+        const bool entered = raw.kind == EventKind::kMouseEntered;
+        g_pointer_inside = entered;
+        if (!entered && !mouse_associated()) return;
+        if (g_client_inside != entered) deliver_crossing(window, entered);
+        return;
     }
     case EventKind::kTextEditing:
     case EventKind::kTextInput: text_input_deliver(window != nullptr ? window : key_window(), raw); return;
@@ -259,176 +266,185 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     case EventKind::kNone:
     case EventKind::kWake: return;
     default:
-      if (window != nullptr) window_deliver(window, raw);
-      return;
-  }
-  if (window == nullptr) window = key_window();
-  if (window == nullptr) return;
-  double x = raw.x, y = raw.y, dx = raw.dx, dy = raw.dy;
-  if (type != kKeyDown && type != kKeyUp && type != kFlags) {
-    if (raw.relative) {
-      x = g_pointer.x, y = g_pointer.y;
-    } else {
-      g_pointer.x = x, g_pointer.y = y;
+        if (window != nullptr) window_deliver(window, raw);
+        return;
     }
-  }
-  const bool motion = type == kMoved || type == kLeftDrag || type == kRightDrag || type == kOtherDrag;
-  if (motion && window != nullptr && g_client_inside == false) {
-    const Rect& content = S(S(window).content_view != nullptr ? S(window).content_view : window).frame;
-    if (raw.relative) g_pointer.x = content.size.width / 2, g_pointer.y = content.size.height / 2;
-    deliver_crossing(window, true);
-  }
-  if (motion) {
-    const std::lock_guard guard(g_warp_lock);
-    dx += std::exchange(g_warp_x, 0.0), dy += std::exchange(g_warp_y, 0.0);
-  }
-  if (type != kScroll) {
-    g_pointer.carry_x += dx, g_pointer.carry_y += dy;
-    dx = std::trunc(g_pointer.carry_x), dy = std::trunc(g_pointer.carry_y);
-    g_pointer.carry_x -= dx, g_pointer.carry_y -= dy;
-  }
-  const double h = content_height(window);
-  Id event = make_event(type, window, Point{x, h - y});
-  set_number_prop(event, "modifierFlags", static_cast<double>(raw.modifiers));
-  set_number_prop(event, "buttonNumber", raw.button);
-  set_number_prop(event, "clickCount", raw.click_count);
-  set_number_prop(event, "keyCode", raw.key);
-  set_number_prop(event, "repeat", raw.repeat);
-  set_number_prop(event, "deltaX", dx);
-  set_number_prop(event, "deltaY", dy);
-  // Roblox scales a non-precise wheel's scrollingDelta by 500/1000 (MacScrollWheel*GainThousandths), expecting
-  // macOS's accelerated wheel values; twice the tick count gives one step per tick, as on Windows.
-  constexpr double kWheelTick = 2;
-  set_number_prop(event, "scrollingDeltaX", type == kScroll ? dx * kWheelTick : dx);
-  set_number_prop(event, "scrollingDeltaY", type == kScroll ? dy * kWheelTick : dy);
-  set_number_prop(event, "hasPreciseScrollingDeltas", 0);
-  set_number_prop(event, "timestamp", static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
-                                                              std::chrono::steady_clock::now().time_since_epoch())
-                                                              .count()) / 1e6);
-  if (!raw.text.empty() || !raw.unmodified_text.empty()) {
-    set_object_prop(event, "characters", string_utf8(raw.text));
-    set_object_prop(event, "charactersIgnoringModifiers",
-                    string_utf8(raw.unmodified_text.empty() ? raw.text : raw.unmodified_text));
-  }
-  msg<void>(app, "sendEvent:", event);
-  objc::release(event);
+    if (window == nullptr) window = key_window();
+    if (window == nullptr) return;
+    double x = raw.x, y = raw.y, dx = raw.dx, dy = raw.dy;
+    if (type != kKeyDown && type != kKeyUp && type != kFlags) {
+        if (raw.relative) {
+            x = g_pointer.x, y = g_pointer.y;
+        } else {
+            g_pointer.x = x, g_pointer.y = y;
+        }
+    }
+    const bool motion = type == kMoved || type == kLeftDrag || type == kRightDrag || type == kOtherDrag;
+    if (motion && window != nullptr && g_client_inside == false) {
+        const Rect& content = S(S(window).content_view != nullptr ? S(window).content_view : window).frame;
+        if (raw.relative) g_pointer.x = content.size.width / 2, g_pointer.y = content.size.height / 2;
+        deliver_crossing(window, true);
+    }
+    if (motion) {
+        const std::lock_guard guard(g_warp_lock);
+        dx += std::exchange(g_warp_x, 0.0), dy += std::exchange(g_warp_y, 0.0);
+    }
+    if (type != kScroll) {
+        g_pointer.carry_x += dx, g_pointer.carry_y += dy;
+        dx = std::trunc(g_pointer.carry_x), dy = std::trunc(g_pointer.carry_y);
+        g_pointer.carry_x -= dx, g_pointer.carry_y -= dy;
+    }
+    const double h = content_height(window);
+    Id event = make_event(type, window, Point{x, h - y});
+    set_number_prop(event, "modifierFlags", static_cast<double>(raw.modifiers));
+    set_number_prop(event, "buttonNumber", raw.button);
+    set_number_prop(event, "clickCount", raw.click_count);
+    set_number_prop(event, "keyCode", raw.key);
+    set_number_prop(event, "repeat", raw.repeat);
+    set_number_prop(event, "deltaX", dx);
+    set_number_prop(event, "deltaY", dy);
+    // Roblox scales a non-precise wheel's scrollingDelta by 500/1000 (MacScrollWheel*GainThousandths), expecting
+    // macOS's accelerated wheel values; twice the tick count gives one step per tick, as on Windows.
+    constexpr double kWheelTick = 2;
+    set_number_prop(event, "scrollingDeltaX", type == kScroll ? dx * kWheelTick : dx);
+    set_number_prop(event, "scrollingDeltaY", type == kScroll ? dy * kWheelTick : dy);
+    set_number_prop(event, "hasPreciseScrollingDeltas", 0);
+    set_number_prop(event, "timestamp",
+                    static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                            std::chrono::steady_clock::now().time_since_epoch())
+                                            .count()) /
+                        1e6);
+    if (!raw.text.empty() || !raw.unmodified_text.empty()) {
+        set_object_prop(event, "characters", string_utf8(raw.text));
+        set_object_prop(event, "charactersIgnoringModifiers",
+                        string_utf8(raw.unmodified_text.empty() ? raw.text : raw.unmodified_text));
+    }
+    msg<void>(app, "sendEvent:", event);
+    objc::release(event);
 }
 
 Point mouse_location_class(Class, Sel) {
-  appkit_backend();
-  double x = 0, y = 0;
-  appkit_backend().mouse_position(x, y);
-  return Point{x, screen_height() - y};
+    appkit_backend();
+    double x = 0, y = 0;
+    appkit_backend().mouse_position(x, y);
+    return Point{x, screen_height() - y};
 }
 
 Point window_mouse_location(Id window, Sel) {
-  const Point screen = mouse_location_class(nullptr, nullptr);
-  const Rect& f = S(window).frame;
-  return Point{screen.x - f.origin.x, screen.y - f.origin.y};
+    const Point screen = mouse_location_class(nullptr, nullptr);
+    const Rect& f = S(window).frame;
+    return Point{screen.x - f.origin.x, screen.y - f.origin.y};
 }
 
 Id event_add_monitor(Class, Sel, std::uint64_t mask, const void* handler) {
-  Id token = make_instance(&objc::g_nsobject_class);
-  monitors()[token] = Monitor{mask, block_copy(handler)};
-  return token;
+    Id token = make_instance(&objc::g_nsobject_class);
+    monitors()[token] = Monitor{mask, block_copy(handler)};
+    return token;
 }
 void event_remove_monitor(Class, Sel, Id token) {
-  const auto it = monitors().find(token);
-  if (it == monitors().end()) return;
-  block_release(it->second.block);
-  monitors().erase(it);
+    const auto it = monitors().find(token);
+    if (it == monitors().end()) return;
+    block_release(it->second.block);
+    monitors().erase(it);
 }
 float event_pressure(Id, Sel) { return 0.0f; }
 Id event_mouse_with_type(Class, Sel, std::uint64_t type, Point location, std::uint64_t flags, double timestamp,
                          std::int64_t window_number, Id, std::int64_t, std::int64_t click_count, float) {
-  Id event = make_event(static_cast<std::int64_t>(type), window_for_backend(static_cast<int>(window_number)), location);
-  set_number_prop(event, "windowNumber", static_cast<double>(window_number));
-  set_number_prop(event, "modifierFlags", static_cast<double>(flags));
-  set_number_prop(event, "timestamp", timestamp);
-  set_number_prop(event, "clickCount", static_cast<double>(click_count));
-  return objc::autorelease(event);
+    Id event =
+        make_event(static_cast<std::int64_t>(type), window_for_backend(static_cast<int>(window_number)), location);
+    set_number_prop(event, "windowNumber", static_cast<double>(window_number));
+    set_number_prop(event, "modifierFlags", static_cast<double>(flags));
+    set_number_prop(event, "timestamp", timestamp);
+    set_number_prop(event, "clickCount", static_cast<double>(click_count));
+    return objc::autorelease(event);
 }
-Id event_description(Id self, Sel) { return string_utf8("NSEvent type=" + std::to_string(static_cast<int>(number_prop(self, "type")))); }
+Id event_description(Id self, Sel) {
+    return string_utf8("NSEvent type=" + std::to_string(static_cast<int>(number_prop(self, "type"))));
+}
 
 // ---- NSApplication.
 
 Id app_shared(Class cls, Sel) {
-  if (g_app == nullptr) {
-    Class principal = cls;
-    if (!objc::class_inherits(principal, objc::class_named("NSApplication"))) principal = objc::class_named("NSApplication");
-    g_app = msg(cmsg(principal, "alloc"), "init");
-    *app_variable() = g_app;
-  }
-  return g_app;
+    if (g_app == nullptr) {
+        Class principal = cls;
+        if (!objc::class_inherits(principal, objc::class_named("NSApplication")))
+            principal = objc::class_named("NSApplication");
+        g_app = msg(cmsg(principal, "alloc"), "init");
+        *app_variable() = g_app;
+    }
+    return g_app;
 }
 
 Id notification(const char* name, Id object) {
-  return cmsg(g_classes.notification, "notificationWithName:object:userInfo:", notification_name(name), object, static_cast<Id>(nullptr));
+    return cmsg(g_classes.notification, "notificationWithName:object:userInfo:", notification_name(name), object,
+                static_cast<Id>(nullptr));
 }
 
 void activate(Id app) {
-  if (g_active) return;
-  tell_delegate(app, "applicationWillBecomeActive:", notification("NSApplicationWillBecomeActiveNotification", app));
-  g_active = g_ever_active = true;
-  post("NSApplicationDidBecomeActiveNotification", app);
-  tell_delegate(app, "applicationDidBecomeActive:", notification("NSApplicationDidBecomeActiveNotification", app));
+    if (g_active) return;
+    tell_delegate(app, "applicationWillBecomeActive:", notification("NSApplicationWillBecomeActiveNotification", app));
+    g_active = g_ever_active = true;
+    post("NSApplicationDidBecomeActiveNotification", app);
+    tell_delegate(app, "applicationDidBecomeActive:", notification("NSApplicationDidBecomeActiveNotification", app));
 }
 
 void resign(Id app) {
-  if (!g_active) return;
-  tell_delegate(app, "applicationWillResignActive:", notification("NSApplicationWillResignActiveNotification", app));
-  g_active = false;
-  post("NSApplicationDidResignActiveNotification", app);
-  tell_delegate(app, "applicationDidResignActive:", notification("NSApplicationDidResignActiveNotification", app));
+    if (!g_active) return;
+    tell_delegate(app, "applicationWillResignActive:", notification("NSApplicationWillResignActiveNotification", app));
+    g_active = false;
+    post("NSApplicationDidResignActiveNotification", app);
+    tell_delegate(app, "applicationDidResignActive:", notification("NSApplicationDidResignActiveNotification", app));
 }
 
 void follow_focus(Id app) {
-  if (!g_focus_changed && !g_resign_owed) return;
-  const bool changed = std::exchange(g_focus_changed, false);
-  if (key_window() != nullptr) {
-    g_resign_owed = false;
-    if (changed && g_ever_active) activate(app);
-    return;
-  }
-  if (changed) {
-    g_resign_owed = true;
-    return;
-  }
-  if (std::exchange(g_resign_owed, false)) resign(app);
+    if (!g_focus_changed && !g_resign_owed) return;
+    const bool changed = std::exchange(g_focus_changed, false);
+    if (key_window() != nullptr) {
+        g_resign_owed = false;
+        if (changed && g_ever_active) activate(app);
+        return;
+    }
+    if (changed) {
+        g_resign_owed = true;
+        return;
+    }
+    if (std::exchange(g_resign_owed, false)) resign(app);
 }
 
 void open_links(Id app) {
-  Id delegate = S(app).delegate;
-  const bool deliverable = delegate != nullptr && responds(delegate, "application:openURLs:");
-  const OpenUrlSource source = g_url_source.load();
-  std::vector<std::pair<std::string, std::string>> links;
-  if (deliverable && source != nullptr) {
-    for (std::string& link : source()) links.emplace_back(std::move(link), "link");
-  }
-  if (deliverable) {
-    const std::lock_guard guard(g_own_links_lock);
-    for (auto& link : std::exchange(g_own_links, {})) links.push_back(std::move(link));
-  }
-  if (links.empty() || !deliverable) return;
-  const OpenedLinkObserver observer = g_link_observer.load();
-  std::vector<Id> urls;
-  for (const auto& [link, origin] : links) {
-    Id url = cmsg(objc::class_named("NSURL"), "URLWithString:", string_utf8(link));
-    if (url == nullptr) continue;
-    urls.push_back(url);
-    if (observer != nullptr) observer(origin);
-  }
-  if (!urls.empty()) msg<void>(delegate, "application:openURLs:", app, array_from(urls));
+    Id delegate = S(app).delegate;
+    const bool deliverable = delegate != nullptr && responds(delegate, "application:openURLs:");
+    const OpenUrlSource source = g_url_source.load();
+    std::vector<std::pair<std::string, std::string>> links;
+    if (deliverable && source != nullptr) {
+        for (std::string& link : source()) links.emplace_back(std::move(link), "link");
+    }
+    if (deliverable) {
+        const std::lock_guard guard(g_own_links_lock);
+        for (auto& link : std::exchange(g_own_links, {})) links.push_back(std::move(link));
+    }
+    if (links.empty() || !deliverable) return;
+    const OpenedLinkObserver observer = g_link_observer.load();
+    std::vector<Id> urls;
+    for (const auto& [link, origin] : links) {
+        Id url = cmsg(objc::class_named("NSURL"), "URLWithString:", string_utf8(link));
+        if (url == nullptr) continue;
+        urls.push_back(url);
+        if (observer != nullptr) observer(origin);
+    }
+    if (!urls.empty()) msg<void>(delegate, "application:openURLs:", app, array_from(urls));
 }
 
 void app_finish_launching(Id app, Sel) {
-  if (g_launched) return;
-  g_launched = true;
-  tell_delegate(app, "applicationWillFinishLaunching:", notification("NSApplicationWillFinishLaunchingNotification", app));
-  open_links(app);
-  tell_delegate(app, "applicationDidFinishLaunching:", notification("NSApplicationDidFinishLaunchingNotification", app));
-  post("NSApplicationDidFinishLaunchingNotification", app);
-  activate(app);
+    if (g_launched) return;
+    g_launched = true;
+    tell_delegate(app,
+                  "applicationWillFinishLaunching:", notification("NSApplicationWillFinishLaunchingNotification", app));
+    open_links(app);
+    tell_delegate(app,
+                  "applicationDidFinishLaunching:", notification("NSApplicationDidFinishLaunchingNotification", app));
+    post("NSApplicationDidFinishLaunchingNotification", app);
+    activate(app);
 }
 
 void app_activate(Id app, Sel, signed char) { activate(app); }
@@ -442,96 +458,97 @@ Id app_main_window(Id, Sel) { return main_window(); }
 Id app_current_event(Id, Sel) { return g_current_event; }
 
 void app_stop(Id, Sel, Id) {
-  g_stop = true;
-  appkit_backend().wake();
+    g_stop = true;
+    appkit_backend().wake();
 }
 
 void app_terminate(Id app, Sel, Id) {
-  if (g_terminating) return;
-  Id delegate = S(app).delegate;
-  if (delegate != nullptr && responds(delegate, "applicationShouldTerminate:")) {
-    const std::int64_t answer = msg<std::int64_t>(delegate, "applicationShouldTerminate:", app);
-    if (answer == kTerminateLater) {
-      g_quit_asked.store(true, std::memory_order_relaxed);
-      if (!g_terminate_reply_due) g_terminate_reply_due = std::chrono::steady_clock::now() + kTerminateReplyWait;
+    if (g_terminating) return;
+    Id delegate = S(app).delegate;
+    if (delegate != nullptr && responds(delegate, "applicationShouldTerminate:")) {
+        const std::int64_t answer = msg<std::int64_t>(delegate, "applicationShouldTerminate:", app);
+        if (answer == kTerminateLater) {
+            g_quit_asked.store(true, std::memory_order_relaxed);
+            if (!g_terminate_reply_due) g_terminate_reply_due = std::chrono::steady_clock::now() + kTerminateReplyWait;
+        }
+        // A cancelled quit keeps the session playing.
+        if (answer != kTerminateNow) return;
     }
-    // A cancelled quit keeps the session playing.
-    if (answer != kTerminateNow) return;
-  }
-  g_quit_asked.store(true, std::memory_order_relaxed);
-  g_terminating = true;
-  tell_delegate(app, "applicationWillTerminate:", notification("NSApplicationWillTerminateNotification", app));
-  g_stop = true;
-  appkit_backend().wake();
+    g_quit_asked.store(true, std::memory_order_relaxed);
+    g_terminating = true;
+    tell_delegate(app, "applicationWillTerminate:", notification("NSApplicationWillTerminateNotification", app));
+    g_stop = true;
+    appkit_backend().wake();
 }
 
 void app_reply_terminate(Id, Sel, signed char should) {
-  g_terminate_reply_due.reset();
-  if (should == 0) return;
-  g_quit_asked.store(true, std::memory_order_relaxed);
-  g_terminating = true;
-  g_stop = true;
-  appkit_backend().wake();
+    g_terminate_reply_due.reset();
+    if (should == 0) return;
+    g_quit_asked.store(true, std::memory_order_relaxed);
+    g_terminating = true;
+    g_stop = true;
+    appkit_backend().wake();
 }
 
 void quit_if_last_window_closed(Id app) {
-  if (!std::exchange(g_window_closed, false) || !g_launched || g_terminating || any_window_visible()) return;
-  Id delegate = S(app).delegate;
-  if (delegate == nullptr || !responds(delegate, "applicationShouldTerminateAfterLastWindowClosed:")) return;
-  if (msg<signed char>(delegate, "applicationShouldTerminateAfterLastWindowClosed:", app) == 0) return;
-  std::fputs("[nightcap] AppKit: the last window closed, so the app quits\n", stderr);
-  msg<void>(app, "terminate:", nullptr);
+    if (!std::exchange(g_window_closed, false) || !g_launched || g_terminating || any_window_visible()) return;
+    Id delegate = S(app).delegate;
+    if (delegate == nullptr || !responds(delegate, "applicationShouldTerminateAfterLastWindowClosed:")) return;
+    if (msg<signed char>(delegate, "applicationShouldTerminateAfterLastWindowClosed:", app) == 0) return;
+    std::fputs("[nightcap] AppKit: the last window closed, so the app quits\n", stderr);
+    msg<void>(app, "terminate:", nullptr);
 }
 
 void quit_if_reply_overdue(Id app) {
-  if (!g_terminate_reply_due || std::chrono::steady_clock::now() < *g_terminate_reply_due) return;
-  std::fprintf(stderr, "[nightcap] AppKit: the app asked to quit later and gave no answer in %llds, so it quits now\n",
-               static_cast<long long>(kTerminateReplyWait.count()));
-  app_reply_terminate(app, nullptr, 1);
+    if (!g_terminate_reply_due || std::chrono::steady_clock::now() < *g_terminate_reply_due) return;
+    std::fprintf(stderr,
+                 "[nightcap] AppKit: the app asked to quit later and gave no answer in %llds, so it quits now\n",
+                 static_cast<long long>(kTerminateReplyWait.count()));
+    app_reply_terminate(app, nullptr, 1);
 }
 
 void app_run(Id app, Sel) {
-  app_finish_launching(app, nullptr);
-  g_stop = false;
-  // Work posted to the main thread wakes the run loop's eventfd directly. SDL's
-  // own wake goes through a compositor round trip on Wayland: 72 us mean, 320 us
-  // p99, against 9 us and 70 us for the eventfd. So the first part of a wait is
-  // on the eventfd alone; input that arrives then waits at most this long.
-  constexpr double kDirectWaitSeconds = 0.002;
-  while (!g_stop) {
-    const double wait = std::min(runloop_next_wait(runloop_main()), 0.1);
-    if (wait >= 0.001) {
-      const double direct = std::min(wait, kDirectWaitSeconds);
-      const double rest = wait - direct;
-      const bool woken = runloop_wait(runloop_main(), direct);
-      app_pump(!woken && rest >= 0.001 ? static_cast<int>(rest * 1000.0) : 0);
-      continue;
+    app_finish_launching(app, nullptr);
+    g_stop = false;
+    // Work posted to the main thread wakes the run loop's eventfd directly. SDL's
+    // own wake goes through a compositor round trip on Wayland: 72 us mean, 320 us
+    // p99, against 9 us and 70 us for the eventfd. So the first part of a wait is
+    // on the eventfd alone; input that arrives then waits at most this long.
+    constexpr double kDirectWaitSeconds = 0.002;
+    while (!g_stop) {
+        const double wait = std::min(runloop_next_wait(runloop_main()), 0.1);
+        if (wait >= 0.001) {
+            const double direct = std::min(wait, kDirectWaitSeconds);
+            const double rest = wait - direct;
+            const bool woken = runloop_wait(runloop_main(), direct);
+            app_pump(!woken && rest >= 0.001 ? static_cast<int>(rest * 1000.0) : 0);
+            continue;
+        }
+        runloop_wait(runloop_main(), wait);
+        app_pump(0);
     }
-    runloop_wait(runloop_main(), wait);
-    app_pump(0);
-  }
-  g_stop = false;
+    g_stop = false;
 }
 
 Id app_next_event(Id, Sel, std::uint64_t, Id, Id, signed char) {
-  if (!g_posted.empty()) {
-    Id event = g_posted.front();
-    g_posted.erase(g_posted.begin());
-    return keep(event);
-  }
-  app_pump(0);
-  return nullptr;
+    if (!g_posted.empty()) {
+        Id event = g_posted.front();
+        g_posted.erase(g_posted.begin());
+        return keep(event);
+    }
+    app_pump(0);
+    return nullptr;
 }
 void app_post_event(Id, Sel, Id event, signed char at_start) {
-  objc::retain(event);
-  g_posted.insert(at_start != 0 ? g_posted.begin() : g_posted.end(), event);
+    objc::retain(event);
+    g_posted.insert(at_start != 0 ? g_posted.begin() : g_posted.end(), event);
 }
 void ignore_object_app(Id, Sel, Id) {}
 Id app_windows(Id, Sel) { return array_from(open_windows()); }
 signed char app_send_action(Id, Sel, void* action, Id target, Id from) {
-  if (target == nullptr || action == nullptr || !responds(target, reinterpret_cast<const char*>(action))) return 0;
-  msg<void>(target, reinterpret_cast<const char*>(action), from);
-  return 1;
+    if (target == nullptr || action == nullptr || !responds(target, reinterpret_cast<const char*>(action))) return 0;
+    msg<void>(target, reinterpret_cast<const char*>(action), from);
+    return 1;
 }
 Id app_effective_appearance(Id, Sel) { return cmsg(objc::class_named("NSAppearance"), "currentAppearance"); }
 void app_update_windows(Id, Sel) {}
@@ -539,99 +556,97 @@ void app_update_windows(Id, Sel) {}
 }  // namespace
 
 Id* app_variable() {
-  static Id variable = nullptr;
-  return &variable;
+    static Id variable = nullptr;
+    return &variable;
 }
 
 void app_pump(int timeout_ms) {
-  constexpr std::uint64_t kTracedNs = 200'000;
-  perf::TraceWriter* const trace = perf::ActiveProfileTrace();
-  const auto now = [trace] { return trace != nullptr ? perf::TraceClockNanos() : 0; };
-  std::vector<appkit::RawEvent> raw;
-  const std::uint64_t polled = now();
-  const std::uint64_t wait_start = timeout_ms > 0 ? graphics::pacing::Now() : 0;
-  appkit_backend().poll(timeout_ms, raw);
-  if (timeout_ms > 0 && raw.empty()) {
-    graphics::pacing::Sample(graphics::pacing::Stat::kPumpOvershoot,
-                             static_cast<std::int64_t>(graphics::pacing::Now() - wait_start) -
-                                 std::int64_t{timeout_ms} * 1'000'000);
-  }
-  const std::uint64_t delivered = now();
-  if (trace != nullptr && (timeout_ms > 0 || !raw.empty() || delivered - polled >= kTracedNs)) {
-    trace->Slice("wait for events", "input", polled, delivered,
-                 {{"timeout_ms", timeout_ms}, {"events", static_cast<std::int64_t>(raw.size())}});
-  }
-  Id app = app_shared(nullptr, nullptr);
-  if (!raw.empty()) {
-    const graphics::pacing::MainScope scope("deliver input events");
-    for (std::size_t i = 0; i < raw.size(); ++i) {
-      convert_raw(raw[i], app);
-      // macOS runs the main queue between events. Roblox's chat commits typed text and empties its text view from
-      // the main queue, dropping text that arrives before that runs.
-      if (i + 1 < raw.size() && typing(raw[i].kind)) drain_main_queue(std::chrono::milliseconds(0));
+    constexpr std::uint64_t kTracedNs = 200'000;
+    perf::TraceWriter* const trace = perf::ActiveProfileTrace();
+    const auto now = [trace] { return trace != nullptr ? perf::TraceClockNanos() : 0; };
+    std::vector<appkit::RawEvent> raw;
+    const std::uint64_t polled = now();
+    const std::uint64_t wait_start = timeout_ms > 0 ? graphics::pacing::Now() : 0;
+    appkit_backend().poll(timeout_ms, raw);
+    if (timeout_ms > 0 && raw.empty()) {
+        graphics::pacing::Sample(
+            graphics::pacing::Stat::kPumpOvershoot,
+            static_cast<std::int64_t>(graphics::pacing::Now() - wait_start) - std::int64_t{timeout_ms} * 1'000'000);
     }
-  }
-  follow_focus(app);
-  follow_lock_crossing();
-  const std::uint64_t ran = now();
-  if (trace != nullptr && !raw.empty()) trace->Slice("deliver events", "input", delivered, ran);
-  runloop_run(runloop_main(), 0, false);
-  if (trace != nullptr) {
-    const std::uint64_t done = now();
-    if (done - ran >= kTracedNs) trace->Slice("main run loop", "runloop", ran, done);
-  }
-  if (g_launched) open_links(app);
-  quit_if_last_window_closed(app);
-  quit_if_reply_overdue(app);
+    const std::uint64_t delivered = now();
+    if (trace != nullptr && (timeout_ms > 0 || !raw.empty() || delivered - polled >= kTracedNs)) {
+        trace->Slice("wait for events", "input", polled, delivered,
+                     {{"timeout_ms", timeout_ms}, {"events", static_cast<std::int64_t>(raw.size())}});
+    }
+    Id app = app_shared(nullptr, nullptr);
+    if (!raw.empty()) {
+        const graphics::pacing::MainScope scope("deliver input events");
+        for (std::size_t i = 0; i < raw.size(); ++i) {
+            convert_raw(raw[i], app);
+            // macOS runs the main queue between events. Roblox's chat commits typed text and empties its text view from
+            // the main queue, dropping text that arrives before that runs.
+            if (i + 1 < raw.size() && typing(raw[i].kind)) drain_main_queue(std::chrono::milliseconds(0));
+        }
+    }
+    follow_focus(app);
+    follow_lock_crossing();
+    const std::uint64_t ran = now();
+    if (trace != nullptr && !raw.empty()) trace->Slice("deliver events", "input", delivered, ran);
+    runloop_run(runloop_main(), 0, false);
+    if (trace != nullptr) {
+        const std::uint64_t done = now();
+        if (done - ran >= kTracedNs) trace->Slice("main run loop", "runloop", ran, done);
+    }
+    if (g_launched) open_links(app);
+    quit_if_last_window_closed(app);
+    quit_if_reply_overdue(app);
 }
 
 void app_wait_modal(const std::atomic<bool>& done) {
-  constexpr int kModalPollMs = 50;
-  const auto dropped = [](appkit::EventKind kind) {
-    using enum appkit::EventKind;
-    switch (kind) {
-      case kMouseDown:
-      case kMouseMoved:
-      case kMouseDragged:
-      case kScroll:
-      case kKeyDown:
-      case kMouseEntered:
-      case kMouseExited:
-      case kTextEditing:
-      case kTextInput:
-      case kPaste:
-        return true;
-      default:
-        return false;
+    constexpr int kModalPollMs = 50;
+    const auto dropped = [](appkit::EventKind kind) {
+        using enum appkit::EventKind;
+        switch (kind) {
+        case kMouseDown:
+        case kMouseMoved:
+        case kMouseDragged:
+        case kScroll:
+        case kKeyDown:
+        case kMouseEntered:
+        case kMouseExited:
+        case kTextEditing:
+        case kTextInput:
+        case kPaste: return true;
+        default: return false;
+        }
+    };
+    std::vector<appkit::RawEvent> held;
+    std::vector<appkit::RawEvent> raw;
+    while (!done.load(std::memory_order_acquire)) {
+        raw.clear();
+        appkit_backend().poll(kModalPollMs, raw);
+        for (appkit::RawEvent& event : raw) {
+            if (!dropped(event.kind)) held.push_back(std::move(event));
+        }
     }
-  };
-  std::vector<appkit::RawEvent> held;
-  std::vector<appkit::RawEvent> raw;
-  while (!done.load(std::memory_order_acquire)) {
-    raw.clear();
-    appkit_backend().poll(kModalPollMs, raw);
-    for (appkit::RawEvent& event : raw) {
-      if (!dropped(event.kind)) held.push_back(std::move(event));
-    }
-  }
-  if (held.empty()) return;
-  Id app = app_shared(nullptr, nullptr);
-  for (const appkit::RawEvent& event : held) convert_raw(event, app);
+    if (held.empty()) return;
+    Id app = app_shared(nullptr, nullptr);
+    for (const appkit::RawEvent& event : held) convert_raw(event, app);
 }
 
 void note_window_closed() {
-  g_window_closed = true;
-  appkit_backend().wake();
+    g_window_closed = true;
+    appkit_backend().wake();
 }
 
 void set_url_source(OpenUrlSource source) { g_url_source.store(source); }
 
 void open_in_app(std::string link, std::string_view origin) {
-  {
-    const std::lock_guard guard(g_own_links_lock);
-    g_own_links.emplace_back(std::move(link), std::string(origin));
-  }
-  appkit_backend().wake();
+    {
+        const std::lock_guard guard(g_own_links_lock);
+        g_own_links.emplace_back(std::move(link), std::string(origin));
+    }
+    appkit_backend().wake();
 }
 
 }
@@ -645,27 +660,27 @@ void set_opened_link_observer(OpenedLinkObserver observer) { ak::g_link_observer
 void open_link_in_app(std::string link, std::string_view origin) { ak::open_in_app(std::move(link), origin); }
 
 void reset_app_launch_for_testing() {
-  ak::g_launched = false;
-  ak::g_stop = false;
-  ak::g_terminating = false;
-  ak::g_window_closed = false;
-  ak::g_quit_asked.store(false, std::memory_order_relaxed);
-  ak::g_terminate_reply_due.reset();
+    ak::g_launched = false;
+    ak::g_stop = false;
+    ak::g_terminating = false;
+    ak::g_window_closed = false;
+    ak::g_quit_asked.store(false, std::memory_order_relaxed);
+    ak::g_terminate_reply_due.reset();
 }
 
 std::vector<std::string> take_app_links_for_testing() {
-  const std::lock_guard guard(ak::g_own_links_lock);
-  std::vector<std::string> links;
-  for (auto& link : std::exchange(ak::g_own_links, {})) links.push_back(std::move(link.first));
-  return links;
+    const std::lock_guard guard(ak::g_own_links_lock);
+    std::vector<std::string> links;
+    for (auto& link : std::exchange(ak::g_own_links, {})) links.push_back(std::move(link.first));
+    return links;
 }
 
 bool app_quit_asked() { return ak::g_quit_asked.load(std::memory_order_relaxed); }
 
 void request_app_quit() {
-  ak::g_quit_asked.store(true, std::memory_order_relaxed);
-  queue_async_f(main_queue_object(), nullptr,
-                [](void*) { ak::msg<void>(ak::app_shared(nullptr, nullptr), "terminate:", nullptr); });
+    ak::g_quit_asked.store(true, std::memory_order_relaxed);
+    queue_async_f(main_queue_object(), nullptr,
+                  [](void*) { ak::msg<void>(ak::app_shared(nullptr, nullptr), "terminate:", nullptr); });
 }
 
 }
@@ -675,92 +690,115 @@ namespace nightcap::darwin::ak {
 void note_focus_changed() { g_focus_changed = true; }
 
 void forget_drag_target(Id view) {
-  for (Id& held : g_drag_targets) {
-    if (held == view) held = nullptr;
-  }
+    for (Id& held : g_drag_targets) {
+        if (held == view) held = nullptr;
+    }
 }
 
 void note_centre_warp(double global_x, double global_y) {
-  const Point cursor = mouse_location_class(nullptr, nullptr);
-  const std::lock_guard guard(g_warp_lock);
-  g_warp_x += global_x - cursor.x;
-  g_warp_y += global_y - (screen_height() - cursor.y);
+    const Point cursor = mouse_location_class(nullptr, nullptr);
+    const std::lock_guard guard(g_warp_lock);
+    g_warp_x += global_x - cursor.x;
+    g_warp_y += global_y - (screen_height() - cursor.y);
 }
 
 void clear_centre_warp() {
-  const std::lock_guard guard(g_warp_lock);
-  g_warp_x = g_warp_y = 0.0;
+    const std::lock_guard guard(g_warp_lock);
+    g_warp_x = g_warp_y = 0.0;
 }
 
 int application_main(int, char**) {
-  Id bundle = cmsg(g_classes.bundle, "mainBundle");
-  Id name = msg(bundle, "objectForInfoDictionaryKey:", constant_string("NSPrincipalClass"));
-  Class principal = name != nullptr ? objc::class_named(utf8_of(name).c_str()) : nullptr;
-  if (principal == nullptr) principal = objc::class_named("NSApplication");
-  Id app = cmsg(principal, "sharedApplication");
-  load_main_nib(app);
-  set_wake_hook([] { appkit_backend().wake(); });
-  msg<void>(app, "run");
-  return 0;
+    Id bundle = cmsg(g_classes.bundle, "mainBundle");
+    Id name = msg(bundle, "objectForInfoDictionaryKey:", constant_string("NSPrincipalClass"));
+    Class principal = name != nullptr ? objc::class_named(utf8_of(name).c_str()) : nullptr;
+    if (principal == nullptr) principal = objc::class_named("NSApplication");
+    Id app = cmsg(principal, "sharedApplication");
+    load_main_nib(app);
+    set_wake_hook([] { appkit_backend().wake(); });
+    msg<void>(app, "run");
+    return 0;
 }
 
 void define_app() {
-  Class root = &objc::g_nsobject_class;
-  Class responder = objc::class_named("NSResponder");
+    Class root = &objc::g_nsobject_class;
+    Class responder = objc::class_named("NSResponder");
 
-  Builder event("NSEvent", root);
-  event.ivar("_impl")
-      .method("dealloc", ak_dealloc)
-      .method("description", event_description)
-      .method("pressure", event_pressure)
-      .cmethod("mouseLocation", mouse_location_class)
-      .cmethod("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
-               event_mouse_with_type)
-      .cmethod("addLocalMonitorForEventsMatchingMask:handler:", event_add_monitor)
-      .cmethod("removeMonitor:", event_remove_monitor);
-  define_props(event, {{"type", 'i'}, {"window", '@'}, {"locationInWindow", 'p'}, {"windowNumber", 'i'}, {"modifierFlags", 'i'},
-                       {"keyCode", 'i'}, {"characters", '@'}, {"charactersIgnoringModifiers", '@'}, {"repeat", 'b', "isARepeat"},
-                       {"clickCount", 'i'}, {"buttonNumber", 'i'}, {"deltaX", 'd'}, {"deltaY", 'd'}, {"scrollingDeltaX", 'd'},
-                       {"scrollingDeltaY", 'd'}, {"hasPreciseScrollingDeltas", 'b'}, {"timestamp", 'd'}, {"phase", 'i'},
-                       {"momentumPhase", 'i'}, {"magnification", 'd'}, {"subtype", 'i'}, {"trackingArea", '@'}});
-  event.finish();
+    Builder event("NSEvent", root);
+    event.ivar("_impl")
+        .method("dealloc", ak_dealloc)
+        .method("description", event_description)
+        .method("pressure", event_pressure)
+        .cmethod("mouseLocation", mouse_location_class)
+        .cmethod(
+            "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
+            event_mouse_with_type)
+        .cmethod("addLocalMonitorForEventsMatchingMask:handler:", event_add_monitor)
+        .cmethod("removeMonitor:", event_remove_monitor);
+    define_props(event, {{"type", 'i'},
+                         {"window", '@'},
+                         {"locationInWindow", 'p'},
+                         {"windowNumber", 'i'},
+                         {"modifierFlags", 'i'},
+                         {"keyCode", 'i'},
+                         {"characters", '@'},
+                         {"charactersIgnoringModifiers", '@'},
+                         {"repeat", 'b', "isARepeat"},
+                         {"clickCount", 'i'},
+                         {"buttonNumber", 'i'},
+                         {"deltaX", 'd'},
+                         {"deltaY", 'd'},
+                         {"scrollingDeltaX", 'd'},
+                         {"scrollingDeltaY", 'd'},
+                         {"hasPreciseScrollingDeltas", 'b'},
+                         {"timestamp", 'd'},
+                         {"phase", 'i'},
+                         {"momentumPhase", 'i'},
+                         {"magnification", 'd'},
+                         {"subtype", 'i'},
+                         {"trackingArea", '@'}});
+    event.finish();
 
-  Builder app("NSApplication", responder);
-  app.cmethod("sharedApplication", app_shared)
-      .method("run", app_run)
-      .method("finishLaunching", app_finish_launching)
-      .method("stop:", app_stop)
-      .method("terminate:", app_terminate)
-      .method("replyToApplicationShouldTerminate:", app_reply_terminate)
-      .method("activateIgnoringOtherApps:", app_activate)
-      .method("isActive", app_is_active)
-      .method("isHidden", app_is_hidden)
-      .method("isRunning", app_is_running)
-      .method("delegate", app_delegate)
-      .method("setDelegate:", app_set_delegate)
-      .method("keyWindow", app_key_window)
-      .method("mainWindow", app_main_window)
-      .method("currentEvent", app_current_event)
-      .method("sendEvent:", app_send_event)
-      .method("nextEventMatchingMask:untilDate:inMode:dequeue:", app_next_event)
-      .method("postEvent:atStart:", app_post_event)
-      .method("windows", app_windows)
-      .method("sendAction:to:from:", app_send_action)
-      .method("effectiveAppearance", app_effective_appearance)
-      .method("updateWindows", app_update_windows)
-      .method("hide:", ignore_object_app)
-      .method("unhide:", ignore_object_app)
-      .method("hideOtherApplications:", ignore_object_app)
-      .method("arrangeInFront:", ignore_object_app)
-      .method("orderFrontStandardAboutPanel:", ignore_object_app);
-  define_props(app, {{"activationPolicy", 'i'}, {"mainMenu", '@'}, {"windowsMenu", '@'}, {"servicesMenu", '@'}, {"helpMenu", '@'},
-                     {"applicationIconImage", '@'}, {"presentationOptions", 'i'}});
-  app.finish();
+    Builder app("NSApplication", responder);
+    app.cmethod("sharedApplication", app_shared)
+        .method("run", app_run)
+        .method("finishLaunching", app_finish_launching)
+        .method("stop:", app_stop)
+        .method("terminate:", app_terminate)
+        .method("replyToApplicationShouldTerminate:", app_reply_terminate)
+        .method("activateIgnoringOtherApps:", app_activate)
+        .method("isActive", app_is_active)
+        .method("isHidden", app_is_hidden)
+        .method("isRunning", app_is_running)
+        .method("delegate", app_delegate)
+        .method("setDelegate:", app_set_delegate)
+        .method("keyWindow", app_key_window)
+        .method("mainWindow", app_main_window)
+        .method("currentEvent", app_current_event)
+        .method("sendEvent:", app_send_event)
+        .method("nextEventMatchingMask:untilDate:inMode:dequeue:", app_next_event)
+        .method("postEvent:atStart:", app_post_event)
+        .method("windows", app_windows)
+        .method("sendAction:to:from:", app_send_action)
+        .method("effectiveAppearance", app_effective_appearance)
+        .method("updateWindows", app_update_windows)
+        .method("hide:", ignore_object_app)
+        .method("unhide:", ignore_object_app)
+        .method("hideOtherApplications:", ignore_object_app)
+        .method("arrangeInFront:", ignore_object_app)
+        .method("orderFrontStandardAboutPanel:", ignore_object_app);
+    define_props(app, {{"activationPolicy", 'i'},
+                       {"mainMenu", '@'},
+                       {"windowsMenu", '@'},
+                       {"servicesMenu", '@'},
+                       {"helpMenu", '@'},
+                       {"applicationIconImage", '@'},
+                       {"presentationOptions", 'i'}});
+    app.finish();
 
-  objc::class_add_method(objc::class_named("NSWindow"), objc::sel_register("sendEvent:"), reinterpret_cast<Imp>(window_send_event),
-                         "v24@0:8@16");
-  objc::class_add_method(objc::class_named("NSWindow"), objc::sel_register("mouseLocationOutsideOfEventStream"),
-                         reinterpret_cast<Imp>(window_mouse_location), "{CGPoint=dd}16@0:8");
+    objc::class_add_method(objc::class_named("NSWindow"), objc::sel_register("sendEvent:"),
+                           reinterpret_cast<Imp>(window_send_event), "v24@0:8@16");
+    objc::class_add_method(objc::class_named("NSWindow"), objc::sel_register("mouseLocationOutsideOfEventStream"),
+                           reinterpret_cast<Imp>(window_mouse_location), "{CGPoint=dd}16@0:8");
 }
 
 }  // namespace nightcap::darwin::ak

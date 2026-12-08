@@ -25,50 +25,50 @@ inline constexpr std::size_t kCopiedLogBytes = 1u << 20;
 inline constexpr std::uint64_t kSessionLogByteCap = 64ull << 20;
 
 struct SessionLogOptions {
-  std::filesystem::path writer;
-  std::chrono::system_clock::time_point started_at = std::chrono::system_clock::now();
-  std::uint64_t byte_cap = kSessionLogByteCap;
+    std::filesystem::path writer;
+    std::chrono::system_clock::time_point started_at = std::chrono::system_clock::now();
+    std::uint64_t byte_cap = kSessionLogByteCap;
 };
 
 class SessionLog {
- public:
-  static SessionLog Start(const runtime::Environment& environment, const runtime::Paths& paths,
-                          const SessionLogOptions& options);
+public:
+    static SessionLog Start(const runtime::Environment& environment, const runtime::Paths& paths,
+                            const SessionLogOptions& options);
 
-  SessionLog() = default;
-  SessionLog(const SessionLog&) = delete;
-  SessionLog(SessionLog&& other) noexcept;
-  ~SessionLog();
+    SessionLog() = default;
+    SessionLog(const SessionLog&) = delete;
+    SessionLog(SessionLog&& other) noexcept;
+    ~SessionLog();
 
-  SessionLog& operator=(const SessionLog&) = delete;
-  SessionLog& operator=(SessionLog&& other) noexcept;
+    SessionLog& operator=(const SessionLog&) = delete;
+    SessionLog& operator=(SessionLog&& other) noexcept;
 
-  explicit operator bool() const { return active_; }
-  bool active() const { return active_; }
-  bool attempted() const { return attempted_; }
-  int terminal_stderr() const { return original_stderr_; }
-  const std::filesystem::path& path() const { return path_; }
-  const std::filesystem::path& latest_path() const { return latest_path_; }
-  const std::string& error() const { return error_; }
-  const std::string& warning() const { return warning_; }
+    explicit operator bool() const { return active_; }
+    bool active() const { return active_; }
+    bool attempted() const { return attempted_; }
+    int terminal_stderr() const { return original_stderr_; }
+    const std::filesystem::path& path() const { return path_; }
+    const std::filesystem::path& latest_path() const { return latest_path_; }
+    const std::string& error() const { return error_; }
+    const std::string& warning() const { return warning_; }
 
-  std::string Header(const runtime::Environment& environment, const runtime::Paths& paths,
-                     std::string_view graphics_backend) const;
-  void Stop();
+    std::string Header(const runtime::Environment& environment, const runtime::Paths& paths,
+                       std::string_view graphics_backend) const;
+    void Stop();
 
- private:
-  void Release();
+private:
+    void Release();
 
-  bool active_ = false;
-  bool attempted_ = false;
-  int original_stdout_ = -1;
-  int original_stderr_ = -1;
-  pid_t writer_ = -1;
-  std::chrono::system_clock::time_point started_at_{};
-  std::filesystem::path path_;
-  std::filesystem::path latest_path_;
-  std::string error_;
-  std::string warning_;
+    bool active_ = false;
+    bool attempted_ = false;
+    int original_stdout_ = -1;
+    int original_stderr_ = -1;
+    pid_t writer_ = -1;
+    std::chrono::system_clock::time_point started_at_{};
+    std::filesystem::path path_;
+    std::filesystem::path latest_path_;
+    std::string error_;
+    std::string warning_;
 };
 
 int RunSessionLogWriter(int argc, char** argv);

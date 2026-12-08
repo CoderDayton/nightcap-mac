@@ -14,36 +14,36 @@
 namespace nightcap::ui {
 
 class FleasionController : public QObject {
-  Q_OBJECT
-  QML_ELEMENT
-  QML_UNCREATABLE("Provided by the application")
-  Q_PROPERTY(QString text READ text NOTIFY changed)
-  Q_PROPERTY(QString tone READ tone NOTIFY changed)
-  Q_PROPERTY(bool blocked READ blocked NOTIFY changed)
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Provided by the application")
+    Q_PROPERTY(QString text READ text NOTIFY changed)
+    Q_PROPERTY(QString tone READ tone NOTIFY changed)
+    Q_PROPERTY(bool blocked READ blocked NOTIFY changed)
 
- public:
-  FleasionController(ConfigController* config, Worker* worker, settings::FleasionProbe probe,
-                     QObject* parent = nullptr);
+public:
+    FleasionController(ConfigController* config, Worker* worker, settings::FleasionProbe probe,
+                       QObject* parent = nullptr);
 
-  QString text() const;
-  QString tone() const;
-  bool blocked() const;
-  settings::FleasionStatus status() const { return report_.status; }
+    QString text() const;
+    QString tone() const;
+    bool blocked() const;
+    settings::FleasionStatus status() const { return report_.status; }
 
-  Q_INVOKABLE void poll();
-  Q_INVOKABLE bool adopt();
+    Q_INVOKABLE void poll();
+    Q_INVOKABLE bool adopt();
 
- signals:
-  void changed();
+signals:
+    void changed();
 
- private:
-  settings::FleasionSetup Setup() const;
+private:
+    settings::FleasionSetup Setup() const;
 
-  ConfigController* config_;
-  Worker* worker_;
-  settings::FleasionProbe probe_;
-  settings::FleasionReport report_;
-  bool probing_ = false;
+    ConfigController* config_;
+    Worker* worker_;
+    settings::FleasionProbe probe_;
+    settings::FleasionReport report_;
+    bool probing_ = false;
 };
 
 }

@@ -9,60 +9,60 @@
 namespace nightcap::settings {
 
 struct Row {
-  std::span<const std::string_view> keys;
-  std::string_view label{};
-  std::string_view hint{};
-  std::string_view unit{};
-  std::string_view zero_label{};
-  std::string_view joiner{};
-  // A short text field kept to the control column, not stretched across the card.
-  bool short_text = false;
-  // Shown only while Settings runs from an AppImage.
-  bool appimage_only = false;
-  // A subheading inside the card, shown above this row when it differs from the row before.
-  std::string_view section{};
+    std::span<const std::string_view> keys;
+    std::string_view label{};
+    std::string_view hint{};
+    std::string_view unit{};
+    std::string_view zero_label{};
+    std::string_view joiner{};
+    // A short text field kept to the control column, not stretched across the card.
+    bool short_text = false;
+    // Shown only while Settings runs from an AppImage.
+    bool appimage_only = false;
+    // A subheading inside the card, shown above this row when it differs from the row before.
+    std::string_view section{};
 };
 
 enum class GroupKind {
-  kSettings,
-  kSky,
-  kFont,
-  kCursors,
-  kSounds,
-  kPresence,
-  kTemplates,
-  kFleasion,
-  kAudio,
-  kGpu,
-  kStorage,
-  kLogs,
-  kUpdates,
-  kAppIcon,
-  kLinks,
+    kSettings,
+    kSky,
+    kFont,
+    kCursors,
+    kSounds,
+    kPresence,
+    kTemplates,
+    kFleasion,
+    kAudio,
+    kGpu,
+    kStorage,
+    kLogs,
+    kUpdates,
+    kAppIcon,
+    kLinks,
 };
 
 struct Group {
-  std::string_view id;
-  std::string_view title;
-  std::string_view description{};
-  std::span<const Row> rows{};
-  std::string_view switch_key{};
-  GroupKind kind = GroupKind::kSettings;
-  // A heading shown above this card when it differs from the card before.
-  std::string_view section{};
+    std::string_view id;
+    std::string_view title;
+    std::string_view description{};
+    std::span<const Row> rows{};
+    std::string_view switch_key{};
+    GroupKind kind = GroupKind::kSettings;
+    // A heading shown above this card when it differs from the card before.
+    std::string_view section{};
 };
 
 enum class PageKind { kSettings, kFlags };
 
 struct Page {
-  std::string_view id;
-  std::string_view title;
-  std::string_view subtitle;
-  std::string_view icon;
-  std::span<const Group> groups{};
-  PageKind kind = PageKind::kSettings;
-  // The sidebar heading this page sits under; pages of one section are adjacent.
-  std::string_view section{};
+    std::string_view id;
+    std::string_view title;
+    std::string_view subtitle;
+    std::string_view icon;
+    std::span<const Group> groups{};
+    PageKind kind = PageKind::kSettings;
+    // The sidebar heading this page sits under; pages of one section are adjacent.
+    std::string_view section{};
 };
 
 std::span<const Page> Layout();
@@ -70,9 +70,9 @@ std::span<const Page> Layout();
 const Page* FindPage(std::string_view id);
 
 struct Placement {
-  const Page* page = nullptr;
-  const Group* group = nullptr;
-  const Row* row = nullptr;
+    const Page* page = nullptr;
+    const Group* group = nullptr;
+    const Row* row = nullptr;
 };
 
 Placement FindPlacement(std::string_view key);

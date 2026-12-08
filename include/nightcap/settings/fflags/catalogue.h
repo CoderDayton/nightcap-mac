@@ -14,40 +14,40 @@ namespace nightcap::settings {
 enum class FlagGroup { kPerformance, kLookAndFeel };
 
 struct FlagGroupInfo {
-  FlagGroup id;
-  std::string_view name;
-  std::string_view icon;
+    FlagGroup id;
+    std::string_view name;
+    std::string_view icon;
 };
 
 struct FlagEffect {
-  std::string_view text;
-  bool cost = false;
+    std::string_view text;
+    bool cost = false;
 };
 
 struct FlagLevel {
-  std::string_view label;
-  std::string_view description;
-  std::span<const std::string_view> values;
+    std::string_view label;
+    std::string_view description;
+    std::span<const std::string_view> values;
 };
 
 struct FlagNumber {
-  std::int64_t minimum = 0;
-  std::int64_t maximum = 0;
-  std::int64_t step = 1;
-  std::int64_t fallback = 0;
+    std::int64_t minimum = 0;
+    std::int64_t maximum = 0;
+    std::int64_t step = 1;
+    std::int64_t fallback = 0;
 };
 
 struct CatalogFlag {
-  std::span<const std::string_view> names;
-  FlagGroup group = FlagGroup::kPerformance;
-  std::string_view summary;
-  std::string_view details;
-  std::span<const FlagEffect> effects;
-  std::span<const FlagLevel> levels;
-  std::size_t default_level = 0;
-  std::optional<FlagNumber> number;
+    std::span<const std::string_view> names;
+    FlagGroup group = FlagGroup::kPerformance;
+    std::string_view summary;
+    std::string_view details;
+    std::span<const FlagEffect> effects;
+    std::span<const FlagLevel> levels;
+    std::size_t default_level = 0;
+    std::optional<FlagNumber> number;
 
-  std::string_view name() const { return names.front(); }
+    std::string_view name() const { return names.front(); }
 };
 
 std::span<const FlagGroupInfo> FlagGroups();

@@ -24,47 +24,48 @@ namespace {
 using testing::probe;
 
 class DarwinAppKit : public ::testing::Test {
- protected:
-  static appkit::HeadlessBackend* backend() {
-    return static_cast<appkit::HeadlessBackend*>(
-        testing::TestBackends::Use("headless", [] { return std::make_unique<appkit::HeadlessBackend>(); }));
-  }
+protected:
+    static appkit::HeadlessBackend* backend() {
+        return static_cast<appkit::HeadlessBackend*>(
+            testing::TestBackends::Use("headless", [] { return std::make_unique<appkit::HeadlessBackend>(); }));
+    }
 
-  void SetUp() override {
-    backend();
-    attach_thread();
-    linker_ = new loader::Linker({});
-    linker_->add_host_library(make_libsystem());
-    linker_->add_host_library(make_libobjc());
-    linker_->add_host_library(make_foundation());
-    linker_->add_host_library(make_corefoundation());
-    linker_->add_host_library(make_appkit());
-    linker_->add_host_library(make_quartzcore());
-    attach_objc(*linker_);
-    const Result<void> loaded = linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "appkit_probe");
-    ASSERT_TRUE(loaded) << loaded.error().message;
-    set_loaded_images(linker_->images());
-    set_linker(linker_);
-    char* argv[] = {const_cast<char*>("appkit_probe"), nullptr};
-    char* envp[] = {nullptr};
-    const Result<void> initialized = linker_->run_initializers(1, argv, envp);
-    ASSERT_TRUE(initialized) << initialized.error().message;
-    window_ = call("_probe_setup");
-  }
+    void SetUp() override {
+        backend();
+        attach_thread();
+        linker_ = new loader::Linker({});
+        linker_->add_host_library(make_libsystem());
+        linker_->add_host_library(make_libobjc());
+        linker_->add_host_library(make_foundation());
+        linker_->add_host_library(make_corefoundation());
+        linker_->add_host_library(make_appkit());
+        linker_->add_host_library(make_quartzcore());
+        attach_objc(*linker_);
+        const Result<void> loaded =
+            linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "appkit_probe");
+        ASSERT_TRUE(loaded) << loaded.error().message;
+        set_loaded_images(linker_->images());
+        set_linker(linker_);
+        char* argv[] = {const_cast<char*>("appkit_probe"), nullptr};
+        char* envp[] = {nullptr};
+        const Result<void> initialized = linker_->run_initializers(1, argv, envp);
+        ASSERT_TRUE(initialized) << initialized.error().message;
+        window_ = call("_probe_setup");
+    }
 
-  int call(const char* name) {
-    const auto fn = probe<int (*)()>(linker_, name);
-    return fn != nullptr ? fn() : -1;
-  }
+    int call(const char* name) {
+        const auto fn = probe<int (*)()>(linker_, name);
+        return fn != nullptr ? fn() : -1;
+    }
 
-  void deliver(appkit::RawEvent event) {
-    event.window = window_;
-    backend()->inject(std::move(event));
-    call("_probe_pump");
-  }
+    void deliver(appkit::RawEvent event) {
+        event.window = window_;
+        backend()->inject(std::move(event));
+        call("_probe_pump");
+    }
 
-  loader::Linker* linker_ = nullptr;
-  int window_ = 0;
+    loader::Linker* linker_ = nullptr;
+    int window_ = 0;
 };
 
 TEST_F(DarwinAppKit, TitledWindowsAddATitleBarToTheFrame) { EXPECT_EQ(call("_probe_frame_height"), 328); }
@@ -74,679 +75,687 @@ TEST_F(DarwinAppKit, DisplayLinksTickOnTheRunLoopUntilInvalidated) { EXPECT_EQ(c
 TEST_F(DarwinAppKit, DisplayLinksHonourPreferredRateAndPause) { EXPECT_EQ(call("_probe_display_link_rate"), 1); }
 
 TEST_F(DarwinAppKit, TheAppLoopSleepsThroughTheLastMillisecondBeforeATimer) {
-  const auto cpu_ms = [] {
-    timespec t{};
-    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
-    return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) / 1e6;
-  };
-  const auto wall_start = std::chrono::steady_clock::now();
-  const double cpu_start = cpu_ms();
-  EXPECT_EQ(call("_probe_run_with_timer"), 40);
-  const double cpu = cpu_ms() - cpu_start;
-  const double wall = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wall_start).count();
-  EXPECT_LT(cpu, wall * 0.1) << "the loop used " << cpu << " ms of CPU in " << wall << " ms";
+    const auto cpu_ms = [] {
+        timespec t{};
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+        return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) / 1e6;
+    };
+    const auto wall_start = std::chrono::steady_clock::now();
+    const double cpu_start = cpu_ms();
+    EXPECT_EQ(call("_probe_run_with_timer"), 40);
+    const double cpu = cpu_ms() - cpu_start;
+    const double wall =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wall_start).count();
+    EXPECT_LT(cpu, wall * 0.1) << "the loop used " << cpu << " ms of CPU in " << wall << " ms";
 }
 
 TEST_F(DarwinAppKit, ContentViewFillsTheContentRect) {
-  EXPECT_EQ(call("_probe_content_width"), 400);
-  EXPECT_EQ(call("_probe_content_height"), 300);
-  EXPECT_EQ(call("_probe_view_has_window"), 1);
+    EXPECT_EQ(call("_probe_content_width"), 400);
+    EXPECT_EQ(call("_probe_content_height"), 300);
+    EXPECT_EQ(call("_probe_view_has_window"), 1);
 }
 
 TEST_F(DarwinAppKit, MakeKeyAndOrderFrontMakesTheWindowKey) { EXPECT_EQ(call("_probe_is_key"), 1); }
 
 TEST_F(DarwinAppKit, TheAppResignsWhenItsLastWindowLosesFocusAndReturnsWithIt) {
-  ASSERT_EQ(call("_probe_activity_setup"), 1);
-  appkit::RawEvent blur;
-  blur.kind = appkit::EventKind::kWindowBlur;
-  deliver(blur);
-  EXPECT_EQ(call("_probe_is_key"), 0);
-  EXPECT_EQ(call("_probe_is_active"), 1) << "another of its windows may take focus next";
-  call("_probe_pump");
-  EXPECT_EQ(call("_probe_is_active"), 0);
-  EXPECT_EQ(call("_probe_resigned_active"), 1);
-  call("_probe_pump");
-  EXPECT_EQ(call("_probe_resigned_active"), 1);
-  appkit::RawEvent focus;
-  focus.kind = appkit::EventKind::kWindowFocus;
-  deliver(focus);
-  EXPECT_EQ(call("_probe_is_active"), 1);
-  EXPECT_EQ(call("_probe_became_active"), 1);
-  EXPECT_EQ(call("_probe_resigned_active"), 1);
+    ASSERT_EQ(call("_probe_activity_setup"), 1);
+    appkit::RawEvent blur;
+    blur.kind = appkit::EventKind::kWindowBlur;
+    deliver(blur);
+    EXPECT_EQ(call("_probe_is_key"), 0);
+    EXPECT_EQ(call("_probe_is_active"), 1) << "another of its windows may take focus next";
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_is_active"), 0);
+    EXPECT_EQ(call("_probe_resigned_active"), 1);
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_resigned_active"), 1);
+    appkit::RawEvent focus;
+    focus.kind = appkit::EventKind::kWindowFocus;
+    deliver(focus);
+    EXPECT_EQ(call("_probe_is_active"), 1);
+    EXPECT_EQ(call("_probe_became_active"), 1);
+    EXPECT_EQ(call("_probe_resigned_active"), 1);
 }
 
 TEST_F(DarwinAppKit, FocusMovingBetweenTheAppsWindowsKeepsItActive) {
-  ASSERT_EQ(call("_probe_activity_setup"), 1);
-  appkit::RawEvent blur;
-  blur.kind = appkit::EventKind::kWindowBlur;
-  backend()->inject([&] { appkit::RawEvent e = blur; e.window = window_; return e; }());
-  appkit::RawEvent focus;
-  focus.kind = appkit::EventKind::kWindowFocus;
-  deliver(focus);
-  EXPECT_EQ(call("_probe_is_active"), 1);
-  EXPECT_EQ(call("_probe_resigned_active"), 0);
+    ASSERT_EQ(call("_probe_activity_setup"), 1);
+    appkit::RawEvent blur;
+    blur.kind = appkit::EventKind::kWindowBlur;
+    backend()->inject([&] {
+        appkit::RawEvent e = blur;
+        e.window = window_;
+        return e;
+    }());
+    appkit::RawEvent focus;
+    focus.kind = appkit::EventKind::kWindowFocus;
+    deliver(focus);
+    EXPECT_EQ(call("_probe_is_active"), 1);
+    EXPECT_EQ(call("_probe_resigned_active"), 0);
 }
 
 TEST_F(DarwinAppKit, FocusMovingAcrossTwoPumpsKeepsItActive) {
-  ASSERT_EQ(call("_probe_activity_setup"), 1);
-  appkit::RawEvent blur;
-  blur.kind = appkit::EventKind::kWindowBlur;
-  deliver(blur);
-  appkit::RawEvent focus;
-  focus.kind = appkit::EventKind::kWindowFocus;
-  deliver(focus);
-  call("_probe_pump");
-  EXPECT_EQ(call("_probe_is_active"), 1);
-  EXPECT_EQ(call("_probe_resigned_active"), 0);
-  EXPECT_EQ(call("_probe_became_active"), 0) << "it never left";
+    ASSERT_EQ(call("_probe_activity_setup"), 1);
+    appkit::RawEvent blur;
+    blur.kind = appkit::EventKind::kWindowBlur;
+    deliver(blur);
+    appkit::RawEvent focus;
+    focus.kind = appkit::EventKind::kWindowFocus;
+    deliver(focus);
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_is_active"), 1);
+    EXPECT_EQ(call("_probe_resigned_active"), 0);
+    EXPECT_EQ(call("_probe_became_active"), 0) << "it never left";
 }
 
 TEST_F(DarwinAppKit, ViewPointConversionWalksTheSuperviews) { EXPECT_EQ(call("_probe_view_conversion"), 1196); }
 
 TEST_F(DarwinAppKit, MouseDownReachesTheViewInBottomLeftCoordinates) {
-  appkit::RawEvent down;
-  down.kind = appkit::EventKind::kMouseDown;
-  down.x = 100;
-  down.y = 50;
-  deliver(down);
-  EXPECT_EQ(call("_probe_mouse_downs"), 1);
-  EXPECT_EQ(call("_probe_mouse_x"), 100);
-  EXPECT_EQ(call("_probe_mouse_y"), 250);
-  EXPECT_EQ(call("_probe_first_responder_is_view"), 1);
+    appkit::RawEvent down;
+    down.kind = appkit::EventKind::kMouseDown;
+    down.x = 100;
+    down.y = 50;
+    deliver(down);
+    EXPECT_EQ(call("_probe_mouse_downs"), 1);
+    EXPECT_EQ(call("_probe_mouse_x"), 100);
+    EXPECT_EQ(call("_probe_mouse_y"), 250);
+    EXPECT_EQ(call("_probe_first_responder_is_view"), 1);
 }
 
 TEST_F(DarwinAppKit, KeyDownGoesToTheFirstResponderWithAMacKeyCode) {
-  appkit::RawEvent down;
-  down.kind = appkit::EventKind::kMouseDown;
-  down.x = 10;
-  down.y = 10;
-  deliver(down);
-  appkit::RawEvent key;
-  key.kind = appkit::EventKind::kKeyDown;
-  key.key = 36;
-  deliver(key);
-  EXPECT_EQ(call("_probe_key_total"), 36);
+    appkit::RawEvent down;
+    down.kind = appkit::EventKind::kMouseDown;
+    down.x = 10;
+    down.y = 10;
+    deliver(down);
+    appkit::RawEvent key;
+    key.kind = appkit::EventKind::kKeyDown;
+    key.key = 36;
+    deliver(key);
+    EXPECT_EQ(call("_probe_key_total"), 36);
 }
 
 TEST_F(DarwinAppKit, TypingIntoATextViewInsertsTextAndTellsTheDelegate) {
-  ASSERT_EQ(call("_probe_editor_setup"), 1);
-  for (const char* text : {"h", "i", "!"}) {
-    appkit::RawEvent key;
-    key.kind = appkit::EventKind::kKeyDown;
-    key.key = 4;
-    key.text = text;
-    deliver(key);
-  }
-  appkit::RawEvent erase;
-  erase.kind = appkit::EventKind::kKeyDown;
-  erase.key = 51;
-  erase.text = "\x7f";
-  deliver(erase);
-  appkit::RawEvent arrow;
-  arrow.kind = appkit::EventKind::kKeyDown;
-  arrow.key = 123;
-  arrow.text = "\xef\x9c\x82";
-  deliver(arrow);
-  EXPECT_EQ(call("_probe_editor_text"), 'h' * 256 + 'i');
-  EXPECT_EQ(call("_probe_editor_selection_changes"), 4);
-  EXPECT_EQ(call("_probe_editor_clear"), 0);
+    ASSERT_EQ(call("_probe_editor_setup"), 1);
+    for (const char* text : {"h", "i", "!"}) {
+        appkit::RawEvent key;
+        key.kind = appkit::EventKind::kKeyDown;
+        key.key = 4;
+        key.text = text;
+        deliver(key);
+    }
+    appkit::RawEvent erase;
+    erase.kind = appkit::EventKind::kKeyDown;
+    erase.key = 51;
+    erase.text = "\x7f";
+    deliver(erase);
+    appkit::RawEvent arrow;
+    arrow.kind = appkit::EventKind::kKeyDown;
+    arrow.key = 123;
+    arrow.text = "\xef\x9c\x82";
+    deliver(arrow);
+    EXPECT_EQ(call("_probe_editor_text"), 'h' * 256 + 'i');
+    EXPECT_EQ(call("_probe_editor_selection_changes"), 4);
+    EXPECT_EQ(call("_probe_editor_clear"), 0);
 }
 
 TEST_F(DarwinAppKit, APasteReachesTheFocusedViewInPlaceOfItsKey) {
-  appkit::RawEvent down;
-  down.kind = appkit::EventKind::kMouseDown;
-  down.x = 10;
-  down.y = 10;
-  deliver(down);
-  appkit::RawEvent paste;
-  paste.kind = appkit::EventKind::kPaste;
-  paste.key = 9;
-  deliver(paste);
-  EXPECT_EQ(call("_probe_pastes"), 1);
-  EXPECT_EQ(call("_probe_key_total"), 0) << "the V press is used up by the paste, as a Mac menu shortcut's is";
+    appkit::RawEvent down;
+    down.kind = appkit::EventKind::kMouseDown;
+    down.x = 10;
+    down.y = 10;
+    deliver(down);
+    appkit::RawEvent paste;
+    paste.kind = appkit::EventKind::kPaste;
+    paste.key = 9;
+    deliver(paste);
+    EXPECT_EQ(call("_probe_pastes"), 1);
+    EXPECT_EQ(call("_probe_key_total"), 0) << "the V press is used up by the paste, as a Mac menu shortcut's is";
 }
 
 TEST_F(DarwinAppKit, APasteIntoATextViewInsertsTheClipboardAsTyping) {
-  ASSERT_EQ(call("_probe_editor_setup"), 1);
-  backend()->set_clipboard("hi");
-  appkit::RawEvent paste;
-  paste.kind = appkit::EventKind::kPaste;
-  deliver(paste);
-  EXPECT_EQ(call("_probe_editor_text"), 'h' * 256 + 'i');
-  EXPECT_EQ(call("_probe_pastes"), 0) << "the text view takes the paste before the view behind it";
+    ASSERT_EQ(call("_probe_editor_setup"), 1);
+    backend()->set_clipboard("hi");
+    appkit::RawEvent paste;
+    paste.kind = appkit::EventKind::kPaste;
+    deliver(paste);
+    EXPECT_EQ(call("_probe_editor_text"), 'h' * 256 + 'i');
+    EXPECT_EQ(call("_probe_pastes"), 0) << "the text view takes the paste before the view behind it";
 }
 
 TEST_F(DarwinAppKit, ViewLayersKeepTheirTreeAndProperties) { EXPECT_EQ(call("_probe_layer"), 127); }
 
 std::vector<std::string>& queued_links() {
-  static std::vector<std::string> links;
-  return links;
+    static std::vector<std::string> links;
+    return links;
 }
 
 std::vector<std::string> take_queued_links() { return std::exchange(queued_links(), {}); }
 
 TEST_F(DarwinAppKit, LaunchLinksReachTheDelegateBetweenWillAndDidFinishLaunching) {
-  const std::string cold = "roblox-player:1+launchmode:play+gameinfo:ticket+placelauncherurl:https%3A%2F%2Fwww.roblox.com";
-  const std::string warm = "roblox://experiences/start?placeId=1818";
-  reset_app_launch_for_testing();
-  queued_links() = {cold};
-  set_open_url_source(take_queued_links);
-  EXPECT_EQ(call("_probe_launch"), 123);
-  EXPECT_EQ(call("_probe_links_opened"), 1);
-  EXPECT_EQ(call("_probe_last_link_length"), static_cast<int>(cold.size()));
+    const std::string cold =
+        "roblox-player:1+launchmode:play+gameinfo:ticket+placelauncherurl:https%3A%2F%2Fwww.roblox.com";
+    const std::string warm = "roblox://experiences/start?placeId=1818";
+    reset_app_launch_for_testing();
+    queued_links() = {cold};
+    set_open_url_source(take_queued_links);
+    EXPECT_EQ(call("_probe_launch"), 123);
+    EXPECT_EQ(call("_probe_links_opened"), 1);
+    EXPECT_EQ(call("_probe_last_link_length"), static_cast<int>(cold.size()));
 
-  queued_links() = {warm};
-  call("_probe_pump");
-  EXPECT_EQ(call("_probe_links_opened"), 2);
-  EXPECT_EQ(call("_probe_last_link_length"), static_cast<int>(warm.size()));
-  set_open_url_source(nullptr);
+    queued_links() = {warm};
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_links_opened"), 2);
+    EXPECT_EQ(call("_probe_last_link_length"), static_cast<int>(warm.size()));
+    set_open_url_source(nullptr);
 }
 
 TEST_F(DarwinAppKit, ObserversHearAViewJoinAWindowUntilRemoved) { EXPECT_EQ(call("_probe_window_observed"), 3); }
 
 TEST_F(DarwinAppKit, ScrollEventsCarryTheirDelta) {
-  appkit::RawEvent scroll;
-  scroll.kind = appkit::EventKind::kScroll;
-  scroll.x = 5;
-  scroll.y = 5;
-  scroll.dy = 3;
-  deliver(scroll);
-  // Roblox halves a wheel's scrollingDeltaY (MacScrollWheelYGainThousandths = 500), so each tick is sent as
-  // 2 to move one step, as on Windows.
-  EXPECT_EQ(call("_probe_scroll_total"), 6);
-  EXPECT_EQ(call("_probe_precise_scrolls"), 0);
+    appkit::RawEvent scroll;
+    scroll.kind = appkit::EventKind::kScroll;
+    scroll.x = 5;
+    scroll.y = 5;
+    scroll.dy = 3;
+    deliver(scroll);
+    // Roblox halves a wheel's scrollingDeltaY (MacScrollWheelYGainThousandths = 500), so each tick is sent as
+    // 2 to move one step, as on Windows.
+    EXPECT_EQ(call("_probe_scroll_total"), 6);
+    EXPECT_EQ(call("_probe_precise_scrolls"), 0);
 }
 
 TEST_F(DarwinAppKit, CapturedMotionKeepsThePointerWhereTheCaptureBegan) {
-  appkit::RawEvent moved;
-  moved.kind = appkit::EventKind::kMouseMoved;
-  moved.x = 100;
-  moved.y = 50;
-  deliver(moved);
-  moved.relative = true;
-  for (int step = 1; step <= 5; ++step) {
-    moved.x = 100 + step * 200;
-    moved.y = 50 + step * 200;
-    moved.dx = 200;
+    appkit::RawEvent moved;
+    moved.kind = appkit::EventKind::kMouseMoved;
+    moved.x = 100;
+    moved.y = 50;
     deliver(moved);
-  }
-  EXPECT_EQ(call("_probe_moved_x"), 100);
-  EXPECT_EQ(call("_probe_moved_y"), 250);
+    moved.relative = true;
+    for (int step = 1; step <= 5; ++step) {
+        moved.x = 100 + step * 200;
+        moved.y = 50 + step * 200;
+        moved.dx = 200;
+        deliver(moved);
+    }
+    EXPECT_EQ(call("_probe_moved_x"), 100);
+    EXPECT_EQ(call("_probe_moved_y"), 250);
 }
 
 TEST_F(DarwinAppKit, BuildsAMouseEventForAWindowDrag) { EXPECT_EQ(call("_probe_built_mouse_event"), 1); }
 
 TEST_F(DarwinAppKit, PointerCrossingsReachTrackingAreaOwners) {
-  call("_probe_track");
-  appkit::RawEvent crossing;
-  crossing.kind = appkit::EventKind::kMouseEntered;
-  deliver(crossing);
-  EXPECT_EQ(call("_probe_crossings"), 10);
-  crossing.kind = appkit::EventKind::kMouseExited;
-  deliver(crossing);
-  EXPECT_EQ(call("_probe_crossings"), 11);
-  call("_probe_untrack");
-  crossing.kind = appkit::EventKind::kMouseEntered;
-  deliver(crossing);
-  EXPECT_EQ(call("_probe_crossings"), 11);
+    call("_probe_track");
+    appkit::RawEvent crossing;
+    crossing.kind = appkit::EventKind::kMouseEntered;
+    deliver(crossing);
+    EXPECT_EQ(call("_probe_crossings"), 10);
+    crossing.kind = appkit::EventKind::kMouseExited;
+    deliver(crossing);
+    EXPECT_EQ(call("_probe_crossings"), 11);
+    call("_probe_untrack");
+    crossing.kind = appkit::EventKind::kMouseEntered;
+    deliver(crossing);
+    EXPECT_EQ(call("_probe_crossings"), 11);
 }
 
 TEST_F(DarwinAppKit, AViewsCursorRectSetsTheCursor) { EXPECT_EQ(call("_probe_cursor_rect"), 1); }
 
 TEST_F(DarwinAppKit, ViewsUpdateTheirTrackingAreasWhenPlacedAndResized) {
-  const int placed = call("_probe_tracking_updates");
-  EXPECT_GE(placed, 1);
-  appkit::RawEvent resize;
-  resize.kind = appkit::EventKind::kWindowResized;
-  resize.dx = 500;
-  resize.dy = 400;
-  deliver(resize);
-  EXPECT_GT(call("_probe_tracking_updates"), placed);
+    const int placed = call("_probe_tracking_updates");
+    EXPECT_GE(placed, 1);
+    appkit::RawEvent resize;
+    resize.kind = appkit::EventKind::kWindowResized;
+    resize.dx = 500;
+    resize.dy = 400;
+    deliver(resize);
+    EXPECT_GT(call("_probe_tracking_updates"), placed);
 }
 
 TEST_F(DarwinAppKit, FractionalMotionAddsUpToWholePoints) {
-  const int before = call("_probe_moved_dx");
-  appkit::RawEvent moved;
-  moved.kind = appkit::EventKind::kMouseMoved;
-  moved.relative = true;
-  moved.dx = 0.25;
-  for (int step = 0; step < 12; ++step) deliver(moved);
-  moved.dx = -0.25;
-  for (int step = 0; step < 4; ++step) deliver(moved);
-  EXPECT_EQ(call("_probe_moved_dx") - before, 2);
+    const int before = call("_probe_moved_dx");
+    appkit::RawEvent moved;
+    moved.kind = appkit::EventKind::kMouseMoved;
+    moved.relative = true;
+    moved.dx = 0.25;
+    for (int step = 0; step < 12; ++step) deliver(moved);
+    moved.dx = -0.25;
+    for (int step = 0; step < 4; ++step) deliver(moved);
+    EXPECT_EQ(call("_probe_moved_dx") - before, 2);
 }
 
 // SDL on Wayland moves a window to 0,0 on fullscreen, and back on leaving it, without a move event.
 TEST_F(DarwinAppKit, FullscreenChangesFollowTheBackendWindowPosition) {
-  EXPECT_EQ(call("_probe_content_left"), 50);
-  EXPECT_EQ(call("_probe_content_top"), 730);
-  backend()->set_frame(window_, 0, 0, 1920, 1080);
-  appkit::RawEvent change;
-  change.kind = appkit::EventKind::kWindowFullscreen;
-  deliver(change);
-  change.kind = appkit::EventKind::kWindowResized;
-  change.dx = 1920;
-  change.dy = 1080;
-  deliver(change);
-  EXPECT_EQ(call("_probe_content_left"), 0);
-  EXPECT_EQ(call("_probe_content_top"), 0);
-  backend()->set_frame(window_, 50, 730, 400, 300);
-  change.kind = appkit::EventKind::kWindowWindowed;
-  deliver(change);
-  change.kind = appkit::EventKind::kWindowResized;
-  change.dx = 400;
-  change.dy = 300;
-  deliver(change);
-  EXPECT_EQ(call("_probe_content_left"), 50);
-  EXPECT_EQ(call("_probe_content_top"), 730);
+    EXPECT_EQ(call("_probe_content_left"), 50);
+    EXPECT_EQ(call("_probe_content_top"), 730);
+    backend()->set_frame(window_, 0, 0, 1920, 1080);
+    appkit::RawEvent change;
+    change.kind = appkit::EventKind::kWindowFullscreen;
+    deliver(change);
+    change.kind = appkit::EventKind::kWindowResized;
+    change.dx = 1920;
+    change.dy = 1080;
+    deliver(change);
+    EXPECT_EQ(call("_probe_content_left"), 0);
+    EXPECT_EQ(call("_probe_content_top"), 0);
+    backend()->set_frame(window_, 50, 730, 400, 300);
+    change.kind = appkit::EventKind::kWindowWindowed;
+    deliver(change);
+    change.kind = appkit::EventKind::kWindowResized;
+    change.dx = 400;
+    change.dy = 300;
+    deliver(change);
+    EXPECT_EQ(call("_probe_content_left"), 50);
+    EXPECT_EQ(call("_probe_content_top"), 730);
 }
 
 TEST_F(DarwinAppKit, ResizeUpdatesTheContentViewAndTellsTheDelegate) {
-  appkit::RawEvent resize;
-  resize.kind = appkit::EventKind::kWindowResized;
-  resize.dx = 500;
-  resize.dy = 400;
-  deliver(resize);
-  EXPECT_EQ(call("_probe_content_width"), 500);
-  EXPECT_EQ(call("_probe_content_height"), 400);
-  EXPECT_EQ(call("_probe_resizes"), 1);
+    appkit::RawEvent resize;
+    resize.kind = appkit::EventKind::kWindowResized;
+    resize.dx = 500;
+    resize.dy = 400;
+    deliver(resize);
+    EXPECT_EQ(call("_probe_content_width"), 500);
+    EXPECT_EQ(call("_probe_content_height"), 400);
+    EXPECT_EQ(call("_probe_resizes"), 1);
 }
 
 // RobloxPlayer sizes its drawable from its game view, a subview of the content view.
 TEST_F(DarwinAppKit, ResizeAppliesTheSubviewsAutoresizingMasks) {
-  call("_probe_add_subviews");
-  appkit::RawEvent resize;
-  resize.kind = appkit::EventKind::kWindowResized;
-  resize.dx = 500;
-  resize.dy = 400;
-  deliver(resize);
-  EXPECT_EQ(call("_probe_fill_size"), 500 * 1000 + 400);
-  EXPECT_EQ(call("_probe_corner_origin"), 400 * 1000 + 350);
+    call("_probe_add_subviews");
+    appkit::RawEvent resize;
+    resize.kind = appkit::EventKind::kWindowResized;
+    resize.dx = 500;
+    resize.dy = 400;
+    deliver(resize);
+    EXPECT_EQ(call("_probe_fill_size"), 500 * 1000 + 400);
+    EXPECT_EQ(call("_probe_corner_origin"), 400 * 1000 + 350);
 }
 
 TEST_F(DarwinAppKit, MainScreenReportsTheBackendDisplay) { EXPECT_EQ(call("_probe_screen_width"), 1920); }
 
 TEST_F(DarwinAppKit, AMouseLockWarpedToTheWindowCentreIsACentreLock) {
-  struct CgPoint {
-    double x, y;
-  };
-  const loader::HostLibrary coregraphics = make_coregraphics();
-  const auto associate = reinterpret_cast<int (*)(bool)>(*coregraphics.find("_CGAssociateMouseAndMouseCursorPosition"));
-  const auto warp = reinterpret_cast<int (*)(CgPoint)>(*coregraphics.find("_CGWarpMouseCursorPosition"));
-  const CgPoint centre{50 + 400 / 2.0, 1080 - (50 + 300 / 2.0)};
+    struct CgPoint {
+        double x, y;
+    };
+    const loader::HostLibrary coregraphics = make_coregraphics();
+    const auto associate =
+        reinterpret_cast<int (*)(bool)>(*coregraphics.find("_CGAssociateMouseAndMouseCursorPosition"));
+    const auto warp = reinterpret_cast<int (*)(CgPoint)>(*coregraphics.find("_CGWarpMouseCursorPosition"));
+    const CgPoint centre{50 + 400 / 2.0, 1080 - (50 + 300 / 2.0)};
 
-  associate(false);
-  EXPECT_FALSE(mouse_lock_centered());
-  warp(centre);
-  EXPECT_TRUE(mouse_lock_centered());
-  warp(CgPoint{120, 700});
-  EXPECT_FALSE(mouse_lock_centered());
-  warp(centre);
-  associate(true);
-  EXPECT_FALSE(mouse_lock_centered());
+    associate(false);
+    EXPECT_FALSE(mouse_lock_centered());
+    warp(centre);
+    EXPECT_TRUE(mouse_lock_centered());
+    warp(CgPoint{120, 700});
+    EXPECT_FALSE(mouse_lock_centered());
+    warp(centre);
+    associate(true);
+    EXPECT_FALSE(mouse_lock_centered());
 }
 
 TEST_F(DarwinAppKit, TheFirstMotionAfterACentreLockCarriesTheWarp) {
-  struct CgPoint {
-    double x, y;
-  };
-  const loader::HostLibrary coregraphics = make_coregraphics();
-  const auto associate = reinterpret_cast<int (*)(bool)>(*coregraphics.find("_CGAssociateMouseAndMouseCursorPosition"));
-  const auto warp = reinterpret_cast<int (*)(CgPoint)>(*coregraphics.find("_CGWarpMouseCursorPosition"));
-  const CgPoint centre{50 + 400 / 2.0, 1080 - (50 + 300 / 2.0)};
-  appkit::RawEvent moved;
-  moved.kind = appkit::EventKind::kMouseMoved;
-  moved.relative = true;
-  moved.dx = 1;
+    struct CgPoint {
+        double x, y;
+    };
+    const loader::HostLibrary coregraphics = make_coregraphics();
+    const auto associate =
+        reinterpret_cast<int (*)(bool)>(*coregraphics.find("_CGAssociateMouseAndMouseCursorPosition"));
+    const auto warp = reinterpret_cast<int (*)(CgPoint)>(*coregraphics.find("_CGWarpMouseCursorPosition"));
+    const CgPoint centre{50 + 400 / 2.0, 1080 - (50 + 300 / 2.0)};
+    appkit::RawEvent moved;
+    moved.kind = appkit::EventKind::kMouseMoved;
+    moved.relative = true;
+    moved.dx = 1;
 
-  associate(false);
-  warp(centre);
-  int before = call("_probe_moved_dx");
-  deliver(moved);
-  EXPECT_EQ(call("_probe_moved_dx") - before, 1 + static_cast<int>(centre.x));
-  before = call("_probe_moved_dx");
-  warp(centre);
-  deliver(moved);
-  EXPECT_EQ(call("_probe_moved_dx") - before, 1);
-  associate(true);
+    associate(false);
+    warp(centre);
+    int before = call("_probe_moved_dx");
+    deliver(moved);
+    EXPECT_EQ(call("_probe_moved_dx") - before, 1 + static_cast<int>(centre.x));
+    before = call("_probe_moved_dx");
+    warp(centre);
+    deliver(moved);
+    EXPECT_EQ(call("_probe_moved_dx") - before, 1);
+    associate(true);
 }
 
 TEST_F(DarwinAppKit, AQuitRequestedFromAnotherThreadAsksTheAppOnItsMainThread) {
-  ASSERT_EQ(call("_probe_quit_setup"), 1);
-  std::thread([] { request_app_quit(); }).join();
-  EXPECT_EQ(call("_probe_asked_to_terminate"), 0);
-  call("_probe_pump");
-  EXPECT_EQ(call("_probe_asked_to_terminate"), 1);
+    ASSERT_EQ(call("_probe_quit_setup"), 1);
+    std::thread([] { request_app_quit(); }).join();
+    EXPECT_EQ(call("_probe_asked_to_terminate"), 0);
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_asked_to_terminate"), 1);
 }
 
 TEST_F(DarwinAppKit, ClosingAWindowWhileAnotherStaysOpenDoesNotQuit) {
-  ASSERT_EQ(call("_probe_close_a_second_window"), 1);
-  call("_probe_pump");
-  EXPECT_EQ(call("_probe_asked_after_last_window"), 0);
-  EXPECT_EQ(call("_probe_asked_to_terminate"), 0);
+    ASSERT_EQ(call("_probe_close_a_second_window"), 1);
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_asked_after_last_window"), 0);
+    EXPECT_EQ(call("_probe_asked_to_terminate"), 0);
 }
 
 TEST_F(DarwinAppKit, ClosingTheLastWindowQuitsWhenTheDelegateAsks) {
-  ASSERT_GE(call("_probe_close_every_window"), 1);
-  call("_probe_pump");
-  EXPECT_EQ(call("_probe_asked_after_last_window"), 1);
-  EXPECT_EQ(call("_probe_asked_to_terminate"), 1);
-  call("_probe_pump");
-  EXPECT_EQ(call("_probe_asked_to_terminate"), 1) << "asked once per close";
+    ASSERT_GE(call("_probe_close_every_window"), 1);
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_asked_after_last_window"), 1);
+    EXPECT_EQ(call("_probe_asked_to_terminate"), 1);
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_asked_to_terminate"), 1) << "asked once per close";
 }
 
 TEST(DarwinAppKitSdl, WindowGlContextAndEventsOnARealDisplay) {
-  if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a real window";
-  appkit::Backend* const backend = testing::SdlTestBackend();
-  if (backend == nullptr) GTEST_SKIP() << "no SDL3 backend";
-  const auto displays = backend->displays();
-  ASSERT_FALSE(displays.empty());
-  EXPECT_GT(displays.front().width, 0);
-  appkit::WindowSpec spec;
-  spec.title = "nightcap sdl test";
-  spec.surface = appkit::Surface::kOpenGl;
-  const int window = backend->create_window(spec);
-  ASSERT_NE(window, 0);
-  backend->show(window, true);
-  const int context = backend->create_gl_context(window, 3, 2);
-  EXPECT_NE(context, 0);
-  if (context != 0) {
-    backend->make_current(context, window);
-    backend->set_swap_interval(1);
-    backend->swap(window);
-    EXPECT_NE(backend->gl_proc("glGetString"), nullptr);
-    backend->destroy_gl_context(context);
-  }
-  std::vector<appkit::RawEvent> events;
-  backend->wake();
-  backend->poll(200, events);
-  backend->set_clipboard("nightcap");
-  EXPECT_EQ(backend->clipboard(), "nightcap");
-  backend->destroy_window(window);
+    if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a real window";
+    appkit::Backend* const backend = testing::SdlTestBackend();
+    if (backend == nullptr) GTEST_SKIP() << "no SDL3 backend";
+    const auto displays = backend->displays();
+    ASSERT_FALSE(displays.empty());
+    EXPECT_GT(displays.front().width, 0);
+    appkit::WindowSpec spec;
+    spec.title = "nightcap sdl test";
+    spec.surface = appkit::Surface::kOpenGl;
+    const int window = backend->create_window(spec);
+    ASSERT_NE(window, 0);
+    backend->show(window, true);
+    const int context = backend->create_gl_context(window, 3, 2);
+    EXPECT_NE(context, 0);
+    if (context != 0) {
+        backend->make_current(context, window);
+        backend->set_swap_interval(1);
+        backend->swap(window);
+        EXPECT_NE(backend->gl_proc("glGetString"), nullptr);
+        backend->destroy_gl_context(context);
+    }
+    std::vector<appkit::RawEvent> events;
+    backend->wake();
+    backend->poll(200, events);
+    backend->set_clipboard("nightcap");
+    EXPECT_EQ(backend->clipboard(), "nightcap");
+    backend->destroy_window(window);
 }
 
 class DarwinAppKitTextInput : public DarwinAppKit {
- protected:
-  void SetUp() override {
-    DarwinAppKit::SetUp();
-    ASSERT_EQ(call("_probe_editor_setup"), 1);
-  }
+protected:
+    void SetUp() override {
+        DarwinAppKit::SetUp();
+        ASSERT_EQ(call("_probe_editor_setup"), 1);
+    }
 
-  int at(int index) {
-    const auto fn = probe<int (*)(int)>(linker_, "_probe_editor_char");
-    return fn != nullptr ? fn(index) : -1;
-  }
+    int at(int index) {
+        const auto fn = probe<int (*)(int)>(linker_, "_probe_editor_char");
+        return fn != nullptr ? fn(index) : -1;
+    }
 
-  void editing(const char* text, int start, int length = -1) {
-    appkit::RawEvent event;
-    event.kind = appkit::EventKind::kTextEditing;
-    event.text = text;
-    event.selection_start = start;
-    event.selection_length = length;
-    deliver(std::move(event));
-  }
+    void editing(const char* text, int start, int length = -1) {
+        appkit::RawEvent event;
+        event.kind = appkit::EventKind::kTextEditing;
+        event.text = text;
+        event.selection_start = start;
+        event.selection_length = length;
+        deliver(std::move(event));
+    }
 
-  void commit(const char* text) {
-    appkit::RawEvent event;
-    event.kind = appkit::EventKind::kTextInput;
-    event.text = text;
-    deliver(std::move(event));
-  }
+    void commit(const char* text) {
+        appkit::RawEvent event;
+        event.kind = appkit::EventKind::kTextInput;
+        event.text = text;
+        deliver(std::move(event));
+    }
 
-  void key(std::uint32_t code, const char* text, const char* unmodified = "") {
-    appkit::RawEvent event;
-    event.kind = appkit::EventKind::kKeyDown;
-    event.key = code;
-    event.text = text;
-    event.unmodified_text = unmodified;
-    deliver(std::move(event));
-  }
+    void key(std::uint32_t code, const char* text, const char* unmodified = "") {
+        appkit::RawEvent event;
+        event.kind = appkit::EventKind::kKeyDown;
+        event.key = code;
+        event.text = text;
+        event.unmodified_text = unmodified;
+        deliver(std::move(event));
+    }
 };
 
 TEST_F(DarwinAppKitTextInput, TheEditorStartsTextInputAtItsFrameAndStopsWhenItResigns) {
-  appkit::HeadlessBackend::TextInputState state = backend()->text_input();
-  ASSERT_TRUE(state.active);
-  EXPECT_EQ(state.window, window_);
-  EXPECT_DOUBLE_EQ(state.caret.x, 0);
-  EXPECT_DOUBLE_EQ(state.caret.y, 280);
-  EXPECT_DOUBLE_EQ(state.caret.width, 100);
-  EXPECT_DOUBLE_EQ(state.caret.height, 20);
-  const int stops = state.stops;
-  call("_probe_editor_resign");
-  EXPECT_FALSE(backend()->text_input().active);
-  EXPECT_EQ(backend()->text_input().stops, stops + 1);
-  call("_probe_editor_focus");
-  EXPECT_TRUE(backend()->text_input().active);
+    appkit::HeadlessBackend::TextInputState state = backend()->text_input();
+    ASSERT_TRUE(state.active);
+    EXPECT_EQ(state.window, window_);
+    EXPECT_DOUBLE_EQ(state.caret.x, 0);
+    EXPECT_DOUBLE_EQ(state.caret.y, 280);
+    EXPECT_DOUBLE_EQ(state.caret.width, 100);
+    EXPECT_DOUBLE_EQ(state.caret.height, 20);
+    const int stops = state.stops;
+    call("_probe_editor_resign");
+    EXPECT_FALSE(backend()->text_input().active);
+    EXPECT_EQ(backend()->text_input().stops, stops + 1);
+    call("_probe_editor_focus");
+    EXPECT_TRUE(backend()->text_input().active);
 }
 
 TEST_F(DarwinAppKitTextInput, WindowFocusStopsAndRestartsTextInput) {
-  const int starts = backend()->text_input().starts;
-  appkit::RawEvent blur;
-  blur.kind = appkit::EventKind::kWindowBlur;
-  deliver(blur);
-  EXPECT_FALSE(backend()->text_input().active);
-  appkit::RawEvent focus;
-  focus.kind = appkit::EventKind::kWindowFocus;
-  deliver(focus);
-  EXPECT_TRUE(backend()->text_input().active);
-  EXPECT_EQ(backend()->text_input().starts, starts + 1);
+    const int starts = backend()->text_input().starts;
+    appkit::RawEvent blur;
+    blur.kind = appkit::EventKind::kWindowBlur;
+    deliver(blur);
+    EXPECT_FALSE(backend()->text_input().active);
+    appkit::RawEvent focus;
+    focus.kind = appkit::EventKind::kWindowFocus;
+    deliver(focus);
+    EXPECT_TRUE(backend()->text_input().active);
+    EXPECT_EQ(backend()->text_input().starts, starts + 1);
 }
 
 TEST_F(DarwinAppKitTextInput, AReadOnlyTextViewTakesNoTextInput) {
-  call("_probe_editor_read_only");
-  EXPECT_FALSE(backend()->text_input().active);
+    call("_probe_editor_read_only");
+    EXPECT_FALSE(backend()->text_input().active);
 }
 
 TEST_F(DarwinAppKitTextInput, ADeadKeyComposesIntoOneCharacter) {
-  editing("\xc2\xb4", 1);
-  EXPECT_EQ(call("_probe_editor_length"), 1);
-  EXPECT_EQ(at(0), 0xb4);
-  EXPECT_EQ(call("_probe_editor_marked_length"), 1);
-  EXPECT_EQ(call("_probe_editor_selection"), 100);
-  commit("\xc3\xa9");
-  editing("", -1);
-  EXPECT_EQ(call("_probe_editor_length"), 1);
-  EXPECT_EQ(at(0), 0xe9);
-  EXPECT_EQ(call("_probe_editor_marked_length"), -1);
-  EXPECT_EQ(call("_probe_editor_selection"), 100);
+    editing("\xc2\xb4", 1);
+    EXPECT_EQ(call("_probe_editor_length"), 1);
+    EXPECT_EQ(at(0), 0xb4);
+    EXPECT_EQ(call("_probe_editor_marked_length"), 1);
+    EXPECT_EQ(call("_probe_editor_selection"), 100);
+    commit("\xc3\xa9");
+    editing("", -1);
+    EXPECT_EQ(call("_probe_editor_length"), 1);
+    EXPECT_EQ(at(0), 0xe9);
+    EXPECT_EQ(call("_probe_editor_marked_length"), -1);
+    EXPECT_EQ(call("_probe_editor_selection"), 100);
 }
 
 TEST_F(DarwinAppKitTextInput, AnInputMethodCommitsSeveralCharactersAtOnce) {
-  commit("a");
-  editing("\xe3\x81\x8b", 1);
-  editing("\xe3\x81\x8b\xe3\x81\xaa", 0, 1);
-  EXPECT_EQ(call("_probe_editor_marked_location"), 1);
-  EXPECT_EQ(call("_probe_editor_marked_length"), 2);
-  EXPECT_EQ(call("_probe_editor_selection"), 101) << "the IME's own selection inside the composition";
-  commit("\xe4\xbb\xae\xe5\x90\x8d");
-  EXPECT_EQ(call("_probe_editor_length"), 3);
-  EXPECT_EQ(at(0), 'a');
-  EXPECT_EQ(at(1), 0x4eee);
-  EXPECT_EQ(at(2), 0x540d);
-  EXPECT_EQ(call("_probe_editor_marked_length"), -1);
-  EXPECT_EQ(call("_probe_editor_selection"), 300);
+    commit("a");
+    editing("\xe3\x81\x8b", 1);
+    editing("\xe3\x81\x8b\xe3\x81\xaa", 0, 1);
+    EXPECT_EQ(call("_probe_editor_marked_location"), 1);
+    EXPECT_EQ(call("_probe_editor_marked_length"), 2);
+    EXPECT_EQ(call("_probe_editor_selection"), 101) << "the IME's own selection inside the composition";
+    commit("\xe4\xbb\xae\xe5\x90\x8d");
+    EXPECT_EQ(call("_probe_editor_length"), 3);
+    EXPECT_EQ(at(0), 'a');
+    EXPECT_EQ(at(1), 0x4eee);
+    EXPECT_EQ(at(2), 0x540d);
+    EXPECT_EQ(call("_probe_editor_marked_length"), -1);
+    EXPECT_EQ(call("_probe_editor_selection"), 300);
 }
 
 TEST_F(DarwinAppKitTextInput, BackspaceWhileComposingBelongsToTheInputMethod) {
-  commit("x");
-  editing("\xe3\x81\x8b\xe3\x81\xaa", 2);
-  key(51, "\x7f");
-  EXPECT_EQ(call("_probe_editor_length"), 3) << "the key did not delete committed text";
-  editing("\xe3\x81\x8b", 1);
-  EXPECT_EQ(call("_probe_editor_length"), 2);
-  EXPECT_EQ(call("_probe_editor_marked_length"), 1);
-  editing("", -1);
-  EXPECT_EQ(call("_probe_editor_length"), 1);
-  EXPECT_EQ(at(0), 'x');
-  key(51, "\x7f");
-  EXPECT_EQ(call("_probe_editor_length"), 0);
+    commit("x");
+    editing("\xe3\x81\x8b\xe3\x81\xaa", 2);
+    key(51, "\x7f");
+    EXPECT_EQ(call("_probe_editor_length"), 3) << "the key did not delete committed text";
+    editing("\xe3\x81\x8b", 1);
+    EXPECT_EQ(call("_probe_editor_length"), 2);
+    EXPECT_EQ(call("_probe_editor_marked_length"), 1);
+    editing("", -1);
+    EXPECT_EQ(call("_probe_editor_length"), 1);
+    EXPECT_EQ(at(0), 'x');
+    key(51, "\x7f");
+    EXPECT_EQ(call("_probe_editor_length"), 0);
 }
 
 TEST_F(DarwinAppKitTextInput, TextArrivesOnceWhenKeysCarryNoCharacters) {
-  key(0, "", "a");
-  commit("a");
-  key(1, "", "s");
-  EXPECT_EQ(call("_probe_editor_length"), 1);
-  EXPECT_EQ(at(0), 'a');
+    key(0, "", "a");
+    commit("a");
+    key(1, "", "s");
+    EXPECT_EQ(call("_probe_editor_length"), 1);
+    EXPECT_EQ(at(0), 'a');
 }
 
 TEST_F(DarwinAppKitTextInput, ShiftedAndAltGrTextComesThroughAsTyped) {
-  key(0, "", "A");
-  commit("A");
-  key(19, "", "2");
-  commit("@");
-  commit("\xe2\x82\xac");
-  EXPECT_EQ(call("_probe_editor_length"), 3);
-  EXPECT_EQ(at(0), 'A');
-  EXPECT_EQ(at(1), '@');
-  EXPECT_EQ(at(2), 0x20ac);
+    key(0, "", "A");
+    commit("A");
+    key(19, "", "2");
+    commit("@");
+    commit("\xe2\x82\xac");
+    EXPECT_EQ(call("_probe_editor_length"), 3);
+    EXPECT_EQ(at(0), 'A');
+    EXPECT_EQ(at(1), '@');
+    EXPECT_EQ(at(2), 0x20ac);
 }
 
 class DarwinAppKitComposer : public DarwinAppKit {
- protected:
-  void SetUp() override {
-    DarwinAppKit::SetUp();
-    ASSERT_EQ(call("_probe_composer_setup"), 1);
-  }
-
-  // Every event in one poll, as fast typing arrives within a frame.
-  void together(std::vector<appkit::RawEvent> events) {
-    for (appkit::RawEvent& event : events) {
-      event.window = window_;
-      backend()->inject(std::move(event));
+protected:
+    void SetUp() override {
+        DarwinAppKit::SetUp();
+        ASSERT_EQ(call("_probe_composer_setup"), 1);
     }
-    call("_probe_pump");
-    call("_probe_pump");
-  }
 
-  static appkit::RawEvent typed(appkit::EventKind kind, const char* text) {
-    appkit::RawEvent event;
-    event.kind = kind;
-    event.text = text;
-    return event;
-  }
+    // Every event in one poll, as fast typing arrives within a frame.
+    void together(std::vector<appkit::RawEvent> events) {
+        for (appkit::RawEvent& event : events) {
+            event.window = window_;
+            backend()->inject(std::move(event));
+        }
+        call("_probe_pump");
+        call("_probe_pump");
+    }
+
+    static appkit::RawEvent typed(appkit::EventKind kind, const char* text) {
+        appkit::RawEvent event;
+        event.kind = kind;
+        event.text = text;
+        return event;
+    }
 };
 
 TEST_F(DarwinAppKitComposer, TextTypedWithinOnePollIsAllCommitted) {
-  together({typed(appkit::EventKind::kTextInput, "a"), typed(appkit::EventKind::kTextInput, "b")});
-  EXPECT_EQ(call("_probe_composed"), 'a' * 256 + 'b');
+    together({typed(appkit::EventKind::kTextInput, "a"), typed(appkit::EventKind::kTextInput, "b")});
+    EXPECT_EQ(call("_probe_composed"), 'a' * 256 + 'b');
 }
 
 TEST_F(DarwinAppKitComposer, KeysCarryingTextWithinOnePollAreAllCommitted) {
-  appkit::RawEvent a = typed(appkit::EventKind::kKeyDown, "a");
-  a.key = 0;
-  appkit::RawEvent slash = typed(appkit::EventKind::kKeyDown, "/");
-  slash.key = 44;
-  together({a, slash});
-  EXPECT_EQ(call("_probe_composed"), 'a' * 256 + '/');
+    appkit::RawEvent a = typed(appkit::EventKind::kKeyDown, "a");
+    a.key = 0;
+    appkit::RawEvent slash = typed(appkit::EventKind::kKeyDown, "/");
+    slash.key = 44;
+    together({a, slash});
+    EXPECT_EQ(call("_probe_composed"), 'a' * 256 + '/');
 }
 
 struct AlertLog {
-  std::mutex lock;
-  std::vector<AlertRequest> asked;
-  std::optional<std::size_t> answer;
-  std::vector<appkit::RawEvent> arriving;
+    std::mutex lock;
+    std::vector<AlertRequest> asked;
+    std::optional<std::size_t> answer;
+    std::vector<appkit::RawEvent> arriving;
 };
 AlertLog g_alerts;
 
 std::optional<std::size_t> RecordAlert(const AlertRequest& alert) {
-  std::vector<appkit::RawEvent> arriving;
-  {
+    std::vector<appkit::RawEvent> arriving;
+    {
+        const std::lock_guard guard(g_alerts.lock);
+        g_alerts.asked.push_back(alert);
+        arriving.swap(g_alerts.arriving);
+    }
+    if (!arriving.empty()) {
+        auto* headless = static_cast<appkit::HeadlessBackend*>(&appkit_backend());
+        for (appkit::RawEvent& event : arriving) headless->inject(std::move(event));
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
     const std::lock_guard guard(g_alerts.lock);
-    g_alerts.asked.push_back(alert);
-    arriving.swap(g_alerts.arriving);
-  }
-  if (!arriving.empty()) {
-    auto* headless = static_cast<appkit::HeadlessBackend*>(&appkit_backend());
-    for (appkit::RawEvent& event : arriving) headless->inject(std::move(event));
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  }
-  const std::lock_guard guard(g_alerts.lock);
-  return g_alerts.answer;
+    return g_alerts.answer;
 }
 
 class DarwinAppKitAlert : public DarwinAppKit {
- protected:
-  void SetUp() override {
-    DarwinAppKit::SetUp();
-    const std::lock_guard guard(g_alerts.lock);
-    g_alerts.asked.clear();
-    g_alerts.arriving.clear();
-    g_alerts.answer = 1;
-    set_alert_handler(RecordAlert);
-  }
-  void TearDown() override { set_alert_handler(nullptr); }
+protected:
+    void SetUp() override {
+        DarwinAppKit::SetUp();
+        const std::lock_guard guard(g_alerts.lock);
+        g_alerts.asked.clear();
+        g_alerts.arriving.clear();
+        g_alerts.answer = 1;
+        set_alert_handler(RecordAlert);
+    }
+    void TearDown() override { set_alert_handler(nullptr); }
 
-  std::vector<AlertRequest> asked() {
-    const std::lock_guard guard(g_alerts.lock);
-    return g_alerts.asked;
-  }
+    std::vector<AlertRequest> asked() {
+        const std::lock_guard guard(g_alerts.lock);
+        return g_alerts.asked;
+    }
 };
 
 TEST_F(DarwinAppKitAlert, AModalAlertAsksTheHandlerAndReturnsTheButtonPicked) {
-  EXPECT_EQ(call("_probe_alert_modal"), 1001);
-  const std::vector<AlertRequest> alerts = asked();
-  ASSERT_EQ(alerts.size(), 1U);
-  EXPECT_EQ(alerts[0].message, "Roblox");
-  EXPECT_EQ(alerts[0].informative, "Authentication failed.\n\nError Code: 403");
-  EXPECT_EQ(alerts[0].buttons, (std::vector<std::string>{"Retry", "Cancel"}));
+    EXPECT_EQ(call("_probe_alert_modal"), 1001);
+    const std::vector<AlertRequest> alerts = asked();
+    ASSERT_EQ(alerts.size(), 1U);
+    EXPECT_EQ(alerts[0].message, "Roblox");
+    EXPECT_EQ(alerts[0].informative, "Authentication failed.\n\nError Code: 403");
+    EXPECT_EQ(alerts[0].buttons, (std::vector<std::string>{"Retry", "Cancel"}));
 }
 
 TEST_F(DarwinAppKitAlert, AModalAlertKeepsTheWindowAnsweringButHoldsBackInput) {
-  appkit::RawEvent key;
-  key.kind = appkit::EventKind::kKeyDown;
-  key.key = 36;
-  key.window = window_;
-  appkit::RawEvent resize;
-  resize.kind = appkit::EventKind::kWindowResized;
-  resize.dx = 500;
-  resize.dy = 400;
-  resize.window = window_;
-  {
-    const std::lock_guard guard(g_alerts.lock);
-    g_alerts.arriving = {key, resize};
-  }
-  const int keys = call("_probe_key_total");
-  const int resizes = call("_probe_resizes");
-  EXPECT_EQ(call("_probe_alert_modal"), 1001);
-  EXPECT_EQ(call("_probe_key_total"), keys) << "keys pressed at the game while the alert is up are dropped";
-  EXPECT_EQ(call("_probe_resizes"), resizes + 1) << "window changes still reach the game";
+    appkit::RawEvent key;
+    key.kind = appkit::EventKind::kKeyDown;
+    key.key = 36;
+    key.window = window_;
+    appkit::RawEvent resize;
+    resize.kind = appkit::EventKind::kWindowResized;
+    resize.dx = 500;
+    resize.dy = 400;
+    resize.window = window_;
+    {
+        const std::lock_guard guard(g_alerts.lock);
+        g_alerts.arriving = {key, resize};
+    }
+    const int keys = call("_probe_key_total");
+    const int resizes = call("_probe_resizes");
+    EXPECT_EQ(call("_probe_alert_modal"), 1001);
+    EXPECT_EQ(call("_probe_key_total"), keys) << "keys pressed at the game while the alert is up are dropped";
+    EXPECT_EQ(call("_probe_resizes"), resizes + 1) << "window changes still reach the game";
 }
 
 TEST_F(DarwinAppKitAlert, AnAlertWithNoButtonsOffersOk) {
-  EXPECT_EQ(call("_probe_alert_without_buttons"), 1000) << "the handler's 1 is not a button here";
-  const std::vector<AlertRequest> alerts = asked();
-  ASSERT_EQ(alerts.size(), 1U);
-  EXPECT_EQ(alerts[0].buttons, (std::vector<std::string>{"OK"}));
+    EXPECT_EQ(call("_probe_alert_without_buttons"), 1000) << "the handler's 1 is not a button here";
+    const std::vector<AlertRequest> alerts = asked();
+    ASSERT_EQ(alerts.size(), 1U);
+    EXPECT_EQ(alerts[0].buttons, (std::vector<std::string>{"OK"}));
 }
 
 TEST_F(DarwinAppKit, AppearanceFollowsTheDesktopScheme) {
-  set_appearance(appkit::Appearance::kDark);
-  EXPECT_EQ(call("_probe_appearance_is_dark"), 1);
-  EXPECT_EQ(call("_probe_appearance_name_is_dark"), 1);
-  set_appearance(appkit::Appearance::kLight);
-  EXPECT_EQ(call("_probe_appearance_is_dark"), 0);
-  EXPECT_EQ(call("_probe_appearance_name_is_dark"), 0);
+    set_appearance(appkit::Appearance::kDark);
+    EXPECT_EQ(call("_probe_appearance_is_dark"), 1);
+    EXPECT_EQ(call("_probe_appearance_name_is_dark"), 1);
+    set_appearance(appkit::Appearance::kLight);
+    EXPECT_EQ(call("_probe_appearance_is_dark"), 0);
+    EXPECT_EQ(call("_probe_appearance_name_is_dark"), 0);
 }
 
 TEST_F(DarwinAppKitAlert, WithNoDialogTheFirstButtonIsTaken) {
-  {
-    const std::lock_guard guard(g_alerts.lock);
-    g_alerts.answer = std::nullopt;
-  }
-  EXPECT_EQ(call("_probe_alert_modal"), 1000);
-  set_alert_handler(nullptr);
-  EXPECT_EQ(call("_probe_alert_modal"), 1000);
-  EXPECT_EQ(asked().size(), 1U);
+    {
+        const std::lock_guard guard(g_alerts.lock);
+        g_alerts.answer = std::nullopt;
+    }
+    EXPECT_EQ(call("_probe_alert_modal"), 1000);
+    set_alert_handler(nullptr);
+    EXPECT_EQ(call("_probe_alert_modal"), 1000);
+    EXPECT_EQ(asked().size(), 1U);
 }
 
 TEST_F(DarwinAppKitAlert, ASheetAnswersOnTheMainThreadAfterBeginReturns) {
-  EXPECT_EQ(call("_probe_alert_sheet"), -1);
-  int answer = -1;
-  for (int i = 0; i < 250 && answer == -1; ++i) answer = call("_probe_alert_sheet_answer");
-  EXPECT_EQ(answer, 1001);
-  ASSERT_EQ(asked().size(), 1U);
-  EXPECT_EQ(asked()[0].buttons, (std::vector<std::string>{"Continue", "Cancel"}));
+    EXPECT_EQ(call("_probe_alert_sheet"), -1);
+    int answer = -1;
+    for (int i = 0; i < 250 && answer == -1; ++i) answer = call("_probe_alert_sheet_answer");
+    EXPECT_EQ(answer, 1001);
+    ASSERT_EQ(asked().size(), 1U);
+    EXPECT_EQ(asked()[0].buttons, (std::vector<std::string>{"Continue", "Cancel"}));
 }
 
 }  // namespace

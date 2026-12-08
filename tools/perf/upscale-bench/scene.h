@@ -15,12 +15,12 @@
 namespace nightcap::upscale::bench {
 
 struct Shot {
-  std::uint32_t width = 0;
-  std::uint32_t height = 0;
-  // The camera's x; it looks down -z with a 90 degree field of view.
-  float camera_x = 0.0F;
-  // In pixels, x right and y down: the image moves by it, as in game.
-  std::array<float, 2> jitter{};
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    // The camera's x; it looks down -z with a 90 degree field of view.
+    float camera_x = 0.0F;
+    // In pixels, x right and y down: the image moves by it, as in game.
+    std::array<float, 2> jitter{};
 };
 
 // One sample a pixel: A2B10G10R10 colour and reverse-Z depth (0.1 / distance).

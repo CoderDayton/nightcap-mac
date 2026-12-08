@@ -17,9 +17,9 @@ namespace nightcap::darwin {
 template <typename T>
 void define(loader::HostLibrary& library, std::string name, T* address) {
 #ifdef NIGHTCAP_EXPORT_STRESS
-  stress::note(name, address);
+    stress::note(name, address);
 #endif
-  library.define(std::move(name), reinterpret_cast<const void*>(address));
+    library.define(std::move(name), reinterpret_cast<const void*>(address));
 }
 
 void register_errno(loader::HostLibrary& library);

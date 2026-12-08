@@ -10,7 +10,8 @@
 
 namespace nightcap::darwin {
 
-inline constexpr std::string_view kCoreAudioInstallName = "/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio";
+inline constexpr std::string_view kCoreAudioInstallName =
+    "/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio";
 inline constexpr std::string_view kAudioToolboxInstallName =
     "/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox";
 
@@ -19,8 +20,8 @@ loader::HostLibrary make_coreaudio();
 loader::HostLibrary make_audiotoolbox();
 
 struct AudioDevices {
-  std::string output = "default";
-  std::string input = "default";
+    std::string output = "default";
+    std::string input = "default";
 };
 
 // The client's system default devices play to, or record from, `devices`.

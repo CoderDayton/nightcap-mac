@@ -13,27 +13,16 @@
 
 namespace nightcap::platform {
 
-using PlatformEventPayload = std::variant<QuitEvent,
-                                          WindowResizedEvent,
-                                          WindowMovedEvent,
-                                          WindowMinimizedEvent,
-                                          WindowFocusEvent,
-                                          KeyEvent,
-                                          TextInputEvent,
-                                          TextEditingEvent,
-                                          MouseMotionEvent,
-                                          MouseButtonEvent,
-                                          MouseWheelEvent,
-                                          GamepadConnectionEvent,
-                                          GamepadAxisEvent,
-                                          GamepadButtonEvent,
-                                          AudioDevicesChangedEvent,
-                                          PointerCrossingEvent>;
+using PlatformEventPayload =
+    std::variant<QuitEvent, WindowResizedEvent, WindowMovedEvent, WindowMinimizedEvent, WindowFocusEvent, KeyEvent,
+                 TextInputEvent, TextEditingEvent, MouseMotionEvent, MouseButtonEvent, MouseWheelEvent,
+                 GamepadConnectionEvent, GamepadAxisEvent, GamepadButtonEvent, AudioDevicesChangedEvent,
+                 PointerCrossingEvent>;
 
 struct PlatformEvent {
-  std::uint64_t timestamp_ns = 0;
-  std::uint32_t window_id = 0;
-  PlatformEventPayload payload = QuitEvent{};
+    std::uint64_t timestamp_ns = 0;
+    std::uint32_t window_id = 0;
+    PlatformEventPayload payload = QuitEvent{};
 };
 
 }

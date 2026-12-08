@@ -9,7 +9,7 @@ typedef objc_class* Class;
 typedef struct objc_object* id;
 
 @interface NSObject {
-  Class isa;
+    Class isa;
 }
 + (id)new;
 - (void)release;
@@ -19,53 +19,53 @@ namespace {
 int g_cleanups = 0;
 
 struct Guard {
-  ~Guard() { g_cleanups += 1; }
+    ~Guard() { g_cleanups += 1; }
 };
 
 int throws_int() {
-  Guard guard;
-  throw 42;
+    Guard guard;
+    throw 42;
 }
 }  // namespace
 
 extern "C" int probe_cpp_through_objc_frame() {
-  try {
-    @try {
-      return throws_int();
-    } @catch (id) {
-      return -1;
+    try {
+        @try {
+            return throws_int();
+        } @catch (id) {
+            return -1;
+        }
+    } catch (int value) {
+        return value + 1000 * g_cleanups;
     }
-  } catch (int value) {
-    return value + 1000 * g_cleanups;
-  }
 }
 
 extern "C" int probe_cpp_caught_around_objc_try() {
-  try {
-    @try {
-      Guard guard;
-      throw 7;
-    } @catch (id) {
-      return -1;
+    try {
+        @try {
+            Guard guard;
+            throw 7;
+        } @catch (id) {
+            return -1;
+        }
+    } catch (int value) {
+        return value;
     }
-  } catch (int value) {
-    return value;
-  }
-  return 0;
+    return 0;
 }
 
 extern "C" int probe_finally_runs_during_unwind() {
-  int ran = 0;
-  try {
-    @try {
-      throw 1;
-    } @finally {
-      ran = 1;
+    int ran = 0;
+    try {
+        @try {
+            throw 1;
+        } @finally {
+            ran = 1;
+        }
+    } catch (int) {
+        return ran * 10 + g_cleanups;
     }
-  } catch (int) {
-    return ran * 10 + g_cleanups;
-  }
-  return -1;
+    return -1;
 }
 
 @interface Oops : NSObject
@@ -79,26 +79,26 @@ extern "C" int probe_finally_runs_during_unwind() {
 @end
 
 extern "C" int probe_throw_objc_object() {
-  int path = 0;
-  @try {
-    @throw [Oops new];
-  } @catch (Other*) {
-    path = 1;
-  } @catch (Oops* exception) {
-    path = 2;
-    [exception release];
-  }
-  return path;
+    int path = 0;
+    @try {
+        @throw [Oops new];
+    } @catch (Other*) {
+        path = 1;
+    } @catch (Oops* exception) {
+        path = 2;
+        [exception release];
+    }
+    return path;
 }
 
 extern "C" int probe_throw_objc_object_caught_as_id() {
-  @try {
-    @throw [Other new];
-  } @catch (id exception) {
-    [exception release];
-    return 3;
-  }
-  return 0;
+    @try {
+        @throw [Other new];
+    } @catch (id exception) {
+        [exception release];
+        return 3;
+    }
+    return 0;
 }
 
 extern "C" int probe_cleanup_count() { return g_cleanups; }

@@ -14,11 +14,11 @@
 namespace nightcap::auth {
 
 struct KeyringSchema {
-  std::string name;
-  std::string attribute;
-  // A locked item's unlock prompt gets kUnlockTimeout. The client's keychain reads run on its own threads, so they
-  // keep kKeyringTimeout.
-  bool waits_for_unlock = false;
+    std::string name;
+    std::string attribute;
+    // A locked item's unlock prompt gets kUnlockTimeout. The client's keychain reads run on its own threads, so they
+    // keep kKeyringTimeout.
+    bool waits_for_unlock = false;
 };
 
 inline const KeyringSchema kCookieSchema{"io.github.CoderDayton.nightcap.Cookie", "profile", true};
@@ -30,14 +30,14 @@ inline constexpr std::chrono::milliseconds kUnlockTimeout{120000};
 inline constexpr std::string_view kKeyringLocked = "the keyring is locked";
 
 class Keyring {
- public:
-  virtual ~Keyring() = default;
-  virtual Result<std::optional<std::string>> lookup(const KeyringSchema& schema, const std::string& key) = 0;
-  // True when the item is there but locked. Never prompts.
-  virtual Result<bool> locked(const KeyringSchema& schema, const std::string& key) = 0;
-  virtual Result<void> store(const KeyringSchema& schema, const std::string& key, const std::string& label,
-                             const std::string& secret) = 0;
-  virtual Result<bool> clear(const KeyringSchema& schema, const std::string& key) = 0;
+public:
+    virtual ~Keyring() = default;
+    virtual Result<std::optional<std::string>> lookup(const KeyringSchema& schema, const std::string& key) = 0;
+    // True when the item is there but locked. Never prompts.
+    virtual Result<bool> locked(const KeyringSchema& schema, const std::string& key) = 0;
+    virtual Result<void> store(const KeyringSchema& schema, const std::string& key, const std::string& label,
+                               const std::string& secret) = 0;
+    virtual Result<bool> clear(const KeyringSchema& schema, const std::string& key) = 0;
 };
 
 std::shared_ptr<Keyring> desktop_keyring();

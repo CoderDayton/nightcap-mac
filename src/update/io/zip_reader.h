@@ -13,9 +13,9 @@
 namespace nightcap::update {
 
 class ZipStream {
- public:
-  virtual ~ZipStream() = default;
-  virtual Result<std::size_t> Read(void* buffer, std::size_t capacity) = 0;
+public:
+    virtual ~ZipStream() = default;
+    virtual Result<std::size_t> Read(void* buffer, std::size_t capacity) = 0;
 };
 
 using ZipVisitor = std::function<Result<void>(const ZipEntry& entry, ZipStream* stream)>;

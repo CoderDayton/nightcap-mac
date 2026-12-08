@@ -24,18 +24,18 @@ std::int64_t authorization() { return g_notification_handler != nullptr ? kStatu
 Class g_center, g_settings, g_content, g_request, g_attachment, g_action, g_category;
 
 struct Content {
-  Id title = nullptr, body = nullptr, category = nullptr, attachments = nullptr;
+    Id title = nullptr, body = nullptr, category = nullptr, attachments = nullptr;
 };
 
 void hold(Id* slot, Id value) {
-  if (value != nullptr) value = msg(value, "copy");
-  if (*slot != nullptr) objc::release(*slot);
-  *slot = value;
+    if (value != nullptr) value = msg(value, "copy");
+    if (*slot != nullptr) objc::release(*slot);
+    *slot = value;
 }
 
 Content& content_of(Id self) {
-  if (state_slot(self) == nullptr) state_slot(self) = new Content;
-  return *state<Content>(self);
+    if (state_slot(self) == nullptr) state_slot(self) = new Content;
+    return *state<Content>(self);
 }
 Id content_title(Id self, Sel) { return content_of(self).title; }
 Id content_body(Id self, Sel) { return content_of(self).body; }
@@ -46,44 +46,46 @@ void content_set_body(Id self, Sel, Id value) { hold(&content_of(self).body, val
 void content_set_category(Id self, Sel, Id value) { hold(&content_of(self).category, value); }
 void content_set_attachments(Id self, Sel, Id value) { hold(&content_of(self).attachments, value); }
 void content_dealloc(Id self, Sel) {
-  if (auto* content = state<Content>(self)) {
-    for (Id held : {content->title, content->body, content->category, content->attachments}) {
-      if (held != nullptr) objc::release(held);
+    if (auto* content = state<Content>(self)) {
+        for (Id held : {content->title, content->body, content->category, content->attachments}) {
+            if (held != nullptr) objc::release(held);
+        }
+        delete content;
     }
-    delete content;
-  }
-  state_slot(self) = nullptr;
-  objc::instance_dispose(self);
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
 }
 
 struct Request {
-  Id identifier = nullptr, content = nullptr;
+    Id identifier = nullptr, content = nullptr;
 };
 
 Id request_new(Id, Sel, Id identifier, Id content, Id) {
-  Id object = make_instance(g_request);
-  auto* request = new Request;
-  hold(&request->identifier, identifier);
-  request->content = content != nullptr ? objc::retain(content) : nullptr;
-  state_slot(object) = request;
-  return keep(object);
+    Id object = make_instance(g_request);
+    auto* request = new Request;
+    hold(&request->identifier, identifier);
+    request->content = content != nullptr ? objc::retain(content) : nullptr;
+    state_slot(object) = request;
+    return keep(object);
 }
-Id request_identifier(Id self, Sel) { return state<Request>(self) != nullptr ? state<Request>(self)->identifier : nullptr; }
+Id request_identifier(Id self, Sel) {
+    return state<Request>(self) != nullptr ? state<Request>(self)->identifier : nullptr;
+}
 Id request_content(Id self, Sel) { return state<Request>(self) != nullptr ? state<Request>(self)->content : nullptr; }
 void request_dealloc(Id self, Sel) {
-  if (auto* request = state<Request>(self)) {
-    for (Id held : {request->identifier, request->content}) {
-      if (held != nullptr) objc::release(held);
+    if (auto* request = state<Request>(self)) {
+        for (Id held : {request->identifier, request->content}) {
+            if (held != nullptr) objc::release(held);
+        }
+        delete request;
     }
-    delete request;
-  }
-  state_slot(self) = nullptr;
-  objc::instance_dispose(self);
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
 }
 
 Id attachment_new(Id, Sel, Id, Id, Id, Id* error) {
-  if (error != nullptr) *error = nullptr;
-  return keep(make_instance(g_attachment));
+    if (error != nullptr) *error = nullptr;
+    return keep(make_instance(g_attachment));
 }
 Id action_new(Id, Sel, Id, Id, std::uint64_t) { return keep(make_instance(g_action)); }
 Id category_new(Id, Sel, Id, Id, Id, std::uint64_t) { return keep(make_instance(g_category)); }
@@ -91,80 +93,80 @@ Id category_new(Id, Sel, Id, Id, Id, std::uint64_t) { return keep(make_instance(
 std::int64_t settings_status(Id, Sel) { return authorization(); }
 
 Id center_current(Id, Sel) {
-  static Id center = make_instance(g_center);
-  return center;
+    static Id center = make_instance(g_center);
+    return center;
 }
 void center_set_delegate(Id self, Sel, Id delegate) { state_slot(self) = delegate; }
 Id center_delegate(Id self, Sel) { return state<objc::Object>(self); }
 void center_request(Id, Sel, std::uint64_t, const void* handler) {
-  if (handler != nullptr) call_block<void, signed char, Id>(handler, authorization() == kStatusAuthorized, nullptr);
+    if (handler != nullptr) call_block<void, signed char, Id>(handler, authorization() == kStatusAuthorized, nullptr);
 }
 void center_settings(Id, Sel, const void* handler) {
-  if (handler == nullptr) return;
-  Id settings = make_instance(g_settings);
-  call_block<void, Id>(handler, settings);
-  objc::release(settings);
+    if (handler == nullptr) return;
+    Id settings = make_instance(g_settings);
+    call_block<void, Id>(handler, settings);
+    objc::release(settings);
 }
 void center_ignore(Id, Sel, Id) {}
 void center_add(Id, Sel, Id request, const void* handler) {
-  Id content = request != nullptr ? msg(request, "content") : nullptr;
-  if (g_notification_handler != nullptr && content != nullptr) {
-    Id title = msg(content, "title");
-    Id body = msg(content, "body");
-    g_notification_handler(title != nullptr ? utf8_of(title) : std::string(),
-                           body != nullptr ? utf8_of(body) : std::string());
-  }
-  if (handler != nullptr) call_block<void, Id>(handler, nullptr);
+    Id content = request != nullptr ? msg(request, "content") : nullptr;
+    if (g_notification_handler != nullptr && content != nullptr) {
+        Id title = msg(content, "title");
+        Id body = msg(content, "body");
+        g_notification_handler(title != nullptr ? utf8_of(title) : std::string(),
+                               body != nullptr ? utf8_of(body) : std::string());
+    }
+    if (handler != nullptr) call_block<void, Id>(handler, nullptr);
 }
 
 }
 
 void define_notifications() {
-  g_center = Builder("UNUserNotificationCenter", &objc::g_nsobject_class)
-                 .ivar("_impl")
-                 .cmethod("currentNotificationCenter", center_current)
-                 .method("setDelegate:", center_set_delegate)
-                 .method("delegate", center_delegate)
-                 .method("requestAuthorizationWithOptions:completionHandler:", center_request)
-                 .method("getNotificationSettingsWithCompletionHandler:", center_settings)
-                 .method("setNotificationCategories:", center_ignore)
-                 .method("removeDeliveredNotificationsWithIdentifiers:", center_ignore)
-                 .method("removePendingNotificationRequestsWithIdentifiers:", center_ignore)
-                 .method("addNotificationRequest:withCompletionHandler:", center_add)
-                 .finish();
-  g_settings = Builder("UNNotificationSettings", &objc::g_nsobject_class)
-                   .method("authorizationStatus", settings_status)
+    g_center = Builder("UNUserNotificationCenter", &objc::g_nsobject_class)
+                   .ivar("_impl")
+                   .cmethod("currentNotificationCenter", center_current)
+                   .method("setDelegate:", center_set_delegate)
+                   .method("delegate", center_delegate)
+                   .method("requestAuthorizationWithOptions:completionHandler:", center_request)
+                   .method("getNotificationSettingsWithCompletionHandler:", center_settings)
+                   .method("setNotificationCategories:", center_ignore)
+                   .method("removeDeliveredNotificationsWithIdentifiers:", center_ignore)
+                   .method("removePendingNotificationRequestsWithIdentifiers:", center_ignore)
+                   .method("addNotificationRequest:withCompletionHandler:", center_add)
                    .finish();
-  Class content = Builder("UNNotificationContent", &objc::g_nsobject_class)
-                      .ivar("_impl")
-                      .method("title", content_title)
-                      .method("body", content_body)
-                      .method("categoryIdentifier", content_category)
-                      .method("attachments", content_attachments)
-                      .method("dealloc", content_dealloc)
-                      .finish();
-  g_content = Builder("UNMutableNotificationContent", content)
-                  .method("setTitle:", content_set_title)
-                  .method("setBody:", content_set_body)
-                  .method("setCategoryIdentifier:", content_set_category)
-                  .method("setAttachments:", content_set_attachments)
-                  .finish();
-  g_request = Builder("UNNotificationRequest", &objc::g_nsobject_class)
-                  .ivar("_impl")
-                  .cmethod("requestWithIdentifier:content:trigger:", request_new)
-                  .method("identifier", request_identifier)
-                  .method("content", request_content)
-                  .method("dealloc", request_dealloc)
-                  .finish();
-  g_attachment = Builder("UNNotificationAttachment", &objc::g_nsobject_class)
-                .cmethod("attachmentWithIdentifier:URL:options:error:", attachment_new)
-                .finish();
-  g_action = Builder("UNNotificationAction", &objc::g_nsobject_class)
-                 .cmethod("actionWithIdentifier:title:options:", action_new)
-                 .finish();
-  g_category = Builder("UNNotificationCategory", &objc::g_nsobject_class)
-                   .cmethod("categoryWithIdentifier:actions:intentIdentifiers:options:", category_new)
+    g_settings = Builder("UNNotificationSettings", &objc::g_nsobject_class)
+                     .method("authorizationStatus", settings_status)
+                     .finish();
+    Class content = Builder("UNNotificationContent", &objc::g_nsobject_class)
+                        .ivar("_impl")
+                        .method("title", content_title)
+                        .method("body", content_body)
+                        .method("categoryIdentifier", content_category)
+                        .method("attachments", content_attachments)
+                        .method("dealloc", content_dealloc)
+                        .finish();
+    g_content = Builder("UNMutableNotificationContent", content)
+                    .method("setTitle:", content_set_title)
+                    .method("setBody:", content_set_body)
+                    .method("setCategoryIdentifier:", content_set_category)
+                    .method("setAttachments:", content_set_attachments)
+                    .finish();
+    g_request = Builder("UNNotificationRequest", &objc::g_nsobject_class)
+                    .ivar("_impl")
+                    .cmethod("requestWithIdentifier:content:trigger:", request_new)
+                    .method("identifier", request_identifier)
+                    .method("content", request_content)
+                    .method("dealloc", request_dealloc)
+                    .finish();
+    g_attachment = Builder("UNNotificationAttachment", &objc::g_nsobject_class)
+                       .cmethod("attachmentWithIdentifier:URL:options:error:", attachment_new)
+                       .finish();
+    g_action = Builder("UNNotificationAction", &objc::g_nsobject_class)
+                   .cmethod("actionWithIdentifier:title:options:", action_new)
                    .finish();
+    g_category = Builder("UNNotificationCategory", &objc::g_nsobject_class)
+                     .cmethod("categoryWithIdentifier:actions:intentIdentifiers:options:", category_new)
+                     .finish();
 }
 
 }

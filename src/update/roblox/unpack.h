@@ -16,14 +16,14 @@ constexpr std::size_t kMaximumArchiveEntries = 100000;
 constexpr std::uint64_t kMaximumUnpackedBytes = 2048 * kMiB;
 
 struct UnpackRequest {
-  Path archive;
-  Path target_dir;
-  std::string expected_version_name;
-  std::string client_version;
-  std::optional<std::string> expected_uuid;
-  std::optional<std::string> expected_executable_sha256;
-  std::string source = "roblox";
-  bool listed = false;
+    Path archive;
+    Path target_dir;
+    std::string expected_version_name;
+    std::string client_version;
+    std::optional<std::string> expected_uuid;
+    std::optional<std::string> expected_executable_sha256;
+    std::string source = "roblox";
+    bool listed = false;
 };
 
 Result<PayloadMetadata> UnpackClientArchive(const UnpackRequest& request);

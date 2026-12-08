@@ -15,21 +15,21 @@
 namespace nightcap::update {
 
 struct DownloadRequest {
-  std::string url;
-  std::vector<std::string> allowed_hosts;
-  std::uint64_t max_bytes = 0;
-  std::optional<std::uint64_t> expected_size;
-  std::optional<std::string> expected_sha256;
-  std::chrono::seconds connect_timeout{10};
-  std::chrono::seconds total_timeout{0};
-  long stall_bytes_per_second = 1024;
-  std::chrono::seconds stall_time{60};
-  int attempts = 3;
-  std::chrono::milliseconds backoff_unit{2000};
-  std::string ca_bundle;
-  std::string accept;
-  std::function<void(std::uint64_t received, std::uint64_t total)> on_progress;
-  std::function<void()> on_retry;
+    std::string url;
+    std::vector<std::string> allowed_hosts;
+    std::uint64_t max_bytes = 0;
+    std::optional<std::uint64_t> expected_size;
+    std::optional<std::string> expected_sha256;
+    std::chrono::seconds connect_timeout{10};
+    std::chrono::seconds total_timeout{0};
+    long stall_bytes_per_second = 1024;
+    std::chrono::seconds stall_time{60};
+    int attempts = 3;
+    std::chrono::milliseconds backoff_unit{2000};
+    std::string ca_bundle;
+    std::string accept;
+    std::function<void(std::uint64_t received, std::uint64_t total)> on_progress;
+    std::function<void()> on_retry;
 };
 
 bool HostAllowed(std::string_view host, const std::vector<std::string>& allowed);

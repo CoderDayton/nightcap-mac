@@ -14,23 +14,23 @@
 namespace nightcap::ui {
 
 class FileWatch : public QObject {
-  Q_OBJECT
+    Q_OBJECT
 
- public:
-  static constexpr int kSettleMs = 150;
+public:
+    static constexpr int kSettleMs = 150;
 
-  explicit FileWatch(const std::vector<std::filesystem::path>& files, QObject* parent = nullptr);
+    explicit FileWatch(const std::vector<std::filesystem::path>& files, QObject* parent = nullptr);
 
- signals:
-  void changed();
+signals:
+    void changed();
 
- private:
-  void Arm();
+private:
+    void Arm();
 
-  QStringList files_;
-  QStringList folders_;
-  QFileSystemWatcher watcher_;
-  QTimer settle_;
+    QStringList files_;
+    QStringList folders_;
+    QFileSystemWatcher watcher_;
+    QTimer settle_;
 };
 
 }

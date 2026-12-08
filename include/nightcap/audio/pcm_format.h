@@ -13,9 +13,9 @@ namespace nightcap::audio {
 enum class SampleFormat : std::uint8_t { kU8, kS16, kS32, kF32 };
 
 struct PcmFormat {
-  SampleFormat sample = SampleFormat::kF32;
-  int rate = 48000;
-  int channels = 2;
+    SampleFormat sample = SampleFormat::kF32;
+    int rate = 48000;
+    int channels = 2;
 };
 
 inline constexpr int kMinRate = 8000;

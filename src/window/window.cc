@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
-#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -46,18 +45,18 @@ constexpr int kMinOverlapPx = 64;
 bool Enabled(const char* name) { return runtime::enabled(runtime::ProcessEnvironment(), name); }
 
 long ParsePositive(const char* name) {
-  const char* value = std::getenv(name);
-  if (value == nullptr || value[0] == '\0') return 0;
-  char* end = nullptr;
-  const long parsed = std::strtol(value, &end, 10);
-  return *end == '\0' && parsed > 0 ? parsed : 0;
+    const char* value = std::getenv(name);
+    if (value == nullptr || value[0] == '\0') return 0;
+    char* end = nullptr;
+    const long parsed = std::strtol(value, &end, 10);
+    return *end == '\0' && parsed > 0 ? parsed : 0;
 }
 
 using ObserverHook = ClientHook<void, const platform::PlatformEvent&>;
 
 struct TableEntry {
-  SDL_Window* window = nullptr;
-  bool game = false;
+    SDL_Window* window = nullptr;
+    bool game = false;
 };
 
 std::uint64_t PresentedFrames();
@@ -66,55 +65,55 @@ std::uint64_t NowMs();
 // Wayland and X11 show the cursor while grabbed; XWayland can't hold a
 // visible cursor still, so it hides it.
 struct GameMouse {
-  GameMouse(SDL_Window* window, bool wayland, bool xwayland)
-      : mouse(window, wayland), grab(mouse, GrabClock{&PresentedFrames, &NowMs}, GrabOptions{!xwayland}) {
-    if (!wayland && !xwayland) x11.emplace(window);
-  }
-  SdlMouse mouse;
-  MouseGrab grab;
-  std::optional<X11Pointer> x11;
+    GameMouse(SDL_Window* window, bool wayland, bool xwayland)
+        : mouse(window, wayland), grab(mouse, GrabClock{&PresentedFrames, &NowMs}, GrabOptions{!xwayland}) {
+        if (!wayland && !xwayland) x11.emplace(window);
+    }
+    SdlMouse mouse;
+    MouseGrab grab;
+    std::optional<X11Pointer> x11;
 };
 
 struct Host {
-  bool high_dpi = false;
-  bool ignore_close = false;
-  long auto_exit_ms = 0;
-  bool wayland = false;
-  bool xwayland = false;
-  std::thread::id main_thread = std::this_thread::get_id();
-  std::string title;
+    bool high_dpi = false;
+    bool ignore_close = false;
+    long auto_exit_ms = 0;
+    bool wayland = false;
+    bool xwayland = false;
+    std::thread::id main_thread = std::this_thread::get_id();
+    std::string title;
 
-  bool persistence_active = false;
-  std::unique_ptr<PlacementSaver> saver;
-  WindowPlacement placement;
-  std::optional<bool> wanted_fullscreen;
-  std::uint64_t wanted_since_ns = 0;
-  bool dirty = false;
-  std::uint64_t dirty_since_ns = 0;
-  bool failed = false;
-  std::uint64_t failed_at_ns = 0;
+    bool persistence_active = false;
+    std::unique_ptr<PlacementSaver> saver;
+    WindowPlacement placement;
+    std::optional<bool> wanted_fullscreen;
+    std::uint64_t wanted_since_ns = 0;
+    bool dirty = false;
+    std::uint64_t dirty_since_ns = 0;
+    bool failed = false;
+    std::uint64_t failed_at_ns = 0;
 
-  SDL_Window* game_window = nullptr;
-  std::uint32_t game_id = 0;
-  bool show_wanted = false;
-  bool shown = false;
-  std::unique_ptr<SdlImeSink> ime_sink;
-  std::shared_ptr<ImeBridge> ime;
-  std::unique_ptr<platform::RelativeModeTracker> relative;
+    SDL_Window* game_window = nullptr;
+    std::uint32_t game_id = 0;
+    bool show_wanted = false;
+    bool shown = false;
+    std::unique_ptr<SdlImeSink> ime_sink;
+    std::shared_ptr<ImeBridge> ime;
+    std::unique_ptr<platform::RelativeModeTracker> relative;
 
-  bool quit_requested = false;
-  bool own_quit_pending = false;
-  bool auto_exit_sent = false;
-  bool has_os_pumped = false;
-  std::uint64_t last_os_pump_ns = 0;
-  PanJumpLog pan_log;
-  std::optional<platform::PlatformEvent> pending_motion;
-  std::uint32_t held_buttons = 0;
-  std::uint32_t released_early = 0;
-  bool pointer_stale = false;
-  bool unfocused = false;
-  std::uint64_t perf_last_ns = 0;
-  std::uint64_t perf_last_presents = 0;
+    bool quit_requested = false;
+    bool own_quit_pending = false;
+    bool auto_exit_sent = false;
+    bool has_os_pumped = false;
+    std::uint64_t last_os_pump_ns = 0;
+    PanJumpLog pan_log;
+    std::optional<platform::PlatformEvent> pending_motion;
+    std::uint32_t held_buttons = 0;
+    std::uint32_t released_early = 0;
+    bool pointer_stale = false;
+    bool unfocused = false;
+    std::uint64_t perf_last_ns = 0;
+    std::uint64_t perf_last_presents = 0;
 };
 
 std::filesystem::path g_state_path;
@@ -134,7 +133,7 @@ std::atomic<bool> g_show_request{false};
 std::atomic<void (*)()> g_before_visibility{nullptr};
 
 void BeforeVisibilityChange() {
-  if (void (*const before)() = g_before_visibility.load(std::memory_order_acquire)) before();
+    if (void (*const before)() = g_before_visibility.load(std::memory_order_acquire)) before();
 }
 std::atomic<std::uint32_t> g_wake_type{0};
 std::atomic<bool> g_trace{false};
@@ -144,380 +143,381 @@ std::uint64_t PresentedFrames() { return g_presents.load(std::memory_order_relax
 std::uint64_t NowMs() { return SDL_GetTicks(); }
 
 std::shared_ptr<GameMouse> Mouse() {
-  const std::lock_guard lock(g_input_mutex);
-  return g_mouse;
+    const std::lock_guard lock(g_input_mutex);
+    return g_mouse;
 }
 
 std::shared_ptr<ImeBridge> Ime() {
-  const std::lock_guard lock(g_input_mutex);
-  return g_ime;
+    const std::lock_guard lock(g_input_mutex);
+    return g_ime;
 }
 
 std::optional<TableEntry> Lookup(std::uint32_t id) {
-  const std::lock_guard lock(g_table_mutex);
-  const auto found = g_table.find(id);
-  if (found == g_table.end()) return std::nullopt;
-  return found->second;
+    const std::lock_guard lock(g_table_mutex);
+    const auto found = g_table.find(id);
+    if (found == g_table.end()) return std::nullopt;
+    return found->second;
 }
 
 Host* MainHost() {
-  Host* host = g_host.get();
-  if (host == nullptr) return nullptr;
-  assert(host->main_thread == std::this_thread::get_id());
-  return host;
+    Host* host = g_host.get();
+    if (host == nullptr) return nullptr;
+    assert(host->main_thread == std::this_thread::get_id());
+    return host;
 }
 
 bool ImeIsLive(const Host& host) { return host.ime != nullptr && host.ime->live(); }
 
 void NoteFullscreen(WindowPlacement& placement, bool fullscreen) {
-  if (fullscreen) {
-    placement.mode = WindowMode::kFullscreen;
-  } else if (placement.mode == WindowMode::kFullscreen) {
-    placement.mode = WindowMode::kWindowed;
-  }
+    if (fullscreen) {
+        placement.mode = WindowMode::kFullscreen;
+    } else if (placement.mode == WindowMode::kFullscreen) {
+        placement.mode = WindowMode::kWindowed;
+    }
 }
 
 void CaptureGeometry(Host& host) {
-  if (host.game_window == nullptr) return;
-  const SDL_WindowFlags flags = SDL_GetWindowFlags(host.game_window);
-  const bool maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
-  const bool fullscreen = host.wanted_fullscreen.value_or((flags & SDL_WINDOW_FULLSCREEN) != 0);
-  if ((flags & SDL_WINDOW_FULLSCREEN) == 0 && !maximized) {
-    int width = 0, height = 0;
-    if (SDL_GetWindowSize(host.game_window, &width, &height) && width >= kSmallestWindow.width &&
-        height >= kSmallestWindow.height) {
-      host.placement.size = PixelSize{width, height};
+    if (host.game_window == nullptr) return;
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(host.game_window);
+    const bool maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
+    const bool fullscreen = host.wanted_fullscreen.value_or((flags & SDL_WINDOW_FULLSCREEN) != 0);
+    if ((flags & SDL_WINDOW_FULLSCREEN) == 0 && !maximized) {
+        int width = 0, height = 0;
+        if (SDL_GetWindowSize(host.game_window, &width, &height) && width >= kSmallestWindow.width &&
+            height >= kSmallestWindow.height) {
+            host.placement.size = PixelSize{width, height};
+        }
+        int x = 0, y = 0;
+        if (!host.wayland && SDL_GetWindowPosition(host.game_window, &x, &y))
+            host.placement.position = ScreenPoint{x, y};
     }
-    int x = 0, y = 0;
-    if (!host.wayland && SDL_GetWindowPosition(host.game_window, &x, &y)) host.placement.position = ScreenPoint{x, y};
-  }
-  host.placement.mode = fullscreen  ? WindowMode::kFullscreen
-                        : maximized ? WindowMode::kMaximized
-                                    : WindowMode::kWindowed;
+    host.placement.mode = fullscreen  ? WindowMode::kFullscreen
+                          : maximized ? WindowMode::kMaximized
+                                      : WindowMode::kWindowed;
 }
 
 void WriteState(Host& host) {
-  host.dirty = false;
-  if (!host.persistence_active || host.game_window == nullptr || host.saver == nullptr) return;
-  CaptureGeometry(host);
-  host.failed = false;
-  host.saver->Queue(host.placement);
+    host.dirty = false;
+    if (!host.persistence_active || host.game_window == nullptr || host.saver == nullptr) return;
+    CaptureGeometry(host);
+    host.failed = false;
+    host.saver->Queue(host.placement);
 }
 
 void NoteSaveFailure(Host& host) {
-  if (host.saver == nullptr) return;
-  const std::optional<Error> failure = host.saver->TakeError();
-  if (!failure) return;
-  std::fprintf(stderr, "  [window-state] save failed: %s\n", failure->message.c_str());
-  host.failed = true;
-  host.failed_at_ns = SDL_GetTicksNS();
-  host.dirty = true;
+    if (host.saver == nullptr) return;
+    const std::optional<Error> failure = host.saver->TakeError();
+    if (!failure) return;
+    std::fprintf(stderr, "  [window-state] save failed: %s\n", failure->message.c_str());
+    host.failed = true;
+    host.failed_at_ns = SDL_GetTicksNS();
+    host.dirty = true;
 }
 
 void SaveNow(Host& host) {
-  if (host.persistence_active) WriteState(host);
+    if (host.persistence_active) WriteState(host);
 }
 
 void SaveSoon(Host& host) {
-  if (!host.persistence_active) return;
-  host.dirty = true;
-  host.dirty_since_ns = SDL_GetTicksNS();
+    if (!host.persistence_active) return;
+    host.dirty = true;
+    host.dirty_since_ns = SDL_GetTicksNS();
 }
 
 void SaveWhenQuiet(Host& host) {
-  NoteSaveFailure(host);
-  if (!host.dirty) return;
-  const std::uint64_t now = SDL_GetTicksNS();
-  if (now - host.dirty_since_ns < kQuietSaveNs) return;
-  if (host.failed && now - host.failed_at_ns < kRetrySaveNs) return;
-  WriteState(host);
+    NoteSaveFailure(host);
+    if (!host.dirty) return;
+    const std::uint64_t now = SDL_GetTicksNS();
+    if (now - host.dirty_since_ns < kQuietSaveNs) return;
+    if (host.failed && now - host.failed_at_ns < kRetrySaveNs) return;
+    WriteState(host);
 }
 
 void ShowGame(Host& host, const char* why) {
-  if (host.game_window == nullptr || host.shown) return;
-  BeforeVisibilityChange();
-  {
-    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
-    SDL_ShowWindow(host.game_window);
-    SDL_RaiseWindow(host.game_window);
-  }
-  host.shown = true;
-  std::fprintf(stderr, "  [window] shown %s\n", why);
+    if (host.game_window == nullptr || host.shown) return;
+    BeforeVisibilityChange();
+    {
+        const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+        SDL_ShowWindow(host.game_window);
+        SDL_RaiseWindow(host.game_window);
+    }
+    host.shown = true;
+    std::fprintf(stderr, "  [window] shown %s\n", why);
 }
 
 bool GameIsFullscreen(const Host& host) {
-  if (host.wanted_fullscreen) return *host.wanted_fullscreen;
-  return host.game_window != nullptr && (SDL_GetWindowFlags(host.game_window) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (host.wanted_fullscreen) return *host.wanted_fullscreen;
+    return host.game_window != nullptr && (SDL_GetWindowFlags(host.game_window) & SDL_WINDOW_FULLSCREEN) != 0;
 }
 
 bool ChangeFullscreen(Host& host, bool fullscreen, const char* reason) {
-  if (host.game_window == nullptr) return false;
-  const bool current = (SDL_GetWindowFlags(host.game_window) & SDL_WINDOW_FULLSCREEN) != 0;
-  if (current == fullscreen && !host.wanted_fullscreen) {
+    if (host.game_window == nullptr) return false;
+    const bool current = (SDL_GetWindowFlags(host.game_window) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (current == fullscreen && !host.wanted_fullscreen) {
+        NoteFullscreen(host.placement, fullscreen);
+        return true;
+    }
+    CaptureGeometry(host);
+    bool changed = false;
+    {
+        const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+        changed = SDL_SetWindowFullscreen(host.game_window, fullscreen);
+    }
+    if (!changed) {
+        std::fprintf(stderr, "  [fullscreen] SDL request failed: %s\n", SDL_GetError());
+        return false;
+    }
+    std::fprintf(stderr, "  [fullscreen] %s requested state=%s\n", reason, fullscreen ? "fullscreen" : "windowed");
+    host.wanted_fullscreen = fullscreen;
+    host.wanted_since_ns = SDL_GetTicksNS();
     NoteFullscreen(host.placement, fullscreen);
+    SaveSoon(host);
     return true;
-  }
-  CaptureGeometry(host);
-  bool changed = false;
-  {
-    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
-    changed = SDL_SetWindowFullscreen(host.game_window, fullscreen);
-  }
-  if (!changed) {
-    std::fprintf(stderr, "  [fullscreen] SDL request failed: %s\n", SDL_GetError());
-    return false;
-  }
-  std::fprintf(stderr, "  [fullscreen] %s requested state=%s\n", reason, fullscreen ? "fullscreen" : "windowed");
-  host.wanted_fullscreen = fullscreen;
-  host.wanted_since_ns = SDL_GetTicksNS();
-  NoteFullscreen(host.placement, fullscreen);
-  SaveSoon(host);
-  return true;
 }
 
 bool OverlapsADisplay(const WindowPlacement& placement) {
-  int count = 0;
-  SDL_DisplayID* displays = SDL_GetDisplays(&count);
-  if (displays == nullptr) return false;
-  const ScreenPoint at = placement.position.value_or(ScreenPoint{});
-  const SDL_Rect window{at.x, at.y, placement.size.width, placement.size.height};
-  bool overlaps = false;
-  for (int i = 0; i < count && !overlaps; ++i) {
-    SDL_Rect bounds{};
-    SDL_Rect common{};
-    if (SDL_GetDisplayBounds(displays[i], &bounds) && SDL_GetRectIntersection(&window, &bounds, &common)) {
-      overlaps = common.w >= kMinOverlapPx && common.h >= kMinOverlapPx;
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    if (displays == nullptr) return false;
+    const ScreenPoint at = placement.position.value_or(ScreenPoint{});
+    const SDL_Rect window{at.x, at.y, placement.size.width, placement.size.height};
+    bool overlaps = false;
+    for (int i = 0; i < count && !overlaps; ++i) {
+        SDL_Rect bounds{};
+        SDL_Rect common{};
+        if (SDL_GetDisplayBounds(displays[i], &bounds) && SDL_GetRectIntersection(&window, &bounds, &common)) {
+            overlaps = common.w >= kMinOverlapPx && common.h >= kMinOverlapPx;
+        }
     }
-  }
-  SDL_free(displays);
-  return overlaps;
+    SDL_free(displays);
+    return overlaps;
 }
 
 void NotifyFlush(Host& host) {
-  if (!host.pending_motion) return;
-  const platform::PlatformEvent event = std::move(*host.pending_motion);
-  host.pending_motion.reset();
-  g_observer.Call(event);
+    if (!host.pending_motion) return;
+    const platform::PlatformEvent event = std::move(*host.pending_motion);
+    host.pending_motion.reset();
+    g_observer.Call(event);
 }
 
 void SendPointerAt(Host& host, float x, float y) {
-  platform::MouseMotionEvent motion;
-  motion.x = x;
-  motion.y = y;
-  motion.buttons = SDL_GetMouseState(nullptr, nullptr);
-  platform::PlatformEvent event;
-  event.timestamp_ns = SDL_GetTicksNS();
-  event.window_id = host.game_id;
-  event.payload = motion;
-  g_observer.Call(event);
-}
-
-void SendRecenter(Host& host, GameMouse& mouse) {
-  if (host.game_window == nullptr || !mouse.grab.TakeRecenter()) return;
-  int width = 0, height = 0;
-  SDL_GetWindowSize(host.game_window, &width, &height);
-  SendPointerAt(host, static_cast<float>(width) / 2.0F, static_cast<float>(height) / 2.0F);
-}
-
-void ReleaseHeldButtons(Host& host) {
-  if (host.held_buttons == 0) return;
-  NotifyFlush(host);
-  float x = 0.0F, y = 0.0F;
-  SDL_GetMouseState(&x, &y);
-  for (std::uint8_t button = 1; button <= 31; ++button) {
-    if ((host.held_buttons & SDL_BUTTON_MASK(button)) == 0) continue;
+    platform::MouseMotionEvent motion;
+    motion.x = x;
+    motion.y = y;
+    motion.buttons = SDL_GetMouseState(nullptr, nullptr);
     platform::PlatformEvent event;
     event.timestamp_ns = SDL_GetTicksNS();
     event.window_id = host.game_id;
-    event.payload = platform::MouseButtonEvent{false, button, 1, x, y, false};
+    event.payload = motion;
     g_observer.Call(event);
-  }
-  host.released_early |= host.held_buttons;
-  host.held_buttons = 0;
 }
 
+void SendRecenter(Host& host, GameMouse& mouse) {
+    if (host.game_window == nullptr || !mouse.grab.TakeRecenter()) return;
+    int width = 0, height = 0;
+    SDL_GetWindowSize(host.game_window, &width, &height);
+    SendPointerAt(host, static_cast<float>(width) / 2.0F, static_cast<float>(height) / 2.0F);
+}
+
+void ReleaseHeldButtons(Host& host) {
+    if (host.held_buttons == 0) return;
+    NotifyFlush(host);
+    float x = 0.0F, y = 0.0F;
+    SDL_GetMouseState(&x, &y);
+    for (std::uint8_t button = 1; button <= 31; ++button) {
+        if ((host.held_buttons & SDL_BUTTON_MASK(button)) == 0) continue;
+        platform::PlatformEvent event;
+        event.timestamp_ns = SDL_GetTicksNS();
+        event.window_id = host.game_id;
+        event.payload = platform::MouseButtonEvent{false, button, 1, x, y, false};
+        g_observer.Call(event);
+    }
+    host.released_early |= host.held_buttons;
+    host.held_buttons = 0;
+}
 
 bool IsGeometryEvent(std::uint32_t type) {
-  return type == SDL_EVENT_WINDOW_MOVED || type == SDL_EVENT_WINDOW_RESIZED ||
-         type == SDL_EVENT_WINDOW_MAXIMIZED || type == SDL_EVENT_WINDOW_RESTORED;
+    return type == SDL_EVENT_WINDOW_MOVED || type == SDL_EVENT_WINDOW_RESIZED || type == SDL_EVENT_WINDOW_MAXIMIZED ||
+           type == SDL_EVENT_WINDOW_RESTORED;
 }
 
 bool IsViewportEvent(std::uint32_t type) {
-  return type == SDL_EVENT_WINDOW_RESIZED || type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
-         type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED || type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ||
-         type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN;
+    return type == SDL_EVENT_WINDOW_RESIZED || type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+           type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED || type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ||
+           type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN;
 }
 
 void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
-  SDL_Window* event_window = SDL_GetWindowFromEvent(&event);
-  const bool for_game = host.game_window != nullptr && (event_window == host.game_window || event_window == nullptr);
-  const std::uint32_t type = event.type;
+    SDL_Window* event_window = SDL_GetWindowFromEvent(&event);
+    const bool for_game = host.game_window != nullptr && (event_window == host.game_window || event_window == nullptr);
+    const std::uint32_t type = event.type;
 
-  if (type == SDL_EVENT_QUIT || type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
-    const bool own = type == SDL_EVENT_QUIT && host.own_quit_pending;
-    if (own) host.own_quit_pending = false;
-    if (host.ignore_close && !own && (type == SDL_EVENT_QUIT || for_game)) return;
-    if (type == SDL_EVENT_QUIT) {
-      host.quit_requested = true;
-      SaveNow(host);
-      if (host.saver != nullptr) (void)host.saver->Drain();
+    if (type == SDL_EVENT_QUIT || type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+        const bool own = type == SDL_EVENT_QUIT && host.own_quit_pending;
+        if (own) host.own_quit_pending = false;
+        if (host.ignore_close && !own && (type == SDL_EVENT_QUIT || for_game)) return;
+        if (type == SDL_EVENT_QUIT) {
+            host.quit_requested = true;
+            SaveNow(host);
+            if (host.saver != nullptr) (void)host.saver->Drain();
+        }
     }
-  }
 
-  if (for_game && event_window != nullptr) {
-    if (type == SDL_EVENT_WINDOW_FOCUS_LOST && mouse != nullptr && !mouse->grab.FocusLost()) {
-      std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+    if (for_game && event_window != nullptr) {
+        if (type == SDL_EVENT_WINDOW_FOCUS_LOST && mouse != nullptr && !mouse->grab.FocusLost()) {
+            std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+        }
+        if (type == SDL_EVENT_WINDOW_FOCUS_LOST) ReleaseHeldButtons(host);
+        if (type == SDL_EVENT_WINDOW_FOCUS_LOST || type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+            host.unfocused = type == SDL_EVENT_WINDOW_FOCUS_LOST;
+        }
+        if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && mouse != nullptr && !mouse->grab.FocusGained()) {
+            std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+        }
+        if (type == SDL_EVENT_WINDOW_MOUSE_ENTER && mouse != nullptr && !mouse->grab.PointerEntered()) {
+            std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+        }
+        if (IsGeometryEvent(type)) {
+            CaptureGeometry(host);
+            SaveSoon(host);
+        }
+        if (type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) {
+            const bool entered = type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
+            if (host.wanted_fullscreen == entered) host.wanted_fullscreen.reset();
+            NoteFullscreen(host.placement, entered);
+            std::fprintf(stderr, "  [fullscreen] SDL transition committed state=%s\n",
+                         entered ? "fullscreen" : "windowed");
+            SaveNow(host);
+        }
+        if (IsViewportEvent(type) && host.ime != nullptr && !host.ime->Reconcile(true)) {
+            std::fprintf(stderr, "  [input] SDL text-input state update failed\n");
+        }
     }
-    if (type == SDL_EVENT_WINDOW_FOCUS_LOST) ReleaseHeldButtons(host);
-    if (type == SDL_EVENT_WINDOW_FOCUS_LOST || type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
-      host.unfocused = type == SDL_EVENT_WINDOW_FOCUS_LOST;
-    }
-    if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && mouse != nullptr && !mouse->grab.FocusGained()) {
-      std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
-    }
-    if (type == SDL_EVENT_WINDOW_MOUSE_ENTER && mouse != nullptr && !mouse->grab.PointerEntered()) {
-      std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
-    }
-    if (IsGeometryEvent(type)) {
-      CaptureGeometry(host);
-      SaveSoon(host);
-    }
-    if (type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) {
-      const bool entered = type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
-      if (host.wanted_fullscreen == entered) host.wanted_fullscreen.reset();
-      NoteFullscreen(host.placement, entered);
-      std::fprintf(stderr, "  [fullscreen] SDL transition committed state=%s\n", entered ? "fullscreen" : "windowed");
-      SaveNow(host);
-    }
-    if (IsViewportEvent(type) && host.ime != nullptr && !host.ime->Reconcile(true)) {
-      std::fprintf(stderr, "  [input] SDL text-input state update failed\n");
-    }
-  }
 
-  const bool key_event = type == SDL_EVENT_KEY_DOWN || type == SDL_EVENT_KEY_UP;
-  if (for_game && key_event && event.key.scancode == SDL_SCANCODE_F11) {
-    if (type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
-      ChangeFullscreen(host, !GameIsFullscreen(host), "F11");
-    }
-    return;
-  }
-
-  platform::PlatformEvent out;
-  const bool relative = host.relative != nullptr && host.relative->RelativeFor(event);
-  if (!platform::ConvertSdlEvent(event_window != nullptr ? event_window : host.game_window, event, relative, &out)) {
-    return;
-  }
-
-  if (auto* motion = std::get_if<platform::MouseMotionEvent>(&out.payload)) {
-    if (for_game && event_window == host.game_window && host.unfocused) {
-      host.pointer_stale = true;
-      return;
-    }
-    for (const PanNote& note : host.pan_log.Feed(*motion)) std::fputs(Describe(note).c_str(), stderr);
-    if (for_game && !motion->relative && mouse != nullptr) {
-      const bool has_delta = motion->delta_x != 0.0F || motion->delta_y != 0.0F;
-      if (mouse->grab.TakeReleaseMotion(out.timestamp_ns / 1'000'000, has_delta)) {
-        motion->delta_x = 0.0F;
-        motion->delta_y = 0.0F;
-      }
-    }
-    if (host.pending_motion && host.pending_motion->window_id == out.window_id) {
-      auto* pending = std::get_if<platform::MouseMotionEvent>(&host.pending_motion->payload);
-      if (pending != nullptr && pending->relative == motion->relative) {
-        pending->delta_x += motion->delta_x;
-        pending->delta_y += motion->delta_y;
-        pending->x = motion->x;
-        pending->y = motion->y;
-        pending->buttons = motion->buttons;
-        host.pending_motion->timestamp_ns = out.timestamp_ns;
+    const bool key_event = type == SDL_EVENT_KEY_DOWN || type == SDL_EVENT_KEY_UP;
+    if (for_game && key_event && event.key.scancode == SDL_SCANCODE_F11) {
+        if (type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+            ChangeFullscreen(host, !GameIsFullscreen(host), "F11");
+        }
         return;
-      }
     }
+
+    platform::PlatformEvent out;
+    const bool relative = host.relative != nullptr && host.relative->RelativeFor(event);
+    if (!platform::ConvertSdlEvent(event_window != nullptr ? event_window : host.game_window, event, relative, &out)) {
+        return;
+    }
+
+    if (auto* motion = std::get_if<platform::MouseMotionEvent>(&out.payload)) {
+        if (for_game && event_window == host.game_window && host.unfocused) {
+            host.pointer_stale = true;
+            return;
+        }
+        for (const PanNote& note : host.pan_log.Feed(*motion)) std::fputs(Describe(note).c_str(), stderr);
+        if (for_game && !motion->relative && mouse != nullptr) {
+            const bool has_delta = motion->delta_x != 0.0F || motion->delta_y != 0.0F;
+            if (mouse->grab.TakeReleaseMotion(out.timestamp_ns / 1'000'000, has_delta)) {
+                motion->delta_x = 0.0F;
+                motion->delta_y = 0.0F;
+            }
+        }
+        if (host.pending_motion && host.pending_motion->window_id == out.window_id) {
+            auto* pending = std::get_if<platform::MouseMotionEvent>(&host.pending_motion->payload);
+            if (pending != nullptr && pending->relative == motion->relative) {
+                pending->delta_x += motion->delta_x;
+                pending->delta_y += motion->delta_y;
+                pending->x = motion->x;
+                pending->y = motion->y;
+                pending->buttons = motion->buttons;
+                host.pending_motion->timestamp_ns = out.timestamp_ns;
+                return;
+            }
+        }
+        NotifyFlush(host);
+        host.pending_motion = std::move(out);
+        return;
+    }
+
     NotifyFlush(host);
-    host.pending_motion = std::move(out);
-    return;
-  }
-
-  NotifyFlush(host);
-  if (const auto* button = std::get_if<platform::MouseButtonEvent>(&out.payload);
-      button != nullptr && for_game && button->button >= 1 && button->button <= 31) {
-    const std::uint32_t bit = SDL_BUTTON_MASK(button->button);
-    if (button->pressed) {
-      if (std::exchange(host.pointer_stale, false)) SendPointerAt(host, button->x, button->y);
-      host.held_buttons |= bit;
-      host.released_early &= ~bit;
-    } else {
-      host.held_buttons &= ~bit;
-      if ((std::exchange(host.released_early, host.released_early & ~bit) & bit) != 0) return;
+    if (const auto* button = std::get_if<platform::MouseButtonEvent>(&out.payload);
+        button != nullptr && for_game && button->button >= 1 && button->button <= 31) {
+        const std::uint32_t bit = SDL_BUTTON_MASK(button->button);
+        if (button->pressed) {
+            if (std::exchange(host.pointer_stale, false)) SendPointerAt(host, button->x, button->y);
+            host.held_buttons |= bit;
+            host.released_early &= ~bit;
+        } else {
+            host.held_buttons &= ~bit;
+            if ((std::exchange(host.released_early, host.released_early & ~bit) & bit) != 0) return;
+        }
     }
-  }
-  g_observer.Call(out);
-  if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && for_game && host.pointer_stale &&
-      SDL_GetMouseFocus() == host.game_window) {
-    host.pointer_stale = false;
-    float x = 0.0F, y = 0.0F;
-    SDL_GetMouseState(&x, &y);
-    SendPointerAt(host, x, y);
-  }
-
-  if (!for_game || mouse == nullptr) return;
-  if (const auto* button = std::get_if<platform::MouseButtonEvent>(&out.payload);
-      button != nullptr && button->button == SDL_BUTTON_RIGHT) {
-    if (!mouse->grab.RightButton(button->pressed, WindowPoint{button->x, button->y})) {
-      std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+    g_observer.Call(out);
+    if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && for_game && host.pointer_stale &&
+        SDL_GetMouseFocus() == host.game_window) {
+        host.pointer_stale = false;
+        float x = 0.0F, y = 0.0F;
+        SDL_GetMouseState(&x, &y);
+        SendPointerAt(host, x, y);
     }
-  }
+
+    if (!for_game || mouse == nullptr) return;
+    if (const auto* button = std::get_if<platform::MouseButtonEvent>(&out.payload);
+        button != nullptr && button->button == SDL_BUTTON_RIGHT) {
+        if (!mouse->grab.RightButton(button->pressed, WindowPoint{button->x, button->y})) {
+            std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+        }
+    }
 }
 
 void LogPerf(Host& host) {
-  const std::uint64_t now = SDL_GetTicksNS();
-  if (host.perf_last_ns == 0) {
+    const std::uint64_t now = SDL_GetTicksNS();
+    if (host.perf_last_ns == 0) {
+        host.perf_last_ns = now;
+        host.perf_last_presents = PresentedFrames();
+        return;
+    }
+    if (now - host.perf_last_ns < kPerfIntervalNs) return;
+    const std::optional<perf::MemoryUsage> memory = perf::read_own_memory();
+    const std::uint64_t presents = PresentedFrames();
+    const double seconds = static_cast<double>(now - host.perf_last_ns) / 1e9;
+    const double fps = static_cast<double>(presents - host.perf_last_presents) / seconds;
     host.perf_last_ns = now;
-    host.perf_last_presents = PresentedFrames();
-    return;
-  }
-  if (now - host.perf_last_ns < kPerfIntervalNs) return;
-  const std::optional<perf::MemoryUsage> memory = perf::read_own_memory();
-  const std::uint64_t presents = PresentedFrames();
-  const double seconds = static_cast<double>(now - host.perf_last_ns) / 1e9;
-  const double fps = static_cast<double>(presents - host.perf_last_presents) / seconds;
-  host.perf_last_ns = now;
-  host.perf_last_presents = presents;
-  if (!memory) return;
-  std::fprintf(stderr, "  [perf] process rss_mib=%llu swap_mib=%llu threads=%llu fds=%d presents=%llu fps=%.1f\n",
-               static_cast<unsigned long long>(memory->resident_bytes >> 20),
-               static_cast<unsigned long long>(memory->swap_bytes >> 20),
-               static_cast<unsigned long long>(memory->threads), perf::count_open_descriptors(),
-               static_cast<unsigned long long>(presents), fps);
+    host.perf_last_presents = presents;
+    if (!memory) return;
+    std::fprintf(stderr, "  [perf] process rss_mib=%llu swap_mib=%llu threads=%llu fds=%d presents=%llu fps=%.1f\n",
+                 static_cast<unsigned long long>(memory->resident_bytes >> 20),
+                 static_cast<unsigned long long>(memory->swap_bytes >> 20),
+                 static_cast<unsigned long long>(memory->threads), perf::count_open_descriptors(),
+                 static_cast<unsigned long long>(presents), fps);
 }
 
 bool NoteFramePresented(bool game) {
-  if (!game) return true;
-  const std::uint64_t count = g_presents.fetch_add(1, std::memory_order_relaxed) + 1;
-  if (count == 1) {
-    g_first_present_ns.store(std::max<std::uint64_t>(SDL_GetTicksNS(), 1), std::memory_order_relaxed);
-    g_show_request.store(true, std::memory_order_release);
-    std::fprintf(stderr, "  [window] first Roblox frame presented\n");
-  }
-  if (g_trace.load(std::memory_order_relaxed) && (count <= 20 || count % 60 == 0)) {
-    std::fprintf(stderr, "  [window] SwapBuffers #%llu\n", static_cast<unsigned long long>(count));
-  }
-  return true;
+    if (!game) return true;
+    const std::uint64_t count = g_presents.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (count == 1) {
+        g_first_present_ns.store(std::max<std::uint64_t>(SDL_GetTicksNS(), 1), std::memory_order_relaxed);
+        g_show_request.store(true, std::memory_order_release);
+        std::fprintf(stderr, "  [window] first Roblox frame presented\n");
+    }
+    if (g_trace.load(std::memory_order_relaxed) && (count <= 20 || count % 60 == 0)) {
+        std::fprintf(stderr, "  [window] SwapBuffers #%llu\n", static_cast<unsigned long long>(count));
+    }
+    return true;
 }
 
 void ReleaseGameOwners(Host& host) {
-  std::shared_ptr<GameMouse> mouse;
-  {
-    const std::lock_guard lock(g_input_mutex);
-    mouse = std::move(g_mouse);
-    g_ime.reset();
-  }
-  if (host.ime != nullptr) host.ime->Close();
-  host.ime.reset();
-  host.ime_sink.reset();
-  if (mouse != nullptr && !mouse->grab.Shutdown()) {
-    std::fprintf(stderr, "  [input] SDL pointer capture shutdown failed\n");
-  }
+    std::shared_ptr<GameMouse> mouse;
+    {
+        const std::lock_guard lock(g_input_mutex);
+        mouse = std::move(g_mouse);
+        g_ime.reset();
+    }
+    if (host.ime != nullptr) host.ime->Close();
+    host.ime.reset();
+    host.ime_sink.reset();
+    if (mouse != nullptr && !mouse->grab.Shutdown()) {
+        std::fprintf(stderr, "  [input] SDL pointer capture shutdown failed\n");
+    }
 }
 
 }
@@ -525,524 +525,528 @@ void ReleaseGameOwners(Host& host) {
 namespace host {
 
 Result<void> PersistPlacement(const std::filesystem::path& path) {
-  if (g_initialised.load()) return fail("window placement must be persisted before Start");
-  if (!path.is_absolute()) return fail("window state path must be absolute: " + path.string());
-  g_state_path = path.lexically_normal();
-  return {};
+    if (g_initialised.load()) return fail("window placement must be persisted before Start");
+    if (!path.is_absolute()) return fail("window state path must be absolute: " + path.string());
+    g_state_path = path.lexically_normal();
+    return {};
 }
 
 bool Start(int width, int height, const char* title) {
-  if (g_initialised.load()) return true;
-  auto host = std::make_unique<Host>();
-  host->high_dpi = Enabled("NIGHTCAP_WIN_HIGH_DPI");
-  host->ignore_close = Enabled("NIGHTCAP_IGNORE_WINDOW_CLOSE");
-  host->auto_exit_ms = ParsePositive("NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS");
-  const bool trace =
-      Enabled("NIGHTCAP_WINDOW_TRACE") || Enabled("NIGHTCAP_TRACE_ALL") || Enabled("NIGHTCAP_FULL_TRACE");
+    if (g_initialised.load()) return true;
+    auto host = std::make_unique<Host>();
+    host->high_dpi = Enabled("NIGHTCAP_WIN_HIGH_DPI");
+    host->ignore_close = Enabled("NIGHTCAP_IGNORE_WINDOW_CLOSE");
+    host->auto_exit_ms = ParsePositive("NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS");
+    const bool trace =
+        Enabled("NIGHTCAP_WINDOW_TRACE") || Enabled("NIGHTCAP_TRACE_ALL") || Enabled("NIGHTCAP_FULL_TRACE");
 
-  const PixelSize configured{width, height};
-  host->placement.size = configured;
-  host->placement.sized_for = configured;
-  host->persistence_active = !g_state_path.empty() && host->auto_exit_ms == 0;
-  if (host->persistence_active) {
-    host->saver = std::make_unique<PlacementSaver>(g_state_path);
-    const Result<std::optional<WindowPlacement>> loaded = LoadPlacement(g_state_path);
-    if (!loaded) {
-      std::fprintf(stderr, "  [window-state] restore ignored: %s\n", loaded.error().message.c_str());
-    } else if (*loaded) {
-      const WindowPlacement saved = **loaded;
-      const int fullscreen = saved.mode == WindowMode::kFullscreen ? 1 : 0;
-      const int maximized = saved.mode == WindowMode::kMaximized ? 1 : 0;
-      const char* position = saved.position ? "saved" : "compositor";
-      host->placement = saved;
-      host->placement.sized_for = configured;
-      if (SavedSizeFits(saved, configured)) {
-        std::fprintf(stderr, "  [window-state] restored logical=%dx%d fullscreen=%d maximized=%d position=%s\n",
-                     saved.size.width, saved.size.height, fullscreen, maximized, position);
-      } else {
-        host->placement.size = configured;
-        std::fprintf(stderr,
-                     "  [window-state] configured logical=%dx%d replaces saved=%dx%d fullscreen=%d maximized=%d "
-                     "position=%s\n",
-                     width, height, saved.size.width, saved.size.height, fullscreen, maximized, position);
-      }
+    const PixelSize configured{width, height};
+    host->placement.size = configured;
+    host->placement.sized_for = configured;
+    host->persistence_active = !g_state_path.empty() && host->auto_exit_ms == 0;
+    if (host->persistence_active) {
+        host->saver = std::make_unique<PlacementSaver>(g_state_path);
+        const Result<std::optional<WindowPlacement>> loaded = LoadPlacement(g_state_path);
+        if (!loaded) {
+            std::fprintf(stderr, "  [window-state] restore ignored: %s\n", loaded.error().message.c_str());
+        } else if (*loaded) {
+            const WindowPlacement saved = **loaded;
+            const int fullscreen = saved.mode == WindowMode::kFullscreen ? 1 : 0;
+            const int maximized = saved.mode == WindowMode::kMaximized ? 1 : 0;
+            const char* position = saved.position ? "saved" : "compositor";
+            host->placement = saved;
+            host->placement.sized_for = configured;
+            if (SavedSizeFits(saved, configured)) {
+                std::fprintf(stderr, "  [window-state] restored logical=%dx%d fullscreen=%d maximized=%d position=%s\n",
+                             saved.size.width, saved.size.height, fullscreen, maximized, position);
+            } else {
+                host->placement.size = configured;
+                std::fprintf(
+                    stderr,
+                    "  [window-state] configured logical=%dx%d replaces saved=%dx%d fullscreen=%d maximized=%d "
+                    "position=%s\n",
+                    width, height, saved.size.width, saved.size.height, fullscreen, maximized, position);
+            }
+        }
     }
-  }
-  host->title = title != nullptr && title[0] != '\0' ? title : "Roblox";
+    host->title = title != nullptr && title[0] != '\0' ? title : "Roblox";
 
-  if (const Result<void> started = platform::StartSdlApplication(); !started) {
-    std::fprintf(stderr, "  [window] SDL start failed: %s\n", started.error().message.c_str());
-    return false;
-  }
-  SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
-  SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
-  SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-  SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
-  SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-  SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-  if (!SDL_GL_LoadLibrary(nullptr)) {
-    std::fprintf(stderr, "  [window] SDL_GL_LoadLibrary failed: %s\n", SDL_GetError());
-  }
-  const char* driver = SDL_GetCurrentVideoDriver();
-  host->wayland = driver != nullptr && std::string_view(driver) == "wayland";
-  const char* wayland_display = std::getenv("WAYLAND_DISPLAY");
-  host->xwayland = driver != nullptr && std::string_view(driver) == "x11" && wayland_display != nullptr &&
-                   wayland_display[0] != '\0';
-  host->relative = std::make_unique<platform::RelativeModeTracker>();
+    if (const Result<void> started = platform::StartSdlApplication(); !started) {
+        std::fprintf(stderr, "  [window] SDL start failed: %s\n", started.error().message.c_str());
+        return false;
+    }
+    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    if (!SDL_GL_LoadLibrary(nullptr)) {
+        std::fprintf(stderr, "  [window] SDL_GL_LoadLibrary failed: %s\n", SDL_GetError());
+    }
+    const char* driver = SDL_GetCurrentVideoDriver();
+    host->wayland = driver != nullptr && std::string_view(driver) == "wayland";
+    const char* wayland_display = std::getenv("WAYLAND_DISPLAY");
+    host->xwayland = driver != nullptr && std::string_view(driver) == "x11" && wayland_display != nullptr &&
+                     wayland_display[0] != '\0';
+    host->relative = std::make_unique<platform::RelativeModeTracker>();
 
-  g_wake_type.store(SDL_RegisterEvents(1));
-  g_game_id.store(0);
-  g_presents.store(0);
-  g_first_present_ns.store(0);
-  g_show_request.store(false);
-  g_swap_logged.store(false);
-  g_trace.store(trace);
-  g_host = std::move(host);
-  g_initialised.store(true);
+    g_wake_type.store(SDL_RegisterEvents(1));
+    g_game_id.store(0);
+    g_presents.store(0);
+    g_first_present_ns.store(0);
+    g_show_request.store(false);
+    g_swap_logged.store(false);
+    g_trace.store(trace);
+    g_host = std::move(host);
+    g_initialised.store(true);
 
-  const bool present_ok = g_present_gate.Activate();
-  const bool observer_ok = g_observer.Enable();
-  if (!present_ok || !observer_ok) {
-    std::fprintf(stderr, "  [window] host gates already active\n");
-    Stop();
-    return false;
-  }
-  std::fprintf(stderr, "  [window] SDL video driver=%s%s\n", driver != nullptr ? driver : "unknown",
-               g_host->xwayland ? " (XWayland)" : "");
-  return true;
+    const bool present_ok = g_present_gate.Activate();
+    const bool observer_ok = g_observer.Enable();
+    if (!present_ok || !observer_ok) {
+        std::fprintf(stderr, "  [window] host gates already active\n");
+        Stop();
+        return false;
+    }
+    std::fprintf(stderr, "  [window] SDL video driver=%s%s\n", driver != nullptr ? driver : "unknown",
+                 g_host->xwayland ? " (XWayland)" : "");
+    return true;
 }
 
 std::uint32_t OpenWindow(const WindowOptions& options) {
-  if (!g_initialised.load()) return 0;
-  Host& host = *MainHost();
-  const bool game = !options.scratch && host.game_id == 0;
+    if (!g_initialised.load()) return 0;
+    Host& host = *MainHost();
+    const bool game = !options.scratch && host.game_id == 0;
 
-  const LaunchLayout layout =
-      game && host.persistence_active ? LaunchLayoutFor(host.placement) : LaunchLayout::kAsCreated;
-  SDL_WindowFlags flags = WindowFlagsFor(WindowLook{.surface = options.surface,
-                                                    .game = game,
-                                                    .high_density = host.high_dpi,
-                                                    .resizable = options.resizable,
-                                                    .borderless = options.borderless,
-                                                    .fullscreen = layout == LaunchLayout::kCreateFullscreen});
+    const LaunchLayout layout =
+        game && host.persistence_active ? LaunchLayoutFor(host.placement) : LaunchLayout::kAsCreated;
+    SDL_WindowFlags flags = WindowFlagsFor(WindowLook{
+        .surface = options.surface,
+        .game = game,
+        .high_density = host.high_dpi,
+        .resizable = options.resizable,
+        .borderless = options.borderless,
+        .fullscreen = layout == LaunchLayout::kCreateFullscreen});
 
-  const int width = game ? host.placement.size.width : options.width;
-  const int height = game ? host.placement.size.height : options.height;
-  const std::string& title = game ? host.title : options.title;
-  SDL_Window* window = SDL_CreateWindow(title.c_str(), width, height, flags);
-  if (window == nullptr && (flags & SDL_WINDOW_OPENGL) != 0) {
-    std::fprintf(stderr, "  [window] OpenGL window creation failed (%s); retrying without OpenGL\n", SDL_GetError());
-    flags &= ~static_cast<SDL_WindowFlags>(SDL_WINDOW_OPENGL);
-    window = SDL_CreateWindow(title.c_str(), width, height, flags);
-  }
-  if (window == nullptr) {
-    std::fprintf(stderr, "  [window] SDL_CreateWindow failed: %s\n", SDL_GetError());
-    return 0;
-  }
-  if (const Result<void> icon = platform::ApplySdlWindowIcon(window); !icon) {
-    std::fprintf(stderr, "  [window] window icon failed: %s\n", icon.error().message.c_str());
-  }
-  const std::uint32_t id = SDL_GetWindowID(window);
-
-  if (!game) {
-    if (!options.scratch) SDL_SetWindowPosition(window, options.x, options.y);
-    const std::lock_guard lock(g_table_mutex);
-    g_table[id] = TableEntry{window, false};
-    return id;
-  }
-
-  SDL_SetWindowMinimumSize(window, kSmallestWindow.width, kSmallestWindow.height);
-  if (!host.placement.position) {
-    SDL_SetWindowPosition(window, options.x, options.y);
-  } else if (!host.wayland) {
-    if (OverlapsADisplay(host.placement)) {
-      SDL_SetWindowPosition(window, host.placement.position->x, host.placement.position->y);
-    } else {
-      std::fprintf(stderr, "  [window-state] saved position is outside active displays; using compositor placement\n");
+    const int width = game ? host.placement.size.width : options.width;
+    const int height = game ? host.placement.size.height : options.height;
+    const std::string& title = game ? host.title : options.title;
+    SDL_Window* window = SDL_CreateWindow(title.c_str(), width, height, flags);
+    if (window == nullptr && (flags & SDL_WINDOW_OPENGL) != 0) {
+        std::fprintf(stderr, "  [window] OpenGL window creation failed (%s); retrying without OpenGL\n",
+                     SDL_GetError());
+        flags &= ~static_cast<SDL_WindowFlags>(SDL_WINDOW_OPENGL);
+        window = SDL_CreateWindow(title.c_str(), width, height, flags);
     }
-  }
-  if (layout == LaunchLayout::kMaximizeOnceSized) SDL_MaximizeWindow(window);
+    if (window == nullptr) {
+        std::fprintf(stderr, "  [window] SDL_CreateWindow failed: %s\n", SDL_GetError());
+        return 0;
+    }
+    if (const Result<void> icon = platform::ApplySdlWindowIcon(window); !icon) {
+        std::fprintf(stderr, "  [window] window icon failed: %s\n", icon.error().message.c_str());
+    }
+    const std::uint32_t id = SDL_GetWindowID(window);
 
-  int actual_width = 0, actual_height = 0;
-  SDL_GetWindowSize(window, &actual_width, &actual_height);
-  std::fprintf(stderr, "  [window] SDL3 window created (%dx%d)\n", actual_width, actual_height);
-  const platform::DisplayRefreshCapabilities refresh = platform::QuerySdlDisplayRefreshCapabilities(window);
-  if (refresh.valid()) {
-    std::fprintf(stderr, "  [window] display refresh current=%.3f Hz modes=%zu\n", static_cast<double>(refresh.current_hz),
-                 refresh.supported_hz.size());
-  } else {
-    std::fprintf(stderr, "  [window] display refresh unavailable\n");
-  }
+    if (!game) {
+        if (!options.scratch) SDL_SetWindowPosition(window, options.x, options.y);
+        const std::lock_guard lock(g_table_mutex);
+        g_table[id] = TableEntry{window, false};
+        return id;
+    }
 
-  host.ime_sink = std::make_unique<SdlImeSink>(window);
-  host.ime = std::make_shared<ImeBridge>(*host.ime_sink);
-  {
-    auto mouse = std::make_shared<GameMouse>(window, host.wayland, host.xwayland);
-    const std::lock_guard lock(g_input_mutex);
-    g_mouse = std::move(mouse);
-    g_ime = host.ime;
-  }
-  host.game_window = window;
-  host.game_id = id;
-  host.shown = false;
-  {
-    const std::lock_guard lock(g_table_mutex);
-    g_table[id] = TableEntry{window, true};
-  }
-  g_game_id.store(id);
-  // A Wayland window appears only with its first frame, so showing it now changes nothing on
-  // screen. Showing it later lets a frame reach the bare surface first, and if that frame is
-  // still rendering when the surface becomes a window, wlroots compositors abort.
-  if (host.wayland) {
-    ShowGame(host, "before first frame");
-  } else {
-    std::fprintf(stderr, "  [window] hidden until first Roblox frame\n");
-  }
-  return id;
+    SDL_SetWindowMinimumSize(window, kSmallestWindow.width, kSmallestWindow.height);
+    if (!host.placement.position) {
+        SDL_SetWindowPosition(window, options.x, options.y);
+    } else if (!host.wayland) {
+        if (OverlapsADisplay(host.placement)) {
+            SDL_SetWindowPosition(window, host.placement.position->x, host.placement.position->y);
+        } else {
+            std::fprintf(stderr,
+                         "  [window-state] saved position is outside active displays; using compositor placement\n");
+        }
+    }
+    if (layout == LaunchLayout::kMaximizeOnceSized) SDL_MaximizeWindow(window);
+
+    int actual_width = 0, actual_height = 0;
+    SDL_GetWindowSize(window, &actual_width, &actual_height);
+    std::fprintf(stderr, "  [window] SDL3 window created (%dx%d)\n", actual_width, actual_height);
+    const platform::DisplayRefreshCapabilities refresh = platform::QuerySdlDisplayRefreshCapabilities(window);
+    if (refresh.valid()) {
+        std::fprintf(stderr, "  [window] display refresh current=%.3f Hz modes=%zu\n",
+                     static_cast<double>(refresh.current_hz), refresh.supported_hz.size());
+    } else {
+        std::fprintf(stderr, "  [window] display refresh unavailable\n");
+    }
+
+    host.ime_sink = std::make_unique<SdlImeSink>(window);
+    host.ime = std::make_shared<ImeBridge>(*host.ime_sink);
+    {
+        auto mouse = std::make_shared<GameMouse>(window, host.wayland, host.xwayland);
+        const std::lock_guard lock(g_input_mutex);
+        g_mouse = std::move(mouse);
+        g_ime = host.ime;
+    }
+    host.game_window = window;
+    host.game_id = id;
+    host.shown = false;
+    {
+        const std::lock_guard lock(g_table_mutex);
+        g_table[id] = TableEntry{window, true};
+    }
+    g_game_id.store(id);
+    // A Wayland window appears only with its first frame, so showing it now changes nothing on
+    // screen. Showing it later lets a frame reach the bare surface first, and if that frame is
+    // still rendering when the surface becomes a window, wlroots compositors abort.
+    if (host.wayland) {
+        ShowGame(host, "before first frame");
+    } else {
+        std::fprintf(stderr, "  [window] hidden until first Roblox frame\n");
+    }
+    return id;
 }
 
 void CloseWindow(std::uint32_t id) {
-  const std::optional<TableEntry> entry = Lookup(id);
-  if (!entry) return;
-  Host* host = MainHost();
-  if (entry->game && host != nullptr) {
-    SaveNow(*host);
-    ReleaseGameOwners(*host);
-  }
-  {
-    const PresentGate::Scope scope = g_present_gate.Enter();
-    if (entry->game) {
-      g_game_id.store(0);
-      if (host != nullptr) {
-        host->game_window = nullptr;
-        host->game_id = 0;
-        host->shown = false;
-        host->pending_motion.reset();
-        host->held_buttons = 0;
-        host->released_early = 0;
-        host->pointer_stale = false;
-        host->unfocused = false;
-        host->wanted_fullscreen.reset();
-        host->perf_last_presents = 0;
-      }
-      g_presents.store(0);
-      g_first_present_ns.store(0);
-      g_show_request.store(false);
+    const std::optional<TableEntry> entry = Lookup(id);
+    if (!entry) return;
+    Host* host = MainHost();
+    if (entry->game && host != nullptr) {
+        SaveNow(*host);
+        ReleaseGameOwners(*host);
     }
-    const std::lock_guard lock(g_table_mutex);
-    g_table.erase(id);
-  }
-  SDL_DestroyWindow(entry->window);
+    {
+        const PresentGate::Scope scope = g_present_gate.Enter();
+        if (entry->game) {
+            g_game_id.store(0);
+            if (host != nullptr) {
+                host->game_window = nullptr;
+                host->game_id = 0;
+                host->shown = false;
+                host->pending_motion.reset();
+                host->held_buttons = 0;
+                host->released_early = 0;
+                host->pointer_stale = false;
+                host->unfocused = false;
+                host->wanted_fullscreen.reset();
+                host->perf_last_presents = 0;
+            }
+            g_presents.store(0);
+            g_first_present_ns.store(0);
+            g_show_request.store(false);
+        }
+        const std::lock_guard lock(g_table_mutex);
+        g_table.erase(id);
+    }
+    SDL_DestroyWindow(entry->window);
 }
 
 SDL_Window* SdlWindowOf(std::uint32_t window) {
-  const std::optional<TableEntry> entry = Lookup(window);
-  return entry ? entry->window : nullptr;
+    const std::optional<TableEntry> entry = Lookup(window);
+    return entry ? entry->window : nullptr;
 }
 
 std::uint32_t GameWindowId() { return g_game_id.load(); }
 
 void RevealWindow(std::uint32_t id, bool visible) {
-  const std::optional<TableEntry> entry = Lookup(id);
-  if (!entry) return;
-  if (!entry->game) {
-    BeforeVisibilityChange();
-    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
-    if (visible) {
-      SDL_ShowWindow(entry->window);
-    } else {
-      SDL_HideWindow(entry->window);
+    const std::optional<TableEntry> entry = Lookup(id);
+    if (!entry) return;
+    if (!entry->game) {
+        BeforeVisibilityChange();
+        const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+        if (visible) {
+            SDL_ShowWindow(entry->window);
+        } else {
+            SDL_HideWindow(entry->window);
+        }
+        return;
     }
-    return;
-  }
-  Host* host = MainHost();
-  if (host == nullptr) return;
-  host->show_wanted = visible;
-  if (!visible) {
-    if (host->shown) {
-      SaveNow(*host);
-      BeforeVisibilityChange();
-      const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
-      SDL_HideWindow(host->game_window);
-      host->shown = false;
+    Host* host = MainHost();
+    if (host == nullptr) return;
+    host->show_wanted = visible;
+    if (!visible) {
+        if (host->shown) {
+            SaveNow(*host);
+            BeforeVisibilityChange();
+            const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+            SDL_HideWindow(host->game_window);
+            host->shown = false;
+        }
+        return;
     }
-    return;
-  }
-  if (AnyFramePresented()) ShowGame(*host, "on request");
+    if (AnyFramePresented()) ShowGame(*host, "on request");
 }
 
 bool MakeFullscreen(std::uint32_t id, bool fullscreen) {
-  const std::optional<TableEntry> entry = Lookup(id);
-  if (!entry) return false;
-  if (!entry->game) {
-    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
-    return SDL_SetWindowFullscreen(entry->window, fullscreen);
-  }
-  Host* host = MainHost();
-  return host != nullptr && ChangeFullscreen(*host, fullscreen, "client request");
+    const std::optional<TableEntry> entry = Lookup(id);
+    if (!entry) return false;
+    if (!entry->game) {
+        const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+        return SDL_SetWindowFullscreen(entry->window, fullscreen);
+    }
+    Host* host = MainHost();
+    return host != nullptr && ChangeFullscreen(*host, fullscreen, "client request");
 }
 
 bool DispatchEvents() {
-  if (!g_initialised.load()) return false;
-  Host& host = *MainHost();
-  const std::shared_ptr<GameMouse> mouse = Mouse();
+    if (!g_initialised.load()) return false;
+    Host& host = *MainHost();
+    const std::shared_ptr<GameMouse> mouse = Mouse();
 
-  if (g_show_request.exchange(false, std::memory_order_acq_rel)) {
-    if (host.game_window == nullptr) {
-      g_show_request.store(true, std::memory_order_release);
-    } else if (host.show_wanted) {
-      ShowGame(host, "on first frame");
+    if (g_show_request.exchange(false, std::memory_order_acq_rel)) {
+        if (host.game_window == nullptr) {
+            g_show_request.store(true, std::memory_order_release);
+        } else if (host.show_wanted) {
+            ShowGame(host, "on first frame");
+        }
     }
-  }
 
-  if (host.ime != nullptr && !host.ime->Reconcile()) {
-    std::fprintf(stderr, "  [input] SDL text-input state update failed\n");
-  }
-  if (mouse != nullptr && !mouse->grab.Tick()) {
-    std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
-  }
-  if (mouse != nullptr) SendRecenter(host, *mouse);
-
-  const std::uint64_t now = SDL_GetTicksNS();
-  if (!(WantsUnthrottledPresents() && host.has_os_pumped && now - host.last_os_pump_ns < kUnthrottledPumpNs)) {
-    SDL_PumpEvents();
-    host.has_os_pumped = true;
-    host.last_os_pump_ns = now;
-  }
-
-  const std::uint32_t wake_type = g_wake_type.load();
-  SDL_Event events[64];
-  int count = 0;
-  while ((count = SDL_PeepEvents(events, 64, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST)) > 0) {
-    for (int i = 0; i < count; ++i) {
-      if (events[i].type == wake_type) continue;
-      HandleEvent(host, events[i], mouse.get());
+    if (host.ime != nullptr && !host.ime->Reconcile()) {
+        std::fprintf(stderr, "  [input] SDL text-input state update failed\n");
     }
-  }
-  NotifyFlush(host);
+    if (mouse != nullptr && !mouse->grab.Tick()) {
+        std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+    }
+    if (mouse != nullptr) SendRecenter(host, *mouse);
 
-  if (mouse != nullptr && !mouse->grab.Recentre()) {
-    std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
-  }
-  if (mouse != nullptr) SendRecenter(host, *mouse);
-  if (mouse != nullptr && mouse->x11) {
-    if (const std::optional<WindowPoint> at = mouse->grab.HeldAt()) mouse->x11->Hold(*at);
-  }
-  if (host.wanted_fullscreen && SDL_GetTicksNS() - host.wanted_since_ns >= kFullscreenSettleNs) {
-    host.wanted_fullscreen.reset();
-    CaptureGeometry(host);
-  }
-  SaveWhenQuiet(host);
+    const std::uint64_t now = SDL_GetTicksNS();
+    if (!(WantsUnthrottledPresents() && host.has_os_pumped && now - host.last_os_pump_ns < kUnthrottledPumpNs)) {
+        SDL_PumpEvents();
+        host.has_os_pumped = true;
+        host.last_os_pump_ns = now;
+    }
 
-  const std::uint64_t first = g_first_present_ns.load(std::memory_order_relaxed);
-  if (host.auto_exit_ms > 0 && !host.auto_exit_sent && first != 0 &&
-      SDL_GetTicksNS() - first >= static_cast<std::uint64_t>(host.auto_exit_ms) * 1'000'000) {
-    host.auto_exit_sent = true;
-    host.own_quit_pending = true;
-    std::fprintf(stderr, "  [window] automatic exit requested %ld ms after first present\n", host.auto_exit_ms);
-    SDL_Event quit{};
-    quit.type = SDL_EVENT_QUIT;
-    SDL_PushEvent(&quit);
-  }
+    const std::uint32_t wake_type = g_wake_type.load();
+    SDL_Event events[64];
+    int count = 0;
+    while ((count = SDL_PeepEvents(events, 64, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST)) > 0) {
+        for (int i = 0; i < count; ++i) {
+            if (events[i].type == wake_type) continue;
+            HandleEvent(host, events[i], mouse.get());
+        }
+    }
+    NotifyFlush(host);
 
-  LogPerf(host);
-  return !host.quit_requested;
+    if (mouse != nullptr && !mouse->grab.Recentre()) {
+        std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+    }
+    if (mouse != nullptr) SendRecenter(host, *mouse);
+    if (mouse != nullptr && mouse->x11) {
+        if (const std::optional<WindowPoint> at = mouse->grab.HeldAt()) mouse->x11->Hold(*at);
+    }
+    if (host.wanted_fullscreen && SDL_GetTicksNS() - host.wanted_since_ns >= kFullscreenSettleNs) {
+        host.wanted_fullscreen.reset();
+        CaptureGeometry(host);
+    }
+    SaveWhenQuiet(host);
+
+    const std::uint64_t first = g_first_present_ns.load(std::memory_order_relaxed);
+    if (host.auto_exit_ms > 0 && !host.auto_exit_sent && first != 0 &&
+        SDL_GetTicksNS() - first >= static_cast<std::uint64_t>(host.auto_exit_ms) * 1'000'000) {
+        host.auto_exit_sent = true;
+        host.own_quit_pending = true;
+        std::fprintf(stderr, "  [window] automatic exit requested %ld ms after first present\n", host.auto_exit_ms);
+        SDL_Event quit{};
+        quit.type = SDL_EVENT_QUIT;
+        SDL_PushEvent(&quit);
+    }
+
+    LogPerf(host);
+    return !host.quit_requested;
 }
 
 void SetGameTitle(std::string title) {
-  if (!g_initialised.load()) return;
-  auto held = std::make_unique<std::string>(std::move(title));
-  const auto apply = [](void* data) {
-    const std::unique_ptr<std::string> next(static_cast<std::string*>(data));
-    Host* host = MainHost();
-    if (host == nullptr) return;
-    host->title = next->empty() ? "Roblox" : *next;
-    if (host->game_window != nullptr) SDL_SetWindowTitle(host->game_window, host->title.c_str());
-  };
-  // Runs on the next event pump; the call takes the string either way.
-  if (SDL_RunOnMainThread(apply, held.get(), false)) held.release();
+    if (!g_initialised.load()) return;
+    auto held = std::make_unique<std::string>(std::move(title));
+    const auto apply = [](void* data) {
+        const std::unique_ptr<std::string> next(static_cast<std::string*>(data));
+        Host* host = MainHost();
+        if (host == nullptr) return;
+        host->title = next->empty() ? "Roblox" : *next;
+        if (host->game_window != nullptr) SDL_SetWindowTitle(host->game_window, host->title.c_str());
+    };
+    // Runs on the next event pump; the call takes the string either way.
+    if (SDL_RunOnMainThread(apply, held.get(), false)) held.release();
 }
 
 void AwaitEvents(int timeout_ms) {
-  if (g_initialised.load() && timeout_ms > 0) SDL_WaitEventTimeout(nullptr, timeout_ms);
+    if (g_initialised.load() && timeout_ms > 0) SDL_WaitEventTimeout(nullptr, timeout_ms);
 }
 
 void WakeLoop() {
-  if (!g_initialised.load()) return;
-  const std::uint32_t type = g_wake_type.load();
-  if (type == 0) return;
-  SDL_Event event{};
-  event.type = type;
-  SDL_PushEvent(&event);
+    if (!g_initialised.load()) return;
+    const std::uint32_t type = g_wake_type.load();
+    if (type == 0) return;
+    SDL_Event event{};
+    event.type = type;
+    SDL_PushEvent(&event);
 }
 
-bool WantsUnthrottledPresents() {
-  return graphics::IsUnthrottled(graphics::CurrentPresentModePolicy());
-}
+bool WantsUnthrottledPresents() { return graphics::IsUnthrottled(graphics::CurrentPresentModePolicy()); }
 
 bool HookEvents(std::optional<EventHook> hook) {
-  if (!hook) {
-    g_observer.Detach();
-    return true;
-  }
-  return g_observer.Attach(hook->fn, hook->context);
+    if (!hook) {
+        g_observer.Detach();
+        return true;
+    }
+    return g_observer.Attach(hook->fn, hook->context);
 }
 
 void HookBeforeVisibilityChange(void (*before)()) { g_before_visibility.store(before, std::memory_order_release); }
 
 bool HookMouseLock(std::optional<MouseLockHook> hook) {
-  const std::shared_ptr<GameMouse> mouse = Mouse();
-  if (!hook) {
-    if (mouse != nullptr) mouse->grab.DetachLockQuery();
-    return true;
-  }
-  return mouse != nullptr && mouse->grab.AttachLockQuery(hook->fn, hook->context);
+    const std::shared_ptr<GameMouse> mouse = Mouse();
+    if (!hook) {
+        if (mouse != nullptr) mouse->grab.DetachLockQuery();
+        return true;
+    }
+    return mouse != nullptr && mouse->grab.AttachLockQuery(hook->fn, hook->context);
 }
 
 void MarkInGame(bool in_game) {
-  if (const std::shared_ptr<GameMouse> mouse = Mouse()) mouse->grab.SetInGame(in_game);
+    if (const std::shared_ptr<GameMouse> mouse = Mouse()) mouse->grab.SetInGame(in_game);
 }
 
 void ShowRobloxCursor(CursorShape shape, CursorImagePtr image, bool hidden) {
-  if (const std::shared_ptr<GameMouse> mouse = Mouse()) mouse->grab.ReportCursor(shape, std::move(image), hidden);
+    if (const std::shared_ptr<GameMouse> mouse = Mouse()) mouse->grab.ReportCursor(shape, std::move(image), hidden);
 }
 
 bool PublishImeCaret(std::optional<ImeCaret> caret) {
-  const std::shared_ptr<ImeBridge> ime = Ime();
-  return ime != nullptr && ime->Publish(caret);
+    const std::shared_ptr<ImeBridge> ime = Ime();
+    return ime != nullptr && ime->Publish(caret);
 }
 
 bool ImeLive() {
-  const Host* host = g_initialised.load() ? MainHost() : nullptr;
-  return host != nullptr && ImeIsLive(*host);
+    const Host* host = g_initialised.load() ? MainHost() : nullptr;
+    return host != nullptr && ImeIsLive(*host);
 }
 
 void* MakeGlContext(std::uint32_t id, int major, int minor) {
-  if (!g_initialised.load()) return nullptr;
-  SDL_Window* window = SdlWindowOf(id);
-  if (window == nullptr) return nullptr;
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, major);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, minor);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-  SDL_GLContext context = SDL_GL_CreateContext(window);
-  if (context == nullptr) {
-    std::fprintf(stderr, "  [window] OpenGL %d.%d core context required; SDL_GL_CreateContext failed: %s\n", major, minor,
-                 SDL_GetError());
-    return nullptr;
-  }
-  int got_major = 0, got_minor = 0;
-  SDL_GL_GetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, &got_major);
-  SDL_GL_GetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, &got_minor);
-  std::fprintf(stderr, "  [window] OpenGL %d.%d core context created\n", got_major, got_minor);
-  return context;
+    if (!g_initialised.load()) return nullptr;
+    SDL_Window* window = SdlWindowOf(id);
+    if (window == nullptr) return nullptr;
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, major);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, minor);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GLContext context = SDL_GL_CreateContext(window);
+    if (context == nullptr) {
+        std::fprintf(stderr, "  [window] OpenGL %d.%d core context required; SDL_GL_CreateContext failed: %s\n", major,
+                     minor, SDL_GetError());
+        return nullptr;
+    }
+    int got_major = 0, got_minor = 0;
+    SDL_GL_GetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, &got_major);
+    SDL_GL_GetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, &got_minor);
+    std::fprintf(stderr, "  [window] OpenGL %d.%d core context created\n", got_major, got_minor);
+    return context;
 }
 
 void DropGlContext(void* context) {
-  if (context != nullptr) SDL_GL_DestroyContext(static_cast<SDL_GLContext>(context));
+    if (context != nullptr) SDL_GL_DestroyContext(static_cast<SDL_GLContext>(context));
 }
 
 bool BindGlContext(std::uint32_t id, void* context) {
-  if (!g_initialised.load()) return false;
-  if (context == nullptr) {
-    if (SDL_GL_MakeCurrent(nullptr, nullptr)) return true;
-    std::fprintf(stderr, "  [window] SDL_GL_MakeCurrent release failed: %s\n", SDL_GetError());
+    if (!g_initialised.load()) return false;
+    if (context == nullptr) {
+        if (SDL_GL_MakeCurrent(nullptr, nullptr)) return true;
+        std::fprintf(stderr, "  [window] SDL_GL_MakeCurrent release failed: %s\n", SDL_GetError());
+        return false;
+    }
+    SDL_Window* window = SdlWindowOf(id);
+    if (window == nullptr) return false;
+    if (SDL_GL_MakeCurrent(window, static_cast<SDL_GLContext>(context))) return true;
+    std::fprintf(stderr, "  [window] SDL_GL_MakeCurrent failed: %s\n", SDL_GetError());
     return false;
-  }
-  SDL_Window* window = SdlWindowOf(id);
-  if (window == nullptr) return false;
-  if (SDL_GL_MakeCurrent(window, static_cast<SDL_GLContext>(context))) return true;
-  std::fprintf(stderr, "  [window] SDL_GL_MakeCurrent failed: %s\n", SDL_GetError());
-  return false;
 }
 
 void* LookupGlProc(const char* name) {
-  if (!g_initialised.load() || name == nullptr || name[0] == '\0') return nullptr;
-  return reinterpret_cast<void*>(SDL_GL_GetProcAddress(name));
+    if (!g_initialised.load() || name == nullptr || name[0] == '\0') return nullptr;
+    return reinterpret_cast<void*>(SDL_GL_GetProcAddress(name));
 }
 
 namespace {
 
 std::optional<TableEntry> PresentTarget(std::uint32_t id) {
-  std::optional<TableEntry> entry = Lookup(id);
-  if (!entry && g_trace.load(std::memory_order_relaxed)) {
-    std::fprintf(stderr, "  [window] SwapBuffers skipped (window=%u)\n", id);
-  }
-  return entry;
+    std::optional<TableEntry> entry = Lookup(id);
+    if (!entry && g_trace.load(std::memory_order_relaxed)) {
+        std::fprintf(stderr, "  [window] SwapBuffers skipped (window=%u)\n", id);
+    }
+    return entry;
 }
 
 }
 
 bool PresentGl(std::uint32_t id) {
-  const PresentGate::Scope scope = g_present_gate.Enter();
-  if (!scope) return false;
-  const std::optional<TableEntry> entry = PresentTarget(id);
-  if (!entry) return false;
-  const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForPresent();
-  if (!SDL_GL_SwapWindow(entry->window)) {
-    std::fprintf(stderr, "  [window] SDL_GL_SwapWindow failed: %s\n", SDL_GetError());
-    return false;
-  }
-  return NoteFramePresented(entry->game);
+    const PresentGate::Scope scope = g_present_gate.Enter();
+    if (!scope) return false;
+    const std::optional<TableEntry> entry = PresentTarget(id);
+    if (!entry) return false;
+    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForPresent();
+    if (!SDL_GL_SwapWindow(entry->window)) {
+        std::fprintf(stderr, "  [window] SDL_GL_SwapWindow failed: %s\n", SDL_GetError());
+        return false;
+    }
+    return NoteFramePresented(entry->game);
 }
 
 bool CountPresent(std::uint32_t id) {
-  const PresentGate::Scope scope = g_present_gate.Enter();
-  if (!scope) return false;
-  const std::optional<TableEntry> entry = PresentTarget(id);
-  if (!entry) return false;
-  return NoteFramePresented(entry->game);
+    const PresentGate::Scope scope = g_present_gate.Enter();
+    if (!scope) return false;
+    const std::optional<TableEntry> entry = PresentTarget(id);
+    if (!entry) return false;
+    return NoteFramePresented(entry->game);
 }
 
 bool ChooseSwapInterval(int) {
-  const graphics::PresentModePolicy policy = graphics::CurrentPresentModePolicy();
-  int wanted = graphics::SwapIntervalFor(policy);
-  bool fell_back = false;
-  bool ok = SDL_GL_SetSwapInterval(wanted);
-  if (!ok && wanted != 1) {
-    wanted = 1;
-    fell_back = true;
-    ok = SDL_GL_SetSwapInterval(wanted);
-  }
-  if (!ok) {
-    std::fprintf(stderr, "  [window] SDL_GL_SetSwapInterval failed: %s\n", SDL_GetError());
-    return false;
-  }
-  if (!g_swap_logged.exchange(true)) {
-    std::fprintf(stderr, "  [window] present_mode=%s swap_interval=%d%s%s\n", graphics::PresentModePolicyName(policy),
-                 wanted, policy == graphics::PresentModePolicy::kMailbox ? " (OpenGL has no mailbox selection; using FIFO)" : "",
-                 fell_back ? " (driver fallback)" : "");
-  }
-  return true;
+    const graphics::PresentModePolicy policy = graphics::CurrentPresentModePolicy();
+    int wanted = graphics::SwapIntervalFor(policy);
+    bool fell_back = false;
+    bool ok = SDL_GL_SetSwapInterval(wanted);
+    if (!ok && wanted != 1) {
+        wanted = 1;
+        fell_back = true;
+        ok = SDL_GL_SetSwapInterval(wanted);
+    }
+    if (!ok) {
+        std::fprintf(stderr, "  [window] SDL_GL_SetSwapInterval failed: %s\n", SDL_GetError());
+        return false;
+    }
+    if (!g_swap_logged.exchange(true)) {
+        std::fprintf(
+            stderr, "  [window] present_mode=%s swap_interval=%d%s%s\n", graphics::PresentModePolicyName(policy),
+            wanted,
+            policy == graphics::PresentModePolicy::kMailbox ? " (OpenGL has no mailbox selection; using FIFO)" : "",
+            fell_back ? " (driver fallback)" : "");
+    }
+    return true;
 }
 
 bool AnyFramePresented() { return g_presents.load(std::memory_order_relaxed) > 0; }
 
 void Stop() {
-  g_observer.Disable();
-  g_present_gate.Deactivate();
-  if (!g_initialised.exchange(false)) return;
-  Host& host = *MainHost();
-  if (g_trace.load(std::memory_order_relaxed)) std::fprintf(stderr, "  [window] shutdown\n");
-  SaveNow(host);
-  ReleaseGameOwners(host);
-  if (host.saver != nullptr) {
-    if (const Result<void> drained = host.saver->Drain(); !drained) {
-      std::fprintf(stderr, "  [window-state] save failed: %s\n", drained.error().message.c_str());
+    g_observer.Disable();
+    g_present_gate.Deactivate();
+    if (!g_initialised.exchange(false)) return;
+    Host& host = *MainHost();
+    if (g_trace.load(std::memory_order_relaxed)) std::fprintf(stderr, "  [window] shutdown\n");
+    SaveNow(host);
+    ReleaseGameOwners(host);
+    if (host.saver != nullptr) {
+        if (const Result<void> drained = host.saver->Drain(); !drained) {
+            std::fprintf(stderr, "  [window-state] save failed: %s\n", drained.error().message.c_str());
+        }
+        host.saver.reset();
     }
-    host.saver.reset();
-  }
-  std::unordered_map<std::uint32_t, TableEntry> windows;
-  {
-    const std::lock_guard lock(g_table_mutex);
-    windows.swap(g_table);
-  }
-  g_game_id.store(0);
-  for (const auto& [id, entry] : windows) SDL_DestroyWindow(entry.window);
-  host.relative.reset();
-  platform::StopSdlApplication();
-  g_host.reset();
-  g_state_path.clear();
+    std::unordered_map<std::uint32_t, TableEntry> windows;
+    {
+        const std::lock_guard lock(g_table_mutex);
+        windows.swap(g_table);
+    }
+    g_game_id.store(0);
+    for (const auto& [id, entry] : windows) SDL_DestroyWindow(entry.window);
+    host.relative.reset();
+    platform::StopSdlApplication();
+    g_host.reset();
+    g_state_path.clear();
 }
 
 bool Running() { return g_initialised.load(); }

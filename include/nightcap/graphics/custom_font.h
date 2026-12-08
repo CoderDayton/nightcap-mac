@@ -25,9 +25,9 @@ Result<std::filesystem::path> InstallCustomFont(const std::filesystem::path& fon
 Result<void> RemoveCustomFont(const std::filesystem::path& font_dir);
 
 struct CustomFontOverlay {
-  std::filesystem::path root;
-  std::size_t fonts_linked = 0;
-  std::size_t families_rewritten = 0;
+    std::filesystem::path root;
+    std::size_t fonts_linked = 0;
+    std::size_t families_rewritten = 0;
 };
 
 Result<CustomFontOverlay> BuildCustomFontOverlay(const std::filesystem::path& font,

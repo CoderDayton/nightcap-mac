@@ -24,8 +24,8 @@ loader::HostLibrary make_libobjc();
 void attach_objc(loader::Linker& linker);
 
 struct ObjcMapReport {
-  std::size_t classes = 0, realized = 0, categories = 0, attached = 0, protocols = 0;
-  std::vector<std::string> unrealized;  // classes whose superclass is not defined yet
+    std::size_t classes = 0, realized = 0, categories = 0, attached = 0, protocols = 0;
+    std::vector<std::string> unrealized;  // classes whose superclass is not defined yet
 };
 
 // Maps the loaded images' classes without running any of their code. For

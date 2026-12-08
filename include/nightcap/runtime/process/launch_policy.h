@@ -12,8 +12,8 @@ namespace nightcap::runtime {
 inline constexpr std::string_view kKeepMimallocVariable = "NIGHTCAP_KEEP_MIMALLOC_ENV";
 
 struct LaunchPolicyReport {
-  std::vector<std::string> notes;
-  std::vector<std::string> problems;
+    std::vector<std::string> notes;
+    std::vector<std::string> problems;
 };
 
 LaunchPolicyReport ApplyLaunchPolicy();

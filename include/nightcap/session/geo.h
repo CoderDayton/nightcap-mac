@@ -29,33 +29,33 @@ std::string GeoKey(const Endpoint& server);
 std::string IpInfoUrl(const Endpoint& server);
 
 class GeoCache {
- public:
-  static constexpr std::int64_t kLifetimeSeconds = 7 * 24 * 3600;
-  static constexpr std::size_t kMaximumEntries = 512;
+public:
+    static constexpr std::int64_t kLifetimeSeconds = 7 * 24 * 3600;
+    static constexpr std::size_t kMaximumEntries = 512;
 
-  explicit GeoCache(std::filesystem::path file = {});
+    explicit GeoCache(std::filesystem::path file = {});
 
-  void Load(std::int64_t now_s);
-  std::optional<std::string> Find(const std::string& key, std::int64_t now_s) const;
-  Result<void> Store(const std::string& key, const std::string& place, std::int64_t now_s);
-  std::size_t size() const { return entries_.size(); }
+    void Load(std::int64_t now_s);
+    std::optional<std::string> Find(const std::string& key, std::int64_t now_s) const;
+    Result<void> Store(const std::string& key, const std::string& place, std::int64_t now_s);
+    std::size_t size() const { return entries_.size(); }
 
- private:
-  struct Entry {
-    std::string place;
-    std::int64_t at = 0;
-  };
+private:
+    struct Entry {
+        std::string place;
+        std::int64_t at = 0;
+    };
 
-  std::filesystem::path file_;
-  std::map<std::string, Entry, std::less<>> entries_;
+    std::filesystem::path file_;
+    std::map<std::string, Entry, std::less<>> entries_;
 };
 
 struct GeoResult {
-  std::uint64_t generation = 0;
-  Endpoint server;
-  std::string place;
-  std::string error;
-  bool cached = false;
+    std::uint64_t generation = 0;
+    Endpoint server;
+    std::string place;
+    std::string error;
+    bool cached = false;
 };
 
 using GeoFetch = std::function<Result<std::string>(const std::string& url, const std::atomic<bool>& cancel)>;
@@ -63,29 +63,29 @@ using GeoDone = std::function<void(const GeoResult&)>;
 using WallClock = std::function<std::int64_t()>;
 
 class GeoLookup {
- public:
-  GeoLookup(GeoFetch fetch, std::filesystem::path cache_file, GeoDone done, WallClock wall_clock = {});
-  ~GeoLookup();
-  GeoLookup(const GeoLookup&) = delete;
-  GeoLookup& operator=(const GeoLookup&) = delete;
+public:
+    GeoLookup(GeoFetch fetch, std::filesystem::path cache_file, GeoDone done, WallClock wall_clock = {});
+    ~GeoLookup();
+    GeoLookup(const GeoLookup&) = delete;
+    GeoLookup& operator=(const GeoLookup&) = delete;
 
-  void Request(std::uint64_t generation, const Endpoint& server);
-  void Drop();
+    void Request(std::uint64_t generation, const Endpoint& server);
+    void Drop();
 
- private:
-  void Run();
+private:
+    void Run();
 
-  GeoFetch fetch_;
-  GeoDone done_;
-  WallClock wall_clock_;
-  GeoCache cache_;
-  std::mutex lock_;
-  std::condition_variable wake_;
-  std::optional<std::pair<std::uint64_t, Endpoint>> pending_;
-  std::uint64_t newest_ = 0;
-  std::atomic<bool> cancel_{false};
-  bool stopping_ = false;
-  std::thread worker_;
+    GeoFetch fetch_;
+    GeoDone done_;
+    WallClock wall_clock_;
+    GeoCache cache_;
+    std::mutex lock_;
+    std::condition_variable wake_;
+    std::optional<std::pair<std::uint64_t, Endpoint>> pending_;
+    std::uint64_t newest_ = 0;
+    std::atomic<bool> cancel_{false};
+    bool stopping_ = false;
+    std::thread worker_;
 };
 
 }

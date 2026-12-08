@@ -15,8 +15,8 @@ namespace nightcap::auth {
 enum class ReadOutcome { kFound, kMissing };
 
 struct PrivateRead {
-  ReadOutcome outcome;
-  std::string bytes;
+    ReadOutcome outcome;
+    std::string bytes;
 };
 
 inline constexpr std::size_t kPrivateFileLimit = 1 << 20;

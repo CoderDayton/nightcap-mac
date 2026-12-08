@@ -14,14 +14,14 @@ namespace nightcap::window {
 // a turning camera looks wrong. XWarpPointer makes no raw motion, so holding
 // never turns the camera.
 class X11Pointer final {
- public:
-  explicit X11Pointer(SDL_Window* window) : window_(window) {}
+public:
+    explicit X11Pointer(SDL_Window* window) : window_(window) {}
 
-  // Moves the pointer back to `at`, in window coordinates, if it has left it.
-  bool Hold(WindowPoint at);
+    // Moves the pointer back to `at`, in window coordinates, if it has left it.
+    bool Hold(WindowPoint at);
 
- private:
-  SDL_Window* window_;
+private:
+    SDL_Window* window_;
 };
 
 }

@@ -14,12 +14,12 @@ constexpr VkImageAspectFlags kDepth = VK_IMAGE_ASPECT_DEPTH_BIT;
 constexpr VkImageAspectFlags kStencil = VK_IMAGE_ASPECT_STENCIL_BIT;
 
 struct Entry {
-  std::uint16_t mtl;
-  VkFormat format;
-  std::uint8_t bytes;  // per pixel, or per block for a compressed format
-  std::uint8_t block_width = 1;
-  std::uint8_t block_height = 1;
-  VkImageAspectFlags aspects = kColor;
+    std::uint16_t mtl;
+    VkFormat format;
+    std::uint8_t bytes;  // per pixel, or per block for a compressed format
+    std::uint8_t block_width = 1;
+    std::uint8_t block_height = 1;
+    VkImageAspectFlags aspects = kColor;
 };
 
 // Sorted by Metal value. ASTC sizes are WxH blocks of 16 bytes.
@@ -157,39 +157,39 @@ constexpr Entry kFormats[] = {
 }  // namespace
 
 std::optional<PixelFormat> FindPixelFormat(std::uint64_t mtl_pixel_format) {
-  std::size_t low = 0;
-  std::size_t high = std::size(kFormats);
-  while (low < high) {
-    const std::size_t middle = low + (high - low) / 2;
-    if (kFormats[middle].mtl < mtl_pixel_format) {
-      low = middle + 1;
-    } else {
-      high = middle;
+    std::size_t low = 0;
+    std::size_t high = std::size(kFormats);
+    while (low < high) {
+        const std::size_t middle = low + (high - low) / 2;
+        if (kFormats[middle].mtl < mtl_pixel_format) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
     }
-  }
-  if (low == std::size(kFormats) || kFormats[low].mtl != mtl_pixel_format) return std::nullopt;
-  const Entry& entry = kFormats[low];
-  PixelFormat out;
-  out.format = entry.format;
-  out.aspects = entry.aspects;
-  out.block_width = entry.block_width;
-  out.block_height = entry.block_height;
-  out.block_bytes = entry.bytes;
-  out.alpha_in_red = entry.mtl == kA8Unorm;
-  return out;
+    if (low == std::size(kFormats) || kFormats[low].mtl != mtl_pixel_format) return std::nullopt;
+    const Entry& entry = kFormats[low];
+    PixelFormat out;
+    out.format = entry.format;
+    out.aspects = entry.aspects;
+    out.block_width = entry.block_width;
+    out.block_height = entry.block_height;
+    out.block_bytes = entry.bytes;
+    out.alpha_in_red = entry.mtl == kA8Unorm;
+    return out;
 }
 
 std::optional<std::uint64_t> FindMetalFormat(VkFormat format) {
-  for (const Entry& entry : kFormats) {
-    if (entry.format == format && entry.mtl != kA8Unorm) return entry.mtl;
-  }
-  return std::nullopt;
+    for (const Entry& entry : kFormats) {
+        if (entry.format == format && entry.mtl != kA8Unorm) return entry.mtl;
+    }
+    return std::nullopt;
 }
 
 std::uint64_t LevelBytes(const PixelFormat& format, std::uint32_t width, std::uint32_t height) {
-  const std::uint64_t columns = (std::uint64_t{width} + format.block_width - 1) / format.block_width;
-  const std::uint64_t rows = (std::uint64_t{height} + format.block_height - 1) / format.block_height;
-  return columns * rows * format.block_bytes;
+    const std::uint64_t columns = (std::uint64_t{width} + format.block_width - 1) / format.block_width;
+    const std::uint64_t rows = (std::uint64_t{height} + format.block_height - 1) / format.block_height;
+    return columns * rows * format.block_bytes;
 }
 
 }  // namespace nightcap::metal

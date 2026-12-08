@@ -13,53 +13,53 @@ namespace nightcap::ui {
 LinksController::LinksController(LinkPlaces places, QObject* parent) : QObject(parent), places_(std::move(places)) {}
 
 void LinksController::Recheck() {
-  if (shown_) refresh();
+    if (shown_) refresh();
 }
 
 void LinksController::refresh() {
-  shown_ = true;
-  entry_.clear();
-  for (const std::filesystem::path& entry : places_.entries) {
-    std::error_code error;
-    if (std::filesystem::exists(entry, error)) {
-      entry_ = entry.filename().string();
-      break;
+    shown_ = true;
+    entry_.clear();
+    for (const std::filesystem::path& entry : places_.entries) {
+        std::error_code error;
+        if (std::filesystem::exists(entry, error)) {
+            entry_ = entry.filename().string();
+            break;
+        }
     }
-  }
-  const desktop::RobloxLinkDefaults now = desktop::roblox_link_defaults(places_.lookup, places_.application_dirs);
-  handled_ = !entry_.empty() && now.player == entry_ && now.deeplink == entry_;
-  other_.clear();
-  const auto someone_else = [&](const std::string& app) { return !app.empty() && app != entry_; };
-  const std::string& theirs = someone_else(now.player) ? now.player : now.deeplink;
-  if (!handled_ && someone_else(theirs)) {
-    const std::string name = desktop::desktop_entry_name(places_.application_dirs, theirs);
-    other_ = ToQString(name.empty() ? std::filesystem::path(theirs).stem().string() : name);
-  }
-  emit changed();
+    const desktop::RobloxLinkDefaults now = desktop::roblox_link_defaults(places_.lookup, places_.application_dirs);
+    handled_ = !entry_.empty() && now.player == entry_ && now.deeplink == entry_;
+    other_.clear();
+    const auto someone_else = [&](const std::string& app) { return !app.empty() && app != entry_; };
+    const std::string& theirs = someone_else(now.player) ? now.player : now.deeplink;
+    if (!handled_ && someone_else(theirs)) {
+        const std::string name = desktop::desktop_entry_name(places_.application_dirs, theirs);
+        other_ = ToQString(name.empty() ? std::filesystem::path(theirs).stem().string() : name);
+    }
+    emit changed();
 }
 
 void LinksController::set(bool on) {
-  if (entry_.empty()) return;
-  const Result<void> done = on ? desktop::set_roblox_link_default(places_.user_file, entry_)
-                               : desktop::clear_roblox_link_default(places_.user_file, entry_);
-  error_ = done ? QString() : ToQString(done.error().message);
-  refresh();
-  if (done && handled_ != on) {
-    // A list read before the user's own, such as a desktop's <desktop>-mimeapps.list, decides.
-    error_ = on ? QStringLiteral("Another mimeapps.list picks the app for Roblox links first")
-                : QStringLiteral("Another mimeapps.list still names Nightcap for Roblox links");
-    emit changed();
-  }
+    if (entry_.empty()) return;
+    const Result<void> done = on ? desktop::set_roblox_link_default(places_.user_file, entry_)
+                                 : desktop::clear_roblox_link_default(places_.user_file, entry_);
+    error_ = done ? QString() : ToQString(done.error().message);
+    refresh();
+    if (done && handled_ != on) {
+        // A list read before the user's own, such as a desktop's <desktop>-mimeapps.list, decides.
+        error_ = on ? QStringLiteral("Another mimeapps.list picks the app for Roblox links first")
+                    : QStringLiteral("Another mimeapps.list still names Nightcap for Roblox links");
+        emit changed();
+    }
 }
 
 QString LinksController::grant() const {
-  return places_.install == "flatpak" ? QString::fromLatin1(desktop::kFlatpakLinksGrant) : QString();
+    return places_.install == "flatpak" ? QString::fromLatin1(desktop::kFlatpakLinksGrant) : QString();
 }
 
 void LinksController::dismiss() {
-  if (error_.isEmpty()) return;
-  error_.clear();
-  emit changed();
+    if (error_.isEmpty()) return;
+    error_.clear();
+    emit changed();
 }
 
 }

@@ -31,61 +31,61 @@ std::string g_bundle_path;
 // NSProcessInfo.
 
 Id process_shared(Class cls, Sel) {
-  static Id instance = make_instance(cls);
-  return instance;
+    static Id instance = make_instance(cls);
+    return instance;
 }
 Id process_arguments(Id, Sel) {
-  std::vector<Id> args;
-  std::FILE* file = std::fopen("/proc/self/cmdline", "rb");
-  if (file != nullptr) {
-    std::string text;
-    int c;
-    while ((c = std::fgetc(file)) != EOF) {
-      if (c == 0) {
-        args.push_back(string_utf8(text));
-        text.clear();
-      } else {
-        text.push_back(static_cast<char>(c));
-      }
+    std::vector<Id> args;
+    std::FILE* file = std::fopen("/proc/self/cmdline", "rb");
+    if (file != nullptr) {
+        std::string text;
+        int c;
+        while ((c = std::fgetc(file)) != EOF) {
+            if (c == 0) {
+                args.push_back(string_utf8(text));
+                text.clear();
+            } else {
+                text.push_back(static_cast<char>(c));
+            }
+        }
+        std::fclose(file);
     }
-    std::fclose(file);
-  }
-  return array_from(args);
+    return array_from(args);
 }
 Id process_environment(Id, Sel) {
-  std::vector<std::pair<Id, Id>> entries;
-  for (char** e = environ; e != nullptr && *e != nullptr; ++e) {
-    const char* eq = std::strchr(*e, '=');
-    if (eq == nullptr) continue;
-    entries.emplace_back(string_utf8(std::string(*e, static_cast<std::size_t>(eq - *e))), string_utf8(eq + 1));
-  }
-  return dictionary_from(entries);
+    std::vector<std::pair<Id, Id>> entries;
+    for (char** e = environ; e != nullptr && *e != nullptr; ++e) {
+        const char* eq = std::strchr(*e, '=');
+        if (eq == nullptr) continue;
+        entries.emplace_back(string_utf8(std::string(*e, static_cast<std::size_t>(eq - *e))), string_utf8(eq + 1));
+    }
+    return dictionary_from(entries);
 }
 Id process_name(Id, Sel) {
-  std::error_code ec;
-  const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-  return string_utf8(ec ? "unknown" : exe.filename().string());
+    std::error_code ec;
+    const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    return string_utf8(ec ? "unknown" : exe.filename().string());
 }
 std::int32_t process_pid(Id, Sel) { return static_cast<std::int32_t>(getpid()); }
 Id process_host(Id, Sel) {
-  char name[256] = {};
-  gethostname(name, sizeof name - 1);
-  return string_utf8(name);
+    char name[256] = {};
+    gethostname(name, sizeof name - 1);
+    return string_utf8(name);
 }
 Id process_unique(Id, Sel) { return msg(msg(cmsg(g_classes.uuid, "UUID"), "UUIDString"), "copy"); }
 double process_uptime(Id, Sel) {
-  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 std::uint64_t process_memory(Id, Sel) {
-  return static_cast<std::uint64_t>(sysconf(_SC_PHYS_PAGES)) * static_cast<std::uint64_t>(sysconf(_SC_PAGE_SIZE));
+    return static_cast<std::uint64_t>(sysconf(_SC_PHYS_PAGES)) * static_cast<std::uint64_t>(sysconf(_SC_PAGE_SIZE));
 }
 std::uint64_t process_cores(Id, Sel) {
-  return static_cast<std::uint64_t>(ReportedCpus(static_cast<int>(sysconf(_SC_NPROCESSORS_ONLN))));
+    return static_cast<std::uint64_t>(ReportedCpus(static_cast<int>(sysconf(_SC_NPROCESSORS_ONLN))));
 }
 std::int64_t process_thermal(Id, Sel) { return 0; }
 bool process_low_power(Id, Sel) { return false; }
 struct OSVersion {
-  std::int64_t major, minor, patch;
+    std::int64_t major, minor, patch;
 };
 OSVersion process_version(Id, Sel) { return {13, 6, 0}; }
 Id process_version_string(Id, Sel) { return string_utf8("Version 13.6 (Build 22G120)"); }
@@ -94,90 +94,90 @@ bool process_at_least(Id, Sel, OSVersion v) { return v.major < 13 || (v.major ==
 // NSThread.
 
 struct ThreadState {
-  Id target = nullptr;
-  Id argument = nullptr;
-  Sel selector = nullptr;
-  std::string name;
-  std::atomic<bool> cancelled{false};
-  std::atomic<bool> started{false};
-  std::atomic<bool> finished{false};
-  double priority = 0.5;
-  std::uint64_t stack_size = 0;
+    Id target = nullptr;
+    Id argument = nullptr;
+    Sel selector = nullptr;
+    std::string name;
+    std::atomic<bool> cancelled{false};
+    std::atomic<bool> started{false};
+    std::atomic<bool> finished{false};
+    double priority = 0.5;
+    std::uint64_t stack_size = 0;
 };
 
 ThreadState& thread_of(Id self) {
-  if (state_slot(self) == nullptr) state_slot(self) = new ThreadState;
-  return *state<ThreadState>(self);
+    if (state_slot(self) == nullptr) state_slot(self) = new ThreadState;
+    return *state<ThreadState>(self);
 }
 
 Id& current_thread_slot() {
-  thread_local Id current = nullptr;
-  return current;
+    thread_local Id current = nullptr;
+    return current;
 }
 
 Id thread_current(Class cls, Sel) {
-  Id& current = current_thread_slot();
-  if (current == nullptr) current = make_instance(cls);
-  return current;
+    Id& current = current_thread_slot();
+    if (current == nullptr) current = make_instance(cls);
+    return current;
 }
 Id thread_main(Class cls, Sel) {
-  static Id main_thread = make_instance(cls);
-  return main_thread;
+    static Id main_thread = make_instance(cls);
+    return main_thread;
 }
 bool thread_is_main(Class, Sel) {
-  static const auto main_id = std::this_thread::get_id();
-  return std::this_thread::get_id() == main_id;
+    static const auto main_id = std::this_thread::get_id();
+    return std::this_thread::get_id() == main_id;
 }
 bool thread_instance_is_main(Id, Sel) { return thread_is_main(nullptr, nullptr); }
 // The client starts its worker threads before it could ask.
 bool thread_is_multithreaded(Class, Sel) { return true; }
 void thread_sleep(Class, Sel, double seconds) { std::this_thread::sleep_for(std::chrono::duration<double>(seconds)); }
 void thread_sleep_until(Class, Sel, Id date) {
-  const double seconds = msg<double>(date, "timeIntervalSinceNow");
-  if (seconds > 0) std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+    const double seconds = msg<double>(date, "timeIntervalSinceNow");
+    if (seconds > 0) std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
 }
 Id thread_name(Id self, Sel) { return string_utf8(thread_of(self).name); }
 void thread_set_name(Id self, Sel, Id name) { thread_of(self).name = name != nullptr ? utf8_of(name) : std::string(); }
 
 Id thread_init(Id self, Sel, Id target, Sel selector, Id argument) {
-  ThreadState& t = thread_of(self);
-  t.target = target != nullptr ? objc::retain(target) : nullptr;
-  t.argument = argument != nullptr ? objc::retain(argument) : nullptr;
-  t.selector = selector;
-  return self;
+    ThreadState& t = thread_of(self);
+    t.target = target != nullptr ? objc::retain(target) : nullptr;
+    t.argument = argument != nullptr ? objc::retain(argument) : nullptr;
+    t.selector = selector;
+    return self;
 }
 
 void thread_start(Id self, Sel) {
-  ThreadState& t = thread_of(self);
-  if (t.started.exchange(true)) return;
-  objc::retain(self);
-  std::thread([self] {
-    attach_thread();
-    current_thread_slot() = self;
-    ThreadState& state = thread_of(self);
-    if (state.target != nullptr && state.selector != nullptr) {
-      Id pool = cmsg(g_classes.pool, "new");
-      objc::send<void>(state.target, state.selector, state.argument);
-      msg<void>(pool, "drain");
-    }
-    state.finished = true;
-    current_thread_slot() = nullptr;
-    objc::release(self);
-  }).detach();
+    ThreadState& t = thread_of(self);
+    if (t.started.exchange(true)) return;
+    objc::retain(self);
+    std::thread([self] {
+        attach_thread();
+        current_thread_slot() = self;
+        ThreadState& state = thread_of(self);
+        if (state.target != nullptr && state.selector != nullptr) {
+            Id pool = cmsg(g_classes.pool, "new");
+            objc::send<void>(state.target, state.selector, state.argument);
+            msg<void>(pool, "drain");
+        }
+        state.finished = true;
+        current_thread_slot() = nullptr;
+        objc::release(self);
+    }).detach();
 }
 
 void thread_detach(Class cls, Sel, Sel selector, Id target, Id argument) {
-  Id thread = make_instance(cls);
-  thread_init(thread, nullptr, target, selector, argument);
-  thread_start(thread, nullptr);
-  objc::release(thread);
+    Id thread = make_instance(cls);
+    thread_init(thread, nullptr, target, selector, argument);
+    thread_start(thread, nullptr);
+    objc::release(thread);
 }
 
 void thread_cancel(Id self, Sel) { thread_of(self).cancelled = true; }
 bool thread_is_cancelled(Id self, Sel) { return thread_of(self).cancelled; }
 bool thread_is_executing(Id self, Sel) {
-  const ThreadState& t = thread_of(self);
-  return t.started && !t.finished;
+    const ThreadState& t = thread_of(self);
+    return t.started && !t.finished;
 }
 bool thread_is_finished(Id self, Sel) { return thread_of(self).finished; }
 double thread_priority(Id self, Sel) { return thread_of(self).priority; }
@@ -185,165 +185,172 @@ void thread_set_priority(Id self, Sel, double value) { thread_of(self).priority 
 std::uint64_t thread_stack_size(Id self, Sel) { return thread_of(self).stack_size; }
 void thread_set_stack_size(Id self, Sel, std::uint64_t value) { thread_of(self).stack_size = value; }
 void thread_dealloc(Id self, Sel) {
-  if (auto* t = state<ThreadState>(self)) {
-    if (t->target != nullptr) objc::release(t->target);
-    if (t->argument != nullptr) objc::release(t->argument);
-    delete t;
-  }
-  state_slot(self) = nullptr;
-  objc::instance_dispose(self);
+    if (auto* t = state<ThreadState>(self)) {
+        if (t->target != nullptr) objc::release(t->target);
+        if (t->argument != nullptr) objc::release(t->argument);
+        delete t;
+    }
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
 }
 Id thread_dictionary(Id self, Sel) {
-  static std::mutex lock;
-  static Id table = nullptr;
-  const std::lock_guard guard(lock);
-  if (table == nullptr) table = cmsg(g_classes.mutable_dictionary, "new");
-  (void)self;
-  return table;
+    static std::mutex lock;
+    static Id table = nullptr;
+    const std::lock_guard guard(lock);
+    if (table == nullptr) table = cmsg(g_classes.mutable_dictionary, "new");
+    (void)self;
+    return table;
 }
 
 // NSNotificationCenter.
 
 struct Observer {
-  Id object;
-  Sel selector;
-  Id name;
-  Id sender;
-  const void* block;
+    Id object;
+    Sel selector;
+    Id name;
+    Id sender;
+    const void* block;
 };
 struct CenterState {
-  std::recursive_mutex lock;
-  std::vector<Observer> observers;
+    std::recursive_mutex lock;
+    std::vector<Observer> observers;
 };
 
 Id notification_make(Class cls, Sel, Id name, Id object, Id info) {
-  Id self = make_instance(cls);
-  state_slot(self) = new std::array<Id, 3>{objc::retain(name), objc::retain(object), objc::retain(info)};
-  return keep(self);
+    Id self = make_instance(cls);
+    state_slot(self) = new std::array<Id, 3>{objc::retain(name), objc::retain(object), objc::retain(info)};
+    return keep(self);
 }
 Id notification_init(Id self, Sel, Id name, Id object, Id info) {
-  state_slot(self) = new std::array<Id, 3>{objc::retain(name), objc::retain(object), objc::retain(info)};
-  return self;
+    state_slot(self) = new std::array<Id, 3>{objc::retain(name), objc::retain(object), objc::retain(info)};
+    return self;
 }
 Id notification_name(Id self, Sel) { return (*state<std::array<Id, 3>>(self))[0]; }
 Id notification_object(Id self, Sel) { return (*state<std::array<Id, 3>>(self))[1]; }
 Id notification_info(Id self, Sel) { return (*state<std::array<Id, 3>>(self))[2]; }
 void notification_dealloc(Id self, Sel) {
-  if (auto* parts = state<std::array<Id, 3>>(self)) {
-    for (Id part : *parts) objc::release(part);
-    delete parts;
-  }
-  objc::instance_dispose(self);
+    if (auto* parts = state<std::array<Id, 3>>(self)) {
+        for (Id part : *parts) objc::release(part);
+        delete parts;
+    }
+    objc::instance_dispose(self);
 }
 
 CenterState& center_of(Id self) { return *state<CenterState>(self); }
 Id center_default(Class cls, Sel) {
-  static Id instance = [cls] {
-    Id self = make_instance(cls);
-    state_slot(self) = new CenterState;
-    return self;
-  }();
-  return instance;
+    static Id instance = [cls] {
+        Id self = make_instance(cls);
+        state_slot(self) = new CenterState;
+        return self;
+    }();
+    return instance;
 }
 Id center_init(Id self, Sel) {
-  state_slot(self) = new CenterState;
-  return self;
+    state_slot(self) = new CenterState;
+    return self;
 }
 void center_add(Id self, Sel, Id observer, Sel selector, Id name, Id sender) {
-  const std::lock_guard guard(center_of(self).lock);
-  center_of(self).observers.push_back({observer, selector, objc::retain(name), objc::retain(sender), nullptr});
+    const std::lock_guard guard(center_of(self).lock);
+    center_of(self).observers.push_back({observer, selector, objc::retain(name), objc::retain(sender), nullptr});
 }
 Id center_add_block(Id self, Sel, Id name, Id sender, Id, const void* block) {
-  const std::lock_guard guard(center_of(self).lock);
-  Id token = make_instance(&objc::g_nsobject_class);
-  center_of(self).observers.push_back({token, nullptr, objc::retain(name), objc::retain(sender), block_copy(block)});
-  return keep(token);
+    const std::lock_guard guard(center_of(self).lock);
+    Id token = make_instance(&objc::g_nsobject_class);
+    center_of(self).observers.push_back({token, nullptr, objc::retain(name), objc::retain(sender), block_copy(block)});
+    return keep(token);
 }
 void center_post(Id self, Sel, Id notification) {
-  Id name = msg(notification, "name");
-  Id object = msg(notification, "object");
-  std::vector<Observer> targets;
-  {
-    const std::lock_guard guard(center_of(self).lock);
-    for (const Observer& o : center_of(self).observers) {
-      if (o.name != nullptr && !equal(o.name, name)) continue;
-      if (o.sender != nullptr && o.sender != object) continue;
-      targets.push_back(o);
+    Id name = msg(notification, "name");
+    Id object = msg(notification, "object");
+    std::vector<Observer> targets;
+    {
+        const std::lock_guard guard(center_of(self).lock);
+        for (const Observer& o : center_of(self).observers) {
+            if (o.name != nullptr && !equal(o.name, name)) continue;
+            if (o.sender != nullptr && o.sender != object) continue;
+            targets.push_back(o);
+        }
     }
-  }
-  for (const Observer& o : targets) {
-    if (o.block != nullptr) call_block<void>(o.block, notification);
-    else objc::send<void>(o.object, o.selector, notification);
-  }
+    for (const Observer& o : targets) {
+        if (o.block != nullptr)
+            call_block<void>(o.block, notification);
+        else
+            objc::send<void>(o.object, o.selector, notification);
+    }
 }
-void center_post_name(Id self, Sel, Id name, Id object) { center_post(self, nullptr, notification_make(g_classes.notification, nullptr, name, object, nullptr)); }
+void center_post_name(Id self, Sel, Id name, Id object) {
+    center_post(self, nullptr, notification_make(g_classes.notification, nullptr, name, object, nullptr));
+}
 void center_post_info(Id self, Sel, Id name, Id object, Id info) {
-  center_post(self, nullptr, notification_make(g_classes.notification, nullptr, name, object, info));
+    center_post(self, nullptr, notification_make(g_classes.notification, nullptr, name, object, info));
 }
 void center_remove(Id self, Sel, Id observer) {
-  const std::lock_guard guard(center_of(self).lock);
-  auto& list = center_of(self).observers;
-  for (std::size_t i = list.size(); i-- > 0;) {
-    if (list[i].object != observer) continue;
-    objc::release(list[i].name);
-    objc::release(list[i].sender);
-    if (list[i].block != nullptr) block_release(list[i].block);
-    list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
-  }
+    const std::lock_guard guard(center_of(self).lock);
+    auto& list = center_of(self).observers;
+    for (std::size_t i = list.size(); i-- > 0;) {
+        if (list[i].object != observer) continue;
+        objc::release(list[i].name);
+        objc::release(list[i].sender);
+        if (list[i].block != nullptr) block_release(list[i].block);
+        list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
+    }
 }
 void center_remove_named(Id self, Sel, Id observer, Id, Id) { center_remove(self, nullptr, observer); }
 
 // NSFileManager.
 
 Id manager_default(Class cls, Sel) {
-  static Id instance = make_instance(cls);
-  return instance;
+    static Id instance = make_instance(cls);
+    return instance;
 }
 bool manager_exists(Id, Sel, Id path) { return access(utf8_pointer(path), F_OK) == 0; }
 bool manager_exists_dir(Id, Sel, Id path, bool* is_dir) {
-  struct stat st {};
-  if (stat(utf8_pointer(path), &st) != 0) return false;
-  if (is_dir != nullptr) *is_dir = S_ISDIR(st.st_mode);
-  return true;
+    struct stat st{};
+    if (stat(utf8_pointer(path), &st) != 0) return false;
+    if (is_dir != nullptr) *is_dir = S_ISDIR(st.st_mode);
+    return true;
 }
 bool manager_readable(Id, Sel, Id path) { return access(utf8_pointer(path), R_OK) == 0; }
 bool manager_writable(Id, Sel, Id path) { return access(utf8_pointer(path), W_OK) == 0; }
 bool manager_executable(Id, Sel, Id path) { return access(utf8_pointer(path), X_OK) == 0; }
 bool manager_create_dir(Id, Sel, Id path, bool intermediates, Id, Id* error) {
-  if (error != nullptr) *error = nullptr;
-  std::error_code ec;
-  if (intermediates) std::filesystem::create_directories(utf8_pointer(path), ec);
-  else std::filesystem::create_directory(utf8_pointer(path), ec);
-  return !ec;
+    if (error != nullptr) *error = nullptr;
+    std::error_code ec;
+    if (intermediates)
+        std::filesystem::create_directories(utf8_pointer(path), ec);
+    else
+        std::filesystem::create_directory(utf8_pointer(path), ec);
+    return !ec;
 }
 bool manager_remove(Id, Sel, Id path, Id* error) {
-  if (error != nullptr) *error = nullptr;
-  std::error_code ec;
-  std::filesystem::remove_all(utf8_pointer(path), ec);
-  return !ec;
+    if (error != nullptr) *error = nullptr;
+    std::error_code ec;
+    std::filesystem::remove_all(utf8_pointer(path), ec);
+    return !ec;
 }
 bool manager_move(Id, Sel, Id from, Id to, Id* error) {
-  if (error != nullptr) *error = nullptr;
-  std::error_code ec;
-  std::filesystem::rename(utf8_pointer(from), utf8_pointer(to), ec);
-  return !ec;
+    if (error != nullptr) *error = nullptr;
+    std::error_code ec;
+    std::filesystem::rename(utf8_pointer(from), utf8_pointer(to), ec);
+    return !ec;
 }
 bool manager_copy(Id, Sel, Id from, Id to, Id* error) {
-  if (error != nullptr) *error = nullptr;
-  std::error_code ec;
-  std::filesystem::copy(utf8_pointer(from), utf8_pointer(to), std::filesystem::copy_options::recursive, ec);
-  return !ec;
+    if (error != nullptr) *error = nullptr;
+    std::error_code ec;
+    std::filesystem::copy(utf8_pointer(from), utf8_pointer(to), std::filesystem::copy_options::recursive, ec);
+    return !ec;
 }
 Id manager_contents(Id, Sel, Id path, Id* error) {
-  if (error != nullptr) *error = nullptr;
-  std::error_code ec;
-  std::vector<Id> names;
-  for (const auto& entry : std::filesystem::directory_iterator(utf8_pointer(path), ec)) names.push_back(string_utf8(entry.path().filename().string()));
-  return ec ? nullptr : array_from(names);
+    if (error != nullptr) *error = nullptr;
+    std::error_code ec;
+    std::vector<Id> names;
+    for (const auto& entry : std::filesystem::directory_iterator(utf8_pointer(path), ec))
+        names.push_back(string_utf8(entry.path().filename().string()));
+    return ec ? nullptr : array_from(names);
 }
 Id manager_cwd(Id, Sel) {
-  char buffer[4096];
-  return getcwd(buffer, sizeof buffer) != nullptr ? string_utf8(buffer) : nullptr;
+    char buffer[4096];
+    return getcwd(buffer, sizeof buffer) != nullptr ? string_utf8(buffer) : nullptr;
 }
 
 // NSInputStream exists so guest subclasses can sit on it; reads report end of stream.
@@ -356,119 +363,121 @@ std::int64_t stream_status(Id, Sel) { return 0; }
 }  // namespace
 
 std::string main_bundle_root() {
-  const std::lock_guard guard(g_bundle_lock);
-  if (!g_bundle_path.empty()) return g_bundle_path;
-  std::error_code ec;
-  const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-  return ec ? "/" : exe.parent_path().string();
+    const std::lock_guard guard(g_bundle_lock);
+    if (!g_bundle_path.empty()) return g_bundle_path;
+    std::error_code ec;
+    const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    return ec ? "/" : exe.parent_path().string();
 }
 
 Id search_path(std::int64_t directory) {
-  const char* home = std::getenv("HOME");
-  const std::string base = home != nullptr ? home : "/tmp";
-  switch (directory) {
+    const char* home = std::getenv("HOME");
+    const std::string base = home != nullptr ? home : "/tmp";
+    switch (directory) {
     case 5: return string_utf8(base + "/Library");
     case 9: return string_utf8(base + "/Documents");
     case 13: return string_utf8(base + "/Library/Caches");
     case 14: return string_utf8(base + "/Library/Application Support");
     default: return string_utf8(base);
-  }
+    }
 }
 
 void define_system() {
-  Class root = &objc::g_nsobject_class;
-  g_classes.process_info = Builder("NSProcessInfo", root)
-                               .cmethod("processInfo", process_shared)
-                               .method("arguments", process_arguments)
-                               .method("environment", process_environment)
-                               .method("processName", process_name)
-                               .method("processIdentifier", process_pid)
-                               .method("hostName", process_host)
-                               .method("globallyUniqueString", process_unique)
-                               .method("systemUptime", process_uptime)
-                               .method("physicalMemory", process_memory)
-                               .method("activeProcessorCount", process_cores)
-                               .method("processorCount", process_cores)
-                               .method("thermalState", process_thermal)
-                               .method("isLowPowerModeEnabled", process_low_power)
-                               .method("operatingSystemVersion", process_version, "{_NSOperatingSystemVersion=qqq}16@0:8")
-                               .method("operatingSystemVersionString", process_version_string)
-                               .method("isOperatingSystemAtLeastVersion:", process_at_least, "c40@0:8{_NSOperatingSystemVersion=qqq}16")
-                               .finish();
-  g_classes.thread = Builder("NSThread", root)
-                         .ivar("_impl")
-                         .cmethod("currentThread", thread_current)
-                         .cmethod("detachNewThreadSelector:toTarget:withObject:", thread_detach)
-                         .cmethod("mainThread", thread_main)
-                         .cmethod("isMainThread", thread_is_main)
-                         .cmethod("isMultiThreaded", thread_is_multithreaded)
-                         .cmethod("sleepForTimeInterval:", thread_sleep)
-                         .cmethod("sleepUntilDate:", thread_sleep_until)
-                         .method("isMainThread", thread_instance_is_main)
-                         .method("name", thread_name)
-                         .method("setName:", thread_set_name)
-                         .method("initWithTarget:selector:object:", thread_init)
-                         .method("start", thread_start)
-                         .method("cancel", thread_cancel)
-                         .method("isCancelled", thread_is_cancelled)
-                         .method("isExecuting", thread_is_executing)
-                         .method("isFinished", thread_is_finished)
-                         .method("threadPriority", thread_priority)
-                         .method("setThreadPriority:", thread_set_priority)
-                         .method("stackSize", thread_stack_size)
-                         .method("setStackSize:", thread_set_stack_size)
-                         .method("dealloc", thread_dealloc)
-                         .method("threadDictionary", thread_dictionary)
-                         .finish();
-  g_classes.notification = Builder("NSNotification", root)
-                               .ivar("_impl")
-                               .cmethod("notificationWithName:object:userInfo:", notification_make)
-                               .method("initWithName:object:userInfo:", notification_init)
-                               .method("name", notification_name)
-                               .method("object", notification_object)
-                               .method("userInfo", notification_info)
-                               .method("dealloc", notification_dealloc)
-                               .finish();
-  g_classes.notification_center = Builder("NSNotificationCenter", root)
-                                      .ivar("_impl")
-                                      .cmethod("defaultCenter", center_default)
-                                      .method("init", center_init)
-                                      .method("addObserver:selector:name:object:", center_add, "v48@0:8@16:24@32@40")
-                                      .method("addObserverForName:object:queue:usingBlock:", center_add_block)
-                                      .method("postNotification:", center_post)
-                                      .method("postNotificationName:object:", center_post_name)
-                                      .method("postNotificationName:object:userInfo:", center_post_info)
-                                      .method("removeObserver:", center_remove)
-                                      .method("removeObserver:name:object:", center_remove_named)
-                                      .finish();
-  g_classes.file_manager = Builder("NSFileManager", root)
-                               .cmethod("defaultManager", manager_default)
-                               .method("fileExistsAtPath:", manager_exists)
-                               .method("fileExistsAtPath:isDirectory:", manager_exists_dir)
-                               .method("isReadableFileAtPath:", manager_readable)
-                               .method("isWritableFileAtPath:", manager_writable)
-                               .method("isExecutableFileAtPath:", manager_executable)
-                               .method("createDirectoryAtPath:withIntermediateDirectories:attributes:error:", manager_create_dir)
-                               .method("removeItemAtPath:error:", manager_remove)
-                               .method("moveItemAtPath:toPath:error:", manager_move)
-                               .method("copyItemAtPath:toPath:error:", manager_copy)
-                               .method("contentsOfDirectoryAtPath:error:", manager_contents)
-                               .method("currentDirectoryPath", manager_cwd)
-                               .finish();
-  g_classes.input_stream = Builder("NSInputStream", root)
-                               .method("read:maxLength:", stream_read)
-                               .method("hasBytesAvailable", stream_has_bytes)
-                               .method("open", stream_noop)
-                               .method("close", stream_noop)
-                               .method("streamStatus", stream_status)
-                               .finish();
+    Class root = &objc::g_nsobject_class;
+    g_classes.process_info =
+        Builder("NSProcessInfo", root)
+            .cmethod("processInfo", process_shared)
+            .method("arguments", process_arguments)
+            .method("environment", process_environment)
+            .method("processName", process_name)
+            .method("processIdentifier", process_pid)
+            .method("hostName", process_host)
+            .method("globallyUniqueString", process_unique)
+            .method("systemUptime", process_uptime)
+            .method("physicalMemory", process_memory)
+            .method("activeProcessorCount", process_cores)
+            .method("processorCount", process_cores)
+            .method("thermalState", process_thermal)
+            .method("isLowPowerModeEnabled", process_low_power)
+            .method("operatingSystemVersion", process_version, "{_NSOperatingSystemVersion=qqq}16@0:8")
+            .method("operatingSystemVersionString", process_version_string)
+            .method("isOperatingSystemAtLeastVersion:", process_at_least, "c40@0:8{_NSOperatingSystemVersion=qqq}16")
+            .finish();
+    g_classes.thread = Builder("NSThread", root)
+                           .ivar("_impl")
+                           .cmethod("currentThread", thread_current)
+                           .cmethod("detachNewThreadSelector:toTarget:withObject:", thread_detach)
+                           .cmethod("mainThread", thread_main)
+                           .cmethod("isMainThread", thread_is_main)
+                           .cmethod("isMultiThreaded", thread_is_multithreaded)
+                           .cmethod("sleepForTimeInterval:", thread_sleep)
+                           .cmethod("sleepUntilDate:", thread_sleep_until)
+                           .method("isMainThread", thread_instance_is_main)
+                           .method("name", thread_name)
+                           .method("setName:", thread_set_name)
+                           .method("initWithTarget:selector:object:", thread_init)
+                           .method("start", thread_start)
+                           .method("cancel", thread_cancel)
+                           .method("isCancelled", thread_is_cancelled)
+                           .method("isExecuting", thread_is_executing)
+                           .method("isFinished", thread_is_finished)
+                           .method("threadPriority", thread_priority)
+                           .method("setThreadPriority:", thread_set_priority)
+                           .method("stackSize", thread_stack_size)
+                           .method("setStackSize:", thread_set_stack_size)
+                           .method("dealloc", thread_dealloc)
+                           .method("threadDictionary", thread_dictionary)
+                           .finish();
+    g_classes.notification = Builder("NSNotification", root)
+                                 .ivar("_impl")
+                                 .cmethod("notificationWithName:object:userInfo:", notification_make)
+                                 .method("initWithName:object:userInfo:", notification_init)
+                                 .method("name", notification_name)
+                                 .method("object", notification_object)
+                                 .method("userInfo", notification_info)
+                                 .method("dealloc", notification_dealloc)
+                                 .finish();
+    g_classes.notification_center = Builder("NSNotificationCenter", root)
+                                        .ivar("_impl")
+                                        .cmethod("defaultCenter", center_default)
+                                        .method("init", center_init)
+                                        .method("addObserver:selector:name:object:", center_add, "v48@0:8@16:24@32@40")
+                                        .method("addObserverForName:object:queue:usingBlock:", center_add_block)
+                                        .method("postNotification:", center_post)
+                                        .method("postNotificationName:object:", center_post_name)
+                                        .method("postNotificationName:object:userInfo:", center_post_info)
+                                        .method("removeObserver:", center_remove)
+                                        .method("removeObserver:name:object:", center_remove_named)
+                                        .finish();
+    g_classes.file_manager =
+        Builder("NSFileManager", root)
+            .cmethod("defaultManager", manager_default)
+            .method("fileExistsAtPath:", manager_exists)
+            .method("fileExistsAtPath:isDirectory:", manager_exists_dir)
+            .method("isReadableFileAtPath:", manager_readable)
+            .method("isWritableFileAtPath:", manager_writable)
+            .method("isExecutableFileAtPath:", manager_executable)
+            .method("createDirectoryAtPath:withIntermediateDirectories:attributes:error:", manager_create_dir)
+            .method("removeItemAtPath:error:", manager_remove)
+            .method("moveItemAtPath:toPath:error:", manager_move)
+            .method("copyItemAtPath:toPath:error:", manager_copy)
+            .method("contentsOfDirectoryAtPath:error:", manager_contents)
+            .method("currentDirectoryPath", manager_cwd)
+            .finish();
+    g_classes.input_stream = Builder("NSInputStream", root)
+                                 .method("read:maxLength:", stream_read)
+                                 .method("hasBytesAvailable", stream_has_bytes)
+                                 .method("open", stream_noop)
+                                 .method("close", stream_noop)
+                                 .method("streamStatus", stream_status)
+                                 .finish();
 }
 
 }  // namespace nightcap::darwin::fnd
 
 namespace nightcap::darwin {
 void set_main_bundle_path(std::string path) {
-  const std::lock_guard guard(fnd::g_bundle_lock);
-  fnd::g_bundle_path = std::move(path);
+    const std::lock_guard guard(fnd::g_bundle_lock);
+    fnd::g_bundle_path = std::move(path);
 }
 }  // namespace nightcap::darwin

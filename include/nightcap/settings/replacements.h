@@ -16,11 +16,11 @@ namespace nightcap::settings {
 enum class ReplacementKind { kCursor, kSound };
 
 struct ReplacementSlot {
-  std::string_view id;
-  std::string_view label;
-  ReplacementKind kind;
-  // Roblox's own names for it, under the slot kind's folders.
-  std::span<const std::string_view> stock_names;
+    std::string_view id;
+    std::string_view label;
+    ReplacementKind kind;
+    // Roblox's own names for it, under the slot kind's folders.
+    std::span<const std::string_view> stock_names;
 };
 
 std::span<const ReplacementSlot> ReplacementSlots();
@@ -36,8 +36,8 @@ Result<std::filesystem::path> InstallReplacement(const std::filesystem::path& st
 Result<void> RemoveReplacement(const std::filesystem::path& store, const ReplacementSlot& slot);
 
 struct ReplacementOverlay {
-  std::filesystem::path guest;
-  std::filesystem::path host;
+    std::filesystem::path guest;
+    std::filesystem::path host;
 };
 
 // Every client file under `resources` that a picked file stands in for.

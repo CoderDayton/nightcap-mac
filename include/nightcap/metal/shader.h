@@ -25,48 +25,48 @@ namespace nightcap::metal {
 std::uint64_t BitcodeFingerprint(std::span<const std::byte> bitcode);
 
 class Function final {
- public:
-  struct Compiled {
-    air::EntryPoint entry;
-    VkShaderModule module = VK_NULL_HANDLE;
-  };
+public:
+    struct Compiled {
+        air::EntryPoint entry;
+        VkShaderModule module = VK_NULL_HANDLE;
+    };
 
-  ~Function();
-  Function(const Function&) = delete;
-  Function& operator=(const Function&) = delete;
+    ~Function();
+    Function(const Function&) = delete;
+    Function& operator=(const Function&) = delete;
 
-  const std::string& name() const { return source_.name; }
-  air::Stage stage() const { return source_.stage; }
-  // FNV-1a of the function's bitcode: the same shader across runs.
-  std::uint64_t Fingerprint() const;
-  // Translated to SPIR-V on first use, from any thread. The result is kept,
-  // a failure included: the client makes thousands of functions and uses
-  // few.
-  Result<const Compiled*> Compile();
+    const std::string& name() const { return source_.name; }
+    air::Stage stage() const { return source_.stage; }
+    // FNV-1a of the function's bitcode: the same shader across runs.
+    std::uint64_t Fingerprint() const;
+    // Translated to SPIR-V on first use, from any thread. The result is kept,
+    // a failure included: the client makes thousands of functions and uses
+    // few.
+    Result<const Compiled*> Compile();
 
- private:
-  friend class Library;
-  Function() = default;
+private:
+    friend class Library;
+    Function() = default;
 
-  std::shared_ptr<Device> device_;
-  std::shared_ptr<const std::vector<std::byte>> data_;
-  air::LibraryFunction source_;
-  std::mutex lock_;
-  std::optional<Result<Compiled>> compiled_;
+    std::shared_ptr<Device> device_;
+    std::shared_ptr<const std::vector<std::byte>> data_;
+    air::LibraryFunction source_;
+    std::mutex lock_;
+    std::optional<Result<Compiled>> compiled_;
 };
 
 class Library final {
- public:
-  static Result<std::shared_ptr<Library>> Create(std::shared_ptr<Device> device, std::span<const std::byte> data);
+public:
+    static Result<std::shared_ptr<Library>> Create(std::shared_ptr<Device> device, std::span<const std::byte> data);
 
-  const std::vector<std::shared_ptr<Function>>& functions() const { return functions_; }
-  // Null when the library has no such function.
-  std::shared_ptr<Function> Find(std::string_view name) const;
+    const std::vector<std::shared_ptr<Function>>& functions() const { return functions_; }
+    // Null when the library has no such function.
+    std::shared_ptr<Function> Find(std::string_view name) const;
 
- private:
-  Library() = default;
+private:
+    Library() = default;
 
-  std::vector<std::shared_ptr<Function>> functions_;
+    std::vector<std::shared_ptr<Function>> functions_;
 };
 
 }

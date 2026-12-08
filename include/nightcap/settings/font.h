@@ -12,8 +12,8 @@
 namespace nightcap::settings {
 
 struct InstalledFont {
-  std::filesystem::path file;
-  std::string family;
+    std::filesystem::path file;
+    std::string family;
 };
 
 Result<std::string> FontFamily(const std::filesystem::path& file);

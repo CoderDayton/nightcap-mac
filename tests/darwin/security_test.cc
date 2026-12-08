@@ -24,92 +24,95 @@ constexpr int kDuplicate = -25299, kNotFound = -25300, kUnimplemented = -4, kPar
 
 // Every test sees an empty keychain in its own data directory.
 class DarwinSecurity : public ::testing::Test {
- protected:
-  void SetUp() override {
-    directory_ = std::filesystem::temp_directory_path() / ("nightcap-keychain-" + std::to_string(::getpid()) + "-" +
-                                                          ::testing::UnitTest::GetInstance()->current_test_info()->name());
-    std::filesystem::remove_all(directory_);
-    std::filesystem::create_directories(directory_);
-    ::setenv("XDG_DATA_HOME", directory_.c_str(), 1);
-    attach_thread();
-    linker_ = new loader::Linker({});
-    linker_->add_host_library(make_libsystem());
-    linker_->add_host_library(make_libobjc());
-    linker_->add_host_library(make_foundation());
-    linker_->add_host_library(make_corefoundation());
-    linker_->add_host_library(make_security());
-    linker_->add_host_library(make_coretext());
-    attach_objc(*linker_);
-    const Result<void> loaded = linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "security_probe");
-    ASSERT_TRUE(loaded) << loaded.error().message;
-    set_loaded_images(linker_->images());
-    set_linker(linker_);
-    char* argv[] = {const_cast<char*>("security_probe"), nullptr};
-    char* envp[] = {nullptr};
-    ASSERT_TRUE(linker_->run_initializers(1, argv, envp));
-  }
+protected:
+    void SetUp() override {
+        directory_ =
+            std::filesystem::temp_directory_path() / ("nightcap-keychain-" + std::to_string(::getpid()) + "-" +
+                                                      ::testing::UnitTest::GetInstance()->current_test_info()->name());
+        std::filesystem::remove_all(directory_);
+        std::filesystem::create_directories(directory_);
+        ::setenv("XDG_DATA_HOME", directory_.c_str(), 1);
+        attach_thread();
+        linker_ = new loader::Linker({});
+        linker_->add_host_library(make_libsystem());
+        linker_->add_host_library(make_libobjc());
+        linker_->add_host_library(make_foundation());
+        linker_->add_host_library(make_corefoundation());
+        linker_->add_host_library(make_security());
+        linker_->add_host_library(make_coretext());
+        attach_objc(*linker_);
+        const Result<void> loaded =
+            linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "security_probe");
+        ASSERT_TRUE(loaded) << loaded.error().message;
+        set_loaded_images(linker_->images());
+        set_linker(linker_);
+        char* argv[] = {const_cast<char*>("security_probe"), nullptr};
+        char* envp[] = {nullptr};
+        ASSERT_TRUE(linker_->run_initializers(1, argv, envp));
+    }
 
-  void TearDown() override { std::filesystem::remove_all(directory_); }
+    void TearDown() override { std::filesystem::remove_all(directory_); }
 
-  int add(const char* account, const char* secret, int accessible = 1) {
-    return probe<int (*)(const char*, const char*, int)>(linker_, "_probe_add")(account, secret, accessible);
-  }
-  int read(const char* account, std::string& out, int want_data = 1) {
-    char buffer[256] = {};
-    const int status = probe<int (*)(const char*, char*, int, int)>(linker_, "_probe_read")(account, buffer, sizeof buffer, want_data);
-    out = buffer;
-    return status;
-  }
-  int remove(const char* account) { return probe<int (*)(const char*)>(linker_, "_probe_delete")(account); }
-  int call(const char* name) { return probe<int (*)()>(linker_, name)(); }
-  std::filesystem::path store() const { return directory_ / "nightcap" / "keychain"; }
+    int add(const char* account, const char* secret, int accessible = 1) {
+        return probe<int (*)(const char*, const char*, int)>(linker_, "_probe_add")(account, secret, accessible);
+    }
+    int read(const char* account, std::string& out, int want_data = 1) {
+        char buffer[256] = {};
+        const int status = probe<int (*)(const char*, char*, int, int)>(linker_, "_probe_read")(
+            account, buffer, sizeof buffer, want_data);
+        out = buffer;
+        return status;
+    }
+    int remove(const char* account) { return probe<int (*)(const char*)>(linker_, "_probe_delete")(account); }
+    int call(const char* name) { return probe<int (*)()>(linker_, name)(); }
+    std::filesystem::path store() const { return directory_ / "nightcap" / "keychain"; }
 
-  loader::Linker* linker_ = nullptr;
-  std::filesystem::path directory_;
+    loader::Linker* linker_ = nullptr;
+    std::filesystem::path directory_;
 };
 
 TEST_F(DarwinSecurity, AddedItemsAreReadBack) {
-  EXPECT_EQ(add("token", "s3cret"), 0);
-  std::string secret;
-  EXPECT_EQ(read("token", secret), 0);
-  EXPECT_EQ(secret, "s3cret");
+    EXPECT_EQ(add("token", "s3cret"), 0);
+    std::string secret;
+    EXPECT_EQ(read("token", secret), 0);
+    EXPECT_EQ(secret, "s3cret");
 }
 
 TEST_F(DarwinSecurity, AnEmptySecretIsStoredAndReadBack) {
-  EXPECT_EQ(add("empty", ""), 0);
-  std::string secret = "x";
-  EXPECT_EQ(read("empty", secret), 0);
-  EXPECT_EQ(secret, "");
+    EXPECT_EQ(add("empty", ""), 0);
+    std::string secret = "x";
+    EXPECT_EQ(read("empty", secret), 0);
+    EXPECT_EQ(secret, "");
 }
 
 TEST_F(DarwinSecurity, AddingTheSameAccountAgainIsADuplicate) {
-  EXPECT_EQ(add("token", "one"), 0);
-  EXPECT_EQ(add("token", "two"), kDuplicate);
-  std::string secret;
-  EXPECT_EQ(read("token", secret), 0);
-  EXPECT_EQ(secret, "one");
+    EXPECT_EQ(add("token", "one"), 0);
+    EXPECT_EQ(add("token", "two"), kDuplicate);
+    std::string secret;
+    EXPECT_EQ(read("token", secret), 0);
+    EXPECT_EQ(secret, "one");
 }
 
 TEST_F(DarwinSecurity, ALookupWithoutReturnDataOnlyReportsPresence) {
-  EXPECT_EQ(add("token", "one", 0), 0);
-  std::string secret;
-  EXPECT_EQ(read("token", secret, 0), 0);
-  EXPECT_EQ(read("other", secret, 0), kNotFound);
+    EXPECT_EQ(add("token", "one", 0), 0);
+    std::string secret;
+    EXPECT_EQ(read("token", secret, 0), 0);
+    EXPECT_EQ(read("other", secret, 0), kNotFound);
 }
 
 TEST_F(DarwinSecurity, MissingItemsAreNotFound) {
-  std::string secret;
-  EXPECT_EQ(read("nobody", secret), kNotFound);
-  EXPECT_EQ(remove("nobody"), kNotFound);
+    std::string secret;
+    EXPECT_EQ(read("nobody", secret), kNotFound);
+    EXPECT_EQ(remove("nobody"), kNotFound);
 }
 
 TEST_F(DarwinSecurity, DeletingRemovesTheItem) {
-  EXPECT_EQ(add("token", "one"), 0);
-  EXPECT_EQ(remove("token"), 0);
-  std::string secret;
-  EXPECT_EQ(read("token", secret), kNotFound);
-  EXPECT_EQ(remove("token"), kNotFound);
-  EXPECT_EQ(add("token", "two"), 0);
+    EXPECT_EQ(add("token", "one"), 0);
+    EXPECT_EQ(remove("token"), 0);
+    std::string secret;
+    EXPECT_EQ(read("token", secret), kNotFound);
+    EXPECT_EQ(remove("token"), kNotFound);
+    EXPECT_EQ(add("token", "two"), 0);
 }
 
 TEST_F(DarwinSecurity, OtherItemClassesAreRefused) { EXPECT_EQ(call("_probe_other_class"), kUnimplemented); }
@@ -117,57 +120,58 @@ TEST_F(DarwinSecurity, OtherItemClassesAreRefused) { EXPECT_EQ(call("_probe_othe
 TEST_F(DarwinSecurity, AQueryWithoutAnAccountIsABadParameter) { EXPECT_EQ(call("_probe_missing_account"), kParam); }
 
 TEST_F(DarwinSecurity, ItemsAreWrittenToAPrivateFile) {
-  EXPECT_EQ(add("token", "persisted"), 0);
-  struct stat info {};
-  ASSERT_EQ(::stat(store().c_str(), &info), 0);
-  EXPECT_EQ(info.st_mode & 0777, 0600u);
-  std::ifstream file(store());
-  std::stringstream text;
-  text << file.rdbuf();
-  EXPECT_NE(text.str().find("746f6b656e 706572736973746564"), std::string::npos) << text.str();
-  EXPECT_FALSE(std::filesystem::exists(store().string() + ".tmp"));
+    EXPECT_EQ(add("token", "persisted"), 0);
+    struct stat info{};
+    ASSERT_EQ(::stat(store().c_str(), &info), 0);
+    EXPECT_EQ(info.st_mode & 0777, 0600u);
+    std::ifstream file(store());
+    std::stringstream text;
+    text << file.rdbuf();
+    EXPECT_NE(text.str().find("746f6b656e 706572736973746564"), std::string::npos) << text.str();
+    EXPECT_FALSE(std::filesystem::exists(store().string() + ".tmp"));
 }
 
 TEST_F(DarwinSecurity, AStoreFromAnEarlierRunIsReadAndUnreadableLinesAreSkipped) {
-  std::filesystem::create_directories(store().parent_path());
-  std::ofstream(store()) << "746f6b656e 706572736973746564 -\nnot-hex zz\n6f74686572 6162 -\n";
-  std::string secret;
-  EXPECT_EQ(read("token", secret), 0);
-  EXPECT_EQ(secret, "persisted");
-  EXPECT_EQ(read("other", secret), 0);
-  EXPECT_EQ(secret, "ab");
-  EXPECT_EQ(remove("token"), 0);
-  EXPECT_EQ(read("token", secret), kNotFound);
-  EXPECT_EQ(read("other", secret), 0);
+    std::filesystem::create_directories(store().parent_path());
+    std::ofstream(store()) << "746f6b656e 706572736973746564 -\nnot-hex zz\n6f74686572 6162 -\n";
+    std::string secret;
+    EXPECT_EQ(read("token", secret), 0);
+    EXPECT_EQ(secret, "persisted");
+    EXPECT_EQ(read("other", secret), 0);
+    EXPECT_EQ(secret, "ab");
+    EXPECT_EQ(remove("token"), 0);
+    EXPECT_EQ(read("token", secret), kNotFound);
+    EXPECT_EQ(read("other", secret), 0);
 }
 
 TEST_F(DarwinSecurity, AFailedWriteLeavesTheTableUnchanged) {
-  std::filesystem::create_directories(store().parent_path());
-  std::filesystem::create_directory(store());  // a directory where the file belongs: rename fails
-  EXPECT_EQ(add("token", "one"), -36);
-  std::string secret;
-  EXPECT_EQ(read("token", secret), kNotFound);
+    std::filesystem::create_directories(store().parent_path());
+    std::filesystem::create_directory(store());  // a directory where the file belongs: rename fails
+    EXPECT_EQ(add("token", "one"), -36);
+    std::string secret;
+    EXPECT_EQ(read("token", secret), kNotFound);
 }
 
 // Talks to the desktop's Secret Service and may prompt to unlock it, so it only runs on request.
 TEST_F(DarwinSecurity, TheDesktopKeyringHoldsItemsWhenAskedTo) {
-  if (std::getenv("NIGHTCAP_KEYRING_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_KEYRING_TEST=1 to use the desktop keyring";
-  ::setenv("NIGHTCAP_KEYRING", "1", 1);
-  const std::string account = "nightcap-test-" + std::to_string(::getpid());
-  std::string secret;
-  EXPECT_EQ(read(account.c_str(), secret), kNotFound);
-  EXPECT_EQ(add(account.c_str(), "kept in the keyring"), 0);
-  EXPECT_EQ(add(account.c_str(), "again"), kDuplicate);
-  EXPECT_EQ(read(account.c_str(), secret), 0);
-  EXPECT_EQ(secret, "kept in the keyring");
-  EXPECT_FALSE(std::filesystem::exists(store())) << "nothing is written to the private file";
-  EXPECT_EQ(remove(account.c_str()), 0);
-  EXPECT_EQ(remove(account.c_str()), kNotFound);
-  EXPECT_EQ(add(account.c_str(), ""), 0);
-  EXPECT_EQ(read(account.c_str(), secret), 0);
-  EXPECT_EQ(secret, "");
-  EXPECT_EQ(remove(account.c_str()), 0);
-  ::unsetenv("NIGHTCAP_KEYRING");
+    if (std::getenv("NIGHTCAP_KEYRING_TEST") == nullptr)
+        GTEST_SKIP() << "set NIGHTCAP_KEYRING_TEST=1 to use the desktop keyring";
+    ::setenv("NIGHTCAP_KEYRING", "1", 1);
+    const std::string account = "nightcap-test-" + std::to_string(::getpid());
+    std::string secret;
+    EXPECT_EQ(read(account.c_str(), secret), kNotFound);
+    EXPECT_EQ(add(account.c_str(), "kept in the keyring"), 0);
+    EXPECT_EQ(add(account.c_str(), "again"), kDuplicate);
+    EXPECT_EQ(read(account.c_str(), secret), 0);
+    EXPECT_EQ(secret, "kept in the keyring");
+    EXPECT_FALSE(std::filesystem::exists(store())) << "nothing is written to the private file";
+    EXPECT_EQ(remove(account.c_str()), 0);
+    EXPECT_EQ(remove(account.c_str()), kNotFound);
+    EXPECT_EQ(add(account.c_str(), ""), 0);
+    EXPECT_EQ(read(account.c_str(), secret), 0);
+    EXPECT_EQ(secret, "");
+    EXPECT_EQ(remove(account.c_str()), 0);
+    ::unsetenv("NIGHTCAP_KEYRING");
 }
 
 TEST_F(DarwinSecurity, CoreTextTypeIdsAreDistinct) { EXPECT_EQ(call("_probe_coretext_ids"), 1); }

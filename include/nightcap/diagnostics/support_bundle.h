@@ -28,9 +28,9 @@ inline constexpr std::size_t kDefaultSupportLogBytes = 256 * 1024;
 enum class SupportReason { kCrash, kExitFailure };
 
 struct SupportBundleRequest {
-  SupportReason reason = SupportReason::kExitFailure;
-  int exit_code = 1;
-  std::filesystem::path source_log;
+    SupportReason reason = SupportReason::kExitFailure;
+    int exit_code = 1;
+    std::filesystem::path source_log;
 };
 
 Result<std::optional<std::filesystem::path>> CollectFailureSupportBundle(const runtime::Environment& environment,
@@ -38,22 +38,22 @@ Result<std::optional<std::filesystem::path>> CollectFailureSupportBundle(const r
                                                                          const SupportBundleRequest& request);
 
 struct SupportOutcome {
-  bool crashed = false;
-  int value = 0;
+    bool crashed = false;
+    int value = 0;
 };
 
 class SupportRecords {
- public:
-  void Feed(std::string_view bytes);
-  std::optional<SupportBundleRequest> Request() const;
-  // A crash after the app was asked to quit costs the player nothing.
-  bool quitting() const { return quitting_; }
+public:
+    void Feed(std::string_view bytes);
+    std::optional<SupportBundleRequest> Request() const;
+    // A crash after the app was asked to quit costs the player nothing.
+    bool quitting() const { return quitting_; }
 
- private:
-  std::string partial_;
-  bool quitting_ = false;
-  std::optional<SupportOutcome> crash_;
-  std::optional<SupportOutcome> exit_;
+private:
+    std::string partial_;
+    bool quitting_ = false;
+    std::optional<SupportOutcome> crash_;
+    std::optional<SupportOutcome> exit_;
 };
 
 // The crash dialog's text from the end of a session log: what failed and in
@@ -67,30 +67,30 @@ int WatchSupportChannel(const runtime::Environment& environment, const runtime::
 int RunSupportBundleWatcher(const runtime::Environment& environment, int fd, const std::filesystem::path& source_log);
 
 class SupportWatch {
- public:
-  struct Options {
-    std::filesystem::path program;
-    std::vector<std::string> environment;
-    std::filesystem::path source_log;
-    int output_fd = -1;
-  };
+public:
+    struct Options {
+        std::filesystem::path program;
+        std::vector<std::string> environment;
+        std::filesystem::path source_log;
+        int output_fd = -1;
+    };
 
-  static Result<SupportWatch> Start(const Options& options);
+    static Result<SupportWatch> Start(const Options& options);
 
-  SupportWatch(SupportWatch&& other) noexcept;
-  SupportWatch& operator=(SupportWatch&& other) noexcept;
-  SupportWatch(const SupportWatch&) = delete;
-  SupportWatch& operator=(const SupportWatch&) = delete;
-  ~SupportWatch();
+    SupportWatch(SupportWatch&& other) noexcept;
+    SupportWatch& operator=(SupportWatch&& other) noexcept;
+    SupportWatch(const SupportWatch&) = delete;
+    SupportWatch& operator=(const SupportWatch&) = delete;
+    ~SupportWatch();
 
-  static void ReportExit(int status) noexcept;
-  static void ReportSignal(int signal_number) noexcept;
-  static void ReportQuitting() noexcept;
+    static void ReportExit(int status) noexcept;
+    static void ReportSignal(int signal_number) noexcept;
+    static void ReportQuitting() noexcept;
 
- private:
-  explicit SupportWatch(int fd) : fd_(fd) {}
+private:
+    explicit SupportWatch(int fd) : fd_(fd) {}
 
-  int fd_ = -1;
+    int fd_ = -1;
 };
 
 }

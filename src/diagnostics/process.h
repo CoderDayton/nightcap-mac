@@ -17,34 +17,34 @@ namespace nightcap::diagnostics {
 Result<UniqueFd> SpareCopy(int fd);
 
 class SpawnActions {
- public:
-  SpawnActions();
-  SpawnActions(const SpawnActions&) = delete;
-  SpawnActions& operator=(const SpawnActions&) = delete;
-  ~SpawnActions();
+public:
+    SpawnActions();
+    SpawnActions(const SpawnActions&) = delete;
+    SpawnActions& operator=(const SpawnActions&) = delete;
+    ~SpawnActions();
 
-  bool Dup2(int from, int to);
-  bool OpenNull(int to, int flags);
-  bool CloseFrom(int fd);
-  const posix_spawn_file_actions_t* get() const { return &actions_; }
+    bool Dup2(int from, int to);
+    bool OpenNull(int to, int flags);
+    bool CloseFrom(int fd);
+    const posix_spawn_file_actions_t* get() const { return &actions_; }
 
- private:
-  posix_spawn_file_actions_t actions_{};
-  bool ready_ = false;
+private:
+    posix_spawn_file_actions_t actions_{};
+    bool ready_ = false;
 };
 
 class DefaultSignals {
- public:
-  DefaultSignals();
-  DefaultSignals(const DefaultSignals&) = delete;
-  DefaultSignals& operator=(const DefaultSignals&) = delete;
-  ~DefaultSignals();
+public:
+    DefaultSignals();
+    DefaultSignals(const DefaultSignals&) = delete;
+    DefaultSignals& operator=(const DefaultSignals&) = delete;
+    ~DefaultSignals();
 
-  const posix_spawnattr_t* get() const { return ready_ ? &attributes_ : nullptr; }
+    const posix_spawnattr_t* get() const { return ready_ ? &attributes_ : nullptr; }
 
- private:
-  posix_spawnattr_t attributes_{};
-  bool ready_ = false;
+private:
+    posix_spawnattr_t attributes_{};
+    bool ready_ = false;
 };
 
 std::optional<int> WaitWithin(pid_t pid, std::chrono::milliseconds grace);

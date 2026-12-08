@@ -6,12 +6,12 @@
 namespace nightcap::desktop {
 
 std::optional<ColorScheme> ColorSchemeFromPortal(std::uint32_t value) {
-  switch (value) {
+    switch (value) {
     case 0: return ColorScheme::kNoPreference;
     case 1: return ColorScheme::kDark;
     case 2: return ColorScheme::kLight;
     default: return std::nullopt;
-  }
+    }
 }
 
 }

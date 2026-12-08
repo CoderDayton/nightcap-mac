@@ -23,38 +23,38 @@ std::string FlagValueJson(const FlagValue& value);
 bool SameFlagValue(const FlagValue& a, const FlagValue& b);
 
 struct PresetFlag {
-  std::string name;
-  FlagValue value;
-  bool on = true;
+    std::string name;
+    FlagValue value;
+    bool on = true;
 
-  friend bool operator==(const PresetFlag&, const PresetFlag&) = default;
+    friend bool operator==(const PresetFlag&, const PresetFlag&) = default;
 };
 
 struct Preset {
-  std::string name;
-  std::vector<PresetFlag> flags;
+    std::string name;
+    std::vector<PresetFlag> flags;
 
-  friend bool operator==(const Preset&, const Preset&) = default;
+    friend bool operator==(const Preset&, const Preset&) = default;
 };
 
 struct PresetState {
-  std::string active;
-  std::vector<Preset> presets;
+    std::string active;
+    std::vector<Preset> presets;
 
-  const Preset* Find(std::string_view name) const;
-  Preset* Find(std::string_view name);
+    const Preset* Find(std::string_view name) const;
+    Preset* Find(std::string_view name);
 
-  friend bool operator==(const PresetState&, const PresetState&) = default;
+    friend bool operator==(const PresetState&, const PresetState&) = default;
 };
 
 struct FlagRow {
-  std::string name;
-  const CatalogFlag* catalog = nullptr;
-  std::vector<std::string> names;
-  FlagValue value;
-  bool on = true;
-  std::optional<std::size_t> level;
-  bool removed = false;
+    std::string name;
+    const CatalogFlag* catalog = nullptr;
+    std::vector<std::string> names;
+    FlagValue value;
+    bool on = true;
+    std::optional<std::size_t> level;
+    bool removed = false;
 };
 
 enum class PresetError { kEmptyName, kNameTaken, kNoSuchPreset, kActivePreset, kNoSuchFlag, kBadValue };

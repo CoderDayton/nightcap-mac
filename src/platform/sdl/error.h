@@ -13,9 +13,9 @@
 namespace nightcap::platform {
 
 inline std::unexpected<Error> SdlFailure(std::string_view operation) {
-  const char* detail = SDL_GetError();
-  const bool known = detail != nullptr && *detail != '\0';
-  return fail(std::string(operation) + " failed: " + (known ? detail : "unknown SDL error"));
+    const char* detail = SDL_GetError();
+    const bool known = detail != nullptr && *detail != '\0';
+    return fail(std::string(operation) + " failed: " + (known ? detail : "unknown SDL error"));
 }
 
 }

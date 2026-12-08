@@ -18,10 +18,10 @@ unsigned long run_type_id() { return kRunTypeId; }
 }  // namespace
 
 loader::HostLibrary make_coretext() {
-  loader::HostLibrary library{std::string(kCoreTextInstallName)};
-  define(library, "_CTFontGetTypeID", &font_type_id);
-  define(library, "_CTRunGetTypeID", &run_type_id);
-  return library;
+    loader::HostLibrary library{std::string(kCoreTextInstallName)};
+    define(library, "_CTFontGetTypeID", &font_type_id);
+    define(library, "_CTRunGetTypeID", &run_type_id);
+    return library;
 }
 
 }  // namespace nightcap::darwin

@@ -10,16 +10,16 @@
 namespace nightcap::runtime {
 
 LaunchPolicyReport ApplyLaunchPolicy() {
-  LaunchPolicyReport report;
-  LeaveRealTimeScheduling(report);
-  RaiseCpuTimeLimit(report);
-  ReserveDescriptorTable(report);
-  std::string error;
-  for (const std::string& name : ClearMimallocEnvironment(&error)) {
-    report.notes.push_back("inherited " + name + " cleared before the client's mimalloc reads it");
-  }
-  if (!error.empty()) report.problems.push_back(std::move(error));
-  return report;
+    LaunchPolicyReport report;
+    LeaveRealTimeScheduling(report);
+    RaiseCpuTimeLimit(report);
+    ReserveDescriptorTable(report);
+    std::string error;
+    for (const std::string& name : ClearMimallocEnvironment(&error)) {
+        report.notes.push_back("inherited " + name + " cleared before the client's mimalloc reads it");
+    }
+    if (!error.empty()) report.problems.push_back(std::move(error));
+    return report;
 }
 
 }

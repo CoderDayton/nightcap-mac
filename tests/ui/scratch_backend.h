@@ -13,55 +13,56 @@
 namespace nightcap::ui::testing {
 
 class FakeAudio : public settings::AudioDeviceSource {
- public:
-  Result<std::vector<std::string>> Names(settings::DeviceKind kind) override {
-    if (fails) return fail("no audio server");
-    return kind == settings::DeviceKind::kOutput ? outputs : inputs;
-  }
+public:
+    Result<std::vector<std::string>> Names(settings::DeviceKind kind) override {
+        if (fails) return fail("no audio server");
+        return kind == settings::DeviceKind::kOutput ? outputs : inputs;
+    }
 
-  std::vector<std::string> outputs{"Speakers", "Headset"};
-  std::vector<std::string> inputs{"Microphone"};
-  bool fails = false;
+    std::vector<std::string> outputs{"Speakers", "Headset"};
+    std::vector<std::string> inputs{"Microphone"};
+    bool fails = false;
 };
 
 class FakeGpus : public settings::GpuSource {
- public:
-  Result<std::vector<settings::DeviceOption>> List() override { return gpus; }
+public:
+    Result<std::vector<settings::DeviceOption>> List() override { return gpus; }
 
-  std::vector<settings::DeviceOption> gpus{
-      {"AMD Radeon 780M@00000000000000000000000000000abc", "AMD Radeon 780M"},
-      {"NVIDIA GeForce RTX 4060 Laptop GPU@0a1b2c3d4e5f60718293a4b5c6d7e8f9", "NVIDIA GeForce RTX 4060 Laptop GPU"}};
+    std::vector<settings::DeviceOption> gpus{
+        {"AMD Radeon 780M@00000000000000000000000000000abc", "AMD Radeon 780M"},
+        {"NVIDIA GeForce RTX 4060 Laptop GPU@0a1b2c3d4e5f60718293a4b5c6d7e8f9", "NVIDIA GeForce RTX 4060 Laptop GPU"}};
 };
 
 inline std::filesystem::path ScratchConfigRoot(const std::filesystem::path& root) {
-  return root / "config" / "nightcap";
+    return root / "config" / "nightcap";
 }
 
 inline BackendOptions ScratchOptions(const std::filesystem::path& root,
                                      std::shared_ptr<settings::AudioDeviceSource> audio) {
-  BackendOptions options;
-  options.config = {ScratchConfigRoot(root) / "config.yaml", {}, {}, 100};
-  options.fflags = settings::FFlagsFiles::In(ScratchConfigRoot(root));
-  options.sky = {root / "data" / "assets", root / "data" / "skies", {}};
-  options.cache = {root / "roblox", root / "roblox.lock"};
-  options.fleasion.home = root / "home";
-  options.config_root = ScratchConfigRoot(root);
-  options.font_dir = root / "data" / "custom_font";
-  options.replacements_dir = root / "data" / "replacements";
-  options.logs_root = root / "state" / "logs";
-  options.texture_overrides = root / "data" / "textures";
-  options.data_root = root / "data";
-  options.server_history = root / "state" / "servers.json";
-  options.online = false;
-  options.icon_theme_root = root / "icons" / "hicolor";
-  options.links = {{root / "config" / "mimeapps.list", root / "apps" / "mimeapps.list"},
-                   root / "config" / "mimeapps.list",
-                   {root / "apps"},
-                   {root / "apps" / "io.github.CoderDayton.nightcap-mac.desktop"}};
-  options.game_program = root / "bin" / "nightcap";
-  options.audio = std::move(audio);
-  options.gpus = std::make_shared<FakeGpus>();
-  return options;
+    BackendOptions options;
+    options.config = {ScratchConfigRoot(root) / "config.yaml", {}, {}, 100};
+    options.fflags = settings::FFlagsFiles::In(ScratchConfigRoot(root));
+    options.sky = {root / "data" / "assets", root / "data" / "skies", {}};
+    options.cache = {root / "roblox", root / "roblox.lock"};
+    options.fleasion.home = root / "home";
+    options.config_root = ScratchConfigRoot(root);
+    options.font_dir = root / "data" / "custom_font";
+    options.replacements_dir = root / "data" / "replacements";
+    options.logs_root = root / "state" / "logs";
+    options.texture_overrides = root / "data" / "textures";
+    options.data_root = root / "data";
+    options.server_history = root / "state" / "servers.json";
+    options.online = false;
+    options.icon_theme_root = root / "icons" / "hicolor";
+    options.links = {
+        {root / "config" / "mimeapps.list", root / "apps" / "mimeapps.list"},
+        root / "config" / "mimeapps.list",
+        {root / "apps"},
+        {root / "apps" / "io.github.CoderDayton.nightcap-mac.desktop"}};
+    options.game_program = root / "bin" / "nightcap";
+    options.audio = std::move(audio);
+    options.gpus = std::make_shared<FakeGpus>();
+    return options;
 }
 
 }

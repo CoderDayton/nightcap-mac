@@ -17,29 +17,29 @@ namespace {
 // sync.cc relies on this: Darwin's static rwlock initializer zeroes the
 // bytes where the host rwlock lives.
 TEST(DarwinRwlock, ZeroIsTheHostInitializer) {
-  const pthread_rwlock_t initializer = PTHREAD_RWLOCK_INITIALIZER;
-  const pthread_rwlock_t zero{};
-  EXPECT_EQ(std::memcmp(&initializer, &zero, sizeof zero), 0);
+    const pthread_rwlock_t initializer = PTHREAD_RWLOCK_INITIALIZER;
+    const pthread_rwlock_t zero{};
+    EXPECT_EQ(std::memcmp(&initializer, &zero, sizeof zero), 0);
 }
 
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
 
 class DarwinPthread : public ::testing::Test {
- protected:
-  static void SetUpTestSuite() { linker_ = testing::load_probe("pthread_probe"); }
+protected:
+    static void SetUpTestSuite() { linker_ = testing::load_probe("pthread_probe"); }
 
-  template <typename F>
-  static F probe(const char* name) {
-    return testing::probe<F>(linker_, name);
-  }
+    template <typename F>
+    static F probe(const char* name) {
+        return testing::probe<F>(linker_, name);
+    }
 
-  static loader::Linker* linker_;
+    static loader::Linker* linker_;
 };
 
 loader::Linker* DarwinPthread::linker_ = nullptr;
 
 TEST_F(DarwinPthread, StaticMutexUnderContention) {
-  EXPECT_EQ(probe<long (*)(long)>("_probe_contended_mutex")(50'000), 200'000);
+    EXPECT_EQ(probe<long (*)(long)>("_probe_contended_mutex")(50'000), 200'000);
 }
 
 TEST_F(DarwinPthread, MutexKinds) { EXPECT_EQ(probe<int (*)()>("_probe_mutex_kinds")(), 0); }

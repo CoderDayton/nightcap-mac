@@ -33,48 +33,48 @@ inline constexpr std::size_t kNameBytes = 80;
 using Faces = std::array<fs::path, 6>;
 
 struct FaceFile {
-  std::string prefix;
-  std::size_t face = 0;
-  std::string extension;
+    std::string prefix;
+    std::size_t face = 0;
+    std::string extension;
 };
 
 std::optional<FaceFile> RecognizeFace(const fs::path& file);
 Result<void> CheckFaceImage(const fs::path& file);
 
 struct FaceGroup {
-  fs::path folder;
-  std::string prefix;
-  std::array<std::vector<fs::path>, 6> files;
+    fs::path folder;
+    std::string prefix;
+    std::array<std::vector<fs::path>, 6> files;
 
-  bool complete() const;
-  std::size_t count() const;
-  std::string missing() const;
-  Faces faces() const;
+    bool complete() const;
+    std::size_t count() const;
+    std::string missing() const;
+    Faces faces() const;
 };
 
 struct ScanBudget {
-  std::size_t files_left = SIZE_MAX;
-  std::stop_token stop;
-  bool exhausted = false;
+    std::size_t files_left = SIZE_MAX;
+    std::stop_token stop;
+    bool exhausted = false;
 };
 
 Result<std::vector<FaceGroup>> FindFaceGroups(const fs::path& root, ScanBudget& budget);
 Result<Faces> PickPack(const fs::path& source);
 
 struct FaceStamp {
-  std::uintmax_t size = 0;
-  std::int64_t mtime_ns = 0;
-  std::uint64_t hash = 0;
+    std::uintmax_t size = 0;
+    std::int64_t mtime_ns = 0;
+    std::uint64_t hash = 0;
 
-  friend bool operator==(const FaceStamp&, const FaceStamp&) = default;
+    friend bool operator==(const FaceStamp&, const FaceStamp&) = default;
 };
 
 std::optional<FaceStamp> Stat(const fs::path& file);
 Result<std::uint64_t> HashFile(const fs::path& file, const std::stop_token& stop);
 
 struct InstalledMarker {
-  std::string name;
-  std::map<std::string, FaceStamp> files;
+    std::string name;
+    std::map<std::string, FaceStamp> files;
 };
 
 std::optional<InstalledMarker> ReadInstalledMarker(const fs::path& library);

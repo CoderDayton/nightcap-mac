@@ -15,11 +15,11 @@ namespace nightcap::config {
 
 // fflags.json with what config.yaml asks of the client merged in.
 struct ClientSettingsJson {
-  std::string json;
-  std::size_t from_file = 0;
-  std::string error;
+    std::string json;
+    std::size_t from_file = 0;
+    std::string error;
 
-  explicit operator bool() const { return error.empty(); }
+    explicit operator bool() const { return error.empty(); }
 };
 
 perf::FrameRate ToFrameRate(const FrameRateLimit& limit);

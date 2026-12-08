@@ -12,10 +12,10 @@ namespace nightcap::perf {
 inline constexpr std::string_view kQualityOverrideFlag = "DFIntDebugFRMQualityLevelOverride";
 
 struct SavedGraphics {
-  std::optional<long long> saved_quality;
-  std::optional<long long> graphics_quality;
-  std::optional<long long> optimization_mode;
-  std::optional<bool> max_quality;
+    std::optional<long long> saved_quality;
+    std::optional<long long> graphics_quality;
+    std::optional<long long> optimization_mode;
+    std::optional<bool> max_quality;
 };
 
 SavedGraphics ParseSavedGraphics(std::string_view settings_xml);

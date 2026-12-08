@@ -11,11 +11,11 @@
 namespace nightcap::darwin::fnd {
 
 struct UrlParts {
-  std::string scheme, userinfo, host, path, query, fragment;
-  int port = -1;
-  bool has_scheme = false, has_authority = false, has_query = false, has_fragment = false;
+    std::string scheme, userinfo, host, path, query, fragment;
+    int port = -1;
+    bool has_scheme = false, has_authority = false, has_query = false, has_fragment = false;
 
-  std::string string() const;
+    std::string string() const;
 };
 
 enum class PercentSet { kPath, kQuery, kFragment, kHost, kUser, kUnreservedOnly };

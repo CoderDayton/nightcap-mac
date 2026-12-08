@@ -21,8 +21,8 @@ class Function;
 struct StageBindings;
 
 struct PackShader {
-  std::string_view name;
-  std::span<const std::byte> metallib;
+    std::string_view name;
+    std::span<const std::byte> metallib;
 };
 
 // Every variant in `pack` (shaders_metal_osx.pack) of the shaders `names`.
@@ -32,12 +32,12 @@ Result<std::vector<PackShader>> ReadShaderPack(std::span<const std::byte> pack,
 // The intensities scaled last, by address: one still holding what was
 // written there is not scaled again.
 struct BloomMemo {
-  struct Written {
-    const std::byte* at = nullptr;
-    float value = 0.0F;
-  };
-  std::array<Written, 8> written{};
-  std::size_t next = 0;
+    struct Written {
+        const std::byte* at = nullptr;
+        float value = 0.0F;
+    };
+    std::array<Written, 8> written{};
+    std::size_t next = 0;
 };
 float ScaleOnce(BloomMemo& memo, std::byte* at, float strength);
 // Raising it again leaves it, so it needs no memo.

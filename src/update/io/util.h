@@ -38,17 +38,17 @@ void SetFreeSpaceFunction(FreeSpaceFunction function);
 Result<void> RequireFreeSpace(const Path& directory, std::uint64_t needed_bytes);
 
 class Sha256 {
- public:
-  Sha256();
-  ~Sha256();
-  Sha256(const Sha256&) = delete;
-  Sha256& operator=(const Sha256&) = delete;
-  void Update(const void* data, std::size_t size);
-  void Update(std::string_view text) { Update(text.data(), text.size()); }
-  std::string FinishHex();
+public:
+    Sha256();
+    ~Sha256();
+    Sha256(const Sha256&) = delete;
+    Sha256& operator=(const Sha256&) = delete;
+    void Update(const void* data, std::size_t size);
+    void Update(std::string_view text) { Update(text.data(), text.size()); }
+    std::string FinishHex();
 
- private:
-  void* context_;
+private:
+    void* context_;
 };
 
 std::string Sha256Hex(std::string_view bytes);

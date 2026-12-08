@@ -19,17 +19,17 @@ namespace nightcap::desktop {
 inline constexpr char kAppMenuEntryName[] = "io.github.CoderDayton.nightcap-mac.appimage.desktop";
 
 struct AppMenuPlaces {
-  std::filesystem::path entry;
-  // Named like the packages' icon, so the App icon choice in Settings applies.
-  std::filesystem::path icon;
-  std::filesystem::path icon_choice;
-  std::filesystem::path asked;
-  std::vector<std::filesystem::path> package_entries;
-  // Where desktops look up the default app for a link, in the spec's order.
-  std::vector<std::filesystem::path> link_defaults;
-  std::filesystem::path user_link_defaults;
-  // Where desktop entries live, the user's first.
-  std::vector<std::filesystem::path> application_dirs;
+    std::filesystem::path entry;
+    // Named like the packages' icon, so the App icon choice in Settings applies.
+    std::filesystem::path icon;
+    std::filesystem::path icon_choice;
+    std::filesystem::path asked;
+    std::vector<std::filesystem::path> package_entries;
+    // Where desktops look up the default app for a link, in the spec's order.
+    std::vector<std::filesystem::path> link_defaults;
+    std::filesystem::path user_link_defaults;
+    // Where desktop entries live, the user's first.
+    std::vector<std::filesystem::path> application_dirs;
 };
 
 AppMenuPlaces app_menu_places(const runtime::Environment& environment, const runtime::Paths& paths);
@@ -48,11 +48,11 @@ Result<void> note_app_menu_asked(const AppMenuPlaces& places);
 enum class AppMenuChange { kNone, kAdded, kUpdated, kRemoved };
 
 struct AppMenuUpdate {
-  AppMenuChange change = AppMenuChange::kNone;
-  // Roblox links had no default app, so they now open the entry.
-  bool took_links = false;
-  // Problems that left the entry usable, such as an unreadable icon.
-  std::vector<std::string> warnings;
+    AppMenuChange change = AppMenuChange::kNone;
+    // Roblox links had no default app, so they now open the entry.
+    bool took_links = false;
+    // Problems that left the entry usable, such as an unreadable icon.
+    std::vector<std::string> warnings;
 };
 
 Result<AppMenuUpdate> update_app_menu(const AppMenuPlaces& places, const std::filesystem::path& appimage,
@@ -60,13 +60,13 @@ Result<AppMenuUpdate> update_app_menu(const AppMenuPlaces& places, const std::fi
 
 // `nightcap --add-to-app-menu --open-roblox-links`, for install scripts.
 struct DesktopSetup {
-  bool app_menu = false;
-  bool roblox_links = false;
+    bool app_menu = false;
+    bool roblox_links = false;
 };
 
 struct DesktopSetupResult {
-  AppMenuChange change = AppMenuChange::kNone;
-  std::vector<std::string> warnings;
+    AppMenuChange change = AppMenuChange::kNone;
+    std::vector<std::string> warnings;
 };
 
 // An AppImage needs its own entry for either, so `save_app_menu_setting` turns on runtime.app_menu_entry

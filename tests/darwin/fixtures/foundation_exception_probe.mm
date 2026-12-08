@@ -11,10 +11,10 @@ typedef signed char BOOL;
 typedef unsigned long NSUInteger;
 
 typedef struct {
-  unsigned long state;
-  id* itemsPtr;
-  unsigned long* mutationsPtr;
-  unsigned long extra[5];
+    unsigned long state;
+    id* itemsPtr;
+    unsigned long* mutationsPtr;
+    unsigned long extra[5];
 } NSFastEnumerationState;
 
 @protocol NSFastEnumeration
@@ -22,7 +22,7 @@ typedef struct {
 @end
 
 @interface NSObject {
-  Class isa;
+    Class isa;
 }
 + (id)new;
 - (id)autorelease;
@@ -62,10 +62,10 @@ typedef struct {
 @end
 @implementation Thrower
 - (id)methodSignatureForSelector:(SEL)sel {
-  return [NSMethodSignature signatureWithObjCTypes:"i16@0:8"];
+    return [NSMethodSignature signatureWithObjCTypes:"i16@0:8"];
 }
 - (void)forwardInvocation:(id)invocation {
-  @throw self;
+    @throw self;
 }
 @end
 
@@ -76,44 +76,44 @@ bool named(id exception, NSString* name) { return [[(NSException*)exception name
 int main() { return 0; }
 
 extern "C" int probe_range_exception() {
-  NSMutableArray* items = [NSMutableArray array];
-  @try {
-    [items objectAtIndex:3];
-  } @catch (NSException* e) {
-    return named(e, @"NSRangeException") ? 1 : 2;
-  }
-  return 0;
+    NSMutableArray* items = [NSMutableArray array];
+    @try {
+        [items objectAtIndex:3];
+    } @catch (NSException* e) {
+        return named(e, @"NSRangeException") ? 1 : 2;
+    }
+    return 0;
 }
 
 extern "C" int probe_array_mutation() {
-  NSMutableArray* items = [NSMutableArray array];
-  for (int i = 0; i < 3; ++i) [items addObject:@"x"];
-  @try {
-    for (id item in items) [items addObject:item];
-  } @catch (NSException* e) {
-    return named(e, @"NSGenericException") ? 1 : 2;
-  }
-  return 0;
+    NSMutableArray* items = [NSMutableArray array];
+    for (int i = 0; i < 3; ++i) [items addObject:@"x"];
+    @try {
+        for (id item in items) [items addObject:item];
+    } @catch (NSException* e) {
+        return named(e, @"NSGenericException") ? 1 : 2;
+    }
+    return 0;
 }
 
 extern "C" int probe_dictionary_mutation() {
-  NSMutableDictionary* table = [NSMutableDictionary dictionary];
-  [table setObject:@"v" forKey:@"a"];
-  [table setObject:@"v" forKey:@"b"];
-  [table setObject:@"v" forKey:@"c"];
-  @try {
-    for (id key in table) [table setObject:@"v" forKey:@"added"];
-  } @catch (NSException* e) {
-    return named(e, @"NSGenericException") ? 1 : 2;
-  }
-  return 0;
+    NSMutableDictionary* table = [NSMutableDictionary dictionary];
+    [table setObject:@"v" forKey:@"a"];
+    [table setObject:@"v" forKey:@"b"];
+    [table setObject:@"v" forKey:@"c"];
+    @try {
+        for (id key in table) [table setObject:@"v" forKey:@"added"];
+    } @catch (NSException* e) {
+        return named(e, @"NSGenericException") ? 1 : 2;
+    }
+    return 0;
 }
 
 extern "C" int probe_throw_through_forwarding() {
-  id<Missing> thrower = (id<Missing>)[Thrower new];
-  @try {
-    return [thrower missing];
-  } @catch (id e) {
-    return e == (id)thrower ? 1 : 2;
-  }
+    id<Missing> thrower = (id<Missing>)[Thrower new];
+    @try {
+        return [thrower missing];
+    } @catch (id e) {
+        return e == (id)thrower ? 1 : 2;
+    }
 }

@@ -11,23 +11,23 @@
 namespace nightcap::ui {
 
 class ClickAway : public QObject {
-  Q_OBJECT
-  QML_ELEMENT
-  Q_PROPERTY(QQuickWindow* target READ target WRITE setTarget NOTIFY targetChanged)
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QQuickWindow* target READ target WRITE setTarget NOTIFY targetChanged)
 
- public:
-  explicit ClickAway(QObject* parent = nullptr);
+public:
+    explicit ClickAway(QObject* parent = nullptr);
 
-  QQuickWindow* target() const { return window_; }
-  void setTarget(QQuickWindow* window);
+    QQuickWindow* target() const { return window_; }
+    void setTarget(QQuickWindow* window);
 
-  bool eventFilter(QObject* watched, QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
- signals:
-  void targetChanged();
+signals:
+    void targetChanged();
 
- private:
-  QPointer<QQuickWindow> window_;
+private:
+    QPointer<QQuickWindow> window_;
 };
 
 }

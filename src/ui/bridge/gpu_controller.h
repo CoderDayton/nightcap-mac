@@ -17,35 +17,35 @@ namespace nightcap::ui {
 
 // Fills the graphics.gpu row with the GPUs found.
 class GpuController : public QObject {
-  Q_OBJECT
-  QML_ELEMENT
-  QML_UNCREATABLE("Provided by the application")
-  Q_PROPERTY(bool busy READ busy NOTIFY changed)
-  Q_PROPERTY(bool listed READ listed NOTIFY changed)
-  Q_PROPERTY(QString note READ note NOTIFY changed)
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Provided by the application")
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool listed READ listed NOTIFY changed)
+    Q_PROPERTY(QString note READ note NOTIFY changed)
 
- public:
-  GpuController(ConfigController* config, Worker* worker, std::shared_ptr<settings::GpuSource> source,
-                QObject* parent = nullptr);
+public:
+    GpuController(ConfigController* config, Worker* worker, std::shared_ptr<settings::GpuSource> source,
+                  QObject* parent = nullptr);
 
-  bool busy() const { return busy_; }
-  bool listed() const { return listed_; }
-  QString note() const { return note_; }
+    bool busy() const { return busy_; }
+    bool listed() const { return listed_; }
+    QString note() const { return note_; }
 
-  Q_INVOKABLE void refresh();
+    Q_INVOKABLE void refresh();
 
- signals:
-  void changed();
+signals:
+    void changed();
 
- private:
-  void Fill(const Result<std::vector<settings::DeviceOption>>& gpus);
+private:
+    void Fill(const Result<std::vector<settings::DeviceOption>>& gpus);
 
-  ConfigController* config_;
-  Worker* worker_;
-  std::shared_ptr<settings::GpuSource> source_;
-  bool busy_ = false;
-  bool listed_ = false;
-  QString note_;
+    ConfigController* config_;
+    Worker* worker_;
+    std::shared_ptr<settings::GpuSource> source_;
+    bool busy_ = false;
+    bool listed_ = false;
+    QString note_;
 };
 
 }

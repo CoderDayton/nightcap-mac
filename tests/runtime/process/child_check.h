@@ -16,7 +16,7 @@
 namespace nightcap::runtime {
 
 inline bool AnyLineHas(const std::vector<std::string>& lines, std::string_view text) {
-  return std::ranges::any_of(lines, [text](const std::string& line) { return line.contains(text); });
+    return std::ranges::any_of(lines, [text](const std::string& line) { return line.contains(text); });
 }
 
 }

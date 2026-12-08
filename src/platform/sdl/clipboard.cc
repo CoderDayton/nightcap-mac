@@ -14,21 +14,21 @@ namespace nightcap::platform {
 namespace {
 
 struct SdlFree {
-  void operator()(char* text) const { SDL_free(text); }
+    void operator()(char* text) const { SDL_free(text); }
 };
 
 }
 
 Result<std::string> ReadClipboardText() {
-  SDL_ClearError();
-  const std::unique_ptr<char, SdlFree> text(SDL_GetClipboardText());
-  if (!text) return SdlFailure("SDL_GetClipboardText");
-  return std::string(text.get());
+    SDL_ClearError();
+    const std::unique_ptr<char, SdlFree> text(SDL_GetClipboardText());
+    if (!text) return SdlFailure("SDL_GetClipboardText");
+    return std::string(text.get());
 }
 
 Result<void> WriteClipboardText(const std::string& text) {
-  if (!SDL_SetClipboardText(text.c_str())) return SdlFailure("SDL_SetClipboardText");
-  return {};
+    if (!SDL_SetClipboardText(text.c_str())) return SdlFailure("SDL_SetClipboardText");
+    return {};
 }
 
 }

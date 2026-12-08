@@ -12,68 +12,69 @@
 namespace nightcap::metal {
 
 Function::~Function() {
-  if (compiled_ && *compiled_ && (*compiled_)->module != VK_NULL_HANDLE) {
-    vkDestroyShaderModule(device_->vulkan().device(), (*compiled_)->module, nullptr);
-  }
+    if (compiled_ && *compiled_ && (*compiled_)->module != VK_NULL_HANDLE) {
+        vkDestroyShaderModule(device_->vulkan().device(), (*compiled_)->module, nullptr);
+    }
 }
 
 Result<const Function::Compiled*> Function::Compile() {
-  const std::lock_guard guard(lock_);
-  if (!compiled_) {
-    const perf::TraceScope zone(perf::ActiveProfileTrace(), "translate shader", "pipeline");
-    const auto started = std::chrono::steady_clock::now();
-    compiled_ = [&]() -> Result<Compiled> {
-      NIGHTCAP_TRY(shader, air::Translate(source_.bitcode, source_.name));
-      Compiled compiled;
-      VkShaderModuleCreateInfo info{};
-      info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-      info.codeSize = shader.spirv.size() * sizeof(std::uint32_t);
-      info.pCode = shader.spirv.data();
-      const VkResult result = vkCreateShaderModule(device_->vulkan().device(), &info, nullptr, &compiled.module);
-      if (result != VK_SUCCESS) return fail("Vulkan refused shader " + source_.name + ": " + std::to_string(result));
-      compiled.entry = std::move(shader.entry);
-      return compiled;
-    }();
-    const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - started;
-    // A frame at 60 Hz is 16.7 ms: a translation that eats most of one is
-    // worth seeing on a slow machine.
-    if (took.count() > 10.0) {
-      std::fprintf(stderr, "  [metal] shader %s translated in %.1f ms\n", source_.name.c_str(), took.count());
+    const std::lock_guard guard(lock_);
+    if (!compiled_) {
+        const perf::TraceScope zone(perf::ActiveProfileTrace(), "translate shader", "pipeline");
+        const auto started = std::chrono::steady_clock::now();
+        compiled_ = [&]() -> Result<Compiled> {
+            NIGHTCAP_TRY(shader, air::Translate(source_.bitcode, source_.name));
+            Compiled compiled;
+            VkShaderModuleCreateInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+            info.codeSize = shader.spirv.size() * sizeof(std::uint32_t);
+            info.pCode = shader.spirv.data();
+            const VkResult result = vkCreateShaderModule(device_->vulkan().device(), &info, nullptr, &compiled.module);
+            if (result != VK_SUCCESS)
+                return fail("Vulkan refused shader " + source_.name + ": " + std::to_string(result));
+            compiled.entry = std::move(shader.entry);
+            return compiled;
+        }();
+        const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - started;
+        // A frame at 60 Hz is 16.7 ms: a translation that eats most of one is
+        // worth seeing on a slow machine.
+        if (took.count() > 10.0) {
+            std::fprintf(stderr, "  [metal] shader %s translated in %.1f ms\n", source_.name.c_str(), took.count());
+        }
     }
-  }
-  if (!*compiled_) return std::unexpected(compiled_->error());
-  return &**compiled_;
+    if (!*compiled_) return std::unexpected(compiled_->error());
+    return &**compiled_;
 }
 
 Result<std::shared_ptr<Library>> Library::Create(std::shared_ptr<Device> device, std::span<const std::byte> data) {
-  const perf::TraceScope zone(perf::ActiveProfileTrace(), "read metallib", "pipeline");
-  // The functions' bitcode points into this copy.
-  const auto kept = std::make_shared<const std::vector<std::byte>>(data.begin(), data.end());
-  NIGHTCAP_TRY(sources, air::ReadMetallib(*kept));
-  std::shared_ptr<Library> library(new Library());
-  for (air::LibraryFunction& source : sources) {
-    std::shared_ptr<Function> function(new Function());
-    function->device_ = device;
-    function->data_ = kept;
-    function->source_ = std::move(source);
-    library->functions_.push_back(std::move(function));
-  }
-  return library;
+    const perf::TraceScope zone(perf::ActiveProfileTrace(), "read metallib", "pipeline");
+    // The functions' bitcode points into this copy.
+    const auto kept = std::make_shared<const std::vector<std::byte>>(data.begin(), data.end());
+    NIGHTCAP_TRY(sources, air::ReadMetallib(*kept));
+    std::shared_ptr<Library> library(new Library());
+    for (air::LibraryFunction& source : sources) {
+        std::shared_ptr<Function> function(new Function());
+        function->device_ = device;
+        function->data_ = kept;
+        function->source_ = std::move(source);
+        library->functions_.push_back(std::move(function));
+    }
+    return library;
 }
 
 std::uint64_t BitcodeFingerprint(std::span<const std::byte> bitcode) {
-  std::uint64_t hash = 0xcbf29ce484222325ULL;
-  for (const std::byte byte : bitcode) hash = (hash ^ static_cast<std::uint8_t>(byte)) * 0x100000001b3ULL;
-  return hash;
+    std::uint64_t hash = 0xcbf29ce484222325ULL;
+    for (const std::byte byte : bitcode) hash = (hash ^ static_cast<std::uint8_t>(byte)) * 0x100000001b3ULL;
+    return hash;
 }
 
 std::uint64_t Function::Fingerprint() const { return BitcodeFingerprint(source_.bitcode); }
 
 std::shared_ptr<Function> Library::Find(std::string_view name) const {
-  for (const std::shared_ptr<Function>& function : functions_) {
-    if (function->name() == name) return function;
-  }
-  return nullptr;
+    for (const std::shared_ptr<Function>& function : functions_) {
+        if (function->name() == name) return function;
+    }
+    return nullptr;
 }
 
 }

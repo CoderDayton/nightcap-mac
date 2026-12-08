@@ -27,28 +27,28 @@ config::Settings FollowLive(config::Settings current, const config::Settings& se
 // config.yaml read once at launch: `loaded` with the environment's overrides, `file` with only the file's own
 // values, for LiveConfig to tell later saves from what the game started with.
 struct LaunchConfig {
-  config::LoadResult loaded;
-  config::Settings file;
+    config::LoadResult loaded;
+    config::Settings file;
 };
 LaunchConfig LoadAtLaunch(const runtime::Environment& environment, const std::filesystem::path& path);
 
 // Follows config.yaml on its own thread and calls `apply` once the live settings change, starting with any
 // change saved since `file` was read.
 class LiveConfig {
- public:
-  using Apply = std::function<void(const config::Settings& before, const config::Settings& after)>;
+public:
+    using Apply = std::function<void(const config::Settings& before, const config::Settings& after)>;
 
-  static Result<std::unique_ptr<LiveConfig>> Start(std::filesystem::path path, const config::Settings& launched,
-                                                   const config::Settings& file, Apply apply);
-  ~LiveConfig();
-  LiveConfig(const LiveConfig&) = delete;
-  LiveConfig& operator=(const LiveConfig&) = delete;
+    static Result<std::unique_ptr<LiveConfig>> Start(std::filesystem::path path, const config::Settings& launched,
+                                                     const config::Settings& file, Apply apply);
+    ~LiveConfig();
+    LiveConfig(const LiveConfig&) = delete;
+    LiveConfig& operator=(const LiveConfig&) = delete;
 
-  struct State;
+    struct State;
 
- private:
-  explicit LiveConfig(std::unique_ptr<State> state);
-  std::unique_ptr<State> state_;
+private:
+    explicit LiveConfig(std::unique_ptr<State> state);
+    std::unique_ptr<State> state_;
 };
 
 }

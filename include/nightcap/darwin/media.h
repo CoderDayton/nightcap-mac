@@ -9,11 +9,14 @@
 
 namespace nightcap::darwin {
 
-inline constexpr std::string_view kCoreVideoInstallName = "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo";
-inline constexpr std::string_view kCoreMediaInstallName = "/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia";
+inline constexpr std::string_view kCoreVideoInstallName =
+    "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo";
+inline constexpr std::string_view kCoreMediaInstallName =
+    "/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia";
 inline constexpr std::string_view kVideoToolboxInstallName =
     "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox";
-inline constexpr std::string_view kIOSurfaceInstallName = "/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface";
+inline constexpr std::string_view kIOSurfaceInstallName =
+    "/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface";
 
 // Pixel buffers live in host memory: none has an IOSurface or a Metal texture.
 loader::HostLibrary make_corevideo();

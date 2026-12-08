@@ -9,7 +9,6 @@
 
 #include <pthread.h>
 #include <signal.h>
-#include <ucontext.h>
 
 #include <atomic>
 #include <cerrno>
@@ -43,122 +42,121 @@ constexpr std::uint32_t bit(int sig) { return 1u << (sig - 1); }
 // The generated mappers are comparison chains; these run them at compile time.
 template <std::size_t N>
 struct SignalTable {
-  int to[N];
+    int to[N];
 };
 constexpr auto kToHost = [] {
-  SignalTable<kSignals> table{};
-  for (int sig = 1; sig < kSignals; ++sig) table.to[sig] = generated::signal_to_host(sig, -1);
-  return table;
+    SignalTable<kSignals> table{};
+    for (int sig = 1; sig < kSignals; ++sig) table.to[sig] = generated::signal_to_host(sig, -1);
+    return table;
 }();
 constexpr auto kToDarwin = [] {
-  SignalTable<_NSIG> table{};
-  for (int sig = 1; sig < _NSIG; ++sig) table.to[sig] = generated::signal_to_darwin(sig, 0);
-  return table;
+    SignalTable<_NSIG> table{};
+    for (int sig = 1; sig < _NSIG; ++sig) table.to[sig] = generated::signal_to_darwin(sig, 0);
+    return table;
 }();
 
 int host_signal(int darwin) { return darwin > 0 && darwin < kSignals ? kToHost.to[darwin] : -1; }
 int darwin_signal_number(int host) { return host > 0 && host < _NSIG ? kToDarwin.to[host] : 0; }
 
 std::uint32_t mask_to_darwin(const sigset_t& host) {
-  std::uint32_t darwin = 0;
-  for (int sig = 1; sig < kSignals; ++sig) {
-    const int h = host_signal(sig);
-    if (h > 0 && sigismember(&host, h) == 1) darwin |= bit(sig);
-  }
-  return darwin;
+    std::uint32_t darwin = 0;
+    for (int sig = 1; sig < kSignals; ++sig) {
+        const int h = host_signal(sig);
+        if (h > 0 && sigismember(&host, h) == 1) darwin |= bit(sig);
+    }
+    return darwin;
 }
 
 // Sets the signals Darwin can name to darwin's; the rest of host stays.
 void merge_mask(std::uint32_t darwin, sigset_t& host) {
-  for (int sig = 1; sig < kSignals; ++sig) {
-    const int h = host_signal(sig);
-    if (h <= 0) continue;
-    if (darwin & bit(sig)) {
-      sigaddset(&host, h);
-    } else {
-      sigdelset(&host, h);
+    for (int sig = 1; sig < kSignals; ++sig) {
+        const int h = host_signal(sig);
+        if (h <= 0) continue;
+        if (darwin & bit(sig)) {
+            sigaddset(&host, h);
+        } else {
+            sigdelset(&host, h);
+        }
     }
-  }
 }
 
 sigset_t mask_to_host(std::uint32_t darwin) {
-  sigset_t host;
-  sigemptyset(&host);
-  merge_mask(darwin, host);
-  return host;
+    sigset_t host;
+    sigemptyset(&host);
+    merge_mask(darwin, host);
+    return host;
 }
 
 sigset_t current_mask() {
-  sigset_t now;
-  pthread_sigmask(SIG_BLOCK, nullptr, &now);
-  return now;
+    sigset_t now;
+    pthread_sigmask(SIG_BLOCK, nullptr, &now);
+    return now;
 }
 
 // Returns 0 or a Darwin error number.
 int change_mask(int how, const std::uint32_t* set, std::uint32_t* old) {
-  sigset_t current = current_mask();
-  const std::uint32_t before = mask_to_darwin(current);
-  if (set != nullptr) {
-    std::uint32_t next;
-    switch (how) {
-      case abi::DARWIN_SIG_BLOCK: next = before | *set; break;
-      case abi::DARWIN_SIG_UNBLOCK: next = before & ~*set; break;
-      case abi::DARWIN_SIG_SETMASK: next = *set; break;
-      default: return abi::DARWIN_EINVAL;
+    sigset_t current = current_mask();
+    const std::uint32_t before = mask_to_darwin(current);
+    if (set != nullptr) {
+        std::uint32_t next;
+        switch (how) {
+        case abi::DARWIN_SIG_BLOCK: next = before | *set; break;
+        case abi::DARWIN_SIG_UNBLOCK: next = before & ~*set; break;
+        case abi::DARWIN_SIG_SETMASK: next = *set; break;
+        default: return abi::DARWIN_EINVAL;
+        }
+        merge_mask(next, current);
+        if (const int error = pthread_sigmask(SIG_SETMASK, &current, nullptr)) return to_darwin_errno(error);
     }
-    merge_mask(next, current);
-    if (const int error = pthread_sigmask(SIG_SETMASK, &current, nullptr)) return to_darwin_errno(error);
-  }
-  if (old != nullptr) *old = before;
-  return 0;
+    if (old != nullptr) *old = before;
+    return 0;
 }
 
 int darwin_sigprocmask(int how, const std::uint32_t* set, std::uint32_t* old) {
-  const int error = change_mask(how, set, old);
-  return error == 0 ? 0 : darwin_error(error);
+    const int error = change_mask(how, set, old);
+    return error == 0 ? 0 : darwin_error(error);
 }
 
-int darwin_pthread_sigmask(int how, const std::uint32_t* set, std::uint32_t* old) {
-  return change_mask(how, set, old);
-}
+int darwin_pthread_sigmask(int how, const std::uint32_t* set, std::uint32_t* old) { return change_mask(how, set, old); }
 
 // Darwin's action for each signal. A host handler that Darwin code replaces
 // is kept as foreign; Darwin's SIG_DFL puts it back.
 struct Slot {
-  std::atomic<std::uintptr_t> handler{kSigDfl};
-  std::atomic<std::uint32_t> mask{0};
-  std::atomic<int> flags{0};
-  struct sigaction foreign{};
-  bool has_foreign = false;
+    std::atomic<std::uintptr_t> handler{kSigDfl};
+    std::atomic<std::uint32_t> mask{0};
+    std::atomic<int> flags{0};
+    struct sigaction foreign{};
+    bool has_foreign = false;
 };
 
 Slot slots[kSignals];
 std::atomic<std::uint64_t> chained_host_signals{0};
 
 bool chained(int host_sig) {
-  return host_sig > 0 && host_sig < 64 && ((chained_host_signals.load(std::memory_order_acquire) >> host_sig) & 1) != 0;
+    return host_sig > 0 && host_sig < 64 &&
+           ((chained_host_signals.load(std::memory_order_acquire) >> host_sig) & 1) != 0;
 }
 std::atomic_flag table_busy = ATOMIC_FLAG_INIT;
 
 // Handlers may call sigaction, so the table lock is held with signals blocked.
 class TableLock {
- public:
-  TableLock() {
-    sigset_t all;
-    sigfillset(&all);
-    pthread_sigmask(SIG_SETMASK, &all, &saved_);
-    while (table_busy.test_and_set(std::memory_order_acquire)) {
+public:
+    TableLock() {
+        sigset_t all;
+        sigfillset(&all);
+        pthread_sigmask(SIG_SETMASK, &all, &saved_);
+        while (table_busy.test_and_set(std::memory_order_acquire)) {
+        }
     }
-  }
-  ~TableLock() {
-    table_busy.clear(std::memory_order_release);
-    pthread_sigmask(SIG_SETMASK, &saved_, nullptr);
-  }
-  TableLock(const TableLock&) = delete;
-  TableLock& operator=(const TableLock&) = delete;
+    ~TableLock() {
+        table_busy.clear(std::memory_order_release);
+        pthread_sigmask(SIG_SETMASK, &saved_, nullptr);
+    }
+    TableLock(const TableLock&) = delete;
+    TableLock& operator=(const TableLock&) = delete;
 
- private:
-  sigset_t saved_;
+private:
+    sigset_t saved_;
 };
 
 using DarwinHandler = void (*)(int, abi::siginfo*, abi::ucontext*);
@@ -166,7 +164,7 @@ using DarwinHandler = void (*)(int, abi::siginfo*, abi::ucontext*);
 void deliver(int host_sig, siginfo_t* info, void* context);
 
 bool is_trampoline(const struct sigaction& action) {
-  return (action.sa_flags & SA_SIGINFO) && action.sa_sigaction == &deliver;
+    return (action.sa_flags & SA_SIGINFO) && action.sa_sigaction == &deliver;
 }
 
 // The kernel reads SIG_DFL and SIG_IGN from the handler union whatever SA_SIGINFO says.
@@ -174,109 +172,108 @@ bool is_ignored(const struct sigaction& action) { return action.sa_handler == SI
 bool is_default(const struct sigaction& action) { return action.sa_handler == SIG_DFL || is_ignored(action); }
 
 void store(Slot& slot, const abi::sigaction& act) {
-  slot.mask.store(act.sa_mask, std::memory_order_relaxed);
-  slot.flags.store(act.sa_flags, std::memory_order_relaxed);
-  slot.handler.store(reinterpret_cast<std::uintptr_t>(act.__sigaction_u.__sa_handler), std::memory_order_release);
+    slot.mask.store(act.sa_mask, std::memory_order_relaxed);
+    slot.flags.store(act.sa_flags, std::memory_order_relaxed);
+    slot.handler.store(reinterpret_cast<std::uintptr_t>(act.__sigaction_u.__sa_handler), std::memory_order_release);
 }
 
 abi::sigaction slot_action(const Slot& slot) {
-  abi::sigaction out{};
-  out.__sigaction_u.__sa_handler = reinterpret_cast<void*>(slot.handler.load(std::memory_order_relaxed));
-  out.sa_mask = slot.mask.load(std::memory_order_relaxed);
-  out.sa_flags = slot.flags.load(std::memory_order_relaxed);
-  return out;
+    abi::sigaction out{};
+    out.__sigaction_u.__sa_handler = reinterpret_cast<void*>(slot.handler.load(std::memory_order_relaxed));
+    out.sa_mask = slot.mask.load(std::memory_order_relaxed);
+    out.sa_flags = slot.flags.load(std::memory_order_relaxed);
+    return out;
 }
 
 // What Darwin sees as the current action; a host handler reads as SIG_DFL.
 abi::sigaction current_action(int host, const Slot& slot) {
-  if (host <= 0) return slot_action(slot);
-  struct sigaction now{};
-  ::sigaction(host, nullptr, &now);
-  if (is_trampoline(now)) return slot_action(slot);
-  abi::sigaction out{};
-  out.__sigaction_u.__sa_handler =
-      reinterpret_cast<void*>(is_ignored(now) ? kSigIgn : kSigDfl);
-  out.sa_mask = mask_to_darwin(now.sa_mask);
-  out.sa_flags = generated::sa_to_darwin(now.sa_flags);
-  return out;
+    if (host <= 0) return slot_action(slot);
+    struct sigaction now{};
+    ::sigaction(host, nullptr, &now);
+    if (is_trampoline(now)) return slot_action(slot);
+    abi::sigaction out{};
+    out.__sigaction_u.__sa_handler = reinterpret_cast<void*>(is_ignored(now) ? kSigIgn : kSigDfl);
+    out.sa_mask = mask_to_darwin(now.sa_mask);
+    out.sa_flags = generated::sa_to_darwin(now.sa_flags);
+    return out;
 }
 
 int install(int host, Slot& slot, const abi::sigaction& act) {
-  const auto handler = reinterpret_cast<std::uintptr_t>(act.__sigaction_u.__sa_handler);
-  struct sigaction now{};
-  ::sigaction(host, nullptr, &now);
-  if (!is_trampoline(now) && !is_default(now)) {
-    slot.foreign = now;
-    slot.has_foreign = true;
-  }
-  struct sigaction next{};
-  next.sa_mask = mask_to_host(act.sa_mask);
-  next.sa_flags = generated::sa_to_host(act.sa_flags);
-  if (handler == kSigDfl && slot.has_foreign) {
-    // Once back, it is the host's again; a later install captures it afresh.
-    next = slot.foreign;
-    slot.has_foreign = false;
-  } else if (handler == kSigDfl) {
-    next.sa_handler = SIG_DFL;
-  } else if (handler == kSigIgn) {
-    next.sa_handler = SIG_IGN;
-  } else {
-    next.sa_sigaction = &deliver;
-    next.sa_flags |= SA_SIGINFO;
-  }
-  // The trampoline must find a handler in the table whenever it is installed:
-  // a handler is stored before the host action changes, SIG_DFL and SIG_IGN after.
-  const bool trampoline = is_trampoline(next);
-  if (trampoline) store(slot, act);
-  if (::sigaction(host, &next, nullptr) != 0) return to_darwin_errno(errno);
-  if (!trampoline) store(slot, act);
-  return 0;
+    const auto handler = reinterpret_cast<std::uintptr_t>(act.__sigaction_u.__sa_handler);
+    struct sigaction now{};
+    ::sigaction(host, nullptr, &now);
+    if (!is_trampoline(now) && !is_default(now)) {
+        slot.foreign = now;
+        slot.has_foreign = true;
+    }
+    struct sigaction next{};
+    next.sa_mask = mask_to_host(act.sa_mask);
+    next.sa_flags = generated::sa_to_host(act.sa_flags);
+    if (handler == kSigDfl && slot.has_foreign) {
+        // Once back, it is the host's again; a later install captures it afresh.
+        next = slot.foreign;
+        slot.has_foreign = false;
+    } else if (handler == kSigDfl) {
+        next.sa_handler = SIG_DFL;
+    } else if (handler == kSigIgn) {
+        next.sa_handler = SIG_IGN;
+    } else {
+        next.sa_sigaction = &deliver;
+        next.sa_flags |= SA_SIGINFO;
+    }
+    // The trampoline must find a handler in the table whenever it is installed:
+    // a handler is stored before the host action changes, SIG_DFL and SIG_IGN after.
+    const bool trampoline = is_trampoline(next);
+    if (trampoline) store(slot, act);
+    if (::sigaction(host, &next, nullptr) != 0) return to_darwin_errno(errno);
+    if (!trampoline) store(slot, act);
+    return 0;
 }
 
 int darwin_sigaction(int sig, const abi::sigaction* act, abi::sigaction* oact) {
-  if (sig <= 0 || sig >= kSignals) return darwin_error(abi::DARWIN_EINVAL);
-  const int host = host_signal(sig);
-  abi::sigaction request{};
-  if (act != nullptr) {
-    request = *act;
-    const auto handler = reinterpret_cast<std::uintptr_t>(request.__sigaction_u.__sa_handler);
-    if (handler == kSigHold || sig == abi::DARWIN_SIGKILL || sig == abi::DARWIN_SIGSTOP)
-      return darwin_error(abi::DARWIN_EINVAL);
-  }
-  int error = 0;
-  abi::sigaction previous{};
-  {
-    TableLock lock;
-    Slot& slot = slots[sig];
-    previous = current_action(host, slot);
-    if (act != nullptr && host > 0) {
-      error = install(host, slot, request);
-    } else if (act != nullptr) {
-      // Darwin-only signals (SIGEMT, SIGINFO) are never raised here; only the table changes.
-      store(slot, request);
+    if (sig <= 0 || sig >= kSignals) return darwin_error(abi::DARWIN_EINVAL);
+    const int host = host_signal(sig);
+    abi::sigaction request{};
+    if (act != nullptr) {
+        request = *act;
+        const auto handler = reinterpret_cast<std::uintptr_t>(request.__sigaction_u.__sa_handler);
+        if (handler == kSigHold || sig == abi::DARWIN_SIGKILL || sig == abi::DARWIN_SIGSTOP)
+            return darwin_error(abi::DARWIN_EINVAL);
     }
-  }
-  if (error != 0) return darwin_error(error);
-  if (oact != nullptr) *oact = previous;
-  return 0;
+    int error = 0;
+    abi::sigaction previous{};
+    {
+        TableLock lock;
+        Slot& slot = slots[sig];
+        previous = current_action(host, slot);
+        if (act != nullptr && host > 0) {
+            error = install(host, slot, request);
+        } else if (act != nullptr) {
+            // Darwin-only signals (SIGEMT, SIGINFO) are never raised here; only the table changes.
+            store(slot, request);
+        }
+    }
+    if (error != 0) return darwin_error(error);
+    if (oact != nullptr) *oact = previous;
+    return 0;
 }
 
 using SimpleHandler = void (*)(int);
 
 // BSD semantics: the handler stays installed and system calls restart.
 SimpleHandler darwin_signal(int sig, SimpleHandler handler) {
-  abi::sigaction act{};
-  abi::sigaction old{};
-  act.__sigaction_u.__sa_handler = reinterpret_cast<void*>(handler);
-  act.sa_flags = abi::DARWIN_SA_RESTART;
-  if (darwin_sigaction(sig, &act, &old) != 0) return reinterpret_cast<SimpleHandler>(-1);
-  return reinterpret_cast<SimpleHandler>(old.__sigaction_u.__sa_handler);
+    abi::sigaction act{};
+    abi::sigaction old{};
+    act.__sigaction_u.__sa_handler = reinterpret_cast<void*>(handler);
+    act.sa_flags = abi::DARWIN_SA_RESTART;
+    if (darwin_sigaction(sig, &act, &old) != 0) return reinterpret_cast<SimpleHandler>(-1);
+    return reinterpret_cast<SimpleHandler>(old.__sigaction_u.__sa_handler);
 }
 
 int code_to_darwin(int sig, int code) {
-  if (code == SI_TKILL) return abi::DARWIN_SI_USER;
-  if (code <= 0) return generated::si_to_darwin(code, 0);
-  switch (sig) {
+    if (code == SI_TKILL) return abi::DARWIN_SI_USER;
+    if (code <= 0) return generated::si_to_darwin(code, 0);
+    switch (sig) {
     case abi::DARWIN_SIGILL: return generated::ill_to_darwin(code, 0);
     case abi::DARWIN_SIGFPE: return generated::fpe_to_darwin(code, 0);
     case abi::DARWIN_SIGSEGV: return generated::segv_to_darwin(code, 0);
@@ -285,39 +282,39 @@ int code_to_darwin(int sig, int code) {
     case abi::DARWIN_SIGCHLD: return generated::cld_to_darwin(code, 0);
     case abi::DARWIN_SIGIO: return generated::poll_code_to_darwin(code, 0);
     default: return 0;
-  }
+    }
 }
 
 abi::siginfo info_to_darwin(int sig, const siginfo_t& info) {
-  abi::siginfo out{};
-  out.si_signo = sig;
-  out.si_errno = info.si_errno != 0 ? to_darwin_errno(info.si_errno) : 0;
-  out.si_code = code_to_darwin(sig, info.si_code);
-  const bool fault = sig == abi::DARWIN_SIGILL || sig == abi::DARWIN_SIGFPE || sig == abi::DARWIN_SIGSEGV ||
-                     sig == abi::DARWIN_SIGBUS || sig == abi::DARWIN_SIGTRAP;
-  if (fault && info.si_code > 0) {
-    out.si_addr_ = info.si_addr;
-  } else if (sig == abi::DARWIN_SIGCHLD && info.si_code > 0) {
-    out.si_pid_ = info.si_pid;
-    out.si_uid_ = info.si_uid;
-    out.si_status_ = info.si_code == CLD_EXITED ? info.si_status
-                                                 : generated::signal_to_darwin(info.si_status, info.si_status);
-  } else if (sig == abi::DARWIN_SIGIO && info.si_code > 0) {
-    out.si_band_ = info.si_band;
-  } else {
-    out.si_pid_ = info.si_pid;
-    out.si_uid_ = info.si_uid;
-    if (info.si_code == SI_QUEUE || info.si_code == SI_TIMER || info.si_code == SI_MESGQ)
-      std::memcpy(&out.si_value_, &info.si_value, sizeof out.si_value_);
-  }
-  return out;
+    abi::siginfo out{};
+    out.si_signo = sig;
+    out.si_errno = info.si_errno != 0 ? to_darwin_errno(info.si_errno) : 0;
+    out.si_code = code_to_darwin(sig, info.si_code);
+    const bool fault = sig == abi::DARWIN_SIGILL || sig == abi::DARWIN_SIGFPE || sig == abi::DARWIN_SIGSEGV ||
+                       sig == abi::DARWIN_SIGBUS || sig == abi::DARWIN_SIGTRAP;
+    if (fault && info.si_code > 0) {
+        out.si_addr_ = info.si_addr;
+    } else if (sig == abi::DARWIN_SIGCHLD && info.si_code > 0) {
+        out.si_pid_ = info.si_pid;
+        out.si_uid_ = info.si_uid;
+        out.si_status_ =
+            info.si_code == CLD_EXITED ? info.si_status : generated::signal_to_darwin(info.si_status, info.si_status);
+    } else if (sig == abi::DARWIN_SIGIO && info.si_code > 0) {
+        out.si_band_ = info.si_band;
+    } else {
+        out.si_pid_ = info.si_pid;
+        out.si_uid_ = info.si_uid;
+        if (info.si_code == SI_QUEUE || info.si_code == SI_TIMER || info.si_code == SI_MESGQ)
+            std::memcpy(&out.si_value_, &info.si_value, sizeof out.si_value_);
+    }
+    return out;
 }
 
 using ThreadState = abi::darwin_x86_thread_state64;
 
 struct Register {
-  std::uint64_t ThreadState::*darwin;
-  int host;
+    std::uint64_t ThreadState::* darwin;
+    int host;
 };
 
 constexpr Register kRegisters[] = {
@@ -336,92 +333,92 @@ static_assert(offsetof(abi::darwin_x86_float_state64, __fpu_reserved1) -
               kFxsave);
 
 void context_to_darwin(const ucontext_t& host, abi::ucontext& out) {
-  const greg_t* g = host.uc_mcontext.gregs;
-  abi::darwin_mcontext64& mc = out.__mcontext_data;
-  mc.__es.__trapno = static_cast<std::uint16_t>(g[REG_TRAPNO]);
-  mc.__es.__err = static_cast<std::uint32_t>(g[REG_ERR]);
-  mc.__es.__faultvaddr = static_cast<std::uint64_t>(g[REG_CR2]);
-  for (const Register& r : kRegisters) mc.__ss.*r.darwin = static_cast<std::uint64_t>(g[r.host]);
-  const auto segments = static_cast<std::uint64_t>(g[REG_CSGSFS]);
-  mc.__ss.__cs = segments & 0xffff;
-  mc.__ss.__gs = (segments >> 16) & 0xffff;
-  mc.__ss.__fs = (segments >> 32) & 0xffff;
-  if (host.uc_mcontext.fpregs != nullptr) std::memcpy(&mc.__fs.__fpu_fcw, host.uc_mcontext.fpregs, kFxsave);
-  out.uc_onstack = (host.uc_stack.ss_flags & SS_ONSTACK) ? 1 : 0;
-  out.uc_sigmask = mask_to_darwin(host.uc_sigmask);
-  out.uc_stack.ss_sp = host.uc_stack.ss_sp;
-  out.uc_stack.ss_size = host.uc_stack.ss_size;
-  out.uc_stack.ss_flags = generated::ss_to_darwin(host.uc_stack.ss_flags);
-  out.uc_mcsize = sizeof mc;
-  out.uc_mcontext = &mc;
+    const greg_t* g = host.uc_mcontext.gregs;
+    abi::darwin_mcontext64& mc = out.__mcontext_data;
+    mc.__es.__trapno = static_cast<std::uint16_t>(g[REG_TRAPNO]);
+    mc.__es.__err = static_cast<std::uint32_t>(g[REG_ERR]);
+    mc.__es.__faultvaddr = static_cast<std::uint64_t>(g[REG_CR2]);
+    for (const Register& r : kRegisters) mc.__ss.*r.darwin = static_cast<std::uint64_t>(g[r.host]);
+    const auto segments = static_cast<std::uint64_t>(g[REG_CSGSFS]);
+    mc.__ss.__cs = segments & 0xffff;
+    mc.__ss.__gs = (segments >> 16) & 0xffff;
+    mc.__ss.__fs = (segments >> 32) & 0xffff;
+    if (host.uc_mcontext.fpregs != nullptr) std::memcpy(&mc.__fs.__fpu_fcw, host.uc_mcontext.fpregs, kFxsave);
+    out.uc_onstack = (host.uc_stack.ss_flags & SS_ONSTACK) ? 1 : 0;
+    out.uc_sigmask = mask_to_darwin(host.uc_sigmask);
+    out.uc_stack.ss_sp = host.uc_stack.ss_sp;
+    out.uc_stack.ss_size = host.uc_stack.ss_size;
+    out.uc_stack.ss_flags = generated::ss_to_darwin(host.uc_stack.ss_flags);
+    out.uc_mcsize = sizeof mc;
+    out.uc_mcontext = &mc;
 }
 
 abi::darwin_mcontext64* machine_context(const abi::ucontext* uc) {
-  auto* mc = uc->uc_mcontext != nullptr ? static_cast<const abi::darwin_mcontext64*>(uc->uc_mcontext)
-                                        : &uc->__mcontext_data;
-  return const_cast<abi::darwin_mcontext64*>(mc);
+    auto* mc =
+        uc->uc_mcontext != nullptr ? static_cast<const abi::darwin_mcontext64*>(uc->uc_mcontext) : &uc->__mcontext_data;
+    return const_cast<abi::darwin_mcontext64*>(mc);
 }
 
 // As Darwin's sigreturn does, the handler's changes to registers and mask take effect.
 void context_to_host(const abi::ucontext& darwin, std::uint32_t delivered_mask, ucontext_t& host) {
-  const abi::darwin_mcontext64* mc = machine_context(&darwin);
-  greg_t* g = host.uc_mcontext.gregs;
-  for (const Register& r : kRegisters) g[r.host] = static_cast<greg_t>(mc->__ss.*r.darwin);
-  if (host.uc_mcontext.fpregs != nullptr) std::memcpy(host.uc_mcontext.fpregs, &mc->__fs.__fpu_fcw, kFxsave);
-  if (darwin.uc_sigmask != delivered_mask) merge_mask(darwin.uc_sigmask, host.uc_sigmask);
+    const abi::darwin_mcontext64* mc = machine_context(&darwin);
+    greg_t* g = host.uc_mcontext.gregs;
+    for (const Register& r : kRegisters) g[r.host] = static_cast<greg_t>(mc->__ss.*r.darwin);
+    if (host.uc_mcontext.fpregs != nullptr) std::memcpy(host.uc_mcontext.fpregs, &mc->__fs.__fpu_fcw, kFxsave);
+    if (darwin.uc_sigmask != delivered_mask) merge_mask(darwin.uc_sigmask, host.uc_sigmask);
 }
 
 void call_host(const struct sigaction& action, int host_sig, siginfo_t* info, void* context) {
-  sigset_t saved;
-  pthread_sigmask(SIG_BLOCK, &action.sa_mask, &saved);
-  if (action.sa_flags & SA_SIGINFO) {
-    action.sa_sigaction(host_sig, info, context);
-  } else {
-    action.sa_handler(host_sig);
-  }
-  pthread_sigmask(SIG_SETMASK, &saved, nullptr);
+    sigset_t saved;
+    pthread_sigmask(SIG_BLOCK, &action.sa_mask, &saved);
+    if (action.sa_flags & SA_SIGINFO) {
+        action.sa_sigaction(host_sig, info, context);
+    } else {
+        action.sa_handler(host_sig);
+    }
+    pthread_sigmask(SIG_SETMASK, &saved, nullptr);
 }
 
 // The action left the trampoline while this signal was on its way in; do
 // what the new action says. False when the trampoline is back: look again.
 bool redeliver(int host_sig, siginfo_t* info, void* context) {
-  struct sigaction now{};
-  ::sigaction(host_sig, nullptr, &now);
-  if (is_trampoline(now)) return false;
-  if (is_ignored(now)) return true;
-  if (now.sa_handler == SIG_DFL) {
-    // Pending until this handler returns; then the default action runs.
-    pthread_kill(pthread_self(), host_sig);
+    struct sigaction now{};
+    ::sigaction(host_sig, nullptr, &now);
+    if (is_trampoline(now)) return false;
+    if (is_ignored(now)) return true;
+    if (now.sa_handler == SIG_DFL) {
+        // Pending until this handler returns; then the default action runs.
+        pthread_kill(pthread_self(), host_sig);
+        return true;
+    }
+    call_host(now, host_sig, info, context);
     return true;
-  }
-  call_host(now, host_sig, info, context);
-  return true;
 }
 
 void run_darwin(std::uintptr_t handler, int sig, const siginfo_t& info, ucontext_t& host) {
-  abi::siginfo darwin_info = info_to_darwin(sig, info);
-  abi::ucontext darwin{};
-  context_to_darwin(host, darwin);
-  const std::uint32_t delivered_mask = darwin.uc_sigmask;
-  reinterpret_cast<DarwinHandler>(handler)(sig, &darwin_info, &darwin);
-  context_to_host(darwin, delivered_mask, host);
+    abi::siginfo darwin_info = info_to_darwin(sig, info);
+    abi::ucontext darwin{};
+    context_to_darwin(host, darwin);
+    const std::uint32_t delivered_mask = darwin.uc_sigmask;
+    reinterpret_cast<DarwinHandler>(handler)(sig, &darwin_info, &darwin);
+    context_to_host(darwin, delivered_mask, host);
 }
 
 void deliver(int host_sig, siginfo_t* info, void* context) {
-  const int saved_errno = errno;
-  // A process-directed signal can land on a host thread that never ran Darwin code.
-  attach_thread();
-  const int sig = darwin_signal_number(host_sig);
-  for (;;) {
-    const std::uintptr_t handler = sig > 0 ? slots[sig].handler.load(std::memory_order_acquire) : kSigDfl;
-    if (handler != kSigDfl && handler != kSigIgn) {
-      run_darwin(handler, sig, *info, *static_cast<ucontext_t*>(context));
-      if (chained(host_sig) && slots[sig].has_foreign) call_host(slots[sig].foreign, host_sig, info, context);
-      break;
+    const int saved_errno = errno;
+    // A process-directed signal can land on a host thread that never ran Darwin code.
+    attach_thread();
+    const int sig = darwin_signal_number(host_sig);
+    for (;;) {
+        const std::uintptr_t handler = sig > 0 ? slots[sig].handler.load(std::memory_order_acquire) : kSigDfl;
+        if (handler != kSigDfl && handler != kSigIgn) {
+            run_darwin(handler, sig, *info, *static_cast<ucontext_t*>(context));
+            if (chained(host_sig) && slots[sig].has_foreign) call_host(slots[sig].foreign, host_sig, info, context);
+            break;
+        }
+        if (redeliver(host_sig, info, context)) break;
     }
-    if (redeliver(host_sig, info, context)) break;
-  }
-  errno = saved_errno;
+    errno = saved_errno;
 }
 
 // Our jmp_buf layout, within Darwin's 148 bytes: rbx, rbp, rsp, r12-r15 and
@@ -439,7 +436,7 @@ static_assert(offsetof(abi::darwin_x86_float_state64, __fpu_fcw) == 8 &&
 // Host frames the jump skips must not keep ASan's stack poisoning.
 void jumping_away() {
 #ifdef __SANITIZE_ADDRESS__
-  __asan_handle_no_return();
+    __asan_handle_no_return();
 #endif
 }
 
@@ -456,36 +453,36 @@ int nightcap_darwin_setcontext(const abi::ucontext* uc);
 void nightcap_darwin_context_return();
 
 __attribute__((used, visibility("hidden"))) int nightcap_darwin_save_mask(unsigned char* env) {
-  const sigset_t now = current_mask();
-  std::memcpy(env + kJumpMask, &now, sizeof(std::uint64_t));
-  return 0;
+    const sigset_t now = current_mask();
+    std::memcpy(env + kJumpMask, &now, sizeof(std::uint64_t));
+    return 0;
 }
 
 __attribute__((used, visibility("hidden"))) void nightcap_darwin_prepare_jump(const unsigned char* env, int restore) {
-  std::int32_t saves_mask = 0;
-  std::memcpy(&saves_mask, env + kJumpSavesMask, sizeof saves_mask);
-  if (restore != 0 && saves_mask != 0) {
-    sigset_t mask = current_mask();
-    std::memcpy(&mask, env + kJumpMask, sizeof(std::uint64_t));
-    pthread_sigmask(SIG_SETMASK, &mask, nullptr);
-  }
-  jumping_away();
+    std::int32_t saves_mask = 0;
+    std::memcpy(&saves_mask, env + kJumpSavesMask, sizeof saves_mask);
+    if (restore != 0 && saves_mask != 0) {
+        sigset_t mask = current_mask();
+        std::memcpy(&mask, env + kJumpMask, sizeof(std::uint64_t));
+        pthread_sigmask(SIG_SETMASK, &mask, nullptr);
+    }
+    jumping_away();
 }
 
 __attribute__((used, visibility("hidden"))) int nightcap_darwin_finish_getcontext(abi::ucontext* uc) {
-  uc->uc_onstack = 0;
-  uc->uc_sigmask = mask_to_darwin(current_mask());
-  uc->uc_mcsize = sizeof(abi::darwin_mcontext64);
-  return 0;
+    uc->uc_onstack = 0;
+    uc->uc_sigmask = mask_to_darwin(current_mask());
+    uc->uc_mcsize = sizeof(abi::darwin_mcontext64);
+    return 0;
 }
 
 __attribute__((used, visibility("hidden"))) abi::darwin_mcontext64* nightcap_darwin_enter_context(
     const abi::ucontext* uc) {
-  sigset_t mask = current_mask();
-  merge_mask(uc->uc_sigmask, mask);
-  pthread_sigmask(SIG_SETMASK, &mask, nullptr);
-  jumping_away();
-  return machine_context(uc);
+    sigset_t mask = current_mask();
+    merge_mask(uc->uc_sigmask, mask);
+    pthread_sigmask(SIG_SETMASK, &mask, nullptr);
+    jumping_away();
+    return machine_context(uc);
 }
 
 }  // extern "C"
@@ -639,55 +636,54 @@ nightcap_darwin_context_return:
 namespace {
 
 void darwin_makecontext(abi::ucontext* uc, void (*entry)(), int argc, ...) {
-  abi::darwin_mcontext64* mc = machine_context(uc);
-  const auto top = reinterpret_cast<std::uintptr_t>(uc->uc_stack.ss_sp) + uc->uc_stack.ss_size;
-  const int count = argc < 0 ? 0 : argc;
-  const auto stacked = static_cast<std::uintptr_t>(count > 6 ? count - 6 : 0);
-  // Arguments past six sit above the return address; entry starts as if called.
-  const std::uintptr_t sp = ((top - stacked * 8) & ~std::uintptr_t{15}) - 8;
-  auto* frame = reinterpret_cast<std::uint64_t*>(sp);
-  frame[0] = reinterpret_cast<std::uint64_t>(&nightcap_darwin_context_return);
-  std::uint64_t ThreadState::* const in_registers[] = {&ThreadState::__rdi, &ThreadState::__rsi,
-                                                       &ThreadState::__rdx, &ThreadState::__rcx,
-                                                       &ThreadState::__r8,  &ThreadState::__r9};
-  va_list args;
-  va_start(args, argc);
-  for (int i = 0; i < count; ++i) {
-    // Darwin documents int arguments; a whole register carries a pointer through too.
-    const auto value = va_arg(args, std::uint64_t);
-    if (i < 6) {
-      mc->__ss.*in_registers[i] = value;
-    } else {
-      frame[1 + i - 6] = value;
+    abi::darwin_mcontext64* mc = machine_context(uc);
+    const auto top = reinterpret_cast<std::uintptr_t>(uc->uc_stack.ss_sp) + uc->uc_stack.ss_size;
+    const int count = argc < 0 ? 0 : argc;
+    const auto stacked = static_cast<std::uintptr_t>(count > 6 ? count - 6 : 0);
+    // Arguments past six sit above the return address; entry starts as if called.
+    const std::uintptr_t sp = ((top - stacked * 8) & ~std::uintptr_t{15}) - 8;
+    auto* frame = reinterpret_cast<std::uint64_t*>(sp);
+    frame[0] = reinterpret_cast<std::uint64_t>(&nightcap_darwin_context_return);
+    std::uint64_t ThreadState::* const in_registers[] = {&ThreadState::__rdi, &ThreadState::__rsi, &ThreadState::__rdx,
+                                                         &ThreadState::__rcx, &ThreadState::__r8,  &ThreadState::__r9};
+    va_list args;
+    va_start(args, argc);
+    for (int i = 0; i < count; ++i) {
+        // Darwin documents int arguments; a whole register carries a pointer through too.
+        const auto value = va_arg(args, std::uint64_t);
+        if (i < 6) {
+            mc->__ss.*in_registers[i] = value;
+        } else {
+            frame[1 + i - 6] = value;
+        }
     }
-  }
-  va_end(args);
-  mc->__ss.__rbx = reinterpret_cast<std::uint64_t>(uc->uc_link);
-  mc->__ss.__rbp = 0;
-  mc->__ss.__rsp = sp;
-  mc->__ss.__rip = reinterpret_cast<std::uint64_t>(entry);
+    va_end(args);
+    mc->__ss.__rbx = reinterpret_cast<std::uint64_t>(uc->uc_link);
+    mc->__ss.__rbp = 0;
+    mc->__ss.__rsp = sp;
+    mc->__ss.__rip = reinterpret_cast<std::uint64_t>(entry);
 }
 
 }  // namespace
 
 void chain_host_handler(int host_signal) {
-  if (host_signal > 0 && host_signal < 64) {
-    chained_host_signals.fetch_or(std::uint64_t{1} << host_signal, std::memory_order_acq_rel);
-  }
+    if (host_signal > 0 && host_signal < 64) {
+        chained_host_signals.fetch_or(std::uint64_t{1} << host_signal, std::memory_order_acq_rel);
+    }
 }
 
 void register_signal(loader::HostLibrary& library) {
-  define(library, "_sigaction", &darwin_sigaction);
-  define(library, "_signal", &darwin_signal);
-  define(library, "_sigprocmask", &darwin_sigprocmask);
-  define(library, "_pthread_sigmask", &darwin_pthread_sigmask);
-  define(library, "_setjmp", &nightcap_darwin_setjmp);
-  define(library, "__setjmp", &nightcap_darwin__setjmp);
-  define(library, "_longjmp", &nightcap_darwin_longjmp);
-  define(library, "__longjmp", &nightcap_darwin__longjmp);
-  define(library, "_getcontext", &nightcap_darwin_getcontext);
-  define(library, "_setcontext", &nightcap_darwin_setcontext);
-  define(library, "_makecontext", &darwin_makecontext);
+    define(library, "_sigaction", &darwin_sigaction);
+    define(library, "_signal", &darwin_signal);
+    define(library, "_sigprocmask", &darwin_sigprocmask);
+    define(library, "_pthread_sigmask", &darwin_pthread_sigmask);
+    define(library, "_setjmp", &nightcap_darwin_setjmp);
+    define(library, "__setjmp", &nightcap_darwin__setjmp);
+    define(library, "_longjmp", &nightcap_darwin_longjmp);
+    define(library, "__longjmp", &nightcap_darwin__longjmp);
+    define(library, "_getcontext", &nightcap_darwin_getcontext);
+    define(library, "_setcontext", &nightcap_darwin_setcontext);
+    define(library, "_makecontext", &darwin_makecontext);
 }
 
 }  // namespace nightcap::darwin

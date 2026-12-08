@@ -13,18 +13,18 @@
 namespace nightcap::webview {
 
 struct Surface {
-  Context* context = nullptr;
-  GtkWindow* window = nullptr;
-  WebKitWebView* view = nullptr;
-  GtkRevealer* banner = nullptr;
-  bool primary = false;
-  bool retried = false;
-  guint retry_timer = 0;
-  bool load_failed = false;
-  bool challenge_download = false;
-  bool skip_next_response = false;
-  bool csp_logged = false;
-  std::string challenge_uri;
+    Context* context = nullptr;
+    GtkWindow* window = nullptr;
+    WebKitWebView* view = nullptr;
+    GtkRevealer* banner = nullptr;
+    bool primary = false;
+    bool retried = false;
+    guint retry_timer = 0;
+    bool load_failed = false;
+    bool challenge_download = false;
+    bool skip_next_response = false;
+    bool csp_logged = false;
+    std::string challenge_uri;
 };
 
 Surface* create_surface(Context& context, WebKitWebView* related, Surface* parent);

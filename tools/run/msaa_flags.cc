@@ -13,10 +13,10 @@ constexpr const char* kSamplesFlag = "FIntDebugForceMSAASamples";
 }
 
 std::string AddMsaaFlags(std::string_view json) {
-  nlohmann::json flags = nlohmann::json::parse(json, nullptr, false);
-  if (!flags.is_object()) return std::string(json);
-  if (!flags.contains(kSamplesFlag)) flags[kSamplesFlag] = "1";
-  return flags.dump();
+    nlohmann::json flags = nlohmann::json::parse(json, nullptr, false);
+    if (!flags.is_object()) return std::string(json);
+    if (!flags.contains(kSamplesFlag)) flags[kSamplesFlag] = "1";
+    return flags.dump();
 }
 
 std::vector<std::string_view> MsaaFlagNames() { return {kSamplesFlag}; }

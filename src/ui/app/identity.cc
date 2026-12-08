@@ -25,171 +25,173 @@ namespace {
 // Android edition's icon, when no theme holds ours under its exact name. The
 // default icon sits under the install prefix, outside every theme.
 bool ThemeHoldsIcon(const QString& id) {
-  for (const QString& root : QIcon::themeSearchPaths()) {
-    const QDir hicolor(root + QStringLiteral("/hicolor"));
-    for (const QString& size : hicolor.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-      const QString apps = hicolor.filePath(size + QStringLiteral("/apps/") + id);
-      if (QFileInfo::exists(apps + QStringLiteral(".svg")) || QFileInfo::exists(apps + QStringLiteral(".png"))) {
-        return true;
-      }
+    for (const QString& root : QIcon::themeSearchPaths()) {
+        const QDir hicolor(root + QStringLiteral("/hicolor"));
+        for (const QString& size : hicolor.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            const QString apps = hicolor.filePath(size + QStringLiteral("/apps/") + id);
+            if (QFileInfo::exists(apps + QStringLiteral(".svg")) || QFileInfo::exists(apps + QStringLiteral(".png"))) {
+                return true;
+            }
+        }
     }
-  }
-  return false;
+    return false;
 }
 
 bool IsDark(const QPalette& palette) { return palette.color(QPalette::Window).lightness() < 128; }
 
 void SetAccent(QPalette& palette, const QColor& accent) {
-  palette.setColor(QPalette::Highlight, accent);
-  palette.setColor(QPalette::Accent, accent);
-  palette.setColor(QPalette::HighlightedText, QColor(0xfc, 0xfc, 0xfc));
+    palette.setColor(QPalette::Highlight, accent);
+    palette.setColor(QPalette::Accent, accent);
+    palette.setColor(QPalette::HighlightedText, QColor(0xfc, 0xfc, 0xfc));
 }
 
 struct Colors {
-  bool own = false;
-  bool overridden = false;
+    bool own = false;
+    bool overridden = false;
 };
 
 Colors& ColorState() {
-  static Colors colors;
-  return colors;
+    static Colors colors;
+    return colors;
 }
 
 QPalette ChosenPalette() {
-  Colors& colors = ColorState();
-  if (colors.overridden) {
-    QGuiApplication::setPalette(QPalette());
-    colors.overridden = false;
-  }
-  if (colors.own) {
+    Colors& colors = ColorState();
+    if (colors.overridden) {
+        QGuiApplication::setPalette(QPalette());
+        colors.overridden = false;
+    }
+    if (colors.own) {
+        colors.overridden = true;
+        return NightcapPalette();
+    }
+    const QPalette system = QGuiApplication::palette();
+    const std::optional<QPalette> replaced = PaletteFor(QGuiApplication::styleHints()->colorScheme(), system);
+    const QColor accent = AccentFor(system);
+    if (!replaced && accent == system.color(QPalette::Highlight)) return system;
+    QPalette palette = replaced.value_or(system);
+    SetAccent(palette, accent);
     colors.overridden = true;
-    return NightcapPalette();
-  }
-  const QPalette system = QGuiApplication::palette();
-  const std::optional<QPalette> replaced = PaletteFor(QGuiApplication::styleHints()->colorScheme(), system);
-  const QColor accent = AccentFor(system);
-  if (!replaced && accent == system.color(QPalette::Highlight)) return system;
-  QPalette palette = replaced.value_or(system);
-  SetAccent(palette, accent);
-  colors.overridden = true;
-  return palette;
+    return palette;
 }
 
 void ApplyColors() {
-  QGuiApplication::setPalette(ChosenPalette());
-  // QML's SystemPalette, which Kirigami's theme reads, only hears of a new palette through the style hints.
-  QEvent changed(QEvent::ApplicationPaletteChange);
-  QCoreApplication::sendEvent(QGuiApplication::styleHints(), &changed);
+    QGuiApplication::setPalette(ChosenPalette());
+    // QML's SystemPalette, which Kirigami's theme reads, only hears of a new palette through the style hints.
+    QEvent changed(QEvent::ApplicationPaletteChange);
+    QCoreApplication::sendEvent(QGuiApplication::styleHints(), &changed);
 }
 
 void FollowColorScheme(QGuiApplication& application) {
-  ApplyColors();
-  QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &application, &ApplyColors);
+    ApplyColors();
+    QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &application, &ApplyColors);
 }
 
 }
 
 void ReportFirstFrame(QObject* root, const QElapsedTimer& started) {
-  auto* window = qobject_cast<QQuickWindow*>(root);
-  if (window == nullptr || qEnvironmentVariableIsEmpty("NIGHTCAP_UI_TIMING")) return;
-  QObject::connect(
-      window, &QQuickWindow::frameSwapped, window,
-      [started] { std::fprintf(stderr, "[ui] first frame after %lld ms\n", static_cast<long long>(started.elapsed())); },
-      static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+    auto* window = qobject_cast<QQuickWindow*>(root);
+    if (window == nullptr || qEnvironmentVariableIsEmpty("NIGHTCAP_UI_TIMING")) return;
+    QObject::connect(
+        window, &QQuickWindow::frameSwapped, window,
+        [started] {
+            std::fprintf(stderr, "[ui] first frame after %lld ms\n", static_cast<long long>(started.elapsed()));
+        },
+        static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
 }
 
 void ChooseRenderer() {
-  if (qEnvironmentVariableIsSet("QT_QUICK_BACKEND") || qEnvironmentVariableIsSet("QSG_RHI_BACKEND")) return;
-  QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    if (qEnvironmentVariableIsSet("QT_QUICK_BACKEND") || qEnvironmentVariableIsSet("QSG_RHI_BACKEND")) return;
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
 }
 
 void ChooseControlsStyle() {
-  // Also over the desktop's pick: Kirigami follows the style's own colors (KDE's scheme under org.kde.breeze)
-  // in place of the palette that carries Nightcap's colors and launcher.desktop_colors.
-  if (qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE")) return;
-  QQuickStyle::setStyle(QStringLiteral("Fusion"));
+    // Also over the desktop's pick: Kirigami follows the style's own colors (KDE's scheme under org.kde.breeze)
+    // in place of the palette that carries Nightcap's colors and launcher.desktop_colors.
+    if (qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE")) return;
+    QQuickStyle::setStyle(QStringLiteral("Fusion"));
 }
 
 bool WantsPortalTheme(std::string_view desktop, bool theme_chosen) {
-  return !theme_chosen && desktop.find("KDE") == std::string_view::npos;
+    return !theme_chosen && desktop.find("KDE") == std::string_view::npos;
 }
 
 void ChoosePlatformTheme() {
-  const QByteArray desktop = qgetenv("XDG_CURRENT_DESKTOP");
-  if (WantsPortalTheme(std::string_view(desktop.constData(), static_cast<std::size_t>(desktop.size())),
-                       qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME"))) {
-    qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
-  }
+    const QByteArray desktop = qgetenv("XDG_CURRENT_DESKTOP");
+    if (WantsPortalTheme(std::string_view(desktop.constData(), static_cast<std::size_t>(desktop.size())),
+                         qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME"))) {
+        qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+    }
 }
 
 QPalette BreezePalette(bool dark) {
-  const QColor window = dark ? QColor(0x20, 0x23, 0x26) : QColor(0xef, 0xf0, 0xf1);
-  const QColor base = dark ? QColor(0x1b, 0x1e, 0x20) : QColor(0xfc, 0xfc, 0xfc);
-  const QColor button = dark ? QColor(0x2a, 0x2e, 0x32) : QColor(0xfc, 0xfc, 0xfc);
-  const QColor text = dark ? QColor(0xfc, 0xfc, 0xfc) : QColor(0x23, 0x26, 0x29);
-  QPalette palette(button);
-  palette.setColor(QPalette::Window, window);
-  palette.setColor(QPalette::Base, base);
-  palette.setColor(QPalette::AlternateBase, dark ? QColor(0x23, 0x26, 0x29) : QColor(0xf7, 0xf7, 0xf7));
-  palette.setColor(QPalette::Text, text);
-  palette.setColor(QPalette::WindowText, text);
-  palette.setColor(QPalette::ButtonText, text);
-  palette.setColor(QPalette::PlaceholderText, dark ? QColor(0xa1, 0xa9, 0xb1) : QColor(0x70, 0x7d, 0x8a));
-  palette.setColor(QPalette::Highlight, QColor(0x3d, 0xae, 0xe9));
-  palette.setColor(QPalette::HighlightedText, QColor(0xfc, 0xfc, 0xfc));
-  palette.setColor(QPalette::Link, dark ? QColor(0x1d, 0x99, 0xf3) : QColor(0x29, 0x80, 0xb9));
-  return palette;
+    const QColor window = dark ? QColor(0x20, 0x23, 0x26) : QColor(0xef, 0xf0, 0xf1);
+    const QColor base = dark ? QColor(0x1b, 0x1e, 0x20) : QColor(0xfc, 0xfc, 0xfc);
+    const QColor button = dark ? QColor(0x2a, 0x2e, 0x32) : QColor(0xfc, 0xfc, 0xfc);
+    const QColor text = dark ? QColor(0xfc, 0xfc, 0xfc) : QColor(0x23, 0x26, 0x29);
+    QPalette palette(button);
+    palette.setColor(QPalette::Window, window);
+    palette.setColor(QPalette::Base, base);
+    palette.setColor(QPalette::AlternateBase, dark ? QColor(0x23, 0x26, 0x29) : QColor(0xf7, 0xf7, 0xf7));
+    palette.setColor(QPalette::Text, text);
+    palette.setColor(QPalette::WindowText, text);
+    palette.setColor(QPalette::ButtonText, text);
+    palette.setColor(QPalette::PlaceholderText, dark ? QColor(0xa1, 0xa9, 0xb1) : QColor(0x70, 0x7d, 0x8a));
+    palette.setColor(QPalette::Highlight, QColor(0x3d, 0xae, 0xe9));
+    palette.setColor(QPalette::HighlightedText, QColor(0xfc, 0xfc, 0xfc));
+    palette.setColor(QPalette::Link, dark ? QColor(0x1d, 0x99, 0xf3) : QColor(0x29, 0x80, 0xb9));
+    return palette;
 }
 
 QPalette NightcapPalette() {
-  // Nightcap 0.x's dark greys.
-  const QColor window(0x1f, 0x1f, 0x23);
-  const QColor text(0xe6, 0xe6, 0xea);
-  QPalette palette = BreezePalette(true);
-  palette.setColor(QPalette::Window, window);
-  palette.setColor(QPalette::Base, window);
-  palette.setColor(QPalette::AlternateBase, QColor(0x26, 0x26, 0x2b));
-  palette.setColor(QPalette::Button, QColor(0x2a, 0x2a, 0x30));
-  palette.setColor(QPalette::Text, text);
-  palette.setColor(QPalette::WindowText, text);
-  palette.setColor(QPalette::ButtonText, text);
-  palette.setColor(QPalette::PlaceholderText, QColor(0xa1, 0xa1, 0xa6));
-  SetAccent(palette, kNightcapAccent);
-  return palette;
+    // Nightcap 0.x's dark greys.
+    const QColor window(0x1f, 0x1f, 0x23);
+    const QColor text(0xe6, 0xe6, 0xea);
+    QPalette palette = BreezePalette(true);
+    palette.setColor(QPalette::Window, window);
+    palette.setColor(QPalette::Base, window);
+    palette.setColor(QPalette::AlternateBase, QColor(0x26, 0x26, 0x2b));
+    palette.setColor(QPalette::Button, QColor(0x2a, 0x2a, 0x30));
+    palette.setColor(QPalette::Text, text);
+    palette.setColor(QPalette::WindowText, text);
+    palette.setColor(QPalette::ButtonText, text);
+    palette.setColor(QPalette::PlaceholderText, QColor(0xa1, 0xa1, 0xa6));
+    SetAccent(palette, kNightcapAccent);
+    return palette;
 }
 
 void UseOwnColors(bool on) {
-  Colors& colors = ColorState();
-  if (colors.own == on) return;
-  colors.own = on;
-  ApplyColors();
+    Colors& colors = ColorState();
+    if (colors.own == on) return;
+    colors.own = on;
+    ApplyColors();
 }
 
 QColor AccentFor(const QPalette& system) {
-  // Breeze, Qt's built-in palette and GNOME's default: what a desktop reports when nobody picked an accent.
-  static constexpr QRgb kStock[] = {0x3daee9, 0x308cc6, 0x3584e4};
-  const QColor highlight = system.color(QPalette::Highlight);
-  return std::ranges::contains(kStock, highlight.rgb() & 0xffffffU) ? kNightcapAccent : highlight;
+    // Breeze, Qt's built-in palette and GNOME's default: what a desktop reports when nobody picked an accent.
+    static constexpr QRgb kStock[] = {0x3daee9, 0x308cc6, 0x3584e4};
+    const QColor highlight = system.color(QPalette::Highlight);
+    return std::ranges::contains(kStock, highlight.rgb() & 0xffffffU) ? kNightcapAccent : highlight;
 }
 
 std::optional<QPalette> PaletteFor(Qt::ColorScheme scheme, const QPalette& current) {
-  if (scheme == Qt::ColorScheme::Unknown) return std::nullopt;
-  const bool dark = scheme == Qt::ColorScheme::Dark;
-  if (IsDark(current) == dark) return std::nullopt;
-  QPalette palette = BreezePalette(dark);
-  SetAccent(palette, AccentFor(current));
-  return palette;
+    if (scheme == Qt::ColorScheme::Unknown) return std::nullopt;
+    const bool dark = scheme == Qt::ColorScheme::Dark;
+    if (IsDark(current) == dark) return std::nullopt;
+    QPalette palette = BreezePalette(dark);
+    SetAccent(palette, AccentFor(current));
+    return palette;
 }
 
 void ApplyIdentity(QGuiApplication& application) {
-  const QString id = QString::fromLatin1(platform::kApplicationId);
-  QGuiApplication::setApplicationName(QStringLiteral("nightcap-launcher"));
-  QGuiApplication::setApplicationVersion(QString::fromStdString(runtime::CurrentBuildInfo().version));
-  QGuiApplication::setDesktopFileName(id);
-  application.setWindowIcon(ThemeHoldsIcon(id) ? QIcon::fromTheme(id)
-                                               : QIcon(QStringLiteral(":/qt/qml/Nightcap/logo.svg")));
-  ChooseControlsStyle();
-  FollowColorScheme(application);
+    const QString id = QString::fromLatin1(platform::kApplicationId);
+    QGuiApplication::setApplicationName(QStringLiteral("nightcap-launcher"));
+    QGuiApplication::setApplicationVersion(QString::fromStdString(runtime::CurrentBuildInfo().version));
+    QGuiApplication::setDesktopFileName(id);
+    application.setWindowIcon(ThemeHoldsIcon(id) ? QIcon::fromTheme(id)
+                                                 : QIcon(QStringLiteral(":/qt/qml/Nightcap/logo.svg")));
+    ChooseControlsStyle();
+    FollowColorScheme(application);
 }
 
 }
