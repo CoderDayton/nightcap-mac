@@ -17,179 +17,189 @@ namespace {
 namespace fs = std::filesystem;
 
 TEST(ParseGameEvent, ReadsTheJoinLine) {
-  const auto event = ParseGameEvent(
-      "2026-11-12T13:54:02.235Z,0.2,81a00040,6 [FLog::Output] ! Joining game "
-      "'0f3c1d2e-aaaa-bbbb-cccc-123456789abc' place 920587237 at 128.116.1.2");
-  ASSERT_TRUE(event);
-  EXPECT_EQ(event->kind, GameEvent::Kind::kJoining);
-  EXPECT_EQ(event->job_id, "0f3c1d2e-aaaa-bbbb-cccc-123456789abc");
-  EXPECT_EQ(event->place_id, 920587237);
-  EXPECT_EQ(event->address, "128.116.1.2");
+    const auto event = ParseGameEvent(
+        "2026-11-12T13:54:02.235Z,0.2,81a00040,6 [FLog::Output] ! Joining game "
+        "'0f3c1d2e-aaaa-bbbb-cccc-123456789abc' place 920587237 at 128.116.1.2");
+    ASSERT_TRUE(event);
+    EXPECT_EQ(event->kind, GameEvent::Kind::kJoining);
+    EXPECT_EQ(event->job_id, "0f3c1d2e-aaaa-bbbb-cccc-123456789abc");
+    EXPECT_EQ(event->place_id, 920587237);
+    EXPECT_EQ(event->address, "128.116.1.2");
 }
 
 TEST(ParseGameEvent, ReadsTheServerLine) {
-  const auto event = ParseGameEvent(
-      "[FLog::Network] UDMUX Address = 128.116.45.9, Port = 56123 | RCC Server Address = 10.0.0.1, Port = 1");
-  ASSERT_TRUE(event);
-  EXPECT_EQ(event->kind, GameEvent::Kind::kServer);
-  EXPECT_EQ(event->address, "128.116.45.9");
-  EXPECT_EQ(event->port, 56123);
+    const auto event = ParseGameEvent(
+        "[FLog::Network] UDMUX Address = 128.116.45.9, Port = 56123 | RCC Server Address = 10.0.0.1, Port = 1");
+    ASSERT_TRUE(event);
+    EXPECT_EQ(event->kind, GameEvent::Kind::kServer);
+    EXPECT_EQ(event->address, "128.116.45.9");
+    EXPECT_EQ(event->port, 56123);
 }
 
 TEST(ParseGameEvent, ReadsPlayingAndLeaving) {
-  EXPECT_EQ(ParseGameEvent("[FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:1")->kind,
-            GameEvent::Kind::kPlaying);
-  EXPECT_EQ(ParseGameEvent("[FLog::SingleSurfaceApp] leaveUGCGameInternal")->kind, GameEvent::Kind::kLeft);
-  EXPECT_EQ(ParseGameEvent("[FLog::Network] Time to disconnect replication data: 0.01")->kind,
-            GameEvent::Kind::kLeft);
+    EXPECT_EQ(ParseGameEvent("[FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:1")->kind,
+              GameEvent::Kind::kPlaying);
+    EXPECT_EQ(ParseGameEvent("[FLog::SingleSurfaceApp] leaveUGCGameInternal")->kind, GameEvent::Kind::kLeft);
+    EXPECT_EQ(ParseGameEvent("[FLog::Network] Time to disconnect replication data: 0.01")->kind,
+              GameEvent::Kind::kLeft);
 }
 
 TEST(ParseGameEvent, TellsPublicJoinsFromPrivateOnes) {
-  const auto standard = ParseGameEvent(
-      "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostStandard: URL: https://gamejoin.roblox.com/v1/join-game BODY: {}");
-  ASSERT_TRUE(standard);
-  EXPECT_EQ(standard->kind, GameEvent::Kind::kJoinRequest);
-  EXPECT_TRUE(standard->public_server);
-  const auto server = ParseGameEvent(
-      "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostPrivateServer: URL: https://gamejoin.roblox.com/v1/"
-      "join-private-game BODY: {\"accessCode\":\"x\"}");
-  ASSERT_TRUE(server);
-  EXPECT_EQ(server->kind, GameEvent::Kind::kJoinRequest);
-  EXPECT_FALSE(server->public_server);
-  EXPECT_FALSE(ParseGameEvent("[FLog::GameJoinUtil] GameJoinUtil::processing join parameters"));
+    const auto standard = ParseGameEvent(
+        "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostStandard: URL: https://gamejoin.roblox.com/v1/join-game BODY: "
+        "{}");
+    ASSERT_TRUE(standard);
+    EXPECT_EQ(standard->kind, GameEvent::Kind::kJoinRequest);
+    EXPECT_TRUE(standard->public_server);
+    const auto server = ParseGameEvent(
+        "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostPrivateServer: URL: https://gamejoin.roblox.com/v1/"
+        "join-private-game BODY: {\"accessCode\":\"x\"}");
+    ASSERT_TRUE(server);
+    EXPECT_EQ(server->kind, GameEvent::Kind::kJoinRequest);
+    EXPECT_FALSE(server->public_server);
+    EXPECT_FALSE(ParseGameEvent("[FLog::GameJoinUtil] GameJoinUtil::processing join parameters"));
 }
 
 TEST(ParseGameEvent, KeepsTheCodesAPrivateJoinUsed) {
-  const auto link = ParseGameEvent(
-      "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostPrivateServer: URL: https://gamejoin.roblox.com/v1/"
-      "join-private-game BODY: {\"placeId\":42,\"accessCode\":\"9a1f-77\",\"linkCode\":\"0123456789\"}");
-  ASSERT_TRUE(link);
-  EXPECT_EQ(link->access_code, "9a1f-77");
-  EXPECT_EQ(link->link_code, "0123456789");
-  const auto reserved = ParseGameEvent(
-      "[FLog::GameJoinUtil] GameJoinUtil::initiateTeleportToReservedServer: "
-      "request=RequestPrivateGame&placeId=42&accessCode=c0de-1&linkCode=&privateGameMode=ReservedServer");
-  ASSERT_TRUE(reserved);
-  EXPECT_EQ(reserved->access_code, "c0de-1");
-  EXPECT_TRUE(reserved->link_code.empty());
-  const auto odd = ParseGameEvent(
-      "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostPrivateServer: URL: x BODY: {\"accessCode\":\"a&b\","
-      "\"linkCode\":null}");
-  ASSERT_TRUE(odd);
-  EXPECT_TRUE(odd->access_code.empty()) << "a code that can't go into a link is dropped";
-  EXPECT_TRUE(odd->link_code.empty());
+    const auto link = ParseGameEvent(
+        "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostPrivateServer: URL: https://gamejoin.roblox.com/v1/"
+        "join-private-game BODY: {\"placeId\":42,\"accessCode\":\"9a1f-77\",\"linkCode\":\"0123456789\"}");
+    ASSERT_TRUE(link);
+    EXPECT_EQ(link->access_code, "9a1f-77");
+    EXPECT_EQ(link->link_code, "0123456789");
+    const auto reserved = ParseGameEvent(
+        "[FLog::GameJoinUtil] GameJoinUtil::initiateTeleportToReservedServer: "
+        "request=RequestPrivateGame&placeId=42&accessCode=c0de-1&linkCode=&privateGameMode=ReservedServer");
+    ASSERT_TRUE(reserved);
+    EXPECT_EQ(reserved->access_code, "c0de-1");
+    EXPECT_TRUE(reserved->link_code.empty());
+    const auto odd = ParseGameEvent(
+        "[FLog::GameJoinUtil] GameJoinUtil::joinGamePostPrivateServer: URL: x BODY: {\"accessCode\":\"a&b\","
+        "\"linkCode\":null}");
+    ASSERT_TRUE(odd);
+    EXPECT_TRUE(odd->access_code.empty()) << "a code that can't go into a link is dropped";
+    EXPECT_TRUE(odd->link_code.empty());
 }
 
 TEST(ParseGameEvent, ReadsTheJoinTypePlaceTimeAndFailure) {
-  const auto follow = ParseGameEvent(
-      "2026-11-23T01:48:20.132Z,17.1,96bd4dc0,6,Info [FLog::GameJoinUtil] GameJoinUtil::joinGamePostSpecificUser: URL: "
-      "https://gamejoin.roblox.com/v1/play-with-user BODY: {\"userIdToFollow\":2450949836,\"placeId\":113882854711551,"
-      "\"gameJoinAttemptId\":\"87d7\"}");
-  ASSERT_TRUE(follow);
-  EXPECT_EQ(follow->kind, GameEvent::Kind::kJoinRequest);
-  EXPECT_EQ(follow->join_type, "follow");
-  EXPECT_EQ(follow->place_id, 113882854711551);
-  EXPECT_TRUE(follow->public_server);
+    const auto follow = ParseGameEvent(
+        "2026-11-23T01:48:20.132Z,17.1,96bd4dc0,6,Info [FLog::GameJoinUtil] GameJoinUtil::joinGamePostSpecificUser: "
+        "URL: "
+        "https://gamejoin.roblox.com/v1/play-with-user BODY: "
+        "{\"userIdToFollow\":2450949836,\"placeId\":113882854711551,"
+        "\"gameJoinAttemptId\":\"87d7\"}");
+    ASSERT_TRUE(follow);
+    EXPECT_EQ(follow->kind, GameEvent::Kind::kJoinRequest);
+    EXPECT_EQ(follow->join_type, "follow");
+    EXPECT_EQ(follow->place_id, 113882854711551);
+    EXPECT_TRUE(follow->public_server);
 
-  const std::pair<const char*, const char*> types[] = {
-      {"joinGamePostStandard", "public"},          {"joinGamePostGameInstance", "server"},
-      {"joinGamePostPlayTogetherGame", "play-together"}, {"initiateTeleportToPlace", "teleport"},
-      {"initiateTeleportToInstance", "teleport"},  {"joinGamePostPrivateServer", "private"},
-      {"joinGamePostReservedServer", "reserved"},  {"joinGamePostPrivateParty", "party"},
-      {"initiateTeleportToReservedServer", "teleport-reserved"}};
-  for (const auto& [method, type] : types) {
-    const auto event = ParseGameEvent(std::string("[FLog::GameJoinUtil] GameJoinUtil::") + method + ": URL: x BODY: {}");
-    ASSERT_TRUE(event) << method;
-    EXPECT_EQ(event->join_type, type) << method;
-    EXPECT_EQ(event->place_id, 0) << method;
-  }
+    const std::pair<const char*, const char*> types[] = {
+        {"joinGamePostStandard", "public"},
+        {"joinGamePostGameInstance", "server"},
+        {"joinGamePostPlayTogetherGame", "play-together"},
+        {"initiateTeleportToPlace", "teleport"},
+        {"initiateTeleportToInstance", "teleport"},
+        {"joinGamePostPrivateServer", "private"},
+        {"joinGamePostReservedServer", "reserved"},
+        {"joinGamePostPrivateParty", "party"},
+        {"initiateTeleportToReservedServer", "teleport-reserved"}};
+    for (const auto& [method, type] : types) {
+        const auto event =
+            ParseGameEvent(std::string("[FLog::GameJoinUtil] GameJoinUtil::") + method + ": URL: x BODY: {}");
+        ASSERT_TRUE(event) << method;
+        EXPECT_EQ(event->join_type, type) << method;
+        EXPECT_EQ(event->place_id, 0) << method;
+    }
 
-  const auto playing = ParseGameEvent(
-      "[FLog::GameJoinLoadTime] Report game_join_loadtime: sid:a1, clienttime:1795398501.3299999237, "
-      "join_time:0.39940162999999984095, referral_page:, placeid:113882854711551");
-  ASSERT_TRUE(playing);
-  EXPECT_EQ(playing->kind, GameEvent::Kind::kPlaying);
-  EXPECT_NEAR(playing->join_seconds, 0.3994, 1e-4);
+    const auto playing = ParseGameEvent(
+        "[FLog::GameJoinLoadTime] Report game_join_loadtime: sid:a1, clienttime:1795398501.3299999237, "
+        "join_time:0.39940162999999984095, referral_page:, placeid:113882854711551");
+    ASSERT_TRUE(playing);
+    EXPECT_EQ(playing->kind, GameEvent::Kind::kPlaying);
+    EXPECT_NEAR(playing->join_seconds, 0.3994, 1e-4);
 
-  const auto failed = ParseGameEvent(
-      "2026-11-21T15:19:46.004Z,1140.0,595f86c0,6,Info [FLog::GameJoinUtil] Game join failed.  Here's why: Followed user "
-      "has left the experience");
-  ASSERT_TRUE(failed);
-  EXPECT_EQ(failed->kind, GameEvent::Kind::kJoinFailed);
-  EXPECT_EQ(failed->reason, "Followed user has left the experience");
-  EXPECT_EQ(ParseGameEvent("[FLog::GameJoinUtil] Game join failed.")->reason, "");
-  EXPECT_FALSE(ParseGameEvent("[FLog::GameJoinUtil] Game join succeeded."));
+    const auto failed = ParseGameEvent(
+        "2026-11-21T15:19:46.004Z,1140.0,595f86c0,6,Info [FLog::GameJoinUtil] Game join failed.  Here's why: Followed "
+        "user "
+        "has left the experience");
+    ASSERT_TRUE(failed);
+    EXPECT_EQ(failed->kind, GameEvent::Kind::kJoinFailed);
+    EXPECT_EQ(failed->reason, "Followed user has left the experience");
+    EXPECT_EQ(ParseGameEvent("[FLog::GameJoinUtil] Game join failed.")->reason, "");
+    EXPECT_FALSE(ParseGameEvent("[FLog::GameJoinUtil] Game join succeeded."));
 }
 
 TEST(ParseGameEvent, IgnoresOtherLines) {
-  EXPECT_FALSE(ParseGameEvent("[FLog::Output] (AppDelegate) applicationDidFinishLaunching"));
-  EXPECT_FALSE(ParseGameEvent("[FLog::Output] ! Joining game '' place 5 at 1.2.3.4"));
-  EXPECT_FALSE(ParseGameEvent("[FLog::Output] ! Joining game 'x' place nope"));
+    EXPECT_FALSE(ParseGameEvent("[FLog::Output] (AppDelegate) applicationDidFinishLaunching"));
+    EXPECT_FALSE(ParseGameEvent("[FLog::Output] ! Joining game '' place 5 at 1.2.3.4"));
+    EXPECT_FALSE(ParseGameEvent("[FLog::Output] ! Joining game 'x' place nope"));
 }
 
 class ClientLogTailTest : public ::testing::Test {
- protected:
-  void SetUp() override {
-    dir_ = fs::path(::testing::TempDir()) / ("client_log_" + std::to_string(getpid()));
-    fs::remove_all(dir_);
-    fs::create_directories(dir_);
-    tail_.PrepareForTesting(dir_, [this](std::string_view line) { lines_.emplace_back(line); });
-  }
-  void TearDown() override { fs::remove_all(dir_); }
+protected:
+    void SetUp() override {
+        dir_ = fs::path(::testing::TempDir()) / ("client_log_" + std::to_string(getpid()));
+        fs::remove_all(dir_);
+        fs::create_directories(dir_);
+        tail_.PrepareForTesting(dir_, [this](std::string_view line) { lines_.emplace_back(line); });
+    }
+    void TearDown() override { fs::remove_all(dir_); }
 
-  void Append(const char* name, const std::string& text) { std::ofstream(dir_ / name, std::ios::app) << text; }
+    void Append(const char* name, const std::string& text) { std::ofstream(dir_ / name, std::ios::app) << text; }
 
-  fs::path dir_;
-  ClientLogTail tail_;
-  std::vector<std::string> lines_;
+    fs::path dir_;
+    ClientLogTail tail_;
+    std::vector<std::string> lines_;
 };
 
 TEST_F(ClientLogTailTest, HandsOnCompleteLinesAsTheyAreWritten) {
-  Append("a_last.log", "one\ntw");
-  tail_.PollForTesting();
-  EXPECT_EQ(lines_, (std::vector<std::string>{"one"}));
-  Append("a_last.log", "o\nthree\n");
-  tail_.PollForTesting();
-  EXPECT_EQ(lines_, (std::vector<std::string>{"one", "two", "three"}));
-  tail_.PollForTesting();
-  EXPECT_EQ(lines_.size(), 3u);
+    Append("a_last.log", "one\ntw");
+    tail_.PollForTesting();
+    EXPECT_EQ(lines_, (std::vector<std::string>{"one"}));
+    Append("a_last.log", "o\nthree\n");
+    tail_.PollForTesting();
+    EXPECT_EQ(lines_, (std::vector<std::string>{"one", "two", "three"}));
+    tail_.PollForTesting();
+    EXPECT_EQ(lines_.size(), 3u);
 }
 
 TEST_F(ClientLogTailTest, SkipsALogFromBeforeItStarted) {
-  Append("old_last.log", "old\n");
-  fs::last_write_time(dir_ / "old_last.log", fs::file_time_type::clock::now() - std::chrono::hours(1));
-  Append("notes.txt", "not a log\n");
-  tail_.PollForTesting();
-  EXPECT_TRUE(lines_.empty());
+    Append("old_last.log", "old\n");
+    fs::last_write_time(dir_ / "old_last.log", fs::file_time_type::clock::now() - std::chrono::hours(1));
+    Append("notes.txt", "not a log\n");
+    tail_.PollForTesting();
+    EXPECT_TRUE(lines_.empty());
 }
 
 TEST_F(ClientLogTailTest, FollowsANewerLog) {
-  Append("a_last.log", "a\n");
-  tail_.PollForTesting();
-  fs::last_write_time(dir_ / "a_last.log", fs::file_time_type::clock::now() - std::chrono::milliseconds(500));
-  Append("b_last.log", "b\n");
-  tail_.PollForTesting();
-  EXPECT_EQ(lines_, (std::vector<std::string>{"a", "b"}));
+    Append("a_last.log", "a\n");
+    tail_.PollForTesting();
+    fs::last_write_time(dir_ / "a_last.log", fs::file_time_type::clock::now() - std::chrono::milliseconds(500));
+    Append("b_last.log", "b\n");
+    tail_.PollForTesting();
+    EXPECT_EQ(lines_, (std::vector<std::string>{"a", "b"}));
 }
 
 TEST(ServerFallbackTest, AFailedJoinToAGoneServerJoinsThePlaceInstead) {
-  const std::optional<GameEvent> request = ParseGameEvent(
-      "2026-12-01T06:47:53.921Z,0.9,72fcddc0,6,Info [FLog::GameJoinUtil] GameJoinUtil::joinGamePostGameInstance: URL: "
-      "https://gamejoin.roblox.com/v1/join-game-instance BODY: {\"placeId\":142823291,\"gameId\":\"ee1cd820-1e55\"}");
-  ASSERT_TRUE(request);
-  EXPECT_EQ(PlaceLinkAfterFailedJoin(*request), "roblox://experiences/start?placeId=142823291");
+    const std::optional<GameEvent> request = ParseGameEvent(
+        "2026-12-01T06:47:53.921Z,0.9,72fcddc0,6,Info [FLog::GameJoinUtil] GameJoinUtil::joinGamePostGameInstance: "
+        "URL: "
+        "https://gamejoin.roblox.com/v1/join-game-instance BODY: {\"placeId\":142823291,\"gameId\":\"ee1cd820-1e55\"}");
+    ASSERT_TRUE(request);
+    EXPECT_EQ(PlaceLinkAfterFailedJoin(*request), "roblox://experiences/start?placeId=142823291");
 }
 
 TEST(ServerFallbackTest, OtherFailedJoinsAreLeftAlone) {
-  for (const char* method : {"joinGamePostStandard", "joinGamePostPrivateServer", "joinGamePostSpecificUser"}) {
-    const std::optional<GameEvent> request = ParseGameEvent(
-        std::string("2026-12-01T06:47:53.921Z,0.9,72fcddc0,6,Info [FLog::GameJoinUtil] GameJoinUtil::") + method +
-        ": URL: https://gamejoin.roblox.com/v1/join-game BODY: {\"placeId\":142823291}");
-    ASSERT_TRUE(request) << method;
-    EXPECT_EQ(PlaceLinkAfterFailedJoin(*request), std::nullopt) << method;
-  }
-  EXPECT_EQ(PlaceLinkAfterFailedJoin(GameEvent{.kind = GameEvent::Kind::kJoinRequest, .join_type = "server"}),
-            std::nullopt);
+    for (const char* method : {"joinGamePostStandard", "joinGamePostPrivateServer", "joinGamePostSpecificUser"}) {
+        const std::optional<GameEvent> request = ParseGameEvent(
+            std::string("2026-12-01T06:47:53.921Z,0.9,72fcddc0,6,Info [FLog::GameJoinUtil] GameJoinUtil::") + method +
+            ": URL: https://gamejoin.roblox.com/v1/join-game BODY: {\"placeId\":142823291}");
+        ASSERT_TRUE(request) << method;
+        EXPECT_EQ(PlaceLinkAfterFailedJoin(*request), std::nullopt) << method;
+    }
+    EXPECT_EQ(PlaceLinkAfterFailedJoin(GameEvent{.kind = GameEvent::Kind::kJoinRequest, .join_type = "server"}),
+              std::nullopt);
 }
 
 }

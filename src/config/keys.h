@@ -18,13 +18,13 @@ namespace nightcap::config::keys {
 // How a value is checked. `rule` texts finish "<key> must be ...".
 struct Flag {};
 struct Whole {
-  std::int64_t min;
-  std::int64_t max;
-  std::string_view rule;
+    std::int64_t min;
+    std::int64_t max;
+    std::string_view rule;
 };
 struct Text {
-  std::size_t max;
-  bool may_be_empty;
+    std::size_t max;
+    bool may_be_empty;
 };
 struct NonEmpty {};
 struct AbsolutePath {};
@@ -33,12 +33,12 @@ struct Verbatim {};
 struct Rate {};
 template <class E>
 struct Named {
-  E value;
-  std::string_view name;
+    E value;
+    std::string_view name;
 };
 template <class E>
 struct Names {
-  std::span<const Named<E>> names;
+    std::span<const Named<E>> names;
 };
 
 inline constexpr Named<Theme> kThemes[] = {
@@ -46,10 +46,11 @@ inline constexpr Named<Theme> kThemes[] = {
 inline constexpr Named<Vsync> kVsyncModes[] = {{Vsync::kOn, "on"}, {Vsync::kOff, "off"}};
 inline constexpr Named<AntiAliasing> kAntiAliasings[] = {
     {AntiAliasing::kOff, "off"}, {AntiAliasing::kTaa, "taa"}, {AntiAliasing::kSmaa, "smaa"}};
-inline constexpr Named<PresentMode> kPresentModes[] = {{PresentMode::kAuto, "auto"},
-                                                       {PresentMode::kFifo, "fifo"},
-                                                       {PresentMode::kMailbox, "mailbox"},
-                                                       {PresentMode::kImmediate, "immediate"}};
+inline constexpr Named<PresentMode> kPresentModes[] = {
+    {PresentMode::kAuto, "auto"},
+    {PresentMode::kFifo, "fifo"},
+    {PresentMode::kMailbox, "mailbox"},
+    {PresentMode::kImmediate, "immediate"}};
 inline constexpr Named<Upscaler> kUpscalers[] = {
     {Upscaler::kOff, "off"}, {Upscaler::kSgsr2, "sgsr2"}, {Upscaler::kFsr3, "fsr3"}};
 inline constexpr Named<GameMode> kGameModes[] = {{GameMode::kAuto, "auto"}, {GameMode::kOff, "off"}};
@@ -57,19 +58,20 @@ inline constexpr Named<EncodeThread> kEncodeThreads[] = {
     {EncodeThread::kAuto, "auto"}, {EncodeThread::kOn, "on"}, {EncodeThread::kOff, "off"}};
 inline constexpr Named<Renderer> kRenderers[] = {
     {Renderer::kAuto, "auto"}, {Renderer::kMetal, "metal"}, {Renderer::kOpenGl, "opengl"}};
-inline constexpr Named<OverlayPosition> kOverlayPositions[] = {{OverlayPosition::kTopCenter, "top_center"},
-                                                               {OverlayPosition::kTopRight, "top_right"},
-                                                               {OverlayPosition::kBottomLeft, "bottom_left"},
-                                                               {OverlayPosition::kBottomCenter, "bottom_center"},
-                                                               {OverlayPosition::kBottomRight, "bottom_right"}};
+inline constexpr Named<OverlayPosition> kOverlayPositions[] = {
+    {OverlayPosition::kTopCenter, "top_center"},
+    {OverlayPosition::kTopRight, "top_right"},
+    {OverlayPosition::kBottomLeft, "bottom_left"},
+    {OverlayPosition::kBottomCenter, "bottom_center"},
+    {OverlayPosition::kBottomRight, "bottom_right"}};
 // The overlay wakes every 250 ms, so only whole steps of it are offered.
 inline constexpr Named<int> kOverlayIntervals[] = {
     {250, "250"}, {500, "500"}, {1000, "1000"}, {2000, "2000"}, {4000, "4000"}};
-inline constexpr Named<FleasionProxyMode> kFleasionProxyModes[] = {{FleasionProxyMode::kEnvironment, "env"},
-                                                                   {FleasionProxyMode::kHosts, "hosts"}};
+inline constexpr Named<FleasionProxyMode> kFleasionProxyModes[] = {
+    {FleasionProxyMode::kEnvironment, "env"}, {FleasionProxyMode::kHosts, "hosts"}};
 
-inline constexpr Named<DiscordApp> kDiscordApps[] = {{DiscordApp::kNightcap, "nightcap"},
-                                                     {DiscordApp::kRoblox, "roblox"}};
+inline constexpr Named<DiscordApp> kDiscordApps[] = {
+    {DiscordApp::kNightcap, "nightcap"}, {DiscordApp::kRoblox, "roblox"}};
 inline constexpr Named<AfterPlay> kAfterPlay[] = {
     {AfterPlay::kKeep, "keep"}, {AfterPlay::kMinimize, "minimize"}, {AfterPlay::kClose, "close"}};
 inline constexpr Named<VrMode> kVrModes[] = {{VrMode::kOff, "off"}, {VrMode::kOn, "on"}, {VrMode::kAuto, "auto"}};
@@ -104,143 +106,154 @@ inline constexpr Whole kCpuCores{0, kMaximumCpuCores, "a whole number from 0 to 
 // `S` is Settings or const Settings.
 template <class S, class F>
 void Visit(S& s, F&& key) {
-  key("runtime.headless", "NIGHTCAP_HEADLESS", s.runtime.headless, Flag{});
-  key("runtime.app_menu_entry", "NIGHTCAP_APP_MENU_ENTRY", s.runtime.app_menu_entry, Flag{});
-  key("launcher.open_game_directly", "NIGHTCAP_OPEN_GAME_DIRECTLY", s.launcher.open_game_directly, Flag{});
-  key("launcher.after_play", "NIGHTCAP_AFTER_PLAY", s.launcher.after_play, Names<AfterPlay>{kAfterPlay});
-  key("launcher.reopen_after_game", "NIGHTCAP_REOPEN_AFTER_GAME", s.launcher.reopen_after_game, Flag{});
-  key("launcher.server_history", "NIGHTCAP_SERVER_HISTORY", s.launcher.server_history, kServerHistory);
-  key("launcher.check_servers", "NIGHTCAP_CHECK_SERVERS", s.launcher.check_servers, Flag{});
-  key("launcher.remove_closed_servers", "NIGHTCAP_REMOVE_CLOSED_SERVERS", s.launcher.remove_closed_servers, Flag{});
-  key("launcher.play_time", "NIGHTCAP_PLAY_TIME", s.launcher.play_time, Flag{});
-  key("launcher.system_title_bar", "NIGHTCAP_SYSTEM_TITLE_BAR", s.launcher.system_title_bar, Flag{});
-  key("launcher.corner_radius", "NIGHTCAP_CORNER_RADIUS", s.launcher.corner_radius, kCornerRadius);
-  key("launcher.window_opacity", "NIGHTCAP_WINDOW_OPACITY", s.launcher.window_opacity, kWindowOpacity);
-  key("launcher.text_size", "NIGHTCAP_TEXT_SIZE", s.launcher.text_size, kTextSize);
-  key("launcher.desktop_colors", "NIGHTCAP_DESKTOP_COLORS", s.launcher.desktop_colors, Flag{});
-  key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
-  key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
-  key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
-  key("graphics.vsync", "NIGHTCAP_VSYNC", s.graphics.vsync, Names<Vsync>{kVsyncModes});
-  key("graphics.present_mode", "NIGHTCAP_PRESENT_MODE", s.graphics.present_mode, Names<PresentMode>{kPresentModes});
-  key("graphics.upscaler", "NIGHTCAP_UPSCALER", s.graphics.upscaler, Names<Upscaler>{kUpscalers});
-  key("graphics.render_scale", "NIGHTCAP_RENDER_SCALE", s.graphics.render_scale, kWorldRenderScale);
-  key("graphics.sharpness", "NIGHTCAP_SHARPNESS", s.graphics.sharpness, kSharpness);
-  key("graphics.anti_aliasing", "NIGHTCAP_ANTI_ALIASING", s.graphics.anti_aliasing, Names<AntiAliasing>{kAntiAliasings});
-  key("graphics.bloom", "NIGHTCAP_BLOOM", s.graphics.bloom, kBloom);
-  key("graphics.bloom_threshold", "NIGHTCAP_BLOOM_THRESHOLD", s.graphics.bloom_threshold, kBloomThreshold);
-  key("graphics.gpu", "NIGHTCAP_VULKAN_DEVICE", s.graphics.gpu, kDeviceName);
-  key("graphics.renderer", "NIGHTCAP_RENDERER", s.graphics.renderer, Names<Renderer>{kRenderers});
-  key("assets.overlay", "NIGHTCAP_ASSET_OVERLAY", s.assets.overlay, Flag{});
-  key("assets.texture_overrides", "NIGHTCAP_TEXTURE_OVERRIDES", s.assets.texture_overrides, Flag{});
-  key("performance.memory_limit_mb", "NIGHTCAP_MEMORY_LIMIT_MB", s.performance.memory_limit_mb, kMegabytes);
-  key("performance.gamemode", "NIGHTCAP_GAMEMODE", s.performance.gamemode, Names<GameMode>{kGameModes});
-  key("performance.mangohud", "MANGOHUD", s.performance.mangohud, Flag{});
-  key("performance.cull_small_shadows", "NIGHTCAP_CULL_SMALL_SHADOWS", s.performance.cull_small_shadows, Flag{});
-  key("performance.encode_thread", "NIGHTCAP_ENCODE_THREAD", s.performance.encode_thread,
-      Names<EncodeThread>{kEncodeThreads});
-  key("performance.cpu_cores", "NIGHTCAP_CPU_CORES", s.performance.cpu_cores, kCpuCores);
-  key("audio.output_device", "NIGHTCAP_AUDIO_OUTPUT_DEVICE", s.audio.output_device, kDeviceName);
-  key("audio.input_device", "NIGHTCAP_AUDIO_INPUT_DEVICE", s.audio.input_device, kDeviceName);
-  key("input.system_cursor", "NIGHTCAP_SYSTEM_CURSOR", s.input.system_cursor, Flag{});
-  key("input.controller_deadzone", "NIGHTCAP_CONTROLLER_DEADZONE", s.input.controller_deadzone, kControllerDeadzone);
-  key("overlay.location", "NIGHTCAP_OVERLAY_LOCATION", s.overlay.location, Flag{});
-  key("overlay.location_offset", "NIGHTCAP_OVERLAY_LOCATION_OFFSET", s.overlay.location_offset, kLocationOffset);
-  key("overlay.fps", "NIGHTCAP_OVERLAY_FPS", s.overlay.fps, Flag{});
-  key("overlay.ping", "NIGHTCAP_OVERLAY_PING", s.overlay.ping, Flag{});
-  key("overlay.position", "NIGHTCAP_OVERLAY_POSITION", s.overlay.position, Names<OverlayPosition>{kOverlayPositions});
-  key("overlay.update_interval_ms", "NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS", s.overlay.update_interval_ms,
-      Names<int>{kOverlayIntervals});
-  key("window.width", "NIGHTCAP_WIN_WIDTH", s.window.width, kPositive);
-  key("window.height", "NIGHTCAP_WIN_HEIGHT", s.window.height, kPositive);
-  key("window.title", "NIGHTCAP_WIN_TITLE", s.window.title, NonEmpty{});
-  key("window.high_dpi", "NIGHTCAP_WIN_HIGH_DPI", s.window.high_dpi, Flag{});
-  key("network.use_system_proxy", "NIGHTCAP_USE_SYSTEM_PROXY", s.network.use_system_proxy, Flag{});
-  key("network.proxy_host", "NIGHTCAP_HTTP_PROXY_HOST", s.network.proxy_host, Verbatim{});
-  key("network.proxy_port", "NIGHTCAP_HTTP_PROXY_PORT", s.network.proxy_port, Verbatim{});
-  key("network.proxy_scheme", "NIGHTCAP_HTTP_PROXY_SCHEME", s.network.proxy_scheme, Verbatim{});
-  key("network.proxy_username", "NIGHTCAP_HTTP_PROXY_USERNAME", s.network.proxy_username, Verbatim{});
-  key("network.proxy_password", "NIGHTCAP_HTTP_PROXY_PASSWORD", s.network.proxy_password, Verbatim{});
-  key("network.ca_bundle", "NIGHTCAP_CA_BUNDLE", s.network.ca_bundle, AbsolutePath{});
-  key("integrations.fleasion.enabled", "NIGHTCAP_FLEASION_ENABLED", s.fleasion.enabled, Flag{});
-  key("integrations.fleasion.proxy_mode", "NIGHTCAP_FLEASION_PROXY_MODE", s.fleasion.proxy_mode,
-      Names<FleasionProxyMode>{kFleasionProxyModes});
-  key("integrations.fleasion.proxy_port", "NIGHTCAP_FLEASION_PROXY_PORT", s.fleasion.proxy_port, kPort);
-  key("integrations.fleasion.clear_cache_on_launch", "NIGHTCAP_FLEASION_CLEAR_CACHE_ON_LAUNCH",
-      s.fleasion.clear_cache_on_launch, Flag{});
-  key("integrations.fleasion.ca_certificate", "NIGHTCAP_FLEASION_CA_CERTIFICATE", s.fleasion.ca_certificate,
-      AbsolutePath{});
-  auto& discord = s.discord_rpc;
-  key("integrations.discord_rpc.enabled", "NIGHTCAP_DISCORD_RPC_ENABLED", discord.enabled, Flag{});
-  key("integrations.discord_rpc.show_place_name", "NIGHTCAP_DISCORD_RPC_SHOW_PLACE_NAME", discord.show_place_name,
-      Flag{});
-  key("integrations.discord_rpc.show_elapsed_time", "NIGHTCAP_DISCORD_RPC_SHOW_ELAPSED_TIME",
-      discord.show_elapsed_time, Flag{});
-  key("integrations.discord_rpc.game_status", "NIGHTCAP_DISCORD_RPC_GAME_STATUS", discord.game_status, Flag{});
-  key("integrations.discord_rpc.app", "NIGHTCAP_DISCORD_APP", discord.app, Names<DiscordApp>{kDiscordApps});
-  key("integrations.discord_rpc.application_id", "NIGHTCAP_DISCORD_APPLICATION_ID", discord.application_id,
-      Snowflake{});
-  key("integrations.discord_rpc.join.enabled", "NIGHTCAP_DISCORD_RPC_JOIN_ENABLED", discord.join_enabled, Flag{});
-  key("integrations.discord_rpc.join.public_servers_only", "NIGHTCAP_DISCORD_RPC_PUBLIC_SERVERS_ONLY",
-      discord.public_servers_only, Flag{});
-  key("integrations.discord_rpc.join.button_label", "NIGHTCAP_DISCORD_RPC_JOIN_BUTTON_LABEL",
-      discord.join_button_label, kLabel);
-  key("integrations.discord_rpc.text.browsing", "NIGHTCAP_DISCORD_RPC_TEXT_BROWSING", discord.text.browsing,
-      kMessage);
-  key("integrations.discord_rpc.text.joining", "NIGHTCAP_DISCORD_RPC_TEXT_JOINING", discord.text.joining, kMessage);
-  key("integrations.discord_rpc.text.playing", "NIGHTCAP_DISCORD_RPC_TEXT_PLAYING", discord.text.playing, kMessage);
-  key("integrations.discord_rpc.text.unknown_place", "NIGHTCAP_DISCORD_RPC_TEXT_UNKNOWN_PLACE",
-      discord.text.unknown_place, kMessage);
-  key("integrations.discord_rpc.text.title", "NIGHTCAP_DISCORD_RPC_TEXT_TITLE", discord.text.title, kPresence);
-  key("integrations.discord_rpc.text.state", "NIGHTCAP_DISCORD_RPC_TEXT_STATE", discord.text.state, kPresence);
-  key("integrations.discord_rpc.images.large", "NIGHTCAP_DISCORD_RPC_IMAGE_LARGE", discord.images.large, kImage);
-  key("integrations.discord_rpc.images.large_text", "NIGHTCAP_DISCORD_RPC_IMAGE_LARGE_TEXT",
-      discord.images.large_text, kPresence);
-  key("integrations.discord_rpc.images.small", "NIGHTCAP_DISCORD_RPC_IMAGE_SMALL", discord.images.small, kImage);
-  key("integrations.discord_rpc.images.small_text", "NIGHTCAP_DISCORD_RPC_IMAGE_SMALL_TEXT",
-      discord.images.small_text, kPresence);
-  key("vr.mode", "NIGHTCAP_VR", s.vr.mode, Names<VrMode>{kVrModes});
-  key("vr.runtime", "NIGHTCAP_VR_RUNTIME", s.vr.runtime, kVrRuntime);
-  key("vr.render_scale", "NIGHTCAP_VR_RENDER_SCALE", s.vr.render_scale, kRenderScale);
-  key("vr.frame_rate_limit", "NIGHTCAP_VR_FRAME_RATE_LIMIT", s.vr.frame_rate_limit, Rate{});
-  key("vr.hand_pose", "NIGHTCAP_VR_HAND_POSE", s.vr.hand_pose, Names<VrHandPose>{kVrHandPoses});
-  key("vr.hand_pitch", "NIGHTCAP_VR_HAND_PITCH", s.vr.hand_pitch, kHandPitch);
-  key("vr.world_scale", "NIGHTCAP_VR_WORLD_SCALE", s.vr.world_scale, kWorldScale);
-  key("vr.srgb", "NIGHTCAP_VR_SRGB", s.vr.srgb, Names<VrSrgb>{kVrSrgbModes});
-  key("vr.spatial_toolbar", "NIGHTCAP_VR_SPATIAL_TOOLBAR", s.vr.spatial_toolbar, Flag{});
+    key("runtime.headless", "NIGHTCAP_HEADLESS", s.runtime.headless, Flag{});
+    key("runtime.app_menu_entry", "NIGHTCAP_APP_MENU_ENTRY", s.runtime.app_menu_entry, Flag{});
+    key("launcher.open_game_directly", "NIGHTCAP_OPEN_GAME_DIRECTLY", s.launcher.open_game_directly, Flag{});
+    key("launcher.after_play", "NIGHTCAP_AFTER_PLAY", s.launcher.after_play, Names<AfterPlay>{kAfterPlay});
+    key("launcher.reopen_after_game", "NIGHTCAP_REOPEN_AFTER_GAME", s.launcher.reopen_after_game, Flag{});
+    key("launcher.server_history", "NIGHTCAP_SERVER_HISTORY", s.launcher.server_history, kServerHistory);
+    key("launcher.check_servers", "NIGHTCAP_CHECK_SERVERS", s.launcher.check_servers, Flag{});
+    key("launcher.remove_closed_servers", "NIGHTCAP_REMOVE_CLOSED_SERVERS", s.launcher.remove_closed_servers, Flag{});
+    key("launcher.play_time", "NIGHTCAP_PLAY_TIME", s.launcher.play_time, Flag{});
+    key("launcher.system_title_bar", "NIGHTCAP_SYSTEM_TITLE_BAR", s.launcher.system_title_bar, Flag{});
+    key("launcher.corner_radius", "NIGHTCAP_CORNER_RADIUS", s.launcher.corner_radius, kCornerRadius);
+    key("launcher.window_opacity", "NIGHTCAP_WINDOW_OPACITY", s.launcher.window_opacity, kWindowOpacity);
+    key("launcher.text_size", "NIGHTCAP_TEXT_SIZE", s.launcher.text_size, kTextSize);
+    key("launcher.desktop_colors", "NIGHTCAP_DESKTOP_COLORS", s.launcher.desktop_colors, Flag{});
+    key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
+    key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
+    key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
+    key("graphics.vsync", "NIGHTCAP_VSYNC", s.graphics.vsync, Names<Vsync>{kVsyncModes});
+    key("graphics.present_mode", "NIGHTCAP_PRESENT_MODE", s.graphics.present_mode, Names<PresentMode>{kPresentModes});
+    key("graphics.upscaler", "NIGHTCAP_UPSCALER", s.graphics.upscaler, Names<Upscaler>{kUpscalers});
+    key("graphics.render_scale", "NIGHTCAP_RENDER_SCALE", s.graphics.render_scale, kWorldRenderScale);
+    key("graphics.sharpness", "NIGHTCAP_SHARPNESS", s.graphics.sharpness, kSharpness);
+    key("graphics.anti_aliasing", "NIGHTCAP_ANTI_ALIASING", s.graphics.anti_aliasing,
+        Names<AntiAliasing>{kAntiAliasings});
+    key("graphics.bloom", "NIGHTCAP_BLOOM", s.graphics.bloom, kBloom);
+    key("graphics.bloom_threshold", "NIGHTCAP_BLOOM_THRESHOLD", s.graphics.bloom_threshold, kBloomThreshold);
+    key("graphics.gpu", "NIGHTCAP_VULKAN_DEVICE", s.graphics.gpu, kDeviceName);
+    key("graphics.renderer", "NIGHTCAP_RENDERER", s.graphics.renderer, Names<Renderer>{kRenderers});
+    key("assets.overlay", "NIGHTCAP_ASSET_OVERLAY", s.assets.overlay, Flag{});
+    key("assets.texture_overrides", "NIGHTCAP_TEXTURE_OVERRIDES", s.assets.texture_overrides, Flag{});
+    key("performance.memory_limit_mb", "NIGHTCAP_MEMORY_LIMIT_MB", s.performance.memory_limit_mb, kMegabytes);
+    key("performance.gamemode", "NIGHTCAP_GAMEMODE", s.performance.gamemode, Names<GameMode>{kGameModes});
+    key("performance.mangohud", "MANGOHUD", s.performance.mangohud, Flag{});
+    key("performance.cull_small_shadows", "NIGHTCAP_CULL_SMALL_SHADOWS", s.performance.cull_small_shadows, Flag{});
+    key("performance.encode_thread", "NIGHTCAP_ENCODE_THREAD", s.performance.encode_thread,
+        Names<EncodeThread>{kEncodeThreads});
+    key("performance.cpu_cores", "NIGHTCAP_CPU_CORES", s.performance.cpu_cores, kCpuCores);
+    key("audio.output_device", "NIGHTCAP_AUDIO_OUTPUT_DEVICE", s.audio.output_device, kDeviceName);
+    key("audio.input_device", "NIGHTCAP_AUDIO_INPUT_DEVICE", s.audio.input_device, kDeviceName);
+    key("input.system_cursor", "NIGHTCAP_SYSTEM_CURSOR", s.input.system_cursor, Flag{});
+    key("input.controller_deadzone", "NIGHTCAP_CONTROLLER_DEADZONE", s.input.controller_deadzone, kControllerDeadzone);
+    key("overlay.location", "NIGHTCAP_OVERLAY_LOCATION", s.overlay.location, Flag{});
+    key("overlay.location_offset", "NIGHTCAP_OVERLAY_LOCATION_OFFSET", s.overlay.location_offset, kLocationOffset);
+    key("overlay.fps", "NIGHTCAP_OVERLAY_FPS", s.overlay.fps, Flag{});
+    key("overlay.ping", "NIGHTCAP_OVERLAY_PING", s.overlay.ping, Flag{});
+    key("overlay.position", "NIGHTCAP_OVERLAY_POSITION", s.overlay.position, Names<OverlayPosition>{kOverlayPositions});
+    key("overlay.update_interval_ms", "NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS", s.overlay.update_interval_ms,
+        Names<int>{kOverlayIntervals});
+    key("window.width", "NIGHTCAP_WIN_WIDTH", s.window.width, kPositive);
+    key("window.height", "NIGHTCAP_WIN_HEIGHT", s.window.height, kPositive);
+    key("window.title", "NIGHTCAP_WIN_TITLE", s.window.title, NonEmpty{});
+    key("window.high_dpi", "NIGHTCAP_WIN_HIGH_DPI", s.window.high_dpi, Flag{});
+    key("network.use_system_proxy", "NIGHTCAP_USE_SYSTEM_PROXY", s.network.use_system_proxy, Flag{});
+    key("network.proxy_host", "NIGHTCAP_HTTP_PROXY_HOST", s.network.proxy_host, Verbatim{});
+    key("network.proxy_port", "NIGHTCAP_HTTP_PROXY_PORT", s.network.proxy_port, Verbatim{});
+    key("network.proxy_scheme", "NIGHTCAP_HTTP_PROXY_SCHEME", s.network.proxy_scheme, Verbatim{});
+    key("network.proxy_username", "NIGHTCAP_HTTP_PROXY_USERNAME", s.network.proxy_username, Verbatim{});
+    key("network.proxy_password", "NIGHTCAP_HTTP_PROXY_PASSWORD", s.network.proxy_password, Verbatim{});
+    key("network.ca_bundle", "NIGHTCAP_CA_BUNDLE", s.network.ca_bundle, AbsolutePath{});
+    key("integrations.fleasion.enabled", "NIGHTCAP_FLEASION_ENABLED", s.fleasion.enabled, Flag{});
+    key("integrations.fleasion.proxy_mode", "NIGHTCAP_FLEASION_PROXY_MODE", s.fleasion.proxy_mode,
+        Names<FleasionProxyMode>{kFleasionProxyModes});
+    key("integrations.fleasion.proxy_port", "NIGHTCAP_FLEASION_PROXY_PORT", s.fleasion.proxy_port, kPort);
+    key("integrations.fleasion.clear_cache_on_launch", "NIGHTCAP_FLEASION_CLEAR_CACHE_ON_LAUNCH",
+        s.fleasion.clear_cache_on_launch, Flag{});
+    key("integrations.fleasion.ca_certificate", "NIGHTCAP_FLEASION_CA_CERTIFICATE", s.fleasion.ca_certificate,
+        AbsolutePath{});
+    auto& discord = s.discord_rpc;
+    key("integrations.discord_rpc.enabled", "NIGHTCAP_DISCORD_RPC_ENABLED", discord.enabled, Flag{});
+    key("integrations.discord_rpc.show_place_name", "NIGHTCAP_DISCORD_RPC_SHOW_PLACE_NAME", discord.show_place_name,
+        Flag{});
+    key("integrations.discord_rpc.show_elapsed_time", "NIGHTCAP_DISCORD_RPC_SHOW_ELAPSED_TIME",
+        discord.show_elapsed_time, Flag{});
+    key("integrations.discord_rpc.game_status", "NIGHTCAP_DISCORD_RPC_GAME_STATUS", discord.game_status, Flag{});
+    key("integrations.discord_rpc.app", "NIGHTCAP_DISCORD_APP", discord.app, Names<DiscordApp>{kDiscordApps});
+    key("integrations.discord_rpc.application_id", "NIGHTCAP_DISCORD_APPLICATION_ID", discord.application_id,
+        Snowflake{});
+    key("integrations.discord_rpc.join.enabled", "NIGHTCAP_DISCORD_RPC_JOIN_ENABLED", discord.join_enabled, Flag{});
+    key("integrations.discord_rpc.join.public_servers_only", "NIGHTCAP_DISCORD_RPC_PUBLIC_SERVERS_ONLY",
+        discord.public_servers_only, Flag{});
+    key("integrations.discord_rpc.join.button_label", "NIGHTCAP_DISCORD_RPC_JOIN_BUTTON_LABEL",
+        discord.join_button_label, kLabel);
+    key("integrations.discord_rpc.text.browsing", "NIGHTCAP_DISCORD_RPC_TEXT_BROWSING", discord.text.browsing,
+        kMessage);
+    key("integrations.discord_rpc.text.joining", "NIGHTCAP_DISCORD_RPC_TEXT_JOINING", discord.text.joining, kMessage);
+    key("integrations.discord_rpc.text.playing", "NIGHTCAP_DISCORD_RPC_TEXT_PLAYING", discord.text.playing, kMessage);
+    key("integrations.discord_rpc.text.unknown_place", "NIGHTCAP_DISCORD_RPC_TEXT_UNKNOWN_PLACE",
+        discord.text.unknown_place, kMessage);
+    key("integrations.discord_rpc.text.title", "NIGHTCAP_DISCORD_RPC_TEXT_TITLE", discord.text.title, kPresence);
+    key("integrations.discord_rpc.text.state", "NIGHTCAP_DISCORD_RPC_TEXT_STATE", discord.text.state, kPresence);
+    key("integrations.discord_rpc.images.large", "NIGHTCAP_DISCORD_RPC_IMAGE_LARGE", discord.images.large, kImage);
+    key("integrations.discord_rpc.images.large_text", "NIGHTCAP_DISCORD_RPC_IMAGE_LARGE_TEXT",
+        discord.images.large_text, kPresence);
+    key("integrations.discord_rpc.images.small", "NIGHTCAP_DISCORD_RPC_IMAGE_SMALL", discord.images.small, kImage);
+    key("integrations.discord_rpc.images.small_text", "NIGHTCAP_DISCORD_RPC_IMAGE_SMALL_TEXT",
+        discord.images.small_text, kPresence);
+    key("vr.mode", "NIGHTCAP_VR", s.vr.mode, Names<VrMode>{kVrModes});
+    key("vr.runtime", "NIGHTCAP_VR_RUNTIME", s.vr.runtime, kVrRuntime);
+    key("vr.render_scale", "NIGHTCAP_VR_RENDER_SCALE", s.vr.render_scale, kRenderScale);
+    key("vr.frame_rate_limit", "NIGHTCAP_VR_FRAME_RATE_LIMIT", s.vr.frame_rate_limit, Rate{});
+    key("vr.hand_pose", "NIGHTCAP_VR_HAND_POSE", s.vr.hand_pose, Names<VrHandPose>{kVrHandPoses});
+    key("vr.hand_pitch", "NIGHTCAP_VR_HAND_PITCH", s.vr.hand_pitch, kHandPitch);
+    key("vr.world_scale", "NIGHTCAP_VR_WORLD_SCALE", s.vr.world_scale, kWorldScale);
+    key("vr.srgb", "NIGHTCAP_VR_SRGB", s.vr.srgb, Names<VrSrgb>{kVrSrgbModes});
+    key("vr.spatial_toolbar", "NIGHTCAP_VR_SPATIAL_TOOLBAR", s.vr.spatial_toolbar, Flag{});
 }
 
 // Keys only Nightcap 0.x (the Android client) read. A 0.x file that sets them
 // still loads; each is listed as ignored.
 inline constexpr std::string_view kRetiredSections[] = {"device", "compatibility"};
 inline constexpr std::string_view kRetiredKeys[] = {
-    "runtime.roblox_library",          "graphics.backend",
-    "graphics.texture_compression",    "graphics.smooth_texture_loading",
-    "graphics.small_texture_upscale",  "performance.multithreaded_rendering",
-    "performance.physics_worker_mode", "input.touch_enabled",
-    "input.raw_mouse",                 "input.hardware_cursor",
+    "runtime.roblox_library",
+    "graphics.backend",
+    "graphics.texture_compression",
+    "graphics.smooth_texture_loading",
+    "graphics.small_texture_upscale",
+    "performance.multithreaded_rendering",
+    "performance.physics_worker_mode",
+    "input.touch_enabled",
+    "input.raw_mouse",
+    "input.hardware_cursor",
 };
 
 struct KeyDoc {
-  std::string_view path;
-  std::string_view value;
-  bool commented;
-  std::string_view doc;
+    std::string_view path;
+    std::string_view value;
+    bool commented;
+    std::string_view doc;
 };
 
 inline constexpr KeyDoc kKeyDocs[] = {
     {"runtime.headless", "false", false, "Run without a window, for tests and servers (default: false)."},
     {"runtime.app_menu_entry", "false", false,
-     "Add the AppImage you run Nightcap from to the app menu, where it also opens\nRoblox links. Packages have their own entry (default: false)."},
+     "Add the AppImage you run Nightcap from to the app menu, where it also opens\nRoblox links. Packages have their "
+     "own entry (default: false)."},
     {"launcher.open_game_directly", "false", true,
-     "Start the game from the app menu without the launcher window. Roblox links\nalways go straight to the game (default: false)."},
+     "Start the game from the app menu without the launcher window. Roblox links\nalways go straight to the game "
+     "(default: false)."},
     {"launcher.after_play", "keep", true,
-     "What the launcher does once the game window shows: keep, minimize (to the\ntray when the desktop has one) or close (default: keep)."},
+     "What the launcher does once the game window shows: keep, minimize (to the\ntray when the desktop has one) or "
+     "close (default: keep)."},
     {"launcher.reopen_after_game", "false", true,
      "Bring the launcher back when the game closes, after minimize or close\n(default: false)."},
-    {"launcher.server_history", "20", true, "How many past servers the launcher lists, 0 to 100; 0 keeps none and no play\ntime (default: 20)."},
+    {"launcher.server_history", "20", true,
+     "How many past servers the launcher lists, 0 to 100; 0 keeps none and no play\ntime (default: 20)."},
     {"launcher.check_servers", "true", true,
-     "Ask Roblox's public server list whether past servers are still running, while\nthe launcher shows them. Sends the place id, not your sign-in (default: true)."},
+     "Ask Roblox's public server list whether past servers are still running, while\nthe launcher shows them. Sends "
+     "the place id, not your sign-in (default: true)."},
     {"launcher.remove_closed_servers", "false", true,
      "Drop a server from the list once a check finds it closed (default: false)."},
     {"launcher.play_time", "true", true,
@@ -254,7 +267,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.text_size", "100", true,
      "The launcher's text and controls, 80 to 160 percent of the size it picks for\nthe screen (default: 100)."},
     {"launcher.desktop_colors", "false", true,
-     "Give the launcher your desktop's light or dark mode and accent in place of\nNightcap's dark grey and purple (default: false)."},
+     "Give the launcher your desktop's light or dark mode and accent in place of\nNightcap's dark grey and purple "
+     "(default: false)."},
     {"auth.keyring", "false", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: false)."},
@@ -267,8 +281,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"graphics.vsync", "off", true, "Line frames up with the display to stop tearing, on or off (default: off)."},
     {"graphics.present_mode", "auto", true,
      "How frames reach the screen, auto, fifo, mailbox or immediate (default: auto)."},
-    {"graphics.upscaler", "off", false,
-     "Draw the 3D world smaller and upscale it, off, sgsr2 or fsr3 (default: off)."},
+    {"graphics.upscaler", "off", false, "Draw the 3D world smaller and upscale it, off, sgsr2 or fsr3 (default: off)."},
     {"graphics.render_scale", "67", false,
      "With an upscaler: the percentage of the window's width and height the 3D\nworld is drawn at, 50 to 100; "
      "the GUI stays sharp (default: 67)."},
@@ -278,11 +291,14 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"graphics.anti_aliasing", "off", false,
      "Smooth the 3D world's edges at full size while the upscaler is off:\noff, smaa or taa (default: off)."},
     {"graphics.bloom", "100", false,
-     "How strong the glow around bright and neon parts is, 0 to 100 percent of\nwhat each game sets; 0 is off (default: 100)."},
+     "How strong the glow around bright and neon parts is, 0 to 100 percent of\nwhat each game sets; 0 is off "
+     "(default: 100)."},
     {"graphics.bloom_threshold", "0", false,
-     "Only parts brighter than this percentage of white glow, 0 to 400; 0 keeps\neach game's own threshold (default: 0)."},
+     "Only parts brighter than this percentage of white glow, 0 to 400; 0 keeps\neach game's own threshold (default: "
+     "0)."},
     {"graphics.gpu", "auto", false,
-     "The GPU to render on: auto, a name, or name@id from the Settings list; auto\nprefers a discrete GPU (default: auto)."},
+     "The GPU to render on: auto, a name, or name@id from the Settings list; auto\nprefers a discrete GPU (default: "
+     "auto)."},
     {"graphics.renderer", "auto", false,
      "How the game draws: auto, metal (through Vulkan) or opengl. auto uses Metal\nunless your FFlags prefer "
      "OpenGL; NIGHTCAP_METAL wins over it (default: auto)."},
@@ -308,7 +324,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"input.system_cursor", "false", false,
      "Use the desktop's own arrow and text cursors in place of Roblox's (default: false)."},
     {"input.controller_deadzone", "0", false,
-     "How far a controller stick moves, 0 to 50 percent, before it counts. For\nsticks that drift; Roblox's own deadzone still applies (default: 0)."},
+     "How far a controller stick moves, 0 to 50 percent, before it counts. For\nsticks that drift; Roblox's own "
+     "deadzone still applies (default: 0)."},
     {"overlay.location", "false", false,
      "After joining, show where the server is. This looks the server up on\nipinfo.io (default: false)."},
     {"overlay.location_offset", "12", false, "Distance of that popup from the top, 0 to 200 pixels (default: 12)."},
@@ -333,8 +350,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"network.ca_bundle", "/home/user/.config/nightcap/cacert.pem", true,
      "Extra certificate authorities, as an absolute path to a PEM file (default: none)."},
     {"integrations.fleasion.enabled", "false", false, "Route the client through Fleasion (default: false)."},
-    {"integrations.fleasion.proxy_mode", "env", false,
-     "How the client reaches Fleasion, env or hosts (default: env)."},
+    {"integrations.fleasion.proxy_mode", "env", false, "How the client reaches Fleasion, env or hosts (default: env)."},
     {"integrations.fleasion.proxy_port", "58443", false, "Fleasion's port in env mode (default: 58443)."},
     {"integrations.fleasion.clear_cache_on_launch", "false", false,
      "Clear the Roblox cache before each launch (default: false)."},
@@ -379,8 +395,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "Frame rate cap in VR, a positive number; anything else lets the headset pace\nframes (default: -1)."},
     {"vr.hand_pose", "aim", false, "Which controller pose the hands follow, aim or grip (default: aim)."},
     {"vr.hand_pitch", "0", false, "Degrees added to Roblox's own hand pitch, -90 to 90 (default: 0)."},
-    {"vr.world_scale", "100", false,
-     "Scales head, hand and eye movement, as a percentage, 25 to 400\n(default: 100)."},
+    {"vr.world_scale", "100", false, "Scales head, hand and eye movement, as a percentage, 25 to 400\n(default: 100)."},
     {"vr.srgb", "auto", false,
      "Eye images as sRGB, auto, on or off. auto uses sRGB, except on SteamVR\n(default: auto)."},
     {"vr.spatial_toolbar", "true", false,
@@ -388,10 +403,16 @@ inline constexpr KeyDoc kKeyDocs[] = {
 };
 
 inline constexpr std::string_view kNoDefaultInSettings[] = {
-    "graphics.frame_rate_limit", "graphics.present_mode",
-    "network.proxy_host",        "network.proxy_port",      "network.proxy_username",
-    "network.proxy_password",    "network.ca_bundle",       "integrations.fleasion.ca_certificate",
-    "integrations.discord_rpc.application_id", "vr.frame_rate_limit",
+    "graphics.frame_rate_limit",
+    "graphics.present_mode",
+    "network.proxy_host",
+    "network.proxy_port",
+    "network.proxy_username",
+    "network.proxy_password",
+    "network.ca_bundle",
+    "integrations.fleasion.ca_certificate",
+    "integrations.discord_rpc.application_id",
+    "vr.frame_rate_limit",
 };
 
 // Read by 0.x as the VR switch; true or false.

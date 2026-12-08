@@ -23,18 +23,18 @@ namespace nightcap::session {
 enum class ServerState { kUnknown, kOpen, kClosed };
 
 struct ServerStatus {
-  ServerState state = ServerState::kUnknown;
-  int playing = 0;
-  int max_players = 0;
+    ServerState state = ServerState::kUnknown;
+    int playing = 0;
+    int max_players = 0;
 
-  friend bool operator==(const ServerStatus&, const ServerStatus&) = default;
+    friend bool operator==(const ServerStatus&, const ServerStatus&) = default;
 };
 
 struct ServerPage {
-  std::map<std::string, ServerStatus> servers;
-  std::string next_cursor;
-  // More pages are listed but the cursor can't go back into a URL.
-  bool cursor_unusable = false;
+    std::map<std::string, ServerStatus> servers;
+    std::string next_cursor;
+    // More pages are listed but the cursor can't go back into a URL.
+    bool cursor_unusable = false;
 };
 
 // nullopt when the body isn't a server list.

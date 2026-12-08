@@ -62,14 +62,14 @@ constexpr std::size_t kSmoothedRtt = 0x2058;
 constexpr std::size_t kRttStoreSearch = 0x200;
 
 bool stores_smoothed_rtt(const unsigned char* function) {
-  for (std::size_t at = 0; at + 7 <= kRttStoreSearch; ++at) {
-    const unsigned char* code = function + at;
-    if ((code[0] == 0x48 || code[0] == 0x4c) && code[1] == 0x89 && (code[2] & 0xc7) == 0x83 && code[3] == 0x58 &&
-        code[4] == 0x20 && code[5] == 0x00 && code[6] == 0x00) {
-      return true;
+    for (std::size_t at = 0; at + 7 <= kRttStoreSearch; ++at) {
+        const unsigned char* code = function + at;
+        if ((code[0] == 0x48 || code[0] == 0x4c) && code[1] == 0x89 && (code[2] & 0xc7) == 0x83 && code[3] == 0x58 &&
+            code[4] == 0x20 && code[5] == 0x00 && code[6] == 0x00) {
+            return true;
+        }
     }
-  }
-  return false;
+    return false;
 }
 
 }
@@ -77,24 +77,24 @@ bool stores_smoothed_rtt(const unsigned char* function) {
 void set_quic_rtt_observer(QuicRttObserver observer) { g_rtt_observer.store(observer, std::memory_order_release); }
 
 extern "C" void nightcap_rtt_update(const unsigned char* connection) {
-  const QuicRttObserver observer = g_rtt_observer.load(std::memory_order_acquire);
-  if (observer == nullptr) return;
-  if (read_at<std::uint64_t>(connection + kMinRtt) == std::numeric_limits<std::uint64_t>::max()) return;
-  observer(reinterpret_cast<std::uintptr_t>(connection), read_at<std::uint64_t>(connection + kSmoothedRtt));
+    const QuicRttObserver observer = g_rtt_observer.load(std::memory_order_acquire);
+    if (observer == nullptr) return;
+    if (read_at<std::uint64_t>(connection + kMinRtt) == std::numeric_limits<std::uint64_t>::max()) return;
+    observer(reinterpret_cast<std::uintptr_t>(connection), read_at<std::uint64_t>(connection + kSmoothedRtt));
 }
 
 unsigned char* locate_rtt_update(std::span<unsigned char> text) {
-  const std::optional<std::size_t> match = find_unique(text, kRttUpdate);
-  unsigned char* target = match ? text.data() + *match : nullptr;
-  return target != nullptr && stores_smoothed_rtt(target) ? target : nullptr;
+    const std::optional<std::size_t> match = find_unique(text, kRttUpdate);
+    unsigned char* target = match ? text.data() + *match : nullptr;
+    return target != nullptr && stores_smoothed_rtt(target) ? target : nullptr;
 }
 
 void install_rtt_hook(std::uintptr_t header_address) {
-  PatchLog log("quic ping");
-  unsigned char* target = locate_rtt_update(text_section(header_address));
-  if (target == nullptr) return log.skipped();
-  nightcap_rtt_resume = target + kRttPrologue;
-  log.jump(target, reinterpret_cast<const void*>(&nightcap_rtt_stub));
+    PatchLog log("quic ping");
+    unsigned char* target = locate_rtt_update(text_section(header_address));
+    if (target == nullptr) return log.skipped();
+    nightcap_rtt_resume = target + kRttPrologue;
+    log.jump(target, reinterpret_cast<const void*>(&nightcap_rtt_stub));
 }
 
 }

@@ -30,22 +30,22 @@ namespace nightcap::darwin {
 namespace {
 
 struct FileAction {
-  enum class Kind { Open, Close, Dup2, Inherit } kind;
-  int fd;
-  int source = -1;
-  int flags = 0;
-  unsigned mode = 0;
-  std::string path;
+    enum class Kind { Open, Close, Dup2, Inherit } kind;
+    int fd;
+    int source = -1;
+    int flags = 0;
+    unsigned mode = 0;
+    std::string path;
 };
 
 struct FileActions {
-  std::vector<FileAction> list;
+    std::vector<FileAction> list;
 };
 
 struct Attributes {
-  std::int16_t flags = 0;
-  std::uint32_t sigdefault = 0;
-  std::uint32_t sigmask = 0;
+    std::int16_t flags = 0;
+    std::uint32_t sigdefault = 0;
+    std::uint32_t sigmask = 0;
 };
 
 constexpr int kSupportedFlags = abi::DARWIN_POSIX_SPAWN_RESETIDS | abi::DARWIN_POSIX_SPAWN_SETPGROUP |
@@ -55,248 +55,248 @@ constexpr int kSupportedFlags = abi::DARWIN_POSIX_SPAWN_RESETIDS | abi::DARWIN_P
 constexpr int kIgnoredFlags = 0x0100 | 0x0200 | 0x2000 | 0x8000;
 
 sigset_t host_sigset(std::uint32_t darwin) {
-  sigset_t host;
-  sigemptyset(&host);
-  for (int sig = 1; sig < abi::DARWIN_NSIG; ++sig) {
-    const int h = generated::signal_to_host(sig, -1);
-    if (h > 0 && (darwin & (1u << (sig - 1)))) sigaddset(&host, h);
-  }
-  return host;
+    sigset_t host;
+    sigemptyset(&host);
+    for (int sig = 1; sig < abi::DARWIN_NSIG; ++sig) {
+        const int h = generated::signal_to_host(sig, -1);
+        if (h > 0 && (darwin & (1u << (sig - 1)))) sigaddset(&host, h);
+    }
+    return host;
 }
 
 bool valid_fd(int fd) {
-  rlimit limit{};
-  if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) return fd >= 0;
-  return fd >= 0 && static_cast<rlim_t>(fd) < limit.rlim_cur;
+    rlimit limit{};
+    if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) return fd >= 0;
+    return fd >= 0 && static_cast<rlim_t>(fd) < limit.rlim_cur;
 }
 
 int attr_init(Attributes** attr) {
-  *attr = new (std::nothrow) Attributes{};
-  return *attr == nullptr ? abi::DARWIN_ENOMEM : 0;
+    *attr = new (std::nothrow) Attributes{};
+    return *attr == nullptr ? abi::DARWIN_ENOMEM : 0;
 }
 
 int attr_destroy(Attributes** attr) {
-  if (attr == nullptr || *attr == nullptr) return abi::DARWIN_EINVAL;
-  delete *attr;
-  *attr = nullptr;
-  return 0;
+    if (attr == nullptr || *attr == nullptr) return abi::DARWIN_EINVAL;
+    delete *attr;
+    *attr = nullptr;
+    return 0;
 }
 
 int attr_setflags(Attributes** attr, std::int16_t flags) {
-  if (attr == nullptr || *attr == nullptr) return abi::DARWIN_EINVAL;
-  (*attr)->flags = flags;
-  return 0;
+    if (attr == nullptr || *attr == nullptr) return abi::DARWIN_EINVAL;
+    (*attr)->flags = flags;
+    return 0;
 }
 
 int attr_setsigdefault(Attributes** attr, const std::uint32_t* set) {
-  if (attr == nullptr || *attr == nullptr || set == nullptr) return abi::DARWIN_EINVAL;
-  (*attr)->sigdefault = *set;
-  return 0;
+    if (attr == nullptr || *attr == nullptr || set == nullptr) return abi::DARWIN_EINVAL;
+    (*attr)->sigdefault = *set;
+    return 0;
 }
 
 int attr_setsigmask(Attributes** attr, const std::uint32_t* set) {
-  if (attr == nullptr || *attr == nullptr || set == nullptr) return abi::DARWIN_EINVAL;
-  (*attr)->sigmask = *set;
-  return 0;
+    if (attr == nullptr || *attr == nullptr || set == nullptr) return abi::DARWIN_EINVAL;
+    (*attr)->sigmask = *set;
+    return 0;
 }
 
 int actions_init(FileActions** actions) {
-  *actions = new (std::nothrow) FileActions{};
-  return *actions == nullptr ? abi::DARWIN_ENOMEM : 0;
+    *actions = new (std::nothrow) FileActions{};
+    return *actions == nullptr ? abi::DARWIN_ENOMEM : 0;
 }
 
 int actions_destroy(FileActions** actions) {
-  if (actions == nullptr || *actions == nullptr) return abi::DARWIN_EINVAL;
-  delete *actions;
-  *actions = nullptr;
-  return 0;
+    if (actions == nullptr || *actions == nullptr) return abi::DARWIN_EINVAL;
+    delete *actions;
+    *actions = nullptr;
+    return 0;
 }
 
 int add_action(FileActions** actions, FileAction action) {
-  if (actions == nullptr || *actions == nullptr) return abi::DARWIN_EINVAL;
-  if (!valid_fd(action.fd) || (action.kind == FileAction::Kind::Dup2 && !valid_fd(action.source))) {
-    return abi::DARWIN_EBADF;
-  }
-  try {
-    (*actions)->list.push_back(std::move(action));
-  } catch (const std::bad_alloc&) {
-    return abi::DARWIN_ENOMEM;
-  }
-  return 0;
+    if (actions == nullptr || *actions == nullptr) return abi::DARWIN_EINVAL;
+    if (!valid_fd(action.fd) || (action.kind == FileAction::Kind::Dup2 && !valid_fd(action.source))) {
+        return abi::DARWIN_EBADF;
+    }
+    try {
+        (*actions)->list.push_back(std::move(action));
+    } catch (const std::bad_alloc&) {
+        return abi::DARWIN_ENOMEM;
+    }
+    return 0;
 }
 
 int actions_addclose(FileActions** actions, int fd) {
-  return add_action(actions, {.kind = FileAction::Kind::Close, .fd = fd, .path = {}});
+    return add_action(actions, {.kind = FileAction::Kind::Close, .fd = fd, .path = {}});
 }
 
 int actions_adddup2(FileActions** actions, int fd, int target) {
-  return add_action(actions, {.kind = FileAction::Kind::Dup2, .fd = target, .source = fd, .path = {}});
+    return add_action(actions, {.kind = FileAction::Kind::Dup2, .fd = target, .source = fd, .path = {}});
 }
 
 int actions_addinherit(FileActions** actions, int fd) {
-  return add_action(actions, {.kind = FileAction::Kind::Inherit, .fd = fd, .path = {}});
+    return add_action(actions, {.kind = FileAction::Kind::Inherit, .fd = fd, .path = {}});
 }
 
 int actions_addopen(FileActions** actions, int fd, const char* path, int flags, unsigned mode) {
-  if (path == nullptr) return abi::DARWIN_EINVAL;
-  if (std::char_traits<char>::length(path) >= 1024) return abi::DARWIN_ENAMETOOLONG;
-  FileAction action{.kind = FileAction::Kind::Open, .fd = fd, .path = {}};
-  action.flags = host_open_flags(flags);
-  action.mode = mode & 0xffff;  // Darwin's mode_t is 16 bits
-  try {
-    action.path = path;
-  } catch (const std::bad_alloc&) {
-    return abi::DARWIN_ENOMEM;
-  }
-  return add_action(actions, std::move(action));
+    if (path == nullptr) return abi::DARWIN_EINVAL;
+    if (std::char_traits<char>::length(path) >= 1024) return abi::DARWIN_ENAMETOOLONG;
+    FileAction action{.kind = FileAction::Kind::Open, .fd = fd, .path = {}};
+    action.flags = host_open_flags(flags);
+    action.mode = mode & 0xffff;  // Darwin's mode_t is 16 bits
+    try {
+        action.path = path;
+    } catch (const std::bad_alloc&) {
+        return abi::DARWIN_ENOMEM;
+    }
+    return add_action(actions, std::move(action));
 }
 
 class HostSpawn {
- public:
-  HostSpawn() {
-    posix_spawnattr_init(&attr_);
-    posix_spawn_file_actions_init(&actions_);
-  }
-  ~HostSpawn() {
-    posix_spawn_file_actions_destroy(&actions_);
-    posix_spawnattr_destroy(&attr_);
-  }
-  HostSpawn(const HostSpawn&) = delete;
-  HostSpawn& operator=(const HostSpawn&) = delete;
-
-  // Returns 0 or a host error number.
-  int build(const Attributes& attr, const FileActions* actions) {
-    short flags = 0;
-    if (attr.flags & abi::DARWIN_POSIX_SPAWN_RESETIDS) flags |= POSIX_SPAWN_RESETIDS;
-    if (attr.flags & abi::DARWIN_POSIX_SPAWN_SETPGROUP) flags |= POSIX_SPAWN_SETPGROUP;
-    if (attr.flags & abi::DARWIN_POSIX_SPAWN_SETSID) flags |= POSIX_SPAWN_SETSID;
-    if (attr.flags & abi::DARWIN_POSIX_SPAWN_SETSIGDEF) {
-      flags |= POSIX_SPAWN_SETSIGDEF;
-      const sigset_t set = host_sigset(attr.sigdefault);
-      if (const int error = posix_spawnattr_setsigdefault(&attr_, &set)) return error;
+public:
+    HostSpawn() {
+        posix_spawnattr_init(&attr_);
+        posix_spawn_file_actions_init(&actions_);
     }
-    if (attr.flags & abi::DARWIN_POSIX_SPAWN_SETSIGMASK) {
-      flags |= POSIX_SPAWN_SETSIGMASK;
-      const sigset_t set = host_sigset(attr.sigmask);
-      if (const int error = posix_spawnattr_setsigmask(&attr_, &set)) return error;
+    ~HostSpawn() {
+        posix_spawn_file_actions_destroy(&actions_);
+        posix_spawnattr_destroy(&attr_);
     }
-    if (const int error = posix_spawnattr_setflags(&attr_, flags)) return error;
+    HostSpawn(const HostSpawn&) = delete;
+    HostSpawn& operator=(const HostSpawn&) = delete;
 
-    std::set<int> kept;
-    if (actions != nullptr) {
-      for (const FileAction& action : actions->list) {
-        int error = 0;
-        switch (action.kind) {
-          case FileAction::Kind::Open:
-            error = posix_spawn_file_actions_addopen(&actions_, action.fd, action.path.c_str(), action.flags,
-                                                     action.mode);
-            kept.insert(action.fd);
-            break;
-          case FileAction::Kind::Close:
-            error = posix_spawn_file_actions_addclose(&actions_, action.fd);
-            kept.erase(action.fd);
-            break;
-          case FileAction::Kind::Dup2:
-            error = posix_spawn_file_actions_adddup2(&actions_, action.source, action.fd);
-            kept.insert(action.fd);
-            break;
-          case FileAction::Kind::Inherit:
-            // dup2 onto itself clears FD_CLOEXEC in glibc, as addinherit_np does.
-            error = posix_spawn_file_actions_adddup2(&actions_, action.fd, action.fd);
-            kept.insert(action.fd);
-            break;
+    // Returns 0 or a host error number.
+    int build(const Attributes& attr, const FileActions* actions) {
+        short flags = 0;
+        if (attr.flags & abi::DARWIN_POSIX_SPAWN_RESETIDS) flags |= POSIX_SPAWN_RESETIDS;
+        if (attr.flags & abi::DARWIN_POSIX_SPAWN_SETPGROUP) flags |= POSIX_SPAWN_SETPGROUP;
+        if (attr.flags & abi::DARWIN_POSIX_SPAWN_SETSID) flags |= POSIX_SPAWN_SETSID;
+        if (attr.flags & abi::DARWIN_POSIX_SPAWN_SETSIGDEF) {
+            flags |= POSIX_SPAWN_SETSIGDEF;
+            const sigset_t set = host_sigset(attr.sigdefault);
+            if (const int error = posix_spawnattr_setsigdefault(&attr_, &set)) return error;
         }
-        if (error != 0) return error;
-      }
-    }
-    // POSIX_SPAWN_CLOEXEC_DEFAULT: only descriptors the actions name survive.
-    // glibc's close action ignores descriptors that aren't open.
-    if (attr.flags & abi::DARWIN_POSIX_SPAWN_CLOEXEC_DEFAULT) {
-      const int top = kept.empty() ? -1 : *kept.rbegin();
-      for (int fd = 0; fd < top; ++fd) {
-        if (kept.contains(fd)) continue;
-        if (const int error = posix_spawn_file_actions_addclose(&actions_, fd)) return error;
-      }
-      if (const int error = posix_spawn_file_actions_addclosefrom_np(&actions_, top + 1)) return error;
-    }
-    return 0;
-  }
+        if (attr.flags & abi::DARWIN_POSIX_SPAWN_SETSIGMASK) {
+            flags |= POSIX_SPAWN_SETSIGMASK;
+            const sigset_t set = host_sigset(attr.sigmask);
+            if (const int error = posix_spawnattr_setsigmask(&attr_, &set)) return error;
+        }
+        if (const int error = posix_spawnattr_setflags(&attr_, flags)) return error;
 
-  posix_spawnattr_t attr_;
-  posix_spawn_file_actions_t actions_;
+        std::set<int> kept;
+        if (actions != nullptr) {
+            for (const FileAction& action : actions->list) {
+                int error = 0;
+                switch (action.kind) {
+                case FileAction::Kind::Open:
+                    error = posix_spawn_file_actions_addopen(&actions_, action.fd, action.path.c_str(), action.flags,
+                                                             action.mode);
+                    kept.insert(action.fd);
+                    break;
+                case FileAction::Kind::Close:
+                    error = posix_spawn_file_actions_addclose(&actions_, action.fd);
+                    kept.erase(action.fd);
+                    break;
+                case FileAction::Kind::Dup2:
+                    error = posix_spawn_file_actions_adddup2(&actions_, action.source, action.fd);
+                    kept.insert(action.fd);
+                    break;
+                case FileAction::Kind::Inherit:
+                    // dup2 onto itself clears FD_CLOEXEC in glibc, as addinherit_np does.
+                    error = posix_spawn_file_actions_adddup2(&actions_, action.fd, action.fd);
+                    kept.insert(action.fd);
+                    break;
+                }
+                if (error != 0) return error;
+            }
+        }
+        // POSIX_SPAWN_CLOEXEC_DEFAULT: only descriptors the actions name survive.
+        // glibc's close action ignores descriptors that aren't open.
+        if (attr.flags & abi::DARWIN_POSIX_SPAWN_CLOEXEC_DEFAULT) {
+            const int top = kept.empty() ? -1 : *kept.rbegin();
+            for (int fd = 0; fd < top; ++fd) {
+                if (kept.contains(fd)) continue;
+                if (const int error = posix_spawn_file_actions_addclose(&actions_, fd)) return error;
+            }
+            if (const int error = posix_spawn_file_actions_addclosefrom_np(&actions_, top + 1)) return error;
+        }
+        return 0;
+    }
+
+    posix_spawnattr_t attr_;
+    posix_spawn_file_actions_t actions_;
 };
 
 std::vector<std::string>& runner_command() {
-  static std::vector<std::string> command;
-  return command;
+    static std::vector<std::string> command;
+    return command;
 }
 
 bool is_macho_file(const std::string& path) {
-  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return false;
-  unsigned char magic[4] = {};
-  const bool read_all = ::read(fd, magic, sizeof magic) == static_cast<ssize_t>(sizeof magic);
-  ::close(fd);
-  if (!read_all) return false;
-  const bool thin = magic[0] == 0xcf && magic[1] == 0xfa && magic[2] == 0xed && magic[3] == 0xfe;
-  const bool fat = magic[0] == 0xca && magic[1] == 0xfe && magic[2] == 0xba && magic[3] == 0xbe;
-  return thin || fat;
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    unsigned char magic[4] = {};
+    const bool read_all = ::read(fd, magic, sizeof magic) == static_cast<ssize_t>(sizeof magic);
+    ::close(fd);
+    if (!read_all) return false;
+    const bool thin = magic[0] == 0xcf && magic[1] == 0xfa && magic[2] == 0xed && magic[3] == 0xfe;
+    const bool fat = magic[0] == 0xca && magic[1] == 0xfe && magic[2] == 0xba && magic[3] == 0xbe;
+    return thin || fat;
 }
 
 // The file posix_spawnp would run: the name as given when it has a slash,
 // else the first executable on PATH.
 std::string resolve_program(const char* file, bool search) {
-  const std::string name = file;
-  if (!search || name.find('/') != std::string::npos) return name;
-  const char* path_env = std::getenv("PATH");
-  std::string dirs = path_env != nullptr ? path_env : "/usr/bin:/bin";
-  for (std::size_t begin = 0; begin <= dirs.size();) {
-    std::size_t end = dirs.find(':', begin);
-    if (end == std::string::npos) end = dirs.size();
-    const std::string candidate = (end > begin ? dirs.substr(begin, end - begin) : std::string(".")) + "/" + name;
-    if (::access(candidate.c_str(), X_OK) == 0) return candidate;
-    begin = end + 1;
-  }
-  return name;
+    const std::string name = file;
+    if (!search || name.find('/') != std::string::npos) return name;
+    const char* path_env = std::getenv("PATH");
+    std::string dirs = path_env != nullptr ? path_env : "/usr/bin:/bin";
+    for (std::size_t begin = 0; begin <= dirs.size();) {
+        std::size_t end = dirs.find(':', begin);
+        if (end == std::string::npos) end = dirs.size();
+        const std::string candidate = (end > begin ? dirs.substr(begin, end - begin) : std::string(".")) + "/" + name;
+        if (::access(candidate.c_str(), X_OK) == 0) return candidate;
+        begin = end + 1;
+    }
+    return name;
 }
 
 int spawn(pid_t* pid, const char* path, FileActions* const* actions, Attributes* const* attr, char* const argv[],
           char* const envp[], bool search) {
-  if ((actions != nullptr && *actions == nullptr) || (attr != nullptr && *attr == nullptr)) {
-    return abi::DARWIN_EINVAL;
-  }
-  const Attributes settings = attr != nullptr ? **attr : Attributes{};
-  if (settings.flags & ~(kSupportedFlags | kIgnoredFlags)) return abi::DARWIN_ENOTSUP;
-  HostSpawn host;
-  if (const int error = host.build(settings, actions != nullptr ? *actions : nullptr)) return to_darwin_errno(error);
-  pid_t child = 0;
-  int error;
-  const std::string program = resolve_program(path, search);
-  if (!runner_command().empty() && is_macho_file(program)) {
-    std::vector<std::string> words = runner_command();
-    words.push_back(program);
-    std::vector<char*> wrapped;
-    for (std::string& word : words) wrapped.push_back(word.data());
-    for (std::size_t i = 1; argv != nullptr && argv[i] != nullptr; ++i) wrapped.push_back(argv[i]);
-    wrapped.push_back(nullptr);
-    error = ::posix_spawn(&child, words.front().c_str(), &host.actions_, &host.attr_, wrapped.data(), envp);
-  } else {
-    error = search ? ::posix_spawnp(&child, path, &host.actions_, &host.attr_, argv, envp)
-                   : ::posix_spawn(&child, path, &host.actions_, &host.attr_, argv, envp);
-  }
-  if (error != 0) return to_darwin_errno(error);
-  if (pid != nullptr) *pid = child;
-  return 0;
+    if ((actions != nullptr && *actions == nullptr) || (attr != nullptr && *attr == nullptr)) {
+        return abi::DARWIN_EINVAL;
+    }
+    const Attributes settings = attr != nullptr ? **attr : Attributes{};
+    if (settings.flags & ~(kSupportedFlags | kIgnoredFlags)) return abi::DARWIN_ENOTSUP;
+    HostSpawn host;
+    if (const int error = host.build(settings, actions != nullptr ? *actions : nullptr)) return to_darwin_errno(error);
+    pid_t child = 0;
+    int error;
+    const std::string program = resolve_program(path, search);
+    if (!runner_command().empty() && is_macho_file(program)) {
+        std::vector<std::string> words = runner_command();
+        words.push_back(program);
+        std::vector<char*> wrapped;
+        for (std::string& word : words) wrapped.push_back(word.data());
+        for (std::size_t i = 1; argv != nullptr && argv[i] != nullptr; ++i) wrapped.push_back(argv[i]);
+        wrapped.push_back(nullptr);
+        error = ::posix_spawn(&child, words.front().c_str(), &host.actions_, &host.attr_, wrapped.data(), envp);
+    } else {
+        error = search ? ::posix_spawnp(&child, path, &host.actions_, &host.attr_, argv, envp)
+                       : ::posix_spawn(&child, path, &host.actions_, &host.attr_, argv, envp);
+    }
+    if (error != 0) return to_darwin_errno(error);
+    if (pid != nullptr) *pid = child;
+    return 0;
 }
 
 int darwin_posix_spawn(pid_t* pid, const char* path, FileActions* const* actions, Attributes* const* attr,
                        char* const argv[], char* const envp[]) {
-  return spawn(pid, path, actions, attr, argv, envp, false);
+    return spawn(pid, path, actions, attr, argv, envp, false);
 }
 
 int darwin_posix_spawnp(pid_t* pid, const char* file, FileActions* const* actions, Attributes* const* attr,
                         char* const argv[], char* const envp[]) {
-  return spawn(pid, file, actions, attr, argv, envp, true);
+    return spawn(pid, file, actions, attr, argv, envp, true);
 }
 
 }  // namespace
@@ -304,49 +304,49 @@ int darwin_posix_spawnp(pid_t* pid, const char* file, FileActions* const* action
 void set_spawn_runner(std::vector<std::string> command) { runner_command() = std::move(command); }
 
 int spawn_process(const SpawnRequest& request, pid_t* pid) {
-  std::string program = resolve_program(request.program.c_str(), request.search_path);
-  std::vector<std::string> words;
-  if (!runner_command().empty() && is_macho_file(program)) {
-    words = runner_command();
-    words.push_back(program);
-  } else {
-    words.push_back(program);
-  }
-  for (std::size_t i = 1; i < request.arguments.size(); ++i) words.push_back(request.arguments[i]);
-  std::vector<char*> argv;
-  for (std::string& word : words) argv.push_back(word.data());
-  argv.push_back(nullptr);
-  std::vector<std::string> env_copy = request.environment;
-  std::vector<char*> envp;
-  for (std::string& word : env_copy) envp.push_back(word.data());
-  envp.push_back(nullptr);
-  posix_spawn_file_actions_t actions;
-  posix_spawn_file_actions_init(&actions);
-  const int fds[3] = {request.input_fd, request.output_fd, request.error_fd};
-  for (int target = 0; target < 3; ++target) {
-    if (fds[target] >= 0) posix_spawn_file_actions_adddup2(&actions, fds[target], target);
-  }
-  if (!request.directory.empty()) posix_spawn_file_actions_addchdir_np(&actions, request.directory.c_str());
-  const int error = ::posix_spawn(&*pid, words.front().c_str(), &actions, nullptr, argv.data(),
-                                  request.environment.empty() ? environ : envp.data());
-  posix_spawn_file_actions_destroy(&actions);
-  return error;
+    std::string program = resolve_program(request.program.c_str(), request.search_path);
+    std::vector<std::string> words;
+    if (!runner_command().empty() && is_macho_file(program)) {
+        words = runner_command();
+        words.push_back(program);
+    } else {
+        words.push_back(program);
+    }
+    for (std::size_t i = 1; i < request.arguments.size(); ++i) words.push_back(request.arguments[i]);
+    std::vector<char*> argv;
+    for (std::string& word : words) argv.push_back(word.data());
+    argv.push_back(nullptr);
+    std::vector<std::string> env_copy = request.environment;
+    std::vector<char*> envp;
+    for (std::string& word : env_copy) envp.push_back(word.data());
+    envp.push_back(nullptr);
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    const int fds[3] = {request.input_fd, request.output_fd, request.error_fd};
+    for (int target = 0; target < 3; ++target) {
+        if (fds[target] >= 0) posix_spawn_file_actions_adddup2(&actions, fds[target], target);
+    }
+    if (!request.directory.empty()) posix_spawn_file_actions_addchdir_np(&actions, request.directory.c_str());
+    const int error = ::posix_spawn(&*pid, words.front().c_str(), &actions, nullptr, argv.data(),
+                                    request.environment.empty() ? environ : envp.data());
+    posix_spawn_file_actions_destroy(&actions);
+    return error;
 }
 
 void register_spawn(loader::HostLibrary& library) {
-  define(library, "_posix_spawn", &darwin_posix_spawn);
-  define(library, "_posix_spawnp", &darwin_posix_spawnp);
-  define(library, "_posix_spawnattr_init", &attr_init);
-  define(library, "_posix_spawnattr_destroy", &attr_destroy);
-  define(library, "_posix_spawnattr_setflags", &attr_setflags);
-  define(library, "_posix_spawnattr_setsigdefault", &attr_setsigdefault);
-  define(library, "_posix_spawnattr_setsigmask", &attr_setsigmask);
-  define(library, "_posix_spawn_file_actions_init", &actions_init);
-  define(library, "_posix_spawn_file_actions_destroy", &actions_destroy);
-  define(library, "_posix_spawn_file_actions_addclose", &actions_addclose);
-  define(library, "_posix_spawn_file_actions_adddup2", &actions_adddup2);
-  define(library, "_posix_spawn_file_actions_addinherit_np", &actions_addinherit);
-  define(library, "_posix_spawn_file_actions_addopen", &actions_addopen);
+    define(library, "_posix_spawn", &darwin_posix_spawn);
+    define(library, "_posix_spawnp", &darwin_posix_spawnp);
+    define(library, "_posix_spawnattr_init", &attr_init);
+    define(library, "_posix_spawnattr_destroy", &attr_destroy);
+    define(library, "_posix_spawnattr_setflags", &attr_setflags);
+    define(library, "_posix_spawnattr_setsigdefault", &attr_setsigdefault);
+    define(library, "_posix_spawnattr_setsigmask", &attr_setsigmask);
+    define(library, "_posix_spawn_file_actions_init", &actions_init);
+    define(library, "_posix_spawn_file_actions_destroy", &actions_destroy);
+    define(library, "_posix_spawn_file_actions_addclose", &actions_addclose);
+    define(library, "_posix_spawn_file_actions_adddup2", &actions_adddup2);
+    define(library, "_posix_spawn_file_actions_addinherit_np", &actions_addinherit);
+    define(library, "_posix_spawn_file_actions_addopen", &actions_addopen);
 }
 
 }  // namespace nightcap::darwin

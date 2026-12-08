@@ -17,25 +17,25 @@ enum class Change { kKeep, kRestore, kClear, kSet };
 
 template <class T>
 struct StatusField {
-  Change change = Change::kKeep;
-  T value{};
-  friend bool operator==(const StatusField&, const StatusField&) = default;
+    Change change = Change::kKeep;
+    T value{};
+    friend bool operator==(const StatusField&, const StatusField&) = default;
 };
 
 struct StatusImage {
-  StatusField<std::int64_t> asset;
-  StatusField<std::string> text;
-  friend bool operator==(const StatusImage&, const StatusImage&) = default;
+    StatusField<std::int64_t> asset;
+    StatusField<std::string> text;
+    friend bool operator==(const StatusImage&, const StatusImage&) = default;
 };
 
 struct GameStatus {
-  StatusField<std::string> details;
-  StatusField<std::string> state;
-  StatusField<std::int64_t> start;
-  StatusField<std::int64_t> end;
-  StatusImage large;
-  StatusImage small;
-  friend bool operator==(const GameStatus&, const GameStatus&) = default;
+    StatusField<std::string> details;
+    StatusField<std::string> state;
+    StatusField<std::int64_t> start;
+    StatusField<std::int64_t> end;
+    StatusImage large;
+    StatusImage small;
+    friend bool operator==(const GameStatus&, const GameStatus&) = default;
 };
 
 std::optional<GameStatus> ParseGameStatus(std::string_view line);

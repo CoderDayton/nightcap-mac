@@ -24,14 +24,14 @@ int posix_spawn_file_actions_adddup2(posix_spawn_file_actions_t*, int, int);
 int posix_spawn_file_actions_addinherit_np(posix_spawn_file_actions_t*, int);
 int posix_spawn_file_actions_addopen(posix_spawn_file_actions_t*, int, const char*, int, unsigned short);
 
-int probe_spawn(pid_t* pid, const char* path, const posix_spawn_file_actions_t* actions,
-                const posix_spawnattr_t* attr, char* const argv[], char* const envp[]) {
-  return posix_spawn(pid, path, actions, attr, argv, envp);
+int probe_spawn(pid_t* pid, const char* path, const posix_spawn_file_actions_t* actions, const posix_spawnattr_t* attr,
+                char* const argv[], char* const envp[]) {
+    return posix_spawn(pid, path, actions, attr, argv, envp);
 }
 
-int probe_spawnp(pid_t* pid, const char* file, const posix_spawn_file_actions_t* actions,
-                 const posix_spawnattr_t* attr, char* const argv[], char* const envp[]) {
-  return posix_spawnp(pid, file, actions, attr, argv, envp);
+int probe_spawnp(pid_t* pid, const char* file, const posix_spawn_file_actions_t* actions, const posix_spawnattr_t* attr,
+                 char* const argv[], char* const envp[]) {
+    return posix_spawnp(pid, file, actions, attr, argv, envp);
 }
 
 int probe_attr_init(posix_spawnattr_t* a) { return posix_spawnattr_init(a); }
@@ -46,7 +46,7 @@ int probe_addclose(posix_spawn_file_actions_t* f, int fd) { return posix_spawn_f
 int probe_adddup2(posix_spawn_file_actions_t* f, int fd, int to) { return posix_spawn_file_actions_adddup2(f, fd, to); }
 int probe_addinherit(posix_spawn_file_actions_t* f, int fd) { return posix_spawn_file_actions_addinherit_np(f, fd); }
 int probe_addopen(posix_spawn_file_actions_t* f, int fd, const char* path, int flags, unsigned short mode) {
-  return posix_spawn_file_actions_addopen(f, fd, path, flags, mode);
+    return posix_spawn_file_actions_addopen(f, fd, path, flags, mode);
 }
 
 int main(void) { return 0; }

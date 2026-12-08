@@ -21,8 +21,8 @@ namespace nightcap::window {
 
 template <typename Fn>
 struct Hook {
-  Fn fn = nullptr;
-  void* context = nullptr;
+    Fn fn = nullptr;
+    void* context = nullptr;
 };
 
 using EventObserver = void (*)(void* context, const platform::PlatformEvent& event);
@@ -30,11 +30,11 @@ using EventHook = Hook<EventObserver>;
 using MouseLockHook = Hook<MouseLockQueryCallback>;
 
 struct WindowOptions {
-  std::string title;
-  int x = 0, y = 0, width = 1, height = 1;
-  bool resizable = false, borderless = false;
-  Surface surface = Surface::kOpenGl;
-  bool scratch = false;
+    std::string title;
+    int x = 0, y = 0, width = 1, height = 1;
+    bool resizable = false, borderless = false;
+    Surface surface = Surface::kOpenGl;
+    bool scratch = false;
 };
 
 namespace host {

@@ -11,18 +11,18 @@
 namespace nightcap::runtime {
 
 class Environment {
- public:
-  virtual ~Environment() = default;
+public:
+    virtual ~Environment() = default;
 
-  virtual std::optional<std::string> Get(std::string_view name) const = 0;
+    virtual std::optional<std::string> Get(std::string_view name) const = 0;
 
-  std::string GetOr(std::string_view name, std::string_view fallback) const;
-  bool HasNonEmpty(std::string_view name) const;
+    std::string GetOr(std::string_view name, std::string_view fallback) const;
+    bool HasNonEmpty(std::string_view name) const;
 };
 
 class ProcessEnvironment final : public Environment {
- public:
-  std::optional<std::string> Get(std::string_view name) const override;
+public:
+    std::optional<std::string> Get(std::string_view name) const override;
 };
 
 bool enabled(std::optional<std::string_view> value);

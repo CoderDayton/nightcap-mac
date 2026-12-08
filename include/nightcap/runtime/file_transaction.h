@@ -24,28 +24,28 @@ enum class RecoveryOutcome { kNothingToDo, kRolledBack, kRolledForward };
 using CommitFault = std::function<bool(CommitStep step, std::size_t index)>;
 
 class FileTransaction {
- public:
-  explicit FileTransaction(std::filesystem::path journal);
+public:
+    explicit FileTransaction(std::filesystem::path journal);
 
-  void Write(std::filesystem::path target, std::string contents);
-  void Copy(std::filesystem::path target, std::filesystem::path source);
-  void Remove(std::filesystem::path target);
+    void Write(std::filesystem::path target, std::string contents);
+    void Copy(std::filesystem::path target, std::filesystem::path source);
+    void Remove(std::filesystem::path target);
 
-  bool empty() const { return changes_.empty(); }
-  const std::filesystem::path& journal() const { return journal_; }
+    bool empty() const { return changes_.empty(); }
+    const std::filesystem::path& journal() const { return journal_; }
 
-  Result<CommitOutcome> Commit(std::stop_token stop = {}, const CommitFault& fault = {});
+    Result<CommitOutcome> Commit(std::stop_token stop = {}, const CommitFault& fault = {});
 
- private:
-  struct Change {
-    std::filesystem::path target;
-    std::optional<std::string> contents;
-    std::filesystem::path source;
-    bool remove = false;
-  };
+private:
+    struct Change {
+        std::filesystem::path target;
+        std::optional<std::string> contents;
+        std::filesystem::path source;
+        bool remove = false;
+    };
 
-  std::filesystem::path journal_;
-  std::vector<Change> changes_;
+    std::filesystem::path journal_;
+    std::vector<Change> changes_;
 };
 
 Result<RecoveryOutcome> RecoverFileTransaction(const std::filesystem::path& journal);

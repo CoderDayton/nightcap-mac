@@ -16,12 +16,12 @@ constexpr const char* kNoUpdate = "NotAvailable";
 }  // namespace
 
 std::string AddUpdatePromptFlags(std::string_view json) {
-  nlohmann::json flags = nlohmann::json::parse(json, nullptr, false);
-  if (!flags.is_object()) return std::string(json);
-  for (const char* name : kStatusFlags) {
-    if (!flags.contains(name)) flags[name] = kNoUpdate;
-  }
-  return flags.dump();
+    nlohmann::json flags = nlohmann::json::parse(json, nullptr, false);
+    if (!flags.is_object()) return std::string(json);
+    for (const char* name : kStatusFlags) {
+        if (!flags.contains(name)) flags[name] = kNoUpdate;
+    }
+    return flags.dump();
 }
 
 std::vector<std::string_view> UpdatePromptFlagNames() { return {std::begin(kStatusFlags), std::end(kStatusFlags)}; }

@@ -15,33 +15,33 @@ namespace nightcap::darwin::objc {
 // The registers of one call, saved by the forwarding trampoline and filled by
 // nc_objc_call. Offsets are read by the assembly: do not reorder.
 struct alignas(16) CallFrame {
-  std::uint64_t gp[6];
-  std::uint64_t rax;
-  const std::uint8_t* stack;
-  std::uint8_t xmm[8][16];
-  std::uint64_t ret_gp[2];
-  std::uint8_t ret_xmm[2][16];
+    std::uint64_t gp[6];
+    std::uint64_t rax;
+    const std::uint8_t* stack;
+    std::uint8_t xmm[8][16];
+    std::uint64_t ret_gp[2];
+    std::uint8_t ret_xmm[2][16];
 };
 static_assert(sizeof(CallFrame) == 240 && offsetof(CallFrame, xmm) == 64 && offsetof(CallFrame, ret_gp) == 192);
 
 enum class ArgClass : std::uint8_t { None, Integer, Sse };
 
 struct Argument {
-  std::string type;
-  std::size_t size = 0;
-  std::size_t align = 1;
-  bool memory = false;
-  ArgClass eightbyte[2] = {ArgClass::None, ArgClass::None};
-  int gp_first = 0;
-  int sse_first = 0;
-  bool on_stack = false;
-  std::size_t stack_offset = 0;
+    std::string type;
+    std::size_t size = 0;
+    std::size_t align = 1;
+    bool memory = false;
+    ArgClass eightbyte[2] = {ArgClass::None, ArgClass::None};
+    int gp_first = 0;
+    int sse_first = 0;
+    bool on_stack = false;
+    std::size_t stack_offset = 0;
 };
 
 struct Signature {
-  Argument ret;
-  std::vector<Argument> args;  // 0 is self, 1 is _cmd
-  std::size_t stack_bytes = 0;
+    Argument ret;
+    std::vector<Argument> args;  // 0 is self, 1 is _cmd
+    std::size_t stack_bytes = 0;
 };
 
 // Parses an Objective-C method type encoding and lays out its System V x86-64

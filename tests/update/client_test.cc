@@ -37,215 +37,227 @@ using instance::testing::slurp;
 using instance::testing::TempDir;
 
 std::string reference_failure(std::string_view input) {
-  std::string failure;
-  std::size_t start = 0;
-  while (start < input.size()) {
-    std::size_t end = input.find('\n', start);
-    const bool terminated = end != std::string_view::npos;
-    if (!terminated) end = input.size();
-    std::string_view line = input.substr(start, end - start);
-    if (line.ends_with('\r')) line.remove_suffix(1);
-    constexpr std::string_view kPrefix = "[native-updater] ";
-    if (line.starts_with(kPrefix)) {
-      const std::string_view rest = line.substr(kPrefix.size());
-      if (!rest.empty() && !rest.starts_with("warning: ")) failure = std::string(utf8_prefix(rest, 400));
+    std::string failure;
+    std::size_t start = 0;
+    while (start < input.size()) {
+        std::size_t end = input.find('\n', start);
+        const bool terminated = end != std::string_view::npos;
+        if (!terminated) end = input.size();
+        std::string_view line = input.substr(start, end - start);
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        constexpr std::string_view kPrefix = "[native-updater] ";
+        if (line.starts_with(kPrefix)) {
+            const std::string_view rest = line.substr(kPrefix.size());
+            if (!rest.empty() && !rest.starts_with("warning: ")) failure = std::string(utf8_prefix(rest, 400));
+        }
+        start = end + 1;
     }
-    start = end + 1;
-  }
-  return failure;
+    return failure;
 }
 
 std::string failure_of(const std::vector<std::string_view>& chunks) {
-  UpdaterOutput output;
-  for (const auto chunk : chunks) output.feed(chunk);
-  output.finish();
-  return output.failure();
+    UpdaterOutput output;
+    for (const auto chunk : chunks) output.feed(chunk);
+    output.finish();
+    return output.failure();
 }
 
 std::string random_output(std::mt19937& engine) {
-  static const std::vector<std::string> kPieces = {
-      "[native-updater] ", "warning: ", "boom", "\n", "\r", "\r\n", "x", "[native-updater]", " ", "\xc3\xa9",
-      "\xe2\x82\xac", std::string(390, 'a'), std::string(20, 'b'), "[native-updater] warning: careful\n"};
-  std::string text;
-  const std::size_t count = engine() % 24;
-  for (std::size_t i = 0; i < count; ++i) text += kPieces[engine() % kPieces.size()];
-  return text;
+    static const std::vector<std::string> kPieces = {
+        "[native-updater] ",
+        "warning: ",
+        "boom",
+        "\n",
+        "\r",
+        "\r\n",
+        "x",
+        "[native-updater]",
+        " ",
+        "\xc3\xa9",
+        "\xe2\x82\xac",
+        std::string(390, 'a'),
+        std::string(20, 'b'),
+        "[native-updater] warning: careful\n"};
+    std::string text;
+    const std::size_t count = engine() % 24;
+    for (std::size_t i = 0; i < count; ++i) text += kPieces[engine() % kPieces.size()];
+    return text;
 }
 
 TEST(Utf8PrefixTest, KnownCuts) {
-  EXPECT_EQ(utf8_prefix("", 0), "");
-  EXPECT_EQ(utf8_prefix("abc", 0), "");
-  EXPECT_EQ(utf8_prefix("abc", 2), "ab");
-  EXPECT_EQ(utf8_prefix("abc", 3), "abc");
-  EXPECT_EQ(utf8_prefix("a\xc3\xa9", 2), "a");
-  EXPECT_EQ(utf8_prefix("a\xc3\xa9z", 3), "a\xc3\xa9");
-  EXPECT_EQ(utf8_prefix("\xe2\x82\xac\xe2\x82\xac", 4), "\xe2\x82\xac");
-  EXPECT_EQ(utf8_prefix("\xe2\x82\xac\xe2\x82\xac", 5), "\xe2\x82\xac");
-  EXPECT_EQ(utf8_prefix("\xf0\x9f\x98\x80!", 3), "");
-  EXPECT_EQ(utf8_prefix("\x80\x80\x80\x80", 2), "");
+    EXPECT_EQ(utf8_prefix("", 0), "");
+    EXPECT_EQ(utf8_prefix("abc", 0), "");
+    EXPECT_EQ(utf8_prefix("abc", 2), "ab");
+    EXPECT_EQ(utf8_prefix("abc", 3), "abc");
+    EXPECT_EQ(utf8_prefix("a\xc3\xa9", 2), "a");
+    EXPECT_EQ(utf8_prefix("a\xc3\xa9z", 3), "a\xc3\xa9");
+    EXPECT_EQ(utf8_prefix("\xe2\x82\xac\xe2\x82\xac", 4), "\xe2\x82\xac");
+    EXPECT_EQ(utf8_prefix("\xe2\x82\xac\xe2\x82\xac", 5), "\xe2\x82\xac");
+    EXPECT_EQ(utf8_prefix("\xf0\x9f\x98\x80!", 3), "");
+    EXPECT_EQ(utf8_prefix("\x80\x80\x80\x80", 2), "");
 }
 
 TEST(Utf8PrefixTest, InvariantsHoldForEveryCutOfARandomCorpus) {
-  std::mt19937 engine(7);
-  for (int i = 0; i < 400; ++i) {
-    std::string text;
-    const std::size_t length = engine() % 40;
-    while (text.size() < length) text += static_cast<char>(engine() & 0xff);
-    for (std::size_t max = 0; max <= text.size() + 2; ++max) {
-      const std::string_view prefix = utf8_prefix(text, max);
-      ASSERT_LE(prefix.size(), max);
-      ASSERT_EQ(std::string_view(text).substr(0, prefix.size()), prefix);
-      if (text.size() <= max) {
-        ASSERT_EQ(prefix, text);
-      } else {
-        if (!prefix.empty()) {
-          ASSERT_NE(static_cast<unsigned char>(text[prefix.size()]) & 0xC0, 0x80);
+    std::mt19937 engine(7);
+    for (int i = 0; i < 400; ++i) {
+        std::string text;
+        const std::size_t length = engine() % 40;
+        while (text.size() < length) text += static_cast<char>(engine() & 0xff);
+        for (std::size_t max = 0; max <= text.size() + 2; ++max) {
+            const std::string_view prefix = utf8_prefix(text, max);
+            ASSERT_LE(prefix.size(), max);
+            ASSERT_EQ(std::string_view(text).substr(0, prefix.size()), prefix);
+            if (text.size() <= max) {
+                ASSERT_EQ(prefix, text);
+            } else {
+                if (!prefix.empty()) {
+                    ASSERT_NE(static_cast<unsigned char>(text[prefix.size()]) & 0xC0, 0x80);
+                }
+                for (std::size_t longer = prefix.size() + 1; longer <= max; ++longer) {
+                    ASSERT_EQ(static_cast<unsigned char>(text[longer]) & 0xC0, 0x80);
+                }
+            }
         }
-        for (std::size_t longer = prefix.size() + 1; longer <= max; ++longer) {
-          ASSERT_EQ(static_cast<unsigned char>(text[longer]) & 0xC0, 0x80);
-        }
-      }
     }
-  }
 }
 
 TEST(UpdaterOutputTest, TheLastCountingLineWins) {
-  EXPECT_EQ(failure_of({"[native-updater] first\n[native-updater] second\n"}), "second");
-  EXPECT_EQ(failure_of({"[native-updater] only"}), "only");
-  EXPECT_EQ(failure_of({"[native-updater] crlf\r\n"}), "crlf");
-  EXPECT_EQ(failure_of({"[native-updater] real\n[native-updater] warning: ignored\n"}), "real");
-  EXPECT_EQ(failure_of({"[native-updater] real\n[native-updater] \n"}), "real");
-  EXPECT_EQ(failure_of({"[native-updater] real\n[native-updater] \r\n"}), "real");
-  EXPECT_EQ(failure_of({"[native-updater] real\nplain line\n"}), "real");
-  EXPECT_EQ(failure_of({"[native-updater]x\n [native-updater] y\n[NATIVE-UPDATER] z\n"}), "");
-  EXPECT_EQ(failure_of({"[native-updater] warning:no space\n"}), "warning:no space");
-  EXPECT_EQ(failure_of({"[native-updater] a\r\r\n"}), "a\r");
-  EXPECT_EQ(failure_of({}), "");
+    EXPECT_EQ(failure_of({"[native-updater] first\n[native-updater] second\n"}), "second");
+    EXPECT_EQ(failure_of({"[native-updater] only"}), "only");
+    EXPECT_EQ(failure_of({"[native-updater] crlf\r\n"}), "crlf");
+    EXPECT_EQ(failure_of({"[native-updater] real\n[native-updater] warning: ignored\n"}), "real");
+    EXPECT_EQ(failure_of({"[native-updater] real\n[native-updater] \n"}), "real");
+    EXPECT_EQ(failure_of({"[native-updater] real\n[native-updater] \r\n"}), "real");
+    EXPECT_EQ(failure_of({"[native-updater] real\nplain line\n"}), "real");
+    EXPECT_EQ(failure_of({"[native-updater]x\n [native-updater] y\n[NATIVE-UPDATER] z\n"}), "");
+    EXPECT_EQ(failure_of({"[native-updater] warning:no space\n"}), "warning:no space");
+    EXPECT_EQ(failure_of({"[native-updater] a\r\r\n"}), "a\r");
+    EXPECT_EQ(failure_of({}), "");
 }
 
 TEST(UpdaterOutputTest, LongLinesAreCutAtACharacterBoundary) {
-  const std::string long_reason = std::string(399, 'x') + "\xc3\xa9" + std::string(5000, 'y');
-  EXPECT_EQ(failure_of({"[native-updater] " + long_reason + "\r\n"}), std::string(399, 'x'));
-  EXPECT_EQ(failure_of({"[native-updater] " + std::string(400, 'z') + "\r\n"}), std::string(400, 'z'));
-  EXPECT_EQ(failure_of({"[native-updater] " + std::string(401, 'z') + "\r"}), std::string(400, 'z'));
+    const std::string long_reason = std::string(399, 'x') + "\xc3\xa9" + std::string(5000, 'y');
+    EXPECT_EQ(failure_of({"[native-updater] " + long_reason + "\r\n"}), std::string(399, 'x'));
+    EXPECT_EQ(failure_of({"[native-updater] " + std::string(400, 'z') + "\r\n"}), std::string(400, 'z'));
+    EXPECT_EQ(failure_of({"[native-updater] " + std::string(401, 'z') + "\r"}), std::string(400, 'z'));
 }
 
 TEST(UpdaterOutputTest, FinishCompletesTheLastLineOnce) {
-  UpdaterOutput output;
-  output.feed("[native-updater] tail");
-  EXPECT_EQ(output.failure(), "");
-  output.finish();
-  EXPECT_EQ(output.failure(), "tail");
-  output.finish();
-  EXPECT_EQ(output.failure(), "tail");
-  output.feed("[native-updater] warning: later\n");
-  output.finish();
-  EXPECT_EQ(output.failure(), "tail");
+    UpdaterOutput output;
+    output.feed("[native-updater] tail");
+    EXPECT_EQ(output.failure(), "");
+    output.finish();
+    EXPECT_EQ(output.failure(), "tail");
+    output.finish();
+    EXPECT_EQ(output.failure(), "tail");
+    output.feed("[native-updater] warning: later\n");
+    output.finish();
+    EXPECT_EQ(output.failure(), "tail");
 }
 
 TEST(UpdaterOutputTest, EverySplitOfShortInputsGivesTheSameFailure) {
-  const std::vector<std::string> inputs = {
-      "[native-updater] a\n[native-updater] warning: b\r\n[native-updater] c\r",
-      "[native-updater] \xc3\xa9t\xc3\xa9\n\r\n[native-updater] \r\n",
-      "x\n[native-updater] warning: \n[native-updater] w\n",
-  };
-  for (const std::string& input : inputs) {
-    const std::string expected = reference_failure(input);
-    ASSERT_EQ(failure_of({input}), expected);
-    for (std::size_t first = 0; first <= input.size(); ++first) {
-      for (std::size_t second = first; second <= input.size(); ++second) {
-        const std::string_view text(input);
-        ASSERT_EQ(failure_of({text.substr(0, first), text.substr(first, second - first), text.substr(second)}),
-                  expected)
-            << first << " " << second;
-      }
+    const std::vector<std::string> inputs = {
+        "[native-updater] a\n[native-updater] warning: b\r\n[native-updater] c\r",
+        "[native-updater] \xc3\xa9t\xc3\xa9\n\r\n[native-updater] \r\n",
+        "x\n[native-updater] warning: \n[native-updater] w\n",
+    };
+    for (const std::string& input : inputs) {
+        const std::string expected = reference_failure(input);
+        ASSERT_EQ(failure_of({input}), expected);
+        for (std::size_t first = 0; first <= input.size(); ++first) {
+            for (std::size_t second = first; second <= input.size(); ++second) {
+                const std::string_view text(input);
+                ASSERT_EQ(failure_of({text.substr(0, first), text.substr(first, second - first), text.substr(second)}),
+                          expected)
+                    << first << " " << second;
+            }
+        }
+        std::vector<std::string_view> bytes;
+        for (std::size_t i = 0; i < input.size(); ++i) bytes.push_back(std::string_view(input).substr(i, 1));
+        EXPECT_EQ(failure_of(bytes), expected);
     }
-    std::vector<std::string_view> bytes;
-    for (std::size_t i = 0; i < input.size(); ++i) bytes.push_back(std::string_view(input).substr(i, 1));
-    EXPECT_EQ(failure_of(bytes), expected);
-  }
 }
 
 TEST(UpdaterOutputTest, RandomInputsMatchTheReferenceUnderRandomChunking) {
-  std::mt19937 engine(1118);
-  for (int i = 0; i < 1500; ++i) {
-    const std::string input = random_output(engine);
-    const std::string expected = reference_failure(input);
-    for (int split = 0; split < 4; ++split) {
-      std::vector<std::string_view> chunks;
-      std::size_t at = 0;
-      while (at < input.size()) {
-        const std::size_t size = std::min<std::size_t>(input.size() - at, engine() % 600);
-        chunks.push_back(std::string_view(input).substr(at, size));
-        at += size;
-      }
-      ASSERT_EQ(failure_of(chunks), expected) << i;
+    std::mt19937 engine(1118);
+    for (int i = 0; i < 1500; ++i) {
+        const std::string input = random_output(engine);
+        const std::string expected = reference_failure(input);
+        for (int split = 0; split < 4; ++split) {
+            std::vector<std::string_view> chunks;
+            std::size_t at = 0;
+            while (at < input.size()) {
+                const std::size_t size = std::min<std::size_t>(input.size() - at, engine() % 600);
+                chunks.push_back(std::string_view(input).substr(at, size));
+                at += size;
+            }
+            ASSERT_EQ(failure_of(chunks), expected) << i;
+        }
     }
-  }
 }
 
 TEST(DescribeUpdateFailureTest, Rules) {
-  EXPECT_EQ(describe_update_failure(""), "");
-  EXPECT_EQ(describe_update_failure("disk full"), "Disk full");
-  EXPECT_EQ(describe_update_failure("Already upper"), "Already upper");
-  EXPECT_EQ(describe_update_failure("\xc3\xa9t\xc3\xa9"), "\xc3\xa9t\xc3\xa9");
-  EXPECT_EQ(describe_update_failure("no Roblox payload could be installed; disk full"), "Disk full");
-  EXPECT_EQ(describe_update_failure("no Roblox payload could be installed; "), "");
-  EXPECT_EQ(describe_update_failure("Roblox 1.2 could not be prepared: bad hash"), "Bad hash");
-  EXPECT_EQ(describe_update_failure("Roblox 1.2 could not be prepared: a could not be prepared: b"),
-            "A could not be prepared: b");
-  EXPECT_EQ(describe_update_failure("roblox 1.2 could not be prepared: bad hash"),
-            "Roblox 1.2 could not be prepared: bad hash");
-  EXPECT_EQ(describe_update_failure("Roblox 1.2 failed"), "Roblox 1.2 failed");
-  EXPECT_EQ(describe_update_failure("no Roblox payload could be installed; Roblox 9 could not be prepared: "
-                                    "hash mismatch; a; see Updates in the FAQ"),
-            "See Updates in the FAQ.\n\nDetails: hash mismatch; a");
-  EXPECT_EQ(describe_update_failure("x; see in the FAQ"), "See in the FAQ.\n\nDetails: x");
-  EXPECT_EQ(describe_update_failure("see Updates in the FAQ"), "See Updates in the FAQ");
-  EXPECT_EQ(describe_update_failure("x; see the FAQ."), "X; see the FAQ.");
-  EXPECT_EQ(describe_update_failure("; in the FAQ"), "In the FAQ.\n\nDetails: ");
+    EXPECT_EQ(describe_update_failure(""), "");
+    EXPECT_EQ(describe_update_failure("disk full"), "Disk full");
+    EXPECT_EQ(describe_update_failure("Already upper"), "Already upper");
+    EXPECT_EQ(describe_update_failure("\xc3\xa9t\xc3\xa9"), "\xc3\xa9t\xc3\xa9");
+    EXPECT_EQ(describe_update_failure("no Roblox payload could be installed; disk full"), "Disk full");
+    EXPECT_EQ(describe_update_failure("no Roblox payload could be installed; "), "");
+    EXPECT_EQ(describe_update_failure("Roblox 1.2 could not be prepared: bad hash"), "Bad hash");
+    EXPECT_EQ(describe_update_failure("Roblox 1.2 could not be prepared: a could not be prepared: b"),
+              "A could not be prepared: b");
+    EXPECT_EQ(describe_update_failure("roblox 1.2 could not be prepared: bad hash"),
+              "Roblox 1.2 could not be prepared: bad hash");
+    EXPECT_EQ(describe_update_failure("Roblox 1.2 failed"), "Roblox 1.2 failed");
+    EXPECT_EQ(describe_update_failure("no Roblox payload could be installed; Roblox 9 could not be prepared: "
+                                      "hash mismatch; a; see Updates in the FAQ"),
+              "See Updates in the FAQ.\n\nDetails: hash mismatch; a");
+    EXPECT_EQ(describe_update_failure("x; see in the FAQ"), "See in the FAQ.\n\nDetails: x");
+    EXPECT_EQ(describe_update_failure("see Updates in the FAQ"), "See Updates in the FAQ");
+    EXPECT_EQ(describe_update_failure("x; see the FAQ."), "X; see the FAQ.");
+    EXPECT_EQ(describe_update_failure("; in the FAQ"), "In the FAQ.\n\nDetails: ");
 }
 
 TEST(DescribeUpdateFailureTest, IsTotal) {
-  std::mt19937 engine(99);
-  for (int i = 0; i < 2000; ++i) {
-    std::string text;
-    const std::size_t length = engine() % 32;
-    while (text.size() < length) text += static_cast<char>(engine() & 0xff);
-    (void)describe_update_failure(text);
-  }
+    std::mt19937 engine(99);
+    for (int i = 0; i < 2000; ++i) {
+        std::string text;
+        const std::size_t length = engine() % 32;
+        while (text.size() < length) text += static_cast<char>(engine() & 0xff);
+        (void)describe_update_failure(text);
+    }
 }
 
 int status_of_child(int code, int signal_number) {
-  const pid_t pid = ::fork();
-  if (pid == 0) {
-    if (signal_number != 0) {
-      ::signal(signal_number, SIG_DFL);
-      ::raise(signal_number);
+    const pid_t pid = ::fork();
+    if (pid == 0) {
+        if (signal_number != 0) {
+            ::signal(signal_number, SIG_DFL);
+            ::raise(signal_number);
+        }
+        ::_exit(code);
     }
-    ::_exit(code);
-  }
-  int status = 0;
-  while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-  }
-  return status;
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    return status;
 }
 
 TEST(ExitDetailsTest, FromRealChildren) {
-  EXPECT_EQ(exit_details(status_of_child(0, 0), ""), "");
-  EXPECT_EQ(exit_details(status_of_child(0, 0), "ignored"), "");
-  EXPECT_EQ(exit_details(status_of_child(3, 0), "disk full"), "disk full");
-  EXPECT_EQ(exit_details(status_of_child(3, 0), ""), "the updater exited with status 3 without reporting a reason");
-  EXPECT_EQ(exit_details(status_of_child(255, 0), ""),
-            "the updater exited with status 255 without reporting a reason");
-  const std::string kill_name = ::strsignal(SIGKILL);
-  EXPECT_EQ(exit_details(status_of_child(0, SIGKILL), ""),
-            "the updater was killed by signal 9 (" + kill_name + ") before it reported a reason");
-  EXPECT_EQ(exit_details(status_of_child(0, SIGKILL), "disk full"),
-            "disk full; then the updater was killed by signal 9 (" + kill_name + ")");
-  const std::string term_name = ::strsignal(SIGTERM);
-  EXPECT_EQ(exit_details(status_of_child(0, SIGTERM), ""),
-            "the updater was killed by signal 15 (" + term_name + ") before it reported a reason");
+    EXPECT_EQ(exit_details(status_of_child(0, 0), ""), "");
+    EXPECT_EQ(exit_details(status_of_child(0, 0), "ignored"), "");
+    EXPECT_EQ(exit_details(status_of_child(3, 0), "disk full"), "disk full");
+    EXPECT_EQ(exit_details(status_of_child(3, 0), ""), "the updater exited with status 3 without reporting a reason");
+    EXPECT_EQ(exit_details(status_of_child(255, 0), ""),
+              "the updater exited with status 255 without reporting a reason");
+    const std::string kill_name = ::strsignal(SIGKILL);
+    EXPECT_EQ(exit_details(status_of_child(0, SIGKILL), ""),
+              "the updater was killed by signal 9 (" + kill_name + ") before it reported a reason");
+    EXPECT_EQ(exit_details(status_of_child(0, SIGKILL), "disk full"),
+              "disk full; then the updater was killed by signal 9 (" + kill_name + ")");
+    const std::string term_name = ::strsignal(SIGTERM);
+    EXPECT_EQ(exit_details(status_of_child(0, SIGTERM), ""),
+              "the updater was killed by signal 15 (" + term_name + ") before it reported a reason");
 }
 
 using nightcap::test_support::MapEnvironment;
@@ -288,397 +300,400 @@ constexpr const char* kFakeProgressHelper =
     "mv \"$PROGRESS_OUT.tmp\" \"$PROGRESS_OUT\"\n";
 
 fs::path write_script(const fs::path& path, std::string_view text) {
-  put(path, text);
-  fs::permissions(path, fs::perms::owner_all);
-  return path;
+    put(path, text);
+    fs::permissions(path, fs::perms::owner_all);
+    return path;
 }
 
 std::map<std::string, std::string> read_report(const fs::path& path) {
-  std::map<std::string, std::string> values;
-  const std::string text = slurp(path);
-  std::size_t start = 0;
-  while (start < text.size()) {
-    std::size_t end = text.find('\n', start);
-    if (end == std::string::npos) end = text.size();
-    const std::string line = text.substr(start, end - start);
-    const std::size_t equals = line.find('=');
-    if (equals != std::string::npos) {
-      std::string& value = values[line.substr(0, equals)];
-      value += value.empty() ? line.substr(equals + 1) : "\n" + line.substr(equals + 1);
+    std::map<std::string, std::string> values;
+    const std::string text = slurp(path);
+    std::size_t start = 0;
+    while (start < text.size()) {
+        std::size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = text.substr(start, end - start);
+        const std::size_t equals = line.find('=');
+        if (equals != std::string::npos) {
+            std::string& value = values[line.substr(0, equals)];
+            value += value.empty() ? line.substr(equals + 1) : "\n" + line.substr(equals + 1);
+        }
+        start = end + 1;
     }
-    start = end + 1;
-  }
-  return values;
+    return values;
 }
 
 class UpdaterProcessTest : public ::testing::Test {
- protected:
-  void SetUp() override {
-    ASSERT_FALSE(directory_.path().empty());
-    updater_ = write_script(directory_.path() / "fake-updater", kFakeUpdater);
-    report_ = directory_.path() / "report";
-    const fs::path roots = directory_.path() / "roots";
-    paths_ = runtime::Paths::FromEnvironment(MapEnvironment({{"HOME", directory_.path().string()},
-                                                             {"NIGHTCAP_CONFIG_ROOT", (roots / "config").string()},
-                                                             {"NIGHTCAP_DATA_ROOT", (roots / "data").string()},
-                                                             {"NIGHTCAP_CACHE_ROOT", (roots / "cache").string()},
-                                                             {"NIGHTCAP_STATE_ROOT", (roots / "state").string()}}));
-    for (const char* name :
-         {"DISPLAY", "WAYLAND_DISPLAY", "NIGHTCAP_SKIP_UPDATE_CHECK", "NIGHTCAP_ISOLATED_CANARY", "NIGHTCAP_HEADLESS",
-          "NIGHTCAP_DISABLE_UPDATE_PROGRESS", "NIGHTCAP_DISABLE_FAILURE_DIALOG", "NIGHTCAP_PROJECT_ROOT",
-          "NIGHTCAP_UPDATE_PROGRESS_HELPER", "FAKE_STDERR", "FAKE_BIG", "FAKE_SIGNAL", "FAKE_EXIT", "PROGRESS_OUT", "FAKE_ASSESS",
-          "FAKE_ASSESS_OFFLINE", "FAKE_OFFLINE_EXIT", "FAKE_ONLINE_SLEEP"}) {
-      set(name, std::nullopt);
+protected:
+    void SetUp() override {
+        ASSERT_FALSE(directory_.path().empty());
+        updater_ = write_script(directory_.path() / "fake-updater", kFakeUpdater);
+        report_ = directory_.path() / "report";
+        const fs::path roots = directory_.path() / "roots";
+        paths_ = runtime::Paths::FromEnvironment(MapEnvironment(
+            {{"HOME", directory_.path().string()},
+             {"NIGHTCAP_CONFIG_ROOT", (roots / "config").string()},
+             {"NIGHTCAP_DATA_ROOT", (roots / "data").string()},
+             {"NIGHTCAP_CACHE_ROOT", (roots / "cache").string()},
+             {"NIGHTCAP_STATE_ROOT", (roots / "state").string()}}));
+        for (const char* name :
+             {"DISPLAY", "WAYLAND_DISPLAY", "NIGHTCAP_SKIP_UPDATE_CHECK", "NIGHTCAP_ISOLATED_CANARY",
+              "NIGHTCAP_HEADLESS", "NIGHTCAP_DISABLE_UPDATE_PROGRESS", "NIGHTCAP_DISABLE_FAILURE_DIALOG",
+              "NIGHTCAP_PROJECT_ROOT", "NIGHTCAP_UPDATE_PROGRESS_HELPER", "FAKE_STDERR", "FAKE_BIG", "FAKE_SIGNAL",
+              "FAKE_EXIT", "PROGRESS_OUT", "FAKE_ASSESS", "FAKE_ASSESS_OFFLINE", "FAKE_OFFLINE_EXIT",
+              "FAKE_ONLINE_SLEEP"}) {
+            set(name, std::nullopt);
+        }
+        set("NIGHTCAP_UPDATE_HELPER", updater_.string());
+        set("FAKE_OUT", report_.string());
+        set("NIGHTCAP_CONFIG_ROOT", "/inherited/config");
+        set("NIGHTCAP_DATA_ROOT", "/inherited/data");
+        set("NIGHTCAP_UPDATE_PROGRESS_FD", "77");
     }
-    set("NIGHTCAP_UPDATE_HELPER", updater_.string());
-    set("FAKE_OUT", report_.string());
-    set("NIGHTCAP_CONFIG_ROOT", "/inherited/config");
-    set("NIGHTCAP_DATA_ROOT", "/inherited/data");
-    set("NIGHTCAP_UPDATE_PROGRESS_FD", "77");
-  }
 
-  void set(const char* name, std::optional<std::string> value) {
-    variables_.push_back(std::make_unique<ScopedVariable>(name, std::move(value)));
-  }
+    void set(const char* name, std::optional<std::string> value) {
+        variables_.push_back(std::make_unique<ScopedVariable>(name, std::move(value)));
+    }
 
-  Result<bool> run() { return run_startup_update(runtime::ProcessEnvironment(), paths_); }
+    Result<bool> run() { return run_startup_update(runtime::ProcessEnvironment(), paths_); }
 
-  TempDir directory_;
-  fs::path updater_;
-  fs::path report_;
-  runtime::Paths paths_;
-  std::vector<std::unique_ptr<ScopedVariable>> variables_;
+    TempDir directory_;
+    fs::path updater_;
+    fs::path report_;
+    runtime::Paths paths_;
+    std::vector<std::unique_ptr<ScopedVariable>> variables_;
 };
 
 TEST_F(UpdaterProcessTest, TheSkipVariableRunsNothing) {
-  set("NIGHTCAP_SKIP_UPDATE_CHECK", "1");
-  EXPECT_EQ(run(), false);
-  EXPECT_FALSE(fs::exists(report_));
-  for (const char* off : {"", "0"}) {
-    set("NIGHTCAP_SKIP_UPDATE_CHECK", off);
-    EXPECT_EQ(run(), true) << off;
-  }
+    set("NIGHTCAP_SKIP_UPDATE_CHECK", "1");
+    EXPECT_EQ(run(), false);
+    EXPECT_FALSE(fs::exists(report_));
+    for (const char* off : {"", "0"}) {
+        set("NIGHTCAP_SKIP_UPDATE_CHECK", off);
+        EXPECT_EQ(run(), true) << off;
+    }
 }
 
 TEST_F(UpdaterProcessTest, AMissingOrUnusableUpdaterIsNotRun) {
-  for (const std::string& helper :
-       {(directory_.path() / "missing").string(), std::string(""), std::string("fake-updater")}) {
-    set("NIGHTCAP_UPDATE_HELPER", helper);
-    EXPECT_EQ(run(), false) << helper;
-  }
-  const fs::path plain = directory_.path() / "not-executable";
-  put(plain, kFakeUpdater);
-  set("NIGHTCAP_UPDATE_HELPER", plain.string());
-  EXPECT_EQ(run(), false);
-  const fs::path link = directory_.path() / "link";
-  fs::create_symlink(updater_, link);
-  set("NIGHTCAP_UPDATE_HELPER", link.string());
-  EXPECT_EQ(run(), false);
-  set("NIGHTCAP_UPDATE_HELPER", directory_.path().string());
-  EXPECT_EQ(run(), false);
-  EXPECT_FALSE(fs::exists(report_));
+    for (const std::string& helper :
+         {(directory_.path() / "missing").string(), std::string(""), std::string("fake-updater")}) {
+        set("NIGHTCAP_UPDATE_HELPER", helper);
+        EXPECT_EQ(run(), false) << helper;
+    }
+    const fs::path plain = directory_.path() / "not-executable";
+    put(plain, kFakeUpdater);
+    set("NIGHTCAP_UPDATE_HELPER", plain.string());
+    EXPECT_EQ(run(), false);
+    const fs::path link = directory_.path() / "link";
+    fs::create_symlink(updater_, link);
+    set("NIGHTCAP_UPDATE_HELPER", link.string());
+    EXPECT_EQ(run(), false);
+    set("NIGHTCAP_UPDATE_HELPER", directory_.path().string());
+    EXPECT_EQ(run(), false);
+    EXPECT_FALSE(fs::exists(report_));
 }
 
 TEST_F(UpdaterProcessTest, TheProjectRootIsSearchedWithoutFallback) {
-  set("NIGHTCAP_UPDATE_HELPER", std::nullopt);
-  const fs::path root = directory_.path() / "project";
-  set("NIGHTCAP_PROJECT_ROOT", root.string());
-  EXPECT_EQ(run(), false);
-  fs::create_directories(root / "bin");
-  write_script(root / "bin" / "nightcap-updater", kFakeUpdater);
-  set("FAKE_EXIT", "0");
-  EXPECT_EQ(run(), true);
-  EXPECT_TRUE(fs::exists(report_));
-  fs::remove(report_);
-  fs::create_directories(root / "build" / "tools" / "update");
-  write_script(root / "build" / "tools" / "update" / "nightcap-updater", "#!/bin/sh\nexit 7\n");
-  EXPECT_FALSE(run());
-  EXPECT_FALSE(fs::exists(report_));
-  set("NIGHTCAP_PROJECT_ROOT", "relative/project");
-  EXPECT_EQ(run(), false);
-  set("NIGHTCAP_UPDATE_HELPER", updater_.string());
-  set("NIGHTCAP_PROJECT_ROOT", root.string());
-  EXPECT_EQ(run(), true);
+    set("NIGHTCAP_UPDATE_HELPER", std::nullopt);
+    const fs::path root = directory_.path() / "project";
+    set("NIGHTCAP_PROJECT_ROOT", root.string());
+    EXPECT_EQ(run(), false);
+    fs::create_directories(root / "bin");
+    write_script(root / "bin" / "nightcap-updater", kFakeUpdater);
+    set("FAKE_EXIT", "0");
+    EXPECT_EQ(run(), true);
+    EXPECT_TRUE(fs::exists(report_));
+    fs::remove(report_);
+    fs::create_directories(root / "build" / "tools" / "update");
+    write_script(root / "build" / "tools" / "update" / "nightcap-updater", "#!/bin/sh\nexit 7\n");
+    EXPECT_FALSE(run());
+    EXPECT_FALSE(fs::exists(report_));
+    set("NIGHTCAP_PROJECT_ROOT", "relative/project");
+    EXPECT_EQ(run(), false);
+    set("NIGHTCAP_UPDATE_HELPER", updater_.string());
+    set("NIGHTCAP_PROJECT_ROOT", root.string());
+    EXPECT_EQ(run(), true);
 }
 
 TEST_F(UpdaterProcessTest, SuccessPassesTheRootsAndNoProgressChannel) {
-  ASSERT_EQ(run(), true);
-  auto report = read_report(report_);
-  EXPECT_EQ(report["arg"], "update\n--startup-preflight");
-  EXPECT_EQ(report["config"], paths_.config_root().string());
-  EXPECT_EQ(report["data"], paths_.data_root().string());
-  EXPECT_EQ(report["cache"], paths_.cache_root().string());
-  EXPECT_EQ(report["state"], paths_.state_root().string());
-  EXPECT_EQ(report["config_entries"], "1");
-  EXPECT_EQ(report["progress"], "unset");
-  EXPECT_EQ(report["progress_entries"], "0");
+    ASSERT_EQ(run(), true);
+    auto report = read_report(report_);
+    EXPECT_EQ(report["arg"], "update\n--startup-preflight");
+    EXPECT_EQ(report["config"], paths_.config_root().string());
+    EXPECT_EQ(report["data"], paths_.data_root().string());
+    EXPECT_EQ(report["cache"], paths_.cache_root().string());
+    EXPECT_EQ(report["state"], paths_.state_root().string());
+    EXPECT_EQ(report["config_entries"], "1");
+    EXPECT_EQ(report["progress"], "unset");
+    EXPECT_EQ(report["progress_entries"], "0");
 }
 
 TEST_F(UpdaterProcessTest, WithoutAStderrPipeTheUpdaterStillRuns) {
-  const pid_t child = ::fork();
-  ASSERT_GE(child, 0);
-  if (child == 0) {
-    const rlimit limit{64, 64};
-    if (::setrlimit(RLIMIT_NOFILE, &limit) != 0) ::_exit(2);
-    while (::fcntl(0, F_DUPFD_CLOEXEC, 0) >= 0) {
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        const rlimit limit{64, 64};
+        if (::setrlimit(RLIMIT_NOFILE, &limit) != 0) ::_exit(2);
+        while (::fcntl(0, F_DUPFD_CLOEXEC, 0) >= 0) {
+        }
+        int probe[2];
+        if (::pipe2(probe, O_CLOEXEC) == 0) ::_exit(3);
+        const auto result = run();
+        ::_exit(result && *result ? 0 : 1);
     }
-    int probe[2];
-    if (::pipe2(probe, O_CLOEXEC) == 0) ::_exit(3);
-    const auto result = run();
-    ::_exit(result && *result ? 0 : 1);
-  }
-  int status = 0;
-  ASSERT_EQ(::waitpid(child, &status, 0), child);
-  ASSERT_TRUE(WIFEXITED(status));
-  EXPECT_EQ(WEXITSTATUS(status), 0);
-  EXPECT_EQ(read_report(report_)["arg"], "update\n--startup-preflight");
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+    EXPECT_EQ(read_report(report_)["arg"], "update\n--startup-preflight");
 }
 
 TEST_F(UpdaterProcessTest, StderrIsCopiedUnchangedAndParsedForTheFailure) {
-  set("FAKE_STDERR", "progress\\n[native-updater] payload hash mismatch\\r\\n[native-updater] warning: slow\\n");
-  set("FAKE_EXIT", "4");
-  ::testing::internal::CaptureStderr();
-  const auto result = run();
-  const std::string copied = ::testing::internal::GetCapturedStderr();
-  ASSERT_FALSE(result);
-  EXPECT_EQ(result.error().message, "payload hash mismatch");
-  EXPECT_EQ(copied, "progress\n[native-updater] payload hash mismatch\r\n[native-updater] warning: slow\n");
+    set("FAKE_STDERR", "progress\\n[native-updater] payload hash mismatch\\r\\n[native-updater] warning: slow\\n");
+    set("FAKE_EXIT", "4");
+    ::testing::internal::CaptureStderr();
+    const auto result = run();
+    const std::string copied = ::testing::internal::GetCapturedStderr();
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().message, "payload hash mismatch");
+    EXPECT_EQ(copied, "progress\n[native-updater] payload hash mismatch\r\n[native-updater] warning: slow\n");
 }
 
 TEST_F(UpdaterProcessTest, AFailureWithoutAReasonNamesTheStatus) {
-  set("FAKE_STDERR", "[native-updater] warning: only a warning\\n");
-  set("FAKE_EXIT", "9");
-  ::testing::internal::CaptureStderr();
-  const auto result = run();
-  (void)::testing::internal::GetCapturedStderr();
-  ASSERT_FALSE(result);
-  EXPECT_EQ(result.error().message, "the updater exited with status 9 without reporting a reason");
+    set("FAKE_STDERR", "[native-updater] warning: only a warning\\n");
+    set("FAKE_EXIT", "9");
+    ::testing::internal::CaptureStderr();
+    const auto result = run();
+    (void)::testing::internal::GetCapturedStderr();
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().message, "the updater exited with status 9 without reporting a reason");
 }
 
 TEST_F(UpdaterProcessTest, AKilledUpdaterNamesTheSignal) {
-  set("FAKE_SIGNAL", "KILL");
-  const auto silent = run();
-  ASSERT_FALSE(silent);
-  EXPECT_EQ(silent.error().message, "the updater was killed by signal 9 (" + std::string(::strsignal(SIGKILL)) +
-                                        ") before it reported a reason");
-  set("FAKE_STDERR", "[native-updater] disk full");
-  ::testing::internal::CaptureStderr();
-  const auto reported = run();
-  (void)::testing::internal::GetCapturedStderr();
-  ASSERT_FALSE(reported);
-  EXPECT_EQ(reported.error().message,
-            "disk full; then the updater was killed by signal 9 (" + std::string(::strsignal(SIGKILL)) + ")");
+    set("FAKE_SIGNAL", "KILL");
+    const auto silent = run();
+    ASSERT_FALSE(silent);
+    EXPECT_EQ(silent.error().message, "the updater was killed by signal 9 (" + std::string(::strsignal(SIGKILL)) +
+                                          ") before it reported a reason");
+    set("FAKE_STDERR", "[native-updater] disk full");
+    ::testing::internal::CaptureStderr();
+    const auto reported = run();
+    (void)::testing::internal::GetCapturedStderr();
+    ASSERT_FALSE(reported);
+    EXPECT_EQ(reported.error().message,
+              "disk full; then the updater was killed by signal 9 (" + std::string(::strsignal(SIGKILL)) + ")");
 }
 
 TEST_F(UpdaterProcessTest, LargeStderrDoesNotDeadlock) {
-  set("FAKE_BIG", "300000");
-  set("FAKE_STDERR", "\\n[native-updater] after the flood\\n");
-  set("FAKE_EXIT", "1");
-  ::testing::internal::CaptureStderr();
-  const auto result = run();
-  const std::string copied = ::testing::internal::GetCapturedStderr();
-  ASSERT_FALSE(result);
-  EXPECT_EQ(result.error().message, "after the flood");
-  EXPECT_EQ(copied, "\n[native-updater] after the flood\n" + std::string(300000, 'z'));
+    set("FAKE_BIG", "300000");
+    set("FAKE_STDERR", "\\n[native-updater] after the flood\\n");
+    set("FAKE_EXIT", "1");
+    ::testing::internal::CaptureStderr();
+    const auto result = run();
+    const std::string copied = ::testing::internal::GetCapturedStderr();
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().message, "after the flood");
+    EXPECT_EQ(copied, "\n[native-updater] after the flood\n" + std::string(300000, 'z'));
 }
 
 TEST_F(UpdaterProcessTest, ProgressStaysOffWhenDisabledOrWithoutADisplay) {
-  const fs::path helper = write_script(directory_.path() / "progress-helper", kFakeProgressHelper);
-  const fs::path packets = directory_.path() / "packets";
-  set("NIGHTCAP_UPDATE_PROGRESS_HELPER", helper.string());
-  set("PROGRESS_OUT", packets.string());
-  ASSERT_EQ(run(), true);
-  EXPECT_EQ(read_report(report_)["progress"], "unset");
-  set("DISPLAY", ":99");
-  for (const char* name : {"NIGHTCAP_DISABLE_UPDATE_PROGRESS", "NIGHTCAP_DISABLE_FAILURE_DIALOG",
-                           "NIGHTCAP_ISOLATED_CANARY", "NIGHTCAP_HEADLESS"}) {
-    set(name, "1");
-    ASSERT_EQ(run(), true) << name;
-    EXPECT_EQ(read_report(report_)["progress"], "unset") << name;
-    set(name, std::nullopt);
-  }
-  set("DISPLAY", "");
-  set("WAYLAND_DISPLAY", "");
-  ASSERT_EQ(run(), true);
-  EXPECT_EQ(read_report(report_)["progress"], "unset");
-  EXPECT_FALSE(fs::exists(packets));
+    const fs::path helper = write_script(directory_.path() / "progress-helper", kFakeProgressHelper);
+    const fs::path packets = directory_.path() / "packets";
+    set("NIGHTCAP_UPDATE_PROGRESS_HELPER", helper.string());
+    set("PROGRESS_OUT", packets.string());
+    ASSERT_EQ(run(), true);
+    EXPECT_EQ(read_report(report_)["progress"], "unset");
+    set("DISPLAY", ":99");
+    for (const char* name :
+         {"NIGHTCAP_DISABLE_UPDATE_PROGRESS", "NIGHTCAP_DISABLE_FAILURE_DIALOG", "NIGHTCAP_ISOLATED_CANARY",
+          "NIGHTCAP_HEADLESS"}) {
+        set(name, "1");
+        ASSERT_EQ(run(), true) << name;
+        EXPECT_EQ(read_report(report_)["progress"], "unset") << name;
+        set(name, std::nullopt);
+    }
+    set("DISPLAY", "");
+    set("WAYLAND_DISPLAY", "");
+    ASSERT_EQ(run(), true);
+    EXPECT_EQ(read_report(report_)["progress"], "unset");
+    EXPECT_FALSE(fs::exists(packets));
 }
 
 TEST_F(UpdaterProcessTest, AProgressHelperReceivesTheUpdatesAndTheFinish) {
-  const fs::path helper = write_script(directory_.path() / "progress-helper", kFakeProgressHelper);
-  const fs::path packets = directory_.path() / "packets";
-  set("NIGHTCAP_UPDATE_PROGRESS_HELPER", helper.string());
-  set("PROGRESS_OUT", packets.string());
-  set("WAYLAND_DISPLAY", "wayland-test");
-  ASSERT_EQ(run(), true);
-  EXPECT_EQ(slurp(packets), "PcheckingS");
-  EXPECT_EQ(slurp(fs::path(packets.string() + ".args")), "--progress-monitor\n");
-  auto report = read_report(report_);
-  ASSERT_NE(report["progress"], "unset");
-  EXPECT_GT(std::stoi(report["progress"]), 2);
-  EXPECT_EQ(report["progress_open"], "yes");
-  EXPECT_EQ(report["progress_entries"], "1");
-  std::map<std::string, std::string> targets;
-  std::istringstream lines(report["fd"]);
-  for (std::string number, target; lines >> number >> target;) targets[number] = target;
-  ASSERT_TRUE(targets.contains("2")) << report["fd"];
-  ASSERT_TRUE(targets.contains(report["progress"])) << report["fd"];
-  EXPECT_TRUE(targets[report["progress"]].starts_with("socket:"));
-  for (const auto& [number, target] : targets) {
-    if (number != "2") {
-      EXPECT_NE(target, targets["2"]) << number;
+    const fs::path helper = write_script(directory_.path() / "progress-helper", kFakeProgressHelper);
+    const fs::path packets = directory_.path() / "packets";
+    set("NIGHTCAP_UPDATE_PROGRESS_HELPER", helper.string());
+    set("PROGRESS_OUT", packets.string());
+    set("WAYLAND_DISPLAY", "wayland-test");
+    ASSERT_EQ(run(), true);
+    EXPECT_EQ(slurp(packets), "PcheckingS");
+    EXPECT_EQ(slurp(fs::path(packets.string() + ".args")), "--progress-monitor\n");
+    auto report = read_report(report_);
+    ASSERT_NE(report["progress"], "unset");
+    EXPECT_GT(std::stoi(report["progress"]), 2);
+    EXPECT_EQ(report["progress_open"], "yes");
+    EXPECT_EQ(report["progress_entries"], "1");
+    std::map<std::string, std::string> targets;
+    std::istringstream lines(report["fd"]);
+    for (std::string number, target; lines >> number >> target;) targets[number] = target;
+    ASSERT_TRUE(targets.contains("2")) << report["fd"];
+    ASSERT_TRUE(targets.contains(report["progress"])) << report["fd"];
+    EXPECT_TRUE(targets[report["progress"]].starts_with("socket:"));
+    for (const auto& [number, target] : targets) {
+        if (number != "2") {
+            EXPECT_NE(target, targets["2"]) << number;
+        }
+        if (number != report["progress"]) {
+            EXPECT_FALSE(target.starts_with("socket:")) << number;
+        }
     }
-    if (number != report["progress"]) {
-      EXPECT_FALSE(target.starts_with("socket:")) << number;
-    }
-  }
 }
 
 TEST_F(UpdaterProcessTest, AFailedUpdateStillFinishesTheProgressWindow) {
-  const fs::path helper = write_script(directory_.path() / "progress-helper", kFakeProgressHelper);
-  const fs::path packets = directory_.path() / "packets";
-  set("NIGHTCAP_UPDATE_PROGRESS_HELPER", helper.string());
-  set("PROGRESS_OUT", packets.string());
-  set("DISPLAY", ":99");
-  set("FAKE_EXIT", "2");
-  EXPECT_FALSE(run());
-  EXPECT_EQ(slurp(packets), "PcheckingS");
+    const fs::path helper = write_script(directory_.path() / "progress-helper", kFakeProgressHelper);
+    const fs::path packets = directory_.path() / "packets";
+    set("NIGHTCAP_UPDATE_PROGRESS_HELPER", helper.string());
+    set("PROGRESS_OUT", packets.string());
+    set("DISPLAY", ":99");
+    set("FAKE_EXIT", "2");
+    EXPECT_FALSE(run());
+    EXPECT_EQ(slurp(packets), "PcheckingS");
 }
 
 class ActiveClientTest : public ::testing::Test {
- protected:
-  void SetUp() override {
-    ASSERT_FALSE(directory_.path().empty());
-    paths_ = runtime::Paths::FromEnvironment(
-        MapEnvironment({{"HOME", directory_.path().string()},
-                        {"NIGHTCAP_DATA_ROOT", (directory_.path() / "data").string()}}));
-    fs::create_directories(paths_.data_root());
-  }
+protected:
+    void SetUp() override {
+        ASSERT_FALSE(directory_.path().empty());
+        paths_ = runtime::Paths::FromEnvironment(MapEnvironment(
+            {{"HOME", directory_.path().string()}, {"NIGHTCAP_DATA_ROOT", (directory_.path() / "data").string()}}));
+        fs::create_directories(paths_.data_root());
+    }
 
-  fs::path executable(const std::string& id) {
-    return paths_.data_root() / "payloads" / id / "RobloxPlayer.app" / "Contents" / "MacOS" / "RobloxPlayer";
-  }
+    fs::path executable(const std::string& id) {
+        return paths_.data_root() / "payloads" / id / "RobloxPlayer.app" / "Contents" / "MacOS" / "RobloxPlayer";
+    }
 
-  void install(const std::string& id) {
-    fs::create_directories(executable(id).parent_path());
-    put(executable(id), "binary");
-  }
+    void install(const std::string& id) {
+        fs::create_directories(executable(id).parent_path());
+        put(executable(id), "binary");
+    }
 
-  void current(std::string_view json) { put(paths_.data_root() / "current.json", json); }
+    void current(std::string_view json) { put(paths_.data_root() / "current.json", json); }
 
-  TempDir directory_;
-  runtime::Paths paths_;
+    TempDir directory_;
+    runtime::Paths paths_;
 };
 
 TEST_F(ActiveClientTest, FindsTheCurrentPayload) {
-  install("version-abc");
-  current(R"({"payload_id":"version-abc","other":1})");
-  EXPECT_EQ(active_client_executable(paths_), executable("version-abc"));
+    install("version-abc");
+    current(R"({"payload_id":"version-abc","other":1})");
+    EXPECT_EQ(active_client_executable(paths_), executable("version-abc"));
 }
 
 TEST_F(ActiveClientTest, AMissingOrMalformedStateFindsNothing) {
-  install("v");
-  EXPECT_EQ(active_client_executable(paths_), fs::path());
-  for (const char* json : {"", "[]", "\"v\"", "{", "{}", R"({"payload_id":1})", R"({"payload_id":null})",
-                           R"({"payload_id":["v"]})", R"({"Payload_id":"v"})"}) {
-    current(json);
-    EXPECT_EQ(active_client_executable(paths_), fs::path()) << json;
-  }
+    install("v");
+    EXPECT_EQ(active_client_executable(paths_), fs::path());
+    for (const char* json :
+         {"", "[]", "\"v\"", "{", "{}", R"({"payload_id":1})", R"({"payload_id":null})", R"({"payload_id":["v"]})",
+          R"({"Payload_id":"v"})"}) {
+        current(json);
+        EXPECT_EQ(active_client_executable(paths_), fs::path()) << json;
+    }
 }
 
 TEST_F(ActiveClientTest, UnsafeIdsFindNothing) {
-  install("v");
-  fs::create_directories(paths_.data_root() / "payloads" / "RobloxPlayer.app" / "Contents" / "MacOS");
-  put(paths_.data_root() / "payloads" / "RobloxPlayer.app" / "Contents" / "MacOS" / "RobloxPlayer", "x");
-  for (const char* json : {R"({"payload_id":""})", R"({"payload_id":"."})", R"({"payload_id":".."})",
-                           R"({"payload_id":"../payloads/v"})", R"({"payload_id":"v/"})",
-                           R"({"payload_id":"v\u0000"})"}) {
-    current(json);
-    EXPECT_EQ(active_client_executable(paths_), fs::path()) << json;
-  }
+    install("v");
+    fs::create_directories(paths_.data_root() / "payloads" / "RobloxPlayer.app" / "Contents" / "MacOS");
+    put(paths_.data_root() / "payloads" / "RobloxPlayer.app" / "Contents" / "MacOS" / "RobloxPlayer", "x");
+    for (const char* json :
+         {R"({"payload_id":""})", R"({"payload_id":"."})", R"({"payload_id":".."})",
+          R"({"payload_id":"../payloads/v"})", R"({"payload_id":"v/"})", R"({"payload_id":"v\u0000"})"}) {
+        current(json);
+        EXPECT_EQ(active_client_executable(paths_), fs::path()) << json;
+    }
 }
 
 TEST_F(ActiveClientTest, TheExecutableMustBeARegularFile) {
-  current(R"({"payload_id":"v"})");
-  EXPECT_EQ(active_client_executable(paths_), fs::path());
-  fs::create_directories(executable("v"));
-  EXPECT_EQ(active_client_executable(paths_), fs::path());
-  fs::remove(executable("v"));
-  put(executable("v"), "binary");
-  EXPECT_EQ(active_client_executable(paths_), executable("v"));
+    current(R"({"payload_id":"v"})");
+    EXPECT_EQ(active_client_executable(paths_), fs::path());
+    fs::create_directories(executable("v"));
+    EXPECT_EQ(active_client_executable(paths_), fs::path());
+    fs::remove(executable("v"));
+    put(executable("v"), "binary");
+    EXPECT_EQ(active_client_executable(paths_), executable("v"));
 }
 
 class StartupCheckTest : public UpdaterProcessTest {
- protected:
-  StartupRoblox check(std::chrono::milliseconds online_wait = std::chrono::seconds(10)) {
-    return check_startup_roblox(runtime::ProcessEnvironment(), paths_, online_wait);
-  }
-  void install() {
-    const fs::path executable =
-        paths_.data_root() / "payloads" / "v" / "RobloxPlayer.app" / "Contents" / "MacOS" / "RobloxPlayer";
-    fs::create_directories(executable.parent_path());
-    put(executable, "x");
-    put(paths_.data_root() / "current.json", R"({"payload_id":"v"})");
-  }
+protected:
+    StartupRoblox check(std::chrono::milliseconds online_wait = std::chrono::seconds(10)) {
+        return check_startup_roblox(runtime::ProcessEnvironment(), paths_, online_wait);
+    }
+    void install() {
+        const fs::path executable =
+            paths_.data_root() / "payloads" / "v" / "RobloxPlayer.app" / "Contents" / "MacOS" / "RobloxPlayer";
+        fs::create_directories(executable.parent_path());
+        put(executable, "x");
+        put(paths_.data_root() / "current.json", R"({"payload_id":"v"})");
+    }
 };
 
 TEST_F(StartupCheckTest, OnlyMissingOrRequiredSendsYouToTheLauncher) {
-  const std::pair<const char*, StartupRoblox> cases[] = {
-      {"current 0.749.0.1 0.749.0.1", StartupRoblox::kPlay},
-      {"available 0.748.0.1 0.749.0.1", StartupRoblox::kPlay},
-      {"required 0.747.0.1 0.749.0.1", StartupRoblox::kUpdate},
-      {"missing - 0.749.0.1", StartupRoblox::kUpdate},
-  };
-  for (const auto& [line, expected] : cases) {
-    set("FAKE_ASSESS", line);
-    EXPECT_EQ(check(), expected) << line;
-  }
-  const auto report = read_report(report_);
-  EXPECT_EQ(report.at("arg"), "assess");
-  EXPECT_EQ(report.at("data"), paths_.data_root().string());
+    const std::pair<const char*, StartupRoblox> cases[] = {
+        {"current 0.749.0.1 0.749.0.1", StartupRoblox::kPlay},
+        {"available 0.748.0.1 0.749.0.1", StartupRoblox::kPlay},
+        {"required 0.747.0.1 0.749.0.1", StartupRoblox::kUpdate},
+        {"missing - 0.749.0.1", StartupRoblox::kUpdate},
+    };
+    for (const auto& [line, expected] : cases) {
+        set("FAKE_ASSESS", line);
+        EXPECT_EQ(check(), expected) << line;
+    }
+    const auto report = read_report(report_);
+    EXPECT_EQ(report.at("arg"), "assess");
+    EXPECT_EQ(report.at("data"), paths_.data_root().string());
 }
 
 TEST_F(StartupCheckTest, ASlowOrFailedCheckFallsBackToTheLastOneSeen) {
-  set("FAKE_ONLINE_SLEEP", "1");
-  set("FAKE_ASSESS_OFFLINE", "required 0.747.0.1 0.749.0.1");
-  const auto started = std::chrono::steady_clock::now();
-  EXPECT_EQ(check(std::chrono::milliseconds(200)), StartupRoblox::kUpdate);
-  EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(2));
-  set("FAKE_ONLINE_SLEEP", std::nullopt);
-  set("FAKE_EXIT", "1");
-  set("FAKE_ASSESS_OFFLINE", "current 0.749.0.1 0.749.0.1");
-  EXPECT_EQ(check(), StartupRoblox::kPlay);
-  set("FAKE_EXIT", std::nullopt);
-  set("FAKE_ASSESS", "nonsense");
-  set("FAKE_ASSESS_OFFLINE", "missing - -");
-  EXPECT_EQ(check(), StartupRoblox::kUpdate);
+    set("FAKE_ONLINE_SLEEP", "1");
+    set("FAKE_ASSESS_OFFLINE", "required 0.747.0.1 0.749.0.1");
+    const auto started = std::chrono::steady_clock::now();
+    EXPECT_EQ(check(std::chrono::milliseconds(200)), StartupRoblox::kUpdate);
+    EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(2));
+    set("FAKE_ONLINE_SLEEP", std::nullopt);
+    set("FAKE_EXIT", "1");
+    set("FAKE_ASSESS_OFFLINE", "current 0.749.0.1 0.749.0.1");
+    EXPECT_EQ(check(), StartupRoblox::kPlay);
+    set("FAKE_EXIT", std::nullopt);
+    set("FAKE_ASSESS", "nonsense");
+    set("FAKE_ASSESS_OFFLINE", "missing - -");
+    EXPECT_EQ(check(), StartupRoblox::kUpdate);
 }
 
 TEST_F(StartupCheckTest, WithoutAnyAnswerAnInstalledRobloxPlays) {
-  set("FAKE_EXIT", "1");
-  set("FAKE_OFFLINE_EXIT", "1");
-  EXPECT_EQ(check(), StartupRoblox::kUpdate);
-  install();
-  EXPECT_EQ(check(), StartupRoblox::kPlay);
+    set("FAKE_EXIT", "1");
+    set("FAKE_OFFLINE_EXIT", "1");
+    EXPECT_EQ(check(), StartupRoblox::kUpdate);
+    install();
+    EXPECT_EQ(check(), StartupRoblox::kPlay);
 }
 
 TEST_F(StartupCheckTest, SkippedOrWithoutAnUpdaterItPlays) {
-  set("FAKE_ASSESS", "required 0.747.0.1 0.749.0.1");
-  set("NIGHTCAP_SKIP_UPDATE_CHECK", "1");
-  EXPECT_EQ(check(), StartupRoblox::kPlay);
-  EXPECT_FALSE(fs::exists(report_));
-  set("NIGHTCAP_SKIP_UPDATE_CHECK", std::nullopt);
-  set("NIGHTCAP_UPDATE_HELPER", (directory_.path() / "missing").string());
-  EXPECT_EQ(check(), StartupRoblox::kPlay);
+    set("FAKE_ASSESS", "required 0.747.0.1 0.749.0.1");
+    set("NIGHTCAP_SKIP_UPDATE_CHECK", "1");
+    EXPECT_EQ(check(), StartupRoblox::kPlay);
+    EXPECT_FALSE(fs::exists(report_));
+    set("NIGHTCAP_SKIP_UPDATE_CHECK", std::nullopt);
+    set("NIGHTCAP_UPDATE_HELPER", (directory_.path() / "missing").string());
+    EXPECT_EQ(check(), StartupRoblox::kPlay);
 }
 
 TEST(FindUpdaterTest, AnInstalledLauncherFindsTheUpdaterBesideTheGame) {
-  TempDir directory;
-  const fs::path bin = directory.path() / "bin";
-  fs::create_directories(bin);
-  const fs::path game = write_script(bin / "nightcap", "#!/bin/sh\n");
-  const fs::path updater = write_script(bin / "nightcap-updater", "#!/bin/sh\n");
-  EXPECT_EQ(find_updater(MapEnvironment({{"NIGHTCAP_GAME_PROGRAM", game.string()}})), updater);
+    TempDir directory;
+    const fs::path bin = directory.path() / "bin";
+    fs::create_directories(bin);
+    const fs::path game = write_script(bin / "nightcap", "#!/bin/sh\n");
+    const fs::path updater = write_script(bin / "nightcap-updater", "#!/bin/sh\n");
+    EXPECT_EQ(find_updater(MapEnvironment({{"NIGHTCAP_GAME_PROGRAM", game.string()}})), updater);
 }
 
 }

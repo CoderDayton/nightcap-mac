@@ -9,8 +9,10 @@
 
 namespace nightcap::darwin {
 
-inline constexpr std::string_view kSecurityInstallName = "/System/Library/Frameworks/Security.framework/Versions/A/Security";
-inline constexpr std::string_view kCoreTextInstallName = "/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText";
+inline constexpr std::string_view kSecurityInstallName =
+    "/System/Library/Frameworks/Security.framework/Versions/A/Security";
+inline constexpr std::string_view kCoreTextInstallName =
+    "/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText";
 
 // Generic-password keychain items (SecItemAdd, SecItemCopyMatching, SecItemDelete),
 // kept in `$XDG_DATA_HOME/nightcap/keychain` (mode 0600).

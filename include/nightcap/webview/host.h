@@ -17,13 +17,13 @@ namespace nightcap::webview {
 using HelperStart = Start;
 
 class Helper {
- public:
-  virtual ~Helper() = default;
-  virtual bool send(const Control& control) = 0;
-  virtual std::vector<Event> drain() = 0;
-  virtual int wake_fd() const = 0;
-  virtual bool running() const = 0;
-  virtual void close() = 0;
+public:
+    virtual ~Helper() = default;
+    virtual bool send(const Control& control) = 0;
+    virtual std::vector<Event> drain() = 0;
+    virtual int wake_fd() const = 0;
+    virtual bool running() const = 0;
+    virtual void close() = 0;
 };
 
 std::optional<std::filesystem::path> find_helper(const runtime::Environment& environment);

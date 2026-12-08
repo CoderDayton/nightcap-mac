@@ -13,7 +13,8 @@
 
 namespace nightcap::darwin {
 
-inline constexpr std::string_view kFoundationInstallName = "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation";
+inline constexpr std::string_view kFoundationInstallName =
+    "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation";
 inline constexpr std::string_view kCoreFoundationInstallName =
     "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation";
 
@@ -55,19 +56,19 @@ using BrowserHandler = bool (*)(const std::string& url);
 void set_browser_handler(BrowserHandler handler);
 
 struct HttpCookie {
-  std::string name;
-  std::string value;
-  std::string domain;
-  std::string path;
-  bool secure = false;
-  double expires = 0;
-  bool operator==(const HttpCookie&) const = default;
+    std::string name;
+    std::string value;
+    std::string domain;
+    std::string path;
+    bool secure = false;
+    double expires = 0;
+    bool operator==(const HttpCookie&) const = default;
 };
 struct CookieStore {
-  using Load = std::vector<HttpCookie> (*)();
-  using Save = void (*)(const std::vector<HttpCookie>& cookies);
-  Load load = nullptr;
-  Save save = nullptr;
+    using Load = std::vector<HttpCookie> (*)();
+    using Save = void (*)(const std::vector<HttpCookie>& cookies);
+    Load load = nullptr;
+    Save save = nullptr;
 };
 void set_cookie_store(CookieStore store);
 

@@ -22,36 +22,36 @@ bool feature_off() { return false; }
 
 unsigned char* locate_engine_feature(std::span<unsigned char> text, std::span<unsigned char> strings,
                                      std::string_view name) {
-  unsigned char* getter = nullptr;
-  bool refused = false;
-  for_each_rip_lea(text, [&](std::size_t at, const unsigned char* target) {
-    unsigned char* site = text.data() + at;
-    if (at + std::size(kFeatureRegistration) + 4 > text.size() || !matches(kFeatureRegistration, site) ||
-        read_at<std::uint32_t>(site + std::size(kFeatureRegistration)) != name.size() ||
-        !names_string(strings, target, name)) {
-      return true;
-    }
-    unsigned char* found = inside(text, rel32_target(site + 7, 3, 7), std::size(kFlagGetter));
-    if (found == nullptr || !matches(kFlagGetter, found) || getter != nullptr) {
-      refused = true;
-      return false;
-    }
-    getter = found;
-    return true;
-  });
-  return refused ? nullptr : getter;
+    unsigned char* getter = nullptr;
+    bool refused = false;
+    for_each_rip_lea(text, [&](std::size_t at, const unsigned char* target) {
+        unsigned char* site = text.data() + at;
+        if (at + std::size(kFeatureRegistration) + 4 > text.size() || !matches(kFeatureRegistration, site) ||
+            read_at<std::uint32_t>(site + std::size(kFeatureRegistration)) != name.size() ||
+            !names_string(strings, target, name)) {
+            return true;
+        }
+        unsigned char* found = inside(text, rel32_target(site + 7, 3, 7), std::size(kFlagGetter));
+        if (found == nullptr || !matches(kFlagGetter, found) || getter != nullptr) {
+            refused = true;
+            return false;
+        }
+        getter = found;
+        return true;
+    });
+    return refused ? nullptr : getter;
 }
 
 unsigned char* locate_title_bar(std::span<unsigned char> text, std::span<unsigned char> strings) {
-  return locate_engine_feature(text, strings, kCustomTitleBar);
+    return locate_engine_feature(text, strings, kCustomTitleBar);
 }
 
 void install_title_bar_patch(std::uintptr_t header_address) {
-  PatchLog log("desktop title bar");
-  unsigned char* getter = locate_engine_feature(text_section(header_address), text_section(header_address, "__cstring"),
-                                                kCustomTitleBar);
-  if (getter == nullptr) return log.skipped();
-  log.jump(getter, reinterpret_cast<const void*>(&feature_off));
+    PatchLog log("desktop title bar");
+    unsigned char* getter =
+        locate_engine_feature(text_section(header_address), text_section(header_address, "__cstring"), kCustomTitleBar);
+    if (getter == nullptr) return log.skipped();
+    log.jump(getter, reinterpret_cast<const void*>(&feature_off));
 }
 
 }

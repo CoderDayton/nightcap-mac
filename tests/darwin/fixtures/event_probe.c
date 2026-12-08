@@ -33,11 +33,11 @@ int probe_close(int fd) { return close(fd); }
 int probe_kqueue(void) { return kqueue(); }
 int probe_kevent(int kq, const struct kevent* changes, int nchanges, struct kevent* events, int nevents,
                  const struct timespec* timeout) {
-  return kevent(kq, changes, nchanges, events, nevents, timeout);
+    return kevent(kq, changes, nchanges, events, nevents, timeout);
 }
 
 void* probe_sem_create(const char* name, int oflag, unsigned mode, unsigned value) {
-  return sem_open(name, oflag, mode, value);
+    return sem_open(name, oflag, mode, value);
 }
 void* probe_sem_open(const char* name) { return sem_open(name, 0); }
 int probe_sem_close(void* sem) { return sem_close(sem); }
@@ -50,12 +50,12 @@ int probe_tcsetattr(int fd, int action, const struct termios* t) { return tcseta
 void probe_cfmakeraw(struct termios* t) { cfmakeraw(t); }
 
 int probe_sendfile(int fd, int s, off_t offset, off_t* len, struct sf_hdtr* hdtr) {
-  return sendfile(fd, s, offset, len, hdtr, 0);
+    return sendfile(fd, s, offset, len, hdtr, 0);
 }
 
 int probe_connectx(int s, const struct sa_endpoints* endpoints, unsigned associd, unsigned flags,
                    const struct iovec* iov, unsigned iovcnt, size_t* len, unsigned* connid) {
-  return connectx(s, endpoints, associd, flags, iov, iovcnt, len, connid);
+    return connectx(s, endpoints, associd, flags, iov, iovcnt, len, connid);
 }
 
 int main(void) { return 0; }

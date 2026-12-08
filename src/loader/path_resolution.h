@@ -11,16 +11,16 @@
 namespace nightcap::loader::detail {
 
 struct PathRoots {
-  std::filesystem::path executable_dir;
-  std::filesystem::path loader_dir;  // directory of the image naming the path
-  std::optional<std::filesystem::path> system_root;
+    std::filesystem::path executable_dir;
+    std::filesystem::path loader_dir;  // directory of the image naming the path
+    std::optional<std::filesystem::path> system_root;
 };
 
 // Paths built from the system root must stay inside it, also after the
 // loader follows symlinks; app-relative paths have no such limit.
 struct SearchPath {
-  std::filesystem::path path;
-  bool in_system_root = false;
+    std::filesystem::path path;
+    bool in_system_root = false;
 };
 
 // Resolves a dependency path or an LC_RPATH entry that is not @rpath-relative:

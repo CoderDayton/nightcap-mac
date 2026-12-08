@@ -17,45 +17,45 @@
 namespace nightcap::ui::testing {
 
 class Harness : public QObject {
-  Q_OBJECT
-  Q_PROPERTY(nightcap::ui::Backend* backend READ backend CONSTANT)
-  Q_PROPERTY(QStringList warnings READ warnings NOTIFY warningsChanged)
+    Q_OBJECT
+    Q_PROPERTY(nightcap::ui::Backend* backend READ backend CONSTANT)
+    Q_PROPERTY(QStringList warnings READ warnings NOTIFY warningsChanged)
 
- public:
-  explicit Harness(QQmlEngine* engine);
-  ~Harness() override;
+public:
+    explicit Harness(QQmlEngine* engine);
+    ~Harness() override;
 
-  Backend* backend() const { return backend_.get(); }
-  QStringList warnings() const { return warnings_; }
+    Backend* backend() const { return backend_.get(); }
+    QStringList warnings() const { return warnings_; }
 
-  Q_INVOKABLE nightcap::ui::SettingItem* item(const QString& key) const;
-  Q_INVOKABLE nightcap::ui::SettingItem* first(int kind) const;
-  Q_INVOKABLE nightcap::ui::SettingItem* inactive() const;
-  Q_INVOKABLE QStringList unnamed(QQuickItem* root) const;
-  Q_INVOKABLE QString nameOf(QQuickItem* item) const;
-  Q_INVOKABLE void settle() const;
-  // A stand-in updater answers Nightcap's check: `latest`, which the Fedora package can't install by itself.
-  Q_INVOKABLE void offerNightcap(const QString& latest, bool newer);
-  Q_INVOKABLE void failNightcapCheck();
-  // Roblox installed as 0.748.0.1, assessed as `answer`; an empty answer takes both away again.
-  Q_INVOKABLE void offerRoblox(const QString& answer);
+    Q_INVOKABLE nightcap::ui::SettingItem* item(const QString& key) const;
+    Q_INVOKABLE nightcap::ui::SettingItem* first(int kind) const;
+    Q_INVOKABLE nightcap::ui::SettingItem* inactive() const;
+    Q_INVOKABLE QStringList unnamed(QQuickItem* root) const;
+    Q_INVOKABLE QString nameOf(QQuickItem* item) const;
+    Q_INVOKABLE void settle() const;
+    // A stand-in updater answers Nightcap's check: `latest`, which the Fedora package can't install by itself.
+    Q_INVOKABLE void offerNightcap(const QString& latest, bool newer);
+    Q_INVOKABLE void failNightcapCheck();
+    // Roblox installed as 0.748.0.1, assessed as `answer`; an empty answer takes both away again.
+    Q_INVOKABLE void offerRoblox(const QString& answer);
 
- signals:
-  void warningsChanged();
+signals:
+    void warningsChanged();
 
- private:
-  void Note(const QList<QQmlError>& errors);
+private:
+    void Note(const QList<QQmlError>& errors);
 
-  test_support::ScratchDir scratch_;
-  std::unique_ptr<Backend> backend_;
-  QStringList warnings_;
+    test_support::ScratchDir scratch_;
+    std::unique_ptr<Backend> backend_;
+    QStringList warnings_;
 };
 
 class Setup : public QObject {
-  Q_OBJECT
+    Q_OBJECT
 
- public slots:
-  void qmlEngineAvailable(QQmlEngine* engine);
+public slots:
+    void qmlEngineAvailable(QQmlEngine* engine);
 };
 
 }

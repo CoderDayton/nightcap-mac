@@ -16,10 +16,10 @@ namespace nightcap::air {
 enum class Stage { kVertex, kFragment, kKernel };
 
 struct LibraryFunction {
-  std::string name;
-  Stage stage = Stage::kVertex;
-  // LLVM bitcode with its wrapper header, inside the data that was read.
-  std::span<const std::byte> bitcode;
+    std::string name;
+    Stage stage = Stage::kVertex;
+    // LLVM bitcode with its wrapper header, inside the data that was read.
+    std::span<const std::byte> bitcode;
 };
 
 // The functions of a `MTLB` file, what `newLibraryWithData:` is handed.

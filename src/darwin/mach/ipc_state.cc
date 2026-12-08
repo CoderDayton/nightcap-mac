@@ -19,62 +19,62 @@ namespace {
 using abi::darwin_x86_thread_state64;
 
 struct StateHeader {
-  std::int32_t flavor;
-  std::uint32_t count;
+    std::int32_t flavor;
+    std::uint32_t count;
 };
 
 Return fill(std::int32_t flavor, std::uint32_t* state, std::uint32_t* count, const darwin_x86_thread_state64& caller) {
-  struct alignas(16) Fx {
-    std::byte area[512];
-  } fx{};
-  abi::darwin_x86_float_state64 fp{};
-  abi::darwin_x86_exception_state64 exception{};
-  abi::x86_debug_state64 debug{};
-  const void* body = nullptr;
-  std::uint32_t words = 0;
-  std::int32_t inner = 0;
-  switch (flavor) {
+    struct alignas(16) Fx {
+        std::byte area[512];
+    } fx{};
+    abi::darwin_x86_float_state64 fp{};
+    abi::darwin_x86_exception_state64 exception{};
+    abi::x86_debug_state64 debug{};
+    const void* body = nullptr;
+    std::uint32_t words = 0;
+    std::int32_t inner = 0;
+    switch (flavor) {
     case abi::DARWIN_x86_THREAD_STATE64:
     case abi::DARWIN_x86_THREAD_STATE:
-      body = &caller;
-      words = abi::DARWIN_x86_THREAD_STATE64_COUNT;
-      inner = abi::DARWIN_x86_THREAD_STATE64;
-      break;
+        body = &caller;
+        words = abi::DARWIN_x86_THREAD_STATE64_COUNT;
+        inner = abi::DARWIN_x86_THREAD_STATE64;
+        break;
     case abi::DARWIN_x86_FLOAT_STATE64:
     case abi::DARWIN_x86_FLOAT_STATE:
-      // Darwin's layout is the FXSAVE area behind 8 reserved bytes.
-      asm volatile("fxsave64 %0" : "=m"(fx));
-      static_assert(sizeof fp >= 8 + sizeof fx.area);
-      std::memcpy(reinterpret_cast<std::byte*>(&fp) + 8, fx.area, sizeof fx.area);
-      body = &fp;
-      words = abi::DARWIN_x86_FLOAT_STATE64_COUNT;
-      inner = abi::DARWIN_x86_FLOAT_STATE64;
-      break;
+        // Darwin's layout is the FXSAVE area behind 8 reserved bytes.
+        asm volatile("fxsave64 %0" : "=m"(fx));
+        static_assert(sizeof fp >= 8 + sizeof fx.area);
+        std::memcpy(reinterpret_cast<std::byte*>(&fp) + 8, fx.area, sizeof fx.area);
+        body = &fp;
+        words = abi::DARWIN_x86_FLOAT_STATE64_COUNT;
+        inner = abi::DARWIN_x86_FLOAT_STATE64;
+        break;
     case abi::DARWIN_x86_EXCEPTION_STATE64:
     case abi::DARWIN_x86_EXCEPTION_STATE:
-      body = &exception;
-      words = abi::DARWIN_x86_EXCEPTION_STATE64_COUNT;
-      inner = abi::DARWIN_x86_EXCEPTION_STATE64;
-      break;
+        body = &exception;
+        words = abi::DARWIN_x86_EXCEPTION_STATE64_COUNT;
+        inner = abi::DARWIN_x86_EXCEPTION_STATE64;
+        break;
     case abi::DARWIN_x86_DEBUG_STATE64:
     case abi::DARWIN_x86_DEBUG_STATE:  // debug registers are unreadable here; reads as none set
-      body = &debug;
-      words = abi::DARWIN_x86_DEBUG_STATE64_COUNT;
-      inner = abi::DARWIN_x86_DEBUG_STATE64;
-      break;
+        body = &debug;
+        words = abi::DARWIN_x86_DEBUG_STATE64_COUNT;
+        inner = abi::DARWIN_x86_DEBUG_STATE64;
+        break;
     default: return abi::DARWIN_KERN_INVALID_ARGUMENT;
-  }
-  const bool wrapped = flavor != inner;
-  const std::uint32_t total = words + (wrapped ? 2 : 0);
-  if (*count < total) return abi::DARWIN_KERN_INVALID_ARGUMENT;
-  if (wrapped) {
-    const StateHeader header{inner, words};
-    std::memcpy(state, &header, sizeof header);
-    state += 2;
-  }
-  std::memcpy(state, body, std::size_t{words} * 4);
-  *count = total;
-  return abi::DARWIN_KERN_SUCCESS;
+    }
+    const bool wrapped = flavor != inner;
+    const std::uint32_t total = words + (wrapped ? 2 : 0);
+    if (*count < total) return abi::DARWIN_KERN_INVALID_ARGUMENT;
+    if (wrapped) {
+        const StateHeader header{inner, words};
+        std::memcpy(state, &header, sizeof header);
+        state += 2;
+    }
+    std::memcpy(state, body, std::size_t{words} * 4);
+    *count = total;
+    return abi::DARWIN_KERN_SUCCESS;
 }
 
 }  // namespace
@@ -82,11 +82,11 @@ Return fill(std::int32_t flavor, std::uint32_t* state, std::uint32_t* count, con
 extern "C" [[gnu::visibility("hidden")]] Return nightcap_darwin_thread_state(Name thread, std::int32_t flavor,
                                                                              std::uint32_t* state, std::uint32_t* count,
                                                                              const darwin_x86_thread_state64* caller) {
-  const std::optional<mach::Port> port = mach::find_port(thread);
-  if (!port || port->kind != mach::Kind::kThread) return abi::DARWIN_MACH_SEND_INVALID_DEST;
-  if (state == nullptr || count == nullptr) return abi::DARWIN_KERN_INVALID_ARGUMENT;
-  if (port->value != gettid()) return abi::DARWIN_KERN_FAILURE;
-  return fill(flavor, state, count, *caller);
+    const std::optional<mach::Port> port = mach::find_port(thread);
+    if (!port || port->kind != mach::Kind::kThread) return abi::DARWIN_MACH_SEND_INVALID_DEST;
+    if (state == nullptr || count == nullptr) return abi::DARWIN_KERN_INVALID_ARGUMENT;
+    if (port->value != gettid()) return abi::DARWIN_KERN_FAILURE;
+    return fill(flavor, state, count, *caller);
 }
 
 extern "C" Return nightcap_darwin_thread_get_state(Name, std::int32_t, std::uint32_t*, std::uint32_t*);
@@ -145,7 +145,7 @@ static_assert(sizeof(darwin_x86_thread_state64) == 168);
 namespace nightcap::darwin::ipc {
 
 void register_thread_state(loader::HostLibrary& library) {
-  define(library, "_thread_get_state", &nightcap_darwin_thread_get_state);
+    define(library, "_thread_get_state", &nightcap_darwin_thread_get_state);
 }
 
 }  // namespace nightcap::darwin::ipc

@@ -30,133 +30,133 @@ class LaunchController;
 // own, only while `watching` (one of those pages shows), at most once a minute. Place icons are fetched once
 // per place and session, shrunk and kept in the thumbnail folder; `thumbnail` is the cached file's URL.
 class ServersController : public QObject {
-  Q_OBJECT
-  QML_ELEMENT
-  QML_UNCREATABLE("Provided by the application")
-  Q_PROPERTY(nightcap::ui::RecordList* list READ list CONSTANT)
-  // Home's few: servers Rejoin can reach, not closed ones; `row` is the entry in `list`.
-  Q_PROPERTY(nightcap::ui::RecordList* recent READ recent CONSTANT)
-  Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
-  Q_PROPERTY(bool checking READ checking NOTIFY changed)
-  Q_PROPERTY(QString error READ error NOTIFY changed)
-  // Server history is set to keep none.
-  Q_PROPERTY(bool historyOff READ historyOff NOTIFY changed)
-  // Since the last clear, until undone or dismissed.
-  Q_PROPERTY(bool canUndoClear READ canUndoClear NOTIFY changed)
-  // A share link is being resolved before its join starts.
-  Q_PROPERTY(bool joining READ joining NOTIFY changed)
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Provided by the application")
+    Q_PROPERTY(nightcap::ui::RecordList* list READ list CONSTANT)
+    // Home's few: servers Rejoin can reach, not closed ones; `row` is the entry in `list`.
+    Q_PROPERTY(nightcap::ui::RecordList* recent READ recent CONSTANT)
+    Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
+    Q_PROPERTY(bool checking READ checking NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    // Server history is set to keep none.
+    Q_PROPERTY(bool historyOff READ historyOff NOTIFY changed)
+    // Since the last clear, until undone or dismissed.
+    Q_PROPERTY(bool canUndoClear READ canUndoClear NOTIFY changed)
+    // A share link is being resolved before its join starts.
+    Q_PROPERTY(bool joining READ joining NOTIFY changed)
 
- public:
-  ServersController(std::filesystem::path history_file, std::filesystem::path config_file,
-                    LaunchController* launch, bool online = false, QObject* parent = nullptr);
-  ~ServersController() override;
+public:
+    ServersController(std::filesystem::path history_file, std::filesystem::path config_file, LaunchController* launch,
+                      bool online = false, QObject* parent = nullptr);
+    ~ServersController() override;
 
-  RecordList* list() const { return list_; }
-  RecordList* recent() const { return recent_; }
-  bool watching() const { return watching_; }
-  void setWatching(bool watching);
-  bool checking() const { return checking_; }
-  QString error() const { return error_; }
-  bool historyOff() const { return loaded_once_ && keep_ == 0; }
-  void set_check_interval(std::chrono::milliseconds interval) { interval_ = interval; }
-  void set_fetch(session::FetchText fetch) {
-    icon_fetch_.fill(fetch);
-    fetch_ = std::move(fetch);
-  }
-  void set_lookup(session::discord::PlaceLookup lookup) { lookup_ = std::move(lookup); }
-  void set_share_post(session::PostSignedIn post) { share_post_ = std::move(post); }
-  // The game's saved sign-in, which share links are resolved with.
-  void set_sign_in_file(std::filesystem::path file) { sign_in_file_ = std::move(file); }
-  bool joining() const { return joining_; }
-  // Whether the game may start now; a share link checks it once resolved, a second or two after Join.
-  void set_can_join(std::function<bool()> can_join) { can_join_ = std::move(can_join); }
-  // Empty keeps icons off.
-  void set_thumbnail_dir(std::filesystem::path dir) { thumbnails_ = std::move(dir); }
+    RecordList* list() const { return list_; }
+    RecordList* recent() const { return recent_; }
+    bool watching() const { return watching_; }
+    void setWatching(bool watching);
+    bool checking() const { return checking_; }
+    QString error() const { return error_; }
+    bool historyOff() const { return loaded_once_ && keep_ == 0; }
+    void set_check_interval(std::chrono::milliseconds interval) { interval_ = interval; }
+    void set_fetch(session::FetchText fetch) {
+        icon_fetch_.fill(fetch);
+        fetch_ = std::move(fetch);
+    }
+    void set_lookup(session::discord::PlaceLookup lookup) { lookup_ = std::move(lookup); }
+    void set_share_post(session::PostSignedIn post) { share_post_ = std::move(post); }
+    // The game's saved sign-in, which share links are resolved with.
+    void set_sign_in_file(std::filesystem::path file) { sign_in_file_ = std::move(file); }
+    bool joining() const { return joining_; }
+    // Whether the game may start now; a share link checks it once resolved, a second or two after Join.
+    void set_can_join(std::function<bool()> can_join) { can_join_ = std::move(can_join); }
+    // Empty keeps icons off.
+    void set_thumbnail_dir(std::filesystem::path dir) { thumbnails_ = std::move(dir); }
 
-  Q_INVOKABLE void load();
-  Q_INVOKABLE void refresh();
-  Q_INVOKABLE void rejoin(int row);
-  // A place id or a roblox.com / roblox:// link; false when it is neither. A share link joins once resolved.
-  Q_INVOKABLE bool join(const QString& typed);
-  Q_INVOKABLE void remove(int row);
-  Q_INVOKABLE void clear();
-  bool canUndoClear() const { return cleared_.has_value(); }
-  // Merged with whatever was played since the clear.
-  Q_INVOKABLE void undoClear();
-  Q_INVOKABLE void dismissClear();
+    Q_INVOKABLE void load();
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void rejoin(int row);
+    // A place id or a roblox.com / roblox:// link; false when it is neither. A share link joins once resolved.
+    Q_INVOKABLE bool join(const QString& typed);
+    Q_INVOKABLE void remove(int row);
+    Q_INVOKABLE void clear();
+    bool canUndoClear() const { return cleared_.has_value(); }
+    // Merged with whatever was played since the clear.
+    Q_INVOKABLE void undoClear();
+    Q_INVOKABLE void dismissClear();
 
-  static QString Ago(std::int64_t then, std::int64_t now);
-  // Empty under a minute.
-  static QString PlayedFor(std::int64_t seconds);
+    static QString Ago(std::int64_t then, std::int64_t now);
+    // Empty under a minute.
+    static QString PlayedFor(std::int64_t seconds);
 
- signals:
-  void changed();
-  void watchingChanged();
+signals:
+    void changed();
+    void watchingChanged();
 
- private:
-  struct Loaded;
-  struct Checked;
+private:
+    struct Loaded;
+    struct Checked;
 
-  void Show(session::ServerList servers);
-  void Change(std::function<void(session::ServerList&)> change);
-  void StopCheck();
-  void StartShare(std::string code);
-  // One job per place on icons_, so each icon shows as soon as it is saved.
-  void FetchIcons(const std::map<std::int64_t, std::string>& pictures);
-  bool WantsIcon(std::int64_t place, const std::string& url) const;
+    void Show(session::ServerList servers);
+    void Change(std::function<void(session::ServerList&)> change);
+    void StopCheck();
+    void StartShare(std::string code);
+    // One job per place on icons_, so each icon shows as soon as it is saved.
+    void FetchIcons(const std::map<std::int64_t, std::string>& pictures);
+    bool WantsIcon(std::int64_t place, const std::string& url) const;
 
-  std::filesystem::path history_file_;
-  std::filesystem::path config_file_;
-  std::filesystem::path thumbnails_;
-  LaunchController* launch_;
-  bool online_;
-  RecordList* list_;
-  RecordList* recent_;
-  Worker worker_;
-  // Three at once, so one slow icon holds up no other.
-  std::array<Worker, 3> icons_;
-  std::size_t next_lane_ = 0;
-  session::FetchText fetch_;
-  // A client per icon lane, so icons never queue behind each other or a slow server-list page.
-  std::array<session::FetchText, 3> icon_fetch_;
-  session::discord::PlaceLookup lookup_;
-  session::PostSignedIn share_post_;
-  std::filesystem::path sign_in_file_;
-  // Apart from worker_, so a join never waits behind a server check.
-  Worker share_;
-  bool joining_ = false;
-  std::optional<std::string> pending_share_;
-  std::function<bool()> can_join_;
+    std::filesystem::path history_file_;
+    std::filesystem::path config_file_;
+    std::filesystem::path thumbnails_;
+    LaunchController* launch_;
+    bool online_;
+    RecordList* list_;
+    RecordList* recent_;
+    Worker worker_;
+    // Three at once, so one slow icon holds up no other.
+    std::array<Worker, 3> icons_;
+    std::size_t next_lane_ = 0;
+    session::FetchText fetch_;
+    // A client per icon lane, so icons never queue behind each other or a slow server-list page.
+    std::array<session::FetchText, 3> icon_fetch_;
+    session::discord::PlaceLookup lookup_;
+    session::PostSignedIn share_post_;
+    std::filesystem::path sign_in_file_;
+    // Apart from worker_, so a join never waits behind a server check.
+    Worker share_;
+    bool joining_ = false;
+    std::optional<std::string> pending_share_;
+    std::function<bool()> can_join_;
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
-  // Set once fetch_ and lookup_ are this controller's own, built for proxy_.
-  bool built_ = false;
-  std::optional<network::Proxy> proxy_;
+    // Set once fetch_ and lookup_ are this controller's own, built for proxy_.
+    bool built_ = false;
+    std::optional<network::Proxy> proxy_;
 #endif
-  session::ServerList servers_;
-  session::PlayTimes play_;
-  struct Cleared {
-    session::ServerList servers;
-    session::PlayTimes play;
-  };
-  std::optional<Cleared> cleared_;
-  bool count_play_ = true;
-  bool loaded_once_ = false;
-  std::map<std::string, session::ServerStatus> states_;
-  // Places with an icon on disk and its write time, and places whose icon this session already tried to fetch.
-  std::map<std::int64_t, std::int64_t> pictured_;
-  std::set<std::int64_t> tried_;
-  // Places whose icon is queued, being fetched, or waiting on the name lookup for its URL.
-  std::set<std::int64_t> loading_;
-  std::size_t keep_ = 20;
-  Worker::Id check_id_ = 0;
-  bool check_ = true;
-  bool remove_closed_ = false;
-  bool watching_ = false;
-  bool checking_ = false;
-  QString error_;
-  std::chrono::milliseconds interval_{std::chrono::minutes(1)};
-  std::chrono::steady_clock::time_point last_check_{};
-  bool checked_once_ = false;
+    session::ServerList servers_;
+    session::PlayTimes play_;
+    struct Cleared {
+        session::ServerList servers;
+        session::PlayTimes play;
+    };
+    std::optional<Cleared> cleared_;
+    bool count_play_ = true;
+    bool loaded_once_ = false;
+    std::map<std::string, session::ServerStatus> states_;
+    // Places with an icon on disk and its write time, and places whose icon this session already tried to fetch.
+    std::map<std::int64_t, std::int64_t> pictured_;
+    std::set<std::int64_t> tried_;
+    // Places whose icon is queued, being fetched, or waiting on the name lookup for its URL.
+    std::set<std::int64_t> loading_;
+    std::size_t keep_ = 20;
+    Worker::Id check_id_ = 0;
+    bool check_ = true;
+    bool remove_closed_ = false;
+    bool watching_ = false;
+    bool checking_ = false;
+    QString error_;
+    std::chrono::milliseconds interval_{std::chrono::minutes(1)};
+    std::chrono::steady_clock::time_point last_check_{};
+    bool checked_once_ = false;
 };
 
 }

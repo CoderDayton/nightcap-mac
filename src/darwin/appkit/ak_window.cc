@@ -48,386 +48,401 @@ using platform::MacKeyCode;
 using platform::MacModifierFlags;
 
 int env_int(const char* name, int fallback) {
-  const char* text = std::getenv(name);
-  if (text == nullptr || text[0] == '\0') return fallback;
-  char* end = nullptr;
-  const long value = std::strtol(text, &end, 10);
-  return *end == '\0' && value > 0 && value <= 16384 ? static_cast<int>(value) : fallback;
+    const char* text = std::getenv(name);
+    if (text == nullptr || text[0] == '\0') return fallback;
+    char* end = nullptr;
+    const long value = std::strtol(text, &end, 10);
+    return *end == '\0' && value > 0 && value <= 16384 ? static_cast<int>(value) : fallback;
 }
 
 class SdlBackend : public Backend {
- public:
-  ~SdlBackend() override {
-    window::host::HookMouseLock(std::nullopt);
-    window::host::HookEvents(std::nullopt);
-    window::host::HookBeforeVisibilityChange(nullptr);
-    gc::set_rumble_sink(nullptr);
-    pad_.shutdown();
-    for (void* context : contexts_) window::host::DropGlContext(context);
-    mtl::close_layers(0);
-    window::host::Stop();
-  }
+public:
+    ~SdlBackend() override {
+        window::host::HookMouseLock(std::nullopt);
+        window::host::HookEvents(std::nullopt);
+        window::host::HookBeforeVisibilityChange(nullptr);
+        gc::set_rumble_sink(nullptr);
+        pad_.shutdown();
+        for (void* context : contexts_) window::host::DropGlContext(context);
+        mtl::close_layers(0);
+        window::host::Stop();
+    }
 
-  bool init(const std::filesystem::path& window_state) {
-    if (!window_state.empty()) {
-      if (const Result<void> configured = window::host::PersistPlacement(window_state); !configured) {
-        std::fprintf(stderr, "[nightcap] %s\n", configured.error().message.c_str());
-      }
-    }
-    if (!window::host::Start(env_int("NIGHTCAP_WIN_WIDTH", 1280), env_int("NIGHTCAP_WIN_HEIGHT", 720), std::getenv("NIGHTCAP_WIN_TITLE"))) {
-      return false;
-    }
-    window::host::HookEvents(window::EventHook{
-        [](void* self, const platform::PlatformEvent& event) { static_cast<SdlBackend*>(self)->translate(event); }, this});
-    window::host::HookBeforeVisibilityChange(&mtl::settle_frames);
-    const Result<void> pads = pad_.initialize(nullptr, [](void*, const platform::GamepadEvent& event) { gc::push(event); });
-    if (!pads) std::fprintf(stderr, "[nightcap] %s\n", pads.error().message.c_str());
-    else gc::set_rumble_sink(&platform::RumbleGamepad);
-    return true;
-  }
-
-  int create_window(const WindowSpec& spec) override {
-    window::WindowOptions options;
-    options.title = spec.title;
-    options.x = spec.x, options.y = spec.y, options.width = spec.width, options.height = spec.height;
-    options.resizable = spec.resizable;
-    options.borderless = spec.borderless;
-    options.surface = spec.surface == Surface::kOpenGl   ? window::Surface::kOpenGl
-                      : spec.surface == Surface::kVulkan ? window::Surface::kVulkan
-                                                         : window::Surface::kNone;
-    options.scratch = spec.scratch;
-    const std::uint32_t id = window::host::OpenWindow(options);
-    if (id != 0 && id == window::host::GameWindowId() && !mouse_lock_registered_) {
-      // CGAssociateMouseAndMouseCursorPosition(false) is the client's mouse lock.
-      mouse_lock_registered_ = window::host::HookMouseLock(window::MouseLockHook{
-          [](void*, window::MouseLock* lock) {
-            const bool locked = !mouse_associated();
-            lock->center = locked && mouse_lock_centered();
-            lock->current_position = locked && !lock->center;
-            lock->place_warps = mouse_place_warps();
-            return true;
-          },
-          this});
-    }
-    return static_cast<int>(id);
-  }
-  void destroy_window(int window) override {
-    if (id_of(window) == window::host::GameWindowId()) mouse_lock_registered_ = false;
-    mtl::close_layers(window);
-    window::host::CloseWindow(id_of(window));
-  }
-  void set_title(int window, const std::string& title) override {
-    // The game window keeps config.yaml's title.
-    if (id_of(window) == window::host::GameWindowId()) return;
-    if (SDL_Window* w = find(window)) SDL_SetWindowTitle(w, title.c_str());
-  }
-  void set_frame(int window, int x, int y, int width, int height) override {
-    SDL_Window* w = find(window);
-    if (w == nullptr) return;
-    // Moving a fullscreen window commits its surface.
-    const nightcap::graphics::SurfaceCommits::Hold commits = nightcap::graphics::WindowSurfaceCommits().ForCommit();
-    SDL_SetWindowSize(w, width, height);
-    SDL_SetWindowPosition(w, x, y);
-  }
-  void get_frame(int window, int& x, int& y, int& width, int& height) override {
-    x = y = width = height = 0;
-    if (SDL_Window* w = find(window)) {
-      SDL_GetWindowPosition(w, &x, &y);
-      SDL_GetWindowSize(w, &width, &height);
-    }
-  }
-  void show(int window, bool visible) override { window::host::RevealWindow(id_of(window), visible); }
-  void raise(int window) override {
-    if (SDL_Window* w = find(window)) SDL_RaiseWindow(w);
-  }
-  void minimize(int window) override {
-    if (SDL_Window* w = find(window)) SDL_MinimizeWindow(w);
-  }
-  void restore(int window) override {
-    if (SDL_Window* w = find(window)) SDL_RestoreWindow(w);
-  }
-  void set_fullscreen(int window, bool fullscreen) override { window::host::MakeFullscreen(id_of(window), fullscreen); }
-  double window_scale(int window) override {
-    SDL_Window* w = find(window);
-    return w != nullptr ? static_cast<double>(SDL_GetWindowPixelDensity(w)) : 1.0;
-  }
-
-  std::vector<Display> displays() override {
-    std::vector<Display> out;
-    int count = 0;
-    SDL_DisplayID* ids = SDL_GetDisplays(&count);
-    for (int i = 0; ids != nullptr && i < count; ++i) {
-      SDL_Rect bounds{};
-      SDL_GetDisplayBounds(ids[i], &bounds);
-      Display d;
-      d.x = bounds.x, d.y = bounds.y, d.width = bounds.w, d.height = bounds.h;
-      d.scale = static_cast<double>(SDL_GetDisplayContentScale(ids[i]));
-      if (const platform::DisplayRefreshCapabilities refresh = platform::QuerySdlDisplayRefreshCapabilities(ids[i]);
-          refresh.valid()) {
-        d.refresh_hz = static_cast<double>(refresh.current_hz);
-      }
-      if (const char* name = SDL_GetDisplayName(ids[i])) d.name = name;
-      out.push_back(d);
-    }
-    SDL_free(ids);
-    if (out.empty()) out.push_back(Display{0, 0, 1920, 1080, 1, 60, ""});
-    return out;
-  }
-  void mouse_position(double& x, double& y) override {
-    float fx = 0, fy = 0;
-    SDL_GetGlobalMouseState(&fx, &fy);
-    if (SDL_GetMouseFocus() != nullptr) {
-      pointer_x_.store(fx, std::memory_order_relaxed);
-      pointer_y_.store(fy, std::memory_order_relaxed);
-    } else if (!mouse_associated()) {
-      if (const std::optional<ak::Point> centre = ak::key_window_centre()) {
-        pointer_x_.store(static_cast<float>(centre->x), std::memory_order_relaxed);
-        pointer_y_.store(static_cast<float>(centre->y), std::memory_order_relaxed);
-      }
-    }
-    x = static_cast<double>(pointer_x_.load(std::memory_order_relaxed));
-    y = static_cast<double>(pointer_y_.load(std::memory_order_relaxed));
-  }
-
-  void poll(int timeout_ms, std::vector<RawEvent>& out) override {
-    window::host::AwaitEvents(timeout_ms);
-    {
-      const graphics::pacing::MainScope scope("publish cursor");
-      window::host::ShowRobloxCursor(cursor_shape_, cursor_image_, cursor_hidden_);
-    }
-    out_ = &out;
-    {
-      const graphics::pacing::MainScope scope("SDL event pump");
-      window::host::DispatchEvents();
-    }
-    out_ = nullptr;
-    const graphics::pacing::MainScope scope("gc flush");
-    gc::flush();
-  }
-  void wake() override { window::host::WakeLoop(); }
-
-  std::string clipboard() override {
-    Result<std::string> text = platform::ReadClipboardText();
-    if (text) return std::move(*text);
-    std::fprintf(stderr, "[nightcap] %s\n", text.error().message.c_str());
-    return {};
-  }
-  void set_clipboard(const std::string& text) override {
-    if (const Result<void> written = platform::WriteClipboardText(text); !written) {
-      std::fprintf(stderr, "[nightcap] %s\n", written.error().message.c_str());
-    }
-  }
-  void set_cursor_visible(bool visible) override { cursor_hidden_ = !visible; }
-
-  window::CursorImagePtr custom_cursor(const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
-    const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
-    const auto w = static_cast<std::uint32_t>(width), h = static_cast<std::uint32_t>(height);
-    const auto hx = static_cast<std::uint32_t>(std::max(hot_x, 0)), hy = static_cast<std::uint32_t>(std::max(hot_y, 0));
-    if (last_custom_ != nullptr && last_custom_->width == w && last_custom_->height == h && last_custom_->hot_x == hx &&
-        last_custom_->hot_y == hy && std::memcmp(last_custom_->rgba.data(), rgba, size) == 0) {
-      return last_custom_;
-    }
-    auto image = std::make_shared<CursorImage>();
-    image->width = w, image->height = h, image->hot_x = hx, image->hot_y = hy;
-    image->rgba.assign(rgba, rgba + size);
-    last_custom_ = image;
-    return last_custom_;
-  }
-
-  void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) override {
-    if (shape != last_cursor_kind_) {
-      std::fprintf(stderr, "  [input] client cursor picture %s (%dx%d)\n", shape == 3 ? "custom" : "stock", width, height);
-      last_cursor_kind_ = shape;
-    }
-    cursor_image_.reset();
-    if (shape == 3 && rgba != nullptr && width > 0 && height > 0) {
-      if (system_cursors) {
-        if (const std::optional<window::CursorShape> stand_in = stand_in_shape(rgba, width, height)) {
-          cursor_shape_ = *stand_in;
-          return;
+    bool init(const std::filesystem::path& window_state) {
+        if (!window_state.empty()) {
+            if (const Result<void> configured = window::host::PersistPlacement(window_state); !configured) {
+                std::fprintf(stderr, "[nightcap] %s\n", configured.error().message.c_str());
+            }
         }
-      }
-      cursor_shape_ = window::CursorShape::kCustom;
-      cursor_image_ = custom_cursor(rgba, width, height, hot_x, hot_y);
-    } else {
-      cursor_shape_ = shape == 1 ? window::CursorShape::kText : shape == 2 ? window::CursorShape::kPointer : window::CursorShape::kArrow;
+        if (!window::host::Start(env_int("NIGHTCAP_WIN_WIDTH", 1280), env_int("NIGHTCAP_WIN_HEIGHT", 720),
+                                 std::getenv("NIGHTCAP_WIN_TITLE"))) {
+            return false;
+        }
+        window::host::HookEvents(window::EventHook{
+            [](void* self, const platform::PlatformEvent& event) { static_cast<SdlBackend*>(self)->translate(event); },
+            this});
+        window::host::HookBeforeVisibilityChange(&mtl::settle_frames);
+        const Result<void> pads =
+            pad_.initialize(nullptr, [](void*, const platform::GamepadEvent& event) { gc::push(event); });
+        if (!pads)
+            std::fprintf(stderr, "[nightcap] %s\n", pads.error().message.c_str());
+        else
+            gc::set_rumble_sink(&platform::RumbleGamepad);
+        return true;
     }
-  }
 
-  int create_gl_context(int window, int major, int minor) override {
-    void* context = window::host::MakeGlContext(id_of(window), major, minor);
-    if (context == nullptr) return 0;
-    contexts_.push_back(context);
-    return static_cast<int>(contexts_.size());
-  }
-  void destroy_gl_context(int context) override {
-    if (context <= 0 || static_cast<std::size_t>(context) > contexts_.size()) return;
-    window::host::DropGlContext(contexts_[static_cast<std::size_t>(context) - 1]);
-    contexts_[static_cast<std::size_t>(context) - 1] = nullptr;
-  }
-  void make_current(int context, int window) override {
-    void* gl = context > 0 && static_cast<std::size_t>(context) <= contexts_.size() ? contexts_[static_cast<std::size_t>(context) - 1] : nullptr;
-    window::host::BindGlContext(id_of(window), gl);
-  }
-  void swap(int window) override { window::host::PresentGl(id_of(window)); }
-  void set_swap_interval(int interval) override { window::host::ChooseSwapInterval(interval); }
-  void* gl_proc(const char* name) override { return window::host::LookupGlProc(name); }
-  void* vulkan_window(int window) override { return find(window); }
-  void presented(int window) override { window::host::CountPresent(id_of(window)); }
-  void start_text_input(int window, const TextInputRect& caret) override {
-    if (id_of(window) != window::host::GameWindowId()) return;
-    window::ImeCaret ime;
-    ime.x = static_cast<int>(std::lround(caret.x));
-    ime.y = static_cast<int>(std::lround(caret.y));
-    ime.width = static_cast<int>(std::lround(caret.width));
-    ime.height = static_cast<int>(std::lround(caret.height));
-    window::host::PublishImeCaret(ime);
-  }
-  void stop_text_input(int window) override {
-    if (id_of(window) == window::host::GameWindowId()) window::host::PublishImeCaret(std::nullopt);
-  }
+    int create_window(const WindowSpec& spec) override {
+        window::WindowOptions options;
+        options.title = spec.title;
+        options.x = spec.x, options.y = spec.y, options.width = spec.width, options.height = spec.height;
+        options.resizable = spec.resizable;
+        options.borderless = spec.borderless;
+        options.surface = spec.surface == Surface::kOpenGl   ? window::Surface::kOpenGl
+                          : spec.surface == Surface::kVulkan ? window::Surface::kVulkan
+                                                             : window::Surface::kNone;
+        options.scratch = spec.scratch;
+        const std::uint32_t id = window::host::OpenWindow(options);
+        if (id != 0 && id == window::host::GameWindowId() && !mouse_lock_registered_) {
+            // CGAssociateMouseAndMouseCursorPosition(false) is the client's mouse lock.
+            mouse_lock_registered_ = window::host::HookMouseLock(window::MouseLockHook{
+                [](void*, window::MouseLock* lock) {
+                    const bool locked = !mouse_associated();
+                    lock->center = locked && mouse_lock_centered();
+                    lock->current_position = locked && !lock->center;
+                    lock->place_warps = mouse_place_warps();
+                    return true;
+                },
+                this});
+        }
+        return static_cast<int>(id);
+    }
+    void destroy_window(int window) override {
+        if (id_of(window) == window::host::GameWindowId()) mouse_lock_registered_ = false;
+        mtl::close_layers(window);
+        window::host::CloseWindow(id_of(window));
+    }
+    void set_title(int window, const std::string& title) override {
+        // The game window keeps config.yaml's title.
+        if (id_of(window) == window::host::GameWindowId()) return;
+        if (SDL_Window* w = find(window)) SDL_SetWindowTitle(w, title.c_str());
+    }
+    void set_frame(int window, int x, int y, int width, int height) override {
+        SDL_Window* w = find(window);
+        if (w == nullptr) return;
+        // Moving a fullscreen window commits its surface.
+        const nightcap::graphics::SurfaceCommits::Hold commits = nightcap::graphics::WindowSurfaceCommits().ForCommit();
+        SDL_SetWindowSize(w, width, height);
+        SDL_SetWindowPosition(w, x, y);
+    }
+    void get_frame(int window, int& x, int& y, int& width, int& height) override {
+        x = y = width = height = 0;
+        if (SDL_Window* w = find(window)) {
+            SDL_GetWindowPosition(w, &x, &y);
+            SDL_GetWindowSize(w, &width, &height);
+        }
+    }
+    void show(int window, bool visible) override { window::host::RevealWindow(id_of(window), visible); }
+    void raise(int window) override {
+        if (SDL_Window* w = find(window)) SDL_RaiseWindow(w);
+    }
+    void minimize(int window) override {
+        if (SDL_Window* w = find(window)) SDL_MinimizeWindow(w);
+    }
+    void restore(int window) override {
+        if (SDL_Window* w = find(window)) SDL_RestoreWindow(w);
+    }
+    void set_fullscreen(int window, bool fullscreen) override {
+        window::host::MakeFullscreen(id_of(window), fullscreen);
+    }
+    double window_scale(int window) override {
+        SDL_Window* w = find(window);
+        return w != nullptr ? static_cast<double>(SDL_GetWindowPixelDensity(w)) : 1.0;
+    }
 
- private:
-  static std::uint32_t id_of(int window) { return window > 0 ? static_cast<std::uint32_t>(window) : 0; }
-  static SDL_Window* find(int window) { return window::host::SdlWindowOf(id_of(window)); }
+    std::vector<Display> displays() override {
+        std::vector<Display> out;
+        int count = 0;
+        SDL_DisplayID* ids = SDL_GetDisplays(&count);
+        for (int i = 0; ids != nullptr && i < count; ++i) {
+            SDL_Rect bounds{};
+            SDL_GetDisplayBounds(ids[i], &bounds);
+            Display d;
+            d.x = bounds.x, d.y = bounds.y, d.width = bounds.w, d.height = bounds.h;
+            d.scale = static_cast<double>(SDL_GetDisplayContentScale(ids[i]));
+            if (const platform::DisplayRefreshCapabilities refresh =
+                    platform::QuerySdlDisplayRefreshCapabilities(ids[i]);
+                refresh.valid()) {
+                d.refresh_hz = static_cast<double>(refresh.current_hz);
+            }
+            if (const char* name = SDL_GetDisplayName(ids[i])) d.name = name;
+            out.push_back(d);
+        }
+        SDL_free(ids);
+        if (out.empty()) out.push_back(Display{0, 0, 1920, 1080, 1, 60, ""});
+        return out;
+    }
+    void mouse_position(double& x, double& y) override {
+        float fx = 0, fy = 0;
+        SDL_GetGlobalMouseState(&fx, &fy);
+        if (SDL_GetMouseFocus() != nullptr) {
+            pointer_x_.store(fx, std::memory_order_relaxed);
+            pointer_y_.store(fy, std::memory_order_relaxed);
+        } else if (!mouse_associated()) {
+            if (const std::optional<ak::Point> centre = ak::key_window_centre()) {
+                pointer_x_.store(static_cast<float>(centre->x), std::memory_order_relaxed);
+                pointer_y_.store(static_cast<float>(centre->y), std::memory_order_relaxed);
+            }
+        }
+        x = static_cast<double>(pointer_x_.load(std::memory_order_relaxed));
+        y = static_cast<double>(pointer_y_.load(std::memory_order_relaxed));
+    }
 
-  void translate(const platform::PlatformEvent& event) {
-    if (out_ == nullptr) return;
-    RawEvent r;
-    r.window = static_cast<int>(event.window_id);
-    if (std::holds_alternative<platform::QuitEvent>(event.payload)) {
-      r.kind = event.window_id != 0 ? EventKind::kWindowClose : EventKind::kQuit;
-    } else if (const auto* resized = std::get_if<platform::WindowResizedEvent>(&event.payload)) {
-      if (resized->change == platform::WindowChange::kResized) {
-        r.kind = EventKind::kWindowResized;
-        r.dx = resized->logical_width, r.dy = resized->logical_height;
-      } else if (resized->change == platform::WindowChange::kEnterFullscreen) {
-        r.kind = EventKind::kWindowFullscreen;
-      } else if (resized->change == platform::WindowChange::kLeaveFullscreen) {
-        r.kind = EventKind::kWindowWindowed;
-      } else {
-        return;
-      }
-    } else if (const auto* moved = std::get_if<platform::WindowMovedEvent>(&event.payload)) {
-      r.kind = EventKind::kWindowMoved;
-      r.x = moved->x, r.y = moved->y;
-    } else if (const auto* minimized = std::get_if<platform::WindowMinimizedEvent>(&event.payload)) {
-      r.kind = minimized->minimized ? EventKind::kWindowMinimized : EventKind::kWindowRestored;
-    } else if (const auto* focus = std::get_if<platform::WindowFocusEvent>(&event.payload)) {
-      r.kind = focus->focused ? EventKind::kWindowFocus : EventKind::kWindowBlur;
-    } else if (const auto* crossing = std::get_if<platform::PointerCrossingEvent>(&event.payload)) {
-      r.kind = crossing->entered ? EventKind::kMouseEntered : EventKind::kMouseExited;
-    } else if (const auto* motion = std::get_if<platform::MouseMotionEvent>(&event.payload)) {
-      r.kind = (motion->buttons & SDL_BUTTON_LMASK) != 0 ? EventKind::kMouseDragged : EventKind::kMouseMoved;
-      r.x = static_cast<double>(motion->x), r.y = static_cast<double>(motion->y);
-      r.dx = static_cast<double>(motion->delta_x), r.dy = static_cast<double>(motion->delta_y);
-      r.relative = motion->relative;
-      r.modifiers = MacModifierFlags(SDL_GetModState());
-    } else if (const auto* button = std::get_if<platform::MouseButtonEvent>(&event.payload)) {
-      r.kind = button->pressed ? EventKind::kMouseDown : EventKind::kMouseUp;
-      r.x = static_cast<double>(button->x), r.y = static_cast<double>(button->y);
-      r.button = button->button == SDL_BUTTON_LEFT     ? 0
-                 : button->button == SDL_BUTTON_RIGHT  ? 1
-                 : button->button == SDL_BUTTON_MIDDLE ? 2
-                                                       : button->button - 1;
-      r.click_count = button->clicks;
-      r.relative = button->relative;
-      r.modifiers = MacModifierFlags(SDL_GetModState());
-      if (r.button == 0) r.modifiers &= ~platform::kMacFlagControl;
-    } else if (const auto* wheel = std::get_if<platform::MouseWheelEvent>(&event.payload)) {
-      r.kind = EventKind::kScroll;
-      r.x = static_cast<double>(wheel->mouse_x), r.y = static_cast<double>(wheel->mouse_y);
-      r.dx = -static_cast<double>(wheel->delta_x), r.dy = static_cast<double>(wheel->delta_y);
-      r.relative = wheel->relative;
-      r.modifiers = MacModifierFlags(SDL_GetModState());
-    } else if (const auto* key = std::get_if<platform::KeyEvent>(&event.payload)) {
-      const auto scancode = static_cast<SDL_Scancode>(key->scancode);
-      const auto mod = static_cast<SDL_Keymod>(key->modifiers);
-      r.key = MacKeyCode(scancode);
-      r.modifiers = MacModifierFlags(mod);
-      r.repeat = key->repeat;
-      if (IsModifierScancode(scancode)) {
-        r.kind = EventKind::kFlagsChanged;
-      } else {
-        r.kind = key->pressed ? EventKind::kKeyDown : EventKind::kKeyUp;
-        const bool typing = key->pressed && window::host::ImeLive();
-        if (platform::PastesIntoTextBox(key->scancode, key->modifiers, typing)) {
-          r.kind = EventKind::kPaste;
+    void poll(int timeout_ms, std::vector<RawEvent>& out) override {
+        window::host::AwaitEvents(timeout_ms);
+        {
+            const graphics::pacing::MainScope scope("publish cursor");
+            window::host::ShowRobloxCursor(cursor_shape_, cursor_image_, cursor_hidden_);
+        }
+        out_ = &out;
+        {
+            const graphics::pacing::MainScope scope("SDL event pump");
+            window::host::DispatchEvents();
+        }
+        out_ = nullptr;
+        const graphics::pacing::MainScope scope("gc flush");
+        gc::flush();
+    }
+    void wake() override { window::host::WakeLoop(); }
+
+    std::string clipboard() override {
+        Result<std::string> text = platform::ReadClipboardText();
+        if (text) return std::move(*text);
+        std::fprintf(stderr, "[nightcap] %s\n", text.error().message.c_str());
+        return {};
+    }
+    void set_clipboard(const std::string& text) override {
+        if (const Result<void> written = platform::WriteClipboardText(text); !written) {
+            std::fprintf(stderr, "[nightcap] %s\n", written.error().message.c_str());
+        }
+    }
+    void set_cursor_visible(bool visible) override { cursor_hidden_ = !visible; }
+
+    window::CursorImagePtr custom_cursor(const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
+        const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+        const auto w = static_cast<std::uint32_t>(width), h = static_cast<std::uint32_t>(height);
+        const auto hx = static_cast<std::uint32_t>(std::max(hot_x, 0)),
+                   hy = static_cast<std::uint32_t>(std::max(hot_y, 0));
+        if (last_custom_ != nullptr && last_custom_->width == w && last_custom_->height == h &&
+            last_custom_->hot_x == hx && last_custom_->hot_y == hy &&
+            std::memcmp(last_custom_->rgba.data(), rgba, size) == 0) {
+            return last_custom_;
+        }
+        auto image = std::make_shared<CursorImage>();
+        image->width = w, image->height = h, image->hot_x = hx, image->hot_y = hy;
+        image->rgba.assign(rgba, rgba + size);
+        last_custom_ = image;
+        return last_custom_;
+    }
+
+    void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) override {
+        if (shape != last_cursor_kind_) {
+            std::fprintf(stderr, "  [input] client cursor picture %s (%dx%d)\n", shape == 3 ? "custom" : "stock", width,
+                         height);
+            last_cursor_kind_ = shape;
+        }
+        cursor_image_.reset();
+        if (shape == 3 && rgba != nullptr && width > 0 && height > 0) {
+            if (system_cursors) {
+                if (const std::optional<window::CursorShape> stand_in = stand_in_shape(rgba, width, height)) {
+                    cursor_shape_ = *stand_in;
+                    return;
+                }
+            }
+            cursor_shape_ = window::CursorShape::kCustom;
+            cursor_image_ = custom_cursor(rgba, width, height, hot_x, hot_y);
         } else {
-          platform::KeyCharacters typed = platform::KeyCharactersFor(key->scancode, key->modifiers, typing);
-          r.text = std::move(typed.text);
-          r.unmodified_text = std::move(typed.ignoring_modifiers);
+            cursor_shape_ = shape == 1   ? window::CursorShape::kText
+                            : shape == 2 ? window::CursorShape::kPointer
+                                         : window::CursorShape::kArrow;
         }
-        void (*back)() = g_back.load();
-        if (back != nullptr && key->pressed &&
-            platform::EscapeGoesBack(key->scancode, key->modifiers, key->repeat, g_in_game.load())) {
-          back();
+    }
+
+    int create_gl_context(int window, int major, int minor) override {
+        void* context = window::host::MakeGlContext(id_of(window), major, minor);
+        if (context == nullptr) return 0;
+        contexts_.push_back(context);
+        return static_cast<int>(contexts_.size());
+    }
+    void destroy_gl_context(int context) override {
+        if (context <= 0 || static_cast<std::size_t>(context) > contexts_.size()) return;
+        window::host::DropGlContext(contexts_[static_cast<std::size_t>(context) - 1]);
+        contexts_[static_cast<std::size_t>(context) - 1] = nullptr;
+    }
+    void make_current(int context, int window) override {
+        void* gl = context > 0 && static_cast<std::size_t>(context) <= contexts_.size()
+                       ? contexts_[static_cast<std::size_t>(context) - 1]
+                       : nullptr;
+        window::host::BindGlContext(id_of(window), gl);
+    }
+    void swap(int window) override { window::host::PresentGl(id_of(window)); }
+    void set_swap_interval(int interval) override { window::host::ChooseSwapInterval(interval); }
+    void* gl_proc(const char* name) override { return window::host::LookupGlProc(name); }
+    void* vulkan_window(int window) override { return find(window); }
+    void presented(int window) override { window::host::CountPresent(id_of(window)); }
+    void start_text_input(int window, const TextInputRect& caret) override {
+        if (id_of(window) != window::host::GameWindowId()) return;
+        window::ImeCaret ime;
+        ime.x = static_cast<int>(std::lround(caret.x));
+        ime.y = static_cast<int>(std::lround(caret.y));
+        ime.width = static_cast<int>(std::lround(caret.width));
+        ime.height = static_cast<int>(std::lround(caret.height));
+        window::host::PublishImeCaret(ime);
+    }
+    void stop_text_input(int window) override {
+        if (id_of(window) == window::host::GameWindowId()) window::host::PublishImeCaret(std::nullopt);
+    }
+
+private:
+    static std::uint32_t id_of(int window) { return window > 0 ? static_cast<std::uint32_t>(window) : 0; }
+    static SDL_Window* find(int window) { return window::host::SdlWindowOf(id_of(window)); }
+
+    void translate(const platform::PlatformEvent& event) {
+        if (out_ == nullptr) return;
+        RawEvent r;
+        r.window = static_cast<int>(event.window_id);
+        if (std::holds_alternative<platform::QuitEvent>(event.payload)) {
+            r.kind = event.window_id != 0 ? EventKind::kWindowClose : EventKind::kQuit;
+        } else if (const auto* resized = std::get_if<platform::WindowResizedEvent>(&event.payload)) {
+            if (resized->change == platform::WindowChange::kResized) {
+                r.kind = EventKind::kWindowResized;
+                r.dx = resized->logical_width, r.dy = resized->logical_height;
+            } else if (resized->change == platform::WindowChange::kEnterFullscreen) {
+                r.kind = EventKind::kWindowFullscreen;
+            } else if (resized->change == platform::WindowChange::kLeaveFullscreen) {
+                r.kind = EventKind::kWindowWindowed;
+            } else {
+                return;
+            }
+        } else if (const auto* moved = std::get_if<platform::WindowMovedEvent>(&event.payload)) {
+            r.kind = EventKind::kWindowMoved;
+            r.x = moved->x, r.y = moved->y;
+        } else if (const auto* minimized = std::get_if<platform::WindowMinimizedEvent>(&event.payload)) {
+            r.kind = minimized->minimized ? EventKind::kWindowMinimized : EventKind::kWindowRestored;
+        } else if (const auto* focus = std::get_if<platform::WindowFocusEvent>(&event.payload)) {
+            r.kind = focus->focused ? EventKind::kWindowFocus : EventKind::kWindowBlur;
+        } else if (const auto* crossing = std::get_if<platform::PointerCrossingEvent>(&event.payload)) {
+            r.kind = crossing->entered ? EventKind::kMouseEntered : EventKind::kMouseExited;
+        } else if (const auto* motion = std::get_if<platform::MouseMotionEvent>(&event.payload)) {
+            r.kind = (motion->buttons & SDL_BUTTON_LMASK) != 0 ? EventKind::kMouseDragged : EventKind::kMouseMoved;
+            r.x = static_cast<double>(motion->x), r.y = static_cast<double>(motion->y);
+            r.dx = static_cast<double>(motion->delta_x), r.dy = static_cast<double>(motion->delta_y);
+            r.relative = motion->relative;
+            r.modifiers = MacModifierFlags(SDL_GetModState());
+        } else if (const auto* button = std::get_if<platform::MouseButtonEvent>(&event.payload)) {
+            r.kind = button->pressed ? EventKind::kMouseDown : EventKind::kMouseUp;
+            r.x = static_cast<double>(button->x), r.y = static_cast<double>(button->y);
+            r.button = button->button == SDL_BUTTON_LEFT     ? 0
+                       : button->button == SDL_BUTTON_RIGHT  ? 1
+                       : button->button == SDL_BUTTON_MIDDLE ? 2
+                                                             : button->button - 1;
+            r.click_count = button->clicks;
+            r.relative = button->relative;
+            r.modifiers = MacModifierFlags(SDL_GetModState());
+            if (r.button == 0) r.modifiers &= ~platform::kMacFlagControl;
+        } else if (const auto* wheel = std::get_if<platform::MouseWheelEvent>(&event.payload)) {
+            r.kind = EventKind::kScroll;
+            r.x = static_cast<double>(wheel->mouse_x), r.y = static_cast<double>(wheel->mouse_y);
+            r.dx = -static_cast<double>(wheel->delta_x), r.dy = static_cast<double>(wheel->delta_y);
+            r.relative = wheel->relative;
+            r.modifiers = MacModifierFlags(SDL_GetModState());
+        } else if (const auto* key = std::get_if<platform::KeyEvent>(&event.payload)) {
+            const auto scancode = static_cast<SDL_Scancode>(key->scancode);
+            const auto mod = static_cast<SDL_Keymod>(key->modifiers);
+            r.key = MacKeyCode(scancode);
+            r.modifiers = MacModifierFlags(mod);
+            r.repeat = key->repeat;
+            if (IsModifierScancode(scancode)) {
+                r.kind = EventKind::kFlagsChanged;
+            } else {
+                r.kind = key->pressed ? EventKind::kKeyDown : EventKind::kKeyUp;
+                const bool typing = key->pressed && window::host::ImeLive();
+                if (platform::PastesIntoTextBox(key->scancode, key->modifiers, typing)) {
+                    r.kind = EventKind::kPaste;
+                } else {
+                    platform::KeyCharacters typed = platform::KeyCharactersFor(key->scancode, key->modifiers, typing);
+                    r.text = std::move(typed.text);
+                    r.unmodified_text = std::move(typed.ignoring_modifiers);
+                }
+                void (*back)() = g_back.load();
+                if (back != nullptr && key->pressed &&
+                    platform::EscapeGoesBack(key->scancode, key->modifiers, key->repeat, g_in_game.load())) {
+                    back();
+                }
+            }
+        } else if (const auto* typed = std::get_if<platform::TextInputEvent>(&event.payload)) {
+            r.kind = EventKind::kTextInput;
+            r.text = typed->text;
+        } else if (const auto* editing = std::get_if<platform::TextEditingEvent>(&event.payload)) {
+            r.kind = EventKind::kTextEditing;
+            r.text = editing->text;
+            r.selection_start = editing->start;
+            r.selection_length = editing->length;
+        } else if (const auto* connection = std::get_if<platform::GamepadConnectionEvent>(&event.payload)) {
+            pad_.handle_event({event.timestamp_ns, *connection});
+            return;
+        } else if (const auto* axis = std::get_if<platform::GamepadAxisEvent>(&event.payload)) {
+            pad_.handle_event({event.timestamp_ns, *axis});
+            return;
+        } else if (const auto* pad_button = std::get_if<platform::GamepadButtonEvent>(&event.payload)) {
+            pad_.handle_event({event.timestamp_ns, *pad_button});
+            return;
+        } else if (std::holds_alternative<platform::AudioDevicesChangedEvent>(event.payload)) {
+            audio_devices_changed();
+            return;
+        } else {
+            return;
         }
-      }
-    } else if (const auto* typed = std::get_if<platform::TextInputEvent>(&event.payload)) {
-      r.kind = EventKind::kTextInput;
-      r.text = typed->text;
-    } else if (const auto* editing = std::get_if<platform::TextEditingEvent>(&event.payload)) {
-      r.kind = EventKind::kTextEditing;
-      r.text = editing->text;
-      r.selection_start = editing->start;
-      r.selection_length = editing->length;
-    } else if (const auto* connection = std::get_if<platform::GamepadConnectionEvent>(&event.payload)) {
-      pad_.handle_event({event.timestamp_ns, *connection});
-      return;
-    } else if (const auto* axis = std::get_if<platform::GamepadAxisEvent>(&event.payload)) {
-      pad_.handle_event({event.timestamp_ns, *axis});
-      return;
-    } else if (const auto* pad_button = std::get_if<platform::GamepadButtonEvent>(&event.payload)) {
-      pad_.handle_event({event.timestamp_ns, *pad_button});
-      return;
-    } else if (std::holds_alternative<platform::AudioDevicesChangedEvent>(event.payload)) {
-      audio_devices_changed();
-      return;
-    } else {
-      return;
+        out_->push_back(std::move(r));
     }
-    out_->push_back(std::move(r));
-  }
 
-  std::vector<void*> contexts_;
-  std::vector<RawEvent>* out_ = nullptr;
-  platform::SdlGamepadManager pad_;
-  window::CursorImagePtr last_custom_;
-  window::CursorShape cursor_shape_ = window::CursorShape::kArrow;
-  window::CursorImagePtr cursor_image_;
-  bool cursor_hidden_ = false;
-  bool mouse_lock_registered_ = false;
-  std::atomic<float> pointer_x_{0.0F};
-  std::atomic<float> pointer_y_{0.0F};
-  int last_cursor_kind_ = -1;
+    std::vector<void*> contexts_;
+    std::vector<RawEvent>* out_ = nullptr;
+    platform::SdlGamepadManager pad_;
+    window::CursorImagePtr last_custom_;
+    window::CursorShape cursor_shape_ = window::CursorShape::kArrow;
+    window::CursorImagePtr cursor_image_;
+    bool cursor_hidden_ = false;
+    bool mouse_lock_registered_ = false;
+    std::atomic<float> pointer_x_{0.0F};
+    std::atomic<float> pointer_y_{0.0F};
+    int last_cursor_kind_ = -1;
 
- public:
-  bool system_cursors = false;
+public:
+    bool system_cursors = false;
 
- private:
-  static std::optional<window::CursorShape> stand_in_shape(const unsigned char* rgba, int width, int height) {
-    constexpr unsigned char kTag[] = {1, 2, 3};
-    unsigned char seen[4] = {};
-    std::size_t count = 0;
-    const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
-    for (std::size_t i = 3; i < size; i += 4) {
-      if (rgba[i] == 0) continue;
-      if (count == std::size(seen)) return std::nullopt;
-      seen[count++] = rgba[i];
+private:
+    static std::optional<window::CursorShape> stand_in_shape(const unsigned char* rgba, int width, int height) {
+        constexpr unsigned char kTag[] = {1, 2, 3};
+        unsigned char seen[4] = {};
+        std::size_t count = 0;
+        const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+        for (std::size_t i = 3; i < size; i += 4) {
+            if (rgba[i] == 0) continue;
+            if (count == std::size(seen)) return std::nullopt;
+            seen[count++] = rgba[i];
+        }
+        if (count != std::size(seen) || !std::equal(std::begin(kTag), std::end(kTag), seen)) return std::nullopt;
+        if (seen[3] == 1) return window::CursorShape::kArrow;
+        if (seen[3] == 2) return window::CursorShape::kText;
+        return std::nullopt;
     }
-    if (count != std::size(seen) || !std::equal(std::begin(kTag), std::end(kTag), seen)) return std::nullopt;
-    if (seen[3] == 1) return window::CursorShape::kArrow;
-    if (seen[3] == 2) return window::CursorShape::kText;
-    return std::nullopt;
-  }
 };
 
 }  // namespace
 
 void set_game_session_active(bool active) {
-  g_in_game.store(active);
-  window::host::MarkInGame(active);
+    g_in_game.store(active);
+    window::host::MarkInGame(active);
 }
 
 void set_back_action(void (*back)()) { g_back.store(back); }
@@ -435,10 +450,10 @@ void set_back_action(void (*back)()) { g_back.store(back); }
 void set_game_title(std::string title) { window::host::SetGameTitle(std::move(title)); }
 
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state, bool system_cursors) {
-  auto backend = std::make_unique<SdlBackend>();
-  backend->system_cursors = system_cursors;
-  if (!backend->init(window_state)) return nullptr;
-  return backend;
+    auto backend = std::make_unique<SdlBackend>();
+    backend->system_cursors = system_cursors;
+    if (!backend->init(window_state)) return nullptr;
+    return backend;
 }
 
 }  // namespace nightcap::darwin::appkit

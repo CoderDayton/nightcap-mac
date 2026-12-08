@@ -17,16 +17,16 @@ inline constexpr std::uint32_t kFatMagic = 0xcafebabe;
 inline constexpr std::uint32_t kFatMagic64 = 0xcafebabf;
 
 enum class CpuType : std::uint32_t {
-  kX86_64 = 0x01000007,
-  kArm64 = 0x0100000c,
+    kX86_64 = 0x01000007,
+    kArm64 = 0x0100000c,
 };
 
 enum class FileType : std::uint32_t {
-  kObject = 0x1,
-  kExecute = 0x2,
-  kDylib = 0x6,
-  kDylinker = 0x7,
-  kBundle = 0x8,
+    kObject = 0x1,
+    kExecute = 0x2,
+    kDylib = 0x6,
+    kDylinker = 0x7,
+    kBundle = 0x8,
 };
 
 namespace header_flag {

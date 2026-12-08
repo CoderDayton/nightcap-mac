@@ -20,6 +20,4 @@ int* local_ptr = &local_data;
 // Calls out so the optimizer cannot fold the constructor into local_data.
 __attribute__((constructor)) static void init_hook(void) { local_data = fixture_add(4, 4); }
 
-int main(void) {
-  return fixture_add(1, 2) + (missing_weak ? 1 : 0) + *local_ptr + weak_ptr();
-}
+int main(void) { return fixture_add(1, 2) + (missing_weak ? 1 : 0) + *local_ptr + weak_ptr(); }

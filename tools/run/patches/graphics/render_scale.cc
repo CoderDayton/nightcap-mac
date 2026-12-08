@@ -28,24 +28,25 @@ float render_scale(const void*) { return g_scale.load(std::memory_order_relaxed)
 }  // namespace
 
 unsigned char* locate_render_scale(std::span<unsigned char> text) {
-  const std::optional<std::size_t> match = find_unique(text, kScaleLookup);
-  return match ? text.data() + *match : nullptr;
+    const std::optional<std::size_t> match = find_unique(text, kScaleLookup);
+    return match ? text.data() + *match : nullptr;
 }
 
 void restore_full_render_scale() { g_scale.store(1.0F, std::memory_order_relaxed); }
 
 bool install_render_scale(std::uintptr_t header_address, int percent) {
-  if (percent >= 100) return false;
-  PatchLog log("render scale");
-  unsigned char* const lookup = locate_render_scale(text_section(header_address));
-  log.searched();
-  if (lookup == nullptr) {
-    log.skipped("; the 3D world is drawn at the window's size");
-    return false;
-  }
-  g_scale.store(static_cast<float>(percent) / 100.0F, std::memory_order_relaxed);
-  log.jump(lookup, reinterpret_cast<const void*>(&render_scale), ": the 3D world at " + std::to_string(percent) + "%");
-  return true;
+    if (percent >= 100) return false;
+    PatchLog log("render scale");
+    unsigned char* const lookup = locate_render_scale(text_section(header_address));
+    log.searched();
+    if (lookup == nullptr) {
+        log.skipped("; the 3D world is drawn at the window's size");
+        return false;
+    }
+    g_scale.store(static_cast<float>(percent) / 100.0F, std::memory_order_relaxed);
+    log.jump(lookup, reinterpret_cast<const void*>(&render_scale),
+             ": the 3D world at " + std::to_string(percent) + "%");
+    return true;
 }
 
 }

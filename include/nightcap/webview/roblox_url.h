@@ -16,13 +16,13 @@ inline constexpr std::size_t kMaxUrlBytes = 16384;
 inline constexpr std::size_t kMaxLogTokenBytes = 128;
 
 struct Url {
-  std::string_view scheme;
-  std::optional<std::string_view> userinfo;
-  std::optional<std::string_view> host;
-  std::optional<std::string_view> port;
-  std::string_view path;
-  std::optional<std::string_view> query;
-  std::optional<std::string_view> fragment;
+    std::string_view scheme;
+    std::optional<std::string_view> userinfo;
+    std::optional<std::string_view> host;
+    std::optional<std::string_view> port;
+    std::string_view path;
+    std::optional<std::string_view> query;
+    std::optional<std::string_view> fragment;
 };
 
 std::optional<Url> parse_url(std::string_view text);

@@ -24,8 +24,8 @@ inline constexpr Name kHostPort = 0x203;
 enum class Kind : std::uint8_t { kTask, kHost, kClock, kThread, kSemaphore, kRight, kPortSet };
 
 struct Port {
-  Kind kind;
-  int value;  // the clock id or the thread's tid
+    Kind kind;
+    int value;  // the clock id or the thread's tid
 };
 
 std::optional<Port> find_port(Name name);

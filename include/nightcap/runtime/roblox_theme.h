@@ -21,9 +21,9 @@ std::optional<GameTheme> ReadGameTheme(const std::filesystem::path& app_storage)
 Result<void> WriteGameTheme(const std::filesystem::path& app_storage, GameTheme theme, bool desktop_dark);
 
 struct ThemeSyncPlan {
-  GameTheme theme = GameTheme::kSystem;
-  bool write_setting = false;
-  bool write_game = false;
+    GameTheme theme = GameTheme::kSystem;
+    bool write_setting = false;
+    bool write_game = false;
 };
 
 std::optional<ThemeSyncPlan> PlanThemeSync(std::optional<GameTheme> setting, std::optional<GameTheme> game,

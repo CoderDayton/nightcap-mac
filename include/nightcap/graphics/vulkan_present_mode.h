@@ -17,9 +17,9 @@ namespace nightcap::graphics {
 inline constexpr std::uint32_t kPreferredSwapchainImages = 3;
 
 struct PresentModeChoice {
-  VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
-  VkPresentModeKHR preferred = VK_PRESENT_MODE_FIFO_KHR;
-  bool fell_back = false;
+    VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
+    VkPresentModeKHR preferred = VK_PRESENT_MODE_FIFO_KHR;
+    bool fell_back = false;
 };
 
 PresentModeChoice ChoosePresentMode(PresentModePolicy policy, std::span<const VkPresentModeKHR> available);

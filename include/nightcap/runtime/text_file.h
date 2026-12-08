@@ -20,11 +20,11 @@ std::string ErrnoMessage(std::string_view action, int error_number);
 bool WriteAll(int fd, std::string_view bytes);
 
 struct TextRead {
-  std::string text;
-  std::string error;
-  bool missing = false;
+    std::string text;
+    std::string error;
+    bool missing = false;
 
-  explicit operator bool() const { return error.empty(); }
+    explicit operator bool() const { return error.empty(); }
 };
 
 TextRead ReadTextFile(const std::filesystem::path& path, bool missing_ok, std::size_t limit = kNoReadLimit);

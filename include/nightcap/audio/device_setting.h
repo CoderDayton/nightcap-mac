@@ -16,14 +16,14 @@ namespace nightcap::audio {
 enum class Direction : std::uint8_t { kPlayback, kRecording };
 
 struct DeviceEntry {
-  std::uint32_t id = 0;
-  std::string name;
+    std::uint32_t id = 0;
+    std::string name;
 };
 
 struct DeviceChoice {
-  bool is_default = true;
-  std::uint32_t id = 0;
-  std::string name;
+    bool is_default = true;
+    std::uint32_t id = 0;
+    std::string name;
 };
 
 inline constexpr std::size_t kMaxSettingBytes = 512;

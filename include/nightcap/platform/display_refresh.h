@@ -11,10 +11,10 @@ struct SDL_Window;
 namespace nightcap::platform {
 
 struct DisplayRefreshCapabilities {
-  float current_hz = 0.0f;
-  std::vector<float> supported_hz;
+    float current_hz = 0.0f;
+    std::vector<float> supported_hz;
 
-  bool valid() const { return current_hz > 0.0f; }
+    bool valid() const { return current_hz > 0.0f; }
 };
 
 DisplayRefreshCapabilities NormalizeDisplayRefreshCapabilities(float current_hz, std::vector<float> supported_hz);

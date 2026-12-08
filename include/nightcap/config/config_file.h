@@ -19,18 +19,18 @@ namespace nightcap::config {
 inline constexpr std::size_t kMaximumConfigBytes = 1024U * 1024U;
 
 struct ConfigText {
-  std::string text;
-  std::string error;
-  bool missing = false;
+    std::string text;
+    std::string error;
+    bool missing = false;
 
-  explicit operator bool() const { return error.empty(); }
+    explicit operator bool() const { return error.empty(); }
 };
 
 struct SaveResult {
-  std::string error;
-  bool changed_on_disk = false;
+    std::string error;
+    bool changed_on_disk = false;
 
-  explicit operator bool() const { return error.empty(); }
+    explicit operator bool() const { return error.empty(); }
 };
 
 using BytesCheck = std::function<std::string(std::string_view bytes)>;

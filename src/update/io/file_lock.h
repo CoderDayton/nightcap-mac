@@ -13,20 +13,20 @@
 namespace nightcap::update {
 
 class FileLock {
- public:
-  FileLock() = default;
-  ~FileLock();
-  FileLock(FileLock&& other) noexcept;
-  FileLock& operator=(FileLock&& other) noexcept;
-  FileLock(const FileLock&) = delete;
-  FileLock& operator=(const FileLock&) = delete;
+public:
+    FileLock() = default;
+    ~FileLock();
+    FileLock(FileLock&& other) noexcept;
+    FileLock& operator=(FileLock&& other) noexcept;
+    FileLock(const FileLock&) = delete;
+    FileLock& operator=(const FileLock&) = delete;
 
-  bool held() const { return fd_ >= 0; }
+    bool held() const { return fd_ >= 0; }
 
- private:
-  friend Result<std::optional<FileLock>> AcquireFileLock(const Path&, std::chrono::milliseconds,
-                                                         const std::function<void()>&);
-  int fd_ = -1;
+private:
+    friend Result<std::optional<FileLock>> AcquireFileLock(const Path&, std::chrono::milliseconds,
+                                                           const std::function<void()>&);
+    int fd_ = -1;
 };
 
 Result<std::optional<FileLock>> AcquireFileLock(const Path& file, std::chrono::milliseconds wait,

@@ -23,9 +23,9 @@ constexpr std::int16_t kUpdaterExists[] = {
 }
 
 const Patch& no_client_self_update() {
-  static const Patch patch{"RobloxPlayer", "no client self-update", kUpdaterExists,
-                           reinterpret_cast<const void*>(&no_updater), nullptr};
-  return patch;
+    static const Patch patch{
+        "RobloxPlayer", "no client self-update", kUpdaterExists, reinterpret_cast<const void*>(&no_updater), nullptr};
+    return patch;
 }
 
 }

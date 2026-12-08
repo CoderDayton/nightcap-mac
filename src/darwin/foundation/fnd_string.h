@@ -12,18 +12,18 @@
 namespace nightcap::darwin::fnd {
 
 struct StringState {
-  std::u16string text;
-  std::string utf8;
-  bool utf8_valid = false;
+    std::u16string text;
+    std::string utf8;
+    bool utf8_valid = false;
 };
 
 // The compiler's @"..." literal: flags 0x7c8 for bytes, bit 0x10 set for UTF-16.
 struct ConstantLayout {
-  Class isa;
-  std::uint32_t flags;
-  std::uint32_t padding;
-  const char* data;
-  std::int64_t length;
+    Class isa;
+    std::uint32_t flags;
+    std::uint32_t padding;
+    const char* data;
+    std::int64_t length;
 };
 
 constexpr std::size_t kTaggedStringTag = 2;

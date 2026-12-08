@@ -37,10 +37,10 @@ signed char yes(Id, Sel) { return 1; }
 Id nil_object_arg(Id, Sel, Id) { return nullptr; }
 
 [[gnu::always_inline]] inline Id make_color(double r, double g, double b, double a) {
-  Id color = make_instance(objc::class_named("NSColor"));
-  Slot& s = slot(color, "rgba");
-  s.v[0] = r, s.v[1] = g, s.v[2] = b, s.v[3] = a;
-  return keep(color);
+    Id color = make_instance(objc::class_named("NSColor"));
+    Slot& s = slot(color, "rgba");
+    s.v[0] = r, s.v[1] = g, s.v[2] = b, s.v[3] = a;
+    return keep(color);
 }
 Id color_clear(Class, Sel) { return make_color(0, 0, 0, 0); }
 Id color_black(Class, Sel) { return make_color(0, 0, 0, 1); }
@@ -53,46 +53,52 @@ double color_blue(Id self, Sel) { return slot(self, "rgba").v[2]; }
 double color_alpha(Id self, Sel) { return slot(self, "rgba").v[3]; }
 
 Id font_make(Class, Sel, Id name, double size) {
-  Id font = make_instance(objc::class_named("NSFont"));
-  set_object_prop(font, "fontName", name);
-  set_number_prop(font, "pointSize", size);
-  return keep(font);
+    Id font = make_instance(objc::class_named("NSFont"));
+    set_object_prop(font, "fontName", name);
+    set_number_prop(font, "pointSize", size);
+    return keep(font);
 }
-Id font_system(Class, Sel, double size) { return font_make(nullptr, nullptr, constant_string(".AppleSystemUIFont"), size); }
+Id font_system(Class, Sel, double size) {
+    return font_make(nullptr, nullptr, constant_string(".AppleSystemUIFont"), size);
+}
 Id font_family(Id self, Sel) { return object_prop(self, "fontName"); }
 double font_size(Id self, Sel) { return number_prop(self, "pointSize"); }
 
 Id image_init_size(Id self, Sel, Size size) {
-  slot(self, "size").v[0] = size.width;
-  slot(self, "size").v[1] = size.height;
-  return self;
+    slot(self, "size").v[0] = size.width;
+    slot(self, "size").v[1] = size.height;
+    return self;
 }
 Size image_size(Id self, Sel) { return Size{slot(self, "size").v[0], slot(self, "size").v[1]}; }
 Id image_named(Class cls, Sel, Id) { return keep(image_init_size(fresh(cls), nullptr, Size{16, 16})); }
-Id image_with_handler(Class cls, Sel, Size size, signed char, const void*) { return keep(image_init_size(fresh(cls), nullptr, size)); }
+Id image_with_handler(Class cls, Sel, Size size, signed char, const void*) {
+    return keep(image_init_size(fresh(cls), nullptr, size));
+}
 void image_draw(Id, Sel, Rect, Rect, std::int64_t, double) {}
 void image_add_rep(Id self, Sel, Id rep) { set_object_prop(self, "rep", rep); }
 
 struct Bitmap : State {
-  std::vector<unsigned char> pixels;
-  unsigned char* plane = nullptr;
+    std::vector<unsigned char> pixels;
+    unsigned char* plane = nullptr;
 };
 
-Id bitmap_init(Id self, Sel, unsigned char**, std::int64_t width, std::int64_t height, std::int64_t, std::int64_t samples,
-               signed char, signed char, Id, std::uint64_t, std::int64_t bytes_per_row, std::int64_t bits_per_pixel) {
-  const std::int64_t row = bytes_per_row != 0 ? bytes_per_row : width * (bits_per_pixel != 0 ? bits_per_pixel / 8 : samples);
-  auto* bitmap = new Bitmap;
-  bitmap->pixels.assign(static_cast<std::size_t>(row * height), 0);
-  bitmap->plane = bitmap->pixels.data();
-  state_slot(self) = static_cast<Obj*>(bitmap);
-  set_number_prop(self, "pixelsWide", static_cast<double>(width));
-  set_number_prop(self, "pixelsHigh", static_cast<double>(height));
-  set_number_prop(self, "bytesPerRow", static_cast<double>(row));
-  return self;
+Id bitmap_init(Id self, Sel, unsigned char**, std::int64_t width, std::int64_t height, std::int64_t,
+               std::int64_t samples, signed char, signed char, Id, std::uint64_t, std::int64_t bytes_per_row,
+               std::int64_t bits_per_pixel) {
+    const std::int64_t row =
+        bytes_per_row != 0 ? bytes_per_row : width * (bits_per_pixel != 0 ? bits_per_pixel / 8 : samples);
+    auto* bitmap = new Bitmap;
+    bitmap->pixels.assign(static_cast<std::size_t>(row * height), 0);
+    bitmap->plane = bitmap->pixels.data();
+    state_slot(self) = static_cast<Obj*>(bitmap);
+    set_number_prop(self, "pixelsWide", static_cast<double>(width));
+    set_number_prop(self, "pixelsHigh", static_cast<double>(height));
+    set_number_prop(self, "bytesPerRow", static_cast<double>(row));
+    return self;
 }
 unsigned char* bitmap_data(Id self, Sel) {
-  auto* bitmap = dynamic_cast<Bitmap*>(static_cast<Obj*>(state_slot(self)));
-  return bitmap != nullptr ? bitmap->plane : nullptr;
+    auto* bitmap = dynamic_cast<Bitmap*>(static_cast<Obj*>(state_slot(self)));
+    return bitmap != nullptr ? bitmap->plane : nullptr;
 }
 std::int64_t bitmap_wide(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "pixelsWide")); }
 std::int64_t bitmap_high(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "pixelsHigh")); }
@@ -100,376 +106,388 @@ Size bitmap_size(Id self, Sel) { return Size{number_prop(self, "pixelsWide"), nu
 
 Id g_current_cursor = nullptr;
 Id cursor_shared(Class cls, Sel sel) {
-  static Id shared[3] = {};
-  const std::string_view name = sel;
-  const int shape = name == "IBeamCursor" ? 1 : name == "pointingHandCursor" ? 2 : 0;
-  if (shared[shape] == nullptr) {
-    shared[shape] = objc::retain(fresh(cls));
-    set_number_prop(shared[shape], "shape", shape);
-  }
-  return shared[shape];
-}
-Id cursor_current(Class cls, Sel) { return g_current_cursor != nullptr ? g_current_cursor : cursor_shared(cls, "arrowCursor"); }
-void cursor_set(Id self, Sel) {
-  g_current_cursor = self;
-  const int shape = static_cast<int>(number_prop(self, "shape"));
-  if (shape == 3) {
-    const Id rep = object_prop(object_prop(self, "image"), "rep");
-    const auto* bitmap = rep != nullptr ? dynamic_cast<Bitmap*>(static_cast<Obj*>(state_slot(rep))) : nullptr;
-    if (bitmap != nullptr && bitmap->plane != nullptr) {
-      const Slot& hot = slot(self, "hotSpot");
-      appkit_backend().set_cursor(3, bitmap->plane, static_cast<int>(number_prop(rep, "pixelsWide")),
-                                  static_cast<int>(number_prop(rep, "pixelsHigh")), static_cast<int>(hot.v[0]), static_cast<int>(hot.v[1]));
-      return;
+    static Id shared[3] = {};
+    const std::string_view name = sel;
+    const int shape = name == "IBeamCursor" ? 1 : name == "pointingHandCursor" ? 2 : 0;
+    if (shared[shape] == nullptr) {
+        shared[shape] = objc::retain(fresh(cls));
+        set_number_prop(shared[shape], "shape", shape);
     }
-  }
-  appkit_backend().set_cursor(shape == 3 ? 0 : shape, nullptr, 0, 0, 0, 0);
+    return shared[shape];
+}
+Id cursor_current(Class cls, Sel) {
+    return g_current_cursor != nullptr ? g_current_cursor : cursor_shared(cls, "arrowCursor");
+}
+void cursor_set(Id self, Sel) {
+    g_current_cursor = self;
+    const int shape = static_cast<int>(number_prop(self, "shape"));
+    if (shape == 3) {
+        const Id rep = object_prop(object_prop(self, "image"), "rep");
+        const auto* bitmap = rep != nullptr ? dynamic_cast<Bitmap*>(static_cast<Obj*>(state_slot(rep))) : nullptr;
+        if (bitmap != nullptr && bitmap->plane != nullptr) {
+            const Slot& hot = slot(self, "hotSpot");
+            appkit_backend().set_cursor(3, bitmap->plane, static_cast<int>(number_prop(rep, "pixelsWide")),
+                                        static_cast<int>(number_prop(rep, "pixelsHigh")), static_cast<int>(hot.v[0]),
+                                        static_cast<int>(hot.v[1]));
+            return;
+        }
+    }
+    appkit_backend().set_cursor(shape == 3 ? 0 : shape, nullptr, 0, 0, 0, 0);
 }
 bool g_cursor_hidden = false;
 void cursor_set_hidden(bool hidden) {
-  if (hidden != g_cursor_hidden) std::fprintf(stderr, "  [input] client cursor %s\n", hidden ? "hidden" : "shown");
-  g_cursor_hidden = hidden;
-  appkit_backend().set_cursor_visible(!hidden);
+    if (hidden != g_cursor_hidden) std::fprintf(stderr, "  [input] client cursor %s\n", hidden ? "hidden" : "shown");
+    g_cursor_hidden = hidden;
+    appkit_backend().set_cursor_visible(!hidden);
 }
 void cursor_hide(Class, Sel) { cursor_set_hidden(true); }
 void cursor_unhide(Class, Sel) { cursor_set_hidden(false); }
 Id cursor_init(Id self, Sel, Id image, Point hot) {
-  set_object_prop(self, "image", image);
-  slot(self, "hotSpot").v[0] = hot.x;
-  slot(self, "hotSpot").v[1] = hot.y;
-  set_number_prop(self, "shape", 3);
-  return self;
+    set_object_prop(self, "image", image);
+    slot(self, "hotSpot").v[0] = hot.x;
+    slot(self, "hotSpot").v[1] = hot.y;
+    set_number_prop(self, "shape", 3);
+    return self;
 }
 
 Id pasteboard_general(Class cls, Sel) {
-  static Id board = objc::retain(fresh(cls));
-  return board;
+    static Id board = objc::retain(fresh(cls));
+    return board;
 }
 std::int64_t pasteboard_clear(Id, Sel) {
-  appkit_backend().set_clipboard("");
-  return 1;
+    appkit_backend().set_clipboard("");
+    return 1;
 }
 signed char pasteboard_set_string(Id, Sel, Id text, Id) {
-  appkit_backend().set_clipboard(text != nullptr ? utf8_of(text) : "");
-  return 1;
+    appkit_backend().set_clipboard(text != nullptr ? utf8_of(text) : "");
+    return 1;
 }
 Id pasteboard_string(Id, Sel, Id) {
-  const std::string text = appkit_backend().clipboard();
-  return text.empty() ? nullptr : string_utf8(text);
+    const std::string text = appkit_backend().clipboard();
+    return text.empty() ? nullptr : string_utf8(text);
 }
 signed char pasteboard_write(Id self, Sel, Id objects) {
-  const auto* items = array_items(objects);
-  if (items == nullptr) return 0;
-  for (Id item : *items) {
-    if (is_kind(item, g_classes.string)) return pasteboard_set_string(self, nullptr, item, nullptr);
-  }
-  return 0;
+    const auto* items = array_items(objects);
+    if (items == nullptr) return 0;
+    for (Id item : *items) {
+        if (is_kind(item, g_classes.string)) return pasteboard_set_string(self, nullptr, item, nullptr);
+    }
+    return 0;
 }
 
 Id workspace_shared(Class cls, Sel) {
-  static Id workspace = objc::retain(fresh(cls));
-  return workspace;
+    static Id workspace = objc::retain(fresh(cls));
+    return workspace;
 }
 signed char workspace_open_url(Id, Sel, Id url) {
-  Id absolute = url != nullptr ? msg(url, "absoluteString") : nullptr;
-  const std::string text = absolute != nullptr ? utf8_of(absolute) : std::string();
-  if (webview::is_launch_link(text)) {
-    std::fputs("[nightcap] NSWorkspace openURL: join link handed to the game\n", stderr);
-    open_in_app(text, "client");
-    return 1;
-  }
-  const std::optional<webview::Url> parsed = webview::parse_url(text);
-  const std::string scheme = parsed ? webview::log_token(parsed->scheme) : "none";
-  if (parsed && parsed->host && (scheme == "https" || scheme == "http")) {
-    const bool opened = open_in_browser(text);
-    std::fprintf(stderr, "[nightcap] NSWorkspace openURL: %s host=%s in the desktop browser\n", opened ? "opened" : "could not open",
-                 webview::log_token(*parsed->host).c_str());
-    return opened ? 1 : 0;
-  }
-  std::fprintf(stderr, "[nightcap] NSWorkspace openURL ignored scheme=%s\n", scheme.c_str());
-  return 0;
+    Id absolute = url != nullptr ? msg(url, "absoluteString") : nullptr;
+    const std::string text = absolute != nullptr ? utf8_of(absolute) : std::string();
+    if (webview::is_launch_link(text)) {
+        std::fputs("[nightcap] NSWorkspace openURL: join link handed to the game\n", stderr);
+        open_in_app(text, "client");
+        return 1;
+    }
+    const std::optional<webview::Url> parsed = webview::parse_url(text);
+    const std::string scheme = parsed ? webview::log_token(parsed->scheme) : "none";
+    if (parsed && parsed->host && (scheme == "https" || scheme == "http")) {
+        const bool opened = open_in_browser(text);
+        std::fprintf(stderr, "[nightcap] NSWorkspace openURL: %s host=%s in the desktop browser\n",
+                     opened ? "opened" : "could not open", webview::log_token(*parsed->host).c_str());
+        return opened ? 1 : 0;
+    }
+    std::fprintf(stderr, "[nightcap] NSWorkspace openURL ignored scheme=%s\n", scheme.c_str());
+    return 0;
 }
 signed char workspace_open_with(Id, Sel, Id, Id) { return 0; }
 
 Id running_none(Class, Sel, Id) { return array_from({}); }
 Id running_current(Class cls, Sel) {
-  static Id app = objc::retain(fresh(cls));
-  return app;
+    static Id app = objc::retain(fresh(cls));
+    return app;
 }
 std::int32_t running_pid(Id, Sel) { return getpid(); }
 Id running_bundle_id(Id, Sel) { return msg(cmsg(g_classes.bundle, "mainBundle"), "bundleIdentifier"); }
-Id running_name(Id, Sel) { return msg(cmsg(g_classes.bundle, "mainBundle"), "objectForInfoDictionaryKey:", constant_string("CFBundleName")); }
+Id running_name(Id, Sel) {
+    return msg(cmsg(g_classes.bundle, "mainBundle"), "objectForInfoDictionaryKey:", constant_string("CFBundleName"));
+}
 
 Id alert_add_button(Id self, Sel, Id title) {
-  Id button = fresh_in("NSButton");
-  set_object_prop(button, "title", title);
-  Id buttons = object_prop(self, "buttons");
-  if (buttons == nullptr) {
-    buttons = msg(cmsg(g_classes.mutable_array, "alloc"), "init");
-    set_object_prop(self, "buttons", buttons);
-    objc::release(buttons);
-  }
-  msg<void>(buttons, "addObject:", button);
-  return button;
+    Id button = fresh_in("NSButton");
+    set_object_prop(button, "title", title);
+    Id buttons = object_prop(self, "buttons");
+    if (buttons == nullptr) {
+        buttons = msg(cmsg(g_classes.mutable_array, "alloc"), "init");
+        set_object_prop(self, "buttons", buttons);
+        objc::release(buttons);
+    }
+    msg<void>(buttons, "addObject:", button);
+    return button;
 }
-Id alert_buttons(Id self, Sel) { return object_prop(self, "buttons") != nullptr ? object_prop(self, "buttons") : array_from({}); }
+Id alert_buttons(Id self, Sel) {
+    return object_prop(self, "buttons") != nullptr ? object_prop(self, "buttons") : array_from({});
+}
 std::string text_prop(Id object, const char* name) {
-  Id text = object != nullptr ? object_prop(object, name) : nullptr;
-  return text != nullptr ? utf8_of(text) : std::string();
+    Id text = object != nullptr ? object_prop(object, name) : nullptr;
+    return text != nullptr ? utf8_of(text) : std::string();
 }
 AlertRequest alert_request(Id self) {
-  AlertRequest alert{text_prop(self, "messageText"), text_prop(self, "informativeText"), {}};
-  const std::string accessory = text_prop(object_prop(self, "accessoryView"), "stringValue");
-  if (!accessory.empty()) alert.informative += (alert.informative.empty() ? "" : "\n\n") + accessory;
-  if (const auto* buttons = array_items(object_prop(self, "buttons")); buttons != nullptr) {
-    for (Id button : *buttons) alert.buttons.push_back(text_prop(button, "title"));
-  }
-  if (alert.buttons.empty()) alert.buttons.emplace_back("OK");
-  std::fprintf(stderr, "[nightcap] NSAlert: %s\n", alert.message.c_str());
-  return alert;
+    AlertRequest alert{text_prop(self, "messageText"), text_prop(self, "informativeText"), {}};
+    const std::string accessory = text_prop(object_prop(self, "accessoryView"), "stringValue");
+    if (!accessory.empty()) alert.informative += (alert.informative.empty() ? "" : "\n\n") + accessory;
+    if (const auto* buttons = array_items(object_prop(self, "buttons")); buttons != nullptr) {
+        for (Id button : *buttons) alert.buttons.push_back(text_prop(button, "title"));
+    }
+    if (alert.buttons.empty()) alert.buttons.emplace_back("OK");
+    std::fprintf(stderr, "[nightcap] NSAlert: %s\n", alert.message.c_str());
+    return alert;
 }
 std::int64_t alert_answer(AlertHandler handler, const AlertRequest& alert) {
-  const std::optional<std::size_t> picked = handler != nullptr ? handler(alert) : std::nullopt;
-  if (!picked || *picked >= alert.buttons.size()) return kAlertFirstButton;
-  return kAlertFirstButton + static_cast<std::int64_t>(*picked);
+    const std::optional<std::size_t> picked = handler != nullptr ? handler(alert) : std::nullopt;
+    if (!picked || *picked >= alert.buttons.size()) return kAlertFirstButton;
+    return kAlertFirstButton + static_cast<std::int64_t>(*picked);
 }
 std::int64_t alert_run(Id self, Sel) {
-  const AlertRequest alert = alert_request(self);
-  const AlertHandler ask = g_alert_handler.load();
-  if (ask == nullptr) return kAlertFirstButton;
-  std::atomic<bool> done{false};
-  std::int64_t answer = kAlertFirstButton;
-  std::thread worker([&] {
-    answer = alert_answer(ask, alert);
-    done.store(true, std::memory_order_release);
-    appkit_backend().wake();
-  });
-  app_wait_modal(done);
-  worker.join();
-  return answer;
+    const AlertRequest alert = alert_request(self);
+    const AlertHandler ask = g_alert_handler.load();
+    if (ask == nullptr) return kAlertFirstButton;
+    std::atomic<bool> done{false};
+    std::int64_t answer = kAlertFirstButton;
+    std::thread worker([&] {
+        answer = alert_answer(ask, alert);
+        done.store(true, std::memory_order_release);
+        appkit_backend().wake();
+    });
+    app_wait_modal(done);
+    worker.join();
+    return answer;
 }
 struct SheetAnswer {
-  void* block;
-  std::int64_t answer;
+    void* block;
+    std::int64_t answer;
 };
 void sheet_answered(void* context) {
-  auto* sheet = static_cast<SheetAnswer*>(context);
-  call_block<void, std::int64_t>(sheet->block, sheet->answer);
-  block_release(sheet->block);
-  delete sheet;
+    auto* sheet = static_cast<SheetAnswer*>(context);
+    call_block<void, std::int64_t>(sheet->block, sheet->answer);
+    block_release(sheet->block);
+    delete sheet;
 }
 void alert_sheet(Id self, Sel, Id, const void* handler) {
-  AlertRequest alert = alert_request(self);
-  const AlertHandler ask = g_alert_handler.load();
-  if (ask == nullptr) {
-    if (handler != nullptr) call_block<void, std::int64_t>(handler, kAlertFirstButton);
-    return;
-  }
-  void* block = handler != nullptr ? block_copy(handler) : nullptr;
-  std::thread([ask, alert = std::move(alert), block] {
-    const std::int64_t answer = alert_answer(ask, alert);
-    if (block != nullptr) queue_async_f(main_queue_object(), new SheetAnswer{block, answer}, sheet_answered);
-  }).detach();
+    AlertRequest alert = alert_request(self);
+    const AlertHandler ask = g_alert_handler.load();
+    if (ask == nullptr) {
+        if (handler != nullptr) call_block<void, std::int64_t>(handler, kAlertFirstButton);
+        return;
+    }
+    void* block = handler != nullptr ? block_copy(handler) : nullptr;
+    std::thread([ask, alert = std::move(alert), block] {
+        const std::int64_t answer = alert_answer(ask, alert);
+        if (block != nullptr) queue_async_f(main_queue_object(), new SheetAnswer{block, answer}, sheet_answered);
+    }).detach();
 }
 Id panel_open(Class cls, Sel) { return keep(fresh(cls)); }
 std::int64_t panel_run(Id, Sel) { return 0; }
 void panel_begin(Id, Sel, const void* handler) {
-  if (handler != nullptr) call_block<void, std::int64_t>(handler, 0);
+    if (handler != nullptr) call_block<void, std::int64_t>(handler, 0);
 }
 void animation_group(Class, Sel, const void* changes, const void* completion) {
-  if (changes != nullptr) call_block<void, Id>(changes, fresh_in("NSAnimationContext"));
-  if (completion != nullptr) call_block<void>(completion);
+    if (changes != nullptr) call_block<void, Id>(changes, fresh_in("NSAnimationContext"));
+    if (completion != nullptr) call_block<void>(completion);
 }
 Id animation_current(Class cls, Sel) {
-  static Id context = objc::retain(fresh(cls));
-  return context;
+    static Id context = objc::retain(fresh(cls));
+    return context;
 }
 Id appearance_current(Class cls, Sel) {
-  static Id appearance = objc::retain(fresh(cls));
-  return appearance;
+    static Id appearance = objc::retain(fresh(cls));
+    return appearance;
 }
 Id appearance_named(Class cls, Sel, Id) { return appearance_current(cls, nullptr); }
 std::atomic<appkit::Appearance> g_appearance{appkit::Appearance::kLight};
 const char* appearance_constant() {
-  return g_appearance.load(std::memory_order_relaxed) == appkit::Appearance::kDark ? "NSAppearanceNameDarkAqua"
-                                                                                   : "NSAppearanceNameAqua";
+    return g_appearance.load(std::memory_order_relaxed) == appkit::Appearance::kDark ? "NSAppearanceNameDarkAqua"
+                                                                                     : "NSAppearanceNameAqua";
 }
 Id appearance_name(Id, Sel) { return constant_string(appearance_constant()); }
 Id appearance_best_match(Id, Sel, Id names) {
-  const auto* items = array_items(names);
-  if (items == nullptr) return nullptr;
-  for (std::string_view wanted : {std::string_view(appearance_constant()), std::string_view("NSAppearanceNameAqua")}) {
-    for (Id name : *items) {
-      if (utf8_of(name) == wanted) return name;
+    const auto* items = array_items(names);
+    if (items == nullptr) return nullptr;
+    for (std::string_view wanted :
+         {std::string_view(appearance_constant()), std::string_view("NSAppearanceNameAqua")}) {
+        for (Id name : *items) {
+            if (utf8_of(name) == wanted) return name;
+        }
     }
-  }
-  return items->empty() ? nullptr : items->front();
+    return items->empty() ? nullptr : items->front();
 }
 
 Id button_make(Class cls, Sel, Id image, Id target, Sel action) {
-  Id button = keep(fresh(cls));
-  set_object_prop(button, "image", image);
-  set_object_prop(button, "target", target);
-  set_number_prop(button, "action", static_cast<double>(reinterpret_cast<std::uintptr_t>(action)));
-  return button;
+    Id button = keep(fresh(cls));
+    set_object_prop(button, "image", image);
+    set_object_prop(button, "target", target);
+    set_number_prop(button, "action", static_cast<double>(reinterpret_cast<std::uintptr_t>(action)));
+    return button;
 }
 Id label_make(Class cls, Sel, Id text) {
-  Id label = keep(fresh(cls));
-  set_object_prop(label, "stringValue", text);
-  return label;
+    Id label = keep(fresh(cls));
+    set_object_prop(label, "stringValue", text);
+    return label;
 }
 std::int32_t text_int_value(Id self, Sel) { return static_cast<std::int32_t>(number_prop(self, "doubleValue")); }
 std::int64_t text_integer_value(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "doubleValue")); }
 void stack_add_view(Id self, Sel, Id view, std::int64_t) { msg<void>(self, "addSubview:", view); }
 std::u16string text_of(Id self) {
-  Id string = object_prop(self, "string");
-  return string != nullptr ? utf16_of(string) : std::u16string();
+    Id string = object_prop(self, "string");
+    return string != nullptr ? utf16_of(string) : std::u16string();
 }
 NSRange text_selected_range(Id self, Sel) {
-  return NSRange{static_cast<std::uint64_t>(number_prop(self, "selectionLocation")),
-                 static_cast<std::uint64_t>(number_prop(self, "selectionLength"))};
+    return NSRange{
+        static_cast<std::uint64_t>(number_prop(self, "selectionLocation")),
+        static_cast<std::uint64_t>(number_prop(self, "selectionLength"))};
 }
 void text_select(Id self, std::size_t location, std::size_t length) {
-  set_number_prop(self, "selectionLocation", static_cast<double>(location));
-  set_number_prop(self, "selectionLength", static_cast<double>(length));
+    set_number_prop(self, "selectionLocation", static_cast<double>(location));
+    set_number_prop(self, "selectionLength", static_cast<double>(length));
 }
 void text_notify(Id self, const char* name, const char* delegate_selector) {
-  Id note = cmsg(g_classes.notification, "notificationWithName:object:userInfo:", constant_string(name), self, static_cast<Id>(nullptr));
-  Id delegate = object_prop(self, "delegate");
-  if (responds(delegate, delegate_selector)) msg<void>(delegate, delegate_selector, note);
+    Id note = cmsg(g_classes.notification, "notificationWithName:object:userInfo:", constant_string(name), self,
+                   static_cast<Id>(nullptr));
+    Id delegate = object_prop(self, "delegate");
+    if (responds(delegate, delegate_selector)) msg<void>(delegate, delegate_selector, note);
 }
 bool text_has_marked(Id self) { return number_prop(self, "markedText") != 0; }
 void text_mark(Id self, std::size_t location, std::size_t length) {
-  set_number_prop(self, "markedText", length > 0 ? 1 : 0);
-  set_number_prop(self, "markedLocation", static_cast<double>(location));
-  set_number_prop(self, "markedLength", static_cast<double>(length));
+    set_number_prop(self, "markedText", length > 0 ? 1 : 0);
+    set_number_prop(self, "markedLocation", static_cast<double>(location));
+    set_number_prop(self, "markedLength", static_cast<double>(length));
 }
 void text_unmark_state(Id self) { text_mark(self, 0, 0); }
 NSRange text_marked_range(Id self, Sel) {
-  if (!text_has_marked(self)) return NSRange{kNotFound, 0};
-  return NSRange{static_cast<std::uint64_t>(number_prop(self, "markedLocation")),
-                 static_cast<std::uint64_t>(number_prop(self, "markedLength"))};
+    if (!text_has_marked(self)) return NSRange{kNotFound, 0};
+    return NSRange{
+        static_cast<std::uint64_t>(number_prop(self, "markedLocation")),
+        static_cast<std::uint64_t>(number_prop(self, "markedLength"))};
 }
 signed char text_has_marked_text(Id self, Sel) { return text_has_marked(self) ? 1 : 0; }
 NSRange text_clamp(NSRange range, std::size_t size) {
-  const std::size_t location = std::min<std::size_t>(range.location, size);
-  return NSRange{location, std::min<std::size_t>(range.length, size - location)};
+    const std::size_t location = std::min<std::size_t>(range.location, size);
+    return NSRange{location, std::min<std::size_t>(range.length, size - location)};
 }
 NSRange text_target(Id self, NSRange replacement) {
-  const std::size_t size = text_of(self).size();
-  if (replacement.location != kNotFound) return text_clamp(replacement, size);
-  if (text_has_marked(self)) return text_clamp(text_marked_range(self, nullptr), size);
-  return text_clamp(text_selected_range(self, nullptr), size);
+    const std::size_t size = text_of(self).size();
+    if (replacement.location != kNotFound) return text_clamp(replacement, size);
+    if (text_has_marked(self)) return text_clamp(text_marked_range(self, nullptr), size);
+    return text_clamp(text_selected_range(self, nullptr), size);
 }
 Id text_plain(Id string) { return string != nullptr && responds(string, "string") ? msg(string, "string") : string; }
 void text_set_selected_range(Id self, Sel, NSRange range) {
-  const NSRange clamped = text_clamp(range, text_of(self).size());
-  text_select(self, clamped.location, clamped.length);
-  text_notify(self, "NSTextViewDidChangeSelectionNotification", "textViewDidChangeSelection:");
+    const NSRange clamped = text_clamp(range, text_of(self).size());
+    text_select(self, clamped.location, clamped.length);
+    text_notify(self, "NSTextViewDidChangeSelectionNotification", "textViewDidChangeSelection:");
 }
 Id text_string(Id self, Sel) {
-  Id string = object_prop(self, "string");
-  return string != nullptr ? string : constant_string("");
+    Id string = object_prop(self, "string");
+    return string != nullptr ? string : constant_string("");
 }
 void text_set_string(Id self, Sel, Id string) {
-  set_object_prop(self, "string", string != nullptr ? keep(new_string(utf16_of(string))) : nullptr);
-  text_unmark_state(self);
-  text_select(self, text_of(self).size(), 0);
+    set_object_prop(self, "string", string != nullptr ? keep(new_string(utf16_of(string))) : nullptr);
+    text_unmark_state(self);
+    text_select(self, text_of(self).size(), 0);
 }
 void text_replace(Id self, Sel, NSRange range, Id with) {
-  std::u16string text = text_of(self);
-  const NSRange target = text_clamp(range, text.size());
-  const std::u16string insert = with != nullptr ? utf16_of(with) : std::u16string();
-  text.replace(target.location, target.length, insert);
-  set_object_prop(self, "string", keep(new_string(text)));
-  text_select(self, target.location + insert.size(), 0);
-  text_notify(self, "NSTextDidChangeNotification", "textDidChange:");
-  text_notify(self, "NSTextViewDidChangeSelectionNotification", "textViewDidChangeSelection:");
+    std::u16string text = text_of(self);
+    const NSRange target = text_clamp(range, text.size());
+    const std::u16string insert = with != nullptr ? utf16_of(with) : std::u16string();
+    text.replace(target.location, target.length, insert);
+    set_object_prop(self, "string", keep(new_string(text)));
+    text_select(self, target.location + insert.size(), 0);
+    text_notify(self, "NSTextDidChangeNotification", "textDidChange:");
+    text_notify(self, "NSTextViewDidChangeSelectionNotification", "textViewDidChangeSelection:");
 }
 Id text_substring(Id, Sel, NSRange, NSRange*) { return nullptr; }
 void text_insert_replacing(Id self, Sel, Id string, NSRange replacement) {
-  if (string == nullptr) return;
-  const NSRange target = text_target(self, replacement);
-  text_unmark_state(self);
-  msg<void>(self, "replaceCharactersInRange:withString:", target, text_plain(string));
-  text_input_caret_moved(self);
+    if (string == nullptr) return;
+    const NSRange target = text_target(self, replacement);
+    text_unmark_state(self);
+    msg<void>(self, "replaceCharactersInRange:withString:", target, text_plain(string));
+    text_input_caret_moved(self);
 }
 void text_insert(Id self, Sel, Id string) { text_insert_replacing(self, nullptr, string, NSRange{kNotFound, 0}); }
 void text_delete_backward(Id self, Sel, Id) {
-  NSRange range = text_selected_range(self, nullptr);
-  if (range.length == 0) {
-    if (range.location == 0) return;
-    range = NSRange{range.location - 1, 1};
-  }
-  msg<void>(self, "replaceCharactersInRange:withString:", range, constant_string(""));
+    NSRange range = text_selected_range(self, nullptr);
+    if (range.length == 0) {
+        if (range.location == 0) return;
+        range = NSRange{range.location - 1, 1};
+    }
+    msg<void>(self, "replaceCharactersInRange:withString:", range, constant_string(""));
 }
 void text_set_marked_text(Id self, Sel, Id string, NSRange selected, NSRange replacement) {
-  const std::u16string marked = string != nullptr ? utf16_of(text_plain(string)) : std::u16string();
-  const NSRange target = text_target(self, replacement);
-  std::u16string text = text_of(self);
-  text.replace(target.location, target.length, marked);
-  set_object_prop(self, "string", keep(new_string(text)));
-  text_mark(self, target.location, marked.size());
-  const NSRange inside = text_clamp(selected, marked.size());
-  text_select(self, target.location + inside.location, inside.length);
-  text_notify(self, "NSTextDidChangeNotification", "textDidChange:");
-  text_notify(self, "NSTextViewDidChangeSelectionNotification", "textViewDidChangeSelection:");
-  text_input_caret_moved(self);
+    const std::u16string marked = string != nullptr ? utf16_of(text_plain(string)) : std::u16string();
+    const NSRange target = text_target(self, replacement);
+    std::u16string text = text_of(self);
+    text.replace(target.location, target.length, marked);
+    set_object_prop(self, "string", keep(new_string(text)));
+    text_mark(self, target.location, marked.size());
+    const NSRange inside = text_clamp(selected, marked.size());
+    text_select(self, target.location + inside.location, inside.length);
+    text_notify(self, "NSTextDidChangeNotification", "textDidChange:");
+    text_notify(self, "NSTextViewDidChangeSelectionNotification", "textViewDidChangeSelection:");
+    text_input_caret_moved(self);
 }
 void text_unmark(Id self, Sel) { text_unmark_state(self); }
 signed char text_is_editable(Id self, Sel) { return number_prop(self, "uneditable") == 0 ? 1 : 0; }
 void text_set_editable(Id self, Sel, signed char editable) {
-  set_number_prop(self, "uneditable", editable != 0 ? 0 : 1);
-  text_input_focus_changed();
+    set_number_prop(self, "uneditable", editable != 0 ? 0 : 1);
+    text_input_focus_changed();
 }
 Rect text_first_rect(Id self, Sel, NSRange, NSRange* actual) {
-  if (actual != nullptr) *actual = text_selected_range(self, nullptr);
-  Rect rect = msg<Rect>(self, "convertRect:toView:", Rect{{0, 0}, S(self).frame.size}, static_cast<Id>(nullptr));
-  if (Id window = S(self).window) rect.origin = window_to_screen(window, rect.origin);
-  return rect;
+    if (actual != nullptr) *actual = text_selected_range(self, nullptr);
+    Rect rect = msg<Rect>(self, "convertRect:toView:", Rect{{0, 0}, S(self).frame.size}, static_cast<Id>(nullptr));
+    if (Id window = S(self).window) rect.origin = window_to_screen(window, rect.origin);
+    return rect;
 }
 Id text_valid_attributes(Id, Sel) { return array_from({}); }
 // interpretKeyEvents: without key bindings: printable text is inserted, Delete
 // deletes backward, and every other key is left to the responder.
 void text_interpret(Id self, Sel, Id events) {
-  if (text_has_marked(self)) return;
-  const std::vector<Id>* list = array_items(events);
-  if (list == nullptr) return;
-  for (Id event : *list) {
-    const std::u16string chars = utf16_of(msg(event, "characters"));
-    if (msg<std::int64_t>(event, "keyCode") == 51 || chars == u"\x7f" || chars == u"\b") {
-      msg<void>(self, "deleteBackward:", static_cast<Id>(nullptr));
-      continue;
+    if (text_has_marked(self)) return;
+    const std::vector<Id>* list = array_items(events);
+    if (list == nullptr) return;
+    for (Id event : *list) {
+        const std::u16string chars = utf16_of(msg(event, "characters"));
+        if (msg<std::int64_t>(event, "keyCode") == 51 || chars == u"\x7f" || chars == u"\b") {
+            msg<void>(self, "deleteBackward:", static_cast<Id>(nullptr));
+            continue;
+        }
+        const bool printable = !chars.empty() && std::all_of(chars.begin(), chars.end(), [](char16_t c) {
+            return c >= 0x20 && c != 0x7f && (c < 0xf700 || c > 0xf8ff);
+        });
+        if (printable) msg<void>(self, "insertText:", keep(new_string(chars)));
     }
-    const bool printable = !chars.empty() && std::all_of(chars.begin(), chars.end(), [](char16_t c) {
-      return c >= 0x20 && c != 0x7f && (c < 0xf700 || c > 0xf8ff);
-    });
-    if (printable) msg<void>(self, "insertText:", keep(new_string(chars)));
-  }
 }
 void text_key_down(Id self, Sel, Id event) { msg<void>(self, "interpretKeyEvents:", array_from({event})); }
 // The clipboard's text goes in as typed text would, so the delegate hears of it the same way.
 void text_paste(Id self, Sel, Id) {
-  if (msg<signed char>(self, "isEditable") == 0) return;
-  const std::string text = appkit_backend().clipboard();
-  if (!text.empty()) msg<void>(self, "insertText:", string_utf8(text));
+    if (msg<signed char>(self, "isEditable") == 0) return;
+    const std::string text = appkit_backend().clipboard();
+    if (!text.empty()) msg<void>(self, "insertText:", string_utf8(text));
 }
 
 Id tracking_init(Id self, Sel, Rect rect, std::uint64_t options, Id owner, Id info) {
-  slot(self, "rect").v[0] = rect.origin.x;
-  set_number_prop(self, "options", static_cast<double>(options));
-  set_object_prop(self, "owner", owner);
-  set_object_prop(self, "userInfo", info);
-  return self;
+    slot(self, "rect").v[0] = rect.origin.x;
+    set_number_prop(self, "options", static_cast<double>(options));
+    set_object_prop(self, "owner", owner);
+    set_object_prop(self, "userInfo", info);
+    return self;
 }
 
-Id constraint_make(Class cls, Sel, Id first, std::int64_t, std::int64_t, Id second, std::int64_t, double multiplier, double constant) {
-  Id constraint = keep(fresh(cls));
-  set_object_prop(constraint, "firstItem", first);
-  set_object_prop(constraint, "secondItem", second);
-  set_number_prop(constraint, "multiplier", multiplier);
-  set_number_prop(constraint, "constant", constant);
-  return constraint;
+Id constraint_make(Class cls, Sel, Id first, std::int64_t, std::int64_t, Id second, std::int64_t, double multiplier,
+                   double constant) {
+    Id constraint = keep(fresh(cls));
+    set_object_prop(constraint, "firstItem", first);
+    set_object_prop(constraint, "secondItem", second);
+    set_number_prop(constraint, "multiplier", multiplier);
+    set_number_prop(constraint, "constant", constant);
+    return constraint;
 }
 void constraints_activate(Class, Sel, Id) {}
 
@@ -478,195 +496,239 @@ void constraints_activate(Class, Sel, Id) {}
 void rect_fill(Rect) {}
 
 void define_misc() {
-  Class root = &objc::g_nsobject_class;
-  const auto value_class = [&](const char* name) {
-    Builder b(name, root);
-    b.ivar("_impl").method("dealloc", ak_dealloc);
-    add_fallback(b);
-    return b;
-  };
+    Class root = &objc::g_nsobject_class;
+    const auto value_class = [&](const char* name) {
+        Builder b(name, root);
+        b.ivar("_impl").method("dealloc", ak_dealloc);
+        add_fallback(b);
+        return b;
+    };
 
-  Builder color = value_class("NSColor");
-  color.cmethod("clearColor", color_clear)
-      .cmethod("blackColor", color_black)
-      .cmethod("whiteColor", color_white)
-      .cmethod("windowBackgroundColor", color_window)
-      .cmethod("controlBackgroundColor", color_window)
-      .cmethod("colorWithRed:green:blue:alpha:", color_rgb)
-      .cmethod("colorWithSRGBRed:green:blue:alpha:", color_rgb)
-      .method("redComponent", color_red)
-      .method("greenComponent", color_green)
-      .method("blueComponent", color_blue)
-      .method("alphaComponent", color_alpha);
-  color.finish();
+    Builder color = value_class("NSColor");
+    color.cmethod("clearColor", color_clear)
+        .cmethod("blackColor", color_black)
+        .cmethod("whiteColor", color_white)
+        .cmethod("windowBackgroundColor", color_window)
+        .cmethod("controlBackgroundColor", color_window)
+        .cmethod("colorWithRed:green:blue:alpha:", color_rgb)
+        .cmethod("colorWithSRGBRed:green:blue:alpha:", color_rgb)
+        .method("redComponent", color_red)
+        .method("greenComponent", color_green)
+        .method("blueComponent", color_blue)
+        .method("alphaComponent", color_alpha);
+    color.finish();
 
-  Builder font = value_class("NSFont");
-  font.cmethod("fontWithName:size:", font_make)
-      .cmethod("systemFontOfSize:", font_system)
-      .cmethod("boldSystemFontOfSize:", font_system)
-      .method("familyName", font_family)
-      .method("pointSize", font_size);
-  font.finish();
+    Builder font = value_class("NSFont");
+    font.cmethod("fontWithName:size:", font_make)
+        .cmethod("systemFontOfSize:", font_system)
+        .cmethod("boldSystemFontOfSize:", font_system)
+        .method("familyName", font_family)
+        .method("pointSize", font_size);
+    font.finish();
 
-  Builder image = value_class("NSImage");
-  image.method("initWithSize:", image_init_size)
-      .method("size", image_size)
-      .method("addRepresentation:", image_add_rep)
-      .method("drawInRect:fromRect:operation:fraction:", image_draw)
-      .cmethod("imageNamed:", image_named)
-      .cmethod("imageWithSize:flipped:drawingHandler:", image_with_handler);
-  define_props(image, {{"template", 'b', "isTemplate"}});
-  image.finish();
+    Builder image = value_class("NSImage");
+    image.method("initWithSize:", image_init_size)
+        .method("size", image_size)
+        .method("addRepresentation:", image_add_rep)
+        .method("drawInRect:fromRect:operation:fraction:", image_draw)
+        .cmethod("imageNamed:", image_named)
+        .cmethod("imageWithSize:flipped:drawingHandler:", image_with_handler);
+    define_props(image, {{"template", 'b', "isTemplate"}});
+    image.finish();
 
-  Builder bitmap = value_class("NSBitmapImageRep");
-  bitmap
-      .method("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:"
-              "bitmapFormat:bytesPerRow:bitsPerPixel:",
-              bitmap_init)
-      .method("bitmapData", bitmap_data)
-      .method("pixelsWide", bitmap_wide)
-      .method("pixelsHigh", bitmap_high)
-      .method("size", bitmap_size);
-  bitmap.finish();
+    Builder bitmap = value_class("NSBitmapImageRep");
+    bitmap
+        .method(
+            "initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:"
+            "colorSpaceName:"
+            "bitmapFormat:bytesPerRow:bitsPerPixel:",
+            bitmap_init)
+        .method("bitmapData", bitmap_data)
+        .method("pixelsWide", bitmap_wide)
+        .method("pixelsHigh", bitmap_high)
+        .method("size", bitmap_size);
+    bitmap.finish();
 
-  Builder cursor = value_class("NSCursor");
-  for (const char* name : {"arrowCursor", "IBeamCursor", "pointingHandCursor", "crosshairCursor", "openHandCursor", "closedHandCursor",
-                           "resizeLeftRightCursor", "resizeUpDownCursor", "operationNotAllowedCursor"}) {
-    cursor.cmethod(name, cursor_shared);
-  }
-  cursor.cmethod("currentCursor", cursor_current);
-  cursor.cmethod("hide", cursor_hide).cmethod("unhide", cursor_unhide).method("initWithImage:hotSpot:", cursor_init);
-  cursor.method("set", cursor_set).method("push", cursor_set).method("pop", noop);
-  cursor.finish();
+    Builder cursor = value_class("NSCursor");
+    for (const char* name :
+         {"arrowCursor", "IBeamCursor", "pointingHandCursor", "crosshairCursor", "openHandCursor", "closedHandCursor",
+          "resizeLeftRightCursor", "resizeUpDownCursor", "operationNotAllowedCursor"}) {
+        cursor.cmethod(name, cursor_shared);
+    }
+    cursor.cmethod("currentCursor", cursor_current);
+    cursor.cmethod("hide", cursor_hide).cmethod("unhide", cursor_unhide).method("initWithImage:hotSpot:", cursor_init);
+    cursor.method("set", cursor_set).method("push", cursor_set).method("pop", noop);
+    cursor.finish();
 
-  Builder pasteboard = value_class("NSPasteboard");
-  pasteboard.cmethod("generalPasteboard", pasteboard_general)
-      .method("clearContents", pasteboard_clear)
-      .method("setString:forType:", pasteboard_set_string)
-      .method("stringForType:", pasteboard_string)
-      .method("writeObjects:", pasteboard_write);
-  pasteboard.finish();
+    Builder pasteboard = value_class("NSPasteboard");
+    pasteboard.cmethod("generalPasteboard", pasteboard_general)
+        .method("clearContents", pasteboard_clear)
+        .method("setString:forType:", pasteboard_set_string)
+        .method("stringForType:", pasteboard_string)
+        .method("writeObjects:", pasteboard_write);
+    pasteboard.finish();
 
-  Builder workspace = value_class("NSWorkspace");
-  workspace.cmethod("sharedWorkspace", workspace_shared)
-      .method("openURL:", workspace_open_url)
-      .method("openFile:withApplication:", workspace_open_with)
-      .method("URLForApplicationToOpenURL:", nil_object_arg);
-  workspace.finish();
+    Builder workspace = value_class("NSWorkspace");
+    workspace.cmethod("sharedWorkspace", workspace_shared)
+        .method("openURL:", workspace_open_url)
+        .method("openFile:withApplication:", workspace_open_with)
+        .method("URLForApplicationToOpenURL:", nil_object_arg);
+    workspace.finish();
 
-  Builder running = value_class("NSRunningApplication");
-  running.cmethod("runningApplicationsWithBundleIdentifier:", running_none)
-      .cmethod("currentApplication", running_current)
-      .method("processIdentifier", running_pid)
-      .method("bundleIdentifier", running_bundle_id)
-      .method("localizedName", running_name);
-  running.finish();
+    Builder running = value_class("NSRunningApplication");
+    running.cmethod("runningApplicationsWithBundleIdentifier:", running_none)
+        .cmethod("currentApplication", running_current)
+        .method("processIdentifier", running_pid)
+        .method("bundleIdentifier", running_bundle_id)
+        .method("localizedName", running_name);
+    running.finish();
 
-  Builder tracking = value_class("NSTrackingArea");
-  tracking.method("initWithRect:options:owner:userInfo:", tracking_init);
-  tracking.finish();
+    Builder tracking = value_class("NSTrackingArea");
+    tracking.method("initWithRect:options:owner:userInfo:", tracking_init);
+    tracking.finish();
 
-  Builder alert = value_class("NSAlert");
-  alert.method("init", self_init)
-      .method("addButtonWithTitle:", alert_add_button)
-      .method("buttons", alert_buttons)
-      .method("runModal", alert_run)
-      .method("beginSheetModalForWindow:completionHandler:", alert_sheet);
-  define_props(alert, {{"messageText", '@'}, {"informativeText", '@'}, {"alertStyle", 'i'}, {"accessoryView", '@'}});
-  alert.finish();
+    Builder alert = value_class("NSAlert");
+    alert.method("init", self_init)
+        .method("addButtonWithTitle:", alert_add_button)
+        .method("buttons", alert_buttons)
+        .method("runModal", alert_run)
+        .method("beginSheetModalForWindow:completionHandler:", alert_sheet);
+    define_props(alert, {{"messageText", '@'}, {"informativeText", '@'}, {"alertStyle", 'i'}, {"accessoryView", '@'}});
+    alert.finish();
 
-  Builder save = value_class("NSSavePanel");
-  save.cmethod("savePanel", panel_open).method("runModal", panel_run).method("beginWithCompletionHandler:", panel_begin);
-  define_props(save, {{"allowedFileTypes", '@'}, {"nameFieldStringValue", '@'}, {"canCreateDirectories", 'b'}, {"URL", '@'}});
-  Class save_class = save.finish();
-  Builder open("NSOpenPanel", save_class);
-  open.cmethod("openPanel", panel_open);
-  define_props(open, {{"canChooseFiles", 'b'}, {"canChooseDirectories", 'b'}, {"allowsMultipleSelection", 'b'}, {"URLs", '@'}});
-  open.finish();
+    Builder save = value_class("NSSavePanel");
+    save.cmethod("savePanel", panel_open)
+        .method("runModal", panel_run)
+        .method("beginWithCompletionHandler:", panel_begin);
+    define_props(
+        save, {{"allowedFileTypes", '@'}, {"nameFieldStringValue", '@'}, {"canCreateDirectories", 'b'}, {"URL", '@'}});
+    Class save_class = save.finish();
+    Builder open("NSOpenPanel", save_class);
+    open.cmethod("openPanel", panel_open);
+    define_props(
+        open,
+        {{"canChooseFiles", 'b'}, {"canChooseDirectories", 'b'}, {"allowsMultipleSelection", 'b'}, {"URLs", '@'}});
+    open.finish();
 
-  Builder animation = value_class("NSAnimationContext");
-  animation.cmethod("runAnimationGroup:completionHandler:", animation_group).cmethod("currentContext", animation_current);
-  define_props(animation, {{"duration", 'd'}, {"timingFunction", '@'}});
-  animation.finish();
+    Builder animation = value_class("NSAnimationContext");
+    animation.cmethod("runAnimationGroup:completionHandler:", animation_group)
+        .cmethod("currentContext", animation_current);
+    define_props(animation, {{"duration", 'd'}, {"timingFunction", '@'}});
+    animation.finish();
 
-  Builder appearance = value_class("NSAppearance");
-  appearance.cmethod("currentAppearance", appearance_current)
-      .cmethod("appearanceNamed:", appearance_named)
-      .method("name", appearance_name)
-      .method("bestMatchFromAppearancesWithNames:", appearance_best_match);
-  appearance.finish();
+    Builder appearance = value_class("NSAppearance");
+    appearance.cmethod("currentAppearance", appearance_current)
+        .cmethod("appearanceNamed:", appearance_named)
+        .method("name", appearance_name)
+        .method("bestMatchFromAppearancesWithNames:", appearance_best_match);
+    appearance.finish();
 
-  Builder constraint = value_class("NSLayoutConstraint");
-  constraint.cmethod("constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:", constraint_make)
-      .cmethod("activateConstraints:", constraints_activate);
-  define_props(constraint, {{"constant", 'd'}, {"active", 'b', "isActive"}, {"priority", 'd'}});
-  constraint.finish();
+    Builder constraint = value_class("NSLayoutConstraint");
+    constraint.cmethod("constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:", constraint_make)
+        .cmethod("activateConstraints:", constraints_activate);
+    define_props(constraint, {{"constant", 'd'}, {"active", 'b', "isActive"}, {"priority", 'd'}});
+    constraint.finish();
 }
 
 void define_controls() {
-  Class view = objc::class_named("NSView");
+    Class view = objc::class_named("NSView");
 
-  Builder control("NSControl", view);
-  define_props(control, {{"target", '@'}, {"action", 'i'}, {"enabled", 'b', "isEnabled"}, {"font", '@'}, {"alignment", 'i'},
-                         {"stringValue", '@'}, {"doubleValue", 'd'}, {"tag", 'i'}});
-  control.method("intValue", text_int_value).method("integerValue", text_integer_value).method("sizeToFit", noop);
-  Class control_class = control.finish();
+    Builder control("NSControl", view);
+    define_props(control, {{"target", '@'},
+                           {"action", 'i'},
+                           {"enabled", 'b', "isEnabled"},
+                           {"font", '@'},
+                           {"alignment", 'i'},
+                           {"stringValue", '@'},
+                           {"doubleValue", 'd'},
+                           {"tag", 'i'}});
+    control.method("intValue", text_int_value).method("integerValue", text_integer_value).method("sizeToFit", noop);
+    Class control_class = control.finish();
 
-  Builder button("NSButton", control_class);
-  button.cmethod("buttonWithImage:target:action:", button_make).method("highlight:", noop_object);
-  define_props(button, {{"title", '@'}, {"image", '@'}, {"alternateImage", '@'}, {"bordered", 'b', "isBordered"}, {"bezelStyle", 'i'},
-                        {"buttonType", 'i'}, {"state", 'i'}, {"contentTintColor", '@'}, {"allowsMixedState", 'b'}});
-  button.finish();
+    Builder button("NSButton", control_class);
+    button.cmethod("buttonWithImage:target:action:", button_make).method("highlight:", noop_object);
+    define_props(button, {{"title", '@'},
+                          {"image", '@'},
+                          {"alternateImage", '@'},
+                          {"bordered", 'b', "isBordered"},
+                          {"bezelStyle", 'i'},
+                          {"buttonType", 'i'},
+                          {"state", 'i'},
+                          {"contentTintColor", '@'},
+                          {"allowsMixedState", 'b'}});
+    button.finish();
 
-  Builder field("NSTextField", control_class);
-  field.cmethod("labelWithString:", label_make);
-  define_props(field, {{"editable", 'b', "isEditable"}, {"selectable", 'b', "isSelectable"}, {"bezeled", 'b', "isBezeled"},
-                       {"drawsBackground", 'b'}, {"textColor", '@'}, {"backgroundColor", '@'}, {"placeholderString", '@'}});
-  Class field_class = field.finish();
-  Builder("NSSearchField", field_class).finish();
+    Builder field("NSTextField", control_class);
+    field.cmethod("labelWithString:", label_make);
+    define_props(field, {{"editable", 'b', "isEditable"},
+                         {"selectable", 'b', "isSelectable"},
+                         {"bezeled", 'b', "isBezeled"},
+                         {"drawsBackground", 'b'},
+                         {"textColor", '@'},
+                         {"backgroundColor", '@'},
+                         {"placeholderString", '@'}});
+    Class field_class = field.finish();
+    Builder("NSSearchField", field_class).finish();
 
-  Builder box("NSBox", view);
-  define_props(box, {{"boxType", 'i'}, {"fillColor", '@'}, {"borderColor", '@'}, {"transparent", 'b', "isTransparent"},
-                     {"contentViewMargins", 's'}, {"title", '@'}});
-  box.finish();
+    Builder box("NSBox", view);
+    define_props(box, {{"boxType", 'i'},
+                       {"fillColor", '@'},
+                       {"borderColor", '@'},
+                       {"transparent", 'b', "isTransparent"},
+                       {"contentViewMargins", 's'},
+                       {"title", '@'}});
+    box.finish();
 
-  Builder stack("NSStackView", view);
-  stack.method("addView:inGravity:", stack_add_view);
-  define_props(stack, {{"orientation", 'i'}, {"spacing", 'd'}, {"distribution", 'i'}, {"alignment", 'i'}, {"edgeInsets", 'e'},
-                       {"detachesHiddenViews", 'b'}});
-  stack.finish();
+    Builder stack("NSStackView", view);
+    stack.method("addView:inGravity:", stack_add_view);
+    define_props(stack, {{"orientation", 'i'},
+                         {"spacing", 'd'},
+                         {"distribution", 'i'},
+                         {"alignment", 'i'},
+                         {"edgeInsets", 'e'},
+                         {"detachesHiddenViews", 'b'}});
+    stack.finish();
 
-  Builder progress("NSProgressIndicator", view);
-  progress.method("startAnimation:", noop_object).method("stopAnimation:", noop_object);
-  define_props(progress, {{"indeterminate", 'b', "isIndeterminate"}, {"doubleValue", 'd'}, {"style", 'i'}, {"minValue", 'd'},
-                          {"maxValue", 'd'}, {"controlSize", 'i'}});
-  progress.finish();
+    Builder progress("NSProgressIndicator", view);
+    progress.method("startAnimation:", noop_object).method("stopAnimation:", noop_object);
+    define_props(progress, {{"indeterminate", 'b', "isIndeterminate"},
+                            {"doubleValue", 'd'},
+                            {"style", 'i'},
+                            {"minValue", 'd'},
+                            {"maxValue", 'd'},
+                            {"controlSize", 'i'}});
+    progress.finish();
 
-  Builder text("NSTextView", view);
-  text.method("selectedRange", text_selected_range)
-      .method("setSelectedRange:", text_set_selected_range)
-      .method("markedRange", text_marked_range)
-      .method("hasMarkedText", text_has_marked_text)
-      .method("setMarkedText:selectedRange:replacementRange:", text_set_marked_text)
-      .method("unmarkText", text_unmark)
-      .method("validAttributesForMarkedText", text_valid_attributes)
-      .method("firstRectForCharacterRange:actualRange:", text_first_rect)
-      .method("isEditable", text_is_editable)
-      .method("setEditable:", text_set_editable)
-      .method("string", text_string)
-      .method("setString:", text_set_string)
-      .method("replaceCharactersInRange:withString:", text_replace)
-      .method("insertText:", text_insert)
-      .method("paste:", text_paste)
-      .method("insertText:replacementRange:", text_insert_replacing)
-      .method("deleteBackward:", text_delete_backward)
-      .method("interpretKeyEvents:", text_interpret)
-      .method("keyDown:", text_key_down)
-      .method("acceptsFirstResponder", yes)
-      .method("attributedSubstringForProposedRange:actualRange:", text_substring);
-  define_props(text, {{"delegate", '@'}, {"selectable", 'b', "isSelectable"}, {"fieldEditor", 'b', "isFieldEditor"},
-                      {"font", '@'}, {"textColor", '@'}, {"drawsBackground", 'b'}, {"backgroundColor", '@'}});
-  text.finish();
+    Builder text("NSTextView", view);
+    text.method("selectedRange", text_selected_range)
+        .method("setSelectedRange:", text_set_selected_range)
+        .method("markedRange", text_marked_range)
+        .method("hasMarkedText", text_has_marked_text)
+        .method("setMarkedText:selectedRange:replacementRange:", text_set_marked_text)
+        .method("unmarkText", text_unmark)
+        .method("validAttributesForMarkedText", text_valid_attributes)
+        .method("firstRectForCharacterRange:actualRange:", text_first_rect)
+        .method("isEditable", text_is_editable)
+        .method("setEditable:", text_set_editable)
+        .method("string", text_string)
+        .method("setString:", text_set_string)
+        .method("replaceCharactersInRange:withString:", text_replace)
+        .method("insertText:", text_insert)
+        .method("paste:", text_paste)
+        .method("insertText:replacementRange:", text_insert_replacing)
+        .method("deleteBackward:", text_delete_backward)
+        .method("interpretKeyEvents:", text_interpret)
+        .method("keyDown:", text_key_down)
+        .method("acceptsFirstResponder", yes)
+        .method("attributedSubstringForProposedRange:actualRange:", text_substring);
+    define_props(text, {{"delegate", '@'},
+                        {"selectable", 'b', "isSelectable"},
+                        {"fieldEditor", 'b', "isFieldEditor"},
+                        {"font", '@'},
+                        {"textColor", '@'},
+                        {"drawsBackground", 'b'},
+                        {"backgroundColor", '@'}});
+    text.finish();
 }
 
 namespace {
@@ -675,87 +737,89 @@ Id g_text_input_view = nullptr;
 int g_text_input_window = 0;
 
 bool wants_text_input(Id responder) {
-  return responder != nullptr && is_kind(responder, objc::class_named("NSTextView")) &&
-         msg<signed char>(responder, "isEditable") != 0;
+    return responder != nullptr && is_kind(responder, objc::class_named("NSTextView")) &&
+           msg<signed char>(responder, "isEditable") != 0;
 }
 
 appkit::TextInputRect caret_rect(Id view, Id window) {
-  NSRange actual{kNotFound, 0};
-  const NSRange selected = msg<NSRange>(view, "selectedRange");
-  const Rect screen = msg<Rect>(view, "firstRectForCharacterRange:actualRange:", selected, &actual);
-  const Rect& frame = S(window).frame;
-  const Id content = S(window).content_view;
-  const double content_height = content != nullptr ? S(content).frame.size.height : frame.size.height;
-  appkit::TextInputRect out;
-  out.x = screen.origin.x - frame.origin.x;
-  out.y = content_height - (screen.origin.y - frame.origin.y) - screen.size.height;
-  out.width = screen.size.width;
-  out.height = screen.size.height;
-  return out;
+    NSRange actual{kNotFound, 0};
+    const NSRange selected = msg<NSRange>(view, "selectedRange");
+    const Rect screen = msg<Rect>(view, "firstRectForCharacterRange:actualRange:", selected, &actual);
+    const Rect& frame = S(window).frame;
+    const Id content = S(window).content_view;
+    const double content_height = content != nullptr ? S(content).frame.size.height : frame.size.height;
+    appkit::TextInputRect out;
+    out.x = screen.origin.x - frame.origin.x;
+    out.y = content_height - (screen.origin.y - frame.origin.y) - screen.size.height;
+    out.width = screen.size.width;
+    out.height = screen.size.height;
+    return out;
 }
 
 std::size_t utf16_units(std::string_view utf8, int code_points) {
-  std::size_t units = 0;
-  int seen = 0;
-  for (std::size_t i = 0; i < utf8.size() && (code_points < 0 || seen < code_points); ++seen) {
-    const auto lead = static_cast<unsigned char>(utf8[i]);
-    const std::size_t length = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
-    units += length == 4 ? 2 : 1;
-    i += length;
-  }
-  return units;
+    std::size_t units = 0;
+    int seen = 0;
+    for (std::size_t i = 0; i < utf8.size() && (code_points < 0 || seen < code_points); ++seen) {
+        const auto lead = static_cast<unsigned char>(utf8[i]);
+        const std::size_t length = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+        units += length == 4 ? 2 : 1;
+        i += length;
+    }
+    return units;
 }
 
 }
 
 void text_input_focus_changed() {
-  Id key = key_window();
-  Id responder = key != nullptr ? S(key).first_responder : nullptr;
-  Id wanted = wants_text_input(responder) ? responder : nullptr;
-  const int window = wanted != nullptr ? S(key).backend_id : 0;
-  if (wanted == g_text_input_view && window == g_text_input_window) return;
-  if (g_text_input_view != nullptr && g_text_input_window != 0) appkit_backend().stop_text_input(g_text_input_window);
-  g_text_input_view = wanted;
-  g_text_input_window = window;
-  if (wanted != nullptr && window != 0) appkit_backend().start_text_input(window, caret_rect(wanted, key));
+    Id key = key_window();
+    Id responder = key != nullptr ? S(key).first_responder : nullptr;
+    Id wanted = wants_text_input(responder) ? responder : nullptr;
+    const int window = wanted != nullptr ? S(key).backend_id : 0;
+    if (wanted == g_text_input_view && window == g_text_input_window) return;
+    if (g_text_input_view != nullptr && g_text_input_window != 0) appkit_backend().stop_text_input(g_text_input_window);
+    g_text_input_view = wanted;
+    g_text_input_window = window;
+    if (wanted != nullptr && window != 0) appkit_backend().start_text_input(window, caret_rect(wanted, key));
 }
 
 void text_input_caret_moved(Id view) {
-  if (view == nullptr || view != g_text_input_view || g_text_input_window == 0) return;
-  if (Id window = S(view).window) appkit_backend().start_text_input(g_text_input_window, caret_rect(view, window));
+    if (view == nullptr || view != g_text_input_view || g_text_input_window == 0) return;
+    if (Id window = S(view).window) appkit_backend().start_text_input(g_text_input_window, caret_rect(view, window));
 }
 
 void text_input_forget(Id object) {
-  if (object == nullptr || object != g_text_input_view) return;
-  if (g_text_input_window != 0) appkit_backend().stop_text_input(g_text_input_window);
-  g_text_input_view = nullptr;
-  g_text_input_window = 0;
+    if (object == nullptr || object != g_text_input_view) return;
+    if (g_text_input_window != 0) appkit_backend().stop_text_input(g_text_input_window);
+    g_text_input_view = nullptr;
+    g_text_input_window = 0;
 }
 
 void text_input_deliver(Id window, const appkit::RawEvent& event) {
-  Id target = window != nullptr ? S(window).first_responder : nullptr;
-  if (target == nullptr) return;
-  const NSRange nowhere{kNotFound, 0};
-  if (event.kind == appkit::EventKind::kTextInput) {
-    if (event.text.empty()) return;
-    if (responds(target, "insertText:replacementRange:")) {
-      msg<void>(target, "insertText:replacementRange:", string_utf8(event.text), nowhere);
-    } else if (responds(target, "insertText:")) {
-      msg<void>(target, "insertText:", string_utf8(event.text));
+    Id target = window != nullptr ? S(window).first_responder : nullptr;
+    if (target == nullptr) return;
+    const NSRange nowhere{kNotFound, 0};
+    if (event.kind == appkit::EventKind::kTextInput) {
+        if (event.text.empty()) return;
+        if (responds(target, "insertText:replacementRange:")) {
+            msg<void>(target, "insertText:replacementRange:", string_utf8(event.text), nowhere);
+        } else if (responds(target, "insertText:")) {
+            msg<void>(target, "insertText:", string_utf8(event.text));
+        }
+        return;
     }
-    return;
-  }
-  if (!responds(target, "setMarkedText:selectedRange:replacementRange:")) return;
-  if (event.text.empty() && responds(target, "hasMarkedText") && msg<signed char>(target, "hasMarkedText") == 0) return;
-  NSRange selected{utf16_units(event.text, -1), 0};
-  if (event.selection_start >= 0) {
-    const std::size_t start = utf16_units(event.text, event.selection_start);
-    const std::size_t end =
-        event.selection_length > 0 ? utf16_units(event.text, event.selection_start + event.selection_length) : start;
-    selected = NSRange{start, end - start};
-  }
-  msg<void>(target, "setMarkedText:selectedRange:replacementRange:", string_utf8(event.text), selected, nowhere);
-  if (event.text.empty() && responds(target, "unmarkText")) msg<void>(target, "unmarkText");
+    if (!responds(target, "setMarkedText:selectedRange:replacementRange:")) return;
+    if (event.text.empty() && responds(target, "hasMarkedText") && msg<signed char>(target, "hasMarkedText") == 0)
+        return;
+    NSRange selected{utf16_units(event.text, -1), 0};
+    if (event.selection_start >= 0) {
+        const std::size_t start = utf16_units(event.text, event.selection_start);
+        const std::size_t end = event.selection_length > 0
+                                    ? utf16_units(event.text, event.selection_start + event.selection_length)
+                                    : start;
+        selected = NSRange{start, end - start};
+    }
+    msg<void>(target, "setMarkedText:selectedRange:replacementRange:", string_utf8(event.text), selected, nowhere);
+    if (event.text.empty() && responds(target, "unmarkText")) msg<void>(target, "unmarkText");
 }
 
 }  // namespace nightcap::darwin::ak

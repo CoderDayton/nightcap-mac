@@ -16,8 +16,8 @@
 namespace nightcap::settings::fflags_internal {
 
 struct PresetsFile {
-  PresetState state;
-  std::optional<std::string> fflags_hash;
+    PresetState state;
+    std::optional<std::string> fflags_hash;
 };
 
 Result<PresetsFile> ParsePresetsFile(std::string_view text);

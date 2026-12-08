@@ -11,38 +11,45 @@ namespace {
 
 constexpr std::string_view kPairKeys[] = {"network.proxy_host", "network.proxy_port", "network.proxy_scheme"};
 constexpr std::string_view kSystemKeys[] = {"network.use_system_proxy", "network.proxy_host", "network.proxy_port"};
-constexpr std::string_view kLoginKeys[] = {"network.proxy_username", "network.proxy_password", "network.proxy_host",
-                                           "network.proxy_port"};
-constexpr std::string_view kValidKeys[] = {"network.proxy_host", "network.proxy_port", "network.proxy_scheme",
-                                           "network.proxy_username", "network.proxy_password"};
+constexpr std::string_view kLoginKeys[] = {
+    "network.proxy_username", "network.proxy_password", "network.proxy_host", "network.proxy_port"};
+constexpr std::string_view kValidKeys[] = {
+    "network.proxy_host", "network.proxy_port", "network.proxy_scheme", "network.proxy_username",
+    "network.proxy_password"};
 constexpr std::string_view kFleasionKeys[] = {
-    "integrations.fleasion.enabled", "integrations.fleasion.proxy_mode", "integrations.fleasion.proxy_port",
-    "network.use_system_proxy",      "network.proxy_host",               "network.proxy_port",
-    "network.proxy_scheme",          "network.proxy_username"};
+    "integrations.fleasion.enabled",
+    "integrations.fleasion.proxy_mode",
+    "integrations.fleasion.proxy_port",
+    "network.use_system_proxy",
+    "network.proxy_host",
+    "network.proxy_port",
+    "network.proxy_scheme",
+    "network.proxy_username"};
 
 bool PairHolds(const Settings& s) {
-  const NetworkSettings& n = s.network;
-  return n.proxy_host.has_value() == n.proxy_port.has_value() && (!n.proxy_scheme || n.proxy_host);
+    const NetworkSettings& n = s.network;
+    return n.proxy_host.has_value() == n.proxy_port.has_value() && (!n.proxy_scheme || n.proxy_host);
 }
 
 bool SystemHolds(const Settings& s) { return !(s.network.use_system_proxy && s.network.proxy_host.has_value()); }
 
 bool LoginHolds(const Settings& s) {
-  const NetworkSettings& n = s.network;
-  if (n.proxy_username.has_value() != n.proxy_password.has_value()) return false;
-  return !n.proxy_username || (n.proxy_host && !n.proxy_username->empty());
+    const NetworkSettings& n = s.network;
+    if (n.proxy_username.has_value() != n.proxy_password.has_value()) return false;
+    return !n.proxy_username || (n.proxy_host && !n.proxy_username->empty());
 }
 
 bool ValidHolds(const Settings& s) { return !s.network.proxy_host || FixedProxy(s.network).has_value(); }
 
 bool FleasionHolds(const Settings& s) {
-  const FleasionSettings& fleasion = s.fleasion;
-  if (!fleasion.enabled) return true;
-  if (s.network.use_system_proxy) return false;
-  if (!s.network.proxy_host) return true;
-  const std::optional<network::Proxy> fixed = FixedProxy(s.network);
-  return fleasion.proxy_mode == FleasionProxyMode::kEnvironment && fixed && fixed->host == "127.0.0.1" &&
-         fixed->port == fleasion.proxy_port && fixed->scheme == network::ProxyScheme::kHttp && fixed->username.empty();
+    const FleasionSettings& fleasion = s.fleasion;
+    if (!fleasion.enabled) return true;
+    if (s.network.use_system_proxy) return false;
+    if (!s.network.proxy_host) return true;
+    const std::optional<network::Proxy> fixed = FixedProxy(s.network);
+    return fleasion.proxy_mode == FleasionProxyMode::kEnvironment && fixed && fixed->host == "127.0.0.1" &&
+           fixed->port == fleasion.proxy_port && fixed->scheme == network::ProxyScheme::kHttp &&
+           fixed->username.empty();
 }
 
 constexpr CrossKeyRule kRules[] = {
@@ -71,10 +78,10 @@ bool CrossKeyRule::involves(std::string_view key) const { return std::ranges::fi
 std::span<const CrossKeyRule> CrossKeyRules() { return kRules; }
 
 const CrossKeyRule* BrokenCrossKeyRule(const Settings& settings) {
-  for (const CrossKeyRule& rule : kRules) {
-    if (!rule.holds(settings)) return &rule;
-  }
-  return nullptr;
+    for (const CrossKeyRule& rule : kRules) {
+        if (!rule.holds(settings)) return &rule;
+    }
+    return nullptr;
 }
 
 }

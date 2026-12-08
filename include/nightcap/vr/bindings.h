@@ -16,16 +16,16 @@ enum Hands : unsigned { kLeft = 1, kRight = 2, kBoth = 3 };
 
 // `component` follows /user/hand/<side>/, as in "input/trigger/value".
 struct Binding {
-  Action action;
-  Hands hands;
-  std::string_view component;
+    Action action;
+    Hands hands;
+    std::string_view component;
 };
 
 struct Profile {
-  std::string_view path;
-  // An instance extension the profile needs, or empty.
-  std::string_view extension;
-  std::span<const Binding> bindings;
+    std::string_view path;
+    // An instance extension the profile needs, or empty.
+    std::string_view extension;
+    std::span<const Binding> bindings;
 };
 
 std::span<const Profile> Profiles();

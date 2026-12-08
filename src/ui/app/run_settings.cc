@@ -22,47 +22,47 @@
 namespace nightcap::ui {
 
 int RunLauncher(const Arguments& arguments, int& argc, char** argv) {
-  QElapsedTimer started;
-  started.start();
-  // Left behind by a launcher that closed for the game: nothing loads until the game is gone.
-  if (arguments.after_game) {
-    const std::optional<instance::InstanceDir> game = instance::InstanceDir::from_environment();
-    if (!game) return kExitFailed;
-    instance::wait_for_game_end(*game, instance::kGameEndPoll, instance::kGameEndQuietPolls);
-  }
-  const runtime::ProcessEnvironment environment;
-  BackendOptions options = BackendOptions::FromEnvironment(environment);
-  // The game started from here gets the join as arguments, not this.
-  ::unsetenv(runtime::kPendingJoinVariable);
-  SingleInstance instance(SingleInstance::SocketFor(environment, options.config_root));
-  const std::string_view page = arguments.page == StartPage::kHome ? "home" : "settings";
-  if (instance.Claim(environment.GetOr("XDG_ACTIVATION_TOKEN", ""), page,
-                     runtime::EncodePendingJoin(options.pending_join)) == SingleInstance::Role::kSecond) {
-    return 0;
-  }
+    QElapsedTimer started;
+    started.start();
+    // Left behind by a launcher that closed for the game: nothing loads until the game is gone.
+    if (arguments.after_game) {
+        const std::optional<instance::InstanceDir> game = instance::InstanceDir::from_environment();
+        if (!game) return kExitFailed;
+        instance::wait_for_game_end(*game, instance::kGameEndPoll, instance::kGameEndQuietPolls);
+    }
+    const runtime::ProcessEnvironment environment;
+    BackendOptions options = BackendOptions::FromEnvironment(environment);
+    // The game started from here gets the join as arguments, not this.
+    ::unsetenv(runtime::kPendingJoinVariable);
+    SingleInstance instance(SingleInstance::SocketFor(environment, options.config_root));
+    const std::string_view page = arguments.page == StartPage::kHome ? "home" : "settings";
+    if (instance.Claim(environment.GetOr("XDG_ACTIVATION_TOKEN", ""), page,
+                       runtime::EncodePendingJoin(options.pending_join)) == SingleInstance::Role::kSecond) {
+        return 0;
+    }
 
-  ChooseRenderer();
-  ChoosePlatformTheme();
-  // Plasma gives the system file picker only to a QApplication.
-  QApplication application(argc, argv);
-  ApplyIdentity(application);
-  Backend backend(std::move(options));
-  SettingsApp settings(&backend);
-  if (!settings.Load(arguments.page == StartPage::kHome ? QStringLiteral("home") : QStringLiteral("settings"))) {
-    std::fprintf(stderr, "[launcher] cannot load the launcher window\n");
-    return kExitFailed;
-  }
-  QObject::connect(&instance, &SingleInstance::raiseRequested, &application,
-                   [&settings](const QString& token, const QString& asked) { settings.Raise(token, asked); });
-  QObject::connect(&instance, &SingleInstance::joinRequested, &backend, [&backend](const QStringList& join) {
-    std::vector<std::string> start;
-    for (const QString& argument : join) start.push_back(argument.toStdString());
-    backend.SetPendingJoin(std::move(start));
-  });
-  AfterPlay after_play(&backend, &settings);
-  instance.Watch();
-  ReportFirstFrame(settings.window(), started);
-  return QCoreApplication::exec();
+    ChooseRenderer();
+    ChoosePlatformTheme();
+    // Plasma gives the system file picker only to a QApplication.
+    QApplication application(argc, argv);
+    ApplyIdentity(application);
+    Backend backend(std::move(options));
+    SettingsApp settings(&backend);
+    if (!settings.Load(arguments.page == StartPage::kHome ? QStringLiteral("home") : QStringLiteral("settings"))) {
+        std::fprintf(stderr, "[launcher] cannot load the launcher window\n");
+        return kExitFailed;
+    }
+    QObject::connect(&instance, &SingleInstance::raiseRequested, &application,
+                     [&settings](const QString& token, const QString& asked) { settings.Raise(token, asked); });
+    QObject::connect(&instance, &SingleInstance::joinRequested, &backend, [&backend](const QStringList& join) {
+        std::vector<std::string> start;
+        for (const QString& argument : join) start.push_back(argument.toStdString());
+        backend.SetPendingJoin(std::move(start));
+    });
+    AfterPlay after_play(&backend, &settings);
+    instance.Watch();
+    ReportFirstFrame(settings.window(), started);
+    return QCoreApplication::exec();
 }
 
 }

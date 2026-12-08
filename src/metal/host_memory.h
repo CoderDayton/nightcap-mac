@@ -22,12 +22,12 @@ inline constexpr VkBufferUsageFlags kBufferUsage =
 // pages written cost anything. The GPU takes the pages in place the first
 // time it uses the buffer.
 struct HostPages {
-  void* pointer = nullptr;
-  std::uint64_t size = 0;
+    void* pointer = nullptr;
+    std::uint64_t size = 0;
 };
 struct HostImport {
-  VkBuffer buffer = VK_NULL_HANDLE;
-  VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
 };
 
 // Zeroed pages, `length` rounded up to the import alignment.

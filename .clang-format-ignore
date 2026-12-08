@@ -1,0 +1,3 @@
+# Vendored and generated sources keep their own layout.
+third_party/**
+src/darwin/generated/**

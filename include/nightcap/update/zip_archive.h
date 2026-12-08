@@ -15,9 +15,9 @@
 namespace nightcap::update {
 
 struct ZipEntry {
-  std::string name;
-  std::uint64_t uncompressed_size = 0;
-  bool directory = false;
+    std::string name;
+    std::uint64_t uncompressed_size = 0;
+    bool directory = false;
 };
 
 bool IsSafeArchivePath(std::string_view path);

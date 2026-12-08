@@ -12,8 +12,8 @@
 namespace nightcap::session::hud {
 
 struct Color {
-  std::uint8_t r = 0, g = 0, b = 0;
-  float a = 1.0F;
+    std::uint8_t r = 0, g = 0, b = 0;
+    float a = 1.0F;
 };
 
 inline constexpr Color kPanel{0x12, 0x12, 0x15, 0.75F};
@@ -55,23 +55,23 @@ inline constexpr float kBarDrop = 6.0F;
 inline constexpr std::int64_t kFadeUs = 200'000;
 
 struct Size {
-  std::uint32_t width = 0;
-  std::uint32_t height = 0;
-  friend bool operator==(const Size&, const Size&) = default;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    friend bool operator==(const Size&, const Size&) = default;
 };
 
 struct Rect {
-  std::int32_t x = 0;
-  std::int32_t y = 0;
-  std::uint32_t width = 0;
-  std::uint32_t height = 0;
-  bool empty() const { return width == 0 || height == 0; }
-  friend bool operator==(const Rect&, const Rect&) = default;
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    bool empty() const { return width == 0 || height == 0; }
+    friend bool operator==(const Rect&, const Rect&) = default;
 };
 
 struct Placement {
-  Rect popup;
-  Rect hud;
+    Rect popup;
+    Rect hud;
 };
 
 float QuantizeScale(float raw);
@@ -81,9 +81,9 @@ std::uint32_t PopupWidth(float text_px, float scale);
 float PopupTextRoom(std::uint32_t view_width, float scale);
 
 struct HudColumns {
-  float fps_slot = 0;
-  float ping_slot = 0;
-  std::uint32_t width = 0;
+    float fps_slot = 0;
+    float ping_slot = 0;
+    std::uint32_t width = 0;
 };
 
 HudColumns HudWidth(bool fps, float fps_slot, bool ping, float ping_slot, float scale);
@@ -101,15 +101,15 @@ inline constexpr std::int64_t kFirstRetryUs = 1'000'000;
 inline constexpr std::int64_t kLongestRetryUs = 60'000'000;
 
 class RenderRetry {
- public:
-  bool Allowed(std::int64_t now_us, float scale) const;
-  void Failed(std::int64_t now_us, float scale);
-  void Succeeded();
+public:
+    bool Allowed(std::int64_t now_us, float scale) const;
+    void Failed(std::int64_t now_us, float scale);
+    void Succeeded();
 
- private:
-  float scale_ = 0.0F;
-  std::int64_t backoff_us_ = 0;
-  std::int64_t retry_at_us_ = 0;
+private:
+    float scale_ = 0.0F;
+    std::int64_t backoff_us_ = 0;
+    std::int64_t retry_at_us_ = 0;
 };
 
 }

@@ -14,47 +14,47 @@
 namespace nightcap::update {
 
 struct CanarySpawn {
-  std::vector<std::string> argv;
-  std::vector<std::string> environment;
-  Path log_path;
-  std::chrono::seconds timeout{150};
+    std::vector<std::string> argv;
+    std::vector<std::string> environment;
+    Path log_path;
+    std::chrono::seconds timeout{150};
 };
 
 struct CanaryRunResult {
-  int spawn_error = 0;
-  bool timed_out = false;
-  bool signaled = false;
-  int code = 0;
+    int spawn_error = 0;
+    bool timed_out = false;
+    bool signaled = false;
+    int code = 0;
 };
 
 using CanaryRunner = std::function<CanaryRunResult(const CanarySpawn& spawn)>;
 using EnvironmentReader = std::function<std::optional<std::string>(std::string_view name)>;
 
 struct CanaryConfig {
-  Path launcher;
-  Path system_root;
-  Path cache_root;
-  Path state_root;
-  CanaryRunner runner;
-  EnvironmentReader environment;
-  std::chrono::seconds timeout{150};
+    Path launcher;
+    Path system_root;
+    Path cache_root;
+    Path state_root;
+    CanaryRunner runner;
+    EnvironmentReader environment;
+    std::chrono::seconds timeout{150};
 };
 
 enum class CanaryKind { kPass, kFail, kRetryLater };
 
 struct CanaryOutcome {
-  CanaryKind kind = CanaryKind::kFail;
-  std::string reason;
-  Path log_path;
-  std::string log_sha256;
-  std::chrono::milliseconds elapsed{0};
+    CanaryKind kind = CanaryKind::kFail;
+    std::string reason;
+    Path log_path;
+    std::string log_sha256;
+    std::chrono::milliseconds elapsed{0};
 };
 
 struct LogVerdict {
-  bool all_markers = false;
-  bool has_signal = false;
-  bool signal_after_exit_request = false;
-  std::string problem;
+    bool all_markers = false;
+    bool has_signal = false;
+    bool signal_after_exit_request = false;
+    std::string problem;
 };
 
 CanaryRunResult RunCanaryProcess(const CanarySpawn& spawn);

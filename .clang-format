@@ -1,9 +1,16 @@
 # Copyright 2026 CoderDayton
 # SPDX-License-Identifier: GPL-3.0-or-later
+# No Language here: these settings cover C++ and the headers clang-format reads as Objective-C.
 ---
-Language: Cpp
 BasedOnStyle: Google
 ColumnLimit: 120
+IndentWidth: 4
+AccessModifierOffset: -4
+IndentCaseLabels: false
+# A list that doesn't fit starts on the next line instead of hanging off the brace.
+BreakAfterOpenBracketBracedList: true
+# Re-indent comments but never rewrap them.
+ReflowComments: IndentOnly
 DerivePointerAlignment: false
 PointerAlignment: Left
 # Namespaces close with a bare brace.
@@ -12,3 +19,7 @@ WrapNamespaceBodyWithEmptyLines: Leave
 # Include order is chosen by hand.
 SortIncludes: Never
 AllowShortCaseLabelsOnASingleLine: true
+---
+Language: Cpp
+---
+Language: ObjC

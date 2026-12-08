@@ -12,10 +12,10 @@
 namespace nightcap::instance {
 
 struct LaunchCommand {
-  std::filesystem::path program;
-  std::vector<std::string> arguments;
-  std::vector<std::string> environment;
-  std::filesystem::path working_directory;
+    std::filesystem::path program;
+    std::vector<std::string> arguments;
+    std::vector<std::string> environment;
+    std::filesystem::path working_directory;
 };
 
 LaunchCommand this_launch(int argc, char** argv);

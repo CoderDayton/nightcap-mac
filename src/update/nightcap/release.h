@@ -20,17 +20,17 @@ inline constexpr char kSumsAsset[] = "SHA256SUMS";
 inline constexpr char kSumsSignatureAsset[] = "SHA256SUMS.sig";
 
 struct ReleaseAsset {
-  std::string name;
-  std::string url;
-  std::uint64_t size = 0;
+    std::string name;
+    std::string url;
+    std::uint64_t size = 0;
 };
 
 struct NightcapRelease {
-  std::string version;
-  std::string page;
-  std::vector<ReleaseAsset> assets;
+    std::string version;
+    std::string page;
+    std::vector<ReleaseAsset> assets;
 
-  const ReleaseAsset* Find(std::string_view name) const;
+    const ReleaseAsset* Find(std::string_view name) const;
 };
 
 // GitHub's /releases/latest answer. Drafts, prereleases and tags other than vX.Y.Z are refused.

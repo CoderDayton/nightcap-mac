@@ -13,10 +13,10 @@ __BEGIN_DECLS
 
 // x87 control and status words, then MXCSR (16 bytes).
 typedef struct {
-  uint16_t __control;
-  uint16_t __status;
-  uint32_t __mxcsr;
-  char __reserved[8];
+    uint16_t __control;
+    uint16_t __status;
+    uint32_t __mxcsr;
+    char __reserved[8];
 } fenv_t;
 
 typedef uint16_t fexcept_t;

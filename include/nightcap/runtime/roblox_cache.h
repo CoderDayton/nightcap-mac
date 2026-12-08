@@ -19,15 +19,15 @@ std::filesystem::path RobloxDataRoot(const Paths& paths);
 std::filesystem::path RobloxDataLockPath(const Paths& paths);
 
 class RobloxDataLock {
- public:
-  const std::filesystem::path& path() const { return lock_.path(); }
+public:
+    const std::filesystem::path& path() const { return lock_.path(); }
 
- private:
-  explicit RobloxDataLock(instance::InstanceLock lock) : lock_(std::move(lock)) {}
-  friend Result<std::optional<RobloxDataLock>> AcquireRobloxDataLock(const std::filesystem::path& lock_file,
-                                                                     std::chrono::milliseconds wait);
+private:
+    explicit RobloxDataLock(instance::InstanceLock lock) : lock_(std::move(lock)) {}
+    friend Result<std::optional<RobloxDataLock>> AcquireRobloxDataLock(const std::filesystem::path& lock_file,
+                                                                       std::chrono::milliseconds wait);
 
-  instance::InstanceLock lock_;
+    instance::InstanceLock lock_;
 };
 
 Result<std::optional<RobloxDataLock>> AcquireRobloxDataLock(const std::filesystem::path& lock_file,

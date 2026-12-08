@@ -26,17 +26,17 @@ constexpr double kTitleBar = 28;
 constexpr std::uint64_t kStyleTitled = 1;
 
 std::map<Sel, const char*>& keys() {
-  static std::map<Sel, const char*> table;
-  return table;
+    static std::map<Sel, const char*> table;
+    return table;
 }
 
 std::map<int, Id>& windows_by_backend() {
-  static std::map<int, Id> table;
-  return table;
+    static std::map<int, Id> table;
+    return table;
 }
 std::vector<Id>& all_windows() {
-  static std::vector<Id> list;
-  return list;
+    static std::vector<Id> list;
+    return list;
 }
 Id g_key_window = nullptr;
 Id g_main_window = nullptr;
@@ -52,93 +52,97 @@ double get_d(Id self, Sel cmd) { return slot_of(self, cmd).v[0]; }
 void set_d(Id self, Sel cmd, double value) { slot_of(self, cmd).v[0] = value; }
 Id get_o(Id self, Sel cmd) { return slot_of(self, cmd).obj; }
 void set_o(Id self, Sel cmd, Id value) {
-  if (value != nullptr) objc::retain(value);
-  Slot& s = slot_of(self, cmd);
-  const Id old = s.obj;
-  s.obj = value;
-  if (old != nullptr) objc::release(old);
+    if (value != nullptr) objc::retain(value);
+    Slot& s = slot_of(self, cmd);
+    const Id old = s.obj;
+    s.obj = value;
+    if (old != nullptr) objc::release(old);
 }
 Rect get_r(Id self, Sel cmd) {
-  const Slot& s = slot_of(self, cmd);
-  return rect_of(s.v[0], s.v[1], s.v[2], s.v[3]);
+    const Slot& s = slot_of(self, cmd);
+    return rect_of(s.v[0], s.v[1], s.v[2], s.v[3]);
 }
 void set_r(Id self, Sel cmd, Rect r) {
-  Slot& s = slot_of(self, cmd);
-  s.v[0] = r.origin.x, s.v[1] = r.origin.y, s.v[2] = r.size.width, s.v[3] = r.size.height;
+    Slot& s = slot_of(self, cmd);
+    s.v[0] = r.origin.x, s.v[1] = r.origin.y, s.v[2] = r.size.width, s.v[3] = r.size.height;
 }
 Size get_s(Id self, Sel cmd) {
-  const Slot& s = slot_of(self, cmd);
-  return Size{s.v[0], s.v[1]};
+    const Slot& s = slot_of(self, cmd);
+    return Size{s.v[0], s.v[1]};
 }
 void set_s(Id self, Sel cmd, Size v) {
-  Slot& s = slot_of(self, cmd);
-  s.v[0] = v.width, s.v[1] = v.height;
+    Slot& s = slot_of(self, cmd);
+    s.v[0] = v.width, s.v[1] = v.height;
 }
 Point get_p(Id self, Sel cmd) {
-  const Slot& s = slot_of(self, cmd);
-  return Point{s.v[0], s.v[1]};
+    const Slot& s = slot_of(self, cmd);
+    return Point{s.v[0], s.v[1]};
 }
 void set_p(Id self, Sel cmd, Point v) {
-  Slot& s = slot_of(self, cmd);
-  s.v[0] = v.x, s.v[1] = v.y;
+    Slot& s = slot_of(self, cmd);
+    s.v[0] = v.x, s.v[1] = v.y;
 }
 Insets get_e(Id self, Sel cmd) {
-  const Slot& s = slot_of(self, cmd);
-  return Insets{s.v[0], s.v[1], s.v[2], s.v[3]};
+    const Slot& s = slot_of(self, cmd);
+    return Insets{s.v[0], s.v[1], s.v[2], s.v[3]};
 }
 void set_e(Id self, Sel cmd, Insets v) {
-  Slot& s = slot_of(self, cmd);
-  s.v[0] = v.top, s.v[1] = v.left, s.v[2] = v.bottom, s.v[3] = v.right;
+    Slot& s = slot_of(self, cmd);
+    s.v[0] = v.top, s.v[1] = v.left, s.v[2] = v.bottom, s.v[3] = v.right;
 }
 
 std::string setter_name(const char* name) {
-  std::string out = "set";
-  out += name;
-  out[3] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[3])));
-  return out + ":";
+    std::string out = "set";
+    out += name;
+    out[3] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[3])));
+    return out + ":";
 }
 
 Id initialized(Id self, Sel) { return self; }
 
 Id fallback_signature(Id self, Sel, Sel selector) {
-  static const Imp base = objc::find_imp(&objc::g_nsobject_class, objc::sel_register("methodSignatureForSelector:"));
-  Id signature = reinterpret_cast<Id (*)(Id, Sel, Sel)>(base)(self, objc::sel_register("methodSignatureForSelector:"), selector);
-  return signature != nullptr ? signature : cmsg(g_classes.signature, "signatureWithObjCTypes:", "Q16@0:8");
+    static const Imp base = objc::find_imp(&objc::g_nsobject_class, objc::sel_register("methodSignatureForSelector:"));
+    Id signature =
+        reinterpret_cast<Id (*)(Id, Sel, Sel)>(base)(self, objc::sel_register("methodSignatureForSelector:"), selector);
+    return signature != nullptr ? signature : cmsg(g_classes.signature, "signatureWithObjCTypes:", "Q16@0:8");
 }
 
 void fallback_forward(Id self, Sel, Id invocation) {
-  static std::set<std::string> seen;
-  const bool meta = objc::class_is_meta(objc::class_of(self));
-  const Class cls = meta ? as_class(self) : objc::class_of(self);
-  const std::string line = std::string(meta ? "+[" : "-[") + objc::class_name_of(cls) + " " + msg<Sel>(invocation, "selector") + "]";
-  if (seen.insert(line).second) std::fprintf(stderr, "[nightcap] AppKit: %s not implemented, returning nil\n", line.c_str());
-  const std::uint64_t zero = 0;
-  msg<void>(invocation, "setReturnValue:", &zero);
+    static std::set<std::string> seen;
+    const bool meta = objc::class_is_meta(objc::class_of(self));
+    const Class cls = meta ? as_class(self) : objc::class_of(self);
+    const std::string line =
+        std::string(meta ? "+[" : "-[") + objc::class_name_of(cls) + " " + msg<Sel>(invocation, "selector") + "]";
+    if (seen.insert(line).second)
+        std::fprintf(stderr, "[nightcap] AppKit: %s not implemented, returning nil\n", line.c_str());
+    const std::uint64_t zero = 0;
+    msg<void>(invocation, "setReturnValue:", &zero);
 }
 
 bool contains(Rect r, Point p) {
-  return p.x >= r.origin.x && p.y >= r.origin.y && p.x < r.origin.x + r.size.width && p.y < r.origin.y + r.size.height;
+    return p.x >= r.origin.x && p.y >= r.origin.y && p.x < r.origin.x + r.size.width &&
+           p.y < r.origin.y + r.size.height;
 }
 
 Point origin_in_window(Id view) {
-  Point sum;
-  for (Id v = view; v != nullptr && S(v).superview != nullptr; v = S(v).superview) {
-    sum.x += S(v).frame.origin.x;
-    sum.y += S(v).frame.origin.y;
-  }
-  return sum;
+    Point sum;
+    for (Id v = view; v != nullptr && S(v).superview != nullptr; v = S(v).superview) {
+        sum.x += S(v).frame.origin.x;
+        sum.y += S(v).frame.origin.y;
+    }
+    return sum;
 }
 
 Id top_view(Id view) {
-  while (S(view).superview != nullptr) view = S(view).superview;
-  return view;
+    while (S(view).superview != nullptr) view = S(view).superview;
+    return view;
 }
 
 Id next_responder_of(Id self) {
-  State& s = S(self);
-  if (s.next_responder != nullptr) return s.next_responder;
-  if (s.superview != nullptr) return s.superview;
-  return top_view(self) == self && s.window != nullptr && S(s.window).content_view == self ? s.window : nullptr;
+    State& s = S(self);
+    if (s.next_responder != nullptr) return s.next_responder;
+    if (s.superview != nullptr) return s.superview;
+    return top_view(self) == self && s.window != nullptr && S(s.window).content_view == self ? s.window : nullptr;
 }
 
 Id responder_next(Id self, Sel) { return next_responder_of(self); }
@@ -146,7 +150,7 @@ void responder_set_next(Id self, Sel, Id next) { S(self).next_responder = next; 
 signed char responder_no(Id, Sel) { return 0; }
 signed char responder_yes(Id, Sel) { return 1; }
 void forward_event(Id self, Sel cmd, Id event) {
-  if (Id next = next_responder_of(self)) objc::send<void>(next, cmd, event);
+    if (Id next = next_responder_of(self)) objc::send<void>(next, cmd, event);
 }
 void ignore(Id, Sel) {}
 void ignore_object(Id, Sel, Id) {}
@@ -154,296 +158,298 @@ void ignore_bool(Id, Sel, signed char) {}
 
 Rect view_frame(Id self, Sel) { return S(self).frame; }
 Rect view_bounds(Id self, Sel) {
-  const State& s = S(self);
-  return rect_of(s.bounds.origin.x, s.bounds.origin.y, s.frame.size.width, s.frame.size.height);
+    const State& s = S(self);
+    return rect_of(s.bounds.origin.x, s.bounds.origin.y, s.frame.size.width, s.frame.size.height);
 }
 // One axis of -resizeWithOldSuperviewSize:. The change is shared by the
 // parts the mask lets grow, in proportion to their sizes.
 void resize_axis(double& origin, double& size, double old_extent, double delta, std::uint64_t mask, std::uint64_t low,
                  std::uint64_t grow, std::uint64_t high) {
-  const double parts[3] = {(mask & low) != 0 ? std::max(origin, 0.0) : 0, (mask & grow) != 0 ? std::max(size, 0.0) : 0,
-                           (mask & high) != 0 ? std::max(old_extent - origin - size, 0.0) : 0};
-  const int flexible = ((mask & low) != 0) + ((mask & grow) != 0) + ((mask & high) != 0);
-  if (flexible == 0) return;
-  const double total = parts[0] + parts[1] + parts[2];
-  const auto share = [&](int i, std::uint64_t bit) {
-    if ((mask & bit) == 0) return 0.0;
-    return total > 0 ? delta * parts[i] / total : delta / flexible;
-  };
-  origin += share(0, low);
-  size = std::max(size + share(1, grow), 0.0);
+    const double parts[3] = {
+        (mask & low) != 0 ? std::max(origin, 0.0) : 0, (mask & grow) != 0 ? std::max(size, 0.0) : 0,
+        (mask & high) != 0 ? std::max(old_extent - origin - size, 0.0) : 0};
+    const int flexible = ((mask & low) != 0) + ((mask & grow) != 0) + ((mask & high) != 0);
+    if (flexible == 0) return;
+    const double total = parts[0] + parts[1] + parts[2];
+    const auto share = [&](int i, std::uint64_t bit) {
+        if ((mask & bit) == 0) return 0.0;
+        return total > 0 ? delta * parts[i] / total : delta / flexible;
+    };
+    origin += share(0, low);
+    size = std::max(size + share(1, grow), 0.0);
 }
 
 // AppKit's default for autoresizesSubviews is YES.
 bool resizes_subviews(Id view) {
-  const char* key = intern_key("autoresizesSubviews");
-  for (const auto& entry : S(view).slots) {
-    if (entry.first == key) return entry.second.v[0] != 0;
-  }
-  return true;
+    const char* key = intern_key("autoresizesSubviews");
+    for (const auto& entry : S(view).slots) {
+        if (entry.first == key) return entry.second.v[0] != 0;
+    }
+    return true;
 }
 
 void resize_subviews(Id self, Size old) {
-  const Size now = S(self).frame.size;
-  if (!resizes_subviews(self)) return;
-  const std::vector<Id> subviews = S(self).subviews;
-  for (Id sub : subviews) {
-    const auto mask = static_cast<std::uint64_t>(number_prop(sub, "autoresizingMask"));
-    Rect frame = S(sub).frame;
-    resize_axis(frame.origin.x, frame.size.width, old.width, now.width - old.width, mask, 1, 2, 4);
-    resize_axis(frame.origin.y, frame.size.height, old.height, now.height - old.height, mask, 8, 16, 32);
-    msg<void>(sub, "setFrame:", frame);
-  }
+    const Size now = S(self).frame.size;
+    if (!resizes_subviews(self)) return;
+    const std::vector<Id> subviews = S(self).subviews;
+    for (Id sub : subviews) {
+        const auto mask = static_cast<std::uint64_t>(number_prop(sub, "autoresizingMask"));
+        Rect frame = S(sub).frame;
+        resize_axis(frame.origin.x, frame.size.width, old.width, now.width - old.width, mask, 1, 2, 4);
+        resize_axis(frame.origin.y, frame.size.height, old.height, now.height - old.height, mask, 8, 16, 32);
+        msg<void>(sub, "setFrame:", frame);
+    }
 }
 
 void view_set_frame(Id self, Sel, Rect frame) {
-  State& s = S(self);
-  const Size old = s.frame.size;
-  s.frame = frame;
-  s.bounds.size = frame.size;
-  const bool resized = old.width != frame.size.width || old.height != frame.size.height;
-  if (resized) resize_subviews(self, old);
-  if (s.window != nullptr && s.window != self) {
-    gl_view_changed(self);
-    if (resized) msg<void>(self, "updateTrackingAreas");
-  }
+    State& s = S(self);
+    const Size old = s.frame.size;
+    s.frame = frame;
+    s.bounds.size = frame.size;
+    const bool resized = old.width != frame.size.width || old.height != frame.size.height;
+    if (resized) resize_subviews(self, old);
+    if (s.window != nullptr && s.window != self) {
+        gl_view_changed(self);
+        if (resized) msg<void>(self, "updateTrackingAreas");
+    }
 }
 void view_set_bounds(Id self, Sel, Rect bounds) { S(self).bounds = bounds; }
 void view_set_origin(Id self, Sel, Point p) {
-  Rect r = S(self).frame;
-  r.origin = p;
-  view_set_frame(self, nullptr, r);
+    Rect r = S(self).frame;
+    r.origin = p;
+    view_set_frame(self, nullptr, r);
 }
 void view_set_size(Id self, Sel, Size size) {
-  Rect r = S(self).frame;
-  r.size = size;
-  view_set_frame(self, nullptr, r);
+    Rect r = S(self).frame;
+    r.size = size;
+    view_set_frame(self, nullptr, r);
 }
 Id view_init_frame(Id self, Sel, Rect frame) {
-  view_set_frame(self, nullptr, frame);
-  return self;
+    view_set_frame(self, nullptr, frame);
+    return self;
 }
 Id view_superview(Id self, Sel) { return S(self).superview; }
 Id view_window(Id self, Sel) { return S(self).window; }
 Id view_subviews(Id self, Sel) { return array_from(S(self).subviews); }
 
 void attach_window(Id view, Id window) {
-  const bool changed = S(view).window != window;
-  if (changed) msg<void>(view, "willChangeValueForKey:", constant_string("window"));
-  S(view).window = window;
-  if (changed) msg<void>(view, "didChangeValueForKey:", constant_string("window"));
-  for (Id sub : S(view).subviews) attach_window(sub, window);
-  if (responds(view, "viewDidMoveToWindow")) msg<void>(view, "viewDidMoveToWindow");
-  if (changed && window != nullptr) msg<void>(view, "updateTrackingAreas");
+    const bool changed = S(view).window != window;
+    if (changed) msg<void>(view, "willChangeValueForKey:", constant_string("window"));
+    S(view).window = window;
+    if (changed) msg<void>(view, "didChangeValueForKey:", constant_string("window"));
+    for (Id sub : S(view).subviews) attach_window(sub, window);
+    if (responds(view, "viewDidMoveToWindow")) msg<void>(view, "viewDidMoveToWindow");
+    if (changed && window != nullptr) msg<void>(view, "updateTrackingAreas");
 }
 
 void view_detach(Id self) {
-  State& s = S(self);
-  if (s.superview == nullptr) return;
-  auto& siblings = S(s.superview).subviews;
-  siblings.erase(std::remove(siblings.begin(), siblings.end(), self), siblings.end());
-  s.superview = nullptr;
-  if (s.window != nullptr) attach_window(self, nullptr);
-  objc::release(self);
+    State& s = S(self);
+    if (s.superview == nullptr) return;
+    auto& siblings = S(s.superview).subviews;
+    siblings.erase(std::remove(siblings.begin(), siblings.end(), self), siblings.end());
+    s.superview = nullptr;
+    if (s.window != nullptr) attach_window(self, nullptr);
+    objc::release(self);
 }
 
 void view_add_subview(Id self, Sel, Id sub) {
-  if (sub == nullptr || sub == self) return;
-  if (S(sub).superview != nullptr) {
-    objc::retain(sub);
-    view_detach(sub);
-  } else {
-    objc::retain(sub);
-  }
-  S(sub).superview = self;
-  S(self).subviews.push_back(sub);
-  if (S(self).window != nullptr) attach_window(sub, S(self).window);
+    if (sub == nullptr || sub == self) return;
+    if (S(sub).superview != nullptr) {
+        objc::retain(sub);
+        view_detach(sub);
+    } else {
+        objc::retain(sub);
+    }
+    S(sub).superview = self;
+    S(self).subviews.push_back(sub);
+    if (S(self).window != nullptr) attach_window(sub, S(self).window);
 }
 
 void view_add_subview_positioned(Id self, Sel, Id sub, std::int64_t position, Id relative) {
-  view_add_subview(self, nullptr, sub);
-  auto& list = S(self).subviews;
-  list.pop_back();
-  auto at = relative == nullptr ? (position < 0 ? list.begin() : list.end()) : std::find(list.begin(), list.end(), relative);
-  if (relative != nullptr && at != list.end() && position > 0) ++at;
-  list.insert(at, sub);
+    view_add_subview(self, nullptr, sub);
+    auto& list = S(self).subviews;
+    list.pop_back();
+    auto at = relative == nullptr ? (position < 0 ? list.begin() : list.end())
+                                  : std::find(list.begin(), list.end(), relative);
+    if (relative != nullptr && at != list.end() && position > 0) ++at;
+    list.insert(at, sub);
 }
 
 void view_remove(Id self, Sel) { view_detach(self); }
 
 Point to_window(Id view, Point p) {
-  const Point o = origin_in_window(view);
-  return Point{p.x + o.x, p.y + o.y};
+    const Point o = origin_in_window(view);
+    return Point{p.x + o.x, p.y + o.y};
 }
 Point from_window(Id view, Point p) {
-  const Point o = origin_in_window(view);
-  return Point{p.x - o.x, p.y - o.y};
+    const Point o = origin_in_window(view);
+    return Point{p.x - o.x, p.y - o.y};
 }
 Point view_convert_point_from(Id self, Sel, Point p, Id from) {
-  return from_window(self, from == nullptr ? p : to_window(from, p));
+    return from_window(self, from == nullptr ? p : to_window(from, p));
 }
 Point view_convert_point_to(Id self, Sel, Point p, Id to) {
-  const Point in_window = to_window(self, p);
-  return to == nullptr ? in_window : from_window(to, in_window);
+    const Point in_window = to_window(self, p);
+    return to == nullptr ? in_window : from_window(to, in_window);
 }
 Rect view_convert_rect_from(Id self, Sel, Rect r, Id from) {
-  r.origin = view_convert_point_from(self, nullptr, r.origin, from);
-  return r;
+    r.origin = view_convert_point_from(self, nullptr, r.origin, from);
+    return r;
 }
 Rect view_convert_rect_to(Id self, Sel, Rect r, Id to) {
-  r.origin = view_convert_point_to(self, nullptr, r.origin, to);
-  return r;
+    r.origin = view_convert_point_to(self, nullptr, r.origin, to);
+    return r;
 }
 double scale_of(Id view) {
-  Id window = S(view).window;
-  return window != nullptr ? msg<double>(window, "backingScaleFactor") : 1.0;
+    Id window = S(view).window;
+    return window != nullptr ? msg<double>(window, "backingScaleFactor") : 1.0;
 }
 Rect view_rect_to_backing(Id self, Sel, Rect r) {
-  const double k = scale_of(self);
-  return rect_of(r.origin.x * k, r.origin.y * k, r.size.width * k, r.size.height * k);
+    const double k = scale_of(self);
+    return rect_of(r.origin.x * k, r.origin.y * k, r.size.width * k, r.size.height * k);
 }
 Size view_size_to_backing(Id self, Sel, Size s) {
-  const double k = scale_of(self);
-  return Size{s.width * k, s.height * k};
+    const double k = scale_of(self);
+    return Size{s.width * k, s.height * k};
 }
 Id view_animator(Id self, Sel) { return self; }
 void view_set_layer(Id self, Sel, Id layer) {
-  if (Id old = object_prop(self, "layer")) S(old).layer_host = nullptr;
-  set_object_prop(self, "layer", layer);
-  if (layer != nullptr) S(layer).layer_host = self;
+    if (Id old = object_prop(self, "layer")) S(old).layer_host = nullptr;
+    set_object_prop(self, "layer", layer);
+    if (layer != nullptr) S(layer).layer_host = self;
 }
 
 void view_add_tracking_area(Id self, Sel, Id area) {
-  auto& areas = S(self).tracking_areas;
-  if (area == nullptr || std::find(areas.begin(), areas.end(), area) != areas.end()) return;
-  objc::retain(area);
-  areas.push_back(area);
+    auto& areas = S(self).tracking_areas;
+    if (area == nullptr || std::find(areas.begin(), areas.end(), area) != areas.end()) return;
+    objc::retain(area);
+    areas.push_back(area);
 }
 
 void view_remove_tracking_area(Id self, Sel, Id area) {
-  auto& areas = S(self).tracking_areas;
-  const auto at = std::find(areas.begin(), areas.end(), area);
-  if (at == areas.end()) return;
-  areas.erase(at);
-  objc::release(area);
+    auto& areas = S(self).tracking_areas;
+    const auto at = std::find(areas.begin(), areas.end(), area);
+    if (at == areas.end()) return;
+    areas.erase(at);
+    objc::release(area);
 }
 
 void view_discard_cursor_rects(Id self, Sel) {
-  auto& cursors = S(self).cursor_rects;
-  for (Id cursor : cursors) objc::release(cursor);
-  cursors.clear();
+    auto& cursors = S(self).cursor_rects;
+    for (Id cursor : cursors) objc::release(cursor);
+    cursors.clear();
 }
 
 void view_add_cursor_rect(Id self, Sel, Rect, Id cursor) {
-  if (cursor == nullptr) return;
-  S(self).cursor_rects.push_back(objc::retain(cursor));
+    if (cursor == nullptr) return;
+    S(self).cursor_rects.push_back(objc::retain(cursor));
 }
 
 void window_invalidate_cursor_rects(Id self, Sel, Id view) {
-  if (view == nullptr || !responds(view, "resetCursorRects")) return;
-  msg<void>(view, "resetCursorRects");
-  const std::vector<Id>& cursors = S(view).cursor_rects;
-  if (!cursors.empty() && self == key_window()) msg<void>(cursors.back(), "set");
+    if (view == nullptr || !responds(view, "resetCursorRects")) return;
+    msg<void>(view, "resetCursorRects");
+    const std::vector<Id>& cursors = S(view).cursor_rects;
+    if (!cursors.empty() && self == key_window()) msg<void>(cursors.back(), "set");
 }
 
 void view_dealloc(Id self, Sel) {
-  for (Id sub : S(self).subviews) S(sub).superview = nullptr;
-  forget_drag_target(self);
-  view_set_layer(self, nullptr, nullptr);
-  ak_dealloc(self, nullptr);
+    for (Id sub : S(self).subviews) S(sub).superview = nullptr;
+    forget_drag_target(self);
+    view_set_layer(self, nullptr, nullptr);
+    ak_dealloc(self, nullptr);
 }
 
 }  // namespace
 
 State::~State() {
-  for (auto& entry : slots) {
-    if (entry.second.obj != nullptr) objc::release(entry.second.obj);
-  }
-  for (Id sub : subviews) objc::release(sub);
-  if (content_view != nullptr) objc::release(content_view);
-  for (Id monitor : monitors) objc::release(monitor);
-  for (Id area : tracking_areas) objc::release(area);
-  for (Id cursor : cursor_rects) objc::release(cursor);
+    for (auto& entry : slots) {
+        if (entry.second.obj != nullptr) objc::release(entry.second.obj);
+    }
+    for (Id sub : subviews) objc::release(sub);
+    if (content_view != nullptr) objc::release(content_view);
+    for (Id monitor : monitors) objc::release(monitor);
+    for (Id area : tracking_areas) objc::release(area);
+    for (Id cursor : cursor_rects) objc::release(cursor);
 }
 
 State& S(Id self) {
-  void*& slot = state_slot(self);
-  if (slot == nullptr) slot = static_cast<Obj*>(new State);
-  return *static_cast<State*>(static_cast<Obj*>(slot));
+    void*& slot = state_slot(self);
+    if (slot == nullptr) slot = static_cast<Obj*>(new State);
+    return *static_cast<State*>(static_cast<Obj*>(slot));
 }
 
 void add_fallback(Builder& builder) {
-  builder.method("methodSignatureForSelector:", fallback_signature)
-      .method("forwardInvocation:", fallback_forward)
-      .cmethod("methodSignatureForSelector:", fallback_signature)
-      .cmethod("forwardInvocation:", fallback_forward);
+    builder.method("methodSignatureForSelector:", fallback_signature)
+        .method("forwardInvocation:", fallback_forward)
+        .cmethod("methodSignatureForSelector:", fallback_signature)
+        .cmethod("forwardInvocation:", fallback_forward);
 }
 
 void ak_dealloc(Id self, Sel) {
-  text_input_forget(self);
-  kvo_forget(self);
-  if (void* slot = state_slot(self)) delete static_cast<Obj*>(slot);
-  state_slot(self) = nullptr;
-  objc::instance_dispose(self);
+    text_input_forget(self);
+    kvo_forget(self);
+    if (void* slot = state_slot(self)) delete static_cast<Obj*>(slot);
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
 }
 
 void define_props(Builder& b, std::initializer_list<Prop> props) {
-  for (const Prop& p : props) {
-    const std::string setter = setter_name(p.name);
-    const char* getter = p.getter != nullptr ? p.getter : p.name;
-    keys()[objc::sel_register(setter.c_str())] = intern_key(p.name);
-    keys()[objc::sel_register(getter)] = intern_key(p.name);
-    switch (p.kind) {
-      case 'b': b.method(getter, get_b).method(setter.c_str(), set_b); break;
-      case 'i': b.method(getter, get_i).method(setter.c_str(), set_i); break;
-      case 'd': b.method(getter, get_d).method(setter.c_str(), set_d); break;
-      case '@': b.method(getter, get_o).method(setter.c_str(), set_o); break;
-      case 'r': b.method(getter, get_r).method(setter.c_str(), set_r); break;
-      case 's': b.method(getter, get_s).method(setter.c_str(), set_s); break;
-      case 'p': b.method(getter, get_p).method(setter.c_str(), set_p); break;
-      case 'e': b.method(getter, get_e).method(setter.c_str(), set_e); break;
-      default: break;
+    for (const Prop& p : props) {
+        const std::string setter = setter_name(p.name);
+        const char* getter = p.getter != nullptr ? p.getter : p.name;
+        keys()[objc::sel_register(setter.c_str())] = intern_key(p.name);
+        keys()[objc::sel_register(getter)] = intern_key(p.name);
+        switch (p.kind) {
+        case 'b': b.method(getter, get_b).method(setter.c_str(), set_b); break;
+        case 'i': b.method(getter, get_i).method(setter.c_str(), set_i); break;
+        case 'd': b.method(getter, get_d).method(setter.c_str(), set_d); break;
+        case '@': b.method(getter, get_o).method(setter.c_str(), set_o); break;
+        case 'r': b.method(getter, get_r).method(setter.c_str(), set_r); break;
+        case 's': b.method(getter, get_s).method(setter.c_str(), set_s); break;
+        case 'p': b.method(getter, get_p).method(setter.c_str(), set_p); break;
+        case 'e': b.method(getter, get_e).method(setter.c_str(), set_e); break;
+        default: break;
+        }
     }
-  }
 }
 
 const char* intern_key(std::string_view key) {
-  struct Hash {
-    using is_transparent = void;
-    std::size_t operator()(std::string_view text) const { return std::hash<std::string_view>{}(text); }
-  };
-  struct Recent {
-    const char* from = nullptr;
-    const char* interned = nullptr;
-  };
-  thread_local std::array<Recent, 256> recent{};
-  Recent& hit = recent[(reinterpret_cast<std::uintptr_t>(key.data()) * 0x9E3779B97F4A7C15ULL) >> 56];
-  if (hit.from == key.data() && std::string_view(hit.interned) == key) return hit.interned;
-  static std::mutex mutex;
-  static std::unordered_set<std::string, Hash, std::equal_to<>> table;
-  const std::lock_guard guard(mutex);
-  auto found = table.find(key);
-  if (found == table.end()) found = table.emplace(key).first;
-  hit = {key.data(), found->c_str()};
-  return found->c_str();
+    struct Hash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view text) const { return std::hash<std::string_view>{}(text); }
+    };
+    struct Recent {
+        const char* from = nullptr;
+        const char* interned = nullptr;
+    };
+    thread_local std::array<Recent, 256> recent{};
+    Recent& hit = recent[(reinterpret_cast<std::uintptr_t>(key.data()) * 0x9E3779B97F4A7C15ULL) >> 56];
+    if (hit.from == key.data() && std::string_view(hit.interned) == key) return hit.interned;
+    static std::mutex mutex;
+    static std::unordered_set<std::string, Hash, std::equal_to<>> table;
+    const std::lock_guard guard(mutex);
+    auto found = table.find(key);
+    if (found == table.end()) found = table.emplace(key).first;
+    hit = {key.data(), found->c_str()};
+    return found->c_str();
 }
 
 Slot& slot_in(State& state, const char* interned_key) {
-  for (auto& entry : state.slots) {
-    if (entry.first == interned_key) return entry.second;
-  }
-  if (state.slots.empty()) state.slots.reserve(8);
-  return state.slots.emplace_back(interned_key, Slot{}).second;
+    for (auto& entry : state.slots) {
+        if (entry.first == interned_key) return entry.second;
+    }
+    if (state.slots.empty()) state.slots.reserve(8);
+    return state.slots.emplace_back(interned_key, Slot{}).second;
 }
 
 Slot& slot(Id self, const char* key) { return slot_in(S(self), intern_key(key)); }
 Id object_prop(Id self, const char* key) { return slot(self, key).obj; }
 void set_object_prop(Id self, const char* key, Id value) {
-  if (value != nullptr) objc::retain(value);
-  Slot& s = slot(self, key);
-  const Id old = s.obj;
-  s.obj = value;
-  if (old != nullptr) objc::release(old);
+    if (value != nullptr) objc::retain(value);
+    Slot& s = slot(self, key);
+    const Id old = s.obj;
+    s.obj = value;
+    if (old != nullptr) objc::release(old);
 }
 double number_prop(Id self, const char* key) { return slot(self, key).v[0]; }
 void set_number_prop(Id self, const char* key, double value) { slot(self, key).v[0] = value; }
@@ -451,229 +457,236 @@ void set_number_prop(Id self, const char* key, double value) { slot(self, key).v
 Id notification_name(const char* name) { return constant_string(name); }
 
 void post(const char* name, Id object) {
-  Id center = cmsg(g_classes.notification_center, "defaultCenter");
-  msg<void>(center, "postNotificationName:object:", notification_name(name), object);
+    Id center = cmsg(g_classes.notification_center, "defaultCenter");
+    msg<void>(center, "postNotificationName:object:", notification_name(name), object);
 }
 
 bool responds(Id object, const char* selector) {
-  return object != nullptr && msg<signed char>(object, "respondsToSelector:", objc::sel_register(selector)) != 0;
+    return object != nullptr && msg<signed char>(object, "respondsToSelector:", objc::sel_register(selector)) != 0;
 }
 
 void tell_delegate(Id owner, const char* selector, Id argument) {
-  Id delegate = S(owner).delegate;
-  if (delegate != nullptr && responds(delegate, selector)) msg<void>(delegate, selector, argument);
+    Id delegate = S(owner).delegate;
+    if (delegate != nullptr && responds(delegate, selector)) msg<void>(delegate, selector, argument);
 }
 
 Id window_for_backend(int backend_id) {
-  const auto it = windows_by_backend().find(backend_id);
-  return it == windows_by_backend().end() ? nullptr : it->second;
+    const auto it = windows_by_backend().find(backend_id);
+    return it == windows_by_backend().end() ? nullptr : it->second;
 }
 int layer_backend_window(Id layer) {
-  Id view = S(layer).layer_host;
-  Id window = view != nullptr ? S(view).window : nullptr;
-  return window != nullptr ? S(window).backend_id : 0;
+    Id view = S(layer).layer_host;
+    Id window = view != nullptr ? S(view).window : nullptr;
+    return window != nullptr ? S(window).backend_id : 0;
 }
 Id main_window() { return g_main_window; }
 Id key_window() { return g_key_window; }
 const std::vector<Id>& open_windows() { return all_windows(); }
 bool any_window_visible() {
-  return std::any_of(all_windows().begin(), all_windows().end(), [](Id window) { return S(window).visible; });
+    return std::any_of(all_windows().begin(), all_windows().end(), [](Id window) { return S(window).visible; });
 }
 
 Id view_hit_test(Id view, Point p) {
-  const State& s = S(view);
-  for (auto it = s.subviews.rbegin(); it != s.subviews.rend(); ++it) {
-    const State& sub = S(*it);
-    if (number_prop(*it, "hidden") != 0 || !contains(sub.frame, p)) continue;
-    return view_hit_test(*it, Point{p.x - sub.frame.origin.x, p.y - sub.frame.origin.y});
-  }
-  return view;
+    const State& s = S(view);
+    for (auto it = s.subviews.rbegin(); it != s.subviews.rend(); ++it) {
+        const State& sub = S(*it);
+        if (number_prop(*it, "hidden") != 0 || !contains(sub.frame, p)) continue;
+        return view_hit_test(*it, Point{p.x - sub.frame.origin.x, p.y - sub.frame.origin.y});
+    }
+    return view;
 }
 
 std::vector<appkit::Display> screen_displays() {
-  static std::mutex mutex;
-  static std::vector<appkit::Display> cached;
-  static std::chrono::steady_clock::time_point fetched;
-  static const appkit::Backend* source = nullptr;
-  const auto now = std::chrono::steady_clock::now();
-  std::lock_guard<std::mutex> lock(mutex);
-  appkit::Backend& backend = appkit_backend();
-  if (cached.empty() || source != &backend || now - fetched >= std::chrono::seconds(1)) {
-    cached = backend.displays();
-    fetched = now;
-    source = &backend;
-  }
-  return cached;
+    static std::mutex mutex;
+    static std::vector<appkit::Display> cached;
+    static std::chrono::steady_clock::time_point fetched;
+    static const appkit::Backend* source = nullptr;
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lock(mutex);
+    appkit::Backend& backend = appkit_backend();
+    if (cached.empty() || source != &backend || now - fetched >= std::chrono::seconds(1)) {
+        cached = backend.displays();
+        fetched = now;
+        source = &backend;
+    }
+    return cached;
 }
 
 double screen_height() {
-  const auto displays = screen_displays();
-  return displays.empty() ? 1080 : displays.front().height;
+    const auto displays = screen_displays();
+    return displays.empty() ? 1080 : displays.front().height;
 }
 
 Point window_to_screen(Id window, Point p) {
-  const Rect& f = S(window).frame;
-  return Point{f.origin.x + p.x, f.origin.y + p.y};
+    const Rect& f = S(window).frame;
+    return Point{f.origin.x + p.x, f.origin.y + p.y};
 }
 
 namespace {
 
 Rect content_rect_for(Rect frame, std::uint64_t mask) {
-  if ((mask & kStyleTitled) != 0) frame.size.height -= kTitleBar;
-  return frame;
+    if ((mask & kStyleTitled) != 0) frame.size.height -= kTitleBar;
+    return frame;
 }
 Rect frame_rect_for(Rect content, std::uint64_t mask) {
-  if ((mask & kStyleTitled) != 0) content.size.height += kTitleBar;
-  return content;
+    if ((mask & kStyleTitled) != 0) content.size.height += kTitleBar;
+    return content;
 }
 
 }
 
 std::optional<Point> key_window_centre() {
-  if (g_key_window == nullptr) return std::nullopt;
-  const State& s = S(g_key_window);
-  const Rect content = content_rect_for(s.frame, s.style_mask);
-  return Point{content.origin.x + content.size.width / 2, screen_height() - (content.origin.y + content.size.height / 2)};
+    if (g_key_window == nullptr) return std::nullopt;
+    const State& s = S(g_key_window);
+    const Rect content = content_rect_for(s.frame, s.style_mask);
+    return Point{
+        content.origin.x + content.size.width / 2, screen_height() - (content.origin.y + content.size.height / 2)};
 }
 
 bool is_key_window_centre(double global_x, double global_y) {
-  const std::optional<Point> centre = key_window_centre();
-  return centre && std::abs(global_x - centre->x) <= 1.5 && std::abs(global_y - centre->y) <= 1.5;
+    const std::optional<Point> centre = key_window_centre();
+    return centre && std::abs(global_x - centre->x) <= 1.5 && std::abs(global_y - centre->y) <= 1.5;
 }
 
 namespace {
 
 void sync_backend(Id self) {
-  const State& s = S(self);
-  const Rect content = content_rect_for(s.frame, s.style_mask);
-  const double top = screen_height() - (s.frame.origin.y + s.frame.size.height) + ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0);
-  appkit_backend().set_frame(s.backend_id, static_cast<int>(content.origin.x), static_cast<int>(top), static_cast<int>(content.size.width),
-                             static_cast<int>(content.size.height));
+    const State& s = S(self);
+    const Rect content = content_rect_for(s.frame, s.style_mask);
+    const double top = screen_height() - (s.frame.origin.y + s.frame.size.height) +
+                       ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0);
+    appkit_backend().set_frame(s.backend_id, static_cast<int>(content.origin.x), static_cast<int>(top),
+                               static_cast<int>(content.size.width), static_cast<int>(content.size.height));
 }
 
 void layout_content(Id self) {
-  State& s = S(self);
-  if (s.content_view == nullptr) return;
-  const Rect content = content_rect_for(s.frame, s.style_mask);
-  msg<void>(s.content_view, "setFrame:", rect_of(0, 0, content.size.width, content.size.height));
+    State& s = S(self);
+    if (s.content_view == nullptr) return;
+    const Rect content = content_rect_for(s.frame, s.style_mask);
+    msg<void>(s.content_view, "setFrame:", rect_of(0, 0, content.size.width, content.size.height));
 }
 
 Id window_init(Id self, Sel, Rect content, std::uint64_t mask, std::uint64_t, signed char) {
-  State& s = S(self);
-  s.style_mask = mask;
-  s.frame = frame_rect_for(content, mask);
-  appkit::WindowSpec spec;
-  spec.width = static_cast<int>(std::max(content.size.width, 1.0));
-  spec.height = static_cast<int>(std::max(content.size.height, 1.0));
-  spec.x = static_cast<int>(content.origin.x);
-  spec.y = static_cast<int>(screen_height() - (content.origin.y + content.size.height));
-  spec.resizable = (mask & 8) != 0;
-  spec.borderless = (mask & 0xf) == 0;
-  // A window is made for one renderer: Metal's when the client gets a device.
-  spec.surface = mtl::shared_device() != nullptr ? appkit::Surface::kVulkan : appkit::Surface::kOpenGl;
-  s.backend_id = appkit_backend().create_window(spec);
-  // The backend may size and place the window itself, as it does the game
-  // window from config.yaml and its saved geometry.
-  int x = 0, y = 0, width = 0, height = 0;
-  appkit_backend().get_frame(s.backend_id, x, y, width, height);
-  if (width > 0 && height > 0 && (width != spec.width || height != spec.height)) {
-    s.frame = frame_rect_for(rect_of(x, screen_height() - (y + height), width, height), mask);
-  }
-  s.number = s.backend_id;
-  windows_by_backend()[s.backend_id] = self;
-  all_windows().push_back(self);
-  return self;
+    State& s = S(self);
+    s.style_mask = mask;
+    s.frame = frame_rect_for(content, mask);
+    appkit::WindowSpec spec;
+    spec.width = static_cast<int>(std::max(content.size.width, 1.0));
+    spec.height = static_cast<int>(std::max(content.size.height, 1.0));
+    spec.x = static_cast<int>(content.origin.x);
+    spec.y = static_cast<int>(screen_height() - (content.origin.y + content.size.height));
+    spec.resizable = (mask & 8) != 0;
+    spec.borderless = (mask & 0xf) == 0;
+    // A window is made for one renderer: Metal's when the client gets a device.
+    spec.surface = mtl::shared_device() != nullptr ? appkit::Surface::kVulkan : appkit::Surface::kOpenGl;
+    s.backend_id = appkit_backend().create_window(spec);
+    // The backend may size and place the window itself, as it does the game
+    // window from config.yaml and its saved geometry.
+    int x = 0, y = 0, width = 0, height = 0;
+    appkit_backend().get_frame(s.backend_id, x, y, width, height);
+    if (width > 0 && height > 0 && (width != spec.width || height != spec.height)) {
+        s.frame = frame_rect_for(rect_of(x, screen_height() - (y + height), width, height), mask);
+    }
+    s.number = s.backend_id;
+    windows_by_backend()[s.backend_id] = self;
+    all_windows().push_back(self);
+    return self;
 }
 
 Rect window_frame(Id self, Sel) { return S(self).frame; }
 
 void window_set_frame_display(Id self, Sel, Rect frame, signed char) {
-  S(self).frame = frame;
-  sync_backend(self);
-  layout_content(self);
+    S(self).frame = frame;
+    sync_backend(self);
+    layout_content(self);
 }
 void window_set_frame_animate(Id self, Sel, Rect frame, signed char display, signed char) {
-  window_set_frame_display(self, nullptr, frame, display);
+    window_set_frame_display(self, nullptr, frame, display);
 }
 void window_set_origin(Id self, Sel, Point origin) {
-  S(self).frame.origin = origin;
-  sync_backend(self);
+    S(self).frame.origin = origin;
+    sync_backend(self);
 }
 void window_set_content_size(Id self, Sel, Size size) {
-  State& s = S(self);
-  s.frame.size = frame_rect_for(rect_of(0, 0, size.width, size.height), s.style_mask).size;
-  sync_backend(self);
-  layout_content(self);
+    State& s = S(self);
+    s.frame.size = frame_rect_for(rect_of(0, 0, size.width, size.height), s.style_mask).size;
+    sync_backend(self);
+    layout_content(self);
 }
 Rect window_content_for_frame(Id, Sel, Rect frame, std::uint64_t mask) { return content_rect_for(frame, mask); }
 Rect window_frame_for_content(Id, Sel, Rect content, std::uint64_t mask) { return frame_rect_for(content, mask); }
-Rect window_class_content_for_frame(Class, Sel, Rect frame, std::uint64_t mask) { return content_rect_for(frame, mask); }
-Rect window_class_frame_for_content(Class, Sel, Rect content, std::uint64_t mask) { return frame_rect_for(content, mask); }
+Rect window_class_content_for_frame(Class, Sel, Rect frame, std::uint64_t mask) {
+    return content_rect_for(frame, mask);
+}
+Rect window_class_frame_for_content(Class, Sel, Rect content, std::uint64_t mask) {
+    return frame_rect_for(content, mask);
+}
 
 Id window_content_view(Id self, Sel) { return S(self).content_view; }
 void window_set_content_view(Id self, Sel, Id view) {
-  State& s = S(self);
-  if (view == s.content_view) return;
-  if (view != nullptr) objc::retain(view);
-  if (s.content_view != nullptr) {
-    attach_window(s.content_view, nullptr);
-    objc::release(s.content_view);
-  }
-  s.content_view = view;
-  if (view == nullptr) return;
-  if (S(view).superview != nullptr) view_detach(view);
-  layout_content(self);
-  attach_window(view, self);
-  S(self).first_responder = s.first_responder != nullptr ? s.first_responder : self;
+    State& s = S(self);
+    if (view == s.content_view) return;
+    if (view != nullptr) objc::retain(view);
+    if (s.content_view != nullptr) {
+        attach_window(s.content_view, nullptr);
+        objc::release(s.content_view);
+    }
+    s.content_view = view;
+    if (view == nullptr) return;
+    if (S(view).superview != nullptr) view_detach(view);
+    layout_content(self);
+    attach_window(view, self);
+    S(self).first_responder = s.first_responder != nullptr ? s.first_responder : self;
 }
 
 Id window_title(Id self, Sel) { return string_utf8(S(self).title); }
 void window_set_title(Id self, Sel, Id title) {
-  State& s = S(self);
-  s.title = title != nullptr ? utf8_of(title) : "";
-  appkit_backend().set_title(s.backend_id, s.title);
+    State& s = S(self);
+    s.title = title != nullptr ? utf8_of(title) : "";
+    appkit_backend().set_title(s.backend_id, s.title);
 }
 
 std::uint64_t window_style(Id self, Sel) { return S(self).style_mask; }
 void window_set_style(Id self, Sel, std::uint64_t mask) {
-  S(self).style_mask = mask;
-  sync_backend(self);
-  layout_content(self);
+    S(self).style_mask = mask;
+    sync_backend(self);
+    layout_content(self);
 }
 
 void window_set_key_state(Id self, bool key) {
-  State& s = S(self);
-  if (s.key == key) return;
-  s.key = key;
-  if (key) {
-    g_key_window = g_main_window = self;
-    post("NSWindowDidBecomeKeyNotification", self);
-    if (s.first_responder != nullptr && responds(s.first_responder, "becomeFirstResponder")) msg<signed char>(s.first_responder, "becomeFirstResponder");
-    tell_delegate(self, "windowDidBecomeMain:", nullptr);
-  } else {
-    if (g_key_window == self) g_key_window = nullptr;
-    post("NSWindowDidResignKeyNotification", self);
-    tell_delegate(self, "windowDidResignMain:", nullptr);
-  }
-  text_input_focus_changed();
+    State& s = S(self);
+    if (s.key == key) return;
+    s.key = key;
+    if (key) {
+        g_key_window = g_main_window = self;
+        post("NSWindowDidBecomeKeyNotification", self);
+        if (s.first_responder != nullptr && responds(s.first_responder, "becomeFirstResponder"))
+            msg<signed char>(s.first_responder, "becomeFirstResponder");
+        tell_delegate(self, "windowDidBecomeMain:", nullptr);
+    } else {
+        if (g_key_window == self) g_key_window = nullptr;
+        post("NSWindowDidResignKeyNotification", self);
+        tell_delegate(self, "windowDidResignMain:", nullptr);
+    }
+    text_input_focus_changed();
 }
 
 void window_make_key_and_order_front(Id self, Sel, Id) {
-  State& s = S(self);
-  s.visible = true;
-  appkit_backend().show(s.backend_id, true);
-  appkit_backend().raise(s.backend_id);
-  window_set_key_state(self, true);
+    State& s = S(self);
+    s.visible = true;
+    appkit_backend().show(s.backend_id, true);
+    appkit_backend().raise(s.backend_id);
+    window_set_key_state(self, true);
 }
 void window_order_front(Id self, Sel, Id) {
-  S(self).visible = true;
-  appkit_backend().show(S(self).backend_id, true);
+    S(self).visible = true;
+    appkit_backend().show(S(self).backend_id, true);
 }
 void window_order_out(Id self, Sel, Id) {
-  State& s = S(self);
-  s.visible = false;
-  appkit_backend().show(s.backend_id, false);
-  window_set_key_state(self, false);
+    State& s = S(self);
+    s.visible = false;
+    appkit_backend().show(s.backend_id, false);
+    window_set_key_state(self, false);
 }
 void window_make_key(Id self, Sel) { window_set_key_state(self, true); }
 signed char window_is_key(Id self, Sel) { return S(self).key; }
@@ -681,57 +694,60 @@ signed char window_is_main(Id self, Sel) { return g_main_window == self; }
 signed char window_is_visible(Id self, Sel) { return S(self).visible && !S(self).miniaturized; }
 
 bool close_window(Id self) {
-  State& s = S(self);
-  if (s.backend_id == 0) return false;
-  tell_delegate(self, "windowWillClose:", nullptr);
-  post("NSWindowWillCloseNotification", self);
-  window_order_out(self, nullptr, nullptr);
-  appkit_backend().destroy_window(s.backend_id);
-  windows_by_backend().erase(s.backend_id);
-  auto& list = all_windows();
-  list.erase(std::remove(list.begin(), list.end(), self), list.end());
-  s.backend_id = 0;
-  return true;
+    State& s = S(self);
+    if (s.backend_id == 0) return false;
+    tell_delegate(self, "windowWillClose:", nullptr);
+    post("NSWindowWillCloseNotification", self);
+    window_order_out(self, nullptr, nullptr);
+    appkit_backend().destroy_window(s.backend_id);
+    windows_by_backend().erase(s.backend_id);
+    auto& list = all_windows();
+    list.erase(std::remove(list.begin(), list.end(), self), list.end());
+    s.backend_id = 0;
+    return true;
 }
 void window_close(Id self, Sel) {
-  if (close_window(self)) note_window_closed();
+    if (close_window(self)) note_window_closed();
 }
 void window_perform_close(Id self, Sel, Id) {
-  Id delegate = S(self).delegate;
-  if (delegate != nullptr && responds(delegate, "windowShouldClose:") && msg<signed char>(delegate, "windowShouldClose:", self) == 0) return;
-  window_close(self, nullptr);
+    Id delegate = S(self).delegate;
+    if (delegate != nullptr && responds(delegate, "windowShouldClose:") &&
+        msg<signed char>(delegate, "windowShouldClose:", self) == 0)
+        return;
+    window_close(self, nullptr);
 }
 void window_miniaturize(Id self, Sel, Id) {
-  S(self).miniaturized = true;
-  appkit_backend().minimize(S(self).backend_id);
-  post("NSWindowDidMiniaturizeNotification", self);
+    S(self).miniaturized = true;
+    appkit_backend().minimize(S(self).backend_id);
+    post("NSWindowDidMiniaturizeNotification", self);
 }
 void window_deminiaturize(Id self, Sel, Id) {
-  S(self).miniaturized = false;
-  appkit_backend().restore(S(self).backend_id);
-  post("NSWindowDidDeminiaturizeNotification", self);
+    S(self).miniaturized = false;
+    appkit_backend().restore(S(self).backend_id);
+    post("NSWindowDidDeminiaturizeNotification", self);
 }
 signed char window_is_miniaturized(Id self, Sel) { return S(self).miniaturized; }
 void window_zoom(Id self, Sel, Id) { S(self).zoomed = !S(self).zoomed; }
 signed char window_is_zoomed(Id self, Sel) { return S(self).zoomed; }
 void window_toggle_fullscreen(Id self, Sel, Id) {
-  State& s = S(self);
-  s.fullscreen = !s.fullscreen;
-  post(s.fullscreen ? "NSWindowWillEnterFullScreenNotification" : "NSWindowWillExitFullScreenNotification", self);
-  tell_delegate(self, s.fullscreen ? "windowWillEnterFullScreen:" : "windowWillExitFullScreen:", nullptr);
-  appkit_backend().set_fullscreen(s.backend_id, s.fullscreen);
+    State& s = S(self);
+    s.fullscreen = !s.fullscreen;
+    post(s.fullscreen ? "NSWindowWillEnterFullScreenNotification" : "NSWindowWillExitFullScreenNotification", self);
+    tell_delegate(self, s.fullscreen ? "windowWillEnterFullScreen:" : "windowWillExitFullScreen:", nullptr);
+    appkit_backend().set_fullscreen(s.backend_id, s.fullscreen);
 }
 
 Id window_first_responder(Id self, Sel) { return S(self).first_responder; }
 signed char window_make_first_responder(Id self, Sel, Id responder) {
-  State& s = S(self);
-  if (responder == s.first_responder) return 1;
-  if (responder != nullptr && responder != self && msg<signed char>(responder, "acceptsFirstResponder") == 0) return 0;
-  if (s.first_responder != nullptr && msg<signed char>(s.first_responder, "resignFirstResponder") == 0) return 0;
-  s.first_responder = responder;
-  if (responder != nullptr) msg<signed char>(responder, "becomeFirstResponder");
-  text_input_focus_changed();
-  return 1;
+    State& s = S(self);
+    if (responder == s.first_responder) return 1;
+    if (responder != nullptr && responder != self && msg<signed char>(responder, "acceptsFirstResponder") == 0)
+        return 0;
+    if (s.first_responder != nullptr && msg<signed char>(s.first_responder, "resignFirstResponder") == 0) return 0;
+    s.first_responder = responder;
+    if (responder != nullptr) msg<signed char>(responder, "becomeFirstResponder");
+    text_input_focus_changed();
+    return 1;
 }
 
 std::int64_t window_number(Id self, Sel) { return S(self).number; }
@@ -741,271 +757,313 @@ void window_set_delegate(Id self, Sel, Id delegate) { S(self).delegate = delegat
 Id window_screen(Id, Sel) { return cmsg(objc::class_named("NSScreen"), "mainScreen"); }
 Point window_point_to_screen(Id self, Sel, Point p) { return window_to_screen(self, p); }
 Point window_point_from_screen(Id self, Sel, Point p) {
-  const Rect& f = S(self).frame;
-  return Point{p.x - f.origin.x, p.y - f.origin.y};
+    const Rect& f = S(self).frame;
+    return Point{p.x - f.origin.x, p.y - f.origin.y};
 }
 Rect window_rect_to_screen(Id self, Sel, Rect r) {
-  r.origin = window_to_screen(self, r.origin);
-  return r;
+    r.origin = window_to_screen(self, r.origin);
+    return r;
 }
 Rect window_rect_from_screen(Id self, Sel, Rect r) {
-  r.origin = window_point_from_screen(self, nullptr, r.origin);
-  return r;
+    r.origin = window_point_from_screen(self, nullptr, r.origin);
+    return r;
 }
 Id window_standard_button(Id, Sel, std::int64_t) { return nullptr; }
 std::int64_t window_at_point(Class, Sel, Point p, std::int64_t) {
-  for (auto it = all_windows().rbegin(); it != all_windows().rend(); ++it) {
-    if (S(*it).visible && contains(S(*it).frame, p)) return S(*it).number;
-  }
-  return 0;
+    for (auto it = all_windows().rbegin(); it != all_windows().rend(); ++it) {
+        if (S(*it).visible && contains(S(*it).frame, p)) return S(*it).number;
+    }
+    return 0;
 }
 void window_dealloc(Id self, Sel) {
-  close_window(self);
-  ak_dealloc(self, nullptr);
+    close_window(self);
+    ak_dealloc(self, nullptr);
 }
 
 Id screen_make(std::size_t index) {
-  static std::map<std::size_t, Id> cache;
-  Id& screen = cache[index];
-  if (screen == nullptr) {
-    screen = make_instance(objc::class_named("NSScreen"));
-    set_number_prop(screen, "index", static_cast<double>(index));
-  }
-  return screen;
+    static std::map<std::size_t, Id> cache;
+    Id& screen = cache[index];
+    if (screen == nullptr) {
+        screen = make_instance(objc::class_named("NSScreen"));
+        set_number_prop(screen, "index", static_cast<double>(index));
+    }
+    return screen;
 }
 appkit::Display display_of(Id self) {
-  const auto displays = screen_displays();
-  const auto index = static_cast<std::size_t>(number_prop(self, "index"));
-  return index < displays.size() ? displays[index] : appkit::Display{0, 0, 1920, 1080, 1, 60, ""};
+    const auto displays = screen_displays();
+    const auto index = static_cast<std::size_t>(number_prop(self, "index"));
+    return index < displays.size() ? displays[index] : appkit::Display{0, 0, 1920, 1080, 1, 60, ""};
 }
 Id screen_main(Class, Sel) { return screen_make(0); }
 Id view_display_link(Id self, Sel, Id target, Sel selector) { return display_link_create(target, selector, self); }
 Id screen_all(Class, Sel) {
-  std::vector<Id> list;
-  const std::size_t count = screen_displays().size();
-  for (std::size_t i = 0; i < count; ++i) list.push_back(screen_make(i));
-  return array_from(list);
+    std::vector<Id> list;
+    const std::size_t count = screen_displays().size();
+    for (std::size_t i = 0; i < count; ++i) list.push_back(screen_make(i));
+    return array_from(list);
 }
 Rect screen_frame(Id self, Sel) {
-  const appkit::Display d = display_of(self);
-  return rect_of(d.x, screen_height() - (d.y + d.height), d.width, d.height);
+    const appkit::Display d = display_of(self);
+    return rect_of(d.x, screen_height() - (d.y + d.height), d.width, d.height);
 }
 double screen_scale(Id self, Sel) { return display_of(self).scale; }
 Id screen_name(Id self, Sel) { return string_utf8(display_of(self).name); }
 std::int64_t screen_max_fps(Id self, Sel) {
-  return graphics::ScreenFramesPerSecond(graphics::CurrentPresentModePolicy(), display_of(self).refresh_hz);
+    return graphics::ScreenFramesPerSecond(graphics::CurrentPresentModePolicy(), display_of(self).refresh_hz);
 }
 double screen_refresh_interval(Id self, Sel) { return 1.0 / display_of(self).refresh_hz; }
 Id screen_device_description(Id self, Sel) {
-  return dictionary_from({{constant_string("NSScreenNumber"), number_integer(static_cast<std::int64_t>(number_prop(self, "index")) + 1)}});
+    return dictionary_from(
+        {{constant_string("NSScreenNumber"),
+          number_integer(static_cast<std::int64_t>(number_prop(self, "index")) + 1)}});
 }
 Insets screen_safe_area(Id, Sel) { return Insets{}; }
 
 }  // namespace
 
 double view_refresh_hz(Id view) {
-  Id window = view != nullptr ? msg<Id>(view, "window") : nullptr;
-  Id screen = window != nullptr ? msg<Id>(window, "screen") : nullptr;
-  return display_of(screen != nullptr ? screen : screen_make(0)).refresh_hz;
+    Id window = view != nullptr ? msg<Id>(view, "window") : nullptr;
+    Id screen = window != nullptr ? msg<Id>(window, "screen") : nullptr;
+    return display_of(screen != nullptr ? screen : screen_make(0)).refresh_hz;
 }
 
 // Puts the content's top-left at backend point (x, y).
 void place_content_at(State& s, double x, double y) {
-  s.frame.origin = Point{x, screen_height() - y - s.frame.size.height + ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0)};
+    s.frame.origin =
+        Point{x, screen_height() - y - s.frame.size.height + ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0)};
 }
 
 // SDL can move a window without a move event: on Wayland, fullscreen puts it at 0,0 and leaving puts it back.
 void follow_backend_position(State& s) {
-  int x = 0, y = 0, width = 0, height = 0;
-  appkit_backend().get_frame(s.backend_id, x, y, width, height);
-  if (width > 0 && height > 0) place_content_at(s, x, y);
+    int x = 0, y = 0, width = 0, height = 0;
+    appkit_backend().get_frame(s.backend_id, x, y, width, height);
+    if (width > 0 && height > 0) place_content_at(s, x, y);
 }
 
 void window_deliver(Id window, const appkit::RawEvent& event) {
-  using appkit::EventKind;
-  State& s = S(window);
-  switch (event.kind) {
+    using appkit::EventKind;
+    State& s = S(window);
+    switch (event.kind) {
     case EventKind::kWindowResized: {
-      const double h = event.dy + ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0);
-      s.frame.origin.y += s.frame.size.height - h;
-      s.frame.size = Size{event.dx, h};
-      follow_backend_position(s);
-      layout_content(window);
-      post("NSWindowDidResizeNotification", window);
-      tell_delegate(window, "windowDidResize:", nullptr);
-      break;
+        const double h = event.dy + ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0);
+        s.frame.origin.y += s.frame.size.height - h;
+        s.frame.size = Size{event.dx, h};
+        follow_backend_position(s);
+        layout_content(window);
+        post("NSWindowDidResizeNotification", window);
+        tell_delegate(window, "windowDidResize:", nullptr);
+        break;
     }
     case EventKind::kWindowMoved:
-      place_content_at(s, event.x, event.y);
-      tell_delegate(window, "windowDidMove:", nullptr);
-      break;
+        place_content_at(s, event.x, event.y);
+        tell_delegate(window, "windowDidMove:", nullptr);
+        break;
     case EventKind::kWindowFocus:
-      window_set_key_state(window, true);
-      note_focus_changed();
-      break;
+        window_set_key_state(window, true);
+        note_focus_changed();
+        break;
     case EventKind::kWindowBlur:
-      window_set_key_state(window, false);
-      note_focus_changed();
-      break;
+        window_set_key_state(window, false);
+        note_focus_changed();
+        break;
     case EventKind::kWindowClose: window_perform_close(window, nullptr, nullptr); break;
     case EventKind::kWindowMinimized:
-      s.miniaturized = true;
-      post("NSWindowDidMiniaturizeNotification", window);
-      break;
+        s.miniaturized = true;
+        post("NSWindowDidMiniaturizeNotification", window);
+        break;
     case EventKind::kWindowRestored:
-      s.miniaturized = false;
-      post("NSWindowDidDeminiaturizeNotification", window);
-      break;
+        s.miniaturized = false;
+        post("NSWindowDidDeminiaturizeNotification", window);
+        break;
     case EventKind::kWindowFullscreen:
-      s.fullscreen = true;
-      follow_backend_position(s);
-      tell_delegate(window, "windowDidEnterFullScreen:", nullptr);
-      break;
+        s.fullscreen = true;
+        follow_backend_position(s);
+        tell_delegate(window, "windowDidEnterFullScreen:", nullptr);
+        break;
     case EventKind::kWindowWindowed:
-      s.fullscreen = false;
-      follow_backend_position(s);
-      tell_delegate(window, "windowDidExitFullScreen:", nullptr);
-      break;
+        s.fullscreen = false;
+        follow_backend_position(s);
+        tell_delegate(window, "windowDidExitFullScreen:", nullptr);
+        break;
     default: break;
-  }
+    }
 }
 
 void define_core() {
-  Class root = &objc::g_nsobject_class;
-  Builder responder("NSResponder", root);
-  responder.ivar("_impl").method("dealloc", ak_dealloc);
-  add_fallback(responder);
-  responder.method("nextResponder", responder_next)
-      .method("setNextResponder:", responder_set_next)
-      .method("acceptsFirstResponder", responder_no)
-      .method("becomeFirstResponder", responder_yes)
-      .method("resignFirstResponder", responder_yes);
-  for (const char* name :
-       {"mouseDown:", "mouseUp:", "mouseMoved:", "mouseDragged:", "mouseEntered:", "mouseExited:", "rightMouseDown:", "rightMouseUp:",
-        "rightMouseDragged:", "otherMouseDown:", "otherMouseUp:", "otherMouseDragged:", "scrollWheel:", "keyDown:", "keyUp:",
-        "flagsChanged:", "magnifyWithEvent:", "cursorUpdate:", "touchesBeganWithEvent:", "touchesMovedWithEvent:", "touchesEndedWithEvent:",
-        "touchesCancelledWithEvent:"}) {
-    responder.method(name, forward_event);
-  }
-  Class responder_class = responder.finish();
+    Class root = &objc::g_nsobject_class;
+    Builder responder("NSResponder", root);
+    responder.ivar("_impl").method("dealloc", ak_dealloc);
+    add_fallback(responder);
+    responder.method("nextResponder", responder_next)
+        .method("setNextResponder:", responder_set_next)
+        .method("acceptsFirstResponder", responder_no)
+        .method("becomeFirstResponder", responder_yes)
+        .method("resignFirstResponder", responder_yes);
+    for (const char* name :
+         {"mouseDown:",
+          "mouseUp:",
+          "mouseMoved:",
+          "mouseDragged:",
+          "mouseEntered:",
+          "mouseExited:",
+          "rightMouseDown:",
+          "rightMouseUp:",
+          "rightMouseDragged:",
+          "otherMouseDown:",
+          "otherMouseUp:",
+          "otherMouseDragged:",
+          "scrollWheel:",
+          "keyDown:",
+          "keyUp:",
+          "flagsChanged:",
+          "magnifyWithEvent:",
+          "cursorUpdate:",
+          "touchesBeganWithEvent:",
+          "touchesMovedWithEvent:",
+          "touchesEndedWithEvent:",
+          "touchesCancelledWithEvent:"}) {
+        responder.method(name, forward_event);
+    }
+    Class responder_class = responder.finish();
 
-  Builder view("NSView", responder_class);
-  view.method("init", initialized)
-      .method("initWithFrame:", view_init_frame)
-      .method("frame", view_frame)
-      .method("setFrame:", view_set_frame)
-      .method("bounds", view_bounds)
-      .method("setBounds:", view_set_bounds)
-      .method("setFrameOrigin:", view_set_origin)
-      .method("setFrameSize:", view_set_size)
-      .method("superview", view_superview)
-      .method("window", view_window)
-      .method("subviews", view_subviews)
-      .method("addSubview:", view_add_subview)
-      .method("addSubview:positioned:relativeTo:", view_add_subview_positioned)
-      .method("removeFromSuperview", view_remove)
-      .method("removeFromSuperviewWithoutNeedingDisplay", view_remove)
-      .method("convertPoint:fromView:", view_convert_point_from)
-      .method("convertPoint:toView:", view_convert_point_to)
-      .method("convertRect:fromView:", view_convert_rect_from)
-      .method("convertRect:toView:", view_convert_rect_to)
-      .method("convertRectToBacking:", view_rect_to_backing)
-      .method("convertSizeToBacking:", view_size_to_backing)
-      .method("isFlipped", responder_no)
-      .method("animator", view_animator)
-      .method("setNeedsDisplay:", ignore_bool)
-      .method("display", ignore)
-      .method("drawRect:", ignore_object)
-      .method("viewDidMoveToWindow", ignore)
-      .method("updateTrackingAreas", ignore)
-      .method("discardCursorRects", view_discard_cursor_rects)
-      .method("addCursorRect:cursor:", view_add_cursor_rect)
-      .method("addTrackingArea:", view_add_tracking_area)
-      .method("removeTrackingArea:", view_remove_tracking_area)
-      .method("dealloc", view_dealloc)
-      .method("setLayer:", view_set_layer)
-      .method("displayLinkWithTarget:selector:", view_display_link);
-  define_props(view, {{"hidden", 'b', "isHidden"}, {"wantsLayer", 'b'}, {"layer", '@'}, {"autoresizingMask", 'i'},
-                      {"autoresizesSubviews", 'b'}, {"alphaValue", 'd'}, {"translatesAutoresizingMaskIntoConstraints", 'b'},
-                      {"postsBoundsChangedNotifications", 'b'}, {"layerContentsRedrawPolicy", 'i'},
-                      {"layerContentsPlacement", 'i'}, {"canDrawSubviewsIntoLayer", 'b'}, {"allowedTouchTypes", 'i'}});
-  view.finish();
+    Builder view("NSView", responder_class);
+    view.method("init", initialized)
+        .method("initWithFrame:", view_init_frame)
+        .method("frame", view_frame)
+        .method("setFrame:", view_set_frame)
+        .method("bounds", view_bounds)
+        .method("setBounds:", view_set_bounds)
+        .method("setFrameOrigin:", view_set_origin)
+        .method("setFrameSize:", view_set_size)
+        .method("superview", view_superview)
+        .method("window", view_window)
+        .method("subviews", view_subviews)
+        .method("addSubview:", view_add_subview)
+        .method("addSubview:positioned:relativeTo:", view_add_subview_positioned)
+        .method("removeFromSuperview", view_remove)
+        .method("removeFromSuperviewWithoutNeedingDisplay", view_remove)
+        .method("convertPoint:fromView:", view_convert_point_from)
+        .method("convertPoint:toView:", view_convert_point_to)
+        .method("convertRect:fromView:", view_convert_rect_from)
+        .method("convertRect:toView:", view_convert_rect_to)
+        .method("convertRectToBacking:", view_rect_to_backing)
+        .method("convertSizeToBacking:", view_size_to_backing)
+        .method("isFlipped", responder_no)
+        .method("animator", view_animator)
+        .method("setNeedsDisplay:", ignore_bool)
+        .method("display", ignore)
+        .method("drawRect:", ignore_object)
+        .method("viewDidMoveToWindow", ignore)
+        .method("updateTrackingAreas", ignore)
+        .method("discardCursorRects", view_discard_cursor_rects)
+        .method("addCursorRect:cursor:", view_add_cursor_rect)
+        .method("addTrackingArea:", view_add_tracking_area)
+        .method("removeTrackingArea:", view_remove_tracking_area)
+        .method("dealloc", view_dealloc)
+        .method("setLayer:", view_set_layer)
+        .method("displayLinkWithTarget:selector:", view_display_link);
+    define_props(view, {{"hidden", 'b', "isHidden"},
+                        {"wantsLayer", 'b'},
+                        {"layer", '@'},
+                        {"autoresizingMask", 'i'},
+                        {"autoresizesSubviews", 'b'},
+                        {"alphaValue", 'd'},
+                        {"translatesAutoresizingMaskIntoConstraints", 'b'},
+                        {"postsBoundsChangedNotifications", 'b'},
+                        {"layerContentsRedrawPolicy", 'i'},
+                        {"layerContentsPlacement", 'i'},
+                        {"canDrawSubviewsIntoLayer", 'b'},
+                        {"allowedTouchTypes", 'i'}});
+    view.finish();
 
-  Builder window("NSWindow", responder_class);
-  window.method("initWithContentRect:styleMask:backing:defer:", window_init)
-      .method("frame", window_frame)
-      .method("setFrame:display:", window_set_frame_display)
-      .method("setFrame:display:animate:", window_set_frame_animate)
-      .method("setFrameOrigin:", window_set_origin)
-      .method("setContentSize:", window_set_content_size)
-      .method("contentRectForFrameRect:", window_content_for_frame)
-      .method("frameRectForContentRect:", window_frame_for_content)
-      .method("contentRectForFrameRect:styleMask:", window_content_for_frame)
-      .method("frameRectForContentRect:styleMask:", window_frame_for_content)
-      .cmethod("contentRectForFrameRect:styleMask:", window_class_content_for_frame)
-      .cmethod("frameRectForContentRect:styleMask:", window_class_frame_for_content)
-      .method("contentView", window_content_view)
-      .method("setContentView:", window_set_content_view)
-      .method("title", window_title)
-      .method("setTitle:", window_set_title)
-      .method("styleMask", window_style)
-      .method("setStyleMask:", window_set_style)
-      .method("invalidateCursorRectsForView:", window_invalidate_cursor_rects)
-      .method("makeKeyAndOrderFront:", window_make_key_and_order_front)
-      .method("orderFront:", window_order_front)
-      .method("orderOut:", window_order_out)
-      .method("makeKeyWindow", window_make_key)
-      .method("makeMainWindow", window_make_key)
-      .method("isKeyWindow", window_is_key)
-      .method("isMainWindow", window_is_main)
-      .method("isVisible", window_is_visible)
-      .method("close", window_close)
-      .method("performClose:", window_perform_close)
-      .method("miniaturize:", window_miniaturize)
-      .method("deminiaturize:", window_deminiaturize)
-      .method("isMiniaturized", window_is_miniaturized)
-      .method("zoom:", window_zoom)
-      .method("isZoomed", window_is_zoomed)
-      .method("toggleFullScreen:", window_toggle_fullscreen)
-      .method("firstResponder", window_first_responder)
-      .method("makeFirstResponder:", window_make_first_responder)
-      .method("windowNumber", window_number)
-      .method("backingScaleFactor", window_scale)
-      .method("delegate", window_delegate)
-      .method("setDelegate:", window_set_delegate)
-      .method("screen", window_screen)
-      .method("convertPointToScreen:", window_point_to_screen)
-      .method("convertPointFromScreen:", window_point_from_screen)
-      .method("convertRectToScreen:", window_rect_to_screen)
-      .method("convertRectFromScreen:", window_rect_from_screen)
-      .method("standardWindowButton:", window_standard_button)
-      .method("performWindowDragWithEvent:", ignore_object)
-      .method("acceptsFirstResponder", responder_yes)
-      .cmethod("windowNumberAtPoint:belowWindowWithWindowNumber:", window_at_point)
-      .method("dealloc", window_dealloc);
-  define_props(window, {{"level", 'i'}, {"acceptsMouseMovedEvents", 'b'}, {"backgroundColor", '@'}, {"opaque", 'b', "isOpaque"},
-                        {"hasShadow", 'b'}, {"movable", 'b', "isMovable"}, {"titleVisibility", 'i'},
-                        {"titlebarAppearsTransparent", 'b'}, {"alphaValue", 'd'}, {"collectionBehavior", 'i'},
-                        {"releasedWhenClosed", 'b', "isReleasedWhenClosed"}, {"restorable", 'b', "isRestorable"},
-                        {"minSize", 's'}, {"maxSize", 's'}, {"contentMinSize", 's'}, {"contentMaxSize", 's'},
-                        {"ignoresMouseEvents", 'b'}, {"hidesOnDeactivate", 'b'}, {"appearance", '@'}});
-  Class window_class = window.finish();
-  Builder("NSPanel", window_class).finish();
+    Builder window("NSWindow", responder_class);
+    window.method("initWithContentRect:styleMask:backing:defer:", window_init)
+        .method("frame", window_frame)
+        .method("setFrame:display:", window_set_frame_display)
+        .method("setFrame:display:animate:", window_set_frame_animate)
+        .method("setFrameOrigin:", window_set_origin)
+        .method("setContentSize:", window_set_content_size)
+        .method("contentRectForFrameRect:", window_content_for_frame)
+        .method("frameRectForContentRect:", window_frame_for_content)
+        .method("contentRectForFrameRect:styleMask:", window_content_for_frame)
+        .method("frameRectForContentRect:styleMask:", window_frame_for_content)
+        .cmethod("contentRectForFrameRect:styleMask:", window_class_content_for_frame)
+        .cmethod("frameRectForContentRect:styleMask:", window_class_frame_for_content)
+        .method("contentView", window_content_view)
+        .method("setContentView:", window_set_content_view)
+        .method("title", window_title)
+        .method("setTitle:", window_set_title)
+        .method("styleMask", window_style)
+        .method("setStyleMask:", window_set_style)
+        .method("invalidateCursorRectsForView:", window_invalidate_cursor_rects)
+        .method("makeKeyAndOrderFront:", window_make_key_and_order_front)
+        .method("orderFront:", window_order_front)
+        .method("orderOut:", window_order_out)
+        .method("makeKeyWindow", window_make_key)
+        .method("makeMainWindow", window_make_key)
+        .method("isKeyWindow", window_is_key)
+        .method("isMainWindow", window_is_main)
+        .method("isVisible", window_is_visible)
+        .method("close", window_close)
+        .method("performClose:", window_perform_close)
+        .method("miniaturize:", window_miniaturize)
+        .method("deminiaturize:", window_deminiaturize)
+        .method("isMiniaturized", window_is_miniaturized)
+        .method("zoom:", window_zoom)
+        .method("isZoomed", window_is_zoomed)
+        .method("toggleFullScreen:", window_toggle_fullscreen)
+        .method("firstResponder", window_first_responder)
+        .method("makeFirstResponder:", window_make_first_responder)
+        .method("windowNumber", window_number)
+        .method("backingScaleFactor", window_scale)
+        .method("delegate", window_delegate)
+        .method("setDelegate:", window_set_delegate)
+        .method("screen", window_screen)
+        .method("convertPointToScreen:", window_point_to_screen)
+        .method("convertPointFromScreen:", window_point_from_screen)
+        .method("convertRectToScreen:", window_rect_to_screen)
+        .method("convertRectFromScreen:", window_rect_from_screen)
+        .method("standardWindowButton:", window_standard_button)
+        .method("performWindowDragWithEvent:", ignore_object)
+        .method("acceptsFirstResponder", responder_yes)
+        .cmethod("windowNumberAtPoint:belowWindowWithWindowNumber:", window_at_point)
+        .method("dealloc", window_dealloc);
+    define_props(window, {{"level", 'i'},
+                          {"acceptsMouseMovedEvents", 'b'},
+                          {"backgroundColor", '@'},
+                          {"opaque", 'b', "isOpaque"},
+                          {"hasShadow", 'b'},
+                          {"movable", 'b', "isMovable"},
+                          {"titleVisibility", 'i'},
+                          {"titlebarAppearsTransparent", 'b'},
+                          {"alphaValue", 'd'},
+                          {"collectionBehavior", 'i'},
+                          {"releasedWhenClosed", 'b', "isReleasedWhenClosed"},
+                          {"restorable", 'b', "isRestorable"},
+                          {"minSize", 's'},
+                          {"maxSize", 's'},
+                          {"contentMinSize", 's'},
+                          {"contentMaxSize", 's'},
+                          {"ignoresMouseEvents", 'b'},
+                          {"hidesOnDeactivate", 'b'},
+                          {"appearance", '@'}});
+    Class window_class = window.finish();
+    Builder("NSPanel", window_class).finish();
 
-  Builder("NSScreen", root)
-      .ivar("_impl")
-      .method("dealloc", ak_dealloc)
-      .cmethod("mainScreen", screen_main)
-      .cmethod("screens", screen_all)
-      .method("frame", screen_frame)
-      .method("visibleFrame", screen_frame)
-      .method("backingScaleFactor", screen_scale)
-      .method("localizedName", screen_name)
-      .method("maximumFramesPerSecond", screen_max_fps)
-      .method("maximumRefreshInterval", screen_refresh_interval)
-      .method("deviceDescription", screen_device_description)
-      .method("safeAreaInsets", screen_safe_area)
-      .finish();
+    Builder("NSScreen", root)
+        .ivar("_impl")
+        .method("dealloc", ak_dealloc)
+        .cmethod("mainScreen", screen_main)
+        .cmethod("screens", screen_all)
+        .method("frame", screen_frame)
+        .method("visibleFrame", screen_frame)
+        .method("backingScaleFactor", screen_scale)
+        .method("localizedName", screen_name)
+        .method("maximumFramesPerSecond", screen_max_fps)
+        .method("maximumRefreshInterval", screen_refresh_interval)
+        .method("deviceDescription", screen_device_description)
+        .method("safeAreaInsets", screen_safe_area)
+        .finish();
 }
 
 }  // namespace nightcap::darwin::ak

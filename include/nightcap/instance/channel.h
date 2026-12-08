@@ -29,61 +29,61 @@ inline constexpr std::string_view kChannelReplyMagic = "NCI1";
 inline constexpr std::size_t kMaximumChannelReplyBytes = 4096;
 
 enum class ChannelStatus : unsigned char {
-  kAccepted = 0,
-  kInvalid = 1,
-  kQueueFull = 2,
-  kDenied = 3,
-  kStopping = 4,
-  kFailed = 5,
+    kAccepted = 0,
+    kInvalid = 1,
+    kQueueFull = 2,
+    kDenied = 3,
+    kStopping = 4,
+    kFailed = 5,
 };
 
 struct ChannelOptions {
-  std::size_t maximum_pending_links = 8;
-  std::function<void()> on_quit;
-  std::function<Result<void>()> on_restart;
+    std::size_t maximum_pending_links = 8;
+    std::function<void()> on_quit;
+    std::function<Result<void>()> on_restart;
 };
 
 class Channel {
- public:
-  static Result<std::shared_ptr<Channel>> start(const InstanceDir& dir, ChannelOptions options,
-                                                std::optional<std::string> first_link = {});
-  ~Channel();
-  Channel(const Channel&) = delete;
-  Channel& operator=(const Channel&) = delete;
+public:
+    static Result<std::shared_ptr<Channel>> start(const InstanceDir& dir, ChannelOptions options,
+                                                  std::optional<std::string> first_link = {});
+    ~Channel();
+    Channel(const Channel&) = delete;
+    Channel& operator=(const Channel&) = delete;
 
-  std::vector<std::string> take_links();
-  std::size_t pending_links() const;
-  void stop();
+    std::vector<std::string> take_links();
+    std::size_t pending_links() const;
+    void stop();
 
- private:
-  Channel(ChannelOptions options, std::filesystem::path socket_path, UniqueFd listener,
-          UniqueFd wake, dev_t device, ino_t inode);
+private:
+    Channel(ChannelOptions options, std::filesystem::path socket_path, UniqueFd listener, UniqueFd wake, dev_t device,
+            ino_t inode);
 
-  void run();
-  void serve(int peer, std::vector<char>& buffer);
-  ChannelStatus queue_link(std::string_view link);
+    void run();
+    void serve(int peer, std::vector<char>& buffer);
+    ChannelStatus queue_link(std::string_view link);
 
-  const ChannelOptions options_;
-  const std::filesystem::path socket_path_;
-  const dev_t device_;
-  const ino_t inode_;
-  UniqueFd listener_;
-  UniqueFd wake_;
-  std::thread worker_;
+    const ChannelOptions options_;
+    const std::filesystem::path socket_path_;
+    const dev_t device_;
+    const ino_t inode_;
+    UniqueFd listener_;
+    UniqueFd wake_;
+    std::thread worker_;
 
-  mutable std::mutex mutex_;
-  std::deque<std::string> links_;
-  bool stopping_ = false;
+    mutable std::mutex mutex_;
+    std::deque<std::string> links_;
+    bool stopping_ = false;
 
-  std::mutex stop_mutex_;
-  bool stopped_ = false;
+    std::mutex stop_mutex_;
+    bool stopped_ = false;
 };
 
 Result<void> send_link(const InstanceDir& dir, std::string_view link,
                        std::chrono::milliseconds timeout = std::chrono::seconds(30));
 
 struct RunningDescription {
-  pid_t pid = 0;
+    pid_t pid = 0;
 };
 
 Result<RunningDescription> describe(const InstanceDir& dir,

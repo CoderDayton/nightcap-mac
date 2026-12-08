@@ -23,61 +23,61 @@ const std::vector<unsigned char> kSkyWrapper = {
 // string's constructor and a call to the wrapper at `wrapper` (or a second
 // copy for the last caller when `split`), then the six names.
 struct SkyImage {
-  std::vector<unsigned char> bytes;
-  std::size_t text_size = 0, wrapper = 0;
+    std::vector<unsigned char> bytes;
+    std::size_t text_size = 0, wrapper = 0;
 
-  SkyImage(std::size_t callers, bool split) {
-    const char* faces[] = {"Bk", "Dn", "Ft", "Lf", "Rt", "Up"};
-    constexpr std::size_t kSite = 0x30, kSecondCall = 0x28;
-    wrapper = callers * kSite + 0x10;
-    text_size = wrapper + 2 * kSkyWrapper.size();
-    bytes.assign(text_size, 0x90);
-    std::copy(kSkyWrapper.begin(), kSkyWrapper.end(), bytes.begin() + static_cast<std::ptrdiff_t>(wrapper));
-    std::copy(kSkyWrapper.begin(), kSkyWrapper.end(),
-              bytes.begin() + static_cast<std::ptrdiff_t>(wrapper + kSkyWrapper.size()));
-    std::vector<std::size_t> names;
-    for (const char* face : faces) {
-      names.push_back(bytes.size());
-      const std::string name = std::string("Sky.Skybox") + face;
-      bytes.insert(bytes.end(), name.begin(), name.end());
-      bytes.push_back(0);
+    SkyImage(std::size_t callers, bool split) {
+        const char* faces[] = {"Bk", "Dn", "Ft", "Lf", "Rt", "Up"};
+        constexpr std::size_t kSite = 0x30, kSecondCall = 0x28;
+        wrapper = callers * kSite + 0x10;
+        text_size = wrapper + 2 * kSkyWrapper.size();
+        bytes.assign(text_size, 0x90);
+        std::copy(kSkyWrapper.begin(), kSkyWrapper.end(), bytes.begin() + static_cast<std::ptrdiff_t>(wrapper));
+        std::copy(kSkyWrapper.begin(), kSkyWrapper.end(),
+                  bytes.begin() + static_cast<std::ptrdiff_t>(wrapper + kSkyWrapper.size()));
+        std::vector<std::size_t> names;
+        for (const char* face : faces) {
+            names.push_back(bytes.size());
+            const std::string name = std::string("Sky.Skybox") + face;
+            bytes.insert(bytes.end(), name.begin(), name.end());
+            bytes.push_back(0);
+        }
+        for (std::size_t i = 0; i < callers; ++i) {
+            const std::size_t site = i * kSite;
+            Put(site, {0x48, 0x8d, 0x35}, names[i % names.size()] - (site + 7));
+            Put(site + 0x10, {0xe8}, 0x1000);
+            const std::size_t target = split && i + 1 == callers ? wrapper + kSkyWrapper.size() : wrapper;
+            Put(site + kSecondCall, {0xe8}, target - (site + kSecondCall + 5));
+        }
     }
-    for (std::size_t i = 0; i < callers; ++i) {
-      const std::size_t site = i * kSite;
-      Put(site, {0x48, 0x8d, 0x35}, names[i % names.size()] - (site + 7));
-      Put(site + 0x10, {0xe8}, 0x1000);
-      const std::size_t target = split && i + 1 == callers ? wrapper + kSkyWrapper.size() : wrapper;
-      Put(site + kSecondCall, {0xe8}, target - (site + kSecondCall + 5));
+    void Put(std::size_t at, std::vector<unsigned char> opcode, std::size_t displacement) {
+        const auto value = static_cast<std::uint32_t>(displacement);
+        for (unsigned char byte : opcode) bytes[at++] = byte;
+        std::memcpy(&bytes[at], &value, sizeof value);
     }
-  }
-  void Put(std::size_t at, std::vector<unsigned char> opcode, std::size_t displacement) {
-    const auto value = static_cast<std::uint32_t>(displacement);
-    for (unsigned char byte : opcode) bytes[at++] = byte;
-    std::memcpy(&bytes[at], &value, sizeof value);
-  }
-  std::span<unsigned char> text() { return {bytes.data(), text_size}; }
-  std::span<unsigned char> strings() { return {bytes.data() + text_size, bytes.size() - text_size}; }
+    std::span<unsigned char> text() { return {bytes.data(), text_size}; }
+    std::span<unsigned char> strings() { return {bytes.data() + text_size, bytes.size() - text_size}; }
 };
 
 TEST(LocateSkyLoad, FindsTheWrapperTheFaceLoadsCall) {
-  SkyImage image(12, false);
-  EXPECT_EQ(locate_sky_load(image.text(), image.strings()), image.bytes.data() + image.wrapper);
+    SkyImage image(12, false);
+    EXPECT_EQ(locate_sky_load(image.text(), image.strings()), image.bytes.data() + image.wrapper);
 }
 
 TEST(LocateSkyLoad, RefusesLoadsThatCallTwoFunctions) {
-  SkyImage image(12, true);
-  EXPECT_EQ(locate_sky_load(image.text(), image.strings()), nullptr);
+    SkyImage image(12, true);
+    EXPECT_EQ(locate_sky_load(image.text(), image.strings()), nullptr);
 }
 
 TEST(LocateSkyLoad, RefusesTooFewLoads) {
-  SkyImage image(5, false);
-  EXPECT_EQ(locate_sky_load(image.text(), image.strings()), nullptr);
+    SkyImage image(5, false);
+    EXPECT_EQ(locate_sky_load(image.text(), image.strings()), nullptr);
 }
 
 TEST(LocateSkyLoad, RefusesAWrapperThatChanged) {
-  SkyImage image(12, false);
-  image.bytes[image.wrapper + 9] = 0x90;
-  EXPECT_EQ(locate_sky_load(image.text(), image.strings()), nullptr);
+    SkyImage image(12, false);
+    image.bytes[image.wrapper + 9] = 0x90;
+    EXPECT_EQ(locate_sky_load(image.text(), image.strings()), nullptr);
 }
 
 }

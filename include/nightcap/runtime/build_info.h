@@ -10,14 +10,14 @@ namespace nightcap::runtime {
 
 // What CMake learned about this build; "unknown" for anything it could not.
 struct BuildInfo {
-  std::string version;
-  // Commits since the latest release tag.
-  std::string revision;
-  std::string git_commit;
-  std::string git_dirty;
-  std::string build_type;
-  std::string compiler;
-  std::string target;
+    std::string version;
+    // Commits since the latest release tag.
+    std::string revision;
+    std::string git_commit;
+    std::string git_dirty;
+    std::string build_type;
+    std::string compiler;
+    std::string target;
 };
 
 BuildInfo CurrentBuildInfo();

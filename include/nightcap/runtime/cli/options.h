@@ -13,29 +13,29 @@ enum class WindowMode { kUnspecified, kHeadless, kWindowed };
 enum class VrChoice { kUnspecified, kOn, kOff };
 
 struct CommandLineOptions {
-  CommandMode mode = CommandMode::kRun;
-  LauncherPage launcher_page = LauncherPage::kHome;
-  // --play: start the game even where a plain `nightcap` would open the launcher.
-  bool play = false;
-  WindowMode window_mode = WindowMode::kUnspecified;
-  VrChoice vr = VrChoice::kUnspecified;
-  std::string graphics_backend;
-  std::string system_root;
-  std::string profile_path;
-  bool continue_unbound = false;
-  bool child = false;
-  bool add_to_app_menu = false;
-  bool open_roblox_links = false;
-  std::string link;
-  int link_index = -1;
-  int executable_index = -1;
+    CommandMode mode = CommandMode::kRun;
+    LauncherPage launcher_page = LauncherPage::kHome;
+    // --play: start the game even where a plain `nightcap` would open the launcher.
+    bool play = false;
+    WindowMode window_mode = WindowMode::kUnspecified;
+    VrChoice vr = VrChoice::kUnspecified;
+    std::string graphics_backend;
+    std::string system_root;
+    std::string profile_path;
+    bool continue_unbound = false;
+    bool child = false;
+    bool add_to_app_menu = false;
+    bool open_roblox_links = false;
+    std::string link;
+    int link_index = -1;
+    int executable_index = -1;
 };
 
 struct CommandLineParseResult {
-  CommandLineOptions options;
-  std::string error;
+    CommandLineOptions options;
+    std::string error;
 
-  explicit operator bool() const { return error.empty(); }
+    explicit operator bool() const { return error.empty(); }
 };
 
 std::string CommandLineUsage();

@@ -22,8 +22,8 @@ bool IsModifierScancode(std::uint32_t sdl_scancode);
 std::string KeyText(std::uint32_t sdl_keycode);
 
 struct KeyCharacters {
-  std::string text;
-  std::string ignoring_modifiers;
+    std::string text;
+    std::string ignoring_modifiers;
 };
 KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool text_input_active = false);
 // True when the key press should paste: Ctrl+V on the keyboard's own layout while a text box has focus.

@@ -6,14 +6,14 @@
 namespace nightcap::window {
 
 SDL_WindowFlags WindowFlagsFor(const WindowLook& look) {
-  SDL_WindowFlags flags = SDL_WINDOW_HIDDEN;
-  if (look.high_density) flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
-  if (look.surface == Surface::kOpenGl) flags |= SDL_WINDOW_OPENGL;
-  if (look.surface == Surface::kVulkan) flags |= SDL_WINDOW_VULKAN;
-  if (look.resizable || look.game) flags |= SDL_WINDOW_RESIZABLE;
-  if (!look.game && look.borderless) flags |= SDL_WINDOW_BORDERLESS;
-  if (look.fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
-  return flags;
+    SDL_WindowFlags flags = SDL_WINDOW_HIDDEN;
+    if (look.high_density) flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    if (look.surface == Surface::kOpenGl) flags |= SDL_WINDOW_OPENGL;
+    if (look.surface == Surface::kVulkan) flags |= SDL_WINDOW_VULKAN;
+    if (look.resizable || look.game) flags |= SDL_WINDOW_RESIZABLE;
+    if (!look.game && look.borderless) flags |= SDL_WINDOW_BORDERLESS;
+    if (look.fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
+    return flags;
 }
 
 }

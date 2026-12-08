@@ -19,17 +19,17 @@ namespace nightcap::darwin::ak {
 using namespace fnd;
 
 struct Point {
-  double x = 0, y = 0;
+    double x = 0, y = 0;
 };
 struct Size {
-  double width = 0, height = 0;
+    double width = 0, height = 0;
 };
 struct Rect {
-  Point origin;
-  Size size;
+    Point origin;
+    Size size;
 };
 struct Insets {
-  double top = 0, left = 0, bottom = 0, right = 0;
+    double top = 0, left = 0, bottom = 0, right = 0;
 };
 
 }
@@ -37,64 +37,64 @@ struct Insets {
 namespace nightcap::darwin::fnd {
 template <>
 struct Enc<ak::Point> {
-  static constexpr const char* code = "{CGPoint=dd}";
-  static constexpr std::size_t size = sizeof(ak::Point);
+    static constexpr const char* code = "{CGPoint=dd}";
+    static constexpr std::size_t size = sizeof(ak::Point);
 };
 template <>
 struct Enc<ak::Size> {
-  static constexpr const char* code = "{CGSize=dd}";
-  static constexpr std::size_t size = sizeof(ak::Size);
+    static constexpr const char* code = "{CGSize=dd}";
+    static constexpr std::size_t size = sizeof(ak::Size);
 };
 template <>
 struct Enc<ak::Rect> {
-  static constexpr const char* code = "{CGRect={CGPoint=dd}{CGSize=dd}}";
-  static constexpr std::size_t size = sizeof(ak::Rect);
+    static constexpr const char* code = "{CGRect={CGPoint=dd}{CGSize=dd}}";
+    static constexpr std::size_t size = sizeof(ak::Rect);
 };
 template <>
 struct Enc<ak::Insets> {
-  static constexpr const char* code = "{NSEdgeInsets=dddd}";
-  static constexpr std::size_t size = sizeof(ak::Insets);
+    static constexpr const char* code = "{NSEdgeInsets=dddd}";
+    static constexpr std::size_t size = sizeof(ak::Insets);
 };
 }
 
 namespace nightcap::darwin::ak {
 
 struct Obj {
-  virtual ~Obj() = default;
+    virtual ~Obj() = default;
 };
 
 struct Slot {
-  double v[4] = {};
-  Id obj = nullptr;
+    double v[4] = {};
+    Id obj = nullptr;
 };
 
 // One state record serves every AppKit class: geometry and links for views and
 // windows, plus a bag of named properties for everything else.
 struct State : Obj {
-  ~State() override;
-  std::vector<std::pair<const char*, Slot>> slots;
-  Rect frame, bounds;
-  Id superview = nullptr;
-  Id window = nullptr;
-  Id next_responder = nullptr;
-  Id delegate = nullptr;
-  Id content_view = nullptr;
-  Id first_responder = nullptr;
-  // On a layer: the view it was set on. Not retained; the view clears it.
-  Id layer_host = nullptr;
-  std::vector<Id> subviews;
-  std::vector<Id> monitors;
-  std::vector<Id> tracking_areas;
-  std::vector<Id> cursor_rects;
-  std::string title;
-  std::uint64_t style_mask = 0;
-  int backend_id = 0;
-  int number = 0;
-  bool visible = false;
-  bool key = false;
-  bool miniaturized = false;
-  bool zoomed = false;
-  bool fullscreen = false;
+    ~State() override;
+    std::vector<std::pair<const char*, Slot>> slots;
+    Rect frame, bounds;
+    Id superview = nullptr;
+    Id window = nullptr;
+    Id next_responder = nullptr;
+    Id delegate = nullptr;
+    Id content_view = nullptr;
+    Id first_responder = nullptr;
+    // On a layer: the view it was set on. Not retained; the view clears it.
+    Id layer_host = nullptr;
+    std::vector<Id> subviews;
+    std::vector<Id> monitors;
+    std::vector<Id> tracking_areas;
+    std::vector<Id> cursor_rects;
+    std::string title;
+    std::uint64_t style_mask = 0;
+    int backend_id = 0;
+    int number = 0;
+    bool visible = false;
+    bool key = false;
+    bool miniaturized = false;
+    bool zoomed = false;
+    bool fullscreen = false;
 };
 
 State& S(Id self);
@@ -103,9 +103,9 @@ inline Rect rect_of(double x, double y, double w, double h) { return Rect{{x, y}
 // Property tables: kind is one of b(ool) i(nteger) d(ouble) @(object) r(ect)
 // s(ize) p(oint) e(dge insets). The key is the property name.
 struct Prop {
-  const char* name;
-  char kind;
-  const char* getter = nullptr;
+    const char* name;
+    char kind;
+    const char* getter = nullptr;
 };
 void define_props(Builder& builder, std::initializer_list<Prop> props);
 const char* intern_key(std::string_view key);

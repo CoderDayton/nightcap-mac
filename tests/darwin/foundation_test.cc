@@ -20,40 +20,41 @@ namespace {
 using testing::probe;
 
 class DarwinFoundation : public ::testing::Test {
- protected:
-  void SetUp() override {
-    attach_thread();
-    linker_ = new loader::Linker({});
-    linker_->add_host_library(make_libsystem());
-    linker_->add_host_library(make_libobjc());
-    linker_->add_host_library(make_foundation());
-    linker_->add_host_library(make_corefoundation());
-    linker_->add_host_library(make_usernotifications());
-    attach_objc(*linker_);
-    const Result<void> loaded = linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "foundation_probe");
-    ASSERT_TRUE(loaded) << loaded.error().message;
-    set_loaded_images(linker_->images());
-    set_linker(linker_);
-    char* argv[] = {const_cast<char*>("foundation_probe"), nullptr};
-    char* envp[] = {nullptr};
-    const Result<void> initialized = linker_->run_initializers(1, argv, envp);
-    ASSERT_TRUE(initialized) << initialized.error().message;
-  }
+protected:
+    void SetUp() override {
+        attach_thread();
+        linker_ = new loader::Linker({});
+        linker_->add_host_library(make_libsystem());
+        linker_->add_host_library(make_libobjc());
+        linker_->add_host_library(make_foundation());
+        linker_->add_host_library(make_corefoundation());
+        linker_->add_host_library(make_usernotifications());
+        attach_objc(*linker_);
+        const Result<void> loaded =
+            linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "foundation_probe");
+        ASSERT_TRUE(loaded) << loaded.error().message;
+        set_loaded_images(linker_->images());
+        set_linker(linker_);
+        char* argv[] = {const_cast<char*>("foundation_probe"), nullptr};
+        char* envp[] = {nullptr};
+        const Result<void> initialized = linker_->run_initializers(1, argv, envp);
+        ASSERT_TRUE(initialized) << initialized.error().message;
+    }
 
-  int call(const char* name) {
-    const auto fn = probe<int (*)()>(linker_, name);
-    return fn != nullptr ? fn() : -1;
-  }
+    int call(const char* name) {
+        const auto fn = probe<int (*)()>(linker_, name);
+        return fn != nullptr ? fn() : -1;
+    }
 
-  loader::Linker* linker_ = nullptr;
+    loader::Linker* linker_ = nullptr;
 };
 
 TEST_F(DarwinFoundation, ShortAsciiStringsAreTaggedPointers) {
-  EXPECT_EQ(call("_probe_short_strings_are_tagged"), 0xfff);
+    EXPECT_EQ(call("_probe_short_strings_are_tagged"), 0xfff);
 }
 
 TEST_F(DarwinFoundation, CfCreateFunctionsAutoreleaseNothing) {
-  EXPECT_EQ(call("_probe_cf_create_autoreleases_nothing"), 0);
+    EXPECT_EQ(call("_probe_cf_create_autoreleases_nothing"), 0);
 }
 
 TEST_F(DarwinFoundation, FormatsStringsLikeNSString) { EXPECT_EQ(call("_probe_string_format"), 1); }
@@ -83,15 +84,15 @@ TEST_F(DarwinFoundation, UrlsResolveAgainstABase) { EXPECT_EQ(call("_probe_url_r
 TEST_F(DarwinFoundation, FileUrlsEncodeAndJoinPaths) { EXPECT_EQ(call("_probe_url_file"), 0x1f); }
 
 TEST_F(DarwinFoundation, StringsAreReadFromFilesAndFileUrlsOnly) {
-  const std::string path = ::testing::TempDir() + "nightcap-string-contents-" + std::to_string(getpid());
-  {
-    std::ofstream out(path);
-    out << "shader source";
-  }
-  const auto read = probe<int (*)(const char*)>(linker_, "_probe_string_contents");
-  ASSERT_NE(read, nullptr);
-  EXPECT_EQ(read(path.c_str()), 0x3f);
-  unlink(path.c_str());
+    const std::string path = ::testing::TempDir() + "nightcap-string-contents-" + std::to_string(getpid());
+    {
+        std::ofstream out(path);
+        out << "shader source";
+    }
+    const auto read = probe<int (*)(const char*)>(linker_, "_probe_string_contents");
+    ASSERT_NE(read, nullptr);
+    EXPECT_EQ(read(path.c_str()), 0x3f);
+    unlink(path.c_str());
 }
 
 TEST_F(DarwinFoundation, RequestsKeepCaseInsensitiveHeaders) { EXPECT_EQ(call("_probe_request"), 7); }
@@ -99,22 +100,23 @@ TEST_F(DarwinFoundation, RequestsKeepCaseInsensitiveHeaders) { EXPECT_EQ(call("_
 TEST_F(DarwinFoundation, CookiesMatchDomainPathAndScheme) { EXPECT_EQ(call("_probe_cookies"), 0x1f); }
 
 std::vector<std::vector<HttpCookie>>& saved_cookies() {
-  static std::vector<std::vector<HttpCookie>> saved;
-  return saved;
+    static std::vector<std::vector<HttpCookie>> saved;
+    return saved;
 }
 
 TEST_F(DarwinFoundation, PersistentCookiesSurviveRelaunch) {
-  saved_cookies().clear();
-  set_cookie_store({[] {
-                      return std::vector<HttpCookie>{
-                          {".ROBLOSECURITY", "_|restored", ".roblox.com", "/", true, 4102444800},
-                          {"old", "gone", ".roblox.com", "/", false, 1}};
-                    },
-                    [](const std::vector<HttpCookie>& cookies) { saved_cookies().push_back(cookies); }});
-  EXPECT_EQ(call("_probe_auth_cookie"), 7);
-  set_cookie_store({});
-  const HttpCookie fresh{".ROBLOSECURITY", "_|fresh", ".roblox.com", "/", true, 4102444800};
-  EXPECT_EQ(saved_cookies(), (std::vector<std::vector<HttpCookie>>{{fresh}, {}}));
+    saved_cookies().clear();
+    set_cookie_store(
+        {[] {
+             return std::vector<HttpCookie>{
+                 {".ROBLOSECURITY", "_|restored", ".roblox.com", "/", true, 4102444800},
+                 {"old", "gone", ".roblox.com", "/", false, 1}};
+         },
+         [](const std::vector<HttpCookie>& cookies) { saved_cookies().push_back(cookies); }});
+    EXPECT_EQ(call("_probe_auth_cookie"), 7);
+    set_cookie_store({});
+    const HttpCookie fresh{".ROBLOSECURITY", "_|fresh", ".roblox.com", "/", true, 4102444800};
+    EXPECT_EQ(saved_cookies(), (std::vector<std::vector<HttpCookie>>{{fresh}, {}}));
 }
 
 TEST_F(DarwinFoundation, CookiePropertiesKeepTheirExpiry) { EXPECT_EQ(call("_probe_cookie_expiry"), 7); }
@@ -124,37 +126,39 @@ TEST_F(DarwinFoundation, DatesAddIntervalsWithoutChangingTheOriginal) { EXPECT_E
 TEST_F(DarwinFoundation, TasksRunHostPrograms) { EXPECT_EQ(call("_probe_task"), 3); }
 
 std::vector<std::string>& relaunch_arguments() {
-  static std::vector<std::string> arguments;
-  return arguments;
+    static std::vector<std::string> arguments;
+    return arguments;
 }
 
 bool capture_relaunch(const std::vector<std::string>& arguments) {
-  relaunch_arguments() = arguments;
-  return true;
+    relaunch_arguments() = arguments;
+    return true;
 }
 
 TEST_F(DarwinFoundation, RelaunchingTheClientGoesToTheHandler) {
-  relaunch_arguments().clear();
-  set_relaunch_handler("/nonexistent/RobloxPlayer.app/Contents/MacOS/RobloxPlayer", capture_relaunch);
-  EXPECT_EQ(call("_probe_relaunch"), 0);
-  set_relaunch_handler({}, nullptr);
-  EXPECT_EQ(relaunch_arguments(), (std::vector<std::string>{"-protocolString", "roblox-player:1+launchmode:play"}));
+    relaunch_arguments().clear();
+    set_relaunch_handler("/nonexistent/RobloxPlayer.app/Contents/MacOS/RobloxPlayer", capture_relaunch);
+    EXPECT_EQ(call("_probe_relaunch"), 0);
+    set_relaunch_handler({}, nullptr);
+    EXPECT_EQ(relaunch_arguments(), (std::vector<std::string>{"-protocolString", "roblox-player:1+launchmode:play"}));
 }
 
 std::vector<std::string>& notifications() {
-  static std::vector<std::string> posted;
-  return posted;
+    static std::vector<std::string> posted;
+    return posted;
 }
 
-void capture_notification(std::string title, std::string body) { notifications() = {std::move(title), std::move(body)}; }
+void capture_notification(std::string title, std::string body) {
+    notifications() = {std::move(title), std::move(body)};
+}
 
 TEST_F(DarwinFoundation, NotificationsGoToTheHandler) {
-  notifications().clear();
-  set_notification_handler(capture_notification);
-  EXPECT_EQ(call("_probe_notification"), 31);
-  set_notification_handler(nullptr);
-  EXPECT_EQ(notifications(), (std::vector<std::string>{"Friend request", "Builderman wants to be friends"}));
-  EXPECT_EQ(call("_probe_notification") & 3, 0);
+    notifications().clear();
+    set_notification_handler(capture_notification);
+    EXPECT_EQ(call("_probe_notification"), 31);
+    set_notification_handler(nullptr);
+    EXPECT_EQ(notifications(), (std::vector<std::string>{"Friend request", "Builderman wants to be friends"}));
+    EXPECT_EQ(call("_probe_notification") & 3, 0);
 }
 
 TEST_F(DarwinFoundation, PredicatesFilterArrays) { EXPECT_EQ(call("_probe_predicate"), 12); }
@@ -162,40 +166,41 @@ TEST_F(DarwinFoundation, PredicatesFilterArrays) { EXPECT_EQ(call("_probe_predic
 TEST_F(DarwinFoundation, KeyedArchivesRoundTripPlistGraphs) { EXPECT_EQ(call("_probe_archive"), 127); }
 
 TEST_F(DarwinFoundation, SynchronousRequestsReachALoopbackServer) {
-  const int listener = socket(AF_INET, SOCK_STREAM, 0);
-  ASSERT_GE(listener, 0);
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof address), 0);
-  ASSERT_EQ(listen(listener, 1), 0);
-  socklen_t length = sizeof address;
-  getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length);
-  setenv("NC_HTTP_PORT", std::to_string(ntohs(address.sin_port)).c_str(), 1);
+    const int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof address), 0);
+    ASSERT_EQ(listen(listener, 1), 0);
+    socklen_t length = sizeof address;
+    getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length);
+    setenv("NC_HTTP_PORT", std::to_string(ntohs(address.sin_port)).c_str(), 1);
 
-  std::thread server([listener] {
-    const int client = accept(listener, nullptr, nullptr);
-    std::string request;
-    char buffer[1024];
-    while (request.find("\r\n\r\n") == std::string::npos || request.size() < request.find("\r\n\r\n") + 4 + 4) {
-      const ssize_t n = recv(client, buffer, sizeof buffer, 0);
-      if (n <= 0) break;
-      request.append(buffer, static_cast<std::size_t>(n));
-    }
-    const std::string line = request.substr(0, request.find(" HTTP/"));
-    const auto header = request.find("X-Probe: ");
-    const std::string probe = request.substr(header + 9, request.find("\r\n", header) - header - 9);
-    const std::string body = line + "|" + probe + "|" + request.substr(request.find("\r\n\r\n") + 4);
-    const std::string reply = "HTTP/1.1 201 Created\r\nX-Reply: yes\r\nContent-Length: " + std::to_string(body.size()) +
-                              "\r\nConnection: close\r\n\r\n" + body;
-    send(client, reply.data(), reply.size(), 0);
-    close(client);
-  });
-  const int result = call("_probe_http");
-  server.join();
-  close(listener);
-  if (result == -1) GTEST_SKIP() << "built without libcurl";
-  EXPECT_EQ(result, 7);
+    std::thread server([listener] {
+        const int client = accept(listener, nullptr, nullptr);
+        std::string request;
+        char buffer[1024];
+        while (request.find("\r\n\r\n") == std::string::npos || request.size() < request.find("\r\n\r\n") + 4 + 4) {
+            const ssize_t n = recv(client, buffer, sizeof buffer, 0);
+            if (n <= 0) break;
+            request.append(buffer, static_cast<std::size_t>(n));
+        }
+        const std::string line = request.substr(0, request.find(" HTTP/"));
+        const auto header = request.find("X-Probe: ");
+        const std::string probe = request.substr(header + 9, request.find("\r\n", header) - header - 9);
+        const std::string body = line + "|" + probe + "|" + request.substr(request.find("\r\n\r\n") + 4);
+        const std::string reply =
+            "HTTP/1.1 201 Created\r\nX-Reply: yes\r\nContent-Length: " + std::to_string(body.size()) +
+            "\r\nConnection: close\r\n\r\n" + body;
+        send(client, reply.data(), reply.size(), 0);
+        close(client);
+    });
+    const int result = call("_probe_http");
+    server.join();
+    close(listener);
+    if (result == -1) GTEST_SKIP() << "built without libcurl";
+    EXPECT_EQ(result, 7);
 }
 
 TEST_F(DarwinFoundation, UuidStringsAreCanonical) { EXPECT_EQ(call("_probe_uuid"), 36); }
@@ -210,11 +215,17 @@ TEST_F(DarwinFoundation, JsonSerializesCompactly) { EXPECT_EQ(call("_probe_json_
 
 TEST_F(DarwinFoundation, CharacterSetsTrimStrings) { EXPECT_EQ(call("_probe_trim"), 1); }
 
-TEST_F(DarwinFoundation, ForwardInvocationRelaysIntegerCalls) { EXPECT_EQ(call("_probe_forward_invocation_integer"), 42); }
+TEST_F(DarwinFoundation, ForwardInvocationRelaysIntegerCalls) {
+    EXPECT_EQ(call("_probe_forward_invocation_integer"), 42);
+}
 
-TEST_F(DarwinFoundation, ForwardInvocationRelaysFloatingPointCalls) { EXPECT_EQ(call("_probe_forward_invocation_double"), 45); }
+TEST_F(DarwinFoundation, ForwardInvocationRelaysFloatingPointCalls) {
+    EXPECT_EQ(call("_probe_forward_invocation_double"), 45);
+}
 
-TEST_F(DarwinFoundation, ForwardInvocationRelaysStructReturns) { EXPECT_EQ(call("_probe_forward_invocation_struct"), 33); }
+TEST_F(DarwinFoundation, ForwardInvocationRelaysStructReturns) {
+    EXPECT_EQ(call("_probe_forward_invocation_struct"), 33);
+}
 
 TEST_F(DarwinFoundation, CoreFoundationStringsBridge) { EXPECT_EQ(call("_probe_cf_strings"), 11111); }
 
@@ -224,43 +235,49 @@ TEST_F(DarwinFoundation, RunLoopTimesOutWhenIdle) { EXPECT_EQ(call("_probe_cf_ru
 
 #ifdef NIGHTCAP_DARWIN_ROOT
 class DarwinFoundationExceptions : public ::testing::Test {
- protected:
-  void SetUp() override {
-    attach_thread();
-    loader::LoadOptions options;
-    options.system_root = NIGHTCAP_DARWIN_ROOT;
-    linker_ = new loader::Linker(options);
-    linker_->add_host_library(make_libsystem());
-    linker_->add_host_library(make_libobjc());
-    linker_->add_host_library(make_foundation());
-    linker_->add_host_library(make_corefoundation());
-    attach_objc(*linker_);
-    const Result<void> loaded =
-        linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "foundation_exception_probe");
-    ASSERT_TRUE(loaded) << loaded.error().message;
-    set_loaded_images(linker_->images());
-    set_linker(linker_);
-    char* argv[] = {const_cast<char*>("foundation_exception_probe"), nullptr};
-    char* envp[] = {nullptr};
-    const Result<void> initialized = linker_->run_initializers(1, argv, envp);
-    ASSERT_TRUE(initialized) << initialized.error().message;
-  }
+protected:
+    void SetUp() override {
+        attach_thread();
+        loader::LoadOptions options;
+        options.system_root = NIGHTCAP_DARWIN_ROOT;
+        linker_ = new loader::Linker(options);
+        linker_->add_host_library(make_libsystem());
+        linker_->add_host_library(make_libobjc());
+        linker_->add_host_library(make_foundation());
+        linker_->add_host_library(make_corefoundation());
+        attach_objc(*linker_);
+        const Result<void> loaded =
+            linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "foundation_exception_probe");
+        ASSERT_TRUE(loaded) << loaded.error().message;
+        set_loaded_images(linker_->images());
+        set_linker(linker_);
+        char* argv[] = {const_cast<char*>("foundation_exception_probe"), nullptr};
+        char* envp[] = {nullptr};
+        const Result<void> initialized = linker_->run_initializers(1, argv, envp);
+        ASSERT_TRUE(initialized) << initialized.error().message;
+    }
 
-  int call(const char* name) {
-    const auto fn = probe<int (*)()>(linker_, name);
-    return fn != nullptr ? fn() : -1;
-  }
+    int call(const char* name) {
+        const auto fn = probe<int (*)()>(linker_, name);
+        return fn != nullptr ? fn() : -1;
+    }
 
-  loader::Linker* linker_ = nullptr;
+    loader::Linker* linker_ = nullptr;
 };
 
 TEST_F(DarwinFoundationExceptions, FoundationRaisesReachGuestCatch) { EXPECT_EQ(call("_probe_range_exception"), 1); }
 
-TEST_F(DarwinFoundationExceptions, MutatingAnArrayWhileEnumeratingRaises) { EXPECT_EQ(call("_probe_array_mutation"), 1); }
+TEST_F(DarwinFoundationExceptions, MutatingAnArrayWhileEnumeratingRaises) {
+    EXPECT_EQ(call("_probe_array_mutation"), 1);
+}
 
-TEST_F(DarwinFoundationExceptions, MutatingADictionaryWhileEnumeratingRaises) { EXPECT_EQ(call("_probe_dictionary_mutation"), 1); }
+TEST_F(DarwinFoundationExceptions, MutatingADictionaryWhileEnumeratingRaises) {
+    EXPECT_EQ(call("_probe_dictionary_mutation"), 1);
+}
 
-TEST_F(DarwinFoundationExceptions, ThrowsCrossTheForwardingTrampoline) { EXPECT_EQ(call("_probe_throw_through_forwarding"), 1); }
+TEST_F(DarwinFoundationExceptions, ThrowsCrossTheForwardingTrampoline) {
+    EXPECT_EQ(call("_probe_throw_through_forwarding"), 1);
+}
 #endif
 
 }  // namespace

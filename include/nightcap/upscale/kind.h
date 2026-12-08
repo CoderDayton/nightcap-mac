@@ -10,12 +10,12 @@ namespace nightcap::upscale {
 enum class UpscalerKind { kSgsr2, kFsr3, kTaa };
 
 inline const char* UpscalerName(UpscalerKind kind) {
-  switch (kind) {
+    switch (kind) {
     case UpscalerKind::kFsr3: return "FSR 3.1";
     case UpscalerKind::kTaa: return "TAA";
     case UpscalerKind::kSgsr2: break;
-  }
-  return "SGSR 2";
+    }
+    return "SGSR 2";
 }
 
 }  // namespace nightcap::upscale

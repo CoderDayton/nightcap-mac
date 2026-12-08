@@ -25,84 +25,84 @@ using Value = std::variant<std::monostate, bool, std::int64_t, double, std::stri
 // kChoiceOrFile stores one of `choices`, or a file path when the last choice
 // ("custom") is picked.
 enum class Control {
-  kToggle,
-  kChoice,
-  kFrameRate,
-  kNumber,
-  // A whole number in a short range, dragged instead of typed. With `choices`,
-  // numbered presets plus "custom", which shows the slider.
-  kSlider,
-  kText,
-  kSecret,
-  kFile,
-  kChoiceOrFile,
-  kDevice,
-  kHostPort,
-  kAction
+    kToggle,
+    kChoice,
+    kFrameRate,
+    kNumber,
+    // A whole number in a short range, dragged instead of typed. With `choices`,
+    // numbered presets plus "custom", which shows the slider.
+    kSlider,
+    kText,
+    kSecret,
+    kFile,
+    kChoiceOrFile,
+    kDevice,
+    kHostPort,
+    kAction
 };
 
 inline constexpr std::string_view kCustomChoice = "custom";
 
 enum class Action {
-  kNone,
-  kOpenConfigFolder,
-  kOpenAssetFolder,
-  kOpenTexturesFolder,
-  kOpenSkyLibrary,
-  kClearCache,
-  kPickSky,
-  kPickFont,
+    kNone,
+    kOpenConfigFolder,
+    kOpenAssetFolder,
+    kOpenTexturesFolder,
+    kOpenSkyLibrary,
+    kClearCache,
+    kPickSky,
+    kPickFont,
 };
 
 enum class Applies { kRestart, kLive };
 
 struct Choice {
-  std::string_view value;
-  std::string_view label;
+    std::string_view value;
+    std::string_view label;
 };
 
 struct Alias {
-  std::string_view spelling;
-  std::string_view value;
+    std::string_view spelling;
+    std::string_view value;
 };
 
 enum class Test { kOn, kOff, kSet, kEqual, kNotEqual };
 
 struct Check {
-  std::string_view key;
-  Test test = Test::kOn;
-  std::string_view value;
+    std::string_view key;
+    Test test = Test::kOn;
+    std::string_view value;
 };
 
 struct Setting {
-  std::string_view key{};
-  Control control = Control::kAction;
-  std::string_view label{};
-  std::string_view help{};
-  // Advice shown behind a "?" next to the label, such as the values to start from.
-  std::string_view tip{};
-  std::span<const Choice> choices{};
-  std::span<const Alias> aliases{};
-  std::int64_t minimum = 0;
-  std::int64_t maximum = 0;
-  std::int64_t step = 1;
-  Value default_value{};
-  Applies applies = Applies::kRestart;
-  Action action = Action::kNone;
-  std::span<const Check> active_when_any{};
-  std::string_view inactive_reason{};
-  // A number whose 0 means off: the least it can be while on. While any of
-  // `required_when_any` passes it cannot be off, and shows `required_value` for 0.
-  std::int64_t floor = 0;
-  std::span<const Check> required_when_any{};
-  std::int64_t required_value = 0;
-  std::span<const std::string_view> parts{};
-  std::span<const std::string_view> unset_with{};
-  std::string_view companion{};
-  bool unset_writes_empty = false;
-  std::string_view legacy_key{};
+    std::string_view key{};
+    Control control = Control::kAction;
+    std::string_view label{};
+    std::string_view help{};
+    // Advice shown behind a "?" next to the label, such as the values to start from.
+    std::string_view tip{};
+    std::span<const Choice> choices{};
+    std::span<const Alias> aliases{};
+    std::int64_t minimum = 0;
+    std::int64_t maximum = 0;
+    std::int64_t step = 1;
+    Value default_value{};
+    Applies applies = Applies::kRestart;
+    Action action = Action::kNone;
+    std::span<const Check> active_when_any{};
+    std::string_view inactive_reason{};
+    // A number whose 0 means off: the least it can be while on. While any of
+    // `required_when_any` passes it cannot be off, and shows `required_value` for 0.
+    std::int64_t floor = 0;
+    std::span<const Check> required_when_any{};
+    std::int64_t required_value = 0;
+    std::span<const std::string_view> parts{};
+    std::span<const std::string_view> unset_with{};
+    std::string_view companion{};
+    bool unset_writes_empty = false;
+    std::string_view legacy_key{};
 
-  bool stores_value() const { return control != Control::kAction; }
+    bool stores_value() const { return control != Control::kAction; }
 };
 
 using ValueLookup = std::function<Value(std::string_view key)>;

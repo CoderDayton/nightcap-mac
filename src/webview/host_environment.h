@@ -18,13 +18,13 @@ inline constexpr std::string_view kDefaultAppId = "org.nightcap.WebViewHelper";
 using EnvironmentMap = std::map<std::string, std::string, std::less<>>;
 
 struct HostEnvironment {
-  std::vector<std::pair<std::string, std::string>> changes;
-  std::string app_id;
-  bool sandbox_disabled = false;
-  bool software_compositing = false;
-  bool trace = false;
-  bool trace_bodies = false;
-  friend bool operator==(const HostEnvironment&, const HostEnvironment&) = default;
+    std::vector<std::pair<std::string, std::string>> changes;
+    std::string app_id;
+    bool sandbox_disabled = false;
+    bool software_compositing = false;
+    bool trace = false;
+    bool trace_bodies = false;
+    friend bool operator==(const HostEnvironment&, const HostEnvironment&) = default;
 };
 
 bool is_freebsd_kernel(std::string_view kernel);

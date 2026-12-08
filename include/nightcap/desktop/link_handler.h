@@ -17,9 +17,9 @@
 namespace nightcap::desktop {
 
 struct RobloxLinkDefaults {
-  // Empty when no list names an app.
-  std::string player;
-  std::string deeplink;
+    // Empty when no list names an app.
+    std::string player;
+    std::string deeplink;
 };
 
 // With `application_dirs`, apps that aren't installed in one of them are skipped.

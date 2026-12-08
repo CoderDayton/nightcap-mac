@@ -18,27 +18,27 @@ namespace nightcap::metal {
 // they are committed, not encoded, so a buffer's first barrier on an image can
 // only guess where the queue will have left it; the submit checks the guess.
 class LayoutBook {
- public:
-  struct Page {
-    Texture* texture = nullptr;
-    // Alive until the submit reads it; null for a texture no shared_ptr owns.
-    std::shared_ptr<Texture> keep;
-    VkImageLayout expects = VK_IMAGE_LAYOUT_UNDEFINED;
-    VkImageLayout leaves = VK_IMAGE_LAYOUT_UNDEFINED;
-  };
+public:
+    struct Page {
+        Texture* texture = nullptr;
+        // Alive until the submit reads it; null for a texture no shared_ptr owns.
+        std::shared_ptr<Texture> keep;
+        VkImageLayout expects = VK_IMAGE_LAYOUT_UNDEFINED;
+        VkImageLayout leaves = VK_IMAGE_LAYOUT_UNDEFINED;
+    };
 
-  // The texture's page, opened at the layout last recorded for it.
-  // References stay valid only until the next call.
-  Page& Of(Texture& texture);
-  std::span<const Page> pages() const { return pages_; }
-  void Clear();
+    // The texture's page, opened at the layout last recorded for it.
+    // References stay valid only until the next call.
+    Page& Of(Texture& texture);
+    std::span<const Page> pages() const { return pages_; }
+    void Clear();
 
- private:
-  void Rehash(std::size_t slots);
+private:
+    void Rehash(std::size_t slots);
 
-  std::vector<Page> pages_;
-  // Open addressing: page index + 1, 0 for an empty slot.
-  std::vector<std::uint32_t> slots_;
+    std::vector<Page> pages_;
+    // Open addressing: page index + 1, 0 for an empty slot.
+    std::vector<std::uint32_t> slots_;
 };
 
 }

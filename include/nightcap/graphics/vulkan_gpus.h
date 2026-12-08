@@ -24,15 +24,15 @@ inline constexpr std::uint32_t kVulkanApiVersion = (1U << 22) | (3U << 12);
 
 // What device selection looks at, so it can be tested without a GPU.
 struct DeviceCandidate {
-  std::string name;
-  VkPhysicalDeviceType type = VK_PHYSICAL_DEVICE_TYPE_OTHER;
-  std::uint32_t api_version = 0;
-  // The device UUID in lowercase hex; the same across processes and reboots.
-  std::string id;
-  std::string pci;
-  // Dynamic rendering, synchronization2, a graphics queue and the swapchain
-  // extension.
-  bool usable = false;
+    std::string name;
+    VkPhysicalDeviceType type = VK_PHYSICAL_DEVICE_TYPE_OTHER;
+    std::uint32_t api_version = 0;
+    // The device UUID in lowercase hex; the same across processes and reboots.
+    std::string id;
+    std::string pci;
+    // Dynamic rendering, synchronization2, a graphics queue and the swapchain
+    // extension.
+    bool usable = false;
 };
 
 // The usable candidate to render on, `wanted` being a graphics.gpu value: the
@@ -51,8 +51,8 @@ bool HasExtension(VkPhysicalDevice device, const char* name);
 
 // Twins are labelled by PCI slot.
 struct GpuChoice {
-  std::string value;
-  std::string label;
+    std::string value;
+    std::string label;
 };
 
 std::vector<GpuChoice> GpuChoices(std::span<const DeviceCandidate> candidates);

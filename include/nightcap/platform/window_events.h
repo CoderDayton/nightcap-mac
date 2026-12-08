@@ -11,33 +11,33 @@ struct QuitEvent {};
 struct AudioDevicesChangedEvent {};
 
 enum class WindowChange : std::uint8_t {
-  kResized,
-  kPixelSizeChanged,
-  kDisplayScaleChanged,
-  kEnterFullscreen,
-  kLeaveFullscreen,
+    kResized,
+    kPixelSizeChanged,
+    kDisplayScaleChanged,
+    kEnterFullscreen,
+    kLeaveFullscreen,
 };
 
 struct WindowResizedEvent {
-  WindowChange change = WindowChange::kResized;
-  int logical_width = 0;
-  int logical_height = 0;
-  int pixel_width = 0;
-  int pixel_height = 0;
-  float display_scale = 1.0f;
+    WindowChange change = WindowChange::kResized;
+    int logical_width = 0;
+    int logical_height = 0;
+    int pixel_width = 0;
+    int pixel_height = 0;
+    float display_scale = 1.0f;
 };
 
 struct WindowMovedEvent {
-  int x = 0;
-  int y = 0;
+    int x = 0;
+    int y = 0;
 };
 
 struct WindowMinimizedEvent {
-  bool minimized = false;
+    bool minimized = false;
 };
 
 struct WindowFocusEvent {
-  bool focused = false;
+    bool focused = false;
 };
 
 }

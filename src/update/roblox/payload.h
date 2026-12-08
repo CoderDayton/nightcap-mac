@@ -16,19 +16,19 @@ constexpr char kExecutableInApp[] = "Contents/MacOS/RobloxPlayer";
 constexpr char kMetadataName[] = "roblox_payload.json";
 
 struct PayloadMetadata {
-  std::string version_name;
-  std::string client_version;
-  std::string macho_uuid;
-  std::string executable_sha256;
-  std::string tree_sha256;
-  std::uint64_t file_count = 0;
-  std::string source;
-  std::string imported_at;
-  std::string compatibility_status;
-  std::string file_sha256;
+    std::string version_name;
+    std::string client_version;
+    std::string macho_uuid;
+    std::string executable_sha256;
+    std::string tree_sha256;
+    std::uint64_t file_count = 0;
+    std::string source;
+    std::string imported_at;
+    std::string compatibility_status;
+    std::string file_sha256;
 
-  std::string payload_id() const { return client_version + "-" + macho_uuid; }
-  nlohmann::json ToJson() const;
+    std::string payload_id() const { return client_version + "-" + macho_uuid; }
+    nlohmann::json ToJson() const;
 };
 
 Path ExecutablePath(const Path& payload_dir);

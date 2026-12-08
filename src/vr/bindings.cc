@@ -9,7 +9,7 @@ namespace {
 using enum Action;
 
 constexpr Binding kSimple[] = {
-    {kAimPose, kBoth, "input/aim/pose"},  {kGripPose, kBoth, "input/grip/pose"}, {kHaptic, kBoth, "output/haptic"},
+    {kAimPose, kBoth, "input/aim/pose"},     {kGripPose, kBoth, "input/grip/pose"}, {kHaptic, kBoth, "output/haptic"},
     {kTrigger, kBoth, "input/select/click"}, {kMenu, kBoth, "input/menu/click"},
 };
 

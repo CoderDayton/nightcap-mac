@@ -30,20 +30,20 @@
 namespace nightcap::runtime {
 
 BuildInfo CurrentBuildInfo() {
-  return BuildInfo{NIGHTCAP_PROJECT_VERSION,  NIGHTCAP_BUILD_REVISION, NIGHTCAP_BUILD_GIT_COMMIT,
-                   NIGHTCAP_BUILD_GIT_DIRTY,  NIGHTCAP_BUILD_TYPE,     NIGHTCAP_BUILD_COMPILER,
-                   NIGHTCAP_BUILD_TARGET};
+    return BuildInfo{NIGHTCAP_PROJECT_VERSION, NIGHTCAP_BUILD_REVISION, NIGHTCAP_BUILD_GIT_COMMIT,
+                     NIGHTCAP_BUILD_GIT_DIRTY, NIGHTCAP_BUILD_TYPE,     NIGHTCAP_BUILD_COMPILER,
+                     NIGHTCAP_BUILD_TARGET};
 }
 
 std::string FormatBuildVersion(const BuildInfo& build) {
-  std::string text = build.version;
-  if (build.revision != "unknown" && build.revision != "0") text += " r" + build.revision;
-  if (build.git_commit != "unknown") {
-    text += " (" + build.git_commit.substr(0, 7);
-    if (build.git_dirty == "true") text += ", modified";
-    text += ')';
-  }
-  return text;
+    std::string text = build.version;
+    if (build.revision != "unknown" && build.revision != "0") text += " r" + build.revision;
+    if (build.git_commit != "unknown") {
+        text += " (" + build.git_commit.substr(0, 7);
+        if (build.git_dirty == "true") text += ", modified";
+        text += ')';
+    }
+    return text;
 }
 
 }  // namespace nightcap::runtime

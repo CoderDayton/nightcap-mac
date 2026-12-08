@@ -12,20 +12,20 @@
 namespace nightcap::update {
 
 class Progress {
- public:
-  Progress() = default;
-  explicit Progress(int descriptor) : descriptor_(descriptor) {}
-  static Progress FromEnvironment();
+public:
+    Progress() = default;
+    explicit Progress(int descriptor) : descriptor_(descriptor) {}
+    static Progress FromEnvironment();
 
-  bool active() const { return descriptor_ >= 0; }
-  void Send(std::string_view text) const;
-  void Download(const std::string& name, std::uint64_t received, std::uint64_t total);
+    bool active() const { return descriptor_ >= 0; }
+    void Send(std::string_view text) const;
+    void Download(const std::string& name, std::uint64_t received, std::uint64_t total);
 
- private:
-  int descriptor_ = -1;
-  std::chrono::steady_clock::time_point last_download_{};
-  std::chrono::steady_clock::time_point first_download_{};
-  bool downloading_ = false;
+private:
+    int descriptor_ = -1;
+    std::chrono::steady_clock::time_point last_download_{};
+    std::chrono::steady_clock::time_point first_download_{};
+    bool downloading_ = false;
 };
 
 std::string FormatDownloadProgress(const std::string& name, std::uint64_t received, std::uint64_t total,

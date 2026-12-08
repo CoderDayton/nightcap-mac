@@ -27,211 +27,211 @@ std::atomic<DatagramHook> g_datagram{nullptr};
 std::atomic<QuicRttHook> g_quic{nullptr};
 
 bool Eventually(const std::function<bool()>& done, std::chrono::milliseconds limit = std::chrono::seconds(3)) {
-  const auto until = std::chrono::steady_clock::now() + limit;
-  while (std::chrono::steady_clock::now() < until) {
-    if (done()) return true;
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
-  return done();
+    const auto until = std::chrono::steady_clock::now() + limit;
+    while (std::chrono::steady_clock::now() < until) {
+        if (done()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return done();
 }
 
 GameEvent Server() {
-  GameEvent event;
-  event.kind = GameEvent::Kind::kServer;
-  event.address = "128.116.2.33";
-  event.port = 53358;
-  return event;
+    GameEvent event;
+    event.kind = GameEvent::Kind::kServer;
+    event.address = "128.116.2.33";
+    event.port = 53358;
+    return event;
 }
 
 class ServerInfoOverlayTest : public ::testing::Test {
- protected:
-  void SetUp() override {
-    g_datagram_installs = 0;
-    g_datagram = nullptr;
-    g_quic = nullptr;
-    Write("version: 1\n");
-  }
-  void TearDown() override { graphics::SetOverlaySource(nullptr); }
+protected:
+    void SetUp() override {
+        g_datagram_installs = 0;
+        g_datagram = nullptr;
+        g_quic = nullptr;
+        Write("version: 1\n");
+    }
+    void TearDown() override { graphics::SetOverlaySource(nullptr); }
 
-  std::filesystem::path File() const { return scratch_.path() / "nightcap/config.yaml"; }
-  void Write(std::string_view text) const { test_support::WriteFile(File(), text); }
+    std::filesystem::path File() const { return scratch_.path() / "nightcap/config.yaml"; }
+    void Write(std::string_view text) const { test_support::WriteFile(File(), text); }
 
-  std::unique_ptr<ServerInfoOverlay> Make(config::OverlaySettings settings) {
-    OverlayOptions options;
-    options.settings = settings;
-    options.config_file = File();
-    options.geo_cache_file = scratch_.path() / "cache/geo.json";
-    options.fetch = [](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
-      return std::string(R"({"city":"Ashburn","country":"US"})");
-    };
-    options.install_datagram_hook = [](DatagramHook hook) {
-      ++g_datagram_installs;
-      g_datagram = hook;
-    };
-    options.install_quic_hook = [](QuicRttHook hook) { g_quic = hook; };
-    return std::make_unique<ServerInfoOverlay>(std::move(options));
-  }
+    std::unique_ptr<ServerInfoOverlay> Make(config::OverlaySettings settings) {
+        OverlayOptions options;
+        options.settings = settings;
+        options.config_file = File();
+        options.geo_cache_file = scratch_.path() / "cache/geo.json";
+        options.fetch = [](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
+            return std::string(R"({"city":"Ashburn","country":"US"})");
+        };
+        options.install_datagram_hook = [](DatagramHook hook) {
+            ++g_datagram_installs;
+            g_datagram = hook;
+        };
+        options.install_quic_hook = [](QuicRttHook hook) { g_quic = hook; };
+        return std::make_unique<ServerInfoOverlay>(std::move(options));
+    }
 
-  test_support::ScratchDir scratch_;
+    test_support::ScratchDir scratch_;
 };
 
 TEST_F(ServerInfoOverlayTest, NothingRunsWhileEveryOptionIsOff) {
-  auto overlay = Make({});
-  overlay->Start();
-  overlay->OnGameEvent(Server());
-  EXPECT_FALSE(overlay->worker_running());
-  EXPECT_FALSE(overlay->hooks_installed());
-  EXPECT_EQ(g_datagram_installs, 0);
-  EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
+    auto overlay = Make({});
+    overlay->Start();
+    overlay->OnGameEvent(Server());
+    EXPECT_FALSE(overlay->worker_running());
+    EXPECT_FALSE(overlay->hooks_installed());
+    EXPECT_EQ(g_datagram_installs, 0);
+    EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
 }
 
 TEST_F(ServerInfoOverlayTest, TurningPingOnInTheConfigStartsItAndOffStopsIt) {
-  auto overlay = Make({});
-  overlay->Start();
-  Write("version: 1\noverlay:\n  ping: true\n");
-  ASSERT_TRUE(Eventually([&] { return overlay->hooks_installed() && overlay->worker_running(); }));
-  EXPECT_NE(g_datagram.load(), nullptr);
-  EXPECT_NE(g_quic.load(), nullptr);
-  EXPECT_NE(graphics::CurrentOverlaySource(), nullptr);
-  Write("version: 1\noverlay:\n  ping: false\n");
-  ASSERT_TRUE(Eventually([&] { return !overlay->hooks_installed() && !overlay->worker_running(); }));
-  EXPECT_EQ(g_datagram.load(), nullptr);
-  EXPECT_EQ(g_quic.load(), nullptr);
-  EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
+    auto overlay = Make({});
+    overlay->Start();
+    Write("version: 1\noverlay:\n  ping: true\n");
+    ASSERT_TRUE(Eventually([&] { return overlay->hooks_installed() && overlay->worker_running(); }));
+    EXPECT_NE(g_datagram.load(), nullptr);
+    EXPECT_NE(g_quic.load(), nullptr);
+    EXPECT_NE(graphics::CurrentOverlaySource(), nullptr);
+    Write("version: 1\noverlay:\n  ping: false\n");
+    ASSERT_TRUE(Eventually([&] { return !overlay->hooks_installed() && !overlay->worker_running(); }));
+    EXPECT_EQ(g_datagram.load(), nullptr);
+    EXPECT_EQ(g_quic.load(), nullptr);
+    EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
 }
 
 TEST_F(ServerInfoOverlayTest, FpsAloneNeedsNoPacketHook) {
-  config::OverlaySettings settings;
-  settings.fps = true;
-  auto overlay = Make(settings);
-  overlay->Start();
-  EXPECT_TRUE(overlay->worker_running());
-  EXPECT_FALSE(overlay->hooks_installed());
-  EXPECT_EQ(g_datagram_installs, 0);
+    config::OverlaySettings settings;
+    settings.fps = true;
+    auto overlay = Make(settings);
+    overlay->Start();
+    EXPECT_TRUE(overlay->worker_running());
+    EXPECT_FALSE(overlay->hooks_installed());
+    EXPECT_EQ(g_datagram_installs, 0);
 }
 
 TEST_F(ServerInfoOverlayTest, StopUnregistersTheObservers) {
-  config::OverlaySettings settings;
-  settings.ping = true;
-  auto overlay = Make(settings);
-  overlay->Start();
-  ASSERT_TRUE(overlay->hooks_installed());
-  overlay->OnGameEvent(Server());
-  sockaddr_in peer{};
-  peer.sin_family = AF_INET;
-  peer.sin_port = htons(53358);
-  inet_pton(AF_INET, "128.116.2.33", &peer.sin_addr);
-  std::thread traffic([&] {
-    for (int i = 0; i < 2000; ++i) {
-      ServerInfoOverlay::ObserveDatagram(i % 2 == 0, reinterpret_cast<sockaddr*>(&peer), sizeof peer, 54);
-      ServerInfoOverlay::ObserveQuicRtt(0x1000, 40'000'000);
-    }
-  });
-  overlay->Stop();
-  traffic.join();
-  EXPECT_FALSE(overlay->hooks_installed());
-  EXPECT_EQ(g_datagram.load(), nullptr);
-  EXPECT_EQ(g_quic.load(), nullptr);
-  EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
-  ServerInfoOverlay::ObserveDatagram(false, reinterpret_cast<sockaddr*>(&peer), sizeof peer, 54);
+    config::OverlaySettings settings;
+    settings.ping = true;
+    auto overlay = Make(settings);
+    overlay->Start();
+    ASSERT_TRUE(overlay->hooks_installed());
+    overlay->OnGameEvent(Server());
+    sockaddr_in peer{};
+    peer.sin_family = AF_INET;
+    peer.sin_port = htons(53358);
+    inet_pton(AF_INET, "128.116.2.33", &peer.sin_addr);
+    std::thread traffic([&] {
+        for (int i = 0; i < 2000; ++i) {
+            ServerInfoOverlay::ObserveDatagram(i % 2 == 0, reinterpret_cast<sockaddr*>(&peer), sizeof peer, 54);
+            ServerInfoOverlay::ObserveQuicRtt(0x1000, 40'000'000);
+        }
+    });
+    overlay->Stop();
+    traffic.join();
+    EXPECT_FALSE(overlay->hooks_installed());
+    EXPECT_EQ(g_datagram.load(), nullptr);
+    EXPECT_EQ(g_quic.load(), nullptr);
+    EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
+    ServerInfoOverlay::ObserveDatagram(false, reinterpret_cast<sockaddr*>(&peer), sizeof peer, 54);
 }
 
 TEST_F(ServerInfoOverlayTest, LeavingTheGameHidesTheHud) {
-  if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
-  config::OverlaySettings settings;
-  settings.fps = true;
-  auto overlay = Make(settings);
-  overlay->Start();
-  const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
-  ASSERT_NE(source, nullptr);
-  source->NoteView(1280, 720, 1.0F);
-  overlay->OnGameEvent(Server());
-  ASSERT_TRUE(Eventually([&] {
-    const auto frame = source->Frame();
-    return frame != nullptr && frame->layers[1].bitmap != nullptr && frame->layers[1].opacity >= 1.0F;
-  }));
-  EXPECT_EQ(source->Frame()->layers[0].bitmap, nullptr);
-  GameEvent left;
-  left.kind = GameEvent::Kind::kLeft;
-  const auto started = std::chrono::steady_clock::now();
-  overlay->OnGameEvent(left);
-  ASSERT_TRUE(Eventually([&] { return source->Frame() == nullptr; }, std::chrono::milliseconds(600)));
-  EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::milliseconds(600));
+    if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
+    config::OverlaySettings settings;
+    settings.fps = true;
+    auto overlay = Make(settings);
+    overlay->Start();
+    const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
+    ASSERT_NE(source, nullptr);
+    source->NoteView(1280, 720, 1.0F);
+    overlay->OnGameEvent(Server());
+    ASSERT_TRUE(Eventually([&] {
+        const auto frame = source->Frame();
+        return frame != nullptr && frame->layers[1].bitmap != nullptr && frame->layers[1].opacity >= 1.0F;
+    }));
+    EXPECT_EQ(source->Frame()->layers[0].bitmap, nullptr);
+    GameEvent left;
+    left.kind = GameEvent::Kind::kLeft;
+    const auto started = std::chrono::steady_clock::now();
+    overlay->OnGameEvent(left);
+    ASSERT_TRUE(Eventually([&] { return source->Frame() == nullptr; }, std::chrono::milliseconds(600)));
+    EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::milliseconds(600));
 }
 
 TEST_F(ServerInfoOverlayTest, ANewUpdateIntervalInTheConfigAppliesWhilePlaying) {
-  if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
-  config::OverlaySettings settings;
-  settings.fps = true;
-  settings.update_interval_ms = 4000;
-  Write("version: 1\noverlay:\n  fps: true\n  update_interval_ms: 4000\n");
-  auto overlay = Make(settings);
-  overlay->Start();
-  const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
-  ASSERT_NE(source, nullptr);
-  std::atomic<bool> playing{true};
-  // The overlay draws a reading only when the whole-number frame rate changes, so the rate falls about 240 fps a
-  // second: no two readings 250 ms apart can match.
-  std::thread frames([&] {
-    const auto began = std::chrono::steady_clock::now();
-    while (playing) {
-      source->NoteView(1280, 720, 1.0F);
-      const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
-      const double fps = std::max(100.0, 1000.0 - 240.0 * std::fmod(seconds, 3.5));
-      std::this_thread::sleep_for(std::chrono::microseconds(static_cast<int>(1e6 / fps)));
-    }
-  });
-  overlay->OnGameEvent(Server());
-  const auto readings = [&](std::size_t wanted, std::chrono::milliseconds span) {
-    std::set<std::uint64_t> seen;
-    const auto until = std::chrono::steady_clock::now() + span;
-    while (seen.size() < wanted && std::chrono::steady_clock::now() < until) {
-      if (const auto frame = source->Frame(); frame != nullptr && frame->layers[1].bitmap != nullptr) {
-        seen.insert(frame->layers[1].bitmap->id);
-      }
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    return seen.size();
-  };
-  const std::size_t slow = readings(2, std::chrono::milliseconds(1500));
-  Write("version: 1\noverlay:\n  fps: true\n  update_interval_ms: 250\n");
-  // At the old 4000 ms, 4 readings take at least 12 s; a slow runner only makes 250 ms take longer.
-  const std::size_t fast = readings(4, std::chrono::seconds(10));
-  playing = false;
-  frames.join();
-  EXPECT_LE(slow, 1U);
-  EXPECT_GE(fast, 4U);
+    if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
+    config::OverlaySettings settings;
+    settings.fps = true;
+    settings.update_interval_ms = 4000;
+    Write("version: 1\noverlay:\n  fps: true\n  update_interval_ms: 4000\n");
+    auto overlay = Make(settings);
+    overlay->Start();
+    const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
+    ASSERT_NE(source, nullptr);
+    std::atomic<bool> playing{true};
+    // The overlay draws a reading only when the whole-number frame rate changes, so the rate falls about 240 fps a
+    // second: no two readings 250 ms apart can match.
+    std::thread frames([&] {
+        const auto began = std::chrono::steady_clock::now();
+        while (playing) {
+            source->NoteView(1280, 720, 1.0F);
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+            const double fps = std::max(100.0, 1000.0 - 240.0 * std::fmod(seconds, 3.5));
+            std::this_thread::sleep_for(std::chrono::microseconds(static_cast<int>(1e6 / fps)));
+        }
+    });
+    overlay->OnGameEvent(Server());
+    const auto readings = [&](std::size_t wanted, std::chrono::milliseconds span) {
+        std::set<std::uint64_t> seen;
+        const auto until = std::chrono::steady_clock::now() + span;
+        while (seen.size() < wanted && std::chrono::steady_clock::now() < until) {
+            if (const auto frame = source->Frame(); frame != nullptr && frame->layers[1].bitmap != nullptr) {
+                seen.insert(frame->layers[1].bitmap->id);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return seen.size();
+    };
+    const std::size_t slow = readings(2, std::chrono::milliseconds(1500));
+    Write("version: 1\noverlay:\n  fps: true\n  update_interval_ms: 250\n");
+    // At the old 4000 ms, 4 readings take at least 12 s; a slow runner only makes 250 ms take longer.
+    const std::size_t fast = readings(4, std::chrono::seconds(10));
+    playing = false;
+    frames.join();
+    EXPECT_LE(slow, 1U);
+    EXPECT_GE(fast, 4U);
 }
 
 TEST_F(ServerInfoOverlayTest, ShowsTheLocationAsItsOwnLayer) {
-  if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
-  config::OverlaySettings settings;
-  settings.location = true;
-  settings.ping = true;
-  auto overlay = Make(settings);
-  overlay->Start();
-  const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
-  ASSERT_NE(source, nullptr);
-  source->NoteView(1920, 1080, 1.0F);
-  overlay->OnGameEvent(Server());
-  ASSERT_TRUE(Eventually([&] {
+    if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
+    config::OverlaySettings settings;
+    settings.location = true;
+    settings.ping = true;
+    auto overlay = Make(settings);
+    overlay->Start();
+    const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
+    ASSERT_NE(source, nullptr);
+    source->NoteView(1920, 1080, 1.0F);
+    overlay->OnGameEvent(Server());
+    ASSERT_TRUE(Eventually([&] {
+        const auto frame = source->Frame();
+        return frame != nullptr && frame->layers[0].bitmap != nullptr && frame->layers[1].bitmap != nullptr &&
+               frame->layers[0].opacity >= 1.0F && frame->layers[1].opacity >= 1.0F;
+    }));
     const auto frame = source->Frame();
-    return frame != nullptr && frame->layers[0].bitmap != nullptr && frame->layers[1].bitmap != nullptr &&
-           frame->layers[0].opacity >= 1.0F && frame->layers[1].opacity >= 1.0F;
-  }));
-  const auto frame = source->Frame();
-  const graphics::OverlayLayer& popup = frame->layers[0];
-  const graphics::OverlayLayer& stats = frame->layers[1];
-  EXPECT_EQ(popup.bitmap->height, 44U);
-  EXPECT_EQ(popup.y, 12);
-  EXPECT_EQ(stats.x, 24);
-  EXPECT_EQ(stats.y, 1080 - 44 - 24);
-  const std::size_t bytes = popup.bitmap->rgba.size() + stats.bitmap->rgba.size();
-  EXPECT_LT(bytes, 64U * 1024U);
-  RecordProperty("layer_bytes_1080p", static_cast<int>(bytes));
-  std::printf("layer bytes at 1080p: popup %zu (%ux%u), hud %zu (%ux%u)\n", popup.bitmap->rgba.size(),
-              popup.bitmap->width, popup.bitmap->height, stats.bitmap->rgba.size(), stats.bitmap->width,
-              stats.bitmap->height);
+    const graphics::OverlayLayer& popup = frame->layers[0];
+    const graphics::OverlayLayer& stats = frame->layers[1];
+    EXPECT_EQ(popup.bitmap->height, 44U);
+    EXPECT_EQ(popup.y, 12);
+    EXPECT_EQ(stats.x, 24);
+    EXPECT_EQ(stats.y, 1080 - 44 - 24);
+    const std::size_t bytes = popup.bitmap->rgba.size() + stats.bitmap->rgba.size();
+    EXPECT_LT(bytes, 64U * 1024U);
+    RecordProperty("layer_bytes_1080p", static_cast<int>(bytes));
+    std::printf("layer bytes at 1080p: popup %zu (%ux%u), hud %zu (%ux%u)\n", popup.bitmap->rgba.size(),
+                popup.bitmap->width, popup.bitmap->height, stats.bitmap->rgba.size(), stats.bitmap->width,
+                stats.bitmap->height);
 }
 
 }

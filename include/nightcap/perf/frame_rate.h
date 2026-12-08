@@ -11,9 +11,9 @@
 namespace nightcap::perf {
 
 struct FrameRate {
-  enum class Mode { kClientDefault, kDisplay, kFixed, kUnlimited };
-  Mode mode = Mode::kClientDefault;
-  int fps = 0;
+    enum class Mode { kClientDefault, kDisplay, kFixed, kUnlimited };
+    Mode mode = Mode::kClientDefault;
+    int fps = 0;
 };
 
 inline constexpr int kUnlimitedCap = 9999;

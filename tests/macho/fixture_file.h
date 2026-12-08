@@ -22,24 +22,22 @@ namespace nightcap::macho::testing {
 // not found at configure time.
 inline std::vector<std::byte> read_fixture(std::string_view name) {
 #ifdef NIGHTCAP_MACHO_FIXTURE_DIR
-  std::ifstream in(std::string(NIGHTCAP_MACHO_FIXTURE_DIR) + "/" + std::string(name),
-                   std::ios::binary);
-  std::vector<char> chars((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  std::vector<std::byte> bytes(chars.size());
-  for (std::size_t i = 0; i < chars.size(); ++i) bytes[i] = static_cast<std::byte>(chars[i]);
-  return bytes;
+    std::ifstream in(std::string(NIGHTCAP_MACHO_FIXTURE_DIR) + "/" + std::string(name), std::ios::binary);
+    std::vector<char> chars((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::vector<std::byte> bytes(chars.size());
+    for (std::size_t i = 0; i < chars.size(); ++i) bytes[i] = static_cast<std::byte>(chars[i]);
+    return bytes;
 #else
-  (void)name;
-  return {};
+    (void)name;
+    return {};
 #endif
 }
 
-inline std::optional<std::uint64_t> symbol_value(const std::vector<Symbol>& symbols,
-                                                 std::string_view name) {
-  for (const Symbol& symbol : symbols) {
-    if (symbol.name == name && !symbol.is_undefined()) return symbol.value;
-  }
-  return std::nullopt;
+inline std::optional<std::uint64_t> symbol_value(const std::vector<Symbol>& symbols, std::string_view name) {
+    for (const Symbol& symbol : symbols) {
+        if (symbol.name == name && !symbol.is_undefined()) return symbol.value;
+    }
+    return std::nullopt;
 }
 
 }  // namespace nightcap::macho::testing

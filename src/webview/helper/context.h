@@ -23,23 +23,23 @@ namespace nightcap::webview {
 struct Surface;
 
 struct Context {
-  Start start;
-  HostEnvironment environment;
-  GtkApplication* application = nullptr;
-  WebKitNetworkSession* session = nullptr;
-  Link link;
-  CookieSync cookies;
-  NavigationHolds holds;
-  std::unordered_map<std::uint32_t, std::pair<WebKitPolicyDecision*, std::string>> held;
-  guint hold_timer = 0;
-  std::vector<std::unique_ptr<Surface>> surfaces;
-  Surface* primary = nullptr;
-  bool host_decides = false;
-  bool terminating = false;
-  bool startup_failed = false;
+    Start start;
+    HostEnvironment environment;
+    GtkApplication* application = nullptr;
+    WebKitNetworkSession* session = nullptr;
+    Link link;
+    CookieSync cookies;
+    NavigationHolds holds;
+    std::unordered_map<std::uint32_t, std::pair<WebKitPolicyDecision*, std::string>> held;
+    guint hold_timer = 0;
+    std::vector<std::unique_ptr<Surface>> surfaces;
+    Surface* primary = nullptr;
+    bool host_decides = false;
+    bool terminating = false;
+    bool startup_failed = false;
 
-  void terminate(const char* reason);
-  bool send(const Event& event, const char* failure);
+    void terminate(const char* reason);
+    bool send(const Event& event, const char* failure);
 };
 
 }

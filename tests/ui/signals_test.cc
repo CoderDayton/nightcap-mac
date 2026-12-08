@@ -12,14 +12,14 @@ namespace nightcap::ui {
 namespace {
 
 TEST(SignalsTest, ListingAudioDevicesLeavesTerminateAndInterruptAlone) {
-  ::setenv("SDL_AUDIODRIVER", "dummy", 1);
-  const auto source = settings::MakeSdlAudioDeviceSource();
-  (void)source->Names(settings::DeviceKind::kOutput);
-  for (const int number : {SIGTERM, SIGINT}) {
-    struct sigaction current {};
-    ASSERT_EQ(::sigaction(number, nullptr, &current), 0);
-    EXPECT_EQ(current.sa_handler, SIG_DFL) << number;
-  }
+    ::setenv("SDL_AUDIODRIVER", "dummy", 1);
+    const auto source = settings::MakeSdlAudioDeviceSource();
+    (void)source->Names(settings::DeviceKind::kOutput);
+    for (const int number : {SIGTERM, SIGINT}) {
+        struct sigaction current{};
+        ASSERT_EQ(::sigaction(number, nullptr, &current), 0);
+        EXPECT_EQ(current.sa_handler, SIG_DFL) << number;
+    }
 }
 
 }

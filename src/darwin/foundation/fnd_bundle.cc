@@ -21,156 +21,162 @@ namespace {
 // ---- Property lists (XML only).
 
 struct PlistReader {
-  std::string_view text;
-  std::size_t at = 0;
+    std::string_view text;
+    std::size_t at = 0;
 
-  void skip_space() {
-    while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at]))) ++at;
-  }
-  // The next tag's name, with '/' prefixed for a closing tag and '$' suffixed when self-closing.
-  std::string tag() {
-    for (;;) {
-      skip_space();
-      const std::size_t open = text.find('<', at);
-      if (open == std::string_view::npos) return "";
-      const std::size_t close = text.find('>', open);
-      if (close == std::string_view::npos) return "";
-      std::string_view body = text.substr(open + 1, close - open - 1);
-      at = close + 1;
-      if (body.starts_with('?') || body.starts_with('!')) continue;
-      const bool self = body.ends_with('/');
-      if (self) body.remove_suffix(1);
-      const std::size_t space = body.find_first_of(" \t\r\n");
-      std::string name(body.substr(0, space));
-      return self ? name + "$" : name;
+    void skip_space() {
+        while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at]))) ++at;
     }
-  }
-  std::string content() {
-    const std::size_t close = text.find('<', at);
-    const std::string_view raw = text.substr(at, close == std::string_view::npos ? text.size() - at : close - at);
-    at = close == std::string_view::npos ? text.size() : close;
-    std::string out;
-    for (std::size_t i = 0; i < raw.size(); ++i) {
-      if (raw[i] != '&') {
-        out.push_back(raw[i]);
-        continue;
-      }
-      const std::size_t semi = raw.find(';', i);
-      const std::string_view entity = semi == std::string_view::npos ? "" : raw.substr(i + 1, semi - i - 1);
-      if (entity == "amp") out.push_back('&');
-      else if (entity == "lt") out.push_back('<');
-      else if (entity == "gt") out.push_back('>');
-      else if (entity == "quot") out.push_back('"');
-      else if (entity == "apos") out.push_back('\'');
-      else {
-        out.push_back('&');
-        continue;
-      }
-      i = semi;
+    // The next tag's name, with '/' prefixed for a closing tag and '$' suffixed when self-closing.
+    std::string tag() {
+        for (;;) {
+            skip_space();
+            const std::size_t open = text.find('<', at);
+            if (open == std::string_view::npos) return "";
+            const std::size_t close = text.find('>', open);
+            if (close == std::string_view::npos) return "";
+            std::string_view body = text.substr(open + 1, close - open - 1);
+            at = close + 1;
+            if (body.starts_with('?') || body.starts_with('!')) continue;
+            const bool self = body.ends_with('/');
+            if (self) body.remove_suffix(1);
+            const std::size_t space = body.find_first_of(" \t\r\n");
+            std::string name(body.substr(0, space));
+            return self ? name + "$" : name;
+        }
     }
-    return out;
-  }
-  void close_tag() { tag(); }
+    std::string content() {
+        const std::size_t close = text.find('<', at);
+        const std::string_view raw = text.substr(at, close == std::string_view::npos ? text.size() - at : close - at);
+        at = close == std::string_view::npos ? text.size() : close;
+        std::string out;
+        for (std::size_t i = 0; i < raw.size(); ++i) {
+            if (raw[i] != '&') {
+                out.push_back(raw[i]);
+                continue;
+            }
+            const std::size_t semi = raw.find(';', i);
+            const std::string_view entity = semi == std::string_view::npos ? "" : raw.substr(i + 1, semi - i - 1);
+            if (entity == "amp")
+                out.push_back('&');
+            else if (entity == "lt")
+                out.push_back('<');
+            else if (entity == "gt")
+                out.push_back('>');
+            else if (entity == "quot")
+                out.push_back('"');
+            else if (entity == "apos")
+                out.push_back('\'');
+            else {
+                out.push_back('&');
+                continue;
+            }
+            i = semi;
+        }
+        return out;
+    }
+    void close_tag() { tag(); }
 
-  Id value(const std::string& name) {
-    if (name == "true$") return number_bool(true);
-    if (name == "false$") return number_bool(false);
-    if (name == "dict$") return dictionary_from({});
-    if (name == "array$") return array_from({});
-    if (name == "dict") {
-      std::vector<std::pair<Id, Id>> entries;
-      for (;;) {
-        const std::string next = tag();
-        if (next.empty() || next == "/dict") break;
-        if (next != "key") continue;
-        Id key = string_utf8(content());
-        close_tag();
-        Id item = value(tag());
-        if (item != nullptr) entries.emplace_back(key, item);
-      }
-      return dictionary_from(entries);
+    Id value(const std::string& name) {
+        if (name == "true$") return number_bool(true);
+        if (name == "false$") return number_bool(false);
+        if (name == "dict$") return dictionary_from({});
+        if (name == "array$") return array_from({});
+        if (name == "dict") {
+            std::vector<std::pair<Id, Id>> entries;
+            for (;;) {
+                const std::string next = tag();
+                if (next.empty() || next == "/dict") break;
+                if (next != "key") continue;
+                Id key = string_utf8(content());
+                close_tag();
+                Id item = value(tag());
+                if (item != nullptr) entries.emplace_back(key, item);
+            }
+            return dictionary_from(entries);
+        }
+        if (name == "array") {
+            std::vector<Id> items;
+            for (;;) {
+                const std::string next = tag();
+                if (next.empty() || next == "/array") break;
+                if (Id item = value(next)) items.push_back(item);
+            }
+            return array_from(items);
+        }
+        if (name == "string" || name == "date") {
+            Id out = string_utf8(content());
+            close_tag();
+            return out;
+        }
+        if (name == "integer") {
+            const std::string digits = content();
+            close_tag();
+            return number_integer(std::strtoll(digits.c_str(), nullptr, 10));
+        }
+        if (name == "real") {
+            const std::string digits = content();
+            close_tag();
+            return number_double(std::strtod(digits.c_str(), nullptr));
+        }
+        if (name == "data") {
+            Id out = msg(cmsg(g_classes.data, "alloc"), "initWithBase64EncodedString:options:", string_utf8(content()),
+                         std::uint64_t{0});
+            close_tag();
+            return out != nullptr ? keep(out) : nullptr;
+        }
+        return nullptr;
     }
-    if (name == "array") {
-      std::vector<Id> items;
-      for (;;) {
-        const std::string next = tag();
-        if (next.empty() || next == "/array") break;
-        if (Id item = value(next)) items.push_back(item);
-      }
-      return array_from(items);
-    }
-    if (name == "string" || name == "date") {
-      Id out = string_utf8(content());
-      close_tag();
-      return out;
-    }
-    if (name == "integer") {
-      const std::string digits = content();
-      close_tag();
-      return number_integer(std::strtoll(digits.c_str(), nullptr, 10));
-    }
-    if (name == "real") {
-      const std::string digits = content();
-      close_tag();
-      return number_double(std::strtod(digits.c_str(), nullptr));
-    }
-    if (name == "data") {
-      Id out = msg(cmsg(g_classes.data, "alloc"), "initWithBase64EncodedString:options:", string_utf8(content()), std::uint64_t{0});
-      close_tag();
-      return out != nullptr ? keep(out) : nullptr;
-    }
-    return nullptr;
-  }
 };
 
 std::string absolute_path(std::string path) {
-  if (!path.empty() && path[0] == '~') {
-    const char* home = std::getenv("HOME");
-    path = std::string(home != nullptr ? home : "") + path.substr(1);
-  }
-  if (path.empty() || path[0] != '/') {
-    char buffer[4096];
-    if (getcwd(buffer, sizeof buffer) != nullptr) path = std::string(buffer) + "/" + path;
-  }
-  return path;
+    if (!path.empty() && path[0] == '~') {
+        const char* home = std::getenv("HOME");
+        path = std::string(home != nullptr ? home : "") + path.substr(1);
+    }
+    if (path.empty() || path[0] != '/') {
+        char buffer[4096];
+        if (getcwd(buffer, sizeof buffer) != nullptr) path = std::string(buffer) + "/" + path;
+    }
+    return path;
 }
 
 // ---- NSBundle.
 
 struct BundleState {
-  std::string path;
-  Id info = nullptr;
-  bool loaded = false;
+    std::string path;
+    Id info = nullptr;
+    bool loaded = false;
 };
 
 BundleState& bundle_of(Id self) { return *state<BundleState>(self); }
 
 Id bundle_make(Class cls, std::string path) {
-  Id self = make_instance(cls);
-  state_slot(self) = new BundleState{std::move(path)};
-  return self;
+    Id self = make_instance(cls);
+    state_slot(self) = new BundleState{std::move(path)};
+    return self;
 }
 
 std::string info_path(const BundleState& b) {
-  const std::string contents = b.path + "/Contents/Info.plist";
-  return access(contents.c_str(), F_OK) == 0 ? contents : b.path + "/Info.plist";
+    const std::string contents = b.path + "/Contents/Info.plist";
+    return access(contents.c_str(), F_OK) == 0 ? contents : b.path + "/Info.plist";
 }
 
 Id bundle_info(Id self, Sel) {
-  BundleState& b = bundle_of(self);
-  if (!b.loaded) {
-    b.loaded = true;
-    std::ifstream file(info_path(b));
-    std::stringstream buffer;
-    buffer << file.rdbuf();
-    const std::string xml = buffer.str();
-    PlistReader reader{xml};
-    std::string name = reader.tag();
-    while (!name.empty() && name != "dict" && name != "dict$") name = reader.tag();
-    Id parsed = name.empty() ? nullptr : reader.value(name);
-    b.info = parsed != nullptr ? objc::retain(parsed) : objc::retain(dictionary_from({}));
-  }
-  return b.info;
+    BundleState& b = bundle_of(self);
+    if (!b.loaded) {
+        b.loaded = true;
+        std::ifstream file(info_path(b));
+        std::stringstream buffer;
+        buffer << file.rdbuf();
+        const std::string xml = buffer.str();
+        PlistReader reader{xml};
+        std::string name = reader.tag();
+        while (!name.empty() && name != "dict" && name != "dict$") name = reader.tag();
+        Id parsed = name.empty() ? nullptr : reader.value(name);
+        b.info = parsed != nullptr ? objc::retain(parsed) : objc::retain(dictionary_from({}));
+    }
+    return b.info;
 }
 Id bundle_info_object(Id self, Sel, Id key) { return msg(bundle_info(self, nullptr), "objectForKey:", key); }
 Id bundle_identifier(Id self, Sel) { return bundle_info_object(self, nullptr, constant_string("CFBundleIdentifier")); }
@@ -178,12 +184,12 @@ Id bundle_path(Id self, Sel) { return string_utf8(bundle_of(self).path); }
 Id bundle_resource_path(Id self, Sel) { return string_utf8(bundle_of(self).path + "/Contents/Resources"); }
 Id bundle_frameworks_path(Id self, Sel) { return string_utf8(bundle_of(self).path + "/Contents/Frameworks"); }
 Id bundle_executable_path(Id self, Sel) {
-  const BundleState& b = bundle_of(self);
-  Id name = bundle_info_object(self, nullptr, constant_string("CFBundleExecutable"));
-  if (name != nullptr) return string_utf8(b.path + "/Contents/MacOS/" + utf8_of(name));
-  std::error_code ec;
-  const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-  return ec ? nullptr : string_utf8(exe.string());
+    const BundleState& b = bundle_of(self);
+    Id name = bundle_info_object(self, nullptr, constant_string("CFBundleExecutable"));
+    if (name != nullptr) return string_utf8(b.path + "/Contents/MacOS/" + utf8_of(name));
+    std::error_code ec;
+    const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    return ec ? nullptr : string_utf8(exe.string());
 }
 Id file_url(Id, Id path) { return path == nullptr ? nullptr : url_from_path(utf8_of(path)); }
 Id bundle_url(Id self, Sel) { return file_url(self, bundle_path(self, nullptr)); }
@@ -191,77 +197,81 @@ Id bundle_resource_url(Id self, Sel) { return file_url(self, bundle_resource_pat
 Id bundle_frameworks_url(Id self, Sel) { return file_url(self, bundle_frameworks_path(self, nullptr)); }
 Id bundle_executable_url(Id self, Sel) { return file_url(self, bundle_executable_path(self, nullptr)); }
 Id bundle_path_for(Id self, Sel, Id name, Id type) {
-  std::string path = bundle_of(self).path + "/Contents/Resources/" + utf8_of(name);
-  if (type != nullptr) path += "." + utf8_of(type);
-  return access(path.c_str(), F_OK) == 0 ? string_utf8(path) : nullptr;
+    std::string path = bundle_of(self).path + "/Contents/Resources/" + utf8_of(name);
+    if (type != nullptr) path += "." + utf8_of(type);
+    return access(path.c_str(), F_OK) == 0 ? string_utf8(path) : nullptr;
 }
 Id bundle_url_for(Id self, Sel, Id name, Id type) {
-  Id path = bundle_path_for(self, nullptr, name, type);
-  return path == nullptr ? nullptr : url_from_path(utf8_of(path));
+    Id path = bundle_path_for(self, nullptr, name, type);
+    return path == nullptr ? nullptr : url_from_path(utf8_of(path));
 }
-Id bundle_localized(Id, Sel, Id key, Id value, Id) { return value != nullptr && utf8_of(value).size() > 0 ? value : key; }
+Id bundle_localized(Id, Sel, Id key, Id value, Id) {
+    return value != nullptr && utf8_of(value).size() > 0 ? value : key;
+}
 Id bundle_main(Class cls, Sel) {
-  static Id instance = nullptr;
-  static std::string path;
-  const std::string root = main_bundle_root();
-  if (instance == nullptr || path != root) {
-    path = root;
-    instance = bundle_make(cls, root);
-  }
-  return instance;
+    static Id instance = nullptr;
+    static std::string path;
+    const std::string root = main_bundle_root();
+    if (instance == nullptr || path != root) {
+        path = root;
+        instance = bundle_make(cls, root);
+    }
+    return instance;
 }
 Id bundle_with_path(Class cls, Sel, Id path) {
-  if (path == nullptr) return nullptr;
-  const std::string text = absolute_path(utf8_of(path));
-  return access(text.c_str(), F_OK) == 0 ? keep(bundle_make(cls, text)) : nullptr;
+    if (path == nullptr) return nullptr;
+    const std::string text = absolute_path(utf8_of(path));
+    return access(text.c_str(), F_OK) == 0 ? keep(bundle_make(cls, text)) : nullptr;
 }
-Id bundle_with_url(Class cls, Sel, Id url) { return url == nullptr ? nullptr : bundle_with_path(cls, nullptr, msg(url, "path")); }
+Id bundle_with_url(Class cls, Sel, Id url) {
+    return url == nullptr ? nullptr : bundle_with_path(cls, nullptr, msg(url, "path"));
+}
 Id bundle_init_path(Id self, Sel, Id path) {
-  state_slot(self) = new BundleState{absolute_path(utf8_of(path))};
-  return self;
+    state_slot(self) = new BundleState{absolute_path(utf8_of(path))};
+    return self;
 }
 void bundle_dealloc(Id self, Sel) {
-  if (auto* b = state<BundleState>(self)) {
-    if (b->info != nullptr) objc::release(b->info);
-    delete b;
-  }
-  state_slot(self) = nullptr;
-  objc::instance_dispose(self);
+    if (auto* b = state<BundleState>(self)) {
+        if (b->info != nullptr) objc::release(b->info);
+        delete b;
+    }
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
 }
 
 }  // namespace
 
 Id parse_plist(std::string_view xml) {
-  PlistReader reader{xml};
-  std::string name = reader.tag();
-  while (!name.empty() && name != "plist") name = reader.tag();
-  return name.empty() ? nullptr : reader.value(reader.tag());
+    PlistReader reader{xml};
+    std::string name = reader.tag();
+    while (!name.empty() && name != "plist") name = reader.tag();
+    return name.empty() ? nullptr : reader.value(reader.tag());
 }
 
 void define_bundle() {
-  Class root = &objc::g_nsobject_class;
-  g_classes.bundle = Builder("NSBundle", root)
-                         .ivar("_impl")
-                         .cmethod("mainBundle", bundle_main)
-                         .cmethod("bundleWithPath:", bundle_with_path)
-                         .cmethod("bundleWithURL:", bundle_with_url)
-                         .method("initWithPath:", bundle_init_path)
-                         .method("bundlePath", bundle_path)
-                         .method("bundleURL", bundle_url)
-                         .method("resourcePath", bundle_resource_path)
-                         .method("resourceURL", bundle_resource_url)
-                         .method("privateFrameworksPath", bundle_frameworks_path)
-                         .method("privateFrameworksURL", bundle_frameworks_url)
-                         .method("executablePath", bundle_executable_path)
-                         .method("executableURL", bundle_executable_url)
-                         .method("infoDictionary", bundle_info)
-                         .method("bundleIdentifier", bundle_identifier)
-                         .method("objectForInfoDictionaryKey:", bundle_info_object)
-                         .method("pathForResource:ofType:", bundle_path_for)
-                         .method("URLForResource:withExtension:", bundle_url_for)
-                         .method("localizedStringForKey:value:table:", bundle_localized)
-                         .method("dealloc", bundle_dealloc)
-                         .finish();
+    Class root = &objc::g_nsobject_class;
+    g_classes.bundle = Builder("NSBundle", root)
+                           .ivar("_impl")
+                           .cmethod("mainBundle", bundle_main)
+                           .cmethod("bundleWithPath:", bundle_with_path)
+                           .cmethod("bundleWithURL:", bundle_with_url)
+                           .method("initWithPath:", bundle_init_path)
+                           .method("bundlePath", bundle_path)
+                           .method("bundleURL", bundle_url)
+                           .method("resourcePath", bundle_resource_path)
+                           .method("resourceURL", bundle_resource_url)
+                           .method("privateFrameworksPath", bundle_frameworks_path)
+                           .method("privateFrameworksURL", bundle_frameworks_url)
+                           .method("executablePath", bundle_executable_path)
+                           .method("executableURL", bundle_executable_url)
+                           .method("infoDictionary", bundle_info)
+                           .method("bundleIdentifier", bundle_identifier)
+                           .method("objectForInfoDictionaryKey:", bundle_info_object)
+                           .method("pathForResource:ofType:", bundle_path_for)
+                           .method("URLForResource:withExtension:", bundle_url_for)
+                           .method("localizedStringForKey:value:table:", bundle_localized)
+                           .method("dealloc", bundle_dealloc)
+                           .finish();
 }
 
 }  // namespace nightcap::darwin::fnd

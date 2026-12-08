@@ -10,15 +10,15 @@
 namespace nightcap::perf {
 
 struct GraphicsHardware {
-  std::string devices = "unknown";
-  std::string drivers = "unknown";
+    std::string devices = "unknown";
+    std::string drivers = "unknown";
 };
 
 struct HostHardware {
-  std::string cpu_model = "unknown";
-  std::uint64_t memory_bytes = 0;
-  GraphicsHardware graphics;
-  std::string memory_text() const;
+    std::string cpu_model = "unknown";
+    std::uint64_t memory_bytes = 0;
+    GraphicsHardware graphics;
+    std::string memory_text() const;
 };
 
 HostHardware read_host_hardware(const std::filesystem::path& root = "/");

@@ -12,40 +12,40 @@
 namespace nightcap::config {
 
 perf::FrameRate ToFrameRate(const FrameRateLimit& limit) {
-  using Mode = perf::FrameRate::Mode;
-  switch (limit.mode) {
+    using Mode = perf::FrameRate::Mode;
+    switch (limit.mode) {
     case FrameRateLimit::Mode::kDisplay: return {Mode::kDisplay, 0};
     case FrameRateLimit::Mode::kFixed: return {Mode::kFixed, limit.fixed_fps};
     case FrameRateLimit::Mode::kUnlimited: return {Mode::kUnlimited, 0};
     case FrameRateLimit::Mode::kUnmanaged: break;
-  }
-  return {};
+    }
+    return {};
 }
 
 ClientSettingsJson BuildClientSettings(const std::filesystem::path& fflags_file) {
-  ClientSettingsJson result;
-  const FflagsMergeResult fflags = LoadAndMergeFflagsFile(fflags_file);
-  if (!fflags) {
-    result.error = fflags.error;
+    ClientSettingsJson result;
+    const FflagsMergeResult fflags = LoadAndMergeFflagsFile(fflags_file);
+    if (!fflags) {
+        result.error = fflags.error;
+        return result;
+    }
+    result.from_file = fflags.count;
+    result.json = fflags.json;
     return result;
-  }
-  result.from_file = fflags.count;
-  result.json = fflags.json;
-  return result;
 }
 
 bool WriteClientSettingsFile(const std::filesystem::path& file, const std::string& json, std::string* error) {
-  const Result<std::filesystem::path> temporary = runtime::WritePrivateTemporary(file, json);
-  if (!temporary) {
-    *error = temporary.error().message;
+    const Result<std::filesystem::path> temporary = runtime::WritePrivateTemporary(file, json);
+    if (!temporary) {
+        *error = temporary.error().message;
+        return false;
+    }
+    std::error_code renamed;
+    std::filesystem::rename(*temporary, file, renamed);
+    if (!renamed) return true;
+    std::filesystem::remove(*temporary, renamed);
+    *error = "cannot replace " + file.string();
     return false;
-  }
-  std::error_code renamed;
-  std::filesystem::rename(*temporary, file, renamed);
-  if (!renamed) return true;
-  std::filesystem::remove(*temporary, renamed);
-  *error = "cannot replace " + file.string();
-  return false;
 }
 
 }  // namespace nightcap::config

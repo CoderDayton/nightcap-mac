@@ -16,41 +16,41 @@
 namespace nightcap::test_support {
 
 class ScratchDir {
- public:
-  ScratchDir() : path_(Create()) {}
-  ScratchDir(const ScratchDir&) = delete;
-  ScratchDir& operator=(const ScratchDir&) = delete;
-  ~ScratchDir() {
-    namespace fs = std::filesystem;
-    std::error_code ignored;
-    fs::permissions(path_, fs::perms::owner_all, fs::perm_options::add, ignored);
-    fs::remove_all(path_, ignored);
-  }
+public:
+    ScratchDir() : path_(Create()) {}
+    ScratchDir(const ScratchDir&) = delete;
+    ScratchDir& operator=(const ScratchDir&) = delete;
+    ~ScratchDir() {
+        namespace fs = std::filesystem;
+        std::error_code ignored;
+        fs::permissions(path_, fs::perms::owner_all, fs::perm_options::add, ignored);
+        fs::remove_all(path_, ignored);
+    }
 
-  const std::filesystem::path& path() const { return path_; }
+    const std::filesystem::path& path() const { return path_; }
 
- private:
-  static std::filesystem::path Create() {
-    const char* root = ::getenv("TMPDIR");
-    std::string name = root != nullptr && *root == '/' ? root : "/tmp";
-    name += "/nightcap-test.XXXXXX";
-    if (::mkdtemp(name.data()) == nullptr) throw std::runtime_error("mkdtemp failed");
-    return name;
-  }
+private:
+    static std::filesystem::path Create() {
+        const char* root = ::getenv("TMPDIR");
+        std::string name = root != nullptr && *root == '/' ? root : "/tmp";
+        name += "/nightcap-test.XXXXXX";
+        if (::mkdtemp(name.data()) == nullptr) throw std::runtime_error("mkdtemp failed");
+        return name;
+    }
 
-  std::filesystem::path path_;
+    std::filesystem::path path_;
 };
 
 inline std::string ReadFile(const std::filesystem::path& path) {
-  std::ostringstream contents;
-  contents << std::ifstream(path, std::ios::binary).rdbuf();
-  return std::move(contents).str();
+    std::ostringstream contents;
+    contents << std::ifstream(path, std::ios::binary).rdbuf();
+    return std::move(contents).str();
 }
 
 inline void WriteFile(const std::filesystem::path& path, std::string_view text) {
-  std::filesystem::create_directories(path.parent_path());
-  std::ofstream file(path, std::ios::binary | std::ios::trunc);
-  file.write(text.data(), static_cast<std::streamsize>(text.size()));
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    file.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
 
 }

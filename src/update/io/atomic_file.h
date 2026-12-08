@@ -14,8 +14,8 @@
 namespace nightcap::update {
 
 struct AtomicWriteOptions {
-  mode_t mode = 0644;
-  std::string temp_prefix = ".manifest-";
+    mode_t mode = 0644;
+    std::string temp_prefix = ".manifest-";
 };
 
 Result<void> WriteFileAtomic(const Path& target, std::string_view bytes, const AtomicWriteOptions& options = {});

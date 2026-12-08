@@ -189,7 +189,7 @@ NC_MSGSEND_SUPER nc_objc_msgSendSuper2_stret, rsi, rdx, nc_objc_slow_rsi
 )");
 
 extern "C" nightcap::darwin::objc::Imp nc_objc_lookup_slow(nightcap::darwin::objc::Class cls,
-                                                            nightcap::darwin::objc::Sel sel,
-                                                            nightcap::darwin::objc::Id receiver, int stret) {
-  return nightcap::darwin::objc::lookup_imp(cls, sel, receiver, stret != 0);
+                                                           nightcap::darwin::objc::Sel sel,
+                                                           nightcap::darwin::objc::Id receiver, int stret) {
+    return nightcap::darwin::objc::lookup_imp(cls, sel, receiver, stret != 0);
 }

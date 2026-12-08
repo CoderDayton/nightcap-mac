@@ -16,7 +16,9 @@ void* getpwuid(unsigned);
 int getpwuid_r(unsigned, void*, char*, size_t, void**);
 int getrusage(int, void*);
 int gettimeofday(void*, void*);
-struct mach_timebase_info { unsigned numer, denom; };
+struct mach_timebase_info {
+    unsigned numer, denom;
+};
 int mach_timebase_info(struct mach_timebase_info*);
 unsigned long long mach_absolute_time(void);
 unsigned long long clock_gettime_nsec_np(int);
@@ -31,47 +33,47 @@ const char* _dyld_get_image_name(unsigned);
 static int result(int rc) { return rc == 0 ? 0 : *__error(); }
 
 int probe_sysctlbyname(const char* name, void* out, size_t* size) {
-  return result(sysctlbyname(name, out, size, 0, 0));
+    return result(sysctlbyname(name, out, size, 0, 0));
 }
 
 long probe_sysconf(int name) { return sysconf(name); }
 
 int probe_sysctl(int* mib, unsigned count, void* out, size_t* size, void* in, size_t in_size) {
-  return result(sysctl(mib, count, out, size, in, in_size));
+    return result(sysctl(mib, count, out, size, in, in_size));
 }
 
 int probe_proc_pidinfo(int pid, int flavor, void* out, int size, int* error) {
-  *__error() = 0;
-  int bytes = proc_pidinfo(pid, flavor, 0, out, size);
-  *error = *__error();
-  return bytes;
+    *__error() = 0;
+    int bytes = proc_pidinfo(pid, flavor, 0, out, size);
+    *error = *__error();
+    return bytes;
 }
 
 int probe_uname(void* out) { return result(uname(out)); }
 void* probe_getpwuid(unsigned uid) { return getpwuid(uid); }
 int probe_getpwuid_r(unsigned uid, void* pwd, char* buffer, size_t size, void** found) {
-  return getpwuid_r(uid, pwd, buffer, size, found);
+    return getpwuid_r(uid, pwd, buffer, size, found);
 }
 int probe_getrusage(int who, void* out) { return result(getrusage(who, out)); }
 int probe_gettimeofday(void* out) { return result(gettimeofday(out, 0)); }
 
 unsigned long long probe_mach_time(struct mach_timebase_info* timebase) {
-  if (mach_timebase_info(timebase) != 0) return 0;
-  return mach_absolute_time();
+    if (mach_timebase_info(timebase) != 0) return 0;
+    return mach_absolute_time();
 }
 
 unsigned long long probe_clock_nsec(int clock, int* error) {
-  *__error() = 0;
-  unsigned long long ns = clock_gettime_nsec_np(clock);
-  *error = *__error();
-  return ns;
+    *__error() = 0;
+    unsigned long long ns = clock_gettime_nsec_np(clock);
+    *error = *__error();
+    return ns;
 }
 
 void probe_uuid(unsigned char* out) { uuid_generate(out); }
 
 long probe_srandomdev(void) {
-  srandomdev();
-  return random();
+    srandomdev();
+    return random();
 }
 
 int probe_gethostuuid(unsigned char* out) { return result(gethostuuid(out, 0)); }

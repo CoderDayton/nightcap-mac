@@ -13,16 +13,16 @@
 namespace nightcap::ui {
 
 void PassActivationToken(QWindow& window, const QString& token) {
-  if (token.isEmpty() || !QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) return;
+    if (token.isEmpty() || !QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) return;
 #ifdef NIGHTCAP_UI_WAYLAND_TOKEN
-  if (auto* wayland = dynamic_cast<QtWaylandClient::QWaylandWindow*>(window.handle())) {
-    wayland->setXdgActivationToken(token);
-    return;
-  }
+    if (auto* wayland = dynamic_cast<QtWaylandClient::QWaylandWindow*>(window.handle())) {
+        wayland->setXdgActivationToken(token);
+        return;
+    }
 #else
-  (void)window;
+    (void)window;
 #endif
-  qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
+    qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
 }
 
 }

@@ -19,23 +19,23 @@ class SettingsApp;
 
 // Carries out launcher.after_play once the game shows, and brings the window back.
 class AfterPlay : public QObject {
-  Q_OBJECT
+    Q_OBJECT
 
- public:
-  AfterPlay(Backend* backend, SettingsApp* app, QObject* parent = nullptr);
-  ~AfterPlay() override;
+public:
+    AfterPlay(Backend* backend, SettingsApp* app, QObject* parent = nullptr);
+    ~AfterPlay() override;
 
- private:
-  void OnGameShown(const QString& action);
-  void HideToTray();
-  void SyncMenu();
+private:
+    void OnGameShown(const QString& action);
+    void HideToTray();
+    void SyncMenu();
 
-  Backend* backend_;
-  SettingsApp* app_;
-  std::unique_ptr<QMenu> menu_;
-  QSystemTrayIcon* tray_ = nullptr;
-  QAction* rejoin_ = nullptr;
-  QAction* stop_ = nullptr;
+    Backend* backend_;
+    SettingsApp* app_;
+    std::unique_ptr<QMenu> menu_;
+    QSystemTrayIcon* tray_ = nullptr;
+    QAction* rejoin_ = nullptr;
+    QAction* stop_ = nullptr;
 };
 
 }

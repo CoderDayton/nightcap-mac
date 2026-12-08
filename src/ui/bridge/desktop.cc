@@ -14,35 +14,33 @@
 namespace nightcap::ui {
 
 Desktop::Desktop(QObject* parent)
-    : QObject(parent),
-      opener_([](const QUrl& url) { return QDesktopServices::openUrl(url); }),
-      owner_([] {
-        const QClipboard* clipboard = QGuiApplication::clipboard();
-        return clipboard != nullptr && clipboard->ownsClipboard();
+    : QObject(parent), opener_([](const QUrl& url) { return QDesktopServices::openUrl(url); }), owner_([] {
+          const QClipboard* clipboard = QGuiApplication::clipboard();
+          return clipboard != nullptr && clipboard->ownsClipboard();
       }) {
-  if (QClipboard* clipboard = QGuiApplication::clipboard()) {
-    connect(clipboard, &QClipboard::dataChanged, this, &Desktop::clipboardChanged);
-  }
+    if (QClipboard* clipboard = QGuiApplication::clipboard()) {
+        connect(clipboard, &QClipboard::dataChanged, this, &Desktop::clipboardChanged);
+    }
 }
 
 bool Desktop::openUrl(const QUrl& url) {
-  if (url.isValid() && opener_(url)) return true;
-  emit failed(tr("Cannot open %1").arg(url.toDisplayString()));
-  return false;
+    if (url.isValid() && opener_(url)) return true;
+    emit failed(tr("Cannot open %1").arg(url.toDisplayString()));
+    return false;
 }
 
 bool Desktop::openFolder(const QString& path) {
-  if (path.isEmpty() || !QDir().mkpath(path)) {
-    emit failed(tr("Cannot create %1").arg(path));
-    return false;
-  }
-  return openUrl(QUrl::fromLocalFile(path));
+    if (path.isEmpty() || !QDir().mkpath(path)) {
+        emit failed(tr("Cannot create %1").arg(path));
+        return false;
+    }
+    return openUrl(QUrl::fromLocalFile(path));
 }
 
 bool Desktop::showInFolder(const QString& path) { return openFolder(QFileInfo(path).absolutePath()); }
 
 void Desktop::copy(const QString& text) {
-  if (QClipboard* clipboard = QGuiApplication::clipboard()) clipboard->setText(text);
+    if (QClipboard* clipboard = QGuiApplication::clipboard()) clipboard->setText(text);
 }
 
 bool Desktop::showWindowMenu(QWindow* window) { return window != nullptr && ShowWindowMenu(*window); }

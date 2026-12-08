@@ -19,20 +19,20 @@ enum class ProxyScheme { kHttp, kSocks5h };
 std::string_view scheme_name(ProxyScheme scheme);
 
 struct Proxy {
-  ProxyScheme scheme = ProxyScheme::kHttp;
-  std::string host;
-  std::uint16_t port = 0;
-  std::string username;
-  std::string password;
-  friend bool operator==(const Proxy&, const Proxy&) = default;
+    ProxyScheme scheme = ProxyScheme::kHttp;
+    std::string host;
+    std::uint16_t port = 0;
+    std::string username;
+    std::string password;
+    friend bool operator==(const Proxy&, const Proxy&) = default;
 };
 
 struct ProxyFields {
-  std::string_view scheme = "http";
-  std::string_view host;
-  std::string_view port;
-  std::string_view username;
-  std::string_view password;
+    std::string_view scheme = "http";
+    std::string_view host;
+    std::string_view port;
+    std::string_view username;
+    std::string_view password;
 };
 
 std::optional<Proxy> parse_proxy(const ProxyFields& fields);

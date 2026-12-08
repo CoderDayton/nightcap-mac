@@ -11,13 +11,13 @@
 namespace nightcap::config {
 
 struct CrossKeyRule {
-  std::string_view id;
-  std::span<const std::string_view> keys;
-  std::string_view message;
-  std::string_view reason;
-  bool (*holds)(const Settings& settings);
+    std::string_view id;
+    std::span<const std::string_view> keys;
+    std::string_view message;
+    std::string_view reason;
+    bool (*holds)(const Settings& settings);
 
-  bool involves(std::string_view key) const;
+    bool involves(std::string_view key) const;
 };
 
 std::span<const CrossKeyRule> CrossKeyRules();

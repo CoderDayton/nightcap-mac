@@ -12,25 +12,25 @@
 namespace nightcap::update {
 
 struct FileDigest {
-  std::string path;
-  std::string sha256;
+    std::string path;
+    std::string sha256;
 };
 
 struct TreeDigest {
-  std::string sha256_tree;
-  std::uint64_t file_count = 0;
-  std::vector<FileDigest> files;
+    std::string sha256_tree;
+    std::uint64_t file_count = 0;
+    std::vector<FileDigest> files;
 
-  const std::string* FindFile(std::string_view relative_path) const;
+    const std::string* FindFile(std::string_view relative_path) const;
 };
 
 class TreeHashBuilder {
- public:
-  void Add(std::string relative_path, std::string file_sha256);
-  TreeDigest Finish();
+public:
+    void Add(std::string relative_path, std::string file_sha256);
+    TreeDigest Finish();
 
- private:
-  std::vector<FileDigest> files_;
+private:
+    std::vector<FileDigest> files_;
 };
 
 Result<TreeDigest> HashTree(const Path& directory, unsigned threads = 0);

@@ -16,22 +16,22 @@ namespace nightcap::metal {
 
 // Needs the GPU, so it runs only with NIGHTCAP_SDL_TEST=1.
 class MetalDeviceTest : public ::testing::Test {
- protected:
-  void SetUp() override {
-    if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to use the GPU";
-    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO)) << SDL_GetError();
-    sdl_ = true;
-    auto device = Device::Create();
-    ASSERT_TRUE(device) << device.error().message;
-    device_ = *device;
-  }
-  void TearDown() override {
-    device_.reset();
-    if (sdl_) SDL_Quit();
-  }
+protected:
+    void SetUp() override {
+        if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to use the GPU";
+        ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO)) << SDL_GetError();
+        sdl_ = true;
+        auto device = Device::Create();
+        ASSERT_TRUE(device) << device.error().message;
+        device_ = *device;
+    }
+    void TearDown() override {
+        device_.reset();
+        if (sdl_) SDL_Quit();
+    }
 
-  std::shared_ptr<Device> device_;
-  bool sdl_ = false;
+    std::shared_ptr<Device> device_;
+    bool sdl_ = false;
 };
 
 }

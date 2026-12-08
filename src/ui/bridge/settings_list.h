@@ -13,25 +13,25 @@
 namespace nightcap::ui {
 
 class SettingsList : public QAbstractListModel {
-  Q_OBJECT
-  QML_ELEMENT
-  QML_UNCREATABLE("Provided by the config controller")
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Provided by the config controller")
 
- public:
-  enum Role { ItemRole = Qt::UserRole + 1, KeyRole, LabelRole, ValueRole, ActiveRole, ConflictRole, ChangedRole };
+public:
+    enum Role { ItemRole = Qt::UserRole + 1, KeyRole, LabelRole, ValueRole, ActiveRole, ConflictRole, ChangedRole };
 
-  explicit SettingsList(QObject* parent = nullptr);
+    explicit SettingsList(QObject* parent = nullptr);
 
-  void Fill(std::vector<SettingItem*> items);
-  int RowOf(const SettingItem* item) const;
-  void Changed(const SettingItem* item, const QList<int>& roles);
+    void Fill(std::vector<SettingItem*> items);
+    int RowOf(const SettingItem* item) const;
+    void Changed(const SettingItem* item, const QList<int>& roles);
 
-  int rowCount(const QModelIndex& parent = QModelIndex()) const override;
-  QVariant data(const QModelIndex& index, int role) const override;
-  QHash<int, QByteArray> roleNames() const override;
+    int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex& index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
 
- private:
-  std::vector<SettingItem*> items_;
+private:
+    std::vector<SettingItem*> items_;
 };
 
 }

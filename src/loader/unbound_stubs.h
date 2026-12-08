@@ -18,29 +18,29 @@ namespace nightcap::loader::detail {
 // by name instead of as a jump to address 0. With set_continue_after_call the
 // first call of each logs and every call returns 0 instead.
 class UnboundStubs {
- public:
-  UnboundStubs() = default;
-  UnboundStubs(const UnboundStubs&) = delete;
-  UnboundStubs& operator=(const UnboundStubs&) = delete;
-  ~UnboundStubs();
+public:
+    UnboundStubs() = default;
+    UnboundStubs(const UnboundStubs&) = delete;
+    UnboundStubs& operator=(const UnboundStubs&) = delete;
+    ~UnboundStubs();
 
-  Result<std::uintptr_t> create(std::string message);
+    Result<std::uintptr_t> create(std::string message);
 
-  // Process-wide.
-  static void set_continue_after_call(bool enable);
+    // Process-wide.
+    static void set_continue_after_call(bool enable);
 
-  // Makes every stub executable and read-only. Call once binding is done.
-  Result<void> seal();
+    // Makes every stub executable and read-only. Call once binding is done.
+    Result<void> seal();
 
- private:
-  struct Block {
-    std::byte* data = nullptr;
-    std::size_t used = 0;
-  };
+private:
+    struct Block {
+        std::byte* data = nullptr;
+        std::size_t used = 0;
+    };
 
-  std::vector<Block> blocks_;
-  std::deque<std::string> messages_;
-  bool sealed_ = false;
+    std::vector<Block> blocks_;
+    std::deque<std::string> messages_;
+    bool sealed_ = false;
 };
 
 }  // namespace nightcap::loader::detail

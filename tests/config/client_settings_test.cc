@@ -18,70 +18,70 @@ namespace {
 namespace fs = std::filesystem;
 
 class ClientSettingsTest : public ::testing::Test {
- protected:
-  void SetUp() override {
-    dir_ = fs::path(::testing::TempDir()) / ("client_settings_" + std::to_string(getpid()));
-    fs::remove_all(dir_);
-    fs::create_directories(dir_);
-  }
-  void TearDown() override { fs::remove_all(dir_); }
+protected:
+    void SetUp() override {
+        dir_ = fs::path(::testing::TempDir()) / ("client_settings_" + std::to_string(getpid()));
+        fs::remove_all(dir_);
+        fs::create_directories(dir_);
+    }
+    void TearDown() override { fs::remove_all(dir_); }
 
-  fs::path Fflags(const std::string& text) {
-    const fs::path file = dir_ / "fflags.json";
-    std::ofstream(file) << text;
-    return file;
-  }
+    fs::path Fflags(const std::string& text) {
+        const fs::path file = dir_ / "fflags.json";
+        std::ofstream(file) << text;
+        return file;
+    }
 
-  fs::path dir_;
+    fs::path dir_;
 };
 
 TEST_F(ClientSettingsTest, PassesFflagsJsonThrough) {
-  const ClientSettingsJson built = BuildClientSettings(Fflags(R"({"FFlagDebugSomething":"True"})"));
-  ASSERT_TRUE(built) << built.error;
-  EXPECT_EQ(built.from_file, 1u);
-  EXPECT_NE(built.json.find(R"("FFlagDebugSomething":"True")"), std::string::npos) << built.json;
+    const ClientSettingsJson built = BuildClientSettings(Fflags(R"({"FFlagDebugSomething":"True"})"));
+    ASSERT_TRUE(built) << built.error;
+    EXPECT_EQ(built.from_file, 1u);
+    EXPECT_NE(built.json.find(R"("FFlagDebugSomething":"True")"), std::string::npos) << built.json;
 }
 
 TEST_F(ClientSettingsTest, AMissingFflagsJsonIsNoFlags) {
-  const ClientSettingsJson built = BuildClientSettings(dir_ / "fflags.json");
-  ASSERT_TRUE(built) << built.error;
-  EXPECT_EQ(built.from_file, 0u);
-  EXPECT_EQ(built.json, "{}");
+    const ClientSettingsJson built = BuildClientSettings(dir_ / "fflags.json");
+    ASSERT_TRUE(built) << built.error;
+    EXPECT_EQ(built.from_file, 0u);
+    EXPECT_EQ(built.json, "{}");
 }
 
 TEST(ToFrameRateTest, MapsEachLimitToThePerfFrameRate) {
-  using Limit = FrameRateLimit::Mode;
-  using Rate = perf::FrameRate::Mode;
-  EXPECT_EQ(ToFrameRate({Limit::kUnmanaged, 0}).mode, Rate::kClientDefault);
-  EXPECT_EQ(ToFrameRate({Limit::kDisplay, 0}).mode, Rate::kDisplay);
-  EXPECT_EQ(ToFrameRate({Limit::kUnlimited, 0}).mode, Rate::kUnlimited);
-  const perf::FrameRate fixed = ToFrameRate({Limit::kFixed, 300});
-  EXPECT_EQ(fixed.mode, Rate::kFixed);
-  EXPECT_EQ(fixed.fps, 300);
-  EXPECT_EQ(perf::saved_settings_cap(fixed), 300);
+    using Limit = FrameRateLimit::Mode;
+    using Rate = perf::FrameRate::Mode;
+    EXPECT_EQ(ToFrameRate({Limit::kUnmanaged, 0}).mode, Rate::kClientDefault);
+    EXPECT_EQ(ToFrameRate({Limit::kDisplay, 0}).mode, Rate::kDisplay);
+    EXPECT_EQ(ToFrameRate({Limit::kUnlimited, 0}).mode, Rate::kUnlimited);
+    const perf::FrameRate fixed = ToFrameRate({Limit::kFixed, 300});
+    EXPECT_EQ(fixed.mode, Rate::kFixed);
+    EXPECT_EQ(fixed.fps, 300);
+    EXPECT_EQ(perf::saved_settings_cap(fixed), 300);
 }
 
 TEST_F(ClientSettingsTest, AnExplicitSchedulerFlagStillPassesThrough) {
-  const ClientSettingsJson built = BuildClientSettings(Fflags(R"({"DFIntTaskSchedulerTargetFps":"60"})"));
-  ASSERT_TRUE(built) << built.error;
-  EXPECT_EQ(built.json, R"({"DFIntTaskSchedulerTargetFps":"60"})");
+    const ClientSettingsJson built = BuildClientSettings(Fflags(R"({"DFIntTaskSchedulerTargetFps":"60"})"));
+    ASSERT_TRUE(built) << built.error;
+    EXPECT_EQ(built.json, R"({"DFIntTaskSchedulerTargetFps":"60"})");
 }
 
 TEST_F(ClientSettingsTest, InvalidFflagsJsonIsAnError) {
-  const ClientSettingsJson built = BuildClientSettings(Fflags("{not json"));
-  EXPECT_FALSE(built);
+    const ClientSettingsJson built = BuildClientSettings(Fflags("{not json"));
+    EXPECT_FALSE(built);
 }
 
 TEST_F(ClientSettingsTest, TheFileIsPrivateAndReplacedWhole) {
-  const fs::path file = dir_ / "ClientAppSettings.json";
-  std::string error;
-  ASSERT_TRUE(WriteClientSettingsFile(file, R"({"A":"1"})", &error)) << error;
-  ASSERT_TRUE(WriteClientSettingsFile(file, R"({"B":"2"})", &error)) << error;
-  std::ifstream in(file);
-  EXPECT_EQ(std::string(std::istreambuf_iterator<char>(in), {}), R"({"B":"2"})");
-  struct stat info{};
-  ASSERT_EQ(::stat(file.c_str(), &info), 0);
-  EXPECT_EQ(info.st_mode & 0777, 0600u);
+    const fs::path file = dir_ / "ClientAppSettings.json";
+    std::string error;
+    ASSERT_TRUE(WriteClientSettingsFile(file, R"({"A":"1"})", &error)) << error;
+    ASSERT_TRUE(WriteClientSettingsFile(file, R"({"B":"2"})", &error)) << error;
+    std::ifstream in(file);
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(in), {}), R"({"B":"2"})");
+    struct stat info{};
+    ASSERT_EQ(::stat(file.c_str(), &info), 0);
+    EXPECT_EQ(info.st_mode & 0777, 0600u);
 }
 
 }  // namespace

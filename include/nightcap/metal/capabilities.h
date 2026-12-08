@@ -14,14 +14,14 @@ namespace nightcap::metal {
 // What MTLDevice's queries answer from. Nightcap presents an Intel Mac, so
 // the Apple-silicon GPU families are never supported.
 struct DeviceCapabilities {
-  std::string name;
-  bool low_power = false;
-  bool unified_memory = false;
-  bool depth24_stencil8 = false;
-  bool bc_textures = false;
-  VkSampleCountFlags sample_counts = VK_SAMPLE_COUNT_1_BIT;
-  std::uint64_t max_buffer_length = 0;
-  std::uint64_t recommended_working_set = 0;
+    std::string name;
+    bool low_power = false;
+    bool unified_memory = false;
+    bool depth24_stencil8 = false;
+    bool bc_textures = false;
+    VkSampleCountFlags sample_counts = VK_SAMPLE_COUNT_1_BIT;
+    std::uint64_t max_buffer_length = 0;
+    std::uint64_t recommended_working_set = 0;
 };
 
 DeviceCapabilities QueryCapabilities(VkPhysicalDevice physical_device);
