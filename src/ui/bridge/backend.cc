@@ -193,6 +193,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
     AutoUpdate();
   });
   connect(updates_, &UpdatesController::downloadFailed, this, &Backend::AutoUpdate);
+  connect(updates_, &UpdatesController::changed, this, &Backend::robloxWaitsChanged);
   connect(nightcap_updates_, &NightcapUpdatesController::answered, this, &Backend::AutoUpdate);
   connect(nightcap_updates_, &NightcapUpdatesController::installed, this, [this](bool ok) {
     if (ok && !pending_join_.empty() && updates_->needsNightcap() && RestartIntoJoin()) return;
@@ -259,7 +260,7 @@ void Backend::AutoUpdate() {
     return;
   }
   // behind() leaves out a missing Roblox: the first install always waits for Download.
-  if (updates_->behind() && !updates_->newestRejected() && StoredBool("updates.automatic") &&
+  if (updates_->behind() && !updates_->newestRejected() && !robloxWaits() && StoredBool("updates.automatic") &&
       roblox_tried_.insert(updates_->newest()).second) {
     updates_->DownloadAutomatically();
     return;
@@ -336,6 +337,10 @@ void Backend::CheckGameEnd() {
   if (game_end_quiet_ < instance::kGameEndQuietPolls) return;
   game_end_watch_->stop();
   restart_->probe();
+  // A long session can outlast a release. One found now mustn't hold up the next Play (robloxWaits).
+  if (!known_at_game_end_) known_at_game_end_ = updates_->newest();
+  updates_->Assess(options_.online);
+  nightcap_updates_->Refresh();
   if (std::exchange(raise_on_game_end_, false)) emit gameEnded();
 }
 

@@ -25,6 +25,14 @@ This file lists Nightcap Mac's releases.
 - **Flatpak file gets updates:** Installing `Nightcap-Mac-x86_64.flatpak` from a release now sets up updates. An
   install from an older copy of the file never sees updates; install this one once, or use the `.flatpakref`.
 
+### Launcher
+
+- **Update banner:** Home shows a strip across the top while Roblox or Nightcap is out of date, with a button to
+  update. Nothing on the page moves to make room.
+- **New releases show right away:** Nightcap is checked every time the launcher opens, instead of at most once
+  every six hours, and again, with Roblox, when a game started from the launcher closes. A Roblox that came out
+  while you played waits for Download, unless yours can no longer join games.
+
 ## 0.1.1 - 2026-12-07
 
 ### Game and graphics

@@ -153,24 +153,23 @@ Result<NightcapStatus> NightcapProduct::Check(bool force) {
   status.installed = env_.running_version;
   status.method = env_.method;
   std::vector<std::string> assets;
-  auto cached = ReadJsonIfExists(LatestFile(), kMaxSumsBytes);
-  const nlohmann::json* last = cached && cached->has_value() && (**cached).is_object() ? &**cached : nullptr;
-  const auto checked_at = last != nullptr ? last->find("checked_at") : nlohmann::json::const_iterator();
-  const std::int64_t checked =
-      last != nullptr && checked_at != last->end() && checked_at->is_number_integer() ? checked_at->get<std::int64_t>() : 0;
-  const auto age = std::chrono::seconds(env_.now() - checked);
-  if (force || last == nullptr || age < std::chrono::seconds(0) || age >= kCheckInterval) {
-    NIGHTCAP_TRY(release, FetchLatest());
-    status.latest = release.version;
-    status.page = release.page;
+  auto release = FetchLatest();
+  if (release) {
+    status.latest = release->version;
+    status.page = release->page;
     status.checked_at = env_.now();
-    for (const ReleaseAsset& asset : release.assets) assets.push_back(asset.name);
+    for (const ReleaseAsset& asset : release->assets) assets.push_back(asset.name);
   } else {
+    auto cached = ReadJsonIfExists(LatestFile(), kMaxSumsBytes);
+    const nlohmann::json* last = cached && cached->has_value() && (**cached).is_object() ? &**cached : nullptr;
+    if (force || last == nullptr) return fail(release.error().message);
+    if (const auto at = last->find("checked_at"); at != last->end() && at->is_number_integer()) {
+      status.checked_at = at->get<std::int64_t>();
+    }
     if (const auto version = last->find("version"); version != last->end() && version->is_string()) {
       status.latest = version->get<std::string>();
     }
     if (const auto page = last->find("page"); page != last->end() && page->is_string()) status.page = *page;
-    status.checked_at = checked;
     if (const auto names = last->find("assets"); names != last->end() && names->is_array()) {
       for (const nlohmann::json& name : *names) {
         if (name.is_string()) assets.push_back(name);

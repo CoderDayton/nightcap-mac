@@ -34,6 +34,11 @@ class Harness : public QObject {
   Q_INVOKABLE QStringList unnamed(QQuickItem* root) const;
   Q_INVOKABLE QString nameOf(QQuickItem* item) const;
   Q_INVOKABLE void settle() const;
+  // A stand-in updater answers Nightcap's check: `latest`, which the Fedora package can't install by itself.
+  Q_INVOKABLE void offerNightcap(const QString& latest, bool newer);
+  Q_INVOKABLE void failNightcapCheck();
+  // Roblox installed as 0.748.0.1, assessed as `answer`; an empty answer takes both away again.
+  Q_INVOKABLE void offerRoblox(const QString& answer);
 
  signals:
   void warningsChanged();

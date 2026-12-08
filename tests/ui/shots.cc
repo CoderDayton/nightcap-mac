@@ -230,6 +230,8 @@ bool ShootLauncher(const QString& out, const QString& theme) {
   test_support::WriteFile(updater,
                           "#!/bin/sh\n"
                           "case \"$*\" in *\"--product nightcap\"*) cat \"$(dirname \"$0\")/nightcap-latest.json\"; exit 0;; esac\n"
+                          "[ \"$1\" = assess ] && [ -e \"$(dirname \"$0\")/assess\" ] && "
+                          "{ cat \"$(dirname \"$0\")/assess\"; exit 0; }\n"
                           "[ \"$1\" = assess ] && [ ! -e '" + installed.string() + "' ] && "
                           "{ echo 'missing - 0.749.0.1 size=160396112'; exit 0; }\n"
                           "/usr/bin/python3 -I -c 'import os, socket\n"
@@ -343,7 +345,39 @@ bool ShootLauncher(const QString& out, const QString& theme) {
       ok = false;
     }
   }
-  // Nightcap 0.2.0 is out: the dock's dot turns orange and names what you have.
+  // A newer Roblox, then one too old to join, with automatic updates off so the banner over Home stays up.
+  const std::filesystem::path assess = root / "bin" / "assess";
+  SettingItem* automatic = backend.config()->item(QStringLiteral("updates.automatic"));
+  if (automatic == nullptr || !automatic->set(false)) {
+    std::fprintf(stderr, "[shots] cannot turn off automatic Roblox updates\n");
+    ok = false;
+  } else {
+    window->setProperty("view", QStringLiteral("home"));
+    for (const auto& [name, answer] : {std::pair{"roblox-update", "available 0.748.0.1 0.749.0.1"},
+                                       std::pair{"roblox-too-old", "required 0.748.0.1 0.749.0.1"},
+                                       std::pair{"", "current 0.748.0.1 0.748.0.1"}}) {
+      test_support::WriteFile(assess, std::string(answer) + "\n");
+      QSignalSpy answered(backend.updates(), &UpdatesController::assessed);
+      backend.updates()->Assess(true);
+      if (!answered.wait(5000)) {
+        std::fprintf(stderr, "[shots] the stand-in updater did not assess Roblox\n");
+        ok = false;
+        continue;
+      }
+      if (*name == '\0') continue;
+      for (const Size& size : {kSizes[1], kSizes[2]}) {
+        window->resize(size.width, size.height);
+        Settle(&backend);
+        QTest::qWait(300);
+        ok = Save(window, QStringLiteral("%1/%2-%3x%4-%5.png").arg(out, theme).arg(size.width).arg(size.height)
+                              .arg(QString::fromLatin1(name))) &&
+             ok;
+      }
+    }
+    std::filesystem::remove(assess);
+    automatic->reset();
+  }
+  // Nightcap 0.2.0 is out: the banner and the dock say so.
   nightcap_answer("0.2.0", true);
   backend.nightcapUpdates()->set_updater(updater);
   backend.nightcapUpdates()->check();

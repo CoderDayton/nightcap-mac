@@ -335,6 +335,16 @@ QQC2.ApplicationWindow {
                             }
                         }
                     }
+                    UpdateBanner {
+                        objectName: "updateBanner"
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        y: window.ownTitleBar ? titleBar.height : 0
+                        backend: window.backend
+                        shown: window.view === "home"
+                        narrow: window.width < Style.px(820)
+                        onOpenUpdates: window.revealCard("updates")
+                    }
                     TitleBar {
                         id: titleBar
 

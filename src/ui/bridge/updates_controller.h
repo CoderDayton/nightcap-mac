@@ -29,6 +29,7 @@ class UpdatesController : public QObject {
   Q_PROPERTY(QString state READ state NOTIFY changed)
   Q_PROPERTY(bool required READ required NOTIFY changed)
   Q_PROPERTY(bool needsNightcap READ needsNightcap NOTIFY changed)
+  Q_PROPERTY(bool newestRejected READ newestRejected NOTIFY changed)
   Q_PROPERTY(bool canCheck READ canCheck NOTIFY changed)
   Q_PROPERTY(bool checking READ checking NOTIFY changed)
   Q_PROPERTY(QString message READ message NOTIFY changed)
@@ -83,6 +84,7 @@ class UpdatesController : public QObject {
   void Assess(bool online);
   // Installs without a click: keeps a rollback and skips a build that already failed its test launch.
   void DownloadAutomatically();
+  void set_updater(std::filesystem::path updater) { updater_ = std::move(updater); }
 
  signals:
   void changed();

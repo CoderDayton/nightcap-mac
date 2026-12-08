@@ -34,6 +34,7 @@ class NightcapUpdatesController : public QObject {
   Q_PROPERTY(bool checking READ checking NOTIFY changed)
   Q_PROPERTY(QString message READ message NOTIFY changed)
   Q_PROPERTY(QString error READ error NOTIFY changed)
+  Q_PROPERTY(bool installFailed READ installFailed NOTIFY changed)
   Q_PROPERTY(bool installing READ installing NOTIFY changed)
   Q_PROPERTY(int percent READ percent NOTIFY changed)
   Q_PROPERTY(QString progress READ progress NOTIFY changed)
@@ -58,13 +59,16 @@ class NightcapUpdatesController : public QObject {
   bool checking() const { return checking_; }
   QString message() const { return message_; }
   QString error() const { return error_; }
+  // error() is from an install, not from a check.
+  bool installFailed() const { return install_failed_; }
   bool installing() const { return job_->running(); }
   int percent() const { return job_->percent(); }
   QString progress() const { return job_->progress(); }
   bool restartNeeded() const { return restart_needed_; }
 
-  // load() answers from the last check unless it is six hours old; check() always asks GitHub.
+  // load() and Refresh() ask quietly, load() only until there's an answer; check() reports what it finds.
   Q_INVOKABLE void load();
+  void Refresh();
   Q_INVOKABLE void check();
   Q_INVOKABLE void install();
   Q_INVOKABLE void dismiss();
@@ -87,6 +91,7 @@ class NightcapUpdatesController : public QObject {
   std::optional<settings::NightcapUpdate> state_;
   bool checking_ = false;
   bool restart_needed_ = false;
+  bool install_failed_ = false;
   QString message_;
   QString error_;
 };
