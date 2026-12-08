@@ -72,6 +72,7 @@ class Release {
   }
   Result<std::string> Fetch(const DownloadRequest& request) {
     fetched.push_back(request.url);
+    if (offline) return fail("could not resolve host");
     if (request.url == kLatestReleaseUrl) return Api();
     if (request.url.rfind(kDownloads, 0) == 0) {
       const auto it = files_.find(request.url.substr(std::string(kDownloads).size()));
@@ -82,6 +83,7 @@ class Release {
   std::map<std::string, std::string>& files() { return files_; }
 
   std::vector<std::string> fetched;
+  bool offline = false;
 
  private:
   const SigningKey& key_;
@@ -278,7 +280,7 @@ TEST_F(NightcapProductTest, PackageInstalledButNotRecordedStillCounts) {
   EXPECT_TRUE(product.Updated(outcome));
 }
 
-TEST_F(NightcapProductTest, CheckAsksGithubAtMostEverySixHours) {
+TEST_F(NightcapProductTest, CheckAsksGithubEveryTimeAndKeepsTheLastAnswerForOffline) {
   const NightcapEnvironment env = Environment(InstallKind::kAppImage);
   release_.Add("Nightcap-Mac-x86_64.AppImage", "new appimage");
   release_.Sign();
@@ -290,17 +292,22 @@ TEST_F(NightcapProductTest, CheckAsksGithubAtMostEverySixHours) {
   EXPECT_TRUE(first->can_install);
   EXPECT_EQ(release_.fetched.size(), 1U);
 
-  now_ += 60 * 60;
-  auto cached = product.Check(false);
-  ASSERT_TRUE(cached);
-  EXPECT_TRUE(cached->can_install);
-  EXPECT_EQ(release_.fetched.size(), 1U);
-
-  ASSERT_TRUE(product.Check(true));
-  EXPECT_EQ(release_.fetched.size(), 2U);
-  now_ += 6 * 60 * 60;
   ASSERT_TRUE(product.Check(false));
-  EXPECT_EQ(release_.fetched.size(), 3U);
+  EXPECT_EQ(release_.fetched.size(), 2U) << "a quiet check straight after the last one still asks";
+
+  release_.offline = true;
+  auto offline = product.Check(false);
+  ASSERT_TRUE(offline) << offline.error().message;
+  EXPECT_EQ(offline->latest, "0.2.0");
+  EXPECT_TRUE(offline->newer);
+  EXPECT_TRUE(offline->can_install);
+  EXPECT_FALSE(product.Check(true)) << "a check someone asked for says GitHub didn't answer";
+}
+
+TEST_F(NightcapProductTest, OfflineWithNoLastAnswerIsAnError) {
+  release_.offline = true;
+  NightcapProduct product(Environment(InstallKind::kAppImage));
+  EXPECT_FALSE(product.Check(false));
 }
 
 TEST_F(NightcapProductTest, CheckExplainsWhyItCannotInstall) {

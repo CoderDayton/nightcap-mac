@@ -395,6 +395,70 @@ TestCase {
         compare(range.text, "1–10 of 15")
     }
 
+    function test_an_update_floats_over_home_and_moves_nothing() {
+        window.show("home")
+        harness.settle()
+        const banner = findChild(window.contentItem, "updateBanner")
+        verify(banner !== null)
+        verify(!banner.visible)
+        const logo = findChild(window.contentItem, "logo")
+        const before = logo.mapToItem(window.contentItem, 0, 0)
+        harness.offerNightcap("9.9.9", true)
+        tryVerify(() => banner.visible, 5000)
+        compare(findChild(banner, "bannerHeadline").text, "Nightcap 9.9.9 is out")
+        compare(findChild(banner, "bannerButton").text, "Update")
+        compare(findChild(banner, "bannerButton").primary, false, "Play is the only accent button")
+        wait(50)
+        compare(logo.mapToItem(window.contentItem, 0, 0).y, before.y)
+        window.show("servers")
+        verify(!banner.visible)
+        window.show("home")
+        harness.offerNightcap("9.9.9", false)
+        tryVerify(() => !banner.visible, 5000)
+    }
+
+    function test_a_failed_check_is_not_a_failed_update() {
+        window.show("home")
+        harness.offerNightcap("9.9.9", true)
+        const banner = findChild(window.contentItem, "updateBanner")
+        tryVerify(() => banner.visible, 5000)
+        harness.failNightcapCheck()
+        const nightcap = window.backend.nightcapUpdates
+        tryVerify(() => !nightcap.checking && nightcap.error !== "", 5000)
+        compare(findChild(banner, "bannerDetail").text, "You have " + nightcap.version)
+        verify(findChild(window.contentItem, "dockDetail").text !== "Nightcap update failed")
+        nightcap.dismiss()
+        harness.offerNightcap("9.9.9", false)
+        tryVerify(() => !banner.visible, 5000)
+    }
+
+    function test_the_banner_waits_for_nightcaps_answer() {
+        window.show("home")
+        harness.offerNightcap("", false)
+        tryVerify(() => !window.backend.nightcapUpdates.checking, 5000)
+        harness.offerRoblox("required 0.748.0.1 0.750.0.1 rejected")
+        const banner = findChild(window.contentItem, "updateBanner")
+        tryVerify(() => window.backend.updates.needsNightcap && !window.backend.updates.notInstalled, 5000)
+        verify(!banner.visible)
+        tryCompare(findChild(window.contentItem, "dockHeadline"), "text", "Roblox 0.750.0.1 needs a Nightcap update", 5000)
+        harness.offerRoblox("")
+        tryVerify(() => window.backend.updates.notInstalled, 5000)
+    }
+
+    function test_a_rejected_roblox_leaves_the_banner_to_nightcap() {
+        window.show("home")
+        harness.offerNightcap("9.9.9", true)
+        harness.offerRoblox("available 0.748.0.1 0.750.0.1 rejected")
+        const banner = findChild(window.contentItem, "updateBanner")
+        tryVerify(() => window.backend.updates.newer !== "" && !window.backend.updates.notInstalled, 5000)
+        tryCompare(findChild(banner, "bannerHeadline"), "text", "Nightcap 9.9.9 is out", 5000)
+        tryCompare(findChild(window.contentItem, "dockHeadline"), "text", "Nightcap 9.9.9 is out", 5000)
+        harness.offerRoblox("")
+        tryVerify(() => window.backend.updates.notInstalled, 5000)
+        harness.offerNightcap("9.9.9", false)
+        tryVerify(() => !banner.visible, 5000)
+    }
+
     function test_the_dock_holds_play_and_the_skip_toggle() {
         const dock = findChild(window.contentItem, "dock")
         verify(dock !== null)

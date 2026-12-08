@@ -45,6 +45,11 @@ void NightcapUpdatesController::load() {
   Ask(false);
 }
 
+void NightcapUpdatesController::Refresh() {
+  if (checking_ || job_->running()) return;
+  Ask(false);
+}
+
 void NightcapUpdatesController::check() {
   if (!canCheck()) return;
   Ask(true);
@@ -57,6 +62,7 @@ void NightcapUpdatesController::Ask(bool force) {
   if (force) {
     if (!restart_needed_) message_.clear();
     error_.clear();
+    install_failed_ = false;
   }
   emit changed();
   worker_->Run(
@@ -83,10 +89,12 @@ void NightcapUpdatesController::install() {
   if (!canInstall() || !updater_) return;
   message_.clear();
   error_.clear();
+  install_failed_ = false;
   QString failure;
   if (!job_->Start(*updater_, {QStringLiteral("update"), QStringLiteral("--product"), QStringLiteral("nightcap")},
                    tr("Checking Nightcap…"), &failure)) {
     error_ = failure;
+    install_failed_ = true;
   }
   emit changed();
 }
@@ -97,6 +105,7 @@ void NightcapUpdatesController::OnFinished(bool ok, const QString& error) {
     message_ = tr("Nightcap %1 is installed. Restart Nightcap to use it").arg(latest());
   } else {
     error_ = tr("Nightcap was not updated: %1").arg(error);
+    install_failed_ = true;
   }
   emit changed();
   emit installed(ok);
@@ -105,6 +114,7 @@ void NightcapUpdatesController::OnFinished(bool ok, const QString& error) {
 void NightcapUpdatesController::dismiss() {
   message_.clear();
   error_.clear();
+  install_failed_ = false;
   emit changed();
 }
 

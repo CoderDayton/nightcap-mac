@@ -120,6 +120,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/Keycap.qml
   qml/components/LaunchDock.qml
   qml/components/LinkButton.qml
+  qml/components/UpdateBanner.qml
   qml/components/MenuEntry.qml
   qml/components/MessageLine.qml
   qml/components/NavItem.qml

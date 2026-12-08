@@ -43,12 +43,14 @@ Rectangle {
         : !dock.launch.available ? "noGame"
         : !dock.updates.known ? "looking"
         : dock.missing ? "missing"
-        : dock.updates.needsNightcap ? (dock.nightcap.newer ? "needsNightcapOut" : "needsNightcap")
+        : dock.updates.needsNightcap
+            ? (dock.nightcap.newer ? "needsNightcapOut" : dock.nightcap.latest !== "" ? "needsNightcap" : "needsNightcapUnknown")
         : dock.tooOld ? "tooOld"
-        : dock.updates.newer !== "" ? "robloxNew"
+        // A build that failed its test launch leaves the line to the Nightcap that may run it.
+        : dock.updates.newer !== "" && !(dock.updates.newestRejected && dock.nightcap.newer) ? "robloxNew"
         : dock.nightcap.restartNeeded ? "nightcapRestart"
         : dock.nightcap.installing ? "nightcapInstalling"
-        : dock.nightcap.error !== "" ? "nightcapFailed"
+        : dock.nightcap.installFailed ? "nightcapFailed"
         : dock.nightcap.newer ? "nightcapNew"
         : "ready"
     // [headline, second line, dot]. The dot: red when you can't play, orange when an update waits, green when
@@ -61,7 +63,8 @@ Rectangle {
         case "restarting": return [qsTr("Restarting Nightcap…"), "", "busy"]
         case "running":
             return [dock.restart.pending > 0 ? dock.restart.text : qsTr("Nightcap is running"),
-                    dock.tooOld || roblox !== "" ? qsTr("It installs once the game closes") : "", "busy"]
+                    dock.tooOld || roblox !== "" && !dock.backend.robloxWaits ? qsTr("It installs once the game closes") : "",
+                    "busy"]
         case "noGame": return [qsTr("Nightcap's game program wasn't found"), "", "bad"]
         case "looking": return [qsTr("Looking for Roblox…"), "", "plain"]
         case "missing": return [qsTr("Roblox isn't installed"), qsTr("Download it to play"), "bad"]
@@ -71,6 +74,8 @@ Rectangle {
         case "needsNightcap":
             return [qsTr("Roblox %1 needs a Nightcap update that isn't out yet").arg(roblox),
                     qsTr("Play still tries the Roblox you have"), "warn"]
+        case "needsNightcapUnknown":
+            return [qsTr("Roblox %1 needs a Nightcap update").arg(roblox), qsTr("Play still tries the Roblox you have"), "warn"]
         case "tooOld":
             return [qsTr("Roblox %1 is too old to join games").arg(have), qsTr("Download the new one to join games"), "bad"]
         case "robloxNew":

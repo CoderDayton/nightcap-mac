@@ -114,6 +114,7 @@ class Backend : public QObject {
   Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
   Q_PROPERTY(nightcap::ui::Desktop* desktop READ desktop CONSTANT)
   Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY joinChanged)
+  Q_PROPERTY(bool robloxWaits READ robloxWaits NOTIFY robloxWaitsChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
   Q_PROPERTY(bool statusUndo READ statusUndo NOTIFY statusChanged)
   Q_PROPERTY(int statusSerial READ statusSerial NOTIFY statusChanged)
@@ -148,6 +149,10 @@ class Backend : public QObject {
   bool statusUndo() const { return status_undo_; }
   int statusSerial() const { return status_serial_; }
   bool pendingJoin() const { return !pending_join_.empty(); }
+  // A Roblox that came out during a game, left for Download because the installed one still joins.
+  bool robloxWaits() const {
+    return known_at_game_end_ && *known_at_game_end_ != updates_->newest() && !updates_->required();
+  }
   // A start from a second launcher, or the game, that waits for a Roblox update.
   void SetPendingJoin(std::vector<std::string> arguments);
 
@@ -162,6 +167,7 @@ class Backend : public QObject {
  signals:
   void statusChanged();
   void joinChanged();
+  void robloxWaitsChanged();
   void clearCacheRequested();
   // The game window showed after Play: "keep", "minimize" or "close", from launcher.after_play.
   void gameShown(const QString& after_play);
@@ -216,6 +222,8 @@ class Backend : public QObject {
   bool waiting_for_game_ = false;
   // Each automatic install runs once per newest build, so a failed one isn't retried in a loop.
   std::set<QString> roblox_tried_;
+  // The newest Roblox known when the first game closed.
+  std::optional<QString> known_at_game_end_;
   bool nightcap_tried_ = false;
   QString status_;
   bool status_undo_ = false;
