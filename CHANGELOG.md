@@ -10,6 +10,10 @@ This file lists Nightcap Mac's releases.
   them, instead of at their first draw. Games you haven't played before, and games after a Roblox update, hitch
   less while new effects and areas load. `NIGHTCAP_PIPELINE_WARM=0` turns it off.
 
+### Game and graphics
+
+- **Fast typing in chat:** Letters typed quickly in chat all arrive, instead of some being dropped.
+
 ### Install
 
 - **Flatpak keeps game settings:** Graphics quality, the frame rate cap, the theme and Roblox's caches stay

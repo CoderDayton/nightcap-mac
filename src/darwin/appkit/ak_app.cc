@@ -221,6 +221,11 @@ void send_paste(Id window) {
   }
 }
 
+bool typing(appkit::EventKind kind) {
+  using appkit::EventKind;
+  return kind == EventKind::kKeyDown || kind == EventKind::kTextInput || kind == EventKind::kTextEditing;
+}
+
 void convert_raw(const appkit::RawEvent& raw, Id app) {
   using appkit::EventKind;
   if (input_trace() && raw.kind != EventKind::kMouseMoved && raw.kind != EventKind::kMouseDragged) {
@@ -559,7 +564,12 @@ void app_pump(int timeout_ms) {
   Id app = app_shared(nullptr, nullptr);
   if (!raw.empty()) {
     const graphics::pacing::MainScope scope("deliver input events");
-    for (const appkit::RawEvent& event : raw) convert_raw(event, app);
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+      convert_raw(raw[i], app);
+      // macOS runs the main queue between events. Roblox's chat commits typed text and empties its text view from
+      // the main queue, dropping text that arrives before that runs.
+      if (i + 1 < raw.size() && typing(raw[i].kind)) drain_main_queue(std::chrono::milliseconds(0));
+    }
   }
   follow_focus(app);
   follow_lock_crossing();
