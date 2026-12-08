@@ -1570,10 +1570,11 @@ int main(int argc, char** argv, char** envp) {
     std::fprintf(stderr, "[nightcap] %zu unbound imports, %zu weak imports bound to 0\n",
                  linker.unbound_imports().size(), linker.weak_null_imports().size());
     nightcap::darwin::set_loaded_images(linker.images());
-    nightcap::run::apply_client_patches(executable.filename().string(), linker.images().front().header_address);
+    // Checked on unpatched code: a patched site no longer matches its own pattern.
     if (nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY")) {
         nightcap::run::report_client_patterns(linker.images().front().header_address);
     }
+    nightcap::run::apply_client_patches(executable.filename().string(), linker.images().front().header_address);
     if (session) {
         static const std::vector<std::string_view> update_flags = nightcap::run::UpdatePromptFlagNames();
         nightcap::run::install_flag_allowance(linker.images().front().header_address, update_flags);
