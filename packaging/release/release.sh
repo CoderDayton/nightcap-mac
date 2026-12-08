@@ -221,8 +221,9 @@ build_flatpak() {
     --gpg-sign="$sign_key" --default-branch=stable "$work/build" "$manifest" || return
   flatpak build-update-repo --gpg-sign="$sign_key" --generate-static-deltas --prune --prune-depth=3 \
     --title="Nightcap Mac" "$repo" || return
+  # Without the repo URL and key, an install from the bundle has no remote and never updates.
   flatpak build-bundle "$repo" "$out/Nightcap-Mac-x86_64.flatpak" "$app_id" stable \
-    --runtime-repo="$flathub_repo"
+    --runtime-repo="$flathub_repo" --repo-url="$pages/repo/" --gpg-keys="$root/packaging/flatpak/nightcap-mac-flatpak.gpg"
 }
 
 if ((prebuilt == 0)); then
