@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "darwin/generated/abi.h"
+#include "nightcap/darwin/core_pinning.h"
 #include "probe_image.h"
 
 namespace nightcap::darwin {
@@ -207,6 +208,23 @@ TEST_F(DarwinMach, HostStatisticsFollowRevisions) {
   for (unsigned i = 0; i < cpus; ++i) idle += rows[i].cpu_ticks[abi::DARWIN_CPU_STATE_IDLE];
   EXPECT_GT(idle, 0u);
   // As the client frees it: the size it passes is the word count.
+  EXPECT_EQ(fn<int (*)(std::uintptr_t, std::uintptr_t)>("_probe_vm_deallocate")(reinterpret_cast<std::uintptr_t>(info),
+                                                                                words),
+            abi::DARWIN_KERN_SUCCESS);
+}
+
+TEST_F(DarwinMach, ACpuLimitListsOnlyTheCpusTheGameMayUse) {
+  struct Clear {
+    ~Clear() { nightcap::darwin::SetReportedCpuLimit(0); }
+  } clear;
+  nightcap::darwin::SetReportedCpuLimit(1);
+  unsigned cpus = 0, words = 0;
+  void* info = nullptr;
+  ASSERT_EQ(fn<int (*)(int, unsigned*, void**, unsigned*)>("_probe_processor_info")(abi::DARWIN_PROCESSOR_CPU_LOAD_INFO,
+                                                                                      &cpus, &info, &words),
+            abi::DARWIN_KERN_SUCCESS);
+  EXPECT_EQ(cpus, 1u);
+  EXPECT_EQ(words, abi::DARWIN_PROCESSOR_CPU_LOAD_INFO_COUNT);
   EXPECT_EQ(fn<int (*)(std::uintptr_t, std::uintptr_t)>("_probe_vm_deallocate")(reinterpret_cast<std::uintptr_t>(info),
                                                                                 words),
             abi::DARWIN_KERN_SUCCESS);

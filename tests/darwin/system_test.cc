@@ -25,6 +25,7 @@
 
 #include "darwin/generated/abi.h"
 #include "darwin/libsystem/identity.h"
+#include "nightcap/darwin/core_pinning.h"
 #include "probe_image.h"
 
 namespace nightcap::darwin {
@@ -120,6 +121,29 @@ TEST_F(DarwinSystem, HardwareComesFromTheHost) {
   EXPECT_EQ(text("hw.machine"), "x86_64");
   EXPECT_FALSE(text("hw.model").empty());
   EXPECT_FALSE(text("machdep.cpu.brand_string").empty());
+}
+
+// performance.cpu_cores: the client sizes its thread pools from these, so each says the limit.
+TEST_F(DarwinSystem, ACpuLimitIsTheCountTheClientIsTold) {
+  struct Clear {
+    ~Clear() { SetReportedCpuLimit(0); }
+  } clear;
+  const auto conf = fn<long (*)(int)>("_probe_sysconf");
+  const long online = sysconf(_SC_NPROCESSORS_ONLN);
+  EXPECT_EQ(conf(abi::DARWIN__SC_NPROCESSORS_ONLN), online);
+
+  SetReportedCpuLimit(1);
+  for (const char* name : {"hw.ncpu", "hw.activecpu", "hw.logicalcpu", "hw.logicalcpu_max", "hw.physicalcpu",
+                           "hw.physicalcpu_max", "machdep.cpu.core_count", "machdep.cpu.thread_count"}) {
+    EXPECT_EQ(number<int>(name), 1) << name;
+  }
+  EXPECT_EQ(conf(abi::DARWIN__SC_NPROCESSORS_ONLN), 1);
+  EXPECT_EQ(conf(abi::DARWIN__SC_NPROCESSORS_CONF), 1);
+  EXPECT_EQ(conf(abi::DARWIN__SC_PAGESIZE), sysconf(_SC_PAGESIZE));
+
+  SetReportedCpuLimit(0);
+  EXPECT_EQ(number<int>("hw.logicalcpu"), online);
+  EXPECT_EQ(conf(abi::DARWIN__SC_NPROCESSORS_ONLN), online);
 }
 
 TEST_F(DarwinSystem, NumberedNamesUseTheirOwnSizes) {

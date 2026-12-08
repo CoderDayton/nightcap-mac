@@ -45,14 +45,18 @@ constexpr std::string_view kInputKeys[] = {"input.system_cursor", "input.control
 constexpr Row kInputRows[] = {{.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow and text cursors"},
                               {.keys = At(kInputKeys, 1), .hint = "For sticks that drift", .unit = "%", .zero_label = "Off"}};
 
-constexpr std::string_view kTuningKeys[] = {"performance.cull_small_shadows", "performance.encode_thread",
-                                            "performance.gamemode", "performance.memory_limit_mb"};
+constexpr std::string_view kTuningKeys[] = {"graphics.renderer",    "performance.cull_small_shadows",
+                                            "performance.encode_thread", "performance.gamemode",
+                                            "performance.cpu_cores", "performance.memory_limit_mb"};
 constexpr Row kTuningRows[] = {
-    {.keys = At(kTuningKeys, 0), .hint = "Steadier frame rate; small or far-off objects lose their shadows",
+    {.keys = At(kTuningKeys, 0), .hint = "Applies the next time the game starts", .section = "Rendering"},
+    {.keys = At(kTuningKeys, 1), .hint = "Steadier frame rate; small or far-off objects lose their shadows",
      .section = "Rendering"},
-    {.keys = At(kTuningKeys, 1), .hint = "Automatic uses it with 4 or more CPU threads", .section = "Rendering"},
-    {.keys = At(kTuningKeys, 2), .section = "System"},
-    {.keys = At(kTuningKeys, 3), .unit = "MiB", .zero_label = "Off", .section = "System"}};
+    {.keys = At(kTuningKeys, 2), .hint = "Automatic uses it with 4 or more CPU threads", .section = "Rendering"},
+    {.keys = At(kTuningKeys, 3), .section = "System"},
+    {.keys = At(kTuningKeys, 4), .hint = "Fastest cores first; applies the next time the game starts",
+     .zero_label = "All", .section = "System"},
+    {.keys = At(kTuningKeys, 5), .unit = "MiB", .zero_label = "Off", .section = "System"}};
 
 constexpr std::string_view kGpuKeys[] = {"graphics.gpu"};
 constexpr Row kGpuRows[] = {{.keys = At(kGpuKeys, 0)}};

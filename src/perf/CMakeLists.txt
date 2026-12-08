@@ -7,6 +7,7 @@ add_library(nightcap_perf STATIC
   frame_rate.cc
   saved_graphics.cc
   game_mode.cc
+  cpu_cores.cc
   memory_watch.cc
   host_hardware.cc)
 add_library(Nightcap::Perf ALIAS nightcap_perf)

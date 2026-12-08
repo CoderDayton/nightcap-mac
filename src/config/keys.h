@@ -55,6 +55,8 @@ inline constexpr Named<Upscaler> kUpscalers[] = {
 inline constexpr Named<GameMode> kGameModes[] = {{GameMode::kAuto, "auto"}, {GameMode::kOff, "off"}};
 inline constexpr Named<EncodeThread> kEncodeThreads[] = {
     {EncodeThread::kAuto, "auto"}, {EncodeThread::kOn, "on"}, {EncodeThread::kOff, "off"}};
+inline constexpr Named<Renderer> kRenderers[] = {
+    {Renderer::kAuto, "auto"}, {Renderer::kMetal, "metal"}, {Renderer::kOpenGl, "opengl"}};
 inline constexpr Named<OverlayPosition> kOverlayPositions[] = {{OverlayPosition::kTopCenter, "top_center"},
                                                                {OverlayPosition::kTopRight, "top_right"},
                                                                {OverlayPosition::kBottomLeft, "bottom_left"},
@@ -96,6 +98,7 @@ inline constexpr Whole kServerHistory{kMinimumServerHistory, kMaximumServerHisto
 inline constexpr Whole kCornerRadius{0, kMaximumCornerRadius, "a whole number of pixels from 0 to 20"};
 inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage from 50 to 100"};
 inline constexpr Whole kTextSize{kMinimumTextSize, kMaximumTextSize, "a percentage from 80 to 160"};
+inline constexpr Whole kCpuCores{0, kMaximumCpuCores, "a whole number from 0 to 1024"};
 
 // Calls `key(path, variable, field, rule)` for every key Nightcap 1.0 reads.
 // `S` is Settings or const Settings.
@@ -127,6 +130,7 @@ void Visit(S& s, F&& key) {
   key("graphics.bloom", "NIGHTCAP_BLOOM", s.graphics.bloom, kBloom);
   key("graphics.bloom_threshold", "NIGHTCAP_BLOOM_THRESHOLD", s.graphics.bloom_threshold, kBloomThreshold);
   key("graphics.gpu", "NIGHTCAP_VULKAN_DEVICE", s.graphics.gpu, kDeviceName);
+  key("graphics.renderer", "NIGHTCAP_RENDERER", s.graphics.renderer, Names<Renderer>{kRenderers});
   key("assets.overlay", "NIGHTCAP_ASSET_OVERLAY", s.assets.overlay, Flag{});
   key("assets.texture_overrides", "NIGHTCAP_TEXTURE_OVERRIDES", s.assets.texture_overrides, Flag{});
   key("performance.memory_limit_mb", "NIGHTCAP_MEMORY_LIMIT_MB", s.performance.memory_limit_mb, kMegabytes);
@@ -135,6 +139,7 @@ void Visit(S& s, F&& key) {
   key("performance.cull_small_shadows", "NIGHTCAP_CULL_SMALL_SHADOWS", s.performance.cull_small_shadows, Flag{});
   key("performance.encode_thread", "NIGHTCAP_ENCODE_THREAD", s.performance.encode_thread,
       Names<EncodeThread>{kEncodeThreads});
+  key("performance.cpu_cores", "NIGHTCAP_CPU_CORES", s.performance.cpu_cores, kCpuCores);
   key("audio.output_device", "NIGHTCAP_AUDIO_OUTPUT_DEVICE", s.audio.output_device, kDeviceName);
   key("audio.input_device", "NIGHTCAP_AUDIO_INPUT_DEVICE", s.audio.input_device, kDeviceName);
   key("input.system_cursor", "NIGHTCAP_SYSTEM_CURSOR", s.input.system_cursor, Flag{});
@@ -278,6 +283,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "Only parts brighter than this percentage of white glow, 0 to 400; 0 keeps\neach game's own threshold (default: 0)."},
     {"graphics.gpu", "auto", false,
      "The GPU to render on: auto, a name, or name@id from the Settings list; auto\nprefers a discrete GPU (default: auto)."},
+    {"graphics.renderer", "auto", false,
+     "How the game draws: auto, metal (through Vulkan) or opengl. auto uses Metal\nunless your FFlags prefer "
+     "OpenGL; NIGHTCAP_METAL wins over it (default: auto)."},
     {"assets.overlay", "true", false, "Use the asset folder for skies and fonts (default: true)."},
     {"assets.texture_overrides", "true", false, "Use the texture override folder (default: true)."},
     {"performance.memory_limit_mb", "0", false,
@@ -290,6 +298,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"performance.encode_thread", "auto", false,
      "Turn the client's draw calls into Vulkan on a second thread, auto, on or off.\nauto uses it with 4 or more "
      "CPU threads (default: auto)."},
+    {"performance.cpu_cores", "0", false,
+     "How many CPU threads the game may run on, fastest cores first, and the count\nRoblox is told; 0 is all "
+     "of them (default: 0)."},
     {"audio.output_device", "default", false,
      "Sound output, default, id:<n> from the Settings list, or a device name\n(default: default)."},
     {"audio.input_device", "default", false,

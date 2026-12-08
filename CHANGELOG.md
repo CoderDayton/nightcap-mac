@@ -9,9 +9,13 @@ This file lists Nightcap Mac's releases.
 - **Less stutter in new games:** Render pipelines are built on a background thread as soon as the game creates
   them, instead of at their first draw. Games you haven't played before, and games after a Roblox update, hitch
   less while new effects and areas load. `NIGHTCAP_PIPELINE_WARM=0` turns it off.
+- **CPU cores setting:** Graphics → Tuning has a slider for how many CPU threads the game may use, fastest
+  cores first. Roblox is told the same number, so it doesn't crowd extra workers onto the cores it has.
 
 ### Game and graphics
 
+- **Renderer setting:** Graphics → Tuning picks the renderer: Automatic, Metal (Vulkan) or OpenGL, in place of
+  setting `NIGHTCAP_METAL` by hand.
 - **Fast typing in chat:** Letters typed quickly in chat all arrive, instead of some being dropped.
 
 ### Install

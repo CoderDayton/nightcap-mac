@@ -33,6 +33,8 @@
 
 #include "errno.h"
 #include "generated/abi.h"
+#include "generated/translate.h"
+#include "nightcap/darwin/core_pinning.h"
 #include "identity.h"
 #include "images.h"
 #include "registry.h"
@@ -227,9 +229,23 @@ Topology read_topology() {
   return t;
 }
 
-const Topology& topology() {
-  static const Topology value = read_topology();
-  return value;
+Topology topology() {
+  static const Topology host = read_topology();
+  Topology told = host;
+  told.configured = ReportedCpus(host.configured);
+  told.online = ReportedCpus(host.online);
+  told.physical = ReportedCpus(host.physical);
+  return told;
+}
+
+long darwin_sysconf(int name) {
+  errno = 0;
+  long result = sysconf(generated::sysconf_to_host(name, -1));
+  store_host_errno();
+  if (result > 0 && (name == abi::DARWIN__SC_NPROCESSORS_CONF || name == abi::DARWIN__SC_NPROCESSORS_ONLN)) {
+    result = ReportedCpus(static_cast<int>(result));
+  }
+  return result;
 }
 
 struct Frequency {
@@ -381,7 +397,7 @@ const Node kNodes[] = {
     {"machdep.cpu.core_count", 0, 0, [] -> std::optional<Bytes> { return int32(topology().physical); }},
     {"machdep.cpu.thread_count", 0, 0, [] -> std::optional<Bytes> { return int32(topology().online); }},
     {"machdep.cpu.logical_per_package", 0, 0,
-     [] -> std::optional<Bytes> { return int32(topology().online / topology().packages); }},
+     [] -> std::optional<Bytes> { return int32(std::max(1, topology().online / topology().packages)); }},
 };
 // clang-format on
 
@@ -785,6 +801,7 @@ int darwin_proc_pidinfo(int pid, int flavor, std::uint64_t, void* buffer, int si
 void register_sysctl(loader::HostLibrary& library) {
   define(library, "_sysctl", &darwin_sysctl);
   define(library, "_sysctlbyname", &darwin_sysctlbyname);
+  define(library, "_sysconf", &darwin_sysconf);
   define(library, "_proc_pidinfo", &darwin_proc_pidinfo);
 }
 

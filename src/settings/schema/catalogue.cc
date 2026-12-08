@@ -1,10 +1,14 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <unistd.h>
+
 #include <algorithm>
+#include <cstdint>
 #include <vector>
 
 #include "nightcap/config/key_table.h"
+#include "nightcap/config/settings.h"
 #include "nightcap/settings/schema.h"
 
 namespace nightcap::settings {
@@ -50,6 +54,7 @@ constexpr Choice kUpdateIntervals[] = {
     {"250", "0.25 s"}, {"500", "0.5 s"}, {"1000", "1 s"}, {"2000", "2 s"}, {"4000", "4 s"}};
 constexpr Choice kGameMode[] = {{"auto", "Automatic"}, {"off", "Off"}};
 constexpr Choice kEncodeThread[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
+constexpr Choice kRenderers[] = {{"auto", "Automatic"}, {"metal", "Metal (Vulkan)"}, {"opengl", "OpenGL"}};
 constexpr Choice kOutputDevices[] = {{"default", "System default"}};
 constexpr Choice kInputDevices[] = {{"default", "System default"}, {"disabled", "Off"}};
 constexpr Choice kGpus[] = {{"auto", "Automatic"}};
@@ -239,6 +244,19 @@ std::vector<Setting> Rows() {
           "Anything under 8 pixels on screen casts no shadow, which\n"
           "steadies the frame rate. Most visible zoomed out over\n"
           "many small parts."),
+      Tip(Pick("graphics.renderer", "Renderer",
+               "How the game draws. Metal runs on Vulkan; OpenGL is slower and for GPUs where Metal misdraws.",
+               kRenderers),
+          "Automatic uses Metal, unless your FFlags ask Roblox for\n"
+          "OpenGL. Try OpenGL only if the game draws wrongly on Metal.\n"
+          "Applies the next time the game starts."),
+      Tip({.key = "performance.cpu_cores", .control = Control::kSlider, .label = "CPU cores",
+           .help = "How many CPU threads the game may run on, fastest cores first. Roblox is told the same "
+                   "number. All leaves every core to it."},
+          "Leaves the rest of your CPU free for other apps, such as a\n"
+          "stream or a call. Fewer cores can lower the frame rate.\n"
+          "Counted in threads, as your system monitor shows them.\n"
+          "Applies the next time the game starts."),
       Tip(Pick("performance.encode_thread", "Draw on a second thread",
                "Turn Roblox's draw calls into Vulkan on a thread of their own, which frees its main thread.",
                kEncodeThread),
@@ -401,6 +419,9 @@ std::vector<Setting> Rows() {
       row.maximum = info->maximum;
     }
     row.default_value = ParseValue(row, info->default_text);
+    if (row.key == "performance.cpu_cores") {
+      row.maximum = std::clamp<std::int64_t>(sysconf(_SC_NPROCESSORS_ONLN), 1, config::kMaximumCpuCores);
+    }
   }
   return rows;
 }
