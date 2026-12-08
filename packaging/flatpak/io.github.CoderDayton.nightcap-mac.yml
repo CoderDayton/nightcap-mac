@@ -38,6 +38,8 @@ finish-args:
   - --filesystem=~/.var/app/io.github.wivrn.wivrn:ro
   - --filesystem=xdg-data/Steam/steamapps/common/SteamVR:ro
   - --filesystem=~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/SteamVR:ro
+  # Set the Library folder to persist so it doesn't reset every launch
+  - --persist=Library
 
 build-options:
   no-debuginfo: true
