@@ -329,6 +329,7 @@ class Recorder {
       return static_cast<std::size_t>((reinterpret_cast<std::uintptr_t>(key) >> 4) * 0x9E3779B97F4A7C15ULL >> 32);
     }
     static constexpr std::size_t kSpareTables = 4;
+    static constexpr std::size_t kLargestSpare = std::size_t{1} << 14;
     // The calling thread's spare tables, or null once the thread is ending.
     static std::vector<std::unique_ptr<Table>>* Spares();
     static void Place(Table& table, const void* key, std::uint32_t index);

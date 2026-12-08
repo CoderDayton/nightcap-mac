@@ -342,7 +342,9 @@ void Recorder::Seen::Free() {
     std::ranges::fill(table_->slots, Slot{});
     table_->era = 1;
   }
-  if (std::vector<std::unique_ptr<Table>>* const spares = Spares(); spares != nullptr && spares->size() < kSpareTables) {
+  // A table grown by one huge buffer is not kept for the thread's lifetime.
+  if (std::vector<std::unique_ptr<Table>>* const spares = Spares();
+      spares != nullptr && spares->size() < kSpareTables && table_->slots.size() <= kLargestSpare) {
     spares->push_back(std::move(table_));
   }
   table_.reset();
