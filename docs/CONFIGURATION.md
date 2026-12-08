@@ -210,6 +210,7 @@ Beyond the config variables above.
 | `NIGHTCAP_SKIP_UPDATE_CHECK=1` | the game doesn't check Roblox at start |
 | `NIGHTCAP_KEEP_MIMALLOC_ENV=1` | keep inherited `MIMALLOC_*` variables, which are cleared by default |
 | `NIGHTCAP_PIN_MAIN=0` | stop pinning the client's main thread to performance cores on hybrid CPUs (10 s after start) |
+| `NIGHTCAP_PIPELINE_WARM=0` | build each render pipeline at its first draw. By default a background thread builds it as soon as the client creates it, so most first draws don't wait for the build |
 | `NIGHTCAP_DISABLE_SESSION_LOG=1` | write no session log |
 | `NIGHTCAP_DISABLE_SUPPORT_BUNDLE=1` | write no support bundle |
 | `NIGHTCAP_SUPPORT_MAX_LOG_BYTES` | log tail kept in a bundle, 1000 to 1048576 (default 262144) |

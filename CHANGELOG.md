@@ -4,6 +4,12 @@ This file lists Nightcap Mac's releases.
 
 ## 0.1.2 - unreleased
 
+### Performance
+
+- **Less stutter in new games:** Render pipelines are built on a background thread as soon as the game creates
+  them, instead of at their first draw. Games you haven't played before, and games after a Roblox update, hitch
+  less while new effects and areas load. `NIGHTCAP_PIPELINE_WARM=0` turns it off.
+
 ### Install
 
 - **Flatpak keeps game settings:** Graphics quality, the frame rate cap, the theme and Roblox's caches stay

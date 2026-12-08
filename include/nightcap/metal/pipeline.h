@@ -8,6 +8,7 @@
 
 #include <array>
 #include <bitset>
+#include <condition_variable>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -175,6 +176,13 @@ class RenderPipeline final {
   // The fragment buffer slot whose bloom settings are changed before each draw.
   std::optional<std::uint32_t> bloom_params_slot() const { return bloom_params_slot_; }
   Result<VkPipeline> Get(const RenderVariant& variant);
+  bool Made(const RenderVariant& variant);
+
+  // Makes the plain triangle variant on a background thread, so the first
+  // draw finds it made. A draw that comes first makes it itself, as before.
+  static void Warm(std::shared_ptr<RenderPipeline> pipeline);
+  // Waits until every pipeline passed to Warm so far is made.
+  static void AwaitWarmed();
 
  private:
   RenderPipeline() = default;
@@ -192,6 +200,8 @@ class RenderPipeline final {
   VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
   VkFormat stencil_format_ = VK_FORMAT_UNDEFINED;
   std::mutex lock_;
+  std::condition_variable built_;
+  std::uint32_t building_ = 0;  // one bit per variant key being made
   std::map<std::uint32_t, VkPipeline> made_;
 };
 

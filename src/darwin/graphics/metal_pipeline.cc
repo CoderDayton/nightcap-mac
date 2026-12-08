@@ -4,7 +4,10 @@
 // The pipeline, depth-stencil and sampler states and their descriptors.
 
 #include <algorithm>
+#include <cstdlib>
+#include <memory>
 #include <string>
+#include <string_view>
 
 #include "appkit/ak.h"
 #include "metal.h"
@@ -166,7 +169,13 @@ Id device_new_render_state(Id self, Sel, Id descriptor, Id* error) {
     report_error(error, "newRenderPipelineStateWithDescriptor: " + pipeline.error().message);
     return nullptr;
   }
-  return make(g_render_state_class, new RenderStateHeld{{objc::retain(self)}, std::move(*pipeline)});
+  std::shared_ptr<metal::RenderPipeline> held = std::move(*pipeline);
+  static const bool warm = [] {
+    const char* value = std::getenv("NIGHTCAP_PIPELINE_WARM");
+    return value == nullptr || std::string_view(value) != "0";
+  }();
+  if (warm) metal::RenderPipeline::Warm(held);
+  return make(g_render_state_class, new RenderStateHeld{{objc::retain(self)}, std::move(held)});
 }
 
 Id device_new_compute_state(Id self, Sel, Id function, Id* error) {

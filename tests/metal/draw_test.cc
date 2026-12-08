@@ -3,8 +3,10 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <atomic>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #include "../air/assembly.h"
@@ -517,6 +519,48 @@ TEST_F(MetalDrawTest, KernelsWriteTexturesTheyMayWrite) {
   for (std::uint32_t y = 0; y < 4; ++y) {
     for (std::uint32_t x = 0; x < 4; ++x) EXPECT_EQ(written[y * 4 + x], 10 * y + x) << x << "," << y;
   }
+}
+
+TEST_F(MetalDrawTest, AWarmedPipelineIsMadeBeforeItsFirstDrawAndDrawsTheSame) {
+  auto target = Target(kRGBA8Unorm, kSize);
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  auto buffer = NewBuffer();
+  ASSERT_TRUE(target && pipeline && buffer);
+  EXPECT_FALSE(pipeline->Made({}));
+  RenderPipeline::Warm(pipeline);
+  RenderPipeline::AwaitWarmed();
+  EXPECT_TRUE(pipeline->Made({}));
+  EXPECT_FALSE(pipeline->Made({Primitive::kLine}));
+
+  ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+  buffer->SetRenderPipeline(pipeline);
+  buffer->SetBuffer(Stage::kVertex, 0, Covering({0, 1, 0, 1}), 0);
+  BindUniforms(*buffer);
+  const Result<void> drawn = buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0);
+  ASSERT_TRUE(drawn) << drawn.error().message;
+  buffer->EndRenderPass();
+  Run(*buffer);
+  const Pixel kGreen{0, 255, 0, 255};
+  EXPECT_EQ(Read(target)[At(kSize / 2, kSize / 2)], kGreen);
+}
+
+TEST_F(MetalDrawTest, VariantsMadeAtOnceFromManyThreadsAreEachMadeOnce) {
+  auto pipeline = Pipeline(Describe(kTintFragmentShader));
+  ASSERT_TRUE(pipeline);
+  std::array<VkPipeline, 8> got{};
+  std::vector<std::thread> threads;
+  for (std::size_t i = 0; i < got.size(); ++i) {
+    threads.emplace_back([&, i] {
+      const auto made = pipeline->Get(i % 2 == 0 ? RenderVariant{} : RenderVariant{Primitive::kLine});
+      got[i] = made ? *made : VK_NULL_HANDLE;
+    });
+  }
+  for (std::thread& thread : threads) thread.join();
+  for (std::size_t i = 0; i < got.size(); ++i) {
+    ASSERT_NE(got[i], VK_NULL_HANDLE) << i;
+    EXPECT_EQ(got[i], got[i % 2]) << i;
+  }
+  EXPECT_NE(got[0], got[1]);
 }
 
 TEST_F(MetalDrawTest, BlendsIntoWhatIsThere) {
