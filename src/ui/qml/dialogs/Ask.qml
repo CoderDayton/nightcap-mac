@@ -16,7 +16,8 @@ Sheet {
     signal accepted
     signal otherChosen
 
-    onOpened: reject.forceActiveFocus()
+    // An empty rejectText leaves one button: a notice.
+    onOpened: (reject.visible ? reject : accept).forceActiveFocus()
 
     Words {
         Layout.fillWidth: true
@@ -44,10 +45,13 @@ Sheet {
         PushButton {
             id: reject
 
+            visible: ask.rejectText !== ""
             text: ask.rejectText
             onClicked: ask.close()
         }
         PushButton {
+            id: accept
+
             text: ask.acceptText
             primary: !ask.destructive
             danger: ask.destructive

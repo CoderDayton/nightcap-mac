@@ -26,8 +26,10 @@ Rectangle {
         : banner.updates.needsNightcap && banner.installed
             ? (banner.nightcap.installing ? "installing" : banner.nightcap.restartNeeded ? ""
                : banner.nightcap.newer ? "needsNightcapOut" : banner.nightcap.latest !== "" ? "needsNightcap" : "")
-        // A build that failed its test launch leaves the strip to the Nightcap that may run it.
+        // A build that failed its test launch leaves the strip to the Nightcap that may run it, and once its
+        // notice is read, isn't offered again.
         : banner.updates.newer !== "" && banner.installed && !(banner.updates.newestRejected && banner.nightcap.newer)
+            && !banner.updates.rejectionSeen
             ? (banner.updates.required ? "tooOld" : "roblox")
         : banner.nightcap.installing ? "installing"
         : banner.nightcap.newer && !banner.nightcap.restartNeeded ? "nightcap"

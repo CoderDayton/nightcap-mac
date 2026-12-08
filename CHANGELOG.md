@@ -2,6 +2,14 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.1.3 - unreleased
+
+### Launcher
+
+- **A Roblox update that can't run yet says so:** When a new Roblox fails Nightcap's test launch, the launcher
+  tells you once that you're staying on the build you have, which still joins games, and that it tries again
+  after Nightcap updates. Home then stops offering that build instead of showing an Update that does nothing.
+
 ## 0.1.2 - 2026-12-08
 
 ### Performance
