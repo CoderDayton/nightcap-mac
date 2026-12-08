@@ -2,6 +2,13 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.1.2 - unreleased
+
+### Install
+
+- **Flatpak keeps game settings:** Graphics quality, the frame rate cap, the theme and Roblox's caches stay
+  between launches in the Flatpak, instead of resetting every time the game starts.
+
 ## 0.1.1 - 2026-12-07
 
 ### Game and graphics
