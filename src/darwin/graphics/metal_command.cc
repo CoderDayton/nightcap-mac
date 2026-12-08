@@ -135,11 +135,13 @@ Id buffer_render_encoder(Id self, Sel, Id descriptor) {
     report("renderCommandEncoderWithDescriptor", begun);
     return nullptr;
   }
-  return keep(make(g_render_class, new EncoderState{{objc::retain(self)}, nullptr}));
+  return keep(make(g_render_class, new EncoderState{{objc::retain(self)}, nullptr, &commands_of(self)}));
 }
 void render_end(Id self, Sel) { encoder_commands(self).EndRenderPass(); }
 
-Id buffer_blit_encoder(Id self, Sel) { return keep(make(g_blit_class, new EncoderState{{objc::retain(self)}, nullptr})); }
+Id buffer_blit_encoder(Id self, Sel) {
+  return keep(make(g_blit_class, new EncoderState{{objc::retain(self)}, nullptr, &commands_of(self)}));
+}
 void blit_end(Id, Sel) {}
 
 void blit_texture_to_buffer(Id self, Sel, Id texture, std::uint64_t slice, std::uint64_t level, Triple origin,

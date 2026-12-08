@@ -120,7 +120,7 @@ void debug_group_end(Id, Sel) {}
 
 Id buffer_compute_encoder(Id self, Sel) {
   commands_of(self).ResetKernelBindings();
-  return keep(make(g_compute_class, new EncoderState{{objc::retain(self)}, nullptr}));
+  return keep(make(g_compute_class, new EncoderState{{objc::retain(self)}, nullptr, &commands_of(self)}));
 }
 void compute_set_pipeline(Id self, Sel, Id pipeline) {
   state<EncoderState>(self)->pipeline = compute_pipeline_of(pipeline);
@@ -153,8 +153,6 @@ void add_debug_methods(Builder& encoder) {
 }
 
 }  // namespace
-
-CommandBuffer& encoder_commands(Id encoder) { return commands_of(state<EncoderState>(encoder)->buffer.object); }
 
 void report_failure(const char* what, const Result<void>& result) {
   if (result) return;

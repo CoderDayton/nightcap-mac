@@ -332,7 +332,8 @@ struct CommandQueue::Shared {
   }
 };
 
-CommandBuffer::CommandBuffer(std::unique_ptr<State> state) : state_(std::move(state)) {}
+CommandBuffer::CommandBuffer(std::unique_ptr<State> state)
+    : state_(std::move(state)), tape_(state_->recorder.get()) {}
 
 CommandBuffer::~CommandBuffer() {
   if (state_->recorder != nullptr) {
@@ -736,6 +737,7 @@ void CommandBuffer::OnCommit(std::shared_ptr<const CommitHook> hook) {
 Result<void> CommandBuffer::Commit() {
   if (state_->committed) return fail("the command buffer was already committed");
   if (Recorder* const tape = state_->recorder.get()) {
+    tape_ = nullptr;
     state_->committed = true;
     state_->in_pass = false;
     state_->completion->Set(CommandStatus::kCommitted);

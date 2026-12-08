@@ -145,11 +145,15 @@ const std::shared_ptr<metal::Sampler>& sampler_of(fnd::Id state);
 struct EncoderState {
   Retained buffer;
   std::shared_ptr<metal::ComputePipeline> pipeline;
+  // The buffer's commands, which live as long as `buffer`.
+  metal::CommandBuffer* commands = nullptr;
 };
 metal::CommandBuffer& commands_of(fnd::Id command_buffer);
 // False when `command_buffer` is not one the client made, or was committed.
 bool on_commit(fnd::Id command_buffer, std::shared_ptr<const metal::CommitHook> hook);
-metal::CommandBuffer& encoder_commands(fnd::Id encoder);
+inline metal::CommandBuffer& encoder_commands(fnd::Id encoder) {
+  return *fnd::state<EncoderState>(encoder)->commands;
+}
 // Logs a failed call. A call that fails does so every frame: each reason is
 // logged once.
 void report_failure(const char* what, const Result<void>& result);

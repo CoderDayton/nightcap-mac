@@ -118,10 +118,11 @@ VkPrimitiveTopology Topology(Primitive primitive) {
 
 void CommandBuffer::SetBuffer(air::Stage stage, std::uint64_t slot, const std::shared_ptr<Buffer>& buffer,
                               std::uint64_t offset) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetBuffer(stage, slot, buffer, offset);
+  if (Recorder* const tape = tape_) {
+    tape->SetBuffer(stage, slot, buffer, offset);
     return;
   }
+  if (state_->recorder != nullptr) return;
   if (slot >= kBufferSlots || state_->bindings == nullptr) return;
   StageBindings::BufferBinding& binding = (*state_->bindings)[static_cast<std::size_t>(stage)].WriteBuffer(slot);
   RenderState& render = state_->render;
@@ -138,10 +139,11 @@ void CommandBuffer::SetBuffer(air::Stage stage, std::uint64_t slot, const std::s
 }
 
 void CommandBuffer::SetBufferOffset(air::Stage stage, std::uint64_t slot, std::uint64_t offset) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetBufferOffset(stage, slot, offset);
+  if (Recorder* const tape = tape_) {
+    tape->SetBufferOffset(stage, slot, offset);
     return;
   }
+  if (state_->recorder != nullptr) return;
   if (slot >= kBufferSlots || state_->bindings == nullptr) return;
   std::uint64_t& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].WriteBuffer(slot).offset;
   if (bound == offset) return;
@@ -152,10 +154,11 @@ void CommandBuffer::SetBufferOffset(air::Stage stage, std::uint64_t slot, std::u
 }
 
 void CommandBuffer::SetTexture(air::Stage stage, std::uint64_t slot, const std::shared_ptr<Texture>& texture) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetTexture(stage, slot, texture);
+  if (Recorder* const tape = tape_) {
+    tape->SetTexture(stage, slot, texture);
     return;
   }
+  if (state_->recorder != nullptr) return;
   if (slot >= kTextureSlots || state_->bindings == nullptr) return;
   std::shared_ptr<Texture>& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].WriteTexture(slot);
   if (bound == texture) return;
@@ -166,10 +169,11 @@ void CommandBuffer::SetTexture(air::Stage stage, std::uint64_t slot, const std::
 }
 
 void CommandBuffer::SetSampler(air::Stage stage, std::uint64_t slot, const std::shared_ptr<Sampler>& sampler) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetSampler(stage, slot, sampler);
+  if (Recorder* const tape = tape_) {
+    tape->SetSampler(stage, slot, sampler);
     return;
   }
+  if (state_->recorder != nullptr) return;
   if (slot >= kSamplerSlots || state_->bindings == nullptr) return;
   std::shared_ptr<Sampler>& bound = (*state_->bindings)[static_cast<std::size_t>(stage)].WriteSampler(slot);
   if (bound == sampler) return;
@@ -181,45 +185,50 @@ void CommandBuffer::SetSampler(air::Stage stage, std::uint64_t slot, const std::
 
 void CommandBuffer::SetBuffer(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Buffer> lookup,
                               std::uint64_t offset) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetBuffer(stage, slot, handle, lookup, offset);
+  if (Recorder* const tape = tape_) {
+    tape->SetBuffer(stage, slot, handle, lookup, offset);
     return;
   }
+  if (state_->recorder != nullptr) return;
   std::shared_ptr<Buffer> keep;
   SetBuffer(stage, slot, lookup(handle, keep), offset);
 }
 
 void CommandBuffer::SetTexture(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Texture> lookup) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetTexture(stage, slot, handle, lookup);
+  if (Recorder* const tape = tape_) {
+    tape->SetTexture(stage, slot, handle, lookup);
     return;
   }
+  if (state_->recorder != nullptr) return;
   std::shared_ptr<Texture> keep;
   SetTexture(stage, slot, lookup(handle, keep));
 }
 
 void CommandBuffer::SetSampler(air::Stage stage, std::uint64_t slot, void* handle, Lookup<Sampler> lookup) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetSampler(stage, slot, handle, lookup);
+  if (Recorder* const tape = tape_) {
+    tape->SetSampler(stage, slot, handle, lookup);
     return;
   }
+  if (state_->recorder != nullptr) return;
   std::shared_ptr<Sampler> keep;
   SetSampler(stage, slot, lookup(handle, keep));
 }
 
 void CommandBuffer::ResetKernelBindings() {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->Mark(Op::kResetKernel);
+  if (Recorder* const tape = tape_) {
+    tape->Mark(Op::kResetKernel);
     return;
   }
+  if (state_->recorder != nullptr) return;
   if (state_->bindings != nullptr) (*state_->bindings)[static_cast<std::size_t>(air::Stage::kKernel)].Clear();
 }
 
 void CommandBuffer::SetRenderPipeline(const std::shared_ptr<RenderPipeline>& pipeline) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetRenderPipeline(pipeline);
+  if (Recorder* const tape = tape_) {
+    tape->SetRenderPipeline(pipeline);
     return;
   }
+  if (state_->recorder != nullptr) return;
   RenderState& render = state_->render;
   if (render.pipeline == pipeline) return;
   render.pipeline = pipeline;
@@ -229,46 +238,51 @@ void CommandBuffer::SetRenderPipeline(const std::shared_ptr<RenderPipeline>& pip
 }
 
 void CommandBuffer::SetDepthStencil(std::shared_ptr<const DepthStencil> state) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetDepthStencil(state);
+  if (Recorder* const tape = tape_) {
+    tape->SetDepthStencil(state);
     return;
   }
+  if (state_->recorder != nullptr) return;
   state_->render.depth_stencil = std::move(state);
   state_->render.dirty |= kDirtyDepthStencil;
 }
 
 void CommandBuffer::SetRenderPipeline(void* handle, Lookup<RenderPipeline> lookup) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetRenderPipeline(handle, lookup);
+  if (Recorder* const tape = tape_) {
+    tape->SetRenderPipeline(handle, lookup);
     return;
   }
+  if (state_->recorder != nullptr) return;
   std::shared_ptr<RenderPipeline> keep;
   SetRenderPipeline(lookup(handle, keep));
 }
 
 void CommandBuffer::SetDepthStencil(void* handle, Lookup<const DepthStencil> lookup) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetDepthStencil(handle, lookup);
+  if (Recorder* const tape = tape_) {
+    tape->SetDepthStencil(handle, lookup);
     return;
   }
+  if (state_->recorder != nullptr) return;
   std::shared_ptr<const DepthStencil> keep;
   SetDepthStencil(lookup(handle, keep));
 }
 
 void CommandBuffer::SetViewport(const Viewport& viewport) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetViewport(viewport);
+  if (Recorder* const tape = tape_) {
+    tape->SetViewport(viewport);
     return;
   }
+  if (state_->recorder != nullptr) return;
   state_->render.viewport = viewport;
   state_->render.dirty |= kDirtyViewport;
 }
 
 void CommandBuffer::SetScissor(std::uint64_t x, std::uint64_t y, std::uint64_t width, std::uint64_t height) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetScissor(x, y, width, height);
+  if (Recorder* const tape = tape_) {
+    tape->SetScissor(x, y, width, height);
     return;
   }
+  if (state_->recorder != nullptr) return;
   // Metal refuses a rectangle outside the render target; Vulkan must not
   // be given one.
   const VkExtent2D area = state_->pass_state->area;
@@ -281,28 +295,31 @@ void CommandBuffer::SetScissor(std::uint64_t x, std::uint64_t y, std::uint64_t w
 }
 
 void CommandBuffer::SetCullMode(std::uint64_t mode) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetWhole(Op::kSetCull, mode);
+  if (Recorder* const tape = tape_) {
+    tape->SetWhole(Op::kSetCull, mode);
     return;
   }
+  if (state_->recorder != nullptr) return;
   state_->render.cull = mode;
   state_->render.dirty |= kDirtyRaster;
 }
 
 void CommandBuffer::SetFrontFacing(std::uint64_t winding) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetWhole(Op::kSetWinding, winding);
+  if (Recorder* const tape = tape_) {
+    tape->SetWhole(Op::kSetWinding, winding);
     return;
   }
+  if (state_->recorder != nullptr) return;
   state_->render.winding = winding;
   state_->render.dirty |= kDirtyRaster;
 }
 
 void CommandBuffer::SetDepthBias(float bias, float slope_scale, float clamp) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetDepthBias(bias, slope_scale, clamp);
+  if (Recorder* const tape = tape_) {
+    tape->SetDepthBias(bias, slope_scale, clamp);
     return;
   }
+  if (state_->recorder != nullptr) return;
   RenderState& render = state_->render;
   render.depth_bias = bias;
   render.slope_scale = slope_scale;
@@ -311,26 +328,29 @@ void CommandBuffer::SetDepthBias(float bias, float slope_scale, float clamp) {
 }
 
 void CommandBuffer::SetDepthClamp(bool clamp) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetWhole(Op::kSetDepthClamp, clamp ? 1 : 0);
+  if (Recorder* const tape = tape_) {
+    tape->SetWhole(Op::kSetDepthClamp, clamp ? 1 : 0);
     return;
   }
+  if (state_->recorder != nullptr) return;
   state_->render.depth_clamp = clamp;
 }
 
 void CommandBuffer::SetWireframe(bool wireframe) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetWhole(Op::kSetWireframe, wireframe ? 1 : 0);
+  if (Recorder* const tape = tape_) {
+    tape->SetWhole(Op::kSetWireframe, wireframe ? 1 : 0);
     return;
   }
+  if (state_->recorder != nullptr) return;
   state_->render.wireframe = wireframe;
 }
 
 void CommandBuffer::SetStencilReference(std::uint32_t reference) {
-  if (Recorder* const tape = state_->recorder.get()) {
-    if (!state_->committed) tape->SetWhole(Op::kSetStencilReference, reference);
+  if (Recorder* const tape = tape_) {
+    tape->SetWhole(Op::kSetStencilReference, reference);
     return;
   }
+  if (state_->recorder != nullptr) return;
   state_->render.stencil_reference = reference;
   state_->render.dirty |= kDirtyStencilReference;
 }
