@@ -7,7 +7,9 @@
 #include <gtest/gtest.h>
 #include <netinet/in.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <set>
 #include <thread>
@@ -168,18 +170,22 @@ TEST_F(ServerInfoOverlayTest, ANewUpdateIntervalInTheConfigAppliesWhilePlaying) 
   const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
   ASSERT_NE(source, nullptr);
   std::atomic<bool> playing{true};
-  // Frames at an uneven pace, so each new frame-rate reading differs from the last.
+  // The overlay draws a reading only when the whole-number frame rate changes, so the rate falls about 240 fps a
+  // second: no two readings 250 ms apart can match.
   std::thread frames([&] {
-    for (int i = 0; playing; ++i) {
+    const auto began = std::chrono::steady_clock::now();
+    while (playing) {
       source->NoteView(1280, 720, 1.0F);
-      std::this_thread::sleep_for(std::chrono::milliseconds(i % 50 < 25 ? 2 : 7));
+      const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+      const double fps = std::max(100.0, 1000.0 - 240.0 * std::fmod(seconds, 3.5));
+      std::this_thread::sleep_for(std::chrono::microseconds(static_cast<int>(1e6 / fps)));
     }
   });
   overlay->OnGameEvent(Server());
-  const auto readings_within = [&](std::chrono::milliseconds span) {
+  const auto readings = [&](std::size_t wanted, std::chrono::milliseconds span) {
     std::set<std::uint64_t> seen;
     const auto until = std::chrono::steady_clock::now() + span;
-    while (std::chrono::steady_clock::now() < until) {
+    while (seen.size() < wanted && std::chrono::steady_clock::now() < until) {
       if (const auto frame = source->Frame(); frame != nullptr && frame->layers[1].bitmap != nullptr) {
         seen.insert(frame->layers[1].bitmap->id);
       }
@@ -187,9 +193,10 @@ TEST_F(ServerInfoOverlayTest, ANewUpdateIntervalInTheConfigAppliesWhilePlaying) 
     }
     return seen.size();
   };
-  const std::size_t slow = readings_within(std::chrono::milliseconds(1500));
+  const std::size_t slow = readings(2, std::chrono::milliseconds(1500));
   Write("version: 1\noverlay:\n  fps: true\n  update_interval_ms: 250\n");
-  const std::size_t fast = readings_within(std::chrono::milliseconds(2000));
+  // At the old 4000 ms, 4 readings take at least 12 s; a slow runner only makes 250 ms take longer.
+  const std::size_t fast = readings(4, std::chrono::seconds(10));
   playing = false;
   frames.join();
   EXPECT_LE(slow, 1U);
