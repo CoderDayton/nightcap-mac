@@ -871,10 +871,13 @@ gtest_discover_tests(run_test)
 
 add_executable(cookie_storage_test
   run/cookie_storage_test.cc
-  ${CMAKE_SOURCE_DIR}/tools/run/cookie_storage.cc)
+  run/account_switch_test.cc
+  ${CMAKE_SOURCE_DIR}/tools/run/cookie_storage.cc
+  ${CMAKE_SOURCE_DIR}/tools/run/account_switch.cc)
 target_include_directories(cookie_storage_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
 target_link_libraries(cookie_storage_test PRIVATE
-  Nightcap::Darwin Nightcap::Auth Nightcap::RuntimeSupport Nightcap::Desktop Nightcap::CompileOptions GTest::gtest_main)
+  Nightcap::Darwin Nightcap::Auth Nightcap::RuntimeSupport Nightcap::Desktop nlohmann_json::nlohmann_json
+  Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(cookie_storage_test)
 
 include(settings/tests.cmake)

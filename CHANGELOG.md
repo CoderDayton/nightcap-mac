@@ -8,6 +8,12 @@ This file lists Nightcap Mac's releases.
 
 - **Skip tiny shadows is gone:** small objects cast shadows the way Roblox draws them.
 
+### Accounts
+
+- **Switching accounts restarts Nightcap:** Switching accounts or signing out in Roblox now restarts Nightcap
+  as the new account instead of rebuilding the game in place, which could crash it on AMD graphics. Your other
+  accounts stay in the switcher. Signing in when Nightcap started signed out doesn't restart it.
+
 ## 0.2.0 - 2026-12-09
 
 ### Graphics
