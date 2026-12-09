@@ -57,10 +57,23 @@ constexpr parts::Binding kFiInpaintingPyramidBindings[] = {{0, T},  {1, B},  {2,
                                                            {6, S},  {7, S},  {8, S},  {9, S}, {10, S}, {11, S},
                                                            {12, S}, {13, S}, {15, U}, {16, U}};
 constexpr parts::Binding kFiInpaintBindings[] = {{0, T}, {1, T}, {2, T}, {3, T}, {7, S}, {8, U}};
+// depth.comp's, which camera_motion.comp shares.
+constexpr parts::Binding kFromCameraBindings[] = {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER}, {1, S}};
 
-// One frame's 34 sets: 24 for optical flow's seven levels, 10 for interpolation.
-constexpr std::uint32_t kSets = 34;
-constexpr VkDescriptorPoolSize kPoolSizes[] = {{T, 80}, {S, 90}, {U, 28}, {B, 4}, {VK_DESCRIPTOR_TYPE_SAMPLER, 6}};
+// One frame's 36 sets: 24 for optical flow's seven levels, 10 for
+// interpolation, 2 for depth and motion from the camera.
+constexpr std::uint32_t kSets = 36;
+constexpr VkDescriptorPoolSize kPoolSizes[] = {
+    {T, 80}, {S, 94}, {U, 28}, {B, 4}, {VK_DESCRIPTOR_TYPE_SAMPLER, 6}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4}};
+
+struct ResolvePush {
+    std::uint32_t render[2];
+};
+
+struct CameraMotionPush {
+    float clip_to_previous[16];
+    std::uint32_t render[2];
+};
 
 // Must match cbFI in ffx_frameinterpolation_callbacks_glsl.h, std140.
 struct FiConstants {
@@ -158,7 +171,7 @@ std::uint32_t Levels(VkExtent2D size) {
 bool FrameGen::Shape::operator==(const Shape& other) const {
     return render.width == other.render.width && render.height == other.render.height &&
            display.width == other.display.width && display.height == other.display.height &&
-           color_format == other.color_format && dilates == other.dilates;
+           color_format == other.color_format && dilates == other.dilates && from_camera == other.from_camera;
 }
 
 const char* FrameGen::Unsupported(const graphics::VulkanDevice& device) {
@@ -192,6 +205,7 @@ Result<void> FrameGen::Init() {
     struct Made {
         std::span<const parts::Binding> bindings;
         std::span<const std::uint32_t> code;
+        std::uint32_t push = 0;
     };
     const std::array<Made, kPasses> made{{
         {kOfPrepareLumaBindings, ::kOfPrepareLuma},
@@ -211,13 +225,16 @@ Result<void> FrameGen::Init() {
         {kFiInterpolateBindings, ::kFiInterpolate},
         {kFiInpaintingPyramidBindings, ::kFiInpaintingPyramid},
         {kFiInpaintBindings, ::kFiInpaint},
+        {kFromCameraBindings, ::kDepthResolve, sizeof(ResolvePush)},
+        {kFromCameraBindings, ::kDepthResolveMultisampled, sizeof(ResolvePush)},
+        {kFromCameraBindings, ::kCameraMotion, sizeof(CameraMotionPush)},
     }};
     const VkDevice device = device_.device();
     for (std::size_t i = 0; i < kPasses; ++i) {
         Stage& stage = stages_[i];
         NIGHTCAP_TRY(set, parts::SetLayout(device, made[i].bindings, VK_SHADER_STAGE_COMPUTE_BIT));
         stage.set = set;
-        NIGHTCAP_TRY(layout, parts::PipelineLayout(device, stage.set, 0, VK_SHADER_STAGE_COMPUTE_BIT));
+        NIGHTCAP_TRY(layout, parts::PipelineLayout(device, stage.set, made[i].push, VK_SHADER_STAGE_COMPUTE_BIT));
         stage.layout = layout;
         NIGHTCAP_TRY(pipeline, parts::Compute(device, stage.layout, made[i].code));
         stage.pipeline = pipeline;
@@ -255,7 +272,8 @@ std::vector<PassHost::Image*> FrameGen::Images() {
         &flow_input_[0], &flow_input_[1], &flow_vector_,        &scene_histogram_,    &scene_previous_histogram_,
         &scene_temp_,    &scene_change_,  &interpolated_depth_, &game_motion_x_,      &game_motion_y_,
         &flow_motion_x_, &flow_motion_y_, &disocclusion_,       &inpainting_pyramid_, &previous_color_,
-        &distortion_,    &output_,        &dilated_depth_,      &dilated_motion_,     &previous_depth_};
+        &distortion_,    &output_,        &dilated_depth_,      &dilated_motion_,     &previous_depth_,
+        &camera_depth_,  &camera_motion_};
     for (auto& family : flow_) {
         for (Image& level : family) out.push_back(&level);
     }
@@ -316,6 +334,10 @@ Result<void> FrameGen::Resize(VkCommandBuffer commands, const Shape& shape) {
         made.push_back({&dilated_motion_, render, VK_FORMAT_R16G16_SFLOAT, kReadWrite});
         made.push_back({&previous_depth_, render, VK_FORMAT_R32_UINT, kCleared});
     }
+    if (shape.from_camera) {
+        made.push_back({&camera_depth_, render, VK_FORMAT_R32_SFLOAT, kReadWrite});
+        made.push_back({&camera_motion_, render, VK_FORMAT_R16G16_SFLOAT, kReadWrite});
+    }
     for (const Made& one : made) {
         NIGHTCAP_TRY(image, MakeImage(one.size, one.format, one.usage, one.levels));
         *one.image = image;
@@ -354,10 +376,11 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
         return fail("frame generation copies its frame, which must be in GENERAL or TRANSFER_SRC_OPTIMAL");
     }
     const bool dilates = !inputs.dilated;
-    if (dilates && (inputs.depth == VK_NULL_HANDLE || inputs.motion == VK_NULL_HANDLE)) {
-        return fail("frame generation needs depth and motion, or FSR 3.1's dilated scene");
+    const bool from_camera = dilates && inputs.depth == VK_NULL_HANDLE && inputs.scene_depth != VK_NULL_HANDLE;
+    if (dilates && !from_camera && (inputs.depth == VK_NULL_HANDLE || inputs.motion == VK_NULL_HANDLE)) {
+        return fail("frame generation needs depth and motion, the client's depth, or FSR 3.1's dilated scene");
     }
-    if (const Shape shape{render, display, inputs.color_format, dilates}; !(shape == shape_)) {
+    if (const Shape shape{render, display, inputs.color_format, dilates, from_camera}; !(shape == shape_)) {
         NIGHTCAP_TRY_VOID(Resize(commands, shape));
     }
     FreeRetired(false);
@@ -411,6 +434,8 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
     for (std::size_t i = 0; i < kPasses; ++i) {
         if (i == kOfSearch || i == kOfFilter || i == kOfScale) continue;
         if (i == kFiReconstructAndDilate && !dilates) continue;
+        if (i == kResolveDepthMultisampled) continue;
+        if ((i == kResolveDepth || i == kMotionFromCamera) && !from_camera) continue;
         NIGHTCAP_TRY(set, Allocate(slot.pool, stages_[i].set));
         sets[i] = set;
     }
@@ -419,6 +444,40 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
             NIGHTCAP_TRY(set, Allocate(slot.pool, stages_[kOfSearch + k].set));
             level_sets[level][k] = set;
         }
+    }
+
+    const VkImageView raw_depth = from_camera ? camera_depth_.view : inputs.depth;
+    const VkImageView raw_motion = from_camera ? camera_motion_.view : inputs.motion;
+    if (from_camera) {
+        const VkDescriptorSet resolve = sets[kResolveDepth];
+        const VkDescriptorSet moved = sets[kMotionFromCamera];
+        parts::Writes writes;
+        writes.Sampled(resolve, 0, nearest(), inputs.scene_depth, inputs.scene_depth_layout)
+            .Storage(resolve, 1, camera_depth_.view)
+            .Sampled(moved, 0, nearest(), camera_depth_.view, VK_IMAGE_LAYOUT_GENERAL)
+            .Storage(moved, 1, camera_motion_.view);
+        writes.Send(device_.device());
+        if (inputs.step) inputs.step("fg depth from camera");
+        parts::Barrier(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+        // Both resolve stages share one set layout, so the set fits either pipeline.
+        const Stage& resolver = stages_[inputs.scene_depth_samples > 1 ? kResolveDepthMultisampled : kResolveDepth];
+        const ResolvePush resolve_push{{render.width, render.height}};
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, resolver.pipeline);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, resolver.layout, 0, 1, &resolve, 0, nullptr);
+        vkCmdPushConstants(commands, resolver.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof resolve_push,
+                           &resolve_push);
+        vkCmdDispatch(commands, parts::Groups(render.width), parts::Groups(render.height), 1);
+        parts::Barrier(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+        CameraMotionPush motion_push{};
+        std::memcpy(motion_push.clip_to_previous, inputs.camera.clip_to_previous_columns.data(),
+                    sizeof motion_push.clip_to_previous);
+        motion_push.render[0] = render.width;
+        motion_push.render[1] = render.height;
+        const Stage& mover = stages_[kMotionFromCamera];
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, mover.pipeline);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, mover.layout, 0, 1, &moved, 0, nullptr);
+        vkCmdPushConstants(commands, mover.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof motion_push, &motion_push);
+        vkCmdDispatch(commands, parts::Groups(render.width), parts::Groups(render.height), 1);
     }
 
     const VkBuffer params = PassHost::params();
@@ -498,8 +557,8 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
         fi_cb(writes, setup, 7);
         if (dilates) {
             const VkDescriptorSet dilate = sets[kFiReconstructAndDilate];
-            writes.Texture(dilate, 0, inputs.motion)
-                .Texture(dilate, 1, inputs.depth)
+            writes.Texture(dilate, 0, raw_motion)
+                .Texture(dilate, 1, raw_depth)
                 .Storage(dilate, 2, previous_depth_.view)
                 .Storage(dilate, 3, dilated_motion_.view)
                 .Storage(dilate, 4, dilated_depth_.view);

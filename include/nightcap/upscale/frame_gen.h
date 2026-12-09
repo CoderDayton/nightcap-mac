@@ -36,6 +36,11 @@ struct FrameGenInputs {
     // (RG16F), read only when `dilated` is empty.
     VkImageView depth = VK_NULL_HANDLE;
     VkImageView motion = VK_NULL_HANDLE;
+    // Or, with none of those, the client's own reverse-Z scene depth: it is
+    // resolved here, and the motion is the camera's alone.
+    VkImageView scene_depth = VK_NULL_HANDLE;
+    VkImageLayout scene_depth_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    std::uint32_t scene_depth_samples = 1;
     std::optional<DilatedScene> dilated;
     VkExtent2D render{};
     VkExtent2D display{};
@@ -76,6 +81,10 @@ private:
         kFiInterpolate,
         kFiInpaintingPyramid,
         kFiInpaint,
+        // Ours, for depth and motion from the client's depth and the camera.
+        kResolveDepth,
+        kResolveDepthMultisampled,
+        kMotionFromCamera,
         kPasses
     };
     struct Stage {
@@ -90,6 +99,7 @@ private:
         VkExtent2D display{};
         VkFormat color_format = VK_FORMAT_UNDEFINED;
         bool dilates = false;
+        bool from_camera = false;
         bool operator==(const Shape& other) const;
     };
 
@@ -127,6 +137,9 @@ private:
     Image dilated_depth_;
     Image dilated_motion_;
     Image previous_depth_;
+    // Made only when they come from the client's depth and the camera.
+    Image camera_depth_;
+    Image camera_motion_;
 
     Shape shape_;
     bool valid_ = false;

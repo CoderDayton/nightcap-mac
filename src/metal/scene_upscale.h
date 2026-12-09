@@ -94,6 +94,8 @@ struct PassScene {
     // The screen pass FSR 3.1 drew into, for frame generation: copied before
     // the draw after that one, the first of its UI.
     bool hudless_due = false;
+    // With no effect on, frame generation looked for the scene in this pass.
+    bool generation_tried = false;
 };
 
 // Frame generation across a frame, under SceneUpscaler's lock; see scene_frame_gen.cc.
@@ -104,9 +106,12 @@ struct FrameGenState {
     // The screen before its UI, and as shown, each at the screen's size.
     std::shared_ptr<Texture> hudless;
     std::shared_ptr<Texture> finished;
-    // This frame's FSR 3.1 run; `taken` once the screen before its UI was copied.
+    // This frame's scene; `taken` once the screen before its UI was copied.
     bool due = false;
     bool taken = false;
+    // FSR 3.1 dilated depth and motion this frame; else they come from `depth` and the camera.
+    bool borrows_fsr = false;
+    std::shared_ptr<Texture> depth;
     VkExtent2D render{};
     VkExtent2D display{};
     upscale::Reprojection camera;
@@ -182,10 +187,12 @@ public:
 
     // With the lock held.
     FrameGenState& frame_gen() { return frame_gen_; }
-    // With the lock held. After FSR 3.1 ran into `screen`: whether frame
-    // generation wants this frame, so the screen is copied before its UI.
-    bool WantsGeneration(const upscale::Upscaler& chosen, VkExtent2D render, VkExtent2D display,
-                         const upscale::Reprojection& camera, const Texture& screen);
+    // With the lock held. Once the scene was drawn to `screen`, by `chosen` or
+    // by the client: whether frame generation wants this frame, so the screen
+    // is copied before its UI.
+    bool WantsGeneration(const upscale::Upscaler* chosen, VkExtent2D render, VkExtent2D display,
+                         const upscale::Reprojection& camera, const std::shared_ptr<Texture>& depth,
+                         const Texture& screen);
 
 private:
     struct DrawnPart {

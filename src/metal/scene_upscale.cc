@@ -271,7 +271,7 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
             frame_scene_.reset();
             last_opaque_copies_ = std::exchange(opaque_copies_, 0);
         }
-        if (!pass.upscaled && pass.first_sampled.width != 0) {
+        if (!pass.upscaled && pass.first_sampled.width != 0 && (SceneUpscaling() || SceneSharpening() || SceneSmaa())) {
             // Jitter only helps a frame the upscaler shows; the client's stretch would shake.
             engaged_.store(false, std::memory_order_relaxed);
             Skipped("no screen draw sampled the 3D scene (the first sampled a " + Size(pass.first_sampled) +
@@ -280,10 +280,13 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
         return;
     }
     if (pass.color == nullptr) return;
-    // Sharpening alone and anti-aliasing take the 3D pass at full size and
-    // ignore scaled ones, which only upscaling has use for or gives up over.
+    // Sharpening alone, anti-aliasing and frame generation without an
+    // upscaler take the 3D pass at full size and ignore scaled ones, which
+    // only upscaling has use for or gives up over.
     const bool scaled = Smaller(pass.drawn, pass.area);
-    if (scaled == (SceneSharpening() || SceneAntiAliasing() || SceneSmaa())) return;
+    const bool full_size =
+        SceneSharpening() || SceneAntiAliasing() || SceneSmaa() || (!SceneUpscaling() && graphics::FrameGenerationOn());
+    if (scaled == full_size) return;
     // Only frames that drew the 3D world count: menus and loading screens
     // are scaled too, and have nothing for the upscaler.
     if (scaled && pass.camera && scaled_since_swap_.fetch_add(1, std::memory_order_relaxed) + 1 == kGiveUpAfter) {
@@ -646,8 +649,9 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     PassScene& scene = state.scene;
     const bool smaa = SceneSmaa();
     const bool sharpen = !smaa && SceneSharpening();
-    if ((!SceneUpscaling() && !sharpen && !smaa) || scene.upscaled || scene.color == nullptr ||
-        !scene.color->is_drawable()) {
+    const bool effect = SceneUpscaling() || sharpen || smaa;
+    if ((!effect && (!graphics::FrameGenerationOn() || scene.generation_tried)) || scene.upscaled ||
+        scene.color == nullptr || !scene.color->is_drawable()) {
         return nullptr;
     }
     // The client's upscale draw is not always the screen's first: a frame can
@@ -671,12 +675,18 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     const Viewport& v = state.render.viewport;
     const VkExtent2D display{
         static_cast<std::uint32_t>(std::lround(v.width)), static_cast<std::uint32_t>(std::lround(v.height))};
-    const bool full_size = sharpen || smaa || SceneAntiAliasing();
+    const bool full_size = !effect || sharpen || smaa || SceneAntiAliasing();
     if (full_size ? !Same(display, render) : (display.width <= render.width || display.height <= render.height)) {
         return nullptr;
     }
 
     const std::lock_guard guard(upscaler.lock());
+    if (!effect) {
+        scene.generation_tried = true;
+        scene.hudless_due = upscaler.WantsGeneration(nullptr, render, display, upscaler.history().Next(frame->camera),
+                                                     frame->depth, *scene.color);
+        return nullptr;
+    }
     upscaler.NoteShownImage(frame->color.lock() == source);
     // SMAA reads all of its picture, so one the 3D pass only part filled would smear stale pixels in.
     if (smaa && !Same(size, render)) {
@@ -713,6 +723,7 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     }
     gpu_timing::Write(commands, timing, gpu_timing::kUpscaleStart);
     Result<void> done;
+    std::optional<upscale::Reprojection> generation_camera;
     if (smaa) {
         state.Transition(commands, *source, ShaderImageLayout(*source));
         if (step) step("smaa");
@@ -782,9 +793,13 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
                               return chosen->Draw(commands, target, viewport, scissor);
                           });
         }
-        if (done && graphics::FrameGenerationOn()) {
-            scene.hudless_due = upscaler.WantsGeneration(*chosen, render, display, inputs.camera, *scene.color);
-        }
+        generation_camera = inputs.camera;
+    }
+    if (done && graphics::FrameGenerationOn()) {
+        // The upscaler moved the camera history on; the other effects leave it to frame generation.
+        scene.hudless_due = upscaler.WantsGeneration(
+            chosen, render, display, generation_camera ? *generation_camera : upscaler.history().Next(frame->camera),
+            frame->depth, *scene.color);
     }
     if (step) step(nullptr);
     gpu_timing::Write(commands, timing, gpu_timing::kUpscaleEnd);

@@ -107,14 +107,18 @@ void CheckHeadroom(FrameGenState& g) {
 
 }
 
-bool SceneUpscaler::WantsGeneration(const upscale::Upscaler& chosen, VkExtent2D render, VkExtent2D display,
-                                    const upscale::Reprojection& camera, const Texture& screen) {
+bool SceneUpscaler::WantsGeneration(const upscale::Upscaler* chosen, VkExtent2D render, VkExtent2D display,
+                                    const upscale::Reprojection& camera, const std::shared_ptr<Texture>& depth,
+                                    const Texture& screen) {
     FrameGenState& g = frame_gen_;
     g.due = false;
+    g.depth.reset();
     if (g.failed || g.paused) return false;
+    // FSR 3.1 has dilated depth and motion already; anything else gives the client's depth.
+    const bool borrows_fsr = chosen != nullptr && chosen->dilated().has_value();
     const char* why_not = nullptr;
-    if (!chosen.dilated()) {
-        why_not = "it needs FSR 3.1 upscaling or anti-aliasing";
+    if (!borrows_fsr && depth == nullptr) {
+        why_not = "the 3D scene has no depth";
     } else if (!Same(display, SizeOf(screen))) {
         why_not = "the 3D scene does not fill the window";
     } else if (screen.owner() == nullptr || !screen.owner()->Copyable()) {
@@ -142,6 +146,8 @@ bool SceneUpscaler::WantsGeneration(const upscale::Upscaler& chosen, VkExtent2D 
                      display.height);
     }
     g.due = true;
+    g.borrows_fsr = borrows_fsr;
+    if (!borrows_fsr) g.depth = depth;
     g.render = render;
     g.display = display;
     g.camera = camera;
@@ -191,15 +197,19 @@ void CommandBuffer::GenerateFrame(Layer::Drawable& drawable, bool allowed) {
     CheckHeadroom(g);
     const bool taken = std::exchange(g.taken, false);
     const bool due = std::exchange(g.due, false);
+    const std::shared_ptr<Texture> depth = std::exchange(g.depth, nullptr);
     Texture& screen = *drawable.texture;
     if (!allowed || !taken || !due || g.paused || g.generator == nullptr || !Same(SizeOf(screen), SizeOf(*g.hudless))) {
         g.history = false;
         return;
     }
-    // Due only after FSR 3.1 ran, so this never makes an upscaler.
-    upscale::Upscaler* const chosen = upscaler.Upscaler();
-    const std::optional<upscale::DilatedScene> dilated = chosen != nullptr ? chosen->dilated() : std::nullopt;
-    if (!dilated) {
+    std::optional<upscale::DilatedScene> dilated;
+    if (g.borrows_fsr) {
+        // FSR 3.1 ran this frame, so this never makes an upscaler.
+        upscale::Upscaler* const chosen = upscaler.Upscaler();
+        dilated = chosen != nullptr ? chosen->dilated() : std::nullopt;
+    }
+    if (!dilated && depth == nullptr) {
         g.history = false;
         return;
     }
@@ -238,6 +248,13 @@ void CommandBuffer::GenerateFrame(Layer::Drawable& drawable, bool allowed) {
     inputs.presented = (*finished)->view();
     inputs.presented_layout = VK_IMAGE_LAYOUT_GENERAL;
     inputs.dilated = dilated;
+    if (!dilated) {
+        state.Transition(commands, *depth, ShaderImageLayout(*depth));
+        state.Touch(depth);
+        inputs.scene_depth = depth->view();
+        inputs.scene_depth_layout = state.LayoutOf(*depth);
+        inputs.scene_depth_samples = depth->descriptor().sample_count;
+    }
     inputs.render = g.render;
     inputs.display = g.display;
     inputs.camera = g.camera;

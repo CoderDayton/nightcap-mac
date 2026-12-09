@@ -51,7 +51,8 @@ struct Options {
     // Image quality against an analytic scene instead of GPU time.
     bool quality = false;
     // Frame generation after each upscaled frame: "fsr" on FSR 3.1's dilated
-    // scene, "own" dilating it itself as with FSR off; empty runs none.
+    // scene, "own" dilating it itself, "camera" from the scene's depth and
+    // the camera alone, as with no upscaler; empty runs none.
     std::string framegen;
     std::string json;
 };
@@ -72,7 +73,7 @@ struct Quality {
 constexpr const char* kUsage =
     "usage: upscale-bench [--upscaler sgsr2,fsr3,taa|all] [--scale 50,67,80,100] [--display 3440x1360]\n"
     "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE] [--quality]\n"
-    "                     [--framegen fsr|own]\n";
+    "                     [--framegen fsr|own|camera]\n";
 
 bool Parse(int argc, char** argv, Options& options) {
     for (int i = 1; i < argc; ++i) {
@@ -125,7 +126,7 @@ bool Parse(int argc, char** argv, Options& options) {
             options.json = take();
         } else if (arg == "--framegen") {
             options.framegen = take();
-            if (options.framegen != "fsr" && options.framegen != "own") return false;
+            if (options.framegen != "fsr" && options.framegen != "own" && options.framegen != "camera") return false;
         } else {
             return false;
         }
@@ -299,6 +300,10 @@ public:
                     generated.depth = generated.dilated->depth;
                     generated.motion = generated.dilated->motion;
                     generated.dilated.reset();
+                } else if (options.framegen == "camera") {
+                    generated.dilated.reset();
+                    generated.scene_depth = depth_.view;
+                    generated.scene_depth_layout = inputs.depth_layout;
                 }
                 generated.render = render;
                 generated.display = options.display;
