@@ -47,19 +47,24 @@ private:
     bool Loses(const Sample& sample) {
         generation_ms_ = sample.generation_ms;
         if (sample.interval_ms > kFloorMs) return true;
-        // Without generating, a GPU-bound frame would take the game's own GPU time.
+        // Without generating, a GPU-bound frame would take the game's own GPU
+        // time, or what the CPU took the last time it was paused.
         const bool gpu_bound = sample.busy_ms > kBoundShare * sample.interval_ms;
-        return gpu_bound && sample.interval_ms > 2.0 * (sample.busy_ms - sample.generation_ms);
+        const double alone_ms = std::max(sample.busy_ms - sample.generation_ms, ungenerated_ms_);
+        return gpu_bound && sample.interval_ms > 2.0 * alone_ms;
     }
 
     // Nothing generates while paused; its cost is the last one measured.
-    bool WouldGain(const Sample& sample) const {
+    bool WouldGain(const Sample& sample) {
+        ungenerated_ms_ =
+            ungenerated_ms_ == 0.0 ? sample.interval_ms : ungenerated_ms_ * 0.9 + sample.interval_ms * 0.1;
         const double with_ms = std::max(sample.interval_ms, sample.busy_ms + generation_ms_);
         return with_ms < kResumeFloorMs && with_ms < kResumeGain * sample.interval_ms;
     }
 
     bool paused_ = false;
     double generation_ms_ = 0.0;
+    double ungenerated_ms_ = 0.0;
     std::uint32_t streak_ = 0;
 };
 

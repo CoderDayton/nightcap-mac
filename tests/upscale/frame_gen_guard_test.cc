@@ -79,6 +79,17 @@ TEST(FrameGenGuard, StaysPausedJustAboveSixty) {
     EXPECT_TRUE(guard.paused());
 }
 
+TEST(FrameGenGuard, OncePausedKnowsTheCpuLimit) {
+    // From a game: 294 real frames, 1.68 ms of them the game's GPU work. Its
+    // first pause takes 595 frames for what it would do alone; paused, the
+    // CPU sets 291, so 588 shown is the better.
+    FrameGenGuard guard;
+    EXPECT_EQ(ChangedAfter(guard, {3.40, 3.18, 1.50}, 60), 60);
+    EXPECT_EQ(ChangedAfter(guard, {3.43, 1.51, 0.0}, 120), 120);
+    EXPECT_FALSE(guard.paused());
+    EXPECT_EQ(ChangedAfter(guard, {3.40, 3.18, 1.50}, 1000), 0);
+}
+
 TEST(FrameGenGuard, ResumesAfterTwoSecondsOfRoom) {
     FrameGenGuard guard;
     EXPECT_NE(ChangedAfter(guard, {20.0, 5.0, 1.0}, 60), 0);
