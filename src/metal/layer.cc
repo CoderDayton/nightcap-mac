@@ -212,12 +212,14 @@ private:
                 }
             }
             if (const std::shared_ptr<Layer::Drawable> generated = std::exchange(drawable->generated, nullptr)) {
+                // Counted from the call's return, its own time (about 0.4 ms)
+                // went to every generated-to-real gap and came off the next.
+                const auto real_at = std::chrono::steady_clock::now() + std::chrono::nanoseconds(half_frame_ns);
                 if (Result<void> early = drawable->layer->Present(*generated); !early) {
                     std::fprintf(stderr, "  [metal] present generated frame: %s\n", early.error().message.c_str());
                 }
-                // Halfway between the frames it was made from, as the next real frame will be.
                 std::unique_lock guard(lock_);
-                changed_.wait_for(guard, std::chrono::nanoseconds(half_frame_ns), [&] { return stopped_; });
+                changed_.wait_until(guard, real_at, [&] { return stopped_; });
                 if (stopped_) return;
             }
             const std::uint64_t started_ns = graphics::pacing::Now();
