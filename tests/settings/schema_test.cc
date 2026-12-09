@@ -158,7 +158,8 @@ TEST(SchemaTest, PresentModeSitsUnderVsyncAndTakesItOverUnlessAuto) {
     const Placement present = FindPlacement("graphics.present_mode");
     ASSERT_NE(present.row, nullptr);
     EXPECT_EQ(present.group->id, "frame_rate");
-    EXPECT_EQ(present.group->rows.back().keys.front(), "graphics.present_mode");
+    ASSERT_NE(present.row, &present.group->rows.front());
+    EXPECT_EQ((present.row - 1)->keys.front(), "graphics.vsync");
     const Setting& vsync = *FindSetting("graphics.vsync");
     const auto with = [](std::optional<std::string> mode) {
         return [mode](std::string_view key) { return key == "graphics.present_mode" && mode ? Value(*mode) : Value(); };
@@ -171,6 +172,22 @@ TEST(SchemaTest, PresentModeSitsUnderVsyncAndTakesItOverUnlessAuto) {
     ASSERT_EQ(vsync.choices.size(), 2U);
     EXPECT_EQ(CanonicalChoice(vsync, ""), "off");
     EXPECT_EQ(CanonicalChoice(vsync, "auto"), "off");
+}
+
+TEST(SchemaTest, FrameGenerationIsAFrameRateToggleThatNeedsMetal) {
+    const Placement placed = FindPlacement("graphics.frame_generation");
+    ASSERT_NE(placed.row, nullptr);
+    EXPECT_EQ(placed.group->id, "frame_rate");
+    const Setting& setting = *FindSetting("graphics.frame_generation");
+    EXPECT_EQ(setting.control, Control::kToggle);
+    const auto with = [](std::optional<std::string> renderer) {
+        return [renderer](std::string_view key) {
+            return key == "graphics.renderer" && renderer ? Value(*renderer) : Value();
+        };
+    };
+    EXPECT_TRUE(IsActive(setting, with(std::nullopt)));
+    EXPECT_TRUE(IsActive(setting, with("metal")));
+    EXPECT_FALSE(IsActive(setting, with("opengl")));
 }
 
 TEST(SchemaTest, TheUpscalerSitsAboveTheRenderScaleItTurnsOn) {

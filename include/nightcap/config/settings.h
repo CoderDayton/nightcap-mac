@@ -85,6 +85,8 @@ struct GraphicsSettings {
     Vsync vsync = Vsync::kOff;
     PresentMode present_mode = PresentMode::kAuto;
     Upscaler upscaler = Upscaler::kOff;
+    // A generated frame shown between each two the game draws (Metal only).
+    bool frame_generation = false;
     // With an upscaler: percent of the window's width and height the 3D world is drawn at.
     int render_scale = 67;
     // Percent of SA-RCAS's full sharpening; 0 is off. See EffectiveSharpness.
