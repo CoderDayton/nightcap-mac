@@ -48,6 +48,7 @@ public:
 
     bool Apply(const MouseOrder& order) override;
     MouseSense Sense() override;
+    void Hold(WindowPoint at) override;
 
 private:
     WindowSize Size();

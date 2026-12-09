@@ -150,7 +150,7 @@ TEST_F(ReplacementsTest, AHiddenFileNameIsStillFoundOncePicked) {
     EXPECT_EQ(CurrentReplacement(store, jump), *hidden);
 }
 
-TEST_F(ReplacementsTest, PlanMapsEveryStockNameAndTheSystemCursorWins) {
+TEST_F(ReplacementsTest, PlanMapsEveryStockName) {
     const fs::path resources = scratch.path() / "Resources";
     ASSERT_TRUE(InstallReplacement(store, Slot("arrow"), Write("arrow.png", Png(32, 32))));
     ASSERT_TRUE(InstallReplacement(store, Slot("death"), Write("oof.ogg", OggWith("\x01vorbis"))));
@@ -161,7 +161,7 @@ TEST_F(ReplacementsTest, PlanMapsEveryStockNameAndTheSystemCursorWins) {
         return std::ranges::any_of(plan,
                                    [&](const ReplacementOverlay& o) { return o.guest == guest && o.host == host; });
     };
-    const std::vector<ReplacementOverlay> plan = PlanReplacementOverlays(store, resources, false);
+    const std::vector<ReplacementOverlay> plan = PlanReplacementOverlays(store, resources);
     EXPECT_TRUE(has(plan, resources / "content/textures/ArrowFarCursor.png", arrow));
     EXPECT_TRUE(has(plan, resources / "content/textures/Cursors/KeyboardMouse/ArrowFarCursor.png", arrow));
     EXPECT_TRUE(has(plan, resources / "PlatformContent/pc/textures/Cursors/KeyboardMouse/ArrowFarCursor.png", arrow));
@@ -170,10 +170,6 @@ TEST_F(ReplacementsTest, PlanMapsEveryStockNameAndTheSystemCursorWins) {
     EXPECT_FALSE(std::ranges::any_of(plan, [](const ReplacementOverlay& o) {
         return o.guest.filename() == "ArrowCursor.png" || o.guest.filename() == "action_jump.mp3";
     }));
-
-    const std::vector<ReplacementOverlay> system = PlanReplacementOverlays(store, resources, true);
-    EXPECT_TRUE(has(system, resources / "content/sounds/oof.ogg", death));
-    EXPECT_FALSE(std::ranges::any_of(system, [&](const ReplacementOverlay& o) { return o.host == arrow; }));
 }
 
 // Settings can change a pick while the game runs; the game loads sounds late, so it must keep its own.
@@ -182,7 +178,7 @@ TEST_F(ReplacementsTest, AHeldPlanStillReadsThePickAfterSettingsReplacesIt) {
     ASSERT_TRUE(InstallReplacement(store, Slot("death"), Write("a.ogg", first)));
     ASSERT_TRUE(InstallReplacement(store, Slot("arrow"), Write("arrow.png", Png(32, 32))));
     const std::vector<ReplacementOverlay> held =
-        HoldReplacementOverlays(PlanReplacementOverlays(store, scratch.path(), false));
+        HoldReplacementOverlays(PlanReplacementOverlays(store, scratch.path()));
     ASSERT_FALSE(held.empty());
 
     ASSERT_TRUE(InstallReplacement(store, Slot("death"), Write("b.ogg", OggWith("\x01vorbis") + "second")));

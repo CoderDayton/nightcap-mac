@@ -510,6 +510,10 @@ std::atomic<GameWatch*> g_game_watch{nullptr};
 // Settings saved while the game runs, on the config thread; none of them touches a frame.
 void apply_live_settings(const nightcap::config::Settings& before, const nightcap::config::Settings& after,
                          Performance& performance, GameWatch& watch) {
+    if (after.input.system_cursor != before.input.system_cursor) {
+        nightcap::darwin::appkit::set_system_cursors(after.input.system_cursor);
+        std::fprintf(stderr, "[input] system cursor %s\n", after.input.system_cursor ? "on" : "off");
+    }
     if (after.input.controller_deadzone != before.input.controller_deadzone) {
         nightcap::darwin::set_stick_deadzone(after.input.controller_deadzone / 100.0);
         std::fprintf(stderr, "[gamepad] stick deadzone %d%%\n", after.input.controller_deadzone);
@@ -1057,51 +1061,20 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         {}};
 }
 
-constexpr unsigned char kArrowStandIn[] = {
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
-    0x00, 0x40, 0x00, 0x00, 0x00, 0x40, 0x08, 0x06, 0x00, 0x00, 0x00, 0xaa, 0x69, 0x71, 0xde, 0x00, 0x00, 0x00,
-    0x31, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0xed, 0xc6, 0xc1, 0x09, 0x00, 0x40, 0x08, 0x04, 0xb1, 0xd5, 0xeb,
-    0xbf, 0xe7, 0xf3, 0x61, 0x13, 0x42, 0x02, 0x03, 0x93, 0x24, 0x35, 0xf5, 0xf4, 0xf6, 0x01, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x5b, 0x3e, 0x01, 0xd6, 0x00, 0x08,
-    0xe1, 0xf4, 0x7e, 0x7b, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
-constexpr unsigned char kTextStandIn[] = {
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00,
-    0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x40, 0x08, 0x06, 0x00, 0x00, 0x00, 0x7b, 0x8e, 0x75, 0xae, 0x00,
-    0x00, 0x00, 0x28, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0xed, 0xc5, 0xc1, 0x0d, 0x00, 0x30, 0x08, 0xc4,
-    0xb0, 0x83, 0xee, 0xbf, 0x73, 0x79, 0xb0, 0x05, 0xb6, 0x14, 0x25, 0x49, 0x6a, 0xea, 0xe9, 0xed, 0x01,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x5b, 0x3e, 0x21, 0xf7, 0x00, 0x09, 0x3b, 0x16, 0xee, 0xed,
-    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
-
-bool use_system_cursors(const nightcap::runtime::Paths& paths, const std::filesystem::path& bundle,
-                        std::string* error) {
-    const std::filesystem::path folder = paths.cache_root() / "cursors";
-    std::error_code made;
-    std::filesystem::create_directories(folder, made);
-    if (made) return *error = folder.string() + ": " + made.message(), false;
-    const auto write = [&](const char* name, std::string_view bytes) -> std::filesystem::path {
-        const std::filesystem::path file = folder / name;
-        const nightcap::Result<std::filesystem::path> temporary = nightcap::runtime::WritePrivateTemporary(file, bytes);
-        if (!temporary) return *error = temporary.error().message, std::filesystem::path{};
-        std::error_code renamed;
-        std::filesystem::rename(*temporary, file, renamed);
-        if (renamed) return *error = file.string() + ": " + renamed.message(), std::filesystem::path{};
-        return file;
-    };
-    const std::filesystem::path arrow =
-        write("arrow.png", {reinterpret_cast<const char*>(kArrowStandIn), sizeof kArrowStandIn});
-    const std::filesystem::path text =
-        write("text.png", {reinterpret_cast<const char*>(kTextStandIn), sizeof kTextStandIn});
-    if (arrow.empty() || text.empty()) return false;
+// The files "System cursor" stands in for; call after every overlay so each is read as the client will read it.
+void know_stock_cursors(const std::filesystem::path& bundle) {
     const std::filesystem::path resources = bundle / "Contents/Resources";
+    int known = 0;
     for (const char* root : {"content/textures", "ExtraContent/textures", "PlatformContent/pc/textures"}) {
-        for (const char* folder_name : {"", "Cursors/KeyboardMouse/"}) {
-            const std::filesystem::path stock = resources / root / folder_name;
-            nightcap::darwin::overlay_file(stock / "ArrowCursor.png", arrow);
-            nightcap::darwin::overlay_file(stock / "ArrowFarCursor.png", arrow);
-            nightcap::darwin::overlay_file(stock / "IBeamCursor.png", text);
+        for (const char* folder : {"", "Cursors/KeyboardMouse/"}) {
+            const std::filesystem::path stock = resources / root / folder;
+            for (const char* name : {"ArrowCursor.png", "ArrowFarCursor.png"}) {
+                known += nightcap::darwin::appkit::add_stock_cursor(stock / name, false) ? 1 : 0;
+            }
+            known += nightcap::darwin::appkit::add_stock_cursor(stock / "IBeamCursor.png", true) ? 1 : 0;
         }
     }
-    return true;
+    std::fprintf(stderr, "[nightcap] system cursor: %d standard cursor files known\n", known);
 }
 
 bool desktop_prefers_dark() {
@@ -1311,14 +1284,12 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
         std::fprintf(stderr, "[nightcap] custom font: %zu fonts and %zu families use it\n", overlay->fonts_linked,
                      overlay->families_rewritten);
     }
-    const std::vector<nightcap::settings::ReplacementOverlay> replaced =
-        nightcap::settings::HoldReplacementOverlays(nightcap::settings::PlanReplacementOverlays(
-            paths.replacements_dir(), bundle / "Contents/Resources", settings.input.system_cursor));
+    const std::vector<nightcap::settings::ReplacementOverlay> replaced = nightcap::settings::HoldReplacementOverlays(
+        nightcap::settings::PlanReplacementOverlays(paths.replacements_dir(), bundle / "Contents/Resources"));
     for (const auto& [guest, host] : replaced) nightcap::darwin::overlay_file(guest, host);
     if (!replaced.empty()) std::fprintf(stderr, "[nightcap] your cursors and sounds: %zu files\n", replaced.size());
-    if (settings.input.system_cursor && !use_system_cursors(paths, bundle, &error)) {
-        std::fprintf(stderr, "[nightcap] system cursor: %s\n", error.c_str());
-    }
+    know_stock_cursors(bundle);
+    nightcap::darwin::appkit::set_system_cursors(settings.input.system_cursor);
 #ifdef NIGHTCAP_HAS_TEXTURE_OVERRIDES
     const std::optional<std::string> dump = environment.Get("NIGHTCAP_TEXTURE_DUMP_DIR");
     auto overrides = std::make_shared<nightcap::graphics::TextureOverrides>(
@@ -1554,8 +1525,7 @@ int main(int argc, char** argv, char** envp) {
         // A child's windows are not the game's, so only the session keeps geometry.
         std::filesystem::path window_state;
         if (!child) window_state = paths.state_root() / "window-state.json";
-        nightcap::darwin::set_appkit_backend(
-            nightcap::darwin::appkit::make_sdl_backend(window_state, session && session->settings.input.system_cursor));
+        nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend(window_state));
     }
     if (session && session->settings.input.controller_deadzone > 0) {
         nightcap::darwin::set_stick_deadzone(session->settings.input.controller_deadzone / 100.0);

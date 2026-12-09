@@ -99,7 +99,16 @@ MouseSense SdlMouse::Sense() {
     return MouseSense{WindowPoint{x, y}, Size(), SDL_GetMouseFocus() == window_};
 }
 
+// SDL warps the pointer to its own copy of it when relative mode ends, focus loss included. In relative mode a warp
+// only writes that copy; without keyboard focus it would move the real pointer.
+void SdlMouse::Hold(WindowPoint at) {
+    if (!relative_ || SDL_GetKeyboardFocus() != window_ || !SDL_GetWindowRelativeMouseMode(window_)) return;
+    SDL_WarpMouseInWindow(window_, at.x, at.y);
+}
+
 bool SdlMouse::Apply(const MouseOrder& order) {
+    // Otherwise repeated centre warps under a hidden cursor make SDL take relative mode over.
+    SDL_SetHint(SDL_HINT_MOUSE_EMULATE_WARP_WITH_RELATIVE, "0");
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE,
                 order.relative && order.cursor != CursorShape::kHidden ? "1" : "0");
     if (!ApplyMode(order)) return false;

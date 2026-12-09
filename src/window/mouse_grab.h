@@ -121,6 +121,8 @@ public:
 
     bool TakeReleaseMotion(std::uint64_t event_ms, bool moved);
     bool TakeRecenter();
+    // Where the pointer should be when the grab ends.
+    std::optional<WindowPoint> RestsAt() const;
     // Where a visible cursor should stay while grabbed: the centre or where the drag began.
     std::optional<WindowPoint> HeldAt() const;
 
@@ -183,6 +185,7 @@ public:
     virtual ~MouseDevice() = default;
     virtual bool Apply(const MouseOrder& order) = 0;
     virtual MouseSense Sense() = 0;
+    virtual void Hold(WindowPoint) {}
 };
 
 struct GrabClock {
@@ -213,6 +216,8 @@ public:
     bool FocusLost();
     bool PointerEntered();
     bool Shutdown();
+    // Call after the events are drained: relative motion moves SDL's own copy of the pointer.
+    void Pin();
 
     bool TakeReleaseMotion(std::uint64_t event_ms, bool moved) { return policy_.TakeReleaseMotion(event_ms, moved); }
     bool TakeRecenter() { return policy_.TakeRecenter(); }

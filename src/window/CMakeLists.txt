@@ -12,6 +12,7 @@ add_library(nightcap_window_support STATIC
   mouse_grab.cc
   pan_jump_log.cc
   sdl_mouse.cc
+  stock_cursors.cc
   window_flags.cc
   x11_pointer.cc)
 add_library(Nightcap::WindowSupport ALIAS nightcap_window_support)

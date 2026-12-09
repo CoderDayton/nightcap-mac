@@ -194,7 +194,11 @@ private:
 // Null when the build has no SDL3 window host or it fails to initialise.
 // window_state is the file the game window's geometry is kept in; empty
 // keeps none.
-std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state = {}, bool system_cursors = false);
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state = {});
+// A standard cursor file as the client will read it; call before the client starts.
+bool add_stock_cursor(const std::filesystem::path& guest_png, bool text);
+// Desktop cursors in place of the standard ones. From any thread.
+void set_system_cursors(bool on);
 void set_game_session_active(bool active);
 // Called on a bare Escape press outside a game; the key still reaches the client.
 void set_back_action(void (*back)());

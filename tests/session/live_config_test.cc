@@ -39,6 +39,7 @@ TEST(FollowLive, TakesOnlyTheLiveSettingsTheFileChanged) {
     config::Settings read = seen;
     read.input.controller_deadzone = 12;
     read.window.title = "Mine";
+    read.input.system_cursor = true;
     read.graphics.render_scale = 50;
     read.network.use_system_proxy = true;
     config::Settings current;
@@ -47,6 +48,7 @@ TEST(FollowLive, TakesOnlyTheLiveSettingsTheFileChanged) {
     const config::Settings next = FollowLive(current, seen, read, {});
     EXPECT_EQ(next.input.controller_deadzone, 12);
     EXPECT_EQ(next.window.title, "Mine");
+    EXPECT_TRUE(next.input.system_cursor);
     EXPECT_EQ(next.performance.memory_limit_mb, 4096);
     EXPECT_EQ(next.graphics.render_scale, current.graphics.render_scale);
     EXPECT_FALSE(next.network.use_system_proxy);

@@ -132,7 +132,7 @@ GrabPlan GrabPolicy::Decide(const GrabContext& context) {
         if (!native) {
             target.cursor = grab_cursor_;
             target.image = grab_image_;
-        } else if (free_shape == CursorShape::kCustom) {
+        } else if (free_shape != CursorShape::kHidden) {
             target.settles = true;
             if (shown_.grabbed && shown_.centered && context.frame - centred_frame_ >= kCentreSettleFrames) {
                 target.cursor = free_shape;
@@ -235,10 +235,15 @@ bool GrabPolicy::TakeReleaseMotion(std::uint64_t event_ms, bool moved) {
 
 bool GrabPolicy::TakeRecenter() { return std::exchange(recenter_pending_, false); }
 
-std::optional<WindowPoint> GrabPolicy::HeldAt() const {
-    if (!shown_.grabbed || shown_.cursor == CursorShape::kHidden) return std::nullopt;
+std::optional<WindowPoint> GrabPolicy::RestsAt() const {
+    if (!shown_.grabbed) return std::nullopt;
     if (shown_.centered) return Centre(centred_size_);
     return shown_.anchor;
+}
+
+std::optional<WindowPoint> GrabPolicy::HeldAt() const {
+    if (shown_.cursor == CursorShape::kHidden) return std::nullopt;
+    return RestsAt();
 }
 
 MouseGrab::MouseGrab(MouseDevice& device, GrabClock clock, GrabOptions options)
@@ -265,6 +270,10 @@ bool MouseGrab::RightButton(bool pressed, WindowPoint at) {
 bool MouseGrab::FocusLost() { return Step(GrabEvent{GrabCause::kFocusLost, std::nullopt, {}}); }
 
 bool MouseGrab::PointerEntered() { return Step(GrabEvent{GrabCause::kPointerEntered, AskClient(), {}}); }
+
+void MouseGrab::Pin() {
+    if (const std::optional<WindowPoint> at = policy_.RestsAt()) device_.Hold(*at);
+}
 
 bool MouseGrab::Shutdown() {
     lock_query_.Detach();

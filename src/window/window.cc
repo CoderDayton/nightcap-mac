@@ -830,6 +830,7 @@ bool DispatchEvents() {
         std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
     }
     if (mouse != nullptr) SendRecenter(host, *mouse);
+    if (mouse != nullptr) mouse->grab.Pin();
     if (mouse != nullptr && mouse->x11) {
         if (const std::optional<WindowPoint> at = mouse->grab.HeldAt()) mouse->x11->Hold(*at);
     }

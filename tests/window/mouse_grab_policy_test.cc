@@ -328,6 +328,28 @@ TEST(GrabCentreTest, WaylandKeepsTheCrosshairHiddenUntilTheCentreHasHeld) {
     EXPECT_EQ(rig.cursor(), CursorShape::kCustom);
 }
 
+TEST(GrabCentreTest, WaylandShowsADesktopCursorAtTheCentreAndKeepsItThroughTheRelease) {
+    MouseRig rig(true);
+    rig.grab.ReportCursor(CursorShape::kArrow, nullptr);
+    rig.grab.FocusGained();
+    rig.client.lock.center = true;
+    rig.grab.Tick();
+    rig.clock.frames = GrabPolicy::kCentreSettleFrames;
+    rig.grab.Tick();
+    ASSERT_TRUE(rig.centered());
+    EXPECT_EQ(rig.cursor(), CursorShape::kArrow);
+
+    rig.client.lock.center = false;
+    rig.clock.frames += GrabPolicy::kUnlockGraceFrames + 1;
+    rig.clock.ms += GrabPolicy::kUnlockGraceMs + 1;
+    rig.grab.Tick();
+    rig.clock.frames += GrabPolicy::kUnlockGraceFrames + 1;
+    rig.clock.ms += GrabPolicy::kUnlockGraceMs + 1;
+    rig.grab.Tick();
+    ASSERT_FALSE(rig.grabbed());
+    EXPECT_EQ(rig.cursor(), CursorShape::kArrow);
+}
+
 TEST(GrabCentreTest, AHiddenCursorNeedsNoSecondOrder) {
     MouseRig x11;
     x11.grab.ReportCursor(CursorShape::kCustom, Picture(9));

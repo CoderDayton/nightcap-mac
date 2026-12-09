@@ -240,11 +240,9 @@ std::vector<ReplacementOverlay> HoldReplacementOverlays(std::vector<ReplacementO
     return plan;
 }
 
-std::vector<ReplacementOverlay> PlanReplacementOverlays(const fs::path& store, const fs::path& resources,
-                                                        bool system_cursor) {
+std::vector<ReplacementOverlay> PlanReplacementOverlays(const fs::path& store, const fs::path& resources) {
     std::vector<ReplacementOverlay> plan;
     for (const ReplacementSlot& slot : kSlots) {
-        if (system_cursor && slot.kind == ReplacementKind::kCursor) continue;
         const std::optional<fs::path> host = CurrentReplacement(store, slot);
         if (!host) continue;
         for (std::string_view folder : FoldersFor(slot.kind)) {
