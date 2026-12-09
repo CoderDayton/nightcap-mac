@@ -24,13 +24,6 @@
 namespace nightcap::metal {
 namespace {
 
-// Paused once the GPU is busy for more than this share of each frame, when
-// generated frames would cost real ones; resumed once it fits under the
-// lower share with their cost added. Each takes a streak of frames.
-constexpr double kPauseShare = 0.92;
-constexpr double kResumeShare = 0.8;
-constexpr std::uint32_t kPauseFrames = 60;
-constexpr std::uint32_t kResumeFrames = 120;
 constexpr std::uint64_t kStallNs = 100'000'000;
 
 bool Same(VkExtent2D a, VkExtent2D b) { return a.width == b.width && a.height == b.height; }
@@ -94,15 +87,12 @@ void CheckHeadroom(FrameGenState& g) {
     g.interval_ms = g.interval_ms == 0.0 ? gap_ms : g.interval_ms * 0.9 + gap_ms * 0.1;
     const gpu_timing::FrameCost cost = gpu_timing::RecentFrameCost();
     if (cost.busy_ms <= 0.0) return;
-    const bool turning = g.paused ? cost.busy_ms + cost.generation_ms < kResumeShare * g.interval_ms
-                                  : cost.busy_ms > kPauseShare * g.interval_ms;
-    g.streak = turning ? g.streak + 1 : 0;
-    if (g.streak < (g.paused ? kResumeFrames : kPauseFrames)) return;
-    g.streak = 0;
-    g.paused = !g.paused;
-    std::fprintf(stderr, "[framegen] %s: GPU busy %.2f ms of a %.2f ms frame, %.2f ms of it generating\n",
-                 g.paused ? "paused, the GPU sets the frame rate" : "resumed", cost.busy_ms, g.interval_ms,
-                 cost.generation_ms);
+    const upscale::FrameGenGuard::Change change = g.guard.Step({g.interval_ms, cost.busy_ms, cost.generation_ms});
+    if (change == upscale::FrameGenGuard::Change::kNone) return;
+    std::fprintf(stderr,
+                 "[framegen] %s: %.0f real fps, GPU busy %.2f ms of each %.2f ms frame, %.2f ms of it generating\n",
+                 g.guard.paused() ? "paused, it would show fewer frames or fall under 60 real fps" : "resumed",
+                 1000.0 / g.interval_ms, cost.busy_ms, g.interval_ms, cost.generation_ms);
 }
 
 }
@@ -113,7 +103,7 @@ bool SceneUpscaler::WantsGeneration(const upscale::Upscaler* chosen, VkExtent2D 
     FrameGenState& g = frame_gen_;
     g.due = false;
     g.depth.reset();
-    if (g.failed || g.paused) return false;
+    if (g.failed || g.guard.paused()) return false;
     // FSR 3.1 has dilated depth and motion already; anything else gives the client's depth.
     const bool borrows_fsr = chosen != nullptr && chosen->dilated().has_value();
     const char* why_not = nullptr;
@@ -199,7 +189,8 @@ void CommandBuffer::GenerateFrame(Layer::Drawable& drawable, bool allowed) {
     const bool due = std::exchange(g.due, false);
     const std::shared_ptr<Texture> depth = std::exchange(g.depth, nullptr);
     Texture& screen = *drawable.texture;
-    if (!allowed || !taken || !due || g.paused || g.generator == nullptr || !Same(SizeOf(screen), SizeOf(*g.hudless))) {
+    if (!allowed || !taken || !due || g.guard.paused() || g.generator == nullptr ||
+        !Same(SizeOf(screen), SizeOf(*g.hudless))) {
         g.history = false;
         return;
     }

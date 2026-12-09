@@ -7,12 +7,10 @@ This file lists Nightcap Mac's releases.
 ### Graphics
 
 - **Frame generation, to try with `NIGHTCAP_FRAMEGEN=1`:** Nightcap shows a frame made between each two the
-  game draws, so the frames on screen roughly double. It works with or without an upscaler. Menus and other UI stay sharp because
-  they come from the real frame. It pauses while the GPU is what limits your frame rate, so it never costs you
-  real frames, and stays off in VR. It adds about half a frame of input delay and uses about 230 MB more video
-  memory at 3440x1360.
-- **Upscaling works again on Roblox 0.750:** The update grew the game's camera data, so FSR 3.1 and SGSR 2 could
-  no longer find the 3D scene and gave up after a few seconds, putting the render scale back to 100%.
+  game draws, so the frames on screen roughly double. It works with or without an upscaler. Menus and other UI
+  stay sharp because they come from the real frame. It pauses when it would show fewer frames than it adds, or
+  when the game falls under 60 real frames a second, and stays off in VR. It adds about half a frame of input
+  delay and uses about 280 MB more video memory at 3440x1360.
 
 ### Mouse
 

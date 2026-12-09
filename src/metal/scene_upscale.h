@@ -19,6 +19,7 @@
 #include "nightcap/metal/resources.h"
 #include "nightcap/metal/upscale.h"
 #include "nightcap/upscale/camera.h"
+#include "nightcap/upscale/frame_gen_guard.h"
 
 namespace nightcap::upscale {
 class FrameGen;
@@ -119,9 +120,7 @@ struct FrameGenState {
     upscale::Reprojection camera;
     // The generator saw the last frame, so it can make the one before this.
     bool history = false;
-    // While the GPU, not the CPU, sets the frame rate: generated frames would cost real ones.
-    bool paused = false;
-    std::uint32_t streak = 0;
+    upscale::FrameGenGuard guard;
     std::uint64_t last_frame_ns = 0;
     double interval_ms = 0.0;
 };
