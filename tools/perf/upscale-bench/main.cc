@@ -24,6 +24,7 @@
 
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/upscale/camera.h"
+#include "nightcap/upscale/frame_gen.h"
 #include "nightcap/upscale/upscaler.h"
 #include "scene.h"
 
@@ -49,6 +50,9 @@ struct Options {
     bool opaque = true;
     // Image quality against an analytic scene instead of GPU time.
     bool quality = false;
+    // Frame generation after each upscaled frame: "fsr" on FSR 3.1's dilated
+    // scene, "own" dilating it itself as with FSR off; empty runs none.
+    std::string framegen;
     std::string json;
 };
 
@@ -67,7 +71,8 @@ struct Quality {
 
 constexpr const char* kUsage =
     "usage: upscale-bench [--upscaler sgsr2,fsr3,taa|all] [--scale 50,67,80,100] [--display 3440x1360]\n"
-    "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE] [--quality]\n";
+    "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE] [--quality]\n"
+    "                     [--framegen fsr|own]\n";
 
 bool Parse(int argc, char** argv, Options& options) {
     for (int i = 1; i < argc; ++i) {
@@ -118,6 +123,9 @@ bool Parse(int argc, char** argv, Options& options) {
             options.sharpness_given = true;
         } else if (arg == "--json") {
             options.json = take();
+        } else if (arg == "--framegen") {
+            options.framegen = take();
+            if (options.framegen != "fsr" && options.framegen != "own") return false;
         } else {
             return false;
         }
@@ -227,6 +235,15 @@ public:
             return false;
         }
         Upscaler& upscaler = **made;
+        std::unique_ptr<FrameGen> frame_gen;
+        if (!options.framegen.empty()) {
+            auto generator = FrameGen::Create(*device_, queue_lock_);
+            if (!generator) {
+                std::fprintf(stderr, "upscale-bench: frame generation: %s\n", generator.error().message.c_str());
+                return false;
+            }
+            frame_gen = std::move(*generator);
+        }
         MakeScene(render, options.display);
         CameraHistory history;
         Camera camera;
@@ -265,6 +282,27 @@ public:
             if (const Result<void> recorded = upscaler.Record(commands_, inputs); !recorded) {
                 std::fprintf(stderr, "upscale-bench: %s\n", recorded.error().message.c_str());
                 return false;
+            }
+            if (frame_gen != nullptr) {
+                FrameGenInputs generated;
+                generated.color_image = upscaler.result_image();
+                generated.color = upscaler.result();
+                generated.color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+                generated.dilated = upscaler.dilated();
+                // Cost-alike stand-ins: the same sizes and formats as the scene's own.
+                if (options.framegen == "own" && generated.dilated) {
+                    generated.depth = generated.dilated->depth;
+                    generated.motion = generated.dilated->motion;
+                    generated.dilated.reset();
+                }
+                generated.render = render;
+                generated.display = options.display;
+                generated.camera = inputs.camera;
+                generated.step = step;
+                if (const Result<void> recorded = frame_gen->Record(commands_, generated); !recorded) {
+                    std::fprintf(stderr, "upscale-bench: %s\n", recorded.error().message.c_str());
+                    return false;
+                }
             }
             step("sharpen");
             Sharpen(upscaler, options);

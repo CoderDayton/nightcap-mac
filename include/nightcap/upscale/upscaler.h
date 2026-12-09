@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -18,9 +19,8 @@
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/upscale/camera.h"
 #include "nightcap/upscale/kind.h"
+#include "nightcap/upscale/pass_host.h"
 #include "nightcap/upscale/sharpen.h"
-
-struct VmaAllocation_T;
 
 namespace nightcap::upscale {
 
@@ -45,15 +45,21 @@ struct SceneInputs {
     std::function<void(const char* step)> step;
 };
 
-// What SGSR 2 and FSR 3.1 share: the depth resolve, the SA-RCAS draw of the
-// result, per-frame descriptor pools and parameters, and image lifetimes.
-class Upscaler {
+// The render-size depth and motion FSR 3.1 dilated this frame, which frame
+// generation reads rather than dilating them again. All in GENERAL.
+struct DilatedScene {
+    VkImageView depth = VK_NULL_HANDLE;
+    VkImageView motion = VK_NULL_HANDLE;
+    VkImageView previous_depth = VK_NULL_HANDLE;
+};
+
+// What SGSR 2 and FSR 3.1 share: the depth resolve and the SA-RCAS draw of
+// the result.
+class Upscaler : public PassHost {
 public:
     static Result<std::unique_ptr<Upscaler>> Create(UpscalerKind kind, const graphics::VulkanDevice& device,
                                                     std::mutex& queue_lock);
-    virtual ~Upscaler();
-    Upscaler(const Upscaler&) = delete;
-    Upscaler& operator=(const Upscaler&) = delete;
+    ~Upscaler() override;
 
     virtual const char* name() const = 0;
     // Outside rendering. The inputs must be in the layouts named.
@@ -62,15 +68,13 @@ public:
     // viewport (top-left origin). The caller re-sends its own state after.
     Result<void> Draw(VkCommandBuffer commands, const DrawTarget& target, const VkViewport& viewport,
                       const VkRect2D& scissor);
-    std::uint64_t bytes() const { return bytes_; }
+    // The last recorded result, unsharpened, display-size in GENERAL.
+    VkImageView result() const { return Shown(); }
+    // Null for SGSR 2, whose result has no TRANSFER_SRC usage.
+    VkImage result_image() const { return UsesOutput() ? output_.image : VK_NULL_HANDLE; }
+    virtual std::optional<DilatedScene> dilated() const { return std::nullopt; }
 
 protected:
-    struct Image {
-        VkImage image = VK_NULL_HANDLE;
-        VkImageView view = VK_NULL_HANDLE;
-        VmaAllocation_T* memory = nullptr;
-        std::vector<VkImageView> levels;
-    };
     struct Frame {
         VkDescriptorPool pool = VK_NULL_HANDLE;
         VkDeviceSize offset = 0;
@@ -81,32 +85,13 @@ protected:
         bool reset = true;
     };
 
-    // More than the frames the queue can have in flight, so a slot's
-    // descriptors and parameters are never rewritten while the GPU reads them.
-    static constexpr std::size_t kSlots = 8;
     static constexpr VkDeviceSize kSlotBytes = 1024;
-    static constexpr VkImageUsageFlags kReadWrite = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 
-    Upscaler(const graphics::VulkanDevice& device, std::mutex& queue_lock) : device_(device), queue_lock_(queue_lock) {}
+    Upscaler(const graphics::VulkanDevice& device, std::mutex& queue_lock) : PassHost(device, queue_lock) {}
     Result<void> Init(std::span<const VkDescriptorPoolSize> pool, std::uint32_t sets);
-    Result<Image> MakeImage(VkExtent2D size, VkFormat format, VkImageUsageFlags usage, std::uint32_t levels = 1);
-    Result<VkDescriptorSet> Allocate(VkDescriptorPool pool, VkDescriptorSetLayout layout);
-    // For a subclass's destructor: the GPU is done with every image after it.
-    void WaitIdle();
-    void Destroy(Image& image);
-    VkBuffer params() const { return params_; }
-    VkSampler linear() const { return linear_; }
-    VkSampler nearest() const { return nearest_; }
     const Image& output() const { return output_; }
-    std::uint64_t frame() const { return frame_; }
-    const graphics::VulkanDevice& device_;
 
 private:
-    struct Retired {
-        std::vector<Image> images;
-        std::uint64_t frame = 0;
-    };
-
     // The subclass's own images, made on a resize after the shared ones; all
     // are in GENERAL by Prepare, which may clear them.
     virtual Result<void> MakeImages(VkExtent2D render, VkExtent2D display) = 0;
@@ -125,30 +110,18 @@ private:
 
     Result<void> Resize(VkCommandBuffer commands, VkExtent2D render, VkExtent2D display);
     std::vector<Image*> AllImages();
-    // Images a resize replaced, freed once kSlots later frames were recorded.
-    void FreeRetired(bool all);
 
-    std::mutex& queue_lock_;
-    VkSampler linear_ = VK_NULL_HANDLE;
-    VkSampler nearest_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout depth_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout depth_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipeline depth_single_ = VK_NULL_HANDLE;
     VkPipeline depth_multisampled_ = VK_NULL_HANDLE;
     std::unique_ptr<Sharpener> sharpener_;
-    VkBuffer params_ = VK_NULL_HANDLE;
-    VmaAllocation_T* params_memory_ = nullptr;
-    void* params_mapped_ = nullptr;
-    std::vector<VkDescriptorPool> pools_;
-    std::uint64_t frame_ = 0;
-    std::vector<Retired> retired_;
     VkExtent2D render_{};
     VkExtent2D display_{};
     std::array<Image, 2> depth_;
     std::uint32_t depth_at_ = 0;
     Image output_;
     bool valid_ = false;
-    std::uint64_t bytes_ = 0;
 };
 
 }  // namespace nightcap::upscale

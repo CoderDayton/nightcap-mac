@@ -1,0 +1,138 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#ifndef NIGHTCAP_UPSCALE_FRAME_GEN_H_
+#define NIGHTCAP_UPSCALE_FRAME_GEN_H_
+
+#include <vulkan/vulkan.h>
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <vector>
+
+#include "nightcap/upscale/camera.h"
+#include "nightcap/upscale/pass_host.h"
+#include "nightcap/upscale/upscaler.h"
+
+namespace nightcap::upscale {
+
+struct FrameGenInputs {
+    // The frame just drawn, display-size, which the generated frame leads up
+    // to. It is copied for the next frame, so it needs TRANSFER_SRC usage and
+    // GENERAL or TRANSFER_SRC_OPTIMAL layout.
+    VkImage color_image = VK_NULL_HANDLE;
+    VkImageView color = VK_NULL_HANDLE;
+    VkImageLayout color_layout = VK_IMAGE_LAYOUT_GENERAL;
+    VkFormat color_format = VK_FORMAT_UNDEFINED;
+    // The finished frame, when `color` is the same frame before its UI: the
+    // UI is then kept as drawn rather than blended.
+    VkImageView presented = VK_NULL_HANDLE;
+    VkImageLayout presented_layout = VK_IMAGE_LAYOUT_GENERAL;
+    // Render-size depth.comp depth (R32F) and motion vectors in UV units
+    // (RG16F), read only when `dilated` is empty.
+    VkImageView depth = VK_NULL_HANDLE;
+    VkImageView motion = VK_NULL_HANDLE;
+    std::optional<DilatedScene> dilated;
+    VkExtent2D render{};
+    VkExtent2D display{};
+    Reprojection camera;
+    std::function<void(const char* step)> step;
+};
+
+// AMD FidelityFX frame interpolation 1.1 with its optical flow: from the
+// previous frame and this one, the frame halfway between them.
+class FrameGen final : public PassHost {
+public:
+    static Result<std::unique_ptr<FrameGen>> Create(const graphics::VulkanDevice& device, std::mutex& queue_lock);
+    // What the device lacks for frame generation, or null.
+    static const char* Unsupported(const graphics::VulkanDevice& device);
+    ~FrameGen() override;
+
+    // Outside rendering. Writes output(), display-size RGBA16F in GENERAL.
+    Result<void> Record(VkCommandBuffer commands, const FrameGenInputs& inputs);
+    VkImageView output() const { return output_.view; }
+
+private:
+    enum Pass {
+        kOfPrepareLuma,
+        kOfLumaPyramid,
+        kOfSceneHistogram,
+        kOfSceneDivergence,
+        kOfSearch,
+        kOfFilter,
+        kOfScale,
+        kFiSetup,
+        kFiReconstructAndDilate,
+        kFiReconstructPreviousDepth,
+        kFiGameMotion,
+        kFiGameMotionPyramid,
+        kFiFlowMotion,
+        kFiDisocclusion,
+        kFiInterpolate,
+        kFiInpaintingPyramid,
+        kFiInpaint,
+        kPasses
+    };
+    struct Stage {
+        VkDescriptorSetLayout set = VK_NULL_HANDLE;
+        VkPipelineLayout layout = VK_NULL_HANDLE;
+        VkPipeline pipeline = VK_NULL_HANDLE;
+    };
+    static constexpr std::size_t kFlowLevels = 7;
+    // What the images were made for; a change remakes them.
+    struct Shape {
+        VkExtent2D render{};
+        VkExtent2D display{};
+        VkFormat color_format = VK_FORMAT_UNDEFINED;
+        bool dilates = false;
+        bool operator==(const Shape& other) const;
+    };
+
+    FrameGen(const graphics::VulkanDevice& device, std::mutex& queue_lock) : PassHost(device, queue_lock) {}
+    Result<void> Init();
+    std::vector<Image*> Images();
+    Result<void> Resize(VkCommandBuffer commands, const Shape& shape);
+    void Dispatch(VkCommandBuffer commands, Pass pass, VkDescriptorSet set, std::uint32_t x, std::uint32_t y,
+                  std::uint32_t z = 1);
+
+    std::array<Stage, kPasses> stages_{};
+    VkBuffer counters_ = VK_NULL_HANDLE;
+    VmaAllocation_T* counters_memory_ = nullptr;
+
+    // Optical flow's, named as in the SDK; pairs swap each frame.
+    std::array<Image, 2> flow_input_;
+    std::array<std::array<Image, kFlowLevels>, 2> flow_;
+    Image flow_vector_;
+    Image scene_histogram_;
+    Image scene_previous_histogram_;
+    Image scene_temp_;
+    Image scene_change_;
+    // Frame interpolation's.
+    Image interpolated_depth_;
+    Image game_motion_x_;
+    Image game_motion_y_;
+    Image flow_motion_x_;
+    Image flow_motion_y_;
+    Image disocclusion_;
+    Image inpainting_pyramid_;
+    Image previous_color_;
+    Image distortion_;
+    Image output_;
+    // Made only when FSR 3.1 doesn't dilate the scene for us.
+    Image dilated_depth_;
+    Image dilated_motion_;
+    Image previous_depth_;
+
+    Shape shape_;
+    bool valid_ = false;
+    bool odd_ = false;
+    std::uint32_t flow_frame_ = 0;
+};
+
+}  // namespace nightcap::upscale
+
+#endif

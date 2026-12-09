@@ -26,6 +26,9 @@ public:
     ~Fsr3() override;
 
     const char* name() const override { return "FSR 3.1"; }
+    std::optional<DilatedScene> dilated() const override {
+        return DilatedScene{dilated_depth_.view, dilated_motion_.view, previous_nearest_depth_.view};
+    }
 
 private:
     enum Pass {
