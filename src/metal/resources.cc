@@ -4,6 +4,7 @@
 #include "nightcap/metal/resources.h"
 
 #include "buffer_recycler.h"
+#include "buffer_twin.h"
 #include "host_memory.h"
 #include "scene_upscale.h"
 #include "nightcap/perf/trace.h"
@@ -90,6 +91,7 @@ Result<std::shared_ptr<Device>> Device::Create() {
     std::shared_ptr<Device> out(new Device());
     out->capabilities_ = QueryCapabilities(vulkan->physical_device());
     out->recycler_ = std::make_unique<BufferRecycler>(vulkan->allocator());
+    out->twins_ = std::make_unique<TwinBook>(TwinBudget(out->capabilities_));
     out->host_backed_ = CanImportHostPages(*vulkan);
     out->vulkan_ = std::move(vulkan);
     out->upscaler_ = std::make_unique<SceneUpscaler>(*out);
@@ -139,6 +141,7 @@ Result<std::shared_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
         out->host_size_ = pages.size;
         out->contents_ = pages.pointer;
         out->storage_ = storage;
+        out->wants_twin_ = storage == StorageMode::kManaged && device->twins().enabled();
         device->NoteAllocated(out->allocated_);
         g_live_buffers.fetch_add(1, std::memory_order_relaxed);
         zone.Arg("host", 1);
@@ -158,6 +161,7 @@ Result<std::shared_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
             out->allocated_ = reused->allocated;
             out->contents_ = reused->contents;
             out->storage_ = storage;
+            out->wants_twin_ = storage == StorageMode::kManaged && device->twins().enabled();
             device->NoteAllocated(out->allocated_);
             g_live_buffers.fetch_add(1, std::memory_order_relaxed);
             zone.Arg("recycled", 1);
@@ -192,6 +196,7 @@ Result<std::shared_ptr<Buffer>> Buffer::Create(std::shared_ptr<Device> device, s
     // Metal's new buffers are zero-filled; reused memory is not.
     if (out->contents_ != nullptr) std::fill_n(static_cast<std::byte*>(out->contents_), length, std::byte{0});
     out->storage_ = storage;
+    out->wants_twin_ = storage == StorageMode::kManaged && device->twins().enabled();
     device->NoteAllocated(out->allocated_);
     g_live_buffers.fetch_add(1, std::memory_order_relaxed);
     if (out->allocated_ >= (std::size_t{256} << 20)) {
@@ -252,8 +257,11 @@ VkBuffer Buffer::JoinGpu() const {
     return import->buffer;
 }
 
+Buffer::Buffer(Key) {}
+
 Buffer::~Buffer() {
     if (device_ == nullptr) return;
+    DropTwin();
     const VkBuffer buffer = buffer_.load(std::memory_order_acquire);
     if (host_size_ != 0) {
         // Vulkan needs imported pages mapped until their memory is freed.

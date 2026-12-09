@@ -44,7 +44,10 @@ inline constexpr std::uint64_t kTextureUsageRenderTarget = 4;
 std::int64_t LiveBuffers();
 std::int64_t LiveTextures();
 
-class Buffer final {
+struct BufferTwin;
+class TwinBook;
+
+class Buffer final : public std::enable_shared_from_this<Buffer> {
 public:
     // A private buffer has no contents(); the others stay mapped for life.
     static Result<std::shared_ptr<Buffer>> Create(std::shared_ptr<Device> device, std::uint64_t length,
@@ -57,17 +60,33 @@ private:
     struct Key {};
 
 public:
-    explicit Buffer(Key) {}
+    explicit Buffer(Key);
 
     Buffer(const Buffer&) = delete;
     Buffer& operator=(const Buffer&) = delete;
 
-    // A host-backed buffer joins the GPU the first time this is asked.
+    // What the GPU uses: a managed buffer's twin once it has one (buffer_twin.h).
     VkBuffer handle() const {
+        if (const VkBuffer twin = twin_.load(std::memory_order_acquire); twin != VK_NULL_HANDLE) return twin;
+        if (wants_twin_.load(std::memory_order_acquire)) {
+            if (const VkBuffer twin = Twin(); twin != VK_NULL_HANDLE) return twin;
+        }
+        // Twin() may have published one since the first look.
+        const VkBuffer twin = twin_.load(std::memory_order_acquire);
+        return twin != VK_NULL_HANDLE ? twin : host_handle();
+    }
+    // The pages the client writes. A host-backed buffer joins the GPU the first time this is asked.
+    VkBuffer host_handle() const {
         const VkBuffer buffer = buffer_.load(std::memory_order_acquire);
         return buffer != VK_NULL_HANDLE ? buffer : JoinGpu();
     }
-    bool on_gpu() const { return buffer_.load(std::memory_order_acquire) != VK_NULL_HANDLE; }
+    bool on_gpu() const {
+        return twin_.load(std::memory_order_acquire) != VK_NULL_HANDLE ||
+               (wants_twin_.load(std::memory_order_acquire) && Twin() != VK_NULL_HANDLE) ||
+               buffer_.load(std::memory_order_acquire) != VK_NULL_HANDLE;
+    }
+    // didModifyRange: the GPU sees those bytes from the next submission on.
+    void Modified(std::uint64_t offset, std::uint64_t bytes) const;
     // Copying out stops paying once it has copied the buffer's length: a ring
     // reused for uploads then joins the GPU instead.
     bool CopyOut(std::uint64_t bytes) const {
@@ -89,7 +108,11 @@ public:
     std::atomic<std::uint64_t>& copy_read() const { return copy_read_; }
 
 private:
+    friend class TwinBook;
+
     VkBuffer JoinGpu() const;
+    VkBuffer Twin() const;
+    void DropTwin();
 
     mutable std::atomic<std::uint64_t> used_by_{0};
     mutable std::atomic<std::uint64_t> copied_{0};
@@ -105,6 +128,9 @@ private:
     std::uint64_t allocated_ = 0;
     void* contents_ = nullptr;
     StorageMode storage_ = StorageMode::kShared;
+    mutable std::atomic<bool> wants_twin_{false};
+    mutable std::atomic<VkBuffer> twin_{VK_NULL_HANDLE};
+    mutable std::unique_ptr<BufferTwin> twin_state_;
 };
 
 struct TextureDescriptor {

@@ -13,6 +13,7 @@
 #include <thread>
 #include <utility>
 
+#include "buffer_twin.h"
 #include "command_state.h"
 #include "gpu_timing.h"
 #include "nightcap/perf/trace.h"
@@ -259,20 +260,25 @@ struct CommandQueue::Shared {
     }
 
     // Under the device's queue lock; this queue's own lock is never held around that one.
-    Result<VkCommandBuffer> RecordFixes(Submission& submission, std::span<const VkImageMemoryBarrier2> barriers) {
+    template <typename Fill>
+    Result<VkCommandBuffer> RecordAside(Recording& into, Fill fill) {
         NIGHTCAP_TRY(recording, Take());
         VkCommandBufferBeginInfo begin{};
         begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         VkResult result = vkBeginCommandBuffer(recording.commands, &begin);
         if (result == VK_SUCCESS) {
-            Barriers(recording.commands, barriers);
+            fill(recording.commands);
             result = vkEndCommandBuffer(recording.commands);
         }
         const VkCommandBuffer commands = recording.commands;
-        submission.fixup = std::move(recording);
+        into = std::move(recording);
         if (result != VK_SUCCESS) return VulkanFail("vkBeginCommandBuffer", result);
         return commands;
+    }
+
+    Result<VkCommandBuffer> RecordFixes(Submission& submission, std::span<const VkImageMemoryBarrier2> barriers) {
+        return RecordAside(submission.fixup, [&](VkCommandBuffer commands) { Barriers(commands, barriers); });
     }
 
     // A load runs thousands of uploads at once; each pool keeps the driver
@@ -331,6 +337,7 @@ struct CommandQueue::Shared {
             // them, and destroying a spare pool can take a while.
             Recycle(std::move(submission.recording));
             if (submission.fixup.pool != VK_NULL_HANDLE) Recycle(std::move(submission.fixup));
+            if (submission.twins.pool != VK_NULL_HANDLE) Recycle(std::move(submission.twins));
         }
     }
 };
@@ -817,9 +824,10 @@ Result<void> CommandBuffer::Commit() {
     if (runnable) gpu_timing::Write(commands, submission.recording.timing, gpu_timing::kBufferEnd);
     VkResult result = runnable ? vkEndCommandBuffer(commands) : VK_ERROR_SURFACE_LOST_KHR;
     if (result == VK_SUCCESS) {
-        std::array<VkCommandBufferSubmitInfo, 3> buffers{};
+        std::array<VkCommandBufferSubmitInfo, 4> buffers{};
         for (VkCommandBufferSubmitInfo& buffer : buffers) buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
         std::vector<VkImageMemoryBarrier2> fixes;
+        std::vector<TwinUpload> twins;
         VkSubmitInfo2 submit{};
         submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
         submit.waitSemaphoreInfoCount = static_cast<std::uint32_t>(waits.size());
@@ -844,6 +852,17 @@ Result<void> CommandBuffer::Commit() {
                 }
             }
             std::uint32_t count = 0;
+            twins = device.twins().Take(submission.keep);
+            if (!twins.empty()) {
+                if (Result<VkCommandBuffer> uploads = queue.RecordAside(
+                        submission.twins, [&](VkCommandBuffer aside) { RecordTwinUploads(aside, twins); })) {
+                    buffers[count++].commandBuffer = *uploads;
+                } else {
+                    std::fprintf(stderr, "[metal] cannot update buffer twins: %s\n", uploads.error().message.c_str());
+                    device.twins().GiveBack(twins);
+                    twins.clear();
+                }
+            }
             if (order) buffers[count++].commandBuffer = queue.order_copies;
             if (!fixes.empty()) {
                 if (Result<VkCommandBuffer> fixed = queue.RecordFixes(submission, fixes)) {
@@ -856,6 +875,7 @@ Result<void> CommandBuffer::Commit() {
             submit.commandBufferInfoCount = count;
             submit.pCommandBufferInfos = buffers.data();
             result = vkQueueSubmit2(vulkan.queue(), 1, &submit, VK_NULL_HANDLE);
+            if (result != VK_SUCCESS) device.twins().GiveBack(twins);
             if (result == VK_SUCCESS) {
                 if (order) device.OrderCopiesBefore(place);
                 state_->copies.Submitted(place);

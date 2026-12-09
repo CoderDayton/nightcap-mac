@@ -322,8 +322,10 @@ std::uint64_t buffer_length(Id self, Sel) { return state<BufferState>(self)->buf
 std::uint64_t buffer_storage(Id self, Sel) {
     return static_cast<std::uint64_t>(state<BufferState>(self)->buffer->storage());
 }
-// contents() is the buffer's own memory, so there is nothing to copy.
-void buffer_did_modify(Id, Sel, NSRange) {}
+// A managed buffer's twin takes the range at the next submission.
+void buffer_did_modify(Id self, Sel, NSRange range) {
+    state<BufferState>(self)->buffer->Modified(range.location, range.length);
+}
 
 const TextureDescriptor& desc(Id self) { return state<TextureState>(self)->texture->descriptor(); }
 std::uint64_t texture_width(Id self, Sel) { return desc(self).width; }

@@ -11,6 +11,10 @@ This file lists Nightcap Mac's releases.
   stay sharp because they come from the real frame. When it would show fewer frames than it adds, it first
   works out motion at half size; if that still isn't enough, or the game falls under 60 real frames a second,
   it pauses. It stays off in VR.
+- **Game data the GPU reads every frame stays in video memory:** On graphics cards with their own memory, the
+  game's per-frame data moves into video memory the first time it's drawn with, and only the parts the game
+  changes are sent over before each submission. The card no longer reads it from system memory on every draw. It
+  uses up to an eighth of video memory (at most 512 MB); past that, data stays where it was.
 
 ### Mouse
 

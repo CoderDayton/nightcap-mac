@@ -17,6 +17,7 @@
 namespace nightcap::metal {
 
 class BufferRecycler;
+class TwinBook;
 class SceneUpscaler;
 
 // What every Metal object shares: the Vulkan device, its capability answers
@@ -29,6 +30,7 @@ public:
     ~Device();
 
     BufferRecycler& recycler() const { return *recycler_; }
+    TwinBook& twins() const { return *twins_; }
     SceneUpscaler& upscaler() const { return *upscaler_; }
     const graphics::VulkanDevice& vulkan() const { return *vulkan_; }
     const DeviceCapabilities& capabilities() const { return capabilities_; }
@@ -60,6 +62,7 @@ private:
     std::atomic<std::uint64_t> allocated_bytes_{0};
     bool host_backed_ = false;
     std::unique_ptr<BufferRecycler> recycler_;
+    std::unique_ptr<TwinBook> twins_;
     // Declared last: its Vulkan objects go before the device.
     std::unique_ptr<SceneUpscaler> upscaler_;
 };

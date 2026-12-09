@@ -1,0 +1,184 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstring>
+#include <thread>
+#include <vector>
+
+#include "command_fixture.h"
+#include "metal/buffer_twin.h"
+
+namespace nightcap::metal {
+namespace {
+
+using namespace std::chrono_literals;
+
+std::vector<TwinSpan> Spans(std::initializer_list<std::pair<std::uint64_t, std::uint64_t>> writes) {
+    ChangedSpans changed;
+    for (const auto& [begin, end] : writes) changed.Add(begin, end);
+    return changed.Take();
+}
+
+TEST(ChangedSpansTest, ARingsWritesInARowBecomeOneSpan) {
+    EXPECT_EQ(Spans({{0, 256}, {256, 512}, {512, 768}}), (std::vector<TwinSpan>{{0, 768}}));
+}
+
+TEST(ChangedSpansTest, SpansApartStayApartAndOverlapsJoin) {
+    EXPECT_EQ(Spans({{1024, 2048}, {0, 256}, {1536, 3000}}), (std::vector<TwinSpan>{{1024, 3000}, {0, 256}}));
+}
+
+TEST(ChangedSpansTest, OneSpanTooManyJoinsOnlyTheNearestTwo) {
+    ChangedSpans changed;
+    // Every gap is 990 bytes but the one between 7000 and 7020.
+    for (std::uint64_t i = 0; i < ChangedSpans::kMost; ++i) changed.Add(i * 1000, i * 1000 + 10);
+    changed.Add(7020, 7030);
+    const std::vector<TwinSpan> spans = changed.Take();
+    ASSERT_EQ(spans.size(), ChangedSpans::kMost);
+    std::uint64_t copied = 0;
+    for (const TwinSpan& span : spans) copied += span.end - span.begin;
+    EXPECT_EQ(copied, ChangedSpans::kMost * 10 + 10 + 10);
+    EXPECT_NE(std::ranges::find(spans, TwinSpan{7000, 7030}), spans.end());
+}
+
+TEST(ChangedSpansTest, TakingEmptiesIt) {
+    ChangedSpans changed;
+    changed.Add(0, 16);
+    EXPECT_FALSE(changed.Take().empty());
+    EXPECT_TRUE(changed.Take().empty());
+}
+
+class BufferTwinTest : public MetalCommandTest {
+protected:
+    void SetUp() override {
+        MetalCommandTest::SetUp();
+        if (IsSkipped() || HasFatalFailure()) return;
+        // A GPU that shares memory with the CPU makes no twins of its own.
+        device_->twins().SetBudget(std::uint64_t{64} << 20);
+    }
+
+    std::shared_ptr<Buffer> Managed(std::uint64_t length) {
+        auto buffer = Buffer::Create(device_, length, StorageMode::kManaged);
+        EXPECT_TRUE(buffer) << (buffer ? "" : buffer.error().message);
+        return buffer ? std::shared_ptr<Buffer>(std::move(*buffer)) : nullptr;
+    }
+
+    static void Write(const Buffer& buffer, std::uint64_t offset, std::uint8_t value, std::uint64_t bytes) {
+        std::memset(static_cast<std::byte*>(buffer.contents()) + offset, value, bytes);
+    }
+
+    // What the GPU sees of `from` at `offset`, read through a copy into a shared buffer.
+    std::vector<std::uint8_t> GpuReads(const std::shared_ptr<Buffer>& from, std::uint64_t offset, std::uint64_t bytes) {
+        auto into = Shared(bytes);
+        auto commands = NewBuffer();
+        EXPECT_TRUE(into && commands);
+        if (!into || !commands) return {};
+        const Result<void> copied = commands->CopyBufferToBuffer(from, offset, into, 0, bytes);
+        EXPECT_TRUE(copied) << (copied ? "" : copied.error().message);
+        Run(*commands);
+        const auto* begin = static_cast<const std::uint8_t*>(into->contents());
+        return {begin, begin + bytes};
+    }
+
+    static std::vector<std::uint8_t> Filled(std::uint8_t value, std::uint64_t bytes) {
+        return std::vector(bytes, value);
+    }
+};
+
+TEST_F(BufferTwinTest, TheGpuReadsAManagedBufferFromItsTwin) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    Write(*managed, 0, 0xA1, 256);
+    EXPECT_EQ(GpuReads(managed, 0, 256), Filled(0xA1, 256));
+    EXPECT_NE(managed->handle(), managed->host_handle());
+}
+
+TEST_F(BufferTwinTest, AMarkedWriteReachesTheTwinBeforeTheNextCommands) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    EXPECT_EQ(GpuReads(managed, 0, 256), Filled(0, 256));
+    Write(*managed, 256, 0xB2, 256);
+    managed->Modified(256, 256);
+    EXPECT_EQ(GpuReads(managed, 256, 256), Filled(0xB2, 256));
+}
+
+TEST_F(BufferTwinTest, AnUnmarkedWriteStaysOnTheHostAsOnAMacWithItsOwnVideoMemory) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    Write(*managed, 0, 0xA1, 256);
+    EXPECT_EQ(GpuReads(managed, 0, 256), Filled(0xA1, 256));
+    Write(*managed, 0, 0xC3, 256);
+    EXPECT_EQ(GpuReads(managed, 0, 256), Filled(0xA1, 256));
+    managed->Modified(0, 256);
+    EXPECT_EQ(GpuReads(managed, 0, 256), Filled(0xC3, 256));
+}
+
+TEST_F(BufferTwinTest, AGpuWriteLandsInTheTwinThatLaterCommandsRead) {
+    auto managed = Managed(64 << 10);
+    auto source = Shared(256);
+    ASSERT_TRUE(managed && source);
+    EXPECT_EQ(GpuReads(managed, 0, 256), Filled(0, 256));
+    Write(*source, 0, 0xD4, 256);
+    auto commands = NewBuffer();
+    ASSERT_TRUE(commands);
+    ASSERT_TRUE(commands->CopyBufferToBuffer(source, 0, managed, 512, 256));
+    Run(*commands);
+    EXPECT_EQ(GpuReads(managed, 512, 256), Filled(0xD4, 256));
+}
+
+TEST_F(BufferTwinTest, AHostBackedManagedBufferGetsATwinToo) {
+    auto managed = Managed(Device::kHostBackedSmallest * 2);
+    ASSERT_TRUE(managed);
+    Write(*managed, 4096, 0xE5, 256);
+    EXPECT_EQ(GpuReads(managed, 4096, 256), Filled(0xE5, 256));
+    EXPECT_NE(managed->handle(), managed->host_handle());
+}
+
+TEST_F(BufferTwinTest, SharedBuffersAreNeverTwinned) {
+    auto shared = Shared(64 << 10);
+    ASSERT_TRUE(shared);
+    Write(*shared, 0, 0x11, 16);
+    EXPECT_EQ(GpuReads(shared, 0, 16), Filled(0x11, 16));
+    EXPECT_EQ(shared->handle(), shared->host_handle());
+}
+
+TEST_F(BufferTwinTest, PastTheBudgetABufferStaysWhereTheClientWritesIt) {
+    device_->twins().SetBudget(32 << 10);
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    Write(*managed, 0, 0x22, 16);
+    EXPECT_EQ(GpuReads(managed, 0, 16), Filled(0x22, 16));
+    EXPECT_EQ(managed->handle(), managed->host_handle());
+}
+
+TEST_F(BufferTwinTest, PastTheBudgetCopiesOutOfAHostBackedBufferAreStillStaged) {
+    if (!device_->host_backed()) GTEST_SKIP() << "the device cannot import host pages";
+    device_->twins().SetBudget(32 << 10);
+    auto managed = Managed(Device::kHostBackedSmallest * 2);
+    ASSERT_TRUE(managed);
+    Write(*managed, 0, 0x33, 16);
+    EXPECT_EQ(GpuReads(managed, 0, 16), Filled(0x33, 16));
+    EXPECT_FALSE(managed->on_gpu());
+}
+
+TEST_F(BufferTwinTest, AFreedTwinGivesItsBudgetBack) {
+    device_->twins().SetBudget(96 << 10);
+    {
+        auto first = Managed(64 << 10);
+        ASSERT_TRUE(first);
+        EXPECT_EQ(GpuReads(first, 0, 16), Filled(0, 16));
+        EXPECT_NE(first->handle(), first->host_handle());
+    }
+    // The queue lets go of what finished commands held just after they complete.
+    for (int i = 0; i < 200 && device_->twins().used() != 0; ++i) std::this_thread::sleep_for(10ms);
+    ASSERT_EQ(device_->twins().used(), 0U);
+    auto second = Managed(64 << 10);
+    ASSERT_TRUE(second);
+    EXPECT_EQ(GpuReads(second, 0, 16), Filled(0, 16));
+    EXPECT_NE(second->handle(), second->host_handle());
+}
+
+}
+}

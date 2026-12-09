@@ -60,6 +60,8 @@ struct Submission {
     Recording recording;
     // Run first: barriers to the layouts `recording` expects. Usually empty.
     Recording fixup;
+    // Run before that: managed buffers' writes copied into their twins.
+    Recording twins;
     std::shared_ptr<Completion> completion;
     std::vector<std::function<void()>> handlers;
     // What the commands use, alive until the GPU is done with it.

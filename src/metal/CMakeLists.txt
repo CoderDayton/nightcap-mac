@@ -26,6 +26,7 @@ add_library(nightcap_metal STATIC
   pipeline.cc
   pixel_format.cc
   buffer_recycler.cc
+  buffer_twin.cc
   recorder.cc
   resources.cc
   scene_upscale.cc
