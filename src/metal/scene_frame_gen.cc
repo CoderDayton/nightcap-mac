@@ -204,12 +204,21 @@ void CommandBuffer::GenerateFrame(Layer::Drawable& drawable, bool allowed) {
         g.history = false;
         return;
     }
-    Result<std::shared_ptr<Texture>> finished = Kept(g.finished, state.device, screen);
-    if (!finished) {
-        std::fprintf(stderr, "[framegen] off: no image for the finished frame: %s\n", finished.error().message.c_str());
-        g.failed = true;
-        g.history = false;
-        return;
+    // Shaders read the finished frame where it is and write the generated one
+    // into the spare drawable; else both are copied.
+    const bool direct = drawable.layer->ShaderAccess() && !drawable.scaled;
+    std::shared_ptr<Texture> finished;
+    if (direct) {
+        g.finished.reset();
+    } else {
+        Result<std::shared_ptr<Texture>> kept = Kept(g.finished, state.device, screen);
+        if (!kept) {
+            std::fprintf(stderr, "[framegen] off: no image for the finished frame: %s\n", kept.error().message.c_str());
+            g.failed = true;
+            g.history = false;
+            return;
+        }
+        finished = *kept;
     }
     const VkCommandBuffer commands = state.submission.recording.commands;
     const VkQueryPool timing = state.submission.recording.timing;
@@ -218,13 +227,17 @@ void CommandBuffer::GenerateFrame(Layer::Drawable& drawable, bool allowed) {
         step = [&state, commands](const char* name) { state.trace.Step(commands, state.device->vulkan(), name); };
     }
     gpu_timing::Write(commands, timing, gpu_timing::kGenerateStart);
-    if (step) step("finished copy");
     Texture& hudless = *g.hudless;
-    state.Transition(commands, screen, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    state.Transition(commands, **finished, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    state.Touch(*finished);
-    Copy(commands, screen, **finished);
-    state.Transition(commands, **finished, VK_IMAGE_LAYOUT_GENERAL);
+    if (finished != nullptr) {
+        if (step) step("finished copy");
+        state.Transition(commands, screen, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        state.Transition(commands, *finished, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        state.Touch(finished);
+        Copy(commands, screen, *finished);
+        state.Transition(commands, *finished, VK_IMAGE_LAYOUT_GENERAL);
+    } else {
+        state.Transition(commands, screen, VK_IMAGE_LAYOUT_GENERAL);
+    }
     state.Transition(commands, hudless, VK_IMAGE_LAYOUT_GENERAL);
     state.Touch(g.hudless);
     AllBefore(commands);
@@ -236,8 +249,16 @@ void CommandBuffer::GenerateFrame(Layer::Drawable& drawable, bool allowed) {
     inputs.color = hudless.view();
     inputs.color_layout = VK_IMAGE_LAYOUT_GENERAL;
     inputs.color_format = hudless.format().format;
-    inputs.presented = (*finished)->view();
+    inputs.presented = finished != nullptr ? finished->view() : screen.view();
     inputs.presented_layout = VK_IMAGE_LAYOUT_GENERAL;
+    std::shared_ptr<Layer::Drawable> spare = direct && shown ? drawable.layer->SpareDrawable() : nullptr;
+    // A spare from a rebuilt swapchain can differ in size; it is blitted instead.
+    const bool in_place = spare != nullptr && !spare->scaled && Same(SizeOf(*spare->texture), g.display);
+    if (in_place) {
+        state.Transition(commands, *spare->texture, VK_IMAGE_LAYOUT_GENERAL);
+        state.Touch(spare->texture);
+        inputs.output = spare->texture->view();
+    }
     inputs.dilated = dilated;
     if (!dilated) {
         state.Transition(commands, *depth, ShaderImageLayout(*depth));
@@ -254,9 +275,18 @@ void CommandBuffer::GenerateFrame(Layer::Drawable& drawable, bool allowed) {
     const Result<void> made = g.generator->Record(commands, inputs);
     g.history = made.has_value();
     if (!made) std::fprintf(stderr, "[framegen] skipped a frame: %s\n", made.error().message.c_str());
+    if (!made && spare != nullptr) {
+        drawable.layer->Abandon(*spare);
+        spare.reset();
+    }
+    if (made && shown && !direct) spare = drawable.layer->SpareDrawable();
 
-    std::shared_ptr<Layer::Drawable> spare = made && shown ? drawable.layer->SpareDrawable() : nullptr;
-    if (spare != nullptr) {
+    if (spare != nullptr && in_place) {
+        if (step) step("generated frame");
+        AllBefore(commands);
+        spare->is_generated = true;
+        drawable.generated = std::move(spare);
+    } else if (spare != nullptr) {
         if (step) step("generated frame");
         Texture& target = *spare->texture;
         state.Transition(commands, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);

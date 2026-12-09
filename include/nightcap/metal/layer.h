@@ -68,6 +68,8 @@ public:
     bool IsLive(std::uint64_t generation) override;
     void Waited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value) override;
     bool Copyable() override { return copyable_.load(std::memory_order_relaxed); }
+    // Shaders can read and write the swapchain's images, unscaled drawables only.
+    bool ShaderAccess() const { return shader_access_.load(std::memory_order_relaxed); }
     // After the submit that signals the drawable's `rendered` semaphore.
     Result<void> Present(const Drawable& drawable);
     static Result<void> QueuePresent(std::shared_ptr<Drawable> drawable);
@@ -95,6 +97,7 @@ private:
     bool scaler_failed_ = false;
     // The swapchain's images take transfers; set as each is wrapped.
     std::atomic<bool> copyable_{false};
+    std::atomic<bool> shader_access_{false};
 
     std::mutex held_lock_;
     std::condition_variable held_changed_;

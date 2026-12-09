@@ -612,6 +612,7 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
             .Storage(disocclusion, 7, disocclusion_.view)
             .Sampler(disocclusion, kLinearBinding, linear);
         fi_cb(writes, disocclusion, 8);
+        const VkImageView output = inputs.output != VK_NULL_HANDLE ? inputs.output : output_.view;
         const VkDescriptorSet interpolate = sets[kFiInterpolate];
         writes.Texture(interpolate, 0, game_motion_x_.view)
             .Texture(interpolate, 1, game_motion_y_.view)
@@ -621,12 +622,12 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
             .Texture(interpolate, 5, color, color_layout)
             .Texture(interpolate, 6, disocclusion_.view)
             .Texture(interpolate, 7, inpainting_pyramid_.view)
-            .Storage(interpolate, 9, output_.view)
+            .Storage(interpolate, 9, output)
             .Sampler(interpolate, kLinearBinding, linear);
         counters(writes, interpolate, 8);
         fi_cb(writes, interpolate, 10);
         const VkDescriptorSet pyramid = sets[kFiInpaintingPyramid];
-        writes.Texture(pyramid, 0, output_.view);
+        writes.Texture(pyramid, 0, output);
         counters(writes, pyramid, 1);
         for (std::uint32_t mip = 0; mip < 12; ++mip) writes.Storage(pyramid, 2 + mip, Level(inpainting_pyramid_, mip));
         fi_cb(writes, pyramid, 15);
@@ -637,7 +638,7 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
             .Texture(inpaint, 2, inputs.presented != VK_NULL_HANDLE ? inputs.presented : color,
                      inputs.presented != VK_NULL_HANDLE ? inputs.presented_layout : color_layout)
             .Texture(inpaint, 3, color, color_layout)
-            .Storage(inpaint, 7, output_.view);
+            .Storage(inpaint, 7, output);
         fi_cb(writes, inpaint, 8);
         writes.Send(device_.device());
     }

@@ -32,6 +32,9 @@ struct FrameGenInputs {
     // UI is then kept as drawn rather than blended.
     VkImageView presented = VK_NULL_HANDLE;
     VkImageLayout presented_layout = VK_IMAGE_LAYOUT_GENERAL;
+    // Written instead of output(): display-size, sampled and storage, in
+    // GENERAL. Its alpha holds the inpainting weight at its own precision.
+    VkImageView output = VK_NULL_HANDLE;
     // Render-size depth.comp depth (R32F) and motion vectors in UV units
     // (RG16F), read only when `dilated` is empty.
     VkImageView depth = VK_NULL_HANDLE;
@@ -57,7 +60,7 @@ public:
     static const char* Unsupported(const graphics::VulkanDevice& device);
     ~FrameGen() override;
 
-    // Outside rendering. Writes output(), display-size RGBA16F in GENERAL.
+    // Outside rendering. Writes inputs.output, else output(), display-size RGBA16F in GENERAL.
     Result<void> Record(VkCommandBuffer commands, const FrameGenInputs& inputs);
     VkImageView output() const { return output_.view; }
     VkImage output_image() const { return output_.image; }

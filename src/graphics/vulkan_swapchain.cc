@@ -25,6 +25,31 @@ using perf::ActiveProfileTrace;
 using perf::TraceScope;
 
 constexpr std::uint32_t kNoExtent = std::numeric_limits<std::uint32_t>::max();
+
+// Frame generation reads the finished frame and writes the generated one in
+// place, with storage images that have no format in the shader; else it copies.
+VkImageUsageFlags GeneratedFrameUsage(VkPhysicalDevice physical, VkFormat format, VkImageUsageFlags supported) {
+    constexpr VkImageUsageFlags kWanted = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+    if ((supported & kWanted) != kWanted) return 0;
+    VkFormatProperties3 features{};
+    features.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3;
+    VkFormatProperties2 properties{};
+    properties.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2;
+    properties.pNext = &features;
+    vkGetPhysicalDeviceFormatProperties2(physical, format, &properties);
+    constexpr VkFormatFeatureFlags2 kNeeded =
+        VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT |
+        VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT | VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
+    if ((features.optimalTilingFeatures & kNeeded) != kNeeded) return 0;
+    VkImageFormatProperties limits{};
+    constexpr VkImageUsageFlags kTransfers = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    const VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (supported & kTransfers) | kWanted;
+    if (vkGetPhysicalDeviceImageFormatProperties(physical, format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, usage, 0,
+                                                 &limits) != VK_SUCCESS) {
+        return 0;
+    }
+    return kWanted;
+}
 // Long enough for a compositor to release an image, short enough that a
 // hidden window does not hang the render thread.
 
@@ -232,6 +257,9 @@ Result<bool> VulkanSwapchain::Rebuild() {
     info.imageExtent = extent;
     info.imageArrayLayers = 1;
     info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (capabilities.supportedUsageFlags & kOptionalUsage);
+    if (FrameGenerationOn()) {
+        info.imageUsage |= GeneratedFrameUsage(physical, format.format, capabilities.supportedUsageFlags);
+    }
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.preTransform = capabilities.currentTransform;
     info.compositeAlpha = PickCompositeAlpha(capabilities.supportedCompositeAlpha);

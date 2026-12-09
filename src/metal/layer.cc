@@ -376,6 +376,8 @@ std::shared_ptr<Layer::Drawable> Layer::Wrap(const graphics::VulkanSwapchain::Fr
     }
     constexpr VkImageUsageFlags kTransfers = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     copyable_.store((swapchain_->usage() & kTransfers) == kTransfers, std::memory_order_relaxed);
+    constexpr VkImageUsageFlags kShaders = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+    shader_access_.store((swapchain_->usage() & kShaders) == kShaders, std::memory_order_relaxed);
     auto drawable = std::make_shared<Drawable>();
     drawable->layer = shared_from_this();
     drawable->frame = frame;
