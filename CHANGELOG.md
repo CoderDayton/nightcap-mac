@@ -4,6 +4,11 @@ This file lists Nightcap Mac's releases.
 
 ## 0.2.1 - unreleased
 
+### Graphics
+
+- **No more stutter when moving:** Graphics memory the game lets go of is now freed on a background thread
+  instead of mid-frame, which stalled frames for 20-40 ms.
+
 ### Accounts
 
 - **Switching accounts restarts Nightcap:** Switching accounts or signing out in Roblox now restarts Nightcap

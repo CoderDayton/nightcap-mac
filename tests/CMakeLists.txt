@@ -772,6 +772,7 @@ if(TARGET Nightcap::Metal)
     metal/descriptor_cache_test.cc
     metal/draw_test.cc
     metal/encode_bench.cc
+    metal/freer_test.cc
     metal/large_buffer_test.cc
     metal/metal_test.cc
     metal/shader_test.cc)
