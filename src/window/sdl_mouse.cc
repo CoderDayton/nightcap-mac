@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "nightcap/graphics/surface_commits.h"
 
@@ -101,9 +102,28 @@ MouseSense SdlMouse::Sense() {
 
 // SDL warps the pointer to its own copy of it when relative mode ends, focus loss included. In relative mode a warp
 // only writes that copy; without keyboard focus it would move the real pointer.
-void SdlMouse::Hold(WindowPoint at) {
-    if (!relative_ || SDL_GetKeyboardFocus() != window_ || !SDL_GetWindowRelativeMouseMode(window_)) return;
+bool SdlMouse::Hold(WindowPoint at) {
+    if (!relative_ || SDL_GetKeyboardFocus() != window_) return true;
+    if (landing_) return Land(at);
+    if (SDL_GetWindowRelativeMouseMode(window_)) SDL_WarpMouseInWindow(window_, at.x, at.y);
+    return true;
+}
+
+bool SdlMouse::Unlocking() const {
+    return wayland_ && unlocked_ns_ != 0 && SDL_GetTicksNS() - unlocked_ns_ < kUnlockLandNs;
+}
+
+// Unlocked, a warp moves the real pointer once the old lock has lifted; one that lands on it is dropped.
+bool SdlMouse::Land(WindowPoint at) {
+    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
     SDL_WarpMouseInWindow(window_, at.x, at.y);
+    if (Unlocking()) return true;
+    landing_ = false;
+    if (SDL_SetWindowRelativeMouseMode(window_, true)) return true;
+    relative_ = false;
+    centered_ = false;
+    SDL_SetWindowMouseGrab(window_, false);
+    return false;
 }
 
 bool SdlMouse::Apply(const MouseOrder& order) {
@@ -133,9 +153,13 @@ bool SdlMouse::ApplyMode(const MouseOrder& order) {
     if (recentring) {
         const WindowSize size = Size();
         SDL_WarpMouseInWindow(window_, size.width / 2.0F, size.height / 2.0F);
-        if (relative_) {
+        if (relative_ && !landing_) {
             SDL_SetWindowRelativeMouseMode(window_, false);
-            if (!SDL_SetWindowRelativeMouseMode(window_, true)) {
+            // Only a lock moving to the centre waits; repeats and resizes lock again at once.
+            if (wayland_ && !centered_) {
+                unlocked_ns_ = SDL_GetTicksNS();
+                landing_ = true;
+            } else if (!SDL_SetWindowRelativeMouseMode(window_, true)) {
                 relative_ = false;
                 centered_ = false;
                 SDL_SetWindowMouseGrab(window_, false);
@@ -149,10 +173,17 @@ bool SdlMouse::ApplyMode(const MouseOrder& order) {
         SDL_SetWindowMouseGrab(window_, false);
     }
     if (order.relative != relative_) {
-        if (!SDL_SetWindowRelativeMouseMode(window_, order.relative) && order.relative) {
-            SDL_SetWindowMouseGrab(window_, false);
-            centered_ = false;
-            return false;
+        if (order.relative && order.center && Unlocking()) {
+            landing_ = true;
+        } else if (!order.relative && std::exchange(landing_, false)) {
+            // Relative mode is already off.
+        } else {
+            if (!SDL_SetWindowRelativeMouseMode(window_, order.relative) && order.relative) {
+                SDL_SetWindowMouseGrab(window_, false);
+                centered_ = false;
+                return false;
+            }
+            if (!order.relative) unlocked_ns_ = SDL_GetTicksNS();
         }
         relative_ = order.relative;
     }

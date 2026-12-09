@@ -39,6 +39,17 @@ TEST_F(MouseGrabTest, FollowsNativeMouseLockState) {
     EXPECT_FALSE(rig.grabbed());
 }
 
+TEST_F(MouseGrabTest, ALockTheDeviceCanNoLongerHoldIsReleased) {
+    Focus();
+    rig.client.lock.center = true;
+    ASSERT_TRUE(rig.grab.Tick());
+    ASSERT_TRUE(rig.grabbed());
+    rig.mouse.hold_fails = true;
+    rig.grab.Pin();
+    EXPECT_FALSE(rig.grabbed());
+    EXPECT_FALSE(rig.centered());
+}
+
 TEST_F(MouseGrabTest, UnfocusedTicksNeverGrab) {
     rig.client.lock.center = true;
     rig.grab.Tick();

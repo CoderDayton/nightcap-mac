@@ -48,17 +48,27 @@ public:
 
     bool Apply(const MouseOrder& order) override;
     MouseSense Sense() override;
-    void Hold(WindowPoint at) override;
+    bool Hold(WindowPoint at) override;
 
 private:
+    // KWin lifts a pointer lock with the window's pending commit but applies a warp at once, so a centre warp
+    // right after an unlock can land on the old lock and be dropped. On Wayland a centre lock waits this long
+    // after an unlock, warping on every pass, before it locks again.
+    static constexpr std::uint64_t kUnlockLandNs = 100'000'000;
+
     WindowSize Size();
     bool ApplyMode(const MouseOrder& order);
     void ApplyCursor(const MouseOrder& order);
+    bool Unlocking() const;
+    bool Land(WindowPoint at);
 
     SDL_Window* window_;
     bool wayland_;
     bool relative_ = false;
     bool centered_ = false;
+    // Relative mode wanted but held off until the last unlock has landed.
+    bool landing_ = false;
+    std::uint64_t unlocked_ns_ = 0;
     SDL_Cursor* shown_ = nullptr;
     SdlCursorCache cursors_;
 };

@@ -272,7 +272,12 @@ bool MouseGrab::FocusLost() { return Step(GrabEvent{GrabCause::kFocusLost, std::
 bool MouseGrab::PointerEntered() { return Step(GrabEvent{GrabCause::kPointerEntered, AskClient(), {}}); }
 
 void MouseGrab::Pin() {
-    if (const std::optional<WindowPoint> at = policy_.RestsAt()) device_.Hold(*at);
+    const std::optional<WindowPoint> at = policy_.RestsAt();
+    if (!at || device_.Hold(*at)) return;
+    GrabPlan lost;
+    lost.order = MouseOrder{};
+    lost.ms = clock_.now_ms();
+    if (policy_.Settle(lost, false).grab_ended) std::fputs("  [input] SDL relative pointer capture released\n", stderr);
 }
 
 bool MouseGrab::Shutdown() {

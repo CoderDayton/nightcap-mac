@@ -235,5 +235,83 @@ TEST_F(MouseGrabSdlTest, ANativeLockHoldsThePointerAtTheCentre) {
     EXPECT_NEAR(y, kWindowY + kHeight / 2, 1);
 }
 
+// KWin applies an unlock with the window's pending commit but a warp at once, so a centre warp right after an
+// unlock can be dropped. On Wayland the pointer is locked again only once the unlock has had time to land.
+class WaylandMouseGrabSdlTest : public MouseGrabSdlTest {
+protected:
+    void SetUp() override {
+        MouseGrabSdlTest::SetUp();
+        if (IsSkipped() || HasFatalFailure()) return;
+        // Earlier tests can end with the right button still down.
+        Right(false);
+        Dispatch();
+        grab_.reset();
+        mouse_ = std::make_unique<SdlMouse>(window_, true);
+        grab_ = std::make_unique<MouseGrab>(*mouse_, GrabClock{&Frames, &Millis});
+        ASSERT_TRUE(grab_->AttachLockQuery(&Pans::Query, &client_));
+        grab_->SetInGame(true);
+        grab_->FocusGained();
+        Dispatch();
+    }
+
+    void TearDown() override {
+        if (display_ != nullptr) Right(false);
+        MouseGrabSdlTest::TearDown();
+    }
+
+    void ExpectLockedAtTheCentre() {
+        Dispatch(40);
+        EXPECT_TRUE(SDL_GetWindowRelativeMouseMode(window_));
+        int x = 0, y = 0;
+        Where(&x, &y);
+        EXPECT_NEAR(x, kWindowX + kWidth / 2, 1);
+        EXPECT_NEAR(y, kWindowY + kHeight / 2, 1);
+    }
+};
+
+TEST_F(WaylandMouseGrabSdlTest, ShiftLockDuringADragLocksAgainOnlyOnceTheOldLockLifts) {
+    Drag();
+    ASSERT_TRUE(SDL_GetWindowRelativeMouseMode(window_));
+    client_.lock.current_position = false;
+    client_.lock.center = true;
+    Dispatch(1);
+    ASSERT_TRUE(grab_->shown().centered);
+    EXPECT_FALSE(SDL_GetWindowRelativeMouseMode(window_));
+    ExpectLockedAtTheCentre();
+}
+
+TEST_F(WaylandMouseGrabSdlTest, ShiftLockRightAfterADragLocksAgainOnlyOnceTheOldLockLifts) {
+    Drag();
+    client_.lock.current_position = false;
+    Right(false);
+    Dispatch(1);
+    ASSERT_FALSE(grabbed());
+    client_.lock.center = true;
+    Dispatch(1);
+    ASSERT_TRUE(grab_->shown().centered);
+    EXPECT_FALSE(SDL_GetWindowRelativeMouseMode(window_));
+    ExpectLockedAtTheCentre();
+}
+
+TEST_F(WaylandMouseGrabSdlTest, ShiftLockFromAFreeCursorLocksAtOnce) {
+    client_.lock.center = true;
+    Dispatch(1);
+    ASSERT_TRUE(grab_->shown().centered);
+    EXPECT_TRUE(SDL_GetWindowRelativeMouseMode(window_));
+}
+
+TEST_F(WaylandMouseGrabSdlTest, RepeatingACentreLockKeepsItLocked) {
+    client_.lock.center = true;
+    Dispatch(1);
+    ASSERT_TRUE(SDL_GetWindowRelativeMouseMode(window_));
+    MouseOrder repeat;
+    repeat.relative = true;
+    repeat.center = true;
+    repeat.cursor = CursorShape::kHidden;
+    repeat.recentre = true;
+    ASSERT_TRUE(mouse_->Apply(repeat));
+    EXPECT_TRUE(SDL_GetWindowRelativeMouseMode(window_));
+}
+
 }
 }
