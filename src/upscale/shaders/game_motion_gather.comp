@@ -1,0 +1,135 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The game's motion and depth for the frame halfway between two, gathered:
+// each pixel finds the pixels whose half motion lands on it by fixed point
+// iteration (Bowles et al. 2012, "Iterative Image Warping"), where FSR 3.1's
+// reconstruct-previous-depth and game-motion passes scatter every pixel to
+// four neighbours with atomics. Packing, priorities and depth conversion are
+// FSR 3.1's own, from its headers.
+
+#version 450
+
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_DILATED_MOTION_VECTORS 0
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_DILATED_DEPTH 1
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_PREVIOUS_INTERPOLATION_SOURCE 2
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_CURRENT_INTERPOLATION_SOURCE 3
+// Only for the header's scatter, which this never calls.
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_DISTORTION_FIELD 4
+#define FFX_FRAMEINTERPOLATION_BIND_UAV_GAME_MOTION_VECTOR_FIELD_X 5
+#define FFX_FRAMEINTERPOLATION_BIND_UAV_GAME_MOTION_VECTOR_FIELD_Y 6
+#define FFX_FRAMEINTERPOLATION_BIND_CB_FRAMEINTERPOLATION 7
+#define FFX_FRAMEINTERPOLATION_BIND_UAV_RECONSTRUCTED_DEPTH_INTERPOLATED_FRAME 8
+
+#include "frameinterpolation/ffx_frameinterpolation_callbacks_glsl.h"
+#include "frameinterpolation/ffx_frameinterpolation_common.h"
+#include "frameinterpolation/ffx_frameinterpolation_game_motion_vector_field.h"
+
+// motion_tiles.comp's: per 16x16 tile, xy the fastest motion, zw the slowest.
+layout(binding = 9) uniform texture2D r_motion_tiles;
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int kIterations = 3;
+const int kTile = 16;
+
+struct Candidate {
+    ivec2 pixel;
+    vec2 half_motion;
+    float depth;
+    bool lands;
+};
+
+ivec2 PixelAt(vec2 uv) { return clamp(ivec2(uv * vec2(RenderSize())), ivec2(0), RenderSize() - 1); }
+
+// From `seed`, the pixel q with q + motion(q) / 2 = uv, if the iteration
+// reaches one within the pixel footprint FSR 3.1's scatter writes to.
+Candidate Solve(vec2 uv, vec2 seed) {
+    vec2 x = seed;
+    for (int i = 0; i < kIterations; ++i) x = uv - LoadDilatedMotionVector(PixelAt(x)) * 0.5;
+    Candidate c;
+    c.pixel = PixelAt(x);
+    c.half_motion = LoadDilatedMotionVector(c.pixel) * 0.5;
+    c.depth = LoadDilatedDepth(c.pixel);
+    const vec2 miss = abs(((vec2(c.pixel) + 0.5) / vec2(RenderSize()) + c.half_motion - uv) * vec2(RenderSize()));
+    c.lands = all(lessThan(miss, vec2(1.0)));
+    return c;
+}
+
+// Standard depth: nearer is smaller.
+bool Nearer(float a, float b) { return a < b; }
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, RenderSize()))) return;
+    const vec2 size = vec2(RenderSize());
+    const vec2 uv = (vec2(pixel) + 0.5) / size;
+
+    // A pixel landing here moved by its own motion, by the fastest nearby (a
+    // near object sliding over) or by the slowest (the background).
+    const ivec2 tile = pixel / kTile;
+    const ivec2 last_tile = textureSize(r_motion_tiles, 0) - 1;
+    vec2 fastest = vec2(0.0);
+    vec2 slowest = vec2(0.0);
+    float fastest_speed = -1.0;
+    float slowest_speed = 1.0e30;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            const vec4 t = texelFetch(r_motion_tiles, clamp(tile + ivec2(x, y), ivec2(0), last_tile), 0);
+            const float fast = dot(t.xy * size, t.xy * size);
+            const float slow = dot(t.zw * size, t.zw * size);
+            if (fast > fastest_speed) {
+                fastest = t.xy;
+                fastest_speed = fast;
+            }
+            if (slow < slowest_speed) {
+                slowest = t.zw;
+                slowest_speed = slow;
+            }
+        }
+    }
+    const vec2 seeds[3] = vec2[](LoadDilatedMotionVector(pixel), fastest, slowest);
+
+    Candidate nearest;
+    Candidate farthest;
+    bool landed = false;
+    bool any_candidate = false;
+    for (int i = 0; i < 3; ++i) {
+        const Candidate c = Solve(uv, uv - seeds[i] * 0.5);
+        if (!any_candidate || Nearer(farthest.depth, c.depth)) farthest = c;
+        any_candidate = true;
+        if (c.lands && (!landed || Nearer(c.depth, nearest.depth))) {
+            nearest = c;
+            landed = true;
+        }
+    }
+
+    if (landed) {
+        const float view_depth = ConvertFromDeviceDepthToViewSpace(nearest.depth);
+        const uint high = getPriorityFactorFromViewSpaceDepth(view_depth);
+        const vec2 source_uv = (vec2(nearest.pixel) + 0.5) / size;
+        const vec2 rect_start = vec2(InterpolationRectBase()) / vec2(DisplaySize());
+        const vec2 letterbox = vec2(InterpolationRectSize()) / vec2(DisplaySize());
+        const vec2 in_rect = rect_start + source_uv * letterbox;
+        const vec2 previous_uv = in_rect + nearest.half_motion * 2.0 * letterbox;
+        const float previous_luma = 0.001 + RawRGBToLuminance(SamplePreviousBackbuffer(previous_uv).xyz);
+        const float current_luma = 0.001 + RawRGBToLuminance(SampleCurrentBackbuffer(in_rect).xyz);
+        const uint low = uint(round(MinDividedByMax(previous_luma, current_luma) * PRIORITY_LOW_MAX)) *
+                         uint(IsUvInside(previous_uv));
+        const uvec2 packed = PackVectorFieldEntries(true, high, low, nearest.half_motion);
+        StoreGameMotionVectorFieldX(pixel, packed.x);
+        StoreGameMotionVectorFieldY(pixel, packed.y);
+        StoreReconstructedDepthInterpolatedFrame(pixel, nearest.depth);
+        return;
+    }
+    // Uncovered behind something moving: the background's motion, as FSR
+    // 3.1's secondary vectors give it, with their reversed depth priority.
+    const uint high = max(1u, PRIORITY_HIGH_MAX - getPriorityFactorFromViewSpaceDepth(
+                                                      ConvertFromDeviceDepthToViewSpace(farthest.depth)));
+    const uvec2 packed = PackVectorFieldEntries(false, high, 0u, farthest.half_motion);
+    StoreGameMotionVectorFieldX(pixel, packed.x);
+    StoreGameMotionVectorFieldY(pixel, packed.y);
+}

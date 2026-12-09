@@ -30,6 +30,7 @@ constexpr Check kKeepsSharpening[] = {
     {"graphics.anti_aliasing", Test::kEqual, "taa"},
     {"graphics.anti_aliasing", Test::kEqual, "smaa"}};
 constexpr Check kNoUpscaler[] = {{"graphics.upscaler", Test::kEqual, ""}};
+constexpr Check kNeedsMetal[] = {{"graphics.renderer", Test::kNotEqual, "opengl"}};
 constexpr Check kOwnTitleBar[] = {{"launcher.system_title_bar", Test::kOff, ""}};
 constexpr Check kLeavesAfterPlay[] = {{"launcher.after_play", Test::kNotEqual, "keep"}};
 constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"smaa", "SMAA"}, {"taa", "TAA"}};
@@ -152,6 +153,17 @@ std::vector<Setting> Rows() {
             "• FIFO: the same as VSync on\n"
             "• Mailbox: no tearing, low delay\n"
             "• Immediate: least delay, but the picture can tear"),
+        {.key = "graphics.frame_generation",
+         .control = Control::kToggle,
+         .label = "Frame generation",
+         .help = "Shows a generated frame between each two the game draws, so the frames on screen roughly double. "
+                 "Menus and text come from the real frame.",
+         .tip = "Roughly doubles the frames you see by making one\n"
+                "between each two the game draws.\n"
+                "It pauses on its own when it wouldn't add frames.\n"
+                "Applies the next time the game starts.",
+         .active_when_any = kNeedsMetal,
+         .inactive_reason = "Needs the Metal renderer"},
         {.key = "graphics.anti_aliasing",
          .control = Control::kChoice,
          .label = "Anti-aliasing",

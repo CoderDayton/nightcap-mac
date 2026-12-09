@@ -9,6 +9,7 @@
 #include <cstring>
 #include <span>
 
+#include "ffx_shared.h"
 #include "shaders.inc"
 #include "vulkan_parts.h"
 
@@ -100,8 +101,6 @@ static_assert(sizeof(InputsPush) == 96);
 // The SPD constants sit apart from the main block, at the largest offset
 // alignment Vulkan allows.
 constexpr VkDeviceSize kSpdAt = 256;
-// The client's near plane, as SGSR 2 takes it too.
-constexpr float kNear = 0.1F;
 constexpr float kStudsToMeters = 0.28F;
 
 constexpr VkImageSubresourceRange kWhole{VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, 1};
@@ -275,7 +274,6 @@ Result<void> Fsr3::RecordPasses(VkCommandBuffer commands, const SceneInputs& inp
     frame_index_ = reset ? 0.0F : frame_index_ + 1.0F;
 
     const float tan_half_x = inputs.camera.tan_half_fov_x;
-    const float aspect = static_cast<float>(render.width) / static_cast<float>(render.height);
     Constants constants{};
     constants.render[0] = constants.previous_render[0] = constants.max_render[0] =
         static_cast<std::int32_t>(render.width);
@@ -285,11 +283,8 @@ Result<void> Fsr3::RecordPasses(VkCommandBuffer commands, const SceneInputs& inp
         static_cast<std::int32_t>(display.width);
     constants.upscale[1] = constants.previous_upscale[1] = constants.max_upscale[1] =
         static_cast<std::int32_t>(display.height);
-    // Infinite far plane, 0 near: view depth = [1] / (depth - [0]).
-    constants.device_to_view_depth[0] = 1.0F + FLT_EPSILON;
-    constants.device_to_view_depth[1] = -kNear - FLT_EPSILON;
-    constants.device_to_view_depth[2] = tan_half_x;
-    constants.device_to_view_depth[3] = tan_half_x / aspect;
+    const std::array<float, 4> to_view = ffx::DeviceToViewDepth(tan_half_x, render);
+    std::memcpy(constants.device_to_view_depth, to_view.data(), sizeof constants.device_to_view_depth);
     constants.jitter[0] = inputs.camera.jitter[0];
     constants.jitter[1] = inputs.camera.jitter[1];
     constants.previous_jitter[0] = previous_jitter_[0];
@@ -313,11 +308,11 @@ Result<void> Fsr3::RecordPasses(VkCommandBuffer commands, const SceneInputs& inp
     constants.min_disocclusion_accumulation = -1.0F / 3.0F;
     std::memcpy(frame.mapped, &constants, sizeof constants);
 
-    // SPD's tiles of 64 pixels over the render size.
-    const std::uint32_t spd_x = (render.width - 1) / 64 + 1;
-    const std::uint32_t spd_y = (render.height - 1) / 64 + 1;
+    const ffx::Spd tiles = ffx::SpdSetup(render);
+    const std::uint32_t spd_x = tiles.groups_x;
+    const std::uint32_t spd_y = tiles.groups_y;
     SpdConstants spd{};
-    spd.mips = std::min(static_cast<std::uint32_t>(std::bit_width(std::max(render.width, render.height))) - 1, 12U);
+    spd.mips = tiles.mips;
     spd.work_groups = spd_x * spd_y;
     spd.render[0] = render.width;
     spd.render[1] = render.height;

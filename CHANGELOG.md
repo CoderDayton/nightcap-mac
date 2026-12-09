@@ -4,6 +4,14 @@ This file lists Nightcap Mac's releases.
 
 ## 0.1.3 - unreleased
 
+### Graphics
+
+- **Frame generation (Settings > Graphics > Frame rate):** Nightcap shows a frame made between each two the
+  game draws, so the frames on screen roughly double. It works with or without an upscaler. Menus and other UI
+  stay sharp because they come from the real frame. When it would show fewer frames than it adds, it first
+  works out motion at half size; if that still isn't enough, or the game falls under 60 real frames a second,
+  it pauses. It stays off in VR.
+
 ### Mouse
 
 - **The cursor stays visible in first person with System cursor on:** The desktop cursor sits at the centre of the

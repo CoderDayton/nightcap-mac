@@ -1,0 +1,35 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Frame generation's motion vectors without an upscaler: where each pixel was
+// last frame by the camera's motion alone, from depth.comp's depth.
+
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Conventional device depth (0 near).
+layout(binding = 0) uniform sampler2D depth;
+// UV units: uv + motion is where the pixel was last frame.
+layout(binding = 1, rg16f) uniform writeonly image2D motion;
+
+layout(push_constant) uniform Inputs {
+  // This frame's clip space (NDC y up) to last frame's.
+  mat4 clip_to_previous;
+  uvec2 render;
+} p;
+
+void main() {
+  const uvec2 pixel = gl_GlobalInvocationID.xy;
+  if (any(greaterThanEqual(pixel, p.render))) return;
+  const ivec2 at = ivec2(pixel);
+  const vec2 uv = (vec2(pixel) + 0.5) / vec2(p.render);
+  const float own_depth = texelFetch(depth, at, 0).r;
+  const vec4 previous = p.clip_to_previous * vec4(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, own_depth, 1.0);
+  vec2 moved = vec2(0.0);
+  if (abs(previous.w) > 1.0e-6) {
+    const vec2 ndc = previous.xy / previous.w;
+    moved = vec2(0.5 * ndc.x + 0.5, 0.5 - 0.5 * ndc.y) - uv;
+  }
+  imageStore(motion, at, vec4(moved, 0.0, 0.0));
+}

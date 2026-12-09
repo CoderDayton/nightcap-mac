@@ -130,6 +130,8 @@ public:
     virtual bool IsLive(std::uint64_t generation) = 0;
     // A submit that waits on the image's acquire semaphore signals `value` on `timeline`.
     virtual void Waited(VkSemaphore /*acquired*/, VkSemaphore /*timeline*/, std::uint64_t /*value*/) {}
+    // Whether its images can be copied from and to. Never blocks.
+    virtual bool Copyable() { return false; }
 };
 
 class Texture final : public std::enable_shared_from_this<Texture> {

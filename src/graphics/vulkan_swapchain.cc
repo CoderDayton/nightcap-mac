@@ -25,6 +25,31 @@ using perf::ActiveProfileTrace;
 using perf::TraceScope;
 
 constexpr std::uint32_t kNoExtent = std::numeric_limits<std::uint32_t>::max();
+
+// Frame generation reads the finished frame and writes the generated one in
+// place, with storage images that have no format in the shader; else it copies.
+VkImageUsageFlags GeneratedFrameUsage(VkPhysicalDevice physical, VkFormat format, VkImageUsageFlags supported) {
+    constexpr VkImageUsageFlags kWanted = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+    if ((supported & kWanted) != kWanted) return 0;
+    VkFormatProperties3 features{};
+    features.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3;
+    VkFormatProperties2 properties{};
+    properties.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2;
+    properties.pNext = &features;
+    vkGetPhysicalDeviceFormatProperties2(physical, format, &properties);
+    constexpr VkFormatFeatureFlags2 kNeeded =
+        VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT |
+        VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT | VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
+    if ((features.optimalTilingFeatures & kNeeded) != kNeeded) return 0;
+    VkImageFormatProperties limits{};
+    constexpr VkImageUsageFlags kTransfers = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    const VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (supported & kTransfers) | kWanted;
+    if (vkGetPhysicalDeviceImageFormatProperties(physical, format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, usage, 0,
+                                                 &limits) != VK_SUCCESS) {
+        return 0;
+    }
+    return kWanted;
+}
 // Long enough for a compositor to release an image, short enough that a
 // hidden window does not hang the render thread.
 
@@ -226,12 +251,16 @@ Result<bool> VulkanSwapchain::Rebuild() {
     VkSwapchainCreateInfoKHR info{};
     info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
     info.surface = surface_;
-    info.minImageCount = SwapchainImageCount(capabilities.minImageCount, capabilities.maxImageCount);
+    info.minImageCount = SwapchainImageCount(capabilities.minImageCount, capabilities.maxImageCount,
+                                             FrameGenerationOn() ? kGeneratedFrameImages : 0);
     info.imageFormat = format.format;
     info.imageColorSpace = format.colorSpace;
     info.imageExtent = extent;
     info.imageArrayLayers = 1;
     info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (capabilities.supportedUsageFlags & kOptionalUsage);
+    if (FrameGenerationOn()) {
+        info.imageUsage |= GeneratedFrameUsage(physical, format.format, capabilities.supportedUsageFlags);
+    }
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.preTransform = capabilities.currentTransform;
     info.compositeAlpha = PickCompositeAlpha(capabilities.supportedCompositeAlpha);
@@ -299,9 +328,13 @@ std::uint32_t VulkanSwapchain::hold_limit() const {
     return images > surface_min_images_ ? images - surface_min_images_ + 1 : 1;
 }
 
-Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint64_t timeout_ns) {
+Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint64_t timeout_ns, bool may_rebuild) {
     // Twice: an out-of-date swapchain is rebuilt once and tried again.
     for (int attempt = 0; attempt < 2; ++attempt) {
+        if (!may_rebuild && (surface_lost_.load(std::memory_order_acquire) || stale_.load(std::memory_order_acquire) ||
+                             swapchain_ == VK_NULL_HANDLE)) {
+            return std::nullopt;
+        }
         if (surface_lost_.load(std::memory_order_acquire)) NIGHTCAP_TRY_VOID(ReplaceSurface());
         if (stale_.load(std::memory_order_acquire) || swapchain_ == VK_NULL_HANDLE) {
             NIGHTCAP_TRY(built, Rebuild());

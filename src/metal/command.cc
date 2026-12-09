@@ -17,6 +17,7 @@
 #include "gpu_timing.h"
 #include "nightcap/perf/trace.h"
 #include "nightcap/graphics/pacing.h"
+#include "nightcap/graphics/vulkan_present_mode.h"
 
 namespace nightcap::metal {
 
@@ -454,7 +455,7 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
     recorded.has_stencil = pass.stencil.texture != nullptr;
     recorded.area = area;
     state_->scene = {};
-    if (SceneUpscaling() || SceneSharpening() || SceneSmaa()) {
+    if (SceneUpscaling() || SceneSharpening() || SceneSmaa() || graphics::FrameGenerationOn()) {
         state_->scene.color = pass.colors[0].texture;
         state_->scene.depth = pass.depth.texture;
         state_->scene.area = area;
@@ -534,6 +535,8 @@ void CommandBuffer::EndRenderPass() {
     }
     state_->StopRendering();
     const State::Held held = state_->HoldDrawables();
+    // A screen pass without UI: its scene is all of it.
+    if (held.live && !state_->broken) TakeHudless();
     if (state_->trace.on()) {
         state_->trace.Stop(state_->submission.recording.commands);
         state_->trace.End(pass.reads.items());
@@ -773,6 +776,10 @@ Result<void> CommandBuffer::Commit() {
     EndRenderPass();
     const bool runnable = held.live && !state_->broken;
     const std::shared_ptr<const CommitHook> hook = std::move(state_->commit_hook);
+    // Not in VR, whose frames go through the commit hook.
+    if (graphics::FrameGenerationOn() && !presents.empty()) {
+        GenerateFrame(*presents.front(), runnable && hook == nullptr && presents.size() == 1);
+    }
     if (hook != nullptr && runnable && hook->record) {
         FrameRecording recording(commands, state_.get());
         hook->record(recording);
@@ -797,6 +804,11 @@ Result<void> CommandBuffer::Commit() {
     };
     for (const auto& texture : state_->touched) wait_for(*texture);
     for (const std::shared_ptr<Layer::Drawable>& drawable : presents) {
+        // Its spare was touched, so the loop above waits for it to be acquired.
+        if (const std::shared_ptr<Layer::Drawable>& generated = drawable->generated) {
+            state_->Transition(commands, *generated->texture, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+            signals.push_back(semaphore(generated->frame.rendered));
+        }
         state_->Transition(commands, *drawable->texture, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         wait_for(*drawable->texture);
         signals.push_back(semaphore(drawable->frame.rendered));
@@ -886,6 +898,11 @@ Result<void> CommandBuffer::Commit() {
         for (std::shared_ptr<Layer::Drawable>& drawable : presents) {
             if (Result<void> earlier = Layer::QueuePresent(std::move(drawable)); !earlier && outcome)
                 outcome = std::move(earlier);
+        }
+    } else {
+        // A spare taken for a generated frame would otherwise stay acquired, and there are only two.
+        for (const std::shared_ptr<Layer::Drawable>& drawable : presents) {
+            if (drawable->generated != nullptr) drawable->layer->Abandon(*drawable->generated);
         }
     }
     presents.clear();

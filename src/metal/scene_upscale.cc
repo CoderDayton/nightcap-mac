@@ -16,7 +16,9 @@
 
 #include "command_state.h"
 #include "gpu_timing.h"
+#include "nightcap/graphics/vulkan_present_mode.h"
 #include "nightcap/metal/upscale.h"
+#include "nightcap/upscale/frame_gen.h"
 #include "nightcap/upscale/smaa.h"
 #include "nightcap/upscale/upscaler.h"
 
@@ -40,8 +42,9 @@ std::string g_skipped;
 constexpr std::uint32_t kGiveUpAfter = 600;
 
 // The client's per-frame shader constants ("Globals"): its vertex shaders
-// take them at buffer 0, a 976-byte block whose first matrix is the camera's
-// view-projection, with the camera's position at byte 176.
+// take them at buffer 0, a block whose first matrix is the camera's
+// view-projection, with the camera's position at byte 176. It was 976 bytes
+// until 0.750 appended a field (992); new fields go at the end.
 constexpr std::uint32_t kGlobalsSize = 976;
 constexpr std::size_t kCameraPositionAt = 176;
 
@@ -173,7 +176,7 @@ std::optional<upscale::Camera> ReadCamera(const RenderPipeline& pipeline, const 
         }
     }
     const air::Argument* const globals = pipeline.vertex_buffer_zero();
-    if (globals == nullptr || globals->buffer_size != kGlobalsSize || globals->type_name != "CB0") {
+    if (globals == nullptr || globals->buffer_size < kGlobalsSize || globals->type_name != "CB0") {
         if (miss.why == nullptr) miss.why = "no draw's vertex shader took Globals";
         return std::nullopt;
     }
@@ -181,7 +184,7 @@ std::optional<upscale::Camera> ReadCamera(const RenderPipeline& pipeline, const 
         miss.why = "Globals was unbound";
     } else if (bound.buffer->contents() == nullptr) {
         miss.why = "Globals is in a private buffer";
-    } else if (bound.offset + kGlobalsSize > bound.buffer->length()) {
+    } else if (bound.offset + globals->buffer_size > bound.buffer->length()) {
         miss.why = "Globals runs past the end of its buffer";
         miss.offset = bound.offset;
         miss.length = bound.buffer->length();
@@ -269,7 +272,17 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
             frame_scene_.reset();
             last_opaque_copies_ = std::exchange(opaque_copies_, 0);
         }
-        if (!pass.upscaled && pass.first_sampled.width != 0) {
+        if (graphics::FrameGenerationOn() && !(SceneUpscaling() || SceneSharpening() || SceneSmaa()) &&
+            !pass.generation_tried) {
+            // Once per reason, as it changes.
+            static std::atomic<const char*> told{nullptr};
+            const char* why = pass.generation_miss != nullptr ? pass.generation_miss : "no draw sampled a texture";
+            if (told.exchange(why, std::memory_order_relaxed) != why) {
+                std::fprintf(stderr, "[framegen] waiting: %s (first sampled %s); %s\n", why,
+                             Size(pass.first_sampled).c_str(), Describe().c_str());
+            }
+        }
+        if (!pass.upscaled && pass.first_sampled.width != 0 && (SceneUpscaling() || SceneSharpening() || SceneSmaa())) {
             // Jitter only helps a frame the upscaler shows; the client's stretch would shake.
             engaged_.store(false, std::memory_order_relaxed);
             Skipped("no screen draw sampled the 3D scene (the first sampled a " + Size(pass.first_sampled) +
@@ -278,10 +291,13 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
         return;
     }
     if (pass.color == nullptr) return;
-    // Sharpening alone and anti-aliasing take the 3D pass at full size and
-    // ignore scaled ones, which only upscaling has use for or gives up over.
+    // Sharpening alone, anti-aliasing and frame generation without an
+    // upscaler take the 3D pass at full size and ignore scaled ones, which
+    // only upscaling has use for or gives up over.
     const bool scaled = Smaller(pass.drawn, pass.area);
-    if (scaled == (SceneSharpening() || SceneAntiAliasing() || SceneSmaa())) return;
+    const bool full_size =
+        SceneSharpening() || SceneAntiAliasing() || SceneSmaa() || (!SceneUpscaling() && graphics::FrameGenerationOn());
+    if (scaled == full_size) return;
     // Only frames that drew the 3D world count: menus and loading screens
     // are scaled too, and have nothing for the upscaler.
     if (scaled && pass.camera && scaled_since_swap_.fetch_add(1, std::memory_order_relaxed) + 1 == kGiveUpAfter) {
@@ -644,8 +660,9 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     PassScene& scene = state.scene;
     const bool smaa = SceneSmaa();
     const bool sharpen = !smaa && SceneSharpening();
-    if ((!SceneUpscaling() && !sharpen && !smaa) || scene.upscaled || scene.color == nullptr ||
-        !scene.color->is_drawable()) {
+    const bool effect = SceneUpscaling() || sharpen || smaa;
+    if ((!effect && (!graphics::FrameGenerationOn() || scene.generation_tried)) || scene.upscaled ||
+        scene.color == nullptr || !scene.color->is_drawable()) {
         return nullptr;
     }
     // The client's upscale draw is not always the screen's first: a frame can
@@ -659,22 +676,35 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     if (scene.first_sampled.width == 0) scene.first_sampled = size;
     // One lock a screen pass; then only the draw that can be the scene's takes it.
     if (!scene.match) scene.match = upscaler.Candidates();
-    if (!scene.match->Fits(source.get(), size)) return nullptr;
+    if (!scene.match->Fits(source.get(), size)) {
+        scene.generation_miss = scene.match->any ? "no draw sampled the 3D scene" : "no 3D pass had a camera and depth";
+        return nullptr;
+    }
     const std::optional<VkExtent2D> drawn = upscaler.Drawn(*source);
     std::optional<SceneUpscaler::Scene> frame = drawn ? upscaler.SceneOf(*drawn) : std::nullopt;
     // Post-processing can fill all of a target the scene drew part of.
     if (!frame) frame = upscaler.SceneSized(size);
-    if (!frame) return nullptr;
+    if (!frame) {
+        scene.generation_miss = "the 3D scene's depth was gone";
+        return nullptr;
+    }
     const VkExtent2D render = frame->extent;
     const Viewport& v = state.render.viewport;
     const VkExtent2D display{
         static_cast<std::uint32_t>(std::lround(v.width)), static_cast<std::uint32_t>(std::lround(v.height))};
-    const bool full_size = sharpen || smaa || SceneAntiAliasing();
+    const bool full_size = !effect || sharpen || smaa || SceneAntiAliasing();
     if (full_size ? !Same(display, render) : (display.width <= render.width || display.height <= render.height)) {
+        scene.generation_miss = "the draw that sampled the 3D scene was not its size";
         return nullptr;
     }
 
     const std::lock_guard guard(upscaler.lock());
+    if (!effect) {
+        scene.generation_tried = true;
+        scene.hudless_due = upscaler.WantsGeneration(nullptr, render, display, upscaler.history().Next(frame->camera),
+                                                     frame->depth, *scene.color);
+        return nullptr;
+    }
     upscaler.NoteShownImage(frame->color.lock() == source);
     // SMAA reads all of its picture, so one the 3D pass only part filled would smear stale pixels in.
     if (smaa && !Same(size, render)) {
@@ -711,6 +741,7 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     }
     gpu_timing::Write(commands, timing, gpu_timing::kUpscaleStart);
     Result<void> done;
+    std::optional<upscale::Reprojection> generation_camera;
     if (smaa) {
         state.Transition(commands, *source, ShaderImageLayout(*source));
         if (step) step("smaa");
@@ -780,6 +811,13 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
                               return chosen->Draw(commands, target, viewport, scissor);
                           });
         }
+        generation_camera = inputs.camera;
+    }
+    if (done && graphics::FrameGenerationOn()) {
+        // The upscaler moved the camera history on; the other effects leave it to frame generation.
+        scene.hudless_due = upscaler.WantsGeneration(
+            chosen, render, display, generation_camera ? *generation_camera : upscaler.history().Next(frame->camera),
+            frame->depth, *scene.color);
     }
     if (step) step(nullptr);
     gpu_timing::Write(commands, timing, gpu_timing::kUpscaleEnd);
@@ -805,6 +843,8 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     std::shared_ptr<Texture> replaced = source;
     SetTexture(air::Stage::kFragment, 0, *shown);
     if (Result<VkCommandBuffer> again = PrepareDraw(primitive, true); !again) {
+        // The scene is not drawn to the screen, so there is nothing to copy.
+        scene.hudless_due = false;
         SetTexture(air::Stage::kFragment, 0, replaced);
         return std::unexpected(again.error());
     }

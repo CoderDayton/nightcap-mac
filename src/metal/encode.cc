@@ -543,6 +543,7 @@ Result<void> CommandBuffer::Draw(Primitive primitive, std::uint32_t first, std::
         return {};
     }
     NIGHTCAP_TRY_VOID(CaptureSolidScene());
+    TakeHudless();
     NIGHTCAP_TRY(commands, PrepareDraw(primitive));
     NIGHTCAP_TRY(replaced, UpscaleScene(commands, primitive));
     vkCmdDraw(commands, count, instances, first, base_instance);
@@ -578,6 +579,7 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
         return fail("a draw's indices are outside its index buffer");
     }
     NIGHTCAP_TRY_VOID(CaptureSolidScene());
+    TakeHudless();
     NIGHTCAP_TRY(commands, PrepareDraw(primitive));
     NIGHTCAP_TRY(replaced, UpscaleScene(commands, primitive));
     const VkIndexType type = wide ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
