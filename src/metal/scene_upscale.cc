@@ -275,9 +275,9 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
         if (graphics::FrameGenerationOn() && !(SceneUpscaling() || SceneSharpening() || SceneSmaa()) &&
             !pass.generation_tried) {
             // Once per reason, as it changes.
-            static const char* told = nullptr;
+            static std::atomic<const char*> told{nullptr};
             const char* why = pass.generation_miss != nullptr ? pass.generation_miss : "no draw sampled a texture";
-            if (std::exchange(told, why) != why) {
+            if (told.exchange(why, std::memory_order_relaxed) != why) {
                 std::fprintf(stderr, "[framegen] waiting: %s (first sampled %s); %s\n", why,
                              Size(pass.first_sampled).c_str(), Describe().c_str());
             }
