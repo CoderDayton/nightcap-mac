@@ -64,7 +64,7 @@
   <releases>
     <release version="0.2.0" date="2026-12-09">
       <description>
-        <p>Adds frame generation, which roughly doubles the frames you see, and support for Roblox 0.750. Fixes the cursor in first person with System cursor on, the pointer moving on alt-tab, and shift lock after a right-click drag.</p>
+        <p>Adds frame generation, which roughly doubles the frames you see, and support for Roblox 0.750. On graphics cards with their own memory, the game's per-frame data now stays in video memory. Fixes the cursor in first person with System cursor on, the pointer moving on alt-tab, and shift lock after a right-click drag.</p>
       </description>
     </release>
     <release version="0.1.2" date="2026-12-08">
