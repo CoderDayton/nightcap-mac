@@ -28,7 +28,7 @@ add_library(nightcap_client_patches STATIC
 target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(nightcap_client_patches PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 
-add_executable(nightcap main.cc client_flags.cc cookie_storage.cc)
+add_executable(nightcap main.cc account_switch.cc client_flags.cc cookie_storage.cc)
 target_link_libraries(nightcap PRIVATE
   nightcap_client_patches
   Nightcap::Darwin
