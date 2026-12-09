@@ -16,7 +16,9 @@
 
 #include "command_state.h"
 #include "gpu_timing.h"
+#include "nightcap/graphics/vulkan_present_mode.h"
 #include "nightcap/metal/upscale.h"
+#include "nightcap/upscale/frame_gen.h"
 #include "nightcap/upscale/smaa.h"
 #include "nightcap/upscale/upscaler.h"
 
@@ -780,6 +782,9 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
                               return chosen->Draw(commands, target, viewport, scissor);
                           });
         }
+        if (done && graphics::FrameGenerationOn()) {
+            scene.hudless_due = upscaler.WantsGeneration(*chosen, render, display, inputs.camera, *scene.color);
+        }
     }
     if (step) step(nullptr);
     gpu_timing::Write(commands, timing, gpu_timing::kUpscaleEnd);
@@ -805,6 +810,8 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     std::shared_ptr<Texture> replaced = source;
     SetTexture(air::Stage::kFragment, 0, *shown);
     if (Result<VkCommandBuffer> again = PrepareDraw(primitive, true); !again) {
+        // The scene is not drawn to the screen, so there is nothing to copy.
+        scene.hudless_due = false;
         SetTexture(air::Stage::kFragment, 0, replaced);
         return std::unexpected(again.error());
     }

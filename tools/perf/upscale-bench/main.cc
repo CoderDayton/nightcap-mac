@@ -237,6 +237,11 @@ public:
         Upscaler& upscaler = **made;
         std::unique_ptr<FrameGen> frame_gen;
         if (!options.framegen.empty()) {
+            // Both modes take FSR 3.1's result and dilated scene.
+            if (!upscaler.dilated()) {
+                std::fprintf(stderr, "upscale-bench: --framegen needs --upscaler fsr3, not %s\n", UpscalerName(kind));
+                return false;
+            }
             auto generator = FrameGen::Create(*device_, queue_lock_);
             if (!generator) {
                 std::fprintf(stderr, "upscale-bench: frame generation: %s\n", generator.error().message.c_str());

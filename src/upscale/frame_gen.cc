@@ -303,7 +303,8 @@ Result<void> FrameGen::Resize(VkCommandBuffer commands, const Shape& shape) {
         {&inpainting_pyramid_, half, VK_FORMAT_R16G16B16A16_SFLOAT, kReadWrite, Levels(half)},
         {&previous_color_, display, shape.color_format, kConstant},
         {&distortion_, {1, 1}, VK_FORMAT_R8G8_UNORM, kConstant},
-        {&output_, display, VK_FORMAT_R16G16B16A16_SFLOAT, kCleared},
+        // Blitted to the window's image.
+        {&output_, display, VK_FORMAT_R16G16B16A16_SFLOAT, kCleared | VK_IMAGE_USAGE_TRANSFER_SRC_BIT},
     };
     for (std::size_t family = 0; family < 2; ++family) {
         for (std::size_t level = 0; level < kFlowLevels; ++level) {

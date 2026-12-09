@@ -225,7 +225,8 @@ Result<bool> VulkanSwapchain::Rebuild() {
     VkSwapchainCreateInfoKHR info{};
     info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
     info.surface = surface_;
-    info.minImageCount = SwapchainImageCount(capabilities.minImageCount, capabilities.maxImageCount);
+    info.minImageCount = SwapchainImageCount(capabilities.minImageCount, capabilities.maxImageCount,
+                                             FrameGenerationOn() ? kGeneratedFrameImages : 0);
     info.imageFormat = format.format;
     info.imageColorSpace = format.colorSpace;
     info.imageExtent = extent;
@@ -298,9 +299,13 @@ std::uint32_t VulkanSwapchain::hold_limit() const {
     return images > surface_min_images_ ? images - surface_min_images_ + 1 : 1;
 }
 
-Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint64_t timeout_ns) {
+Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint64_t timeout_ns, bool may_rebuild) {
     // Twice: an out-of-date swapchain is rebuilt once and tried again.
     for (int attempt = 0; attempt < 2; ++attempt) {
+        if (!may_rebuild && (surface_lost_.load(std::memory_order_acquire) || stale_.load(std::memory_order_acquire) ||
+                             swapchain_ == VK_NULL_HANDLE)) {
+            return std::nullopt;
+        }
         if (surface_lost_.load(std::memory_order_acquire)) NIGHTCAP_TRY_VOID(ReplaceSurface());
         if (stale_.load(std::memory_order_acquire) || swapchain_ == VK_NULL_HANDLE) {
             NIGHTCAP_TRY(built, Rebuild());

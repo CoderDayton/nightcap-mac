@@ -81,11 +81,14 @@ public:
     static constexpr std::uint64_t kAcquireTimeoutNs = 1'000'000'000ULL;
 
     // Empty while no image can be had. Every frame returned must be presented.
-    Result<std::optional<Frame>> Acquire(std::uint64_t timeout_ns = kAcquireTimeoutNs);
+    // With `may_rebuild` false, also empty where it would rebuild the swapchain.
+    Result<std::optional<Frame>> Acquire(std::uint64_t timeout_ns = kAcquireTimeoutNs, bool may_rebuild = true);
     Result<void> Present(const Frame& frame);
     // The submit that waits on a frame's `acquired` semaphore signals `value`
     // on `timeline`. Acquire reuses the semaphore only once that is reached.
     void NoteWaited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value);
+    // An acquired image will never be presented: the next Acquire rebuilds, which lets it go.
+    void Abandon() { stale_.store(true, std::memory_order_release); }
 
     VkFormat format() const { return format_.format; }
     VkExtent2D extent() const { return extent_; }

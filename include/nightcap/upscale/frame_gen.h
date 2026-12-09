@@ -55,6 +55,7 @@ public:
     // Outside rendering. Writes output(), display-size RGBA16F in GENERAL.
     Result<void> Record(VkCommandBuffer commands, const FrameGenInputs& inputs);
     VkImageView output() const { return output_.view; }
+    VkImage output_image() const { return output_.image; }
 
 private:
     enum Pass {

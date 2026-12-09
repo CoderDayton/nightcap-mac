@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "nightcap/graphics/pacing.h"
+#include "nightcap/graphics/vulkan_present_mode.h"
 #include "nightcap/metal/upscale.h"
 
 namespace nightcap::metal::gpu_timing {
@@ -61,7 +62,12 @@ struct Totals {
     std::uint64_t upscales = 0;
     std::uint64_t buffers = 0;
     std::uint64_t frames = 0;
+    double frame_busy_ns = 0.0;
+    double recent_busy_ns = 0.0;
+    double recent_generation_ns = 0.0;
 };
+
+void Smooth(double& recent, double now) { recent = recent == 0.0 ? now : recent * 0.9 + now * 0.1; }
 
 Totals& Sums() {
     static auto* const totals = new Totals;
@@ -87,7 +93,7 @@ void Report(Totals& t, std::uint64_t now_ns) {
 }
 
 VkQueryPool MakePool(const graphics::VulkanDevice& device) {
-    if (ReportSeconds() <= 0.0) return VK_NULL_HANDLE;
+    if (ReportSeconds() <= 0.0 && !graphics::FrameGenerationOn()) return VK_NULL_HANDLE;
     const Clock& clock = ClockOf(device);
     if (clock.ns_per_tick == 0.0) return VK_NULL_HANDLE;
     {
@@ -159,16 +165,31 @@ void Collect(VkDevice device, VkQueryPool pool, bool frame) {
     };
     if (const double busy = span(kBufferStart, kBufferEnd); busy >= 0.0) {
         t.busy_ns += busy;
+        t.frame_busy_ns += busy;
         ++t.buffers;
+    }
+    if (const double generation = span(kGenerateStart, kGenerateEnd); generation >= 0.0) {
+        Smooth(t.recent_generation_ns, generation);
     }
     if (const double upscale = span(kUpscaleStart, kUpscaleEnd); upscale >= 0.0) {
         t.upscale_ns += upscale;
         if (upscale > t.worst_upscale_ns) t.worst_upscale_ns = upscale;
         ++t.upscales;
     }
-    if (frame) ++t.frames;
+    if (frame) {
+        ++t.frames;
+        Smooth(t.recent_busy_ns, t.frame_busy_ns);
+        t.frame_busy_ns = 0.0;
+    }
+    if (ReportSeconds() <= 0.0) return;
     const std::uint64_t now_ns = graphics::pacing::Now();
     if (static_cast<double>(now_ns - t.since_ns) >= ReportSeconds() * 1e9) Report(t, now_ns);
+}
+
+FrameCost RecentFrameCost() {
+    Totals& t = Sums();
+    const std::lock_guard guard(t.lock);
+    return {t.recent_busy_ns / 1e6, t.recent_generation_ns / 1e6};
 }
 
 }

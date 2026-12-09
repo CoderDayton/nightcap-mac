@@ -18,6 +18,7 @@
 
 #include "command_state.h"
 #include "nightcap/graphics/pacing.h"
+#include "nightcap/graphics/vulkan_present_mode.h"
 #include "nightcap/perf/trace.h"
 
 namespace nightcap::metal {
@@ -43,13 +44,13 @@ void RecordProfiledFrame(perf::TraceWriter* trace, std::uint64_t present_start_n
 struct FrameWindow {
     std::mutex lock;
     std::array<std::uint32_t, 101> histogram{};
-    std::uint64_t previous_ns = 0, window_start_ns = 0, frames = 0, slow = 0, hitches = 0;
+    std::uint64_t previous_ns = 0, window_start_ns = 0, frames = 0, slow = 0, hitches = 0, generated = 0;
     double worst_ms = 0;
 
     void Clear(std::uint64_t start_ns) {
         histogram.fill(0);
         window_start_ns = start_ns;
-        frames = slow = hitches = 0;
+        frames = slow = hitches = generated = 0;
         worst_ms = 0;
     }
 };
@@ -62,7 +63,7 @@ FrameWindow& Window() {
 void SummarizeFrame(std::uint64_t now_ns) {
     constexpr std::uint64_t kWindowNs = 60'000'000'000ULL;
     FrameWindow& w = Window();
-    auto& [lock, histogram, previous_ns, window_start_ns, frames, slow, hitches, worst_ms] = w;
+    auto& [lock, histogram, previous_ns, window_start_ns, frames, slow, hitches, generated, worst_ms] = w;
     const std::lock_guard guard(lock);
     if (previous_ns == 0) {
         previous_ns = window_start_ns = now_ns;
@@ -93,10 +94,11 @@ void SummarizeFrame(std::uint64_t now_ns) {
     const double seconds = static_cast<double>(now_ns - window_start_ns) / 1e9;
     std::fprintf(
         stderr,
-        "[frames] %.0fs: %llu frames, %.0f fps, p50 %s p99 %s, over 12.5ms %.1f%%, over 33ms %llu, worst %.0fms\n",
+        "[frames] %.0fs: %llu frames, %.0f fps, p50 %s p99 %s, over 12.5ms %.1f%%, over 33ms %llu, worst %.0fms, "
+        "%llu generated between them\n",
         seconds, static_cast<unsigned long long>(frames), static_cast<double>(frames) / seconds, percentile(0.5).data(),
         percentile(0.99).data(), 100.0 * static_cast<double>(slow) / static_cast<double>(frames),
-        static_cast<unsigned long long>(hitches), worst_ms);
+        static_cast<unsigned long long>(hitches), worst_ms, static_cast<unsigned long long>(generated));
     const EncodeCounts c = EncodeTotalsNow().Take();
     const auto per = [&](std::uint64_t n) { return static_cast<double>(n) / static_cast<double>(frames); };
     std::fprintf(stderr,
@@ -141,7 +143,12 @@ public:
         if (!stopped_) {
             pending_ = std::move(drawable);
             pending_->queued = true;
-            queued_ns_ = graphics::pacing::Now();
+            const std::uint64_t now_ns = graphics::pacing::Now();
+            if (graphics::FrameGenerationOn() && queued_ns_ != 0 && now_ns - queued_ns_ < kLongestHoldNs) {
+                const std::uint64_t gap = now_ns - queued_ns_;
+                interval_ns_ = interval_ns_ == 0 ? gap : (interval_ns_ * 7 + gap) / 8;
+            }
+            queued_ns_ = now_ns;
         }
         changed_.notify_all();
         return std::exchange(failure_, Result<void>{});
@@ -179,6 +186,7 @@ private:
         for (;;) {
             std::shared_ptr<Layer::Drawable> drawable;
             std::uint64_t queued_ns = 0;
+            std::uint64_t half_frame_ns = 0;
             {
                 std::unique_lock guard(lock_);
                 changed_.wait(guard, [&] { return pending_ != nullptr || stopped_; });
@@ -186,12 +194,15 @@ private:
                 drawable = std::move(pending_);
                 drawable->taken = true;
                 queued_ns = queued_ns_;
+                half_frame_ns = std::min(interval_ns_ / 2, kLongestHoldNs);
                 busy_ = true;
                 changed_.notify_all();
                 std::uint64_t due_ns = drawable->present_at_ns;
                 if (drawable->min_interval_ns > 0 && last_present_ns_ > 0) {
                     due_ns = std::max(due_ns, last_present_ns_ + drawable->min_interval_ns);
                 }
+                // The generated frame goes half a frame early, so the real one keeps its time.
+                if (drawable->generated != nullptr) due_ns -= std::min(due_ns, half_frame_ns);
                 const std::uint64_t now_ns = graphics::pacing::Now();
                 if (due_ns > now_ns) {
                     const auto until = std::chrono::steady_clock::now() +
@@ -199,6 +210,15 @@ private:
                     changed_.wait_until(guard, until, [&] { return stopped_; });
                     if (stopped_) return;
                 }
+            }
+            if (const std::shared_ptr<Layer::Drawable> generated = std::exchange(drawable->generated, nullptr)) {
+                if (Result<void> early = drawable->layer->Present(*generated); !early) {
+                    std::fprintf(stderr, "  [metal] present generated frame: %s\n", early.error().message.c_str());
+                }
+                // Halfway between the frames it was made from, as the next real frame will be.
+                std::unique_lock guard(lock_);
+                changed_.wait_for(guard, std::chrono::nanoseconds(half_frame_ns), [&] { return stopped_; });
+                if (stopped_) return;
             }
             const std::uint64_t started_ns = graphics::pacing::Now();
             Result<void> shown = drawable->layer->Present(*drawable);
@@ -224,6 +244,8 @@ private:
     static constexpr std::uint64_t kLongestHoldNs = 100'000'000;
     std::shared_ptr<Layer::Drawable> pending_;
     std::uint64_t queued_ns_ = 0;
+    // Between real frames, smoothed; kept only with frame generation on.
+    std::uint64_t interval_ns_ = 0;
     std::uint64_t last_present_ns_ = 0;
     Result<void> failure_;
     bool busy_ = false;
@@ -320,6 +342,20 @@ Result<std::shared_ptr<Layer::Drawable>> Layer::NextDrawable(bool wait) {
     }
 }
 
+std::shared_ptr<Layer::Drawable> Layer::SpareDrawable() {
+    const std::lock_guard guard(lock_);
+    if (swapchain_ == nullptr || swapchain_->stale()) return nullptr;
+    // A rebuild would free the images this commit's commands use.
+    Result<std::optional<graphics::VulkanSwapchain::Frame>> frame = swapchain_->Acquire(0, false);
+    if (!frame || !*frame) return nullptr;
+    return Wrap(**frame);
+}
+
+void Layer::Abandon(const Drawable& drawable) {
+    const std::lock_guard guard(lock_);
+    if (swapchain_ != nullptr && drawable.frame.generation == swapchain_->generation()) swapchain_->Abandon();
+}
+
 bool Layer::MayBlockOnAcquire() {
     const std::lock_guard held(held_lock_);
     if (held_generation_ != swapchain_->generation()) {
@@ -338,6 +374,8 @@ std::shared_ptr<Layer::Drawable> Layer::Wrap(const graphics::VulkanSwapchain::Fr
         }
         ++held_;
     }
+    constexpr VkImageUsageFlags kTransfers = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    copyable_.store((swapchain_->usage() & kTransfers) == kTransfers, std::memory_order_relaxed);
     auto drawable = std::make_shared<Drawable>();
     drawable->layer = shared_from_this();
     drawable->frame = frame;
@@ -406,9 +444,15 @@ void Layer::Waited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t val
 
 Result<void> Layer::Present(const Drawable& drawable) {
     perf::TraceWriter* const trace = perf::ActiveProfileTrace();
-    const std::uint64_t presented_ns = perf::TraceClockNanos();
-    SummarizeFrame(presented_ns);
-    if (trace != nullptr) RecordProfiledFrame(trace, presented_ns);
+    if (drawable.is_generated) {
+        FrameWindow& w = Window();
+        const std::lock_guard counted(w.lock);
+        ++w.generated;
+    } else {
+        const std::uint64_t presented_ns = perf::TraceClockNanos();
+        SummarizeFrame(presented_ns);
+        if (trace != nullptr) RecordProfiledFrame(trace, presented_ns);
+    }
     perf::TraceScope scope(trace, "present drawable", "present");
     const std::lock_guard guard(lock_);
     struct Returned {

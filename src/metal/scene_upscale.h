@@ -21,6 +21,7 @@
 #include "nightcap/upscale/camera.h"
 
 namespace nightcap::upscale {
+class FrameGen;
 class Upscaler;
 class Sharpener;
 class Smaa;
@@ -90,6 +91,32 @@ struct PassScene {
     bool opaque_taken = false;
     std::uint32_t see_through_at = kNoDraw;
     std::uint32_t solid_after = 0;
+    // The screen pass FSR 3.1 drew into, for frame generation: copied before
+    // the draw after that one, the first of its UI.
+    bool hudless_due = false;
+};
+
+// Frame generation across a frame, under SceneUpscaler's lock; see scene_frame_gen.cc.
+struct FrameGenState {
+    std::unique_ptr<upscale::FrameGen> generator;
+    bool failed = false;
+    bool told_why_not = false;
+    // The screen before its UI, and as shown, each at the screen's size.
+    std::shared_ptr<Texture> hudless;
+    std::shared_ptr<Texture> finished;
+    // This frame's FSR 3.1 run; `taken` once the screen before its UI was copied.
+    bool due = false;
+    bool taken = false;
+    VkExtent2D render{};
+    VkExtent2D display{};
+    upscale::Reprojection camera;
+    // The generator saw the last frame, so it can make the one before this.
+    bool history = false;
+    // While the GPU, not the CPU, sets the frame rate: generated frames would cost real ones.
+    bool paused = false;
+    std::uint32_t streak = 0;
+    std::uint64_t last_frame_ns = 0;
+    double interval_ms = 0.0;
 };
 
 class SceneUpscaler final {
@@ -152,6 +179,13 @@ public:
                                               VkExtent2D size);
     upscale::CameraHistory& history() { return history_; }
     std::mutex& lock() { return lock_; }
+
+    // With the lock held.
+    FrameGenState& frame_gen() { return frame_gen_; }
+    // With the lock held. After FSR 3.1 ran into `screen`: whether frame
+    // generation wants this frame, so the screen is copied before its UI.
+    bool WantsGeneration(const upscale::Upscaler& chosen, VkExtent2D render, VkExtent2D display,
+                         const upscale::Reprojection& camera, const Texture& screen);
 
 private:
     struct DrawnPart {
@@ -219,6 +253,7 @@ private:
     std::unique_ptr<upscale::Smaa> smaa_;
     std::shared_ptr<Texture> smoothed_;
     bool smaa_failed_ = false;
+    FrameGenState frame_gen_;
 };
 
 }
