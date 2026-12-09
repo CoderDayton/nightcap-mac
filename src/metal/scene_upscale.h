@@ -94,8 +94,10 @@ struct PassScene {
     // The screen pass FSR 3.1 drew into, for frame generation: copied before
     // the draw after that one, the first of its UI.
     bool hudless_due = false;
-    // With no effect on, frame generation looked for the scene in this pass.
+    // With no effect on, frame generation looked for the scene in this pass,
+    // or why the last draw tried wasn't it (a string literal).
     bool generation_tried = false;
+    const char* generation_miss = nullptr;
 };
 
 // Frame generation across a frame, under SceneUpscaler's lock; see scene_frame_gen.cc.

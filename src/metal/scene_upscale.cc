@@ -271,6 +271,16 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
             frame_scene_.reset();
             last_opaque_copies_ = std::exchange(opaque_copies_, 0);
         }
+        if (graphics::FrameGenerationOn() && !(SceneUpscaling() || SceneSharpening() || SceneSmaa()) &&
+            !pass.generation_tried) {
+            // Once per reason, as it changes.
+            static const char* told = nullptr;
+            const char* why = pass.generation_miss != nullptr ? pass.generation_miss : "no draw sampled a texture";
+            if (std::exchange(told, why) != why) {
+                std::fprintf(stderr, "[framegen] waiting: %s (first sampled %s); %s\n", why,
+                             Size(pass.first_sampled).c_str(), Describe().c_str());
+            }
+        }
         if (!pass.upscaled && pass.first_sampled.width != 0 && (SceneUpscaling() || SceneSharpening() || SceneSmaa())) {
             // Jitter only helps a frame the upscaler shows; the client's stretch would shake.
             engaged_.store(false, std::memory_order_relaxed);
@@ -665,18 +675,25 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     if (scene.first_sampled.width == 0) scene.first_sampled = size;
     // One lock a screen pass; then only the draw that can be the scene's takes it.
     if (!scene.match) scene.match = upscaler.Candidates();
-    if (!scene.match->Fits(source.get(), size)) return nullptr;
+    if (!scene.match->Fits(source.get(), size)) {
+        scene.generation_miss = scene.match->any ? "no draw sampled the 3D scene" : "no 3D pass had a camera and depth";
+        return nullptr;
+    }
     const std::optional<VkExtent2D> drawn = upscaler.Drawn(*source);
     std::optional<SceneUpscaler::Scene> frame = drawn ? upscaler.SceneOf(*drawn) : std::nullopt;
     // Post-processing can fill all of a target the scene drew part of.
     if (!frame) frame = upscaler.SceneSized(size);
-    if (!frame) return nullptr;
+    if (!frame) {
+        scene.generation_miss = "the 3D scene's depth was gone";
+        return nullptr;
+    }
     const VkExtent2D render = frame->extent;
     const Viewport& v = state.render.viewport;
     const VkExtent2D display{
         static_cast<std::uint32_t>(std::lround(v.width)), static_cast<std::uint32_t>(std::lround(v.height))};
     const bool full_size = !effect || sharpen || smaa || SceneAntiAliasing();
     if (full_size ? !Same(display, render) : (display.width <= render.width || display.height <= render.height)) {
+        scene.generation_miss = "the draw that sampled the 3D scene was not its size";
         return nullptr;
     }
 
