@@ -86,6 +86,8 @@ public:
     // The submit that waits on a frame's `acquired` semaphore signals `value`
     // on `timeline`. Acquire reuses the semaphore only once that is reached.
     void NoteWaited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value);
+    // Waits until every submit that drew into an image has finished; false on timeout.
+    bool SettleDrawn(std::uint64_t timeout_ns);
 
     VkFormat format() const { return format_.format; }
     VkExtent2D extent() const { return extent_; }

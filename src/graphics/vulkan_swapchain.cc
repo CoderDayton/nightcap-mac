@@ -145,6 +145,7 @@ Result<void> VulkanSwapchain::ReplaceSurface() {
 }
 
 VulkanSwapchain::~VulkanSwapchain() {
+    WindowSurfaceCommits().ClearSettler(this);
     std::unique_lock<std::mutex> submits;
     if (submit_lock_ != nullptr) submits = std::unique_lock(*submit_lock_);
     vkDeviceWaitIdle(device_.device());
@@ -351,6 +352,31 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint
 void VulkanSwapchain::NoteWaited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value) {
     const std::lock_guard guard(waited_lock_);
     waited_.push_back({acquired, timeline, value});
+}
+
+bool VulkanSwapchain::SettleDrawn(std::uint64_t timeout_ns) {
+    std::vector<VkSemaphore> timelines;
+    std::vector<std::uint64_t> values;
+    {
+        const std::lock_guard guard(waited_lock_);
+        for (const Waited& waited : waited_) {
+            const auto known = std::ranges::find(timelines, waited.timeline);
+            if (known == timelines.end()) {
+                timelines.push_back(waited.timeline);
+                values.push_back(waited.value);
+                continue;
+            }
+            std::uint64_t& value = values[static_cast<std::size_t>(known - timelines.begin())];
+            value = std::max(value, waited.value);
+        }
+    }
+    if (timelines.empty()) return true;
+    VkSemaphoreWaitInfo wait{};
+    wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+    wait.semaphoreCount = static_cast<std::uint32_t>(timelines.size());
+    wait.pSemaphores = timelines.data();
+    wait.pValues = values.data();
+    return vkWaitSemaphores(device_.device(), &wait, timeout_ns) == VK_SUCCESS;
 }
 
 std::optional<VulkanSwapchain::Waited> VulkanSwapchain::TakeWaited(VkSemaphore acquired) {

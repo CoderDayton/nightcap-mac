@@ -185,7 +185,8 @@ public:
     virtual ~MouseDevice() = default;
     virtual bool Apply(const MouseOrder& order) = 0;
     virtual MouseSense Sense() = 0;
-    virtual void Hold(WindowPoint) {}
+    // False when the device has lost a grab it was holding.
+    virtual bool Hold(WindowPoint) { return true; }
 };
 
 struct GrabClock {

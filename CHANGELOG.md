@@ -12,6 +12,8 @@ This file lists Nightcap Mac's releases.
   centre in first person, or where a drag began, instead of at an edge or corner of the window.
 - **System cursor switches while you play:** Turning it on or off changes the cursor in the running game, without a
   restart.
+- **Shift lock after a right-click drag:** Turning shift lock on during a right-click drag, or just after one, no
+  longer sometimes leaves the cursor where the drag was instead of at the centre (Wayland).
 
 ### Roblox
 
