@@ -8,6 +8,7 @@
 // that is shown half a frame before this one.
 
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -27,6 +28,27 @@ namespace {
 constexpr std::uint64_t kStallNs = 100'000'000;
 
 bool Same(VkExtent2D a, VkExtent2D b) { return a.width == b.width && a.height == b.height; }
+
+// NIGHTCAP_FRAMEGEN_SPARES=1: how each frame that should be shown went, every
+// 600 of them. Counted under the upscaler's lock.
+struct SpareCounts {
+    bool on = std::getenv("NIGHTCAP_FRAMEGEN_SPARES") != nullptr;
+    std::uint64_t in_place = 0, blitted = 0, none = 0;
+
+    void Count(bool direct, bool spare, bool in_place_now) {
+        if (!on) return;
+        (in_place_now ? in_place : spare ? blitted : none) += 1;
+        if ((in_place + blitted + none) % 600 != 0) return;
+        std::fprintf(stderr, "[framegen] spares (%s): %llu in place, %llu blitted, %llu with no spare\n",
+                     direct ? "in place" : "copies", static_cast<unsigned long long>(in_place),
+                     static_cast<unsigned long long>(blitted), static_cast<unsigned long long>(none));
+    }
+};
+
+SpareCounts& Spares() {
+    static SpareCounts counts;
+    return counts;
+}
 
 VkExtent2D SizeOf(const Texture& texture) {
     const VkExtent3D level = texture.LevelExtent(0);
@@ -281,6 +303,7 @@ void CommandBuffer::GenerateFrame(Layer::Drawable& drawable, bool allowed) {
     }
     if (made && shown && !direct) spare = drawable.layer->SpareDrawable();
 
+    if (shown) Spares().Count(direct, spare != nullptr, spare != nullptr && in_place);
     if (spare != nullptr && in_place) {
         if (step) step("generated frame");
         AllBefore(commands);
