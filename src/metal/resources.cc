@@ -5,6 +5,7 @@
 
 #include "buffer_recycler.h"
 #include "buffer_twin.h"
+#include "freer.h"
 #include "host_memory.h"
 #include "scene_upscale.h"
 #include "nightcap/perf/trace.h"
@@ -92,6 +93,7 @@ Result<std::shared_ptr<Device>> Device::Create() {
     out->capabilities_ = QueryCapabilities(vulkan->physical_device());
     out->recycler_ = std::make_unique<BufferRecycler>(vulkan->allocator());
     out->twins_ = std::make_unique<TwinBook>(TwinBudget(out->capabilities_));
+    out->freer_ = std::make_unique<Freer>();
     out->host_backed_ = CanImportHostPages(*vulkan);
     out->vulkan_ = std::move(vulkan);
     out->upscaler_ = std::make_unique<SceneUpscaler>(*out);
@@ -116,6 +118,8 @@ Result<std::shared_ptr<Device>> Device::Create() {
 }
 
 Device::~Device() {
+    // Queued frees use the recycler and the allocator.
+    if (freer_ != nullptr) freer_->Stop();
     {
         const std::lock_guard guard(g_recyclers_lock);
         std::erase(LiveRecyclers(), recycler_.get());
@@ -261,19 +265,31 @@ Buffer::Buffer(Key) {}
 
 Buffer::~Buffer() {
     if (device_ == nullptr) return;
-    DropTwin();
-    const VkBuffer buffer = buffer_.load(std::memory_order_acquire);
-    if (host_size_ != 0) {
-        // Vulkan needs imported pages mapped until their memory is freed.
-        ReleaseHostImport(device_->vulkan(), {buffer, host_memory_});
-        UnmapHostPages({contents_, host_size_});
-    } else {
-        const BufferRecycler::Held held{buffer, allocation_, contents_, length_, allocated_, storage_, {}};
-        if (staging_ || !device_->recycler().Give(held))
-            vmaDestroyBuffer(device_->vulkan().allocator(), buffer, allocation_);
-    }
     device_->NoteFreed(allocated_);
     g_live_buffers.fetch_sub(1, std::memory_order_relaxed);
+    VkBuffer twin = VK_NULL_HANDLE;
+    VmaAllocation twin_allocation = nullptr;
+    if (twin_state_ != nullptr) {
+        twin = twin_.load(std::memory_order_relaxed);
+        twin_allocation = twin_state_->allocation;
+        device_->twins().Release(twin_state_->bytes);
+    }
+    const BufferRecycler::Held held{
+        buffer_.load(std::memory_order_acquire), allocation_, contents_, length_, allocated_, storage_, {}};
+    // The device runs what is queued before its own parts go.
+    Device& device = *device_;
+    device.freer().Push(
+        [&device, twin, twin_allocation, held, host_memory = host_memory_, host_size = host_size_, staging = staging_] {
+            const VmaAllocator allocator = device.vulkan().allocator();
+            if (twin != VK_NULL_HANDLE) vmaDestroyBuffer(allocator, twin, twin_allocation);
+            if (host_size != 0) {
+                // Vulkan needs imported pages mapped until their memory is freed.
+                ReleaseHostImport(device.vulkan(), {held.buffer, host_memory});
+                UnmapHostPages({held.contents, host_size});
+            } else if (staging || !device.recycler().Give(held)) {
+                vmaDestroyBuffer(allocator, held.buffer, held.allocation);
+            }
+        });
 }
 
 Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device, const TextureDescriptor& descriptor) {
@@ -402,13 +418,18 @@ VkImageView Texture::AttachmentView(std::uint32_t level, std::uint32_t slice) {
 
 Texture::~Texture() {
     if (device_ == nullptr) return;
-    for (const auto& [key, view] : attachment_views_) {
-        if (view != VK_NULL_HANDLE) vkDestroyImageView(device_->vulkan().device(), view, nullptr);
-    }
-    if (view_ != VK_NULL_HANDLE) vkDestroyImageView(device_->vulkan().device(), view_, nullptr);
-    vmaDestroyImage(device_->vulkan().allocator(), image_, allocation_);
     device_->NoteFreed(allocated_);
     g_live_textures.fetch_sub(1, std::memory_order_relaxed);
+    std::vector<VkImageView> views;
+    for (const auto& [key, view] : attachment_views_) {
+        if (view != VK_NULL_HANDLE) views.push_back(view);
+    }
+    if (view_ != VK_NULL_HANDLE) views.push_back(view_);
+    Device& device = *device_;
+    device.freer().Push([&device, views = std::move(views), image = image_, allocation = allocation_] {
+        for (const VkImageView view : views) vkDestroyImageView(device.vulkan().device(), view, nullptr);
+        vmaDestroyImage(device.vulkan().allocator(), image, allocation);
+    });
 }
 
 }  // namespace nightcap::metal

@@ -19,6 +19,7 @@ add_library(nightcap_metal STATIC
   capabilities.cc
   command.cc
   encode.cc
+  freer.cc
   gpu_timing.cc
   host_memory.cc
   layer.cc

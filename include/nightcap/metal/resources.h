@@ -112,7 +112,6 @@ private:
 
     VkBuffer JoinGpu() const;
     VkBuffer Twin() const;
-    void DropTwin();
 
     mutable std::atomic<std::uint64_t> used_by_{0};
     mutable std::atomic<std::uint64_t> copied_{0};

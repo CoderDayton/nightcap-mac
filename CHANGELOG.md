@@ -6,7 +6,10 @@ This file lists Nightcap Mac's releases.
 
 ### Graphics
 
+- **No more stutter when moving:** Graphics memory the game lets go of is now freed on a background thread
+  instead of mid-frame, which stalled frames for 20-40 ms.
 - **Skip tiny shadows is gone:** small objects cast shadows the way Roblox draws them.
+- **`NIGHTCAP_FFLAGS_TRACE` is gone:** the session log no longer lists which FFlags the client accepted.
 
 ### Accounts
 
