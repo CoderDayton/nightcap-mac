@@ -49,6 +49,9 @@ struct FrameGenInputs {
     VkExtent2D display{};
     Reprojection camera;
     std::function<void(const char* step)> step;
+    // FSR 3.1's own scatter for the game's motion instead of the gather, for
+    // upscale-bench to compare the two.
+    bool scatter_motion = false;
 };
 
 // AMD FidelityFX frame interpolation 1.1 with its optical flow: from the
@@ -88,6 +91,9 @@ private:
         kResolveDepth,
         kResolveDepthMultisampled,
         kMotionFromCamera,
+        // Ours, for the game's motion halfway between frames.
+        kMotionTiles,
+        kGameMotionGather,
         kPasses
     };
     struct Stage {
@@ -103,6 +109,7 @@ private:
         VkFormat color_format = VK_FORMAT_UNDEFINED;
         bool dilates = false;
         bool from_camera = false;
+        bool scatter_motion = false;
         bool operator==(const Shape& other) const;
     };
 
@@ -143,6 +150,8 @@ private:
     // Made only when they come from the client's depth and the camera.
     Image camera_depth_;
     Image camera_motion_;
+    // motion_tiles.comp's, a 16th of the render size.
+    Image motion_tiles_;
 
     Shape shape_;
     bool valid_ = false;

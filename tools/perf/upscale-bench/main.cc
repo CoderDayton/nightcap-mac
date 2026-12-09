@@ -18,6 +18,7 @@
 #include <format>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,10 +51,16 @@ struct Options {
     bool opaque = true;
     // Image quality against an analytic scene instead of GPU time.
     bool quality = false;
+    // Generated frames against the analytic scene, without an upscaler.
+    bool framegen_quality = false;
     // Frame generation after each upscaled frame: "fsr" on FSR 3.1's dilated
     // scene, "own" dilating it itself, "camera" from the scene's depth and
     // the camera alone, as with no upscaler; empty runs none.
     std::string framegen;
+    // FSR 3.1's scatter for the game's motion instead of the gather.
+    bool scatter_motion = false;
+    // The last generated frame's RGBA16F pixels, raw, to compare runs.
+    std::string dump_generated;
     std::string json;
 };
 
@@ -73,7 +80,8 @@ struct Quality {
 constexpr const char* kUsage =
     "usage: upscale-bench [--upscaler sgsr2,fsr3,taa|all] [--scale 50,67,80,100] [--display 3440x1360]\n"
     "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE] [--quality]\n"
-    "                     [--framegen fsr|own|camera]\n";
+    "                     [--framegen-quality]\n"
+    "                     [--framegen fsr|own|camera] [--scatter-motion] [--dump-generated FILE]\n";
 
 bool Parse(int argc, char** argv, Options& options) {
     for (int i = 1; i < argc; ++i) {
@@ -87,8 +95,12 @@ bool Parse(int argc, char** argv, Options& options) {
             options.still = true;
         } else if (arg == "--quality") {
             options.quality = true;
+        } else if (arg == "--framegen-quality") {
+            options.framegen_quality = true;
         } else if (arg == "--no-opaque") {
             options.opaque = false;
+        } else if (arg == "--scatter-motion") {
+            options.scatter_motion = true;
         } else if (value == nullptr) {
             return false;
         } else if (arg == "--upscaler") {
@@ -124,6 +136,8 @@ bool Parse(int argc, char** argv, Options& options) {
             options.sharpness_given = true;
         } else if (arg == "--json") {
             options.json = take();
+        } else if (arg == "--dump-generated") {
+            options.dump_generated = take();
         } else if (arg == "--framegen") {
             options.framegen = take();
             if (options.framegen != "fsr" && options.framegen != "own" && options.framegen != "camera") return false;
@@ -131,6 +145,9 @@ bool Parse(int argc, char** argv, Options& options) {
             return false;
         }
     }
+    // Each only acts with frame generation.
+    if (options.scatter_motion && options.framegen.empty() && !options.framegen_quality) return false;
+    if (!options.dump_generated.empty() && options.framegen.empty()) return false;
     return !options.scales.empty();
 }
 
@@ -162,6 +179,39 @@ std::uint32_t Hash(std::uint32_t x) {
     x ^= x >> 15;
     x *= 0x846ca68bU;
     return x ^ (x >> 16);
+}
+
+double Luma(const std::uint8_t* p) { return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; }
+
+// Over the luma of two RGBA8 images.
+double LumaPsnr(const std::uint8_t* image, const std::uint8_t* reference, std::size_t pixels) {
+    double error = 0;
+    for (std::size_t i = 0; i < pixels; ++i) {
+        const double d = Luma(image + i * 4) - Luma(reference + i * 4);
+        error += d * d;
+    }
+    error /= static_cast<double>(pixels);
+    return error <= 0 ? 99.0 : 10.0 * std::log10(255.0 * 255.0 / error);
+}
+
+// DrawAliased's A2B10G10R10 colour as RGBA8.
+void Unpack(const std::uint32_t* colour, std::size_t pixels, std::uint8_t* out) {
+    for (std::size_t i = 0; i < pixels; ++i) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            const double v = static_cast<double>((colour[i] >> (10 * c)) & 1023U) / 1023.0;
+            out[i * 4 + c] = static_cast<std::uint8_t>(std::lround(v * 255.0));
+        }
+        out[i * 4 + 3] = 255;
+    }
+}
+
+float HalfToFloat(std::uint16_t half) {
+    const std::uint32_t exponent = (half >> 10) & 31U;
+    const float mantissa = static_cast<float>(half & 1023U);
+    const float magnitude = exponent == 0    ? std::ldexp(mantissa, -24)
+                            : exponent == 31 ? INFINITY
+                                             : std::ldexp(1024.0F + mantissa, static_cast<int>(exponent) - 25);
+    return (half & 0x8000U) != 0 ? -magnitude : magnitude;
 }
 
 class Bench {
@@ -225,6 +275,7 @@ public:
     }
 
     const std::string& gpu() const { return gpu_; }
+    bool dump_failed() const { return dump_failed_; }
     Result<std::unique_ptr<Upscaler>> Make(UpscalerKind kind) { return Upscaler::Create(kind, *device_, queue_lock_); }
 
     // One upscaler at one size: each step's times over `frames`, after a warmup.
@@ -305,6 +356,7 @@ public:
                     generated.scene_depth = depth_.view;
                     generated.scene_depth_layout = inputs.depth_layout;
                 }
+                generated.scatter_motion = options.scatter_motion;
                 generated.render = render;
                 generated.display = options.display;
                 generated.camera = inputs.camera;
@@ -333,7 +385,129 @@ public:
             if (!steps.contains("total")) order.push_back("total");
             steps["total"].push_back(Ms(ticks[first], ticks[last]));
         }
+        if (frame_gen != nullptr && !options.dump_generated.empty()) {
+            // One file a run when there are several, so none overwrites another.
+            std::string path = options.dump_generated;
+            if (options.kinds.size() * options.scales.size() > 1) {
+                const auto named = std::ranges::find(kKinds, kind, &std::pair<std::string_view, UpscalerKind>::second);
+                path += std::format("-{}-{}x{}", named->first, render.width, render.height);
+            }
+            if (!DumpGenerated(frame_gen->output_image(), options.display, path)) dump_failed_ = true;
+        }
         return true;
+    }
+
+    bool DumpGenerated(VkImage image, VkExtent2D display, const std::string& path) {
+        const std::vector<std::uint16_t> pixels = ReadGenerated(image, display);
+        const std::size_t size = pixels.size() * sizeof(std::uint16_t);
+        std::FILE* out = std::fopen(path.c_str(), "wb");
+        const bool written = out != nullptr && size > 0 && std::fwrite(pixels.data(), 1, size, out) == size;
+        if (out != nullptr) std::fclose(out);
+        if (!written) std::fprintf(stderr, "upscale-bench: cannot write %s\n", path.c_str());
+        return written;
+    }
+
+    // The generated frame's RGBA16F pixels; empty on failure.
+    std::vector<std::uint16_t> ReadGenerated(VkImage image, VkExtent2D display) {
+        const VkDeviceSize size = VkDeviceSize{display.width} * display.height * 8;
+        VkBufferCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        info.size = size;
+        info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        VmaAllocationCreateInfo host{};
+        host.usage = VMA_MEMORY_USAGE_AUTO;
+        host.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VmaAllocation memory = nullptr;
+        VmaAllocationInfo mapped{};
+        if (vmaCreateBuffer(device_->allocator(), &info, &host, &buffer, &memory, &mapped) != VK_SUCCESS) return {};
+        Begin();
+        Layout(commands_, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {display.width, display.height, 1};
+        vkCmdCopyImageToBuffer(commands_, image, VK_IMAGE_LAYOUT_GENERAL, buffer, 1, &region);
+        Submit();
+        vmaInvalidateAllocation(device_->allocator(), memory, 0, VK_WHOLE_SIZE);
+        const auto* const halves = static_cast<const std::uint16_t*>(mapped.pMappedData);
+        std::vector<std::uint16_t> out(halves, halves + size / 2);
+        vmaDestroyBuffer(device_->allocator(), buffer, memory);
+        return out;
+    }
+
+    struct FrameGenQuality {
+        // Luma PSNR against the scene drawn halfway between the two frames.
+        double generated = 0;
+        // The same for showing the newer frame again, the floor to beat.
+        double repeated = 0;
+    };
+
+    std::optional<FrameGenQuality> MeasureFrameGen(const Options& options, float per_frame) {
+        constexpr int kWarm = 4, kMeasured = 16;
+        const VkExtent2D size = options.display;
+        const std::size_t pixels = std::size_t{size.width} * size.height;
+        auto made = FrameGen::Create(*device_, queue_lock_);
+        if (!made) {
+            std::fprintf(stderr, "upscale-bench: frame generation: %s\n", made.error().message.c_str());
+            return std::nullopt;
+        }
+        FrameGen& frame_gen = **made;
+        MakeQualityImages(size, size);
+        auto* const colour = static_cast<std::uint32_t*>(upload_mapped_);
+        auto* const depth = reinterpret_cast<float*>(colour + pixels);
+        std::vector<std::uint8_t> current(pixels * 4), truth(pixels * 4), generated(pixels * 4);
+        std::vector<std::uint32_t> truth_colour(pixels);
+        std::vector<float> truth_depth(pixels);
+        CameraHistory history;
+        FrameGenQuality out;
+        for (int n = 0; n < kWarm + kMeasured; ++n) {
+            const float x = per_frame * static_cast<float>(n);
+            bench::DrawAliased({size.width, size.height, x, {}}, colour, depth);
+            Unpack(colour, pixels, current.data());
+            Camera camera;
+            const Matrix projection{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0.1F, 0, 0, -1, 0};
+            const Matrix move{1, 0, 0, -x, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+            camera.view_projection = Multiply(projection, move);
+            camera.position = {x, 0, 0};
+            Begin();
+            Upload(size);
+            Layout(commands_, color_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                   VK_IMAGE_LAYOUT_GENERAL);
+            FrameGenInputs inputs;
+            inputs.color_image = color_.image;
+            inputs.color = color_.view;
+            inputs.color_format = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+            inputs.scene_depth = depth_.view;
+            inputs.render = size;
+            inputs.display = size;
+            inputs.camera = history.Next(camera);
+            inputs.scatter_motion = options.scatter_motion;
+            if (const Result<void> recorded = frame_gen.Record(commands_, inputs); !recorded) {
+                std::fprintf(stderr, "upscale-bench: %s\n", recorded.error().message.c_str());
+                Submit();
+                return std::nullopt;
+            }
+            Layout(commands_, color_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL,
+                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            Submit();
+            if (n < kWarm) continue;
+            const std::vector<std::uint16_t> halves = ReadGenerated(frame_gen.output_image(), size);
+            if (halves.size() != pixels * 4) {
+                std::fprintf(stderr, "upscale-bench: cannot read the generated frame back\n");
+                return std::nullopt;
+            }
+            for (std::size_t i = 0; i < pixels * 4; ++i) {
+                const float v = (i % 4 == 3) ? 1.0F : std::clamp(HalfToFloat(halves[i]), 0.0F, 1.0F);
+                generated[i] = static_cast<std::uint8_t>(std::lround(v * 255.0F));
+            }
+            bench::DrawAliased({size.width, size.height, x - 0.5F * per_frame, {}}, truth_colour.data(),
+                               truth_depth.data());
+            Unpack(truth_colour.data(), pixels, truth.data());
+            out.generated += LumaPsnr(generated.data(), truth.data(), pixels) / kMeasured;
+            out.repeated += LumaPsnr(current.data(), truth.data(), pixels) / kMeasured;
+        }
+        vkDeviceWaitIdle(device_->device());
+        return out;
     }
 
     // Converges on a still camera, then pans; null measures the aliased frame.
@@ -349,26 +523,13 @@ public:
         auto* const depth = reinterpret_cast<float*>(colour + render_pixels);
         const auto* const shown = static_cast<const std::uint8_t*>(readback_mapped_);
 
-        const auto luma = [](const std::uint8_t* p) { return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; };
         const auto psnr = [&](const std::uint8_t* image, const std::vector<std::uint8_t>& reference) {
-            double error = 0;
-            for (std::size_t i = 0; i < display_pixels; ++i) {
-                const double d = luma(image + i * 4) - luma(&reference[i * 4]);
-                error += d * d;
-            }
-            error /= static_cast<double>(display_pixels);
-            return error <= 0 ? 99.0 : 10.0 * std::log10(255.0 * 255.0 / error);
+            return LumaPsnr(image, reference.data(), display_pixels);
         };
         // The aliased frame as 8-bit RGBA, for the no-AA row.
         std::vector<std::uint8_t> plain(display_pixels * 4);
         const auto unpack = [&] {
-            for (std::size_t i = 0; i < display_pixels; ++i) {
-                for (std::size_t c = 0; c < 3; ++c) {
-                    const double v = static_cast<double>((colour[i] >> (10 * c)) & 1023U) / 1023.0;
-                    plain[i * 4 + c] = static_cast<std::uint8_t>(std::lround(v * 255.0));
-                }
-                plain[i * 4 + 3] = 255;
-            }
+            Unpack(colour, display_pixels, plain.data());
             return plain.data();
         };
 
@@ -415,7 +576,7 @@ public:
             const std::uint8_t* image = frame(n, 0.0F);
             out.still_psnr += psnr(image, still) / kMeasured;
             for (std::size_t p = 0; p < display_pixels; ++p) {
-                const double l = luma(image + p * 4);
+                const double l = Luma(image + p * 4);
                 sum[p] += l;
                 squares[p] += l * l;
             }
@@ -439,8 +600,8 @@ public:
                 if (shimmer != nullptr && !last_image.empty()) {
                     double change = 0;
                     for (std::size_t p = 0; p < display_pixels; ++p) {
-                        const double ours = luma(&copy[p * 4]) - luma(&last_image[p * 4]);
-                        const double truth = luma(&reference[p * 4]) - luma(&last_reference[p * 4]);
+                        const double ours = Luma(&copy[p * 4]) - Luma(&last_image[p * 4]);
+                        const double truth = Luma(&reference[p * 4]) - Luma(&last_reference[p * 4]);
                         change += std::abs(ours - truth);
                     }
                     *shimmer += change / static_cast<double>(display_pixels) / (kMeasured - 1);
@@ -463,7 +624,9 @@ private:
         vkDeviceWaitIdle(device_->device());
         DropImages();
         constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        color_ = Make(render, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
+        // Frame generation copies its input colour too.
+        color_ = Make(render, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                      VK_IMAGE_ASPECT_COLOR_BIT);
         depth_ = Make(render, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT);
         target_ =
             Make(display, VK_FORMAT_R8G8B8A8_UNORM,
@@ -710,6 +873,7 @@ private:
     std::uint64_t mask_ = 0;
     std::string gpu_;
     Image color_, opaque_, depth_, target_;
+    bool dump_failed_ = false;
     VkBuffer upload_ = VK_NULL_HANDLE, readback_ = VK_NULL_HANDLE;
     VmaAllocation upload_memory_ = nullptr, readback_memory_ = nullptr;
     void* upload_mapped_ = nullptr;
@@ -731,6 +895,17 @@ int main(int argc, char** argv) {
     std::printf("%s, display %ux%u, %d frames after %d to warm up, sharpness %.2f, camera %s\n", bench.gpu().c_str(),
                 options.display.width, options.display.height, options.frames, options.warmup, options.sharpness,
                 options.still ? "still" : "moving");
+    if (options.framegen_quality) {
+        std::printf("\n  %-14s %12s %12s  (%s)\n", "pan", "generated dB", "repeated dB",
+                    options.scatter_motion ? "FSR 3.1 scatter" : "gather");
+        for (const auto& [name, per_frame] : {std::pair{"slow", 0.004F}, std::pair{"fast", 0.032F}}) {
+            const std::optional<Bench::FrameGenQuality> q = bench.MeasureFrameGen(options, per_frame);
+            if (!q) return 1;
+            std::printf("  %-14s %12.2f %12.2f\n", name, q->generated, q->repeated);
+            std::fflush(stdout);
+        }
+        return 0;
+    }
     if (options.quality) {
         std::printf("\n  %-24s %8s %8s %8s %8s %8s %8s\n", "method", "scale", "still dB", "flicker", "pan dB",
                     "fast dB", "shimmer");
@@ -802,5 +977,6 @@ int main(int argc, char** argv) {
             ok = false;
         }
     }
+    if (bench.dump_failed()) ok = false;
     return ok ? 0 : 1;
 }

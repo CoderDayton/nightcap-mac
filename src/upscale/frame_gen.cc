@@ -57,6 +57,10 @@ constexpr parts::Binding kFiInpaintingPyramidBindings[] = {{0, T},  {1, B},  {2,
                                                            {6, S},  {7, S},  {8, S},  {9, S}, {10, S}, {11, S},
                                                            {12, S}, {13, S}, {15, U}, {16, U}};
 constexpr parts::Binding kFiInpaintBindings[] = {{0, T}, {1, T}, {2, T}, {3, T}, {7, S}, {8, U}};
+constexpr parts::Binding kMotionTilesBindings[] = {{0, T}, {1, S}};
+constexpr parts::Binding kGameMotionGatherBindings[] = {{0, T}, {1, T}, {2, T}, {3, T}, {5, S},
+                                                        {6, S}, {7, U}, {8, S}, {9, T}, L};
+constexpr std::uint32_t kMotionTile = 16;
 // depth.comp's, which camera_motion.comp shares.
 constexpr parts::Binding kFromCameraBindings[] = {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER}, {1, S}};
 
@@ -64,7 +68,7 @@ constexpr parts::Binding kFromCameraBindings[] = {{0, VK_DESCRIPTOR_TYPE_COMBINE
 // interpolation, 2 for depth and motion from the camera.
 constexpr std::uint32_t kSets = 36;
 constexpr VkDescriptorPoolSize kPoolSizes[] = {
-    {T, 80}, {S, 94}, {U, 28}, {B, 4}, {VK_DESCRIPTOR_TYPE_SAMPLER, 6}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4}};
+    {T, 80}, {S, 95}, {U, 28}, {B, 4}, {VK_DESCRIPTOR_TYPE_SAMPLER, 6}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4}};
 
 struct ResolvePush {
     std::uint32_t render[2];
@@ -171,7 +175,8 @@ std::uint32_t Levels(VkExtent2D size) {
 bool FrameGen::Shape::operator==(const Shape& other) const {
     return render.width == other.render.width && render.height == other.render.height &&
            display.width == other.display.width && display.height == other.display.height &&
-           color_format == other.color_format && dilates == other.dilates && from_camera == other.from_camera;
+           color_format == other.color_format && dilates == other.dilates && from_camera == other.from_camera &&
+           scatter_motion == other.scatter_motion;
 }
 
 const char* FrameGen::Unsupported(const graphics::VulkanDevice& device) {
@@ -228,6 +233,8 @@ Result<void> FrameGen::Init() {
         {kFromCameraBindings, ::kDepthResolve, sizeof(ResolvePush)},
         {kFromCameraBindings, ::kDepthResolveMultisampled, sizeof(ResolvePush)},
         {kFromCameraBindings, ::kCameraMotion, sizeof(CameraMotionPush)},
+        {kMotionTilesBindings, ::kMotionTiles},
+        {kGameMotionGatherBindings, ::kGameMotionGather},
     }};
     const VkDevice device = device_.device();
     for (std::size_t i = 0; i < kPasses; ++i) {
@@ -273,7 +280,7 @@ std::vector<PassHost::Image*> FrameGen::Images() {
         &scene_temp_,    &scene_change_,  &interpolated_depth_, &game_motion_x_,      &game_motion_y_,
         &flow_motion_x_, &flow_motion_y_, &disocclusion_,       &inpainting_pyramid_, &previous_color_,
         &distortion_,    &output_,        &dilated_depth_,      &dilated_motion_,     &previous_depth_,
-        &camera_depth_,  &camera_motion_};
+        &camera_depth_,  &camera_motion_, &motion_tiles_};
     for (auto& family : flow_) {
         for (Image& level : family) out.push_back(&level);
     }
@@ -334,6 +341,13 @@ Result<void> FrameGen::Resize(VkCommandBuffer commands, const Shape& shape) {
         made.push_back({&dilated_motion_, render, VK_FORMAT_R16G16_SFLOAT, kReadWrite});
         made.push_back({&previous_depth_, render, VK_FORMAT_R32_UINT, kCleared});
     }
+    if (!shape.scatter_motion) {
+        made.push_back(
+            {&motion_tiles_,
+             {parts::Groups(render.width, kMotionTile), parts::Groups(render.height, kMotionTile)},
+             VK_FORMAT_R16G16B16A16_SFLOAT,
+             kReadWrite});
+    }
     if (shape.from_camera) {
         made.push_back({&camera_depth_, render, VK_FORMAT_R32_SFLOAT, kReadWrite});
         made.push_back({&camera_motion_, render, VK_FORMAT_R16G16_SFLOAT, kReadWrite});
@@ -380,7 +394,8 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
     if (dilates && !from_camera && (inputs.depth == VK_NULL_HANDLE || inputs.motion == VK_NULL_HANDLE)) {
         return fail("frame generation needs depth and motion, the client's depth, or FSR 3.1's dilated scene");
     }
-    if (const Shape shape{render, display, inputs.color_format, dilates, from_camera}; !(shape == shape_)) {
+    if (const Shape shape{render, display, inputs.color_format, dilates, from_camera, inputs.scatter_motion};
+        !(shape == shape_)) {
         NIGHTCAP_TRY_VOID(Resize(commands, shape));
     }
     FreeRetired(false);
@@ -436,6 +451,9 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
         if (i == kFiReconstructAndDilate && !dilates) continue;
         if (i == kResolveDepthMultisampled) continue;
         if ((i == kResolveDepth || i == kMotionFromCamera) && !from_camera) continue;
+        const bool scatter = i == kFiReconstructPreviousDepth || i == kFiGameMotion;
+        const bool gather = i == kMotionTiles || i == kGameMotionGather;
+        if ((scatter && !inputs.scatter_motion) || (gather && inputs.scatter_motion)) continue;
         NIGHTCAP_TRY(set, Allocate(slot.pool, stages_[i].set));
         sets[i] = set;
     }
@@ -564,23 +582,39 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
                 .Storage(dilate, 4, dilated_depth_.view);
             fi_cb(writes, dilate, 5);
         }
-        const VkDescriptorSet depth = sets[kFiReconstructPreviousDepth];
-        writes.Texture(depth, 0, dilated_motion)
-            .Texture(depth, 1, dilated_depth)
-            .Texture(depth, 3, distortion_.view)
-            .Storage(depth, 4, interpolated_depth_.view)
-            .Sampler(depth, kLinearBinding, linear);
-        fi_cb(writes, depth, 5);
-        const VkDescriptorSet game = sets[kFiGameMotion];
-        writes.Texture(game, 0, dilated_motion)
-            .Texture(game, 1, dilated_depth)
-            .Texture(game, 2, previous)
-            .Texture(game, 3, color, color_layout)
-            .Texture(game, 4, distortion_.view)
-            .Storage(game, 5, game_motion_x_.view)
-            .Storage(game, 6, game_motion_y_.view)
-            .Sampler(game, kLinearBinding, linear);
-        fi_cb(writes, game, 7);
+        if (inputs.scatter_motion) {
+            const VkDescriptorSet depth = sets[kFiReconstructPreviousDepth];
+            writes.Texture(depth, 0, dilated_motion)
+                .Texture(depth, 1, dilated_depth)
+                .Texture(depth, 3, distortion_.view)
+                .Storage(depth, 4, interpolated_depth_.view)
+                .Sampler(depth, kLinearBinding, linear);
+            fi_cb(writes, depth, 5);
+            const VkDescriptorSet game = sets[kFiGameMotion];
+            writes.Texture(game, 0, dilated_motion)
+                .Texture(game, 1, dilated_depth)
+                .Texture(game, 2, previous)
+                .Texture(game, 3, color, color_layout)
+                .Texture(game, 4, distortion_.view)
+                .Storage(game, 5, game_motion_x_.view)
+                .Storage(game, 6, game_motion_y_.view)
+                .Sampler(game, kLinearBinding, linear);
+            fi_cb(writes, game, 7);
+        } else {
+            const VkDescriptorSet gather = sets[kGameMotionGather];
+            writes.Texture(gather, 0, dilated_motion)
+                .Texture(gather, 1, dilated_depth)
+                .Texture(gather, 2, previous)
+                .Texture(gather, 3, color, color_layout)
+                .Storage(gather, 5, game_motion_x_.view)
+                .Storage(gather, 6, game_motion_y_.view)
+                .Storage(gather, 8, interpolated_depth_.view)
+                .Texture(gather, 9, motion_tiles_.view)
+                .Sampler(gather, kLinearBinding, linear);
+            fi_cb(writes, gather, 7);
+            const VkDescriptorSet tiles = sets[kMotionTiles];
+            writes.Texture(tiles, 0, dilated_motion).Storage(tiles, 1, motion_tiles_.view);
+        }
         const VkDescriptorSet game_pyramid_set = sets[kFiGameMotionPyramid];
         writes.Texture(game_pyramid_set, 0, game_motion_x_.view).Texture(game_pyramid_set, 1, game_motion_y_.view);
         counters(writes, game_pyramid_set, 2);
@@ -695,9 +729,15 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
     Dispatch(commands, kFiSetup, sets[kFiSetup], eights(render.width), eights(render.height));
     if (!reset) {
         step("fi game motion");
-        Dispatch(commands, kFiReconstructPreviousDepth, sets[kFiReconstructPreviousDepth], eights(render.width),
-                 eights(render.height));
-        Dispatch(commands, kFiGameMotion, sets[kFiGameMotion], eights(render.width), eights(render.height));
+        if (inputs.scatter_motion) {
+            Dispatch(commands, kFiReconstructPreviousDepth, sets[kFiReconstructPreviousDepth], eights(render.width),
+                     eights(render.height));
+            Dispatch(commands, kFiGameMotion, sets[kFiGameMotion], eights(render.width), eights(render.height));
+        } else {
+            Dispatch(commands, kMotionTiles, sets[kMotionTiles], parts::Groups(render.width, kMotionTile),
+                     parts::Groups(render.height, kMotionTile));
+            Dispatch(commands, kGameMotionGather, sets[kGameMotionGather], eights(render.width), eights(render.height));
+        }
         Dispatch(commands, kFiGameMotionPyramid, sets[kFiGameMotionPyramid], render_tiles.groups_x,
                  render_tiles.groups_y);
         step("fi flow motion");

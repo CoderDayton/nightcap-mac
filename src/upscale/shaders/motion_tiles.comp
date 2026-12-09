@@ -1,0 +1,50 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The fastest and slowest motion in each 16x16 tile, so the game-motion
+// gather can find a fast object sliding over slow pixels.
+
+#version 450
+
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+// UV units, render-size.
+layout(binding = 0) uniform texture2D motion;
+// xy the fastest, zw the slowest, in UV units.
+layout(binding = 1, rgba16f) uniform writeonly image2D tiles;
+
+shared vec4 fastest_slowest[256];
+shared vec2 speeds[256];
+
+void main() {
+  const ivec2 size = textureSize(motion, 0);
+  const ivec2 at = min(ivec2(gl_GlobalInvocationID.xy), size - 1);
+  const vec2 own = texelFetch(motion, at, 0).xy;
+  const float speed = dot(own * vec2(size), own * vec2(size));
+  const uint i = gl_LocalInvocationIndex;
+  fastest_slowest[i] = vec4(own, own);
+  speeds[i] = vec2(speed);
+  barrier();
+  for (uint half_count = 128; half_count > 0; half_count >>= 1) {
+    if (i < half_count) {
+      const vec4 other = fastest_slowest[i + half_count];
+      const vec2 other_speeds = speeds[i + half_count];
+      vec4 mine = fastest_slowest[i];
+      vec2 mine_speeds = speeds[i];
+      if (other_speeds.x > mine_speeds.x) {
+        mine.xy = other.xy;
+        mine_speeds.x = other_speeds.x;
+      }
+      if (other_speeds.y < mine_speeds.y) {
+        mine.zw = other.zw;
+        mine_speeds.y = other_speeds.y;
+      }
+      fastest_slowest[i] = mine;
+      speeds[i] = mine_speeds;
+    }
+    barrier();
+  }
+  if (i == 0) imageStore(tiles, ivec2(gl_WorkGroupID.xy), fastest_slowest[0]);
+}
