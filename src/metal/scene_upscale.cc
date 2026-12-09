@@ -42,8 +42,9 @@ std::string g_skipped;
 constexpr std::uint32_t kGiveUpAfter = 600;
 
 // The client's per-frame shader constants ("Globals"): its vertex shaders
-// take them at buffer 0, a 976-byte block whose first matrix is the camera's
-// view-projection, with the camera's position at byte 176.
+// take them at buffer 0, a block whose first matrix is the camera's
+// view-projection, with the camera's position at byte 176. It was 976 bytes
+// until 0.750 appended a field (992); new fields go at the end.
 constexpr std::uint32_t kGlobalsSize = 976;
 constexpr std::size_t kCameraPositionAt = 176;
 
@@ -175,7 +176,7 @@ std::optional<upscale::Camera> ReadCamera(const RenderPipeline& pipeline, const 
         }
     }
     const air::Argument* const globals = pipeline.vertex_buffer_zero();
-    if (globals == nullptr || globals->buffer_size != kGlobalsSize || globals->type_name != "CB0") {
+    if (globals == nullptr || globals->buffer_size < kGlobalsSize || globals->type_name != "CB0") {
         if (miss.why == nullptr) miss.why = "no draw's vertex shader took Globals";
         return std::nullopt;
     }
@@ -183,7 +184,7 @@ std::optional<upscale::Camera> ReadCamera(const RenderPipeline& pipeline, const 
         miss.why = "Globals was unbound";
     } else if (bound.buffer->contents() == nullptr) {
         miss.why = "Globals is in a private buffer";
-    } else if (bound.offset + kGlobalsSize > bound.buffer->length()) {
+    } else if (bound.offset + globals->buffer_size > bound.buffer->length()) {
         miss.why = "Globals runs past the end of its buffer";
         miss.offset = bound.offset;
         miss.length = bound.buffer->length();
