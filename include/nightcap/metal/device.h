@@ -17,6 +17,7 @@
 namespace nightcap::metal {
 
 class BufferRecycler;
+class Freer;
 class TwinBook;
 class SceneUpscaler;
 
@@ -31,6 +32,7 @@ public:
 
     BufferRecycler& recycler() const { return *recycler_; }
     TwinBook& twins() const { return *twins_; }
+    Freer& freer() const { return *freer_; }
     SceneUpscaler& upscaler() const { return *upscaler_; }
     const graphics::VulkanDevice& vulkan() const { return *vulkan_; }
     const DeviceCapabilities& capabilities() const { return capabilities_; }
@@ -63,6 +65,7 @@ private:
     bool host_backed_ = false;
     std::unique_ptr<BufferRecycler> recycler_;
     std::unique_ptr<TwinBook> twins_;
+    std::unique_ptr<Freer> freer_;
     // Declared last: its Vulkan objects go before the device.
     std::unique_ptr<SceneUpscaler> upscaler_;
 };

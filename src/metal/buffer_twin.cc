@@ -203,10 +203,4 @@ void Buffer::Modified(std::uint64_t offset, std::uint64_t bytes) const {
     if (newly_waiting) device_->twins().Wait(weak_from_this());
 }
 
-void Buffer::DropTwin() {
-    if (twin_state_ == nullptr) return;
-    vmaDestroyBuffer(device_->vulkan().allocator(), twin_.load(std::memory_order_relaxed), twin_state_->allocation);
-    device_->twins().Release(twin_state_->bytes);
-}
-
 }
