@@ -35,6 +35,9 @@ struct FrameGenInputs {
     // Written instead of output(): display-size, sampled and storage, in
     // GENERAL. Its alpha holds the inpainting weight at its own precision.
     VkImageView output = VK_NULL_HANDLE;
+    // Nothing shows this frame: only what the next one needs is kept, and
+    // neither output is written.
+    bool discard = false;
     // Render-size depth.comp depth (R32F) and motion vectors in UV units
     // (RG16F), read only when `dilated` is empty.
     VkImageView depth = VK_NULL_HANDLE;
@@ -117,6 +120,9 @@ private:
     Result<void> Init();
     std::vector<Image*> Images();
     Result<void> Resize(VkCommandBuffer commands, const Shape& shape);
+    // output_ is made only once a frame is written to it, so writing straight
+    // into the window never holds it.
+    Result<void> MakeOutput(VkCommandBuffer commands);
     void Dispatch(VkCommandBuffer commands, Pass pass, VkDescriptorSet set, std::uint32_t x, std::uint32_t y,
                   std::uint32_t z = 1);
 

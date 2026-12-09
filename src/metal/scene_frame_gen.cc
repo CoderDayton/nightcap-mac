@@ -281,6 +281,8 @@ void CommandBuffer::GenerateFrame(Layer::Drawable& drawable, bool allowed) {
         state.Touch(spare->texture);
         inputs.output = spare->texture->view();
     }
+    // Written in place but no window image is free: nothing would show it.
+    inputs.discard = !shown || (direct && spare == nullptr);
     inputs.dilated = dilated;
     if (!dilated) {
         state.Transition(commands, *depth, ShaderImageLayout(*depth));

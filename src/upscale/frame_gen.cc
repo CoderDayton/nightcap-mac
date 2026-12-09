@@ -328,8 +328,6 @@ Result<void> FrameGen::Resize(VkCommandBuffer commands, const Shape& shape) {
         {&inpainting_pyramid_, half, VK_FORMAT_R16G16B16A16_SFLOAT, kReadWrite, Levels(half)},
         {&previous_color_, display, shape.color_format, kConstant},
         {&distortion_, {1, 1}, VK_FORMAT_R8G8_UNORM, kConstant},
-        // Blitted to the window's image.
-        {&output_, display, VK_FORMAT_R16G16B16A16_SFLOAT, kCleared | VK_IMAGE_USAGE_TRANSFER_SRC_BIT},
     };
     for (std::size_t family = 0; family < 2; ++family) {
         for (std::size_t level = 0; level < kFlowLevels; ++level) {
@@ -363,11 +361,24 @@ Result<void> FrameGen::Resize(VkCommandBuffer commands, const Shape& shape) {
     parts::ToGeneral(commands, images);
     // Read before anything writes them: no distortion, a black first frame.
     const VkClearColorValue zero{};
-    for (const Image* image : {&distortion_, &previous_color_, &output_}) Clear(commands, image->image, zero);
+    for (const Image* image : {&distortion_, &previous_color_}) Clear(commands, image->image, zero);
     parts::Barrier(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
     shape_ = shape;
     std::fprintf(stderr, "[framegen] %ux%u -> %ux%u, %.1f MiB of images\n", render.width, render.height, display.width,
                  display.height, static_cast<double>(bytes()) / (1024.0 * 1024.0));
+    return {};
+}
+
+Result<void> FrameGen::MakeOutput(VkCommandBuffer commands) {
+    const std::uint64_t before = bytes();
+    constexpr VkImageUsageFlags kUsage = kReadWrite | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    NIGHTCAP_TRY(image, MakeImage(shape_.display, VK_FORMAT_R16G16B16A16_SFLOAT, kUsage));
+    output_ = image;
+    parts::ToGeneral(commands, std::span(&output_.image, 1));
+    Clear(commands, output_.image, VkClearColorValue{});
+    parts::Barrier(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+    std::fprintf(stderr, "[framegen] output image for copies, %.1f MiB more\n",
+                 static_cast<double>(bytes() - before) / (1024.0 * 1024.0));
     return {};
 }
 
@@ -399,6 +410,10 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
         NIGHTCAP_TRY_VOID(Resize(commands, shape));
     }
     FreeRetired(false);
+    const bool fills = !inputs.discard;
+    if (fills && inputs.output == VK_NULL_HANDLE && output_.image == VK_NULL_HANDLE) {
+        NIGHTCAP_TRY_VOID(MakeOutput(commands));
+    }
     const Slot slot = NextSlot();
     const bool reset = inputs.camera.reset || !valid_;
     flow_frame_ = reset ? 0 : flow_frame_ + 1;
@@ -646,34 +661,38 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
             .Storage(disocclusion, 7, disocclusion_.view)
             .Sampler(disocclusion, kLinearBinding, linear);
         fi_cb(writes, disocclusion, 8);
-        const VkImageView output = inputs.output != VK_NULL_HANDLE ? inputs.output : output_.view;
-        const VkDescriptorSet interpolate = sets[kFiInterpolate];
-        writes.Texture(interpolate, 0, game_motion_x_.view)
-            .Texture(interpolate, 1, game_motion_y_.view)
-            .Texture(interpolate, 2, flow_motion_x_.view)
-            .Texture(interpolate, 3, flow_motion_y_.view)
-            .Texture(interpolate, 4, previous)
-            .Texture(interpolate, 5, color, color_layout)
-            .Texture(interpolate, 6, disocclusion_.view)
-            .Texture(interpolate, 7, inpainting_pyramid_.view)
-            .Storage(interpolate, 9, output)
-            .Sampler(interpolate, kLinearBinding, linear);
-        counters(writes, interpolate, 8);
-        fi_cb(writes, interpolate, 10);
-        const VkDescriptorSet pyramid = sets[kFiInpaintingPyramid];
-        writes.Texture(pyramid, 0, output);
-        counters(writes, pyramid, 1);
-        for (std::uint32_t mip = 0; mip < 12; ++mip) writes.Storage(pyramid, 2 + mip, Level(inpainting_pyramid_, mip));
-        fi_cb(writes, pyramid, 15);
-        writes.Buffer(pyramid, 16, params, slot.offset + kInpaintingPyramidAt, sizeof(PyramidConstants));
-        const VkDescriptorSet inpaint = sets[kFiInpaint];
-        writes.Texture(inpaint, 0, scene_change_.view)
-            .Texture(inpaint, 1, inpainting_pyramid_.view)
-            .Texture(inpaint, 2, inputs.presented != VK_NULL_HANDLE ? inputs.presented : color,
-                     inputs.presented != VK_NULL_HANDLE ? inputs.presented_layout : color_layout)
-            .Texture(inpaint, 3, color, color_layout)
-            .Storage(inpaint, 7, output);
-        fi_cb(writes, inpaint, 8);
+        if (fills) {
+            const VkImageView output = inputs.output != VK_NULL_HANDLE ? inputs.output : output_.view;
+            const VkDescriptorSet interpolate = sets[kFiInterpolate];
+            writes.Texture(interpolate, 0, game_motion_x_.view)
+                .Texture(interpolate, 1, game_motion_y_.view)
+                .Texture(interpolate, 2, flow_motion_x_.view)
+                .Texture(interpolate, 3, flow_motion_y_.view)
+                .Texture(interpolate, 4, previous)
+                .Texture(interpolate, 5, color, color_layout)
+                .Texture(interpolate, 6, disocclusion_.view)
+                .Texture(interpolate, 7, inpainting_pyramid_.view)
+                .Storage(interpolate, 9, output)
+                .Sampler(interpolate, kLinearBinding, linear);
+            counters(writes, interpolate, 8);
+            fi_cb(writes, interpolate, 10);
+            const VkDescriptorSet pyramid = sets[kFiInpaintingPyramid];
+            writes.Texture(pyramid, 0, output);
+            counters(writes, pyramid, 1);
+            for (std::uint32_t mip = 0; mip < 12; ++mip) {
+                writes.Storage(pyramid, 2 + mip, Level(inpainting_pyramid_, mip));
+            }
+            fi_cb(writes, pyramid, 15);
+            writes.Buffer(pyramid, 16, params, slot.offset + kInpaintingPyramidAt, sizeof(PyramidConstants));
+            const VkDescriptorSet inpaint = sets[kFiInpaint];
+            writes.Texture(inpaint, 0, scene_change_.view)
+                .Texture(inpaint, 1, inpainting_pyramid_.view)
+                .Texture(inpaint, 2, inputs.presented != VK_NULL_HANDLE ? inputs.presented : color,
+                         inputs.presented != VK_NULL_HANDLE ? inputs.presented_layout : color_layout)
+                .Texture(inpaint, 3, color, color_layout)
+                .Storage(inpaint, 7, output);
+            fi_cb(writes, inpaint, 8);
+        }
         writes.Send(device_.device());
     }
 
@@ -748,12 +767,14 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
         step("fi disocclusion");
         Dispatch(commands, kFiDisocclusion, sets[kFiDisocclusion], eights(render.width), eights(render.height));
     }
-    step("fi interpolate");
-    Dispatch(commands, kFiInterpolate, sets[kFiInterpolate], eights(display.width), eights(display.height));
-    step("fi inpaint");
-    Dispatch(commands, kFiInpaintingPyramid, sets[kFiInpaintingPyramid], display_tiles.groups_x,
-             display_tiles.groups_y);
-    Dispatch(commands, kFiInpaint, sets[kFiInpaint], eights(display.width), eights(display.height));
+    if (fills) {
+        step("fi interpolate");
+        Dispatch(commands, kFiInterpolate, sets[kFiInterpolate], eights(display.width), eights(display.height));
+        step("fi inpaint");
+        Dispatch(commands, kFiInpaintingPyramid, sets[kFiInpaintingPyramid], display_tiles.groups_x,
+                 display_tiles.groups_y);
+        Dispatch(commands, kFiInpaint, sets[kFiInpaint], eights(display.width), eights(display.height));
+    }
 
     // This frame becomes the next one's previous, once every pass read it.
     step("fg copy");
