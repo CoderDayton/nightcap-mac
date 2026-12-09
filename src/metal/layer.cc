@@ -20,6 +20,7 @@
 
 #include "command_state.h"
 #include "nightcap/graphics/pacing.h"
+#include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/vulkan_present_mode.h"
 #include "nightcap/perf/trace.h"
 
@@ -318,6 +319,11 @@ Result<std::shared_ptr<Layer>> Layer::Create(std::shared_ptr<Device> device, SDL
     out->device_ = std::move(device);
     swapchain->SetSubmitLock(&out->device_->queue_lock());
     out->swapchain_ = std::move(swapchain);
+    graphics::WindowSurfaceCommits().SetSettler(
+        [](void* context, std::uint64_t timeout_ns) {
+            return static_cast<graphics::VulkanSwapchain*>(context)->SettleDrawn(timeout_ns);
+        },
+        out->swapchain_.get());
     return out;
 }
 

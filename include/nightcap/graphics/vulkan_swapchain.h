@@ -89,6 +89,8 @@ public:
     void NoteWaited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value);
     // An acquired image will never be presented: the next Acquire rebuilds, which lets it go.
     void Abandon() { stale_.store(true, std::memory_order_release); }
+    // Waits until every submit that drew into an image has finished; false on timeout.
+    bool SettleDrawn(std::uint64_t timeout_ns);
 
     VkFormat format() const { return format_.format; }
     VkExtent2D extent() const { return extent_; }

@@ -19,6 +19,7 @@ public:
         return !fail;
     }
     MouseSense Sense() override { return MouseSense{pointer, size}; }
+    bool Hold(WindowPoint) override { return !hold_fails; }
 
     const MouseOrder& last() const { return orders.back(); }
 
@@ -26,6 +27,7 @@ public:
     std::optional<WindowPoint> pointer = WindowPoint{300, 200};
     WindowSize size{800, 600};
     bool fail = false;
+    bool hold_fails = false;
 };
 
 struct FakeClock {
