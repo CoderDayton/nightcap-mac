@@ -62,7 +62,8 @@ public:
             return result;
         };
         canary_log_ =
-            "[nightcap] patch 'inert crash reporter' applied\n[nightcap] patch 'no client self-update' applied\n"
+            "[nightcap] patch 'inert crash reporter' applied\n[FLog::UpdateController] Updater not found. Skipping "
+            "update\n"
             "[nightcap] every client pattern found\n"
             "[window] first Roblox frame presented\n[window] SwapBuffers #20\n[window] automatic exit requested\n";
         std::filesystem::create_directories(env_.data_root);

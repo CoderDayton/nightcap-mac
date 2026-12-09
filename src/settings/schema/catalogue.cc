@@ -313,11 +313,6 @@ std::vector<Setting> Rows() {
                    "Show the MangoHud overlay on Vulkan backends. MangoHud must be installed."),
             "An on-screen overlay with frame rate, frame times and CPU\n"
             "and GPU load. MangoHud must be installed."),
-        Tip(Toggle("performance.cull_small_shadows", "Skip tiny shadows",
-                   "Objects under 8 pixels on screen cast no shadow, so small or far-off parts lose theirs."),
-            "Anything under 8 pixels on screen casts no shadow, which\n"
-            "steadies the frame rate. Most visible zoomed out over\n"
-            "many small parts."),
         Tip(Pick("graphics.renderer", "Renderer",
                  "How the game draws. Metal runs on Vulkan; OpenGL is slower and for GPUs where Metal misdraws.",
                  kRenderers),

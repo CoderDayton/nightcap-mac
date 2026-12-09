@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <thread>
@@ -93,6 +94,23 @@ TEST_F(DarwinFoundation, StringsAreReadFromFilesAndFileUrlsOnly) {
     ASSERT_NE(read, nullptr);
     EXPECT_EQ(read(path.c_str()), 0x3f);
     unlink(path.c_str());
+}
+
+TEST_F(DarwinFoundation, HiddenFilesAreReportedMissing) {
+    const auto check = probe<int (*)(const char*, const char*)>(linker_, "_probe_hidden_file");
+    ASSERT_NE(check, nullptr);
+    const std::filesystem::path dir =
+        std::filesystem::path(::testing::TempDir()) / ("nightcap-hidden-" + std::to_string(getpid()));
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "hidden") << "x";
+    std::ofstream(dir / "shown") << "x";
+    set_hidden_files({(dir / "hidden").string()});
+    // The client joins its path with extra separators; it is still the hidden file.
+    const std::string hidden = dir.string() + "/.//hidden";
+    EXPECT_EQ(check(hidden.c_str(), (dir / "shown").c_str()), 0x1f);
+    set_hidden_files({});
+    EXPECT_EQ(check(hidden.c_str(), (dir / "shown").c_str()), 0x1c);
+    std::filesystem::remove_all(dir);
 }
 
 TEST_F(DarwinFoundation, RequestsKeepCaseInsensitiveHeaders) { EXPECT_EQ(call("_probe_request"), 7); }

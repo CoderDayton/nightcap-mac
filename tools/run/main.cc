@@ -25,7 +25,7 @@
 
 #include "client_flags.h"
 #include "patches/patches.h"
-#include "update_prompt.h"
+#include "launch_flags.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/coregraphics.h"
@@ -74,9 +74,8 @@
 #endif
 #include "nightcap/runtime/helper_program.h"
 #include "cookie_storage.h"
-#include "msaa_flags.h"
-#include "thumbnail_flags.h"
 #ifdef NIGHTCAP_HAS_VR
+#include "vr_flags.h"
 #include "vr_launch.h"
 #endif
 #include "nightcap/runtime/roblox_theme.h"
@@ -1223,8 +1222,7 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     const std::filesystem::path fflags = paths.config_root() / "fflags.json";
     const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(fflags);
     std::string error = built.error;
-    std::string json =
-        nightcap::run::AddMsaaFlags(nightcap::run::AddThumbnailFlags(nightcap::run::AddUpdatePromptFlags(built.json)));
+    std::string json = nightcap::run::AddLaunchFlags(built.json);
 #ifdef NIGHTCAP_HAS_VR
     if (session.vr) {
         json = nightcap::run::AddVrFlags(json, settings.vr.spatial_toolbar);
@@ -1240,7 +1238,6 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
         return false;
     }
     nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);
-    if (nightcap::run::fflags_trace_enabled(environment)) nightcap::run::report_submitted_flags(json);
     if (const auto ca_bundle = roblox_ca_bundle(settings, paths)) {
         nightcap::darwin::overlay_file(bundle / "Contents/Resources/ssl/cacert.pem", *ca_bundle);
     }
@@ -1260,8 +1257,6 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
                 nightcap::perf::write_saved_settings_cap(nightcap::runtime::RobloxDataRoot(paths), *cap);
             !written) {
             std::fprintf(stderr, "[nightcap] frame-rate cap: %s\n", written.error().message.c_str());
-        } else if (nightcap::run::fflags_trace_enabled(environment)) {
-            std::fprintf(stderr, "[nightcap] frame-rate cap: %d FPS in Mac client settings\n", *cap);
         }
     }
     const nightcap::runtime::TextRead saved_settings = nightcap::runtime::ReadTextFile(
@@ -1544,14 +1539,8 @@ int main(int argc, char** argv, char** envp) {
     if (nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY")) {
         nightcap::run::report_client_patterns(linker.images().front().header_address);
     }
-    nightcap::run::apply_client_patches(executable.filename().string(), linker.images().front().header_address);
-    if (session) {
-        static const std::vector<std::string_view> update_flags = nightcap::run::UpdatePromptFlagNames();
-        nightcap::run::install_flag_allowance(linker.images().front().header_address, update_flags);
-        static const std::vector<std::string_view> thumbnail_flags = nightcap::run::ThumbnailFlagNames();
-        nightcap::run::install_flag_allowance(linker.images().front().header_address, thumbnail_flags);
-        static const std::vector<std::string_view> msaa_flags = nightcap::run::MsaaFlagNames();
-        nightcap::run::install_flag_allowance(linker.images().front().header_address, msaa_flags);
+    if (executable.filename() == "RobloxPlayer") {
+        nightcap::run::install_inert_crash_reporter(linker.images().front().header_address);
     }
 #ifdef NIGHTCAP_HAS_VR
     if (session)
@@ -1561,13 +1550,28 @@ int main(int argc, char** argv, char** envp) {
         std::fputs("[vr] this Nightcap was built without VR; starting on the desktop\n", stderr);
     }
 #endif
+    if (session) {
+        // Every flag Nightcap writes outside Roblox's allowlist.
+        std::vector<std::string_view> own_flags = nightcap::run::LaunchFlagNames();
+#ifdef NIGHTCAP_HAS_VR
+        if (session->vr) {
+            for (const std::string_view name : nightcap::run::VrFlagNames()) own_flags.push_back(name);
+        }
+#endif
+        nightcap::run::apply_client_settings(linker.images().front().header_address, own_flags);
+    }
     nightcap::darwin::set_linker(&linker);
     g_linker = &linker;
     install_crash_report();
     install_quit_signals();
     const std::filesystem::path bundle =
         std::filesystem::canonical(executable).parent_path().parent_path().parent_path();
-    if (bundle.extension() == ".app") nightcap::darwin::set_main_bundle_path(bundle.string());
+    if (bundle.extension() == ".app") {
+        nightcap::darwin::set_main_bundle_path(bundle.string());
+        // Nightcap owns client updates; without its updater the client never replaces its own bundle.
+        nightcap::darwin::set_hidden_files(
+            {(bundle / "Contents/MacOS/RobloxPlayerInstaller.app/Contents/MacOS/RobloxPlayerInstaller").string()});
+    }
     if (session)
         nightcap::darwin::set_relaunch_handler(std::filesystem::absolute(executable).string(), keep_relaunch_link);
     if (session) {
@@ -1584,11 +1588,6 @@ int main(int argc, char** argv, char** envp) {
 #endif
     if (session && !prepare_client_files(environment, paths, *session, bundle)) return 1;
     if (session) {
-        const nightcap::runtime::TextRead client_settings =
-            nightcap::runtime::ReadTextFile(paths.state_root() / "ClientAppSettings.json", true, 1 << 22);
-        nightcap::run::install_frm_profile(linker.images().front().header_address,
-                                           client_settings && !client_settings.missing ? client_settings.text : "",
-                                           session->settings.performance.cull_small_shadows);
         const nightcap::config::GraphicsSettings& graphics = session->settings.graphics;
         nightcap::darwin::set_metal_gpu(graphics.gpu);
         // A scaled world without an upscaler is only the client's blurry stretch.
@@ -1635,10 +1634,6 @@ int main(int argc, char** argv, char** envp) {
                                               bundle / "Contents/Resources/shaders/shaders_metal_osx.pack");
         }
     }
-    if (session && nightcap::run::fflags_trace_enabled(environment)) {
-        nightcap::run::install_fflags_trace(linker.images().front().header_address);
-    }
-    if (session) nightcap::run::install_http_failure_body(linker.images().front().header_address);
     if (session) watch_game(session->settings, paths, bundle, headless, game_watch);
     if (session) {
         auto started =

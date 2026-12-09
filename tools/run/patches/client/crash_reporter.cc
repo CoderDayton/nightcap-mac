@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <optional>
+#include <span>
 
 #include "patches/patches.h"
 
@@ -37,8 +39,9 @@ constexpr std::int16_t kCrashInit[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53,
 constexpr std::size_t kCrashHandleStoreReach = 0x100;
 constexpr std::int16_t kHandleStore[] = {0x4c, 0x89, 0x35, X, X, X, X, 0x4d, 0x85, 0xf6};
 
-bool find_crash_handle(unsigned char* function) {
-    for (unsigned char* store = function + std::size(kCrashInit); store < function + kCrashHandleStoreReach; ++store) {
+bool find_crash_handle(const unsigned char* function) {
+    for (const unsigned char* store = function + std::size(kCrashInit); store < function + kCrashHandleStoreReach;
+         ++store) {
         if (!matches(kHandleStore, store)) continue;
         g_crash_handle = reinterpret_cast<void***>(const_cast<unsigned char*>(rel32_target(store, 3, 7)));
         return true;
@@ -48,11 +51,17 @@ bool find_crash_handle(unsigned char* function) {
 
 }
 
-const Patch& inert_crash_reporter() {
-    static const Patch patch{
-        "RobloxPlayer", "inert crash reporter", kCrashInit, reinterpret_cast<const void*>(&install_inert_crash_handle),
-        &find_crash_handle};
-    return patch;
+unsigned char* locate_crash_init(std::span<unsigned char> text) {
+    const std::optional<std::size_t> match = find_unique(text, kCrashInit);
+    return match ? text.data() + *match : nullptr;
+}
+
+void install_inert_crash_reporter(std::uintptr_t header_address) {
+    PatchLog log("inert crash reporter");
+    unsigned char* init = locate_crash_init(text_section(header_address));
+    log.searched();
+    if (init == nullptr || !find_crash_handle(init)) return log.skipped();
+    log.jump(init, reinterpret_cast<const void*>(&install_inert_crash_handle));
 }
 
 }

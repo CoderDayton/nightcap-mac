@@ -140,7 +140,6 @@ void Visit(S& s, F&& key) {
     key("performance.memory_limit_mb", "NIGHTCAP_MEMORY_LIMIT_MB", s.performance.memory_limit_mb, kMegabytes);
     key("performance.gamemode", "NIGHTCAP_GAMEMODE", s.performance.gamemode, Names<GameMode>{kGameModes});
     key("performance.mangohud", "MANGOHUD", s.performance.mangohud, Flag{});
-    key("performance.cull_small_shadows", "NIGHTCAP_CULL_SMALL_SHADOWS", s.performance.cull_small_shadows, Flag{});
     key("performance.encode_thread", "NIGHTCAP_ENCODE_THREAD", s.performance.encode_thread,
         Names<EncodeThread>{kEncodeThreads});
     key("performance.cpu_cores", "NIGHTCAP_CPU_CORES", s.performance.cpu_cores, kCpuCores);
@@ -229,6 +228,8 @@ inline constexpr std::string_view kRetiredKeys[] = {
     "input.raw_mouse",
     "input.hardware_cursor",
 };
+// Keys an earlier Nightcap Mac release read, ignored and removed from the file like the ones above.
+inline constexpr std::string_view kDroppedKeys[] = {"performance.cull_small_shadows"};
 
 struct KeyDoc {
     std::string_view path;
@@ -312,8 +313,6 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "(default: 0)."},
     {"performance.gamemode", "auto", false, "Ask Feral GameMode for more speed, auto or off (default: auto)."},
     {"performance.mangohud", "false", false, "Show the MangoHud overlay (default: false)."},
-    {"performance.cull_small_shadows", "true", false,
-     "Leave objects under 8 pixels out of shadows, which cuts shadow draws in\ncrowds (default: true)."},
     {"performance.encode_thread", "auto", false,
      "Turn the client's draw calls into Vulkan on a second thread, auto, on or off.\nauto uses it with 4 or more "
      "CPU threads (default: auto)."},

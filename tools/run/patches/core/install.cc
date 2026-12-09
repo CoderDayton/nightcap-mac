@@ -5,7 +5,6 @@
 #include <cstdarg>
 #include <cstdio>
 #include <optional>
-#include <span>
 #include <string_view>
 
 #include "patches/patches.h"
@@ -27,8 +26,12 @@ double PatchLog::since_search() const {
 }
 
 void PatchLog::skipped(std::string_view consequence) {
-    std::fprintf(stderr, "[nightcap] patch '%s' skipped: client code differs (%.1f ms)%.*s\n", name_, searched(),
-                 static_cast<int>(consequence.size()), consequence.data());
+    std::fprintf(stderr, "[nightcap] patch '%s' skipped: client code differs (%.1f ms)%s%.*s\n", name_, searched(),
+                 consequence.empty() ? "" : "; ", static_cast<int>(consequence.size()), consequence.data());
+}
+
+void PatchLog::failed(std::string_view why) {
+    std::fprintf(stderr, "[nightcap] patch '%s' failed: %.*s\n", name_, static_cast<int>(why.size()), why.data());
 }
 
 bool PatchLog::jump(void* target, const void* hook, std::string_view detail) {
@@ -47,24 +50,6 @@ void PatchLog::say(const char* format, ...) {
     std::vfprintf(stderr, format, arguments);
     va_end(arguments);
     std::fputc('\n', stderr);
-}
-
-void apply_client_patches(std::string_view executable, std::uintptr_t header_address) {
-    const Patch* const patches[] = {&inert_crash_reporter(), &no_client_self_update()};
-    std::span<unsigned char> text;
-    for (const Patch* patch : patches) {
-        if (executable != patch->executable) continue;
-        if (text.empty()) text = text_section(header_address);
-        PatchLog log(patch->name);
-        const std::optional<std::size_t> match = find_unique(text, patch->pattern);
-        log.searched();
-        unsigned char* target = match ? text.data() + *match : nullptr;
-        if (target == nullptr || (patch->prepare != nullptr && !patch->prepare(target))) {
-            log.skipped();
-            continue;
-        }
-        log.jump(target, patch->hook);
-    }
 }
 
 }

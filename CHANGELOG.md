@@ -2,6 +2,12 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.2.1 - unreleased
+
+### Graphics
+
+- **Skip tiny shadows is gone:** small objects cast shadows the way Roblox draws them.
+
 ## 0.2.0 - 2026-12-09
 
 ### Graphics

@@ -261,6 +261,10 @@ bool IsRetired(std::string_view key) {
            std::ranges::find(keys::kRetiredKeys, key) != std::end(keys::kRetiredKeys);
 }
 
+bool IsDropped(std::string_view key) {
+    return std::ranges::find(keys::kDroppedKeys, key) != std::end(keys::kDroppedKeys);
+}
+
 LoadResult Resolve(const runtime::Environment& environment, const FileValues& file, LoadResult result) {
     if (const auto version = file.scalars.find("version"); version != file.scalars.end() && version->second != "1") {
         result.error = "unsupported runtime configuration version: " + version->second;
@@ -328,7 +332,9 @@ LoadResult Resolve(const runtime::Environment& environment, const FileValues& fi
 
     const auto list_left_out = [&](const std::string& key, const std::string& value) {
         if (known.contains(key)) return;
-        if (IsRetired(key)) {
+        if (IsDropped(key)) {
+            result.ignored.push_back({key, key + " is no longer used", false, value, true});
+        } else if (IsRetired(key)) {
             result.ignored.push_back({key, key + " is used only by Nightcap 0.x", false, value, true});
         } else {
             result.ignored.push_back({key, "unknown runtime configuration key: " + key, true, value});

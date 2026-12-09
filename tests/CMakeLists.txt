@@ -852,20 +852,18 @@ endif()
 
 add_executable(run_test
   run/patches/client/back_button_test.cc
+  run/patches/client/client_settings_test.cc
   run/patches/client/title_bar_test.cc
   run/patches/core/image_test.cc
+  run/patches/core/install_test.cc
   run/patches/core/pattern_test.cc
-  run/patches/graphics/frm_profile_test.cc
   run/patches/graphics/render_scale_test.cc
   run/patches/graphics/legacy_textures_test.cc
   run/patches/graphics/sky_test.cc
-  run/patches/network/http_failure_body_test.cc
   run/patches/vr/app_test.cc
   run/patches/vr/device_test.cc
   run/vr_flags_test.cc
-  run/msaa_flags_test.cc
-  run/thumbnail_flags_test.cc
-  run/update_prompt_test.cc)
+  run/launch_flags_test.cc)
 find_package(nlohmann_json REQUIRED)
 target_link_libraries(run_test PRIVATE
   nightcap_client_patches nlohmann_json::nlohmann_json Nightcap::CompileOptions GTest::gtest_main)

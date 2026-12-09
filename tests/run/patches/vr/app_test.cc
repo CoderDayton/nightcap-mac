@@ -80,46 +80,5 @@ TEST(VrAppPatchTest, RefusesAStoredIsVrAppBuildThatDoesMoreThanReturnFalse) {
     EXPECT_EQ(locate_vr_app_build(text, text.data() + kNameAt), nullptr);
 }
 
-// The flag filter's extra allowed name: lea rdi, [rbp-0x70]; call find; if it
-// is there, mark it allowed.
-const std::vector<unsigned char> kExtraAllowed = {0x48, 0x8d, 0x7d, 0x90, 0xe8, 0,    0,    0,    0,    0x48, 0x85,
-                                                  0xc0, 0x74, 0x04, 0xc6, 0x40, 0x10, 0x01, 0x4c, 0x89, 0xeb};
-constexpr std::size_t kFirstSiteAt = 0x40, kSecondSiteAt = 0x100, kFindAt = 0x300;
-
-void PointCall(std::vector<unsigned char>& text, std::size_t call, std::size_t target) {
-    const auto offset =
-        static_cast<std::int32_t>(static_cast<std::int64_t>(target) - static_cast<std::int64_t>(call + 5));
-    std::memcpy(&text[call + 1], &offset, sizeof offset);
-}
-
-std::vector<unsigned char> FilterText(std::size_t second_find = kFindAt) {
-    std::vector<unsigned char> text(0x400, 0xcc);
-    for (const std::size_t at : {kFirstSiteAt, kSecondSiteAt}) {
-        std::copy(kExtraAllowed.begin(), kExtraAllowed.end(), text.begin() + static_cast<std::ptrdiff_t>(at));
-    }
-    PointCall(text, kFirstSiteAt + 4, kFindAt);
-    PointCall(text, kSecondSiteAt + 4, second_find);
-    return text;
-}
-
-TEST(VrAppPatchTest, FindsBothFlagFilterCalls) {
-    std::vector<unsigned char> text = FilterText();
-    const auto calls = locate_flag_filter_calls(text);
-    ASSERT_TRUE(calls);
-    EXPECT_EQ(calls->at(0), text.data() + kFirstSiteAt + 4);
-    EXPECT_EQ(calls->at(1), text.data() + kSecondSiteAt + 4);
-}
-
-TEST(VrAppPatchTest, RefusesFlagFilterCallsToDifferentLookups) {
-    std::vector<unsigned char> text = FilterText(kFindAt + 0x10);
-    EXPECT_FALSE(locate_flag_filter_calls(text));
-}
-
-TEST(VrAppPatchTest, RefusesAnythingButTwoFlagFilterCalls) {
-    std::vector<unsigned char> text = FilterText();
-    text[kSecondSiteAt] = 0x00;
-    EXPECT_FALSE(locate_flag_filter_calls(text));
-}
-
 }
 }

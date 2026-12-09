@@ -131,6 +131,17 @@ updates:
     EXPECT_EQ(IgnoredKeys(preset), std::vector<std::string>{"device"});
 }
 
+TEST(ConfigLoadTest, AKeyAnEarlierReleaseReadStillLoads) {
+    const LoadResult loaded = Text("version: 1\nperformance:\n  cull_small_shadows: false\n  gamemode: off\n");
+    ASSERT_TRUE(loaded) << loaded.error;
+    EXPECT_EQ(loaded.settings.performance.gamemode, GameMode::kOff);
+    ASSERT_EQ(IgnoredKeys(loaded), std::vector<std::string>{"performance.cull_small_shadows"});
+    EXPECT_FALSE(loaded.ignored[0].unknown_key);
+    EXPECT_TRUE(loaded.ignored[0].retired);
+    EXPECT_TRUE(Says(loaded.ignored[0].reason, "no longer used"));
+    EXPECT_FALSE(Says(loaded.ignored[0].reason, "0.x"));
+}
+
 TEST(ConfigLoadTest, LoadsTypedSettings) {
     const LoadResult loaded = Text(R"yaml(
 version: 1

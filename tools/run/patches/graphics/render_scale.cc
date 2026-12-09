@@ -40,7 +40,7 @@ bool install_render_scale(std::uintptr_t header_address, int percent) {
     unsigned char* const lookup = locate_render_scale(text_section(header_address));
     log.searched();
     if (lookup == nullptr) {
-        log.skipped("; the 3D world is drawn at the window's size");
+        log.skipped("the 3D world is drawn at the window's size");
         return false;
     }
     g_scale.store(static_cast<float>(percent) / 100.0F, std::memory_order_relaxed);

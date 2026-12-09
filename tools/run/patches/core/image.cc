@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -13,30 +14,35 @@
 
 namespace nightcap::run {
 
-std::span<unsigned char> text_section(std::uintptr_t header_address, const char* name) {
+std::span<unsigned char> image_section(std::uintptr_t header_address, const char* segment, const char* name) {
     constexpr std::uint32_t kMagic64 = 0xfeedfacf;
     constexpr std::uint32_t kSegment64 = 0x19;
     constexpr std::size_t kHeaderSize = 32, kSegmentSize = 72, kSectionSize = 80;
     const auto* header = reinterpret_cast<const unsigned char*>(header_address);
     if (read_at<std::uint32_t>(header) != kMagic64) return {};
     const auto commands = read_at<std::uint32_t>(header + 16);
+    // The header starts __TEXT, so section addresses are measured from there.
+    std::optional<std::uint64_t> base, address;
+    std::uint64_t size = 0;
     const unsigned char* command = header + kHeaderSize;
     for (std::uint32_t i = 0; i < commands; ++i, command += read_at<std::uint32_t>(command + 4)) {
-        if (read_at<std::uint32_t>(command) != kSegment64 ||
-            std::strncmp(reinterpret_cast<const char*>(command + 8), "__TEXT", 16) != 0) {
-            continue;
-        }
-        const auto segment_address = read_at<std::uint64_t>(command + 24);
+        if (read_at<std::uint32_t>(command) != kSegment64) continue;
+        const char* segment_name = reinterpret_cast<const char*>(command + 8);
+        if (std::strncmp(segment_name, "__TEXT", 16) == 0) base = read_at<std::uint64_t>(command + 24);
+        if (std::strncmp(segment_name, segment, 16) != 0) continue;
         const unsigned char* section = command + kSegmentSize;
         for (std::uint32_t s = 0; s < read_at<std::uint32_t>(command + 64); ++s, section += kSectionSize) {
             if (std::strncmp(reinterpret_cast<const char*>(section), name, 16) != 0) continue;
-            return {
-                reinterpret_cast<unsigned char*>(header_address +
-                                                 (read_at<std::uint64_t>(section + 32) - segment_address)),
-                read_at<std::uint64_t>(section + 40)};
+            address = read_at<std::uint64_t>(section + 32);
+            size = read_at<std::uint64_t>(section + 40);
         }
     }
-    return {};
+    if (!base || !address) return {};
+    return {reinterpret_cast<unsigned char*>(header_address + (*address - *base)), size};
+}
+
+std::span<unsigned char> text_section(std::uintptr_t header_address, const char* name) {
+    return image_section(header_address, "__TEXT", name);
 }
 
 std::string_view guest_string(std::uintptr_t string) {

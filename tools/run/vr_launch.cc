@@ -25,7 +25,6 @@
 #include "nightcap/metal/resources.h"
 #include "nightcap/vr/headset.h"
 #include "patches/patches.h"
-#include "vr_flags.h"
 
 namespace nightcap::run {
 namespace {
@@ -272,9 +271,6 @@ bool StartVr(const config::VrSettings& settings, std::uintptr_t header_address, 
         return false;
     }
     headset.release();
-    // The client drops local flags outside Roblox's allowlist, and no VR flag is on it.
-    static const std::vector<std::string_view> flag_names = VrFlagNames();
-    install_flag_allowance(header_address, flag_names);
     const char* perf_env = std::getenv("NIGHTCAP_VR_PERF");
     perf().on = perf_env != nullptr && std::string_view(perf_env) == "1";
     graphics::VulkanCreateHooks vulkan_hooks = g_headset->VulkanHooks();

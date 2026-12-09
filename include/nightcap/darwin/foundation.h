@@ -46,6 +46,9 @@ std::optional<std::uintptr_t> missing_class_address(std::string_view symbol);
 // The directory NSBundle reports as the main bundle (RobloxPlayer.app).
 void set_main_bundle_path(std::string path);
 
+// Files NSFileManager reports as missing, by absolute path.
+void set_hidden_files(std::vector<std::string> paths);
+
 using RelaunchHandler = bool (*)(const std::vector<std::string>& arguments);
 void set_relaunch_handler(std::string executable, RelaunchHandler handler);
 

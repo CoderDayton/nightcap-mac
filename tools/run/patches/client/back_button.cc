@@ -25,9 +25,7 @@ constexpr std::int16_t kBack[] = {0x55, 0x48, 0x89, 0xe5, 0x53, 0x48, 0x83, 0xec
                                   X,    0x48, 0x05, X,    X,    0x00, 0x00, 0x48, 0x89, 0xc7, 0xe8};
 constexpr std::size_t kBackSignal = 73;
 // The signal's reflection: lea rdi, descriptor; lea rdx, name; mov esi, offset.
-constexpr unsigned char kLeaRdi[] = {0x48, 0x8d, 0x3d}, kLeaRdx[] = {0x48, 0x8d, 0x15};
 constexpr unsigned char kMovEsi = 0xbe;
-constexpr std::size_t kLeaLength = 7;
 constexpr std::string_view kSignalName = "ShowLeaveConfirmation";
 // The input bridge getter: kind 3 picks the second of two statics.
 constexpr std::int16_t kInputBridge[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x89, 0xfb, 0x8a, 0x05, X, X,
@@ -98,20 +96,15 @@ const unsigned char* call_target(const unsigned char* call) { return rel32_targe
 std::optional<std::uint32_t> registered_signal(std::span<unsigned char> text, std::span<unsigned char> strings) {
     const unsigned char* name = unique_string(strings, kSignalName);
     if (name == nullptr) return std::nullopt;
-    std::optional<std::uint32_t> offset;
-    bool twice = false;
-    for_each_rip_lea(text, [&](std::size_t at, const unsigned char* target) {
-        if (target != name || at < kLeaLength || at + kLeaLength + 5 > text.size()) return true;
+    return unique_lea(text, [&](std::size_t at, const unsigned char* target) -> std::optional<std::uint32_t> {
+        if (target != name || at < kLeaLength || at + kLeaLength + 5 > text.size()) return std::nullopt;
         const unsigned char* lea = &text[at];
         if (std::memcmp(lea, kLeaRdx, sizeof kLeaRdx) != 0 ||
             std::memcmp(lea - kLeaLength, kLeaRdi, sizeof kLeaRdi) != 0 || lea[kLeaLength] != kMovEsi) {
-            return true;
+            return std::nullopt;
         }
-        twice = offset.has_value();
-        offset = read_at<std::uint32_t>(lea + kLeaLength + 1);
-        return !twice;
+        return read_at<std::uint32_t>(lea + kLeaLength + 1);
     });
-    return twice ? std::nullopt : offset;
 }
 
 }
@@ -122,7 +115,7 @@ std::optional<BackButtonSites> locate_back_button(std::span<unsigned char> text,
     if (!back || !signal || read_at<std::uint32_t>(&text[*back + kBackSignal]) != *signal) return std::nullopt;
     const std::optional<std::size_t> bridge = find_unique(text, kInputBridge);
     const std::optional<std::size_t> submit = find_unique(text, kSubmit);
-    if (!back || !bridge || !submit || *submit < kLockWithin) return std::nullopt;
+    if (!bridge || !submit || *submit < kLockWithin) return std::nullopt;
     const std::optional<std::size_t> lock =
         find_unique(text.subspan(*submit - kLockWithin, kLockWithin), kLockDataModel);
     if (!lock) return std::nullopt;
@@ -147,7 +140,7 @@ bool install_back_button(std::uintptr_t header_address) {
         locate_back_button(text_section(header_address), text_section(header_address, "__cstring"));
     log.searched();
     if (!sites) {
-        log.skipped(": Escape doesn't close Roblox's menus");
+        log.skipped("Escape doesn't close Roblox's menus");
         return false;
     }
     g_sites = *sites;

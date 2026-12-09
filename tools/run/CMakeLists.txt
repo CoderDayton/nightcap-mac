@@ -6,24 +6,19 @@ find_package(nlohmann_json REQUIRED)
 add_library(nightcap_client_patches STATIC
   patches/client/back_button.cc
   patches/client/crash_reporter.cc
-  patches/client/fflags_trace.cc
-  patches/client/self_update.cc
+  patches/client/client_settings.cc
   patches/client/title_bar.cc
   patches/core/check.cc
   patches/core/image.cc
   patches/core/install.cc
   patches/core/pattern.cc
-  patches/graphics/frm_profile.cc
   patches/graphics/render_scale.cc
   patches/graphics/legacy_textures.cc
   patches/graphics/sky.cc
-  patches/network/http_failure_body.cc
   patches/network/quic_ping.cc
   patches/vr/app.cc
   patches/vr/device.cc
-  msaa_flags.cc
-  thumbnail_flags.cc
-  update_prompt.cc
+  launch_flags.cc
   vr_flags.cc)
 target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(nightcap_client_patches PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)

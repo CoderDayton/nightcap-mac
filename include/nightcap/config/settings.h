@@ -130,7 +130,6 @@ struct PerformanceSettings {
     std::int64_t memory_limit_mb = 0;
     GameMode gamemode = GameMode::kAuto;
     bool mangohud = false;
-    bool cull_small_shadows = true;
     EncodeThread encode_thread = EncodeThread::kAuto;
     // CPU threads the game may run on, fastest first; 0 is all of them.
     std::int64_t cpu_cores = 0;

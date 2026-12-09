@@ -31,7 +31,8 @@ unsigned char* locate_engine_feature(std::span<unsigned char> text, std::span<un
             !names_string(strings, target, name)) {
             return true;
         }
-        unsigned char* found = inside(text, rel32_target(site + 7, 3, 7), std::size(kFlagGetter));
+        unsigned char* found =
+            inside(text, rel32_target(site + kLeaLength, sizeof kLeaRcx, kLeaLength), std::size(kFlagGetter));
         if (found == nullptr || !matches(kFlagGetter, found) || getter != nullptr) {
             refused = true;
             return false;
@@ -48,8 +49,7 @@ unsigned char* locate_title_bar(std::span<unsigned char> text, std::span<unsigne
 
 void install_title_bar_patch(std::uintptr_t header_address) {
     PatchLog log("desktop title bar");
-    unsigned char* getter =
-        locate_engine_feature(text_section(header_address), text_section(header_address, "__cstring"), kCustomTitleBar);
+    unsigned char* getter = locate_title_bar(text_section(header_address), text_section(header_address, "__cstring"));
     if (getter == nullptr) return log.skipped();
     log.jump(getter, reinterpret_cast<const void*>(&feature_off));
 }

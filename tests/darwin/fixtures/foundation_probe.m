@@ -719,4 +719,23 @@ int probe_short_strings_are_tagged(void) {
   return bits;
 }
 
+@interface NSFileManager : NSObject
++ (id)defaultManager;
+- (BOOL)fileExistsAtPath:(NSString*)path;
+- (BOOL)fileExistsAtPath:(NSString*)path isDirectory:(BOOL*)isDirectory;
+@end
+
+// Both files exist; `hidden` was handed to set_hidden_files.
+int probe_hidden_file(const char* hidden, const char* shown) {
+  NSFileManager* manager = [NSFileManager defaultManager];
+  BOOL directory = YES;
+  int bits = 0;
+  bits |= ![manager fileExistsAtPath:[NSString stringWithUTF8String:hidden]] << 0;
+  bits |= ![manager fileExistsAtPath:[NSString stringWithUTF8String:hidden] isDirectory:&directory] << 1;
+  bits |= [manager fileExistsAtPath:[NSString stringWithUTF8String:shown]] << 2;
+  bits |= [manager fileExistsAtPath:[NSString stringWithUTF8String:shown] isDirectory:&directory] << 3;
+  bits |= (directory == NO) << 4;
+  return bits;
+}
+
 int main(void) { return 0; }

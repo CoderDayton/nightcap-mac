@@ -405,7 +405,7 @@ struct CanaryCase {
 
 std::string GoodLog(int swap = 20, bool with_signal_after = false) {
     std::string log =
-        "[nightcap] patch 'inert crash reporter' applied\n[nightcap] patch 'no client self-update' applied\n"
+        "[nightcap] patch 'inert crash reporter' applied\n[FLog::UpdateController] Updater not found. Skipping update\n"
         "[nightcap] every client pattern found\n"
         "[window] first Roblox frame presented\n[window] SwapBuffers #1\n[window] SwapBuffers #" +
         std::to_string(swap) + "\n[window] automatic exit requested\n";
@@ -427,8 +427,8 @@ TEST_F(RobloxTest, ReadinessLogTable) {
         {"swap 60", GoodLog(60), false, 0, CanaryKind::kPass, ""},
         {"no crash reporter", Without(GoodLog(), "[nightcap] patch 'inert crash reporter' applied"), false, 0,
          CanaryKind::kFail, "readiness marker is missing: [nightcap] patch 'inert crash reporter' applied"},
-        {"no self update", Without(GoodLog(), "[nightcap] patch 'no client self-update' applied"), false, 0,
-         CanaryKind::kFail, "readiness marker is missing: [nightcap] patch 'no client self-update' applied"},
+        {"no self update", Without(GoodLog(), "[FLog::UpdateController] Updater not found. Skipping update"), false, 0,
+         CanaryKind::kFail, "readiness marker is missing: [FLog::UpdateController] Updater not found. Skipping update"},
         {"no pattern check", Without(GoodLog(), "[nightcap] every client pattern found"), false, 0, CanaryKind::kFail,
          "readiness marker is missing: [nightcap] every client pattern found"},
         {"patterns missing",
@@ -443,7 +443,8 @@ TEST_F(RobloxTest, ReadinessLogTable) {
         {"teardown segfault by signal", GoodLog(20, true), true, 11, CanaryKind::kPass, ""},
         {"teardown segfault by status", GoodLog(20, true), false, 139, CanaryKind::kPass, ""},
         {"segfault before exit request",
-         "[nightcap] patch 'inert crash reporter' applied\n[nightcap] patch 'no client self-update' applied\n"
+         "[nightcap] patch 'inert crash reporter' applied\n[FLog::UpdateController] Updater not found. Skipping "
+         "update\n"
          "[window] first Roblox frame presented\n[window] SwapBuffers #20\nnightcap: signal 11 (x)\n"
          "[window] automatic exit requested\n",
          true, 11, CanaryKind::kFail, "exited with status 139"},

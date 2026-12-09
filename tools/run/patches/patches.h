@@ -21,9 +21,6 @@ namespace nightcap::run {
 inline constexpr std::int16_t kAnyByte = -1;
 inline constexpr std::int16_t X = kAnyByte;
 
-// `executable` is the main executable's file name, `header_address` its mapped Mach-O header.
-void apply_client_patches(std::string_view executable, std::uintptr_t header_address);
-
 // Runs every patch's search without patching and logs which found their code. A test launch of a
 // Roblox build that isn't listed fails unless all of them do.
 std::vector<std::string_view> missing_client_patterns(std::uintptr_t header_address);
@@ -50,7 +47,6 @@ unsigned char* locate_render_scale(std::span<unsigned char> text);
 bool install_render_scale(std::uintptr_t header_address, int percent);
 // From any thread: the client draws the 3D world at full size from its next frame.
 void restore_full_render_scale();
-void install_fflags_trace(std::uintptr_t header_address);
 
 struct LegacyContentTable {
     unsigned char* insert = nullptr;
@@ -63,36 +59,10 @@ std::optional<LegacyContentTable> locate_legacy_content_table(std::span<unsigned
 void install_legacy_content_hook(std::uintptr_t header_address,
                                  const std::function<bool(std::string_view content_path)>& overlaid);
 
-// Roblox's HTTP trace function, found from its status line's format string.
-unsigned char* locate_http_trace(std::span<unsigned char> text, std::span<unsigned char> strings);
-// The log line for a failed response's body: printable, cut at 300 bytes, and
-// withheld when it names a cookie, ticket or token. Empty without a body.
-std::optional<std::string> http_failure_line(int status, std::string_view url, std::string_view body);
-// After each HttpTraceError line for a 4xx or 5xx response, logs its body once
-// per distinct failure, for the first 256 of them.
-void install_http_failure_body(std::uintptr_t header_address);
-
 using QuicRttObserver = void (*)(std::uintptr_t connection, std::uint64_t smoothed_ns);
 void set_quic_rtt_observer(QuicRttObserver observer);
 unsigned char* locate_rtt_update(std::span<unsigned char> text);
 void install_rtt_hook(std::uintptr_t header_address);
-
-struct FrmProfileSite {
-    unsigned char* parse = nullptr;
-    unsigned char* moderate_branch = nullptr;
-    const unsigned char* moderate_flag = nullptr;
-    const unsigned char* override_string = nullptr;
-};
-
-std::optional<FrmProfileSite> locate_frm_profile(std::span<unsigned char> text, std::span<unsigned char> strings);
-
-void install_frm_profile(std::uintptr_t header_address, std::string_view client_settings_json, bool cull_small_shadows);
-
-std::optional<std::string> frm_profile_from_settings(std::string_view client_settings_json);
-
-std::string frm_profile_for(std::string_view client_settings_json, bool cull_small_shadows);
-
-std::string merge_frm_profile(std::string_view client, std::string_view ours);
 
 inline constexpr std::size_t kVrStateSize = 0x138;
 
@@ -126,13 +96,6 @@ bool vr_eye_textures(void* (&textures)[2]);
 const unsigned char* locate_vr_app_build(std::span<unsigned char> text, const unsigned char* name);
 // Makes it answer `in_headset()`, so the client's scripts run its VR app.
 void install_vr_app_build(std::uintptr_t header_address, bool (*in_headset)());
-// The two calls in the client's local-flags filter that look up one extra name
-// to allow. Nothing unless exactly two, both to the same lookup.
-std::optional<std::array<unsigned char*, 2>> locate_flag_filter_calls(std::span<unsigned char> text);
-// Lets `names` (full flag names, kept for the process) through that filter,
-// which otherwise drops every local flag outside Roblox's allowlist. A later
-// call adds its names to those already allowed.
-bool install_flag_allowance(std::uintptr_t header_address, std::span<const std::string_view> names);
 
 // The client's Back (it fires GuiService.ShowLeaveConfirmation), unused on macOS, and what runs it as an engine
 // task: Lua must only see the signal on the engine's thread.
@@ -150,16 +113,28 @@ bool install_back_button(std::uintptr_t header_address);
 // Goes back as Android's Back does: closes the app's search or overlay, else the page. Any thread.
 void press_back_button();
 
-struct Patch {
-    const char* executable;
-    const char* name;
-    std::span<const std::int16_t> pattern;
-    const void* hook;
-    bool (*prepare)(unsigned char* function);
+// Crashpad's start, which aborts the client when it can't reach a handler process.
+unsigned char* locate_crash_init(std::span<unsigned char> text);
+// Replaces it with a handle whose every method does nothing. `header_address` is RobloxPlayer's mapped header.
+void install_inert_crash_reporter(std::uintptr_t header_address);
+
+// The client applies a flag from ClientAppSettings.json only when Roblox's signed
+// allowlist (the AllowedPublicFlags flag) names it. The function that reads that
+// list looks each listed name up in a map and marks the entry it finds.
+struct SettingsLookups {
+    std::vector<unsigned char*> calls;
+    const unsigned char* find = nullptr;
+    std::uint8_t allowed_offset = 0;
 };
 
-const Patch& inert_crash_reporter();
-const Patch& no_client_self_update();
+// `flag_table` is the client's flag registry, entries of {name, length, value,
+// kind}. Nothing unless one function reads the allowlist and every lookup in it
+// calls the same function and marks the same field.
+std::optional<SettingsLookups> locate_client_settings(std::span<unsigned char> text, std::span<unsigned char> strings,
+                                                      std::span<unsigned char> flag_table);
+// Those lookups also mark `names` (full flag names, kept for the process), so
+// the client applies the ones Nightcap writes. False when they aren't found.
+bool apply_client_settings(std::uintptr_t header_address, std::span<const std::string_view> names);
 
 template <typename T>
 T read_at(const void* at) {
@@ -181,19 +156,41 @@ bool names_string(std::span<const unsigned char> strings, const unsigned char* a
 
 const unsigned char* unique_string(std::span<unsigned char> strings, std::string_view text);
 
+// lea <register>, [rip + disp32]: these three bytes, then the offset.
+inline constexpr std::size_t kLeaLength = 7;
+inline constexpr unsigned char kLeaRax[] = {0x48, 0x8d, 0x05}, kLeaRcx[] = {0x48, 0x8d, 0x0d},
+                               kLeaRdx[] = {0x48, 0x8d, 0x15}, kLeaRsi[] = {0x48, 0x8d, 0x35},
+                               kLeaRdi[] = {0x48, 0x8d, 0x3d};
+
 template <typename Visit>
 void for_each_rip_lea(std::span<unsigned char> text, Visit&& visit) {
-    constexpr std::size_t kLength = 7;
-    for (std::size_t at = 1; at + kLength <= text.size() + 1; ++at) {
+    for (std::size_t at = 1; at + kLeaLength <= text.size() + 1; ++at) {
         const auto* opcode =
-            static_cast<const unsigned char*>(std::memchr(text.data() + at, 0x8d, text.size() + 2 - kLength - at));
+            static_cast<const unsigned char*>(std::memchr(text.data() + at, 0x8d, text.size() + 2 - kLeaLength - at));
         if (opcode == nullptr) return;
         at = static_cast<std::size_t>(opcode - text.data());
         if ((opcode[-1] & 0xfb) != 0x48 || (opcode[1] & 0xc7) != 0x05) continue;
-        if (!visit(at - 1, rel32_target(opcode - 1, 3, kLength))) return;
+        if (!visit(at - 1, rel32_target(opcode - 1, 3, kLeaLength))) return;
     }
 }
 
+// What `match(at, target)` gives for the one lea it accepts: a pointer or an optional. Empty when it accepts
+// none, and when it accepts two, since a patch must not land on a guess.
+template <typename Match>
+auto unique_lea(std::span<unsigned char> text, Match&& match) {
+    decltype(match(std::size_t{}, nullptr)) found{};
+    bool twice = false;
+    for_each_rip_lea(text, [&](std::size_t at, const unsigned char* target) {
+        auto hit = match(at, target);
+        if (!hit) return true;
+        twice = static_cast<bool>(found);
+        found = hit;
+        return !twice;
+    });
+    return twice ? decltype(found){} : found;
+}
+
+std::span<unsigned char> image_section(std::uintptr_t header_address, const char* segment, const char* name);
 std::span<unsigned char> text_section(std::uintptr_t header_address, const char* name = "__text");
 std::string_view guest_string(std::uintptr_t string);
 
@@ -217,8 +214,9 @@ public:
     double searched();
     double since_search() const;
 
-    // The defaults are "": %.*s may not be given a default view's null data.
-    void skipped(std::string_view consequence = "");
+    // Not found in the client's code. `consequence` says what the user loses.
+    void skipped(std::string_view consequence = {});
+    void failed(std::string_view why);
     bool jump(void* target, const void* hook, std::string_view detail = "");
     void say(const char* format, ...) __attribute__((format(printf, 2, 3)));
 

@@ -256,7 +256,7 @@ bool install_vr_patches(std::uintptr_t header_address, const VrDeviceCalls& call
     constexpr std::array<unsigned char, 2> kNop2 = {0x66, 0x90};
     const std::array<unsigned char, 2> gate = {sites->emulator_gate[0], sites->emulator_gate[1]};
     if (!write_code(sites->emulator_gate, kNop2)) {
-        log.skipped("staying on the desktop");
+        log.failed("couldn't write the emulator gate; staying on the desktop");
         return false;
     }
     if (log.jump(sites->get_device, reinterpret_cast<const void*>(&get_vr_device))) {

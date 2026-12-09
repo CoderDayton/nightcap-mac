@@ -7,12 +7,15 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "fnd_string.h"
 #include "nightcap/darwin/core_pinning.h"
@@ -299,14 +302,28 @@ void center_remove_named(Id self, Sel, Id observer, Id, Id) { center_remove(self
 
 // NSFileManager.
 
+std::mutex g_hidden_lock;
+std::vector<std::string> g_hidden_files;  // lexically normal
+
+bool hidden(const char* path) {
+    const std::lock_guard guard(g_hidden_lock);
+    if (g_hidden_files.empty() || path == nullptr) return false;
+    const std::string normal = std::filesystem::path(path).lexically_normal().string();
+    return std::find(g_hidden_files.begin(), g_hidden_files.end(), normal) != g_hidden_files.end();
+}
+
 Id manager_default(Class cls, Sel) {
     static Id instance = make_instance(cls);
     return instance;
 }
-bool manager_exists(Id, Sel, Id path) { return access(utf8_pointer(path), F_OK) == 0; }
+bool manager_exists(Id, Sel, Id path) {
+    const char* file = utf8_pointer(path);
+    return !hidden(file) && access(file, F_OK) == 0;
+}
 bool manager_exists_dir(Id, Sel, Id path, bool* is_dir) {
+    const char* file = utf8_pointer(path);
     struct stat st{};
-    if (stat(utf8_pointer(path), &st) != 0) return false;
+    if (hidden(file) || stat(file, &st) != 0) return false;
     if (is_dir != nullptr) *is_dir = S_ISDIR(st.st_mode);
     return true;
 }
@@ -479,5 +496,10 @@ namespace nightcap::darwin {
 void set_main_bundle_path(std::string path) {
     const std::lock_guard guard(fnd::g_bundle_lock);
     fnd::g_bundle_path = std::move(path);
+}
+void set_hidden_files(std::vector<std::string> paths) {
+    for (std::string& path : paths) path = std::filesystem::path(path).lexically_normal().string();
+    const std::lock_guard guard(fnd::g_hidden_lock);
+    fnd::g_hidden_files = std::move(paths);
 }
 }  // namespace nightcap::darwin

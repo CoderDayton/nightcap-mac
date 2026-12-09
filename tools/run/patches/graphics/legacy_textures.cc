@@ -57,15 +57,12 @@ std::optional<LegacyContentTable> locate_legacy_content_table(std::span<unsigned
                                                               std::span<unsigned char> strings) {
     const unsigned char* table_name = unique_string(strings, kLegacyTableName);
     if (table_name == nullptr) return std::nullopt;
-    std::optional<std::size_t> anchor;
-    bool twice = false;
-    for_each_rip_lea(text, [&](std::size_t at, const unsigned char* target) {
-        if (text[at] != 0x48 || text[at + 2] != 0x35 || target != table_name) return true;
-        twice = anchor.has_value();
-        anchor = at;
-        return !twice;
-    });
-    if (!anchor || twice) return std::nullopt;
+    const std::optional<std::size_t> anchor =
+        unique_lea(text, [&](std::size_t at, const unsigned char* target) -> std::optional<std::size_t> {
+            if (target != table_name || std::memcmp(&text[at], kLeaRsi, sizeof kLeaRsi) != 0) return std::nullopt;
+            return at;
+        });
+    if (!anchor) return std::nullopt;
 
     const unsigned char* const strings_end = strings.data() + strings.size();
     LegacyContentTable table;
@@ -105,7 +102,7 @@ void install_legacy_content_hook(std::uintptr_t header_address,
     const std::optional<LegacyContentTable> table =
         locate_legacy_content_table(text_section(header_address), text_section(header_address, "__cstring"));
     const double ms = log.searched();
-    if (!table) return log.skipped("; overlay files for classic textures will not show");
+    if (!table) return log.skipped("overlay files for classic textures will not show");
     std::vector<const char*> skipped;
     for (const std::string_view name : table->names) {
         if (!name.starts_with(kAssetScheme)) continue;
