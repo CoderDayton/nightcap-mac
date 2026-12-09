@@ -84,6 +84,8 @@ fg_pass() {
   fg_pass kFiInterpolate frameinterpolation_pass
   fg_pass kFiInpaintingPyramid frameinterpolation_compute_inpainting_pyramid_pass
   fg_pass kFiInpaint frameinterpolation_inpainting_pass
+  emit kFrameGenDepth -fshader-stage=compute "$ours/frame_gen_depth.comp"
+  emit kFrameGenDepthMultisampled -fshader-stage=compute -DMULTISAMPLED "$ours/frame_gen_depth.comp"
   emit kMotionTiles -fshader-stage=compute "$ours/motion_tiles.comp"
   fg_emit kGameMotionGather "$ours/game_motion_gather.comp"
 } > "$root/src/upscale/shaders.inc"

@@ -59,6 +59,8 @@ struct Options {
     std::string framegen;
     // FSR 3.1's scatter for the game's motion instead of the gather.
     bool scatter_motion = false;
+    // Camera depth and motion at half the render size.
+    bool half_size_motion = false;
     // The last generated frame's RGBA16F pixels, raw, to compare runs.
     std::string dump_generated;
     std::string json;
@@ -81,7 +83,8 @@ constexpr const char* kUsage =
     "usage: upscale-bench [--upscaler sgsr2,fsr3,taa|all] [--scale 50,67,80,100] [--display 3440x1360]\n"
     "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE] [--quality]\n"
     "                     [--framegen-quality]\n"
-    "                     [--framegen fsr|own|camera] [--scatter-motion] [--dump-generated FILE]\n";
+    "                     [--framegen fsr|own|camera] [--scatter-motion] [--dump-generated FILE]\n"
+    "                     [--half-size-motion]\n";
 
 bool Parse(int argc, char** argv, Options& options) {
     for (int i = 1; i < argc; ++i) {
@@ -101,6 +104,8 @@ bool Parse(int argc, char** argv, Options& options) {
             options.opaque = false;
         } else if (arg == "--scatter-motion") {
             options.scatter_motion = true;
+        } else if (arg == "--half-size-motion") {
+            options.half_size_motion = true;
         } else if (value == nullptr) {
             return false;
         } else if (arg == "--upscaler") {
@@ -357,6 +362,7 @@ public:
                     generated.scene_depth_layout = inputs.depth_layout;
                 }
                 generated.scatter_motion = options.scatter_motion;
+                generated.half_size_motion = options.half_size_motion;
                 generated.render = render;
                 generated.display = options.display;
                 generated.camera = inputs.camera;
@@ -482,6 +488,7 @@ public:
             inputs.display = size;
             inputs.camera = history.Next(camera);
             inputs.scatter_motion = options.scatter_motion;
+            inputs.half_size_motion = options.half_size_motion;
             if (const Result<void> recorded = frame_gen.Record(commands_, inputs); !recorded) {
                 std::fprintf(stderr, "upscale-bench: %s\n", recorded.error().message.c_str());
                 Submit();

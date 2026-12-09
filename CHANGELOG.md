@@ -8,8 +8,9 @@ This file lists Nightcap Mac's releases.
 
 - **Frame generation, to try with `NIGHTCAP_FRAMEGEN=1`:** Nightcap shows a frame made between each two the
   game draws, so the frames on screen roughly double. It works with or without an upscaler. Menus and other UI
-  stay sharp because they come from the real frame. It pauses when it would show fewer frames than it adds, or
-  when the game falls under 60 real frames a second, and stays off in VR. It adds about half a frame of input
+  stay sharp because they come from the real frame. When it would show fewer frames than it adds, it first
+  works out motion at half size, which costs a little detail at edges; if that still isn't enough, or the game
+  falls under 60 real frames a second, it pauses. It stays off in VR. It adds about half a frame of input
   delay and uses about 280 MB more video memory at 3440x1360.
 
 ### Mouse

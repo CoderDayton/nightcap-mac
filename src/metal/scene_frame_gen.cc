@@ -109,12 +109,16 @@ void CheckHeadroom(FrameGenState& g) {
     g.interval_ms = g.interval_ms == 0.0 ? gap_ms : g.interval_ms * 0.9 + gap_ms * 0.1;
     const gpu_timing::FrameCost cost = gpu_timing::RecentFrameCost();
     if (cost.busy_ms <= 0.0) return;
-    const upscale::FrameGenGuard::Change change = g.guard.Step({g.interval_ms, cost.busy_ms, cost.generation_ms});
+    // Only depth and motion from the camera can be worked out at half size.
+    const upscale::FrameGenGuard::Change change =
+        g.guard.Step({g.interval_ms, cost.busy_ms, cost.generation_ms, !g.borrows_fsr});
     if (change == upscale::FrameGenGuard::Change::kNone) return;
+    const char* what = change == upscale::FrameGenGuard::Change::kHalved ? "half-size motion, it would otherwise pause"
+                       : g.guard.paused() ? "paused, it would show fewer frames or fall under 60 real fps"
+                                          : "resumed";
     std::fprintf(stderr,
                  "[framegen] %s: %.0f real fps, GPU busy %.2f ms of each %.2f ms frame, %.2f ms of it generating\n",
-                 g.guard.paused() ? "paused, it would show fewer frames or fall under 60 real fps" : "resumed",
-                 1000.0 / g.interval_ms, cost.busy_ms, g.interval_ms, cost.generation_ms);
+                 what, 1000.0 / g.interval_ms, cost.busy_ms, g.interval_ms, cost.generation_ms);
 }
 
 }
@@ -293,6 +297,7 @@ void CommandBuffer::GenerateFrame(Layer::Drawable& drawable, bool allowed) {
     }
     inputs.render = g.render;
     inputs.display = g.display;
+    inputs.half_size_motion = g.guard.halved();
     inputs.camera = g.camera;
     inputs.camera.reset = !shown;
     inputs.step = step;

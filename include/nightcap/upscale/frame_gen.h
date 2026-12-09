@@ -55,6 +55,9 @@ struct FrameGenInputs {
     // FSR 3.1's own scatter for the game's motion instead of the gather, for
     // upscale-bench to compare the two.
     bool scatter_motion = false;
+    // Depth and motion from the camera at half the render size: a quarter of
+    // their work, a little less detail at depth edges.
+    bool half_size_motion = false;
 };
 
 // AMD FidelityFX frame interpolation 1.1 with its optical flow: from the

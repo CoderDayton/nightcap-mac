@@ -71,7 +71,8 @@ constexpr VkDescriptorPoolSize kPoolSizes[] = {
     {T, 80}, {S, 95}, {U, 28}, {B, 4}, {VK_DESCRIPTOR_TYPE_SAMPLER, 6}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4}};
 
 struct ResolvePush {
-    std::uint32_t render[2];
+    std::uint32_t size[2];
+    std::uint32_t stride;
 };
 
 struct CameraMotionPush {
@@ -230,8 +231,8 @@ Result<void> FrameGen::Init() {
         {kFiInterpolateBindings, ::kFiInterpolate},
         {kFiInpaintingPyramidBindings, ::kFiInpaintingPyramid},
         {kFiInpaintBindings, ::kFiInpaint},
-        {kFromCameraBindings, ::kDepthResolve, sizeof(ResolvePush)},
-        {kFromCameraBindings, ::kDepthResolveMultisampled, sizeof(ResolvePush)},
+        {kFromCameraBindings, ::kFrameGenDepth, sizeof(ResolvePush)},
+        {kFromCameraBindings, ::kFrameGenDepthMultisampled, sizeof(ResolvePush)},
         {kFromCameraBindings, ::kCameraMotion, sizeof(CameraMotionPush)},
         {kMotionTilesBindings, ::kMotionTiles},
         {kGameMotionGatherBindings, ::kGameMotionGather},
@@ -391,9 +392,8 @@ void FrameGen::Dispatch(VkCommandBuffer commands, Pass pass, VkDescriptorSet set
 }
 
 Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& inputs) {
-    const VkExtent2D render = inputs.render;
     const VkExtent2D display = inputs.display;
-    if (render.width == 0 || render.height == 0 || display.width == 0 || display.height == 0 ||
+    if (inputs.render.width == 0 || inputs.render.height == 0 || display.width == 0 || display.height == 0 ||
         inputs.color == VK_NULL_HANDLE || inputs.color_image == VK_NULL_HANDLE) {
         return fail("frame generation needs a frame and its sizes");
     }
@@ -405,6 +405,8 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
     if (dilates && !from_camera && (inputs.depth == VK_NULL_HANDLE || inputs.motion == VK_NULL_HANDLE)) {
         return fail("frame generation needs depth and motion, the client's depth, or FSR 3.1's dilated scene");
     }
+    const std::uint32_t stride = from_camera && inputs.half_size_motion ? 2 : 1;
+    const VkExtent2D render{(inputs.render.width + stride - 1) / stride, (inputs.render.height + stride - 1) / stride};
     if (const Shape shape{render, display, inputs.color_format, dilates, from_camera, inputs.scatter_motion};
         !(shape == shape_)) {
         NIGHTCAP_TRY_VOID(Resize(commands, shape));
@@ -494,7 +496,7 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
         parts::Barrier(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
         // Both resolve stages share one set layout, so the set fits either pipeline.
         const Stage& resolver = stages_[inputs.scene_depth_samples > 1 ? kResolveDepthMultisampled : kResolveDepth];
-        const ResolvePush resolve_push{{render.width, render.height}};
+        const ResolvePush resolve_push{{render.width, render.height}, stride};
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, resolver.pipeline);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, resolver.layout, 0, 1, &resolve, 0, nullptr);
         vkCmdPushConstants(commands, resolver.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof resolve_push,

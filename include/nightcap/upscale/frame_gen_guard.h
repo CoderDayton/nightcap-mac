@@ -11,7 +11,8 @@ namespace nightcap::upscale {
 // It pauses when generating would leave fewer frames on screen than not, or
 // real frames fall under sixty a second, where the added delay and the gaps
 // generated frames must fill grow too large. Costing real frames alone is
-// fine: 240 real and 480 shown beats 300.
+// fine: 240 real and 480 shown beats 300. Where the motion can be worked out
+// at half size, it does that first, and stays there.
 class FrameGenGuard {
 public:
     struct Sample {
@@ -19,8 +20,9 @@ public:
         double interval_ms = 0.0;
         double busy_ms = 0.0;
         double generation_ms = 0.0;
+        bool may_halve = false;
     };
-    enum class Change { kNone, kPaused, kResumed };
+    enum class Change { kNone, kPaused, kResumed, kHalved };
 
     Change Step(const Sample& sample) {
         if (sample.busy_ms <= 0.0 || sample.interval_ms <= 0.0) return Change::kNone;
@@ -28,11 +30,16 @@ public:
         streak_ = turning ? streak_ + 1 : 0;
         if (streak_ < (paused_ ? kResumeFrames : kPauseFrames)) return Change::kNone;
         streak_ = 0;
+        if (!paused_ && sample.may_halve && !halved_) {
+            halved_ = true;
+            return Change::kHalved;
+        }
         paused_ = !paused_;
         return paused_ ? Change::kPaused : Change::kResumed;
     }
 
     bool paused() const { return paused_; }
+    bool halved() const { return halved_; }
 
 private:
     static constexpr std::uint32_t kPauseFrames = 60;
@@ -63,6 +70,7 @@ private:
     }
 
     bool paused_ = false;
+    bool halved_ = false;
     double generation_ms_ = 0.0;
     double ungenerated_ms_ = 0.0;
     std::uint32_t streak_ = 0;

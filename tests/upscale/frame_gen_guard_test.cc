@@ -97,5 +97,37 @@ TEST(FrameGenGuard, ResumesAfterTwoSecondsOfRoom) {
     EXPECT_FALSE(guard.paused());
 }
 
+TEST(FrameGenGuard, HalvesTheMotionBeforePausing) {
+    FrameGenGuard guard;
+    FrameGenGuard::Sample losing{10.0, 10.0, 6.0};
+    losing.may_halve = true;
+    for (int frame = 1; frame < 60; ++frame) ASSERT_EQ(guard.Step(losing), Change::kNone);
+    EXPECT_EQ(guard.Step(losing), Change::kHalved);
+    EXPECT_TRUE(guard.halved());
+    EXPECT_FALSE(guard.paused());
+}
+
+TEST(FrameGenGuard, PausesWhenHalfTheMotionStillLeavesFewerFrames) {
+    FrameGenGuard guard;
+    FrameGenGuard::Sample losing{10.0, 10.0, 6.0};
+    losing.may_halve = true;
+    EXPECT_EQ(ChangedAfter(guard, losing, 60), 60);
+    EXPECT_EQ(ChangedAfter(guard, losing, 60), 60);
+    EXPECT_TRUE(guard.paused());
+    EXPECT_TRUE(guard.halved());
+}
+
+TEST(FrameGenGuard, KeepsGeneratingAtHalfOnceThatLeavesMoreFrames) {
+    FrameGenGuard guard;
+    FrameGenGuard::Sample losing{10.0, 10.0, 6.0};
+    losing.may_halve = true;
+    EXPECT_EQ(ChangedAfter(guard, losing, 60), 60);
+    // Half the motion work: 7 ms a real frame, 4 of it the game's.
+    FrameGenGuard::Sample halved{7.0, 6.9, 2.9};
+    halved.may_halve = true;
+    EXPECT_EQ(ChangedAfter(guard, halved, 1000), 0);
+    EXPECT_FALSE(guard.paused());
+}
+
 }
 }
