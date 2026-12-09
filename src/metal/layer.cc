@@ -11,10 +11,12 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "command_state.h"
 #include "nightcap/graphics/pacing.h"
@@ -211,18 +213,23 @@ private:
                     if (stopped_) return;
                 }
             }
+            std::uint64_t generated_ns = 0;
+            std::uint64_t generated_call_ns = 0;
             if (const std::shared_ptr<Layer::Drawable> generated = std::exchange(drawable->generated, nullptr)) {
                 // Counted from the call's return, its own time (about 0.4 ms)
                 // went to every generated-to-real gap and came off the next.
                 const auto real_at = std::chrono::steady_clock::now() + std::chrono::nanoseconds(half_frame_ns);
+                if (pair_report_.on) generated_ns = graphics::pacing::Now();
                 if (Result<void> early = drawable->layer->Present(*generated); !early) {
                     std::fprintf(stderr, "  [metal] present generated frame: %s\n", early.error().message.c_str());
                 }
+                if (pair_report_.on) generated_call_ns = graphics::pacing::Now() - generated_ns;
                 std::unique_lock guard(lock_);
                 changed_.wait_until(guard, real_at, [&] { return stopped_; });
                 if (stopped_) return;
             }
             const std::uint64_t started_ns = graphics::pacing::Now();
+            if (generated_ns != 0) pair_report_.Add(generated_call_ns, started_ns - generated_ns, half_frame_ns);
             Result<void> shown = drawable->layer->Present(*drawable);
             // afterMinimumDuration counts from when the last frame was shown, the time presentedTime reports.
             const std::uint64_t shown_ns = graphics::pacing::Now();
@@ -240,6 +247,36 @@ private:
             changed_.notify_all();
         }
     }
+
+    // NIGHTCAP_FRAMEGEN_PACING=1: per 600 generated-then-real pairs, how long
+    // presenting the generated frame took and the gap to the real one.
+    struct PairReport {
+        bool on = std::getenv("NIGHTCAP_FRAMEGEN_PACING") != nullptr;
+        std::vector<std::uint64_t> calls, gaps;
+        std::uint64_t half_sum = 0, ate_half = 0;
+
+        void Add(std::uint64_t call, std::uint64_t gap, std::uint64_t half) {
+            calls.push_back(call);
+            gaps.push_back(gap);
+            half_sum += half;
+            if (call >= half) ++ate_half;
+            if (calls.size() < 600) return;
+            const auto at = [](std::vector<std::uint64_t>& v, double q) {
+                std::ranges::sort(v);
+                return static_cast<double>(v[static_cast<std::size_t>(q * static_cast<double>(v.size() - 1))]) / 1e3;
+            };
+            const double n = static_cast<double>(calls.size());
+            std::fprintf(stderr,
+                         "[framegen] pairs: half frame %.0fus; generated present %.0f/%.0f/%.0fus (p50/p90/worst), "
+                         "%llu took the whole half; generated->real %.0f/%.0f/%.0fus (p10/p50/p90)\n",
+                         static_cast<double>(half_sum) / n / 1e3, at(calls, 0.5), at(calls, 0.9), at(calls, 1.0),
+                         static_cast<unsigned long long>(ate_half), at(gaps, 0.1), at(gaps, 0.5), at(gaps, 0.9));
+            calls.clear();
+            gaps.clear();
+            half_sum = ate_half = 0;
+        }
+    };
+    PairReport pair_report_;
 
     std::mutex lock_;
     std::condition_variable changed_;
