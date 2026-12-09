@@ -58,6 +58,8 @@ struct FrameGenInputs {
     // Depth and motion from the camera at half the render size: a quarter of
     // their work, a little less detail at depth edges.
     bool half_size_motion = false;
+    // Optical flow stops one level short, at 16-pixel blocks: about a quarter of its search.
+    bool coarse_flow = false;
 };
 
 // AMD FidelityFX frame interpolation 1.1 with its optical flow: from the

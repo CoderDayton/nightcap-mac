@@ -418,6 +418,8 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
     }
     const Slot slot = NextSlot();
     const bool reset = inputs.camera.reset || !valid_;
+    // The finest flow level searched; its vectors are in that level's pixels.
+    const std::size_t finest = inputs.coarse_flow ? 1 : 0;
     flow_frame_ = reset ? 0 : flow_frame_ + 1;
 
     const float tan_half_x = inputs.camera.tan_half_fov_x;
@@ -426,8 +428,10 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
     fi.render[1] = fi.max_render[1] = static_cast<std::int32_t>(render.height);
     fi.display[0] = fi.upscaler_target[0] = fi.rect_size[0] = static_cast<std::int32_t>(display.width);
     fi.display[1] = fi.upscaler_target[1] = fi.rect_size[1] = static_cast<std::int32_t>(display.height);
-    fi.display_rcp[0] = fi.flow_scale[0] = 1.0F / static_cast<float>(display.width);
-    fi.display_rcp[1] = fi.flow_scale[1] = 1.0F / static_cast<float>(display.height);
+    fi.display_rcp[0] = 1.0F / static_cast<float>(display.width);
+    fi.display_rcp[1] = 1.0F / static_cast<float>(display.height);
+    fi.flow_scale[0] = static_cast<float>(1U << finest) / static_cast<float>(display.width);
+    fi.flow_scale[1] = static_cast<float>(1U << finest) / static_cast<float>(display.height);
     fi.camera_near = ffx::kNear;
     fi.camera_far = FLT_MAX;
     fi.reset = reset ? 1 : 0;
@@ -645,7 +649,9 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
     {
         parts::Writes writes;
         const VkDescriptorSet flow = sets[kFiFlowMotion];
-        writes.Texture(flow, 0, flow_vector_.view)
+        // A level above 0 filters into its own image, the one its search did not write.
+        const bool swapped = odd_ != ((finest & 1) != 0);
+        writes.Texture(flow, 0, finest == 0 ? flow_vector_.view : flow_[swapped ? 0 : 1][finest].view)
             .Texture(flow, 3, previous)
             .Texture(flow, 4, color, color_layout)
             .Storage(flow, 6, flow_motion_x_.view)
@@ -733,14 +739,14 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
     Dispatch(commands, kOfSceneDivergence, sets[kOfSceneDivergence], kStrata * kStrata, 3);
     step("of levels");
     const std::array<VkExtent2D, 7> flow_sizes = FlowSizes(display);
-    for (std::size_t level = kFlowLevels; level-- > 0;) {
+    for (std::size_t level = kFlowLevels; level-- > finest;) {
         const std::uint32_t luma_width = std::max(display.width >> level, 1U);
         const std::uint32_t luma_height = std::max(display.height >> level, 1U);
         Dispatch(commands, kOfSearch, level_sets[level][0], parts::Groups(parts::Groups(luma_width, 4) * 16, 64),
                  parts::Groups(luma_height, 16));
         Dispatch(commands, kOfFilter, level_sets[level][1], parts::Groups(flow_sizes[level].width, 16),
                  parts::Groups(flow_sizes[level].height, 4));
-        if (level > 0) {
+        if (level > finest) {
             Dispatch(commands, kOfScale, level_sets[level][2], parts::Groups(flow_sizes[level - 1].width, 4),
                      parts::Groups(flow_sizes[level - 1].height, 4));
         }
@@ -765,7 +771,8 @@ Result<void> FrameGen::Record(VkCommandBuffer commands, const FrameGenInputs& in
         const auto flow_groups = [](std::uint32_t size) {
             return static_cast<std::uint32_t>(static_cast<float>(size) / static_cast<float>(kBlockSize) + 7.0F) / 8;
         };
-        Dispatch(commands, kFiFlowMotion, sets[kFiFlowMotion], flow_groups(display.width), flow_groups(display.height));
+        Dispatch(commands, kFiFlowMotion, sets[kFiFlowMotion], flow_groups(display.width >> finest),
+                 flow_groups(display.height >> finest));
         step("fi disocclusion");
         Dispatch(commands, kFiDisocclusion, sets[kFiDisocclusion], eights(render.width), eights(render.height));
     }

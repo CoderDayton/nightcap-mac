@@ -298,6 +298,8 @@ void CommandBuffer::GenerateFrame(Layer::Drawable& drawable, bool allowed) {
     inputs.render = g.render;
     inputs.display = g.display;
     inputs.half_size_motion = g.guard.halved();
+    // Looked the same in game on moving characters and objects, at 40% of the flow's cost.
+    inputs.coarse_flow = true;
     inputs.camera = g.camera;
     inputs.camera.reset = !shown;
     inputs.step = step;
