@@ -12,7 +12,7 @@ namespace nightcap::run {
 // `json` (fflags.json merged) with the flags every desktop launch sets; a value
 // `json` already has stays.
 std::string AddLaunchFlags(std::string_view json);
-// Those of them Roblox's allowlist doesn't name.
+// Those of them the client applies only through the client settings patch.
 std::vector<std::string_view> LaunchFlagNames();
 
 }

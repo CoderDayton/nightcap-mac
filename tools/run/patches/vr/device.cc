@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// VR device: plugs the headset into the client's VR support. The headset's pose, controllers,
+// rumble and recentre come in, and the eye images it renders go out to the headset.
+
 #include <algorithm>
 #include <array>
 #include <atomic>

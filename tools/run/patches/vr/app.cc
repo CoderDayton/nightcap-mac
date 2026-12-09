@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// VR app: tells the client's scripts it's a VR build while a headset is on, so they show
+// Roblox's VR menus and controls.
+
 #include <algorithm>
 #include <array>
 #include <cstdint>

@@ -11,7 +11,6 @@
 #include <functional>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -118,18 +117,17 @@ unsigned char* locate_crash_init(std::span<unsigned char> text);
 // Replaces it with a handle whose every method does nothing. `header_address` is RobloxPlayer's mapped header.
 void install_inert_crash_reporter(std::uintptr_t header_address);
 
-// The client applies a flag from ClientAppSettings.json only when Roblox's signed
-// allowlist (the AllowedPublicFlags flag) names it. The function that reads that
-// list looks each listed name up in a map and marks the entry it finds.
+// The client reads the flags it applies from ClientAppSettings.json in one
+// function, which looks each name up in a map and marks the entry it finds.
 struct SettingsLookups {
     std::vector<unsigned char*> calls;
     const unsigned char* find = nullptr;
-    std::uint8_t allowed_offset = 0;
+    std::uint8_t applies_offset = 0;
 };
 
 // `flag_table` is the client's flag registry, entries of {name, length, value,
-// kind}. Nothing unless one function reads the allowlist and every lookup in it
-// calls the same function and marks the same field.
+// kind}. Nothing unless one function does those lookups, all through the same
+// function and marking the same field.
 std::optional<SettingsLookups> locate_client_settings(std::span<unsigned char> text, std::span<unsigned char> strings,
                                                       std::span<unsigned char> flag_table);
 // Those lookups also mark `names` (full flag names, kept for the process), so

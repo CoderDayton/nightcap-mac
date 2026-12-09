@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Title bar: turns off the client's own Mac title bar, so the window uses the desktop's and
+// doesn't show two.
+
 #include <cstddef>
 #include <cstdint>
 #include <iterator>

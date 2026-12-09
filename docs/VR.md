@@ -109,8 +109,7 @@ client unchanged:
 - the client's scripts are told they run in the VR app;
 - the client opens the VR home it ships (`places/Maquettes.rbxl`) in place of
   the flat app's scene;
-- the client is told to accept the flags below. On its own it drops every
-  local flag outside Roblox's allowlist, and none of these is on it.
+- the client is told to apply the flags below, which it otherwise ignores.
 
 | Flag | Value | Effect |
 |---|---|---|

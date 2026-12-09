@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Built-in textures: the client swaps some of its built-in textures for copies it downloads from
+// Roblox. For files a texture pack in the asset overlay replaces, this skips the swap so the pack shows.
+
 #include <algorithm>
 #include <atomic>
 #include <cstddef>

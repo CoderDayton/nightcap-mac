@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Not a patch: finds a byte pattern in the client's code. A pattern that matches twice counts as
+// not found, so a patch never lands on a guess.
+
 #include <algorithm>
 #include <array>
 #include <cstring>

@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Not a patch: what the patches share for finding the client's code and strings in memory and
+// rewriting its instructions safely.
+
 #include <sys/mman.h>
 #include <unistd.h>
 

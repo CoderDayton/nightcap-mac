@@ -11,8 +11,8 @@ namespace {
 struct LaunchFlag {
     const char* name;
     const char* value;
-    // On Roblox's allowlist, so the client applies it unmarked.
-    bool allowlisted = false;
+    // The client applies it on its own, without the client settings patch.
+    bool applied_by_client = false;
 };
 
 constexpr LaunchFlag kFlags[] = {
@@ -45,7 +45,7 @@ std::string AddLaunchFlags(std::string_view json) {
 std::vector<std::string_view> LaunchFlagNames() {
     std::vector<std::string_view> names;
     for (const LaunchFlag& flag : kFlags) {
-        if (!flag.allowlisted) names.emplace_back(flag.name);
+        if (!flag.applied_by_client) names.emplace_back(flag.name);
     }
     return names;
 }

@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Render scale: draws the 3D world at a lower resolution for more frames while menus stay
+// sharp. The upscalers bring it back to full size.
+
 #include <atomic>
 #include <cstdint>
 #include <optional>

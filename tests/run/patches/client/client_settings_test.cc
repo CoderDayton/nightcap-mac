@@ -16,9 +16,9 @@ namespace nightcap::run {
 namespace {
 
 // One buffer stands in for the client: code, then strings, the flag table and
-// the allowlist flag's value, so every RIP-relative offset reaches.
+// the applied-list flag's value, so every RIP-relative offset reaches.
 constexpr std::size_t kTextSize = 0x1000, kStringsAt = 0x1000, kTableAt = 0x1100, kValueAt = 0x1200;
-// The function reading the allowlist starts at 0 and the next one at
+// The function reading that list starts at 0 and the next one at
 // kNextFunctionAt. In the client a lookup also comes before the read.
 constexpr std::size_t kFirstLookupAt = 0x40, kReadAt = 0x80, kSecondLookupAt = 0x100, kNextFunctionAt = 0x400,
                       kRegisterAt = 0x600, kFindAt = 0x800;
@@ -51,9 +51,9 @@ public:
         }
     }
 
-    // call find; test rax, rax; je +4; mov byte [rax + allowed], 1
-    void Lookup(std::size_t at, std::size_t find = kFindAt, unsigned char allowed = 0x10) {
-        Put(at, {0xe8, 0, 0, 0, 0, 0x48, 0x85, 0xc0, 0x74, 0x04, 0xc6, 0x40, allowed, 0x01});
+    // call find; test rax, rax; je +4; mov byte [rax + applies], 1
+    void Lookup(std::size_t at, std::size_t find = kFindAt, unsigned char applies = 0x10) {
+        Put(at, {0xe8, 0, 0, 0, 0, 0x48, 0x85, 0xc0, 0x74, 0x04, 0xc6, 0x40, applies, 0x01});
         PointAt(at + 1, find);
     }
     void Erase(std::size_t at) { std::memset(&image_[at], 0xcc, 14); }
@@ -87,22 +87,22 @@ private:
     std::vector<unsigned char> image_;
 };
 
-TEST(ClientSettingsTest, FindsEveryLookupInTheFunctionThatReadsTheAllowlist) {
+TEST(ClientSettingsTest, FindsEveryLookupInTheFunctionThatReadsTheList) {
     FakeClient client;
     const auto sites = client.Locate();
     ASSERT_TRUE(sites);
     EXPECT_EQ(sites->calls, (std::vector<unsigned char*>{client.at(kFirstLookupAt), client.at(kSecondLookupAt)}));
     EXPECT_EQ(sites->find, client.at(kFindAt));
-    EXPECT_EQ(sites->allowed_offset, 0x10u);
+    EXPECT_EQ(sites->applies_offset, 0x10u);
 }
 
-TEST(ClientSettingsTest, TakesTheAllowedOffsetFromTheClientsCode) {
+TEST(ClientSettingsTest, TakesTheAppliesOffsetFromTheClientsCode) {
     FakeClient client;
     client.Lookup(kFirstLookupAt, kFindAt, 0x18);
     client.Lookup(kSecondLookupAt, kFindAt, 0x18);
     const auto sites = client.Locate();
     ASSERT_TRUE(sites);
-    EXPECT_EQ(sites->allowed_offset, 0x18u);
+    EXPECT_EQ(sites->applies_offset, 0x18u);
 }
 
 TEST(ClientSettingsTest, LeavesLookupsInOtherFunctionsAlone) {
@@ -132,14 +132,14 @@ TEST(ClientSettingsTest, NeedsALookup) {
     EXPECT_FALSE(client.Locate());
 }
 
-TEST(ClientSettingsTest, FindsAnAllowlistFlagRegisteredInCode) {
+TEST(ClientSettingsTest, FindsAListFlagRegisteredInCode) {
     FakeClient client("AllowedPublicFlags", Registered::kInCode);
     const auto sites = client.Locate();
     ASSERT_TRUE(sites);
     EXPECT_EQ(sites->calls.size(), 2u);
 }
 
-TEST(ClientSettingsTest, NeedsTheAllowlistFlag) {
+TEST(ClientSettingsTest, NeedsTheListFlag) {
     FakeClient client("AllowedPrivateFlags");
     EXPECT_FALSE(client.Locate());
 }

@@ -40,9 +40,8 @@ TEST(LaunchFlagsTest, KeepsTheUsersOwnValues) {
     EXPECT_EQ(With({{"FIntDebugForceMSAASamples", "4"}}).at("FIntDebugForceMSAASamples"), "4");
 }
 
-// The client drops a flag Roblox's allowlist doesn't name unless Nightcap marks it allowed. MSAA is on the
-// list already.
-TEST(LaunchFlagsTest, NamesEveryFlagOutsideTheAllowlist) {
+// Every launch flag but MSAA needs the client settings patch; the client applies MSAA on its own.
+TEST(LaunchFlagsTest, NamesEveryFlagTheClientDoesNotApplyOnItsOwn) {
     const std::vector<std::string_view> names = LaunchFlagNames();
     for (const auto& [name, value] : With(nlohmann::json::object()).items()) {
         if (name == "FIntDebugForceMSAASamples") {

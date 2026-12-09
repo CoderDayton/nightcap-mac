@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Ping: reads the client's own measure of the round trip to the game server, so the server info
+// overlay shows the real ping.
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>

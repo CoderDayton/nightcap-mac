@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Not a patch: checks that every patch still finds its code in a new Roblox build, without
+// changing anything, so a client update that breaks one shows up before players hit it.
+
 #include <cstdio>
 #include <span>
 #include <string>

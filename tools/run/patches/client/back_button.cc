@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Back button: gives the Roblox app a working Back, as on Android. It closes the
+// app's search or overlay, else goes back a page. The Mac client has the code but no button for it.
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>

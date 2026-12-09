@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Client settings: applies the settings Nightcap starts the client with (MSAA off, the held
+// client version staying playable, thumbnail loading, VR) along with the client's own.
+
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -13,13 +16,13 @@
 namespace nightcap::run {
 namespace {
 
-constexpr std::string_view kAllowlistFlag = "AllowedPublicFlags";
+constexpr std::string_view kAppliedListFlag = "AllowedPublicFlags";
 constexpr std::size_t kEntrySize = 32, kValueSize = 24, kMostLookups = 8;
 constexpr unsigned char kPrologue[] = {0x55, 0x48, 0x89, 0xe5};
-// call find; test rax, rax; je +4; mov byte [rax + allowed], 1. Searched by the
+// call find; test rax, rax; je +4; mov byte [rax + applies], 1. Searched by the
 // part after the call, which holds no address.
 constexpr unsigned char kMarksFound[] = {0x48, 0x85, 0xc0, 0x74, 0x04, 0xc6, 0x40};
-constexpr std::size_t kAllowedAfter = sizeof kMarksFound;
+constexpr std::size_t kAppliesAfter = sizeof kMarksFound;
 
 // Where the flag named `name` keeps its value: from its one registry entry, or
 // up to 0.747 from the code that registers it, lea rdi, name; lea rsi, value.
@@ -74,13 +77,13 @@ struct GuestView {
 using FindFlag = unsigned char* (*)(void* map, const GuestView* name);
 
 FindFlag g_find = nullptr;
-std::uint8_t g_allowed_offset = 0;
-std::vector<std::string_view> g_names;
+std::uint8_t g_applies_offset = 0;
+std::vector<std::string_view> g_launch_flags;
 
-unsigned char* find_and_mark(void* map, const GuestView* name) {
-    for (const std::string_view own : g_names) {
-        const GuestView view{own.data(), own.size()};
-        if (unsigned char* entry = g_find(map, &view)) entry[g_allowed_offset] = 1;
+unsigned char* find_with_launch_flags(void* map, const GuestView* name) {
+    for (const std::string_view flag : g_launch_flags) {
+        const GuestView view{flag.data(), flag.size()};
+        if (unsigned char* entry = g_find(map, &view)) entry[g_applies_offset] = 1;
     }
     return g_find(map, name);
 }
@@ -89,8 +92,9 @@ unsigned char* find_and_mark(void* map, const GuestView* name) {
 
 std::optional<SettingsLookups> locate_client_settings(std::span<unsigned char> text, std::span<unsigned char> strings,
                                                       std::span<unsigned char> flag_table) {
-    const unsigned char* name = unique_string(strings, kAllowlistFlag);
-    const unsigned char* value = name != nullptr ? flag_value(text, flag_table, name, kAllowlistFlag.size()) : nullptr;
+    const unsigned char* name = unique_string(strings, kAppliedListFlag);
+    const unsigned char* value =
+        name != nullptr ? flag_value(text, flag_table, name, kAppliedListFlag.size()) : nullptr;
     if (value == nullptr) return std::nullopt;
     SettingsLookups sites;
     std::span<unsigned char> checked, reader;
@@ -98,10 +102,10 @@ std::optional<SettingsLookups> locate_client_settings(std::span<unsigned char> t
     for (unsigned char* at = text.data() + kRel32Length;;) {
         auto* hit = static_cast<unsigned char*>(
             memmem(at, static_cast<std::size_t>(end - at), kMarksFound, sizeof kMarksFound));
-        if (hit == nullptr || hit + kAllowedAfter + 2 > end) break;
+        if (hit == nullptr || hit + kAppliesAfter + 2 > end) break;
         at = hit + 1;
         unsigned char* call = hit - kRel32Length;
-        if (call[0] != kCallRel32 || hit[kAllowedAfter + 1] != 0x01) continue;
+        if (call[0] != kCallRel32 || hit[kAppliesAfter + 1] != 0x01) continue;
         if (checked.empty() || call < checked.data() || call >= checked.data() + checked.size()) {
             checked = function_around(text, call);
             if (!reads(checked, value)) continue;
@@ -111,12 +115,12 @@ std::optional<SettingsLookups> locate_client_settings(std::span<unsigned char> t
             continue;
         }
         const unsigned char* find = rel32_target(call, 1, kRel32Length);
-        const std::uint8_t allowed = hit[kAllowedAfter];
-        if (!sites.calls.empty() && (find != sites.find || allowed != sites.allowed_offset)) return std::nullopt;
+        const std::uint8_t applies = hit[kAppliesAfter];
+        if (!sites.calls.empty() && (find != sites.find || applies != sites.applies_offset)) return std::nullopt;
         if (sites.calls.size() == kMostLookups) return std::nullopt;
         sites.calls.push_back(call);
         sites.find = find;
-        sites.allowed_offset = allowed;
+        sites.applies_offset = applies;
     }
     if (sites.calls.empty()) return std::nullopt;
     return sites;
@@ -127,11 +131,11 @@ bool apply_client_settings(std::uintptr_t header_address, std::span<const std::s
     const auto sites = locate_client_settings(text, text_section(header_address, "__cstring"),
                                               image_section(header_address, "__DATA", "__const"));
     if (!sites || inside(text, sites->find, 1) == nullptr) return false;
-    const void* stub = jump_near(sites->calls.front(), reinterpret_cast<const void*>(&find_and_mark));
+    const void* stub = jump_near(sites->calls.front(), reinterpret_cast<const void*>(&find_with_launch_flags));
     if (stub == nullptr) return false;
     g_find = reinterpret_cast<FindFlag>(sites->find);
-    g_allowed_offset = sites->allowed_offset;
-    g_names.assign(names.begin(), names.end());
+    g_applies_offset = sites->applies_offset;
+    g_launch_flags.assign(names.begin(), names.end());
     for (unsigned char* call : sites->calls) {
         if (!write_rel32(call, kCallRel32, stub)) return false;
     }

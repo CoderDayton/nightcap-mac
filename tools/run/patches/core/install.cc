@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Not a patch: logs what each patch did at launch (applied, not found, failed) and how long its
+// search took.
+
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>

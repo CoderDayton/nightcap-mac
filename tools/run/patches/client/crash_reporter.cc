@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Crash reporter: the client quits at start when it can't run Roblox's Mac crash reporter, which
+// can't run here. This swaps it for one that does nothing.
+
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>

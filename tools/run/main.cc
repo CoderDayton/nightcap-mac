@@ -1551,7 +1551,7 @@ int main(int argc, char** argv, char** envp) {
     }
 #endif
     if (session) {
-        // Every flag Nightcap writes outside Roblox's allowlist.
+        // The flags Nightcap sets that the client applies only through this patch.
         std::vector<std::string_view> own_flags = nightcap::run::LaunchFlagNames();
 #ifdef NIGHTCAP_HAS_VR
         if (session->vr) {

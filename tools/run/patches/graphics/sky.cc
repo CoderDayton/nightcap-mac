@@ -1,6 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Custom sky: with a custom sky in the asset overlay, every game shows it, games that set
+// their own sky included.
+
 #include <algorithm>
 #include <array>
 #include <atomic>
