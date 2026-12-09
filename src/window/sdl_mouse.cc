@@ -116,8 +116,14 @@ bool SdlMouse::Unlocking() const {
 // Unlocked, a warp moves the real pointer once the old lock has lifted; one that lands on it is dropped.
 bool SdlMouse::Land(WindowPoint at) {
     const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+    if (Unlocking()) {
+        SDL_WarpMouseInWindow(window_, at.x, at.y);
+        return true;
+    }
+    // A lock waits for the frames the compositor holds back, and the pointer keeps moving until it takes hold.
+    // With none left in flight, and none presented while this holds the commits, it takes hold with the warp.
+    graphics::WindowSurfaceCommits().Settle(kSettleNs);
     SDL_WarpMouseInWindow(window_, at.x, at.y);
-    if (Unlocking()) return true;
     landing_ = false;
     if (SDL_SetWindowRelativeMouseMode(window_, true)) return true;
     relative_ = false;

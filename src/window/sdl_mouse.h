@@ -55,6 +55,8 @@ private:
     // right after an unlock can land on the old lock and be dropped. On Wayland a centre lock waits this long
     // after an unlock, warping on every pass, before it locks again.
     static constexpr std::uint64_t kUnlockLandNs = 100'000'000;
+    // Longest wait for the GPU before that lock; past it the lock goes ahead anyway.
+    static constexpr std::uint64_t kSettleNs = 50'000'000;
 
     WindowSize Size();
     bool ApplyMode(const MouseOrder& order);

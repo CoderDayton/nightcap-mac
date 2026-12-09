@@ -10,6 +10,7 @@
 #include <string_view>
 #include <thread>
 
+#include "nightcap/graphics/surface_commits.h"
 #include "window/mouse_grab.h"
 #include "window/sdl_mouse.h"
 #include "window/x11_pointer.h"
@@ -291,6 +292,32 @@ TEST_F(WaylandMouseGrabSdlTest, ShiftLockRightAfterADragLocksAgainOnlyOnceTheOld
     ASSERT_TRUE(grab_->shown().centered);
     EXPECT_FALSE(SDL_GetWindowRelativeMouseMode(window_));
     ExpectLockedAtTheCentre();
+}
+
+// Stands in for the swapchain: records whether the pointer was still free when the GPU was waited for.
+struct SettleLog {
+    SDL_Window* window = nullptr;
+    int calls = 0;
+    bool locked_at_call = false;
+};
+
+bool LogSettle(void* context, std::uint64_t) {
+    auto* log = static_cast<SettleLog*>(context);
+    ++log->calls;
+    log->locked_at_call = SDL_GetWindowRelativeMouseMode(log->window);
+    return true;
+}
+
+TEST_F(WaylandMouseGrabSdlTest, ACentreLockAfterADragWaitsForTheGpuBeforeLocking) {
+    SettleLog log{window_};
+    graphics::WindowSurfaceCommits().SetSettler(&LogSettle, &log);
+    Drag();
+    client_.lock.current_position = false;
+    client_.lock.center = true;
+    ExpectLockedAtTheCentre();
+    graphics::WindowSurfaceCommits().ClearSettler(&log);
+    EXPECT_EQ(log.calls, 1);
+    EXPECT_FALSE(log.locked_at_call);
 }
 
 TEST_F(WaylandMouseGrabSdlTest, ShiftLockFromAFreeCursorLocksAtOnce) {

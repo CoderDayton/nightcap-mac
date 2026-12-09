@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -55,6 +56,26 @@ public:
         return Hold(std::move(lock));
     }
 
+    // Waits, up to the timeout, until the GPU has finished the frames already presented. Until then the compositor
+    // holds back any change to the surface, a pointer lock included. The window's swapchain sets it.
+    using Settler = bool (*)(void* context, std::uint64_t timeout_ns);
+    void SetSettler(Settler settler, void* context) {
+        const std::lock_guard guard(settler_lock_);
+        settler_ = settler;
+        settler_context_ = context;
+    }
+    void ClearSettler(void* context) {
+        const std::lock_guard guard(settler_lock_);
+        if (settler_context_ != context) return;
+        settler_ = nullptr;
+        settler_context_ = nullptr;
+    }
+    // True when nothing is left in flight, or nothing can wait.
+    bool Settle(std::uint64_t timeout_ns) {
+        const std::lock_guard guard(settler_lock_);
+        return settler_ == nullptr || settler_(settler_context_, timeout_ns);
+    }
+
 private:
     static bool& Holding() {
         thread_local bool holding = false;
@@ -63,6 +84,9 @@ private:
 
     std::timed_mutex mutex_;
     std::atomic<int> commits_waiting_{0};
+    std::mutex settler_lock_;
+    Settler settler_ = nullptr;
+    void* settler_context_ = nullptr;
 };
 
 inline SurfaceCommits& WindowSurfaceCommits() {
