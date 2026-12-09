@@ -10,9 +10,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
+#include <utility>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "../support/environment.h"
 
 namespace nightcap::run {
 namespace {
@@ -72,6 +76,76 @@ TEST_F(CookieStorageTest, KeepsCookiesForOtherSites) {
     const std::vector<HttpCookie> cookies{{"id", "1", "example.com", "/a", true, kLater}};
     write_cookies(jar_, credential_, cookies);
     EXPECT_EQ(load_cookies(jar_, credential_), cookies);
+}
+
+std::vector<SignInChange>& seen_changes() {
+    static std::vector<SignInChange> changes;
+    return changes;
+}
+
+HttpCookie sign_in(std::string value) { return {".ROBLOSECURITY", std::move(value), ".roblox.com", "/", true, kLater}; }
+
+// The store the Darwin layer calls, as the client's sign-ins and sign-outs reach it.
+class InstalledCookieStorageTest : public CookieStorageTest {
+protected:
+    void SetUp() override {
+        CookieStorageTest::SetUp();
+        environment_ = test_support::MapEnvironment(
+            {{"HOME", root_.string()},
+             {"XDG_CONFIG_HOME", (root_ / "config").string()},
+             {"XDG_DATA_HOME", (root_ / "data").string()},
+             {"XDG_STATE_HOME", (root_ / "state").string()},
+             {"XDG_CACHE_HOME", (root_ / "cache").string()}});
+        paths_ = std::make_unique<runtime::Paths>(runtime::Paths::FromEnvironment(environment_));
+        seen_changes().clear();
+    }
+    void TearDown() override {
+        set_sign_in_observer(nullptr);
+        flush_cookie_storage();
+        CookieStorageTest::TearDown();
+    }
+    // Saved by an earlier run, as the client finds them at start.
+    void saved_before(const std::vector<HttpCookie>& cookies) const {
+        write_cookies(paths_->cookie_jar_file(), paths_->cookie_file(), cookies);
+    }
+    darwin::CookieStore install() {
+        const darwin::CookieStore store = install_cookie_storage(environment_, *paths_);
+        set_sign_in_observer([](SignInChange change) { seen_changes().push_back(change); });
+        return store;
+    }
+
+    test_support::MapEnvironment environment_;
+    std::unique_ptr<runtime::Paths> paths_;
+};
+
+TEST_F(InstalledCookieStorageTest, TellsOfASwitchAndASignOut) {
+    saved_before({sign_in("_|first")});
+    const darwin::CookieStore store = install();
+    ASSERT_EQ(store.load(), (std::vector<HttpCookie>{sign_in("_|first")}));
+    store.save({sign_in("_|first")});
+    store.save({sign_in("_|second")});
+    store.save({});
+    EXPECT_EQ(seen_changes(), (std::vector<SignInChange>{SignInChange::kSignedIn, SignInChange::kSignedOut}));
+}
+
+TEST_F(InstalledCookieStorageTest, TellsOfTheFirstSignInOfASignedOutStart) {
+    const darwin::CookieStore store = install();
+    ASSERT_TRUE(store.load().empty());
+    store.save({{"RBXEventTrackerV2", "browserid=1", ".roblox.com", "/", false, kLater}});
+    store.save({sign_in("_|first")});
+    store.save({sign_in("_|second")});
+    EXPECT_EQ(seen_changes(), (std::vector<SignInChange>{SignInChange::kFirstSignIn, SignInChange::kSignedIn}));
+}
+
+// The sign-in still reaches the disk, so a restart starts as the new account.
+TEST_F(InstalledCookieStorageTest, SavesTheNewSignInBeforeARestartReadsIt) {
+    saved_before({sign_in("_|first")});
+    const darwin::CookieStore store = install();
+    (void)store.load();
+    store.save({sign_in("_|second")});
+    flush_cookie_storage();
+    EXPECT_EQ(load_cookies(paths_->cookie_jar_file(), paths_->cookie_file()),
+              (std::vector<HttpCookie>{sign_in("_|second")}));
 }
 
 }

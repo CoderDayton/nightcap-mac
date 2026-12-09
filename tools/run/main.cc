@@ -1572,6 +1572,15 @@ int main(int argc, char** argv, char** envp) {
         nightcap::darwin::set_relaunch_handler(std::filesystem::absolute(executable).string(), keep_relaunch_link);
     if (session) {
         nightcap::run::install_cookie_storage(environment, paths);
+        // The client's AppStorage, as it finds it: Library under its HOME.
+        if (const char* home = std::getenv("HOME"); home != nullptr && home[0] == '/') {
+            nightcap::run::restart_on_account_change(
+                std::filesystem::path(home) / "Library/Roblox/LocalStorage/appStorage.json", [] {
+                    // The new process must read the sign-in the client just saved.
+                    nightcap::run::flush_cookie_storage();
+                    (void)restart_self();
+                });
+        }
         nightcap::darwin::set_exit_observer(on_client_exit);
         if (!headless) g_alert_dialogs = nightcap::desktop::DialogHelper::Find(environment);
         if (g_alert_dialogs) nightcap::darwin::set_alert_handler(ask_alert);

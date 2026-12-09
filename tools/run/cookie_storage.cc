@@ -3,6 +3,7 @@
 
 #include "cookie_storage.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -75,6 +76,16 @@ public:
         changed_.wait_for(lock, std::chrono::seconds(20), [&] { return !pending_.has_value() && !writing_; });
     }
 
+    // What it last wrote belongs to the old files.
+    void use_files(std::filesystem::path jar, std::filesystem::path credential) {
+        flush();
+        const std::lock_guard lock(mutex_);
+        jar_file = std::move(jar);
+        credential_file = std::move(credential);
+        if (written_credential_) wipe(*written_credential_);
+        written_credential_.reset();
+    }
+
     std::filesystem::path jar_file;
     std::filesystem::path credential_file;
 
@@ -108,9 +119,31 @@ Writer& writer() {
     return *instance;
 }
 
-std::vector<HttpCookie> load_installed() { return load_cookies(writer().jar_file, writer().credential_file); }
+std::mutex g_sign_in_mutex;
+SignInTracker g_sign_in;
+std::atomic<void (*)(SignInChange)> g_sign_in_observer{nullptr};
 
-void save_installed(const std::vector<HttpCookie>& cookies) { writer().post(cookies); }
+SignInChange track_sign_in(const std::vector<HttpCookie>& cookies) {
+    std::string_view value;
+    for (const HttpCookie& cookie : cookies) {
+        if (is_credential(cookie)) value = cookie.value;
+    }
+    const std::lock_guard lock(g_sign_in_mutex);
+    return g_sign_in.update(value);
+}
+
+std::vector<HttpCookie> load_installed() {
+    std::vector<HttpCookie> cookies = load_cookies(writer().jar_file, writer().credential_file);
+    (void)track_sign_in(cookies);
+    return cookies;
+}
+
+void save_installed(const std::vector<HttpCookie>& cookies) {
+    const SignInChange change = track_sign_in(cookies);
+    writer().post(cookies);
+    const auto observer = g_sign_in_observer.load();
+    if (change != SignInChange::kNone && observer != nullptr) observer(change);
+}
 
 }
 
@@ -187,14 +220,21 @@ void write_cookies(const std::filesystem::path& jar_file, const std::filesystem:
     wipe(json);
 }
 
-void install_cookie_storage(const runtime::Environment& environment, const runtime::Paths& paths) {
-    writer().jar_file = paths.cookie_jar_file();
-    writer().credential_file = paths.cookie_file();
+darwin::CookieStore install_cookie_storage(const runtime::Environment& environment, const runtime::Paths& paths) {
+    writer().use_files(paths.cookie_jar_file(), paths.cookie_file());
+    {
+        const std::lock_guard lock(g_sign_in_mutex);
+        g_sign_in = SignInTracker();
+    }
     static auto* warnings = new desktop::WarningDialogs(desktop::DialogHelper::Find(environment));
     auth::set_warning_handler([](std::string_view message) { (void)warnings->Show(message); });
-    darwin::set_cookie_store({load_installed, save_installed});
+    const darwin::CookieStore store{load_installed, save_installed};
+    darwin::set_cookie_store(store);
+    return store;
 }
 
 void flush_cookie_storage() { writer().flush(); }
+
+void set_sign_in_observer(void (*observer)(SignInChange)) { g_sign_in_observer = observer; }
 
 }
