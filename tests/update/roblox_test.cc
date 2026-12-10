@@ -75,6 +75,10 @@ TEST_F(UnpackTest, SuccessWritesExactMetadataAndModes) {
     EXPECT_EQ(json["source"], "roblox");
     EXPECT_EQ(json["compatibility_status"], "verified-candidate");
     EXPECT_EQ(json["app"]["file_count"], 3);
+    const std::string plist = ReadText(dir_ / "target" / "RobloxPlayer.app" / "Contents" / "Info.plist");
+    const std::size_t controller_key = plist.find("<key>GCSupportsControllerUserInteraction</key>");
+    ASSERT_NE(controller_key, std::string::npos);
+    EXPECT_NE(plist.find("<true/>", controller_key), std::string::npos);
     auto digest = HashTree(dir_ / "target" / "RobloxPlayer.app");
     ASSERT_TRUE(digest);
     EXPECT_EQ(json["app"]["sha256_tree"], digest->sha256_tree);

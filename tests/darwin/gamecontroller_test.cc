@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "darwin/input/gamecontroller.h"
@@ -137,6 +138,88 @@ TEST_F(DarwinGameController, ConnectingAddsAControllerAndPostsTheNotification) {
     EXPECT_EQ(call("_probe_player"), 2);
     send(connection(true));
     EXPECT_EQ(call("_probe_controller_count"), count + 1);
+}
+
+TEST_F(DarwinGameController, ConcurrentControllerQueriesAndEventsAreSerialized) {
+    send(connection(true, false, false, GamepadFamily::kXbox));
+    const auto count = probe<int (*)()>(linker_, "_probe_controller_count");
+    ASSERT_NE(count, nullptr);
+
+    std::atomic<bool> failed = false;
+    std::vector<std::thread> queries;
+    for (int worker = 0; worker < 4; ++worker) {
+        queries.emplace_back([&] {
+            attach_thread();
+            for (int iteration = 0; iteration < 500; ++iteration) {
+                if (count() < 0) failed.store(true, std::memory_order_relaxed);
+            }
+        });
+    }
+    for (int iteration = 0; iteration < 250; ++iteration) {
+        send(connection(false));
+        send(connection(true, false, false, GamepadFamily::kXbox));
+    }
+    for (std::thread& query : queries) query.join();
+    EXPECT_FALSE(failed.load(std::memory_order_relaxed));
+    EXPECT_EQ(count(), 1);
+}
+
+TEST_F(DarwinGameController, ExposesThePhysicalProfileAndXboxProductCategory) {
+    send(connection(true, false, false, GamepadFamily::kXbox));
+    EXPECT_EQ(call("_probe_physical_profile_matches_extended"), 1);
+    const auto category = probe<const char* (*)()>(linker_, "_probe_product_category");
+    ASSERT_NE(category, nullptr);
+    EXPECT_STREQ(category(), "Xbox One");
+}
+
+TEST_F(DarwinGameController, ExposesNamedButtonsAndElementsThroughThePhysicalProfile) {
+    send(connection(true, false, false, GamepadFamily::kXbox));
+    EXPECT_EQ(call("_probe_profile_button_count"), 13);
+    EXPECT_EQ(call("_probe_profile_element_count"), 20);
+    EXPECT_EQ(call("_probe_profile_dpad_count"), 3);
+    EXPECT_EQ(call("_probe_profile_axis_count"), 4);
+    EXPECT_EQ(call("_probe_profile_button_a_matches"), 1);
+    EXPECT_EQ(call("_probe_profile_dpad_matches"), 1);
+}
+
+TEST_F(DarwinGameController, MarksAnalogStickAndTriggerElementsCorrectly) {
+    send(connection(true, false, false, GamepadFamily::kXbox));
+    EXPECT_EQ(call("_probe_left_thumbstick_is_analog"), 1);
+    EXPECT_EQ(call("_probe_right_thumbstick_is_analog"), 1);
+    EXPECT_EQ(call("_probe_dpad_is_analog"), 0);
+    EXPECT_EQ(call("_probe_left_x_axis_is_analog"), 1);
+    EXPECT_EQ(call("_probe_left_y_axis_is_analog"), 1);
+    EXPECT_EQ(call("_probe_left_trigger_is_analog"), 1);
+    EXPECT_EQ(call("_probe_button_a_is_analog"), 0);
+    EXPECT_EQ(call("_probe_button_a_bound_to_gesture"), 0);
+}
+
+TEST_F(DarwinGameController, ExportsTheCanonicalGameControllerInputNames) {
+    const auto name = probe<const char* (*)()>(linker_, "_probe_input_button_a_constant");
+    ASSERT_NE(name, nullptr);
+    EXPECT_STREQ(name(), "Button A");
+}
+
+TEST_F(DarwinGameController, ExportsAllXboxPaddleInputNames) {
+    const auto paddle_one = probe<const char* (*)()>(linker_, "_probe_xbox_paddle_one_constant");
+    const auto paddle_two = probe<const char* (*)()>(linker_, "_probe_xbox_paddle_two_constant");
+    const auto paddle_three = probe<const char* (*)()>(linker_, "_probe_xbox_paddle_three_constant");
+    const auto paddle_four = probe<const char* (*)()>(linker_, "_probe_xbox_paddle_four_constant");
+    ASSERT_NE(paddle_one, nullptr);
+    ASSERT_NE(paddle_two, nullptr);
+    ASSERT_NE(paddle_three, nullptr);
+    ASSERT_NE(paddle_four, nullptr);
+    EXPECT_STREQ(paddle_one(), "Xbox Paddle One");
+    EXPECT_STREQ(paddle_two(), "Xbox Paddle Two");
+    EXPECT_STREQ(paddle_three(), "Xbox Paddle Three");
+    EXPECT_STREQ(paddle_four(), "Xbox Paddle Four");
+}
+
+TEST_F(DarwinGameController, BackgroundControllerMonitoringCanBeToggled) {
+    const auto monitor = probe<int (*)(int)>(linker_, "_probe_background_monitoring");
+    ASSERT_NE(monitor, nullptr);
+    EXPECT_EQ(monitor(1), 1);
+    EXPECT_EQ(monitor(0), 0);
 }
 
 TEST_F(DarwinGameController, ButtonsCarryValuesAndTellTheirHandlers) {

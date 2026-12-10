@@ -48,6 +48,7 @@ int fclose(FILE*);
 int fprintf(FILE*, const char*, ...);
 int fputs(const char*, FILE*);
 char* fgets(char*, int, FILE*);
+int fgetc(FILE*);
 size_t fwrite(const void*, size_t, size_t, FILE*);
 int fseek(FILE*, long, int);
 long ftell(FILE*);
@@ -275,9 +276,9 @@ int probe_stdio_round_trip(const char* path) {
     if (ftell(f) != 8 || fseek(f, 0, 0) != 0) return 3;
     char line[16];
     if (!fgets(line, sizeof line, f) || strcmp(line, "42-abcd\n") != 0) return 4;
-    if (fseek(f, 0, 0) != 0 || darwin_getc(f) != '4' || darwin_getc(f) != '2') return 5;
+    if (fseek(f, 0, 0) != 0 || fgetc(f) != '4' || fgetc(f) != '2') return 5;
     fseek(f, 0, 2);
-    if (darwin_getc(f) != -1 || !feof(f)) return 6;
+    if (fgetc(f) != -1 || !feof(f)) return 6;
     if (fclose(f) != 0) return 7;
     return fileno(__stdoutp) == 1 ? 0 : 8;
 }

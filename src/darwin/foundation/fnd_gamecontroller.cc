@@ -13,6 +13,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -33,6 +34,7 @@ enum Button {
     kWest = 2,
     kNorth = 3,
     kBack = 4,
+    kHome = 5,
     kStart = 6,
     kLeftStick = 7,
     kRightStick = 8,
@@ -53,6 +55,7 @@ struct Input {
     double value = 0, x = 0, y = 0;
     double raw_x = 0, raw_y = 0;  // a stick's position before the deadzone
     bool pressed = false;
+    bool analog = false;
     std::map<std::string, Id> parts;
     std::int64_t instance = 0;
     // Not updated on remap: a held button must release the element it pressed.
@@ -69,7 +72,13 @@ struct Input {
 };
 
 Class g_controller, g_extended, g_pad, g_button, g_axis;
+Class g_physical_input_profile, g_controller_element;
+std::atomic<bool> g_should_monitor_background_events{false};
 std::mutex g_lock;
+// SDL polling and GameController.controllers can both drain the event queue.
+// Serialize all state mutations and snapshots; callbacks may query controllers
+// recursively while a connect/disconnect notification is being delivered.
+std::recursive_mutex g_flush_lock;
 std::vector<platform::GamepadEvent> g_queue;
 std::vector<Id> g_controllers;
 
@@ -101,16 +110,18 @@ void set_pressed_handler(Id self, Sel, Id block) { replace_block(in(self).presse
 float get_value(Id self, Sel) { return static_cast<float>(in(self).value); }
 signed char get_pressed(Id self, Sel) { return in(self).pressed ? 1 : 0; }
 
-Id make_element(Class cls, Id gamepad) {
+Id make_element(Class cls, Id gamepad, bool analog = false) {
     Id element = cmsg(cls, "new");
-    in(element).gamepad = gamepad;
+    Input& input = in(element);
+    input.gamepad = gamepad;
+    input.analog = analog;
     return element;
 }
 
-Id make_pad(Id gamepad) {
-    Id pad = make_element(g_pad, gamepad);
+Id make_pad(Id gamepad, bool analog = false) {
+    Id pad = make_element(g_pad, gamepad, analog);
     Input& input = in(pad);
-    for (const char* name : {"xAxis", "yAxis"}) input.parts[name] = make_element(g_axis, gamepad);
+    for (const char* name : {"xAxis", "yAxis"}) input.parts[name] = make_element(g_axis, gamepad, true);
     for (const char* name : {"up", "down", "left", "right"}) input.parts[name] = make_element(g_button, gamepad);
     return pad;
 }
@@ -120,11 +131,14 @@ Id make_gamepad() {
     Input& input = in(pad);
     input.gamepad = pad;
     for (const char* name :
-         {"buttonA", "buttonB", "buttonX", "buttonY", "buttonMenu", "buttonOptions", "leftShoulder", "rightShoulder",
-          "leftTrigger", "rightTrigger", "leftThumbstickButton", "rightThumbstickButton"}) {
-        input.parts[name] = make_element(g_button, pad);
+         {"buttonA", "buttonB", "buttonX", "buttonY", "buttonHome", "buttonMenu", "buttonOptions", "leftShoulder",
+          "rightShoulder", "leftTrigger", "rightTrigger", "leftThumbstickButton", "rightThumbstickButton"}) {
+        const bool analog = name == std::string_view("leftTrigger") || name == std::string_view("rightTrigger");
+        input.parts[name] = make_element(g_button, pad, analog);
     }
-    for (const char* name : {"dpad", "leftThumbstick", "rightThumbstick"}) input.parts[name] = make_pad(pad);
+    input.parts["dpad"] = make_pad(pad);
+    input.parts["leftThumbstick"] = make_pad(pad, true);
+    input.parts["rightThumbstick"] = make_pad(pad, true);
     return pad;
 }
 
@@ -201,6 +215,7 @@ const char* button_name(int button, platform::GamepadFamily family) {
     case kNorth: return "buttonY";
     case kStart: return "buttonMenu";
     case kBack: return "buttonOptions";
+    case kHome: return "buttonHome";
     case kLeftStick: return "leftThumbstickButton";
     case kRightStick: return "rightThumbstickButton";
     case kLeftShoulder: return "leftShoulder";
@@ -627,10 +642,108 @@ void apply_axis(const platform::GamepadAxisEvent& event) {
 }
 
 Id controllers_list(Id, Sel) {
+    const std::lock_guard state_guard(g_flush_lock);
     gc::flush();
     return array_from(g_controllers);
 }
 Id vendor_name(Id self, Sel) { return keep(new_string_utf8(in(self).name)); }
+
+signed char element_is_analog(Id self, Sel) { return in(self).analog ? 1 : 0; }
+signed char element_is_bound_to_system_gesture(Id, Sel) { return 0; }
+
+const char* product_category_name(platform::GamepadFamily family) {
+    switch (family) {
+    case platform::GamepadFamily::kXbox: return "Xbox One";
+    case platform::GamepadFamily::kPlayStation4: return "DualShock 4";
+    case platform::GamepadFamily::kPlayStation5: return "DualSense";
+    case platform::GamepadFamily::kUnknown:
+    case platform::GamepadFamily::kNintendoSwitch: return "HID";
+    }
+    return "HID";
+}
+
+Id product_category(Id self, Sel) { return keep(new_string_utf8(product_category_name(in(self).family))); }
+Id physical_input_profile(Id self, Sel) { return part(self, "extendedGamepad"); }
+
+std::vector<std::pair<Id, Id>> profile_button_entries(Id self) {
+    std::vector<std::pair<Id, Id>> entries;
+    for (const auto& [name, property] :
+         {std::pair<const char*, const char*>{"Button A", "buttonA"},
+          {"Button B", "buttonB"},
+          {"Button X", "buttonX"},
+          {"Button Y", "buttonY"},
+          {"Button Home", "buttonHome"},
+          {"Button Menu", "buttonMenu"},
+          {"Button Options", "buttonOptions"},
+          {"Left Shoulder", "leftShoulder"},
+          {"Right Shoulder", "rightShoulder"},
+          {"Left Trigger", "leftTrigger"},
+          {"Right Trigger", "rightTrigger"},
+          {"Left Thumbstick Button", "leftThumbstickButton"},
+          {"Right Thumbstick Button", "rightThumbstickButton"}}) {
+        if (Id element = part(self, property); element != nullptr) entries.emplace_back(string_utf8(name), element);
+    }
+    return entries;
+}
+
+Id profile_buttons(Id self, Sel) { return dictionary_from(profile_button_entries(self)); }
+
+std::vector<std::pair<Id, Id>> profile_dpad_entries(Id self) {
+    std::vector<std::pair<Id, Id>> entries;
+    for (const auto& [name, property] :
+         {std::pair<const char*, const char*>{"Direction Pad", "dpad"},
+          {"Left Thumbstick", "leftThumbstick"},
+          {"Right Thumbstick", "rightThumbstick"}}) {
+        if (Id element = part(self, property); element != nullptr) entries.emplace_back(constant_string(name), element);
+    }
+    return entries;
+}
+
+std::vector<std::pair<Id, Id>> profile_axis_entries(Id self) {
+    std::vector<std::pair<Id, Id>> entries;
+    for (const auto& [dpad_name, dpad_property] :
+         {std::pair<const char*, const char*>{"Left Thumbstick", "leftThumbstick"},
+          {"Right Thumbstick", "rightThumbstick"}}) {
+        Id dpad = part(self, dpad_property);
+        if (dpad == nullptr) continue;
+        for (const auto& [axis_name, axis_property] :
+             {std::pair<const char*, const char*>{"X Axis", "xAxis"}, {"Y Axis", "yAxis"}}) {
+            Id axis = part(dpad, axis_property);
+            if (axis != nullptr) {
+                const std::string name = std::string(dpad_name) + " " + axis_name;
+                entries.emplace_back(string_utf8(name), axis);
+            }
+        }
+    }
+    return entries;
+}
+
+Id profile_dpads(Id self, Sel) { return dictionary_from(profile_dpad_entries(self)); }
+Id profile_axes(Id self, Sel) { return dictionary_from(profile_axis_entries(self)); }
+
+Id profile_elements(Id self, Sel) {
+    auto entries = profile_button_entries(self);
+    auto dpads = profile_dpad_entries(self);
+    auto axes = profile_axis_entries(self);
+    entries.insert(entries.end(), dpads.begin(), dpads.end());
+    entries.insert(entries.end(), axes.begin(), axes.end());
+    return dictionary_from(entries);
+}
+
+Id profile_element_for_key(Id self, Sel, Id key) {
+    Id elements = profile_elements(self, nullptr);
+    Id element = msg(elements, "objectForKey:", key);
+    objc::release(elements);
+    return element;
+}
+
+signed char should_monitor_background_events(Id, Sel) {
+    return g_should_monitor_background_events.load(std::memory_order_relaxed) ? 1 : 0;
+}
+void set_should_monitor_background_events(Id, Sel, signed char enabled) {
+    g_should_monitor_background_events.store(enabled != 0, std::memory_order_relaxed);
+}
+
 std::int64_t player_index(Id self, Sel) { return in(self).player; }
 void set_player_index(Id self, Sel, std::int64_t index) { in(self).player = index; }
 // The legacy pause handler runs when the menu button goes down; it shares the value handler slot.
@@ -668,6 +781,7 @@ void set_rumble_sink(RumbleSink sink) {
 }
 
 void flush() {
+    const std::lock_guard state_guard(g_flush_lock);
     std::vector<platform::GamepadEvent> events;
     {
         const std::lock_guard guard(g_lock);
@@ -696,18 +810,39 @@ void define_gamecontroller() {
         return builder;
     };
 
-    Builder button = base("GCControllerButtonInput");
+    Builder physical_profile("GCPhysicalInputProfile", &objc::g_nsobject_class);
+    physical_profile.method("buttons", profile_buttons)
+        .method("elements", profile_elements)
+        .method("axes", profile_axes)
+        .method("dpads", profile_dpads)
+        .method("objectForKeyedSubscript:", profile_element_for_key);
+    add_missing_fallback(physical_profile);
+    g_physical_input_profile = physical_profile.finish();
+    Builder controller_element("GCControllerElement", &objc::g_nsobject_class);
+    controller_element.method("isAnalog", element_is_analog)
+        .method("isBoundToSystemGesture", element_is_bound_to_system_gesture);
+    add_missing_fallback(controller_element);
+    g_controller_element = controller_element.finish();
+
+    const auto derived = [](const char* name, Class super) {
+        Builder builder(name, super);
+        builder.ivar("_impl").method("dealloc", input_dealloc);
+        add_missing_fallback(builder);
+        return builder;
+    };
+
+    Builder button = derived("GCControllerButtonInput", g_controller_element);
     button.method("value", get_value)
         .method("isPressed", get_pressed)
         .method("setValueChangedHandler:", set_value_handler)
         .method("setPressedChangedHandler:", set_pressed_handler);
     g_button = button.finish();
 
-    Builder axis = base("GCControllerAxisInput");
+    Builder axis = derived("GCControllerAxisInput", g_controller_element);
     axis.method("value", get_value).method("setValueChangedHandler:", set_value_handler);
     g_axis = axis.finish();
 
-    Builder pad = base("GCControllerDirectionPad");
+    Builder pad = derived("GCControllerDirectionPad", g_controller_element);
     pad.method("xAxis", part_get)
         .method("yAxis", part_get)
         .method("up", part_get)
@@ -717,11 +852,11 @@ void define_gamecontroller() {
         .method("setValueChangedHandler:", set_value_handler);
     g_pad = pad.finish();
 
-    Builder extended = base("GCExtendedGamepad");
+    Builder extended = derived("GCExtendedGamepad", g_physical_input_profile);
     for (const char* name :
-         {"buttonA", "buttonB", "buttonX", "buttonY", "buttonMenu", "buttonOptions", "leftShoulder", "rightShoulder",
-          "leftTrigger", "rightTrigger", "leftThumbstickButton", "rightThumbstickButton", "dpad", "leftThumbstick",
-          "rightThumbstick"}) {
+         {"buttonA", "buttonB", "buttonX", "buttonY", "buttonHome", "buttonMenu", "buttonOptions", "leftShoulder",
+          "rightShoulder", "leftTrigger", "rightTrigger", "leftThumbstickButton", "rightThumbstickButton", "dpad",
+          "leftThumbstick", "rightThumbstick"}) {
         extended.method(name, part_get);
     }
     extended.method("setValueChangedHandler:", set_value_handler);
@@ -731,10 +866,14 @@ void define_gamecontroller() {
     controller.cmethod("controllers", controllers_list)
         .method("extendedGamepad", part_get)
         .method("vendorName", vendor_name)
+        .method("productCategory", product_category)
+        .method("physicalInputProfile", physical_input_profile)
         .method("playerIndex", player_index)
         .method("setPlayerIndex:", set_player_index)
         .method("setControllerPausedHandler:", set_paused_handler)
-        .method("haptics", controller_haptics);
+        .method("haptics", controller_haptics)
+        .cmethod("shouldMonitorBackgroundEvents", should_monitor_background_events)
+        .cmethod("setShouldMonitorBackgroundEvents:", set_should_monitor_background_events);
     g_controller = controller.finish();
 
     const auto plain = [](const char* name) {

@@ -121,6 +121,12 @@ int darwin_getc(DarwinFile* file) {
     return result;
 }
 
+int darwin_fgetc(DarwinFile* file) {
+    const int result = host_call([&] { return ::fgetc(host(file)); });
+    sync_flags(file);
+    return result;
+}
+
 int darwin_ungetc(int c, DarwinFile* file) {
     const int result = host_call([&] { return ::ungetc(c, host(file)); });
     sync_flags(file);
@@ -232,6 +238,7 @@ void register_stdio(loader::HostLibrary& library) {
     define(library, "_fputs", &darwin_fputs);
     define(library, "_fputc", &darwin_fputc);
     define(library, "_getc", &darwin_getc);
+    define(library, "_fgetc", &darwin_fgetc);
     define(library, "_ungetc", &darwin_ungetc);
     define(library, "_getwc", &darwin_getwc);
     define(library, "_ungetwc", &darwin_ungetwc);
