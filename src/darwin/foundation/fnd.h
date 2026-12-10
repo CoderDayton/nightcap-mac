@@ -183,6 +183,8 @@ Id constant_string(const char* ascii);  // cached per text, never freed: do not 
 Id number_integer(std::int64_t value);
 Id number_double(double value);
 Id number_bool(bool value);
+// kCFBooleanTrue and kCFBooleanFalse: callers compare these by address.
+Id boolean_object(bool value);
 Id new_array(const std::vector<Id>& items);
 [[gnu::always_inline]] inline Id array_from(const std::vector<Id>& items) { return keep(new_array(items)); }
 Id new_dictionary_from(const std::vector<std::pair<Id, Id>>& entries);

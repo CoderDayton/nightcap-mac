@@ -544,23 +544,77 @@ bool url_reachable(Id self, Sel, Id* error) {
 bool url_start_access(Id, Sel) { return true; }
 void url_stop_access(Id, Sel) {}
 
+// Folders a Mac shows as one item.
+bool is_package_extension(const std::string& extension) {
+    for (const char* known : {".app", ".bundle", ".framework", ".plugin", ".kext", ".appex", ".xpc", ".rtfd"}) {
+        if (extension == known) return true;
+    }
+    return false;
+}
+
+// The volume's root: the last folder above path still on its device.
+std::string mount_point(std::filesystem::path path, dev_t device) {
+    struct stat info{};
+    while (path.has_parent_path() && path.parent_path() != path) {
+        if (stat(path.parent_path().c_str(), &info) != 0 || info.st_dev != device) break;
+        path = path.parent_path();
+    }
+    return path.string();
+}
+
+// One key as a Mac answers it for a file; nullptr for a key it has no answer for.
+Id resource_value(const std::string& path, const struct stat& link, const std::string& key) {
+    const std::filesystem::path file(path);
+    const std::string name = path == "/" ? "/" : file.filename().string();
+    if (key == "NSURLNameKey" || key == "NSURLLocalizedNameKey") return string_utf8(name);
+    if (key == "NSURLIsHiddenKey") return boolean_object(name.size() > 1 && name[0] == '.');
+    // A Mac reports a symbolic link as an alias file too.
+    if (key == "NSURLIsAliasFileKey") return boolean_object(S_ISLNK(link.st_mode));
+    if (key == "NSURLIsPackageKey") {
+        return boolean_object(S_ISDIR(link.st_mode) && is_package_extension(file.extension().string()));
+    }
+    struct stat target{};
+    if (stat(path.c_str(), &target) != 0) return nullptr;
+    if (key == "NSURLVolumeIdentifierKey") return number_integer(static_cast<std::int64_t>(target.st_dev));
+    if (key == "NSURLVolumeURLKey") {
+        // Walk up from where a link leads, not from the link itself.
+        std::error_code ec;
+        const std::filesystem::path real = std::filesystem::canonical(file, ec);
+        return url_from_path(mount_point(ec ? file : real, target.st_dev));
+    }
+    struct statvfs volume{};
+    if (statvfs(path.c_str(), &volume) != 0) return nullptr;
+    const auto bytes = [&volume](fsblkcnt_t blocks) {
+        return number_integer(static_cast<std::int64_t>(blocks) * static_cast<std::int64_t>(volume.f_frsize));
+    };
+    if (key == "NSURLVolumeTotalCapacityKey") return bytes(volume.f_blocks);
+    if (key == "NSURLVolumeAvailableCapacityKey" || key == "NSURLVolumeAvailableCapacityForImportantUsageKey") {
+        return bytes(volume.f_bavail);
+    }
+    return nullptr;
+}
+
+// A file that does not exist answers nothing, as on a Mac.
 Id url_resource_values(Id self, Sel, Id keys, Id* error) {
     if (error != nullptr) *error = nullptr;
+    const UrlParts parts = absolute_parts(self);
+    if (!(parts.has_scheme && parts.scheme == "file")) return nullptr;
+    std::string path = percent_decode(parts.path);
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    struct stat link{};
+    if (lstat(path.c_str(), &link) != 0) return nullptr;
     std::vector<std::pair<Id, Id>> entries;
-    struct statvfs fs{};
-    const bool ok = statvfs(percent_decode(absolute_parts(self).path).c_str(), &fs) == 0;
-    if (const auto* list = array_items(keys); list != nullptr && ok) {
+    if (const auto* list = array_items(keys); list != nullptr) {
         for (Id key : *list) {
-            entries.emplace_back(
-                key, number_integer(static_cast<std::int64_t>(fs.f_bavail) * static_cast<std::int64_t>(fs.f_frsize)));
+            if (Id value = resource_value(path, link, utf8_of(key)); value != nullptr) entries.emplace_back(key, value);
         }
     }
     return dictionary_from(entries);
 }
 bool url_get_resource(Id self, Sel, Id* out, Id key, Id* error) {
     Id values = url_resource_values(self, nullptr, array_from({key}), error);
-    *out = msg(values, "objectForKey:", key);
-    return *out != nullptr;
+    if (out != nullptr) *out = values == nullptr ? nullptr : msg(values, "objectForKey:", key);
+    return values != nullptr;
 }
 
 bool url_is_equal(Id self, Sel, Id other) {

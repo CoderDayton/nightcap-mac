@@ -61,14 +61,8 @@ constexpr CFIndex kNotFound = -1;
 Id owned(Id object) { return objc::retain(object); }
 Id owned_new(Id object) { return objc::take_autoreleased(object); }
 
-Id true_object() {
-    static Id object = number_bool(true);
-    return object;
-}
-Id false_object() {
-    static Id object = number_bool(false);
-    return object;
-}
+Id true_object() { return boolean_object(true); }
+Id false_object() { return boolean_object(false); }
 
 // ---- Type identity.
 
@@ -450,6 +444,43 @@ bool cf_url_representation(Id url, bool, char* buffer, CFIndex capacity) {
     return true;
 }
 
+Id cf_url_absolute(Id url) { return url == nullptr ? nullptr : owned(msg(url, "absoluteURL")); }
+// POSIX style only; Windows and HFS paths are not used on Linux.
+Id cf_url_file_path(Id url, CFIndex) { return url == nullptr ? nullptr : owned(msg(url, "path")); }
+Id cf_url_string(Id url) { return url == nullptr ? nullptr : msg(url, "relativeString"); }
+Id cf_url_with_string(void*, Id text, Id base) {
+    return text == nullptr ? nullptr : owned(cmsg(g_classes.url, "URLWithString:relativeToURL:", text, base));
+}
+Id cf_url_with_bytes(void*, const std::uint8_t* bytes, CFIndex size, std::uint32_t encoding, Id base) {
+    Id text = cf_string_with_bytes(nullptr, bytes, size, encoding, false);
+    if (text == nullptr) return nullptr;
+    Id url = cf_url_with_string(nullptr, text, base);
+    objc::release(text);
+    return url;
+}
+Id cf_url_from_representation(void*, const char* buffer, CFIndex size, bool is_directory) {
+    if (buffer == nullptr || size < 0) return nullptr;
+    Id path = string_utf8(std::string_view(buffer, static_cast<std::size_t>(size)));
+    return owned(cmsg(g_classes.url, "fileURLWithPath:isDirectory:", path, is_directory));
+}
+Id cf_url_deleting_last(void*, Id url) {
+    return url == nullptr ? nullptr : owned(msg(url, "URLByDeletingLastPathComponent"));
+}
+// The value is the caller's to release, as Copy says.
+bool cf_url_resource(Id url, Id key, Id* value, Id* error) {
+    if (value != nullptr) *value = nullptr;
+    if (url == nullptr || key == nullptr) return false;
+    Id found = nullptr;
+    if (!msg<bool>(url, "getResourceValue:forKey:error:", &found, key, error)) return false;
+    if (value != nullptr && found != nullptr) *value = owned(found);
+    return true;
+}
+Id cf_url_resources(Id url, Id keys, Id* error) {
+    if (url == nullptr || keys == nullptr) return nullptr;
+    Id values = msg(url, "resourceValuesForKeys:error:", keys, error);
+    return values == nullptr ? nullptr : owned(values);
+}
+
 Id cf_bundle_main() { return cmsg(g_classes.bundle, "mainBundle"); }
 Id cf_bundle_create(void*, Id url) {
     return url == nullptr ? nullptr : owned(cmsg(g_classes.bundle, "bundleWithURL:", url));
@@ -467,7 +498,10 @@ Id cf_bundle_resource_url(Id bundle, Id name, Id type, Id directory) {
 }
 Id cf_bundle_info_for_url(Id url) {
     Id bundle = url == nullptr ? nullptr : cmsg(g_classes.bundle, "bundleWithURL:", url);
-    return bundle == nullptr ? nullptr : owned(msg(bundle, "infoDictionary"));
+    if (bundle == nullptr) return nullptr;
+    // No Info.plist reads as an empty dictionary; CF answers NULL for it.
+    Id info = msg(bundle, "infoDictionary");
+    return info == nullptr || msg<std::uint64_t>(info, "count") == 0 ? nullptr : owned(info);
 }
 Id cf_bundle_all() { return known_bundles(); }
 Id cf_bundle_with_identifier(Id identifier) {
@@ -501,10 +535,10 @@ bool cf_bundle_package_info(Id url, std::uint32_t* type, std::uint32_t* creator)
         if (info == nullptr) return false;
         Id package = msg(info, "objectForKey:", constant_string("CFBundlePackageType"));
         Id signature = msg(info, "objectForKey:", constant_string("CFBundleSignature"));
+        if (package != nullptr) kind = utf8_of(package);
+        if (signature != nullptr) maker = utf8_of(signature);
         objc::release(info);
         if (package == nullptr) return false;
-        kind = utf8_of(package);
-        if (signature != nullptr) maker = utf8_of(signature);
     }
     if (type != nullptr) *type = code(kind);
     if (creator != nullptr) *creator = code(maker);
@@ -706,8 +740,17 @@ loader::HostLibrary make_corefoundation() {
              {"_kCFRunLoopDefaultMode", "kCFRunLoopDefaultMode"},
              {"_NSRunLoopCommonModes", "kCFRunLoopCommonModes"},
              {"_NSLocaleCountryCode", "kCFLocaleCountryCodeKey"},
-             {"_NSURLVolumeAvailableCapacityForImportantUsageKey",
-              "NSURLVolumeAvailableCapacityForImportantUsageKey"}}) {
+             {"_NSURLVolumeAvailableCapacityForImportantUsageKey", "NSURLVolumeAvailableCapacityForImportantUsageKey"},
+             // CF's URL keys are the same strings as Foundation's.
+             {"_kCFURLNameKey", "NSURLNameKey"},
+             {"_kCFURLLocalizedNameKey", "NSURLLocalizedNameKey"},
+             {"_kCFURLIsHiddenKey", "NSURLIsHiddenKey"},
+             {"_kCFURLIsPackageKey", "NSURLIsPackageKey"},
+             {"_kCFURLIsAliasFileKey", "NSURLIsAliasFileKey"},
+             {"_kCFURLVolumeURLKey", "NSURLVolumeURLKey"},
+             {"_kCFURLVolumeTotalCapacityKey", "NSURLVolumeTotalCapacityKey"},
+             {"_kCFURLVolumeAvailableCapacityKey", "NSURLVolumeAvailableCapacityKey"},
+             {"_NSURLVolumeIdentifierKey", "NSURLVolumeIdentifierKey"}}) {
         cf_constants()[symbol] = constant_string(text);
     }
     for (auto& [symbol, object] : cf_constants()) define(library, symbol, &object);
@@ -775,6 +818,15 @@ loader::HostLibrary make_corefoundation() {
 
     define(library, "_CFURLCreateWithFileSystemPath", &cf_url_from_path);
     define(library, "_CFURLGetFileSystemRepresentation", &cf_url_representation);
+    define(library, "_CFURLCopyAbsoluteURL", &cf_url_absolute);
+    define(library, "_CFURLCopyFileSystemPath", &cf_url_file_path);
+    define(library, "_CFURLGetString", &cf_url_string);
+    define(library, "_CFURLCreateWithString", &cf_url_with_string);
+    define(library, "_CFURLCreateWithBytes", &cf_url_with_bytes);
+    define(library, "_CFURLCreateFromFileSystemRepresentation", &cf_url_from_representation);
+    define(library, "_CFURLCreateCopyDeletingLastPathComponent", &cf_url_deleting_last);
+    define(library, "_CFURLCopyResourcePropertyForKey", &cf_url_resource);
+    define(library, "_CFURLCopyResourcePropertiesForKeys", &cf_url_resources);
     define(library, "_CFBundleGetMainBundle", &cf_bundle_main);
     define(library, "_CFBundleCreate", &cf_bundle_create);
     define(library, "_CFBundleGetIdentifier", &cf_bundle_identifier);

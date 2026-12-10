@@ -302,6 +302,11 @@ Id uuid_copy(Id self, Sel, void*) { return objc::retain(self); }
 Id number_integer(std::int64_t value) { return make_number(from_int(value)); }
 Id number_double(double value) { return make_number(from_double(value)); }
 Id number_bool(bool value) { return make_number(from_bool(value)); }
+Id boolean_object(bool value) {
+    static Id yes = number_bool(true);
+    static Id no = number_bool(false);
+    return value ? yes : no;
+}
 
 void define_values() {
     Class root = &objc::g_nsobject_class;
