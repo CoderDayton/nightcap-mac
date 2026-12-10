@@ -3,14 +3,17 @@
 
 #include "nightcap/loader/linker.h"
 
+#include <algorithm>
+#include <atomic>
+#include <thread>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
-#include <algorithm>
 #include <map>
 #include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -77,12 +80,47 @@ struct LoadedImage {
     std::uintptr_t header_address = 0;
     UnwindSections unwind;  // found once at load; libunwind asks on every frame
     bool initialized = false;
+    // dlopen'd RTLD_LOCAL: program-wide lookups skip it. A later RTLD_GLOBAL open clears it.
+    mutable std::atomic<bool> local{false};
 };
 
 struct Definition {
     std::uintptr_t address = 0;
     bool weak = false;
 };
+
+// Readers walk these without a lock while one loader appends: the storage never moves, the loader stages
+// entries, then publishes them with one release store. A reader never sees a staged entry.
+template <typename T>
+class AppendOnly {
+public:
+    explicit AppendOnly(std::size_t capacity) : items_(std::make_unique<T[]>(capacity)), capacity_(capacity) {}
+
+    bool push(T value) {
+        if (staged_ == capacity_) return false;
+        items_[staged_++] = std::move(value);
+        return true;
+    }
+    void publish() { published_.store(staged_, std::memory_order_release); }
+    void rollback() {
+        const std::size_t keep = published_.load(std::memory_order_relaxed);
+        while (staged_ > keep) items_[--staged_] = T{};
+    }
+
+    std::span<const T> visible() const { return {items_.get(), published_.load(std::memory_order_acquire)}; }
+    std::span<const T> staged() const { return {items_.get(), staged_}; }
+    std::size_t staged_size() const { return staged_; }
+    const T& operator[](std::size_t index) const { return items_[index]; }
+
+private:
+    std::unique_ptr<T[]> items_;
+    std::size_t capacity_;
+    std::size_t staged_ = 0;
+    std::atomic<std::size_t> published_{0};
+};
+
+constexpr std::size_t kMaxImages = 2048;
+constexpr std::size_t kMaxLoadOrder = 4096;
 
 // Mach-O initializers get the classic dyld arguments.
 struct ProgramVars {
@@ -129,10 +167,36 @@ struct Linker::State {
     std::deque<HostLibrary> hosts;
     // libdyld symbols that libSystem re-exports on macOS.
     HostLibrary builtins{"/usr/lib/system/libdyld.dylib"};
-    std::vector<std::unique_ptr<LoadedImage>> images;
+    AppendOnly<std::unique_ptr<LoadedImage>> images{kMaxImages};
     // The order flat and weak lookups search.
-    std::vector<Library> load_order;
+    AppendOnly<Library> load_order{kMaxLoadOrder};
     std::set<const HostLibrary*> hosts_in_order;
+    std::vector<const HostLibrary*> hosts_staged;  // a failed load takes these back out of hosts_in_order
+    // Held for a whole load_library, initializers included; they may load more.
+    std::recursive_mutex load_lock;
+    // Readers see libunwind once it is published; the loading thread sees it as soon as it is staged.
+    std::atomic<const LoadedImage*> unwinder{nullptr};
+    const LoadedImage* staged_unwinder = nullptr;
+    std::atomic<std::thread::id> loading_thread;
+    bool staging_local = false;
+
+    // Marks the calling thread as the loader for one load; a nested load (from an initializer) keeps it.
+    struct Loading {
+        State& s;
+        std::thread::id saved;
+        bool saved_local;
+        Loading(State& state, bool local)
+            : s(state), saved(state.loading_thread.load(std::memory_order_relaxed)), saved_local(state.staging_local) {
+            s.loading_thread.store(std::this_thread::get_id(), std::memory_order_relaxed);
+            s.staging_local = local;
+        }
+        ~Loading() {
+            s.loading_thread.store(saved, std::memory_order_relaxed);
+            s.staging_local = saved_local;
+        }
+        Loading(const Loading&) = delete;
+        Loading& operator=(const Loading&) = delete;
+    };
     std::vector<UnboundImport> unbound;
     std::vector<UnboundImport> weak_unresolved;
     std::unordered_set<std::string> weak_seen;
@@ -174,17 +238,53 @@ struct Linker::State {
     Result<void> apply_rebases(LoadedImage& image);
     Result<void> bind_image(LoadedImage& image);
     Result<std::uint64_t> resolve_bind(const LoadedImage& image, const macho::Bind& bind);
-    Result<void> coalesce_weak_definitions();
+    Result<void> coalesce_weak_definitions(std::size_t first);
     Result<void> run_initializers_of(LoadedImage& image);
+    Result<void> link_staged(std::size_t first);
+    // Where the import reports stood before this load; a failed load drops what it added.
+    std::size_t unbound_mark = 0;
+    std::size_t weak_mark = 0;
+    std::size_t thread_locals_mark = 0;
+    void publish() {
+        for (const auto& image : images.staged().subspan(images.visible().size())) {
+            if (staging_local) image->local.store(true, std::memory_order_relaxed);
+        }
+        unwinder.store(staged_unwinder, std::memory_order_release);
+        images.publish();
+        load_order.publish();
+        hosts_staged.clear();
+        unbound_mark = unbound.size();
+        weak_mark = weak_unresolved.size();
+        thread_locals_mark = thread_locals.count();
+    }
+    void rollback() {
+        staged_unwinder = unwinder.load(std::memory_order_relaxed);
+        thread_locals.truncate(thread_locals_mark);
+        load_order.rollback();
+        images.rollback();
+        for (const HostLibrary* host : hosts_staged) hosts_in_order.erase(host);
+        hosts_staged.clear();
+        for (std::size_t i = unbound_mark; i < unbound.size(); ++i) {
+            stub_by_key.erase(unbound[i].library + '\n' + unbound[i].symbol);
+        }
+        unbound.resize(unbound_mark);
+        for (std::size_t i = weak_mark; i < weak_unresolved.size(); ++i) {
+            weak_seen.erase(weak_unresolved[i].library + '\n' + weak_unresolved[i].symbol);
+        }
+        weak_unresolved.resize(weak_mark);
+    }
 
     std::optional<Definition> lookup_in_image(const LoadedImage& image, std::string_view name, int depth) const;
     std::optional<Definition> lookup_in(const Library& library, std::string_view name, int depth) const;
     std::optional<Definition> lookup_in_dependency(const Dependency& dependency, std::string_view name,
                                                    int depth) const;
-    std::optional<Definition> flat_lookup(std::string_view name) const;
+    // `order` is load_order.visible() for readers, load_order.staged() for the loader.
+    std::optional<Definition> flat_lookup(std::span<const Library> order, std::string_view name) const;
     // What libSystem holds beyond its host library: the loader's builtins and libunwind.
     std::optional<Definition> libsystem_extra(std::string_view name) const;
-    std::optional<Definition> coalesced_lookup(std::string_view name) const;
+    // `globals_only` leaves out RTLD_LOCAL images, as dlsym(RTLD_DEFAULT) does; weak coalescing sees them.
+    std::optional<Definition> coalesced_lookup(std::span<const Library> order, std::string_view name,
+                                               bool globals_only = false) const;
 
     Result<std::uintptr_t> unbound_stub(const LoadedImage& image, std::string library, std::string symbol);
     Result<std::byte*> pointer_at(const LoadedImage& image, std::uint64_t vm_address) const;
@@ -197,15 +297,16 @@ struct Linker::State {
         return nullptr;
     }
 
+    // The loader's lookups; readers go through visible().
     LoadedImage* find_by_install_name(std::string_view install_name) const {
-        for (const auto& image : images) {
+        for (const auto& image : images.staged()) {
             if (!image->install_name.empty() && image->install_name == install_name) return image.get();
         }
         return nullptr;
     }
 
     LoadedImage* find_by_path(const fs::path& path) const {
-        for (const auto& image : images) {
+        for (const auto& image : images.staged()) {
             if (image->path == path) return image.get();
         }
         return nullptr;
@@ -269,9 +370,11 @@ Result<LoadedImage*> Linker::State::open_image(const fs::path& path, LoadedImage
         if (auto resolved = detail::resolve_path(rpath, roots)) entry->rpaths.push_back(std::move(*resolved));
     }
 
-    images.push_back(std::move(entry));
-    LoadedImage* result = images.back().get();
-    load_order.push_back(Library{result, nullptr});
+    LoadedImage* result = entry.get();
+    if (!images.push(std::move(entry)) || !load_order.push(Library{result, nullptr})) {
+        return fail(where + ": more images than the loader holds");
+    }
+    if (result->install_name == kUnwinder) staged_unwinder = result;
     return result;
 }
 
@@ -318,7 +421,10 @@ Result<void> Linker::State::resolve_dependencies(LoadedImage& image) {
         std::string rejected;
         if (const HostLibrary* host = find_host(reference.path)) {
             dependency.library.host = host;
-            if (hosts_in_order.insert(host).second) load_order.push_back(Library{nullptr, host});
+            if (hosts_in_order.insert(host).second) {
+                hosts_staged.push_back(host);
+                if (!load_order.push(Library{nullptr, host})) return fail("more libraries than the loader holds");
+            }
         } else if (LoadedImage* existing = find_by_install_name(reference.path)) {
             dependency.library.image = existing;
         } else {
@@ -372,25 +478,30 @@ std::optional<Definition> Linker::State::lookup_in_dependency(const Dependency& 
 std::optional<Definition> Linker::State::libsystem_extra(std::string_view name) const {
     if (auto found = host_definition(builtins, name)) return found;
     if (!is_unwinder_symbol(name)) return std::nullopt;
-    const LoadedImage* unwinder = find_by_install_name(kUnwinder);
-    return unwinder == nullptr ? std::nullopt : lookup_in_image(*unwinder, name, 0);
+    const LoadedImage* found = std::this_thread::get_id() == loading_thread.load(std::memory_order_relaxed)
+                                   ? staged_unwinder
+                                   : unwinder.load(std::memory_order_acquire);
+    return found == nullptr ? std::nullopt : lookup_in_image(*found, name, 0);
 }
 
-std::optional<Definition> Linker::State::flat_lookup(std::string_view name) const {
-    for (const Library& library : load_order) {
+std::optional<Definition> Linker::State::flat_lookup(std::span<const Library> order, std::string_view name) const {
+    for (const Library& library : order) {
+        if (library.image != nullptr && library.image->local.load(std::memory_order_relaxed)) continue;
         if (auto found = lookup_in(library, name, 0)) return found;
     }
     return host_definition(builtins, name);
 }
 
 // dyld's rule: the first non-weak definition in load order, else the first weak one.
-std::optional<Definition> Linker::State::coalesced_lookup(std::string_view name) const {
+std::optional<Definition> Linker::State::coalesced_lookup(std::span<const Library> order, std::string_view name,
+                                                          bool globals_only) const {
     std::optional<Definition> first_weak;
-    for (const Library& library : load_order) {
+    for (const Library& library : order) {
         if (library.host != nullptr) {
             if (auto found = host_definition(*library.host, name)) return found;
             continue;
         }
+        if (globals_only && library.image->local.load(std::memory_order_relaxed)) continue;
         const auto it = library.image->exports.find(name);
         if (it == library.image->exports.end() || it->second.reexport) continue;
         const Definition found = definition_of(*library.image, it->second);
@@ -459,14 +570,14 @@ Result<std::uint64_t> Linker::State::resolve_bind(const LoadedImage& image, cons
         found = lookup_in_image(image, bind.symbol, 0);
     } else if (bind.library_ordinal == macho::kOrdinalMainExecutable) {
         library = "main-executable";
-        found = lookup_in_image(*images.front(), bind.symbol, 0);
+        found = lookup_in_image(*images[0], bind.symbol, 0);
     } else {
         library = "flat-namespace";
-        found = flat_lookup(bind.symbol);
+        found = flat_lookup(load_order.staged(), bind.symbol);
     }
     // dyld coalesces a weak definition, wherever the bind found it.
     if (found && found->weak) {
-        if (auto coalesced = coalesced_lookup(bind.symbol)) found = coalesced;
+        if (auto coalesced = coalesced_lookup(load_order.staged(), bind.symbol)) found = coalesced;
     }
 
     if (found) return found->address + static_cast<std::uint64_t>(bind.addend);
@@ -501,15 +612,16 @@ Result<void> Linker::State::bind_image(LoadedImage& image) {
     return {};
 }
 
-Result<void> Linker::State::coalesce_weak_definitions() {
-    for (const auto& image : images) {
+// Earlier images keep what they were bound to, as under dyld: only images[first..] are coalesced.
+Result<void> Linker::State::coalesce_weak_definitions(std::size_t first) {
+    for (const auto& image : images.staged().subspan(first)) {
         NIGHTCAP_TRY_IN(table, macho::decode_binds(image->image, macho::BindKind::kWeak), image->path.string());
         for (const macho::Bind& bind : table.binds) {
             if (bind.type != macho::FixupType::kPointer) {
                 return fail(image->path.string() + ": only pointer weak binds are supported");
             }
             // No definition anywhere leaves the image's own value in place.
-            const std::optional<Definition> found = coalesced_lookup(bind.symbol);
+            const std::optional<Definition> found = coalesced_lookup(load_order.staged(), bind.symbol);
             if (!found) continue;
             NIGHTCAP_TRY_VOID(
                 write_pointer(*image, bind.address, found->address + static_cast<std::uint64_t>(bind.addend)));
@@ -559,7 +671,9 @@ void Linker::set_image_observer(ImageObserver observer) { state_->observer = std
 
 Result<void> Linker::load_executable(const fs::path& path) {
     State& s = *state_;
-    if (s.loaded || !s.images.empty()) return fail("load_executable called twice");
+    const std::lock_guard guard(s.load_lock);
+    const State::Loading loading(s, false);
+    if (s.loaded || s.images.staged_size() != 0) return fail("load_executable called twice");
     std::error_code error;
     const fs::path canonical = fs::canonical(path, error);
     if (error) return fail(path.string() + ": " + error.message());
@@ -569,27 +683,108 @@ Result<void> Linker::load_executable(const fs::path& path) {
         if (error) return fail("system root " + s.options.system_root->string() + ": " + error.message());
     }
 
-    NIGHTCAP_TRY(main, s.open_image(canonical, nullptr));
-    if (main->image.file_type != macho::FileType::kExecute) {
-        return fail(canonical.string() + ": not an executable");
+    const Result<void> linked = [&]() -> Result<void> {
+        NIGHTCAP_TRY(main, s.open_image(canonical, nullptr));
+        if (main->image.file_type != macho::FileType::kExecute) {
+            return fail(canonical.string() + ": not an executable");
+        }
+        return s.link_staged(0);
+    }();
+    if (!linked) {
+        s.rollback();
+        return linked;
     }
-    // images grows as dependencies load, giving breadth-first load order.
-    for (std::size_t i = 0; i < s.images.size(); ++i) {
-        NIGHTCAP_TRY_VOID(s.resolve_dependencies(*s.images[i]));
-    }
-    for (const auto& image : s.images) NIGHTCAP_TRY_VOID(s.bind_image(*image));
-    NIGHTCAP_TRY_VOID(s.coalesce_weak_definitions());
-    for (const auto& image : s.images) {
-        NIGHTCAP_TRY_VOID_IN(s.thread_locals.register_image(image->image, image->mapping), image->path.string());
-        NIGHTCAP_TRY_VOID_IN(image->mapping.protect(image->image), image->path.string());
-    }
-    NIGHTCAP_TRY_VOID(s.stubs.seal());
+    s.publish();
     s.loaded = true;
     return {};
 }
 
+Result<void> Linker::State::link_staged(std::size_t first) {
+    // images grows as dependencies load, giving breadth-first load order.
+    for (std::size_t i = first; i < images.staged_size(); ++i) NIGHTCAP_TRY_VOID(resolve_dependencies(*images[i]));
+    const auto added = images.staged().subspan(first);
+    for (const auto& image : added) NIGHTCAP_TRY_VOID(bind_image(*image));
+    NIGHTCAP_TRY_VOID(coalesce_weak_definitions(first));
+    for (const auto& image : added) {
+        NIGHTCAP_TRY_VOID_IN(thread_locals.register_image(image->image, image->mapping), image->path.string());
+        NIGHTCAP_TRY_VOID_IN(image->mapping.protect(image->image), image->path.string());
+    }
+    return stubs.seal();
+}
+
+Result<std::string> Linker::load_library(const fs::path& path, bool global) {
+    State& s = *state_;
+    const std::lock_guard guard(s.load_lock);
+    const State::Loading loading(s, !global);
+    if (!s.loaded) return fail(path.string() + ": load_library before load_executable");
+    LoadedImage& main = *s.images[0];
+    // A full path loads that file, as dlopen does on a Mac, except macOS system locations: those only
+    // ever come from the system root. Then the names a dependency could use.
+    const std::string text = path.string();
+    const bool system = text.starts_with("/System/") || text.starts_with("/usr/lib/") || text.starts_with("/Library/");
+    std::vector<detail::SearchPath> tries;
+    if (path.is_absolute() && !system) tries.push_back(detail::SearchPath{path, false});
+    const detail::PathRoots roots{s.executable_dir, s.executable_dir, s.options.system_root};
+    for (detail::SearchPath& candidate : detail::candidate_paths(path.string(), roots, main.rpaths)) {
+        tries.push_back(std::move(candidate));
+    }
+    std::string rejected = "no such file";
+    for (const detail::SearchPath& candidate : tries) {
+        std::error_code error;
+        if (!fs::is_regular_file(candidate.path, error)) continue;
+        const fs::path canonical = fs::canonical(candidate.path, error);
+        if (error) continue;
+        if (candidate.in_system_root && !detail::is_within(canonical, *s.canonical_root)) {
+            rejected = candidate.path.string() + " resolves outside the system root";
+            continue;
+        }
+        if (LoadedImage* existing = s.find_by_path(canonical)) {
+            if (global) existing->local.store(false, std::memory_order_relaxed);
+            return existing->path.string();
+        }
+
+        const std::size_t first = s.images.staged_size();
+        // A file that isn't a loadable Mach-O is passed over, as for a dependency.
+        const Result<LoadedImage*> opened = s.open_image(canonical, &main);
+        if (!opened) {
+            s.rollback();
+            rejected = opened.error().message;
+            continue;
+        }
+        const Result<void> linked = [&]() -> Result<void> {
+            LoadedImage* image = *opened;
+            const macho::FileType type = image->image.file_type;
+            if (type != macho::FileType::kDylib && type != macho::FileType::kBundle) {
+                return fail(canonical.string() + ": not a dylib or bundle");
+            }
+            return s.link_staged(first);
+        }();
+        if (!linked) {
+            s.rollback();
+            return fail(linked.error().message);
+        }
+        s.publish();
+        if (s.initialized) {
+            const auto added = s.images.visible().subspan(first);
+            if (s.observer.mapped) {
+                std::vector<ImageInfo> infos;
+                for (const auto& image : added) infos.push_back(s.info_of(*image));
+                s.observer.mapped(infos);
+            }
+            for (const auto& image : added) {
+                const Result<void> ran = s.run_initializers_of(*image);
+                if (!ran) return fail(ran.error().message);
+            }
+        }
+        return canonical.string();
+    }
+    return fail(path.string() + ": " + rejected);
+}
+
 Result<void> Linker::run_initializers(int argc, char** argv, char** envp) {
     State& s = *state_;
+    // Another thread's dlopen waits until startup's initializers are done.
+    const std::lock_guard guard(s.load_lock);
     if (!s.loaded) return fail("run_initializers before load_executable");
     if (s.initialized) return fail("run_initializers called twice");
     s.initialized = true;
@@ -597,39 +792,41 @@ Result<void> Linker::run_initializers(int argc, char** argv, char** envp) {
     s.argv = argv;
     s.envp = envp;
     s.progname = argc > 0 ? argv[0] : nullptr;
-    s.apple_executable_path = "executable_path=" + s.images.front()->path.string();
+    s.apple_executable_path = "executable_path=" + s.images[0]->path.string();
     s.apple = {s.apple_executable_path.data(), nullptr};
     // ProgramVars describes the program: mh is always the main executable.
-    s.vars = ProgramVars{
-        reinterpret_cast<const void*>(s.images.front()->header_address), &s.argc, &s.argv, &s.envp, &s.progname};
+    s.vars =
+        ProgramVars{reinterpret_cast<const void*>(s.images[0]->header_address), &s.argc, &s.argv, &s.envp, &s.progname};
     if (s.observer.mapped) {
         const std::vector<ImageInfo> all = images();
         s.observer.mapped(all);
     }
     // Images reached only through upward links are initialized too; main runs last.
-    for (std::size_t i = 1; i < s.images.size(); ++i) {
+    for (std::size_t i = 1; i < s.images.staged_size(); ++i) {
         NIGHTCAP_TRY_VOID(s.run_initializers_of(*s.images[i]));
     }
-    return s.run_initializers_of(*s.images.front());
+    return s.run_initializers_of(*s.images[0]);
 }
 
 std::optional<std::uintptr_t> Linker::entry_address() const {
-    if (state_->images.empty()) return std::nullopt;
-    const LoadedImage& main = *state_->images.front();
+    const auto images = state_->images.visible();
+    if (images.empty()) return std::nullopt;
+    const LoadedImage& main = *images.front();
     if (!main.image.entry_point) return std::nullopt;
     return main.header_address + static_cast<std::uintptr_t>(main.image.entry_point->file_offset);
 }
 
 std::optional<std::uintptr_t> Linker::find_symbol(std::string_view name) const {
-    auto found = state_->coalesced_lookup(name);
-    if (!found) found = state_->flat_lookup(name);
+    const auto order = state_->load_order.visible();
+    auto found = state_->coalesced_lookup(order, name, true);
+    if (!found) found = state_->flat_lookup(order, name);
     if (!found) return std::nullopt;
     return found->address;
 }
 
 namespace {
 
-const LoadedImage* image_named(const std::vector<std::unique_ptr<LoadedImage>>& images, std::string_view library) {
+const LoadedImage* image_named(std::span<const std::unique_ptr<LoadedImage>> images, std::string_view library) {
     if (images.empty()) return nullptr;
     if (library.empty()) return images.front().get();
     for (const auto& image : images) {
@@ -648,7 +845,7 @@ std::optional<std::uintptr_t> Linker::find_symbol_in(std::string_view library, s
         if (!found) return std::nullopt;
         return found->address;
     }
-    const LoadedImage* image = image_named(s.images, library);
+    const LoadedImage* image = image_named(s.images.visible(), library);
     if (image == nullptr) return std::nullopt;
     const auto found = s.lookup_in_image(*image, name, 0);
     if (!found) return std::nullopt;
@@ -658,15 +855,16 @@ std::optional<std::uintptr_t> Linker::find_symbol_in(std::string_view library, s
 std::optional<std::uintptr_t> Linker::find_symbol_after(std::uintptr_t caller, std::string_view name) const {
     const State& s = *state_;
     std::size_t start = 0;
-    for (std::size_t i = 0; i < s.load_order.size(); ++i) {
-        const LoadedImage* image = s.load_order[i].image;
+    const auto order = s.load_order.visible();
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        const LoadedImage* image = order[i].image;
         if (image != nullptr && image->mapping.contains(caller, 1)) {
             start = i + 1;
             break;
         }
     }
-    for (std::size_t i = start; i < s.load_order.size(); ++i) {
-        if (auto found = s.lookup_in(s.load_order[i], name, 0)) return found->address;
+    for (std::size_t i = start; i < order.size(); ++i) {
+        if (auto found = s.lookup_in(order[i], name, 0)) return found->address;
     }
     if (auto found = host_definition(s.builtins, name)) return found->address;
     return std::nullopt;
@@ -674,13 +872,19 @@ std::optional<std::uintptr_t> Linker::find_symbol_after(std::uintptr_t caller, s
 
 bool Linker::has_library(std::string_view library) const {
     const State& s = *state_;
-    return (!library.empty() && s.find_host(library) != nullptr) || image_named(s.images, library) != nullptr;
+    return (!library.empty() && s.find_host(library) != nullptr) || image_named(s.images.visible(), library) != nullptr;
+}
+
+void Linker::make_global(std::string_view library) {
+    if (const LoadedImage* image = image_named(state_->images.visible(), library)) {
+        image->local.store(false, std::memory_order_relaxed);
+    }
 }
 
 std::optional<AddressInfo> Linker::describe_address(std::uintptr_t address) const {
     const State& s = *state_;
     const std::lock_guard guard(s.address_mutex);
-    for (const auto& image : s.images) {
+    for (const auto& image : s.images.visible()) {
         if (!image->mapping.contains(address, 1)) continue;
         auto [slot, fresh] = s.image_addresses.try_emplace(image.get());
         State::AddressIndex& index = slot->second;
@@ -712,9 +916,9 @@ std::optional<AddressInfo> Linker::describe_address(std::uintptr_t address) cons
     return std::nullopt;
 }
 
-// Unlocked: libunwind asks on every frame, and the image list is fixed once loaded.
+// Unlocked: libunwind asks on every frame, and a published image never moves or goes away.
 std::optional<UnwindSections> Linker::find_unwind_sections(std::uintptr_t address) const {
-    for (const auto& image : state_->images) {
+    for (const auto& image : state_->images.visible()) {
         if (image->mapping.contains(address, 1)) return image->unwind;
     }
     return std::nullopt;
@@ -722,7 +926,7 @@ std::optional<UnwindSections> Linker::find_unwind_sections(std::uintptr_t addres
 
 std::optional<SectionRange> Linker::find_section(std::uintptr_t header_address, std::string_view segment,
                                                  std::string_view section) const {
-    for (const auto& image : state_->images) {
+    for (const auto& image : state_->images.visible()) {
         if (image->header_address != header_address) continue;
         for (const macho::Segment& seg : image->image.segments) {
             for (const macho::Section& s : seg.sections) {
@@ -737,7 +941,7 @@ std::optional<SectionRange> Linker::find_section(std::uintptr_t header_address, 
 
 std::vector<ImageInfo> Linker::images() const {
     std::vector<ImageInfo> out;
-    for (const auto& image : state_->images) out.push_back(state_->info_of(*image));
+    for (const auto& image : state_->images.visible()) out.push_back(state_->info_of(*image));
     return out;
 }
 

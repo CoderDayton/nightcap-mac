@@ -108,8 +108,36 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${fixture_dir}/libfixture_absolute.dylib"
     OUTPUT "${fixture_dir}/fixture_absolute")
   add_dependencies(macho_fixture_absolute_executable macho_fixture_absolute_dylib)
+  # Libraries loaded while the program runs. plugins/ is on no search path but the plugin's own.
+  nightcap_macho_fixture(macho_fixture_plugin_dep
+    DYLIB INSTALL_NAME @rpath/libplugin_dep.dylib
+    SOURCES macho/fixtures/plugin_dep.c
+    OUTPUT "${fixture_dir}/plugins/libplugin_dep.dylib")
+  nightcap_macho_fixture(macho_fixture_plugin
+    DYLIB INSTALL_NAME @rpath/libplugin.dylib
+    SOURCES macho/fixtures/plugin.c
+    LINK "${fixture_dir}/libfixture.dylib" "${fixture_dir}/plugins/libplugin_dep.dylib"
+    LDFLAGS -rpath @loader_path
+    OUTPUT "${fixture_dir}/plugins/libplugin.dylib")
+  add_dependencies(macho_fixture_plugin macho_fixture_dylib macho_fixture_plugin_dep)
+  nightcap_macho_fixture(macho_fixture_plugin_unbound
+    DYLIB INSTALL_NAME @rpath/libplugin_unbound.dylib
+    SOURCES macho/fixtures/plugin_unbound.c
+    LDFLAGS -undefined dynamic_lookup
+    OUTPUT "${fixture_dir}/plugins/libplugin_unbound.dylib")
+  nightcap_macho_fixture(macho_fixture_gone
+    DYLIB INSTALL_NAME @rpath/libgone.dylib
+    SOURCES macho/fixtures/plugin_dep.c
+    OUTPUT "${fixture_dir}/gone/libgone.dylib")
+  nightcap_macho_fixture(macho_fixture_plugin_broken
+    DYLIB INSTALL_NAME @rpath/libplugin_broken.dylib
+    SOURCES macho/fixtures/plugin_broken.c
+    LINK "${fixture_dir}/gone/libgone.dylib"
+    OUTPUT "${fixture_dir}/plugins/libplugin_broken.dylib")
+  add_dependencies(macho_fixture_plugin_broken macho_fixture_gone)
   add_dependencies(macho_test macho_fixture_executable)
-  add_dependencies(loader_test macho_fixture_executable macho_fixture_absolute_executable)
+  add_dependencies(loader_test macho_fixture_executable macho_fixture_absolute_executable macho_fixture_plugin
+    macho_fixture_plugin_unbound macho_fixture_plugin_broken)
   # Linking against the generated stub makes libSystem binds two-level, as in the client.
   set(libsystem_tbd "${fixture_dir}/libSystem.tbd")
   add_custom_command(
@@ -158,6 +186,21 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/objc_probe")
   add_dependencies(darwin_test darwin_fixture_objc_probe)
+  nightcap_macho_fixture(darwin_fixture_plugin_objc OBJC
+    DYLIB INSTALL_NAME @rpath/libplugin_objc.dylib
+    SOURCES darwin/fixtures/plugin_objc.m
+    LINK "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/plugins/libplugin_objc.dylib")
+  add_dependencies(darwin_test darwin_fixture_plugin_objc macho_fixture_plugin_dep)
+  nightcap_macho_fixture(darwin_fixture_plugin_local
+    DYLIB INSTALL_NAME @rpath/libplugin_local.dylib
+    SOURCES darwin/fixtures/plugin_local.c
+    OUTPUT "${fixture_dir}/plugins/libplugin_local.dylib")
+  nightcap_macho_fixture(darwin_fixture_plugin_badinit
+    DYLIB INSTALL_NAME @rpath/libplugin_badinit.dylib
+    SOURCES darwin/fixtures/plugin_badinit.c
+    OUTPUT "${fixture_dir}/plugins/libplugin_badinit.dylib")
+  add_dependencies(darwin_test darwin_fixture_plugin_local darwin_fixture_plugin_badinit)
   set(hostbase_tbd "${fixture_dir}/libhostbase.tbd")
   file(WRITE "${hostbase_tbd}"
     "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: '/usr/lib/libhostbase.dylib'\n"
@@ -241,7 +284,7 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   add_dependencies(darwin_test darwin_fixture_coreservices_probe)
   nightcap_macho_fixture(darwin_fixture_bundle_probe
     SOURCES darwin/fixtures/bundle_probe.c
-    LINK "${corefoundation_tbd}" "${libsystem_tbd}"
+    LINK "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/bundle_probe")
   add_dependencies(darwin_test darwin_fixture_bundle_probe)
   nightcap_macho_fixture(darwin_fixture_url_probe

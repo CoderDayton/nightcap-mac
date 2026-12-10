@@ -16,8 +16,11 @@ void* dlsym(void*, const char*);
 char* dlerror(void);
 int dladdr(const void*, Dl_info*);
 int getpid(void);
+unsigned _dyld_image_count(void);
 
 int probe_marker = 7;
+
+unsigned probe_image_count(void) { return _dyld_image_count(); }
 
 void* probe_dlopen(const char* path, int mode) { return dlopen(path, mode); }
 int probe_dlclose(void* handle) { return dlclose(handle); }

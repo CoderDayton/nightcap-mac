@@ -34,9 +34,9 @@ void attach_thread();
 // Mach-O code runs.
 void set_loaded_images(std::span<const loader::ImageInfo> images);
 
-// Lets dlopen, dlsym and dladdr search what the linker loaded. The Linker
-// must outlive Mach-O code; pass nullptr to detach.
-void set_linker(const loader::Linker* linker);
+// Lets dlopen, dlsym and dladdr search what the linker loaded, and dlopen load
+// more. The Linker must outlive Mach-O code; pass nullptr to detach.
+void set_linker(loader::Linker* linker);
 
 // Reads of files under `guest_dir` come from the same place under `host_dir`
 // where it has the file: how the asset overlay sits over the client's own.

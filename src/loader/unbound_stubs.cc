@@ -50,8 +50,8 @@ UnboundStubs::~UnboundStubs() {
 }
 
 Result<std::uintptr_t> UnboundStubs::create(std::string message) {
-    if (sealed_) return fail("unbound stub requested after linking finished");
-    if (blocks_.empty() || blocks_.back().used + kStubSize > kBlockSize) {
+    // A sealed block is never made writable again: stubs after a seal start a new one.
+    if (blocks_.size() == sealed_blocks_ || blocks_.back().used + kStubSize > kBlockSize) {
         void* data = ::mmap(nullptr, kBlockSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (data == MAP_FAILED) return fail(std::string("allocating stubs: ") + std::strerror(errno));
         std::memset(data, 0xcc, kBlockSize);  // int3
@@ -75,12 +75,11 @@ Result<std::uintptr_t> UnboundStubs::create(std::string message) {
 }
 
 Result<void> UnboundStubs::seal() {
-    for (const Block& block : blocks_) {
-        if (::mprotect(block.data, kBlockSize, PROT_READ | PROT_EXEC) != 0) {
+    for (; sealed_blocks_ < blocks_.size(); ++sealed_blocks_) {
+        if (::mprotect(blocks_[sealed_blocks_].data, kBlockSize, PROT_READ | PROT_EXEC) != 0) {
             return fail(std::string("sealing stubs: ") + std::strerror(errno));
         }
     }
-    sealed_ = true;
     return {};
 }
 

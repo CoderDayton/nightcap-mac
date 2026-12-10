@@ -72,7 +72,7 @@ struct SectionRange {
 };
 
 struct ImageObserver {
-    // Every image is bound and no initializer has run; main first.
+    // Every image is bound and no initializer has run; main first. After load_library, the new images only.
     std::function<void(std::span<const ImageInfo>)> mapped;
     // Just before the image's own initializers, after its dependencies'.
     std::function<void(const ImageInfo&)> initializing;
@@ -95,6 +95,13 @@ public:
 
     Result<void> run_initializers(int argc, char** argv, char** envp);
 
+    // dlopen: maps a dylib or bundle and whatever it needs that isn't loaded yet, binds it, and runs
+    // its initializers. Returns the name find_symbol_in takes. Safe while other threads look up
+    // symbols; one load runs at a time. A load that fails to link leaves nothing loaded; one whose
+    // initializers fail stays loaded. `global` false is RTLD_LOCAL: find_symbol and later flat-namespace
+    // binds skip what this call loads; find_symbol_in still finds it.
+    Result<std::string> load_library(const std::filesystem::path& path, bool global = true);
+
     std::optional<std::uintptr_t> entry_address() const;
 
     std::optional<std::uintptr_t> find_symbol(std::string_view name) const;
@@ -103,6 +110,8 @@ public:
     // empty for the main executable. Never loads anything.
     std::optional<std::uintptr_t> find_symbol_in(std::string_view library, std::string_view name) const;
     bool has_library(std::string_view library) const;
+    // RTLD_GLOBAL on a library already loaded RTLD_LOCAL.
+    void make_global(std::string_view library);
     // dyld's RTLD_NEXT: the libraries after the one holding `caller`, in load order.
     std::optional<std::uintptr_t> find_symbol_after(std::uintptr_t caller, std::string_view name) const;
 
