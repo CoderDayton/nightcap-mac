@@ -122,6 +122,14 @@ TEST_F(DarwinBundle, KnowsTheMainBundleAndItsFrameworks) {
     ASSERT_EQ(lookup("com.example.fake", out_, sizeof out_), 1);
     EXPECT_EQ(fs::path(out_), app_);
     EXPECT_EQ(lookup("com.apple.AppKit", out_, sizeof out_), 0);
+    // A plain file is no bundle, and a folder without CFBundleExecutable names no program.
+    const auto executable = fn<int (*)(const char*)>("_probe_bundle_executable");
+    EXPECT_EQ(executable((framework_ / "Resources/Info.plist").c_str()), 0);
+    EXPECT_EQ(executable(framework_.c_str()), 1);
+    const auto init_with_path = fn<int (*)(const char*)>("_probe_init_with_path");
+    EXPECT_EQ(init_with_path((framework_ / "Resources/Info.plist").c_str()), 0);
+    EXPECT_EQ(init_with_path((root_ / "nothing").c_str()), 0);
+    EXPECT_EQ(init_with_path(framework_.c_str()), 1);
     // One object per folder, however it is asked for.
     EXPECT_EQ(fn<int (*)(const char*, const char*)>("_probe_same_bundle")(framework_.c_str(), "com.example.thing"), 1);
 }

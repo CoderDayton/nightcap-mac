@@ -214,6 +214,10 @@ Id bundle_executable_path(Id self, Sel) {
         const std::string contents = contents_dir(b);
         return string_utf8((contents == b.path ? b.path : contents + "/MacOS") + "/" + utf8_of(name));
     }
+    // Only the main bundle is the running program; another without CFBundleExecutable has none.
+    std::string main = main_bundle_root();
+    while (main.size() > 1 && main.back() == '/') main.pop_back();
+    if (b.path != main) return nullptr;
     std::error_code ec;
     const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
     return ec ? nullptr : string_utf8(exe.string());
@@ -255,22 +259,25 @@ Id bundle_main(Class cls, Sel) { return bundle_shared(cls, main_bundle_root()); 
 Id bundle_with_path(Class cls, Sel, Id path) {
     if (path == nullptr) return nullptr;
     const std::string text = absolute_path(utf8_of(path));
-    return access(text.c_str(), F_OK) == 0 ? bundle_shared(cls, text) : nullptr;
+    std::error_code ec;
+    return std::filesystem::is_directory(text, ec) ? bundle_shared(cls, text) : nullptr;
 }
 Id bundle_with_url(Class cls, Sel, Id url) {
     return url == nullptr ? nullptr : bundle_with_path(cls, nullptr, msg(url, "path"));
 }
 // alloc/init hands back the folder's one bundle, and the fresh one goes away.
 Id bundle_init_path(Id self, Sel, Id path) {
-    if (path == nullptr) {
+    const std::string text = path == nullptr ? std::string() : absolute_path(utf8_of(path));
+    std::error_code ec;
+    if (path == nullptr || !std::filesystem::is_directory(text, ec)) {
         objc::release(self);
         return nullptr;
     }
     if (objc::class_of(self) != g_classes.bundle) {
-        state_slot(self) = new BundleState{absolute_path(utf8_of(path))};
+        state_slot(self) = new BundleState{text};
         return self;
     }
-    Id shared = objc::retain(bundle_shared(g_classes.bundle, absolute_path(utf8_of(path))));
+    Id shared = objc::retain(bundle_shared(g_classes.bundle, text));
     objc::release(self);
     return shared;
 }

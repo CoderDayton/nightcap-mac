@@ -305,9 +305,11 @@ Id defaults_shared(Class cls, Sel) {
     static Id instance = make_instance(cls);
     return instance;
 }
+// Retained and autoreleased under the lock: another thread's set may drop the store's reference.
 Id defaults_object(Id, Sel, Id key) {
     const std::lock_guard guard(g_defaults_lock);
-    return key == nullptr ? nullptr : msg(defaults_store(), "objectForKey:", key);
+    Id value = key == nullptr ? nullptr : msg(defaults_store(), "objectForKey:", key);
+    return value == nullptr ? nullptr : keep(objc::retain(value));
 }
 void defaults_set(Id, Sel, Id value, Id key) {
     const std::lock_guard guard(g_defaults_lock);

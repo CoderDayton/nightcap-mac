@@ -137,6 +137,10 @@ TEST_F(DarwinCfLocale, FormatsDatesInTheShortStyle) {
     EXPECT_STREQ(out_, "January|PM");
 }
 
+TEST_F(DarwinCfLocale, ADefaultsReadOutlivesAnOverwrite) {
+    EXPECT_EQ(fn<long (*)()>("_probe_defaults_read_outlives_overwrite")(), 21);
+}
+
 TEST_F(DarwinCfLocale, KeepsPreferencesUntilRemoved) {
     const long count = fn<long (*)(const char*, const char*, char*, long)>("_probe_preferences")(
         "NightcapProbeKey", "kept", out_, sizeof out_);

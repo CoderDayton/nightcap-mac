@@ -20,6 +20,9 @@ extern Boolean CFStringGetCString(CFStringRef string, char* buffer, CFIndex size
 extern CFIndex CFArrayGetCount(CFArrayRef array);
 extern void* objc_autoreleasePoolPush(void);
 extern void objc_autoreleasePoolPop(void* pool);
+extern void* objc_getClass(const char* name);
+extern void* sel_registerName(const char* name);
+extern void objc_msgSend(void);
 extern const void* CFArrayGetValueAtIndex(CFArrayRef array, CFIndex index);
 extern CFNumberRef CFNumberCreate(const void* allocator, CFIndex type, const void* value);
 extern void CFRelease(CFTypeRef object);
@@ -219,6 +222,34 @@ long probe_preferences(const char* key_text, const char* value_text, char* out, 
     CFRelease(key);
     CFRelease(value);
     return gone == 0 ? count : -1;
+}
+
+// A defaults read while the store holds the only other reference: tens are its retain count after the read,
+// units after the key is overwritten. 21 when the read keeps the value alive until the pool drains.
+long probe_defaults_read_outlives_overwrite(void) {
+    void* const pool = objc_autoreleasePoolPush();
+    void* (*send)(void*, void*) = (void* (*)(void*, void*))objc_msgSend;
+    const void* (*get)(void*, void*, const void*) = (const void* (*)(void*, void*, const void*))objc_msgSend;
+    void (*put)(void*, void*, const void*, const void*) =
+        (void (*)(void*, void*, const void*, const void*))objc_msgSend;
+    unsigned long (*count)(const void*, void*) = (unsigned long (*)(const void*, void*))objc_msgSend;
+    void* const defaults = send(objc_getClass("NSUserDefaults"), sel_registerName("standardUserDefaults"));
+    CFStringRef key = text("nightcap.test.lifetime");
+    CFStringRef value = text("a preference value on the heap \xE2\x9C\x93");
+    put(defaults, sel_registerName("setObject:forKey:"), value, key);
+    CFRelease(value);
+
+    const void* const read = get(defaults, sel_registerName("objectForKey:"), key);
+    const long held = read != 0 ? (long)count(read, sel_registerName("retainCount")) : 0;
+    long after = 0;
+    if (held == 2) {  // otherwise the overwrite would free `read` under us
+        put(defaults, sel_registerName("setObject:forKey:"), key, key);
+        after = (long)count(read, sel_registerName("retainCount"));
+    }
+    get(defaults, sel_registerName("removeObjectForKey:"), key);
+    CFRelease(key);
+    objc_autoreleasePoolPop(pool);
+    return held * 10 + after;
 }
 
 int main(void) { return 0; }

@@ -23,6 +23,7 @@ extern void CFRelease(CFTypeRef object);
 
 extern CFBundleRef CFBundleGetMainBundle(void);
 extern CFBundleRef CFBundleCreate(const void* allocator, CFURLRef url);
+extern CFURLRef CFBundleCopyExecutableURL(CFBundleRef bundle);
 extern CFURLRef CFBundleCopyBundleURL(CFBundleRef bundle);
 extern CFURLRef CFBundleCopyBuiltInPlugInsURL(CFBundleRef bundle);
 extern CFURLRef CFBundleCopyResourceURL(CFBundleRef bundle, CFStringRef name, CFStringRef type, CFStringRef directory);
@@ -31,6 +32,12 @@ extern CFDictionaryRef CFBundleCopyInfoDictionaryForURL(CFURLRef url);
 extern CFArrayRef CFBundleGetAllBundles(void);
 extern CFBundleRef CFBundleGetBundleWithIdentifier(CFStringRef identifier);
 extern Boolean CFBundleGetPackageInfoInDirectory(CFURLRef url, unsigned* type, unsigned* creator);
+
+typedef struct objc_object* id;
+typedef struct objc_selector* SEL;
+extern id objc_getClass(const char* name);
+extern SEL sel_registerName(const char* name);
+extern void objc_msgSend(void);
 
 static const unsigned kUtf8 = 0x08000100;
 
@@ -95,6 +102,32 @@ int probe_same_bundle(const char* path, const char* identifier) {
     const int same = made != 0 && made == CFBundleGetBundleWithIdentifier(text(identifier));
     if (made != 0) CFRelease(made);
     return same;
+}
+
+// What Qt does when dlopen fails: 0 no bundle, 1 a bundle without an executable, 2 one with an executable.
+int probe_bundle_executable(const char* path) {
+    CFURLRef url = CFURLCreateWithFileSystemPath(0, text(path), 0, 0);
+    CFBundleRef bundle = CFBundleCreate(0, url);
+    CFRelease(url);
+    if (bundle == 0) return 0;
+    CFURLRef executable = CFBundleCopyExecutableURL(bundle);
+    CFRelease(bundle);
+    if (executable == 0) return 1;
+    CFRelease(executable);
+    return 2;
+}
+
+// 1 when [[NSBundle alloc] initWithPath:] gives a bundle for `path`.
+int probe_init_with_path(const char* path) {
+    id (*send)(id, SEL) = (id (*)(id, SEL))objc_msgSend;
+    id (*send_path)(id, SEL, CFStringRef) = (id (*)(id, SEL, CFStringRef))objc_msgSend;
+    CFStringRef string = text(path);
+    id bundle = send_path(send(objc_getClass("NSBundle"), sel_registerName("alloc")), sel_registerName("initWithPath:"),
+                          string);
+    CFRelease(string);
+    if (bundle == 0) return 0;
+    send(bundle, sel_registerName("release"));
+    return 1;
 }
 
 int main(void) { return 0; }
