@@ -32,11 +32,6 @@ std::string lower(std::string text) {
     return text;
 }
 
-Id make_nserror(const char* domain, std::int64_t code, const std::string& text) {
-    Id info = dictionary_from({{constant_string("NSLocalizedDescription"), string_utf8(text)}});
-    return msg(as_id(objc::class_named("NSError")), "errorWithDomain:code:userInfo:", string_utf8(domain), code, info);
-}
-
 using Headers = std::vector<std::pair<std::string, std::string>>;
 
 void set_header(Headers& headers, const std::string& name, const std::string& value, bool append) {

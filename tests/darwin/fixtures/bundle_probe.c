@@ -22,6 +22,7 @@ extern const void* CFDictionaryGetValue(CFDictionaryRef dictionary, const void* 
 extern void CFRelease(CFTypeRef object);
 
 extern CFBundleRef CFBundleGetMainBundle(void);
+extern CFBundleRef CFBundleCreate(const void* allocator, CFURLRef url);
 extern CFURLRef CFBundleCopyBundleURL(CFBundleRef bundle);
 extern CFURLRef CFBundleCopyBuiltInPlugInsURL(CFBundleRef bundle);
 extern CFURLRef CFBundleCopyResourceURL(CFBundleRef bundle, CFStringRef name, CFStringRef type, CFStringRef directory);
@@ -84,6 +85,16 @@ int probe_package_info(const char* path, unsigned* type, unsigned* creator) {
     const Boolean found = CFBundleGetPackageInfoInDirectory(url, type, creator);
     CFRelease(url);
     return found ? 1 : 0;
+}
+
+// 1 when making a bundle for a folder gives the same object the identifier lookup does.
+int probe_same_bundle(const char* path, const char* identifier) {
+    CFURLRef url = CFURLCreateWithFileSystemPath(0, text(path), 0, 1);
+    CFBundleRef made = CFBundleCreate(0, url);
+    CFRelease(url);
+    const int same = made != 0 && made == CFBundleGetBundleWithIdentifier(text(identifier));
+    if (made != 0) CFRelease(made);
+    return same;
 }
 
 int main(void) { return 0; }

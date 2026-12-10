@@ -240,27 +240,39 @@ Id bundle_url_for(Id self, Sel, Id name, Id type) {
 Id bundle_localized(Id, Sel, Id key, Id value, Id) {
     return value != nullptr && utf8_of(value).size() > 0 ? value : key;
 }
-Id bundle_main(Class cls, Sel) {
-    static Id instance = nullptr;
-    static std::string path;
-    const std::string root = main_bundle_root();
-    if (instance == nullptr || path != root) {
-        path = root;
-        instance = bundle_make(cls, root);
-    }
-    return instance;
+// One bundle per folder for the life of the process, as on a Mac: every way of asking gives the same object.
+Id bundle_shared(Class cls, std::string path) {
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    if (cls != g_classes.bundle) return keep(bundle_make(cls, std::move(path)));
+    static std::mutex lock;
+    static std::map<std::string, Id> bundles;
+    const std::lock_guard guard(lock);
+    Id& slot = bundles[path];
+    if (slot == nullptr) slot = bundle_make(cls, std::move(path));
+    return slot;
 }
+Id bundle_main(Class cls, Sel) { return bundle_shared(cls, main_bundle_root()); }
 Id bundle_with_path(Class cls, Sel, Id path) {
     if (path == nullptr) return nullptr;
     const std::string text = absolute_path(utf8_of(path));
-    return access(text.c_str(), F_OK) == 0 ? keep(bundle_make(cls, text)) : nullptr;
+    return access(text.c_str(), F_OK) == 0 ? bundle_shared(cls, text) : nullptr;
 }
 Id bundle_with_url(Class cls, Sel, Id url) {
     return url == nullptr ? nullptr : bundle_with_path(cls, nullptr, msg(url, "path"));
 }
+// alloc/init hands back the folder's one bundle, and the fresh one goes away.
 Id bundle_init_path(Id self, Sel, Id path) {
-    state_slot(self) = new BundleState{absolute_path(utf8_of(path))};
-    return self;
+    if (path == nullptr) {
+        objc::release(self);
+        return nullptr;
+    }
+    if (objc::class_of(self) != g_classes.bundle) {
+        state_slot(self) = new BundleState{absolute_path(utf8_of(path))};
+        return self;
+    }
+    Id shared = objc::retain(bundle_shared(g_classes.bundle, absolute_path(utf8_of(path))));
+    objc::release(self);
+    return shared;
 }
 void bundle_dealloc(Id self, Sel) {
     if (auto* b = state<BundleState>(self)) {
@@ -288,7 +300,7 @@ Id known_bundles() {
         if (entry.path().extension() == ".framework") frameworks.push_back(entry.path().string());
     }
     std::sort(frameworks.begin(), frameworks.end());
-    for (std::string& path : frameworks) found.push_back(objc::retain(bundle_make(g_classes.bundle, std::move(path))));
+    for (std::string& path : frameworks) found.push_back(bundle_shared(g_classes.bundle, std::move(path)));
     list = new_array(found);
     return list;
 }

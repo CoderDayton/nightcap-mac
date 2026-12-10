@@ -71,8 +71,29 @@ enum Kind : int {
     kUrlQuery,
     kUrlPath,
     kUrlHost,
+    kControl,
+    kPunctuation,
+    kSymbol,
     kCustom
 };
+
+// Unicode's P (punctuation) and S (symbol) categories: exact for ASCII and Latin-1, by block above that.
+bool is_punctuation(char16_t c) {
+    if (c < 0x80) return std::u16string_view(u"!\"#%&'()*,-./:;?@[\\]_{}").find(c) != std::u16string_view::npos;
+    if (c < 0x100)
+        return std::u16string_view(u"\u00a1\u00a7\u00ab\u00b6\u00b7\u00bb\u00bf").find(c) != std::u16string_view::npos;
+    return (c >= 0x2010 && c <= 0x2027) || (c >= 0x2030 && c <= 0x205e) || (c >= 0x3001 && c <= 0x3003) ||
+           (c >= 0x3008 && c <= 0x3011) || (c >= 0xff01 && c <= 0xff0f && c != 0xff04 && c != 0xff0b);
+}
+bool is_symbol(char16_t c) {
+    if (c < 0x80) return std::u16string_view(u"$+<=>^`|~").find(c) != std::u16string_view::npos;
+    return std::iswpunct(c) != 0 && !is_punctuation(c);
+}
+// Cc and Cf: control codes and invisible format characters.
+bool is_control(char16_t c) {
+    return c < 0x20 || (c >= 0x7f && c < 0xa0) || c == 0xad || (c >= 0x200b && c <= 0x200f) ||
+           (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2064) || c == 0xfeff;
+}
 struct CharsetState {
     int kind;
     std::u16string members;
@@ -104,6 +125,9 @@ bool in_set(const CharsetState& s, char16_t c) {
         hit = (c < 128 && std::iswalnum(c) != 0) ||
               std::u16string_view(u"-._~!$&'()*+,;=:[]").find(c) != std::u16string_view::npos;
         break;
+    case kControl: hit = is_control(c); break;
+    case kPunctuation: hit = is_punctuation(c); break;
+    case kSymbol: hit = is_symbol(c); break;
     default: hit = s.members.find(c) != std::u16string::npos; break;
     }
     return hit != s.inverted;
@@ -424,6 +448,11 @@ void handler_function(Id, Sel, Id function, Id file, std::int64_t line, Id forma
 
 }  // namespace
 
+Id make_nserror(const char* domain, std::int64_t code, const std::string& text) {
+    Id info = dictionary_from({{constant_string("NSLocalizedDescription"), string_utf8(text)}});
+    return msg(as_id(objc::class_named("NSError")), "errorWithDomain:code:userInfo:", string_utf8(domain), code, info);
+}
+
 void define_extra() {
     Class root = &objc::g_nsobject_class;
     g_error = Builder("NSError", root)
@@ -451,6 +480,9 @@ void define_extra() {
                     .cmethod("URLQueryAllowedCharacterSet", charset_class<kUrlQuery>)
                     .cmethod("URLPathAllowedCharacterSet", charset_class<kUrlPath>)
                     .cmethod("URLHostAllowedCharacterSet", charset_class<kUrlHost>)
+                    .cmethod("controlCharacterSet", charset_class<kControl>)
+                    .cmethod("punctuationCharacterSet", charset_class<kPunctuation>)
+                    .cmethod("symbolCharacterSet", charset_class<kSymbol>)
                     .cmethod("characterSetWithCharactersInString:", charset_with_string)
                     .method("characterIsMember:", charset_member)
                     .method("invertedSet", charset_inverted)

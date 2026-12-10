@@ -45,6 +45,10 @@ extern CFURLRef CFURLCreateCopyDeletingLastPathComponent(const void* allocator, 
 extern Boolean CFURLGetFileSystemRepresentation(CFURLRef url, Boolean resolve, unsigned char* buffer, CFIndex size);
 extern Boolean CFURLCopyResourcePropertyForKey(CFURLRef url, CFStringRef key, void* value, void* error);
 extern CFDictionaryRef CFURLCopyResourcePropertiesForKeys(CFURLRef url, CFArrayRef keys, void* error);
+typedef const struct __CFError* CFErrorRef;
+extern CFIndex CFErrorGetCode(CFErrorRef error);
+extern CFStringRef CFErrorGetDomain(CFErrorRef error);
+extern CFStringRef CFErrorCopyDescription(CFErrorRef error);
 
 static const unsigned kUtf8 = 0x08000100;
 static const CFIndex kLongLong = 11;
@@ -85,6 +89,31 @@ int probe_string_from_bytes(const char* text, char* out, long size) {
     const Boolean ok = CFStringGetCString(CFURLGetString(url), out, size, kUtf8);
     CFRelease(url);
     return ok ? 1 : 0;
+}
+
+// 1 when the URL hands out one string for its whole life.
+int probe_string_is_kept(const char* text) {
+    CFURLRef url = CFURLCreateWithBytes(0, (const unsigned char*)text, (CFIndex)length(text), kUtf8, 0);
+    const int kept = url != 0 && CFURLGetString(url) == CFURLGetString(url);
+    CFRelease(url);
+    return kept;
+}
+
+// The failed lookup's error code, its domain in out, and whether it had a description; -1 if none came back.
+long probe_error(const char* url_text, char* out, long size, int* described) {
+    CFURLRef url = CFURLCreateWithBytes(0, (const unsigned char*)url_text, (CFIndex)length(url_text), kUtf8, 0);
+    CFStringRef name = 0;
+    CFErrorRef error = 0;
+    const Boolean ok = CFURLCopyResourcePropertyForKey(url, kCFURLNameKey, &name, &error);
+    CFRelease(url);
+    if (ok || error == 0) return -1;
+    CFStringGetCString(CFErrorGetDomain(error), out, size, kUtf8);
+    CFStringRef text = CFErrorCopyDescription(error);
+    *described = text != 0;
+    if (text != 0) CFRelease(text);
+    const long code = CFErrorGetCode(error);
+    CFRelease(error);
+    return code;
 }
 
 int probe_parent(const char* path, char* out, long size) {

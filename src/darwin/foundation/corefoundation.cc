@@ -12,6 +12,7 @@
 #include <mutex>
 
 #include "fnd_string.h"
+#include "libsystem/client_heap.h"
 #include "nightcap/darwin/foundation.h"
 #include "registry.h"
 
@@ -24,6 +25,11 @@ void* make_ehtype(Class cls);
 }
 
 namespace nightcap::darwin {
+
+void* cf_allocator_null();
+fnd::Id cf_client_allocator(void* allocator);
+void cf_allocator_deallocate(fnd::Id allocator, void* pointer);
+
 namespace {
 
 using namespace fnd;
@@ -307,6 +313,131 @@ void cf_string_uppercase(Id string, void*) {
     msg<void>(string, "setString:", string_from(std::move(text)));
 }
 
+bool cf_string_has_suffix(Id string, Id suffix) {
+    const std::u16string text = utf16_of(string), tail = utf16_of(suffix);
+    return text.size() >= tail.size() && text.compare(text.size() - tail.size(), tail.size(), tail) == 0;
+}
+
+// The locale only changes how a Mac compares some scripts; a plain search is the same here.
+bool cf_string_find_locale(Id string, Id needle, CFRange range, std::uint64_t options, Id, CFRange* result) {
+    return cf_string_find(string, needle, range, options, result);
+}
+
+// Direct access to the UTF-16 text, valid until the string changes; NULL for strings stored another way.
+const char16_t* cf_string_characters_ptr(Id string) {
+    const StringState* state = string == nullptr ? nullptr : text_state(string);
+    return state == nullptr ? nullptr : state->text.data();
+}
+void cf_string_get_characters(Id string, CFRange range, char16_t* buffer) {
+    if (buffer == nullptr || range.length <= 0 || range.location < 0) return;
+    const std::u16string text = utf16_of(string);
+    const auto from = std::min(text.size(), static_cast<std::size_t>(range.location));
+    const auto count = std::min(text.size() - from, static_cast<std::size_t>(range.length));
+    std::memcpy(buffer, text.data() + from, count * sizeof(char16_t));
+}
+char16_t cf_string_character_at(Id string, CFIndex index) {
+    return msg<std::uint16_t>(string, "characterAtIndex:", static_cast<std::uint64_t>(index));
+}
+
+// A NoCopy string owns the caller's buffer; this one copies it, so the buffer goes back now.
+void release_handed_buffer(void* deallocator, const void* buffer) {
+    if (buffer == nullptr || deallocator == cf_allocator_null()) return;
+    if (Id custom = cf_client_allocator(deallocator)) {
+        cf_allocator_deallocate(custom, const_cast<void*>(buffer));
+        return;
+    }
+    free_client_block(const_cast<void*>(buffer));
+}
+Id cf_string_with_characters_no_copy(void*, const char16_t* chars, CFIndex count, void* deallocator) {
+    Id string = chars == nullptr && count != 0 ? nullptr : cf_string_with_characters(nullptr, chars, count);
+    release_handed_buffer(deallocator, chars);
+    return string;
+}
+Id cf_string_with_cstring_no_copy(void*, const char* text, std::uint32_t encoding, void* deallocator) {
+    Id string = cf_string_with_cstring(nullptr, text, encoding);
+    release_handed_buffer(deallocator, text);
+    return string;
+}
+
+// Linux file names are UTF-8 as they are; a Mac would decompose them for HFS+.
+Id cf_string_from_file_system(void*, const char* path) { return cf_string_with_cstring(nullptr, path, kEncUtf8); }
+bool cf_string_file_system(Id string, char* buffer, CFIndex size) {
+    return string != nullptr && buffer != nullptr && cf_string_get_cstring(string, buffer, size, kEncUtf8);
+}
+CFIndex cf_string_file_system_size(Id string) { return cf_string_length(string) * 3 + 1; }
+
+bool is_high_surrogate(char16_t c) { return c >= 0xd800 && c < 0xdc00; }
+bool is_low_surrogate(char16_t c) { return c >= 0xdc00 && c < 0xe000; }
+char32_t point_at(const std::u16string& text, std::size_t at, std::size_t* units) {
+    if (is_high_surrogate(text[at]) && at + 1 < text.size() && is_low_surrogate(text[at + 1])) {
+        *units = 2;
+        return 0x10000 + ((static_cast<char32_t>(text[at]) - 0xd800) << 10) + (text[at + 1] - 0xdc00);
+    }
+    *units = 1;
+    return text[at];
+}
+std::size_t point_before(const std::u16string& text, std::size_t at) {
+    return at >= 2 && is_low_surrogate(text[at - 1]) && is_high_surrogate(text[at - 2]) ? at - 2 : at - 1;
+}
+// Marks, selectors, skin tones and tags that belong to the character before them.
+bool joins_previous(char32_t cp) {
+    return (cp >= 0x300 && cp <= 0x36f) || (cp >= 0x1ab0 && cp <= 0x1aff) || (cp >= 0x1dc0 && cp <= 0x1dff) ||
+           (cp >= 0x20d0 && cp <= 0x20ff) || (cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0xfe20 && cp <= 0xfe2f) ||
+           (cp >= 0x1f3fb && cp <= 0x1f3ff) || (cp >= 0xe0020 && cp <= 0xe007f) || (cp >= 0xe0100 && cp <= 0xe01ef) ||
+           cp == 0x200d;
+}
+bool is_regional(char32_t cp) { return cp >= 0x1f1e6 && cp <= 0x1f1ff; }
+// What the cursor treats as one character: a surrogate pair, a base with its marks, a flag, or an emoji ZWJ
+// sequence.
+CFRange cf_string_composed_range(Id string, CFIndex index) {
+    const std::u16string text = utf16_of(string);
+    if (index < 0 || static_cast<std::size_t>(index) >= text.size()) return {index, 0};
+    std::size_t start = static_cast<std::size_t>(index), units = 0;
+    if (start > 0 && is_low_surrogate(text[start]) && is_high_surrogate(text[start - 1])) --start;
+    while (start > 0) {
+        const std::size_t before = point_before(text, start);
+        if (!joins_previous(point_at(text, start, &units)) && point_at(text, before, &units) != 0x200d) break;
+        start = before;
+    }
+    // Regional indicators pair into flags, counted from the start of their run.
+    if (is_regional(point_at(text, start, &units))) {
+        std::size_t run = 0;
+        for (std::size_t at = start; at >= 2 && is_regional(point_at(text, at - 2, &units)); at -= 2) ++run;
+        if (run % 2 == 1) start -= 2;
+    }
+    std::size_t end = start;
+    char32_t previous = point_at(text, end, &units);
+    end += units;
+    if (is_regional(previous) && end < text.size() && is_regional(point_at(text, end, &units))) end += units;
+    while (end < text.size()) {
+        const char32_t cp = point_at(text, end, &units);
+        if (!joins_previous(cp) && previous != 0x200d) break;
+        previous = cp;
+        end += units;
+    }
+    return {static_cast<CFIndex>(start), static_cast<CFIndex>(end - start)};
+}
+
+// Apple's predefined set numbers, as the client passes them.
+Id cf_character_set_predefined(CFIndex which) {
+    static const std::map<CFIndex, const char*> names{
+        {1, "controlCharacterSet"},         {2, "whitespaceCharacterSet"},    {3, "whitespaceAndNewlineCharacterSet"},
+        {4, "decimalDigitCharacterSet"},    {5, "letterCharacterSet"},        {6, "lowercaseLetterCharacterSet"},
+        {7, "uppercaseLetterCharacterSet"}, {10, "alphanumericCharacterSet"}, {11, "punctuationCharacterSet"},
+        {14, "symbolCharacterSet"},         {15, "newlineCharacterSet"}};
+    static std::mutex lock;
+    static std::map<CFIndex, Id> made;
+    const auto name = names.find(which);
+    if (name == names.end()) return nullptr;
+    const std::lock_guard guard(lock);
+    Id& slot = made[which];
+    if (slot == nullptr) slot = objc::retain(cmsg(objc::class_named("NSCharacterSet"), name->second));
+    return slot;
+}
+bool cf_character_set_member(Id set, char16_t c) {
+    return set != nullptr && msg<bool>(set, "characterIsMember:", static_cast<std::uint16_t>(c));
+}
+
 // ---- Collections.
 
 Id cf_array_create(void*, const Id* values, CFIndex count, const void*) {
@@ -381,6 +512,7 @@ Id cf_number_create(void*, CFIndex type, const void* value) {
     default: return nullptr;
     }
 }
+
 bool cf_number_value(Id number, CFIndex type, void* out) {
     const bool floating =
         msg<const char*>(number, "objCType")[0] == 'd' || msg<const char*>(number, "objCType")[0] == 'f';
@@ -471,15 +603,25 @@ bool cf_url_resource(Id url, Id key, Id* value, Id* error) {
     if (value != nullptr) *value = nullptr;
     if (url == nullptr || key == nullptr) return false;
     Id found = nullptr;
-    if (!msg<bool>(url, "getResourceValue:forKey:error:", &found, key, error)) return false;
+    if (!msg<bool>(url, "getResourceValue:forKey:error:", &found, key, error)) {
+        // CF's error is the caller's to release; Foundation's was autoreleased.
+        if (error != nullptr && *error != nullptr) *error = owned(*error);
+        return false;
+    }
     if (value != nullptr && found != nullptr) *value = owned(found);
     return true;
 }
 Id cf_url_resources(Id url, Id keys, Id* error) {
     if (url == nullptr || keys == nullptr) return nullptr;
     Id values = msg(url, "resourceValuesForKeys:error:", keys, error);
+    if (values == nullptr && error != nullptr && *error != nullptr) *error = owned(*error);
     return values == nullptr ? nullptr : owned(values);
 }
+
+// A CFError is an NSError.
+CFIndex cf_error_code(Id error) { return error == nullptr ? 0 : msg<CFIndex>(error, "code"); }
+Id cf_error_domain(Id error) { return error == nullptr ? nullptr : msg(error, "domain"); }
+Id cf_error_description(Id error) { return error == nullptr ? nullptr : owned(msg(error, "localizedDescription")); }
 
 Id cf_bundle_main() { return cmsg(g_classes.bundle, "mainBundle"); }
 Id cf_bundle_create(void*, Id url) {
@@ -554,6 +696,7 @@ std::uint32_t cf_bundle_version_number(Id bundle) {
 }
 
 Id cf_preferences_value(Id key, Id) { return cf_retain(user_defaults_object(key)); }
+
 bool cf_preferences_bool(Id key, Id, bool* valid) {
     Id value = user_defaults_object(key);
     if (valid != nullptr) *valid = value != nullptr;
@@ -573,6 +716,7 @@ Id cf_system_version_dictionary() {
 }
 
 Id cf_locale_system() { return cmsg(objc::class_named("NSLocale"), "systemLocale"); }
+
 Id cf_time_zone_default() { return owned(cmsg(objc::class_named("NSTimeZone"), "defaultTimeZone")); }
 Id cf_time_zone_name(Id zone) { return owned(msg(zone, "name")); }
 
@@ -740,6 +884,7 @@ loader::HostLibrary make_corefoundation() {
              {"_kCFRunLoopDefaultMode", "kCFRunLoopDefaultMode"},
              {"_NSRunLoopCommonModes", "kCFRunLoopCommonModes"},
              {"_NSLocaleCountryCode", "kCFLocaleCountryCodeKey"},
+
              {"_NSURLVolumeAvailableCapacityForImportantUsageKey", "NSURLVolumeAvailableCapacityForImportantUsageKey"},
              // CF's URL keys are the same strings as Foundation's.
              {"_kCFURLNameKey", "NSURLNameKey"},
@@ -774,6 +919,19 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFStringCompare", &cf_string_compare);
     define(library, "_CFStringFindWithOptions", &cf_string_find);
     define(library, "_CFStringHasPrefix", &cf_string_has_prefix);
+    define(library, "_CFStringHasSuffix", &cf_string_has_suffix);
+    define(library, "_CFStringFindWithOptionsAndLocale", &cf_string_find_locale);
+    define(library, "_CFStringGetCharactersPtr", &cf_string_characters_ptr);
+    define(library, "_CFStringGetCharacters", &cf_string_get_characters);
+    define(library, "_CFStringGetCharacterAtIndex", &cf_string_character_at);
+    define(library, "_CFStringCreateWithCharactersNoCopy", &cf_string_with_characters_no_copy);
+    define(library, "_CFStringCreateWithCStringNoCopy", &cf_string_with_cstring_no_copy);
+    define(library, "_CFStringCreateWithFileSystemRepresentation", &cf_string_from_file_system);
+    define(library, "_CFStringGetFileSystemRepresentation", &cf_string_file_system);
+    define(library, "_CFStringGetMaximumSizeOfFileSystemRepresentation", &cf_string_file_system_size);
+    define(library, "_CFStringGetRangeOfComposedCharactersAtIndex", &cf_string_composed_range);
+    define(library, "_CFCharacterSetGetPredefined", &cf_character_set_predefined);
+    define(library, "_CFCharacterSetIsCharacterMember", &cf_character_set_member);
     define(library, "_CFStringUppercase", &cf_string_uppercase);
 
     define(library, "_CFArrayCreate", &cf_array_create);
@@ -827,6 +985,9 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFURLCreateCopyDeletingLastPathComponent", &cf_url_deleting_last);
     define(library, "_CFURLCopyResourcePropertyForKey", &cf_url_resource);
     define(library, "_CFURLCopyResourcePropertiesForKeys", &cf_url_resources);
+    define(library, "_CFErrorGetCode", &cf_error_code);
+    define(library, "_CFErrorGetDomain", &cf_error_domain);
+    define(library, "_CFErrorCopyDescription", &cf_error_description);
     define(library, "_CFBundleGetMainBundle", &cf_bundle_main);
     define(library, "_CFBundleCreate", &cf_bundle_create);
     define(library, "_CFBundleGetIdentifier", &cf_bundle_identifier);
@@ -845,6 +1006,7 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFPreferencesCopyAppValue", &cf_preferences_value);
     define(library, "_CFPreferencesGetAppBooleanValue", &cf_preferences_bool);
     define(library, "_CFLocaleGetSystem", &cf_locale_system);
+
     define(library, "__CFCopySystemVersionDictionary", &cf_system_version_dictionary);
     define(library, "_CFTimeZoneCopyDefault", &cf_time_zone_default);
     define(library, "_CFTimeZoneGetName", &cf_time_zone_name);

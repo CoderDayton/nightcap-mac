@@ -8,7 +8,9 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -105,6 +107,8 @@ struct UrlState {
     UrlParts parts;
     Id base = nullptr;
     bool directory = false;
+    // Made once: CFURLGetString hands it out for as long as the URL lives.
+    std::atomic<Id> relative_string{nullptr};
 };
 
 UrlState& url_of(Id self) { return *state<UrlState>(self); }
@@ -370,7 +374,15 @@ Id url_init_file_path_base(Id self, Sel, Id path, Id base) {
 }
 
 Id url_absolute_string(Id self, Sel) { return string_utf8(absolute_parts(self).string()); }
-Id url_relative_string(Id self, Sel) { return string_utf8(url_of(self).parts.string()); }
+Id url_relative_string(Id self, Sel) {
+    UrlState& u = url_of(self);
+    if (Id made = u.relative_string.load(std::memory_order_acquire)) return made;
+    Id fresh = new_string_utf8(u.parts.string());
+    Id expected = nullptr;
+    if (u.relative_string.compare_exchange_strong(expected, fresh, std::memory_order_acq_rel)) return fresh;
+    objc::release(fresh);
+    return expected;
+}
 Id url_description(Id self, Sel) {
     const UrlState& u = url_of(self);
     if (u.base == nullptr) return string_utf8(u.parts.string());
@@ -598,11 +610,21 @@ Id resource_value(const std::string& path, const struct stat& link, const std::s
 Id url_resource_values(Id self, Sel, Id keys, Id* error) {
     if (error != nullptr) *error = nullptr;
     const UrlParts parts = absolute_parts(self);
-    if (!(parts.has_scheme && parts.scheme == "file")) return nullptr;
+    // NSCocoaErrorDomain's file read codes, as a Mac reports them.
+    const auto fail = [error](std::int64_t code, const std::string& text) -> Id {
+        if (error != nullptr) *error = make_nserror("NSCocoaErrorDomain", code, text);
+        return nullptr;
+    };
+    if (!(parts.has_scheme && parts.scheme == "file")) return fail(262, "The URL is not a file URL.");
     std::string path = percent_decode(parts.path);
     while (path.size() > 1 && path.back() == '/') path.pop_back();
     struct stat link{};
-    if (lstat(path.c_str(), &link) != 0) return nullptr;
+    if (lstat(path.c_str(), &link) != 0) {
+        const int code = errno;
+        if (code == ENOENT || code == ENOTDIR) return fail(260, "The file \"" + path + "\" does not exist.");
+        if (code == EACCES || code == EPERM) return fail(257, "The file \"" + path + "\" could not be opened.");
+        return fail(256, "The file \"" + path + "\" could not be read.");
+    }
     std::vector<std::pair<Id, Id>> entries;
     if (const auto* list = array_items(keys); list != nullptr) {
         for (Id key : *list) {
@@ -626,6 +648,7 @@ Id url_copy(Id self, Sel, void*) { return objc::retain(self); }
 void url_dealloc(Id self, Sel) {
     if (auto* u = state<UrlState>(self)) {
         if (u->base != nullptr) objc::release(u->base);
+        if (Id text = u->relative_string.load(std::memory_order_acquire)) objc::release(text);
         delete u;
     }
     state_slot(self) = nullptr;

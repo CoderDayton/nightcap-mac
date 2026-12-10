@@ -122,6 +122,8 @@ TEST_F(DarwinBundle, KnowsTheMainBundleAndItsFrameworks) {
     ASSERT_EQ(lookup("com.example.fake", out_, sizeof out_), 1);
     EXPECT_EQ(fs::path(out_), app_);
     EXPECT_EQ(lookup("com.apple.AppKit", out_, sizeof out_), 0);
+    // One object per folder, however it is asked for.
+    EXPECT_EQ(fn<int (*)(const char*, const char*)>("_probe_same_bundle")(framework_.c_str(), "com.example.thing"), 1);
 }
 
 TEST_F(DarwinBundle, ReadsPackageTypeAndCreator) {

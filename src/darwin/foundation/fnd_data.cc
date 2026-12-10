@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "libsystem/client_heap.h"
 #include "libsystem/file_overlay.h"
 #include "fnd_string.h"
 
@@ -45,7 +46,8 @@ Id data_init(Id self, Sel) { return adopt(self, {}); }
 Id data_init_bytes(Id self, Sel, const void* p, std::uint64_t n) { return adopt(self, copy_of(p, n)); }
 Id data_init_nocopy(Id self, Sel, void* p, std::uint64_t n, bool free_when_done) {
     adopt(self, copy_of(p, n));
-    if (free_when_done) std::free(p);
+    // The client's malloc may be its own mimalloc, so the block goes back through the client's free.
+    if (free_when_done) free_client_block(p);
     return self;
 }
 Id data_init_data(Id self, Sel, Id other) { return adopt(self, other != nullptr ? bytes_of(other) : Bytes{}); }

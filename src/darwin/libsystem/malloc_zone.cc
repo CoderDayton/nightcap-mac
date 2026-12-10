@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "client_heap.h"
 #include "generated/abi.h"
 #include "images.h"
 #include "registry.h"

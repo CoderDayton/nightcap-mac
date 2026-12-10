@@ -77,6 +77,7 @@ TEST_F(DarwinCfUrl, KeepsTheStringItWasMadeFrom) {
     const auto from_bytes = fn<int (*)(const char*, char*, long)>("_probe_string_from_bytes");
     ASSERT_EQ(from_bytes("https://www.roblox.com/develop?tab=1", out_, sizeof out_), 1);
     EXPECT_STREQ(out_, "https://www.roblox.com/develop?tab=1");
+    EXPECT_EQ(fn<int (*)(const char*)>("_probe_string_is_kept")("https://create.roblox.com/"), 1);
 }
 
 TEST_F(DarwinCfUrl, DropsTheLastPathComponent) {
@@ -95,6 +96,16 @@ TEST_F(DarwinCfUrl, AnswersFileFlagsWithTheSharedBooleans) {
     EXPECT_EQ(flag(root_ / "link", kAlias), 1);
     EXPECT_EQ(flag(root_ / "file.txt", kAlias), 0);
     EXPECT_EQ(flag(root_ / "missing", kHidden), -2);
+}
+
+TEST_F(DarwinCfUrl, AFailedLookupSaysWhy) {
+    const auto error = fn<long (*)(const char*, char*, long, int*)>("_probe_error");
+    int described = 0;
+    const std::string missing = "file://" + (root_ / "missing").string();
+    EXPECT_EQ(error(missing.c_str(), out_, sizeof out_, &described), 260);
+    EXPECT_STREQ(out_, "NSCocoaErrorDomain");
+    EXPECT_EQ(described, 1);
+    EXPECT_EQ(error("https://www.roblox.com/", out_, sizeof out_, &described), 262);
 }
 
 TEST_F(DarwinCfUrl, NamesTheFile) {

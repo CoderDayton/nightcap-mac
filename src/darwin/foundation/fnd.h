@@ -232,6 +232,8 @@ Id new_url_from_path(const std::string& path);
 [[gnu::always_inline]] inline Id url_from_path(const std::string& path) { return keep(new_url_from_path(path)); }
 Id search_path(std::int64_t directory);
 Id parse_plist(std::string_view xml);
+// An autoreleased NSError with its description.
+Id make_nserror(const char* domain, std::int64_t code, const std::string& text);
 // The main bundle, then each framework inside it; never freed.
 Id known_bundles();
 Id user_defaults_object(Id key);

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "foundation/fnd.h"
+#include "libsystem/client_heap.h"
 
 namespace nightcap::darwin {
 
@@ -16,8 +17,6 @@ void* cf_allocator_null();
 fnd::Id cf_client_allocator(void* allocator);
 void* cf_allocator_allocate(fnd::Id allocator, std::size_t size);
 void cf_allocator_deallocate(fnd::Id allocator, void* pointer);
-// free() as the client sees it: blocks from its own libmimalloc go back there.
-void free_client_block(void* pointer);
 
 namespace media {
 

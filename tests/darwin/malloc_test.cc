@@ -14,6 +14,9 @@
 #include <thread>
 #include <vector>
 
+#include "foundation/fnd.h"
+#include "nightcap/darwin/foundation.h"
+#include "objc/objc_runtime.h"
 #include "probe_image.h"
 
 namespace nightcap::darwin {
@@ -273,6 +276,39 @@ TEST_F(DarwinMalloc, ConcurrentRegistrationAndLookup) {
     for (Zone* z : all_zones()) {
         EXPECT_NE(fn<const char* (*)(Zone*)>("_probe_get_name")(z), nullptr) << "only named zones are left";
     }
+}
+
+// A block from the client's own heap, as Studio's mimalloc gives out, goes back to that heap.
+TEST(DarwinDataFree, NoCopyDataFreesThroughTheClientsHeap) {
+    attach_thread();
+    auto* linker = new loader::Linker({});
+    linker->add_host_library(make_libsystem());
+    linker->add_host_library(make_libobjc());
+    linker->add_host_library(make_foundation());
+    attach_objc(*linker);
+    const Result<void> loaded =
+        linker->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "malloc_probe");
+    ASSERT_TRUE(loaded) << loaded.error().message;
+    set_loaded_images(linker->images());
+    set_linker(linker);
+    char* argv[] = {const_cast<char*>("malloc_probe"), nullptr};
+    char* envp[] = {nullptr};
+    ASSERT_TRUE(linker->run_initializers(1, argv, envp));
+
+    Zone* custom = probe<Zone* (*)()>(linker, "_probe_custom_zone")();
+    probe<void (*)(Zone*)>(linker, "_probe_register")(custom);
+    probe<void (*)()>(linker, "_probe_reset_counts")();
+    void* block = probe<void* (*)(Zone*, std::size_t)>(linker, "_probe_zone_malloc")(custom, 24);
+    ASSERT_NE(block, nullptr);
+    std::memcpy(block, "studio", 7);
+
+    fnd::Id data = fnd::msg(fnd::cmsg(objc::class_named("NSData"), "alloc"),
+                            "initWithBytesNoCopy:length:freeWhenDone:", block, std::uint64_t{7}, true);
+    ASSERT_NE(data, nullptr);
+    EXPECT_STREQ(static_cast<const char*>(fnd::msg<const void*>(data, "bytes")), "studio");
+    EXPECT_EQ(probe<int (*)(int)>(linker, "_probe_count")(kFree), 1);
+    objc::release(data);
+    probe<void (*)(Zone*)>(linker, "_probe_unregister")(custom);
 }
 
 }  // namespace
