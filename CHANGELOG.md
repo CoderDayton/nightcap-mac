@@ -2,6 +2,13 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.2.2 - unreleased
+
+### Input
+
+- **Controllers work in game:** Xbox and other controllers' sticks and triggers now move and steer in Roblox,
+  and the Home button reaches the game.
+
 ## 0.2.1 - 2026-12-09
 
 ### Graphics
