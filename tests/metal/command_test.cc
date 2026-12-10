@@ -417,6 +417,8 @@ protected:
         MetalCommandTest::TearDown();
     }
 
+    bool OpensWindows() const override { return true; }
+
     void PresentFrames(int count) {
         int presented = 0;
         for (int i = 0; i < count; ++i) {
