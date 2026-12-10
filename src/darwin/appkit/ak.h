@@ -140,6 +140,7 @@ void forget_drag_target(Id view);
 void note_focus_changed();
 void window_deliver(Id window, const appkit::RawEvent& event);
 void text_input_focus_changed();
+void text_input_follow_text_box();
 void text_input_caret_moved(Id view);
 void text_input_forget(Id object);
 void text_input_deliver(Id window, const appkit::RawEvent& event);

@@ -567,6 +567,7 @@ void app_pump(int timeout_ms) {
     std::vector<appkit::RawEvent> raw;
     const std::uint64_t polled = now();
     const std::uint64_t wait_start = timeout_ms > 0 ? graphics::pacing::Now() : 0;
+    text_input_follow_text_box();
     appkit_backend().poll(timeout_ms, raw);
     if (timeout_ms > 0 && raw.empty()) {
         graphics::pacing::Sample(
