@@ -126,6 +126,8 @@ Id make_pad(Id gamepad, bool analog = false) {
     return pad;
 }
 
+void store_profile(Id pad);
+
 Id make_gamepad() {
     Id pad = cmsg(g_extended, "new");
     Input& input = in(pad);
@@ -139,6 +141,7 @@ Id make_gamepad() {
     input.parts["dpad"] = make_pad(pad);
     input.parts["leftThumbstick"] = make_pad(pad, true);
     input.parts["rightThumbstick"] = make_pad(pad, true);
+    store_profile(pad);
     return pad;
 }
 
@@ -681,12 +684,10 @@ std::vector<std::pair<Id, Id>> profile_button_entries(Id self) {
           {"Right Trigger", "rightTrigger"},
           {"Left Thumbstick Button", "leftThumbstickButton"},
           {"Right Thumbstick Button", "rightThumbstickButton"}}) {
-        if (Id element = part(self, property); element != nullptr) entries.emplace_back(string_utf8(name), element);
+        if (Id element = part(self, property); element != nullptr) entries.emplace_back(constant_string(name), element);
     }
     return entries;
 }
-
-Id profile_buttons(Id self, Sel) { return dictionary_from(profile_button_entries(self)); }
 
 std::vector<std::pair<Id, Id>> profile_dpad_entries(Id self) {
     std::vector<std::pair<Id, Id>> entries;
@@ -711,31 +712,33 @@ std::vector<std::pair<Id, Id>> profile_axis_entries(Id self) {
             Id axis = part(dpad, axis_property);
             if (axis != nullptr) {
                 const std::string name = std::string(dpad_name) + " " + axis_name;
-                entries.emplace_back(string_utf8(name), axis);
+                entries.emplace_back(constant_string(name.c_str()), axis);
             }
         }
     }
     return entries;
 }
 
-Id profile_dpads(Id self, Sel) { return dictionary_from(profile_dpad_entries(self)); }
-Id profile_axes(Id self, Sel) { return dictionary_from(profile_axis_entries(self)); }
-
-Id profile_elements(Id self, Sel) {
-    auto entries = profile_button_entries(self);
-    auto dpads = profile_dpad_entries(self);
-    auto axes = profile_axis_entries(self);
-    entries.insert(entries.end(), dpads.begin(), dpads.end());
-    entries.insert(entries.end(), axes.begin(), axes.end());
-    return dictionary_from(entries);
+// The client may read these every frame, so a gamepad builds them once; parts keeps them under names no getter has.
+void store_profile(Id pad) {
+    Input& input = in(pad);
+    const auto buttons = profile_button_entries(pad);
+    const auto dpads = profile_dpad_entries(pad);
+    const auto axes = profile_axis_entries(pad);
+    auto elements = buttons;
+    elements.insert(elements.end(), dpads.begin(), dpads.end());
+    elements.insert(elements.end(), axes.begin(), axes.end());
+    input.parts["#buttons"] = new_dictionary_from(buttons);
+    input.parts["#dpads"] = new_dictionary_from(dpads);
+    input.parts["#axes"] = new_dictionary_from(axes);
+    input.parts["#elements"] = new_dictionary_from(elements);
 }
 
-Id profile_element_for_key(Id self, Sel, Id key) {
-    Id elements = profile_elements(self, nullptr);
-    Id element = msg(elements, "objectForKey:", key);
-    objc::release(elements);
-    return element;
-}
+Id profile_buttons(Id self, Sel) { return part(self, "#buttons"); }
+Id profile_dpads(Id self, Sel) { return part(self, "#dpads"); }
+Id profile_axes(Id self, Sel) { return part(self, "#axes"); }
+Id profile_elements(Id self, Sel) { return part(self, "#elements"); }
+Id profile_element_for_key(Id self, Sel, Id key) { return msg(part(self, "#elements"), "objectForKey:", key); }
 
 signed char should_monitor_background_events(Id, Sel) {
     return g_should_monitor_background_events.load(std::memory_order_relaxed) ? 1 : 0;

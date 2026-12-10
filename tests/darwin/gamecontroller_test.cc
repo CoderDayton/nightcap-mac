@@ -182,6 +182,12 @@ TEST_F(DarwinGameController, ExposesNamedButtonsAndElementsThroughThePhysicalPro
     EXPECT_EQ(call("_probe_profile_dpad_matches"), 1);
 }
 
+TEST_F(DarwinGameController, KeyedProfileLookupsSurviveTheirPoolsAndReuseOneTable) {
+    send(connection(true, false, false, GamepadFamily::kXbox));
+    EXPECT_EQ(call("_probe_profile_lookups_outlive_their_pools"), 1);
+    EXPECT_EQ(call("_probe_profile_elements_are_kept"), 1);
+}
+
 TEST_F(DarwinGameController, MarksAnalogStickAndTriggerElementsCorrectly) {
     send(connection(true, false, false, GamepadFamily::kXbox));
     EXPECT_EQ(call("_probe_left_thumbstick_is_analog"), 1);

@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
-#include <cctype>
 #include <span>
 
 #include "nightcap/macho/image.h"
@@ -24,42 +23,6 @@ namespace nightcap::update {
 namespace {
 
 constexpr std::string_view kAppPrefix = "RobloxPlayer.app/";
-constexpr std::string_view kControllerInteractionKey = "<key>GCSupportsControllerUserInteraction</key>";
-
-Result<std::string> EnableControllerInteraction(std::string plist) {
-    const std::size_t plist_tag = plist.find("<plist");
-    if (plist_tag == std::string::npos) return fail("Info.plist is not an XML property list");
-    const std::size_t root_dict = plist.find("<dict>", plist_tag);
-    if (root_dict == std::string::npos) return fail("Info.plist has no root dictionary");
-
-    const std::size_t key = plist.find(kControllerInteractionKey, root_dict);
-    if (key == std::string::npos) {
-        plist.insert(root_dict + std::string_view("<dict>").size(),
-                     "\n\t<key>GCSupportsControllerUserInteraction</key>\n\t<true/>");
-        return plist;
-    }
-    if (plist.find(kControllerInteractionKey, key + kControllerInteractionKey.size()) != std::string::npos) {
-        return fail("Info.plist contains duplicate GCSupportsControllerUserInteraction keys");
-    }
-
-    std::size_t value = key + kControllerInteractionKey.size();
-    while (value < plist.size() && std::isspace(static_cast<unsigned char>(plist[value])) != 0) ++value;
-    const std::string_view remainder(plist.data() + value, plist.size() - value);
-    const auto boolean_size = [](std::string_view text, std::string_view name) -> std::size_t {
-        if (!text.starts_with(name)) return 0;
-        std::size_t end = name.size();
-        while (end < text.size() && std::isspace(static_cast<unsigned char>(text[end])) != 0) ++end;
-        if (end + 1 >= text.size() || text[end] != '/' || text[end + 1] != '>') return 0;
-        return end + 2;
-    };
-    if (boolean_size(remainder, "<true") != 0) return plist;
-    const std::size_t false_size = boolean_size(remainder, "<false");
-    if (false_size != 0) {
-        plist.replace(value, false_size, "<true/>");
-        return plist;
-    }
-    return fail("Info.plist GCSupportsControllerUserInteraction is not a Boolean");
-}
 
 class Mapping {
 public:
@@ -129,38 +92,13 @@ Result<void> ExtractAll(const UnpackRequest& request, TreeHashBuilder* builder) 
                 ~Closer() { close(fd); }
             } closer{fd};
             Sha256 hash;
-            if (relative == "Contents/Info.plist") {
-                if (entry.uncompressed_size > kPayloadMetadataLimit) {
-                    return fail("downloaded Roblox: Info.plist exceeds the metadata size limit");
-                }
-                std::string contents;
-                contents.reserve(static_cast<std::size_t>(entry.uncompressed_size));
-                std::array<char, 65536> buffer{};
-                while (true) {
-                    NIGHTCAP_TRY(count, stream->Read(buffer.data(), buffer.size()));
-                    if (count == 0) break;
-                    if (contents.size() + count > kPayloadMetadataLimit) {
-                        return fail("downloaded Roblox: Info.plist exceeds the metadata size limit");
-                    }
-                    contents.append(buffer.data(), count);
-                }
-                if (contents.size() != entry.uncompressed_size) {
-                    return fail("downloaded Roblox: Info.plist has an unexpected length");
-                }
-                NIGHTCAP_TRY(updated, EnableControllerInteraction(std::move(contents)));
-                hash.Update(updated);
-                if (!runtime::WriteAll(fd, updated)) {
+            std::array<char, 65536> buffer{};
+            while (true) {
+                NIGHTCAP_TRY(count, stream->Read(buffer.data(), buffer.size()));
+                if (count == 0) break;
+                hash.Update(buffer.data(), count);
+                if (!runtime::WriteAll(fd, std::string_view(buffer.data(), count))) {
                     return fail("cannot write " + destination.string() + ": " + StrError(errno));
-                }
-            } else {
-                std::array<char, 65536> buffer{};
-                while (true) {
-                    NIGHTCAP_TRY(count, stream->Read(buffer.data(), buffer.size()));
-                    if (count == 0) break;
-                    hash.Update(buffer.data(), count);
-                    if (!runtime::WriteAll(fd, std::string_view(buffer.data(), count))) {
-                        return fail("cannot write " + destination.string() + ": " + StrError(errno));
-                    }
                 }
             }
             if (fsync(fd) != 0) return fail("cannot sync " + destination.string() + ": " + StrError(errno));

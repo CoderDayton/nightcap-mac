@@ -127,6 +127,7 @@ typedef long NSInteger;
 - (NSDictionary*)elements;
 - (NSDictionary*)dpads;
 - (NSDictionary*)axes;
+- (id)objectForKeyedSubscript:(id)key;
 @end
 
 @interface GCController : NSObject
@@ -208,6 +209,20 @@ int probe_profile_dpad_matches(void) {
     id profile = [first() physicalInputProfile];
     id elements = [profile elements];
     return [elements objectForKey:@"Direction Pad"] == [[first() extendedGamepad] dpad];
+}
+int probe_profile_lookups_outlive_their_pools(void) {
+    int found = 1;
+    for (int i = 0; i < 64; ++i) {
+        @autoreleasepool {
+            found &= [[first() physicalInputProfile] objectForKeyedSubscript:GCInputButtonA] ==
+                     [[first() extendedGamepad] buttonA];
+        }
+    }
+    return found;
+}
+int probe_profile_elements_are_kept(void) {
+    id profile = [first() physicalInputProfile];
+    return [profile elements] == [profile elements];
 }
 int probe_left_thumbstick_is_analog(void) { return [[[first() extendedGamepad] leftThumbstick] isAnalog]; }
 int probe_right_thumbstick_is_analog(void) { return [[[first() extendedGamepad] rightThumbstick] isAnalog]; }
