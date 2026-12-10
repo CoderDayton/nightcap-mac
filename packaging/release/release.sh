@@ -383,6 +383,9 @@ sed -i \
   -e "s/^pkgrel=.*/pkgrel=1/" \
   -e "s/^sha256sums=.*/sha256sums=('$pkg_sha')/" \
   "$bin_dir/PKGBUILD"
+# What the -git package's pkgver() gives for the release commit, so the AUR lists the release, not an old version.
+git_pkgver=$(git -C "$root" describe --long --tags "$head_sha" | sed 's/^v//; s/-\([0-9]*\)-g/.r\1.g/')
+sed -i -e "s/^pkgver=.*/pkgver=$git_pkgver/" -e "s/^pkgrel=.*/pkgrel=1/" "$git_dir/PKGBUILD"
 env -C "$bin_dir" makepkg --printsrcinfo >"$bin_dir/.SRCINFO"
 env -C "$git_dir" makepkg --printsrcinfo >"$git_dir/.SRCINFO"
 
@@ -411,6 +414,7 @@ aur_push nightcap-mac-git "$git_dir"
 cat <<EOF
 
 Released $tag.
-packaging/aur/nightcap-mac-bin, .SRCINFO files and packaging/nix/release.json are modified in this checkout; commit them.
+The AUR has both packages. packaging/nix/release.json names $version here; the Release workflow pushes it to
+main, and a local release has to commit it there. The edited AUR files need no commit.
 EOF
 

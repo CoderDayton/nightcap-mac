@@ -250,16 +250,19 @@ default package wraps the release AppImage, named with its checksum in
 `packaging/nix/release.json`. Publishing starts only after
 every one of them has built: a draft GitHub release with all assets and
 a signed `SHA256SUMS`, the Flatpak repo on Pages, the `vX.Y.Z` tag, the published
-release, then `nightcap-mac-bin` and `nightcap-mac-git` on the AUR, and a pull
-request to `main` with the updated `packaging/aur/` files and
-`packaging/nix/release.json`. If a step fails, rerunning the workflow picks up
-after the last finished one.
+release, then `nightcap-mac-bin` and `nightcap-mac-git` on the AUR, and a commit
+on `main` that points `packaging/nix/release.json` at the new AppImage. The AUR
+is the only copy of the published AUR files; `packaging/aur/` holds the
+templates. If a step fails, rerunning the workflow picks up after the last
+finished one.
 
 The workflow needs the repository secrets `FLATPAK_GPG_KEY`, the armored secret
 signing key, and `CACHIX_AUTH_TOKEN`, a write token for the Cachix cache, and in
 the `release` environment `AUR_SSH_PRIVATE_KEY`, the SSH
 key registered on the AUR account that maintains the packages, and
-`RELEASE_SIGNING_KEY`, the Ed25519 private key (PEM) that signs `SHA256SUMS`.
+`RELEASE_SIGNING_KEY`, the Ed25519 private key (PEM) that signs `SHA256SUMS`,
+and `RELEASE_PUSH_KEY`, the private half of the repository's write deploy key,
+which `main`'s ruleset lets push without a pull request.
 Its public half is `packaging/release/nightcap-mac-release.pub`; every build
 embeds it (`-DNIGHTCAP_RELEASE_KEY=` points elsewhere), and Nightcap installs
 an update only when `SHA256SUMS.sig` verifies with it. `release.sh` refuses to
