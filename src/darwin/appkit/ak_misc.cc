@@ -735,9 +735,24 @@ namespace {
 Id g_text_input_view = nullptr;
 int g_text_input_window = 0;
 
+// RobloxPlayer's input view stays first responder all game and records in an ivar whether a TextBox is focused,
+// without telling AppKit when that changes. Text input left on during play lets the desktop's input method take held
+// keys: Plasma Keyboard turns a held A, S or D into an accent picker.
+Id g_text_box_view = nullptr;
+const signed char* g_text_box_flag = nullptr;
+bool g_text_box_open = false;
+
 bool wants_text_input(Id responder) {
     return responder != nullptr && is_kind(responder, objc::class_named("NSTextView")) &&
            msg<signed char>(responder, "isEditable") != 0;
+}
+
+void watch_text_box(Id responder) {
+    const objc::Ivar* ivar =
+        responder != nullptr ? objc::class_find_ivar(objc::class_of(responder), "_hasFocusedTextbox") : nullptr;
+    g_text_box_view = ivar != nullptr ? responder : nullptr;
+    g_text_box_flag = ivar != nullptr ? reinterpret_cast<const signed char*>(responder) + *ivar->offset : nullptr;
+    g_text_box_open = g_text_box_flag != nullptr && *g_text_box_flag != 0;
 }
 
 appkit::TextInputRect caret_rect(Id view, Id window) {
@@ -772,7 +787,9 @@ std::size_t utf16_units(std::string_view utf8, int code_points) {
 void text_input_focus_changed() {
     Id key = key_window();
     Id responder = key != nullptr ? S(key).first_responder : nullptr;
-    Id wanted = wants_text_input(responder) ? responder : nullptr;
+    watch_text_box(responder);
+    const bool between_text_boxes = g_text_box_flag != nullptr && !g_text_box_open;
+    Id wanted = wants_text_input(responder) && !between_text_boxes ? responder : nullptr;
     const int window = wanted != nullptr ? S(key).backend_id : 0;
     if (wanted == g_text_input_view && window == g_text_input_window) return;
     if (g_text_input_view != nullptr && g_text_input_window != 0) appkit_backend().stop_text_input(g_text_input_window);
@@ -781,12 +798,17 @@ void text_input_focus_changed() {
     if (wanted != nullptr && window != 0) appkit_backend().start_text_input(window, caret_rect(wanted, key));
 }
 
+void text_input_follow_text_box() {
+    if (g_text_box_flag != nullptr && (*g_text_box_flag != 0) != g_text_box_open) text_input_focus_changed();
+}
+
 void text_input_caret_moved(Id view) {
     if (view == nullptr || view != g_text_input_view || g_text_input_window == 0) return;
     if (Id window = S(view).window) appkit_backend().start_text_input(g_text_input_window, caret_rect(view, window));
 }
 
 void text_input_forget(Id object) {
+    if (object != nullptr && object == g_text_box_view) watch_text_box(nullptr);
     if (object == nullptr || object != g_text_input_view) return;
     if (g_text_input_window != 0) appkit_backend().stop_text_input(g_text_input_window);
     g_text_input_view = nullptr;

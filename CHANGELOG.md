@@ -8,6 +8,8 @@ This file lists Nightcap Mac's releases.
 
 - **Controllers work in game:** Xbox and other controllers' sticks and triggers now move and steer in Roblox,
   and the Home button reaches the game.
+- **A, S and D work with Plasma Keyboard:** the desktop's typing features now apply only while you type in a text
+  box, so holding a movement key walks instead of opening KDE's accent picker.
 
 ## 0.2.1 - 2026-12-09
 
