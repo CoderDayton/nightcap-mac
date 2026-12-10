@@ -115,6 +115,12 @@ int mutex_attr_settype(MutexAttr* attr, int type) {
     return 0;
 }
 
+// PTHREAD_PRIO_NONE, _INHERIT or _PROTECT. Accepted and not kept: the futex mutex has no priorities.
+int mutex_attr_setprotocol(MutexAttr* attr, int protocol) {
+    if (attr->sig != kMutexAttrSig || protocol < 0 || protocol > 2) return kEinval;
+    return 0;
+}
+
 // Fairshare (1) and first-fit (3) both map to the same futex mutex.
 int mutex_attr_setpolicy_np(MutexAttr* attr, int policy) {
     if (attr->sig != kMutexAttrSig || (policy != 1 && policy != 3)) return kEinval;
@@ -395,6 +401,7 @@ void register_sync(loader::HostLibrary& library) {
     define(library, "_pthread_mutexattr_init", &mutex_attr_init);
     define(library, "_pthread_mutexattr_destroy", &mutex_attr_destroy);
     define(library, "_pthread_mutexattr_settype", &mutex_attr_settype);
+    define(library, "_pthread_mutexattr_setprotocol", &mutex_attr_setprotocol);
     define(library, "_pthread_mutexattr_setpolicy_np", &mutex_attr_setpolicy_np);
     define(library, "_pthread_mutex_init", &mutex_init);
     define(library, "_pthread_mutex_destroy", &mutex_destroy);

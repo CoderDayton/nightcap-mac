@@ -23,6 +23,7 @@
 #include "errno.h"
 #include "futex.h"
 #include "generated/abi.h"
+#include "generated/translate.h"
 #include "nightcap/darwin/core_pinning.h"
 #include "nightcap/darwin/libsystem.h"
 #include "registry.h"
@@ -45,8 +46,15 @@ constexpr int kSchedOther = 1;
 constexpr int kSchedRr = 2;
 constexpr int kSchedFifo = 4;
 constexpr int kInheritSched = 1;
+constexpr int kExplicitSched = 2;
 constexpr int kCancelAsynchronous = 0x00;
 constexpr int kCancelDeferred = 0x02;
+constexpr int kCancelDisable = 0x00;
+constexpr int kCancelEnable = 0x01;
+constexpr int kScopeSystem = 1;
+constexpr int kScopeProcess = 2;
+// PTHREAD_CANCELED: (void*)1 on Darwin, (void*)-1 on glibc.
+void* const kDarwinCanceled = reinterpret_cast<void*>(1);
 // Darwin reports one priority range, 15..47, for every policy; 31 is default.
 constexpr int kMinPriority = 15;
 constexpr int kMaxPriority = 47;
@@ -129,6 +137,31 @@ int attr_setschedpolicy(Attr* attr, int policy) {
     return 0;
 }
 
+// Recorded only: create applies neither policy nor priority on Linux.
+int attr_setinheritsched(Attr* attr, int inherit) {
+    if (attr->sig != kAttrSig || (inherit != kInheritSched && inherit != kExplicitSched)) return abi::DARWIN_EINVAL;
+    attr->inherit = inherit;
+    return 0;
+}
+
+int attr_setscope(Attr* attr, int scope) {
+    if (attr->sig != kAttrSig) return abi::DARWIN_EINVAL;
+    if (scope == kScopeSystem) return 0;
+    return scope == kScopeProcess ? abi::DARWIN_ENOTSUP : abi::DARWIN_EINVAL;
+}
+
+int attr_getschedpolicy(const Attr* attr, int* policy) {
+    if (attr->sig != kAttrSig) return abi::DARWIN_EINVAL;
+    *policy = attr->policy;
+    return 0;
+}
+
+int attr_getinheritsched(const Attr* attr, int* inherit) {
+    if (attr->sig != kAttrSig) return abi::DARWIN_EINVAL;
+    *inherit = attr->inherit;
+    return 0;
+}
+
 int attr_setschedparam(Attr* attr, const SchedParam* param) {
     if (attr->sig != kAttrSig) return abi::DARWIN_EINVAL;
     attr->priority = param->priority;
@@ -176,7 +209,33 @@ int create(pthread_t* out, const Attr* attr, void* (*function)(void*), void* arg
 }
 
 // Darwin checks a thread before using it: a null one is ESRCH. glibc would follow it.
-int join(pthread_t thread, void** value) { return thread == 0 ? abi::DARWIN_ESRCH : ret(pthread_join(thread, value)); }
+int join(pthread_t thread, void** value) {
+    if (thread == 0) return abi::DARWIN_ESRCH;
+    const int result = pthread_join(thread, value);
+    if (result == 0 && value != nullptr && *value == PTHREAD_CANCELED) *value = kDarwinCanceled;
+    return ret(result);
+}
+
+// A canceled thread unwinds its host frames; the unwinder stops at the first Mach-O frame and
+// glibc ends the thread from its start routine.
+int cancel(pthread_t thread) { return thread == 0 ? abi::DARWIN_ESRCH : ret(pthread_cancel(thread)); }
+void testcancel() { pthread_testcancel(); }
+
+int setcancelstate(int state, int* old) {
+    if (state != kCancelEnable && state != kCancelDisable) return abi::DARWIN_EINVAL;
+    int host_old = 0;
+    const int result =
+        pthread_setcancelstate(state == kCancelEnable ? PTHREAD_CANCEL_ENABLE : PTHREAD_CANCEL_DISABLE, &host_old);
+    if (result == 0 && old != nullptr) *old = host_old == PTHREAD_CANCEL_ENABLE ? kCancelEnable : kCancelDisable;
+    return ret(result);
+}
+
+int thread_kill(pthread_t thread, int sig) {
+    if (thread == 0) return abi::DARWIN_ESRCH;
+    const int host = sig == 0 ? 0 : generated::signal_to_host(sig, -1);
+    if (host < 0) return abi::DARWIN_EINVAL;
+    return ret(pthread_kill(thread, host));
+}
 int detach(pthread_t thread) { return thread == 0 ? abi::DARWIN_ESRCH : ret(pthread_detach(thread)); }
 
 int threadid_np(pthread_t thread, std::uint64_t* id) {
@@ -373,6 +432,14 @@ void register_thread(loader::HostLibrary& library) {
     define(library, "_pthread_attr_setstacksize", &attr_setstacksize);
     define(library, "_pthread_attr_setschedpolicy", &attr_setschedpolicy);
     define(library, "_pthread_attr_setschedparam", &attr_setschedparam);
+    define(library, "_pthread_attr_setinheritsched", &attr_setinheritsched);
+    define(library, "_pthread_attr_getinheritsched", &attr_getinheritsched);
+    define(library, "_pthread_attr_setscope", &attr_setscope);
+    define(library, "_pthread_attr_getschedpolicy", &attr_getschedpolicy);
+    define(library, "_pthread_cancel", &cancel);
+    define(library, "_pthread_testcancel", &testcancel);
+    define(library, "_pthread_setcancelstate", &setcancelstate);
+    define(library, "_pthread_kill", &thread_kill);
     define(library, "_pthread_create", &create);
     define(library, "_pthread_join", &join);
     define(library, "_pthread_detach", &detach);

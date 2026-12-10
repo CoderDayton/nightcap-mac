@@ -1523,6 +1523,7 @@ int main(int argc, char** argv, char** envp) {
     linker.add_host_library(nightcap::darwin::make_systemconfiguration());
     linker.add_host_library(nightcap::darwin::make_coreservices());
     linker.add_host_library(nightcap::darwin::make_libbsm());
+    linker.add_host_library(nightcap::darwin::make_libz());
     linker.add_host_library(nightcap::darwin::make_libresolv());
     if (!headless) {
         // A child's windows are not the game's, so only the session keeps geometry.

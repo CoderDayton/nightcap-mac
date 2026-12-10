@@ -28,6 +28,7 @@ target_include_directories(loader_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
 add_executable(darwin_test
   darwin/cxx_test.cc
+  darwin/zlib_test.cc
   darwin/dispatch_test.cc
   darwin/core_pinning_test.cc
   darwin/appkit_test.cc
@@ -201,6 +202,16 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     SOURCES darwin/fixtures/plugin_badinit.c
     OUTPUT "${fixture_dir}/plugins/libplugin_badinit.dylib")
   add_dependencies(darwin_test darwin_fixture_plugin_local darwin_fixture_plugin_badinit)
+  set(libz_tbd "${fixture_dir}/libz.tbd")
+  file(WRITE "${libz_tbd}"
+    "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: '/usr/lib/libz.1.dylib'\n"
+    "current-version: 1.2.12\nexports:\n  - targets: [ x86_64-macos ]\n    symbols: [ _compress2, _crc32, _deflate, _deflateEnd, _deflateInit2_, _inflate,\n"
+    "               _inflateEnd, _inflateInit2_, _uncompress ]\n...\n")
+  nightcap_macho_fixture(darwin_fixture_zlib_probe
+    SOURCES darwin/fixtures/zlib_probe.c
+    LINK "${libz_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/zlib_probe")
+  add_dependencies(darwin_test darwin_fixture_zlib_probe)
   set(hostbase_tbd "${fixture_dir}/libhostbase.tbd")
   file(WRITE "${hostbase_tbd}"
     "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: '/usr/lib/libhostbase.dylib'\n"

@@ -96,6 +96,7 @@ int main(int argc, char** argv) {
     linker.add_host_library(nightcap::darwin::make_systemconfiguration());
     linker.add_host_library(nightcap::darwin::make_coreservices());
     linker.add_host_library(nightcap::darwin::make_libbsm());
+    linker.add_host_library(nightcap::darwin::make_libz());
     linker.add_host_library(nightcap::darwin::make_libresolv());
     const auto started = std::chrono::steady_clock::now();
     const nightcap::Result<void> loaded = linker.load_executable(executable);

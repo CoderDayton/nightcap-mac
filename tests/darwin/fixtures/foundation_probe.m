@@ -723,6 +723,14 @@ int probe_short_strings_are_tagged(void) {
 + (id)defaultManager;
 - (BOOL)fileExistsAtPath:(NSString*)path;
 - (BOOL)fileExistsAtPath:(NSString*)path isDirectory:(BOOL*)isDirectory;
+- (BOOL)getRelationship:(long*)relationship
+       ofDirectoryAtURL:(NSURL*)directory
+            toItemAtURL:(NSURL*)item
+                  error:(id*)error;
+@end
+
+@interface NSError : NSObject
+- (long)code;
 @end
 
 // Both files exist; `hidden` was handed to set_hidden_files.
@@ -736,6 +744,18 @@ int probe_hidden_file(const char* hidden, const char* shown) {
   bits |= [manager fileExistsAtPath:[NSString stringWithUTF8String:shown] isDirectory:&directory] << 3;
   bits |= (directory == NO) << 4;
   return bits;
+}
+
+// NSURLRelationship (0 contains, 1 same, 2 other), or minus the NSError code when the call fails.
+long probe_relationship(const char* directory, const char* item) {
+  long relationship = -1;
+  id error = nil;
+  NSURL* d = [NSURL fileURLWithPath:[NSString stringWithUTF8String:directory]];
+  NSURL* i = [NSURL fileURLWithPath:[NSString stringWithUTF8String:item]];
+  if (![[NSFileManager defaultManager] getRelationship:&relationship ofDirectoryAtURL:d toItemAtURL:i error:&error]) {
+    return error != nil ? -[(NSError*)error code] : -1;
+  }
+  return relationship;
 }
 
 int main(void) { return 0; }

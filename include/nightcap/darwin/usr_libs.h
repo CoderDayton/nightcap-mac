@@ -9,6 +9,9 @@ namespace nightcap::darwin {
 
 loader::HostLibrary make_libbsm();
 
+// /usr/lib/libz.1.dylib: the system zlib.
+loader::HostLibrary make_libz();
+
 // /usr/lib/libresolv.9.dylib: the resolver entry points take no part in
 // lookups, which go through getaddrinfo.
 loader::HostLibrary make_libresolv();

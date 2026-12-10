@@ -22,6 +22,8 @@ int sem_close(void*);
 int sem_post(void*);
 int sem_wait(void*);
 int sem_unlink(const char*);
+int shm_open(const char*, int, ...);
+int shm_unlink(const char*);
 int tcgetattr(int, struct termios*);
 int tcsetattr(int, int, const struct termios*);
 void cfmakeraw(struct termios*);
@@ -44,6 +46,8 @@ int probe_sem_close(void* sem) { return sem_close(sem); }
 int probe_sem_post(void* sem) { return sem_post(sem); }
 int probe_sem_wait(void* sem) { return sem_wait(sem); }
 int probe_sem_unlink(const char* name) { return sem_unlink(name); }
+int probe_shm_open(const char* name, int oflag, unsigned mode) { return shm_open(name, oflag, mode); }
+int probe_shm_unlink(const char* name) { return shm_unlink(name); }
 
 int probe_tcgetattr(int fd, struct termios* t) { return tcgetattr(fd, t); }
 int probe_tcsetattr(int fd, int action, const struct termios* t) { return tcsetattr(fd, action, t); }

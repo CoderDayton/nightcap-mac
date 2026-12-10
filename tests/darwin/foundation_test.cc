@@ -96,6 +96,24 @@ TEST_F(DarwinFoundation, StringsAreReadFromFilesAndFileUrlsOnly) {
     unlink(path.c_str());
 }
 
+TEST_F(DarwinFoundation, TellsWhetherAFolderHoldsAnItem) {
+    const auto relationship = probe<long (*)(const char*, const char*)>(linker_, "_probe_relationship");
+    ASSERT_NE(relationship, nullptr);
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(::testing::TempDir()) / ("nightcap-relation-" + std::to_string(getpid()));
+    fs::create_directories(dir / "inner/deeper");
+    fs::create_directories(dir.string() + "-sibling");
+    constexpr long kContains = 0, kSame = 1, kOther = 2, kNoSuchFile = 260;
+    EXPECT_EQ(relationship(dir.c_str(), (dir / "inner/deeper").c_str()), kContains);
+    EXPECT_EQ(relationship(dir.c_str(), (dir / "inner/not-yet-made").c_str()), kContains);
+    EXPECT_EQ(relationship(dir.c_str(), (dir / "inner/..").c_str()), kSame);
+    EXPECT_EQ(relationship((dir / "inner").c_str(), dir.c_str()), kOther);
+    EXPECT_EQ(relationship(dir.c_str(), (dir.string() + "-sibling").c_str()), kOther) << "a shared prefix isn't inside";
+    EXPECT_EQ(relationship((dir / "missing").c_str(), dir.c_str()), -kNoSuchFile);
+    fs::remove_all(dir);
+    fs::remove_all(dir.string() + "-sibling");
+}
+
 TEST_F(DarwinFoundation, HiddenFilesAreReportedMissing) {
     const auto check = probe<int (*)(const char*, const char*)>(linker_, "_probe_hidden_file");
     ASSERT_NE(check, nullptr);

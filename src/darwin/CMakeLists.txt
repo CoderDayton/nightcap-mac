@@ -179,6 +179,9 @@ if(TARGET CURL::libcurl)
 endif()
 
 target_link_libraries(nightcap_darwin PRIVATE Nightcap::Auth)
+# /usr/lib/libz.1.dylib passes through to it; Roblox Studio's Qt needs it.
+find_package(ZLIB REQUIRED)
+target_link_libraries(nightcap_darwin PRIVATE ZLIB::ZLIB)
 
 # AudioConverter's AAC and VideoToolbox's H.264/HEVC are libavcodec's; without it they fail to open.
 set(NIGHTCAP_FFMPEG AUTO CACHE STRING "libavcodec for AAC, H.264 and HEVC: AUTO uses it when found, ON requires it, OFF skips it")

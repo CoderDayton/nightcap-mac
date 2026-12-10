@@ -334,6 +334,38 @@ TEST_F(DarwinEvent, NamedSemaphores) {
     EXPECT_EQ(error(), abi::DARWIN_EBADF);
 }
 
+TEST_F(DarwinEvent, SharedMemoryOpensByName) {
+    using Open = int (*)(const char*, int, unsigned);
+    const auto open = fn<Open>("_probe_shm_open");
+    const auto unlink = fn<int (*)(const char*)>("_probe_shm_unlink");
+    const std::string name = "/nightcap-shm-" + std::to_string(::getpid());
+    constexpr int kReadWrite = 2;  // O_RDWR, the same on Darwin
+    const int create = kReadWrite | abi::DARWIN_O_CREAT | abi::DARWIN_O_EXCL;
+
+    const int fd = open(name.c_str(), create, 0600);
+    ASSERT_GE(fd, 0) << error();
+    EXPECT_EQ(open(name.c_str(), create, 0600), -1);
+    EXPECT_EQ(error(), abi::DARWIN_EEXIST);
+    ASSERT_EQ(::ftruncate(fd, 4096), 0);
+    ASSERT_EQ(::pwrite(fd, "shared", 6, 0), 6);
+
+    const int other = open(name.c_str(), kReadWrite, 0);
+    ASSERT_GE(other, 0) << error();
+    char back[7] = {};
+    EXPECT_EQ(::pread(other, back, 6, 0), 6);
+    EXPECT_STREQ(back, "shared");
+    ::close(other);
+    ::close(fd);
+
+    EXPECT_EQ(unlink(name.c_str()), 0);
+    EXPECT_EQ(open(name.c_str(), kReadWrite, 0), -1);
+    EXPECT_EQ(error(), abi::DARWIN_ENOENT);
+    EXPECT_EQ(unlink(name.c_str()), -1);
+    EXPECT_EQ(error(), abi::DARWIN_ENOENT);
+    EXPECT_EQ(open("/nightcap-a-name-longer-than-31-chars", create, 0600), -1);
+    EXPECT_EQ(error(), abi::DARWIN_ENAMETOOLONG);
+}
+
 TEST_F(DarwinEvent, TermiosRoundTripOnAPty) {
     using Get = int (*)(int, abi::termios*);
     using Set = int (*)(int, int, const abi::termios*);

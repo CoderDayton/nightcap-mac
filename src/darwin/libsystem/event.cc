@@ -18,6 +18,7 @@
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/sendfile.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
@@ -51,6 +52,7 @@
 #include "generated/abi.h"
 #include "generated/translate.h"
 #include "nightcap/graphics/pacing.h"
+#include "open_flags.h"
 #include "registry.h"
 
 namespace nightcap::darwin {
@@ -936,6 +938,20 @@ sem_t* darwin_sem_open(const char* name, int oflag, unsigned mode, unsigned valu
     return sem;
 }
 
+constexpr std::size_t kShmNameMax = 31;  // Darwin's PSHMNAMLEN
+
+int darwin_shm_open(const char* name, int oflag, unsigned mode) {
+    if (name == nullptr) return darwin_error(abi::DARWIN_EINVAL);
+    if (std::strlen(name) > kShmNameMax) return darwin_error(abi::DARWIN_ENAMETOOLONG);
+    return host_call([&] { return ::shm_open(name, host_open_flags(oflag), static_cast<mode_t>(mode)); });
+}
+
+int darwin_shm_unlink(const char* name) {
+    if (name == nullptr) return darwin_error(abi::DARWIN_EINVAL);
+    if (std::strlen(name) > kShmNameMax) return darwin_error(abi::DARWIN_ENAMETOOLONG);
+    return host_call([&] { return ::shm_unlink(name); });
+}
+
 template <int (*F)(sem_t*)>
 int sem_call(sem_t* sem) {
     // Darwin's kernel reads the pointer as a descriptor.
@@ -1200,6 +1216,8 @@ void register_event(loader::HostLibrary& library) {
     define(library, "_sem_close", &sem_call<&::sem_close>);
     define(library, "_sem_post", &sem_call<&::sem_post>);
     define(library, "_sem_wait", &sem_call<&::sem_wait>);
+    define(library, "_shm_open", &darwin_shm_open);
+    define(library, "_shm_unlink", &darwin_shm_unlink);
 
     define(library, "_tcgetattr", &darwin_tcgetattr);
     define(library, "_tcsetattr", &darwin_tcsetattr);
