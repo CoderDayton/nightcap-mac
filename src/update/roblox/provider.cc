@@ -15,7 +15,7 @@
 namespace nightcap::update {
 namespace {
 
-constexpr char kDiscoveryUrl[] = "https://clientsettingscdn.roblox.com/v2/client-version/MacPlayer";
+constexpr char kDiscoveryPrefix[] = "https://clientsettingscdn.roblox.com/v2/client-version/";
 constexpr std::uint64_t kMaxDownloadBytes = 1024 * kMiB;
 constexpr std::chrono::hours kRejectionLifetime{6};
 constexpr std::size_t kRejectionReasonLimit = 4096;
@@ -61,7 +61,7 @@ void RecordLatest(const Path& state_path, const ReleaseInfo& discovered) {
 
 }  // namespace
 
-Result<ReleaseInfo> ParseDiscoveryResponse(std::string_view body) {
+Result<ReleaseInfo> ParseDiscoveryResponse(std::string_view body, const ClientKind& kind) {
     nlohmann::json json = nlohmann::json::parse(body.begin(), body.end(), nullptr, false);
     if (!json.is_object()) return fail("Roblox returned no usable client version");
     const auto version = json.find("version");
@@ -70,52 +70,59 @@ Result<ReleaseInfo> ParseDiscoveryResponse(std::string_view body) {
         !ValidVersionText(version->get<std::string>()) || !IsClientVersion(upload->get<std::string>())) {
         return fail("Roblox returned no usable client version");
     }
-    return ReleaseFor(version->get<std::string>(), upload->get<std::string>());
+    return ReleaseFor(version->get<std::string>(), upload->get<std::string>(), kind);
 }
 
-ReleaseInfo ReleaseFor(const std::string& version_name, const std::string& client_version) {
+ReleaseInfo ReleaseFor(const std::string& version_name, const std::string& client_version, const ClientKind& kind) {
     ReleaseInfo release;
     release.version_name = version_name;
     release.client_version = client_version;
-    release.url = "https://setup.rbxcdn.com/mac/" + client_version + "-RobloxPlayer.zip";
+    release.url = "https://setup.rbxcdn.com/mac/" + client_version + "-" + std::string(kind.archive);
     release.allowed_hosts = {"setup.rbxcdn.com"};
     release.max_bytes = kMaxDownloadBytes;
     return release;
 }
 
+Result<ReleaseInfo> DiscoverRelease(const ClientKind& kind) {
+    DownloadRequest request;
+    request.url = kDiscoveryPrefix + std::string(kind.channel);
+    request.allowed_hosts = {"clientsettingscdn.roblox.com"};
+    request.max_bytes = 64 * 1024;
+    request.connect_timeout = std::chrono::seconds(5);
+    request.total_timeout = std::chrono::seconds(15);
+    request.attempts = 2;
+    request.accept = "application/json";
+    NIGHTCAP_TRY(body, DownloadToMemory(request));
+    return ParseDiscoveryResponse(body, kind);
+}
+
+Result<void> DownloadRelease(RunContext& context, const Candidate& candidate, const Path& destination,
+                             const std::string& label) {
+    DownloadRequest request;
+    request.url = candidate.release.url;
+    request.allowed_hosts = candidate.release.allowed_hosts;
+    request.max_bytes = candidate.release.max_bytes;
+    request.expected_size = candidate.release.expected_size;
+    request.expected_sha256 = candidate.release.expected_sha256;
+    request.connect_timeout = std::chrono::seconds(10);
+    request.attempts = 3;
+    Progress* progress = context.progress;
+    request.on_progress = [progress, label](std::uint64_t received, std::uint64_t total) {
+        if (progress != nullptr) progress->Download(label, received, total);
+    };
+    request.on_retry = [progress, label] {
+        if (progress != nullptr) progress->Send("Retrying " + label + " download...");
+    };
+    return DownloadToFile(request, destination);
+}
+
 RobloxProduct::RobloxProduct(RobloxEnvironment environment) : env_(std::move(environment)) {
     if (!env_.discover) {
-        env_.discover = []() -> Result<ReleaseInfo> {
-            DownloadRequest request;
-            request.url = kDiscoveryUrl;
-            request.allowed_hosts = {"clientsettingscdn.roblox.com"};
-            request.max_bytes = 64 * 1024;
-            request.connect_timeout = std::chrono::seconds(5);
-            request.total_timeout = std::chrono::seconds(15);
-            request.attempts = 2;
-            request.accept = "application/json";
-            NIGHTCAP_TRY(body, DownloadToMemory(request));
-            return ParseDiscoveryResponse(body);
-        };
+        env_.discover = [] { return DiscoverRelease(kPlayerClient); };
     }
     if (!env_.download) {
-        env_.download = [](RunContext& context, const Candidate& candidate, const Path& destination) -> Result<void> {
-            DownloadRequest request;
-            request.url = candidate.release.url;
-            request.allowed_hosts = candidate.release.allowed_hosts;
-            request.max_bytes = candidate.release.max_bytes;
-            request.expected_size = candidate.release.expected_size;
-            request.expected_sha256 = candidate.release.expected_sha256;
-            request.connect_timeout = std::chrono::seconds(10);
-            request.attempts = 3;
-            Progress* progress = context.progress;
-            request.on_progress = [progress](std::uint64_t received, std::uint64_t total) {
-                if (progress != nullptr) progress->Download("Roblox", received, total);
-            };
-            request.on_retry = [progress] {
-                if (progress != nullptr) progress->Send("Retrying Roblox download...");
-            };
-            return DownloadToFile(request, destination);
+        env_.download = [](RunContext& context, const Candidate& candidate, const Path& destination) {
+            return DownloadRelease(context, candidate, destination, "Roblox");
         };
     }
     if (!env_.measure) {

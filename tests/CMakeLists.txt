@@ -893,6 +893,7 @@ if(TARGET Nightcap::Update)
     update/store_test.cc
     update/roblox_test.cc
     update/flow_test.cc
+    update/studio_test.cc
     update/cli_test.cc
     update/nightcap_install_test.cc
     update/nightcap_release_test.cc

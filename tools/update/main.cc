@@ -24,6 +24,7 @@
 #include "update/io/file_lock.h"
 #include "update/nightcap/product.h"
 #include "update/roblox/provider.h"
+#include "update/roblox/studio_product.h"
 
 extern char** environ;
 
@@ -47,6 +48,7 @@ constexpr char kUsage[] =
     "  update --product nightcap\n"
     "  check-latest\n"
     "  check-latest --product nightcap [--force]\n"
+    "  update|check-latest|verify-current --product studio\n"
     "  assess [--offline]   prints <state> <installed> <newest> [rejected] [stale] [size=<bytes>]\n"
     "  verify-current\n"
     "  status\n"
@@ -181,19 +183,59 @@ int CheckNightcap(bool force) {
     return 0;
 }
 
-// Strips "--product nightcap" from `args`; true when it was there.
-bool TakeNightcapProduct(std::vector<std::string>& args, std::string& error) {
+enum class ProductChoice { kRoblox, kNightcap, kStudio };
+
+// Strips "--product NAME" from `args`; Roblox when it isn't there.
+ProductChoice TakeProduct(std::vector<std::string>& args, std::string& error) {
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i] != "--product") continue;
-        if (i + 1 >= args.size() || (args[i + 1] != "nightcap" && args[i + 1] != "roblox")) {
-            error = "--product takes nightcap or roblox";
-            return false;
+        const std::string name = i + 1 < args.size() ? args[i + 1] : std::string();
+        if (name != "nightcap" && name != "roblox" && name != "studio") {
+            error = "--product takes nightcap, roblox or studio";
+            return ProductChoice::kRoblox;
         }
-        const bool nightcap = args[i + 1] == "nightcap";
         args.erase(args.begin() + static_cast<std::ptrdiff_t>(i), args.begin() + static_cast<std::ptrdiff_t>(i) + 2);
-        return nightcap;
+        return name == "nightcap" ? ProductChoice::kNightcap
+               : name == "studio" ? ProductChoice::kStudio
+                                  : ProductChoice::kRoblox;
     }
-    return false;
+    return ProductChoice::kRoblox;
+}
+
+nightcap::update::StudioProduct StudioSetup() {
+    const nightcap::runtime::Paths paths =
+        nightcap::runtime::Paths::FromEnvironment(nightcap::runtime::ProcessEnvironment());
+    nightcap::update::StudioEnvironment env;
+    env.config_file = paths.config_file();
+    env.data_root = paths.data_root() / "studio";
+    env.digest_cache = paths.cache_root() / "update" / "digests";
+    return nightcap::update::StudioProduct(std::move(env));
+}
+
+int RunStudio(const std::string& command) {
+    nightcap::update::StudioProduct product = StudioSetup();
+    if (command == "update") {
+        nightcap::update::RunServices services;
+        services.progress = nightcap::update::Progress::FromEnvironment();
+        services.cache_dir =
+            nightcap::runtime::Paths::FromEnvironment(nightcap::runtime::ProcessEnvironment()).cache_root() / "update";
+        const nightcap::update::RunOutcome outcome =
+            nightcap::update::RunUpdate(product, nightcap::update::RunOptions{}, services);
+        if (outcome.exit_code == 0 && !outcome.active_payload_id.empty()) {
+            std::printf("%s\n", outcome.active_payload_id.c_str());
+        }
+        return outcome.exit_code;
+    }
+    if (command == "check-latest") {
+        auto latest = nightcap::update::DiscoverRelease(nightcap::update::kStudioClient);
+        if (!latest) return Failure(latest.error().message);
+        std::printf("%s %s\n", latest->version_name.c_str(), latest->client_version.c_str());
+        return 0;
+    }
+    auto current = product.VerifyCurrent(product.OpenStore(std::chrono::seconds(30)));
+    if (!current) return Failure(current.error().message);
+    std::printf("%s\n", current->payload_id.c_str());
+    return 0;
 }
 
 int RunUpdateCommand(const std::vector<std::string>& args) {
@@ -232,10 +274,15 @@ int Run(int argc, char** argv) {
     const std::string command = argv[1];
     std::vector<std::string> args(argv + 2, argv + argc);
     std::string product_error;
-    const bool takes_product = command == "update" || command == "check-latest";
-    const bool nightcap = takes_product && TakeNightcapProduct(args, product_error);
+    const bool takes_product = command == "update" || command == "check-latest" || command == "verify-current";
+    const ProductChoice chosen = takes_product ? TakeProduct(args, product_error) : ProductChoice::kRoblox;
     if (!product_error.empty()) return UsageError(product_error);
-    if (nightcap) {
+    if (chosen == ProductChoice::kStudio) {
+        if (!args.empty()) return UsageError("unknown option: " + args.front());
+        return RunStudio(command);
+    }
+    if (chosen == ProductChoice::kNightcap) {
+        if (command == "verify-current") return UsageError("verify-current takes --product roblox or studio");
         if (command == "update") {
             if (!args.empty()) return UsageError("unknown option: " + args.front());
             return RunNightcapUpdate();

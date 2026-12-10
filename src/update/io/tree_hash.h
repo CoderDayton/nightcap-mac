@@ -33,7 +33,11 @@ private:
     std::vector<FileDigest> files_;
 };
 
-Result<TreeDigest> HashTree(const Path& directory, unsigned threads = 0);
+// A link is hashed by its target text, so pointing it elsewhere changes the tree's hash.
+std::string SymlinkDigest(std::string_view target);
+
+// Fails on any link unless `allow_symlinks`.
+Result<TreeDigest> HashTree(const Path& directory, unsigned threads = 0, bool allow_symlinks = false);
 
 }  // namespace nightcap::update
 

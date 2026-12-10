@@ -79,7 +79,7 @@ bool IsSafeArchivePath(std::string_view path) {
 }
 
 Result<void> ForEachZipEntry(const Path& archive, std::size_t maximum_entries, const ZipWantsContents& wants_contents,
-                             const ZipVisitor& visitor) {
+                             const ZipVisitor& visitor, bool allow_symlinks) {
     struct stat info{};
     if (lstat(archive.c_str(), &info) != 0)
         return fail("cannot open archive " + archive.string() + ": " + StrError(errno));
@@ -111,7 +111,8 @@ Result<void> ForEachZipEntry(const Path& archive, std::size_t maximum_entries, c
         entry.name = name;
         entry.uncompressed_size = entry_info.uncompressed_size;
         entry.directory = name.back() == '/';
-        if (((static_cast<std::uint32_t>(entry_info.external_fa) >> 16) & kUnixTypeMask) == kUnixSymlink)
+        entry.symlink = ((static_cast<std::uint32_t>(entry_info.external_fa) >> 16) & kUnixTypeMask) == kUnixSymlink;
+        if (entry.symlink && (!allow_symlinks || entry.directory))
             return fail("archive entry is a symbolic link: " + name);
         if (!wants_contents || !wants_contents(entry)) {
             NIGHTCAP_TRY_VOID(visitor(entry, nullptr));
@@ -133,13 +134,16 @@ Result<void> ForEachZipEntry(const Path& archive, std::size_t maximum_entries, c
     return {};
 }
 
-Result<std::vector<ZipEntry>> ListZipEntries(const std::filesystem::path& archive, std::size_t maximum_entries) {
+Result<std::vector<ZipEntry>> ListZipEntries(const std::filesystem::path& archive, std::size_t maximum_entries,
+                                             bool allow_symlinks) {
     std::vector<ZipEntry> entries;
-    NIGHTCAP_TRY_VOID(ForEachZipEntry(archive, maximum_entries, nullptr,
-                                      [&entries](const ZipEntry& entry, ZipStream*) -> Result<void> {
-                                          entries.push_back(entry);
-                                          return {};
-                                      }));
+    NIGHTCAP_TRY_VOID(ForEachZipEntry(
+        archive, maximum_entries, nullptr,
+        [&entries](const ZipEntry& entry, ZipStream*) -> Result<void> {
+            entries.push_back(entry);
+            return {};
+        },
+        allow_symlinks));
     return entries;
 }
 

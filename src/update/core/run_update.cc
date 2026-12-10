@@ -122,7 +122,7 @@ private:
         const auto active = product_.ActiveSummary(context_);
         const nlohmann::json state = LoadStateOrEmpty(state_path_);
         const bool stale = product_.IsStale(active, state);
-        if (stale && phase_ == "current") phase_ = "blocked";
+        if (stale && phase_ == "current" && product_.StaleBlocks()) phase_ = "blocked";
         (void)UpdateState(state_path_, [&](nlohmann::json& value) {
             value["active"] = active ? active->ToJson() : nlohmann::json(nullptr);
             value["stale"] = stale;
@@ -132,10 +132,7 @@ private:
             value["updated_at"] = NowEpoch();
         });
         Log("[native-updater] " + message_);
-        if (stale) {
-            Log("[native-updater] warning: the active " + display_ +
-                " payload is out of date and joining an experience can be refused");
-        }
+        if (stale) Log("[native-updater] warning: " + product_.StaleWarning());
         outcome.message = message_;
         outcome.installed_version = installed_version_;
         if (active) outcome.active_payload_id = active->payload_id;
@@ -334,9 +331,10 @@ private:
         }
         const std::string last = reasons.empty() ? "no candidate could be installed" : reasons.back();
         if (!plan.current) return fail("no " + display_ + " payload could be installed; " + last);
-        phase_ = "blocked";
+        phase_ = product_.StaleBlocks() ? "blocked" : "current";
         message_ = "kept " + Label(plan.current->version_name, plan.current->client_version) + "; " + last;
-        if (plan.latest && product_.Compare(plan.latest->version_name, plan.current->version_name) > 0) {
+        if (product_.StaleBlocks() && plan.latest &&
+            product_.Compare(plan.latest->version_name, plan.current->version_name) > 0) {
             message_ += "; " + display_ + " " + plan.latest->version_name +
                         " is published, so this session can be rejected as outdated";
         }
@@ -357,6 +355,17 @@ private:
             }
         };
         keep(pair->current);
+        if (!product_.KeepsRollback()) {
+            auto report = store_.CollectGarbage(gc);
+            if (!report) {
+                Log("[native-updater] warning: cleanup failed: " + report.error().message);
+                return {};
+            }
+            product_.CollectExtras(context_);
+            if (report->removed_payloads == 0) return {};
+            return "; freed " + std::to_string(report->freed_bytes / kMiB) + " MiB from " +
+                   std::to_string(report->removed_payloads) + " older payload(s)";
+        }
         keep(pair->previous_good);
         const nlohmann::json state = LoadStateOrEmpty(state_path_);
         for (const char* key : {"latest_downloaded", "held_back"}) {

@@ -9,6 +9,12 @@ This file lists Nightcap Mac's releases.
 - **Controllers work in game:** Xbox and other controllers' sticks and triggers now move and steer in Roblox,
   and the Home button reaches the game.
 
+### Updates
+
+- **Roblox Studio downloads:** `nightcap-updater update --product studio` downloads and verifies the newest
+  Roblox Studio for Mac, `check-latest --product studio` names it, and `verify-current --product studio` checks
+  the installed copy. Studio only updates when asked and keeps no older copy to roll back to.
+
 ## 0.2.1 - 2026-12-09
 
 ### Graphics

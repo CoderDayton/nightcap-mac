@@ -22,7 +22,7 @@ using ZipVisitor = std::function<Result<void>(const ZipEntry& entry, ZipStream* 
 using ZipWantsContents = std::function<bool(const ZipEntry& entry)>;
 
 Result<void> ForEachZipEntry(const Path& archive, std::size_t maximum_entries, const ZipWantsContents& wants_contents,
-                             const ZipVisitor& visitor);
+                             const ZipVisitor& visitor, bool allow_symlinks = false);
 
 }  // namespace nightcap::update
 

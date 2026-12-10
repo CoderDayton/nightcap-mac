@@ -35,8 +35,14 @@ struct RobloxEnvironment {
     std::optional<RuntimeIdentity> runtime_identity;
 };
 
-Result<ReleaseInfo> ParseDiscoveryResponse(std::string_view body);
-ReleaseInfo ReleaseFor(const std::string& version_name, const std::string& client_version);
+Result<ReleaseInfo> ParseDiscoveryResponse(std::string_view body, const ClientKind& kind = kPlayerClient);
+ReleaseInfo ReleaseFor(const std::string& version_name, const std::string& client_version,
+                       const ClientKind& kind = kPlayerClient);
+// Asks Roblox for the newest build of `kind`.
+Result<ReleaseInfo> DiscoverRelease(const ClientKind& kind);
+// Downloads a candidate's archive, reporting progress under `label`.
+Result<void> DownloadRelease(RunContext& context, const Candidate& candidate, const Path& destination,
+                             const std::string& label);
 
 class RobloxProduct final : public Product {
 public:

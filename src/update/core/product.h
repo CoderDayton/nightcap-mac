@@ -126,6 +126,13 @@ public:
     virtual Result<void> Install(RunContext&, const StagedPayload&) { return {}; }
     // True when Install changes the system, so a later store failure cannot undo the update.
     virtual bool InstallsOutsideStore() const { return false; }
+    // False: cleanup keeps only the current payload, and the product forgets the previous one in CollectExtras.
+    virtual bool KeepsRollback() const { return true; }
+    // Whether an out-of-date payload marks the update phase "blocked", and what the log says about it.
+    virtual bool StaleBlocks() const { return true; }
+    virtual std::string StaleWarning() const {
+        return "the active " + DisplayName() + " payload is out of date and joining an experience can be refused";
+    }
     virtual std::optional<PayloadSummary> ActiveSummary(RunContext& context) = 0;
     virtual bool IsStale(const std::optional<PayloadSummary>& active, const nlohmann::json& state) = 0;
     virtual CleanupTally CleanStale(RunContext& context) = 0;
