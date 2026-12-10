@@ -29,6 +29,7 @@ int gethostuuid(unsigned char*, const void*);
 int _NSGetExecutablePath(char*, unsigned*);
 unsigned _dyld_image_count(void);
 const char* _dyld_get_image_name(unsigned);
+const void* _dyld_get_image_header(unsigned);
 
 static int result(int rc) { return rc == 0 ? 0 : *__error(); }
 
@@ -80,5 +81,6 @@ int probe_gethostuuid(unsigned char* out) { return result(gethostuuid(out, 0)); 
 int probe_executable_path(char* out, unsigned* size) { return _NSGetExecutablePath(out, size); }
 unsigned probe_image_count(void) { return _dyld_image_count(); }
 const char* probe_image_name(unsigned index) { return _dyld_get_image_name(index); }
+const void* probe_image_header(unsigned index) { return _dyld_get_image_header(index); }
 
 int main(void) { return 0; }

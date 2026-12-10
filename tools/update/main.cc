@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "nightcap/instance/instance_lock.h"
 #include "nightcap/runtime/build_info.h"
 #include "nightcap/runtime/env.h"
 #include "nightcap/runtime/helper_program.h"
@@ -209,6 +210,11 @@ nightcap::update::StudioProduct StudioSetup() {
     env.config_file = paths.config_file();
     env.data_root = paths.data_root() / "studio";
     env.digest_cache = paths.cache_root() / "update" / "digests";
+    // The lock a running Studio holds under nightcap's state folder.
+    env.in_use = [lock = paths.state_root() / "studio" / "instance.lock"] {
+        const nightcap::Result<bool> held = nightcap::instance::lock_held(lock);
+        return !held || *held;
+    };
     return nightcap::update::StudioProduct(std::move(env));
 }
 

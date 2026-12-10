@@ -7,6 +7,7 @@
 // an owned reference; the rest return borrowed ones.
 
 #include <cwctype>
+#include <fstream>
 #include <map>
 #include <mutex>
 
@@ -457,6 +458,58 @@ Id cf_bundle_identifier(Id bundle) { return msg(bundle, "bundleIdentifier"); }
 Id cf_bundle_resources_url(Id bundle) { return owned(msg(bundle, "resourceURL")); }
 Id cf_bundle_executable_url(Id bundle) { return owned(msg(bundle, "executableURL")); }
 Id cf_bundle_frameworks_url(Id bundle) { return owned(msg(bundle, "privateFrameworksURL")); }
+Id cf_bundle_url(Id bundle) { return owned(msg(bundle, "bundleURL")); }
+Id cf_bundle_plugins_url(Id bundle) { return owned(msg(bundle, "builtInPlugInsURL")); }
+Id cf_bundle_info_value(Id bundle, Id key) { return msg(bundle, "objectForInfoDictionaryKey:", key); }
+Id cf_bundle_resource_url(Id bundle, Id name, Id type, Id directory) {
+    Id path = msg(bundle, "pathForResource:ofType:inDirectory:", name, type, directory);
+    return path == nullptr ? nullptr : owned(url_from_path(utf8_of(path)));
+}
+Id cf_bundle_info_for_url(Id url) {
+    Id bundle = url == nullptr ? nullptr : cmsg(g_classes.bundle, "bundleWithURL:", url);
+    return bundle == nullptr ? nullptr : owned(msg(bundle, "infoDictionary"));
+}
+Id cf_bundle_all() { return known_bundles(); }
+Id cf_bundle_with_identifier(Id identifier) {
+    if (identifier == nullptr) return nullptr;
+    Id list = known_bundles();
+    const auto count = msg<std::uint64_t>(list, "count");
+    for (std::uint64_t i = 0; i < count; ++i) {
+        Id bundle = msg(list, "objectAtIndex:", i);
+        Id own = msg(bundle, "bundleIdentifier");
+        if (own != nullptr && msg<bool>(own, "isEqualToString:", identifier)) return bundle;
+    }
+    return nullptr;
+}
+// From Contents/PkgInfo, else Info.plist's CFBundlePackageType and CFBundleSignature.
+bool cf_bundle_package_info(Id url, std::uint32_t* type, std::uint32_t* creator) {
+    if (url == nullptr) return false;
+    const auto code = [](std::string_view text) {
+        if (text.size() < 4) return std::uint32_t{0x3f3f3f3f};
+        return std::uint32_t{static_cast<unsigned char>(text[0])} << 24 |
+               std::uint32_t{static_cast<unsigned char>(text[1])} << 16 |
+               std::uint32_t{static_cast<unsigned char>(text[2])} << 8 | static_cast<unsigned char>(text[3]);
+    };
+    const std::string root = utf8_of(msg(url, "path"));
+    std::string kind, maker;
+    if (std::ifstream file(root + "/Contents/PkgInfo"); file) {
+        char bytes[8];
+        if (file.read(bytes, sizeof bytes)) kind.assign(bytes, 4), maker.assign(bytes + 4, 4);
+    }
+    if (kind.empty()) {
+        Id info = cf_bundle_info_for_url(url);
+        if (info == nullptr) return false;
+        Id package = msg(info, "objectForKey:", constant_string("CFBundlePackageType"));
+        Id signature = msg(info, "objectForKey:", constant_string("CFBundleSignature"));
+        objc::release(info);
+        if (package == nullptr) return false;
+        kind = utf8_of(package);
+        if (signature != nullptr) maker = utf8_of(signature);
+    }
+    if (type != nullptr) *type = code(kind);
+    if (creator != nullptr) *creator = code(maker);
+    return true;
+}
 std::uint32_t cf_bundle_version_number(Id bundle) {
     Id version = msg(bundle, "objectForInfoDictionaryKey:", constant_string("CFBundleVersion"));
     if (version == nullptr || !is_string(version)) return 0;
@@ -729,6 +782,14 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFBundleCopyExecutableURL", &cf_bundle_executable_url);
     define(library, "_CFBundleCopyPrivateFrameworksURL", &cf_bundle_frameworks_url);
     define(library, "_CFBundleGetVersionNumber", &cf_bundle_version_number);
+    define(library, "_CFBundleCopyBundleURL", &cf_bundle_url);
+    define(library, "_CFBundleCopyBuiltInPlugInsURL", &cf_bundle_plugins_url);
+    define(library, "_CFBundleGetValueForInfoDictionaryKey", &cf_bundle_info_value);
+    define(library, "_CFBundleCopyResourceURL", &cf_bundle_resource_url);
+    define(library, "_CFBundleCopyInfoDictionaryForURL", &cf_bundle_info_for_url);
+    define(library, "_CFBundleGetAllBundles", &cf_bundle_all);
+    define(library, "_CFBundleGetBundleWithIdentifier", &cf_bundle_with_identifier);
+    define(library, "_CFBundleGetPackageInfoInDirectory", &cf_bundle_package_info);
     define(library, "_CFPreferencesCopyAppValue", &cf_preferences_value);
     define(library, "_CFPreferencesGetAppBooleanValue", &cf_preferences_bool);
     define(library, "_CFLocaleGetSystem", &cf_locale_system);

@@ -128,6 +128,8 @@ public:
     virtual bool InstallsOutsideStore() const { return false; }
     // False: cleanup keeps only the current payload, and the product forgets the previous one in CollectExtras.
     virtual bool KeepsRollback() const { return true; }
+    // Without a rollback, a running copy's build stays until an update after it closes.
+    virtual bool InUse(RunContext&) { return false; }
     // Whether an out-of-date payload marks the update phase "blocked", and what the log says about it.
     virtual bool StaleBlocks() const { return true; }
     virtual std::string StaleWarning() const {

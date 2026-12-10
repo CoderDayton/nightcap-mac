@@ -21,6 +21,8 @@ struct StudioEnvironment {
     Path digest_cache;
     std::function<Result<ReleaseInfo>()> discover;
     std::function<Result<void>(RunContext& context, const Candidate& candidate, const Path& destination)> download;
+    // True while Roblox Studio runs; its build then stays until an update after it closes.
+    std::function<bool()> in_use;
 };
 
 // Roblox Studio for Mac. It has no compatibility catalog or test launch yet: a download that unpacks and verifies
@@ -56,6 +58,7 @@ public:
     bool IsStale(const std::optional<PayloadSummary>& active, const nlohmann::json& state) override;
     CleanupTally CleanStale(RunContext&) override { return {}; }
     bool KeepsRollback() const override { return false; }
+    bool InUse(RunContext&) override { return env_.in_use && env_.in_use(); }
     bool StaleBlocks() const override { return false; }
     std::string StaleWarning() const override {
         return "a newer Roblox Studio is out; run nightcap-updater update --product studio";

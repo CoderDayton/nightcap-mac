@@ -267,6 +267,31 @@ TEST_F(StudioFlowTest, AnUpdateKeepsNoRollback) {
     EXPECT_FALSE(std::filesystem::exists(env_.data_root / "previous_good.json"));
 }
 
+TEST_F(StudioFlowTest, AnUpdateWhileStudioIsOpenKeepsItsBuildUntilItCloses) {
+    ASSERT_EQ(Run().exit_code, 0);
+    bool open = true;
+    env_.in_use = [&open] { return open; };
+    version_ = "0.751.0.1";
+    digit_ = 'b';
+    const RunOutcome updated = Run();
+    ASSERT_EQ(updated.exit_code, 0) << updated.message;
+    EXPECT_EQ(updated.installed_version, "0.751.0.1");
+    EXPECT_NE(updated.message.find("restart it to use"), std::string::npos) << updated.message;
+    EXPECT_EQ(Payloads().size(), 2u);
+
+    // Still open: nothing new, and the old build still stays.
+    const RunOutcome again = Run();
+    ASSERT_EQ(again.exit_code, 0) << again.message;
+    EXPECT_EQ(Payloads().size(), 2u);
+
+    open = false;
+    const RunOutcome closed = Run();
+    ASSERT_EQ(closed.exit_code, 0) << closed.message;
+    const std::vector<std::string> payloads = Payloads();
+    ASSERT_EQ(payloads.size(), 1u);
+    EXPECT_TRUE(payloads.front().starts_with(ClientVersion('b')));
+}
+
 TEST_F(StudioFlowTest, VerifyCurrentCatchesAChangedExecutable) {
     ASSERT_EQ(Run().exit_code, 0);
     StudioProduct product(env_);

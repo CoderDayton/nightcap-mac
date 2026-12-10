@@ -22,6 +22,7 @@ namespace {
 
 struct Images {
     std::vector<std::string> paths;
+    std::vector<std::uintptr_t> headers;
 };
 
 // Never freed: callers keep the name pointers _dyld_get_image_name returns.
@@ -38,6 +39,13 @@ const char* darwin_dyld_get_image_name(std::uint32_t index) {
     const Images* current = images();
     if (current == nullptr || index >= current->paths.size()) return nullptr;
     return current->paths[index].c_str();
+}
+
+// The image's mach_header as loaded; Qt reads the main one's load commands.
+const void* darwin_dyld_get_image_header(std::uint32_t index) {
+    const Images* current = images();
+    if (current == nullptr || index >= current->headers.size()) return nullptr;
+    return reinterpret_cast<const void*>(current->headers[index]);
 }
 
 // Fails with the size it needs when the buffer is short.
@@ -135,13 +143,17 @@ std::string executable_path() {
 
 void set_loaded_images(std::span<const loader::ImageInfo> list) {
     auto* next = new Images;
-    for (const loader::ImageInfo& image : list) next->paths.push_back(image.path);
+    for (const loader::ImageInfo& image : list) {
+        next->paths.push_back(image.path);
+        next->headers.push_back(image.header_address);
+    }
     g_images.store(next, std::memory_order_release);
 }
 
 void register_dyld(loader::HostLibrary& library) {
     define(library, "__dyld_image_count", &darwin_dyld_image_count);
     define(library, "__dyld_get_image_name", &darwin_dyld_get_image_name);
+    define(library, "__dyld_get_image_header", &darwin_dyld_get_image_header);
     define(library, "__NSGetExecutablePath", &darwin_NSGetExecutablePath);
     define(library, "__dyld_find_unwind_sections", &darwin_dyld_find_unwind_sections);
     define(library, "__dyld_register_func_for_remove_image", &darwin_dyld_register_func_for_remove_image);

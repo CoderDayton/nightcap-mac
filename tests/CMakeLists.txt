@@ -45,6 +45,7 @@ add_executable(darwin_test
   darwin/metal_test.cc
   darwin/opengl_test.cc
   darwin/coreservices_test.cc
+  darwin/bundle_test.cc
   darwin/foundation_test.cc
   darwin/dl_test.cc
   darwin/event_test.cc
@@ -235,6 +236,11 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${coreservices_tbd}" "${carbon_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/coreservices_probe")
   add_dependencies(darwin_test darwin_fixture_coreservices_probe)
+  nightcap_macho_fixture(darwin_fixture_bundle_probe
+    SOURCES darwin/fixtures/bundle_probe.c
+    LINK "${corefoundation_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/bundle_probe")
+  add_dependencies(darwin_test darwin_fixture_bundle_probe)
   set(coregraphics_tbd "${fixture_dir}/CoreGraphics.tbd")
   add_custom_command(
     OUTPUT "${coregraphics_tbd}"

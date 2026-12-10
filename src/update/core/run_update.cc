@@ -180,7 +180,7 @@ private:
         if (plan.finished) {
             message_ = plan.message;
             phase_ = plan.phase;
-            if (plan.run_gc) message_ += CollectGarbage({});
+            if (plan.run_gc) message_ += CollectGarbage({}, false);
             return {};
         }
         return RunCandidates(plan);
@@ -325,7 +325,7 @@ private:
             installed_version_ = candidate.release.version_name;
             message_ = candidate.listed ? "installed " + label : label + " passed two test launches and is current";
             for (std::size_t i = 0; i < reasons.size(); ++i) message_ += (i == 0 ? "; " : ", ") + reasons[i];
-            message_ += CollectGarbage(examined);
+            message_ += CollectGarbage(examined, true);
             phase_ = "current";
             return {};
         }
@@ -341,7 +341,7 @@ private:
         return {};
     }
 
-    std::string CollectGarbage(const std::set<std::string>& examined) {
+    std::string CollectGarbage(const std::set<std::string>& examined, bool activated) {
         if (KeepOldPayloads()) return {};
         auto pair = store_.ReadPair();
         if (!pair) {
@@ -356,15 +356,30 @@ private:
         };
         keep(pair->current);
         if (!product_.KeepsRollback()) {
+            // Forget the rollback before its payload goes, so it never names a missing payload.
+            product_.CollectExtras(context_);
+            bool held = false;
+            if (product_.InUse(context_)) {
+                std::error_code ignored;
+                for (const auto& entry : std::filesystem::directory_iterator(store_.payloads_dir(), ignored)) {
+                    const std::string id = entry.path().filename().string();
+                    if (product_.IsPayloadId(id) && gc.keep_always.insert(id).second) held = true;
+                }
+            }
+            const std::string note =
+                !held       ? std::string()
+                : activated ? "; " + display_ +
+                                  " is open: restart it to use this build, and the next update after "
+                                  "it closes removes the old one"
+                            : "; " + display_ + " is open, so its older build stays until an update after it closes";
             auto report = store_.CollectGarbage(gc);
             if (!report) {
                 Log("[native-updater] warning: cleanup failed: " + report.error().message);
-                return {};
+                return note;
             }
-            product_.CollectExtras(context_);
-            if (report->removed_payloads == 0) return {};
+            if (report->freed_bytes == 0 && report->removed_payloads == 0) return note;
             return "; freed " + std::to_string(report->freed_bytes / kMiB) + " MiB from " +
-                   std::to_string(report->removed_payloads) + " older payload(s)";
+                   std::to_string(report->removed_payloads) + " older payload(s)" + note;
         }
         keep(pair->previous_good);
         const nlohmann::json state = LoadStateOrEmpty(state_path_);

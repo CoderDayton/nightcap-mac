@@ -274,6 +274,13 @@ TEST_F(DarwinSystem, KnowsItsOwnExecutable) {
     ASSERT_NE(name(0), nullptr);
     EXPECT_EQ(name(0), path);
     EXPECT_EQ(name(count), nullptr);
+
+    const auto header = fn<const void* (*)(unsigned)>("_probe_image_header");
+    ASSERT_EQ(reinterpret_cast<std::uintptr_t>(header(0)), linker_->images().front().header_address);
+    std::uint32_t magic = 0;
+    std::memcpy(&magic, header(0), sizeof magic);
+    EXPECT_EQ(magic, 0xfeedfacfu);
+    EXPECT_EQ(header(count), nullptr);
 }
 
 struct HostRoute {

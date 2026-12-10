@@ -6,6 +6,8 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -157,9 +159,30 @@ Id bundle_make(Class cls, std::string path) {
     return self;
 }
 
+// An app keeps its parts under Contents; a framework keeps them at its top.
+std::string contents_dir(const BundleState& b) {
+    const std::string contents = b.path + "/Contents";
+    return access(contents.c_str(), F_OK) == 0 ? contents : b.path;
+}
+std::string resources_dir(const BundleState& b) { return contents_dir(b) + "/Resources"; }
+
 std::string info_path(const BundleState& b) {
-    const std::string contents = b.path + "/Contents/Info.plist";
-    return access(contents.c_str(), F_OK) == 0 ? contents : b.path + "/Info.plist";
+    for (const std::string& path : {contents_dir(b) + "/Info.plist", resources_dir(b) + "/Info.plist"}) {
+        if (access(path.c_str(), F_OK) == 0) return path;
+    }
+    return b.path + "/Info.plist";
+}
+
+// A Mac volume ignores case, so Contents/PlugIns also names a Plugins folder.
+std::string plugins_dir(const BundleState& b) {
+    const std::string contents = contents_dir(b);
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(contents, ec)) {
+        std::string name = entry.path().filename().string();
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (name == "plugins") return entry.path().string();
+    }
+    return contents + "/PlugIns";
 }
 
 Id bundle_info(Id self, Sel) {
@@ -181,12 +204,16 @@ Id bundle_info(Id self, Sel) {
 Id bundle_info_object(Id self, Sel, Id key) { return msg(bundle_info(self, nullptr), "objectForKey:", key); }
 Id bundle_identifier(Id self, Sel) { return bundle_info_object(self, nullptr, constant_string("CFBundleIdentifier")); }
 Id bundle_path(Id self, Sel) { return string_utf8(bundle_of(self).path); }
-Id bundle_resource_path(Id self, Sel) { return string_utf8(bundle_of(self).path + "/Contents/Resources"); }
-Id bundle_frameworks_path(Id self, Sel) { return string_utf8(bundle_of(self).path + "/Contents/Frameworks"); }
+Id bundle_resource_path(Id self, Sel) { return string_utf8(resources_dir(bundle_of(self))); }
+Id bundle_plugins_path(Id self, Sel) { return string_utf8(plugins_dir(bundle_of(self))); }
+Id bundle_frameworks_path(Id self, Sel) { return string_utf8(contents_dir(bundle_of(self)) + "/Frameworks"); }
 Id bundle_executable_path(Id self, Sel) {
     const BundleState& b = bundle_of(self);
     Id name = bundle_info_object(self, nullptr, constant_string("CFBundleExecutable"));
-    if (name != nullptr) return string_utf8(b.path + "/Contents/MacOS/" + utf8_of(name));
+    if (name != nullptr) {
+        const std::string contents = contents_dir(b);
+        return string_utf8((contents == b.path ? b.path : contents + "/MacOS") + "/" + utf8_of(name));
+    }
     std::error_code ec;
     const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
     return ec ? nullptr : string_utf8(exe.string());
@@ -196,11 +223,16 @@ Id bundle_url(Id self, Sel) { return file_url(self, bundle_path(self, nullptr));
 Id bundle_resource_url(Id self, Sel) { return file_url(self, bundle_resource_path(self, nullptr)); }
 Id bundle_frameworks_url(Id self, Sel) { return file_url(self, bundle_frameworks_path(self, nullptr)); }
 Id bundle_executable_url(Id self, Sel) { return file_url(self, bundle_executable_path(self, nullptr)); }
-Id bundle_path_for(Id self, Sel, Id name, Id type) {
-    std::string path = bundle_of(self).path + "/Contents/Resources/" + utf8_of(name);
-    if (type != nullptr) path += "." + utf8_of(type);
+Id bundle_plugins_url(Id self, Sel) { return file_url(self, bundle_plugins_path(self, nullptr)); }
+Id bundle_path_in(Id self, Sel, Id name, Id type, Id directory) {
+    if (name == nullptr) return nullptr;
+    std::string path = resources_dir(bundle_of(self)) + "/";
+    if (directory != nullptr && utf8_of(directory).size() > 0) path += utf8_of(directory) + "/";
+    path += utf8_of(name);
+    if (type != nullptr && utf8_of(type).size() > 0) path += "." + utf8_of(type);
     return access(path.c_str(), F_OK) == 0 ? string_utf8(path) : nullptr;
 }
+Id bundle_path_for(Id self, Sel, Id name, Id type) { return bundle_path_in(self, nullptr, name, type, nullptr); }
 Id bundle_url_for(Id self, Sel, Id name, Id type) {
     Id path = bundle_path_for(self, nullptr, name, type);
     return path == nullptr ? nullptr : url_from_path(utf8_of(path));
@@ -241,6 +273,26 @@ void bundle_dealloc(Id self, Sel) {
 
 }  // namespace
 
+Id known_bundles() {
+    static std::mutex lock;
+    static std::string root;
+    static Id list = nullptr;
+    const std::lock_guard guard(lock);
+    Id main = bundle_main(g_classes.bundle, nullptr);
+    if (list != nullptr && root == bundle_of(main).path) return list;
+    root = bundle_of(main).path;
+    std::vector<Id> found{main};
+    std::vector<std::string> frameworks;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(contents_dir(bundle_of(main)) + "/Frameworks", ec)) {
+        if (entry.path().extension() == ".framework") frameworks.push_back(entry.path().string());
+    }
+    std::sort(frameworks.begin(), frameworks.end());
+    for (std::string& path : frameworks) found.push_back(objc::retain(bundle_make(g_classes.bundle, std::move(path))));
+    list = new_array(found);
+    return list;
+}
+
 Id parse_plist(std::string_view xml) {
     PlistReader reader{xml};
     std::string name = reader.tag();
@@ -260,6 +312,8 @@ void define_bundle() {
                            .method("bundleURL", bundle_url)
                            .method("resourcePath", bundle_resource_path)
                            .method("resourceURL", bundle_resource_url)
+                           .method("builtInPlugInsPath", bundle_plugins_path)
+                           .method("builtInPlugInsURL", bundle_plugins_url)
                            .method("privateFrameworksPath", bundle_frameworks_path)
                            .method("privateFrameworksURL", bundle_frameworks_url)
                            .method("executablePath", bundle_executable_path)
@@ -268,6 +322,7 @@ void define_bundle() {
                            .method("bundleIdentifier", bundle_identifier)
                            .method("objectForInfoDictionaryKey:", bundle_info_object)
                            .method("pathForResource:ofType:", bundle_path_for)
+                           .method("pathForResource:ofType:inDirectory:", bundle_path_in)
                            .method("URLForResource:withExtension:", bundle_url_for)
                            .method("localizedStringForKey:value:table:", bundle_localized)
                            .method("dealloc", bundle_dealloc)

@@ -380,7 +380,8 @@ std::optional<nightcap::diagnostics::SupportWatch> start_support_watch(const nig
 struct Session {
     nightcap::instance::InstanceLock lock;
     // Keeps Settings from clearing the client's cache under it.
-    nightcap::runtime::RobloxDataLock data_lock;
+    // The game's alone; Studio runs beside it without one.
+    std::optional<nightcap::runtime::RobloxDataLock> data_lock;
     nightcap::diagnostics::SessionLog log;
     nightcap::config::Settings settings;
     // What config.yaml itself said at launch, without the environment's overrides.
@@ -919,7 +920,7 @@ bool prepare_trust(const nightcap::runtime::Environment& environment, const nigh
 // uses, and leaves no log behind. Returns nothing when the launch must stop.
 std::optional<Session> start_session(const nightcap::runtime::Environment& environment,
                                      const nightcap::runtime::Paths& paths, bool* headless, const std::string& link,
-                                     bool* forwarded) {
+                                     bool* forwarded, bool studio) {
     const nightcap::config::BootstrapResult bootstrapped =
         nightcap::config::EnsureConfigFile(paths.config_file(), paths.config_file_0x());
     if (!bootstrapped) {
@@ -937,8 +938,10 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     // The updater's test launch runs beside the user's session, on its own lock.
     (void)nightcap::runtime::Paths::EnsureDirectory(paths.state_root());
     const bool canary = nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY");
-    const auto dir =
-        canary ? nightcap::instance::InstanceDir::at(paths.state_root() / "canary") : instance_dir_for(paths);
+    // Studio runs beside the Player, on its own lock, and never takes the Player's links.
+    const auto dir = canary   ? nightcap::instance::InstanceDir::at(paths.state_root() / "canary")
+                     : studio ? nightcap::instance::InstanceDir::at(paths.state_root() / "studio")
+                              : instance_dir_for(paths);
     if (!dir) {
         std::fprintf(stderr, "nightcap: %s\n", dir.error().message.c_str());
         return std::nullopt;
@@ -948,7 +951,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         std::fprintf(stderr, "nightcap: %s\n", lock.error().message.c_str());
         return std::nullopt;
     }
-    if (!lock->owned() && !link.empty() && !canary) {
+    if (!lock->owned() && !link.empty() && !canary && !studio) {
         const nightcap::Result<void> sent = nightcap::instance::send_link(*dir, link);
         if (!sent) {
             std::fprintf(stderr, "nightcap: could not hand the link to the running Nightcap: %s\n",
@@ -1017,12 +1020,15 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     if (!channel && !link.empty()) g_unbrokered_links.push_back(link);
 
     const std::filesystem::path data_lock_path = nightcap::runtime::RobloxDataLockPath(paths);
-    auto data_lock = nightcap::runtime::AcquireRobloxDataLock(data_lock_path, std::chrono::milliseconds(0));
-    if (data_lock && !data_lock->has_value()) {
-        std::fputs("[nightcap] waiting for the Roblox cache clear to finish\n", stderr);
-        data_lock = nightcap::runtime::AcquireRobloxDataLock(data_lock_path, std::chrono::seconds(30));
+    nightcap::Result<std::optional<nightcap::runtime::RobloxDataLock>> data_lock{std::nullopt};
+    if (!studio) {
+        data_lock = nightcap::runtime::AcquireRobloxDataLock(data_lock_path, std::chrono::milliseconds(0));
+        if (data_lock && !data_lock->has_value()) {
+            std::fputs("[nightcap] waiting for the Roblox cache clear to finish\n", stderr);
+            data_lock = nightcap::runtime::AcquireRobloxDataLock(data_lock_path, std::chrono::seconds(30));
+        }
     }
-    if (!data_lock || !data_lock->has_value()) {
+    if (!studio && (!data_lock || !data_lock->has_value())) {
         std::fprintf(stderr, "nightcap: Roblox data is in use%s\n",
                      data_lock ? " by another Nightcap or a cache clear" : (": " + data_lock.error().message).c_str());
         (void)nightcap::desktop::ShowFailureDialog(environment,
@@ -1052,7 +1058,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     }
     return Session{
         std::move(*lock),
-        std::move(**data_lock),
+        std::move(*data_lock),
         std::move(log),
         std::move(settings),
         std::move(launch.file),
@@ -1244,7 +1250,7 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     if (settings.fleasion.enabled) {
         if (settings.fleasion.clear_cache_on_launch) {
             const auto cleared =
-                nightcap::runtime::ClearRobloxCache(session.data_lock, nightcap::runtime::RobloxDataRoot(paths));
+                nightcap::runtime::ClearRobloxCache(*session.data_lock, nightcap::runtime::RobloxDataRoot(paths));
             if (!cleared)
                 std::fprintf(stderr, "[nightcap] Fleasion cache clear: %s\n", cleared.error().message.c_str());
         }
@@ -1414,6 +1420,8 @@ int main(int argc, char** argv, char** envp) {
     }
 #endif
     std::filesystem::path executable = installed ? std::filesystem::path{} : argv[first];
+    // Roblox Studio gets Nightcap's process setup but none of what exists for playing.
+    const bool studio = executable.filename() == "RobloxStudio";
 
     std::optional<Session> session;
     ExitReport exit_report;
@@ -1434,11 +1442,11 @@ int main(int argc, char** argv, char** envp) {
         report_launch_policy(launch_policy);
     } else {
         bool forwarded = false;
-        session = start_session(environment, paths, &headless, link, &forwarded);
+        session = start_session(environment, paths, &headless, link, &forwarded, studio);
         if (!session) return forwarded ? 0 : 1;
         // While this process has one thread, and after the session log takes stderr.
         nightcap::darwin::prepare_metal_drivers();
-        sync_app_menu(environment, paths, session->settings, headless);
+        if (!studio) sync_app_menu(environment, paths, session->settings, headless);
         session->support_watch = start_support_watch(session->log, headless);
         report_launch_policy(launch_policy);
         if (!start_performance(session->settings, performance)) return 1;
@@ -1519,7 +1527,7 @@ int main(int argc, char** argv, char** envp) {
     if (!headless) {
         // A child's windows are not the game's, so only the session keeps geometry.
         std::filesystem::path window_state;
-        if (!child) window_state = paths.state_root() / "window-state.json";
+        if (!child) window_state = paths.state_root() / (studio ? "studio/window-state.json" : "window-state.json");
         nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend(window_state));
     }
     if (session && session->settings.input.controller_deadzone > 0) {
@@ -1543,14 +1551,14 @@ int main(int argc, char** argv, char** envp) {
         nightcap::run::install_inert_crash_reporter(linker.images().front().header_address);
     }
 #ifdef NIGHTCAP_HAS_VR
-    if (session)
+    if (session && !studio)
         session->vr = nightcap::run::StartVr(session->settings.vr, linker.images().front().header_address, headless);
 #else
-    if (session && session->settings.vr.mode != nightcap::config::VrMode::kOff) {
+    if (session && !studio && session->settings.vr.mode != nightcap::config::VrMode::kOff) {
         std::fputs("[vr] this Nightcap was built without VR; starting on the desktop\n", stderr);
     }
 #endif
-    if (session) {
+    if (session && !studio) {
         // The flags Nightcap sets that the client applies only through this patch.
         std::vector<std::string_view> own_flags = nightcap::run::LaunchFlagNames();
 #ifdef NIGHTCAP_HAS_VR
@@ -1569,15 +1577,17 @@ int main(int argc, char** argv, char** envp) {
     if (bundle.extension() == ".app") {
         nightcap::darwin::set_main_bundle_path(bundle.string());
         // Nightcap owns client updates; without its updater the client never replaces its own bundle.
-        nightcap::darwin::set_hidden_files(
-            {(bundle / "Contents/MacOS/RobloxPlayerInstaller.app/Contents/MacOS/RobloxPlayerInstaller").string()});
+        if (!studio) {
+            nightcap::darwin::set_hidden_files(
+                {(bundle / "Contents/MacOS/RobloxPlayerInstaller.app/Contents/MacOS/RobloxPlayerInstaller").string()});
+        }
     }
-    if (session)
+    if (session && !studio)
         nightcap::darwin::set_relaunch_handler(std::filesystem::absolute(executable).string(), keep_relaunch_link);
     if (session) {
-        nightcap::run::install_cookie_storage(environment, paths);
+        if (!studio) nightcap::run::install_cookie_storage(environment, paths);
         // The client's AppStorage, as it finds it: Library under its HOME.
-        if (const char* home = std::getenv("HOME"); home != nullptr && home[0] == '/') {
+        if (const char* home = std::getenv("HOME"); !studio && home != nullptr && home[0] == '/') {
             nightcap::run::restart_on_account_change(
                 std::filesystem::path(home) / "Library/Roblox/LocalStorage/appStorage.json", [] {
                     // The new process must read the sign-in the client just saved.
@@ -1595,8 +1605,8 @@ int main(int argc, char** argv, char** envp) {
         nightcap::darwin::set_browser_handler(nightcap::desktop::OpenInDesktopBrowser);
     }
 #endif
-    if (session && !prepare_client_files(environment, paths, *session, bundle)) return 1;
-    if (session) {
+    if (session && !studio && !prepare_client_files(environment, paths, *session, bundle)) return 1;
+    if (session && !studio) {
         const nightcap::config::GraphicsSettings& graphics = session->settings.graphics;
         nightcap::darwin::set_metal_gpu(graphics.gpu);
         // A scaled world without an upscaler is only the client's blurry stretch.
@@ -1643,8 +1653,8 @@ int main(int argc, char** argv, char** envp) {
                                               bundle / "Contents/Resources/shaders/shaders_metal_osx.pack");
         }
     }
-    if (session) watch_game(session->settings, paths, bundle, headless, game_watch);
-    if (session) {
+    if (session && !studio) watch_game(session->settings, paths, bundle, headless, game_watch);
+    if (session && !studio) {
         auto started =
             nightcap::session::LiveConfig::Start(paths.config_file(), session->settings, session->file_settings,
                                                  [&performance, &game_watch](const nightcap::config::Settings& before,
@@ -1658,13 +1668,13 @@ int main(int argc, char** argv, char** envp) {
         }
     }
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
-    if (session && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);
+    if (session && !studio && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);
 #endif
-    if (session && !headless) nightcap::run::install_title_bar_patch(linker.images().front().header_address);
-    if (session && !headless && nightcap::run::install_back_button(linker.images().front().header_address)) {
+    if (session && !studio && !headless) nightcap::run::install_title_bar_patch(linker.images().front().header_address);
+    if (session && !studio && !headless && nightcap::run::install_back_button(linker.images().front().header_address)) {
         nightcap::darwin::appkit::set_back_action(&nightcap::run::press_back_button);
     }
-    if (session && session->settings.assets.overlay) {
+    if (session && !studio && session->settings.assets.overlay) {
         const std::filesystem::path resources = bundle / "Contents/Resources";
         nightcap::run::install_legacy_content_hook(
             linker.images().front().header_address, [&resources](std::string_view content_path) {
@@ -1682,7 +1692,7 @@ int main(int argc, char** argv, char** envp) {
         nightcap::darwin::StartMemoryReport(static_cast<unsigned>(std::strtoul(report, nullptr, 10)));
     }
 #ifdef NIGHTCAP_HAS_SKY_PACK
-    if (session && session->settings.assets.overlay) {
+    if (session && !studio && session->settings.assets.overlay) {
         if (nightcap::settings::HasCustomSky(paths.asset_overlay_dir())) {
             nightcap::run::install_sky_hook(linker.images().front().header_address);
         }
