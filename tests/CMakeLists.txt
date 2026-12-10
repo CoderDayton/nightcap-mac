@@ -48,6 +48,7 @@ add_executable(darwin_test
   darwin/bundle_test.cc
   darwin/url_test.cc
   darwin/string_test.cc
+  darwin/locale_test.cc
   darwin/foundation_test.cc
   darwin/dl_test.cc
   darwin/event_test.cc
@@ -253,6 +254,11 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${corefoundation_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/string_probe")
   add_dependencies(darwin_test darwin_fixture_string_probe)
+  nightcap_macho_fixture(darwin_fixture_locale_probe
+    SOURCES darwin/fixtures/locale_probe.c
+    LINK "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/locale_probe")
+  add_dependencies(darwin_test darwin_fixture_locale_probe)
   set(coregraphics_tbd "${fixture_dir}/CoreGraphics.tbd")
   add_custom_command(
     OUTPUT "${coregraphics_tbd}"

@@ -3,13 +3,20 @@
 
 // NSLocale, NSTimeZone, NSUserDefaults and NSOrderedSet.
 
+#include <langinfo.h>
+#include <locale.h>
+
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <algorithm>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <map>
+#include <memory>
 #include <mutex>
+#include <optional>
 
 #include "fnd_string.h"
 
@@ -31,6 +38,113 @@ std::string locale_identifier() {
     return "en_US";
 }
 
+// A strftime pattern from the locale database as a TR35 pattern; letters outside a field are quoted.
+std::string tr35_from_strftime(std::string_view pattern, locale_t loc, int depth = 0) {
+    std::string out, literal;
+    const auto flush = [&] {
+        if (literal.empty()) return;
+        const bool letters = std::any_of(literal.begin(), literal.end(), [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '\'';
+        });
+        if (letters) {
+            out += '\'';
+            for (char c : literal) out += c == '\'' ? std::string("''") : std::string(1, c);
+            out += '\'';
+        } else {
+            out += literal;
+        }
+        literal.clear();
+    };
+    for (std::size_t i = 0; i < pattern.size(); ++i) {
+        if (pattern[i] != '%' || i + 1 == pattern.size()) {
+            literal += pattern[i];
+            continue;
+        }
+        char field = pattern[++i];
+        while ((field == 'E' || field == 'O' || field == '-' || field == '_' || field == '0') && i + 1 < pattern.size())
+            field = pattern[++i];
+        static const std::map<char, const char*> simple{
+            {'d', "dd"},  {'e', "d"},        {'m', "MM"},    {'y', "yy"},       {'Y', "y"},      {'b', "MMM"},
+            {'h', "MMM"}, {'B', "MMMM"},     {'a', "EEE"},   {'A', "EEEE"},     {'H', "HH"},     {'k', "H"},
+            {'I', "hh"},  {'l', "h"},        {'M', "mm"},    {'S', "ss"},       {'p', "a"},      {'P', "a"},
+            {'Z', "zzz"}, {'T', "HH:mm:ss"}, {'R', "HH:mm"}, {'D', "MM/dd/yy"}, {'F', "y-MM-dd"}};
+        flush();
+        if (field == 'r' && depth == 0) {
+            out += tr35_from_strftime(nl_langinfo_l(T_FMT_AMPM, loc), loc, depth + 1);
+        } else if (field == 'n' || field == 't') {
+            out += ' ';
+        } else if (field == '%') {
+            literal += '%';
+        } else if (const auto known = simple.find(field); known != simple.end()) {
+            out += known->second;
+        }
+    }
+    flush();
+    return out;
+}
+
+// Quotation marks are not in the C library's database; these follow CLDR for the languages that differ from English.
+void set_quotes(LocaleFacts& facts, std::string_view language) {
+    struct Quotes {
+        const char *language, *begin, *end, *alt_begin, *alt_end;
+    };
+    static constexpr Quotes kTable[] = {
+        {"de", "\u201e", "\u201c", "\u201a", "\u2018"}, {"fr", "\u00ab", "\u00bb", "\u201c", "\u201d"},
+        {"es", "\u00ab", "\u00bb", "\u201c", "\u201d"}, {"it", "\u00ab", "\u00bb", "\u201c", "\u201d"},
+        {"ru", "\u00ab", "\u00bb", "\u201e", "\u201c"}, {"pl", "\u201e", "\u201d", "\u00ab", "\u00bb"},
+        {"ja", "\u300c", "\u300d", "\u300e", "\u300f"}, {"sv", "\u201d", "\u201d", "\u2019", "\u2019"},
+    };
+    for (const Quotes& q : kTable) {
+        if (language == q.language) {
+            facts.quote_begin = q.begin, facts.quote_end = q.end;
+            facts.alt_quote_begin = q.alt_begin, facts.alt_quote_end = q.alt_end;
+        }
+    }
+}
+
+LocaleFacts read_facts(const std::string& identifier) {
+    LocaleFacts facts;
+    facts.language_name = "English";
+    facts.territory_name = "United States";
+    std::string name = identifier;
+    std::replace(name.begin(), name.end(), '-', '_');
+    locale_t loc = newlocale(LC_ALL_MASK, (name + ".UTF-8").c_str(), nullptr);
+    if (loc == nullptr) loc = newlocale(LC_ALL_MASK, name.c_str(), nullptr);
+    if (loc == nullptr) return facts;
+    const auto item = [loc](nl_item which) { return std::string(nl_langinfo_l(which, loc)); };
+    // The C and POSIX locales leave these empty; the en_US defaults stand for them.
+    const auto set_text = [](std::string& field, std::string value) {
+        if (!value.empty()) field = std::move(value);
+    };
+    set_text(facts.decimal, item(RADIXCHAR));
+    set_text(facts.grouping, item(THOUSEP));
+    // CRNCYSTR starts with '-' when the symbol goes first, '+' after, '.' in place of the decimal point.
+    const std::string currency = item(CRNCYSTR);
+    if (currency.size() > 1) {
+        facts.currency_first = currency[0] != '+';
+        facts.currency_symbol = currency.substr(1);
+    }
+    std::string code = item(__INT_CURR_SYMBOL);
+    code.erase(std::find_if(code.rbegin(), code.rend(), [](char c) { return c != ' '; }).base(), code.end());
+    if (!code.empty()) facts.currency_code = code;
+    facts.currency_spaced = item(__P_SEP_BY_SPACE)[0] == 1;
+    facts.metric = item(_NL_MEASUREMENT_MEASUREMENT)[0] != 2;
+    // first_weekday counts from week_1stday's day: 1997-11-30 is a Sunday, 1997-12-01 a Monday.
+    const int weekday = static_cast<unsigned char>(item(_NL_TIME_FIRST_WEEKDAY)[0]);
+    const auto week_start =
+        static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(nl_langinfo_l(_NL_TIME_WEEK_1STDAY, loc)));
+    if (weekday >= 1 && weekday <= 7) facts.first_weekday = (weekday - 1 + (week_start == 19971201 ? 1 : 0)) % 7 + 1;
+    // Native names, as a Mac shows them: "English", "Deutsch".
+    set_text(facts.language_name, item(_NL_ADDRESS_LANG_NAME));
+    set_text(facts.territory_name, item(_NL_ADDRESS_COUNTRY_NAME));
+    facts.short_date = tr35_from_strftime(item(D_FMT), loc);
+    facts.time = tr35_from_strftime(item(T_FMT), loc);
+    facts.day_first = facts.short_date.find('d') < facts.short_date.find('M');
+    set_quotes(facts, std::string_view(name).substr(0, name.find('_')));
+    freelocale(loc);
+    return facts;
+}
+
 Id locale_current(Class cls, Sel) {
     static Id instance = make_instance(cls);
     return instance;
@@ -47,6 +161,20 @@ Id locale_object_for_key(Id self, Sel, Id key) {
     if (name == "kCFLocaleCountryCodeKey") return locale_country(self, nullptr);
     if (name == "kCFLocaleLanguageCodeKey") return locale_language(self, nullptr);
     if (name == "kCFLocaleIdentifierKey") return locale_identifier_get(self, nullptr);
+    const std::string identifier = locale_identifier();
+    const LocaleFacts& facts = locale_facts(identifier);
+    static const std::map<std::string, std::string LocaleFacts::*, std::less<>> kText{
+        {"kCFLocaleDecimalSeparatorKey", &LocaleFacts::decimal},
+        {"kCFLocaleGroupingSeparatorKey", &LocaleFacts::grouping},
+        {"kCFLocaleCurrencySymbolKey", &LocaleFacts::currency_symbol},
+        {"kCFLocaleCurrencyCodeKey", &LocaleFacts::currency_code},
+        {"kCFLocaleQuotationBeginDelimiterKey", &LocaleFacts::quote_begin},
+        {"kCFLocaleQuotationEndDelimiterKey", &LocaleFacts::quote_end},
+        {"kCFLocaleAlternateQuotationBeginDelimiterKey", &LocaleFacts::alt_quote_begin},
+        {"kCFLocaleAlternateQuotationEndDelimiterKey", &LocaleFacts::alt_quote_end}};
+    if (const auto text = kText.find(name); text != kText.end()) return string_utf8(facts.*(text->second));
+    if (name == "kCFLocaleMeasurementSystemKey") return string_utf8(facts.metric ? "Metric" : "U.S.");
+    if (name == "kCFLocaleUsesMetricSystemKey") return boolean_object(facts.metric);
     return nullptr;
 }
 
@@ -242,6 +370,114 @@ void defaults_register(Id, Sel, Id dictionary) {
     }
 }
 
+// ---- NSCalendar: the Gregorian calendar of the current locale.
+
+Id calendar_current(Class cls, Sel) {
+    static Id instance = make_instance(cls);
+    return instance;
+}
+std::uint64_t calendar_first_weekday(Id, Sel) {
+    const std::string identifier = locale_identifier();
+    return static_cast<std::uint64_t>(locale_facts(identifier).first_weekday);
+}
+Id calendar_identifier(Id, Sel) { return constant_string("gregorian"); }
+Id calendar_locale(Id, Sel) { return cmsg(objc::class_named("NSLocale"), "currentLocale"); }
+
+// ---- NSNumberFormatter: the no-style, decimal, currency and percent styles, with the locale's separators.
+
+enum NumberStyle : std::uint64_t { kPlain = 0, kDecimal = 1, kCurrency = 2, kPercent = 3 };
+
+struct NumberFormat {
+    std::uint64_t style = kPlain;
+    Id locale = nullptr;  // retained; nil means the current locale
+    std::optional<std::string> currency_symbol;
+};
+
+NumberFormat& number_format_of(Id self) {
+    if (state_slot(self) == nullptr) state_slot(self) = new NumberFormat;
+    return *state<NumberFormat>(self);
+}
+
+std::string grouped(const std::string& digits, const std::string& separator) {
+    std::string out;
+    for (std::size_t i = 0; i < digits.size(); ++i) {
+        if (i != 0 && (digits.size() - i) % 3 == 0) out += separator;
+        out += digits[i];
+    }
+    return out;
+}
+
+std::string format_number(const NumberFormat& f, double value) {
+    Id identifier = f.locale != nullptr ? msg(f.locale, "localeIdentifier") : nullptr;
+    const std::string name = identifier != nullptr ? utf8_of(identifier) : locale_identifier();
+    const LocaleFacts& facts = locale_facts(name);
+    if (std::isnan(value)) return "NaN";
+    if (f.style == kPercent) value *= 100;
+    const bool negative = std::signbit(value) && value != 0;
+    const int fraction = f.style == kCurrency ? 2 : f.style == kDecimal ? 3 : 0;
+    char buffer[512];
+    std::snprintf(buffer, sizeof buffer, "%.*f", fraction, std::fabs(value));
+    std::string text = buffer;
+    if (text == "inf") return negative ? "-\u221e" : "\u221e";
+    std::string whole = text.substr(0, text.find('.'));
+    std::string part = text.find('.') == std::string::npos ? "" : text.substr(text.find('.') + 1);
+    if (f.style == kDecimal) {
+        while (!part.empty() && part.back() == '0') part.pop_back();
+    }
+    std::string number = f.style == kPlain ? whole : grouped(whole, facts.grouping);
+    if (!part.empty()) number += facts.decimal + part;
+    if (f.style == kPercent) number += "%";
+    if (f.style == kCurrency) {
+        const std::string symbol = f.currency_symbol.value_or(facts.currency_symbol);
+        const std::string gap = facts.currency_spaced ? "\u00a0" : "";
+        number = facts.currency_first ? symbol + gap + number : number + gap + symbol;
+    }
+    return negative && number.find_first_of("123456789") != std::string::npos ? "-" + number : number;
+}
+
+Id number_format_init(Id self, Sel) {
+    number_format_of(self);
+    return self;
+}
+void number_format_dealloc(Id self, Sel) {
+    if (NumberFormat* f = state<NumberFormat>(self)) {
+        if (f->locale != nullptr) objc::release(f->locale);
+        delete f;
+    }
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
+std::uint64_t number_format_style(Id self, Sel) { return number_format_of(self).style; }
+void number_format_set_style(Id self, Sel, std::uint64_t style) { number_format_of(self).style = style; }
+Id number_format_locale(Id self, Sel) {
+    Id locale = number_format_of(self).locale;
+    return locale != nullptr ? locale : cmsg(objc::class_named("NSLocale"), "currentLocale");
+}
+void number_format_set_locale(Id self, Sel, Id locale) {
+    NumberFormat& f = number_format_of(self);
+    if (locale != nullptr) objc::retain(locale);
+    if (f.locale != nullptr) objc::release(f.locale);
+    f.locale = locale;
+}
+Id number_format_currency(Id self, Sel) {
+    const NumberFormat& f = number_format_of(self);
+    if (f.currency_symbol) return string_utf8(*f.currency_symbol);
+    Id identifier = f.locale != nullptr ? msg(f.locale, "localeIdentifier") : nullptr;
+    const std::string name = identifier != nullptr ? utf8_of(identifier) : locale_identifier();
+    return string_utf8(locale_facts(name).currency_symbol);
+}
+void number_format_set_currency(Id self, Sel, Id symbol) {
+    NumberFormat& f = number_format_of(self);
+    if (symbol == nullptr)
+        f.currency_symbol.reset();
+    else
+        f.currency_symbol = utf8_of(symbol);
+}
+Id number_format_string(Id self, Sel, Id number) {
+    if (number == nullptr || !is_kind(number, g_classes.number)) return nullptr;
+    return string_utf8(format_number(number_format_of(self), msg<double>(number, "doubleValue")));
+}
+
 // ---- NSOrderedSet: an array that refuses duplicates.
 
 Id items_of(Id self) { return static_cast<Id>(state_slot(self)); }
@@ -286,6 +522,17 @@ void ordered_remove(Id self, Sel, Id object) { msg<void>(items_of(self), "remove
 void ordered_remove_all(Id self, Sel) { msg<void>(items_of(self), "removeAllObjects"); }
 
 }  // namespace
+
+std::string current_locale_identifier() { return locale_identifier(); }
+
+const LocaleFacts& locale_facts(const std::string& identifier) {
+    static std::mutex lock;
+    static std::map<std::string, std::unique_ptr<LocaleFacts>> cache;
+    const std::lock_guard guard(lock);
+    std::unique_ptr<LocaleFacts>& facts = cache[identifier];
+    if (facts == nullptr) facts = std::make_unique<LocaleFacts>(read_facts(identifier));
+    return *facts;
+}
 
 void define_misc() {
     Class root = &objc::g_nsobject_class;
@@ -346,6 +593,25 @@ void define_misc() {
         .method("dictionaryRepresentation", defaults_representation)
         .method("registerDefaults:", defaults_register)
         .finish();
+    Builder("NSCalendar", root)
+        .cmethod("currentCalendar", calendar_current)
+        .cmethod("autoupdatingCurrentCalendar", calendar_current)
+        .method("firstWeekday", calendar_first_weekday)
+        .method("calendarIdentifier", calendar_identifier)
+        .method("locale", calendar_locale)
+        .finish();
+    Builder("NSNumberFormatter", root)
+        .ivar("_impl")
+        .method("init", number_format_init)
+        .method("dealloc", number_format_dealloc)
+        .method("numberStyle", number_format_style)
+        .method("setNumberStyle:", number_format_set_style)
+        .method("locale", number_format_locale)
+        .method("setLocale:", number_format_set_locale)
+        .method("currencySymbol", number_format_currency)
+        .method("setCurrencySymbol:", number_format_set_currency)
+        .method("stringFromNumber:", number_format_string)
+        .finish();
     Class ordered = Builder("NSOrderedSet", root)
                         .ivar("_impl")
                         .cmethod("orderedSet", ordered_make)
@@ -371,5 +637,10 @@ void define_misc() {
 }
 
 Id user_defaults_object(Id key) { return defaults_object(nullptr, nullptr, key); }
+void user_defaults_set(Id key, Id value) { defaults_set(nullptr, nullptr, value, key); }
+Id user_defaults_keys() {
+    const std::lock_guard guard(g_defaults_lock);
+    return msg(defaults_store(), "allKeys");
+}
 
 }  // namespace nightcap::darwin::fnd

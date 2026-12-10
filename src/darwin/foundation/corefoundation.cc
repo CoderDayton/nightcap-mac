@@ -6,6 +6,7 @@
 // so most functions send one message. Functions named Create or Copy return
 // an owned reference; the rest return borrowed ones.
 
+#include <chrono>
 #include <cwctype>
 #include <fstream>
 #include <map>
@@ -512,7 +513,23 @@ Id cf_number_create(void*, CFIndex type, const void* value) {
     default: return nullptr;
     }
 }
-
+// The stored type, as CF names it: unsigned values move up to the next signed size.
+CFIndex cf_number_type(Id number) {
+    switch (msg<const char*>(number, "objCType")[0]) {
+    case 'c': return 1;
+    case 's':
+    case 'C': return 2;
+    case 'i':
+    case 'S': return 3;
+    case 'f': return 5;
+    case 'd': return 6;
+    default: return 4;
+    }
+}
+bool cf_number_is_float(Id number) {
+    const CFIndex type = cf_number_type(number);
+    return type == 5 || type == 6;
+}
 bool cf_number_value(Id number, CFIndex type, void* out) {
     const bool floating =
         msg<const char*>(number, "objCType")[0] == 'd' || msg<const char*>(number, "objCType")[0] == 'f';
@@ -696,7 +713,26 @@ std::uint32_t cf_bundle_version_number(Id bundle) {
 }
 
 Id cf_preferences_value(Id key, Id) { return cf_retain(user_defaults_object(key)); }
-
+// One preference store for every application, user and host.
+Id cf_preferences_copy(Id key, Id, Id, Id) { return cf_retain(user_defaults_object(key)); }
+void cf_preferences_set(Id key, Id value, Id, Id, Id) {
+    if (key != nullptr) user_defaults_set(key, value);
+}
+void cf_preferences_set_many(Id to_set, Id to_remove, Id, Id, Id) {
+    if (to_set != nullptr) {
+        if (const auto* keys = array_items(msg(to_set, "allKeys"))) {
+            for (Id key : *keys) user_defaults_set(key, msg(to_set, "objectForKey:", key));
+        }
+    }
+    if (const auto* keys = to_remove != nullptr ? array_items(to_remove) : nullptr) {
+        for (Id key : *keys) user_defaults_set(key, nullptr);
+    }
+}
+Id cf_preferences_keys(Id, Id, Id) {
+    Id keys = user_defaults_keys();
+    return keys == nullptr || msg<std::uint64_t>(keys, "count") == 0 ? nullptr : owned(keys);
+}
+bool cf_preferences_sync(Id, Id, Id) { return true; }
 bool cf_preferences_bool(Id key, Id, bool* valid) {
     Id value = user_defaults_object(key);
     if (valid != nullptr) *valid = value != nullptr;
@@ -716,7 +752,101 @@ Id cf_system_version_dictionary() {
 }
 
 Id cf_locale_system() { return cmsg(objc::class_named("NSLocale"), "systemLocale"); }
+Id cf_locale_current() { return owned(cmsg(objc::class_named("NSLocale"), "currentLocale")); }
+Id cf_locale_identifier(Id locale) {
+    Id identifier = locale == nullptr ? nullptr : msg(locale, "localeIdentifier");
+    return identifier == nullptr ? nullptr : constant_string(utf8_pointer(identifier));
+}
+// Get results are not the caller's: strings are kept for the process, one per text.
+Id cf_locale_value(Id locale, Id key) {
+    Id value = locale == nullptr ? nullptr : msg(locale, "objectForKey:", key);
+    return value != nullptr && is_string(value) ? constant_string(utf8_pointer(value)) : value;
+}
+// Names the locale's own identifier, language or country; other values have no name here.
+Id cf_locale_display_name(Id, Id, Id value) {
+    if (value == nullptr || !is_string(value)) return nullptr;
+    const std::string identifier = fnd::current_locale_identifier();
+    const fnd::LocaleFacts& facts = fnd::locale_facts(identifier);
+    const std::string text = utf8_of(value);
+    const std::size_t underscore = identifier.find('_');
+    std::string name;
+    if (text == identifier)
+        name = facts.language_name + (facts.territory_name.empty() ? "" : " (" + facts.territory_name + ")");
+    else if (text == identifier.substr(0, underscore))
+        name = facts.language_name;
+    else if (underscore != std::string::npos && text == identifier.substr(underscore + 1))
+        name = facts.territory_name;
+    return name.empty() ? nullptr : owned_new(new_string_utf8(name));
+}
 
+// ---- Dates, calendars and formatters. An absolute time counts seconds from 2001-01-01 UTC.
+
+constexpr double kSince1970 = 978307200.0;
+double cf_absolute_now() {
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+    return std::chrono::duration<double>(now).count() - kSince1970;
+}
+Id cf_date_create(void*, double at) {
+    return owned(cmsg(g_classes.date, "dateWithTimeIntervalSinceReferenceDate:", at));
+}
+double cf_date_time(Id date) { return date == nullptr ? 0 : msg<double>(date, "timeIntervalSinceReferenceDate"); }
+Id cf_calendar_current() { return owned(cmsg(objc::class_named("NSCalendar"), "currentCalendar")); }
+CFIndex cf_calendar_first_weekday(Id calendar) {
+    return calendar == nullptr ? 1 : static_cast<CFIndex>(msg<std::uint64_t>(calendar, "firstWeekday"));
+}
+
+Id cf_date_formatter_create(void*, Id locale, CFIndex date_style, CFIndex time_style) {
+    Id formatter = msg(cmsg(objc::class_named("NSDateFormatter"), "alloc"), "init");
+    if (locale != nullptr) msg<void>(formatter, "setLocale:", locale);
+    msg<void>(formatter, "setDateStyle:", static_cast<std::uint64_t>(date_style));
+    msg<void>(formatter, "setTimeStyle:", static_cast<std::uint64_t>(time_style));
+    return formatter;
+}
+Id cf_date_formatter_format(Id formatter) {
+    Id format = formatter == nullptr ? nullptr : msg(formatter, "dateFormat");
+    return format == nullptr ? nullptr : constant_string(utf8_pointer(format));
+}
+Id cf_date_formatter_string(void*, Id formatter, Id date) {
+    Id text = msg(formatter, "stringFromDate:", date);
+    return text == nullptr ? nullptr : owned(text);
+}
+Id cf_date_formatter_property(Id formatter, Id key) {
+    static const std::map<std::string, const char*, std::less<>> kSelectors{
+        {"kCFDateFormatterMonthSymbolsKey", "monthSymbols"},
+        {"kCFDateFormatterShortMonthSymbolsKey", "shortMonthSymbols"},
+        {"kCFDateFormatterStandaloneMonthSymbolsKey", "standaloneMonthSymbols"},
+        {"kCFDateFormatterShortStandaloneMonthSymbolsKey", "shortStandaloneMonthSymbols"},
+        {"kCFDateFormatterWeekdaySymbolsKey", "weekdaySymbols"},
+        {"kCFDateFormatterShortWeekdaySymbolsKey", "shortWeekdaySymbols"},
+        {"kCFDateFormatterAMSymbolKey", "AMSymbol"},
+        {"kCFDateFormatterPMSymbolKey", "PMSymbol"}};
+    if (formatter == nullptr || key == nullptr) return nullptr;
+    const auto selector = kSelectors.find(utf8_of(key));
+    return selector == kSelectors.end() ? nullptr : owned(msg(formatter, selector->second));
+}
+
+Id cf_number_formatter_create(void*, Id locale, CFIndex style) {
+    Id formatter = msg(cmsg(objc::class_named("NSNumberFormatter"), "alloc"), "init");
+    if (locale != nullptr) msg<void>(formatter, "setLocale:", locale);
+    msg<void>(formatter, "setNumberStyle:", static_cast<std::uint64_t>(style));
+    return formatter;
+}
+void cf_number_formatter_set(Id formatter, Id key, Id value) {
+    if (formatter != nullptr && key != nullptr && utf8_of(key) == "kCFNumberFormatterCurrencySymbolKey")
+        msg<void>(formatter, "setCurrencySymbol:", value);
+}
+Id cf_number_formatter_string(void*, Id formatter, Id number) {
+    Id text = msg(formatter, "stringFromNumber:", number);
+    return text == nullptr ? nullptr : owned(text);
+}
+Id cf_number_create(void*, CFIndex type, const void* value);
+Id cf_number_formatter_value(void*, Id formatter, CFIndex type, const void* value) {
+    Id number = cf_number_create(nullptr, type, value);
+    if (number == nullptr) return nullptr;
+    Id text = cf_number_formatter_string(nullptr, formatter, number);
+    objc::release(number);
+    return text;
+}
 Id cf_time_zone_default() { return owned(cmsg(objc::class_named("NSTimeZone"), "defaultTimeZone")); }
 Id cf_time_zone_name(Id zone) { return owned(msg(zone, "name")); }
 
@@ -799,6 +929,7 @@ Callbacks g_type_callbacks;
 void* g_allocator_default = &g_type_callbacks;
 void* g_allocator_null = &g_allocator_default;
 double g_version_number = 2202.0;
+double g_since_1970 = kSince1970;
 
 std::map<std::string, Id>& cf_constants() {
     static std::map<std::string, Id> table;
@@ -884,7 +1015,29 @@ loader::HostLibrary make_corefoundation() {
              {"_kCFRunLoopDefaultMode", "kCFRunLoopDefaultMode"},
              {"_NSRunLoopCommonModes", "kCFRunLoopCommonModes"},
              {"_NSLocaleCountryCode", "kCFLocaleCountryCodeKey"},
-
+             {"_kCFLocaleDecimalSeparator", "kCFLocaleDecimalSeparatorKey"},
+             {"_kCFLocaleGroupingSeparator", "kCFLocaleGroupingSeparatorKey"},
+             {"_kCFLocaleCurrencySymbol", "kCFLocaleCurrencySymbolKey"},
+             {"_kCFLocaleCurrencyCode", "kCFLocaleCurrencyCodeKey"},
+             {"_kCFLocaleMeasurementSystem", "kCFLocaleMeasurementSystemKey"},
+             {"_kCFLocaleQuotationBeginDelimiterKey", "kCFLocaleQuotationBeginDelimiterKey"},
+             {"_kCFLocaleQuotationEndDelimiterKey", "kCFLocaleQuotationEndDelimiterKey"},
+             {"_kCFLocaleAlternateQuotationBeginDelimiterKey", "kCFLocaleAlternateQuotationBeginDelimiterKey"},
+             {"_kCFLocaleAlternateQuotationEndDelimiterKey", "kCFLocaleAlternateQuotationEndDelimiterKey"},
+             {"_kCFDateFormatterMonthSymbols", "kCFDateFormatterMonthSymbolsKey"},
+             {"_kCFDateFormatterShortMonthSymbols", "kCFDateFormatterShortMonthSymbolsKey"},
+             {"_kCFDateFormatterStandaloneMonthSymbols", "kCFDateFormatterStandaloneMonthSymbolsKey"},
+             {"_kCFDateFormatterShortStandaloneMonthSymbols", "kCFDateFormatterShortStandaloneMonthSymbolsKey"},
+             {"_kCFDateFormatterWeekdaySymbols", "kCFDateFormatterWeekdaySymbolsKey"},
+             {"_kCFDateFormatterShortWeekdaySymbols", "kCFDateFormatterShortWeekdaySymbolsKey"},
+             {"_kCFDateFormatterAMSymbol", "kCFDateFormatterAMSymbolKey"},
+             {"_kCFDateFormatterPMSymbol", "kCFDateFormatterPMSymbolKey"},
+             {"_kCFNumberFormatterCurrencySymbol", "kCFNumberFormatterCurrencySymbolKey"},
+             {"_kCFPreferencesAnyApplication", "kCFPreferencesAnyApplication"},
+             {"_kCFPreferencesAnyHost", "kCFPreferencesAnyHost"},
+             {"_kCFPreferencesAnyUser", "kCFPreferencesAnyUser"},
+             {"_kCFPreferencesCurrentHost", "kCFPreferencesCurrentHost"},
+             {"_kCFPreferencesCurrentUser", "kCFPreferencesCurrentUser"},
              {"_NSURLVolumeAvailableCapacityForImportantUsageKey", "NSURLVolumeAvailableCapacityForImportantUsageKey"},
              // CF's URL keys are the same strings as Foundation's.
              {"_kCFURLNameKey", "NSURLNameKey"},
@@ -1006,7 +1159,31 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFPreferencesCopyAppValue", &cf_preferences_value);
     define(library, "_CFPreferencesGetAppBooleanValue", &cf_preferences_bool);
     define(library, "_CFLocaleGetSystem", &cf_locale_system);
-
+    define(library, "_CFLocaleCopyCurrent", &cf_locale_current);
+    define(library, "_CFLocaleGetIdentifier", &cf_locale_identifier);
+    define(library, "_CFLocaleGetValue", &cf_locale_value);
+    define(library, "_CFLocaleCopyDisplayNameForPropertyValue", &cf_locale_display_name);
+    define(library, "_kCFAbsoluteTimeIntervalSince1970", &g_since_1970);
+    define(library, "_CFAbsoluteTimeGetCurrent", &cf_absolute_now);
+    define(library, "_CFDateCreate", &cf_date_create);
+    define(library, "_CFDateGetAbsoluteTime", &cf_date_time);
+    define(library, "_CFCalendarCopyCurrent", &cf_calendar_current);
+    define(library, "_CFCalendarGetFirstWeekday", &cf_calendar_first_weekday);
+    define(library, "_CFDateFormatterCreate", &cf_date_formatter_create);
+    define(library, "_CFDateFormatterGetFormat", &cf_date_formatter_format);
+    define(library, "_CFDateFormatterCreateStringWithDate", &cf_date_formatter_string);
+    define(library, "_CFDateFormatterCopyProperty", &cf_date_formatter_property);
+    define(library, "_CFNumberFormatterCreate", &cf_number_formatter_create);
+    define(library, "_CFNumberFormatterSetProperty", &cf_number_formatter_set);
+    define(library, "_CFNumberFormatterCreateStringWithNumber", &cf_number_formatter_string);
+    define(library, "_CFNumberFormatterCreateStringWithValue", &cf_number_formatter_value);
+    define(library, "_CFNumberGetType", &cf_number_type);
+    define(library, "_CFNumberIsFloatType", &cf_number_is_float);
+    define(library, "_CFPreferencesCopyValue", &cf_preferences_copy);
+    define(library, "_CFPreferencesSetValue", &cf_preferences_set);
+    define(library, "_CFPreferencesSetMultiple", &cf_preferences_set_many);
+    define(library, "_CFPreferencesCopyKeyList", &cf_preferences_keys);
+    define(library, "_CFPreferencesSynchronize", &cf_preferences_sync);
     define(library, "__CFCopySystemVersionDictionary", &cf_system_version_dictionary);
     define(library, "_CFTimeZoneCopyDefault", &cf_time_zone_default);
     define(library, "_CFTimeZoneGetName", &cf_time_zone_name);

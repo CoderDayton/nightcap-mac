@@ -232,11 +232,28 @@ Id new_url_from_path(const std::string& path);
 [[gnu::always_inline]] inline Id url_from_path(const std::string& path) { return keep(new_url_from_path(path)); }
 Id search_path(std::int64_t directory);
 Id parse_plist(std::string_view xml);
+// A locale the system has not generated reads as en_US.
+struct LocaleFacts {
+    std::string decimal = ".", grouping = ",";
+    std::string currency_symbol = "$", currency_code = "USD";
+    bool currency_first = true, currency_spaced = false;
+    bool metric = false;
+    int first_weekday = 1;  // 1 is Sunday
+    std::string quote_begin = "“", quote_end = "”", alt_quote_begin = "‘", alt_quote_end = "’";
+    std::string language_name, territory_name;
+    // TR35 patterns for the short date, and the time with seconds.
+    std::string short_date = "M/d/yy", time = "h:mm:ss a";
+    bool day_first = false;
+};
+std::string current_locale_identifier();
+const LocaleFacts& locale_facts(const std::string& identifier);
 // An autoreleased NSError with its description.
 Id make_nserror(const char* domain, std::int64_t code, const std::string& text);
 // The main bundle, then each framework inside it; never freed.
 Id known_bundles();
 Id user_defaults_object(Id key);
+void user_defaults_set(Id key, Id value);  // nil value removes the key
+Id user_defaults_keys();
 
 // Run loops. A loop is an NSRunLoop; a source is created from a CFRunLoopSourceContext.
 Id runloop_current();
