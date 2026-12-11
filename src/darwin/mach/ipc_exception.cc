@@ -55,7 +55,7 @@ std::atomic<std::uint32_t> g_armed{0};
 
 // On macOS a faulting thread waits as long as its handler takes. Here raising allocates and locks, and a
 // thread that faulted holding malloc's lock would wait forever, so the wait has an end.
-constexpr int kAnswerSeconds = 10;
+std::atomic<int> g_answer_seconds{10};
 
 struct Fault {
     int type = 0;
@@ -69,9 +69,10 @@ struct Fault {
 struct Raiser {
     sem_t start, done;
     std::atomic<bool> running{false};
-    std::atomic<bool> busy{false};
-    std::atomic<bool> stuck{false};  // a raise outlived its wait, so later faults don't wait on it
-    std::atomic<pid_t> tid{0};       // the raiser's own: a fault there has nothing to raise it
+    // A raise its thread stopped waiting for is abandoned; the raiser frees itself when that raise ends.
+    enum Phase : int { kIdle, kRaising, kAnswered, kAbandoned };
+    std::atomic<int> phase{kIdle};
+    std::atomic<pid_t> tid{0};  // the raiser's own: a fault there has nothing to raise it
     Fault fault;
 };
 
@@ -184,7 +185,9 @@ Return raise_to(Lock& lock, const Slot& slot, Name thread, Fault& fault) {
 
 Return triage(Fault& fault) {
     Lock lock(space().mutex);
-    const Name thread = mach::thread_port(fault.tid);
+    // A name made here only for the request goes with it: the thread never asked for one.
+    const Name named = mach::find_thread_port(fault.tid);
+    const Name thread = named != 0 ? named : mach::thread_port(fault.tid);
     // Copies, so a handler that changes the ports while it runs doesn't change this order.
     const auto type = static_cast<std::size_t>(fault.type);
     std::vector<Slot> order;
@@ -193,11 +196,14 @@ Return triage(Fault& fault) {
     }
     order.push_back(targets().task[type]);
     order.push_back(targets().host[type]);
+    Return result = abi::DARWIN_KERN_FAILURE;
     for (const Slot& slot : order) {
         if (!slot.port || slot.port->dead) continue;
-        if (raise_to(lock, slot, thread, fault) == abi::DARWIN_KERN_SUCCESS) return abi::DARWIN_KERN_SUCCESS;
+        result = raise_to(lock, slot, thread, fault);
+        if (result == abi::DARWIN_KERN_SUCCESS) break;
     }
-    return abi::DARWIN_KERN_FAILURE;
+    if (named == 0) mach::forget_thread_port(fault.tid);
+    return result == abi::DARWIN_KERN_SUCCESS ? result : abi::DARWIN_KERN_FAILURE;
 }
 
 void* raise_loop(void*) {
@@ -212,7 +218,12 @@ void* raise_loop(void*) {
         while (sem_wait(&r.start) != 0) {
         }
         r.fault.result = triage(r.fault);
-        sem_post(&r.done);
+        int raising = Raiser::kRaising;
+        if (r.phase.compare_exchange_strong(raising, Raiser::kAnswered, std::memory_order_acq_rel)) {
+            sem_post(&r.done);
+        } else {
+            r.phase.store(Raiser::kIdle, std::memory_order_release);
+        }
     }
 }
 
@@ -221,8 +232,7 @@ void start_raiser() {
     if (r.running.load(std::memory_order_acquire)) return;
     sem_init(&r.start, 0, 0);
     sem_init(&r.done, 0, 0);
-    r.busy.store(false, std::memory_order_relaxed);
-    r.stuck.store(false, std::memory_order_relaxed);
+    r.phase.store(Raiser::kIdle, std::memory_order_relaxed);
     // Started with every signal blocked, so none meant for the process lands here.
     sigset_t all, saved;
     sigfillset(&all);
@@ -405,6 +415,20 @@ void register_exceptions(loader::HostLibrary& library) {
 
 namespace nightcap::darwin::mach {
 
+void drop_thread_exception_ports(Name thread) {
+    ipc::Lock lock(ipc::space().mutex);
+    const auto it = ipc::targets().threads.find(thread);
+    if (it == ipc::targets().threads.end()) return;
+    ipc::Slots slots = std::move(it->second);
+    ipc::targets().threads.erase(it);
+    for (ipc::Slot& slot : slots) {
+        if (slot.port) ipc::release({ipc::RightType::kSend, std::move(slot.port), 0});
+    }
+    ipc::rearm();
+}
+
+void set_exception_answer_wait(int seconds) { ipc::g_answer_seconds.store(seconds, std::memory_order_relaxed); }
+
 bool exception_armed(int type) {
     return type > 0 && type < abi::DARWIN_EXC_TYPES_COUNT &&
            (ipc::g_armed.load(std::memory_order_acquire) & 1u << type) != 0;
@@ -413,19 +437,21 @@ bool exception_armed(int type) {
 Return raise_exception(int type, std::int64_t code, std::int64_t subcode, abi::darwin_mcontext64& state) {
     ipc::Raiser& r = ipc::raiser();
     if (!exception_armed(type) || !r.running.load(std::memory_order_acquire) ||
-        r.stuck.load(std::memory_order_acquire) || r.tid.load(std::memory_order_acquire) == gettid()) {
+        r.tid.load(std::memory_order_acquire) == gettid()) {
         return abi::DARWIN_KERN_FAILURE;
     }
     timespec deadline{};
     clock_gettime(CLOCK_MONOTONIC, &deadline);
-    deadline.tv_sec += ipc::kAnswerSeconds;
+    deadline.tv_sec += ipc::g_answer_seconds.load(std::memory_order_relaxed);
     // Another thread's fault is out: wait for it, as long as this one would wait for its own.
-    while (r.busy.exchange(true, std::memory_order_acq_rel)) {
+    for (int idle = ipc::Raiser::kIdle;
+         !r.phase.compare_exchange_weak(idle, ipc::Raiser::kRaising, std::memory_order_acq_rel);
+         idle = ipc::Raiser::kIdle) {
         timespec now{};
         clock_gettime(CLOCK_MONOTONIC, &now);
         const bool late =
             now.tv_sec > deadline.tv_sec || (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec);
-        if (r.stuck.load(std::memory_order_acquire) || late) return abi::DARWIN_KERN_FAILURE;
+        if (late) return abi::DARWIN_KERN_FAILURE;
         const timespec pause{0, 1'000'000};
         nanosleep(&pause, nullptr);
     }
@@ -436,14 +462,19 @@ Return raise_exception(int type, std::int64_t code, std::int64_t subcode, abi::d
     r.fault.state = state;
     sem_post(&r.start);
     while (sem_clockwait(&r.done, CLOCK_MONOTONIC, &deadline) != 0) {
-        if (errno != EINTR) {
-            r.stuck.store(true, std::memory_order_release);  // busy stays set: the raiser still has the fault
+        if (errno == EINTR) continue;
+        int raising = ipc::Raiser::kRaising;
+        if (r.phase.compare_exchange_strong(raising, ipc::Raiser::kAbandoned, std::memory_order_acq_rel)) {
             return abi::DARWIN_KERN_FAILURE;
         }
+        // Answered as the wait ran out: its post is on the way.
+        while (sem_wait(&r.done) != 0) {
+        }
+        break;
     }
     const Return result = r.fault.result;
     if (result == abi::DARWIN_KERN_SUCCESS) state = r.fault.state;
-    r.busy.store(false, std::memory_order_release);
+    r.phase.store(ipc::Raiser::kIdle, std::memory_order_release);
     return result;
 }
 

@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "ipc_fixture.h"
+#include "mach/mach.h"
 
 namespace nightcap::darwin::testing {
 namespace {
@@ -21,6 +22,16 @@ constexpr int kBehavior = static_cast<int>(0x80000003u);
 constexpr int kFlavor = abi::DARWIN_x86_THREAD_STATE;
 constexpr std::uint32_t kCrash = abi::DARWIN_EXC_MASK_CRASH, kResource = abi::DARWIN_EXC_MASK_RESOURCE;
 constexpr std::uint32_t kGuard = abi::DARWIN_EXC_MASK_GUARD;
+
+constexpr int kDefault = abi::DARWIN_EXCEPTION_DEFAULT;
+
+#pragma pack(push, 4)
+struct RaiseReply {  // MIG packs it to 4, so 36 bytes
+    Header header;
+    std::uint64_t ndr;
+    int result;
+};
+#pragma pack(pop)
 
 struct Handlers {
     std::uint32_t masks[32] = {}, count = 32;
@@ -44,6 +55,28 @@ protected:
                                out.behaviors, out.flavors);
     }
     static Port thread() { return fn<Port (*)()>("_probe_thread_self")(); }
+    // Answers one exception_raise on port with KERN_SUCCESS, keeping the thread port it carried.
+    static std::thread answer_one(Port port, Port* carried) {
+        return std::thread([port, carried] {
+            struct {
+                Header header;
+                std::uint8_t body[512];
+            } in{};
+            if (msg(&in, abi::DARWIN_MACH_RCV_MSG | abi::DARWIN_MACH_RCV_TIMEOUT, 0, sizeof in, port, 5000) != 0)
+                return;
+            std::memcpy(carried, in.body + 4, sizeof *carried);  // the first descriptor, after the count
+            RaiseReply reply{
+                {abi::DARWIN_MACH_MSG_TYPE_MOVE_SEND_ONCE, sizeof(RaiseReply), in.header.remote, 0, 0,
+                 in.header.id + 100},
+                0x100000000,
+                abi::DARWIN_KERN_SUCCESS};
+            msg(&reply, abi::DARWIN_MACH_SEND_MSG, sizeof reply, 0, 0);
+        });
+    }
+    static int raise_breakpoint() {
+        abi::darwin_mcontext64 state{};
+        return mach::raise_exception(abi::DARWIN_EXC_BREAKPOINT, abi::DARWIN_EXC_I386_BPT, 0, state);
+    }
     static int get_state(Port thread, int flavor, std::uint32_t* state, std::uint32_t* count) {
         return fn<int (*)(Port, int, std::uint32_t*, std::uint32_t*)>("_probe_get_state")(thread, flavor, state, count);
     }
@@ -95,6 +128,49 @@ TEST_F(DarwinIpcExceptions, PortsSetGetAndSwap) {
     EXPECT_EQ(set(kTask, kCrash, 0, 9), abi::DARWIN_KERN_INVALID_ARGUMENT);
     EXPECT_EQ(set(kTask, kCrash, 0, kBehavior, 14), abi::DARWIN_KERN_INVALID_ARGUMENT);
     EXPECT_EQ(set(kTask, kCrash, 0x7f0003), abi::DARWIN_MACH_SEND_INVALID_RIGHT);
+}
+
+TEST_F(DarwinIpcExceptions, AnAbandonedRaiseLeavesLaterOnesWorking) {
+    mach::set_exception_answer_wait(1);
+    const Port silent = receive_right();
+    ASSERT_EQ(set(kTask, abi::DARWIN_EXC_MASK_BREAKPOINT, make_send(silent), kDefault), abi::DARWIN_KERN_SUCCESS);
+    EXPECT_EQ(raise_breakpoint(), abi::DARWIN_KERN_FAILURE) << "nobody answers";
+    ASSERT_EQ(mod_refs(silent, kReceive, -1), abi::DARWIN_KERN_SUCCESS);  // ends the raise still out
+
+    const Port answering = receive_right();
+    ASSERT_EQ(set(kTask, abi::DARWIN_EXC_MASK_BREAKPOINT, make_send(answering), kDefault), abi::DARWIN_KERN_SUCCESS);
+    Port carried = 0;
+    std::thread handler = answer_one(answering, &carried);
+    EXPECT_EQ(raise_breakpoint(), abi::DARWIN_KERN_SUCCESS);
+    handler.join();
+    EXPECT_NE(carried, 0u);
+    EXPECT_EQ(set(kTask, abi::DARWIN_EXC_MASK_BREAKPOINT, 0, kDefault), abi::DARWIN_KERN_SUCCESS);
+    EXPECT_EQ(mod_refs(answering, kReceive, -1), abi::DARWIN_KERN_SUCCESS);
+    mach::set_exception_answer_wait(10);
+}
+
+TEST_F(DarwinIpcExceptions, ARaiseLeavesNoNameForAThreadThatHadNone) {
+    const Port answering = receive_right();
+    ASSERT_EQ(set(kTask, abi::DARWIN_EXC_MASK_BREAKPOINT, make_send(answering), kDefault), abi::DARWIN_KERN_SUCCESS);
+    Port carried = 0;
+    std::thread handler = answer_one(answering, &carried);
+    std::thread([] { EXPECT_EQ(raise_breakpoint(), abi::DARWIN_KERN_SUCCESS); }).join();
+    handler.join();
+    ASSERT_NE(carried, 0u);
+    EXPECT_FALSE(mach::find_port(carried).has_value()) << "a later thread with the same tid would get it";
+    EXPECT_EQ(set(kTask, abi::DARWIN_EXC_MASK_BREAKPOINT, 0, kDefault), abi::DARWIN_KERN_SUCCESS);
+    EXPECT_EQ(mod_refs(answering, kReceive, -1), abi::DARWIN_KERN_SUCCESS);
+}
+
+TEST_F(DarwinIpcExceptions, AThreadsPortsEndWithIt) {
+    const Port port = receive_right();
+    const Port send = make_send(port);
+    std::thread([send] {
+        EXPECT_EQ(set(kThread, abi::DARWIN_EXC_MASK_ARITHMETIC, send, kDefault), abi::DARWIN_KERN_SUCCESS);
+        EXPECT_TRUE(mach::exception_armed(abi::DARWIN_EXC_ARITHMETIC));
+    }).join();
+    EXPECT_FALSE(mach::exception_armed(abi::DARWIN_EXC_ARITHMETIC));
+    EXPECT_EQ(mod_refs(port, kReceive, -1), abi::DARWIN_KERN_SUCCESS);
 }
 
 TEST_F(DarwinIpcExceptions, ThreadStateOfTheCaller) {

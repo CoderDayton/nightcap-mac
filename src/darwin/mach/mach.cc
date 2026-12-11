@@ -151,6 +151,12 @@ public:
         return name;
     }
 
+    Name find_thread(pid_t tid) const {
+        std::shared_lock lock(mutex_);
+        const auto it = threads_.find(tid);
+        return it == threads_.end() ? 0 : it->second;
+    }
+
     void forget_thread(pid_t tid) {
         std::unique_lock lock(mutex_);
         const auto it = threads_.find(tid);
@@ -177,7 +183,9 @@ Table& table() {
 struct ThreadName {
     pid_t tid = 0;
     ~ThreadName() {
-        if (tid != 0) table().forget_thread(tid);
+        if (tid == 0) return;
+        if (const Name name = table().find_thread(tid)) drop_thread_exception_ports(name);
+        table().forget_thread(tid);
     }
 };
 thread_local ThreadName own_name;
@@ -352,6 +360,8 @@ std::optional<Port> find_port(Name name) {
 }
 
 Name thread_port(pid_t tid) { return table().thread(tid); }
+Name find_thread_port(pid_t tid) { return table().find_thread(tid); }
+void forget_thread_port(pid_t tid) { table().forget_thread(tid); }
 
 const char* error_string(Return error) { return darwin_mach_error_string(error); }
 

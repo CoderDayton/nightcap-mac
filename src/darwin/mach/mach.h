@@ -33,6 +33,8 @@ struct Port {
 std::optional<Port> find_port(Name name);
 
 Name thread_port(pid_t tid);
+Name find_thread_port(pid_t tid);  // 0 when the thread has no name yet
+void forget_thread_port(pid_t tid);
 
 // A fresh name for an IPC right or port set; 0 when names run out.
 Name add_name(Kind kind);
@@ -47,6 +49,8 @@ Return deallocate_right(Name name);
 Return allocate_pages(std::uintptr_t* address, std::size_t size, bool anywhere);
 
 bool exception_armed(int type);  // one atomic load
+void set_exception_answer_wait(int seconds);
+void drop_thread_exception_ports(Name thread);  // takes space().mutex
 // To the calling thread's exception port, then the task's, then the host's, as xnu's exception_triage.
 // KERN_SUCCESS when a handler took it; state then holds what the thread resumes with.
 Return raise_exception(int type, std::int64_t code, std::int64_t subcode, abi::darwin_mcontext64& state);
