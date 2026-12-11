@@ -16,6 +16,7 @@
 #include "generated/abi.h"
 #include "ipc_link.h"
 #include "ipc_port.h"
+#include "ipc_watch.h"
 #include "registry.h"
 
 namespace nightcap::darwin::ipc {
@@ -214,6 +215,7 @@ Return receive(Header* msg, std::uint32_t option, std::uint32_t size, Name name,
     const std::optional<Clock::time_point> deadline =
         (option & abi::DARWIN_MACH_RCV_TIMEOUT) != 0 ? std::optional(Clock::now() + std::chrono::milliseconds(timeout))
                                                      : std::nullopt;
+    if (deadline && timeout == 0) link::catch_up();
     Lock lock(space().mutex);
     Source source;
     if (const Entry* entry = find(name); entry != nullptr && entry->set) {

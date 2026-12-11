@@ -3,7 +3,9 @@
 
 #include "ipc_link.h"
 
+#include <poll.h>
 #include <pthread.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -20,6 +22,7 @@
 #include <unordered_map>
 
 #include "generated/abi.h"
+#include "ipc_watch.h"
 #include "nightcap/darwin/libsystem.h"
 
 namespace nightcap::darwin::ipc::link {
@@ -30,7 +33,8 @@ constexpr auto kReplyWait = std::chrono::seconds(10);
 struct State {
     std::string dir;
     bool child = false;
-    std::mutex write;  // also guards fd
+    std::mutex reading;  // held from taking a datagram off fd until it is applied; before write
+    std::mutex write;    // also guards fd
     int fd = -1;
     std::mutex replies;
     std::condition_variable answered;
@@ -82,27 +86,35 @@ void fail_pending() {
     state().answered.notify_all();
 }
 
+void handle(const wire::Datagram& datagram) {
+    const std::optional<wire::Packet> packet = wire::unpack(datagram, true);
+    if (!packet) return;
+    if (packet->kind == wire::Kind::kReply) {
+        answer(*packet);
+    } else {
+        Lock lock(space().mutex);
+        apply(*packet);
+    }
+}
+
+// Waits outside the reading lock, so catch_up can take what has arrived.
 void read_hub(int fd) {
     for (;;) {
-        std::optional<wire::Datagram> datagram = wire::receive(fd, true);
-        if (!datagram) {
-            if (errno == EMSGSIZE) continue;
+        pollfd waiting{fd, POLLIN, 0};
+        if (::poll(&waiting, 1, -1) < 0) {
+            if (errno == EINTR) continue;
             break;
         }
-        const std::optional<wire::Packet> packet = wire::unpack(*datagram, true);
-        if (!packet) continue;
-        if (packet->kind == wire::Kind::kReply) {
-            Lock lock(state().replies);
-            if (const auto it = state().pending.find(packet->request); it != state().pending.end()) {
-                it->second = Reply{packet->code, packet->id};
-            }
-            state().answered.notify_all();
-        } else {
-            Lock lock(space().mutex);
-            apply(*packet);
+        Lock reading(state().reading);
+        std::optional<wire::Datagram> datagram = wire::receive(fd, false);
+        if (!datagram) {
+            if (errno == EAGAIN || errno == EMSGSIZE) continue;
+            break;
         }
+        handle(*datagram);
     }
     {
+        Lock reading(state().reading);
         Lock lock(state().write);
         if (state().fd == fd) state().fd = -1;
         ::close(fd);
@@ -160,6 +172,7 @@ Reply request(wire::Packet packet) {
 void before_fork() {
     // So a helper the forked child spawns, as Crashpad's does, finds a hub in the real top process.
     start_hub();
+    state().reading.lock();
     space().mutex.lock();
     hub::lock_for_fork();
     state().write.lock();
@@ -171,6 +184,7 @@ void after_fork_parent() {
     state().write.unlock();
     hub::unlock_after_fork(false);
     space().mutex.unlock();
+    state().reading.unlock();
 }
 
 void after_fork_child() {
@@ -178,6 +192,7 @@ void after_fork_child() {
     state().write.unlock();
     hub::unlock_after_fork(true);
     space().mutex.unlock();
+    state().reading.unlock();
     if (state().fd >= 0) ::close(state().fd);
     state().fd = -1;
     state().pending.clear();
@@ -212,9 +227,37 @@ void port_died(std::uint64_t id) {
     post_packet(packet);
 }
 
+void catch_up() {
+    if (!state().child) return;
+    Lock reading(state().reading);
+    int fd;
+    {
+        Lock lock(state().write);
+        fd = state().fd;
+    }
+    if (fd < 0) return;
+    while (std::optional<wire::Datagram> datagram = wire::receive(fd, false)) handle(*datagram);
+}
+
+void answer(const wire::Packet& packet) {
+    Lock lock(state().replies);
+    if (const auto it = state().pending.find(packet.request); it != state().pending.end()) {
+        it->second = Reply{packet.code, packet.id};
+    }
+    state().answered.notify_all();
+}
+
 void apply(const wire::Packet& packet) {
     if (packet.kind == wire::Kind::kMessage) {
         wire::from_packet(packet);
+        return;
+    }
+    if (packet.kind == wire::Kind::kTrace) {
+        wire::Packet done = packet;
+        done.kind = wire::Kind::kTraced;
+        done.code =
+            ::prctl(PR_SET_PTRACER, static_cast<pid_t>(packet.other), 0, 0, 0) == 0 ? 0 : abi::DARWIN_KERN_FAILURE;
+        post_packet(done);
         return;
     }
     const std::shared_ptr<Port> port = known(packet.id);
@@ -283,6 +326,13 @@ Reply check_in(const std::string& name, std::uint64_t id) {
     packet.name = name;
     packet.id = id;
     return request(std::move(packet));
+}
+
+bool ask_to_trace(pid_t pid) {
+    wire::Packet packet;
+    packet.kind = wire::Kind::kTrace;
+    packet.id = static_cast<std::uint64_t>(pid);
+    return request(std::move(packet)).code == 0;
 }
 
 Reply look_up(const std::string& name) {

@@ -4,6 +4,7 @@
 // The hub, in the top process: bootstrap names, where each moved receive right
 // lives, and one non-blocking connection per helper, served by one epoll thread.
 
+#include <pthread.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
@@ -19,6 +20,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "generated/abi.h"
 #include "ipc_link.h"
@@ -41,6 +43,8 @@ struct Hub {
     // Per port, the processes other than its home that hold send rights to it, with their counts there.
     std::unordered_map<std::uint64_t, std::unordered_map<pid_t, std::uint32_t>> holders;
     std::unordered_map<std::uint64_t, std::uint64_t> destroyed;  // port id to its PORT_DESTROYED notify port
+    // Per process, the other processes whose task ports it has received: those it may pass on, and trace.
+    std::unordered_map<pid_t, std::unordered_set<pid_t>> tasks_held;
     std::unordered_map<pid_t, Peer> peers;
     std::unordered_map<int, pid_t> by_fd;
     std::deque<wire::Datagram> inbox;
@@ -126,6 +130,25 @@ void post_to(pid_t pid, wire::Kind kind, std::uint64_t id, std::uint32_t count) 
 }
 
 bool reachable(pid_t pid) { return pid == ::getpid() || state().peers.contains(pid); }
+
+// Needs the hub's mutex.
+bool holds_task(pid_t holder, pid_t pid) {
+    const auto it = state().tasks_held.find(holder);
+    return it != state().tasks_held.end() && it->second.contains(pid);
+}
+
+// Needs the hub's mutex. The top process's own requests are answered in place.
+void reply_to(pid_t pid, std::uint32_t request, Return code) {
+    wire::Packet answer;
+    answer.kind = wire::Kind::kReply;
+    answer.request = request;
+    answer.code = code;
+    if (pid == ::getpid()) {
+        link::answer(answer);
+    } else if (std::optional<wire::Datagram> out = wire::pack(answer)) {
+        send_to(pid, std::move(*out));
+    }
+}
 
 void add_holder(std::uint64_t id, pid_t pid, std::uint32_t count) { state().holders[id][pid] += count; }
 
@@ -225,6 +248,8 @@ void bury(pid_t dead) {
     }
     std::erase_if(hub.names, [&](const auto& entry) { return home_of(entry.second) == dead; });
     std::erase_if(hub.destroyed, [&](const auto& entry) { return home_of(entry.second) == dead; });
+    hub.tasks_held.erase(dead);
+    for (auto& [holder, pids] : hub.tasks_held) pids.erase(dead);
     // Another fallback home would bounce frames for the dead port back here without end.
     std::erase_if(hub.home, [&](const auto& entry) {
         return entry.second == dead && static_cast<pid_t>(entry.first >> 32) == dead;
@@ -294,6 +319,7 @@ void read_peer(int fd, pid_t pid) {
 }
 
 void run() {
+    pthread_setname_np(pthread_self(), mach::kHubThread);
     epoll_event events[16];
     for (;;) {
         const int count = ::epoll_wait(state().epoll, events, 16, -1);
@@ -378,9 +404,16 @@ void route(wire::Datagram datagram, pid_t from) {
     if (!packet) return;
     switch (packet->kind) {
     case wire::Kind::kMessage: {
+        wire::stamp_sender(datagram, from);
         Lock lock(state().mutex);
         Hub& hub = state();
         const pid_t to = home_of(packet->id);
+        // A process passes on only its own task or thread rights, or those of a task it was sent.
+        std::vector<bool> keep;
+        for (const std::uint64_t pid : packet->tasks) {
+            keep.push_back(static_cast<pid_t>(pid) == from || holds_task(from, static_cast<pid_t>(pid)));
+        }
+        if (std::ranges::find(keep, false) != keep.end()) wire::blank_tasks(datagram, keep);
         std::vector<bool> from_home;
         for (const std::uint64_t id : packet->sent) from_home.push_back(home_of(id) == from);
         for (const std::uint64_t id : packet->moved) {
@@ -415,6 +448,10 @@ void route(wire::Datagram datagram, pid_t from) {
             retains.push_back(retain);
         }
         if (delivered) {
+            for (std::size_t i = 0; i < keep.size(); ++i) {
+                const auto pid = static_cast<pid_t>(packet->tasks[i]);
+                if (keep[i] && pid != to) hub.tasks_held[to].insert(pid);
+            }
             post_to(to, std::move(datagram));
             for (const std::uint64_t id : late) post_to(to, wire::Kind::kRetain, id, 1);
         } else {
@@ -477,6 +514,23 @@ void route(wire::Datagram datagram, pid_t from) {
         if (!out) return;
         Lock lock(state().mutex);
         send_to(from, std::move(*out));
+        return;
+    }
+    case wire::Kind::kTrace: {
+        Lock lock(state().mutex);
+        const auto target = static_cast<pid_t>(packet->id);
+        if (target == from || !holds_task(from, target) || !reachable(target)) {
+            reply_to(from, packet->request, abi::DARWIN_KERN_NO_ACCESS);
+            return;
+        }
+        wire::Packet ask = *packet;
+        ask.other = static_cast<std::uint64_t>(from);
+        if (std::optional<wire::Datagram> out = wire::pack(ask)) post_to(target, std::move(*out));
+        return;
+    }
+    case wire::Kind::kTraced: {
+        Lock lock(state().mutex);
+        reply_to(static_cast<pid_t>(packet->other), packet->request, packet->code);
         return;
     }
     case wire::Kind::kReply: return;

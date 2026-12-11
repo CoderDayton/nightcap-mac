@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Thread state flavors read from and written to a machine context, and
-// thread_get_state for the calling thread. The client calls it only from
-// Crashpad's SimulateCrash, on mach_thread_self(); another thread's registers
-// would need ptrace or a signal round trip, so that fails with KERN_FAILURE.
+// thread_get_state: for the calling thread, as Crashpad's SimulateCrash asks,
+// and for another process's threads this one stopped with task_suspend, as
+// Crashpad's handler asks. Other threads of this process fail with KERN_FAILURE.
 
 #include <unistd.h>
 
@@ -108,8 +108,11 @@ extern "C" [[gnu::visibility("hidden")]] Return nightcap_darwin_thread_state(Nam
     const std::optional<mach::Port> port = mach::find_port(thread);
     if (!port || port->kind != mach::Kind::kThread) return abi::DARWIN_MACH_SEND_INVALID_DEST;
     if (state == nullptr || count == nullptr) return abi::DARWIN_KERN_INVALID_ARGUMENT;
-    if (port->value != gettid()) return abi::DARWIN_KERN_FAILURE;
     abi::darwin_mcontext64 context{};
+    if (port->value != gettid()) {
+        if (!mach::stopped_thread_state(port->value, context)) return abi::DARWIN_KERN_FAILURE;
+        return get_state(flavor, state, count, context);
+    }
     context.__ss = *caller;
     // Darwin's float state is the FXSAVE area behind 8 reserved bytes.
     struct alignas(16) Fx {

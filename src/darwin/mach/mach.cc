@@ -15,8 +15,12 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <ctime>
+#include <fstream>
 #include <memory>
+#include <sstream>
+#include <string>
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
@@ -33,6 +37,24 @@ constexpr Name kCalendarClock = 0x403;
 
 // MACH_PORT_VALID: neither MACH_PORT_NULL nor MACH_PORT_DEAD.
 bool valid(Name name) { return name != 0 && name != ~Name{0}; }
+
+// Field 22 of /proc/<id>/stat, counted after the parenthesised command; 0 once the process or thread is gone.
+std::uint64_t started(pid_t id) {
+    std::ifstream stat("/proc/" + std::to_string(id) + "/stat");
+    std::string line;
+    std::getline(stat, line);
+    const std::size_t end = line.rfind(')');
+    if (end == std::string::npos) return 0;
+    std::istringstream fields(line.substr(end + 1));
+    std::string field;
+    for (int i = 3; i < 22 && fields >> field; ++i) {
+    }
+    std::uint64_t start = 0;
+    fields >> start;
+    return start;
+}
+
+bool stale(const Port& port) { return port.start != 0 && started(port.value) != port.start; }
 
 class Semaphore {
 public:
@@ -116,11 +138,18 @@ public:
         return name;
     }
 
-    std::optional<Entry> find(Name name) const {
-        std::shared_lock lock(mutex_);
-        const auto it = entries_.find(name);
-        if (it == entries_.end()) return std::nullopt;
-        return it->second;
+    std::optional<Entry> find(Name name) {
+        std::optional<Entry> entry;
+        {
+            std::shared_lock lock(mutex_);
+            const auto it = entries_.find(name);
+            if (it == entries_.end()) return std::nullopt;
+            entry = it->second;
+        }
+        if (!stale(entry->port)) return entry;
+        std::unique_lock lock(mutex_);
+        forget(name);
+        return std::nullopt;
     }
 
     void remove(Name name) {
@@ -137,17 +166,27 @@ public:
         return semaphore;
     }
 
-    Name thread(pid_t tid) {
-        {
-            std::shared_lock lock(mutex_);
-            if (const auto it = threads_.find(tid); it != threads_.end()) return it->second;
+    Name thread(pid_t tid) { return keyed(threads_, Kind::kThread, tid, 0); }
+
+    Name other_thread(pid_t tid) {
+        const std::uint64_t start = started(tid);
+        return start == 0 ? 0 : keyed(threads_, Kind::kThread, tid, start);
+    }
+
+    // Each new task, one per crash a handler serves, drops the names of processes and threads that ended.
+    Name task(pid_t pid) {
+        const std::uint64_t start = started(pid);
+        if (start == 0) return 0;
+        bool made = false;
+        const Name name = keyed(tasks_, Kind::kTask, pid, start, &made);
+        if (made) {
+            std::unique_lock lock(mutex_);
+            std::erase_if(entries_, [this](const auto& entry) {
+                if (!stale(entry.second.port)) return false;
+                unkey(entry.first);
+                return true;
+            });
         }
-        std::unique_lock lock(mutex_);
-        if (const auto it = threads_.find(tid); it != threads_.end()) return it->second;
-        if (next_ >= kLastIndex) return 0;
-        const Name name = next_++ << 8 | 3;
-        entries_.emplace(name, Entry{{Kind::kThread, tid}, nullptr});
-        threads_.emplace(tid, name);
         return name;
     }
 
@@ -166,11 +205,47 @@ public:
     }
 
 private:
+    // One name per thread or task id and start time, made on first use. Needs mutex_.
+    Name current(const std::unordered_map<pid_t, Name>& names, pid_t id, std::uint64_t start) const {
+        const auto it = names.find(id);
+        if (it == names.end()) return 0;
+        const auto entry = entries_.find(it->second);
+        return entry != entries_.end() && entry->second.port.start == start ? it->second : 0;
+    }
+
+    Name keyed(std::unordered_map<pid_t, Name>& names, Kind kind, pid_t id, std::uint64_t start, bool* made = nullptr) {
+        {
+            std::shared_lock lock(mutex_);
+            if (const Name name = current(names, id, start)) return name;
+        }
+        std::unique_lock lock(mutex_);
+        if (const Name name = current(names, id, start)) return name;
+        if (const auto old = names.find(id); old != names.end()) forget(old->second);
+        if (next_ >= kLastIndex) return 0;
+        const Name name = next_++ << 8 | 3;
+        entries_.emplace(name, Entry{{kind, id, start}, nullptr});
+        names[id] = name;
+        if (made != nullptr) *made = true;
+        return name;
+    }
+
+    // Need mutex_.
+    void unkey(Name name) {
+        for (auto* names : {&threads_, &tasks_}) {
+            std::erase_if(*names, [name](const auto& entry) { return entry.second == name; });
+        }
+    }
+    void forget(Name name) {
+        unkey(name);
+        entries_.erase(name);
+    }
+
     static constexpr Name kLastIndex = 1u << 24;
     mutable std::shared_mutex mutex_;
     Name next_ = 0x10;
     std::unordered_map<Name, Entry> entries_;
     std::unordered_map<pid_t, Name> threads_;
+    std::unordered_map<pid_t, Name> tasks_;  // other processes' tasks; this one's is kTaskPort
 };
 
 // Never destroyed: threads may still call in while the process exits.
@@ -361,6 +436,23 @@ std::optional<Port> find_port(Name name) {
 
 Name thread_port(pid_t tid) { return table().thread(tid); }
 Name find_thread_port(pid_t tid) { return table().find_thread(tid); }
+Name other_thread_port(pid_t tid) { return table().other_thread(tid); }
+
+pid_t thread_owner(pid_t tid) {
+    std::ifstream status("/proc/" + std::to_string(tid) + "/status");
+    for (std::string line; std::getline(status, line);) {
+        if (line.starts_with("Tgid:")) return static_cast<pid_t>(std::strtol(line.c_str() + 5, nullptr, 10));
+    }
+    return 0;
+}
+Name task_port(pid_t pid) { return pid == getpid() ? kTaskPort : table().task(pid); }
+
+std::optional<pid_t> task_pid(Name task) {
+    if (task == kTaskPort) return getpid();
+    const std::optional<Port> port = find_port(task);
+    if (!port || port->kind != Kind::kTask) return std::nullopt;
+    return port->value;
+}
 void forget_thread_port(pid_t tid) { table().forget_thread(tid); }
 
 const char* error_string(Return error) { return darwin_mach_error_string(error); }

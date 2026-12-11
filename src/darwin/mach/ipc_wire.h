@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Mach messages between processes (ipc_link.h); to_packet and from_packet need space().mutex. Kernel rights arrive as null.
+// Mach messages between processes (ipc_link.h); to_packet and from_packet need space().mutex.
 
 #include <cstddef>
 #include <cstdint>
@@ -18,8 +18,20 @@
 namespace nightcap::darwin::ipc::wire {
 
 // kRelease and kRetain change a home's count for id by code; kDead tells a holder id died;
-// kWatchDestroyed tells the hub id's PORT_DESTROYED request goes to other (0: none).
-enum class Kind : std::uint32_t { kMessage = 1, kCheckIn, kLookUp, kReply, kRelease, kRetain, kDead, kWatchDestroyed };
+// kWatchDestroyed tells the hub id's PORT_DESTROYED request goes to other (0: none); kTrace asks process id
+// to let other trace it (link::ask_to_trace), and kTraced is its answer.
+enum class Kind : std::uint32_t {
+    kMessage = 1,
+    kCheckIn,
+    kLookUp,
+    kReply,
+    kRelease,
+    kRetain,
+    kDead,
+    kWatchDestroyed,
+    kTrace,
+    kTraced
+};
 
 // kNone carries a plain name in id: 0 or MACH_PORT_DEAD.
 struct WireRight {
@@ -59,12 +71,13 @@ struct Packet {
     std::uint32_t request = 0;
     std::int32_t code = 0;
     std::uint64_t id = 0;
-    std::uint64_t other = 0;
+    std::uint64_t other = 0;  // a kMessage: the sender's pid, as the hub saw it on the socket
     std::string name;
     // For the hub, which never reads a body. A kMessage lists its moved receive rights; those
     // whose old home keeps send rights (kept); each send right it carries (sent), and those
-    // whose holder count stays with the sender (retain); and (port, notify) PORT_DESTROYED pairs.
-    std::vector<std::uint64_t> moved, kept, sent, retain, watch;
+    // whose holder count stays with the sender (retain); (port, notify) PORT_DESTROYED pairs; and the pids
+    // whose task or thread rights it carries (tasks), which the hub zeroes for one the sender cannot pass on.
+    std::vector<std::uint64_t> moved, kept, sent, retain, watch, tasks;
     std::vector<std::byte> body;
 };
 
@@ -82,6 +95,7 @@ public:
     ~Datagram();
 
     const std::vector<std::byte>& bytes() const { return bytes_; }
+    std::vector<std::byte>& bytes() { return bytes_; }
     int fd() const { return fd_; }
 
 private:
@@ -91,6 +105,13 @@ private:
 
 std::optional<Datagram> pack(const Packet& packet);
 std::optional<Packet> unpack(const Datagram& datagram, bool with_body);
+void stamp_sender(Datagram& datagram, pid_t sender);
+// Zeroes the tasks entries that keep says no to.
+void blank_tasks(Datagram& datagram, const std::vector<bool>& keep);
+
+// A task or thread right, named only if its process is in pids: the sender and the tasks the hub let
+// through, as a macOS task port cannot be forged. 0 for any other.
+Name kernel_name(std::uint64_t id, std::span<const std::uint64_t> pids);
 
 bool send(int socket, const Datagram& datagram, bool wait);
 std::optional<Datagram> receive(int socket, bool wait);

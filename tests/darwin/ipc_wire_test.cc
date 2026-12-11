@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <gtest/gtest.h>
+#include <signal.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cstddef>
 #include <vector>
 
 #include "mach/ipc_wire.h"
+#include "mach/mach.h"
 
 namespace nightcap::darwin::testing {
 namespace {
@@ -63,6 +66,61 @@ TEST(DarwinIpcWire, ANameOffsetPastTheMessageIsRejected) {
     body.message.carried.clear();
     body.message.ool.clear();
     EXPECT_FALSE(decode(encode(body)).has_value());
+}
+
+TEST(DarwinIpcWire, AKernelRightRoundTripsAndAnUnknownTypeIsRejected) {
+    Body body = check_in_body();
+    body.message.carried.push_back({52, {RightType::kKernel, std::uint64_t{0} << 56 | 4321}});
+    const std::optional<Body> back = decode(encode(body));
+    ASSERT_TRUE(back.has_value());
+    EXPECT_EQ(*back, body);
+    body.message.carried.back().second.type = static_cast<RightType>(static_cast<int>(RightType::kKernel) + 1);
+    EXPECT_FALSE(decode(encode(body)).has_value());
+}
+
+constexpr std::uint64_t kTaskRight = std::uint64_t{static_cast<std::uint8_t>(mach::Kind::kTask)} << 56;
+constexpr std::uint64_t kThreadRight = std::uint64_t{static_cast<std::uint8_t>(mach::Kind::kThread)} << 56;
+
+// pids: the sender, and the tasks the hub let it pass on.
+TEST(DarwinIpcWire, AKernelRightNamesOnlyATaskTheHubLetThrough) {
+    const auto self = static_cast<std::uint64_t>(::getpid());
+    const std::vector<std::uint64_t> just_self = {self}, other = {1}, forwarded = {1, self};
+    EXPECT_EQ(kernel_name(kTaskRight | self, just_self), mach::kTaskPort);
+    EXPECT_EQ(kernel_name(kTaskRight | self, other), 0u) << "neither sent nor passed on";
+    EXPECT_EQ(kernel_name(kTaskRight | self, forwarded), mach::kTaskPort) << "passed on by pid 1";
+    const auto tid = static_cast<std::uint32_t>(::gettid());
+    EXPECT_NE(kernel_name(kThreadRight | tid, just_self), 0u);
+    EXPECT_EQ(kernel_name(kThreadRight | tid, other), 0u) << "not a thread of a task it may name";
+}
+
+TEST(DarwinIpcWire, TheHubBlanksOnlyTheTasksItRefuses) {
+    Packet packet;
+    packet.kind = Kind::kMessage;
+    packet.name = "n";
+    packet.sent = {7};
+    packet.tasks = {11, 22, 33};
+    std::optional<Datagram> datagram = pack(packet);
+    ASSERT_TRUE(datagram.has_value());
+    blank_tasks(*datagram, {true, false, true});
+    const std::optional<Packet> back = unpack(*datagram, false);
+    ASSERT_TRUE(back.has_value());
+    EXPECT_EQ(back->tasks, (std::vector<std::uint64_t>{11, 0, 33}));
+    EXPECT_EQ(back->sent, packet.sent);
+}
+
+TEST(DarwinIpcWire, ATaskNameFailsOnceItsProcessEnds) {
+    const pid_t child = ::fork();
+    if (child == 0) {
+        ::pause();
+        ::_exit(0);
+    }
+    ASSERT_GT(child, 0);
+    const mach::Name task = mach::task_port(child);
+    ASSERT_EQ(mach::task_pid(task), child);
+    ::kill(child, SIGKILL);
+    ASSERT_EQ(::waitpid(child, nullptr, 0), child);
+    EXPECT_FALSE(mach::task_pid(task).has_value()) << "a later process with this pid would be reached through it";
+    EXPECT_FALSE(mach::find_port(task).has_value());
 }
 
 Packet message_packet(std::size_t body_size) {

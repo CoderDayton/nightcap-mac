@@ -362,7 +362,10 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   nightcap_mach_session(helper_exits top exit "server: no-senders.*top: done")
   nightcap_mach_session(server_dies client die "server: got 42.*client: got 43.*client: done")
   nightcap_mach_session(crash client crash
-    "server: exception 1\nserver: code 1\nserver: address 16\nserver: flavor 7\nserver: state words 44\nserver: exception 10\nserver: crash signal 11\nserver: crash exception 1\nserver: crash code 1")
+    "server: exception 1\nserver: code 1\nserver: address 16\nserver: flavor 7\nserver: state words 44\nserver: other task 1\nserver: code read 1\nserver: exception 10\nserver: crash signal 11\nserver: crash exception 1\nserver: crash code 1")
+  nightcap_mach_session(suspend client suspend
+    "server: other task 1\nserver: hub answers 1\nserver: threads read 1\nserver: marker read 1\nserver: marker region 1\nserver: 64-bit 1\nserver: image list 1\nserver: main header 1.*client: resumed 0\nclient: own task back 1.*decoy: marker read 1.*client: done")
+  nightcap_mach_session(race client race "server: no-wait misses 0\nserver: kevent misses 0\n.*client: done")
   nightcap_mach_session(abort client abort "server: exception 10\nserver: crash signal 6\nserver: crash exception 0")
   if(NIGHTCAP_EXPORT_STRESS)
     add_executable(export_stress darwin/export_stress.cc)

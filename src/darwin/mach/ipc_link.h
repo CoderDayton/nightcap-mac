@@ -36,6 +36,12 @@ bool ready();
 void forward(const std::shared_ptr<Port>& port, std::unique_ptr<Message> message);
 Reply check_in(const std::string& name, std::uint64_t id);
 Reply look_up(const std::string& name);
+// Asks process pid to let this one trace it, as holding a macOS task port allows. With Yama only an
+// ancestor may otherwise, and a crash handler is not one. The hub agrees only for a process it has seen
+// receive pid's task port.
+bool ask_to_trace(pid_t pid);
+// A kReply for one of this process's requests.
+void answer(const wire::Packet& packet);
 // Need space().mutex.
 void release_home(std::uint64_t id, std::uint32_t count);
 void watch_destroyed(std::uint64_t id, std::uint64_t notify);

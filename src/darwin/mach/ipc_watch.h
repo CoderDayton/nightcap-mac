@@ -22,4 +22,11 @@ bool vanished(const std::shared_ptr<void>& watch);
 // The port with a message queued (name itself, or a set's member), else 0.
 mach::Name ready(mach::Name name);
 
+namespace link {
+// Applies what the hub already sent this child process. Call before a check
+// that doesn't wait, without holding the space lock: on xnu a message is queued
+// by the time its sender's mach_msg returns.
+void catch_up();
+}
+
 }  // namespace nightcap::darwin::ipc
