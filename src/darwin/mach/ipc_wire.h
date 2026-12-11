@@ -17,7 +17,9 @@
 
 namespace nightcap::darwin::ipc::wire {
 
-enum class Kind : std::uint32_t { kMessage = 1, kCheckIn, kLookUp, kReply };
+// kRelease and kRetain change a home's count for id by code; kDead tells a holder id died;
+// kWatchDestroyed tells the hub id's PORT_DESTROYED request goes to other (0: none).
+enum class Kind : std::uint32_t { kMessage = 1, kCheckIn, kLookUp, kReply, kRelease, kRetain, kDead, kWatchDestroyed };
 
 // kNone carries a plain name in id: 0 or MACH_PORT_DEAD.
 struct WireRight {
@@ -57,8 +59,12 @@ struct Packet {
     std::uint32_t request = 0;
     std::int32_t code = 0;
     std::uint64_t id = 0;
+    std::uint64_t other = 0;
     std::string name;
-    std::vector<std::uint64_t> moved;
+    // For the hub, which never reads a body. A kMessage lists its moved receive rights; those
+    // whose old home keeps send rights (kept); each send right it carries (sent), and those
+    // whose holder count stays with the sender (retain); and (port, notify) PORT_DESTROYED pairs.
+    std::vector<std::uint64_t> moved, kept, sent, retain, watch;
     std::vector<std::byte> body;
 };
 

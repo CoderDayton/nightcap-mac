@@ -8,6 +8,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
@@ -44,6 +45,35 @@ State& state() {
 
 using Lock = std::unique_lock<std::mutex>;
 
+bool post(wire::Datagram datagram);
+
+void post_packet(const wire::Packet& packet) {
+    if (std::optional<wire::Datagram> datagram = wire::pack(packet)) post(std::move(*datagram));
+}
+
+std::shared_ptr<Port> known(std::uint64_t id) {
+    const auto it = space().by_global.find(id);
+    return it == space().by_global.end() ? nullptr : it->second.lock();
+}
+
+// The top process is gone, and the hub with it: as xnu does when the other end's task dies.
+void hub_gone() {
+    Lock lock(space().mutex);
+    std::vector<std::shared_ptr<Port>> ports;
+    for (const auto& [id, weak] : space().by_global) {
+        if (std::shared_ptr<Port> port = weak.lock(); port && !port->dead) ports.push_back(std::move(port));
+    }
+    for (const std::shared_ptr<Port>& port : ports) {
+        if (port->remote) {
+            mark_dead(port);
+        } else if (port->remote_refs != 0) {
+            port->srights -= std::min(port->srights, port->remote_refs);
+            port->remote_refs = 0;
+            check_no_senders(port);
+        }
+    }
+}
+
 void fail_pending() {
     Lock lock(state().replies);
     for (auto& [id, reply] : state().pending) {
@@ -67,9 +97,9 @@ void read_hub(int fd) {
                 it->second = Reply{packet->code, packet->id};
             }
             state().answered.notify_all();
-        } else if (packet->kind == wire::Kind::kMessage) {
+        } else {
             Lock lock(space().mutex);
-            wire::from_packet(*packet);
+            apply(*packet);
         }
     }
     {
@@ -78,6 +108,7 @@ void read_hub(int fd) {
         ::close(fd);
     }
     fail_pending();
+    hub_gone();
 }
 
 // Needs state().write.
@@ -102,7 +133,7 @@ bool connect_locked() {
 
 bool post(wire::Datagram datagram) {
     if (!state().child) {
-        hub::route(std::move(datagram), ::getpid(), false);
+        hub::route(std::move(datagram), ::getpid());
         return true;
     }
     Lock lock(state().write);
@@ -151,9 +182,70 @@ void after_fork_child() {
     state().fd = -1;
     state().pending.clear();
     if (!state().dir.empty()) state().child = true;
+    for (const auto& [id, weak] : space().by_global) {
+        if (const std::shared_ptr<Port> port = weak.lock()) port->counted = false;
+    }
 }
 
 }  // namespace
+
+void release_home(std::uint64_t id, std::uint32_t count) {
+    wire::Packet packet;
+    packet.kind = wire::Kind::kRelease;
+    packet.id = id;
+    packet.code = static_cast<std::int32_t>(count);
+    post_packet(packet);
+}
+
+void watch_destroyed(std::uint64_t id, std::uint64_t notify) {
+    wire::Packet packet;
+    packet.kind = wire::Kind::kWatchDestroyed;
+    packet.id = id;
+    packet.other = notify;
+    post_packet(packet);
+}
+
+void port_died(std::uint64_t id) {
+    wire::Packet packet;
+    packet.kind = wire::Kind::kDead;
+    packet.id = id;
+    post_packet(packet);
+}
+
+void apply(const wire::Packet& packet) {
+    if (packet.kind == wire::Kind::kMessage) {
+        wire::from_packet(packet);
+        return;
+    }
+    const std::shared_ptr<Port> port = known(packet.id);
+    if (!port || port->dead) return;
+    switch (packet.kind) {
+    case wire::Kind::kRelease:
+    case wire::Kind::kRetain: {
+        if (port->remote) {
+            // It moved on after the hub routed this; the hub sends it to the new home.
+            wire::Packet again = packet;
+            again.request = kForwarded;
+            post_packet(again);
+            return;
+        }
+        const auto count = static_cast<std::uint32_t>(packet.code);
+        if (packet.kind == wire::Kind::kRetain) {
+            port->srights += count;
+            port->remote_refs += count;
+            return;
+        }
+        port->srights -= std::min(port->srights, count);
+        port->remote_refs -= std::min(port->remote_refs, count);
+        check_no_senders(port);
+        return;
+    }
+    case wire::Kind::kDead:
+        if (port->remote) mark_dead(port);
+        return;
+    default: return;
+    }
+}
 
 void configure(std::string instance_dir, bool child) {
     state().dir = std::move(instance_dir);
@@ -196,7 +288,7 @@ Reply check_in(const std::string& name, std::uint64_t id) {
 Reply look_up(const std::string& name) {
     if (!state().child) {
         Lock lock(space().mutex);
-        return hub::look_up(name);
+        return hub::look_up(name, ::getpid());
     }
     wire::Packet packet;
     packet.kind = wire::Kind::kLookUp;

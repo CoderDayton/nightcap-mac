@@ -36,15 +36,23 @@ bool ready();
 void forward(const std::shared_ptr<Port>& port, std::unique_ptr<Message> message);
 Reply check_in(const std::string& name, std::uint64_t id);
 Reply look_up(const std::string& name);
+// Need space().mutex.
+void release_home(std::uint64_t id, std::uint32_t count);
+void watch_destroyed(std::uint64_t id, std::uint64_t notify);
+void port_died(std::uint64_t id);
+void apply(const wire::Packet& packet);
+
+// Packet::request on a kRelease or kRetain a process sends back to the hub: already counted.
+inline constexpr std::uint32_t kForwarded = 1;
 
 }
 
 namespace hub {
 
 bool start(const std::string& socket_path);
-void route(wire::Datagram datagram, pid_t from, bool on_hub_thread);
+void route(wire::Datagram datagram, pid_t from);
 link::Reply check_in(const std::string& name, std::uint64_t id);
-link::Reply look_up(const std::string& name);
+link::Reply look_up(const std::string& name, pid_t from);
 void lock_for_fork();
 void unlock_after_fork(bool child);
 

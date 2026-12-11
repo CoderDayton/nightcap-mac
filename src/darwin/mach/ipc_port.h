@@ -91,6 +91,9 @@ struct Port {
     std::vector<int> wakers;  // EVFILT_MACHPORT eventfds (ipc_watch.h)
     std::uint64_t id = 0;     // set when a right to it first leaves the process (ipc_wire.h)
     bool remote = false;      // a proxy: the receive right is in another process
+    // At home: the part of srights other processes hold, one per holder or right in transit.
+    std::uint32_t remote_refs = 0;
+    bool counted = false;  // a proxy whose holder count at home is this process's
 };
 
 struct PortSet {
@@ -138,6 +141,8 @@ void release(Message& message);
 bool can_take(Name name, std::uint32_t disposition, std::uint32_t& used);
 bool is_kernel(Name name);
 void destroy_receive(const std::shared_ptr<Port>& port);
+// Turns every name for port into a dead name and fires their dead-name requests.
+void mark_dead(const std::shared_ptr<Port>& port);
 void check_no_senders(const std::shared_ptr<Port>& port);
 void leave_set(Port& port);
 // Destroys the message if the port is dead.

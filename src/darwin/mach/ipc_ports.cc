@@ -193,7 +193,15 @@ Name give(Right right) {
 }
 
 void check_no_senders(const std::shared_ptr<Port>& port) {
-    if (port->dead || port->srights != 0 || !port->no_senders) return;
+    if (port->dead || port->srights != 0) return;
+    if (port->remote) {
+        if (port->counted) {
+            port->counted = false;
+            link::release_home(port->id, 1);
+        }
+        return;
+    }
+    if (!port->no_senders) return;
     struct [[gnu::packed]] {
         std::uint64_t ndr;
         std::uint32_t count;
@@ -274,10 +282,18 @@ void destroy_receive(const std::shared_ptr<Port>& port) {
         std::memcpy(message->bytes.data() + sizeof header, body, sizeof body);
         message->carried.push_back({28, {RightType::kReceive, port, 0}});
         const std::shared_ptr<Port> target = std::move(port->destroyed);
+        if (port->id != 0) link::watch_destroyed(port->id, 0);  // the request is used up
         deliver(target, std::move(message));
         return;
     }
+    mark_dead(port);
+}
+
+void mark_dead(const std::shared_ptr<Port>& port) {
+    wake(port->wakers);
+    if (!port->remote && port->id != 0 && link::ready()) link::port_died(port->id);
     port->dead = true;
+    port->counted = false;
     leave_set(*port);
     port->ready.notify_all();
     port->room.notify_all();

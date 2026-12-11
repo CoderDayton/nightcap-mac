@@ -62,6 +62,8 @@ Return darwin_bootstrap_look_up(Name port, const char* name, Name* out) {
     const std::shared_ptr<Port> service = import_port(reply.id);
     if (service->dead) return kBootstrapUnknownService;
     ++service->srights;
+    // The hub counted this process as a holder at the service's home.
+    if (service->remote && std::exchange(service->counted, true)) link::release_home(reply.id, 1);
     *out = give({RightType::kSend, service, 0});
     return abi::DARWIN_KERN_SUCCESS;
 }

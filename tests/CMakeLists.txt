@@ -346,13 +346,21 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   add_dependencies(darwin_test darwin_fixture_handshake_probe)
   # A private runtime folder keeps the session's instance apart from any running Nightcap.
   set(mach_run "${CMAKE_CURRENT_BINARY_DIR}/run_mach")
-  add_test(NAME mach_session_handshake
-    COMMAND sh -c "r=$(mktemp -d /tmp/nightcap-mach.XXXXXX) && XDG_RUNTIME_DIR=\"$r\" \"$0\" --headless \"$1\" client \"$1\"; s=$?; rm -rf -- \"$r\"; exit $s"
-      $<TARGET_FILE:nightcap> "${fixture_dir}/handshake_probe")
-  set_tests_properties(mach_session_handshake PROPERTIES
-    PASS_REGULAR_EXPRESSION "server: got 41.*server: got 42.*client: done"
-    TIMEOUT 30
-    ENVIRONMENT "XDG_CONFIG_HOME=${mach_run}/config;XDG_STATE_HOME=${mach_run}/state;XDG_DATA_HOME=${mach_run}/data;XDG_CACHE_HOME=${mach_run}/cache;NIGHTCAP_CONFIG_ROOT=${mach_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${mach_run}/state/nightcap")
+  # A server that outlives the top process reports through mach-probe.txt; the log writer is gone.
+  function(nightcap_mach_session name role mode pass)
+    add_test(NAME mach_session_${name}
+      COMMAND sh -c "r=$(mktemp -d /tmp/nightcap-mach.XXXXXX) && XDG_RUNTIME_DIR=\"$r\" \"$0\" --headless \"$1\" \"$2\" \"$1\" \"$3\"; if [ \"$3\" = exit ]; then i=0; while [ ! -s \"$r/mach-probe.txt\" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; cat \"$r/mach-probe.txt\" 2>/dev/null; fi; rm -rf -- \"$r\""
+        $<TARGET_FILE:nightcap> "${fixture_dir}/handshake_probe" ${role} ${mode})
+    set_tests_properties(mach_session_${name} PROPERTIES
+      PASS_REGULAR_EXPRESSION "${pass}"
+      TIMEOUT 30
+      ENVIRONMENT "XDG_CONFIG_HOME=${mach_run}/config;XDG_STATE_HOME=${mach_run}/state;XDG_DATA_HOME=${mach_run}/data;XDG_CACHE_HOME=${mach_run}/cache;NIGHTCAP_CONFIG_ROOT=${mach_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${mach_run}/state/nightcap")
+  endfunction()
+  nightcap_mach_session(handshake client basic "server: got 41.*server: got 42.*client: done")
+  nightcap_mach_session(release client release "server: got 42.*server: no-senders")
+  nightcap_mach_session(client_exits client exit "server: got 42.*server: no-senders")
+  nightcap_mach_session(helper_exits top exit "server: no-senders.*top: done")
+  nightcap_mach_session(server_dies client die "server: got 42.*client: got 43.*client: done")
   if(NIGHTCAP_EXPORT_STRESS)
     add_executable(export_stress darwin/export_stress.cc)
     target_link_libraries(export_stress PRIVATE Nightcap::Darwin Nightcap::CompileOptions)

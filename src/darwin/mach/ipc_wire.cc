@@ -3,11 +3,14 @@
 
 #include "ipc_wire.h"
 
+#include "ipc_link.h"
+
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <cstring>
 
@@ -18,14 +21,22 @@ constexpr std::uint32_t kBodyInMemfd = 1;
 constexpr std::size_t kMaxDatagram = 2 * kInline;
 constexpr std::size_t kRightSize = 9, kMessageMin = 38, kPortMin = 50, kPortDescriptor = 12, kOolDescriptor = 16;
 
+constexpr std::size_t kLists = 5;
+
 struct [[gnu::packed]] Head {
     std::uint32_t kind, request;
     std::int32_t code;
     std::uint32_t flags;
-    std::uint64_t id;
-    std::uint32_t name_size, moved_count;
+    std::uint64_t id, other;
+    std::uint32_t name_size;
+    std::uint32_t list_sizes[kLists];
     std::uint64_t body_size;
 };
+
+template <typename P>
+auto lists(P& p) {
+    return std::array{&p.moved, &p.kept, &p.sent, &p.retain, &p.watch};
+}
 
 struct Writer {
     std::vector<std::byte> out;
@@ -216,23 +227,27 @@ std::optional<Body> decode(std::span<const std::byte> bytes) {
 }
 
 std::optional<Datagram> pack(const Packet& packet) {
-    const std::size_t head_size = sizeof(Head) + packet.name.size() + packet.moved.size() * sizeof(std::uint64_t);
+    std::size_t head_size = sizeof(Head) + packet.name.size();
+    for (const auto* list : lists(packet)) head_size += list->size() * sizeof(std::uint64_t);
     if (head_size > kInline) return std::nullopt;
     const bool memfd = packet.body.size() > kInline;
-    const Head head{
-        static_cast<std::uint32_t>(packet.kind),
-        packet.request,
-        packet.code,
-        memfd ? kBodyInMemfd : 0,
-        packet.id,
-        static_cast<std::uint32_t>(packet.name.size()),
-        static_cast<std::uint32_t>(packet.moved.size()),
-        packet.body.size()};
+    Head head{};
+    head.kind = static_cast<std::uint32_t>(packet.kind);
+    head.request = packet.request;
+    head.code = packet.code;
+    head.flags = memfd ? kBodyInMemfd : 0;
+    head.id = packet.id;
+    head.other = packet.other;
+    head.name_size = static_cast<std::uint32_t>(packet.name.size());
+    for (std::size_t i = 0; i < kLists; ++i) head.list_sizes[i] = static_cast<std::uint32_t>(lists(packet)[i]->size());
+    head.body_size = packet.body.size();
     Writer w;
     w.out.reserve(head_size + (memfd ? 0 : packet.body.size()));
     w.raw(&head, sizeof head);
     w.raw(packet.name.data(), packet.name.size());
-    for (const std::uint64_t id : packet.moved) w.put(id);
+    for (const auto* list : lists(packet)) {
+        for (const std::uint64_t id : *list) w.put(id);
+    }
     int fd = -1;
     if (memfd) {
         fd = make_memfd(packet.body);
@@ -249,7 +264,7 @@ std::optional<Packet> unpack(const Datagram& datagram, bool with_body) {
     if (bytes.size() < sizeof head) return std::nullopt;
     std::memcpy(&head, bytes.data(), sizeof head);
     if (head.kind < static_cast<std::uint32_t>(Kind::kMessage) ||
-        head.kind > static_cast<std::uint32_t>(Kind::kReply)) {
+        head.kind > static_cast<std::uint32_t>(Kind::kWatchDestroyed)) {
         return std::nullopt;
     }
     std::size_t at = sizeof head;
@@ -259,12 +274,17 @@ std::optional<Packet> unpack(const Datagram& datagram, bool with_body) {
     packet.request = head.request;
     packet.code = head.code;
     packet.id = head.id;
+    packet.other = head.other;
     packet.name.assign(reinterpret_cast<const char*>(bytes.data() + at), head.name_size);
     at += head.name_size;
-    if (head.moved_count > (bytes.size() - at) / sizeof(std::uint64_t)) return std::nullopt;
-    packet.moved.resize(head.moved_count);
-    std::memcpy(packet.moved.data(), bytes.data() + at, head.moved_count * sizeof(std::uint64_t));
-    at += head.moved_count * sizeof(std::uint64_t);
+    for (std::size_t i = 0; i < kLists; ++i) {
+        const std::uint32_t count = head.list_sizes[i];
+        if (count > (bytes.size() - at) / sizeof(std::uint64_t)) return std::nullopt;
+        std::vector<std::uint64_t>& list = *lists(packet)[i];
+        list.resize(count);
+        std::memcpy(list.data(), bytes.data() + at, count * sizeof(std::uint64_t));
+        at += count * sizeof(std::uint64_t);
+    }
     const bool memfd = (head.flags & kBodyInMemfd) != 0;
     if (memfd ? (datagram.fd() < 0 || at != bytes.size()) : head.body_size != bytes.size() - at) return std::nullopt;
     if (!with_body) return packet;
@@ -342,19 +362,32 @@ std::optional<Datagram> receive(int socket, bool wait) {
 
 namespace {
 
-WireMessage out_message(Message& m, std::vector<WirePort>& moved);
+struct Out {
+    Packet& packet;
+    std::vector<WirePort> moved;
+};
 
-WirePort out_port(const std::shared_ptr<Port>& port, std::vector<WirePort>& moved);
+WireMessage out_message(Message& m, Out& out);
 
-WireRight out_right(Right right, std::vector<WirePort>& moved) {
+WirePort out_port(const std::shared_ptr<Port>& port, Out& out);
+
+// A send right on the wire carries one count at its home (Port::remote_refs).
+WireRight out_right(Right right, Out& out) {
     switch (right.type) {
     case RightType::kNone: return {RightType::kNone, right.kernel};
     case RightType::kKernel: return {};
     case RightType::kSend: {
         if (!right.port || right.port->dead) return {RightType::kNone, kDead};
+        Port& port = *right.port;
         const std::uint64_t id = export_port(right.port);
-        // A home port keeps the count for the process that now holds the right.
-        if (right.port->remote) --right.port->srights;
+        out.packet.sent.push_back(id);
+        if (!port.remote) {
+            ++port.remote_refs;
+        } else if (--port.srights == 0 && port.counted) {
+            port.counted = false;
+        } else {
+            out.packet.retain.push_back(id);
+        }
         return {RightType::kSend, id};
     }
     case RightType::kSendOnce:
@@ -362,25 +395,48 @@ WireRight out_right(Right right, std::vector<WirePort>& moved) {
         return {RightType::kSendOnce, export_port(right.port)};
     case RightType::kReceive: {
         const std::uint64_t id = export_port(right.port);
-        moved.push_back(out_port(right.port, moved));
+        out.moved.push_back(out_port(right.port, out));
         return {RightType::kReceive, id};
     }
     }
     return {};
 }
 
-WirePort out_port(const std::shared_ptr<Port>& port, std::vector<WirePort>& moved) {
+// A message's destination right is used up on receipt, so it travels without a count.
+WireRight out_dest(Right right) {
+    if (right.type == RightType::kKernel) return {};
+    if (right.type == RightType::kNone || !right.port) return {RightType::kNone, right.kernel};
+    if (right.port->dead) return {RightType::kNone, kDead};
+    const std::uint64_t id = export_port(right.port);
+    if (right.type == RightType::kSend) {
+        --right.port->srights;
+        // A port still home is moving with its queue (out_port): its new home counts these again.
+        if (right.port->remote) check_no_senders(right.port);
+    }
+    return {right.type, id};
+}
+
+WirePort out_port(const std::shared_ptr<Port>& port, Out& out) {
     WirePort w;
     w.id = export_port(port);
-    port->remote = true;
-    space().moved_away.insert(w.id);
-    if (port->no_senders) w.no_senders = out_right({RightType::kSendOnce, std::move(port->no_senders), 0}, moved);
-    if (port->destroyed) w.destroyed = out_right({RightType::kSendOnce, std::move(port->destroyed), 0}, moved);
+    // Queued messages go while the port is still home, so their rights to it count as remote.
     std::deque<std::unique_ptr<Message>> queue = std::move(port->queue);
     port->queue.clear();
-    for (std::unique_ptr<Message>& message : queue) w.queue.push_back(out_message(*message, moved));
+    for (std::unique_ptr<Message>& message : queue) w.queue.push_back(out_message(*message, out));
+    if (port->no_senders) w.no_senders = out_right({RightType::kSendOnce, std::move(port->no_senders), 0}, out);
+    if (port->destroyed) w.destroyed = out_right({RightType::kSendOnce, std::move(port->destroyed), 0}, out);
+    if (w.destroyed.type == RightType::kSendOnce)
+        out.packet.watch.insert(out.packet.watch.end(), {w.id, w.destroyed.id});
+    // The new home counts this process once if it keeps send rights.
+    const std::uint32_t local = port->srights - port->remote_refs;
+    w.srights = port->remote_refs + (local > 0 ? 1 : 0);
+    port->remote = true;
+    port->srights = local;
+    port->remote_refs = 0;
+    port->counted = local > 0;
+    if (port->counted) out.packet.kept.push_back(w.id);
+    space().moved_away.insert(w.id);
     port->room.notify_all();
-    w.srights = port->srights;
     w.mscount = port->mscount;
     w.seqno = port->seqno;
     w.qlimit = port->qlimit;
@@ -388,14 +444,20 @@ WirePort out_port(const std::shared_ptr<Port>& port, std::vector<WirePort>& move
     return w;
 }
 
-WireMessage out_message(Message& m, std::vector<WirePort>& moved) {
+WireMessage out_message(Message& m, Out& out) {
     WireMessage w;
     w.sender = m.sender != 0 ? m.sender : static_cast<std::int32_t>(::getpid());
     w.bytes = std::move(m.bytes);
-    w.dest = out_right(std::move(m.dest), moved);
-    w.reply = out_right(std::move(m.reply), moved);
-    for (Message::Carried& carried : m.carried)
-        w.carried.emplace_back(carried.offset, out_right(std::move(carried.right), moved));
+    w.dest = out_dest(std::move(m.dest));
+    for (const Message::Carried& carried : m.carried) w.carried.emplace_back(carried.offset, WireRight{});
+    // Receive rights last: a send right to a port that moves in this message still counts at its old home.
+    for (const bool receive : {false, true}) {
+        const auto one = [&](Right& right, WireRight& slot) {
+            if ((right.type == RightType::kReceive) == receive) slot = out_right(std::move(right), out);
+        };
+        one(m.reply, w.reply);
+        for (std::size_t i = 0; i < m.carried.size(); ++i) one(m.carried[i].right, w.carried[i].second);
+    }
     m.carried.clear();
     for (Message::Ool& ool : m.ool) w.ool.emplace_back(ool.offset, std::move(ool.data));
     m.ool.clear();
@@ -411,7 +473,14 @@ Right in_right(const WireRight& w) {
     switch (w.type) {
     case RightType::kSend: {
         std::shared_ptr<Port> port = import_port(w.id);
-        if (!port->dead) ++port->srights;
+        if (port->dead) {
+        } else if (!port->remote) {
+            --port->remote_refs;
+        } else if (++port->srights, !port->counted) {
+            port->counted = true;
+        } else {
+            link::release_home(w.id, 1);  // one count per holder
+        }
         return {RightType::kSend, std::move(port), 0};
     }
     case RightType::kSendOnce: return {RightType::kSendOnce, import_port(w.id), 0};
@@ -425,11 +494,18 @@ Right in_right(const WireRight& w) {
     }
 }
 
+Right in_dest(const WireRight& w) {
+    if (w.type != RightType::kSend) return in_right(w);
+    std::shared_ptr<Port> port = import_port(w.id);
+    if (!port->dead) ++port->srights;
+    return {RightType::kSend, std::move(port), 0};
+}
+
 std::unique_ptr<Message> in_message(const WireMessage& w) {
     auto m = std::make_unique<Message>();
     m->bytes = w.bytes;
     m->sender = w.sender;
-    m->dest = in_right(w.dest);
+    m->dest = in_dest(w.dest);
     m->reply = in_right(w.reply);
     for (const auto& [offset, right] : w.carried) m->carried.push_back({offset, in_right(right)});
     for (const auto& [offset, data] : w.ool) m->ool.push_back({offset, data});
@@ -439,9 +515,11 @@ std::unique_ptr<Message> in_message(const WireMessage& w) {
 }  // namespace
 
 Packet to_packet(const std::shared_ptr<Port>& dest, Message& message) {
-    Body body;
-    body.message = out_message(message, body.moved);
     Packet packet;
+    Out out{packet, {}};
+    Body body;
+    body.message = out_message(message, out);
+    body.moved = std::move(out.moved);
     packet.kind = Kind::kMessage;
     packet.id = export_port(dest);
     for (const WirePort& w : body.moved) packet.moved.push_back(w.id);
@@ -456,10 +534,15 @@ void from_packet(const Packet& packet) {
     std::vector<std::shared_ptr<Port>> ports;
     for (const WirePort& w : body->moved) {
         std::shared_ptr<Port> port = import_port(w.id);
+        // A proxy's own count becomes local; the rest of w.srights is other processes'.
+        const bool proxy = port->remote;
+        const std::uint32_t local = proxy ? port->srights : 0;
+        port->remote_refs = w.srights - (proxy && port->counted ? 1 : 0);
+        port->srights = local + port->remote_refs;
+        port->counted = false;
         port->remote = false;
         port->dead = false;
         space().moved_away.erase(w.id);
-        port->srights += w.srights;
         port->mscount = w.mscount;
         port->seqno = w.seqno;
         port->qlimit = w.qlimit;
