@@ -206,11 +206,6 @@ private:
     // Before PrepareDraw: copies the 3D scene for the upscaler's reactive mask at its
     // first see-through draw.
     Result<void> CaptureSolidScene();
-    // Before PrepareDraw and at a pass's end: copies the screen before its UI for frame generation.
-    void TakeHudless();
-    // At commit, outside rendering: makes the frame before `drawable`'s into a spare drawable it
-    // carries, when `allowed` and the frame was marked for it.
-    void GenerateFrame(Layer::Drawable& drawable, bool allowed);
 
     std::unique_ptr<State> state_;
     // A recording buffer's tape until commit or drop, read first by every
