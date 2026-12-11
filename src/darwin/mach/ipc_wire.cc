@@ -282,7 +282,7 @@ std::optional<Packet> unpack(const Datagram& datagram, bool with_body) {
         if (count > (bytes.size() - at) / sizeof(std::uint64_t)) return std::nullopt;
         std::vector<std::uint64_t>& list = *lists(packet)[i];
         list.resize(count);
-        std::memcpy(list.data(), bytes.data() + at, count * sizeof(std::uint64_t));
+        if (count != 0) std::memcpy(list.data(), bytes.data() + at, count * sizeof(std::uint64_t));
         at += count * sizeof(std::uint64_t);
     }
     const bool memfd = (head.flags & kBodyInMemfd) != 0;
