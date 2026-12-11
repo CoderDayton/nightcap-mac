@@ -304,7 +304,14 @@ void report_crash(int sig, siginfo_t* info, void* context) {
     std::fflush(stderr);
 }
 
+// Roblox's crash handler hears first: report_crash isn't async-signal-safe and can hang.
 void on_crash(int sig, siginfo_t* info, void* context) {
+    const int saved_errno = errno;
+    if (nightcap::darwin::raise_mach_exception(sig, info, context)) {
+        errno = saved_errno;
+        return;
+    }
+    nightcap::darwin::raise_mach_crash(sig, info, context);
     report_crash(sig, info, context);
     _exit(128 + sig);
 }
@@ -312,6 +319,7 @@ void on_crash(int sig, siginfo_t* info, void* context) {
 // An abort, such as glibc's on a corrupt heap, is reported, then raised again
 // so it still ends the process as an abort.
 void on_abort(int sig, siginfo_t* info, void* context) {
+    nightcap::darwin::raise_mach_crash(sig, info, context);
     report_crash(sig, info, context);
     signal(sig, SIG_DFL);
     raise(sig);

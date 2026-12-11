@@ -349,7 +349,7 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   # A server that outlives the top process reports through mach-probe.txt; the log writer is gone.
   function(nightcap_mach_session name role mode pass)
     add_test(NAME mach_session_${name}
-      COMMAND sh -c "r=$(mktemp -d /tmp/nightcap-mach.XXXXXX) && XDG_RUNTIME_DIR=\"$r\" \"$0\" --headless \"$1\" \"$2\" \"$1\" \"$3\"; if [ \"$3\" = exit ]; then i=0; while [ ! -s \"$r/mach-probe.txt\" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; cat \"$r/mach-probe.txt\" 2>/dev/null; fi; rm -rf -- \"$r\""
+      COMMAND sh -c "r=$(mktemp -d /tmp/nightcap-mach.XXXXXX) && XDG_RUNTIME_DIR=\"$r\" \"$0\" --headless \"$1\" \"$2\" \"$1\" \"$3\"; case \"$3\" in exit|crash|abort) i=0; while [ ! -s \"$r/mach-probe.txt\" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; cat \"$r/mach-probe.txt\" 2>/dev/null;; esac; rm -rf -- \"$r\""
         $<TARGET_FILE:nightcap> "${fixture_dir}/handshake_probe" ${role} ${mode})
     set_tests_properties(mach_session_${name} PROPERTIES
       PASS_REGULAR_EXPRESSION "${pass}"
@@ -361,6 +361,9 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   nightcap_mach_session(client_exits client exit "server: got 42.*server: no-senders")
   nightcap_mach_session(helper_exits top exit "server: no-senders.*top: done")
   nightcap_mach_session(server_dies client die "server: got 42.*client: got 43.*client: done")
+  nightcap_mach_session(crash client crash
+    "server: exception 1\nserver: code 1\nserver: address 16\nserver: flavor 7\nserver: state words 44\nserver: exception 10\nserver: crash signal 11\nserver: crash exception 1\nserver: crash code 1")
+  nightcap_mach_session(abort client abort "server: exception 10\nserver: crash signal 6\nserver: crash exception 0")
   if(NIGHTCAP_EXPORT_STRESS)
     add_executable(export_stress darwin/export_stress.cc)
     target_link_libraries(export_stress PRIVATE Nightcap::Darwin Nightcap::CompileOptions)

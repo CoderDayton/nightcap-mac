@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "generated/abi.h"
+
 // Mach port names for the objects libSystem hands out. Rights to kernel
 // objects are not counted: such a name stays valid until its object goes
 // away. Message ports and port sets (kRight, kPortSet) belong to ipc_ports.cc,
@@ -43,5 +45,10 @@ Return deallocate_right(Name name);
 
 // Maps whole pages, as vm_allocate does: zeroed, readable and writable.
 Return allocate_pages(std::uintptr_t* address, std::size_t size, bool anywhere);
+
+bool exception_armed(int type);  // one atomic load
+// To the calling thread's exception port, then the task's, then the host's, as xnu's exception_triage.
+// KERN_SUCCESS when a handler took it; state then holds what the thread resumes with.
+Return raise_exception(int type, std::int64_t code, std::int64_t subcode, abi::darwin_mcontext64& state);
 
 }

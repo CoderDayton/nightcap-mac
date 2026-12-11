@@ -7,7 +7,9 @@
 // The server checks in, waits in kevent, takes R and receives that message.
 // Modes after that: basic; release (the client drops its right) and exit (the client's
 // process ends), where the server waits for no-senders on R; die (the server ends, and the
-// client gets R back and a dead name). "top <self>" runs "client <self> exit" as a helper.
+// client gets R back and a dead name); crash and abort, where R is the client's exception
+// port, as Crashpad makes it, and the server answers what arrives on it as Crashpad's handler
+// does. "top <self>" runs "client <self> exit" as a helper.
 
 typedef unsigned mach_port_t;
 typedef int kern_return_t;
@@ -27,7 +29,9 @@ kern_return_t mach_port_request_notification(mach_port_t, mach_port_t, int, unsi
 kern_return_t mach_msg(void*, int, unsigned, unsigned, mach_port_t, unsigned, mach_port_t);
 kern_return_t bootstrap_check_in(mach_port_t, const char*, mach_port_t*);
 kern_return_t bootstrap_look_up(mach_port_t, const char*, mach_port_t*);
+kern_return_t task_set_exception_ports(mach_port_t, unsigned, mach_port_t, int, int);
 mach_port_t mig_get_reply_port(void);
+void abort(void);
 int pipe(int[2]);
 int close(int);
 ssize_t read(int, void*, size_t);
@@ -76,7 +80,18 @@ enum {
     kAdd = 0x1,
     kClear = 0x20,
     kEof = 0x8000,
+    kExcBadAccess = 1,
+    kExcCrash = 10,
+    kExcMaskBadAccess = 1 << kExcBadAccess,
+    kExcMaskCrash = 1 << kExcCrash,
+    kStateIdentity = 3,
+    kThreadState = 7,  // x86_THREAD_STATE, Crashpad's MACHINE_THREAD_STATE
+    kRaiseStateIdentity64 = 2407,
+    kRcvPortDied = 0x10004003,
 };
+
+static const unsigned kMachExceptionCodes = 0x80000000u;
+static const u64 kNdr = 0x100000000ull;
 
 static const u64 kToken = 0x6e69676874636170ull;
 
@@ -103,14 +118,49 @@ typedef struct {
     unsigned value;
 } Value;
 
+// mach_exception_raise_state_identity and its reply, as MIG lays them out.
+#pragma pack(push, 4)
+typedef struct {
+    Header header;
+    unsigned count;
+    mach_port_t thread;
+    unsigned thread_pad1;
+    unsigned short thread_pad2;
+    unsigned char thread_disposition, thread_type;
+    mach_port_t task;
+    unsigned task_pad1;
+    unsigned short task_pad2;
+    unsigned char task_disposition, task_type;
+    u64 ndr;
+    int exception;
+    unsigned code_count;
+    long long code[2];
+    int flavor;
+    unsigned state_count;
+    unsigned state[614];
+} Exception;
+
+typedef struct {
+    Header header;
+    u64 ndr;
+    int result;
+    int flavor;
+    unsigned state_count;
+} ExceptionReply;
+#pragma pack(pop)
+
 typedef struct {
     union {
         Header header;
         CheckIn check_in;
         Value value;
+        Exception exception;
     } m;
     char trailer[128];
 } Buffer;
+
+// Where say() writes: stdout, or the report file once the client may be gone.
+static int out = 1;
 
 static size_t length(const char* s) {
     size_t n = 0;
@@ -126,12 +176,12 @@ static void say(const char* who, const char* what, int code) {
         digits[n++] = (char)('0' + v % 10);
         v /= 10;
     } while (v != 0);
-    write(1, who, length(who));
-    write(1, ": ", 2);
-    write(1, what, length(what));
-    write(1, " ", 1);
-    while (n > 0) write(1, &digits[--n], 1);
-    write(1, "\n", 1);
+    write(out, who, length(who));
+    write(out, ": ", 2);
+    write(out, what, length(what));
+    write(out, " ", 1);
+    while (n > 0) write(out, &digits[--n], 1);
+    write(out, "\n", 1);
 }
 
 static int fail(const char* who, const char* what, int code) {
@@ -162,6 +212,52 @@ static int read_all(int fd, void* out, size_t size) {
 }
 
 static int equal(const char* a, const char* b);
+
+// Once the top process ends, so does nightcap's log writer, which carried our output.
+static int open_report(void) {
+    char path[256];
+    const char* runtime = getenv("XDG_RUNTIME_DIR");
+    const char* leaf = "/mach-probe.txt";
+    if (runtime == 0 || length(runtime) + length(leaf) >= sizeof path) return -1;
+    size_t at = 0;
+    for (size_t i = 0; runtime[i] != 0; ++i) path[at++] = runtime[i];
+    for (size_t i = 0; leaf[i] != 0; ++i) path[at++] = leaf[i];
+    path[at] = 0;
+    return open(path, 0x601, 0600);  // Darwin O_WRONLY | O_CREAT | O_TRUNC
+}
+
+// Each exception is reported, then answered as Crashpad's handler answers it: a crash
+// with success, anything else with MACH_RCV_PORT_DIED, so the client goes on to crash.
+static int serve_exceptions(mach_port_t r, int count) {
+    const int report = open_report();
+    if (report >= 0) out = report;
+    for (int i = 0; i < count; ++i) {
+        Buffer in;
+        kern_return_t kr = mach_msg(&in, kRcvMsg | kRcvTimeout, 0, sizeof in, r, 10000, 0);
+        if (kr != 0) return fail("server", "receive exception", kr);
+        const Exception* e = &in.m.exception;
+        if (e->header.id != kRaiseStateIdentity64) return fail("server", "exception id", e->header.id);
+        say("server", "exception", e->exception);
+        if (e->exception == kExcCrash) {
+            say("server", "crash signal", (int)(e->code[0] >> 24 & 0xff));
+            say("server", "crash exception", (int)(e->code[0] >> 20 & 0xf));
+            say("server", "crash code", (int)(e->code[0] & 0xfffff));
+        } else {
+            say("server", "code", (int)e->code[0]);
+            say("server", "address", (int)e->code[1]);
+            say("server", "flavor", e->flavor);
+            say("server", "state words", (int)e->state_count);
+        }
+        ExceptionReply reply = {
+            {kMoveSendOnce, sizeof(ExceptionReply), e->header.remote, 0, 0, e->header.id + 100},
+            kNdr,
+            e->exception == kExcCrash ? 0 : kRcvPortDied,
+            e->flavor,
+            0};
+        if ((kr = mach_msg(&reply, kSendMsg, sizeof reply, 0, 0, 0, 0)) != 0) return fail("server", "answer", kr);
+    }
+    return 0;
+}
 
 static int await(const char* who, mach_port_t port, int id) {
     Buffer in;
@@ -213,6 +309,8 @@ static int server(int fd, const char* mode) {
         say("server", "got", (int)in.m.value.value);
     }
     if (equal(mode, "die")) return 0;
+    if (equal(mode, "crash")) return serve_exceptions(r, 2);
+    if (equal(mode, "abort")) return serve_exceptions(r, 1);
     if (!equal(mode, "basic")) {
         mach_port_t notify = 0, previous = 0;
         kr = mach_port_allocate(mach_task_self_, kRightReceive, &notify);
@@ -223,20 +321,10 @@ static int server(int fd, const char* mode) {
         if (kr != 0) return fail("server", "no-senders request", kr);
         if (await("server", notify, kNotifyNoSenders) != 0) return 1;
         say("server", "no-senders", 0);
-        // Once the top process ends, so does nightcap's log writer, which carried our output.
-        char path[256];
-        const char* runtime = getenv("XDG_RUNTIME_DIR");
-        const char* leaf = "/mach-probe.txt";
-        if (equal(mode, "exit") && runtime != 0 && length(runtime) + length(leaf) < sizeof path) {
-            size_t at = 0;
-            for (size_t i = 0; runtime[i] != 0; ++i) path[at++] = runtime[i];
-            for (size_t i = 0; leaf[i] != 0; ++i) path[at++] = leaf[i];
-            path[at] = 0;
-            const int out = open(path, 0x601, 0600);  // Darwin O_WRONLY | O_CREAT | O_TRUNC
-            if (out >= 0) {
-                write(out, "server: no-senders\n", 19);
-                close(out);
-            }
+        const int report = equal(mode, "exit") ? open_report() : -1;
+        if (report >= 0) {
+            write(report, "server: no-senders\n", 19);
+            close(report);
         }
     }
     close(fd);
@@ -305,6 +393,15 @@ static int client(const char* self, const char* mode) {
     if (equal(mode, "exit")) {
         say("client", "done", 0);
         return 0;  // ends still holding its send right to R
+    }
+    if (equal(mode, "crash") || equal(mode, "abort")) {
+        const unsigned mask = equal(mode, "crash") ? kExcMaskBadAccess | kExcMaskCrash : kExcMaskCrash;
+        kr = task_set_exception_ports(mach_task_self_, mask, r, (int)(kStateIdentity | kMachExceptionCodes),
+                                      kThreadState);
+        if (kr != 0) return fail("client", "exception ports", kr);
+        if (equal(mode, "abort")) abort();
+        *(volatile int*)16 = 1;
+        return fail("client", "survived", 0);
     }
     if (equal(mode, "release") && (kr = mach_port_deallocate(mach_task_self_, r)) != 0) {
         return fail("client", "deallocate", kr);

@@ -1,16 +1,27 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Exception ports for the task, the host and each thread, and thread_get_state.
-// Nothing raises exceptions into these ports: the client's Crashpad only
-// registers its handler here and reads the registration back.
+// Exception ports for the task, the host and each thread, and the exceptions
+// raised into them: a fault or a crash becomes the request the port's behavior
+// names, as xnu sends it, and the handler's answer decides what follows.
+
+#include <pthread.h>
+#include <semaphore.h>
+#include <signal.h>
+#include <time.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cerrno>
+#include <chrono>
+#include <cstring>
 #include <map>
 #include <vector>
 
 #include "generated/abi.h"
+#include "ipc_link.h"
 #include "ipc_port.h"
 #include "registry.h"
 
@@ -38,6 +49,214 @@ struct Targets {
 Targets& targets() {
     static Targets* value = new Targets;
     return *value;
+}
+
+std::atomic<std::uint32_t> g_armed{0};
+
+// On macOS a faulting thread waits as long as its handler takes. Here raising allocates and locks, and a
+// thread that faulted holding malloc's lock would wait forever, so the wait has an end.
+constexpr int kAnswerSeconds = 10;
+
+struct Fault {
+    int type = 0;
+    std::int64_t codes[2] = {};
+    pid_t tid = 0;
+    abi::darwin_mcontext64 state{};
+    Return result = 0;
+};
+
+// Raises one fault at a time on its own thread, which holds no lock the faulting thread might.
+struct Raiser {
+    sem_t start, done;
+    std::atomic<bool> running{false};
+    std::atomic<bool> busy{false};
+    std::atomic<bool> stuck{false};  // a raise outlived its wait, so later faults don't wait on it
+    std::atomic<pid_t> tid{0};       // the raiser's own: a fault there has nothing to raise it
+    Fault fault;
+};
+
+Raiser& raiser() {
+    static Raiser* value = new Raiser;
+    return *value;
+}
+
+template <typename T>
+T load(const std::vector<std::byte>& bytes, std::size_t at) {
+    T value;
+    std::memcpy(&value, bytes.data() + at, sizeof value);
+    return value;
+}
+
+constexpr std::int32_t kExcRaise = 2401, kMachExcRaise = 2405;  // then _state and _state_identity
+constexpr std::size_t kStateMax = 614;
+constexpr std::size_t kAnswerResult = sizeof(Header) + 8;  // after the NDR record
+
+Return raise_to(Lock& lock, const Slot& slot, Name thread, Fault& fault) {
+    const auto bits = static_cast<std::uint32_t>(slot.behavior);
+    const std::uint32_t behavior = bits & 0x0fffffffu;
+    if (behavior < abi::DARWIN_EXCEPTION_DEFAULT || behavior > abi::DARWIN_EXCEPTION_STATE_IDENTITY) {
+        return abi::DARWIN_KERN_FAILURE;  // EXCEPTION_IDENTITY_PROTECTED requests aren't built
+    }
+    const bool wide = (bits & static_cast<std::uint32_t>(abi::DARWIN_MACH_EXCEPTION_CODES)) != 0;
+    const bool identity = behavior != abi::DARWIN_EXCEPTION_STATE;
+    const bool with_state = behavior != abi::DARWIN_EXCEPTION_DEFAULT;
+    const std::int32_t id = (wide ? kMachExcRaise : kExcRaise) + static_cast<std::int32_t>(behavior) - 1;
+
+    auto message = std::make_unique<Message>();
+    std::vector<std::byte>& bytes = message->bytes;
+    const auto put = [&bytes](const auto value) {
+        const std::size_t at = bytes.size();
+        bytes.resize(at + sizeof value);
+        std::memcpy(bytes.data() + at, &value, sizeof value);
+    };
+    put(Header{
+        static_cast<std::uint32_t>(abi::DARWIN_MACH_MSG_TYPE_COPY_SEND | abi::DARWIN_MACH_MSG_TYPE_MAKE_SEND_ONCE << 8 |
+                                   (identity ? abi::DARWIN_MACH_MSGH_BITS_COMPLEX : 0)),
+        0, 0, 0, 0, id});
+    if (identity) {
+        put(std::uint32_t{2});
+        for (const Name name : {thread, mach::kTaskPort}) {
+            message->carried.push_back({bytes.size(), {RightType::kKernel, nullptr, name}});
+            put(std::uint32_t{0});
+            put(std::uint32_t{0});
+            put(std::uint16_t{0});
+            put(static_cast<std::uint8_t>(kPortSend));
+            put(static_cast<std::uint8_t>(abi::DARWIN_MACH_MSG_PORT_DESCRIPTOR));
+        }
+    }
+    put(kNdrRecord);
+    put(static_cast<std::int32_t>(fault.type));
+    put(std::uint32_t{2});
+    for (const std::int64_t code : fault.codes) {
+        if (wide) {
+            put(code);
+        } else {
+            put(static_cast<std::int32_t>(code));
+        }
+    }
+    if (with_state) {
+        std::array<std::uint32_t, kStateMax> words{};
+        auto count = static_cast<std::uint32_t>(words.size());
+        if (get_state(slot.flavor, words.data(), &count, fault.state) != abi::DARWIN_KERN_SUCCESS) count = 0;
+        put(slot.flavor);
+        put(count);
+        for (std::uint32_t i = 0; i < count; ++i) put(words[i]);
+    }
+    const auto size = static_cast<std::uint32_t>(bytes.size());
+    std::memcpy(bytes.data() + offsetof(Header, size), &size, sizeof size);
+
+    const std::shared_ptr<Port>& port = slot.port;
+    if (port->remote && !link::ready()) return abi::DARWIN_KERN_FAILURE;
+    ++port->srights;
+    message->dest = {RightType::kSend, port, 0};
+    const std::shared_ptr<Port> reply = new_port();
+    message->reply = {RightType::kSendOnce, reply, 0};
+    const bool away = port->remote;
+    deliver(port, std::move(message));
+    // A handler that dies holding the reply right sends nothing back; its port's end says so instead.
+    while (reply->queue.empty()) {
+        if (port->dead || (away && !port->remote)) {
+            mark_dead(reply);
+            return abi::DARWIN_KERN_FAILURE;
+        }
+        reply->ready.wait_for(lock, std::chrono::milliseconds(100));
+    }
+    const std::unique_ptr<Message> answer = std::move(reply->queue.front());
+    reply->queue.pop_front();
+    const std::vector<std::byte>& in = answer->bytes;
+    Return result = abi::DARWIN_KERN_FAILURE;
+    if (load<Header>(in, 0).id == id + 100 && in.size() >= kAnswerResult + 4) {
+        result = load<Return>(in, kAnswerResult);
+        if (with_state && result == abi::DARWIN_KERN_SUCCESS && in.size() >= kAnswerResult + 12) {
+            const auto flavor = load<std::int32_t>(in, kAnswerResult + 4);
+            const auto count = load<std::uint32_t>(in, kAnswerResult + 8);
+            if (count <= (in.size() - kAnswerResult - 12) / 4) {
+                std::vector<std::uint32_t> words(count);
+                if (count != 0) std::memcpy(words.data(), in.data() + kAnswerResult + 12, std::size_t{count} * 4);
+                set_state(flavor, words.data(), count, fault.state);
+            }
+        }
+    }
+    release(*answer);
+    mark_dead(reply);
+    return result;
+}
+
+Return triage(Fault& fault) {
+    Lock lock(space().mutex);
+    const Name thread = mach::thread_port(fault.tid);
+    // Copies, so a handler that changes the ports while it runs doesn't change this order.
+    const auto type = static_cast<std::size_t>(fault.type);
+    std::vector<Slot> order;
+    if (const auto it = targets().threads.find(thread); it != targets().threads.end()) {
+        order.push_back(it->second[type]);
+    }
+    order.push_back(targets().task[type]);
+    order.push_back(targets().host[type]);
+    for (const Slot& slot : order) {
+        if (!slot.port || slot.port->dead) continue;
+        if (raise_to(lock, slot, thread, fault) == abi::DARWIN_KERN_SUCCESS) return abi::DARWIN_KERN_SUCCESS;
+    }
+    return abi::DARWIN_KERN_FAILURE;
+}
+
+void* raise_loop(void*) {
+    Raiser& r = raiser();
+    r.tid.store(gettid(), std::memory_order_release);
+    // A fault here still reaches the crash handlers; blocked, the kernel would kill the process unreported.
+    sigset_t faults;
+    sigemptyset(&faults);
+    for (const int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP}) sigaddset(&faults, sig);
+    pthread_sigmask(SIG_UNBLOCK, &faults, nullptr);
+    for (;;) {
+        while (sem_wait(&r.start) != 0) {
+        }
+        r.fault.result = triage(r.fault);
+        sem_post(&r.done);
+    }
+}
+
+void start_raiser() {
+    Raiser& r = raiser();
+    if (r.running.load(std::memory_order_acquire)) return;
+    sem_init(&r.start, 0, 0);
+    sem_init(&r.done, 0, 0);
+    r.busy.store(false, std::memory_order_relaxed);
+    r.stuck.store(false, std::memory_order_relaxed);
+    // Started with every signal blocked, so none meant for the process lands here.
+    sigset_t all, saved;
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &saved);
+    pthread_t thread;
+    const bool started = pthread_create(&thread, nullptr, raise_loop, nullptr) == 0;
+    pthread_sigmask(SIG_SETMASK, &saved, nullptr);
+    if (!started) return;
+    pthread_setname_np(thread, "nightcap-exc");
+    pthread_detach(thread);
+    r.running.store(true, std::memory_order_release);
+}
+
+void after_fork_child() {
+    raiser().running.store(false, std::memory_order_relaxed);
+    if (g_armed.load(std::memory_order_relaxed) != 0) start_raiser();
+}
+
+// Needs space().mutex.
+void rearm() {
+    std::uint32_t armed = 0;
+    const auto add = [&armed](const Slots& slots) {
+        for (std::uint32_t i = 1; i < abi::DARWIN_EXC_TYPES_COUNT; ++i) {
+            if (slots[i].port) armed |= 1u << i;
+        }
+    };
+    add(targets().task);
+    add(targets().host);
+    for (const auto& [name, slots] : targets().threads) add(slots);
+    g_armed.store(armed, std::memory_order_release);
+    if (armed == 0) return;
+    static const int registered = pthread_atfork(nullptr, nullptr, after_fork_child);
+    (void)registered;
+    start_raiser();
 }
 
 enum class Target { kTask, kHost, kThread };
@@ -118,6 +337,7 @@ Return store(Slots& to, std::uint32_t mask, Name handler, std::int32_t behavior,
         to[i] = {port, behavior, flavor};
         if (old.port) release({RightType::kSend, std::move(old.port), 0});
     }
+    rearm();
     return abi::DARWIN_KERN_SUCCESS;
 }
 
@@ -182,3 +402,49 @@ void register_exceptions(loader::HostLibrary& library) {
 }
 
 }  // namespace nightcap::darwin::ipc
+
+namespace nightcap::darwin::mach {
+
+bool exception_armed(int type) {
+    return type > 0 && type < abi::DARWIN_EXC_TYPES_COUNT &&
+           (ipc::g_armed.load(std::memory_order_acquire) & 1u << type) != 0;
+}
+
+Return raise_exception(int type, std::int64_t code, std::int64_t subcode, abi::darwin_mcontext64& state) {
+    ipc::Raiser& r = ipc::raiser();
+    if (!exception_armed(type) || !r.running.load(std::memory_order_acquire) ||
+        r.stuck.load(std::memory_order_acquire) || r.tid.load(std::memory_order_acquire) == gettid()) {
+        return abi::DARWIN_KERN_FAILURE;
+    }
+    timespec deadline{};
+    clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += ipc::kAnswerSeconds;
+    // Another thread's fault is out: wait for it, as long as this one would wait for its own.
+    while (r.busy.exchange(true, std::memory_order_acq_rel)) {
+        timespec now{};
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        const bool late =
+            now.tv_sec > deadline.tv_sec || (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec);
+        if (r.stuck.load(std::memory_order_acquire) || late) return abi::DARWIN_KERN_FAILURE;
+        const timespec pause{0, 1'000'000};
+        nanosleep(&pause, nullptr);
+    }
+    r.fault.type = type;
+    r.fault.codes[0] = code;
+    r.fault.codes[1] = subcode;
+    r.fault.tid = gettid();
+    r.fault.state = state;
+    sem_post(&r.start);
+    while (sem_clockwait(&r.done, CLOCK_MONOTONIC, &deadline) != 0) {
+        if (errno != EINTR) {
+            r.stuck.store(true, std::memory_order_release);  // busy stays set: the raiser still has the fault
+            return abi::DARWIN_KERN_FAILURE;
+        }
+    }
+    const Return result = r.fault.result;
+    if (result == abi::DARWIN_KERN_SUCCESS) state = r.fault.state;
+    r.busy.store(false, std::memory_order_release);
+    return result;
+}
+
+}
