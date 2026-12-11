@@ -37,6 +37,7 @@ void destroy_set(Name name, Entry& entry) {
     }
     set->members.clear();
     set->ready.notify_all();
+    wake(set->wakers);
     erase(name);
 }
 
@@ -177,7 +178,10 @@ Return darwin_mach_port_insert_member(Name task, Name member, Name set_name) {
     port->set->members.push_back(port);
     ++port->generation;
     port->ready.notify_all();
-    if (!port->queue.empty()) port->set->ready.notify_all();
+    if (!port->queue.empty()) {
+        port->set->ready.notify_all();
+        wake(port->set->wakers);
+    }
     return abi::DARWIN_KERN_SUCCESS;
 }
 

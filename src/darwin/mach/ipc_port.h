@@ -86,12 +86,14 @@ struct Port {
     std::shared_ptr<Port> no_senders;  // the requests' send-once rights
     std::uint32_t no_senders_sync = 0;
     std::shared_ptr<Port> destroyed;
+    std::vector<int> wakers;  // EVFILT_MACHPORT eventfds (ipc_watch.h)
 };
 
 struct PortSet {
     std::vector<std::shared_ptr<Port>> members;
     std::condition_variable ready;
     bool dead = false;
+    std::vector<int> wakers;
 };
 
 struct Entry {
@@ -135,6 +137,8 @@ void leave_set(Port& port);
 void deliver(const std::shared_ptr<Port>& port, std::unique_ptr<Message> message);
 // Uses up a request's send-once right to send a kernel notification.
 void notify(Right send_once, std::int32_t id, const void* body, std::size_t size);
+// Signals each eventfd a kqueue registered.
+void wake(const std::vector<int>& eventfds);
 
 Return deallocate_name(Name name);
 Return mod_refs(Name name, std::uint32_t right, std::int32_t delta);  // needs the lock

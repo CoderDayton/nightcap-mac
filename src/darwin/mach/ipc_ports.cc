@@ -98,6 +98,7 @@ Right take(Name name, std::uint32_t disposition) {
         leave_set(*port);
         entry->receive = false;
         port->in_space = false;
+        wake(port->wakers);
         break;
     case abi::DARWIN_MACH_MSG_TYPE_MOVE_SEND:
         // The name's own count moves with its last reference.
@@ -203,7 +204,11 @@ void deliver(const std::shared_ptr<Port>& port, std::unique_ptr<Message> message
     }
     port->queue.push_back(std::move(message));
     port->ready.notify_all();
-    if (port->set) port->set->ready.notify_all();
+    wake(port->wakers);
+    if (port->set) {
+        port->set->ready.notify_all();
+        wake(port->set->wakers);
+    }
 }
 
 void notify(Right send_once, std::int32_t id, const void* body, std::size_t size) {
@@ -225,6 +230,7 @@ void leave_set(Port& port) {
 }
 
 void destroy_receive(const std::shared_ptr<Port>& port) {
+    wake(port->wakers);
     if (port->destroyed) {
         // The receive right goes to the requester instead (mach_port_destroyed_notification_t).
         auto message = std::make_unique<Message>();

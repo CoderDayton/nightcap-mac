@@ -240,7 +240,7 @@ TEST_F(DarwinEvent, ErrorsAndReceipts) {
     Kevent changes[3] = {
         change(9999, abi::DARWIN_EVFILT_READ, abi::DARWIN_EV_ADD),
         change(1, 0x2000, abi::DARWIN_EV_ADD),  // libuv's EV_OOBAND-as-filter
-        change(1, abi::DARWIN_EVFILT_MACHPORT, abi::DARWIN_EV_ADD)};
+        change(1, abi::DARWIN_EVFILT_VM, abi::DARWIN_EV_ADD)};
     Kevent out[3]{};
     ASSERT_EQ(kevent(kq_, changes, 3, out, 3, &kZero), 3);
     EXPECT_TRUE(out[0].flags & abi::DARWIN_EV_ERROR);

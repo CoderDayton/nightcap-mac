@@ -51,6 +51,7 @@ add_executable(darwin_test
   darwin/file_test.cc
   darwin/file_overlay_test.cc
   darwin/ipc_exception_test.cc
+  darwin/ipc_kqueue_test.cc
   darwin/ipc_notify_test.cc
   darwin/ipc_test.cc
   darwin/libsystem_test.cc
