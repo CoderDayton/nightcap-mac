@@ -15,11 +15,6 @@
 namespace nightcap::graphics {
 
 inline constexpr std::uint32_t kPreferredSwapchainImages = 3;
-// A generated frame takes an image of its own beside each real one, and both wait to be shown.
-inline constexpr std::uint32_t kGeneratedFrameImages = 2;
-
-// NIGHTCAP_FRAMEGEN=1, read once.
-bool FrameGenerationOn();
 
 struct PresentModeChoice {
     VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
@@ -31,7 +26,7 @@ PresentModeChoice ChoosePresentMode(PresentModePolicy policy, std::span<const Vk
 PresentModeChoice ChoosePresentMode(PresentModePolicy policy, std::span<const VkPresentModeKHR> available,
                                     std::atomic<bool>& fallback_logged);
 
-std::uint32_t SwapchainImageCount(std::uint32_t surface_min, std::uint32_t surface_max, std::uint32_t extra = 0);
+std::uint32_t SwapchainImageCount(std::uint32_t surface_min, std::uint32_t surface_max);
 
 using SwapchainCreate = std::function<VkResult(const VkSwapchainCreateInfoKHR&)>;
 VkResult CreateSwapchainWithFallback(VkSwapchainCreateInfoKHR& info, VkPresentModeKHR fallback,

@@ -19,7 +19,7 @@ struct VmaAllocation_T;
 
 namespace nightcap::upscale {
 
-// Shared by the upscalers and frame generation.
+// Shared by the upscalers.
 class PassHost {
 public:
     virtual ~PassHost();

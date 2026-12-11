@@ -36,10 +36,6 @@ public:
         bool scaled = false;
         std::uint64_t present_at_ns = 0;
         std::uint64_t min_interval_ns = 0;
-        // The frame generated between the last one and this, shown half a frame before it.
-        std::shared_ptr<Drawable> generated;
-        // This is such a frame: counted apart from real ones in the frame report.
-        bool is_generated = false;
         std::vector<std::function<void(bool shown)>> presented;
         std::atomic<double> presented_time{0};
         mutable std::atomic<bool> returned{false};
@@ -59,17 +55,10 @@ public:
     // Null while the window has no area. With `wait` false it never blocks:
     // null also when no image is free right now.
     Result<std::shared_ptr<Drawable>> NextDrawable(bool wait = true);
-    // For a generated frame, from a commit that holds the layer: null instead of waiting or rebuilding.
-    std::shared_ptr<Drawable> SpareDrawable();
-    // `drawable` was acquired but will never be presented.
-    void Abandon(const Drawable& drawable);
 
     std::unique_lock<std::recursive_mutex> Hold() override { return std::unique_lock(lock_); }
     bool IsLive(std::uint64_t generation) override;
     void Waited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value) override;
-    bool Copyable() override { return copyable_.load(std::memory_order_relaxed); }
-    // Shaders can read and write the swapchain's images, unscaled drawables only.
-    bool ShaderAccess() const { return shader_access_.load(std::memory_order_relaxed); }
     // After the submit that signals the drawable's `rendered` semaphore.
     Result<void> Present(const Drawable& drawable);
     static Result<void> QueuePresent(std::shared_ptr<Drawable> drawable);
@@ -95,9 +84,6 @@ private:
     SDL_Window* window_ = nullptr;
     bool overlay_failed_ = false;
     bool scaler_failed_ = false;
-    // The swapchain's images take transfers; set as each is wrapped.
-    std::atomic<bool> copyable_{false};
-    std::atomic<bool> shader_access_{false};
 
     std::mutex held_lock_;
     std::condition_variable held_changed_;

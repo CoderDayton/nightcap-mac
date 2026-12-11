@@ -16,13 +16,11 @@ constexpr Keys At(const std::string_view (&keys)[N], std::size_t first, std::siz
     return Keys(keys).subspan(first, count);
 }
 
-constexpr std::string_view kFrameKeys[] = {
-    "graphics.frame_rate_limit", "graphics.vsync", "graphics.present_mode", "graphics.frame_generation"};
+constexpr std::string_view kFrameKeys[] = {"graphics.frame_rate_limit", "graphics.vsync", "graphics.present_mode"};
 constexpr Row kFrameRows[] = {
     {.keys = At(kFrameKeys, 0), .label = "Limit", .unit = "fps"},
     {.keys = At(kFrameKeys, 1)},
-    {.keys = At(kFrameKeys, 2)},
-    {.keys = At(kFrameKeys, 3), .hint = "Roughly doubles the frames you see"}};
+    {.keys = At(kFrameKeys, 2)}};
 
 constexpr std::string_view kWindowKeys[] = {"window.width", "window.height", "window.high_dpi", "window.title"};
 constexpr Row kWindowRows[] = {

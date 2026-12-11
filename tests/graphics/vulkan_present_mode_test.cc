@@ -71,12 +71,6 @@ TEST(VulkanPresentModeTest, ImageCountIsThreeClampedToTheSurface) {
     EXPECT_EQ(SwapchainImageCount(0, 0), 3U);
 }
 
-TEST(VulkanPresentModeTest, GeneratedFramesAddImagesWithinTheSurface) {
-    EXPECT_EQ(SwapchainImageCount(2, 8, 2), 5U);
-    EXPECT_EQ(SwapchainImageCount(2, 4, 2), 4U);
-    EXPECT_EQ(SwapchainImageCount(2, 0, 2), 5U);
-}
-
 TEST(VulkanPresentModeTest, CreateRetriesOnceWithTheFallbackMode) {
     VkSwapchainCreateInfoKHR info{};
     info.presentMode = kImmediate;

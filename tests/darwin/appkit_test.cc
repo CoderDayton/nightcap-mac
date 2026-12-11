@@ -546,6 +546,17 @@ TEST_F(DarwinAppKitTextInput, AReadOnlyTextViewTakesNoTextInput) {
     EXPECT_FALSE(backend()->text_input().active);
 }
 
+TEST_F(DarwinAppKitTextInput, AGameViewTakesTextInputOnlyWhileATextBoxIsFocused) {
+    ASSERT_EQ(call("_probe_game_editor_focus"), 1);
+    EXPECT_FALSE(backend()->text_input().active) << "playing, no TextBox";
+    call("_probe_game_editor_open_textbox");
+    call("_probe_pump");
+    EXPECT_TRUE(backend()->text_input().active);
+    call("_probe_game_editor_close_textbox");
+    call("_probe_pump");
+    EXPECT_FALSE(backend()->text_input().active);
+}
+
 TEST_F(DarwinAppKitTextInput, ADeadKeyComposesIntoOneCharacter) {
     editing("\xc2\xb4", 1);
     EXPECT_EQ(call("_probe_editor_length"), 1);

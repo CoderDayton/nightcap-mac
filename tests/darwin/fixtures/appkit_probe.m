@@ -588,6 +588,32 @@ int probe_editor_selection(void) {
   NSRange range = [g_editor selectedRange];
   return (int)(range.location * 100 + range.length);
 }
+// RobloxPlayer's InputMethodHandler holds keyboard focus all game and records in
+// this ivar whether a TextBox is focused.
+@interface GameEditor : Editor {
+ @public
+  BOOL _hasFocusedTextbox;
+}
+@end
+@implementation GameEditor
+@end
+
+static GameEditor* g_game_editor;
+
+int probe_game_editor_focus(void) {
+  g_game_editor = [[GameEditor alloc] initWithFrame:(NSRect){{0, 0}, {100, 20}}];
+  [[g_window contentView] addSubview:g_game_editor];
+  return [g_window makeFirstResponder:g_game_editor];
+}
+int probe_game_editor_open_textbox(void) {
+  g_game_editor->_hasFocusedTextbox = YES;
+  return 0;
+}
+int probe_game_editor_close_textbox(void) {
+  g_game_editor->_hasFocusedTextbox = NO;
+  return 0;
+}
+
 int probe_editor_resign(void) { return [g_window makeFirstResponder:[g_window contentView]]; }
 int probe_editor_focus(void) { return [g_window makeFirstResponder:g_editor]; }
 int probe_editor_read_only(void) {

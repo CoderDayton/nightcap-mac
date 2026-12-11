@@ -99,9 +99,7 @@ Result<void> Upscaler::Resize(VkCommandBuffer commands, VkExtent2D render, VkExt
         depth = made;
     }
     if (UsesOutput()) {
-        // Frame generation copies it as its next previous frame.
-        NIGHTCAP_TRY(output,
-                     MakeImage(display, VK_FORMAT_R16G16B16A16_SFLOAT, kReadWrite | VK_IMAGE_USAGE_TRANSFER_SRC_BIT));
+        NIGHTCAP_TRY(output, MakeImage(display, VK_FORMAT_R16G16B16A16_SFLOAT, kReadWrite));
         output_ = output;
     }
     NIGHTCAP_TRY_VOID(MakeImages(render, display));

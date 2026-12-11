@@ -142,6 +142,15 @@ TEST(ConfigLoadTest, AKeyAnEarlierReleaseReadStillLoads) {
     EXPECT_FALSE(Says(loaded.ignored[0].reason, "0.x"));
 }
 
+TEST(ConfigLoadTest, ASavedFrameGenerationSettingIsRetired) {
+    const LoadResult loaded = Text("version: 1\ngraphics:\n  frame_generation: true\n  vsync: on\n");
+    ASSERT_TRUE(loaded) << loaded.error;
+    EXPECT_EQ(loaded.settings.graphics.vsync, Vsync::kOn);
+    ASSERT_EQ(IgnoredKeys(loaded), std::vector<std::string>{"graphics.frame_generation"});
+    EXPECT_TRUE(loaded.ignored[0].retired);
+    EXPECT_TRUE(Says(loaded.ignored[0].reason, "no longer used"));
+}
+
 TEST(ConfigLoadTest, LoadsTypedSettings) {
     const LoadResult loaded = Text(R"yaml(
 version: 1
