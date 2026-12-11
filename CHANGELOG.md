@@ -19,8 +19,9 @@ This file lists Nightcap Mac's releases.
 ### Roblox
 
 - **Roblox's own crash handler runs:** the game and Studio now start Roblox's crash handler and connect to it
-  as they do on a Mac, instead of Nightcap switching crash reporting off in the game. The handler has no network,
-  so its reports stay in `~/Library/Logs/Roblox/crashes/`.
+  as they do on a Mac, instead of Nightcap switching crash reporting off in the game. A crash writes a report of a
+  few MB with every thread's registers, stack and loaded modules. The handler has no network, so its reports stay
+  in `~/Library/Logs/Roblox/crashes/`.
 
 ## 0.2.1 - 2026-12-09
 
