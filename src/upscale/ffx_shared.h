@@ -12,7 +12,7 @@
 #include <cfloat>
 #include <cstdint>
 
-// What FSR 3.1's upscaler and its frame generation both hand FidelityFX.
+// What FSR 3.1's upscaler hands FidelityFX.
 namespace nightcap::upscale::ffx {
 
 // The client's near plane, as SGSR 2 takes it too.

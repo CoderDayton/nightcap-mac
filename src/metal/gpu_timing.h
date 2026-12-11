@@ -10,27 +10,10 @@
 #include "nightcap/graphics/vulkan_device.h"
 
 // GPU time from timestamp queries, logged as [gpu] lines every
-// NIGHTCAP_GPU_REPORT seconds, and kept for frame generation's headroom
-// check. With neither on, none of it records anything.
+// NIGHTCAP_GPU_REPORT seconds. Off, none of it records anything.
 namespace nightcap::metal::gpu_timing {
 
-enum Mark : std::uint32_t {
-    kBufferStart,
-    kBufferEnd,
-    kUpscaleStart,
-    kUpscaleEnd,
-    kGenerateStart,
-    kGenerateEnd,
-    kMarks
-};
-
-// Smoothed over recent frames: all of a frame's buffers, and frame
-// generation's part of them. Zero until a frame was timed.
-struct FrameCost {
-    double busy_ms = 0.0;
-    double generation_ms = 0.0;
-};
-FrameCost RecentFrameCost();
+enum Mark : std::uint32_t { kBufferStart, kBufferEnd, kUpscaleStart, kUpscaleEnd, kMarks };
 
 // A pool of kMarks queries for one command buffer, or null when off or the
 // queue has no timestamps.
