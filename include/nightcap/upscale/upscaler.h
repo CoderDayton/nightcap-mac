@@ -11,7 +11,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -45,14 +44,6 @@ struct SceneInputs {
     std::function<void(const char* step)> step;
 };
 
-// The render-size depth and motion FSR 3.1 dilated this frame, which frame
-// generation reads rather than dilating them again. All in GENERAL.
-struct DilatedScene {
-    VkImageView depth = VK_NULL_HANDLE;
-    VkImageView motion = VK_NULL_HANDLE;
-    VkImageView previous_depth = VK_NULL_HANDLE;
-};
-
 // What SGSR 2 and FSR 3.1 share: the depth resolve and the SA-RCAS draw of
 // the result.
 class Upscaler : public PassHost {
@@ -68,11 +59,6 @@ public:
     // viewport (top-left origin). The caller re-sends its own state after.
     Result<void> Draw(VkCommandBuffer commands, const DrawTarget& target, const VkViewport& viewport,
                       const VkRect2D& scissor);
-    // The last recorded result, unsharpened, display-size in GENERAL.
-    VkImageView result() const { return Shown(); }
-    // Null for SGSR 2, whose result has no TRANSFER_SRC usage.
-    VkImage result_image() const { return UsesOutput() ? output_.image : VK_NULL_HANDLE; }
-    virtual std::optional<DilatedScene> dilated() const { return std::nullopt; }
 
 protected:
     struct Frame {

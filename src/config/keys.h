@@ -126,7 +126,6 @@ void Visit(S& s, F&& key) {
     key("graphics.vsync", "NIGHTCAP_VSYNC", s.graphics.vsync, Names<Vsync>{kVsyncModes});
     key("graphics.present_mode", "NIGHTCAP_PRESENT_MODE", s.graphics.present_mode, Names<PresentMode>{kPresentModes});
     key("graphics.upscaler", "NIGHTCAP_UPSCALER", s.graphics.upscaler, Names<Upscaler>{kUpscalers});
-    key("graphics.frame_generation", "NIGHTCAP_FRAMEGEN", s.graphics.frame_generation, Flag{});
     key("graphics.render_scale", "NIGHTCAP_RENDER_SCALE", s.graphics.render_scale, kWorldRenderScale);
     key("graphics.sharpness", "NIGHTCAP_SHARPNESS", s.graphics.sharpness, kSharpness);
     key("graphics.anti_aliasing", "NIGHTCAP_ANTI_ALIASING", s.graphics.anti_aliasing,
@@ -229,7 +228,7 @@ inline constexpr std::string_view kRetiredKeys[] = {
     "input.hardware_cursor",
 };
 // Keys an earlier Nightcap Mac release read, ignored and removed from the file like the ones above.
-inline constexpr std::string_view kDroppedKeys[] = {"performance.cull_small_shadows"};
+inline constexpr std::string_view kDroppedKeys[] = {"performance.cull_small_shadows", "graphics.frame_generation"};
 
 struct KeyDoc {
     std::string_view path;
@@ -284,8 +283,6 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"graphics.present_mode", "auto", true,
      "How frames reach the screen, auto, fifo, mailbox or immediate (default: auto)."},
     {"graphics.upscaler", "off", false, "Draw the 3D world smaller and upscale it, off, sgsr2 or fsr3 (default: off)."},
-    {"graphics.frame_generation", "false", false,
-     "Show a generated frame between each two the game draws; Metal only\n(default: false)."},
     {"graphics.render_scale", "67", false,
      "With an upscaler: the percentage of the window's width and height the 3D\nworld is drawn at, 50 to 100; "
      "the GUI stays sharp (default: 67)."},

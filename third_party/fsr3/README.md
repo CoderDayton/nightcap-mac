@@ -1,18 +1,11 @@
-# FSR 3.1 shaders
+# FSR 3.1 upscaler shaders
 
-The GLSL passes and their headers from AMD's FidelityFX SDK 1.1.4
-(`sdk/include/FidelityFX/gpu` and `sdk/src/backends/vk/shaders`), MIT-licensed;
-see `LICENSE.txt`:
+The GLSL upscaler passes and their headers from AMD's FidelityFX SDK 1.1.4
+(`sdk/include/FidelityFX/gpu` and `sdk/src/backends/vk/shaders/fsr3upscaler`),
+MIT-licensed; see `LICENSE.txt`. `tools/upscale/compile-shaders.sh` compiles
+them into `src/upscale/shaders.inc`.
 
-- the upscaler, `gpu/fsr3upscaler` and `passes/ffx_fsr3upscaler_*`;
-- frame interpolation, `gpu/frameinterpolation` and
-  `passes/ffx_frameinterpolation_*`, without its debug view;
-- optical flow, `gpu/opticalflow` and `passes/ffx_opticalflow_*`.
-
-`tools/upscale/compile-shaders.sh` compiles them into `src/upscale/shaders.inc`.
-Frame interpolation and optical flow are as in the SDK.
-
-The upscaler differs from the SDK, each change marked `Nightcap:`:
+These differ from the SDK, each marked `Nightcap:`:
 
 - `rw_luma_history` in `gpu/fsr3upscaler/ffx_fsr3upscaler_callbacks_glsl.h` is
   `rgba16f`, the format the image is made in (the SDK declares `rgba8`).

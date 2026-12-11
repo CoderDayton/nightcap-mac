@@ -11,6 +11,11 @@ This file lists Nightcap Mac's releases.
 - **A, S and D work with Plasma Keyboard:** the desktop's typing features now apply only while you type in a text
   box, so holding a movement key walks instead of opening KDE's accent picker.
 
+### Graphics
+
+- **Frame generation is gone:** it added input delay and its extra frames often never reached the screen. A saved
+  `frame_generation` setting is ignored and removed from the config.
+
 ## 0.2.1 - 2026-12-09
 
 ### Graphics
