@@ -599,6 +599,11 @@ std::int64_t url_error_code(CURLcode code) {
 
 Outcome perform(const Job& job, std::atomic<bool>* cancelled = nullptr) {
     Outcome out;
+    if (network_denied()) {
+        out.error_code = -1009;
+        out.error_text = "this program has no network";
+        return out;
+    }
 #ifdef NIGHTCAP_HAVE_CURL
     static std::once_flag once;
     std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });

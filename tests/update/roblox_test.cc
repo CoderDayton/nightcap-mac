@@ -5,6 +5,8 @@
 
 #include <map>
 
+#include "nightcap/runtime/macho_program.h"
+
 #include "update/roblox/canary.h"
 #include "update/roblox/provider.h"
 #include "update/roblox/unpack.h"
@@ -82,9 +84,22 @@ TEST_F(UnpackTest, SuccessWritesExactMetadataAndModes) {
     for (std::filesystem::recursive_directory_iterator it(dir_ / "target"), end; it != end; ++it) {
         struct stat info{};
         ASSERT_EQ(stat(it->path().c_str(), &info), 0);
-        EXPECT_EQ(info.st_mode & 0777, it->is_directory() ? 0555u : 0444u) << it->path();
+        const bool program = it->path().filename() == "RobloxPlayer";
+        EXPECT_EQ(info.st_mode & 0777, it->is_directory() || program ? 0555u : 0444u) << it->path();
     }
     EXPECT_TRUE(ReadPayloadMetadata(dir_ / "target"));
+}
+
+TEST_F(UnpackTest, InstalledMachOProgramsBecomeExecutable) {
+    const Path macos = dir_ / "MacOS";
+    WriteText(macos / "RobloxCrashHandler", *executable_, 0444);
+    WriteText(macos / "notes.txt", "not a program\n", 0444);
+    runtime::MarkMachOPrograms(macos);
+    struct stat info{};
+    ASSERT_EQ(stat((macos / "RobloxCrashHandler").c_str(), &info), 0);
+    EXPECT_EQ(info.st_mode & 0777, 0555u);
+    ASSERT_EQ(stat((macos / "notes.txt").c_str(), &info), 0);
+    EXPECT_EQ(info.st_mode & 0777, 0444u);
 }
 
 TEST_F(UnpackTest, RejectsWrongTopLevelDirectory) {
@@ -405,7 +420,7 @@ struct CanaryCase {
 
 std::string GoodLog(int swap = 20, bool with_signal_after = false) {
     std::string log =
-        "[nightcap] patch 'inert crash reporter' applied\n[FLog::UpdateController] Updater not found. Skipping update\n"
+        "[FLog::UpdateController] Updater not found. Skipping update\n"
         "[nightcap] every client pattern found\n"
         "[window] first Roblox frame presented\n[window] SwapBuffers #1\n[window] SwapBuffers #" +
         std::to_string(swap) + "\n[window] automatic exit requested\n";
@@ -425,8 +440,6 @@ TEST_F(RobloxTest, ReadinessLogTable) {
         {"swap 19", GoodLog(19), false, 0, CanaryKind::kFail, "SwapBuffers"},
         {"swap 20", GoodLog(20), false, 0, CanaryKind::kPass, ""},
         {"swap 60", GoodLog(60), false, 0, CanaryKind::kPass, ""},
-        {"no crash reporter", Without(GoodLog(), "[nightcap] patch 'inert crash reporter' applied"), false, 0,
-         CanaryKind::kFail, "readiness marker is missing: [nightcap] patch 'inert crash reporter' applied"},
         {"no self update", Without(GoodLog(), "[FLog::UpdateController] Updater not found. Skipping update"), false, 0,
          CanaryKind::kFail, "readiness marker is missing: [FLog::UpdateController] Updater not found. Skipping update"},
         {"no pattern check", Without(GoodLog(), "[nightcap] every client pattern found"), false, 0, CanaryKind::kFail,
@@ -443,8 +456,7 @@ TEST_F(RobloxTest, ReadinessLogTable) {
         {"teardown segfault by signal", GoodLog(20, true), true, 11, CanaryKind::kPass, ""},
         {"teardown segfault by status", GoodLog(20, true), false, 139, CanaryKind::kPass, ""},
         {"segfault before exit request",
-         "[nightcap] patch 'inert crash reporter' applied\n[FLog::UpdateController] Updater not found. Skipping "
-         "update\n"
+         "[FLog::UpdateController] Updater not found. Skipping update\n"
          "[window] first Roblox frame presented\n[window] SwapBuffers #20\nnightcap: signal 11 (x)\n"
          "[window] automatic exit requested\n",
          true, 11, CanaryKind::kFail, "exited with status 139"},

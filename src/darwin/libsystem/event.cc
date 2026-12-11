@@ -51,6 +51,7 @@
 #include "generated/abi.h"
 #include "generated/translate.h"
 #include "mach/ipc_watch.h"
+#include "nightcap/darwin/libsystem.h"
 #include "nightcap/graphics/pacing.h"
 #include "registry.h"
 
@@ -1164,6 +1165,7 @@ bool host_address(const void* address, socklen_t length, sockaddr_storage& out) 
     const auto* bytes = static_cast<const std::uint8_t*>(address);
     const int family = generated::af_to_host(bytes[1], -1);
     if (family < 0) return darwin_error(abi::DARWIN_EAFNOSUPPORT), false;
+    if ((family == AF_INET || family == AF_INET6) && network_denied()) return darwin_error(abi::DARWIN_EPERM), false;
     out = {};
     std::memcpy(reinterpret_cast<std::uint8_t*>(&out) + 2, bytes + 2, length - 2);
     out.ss_family = static_cast<sa_family_t>(family);

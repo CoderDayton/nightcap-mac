@@ -16,6 +16,12 @@ This file lists Nightcap Mac's releases.
 - **Frame generation is gone:** it added input delay and its extra frames often never reached the screen. A saved
   `frame_generation` setting is ignored and removed from the config.
 
+### Roblox
+
+- **Roblox's own crash handler runs:** the game and Studio now start Roblox's crash handler and connect to it
+  as they do on a Mac, instead of Nightcap switching crash reporting off in the game. The handler has no network,
+  so its reports stay in `~/Library/Logs/Roblox/crashes/`.
+
 ## 0.2.1 - 2026-12-09
 
 ### Graphics

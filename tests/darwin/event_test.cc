@@ -12,6 +12,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <thread>
 
@@ -473,6 +475,74 @@ TEST_F(DarwinEvent, ConnectxOnLoopback) {
     EXPECT_EQ(fn<Connectx>("_probe_connectx")(server, &endpoints, 5, 0, nullptr, 0, nullptr, nullptr), -1);
     EXPECT_EQ(error(), abi::DARWIN_EINVAL);
     ::close(server);
+}
+
+TEST_F(DarwinEvent, DeniedNetworkRefusesInternetSocketsOnly) {
+    using Connect = int (*)(int, const void*, unsigned);
+    using Connectx =
+        int (*)(int, const abi::sa_endpoints*, unsigned, unsigned, const iovec*, unsigned, std::size_t*, unsigned*);
+    const int server = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    ASSERT_GE(server, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof address;
+    ASSERT_EQ(::bind(server, reinterpret_cast<sockaddr*>(&address), sizeof address), 0);
+    ASSERT_EQ(::listen(server, 4), 0);
+    ASSERT_EQ(::getsockname(server, reinterpret_cast<sockaddr*>(&address), &length), 0);
+    std::uint8_t darwin[16] = {16, 2};
+    std::memcpy(darwin + 2, &address.sin_port, 2);
+    std::memcpy(darwin + 4, &address.sin_addr, 4);
+    abi::sa_endpoints endpoints{};
+    endpoints.sae_dstaddr = darwin;
+    endpoints.sae_dstaddrlen = sizeof darwin;
+
+    set_network_denied(true);
+    // An ASSERT below returns early; later tests in this process need the network back.
+    struct Allow {
+        ~Allow() { set_network_denied(false); }
+    } allow;
+    const int client = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    EXPECT_EQ(fn<Connect>("_probe_connect")(client, darwin, sizeof darwin), -1);
+    EXPECT_EQ(error(), abi::DARWIN_EPERM);
+    EXPECT_EQ(fn<Connectx>("_probe_connectx")(client, &endpoints, 0, 0, nullptr, 0, nullptr, nullptr), -1);
+    EXPECT_EQ(error(), abi::DARWIN_EPERM);
+
+    // A local socket still connects: Darwin's sockaddr_un is a length, the family 1, then the path.
+    const std::string path =
+        (std::filesystem::temp_directory_path() / ("nightcap-denied-" + std::to_string(::getpid()) + ".sock")).string();
+    const int local_server = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    sockaddr_un host_local{};
+    host_local.sun_family = AF_UNIX;
+    std::memcpy(host_local.sun_path, path.c_str(), path.size() + 1);
+    ::unlink(path.c_str());
+    ASSERT_EQ(::bind(local_server, reinterpret_cast<sockaddr*>(&host_local), sizeof host_local), 0);
+    ASSERT_EQ(::listen(local_server, 1), 0);
+    std::uint8_t darwin_local[106] = {106, 1};
+    std::memcpy(darwin_local + 2, path.c_str(), path.size() + 1);
+    const int local_client = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    EXPECT_EQ(fn<Connect>("_probe_connect")(local_client, darwin_local, sizeof darwin_local), 0);
+    set_network_denied(false);
+
+    EXPECT_EQ(fn<Connect>("_probe_connect")(client, darwin, sizeof darwin), 0);
+    for (const int fd : {client, server, local_client, local_server}) ::close(fd);
+    ::unlink(path.c_str());
+}
+
+TEST_F(DarwinEvent, DeniedNetworkResolvesOnlyLiteralAddresses) {
+    using Resolve = int (*)(const char*);
+    {
+        set_network_denied(true);
+        struct Allow {
+            ~Allow() { set_network_denied(false); }
+        } allow;
+        EXPECT_NE(fn<Resolve>("_probe_getaddrinfo")("localhost"), 0);
+        EXPECT_EQ(fn<Resolve>("_probe_getaddrinfo")("127.0.0.1"), 0);
+        EXPECT_EQ(fn<Resolve>("_probe_gethostbyname")("localhost"), 0);
+        EXPECT_EQ(fn<Resolve>("_probe_gethostbyname")("127.0.0.1"), 1);
+    }
+    EXPECT_EQ(fn<Resolve>("_probe_getaddrinfo")("localhost"), 0);
+    EXPECT_EQ(fn<Resolve>("_probe_gethostbyname")("localhost"), 1);
 }
 
 }  // namespace
