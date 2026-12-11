@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "generated/abi.h"
+#include "libsystem/images.h"
 #include "mach.h"
 #include "registry.h"
 #include "nightcap/darwin/core_pinning.h"
@@ -92,6 +93,15 @@ TaskMemory task_memory() {
 }
 
 Return darwin_task_info(Name task, int flavor, void* out, std::uint32_t* count) {
+    // The one flavor a crash handler asks about another task.
+    if (flavor == abi::DARWIN_TASK_DYLD_INFO) {
+        const std::optional<pid_t> pid = task_pid(task);
+        if (!pid) return abi::DARWIN_KERN_INVALID_ARGUMENT;
+        const std::optional<DyldInfo> dyld = dyld_info(*pid);
+        if (!dyld) return abi::DARWIN_KERN_FAILURE;
+        const abi::task_dyld_info info{dyld->address, dyld->size, abi::DARWIN_TASK_DYLD_ALL_IMAGE_INFO_64};
+        return reply(info, {abi::DARWIN_TASK_DYLD_INFO_COUNT}, out, count, abi::DARWIN_KERN_INVALID_ARGUMENT);
+    }
     if (task != kTaskPort) return abi::DARWIN_KERN_INVALID_ARGUMENT;
     rusage usage{};
     switch (flavor) {

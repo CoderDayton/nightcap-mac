@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <signal.h>
 #include <sys/socket.h>
 
 #include <filesystem>
@@ -49,12 +50,26 @@ bool overlay_replaces(const std::filesystem::path& guest_file);
 using DatagramObserver = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
 void set_datagram_observer(DatagramObserver observer);
 
+// While set, IPv4 and IPv6 sockets, loopback included, can't connect, bind or send (EPERM), names resolve
+// only as literal addresses, and URL loads fail as offline, as in a macOS sandbox without network. Local
+// sockets still work.
+void set_network_denied(bool denied);
+bool network_denied();
+
 void chain_host_handler(int host_signal);
+
+// For a host signal handler. A kernel-signalled fault goes to the Mach exception ports first: true when
+// a handler took it and the thread resumes from context. raise_mach_crash tells the EXC_CRASH handler
+// the process is about to die of host_signal.
+bool raise_mach_exception(int host_signal, siginfo_t* info, void* context);
+void raise_mach_crash(int host_signal, siginfo_t* info, void* context);
 
 using ExitObserver = void (*)(int status);
 void set_exit_observer(ExitObserver observer);
 
 void set_spawn_runner(std::vector<std::string> command);
+// Joins this process to the session's Mach messaging: the top process hosts it, a child links to it.
+void set_mach_session(const std::filesystem::path& instance_dir, bool child);
 
 struct SpawnRequest {
     std::string program;

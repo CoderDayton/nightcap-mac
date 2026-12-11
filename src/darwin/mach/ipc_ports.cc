@@ -4,10 +4,13 @@
 // The IPC space: moving rights in and out of it, port death and the
 // notifications that follow from it.
 
+#include <unistd.h>
+
 #include <cstring>
 #include <utility>
 
 #include "generated/abi.h"
+#include "ipc_link.h"
 #include "ipc_port.h"
 
 namespace nightcap::darwin::ipc {
@@ -52,6 +55,31 @@ void erase(Name name) {
 }
 
 std::shared_ptr<Port> new_port() { return std::make_shared<Port>(); }
+
+// The creator's pid in the high half, so a port's first home needs no table.
+std::uint64_t export_port(const std::shared_ptr<Port>& port) {
+    if (port->id == 0) {
+        port->id = static_cast<std::uint64_t>(::getpid()) << 32 | ++space().serial;
+        space().by_global[port->id] = port;
+    }
+    return port->id;
+}
+
+std::shared_ptr<Port> import_port(std::uint64_t id) {
+    std::weak_ptr<Port>& slot = space().by_global[id];
+    if (std::shared_ptr<Port> port = slot.lock()) return port;
+    auto port = new_port();
+    port->id = id;
+    // One of ours that is gone, rather than one that moved on, is a dead name.
+    const bool ours = id >> 32 == static_cast<std::uint64_t>(::getpid());
+    if (ours && !space().moved_away.contains(id)) {
+        port->dead = true;
+    } else {
+        port->remote = true;
+    }
+    slot = port;
+    return port;
+}
 
 bool is_kernel(Name name) {
     const std::optional<mach::Port> port = mach::find_port(name);
@@ -98,6 +126,7 @@ Right take(Name name, std::uint32_t disposition) {
         leave_set(*port);
         entry->receive = false;
         port->in_space = false;
+        wake(port->wakers);
         break;
     case abi::DARWIN_MACH_MSG_TYPE_MOVE_SEND:
         // The name's own count moves with its last reference.
@@ -164,7 +193,15 @@ Name give(Right right) {
 }
 
 void check_no_senders(const std::shared_ptr<Port>& port) {
-    if (port->dead || port->srights != 0 || !port->no_senders) return;
+    if (port->dead || port->srights != 0) return;
+    if (port->remote) {
+        if (port->counted) {
+            port->counted = false;
+            link::release_home(port->id, 1);
+        }
+        return;
+    }
+    if (!port->no_senders) return;
     struct [[gnu::packed]] {
         std::uint64_t ndr;
         std::uint32_t count;
@@ -201,9 +238,17 @@ void deliver(const std::shared_ptr<Port>& port, std::unique_ptr<Message> message
         release(*message);
         return;
     }
+    if (port->remote) {
+        link::forward(port, std::move(message));
+        return;
+    }
     port->queue.push_back(std::move(message));
     port->ready.notify_all();
-    if (port->set) port->set->ready.notify_all();
+    wake(port->wakers);
+    if (port->set) {
+        port->set->ready.notify_all();
+        wake(port->set->wakers);
+    }
 }
 
 void notify(Right send_once, std::int32_t id, const void* body, std::size_t size) {
@@ -225,6 +270,7 @@ void leave_set(Port& port) {
 }
 
 void destroy_receive(const std::shared_ptr<Port>& port) {
+    wake(port->wakers);
     if (port->destroyed) {
         // The receive right goes to the requester instead (mach_port_destroyed_notification_t).
         auto message = std::make_unique<Message>();
@@ -236,10 +282,18 @@ void destroy_receive(const std::shared_ptr<Port>& port) {
         std::memcpy(message->bytes.data() + sizeof header, body, sizeof body);
         message->carried.push_back({28, {RightType::kReceive, port, 0}});
         const std::shared_ptr<Port> target = std::move(port->destroyed);
+        if (port->id != 0) link::watch_destroyed(port->id, 0);  // the request is used up
         deliver(target, std::move(message));
         return;
     }
+    mark_dead(port);
+}
+
+void mark_dead(const std::shared_ptr<Port>& port) {
+    wake(port->wakers);
+    if (!port->remote && port->id != 0 && link::ready()) link::port_died(port->id);
     port->dead = true;
+    port->counted = false;
     leave_set(*port);
     port->ready.notify_all();
     port->room.notify_all();

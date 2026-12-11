@@ -4,11 +4,15 @@
 // What libSystem answers for dyld: the loaded images, main executable first.
 
 #include <dlfcn.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -16,6 +20,8 @@
 #include "images.h"
 #include "nightcap/darwin/libsystem.h"
 #include "registry.h"
+
+extern "C" const char __ehdr_start __attribute__((visibility("hidden")));
 
 namespace nightcap::darwin {
 namespace {
@@ -26,6 +32,28 @@ struct Images {
 
 // Never freed: callers keep the name pointers _dyld_get_image_name returns.
 std::atomic<const Images*> g_images{nullptr};
+
+// dyld_all_image_infos version 2; with no dyld image, dyldImageLoadAddress stays null.
+struct ImageEntry {
+    const void* header;
+    const char* path;
+    std::uint64_t modified;
+};
+
+struct AllImageInfos {
+    std::uint32_t version;
+    std::uint32_t count;
+    const ImageEntry* entries;
+    void* notification;
+    bool detached_from_shared_region;
+    bool libsystem_initialized;
+    const void* dyld_header;
+};
+static_assert(sizeof(ImageEntry) == 24);
+static_assert(offsetof(AllImageInfos, entries) == 8 && offsetof(AllImageInfos, detached_from_shared_region) == 24 &&
+              offsetof(AllImageInfos, dyld_header) == 32 && sizeof(AllImageInfos) == 40);
+
+AllImageInfos g_all_image_infos{2, 0, nullptr, nullptr, false, true, nullptr};
 
 const Images* images() { return g_images.load(std::memory_order_acquire); }
 
@@ -137,6 +165,33 @@ void set_loaded_images(std::span<const loader::ImageInfo> list) {
     auto* next = new Images;
     for (const loader::ImageInfo& image : list) next->paths.push_back(image.path);
     g_images.store(next, std::memory_order_release);
+
+    auto* entries = new std::vector<ImageEntry>;  // never freed, as Images
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        if (list[i].header_address == 0) continue;
+        entries->push_back({reinterpret_cast<const void*>(list[i].header_address), next->paths[i].c_str(), 0});
+    }
+    g_all_image_infos.entries = entries->data();
+    std::atomic_ref(g_all_image_infos.count)
+        .store(static_cast<std::uint32_t>(entries->size()), std::memory_order_release);
+}
+
+std::optional<DyldInfo> dyld_info(pid_t pid) {
+    const auto own = reinterpret_cast<std::uintptr_t>(&g_all_image_infos);
+    if (pid == getpid()) return DyldInfo{own, sizeof g_all_image_infos};
+    const std::string proc = "/proc/" + std::to_string(pid);
+    struct stat program{}, self{};
+    if (stat((proc + "/exe").c_str(), &program) != 0 || stat("/proc/self/exe", &self) != 0) return std::nullopt;
+    if (program.st_dev != self.st_dev || program.st_ino != self.st_ino) return std::nullopt;
+    // Matched by inode alone: on btrfs, maps shows another device number than stat.
+    std::ifstream maps(proc + "/maps");
+    for (std::string line; std::getline(maps, line);) {
+        unsigned long long start = 0, offset = 0, inode = 0;
+        if (std::sscanf(line.c_str(), "%llx-%*x %*s %llx %*s %llu", &start, &offset, &inode) != 3) continue;
+        if (offset != 0 || inode != program.st_ino) continue;
+        return DyldInfo{start + (own - reinterpret_cast<std::uintptr_t>(&__ehdr_start)), sizeof g_all_image_infos};
+    }
+    return std::nullopt;
 }
 
 void register_dyld(loader::HostLibrary& library) {

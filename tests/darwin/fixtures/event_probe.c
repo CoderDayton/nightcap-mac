@@ -1,8 +1,8 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Thin Mach-O callers of kqueue, named semaphores, termios, sendfile and
-// connectx; the host test builds the Darwin structs and checks the results.
+// Thin Mach-O callers of kqueue, named semaphores, termios, sendfile, connect,
+// connectx and the name resolvers; the host test builds the Darwin structs and checks the results.
 
 typedef long off_t;
 typedef unsigned long size_t;
@@ -12,6 +12,7 @@ struct termios;
 struct sf_hdtr;
 struct sa_endpoints;
 struct iovec;
+struct addrinfo;
 
 int* __error(void);
 int close(int);
@@ -26,6 +27,10 @@ int tcgetattr(int, struct termios*);
 int tcsetattr(int, int, const struct termios*);
 void cfmakeraw(struct termios*);
 int sendfile(int, int, off_t, off_t*, struct sf_hdtr*, int);
+int connect(int, const void*, unsigned);
+int getaddrinfo(const char*, const char*, const struct addrinfo*, struct addrinfo**);
+void freeaddrinfo(struct addrinfo*);
+void* gethostbyname(const char*);
 int connectx(int, const struct sa_endpoints*, unsigned, unsigned, const struct iovec*, unsigned, size_t*, unsigned*);
 
 int probe_errno(void) { return *__error(); }
@@ -52,6 +57,16 @@ void probe_cfmakeraw(struct termios* t) { cfmakeraw(t); }
 int probe_sendfile(int fd, int s, off_t offset, off_t* len, struct sf_hdtr* hdtr) {
     return sendfile(fd, s, offset, len, hdtr, 0);
 }
+
+int probe_connect(int s, const void* address, unsigned length) { return connect(s, address, length); }
+
+int probe_getaddrinfo(const char* node) {
+    struct addrinfo* list = 0;
+    const int status = getaddrinfo(node, 0, 0, &list);
+    if (status == 0) freeaddrinfo(list);
+    return status;
+}
+int probe_gethostbyname(const char* name) { return gethostbyname(name) != 0; }
 
 int probe_connectx(int s, const struct sa_endpoints* endpoints, unsigned associd, unsigned flags,
                    const struct iovec* iov, unsigned iovcnt, size_t* len, unsigned* connid) {

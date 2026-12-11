@@ -5,6 +5,9 @@
 
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
 
+#include <poll.h>
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -12,11 +15,13 @@
 #include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "darwin/generated/abi.h"
+#include "mach/mach.h"
 #include "nightcap/darwin/core_pinning.h"
 #include "probe_image.h"
 
@@ -341,6 +346,109 @@ TEST_F(DarwinMach, SemaphoresUnderLoad) {
     consumer.join();
     EXPECT_EQ(timed_wait(s, 0, 0), abi::DARWIN_KERN_OPERATION_TIMED_OUT) << "every signal consumed exactly once";
     EXPECT_EQ(destroy(s), abi::DARWIN_KERN_SUCCESS);
+}
+
+char process_state(pid_t pid) {
+    std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
+    std::string line;
+    std::getline(stat, line);
+    const std::size_t end = line.rfind(')');
+    return end != std::string::npos && end + 2 < line.size() ? line[end + 2] : 0;
+}
+
+void reap(pid_t child) {
+    ::kill(child, SIGKILL);
+    int status = 0;
+    while (::waitpid(child, &status, __WALL) == child && !WIFEXITED(status) && !WIFSIGNALED(status)) {
+    }
+}
+
+// vfork's parent waits uninterruptibly, so it is still running when task_suspend stops waiting for it. It
+// stops once the vfork child exits, and resuming must let it go then.
+TEST_F(DarwinMach, AThreadThatStopsLateIsReleasedWhenItDoes) {
+    int done[2];
+    ASSERT_EQ(::pipe(done), 0);
+    const pid_t child = ::fork();
+    if (child == 0) {
+        ::close(done[0]);
+        if (::vfork() == 0) {
+            ::usleep(1'500'000);
+            ::_exit(0);
+        }
+        [[maybe_unused]] const ssize_t written = ::write(done[1], "x", 1);
+        ::_exit(0);
+    }
+    ::close(done[1]);
+    for (int i = 0; i < 200 && process_state(child) != 'D'; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    ASSERT_EQ(process_state(child), 'D');
+    const Port task = nightcap::darwin::mach::task_port(child);
+    ASSERT_EQ(fn<int (*)(Port)>("_probe_task_suspend")(task), abi::DARWIN_KERN_SUCCESS);
+    ASSERT_EQ(fn<int (*)(Port)>("_probe_task_resume")(task), abi::DARWIN_KERN_SUCCESS);
+    pollfd ready{done[0], POLLIN, 0};
+    EXPECT_EQ(::poll(&ready, 1, 5000), 1) << "the thread stayed stopped";
+    reap(child);
+    ::close(done[0]);
+}
+
+std::atomic<int> g_counted{0};
+int g_report = -1;
+
+void count_signal(int) { g_counted.fetch_add(1, std::memory_order_relaxed); }
+
+void report_count(int) {
+    const int counted = g_counted.load();
+    [[maybe_unused]] const ssize_t written = ::write(g_report, &counted, sizeof counted);
+    ::_exit(0);
+}
+
+// A signal that arrives between task_suspend's seize and its interrupt stops the thread to take it, and
+// resuming must hand it back. Queued signals are never merged, so a lost one shows in the count.
+TEST_F(DarwinMach, ASignalCaughtBySuspendIsStillDelivered) {
+    int report[2];
+    ASSERT_EQ(::pipe(report), 0);
+    const pid_t child = ::fork();
+    if (child == 0) {
+        g_report = report[1];
+        struct sigaction action{};
+        action.sa_handler = count_signal;
+        ::sigaction(SIGRTMIN, &action, nullptr);
+        action.sa_handler = report_count;
+        ::sigaction(SIGRTMIN + 1, &action, nullptr);
+        sigset_t none;
+        sigemptyset(&none);
+        ::sigprocmask(SIG_SETMASK, &none, nullptr);
+        const int ready = -1;
+        [[maybe_unused]] const ssize_t written = ::write(report[1], &ready, sizeof ready);
+        for (;;) ::pause();
+    }
+    int counted = 0;
+    ASSERT_EQ(::read(report[0], &counted, sizeof counted), static_cast<ssize_t>(sizeof counted));
+    const Port task = nightcap::darwin::mach::task_port(child);
+    std::atomic<bool> stop{false};
+    int sent = 0;
+    std::thread sender([&] {
+        while (!stop.load()) {
+            if (::sigqueue(child, SIGRTMIN, sigval{}) == 0) ++sent;
+            std::this_thread::sleep_for(std::chrono::microseconds(5));
+        }
+    });
+    int failed = 0;
+    for (int i = 0; i < 1000 && failed == 0; ++i) {
+        failed = fn<int (*)(Port)>("_probe_task_suspend")(task);
+        if (failed == 0) failed = fn<int (*)(Port)>("_probe_task_resume")(task);
+    }
+    stop = true;
+    sender.join();
+    EXPECT_EQ(failed, 0);
+    ::sigqueue(child, SIGRTMIN + 1, sigval{});
+    pollfd ready{report[0], POLLIN, 0};
+    ASSERT_EQ(::poll(&ready, 1, 5000), 1) << "the child stayed stopped";
+    ASSERT_EQ(::read(report[0], &counted, sizeof counted), static_cast<ssize_t>(sizeof counted));
+    EXPECT_EQ(counted, sent);
+    reap(child);
+    ::close(report[0]);
+    ::close(report[1]);
 }
 
 }  // namespace

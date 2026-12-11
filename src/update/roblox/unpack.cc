@@ -14,6 +14,7 @@
 #include <span>
 
 #include "nightcap/macho/image.h"
+#include "nightcap/runtime/macho_program.h"
 #include "nightcap/runtime/text_file.h"
 #include "update/io/atomic_file.h"
 #include "update/io/tree_hash.h"
@@ -113,7 +114,8 @@ Result<void> Seal(const Path& root) {
     for (std::filesystem::recursive_directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
         if (it->is_directory(error)) {
             directories.push_back(it->path());
-        } else if (it->is_regular_file(error) && chmod(it->path().c_str(), 0444) != 0) {
+        } else if (it->is_regular_file(error) &&
+                   chmod(it->path().c_str(), runtime::IsMachOProgram(it->path()) ? 0555 : 0444) != 0) {
             return fail("cannot set the mode of " + it->path().string() + ": " + StrError(errno));
         }
     }

@@ -6,6 +6,7 @@
 // msghdr, cmsghdr, addrinfo and ifaddrs differ in field widths or order, and
 // option numbers differ by level.
 
+#include <arpa/inet.h>
 #include <dirent.h>
 #include <ifaddrs.h>
 #include <net/if_arp.h>
@@ -57,6 +58,7 @@ bool to_host(const void* address, socklen_t length, HostAddress& out) {
     const auto* bytes = static_cast<const std::uint8_t*>(address);
     const int family = generated::af_to_host(bytes[1], -1);
     if (family < 0) return darwin_error(abi::DARWIN_EAFNOSUPPORT), false;
+    if ((family == AF_INET || family == AF_INET6) && network_denied()) return darwin_error(abi::DARWIN_EPERM), false;
     out.storage = {};
     std::memcpy(reinterpret_cast<std::uint8_t*>(&out.storage) + 2, bytes + 2, length - 2);
     out.storage.ss_family = static_cast<sa_family_t>(family);
@@ -557,9 +559,16 @@ int darwin_getaddrinfo(const char* node, const char* service, const abi::addrinf
         if (host_hints.ai_socktype < 0) return abi::DARWIN_EAI_SOCKTYPE;
         host_hints.ai_protocol = hints->ai_protocol;
     }
+    const ::addrinfo* used = hints != nullptr ? &host_hints : nullptr;
+    // No name lookups without network; literal addresses still parse.
+    if (network_denied()) {
+        if (hints == nullptr) host_hints.ai_flags = AI_V4MAPPED | AI_ADDRCONFIG;
+        host_hints.ai_flags |= AI_NUMERICHOST;
+        used = &host_hints;
+    }
     ::addrinfo* list = nullptr;
     errno = 0;
-    const int status = ::getaddrinfo(node, service, hints != nullptr ? &host_hints : nullptr, &list);
+    const int status = ::getaddrinfo(node, service, used, &list);
     if (status != 0) return lookup_error(status);
     abi::addrinfo* head = nullptr;
     void** tail = reinterpret_cast<void**>(&head);
@@ -594,6 +603,13 @@ int darwin_getaddrinfo(const char* node, const char* service, const abi::addrinf
     if (head == nullptr) return abi::DARWIN_EAI_NONAME;
     *result = head;
     return 0;
+}
+
+// Darwin's hostent has the same layout. Only literal addresses resolve without network.
+::hostent* darwin_gethostbyname(const char* name) {
+    in_addr literal{};
+    if (network_denied() && (name == nullptr || ::inet_pton(AF_INET, name, &literal) != 1)) return nullptr;
+    return host_call([&] { return ::gethostbyname(name); }, [](const ::hostent* result) { return result == nullptr; });
 }
 
 int darwin_getnameinfo(const void* address, socklen_t length, char* host, socklen_t host_length, char* service,
@@ -689,6 +705,14 @@ int darwin_getifaddrs(abi::ifaddrs** result) {
 
 void set_datagram_observer(DatagramObserver observer) { datagram_observer.store(observer, std::memory_order_release); }
 
+namespace {
+std::atomic<bool> denied_network{false};
+}
+
+void set_network_denied(bool denied) { denied_network.store(denied, std::memory_order_relaxed); }
+
+bool network_denied() { return denied_network.load(std::memory_order_relaxed); }
+
 void register_net(loader::HostLibrary& library) {
     define(library, "_bind", &with_address<::bind>);
     define(library, "_connect", &darwin_connect);
@@ -706,6 +730,7 @@ void register_net(loader::HostLibrary& library) {
     define(library, "_setsockopt", &darwin_setsockopt);
     define(library, "_getsockopt", &darwin_getsockopt);
     define(library, "_getaddrinfo", &darwin_getaddrinfo);
+    define(library, "_gethostbyname", &darwin_gethostbyname);
     define(library, "_freeaddrinfo", &darwin_freeaddrinfo);
     define(library, "_getnameinfo", &darwin_getnameinfo);
     define(library, "_getifaddrs", &darwin_getifaddrs);

@@ -5,7 +5,6 @@ find_package(nlohmann_json REQUIRED)
 
 add_library(nightcap_client_patches STATIC
   patches/client/back_button.cc
-  patches/client/crash_reporter.cc
   patches/client/client_settings.cc
   patches/client/title_bar.cc
   patches/core/check.cc

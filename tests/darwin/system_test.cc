@@ -231,7 +231,7 @@ TEST_F(DarwinSystem, ProcessTableComesFromProc) {
         table<abi::kinfo_proc>({abi::DARWIN_CTL_KERN, abi::DARWIN_KERN_PROC, abi::DARWIN_KERN_PROC_PID, pid});
     ASSERT_EQ(self.size(), 1u);
     EXPECT_EQ(self[0].kp_proc.p_pid, pid);
-    EXPECT_EQ(self[0].kp_proc.p_flag, 0) << "never traced";
+    EXPECT_EQ(self[0].kp_proc.p_flag, abi::DARWIN_P_LP64) << "64-bit, never traced";
     EXPECT_EQ(self[0].kp_eproc.e_ppid, getppid());
     EXPECT_EQ(self[0].kp_eproc.e_ucred.cr_uid, geteuid());
     const std::string base = std::filesystem::path(executable()).filename().string();

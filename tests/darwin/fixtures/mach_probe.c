@@ -94,4 +94,9 @@ kern_return_t probe_vm_deallocate(unsigned long address, unsigned long size) {
 
 const char* probe_error_string(kern_return_t kr) { return mach_error_string(kr); }
 
+kern_return_t task_suspend(mach_port_t);
+kern_return_t task_resume(mach_port_t);
+kern_return_t probe_task_suspend(mach_port_t task) { return task_suspend(task); }
+kern_return_t probe_task_resume(mach_port_t task) { return task_resume(task); }
+
 int main(void) { return 0; }

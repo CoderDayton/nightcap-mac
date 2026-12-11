@@ -112,11 +112,6 @@ bool install_back_button(std::uintptr_t header_address);
 // Goes back as Android's Back does: closes the app's search or overlay, else the page. Any thread.
 void press_back_button();
 
-// Crashpad's start, which aborts the client when it can't reach a handler process.
-unsigned char* locate_crash_init(std::span<unsigned char> text);
-// Replaces it with a handle whose every method does nothing. `header_address` is RobloxPlayer's mapped header.
-void install_inert_crash_reporter(std::uintptr_t header_address);
-
 // The client reads the flags it applies from ClientAppSettings.json in one
 // function, which looks each name up in a map and marks the entry it finds.
 struct SettingsLookups {

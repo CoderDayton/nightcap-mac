@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "mach.h"
@@ -67,6 +68,7 @@ struct Message {
         std::vector<std::byte> data;
     };
     std::vector<Ool> ool;
+    std::int32_t sender = 0;  // pid of the process that sent it; 0 for this one
 };
 
 struct Port {
@@ -86,12 +88,19 @@ struct Port {
     std::shared_ptr<Port> no_senders;  // the requests' send-once rights
     std::uint32_t no_senders_sync = 0;
     std::shared_ptr<Port> destroyed;
+    std::vector<int> wakers;  // EVFILT_MACHPORT eventfds (ipc_watch.h)
+    std::uint64_t id = 0;     // set when a right to it first leaves the process (ipc_wire.h)
+    bool remote = false;      // a proxy: the receive right is in another process
+    // At home: the part of srights other processes hold, one per holder or right in transit.
+    std::uint32_t remote_refs = 0;
+    bool counted = false;  // a proxy whose holder count at home is this process's
 };
 
 struct PortSet {
     std::vector<std::shared_ptr<Port>> members;
     std::condition_variable ready;
     bool dead = false;
+    std::vector<int> wakers;
 };
 
 struct Entry {
@@ -107,6 +116,9 @@ struct Entry {
 struct Space {
     std::mutex mutex;
     std::unordered_map<Name, Entry> names;
+    std::unordered_map<std::uint64_t, std::weak_ptr<Port>> by_global;
+    std::unordered_set<std::uint64_t> moved_away;
+    std::uint32_t serial = 0;
 };
 
 Space& space();
@@ -129,12 +141,23 @@ void release(Message& message);
 bool can_take(Name name, std::uint32_t disposition, std::uint32_t& used);
 bool is_kernel(Name name);
 void destroy_receive(const std::shared_ptr<Port>& port);
+// Turns every name for port into a dead name and fires their dead-name requests.
+void mark_dead(const std::shared_ptr<Port>& port);
 void check_no_senders(const std::shared_ptr<Port>& port);
 void leave_set(Port& port);
 // Destroys the message if the port is dead.
 void deliver(const std::shared_ptr<Port>& port, std::unique_ptr<Message> message);
 // Uses up a request's send-once right to send a kernel notification.
 void notify(Right send_once, std::int32_t id, const void* body, std::size_t size);
+// Signals each eventfd a kqueue registered.
+void wake(const std::vector<int>& eventfds);
+std::uint64_t export_port(const std::shared_ptr<Port>& port);
+std::shared_ptr<Port> import_port(std::uint64_t id);
+
+// A thread state flavor read from, or written to, a machine context (ipc_state.cc).
+Return get_state(std::int32_t flavor, std::uint32_t* state, std::uint32_t* count,
+                 const abi::darwin_mcontext64& context);
+bool set_state(std::int32_t flavor, const std::uint32_t* state, std::uint32_t count, abi::darwin_mcontext64& context);
 
 Return deallocate_name(Name name);
 Return mod_refs(Name name, std::uint32_t right, std::int32_t delta);  // needs the lock

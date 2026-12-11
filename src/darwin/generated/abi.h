@@ -557,6 +557,9 @@ inline constexpr int DARWIN_TASK_THREAD_TIMES_INFO = 3;
 inline constexpr int DARWIN_TASK_THREAD_TIMES_INFO_COUNT = 4;
 inline constexpr int DARWIN_TASK_VM_INFO = 22;
 inline constexpr int DARWIN_TASK_VM_INFO_COUNT = 93;
+inline constexpr int DARWIN_TASK_DYLD_INFO = 17;
+inline constexpr int DARWIN_TASK_DYLD_INFO_COUNT = 5;
+inline constexpr int DARWIN_TASK_DYLD_ALL_IMAGE_INFO_64 = 1;
 inline constexpr int DARWIN_TASK_VM_INFO_REV0_COUNT = 36;
 inline constexpr int DARWIN_TASK_VM_INFO_REV1_COUNT = 38;
 inline constexpr int DARWIN_TASK_VM_INFO_REV2_COUNT = 42;
@@ -679,6 +682,23 @@ inline constexpr int DARWIN_EXCEPTION_DEFAULT = 1;
 inline constexpr int DARWIN_EXCEPTION_STATE = 2;
 inline constexpr int DARWIN_EXCEPTION_STATE_IDENTITY = 3;
 inline constexpr unsigned DARWIN_MACH_EXCEPTION_CODES = 0x80000000u;
+inline constexpr int DARWIN_EXC_BAD_ACCESS = 1;
+inline constexpr int DARWIN_EXC_BAD_INSTRUCTION = 2;
+inline constexpr int DARWIN_EXC_ARITHMETIC = 3;
+inline constexpr int DARWIN_EXC_BREAKPOINT = 6;
+inline constexpr int DARWIN_EXC_CRASH = 10;
+inline constexpr int DARWIN_EXC_MASK_BAD_INSTRUCTION = 4;
+inline constexpr int DARWIN_EXC_MASK_ARITHMETIC = 8;
+inline constexpr int DARWIN_EXC_MASK_BREAKPOINT = 64;
+inline constexpr int DARWIN_KERN_MEMORY_ERROR = 10;
+inline constexpr int DARWIN_EXC_I386_INVOP = 1;
+inline constexpr int DARWIN_EXC_I386_DIV = 1;
+inline constexpr int DARWIN_EXC_I386_INTO = 2;
+inline constexpr int DARWIN_EXC_I386_SSEEXTERR = 8;
+inline constexpr int DARWIN_EXC_I386_GPFLT = 13;
+inline constexpr int DARWIN_EXC_I386_ALIGNFLT = 17;
+inline constexpr int DARWIN_EXC_I386_SGL = 1;
+inline constexpr int DARWIN_EXC_I386_BPT = 2;
 inline constexpr int DARWIN_THREAD_STATE_NONE = 13;
 inline constexpr int DARWIN_x86_THREAD_STATE64 = 4;
 inline constexpr int DARWIN_x86_FLOAT_STATE64 = 5;
@@ -827,6 +847,7 @@ inline constexpr int DARWIN_PROX_FDTYPE_SOCKET = 2;
 inline constexpr int DARWIN_PROX_FDTYPE_KQUEUE = 5;
 inline constexpr int DARWIN_PROX_FDTYPE_PIPE = 6;
 inline constexpr int DARWIN_MAXCOMLEN = 16;
+inline constexpr int DARWIN_P_LP64 = 4;
 
 inline constexpr unsigned long long DARWIN_RLIM_INFINITY = 0x7fffffffffffffffull;
 
@@ -2234,6 +2255,19 @@ static_assert(offsetof(mach_task_basic_info, user_time) == 24);
 static_assert(offsetof(mach_task_basic_info, system_time) == 32);
 static_assert(offsetof(mach_task_basic_info, policy) == 40);
 static_assert(offsetof(mach_task_basic_info, suspend_count) == 44);
+
+#pragma pack(push, 4)
+struct task_dyld_info {
+  std::uint64_t all_image_info_addr;
+  std::uint64_t all_image_info_size;
+  std::int32_t all_image_info_format;
+};
+#pragma pack(pop)
+static_assert(sizeof(task_dyld_info) == 20);
+static_assert(alignof(task_dyld_info) == 4);
+static_assert(offsetof(task_dyld_info, all_image_info_addr) == 0);
+static_assert(offsetof(task_dyld_info, all_image_info_size) == 8);
+static_assert(offsetof(task_dyld_info, all_image_info_format) == 16);
 
 #pragma pack(push, 4)
 struct task_thread_times_info {

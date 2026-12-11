@@ -29,6 +29,23 @@ protected:
     Id pool_ = nullptr;
 };
 
+TEST_F(DarwinUrlRequest, DeniedNetworkFailsLoadsAsOffline) {
+    Id url = msg(cls("NSURL"), "URLWithString:", fnd::string_utf8("http://127.0.0.1:1/"));
+    Id request = msg(cls("NSURLRequest"), "requestWithURL:", url);
+    const auto load = [&] {
+        Id response = nullptr;
+        Id error = nullptr;
+        Id data =
+            msg(cls("NSURLConnection"), "sendSynchronousRequest:returningResponse:error:", request, &response, &error);
+        EXPECT_EQ(data, nullptr);
+        return error != nullptr ? msg<std::int64_t>(error, "code") : 0;
+    };
+    set_network_denied(true);
+    EXPECT_EQ(load(), -1009);  // NSURLErrorNotConnectedToInternet
+    set_network_denied(false);
+    EXPECT_NE(load(), -1009);
+}
+
 // The client builds its join requests this way after a web view hands it a link.
 TEST_F(DarwinUrlRequest, APlainInitRequestTakesAUrlMethodAndHeaders) {
     Id request = msg(msg(cls("NSMutableURLRequest"), "alloc"), "init");

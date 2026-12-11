@@ -50,6 +50,8 @@
 #include "errno.h"
 #include "generated/abi.h"
 #include "generated/translate.h"
+#include "mach/ipc_watch.h"
+#include "nightcap/darwin/libsystem.h"
 #include "nightcap/graphics/pacing.h"
 #include "registry.h"
 
@@ -82,10 +84,11 @@ struct Knote {
     void* udata = nullptr;
     bool enabled = true;
     bool queued = false;
-    bool always_ready = false;  // READ/WRITE on a file epoll can't watch
-    std::uint32_t pending = 0;  // epoll bits (READ/WRITE), notes (VNODE)
-    bool triggered = false;     // EVFILT_USER
-    int fd = -1;                // owned timerfd, signalfd or pidfd
+    bool always_ready = false;         // READ/WRITE on a file epoll can't watch
+    std::uint32_t pending = 0;         // epoll bits (READ/WRITE), notes (VNODE)
+    bool triggered = false;            // EVFILT_USER
+    int fd = -1;                       // owned timerfd, signalfd, pidfd or eventfd
+    std::shared_ptr<void> port_watch;  // EVFILT_MACHPORT: dropped before fd closes
     bool polled = false;
     int wd = -1;
     std::uint64_t size = 0;
@@ -143,6 +146,7 @@ public:
     Kqueue(int epoll, int wake) : epoll_(epoll), wake_(wake) {}
     ~Kqueue() {
         for (auto& [key, knote] : knotes_) {
+            knote->port_watch.reset();
             if (knote->fd >= 0) ::close(knote->fd);
         }
         if (inotify_ >= 0) ::close(inotify_);
@@ -288,9 +292,9 @@ private:
         case abi::DARWIN_EVFILT_PROC:
         case abi::DARWIN_EVFILT_SIGNAL:
         case abi::DARWIN_EVFILT_TIMER:
-        case abi::DARWIN_EVFILT_USER: return 0;
+        case abi::DARWIN_EVFILT_USER:
+        case abi::DARWIN_EVFILT_MACHPORT: return 0;
         case abi::DARWIN_EVFILT_AIO:
-        case abi::DARWIN_EVFILT_MACHPORT:
         case abi::DARWIN_EVFILT_FS:
         case abi::DARWIN_EVFILT_VM:
         case abi::DARWIN_EVFILT_EXCEPT: return abi::DARWIN_ENOTSUP;
@@ -342,6 +346,7 @@ private:
         case abi::DARWIN_EVFILT_USER: touch(k, change); return 0;
         case abi::DARWIN_EVFILT_SIGNAL: return k.fd >= 0 ? 0 : open_signal(k);
         case abi::DARWIN_EVFILT_PROC: k.sfflags = change.fflags; return k.fd >= 0 ? 0 : open_proc(k);
+        case abi::DARWIN_EVFILT_MACHPORT: return k.fd >= 0 ? 0 : open_machport(k);
         case abi::DARWIN_EVFILT_VNODE:
             if (k.wd >= 0 && k.sfflags == change.fflags) return 0;
             unwatch(k);
@@ -375,6 +380,10 @@ private:
         case abi::DARWIN_EVFILT_TIMER:
         case abi::DARWIN_EVFILT_SIGNAL:
         case abi::DARWIN_EVFILT_PROC: return poll_owned(k);
+        case abi::DARWIN_EVFILT_MACHPORT:
+            // A message already queued, or still queued on re-enable, has no write of its own.
+            if (k.enabled && ipc::ready(static_cast<mach::Name>(k.ident)) != 0) signal_owned(k);
+            return poll_owned(k);
         case abi::DARWIN_EVFILT_USER:
             if (k.enabled && k.triggered) enqueue(k);
             return 0;
@@ -386,6 +395,7 @@ private:
     }
 
     void remove(Knote* k) {
+        k->port_watch.reset();
         if (k->fd >= 0) ::close(k->fd);
         unwatch(*k);
         const std::uint64_t ident = k->ident;
@@ -508,6 +518,19 @@ private:
         sigaddset(&set, host);
         k.fd = ::signalfd(-1, &set, SFD_NONBLOCK | SFD_CLOEXEC);
         return k.fd < 0 ? host_errno_darwin() : 0;
+    }
+
+    int open_machport(Knote& k) {
+        k.fd = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+        if (k.fd < 0) return host_errno_darwin();
+        int error = 0;
+        k.port_watch = ipc::watch(static_cast<mach::Name>(k.ident), k.fd, error);
+        return k.port_watch ? 0 : error;
+    }
+
+    static void signal_owned(Knote& k) {
+        const std::uint64_t one = 1;
+        [[maybe_unused]] const ssize_t written = ::write(k.fd, &one, sizeof one);
     }
 
     int open_proc(Knote& k) {
@@ -696,6 +719,19 @@ private:
             event.data = k.sdata;
             return true;
         case abi::DARWIN_EVFILT_VNODE: event.fflags = k.pending; return k.pending != 0;
+        case abi::DARWIN_EVFILT_MACHPORT: {
+            std::uint64_t count = 0;
+            [[maybe_unused]] const ssize_t drained = ::read(k.fd, &count, sizeof count);
+            if (ipc::vanished(k.port_watch)) {
+                if (k.pending != 0) return false;  // xnu reports one last EOF, then nothing
+                k.pending = 1;
+                event.flags |= ev(abi::DARWIN_EV_EOF);
+                return true;
+            }
+            const mach::Name member = ipc::ready(static_cast<mach::Name>(k.ident));
+            event.data = member;  // xnu returns the receiving name when not asked to receive
+            return member != 0;
+        }
         default: return false;
         }
     }
@@ -718,6 +754,7 @@ private:
             again = k.triggered;
             break;
         case abi::DARWIN_EVFILT_VNODE: k.pending = 0; break;
+        case abi::DARWIN_EVFILT_MACHPORT: again = !clear && ipc::ready(static_cast<mach::Name>(k.ident)) != 0; break;
         case abi::DARWIN_EVFILT_PROC: remove(&k); return false;
         default: break;
         }
@@ -803,6 +840,7 @@ std::int64_t nanoseconds(const timespec& t) { return t.tv_sec * 1'000'000'000 + 
 
 int wait_events(Kqueue& queue, Kevent* out, int capacity, const timespec* timeout) {
     const std::int64_t deadline = timeout != nullptr ? nanoseconds(monotonic_now()) + nanoseconds(*timeout) : 0;
+    if (timeout != nullptr && timeout->tv_sec == 0 && timeout->tv_nsec == 0) ipc::link::catch_up();
     epoll_event events[64];
     for (;;) {
         int n;
@@ -825,9 +863,10 @@ int wait_events(Kqueue& queue, Kevent* out, int capacity, const timespec* timeou
                 wait_for = nullptr;
             }
         }
-        const int room = std::min<int>(64, capacity - n);
+        // Every ready entry, not just capacity: the queue's own wake token would
+        // otherwise take a one-event caller's slot. The surplus stays queued.
         const std::uint64_t start = graphics::pacing::Now();
-        const int got = ::epoll_pwait2(queue.epoll(), events, room, wait_for, nullptr);
+        const int got = ::epoll_pwait2(queue.epoll(), events, 64, wait_for, nullptr);
         const std::uint64_t end = graphics::pacing::Now();
         graphics::pacing::Record(graphics::pacing::Wait::kKevent, start, end);
         if (got == 0 && wait_for != nullptr && graphics::pacing::ToNs(wait) > 0) {
@@ -1128,6 +1167,7 @@ bool host_address(const void* address, socklen_t length, sockaddr_storage& out) 
     const auto* bytes = static_cast<const std::uint8_t*>(address);
     const int family = generated::af_to_host(bytes[1], -1);
     if (family < 0) return darwin_error(abi::DARWIN_EAFNOSUPPORT), false;
+    if ((family == AF_INET || family == AF_INET6) && network_denied()) return darwin_error(abi::DARWIN_EPERM), false;
     out = {};
     std::memcpy(reinterpret_cast<std::uint8_t*>(&out) + 2, bytes + 2, length - 2);
     out.ss_family = static_cast<sa_family_t>(family);
