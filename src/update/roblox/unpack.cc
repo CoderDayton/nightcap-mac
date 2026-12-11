@@ -14,6 +14,7 @@
 #include <span>
 
 #include "nightcap/macho/image.h"
+#include "nightcap/runtime/macho_program.h"
 #include "nightcap/runtime/text_file.h"
 #include "update/io/atomic_file.h"
 #include "update/io/tree_hash.h"
@@ -176,7 +177,8 @@ Result<void> Seal(const Path& root) {
         const std::filesystem::file_type type = it->symlink_status(error).type();
         if (type == std::filesystem::file_type::directory) {
             directories.push_back(it->path());
-        } else if (type == std::filesystem::file_type::regular && chmod(it->path().c_str(), 0444) != 0) {
+        } else if (type == std::filesystem::file_type::regular &&
+                   chmod(it->path().c_str(), runtime::IsMachOProgram(it->path()) ? 0555 : 0444) != 0) {
             return fail("cannot set the mode of " + it->path().string() + ": " + StrError(errno));
         }
     }

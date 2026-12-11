@@ -24,6 +24,12 @@ kern_return_t bootstrap_check_in(mach_port_t, const char*, mach_port_t*);
 kern_return_t bootstrap_look_up(mach_port_t, const char*, mach_port_t*);
 const char* bootstrap_strerror(kern_return_t);
 mach_port_t mig_get_reply_port(void);
+struct kevent;
+struct timespec;
+int* __error(void);
+int close(int);
+int kqueue(void);
+int kevent(int, const struct kevent*, int, struct kevent*, int, const struct timespec*);
 void mig_put_reply_port(mach_port_t);
 void mig_dealloc_reply_port(mach_port_t);
 
@@ -112,6 +118,14 @@ kern_return_t probe_state_here(unsigned* state, unsigned* count, unsigned long* 
     kern_return_t kr = thread_get_state(mach_thread_self(), 4, state, count);
     frame[1] = 1;
     return kr;
+}
+
+int probe_errno(void) { return *__error(); }
+int probe_close(int fd) { return close(fd); }
+int probe_kqueue(void) { return kqueue(); }
+int probe_kevent(int kq, const struct kevent* changes, int nchanges, struct kevent* events, int nevents,
+                 const struct timespec* timeout) {
+    return kevent(kq, changes, nchanges, events, nevents, timeout);
 }
 
 int main(void) { return 0; }

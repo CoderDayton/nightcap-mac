@@ -68,12 +68,6 @@ namespace nightcap::darwin::generated {
 namespace {
 
 // Forwarders pass these through unchanged; their layouts matched Darwin's.
-static_assert(sizeof(struct hostent) == 32);
-static_assert(offsetof(struct hostent, h_name) == 0);
-static_assert(offsetof(struct hostent, h_aliases) == 8);
-static_assert(offsetof(struct hostent, h_addrtype) == 16);
-static_assert(offsetof(struct hostent, h_length) == 20);
-static_assert(offsetof(struct hostent, h_addr_list) == 24);
 static_assert(sizeof(struct iovec) == 16);
 static_assert(offsetof(struct iovec, iov_base) == 0);
 static_assert(offsetof(struct iovec, iov_len) == 8);
@@ -325,13 +319,6 @@ unsigned int f_getgid() {
   auto result = (::getgid)();
   store_host_errno();
   return forward<unsigned int>(result);
-}
-
-struct hostent * f_gethostbyname(const char * a0) {
-  errno = 0;
-  auto result = (::gethostbyname)(a0);
-  store_host_errno();
-  return forward<struct hostent *>(result);
 }
 
 int f_gethostname(char * a0, unsigned long a1) {
@@ -1099,7 +1086,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_getenv", &f_getenv);
   define(library, "_geteuid", &f_geteuid);
   define(library, "_getgid", &f_getgid);
-  define(library, "_gethostbyname", &f_gethostbyname);
   define(library, "_gethostname", &f_gethostname);
   define(library, "_getpagesize", &f_getpagesize);
   define(library, "_getpid", &f_getpid);

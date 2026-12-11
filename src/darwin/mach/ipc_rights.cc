@@ -4,6 +4,7 @@
 // mach_port_* calls on the in-process IPC space.
 
 #include "generated/abi.h"
+#include "ipc_link.h"
 #include "ipc_port.h"
 #include "registry.h"
 
@@ -37,6 +38,7 @@ void destroy_set(Name name, Entry& entry) {
     }
     set->members.clear();
     set->ready.notify_all();
+    wake(set->wakers);
     erase(name);
 }
 
@@ -177,7 +179,10 @@ Return darwin_mach_port_insert_member(Name task, Name member, Name set_name) {
     port->set->members.push_back(port);
     ++port->generation;
     port->ready.notify_all();
-    if (!port->queue.empty()) port->set->ready.notify_all();
+    if (!port->queue.empty()) {
+        port->set->ready.notify_all();
+        wake(port->set->wakers);
+    }
     return abi::DARWIN_KERN_SUCCESS;
 }
 
@@ -236,6 +241,10 @@ Return darwin_mach_port_request_notification(Name task, Name name, std::int32_t 
         *slot = std::move(right.port);
     }
     *previous = old ? give({RightType::kSendOnce, std::move(old), 0}) : 0;
+    if (variant == abi::DARWIN_MACH_NOTIFY_PORT_DESTROYED && port->id != 0) {
+        // The hub hands the right back if this process dies holding it.
+        link::watch_destroyed(port->id, port->destroyed ? export_port(port->destroyed) : 0);
+    }
     if (variant == abi::DARWIN_MACH_NOTIFY_NO_SENDERS) {
         port->no_senders_sync = sync;
         if (sync <= port->mscount) check_no_senders(port);

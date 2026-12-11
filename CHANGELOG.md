@@ -22,6 +22,12 @@ This file lists Nightcap Mac's releases.
   Roblox Studio for Mac, `check-latest --product studio` names it, and `verify-current --product studio` checks
   the installed copy. Studio only updates when asked and keeps no older copy to roll back to.
 
+### Roblox
+
+- **Roblox's own crash handler runs:** the game and Studio now start Roblox's crash handler and connect to it
+  as they do on a Mac, instead of Nightcap switching crash reporting off in the game. The handler has no network,
+  so its reports stay in `~/Library/Logs/Roblox/crashes/`.
+
 ## 0.2.1 - 2026-12-09
 
 ### Graphics

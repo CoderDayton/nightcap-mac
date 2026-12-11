@@ -26,9 +26,10 @@ constexpr std::size_t kChunkBytes = 256 * 1024;
 constexpr std::size_t kCarryBytes = 512;
 constexpr std::uint64_t kMinimumSwapBuffers = 20;
 
-constexpr std::array<std::string_view, 5> kMarkers = {
-    "[nightcap] patch 'inert crash reporter' applied", "[FLog::UpdateController] Updater not found. Skipping update",
-    "[window] first Roblox frame presented",           "[window] automatic exit requested",
+constexpr std::array<std::string_view, 4> kMarkers = {
+    "[FLog::UpdateController] Updater not found. Skipping update",
+    "[window] first Roblox frame presented",
+    "[window] automatic exit requested",
     "[nightcap] every client pattern found",
 };
 constexpr std::string_view kMissingPatterns = "[nightcap] client patterns missing: ";

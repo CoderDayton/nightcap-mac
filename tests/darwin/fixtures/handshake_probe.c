@@ -1,0 +1,373 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Crashpad's child-port handshake between two processes, run by nightcap.
+// "client <self> <mode>": makes R, forks, and the forked child spawns "server <fd> <mode>",
+// then moves R to the server and sends one message to its own send right.
+// The server checks in, waits in kevent, takes R and receives that message.
+// Modes after that: basic; release (the client drops its right) and exit (the client's
+// process ends), where the server waits for no-senders on R; die (the server ends, and the
+// client gets R back and a dead name). "top <self>" runs "client <self> exit" as a helper.
+
+typedef unsigned mach_port_t;
+typedef int kern_return_t;
+typedef int pid_t;
+typedef unsigned long size_t;
+typedef long ssize_t;
+typedef unsigned long long u64;
+
+extern mach_port_t mach_task_self_;
+extern mach_port_t bootstrap_port;
+kern_return_t mach_port_allocate(mach_port_t, unsigned, mach_port_t*);
+kern_return_t mach_port_deallocate(mach_port_t, mach_port_t);
+kern_return_t mach_port_extract_right(mach_port_t, mach_port_t, unsigned, mach_port_t*, unsigned*);
+kern_return_t mach_port_insert_member(mach_port_t, mach_port_t, mach_port_t);
+kern_return_t mach_port_request_notification(mach_port_t, mach_port_t, int, unsigned, mach_port_t, unsigned,
+                                             mach_port_t*);
+kern_return_t mach_msg(void*, int, unsigned, unsigned, mach_port_t, unsigned, mach_port_t);
+kern_return_t bootstrap_check_in(mach_port_t, const char*, mach_port_t*);
+kern_return_t bootstrap_look_up(mach_port_t, const char*, mach_port_t*);
+mach_port_t mig_get_reply_port(void);
+int pipe(int[2]);
+int close(int);
+ssize_t read(int, void*, size_t);
+ssize_t write(int, const void*, size_t);
+pid_t fork(void);
+pid_t getpid(void);
+pid_t waitpid(pid_t, int*, int);
+void _exit(int);
+int posix_spawn(pid_t*, const char*, const void*, const void*, char* const[], char* const[]);
+int kqueue(void);
+int open(const char*, int, ...);
+char* getenv(const char*);
+
+struct kevent {
+    unsigned long ident;
+    short filter;
+    unsigned short flags;
+    unsigned fflags;
+    long data;
+    void* udata;
+};
+struct timespec {
+    long sec, nsec;
+};
+int kevent(int, const struct kevent*, int, struct kevent*, int, const struct timespec*);
+
+enum {
+    kRightReceive = 1,
+    kRightPortSet = 3,
+    kMoveReceive = 16,
+    kMoveSendOnce = 18,
+    kCopySend = 19,
+    kMakeSend = 20,
+    kMakeSendOnce = 21,
+    kComplex = 0x80000000u,
+    kSendMsg = 1,
+    kRcvMsg = 2,
+    kRcvTimeout = 0x100,
+    kNotifyPortDestroyed = 0x45,
+    kNotifyNoSenders = 0x46,
+    kNotifyDeadName = 0x48,
+    kCheckInId = 10011,
+    kReplyId = 10111,
+    kFilterWrite = -2,
+    kFilterMachPort = -8,
+    kAdd = 0x1,
+    kClear = 0x20,
+    kEof = 0x8000,
+};
+
+static const u64 kToken = 0x6e69676874636170ull;
+
+typedef struct {
+    unsigned bits, size;
+    mach_port_t remote, local, voucher;
+    int id;
+} Header;
+
+#pragma pack(push, 4)
+typedef struct {
+    Header header;
+    unsigned count;
+    mach_port_t name;
+    unsigned pad1;
+    unsigned short pad2;
+    unsigned char disposition, type;
+    u64 token;
+} CheckIn;
+#pragma pack(pop)
+
+typedef struct {
+    Header header;
+    unsigned value;
+} Value;
+
+typedef struct {
+    union {
+        Header header;
+        CheckIn check_in;
+        Value value;
+    } m;
+    char trailer[128];
+} Buffer;
+
+static size_t length(const char* s) {
+    size_t n = 0;
+    while (s[n] != 0) ++n;
+    return n;
+}
+
+static void say(const char* who, const char* what, int code) {
+    char digits[16];
+    int n = 0;
+    unsigned v = (unsigned)code;
+    do {
+        digits[n++] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v != 0);
+    write(1, who, length(who));
+    write(1, ": ", 2);
+    write(1, what, length(what));
+    write(1, " ", 1);
+    while (n > 0) write(1, &digits[--n], 1);
+    write(1, "\n", 1);
+}
+
+static int fail(const char* who, const char* what, int code) {
+    say(who, what, code);
+    return 1;
+}
+
+static void format(char* out, const char* prefix, unsigned value) {
+    size_t at = length(prefix);
+    for (size_t i = 0; i < at; ++i) out[i] = prefix[i];
+    char digits[16];
+    int n = 0;
+    do {
+        digits[n++] = (char)('0' + value % 10);
+        value /= 10;
+    } while (value != 0);
+    while (n > 0) out[at++] = digits[--n];
+    out[at] = 0;
+}
+
+static int read_all(int fd, void* out, size_t size) {
+    for (size_t done = 0; done < size;) {
+        const ssize_t got = read(fd, (char*)out + done, size - done);
+        if (got <= 0) return -1;
+        done += (size_t)got;
+    }
+    return 0;
+}
+
+static int equal(const char* a, const char* b);
+
+static int await(const char* who, mach_port_t port, int id) {
+    Buffer in;
+    const kern_return_t kr = mach_msg(&in, kRcvMsg | kRcvTimeout, 0, sizeof in, port, 10000, 0);
+    if (kr != 0) return fail(who, "wait for notification", kr);
+    if (in.m.header.id != id) return fail(who, "notification id", in.m.header.id);
+    return 0;
+}
+
+static int server(int fd, const char* mode) {
+    char name[64];
+    format(name, "org.nightcap.test.handshake.", (unsigned)getpid());
+    mach_port_t service = 0;
+    kern_return_t kr = bootstrap_check_in(bootstrap_port, name, &service);
+    if (kr != 0) return fail("server", "bootstrap_check_in", kr);
+    const unsigned size = (unsigned)length(name);
+    if (write(fd, &kToken, sizeof kToken) != sizeof kToken || write(fd, &size, sizeof size) != sizeof size ||
+        write(fd, name, size) != (ssize_t)size) {
+        return fail("server", "write", 0);
+    }
+    mach_port_t set = 0;
+    if ((kr = mach_port_allocate(mach_task_self_, kRightPortSet, &set)) != 0) return fail("server", "set", kr);
+    if ((kr = mach_port_insert_member(mach_task_self_, service, set)) != 0) return fail("server", "member", kr);
+    const int kq = kqueue();
+    struct kevent changes[2] = {
+        {set, kFilterMachPort, kAdd | kClear, 0, 0, 0}, {(unsigned long)fd, kFilterWrite, kAdd | kClear, 0, 0, 0}};
+    if (kevent(kq, changes, 2, 0, 0, 0) != 0) return fail("server", "kevent register", 0);
+    for (;;) {
+        struct kevent event;
+        const struct timespec wait = {10, 0};
+        const int n = kevent(kq, 0, 0, &event, 1, &wait);
+        if (n != 1) return fail("server", "kevent wait", n);
+        if (event.filter == kFilterMachPort) break;
+        if (event.flags & kEof) return fail("server", "client hung up", 0);
+    }
+    Buffer in;
+    kr = mach_msg(&in, kRcvMsg | kRcvTimeout, 0, sizeof in, set, 0, 0);
+    if (kr != 0) return fail("server", "receive check-in", kr);
+    if (in.m.header.id != kCheckInId || in.m.check_in.token != kToken)
+        return fail("server", "check-in id", in.m.header.id);
+    if (in.m.check_in.disposition != kMoveReceive) return fail("server", "disposition", in.m.check_in.disposition);
+    const mach_port_t r = in.m.check_in.name;
+    Value reply = {{kMoveSendOnce, sizeof(Value), in.m.header.remote, 0, 0, kReplyId}, 0};
+    if ((kr = mach_msg(&reply, kSendMsg, sizeof reply, 0, 0, 0, 0)) != 0) return fail("server", "reply", kr);
+    // 41 was queued on R before it moved, 42 sent to the client's right after.
+    for (int i = 0; i < 2; ++i) {
+        kr = mach_msg(&in, kRcvMsg | kRcvTimeout, 0, sizeof in, r, 10000, 0);
+        if (kr != 0) return fail("server", "receive on R", kr);
+        say("server", "got", (int)in.m.value.value);
+    }
+    if (equal(mode, "die")) return 0;
+    if (!equal(mode, "basic")) {
+        mach_port_t notify = 0, previous = 0;
+        kr = mach_port_allocate(mach_task_self_, kRightReceive, &notify);
+        if (kr == 0) {
+            kr = mach_port_request_notification(mach_task_self_, r, kNotifyNoSenders, 0, notify, kMakeSendOnce,
+                                                &previous);
+        }
+        if (kr != 0) return fail("server", "no-senders request", kr);
+        if (await("server", notify, kNotifyNoSenders) != 0) return 1;
+        say("server", "no-senders", 0);
+        // Once the top process ends, so does nightcap's log writer, which carried our output.
+        char path[256];
+        const char* runtime = getenv("XDG_RUNTIME_DIR");
+        const char* leaf = "/mach-probe.txt";
+        if (equal(mode, "exit") && runtime != 0 && length(runtime) + length(leaf) < sizeof path) {
+            size_t at = 0;
+            for (size_t i = 0; runtime[i] != 0; ++i) path[at++] = runtime[i];
+            for (size_t i = 0; leaf[i] != 0; ++i) path[at++] = leaf[i];
+            path[at] = 0;
+            const int out = open(path, 0x601, 0600);  // Darwin O_WRONLY | O_CREAT | O_TRUNC
+            if (out >= 0) {
+                write(out, "server: no-senders\n", 19);
+                close(out);
+            }
+        }
+    }
+    close(fd);
+    return 0;
+}
+
+static int client(const char* self, const char* mode) {
+    mach_port_t r = 0, send = 0, notify = 0, previous = 0;
+    unsigned type = 0;
+    kern_return_t kr = mach_port_allocate(mach_task_self_, kRightReceive, &r);
+    // As Crashpad's client makes its exception port's send right.
+    if (kr == 0) kr = mach_port_extract_right(mach_task_self_, r, kMakeSend, &send, &type);
+    if (kr == 0) kr = mach_port_allocate(mach_task_self_, kRightReceive, &notify);
+    if (kr == 0) {
+        kr = mach_port_request_notification(mach_task_self_, r, kNotifyPortDestroyed, 0, notify, kMakeSendOnce,
+                                            &previous);
+    }
+    if (kr != 0) return fail("client", "ports", kr);
+    int fds[2];
+    if (pipe(fds) != 0) return fail("client", "pipe", 0);
+    const pid_t forked = fork();
+    if (forked == 0) {
+        close(fds[0]);
+        char fd[16];
+        format(fd, "", (unsigned)fds[1]);
+        char* argv[] = {(char*)self, (char*)"server", fd, (char*)mode, 0};
+        pid_t handler = 0;
+        _exit(posix_spawn(&handler, self, 0, 0, argv, 0));  // envp null, as Crashpad's SpawnSubprocess passes
+    }
+    close(fds[1]);
+    int status = 0;
+    if (forked < 0 || waitpid(forked, &status, 0) != forked || status != 0) return fail("client", "spawn", status);
+    u64 token = 0;
+    unsigned size = 0;
+    char name[129];
+    if (read_all(fds[0], &token, sizeof token) != 0 || read_all(fds[0], &size, sizeof size) != 0 || size > 128 ||
+        read_all(fds[0], name, size) != 0) {
+        return fail("client", "read handshake", 0);
+    }
+    name[size] = 0;
+    mach_port_t server_port = 0;
+    if ((kr = bootstrap_look_up(bootstrap_port, name, &server_port)) != 0) return fail("client", "look_up", kr);
+    if (equal(mode, "die")) {
+        kr = mach_port_request_notification(mach_task_self_, server_port, kNotifyDeadName, 0, notify, kMakeSendOnce,
+                                            &previous);
+        if (kr != 0) return fail("client", "dead-name request", kr);
+    }
+    Value queued = {{kCopySend, sizeof(Value), r, 0, 0, 7}, 41};
+    if ((kr = mach_msg(&queued, kSendMsg, sizeof queued, 0, 0, 0, 0)) != 0) return fail("client", "queue on R", kr);
+    const mach_port_t reply_port = mig_get_reply_port();
+    Buffer m;
+    m.m.check_in = (CheckIn){
+        {kCopySend | kMakeSendOnce << 8 | kComplex, sizeof(CheckIn), server_port, reply_port, 0, kCheckInId},
+        1,
+        r,
+        0,
+        0,
+        kMoveReceive,
+        0,
+        token};
+    kr = mach_msg(&m, kSendMsg | kRcvMsg | kRcvTimeout, sizeof(CheckIn), sizeof m, reply_port, 10000, 0);
+    if (kr != 0) return fail("client", "check-in", kr);
+    if (m.m.header.id != kReplyId) return fail("client", "reply id", m.m.header.id);
+    Value value = {{kCopySend, sizeof(Value), r, 0, 0, 7}, 42};
+    if ((kr = mach_msg(&value, kSendMsg, sizeof value, 0, 0, 0, 0)) != 0) return fail("client", "send to R", kr);
+    if (equal(mode, "exit")) {
+        say("client", "done", 0);
+        return 0;  // ends still holding its send right to R
+    }
+    if (equal(mode, "release") && (kr = mach_port_deallocate(mach_task_self_, r)) != 0) {
+        return fail("client", "deallocate", kr);
+    }
+    if (equal(mode, "die")) {
+        int destroyed = 0, dead = 0;
+        while (!destroyed || !dead) {
+            kr = mach_msg(&m, kRcvMsg | kRcvTimeout, 0, sizeof m, notify, 10000, 0);
+            if (kr != 0) return fail("client", "wait for notification", kr);
+            if (m.m.header.id == kNotifyPortDestroyed && !destroyed && m.m.check_in.name == r) {
+                destroyed = 1;
+                say("client", "destroyed", 0);
+            } else if (m.m.header.id == kNotifyDeadName && !dead) {
+                dead = 1;
+                say("client", "dead-name", 0);
+            } else {
+                return fail("client", "notification", m.m.header.id);
+            }
+        }
+        Value again = {{kCopySend, sizeof(Value), r, 0, 0, 7}, 43};
+        if ((kr = mach_msg(&again, kSendMsg, sizeof again, 0, 0, 0, 0)) != 0) return fail("client", "send 43", kr);
+        if ((kr = mach_msg(&m, kRcvMsg | kRcvTimeout, 0, sizeof m, r, 10000, 0)) != 0) {
+            return fail("client", "receive on R", kr);
+        }
+        say("client", "got", (int)m.m.value.value);
+    }
+    char rest;
+    while (read(fds[0], &rest, 1) > 0) {
+    }
+    say("client", "done", 0);
+    return 0;
+}
+
+static int equal(const char* a, const char* b) {
+    while (*a != 0 && *a == *b) ++a, ++b;
+    return *a == *b;
+}
+
+static int number(const char* s) {
+    int n = 0;
+    while (*s >= '0' && *s <= '9') n = n * 10 + (*s++ - '0');
+    return n;
+}
+
+// The client as a helper, so its end reaches the hub as a closed connection.
+static int top(const char* self) {
+    int fds[2];
+    if (pipe(fds) != 0) return fail("top", "pipe", 0);
+    char* argv[] = {(char*)self, (char*)"client", (char*)self, (char*)"exit", 0};
+    pid_t helper = 0;
+    if (posix_spawn(&helper, self, 0, 0, argv, 0) != 0) return fail("top", "spawn", 0);
+    close(fds[1]);
+    char rest;
+    while (read(fds[0], &rest, 1) > 0) {
+    }
+    say("top", "done", 0);
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    const char* mode = argc >= 4 ? argv[3] : "basic";
+    if (argc >= 3 && equal(argv[1], "client")) return client(argv[2], mode);
+    if (argc >= 3 && equal(argv[1], "server")) return server(number(argv[2]), mode);
+    if (argc >= 3 && equal(argv[1], "top")) return top(argv[2]);
+    return fail("handshake_probe", "usage", argc);
+}

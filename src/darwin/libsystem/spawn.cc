@@ -19,9 +19,11 @@
 #include <vector>
 
 #include "errno.h"
-#include "nightcap/darwin/libsystem.h"
 #include "generated/abi.h"
 #include "generated/translate.h"
+#include "mach/ipc_link.h"
+#include "nightcap/darwin/libsystem.h"
+#include "nightcap/instance/instance_dir.h"
 #include "open_flags.h"
 #include "registry.h"
 
@@ -259,6 +261,24 @@ std::string resolve_program(const char* file, bool search) {
     return name;
 }
 
+// A helper run through the runner belongs to this session: its environment, or
+// ours when it passes none as Crashpad does, plus the instance folder it links by.
+std::vector<char*> helper_environment(char* const envp[], std::string& added) {
+    const std::string prefix = std::string(instance::kInstanceDirVariable) + "=";
+    std::vector<char*> out;
+    bool has = false;
+    for (char* const* entry = envp != nullptr ? envp : environ; *entry != nullptr; ++entry) {
+        has = has || std::string_view(*entry).starts_with(prefix);
+        out.push_back(*entry);
+    }
+    if (!has && !ipc::link::instance_dir().empty()) {
+        added = prefix + ipc::link::instance_dir();
+        out.push_back(added.data());
+    }
+    out.push_back(nullptr);
+    return out;
+}
+
 int spawn(pid_t* pid, const char* path, FileActions* const* actions, Attributes* const* attr, char* const argv[],
           char* const envp[], bool search) {
     if ((actions != nullptr && *actions == nullptr) || (attr != nullptr && *attr == nullptr)) {
@@ -278,7 +298,11 @@ int spawn(pid_t* pid, const char* path, FileActions* const* actions, Attributes*
         for (std::string& word : words) wrapped.push_back(word.data());
         for (std::size_t i = 1; argv != nullptr && argv[i] != nullptr; ++i) wrapped.push_back(argv[i]);
         wrapped.push_back(nullptr);
-        error = ::posix_spawn(&child, words.front().c_str(), &host.actions_, &host.attr_, wrapped.data(), envp);
+        std::string added;
+        std::vector<char*> environment = helper_environment(envp, added);
+        ipc::link::start_hub();
+        error = ::posix_spawn(&child, words.front().c_str(), &host.actions_, &host.attr_, wrapped.data(),
+                              environment.data());
     } else {
         error = search ? ::posix_spawnp(&child, path, &host.actions_, &host.attr_, argv, envp)
                        : ::posix_spawn(&child, path, &host.actions_, &host.attr_, argv, envp);
@@ -304,13 +328,9 @@ void set_spawn_runner(std::vector<std::string> command) { runner_command() = std
 
 int spawn_process(const SpawnRequest& request, pid_t* pid) {
     std::string program = resolve_program(request.program.c_str(), request.search_path);
-    std::vector<std::string> words;
-    if (!runner_command().empty() && is_macho_file(program)) {
-        words = runner_command();
-        words.push_back(program);
-    } else {
-        words.push_back(program);
-    }
+    const bool helper = !runner_command().empty() && is_macho_file(program);
+    std::vector<std::string> words = helper ? runner_command() : std::vector<std::string>{};
+    words.push_back(program);
     for (std::size_t i = 1; i < request.arguments.size(); ++i) words.push_back(request.arguments[i]);
     std::vector<char*> argv;
     for (std::string& word : words) argv.push_back(word.data());
@@ -319,6 +339,11 @@ int spawn_process(const SpawnRequest& request, pid_t* pid) {
     std::vector<char*> envp;
     for (std::string& word : env_copy) envp.push_back(word.data());
     envp.push_back(nullptr);
+    std::string added;
+    if (helper) {
+        envp = helper_environment(request.environment.empty() ? nullptr : envp.data(), added);
+        ipc::link::start_hub();
+    }
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     const int fds[3] = {request.input_fd, request.output_fd, request.error_fd};
@@ -327,7 +352,7 @@ int spawn_process(const SpawnRequest& request, pid_t* pid) {
     }
     if (!request.directory.empty()) posix_spawn_file_actions_addchdir_np(&actions, request.directory.c_str());
     const int error = ::posix_spawn(&*pid, words.front().c_str(), &actions, nullptr, argv.data(),
-                                    request.environment.empty() ? environ : envp.data());
+                                    request.environment.empty() && !helper ? environ : envp.data());
     posix_spawn_file_actions_destroy(&actions);
     return error;
 }

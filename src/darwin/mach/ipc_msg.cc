@@ -14,6 +14,7 @@
 #include <optional>
 
 #include "generated/abi.h"
+#include "ipc_link.h"
 #include "ipc_port.h"
 #include "registry.h"
 
@@ -136,6 +137,11 @@ Return send(Header* msg, std::uint32_t option, std::uint32_t size, std::uint32_t
         const std::uint32_t remote = header.bits & 0x1f;
         const bool once =
             remote == abi::DARWIN_MACH_MSG_TYPE_MOVE_SEND_ONCE || remote == abi::DARWIN_MACH_MSG_TYPE_MAKE_SEND_ONCE;
+        // Another process holds the queue, and enforces no limit on remote senders.
+        if (port->remote) {
+            if (!link::ready()) return abi::DARWIN_MACH_SEND_INVALID_DEST;
+            break;
+        }
         if (once || port->queue.size() < port->qlimit) break;
         if (!deadline) {
             port->room.wait(lock);
@@ -181,7 +187,7 @@ std::uint32_t trailer_size(std::uint32_t elements) {
     return elements < 5 ? kSizes[elements] : static_cast<std::uint32_t>(abi::DARWIN_MAX_TRAILER_SIZE);
 }
 
-void write_trailer(std::byte* at, std::uint32_t size, std::uint32_t seqno) {
+void write_trailer(std::byte* at, std::uint32_t size, std::uint32_t seqno, std::int32_t sender) {
     std::uint32_t words[17] = {};
     words[0] = abi::DARWIN_MACH_MSG_TRAILER_FORMAT_0;
     words[1] = size;
@@ -189,8 +195,9 @@ void write_trailer(std::byte* at, std::uint32_t size, std::uint32_t seqno) {
     words[3] = geteuid();  // security token
     words[4] = getegid();
     // audit token: auid, euid, egid, ruid, rgid, pid, asid, pidversion
-    const std::uint32_t audit[8] = {
-        getuid(), geteuid(), getegid(), getuid(), getgid(), static_cast<std::uint32_t>(getpid()), 0, 0};
+    const std::uint32_t audit[8] = {getuid(), geteuid(), getegid(),
+                                    getuid(), getgid(),  static_cast<std::uint32_t>(sender != 0 ? sender : getpid()),
+                                    0,        0};
     std::memcpy(words + 5, audit, sizeof audit);
     std::memcpy(at, words, size);
 }
@@ -279,7 +286,7 @@ Return receive(Header* msg, std::uint32_t option, std::uint32_t size, Name name,
     }
     std::memcpy(taken->bytes.data(), &header, sizeof header);
     std::memcpy(msg, taken->bytes.data(), length);
-    write_trailer(reinterpret_cast<std::byte*>(msg) + length, trailer, from->seqno++);
+    write_trailer(reinterpret_cast<std::byte*>(msg) + length, trailer, from->seqno++, taken->sender);
     if (taken->dest.type == RightType::kSend) release(std::move(taken->dest));
     return abi::DARWIN_MACH_MSG_SUCCESS;
 }

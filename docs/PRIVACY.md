@@ -6,8 +6,8 @@ What Nightcap stores and what it connects to.
   (`~/.local/share/nightcap/`, readable only by you), or in your desktop
   keyring if you turn on `auth.keyring`. Nightcap has no servers and no account of its own.
 - **Roblox** is downloaded from Roblox's own servers, and the game talks to
-  Roblox the same way it does on a Mac. Roblox's crash and error reporting is
-  turned off.
+  Roblox the same way it does on a Mac. Roblox's crash handler runs but has no
+  network, so its crash reports stay in `~/Library/Logs/Roblox/crashes/`.
 - **Roblox updates** are checked with Roblox each time the launcher opens,
   when a game started from it closes, and when the game starts without it.
   Nothing is checked while you play.

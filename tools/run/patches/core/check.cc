@@ -20,7 +20,6 @@ std::vector<std::string_view> missing_client_patterns(std::uintptr_t header_addr
     const unsigned char* vr_app_name = unique_string(strings, "IsVRAppBuild");
     // Named as each patch's log line names it.
     const std::pair<std::string_view, bool> checks[] = {
-        {"inert crash reporter", locate_crash_init(text) != nullptr},
         {"desktop title bar", locate_title_bar(text, strings) != nullptr},
         {"back button", locate_back_button(text, strings).has_value()},
         {"quic ping", locate_rtt_update(text) != nullptr},

@@ -73,6 +73,7 @@
 #include "nightcap/settings/sky.h"
 #endif
 #include "nightcap/runtime/helper_program.h"
+#include "nightcap/runtime/macho_program.h"
 #include "cookie_storage.h"
 #ifdef NIGHTCAP_HAS_VR
 #include "vr_flags.h"
@@ -1323,6 +1324,8 @@ std::filesystem::path installed_client(const nightcap::runtime::Environment& env
         return {};
     }
     std::filesystem::path executable = nightcap::update::active_client_executable(paths);
+    // Payloads unpacked before programs kept their execute bits; Crashpad checks for them.
+    if (!executable.empty()) nightcap::runtime::MarkMachOPrograms(executable.parent_path());
     if (executable.empty()) {
         std::fprintf(stderr, "nightcap: no Roblox client is installed%s\n",
                      *updated ? "" : ", and nightcap-updater was not found to install one");
@@ -1439,6 +1442,8 @@ int main(int argc, char** argv, char** envp) {
             std::fputs("nightcap: --child needs a running Nightcap to belong to\n", stderr);
             return 1;
         }
+        // Roblox's crash handler uploads every report and has no switch to stop it; reports stay local.
+        if (executable.filename() == "RobloxCrashHandler") nightcap::darwin::set_network_denied(true);
         report_launch_policy(launch_policy);
     } else {
         bool forwarded = false;
@@ -1480,6 +1485,9 @@ int main(int argc, char** argv, char** envp) {
         runner.push_back(std::filesystem::absolute(*options.system_root).string());
     }
     nightcap::darwin::set_spawn_runner(std::move(runner));
+    if (const auto dir = nightcap::instance::InstanceDir::from_environment()) {
+        nightcap::darwin::set_mach_session(dir->path(), child);
+    }
 
     options.unbound_data = [](std::string_view symbol) { return nightcap::darwin::missing_class_address(symbol); };
     nightcap::darwin::attach_thread();
@@ -1547,9 +1555,6 @@ int main(int argc, char** argv, char** envp) {
     // Checked on unpatched code: a patched site no longer matches its own pattern.
     if (nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY")) {
         nightcap::run::report_client_patterns(linker.images().front().header_address);
-    }
-    if (executable.filename() == "RobloxPlayer") {
-        nightcap::run::install_inert_crash_reporter(linker.images().front().header_address);
     }
 #ifdef NIGHTCAP_HAS_VR
     if (session && !studio)
