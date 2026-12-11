@@ -4,10 +4,13 @@
 // The IPC space: moving rights in and out of it, port death and the
 // notifications that follow from it.
 
+#include <unistd.h>
+
 #include <cstring>
 #include <utility>
 
 #include "generated/abi.h"
+#include "ipc_link.h"
 #include "ipc_port.h"
 
 namespace nightcap::darwin::ipc {
@@ -52,6 +55,31 @@ void erase(Name name) {
 }
 
 std::shared_ptr<Port> new_port() { return std::make_shared<Port>(); }
+
+// The creator's pid in the high half, so a port's first home needs no table.
+std::uint64_t export_port(const std::shared_ptr<Port>& port) {
+    if (port->id == 0) {
+        port->id = static_cast<std::uint64_t>(::getpid()) << 32 | ++space().serial;
+        space().by_global[port->id] = port;
+    }
+    return port->id;
+}
+
+std::shared_ptr<Port> import_port(std::uint64_t id) {
+    std::weak_ptr<Port>& slot = space().by_global[id];
+    if (std::shared_ptr<Port> port = slot.lock()) return port;
+    auto port = new_port();
+    port->id = id;
+    // One of ours that is gone, rather than one that moved on, is a dead name.
+    const bool ours = id >> 32 == static_cast<std::uint64_t>(::getpid());
+    if (ours && !space().moved_away.contains(id)) {
+        port->dead = true;
+    } else {
+        port->remote = true;
+    }
+    slot = port;
+    return port;
+}
 
 bool is_kernel(Name name) {
     const std::optional<mach::Port> port = mach::find_port(name);
@@ -200,6 +228,10 @@ void release(Message& message) {
 void deliver(const std::shared_ptr<Port>& port, std::unique_ptr<Message> message) {
     if (!port || port->dead) {
         release(*message);
+        return;
+    }
+    if (port->remote) {
+        link::forward(port, std::move(message));
         return;
     }
     port->queue.push_back(std::move(message));

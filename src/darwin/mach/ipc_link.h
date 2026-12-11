@@ -1,0 +1,52 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+// Mach messages between the processes of one Nightcap session. The top process
+// runs the hub on <instance dir>/mach.sock and each --child process links to it
+// by path. Locks: space().mutex comes before the hub's and the link's; the hub
+// thread never blocks on a socket; nothing waits for a reply under space().mutex.
+
+#include <sys/types.h>
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "ipc_port.h"
+#include "ipc_wire.h"
+
+namespace nightcap::darwin::ipc {
+
+inline constexpr Return kBootstrapUnknownService = 1102;
+inline constexpr Return kBootstrapServiceActive = 1103;
+
+namespace link {
+
+struct Reply {
+    Return code = 0;
+    std::uint64_t id = 0;
+};
+
+void configure(std::string instance_dir, bool child);
+const std::string& instance_dir();
+void start_hub();
+bool ready();
+void forward(const std::shared_ptr<Port>& port, std::unique_ptr<Message> message);
+Reply check_in(const std::string& name, std::uint64_t id);
+Reply look_up(const std::string& name);
+
+}
+
+namespace hub {
+
+bool start(const std::string& socket_path);
+void route(wire::Datagram datagram, pid_t from, bool on_hub_thread);
+link::Reply check_in(const std::string& name, std::uint64_t id);
+link::Reply look_up(const std::string& name);
+void lock_for_fork();
+void unlock_after_fork(bool child);
+
+}
+}  // namespace nightcap::darwin::ipc

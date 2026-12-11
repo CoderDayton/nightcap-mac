@@ -1,14 +1,14 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Bootstrap, MIG reply ports and NDR_record. The process is its own launchd:
-// a name checked in here can be looked up here, and nothing else is known.
+// Bootstrap, MIG reply ports and NDR_record. The session's hub is launchd
+// (ipc_link.h): a name checked in by one of its processes is seen by all.
 
 #include <cstring>
-#include <map>
 #include <string>
 
 #include "generated/abi.h"
+#include "ipc_link.h"
 #include "ipc_port.h"
 #include "registry.h"
 
@@ -18,20 +18,12 @@ namespace {
 // From liblaunch's <servers/bootstrap.h>, which the fetched sources lack.
 constexpr Return kBootstrapNotPrivileged = 1100;
 constexpr Return kBootstrapNameInUse = 1101;
-constexpr Return kBootstrapUnknownService = 1102;
-constexpr Return kBootstrapServiceActive = 1103;
 constexpr Return kBootstrapBadCount = 1104;
 constexpr Return kBootstrapNoMemory = 1105;
 constexpr std::size_t kNameMax = 128;  // sizeof(name_t)
 
 Name bootstrap_port = 0;
 const unsigned char ndr_record[8] = {0, 0, 0, 0, 1, 0, 0, 0};
-
-// Guarded by space().mutex; each service keeps a send right, as launchd does.
-std::map<std::string, std::shared_ptr<Port>>& services() {
-    static auto* value = new std::map<std::string, std::shared_ptr<Port>>;
-    return *value;
-}
 
 Return lookup_args(Name port, const char* name, const Name* out) {
     if (port != bootstrap_port || port == 0) return abi::DARWIN_MACH_SEND_INVALID_DEST;
@@ -42,24 +34,35 @@ Return lookup_args(Name port, const char* name, const Name* out) {
 
 Return darwin_bootstrap_check_in(Name port, const char* name, Name* out) {
     if (const Return error = lookup_args(port, name, out); error != 0) return error;
-    Lock lock(space().mutex);
-    std::shared_ptr<Port>& service = services()[name];
-    if (service && !service->dead) return kBootstrapServiceActive;
-    service = new_port();
-    ++service->srights;
-    const Name receive = give({RightType::kReceive, service, 0});
-    if (receive == 0) return kBootstrapNoMemory;
+    Name receive;
+    std::uint64_t id;
+    {
+        Lock lock(space().mutex);
+        const std::shared_ptr<Port> service = new_port();
+        ++service->srights;  // launchd's send right
+        receive = give({RightType::kReceive, service, 0});
+        if (receive == 0) return kBootstrapNoMemory;
+        id = export_port(service);
+    }
+    const link::Reply reply = link::check_in(name, id);
+    if (reply.code != 0) {
+        Lock lock(space().mutex);
+        mod_refs(receive, abi::DARWIN_MACH_PORT_RIGHT_RECEIVE, -1);
+        return reply.code;
+    }
     *out = receive;
     return abi::DARWIN_KERN_SUCCESS;
 }
 
 Return darwin_bootstrap_look_up(Name port, const char* name, Name* out) {
     if (const Return error = lookup_args(port, name, out); error != 0) return error;
+    const link::Reply reply = link::look_up(name);
+    if (reply.code != 0) return reply.code;
     Lock lock(space().mutex);
-    const auto it = services().find(name);
-    if (it == services().end() || it->second->dead) return kBootstrapUnknownService;
-    ++it->second->srights;
-    *out = give({RightType::kSend, it->second, 0});
+    const std::shared_ptr<Port> service = import_port(reply.id);
+    if (service->dead) return kBootstrapUnknownService;
+    ++service->srights;
+    *out = give({RightType::kSend, service, 0});
     return abi::DARWIN_KERN_SUCCESS;
 }
 

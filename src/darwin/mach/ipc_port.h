@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "mach.h"
@@ -67,6 +68,7 @@ struct Message {
         std::vector<std::byte> data;
     };
     std::vector<Ool> ool;
+    std::int32_t sender = 0;  // pid of the process that sent it; 0 for this one
 };
 
 struct Port {
@@ -87,6 +89,8 @@ struct Port {
     std::uint32_t no_senders_sync = 0;
     std::shared_ptr<Port> destroyed;
     std::vector<int> wakers;  // EVFILT_MACHPORT eventfds (ipc_watch.h)
+    std::uint64_t id = 0;     // set when a right to it first leaves the process (ipc_wire.h)
+    bool remote = false;      // a proxy: the receive right is in another process
 };
 
 struct PortSet {
@@ -109,6 +113,9 @@ struct Entry {
 struct Space {
     std::mutex mutex;
     std::unordered_map<Name, Entry> names;
+    std::unordered_map<std::uint64_t, std::weak_ptr<Port>> by_global;
+    std::unordered_set<std::uint64_t> moved_away;
+    std::uint32_t serial = 0;
 };
 
 Space& space();
@@ -139,6 +146,8 @@ void deliver(const std::shared_ptr<Port>& port, std::unique_ptr<Message> message
 void notify(Right send_once, std::int32_t id, const void* body, std::size_t size);
 // Signals each eventfd a kqueue registered.
 void wake(const std::vector<int>& eventfds);
+std::uint64_t export_port(const std::shared_ptr<Port>& port);
+std::shared_ptr<Port> import_port(std::uint64_t id);
 
 Return deallocate_name(Name name);
 Return mod_refs(Name name, std::uint32_t right, std::int32_t delta);  // needs the lock

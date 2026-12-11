@@ -54,6 +54,7 @@ add_executable(darwin_test
   darwin/ipc_kqueue_test.cc
   darwin/ipc_notify_test.cc
   darwin/ipc_test.cc
+  darwin/ipc_wire_test.cc
   darwin/libsystem_test.cc
   darwin/mach_test.cc
   darwin/malloc_test.cc
@@ -338,6 +339,20 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     # Keeps the run off the user's real config and logs.
     ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_hello;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/state")
   add_dependencies(darwin_test darwin_fixture_hello nightcap)
+  nightcap_macho_fixture(darwin_fixture_handshake_probe
+    SOURCES darwin/fixtures/handshake_probe.c
+    LINK "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/handshake_probe")
+  add_dependencies(darwin_test darwin_fixture_handshake_probe)
+  # A private runtime folder keeps the session's instance apart from any running Nightcap.
+  set(mach_run "${CMAKE_CURRENT_BINARY_DIR}/run_mach")
+  add_test(NAME mach_session_handshake
+    COMMAND sh -c "r=$(mktemp -d /tmp/nightcap-mach.XXXXXX) && XDG_RUNTIME_DIR=\"$r\" \"$0\" --headless \"$1\" client \"$1\"; s=$?; rm -rf -- \"$r\"; exit $s"
+      $<TARGET_FILE:nightcap> "${fixture_dir}/handshake_probe")
+  set_tests_properties(mach_session_handshake PROPERTIES
+    PASS_REGULAR_EXPRESSION "server: got 41.*server: got 42.*client: done"
+    TIMEOUT 30
+    ENVIRONMENT "XDG_CONFIG_HOME=${mach_run}/config;XDG_STATE_HOME=${mach_run}/state;XDG_DATA_HOME=${mach_run}/data;XDG_CACHE_HOME=${mach_run}/cache;NIGHTCAP_CONFIG_ROOT=${mach_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${mach_run}/state/nightcap")
   if(NIGHTCAP_EXPORT_STRESS)
     add_executable(export_stress darwin/export_stress.cc)
     target_link_libraries(export_stress PRIVATE Nightcap::Darwin Nightcap::CompileOptions)

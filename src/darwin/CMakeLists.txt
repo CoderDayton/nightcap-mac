@@ -52,8 +52,13 @@ add_library(nightcap_darwin STATIC
   mach/ipc_ports.cc
   mach/ipc_rights.cc
   mach/ipc_state.cc
+  mach/ipc_hub.cc
+  mach/ipc_link.cc
+  mach/ipc_link.h
   mach/ipc_watch.cc
   mach/ipc_watch.h
+  mach/ipc_wire.cc
+  mach/ipc_wire.h
   mach/mach.cc
   mach/mach.h
   mach/mach_info.cc

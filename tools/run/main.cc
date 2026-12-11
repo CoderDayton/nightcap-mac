@@ -1472,6 +1472,9 @@ int main(int argc, char** argv, char** envp) {
         runner.push_back(std::filesystem::absolute(*options.system_root).string());
     }
     nightcap::darwin::set_spawn_runner(std::move(runner));
+    if (const auto dir = nightcap::instance::InstanceDir::from_environment()) {
+        nightcap::darwin::set_mach_session(dir->path(), child);
+    }
 
     options.unbound_data = [](std::string_view symbol) { return nightcap::darwin::missing_class_address(symbol); };
     nightcap::darwin::attach_thread();

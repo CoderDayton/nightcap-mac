@@ -55,6 +55,8 @@ using ExitObserver = void (*)(int status);
 void set_exit_observer(ExitObserver observer);
 
 void set_spawn_runner(std::vector<std::string> command);
+// Joins this process to the session's Mach messaging: the top process hosts it, a child links to it.
+void set_mach_session(const std::filesystem::path& instance_dir, bool child);
 
 struct SpawnRequest {
     std::string program;

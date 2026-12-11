@@ -1,0 +1,215 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "ipc_link.h"
+
+#include <pthread.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
+#include <filesystem>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <unordered_map>
+
+#include "generated/abi.h"
+#include "nightcap/darwin/libsystem.h"
+
+namespace nightcap::darwin::ipc::link {
+namespace {
+
+constexpr auto kReplyWait = std::chrono::seconds(10);
+
+struct State {
+    std::string dir;
+    bool child = false;
+    std::mutex write;  // also guards fd
+    int fd = -1;
+    std::mutex replies;
+    std::condition_variable answered;
+    std::unordered_map<std::uint32_t, std::optional<Reply>> pending;
+    std::uint32_t next = 0;
+};
+
+State& state() {
+    static auto* value = new State;
+    return *value;
+}
+
+using Lock = std::unique_lock<std::mutex>;
+
+void fail_pending() {
+    Lock lock(state().replies);
+    for (auto& [id, reply] : state().pending) {
+        if (!reply) reply = Reply{abi::DARWIN_MACH_SEND_INVALID_DEST, 0};
+    }
+    state().answered.notify_all();
+}
+
+void read_hub(int fd) {
+    for (;;) {
+        std::optional<wire::Datagram> datagram = wire::receive(fd, true);
+        if (!datagram) {
+            if (errno == EMSGSIZE) continue;
+            break;
+        }
+        const std::optional<wire::Packet> packet = wire::unpack(*datagram, true);
+        if (!packet) continue;
+        if (packet->kind == wire::Kind::kReply) {
+            Lock lock(state().replies);
+            if (const auto it = state().pending.find(packet->request); it != state().pending.end()) {
+                it->second = Reply{packet->code, packet->id};
+            }
+            state().answered.notify_all();
+        } else if (packet->kind == wire::Kind::kMessage) {
+            Lock lock(space().mutex);
+            wire::from_packet(*packet);
+        }
+    }
+    {
+        Lock lock(state().write);
+        if (state().fd == fd) state().fd = -1;
+        ::close(fd);
+    }
+    fail_pending();
+}
+
+// Needs state().write.
+bool connect_locked() {
+    if (state().fd >= 0) return true;
+    if (state().dir.empty()) return false;
+    const std::string path = state().dir + "/mach.sock";
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    if (path.size() >= sizeof address.sun_path) return false;
+    std::memcpy(address.sun_path, path.c_str(), path.size() + 1);
+    const int fd = ::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    if (fd < 0) return false;
+    if (::connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0) {
+        ::close(fd);
+        return false;
+    }
+    state().fd = fd;
+    std::thread(read_hub, fd).detach();
+    return true;
+}
+
+bool post(wire::Datagram datagram) {
+    if (!state().child) {
+        hub::route(std::move(datagram), ::getpid(), false);
+        return true;
+    }
+    Lock lock(state().write);
+    return connect_locked() && wire::send(state().fd, datagram, true);
+}
+
+Reply request(wire::Packet packet) {
+    std::uint32_t id;
+    {
+        Lock lock(state().replies);
+        id = ++state().next;
+        state().pending[id];
+    }
+    packet.request = id;
+    std::optional<wire::Datagram> datagram = wire::pack(packet);
+    const bool sent = datagram && post(std::move(*datagram));
+    Lock lock(state().replies);
+    if (sent) state().answered.wait_for(lock, kReplyWait, [&] { return state().pending[id].has_value(); });
+    const Reply reply = state().pending[id].value_or(Reply{abi::DARWIN_MACH_SEND_INVALID_DEST, 0});
+    state().pending.erase(id);
+    return reply;
+}
+
+void before_fork() {
+    // So a helper the forked child spawns, as Crashpad's does, finds a hub in the real top process.
+    start_hub();
+    space().mutex.lock();
+    hub::lock_for_fork();
+    state().write.lock();
+    state().replies.lock();
+}
+
+void after_fork_parent() {
+    state().replies.unlock();
+    state().write.unlock();
+    hub::unlock_after_fork(false);
+    space().mutex.unlock();
+}
+
+void after_fork_child() {
+    state().replies.unlock();
+    state().write.unlock();
+    hub::unlock_after_fork(true);
+    space().mutex.unlock();
+    if (state().fd >= 0) ::close(state().fd);
+    state().fd = -1;
+    state().pending.clear();
+    if (!state().dir.empty()) state().child = true;
+}
+
+}  // namespace
+
+void configure(std::string instance_dir, bool child) {
+    state().dir = std::move(instance_dir);
+    state().child = child;
+    static const int registered = ::pthread_atfork(before_fork, after_fork_parent, after_fork_child);
+    (void)registered;
+}
+
+const std::string& instance_dir() { return state().dir; }
+
+void start_hub() {
+    if (state().child || state().dir.empty()) return;
+    hub::start(state().dir + "/mach.sock");
+}
+
+bool ready() {
+    if (!state().child) return true;
+    // A forked child, or one whose link dropped, has proxies but no connection yet.
+    Lock lock(state().write);
+    return connect_locked();
+}
+
+void forward(const std::shared_ptr<Port>& port, std::unique_ptr<Message> message) {
+    const wire::Packet packet = wire::to_packet(port, *message);
+    if (std::optional<wire::Datagram> datagram = wire::pack(packet)) post(std::move(*datagram));
+}
+
+Reply check_in(const std::string& name, std::uint64_t id) {
+    if (!state().child) {
+        Lock lock(space().mutex);
+        return hub::check_in(name, id);
+    }
+    wire::Packet packet;
+    packet.kind = wire::Kind::kCheckIn;
+    packet.name = name;
+    packet.id = id;
+    return request(std::move(packet));
+}
+
+Reply look_up(const std::string& name) {
+    if (!state().child) {
+        Lock lock(space().mutex);
+        return hub::look_up(name);
+    }
+    wire::Packet packet;
+    packet.kind = wire::Kind::kLookUp;
+    packet.name = name;
+    return request(std::move(packet));
+}
+
+}  // namespace nightcap::darwin::ipc::link
+
+namespace nightcap::darwin {
+
+void set_mach_session(const std::filesystem::path& instance_dir, bool child) {
+    ipc::link::configure(instance_dir.string(), child);
+}
+
+}  // namespace nightcap::darwin
