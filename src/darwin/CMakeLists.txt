@@ -113,7 +113,11 @@ add_library(nightcap_darwin STATIC
   appkit/ak_nib.cc
   appkit/ak_window.cc
   graphics/coregraphics.cc
-  graphics/coretext.cc
+  coretext/coretext.cc
+  coretext/font_library.cc
+  coretext/font_library.h
+  coretext/graphics_font.cc
+  coretext/text.h
   graphics/corevideo.cc
   graphics/metal.cc
   graphics/metal.h
@@ -190,6 +194,16 @@ target_link_libraries(nightcap_darwin PRIVATE Nightcap::Auth)
 find_package(ZLIB REQUIRED)
 target_link_libraries(nightcap_darwin PRIVATE ZLIB::ZLIB)
 
+# CoreText lists and measures the installed fonts through these; without them it has none.
+find_package(Fontconfig QUIET)
+find_package(Freetype QUIET)
+if(TARGET Fontconfig::Fontconfig AND TARGET Freetype::Freetype)
+  target_link_libraries(nightcap_darwin PRIVATE Fontconfig::Fontconfig Freetype::Freetype)
+  target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_FONTS=1)
+else()
+  message(STATUS "Nightcap: CoreText needs fontconfig and FreeType; it reports no fonts without them")
+endif()
+
 # AudioConverter's AAC and VideoToolbox's H.264/HEVC are libavcodec's; without it they fail to open.
 set(NIGHTCAP_FFMPEG AUTO CACHE STRING "libavcodec for AAC, H.264 and HEVC: AUTO uses it when found, ON requires it, OFF skips it")
 set_property(CACHE NIGHTCAP_FFMPEG PROPERTY STRINGS AUTO ON OFF)
@@ -224,7 +238,7 @@ endif()
 set(_unwind_through
   objc/libobjc.cc objc/objc_call.cc objc/objc_class.cc objc/objc_forward.cc objc/objc_object.cc
   appkit/appkit.cc appkit/carbon.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
-  graphics/opengl.cc graphics/coregraphics.cc graphics/coretext.cc graphics/corevideo.cc graphics/metal.cc graphics/quartzcore.cc
+  graphics/opengl.cc graphics/coregraphics.cc coretext/coretext.cc coretext/graphics_font.cc graphics/corevideo.cc graphics/metal.cc graphics/quartzcore.cc
   media/coreaudio.cc media/audiounit.cc media/audioconverter.cc media/coremedia.cc media/videotoolbox.cc
   input/iokit.cc input/forcefeedback.cc webkit/webkit.cc
   foundation/security.cc foundation/systemconfiguration.cc foundation/coreservices.cc foundation/fsevents.cc

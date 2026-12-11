@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "appkit/ak.h"
+#include "coretext/text.h"
 #include "foundation/fnd.h"
 #include "nightcap/darwin/iokit.h"
 #include "registry.h"
@@ -185,6 +186,7 @@ loader::HostLibrary make_coregraphics() {
     define(library, "_CGPointZero", &g_point_zero);
     define(library, "_CGSizeZero", &g_size_zero);
     define(library, "_CGRectZero", &g_rect_zero);
+    text::define_graphics_fonts(library);
     return library;
 }
 

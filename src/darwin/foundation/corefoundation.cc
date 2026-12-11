@@ -98,6 +98,10 @@ unsigned long type_of(Id object) {
     for (const auto& kind : kinds) {
         if (is_kind(object, kind.cls)) return kind.id;
     }
+    // Other frameworks' CF types (CoreText, CoreGraphics) carry their own ID.
+    const objc::Sel type_selector = objc::sel_register("_cfTypeID");
+    if (objc::find_imp(objc::class_of(object), type_selector) != nullptr)
+        return objc::send<unsigned long>(object, type_selector);
     return kTypeOther;
 }
 

@@ -6,10 +6,12 @@
 
 #include "nightcap/darwin/appkit.h"
 
+#include <iterator>
 #include <map>
 #include <string>
 
 #include "ak.h"
+#include "coretext/font_library.h"
 #include "registry.h"
 
 namespace nightcap::darwin {
@@ -95,6 +97,11 @@ loader::HostLibrary make_appkit() {
     define(library, "_NSAppKitVersionNumber", &g_version_number);
     define(library, "_NSApplicationMain", &ak::application_main);
     define(library, "_NSRectFill", &ak::rect_fill);
+    static const char* const kWeights[] = {"_NSFontWeightUltraLight", "_NSFontWeightThin",   "_NSFontWeightLight",
+                                           "_NSFontWeightRegular",    "_NSFontWeightMedium", "_NSFontWeightSemibold",
+                                           "_NSFontWeightBold",       "_NSFontWeightHeavy",  "_NSFontWeightBlack"};
+    for (std::size_t i = 0; i < std::size(kWeights); ++i)
+        define(library, kWeights[i], const_cast<double*>(&text::kWeightSteps[i]));
     return library;
 }
 
