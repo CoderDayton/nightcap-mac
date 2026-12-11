@@ -27,6 +27,7 @@ typedef struct {
 } CFAllocatorContext;
 
 extern const CFAllocatorRef kCFAllocatorNull;
+extern const CFStringRef kCFPreferencesAnyHost;
 extern CFAllocatorRef CFAllocatorCreate(CFAllocatorRef allocator, CFAllocatorContext* context);
 extern CFStringRef CFStringCreateWithCString(const void* allocator, const char* text, unsigned encoding);
 extern CFIndex CFStringGetLength(CFStringRef string);
@@ -55,6 +56,14 @@ static const unsigned kUtf8 = 0x08000100;
 static CFStringRef text(const char* value) { return CFStringCreateWithCString(0, value, kUtf8); }
 
 // Reads every character through the direct pointer, through the copy and one at a time; 1 when all agree.
+const void* probe_any_host(void) { return kCFPreferencesAnyHost; }
+
+// Qt's QSettings releases kCFPreferencesAnyHost once per instance without retaining it.
+int probe_release_any_host(int times, char* out, long size) {
+    for (int i = 0; i < times; ++i) CFRelease(kCFPreferencesAnyHost);
+    return CFStringGetCString(kCFPreferencesAnyHost, out, size, kUtf8);
+}
+
 int probe_characters(const char* value) {
     CFStringRef string = text(value);
     const CFIndex length = CFStringGetLength(string);

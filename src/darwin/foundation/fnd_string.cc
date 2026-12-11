@@ -174,7 +174,15 @@ Id constant_string(const char* ascii) {
     static std::map<std::string, Id> cache;
     const std::lock_guard guard(lock);
     const auto [it, fresh] = cache.try_emplace(ascii, nullptr);
-    if (fresh) it->second = new_string_utf8(ascii);
+    if (fresh) {
+        // Laid out as a CFSTR literal, so retain and release pass it by as they do Apple's constants;
+        // Qt's QSettings releases kCFPreferencesAnyHost once per instance.
+        constexpr std::uint32_t kLiteralFlags = 0x7c8;
+        auto* literal = new ConstantLayout{
+            g_classes.constant_string, kLiteralFlags, 0, it->first.c_str(),
+            static_cast<std::int64_t>(it->first.size())};
+        it->second = reinterpret_cast<Id>(literal);
+    }
     return it->second;
 }
 

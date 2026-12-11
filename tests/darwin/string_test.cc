@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 
+#include "darwin/objc/objc_runtime.h"
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
 
@@ -56,6 +57,13 @@ protected:
     loader::Linker* linker_ = nullptr;
     char out_[256] = {};
 };
+
+TEST_F(DarwinCfString, ExportedConstantsOutliveExtraReleases) {
+    auto* any_host = const_cast<void*>(fn<const void* (*)()>("_probe_any_host")());
+    ASSERT_EQ(objc::retain_count(static_cast<objc::Id>(any_host)), ~0u);
+    ASSERT_EQ(fn<int (*)(int, char*, long)>("_probe_release_any_host")(4, out_, sizeof out_), 1);
+    EXPECT_STREQ(out_, "kCFPreferencesAnyHost");
+}
 
 TEST_F(DarwinCfString, HandsOutItsCharactersDirectly) {
     // Long enough to be stored as UTF-16, as Qt's paths are.
