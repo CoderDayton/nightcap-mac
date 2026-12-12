@@ -22,6 +22,8 @@ This file lists Nightcap Mac's releases.
   as they do on a Mac, instead of Nightcap switching crash reporting off in the game. A crash writes a report of a
   few MB with every thread's registers, stack and loaded modules. The handler has no network, so its reports stay
   in `~/Library/Logs/Roblox/crashes/`.
+- **Signing in is remembered:** when a reply from Roblox set several cookies at once, only the first was kept,
+  so a sign-in could be lost when the game closed. Every cookie in a reply is now kept and saved.
 
 ## 0.2.1 - 2026-12-09
 

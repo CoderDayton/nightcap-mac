@@ -42,7 +42,8 @@ using Headers = std::vector<std::pair<std::string, std::string>>;
 void set_header(Headers& headers, const std::string& name, const std::string& value, bool append) {
     for (auto& [key, existing] : headers) {
         if (lower(key) == lower(name)) {
-            existing = append ? existing + "," + value : value;
+            // Set-Cookie values hold commas in their dates, so repeats are kept one a line.
+            existing = append ? existing + (lower(name) == "set-cookie" ? "\n" : ",") + value : value;
             return;
         }
     }
@@ -368,8 +369,9 @@ Id cookies_with_fields(Class, Sel, Id fields, Id url) {
     if (const auto* list = array_items(keys)) {
         for (Id key : *list) {
             if (lower(utf8_of(key)) != "set-cookie") continue;
-            if (Id cookie = cookie_from_set_cookie(utf8_of(msg(fields, "objectForKey:", key)), origin))
-                out.push_back(cookie);
+            for (const std::string& line : split(utf8_of(msg(fields, "objectForKey:", key)), '\n')) {
+                if (Id cookie = cookie_from_set_cookie(line, origin)) out.push_back(cookie);
+            }
         }
     }
     return array_from(out);

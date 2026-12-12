@@ -630,6 +630,26 @@ int probe_http(void) {
   return bits;
 }
 
+int probe_http_cookies(void) {
+  NSString* text = [NSString stringWithFormat:@"http://127.0.0.1:%s/login", getenv("NC_HTTP_PORT")];
+  NSURL* url = [NSURL URLWithString:text];
+  NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
+  id response = nil;
+  id error = nil;
+  NSData* body = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:&error];
+  if (body == nil) return -1;
+  int bits = 0;
+  for (NSHTTPCookie* cookie in [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:url]) {
+    if ([[cookie name] isEqualToString:@"RBXEventTrackerV2"]) bits |= 1;
+    if ([[cookie name] isEqualToString:@".ROBLOSECURITY"] && [[cookie value] isEqualToString:@"_|signed"] &&
+        ![cookie isSessionOnly])
+      bits |= 2;
+  }
+  NSArray* parsed = [NSHTTPCookie cookiesWithResponseHeaderFields:[response allHeaderFields] forURL:url];
+  bits |= ([parsed count] == 2) << 2;
+  return bits;
+}
+
 @interface UNNotificationSettings : NSObject
 - (NSInteger)authorizationStatus;
 @end
