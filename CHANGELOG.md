@@ -18,9 +18,11 @@ This file lists Nightcap Mac's releases.
 
 ### Roblox
 
-- **Nightcap no longer patches Roblox:** the back button and the ping estimate are gone. Roblox's own title bar
-  now shows inside the window. Texture packs no longer replace textures that Roblox swaps for newer downloaded
-  copies, and a custom sky shows only in games that don't set their own.
+- **Nightcap no longer patches Roblox:** the back button is gone. Roblox's own title bar now shows inside the
+  window. Texture packs no longer replace textures that Roblox swaps for newer downloaded copies, and a custom sky
+  shows only in games that don't set their own.
+- **Steadier ping:** the overlay pings the game server once a second. Where the system doesn't let users ping, it
+  estimates from the game's traffic and no longer jumps or blanks out on a bad reading.
 - **VR is gone:** Play in VR and the VR page are removed, and the game always starts on the desktop.
 - **Fleasion support is gone,** along with its settings. Saved Fleasion settings are ignored.
 - **Nightcap's flags go through Roblox's own allowlist:** Nightcap no longer patches the client to accept its own

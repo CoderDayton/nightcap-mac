@@ -5,6 +5,7 @@
 find_package(nlohmann_json REQUIRED)
 add_library(nightcap_session STATIC
   client_log.cc
+  echo_ping.cc
   game_server.cc
   game_status.cc
   geo.cc

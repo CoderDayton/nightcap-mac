@@ -23,6 +23,7 @@
 
 #include "hud_raster.h"
 #include "nightcap/graphics/overlay_source.h"
+#include "nightcap/session/echo_ping.h"
 #include "nightcap/session/hud_layout.h"
 #include "nightcap/session/overlay_config.h"
 #include "nightcap/session/ping.h"
@@ -219,6 +220,8 @@ bool ServerInfoOverlay::State::Render(hud::Raster& raster, const StatsView& view
 void ServerInfoOverlay::State::Run() {
     hud::Raster raster(options.font_folder);
     AckPingEstimator ack;
+    EchoPinger echo;
+    SteadyPing steady;
     std::vector<PacketEvent> events;
     std::uint64_t ack_generation = 0;
     double popup_opacity = 0.0;
@@ -237,8 +240,15 @@ void ServerInfoOverlay::State::Run() {
         if (sink != nullptr && current.ping) {
             if (stats.generation() != ack_generation) {
                 ack.Reset();
+                steady.Reset();
+                if (stats.server()) {
+                    echo.Target(*stats.server());
+                } else {
+                    echo.Clear();
+                }
                 ack_generation = stats.generation();
             }
+            echo.Tick(now);
             events.clear();
             sink->ring.Drain(&events);
             bool heard = false;
@@ -251,7 +261,8 @@ void ServerInfoOverlay::State::Run() {
                 }
             }
             if (heard) stats.OnPacket();
-            stats.OnPing(ack.EstimateMs(now));
+            const std::optional<int> echoed = echo.EstimateMs(now);
+            stats.OnPing(echoed ? echoed : steady.Feed(now, ack.EstimateMs(now)));
         }
         stats.OnFrames(source->presented(), current.update_interval_ms);
         const StatsView view = stats.View(current);
