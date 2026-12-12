@@ -31,6 +31,13 @@ struct AoSlots {
 inline constexpr std::size_t kSsaoParamsAt = 32;
 
 std::optional<AoSlots> AoUpsampleSlots(const Function& kernel, const air::EntryPoint& entry);
+
+// HBAODepthDownFS reads the depth at (gl_FragCoord * 2 + 0.5) / CB1's
+// TextureSize.xy, the depth's size as asked, with TextureSize.zw its inverse.
+// `output` is the depth texture it reads.
+std::optional<AoSlots> AoDepthDownSlots(const Function& fragment, const air::EntryPoint& entry);
+// Before a draw that reads a depth asked at `asked` and made at `made`.
+void ScaleAoDepthSize(const StageBindings& fragment, std::uint32_t slot, VkExtent2D asked, VkExtent2D made);
 // Before a dispatch whose output was asked at `asked` and made at `made`.
 void ScaleAoSize(const StageBindings& kernel, std::uint32_t slot, VkExtent2D asked, VkExtent2D made);
 // The threadgroups that cover `made` as `groups` covered `asked`.

@@ -292,6 +292,31 @@ TEST_F(MetalDeviceTest, FindsTheAoUpsamplersConstantsAndOutputOnly) {
     EXPECT_EQ(AoUpsampleSlots(*other, (*other_code)->entry), std::nullopt);
 }
 
+TEST_F(MetalDeviceTest, FindsTheHbaoDepthPassConstantsAndDepthOnly) {
+    LoadScaledShaders(NIGHTCAP_SHADER_PACK);
+    const std::shared_ptr<Function> depth_down = FirstVariant(device_, "HBAODepthDownFS");
+    ASSERT_NE(depth_down, nullptr);
+    const auto code = depth_down->Compile();
+    ASSERT_TRUE(code);
+    const std::optional<AoSlots> slots = AoDepthDownSlots(*depth_down, (*code)->entry);
+    ASSERT_NE(slots, std::nullopt);
+    bool depth = false;
+    for (const air::Argument& argument : (*code)->entry.arguments) {
+        if (argument.kind == air::Argument::Kind::kBuffer && argument.index == slots->constants) {
+            EXPECT_EQ(argument.type_name, "CB1");
+        }
+        depth = depth || (argument.kind == air::Argument::Kind::kTexture && argument.index == slots->output);
+    }
+    EXPECT_TRUE(depth);
+    for (const std::string_view name : {"HbaoFS", "SSAODepthDownFS"}) {
+        const std::shared_ptr<Function> other = FirstVariant(device_, name);
+        ASSERT_NE(other, nullptr) << name;
+        const auto other_code = other->Compile();
+        ASSERT_TRUE(other_code) << name;
+        EXPECT_EQ(AoDepthDownSlots(*other, (*other_code)->entry), std::nullopt) << name;
+    }
+}
+
 TEST_F(MetalDeviceTest, FindsTheSizeSlotOfTheClientsCloudShadersOnly) {
     LoadScaledShaders(NIGHTCAP_SHADER_PACK);
     for (const std::string_view name : {"CloudsDistFS", "CloudsWindFS"}) {

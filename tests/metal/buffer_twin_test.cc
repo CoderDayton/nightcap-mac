@@ -162,6 +162,29 @@ TEST_F(BufferTwinTest, TheAoUpsamplersPositionsCoverItsScaledImage) {
     EXPECT_FLOAT_EQ(gpu_float(at + 12), 1.0F / 911);
 }
 
+// HBAO's depth pass turns pixels into positions with the depth's size: below 100% it must be the size made.
+TEST_F(BufferTwinTest, TheHbaoDepthPassReadsAllOfItsScaledDepth) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    StageBindings fragment;
+    fragment.buffers[0] = {managed, 512};
+    const float size[4] = {3440.0F, 1360.0F, 1.0F / 3440, 1.0F / 1360};
+    std::memcpy(static_cast<std::byte*>(managed->contents()) + 512, size, sizeof size);
+    managed->Modified(0, 8192);
+    const auto gpu_float = [&](std::uint64_t offset) {
+        const std::vector<std::uint8_t> bytes = GpuReads(managed, offset, sizeof(float));
+        float value = 0.0F;
+        if (bytes.size() == sizeof value) std::memcpy(&value, bytes.data(), sizeof value);
+        return value;
+    };
+    ScaleAoDepthSize(fragment, 0, {3440, 1360}, {2305, 911});
+    ScaleAoDepthSize(fragment, 0, {3440, 1360}, {2305, 911});
+    EXPECT_FLOAT_EQ(gpu_float(512), 2305.0F);
+    EXPECT_FLOAT_EQ(gpu_float(516), 911.0F);
+    EXPECT_FLOAT_EQ(gpu_float(520), 1.0F / 2305);
+    EXPECT_FLOAT_EQ(gpu_float(524), 1.0F / 911);
+}
+
 TEST_F(BufferTwinTest, AnUnmarkedWriteStaysOnTheHostAsOnAMacWithItsOwnVideoMemory) {
     auto managed = Managed(64 << 10);
     ASSERT_TRUE(managed);

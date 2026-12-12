@@ -452,6 +452,18 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
         ScaleCloudSize((*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)], *clouds, pass.asked,
                        pass.area);
     }
+    if (const std::optional<std::array<std::uint32_t, 2>> ao = render.pipeline->ao_depth_slots(); ao && !again) {
+        const StageBindings& fragment = (*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)];
+        if (const Texture* const depth = fragment.textures[(*ao)[1]].get(); depth != nullptr && depth->scaled()) {
+            const VkExtent2D made{depth->descriptor().width, depth->descriptor().height};
+            ScaleAoDepthSize(fragment, (*ao)[0], depth->asked(), made);
+            static std::atomic<bool> told{false};
+            if (!told.exchange(true)) {
+                std::fprintf(stderr, "[upscale] HBAO reads a %ux%u depth made for %ux%u: its size follows\n",
+                             made.width, made.height, depth->asked().width, depth->asked().height);
+            }
+        }
+    }
     if (!again && (pass.asked.width != pass.area.width || pass.asked.height != pass.area.height)) {
         constexpr air::Stage kStages[] = {air::Stage::kVertex, air::Stage::kFragment};
         for (std::size_t i = 0; i < 2; ++i) {

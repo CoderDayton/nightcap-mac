@@ -41,6 +41,8 @@ std::mutex g_cloud_lock;
 BloomMemo g_cloud_memo;
 
 constexpr std::string_view kAoShaders[] = {"AoBlurUpsampleCS"};
+constexpr std::string_view kAoDepthShaders[] = {"HBAODepthDownFS"};
+std::vector<std::uint64_t> g_ao_depth_fingerprints;
 constexpr std::string_view kAoParamsType = "CB1";
 std::vector<std::uint64_t> g_ao_fingerprints;
 std::mutex g_ao_lock;
@@ -148,6 +150,7 @@ void LoadScaledShaders(const std::filesystem::path& pack) {
     };
     g_cloud_fingerprints = load(kCloudShaders, air::Stage::kFragment, "cloud");
     g_ao_fingerprints = load(kAoShaders, air::Stage::kKernel, "AO");
+    g_ao_depth_fingerprints = load(kAoDepthShaders, air::Stage::kFragment, "HBAO depth");
 }
 
 std::optional<std::uint32_t> CloudSizeSlot(const Function& fragment, const air::EntryPoint& entry) {
@@ -222,6 +225,40 @@ void ScaleAoSize(const StageBindings& kernel, std::uint32_t slot, VkExtent2D ask
     const std::lock_guard guard(g_ao_lock);
     for (std::size_t i = 0; i < 4; ++i) ScaleOnce(g_ao_memo, params + i * sizeof(float), i % 2 == 0 ? across : down);
     bound.buffer->Modified(bound.offset + kSsaoParamsAt, kBytes);
+}
+
+std::optional<AoSlots> AoDepthDownSlots(const Function& fragment, const air::EntryPoint& entry) {
+    if (g_ao_depth_fingerprints.empty() ||
+        !std::ranges::binary_search(g_ao_depth_fingerprints, fragment.Fingerprint())) {
+        return std::nullopt;
+    }
+    std::optional<std::uint32_t> constants;
+    std::optional<std::uint32_t> depth;
+    for (const air::Argument& argument : entry.arguments) {
+        if (argument.kind == air::Argument::Kind::kBuffer && argument.type_name == kAoParamsType &&
+            argument.buffer_size >= 4 * sizeof(float) && argument.index < kBufferSlots) {
+            constants = argument.index;
+        }
+        if (argument.kind == air::Argument::Kind::kTexture && argument.index < kTextureSlots) depth = argument.index;
+    }
+    if (!constants || !depth) return std::nullopt;
+    return AoSlots{*constants, *depth};
+}
+
+void ScaleAoDepthSize(const StageBindings& fragment, std::uint32_t slot, VkExtent2D asked, VkExtent2D made) {
+    if ((asked.width == made.width && asked.height == made.height) || made.width == 0 || made.height == 0) return;
+    const StageBindings::BufferBinding& bound = fragment.buffers[slot];
+    constexpr std::size_t kBytes = 4 * sizeof(float);
+    if (bound.buffer == nullptr || bound.offset + kBytes > bound.buffer->length()) return;
+    auto* const contents = static_cast<std::byte*>(bound.buffer->contents());
+    if (contents == nullptr) return;
+    std::byte* const size = contents + bound.offset;
+    const float across = static_cast<float>(made.width) / static_cast<float>(asked.width);
+    const float down = static_cast<float>(made.height) / static_cast<float>(asked.height);
+    const float factors[4] = {across, down, 1.0F / across, 1.0F / down};
+    const std::lock_guard guard(g_ao_lock);
+    for (std::size_t i = 0; i < 4; ++i) ScaleOnce(g_ao_memo, size + i * sizeof(float), factors[i]);
+    bound.buffer->Modified(bound.offset, kBytes);
 }
 
 std::array<std::uint32_t, 3> ScaledGroups(const std::array<std::uint32_t, 3>& groups,

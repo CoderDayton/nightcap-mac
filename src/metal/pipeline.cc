@@ -377,6 +377,9 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
         fragment_entry = &fragment->entry;
         out->bloom_params_slot_ = BloomParamsSlot(*descriptor.fragment, fragment->entry);
         out->cloud_size_slot_ = CloudSizeSlot(*descriptor.fragment, fragment->entry);
+        if (const std::optional<AoSlots> ao = AoDepthDownSlots(*descriptor.fragment, fragment->entry)) {
+            out->ao_depth_slots_ = std::array<std::uint32_t, 2>{ao->constants, ao->output};
+        }
         out->globals_slots_[1] = GlobalsSlot(fragment->entry);
     }
     NIGHTCAP_TRY_VOID(BuildLayout(out->layout_, std::move(device), {&vertex->entry, fragment_entry}));
