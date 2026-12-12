@@ -486,6 +486,8 @@ struct GameWatch {
     nightcap::session::PlayClock clock;
     std::atomic<bool> clock_running{false};
     nightcap::session::ClientLogTail tail;
+    // Only the tail's thread reads lines.
+    nightcap::session::GameEventReader events;
 
     GameWatch() = default;
     GameWatch(const GameWatch&) = delete;
@@ -785,7 +787,7 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
         paths.home() / "Library/Logs/Roblox",
         [&watch](std::string_view line) {
             watch.Tick();
-            if (const std::optional<nightcap::session::GameEvent> event = nightcap::session::ParseGameEvent(line)) {
+            if (const std::optional<nightcap::session::GameEvent> event = watch.events.Read(line)) {
                 watch.On(*event);
                 return;
             }

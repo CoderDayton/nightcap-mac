@@ -161,6 +161,19 @@ std::optional<GameEvent> ParseGameEvent(std::string_view line) {
     return std::nullopt;
 }
 
+std::optional<GameEvent> GameEventReader::Read(std::string_view line) {
+    if (line.find("[FLog::SessionTransitionFSM] Teleported.") != std::string_view::npos) {
+        teleported_ = true;
+        return std::nullopt;
+    }
+    std::optional<GameEvent> event = ParseGameEvent(line);
+    if (!event || event->kind != GameEvent::Kind::kLeft) return event;
+    const bool old_server = teleported_ && line.find("Time to disconnect replication data") != std::string_view::npos;
+    teleported_ = false;
+    if (old_server) return std::nullopt;
+    return event;
+}
+
 std::optional<std::string> PlaceLinkAfterFailedJoin(const GameEvent& request) {
     if (request.join_type != "server" || request.place_id <= 0) return std::nullopt;
     return "roblox://experiences/start?placeId=" + std::to_string(request.place_id);
