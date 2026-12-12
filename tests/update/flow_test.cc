@@ -436,18 +436,18 @@ TEST(Flow, RetiredRecordsAreRemovedAtStart) {
     }
 }
 
-TEST(Flow, UnreadableManifestStopsTheRunAndKeepsPayloads) {
+TEST(Flow, ANewBuildReplacesAnUnreadableManifest) {
     Harness h;
     REQUIRE_FIXTURE(h);
-    h.Catalog({kOld});
-    h.Install(kOld);
-    h.Install(kNew, false);
+    h.Catalog({kOld, kNew});
+    const auto older = h.Install(kOld);
     WriteText(h.env_.data_root / "current.json", "{ broken");
+    h.release_ = h.AddBuild(kNew);
     const RunOutcome outcome = h.Run();
-    EXPECT_EQ(outcome.exit_code, 1);
-    EXPECT_NE(outcome.message.find("current.json"), std::string::npos) << outcome.message;
-    EXPECT_EQ(h.Entries(h.env_.data_root / "payloads").size(), 2u);
-    EXPECT_EQ(ReadText(h.env_.data_root / "current.json"), "{ broken");
+    ASSERT_EQ(outcome.exit_code, 0) << outcome.message;
+    const nlohmann::json current = h.Current();
+    ASSERT_TRUE(current.is_object()) << ReadText(h.env_.data_root / "current.json");
+    EXPECT_NE(current["payload_id"].get<std::string>(), older.metadata.payload_id());
 }
 
 TEST(Flow, GcRemovesSupersededPayloadsAfterAnInstall) {

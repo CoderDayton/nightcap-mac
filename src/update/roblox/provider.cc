@@ -145,7 +145,13 @@ Result<ReleaseInfo> RobloxProduct::CheckLatest() { return env_.discover(); }
 
 Result<RobloxProduct::Inspection> RobloxProduct::Inspect(const Store& store) {
     Inspection result;
-    NIGHTCAP_TRY(manifest, store.ReadManifest(store.current_path()));
+    // An unreadable record leaves nothing runnable, so the next build replaces it.
+    const Result<std::optional<nlohmann::json>> read = store.ReadManifest(store.current_path());
+    if (!read) {
+        result.problem = read.error().message;
+        return result;
+    }
+    const std::optional<nlohmann::json>& manifest = *read;
     if (!manifest) {
         result.problem = "no payload is installed";
         return result;
