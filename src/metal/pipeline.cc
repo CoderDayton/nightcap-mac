@@ -15,8 +15,6 @@
 
 #include "ao_scale.h"
 #include "bloom_scale.h"
-#include "cloud_scale.h"
-#include "viewport_scale.h"
 #include "nightcap/perf/trace.h"
 #include "nightcap/metal/pixel_format.h"
 
@@ -75,6 +73,11 @@ Result<void> BuildLayout(ShaderLayout& out, std::shared_ptr<Device> device,
             } else if (argument.kind == Kind::kSampler) {
                 slot.kind = air::SlotKind::kSampler;
                 type = VK_DESCRIPTOR_TYPE_SAMPLER;
+            } else if (argument.kind == Kind::kPosition && entry->stage == air::Stage::kFragment) {
+                out.position_scale = true;
+                out.push_stages |= StageBit(entry->stage);
+                out.push_bytes = std::max(out.push_bytes, air::kPositionScalePushConstant + 8);
+                continue;
             } else {
                 continue;
             }
@@ -92,6 +95,13 @@ Result<void> BuildLayout(ShaderLayout& out, std::shared_ptr<Device> device,
             out.by_set[air::DescriptorSet(slot.kind)].push_back(static_cast<std::uint32_t>(out.slots.size()));
             out.reads[static_cast<std::size_t>(slot.stage)][static_cast<std::size_t>(slot.kind)].set(slot.index);
             out.slots.push_back(slot);
+        }
+    }
+    if (out.position_scale) {
+        const auto& textures = out.reads[static_cast<std::size_t>(air::Stage::kFragment)]
+                                        [static_cast<std::size_t>(air::SlotKind::kTexture)];
+        for (std::uint32_t slot = 0; slot < air::kMostScaledTextureSlots; ++slot) {
+            if (textures.test(slot)) out.fragment_textures |= 1U << slot;
         }
     }
     for (std::size_t set = 0; set < bindings.size(); ++set) {
@@ -369,18 +379,13 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
     out->descriptor_ = descriptor;
     NIGHTCAP_TRY(vertex, descriptor.vertex->Compile());
     out->vertex_ = vertex->module;
-    out->globals_slots_[0] = GlobalsSlot(vertex->entry);
     const air::EntryPoint* fragment_entry = nullptr;
     if (descriptor.fragment != nullptr) {
         NIGHTCAP_TRY(fragment, descriptor.fragment->Compile());
         out->fragment_ = fragment->module;
         fragment_entry = &fragment->entry;
         out->bloom_params_slot_ = BloomParamsSlot(*descriptor.fragment, fragment->entry);
-        out->cloud_size_slot_ = CloudSizeSlot(*descriptor.fragment, fragment->entry);
-        if (const std::optional<AoSlots> ao = AoDepthDownSlots(*descriptor.fragment, fragment->entry)) {
-            out->ao_depth_slots_ = std::array<std::uint32_t, 2>{ao->constants, ao->output};
-        }
-        out->globals_slots_[1] = GlobalsSlot(fragment->entry);
+        out->ao_steps_slot_ = AoStepsSlot(*descriptor.fragment, fragment->entry);
     }
     NIGHTCAP_TRY_VOID(BuildLayout(out->layout_, std::move(device), {&vertex->entry, fragment_entry}));
 

@@ -33,6 +33,15 @@ inline constexpr std::uint32_t kMostBuffersPerStage = 16;
 constexpr std::uint32_t BufferOffsetPushConstant(Stage stage, std::uint32_t ordinal) {
     return 4 * (ordinal + (stage == Stage::kFragment ? kMostBuffersPerStage : 0));
 }
+// Position-reading fragment shaders see render scale undone: position * float2 (asked / made); textures
+// flagged in the mask read whole texels at coordinates * float (made / asked), sizes / it. Takes the last
+// four fragment offsets: Vulkan promises only 128 bytes of push constants.
+inline constexpr std::uint32_t kMostBuffersWithPosition = kMostBuffersPerStage - 4;
+inline constexpr std::uint32_t kMostScaledTextureSlots = 32;
+inline constexpr std::uint32_t kScaledTexturesPushConstant =
+    BufferOffsetPushConstant(Stage::kFragment, kMostBuffersWithPosition);
+inline constexpr std::uint32_t kTextureScalePushConstant = kScaledTexturesPushConstant + 4;
+inline constexpr std::uint32_t kPositionScalePushConstant = kScaledTexturesPushConstant + 8;
 
 struct Shader {
     EntryPoint entry;

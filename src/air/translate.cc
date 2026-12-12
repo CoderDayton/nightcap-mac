@@ -112,16 +112,44 @@ Spirv::Id Translator::DeclareVariable(spv::StorageClass storage, Id type) {
     return variable;
 }
 
+Spirv::Id Translator::PushMember(Id type, std::uint32_t after_buffers) {
+    const Id member = spirv_.Value(
+        spv::Op::OpAccessChain, spirv_.Pointer(spv::StorageClass::PushConstant, type),
+        {buffer_offsets_, spirv_.ConstantUint(static_cast<std::uint32_t>(buffers_.size()) + after_buffers)});
+    return spirv_.Value(spv::Op::OpLoad, type, {member});
+}
+
+Spirv::Id Translator::TextureScale(std::uint32_t slot) {
+    const Id one = spirv_.ConstantFloat(1.0F);
+    if (position_ == nullptr || slot >= kMostScaledTextureSlots) return one;
+    const Id mask = PushMember(spirv_.Uint(), 0);
+    const Id bit = spirv_.Value(spv::Op::OpBitwiseAnd, spirv_.Uint(), {mask, spirv_.ConstantUint(1U << slot)});
+    const Id set = spirv_.Value(spv::Op::OpINotEqual, spirv_.Bool(), {bit, spirv_.ConstantUint(0)});
+    return spirv_.Value(spv::Op::OpSelect, spirv_.Float(), {set, PushMember(spirv_.Float(), 1), one});
+}
+
 void Translator::DeclareInterface() {
     const std::vector<Argument>& arguments = entry_.reflection.arguments;
     for (unsigned i = 0; i < arguments.size(); ++i) DeclareArgument(arguments[i], LLVMGetParam(entry_.function, i));
-    if (!buffers_.empty()) {
-        const std::vector<std::uint32_t> members(buffers_.size(), spirv_.Uint());
+    if (position_ != nullptr && buffers_.size() > kMostBuffersWithPosition) {
+        Bad("more buffers than Nightcap passes offsets for beside its position's scale");
+    }
+    if (!buffers_.empty() || position_ != nullptr) {
+        std::vector<std::uint32_t> members(buffers_.size(), spirv_.Uint());
+        if (position_ != nullptr) {
+            members.insert(members.end(), {spirv_.Uint(), spirv_.Float(), spirv_.Vector(spirv_.Float(), 2)});
+        }
         const Id block = spirv_.Type(spv::Op::OpTypeStruct, members);
         spirv_.Decorate(block, spv::Decoration::Block);
         for (std::uint32_t i = 0; i < buffers_.size(); ++i) {
             spirv_.MemberDecorate(block, i, spv::Decoration::Offset,
                                   {BufferOffsetPushConstant(entry_.reflection.stage, i)});
+        }
+        if (position_ != nullptr) {
+            const auto first = static_cast<std::uint32_t>(buffers_.size());
+            spirv_.MemberDecorate(block, first, spv::Decoration::Offset, {kScaledTexturesPushConstant});
+            spirv_.MemberDecorate(block, first + 1, spv::Decoration::Offset, {kTextureScalePushConstant});
+            spirv_.MemberDecorate(block, first + 2, spv::Decoration::Offset, {kPositionScalePushConstant});
         }
         buffer_offsets_ = DeclareVariable(spv::StorageClass::PushConstant, block);
     }
@@ -204,7 +232,9 @@ void Translator::DeclareArgument(const Argument& argument, LLVMValueRef paramete
         }
         return;
     }
-    case Kind::kPosition: return builtin(spv::BuiltIn::FragCoord, spirv_.Vector(spirv_.Float(), 4));
+    case Kind::kPosition:
+        position_ = parameter;
+        return builtin(spv::BuiltIn::FragCoord, spirv_.Vector(spirv_.Float(), 4));
     case Kind::kFrontFacing: return builtin(spv::BuiltIn::FrontFacing, spirv_.Bool());
     case Kind::kInstanceId: return builtin(spv::BuiltIn::InstanceIndex, spirv_.Int());
     case Kind::kVertexId: return builtin(spv::BuiltIn::VertexIndex, spirv_.Int());
@@ -349,6 +379,13 @@ void Translator::TranslateFunction(LLVMValueRef function, bool entry) {
 
     for (const Interface& input : entry ? loaded_inputs_ : std::vector<Interface>{}) {
         Id value = spirv_.Value(spv::Op::OpLoad, input.type, {input.variable});
+        if (input.parameter == position_) {
+            const Id pair = spirv_.Vector(spirv_.Float(), 2);
+            const Id scale = PushMember(pair, 2);
+            const Id xy = spirv_.Value(spv::Op::OpVectorShuffle, pair, {value, value, 0, 1});
+            const Id scaled = spirv_.Value(spv::Op::OpFMul, pair, {xy, scale});
+            value = spirv_.Value(spv::Op::OpVectorShuffle, input.type, {scaled, value, 0, 1, 4, 5});
+        }
         const Id inside = TypeOf(LLVMTypeOf(input.parameter));
         if (inside != input.type) value = spirv_.Value(spv::Op::OpBitcast, inside, {value});
         inputs_[input.parameter] = value;

@@ -14,8 +14,6 @@
 #include "bloom_scale.h"
 #include "command_state.h"
 #include "nightcap/metal/upscale.h"
-#include "cloud_scale.h"
-#include "viewport_scale.h"
 #include "render_scale.h"
 
 namespace nightcap::metal {
@@ -119,6 +117,15 @@ VkPrimitiveTopology Topology(Primitive primitive) {
     case Primitive::kTriangleStrip: break;
     }
     return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+}
+
+std::array<float, 2> PositionScale(const PassState& pass) {
+    if (pass.area.width == 0 || pass.area.height == 0 || pass.asked.width == 0 || pass.asked.height == 0) {
+        return {1.0F, 1.0F};
+    }
+    return {
+        static_cast<float>(pass.asked.width) / static_cast<float>(pass.area.width),
+        static_cast<float>(pass.asked.height) / static_cast<float>(pass.area.height)};
 }
 
 }  // namespace
@@ -448,36 +455,21 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
     if (const std::optional<std::uint32_t> bloom = render.pipeline->bloom_params_slot(); bloom && !again) {
         ScaleBloom((*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)], *bloom);
     }
-    if (const std::optional<std::uint32_t> clouds = render.pipeline->cloud_size_slot(); clouds && !again) {
-        ScaleCloudSize((*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)], *clouds, pass.asked,
-                       pass.area);
-    }
-    if (const std::optional<std::array<std::uint32_t, 2>> ao = render.pipeline->ao_depth_slots(); ao && !again) {
+    if (const std::optional<std::uint32_t> ao = render.pipeline->ao_steps_slot(); ao && !again) {
         const StageBindings& fragment = (*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)];
-        if (const Texture* const depth = fragment.textures[(*ao)[1]].get(); depth != nullptr && depth->scaled()) {
-            const VkExtent2D made{depth->descriptor().width, depth->descriptor().height};
-            ScaleAoDepthSize(fragment, (*ao)[0], depth->asked(), made);
-            static std::atomic<bool> told{false};
-            if (!told.exchange(true)) {
-                std::fprintf(stderr, "[upscale] HBAO reads a %ux%u depth made for %ux%u: its size follows\n",
-                             made.width, made.height, depth->asked().width, depth->asked().height);
-            }
+        constexpr std::size_t kInputs = 16;
+        std::array<AoSize, kInputs + 1> sizes{};
+        std::size_t count = 0;
+        if (pass.asked.width != pass.area.width || pass.asked.height != pass.area.height) {
+            sizes[count++] = {pass.asked, pass.area};
         }
-    }
-    if (!again && (pass.asked.width != pass.area.width || pass.asked.height != pass.area.height)) {
-        constexpr air::Stage kStages[] = {air::Stage::kVertex, air::Stage::kFragment};
-        for (std::size_t i = 0; i < 2; ++i) {
-            const std::optional<std::uint32_t> slot = render.pipeline->globals_slots()[i];
-            if (!slot) continue;
-            const StageBindings& stage = (*state.bindings)[static_cast<std::size_t>(kStages[i])];
-            const StageBindings::BufferBinding& bound = stage.buffers[*slot];
-            const std::byte*& scaled = state.scene.globals_scaled[i];
-            if (scaled != nullptr && bound.buffer != nullptr && bound.buffer->contents() != nullptr &&
-                static_cast<const std::byte*>(bound.buffer->contents()) + bound.offset == scaled) {
-                continue;
-            }
-            if (const std::byte* block = ScaleViewportSize(stage, *slot, pass.asked, pass.area)) scaled = block;
+        for (std::size_t slot = 0; slot < kInputs; ++slot) {
+            const Texture* const input = fragment.textures[slot].get();
+            if (input == nullptr || !input->scaled()) continue;
+            sizes[count++] = {
+                {input->asked().width, input->asked().height}, {input->descriptor().width, input->descriptor().height}};
         }
+        ScaleAoSteps(fragment, *ao, {sizes.data(), count});
     }
     const std::uint32_t fetched = render.pipeline->vertex_buffers();
     if ((render.dirty & kDirtyVertexBuffers) != 0) {
@@ -491,6 +483,19 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
     }
     EmittedState& emitted = *state.emitted_state;
     EncodeCounts& counts = state.counts;
+    std::uint32_t scaled_textures = 0;
+    float texture_scale = 1.0F;
+    if (layout.position_scale) {
+        const StageBindings& fragment = (*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)];
+        for (std::uint32_t left = layout.fragment_textures; left != 0; left &= left - 1) {
+            const auto slot = static_cast<std::uint32_t>(std::countr_zero(left));
+            const Texture* const texture = fragment.textures[slot].get();
+            if (texture == nullptr || !texture->scaled()) continue;
+            scaled_textures |= 1U << slot;
+            texture_scale =
+                static_cast<float>(texture->descriptor().width) / static_cast<float>(texture->asked().width);
+        }
+    }
     const ShaderResources resources{
         .device = state.device->vulkan().device(),
         .commands = commands,
@@ -506,12 +511,24 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
         .bound = &emitted.sets,
         .counts = &counts,
         .copies = &state.copies,
-        .mip_bias = state.scene.mip_bias};
+        .mip_bias = state.scene.mip_bias,
+        .position_scale = PositionScale(pass),
+        .scaled_textures = scaled_textures,
+        .texture_scale = texture_scale};
+    if (layout.position_scale && (resources.position_scale != render.position_scale ||
+                                  scaled_textures != render.scaled_textures || texture_scale != render.texture_scale)) {
+        render.dirty |= kDirtyOffsets;
+    }
     const std::uint64_t buffer_binds = counts.buffer_set_binds;
     NIGHTCAP_TRY_VOID(BindSets(resources, (render.dirty / kDirtySets) & kAllSets));
     if ((render.dirty & kDirtyOffsets) != 0) {
         const std::uint64_t pushes = counts.pushes;
         NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
+        if (layout.position_scale) {
+            render.position_scale = resources.position_scale;
+            render.scaled_textures = scaled_textures;
+            render.texture_scale = texture_scale;
+        }
         if (counts.pushes != pushes && counts.buffer_set_binds != buffer_binds) ++counts.pushes_with_buffer_set;
     }
 

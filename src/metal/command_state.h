@@ -124,6 +124,10 @@ struct EmittedState {
 
 struct RenderState {
     std::shared_ptr<RenderPipeline> pipeline;
+    // What the last push gave shaders that read their position.
+    std::array<float, 2> position_scale{1.0F, 1.0F};
+    std::uint32_t scaled_textures = 0;
+    float texture_scale = 1.0F;
     std::shared_ptr<const DepthStencil> depth_stencil;
     Viewport viewport;
     VkRect2D scissor{};

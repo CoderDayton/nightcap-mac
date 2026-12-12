@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -18,7 +17,6 @@
 
 #include "bindings.h"
 #include "ao_scale.h"
-#include "cloud_scale.h"
 #include "bloom_scale.h"
 #include "nightcap/air/metallib.h"
 #include "nightcap/metal/pipeline.h"
@@ -36,16 +34,24 @@ std::atomic<std::uint64_t> g_screen{0};
 std::atomic<bool> g_told_readable{false};
 std::atomic<int> g_told_written{0};
 
-constexpr std::string_view kCloudShaders[] = {"CloudsDistFS", "CloudsDist2dFS", "CloudsWindFS", "CloudsWind2dFS"};
-constexpr std::string_view kCloudParamsType = "CB4";
-std::vector<std::uint64_t> g_cloud_fingerprints;
-std::mutex g_cloud_lock;
-
 constexpr std::string_view kAoShaders[] = {"AoBlurUpsampleCS"};
-constexpr std::string_view kAoDepthShaders[] = {"HBAODepthDownFS"};
-std::vector<std::uint64_t> g_ao_depth_fingerprints;
 constexpr std::string_view kAoParamsType = "CB1";
 std::vector<std::uint64_t> g_ao_fingerprints;
+// Every pass of Roblox's ambient occlusion, HBAO and SSAO, that reads TextureSize or SSAOParams.
+constexpr std::string_view kAoStepShaders[] = {
+    "HBAODepthDownFS",
+    "GenNormalsFS",
+    "GenNormalsTransitionAwareFS",
+    "HbaoFS",
+    "HbaoNormalBiasFS",
+    "HbaoCompositFS",
+    "HbaoCompositClippedFS",
+    "SSAODepthDownFS",
+    "SSAOFS",
+    "SSAOBlurXFS",
+    "SSAOBlurYFS",
+    "DilateTemporalFS"};
+std::vector<std::uint64_t> g_ao_step_fingerprints;
 std::mutex g_ao_lock;
 // Once per constant: a value that is neither k / asked nor k / made means k was read wrong.
 void TellUnfitted(const Fit (&fits)[2], const std::byte* at, const char* what, float k, VkExtent2D asked) {
@@ -81,20 +87,36 @@ std::uint32_t Scale(std::uint32_t value, int percent) {
                                       100));
 }
 
+// The screen's side made at `percent`, to the nearest multiple of 4, so its half and quarter (AO's) are exact.
+std::uint32_t ScaleScreen(std::uint32_t side, int percent) {
+    constexpr std::uint32_t kStep = 4;
+    const std::uint32_t scaled = Scale(side, percent);
+    const std::uint32_t aligned = (scaled + kStep / 2) / kStep * kStep;
+    return aligned == 0 || aligned > side ? scaled : aligned;
+}
+
+// One `halvings` step below the screen's made side, rounded to nearest.
+std::uint32_t Halve(std::uint32_t made_screen, std::uint32_t halvings) {
+    const std::uint32_t step = 1U << halvings;
+    return std::max<std::uint32_t>(1, (made_screen + step / 2) >> halvings);
+}
+
 }
 
 ScaledTarget FitTarget(const TextureDescriptor& d, VkExtent2D screen, int percent) {
     if (percent <= 0 || percent >= 100 || screen.width == 0 || screen.height == 0) return {};
     if (d.type != TextureType::k2D && d.type != TextureType::k2DMultisample) return {};
     if ((d.usage & kTextureUsageRenderTarget) == 0 || d.mip_levels != 1 || d.array_length != 1) return {};
-    bool fits = false;
-    for (std::uint32_t halvings = 0; halvings <= kHalvings && !fits; ++halvings) {
-        fits = Divides(d.width, screen.width, halvings) && Divides(d.height, screen.height, halvings);
+    std::optional<std::uint32_t> halvings;
+    for (std::uint32_t h = 0; h <= kHalvings && !halvings; ++h) {
+        if (Divides(d.width, screen.width, h) && Divides(d.height, screen.height, h)) halvings = h;
     }
-    if (!fits) return {};
+    if (!halvings) return {};
     if ((d.usage & kTextureUsageShaderWrite) != 0 && FewChannels(d.pixel_format)) return {TargetFit::kWritten, {}};
     if (d.storage != StorageMode::kPrivate && d.storage != StorageMode::kMemoryless) return {TargetFit::kReadable, {}};
-    return {TargetFit::kScaled, {Scale(d.width, percent), Scale(d.height, percent)}};
+    return {
+        TargetFit::kScaled,
+        {Halve(ScaleScreen(screen.width, percent), *halvings), Halve(ScaleScreen(screen.height, percent), *halvings)}};
 }
 
 std::optional<VkExtent2D> ScaledTargetSize(const TextureDescriptor& descriptor) {
@@ -161,44 +183,52 @@ void LoadScaledShaders(const std::filesystem::path& pack) {
         fingerprints.erase(first, last);
         return fingerprints;
     };
-    g_cloud_fingerprints = load(kCloudShaders, air::Stage::kFragment, "cloud");
     g_ao_fingerprints = load(kAoShaders, air::Stage::kKernel, "AO");
-    g_ao_depth_fingerprints = load(kAoDepthShaders, air::Stage::kFragment, "HBAO depth");
+    g_ao_step_fingerprints = load(kAoStepShaders, air::Stage::kFragment, "AO");
 }
 
-std::optional<std::uint32_t> CloudSizeSlot(const Function& fragment, const air::EntryPoint& entry) {
-    if (g_cloud_fingerprints.empty() || !std::ranges::binary_search(g_cloud_fingerprints, fragment.Fingerprint())) {
+std::optional<std::uint32_t> AoStepsSlot(const Function& fragment, const air::EntryPoint& entry) {
+    if (g_ao_step_fingerprints.empty() || !std::ranges::binary_search(g_ao_step_fingerprints, fragment.Fingerprint())) {
         return std::nullopt;
     }
     for (const air::Argument& argument : entry.arguments) {
-        if (argument.kind == air::Argument::Kind::kBuffer && argument.type_name == kCloudParamsType &&
-            argument.buffer_size >= 2 * sizeof(float) && argument.index < kBufferSlots) {
+        if (argument.kind == air::Argument::Kind::kBuffer && argument.type_name == kAoParamsType &&
+            argument.buffer_size >= kSsaoParamsAt + 2 * sizeof(float) && argument.index < kBufferSlots) {
             return argument.index;
         }
     }
     return std::nullopt;
 }
 
-void ScaleCloudSize(const StageBindings& fragment, std::uint32_t slot, VkExtent2D asked, VkExtent2D made) {
-    if ((asked.width == made.width && asked.height == made.height) || made.width == 0 || made.height == 0) return;
+void ScaleAoSteps(const StageBindings& fragment, std::uint32_t slot, std::span<const AoSize> sizes) {
+    if (sizes.empty()) return;
     const StageBindings::BufferBinding& bound = fragment.buffers[slot];
-    if (bound.buffer == nullptr || bound.offset + 2 * sizeof(float) > bound.buffer->length()) return;
+    constexpr std::size_t kEnd = kSsaoParamsAt + 2 * sizeof(float);
+    if (bound.buffer == nullptr || bound.offset + kEnd > bound.buffer->length()) return;
     auto* const contents = static_cast<std::byte*>(bound.buffer->contents());
     if (contents == nullptr) {
         static std::atomic<bool> told{false};
         if (!told.exchange(true)) {
-            std::fputs("[upscale] the clouds' constants are in GPU-only memory; clouds may draw wrong below 100%\n",
-                       stderr);
+            std::fputs("[upscale] the AO constants are in GPU-only memory; AO may band below 100%\n", stderr);
         }
         return;
     }
-    std::byte* const size = contents + bound.offset;
-    const std::lock_guard guard(g_cloud_lock);
-    const Fit fits[2] = {
-        FitInverseSize(size, 2.0F, asked.width, made.width),
-        FitInverseSize(size + sizeof(float), 2.0F, asked.height, made.height)};
-    TellUnfitted(fits, size, "the clouds' size", 2.0F, asked);
-    if (fits[0] == Fit::kFitted || fits[1] == Fit::kFitted) bound.buffer->Modified(bound.offset, 2 * sizeof(float));
+    std::byte* const block = contents + bound.offset;
+    const std::lock_guard guard(g_ao_lock);
+    bool fitted = false;
+    for (const std::size_t at : {kTextureStepAt, kSsaoParamsAt}) {
+        for (std::size_t axis = 0; axis < 2; ++axis) {
+            std::byte* const step = block + at + axis * sizeof(float);
+            for (const AoSize& size : sizes) {
+                const Fit fit = FitInverseSize(step, 1.0F, axis == 0 ? size.asked.width : size.asked.height,
+                                               axis == 0 ? size.made.width : size.made.height);
+                if (fit == Fit::kUnknown) continue;
+                fitted = fitted || fit == Fit::kFitted;
+                break;
+            }
+        }
+    }
+    if (fitted) bound.buffer->Modified(bound.offset + kTextureStepAt, kEnd - kTextureStepAt);
 }
 
 std::optional<AoSlots> AoUpsampleSlots(const Function& kernel, const air::EntryPoint& entry) {
@@ -246,51 +276,6 @@ void ScaleAoSize(const StageBindings& kernel, std::uint32_t slot, VkExtent2D ask
         fitted = fitted || fits[0] == Fit::kFitted || fits[1] == Fit::kFitted;
     }
     if (fitted) bound.buffer->Modified(bound.offset + kSsaoParamsAt, kBytes);
-}
-
-std::optional<AoSlots> AoDepthDownSlots(const Function& fragment, const air::EntryPoint& entry) {
-    if (g_ao_depth_fingerprints.empty() ||
-        !std::ranges::binary_search(g_ao_depth_fingerprints, fragment.Fingerprint())) {
-        return std::nullopt;
-    }
-    std::optional<std::uint32_t> constants;
-    std::optional<std::uint32_t> depth;
-    for (const air::Argument& argument : entry.arguments) {
-        if (argument.kind == air::Argument::Kind::kBuffer && argument.type_name == kAoParamsType &&
-            argument.buffer_size >= 4 * sizeof(float) && argument.index < kBufferSlots) {
-            constants = argument.index;
-        }
-        if (argument.kind == air::Argument::Kind::kTexture && argument.index < kTextureSlots) depth = argument.index;
-    }
-    if (!constants || !depth) return std::nullopt;
-    return AoSlots{*constants, *depth};
-}
-
-void ScaleAoDepthSize(const StageBindings& fragment, std::uint32_t slot, VkExtent2D asked, VkExtent2D made) {
-    if ((asked.width == made.width && asked.height == made.height) || made.width == 0 || made.height == 0) return;
-    const StageBindings::BufferBinding& bound = fragment.buffers[slot];
-    constexpr std::size_t kBytes = 4 * sizeof(float);
-    if (bound.buffer == nullptr || bound.offset + kBytes > bound.buffer->length()) return;
-    auto* const contents = static_cast<std::byte*>(bound.buffer->contents());
-    if (contents == nullptr) return;
-    std::byte* const at = contents + bound.offset;
-    float size[4];
-    std::memcpy(size, at, sizeof size);
-    const auto near = [](float value, std::uint32_t side) { return std::abs(value - static_cast<float>(side)) < 0.5F; };
-    if (near(size[0], made.width) && near(size[1], made.height)) return;
-    if (!near(size[0], asked.width) || !near(size[1], asked.height)) {
-        static std::atomic<bool> told{false};
-        if (!told.exchange(true)) {
-            std::fprintf(stderr, "[upscale] HBAO's TextureSize is %gx%g (%g, %g), not the depth's %ux%u: left as is\n",
-                         size[0], size[1], size[2], size[3], asked.width, asked.height);
-        }
-        return;
-    }
-    const float fitted[4] = {
-        static_cast<float>(made.width), static_cast<float>(made.height), 1.0F / static_cast<float>(made.width),
-        1.0F / static_cast<float>(made.height)};
-    std::memcpy(at, fitted, sizeof fitted);
-    bound.buffer->Modified(bound.offset, kBytes);
 }
 
 std::array<std::uint32_t, 3> ScaledGroups(const std::array<std::uint32_t, 3>& groups,

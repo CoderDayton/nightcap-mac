@@ -194,6 +194,11 @@ struct ShaderResources {
     CopyOrder* copies = nullptr;
     // The upscaler's passes sample textures for the size shown, not the size drawn.
     float mip_bias = 0.0F;
+    // Asked over made per axis: 3440 / 2305 at 67% on a 3440-wide screen, 1 unscaled.
+    std::array<float, 2> position_scale{1.0F, 1.0F};
+    // Fragment texture slots below air::kMostScaledTextureSlots made smaller, and made over asked for them.
+    std::uint32_t scaled_textures = 0;
+    float texture_scale = 1.0F;
 };
 
 // `kinds` has a bit per air::SlotKind. Fails for a slot the shaders read unbound.

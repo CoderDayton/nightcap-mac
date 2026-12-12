@@ -11,10 +11,8 @@
 #include "metal/ao_scale.h"
 #include "metal/bindings.h"
 #include "metal/bloom_scale.h"
-#include "metal/cloud_scale.h"
 #include "metal/render_scale.h"
 #include "metal/scene_upscale.h"
-#include "metal/viewport_scale.h"
 #include "nightcap/air/reflection.h"
 #include "nightcap/air/metallib.h"
 #include "nightcap/metal/shader.h"
@@ -52,6 +50,25 @@ TEST(RenderScaleTest, ScalesTheScreenSizedTargetsAndTheBloomChain) {
     TextureDescriptor depth = Target(3440, 1360);
     depth.pixel_format = 252;
     ExpectScaled(depth, 1720, 680);
+}
+
+// Roblox's AO reads its half and quarter images as exact halves of the screen: rounding each on its own
+// (2305 / 1152 / 576) drifts a pixel across the screen and draws a seam where it does.
+TEST(RenderScaleTest, HalvedTargetsStayExactHalvesOfTheScreensTarget) {
+    const auto made = [](std::uint32_t width, std::uint32_t height) {
+        const ScaledTarget fit = FitTarget(Target(width, height), kScreen, 67);
+        EXPECT_EQ(fit.fit, TargetFit::kScaled) << width << "x" << height;
+        return fit.size;
+    };
+    const VkExtent2D full = made(3440, 1360);
+    const VkExtent2D half = made(1720, 680);
+    const VkExtent2D quarter = made(860, 340);
+    EXPECT_EQ(full.width, 2304U);
+    EXPECT_EQ(full.height, 912U);
+    EXPECT_EQ(half.width * 2, full.width);
+    EXPECT_EQ(half.height * 2, full.height);
+    EXPECT_EQ(quarter.width * 4, full.width);
+    EXPECT_EQ(quarter.height * 4, full.height);
 }
 
 TEST(RenderScaleTest, KeepsShadowMapsAndOtherFixedSizes) {
@@ -180,86 +197,6 @@ TEST_F(MetalDeviceTest, TheUpscalersResultImagesStayAtFullSize) {
     }
 }
 
-// A cloud pass's CB4[0].xy, 2 / its asked size, follows the image it draws to, once.
-TEST_F(MetalDeviceTest, CloudSizesFollowAScaledPassOnce) {
-    auto made = Buffer::Create(device_, 256, StorageMode::kShared);
-    ASSERT_TRUE(made) << made.error().message;
-    StageBindings fragment;
-    fragment.buffers[4] = {std::shared_ptr<Buffer>(std::move(*made)), 64};
-    auto* const at = static_cast<std::byte*>(fragment.buffers[4].buffer->contents()) + 64;
-    const float asked[2] = {2.0F / 860, 2.0F / 340};
-    std::memcpy(at, asked, sizeof asked);
-    const auto read = [at] {
-        float now[2];
-        std::memcpy(now, at, sizeof now);
-        return std::pair{now[0], now[1]};
-    };
-
-    ScaleCloudSize(fragment, 4, {860, 340}, {860, 340});
-    EXPECT_EQ(read(), std::pair(asked[0], asked[1]));
-    ScaleCloudSize(fragment, 4, {860, 340}, {430, 170});
-    EXPECT_FLOAT_EQ(read().first, 2.0F / 430);
-    EXPECT_FLOAT_EQ(read().second, 2.0F / 170);
-    // The next draw from the same constants.
-    ScaleCloudSize(fragment, 4, {860, 340}, {430, 170});
-    EXPECT_FLOAT_EQ(read().first, 2.0F / 430);
-    // The client writes the next frame's.
-    std::memcpy(at, asked, sizeof asked);
-    ScaleCloudSize(fragment, 4, {860, 340}, {430, 170});
-    EXPECT_FLOAT_EQ(read().second, 2.0F / 170);
-}
-
-// Surface shaders read the ambient-occlusion image at gl_FragCoord * invViewportWH.
-TEST_F(MetalDeviceTest, InvViewportFollowsAScaledPassOnce) {
-    auto made = Buffer::Create(device_, 4096, StorageMode::kShared);
-    ASSERT_TRUE(made) << made.error().message;
-    StageBindings fragment;
-    fragment.buffers[0] = {std::shared_ptr<Buffer>(std::move(*made)), 1024};
-    auto* const block = static_cast<std::byte*>(fragment.buffers[0].buffer->contents()) + 1024;
-    auto* const at = block + kInvViewportAt;
-    const float asked[2] = {1.0F / 3440, 1.0F / 1360};
-    std::memcpy(at, asked, sizeof asked);
-    const auto read = [at] {
-        float now[2];
-        std::memcpy(now, at, sizeof now);
-        return std::pair{now[0], now[1]};
-    };
-
-    EXPECT_EQ(ScaleViewportSize(fragment, 0, {3440, 1360}, {3440, 1360}), nullptr);
-    EXPECT_EQ(read(), std::pair(asked[0], asked[1]));
-    EXPECT_EQ(ScaleViewportSize(fragment, 0, {3440, 1360}, {2305, 911}), block);
-    EXPECT_FLOAT_EQ(read().first, 1.0F / 2305);
-    EXPECT_FLOAT_EQ(read().second, 1.0F / 911);
-    // The see-through pass after it, from the same constants.
-    EXPECT_EQ(ScaleViewportSize(fragment, 0, {3440, 1360}, {2305, 911}), block);
-    EXPECT_FLOAT_EQ(read().first, 1.0F / 2305);
-    std::memcpy(at, asked, sizeof asked);
-    ScaleViewportSize(fragment, 0, {3440, 1360}, {2305, 911});
-    EXPECT_FLOAT_EQ(read().second, 1.0F / 911);
-}
-
-TEST(ViewportScaleTest, FindsTheGlobalsSlot) {
-    air::EntryPoint entry;
-    air::Argument texture;
-    texture.kind = air::Argument::Kind::kTexture;
-    air::Argument params;
-    params.kind = air::Argument::Kind::kBuffer;
-    params.index = 1;
-    params.type_name = "CB1";
-    params.buffer_size = 160;
-    air::Argument globals = params;
-    globals.index = 0;
-    globals.type_name = "CB0";
-    globals.buffer_size = 992;
-    entry.arguments = {texture, params};
-    EXPECT_EQ(GlobalsSlot(entry), std::nullopt);
-    entry.arguments.push_back(globals);
-    EXPECT_EQ(GlobalsSlot(entry), 0U);
-    // A smaller CB0 is some other shader's constants.
-    entry.arguments.back().buffer_size = 64;
-    EXPECT_EQ(GlobalsSlot(entry), std::nullopt);
-}
-
 #ifdef NIGHTCAP_SHADER_PACK
 std::shared_ptr<Function> FirstVariant(const std::shared_ptr<Device>& device, std::string_view name) {
     const std::string_view names[] = {name};
@@ -292,46 +229,22 @@ TEST_F(MetalDeviceTest, FindsTheAoUpsamplersConstantsAndOutputOnly) {
     EXPECT_EQ(AoUpsampleSlots(*other, (*other_code)->entry), std::nullopt);
 }
 
-TEST_F(MetalDeviceTest, FindsTheHbaoDepthPassConstantsAndDepthOnly) {
+TEST_F(MetalDeviceTest, FindsTheTexelStepsOfEveryAoPassOnly) {
     LoadScaledShaders(NIGHTCAP_SHADER_PACK);
-    const std::shared_ptr<Function> depth_down = FirstVariant(device_, "HBAODepthDownFS");
-    ASSERT_NE(depth_down, nullptr);
-    const auto code = depth_down->Compile();
-    ASSERT_TRUE(code);
-    const std::optional<AoSlots> slots = AoDepthDownSlots(*depth_down, (*code)->entry);
-    ASSERT_NE(slots, std::nullopt);
-    bool depth = false;
-    for (const air::Argument& argument : (*code)->entry.arguments) {
-        if (argument.kind == air::Argument::Kind::kBuffer && argument.index == slots->constants) {
-            EXPECT_EQ(argument.type_name, "CB1");
-        }
-        depth = depth || (argument.kind == air::Argument::Kind::kTexture && argument.index == slots->output);
-    }
-    EXPECT_TRUE(depth);
-    for (const std::string_view name : {"HbaoFS", "SSAODepthDownFS"}) {
-        const std::shared_ptr<Function> other = FirstVariant(device_, name);
-        ASSERT_NE(other, nullptr) << name;
-        const auto other_code = other->Compile();
-        ASSERT_TRUE(other_code) << name;
-        EXPECT_EQ(AoDepthDownSlots(*other, (*other_code)->entry), std::nullopt) << name;
-    }
-}
-
-TEST_F(MetalDeviceTest, FindsTheSizeSlotOfTheClientsCloudShadersOnly) {
-    LoadScaledShaders(NIGHTCAP_SHADER_PACK);
-    for (const std::string_view name : {"CloudsDistFS", "CloudsWindFS"}) {
-        const std::shared_ptr<Function> clouds = FirstVariant(device_, name);
-        ASSERT_NE(clouds, nullptr) << name;
-        const auto code = clouds->Compile();
+    for (const char* name : {"HBAODepthDownFS", "GenNormalsFS", "HbaoFS", "SSAOBlurXFS", "DilateTemporalFS"}) {
+        const std::shared_ptr<Function> pass = FirstVariant(device_, name);
+        ASSERT_NE(pass, nullptr) << name;
+        const auto code = pass->Compile();
         ASSERT_TRUE(code) << name;
-        EXPECT_NE(CloudSizeSlot(*clouds, (*code)->entry), std::nullopt) << name;
+        EXPECT_NE(AoStepsSlot(*pass, (*code)->entry), std::nullopt) << name;
     }
-    const std::shared_ptr<Function> other = FirstVariant(device_, "ImageProcessFS");
+    const std::shared_ptr<Function> other = FirstVariant(device_, "DefaultUnifiedFlatPBROpaqueFS");
     ASSERT_NE(other, nullptr);
     const auto other_code = other->Compile();
     ASSERT_TRUE(other_code);
-    EXPECT_EQ(CloudSizeSlot(*other, (*other_code)->entry), std::nullopt);
+    EXPECT_EQ(AoStepsSlot(*other, (*other_code)->entry), std::nullopt);
 }
+
 #endif
 
 TEST(RenderScaleTest, NoTargetIsMadeEmpty) {

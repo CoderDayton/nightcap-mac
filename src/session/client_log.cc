@@ -163,14 +163,30 @@ std::optional<GameEvent> ParseGameEvent(std::string_view line) {
 
 std::optional<GameEvent> GameEventReader::Read(std::string_view line) {
     if (line.find("[FLog::SessionTransitionFSM] Teleported.") != std::string_view::npos) {
-        teleported_ = true;
+        teleported_ = !after_disconnect_;
+        joined_since_teleport_ = false;
         return std::nullopt;
     }
     std::optional<GameEvent> event = ParseGameEvent(line);
-    if (!event || event->kind != GameEvent::Kind::kLeft) return event;
-    const bool old_server = teleported_ && line.find("Time to disconnect replication data") != std::string_view::npos;
-    teleported_ = false;
-    if (old_server) return std::nullopt;
+    if (!event) return event;
+    switch (event->kind) {
+    case GameEvent::Kind::kJoining:
+        joined_since_teleport_ = teleported_;
+        after_disconnect_ = false;
+        return event;
+    case GameEvent::Kind::kPlaying: after_disconnect_ = false; return event;
+    case GameEvent::Kind::kJoinFailed: teleported_ = after_disconnect_ = false; return event;
+    case GameEvent::Kind::kLeft: {
+        const bool disconnect = line.find("Time to disconnect replication data") != std::string_view::npos;
+        const bool old_server = disconnect && teleported_ && joined_since_teleport_;
+        teleported_ = joined_since_teleport_ = false;
+        after_disconnect_ = disconnect && !old_server;
+        if (old_server) return std::nullopt;
+        return event;
+    }
+    case GameEvent::Kind::kJoinRequest:
+    case GameEvent::Kind::kServer: return event;
+    }
     return event;
 }
 

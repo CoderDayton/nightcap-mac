@@ -41,14 +41,17 @@ struct GameEvent {
 
 std::optional<GameEvent> ParseGameEvent(std::string_view line);
 
-// ParseGameEvent across lines: after "Teleported." the client joins the next
-// server before it logs the old one's replication disconnect, which is no leave.
+// ParseGameEvent across lines. A teleport logs the old server's replication
+// disconnect either just before "Teleported." or after the next server's join;
+// only the second is swallowed, so later disconnects still count as leaving.
 class GameEventReader {
 public:
     std::optional<GameEvent> Read(std::string_view line);
 
 private:
     bool teleported_ = false;
+    bool joined_since_teleport_ = false;
+    bool after_disconnect_ = false;
 };
 
 // After a failed join to one server (it closed), the link that joins its place on any server.

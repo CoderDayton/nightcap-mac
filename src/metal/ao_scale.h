@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 namespace nightcap::air {
 struct EntryPoint;
@@ -32,14 +33,21 @@ inline constexpr std::size_t kSsaoParamsAt = 32;
 
 std::optional<AoSlots> AoUpsampleSlots(const Function& kernel, const air::EntryPoint& entry);
 
-// HBAODepthDownFS reads the depth at (gl_FragCoord * 2 + 0.5) / CB1's
-// TextureSize.xy, the depth's size as asked, with TextureSize.zw its inverse.
-// `output` is the depth texture it reads.
-std::optional<AoSlots> AoDepthDownSlots(const Function& fragment, const air::EntryPoint& entry);
-// Before a draw that reads a depth asked at `asked` and made at `made`.
-void ScaleAoDepthSize(const StageBindings& fragment, std::uint32_t slot, VkExtent2D asked, VkExtent2D made);
 // Before a dispatch whose output was asked at `asked` and made at `made`.
 void ScaleAoSize(const StageBindings& kernel, std::uint32_t slot, VkExtent2D asked, VkExtent2D made);
+// Roblox's ambient occlusion passes step between texels by CB1's
+// TextureSize.zw (bytes 8 to 15), and their blurs by SSAOParams.xy, each
+// 1 / the size asked. On an image made smaller that step is under one texel,
+// so neighbours repeat and flat surfaces band; each becomes 1 / made.
+inline constexpr std::size_t kTextureStepAt = 8;
+struct AoSize {
+    VkExtent2D asked{};
+    VkExtent2D made{};
+};
+std::optional<std::uint32_t> AoStepsSlot(const Function& fragment, const air::EntryPoint& entry);
+// Before such a draw. `sizes` are what a step may be 1 / asked of: the pass and its scaled inputs.
+void ScaleAoSteps(const StageBindings& fragment, std::uint32_t slot, std::span<const AoSize> sizes);
+
 // The threadgroups that cover `made` as `groups` covered `asked`.
 std::array<std::uint32_t, 3> ScaledGroups(const std::array<std::uint32_t, 3>& groups,
                                           const std::array<std::uint32_t, 3>& threads_per_group, VkExtent2D asked,

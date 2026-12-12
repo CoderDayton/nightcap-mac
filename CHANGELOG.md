@@ -15,6 +15,9 @@ This file lists Nightcap Mac's releases.
 
 - **Frame generation is gone:** it added input delay and its extra frames often never reached the screen. A saved
   `frame_generation` setting is ignored and removed from the config.
+- **Render scale works without patching Roblox:** below 100, Nightcap draws the scene smaller itself and upscales
+  it. Shaders still see the game's full screen size, so ambient occlusion, clouds and other screen effects stay
+  lined up with the scene.
 
 ### Roblox
 
@@ -38,6 +41,10 @@ This file lists Nightcap Mac's releases.
   as they do on a Mac, instead of Nightcap switching crash reporting off in the game. A crash writes a report of a
   few MB with every thread's registers, stack and loaded modules. The handler has no network, so its reports stay
   in `~/Library/Logs/Roblox/crashes/`.
+- **Teleports keep the overlay:** moving to another server in the same game no longer counts as leaving it, so
+  the overlay, ping and Discord status carry on. Being disconnected later still counts.
+- **A damaged install record no longer blocks updates:** if Roblox's `current.json` is unreadable, the next build
+  replaces it instead of failing to install.
 - **Signing in is remembered:** when a reply from Roblox set several cookies at once, only the first was kept,
   so a sign-in could be lost when the game closed. Every cookie in a reply is now kept and saved.
 
