@@ -152,8 +152,8 @@ std::string DescribeDraw(const CameraMiss& miss) {
         }
     }
     if (miss.first_length == 0) return out + "; slot 0 unbound";
-    return out + "; slot 0 " + std::to_string(miss.first_length) + " bytes at " + std::to_string(miss.first_offset) +
-           (miss.first_private ? ", private" : "");
+    // No offset: it moves every frame, and Skipped() logs only a changed reason.
+    return out + "; slot 0 " + std::to_string(miss.first_length) + " bytes" + (miss.first_private ? ", private" : "");
 }
 
 std::optional<upscale::Camera> ReadCamera(const RenderPipeline& pipeline, const StageBindings& vertex,
@@ -165,7 +165,6 @@ std::optional<upscale::Camera> ReadCamera(const RenderPipeline& pipeline, const 
         miss.first_function = pipeline.descriptor().vertex;
         if (bound.buffer != nullptr) {
             miss.first_length = bound.buffer->length();
-            miss.first_offset = bound.offset;
             miss.first_private = bound.buffer->contents() == nullptr;
         }
     }

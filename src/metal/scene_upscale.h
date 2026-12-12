@@ -43,7 +43,6 @@ struct CameraMiss {
     bool first_seen = false;
     std::shared_ptr<Function> first_function;
     std::uint64_t first_length = 0;
-    std::uint64_t first_offset = 0;
     bool first_private = false;
 };
 
