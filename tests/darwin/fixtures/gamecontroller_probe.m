@@ -17,7 +17,9 @@ typedef long NSInteger;
 }
 + (id)alloc;
 + (id)new;
++ (Class)class;
 - (id)init;
+- (BOOL)isKindOfClass:(Class)cls;
 @end
 
 @interface NSString : NSObject
@@ -209,6 +211,33 @@ int probe_profile_dpad_matches(void) {
     id profile = [first() physicalInputProfile];
     id elements = [profile elements];
     return [elements objectForKey:@"Direction Pad"] == [[first() extendedGamepad] dpad];
+}
+static NSString* const kDpadButtonNames[4] = {
+    @"Direction Pad Up", @"Direction Pad Down", @"Direction Pad Left", @"Direction Pad Right"};
+int probe_profile_dpad_buttons_match(void) {
+    id buttons = [[first() physicalInputProfile] buttons];
+    id dpad = [[first() extendedGamepad] dpad];
+    return [buttons objectForKey:kDpadButtonNames[0]] == [dpad up] &&
+           [buttons objectForKey:kDpadButtonNames[1]] == [dpad down] &&
+           [buttons objectForKey:kDpadButtonNames[2]] == [dpad left] &&
+           [buttons objectForKey:kDpadButtonNames[3]] == [dpad right];
+}
+int probe_profile_dpad_buttons_are_elements(void) {
+    id profile = [first() physicalInputProfile];
+    id elements = [profile elements];
+    id buttons = [profile buttons];
+    int found = 1;
+    for (int i = 0; i < 4; ++i) {
+        found &= [elements objectForKey:kDpadButtonNames[i]] == [buttons objectForKey:kDpadButtonNames[i]];
+        found &= [[elements objectForKey:kDpadButtonNames[i]] isKindOfClass:[GCControllerButtonInput class]];
+    }
+    return found;
+}
+int probe_profile_dpad_pressed_mask(void) {
+    id buttons = [[first() physicalInputProfile] buttons];
+    int mask = 0;
+    for (int i = 0; i < 4; ++i) mask |= [[buttons objectForKey:kDpadButtonNames[i]] isPressed] ? (1 << i) : 0;
+    return mask;
 }
 int probe_profile_lookups_outlive_their_pools(void) {
     int found = 1;
