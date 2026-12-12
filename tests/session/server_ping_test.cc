@@ -81,39 +81,6 @@ std::optional<int> RunFor(StunPinger& pinger, std::int64_t length) {
     return ms;
 }
 
-TEST(SteadyPingTest, ASingleJumpDoesNotShow) {
-    SteadyPing steady;
-    std::int64_t now = 0;
-    for (int i = 0; i < 6; ++i, now += 250 * kMs) steady.Feed(now, 50);
-    EXPECT_EQ(steady.Feed(now, 400), 50);
-    now += 250 * kMs;
-    EXPECT_EQ(steady.Feed(now, 52), 50);
-}
-
-TEST(SteadyPingTest, ALastingChangeShows) {
-    SteadyPing steady;
-    std::int64_t now = 0;
-    for (int i = 0; i < 8; ++i, now += 250 * kMs) steady.Feed(now, 50);
-    std::optional<int> shown;
-    for (int i = 0; i < 8; ++i, now += 250 * kMs) shown = steady.Feed(now, 120);
-    EXPECT_EQ(shown, 120);
-}
-
-TEST(SteadyPingTest, AGapKeepsTheLastValueThenClears) {
-    SteadyPing steady;
-    std::int64_t now = 0;
-    for (int i = 0; i < 4; ++i, now += 250 * kMs) steady.Feed(now, 60);
-    EXPECT_EQ(steady.Feed(now + 2 * kSecond, std::nullopt), 60);
-    EXPECT_EQ(steady.Feed(now + SteadyPing::kHoldUs + kSecond, std::nullopt), std::nullopt);
-}
-
-TEST(SteadyPingTest, ResetForgetsTheOldServer) {
-    SteadyPing steady;
-    steady.Feed(0, 60);
-    steady.Reset();
-    EXPECT_EQ(steady.Feed(kMs, std::nullopt), std::nullopt);
-}
-
 TEST(StunPingTest, NothingWithoutAServer) {
     StunPinger pinger;
     pinger.Tick(MonotonicUs());

@@ -27,7 +27,7 @@ This file lists Nightcap Mac's releases.
   cursor and character sound pickers, texture packs and the asset folder are removed. Roblox always uses its own
   files. Saved asset settings are ignored and removed from the config, and files you added stay where they were.
 - **Real ping:** the overlay times the round trip to Roblox's server in the game server's datacentre once a
-  second. Where it finds none, it estimates from the game's traffic and no longer jumps on one bad reading.
+  second. Where it finds none, no ping is shown rather than a guess from the game's traffic.
 - **VR is gone:** Play in VR and the VR page are removed, and the game always starts on the desktop.
 - **Fleasion support is gone,** along with its settings. Saved Fleasion settings are ignored.
 - **Nightcap's flags go through Roblox's own allowlist:** Nightcap no longer patches the client to accept its own

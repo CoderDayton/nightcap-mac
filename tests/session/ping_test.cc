@@ -6,84 +6,14 @@
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
+#include <atomic>
 #include <thread>
-#include <tuple>
 #include <vector>
 
 namespace nightcap::session {
 namespace {
 
-constexpr std::int64_t kMs = 1000;
 constexpr std::int64_t kSecond = 1'000'000;
-
-std::vector<std::tuple<std::int64_t, bool, std::size_t>> Traffic(std::int64_t start, std::int64_t length, int ping_ms,
-                                                                 std::size_t ack_bytes) {
-    std::vector<std::tuple<std::int64_t, bool, std::size_t>> events;
-    unsigned seed = 7;
-    for (std::int64_t at = start; at < start + length; at += 16 * kMs) {
-        seed = seed * 1103515245U + 12345U;
-        const std::int64_t send = at + static_cast<std::int64_t>((seed >> 16) % 7000);
-        events.emplace_back(send, true, 300);
-        events.emplace_back(send + ping_ms * kMs, false, ack_bytes);
-        events.emplace_back(send + 5 * kMs, false, 1134);
-    }
-    std::sort(events.begin(), events.end());
-    return events;
-}
-
-void Feed(AckPingEstimator& estimator, const std::vector<std::tuple<std::int64_t, bool, std::size_t>>& events) {
-    for (const auto& [at, outgoing, bytes] : events) {
-        if (outgoing) {
-            estimator.OnSend(at);
-        } else {
-            estimator.OnReceive(at, bytes);
-        }
-    }
-}
-
-TEST(AckPing, FollowsTheDelayToTheServersAcknowledgments) {
-    AckPingEstimator estimator;
-    Feed(estimator, Traffic(10 * kSecond, 3 * kSecond, 38, 54));
-    const std::optional<int> ping = estimator.EstimateMs(13 * kSecond);
-    ASSERT_TRUE(ping);
-    EXPECT_NEAR(*ping, 38, 2);
-    EXPECT_EQ(estimator.AckBytes(), 54U);
-}
-
-TEST(AckPing, LearnsTheAcknowledgmentSize) {
-    AckPingEstimator estimator;
-    Feed(estimator, Traffic(10 * kSecond, 3 * kSecond, 71, 60));
-    EXPECT_EQ(estimator.AckBytes(), 60U);
-    EXPECT_NEAR(estimator.EstimateMs(13 * kSecond).value_or(-1), 71, 2);
-}
-
-TEST(AckPing, MeasuresPingsOverFourHundredMilliseconds) {
-    AckPingEstimator estimator;
-    Feed(estimator, Traffic(10 * kSecond, 3 * kSecond, 520, 54));
-    EXPECT_NEAR(estimator.EstimateMs(13 * kSecond + 500 * kMs).value_or(-1), 520, 2);
-}
-
-TEST(AckPing, IsUnknownWithoutRecentAcknowledgments) {
-    AckPingEstimator estimator;
-    for (std::int64_t at = kSecond; at < 3 * kSecond; at += 16 * kMs) {
-        estimator.OnSend(at);
-        estimator.OnReceive(at + 30 * kMs, 1134);
-    }
-    EXPECT_EQ(estimator.EstimateMs(3 * kSecond), std::nullopt);
-    Feed(estimator, Traffic(3 * kSecond, 2 * kSecond, 45, 54));
-    EXPECT_TRUE(estimator.EstimateMs(5 * kSecond));
-    EXPECT_EQ(estimator.EstimateMs(12 * kSecond), std::nullopt);
-}
-
-TEST(AckPing, ResetForgetsThePreviousServer) {
-    AckPingEstimator estimator;
-    Feed(estimator, Traffic(10 * kSecond, 3 * kSecond, 38, 54));
-    ASSERT_TRUE(estimator.EstimateMs(13 * kSecond));
-    estimator.Reset();
-    EXPECT_EQ(estimator.EstimateMs(13 * kSecond), std::nullopt);
-    EXPECT_EQ(estimator.AckBytes(), std::nullopt);
-}
 
 TEST(PingRating, RatesPingForTheSignalBars) {
     EXPECT_EQ(RatePing(79), PingRating::kGood);

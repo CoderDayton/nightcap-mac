@@ -64,27 +64,4 @@ private:
     std::size_t next_ = 0;
 };
 
-// Steadies a noisy estimate: the median of the last ~2 s of readings, held
-// through a gap of up to kHoldUs.
-class SteadyPing {
-public:
-    static constexpr std::size_t kWindow = 8;
-    static constexpr std::int64_t kStepUs = 250'000;
-    static constexpr std::int64_t kHoldUs = 5'000'000;
-
-    std::optional<int> Feed(std::int64_t now_us, std::optional<int> ms);
-    void Reset();
-
-private:
-    struct Reading {
-        std::int64_t at = 0;
-        int ms = 0;
-    };
-
-    std::array<Reading, kWindow> readings_{};
-    std::size_t count_ = 0;
-    std::size_t next_ = 0;
-    std::int64_t last_at_ = 0;
-};
-
 }

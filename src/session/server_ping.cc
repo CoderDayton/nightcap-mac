@@ -159,26 +159,4 @@ std::optional<Endpoint> StunPinger::Responder() const {
     return EndpointFromSockaddr(reinterpret_cast<const sockaddr*>(&*responder_), sizeof *responder_);
 }
 
-std::optional<int> SteadyPing::Feed(std::int64_t now_us, std::optional<int> ms) {
-    if (ms && (count_ == 0 || now_us - last_at_ >= kStepUs)) {
-        readings_[next_] = {now_us, *ms};
-        next_ = (next_ + 1) % kWindow;
-        count_ = std::min(count_ + 1, kWindow);
-        last_at_ = now_us;
-    }
-    std::array<int, kWindow> recent{};
-    std::size_t live = 0;
-    for (std::size_t i = 0; i < count_; ++i) {
-        if (now_us - readings_[i].at <= kHoldUs) recent[live++] = readings_[i].ms;
-    }
-    if (live == 0) return std::nullopt;
-    return Median(recent, live);
-}
-
-void SteadyPing::Reset() {
-    count_ = 0;
-    next_ = 0;
-    last_at_ = 0;
-}
-
 }

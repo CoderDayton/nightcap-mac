@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cerrno>
@@ -219,11 +220,9 @@ bool ServerInfoOverlay::State::Render(hud::Raster& raster, const StatsView& view
 
 void ServerInfoOverlay::State::Run() {
     hud::Raster raster(options.font_folder);
-    AckPingEstimator ack;
     StunPinger stun;
-    SteadyPing steady;
     std::vector<PacketEvent> events;
-    std::uint64_t ack_generation = 0;
+    std::uint64_t server_generation = 0;
     double popup_opacity = 0.0;
     double hud_opacity = 0.0;
     bool fading = false;
@@ -238,31 +237,22 @@ void ServerInfoOverlay::State::Run() {
         const std::int64_t now = NowUs();
         const config::OverlaySettings current = settings;
         if (sink != nullptr && current.ping) {
-            if (stats.generation() != ack_generation) {
-                ack.Reset();
-                steady.Reset();
+            if (stats.generation() != server_generation) {
                 if (stats.server()) {
                     stun.Target(*stats.server());
                 } else {
                     stun.Clear();
                 }
-                ack_generation = stats.generation();
+                server_generation = stats.generation();
             }
             stun.Tick(now);
             events.clear();
             sink->ring.Drain(&events);
-            bool heard = false;
-            for (const PacketEvent& event : events) {
-                if (event.outgoing) {
-                    ack.OnSend(event.time_us);
-                } else {
-                    ack.OnReceive(event.time_us, event.bytes);
-                    heard = true;
-                }
+            if (std::ranges::any_of(events, [](const PacketEvent& event) { return !event.outgoing; })) {
+                stats.OnPacket();
             }
-            if (heard) stats.OnPacket();
-            const std::optional<int> measured = stun.EstimateMs(now);
-            stats.OnPing(measured ? measured : steady.Feed(now, ack.EstimateMs(now)));
+            // Only a STUN round trip: without one the ping stays unknown rather than guessed.
+            stats.OnPing(stun.EstimateMs(now));
         }
         stats.OnFrames(source->presented(), current.update_interval_ms);
         const StatsView view = stats.View(current);
