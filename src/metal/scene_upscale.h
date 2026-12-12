@@ -114,6 +114,8 @@ struct PassScene {
     std::optional<std::array<float, 2>> jitter;
     float mip_bias = 0.0F;
     std::optional<SceneMatch> match;
+    // The Globals blocks already scaled for this pass, by stage.
+    std::array<const std::byte*, 2> globals_scaled{};
     // The 3D pass: whether the reactive mask's solid-only copy was taken, at
     // which draw see-through ones began, and how many depth-writing draws
     // came after that point (drawn into the mask too).

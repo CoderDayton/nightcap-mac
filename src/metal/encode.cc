@@ -14,6 +14,7 @@
 #include "command_state.h"
 #include "nightcap/metal/upscale.h"
 #include "cloud_scale.h"
+#include "viewport_scale.h"
 #include "render_scale.h"
 
 namespace nightcap::metal {
@@ -449,6 +450,21 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
     if (const std::optional<std::uint32_t> clouds = render.pipeline->cloud_size_slot(); clouds && !again) {
         ScaleCloudSize((*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)], *clouds, pass.asked,
                        pass.area);
+    }
+    if (!again && (pass.asked.width != pass.area.width || pass.asked.height != pass.area.height)) {
+        constexpr air::Stage kStages[] = {air::Stage::kVertex, air::Stage::kFragment};
+        for (std::size_t i = 0; i < 2; ++i) {
+            const std::optional<std::uint32_t> slot = render.pipeline->globals_slots()[i];
+            if (!slot) continue;
+            const StageBindings& stage = (*state.bindings)[static_cast<std::size_t>(kStages[i])];
+            const StageBindings::BufferBinding& bound = stage.buffers[*slot];
+            const std::byte*& scaled = state.scene.globals_scaled[i];
+            if (scaled != nullptr && bound.buffer != nullptr && bound.buffer->contents() != nullptr &&
+                static_cast<const std::byte*>(bound.buffer->contents()) + bound.offset == scaled) {
+                continue;
+            }
+            if (const std::byte* block = ScaleViewportSize(stage, *slot, pass.asked, pass.area)) scaled = block;
+        }
     }
     const std::uint32_t fetched = render.pipeline->vertex_buffers();
     if ((render.dirty & kDirtyVertexBuffers) != 0) {

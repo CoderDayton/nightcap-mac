@@ -13,6 +13,8 @@
 #include "metal/cloud_scale.h"
 #include "metal/render_scale.h"
 #include "metal/scene_upscale.h"
+#include "metal/viewport_scale.h"
+#include "nightcap/air/reflection.h"
 #include "nightcap/air/metallib.h"
 #include "nightcap/metal/shader.h"
 #include "nightcap/metal/upscale.h"
@@ -181,6 +183,57 @@ TEST_F(MetalDeviceTest, CloudSizesFollowAScaledPassOnce) {
     std::memcpy(at, asked, sizeof asked);
     ScaleCloudSize(fragment, 4, {860, 340}, {430, 170});
     EXPECT_FLOAT_EQ(read().second, 2.0F / 170);
+}
+
+// Surface shaders read the ambient-occlusion image at gl_FragCoord * invViewportWH.
+TEST_F(MetalDeviceTest, InvViewportFollowsAScaledPassOnce) {
+    auto made = Buffer::Create(device_, 4096, StorageMode::kShared);
+    ASSERT_TRUE(made) << made.error().message;
+    StageBindings fragment;
+    fragment.buffers[0] = {std::shared_ptr<Buffer>(std::move(*made)), 1024};
+    auto* const block = static_cast<std::byte*>(fragment.buffers[0].buffer->contents()) + 1024;
+    auto* const at = block + kInvViewportAt;
+    const float asked[2] = {1.0F / 3440, 1.0F / 1360};
+    std::memcpy(at, asked, sizeof asked);
+    const auto read = [at] {
+        float now[2];
+        std::memcpy(now, at, sizeof now);
+        return std::pair{now[0], now[1]};
+    };
+
+    EXPECT_EQ(ScaleViewportSize(fragment, 0, {3440, 1360}, {3440, 1360}), nullptr);
+    EXPECT_EQ(read(), std::pair(asked[0], asked[1]));
+    EXPECT_EQ(ScaleViewportSize(fragment, 0, {3440, 1360}, {2305, 911}), block);
+    EXPECT_FLOAT_EQ(read().first, 1.0F / 2305);
+    EXPECT_FLOAT_EQ(read().second, 1.0F / 911);
+    // The see-through pass after it, from the same constants.
+    EXPECT_EQ(ScaleViewportSize(fragment, 0, {3440, 1360}, {2305, 911}), block);
+    EXPECT_FLOAT_EQ(read().first, 1.0F / 2305);
+    std::memcpy(at, asked, sizeof asked);
+    ScaleViewportSize(fragment, 0, {3440, 1360}, {2305, 911});
+    EXPECT_FLOAT_EQ(read().second, 1.0F / 911);
+}
+
+TEST(ViewportScaleTest, FindsTheGlobalsSlot) {
+    air::EntryPoint entry;
+    air::Argument texture;
+    texture.kind = air::Argument::Kind::kTexture;
+    air::Argument params;
+    params.kind = air::Argument::Kind::kBuffer;
+    params.index = 1;
+    params.type_name = "CB1";
+    params.buffer_size = 160;
+    air::Argument globals = params;
+    globals.index = 0;
+    globals.type_name = "CB0";
+    globals.buffer_size = 992;
+    entry.arguments = {texture, params};
+    EXPECT_EQ(GlobalsSlot(entry), std::nullopt);
+    entry.arguments.push_back(globals);
+    EXPECT_EQ(GlobalsSlot(entry), 0U);
+    // A smaller CB0 is some other shader's constants.
+    entry.arguments.back().buffer_size = 64;
+    EXPECT_EQ(GlobalsSlot(entry), std::nullopt);
 }
 
 #ifdef NIGHTCAP_SHADER_PACK

@@ -15,6 +15,7 @@
 
 #include "bloom_scale.h"
 #include "cloud_scale.h"
+#include "viewport_scale.h"
 #include "nightcap/perf/trace.h"
 #include "nightcap/metal/pixel_format.h"
 
@@ -367,6 +368,7 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
     out->descriptor_ = descriptor;
     NIGHTCAP_TRY(vertex, descriptor.vertex->Compile());
     out->vertex_ = vertex->module;
+    out->globals_slots_[0] = GlobalsSlot(vertex->entry);
     const air::EntryPoint* fragment_entry = nullptr;
     if (descriptor.fragment != nullptr) {
         NIGHTCAP_TRY(fragment, descriptor.fragment->Compile());
@@ -374,6 +376,7 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
         fragment_entry = &fragment->entry;
         out->bloom_params_slot_ = BloomParamsSlot(*descriptor.fragment, fragment->entry);
         out->cloud_size_slot_ = CloudSizeSlot(*descriptor.fragment, fragment->entry);
+        out->globals_slots_[1] = GlobalsSlot(fragment->entry);
     }
     NIGHTCAP_TRY_VOID(BuildLayout(out->layout_, std::move(device), {&vertex->entry, fragment_entry}));
 
