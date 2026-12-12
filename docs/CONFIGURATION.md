@@ -127,7 +127,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `input.controller_deadzone` | `0` | `NIGHTCAP_CONTROLLER_DEADZONE` | 0 to 50 percent of a stick's travel ignored before it moves, with the rest scaled to the full range. 0 is off. Roblox's own deadzone still applies on top |
 | `overlay.location` | `false` | `NIGHTCAP_OVERLAY_LOCATION` | popup with the server's location after each join; queries `ipinfo.io` through the configured proxy. Places are cut to 48 characters and cached by /24 network (/48 for IPv6) for 7 days in `geo.json` |
 | `overlay.location_offset` | `12` | `NIGHTCAP_OVERLAY_LOCATION_OFFSET` | 0 to 200 pixels from the top |
-| `overlay.fps`, `overlay.ping` | `false` | `NIGHTCAP_OVERLAY_FPS`, `NIGHTCAP_OVERLAY_PING` | on-screen readouts; Metal path only. Ping sends the game server one ICMP echo a second, which needs your group in `net.ipv4.ping_group_range`; otherwise it is estimated from the game's traffic |
+| `overlay.fps`, `overlay.ping` | `false` | `NIGHTCAP_OVERLAY_FPS`, `NIGHTCAP_OVERLAY_PING` | on-screen readouts; Metal path only. Ping times one STUN request a second to the Roblox STUN server in the game server's datacentre (`.65` to `.79` of its /24, UDP 3478); where there is none, it is estimated from the game's traffic |
 | `overlay.position` | `bottom_left` | `NIGHTCAP_OVERLAY_POSITION` | `top_center`, `top_right`, `bottom_left`, `bottom_center`, `bottom_right` |
 | `overlay.update_interval_ms` | `500` | `NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS` | how often the frame rate and ping change: `250`, `500`, `1000`, `2000` or `4000` ms |
 | `window.width`, `window.height` | `1280`, `720` | `NIGHTCAP_WIN_WIDTH`, `NIGHTCAP_WIN_HEIGHT` | starting size in desktop units; the saved size wins afterwards |

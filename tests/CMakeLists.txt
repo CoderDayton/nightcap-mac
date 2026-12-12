@@ -465,13 +465,13 @@ endif()
 gtest_discover_tests(session_test)
 
 add_executable(server_info_test
-  session/echo_ping_test.cc
   session/game_server_test.cc
   session/geo_test.cc
   session/hud_layout_test.cc
   session/live_config_test.cc
   session/overlay_config_test.cc
   session/ping_test.cc
+  session/server_ping_test.cc
   session/session_stats_test.cc)
 target_link_libraries(server_info_test PRIVATE
   Nightcap::GameSession

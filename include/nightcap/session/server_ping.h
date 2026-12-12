@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <sys/socket.h>
+#include <netinet/in.h>
 
 #include <array>
 #include <cstddef>
@@ -14,36 +14,49 @@
 
 namespace nightcap::session {
 
-// The round trip to the game server, from ICMP echoes over an unprivileged ping
-// socket. Linux offers that socket to the groups in net.ipv4.ping_group_range.
-class EchoPinger {
+// The round trip to the game server's datacentre. Roblox's game servers answer
+// nothing but the game, but its STUN servers (RFC 5389, UDP 3478) sit at .65 to
+// .79 of the same /24 and answer binding requests.
+class StunPinger {
 public:
+    static constexpr std::uint16_t kPort = 3478;
+    static constexpr std::uint8_t kFirst = 65;
+    static constexpr std::uint8_t kLast = 79;
     static constexpr std::int64_t kEveryUs = 1'000'000;
+    static constexpr std::int64_t kSearchEveryUs = 5'000'000;
     static constexpr std::int64_t kStaleUs = 3'000'000;
     static constexpr std::size_t kKept = 5;
 
-    EchoPinger() = default;
-    ~EchoPinger();
-    EchoPinger(const EchoPinger&) = delete;
-    EchoPinger& operator=(const EchoPinger&) = delete;
+    StunPinger() = default;
+    ~StunPinger();
+    StunPinger(const StunPinger&) = delete;
+    StunPinger& operator=(const StunPinger&) = delete;
 
-    // Starts over toward `server`; false when this system does not let users ping.
+    // Starts over beside `server`; false for an IPv6 server or without a socket.
     bool Target(const Endpoint& server);
     void Clear();
     // Never blocks; replies are timed by the kernel, so a late call costs no accuracy.
     void Tick(std::int64_t now_us);
     // The median of the last few round trips; nothing once replies stop.
     std::optional<int> EstimateMs(std::int64_t now_us) const;
+    std::optional<Endpoint> Responder() const;
 
 private:
-    void Send(std::int64_t now_us);
+    struct Request {
+        std::array<std::uint8_t, 12> id{};
+        std::int64_t sent_ns = 0;
+    };
+
+    void Send(const sockaddr_in& to);
     void Receive(std::int64_t now_us);
 
     int fd_ = -1;
-    Endpoint::Family family_ = Endpoint::Family::kV4;
-    sockaddr_storage peer_{};
-    socklen_t peer_length_ = 0;
-    std::uint16_t sequence_ = 0;
+    std::array<std::uint8_t, 4> block_{};
+    std::optional<sockaddr_in> responder_;
+    std::array<Request, 32> requests_{};
+    std::size_t next_request_ = 0;
+    std::uint64_t counter_ = 0;
+    std::int64_t searched_at_ = 0;
     std::int64_t sent_at_ = 0;
     std::int64_t heard_at_ = 0;
     std::array<int, kKept> samples_{};

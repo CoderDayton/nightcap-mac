@@ -5,7 +5,6 @@
 find_package(nlohmann_json REQUIRED)
 add_library(nightcap_session STATIC
   client_log.cc
-  echo_ping.cc
   game_server.cc
   game_status.cc
   geo.cc
@@ -15,6 +14,7 @@ add_library(nightcap_session STATIC
   overlay_config.cc
   ping.cc
   server_history.cc
+  server_ping.cc
   server_status.cc
   session_stats.cc)
 add_library(Nightcap::GameSession ALIAS nightcap_session)
