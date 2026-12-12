@@ -45,10 +45,6 @@ Paths Paths::FromEnvironment(const Environment& environment) {
     paths.cache_root_ = nightcap_root(environment, "NIGHTCAP_CACHE_ROOT", cache_home, paths.ignored_overrides_);
     paths.state_root_ = nightcap_root(environment, "NIGHTCAP_STATE_ROOT", state_home, paths.ignored_overrides_);
     paths.config_file_0x_ = config_home / "mocktail/config.yaml";
-    paths.asset_overlay_dir_ =
-        environment.GetOr("NIGHTCAP_ASSET_OVERLAY_DIR", (paths.data_root_ / "asset_overlay").string());
-    paths.texture_override_dir_ =
-        environment.GetOr("NIGHTCAP_TEXTURE_OVERRIDE_DIR", (paths.config_root_ / "textures").string());
     return paths;
 }
 

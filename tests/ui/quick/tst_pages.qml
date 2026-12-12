@@ -238,27 +238,26 @@ TestCase {
     }
 
     function test_a_page_shows_its_content_again_after_leaving_it() {
-        window.goTo(pageIndex("visuals"))
+        window.goTo(pageIndex("system"))
         harness.settle()
-        const skies = findChild(window.contentItem, "skies")
-        verify(skies !== null)
-        verify(skies.visible)
-        verify(skies.height > 40)
+        const version = findChild(window.contentItem, "nightcapVersion")
+        verify(version !== null)
+        verify(version.visible)
+        verify(version.height > 0)
         window.goTo(0)
         harness.settle()
-        verify(!skies.visible)
-        window.goTo(pageIndex("visuals"))
+        verify(!version.visible)
+        window.goTo(pageIndex("system"))
         harness.settle()
-        verify(skies.visible)
-        verify(skies.height > 40)
+        verify(version.visible)
+        verify(version.height > 0)
     }
 
     function test_sheets_open_and_close_data() {
         return [
             {"tag": "about", "page": 0, "call": sheet => sheet.open()},
             {"tag": "nameSheet", "page": pageIndex("fflags"), "call": sheet => sheet.ask("new")},
-            {"tag": "textSheet", "page": pageIndex("fflags"), "call": sheet => sheet.open()},
-            {"tag": "skyNameSheet", "page": pageIndex("visuals"), "call": sheet => sheet.ask("Roblox")}
+            {"tag": "textSheet", "page": pageIndex("fflags"), "call": sheet => sheet.open()}
         ]
     }
     function test_sheets_open_and_close(data) {
@@ -271,19 +270,6 @@ TestCase {
         compare(rightAligned(sheet.contentItem).join(", "), "")
         sheet.close()
         tryVerify(() => !sheet.visible, 2000)
-    }
-
-    function test_sky_tiles_keep_one_size_however_many_there_are() {
-        window.goTo(pageIndex("visuals"))
-        harness.settle()
-        const skies = findChild(window.contentItem, "skies")
-        const tiles = skies.children.filter(item => item.visible && item.width > 0)
-        verify(tiles.length >= 1)
-        for (const tile of tiles)
-            compare(tile.width, tiles[0].width)
-        verify(tiles[0].width <= skies.parent.width / 4, "a lone tile does not stretch across the card")
-        for (let i = 1; i < tiles.length && tiles[i].y === tiles[0].y; ++i)
-            compare(tiles[i].x, tiles[i - 1].x + tiles[i - 1].width + skies.columnSpacing, "tiles pack to the left")
     }
 
     function test_both_sizes_lay_out() {

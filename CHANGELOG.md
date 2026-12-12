@@ -19,8 +19,10 @@ This file lists Nightcap Mac's releases.
 ### Roblox
 
 - **Nightcap no longer patches Roblox:** the back button is gone. Roblox's own title bar now shows inside the
-  window. Texture packs no longer replace textures that Roblox swaps for newer downloaded copies, and a custom sky
-  shows only in games that don't set their own.
+  window.
+- **Custom assets are gone:** Roblox's Terms of Use don't allow replacing the client's assets, so the sky, font,
+  cursor and character sound pickers, texture packs and the asset folder are removed. Roblox always uses its own
+  files. Saved asset settings are ignored and removed from the config, and files you added stay where they were.
 - **Real ping:** the overlay times the round trip to Roblox's server in the game server's datacentre once a
   second. Where it finds none, it estimates from the game's traffic and no longer jumps on one bad reading.
 - **VR is gone:** Play in VR and the VR page are removed, and the game always starts on the desktop.

@@ -12,10 +12,6 @@ namespace {
 QString KindName(settings::GroupKind kind) {
     switch (kind) {
     case settings::GroupKind::kSettings: return QStringLiteral("settings");
-    case settings::GroupKind::kSky: return QStringLiteral("sky");
-    case settings::GroupKind::kFont: return QStringLiteral("font");
-    case settings::GroupKind::kCursors: return QStringLiteral("cursors");
-    case settings::GroupKind::kSounds: return QStringLiteral("sounds");
     case settings::GroupKind::kPresence: return QStringLiteral("presence");
     case settings::GroupKind::kTemplates: return QStringLiteral("templates");
     case settings::GroupKind::kAudio: return QStringLiteral("audio");

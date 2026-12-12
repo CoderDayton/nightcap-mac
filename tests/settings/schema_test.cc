@@ -378,7 +378,6 @@ TEST(SchemaTest, DefaultsAreTheDocumentedOnes) {
     EXPECT_EQ(FindSetting("launcher.text_size")->minimum, 80);
     EXPECT_EQ(FindSetting("launcher.text_size")->maximum, 160);
     EXPECT_EQ(FindSetting("updates.nightcap_automatic")->default_value, Value(true));
-    EXPECT_EQ(FindSetting("assets.overlay")->default_value, Value(true));
     EXPECT_EQ(FindSetting("graphics.vsync")->default_value, Value(std::string("off")));
     EXPECT_EQ(EffectiveValue(*FindSetting("graphics.frame_rate_limit"), Value()), Value(FrameRate{}));
 }

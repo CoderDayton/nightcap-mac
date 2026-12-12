@@ -51,8 +51,6 @@ first launch.
   at full size; menus and text stay sharp. Without an upscaler, TAA smooths
   edges, and SA-RCAS sharpening works either way. See
   [Performance](docs/PERFORMANCE.md).
-- **Custom assets.** Import sky packs, swap Roblox's fonts, cursors and
-  character sounds for your own, and replace textures.
 - **FFlag editor.** Each known flag says what it does, dropped flags are
   marked, and sets of flags save as presets.
 - **Overlays** for frame rate, ping and the server's location.

@@ -90,7 +90,7 @@ QString Harness::nameOf(QQuickItem* item) const {
 }
 
 void Harness::settle() const {
-    (void)QTest::qWaitFor([this] { return backend_->fflags()->ready() && !backend_->sky()->busy(); }, 10000);
+    (void)QTest::qWaitFor([this] { return backend_->fflags()->ready(); }, 10000);
     QTest::qWait(50);
 }
 

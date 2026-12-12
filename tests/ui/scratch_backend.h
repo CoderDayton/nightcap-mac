@@ -42,13 +42,9 @@ inline BackendOptions ScratchOptions(const std::filesystem::path& root,
     BackendOptions options;
     options.config = {ScratchConfigRoot(root) / "config.yaml", {}, {}, 100};
     options.fflags = settings::FFlagsFiles::In(ScratchConfigRoot(root));
-    options.sky = {root / "data" / "assets", root / "data" / "skies", {}};
     options.cache = {root / "roblox", root / "roblox.lock"};
     options.config_root = ScratchConfigRoot(root);
-    options.font_dir = root / "data" / "custom_font";
-    options.replacements_dir = root / "data" / "replacements";
     options.logs_root = root / "state" / "logs";
-    options.texture_overrides = root / "data" / "textures";
     options.data_root = root / "data";
     options.server_history = root / "state" / "servers.json";
     options.online = false;

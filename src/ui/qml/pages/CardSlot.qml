@@ -10,10 +10,6 @@ CardSlotBase {
 
     readonly property var kinds: ({
             "settings": plain,
-            "sky": sky,
-            "font": font,
-            "cursors": cursors,
-            "sounds": sounds,
             "app_icon": appIcon,
             "links": links,
             "presence": presence,
@@ -36,34 +32,6 @@ CardSlotBase {
         id: plain
 
         SettingsCard {
-            owner: slot
-        }
-    }
-    Component {
-        id: sky
-
-        SkyCard {
-            owner: slot
-        }
-    }
-    Component {
-        id: font
-
-        FontCard {
-            owner: slot
-        }
-    }
-    Component {
-        id: cursors
-
-        CursorsCard {
-            owner: slot
-        }
-    }
-    Component {
-        id: sounds
-
-        SoundsCard {
             owner: slot
         }
     }

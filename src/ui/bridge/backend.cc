@@ -39,16 +39,9 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     BackendOptions options;
     options.config = {paths.config_file(), paths.config_file_0x(), {settings::UpdatesValidator()}};
     options.fflags = settings::FFlagsFiles::In(paths.config_root());
-    options.sky = {paths.asset_overlay_dir(), paths.sky_library_dir(), {}};
-    if (const std::filesystem::path client = update::active_client_executable(paths); !client.empty()) {
-        options.sky.client_resources = client.parent_path().parent_path() / "Resources";
-    }
     options.cache = {runtime::RobloxDataRoot(paths), runtime::RobloxDataLockPath(paths)};
     options.config_root = paths.config_root();
-    options.font_dir = paths.custom_font_dir();
-    options.replacements_dir = paths.replacements_dir();
     options.logs_root = paths.logs_root();
-    options.texture_overrides = paths.texture_override_dir();
     options.data_root = paths.data_root();
     options.server_history = session::ServerHistoryFile(paths.state_root());
     options.sign_in_file = paths.cookie_file();
@@ -112,9 +105,6 @@ Backend::Backend(BackendOptions options, QObject* parent)
       config_(new ConfigController(options_.config, this)),
       pages_(BuildPages(*config_, this, !options_.icon_theme_root.empty(), options_.appimage)),
       fflags_(new FFlagsController(options_.fflags, &worker_, this)),
-      sky_(new SkyController(options_.sky, &worker_, this)),
-      font_(new FontController(options_.font_dir, &worker_, this)),
-      replacements_(new ReplacementsController(options_.replacements_dir, &worker_, this)),
       audio_(new AudioController(config_, &worker_, options_.audio, this)),
       gpus_(new GpuController(config_, &worker_, options_.gpus, this)),
       storage_(new StorageController(options_.cache, options_.running, &worker_, this)),
@@ -150,9 +140,6 @@ Backend::Backend(BackendOptions options, QObject* parent)
         restart_->NoteChange(true);
     };
     connect(fflags_, &FFlagsController::saved, this, applied);
-    connect(sky_, &SkyController::applied, this, applied);
-    connect(font_, &FontController::applied, this, applied);
-    connect(replacements_, &ReplacementsController::applied, this, applied);
     connect(desktop_, &Desktop::failed, this, &Backend::say);
     connect(app_icon_, &AppIconController::applied, this, &Backend::say);
     // The game can take a while to answer (it may update the client first):
@@ -364,12 +351,7 @@ void Backend::OnAction(const QString& key) {
     if (setting == nullptr) return;
     switch (setting->action) {
     case settings::Action::kOpenConfigFolder: desktop_->openFolder(ToQString(options_.config_root)); break;
-    case settings::Action::kOpenAssetFolder: desktop_->openFolder(ToQString(options_.sky.asset_overlay)); break;
-    case settings::Action::kOpenTexturesFolder: desktop_->openFolder(ToQString(options_.texture_overrides)); break;
-    case settings::Action::kOpenSkyLibrary: desktop_->openFolder(ToQString(options_.sky.library)); break;
     case settings::Action::kClearCache: emit clearCacheRequested(); break;
-    case settings::Action::kPickSky:
-    case settings::Action::kPickFont:
     case settings::Action::kNone: break;
     }
 }

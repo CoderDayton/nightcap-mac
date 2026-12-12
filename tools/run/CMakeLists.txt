@@ -23,8 +23,6 @@ target_link_libraries(nightcap PRIVATE
   Nightcap::Perf
   Nightcap::Network
   Nightcap::GameSession
-  Nightcap::Replacements
-  Nightcap::CustomFont
   Nightcap::CompileOptions)
 # With the updater built, nightcap alone runs the installed client.
 if(TARGET Nightcap::UpdateClient AND TARGET Nightcap::Update)
@@ -37,10 +35,6 @@ endif()
 if(TARGET nightcap_launcher AND NIGHTCAP_UI_SETTINGS)
   target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_LAUNCHER)
 endif()
-if(TARGET Nightcap::TextureOverride AND TARGET Nightcap::Metal)
-  target_link_libraries(nightcap PRIVATE Nightcap::TextureOverride)
-  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_TEXTURE_OVERRIDES)
-endif()
 if(TARGET Nightcap::DesktopGio)
   target_link_libraries(nightcap PRIVATE Nightcap::DesktopGio)
   target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_DESKTOP_GIO)
@@ -48,10 +42,6 @@ endif()
 if(TARGET Nightcap::NetworkGio)
   target_link_libraries(nightcap PRIVATE Nightcap::NetworkGio)
   target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_NETWORK_GIO)
-endif()
-if(TARGET Nightcap::SettingsSky)
-  target_link_libraries(nightcap PRIVATE Nightcap::SettingsSky)
-  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_SKY_PACK)
 endif()
 if(TARGET Nightcap::Vr AND TARGET Nightcap::Metal)
   target_link_libraries(nightcap PRIVATE Nightcap::Vr Nightcap::Metal nlohmann_json::nlohmann_json)

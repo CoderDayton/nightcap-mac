@@ -63,12 +63,8 @@ absolute paths; a relative one is ignored with a log line.
 | `~/.config/nightcap/config.yaml` | settings (mode 0600) |
 | `~/.config/nightcap/fflags.json` | your FFlag overrides ([FFLAGS.md](FFLAGS.md)) |
 | `~/.config/nightcap/fflags-presets.json` | the FFlag editor's named presets |
-| `~/.config/nightcap/textures/` | texture overrides (`NIGHTCAP_TEXTURE_OVERRIDE_DIR`) |
 | `~/.config/mocktail/config.yaml` | Nightcap 0.x's config, never written. On first start it is checked and copied with its 0.x-only keys commented out; a symlink, unreadable, invalid or over-1 MiB file is skipped with a warning |
 | `~/.local/share/nightcap/payloads/`, `current.json`, `quarantine/`, `update.json` | installed clients and updater state |
-| `~/.local/share/nightcap/asset_overlay/` | your cursors, fonts and sky (`NIGHTCAP_ASSET_OVERLAY_DIR`) |
-| `~/.local/share/nightcap/custom_font/`, `custom_font_overlay/` | the font picked in Settings, and the client fonts rebuilt to use it at each launch |
-| `~/.local/share/nightcap/replacements/<slot>/` | the cursor or character sound picked in Settings for that slot; read in place of Roblox's file at launch, never copied into the client |
 | `~/.local/share/nightcap/auth/`, `keychain`, `webview/` | sign-in cookies, keychain items, the web view's storage |
 | `~/.local/state/nightcap/logs/latest.log`, `logs/sessions/` | session logs; the newest 20 are kept, each capped at 64 MiB |
 | `~/.local/state/nightcap/logs/update-canary/` | logs of the last 10 test launches |
@@ -77,7 +73,7 @@ absolute paths; a relative one is ignored with a log line.
 | `~/.local/state/nightcap/servers.json` | the servers you played on, newest first, for Home and Servers, with how you joined each and a private server's link or access code so Rejoin can repeat the join, and the server's location when Server location found it (mode 0600; `launcher.server_history` entries) |
 | `~/.local/state/nightcap/play_time.json` | time in game per place and when it was last played, for Servers (mode 0600; the 500 most recently played places; `launcher.play_time`) |
 | `~/.local/state/nightcap/app-menu-asked` | written once the AppImage has asked about the app menu, so it asks only once |
-| `~/.cache/nightcap/` | update downloads, `ca-bundle/cacert.pem` (the CAs handed to Roblox), `cursors/`, `geo.json` (server locations) |
+| `~/.cache/nightcap/` | update downloads, `ca-bundle/cacert.pem` (the CAs handed to Roblox), `geo.json` (server locations) |
 | `~/Library/Roblox`, `~/Library/Logs/Roblox` | the client's own data and logs, under your real `$HOME` |
 
 ## config.yaml
@@ -114,8 +110,6 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `graphics.bloom_threshold` | `0` | `NIGHTCAP_BLOOM_THRESHOLD` | `0` to `400`: only parts brighter than this percentage of white glow, so pale floors and walls stop glowing while neon and lights keep it. `0` keeps each game's own threshold, and a game whose threshold is higher keeps its own. The bloom pass compares the brightest of a pixel's red, green and blue, before tone mapping, so values above `100` leave only lights and neon. Needs Metal |
 | `graphics.gpu` | `auto` | `NIGHTCAP_VULKAN_DEVICE` | the GPU Metal renders on. `auto` takes a discrete GPU before an integrated one. Settings saves `<name>@<id>`, the id being the GPU's Vulkan device UUID, so two GPUs of the same model stay apart; Settings labels them by PCI slot. When no GPU has both, the first with that name is used, so a card swapped for the same model keeps working. A name alone also works: the GPU with that exact name, else the first whose name contains the text. A GPU that isn't found or can't run Nightcap falls back to `auto` and says so in the log. CPU renderers such as llvmpipe aren't GPUs here: Settings doesn't list them and a name never picks one; `auto` uses one only when there's nothing else. OpenGL (`NIGHTCAP_METAL=0`) and VR, which renders on the headset's GPU, don't use it |
 | `graphics.renderer` | `auto` | `NIGHTCAP_RENDERER` | `auto`, `metal` or `opengl`. `metal` draws with Metal on Vulkan, `opengl` with OpenGL. `auto` uses Metal unless `FFlagDebugGraphicsPreferOpenGL` is on in `fflags.json`. `NIGHTCAP_METAL` and `--graphics` win over it. Applies the next time the game starts |
-| `assets.overlay` | `true` | `NIGHTCAP_ASSET_OVERLAY` | use the asset folder's cursors, fonts and sky |
-| `assets.texture_overrides` | `true` | `NIGHTCAP_TEXTURE_OVERRIDES` | use the PNGs in the textures folder; needs libpng |
 | `performance.memory_limit_mb` | `0` | `NIGHTCAP_MEMORY_LIMIT_MB` | hard RSS plus swap cap for the Nightcap process, which the client runs in, in MiB; `0` is off |
 | `performance.gamemode` | `auto` | `NIGHTCAP_GAMEMODE` | `auto` or `off`. If GameMode would pin Nightcap to some CPUs, `auto` releases it; set `pin_cores=no` in `~/.config/gamemode.ini` to keep it |
 | `performance.mangohud` | `false` | `MANGOHUD` | MangoHud's Vulkan layer only; under OpenGL launch with `mangohud` |
@@ -215,8 +209,6 @@ Beyond the config variables above.
 | `NIGHTCAP_INSTANCE_DIR` | absolute folder for the instance lock and the link socket; default `$XDG_RUNTIME_DIR/nightcap/<install>/`, or `<state>/instance` when that cannot be used |
 | `NIGHTCAP_SYSTEM_ROOT` | folder holding `usr/lib/libc++.1.dylib` (also `--system-root`) |
 | `NIGHTCAP_PROJECT_ROOT` | absolute folder searched for helper programs under `bin/` |
-| `NIGHTCAP_TEXTURE_OVERRIDE_DIR`, `NIGHTCAP_ASSET_OVERLAY_DIR` | move those folders |
-| `NIGHTCAP_TEXTURE_DUMP_DIR` | write each texture as `<hash>_<w>x<h>.png`, once per hash and size, to find hashes for overrides; existing files are kept |
 | `NIGHTCAP_FILE_TRACE=<text>` | log each file read whose path contains `<text>`, with its redirect |
 | `NIGHTCAP_GL_DUMP_SHADERS=<dir>` | save OpenGL shaders (OpenGL path) |
 | `NIGHTCAP_PACING=frames` | print each late frame with its UTC time, to match the client's log |

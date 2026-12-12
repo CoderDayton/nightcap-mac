@@ -132,8 +132,6 @@ void Visit(S& s, F&& key) {
     key("graphics.bloom_threshold", "NIGHTCAP_BLOOM_THRESHOLD", s.graphics.bloom_threshold, kBloomThreshold);
     key("graphics.gpu", "NIGHTCAP_VULKAN_DEVICE", s.graphics.gpu, kDeviceName);
     key("graphics.renderer", "NIGHTCAP_RENDERER", s.graphics.renderer, Names<Renderer>{kRenderers});
-    key("assets.overlay", "NIGHTCAP_ASSET_OVERLAY", s.assets.overlay, Flag{});
-    key("assets.texture_overrides", "NIGHTCAP_TEXTURE_OVERRIDES", s.assets.texture_overrides, Flag{});
     key("performance.memory_limit_mb", "NIGHTCAP_MEMORY_LIMIT_MB", s.performance.memory_limit_mb, kMegabytes);
     key("performance.gamemode", "NIGHTCAP_GAMEMODE", s.performance.gamemode, Names<GameMode>{kGameModes});
     key("performance.mangohud", "MANGOHUD", s.performance.mangohud, Flag{});
@@ -219,10 +217,15 @@ inline constexpr std::string_view kRetiredKeys[] = {
 };
 // Keys an earlier Nightcap Mac release read, ignored and removed from the file like the ones above.
 inline constexpr std::string_view kDroppedKeys[] = {
-    "performance.cull_small_shadows",      "graphics.frame_generation",
-    "integrations.fleasion.enabled",       "integrations.fleasion.proxy_mode",
-    "integrations.fleasion.proxy_port",    "integrations.fleasion.clear_cache_on_launch",
-    "integrations.fleasion.ca_certificate"};
+    "performance.cull_small_shadows",
+    "graphics.frame_generation",
+    "integrations.fleasion.enabled",
+    "integrations.fleasion.proxy_mode",
+    "integrations.fleasion.proxy_port",
+    "integrations.fleasion.clear_cache_on_launch",
+    "integrations.fleasion.ca_certificate",
+    "assets.overlay",
+    "assets.texture_overrides"};
 
 struct KeyDoc {
     std::string_view path;
@@ -297,8 +300,6 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"graphics.renderer", "auto", false,
      "How the game draws: auto, metal (through Vulkan) or opengl. auto uses Metal\nunless your FFlags prefer "
      "OpenGL; NIGHTCAP_METAL wins over it (default: auto)."},
-    {"assets.overlay", "true", false, "Use the asset folder for skies and fonts (default: true)."},
-    {"assets.texture_overrides", "true", false, "Use the texture override folder (default: true)."},
     {"performance.memory_limit_mb", "0", false,
      "Memory cap for the client in MiB; 0 means no cap. On an 8 GB machine,\n3072 is a cautious start "
      "(default: 0)."},

@@ -70,11 +70,6 @@ constexpr std::string_view kAudioKeys[] = {"audio.output_device", "audio.input_d
 constexpr Row kAudioRows[] = {
     {.keys = At(kAudioKeys, 0), .label = "Output"}, {.keys = At(kAudioKeys, 1), .label = "Input"}};
 
-constexpr std::string_view kSkyKeys[] = {"sky", "sky_library"};
-constexpr Row kSkyRows[] = {{.keys = At(kSkyKeys, 0)}, {.keys = At(kSkyKeys, 1)}};
-constexpr std::string_view kFontKeys[] = {"font"};
-constexpr Row kFontRows[] = {{.keys = At(kFontKeys, 0)}};
-
 constexpr std::string_view kLocationKeys[] = {"overlay.location_offset"};
 constexpr Row kLocationRows[] = {
     {.keys = At(kLocationKeys, 0), .hint = "12 lines it up with the top bar", .unit = "px"}};
@@ -87,14 +82,6 @@ constexpr Row kStatsRows[] = {
     {.keys = At(kStatsKeys, 2), .section = "Nightcap"},
     {.keys = At(kStatsKeys, 3), .section = "Nightcap"},
     {.keys = At(kStatsKeys, 4), .hint = "Overlay on Vulkan; MangoHud must be installed", .section = "MangoHud"}};
-
-constexpr std::string_view kFilesKeys[] = {
-    "assets.overlay", "asset_folder", "assets.texture_overrides", "textures_folder"};
-constexpr Row kFilesRows[] = {
-    {.keys = At(kFilesKeys, 0), .hint = "Cursors, fonts and sky from the asset folder", .section = "Assets"},
-    {.keys = At(kFilesKeys, 1), .label = "Asset folder", .section = "Assets"},
-    {.keys = At(kFilesKeys, 2), .hint = "Replacement PNGs from the textures folder", .section = "Textures"},
-    {.keys = At(kFilesKeys, 3), .label = "Textures folder", .section = "Textures"}};
 
 constexpr std::string_view kProxyKeys[] = {
     "network.use_system_proxy", "network.proxy", "network.proxy_scheme", "network.proxy_username",
@@ -249,31 +236,9 @@ constexpr Group kGame[] = {
     {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location",
      kPlain, "Overlays"}};
 constexpr Group kVisuals[] = {
-    {"theme", "Theme", "Light or dark menus in Roblox; System follows your desktop", kThemeRows, {}, kPlain, "Look"},
-    {"sky", "Sky", "Applies the next time Nightcap starts", kSkyRows, {}, GroupKind::kSky, "In game"},
-    {"font", "Font", "One font for Roblox's menus and games", kFontRows, {}, GroupKind::kFont, "In game"},
-    {"cursors",
-     "Cursors",
-     "Click one to pick a PNG. Applies the next time Nightcap starts",
-     {},
-     {},
-     GroupKind::kCursors,
-     "In game"},
-    {"files",
-     "Custom files",
-     "Your own assets and textures in place of Roblox's",
-     kFilesRows,
-     {},
-     kPlain,
-     "Your files"}};
+    {"theme", "Theme", "Light or dark menus in Roblox; System follows your desktop", kThemeRows, {}, kPlain, "Look"}};
 constexpr Group kSounds[] = {
-    {"audio", "Audio devices", "What Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio},
-    {"character_sounds",
-     "Character sounds",
-     "OGG, MP3 or WAV. Applies the next time Nightcap starts",
-     {},
-     {},
-     GroupKind::kSounds}};
+    {"audio", "Audio devices", "What Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio}};
 constexpr Group kNetwork[] = {
     {"proxy", "Proxy", "Route Roblox through an HTTP or SOCKS5 proxy", kProxyRows},
     {"certificates", "Certificates", "CAs Roblox trusts besides the system ones, as one PEM file", kCertificateRows}};
@@ -334,10 +299,9 @@ constexpr Page kPages[] = {
      "Play"},
     {"graphics", "Graphics", "Frame rate, image quality and performance", "display", kGraphics, PageKind::kSettings,
      "Play"},
-    {"visuals", "Visuals", "Theme, sky, font, cursors and your own files", "look", kVisuals, PageKind::kSettings,
+    {"visuals", "Visuals", "Light or dark menus in Roblox", "look", kVisuals, PageKind::kSettings, "Personalize"},
+    {"sounds", "Sounds", "The devices Roblox plays and records through", "sound", kSounds, PageKind::kSettings,
      "Personalize"},
-    {"sounds", "Sounds", "Audio devices and your own sounds in place of Roblox's", "sound", kSounds,
-     PageKind::kSettings, "Personalize"},
     {"network", "Network", "How Roblox reaches the internet", "network", kNetwork, PageKind::kSettings, "Online"},
     {"discord", "Discord", "What Discord shows while you play", "discord", kDiscord, PageKind::kSettings, "Online"},
     {"fflags", "FFlags", "The flags Roblox starts with", "flag", {}, PageKind::kFlags, "Advanced"},

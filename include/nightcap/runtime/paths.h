@@ -24,8 +24,6 @@ public:
     const Path& data_root() const { return data_root_; }
     const Path& cache_root() const { return cache_root_; }
     const Path& state_root() const { return state_root_; }
-    const Path& asset_overlay_dir() const { return asset_overlay_dir_; }
-    const Path& texture_override_dir() const { return texture_override_dir_; }
     const Path& config_file_0x() const { return config_file_0x_; }
     const std::vector<std::string>& ignored_overrides() const { return ignored_overrides_; }
 
@@ -33,10 +31,6 @@ public:
     Path logs_root() const { return state_root_ / "logs"; }
     Path cookie_file() const { return data_root_ / "auth/roblox.cookie"; }
     Path cookie_jar_file() const { return data_root_ / "auth/roblox.cookies.json"; }
-    Path sky_library_dir() const { return data_root_ / "skies"; }
-    Path custom_font_dir() const { return data_root_ / "custom_font"; }
-    Path custom_font_overlay_dir() const { return data_root_ / "custom_font_overlay"; }
-    Path replacements_dir() const { return data_root_ / "replacements"; }
 
 private:
     Path home_;
@@ -44,8 +38,6 @@ private:
     Path data_root_;
     Path cache_root_;
     Path state_root_;
-    Path asset_overlay_dir_;
-    Path texture_override_dir_;
     Path config_file_0x_;
     std::vector<std::string> ignored_overrides_;
 };

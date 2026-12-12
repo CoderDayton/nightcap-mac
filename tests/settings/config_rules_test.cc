@@ -92,15 +92,6 @@ TEST_F(EditorTest, ASwitchedOffBlockLeavesItsOtherRowsInactive) {
     EXPECT_TRUE(editor().IsActive("integrations.discord_rpc.enabled"));
 }
 
-TEST_F(EditorTest, SkyAndFontNeedCustomAssets) {
-    Open("version: 1\n");
-    EXPECT_TRUE(editor().IsActive("sky"));
-    const Result<ChangeSet> off = editor().Set("assets.overlay", false);
-    ASSERT_TRUE(off.has_value());
-    EXPECT_TRUE(Contains(off->enabled, "sky"));
-    EXPECT_FALSE(editor().IsActive("font"));
-}
-
 TEST_F(EditorTest, OverlayPositionNeedsAStatShownAndOffsetNeedsTheLocation) {
     Open("version: 1\n");
     EXPECT_FALSE(editor().IsActive("overlay.position"));
