@@ -4,6 +4,11 @@ This file lists Nightcap Mac's releases.
 
 ## 0.2.2 - unreleased
 
+Roblox posted [a reminder about third-party apps, launchers and
+extensions](https://devforum.roblox.com/t/a-reminder-about-third-party-apps-launchers-and-extensions/5027773):
+tools that modify the Roblox app, its files or its memory break its Terms of Use. This release follows it. Nightcap
+no longer patches the client, replaces its assets or sets FFlags outside Roblox's allowlist.
+
 ### Input
 
 - **Controllers work in game:** Xbox and other controllers' sticks and triggers now move and steer in Roblox,
@@ -20,11 +25,6 @@ This file lists Nightcap Mac's releases.
 - **Render scale works without patching Roblox:** below 100, Nightcap draws the scene smaller itself and upscales
   it. Shaders still see the game's full screen size, so ambient occlusion, clouds and other screen effects stay
   lined up with the scene.
-- **SGSR 2 no longer trails animation:** standing still, your character's face, eyes and other moving parts no
-  longer leave bright streaks behind them.
-- **Effects line up below 100% render scale:** effects that read the screen at a lower render scale no
-  longer sit up to a few rows off, worst near the bottom of the screen.
-- **Ambient occlusion holds at 50% render scale:** it no longer turns blurry or banded a frame after it starts.
 
 ### Roblox
 
@@ -37,9 +37,8 @@ This file lists Nightcap Mac's releases.
   second. Where it finds none, no ping is shown rather than a guess from the game's traffic.
 - **VR is gone:** Play in VR and the VR page are removed, and the game always starts on the desktop.
 - **Fleasion support is gone,** along with its settings. Saved Fleasion settings are ignored.
-- **Nightcap's flags go through Roblox's own allowlist:** Nightcap no longer patches the client to accept its own
-  FFlags that Roblox doesn't allow. Its update-status, thumbnail and VR flags stop applying; `fflags.json` works
-  as before.
+- **Nightcap's flags go through Roblox's own allowlist:** Nightcap no longer uses FFlags outside
+  the allowlist. Its update-status, thumbnail and VR flags stop applying; `fflags.json` works as before.
 - **Always the latest Roblox:** the updater installs Roblox's newest build and keeps only that one. A build that
   fails its test launch is installed anyway, with a warning, because an older build can't join games. Rollback,
   held-back builds and `nightcap-updater rollback` are gone, along with the "can't run yet" notice in the
