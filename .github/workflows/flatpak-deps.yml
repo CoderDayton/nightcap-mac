@@ -43,6 +43,9 @@ jobs:
         run: |
           # The container's root doesn't own the checkout; pin-manifest.sh reads its commit.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # The image's own SDK can't take Flathub updates in place; install fresh into a new folder.
+          export FLATPAK_USER_DIR="$RUNNER_TEMP/flatpak-user"
+          echo "FLATPAK_USER_DIR=$FLATPAK_USER_DIR" >> "$GITHUB_ENV"
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - name: Cache key
         id: key
@@ -71,7 +74,7 @@ jobs:
           done
           # CI containers can't start rofiles-fuse; it only guards the build cache, not the output.
           flatpak-builder --force-clean --disable-rofiles-fuse --disable-download --ccache --state-dir="$STATE" \
-            --install-deps-from=flathub --stop-at=nightcap build "$PINNED"
+            --user --install-deps-from=flathub --stop-at=nightcap build "$PINNED"
           rm -rf "$STATE/build"
           du -sh "$STATE"/*
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

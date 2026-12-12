@@ -217,7 +217,7 @@ build_flatpak() {
     sleep $((try * 15))
   done
   # CI containers can't start rofiles-fuse; it only guards the build cache, not the output.
-  flatpak-builder --force-clean --disable-rofiles-fuse --disable-download "${cache[@]}" --state-dir="$state" --repo="$repo" --install-deps-from=flathub \
+  flatpak-builder --force-clean --disable-rofiles-fuse --disable-download "${cache[@]}" --state-dir="$state" --repo="$repo" --user --install-deps-from=flathub \
     --gpg-sign="$sign_key" --default-branch=stable "$work/build" "$manifest" || return
   flatpak build-update-repo --gpg-sign="$sign_key" --generate-static-deltas --prune --prune-depth=3 \
     --title="Nightcap Mac" "$repo" || return

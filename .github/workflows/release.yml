@@ -213,6 +213,9 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           [ -n "$FLATPAK_GPG_KEY" ] || { echo "the FLATPAK_GPG_KEY secret is not set" >&2; exit 1; }
           printf '%s\n' "$FLATPAK_GPG_KEY" | gpg --batch --import
+          # The image's own SDK can't take Flathub updates in place; install fresh into a new folder.
+          export FLATPAK_USER_DIR="$RUNNER_TEMP/flatpak-user"
+          echo "FLATPAK_USER_DIR=$FLATPAK_USER_DIR" >> "$GITHUB_ENV"
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           df -h "$GITHUB_WORKSPACE"
       - name: Dependency cache key
