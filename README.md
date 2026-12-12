@@ -217,7 +217,7 @@ the rest apply the next time Nightcap starts. To edit the file by hand, see
 
 - [Configuration](docs/CONFIGURATION.md): every setting, variable and command
 - [FFlags](docs/FFLAGS.md): Roblox's hidden settings
-- [VR](docs/VR.md): playing in an OpenXR headset
+- [VR](docs/VR.md): playing in an OpenXR headset (off in this version)
 - [Performance](docs/PERFORMANCE.md): what the upscalers cost and gain, and how to measure them
 - [Privacy](docs/PRIVACY.md): what Nightcap stores and what it connects to
 - [Contributing](CONTRIBUTING.md): building, the code map and code rules
