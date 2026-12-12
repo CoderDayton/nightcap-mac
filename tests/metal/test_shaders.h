@@ -89,6 +89,31 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 !5 = !{i32 1, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"t"}
 )air";
 
+// colour = the texel of texture 0 under the fragment, with blue = its height / 32.
+inline constexpr const char* kTexelHeightFragmentShader = R"air(
+target triple = "air64-apple-macosx10.11.0"
+define <{ <4 x float> }> @main0(<4 x float> %pos, ptr addrspace(1) %t) {
+  %xy = shufflevector <4 x float> %pos, <4 x float> undef, <2 x i32> <i32 0, i32 1>
+  %at = fptoui <2 x float> %xy to <2 x i32>
+  %texel = call <4 x float> @air.read_texture_2d.v4f32(ptr addrspace(1) %t, <2 x i32> %at, i32 0)
+  %h = call i32 @air.get_height_texture_2d(ptr addrspace(1) %t, i32 0)
+  %hf = uitofp i32 %h to float
+  %b = fmul float %hf, 3.125000e-02
+  %c = insertelement <4 x float> %texel, float %b, i32 2
+  %r = insertvalue <{ <4 x float> }> undef, <4 x float> %c, 0
+  ret <{ <4 x float> }> %r
+}
+declare <4 x float> @air.read_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, i32)
+declare i32 @air.get_height_texture_2d(ptr addrspace(1), i32)
+!air.fragment = !{!0}
+!0 = !{ptr @main0, !1, !3}
+!1 = !{!2}
+!2 = !{!"air.render_target", i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
+!3 = !{!4, !5}
+!4 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}
+!5 = !{i32 1, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"t"}
+)air";
+
 inline constexpr const char* kTextureFragmentShader = R"air(
 target triple = "air64-apple-macosx10.11.0"
 define <{ <4 x float> }> @main0(<4 x float> %uv4, ptr addrspace(1) %t, ptr addrspace(2) %s) {

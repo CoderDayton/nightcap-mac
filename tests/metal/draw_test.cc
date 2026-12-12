@@ -572,6 +572,57 @@ TEST_F(MetalDrawTest, AScaledTexturesWholeTexelsAndSizeAreInTheClientsUnits) {
     EXPECT_NEAR(pixels[At(3, 3)].g, 128, 2);
 }
 
+// A screen 16 x 12 at 50% is made 8 x 8: its sides shrink by different
+// amounts, and each keeps its own in the client's units.
+TEST_F(MetalDrawTest, AScaledTexturesSidesEachKeepTheirOwnScale) {
+    constexpr std::uint32_t kTall = 12;
+    NoteScreenSize(kSize, kTall);
+    SetSceneRenderScale(50);
+    TextureDescriptor asked;
+    asked.pixel_format = kRGBA8Unorm;
+    asked.width = kSize;
+    asked.height = kTall;
+    asked.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
+    asked.storage = StorageMode::kPrivate;
+    auto made = Texture::Create(device_, asked);
+    SetSceneRenderScale(100);
+    ASSERT_TRUE(made) << made.error().message;
+    const std::shared_ptr<Texture> scaled(std::move(*made));
+    ASSERT_TRUE(scaled->scaled());
+    ASSERT_EQ(scaled->descriptor().width, 8U);
+    ASSERT_EQ(scaled->descriptor().height, 8U);
+    auto whole = Target(kRGBA8Unorm, kSize);
+    auto position = Pipeline(Describe(kPositionFragmentShader));
+    auto texel = Pipeline(Describe(kTexelHeightFragmentShader));
+    ASSERT_TRUE(whole && position && texel);
+
+    auto buffer = NewBuffer();
+    // Green = y / 12 in the client's units.
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(scaled, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(position);
+    buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+    BindUniforms(*buffer);
+    buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({1.0F / kSize, 1.0F / kTall, 0, 0}), 0);
+    buffer->SetViewport({0, 0, kSize, kTall, 0, 1});
+    ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+    buffer->EndRenderPass();
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(whole, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(texel);
+    buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+    BindUniforms(*buffer);
+    buffer->SetTexture(Stage::kFragment, 0, scaled);
+    buffer->SetViewport({0, 0, kSize, kTall, 0, 1});
+    ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+    buffer->EndRenderPass();
+    Run(*buffer);
+
+    const std::vector<Pixel> pixels = Read(whole);
+    // Its height is 12, not 16.
+    EXPECT_NEAR(pixels[At(3, 3)].b, 96, 2);
+    // Row 11 reads made row 7, whose centre was 11.25 of 12: not row 5.
+    EXPECT_NEAR(pixels[At(3, kTall - 1)].g, 239, 3);
+}
+
 TEST_F(MetalDrawTest, RefusesDrawsAndPipelinesThatCannotWork) {
     auto target = Target(kRGBA8Unorm, kSize);
     const RenderPipelineDescriptor good = Describe(kTintFragmentShader);

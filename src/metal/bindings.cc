@@ -569,7 +569,7 @@ Result<void> PushBufferOffsets(const ShaderResources& resources) {
     }
     if (layout.position_scale) {
         offsets[air::kScaledTexturesPushConstant / 4] = resources.scaled_textures;
-        std::memcpy(&offsets[air::kTextureScalePushConstant / 4], &resources.texture_scale,
+        std::memcpy(&offsets[air::kTextureScalePushConstant / 4], resources.texture_scale.data(),
                     sizeof resources.texture_scale);
         std::memcpy(&offsets[air::kPositionScalePushConstant / 4], resources.position_scale.data(),
                     sizeof resources.position_scale);

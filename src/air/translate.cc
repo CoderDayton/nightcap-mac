@@ -120,12 +120,14 @@ Spirv::Id Translator::PushMember(Id type, std::uint32_t after_buffers) {
 }
 
 Spirv::Id Translator::TextureScale(std::uint32_t slot) {
-    const Id one = spirv_.ConstantFloat(1.0F);
+    const Id floats = spirv_.Vector(spirv_.Float(), 2);
+    const Id unit = spirv_.ConstantFloat(1.0F);
+    const Id one = spirv_.Constant(floats, spv::Op::OpConstantComposite, {unit, unit});
     if (position_ == nullptr || slot >= kMostScaledTextureSlots) return one;
     const Id mask = PushMember(spirv_.Uint(), 0);
     const Id bit = spirv_.Value(spv::Op::OpBitwiseAnd, spirv_.Uint(), {mask, spirv_.ConstantUint(1U << slot)});
     const Id set = spirv_.Value(spv::Op::OpINotEqual, spirv_.Bool(), {bit, spirv_.ConstantUint(0)});
-    return spirv_.Value(spv::Op::OpSelect, spirv_.Float(), {set, PushMember(spirv_.Float(), 1), one});
+    return spirv_.Value(spv::Op::OpSelect, floats, {set, PushMember(floats, 1), one});
 }
 
 void Translator::DeclareInterface() {
@@ -137,7 +139,8 @@ void Translator::DeclareInterface() {
     if (!buffers_.empty() || position_ != nullptr) {
         std::vector<std::uint32_t> members(buffers_.size(), spirv_.Uint());
         if (position_ != nullptr) {
-            members.insert(members.end(), {spirv_.Uint(), spirv_.Float(), spirv_.Vector(spirv_.Float(), 2)});
+            const Id floats = spirv_.Vector(spirv_.Float(), 2);
+            members.insert(members.end(), {spirv_.Uint(), floats, floats});
         }
         const Id block = spirv_.Type(spv::Op::OpTypeStruct, members);
         spirv_.Decorate(block, spv::Decoration::Block);

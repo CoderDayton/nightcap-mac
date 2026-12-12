@@ -20,6 +20,8 @@ This file lists Nightcap Mac's releases.
   lined up with the scene.
 - **SGSR 2 no longer trails animation:** standing still, your character's face, eyes and other moving parts no
   longer leave bright streaks behind them.
+- **Effects line up below 100% render scale:** effects that read the screen at a lower render scale no
+  longer sit up to a few rows off, worst near the bottom of the screen.
 
 ### Roblox
 

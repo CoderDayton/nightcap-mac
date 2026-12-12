@@ -484,7 +484,7 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
     EmittedState& emitted = *state.emitted_state;
     EncodeCounts& counts = state.counts;
     std::uint32_t scaled_textures = 0;
-    float texture_scale = 1.0F;
+    std::array<float, 2> texture_scale{1.0F, 1.0F};
     if (layout.position_scale) {
         const StageBindings& fragment = (*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)];
         for (std::uint32_t left = layout.fragment_textures; left != 0; left &= left - 1) {
@@ -492,8 +492,9 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
             const Texture* const texture = fragment.textures[slot].get();
             if (texture == nullptr || !texture->scaled()) continue;
             scaled_textures |= 1U << slot;
-            texture_scale =
-                static_cast<float>(texture->descriptor().width) / static_cast<float>(texture->asked().width);
+            texture_scale = {
+                static_cast<float>(texture->descriptor().width) / static_cast<float>(texture->asked().width),
+                static_cast<float>(texture->descriptor().height) / static_cast<float>(texture->asked().height)};
         }
     }
     const ShaderResources resources{

@@ -239,7 +239,9 @@ Spirv::Id Translator::Texture(LLVMValueRef call, std::string_view name) {
         if (position_ == nullptr || !flat) return side;
         // A scaled texture's size as the client asked for it.
         const Id made = spirv_.Value(spv::Op::OpConvertUToF, spirv_.Float(), {side});
-        const Id asked = spirv_.Value(spv::Op::OpFDiv, spirv_.Float(), {made, TextureScale(slot)});
+        const Id scale = spirv_.Value(spv::Op::OpCompositeExtract, spirv_.Float(),
+                                      {TextureScale(slot), *action == Action::kWidth ? 0u : 1u});
+        const Id asked = spirv_.Value(spv::Op::OpFDiv, spirv_.Float(), {made, scale});
         const Id rounded = spirv_.Value(spv::Op::OpFAdd, spirv_.Float(), {asked, spirv_.ConstantFloat(0.5F)});
         return spirv_.Value(spv::Op::OpConvertFToU, spirv_.Uint(), {rounded});
     }
@@ -325,8 +327,7 @@ Spirv::Id Translator::Texture(LLVMValueRef call, std::string_view name) {
             const Id floats = spirv_.Vector(spirv_.Float(), 2);
             const Id xy =
                 arrayed ? spirv_.Value(spv::Op::OpVectorShuffle, pair, {coordinate, coordinate, 0, 1}) : coordinate;
-            const Id scale = TextureScale(slot);
-            const Id scales = spirv_.Value(spv::Op::OpCompositeConstruct, floats, {scale, scale});
+            const Id scales = TextureScale(slot);
             const Id real = spirv_.Value(spv::Op::OpConvertUToF, floats, {xy});
             const Id made = spirv_.Value(spv::Op::OpFMul, floats, {real, scales});
             const Id whole = spirv_.Value(spv::Op::OpConvertFToU, pair, {made});
