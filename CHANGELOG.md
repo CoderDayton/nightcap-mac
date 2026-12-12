@@ -18,6 +18,8 @@ This file lists Nightcap Mac's releases.
 - **Render scale works without patching Roblox:** below 100, Nightcap draws the scene smaller itself and upscales
   it. Shaders still see the game's full screen size, so ambient occlusion, clouds and other screen effects stay
   lined up with the scene.
+- **SGSR 2 no longer trails animation:** standing still, your character's face, eyes and other moving parts no
+  longer leave bright streaks behind them.
 
 ### Roblox
 

@@ -41,8 +41,9 @@ struct Params {
 static_assert(sizeof(Params) == 144);
 
 // History kept where the motion is zero and the colour leaves the
-// neighbourhood box; SGSR 2's sample uses this for a still camera.
-constexpr float kStillLerp = 0.3F;
+// neighbourhood box. SGSR 2's sample keeps 0.3 for a still camera, which
+// trails whatever animates in place (the player's character), so none is.
+constexpr float kStillLerp = 0.0F;
 
 constexpr parts::Binding kPassBindings[] = {
     {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER},         {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER},

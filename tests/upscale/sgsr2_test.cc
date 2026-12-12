@@ -557,6 +557,15 @@ TEST_F(Sgsr2RampTest, DropsHistoryWhereLastFrameHeldAnotherSurface) {
     EXPECT_LT(Difference(dropped, alone), 0.5) << "history from another surface was kept";
 }
 
+// The camera stays still while the picture changes under it, as a character
+// animates in place: what left the neighbourhood must not trail behind.
+TEST_F(Sgsr2RampTest, DropsWhatAnimatedAwayUnderAStillCamera) {
+    const std::vector<int> alone = Upscale({{0, 1}});
+    const std::vector<int> animated = Upscale({{-16, 1}, {-16, 1}, {-16, 1}, {-16, 1}, {0, 1}});
+    ASSERT_EQ(alone.size(), 48U);
+    EXPECT_LT(Difference(animated, alone), 1.0) << "the old picture trailed";
+}
+
 // A still camera over a depth edge keeps its history on both sides of it.
 TEST_F(Sgsr2RampTest, KeepsHistoryBesideADepthEdge) {
     const std::vector<int> flat = Upscale(std::vector<Frame>(5, Frame{0, 1, 0.0F}));
