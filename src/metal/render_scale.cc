@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "bindings.h"
+#include "ao_scale.h"
 #include "cloud_scale.h"
 #include "bloom_scale.h"
 #include "nightcap/air/metallib.h"
@@ -38,6 +39,12 @@ constexpr std::string_view kCloudParamsType = "CB4";
 std::vector<std::uint64_t> g_cloud_fingerprints;
 std::mutex g_cloud_lock;
 BloomMemo g_cloud_memo;
+
+constexpr std::string_view kAoShaders[] = {"AoBlurUpsampleCS"};
+constexpr std::string_view kAoParamsType = "CB1";
+std::vector<std::uint64_t> g_ao_fingerprints;
+std::mutex g_ao_lock;
+BloomMemo g_ao_memo;
 
 bool Divides(std::uint32_t part, std::uint32_t whole, std::uint32_t halvings) {
     const std::uint32_t step = 1U << halvings;
@@ -113,32 +120,34 @@ void NoteScreenSize(std::uint32_t width, std::uint32_t height) {
     g_screen.store((static_cast<std::uint64_t>(width) << 32) | height, std::memory_order_relaxed);
 }
 
-void LoadCloudShaders(const std::filesystem::path& pack) {
+void LoadScaledShaders(const std::filesystem::path& pack) {
     std::ifstream file(pack, std::ios::binary);
     const std::vector<char> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     const std::span<const std::byte> data(reinterpret_cast<const std::byte*>(bytes.data()), bytes.size());
-    const Result<std::vector<PackShader>> shaders = ReadShaderPack(data, kCloudShaders);
-    std::vector<std::uint64_t> fingerprints;
-    if (shaders) {
-        for (const PackShader& shader : *shaders) {
-            const Result<std::vector<air::LibraryFunction>> functions = air::ReadMetallib(shader.metallib);
-            if (!functions) continue;
-            for (const air::LibraryFunction& function : *functions) {
-                if (function.stage == air::Stage::kFragment)
-                    fingerprints.push_back(BitcodeFingerprint(function.bitcode));
+    const auto load = [&](std::span<const std::string_view> names, air::Stage stage, const char* what) {
+        const Result<std::vector<PackShader>> shaders = ReadShaderPack(data, names);
+        std::vector<std::uint64_t> fingerprints;
+        if (shaders) {
+            for (const PackShader& shader : *shaders) {
+                const Result<std::vector<air::LibraryFunction>> functions = air::ReadMetallib(shader.metallib);
+                if (!functions) continue;
+                for (const air::LibraryFunction& function : *functions) {
+                    if (function.stage == stage) fingerprints.push_back(BitcodeFingerprint(function.bitcode));
+                }
             }
         }
-    }
-    if (fingerprints.empty()) {
-        std::fprintf(stderr,
-                     "[upscale] %s has none of the cloud shaders Nightcap knows; clouds may draw wrong below 100%%\n",
-                     pack.c_str());
-        return;
-    }
-    std::ranges::sort(fingerprints);
-    const auto [first, last] = std::ranges::unique(fingerprints);
-    fingerprints.erase(first, last);
-    g_cloud_fingerprints = std::move(fingerprints);
+        if (fingerprints.empty()) {
+            std::fprintf(stderr,
+                         "[upscale] %s has none of the %s shaders Nightcap knows; %s may draw wrong below 100%%\n",
+                         pack.c_str(), what, what);
+        }
+        std::ranges::sort(fingerprints);
+        const auto [first, last] = std::ranges::unique(fingerprints);
+        fingerprints.erase(first, last);
+        return fingerprints;
+    };
+    g_cloud_fingerprints = load(kCloudShaders, air::Stage::kFragment, "cloud");
+    g_ao_fingerprints = load(kAoShaders, air::Stage::kKernel, "AO");
 }
 
 std::optional<std::uint32_t> CloudSizeSlot(const Function& fragment, const air::EntryPoint& entry) {
@@ -172,6 +181,60 @@ void ScaleCloudSize(const StageBindings& fragment, std::uint32_t slot, VkExtent2
     ScaleOnce(g_cloud_memo, size, static_cast<float>(asked.width) / static_cast<float>(made.width));
     ScaleOnce(g_cloud_memo, size + sizeof(float), static_cast<float>(asked.height) / static_cast<float>(made.height));
     bound.buffer->Modified(bound.offset, 2 * sizeof(float));
+}
+
+std::optional<AoSlots> AoUpsampleSlots(const Function& kernel, const air::EntryPoint& entry) {
+    if (g_ao_fingerprints.empty() || !std::ranges::binary_search(g_ao_fingerprints, kernel.Fingerprint())) {
+        return std::nullopt;
+    }
+    std::optional<std::uint32_t> constants;
+    std::optional<std::uint32_t> output;
+    for (const air::Argument& argument : entry.arguments) {
+        if (argument.kind == air::Argument::Kind::kBuffer && argument.type_name == kAoParamsType &&
+            argument.buffer_size >= kSsaoParamsAt + 4 * sizeof(float) && argument.index < kBufferSlots) {
+            constants = argument.index;
+        }
+        if (argument.kind == air::Argument::Kind::kTexture && air::IsStorage(argument.access) &&
+            argument.index < kTextureSlots) {
+            output = argument.index;
+        }
+    }
+    if (!constants || !output) return std::nullopt;
+    return AoSlots{*constants, *output};
+}
+
+void ScaleAoSize(const StageBindings& kernel, std::uint32_t slot, VkExtent2D asked, VkExtent2D made) {
+    if ((asked.width == made.width && asked.height == made.height) || made.width == 0 || made.height == 0) return;
+    const StageBindings::BufferBinding& bound = kernel.buffers[slot];
+    constexpr std::size_t kBytes = 4 * sizeof(float);
+    if (bound.buffer == nullptr || bound.offset + kSsaoParamsAt + kBytes > bound.buffer->length()) return;
+    auto* const contents = static_cast<std::byte*>(bound.buffer->contents());
+    if (contents == nullptr) {
+        static std::atomic<bool> told{false};
+        if (!told.exchange(true)) {
+            std::fputs("[upscale] the AO constants are in GPU-only memory; AO may draw wrong below 100%\n", stderr);
+        }
+        return;
+    }
+    std::byte* const params = contents + bound.offset + kSsaoParamsAt;
+    const float across = static_cast<float>(asked.width) / static_cast<float>(made.width);
+    const float down = static_cast<float>(asked.height) / static_cast<float>(made.height);
+    const std::lock_guard guard(g_ao_lock);
+    for (std::size_t i = 0; i < 4; ++i) ScaleOnce(g_ao_memo, params + i * sizeof(float), i % 2 == 0 ? across : down);
+    bound.buffer->Modified(bound.offset + kSsaoParamsAt, kBytes);
+}
+
+std::array<std::uint32_t, 3> ScaledGroups(const std::array<std::uint32_t, 3>& groups,
+                                          const std::array<std::uint32_t, 3>& threads_per_group, VkExtent2D asked,
+                                          VkExtent2D made) {
+    const auto fit = [](std::uint32_t count, std::uint32_t size, std::uint32_t asked_side, std::uint32_t made_side) {
+        if (size == 0 || asked_side == 0 || made_side >= asked_side) return count;
+        const std::uint64_t threads = static_cast<std::uint64_t>(count) * size * made_side / asked_side;
+        return std::max<std::uint32_t>(1, static_cast<std::uint32_t>((threads + size - 1) / size));
+    };
+    return {
+        fit(groups[0], threads_per_group[0], asked.width, made.width),
+        fit(groups[1], threads_per_group[1], asked.height, made.height), groups[2]};
 }
 
 void SetSceneRenderScale(int percent) { g_percent.store(std::clamp(percent, 1, 100), std::memory_order_relaxed); }

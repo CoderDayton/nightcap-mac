@@ -8,6 +8,7 @@
 
 #include "../air/shader_pack.h"
 #include "device_fixture.h"
+#include "metal/ao_scale.h"
 #include "metal/bindings.h"
 #include "metal/bloom_scale.h"
 #include "metal/cloud_scale.h"
@@ -89,6 +90,13 @@ TEST(RenderScaleTest, KeepsWhatShadersWriteAtFullSize) {
         written.pixel_format = format;
         EXPECT_EQ(FitTarget(written, kScreen, 67).fit, TargetFit::kScaled) << format;
     }
+}
+
+TEST(RenderScaleTest, AScaledDispatchCoversOnlyTheImageAsMade) {
+    using Groups = std::array<std::uint32_t, 3>;
+    EXPECT_EQ(ScaledGroups({215, 85, 1}, {16, 16, 1}, {3440, 1360}, {2305, 911}), (Groups{145, 57, 1}));
+    EXPECT_EQ(ScaledGroups({215, 85, 1}, {16, 16, 1}, {3440, 1360}, {3440, 1360}), (Groups{215, 85, 1}));
+    EXPECT_EQ(ScaledGroups({1, 1, 1}, {16, 16, 1}, {3440, 1360}, {2305, 911}), (Groups{1, 1, 1}));
 }
 
 TEST(RenderScaleTest, FullScaleOrNoScreenKeepsEverything) {
@@ -261,8 +269,31 @@ std::shared_ptr<Function> FirstVariant(const std::shared_ptr<Device>& device, st
     return library && !(*library)->functions().empty() ? (*library)->functions().front() : nullptr;
 }
 
+TEST_F(MetalDeviceTest, FindsTheAoUpsamplersConstantsAndOutputOnly) {
+    LoadScaledShaders(NIGHTCAP_SHADER_PACK);
+    const std::shared_ptr<Function> upsample = FirstVariant(device_, "AoBlurUpsampleCS");
+    ASSERT_NE(upsample, nullptr);
+    const auto code = upsample->Compile();
+    ASSERT_TRUE(code);
+    const std::optional<AoSlots> slots = AoUpsampleSlots(*upsample, (*code)->entry);
+    ASSERT_NE(slots, std::nullopt);
+    for (const air::Argument& argument : (*code)->entry.arguments) {
+        if (argument.kind == air::Argument::Kind::kBuffer && argument.index == slots->constants) {
+            EXPECT_EQ(argument.type_name, "CB1");
+        }
+        if (argument.kind == air::Argument::Kind::kTexture && argument.index == slots->output) {
+            EXPECT_TRUE(air::IsStorage(argument.access));
+        }
+    }
+    const std::shared_ptr<Function> other = FirstVariant(device_, "SSAOCompositFS");
+    ASSERT_NE(other, nullptr);
+    const auto other_code = other->Compile();
+    ASSERT_TRUE(other_code);
+    EXPECT_EQ(AoUpsampleSlots(*other, (*other_code)->entry), std::nullopt);
+}
+
 TEST_F(MetalDeviceTest, FindsTheSizeSlotOfTheClientsCloudShadersOnly) {
-    LoadCloudShaders(NIGHTCAP_SHADER_PACK);
+    LoadScaledShaders(NIGHTCAP_SHADER_PACK);
     for (const std::string_view name : {"CloudsDistFS", "CloudsWindFS"}) {
         const std::shared_ptr<Function> clouds = FirstVariant(device_, name);
         ASSERT_NE(clouds, nullptr) << name;

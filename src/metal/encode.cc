@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include "ao_scale.h"
 #include "bloom_scale.h"
 #include "command_state.h"
 #include "nightcap/metal/upscale.h"
@@ -634,8 +635,9 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
 }
 
 Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
-                                     const std::array<std::uint32_t, 3>& groups,
+                                     const std::array<std::uint32_t, 3>& asked_groups,
                                      const std::array<std::uint32_t, 3>& threads_per_group) {
+    std::array<std::uint32_t, 3> groups = asked_groups;
     State& state = *state_;
     if (state.committed || state.in_pass) return fail("the command buffer cannot dispatch now");
     if (pipeline == nullptr) return fail("a dispatch needs a compute pipeline");
@@ -654,6 +656,20 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
     NIGHTCAP_TRY(made, pipeline->Get(threads_per_group));
     const State::Held held = state.HoldDrawables();
     if (!held.live) return fail(kDrawableGone);
+    if (const std::optional<std::array<std::uint32_t, 2>> ao = pipeline->ao_slots(); ao && state.bindings != nullptr) {
+        const StageBindings& kernel = (*state.bindings)[static_cast<std::size_t>(air::Stage::kKernel)];
+        if (const Texture* const output = kernel.textures[(*ao)[1]].get(); output != nullptr && output->scaled()) {
+            const VkExtent2D asked = output->asked();
+            const VkExtent2D image{output->descriptor().width, output->descriptor().height};
+            ScaleAoSize(kernel, (*ao)[0], asked, image);
+            groups = ScaledGroups(groups, threads_per_group, asked, image);
+            static std::atomic<bool> told{false};
+            if (!told.exchange(true)) {
+                std::fprintf(stderr, "[upscale] the AO upsampler writes %ux%u for %ux%u: its positions follow\n",
+                             image.width, image.height, asked.width, asked.height);
+            }
+        }
+    }
 
     const VkCommandBuffer commands = state.submission.recording.commands;
     state.FlushCopies();

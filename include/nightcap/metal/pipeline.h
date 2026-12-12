@@ -222,6 +222,8 @@ public:
     const ShaderLayout& layout() const { return layout_; }
     // Metal sizes the threadgroup at each dispatch; Vulkan in the pipeline.
     Result<VkPipeline> Get(const std::array<std::uint32_t, 3>& threads_per_group);
+    // The AO upsampler's constants and output slots, whose sizes follow the render scale.
+    std::optional<std::array<std::uint32_t, 2>> ao_slots() const { return ao_slots_; }
 
 private:
     ComputePipeline() = default;
@@ -229,6 +231,7 @@ private:
     std::shared_ptr<Function> function_;
     ShaderLayout layout_;
     VkShaderModule module_ = VK_NULL_HANDLE;
+    std::optional<std::array<std::uint32_t, 2>> ao_slots_;
     std::mutex lock_;
     std::map<std::array<std::uint32_t, 3>, VkPipeline> made_;
 };

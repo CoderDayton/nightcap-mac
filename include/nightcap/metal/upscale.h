@@ -43,8 +43,8 @@ void SetSceneRenderScale(int percent);
 // The window's drawable size, which the client sizes its 3D render targets from.
 // Set it whenever the client sizes its layer, before the layer makes a drawable.
 void NoteScreenSize(std::uint32_t width, std::uint32_t height);
-// Reads which of `pack`'s shaders are the clouds', whose sizes follow the render scale.
-void LoadCloudShaders(const std::filesystem::path& pack);
+// Reads which of `pack`'s shaders are the clouds' and the AO upsampler's, whose sizes follow the render scale.
+void LoadScaledShaders(const std::filesystem::path& pack);
 
 }
 

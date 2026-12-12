@@ -13,6 +13,7 @@
 #include <thread>
 #include <utility>
 
+#include "ao_scale.h"
 #include "bloom_scale.h"
 #include "cloud_scale.h"
 #include "viewport_scale.h"
@@ -591,6 +592,9 @@ Result<std::unique_ptr<ComputePipeline>> ComputePipeline::Create(std::shared_ptr
     std::unique_ptr<ComputePipeline> out(new ComputePipeline());
     NIGHTCAP_TRY(compiled, function->Compile());
     out->module_ = compiled->module;
+    if (const std::optional<AoSlots> ao = AoUpsampleSlots(*function, compiled->entry)) {
+        out->ao_slots_ = std::array<std::uint32_t, 2>{ao->constants, ao->output};
+    }
     out->function_ = std::move(function);
     NIGHTCAP_TRY_VOID(BuildLayout(out->layout_, std::move(device), {&compiled->entry}));
     return out;

@@ -57,7 +57,7 @@ void set_metal_scene_upscaling([[maybe_unused]] bool on, [[maybe_unused]] upscal
 
 void set_metal_render_scale([[maybe_unused]] int percent, [[maybe_unused]] const std::filesystem::path& pack) {
 #if NIGHTCAP_HAVE_METAL
-    if (percent < 100 && !pack.empty()) metal::LoadCloudShaders(pack);
+    if (percent < 100 && !pack.empty()) metal::LoadScaledShaders(pack);
     metal::SetSceneRenderScale(percent);
 #endif
 }

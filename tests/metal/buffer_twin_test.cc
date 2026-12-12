@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "command_fixture.h"
+#include "metal/ao_scale.h"
 #include "metal/bindings.h"
 #include "metal/buffer_twin.h"
 #include "metal/cloud_scale.h"
@@ -134,6 +135,31 @@ TEST_F(BufferTwinTest, RenderScaleChangesToConstantsReachTheTwin) {
     EXPECT_FLOAT_EQ(gpu_float(1024 + kInvViewportAt + 4), 1.0F / 911);
     EXPECT_FLOAT_EQ(gpu_float(4096), 2.0F / 2305);
     EXPECT_FLOAT_EQ(gpu_float(4100), 2.0F / 911);
+}
+
+// Below 100% the AO image is made smaller, and the shader's positions must cover it, not its top-left part.
+TEST_F(BufferTwinTest, TheAoUpsamplersPositionsCoverItsScaledImage) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    StageBindings kernel;
+    kernel.buffers[1] = {managed, 2048};
+    const float params[4] = {1.0F / 3440, 1.0F / 1360, 1.0F / 3440, 1.0F / 1360};
+    std::memcpy(static_cast<std::byte*>(managed->contents()) + 2048 + kSsaoParamsAt, params, sizeof params);
+    managed->Modified(0, 8192);
+    const auto gpu_float = [&](std::uint64_t offset) {
+        const std::vector<std::uint8_t> bytes = GpuReads(managed, offset, sizeof(float));
+        float value = 0.0F;
+        if (bytes.size() == sizeof value) std::memcpy(&value, bytes.data(), sizeof value);
+        return value;
+    };
+    // Twice: the same constants dispatched again are not scaled again.
+    ScaleAoSize(kernel, 1, {3440, 1360}, {2305, 911});
+    ScaleAoSize(kernel, 1, {3440, 1360}, {2305, 911});
+    const std::uint64_t at = 2048 + kSsaoParamsAt;
+    EXPECT_FLOAT_EQ(gpu_float(at), 1.0F / 2305);
+    EXPECT_FLOAT_EQ(gpu_float(at + 4), 1.0F / 911);
+    EXPECT_FLOAT_EQ(gpu_float(at + 8), 1.0F / 2305);
+    EXPECT_FLOAT_EQ(gpu_float(at + 12), 1.0F / 911);
 }
 
 TEST_F(BufferTwinTest, AnUnmarkedWriteStaysOnTheHostAsOnAMacWithItsOwnVideoMemory) {
