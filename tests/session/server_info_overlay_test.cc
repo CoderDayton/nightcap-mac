@@ -17,6 +17,7 @@
 
 #include "nightcap/graphics/overlay_source.h"
 #include "session/hud_raster.h"
+#include "support/fake_stun.h"
 #include "support/scratch.h"
 
 namespace nightcap::session {
@@ -127,6 +128,37 @@ TEST_F(ServerInfoOverlayTest, StopUnregistersTheObservers) {
     EXPECT_EQ(g_datagram.load(), nullptr);
     EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
     ServerInfoOverlay::ObserveDatagram(false, reinterpret_cast<sockaddr*>(&peer), sizeof peer, 54);
+}
+
+// STUN needs only the server's address, from the client's log, not the packet hooks.
+TEST_F(ServerInfoOverlayTest, PingShowsWhileAnotherOverlayOwnsThePacketHooks) {
+    if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
+    test_support::FakeStun stun("127.0.3.70");
+    ASSERT_TRUE(stun.bound()) << "port 3478 is taken on 127.0.3.70";
+    config::OverlaySettings settings;
+    settings.ping = true;
+    auto owner = Make(settings);
+    owner->Start();
+    ASSERT_TRUE(owner->hooks_installed());
+    auto overlay = Make(settings);
+    overlay->Start();
+    ASSERT_FALSE(overlay->hooks_installed());
+    const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
+    ASSERT_NE(source, nullptr);
+    source->NoteView(1280, 720, 1.0F);
+    GameEvent server = Server();
+    server.address = "127.0.3.33";
+    overlay->OnGameEvent(server);
+    // The HUD is drawn again only when what it shows changes: here, from no ping to one.
+    std::set<std::uint64_t> drawn;
+    EXPECT_TRUE(Eventually(
+        [&] {
+            if (const auto frame = source->Frame(); frame != nullptr && frame->layers[1].bitmap != nullptr) {
+                drawn.insert(frame->layers[1].bitmap->id);
+            }
+            return drawn.size() >= 2;
+        },
+        std::chrono::seconds(4)));
 }
 
 TEST_F(ServerInfoOverlayTest, LeavingTheGameHidesTheHud) {

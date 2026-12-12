@@ -236,7 +236,7 @@ void ServerInfoOverlay::State::Run() {
     while (!stopping) {
         const std::int64_t now = NowUs();
         const config::OverlaySettings current = settings;
-        if (sink != nullptr && current.ping) {
+        if (current.ping) {
             if (stats.generation() != server_generation) {
                 if (stats.server()) {
                     stun.Target(*stats.server());
@@ -246,10 +246,12 @@ void ServerInfoOverlay::State::Run() {
                 server_generation = stats.generation();
             }
             stun.Tick(now);
-            events.clear();
-            sink->ring.Drain(&events);
-            if (std::ranges::any_of(events, [](const PacketEvent& event) { return !event.outgoing; })) {
-                stats.OnPacket();
+            if (sink != nullptr) {
+                events.clear();
+                sink->ring.Drain(&events);
+                if (std::ranges::any_of(events, [](const PacketEvent& event) { return !event.outgoing; })) {
+                    stats.OnPacket();
+                }
             }
             // Only a STUN round trip: without one the ping stays unknown rather than guessed.
             stats.OnPing(stun.EstimateMs(now));
@@ -369,7 +371,8 @@ void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool l
             if (options.install_datagram_hook) options.install_datagram_hook(&ServerInfoOverlay::ObserveDatagram);
             hooked = true;
         } else {
-            std::fprintf(stderr, "  [server-info] ping off: another overlay owns the packet hooks\n");
+            std::fprintf(stderr,
+                         "  [server-info] packet hooks off: another overlay owns them; ping comes from STUN alone\n");
         }
     } else if (!next.ping && hooked) {
         if (options.install_datagram_hook) options.install_datagram_hook(nullptr);
