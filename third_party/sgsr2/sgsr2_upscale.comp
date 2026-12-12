@@ -15,8 +15,9 @@
 // neighbour is clamped to the image; past it, it read black at the edges.
 // SGSR 2's Wfactor, read from history it never wrote, is FSR 2's reactive
 // factor: it is now the reactive mask the convert pass makes, and it also
-// scales the history kept outside the box by 1 - sqrt(reactive), as FSR 2's
-// RectifyHistory does. History's weight falls to the current frame's by 50 display pixels a frame
+// scales the weight clamped history keeps by 1 - sqrt(reactive), as FSR 2's
+// RectifyHistory does. History outside the box is always clamped into it,
+// where SGSR 2 kept part of it under a still camera. History's weight falls to the current frame's by 50 display pixels a frame
 // of motion, not 10: measured in game, reprojected history is close to as
 // right moving as still. With kMeasure, each frame sums how far the reprojected history is from
 // the current frame, with and without the motion vectors, into Measured.
@@ -382,7 +383,7 @@ void main()
     if ((abs(mda.x) + abs(mda.y)) > 0.000001) startLerpValue = 0.0;
 	float lerpcontribution = (any(greaterThan(rectboxmin, HistoryColor)) || any(greaterThan(HistoryColor, rectboxmax))) ? startLerpValue * (1.0 - sqrt(Wfactor)) : 1.0f;
 
-	HistoryColor = mix(clampedcolor, HistoryColor, clamp(lerpcontribution, 0.0, 1.0));
+	HistoryColor = clampedcolor;
     float basemin = min(basealpha, 0.1f);
     basealpha = mix(basemin, basealpha, clamp(lerpcontribution, 0.0, 1.0));
 

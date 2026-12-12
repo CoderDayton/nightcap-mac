@@ -40,10 +40,11 @@ struct Params {
 };
 static_assert(sizeof(Params) == 144);
 
-// History kept where the motion is zero and the colour leaves the
-// neighbourhood box. SGSR 2's sample keeps 0.3 for a still camera, which
-// trails whatever animates in place (the player's character), so none is.
-constexpr float kStillLerp = 0.0F;
+// Under a still camera, the part of its weight history keeps where its colour
+// left the neighbourhood box and was clamped back into it; moving, none.
+// The colour itself is always clamped: SGSR 2's sample kept this part of it
+// outside the box, which trailed whatever animates in place.
+constexpr float kStillLerp = 0.3F;
 
 constexpr parts::Binding kPassBindings[] = {
     {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER},         {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER},
