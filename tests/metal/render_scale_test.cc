@@ -12,6 +12,7 @@
 #include "metal/bloom_scale.h"
 #include "metal/cloud_scale.h"
 #include "metal/render_scale.h"
+#include "metal/scene_upscale.h"
 #include "nightcap/air/metallib.h"
 #include "nightcap/metal/shader.h"
 #include "nightcap/metal/upscale.h"
@@ -78,6 +79,24 @@ TEST(RenderScaleTest, FullScaleOrNoScreenKeepsEverything) {
 }
 
 // A cloud pass's CB4[0].xy, 2 / its asked size, follows the image it draws to, once.
+// The screen pass samples the scene's own scaled image, which is smaller than the size the client asked for.
+TEST_F(MetalDeviceTest, AScaledSceneImageMatchesTheScenesSize) {
+    NoteScreenSize(kScreen.width, kScreen.height);
+    SetSceneRenderScale(67);
+    auto made = Texture::Create(device_, Target(kScreen.width, kScreen.height));
+    SetSceneRenderScale(100);
+    ASSERT_TRUE(made) << made.error().message;
+    const std::shared_ptr<Texture> scene(std::move(*made));
+    ASSERT_TRUE(scene->scaled());
+    SceneMatch match;
+    match.any = true;
+    match.area = kScreen;
+    EXPECT_TRUE(match.Fits(scene.get()));
+    auto other = Texture::Create(device_, Target(1720, 680));
+    ASSERT_TRUE(other) << other.error().message;
+    EXPECT_FALSE(match.Fits(other->get()));
+}
+
 TEST_F(MetalDeviceTest, CloudSizesFollowAScaledPassOnce) {
     auto made = Buffer::Create(device_, 256, StorageMode::kShared);
     ASSERT_TRUE(made) << made.error().message;

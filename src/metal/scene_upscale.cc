@@ -562,9 +562,9 @@ SceneMatch SceneUpscaler::Candidates() {
     return out;
 }
 
-bool SceneMatch::Fits(const Texture* texture, VkExtent2D size) const {
+bool SceneMatch::Fits(const Texture* texture) const {
     if (!any) return false;
-    if (Same(size, area)) return true;
+    if (Same(texture->asked(), area)) return true;
     for (const Texture* candidate : textures) {
         if (candidate == texture) return true;
     }
@@ -662,11 +662,11 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     if (scene.first_sampled.width == 0) scene.first_sampled = size;
     // One lock a screen pass; then only the draw that can be the scene's takes it.
     if (!scene.match) scene.match = upscaler.Candidates();
-    if (!scene.match->Fits(source.get(), size)) return nullptr;
+    if (!scene.match->Fits(source.get())) return nullptr;
     const std::optional<VkExtent2D> drawn = upscaler.Drawn(*source);
     std::optional<SceneUpscaler::Scene> frame = drawn ? upscaler.SceneOf(*drawn) : std::nullopt;
     // Post-processing can fill all of a target the scene drew part of.
-    if (!frame) frame = upscaler.SceneSized(size);
+    if (!frame) frame = upscaler.SceneSized(source->asked());
     if (!frame) return nullptr;
     const VkExtent2D render = frame->extent;
     const Viewport& v = state.render.viewport;

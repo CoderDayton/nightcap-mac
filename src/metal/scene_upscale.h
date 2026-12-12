@@ -56,7 +56,7 @@ struct SceneMatch {
     bool any = false;
     VkExtent2D area{};
     std::array<const Texture*, 4> textures{};
-    bool Fits(const Texture* texture, VkExtent2D size) const;
+    bool Fits(const Texture* texture) const;
 };
 
 struct SceneJitter {
