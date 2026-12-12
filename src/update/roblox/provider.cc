@@ -539,7 +539,9 @@ CleanupTally RobloxProduct::CleanStale(RunContext&) {
     // Approvals and rejections were how older versions kept a build from being installed.
     for (const char* retired : {"approvals", "rejections"}) {
         std::uint64_t bytes = 0;
-        if (std::filesystem::exists(env_.data_root / retired) && RemoveTreeWritable(env_.data_root / retired, &bytes)) {
+        std::error_code error;
+        if (std::filesystem::exists(env_.data_root / retired, error) &&
+            RemoveTreeWritable(env_.data_root / retired, &bytes)) {
             ++tally.count;
             tally.bytes += bytes;
         }
