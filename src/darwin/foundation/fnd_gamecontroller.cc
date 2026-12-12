@@ -686,6 +686,18 @@ std::vector<std::pair<Id, Id>> profile_button_entries(Id self) {
           {"Right Thumbstick Button", "rightThumbstickButton"}}) {
         if (Id element = part(self, property); element != nullptr) entries.emplace_back(constant_string(name), element);
     }
+    // The client's SDL builds a pad's d-pad from these four buttons, not the "Direction Pad" element,
+    // so without them it sees no d-pad even though the direction pad tracks every press.
+    if (Id dpad = part(self, "dpad"); dpad != nullptr) {
+        for (const auto& [name, property] :
+             {std::pair<const char*, const char*>{"Direction Pad Up", "up"},
+              {"Direction Pad Down", "down"},
+              {"Direction Pad Left", "left"},
+              {"Direction Pad Right", "right"}}) {
+            if (Id element = part(dpad, property); element != nullptr)
+                entries.emplace_back(constant_string(name), element);
+        }
+    }
     return entries;
 }
 
