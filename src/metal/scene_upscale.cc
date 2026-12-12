@@ -408,7 +408,7 @@ Result<std::shared_ptr<Texture>> SceneUpscaler::Shown(const std::shared_ptr<Devi
     descriptor.height = size.height;
     descriptor.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
     descriptor.storage = StorageMode::kPrivate;
-    NIGHTCAP_TRY(made, Texture::Create(device, descriptor));
+    NIGHTCAP_TRY(made, Texture::Create(device, descriptor, true));
     shown_ = std::move(made);
     std::fprintf(stderr, "[upscale] %s shows its result through the client's own draw, from a %ux%u image\n",
                  SceneEffectName(), size.width, size.height);
@@ -623,7 +623,7 @@ Result<std::shared_ptr<Texture>> SceneUpscaler::Smoothed(const std::shared_ptr<D
     descriptor.height = size.height;
     descriptor.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
     descriptor.storage = StorageMode::kPrivate;
-    NIGHTCAP_TRY(made, Texture::Create(device, descriptor));
+    NIGHTCAP_TRY(made, Texture::Create(device, descriptor, true));
     smoothed_ = std::move(made);
     return smoothed_;
 }

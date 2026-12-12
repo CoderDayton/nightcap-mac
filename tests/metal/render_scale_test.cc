@@ -78,7 +78,6 @@ TEST(RenderScaleTest, FullScaleOrNoScreenKeepsEverything) {
     EXPECT_EQ(FitTarget(Target(3440, 1360), {0, 0}, 50).fit, TargetFit::kKeep);
 }
 
-// A cloud pass's CB4[0].xy, 2 / its asked size, follows the image it draws to, once.
 // The screen pass samples the scene's own scaled image, which is smaller than the size the client asked for.
 TEST_F(MetalDeviceTest, AScaledSceneImageMatchesTheScenesSize) {
     NoteScreenSize(kScreen.width, kScreen.height);
@@ -97,6 +96,24 @@ TEST_F(MetalDeviceTest, AScaledSceneImageMatchesTheScenesSize) {
     EXPECT_FALSE(match.Fits(other->get()));
 }
 
+// Screen-sized render targets like the scene, yet drawn to in full: made smaller, the GPU faults.
+TEST_F(MetalDeviceTest, TheUpscalersResultImagesStayAtFullSize) {
+    NoteScreenSize(kScreen.width, kScreen.height);
+    SetSceneRenderScale(67);
+    const TextureDescriptor scene = Target(kScreen.width, kScreen.height);
+    auto shown = device_->upscaler().Shown(device_, scene, kScreen);
+    auto smoothed = device_->upscaler().Smoothed(device_, scene, kScreen);
+    SetSceneRenderScale(100);
+    ASSERT_TRUE(shown) << shown.error().message;
+    ASSERT_TRUE(smoothed) << smoothed.error().message;
+    for (const std::shared_ptr<Texture>& image : {*shown, *smoothed}) {
+        EXPECT_FALSE(image->scaled());
+        EXPECT_EQ(image->descriptor().width, kScreen.width);
+        EXPECT_EQ(image->descriptor().height, kScreen.height);
+    }
+}
+
+// A cloud pass's CB4[0].xy, 2 / its asked size, follows the image it draws to, once.
 TEST_F(MetalDeviceTest, CloudSizesFollowAScaledPassOnce) {
     auto made = Buffer::Create(device_, 256, StorageMode::kShared);
     ASSERT_TRUE(made) << made.error().message;

@@ -160,7 +160,9 @@ public:
 class Texture final : public std::enable_shared_from_this<Texture> {
 public:
     // Fails for a pixel format, size or sample count the device cannot make.
-    static Result<std::unique_ptr<Texture>> Create(std::shared_ptr<Device> device, const TextureDescriptor& descriptor);
+    // A screen-sized render target is made at the render scale unless `as_asked`.
+    static Result<std::unique_ptr<Texture>> Create(std::shared_ptr<Device> device, const TextureDescriptor& descriptor,
+                                                   bool as_asked = false);
     // `owner` answers whether its `generation` of the image and view exists;
     // `acquired` is signalled once the image may be drawn to.
     static std::unique_ptr<Texture> WrapSwapchainImage(VkImage image, VkImageView view, VkSemaphore acquired,

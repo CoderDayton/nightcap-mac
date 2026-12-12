@@ -293,7 +293,8 @@ Buffer::~Buffer() {
         });
 }
 
-Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device, const TextureDescriptor& descriptor) {
+Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device, const TextureDescriptor& descriptor,
+                                                 bool as_asked) {
     perf::TraceScope zone(perf::ActiveProfileTrace(), "create texture", "memory");
     zone.Arg("width", static_cast<std::int64_t>(descriptor.width));
     zone.Arg("height", static_cast<std::int64_t>(descriptor.height));
@@ -304,7 +305,7 @@ Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device,
     std::unique_ptr<Texture> out(new Texture());
     out->descriptor_ = descriptor;
     out->asked_ = {descriptor.width, descriptor.height};
-    if (const std::optional<VkExtent2D> scaled = ScaledTargetSize(descriptor)) {
+    if (const std::optional<VkExtent2D> scaled = as_asked ? std::nullopt : ScaledTargetSize(descriptor)) {
         out->descriptor_.width = scaled->width;
         out->descriptor_.height = scaled->height;
     }
