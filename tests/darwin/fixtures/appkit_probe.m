@@ -13,18 +13,18 @@ typedef long NSInteger;
 #define NO ((BOOL)0)
 
 typedef struct {
-  double x, y;
+    double x, y;
 } NSPoint;
 typedef struct {
-  double width, height;
+    double width, height;
 } NSSize;
 typedef struct {
-  NSPoint origin;
-  NSSize size;
+    NSPoint origin;
+    NSSize size;
 } NSRect;
 
 @interface NSObject {
-  Class isa;
+    Class isa;
 }
 + (id)alloc;
 + (id)new;
@@ -41,7 +41,15 @@ typedef struct {
 - (long)type;
 - (id)window;
 - (long)clickCount;
-+ (id)mouseEventWithType:(unsigned long)type location:(NSPoint)location modifierFlags:(unsigned long)flags timestamp:(double)timestamp windowNumber:(long)windowNumber context:(id)context eventNumber:(long)eventNumber clickCount:(long)clickCount pressure:(float)pressure;
++ (id)mouseEventWithType:(unsigned long)type
+                location:(NSPoint)location
+           modifierFlags:(unsigned long)flags
+               timestamp:(double)timestamp
+            windowNumber:(long)windowNumber
+                 context:(id)context
+             eventNumber:(long)eventNumber
+              clickCount:(long)clickCount
+                pressure:(float)pressure;
 @end
 
 @interface NSResponder : NSObject
@@ -106,7 +114,8 @@ typedef struct {
 
 extern id NSApp;
 
-static int g_down, g_key, g_scroll, g_resize, g_moved_dx, g_precise_scrolls, g_entered, g_exited, g_tracking_updates, g_pastes;
+static int g_down, g_key, g_scroll, g_resize, g_moved_dx, g_precise_scrolls, g_entered, g_exited, g_tracking_updates,
+    g_pastes;
 static id g_tracking;
 static id g_rect_cursor;
 static double g_x, g_y, g_moved_x, g_moved_y;
@@ -116,42 +125,42 @@ static id g_window;
 @end
 @implementation Counter
 - (BOOL)acceptsFirstResponder {
-  return YES;
+    return YES;
 }
 - (void)mouseDown:(id)event {
-  NSPoint p = [event locationInWindow];
-  g_down++;
-  g_x = p.x;
-  g_y = p.y;
+    NSPoint p = [event locationInWindow];
+    g_down++;
+    g_x = p.x;
+    g_y = p.y;
 }
 - (void)keyDown:(id)event {
-  g_key += [event keyCode];
+    g_key += [event keyCode];
 }
 - (void)paste:(id)sender {
-  g_pastes++;
+    g_pastes++;
 }
 - (void)scrollWheel:(id)event {
-  g_scroll += (int)[event scrollingDeltaY];
-  g_precise_scrolls += [event hasPreciseScrollingDeltas] ? 1 : 0;
+    g_scroll += (int)[event scrollingDeltaY];
+    g_precise_scrolls += [event hasPreciseScrollingDeltas] ? 1 : 0;
 }
 - (void)updateTrackingAreas {
-  g_tracking_updates++;
+    g_tracking_updates++;
 }
 - (void)resetCursorRects {
-  [self discardCursorRects];
-  if (g_rect_cursor != nil) [self addCursorRect:[self bounds] cursor:g_rect_cursor];
+    [self discardCursorRects];
+    if (g_rect_cursor != nil) [self addCursorRect:[self bounds] cursor:g_rect_cursor];
 }
 - (void)mouseEntered:(id)event {
-  if ([event trackingArea] == g_tracking) g_entered++;
+    if ([event trackingArea] == g_tracking) g_entered++;
 }
 - (void)mouseExited:(id)event {
-  if ([event trackingArea] == g_tracking) g_exited++;
+    if ([event trackingArea] == g_tracking) g_exited++;
 }
 - (void)mouseMoved:(id)event {
-  NSPoint p = [event locationInWindow];
-  g_moved_x = p.x;
-  g_moved_y = p.y;
-  g_moved_dx += (int)(float)[event deltaX];
+    NSPoint p = [event locationInWindow];
+    g_moved_x = p.x;
+    g_moved_y = p.y;
+    g_moved_dx += (int)(float)[event deltaX];
 }
 @end
 
@@ -159,23 +168,26 @@ static id g_window;
 @end
 @implementation Watcher
 - (void)windowDidResize:(id)notification {
-  g_resize++;
+    g_resize++;
 }
 @end
 
 int probe_setup(void) {
-  [NSApplication sharedApplication];
-  g_window = [[NSWindow alloc] initWithContentRect:(NSRect){{50, 50}, {400, 300}} styleMask:(1 | 2 | 8) backing:2 defer:NO];
-  Counter* view = [[Counter alloc] initWithFrame:(NSRect){{0, 0}, {400, 300}}];
-  [g_window setContentView:view];
-  [g_window setDelegate:[Watcher new]];
-  [g_window makeKeyAndOrderFront:nil];
-  return (int)[g_window windowNumber];
+    [NSApplication sharedApplication];
+    g_window = [[NSWindow alloc] initWithContentRect:(NSRect) { {50, 50}, {400, 300} }
+                                           styleMask:(1 | 2 | 8)
+                                             backing:2
+                                               defer:NO];
+    Counter* view = [[Counter alloc] initWithFrame:(NSRect){{0, 0}, {400, 300}}];
+    [g_window setContentView:view];
+    [g_window setDelegate:[Watcher new]];
+    [g_window makeKeyAndOrderFront:nil];
+    return (int)[g_window windowNumber];
 }
 
 int probe_pump(void) {
-  [NSApp nextEventMatchingMask:~0UL untilDate:nil inMode:nil dequeue:YES];
-  return 0;
+    [NSApp nextEventMatchingMask:~0UL untilDate:nil inMode:nil dequeue:YES];
+    return 0;
 }
 
 int probe_frame_height(void) { return (int)[g_window frame].size.height; }
@@ -184,7 +196,8 @@ int probe_content_height(void) { return (int)[[g_window contentView] frame].size
 // The content's top-left in top-down screen points, where screen mouse positions put it.
 int probe_content_left(void) { return (int)[g_window frame].origin.x; }
 int probe_content_top(void) {
-  return (int)([[NSScreen mainScreen] frame].size.height - ([g_window frame].origin.y + [[g_window contentView] frame].size.height));
+    return (int)([[NSScreen mainScreen] frame].size.height -
+                 ([g_window frame].origin.y + [[g_window contentView] frame].size.height));
 }
 int probe_is_key(void) { return [g_window isKeyWindow]; }
 int probe_view_has_window(void) { return [[g_window contentView] window] == g_window; }
@@ -197,54 +210,65 @@ int probe_scroll_total(void) { return g_scroll; }
 int probe_pastes(void) { return g_pastes; }
 int probe_precise_scrolls(void) { return g_precise_scrolls; }
 int probe_track(void) {
-  id view = [g_window contentView];
-  g_tracking = [[NSTrackingArea alloc] initWithRect:(NSRect){{0, 0}, {400, 300}} options:(0x01 | 0x80) owner:view userInfo:nil];
-  [view addTrackingArea:g_tracking];
-  g_entered = g_exited = 0;
-  return 0;
+    id view = [g_window contentView];
+    g_tracking = [[NSTrackingArea alloc] initWithRect:(NSRect) { {0, 0}, {400, 300} }
+                                              options:(0x01 | 0x80)
+                                                owner:view
+                                             userInfo:nil];
+    [view addTrackingArea:g_tracking];
+    g_entered = g_exited = 0;
+    return 0;
 }
 int probe_untrack(void) {
-  [[g_window contentView] removeTrackingArea:g_tracking];
-  return 0;
+    [[g_window contentView] removeTrackingArea:g_tracking];
+    return 0;
 }
 int probe_crossings(void) { return g_entered * 10 + g_exited; }
 int probe_tracking_updates(void) { return g_tracking_updates; }
 int probe_cursor_rect(void) {
-  [[NSCursor arrowCursor] set];
-  id image = [[NSImage alloc] initWithSize:(NSSize){16, 16}];
-  g_rect_cursor = [[NSCursor alloc] initWithImage:image hotSpot:(NSPoint){8, 8}];
-  [g_window invalidateCursorRectsForView:[g_window contentView]];
-  return [NSCursor currentCursor] == g_rect_cursor;
+    [[NSCursor arrowCursor] set];
+    id image = [[NSImage alloc] initWithSize:(NSSize){16, 16}];
+    g_rect_cursor = [[NSCursor alloc] initWithImage:image hotSpot:(NSPoint){8, 8}];
+    [g_window invalidateCursorRectsForView:[g_window contentView]];
+    return [NSCursor currentCursor] == g_rect_cursor;
 }
 int probe_moved_x(void) { return (int)g_moved_x; }
 int probe_built_mouse_event(void) {
-  id event = [NSEvent mouseEventWithType:1 location:(NSPoint){12, 34} modifierFlags:0 timestamp:5 windowNumber:[g_window windowNumber] context:nil eventNumber:0 clickCount:1 pressure:1];
-  NSPoint p = [event locationInWindow];
-  return [event type] == 1 && [event window] == g_window && [event clickCount] == 1 && p.x == 12 && p.y == 34;
+    id event = [NSEvent mouseEventWithType:1
+                                  location:(NSPoint){12, 34}
+                             modifierFlags:0
+                                 timestamp:5
+                              windowNumber:[g_window windowNumber]
+                                   context:nil
+                               eventNumber:0
+                                clickCount:1
+                                  pressure:1];
+    NSPoint p = [event locationInWindow];
+    return [event type] == 1 && [event window] == g_window && [event clickCount] == 1 && p.x == 12 && p.y == 34;
 }
 int probe_moved_y(void) { return (int)g_moved_y; }
 int probe_moved_dx(void) { return g_moved_dx; }
 int probe_resizes(void) { return g_resize; }
 
 int probe_view_conversion(void) {
-  NSView* parent = [[NSView alloc] initWithFrame:(NSRect){{10, 20}, {200, 100}}];
-  NSView* child = [[NSView alloc] initWithFrame:(NSRect){{5, 7}, {50, 50}}];
-  [parent addSubview:child];
-  NSPoint p = [child convertPoint:(NSPoint){1, 2} toView:parent];
-  NSPoint q = [child convertPoint:(NSPoint){100, 100} fromView:parent];
-  return (int)p.x + 10 * (int)p.y + 100 * ((int)q.x == 95 && (int)q.y == 93) + 1000 * ([child superview] == parent);
+    NSView* parent = [[NSView alloc] initWithFrame:(NSRect){{10, 20}, {200, 100}}];
+    NSView* child = [[NSView alloc] initWithFrame:(NSRect){{5, 7}, {50, 50}}];
+    [parent addSubview:child];
+    NSPoint p = [child convertPoint:(NSPoint){1, 2} toView:parent];
+    NSPoint q = [child convertPoint:(NSPoint){100, 100} fromView:parent];
+    return (int)p.x + 10 * (int)p.y + 100 * ((int)q.x == 95 && (int)q.y == 93) + 1000 * ([child superview] == parent);
 }
 
 // Subviews of the content view: one that fills it, one held to its top-right corner.
 static NSView *g_fill, *g_corner;
 int probe_add_subviews(void) {
-  g_fill = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {400, 300}}];
-  [g_fill setAutoresizingMask:2 | 16];
-  g_corner = [[NSView alloc] initWithFrame:(NSRect){{300, 250}, {100, 50}}];
-  [g_corner setAutoresizingMask:1 | 8];
-  [[g_window contentView] addSubview:g_fill];
-  [[g_window contentView] addSubview:g_corner];
-  return 0;
+    g_fill = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {400, 300}}];
+    [g_fill setAutoresizingMask:2 | 16];
+    g_corner = [[NSView alloc] initWithFrame:(NSRect){{300, 250}, {100, 50}}];
+    [g_corner setAutoresizingMask:1 | 8];
+    [[g_window contentView] addSubview:g_fill];
+    [[g_window contentView] addSubview:g_corner];
+    return 0;
 }
 int probe_fill_size(void) { return (int)[g_fill frame].size.width * 1000 + (int)[g_fill frame].size.height; }
 int probe_corner_origin(void) { return (int)[g_corner frame].origin.x * 1000 + (int)[g_corner frame].origin.y; }
@@ -274,26 +298,26 @@ static id g_editor;
 @end
 @implementation Editor
 - (void)keyDown:(id)event {
-  [super keyDown:event];
+    [super keyDown:event];
 }
 - (void)textViewDidChangeSelection:(id)notification {
-  g_selection_changes++;
+    g_selection_changes++;
 }
 @end
 
 int probe_editor_setup(void) {
-  g_editor = [[Editor alloc] initWithFrame:(NSRect){{0, 0}, {100, 20}}];
-  [g_editor setDelegate:g_editor];
-  [[g_window contentView] addSubview:g_editor];
-  return [g_window makeFirstResponder:g_editor];
+    g_editor = [[Editor alloc] initWithFrame:(NSRect){{0, 0}, {100, 20}}];
+    [g_editor setDelegate:g_editor];
+    [[g_window contentView] addSubview:g_editor];
+    return [g_window makeFirstResponder:g_editor];
 }
 int probe_editor_selection_changes(void) { return g_selection_changes; }
 // The text as up to four characters packed into one int, one byte each.
 int probe_editor_text(void) {
-  id text = [g_editor string];
-  int packed = 0;
-  for (NSUInteger i = 0; i < [text length] && i < 4; ++i) packed = packed * 256 + [text characterAtIndex:i];
-  return packed;
+    id text = [g_editor string];
+    int packed = 0;
+    for (NSUInteger i = 0; i < [text length] && i < 4; ++i) packed = packed * 256 + [text characterAtIndex:i];
+    return packed;
 }
 // The view setup RobloxOgreView does, plus a layer tree and the media clock.
 @interface CALayer : NSObject
@@ -319,30 +343,30 @@ int probe_editor_text(void) {
 + (id)functionWithName:(id)name;
 @end
 typedef struct {
-  float minimum, maximum, preferred;
+    float minimum, maximum, preferred;
 } CAFrameRateRange;
 extern double CACurrentMediaTime(void);
 extern CAFrameRateRange CAFrameRateRangeMake(float minimum, float maximum, float preferred);
 extern id kCAMediaTimingFunctionEaseOut;
 
 int probe_layer(void) {
-  NSView* view = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {10, 10}}];
-  [view setLayer:[CALayer layer]];
-  CALayer* root = [view layer];
-  [root setContentsScale:2.0];
-  CALayer* child = [CALayer layer];
-  [child setOpaque:YES];
-  [root addSublayer:child];
-  const int linked = [child superlayer] == root && [[root sublayers] count] == 1;
-  [child removeFromSuperlayer];
-  const int unlinked = [child superlayer] == nil && [root sublayers] == nil;
-  const double t0 = CACurrentMediaTime();
-  const double t1 = CACurrentMediaTime();
-  const CAFrameRateRange range = CAFrameRateRangeMake(30, 120, 60);
-  return (root != nil) + 2 * ([root contentsScale] == 2.0) + 4 * [child isOpaque] + 8 * ([root anchorPoint].x == 0.5) +
-         16 * (linked && unlinked) + 32 * (t0 > 0 && t1 >= t0) +
-         64 * (range.minimum == 30 && range.maximum == 120 && range.preferred == 60 &&
-               [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut] != nil);
+    NSView* view = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {10, 10}}];
+    [view setLayer:[CALayer layer]];
+    CALayer* root = [view layer];
+    [root setContentsScale:2.0];
+    CALayer* child = [CALayer layer];
+    [child setOpaque:YES];
+    [root addSublayer:child];
+    const int linked = [child superlayer] == root && [[root sublayers] count] == 1;
+    [child removeFromSuperlayer];
+    const int unlinked = [child superlayer] == nil && [root sublayers] == nil;
+    const double t0 = CACurrentMediaTime();
+    const double t1 = CACurrentMediaTime();
+    const CAFrameRateRange range = CAFrameRateRangeMake(30, 120, 60);
+    return (root != nil) + 2 * ([root contentsScale] == 2.0) + 4 * [child isOpaque] +
+           8 * ([root anchorPoint].x == 0.5) + 16 * (linked && unlinked) + 32 * (t0 > 0 && t1 >= t0) +
+           64 * (range.minimum == 30 && range.maximum == 120 && range.preferred == 60 &&
+                 [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut] != nil);
 }
 
 // RBXDisplayRefreshRateObserver watches its view's window this way.
@@ -364,25 +388,25 @@ static int g_window_changes, g_window_matches;
 @end
 @implementation WindowWatcher
 - (void)observeValueForKeyPath:(id)path ofObject:(id)object change:(id)change context:(void*)context {
-  g_window_changes++;
-  if ([path isEqual:@"window"] && context == (void*)7 && [change objectForKey:@"new"] == g_window) g_window_matches++;
+    g_window_changes++;
+    if ([path isEqual:@"window"] && context == (void*)7 && [change objectForKey:@"new"] == g_window) g_window_matches++;
 }
 @end
 
 int probe_window_observed(void) {
-  NSView* view = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {10, 10}}];
-  WindowWatcher* watcher = [WindowWatcher new];
-  [view addObserver:watcher forKeyPath:@"window" options:1 context:(void*)7];
-  [[g_window contentView] addSubview:view];
-  const int joined = g_window_changes == 1 && g_window_matches == 1;
-  [view removeObserver:watcher forKeyPath:@"window"];
-  [view removeFromSuperview];
-  return joined + 2 * (g_window_changes == 1);
+    NSView* view = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {10, 10}}];
+    WindowWatcher* watcher = [WindowWatcher new];
+    [view addObserver:watcher forKeyPath:@"window" options:1 context:(void*)7];
+    [[g_window contentView] addSubview:view];
+    const int joined = g_window_changes == 1 && g_window_matches == 1;
+    [view removeObserver:watcher forKeyPath:@"window"];
+    [view removeFromSuperview];
+    return joined + 2 * (g_window_changes == 1);
 }
 
 int probe_editor_clear(void) {
-  [g_editor setString:nil];
-  return (int)[[g_editor string] length];
+    [g_editor setString:nil];
+    return (int)[[g_editor string] length];
 }
 
 @interface NSURL : NSObject
@@ -402,23 +426,23 @@ static int g_launch_step, g_will_at, g_open_at, g_did_at, g_opened, g_last_link_
 @end
 @implementation LaunchDelegate
 - (void)applicationWillFinishLaunching:(id)notification {
-  g_will_at = ++g_launch_step;
+    g_will_at = ++g_launch_step;
 }
 - (void)application:(id)app openURLs:(id)urls {
-  g_open_at = ++g_launch_step;
-  g_opened += (int)[urls count];
-  g_last_link_length = (int)[[[urls firstObject] absoluteString] length];
+    g_open_at = ++g_launch_step;
+    g_opened += (int)[urls count];
+    g_last_link_length = (int)[[[urls firstObject] absoluteString] length];
 }
 - (void)applicationDidFinishLaunching:(id)notification {
-  g_did_at = ++g_launch_step;
+    g_did_at = ++g_launch_step;
 }
 @end
 
 int probe_launch(void) {
-  g_launch_step = g_will_at = g_open_at = g_did_at = g_opened = g_last_link_length = 0;
-  [NSApp setDelegate:[LaunchDelegate new]];
-  [NSApp finishLaunching];
-  return g_will_at * 100 + g_open_at * 10 + g_did_at;
+    g_launch_step = g_will_at = g_open_at = g_did_at = g_opened = g_last_link_length = 0;
+    [NSApp setDelegate:[LaunchDelegate new]];
+    [NSApp finishLaunching];
+    return g_will_at * 100 + g_open_at * 10 + g_did_at;
 }
 static int g_became_active, g_resigned_active;
 
@@ -431,18 +455,18 @@ static int g_became_active, g_resigned_active;
 @end
 @implementation ActivityDelegate
 - (void)applicationDidBecomeActive:(id)notification {
-  g_became_active++;
+    g_became_active++;
 }
 - (void)applicationDidResignActive:(id)notification {
-  g_resigned_active++;
+    g_resigned_active++;
 }
 @end
 
 int probe_activity_setup(void) {
-  [NSApp setDelegate:[ActivityDelegate new]];
-  [NSApp activateIgnoringOtherApps:YES];
-  g_became_active = g_resigned_active = 0;
-  return [NSApp isActive];
+    [NSApp setDelegate:[ActivityDelegate new]];
+    [NSApp activateIgnoringOtherApps:YES];
+    g_became_active = g_resigned_active = 0;
+    return [NSApp isActive];
 }
 int probe_is_active(void) { return [NSApp isActive]; }
 int probe_became_active(void) { return g_became_active; }
@@ -464,36 +488,36 @@ static int g_asked_after_last_window, g_asked_to_terminate;
 @end
 @implementation QuitDelegate
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(id)app {
-  g_asked_after_last_window++;
-  return YES;
+    g_asked_after_last_window++;
+    return YES;
 }
 - (NSInteger)applicationShouldTerminate:(id)app {
-  g_asked_to_terminate++;
-  return 0;
+    g_asked_to_terminate++;
+    return 0;
 }
 @end
 
 int probe_quit_setup(void) {
-  [NSApp setDelegate:[QuitDelegate new]];
-  [NSApp finishLaunching];
-  g_asked_after_last_window = g_asked_to_terminate = 0;
-  return 1;
+    [NSApp setDelegate:[QuitDelegate new]];
+    [NSApp finishLaunching];
+    g_asked_after_last_window = g_asked_to_terminate = 0;
+    return 1;
 }
 
 int probe_close_every_window(void) {
-  probe_quit_setup();
-  id windows = [NSApp windows];
-  NSUInteger count = [windows count];
-  for (NSUInteger i = 0; i < count; ++i) [[windows objectAtIndex:i] close];
-  return (int)count;
+    probe_quit_setup();
+    id windows = [NSApp windows];
+    NSUInteger count = [windows count];
+    for (NSUInteger i = 0; i < count; ++i) [[windows objectAtIndex:i] close];
+    return (int)count;
 }
 
 int probe_close_a_second_window(void) {
-  probe_quit_setup();
-  id second = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {100, 100}} styleMask:1 backing:2 defer:NO];
-  [second makeKeyAndOrderFront:nil];
-  [second close];
-  return 1;
+    probe_quit_setup();
+    id second = [[NSWindow alloc] initWithContentRect:(NSRect) { {0, 0}, {100, 100} } styleMask:1 backing:2 defer:NO];
+    [second makeKeyAndOrderFront:nil];
+    [second close];
+    return 1;
 }
 
 int probe_asked_after_last_window(void) { return g_asked_after_last_window; }
@@ -531,47 +555,48 @@ static double g_last_timestamp;
 @end
 @implementation Ticker
 - (void)tick:(CADisplayLink*)link {
-  if ([link targetTimestamp] <= [link timestamp] || [link timestamp] < g_last_timestamp || [link duration] <= 0) g_ordered = 0;
-  g_last_timestamp = [link timestamp];
-  g_ticks++;
+    if ([link targetTimestamp] <= [link timestamp] || [link timestamp] < g_last_timestamp || [link duration] <= 0)
+        g_ordered = 0;
+    g_last_timestamp = [link timestamp];
+    g_ticks++;
 }
 @end
 
 int probe_display_link_ticks(void) {
-  id view = [[NSView alloc] init];
-  id ticker = [[Ticker alloc] init];
-  CADisplayLink* link = [view displayLinkWithTarget:ticker selector:@selector(tick:)];
-  id loop = [NSRunLoop mainRunLoop];
-  [link addToRunLoop:loop forMode:@"kCFRunLoopCommonModes"];
-  [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
-  [link invalidate];
-  int during = g_ticks;
-  [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
-  return (during >= 5 && g_ticks == during && g_ordered) ? 1 : -during;
+    id view = [[NSView alloc] init];
+    id ticker = [[Ticker alloc] init];
+    CADisplayLink* link = [view displayLinkWithTarget:ticker selector:@selector(tick:)];
+    id loop = [NSRunLoop mainRunLoop];
+    [link addToRunLoop:loop forMode:@"kCFRunLoopCommonModes"];
+    [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+    [link invalidate];
+    int during = g_ticks;
+    [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    return (during >= 5 && g_ticks == during && g_ordered) ? 1 : -during;
 }
 
 int probe_display_link_rate(void) {
-  id view = [[NSView alloc] init];
-  id ticker = [[Ticker alloc] init];
-  CADisplayLink* link = [view displayLinkWithTarget:ticker selector:@selector(tick:)];
-  if ([link preferredFramesPerSecond] != 0) return -1;
-  [link setPreferredFramesPerSecond:20];
-  if ([link preferredFramesPerSecond] != 20) return -2;
-  id loop = [NSRunLoop mainRunLoop];
-  int before = g_ticks;
-  [link addToRunLoop:loop forMode:@"kCFRunLoopCommonModes"];
-  [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
-  int slowed = g_ticks - before;
-  [link setPaused:YES];
-  int paused_at = g_ticks;
-  [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
-  [link invalidate];
-  if (slowed < 3 || slowed > 8) return -100 - slowed;
-  return g_ticks == paused_at ? 1 : -3;
+    id view = [[NSView alloc] init];
+    id ticker = [[Ticker alloc] init];
+    CADisplayLink* link = [view displayLinkWithTarget:ticker selector:@selector(tick:)];
+    if ([link preferredFramesPerSecond] != 0) return -1;
+    [link setPreferredFramesPerSecond:20];
+    if ([link preferredFramesPerSecond] != 20) return -2;
+    id loop = [NSRunLoop mainRunLoop];
+    int before = g_ticks;
+    [link addToRunLoop:loop forMode:@"kCFRunLoopCommonModes"];
+    [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+    int slowed = g_ticks - before;
+    [link setPaused:YES];
+    int paused_at = g_ticks;
+    [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    [link invalidate];
+    if (slowed < 3 || slowed > 8) return -100 - slowed;
+    return g_ticks == paused_at ? 1 : -3;
 }
 
 typedef struct {
-  NSUInteger location, length;
+    NSUInteger location, length;
 } NSRange;
 @interface NSTextView (InputMethod)
 - (BOOL)hasMarkedText;
@@ -585,14 +610,14 @@ int probe_editor_char(int index) { return [[g_editor string] characterAtIndex:(N
 int probe_editor_marked_length(void) { return [g_editor hasMarkedText] ? (int)[g_editor markedRange].length : -1; }
 int probe_editor_marked_location(void) { return [g_editor hasMarkedText] ? (int)[g_editor markedRange].location : -1; }
 int probe_editor_selection(void) {
-  NSRange range = [g_editor selectedRange];
-  return (int)(range.location * 100 + range.length);
+    NSRange range = [g_editor selectedRange];
+    return (int)(range.location * 100 + range.length);
 }
 // RobloxPlayer's InputMethodHandler holds keyboard focus all game and records in
 // this ivar whether a TextBox is focused.
 @interface GameEditor : Editor {
- @public
-  BOOL _hasFocusedTextbox;
+@public
+    BOOL _hasFocusedTextbox;
 }
 @end
 @implementation GameEditor
@@ -601,24 +626,24 @@ int probe_editor_selection(void) {
 static GameEditor* g_game_editor;
 
 int probe_game_editor_focus(void) {
-  g_game_editor = [[GameEditor alloc] initWithFrame:(NSRect){{0, 0}, {100, 20}}];
-  [[g_window contentView] addSubview:g_game_editor];
-  return [g_window makeFirstResponder:g_game_editor];
+    g_game_editor = [[GameEditor alloc] initWithFrame:(NSRect){{0, 0}, {100, 20}}];
+    [[g_window contentView] addSubview:g_game_editor];
+    return [g_window makeFirstResponder:g_game_editor];
 }
 int probe_game_editor_open_textbox(void) {
-  g_game_editor->_hasFocusedTextbox = YES;
-  return 0;
+    g_game_editor->_hasFocusedTextbox = YES;
+    return 0;
 }
 int probe_game_editor_close_textbox(void) {
-  g_game_editor->_hasFocusedTextbox = NO;
-  return 0;
+    g_game_editor->_hasFocusedTextbox = NO;
+    return 0;
 }
 
 int probe_editor_resign(void) { return [g_window makeFirstResponder:[g_window contentView]]; }
 int probe_editor_focus(void) { return [g_window makeFirstResponder:g_editor]; }
 int probe_editor_read_only(void) {
-  [g_editor setEditable:NO];
-  return 0;
+    [g_editor setEditable:NO];
+    return 0;
 }
 
 // RobloxPlayer's InputMethodHandler: each selection change commits the whole
@@ -635,30 +660,30 @@ static int g_composed;
 static BOOL g_composer_clearing;
 
 static void composer_clear(void* view) {
-  [(id)view replaceCharactersInRange:(NSRange){0, [[(id)view string] length]} withString:@""];
-  g_composer_clearing = NO;
+    [(id)view replaceCharactersInRange:(NSRange){0, [[(id)view string] length]} withString:@""];
+    g_composer_clearing = NO;
 }
 
 @interface Composer : NSTextView
 @end
 @implementation Composer
 - (void)textViewDidChangeSelection:(id)notification {
-  if (g_composer_clearing) return;
-  id text = [self string];
-  if ([text length] == 0) return;
-  for (NSUInteger i = 0; i < [text length]; ++i) g_composed = g_composed * 256 + [text characterAtIndex:i];
-  g_composer_clearing = YES;
-  dispatch_async_f(&_dispatch_main_q, self, composer_clear);
+    if (g_composer_clearing) return;
+    id text = [self string];
+    if ([text length] == 0) return;
+    for (NSUInteger i = 0; i < [text length]; ++i) g_composed = g_composed * 256 + [text characterAtIndex:i];
+    g_composer_clearing = YES;
+    dispatch_async_f(&_dispatch_main_q, self, composer_clear);
 }
 @end
 
 int probe_composer_setup(void) {
-  id composer = [[Composer alloc] initWithFrame:(NSRect){{0, 0}, {100, 20}}];
-  [composer setDelegate:composer];
-  [[g_window contentView] addSubview:composer];
-  g_composed = 0;
-  g_composer_clearing = NO;
-  return [g_window makeFirstResponder:composer];
+    id composer = [[Composer alloc] initWithFrame:(NSRect){{0, 0}, {100, 20}}];
+    [composer setDelegate:composer];
+    [[g_window contentView] addSubview:composer];
+    g_composed = 0;
+    g_composer_clearing = NO;
+    return [g_window makeFirstResponder:composer];
 }
 // Everything committed so far, one byte per character.
 int probe_composed(void) { return g_composed; }
@@ -678,41 +703,45 @@ int probe_composed(void) { return g_composed; }
 static NSInteger g_sheet_answer = -1;
 
 int probe_alert_modal(void) {
-  NSAlert* alert = [[NSAlert alloc] init];
-  [alert setMessageText:@"Roblox"];
-  [alert setInformativeText:@"Authentication failed."];
-  [alert setAccessoryView:[NSTextField labelWithString:@"Error Code: 403"]];
-  [alert addButtonWithTitle:@"Retry"];
-  [alert addButtonWithTitle:@"Cancel"];
-  return (int)[alert runModal];
+    NSAlert* alert = [[NSAlert alloc] init];
+    [alert setMessageText:@"Roblox"];
+    [alert setInformativeText:@"Authentication failed."];
+    [alert setAccessoryView:[NSTextField labelWithString:@"Error Code: 403"]];
+    [alert addButtonWithTitle:@"Retry"];
+    [alert addButtonWithTitle:@"Cancel"];
+    return (int)[alert runModal];
 }
 
 int probe_alert_without_buttons(void) {
-  NSAlert* alert = [[NSAlert alloc] init];
-  [alert setMessageText:@"Roblox"];
-  return (int)[alert runModal];
+    NSAlert* alert = [[NSAlert alloc] init];
+    [alert setMessageText:@"Roblox"];
+    return (int)[alert runModal];
 }
 
 int probe_alert_sheet(void) {
-  g_sheet_answer = -1;
-  NSAlert* alert = [[NSAlert alloc] init];
-  [alert setMessageText:@"Roblox"];
-  [alert addButtonWithTitle:@"Continue"];
-  [alert addButtonWithTitle:@"Cancel"];
-  [alert beginSheetModalForWindow:g_window
-                completionHandler:^(NSInteger answer) {
-                  g_sheet_answer = answer;
-                }];
-  return (int)g_sheet_answer;
+    g_sheet_answer = -1;
+    NSAlert* alert = [[NSAlert alloc] init];
+    [alert setMessageText:@"Roblox"];
+    [alert addButtonWithTitle:@"Continue"];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert beginSheetModalForWindow:g_window
+                  completionHandler:^(NSInteger answer) {
+                    g_sheet_answer = answer;
+                  }];
+    return (int)g_sheet_answer;
 }
 
 int probe_alert_sheet_answer(void) {
-  [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
-  return (int)g_sheet_answer;
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    return (int)g_sheet_answer;
 }
 
 @interface NSTimer : NSObject
-+ (id)scheduledTimerWithTimeInterval:(double)interval target:(id)target selector:(SEL)selector userInfo:(id)info repeats:(BOOL)repeats;
++ (id)scheduledTimerWithTimeInterval:(double)interval
+                              target:(id)target
+                            selector:(SEL)selector
+                            userInfo:(id)info
+                             repeats:(BOOL)repeats;
 - (void)invalidate;
 @end
 @interface NSApplication (Run)
@@ -726,17 +755,21 @@ static int g_loop_ticks;
 @end
 @implementation LoopTicker
 - (void)tick:(id)timer {
-  if (++g_loop_ticks < 40) return;
-  [timer invalidate];
-  [NSApp stop:nil];
+    if (++g_loop_ticks < 40) return;
+    [timer invalidate];
+    [NSApp stop:nil];
 }
 @end
 
 int probe_run_with_timer(void) {
-  g_loop_ticks = 0;
-  [NSTimer scheduledTimerWithTimeInterval:0.0025 target:[LoopTicker new] selector:@selector(tick:) userInfo:nil repeats:YES];
-  [NSApp run];
-  return g_loop_ticks;
+    g_loop_ticks = 0;
+    [NSTimer scheduledTimerWithTimeInterval:0.0025
+                                     target:[LoopTicker new]
+                                   selector:@selector(tick:)
+                                   userInfo:nil
+                                    repeats:YES];
+    [NSApp run];
+    return g_loop_ticks;
 }
 
 @interface NSAppearance : NSObject
@@ -744,25 +777,25 @@ int probe_run_with_timer(void) {
 - (id)bestMatchFromAppearancesWithNames:(id)names;
 @end
 @interface NSApplication (Appearance)
-- (NSAppearance *)effectiveAppearance;
+- (NSAppearance*)effectiveAppearance;
 @end
 @interface NSString (Appearance)
 - (BOOL)isEqualToString:(id)other;
 @end
 @interface NSArray (Appearance)
-+ (id)arrayWithObjects:(const id *)objects count:(NSUInteger)count;
++ (id)arrayWithObjects:(const id*)objects count:(NSUInteger)count;
 @end
 extern id NSAppearanceNameAqua;
 extern id NSAppearanceNameDarkAqua;
 
 int probe_appearance_is_dark(void) {
-  id names[] = {NSAppearanceNameAqua, NSAppearanceNameDarkAqua};
-  id best = [[NSApp effectiveAppearance] bestMatchFromAppearancesWithNames:[NSArray arrayWithObjects:names count:2]];
-  return [best isEqualToString:NSAppearanceNameDarkAqua];
+    id names[] = {NSAppearanceNameAqua, NSAppearanceNameDarkAqua};
+    id best = [[NSApp effectiveAppearance] bestMatchFromAppearancesWithNames:[NSArray arrayWithObjects:names count:2]];
+    return [best isEqualToString:NSAppearanceNameDarkAqua];
 }
 
 int probe_appearance_name_is_dark(void) {
-  return [[[NSApp effectiveAppearance] name] isEqualToString:NSAppearanceNameDarkAqua];
+    return [[[NSApp effectiveAppearance] name] isEqualToString:NSAppearanceNameDarkAqua];
 }
 
 int main(void) { return 0; }

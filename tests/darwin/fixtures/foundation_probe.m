@@ -14,16 +14,16 @@ typedef long NSInteger;
 #define NO ((BOOL)0)
 
 typedef struct {
-  NSUInteger location;
-  NSUInteger length;
+    NSUInteger location;
+    NSUInteger length;
 } NSRange;
 
 struct Triple {
-  long a, b, c;
+    long a, b, c;
 };
 
 @interface NSObject {
-  Class isa;
+    Class isa;
 }
 + (id)alloc;
 + (id)new;
@@ -72,10 +72,10 @@ struct Triple {
 @end
 
 typedef struct {
-  unsigned long state;
-  id* itemsPtr;
-  unsigned long* mutationsPtr;
-  unsigned long extra[5];
+    unsigned long state;
+    id* itemsPtr;
+    unsigned long* mutationsPtr;
+    unsigned long extra[5];
 } NSFastEnumerationState;
 
 @interface NSArray : NSObject
@@ -126,8 +126,8 @@ typedef struct {
 @end
 
 int probe_string_data(void) {
-  NSData* data = [[NSString stringWithUTF8String:"h\xc3\xa9llo"] dataUsingEncoding:4];
-  return (int)[data length] * 1000 + ((const unsigned char*)[data bytes])[1];
+    NSData* data = [[NSString stringWithUTF8String:"h\xc3\xa9llo"] dataUsingEncoding:4];
+    return (int)[data length] * 1000 + ((const unsigned char*)[data bytes])[1];
 }
 
 @interface NSUUID : NSObject
@@ -166,18 +166,18 @@ int g_deallocated = 0;
 @end
 @implementation Target
 - (long)add:(long)a to:(long)b {
-  return a + b;
+    return a + b;
 }
 - (double)halve:(double)x {
-  return x / 2;
+    return x / 2;
 }
 - (struct Triple)triple:(long)n {
-  struct Triple t = {n, n + 1, n + 2};
-  return t;
+    struct Triple t = {n, n + 1, n + 2};
+    return t;
 }
 - (void)dealloc {
-  g_deallocated++;
-  [super dealloc];
+    g_deallocated++;
+    [super dealloc];
 }
 @end
 
@@ -188,21 +188,21 @@ int g_deallocated = 0;
 @end
 
 @interface Relay : NSObject {
-  id target;
+    id target;
 }
 - (id)initWithTarget:(id)t;
 @end
 @implementation Relay
 - (id)initWithTarget:(id)t {
-  self = [super init];
-  target = [t retain];
-  return self;
+    self = [super init];
+    target = [t retain];
+    return self;
 }
 - (id)methodSignatureForSelector:(SEL)sel {
-  return [(id)[target class] instanceMethodSignatureForSelector:sel];
+    return [(id)[target class] instanceMethodSignatureForSelector:sel];
 }
 - (void)forwardInvocation:(NSInvocation*)invocation {
-  [invocation invokeWithTarget:target];
+    [invocation invokeWithTarget:target];
 }
 @end
 
@@ -212,128 +212,135 @@ extern int memcmp(const void*, const void*, unsigned long);
 extern void* objc_autoreleasePoolPush(void);
 
 int probe_string_format(void) {
-  NSString* s = [NSString stringWithFormat:@"%d-%s-%@-%.1f-%ld", 42, "ab", @"cd", 1.5, 12345678901L];
-  return [s isEqualToString:@"42-ab-cd-1.5-12345678901"];
+    NSString* s = [NSString stringWithFormat:@"%d-%s-%@-%.1f-%ld", 42, "ab", @"cd", 1.5, 12345678901L];
+    return [s isEqualToString:@"42-ab-cd-1.5-12345678901"];
 }
 
 int probe_literal_length(void) { return (int)[@"hello" length] * 10 + (int)[@"héllo\U0001F600" length]; }
 
 int probe_string_operations(void) {
-  NSString* path = [@"/usr/lib" stringByAppendingPathComponent:@"libfoo.dylib"];
-  NSRange r = [path rangeOfString:@"lib/"];
-  NSRange window = {1, 3};
-  NSString* part = [path substringWithRange:window];
-  return [path isEqualToString:@"/usr/lib/libfoo.dylib"] * 1 + [[path lastPathComponent] isEqualToString:@"libfoo.dylib"] * 2 +
-         (r.location == 5) * 4 + [part isEqualToString:@"usr"] * 8 + [[@"abc" uppercaseString] isEqualToString:@"ABC"] * 16 +
-         ([@"41" intValue] == 41) * 32;
+    NSString* path = [@"/usr/lib" stringByAppendingPathComponent:@"libfoo.dylib"];
+    NSRange r = [path rangeOfString:@"lib/"];
+    NSRange window = {1, 3};
+    NSString* part = [path substringWithRange:window];
+    return [path isEqualToString:@"/usr/lib/libfoo.dylib"] * 1 +
+           [[path lastPathComponent] isEqualToString:@"libfoo.dylib"] * 2 + (r.location == 5) * 4 +
+           [part isEqualToString:@"usr"] * 8 + [[@"abc" uppercaseString] isEqualToString:@"ABC"] * 16 +
+           ([@"41" intValue] == 41) * 32;
 }
 
 int probe_mutable_string(void) {
-  NSMutableString* s = [NSMutableString stringWithCapacity:8];
-  [s appendString:@"foo"];
-  [s appendString:@"bar"];
-  return [s isEqualToString:@"foobar"] && [s length] == 6;
+    NSMutableString* s = [NSMutableString stringWithCapacity:8];
+    [s appendString:@"foo"];
+    [s appendString:@"bar"];
+    return [s isEqualToString:@"foobar"] && [s length] == 6;
 }
 
 int probe_number_values(void) {
-  NSNumber* a = [NSNumber numberWithInt:-7];
-  NSNumber* b = [NSNumber numberWithDouble:2.5];
-  NSNumber* c = [NSNumber numberWithBool:YES];
-  NSNumber* big = [NSNumber numberWithUnsignedLongLong:18446744073709551615ULL];
-  return ([a intValue] == -7) + 2 * ([b doubleValue] == 2.5) + 4 * [c boolValue] + 8 * ([big unsignedLongLongValue] == 18446744073709551615ULL) +
-         16 * [a isEqual:[NSNumber numberWithInt:-7]];
+    NSNumber* a = [NSNumber numberWithInt:-7];
+    NSNumber* b = [NSNumber numberWithDouble:2.5];
+    NSNumber* c = [NSNumber numberWithBool:YES];
+    NSNumber* big = [NSNumber numberWithUnsignedLongLong:18446744073709551615ULL];
+    return ([a intValue] == -7) + 2 * ([b doubleValue] == 2.5) + 4 * [c boolValue] +
+           8 * ([big unsignedLongLongValue] == 18446744073709551615ULL) + 16 * [a isEqual:[NSNumber numberWithInt:-7]];
 }
 
 int probe_number_is_tagged(void) { return (int)((unsigned long)[NSNumber numberWithInt:5] & 1); }
 
 int probe_literals_and_subscripts(void) {
-  NSArray* array = @[ @10, @20, @30 ];
-  NSDictionary* dict = @{@"a" : @1, @"b" : @2};
-  return (int)[array[1] intValue] + (int)[dict[@"b"] intValue] * 100 + (int)[array count] * 1000;
+    NSArray* array = @[ @10, @20, @30 ];
+    NSDictionary* dict = @{@"a" : @1, @"b" : @2};
+    return (int)[array[1] intValue] + (int)[dict[@"b"] intValue] * 100 + (int)[array count] * 1000;
 }
 
 int probe_fast_enumeration(void) {
-  NSMutableArray* array = [NSMutableArray array];
-  for (int i = 1; i <= 40; ++i) [array addObject:[NSNumber numberWithInt:i]];
-  int sum = 0;
-  for (NSNumber* n in array) sum += [n intValue];
-  return sum;
+    NSMutableArray* array = [NSMutableArray array];
+    for (int i = 1; i <= 40; ++i) [array addObject:[NSNumber numberWithInt:i]];
+    int sum = 0;
+    for (NSNumber* n in array) sum += [n intValue];
+    return sum;
 }
 
 int probe_dictionary(void) {
-  NSMutableDictionary* d = [NSMutableDictionary dictionary];
-  for (int i = 0; i < 100; ++i) [d setObject:[NSNumber numberWithInt:i] forKey:[NSString stringWithFormat:@"key%d", i]];
-  [d setObject:[NSNumber numberWithInt:-1] forKey:@"key50"];
-  return (int)[d count] * 1000 + (int)[[d objectForKey:@"key50"] intValue] + 1 + (int)[[d objectForKey:@"key99"] intValue] * 0;
+    NSMutableDictionary* d = [NSMutableDictionary dictionary];
+    for (int i = 0; i < 100; ++i)
+        [d setObject:[NSNumber numberWithInt:i] forKey:[NSString stringWithFormat:@"key%d", i]];
+    [d setObject:[NSNumber numberWithInt:-1] forKey:@"key50"];
+    return (int)[d count] * 1000 + (int)[[d objectForKey:@"key50"] intValue] + 1 +
+           (int)[[d objectForKey:@"key99"] intValue] * 0;
 }
 
 int probe_data_base64(void) {
-  NSData* data = [NSData dataWithBytes:"Many hands" length:10];
-  return [[data base64EncodedStringWithOptions:0] isEqualToString:@"TWFueSBoYW5kcw=="] + 2 * ([data length] == 10);
+    NSData* data = [NSData dataWithBytes:"Many hands" length:10];
+    return [[data base64EncodedStringWithOptions:0] isEqualToString:@"TWFueSBoYW5kcw=="] + 2 * ([data length] == 10);
 }
 
 int probe_uuid(void) { return (int)[[[NSUUID UUID] UUIDString] length]; }
 
 int probe_lock(void) {
-  NSLock* lock = [[NSLock alloc] init];
-  [lock lock];
-  int second = [lock tryLock];
-  [lock unlock];
-  int third = [lock tryLock];
-  [lock unlock];
-  [lock release];
-  return second * 10 + third;
+    NSLock* lock = [[NSLock alloc] init];
+    [lock lock];
+    int second = [lock tryLock];
+    [lock unlock];
+    int third = [lock tryLock];
+    [lock unlock];
+    [lock release];
+    return second * 10 + third;
 }
 
 int probe_pool(void) {
-  int before = g_deallocated;
-  NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
-  [[[Target alloc] init] autorelease];
-  int inside = g_deallocated - before;
-  [pool drain];
-  return inside * 10 + (g_deallocated - before);
+    int before = g_deallocated;
+    NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+    [[[Target alloc] init] autorelease];
+    int inside = g_deallocated - before;
+    [pool drain];
+    return inside * 10 + (g_deallocated - before);
 }
 
 int probe_forward_invocation_integer(void) {
-  Relay* relay = [[Relay alloc] initWithTarget:[Target new]];
-  return (int)[(id<Relayed>)relay add:30 to:12];
+    Relay* relay = [[Relay alloc] initWithTarget:[Target new]];
+    return (int)[(id<Relayed>)relay add:30 to:12];
 }
 
 int probe_forward_invocation_double(void) {
-  Relay* relay = [[Relay alloc] initWithTarget:[Target new]];
-  return (int)([(id<Relayed>)relay halve:9.0] * 10);
+    Relay* relay = [[Relay alloc] initWithTarget:[Target new]];
+    return (int)([(id<Relayed>)relay halve:9.0] * 10);
 }
 
 int probe_forward_invocation_struct(void) {
-  Relay* relay = [[Relay alloc] initWithTarget:[Target new]];
-  struct Triple t = [(id<Relayed>)relay triple:10];
-  return (int)(t.a + t.b + t.c);
+    Relay* relay = [[Relay alloc] initWithTarget:[Target new]];
+    struct Triple t = [(id<Relayed>)relay triple:10];
+    return (int)(t.a + t.b + t.c);
 }
 
 int probe_json_parse(void) {
-  const char* text = "{\"a\":[1,2.5,true,null],\"b\":\"x\\u00e9\"}";
-  id error = nil;
-  id object = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:text length:strlen(text)] options:0 error:&error];
-  if (object == nil) return -1;
-  NSArray* a = object[@"a"];
-  return (int)[a count] + 10 * ([a[1] doubleValue] == 2.5) + 100 * [a[2] boolValue] + 1000 * (int)[object[@"b"] length];
+    const char* text = "{\"a\":[1,2.5,true,null],\"b\":\"x\\u00e9\"}";
+    id error = nil;
+    id object = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:text length:strlen(text)]
+                                                options:0
+                                                  error:&error];
+    if (object == nil) return -1;
+    NSArray* a = object[@"a"];
+    return (int)[a count] + 10 * ([a[1] doubleValue] == 2.5) + 100 * [a[2] boolValue] +
+           1000 * (int)[object[@"b"] length];
 }
 
 int probe_json_serialize(void) {
-  id error = nil;
-  NSData* data = [NSJSONSerialization dataWithJSONObject:@{@"k" : @[ @1, @"s" ]} options:0 error:&error];
-  if (data == nil) return -1;
-  return memcmp([data bytes], "{\"k\":[1,\"s\"]}", 13) == 0 && [data length] == 13 ? 1 : 100 + (int)[data length];
+    id error = nil;
+    NSData* data = [NSJSONSerialization dataWithJSONObject:@{@"k" : @[ @1, @"s" ]} options:0 error:&error];
+    if (data == nil) return -1;
+    return memcmp([data bytes], "{\"k\":[1,\"s\"]}", 13) == 0 && [data length] == 13 ? 1 : 100 + (int)[data length];
 }
 
 int probe_trim(void) {
-  return [[@"  hi \n" stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] isEqualToString:@"hi"];
+    return [[@"  hi \n" stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+        isEqualToString:@"hi"];
 }
 
 typedef const void* CFTypeRef;
 typedef long CFIndex;
 typedef struct {
-  CFIndex location, length;
+    CFIndex location, length;
 } CFRange;
 extern const void* kCFAllocatorDefault;
 extern const void* kCFTypeArrayCallBacks;
@@ -356,36 +363,36 @@ extern signed char CFStringFindWithOptions(CFTypeRef, CFTypeRef, CFRange, unsign
 extern int CFRunLoopRunInMode(const void*, double, signed char);
 
 int probe_cf_strings(void) {
-  CFTypeRef s = CFStringCreateWithCString(0, "h\xc3\xa9llo world", 0x08000100);
-  char buffer[32];
-  CFIndex ok = CFStringGetCString(s, buffer, sizeof buffer, 0x08000100);
-  CFRange found = {0, 0};
-  CFTypeRef needle = CFStringCreateWithCString(0, "WORLD", 0x0600);
-  CFIndex hit = CFStringFindWithOptions(s, needle, (CFRange){0, CFStringGetLength(s)}, 1, &found);
-  int result = (int)CFStringGetLength(s) + 100 * (ok && buffer[1] == (char)0xc3) + 1000 * (hit && found.location == 6) +
-               10000 * (CFGetTypeID(s) == CFStringGetTypeID());
-  CFRelease(s);
-  CFRelease(needle);
-  return result;
+    CFTypeRef s = CFStringCreateWithCString(0, "h\xc3\xa9llo world", 0x08000100);
+    char buffer[32];
+    CFIndex ok = CFStringGetCString(s, buffer, sizeof buffer, 0x08000100);
+    CFRange found = {0, 0};
+    CFTypeRef needle = CFStringCreateWithCString(0, "WORLD", 0x0600);
+    CFIndex hit = CFStringFindWithOptions(s, needle, (CFRange){0, CFStringGetLength(s)}, 1, &found);
+    int result = (int)CFStringGetLength(s) + 100 * (ok && buffer[1] == (char)0xc3) +
+                 1000 * (hit && found.location == 6) + 10000 * (CFGetTypeID(s) == CFStringGetTypeID());
+    CFRelease(s);
+    CFRelease(needle);
+    return result;
 }
 
 int probe_cf_collections(void) {
-  CFTypeRef a = CFStringCreateWithCString(0, "a", 0x0600), b = CFStringCreateWithCString(0, "b", 0x0600);
-  const void* items[2] = {a, b};
-  CFTypeRef array = CFArrayCreate(0, items, 2, kCFTypeArrayCallBacks);
-  int seven = 7;
-  CFTypeRef n = CFNumberCreate(0, 3, &seven);
-  CFTypeRef dict = CFDictionaryCreateMutable(0, 0, 0, 0);
-  CFDictionarySetValue(dict, a, n);
-  int back = 0;
-  CFNumberGetValue(CFDictionaryGetValue(dict, a), 3, &back);
-  int result = (int)CFArrayGetCount(array) + 10 * (CFArrayGetValueAtIndex(array, 1) == b) + 100 * back;
-  CFRelease(dict);
-  CFRelease(n);
-  CFRelease(array);
-  CFRelease(a);
-  CFRelease(b);
-  return result;
+    CFTypeRef a = CFStringCreateWithCString(0, "a", 0x0600), b = CFStringCreateWithCString(0, "b", 0x0600);
+    const void* items[2] = {a, b};
+    CFTypeRef array = CFArrayCreate(0, items, 2, kCFTypeArrayCallBacks);
+    int seven = 7;
+    CFTypeRef n = CFNumberCreate(0, 3, &seven);
+    CFTypeRef dict = CFDictionaryCreateMutable(0, 0, 0, 0);
+    CFDictionarySetValue(dict, a, n);
+    int back = 0;
+    CFNumberGetValue(CFDictionaryGetValue(dict, a), 3, &back);
+    int result = (int)CFArrayGetCount(array) + 10 * (CFArrayGetValueAtIndex(array, 1) == b) + 100 * back;
+    CFRelease(dict);
+    CFRelease(n);
+    CFRelease(array);
+    CFRelease(a);
+    CFRelease(b);
+    return result;
 }
 
 int probe_cf_run_loop(void) { return CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 0); }
@@ -437,8 +444,9 @@ int probe_cf_run_loop(void) { return CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0
 @end
 
 int probe_date_adding(void) {
-  NSDate* start = [NSDate dateWithTimeIntervalSince1970:1000.0];
-  return (int)[[start dateByAddingTimeInterval:234.5] timeIntervalSince1970] + ([start timeIntervalSince1970] == 1000.0) * 10000;
+    NSDate* start = [NSDate dateWithTimeIntervalSince1970:1000.0];
+    return (int)[[start dateByAddingTimeInterval:234.5] timeIntervalSince1970] +
+           ([start timeIntervalSince1970] == 1000.0) * 10000;
 }
 
 @interface NSHTTPCookie : NSObject
@@ -485,31 +493,35 @@ extern char* getenv(const char*);
 extern int atoi(const char*);
 
 int probe_url_resolve(void) {
-  NSURL* base = [NSURL URLWithString:@"http://a/b/c/d;p?q"];
-  int bits = 0;
-  bits |= [[[NSURL URLWithString:@"../g" relativeToURL:base] absoluteString] isEqualToString:@"http://a/b/g"] << 0;
-  bits |= [[[NSURL URLWithString:@"g?y#s" relativeToURL:base] absoluteString] isEqualToString:@"http://a/b/c/g?y#s"] << 1;
-  bits |= [[[NSURL URLWithString:@"//g" relativeToURL:base] absoluteString] isEqualToString:@"http://g"] << 2;
-  bits |= [[[NSURL URLWithString:@"?y" relativeToURL:base] absoluteString] isEqualToString:@"http://a/b/c/d;p?y"] << 3;
-  bits |= [[[NSURL URLWithString:@"/./g/../h" relativeToURL:base] absoluteString] isEqualToString:@"http://a/h"] << 4;
-  NSURL* full = [NSURL URLWithString:@"https://user@example.com:8443/p/q.txt?x=1#frag"];
-  bits |= ([[full host] isEqualToString:@"example.com"] && [[full port] intValue] == 8443) << 5;
-  bits |= ([[full query] isEqualToString:@"x=1"] && [[full fragment] isEqualToString:@"frag"]) << 6;
-  bits |= ([[full pathExtension] isEqualToString:@"txt"] && [[full lastPathComponent] isEqualToString:@"q.txt"]) << 7;
-  bits |= ([NSURL URLWithString:@"has space"] == nil) << 8;
-  return bits;
+    NSURL* base = [NSURL URLWithString:@"http://a/b/c/d;p?q"];
+    int bits = 0;
+    bits |= [[[NSURL URLWithString:@"../g" relativeToURL:base] absoluteString] isEqualToString:@"http://a/b/g"] << 0;
+    bits |= [[[NSURL URLWithString:@"g?y#s" relativeToURL:base] absoluteString] isEqualToString:@"http://a/b/c/g?y#s"]
+            << 1;
+    bits |= [[[NSURL URLWithString:@"//g" relativeToURL:base] absoluteString] isEqualToString:@"http://g"] << 2;
+    bits |= [[[NSURL URLWithString:@"?y" relativeToURL:base] absoluteString] isEqualToString:@"http://a/b/c/d;p?y"]
+            << 3;
+    bits |= [[[NSURL URLWithString:@"/./g/../h" relativeToURL:base] absoluteString] isEqualToString:@"http://a/h"] << 4;
+    NSURL* full = [NSURL URLWithString:@"https://user@example.com:8443/p/q.txt?x=1#frag"];
+    bits |= ([[full host] isEqualToString:@"example.com"] && [[full port] intValue] == 8443) << 5;
+    bits |= ([[full query] isEqualToString:@"x=1"] && [[full fragment] isEqualToString:@"frag"]) << 6;
+    bits |= ([[full pathExtension] isEqualToString:@"txt"] && [[full lastPathComponent] isEqualToString:@"q.txt"]) << 7;
+    bits |= ([NSURL URLWithString:@"has space"] == nil) << 8;
+    return bits;
 }
 
 int probe_url_file(void) {
-  NSURL* url = [NSURL fileURLWithPath:@"/tmp/x y/file.txt"];
-  int bits = 0;
-  bits |= [[url absoluteString] isEqualToString:@"file:///tmp/x%20y/file.txt"] << 0;
-  bits |= [[url path] isEqualToString:@"/tmp/x y/file.txt"] << 1;
-  bits |= [[[url URLByDeletingLastPathComponent] path] isEqualToString:@"/tmp/x y"] << 2;
-  bits |= [[[[url URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"b.png"] path] isEqualToString:@"/tmp/x y/b.png"] << 3;
-  NSURL* dir = [NSURL fileURLWithPath:@"/tmp/"];
-  bits |= [[[NSURL fileURLWithPath:@"sub/c" relativeToURL:dir] path] isEqualToString:@"/tmp/sub/c"] << 4;
-  return bits;
+    NSURL* url = [NSURL fileURLWithPath:@"/tmp/x y/file.txt"];
+    int bits = 0;
+    bits |= [[url absoluteString] isEqualToString:@"file:///tmp/x%20y/file.txt"] << 0;
+    bits |= [[url path] isEqualToString:@"/tmp/x y/file.txt"] << 1;
+    bits |= [[[url URLByDeletingLastPathComponent] path] isEqualToString:@"/tmp/x y"] << 2;
+    bits |= [[[[url URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"b.png"] path]
+                isEqualToString:@"/tmp/x y/b.png"]
+            << 3;
+    NSURL* dir = [NSURL fileURLWithPath:@"/tmp/"];
+    bits |= [[[NSURL fileURLWithPath:@"sub/c" relativeToURL:dir] path] isEqualToString:@"/tmp/sub/c"] << 4;
+    return bits;
 }
 
 @interface NSString (Contents)
@@ -519,115 +531,140 @@ int probe_url_file(void) {
 
 // `path` holds the text "shader source". Web URLs and missing files give nil.
 int probe_string_contents(const char* path) {
-  NSString* file = [NSString stringWithUTF8String:path];
-  id error = (id)1;
-  int bits = 0;
-  bits |= [[NSString stringWithContentsOfFile:file encoding:4 error:&error] isEqualToString:@"shader source"] << 0;
-  bits |= (error == nil) << 1;
-  bits |= [[NSString stringWithContentsOfURL:[NSURL fileURLWithPath:file] encoding:4 error:0] isEqualToString:@"shader source"] << 2;
-  bits |= ([NSString stringWithContentsOfURL:[NSURL URLWithString:@"http://h/x"] encoding:4 error:&error] == nil) << 3;
-  bits |= ([NSString stringWithContentsOfURL:[NSURL fileURLWithPath:@"/nonexistent/nightcap"] encoding:4 error:0] == nil) << 4;
-  bits |= ([NSString stringWithContentsOfURL:nil encoding:4 error:0] == nil) << 5;
-  return bits;
+    NSString* file = [NSString stringWithUTF8String:path];
+    id error = (id)1;
+    int bits = 0;
+    bits |= [[NSString stringWithContentsOfFile:file encoding:4 error:&error] isEqualToString:@"shader source"] << 0;
+    bits |= (error == nil) << 1;
+    bits |= [[NSString stringWithContentsOfURL:[NSURL fileURLWithPath:file] encoding:4
+                                         error:0] isEqualToString:@"shader source"]
+            << 2;
+    bits |= ([NSString stringWithContentsOfURL:[NSURL URLWithString:@"http://h/x"] encoding:4 error:&error] == nil)
+            << 3;
+    bits |=
+        ([NSString stringWithContentsOfURL:[NSURL fileURLWithPath:@"/nonexistent/nightcap"] encoding:4 error:0] == nil)
+        << 4;
+    bits |= ([NSString stringWithContentsOfURL:nil encoding:4 error:0] == nil) << 5;
+    return bits;
 }
 
 int probe_request(void) {
-  NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"http://h/"]];
-  [request setHTTPMethod:@"POST"];
-  [request setValue:@"a" forHTTPHeaderField:@"X-One"];
-  [request addValue:@"b" forHTTPHeaderField:@"x-one"];
-  [request setHTTPBody:[NSData dataWithBytes:"hi" length:2]];
-  return [[request HTTPMethod] isEqualToString:@"POST"] + 2 * [[request valueForHTTPHeaderField:@"X-ONE"] isEqualToString:@"a,b"] +
-         4 * ([[request HTTPBody] length] == 2);
+    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"http://h/"]];
+    [request setHTTPMethod:@"POST"];
+    [request setValue:@"a" forHTTPHeaderField:@"X-One"];
+    [request addValue:@"b" forHTTPHeaderField:@"x-one"];
+    [request setHTTPBody:[NSData dataWithBytes:"hi" length:2]];
+    return [[request HTTPMethod] isEqualToString:@"POST"] +
+           2 * [[request valueForHTTPHeaderField:@"X-ONE"] isEqualToString:@"a,b"] +
+           4 * ([[request HTTPBody] length] == 2);
 }
 
 int probe_cookies(void) {
-  NSURL* url = [NSURL URLWithString:@"https://www.example.com/a/b"];
-  NSDictionary* fields = @{@"Set-Cookie" : @"sid=abc; Path=/a; Domain=example.com; Secure"};
-  NSArray* cookies = [NSHTTPCookie cookiesWithResponseHeaderFields:fields forURL:url];
-  NSHTTPCookie* cookie = [cookies objectAtIndex:0];
-  [[NSHTTPCookieStorage sharedHTTPCookieStorage] setCookie:cookie];
-  int bits = [[cookie name] isEqualToString:@"sid"] + 2 * [[cookie value] isEqualToString:@"abc"];
-  bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:url] count] == 1) << 2;
-  bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:@"http://www.example.com/a"]] count] == 0) << 3;
-  bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:@"https://other.org/a"]] count] == 0) << 4;
-  return bits;
+    NSURL* url = [NSURL URLWithString:@"https://www.example.com/a/b"];
+    NSDictionary* fields = @{@"Set-Cookie" : @"sid=abc; Path=/a; Domain=example.com; Secure"};
+    NSArray* cookies = [NSHTTPCookie cookiesWithResponseHeaderFields:fields forURL:url];
+    NSHTTPCookie* cookie = [cookies objectAtIndex:0];
+    [[NSHTTPCookieStorage sharedHTTPCookieStorage] setCookie:cookie];
+    int bits = [[cookie name] isEqualToString:@"sid"] + 2 * [[cookie value] isEqualToString:@"abc"];
+    bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:url] count] == 1) << 2;
+    bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage]
+                 cookiesForURL:[NSURL URLWithString:@"http://www.example.com/a"]] count] == 0)
+            << 3;
+    bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:@"https://other.org/a"]]
+                 count] == 0)
+            << 4;
+    return bits;
 }
 
 int probe_auth_cookie(void) {
-  NSURL* url = [NSURL URLWithString:@"https://www.roblox.com/home"];
-  NSHTTPCookieStorage* storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
-  NSArray* held = [storage cookiesForURL:url];
-  int bits = [held count] == 1 && [[[held objectAtIndex:0] value] isEqualToString:@"_|restored"];
-  NSDictionary* fresh = @{@"Set-Cookie" : @".ROBLOSECURITY=_|fresh; Domain=.roblox.com; Path=/; Secure; Expires=Fri, 01 Jan 2100 00:00:00 GMT"};
-  [storage setCookie:[[NSHTTPCookie cookiesWithResponseHeaderFields:fresh forURL:url] objectAtIndex:0]];
-  NSDictionary* session = @{@"Set-Cookie" : @"RBXSessionTracker=abc; Domain=.roblox.com; Path=/"};
-  [storage setCookie:[[NSHTTPCookie cookiesWithResponseHeaderFields:session forURL:url] objectAtIndex:0]];
-  held = [storage cookiesForURL:url];
-  bits |= ([held count] == 2 && [[[held objectAtIndex:0] value] isEqualToString:@"_|fresh"]) << 1;
-  [storage deleteCookie:[held objectAtIndex:1]];
-  NSDictionary* gone = @{@"Set-Cookie" : @".ROBLOSECURITY=; Domain=.roblox.com; Path=/; Secure; Expires=Thu, 01 Jan 1970 00:00:01 GMT"};
-  [storage setCookie:[[NSHTTPCookie cookiesWithResponseHeaderFields:gone forURL:url] objectAtIndex:0]];
-  bits |= ([[storage cookiesForURL:url] count] == 0) << 2;
-  return bits;
+    NSURL* url = [NSURL URLWithString:@"https://www.roblox.com/home"];
+    NSHTTPCookieStorage* storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+    NSArray* held = [storage cookiesForURL:url];
+    int bits = [held count] == 1 && [[[held objectAtIndex:0] value] isEqualToString:@"_|restored"];
+    NSDictionary* fresh = @{
+        @"Set-Cookie" :
+            @".ROBLOSECURITY=_|fresh; Domain=.roblox.com; Path=/; Secure; Expires=Fri, 01 Jan 2100 00:00:00 GMT"
+    };
+    [storage setCookie:[[NSHTTPCookie cookiesWithResponseHeaderFields:fresh forURL:url] objectAtIndex:0]];
+    NSDictionary* session = @{@"Set-Cookie" : @"RBXSessionTracker=abc; Domain=.roblox.com; Path=/"};
+    [storage setCookie:[[NSHTTPCookie cookiesWithResponseHeaderFields:session forURL:url] objectAtIndex:0]];
+    held = [storage cookiesForURL:url];
+    bits |= ([held count] == 2 && [[[held objectAtIndex:0] value] isEqualToString:@"_|fresh"]) << 1;
+    [storage deleteCookie:[held objectAtIndex:1]];
+    NSDictionary* gone = @{
+        @"Set-Cookie" : @".ROBLOSECURITY=; Domain=.roblox.com; Path=/; Secure; Expires=Thu, 01 Jan 1970 00:00:01 GMT"
+    };
+    [storage setCookie:[[NSHTTPCookie cookiesWithResponseHeaderFields:gone forURL:url] objectAtIndex:0]];
+    bits |= ([[storage cookiesForURL:url] count] == 0) << 2;
+    return bits;
 }
 
 int probe_cookie_expiry(void) {
-  NSHTTPCookie* dated = [NSHTTPCookie cookieWithProperties:@{
-    @"Name" : @"a", @"Value" : @"1", @"Domain" : @".roblox.com", @"Path" : @"/",
-    @"Expires" : [NSDate dateWithTimeIntervalSince1970:4102444800.0]
-  }];
-  NSHTTPCookie* aged = [NSHTTPCookie cookieWithProperties:@{
-    @"Name" : @"b", @"Value" : @"2", @"Domain" : @".roblox.com", @"Path" : @"/", @"Max-Age" : @"600"
-  }];
-  NSHTTPCookie* session = [NSHTTPCookie cookieWithProperties:@{
-    @"Name" : @"c", @"Value" : @"3", @"Domain" : @".roblox.com", @"Path" : @"/"
-  }];
-  return ![dated isSessionOnly] + 2 * ![aged isSessionOnly] + 4 * [session isSessionOnly];
+    NSHTTPCookie* dated = [NSHTTPCookie cookieWithProperties:@{
+        @"Name" : @"a",
+        @"Value" : @"1",
+        @"Domain" : @".roblox.com",
+        @"Path" : @"/",
+        @"Expires" : [NSDate dateWithTimeIntervalSince1970:4102444800.0]
+    }];
+    NSHTTPCookie* aged = [NSHTTPCookie cookieWithProperties:@{
+        @"Name" : @"b",
+        @"Value" : @"2",
+        @"Domain" : @".roblox.com",
+        @"Path" : @"/",
+        @"Max-Age" : @"600"
+    }];
+    NSHTTPCookie* session = [NSHTTPCookie
+        cookieWithProperties:@{@"Name" : @"c", @"Value" : @"3", @"Domain" : @".roblox.com", @"Path" : @"/"}];
+    return ![dated isSessionOnly] + 2 * ![aged isSessionOnly] + 4 * [session isSessionOnly];
 }
 
 int probe_task(void) {
-  NSArray* arguments = [NSArray arrayWithObjects:@"-c", @"exit 3", nil];
-  NSTask* task = [NSTask launchedTaskWithLaunchPath:@"/bin/sh" arguments:arguments];
-  [task waitUntilExit];
-  return [task terminationStatus];
+    NSArray* arguments = [NSArray arrayWithObjects:@"-c", @"exit 3", nil];
+    NSTask* task = [NSTask launchedTaskWithLaunchPath:@"/bin/sh" arguments:arguments];
+    [task waitUntilExit];
+    return [task terminationStatus];
 }
 
 int probe_relaunch(void) {
-  NSArray* arguments = [NSArray arrayWithObjects:@"-protocolString", @"roblox-player:1+launchmode:play", nil];
-  NSTask* task = [NSTask launchedTaskWithLaunchPath:@"/nonexistent/RobloxPlayer.app/Contents/MacOS/RobloxPlayer" arguments:arguments];
-  [task waitUntilExit];
-  return [task terminationStatus];
+    NSArray* arguments = [NSArray arrayWithObjects:@"-protocolString", @"roblox-player:1+launchmode:play", nil];
+    NSTask* task = [NSTask launchedTaskWithLaunchPath:@"/nonexistent/RobloxPlayer.app/Contents/MacOS/RobloxPlayer"
+                                            arguments:arguments];
+    [task waitUntilExit];
+    return [task terminationStatus];
 }
 
 int probe_predicate(void) {
-  NSPredicate* predicate = [NSPredicate predicateWithBlock:^BOOL(id object, id variables) { return [object intValue] > 1; }];
-  NSArray* input = [NSArray arrayWithObjects:@"1", @"2", @"3", nil];
-  return (int)[[input filteredArrayUsingPredicate:predicate] count] + 10 * [predicate evaluateWithObject:@"5"];
+    NSPredicate* predicate = [NSPredicate predicateWithBlock:^BOOL(id object, id variables) {
+      return [object intValue] > 1;
+    }];
+    NSArray* input = [NSArray arrayWithObjects:@"1", @"2", @"3", nil];
+    return (int)[[input filteredArrayUsingPredicate:predicate] count] + 10 * [predicate evaluateWithObject:@"5"];
 }
 
 int probe_archive(void) {
-  NSDictionary* root = @{@"n" : [NSNumber numberWithInt:7], @"list" : [NSArray arrayWithObjects:@"a", @"b", nil]};
-  id error = nil;
-  NSData* data = [NSKeyedArchiver archivedDataWithRootObject:root requiringSecureCoding:YES error:&error];
-  NSDictionary* back = [NSKeyedUnarchiver unarchivedObjectOfClass:[NSDictionary class] fromData:data error:&error];
-  return [[back objectForKey:@"n"] intValue] + 10 * (int)[[back objectForKey:@"list"] count] +
-         100 * [[[back objectForKey:@"list"] objectAtIndex:1] isEqualToString:@"b"];
+    NSDictionary* root = @{@"n" : [NSNumber numberWithInt:7], @"list" : [NSArray arrayWithObjects:@"a", @"b", nil]};
+    id error = nil;
+    NSData* data = [NSKeyedArchiver archivedDataWithRootObject:root requiringSecureCoding:YES error:&error];
+    NSDictionary* back = [NSKeyedUnarchiver unarchivedObjectOfClass:[NSDictionary class] fromData:data error:&error];
+    return [[back objectForKey:@"n"] intValue] + 10 * (int)[[back objectForKey:@"list"] count] +
+           100 * [[[back objectForKey:@"list"] objectAtIndex:1] isEqualToString:@"b"];
 }
 
 int probe_http(void) {
-  NSString* text = [NSString stringWithFormat:@"http://127.0.0.1:%s/hello?x=1", getenv("NC_HTTP_PORT")];
-  NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:text]];
-  [request setHTTPMethod:@"POST"];
-  [request setValue:@"probe" forHTTPHeaderField:@"X-Probe"];
-  [request setHTTPBody:[NSData dataWithBytes:"ping" length:4]];
-  id response = nil;
-  id error = nil;
-  NSData* body = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:&error];
-  if (body == nil) return -1;
-  int bits = ([response statusCode] == 201) + 2 * ([[[response allHeaderFields] objectForKey:@"X-Reply"] isEqualToString:@"yes"]);
-  bits |= (memcmp([body bytes], "POST /hello?x=1|probe|ping", 26) == 0 && [body length] == 26) << 2;
-  return bits;
+    NSString* text = [NSString stringWithFormat:@"http://127.0.0.1:%s/hello?x=1", getenv("NC_HTTP_PORT")];
+    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:text]];
+    [request setHTTPMethod:@"POST"];
+    [request setValue:@"probe" forHTTPHeaderField:@"X-Probe"];
+    [request setHTTPBody:[NSData dataWithBytes:"ping" length:4]];
+    id response = nil;
+    id error = nil;
+    NSData* body = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:&error];
+    if (body == nil) return -1;
+    int bits = ([response statusCode] == 201) +
+               2 * ([[[response allHeaderFields] objectForKey:@"X-Reply"] isEqualToString:@"yes"]);
+    bits |= (memcmp([body bytes], "POST /hello?x=1|probe|ping", 26) == 0 && [body length] == 26) << 2;
+    return bits;
 }
 
 int probe_http_cookies(void) {
@@ -675,21 +712,27 @@ int probe_http_cookies(void) {
 
 // Granted 1, authorized 2, delegate kept 4, posted with no error 8, title kept 16.
 int probe_notification(void) {
-  UNUserNotificationCenter* center = [UNUserNotificationCenter currentNotificationCenter];
-  id delegate = [NSObject new];
-  [center setDelegate:delegate];
-  __block int bits = ([center delegate] == delegate) << 2;
-  [center requestAuthorizationWithOptions:6 completionHandler:^(BOOL granted, id error) { bits |= granted && error == nil; }];
-  [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings* settings) {
-    bits |= ([settings authorizationStatus] == 2) << 1;
-  }];
-  UNMutableNotificationContent* content = [UNMutableNotificationContent new];
-  [content setTitle:@"Friend request"];
-  [content setBody:@"Builderman wants to be friends"];
-  UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:@"n1" content:content trigger:nil];
-  bits |= [[content title] isEqualToString:@"Friend request"] << 4;
-  [center addNotificationRequest:request withCompletionHandler:^(id error) { bits |= (error == nil) << 3; }];
-  return bits;
+    UNUserNotificationCenter* center = [UNUserNotificationCenter currentNotificationCenter];
+    id delegate = [NSObject new];
+    [center setDelegate:delegate];
+    __block int bits = ([center delegate] == delegate) << 2;
+    [center requestAuthorizationWithOptions:6
+                          completionHandler:^(BOOL granted, id error) {
+                            bits |= granted && error == nil;
+                          }];
+    [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings* settings) {
+      bits |= ([settings authorizationStatus] == 2) << 1;
+    }];
+    UNMutableNotificationContent* content = [UNMutableNotificationContent new];
+    [content setTitle:@"Friend request"];
+    [content setBody:@"Builderman wants to be friends"];
+    UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:@"n1" content:content trigger:nil];
+    bits |= [[content title] isEqualToString:@"Friend request"] << 4;
+    [center addNotificationRequest:request
+             withCompletionHandler:^(id error) {
+               bits |= (error == nil) << 3;
+             }];
+    return bits;
 }
 
 extern CFTypeRef CFUUIDCreate(const void*);
@@ -697,46 +740,46 @@ extern CFTypeRef CFUUIDCreateString(const void*, CFTypeRef);
 extern void objc_autoreleasePoolPop(void*);
 
 int probe_cf_create_autoreleases_nothing(void) {
-  void* before = objc_autoreleasePoolPush();
-  for (int i = 0; i < 10; ++i) {
-    CFTypeRef uuid = CFUUIDCreate(kCFAllocatorDefault);
-    CFTypeRef text = CFUUIDCreateString(kCFAllocatorDefault, uuid);
-    CFRelease(text);
-    CFRelease(uuid);
-  }
-  void* after = objc_autoreleasePoolPush();
-  long leftover = (long)((char*)after - (char*)before);
-  objc_autoreleasePoolPop(after);
-  objc_autoreleasePoolPop(before);
-  return (int)leftover;
+    void* before = objc_autoreleasePoolPush();
+    for (int i = 0; i < 10; ++i) {
+        CFTypeRef uuid = CFUUIDCreate(kCFAllocatorDefault);
+        CFTypeRef text = CFUUIDCreateString(kCFAllocatorDefault, uuid);
+        CFRelease(text);
+        CFRelease(uuid);
+    }
+    void* after = objc_autoreleasePoolPush();
+    long leftover = (long)((char*)after - (char*)before);
+    objc_autoreleasePoolPop(after);
+    objc_autoreleasePoolPop(before);
+    return (int)leftover;
 }
 
 static int is_tagged_object(id object) { return (int)((unsigned long)(__bridge void*)object & 1); }
 
 int probe_short_strings_are_tagged(void) {
-  NSString* small = [NSString stringWithUTF8String:"hello"];
-  NSString* packed = [NSString stringWithUTF8String:"intercepts"];
-  NSString* odd = [NSString stringWithUTF8String:"ZZZZZZZZZZ"];
-  NSString* wide = [NSString stringWithUTF8String:"h\xc3\xa9llo"];
-  NSString* longer = [NSString stringWithUTF8String:"a string over eleven"];
-  NSMutableString* grows = [NSMutableString stringWithString:@"abc"];
-  [grows appendString:@"def"];
-  int bits = 0;
-  bits |= is_tagged_object(small) << 0;
-  bits |= is_tagged_object(packed) << 1;
-  bits |= !is_tagged_object(odd) << 2;
-  bits |= !is_tagged_object(wide) << 3;
-  bits |= !is_tagged_object(longer) << 4;
-  bits |= (!is_tagged_object(grows) && [grows isEqualToString:@"abcdef"]) << 5;
-  bits |= ([small length] == 5 && [small characterAtIndex:4] == 'o') << 6;
-  bits |= ([small isEqual:@"hello"] && [@"hello" isEqual:small] && [small hash] == [@"hello" hash]) << 7;
-  bits |= ([packed isEqualToString:@"intercepts"] && [packed length] == 10) << 8;
-  const char* text = [small UTF8String];
-  bits |= (text == [small UTF8String] && memcmp(text, "hello", 6) == 0) << 9;
-  NSDictionary* table = @{@"hello" : @1};
-  bits |= ([table objectForKey:small] != nil) << 10;
-  bits |= ([[small stringByAppendingString:@" world"] isEqualToString:@"hello world"]) << 11;
-  return bits;
+    NSString* small = [NSString stringWithUTF8String:"hello"];
+    NSString* packed = [NSString stringWithUTF8String:"intercepts"];
+    NSString* odd = [NSString stringWithUTF8String:"ZZZZZZZZZZ"];
+    NSString* wide = [NSString stringWithUTF8String:"h\xc3\xa9llo"];
+    NSString* longer = [NSString stringWithUTF8String:"a string over eleven"];
+    NSMutableString* grows = [NSMutableString stringWithString:@"abc"];
+    [grows appendString:@"def"];
+    int bits = 0;
+    bits |= is_tagged_object(small) << 0;
+    bits |= is_tagged_object(packed) << 1;
+    bits |= !is_tagged_object(odd) << 2;
+    bits |= !is_tagged_object(wide) << 3;
+    bits |= !is_tagged_object(longer) << 4;
+    bits |= (!is_tagged_object(grows) && [grows isEqualToString:@"abcdef"]) << 5;
+    bits |= ([small length] == 5 && [small characterAtIndex:4] == 'o') << 6;
+    bits |= ([small isEqual:@"hello"] && [@"hello" isEqual:small] && [small hash] == [@"hello" hash]) << 7;
+    bits |= ([packed isEqualToString:@"intercepts"] && [packed length] == 10) << 8;
+    const char* text = [small UTF8String];
+    bits |= (text == [small UTF8String] && memcmp(text, "hello", 6) == 0) << 9;
+    NSDictionary* table = @{@"hello" : @1};
+    bits |= ([table objectForKey:small] != nil) << 10;
+    bits |= ([[small stringByAppendingString:@" world"] isEqualToString:@"hello world"]) << 11;
+    return bits;
 }
 
 @interface NSFileManager : NSObject
@@ -747,15 +790,15 @@ int probe_short_strings_are_tagged(void) {
 
 // Both files exist; `hidden` was handed to set_hidden_files.
 int probe_hidden_file(const char* hidden, const char* shown) {
-  NSFileManager* manager = [NSFileManager defaultManager];
-  BOOL directory = YES;
-  int bits = 0;
-  bits |= ![manager fileExistsAtPath:[NSString stringWithUTF8String:hidden]] << 0;
-  bits |= ![manager fileExistsAtPath:[NSString stringWithUTF8String:hidden] isDirectory:&directory] << 1;
-  bits |= [manager fileExistsAtPath:[NSString stringWithUTF8String:shown]] << 2;
-  bits |= [manager fileExistsAtPath:[NSString stringWithUTF8String:shown] isDirectory:&directory] << 3;
-  bits |= (directory == NO) << 4;
-  return bits;
+    NSFileManager* manager = [NSFileManager defaultManager];
+    BOOL directory = YES;
+    int bits = 0;
+    bits |= ![manager fileExistsAtPath:[NSString stringWithUTF8String:hidden]] << 0;
+    bits |= ![manager fileExistsAtPath:[NSString stringWithUTF8String:hidden] isDirectory:&directory] << 1;
+    bits |= [manager fileExistsAtPath:[NSString stringWithUTF8String:shown]] << 2;
+    bits |= [manager fileExistsAtPath:[NSString stringWithUTF8String:shown] isDirectory:&directory] << 3;
+    bits |= (directory == NO) << 4;
+    return bits;
 }
 
 int main(void) { return 0; }

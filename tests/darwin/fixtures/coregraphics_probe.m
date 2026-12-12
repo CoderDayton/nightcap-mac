@@ -5,14 +5,14 @@
 
 typedef const void* CFTypeRef;
 typedef struct {
-  double x, y;
+    double x, y;
 } CGPoint;
 typedef struct {
-  double width, height;
+    double width, height;
 } CGSize;
 typedef struct {
-  CGPoint origin;
-  CGSize size;
+    CGPoint origin;
+    CGSize size;
 } CGRect;
 
 extern unsigned CGMainDisplayID(void);
@@ -28,28 +28,29 @@ extern void CFRelease(CFTypeRef);
 extern const CGRect CGRectZero;
 
 int probe_display(void) {
-  const unsigned display = CGMainDisplayID();
-  const CGRect bounds = CGDisplayBounds(display);
-  unsigned list[4] = {0};
-  unsigned count = 0;
-  CGGetOnlineDisplayList(4, list, &count);
-  const CGSize size = CGDisplayScreenSize(display);
-  return (CGRectGetWidth(bounds) == 1920) + 2 * (CGRectGetHeight(bounds) == 1080) + 4 * (count == 1 && list[0] == display) +
-         8 * (size.width > 0 && size.height > 0) + 16 * (CGRectZero.size.width == 0);
+    const unsigned display = CGMainDisplayID();
+    const CGRect bounds = CGDisplayBounds(display);
+    unsigned list[4] = {0};
+    unsigned count = 0;
+    CGGetOnlineDisplayList(4, list, &count);
+    const CGSize size = CGDisplayScreenSize(display);
+    return (CGRectGetWidth(bounds) == 1920) + 2 * (CGRectGetHeight(bounds) == 1080) +
+           4 * (count == 1 && list[0] == display) + 8 * (size.width > 0 && size.height > 0) +
+           16 * (CGRectZero.size.width == 0);
 }
 
 // A display's size in tenths of a millimetre, rounded.
 int probe_screen_size(unsigned display, int height) {
-  const CGSize size = CGDisplayScreenSize(display);
-  return (int)((height ? size.height : size.width) * 10 + 0.5);
+    const CGSize size = CGDisplayScreenSize(display);
+    return (int)((height ? size.height : size.width) * 10 + 0.5);
 }
 
 int probe_event(void) {
-  CFTypeRef event = CGEventCreateKeyboardEvent(0, 4, 1);
-  CGEventSetFlags(event, 0x100);
-  CGEventPost(0, event);
-  CFRelease(event);
-  return 1;
+    CFTypeRef event = CGEventCreateKeyboardEvent(0, 4, 1);
+    CGEventSetFlags(event, 0x100);
+    CGEventPost(0, event);
+    CFRelease(event);
+    return 1;
 }
 
 int main(void) { return 0; }
