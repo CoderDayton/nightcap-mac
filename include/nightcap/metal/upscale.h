@@ -4,6 +4,7 @@
 #ifndef NIGHTCAP_METAL_UPSCALE_H_
 #define NIGHTCAP_METAL_UPSCALE_H_
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string_view>
@@ -39,6 +40,9 @@ bool SceneSharpening();
 // Render targets the 3D world draws to are made at `percent` of the size the
 // client asks for; 100 makes them at full size. Applies to targets made after.
 void SetSceneRenderScale(int percent);
+// The window's drawable size, which the client sizes its 3D render targets from.
+// Set it whenever the client sizes its layer, before the layer makes a drawable.
+void NoteScreenSize(std::uint32_t width, std::uint32_t height);
 // Reads which of `pack`'s shaders are the clouds', whose sizes follow the render scale.
 void LoadCloudShaders(const std::filesystem::path& pack);
 

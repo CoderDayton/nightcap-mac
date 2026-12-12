@@ -573,6 +573,17 @@ int probe_layer_width(void) {
 
 void probe_layer_resize(int width, int height) { g_layer.drawableSize = (NSSize){width, height}; }
 
+// A private render target the size of the layer, as the client makes the 3D world's.
+void* probe_window_target(void) {
+    MTLTextureDescriptor* t = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:80
+                                                                                 width:640
+                                                                                height:360
+                                                                             mipmapped:NO];
+    t.usage = 1 | 4;
+    t.storageMode = 2;
+    return [device() newTextureWithDescriptor:t];
+}
+
 // A drawable taken before its window closes can still be presented without
 // harm, and the layer gives no more.
 int probe_layer_close(void) {

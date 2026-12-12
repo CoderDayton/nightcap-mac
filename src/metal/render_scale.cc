@@ -94,8 +94,8 @@ TextureRegion MadeRegion(const Texture& texture, TextureRegion region) {
     return region;
 }
 
-void NoteScreenSize(VkExtent2D size) {
-    g_screen.store((static_cast<std::uint64_t>(size.width) << 32) | size.height, std::memory_order_relaxed);
+void NoteScreenSize(std::uint32_t width, std::uint32_t height) {
+    g_screen.store((static_cast<std::uint64_t>(width) << 32) | height, std::memory_order_relaxed);
 }
 
 void LoadCloudShaders(const std::filesystem::path& pack) {

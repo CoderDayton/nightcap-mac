@@ -35,8 +35,6 @@ ScaledTarget FitTarget(const TextureDescriptor& descriptor, VkExtent2D screen, i
 
 std::optional<VkExtent2D> ScaledTargetSize(const TextureDescriptor& descriptor);
 
-void NoteScreenSize(VkExtent2D size);
-
 // `region` in the client's units, as texels of the image `texture` made:
 // outward, clamped to the level.
 TextureRegion MadeRegion(const Texture& texture, TextureRegion region);

@@ -425,7 +425,7 @@ TEST_F(MetalDrawTest, IndexedStripsScissorsAndDepthTests) {
 // The client keeps drawing in the units of the size it asked for; the half-size
 // image gets the same picture, and a copy out resamples it back.
 TEST_F(MetalDrawTest, ScaledTargetsTakeScissorsAndCopiesInTheClientsUnits) {
-    NoteScreenSize({kSize, kSize});
+    NoteScreenSize(kSize, kSize);
     SetSceneRenderScale(50);
     TextureDescriptor asked;
     asked.pixel_format = kRGBA8Unorm;

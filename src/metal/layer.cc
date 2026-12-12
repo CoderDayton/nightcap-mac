@@ -284,7 +284,7 @@ void Layer::Close() {
 }
 
 void Layer::SetDrawableSize(std::uint32_t width, std::uint32_t height) {
-    NoteScreenSize({width, height});
+    NoteScreenSize(width, height);
     const std::lock_guard guard(lock_);
     if (swapchain_ != nullptr) swapchain_->SetPixelSize(width, height);
 }
