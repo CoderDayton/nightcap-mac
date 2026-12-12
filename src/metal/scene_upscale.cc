@@ -473,6 +473,9 @@ Result<void> CommandBuffer::CaptureSolidScene() {
             std::min(static_cast<std::uint32_t>(std::lround(v.width)), scene.area.width),
             std::min(static_cast<std::uint32_t>(std::lround(v.height)), scene.area.height)};
     }
+    // scene.area is in the client's units; a scaled target is smaller.
+    const VkExtent3D image = color.LevelExtent(0);
+    size = {std::min(size.width, image.width), std::min(size.height, image.height)};
     if (size.width == 0 || size.height == 0) return {};
     std::shared_ptr<Texture> opaque;
     {

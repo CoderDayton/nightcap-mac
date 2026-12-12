@@ -717,6 +717,25 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
         source->descriptor().sample_count != target->descriptor().sample_count) {
         return fail("the copy's textures hold different kinds of texel");
     }
+    // A blit converts texel values, so only a copy between textures of one format
+    // keeps Metal's bits, and only a format that can be filtered may be filtered.
+    VkFilter filter = VK_FILTER_NEAREST;
+    if (resample) {
+        if (source->format().format != target->format().format) {
+            return fail("a copy between textures of different formats and scales cannot be resampled");
+        }
+        VkFormatProperties features{};
+        vkGetPhysicalDeviceFormatProperties(state.device->vulkan().physical_device(), source->format().format,
+                                            &features);
+        constexpr VkFormatFeatureFlags kBlit = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+        if ((features.optimalTilingFeatures & kBlit) != kBlit) {
+            return fail("the device cannot resample this texture format for a copy between scales");
+        }
+        if (source->format().aspects == VK_IMAGE_ASPECT_COLOR_BIT &&
+            (features.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0) {
+            filter = VK_FILTER_LINEAR;
+        }
+    }
     if (Recorder* const tape = state.recorder.get()) {
         tape->Call("copyFromTexture:toTexture:", [source = std::move(source), region, target = std::move(target),
                                                   target_origin](CommandBuffer& direct) {
@@ -750,9 +769,8 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
         blit.dstSubresource = copy.dstSubresource;
         blit.dstOffsets[0] = landing.origin;
         blit.dstOffsets[1] = corner(landing.origin, {to.width, to.height, region.size.depth});
-        const bool color = source->format().aspects == VK_IMAGE_ASPECT_COLOR_BIT;
         vkCmdBlitImage(commands, source->image(), state.LayoutOf(*source), target->image(), state.LayoutOf(*target), 1,
-                       &blit, color ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+                       &blit, filter);
     } else {
         vkCmdCopyImage(commands, source->image(), state.LayoutOf(*source), target->image(), state.LayoutOf(*target), 1,
                        &copy);
