@@ -8,7 +8,7 @@ typedef struct objc_class* Class;
 typedef struct objc_object* id;
 
 @interface NSObject {
-  Class isa;
+    Class isa;
 }
 + (id)new;
 - (void)release;
@@ -16,13 +16,13 @@ typedef struct objc_object* id;
 
 // Compiled as one word; the host's is four.
 @interface HostBase : NSObject {
-  char pad[8];
+    char pad[8];
 }
 @end
 
 @interface Derived : HostBase {
-  int tag;
-  long other;
+    int tag;
+    long other;
 }
 - (void)setTag:(int)value;
 - (int)tag;
@@ -32,26 +32,26 @@ typedef struct objc_object* id;
 
 @implementation Derived
 - (void)setTag:(int)value {
-  tag = value;
+    tag = value;
 }
 - (int)tag {
-  return tag;
+    return tag;
 }
 - (long)other {
-  return other;
+    return other;
 }
 - (void)setOther:(long)value {
-  other = value;
+    other = value;
 }
 @end
 
 int probe_slide(void) {
-  Derived* d = [Derived new];
-  [d setTag:5];
-  [d setOther:70000];
-  int ok = [d tag] == 5 && [d other] == 70000;
-  [d release];
-  return ok;
+    Derived* d = [Derived new];
+    [d setTag:5];
+    [d setOther:70000];
+    int ok = [d tag] == 5 && [d other] == 70000;
+    [d release];
+    return ok;
 }
 
 int main(void) { return 0; }

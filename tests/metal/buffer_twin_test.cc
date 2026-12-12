@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "command_fixture.h"
+#include "metal/ao_scale.h"
+#include "metal/bindings.h"
 #include "metal/buffer_twin.h"
 
 namespace nightcap::metal {
@@ -102,6 +104,133 @@ TEST_F(BufferTwinTest, AMarkedWriteReachesTheTwinBeforeTheNextCommands) {
     Write(*managed, 256, 0xB2, 256);
     managed->Modified(256, 256);
     EXPECT_EQ(GpuReads(managed, 256, 256), Filled(0xB2, 256));
+}
+
+// Below 100% the AO image is made smaller, and the shader's positions must cover it, not its top-left part.
+TEST_F(BufferTwinTest, TheAoUpsamplersPositionsCoverItsScaledImage) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    StageBindings kernel;
+    kernel.buffers[1] = {managed, 2048};
+    const float params[4] = {1.0F / 3440, 1.0F / 1360, 1.0F / 3440, 1.0F / 1360};
+    std::memcpy(static_cast<std::byte*>(managed->contents()) + 2048 + kSsaoParamsAt, params, sizeof params);
+    managed->Modified(0, 8192);
+    const auto gpu_float = [&](std::uint64_t offset) {
+        const std::vector<std::uint8_t> bytes = GpuReads(managed, offset, sizeof(float));
+        float value = 0.0F;
+        if (bytes.size() == sizeof value) std::memcpy(&value, bytes.data(), sizeof value);
+        return value;
+    };
+    // Twice: the same constants dispatched again are not scaled again.
+    ScaleAoSize(kernel, 1, {3440, 1360}, {2305, 911});
+    ScaleAoSize(kernel, 1, {3440, 1360}, {2305, 911});
+    const std::uint64_t at = 2048 + kSsaoParamsAt;
+    EXPECT_FLOAT_EQ(gpu_float(at), 1.0F / 2305);
+    EXPECT_FLOAT_EQ(gpu_float(at + 4), 1.0F / 911);
+    EXPECT_FLOAT_EQ(gpu_float(at + 8), 1.0F / 2305);
+    EXPECT_FLOAT_EQ(gpu_float(at + 12), 1.0F / 911);
+}
+
+// AO sizes the client keeps in many blocks are fitted once, never shrunk again.
+TEST_F(BufferTwinTest, SizesKeptInManyBlocksAreFittedOnce) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    auto* const contents = static_cast<std::byte*>(managed->contents());
+    constexpr std::uint64_t kBlocks = 6;
+    constexpr std::uint64_t kStride = 2048;
+    const float ssao[4] = {1.0F / 3440, 1.0F / 1360, 1.0F / 3440, 1.0F / 1360};
+    for (std::uint64_t i = 0; i < kBlocks; ++i) {
+        std::byte* const block = contents + kStride * i;
+        std::memcpy(block + 1536 + kSsaoParamsAt, ssao, sizeof ssao);
+    }
+    for (int frame = 0; frame < 3; ++frame) {
+        for (std::uint64_t i = 0; i < kBlocks; ++i) {
+            StageBindings stage;
+            stage.buffers[1] = {managed, kStride * i + 1536};
+            ScaleAoSize(stage, 1, {3440, 1360}, {2305, 911});
+        }
+    }
+    const auto at = [&](std::uint64_t offset) {
+        float value = 0.0F;
+        std::memcpy(&value, contents + offset, sizeof value);
+        return value;
+    };
+    for (std::uint64_t i = 0; i < kBlocks; ++i) {
+        const std::uint64_t block = kStride * i;
+        EXPECT_FLOAT_EQ(at(block + 1536 + kSsaoParamsAt), 1.0F / 2305) << i;
+        EXPECT_FLOAT_EQ(at(block + 1536 + kSsaoParamsAt + 12), 1.0F / 911) << i;
+    }
+}
+
+// AO steps one texel by 1 / the size asked: on images made smaller each becomes 1 / made, once.
+TEST_F(BufferTwinTest, AoTexelStepsFollowTheImagesMadeSmaller) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    auto* const contents = static_cast<std::byte*>(managed->contents());
+    // CB1 of the depth pass and of a blur, as the client wrote them at 3440x1360.
+    const float depth[12] = {3440, 1360, 1.0F / 3440, 1.0F / 1360, 1, 1, 0, 0, 0, 0, 0, 0};
+    const float blur[12] = {860, 340, 1.0F / 860, 1.0F / 340, 1, 1, 1, 1, 1.0F / 860, 0, 4.50617F, 0};
+    std::memcpy(contents + 1024, depth, sizeof depth);
+    std::memcpy(contents + 4096, blur, sizeof blur);
+    managed->Modified(0, 8192);
+    const AoSize screen{{3440, 1360}, {2305, 911}};
+    const AoSize quarter{{860, 340}, {576, 228}};
+    StageBindings stage;
+    for (int frame = 0; frame < 2; ++frame) {
+        stage.buffers[1] = {managed, 1024};
+        ScaleAoSteps(stage, 1, std::array{quarter, screen});
+        stage.buffers[1] = {managed, 4096};
+        ScaleAoSteps(stage, 1, std::array{quarter});
+    }
+    const auto gpu = [&](std::uint64_t offset) {
+        const std::vector<std::uint8_t> bytes = GpuReads(managed, offset, sizeof(float));
+        float value = 0.0F;
+        if (bytes.size() == sizeof value) std::memcpy(&value, bytes.data(), sizeof value);
+        return value;
+    };
+    EXPECT_FLOAT_EQ(gpu(1024), 3440);
+    EXPECT_FLOAT_EQ(gpu(1024 + kTextureStepAt), 1.0F / 2305);
+    EXPECT_FLOAT_EQ(gpu(1024 + kTextureStepAt + 4), 1.0F / 911);
+    EXPECT_FLOAT_EQ(gpu(4096), 860);
+    EXPECT_FLOAT_EQ(gpu(4096 + kTextureStepAt), 1.0F / 576);
+    EXPECT_FLOAT_EQ(gpu(4096 + kTextureStepAt + 4), 1.0F / 228);
+    EXPECT_FLOAT_EQ(gpu(4096 + kSsaoParamsAt), 1.0F / 576);
+    EXPECT_FLOAT_EQ(gpu(4096 + kSsaoParamsAt + 4), 0);
+    EXPECT_FLOAT_EQ(gpu(4096 + kSsaoParamsAt + 8), 4.50617F);
+    EXPECT_FLOAT_EQ(gpu(4096 + 16), 1);
+}
+
+// At 50% the screen's made size is the half image's asked size: a step fitted
+// to the screen must not be taken for the half image's and fitted again.
+TEST_F(BufferTwinTest, AnAoStepFittedAtHalfScaleIsNotFittedAgain) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    auto* const contents = static_cast<std::byte*>(managed->contents());
+    const float depth[12] = {3440, 1360, 1.0F / 3440, 1.0F / 1360, 1, 1, 0, 0, 0, 0, 0, 0};
+    // A half-size pass's own step, which is the screen's fitted value.
+    const float own[12] = {1720, 680, 1.0F / 1720, 1.0F / 680, 1, 1, 0, 0, 0, 0, 0, 0};
+    std::memcpy(contents + 1024, depth, sizeof depth);
+    std::memcpy(contents + 4096, own, sizeof own);
+    managed->Modified(0, 8192);
+    const AoSize screen{{3440, 1360}, {1720, 680}};
+    const AoSize half{{1720, 680}, {860, 340}};
+    StageBindings stage;
+    for (int frame = 0; frame < 2; ++frame) {
+        stage.buffers[1] = {managed, 1024};
+        ScaleAoSteps(stage, 1, std::array{half, screen});
+        stage.buffers[1] = {managed, 4096};
+        ScaleAoSteps(stage, 1, std::array{screen, half});
+    }
+    const auto gpu = [&](std::uint64_t offset) {
+        const std::vector<std::uint8_t> bytes = GpuReads(managed, offset, sizeof(float));
+        float value = 0.0F;
+        if (bytes.size() == sizeof value) std::memcpy(&value, bytes.data(), sizeof value);
+        return value;
+    };
+    EXPECT_FLOAT_EQ(gpu(1024 + kTextureStepAt), 1.0F / 1720);
+    EXPECT_FLOAT_EQ(gpu(1024 + kTextureStepAt + 4), 1.0F / 680);
+    EXPECT_FLOAT_EQ(gpu(4096 + kTextureStepAt), 1.0F / 860);
+    EXPECT_FLOAT_EQ(gpu(4096 + kTextureStepAt + 4), 1.0F / 340);
 }
 
 TEST_F(BufferTwinTest, AnUnmarkedWriteStaysOnTheHostAsOnAMacWithItsOwnVideoMemory) {

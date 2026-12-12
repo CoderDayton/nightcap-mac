@@ -74,7 +74,7 @@ protected:
 
     // Play, then the game window shows.
     void PlayUntilShown(Backend& backend) {
-        backend.launch()->play(false);
+        backend.launch()->play();
         ASSERT_TRUE(backend.launch()->starting());
         backend.launch()->Shown();
     }

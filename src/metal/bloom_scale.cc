@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -58,7 +59,8 @@ std::string_view NameAt(std::span<const std::byte> pack, std::size_t at) {
     return {text, strnlen(text, kNameLength)};
 }
 
-// The file stays mapped: the fingerprints are taken once, at start.
+}
+
 std::span<const std::byte> MapFile(const std::filesystem::path& path) {
     const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) return {};
@@ -70,8 +72,6 @@ std::span<const std::byte> MapFile(const std::filesystem::path& path) {
     close(fd);
     if (data == MAP_FAILED) return {};
     return {static_cast<const std::byte*>(data), static_cast<std::size_t>(info.st_size)};
-}
-
 }
 
 Result<std::vector<PackShader>> ReadShaderPack(std::span<const std::byte> pack,
@@ -126,6 +126,10 @@ float ScaleOnce(BloomMemo& memo, std::byte* at, float strength) {
         if (written.at == at) slot = &written;
     }
     if (slot != nullptr && slot->value == now) return now;
+    // Past the memo's places, a value it wrote itself is still not scaled again.
+    for (const BloomMemo::Written& written : memo.written) {
+        if (written.at != nullptr && written.value == now) return now;
+    }
     if (slot == nullptr) {
         slot = &memo.written[memo.next];
         memo.next = (memo.next + 1) % memo.written.size();
@@ -134,6 +138,17 @@ float ScaleOnce(BloomMemo& memo, std::byte* at, float strength) {
     std::memcpy(at, &scaled, sizeof scaled);
     *slot = {at, scaled};
     return scaled;
+}
+
+Fit FitInverseSize(std::byte* at, float k, std::uint32_t asked, std::uint32_t made) {
+    float now = 0.0F;
+    std::memcpy(&now, at, sizeof now);
+    const auto near = [k](float value) { return std::abs(value - k) <= k * 1e-3F; };
+    if (near(now * static_cast<float>(made))) return Fit::kAlready;
+    if (!near(now * static_cast<float>(asked))) return Fit::kUnknown;
+    const float fitted = k / static_cast<float>(made);
+    std::memcpy(at, &fitted, sizeof fitted);
+    return Fit::kFitted;
 }
 
 float RaiseThreshold(std::byte* at, float floor) {
@@ -176,6 +191,9 @@ void ScaleBloom(const StageBindings& fragment, std::uint32_t slot) {
     const float floor = g_threshold.load(std::memory_order_relaxed);
     const float drawn = strength < 1.0F ? ScaleOnce(g_memo, params + kIntensityAt, strength) : intensity;
     const float above = floor > 0.0F ? RaiseThreshold(params + kThresholdAt, floor) : threshold;
+    if (drawn != intensity || above != threshold) {
+        bound.buffer->Modified(bound.offset + kIntensityAt, 2 * sizeof(float));
+    }
     static std::atomic<bool> told{false};
     if ((drawn != intensity || above != threshold) && !told.exchange(true)) {
         std::fprintf(stderr, "[bloom] the game's bloom intensity %.3f and threshold %.3f are drawn as %.3f and %.3f\n",
@@ -185,6 +203,7 @@ void ScaleBloom(const StageBindings& fragment, std::uint32_t slot) {
 
 void SetBloom(int percent, int threshold_percent, const std::filesystem::path& pack) {
     if (percent >= 100 && threshold_percent <= 0) return;
+    // Stays mapped: the fingerprints are taken once, at start.
     const std::span<const std::byte> data = MapFile(pack);
     if (data.empty()) {
         std::fprintf(stderr, "[bloom] could not read %s; bloom stays as the game sets it\n", pack.c_str());

@@ -24,9 +24,6 @@
 #include "bridge/desktop.h"
 #include "bridge/fflags/controller.h"
 #include "bridge/file_watch.h"
-#include "bridge/fleasion_controller.h"
-#include "bridge/replacements_controller.h"
-#include "bridge/font_controller.h"
 #include "bridge/launch_controller.h"
 #include "bridge/links_controller.h"
 #include "bridge/nightcap_updates_controller.h"
@@ -35,26 +32,19 @@
 #include "bridge/restart_controller.h"
 #include "bridge/search_index.h"
 #include "bridge/servers_controller.h"
-#include "bridge/sky_controller.h"
 #include "bridge/storage_controller.h"
 #include "bridge/updates_controller.h"
 #include "bridge/worker.h"
 #include "nightcap/runtime/env.h"
-#include "nightcap/vr/runtime_choice.h"
 
 namespace nightcap::ui {
 
 struct BackendOptions {
     settings::ConfigEditorOptions config;
     settings::FFlagsFiles fflags;
-    settings::SkyPaths sky;
     settings::CachePaths cache;
-    settings::FleasionProbe fleasion;
     std::filesystem::path config_root;
-    std::filesystem::path font_dir;
-    std::filesystem::path replacements_dir;
     std::filesystem::path logs_root;
-    std::filesystem::path texture_overrides;
     std::filesystem::path data_root;
     std::filesystem::path server_history;
     // The game's saved Roblox sign-in; empty keeps share links from joining.
@@ -79,10 +69,6 @@ struct BackendOptions {
     std::filesystem::path restart_program;
     // A start that opened the launcher to update Roblox first; it runs once Roblox can join games.
     std::vector<std::string> pending_join;
-    // Where to look for an OpenXR runtime; nullopt skips the check.
-    std::optional<vr::RuntimePlaces> vr_places;
-    std::optional<std::string> vr_runtime_forced;
-    std::optional<std::string> vr_runtime_env;
     std::shared_ptr<settings::AudioDeviceSource> audio;
     std::shared_ptr<settings::GpuSource> gpus;
     bool watch_files = true;
@@ -97,10 +83,6 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::ConfigController* config READ config CONSTANT)
     Q_PROPERTY(nightcap::ui::RecordList* pages READ pages CONSTANT)
     Q_PROPERTY(nightcap::ui::FFlagsController* fflags READ fflags CONSTANT)
-    Q_PROPERTY(nightcap::ui::SkyController* sky READ sky CONSTANT)
-    Q_PROPERTY(nightcap::ui::FontController* font READ font CONSTANT)
-    Q_PROPERTY(nightcap::ui::ReplacementsController* replacements READ replacements CONSTANT)
-    Q_PROPERTY(nightcap::ui::FleasionController* fleasion READ fleasion CONSTANT)
     Q_PROPERTY(nightcap::ui::AudioController* audio READ audio CONSTANT)
     Q_PROPERTY(nightcap::ui::GpuController* gpus READ gpus CONSTANT)
     Q_PROPERTY(nightcap::ui::StorageController* storage READ storage CONSTANT)
@@ -128,10 +110,6 @@ public:
     ConfigController* config() const { return config_; }
     RecordList* pages() const { return pages_; }
     FFlagsController* fflags() const { return fflags_; }
-    SkyController* sky() const { return sky_; }
-    FontController* font() const { return font_; }
-    ReplacementsController* replacements() const { return replacements_; }
-    FleasionController* fleasion() const { return fleasion_; }
     AudioController* audio() const { return audio_; }
     GpuController* gpus() const { return gpus_; }
     StorageController* storage() const { return storage_; }
@@ -178,14 +156,12 @@ signals:
 
 private:
     void OnAction(const QString& key);
-    void CheckVrRuntime();
     void SetStatus(const QString& status, bool undo);
     QString Stored(const char* key) const;
     bool StoredBool(const char* key) const;
     void AutoUpdate();
     bool TryInstallNightcap();
     void JoinIfReady();
-    bool RestartIntoJoin();
     void OnGameShown();
     void CheckGameEnd();
     bool LeaveLauncherWaiting();
@@ -196,10 +172,6 @@ private:
     ConfigController* config_;
     RecordList* pages_;
     FFlagsController* fflags_;
-    SkyController* sky_;
-    FontController* font_;
-    ReplacementsController* replacements_;
-    FleasionController* fleasion_;
     AudioController* audio_;
     GpuController* gpus_;
     StorageController* storage_;

@@ -3,31 +3,6 @@
 
 find_package(Threads REQUIRED)
 find_package(nlohmann_json REQUIRED)
-add_library(nightcap_custom_font STATIC custom_font.cc)
-add_library(Nightcap::CustomFont ALIAS nightcap_custom_font)
-target_include_directories(nightcap_custom_font PUBLIC "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(nightcap_custom_font
-  PRIVATE Nightcap::RuntimeSupport nlohmann_json::nlohmann_json Nightcap::CompileOptions)
-
-find_package(PNG QUIET)
-if(TARGET PNG::PNG)
-  add_library(nightcap_texture_override STATIC
-    texture_override/bc_decode.cc
-    texture_override/catalog.cc
-    texture_override/dds_io.cc
-    texture_override/dump_worker.cc
-    texture_override/png_io.cc
-    texture_override/resample.cc
-    texture_override/session.cc)
-  add_library(Nightcap::TextureOverride ALIAS nightcap_texture_override)
-  target_include_directories(nightcap_texture_override PUBLIC "${PROJECT_SOURCE_DIR}/include")
-  target_link_libraries(nightcap_texture_override
-    PUBLIC Threads::Threads
-    PRIVATE PNG::PNG Nightcap::CompileOptions)
-else()
-  message(STATUS "Nightcap: texture overrides need libpng; not built")
-endif()
-
 add_library(nightcap_graphics STATIC present_mode_policy.cc overlay_source.cc pacing.cc)
 add_library(Nightcap::Graphics ALIAS nightcap_graphics)
 target_include_directories(nightcap_graphics PUBLIC "${PROJECT_SOURCE_DIR}/include")

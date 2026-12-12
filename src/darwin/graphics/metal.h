@@ -33,7 +33,6 @@ namespace nightcap::darwin::mtl {
 fnd::Id shared_device();
 fnd::Id made_shared_device();
 void forget_device_failure_for_testing();
-void texture_overrides_new_frame();
 
 void add_layer_methods(fnd::Builder& metal_layer);
 // Before a backend window is destroyed: its Metal layers let go of it.
@@ -108,14 +107,9 @@ fnd::Builder descriptor_class(const char* name, void (*destroy)(fnd::Id, fnd::Se
 std::shared_ptr<metal::Device> device_of(fnd::Id device);
 std::shared_ptr<metal::Texture> texture_of(fnd::Id texture);
 const std::shared_ptr<metal::Texture>* plain_texture_of(fnd::Id texture);
-std::shared_ptr<metal::Texture> game_texture_of(fnd::Id texture);
 const std::shared_ptr<metal::Buffer>& buffer_of(fnd::Id buffer);
 // An MTLTexture the caller owns.
 fnd::Id new_texture(fnd::Id device, std::shared_ptr<metal::Texture> texture);
-
-void note_blit_upload(fnd::Id texture, std::uint64_t slice, std::uint64_t level, Triple origin, Triple size,
-                      const std::shared_ptr<metal::Buffer>& source, std::uint64_t offset, std::uint64_t bytes_per_row,
-                      metal::CommandBuffer& commands);
 
 // MTLOrigin and MTLSize as a copy region. Values no texture could have
 // stay out of range, so the copy is refused, not wrapped.

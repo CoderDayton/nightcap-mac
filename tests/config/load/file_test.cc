@@ -151,6 +151,41 @@ TEST(ConfigLoadTest, ASavedFrameGenerationSettingIsRetired) {
     EXPECT_TRUE(Says(loaded.ignored[0].reason, "no longer used"));
 }
 
+TEST(ConfigLoadTest, SavedFleasionSettingsAreRetired) {
+    const LoadResult loaded = Text(R"yaml(
+version: 1
+integrations:
+  fleasion:
+    enabled: true
+    proxy_mode: env
+    proxy_port: 58443
+    clear_cache_on_launch: true
+    ca_certificate: /home/u/.config/Fleasion/proxy_ca/ca.crt
+  discord_rpc:
+    enabled: false
+)yaml");
+    ASSERT_TRUE(loaded) << loaded.error;
+    EXPECT_FALSE(loaded.settings.discord_rpc.enabled);
+    EXPECT_FALSE(EffectiveProxy(loaded.settings).has_value());
+    EXPECT_EQ(IgnoredKeys(loaded), (std::vector<std::string>{
+                                       "integrations.fleasion.ca_certificate",
+                                       "integrations.fleasion.clear_cache_on_launch", "integrations.fleasion.enabled",
+                                       "integrations.fleasion.proxy_mode", "integrations.fleasion.proxy_port"}));
+    for (const auto& ignored : loaded.ignored) EXPECT_TRUE(ignored.retired) << ignored.key;
+}
+
+TEST(ConfigLoadTest, TheOldCustomAssetKeysAreDroppedQuietly) {
+    const LoadResult loaded = Text(R"yaml(
+version: 1
+assets:
+  overlay: false
+  texture_overrides: true
+)yaml");
+    ASSERT_TRUE(loaded) << loaded.error;
+    EXPECT_EQ(IgnoredKeys(loaded), (std::vector<std::string>{"assets.overlay", "assets.texture_overrides"}));
+    for (const auto& ignored : loaded.ignored) EXPECT_TRUE(ignored.retired) << ignored.key;
+}
+
 TEST(ConfigLoadTest, LoadsTypedSettings) {
     const LoadResult loaded = Text(R"yaml(
 version: 1
@@ -160,9 +195,6 @@ graphics:
   frame_rate_limit: unlimited
   present_mode: mailbox
   gpu: AMD Radeon 780M
-assets:
-  overlay: false
-  texture_overrides: false
 performance:
   gamemode: off
   mangohud: true
@@ -185,8 +217,6 @@ network:
     EXPECT_EQ(settings.graphics.frame_rate_limit.mode, FrameRateLimit::Mode::kUnlimited);
     EXPECT_EQ(settings.graphics.present_mode, PresentMode::kMailbox);
     EXPECT_EQ(settings.graphics.gpu, "AMD Radeon 780M");
-    EXPECT_FALSE(settings.assets.overlay);
-    EXPECT_FALSE(settings.assets.texture_overrides);
     EXPECT_EQ(settings.performance.gamemode, GameMode::kOff);
     EXPECT_TRUE(settings.performance.mangohud);
     EXPECT_EQ(settings.audio.output_device, "Speakers (USB)");

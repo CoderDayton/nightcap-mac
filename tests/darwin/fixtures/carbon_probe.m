@@ -13,7 +13,7 @@ typedef const struct __CFString* CFStringRef;
 #define nil ((id)0)
 
 @interface NSObject {
-  Class isa;
+    Class isa;
 }
 - (BOOL)isEqual:(id)other;
 @end
@@ -37,19 +37,19 @@ extern int KBGetLayoutType(short keyboardType);
 extern void CFRelease(CFTypeRef object);
 
 int probe_language_is_english(void) {
-  TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
-  NSArray* languages = (NSArray*)TISGetInputSourceProperty(source, kTISPropertyInputSourceLanguages);
-  int ok = [languages count] == 1 && [[languages objectAtIndex:0] isEqual:@"en"];
-  CFRelease(source);
-  return ok;
+    TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
+    NSArray* languages = (NSArray*)TISGetInputSourceProperty(source, kTISPropertyInputSourceLanguages);
+    int ok = [languages count] == 1 && [[languages objectAtIndex:0] isEqual:@"en"];
+    CFRelease(source);
+    return ok;
 }
 
 int probe_layout_data_length(void) {
-  TISInputSourceRef source = TISCopyCurrentKeyboardLayoutInputSource();
-  NSData* data = (NSData*)TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
-  int length = (int)[data length];
-  CFRelease(source);
-  return length;
+    TISInputSourceRef source = TISCopyCurrentKeyboardLayoutInputSource();
+    NSData* data = (NSData*)TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+    int length = (int)[data length];
+    CFRelease(source);
+    return length;
 }
 
 int probe_missing_source_property(void) { return TISGetInputSourceProperty(0, kTISPropertyInputSourceLanguages) == 0; }

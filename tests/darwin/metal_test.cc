@@ -12,20 +12,9 @@
 #include "probe_image.h"
 #include "test_backends.h"
 
-#if NIGHTCAP_TEST_TEXTURE_OVERRIDES
-#include <unistd.h>
-
-#include <atomic>
-#include <chrono>
-#include <thread>
-#include <vector>
-
-#include "catalog.h"
+#if NIGHTCAP_HAVE_METAL
 #include "graphics/metal.h"
-#include "nightcap/darwin/texture_overrides.h"
-#include "nightcap/graphics/texture_override.h"
 #include "nightcap/metal/resources.h"
-#include "png_io.h"
 #endif
 
 #if NIGHTCAP_TEST_ASSEMBLES_SHADERS
@@ -141,64 +130,30 @@ TEST_F(DarwinMetal, LayerGivesDrawablesOfItsWindowAndFollowsItsSize) {
     EXPECT_EQ(call("_probe_layer_close"), 1);
 }
 
+#if NIGHTCAP_HAVE_METAL
+// The client sizes the layer and makes its targets before it asks for the first drawable.
+TEST_F(DarwinMetal, TargetsMadeBeforeTheFirstFrameFollowTheRenderScale) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    const auto make = probe<void* (*)()>(linker_, "_probe_window_target");
+    ASSERT_NE(make, nullptr);
+    set_metal_render_scale(50);
+    const std::shared_ptr<metal::Texture> texture = mtl::texture_of(static_cast<fnd::Id>(make()));
+    set_metal_render_scale(100);
+    ASSERT_NE(texture, nullptr);
+    EXPECT_EQ(texture->asked().width, 640U);
+    EXPECT_EQ(texture->descriptor().width, 320U);
+    EXPECT_EQ(texture->descriptor().height, 180U);
+}
+#endif
+
 TEST_F(DarwinMetal, TimedPresentsWaitForTheirTimeAndReportWhenTheyWereShown) {
     LoadWithGpu();
     if (IsSkipped()) return;
     ASSERT_EQ(call("_probe_layer_setup"), 1);
     EXPECT_EQ(call("_probe_layer_timed"), 1);
 }
-
-#if NIGHTCAP_TEST_TEXTURE_OVERRIDES
-TEST_F(DarwinMetal, TextureOverrideReplacesWhatIsDrawnAndKeepsTheGameTexture) {
-    LoadWithGpu();
-    if (IsSkipped()) return;
-    const std::filesystem::path dir =
-        std::filesystem::temp_directory_path() / ("nightcap-metal-override-" + std::to_string(::getpid()));
-    std::filesystem::create_directories(dir);
-    std::vector<std::uint8_t> level(64);
-    for (std::size_t i = 0; i < level.size(); ++i) level[i] = static_cast<std::uint8_t>(i * 3 + 1);
-    const graphics::OverrideKey key{graphics::texture::HashBytes(level.data(), level.size()), 4, 4};
-    graphics::RgbaImage png{8, 8, std::vector<std::uint8_t>(8 * 8 * 4, 77)};
-    ASSERT_TRUE(graphics::texture::WritePng(dir / graphics::texture::OverrideFileName(key), png));
-    auto overrides = std::make_shared<graphics::TextureOverrides>(dir, std::filesystem::path());
-    set_texture_overrides(overrides);
-
-    std::atomic<fnd::Id> watched{nullptr};
-    std::atomic<bool> done{false};
-    std::vector<std::thread> readers;
-    for (int i = 0; i < 2; ++i) {
-        readers.emplace_back([&] {
-            while (!done.load()) {
-                if (fnd::Id id = watched.load()) (void)mtl::texture_of(id);
-            }
-        });
-    }
-    const auto upload = probe<void* (*)()>(linker_, "_probe_override_upload");
-    ASSERT_NE(upload, nullptr);
-    const auto texture = static_cast<fnd::Id>(upload());
-    ASSERT_NE(texture, nullptr);
-    watched.store(texture);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (mtl::texture_of(texture) == mtl::game_texture_of(texture) && std::chrono::steady_clock::now() < deadline) {
-        overrides->WaitIdle();
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    done.store(true);
-    for (std::thread& reader : readers) reader.join();
-
-    const std::shared_ptr<metal::Texture> shown = mtl::texture_of(texture);
-    const std::shared_ptr<metal::Texture> game = mtl::game_texture_of(texture);
-    ASSERT_NE(shown, game);
-    EXPECT_EQ(shown->descriptor().width, 8U);
-    EXPECT_EQ(shown->descriptor().mip_levels, 4U);
-    EXPECT_EQ(shown->descriptor().pixel_format, 70U);
-    EXPECT_EQ(game->descriptor().width, 4U);
-    EXPECT_EQ(call("_probe_override_readback"), 1);
-    probe<void (*)()>(linker_, "_probe_override_release")();
-    set_texture_overrides(nullptr);
-    std::filesystem::remove_all(dir);
-}
-#endif
 
 #if NIGHTCAP_TEST_ASSEMBLES_SHADERS
 std::vector<std::byte> Metallib(const char* text, air::Stage stage) {
@@ -223,36 +178,6 @@ TEST_F(DarwinMetal, LibrariesPipelinesDrawsAndDispatches) {
     EXPECT_EQ(compute(kernel.data(), kernel.size()), 1);
 }
 
-#if NIGHTCAP_TEST_TEXTURE_OVERRIDES
-TEST_F(DarwinMetal, FirstDrawAfterAnUploadSamplesTheOverride) {
-    LoadWithGpu();
-    if (IsSkipped()) return;
-    const std::filesystem::path dir =
-        std::filesystem::temp_directory_path() / ("nightcap-metal-first-draw-" + std::to_string(::getpid()));
-    std::filesystem::create_directories(dir);
-    std::vector<std::uint8_t> level(64);
-    for (std::size_t i = 0; i < level.size(); ++i) level[i] = static_cast<std::uint8_t>(i * 3 + 1);
-    const graphics::OverrideKey key{graphics::texture::HashBytes(level.data(), level.size()), 4, 4};
-    graphics::RgbaImage png{8, 8, std::vector<std::uint8_t>(8 * 8 * 4, 77)};
-    ASSERT_TRUE(graphics::texture::WritePng(dir / graphics::texture::OverrideFileName(key), png));
-    graphics::TextureOverrideOptions options;
-    options.prefetch = false;
-    options.first_use_wait_per_frame = std::chrono::seconds(5);
-    auto overrides = std::make_shared<graphics::TextureOverrides>(dir, std::filesystem::path(), options);
-    set_texture_overrides(overrides);
-    const std::vector<std::byte> vertex = Metallib(metal::kVertexShader, air::Stage::kVertex);
-    const std::vector<std::byte> fragment = Metallib(metal::kTextureFragmentShader, air::Stage::kFragment);
-    const auto draw =
-        probe<int (*)(const void*, std::size_t, const void*, std::size_t)>(linker_, "_probe_override_first_draw");
-    ASSERT_NE(draw, nullptr);
-    EXPECT_EQ(draw(vertex.data(), vertex.size(), fragment.data(), fragment.size()), 77);
-    const graphics::FirstUseStats stats = overrides->first_use_stats();
-    EXPECT_EQ(stats.timeouts, 0U);
-    overrides->WaitIdle();
-    set_texture_overrides(nullptr);
-    std::filesystem::remove_all(dir);
-}
-#endif
 #endif
 
 }

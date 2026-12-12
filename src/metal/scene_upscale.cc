@@ -35,11 +35,6 @@ std::function<void()> g_give_up;
 std::mutex g_skipped_lock;
 std::string g_skipped;
 
-// Scaled 3D passes shown by the client's own stretch, in a row, before the
-// scale goes back to 100%: a few seconds of play, so a slow first frame or
-// a loading screen does not end it.
-constexpr std::uint32_t kGiveUpAfter = 600;
-
 // The client's per-frame shader constants ("Globals"): its vertex shaders
 // take them at buffer 0, a block whose first matrix is the camera's
 // view-projection, with the camera's position at byte 176. It was 976 bytes
@@ -157,8 +152,8 @@ std::string DescribeDraw(const CameraMiss& miss) {
         }
     }
     if (miss.first_length == 0) return out + "; slot 0 unbound";
-    return out + "; slot 0 " + std::to_string(miss.first_length) + " bytes at " + std::to_string(miss.first_offset) +
-           (miss.first_private ? ", private" : "");
+    // No offset: it moves every frame, and Skipped() logs only a changed reason.
+    return out + "; slot 0 " + std::to_string(miss.first_length) + " bytes" + (miss.first_private ? ", private" : "");
 }
 
 std::optional<upscale::Camera> ReadCamera(const RenderPipeline& pipeline, const StageBindings& vertex,
@@ -170,7 +165,6 @@ std::optional<upscale::Camera> ReadCamera(const RenderPipeline& pipeline, const 
         miss.first_function = pipeline.descriptor().vertex;
         if (bound.buffer != nullptr) {
             miss.first_length = bound.buffer->length();
-            miss.first_offset = bound.offset;
             miss.first_private = bound.buffer->contents() == nullptr;
         }
     }
@@ -271,6 +265,7 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
             frame_scene_.reset();
             last_opaque_copies_ = std::exchange(opaque_copies_, 0);
         }
+        if (!pass.upscaled && takeover_.FrameShown(pass.largest_target)) GiveUp();
         if (!pass.upscaled && pass.first_sampled.width != 0 && (SceneUpscaling() || SceneSharpening() || SceneSmaa())) {
             // Jitter only helps a frame the upscaler shows; the client's stretch would shake.
             engaged_.store(false, std::memory_order_relaxed);
@@ -285,11 +280,8 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
     const bool scaled = Smaller(pass.drawn, pass.area);
     const bool full_size = SceneSharpening() || SceneAntiAliasing() || SceneSmaa();
     if (scaled == full_size) return;
-    // Only frames that drew the 3D world count: menus and loading screens
-    // are scaled too, and have nothing for the upscaler.
-    if (scaled && pass.camera && scaled_since_swap_.fetch_add(1, std::memory_order_relaxed) + 1 == kGiveUpAfter) {
-        GiveUp();
-    }
+    // Menus are scaled too, but have no camera.
+    if (scaled && pass.camera) takeover_.SceneDrawn(pass.drawn);
     const std::lock_guard guard(lock_);
     if (!scaled && !Same(pass.area, screen_area_)) return;
     bool kept = false;
@@ -408,7 +400,7 @@ Result<std::shared_ptr<Texture>> SceneUpscaler::Shown(const std::shared_ptr<Devi
     descriptor.height = size.height;
     descriptor.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
     descriptor.storage = StorageMode::kPrivate;
-    NIGHTCAP_TRY(made, Texture::Create(device, descriptor));
+    NIGHTCAP_TRY(made, Texture::Create(device, descriptor, true));
     shown_ = std::move(made);
     std::fprintf(stderr, "[upscale] %s shows its result through the client's own draw, from a %ux%u image\n",
                  SceneEffectName(), size.width, size.height);
@@ -480,6 +472,9 @@ Result<void> CommandBuffer::CaptureSolidScene() {
             std::min(static_cast<std::uint32_t>(std::lround(v.width)), scene.area.width),
             std::min(static_cast<std::uint32_t>(std::lround(v.height)), scene.area.height)};
     }
+    // scene.area is in the client's units; a scaled target is smaller.
+    const VkExtent3D image = color.LevelExtent(0);
+    size = {std::min(size.width, image.width), std::min(size.height, image.height)};
     if (size.width == 0 || size.height == 0) return {};
     std::shared_ptr<Texture> opaque;
     {
@@ -562,9 +557,9 @@ SceneMatch SceneUpscaler::Candidates() {
     return out;
 }
 
-bool SceneMatch::Fits(const Texture* texture, VkExtent2D size) const {
+bool SceneMatch::Fits(const Texture* texture) const {
     if (!any) return false;
-    if (Same(size, area)) return true;
+    if (Same(texture->asked(), area)) return true;
     for (const Texture* candidate : textures) {
         if (candidate == texture) return true;
     }
@@ -623,7 +618,7 @@ Result<std::shared_ptr<Texture>> SceneUpscaler::Smoothed(const std::shared_ptr<D
     descriptor.height = size.height;
     descriptor.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
     descriptor.storage = StorageMode::kPrivate;
-    NIGHTCAP_TRY(made, Texture::Create(device, descriptor));
+    NIGHTCAP_TRY(made, Texture::Create(device, descriptor, true));
     smoothed_ = std::move(made);
     return smoothed_;
 }
@@ -660,13 +655,17 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     const VkExtent3D level = source->LevelExtent(0);
     const VkExtent2D size{level.width, level.height};
     if (scene.first_sampled.width == 0) scene.first_sampled = size;
+    if ((source->descriptor().usage & kTextureUsageRenderTarget) != 0) {
+        scene.largest_target = {
+            std::max(scene.largest_target.width, size.width), std::max(scene.largest_target.height, size.height)};
+    }
     // One lock a screen pass; then only the draw that can be the scene's takes it.
     if (!scene.match) scene.match = upscaler.Candidates();
-    if (!scene.match->Fits(source.get(), size)) return nullptr;
+    if (!scene.match->Fits(source.get())) return nullptr;
     const std::optional<VkExtent2D> drawn = upscaler.Drawn(*source);
     std::optional<SceneUpscaler::Scene> frame = drawn ? upscaler.SceneOf(*drawn) : std::nullopt;
     // Post-processing can fill all of a target the scene drew part of.
-    if (!frame) frame = upscaler.SceneSized(size);
+    if (!frame) frame = upscaler.SceneSized(source->asked());
     if (!frame) return nullptr;
     const VkExtent2D render = frame->extent;
     const Viewport& v = state.render.viewport;

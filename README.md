@@ -43,7 +43,7 @@ first launch.
 - **Roblox's macOS client.** The same build Mac players run, without
   emulation.
 - **Always up to date.** Nightcap downloads Roblox for you and keeps it
-  current. If an update goes wrong, it goes back to the last build that worked.
+  current, always on Roblox's newest build.
 - **Server history.** The launcher keeps the servers you played on, checks
   which still run and rejoins them the way you first joined, private servers
   included. Paste a roblox.com link or place ID to join any game.
@@ -51,17 +51,11 @@ first launch.
   at full size; menus and text stay sharp. Without an upscaler, TAA smooths
   edges, and SA-RCAS sharpening works either way. See
   [Performance](docs/PERFORMANCE.md).
-- **Custom assets.** Import sky packs, swap Roblox's fonts, cursors and
-  character sounds for your own, and replace textures.
 - **FFlag editor.** Each known flag says what it does, dropped flags are
   marked, and sets of flags save as presets.
-- **Fleasion support** through a proxy or the hosts file.
 - **Overlays** for frame rate, ping and the server's location.
 - **Discord** shows the game you're playing, with a join button for public
   servers.
-- **VR** in any OpenXR headset (SteamVR, Monado, WiVRn, ALVR), through
-  Roblox's own VR support. Start it with Play in VR in the launcher; the game
-  window shows the left eye while you play. See [VR](docs/VR.md).
 
 ## Install
 
@@ -191,7 +185,7 @@ website skips it and starts the game.
 - **Servers**: up to `launcher.server_history` past servers with their game
   icons and whether each still runs, plus a box that joins any game by place
   ID or roblox.com link.
-- **Play** and **Play in VR** sit at the bottom of every page. "Skip
+- **Play** sits at the bottom of every page. "Skip
   launcher" opens the game directly from then on, and `launcher.after_play`
   keeps the launcher open, hides it to the tray or closes it once the game
   shows. `launcher.reopen_after_game` brings it back when the game closes.
@@ -217,15 +211,13 @@ the rest apply the next time Nightcap starts. To edit the file by hand, see
   folder names and links removed. It's never uploaded. A crash during play
   also opens a dialog with the error and a button to the bundle; one after you
   quit doesn't.
-- If a Roblox update breaks something, `nightcap-updater rollback` goes back to
-  the previous build.
 - Ask on [Discord](https://discord.gg/DbAUG9hBFU).
 
 ## Docs
 
 - [Configuration](docs/CONFIGURATION.md): every setting, variable and command
 - [FFlags](docs/FFLAGS.md): Roblox's hidden settings
-- [VR](docs/VR.md): playing in an OpenXR headset
+- [VR](docs/VR.md): playing in an OpenXR headset (off in this version)
 - [Performance](docs/PERFORMANCE.md): what the upscalers cost and gain, and how to measure them
 - [Privacy](docs/PRIVACY.md): what Nightcap stores and what it connects to
 - [Contributing](CONTRIBUTING.md): building, the code map and code rules

@@ -30,37 +30,11 @@ target_link_libraries(settings_services_test PRIVATE
   Nightcap::Settings Nightcap::Instance Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(settings_services_test)
 
-add_executable(settings_replacements_test settings/replacements_test.cc)
-target_link_libraries(settings_replacements_test PRIVATE
-  Nightcap::Replacements Nightcap::CompileOptions GTest::gtest_main)
-gtest_discover_tests(settings_replacements_test)
-
 if(TARGET Nightcap::SettingsGpus)
   add_executable(settings_gpus_test settings/vulkan_gpus_test.cc)
   target_link_libraries(settings_gpus_test PRIVATE
     Nightcap::SettingsGpus Nightcap::CompileOptions GTest::gtest_main)
   gtest_discover_tests(settings_gpus_test)
-endif()
-
-if(TARGET Nightcap::SettingsFont)
-  add_executable(settings_font_test settings/font_test.cc)
-  target_link_libraries(settings_font_test PRIVATE
-    Nightcap::SettingsFont Nightcap::CompileOptions GTest::gtest_main)
-  gtest_discover_tests(settings_font_test)
-endif()
-
-if(TARGET Nightcap::SettingsSky)
-  pkg_check_modules(MINIZIP REQUIRED IMPORTED_TARGET minizip)
-  add_executable(settings_sky_test
-    settings/sky_pick_test.cc
-    settings/sky_store_test.cc
-    settings/sky_import_test.cc
-    settings/sky_crash_test.cc
-    settings/sky_preview_test.cc)
-  target_include_directories(settings_sky_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
-  target_link_libraries(settings_sky_test PRIVATE
-    Nightcap::SettingsSky Nightcap::TextureOverride PkgConfig::MINIZIP Nightcap::CompileOptions GTest::gtest_main)
-  gtest_discover_tests(settings_sky_test)
 endif()
 
 if(TARGET Nightcap::SettingsUpdates)

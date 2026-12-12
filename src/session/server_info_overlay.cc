@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cerrno>
@@ -26,6 +27,7 @@
 #include "nightcap/session/hud_layout.h"
 #include "nightcap/session/overlay_config.h"
 #include "nightcap/session/ping.h"
+#include "nightcap/session/server_ping.h"
 #include "nightcap/session/session_stats.h"
 
 namespace nightcap::session {
@@ -45,13 +47,10 @@ std::int64_t NowUs() {
 struct Sink {
     std::atomic<std::uint64_t> target{0};
     PacketRing ring{NowUs()};
-    std::mutex quic_lock;
-    QuicRttTracker quic;
 };
 
 std::atomic<Sink*> g_sink{nullptr};
 std::atomic<int> g_in_flight{0};
-thread_local std::uint64_t t_last_peer = 0;
 
 class SinkUse {
 public:
@@ -221,9 +220,9 @@ bool ServerInfoOverlay::State::Render(hud::Raster& raster, const StatsView& view
 
 void ServerInfoOverlay::State::Run() {
     hud::Raster raster(options.font_folder);
-    AckPingEstimator ack;
+    StunPinger stun;
     std::vector<PacketEvent> events;
-    std::uint64_t ack_generation = 0;
+    std::uint64_t server_generation = 0;
     double popup_opacity = 0.0;
     double hud_opacity = 0.0;
     bool fading = false;
@@ -237,29 +236,25 @@ void ServerInfoOverlay::State::Run() {
     while (!stopping) {
         const std::int64_t now = NowUs();
         const config::OverlaySettings current = settings;
-        if (sink != nullptr && current.ping) {
-            if (stats.generation() != ack_generation) {
-                ack.Reset();
-                ack_generation = stats.generation();
-            }
-            events.clear();
-            sink->ring.Drain(&events);
-            bool heard = false;
-            for (const PacketEvent& event : events) {
-                if (event.outgoing) {
-                    ack.OnSend(event.time_us);
+        if (current.ping) {
+            if (stats.generation() != server_generation) {
+                if (stats.server()) {
+                    stun.Target(*stats.server());
                 } else {
-                    ack.OnReceive(event.time_us, event.bytes);
-                    heard = true;
+                    stun.Clear();
+                }
+                server_generation = stats.generation();
+            }
+            stun.Tick(now);
+            if (sink != nullptr) {
+                events.clear();
+                sink->ring.Drain(&events);
+                if (std::ranges::any_of(events, [](const PacketEvent& event) { return !event.outgoing; })) {
+                    stats.OnPacket();
                 }
             }
-            if (heard) stats.OnPacket();
-            std::optional<int> quic;
-            {
-                const std::lock_guard quic_guard(sink->quic_lock);
-                quic = sink->quic.EstimateMs(now);
-            }
-            stats.OnPing(quic ? quic : ack.EstimateMs(now));
+            // Only a STUN round trip: without one the ping stays unknown rather than guessed.
+            stats.OnPing(stun.EstimateMs(now));
         }
         stats.OnFrames(source->presented(), current.update_interval_ms);
         const StatsView view = stats.View(current);
@@ -366,10 +361,7 @@ void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool l
         auto made = std::make_unique<Sink>();
         {
             const std::lock_guard guard(lock);
-            if (stats.server()) {
-                made->target = stats.server()->Key();
-                made->quic.SetTarget(stats.server()->Key());
-            }
+            if (stats.server()) made->target = stats.server()->Key();
         }
         if (Bind(made.get())) {
             {
@@ -377,14 +369,13 @@ void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool l
                 sink = std::move(made);
             }
             if (options.install_datagram_hook) options.install_datagram_hook(&ServerInfoOverlay::ObserveDatagram);
-            if (options.install_quic_hook) options.install_quic_hook(&ServerInfoOverlay::ObserveQuicRtt);
             hooked = true;
         } else {
-            std::fprintf(stderr, "  [server-info] ping off: another overlay owns the packet hooks\n");
+            std::fprintf(stderr,
+                         "  [server-info] packet hooks off: another overlay owns them; ping comes from STUN alone\n");
         }
     } else if (!next.ping && hooked) {
         if (options.install_datagram_hook) options.install_datagram_hook(nullptr);
-        if (options.install_quic_hook) options.install_quic_hook(nullptr);
         Unbind(sink.get());
         const std::lock_guard guard(lock);
         sink.reset();
@@ -483,12 +474,7 @@ void ServerInfoOverlay::OnGameEvent(const GameEvent& event) {
         const std::optional<Join> join = state_->stats.OnGameEvent(event);
         if (join) {
             const std::uint64_t key = join->server.Key();
-            if (state_->sink != nullptr) {
-                state_->sink->target.store(key, std::memory_order_relaxed);
-                const std::lock_guard quic_guard(state_->sink->quic_lock);
-                state_->sink->quic.Reset();
-                state_->sink->quic.SetTarget(key);
-            }
+            if (state_->sink != nullptr) state_->sink->target.store(key, std::memory_order_relaxed);
             if (state_->geo != nullptr && state_->settings.location)
                 state_->geo->Request(join->generation, join->server);
         }
@@ -510,17 +496,8 @@ void ServerInfoOverlay::ObserveDatagram(bool outgoing, const sockaddr* peer, soc
     const std::optional<Endpoint> endpoint = EndpointFromSockaddr(peer, peer_length);
     if (!endpoint) return;
     const std::uint64_t key = endpoint->Key();
-    if (!outgoing) t_last_peer = key;
     if (key != sink->target.load(std::memory_order_relaxed)) return;
     sink->ring.Push(NowUs(), outgoing, static_cast<std::size_t>(bytes));
-}
-
-void ServerInfoOverlay::ObserveQuicRtt(std::uintptr_t connection, std::uint64_t smoothed_ns) {
-    const SinkUse use;
-    Sink* const sink = use.get();
-    if (sink == nullptr) return;
-    const std::lock_guard guard(sink->quic_lock);
-    sink->quic.OnSample(connection, smoothed_ns, NowUs(), t_last_peer);
 }
 
 }

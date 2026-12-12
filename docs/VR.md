@@ -2,6 +2,8 @@
 
 How Nightcap plays Roblox in an OpenXR headset, and every setting that changes it.
 
+VR is off in this version: the game always starts on the desktop, and the settings below have no effect.
+
 - [What it needs](#what-it-needs)
 - [Turning it on](#turning-it-on)
 - [Settings](#settings)

@@ -128,6 +128,18 @@ TEST(ScaleOnceTest, KeepsTrackOfSeveralPlaces) {
     for (const float value : params) EXPECT_FLOAT_EQ(value, 0.5F);
 }
 
+// More places than the memo holds: what it wrote is still never scaled again.
+TEST(ScaleOnceTest, NeverScalesItsOwnValueAgainPastTheMemo) {
+    BloomMemo memo;
+    std::array<float, 12> params{};
+    params.fill(1.0F);
+    auto* const bytes = reinterpret_cast<std::byte*>(params.data());
+    for (int pass = 0; pass < 3; ++pass) {
+        for (std::size_t i = 0; i < params.size(); ++i) ScaleOnce(memo, bytes + i * sizeof(float), 0.5F);
+    }
+    for (const float value : params) EXPECT_FLOAT_EQ(value, 0.5F);
+}
+
 TEST(ReadShaderPackTest, FindsTheClientsBloomShaders) {
     if (air::ShaderPack().empty()) GTEST_SKIP() << "set NIGHTCAP_SHADER_PACK to the client's shaders_metal_osx.pack";
     constexpr std::string_view kBloom[] = {

@@ -54,19 +54,13 @@ TEST_F(EditorTest, TheSystemProxyLeavesAnEmptyFixedProxyInactive) {
 }
 
 TEST_F(EditorTest, AConflictIsRefusedBeforeTheWriteWithAShortReason) {
-    Open("version: 1\nnetwork:\n  use_system_proxy: true\n");
+    Open("version: 1\nnetwork:\n  proxy_host: proxy.lan\n  proxy_port: 3128\n");
     const std::string before = Disk();
-    EXPECT_EQ(editor().Conflict("integrations.fleasion.enabled"),
-              "Fleasion cannot be used with the system proxy or another fixed proxy.");
-    const Result<ChangeSet> set = editor().Set("integrations.fleasion.enabled", true);
+    EXPECT_EQ(editor().Conflict("network.use_system_proxy"), "The system proxy and a fixed proxy cannot both be used.");
+    const Result<ChangeSet> set = editor().Set("network.use_system_proxy", true);
     ASSERT_FALSE(set.has_value());
-    EXPECT_EQ(set.error().message, "Fleasion cannot be used with the system proxy or another fixed proxy.");
+    EXPECT_EQ(set.error().message, "The system proxy and a fixed proxy cannot both be used.");
     EXPECT_EQ(Disk(), before);
-    const Result<ChangeSet> off = editor().Set("network.use_system_proxy", false);
-    ASSERT_TRUE(off.has_value());
-    EXPECT_TRUE(Contains(off->conflicts, "integrations.fleasion.enabled"));
-    EXPECT_FALSE(editor().Conflict("integrations.fleasion.enabled"));
-    Put("integrations.fleasion.enabled", true);
     EXPECT_EQ(editor().Conflict("network.use_system_proxy"), editor().Check("network.use_system_proxy", true));
 }
 
@@ -96,23 +90,6 @@ TEST_F(EditorTest, ASwitchedOffBlockLeavesItsOtherRowsInactive) {
     EXPECT_FALSE(editor().IsActive("integrations.discord_rpc.join.button_label"));
     EXPECT_FALSE(editor().IsActive("integrations.discord_rpc.join.enabled"));
     EXPECT_TRUE(editor().IsActive("integrations.discord_rpc.enabled"));
-    EXPECT_FALSE(editor().IsActive("integrations.fleasion.clear_cache_on_launch"));
-}
-
-TEST_F(EditorTest, HostsRoutingLeavesTheFleasionPortInactive) {
-    Open("version: 1\nintegrations:\n  fleasion:\n    enabled: true\n");
-    EXPECT_TRUE(editor().IsActive("integrations.fleasion.proxy_port"));
-    Put("integrations.fleasion.proxy_mode", std::string("hosts"));
-    EXPECT_FALSE(editor().IsActive("integrations.fleasion.proxy_port"));
-}
-
-TEST_F(EditorTest, SkyAndFontNeedCustomAssets) {
-    Open("version: 1\n");
-    EXPECT_TRUE(editor().IsActive("sky"));
-    const Result<ChangeSet> off = editor().Set("assets.overlay", false);
-    ASSERT_TRUE(off.has_value());
-    EXPECT_TRUE(Contains(off->enabled, "sky"));
-    EXPECT_FALSE(editor().IsActive("font"));
 }
 
 TEST_F(EditorTest, OverlayPositionNeedsAStatShownAndOffsetNeedsTheLocation) {

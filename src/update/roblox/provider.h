@@ -10,7 +10,6 @@
 #include <string>
 
 #include "update/core/product.h"
-#include "update/roblox/approval.h"
 #include "update/roblox/canary.h"
 #include "update/roblox/catalog.h"
 #include "update/roblox/payload.h"
@@ -25,14 +24,12 @@ struct RobloxEnvironment {
     Path catalog_path;
     Path system_root;
     Path canary_launcher;
-    Path runtime_binary;
     std::function<Result<ReleaseInfo>()> discover;
     std::function<Result<void>(RunContext& context, const Candidate& candidate, const Path& destination)> download;
     // The size of a build's download.
     std::function<Result<std::uint64_t>(const ReleaseInfo& release)> measure;
     CanaryRunner canary_runner;
     EnvironmentReader environment;
-    std::optional<RuntimeIdentity> runtime_identity;
 };
 
 Result<ReleaseInfo> ParseDiscoveryResponse(std::string_view body);
@@ -56,15 +53,9 @@ public:
     Result<void> Download(RunContext& context, const Candidate& candidate, const Path& destination) override;
     Result<StagedPayload> Unpack(RunContext& context, const Candidate& candidate, const Path& archive) override;
     Acceptance Accept(RunContext& context, const StagedPayload& staged, const Candidate& candidate) override;
-    std::optional<std::string> PriorRejection(RunContext& context, const StagedPayload& staged) override;
-    void RecordRejection(RunContext& context, const StagedPayload& staged, const std::string& reason) override;
     CheckResult ReadinessCheck(RunContext& context, const StagedPayload& staged, int run) override;
-    Result<std::string> RecordPass(RunContext& context, const StagedPayload& staged,
-                                   const std::vector<CheckResult>& results) override;
-    Result<nlohmann::json> ManifestFor(RunContext& context, const StagedPayload& staged,
-                                       const std::string& approval_path) override;
-    Result<void> VerifyForActivation(RunContext& context, const StagedPayload& staged,
-                                     const std::string& approval_path) override;
+    Result<nlohmann::json> ManifestFor(RunContext& context, const StagedPayload& staged) override;
+    Result<void> VerifyForActivation(RunContext& context, const StagedPayload& staged) override;
     std::optional<PayloadSummary> ActiveSummary(RunContext& context) override;
     bool IsStale(const std::optional<PayloadSummary>& active, const nlohmann::json& state) override;
     CleanupTally CleanStale(RunContext& context) override;
@@ -78,8 +69,6 @@ public:
         RobloxState state = RobloxState::kMissing;
         std::string installed;
         std::string newest;
-        // The newest build failed its test launch with this Nightcap; only a Nightcap update can run it.
-        bool newest_rejected = false;
         // Roblox was asked but didn't answer; `newest` is the last build seen.
         bool stale = false;
         // The newest build's download, while none is installed and Roblox answered.
@@ -88,7 +77,6 @@ public:
     // Never downloads. `online` asks Roblox for its newest build; otherwise the last one seen is used.
     Result<Assessment> Assess(const Store& store, bool online);
     Result<PayloadSummary> VerifyCurrent(const Store& store);
-    Result<PayloadSummary> Rollback(const Store& store);
     Result<nlohmann::json> Status(const Store& store);
     Result<Path> PrepareClient(const Path& output, const Path& zip, const std::string& client_version);
 
@@ -97,8 +85,6 @@ private:
         std::optional<nlohmann::json> manifest;
         std::optional<PayloadSummary> installed;
         std::optional<PayloadMetadata> metadata;
-        bool listed = false;
-        bool has_approval_reference = false;
         bool runnable = false;
         std::string problem;
     };
@@ -109,20 +95,12 @@ private:
     };
 
     Result<Inspection> Inspect(const Store& store);
-    Result<void> VerifyManifestPayload(const Store& store, const nlohmann::json& manifest);
-    bool IsListed(const PayloadMetadata& metadata) const;
     Path DigestCache() const { return env_.cache_root / "update" / "digests"; }
-    Path RejectionDirectory() const { return env_.data_root / "rejections"; }
-    std::string CanonicalExecutable(const Path& payload_dir) const;
-    Result<RuntimeIdentity> Runtime() const;
-    Path RejectionMarker(const Store& store, const std::string& payload_id) const;
-    bool RejectedRecently(const Store& store, const std::string& client_version) const;
     CanaryConfig CanarySettings() const;
 
     RobloxEnvironment env_;
     Catalog catalog_;
     std::map<std::string, VerifiedTree> verified_;
-    mutable std::optional<RuntimeIdentity> runtime_identity_;
 };
 
 }  // namespace nightcap::update

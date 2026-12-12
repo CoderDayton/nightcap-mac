@@ -23,14 +23,6 @@ nlohmann::json PolicyOf(const nlohmann::json& flags) {
     return nlohmann::json::parse(flags.at(kAppPolicy).get<std::string>());
 }
 
-// A flag the client is not told to accept is silently dropped.
-TEST(VrFlagsTest, NamesEveryFlagItAdds) {
-    const std::vector<std::string_view> names = VrFlagNames();
-    for (const auto& [name, value] : Added(nlohmann::json::object()).items()) {
-        EXPECT_NE(std::ranges::find(names, name), names.end()) << name;
-    }
-}
-
 TEST(VrFlagsTest, KeepsTheUsersOwnValues) {
     const nlohmann::json flags = Added({{"FFlagVRHaptics", "False"}, {kToolbarFlag, "False"}, {"FIntOther", "3"}});
     EXPECT_EQ(flags.at("FFlagVRHaptics"), "False");

@@ -26,10 +26,8 @@ constexpr int kDefaultRequiredAfter = 1;
 
 struct Catalog {
     std::vector<CatalogProfile> profiles;
-    std::string file_sha256;
     int required_after = kDefaultRequiredAfter;
 
-    const CatalogProfile* Preferred() const;
     const CatalogProfile* Find(std::string_view version_name, std::string_view client_version) const;
     const CatalogProfile* FindClient(std::string_view client_version) const;
 };

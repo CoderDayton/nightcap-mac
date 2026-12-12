@@ -107,6 +107,10 @@ struct ShaderLayout {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkShaderStageFlags push_stages = 0;
     std::uint32_t push_bytes = 0;
+    // The fragment shader reads its position, scaled by air::kPositionScalePushConstant.
+    bool position_scale = false;
+    // With position_scale: the fragment texture slots below air::kMostScaledTextureSlots it reads.
+    std::uint32_t fragment_textures = 0;
 };
 
 struct ColorTarget {
@@ -176,6 +180,8 @@ public:
     const air::Argument* vertex_buffer_zero() const { return vertex_buffer_zero_; }
     // The fragment buffer slot whose bloom settings are changed before each draw.
     std::optional<std::uint32_t> bloom_params_slot() const { return bloom_params_slot_; }
+    // The fragment buffer slot whose ambient occlusion texel steps are fitted before each draw.
+    std::optional<std::uint32_t> ao_steps_slot() const { return ao_steps_slot_; }
     Result<VkPipeline> Get(const RenderVariant& variant);
     bool Made(const RenderVariant& variant);
 
@@ -197,6 +203,7 @@ private:
     std::uint32_t vertex_buffers_ = 0;
     const air::Argument* vertex_buffer_zero_ = nullptr;
     std::optional<std::uint32_t> bloom_params_slot_;
+    std::optional<std::uint32_t> ao_steps_slot_;
     std::array<VkFormat, kColorTargets> color_formats_{};
     VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
     VkFormat stencil_format_ = VK_FORMAT_UNDEFINED;
@@ -217,6 +224,8 @@ public:
     const ShaderLayout& layout() const { return layout_; }
     // Metal sizes the threadgroup at each dispatch; Vulkan in the pipeline.
     Result<VkPipeline> Get(const std::array<std::uint32_t, 3>& threads_per_group);
+    // The AO upsampler's constants and output slots, whose sizes follow the render scale.
+    std::optional<std::array<std::uint32_t, 2>> ao_slots() const { return ao_slots_; }
 
 private:
     ComputePipeline() = default;
@@ -224,6 +233,7 @@ private:
     std::shared_ptr<Function> function_;
     ShaderLayout layout_;
     VkShaderModule module_ = VK_NULL_HANDLE;
+    std::optional<std::array<std::uint32_t, 2>> ao_slots_;
     std::mutex lock_;
     std::map<std::array<std::uint32_t, 3>, VkPipeline> made_;
 };

@@ -23,7 +23,6 @@ enum class GameMode { kAuto, kOff };
 enum class EncodeThread { kAuto, kOn, kOff };
 enum class Renderer { kAuto, kMetal, kOpenGl };
 enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, kBottomRight };
-enum class FleasionProxyMode { kEnvironment, kHosts };
 enum class VrMode { kOff, kOn, kAuto };
 enum class VrHandPose { kAim, kGrip };
 enum class VrSrgb { kAuto, kOn, kOff };
@@ -119,11 +118,6 @@ inline int EffectiveSharpness(const GraphicsSettings& graphics) {
     return kept ? kKeptSharpness : 0;
 }
 
-struct AssetSettings {
-    bool overlay = true;
-    bool texture_overrides = true;
-};
-
 struct PerformanceSettings {
     std::int64_t memory_limit_mb = 0;
     GameMode gamemode = GameMode::kAuto;
@@ -172,14 +166,6 @@ struct NetworkSettings {
     std::optional<std::string> proxy_username;
     std::optional<std::string> proxy_password;
     std::optional<std::filesystem::path> ca_bundle;
-};
-
-struct FleasionSettings {
-    bool enabled = false;
-    FleasionProxyMode proxy_mode = FleasionProxyMode::kEnvironment;
-    int proxy_port = 58443;
-    bool clear_cache_on_launch = false;
-    std::optional<std::filesystem::path> ca_certificate;
 };
 
 // Text and image fields expand {place_name}, {place_icon} and {creator_name};
@@ -236,14 +222,12 @@ struct Settings {
     AuthSettings auth;
     AppearanceSettings appearance;
     GraphicsSettings graphics;
-    AssetSettings assets;
     PerformanceSettings performance;
     AudioSettings audio;
     InputSettings input;
     OverlaySettings overlay;
     WindowSettings window;
     NetworkSettings network;
-    FleasionSettings fleasion;
     DiscordRpcSettings discord_rpc;
     VrSettings vr;
 };

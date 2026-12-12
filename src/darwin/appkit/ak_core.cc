@@ -839,6 +839,22 @@ void follow_backend_position(State& s) {
     if (width > 0 && height > 0) place_content_at(s, x, y);
 }
 
+void refit_open_windows(int shorter) {
+    for (Id window : std::vector<Id>(all_windows())) {
+        const State& s = S(window);
+        if (!s.visible) continue;
+        int x = 0, y = 0, width = 0, height = 0;
+        appkit_backend().get_frame(s.backend_id, x, y, width, height);
+        if (width <= 0 || height <= shorter) continue;
+        appkit::RawEvent resize;
+        resize.kind = appkit::EventKind::kWindowResized;
+        resize.window = s.backend_id;
+        resize.dx = width;
+        resize.dy = height - shorter;
+        window_deliver(window, resize);
+    }
+}
+
 void window_deliver(Id window, const appkit::RawEvent& event) {
     using appkit::EventKind;
     State& s = S(window);

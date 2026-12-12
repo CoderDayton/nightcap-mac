@@ -67,7 +67,6 @@ constexpr Choice kInputDevices[] = {{"default", "System default"}, {"disabled", 
 constexpr Choice kGpus[] = {{"auto", "Automatic"}};
 constexpr Choice kSchemes[] = {{"http", "HTTP"}, {"socks5", "SOCKS5"}};
 constexpr Alias kSchemeAliases[] = {{"https", "http"}, {"socks", "socks5"}, {"socks5h", "socks5"}};
-constexpr Choice kRouting[] = {{"env", "Proxy"}, {"hosts", "Hosts file"}};
 constexpr Choice kVrModes[] = {{"off", "Off"}, {"on", "On"}, {"auto", "When a headset is on"}};
 constexpr Choice kVrFrameRates[] = {{"", "Headset"}, {"custom", "Custom"}};
 constexpr Choice kVrRuntimes[] = {
@@ -88,7 +87,6 @@ constexpr std::string_view kProxyClears[] = {
 constexpr std::string_view kLoginClears[] = {"network.proxy_username", "network.proxy_password"};
 
 constexpr Check kPresentModeAuto[] = {{"graphics.present_mode", Test::kEqual, ""}};
-constexpr Check kNeedsOverlay[] = {{"assets.overlay", Test::kOn, {}}};
 constexpr Check kNeedsLocation[] = {{"overlay.location", Test::kOn, {}}};
 constexpr Check kNeedsAStat[] = {{"overlay.fps", Test::kOn, {}}, {"overlay.ping", Test::kOn, {}}};
 constexpr Check kFixedProxyEditable[] = {
@@ -96,7 +94,6 @@ constexpr Check kFixedProxyEditable[] = {
 constexpr Check kNeedsProxyHost[] = {{"network.proxy_host", Test::kSet, {}}};
 constexpr Check kNeedsUsername[] = {{"network.proxy_username", Test::kSet, {}}};
 constexpr Check kNeedsPlaceName[] = {{"integrations.discord_rpc.show_place_name", Test::kOn, {}}};
-constexpr Check kNeedsProxyRouting[] = {{"integrations.fleasion.proxy_mode", Test::kNotEqual, "hosts"}};
 
 Setting Toggle(std::string_view key, std::string_view label, std::string_view help = {}) {
     return {.key = key, .control = Control::kToggle, .label = label, .help = help};
@@ -266,7 +263,7 @@ std::vector<Setting> Rows() {
         Number("window.height", "Height", "Starting height, in desktop units."),
         Text("window.title", "Title"),
         Toggle("input.system_cursor", "System cursor",
-               "Use your desktop's arrow and text cursors instead of Roblox's or the ones picked in Visuals."),
+               "Use your desktop's arrow and text cursors instead of Roblox's."),
         {.key = "input.controller_deadzone",
          .control = Control::kSlider,
          .label = "Stick deadzone",
@@ -274,25 +271,6 @@ std::vector<Setting> Rows() {
                  "drifts; Roblox's own deadzone still applies.",
          .tip = "If your character moves when you aren't touching the stick,\n"
                 "raise this until it stops. Leave it at 0 otherwise."},
-        {.key = "font",
-         .control = Control::kAction,
-         .label = "Font",
-         .action = Action::kPickFont,
-         .active_when_any = kNeedsOverlay,
-         .inactive_reason = "Needs custom assets on"},
-        {.key = "sky",
-         .control = Control::kAction,
-         .label = "Sky",
-         .action = Action::kPickSky,
-         .active_when_any = kNeedsOverlay,
-         .inactive_reason = "Needs custom assets on"},
-        Act("sky_library", Action::kOpenSkyLibrary, "Open sky library", "Imported skies, one folder each."),
-        Toggle("assets.overlay", "Custom assets", "Use the cursors, fonts and sky in the asset folder."),
-        Toggle("assets.texture_overrides", "Texture overrides", "Use the replacement PNGs in the textures folder."),
-        Act("asset_folder", Action::kOpenAssetFolder, "Open asset folder",
-            "Cursors, fonts and the sky, laid out like Roblox's content folder."),
-        Act("textures_folder", Action::kOpenTexturesFolder, "Open textures folder",
-            "Replacement textures, named by the texture they replace."),
         Tip(Pick("performance.gamemode", "GameMode", "Ask Feral GameMode to tune the system while you play.",
                  kGameMode),
             "Feral GameMode switches your system to a faster profile\n"
@@ -407,22 +385,6 @@ std::vector<Setting> Rows() {
         Text("integrations.discord_rpc.images.large_text", "Large image text"),
         Text("integrations.discord_rpc.images.small", "Small image"),
         Text("integrations.discord_rpc.images.small_text", "Small image text"),
-        Toggle("integrations.fleasion.enabled", "Use Fleasion",
-               "Trust Fleasion's certificate without editing Roblox files."),
-        Tip(Pick("integrations.fleasion.proxy_mode", "Routing", "Match the mode set in Fleasion.", kRouting),
-            "Must match the mode set in Fleasion.\n"
-            "• Proxy: Roblox connects through Fleasion's proxy\n"
-            "• Hosts file: Fleasion redirects Roblox with your hosts file"),
-        {.key = "integrations.fleasion.proxy_port",
-         .control = Control::kNumber,
-         .label = "Proxy port",
-         .help = "Fleasion's local proxy port, used by Proxy routing.",
-         .step = 1,
-         .active_when_any = kNeedsProxyRouting,
-         .inactive_reason = "Only used by Proxy routing"},
-        {.key = "integrations.fleasion.ca_certificate", .control = Control::kFile, .label = "CA certificate"},
-        Toggle("integrations.fleasion.clear_cache_on_launch", "Clear Roblox cache on launch",
-               "Loads new replacements. Roblox downloads assets again."),
         {.key = "updates.automatic",
          .control = Control::kToggle,
          .label = "Update Roblox automatically",

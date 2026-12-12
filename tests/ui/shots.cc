@@ -94,7 +94,6 @@ bool ShootPopups(Backend& backend, QQuickWindow* window, const QString& out, con
         {"unsaved", "fflags", "discardGuard", {}, nullptr, {}},
         {"preset-name", "fflags", "nameSheet", QStringLiteral("new"), nullptr, {}},
         {"text-error", "fflags", "textSheet", {}, "problem", QStringLiteral("Line 3: a value must follow the colon")},
-        {"sky-rename", "visuals", "skyNameSheet", QStringLiteral("Aurora"), nullptr, {}},
     };
     window->resize(kSizes[0].width, kSizes[0].height);
     bool ok = true;
@@ -378,7 +377,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
             ok = false;
         }
     }
-    // A newer Roblox, one that failed its test launch, then one too old to join, with automatic updates off so the banner over Home stays up.
+    // A newer Roblox, then one too old to join, with automatic updates off so the banner over Home stays up.
     const std::filesystem::path assess = root / "bin" / "assess";
     SettingItem* automatic = backend.config()->item(QStringLiteral("updates.automatic"));
     if (automatic == nullptr || !automatic->set(false)) {
@@ -388,7 +387,6 @@ bool ShootLauncher(const QString& out, const QString& theme) {
         window->setProperty("view", QStringLiteral("home"));
         for (const auto& [name, answer] :
              {std::pair{"roblox-update", "available 0.748.0.1 0.749.0.1"},
-              std::pair{"roblox-rejected", "available 0.748.0.1 0.749.0.1 rejected"},
               std::pair{"roblox-too-old", "required 0.748.0.1 0.749.0.1"},
               std::pair{"", "current 0.748.0.1 0.748.0.1"}}) {
             test_support::WriteFile(assess, std::string(answer) + "\n");
@@ -410,9 +408,6 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                                       .arg(size.height)
                                       .arg(QString::fromLatin1(name))) &&
                      ok;
-            }
-            if (QObject* notice = window->findChild<QObject*>(QStringLiteral("rejectedNotice"))) {
-                QMetaObject::invokeMethod(notice, "close");
             }
         }
         std::filesystem::remove(assess);

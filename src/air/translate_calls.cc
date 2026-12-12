@@ -218,6 +218,8 @@ Spirv::Id Translator::Texture(LLVMValueRef call, std::string_view name) {
     const bool arrayed = shape == TextureShape::k2DArray;
     const bool multisampled = shape == TextureShape::k2DMultisample;
     const bool integer = texture->argument->texel != Scalar::kFloat;
+    const bool flat = shape == TextureShape::k2D || shape == TextureShape::k2DArray || multisampled;
+    const std::uint32_t slot = texture->argument->index;
     // What SPIR-V's image instructions return and take as a texel.
     const Id texel = spirv_.Vector(TexelType(texture->argument->texel), 4);
     const Id result = TypeOf(LLVMTypeOf(call));
@@ -232,7 +234,16 @@ Spirv::Id Translator::Texture(LLVMValueRef call, std::string_view name) {
         const Id size = storage || multisampled
                             ? spirv_.Value(spv::Op::OpImageQuerySize, type, {image})
                             : spirv_.Value(spv::Op::OpImageQuerySizeLod, type, {image, Use(take())});
-        return spirv_.Value(spv::Op::OpCompositeExtract, spirv_.Uint(), {size, *action == Action::kWidth ? 0u : 1u});
+        const Id side =
+            spirv_.Value(spv::Op::OpCompositeExtract, spirv_.Uint(), {size, *action == Action::kWidth ? 0u : 1u});
+        if (position_ == nullptr || !flat) return side;
+        // A scaled texture's size as the client asked for it.
+        const Id made = spirv_.Value(spv::Op::OpConvertUToF, spirv_.Float(), {side});
+        const Id scale = spirv_.Value(spv::Op::OpCompositeExtract, spirv_.Float(),
+                                      {TextureScale(slot), *action == Action::kWidth ? 0u : 1u});
+        const Id asked = spirv_.Value(spv::Op::OpFDiv, spirv_.Float(), {made, scale});
+        const Id rounded = spirv_.Value(spv::Op::OpFAdd, spirv_.Float(), {asked, spirv_.ConstantFloat(0.5F)});
+        return spirv_.Value(spv::Op::OpConvertFToU, spirv_.Uint(), {rounded});
     }
 
     Id sampled = 0;
@@ -310,6 +321,20 @@ Spirv::Id Translator::Texture(LLVMValueRef call, std::string_view name) {
         return finish(spv::Op::OpImageGather, {sampled, coordinate, Use(take())});
     }
     case Action::kRead: {
+        if (position_ != nullptr && flat) {
+            // The client's whole-texel coordinate, made smaller with its texture.
+            const Id pair = spirv_.Vector(spirv_.Uint(), 2);
+            const Id floats = spirv_.Vector(spirv_.Float(), 2);
+            const Id xy =
+                arrayed ? spirv_.Value(spv::Op::OpVectorShuffle, pair, {coordinate, coordinate, 0, 1}) : coordinate;
+            const Id scales = TextureScale(slot);
+            const Id real = spirv_.Value(spv::Op::OpConvertUToF, floats, {xy});
+            const Id made = spirv_.Value(spv::Op::OpFMul, floats, {real, scales});
+            const Id whole = spirv_.Value(spv::Op::OpConvertFToU, pair, {made});
+            coordinate = arrayed ? spirv_.Value(spv::Op::OpVectorShuffle, spirv_.Vector(spirv_.Uint(), 3),
+                                                {whole, coordinate, 0, 1, 4})
+                                 : whole;
+        }
         if (storage) return finish(spv::Op::OpImageRead, {image, coordinate});
         const spv::ImageOperandsMask which =
             multisampled ? spv::ImageOperandsMask::Sample : spv::ImageOperandsMask::Lod;

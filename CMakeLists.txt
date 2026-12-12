@@ -71,7 +71,6 @@ include(NightcapPackage)
 
 include(CTest)
 add_subdirectory(tools/perf)
-add_subdirectory(tools/re)
 if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()

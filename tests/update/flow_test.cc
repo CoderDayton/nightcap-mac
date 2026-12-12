@@ -36,8 +36,6 @@ public:
         env_.catalog_path = dir_ / "catalog.json";
         env_.system_root = dir_ / "system";
         env_.canary_launcher = dir_ / "nightcap";
-        env_.runtime_binary = dir_ / "nightcap";
-        env_.runtime_identity = RuntimeIdentity{std::string(64, 'a'), std::string(40, 'b')};
         env_.environment = [](std::string_view) { return std::optional<std::string>(); };
         env_.discover = [this]() -> Result<ReleaseInfo> {
             if (!discover_ok_) return fail("offline");
@@ -63,7 +61,6 @@ public:
         };
         canary_log_ =
             "[FLog::UpdateController] Updater not found. Skipping update\n"
-            "[nightcap] every client pattern found\n"
             "[window] first Roblox frame presented\n[window] SwapBuffers #20\n[window] automatic exit requested\n";
         std::filesystem::create_directories(env_.data_root);
     }
@@ -101,8 +98,7 @@ public:
         const char digit = VersionFor(version)[8];
         auto built = testing::BuildPayload(env_.data_root, version, digit, listed_uuid ? uuid_ : std::string(32, digit),
                                            listed_uuid ? *executable_ : "binary-" + version);
-        if (current)
-            WriteText(env_.data_root / "current.json", DumpJson(testing::ManifestFor(built.metadata, "", 100)));
+        if (current) WriteText(env_.data_root / "current.json", DumpJson(testing::ManifestFor(built.metadata, 100)));
         return built;
     }
 
@@ -152,7 +148,7 @@ public:
 #define REQUIRE_FIXTURE(harness) \
     if (!(harness).ready()) GTEST_SKIP() << "the Mach-O fixture is not built"
 
-TEST(Flow, NothingToDoWhenCurrentIsPreferred) {
+TEST(Flow, NothingToDoWhenTheInstalledBuildIsCurrent) {
     Harness h;
     REQUIRE_FIXTURE(h);
     h.Catalog({kOld});
@@ -183,7 +179,7 @@ TEST(Flow, ListedLatestInstallsWithoutCanary) {
     EXPECT_EQ(h.downloads_, 1);
     EXPECT_EQ(h.Current()["version_name"], kNew);
     EXPECT_FALSE(h.Current().contains("approval_path"));
-    EXPECT_EQ(nlohmann::json::parse(ReadText(h.env_.data_root / "previous_good.json"))["version_name"], kOld);
+    EXPECT_FALSE(std::filesystem::exists(h.env_.data_root / "previous_good.json"));
     EXPECT_TRUE(h.Entries(h.env_.cache_root / "update" / "archives").empty() ||
                 h.Entries(h.env_.cache_root / "update" / "archives").size() <= 0u);
     for (const std::string& name : h.Entries(h.env_.data_root / "payloads")) EXPECT_NE(name.rfind(".stage-", 0), 0u);
@@ -218,16 +214,17 @@ TEST(Flow, AnUnlistedBuildBecomesCurrentAfterTwoCanaries) {
     EXPECT_EQ(h.lock_text_during_canary_, std::to_string(getpid()) + "\n");
     const nlohmann::json current = h.Current();
     EXPECT_EQ(current["version_name"], kNew);
-    ASSERT_TRUE(current.contains("approval_path"));
+    EXPECT_FALSE(current.contains("approval_path"));
     EXPECT_EQ(h.downloads_, 1);
     RobloxProduct product(h.env_);
     Store store = product.OpenStore(std::chrono::seconds(2));
     EXPECT_TRUE(product.VerifyCurrent(store));
-    EXPECT_EQ(nlohmann::json::parse(ReadText(h.env_.data_root / "previous_good.json"))["version_name"], kOld);
-    EXPECT_EQ(h.Entries(h.env_.data_root / "approvals").size(), 3u);
+    EXPECT_FALSE(std::filesystem::exists(h.env_.data_root / "previous_good.json"));
+    EXPECT_FALSE(std::filesystem::exists(h.env_.data_root / "approvals"));
 }
 
-TEST(Flow, FailingCanaryWritesMarkerAndKeepsCurrent) {
+// The old build would stop at "Update Required", so Roblox's newest build is the only one that can play.
+TEST(Flow, ABuildThatFailsItsTestLaunchIsStillInstalled) {
     Harness h;
     REQUIRE_FIXTURE(h);
     h.Catalog({kOld});
@@ -235,22 +232,23 @@ TEST(Flow, FailingCanaryWritesMarkerAndKeepsCurrent) {
     h.release_ = h.AddBuild(kNew);
     h.canary_log_ = "boom\n";
     const RunOutcome outcome = h.Run();
-    EXPECT_EQ(outcome.exit_code, 0);
-    EXPECT_NE(outcome.message.find("kept Roblox " + std::string(kOld)), std::string::npos) << outcome.message;
-    EXPECT_NE(outcome.message.find("was rejected"), std::string::npos) << outcome.message;
-    EXPECT_NE(outcome.message.find("log: "), std::string::npos);
-    EXPECT_EQ(h.Current()["version_name"], kOld);
-    EXPECT_EQ(h.Markers(), 1u);
+    ASSERT_EQ(outcome.exit_code, 0) << outcome.message;
+    EXPECT_EQ(outcome.message.rfind("installed Roblox " + std::string(kNew), 0), 0u) << outcome.message;
+    EXPECT_NE(outcome.message.find("failed its test launch"), std::string::npos) << outcome.message;
+    EXPECT_NE(outcome.message.find("log: "), std::string::npos) << outcome.message;
+    EXPECT_EQ(h.Current()["version_name"], kNew);
     EXPECT_EQ(h.canaries_, 1);
+    EXPECT_EQ(h.Markers(), 0u);
+    RobloxProduct product(h.env_);
+    Store store = product.OpenStore(std::chrono::seconds(2));
+    EXPECT_TRUE(product.VerifyCurrent(store)) << "a build installed this way also runs";
     RunOptions automatic;
     automatic.automatic = true;
-    const RunOutcome again = h.Run(automatic);
-    EXPECT_NE(again.message.find("already failed its test launch with this Nightcap"), std::string::npos)
-        << again.message;
+    EXPECT_EQ(h.Run(automatic).message, std::string("Roblox ") + kNew + " is installed");
     EXPECT_EQ(h.canaries_, 1);
 }
 
-TEST(Flow, SpawnEagainRecordsNothing) {
+TEST(Flow, ABuildWhoseTestLaunchCannotRunIsStillInstalled) {
     Harness h;
     REQUIRE_FIXTURE(h);
     h.Catalog({kOld});
@@ -258,13 +256,12 @@ TEST(Flow, SpawnEagainRecordsNothing) {
     h.release_ = h.AddBuild(kNew);
     h.canary_spawn_error_ = EAGAIN;
     const RunOutcome outcome = h.Run();
-    EXPECT_EQ(outcome.exit_code, 0);
-    EXPECT_NE(outcome.message.find("could not be prepared"), std::string::npos) << outcome.message;
-    EXPECT_EQ(h.Markers(), 0u);
-    EXPECT_EQ(h.Current()["version_name"], kOld);
+    ASSERT_EQ(outcome.exit_code, 0) << outcome.message;
+    EXPECT_NE(outcome.message.find("could not be tested"), std::string::npos) << outcome.message;
+    EXPECT_EQ(h.Current()["version_name"], kNew);
 }
 
-TEST(Flow, SkipCanaryRefusesUnlistedBuilds) {
+TEST(Flow, SkipCanaryInstallsUnlistedBuildsUntested) {
     Harness h;
     REQUIRE_FIXTURE(h);
     h.Catalog({kOld});
@@ -273,11 +270,9 @@ TEST(Flow, SkipCanaryRefusesUnlistedBuilds) {
     RunOptions options;
     options.skip_canary = true;
     const RunOutcome outcome = h.Run(options);
-    EXPECT_EQ(outcome.exit_code, 0);
-    EXPECT_NE(outcome.message.find("cannot become current without its test launches"), std::string::npos)
-        << outcome.message;
+    ASSERT_EQ(outcome.exit_code, 0) << outcome.message;
     EXPECT_EQ(h.canaries_, 0);
-    EXPECT_EQ(h.Current()["version_name"], kOld);
+    EXPECT_EQ(h.Current()["version_name"], kNew);
 }
 
 TEST(Flow, AutomaticFalsePaths) {
@@ -290,13 +285,7 @@ TEST(Flow, AutomaticFalsePaths) {
     const RunOutcome nothing = h.Run(startup);
     EXPECT_EQ(nothing.exit_code, 1);
     EXPECT_EQ(nothing.message, "no runnable payload is installed and automatic updates are disabled");
-    const auto built = h.Install(kOld, false);
-    WriteText(h.env_.data_root / "previous_good.json", DumpJson(testing::ManifestFor(built.metadata, "", 100)));
-    const RunOutcome rolled = h.Run(startup);
-    EXPECT_EQ(rolled.exit_code, 0) << rolled.message;
-    EXPECT_EQ(rolled.message, std::string("automatic Roblox updates are disabled; using the installed Roblox ") + kOld +
-                                  " this version supports");
-    EXPECT_EQ(h.Current()["version_name"], kOld);
+    h.Install(kOld);
     const RunOutcome kept = h.Run(startup);
     EXPECT_EQ(kept.message, "automatic Roblox updates are disabled");
     RunOptions automatic;
@@ -353,6 +342,7 @@ TEST(Flow, NoCurrentAndNothingInstallableFails) {
     Harness h;
     REQUIRE_FIXTURE(h);
     h.Catalog({kOld});
+    h.release_ = h.AddBuild(kOld);
     h.download_error_ = "no route";
     const RunOutcome outcome = h.Run();
     EXPECT_EQ(outcome.exit_code, 1);
@@ -360,53 +350,6 @@ TEST(Flow, NoCurrentAndNothingInstallableFails) {
         << outcome.message;
     EXPECT_NE(outcome.message.find("could not be prepared: no route"), std::string::npos);
     EXPECT_EQ(h.State()["phase"], "error");
-}
-
-TEST(Flow, HeldBackBlocksReinstallUntilNewerVersionIsDiscovered) {
-    Harness h;
-    REQUIRE_FIXTURE(h);
-    h.Catalog({kOld});
-    h.Install(kOld);
-    const auto staged = h.Install(kNew, false, false);
-    nlohmann::json state = {
-        {"schema_version", 1},
-        {"latest_downloaded",
-         PayloadSummary{staged.metadata.payload_id(), kNew, staged.metadata.client_version}.ToJson()},
-        {"held_back", PayloadSummary{staged.metadata.payload_id(), kNew, staged.metadata.client_version}.ToJson()}};
-    WriteText(h.env_.data_root / "update.json", DumpJson(state), 0600);
-    RunOptions startup;
-    startup.startup_preflight = true;
-    const RunOutcome blocked = h.Run(startup);
-    EXPECT_EQ(blocked.message, std::string("Roblox ") + kOld + " is installed");
-    EXPECT_EQ(h.canaries_, 0);
-    EXPECT_TRUE(h.State().contains("held_back"));
-    h.release_ = ReleaseFor(kNewer, ClientVersion('c'));
-    h.download_error_ = "stop here";
-    (void)h.Run();
-    EXPECT_FALSE(h.State().contains("held_back"));
-}
-
-TEST(Flow, AnAutomaticInstallKeepsARollbackUntilANewerBuild) {
-    Harness h;
-    REQUIRE_FIXTURE(h);
-    h.Catalog({kOld, kNew});
-    h.Install(kOld);
-    h.release_ = h.AddBuild(kNew);
-    const std::string held = PayloadSummary{"version-held", kNew, h.VersionFor(kNew)}.ToJson().dump();
-    WriteText(h.env_.data_root / "update.json", std::string(R"({"schema_version":1,"held_back":)") + held + "}", 0600);
-    RunOptions automatic;
-    automatic.automatic = true;
-    const RunOutcome kept = h.Run(automatic);
-    EXPECT_EQ(kept.exit_code, 0) << kept.message;
-    EXPECT_EQ(h.downloads_, 0);
-    EXPECT_EQ(h.Current()["version_name"], kOld);
-    EXPECT_TRUE(h.State().contains("held_back"));
-    h.Catalog({kOld, kNew, kNewer});
-    h.release_ = h.AddBuild(kNewer);
-    const RunOutcome newer = h.Run(automatic);
-    ASSERT_EQ(newer.exit_code, 0) << newer.message;
-    EXPECT_EQ(h.Current()["version_name"], kNewer);
-    EXPECT_FALSE(h.State().contains("held_back"));
 }
 
 TEST(Flow, AssessSizesTheDownloadOnlyWhileRobloxIsMissing) {
@@ -448,34 +391,6 @@ TEST(Flow, AssessSizesTheDownloadOnlyWhileRobloxIsMissing) {
     EXPECT_EQ(asked.size(), 1u) << "an installed Roblox is never sized";
 }
 
-TEST(Flow, AssessNamesABuildThisNightcapRejected) {
-    Harness h;
-    REQUIRE_FIXTURE(h);
-    h.Catalog({kOld});
-    h.Install(kOld);
-    h.release_ = h.AddBuild(kNew);
-    const auto assess = [&] {
-        RobloxProduct product(h.env_);
-        Store store = product.OpenStore(std::chrono::seconds(2));
-        return product.Assess(store, true);
-    };
-    const auto before = assess();
-    ASSERT_TRUE(before) << before.error().message;
-    EXPECT_EQ(before->state, RobloxState::kAvailable);
-    EXPECT_FALSE(before->newest_rejected);
-    h.canary_log_ = "[nightcap] client patterns missing: render scale\n";
-    ASSERT_EQ(h.Run().exit_code, 0);
-    ASSERT_EQ(h.Markers(), 1u);
-    const auto after = assess();
-    ASSERT_TRUE(after) << after.error().message;
-    EXPECT_EQ(after->newest, kNew);
-    EXPECT_TRUE(after->newest_rejected);
-    h.Catalog({kOld, kNew});
-    const auto listed = assess();
-    ASSERT_TRUE(listed);
-    EXPECT_FALSE(listed->newest_rejected);
-}
-
 TEST(Flow, CleanStartRemovesLeftovers) {
     Harness h;
     REQUIRE_FIXTURE(h);
@@ -499,34 +414,40 @@ TEST(Flow, CleanStartRemovesLeftovers) {
         std::filesystem::exists(h.env_.cache_root / "downloads" / "native-updater" / ".native-update-canary-ABCDEF"));
 }
 
-TEST(Flow, InterruptedPromotionIsResolvedAtStart) {
-    Harness h;
-    REQUIRE_FIXTURE(h);
-    h.Catalog({kOld});
-    const auto built = h.Install(kOld);
-    const std::string bytes = ReadText(h.env_.data_root / "current.json");
-    WriteText(h.env_.data_root / "previous_good.json", bytes);
-    WriteText(h.env_.data_root / ".previous_good-recovery.absent", "");
-    RunOptions options;
-    options.no_latest_check = true;
-    EXPECT_EQ(h.Run(options).exit_code, 0);
-    EXPECT_FALSE(std::filesystem::exists(h.env_.data_root / "previous_good.json"));
-    EXPECT_FALSE(std::filesystem::exists(h.env_.data_root / ".previous_good-recovery.absent"));
-    (void)built;
-}
-
-TEST(Flow, UnreadableManifestStopsTheRunAndKeepsPayloads) {
+TEST(Flow, RetiredRecordsAreRemovedAtStart) {
     Harness h;
     REQUIRE_FIXTURE(h);
     h.Catalog({kOld});
     h.Install(kOld);
-    h.Install(kNew, false);
+    const std::string bytes = ReadText(h.env_.data_root / "current.json");
+    WriteText(h.env_.data_root / "previous_good.json", bytes);
+    WriteText(h.env_.data_root / ".previous_good-recovery.json", bytes);
+    WriteText(h.env_.data_root / ".previous_good-recovery.absent", "");
+    WriteText(h.env_.data_root / "approvals" / "version-x.json", "{}");
+    WriteText(h.env_.data_root / "rejections" / "version-x.txt", "boom");
+    RunOptions options;
+    options.no_latest_check = true;
+    EXPECT_EQ(h.Run(options).exit_code, 0);
+    EXPECT_EQ(ReadText(h.env_.data_root / "current.json"), bytes);
+    for (const char* name :
+         {"previous_good.json", ".previous_good-recovery.json", ".previous_good-recovery.absent", "approvals",
+          "rejections"}) {
+        EXPECT_FALSE(std::filesystem::exists(h.env_.data_root / name)) << name;
+    }
+}
+
+TEST(Flow, ANewBuildReplacesAnUnreadableManifest) {
+    Harness h;
+    REQUIRE_FIXTURE(h);
+    h.Catalog({kOld, kNew});
+    const auto older = h.Install(kOld);
     WriteText(h.env_.data_root / "current.json", "{ broken");
+    h.release_ = h.AddBuild(kNew);
     const RunOutcome outcome = h.Run();
-    EXPECT_EQ(outcome.exit_code, 1);
-    EXPECT_NE(outcome.message.find("current.json"), std::string::npos) << outcome.message;
-    EXPECT_EQ(h.Entries(h.env_.data_root / "payloads").size(), 2u);
-    EXPECT_EQ(ReadText(h.env_.data_root / "current.json"), "{ broken");
+    ASSERT_EQ(outcome.exit_code, 0) << outcome.message;
+    const nlohmann::json current = h.Current();
+    ASSERT_TRUE(current.is_object()) << ReadText(h.env_.data_root / "current.json");
+    EXPECT_NE(current["payload_id"].get<std::string>(), older.metadata.payload_id());
 }
 
 TEST(Flow, GcRemovesSupersededPayloadsAfterAnInstall) {
@@ -540,8 +461,9 @@ TEST(Flow, GcRemovesSupersededPayloadsAfterAnInstall) {
     ASSERT_EQ(outcome.exit_code, 0) << outcome.message;
     EXPECT_NE(outcome.message.find("superseded payload(s)"), std::string::npos) << outcome.message;
     const auto remaining = h.Entries(h.env_.data_root / "payloads");
-    EXPECT_EQ(remaining.size(), 2u);
-    EXPECT_TRUE(std::find(remaining.begin(), remaining.end(), older.metadata.payload_id()) != remaining.end());
+    ASSERT_EQ(remaining.size(), 1u) << "only the installed build stays";
+    EXPECT_EQ(remaining[0], h.Current()["payload_id"].get<std::string>());
+    EXPECT_NE(remaining[0], older.metadata.payload_id());
 }
 
 TEST(Flow, KeepOldPayloadsSkipsGc) {
@@ -577,7 +499,7 @@ TEST(Flow, KilledExtractionLeavesStageThatNextRunRemoves) {
     const RunOutcome again = h.Run();
     EXPECT_EQ(again.exit_code, 0) << again.message;
     for (const std::string& name : h.Entries(h.env_.data_root / "payloads")) EXPECT_NE(name.rfind(".stage-", 0), 0u);
-    EXPECT_EQ(h.Entries(h.env_.data_root / "payloads").size(), 2u);
+    EXPECT_EQ(h.Entries(h.env_.data_root / "payloads").size(), 1u);
 }
 
 TEST(Flow, CorruptedStagedFileIsRefusedAtActivation) {

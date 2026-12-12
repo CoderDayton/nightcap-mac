@@ -47,6 +47,7 @@ const std::set<std::string, std::less<>>& OwnedSections() {
                     [&](std::string_view path, std::string_view, auto&, auto) { owned.insert(section_of(path)); });
         for (std::string_view section : keys::kRetiredSections) owned.insert(std::string(section));
         for (std::string_view key : keys::kRetiredKeys) owned.insert(section_of(key));
+        for (std::string_view key : keys::kDroppedKeys) owned.insert(section_of(key));
         return owned;
     }();
     return sections;

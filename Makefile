@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := all
-.PHONY: all build debug test install uninstall run launcher settings appimage arch deb rpm flatpak flatpak-build bump release run-flatpak update payload-status payload-rollback submodules clean clean-all help
+.PHONY: all build debug test install uninstall run launcher settings appimage arch deb rpm flatpak flatpak-build bump release run-flatpak update payload-status submodules clean clean-all help
 
 BUILD_DIR         ?= build-rel
 DEBUG_DIR         ?= build
@@ -86,11 +86,8 @@ run-flatpak: ## Run the installed Flatpak
 update: build ## Download and check the latest Roblox client
 	@$(UPDATER) update
 
-payload-status: build ## Show the current and previous client builds
+payload-status: build ## Show the current client build
 	@$(UPDATER) status
-
-payload-rollback: build ## Go back to the previous client build
-	@$(UPDATER) rollback
 
 submodules: ## Fetch git submodules (Vulkan-Headers)
 	@git submodule update --init --recursive

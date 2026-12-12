@@ -3,10 +3,6 @@
 
 #include <gtest/gtest.h>
 
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include "nightcap/instance/instance_lock.h"
 #include "nightcap/settings/services.h"
 #include "support/environment.h"
@@ -42,54 +38,6 @@ TEST_F(ServicesTest, ClearingTheCacheSaysWhatItClearedOrWhyItCouldNot) {
     EXPECT_EQ(cleared->bytes, 1024U);
     EXPECT_EQ(CacheBytes(cache()), 0U);
     EXPECT_TRUE(fs::exists(cache().roblox_data / "keep.txt"));
-}
-
-int Listen(int& port) {
-    const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    socklen_t length = sizeof(address);
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&address), length) != 0 || ::listen(fd, 1) != 0 ||
-        ::getsockname(fd, reinterpret_cast<sockaddr*>(&address), &length) != 0) {
-        return -1;
-    }
-    port = ntohs(address.sin_port);
-    return fd;
-}
-
-TEST_F(ServicesTest, FleasionStatusFollowsModePortAndSober) {
-    const test_support::MapEnvironment host;
-    const test_support::MapEnvironment sandbox({{"FLATPAK_ID", "x"}});
-    FleasionProbe probe{std::chrono::milliseconds(100), scratch_.path() / "home", scratch_.path() / "flatpak"};
-    EXPECT_EQ(CheckFleasion({false, "env", 1}, host, probe).status, FleasionStatus::kOff);
-    EXPECT_EQ(CheckFleasion({true, "hosts", 1}, host, probe).status, FleasionStatus::kNotChecked);
-    EXPECT_EQ(CheckFleasion({true, "other", 1}, host, probe).status, FleasionStatus::kOff);
-    int port = 0;
-    const int listening = Listen(port);
-    ASSERT_GE(listening, 0);
-    const FleasionReport running = CheckFleasion({true, "env", port}, host, probe);
-    EXPECT_EQ(running.status, FleasionStatus::kRunning);
-    EXPECT_EQ(running.port, port);
-    ::close(listening);
-    EXPECT_EQ(CheckFleasion({true, "env", port}, host, probe).status, FleasionStatus::kNeedsSober);
-    EXPECT_EQ(CheckFleasion({true, "env", port}, sandbox, probe).status, FleasionStatus::kNotRunning);
-    fs::create_directories(probe.system_flatpak / "app/org.vinegarhq.Sober/current/active");
-    EXPECT_EQ(CheckFleasion({true, "env", port}, host, probe).status, FleasionStatus::kNotRunning);
-}
-
-TEST_F(ServicesTest, FleasionSetupComesFromStoredValuesAndDefaults) {
-    const FleasionSetup defaults = FleasionSetupFrom([](std::string_view) { return Value(); });
-    EXPECT_FALSE(defaults.enabled);
-    EXPECT_EQ(defaults.mode, "env");
-    EXPECT_EQ(defaults.port, 58443);
-    const FleasionSetup set = FleasionSetupFrom([](std::string_view key) -> Value {
-        if (key == "integrations.fleasion.enabled") return true;
-        if (key == "integrations.fleasion.proxy_port") return std::int64_t{9000};
-        return {};
-    });
-    EXPECT_TRUE(set.enabled);
-    EXPECT_EQ(set.port, 9000);
 }
 
 TEST_F(ServicesTest, WithoutAnInstanceDirNightcapIsNotRunningAndCannotRestart) {

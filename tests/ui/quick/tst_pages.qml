@@ -238,27 +238,26 @@ TestCase {
     }
 
     function test_a_page_shows_its_content_again_after_leaving_it() {
-        window.goTo(pageIndex("visuals"))
+        window.goTo(pageIndex("system"))
         harness.settle()
-        const skies = findChild(window.contentItem, "skies")
-        verify(skies !== null)
-        verify(skies.visible)
-        verify(skies.height > 40)
+        const version = findChild(window.contentItem, "nightcapVersion")
+        verify(version !== null)
+        verify(version.visible)
+        verify(version.height > 0)
         window.goTo(0)
         harness.settle()
-        verify(!skies.visible)
-        window.goTo(pageIndex("visuals"))
+        verify(!version.visible)
+        window.goTo(pageIndex("system"))
         harness.settle()
-        verify(skies.visible)
-        verify(skies.height > 40)
+        verify(version.visible)
+        verify(version.height > 0)
     }
 
     function test_sheets_open_and_close_data() {
         return [
             {"tag": "about", "page": 0, "call": sheet => sheet.open()},
             {"tag": "nameSheet", "page": pageIndex("fflags"), "call": sheet => sheet.ask("new")},
-            {"tag": "textSheet", "page": pageIndex("fflags"), "call": sheet => sheet.open()},
-            {"tag": "skyNameSheet", "page": pageIndex("visuals"), "call": sheet => sheet.ask("Roblox")}
+            {"tag": "textSheet", "page": pageIndex("fflags"), "call": sheet => sheet.open()}
         ]
     }
     function test_sheets_open_and_close(data) {
@@ -271,19 +270,6 @@ TestCase {
         compare(rightAligned(sheet.contentItem).join(", "), "")
         sheet.close()
         tryVerify(() => !sheet.visible, 2000)
-    }
-
-    function test_sky_tiles_keep_one_size_however_many_there_are() {
-        window.goTo(pageIndex("visuals"))
-        harness.settle()
-        const skies = findChild(window.contentItem, "skies")
-        const tiles = skies.children.filter(item => item.visible && item.width > 0)
-        verify(tiles.length >= 1)
-        for (const tile of tiles)
-            compare(tile.width, tiles[0].width)
-        verify(tiles[0].width <= skies.parent.width / 4, "a lone tile does not stretch across the card")
-        for (let i = 1; i < tiles.length && tiles[i].y === tiles[0].y; ++i)
-            compare(tiles[i].x, tiles[i - 1].x + tiles[i - 1].width + skies.columnSpacing, "tiles pack to the left")
     }
 
     function test_both_sizes_lay_out() {
@@ -438,60 +424,10 @@ TestCase {
         tryVerify(() => !banner.visible, 5000)
     }
 
-    function test_the_banner_waits_for_nightcaps_answer() {
-        window.show("home")
-        harness.offerNightcap("", false)
-        tryVerify(() => !window.backend.nightcapUpdates.checking, 5000)
-        harness.offerRoblox("required 0.748.0.1 0.750.0.1 rejected")
-        const banner = findChild(window.contentItem, "updateBanner")
-        tryVerify(() => window.backend.updates.needsNightcap && !window.backend.updates.notInstalled, 5000)
-        verify(!banner.visible)
-        tryCompare(findChild(window.contentItem, "dockHeadline"), "text", "Roblox 0.750.0.1 needs a Nightcap update", 5000)
-        harness.offerRoblox("")
-        tryVerify(() => window.backend.updates.notInstalled, 5000)
-    }
-
-    function test_a_rejected_roblox_leaves_the_banner_to_nightcap() {
-        window.show("home")
-        harness.offerNightcap("9.9.9", true)
-        harness.offerRoblox("available 0.748.0.1 0.750.0.1 rejected")
-        const banner = findChild(window.contentItem, "updateBanner")
-        tryVerify(() => window.backend.updates.newer !== "" && !window.backend.updates.notInstalled, 5000)
-        tryCompare(findChild(banner, "bannerHeadline"), "text", "Nightcap 9.9.9 is out", 5000)
-        tryCompare(findChild(window.contentItem, "dockHeadline"), "text", "Nightcap 9.9.9 is out", 5000)
-        // Roblox still joins games, so the failed test launch is told once, not as an error.
-        const notice = findChild(window, "rejectedNotice")
-        tryVerify(() => notice.opened, 5000)
-        compare(notice.heading, "Roblox 0.750.0.1 can't run yet")
-        notice.close()
-        tryVerify(() => !notice.visible && window.backend.updates.rejectionNotice === "", 5000)
-        compare(notice.heading, "Roblox 0.750.0.1 can't run yet", "the text holds while it fades")
-        harness.offerRoblox("")
-        tryVerify(() => window.backend.updates.notInstalled, 5000)
-        harness.offerNightcap("9.9.9", false)
-        tryVerify(() => !banner.visible, 5000)
-    }
-
-    function test_a_rejected_roblox_leaves_home_once_its_notice_is_read() {
-        window.show("home")
-        harness.offerNightcap("", false)
-        tryVerify(() => !window.backend.nightcapUpdates.checking, 5000)
-        harness.offerRoblox("available 0.748.0.1 0.751.0.1 rejected")
-        const banner = findChild(window.contentItem, "updateBanner")
-        const notice = findChild(window, "rejectedNotice")
-        tryVerify(() => notice.opened, 5000)
-        tryCompare(findChild(banner, "bannerHeadline"), "text", "Roblox 0.751.0.1 is out", 5000)
-        notice.close()
-        tryVerify(() => !banner.visible, 5000)
-        tryCompare(findChild(window.contentItem, "dockHeadline"), "text", "Ready to play", 5000)
-        harness.offerRoblox("")
-        tryVerify(() => window.backend.updates.notInstalled, 5000)
-    }
-
     function test_the_dock_holds_play_and_the_skip_toggle() {
         const dock = findChild(window.contentItem, "dock")
         verify(dock !== null)
-        for (const name of ["play", "playVr", "skipLauncher", "dockHeadline"])
+        for (const name of ["play", "skipLauncher", "dockHeadline"])
             verify(findChild(dock, name) !== null, name)
         verify(findChild(window.contentItem, "sideBar") !== null)
         verify(findChild(findChild(window.contentItem, "sideBar"), "play") === null, "Play moved out of the sidebar")

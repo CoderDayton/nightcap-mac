@@ -29,6 +29,7 @@ add_library(nightcap_metal STATIC
   buffer_recycler.cc
   buffer_twin.cc
   recorder.cc
+  render_scale.cc
   resources.cc
   scene_upscale.cc
   shader.cc

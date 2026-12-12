@@ -148,7 +148,7 @@ void blit_end(Id, Sel) {}
 
 void blit_texture_to_buffer(Id self, Sel, Id texture, std::uint64_t slice, std::uint64_t level, Triple origin,
                             Triple size, Id buffer, std::uint64_t offset, std::uint64_t bytes_per_row, std::uint64_t) {
-    const auto source = game_texture_of(texture);
+    const auto source = texture_of(texture);
     const auto target = buffer_of(buffer);
     if (source == nullptr || target == nullptr) return;
     report("copyFromTexture:toBuffer:",
@@ -158,13 +158,11 @@ void blit_texture_to_buffer(Id self, Sel, Id texture, std::uint64_t slice, std::
 void blit_buffer_to_texture(Id self, Sel, Id buffer, std::uint64_t offset, std::uint64_t bytes_per_row, std::uint64_t,
                             Triple size, Id texture, std::uint64_t slice, std::uint64_t level, Triple origin) {
     const auto source = buffer_of(buffer);
-    const auto target = game_texture_of(texture);
+    const auto target = texture_of(texture);
     if (source == nullptr || target == nullptr) return;
-    CommandBuffer& commands = encoder_commands(self);
-    const Result<void> copied = commands.CopyBufferToTexture(source, offset, clamp32(bytes_per_row), target,
-                                                             region_of(slice, level, origin, size));
-    report("copyFromBuffer:toTexture:", copied);
-    if (copied) note_blit_upload(texture, slice, level, origin, size, source, offset, bytes_per_row, commands);
+    report("copyFromBuffer:toTexture:",
+           encoder_commands(self).CopyBufferToTexture(source, offset, clamp32(bytes_per_row), target,
+                                                      region_of(slice, level, origin, size)));
 }
 
 void blit_buffer_to_buffer(Id self, Sel, Id source, std::uint64_t source_offset, Id target, std::uint64_t target_offset,

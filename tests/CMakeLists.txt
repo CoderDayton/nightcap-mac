@@ -74,14 +74,10 @@ target_link_libraries(darwin_test PRIVATE
 target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/darwin")
 # The Metal test assembles its shaders with LLVM.
 if(TARGET Nightcap::Metal)
-  target_compile_definitions(darwin_test PRIVATE NIGHTCAP_TEST_ASSEMBLES_SHADERS=1)
+  target_compile_definitions(darwin_test PRIVATE NIGHTCAP_TEST_ASSEMBLES_SHADERS=1 NIGHTCAP_HAVE_METAL=1)
+  target_link_libraries(darwin_test PRIVATE Nightcap::Metal)
   target_include_directories(darwin_test SYSTEM PRIVATE "${NIGHTCAP_LLVM_INCLUDE_DIR}")
   target_link_libraries(darwin_test PRIVATE Nightcap::Air "${NIGHTCAP_LLVM_LIBRARY}")
-  if(TARGET Nightcap::TextureOverride)
-    target_compile_definitions(darwin_test PRIVATE NIGHTCAP_TEST_TEXTURE_OVERRIDES=1 NIGHTCAP_HAVE_METAL=1)
-    target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src/graphics/texture_override")
-    target_link_libraries(darwin_test PRIVATE Nightcap::TextureOverride Nightcap::Metal)
-  endif()
 endif()
 
 if(NIGHTCAP_MACHO_FIXTURES_FOUND)
@@ -471,6 +467,7 @@ add_executable(server_info_test
   session/live_config_test.cc
   session/overlay_config_test.cc
   session/ping_test.cc
+  session/server_ping_test.cc
   session/session_stats_test.cc)
 target_link_libraries(server_info_test PRIVATE
   Nightcap::GameSession
@@ -526,14 +523,6 @@ target_link_libraries(diagnostics_test PRIVATE
   Nightcap::CompileOptions
   GTest::gtest_main)
 gtest_discover_tests(diagnostics_test)
-
-add_executable(custom_font_test graphics/custom_font_test.cc)
-target_link_libraries(custom_font_test PRIVATE
-  Nightcap::CustomFont
-  nlohmann_json::nlohmann_json
-  Nightcap::CompileOptions
-  GTest::gtest_main)
-gtest_discover_tests(custom_font_test)
 
 add_executable(desktop_test
   desktop/app_menu_test.cc
@@ -594,7 +583,7 @@ gtest_discover_tests(perf_test)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 add_executable(network_test
   network/proxy_test.cc
-  network/fleasion_test.cc)
+  network/ca_bundle_test.cc)
 target_link_libraries(network_test PRIVATE
   Nightcap::Network
   OpenSSL::Crypto
@@ -728,26 +717,6 @@ if(TARGET Nightcap::Graphics)
   gtest_discover_tests(graphics_test)
 endif()
 
-if(TARGET Nightcap::TextureOverride)
-  find_package(PNG REQUIRED)
-  add_executable(texture_override_test
-    graphics/texture_codec_test.cc
-    graphics/texture_property_test.cc
-    graphics/texture_override_test.cc
-    graphics/texture_override_async_test.cc
-    graphics/texture_override_first_use_test.cc)
-  target_include_directories(texture_override_test PRIVATE "${PROJECT_SOURCE_DIR}/src/graphics/texture_override")
-  target_link_libraries(texture_override_test PRIVATE
-    Nightcap::TextureOverride
-    Nightcap::CompileOptions
-    GTest::gtest_main)
-  gtest_discover_tests(texture_override_test)
-
-  add_executable(texture_override_bench graphics/texture_override_bench.cc)
-  target_include_directories(texture_override_bench PRIVATE "${PROJECT_SOURCE_DIR}/src/graphics/texture_override")
-  target_link_libraries(texture_override_bench PRIVATE Nightcap::TextureOverride Nightcap::CompileOptions)
-endif()
-
 if(TARGET Nightcap::Vulkan)
   add_executable(vulkan_test graphics/vulkan_test.cc)
   target_link_libraries(vulkan_test PRIVATE
@@ -805,6 +774,7 @@ if(TARGET Nightcap::Metal)
     metal/freer_test.cc
     metal/large_buffer_test.cc
     metal/metal_test.cc
+    metal/render_scale_test.cc
     metal/shader_test.cc)
   target_include_directories(metal_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
   # The draw tests assemble their shaders with LLVM.
@@ -882,17 +852,6 @@ if(TARGET Nightcap::Window)
 endif()
 
 add_executable(run_test
-  run/patches/client/back_button_test.cc
-  run/patches/client/client_settings_test.cc
-  run/patches/client/title_bar_test.cc
-  run/patches/core/image_test.cc
-  run/patches/core/install_test.cc
-  run/patches/core/pattern_test.cc
-  run/patches/graphics/render_scale_test.cc
-  run/patches/graphics/legacy_textures_test.cc
-  run/patches/graphics/sky_test.cc
-  run/patches/vr/app_test.cc
-  run/patches/vr/device_test.cc
   run/vr_flags_test.cc
   run/launch_flags_test.cc)
 find_package(nlohmann_json REQUIRED)

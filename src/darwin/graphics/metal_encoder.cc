@@ -137,13 +137,13 @@ void blit_texture_to_texture(Id self, Sel, Id source, std::uint64_t slice, std::
                              Triple size, Id target, std::uint64_t target_slice, std::uint64_t target_level,
                              Triple target_origin) {
     report("copyFromTexture:toTexture:",
-           commands(self).CopyTextureToTexture(game_texture_of(source), region_of(slice, level, origin, size),
-                                               game_texture_of(target),
+           commands(self).CopyTextureToTexture(texture_of(source), region_of(slice, level, origin, size),
+                                               texture_of(target),
                                                region_of(target_slice, target_level, target_origin, {})));
 }
 
 void blit_mipmaps(Id self, Sel, Id texture) {
-    report("generateMipmapsForTexture", commands(self).GenerateMipmaps(game_texture_of(texture)));
+    report("generateMipmapsForTexture", commands(self).GenerateMipmaps(texture_of(texture)));
 }
 
 void add_debug_methods(Builder& encoder) {

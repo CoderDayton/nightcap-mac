@@ -160,7 +160,9 @@ public:
 class Texture final : public std::enable_shared_from_this<Texture> {
 public:
     // Fails for a pixel format, size or sample count the device cannot make.
-    static Result<std::unique_ptr<Texture>> Create(std::shared_ptr<Device> device, const TextureDescriptor& descriptor);
+    // A screen-sized render target is made at the render scale unless `as_asked`.
+    static Result<std::unique_ptr<Texture>> Create(std::shared_ptr<Device> device, const TextureDescriptor& descriptor,
+                                                   bool as_asked = false);
     // `owner` answers whether its `generation` of the image and view exists;
     // `acquired` is signalled once the image may be drawn to.
     static std::unique_ptr<Texture> WrapSwapchainImage(VkImage image, VkImageView view, VkSemaphore acquired,
@@ -185,7 +187,11 @@ public:
     // has not used the image yet expects to find it. Submits correct a wrong guess.
     VkImageLayout recorded_layout() const { return recorded_layout_.load(std::memory_order_relaxed); }
     void set_recorded_layout(VkImageLayout layout) { recorded_layout_.store(layout, std::memory_order_relaxed); }
+    // The image as made, which may be smaller than asked (see SetSceneRenderScale).
     const TextureDescriptor& descriptor() const { return descriptor_; }
+    // The width and height the client asked for and reads back.
+    VkExtent2D asked() const { return asked_; }
+    bool scaled() const { return asked_.width != descriptor_.width || asked_.height != descriptor_.height; }
     const PixelFormat& format() const { return format_; }
     // Array layers as Vulkan counts them: a cube is six.
     std::uint32_t layers() const;
@@ -212,6 +218,7 @@ private:
     VmaAllocation_T* allocation_ = nullptr;
     std::uint64_t allocated_ = 0;
     TextureDescriptor descriptor_;
+    VkExtent2D asked_{};
     PixelFormat format_;
     std::atomic<VkImageLayout> recorded_layout_{VK_IMAGE_LAYOUT_UNDEFINED};
     std::atomic<VkImageLayout> submitted_layout_{VK_IMAGE_LAYOUT_UNDEFINED};

@@ -119,9 +119,7 @@ jobs:
           new=$(exe "$CLIENT")
 
           # Every probe runs to the end and its exit is kept: a client the loader can't load is the case
-          # this issue matters most for. Only 0 and 3 (patterns missing) are a finished check.
-          patterns_rc=0
-          "$probe" --patterns --system-root "$root" "$new" >patterns.txt 2>&1 || patterns_rc=$?
+          # this issue matters most for.
           listed=true
           : >list-errors.txt
           for build in "$CLIENT" "$BASELINE"; do
@@ -137,12 +135,10 @@ jobs:
 
           sha=$(sha256sum "$new" | cut -d' ' -f1)
           uuid=$( (llvm-objdump --macho --private-headers "$new" || true) | awk '$1 == "uuid" {print tolower($2)}' | tr -d -)
-          missing=$(grep -c '^pattern-missing' patterns.txt || true)
           imports=$(wc -l <new-imports.txt)
-          case $patterns_rc in 0 | 3) checked=$listed ;; *) checked=false ;; esac
-          if [ "$checked" != true ]; then
+          if [ "$listed" != true ]; then
             verdict="could not be checked"
-          elif [ "$patterns_rc" -eq 0 ] && [ "$imports" -eq 0 ]; then
+          elif [ "$imports" -eq 0 ]; then
             verdict="passes"
           else
             verdict="needs work"
@@ -153,13 +149,9 @@ jobs:
             echo
             echo "| Check | Result |"
             echo "|---|---|"
-            if [ "$patterns_rc" -eq 0 ]; then echo "| Client patches | all found |"
-            elif [ "$patterns_rc" -eq 3 ]; then echo "| Client patches | $missing missing |"
-            else echo "| Client patches | probe failed (exit $patterns_rc) |"; fi
             if [ "$listed" = true ]; then echo "| Imports Nightcap lacks that $BASELINE doesn't | $imports |"
             else echo "| Imports Nightcap lacks that $BASELINE doesn't | not listed: probe failed |"; fi
             echo
-            if [ "$patterns_rc" -ne 0 ]; then echo "### Probe output"; echo; block patterns.txt 40; fi
             if [ "$listed" != true ]; then echo "### Import listing errors"; echo; block list-errors.txt 20; fi
             if [ "$listed" = true ] && [ "$imports" -ne 0 ]; then echo "### New imports"; echo; block new-imports.txt 120; fi
             echo "### Catalog entry"
@@ -178,7 +170,6 @@ jobs:
         with:
           name: probe-output
           path: |
-            patterns.txt
             list-errors.txt
             new-imports.txt
           if-no-files-found: ignore

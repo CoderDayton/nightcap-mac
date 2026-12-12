@@ -19,7 +19,6 @@ QtObject {
     readonly property int label: px(184)
     // Every row's control takes this width, so control edges and hints line up.
     readonly property int field: px(200)
-    readonly property int skyTile: px(120)
     readonly property int page: 24
     readonly property int card: 18
     readonly property int content: px(860)

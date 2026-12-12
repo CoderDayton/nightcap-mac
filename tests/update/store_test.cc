@@ -94,55 +94,29 @@ TEST_F(StoreTest, AtomicWriteKeepsOldBytesOnEveryFault) {
     EXPECT_EQ(ReadText(file), "new");
 }
 
-TEST_F(StoreTest, FirstInstallThenSwitchKeepsExactPreviousBytes) {
+TEST_F(StoreTest, ASwitchKeepsOnlyTheNewManifest) {
     TempDir dir;
     Store store = MakeStore(dir.path());
-    const nlohmann::json first = ManifestFor(Meta('a'), "", 10);
-    const nlohmann::json second = ManifestFor(Meta('b'), "", 20);
-    ASSERT_TRUE(store.Activate(first, nullptr));
-    EXPECT_FALSE(std::filesystem::exists(store.previous_good_path()));
-    const std::string first_bytes = ReadText(store.current_path());
+    const nlohmann::json second = ManifestFor(Meta('b'), 20);
+    ASSERT_TRUE(store.Activate(ManifestFor(Meta('a'), 10), nullptr));
     ASSERT_TRUE(store.Activate(second, nullptr));
-    EXPECT_EQ(ReadText(store.previous_good_path()), first_bytes);
     EXPECT_EQ(ReadText(store.current_path()), DumpJson(second));
-}
-
-TEST_F(StoreTest, SamePayloadTwiceRewritesCurrentOnly) {
-    TempDir dir;
-    Store store = MakeStore(dir.path());
-    ASSERT_TRUE(store.Activate(ManifestFor(Meta('a'), "", 10), nullptr));
-    ASSERT_TRUE(store.Activate(ManifestFor(Meta('a'), "", 30), nullptr));
-    EXPECT_FALSE(std::filesystem::exists(store.previous_good_path()));
-    EXPECT_NE(ReadText(store.current_path()).find("30"), std::string::npos);
+    EXPECT_EQ(Names(dir.path()), (std::vector<std::string>{".payload-store.lock", "current.json"}));
 }
 
 TEST_F(StoreTest, ActivationFaultsLeaveARunnableStore) {
     TempDir dir;
     Store store = MakeStore(dir.path());
-    ASSERT_TRUE(store.Activate(ManifestFor(Meta('a'), "", 10), nullptr));
+    ASSERT_TRUE(store.Activate(ManifestFor(Meta('a'), 10), nullptr));
     const std::string before = ReadText(store.current_path());
     for (const char* point :
          {"atomic.create:current.json", "atomic.write:current.json", "atomic.fsync:current.json",
-          "atomic.rename:current.json", "atomic.rename:previous_good.json"}) {
+          "atomic.rename:current.json"}) {
         FailPoint(point);
-        EXPECT_FALSE(store.Activate(ManifestFor(Meta('b'), "", 20), nullptr)) << point;
+        EXPECT_FALSE(store.Activate(ManifestFor(Meta('b'), 20), nullptr)) << point;
         EXPECT_EQ(ReadText(store.current_path()), before) << point;
-        EXPECT_FALSE(std::filesystem::exists(store.previous_good_path())) << point;
         EXPECT_EQ(Names(dir.path()), (std::vector<std::string>{".payload-store.lock", "current.json"})) << point;
     }
-}
-
-TEST_F(StoreTest, FailedSwitchRestoresAnOlderPreviousGood) {
-    TempDir dir;
-    Store store = MakeStore(dir.path());
-    ASSERT_TRUE(store.Activate(ManifestFor(Meta('a'), "", 10), nullptr));
-    ASSERT_TRUE(store.Activate(ManifestFor(Meta('b'), "", 20), nullptr));
-    const std::string previous = ReadText(store.previous_good_path());
-    const std::string current = ReadText(store.current_path());
-    FailPoint("atomic.rename:current.json");
-    EXPECT_FALSE(store.Activate(ManifestFor(Meta('c'), "", 30), nullptr));
-    EXPECT_EQ(ReadText(store.previous_good_path()), previous);
-    EXPECT_EQ(ReadText(store.current_path()), current);
 }
 
 TEST_F(StoreTest, VerifyFailureRefusesActivation) {
@@ -161,8 +135,15 @@ TEST_F(StoreTest, InvalidCurrentManifestIsAnErrorNotMissing) {
     auto read = store.ReadManifest(store.current_path());
     ASSERT_FALSE(read);
     EXPECT_NE(read.error().message.find("current.json"), std::string::npos);
-    EXPECT_FALSE(store.Activate(ManifestFor(Meta('a')), nullptr));
-    EXPECT_EQ(ReadText(store.current_path()), "{ not json");
+}
+
+TEST_F(StoreTest, ActivationReplacesACorruptCurrentManifest) {
+    TempDir dir;
+    Store store = MakeStore(dir.path());
+    WriteText(store.current_path(), "{ not json");
+    const nlohmann::json manifest = ManifestFor(Meta('a'));
+    ASSERT_TRUE(store.Activate(manifest, nullptr));
+    EXPECT_EQ(ReadText(store.current_path()), DumpJson(manifest));
 }
 
 TEST_F(StoreTest, PublishQuarantinesDifferentExistingTree) {
@@ -238,41 +219,19 @@ TEST_F(StoreTest, GcKeepsProtectedAndCapsTheRest) {
     EXPECT_TRUE(Names(dir / "quarantine").empty());
 }
 
-TEST_F(StoreTest, ResolvesInterruptedPromotionFromRecoveryFile) {
+TEST_F(StoreTest, RetiredRollbackRecordsAreRemovedAndCurrentStays) {
     TempDir dir;
     Store store = MakeStore(dir.path());
-    const std::string good = DumpJson(ManifestFor(Meta('a'), "", 5));
-    const std::string current = DumpJson(ManifestFor(Meta('b'), "", 6));
+    const std::string current = DumpJson(ManifestFor(Meta('b'), 6));
     WriteText(store.current_path(), current);
-    WriteText(store.previous_good_path(), current);
-    WriteText(dir / ".previous_good-recovery.json", good);
-    ASSERT_TRUE(store.ResolveInterruptedPromotion());
-    EXPECT_EQ(ReadText(store.previous_good_path()), good);
-    EXPECT_FALSE(std::filesystem::exists(dir / ".previous_good-recovery.json"));
-}
-
-TEST_F(StoreTest, ResolvesInterruptedPromotionWithAbsentMarker) {
-    TempDir dir;
-    Store store = MakeStore(dir.path());
-    const std::string current = DumpJson(ManifestFor(Meta('b'), "", 6));
-    WriteText(store.current_path(), current);
-    WriteText(store.previous_good_path(), current);
-    WriteText(dir / ".previous_good-recovery.absent", "");
-    ASSERT_TRUE(store.ResolveInterruptedPromotion());
-    EXPECT_FALSE(std::filesystem::exists(store.previous_good_path()));
-    EXPECT_FALSE(std::filesystem::exists(dir / ".previous_good-recovery.absent"));
-}
-
-TEST_F(StoreTest, StaleRecoveryFileIsJustDeleted) {
-    TempDir dir;
-    Store store = MakeStore(dir.path());
-    const std::string older = DumpJson(ManifestFor(Meta('a'), "", 5));
-    WriteText(store.current_path(), DumpJson(ManifestFor(Meta('b'), "", 6)));
-    WriteText(store.previous_good_path(), older);
-    WriteText(dir / ".previous_good-recovery.json", "{}");
-    ASSERT_TRUE(store.ResolveInterruptedPromotion());
-    EXPECT_EQ(ReadText(store.previous_good_path()), older);
-    EXPECT_FALSE(std::filesystem::exists(dir / ".previous_good-recovery.json"));
+    for (const char* name :
+         {"previous_good.json", ".previous_good-recovery.json", ".previous_good-recovery.absent",
+          "rejection-noticed"}) {
+        WriteText(dir / name, "{}");
+    }
+    store.RemoveRetiredRecords();
+    EXPECT_EQ(Names(dir.path()), std::vector<std::string>{"current.json"});
+    EXPECT_EQ(ReadText(store.current_path()), current);
 }
 
 TEST_F(StoreTest, LockExcludesAndRecordsPid) {

@@ -143,6 +143,11 @@ private:
     Id buffer_block_ = 0;
     std::vector<LLVMValueRef> buffers_;
     Id buffer_offsets_ = 0;
+    LLVMValueRef position_ = nullptr;
+    // A push constant after the buffer offsets: 0 the scaled-texture mask, 1 their scale, 2 the position's.
+    Id PushMember(Id type, std::uint32_t after_buffers);
+    // Made over asked for a texture slot flagged as scaled, else 1.
+    Id TextureScale(std::uint32_t slot);
     std::vector<Interface> outputs_;
     Id default_point_size_ = 0;
     std::vector<Interface> loaded_inputs_;

@@ -30,18 +30,15 @@
 #include "nightcap/darwin/libobjc.h"
 #include "nightcap/darwin/libsystem.h"
 #include "nightcap/loader/linker.h"
-#include "patches/patches.h"
 
 namespace {
 
-constexpr std::string_view kUsage =
-    "usage: nightcap-loader-probe [--list] [--patterns] [--system-root DIR] <executable>\n";
+constexpr std::string_view kUsage = "usage: nightcap-loader-probe [--list] [--system-root DIR] <executable>\n";
 
 }
 
 int main(int argc, char** argv) {
     bool list = false;
-    bool patterns = false;
     nightcap::loader::LoadOptions options;
     options.unresolved = nightcap::loader::UnresolvedPolicy::kStub;
     const char* executable = nullptr;
@@ -49,8 +46,6 @@ int main(int argc, char** argv) {
         const std::string_view arg = argv[i];
         if (arg == "--list") {
             list = true;
-        } else if (arg == "--patterns") {
-            patterns = true;
         } else if (arg == "--system-root" && i + 1 < argc) {
             options.system_root = argv[++i];
         } else if (executable == nullptr && !arg.starts_with("--")) {
@@ -106,15 +101,6 @@ int main(int argc, char** argv) {
     }
 
     std::printf("loaded in %.1f ms\n", elapsed.count());
-    // Exit 3 when a patch would not find its code, as a test launch of this build would fail.
-    if (patterns) {
-        const std::vector<std::string_view> missing =
-            nightcap::run::missing_client_patterns(linker.images().front().header_address);
-        for (const std::string_view name : missing)
-            std::printf("pattern-missing\t%.*s\n", static_cast<int>(name.size()), name.data());
-        std::printf("patterns\t%zu missing\n", missing.size());
-        return missing.empty() ? 0 : 3;
-    }
     for (const nightcap::loader::ImageInfo& image : linker.images()) {
         std::printf("image\t0x%llx\t%s\n", static_cast<unsigned long long>(image.header_address), image.path.c_str());
     }

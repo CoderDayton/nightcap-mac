@@ -35,11 +35,7 @@ TEST_F(ServicesBridgeTest, RecordListsUpdateRowsInPlaceWhenTheKeysMatch) {
 TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
     Backend& backend = Start();
     RecordList* pages = backend.pages();
-#ifdef NIGHTCAP_HAS_VR
-    ASSERT_EQ(pages->count(), 9);
-#else
     ASSERT_EQ(pages->count(), 8);
-#endif
     EXPECT_EQ(pages->value(0, QStringLiteral("title")).toString(), QStringLiteral("Game"));
     EXPECT_EQ(pages->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Play"));
     const int flags = pages->Find("pageId", QStringLiteral("fflags"));
@@ -95,43 +91,6 @@ TEST_F(ServicesBridgeTest, SearchFindsSettingsAndFlagsAndSaysWhereTheyLive) {
     EXPECT_LE(search->results()->count(), SearchIndex::kMaximumResults);
 }
 
-TEST_F(ServicesBridgeTest, APickedCursorShowsUpAndResetGoesBackToRoblox) {
-    std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x20\0\0\0\x20\x08\x06\0\0\0", 29);
-    WriteFile(root() / "picked" / "arrow.png", png + std::string(32, '\0'));
-    ReplacementsController* replacements = Start().replacements();
-    const auto arrow = [&] { return replacements->cursors().front().toMap(); };
-    replacements->load();
-    ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
-    EXPECT_EQ(replacements->cursors().size(), 3);
-    EXPECT_EQ(replacements->sounds().size(), 8);
-    EXPECT_FALSE(arrow()["custom"].toBool());
-
-    replacements->choose(QStringLiteral("arrow"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
-    ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
-    EXPECT_TRUE(replacements->error().isEmpty()) << replacements->error().toStdString();
-    EXPECT_TRUE(arrow()["custom"].toBool());
-    EXPECT_EQ(arrow()["name"].toString(), QStringLiteral("arrow.png"));
-
-    replacements->choose(QStringLiteral("jump"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
-    ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
-    EXPECT_EQ(replacements->error(), QStringLiteral("arrow.png is not an OGG, MP3 or WAV sound."));
-
-    replacements->reset(QStringLiteral("arrow"));
-    ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
-    EXPECT_FALSE(arrow()["custom"].toBool());
-
-    replacements->load();
-    replacements->choose(QStringLiteral("arrow"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
-    ASSERT_TRUE(WaitFor([&] { return !replacements->busy() && arrow()["custom"].toBool(); }));
-
-    // A refusal stays on the card while a pick queued behind it runs.
-    replacements->choose(QStringLiteral("jump"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
-    replacements->choose(QStringLiteral("text"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
-    ASSERT_TRUE(
-        WaitFor([&] { return !replacements->busy() && replacements->cursors()[2].toMap()["custom"].toBool(); }));
-    EXPECT_EQ(replacements->error(), QStringLiteral("arrow.png is not an OGG, MP3 or WAV sound."));
-}
-
 TEST_F(ServicesBridgeTest, TheCacheIsMeasuredAndClearedOffTheGuiThread) {
     WriteFile(root() / "roblox" / "rbx-storage" / "a", std::string(2048, 'x'));
     StorageController* storage = Start().storage();
@@ -145,32 +104,6 @@ TEST_F(ServicesBridgeTest, TheCacheIsMeasuredAndClearedOffTheGuiThread) {
     EXPECT_TRUE(storage->message().startsWith(QStringLiteral("Cleared ")));
     EXPECT_EQ(storage->usage(), QStringLiteral("Nothing to clear"));
     EXPECT_FALSE(storage->canClear());
-}
-
-TEST_F(ServicesBridgeTest, AFileThatIsNotAFontIsRefusedAndTheFontIsUnchanged) {
-    WriteFile(root() / "not-a-font.ttf", "hello");
-    FontController* font = Start().font();
-    font->load();
-    ASSERT_TRUE(WaitFor([&] { return !font->busy(); }));
-    EXPECT_FALSE(font->installed());
-    EXPECT_EQ(font->family(), QStringLiteral("Roblox's fonts"));
-    font->choose(QUrl::fromLocalFile(QString::fromStdString((root() / "not-a-font.ttf").string())));
-    ASSERT_TRUE(WaitFor([&] { return !font->busy(); }));
-    EXPECT_EQ(font->error(), QStringLiteral("not-a-font.ttf is not a font Nightcap can read."));
-    EXPECT_FALSE(font->installed());
-}
-
-TEST_F(ServicesBridgeTest, TheSkyGalleryStartsWithRobloxAndListsTheLibrary) {
-    std::filesystem::create_directories(root() / "data" / "skies");
-    SkyController* sky = Start().sky();
-    sky->load();
-    ASSERT_TRUE(WaitFor([&] { return sky->tiles()->count() >= 1; }));
-    EXPECT_EQ(sky->tiles()->value(0, QStringLiteral("kind")).toString(), QStringLiteral("roblox"));
-    EXPECT_TRUE(sky->tiles()->value(0, QStringLiteral("current")).toBool());
-    sky->importFrom(QUrl::fromLocalFile(QString::fromStdString((root() / "missing.zip").string())));
-    ASSERT_TRUE(WaitFor([&] { return !sky->busy(); }));
-    EXPECT_FALSE(sky->importing());
-    EXPECT_FALSE(sky->error().isEmpty() && sky->note().isEmpty());
 }
 
 TEST_F(ServicesBridgeTest, TheRecentLogIsCutToItsLastLinesAndCopied) {
