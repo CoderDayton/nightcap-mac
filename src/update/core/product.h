@@ -20,7 +20,7 @@ struct RunOptions {
     bool startup_preflight = false;
     bool no_latest_check = false;
     bool skip_canary = false;
-    // Started without a click: keeps a rollback and skips builds that already failed their test launch.
+    // Started without a click.
     bool automatic = false;
 };
 
@@ -113,15 +113,10 @@ public:
     virtual Result<void> Download(RunContext& context, const Candidate& candidate, const Path& destination) = 0;
     virtual Result<StagedPayload> Unpack(RunContext& context, const Candidate& candidate, const Path& archive) = 0;
     virtual Acceptance Accept(RunContext& context, const StagedPayload& staged, const Candidate& candidate) = 0;
-    virtual std::optional<std::string> PriorRejection(RunContext& context, const StagedPayload& staged) = 0;
-    virtual void RecordRejection(RunContext& context, const StagedPayload& staged, const std::string& reason) = 0;
+    // Reports whether the build runs; the result never keeps it from being installed.
     virtual CheckResult ReadinessCheck(RunContext& context, const StagedPayload& staged, int run) = 0;
-    virtual Result<std::string> RecordPass(RunContext& context, const StagedPayload& staged,
-                                           const std::vector<CheckResult>& results) = 0;
-    virtual Result<nlohmann::json> ManifestFor(RunContext& context, const StagedPayload& staged,
-                                               const std::string& approval_path) = 0;
-    virtual Result<void> VerifyForActivation(RunContext& context, const StagedPayload& staged,
-                                             const std::string& approval_path) = 0;
+    virtual Result<nlohmann::json> ManifestFor(RunContext& context, const StagedPayload& staged) = 0;
+    virtual Result<void> VerifyForActivation(RunContext& context, const StagedPayload& staged) = 0;
     // Puts the payload in place outside the store before the store records it as current; Roblox runs from the store.
     virtual Result<void> Install(RunContext&, const StagedPayload&) { return {}; }
     // True when Install changes the system, so a later store failure cannot undo the update.

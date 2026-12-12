@@ -17,8 +17,6 @@ namespace {
 
 constexpr char kDiscoveryUrl[] = "https://clientsettingscdn.roblox.com/v2/client-version/MacPlayer";
 constexpr std::uint64_t kMaxDownloadBytes = 1024 * kMiB;
-constexpr std::chrono::hours kRejectionLifetime{6};
-constexpr std::size_t kRejectionReasonLimit = 4096;
 
 bool ValidVersionText(std::string_view version) {
     if (version.empty() || version.size() > 64 || version.front() == '.' || version.back() == '.') return false;
@@ -145,27 +143,6 @@ Result<void> RobloxProduct::LoadCatalogNow() {
 
 Result<ReleaseInfo> RobloxProduct::CheckLatest() { return env_.discover(); }
 
-bool RobloxProduct::IsListed(const PayloadMetadata& metadata) const {
-    const CatalogProfile* profile = catalog_.Find(metadata.version_name, metadata.client_version);
-    return profile != nullptr && profile->macho_uuid == metadata.macho_uuid &&
-           profile->executable_sha256 == metadata.executable_sha256;
-}
-
-std::string RobloxProduct::CanonicalExecutable(const Path& payload_dir) const {
-    std::error_code error;
-    const Path canonical = std::filesystem::weakly_canonical(ExecutablePath(payload_dir), error);
-    return (error ? ExecutablePath(payload_dir) : canonical).string();
-}
-
-Result<RuntimeIdentity> RobloxProduct::Runtime() const {
-    if (env_.runtime_identity) return *env_.runtime_identity;
-    if (!runtime_identity_) {
-        NIGHTCAP_TRY(identity, ReadRuntimeIdentity(env_.runtime_binary));
-        runtime_identity_ = std::move(identity);
-    }
-    return *runtime_identity_;
-}
-
 Result<RobloxProduct::Inspection> RobloxProduct::Inspect(const Store& store) {
     Inspection result;
     NIGHTCAP_TRY(manifest, store.ReadManifest(store.current_path()));
@@ -202,23 +179,9 @@ Result<RobloxProduct::Inspection> RobloxProduct::Inspect(const Store& store) {
     }
     result.metadata = *metadata;
     result.installed = PayloadSummary{id, metadata->version_name, metadata->client_version};
-    result.listed = IsListed(*metadata);
-    const std::string approval = JsonString(*manifest, "approval_path");
-    result.has_approval_reference = !approval.empty();
     if (auto executable = VerifyExecutable(directory, *metadata, DigestCache()); !executable) {
         result.problem = executable.error().message;
         return result;
-    }
-    if (!result.listed) {
-        if (!result.has_approval_reference) {
-            result.problem = "Roblox " + metadata->version_name + " is not in the catalog and has no approval";
-            return result;
-        }
-        if (auto approved = ValidateApproval(env_.data_root, approval, *metadata, CanonicalExecutable(directory));
-            !approved) {
-            result.problem = approved.error().message;
-            return result;
-        }
     }
     result.runnable = true;
     if (!manifest->contains("payload_sha256")) {
@@ -229,40 +192,21 @@ Result<RobloxProduct::Inspection> RobloxProduct::Inspect(const Store& store) {
     return result;
 }
 
-Result<void> RobloxProduct::VerifyManifestPayload(const Store& store, const nlohmann::json& manifest) {
-    const std::string id = JsonString(manifest, "payload_id");
-    if (!IsRobloxPayloadId(id)) return fail("the manifest names the unsupported payload id " + id);
-    const Path directory = store.payload_dir(id);
-    NIGHTCAP_TRY_VOID(CheckLayout(directory));
-    NIGHTCAP_TRY(metadata, ReadPayloadMetadata(directory));
-    if (metadata.payload_id() != id || JsonString(manifest, "version_name") != metadata.version_name ||
-        JsonString(manifest, "client_version") != metadata.client_version ||
-        JsonString(manifest, "macho_uuid") != metadata.macho_uuid) {
-        return fail("the manifest does not match the metadata of " + id);
-    }
-    NIGHTCAP_TRY_VOID(VerifyPayloadFull(directory, metadata));
-    if (IsListed(metadata)) return {};
-    const std::string approval = JsonString(manifest, "approval_path");
-    if (approval.empty()) return fail("Roblox " + metadata.version_name + " is not in the catalog and has no approval");
-    return ValidateApproval(env_.data_root, approval, metadata, CanonicalExecutable(directory));
-}
-
 Result<PayloadSummary> RobloxProduct::VerifyCurrent(const Store& store) {
     NIGHTCAP_TRY_VOID(LoadCatalogNow());
-    NIGHTCAP_TRY(pair, store.ReadPair());
-    if (!pair.current) return fail("no payload is installed");
+    NIGHTCAP_TRY(current, store.ReadCurrent());
+    if (!current) return fail("no payload is installed");
     NIGHTCAP_TRY(inspection, Inspect(store));
     if (!inspection.runnable) return fail(inspection.problem);
     return *inspection.installed;
 }
 
 Result<nlohmann::json> RobloxProduct::Status(const Store& store) {
-    NIGHTCAP_TRY(pair, store.ReadPair());
+    NIGHTCAP_TRY(current, store.ReadCurrent());
     nlohmann::json status;
     auto updates = ReadJsonIfExists(store.root() / "update.json", kStateFileLimit);
     status["updates"] = updates && updates->has_value() ? **updates : nlohmann::json(nullptr);
-    status["current"] = pair.current ? *pair.current : nlohmann::json(nullptr);
-    status["previous_good"] = pair.previous_good ? *pair.previous_good : nlohmann::json(nullptr);
+    status["current"] = current ? *current : nlohmann::json(nullptr);
     return status;
 }
 
@@ -291,58 +235,11 @@ Result<RobloxProduct::Assessment> RobloxProduct::Assess(const Store& store, bool
             newest_client = JsonString(*seen, "client_version");
         }
     }
-    // A Nightcap update can name a newer supported build before anything asked Roblox.
-    if (const CatalogProfile* preferred = catalog_.Preferred();
-        preferred != nullptr && CompareVersionNames(preferred->version_name, result.newest) > 0) {
-        result.newest = preferred->version_name;
-        newest_client = preferred->client_version;
-    }
     result.state = AssessRoblox(result.installed, result.newest, catalog_.required_after);
-    if (!newest_client.empty() && catalog_.Find(result.newest, newest_client) == nullptr) {
-        result.newest_rejected = RejectedRecently(store, newest_client);
-    }
     if (online && !result.stale && result.state == RobloxState::kMissing && !newest_client.empty()) {
         if (auto size = env_.measure(ReleaseFor(result.newest, newest_client))) result.download_size = *size;
     }
     return result;
-}
-
-bool RobloxProduct::RejectedRecently(const Store& store, const std::string& client_version) const {
-    // Markers are named <payload id>-<runtime>-<key>.txt, and a payload id starts with its client version.
-    const std::string tail = RejectionMarker(store, "").filename().string();
-    const std::string head = client_version + "-";
-    std::error_code error;
-    for (std::filesystem::directory_iterator it(RejectionDirectory(), error), end; !error && it != end;
-         it.increment(error)) {
-        const std::string name = it->path().filename().string();
-        if (!name.starts_with(head) || !name.ends_with(tail)) continue;
-        std::error_code time_error;
-        const auto written = std::filesystem::last_write_time(it->path(), time_error);
-        if (!time_error && std::filesystem::file_time_type::clock::now() - written < kRejectionLifetime) return true;
-    }
-    return false;
-}
-
-Result<PayloadSummary> RobloxProduct::Rollback(const Store& store) {
-    NIGHTCAP_TRY_VOID(LoadCatalogNow());
-    auto restored =
-        store.Rollback([&](const nlohmann::json& previous) { return VerifyManifestPayload(store, previous); });
-    if (!restored) return fail(restored.error().message);
-    const auto& [before, now_id] = *restored;
-    const Path directory = store.payload_dir(now_id);
-    NIGHTCAP_TRY(metadata, ReadPayloadMetadata(directory));
-    PayloadSummary summary{now_id, metadata.version_name, metadata.client_version};
-    if (before && *before != now_id) {
-        std::optional<PayloadSummary> held;
-        if (auto old = ReadPayloadMetadata(store.payload_dir(*before)); old) {
-            held = PayloadSummary{*before, old->version_name, old->client_version};
-        } else {
-            held = PayloadSummary{*before, std::string(), before->substr(0, std::min<std::size_t>(before->size(), 24))};
-        }
-        (void)UpdateState(store.root() / "update.json",
-                          [&](nlohmann::json& state) { state["held_back"] = held->ToJson(); });
-    }
-    return summary;
 }
 
 Result<Path> RobloxProduct::PrepareClient(const Path& output, const Path& zip, const std::string& client_version) {
@@ -389,16 +286,6 @@ Result<Plan> RobloxProduct::MakePlan(RunContext& context) {
             plan.message = "automatic Roblox updates are disabled";
             return plan;
         }
-        auto restored = Rollback(store);
-        if (restored) {
-            NIGHTCAP_TRY(again, Inspect(store));
-            if (again.runnable) {
-                plan.finished = true;
-                plan.message = "automatic Roblox updates are disabled; using the installed Roblox " +
-                               restored->version_name + " this version supports";
-                return plan;
-            }
-        }
         plan.failed = true;
         plan.message = "no runnable payload is installed and automatic updates are disabled";
         return plan;
@@ -427,18 +314,9 @@ Result<Plan> RobloxProduct::MakePlan(RunContext& context) {
     }
 
     nlohmann::json state = LoadStateOrEmpty(state_path);
-    std::optional<PayloadSummary> held;
-    if (state.contains("held_back")) held = PayloadSummary::FromJson(state["held_back"]);
-    if (held && (!background || (latest && CompareVersionNames(latest->version_name, held->version_name) > 0))) {
+    if (state.contains("held_back")) {
         (void)UpdateState(state_path, [](nlohmann::json& value) { value.erase("held_back"); });
-        held.reset();
     }
-    // No build the user rolled back from, nor an older one, comes back without a click.
-    const auto held_from = [&](const std::string& version_name) {
-        return held && CompareVersionNames(version_name, held->version_name) <= 0;
-    };
-    if (latest && held_from(latest->version_name)) latest.reset();
-
     if (state.contains("latest_downloaded")) {
         if (const auto downloaded = PayloadSummary::FromJson(state["latest_downloaded"])) {
             const Path directory = store.payload_dir(downloaded->payload_id);
@@ -448,23 +326,15 @@ Result<Plan> RobloxProduct::MakePlan(RunContext& context) {
                                 metadata->payload_id() == downloaded->payload_id &&
                                 metadata->version_name == downloaded->version_name;
             if (staged && (!latest || CompareVersionNames(downloaded->version_name, latest->version_name) > 0)) {
-                const bool blocked = background && held && held->payload_id == downloaded->payload_id;
-                const bool listed = catalog_.Find(downloaded->version_name, downloaded->client_version) != nullptr;
-                if (!blocked && !(options.startup_preflight && !plan.current && !listed)) {
-                    latest = ReleaseFor(downloaded->version_name, downloaded->client_version);
-                }
+                latest = ReleaseFor(downloaded->version_name, downloaded->client_version);
             }
         }
     }
     plan.latest = latest;
 
-    const CatalogProfile* preferred = catalog_.Preferred();
-    if (preferred != nullptr && held_from(preferred->version_name)) preferred = nullptr;
     const bool latest_newer =
         latest && (!plan.current || CompareVersionNames(latest->version_name, plan.current->version_name) > 0);
-    const bool preferred_newer =
-        preferred && (!plan.current || CompareVersionNames(preferred->version_name, plan.current->version_name) > 0);
-    if (plan.current && !latest_newer && !preferred_newer) {
+    if (plan.current && !latest_newer) {
         plan.finished = true;
         plan.message = "Roblox " + plan.current->version_name + " is installed";
         plan.run_gc = true;
@@ -476,12 +346,6 @@ Result<Plan> RobloxProduct::MakePlan(RunContext& context) {
         candidate.release = *latest;
         const CatalogProfile* profile = catalog_.Find(latest->version_name, latest->client_version);
         candidate.listed = profile != nullptr;
-        plan.candidates.push_back(std::move(candidate));
-    }
-    if (preferred_newer && (!latest_newer || preferred->client_version != latest->client_version)) {
-        Candidate candidate;
-        candidate.release = ReleaseFor(preferred->version_name, preferred->client_version);
-        candidate.listed = true;
         plan.candidates.push_back(std::move(candidate));
     }
     if (plan.candidates.empty()) {
@@ -586,39 +450,6 @@ Acceptance RobloxProduct::Accept(RunContext&, const StagedPayload& staged, const
     return acceptance;
 }
 
-Path RobloxProduct::RejectionMarker(const Store& store, const std::string& payload_id) const {
-    std::string build_id = "unknown";
-    if (auto runtime = Runtime(); runtime) build_id = runtime->build_id;
-    std::string current_digest = Sha256Hex("");
-    auto current = ReadJsonIfExists(store.current_path(), kManifestLimit);
-    if (current && current->has_value()) {
-        nlohmann::json copy = **current;
-        copy.erase("activated_at_epoch");
-        current_digest = Sha256Hex(DumpJson(copy));
-    }
-    const std::string key = Sha256Hex(catalog_.file_sha256 + current_digest).substr(0, 16);
-    return RejectionDirectory() / (payload_id + "-" + build_id + "-" + key + ".txt");
-}
-
-std::optional<std::string> RobloxProduct::PriorRejection(RunContext& context, const StagedPayload& staged) {
-    const Path marker = RejectionMarker(*context.store, staged.summary.payload_id);
-    std::error_code error;
-    const auto written = std::filesystem::last_write_time(marker, error);
-    if (error) return std::nullopt;
-    if (std::filesystem::file_time_type::clock::now() - written >= kRejectionLifetime) return std::nullopt;
-    auto reason = ReadFileIfExists(marker, kRejectionReasonLimit + 1);
-    return reason && reason->has_value() ? **reason : std::string();
-}
-
-void RobloxProduct::RecordRejection(RunContext& context, const StagedPayload& staged, const std::string& reason) {
-    const Path marker = RejectionMarker(*context.store, staged.summary.payload_id);
-    if (!MakeDirectories(RejectionDirectory(), 0700)) return;
-    AtomicWriteOptions options;
-    options.mode = 0600;
-    options.temp_prefix = ".tmp-";
-    (void)WriteFileAtomic(marker, reason.substr(0, kRejectionReasonLimit), options);
-}
-
 CanaryConfig RobloxProduct::CanarySettings() const {
     CanaryConfig config;
     config.launcher = env_.canary_launcher;
@@ -643,22 +474,7 @@ CheckResult RobloxProduct::ReadinessCheck(RunContext&, const StagedPayload& stag
     return result;
 }
 
-Result<std::string> RobloxProduct::RecordPass(RunContext&, const StagedPayload& staged,
-                                              const std::vector<CheckResult>& results) {
-    if (results.size() != 2) return fail("two passing test launches are required");
-    NIGHTCAP_TRY(metadata, ReadPayloadMetadata(staged.directory));
-    NIGHTCAP_TRY(runtime, Runtime());
-    ApprovalInput input;
-    input.metadata = metadata;
-    input.canonical_executable = CanonicalExecutable(staged.directory);
-    input.runtime = runtime;
-    input.log_sha256 = {results[0].log_sha256, results[1].log_sha256};
-    input.epoch = NowEpoch();
-    return WriteApproval(env_.data_root, input);
-}
-
-Result<nlohmann::json> RobloxProduct::ManifestFor(RunContext&, const StagedPayload& staged,
-                                                  const std::string& approval_path) {
+Result<nlohmann::json> RobloxProduct::ManifestFor(RunContext&, const StagedPayload& staged) {
     NIGHTCAP_TRY(metadata, ReadPayloadMetadata(staged.directory));
     nlohmann::json manifest = {
         {"schema_version", 1},
@@ -670,12 +486,10 @@ Result<nlohmann::json> RobloxProduct::ManifestFor(RunContext&, const StagedPaylo
         {"payload_sha256", metadata.executable_sha256},
         {"activated_at_epoch", NowEpoch()},
     };
-    if (!approval_path.empty()) manifest["approval_path"] = approval_path;
     return manifest;
 }
 
-Result<void> RobloxProduct::VerifyForActivation(RunContext&, const StagedPayload& staged,
-                                                const std::string& approval_path) {
+Result<void> RobloxProduct::VerifyForActivation(RunContext&, const StagedPayload& staged) {
     NIGHTCAP_TRY_VOID(CheckLayout(staged.directory));
     NIGHTCAP_TRY(metadata, ReadPayloadMetadata(staged.directory));
     const auto known = verified_.find(staged.summary.payload_id);
@@ -683,11 +497,7 @@ Result<void> RobloxProduct::VerifyForActivation(RunContext&, const StagedPayload
                          known->second.tree_sha256 == metadata.tree_sha256 &&
                          known->second.file_count == metadata.file_count;
     if (!trusted) NIGHTCAP_TRY_VOID(VerifyPayloadFull(staged.directory, metadata));
-    if (IsListed(metadata)) return {};
-    if (approval_path.empty()) {
-        return fail("Roblox " + metadata.version_name + " is not in the catalog and has no approval");
-    }
-    return ValidateApproval(env_.data_root, approval_path, metadata, CanonicalExecutable(staged.directory));
+    return {};
 }
 
 std::optional<PayloadSummary> RobloxProduct::ActiveSummary(RunContext& context) {
@@ -698,8 +508,6 @@ std::optional<PayloadSummary> RobloxProduct::ActiveSummary(RunContext& context) 
 
 bool RobloxProduct::IsStale(const std::optional<PayloadSummary>& active, const nlohmann::json& state) {
     if (!active) return false;
-    const CatalogProfile* preferred = catalog_.Preferred();
-    if (preferred != nullptr && CompareVersionNames(preferred->version_name, active->version_name) > 0) return true;
     if (state.contains("latest_seen") && state["latest_seen"].is_object()) {
         const std::string seen = JsonString(state["latest_seen"], "version_name");
         if (!seen.empty() && CompareVersionNames(seen, active->version_name) > 0) return true;
@@ -728,7 +536,14 @@ void RemoveMatching(const Path& directory, std::string_view prefix, CleanupTally
 
 CleanupTally RobloxProduct::CleanStale(RunContext&) {
     CleanupTally tally;
-    RemoveMatching(env_.data_root / "approvals", ".approval-", &tally);
+    // Approvals and rejections were how older versions kept a build from being installed.
+    for (const char* retired : {"approvals", "rejections"}) {
+        std::uint64_t bytes = 0;
+        if (std::filesystem::exists(env_.data_root / retired) && RemoveTreeWritable(env_.data_root / retired, &bytes)) {
+            ++tally.count;
+            tally.bytes += bytes;
+        }
+    }
     RemoveMatching(env_.cache_root / "update", "canary-", &tally);
     RemoveMatching(env_.cache_root / "downloads" / "native-updater", ".update-", &tally);
     RemoveMatching(env_.cache_root / "downloads" / "native-updater", ".native-update-canary-", &tally);
@@ -736,29 +551,6 @@ CleanupTally RobloxProduct::CleanStale(RunContext&) {
     return tally;
 }
 
-void RobloxProduct::CollectExtras(RunContext& context) {
-    const Store& store = *context.store;
-    std::error_code error;
-    std::vector<Path> doomed;
-    for (std::filesystem::directory_iterator it(env_.data_root / "approvals", error), end; !error && it != end;
-         it.increment(error)) {
-        const std::string name = it->path().filename().string();
-        if (name.size() >= 57 && IsRobloxPayloadId(std::string_view(name).substr(0, 57)) &&
-            !std::filesystem::exists(store.payload_dir(name.substr(0, 57)))) {
-            doomed.push_back(it->path());
-        }
-    }
-    error.clear();
-    for (std::filesystem::directory_iterator it(RejectionDirectory(), error), end; !error && it != end;
-         it.increment(error)) {
-        std::error_code time_error;
-        const auto written = it->last_write_time(time_error);
-        if (!time_error && std::filesystem::file_time_type::clock::now() - written >= kRejectionLifetime) {
-            doomed.push_back(it->path());
-        }
-    }
-    for (const Path& path : doomed) (void)unlink(path.c_str());
-    PruneCanaryLogs(env_.state_root, 10);
-}
+void RobloxProduct::CollectExtras(RunContext&) { PruneCanaryLogs(env_.state_root, 10); }
 
 }  // namespace nightcap::update

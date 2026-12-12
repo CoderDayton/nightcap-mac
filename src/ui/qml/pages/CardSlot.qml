@@ -18,7 +18,6 @@ CardSlotBase {
             "links": links,
             "presence": presence,
             "templates": templates,
-            "fleasion": fleasion,
             "audio": audio,
             "gpu": gpu,
             "storage": storage,
@@ -93,13 +92,6 @@ CardSlotBase {
         id: templates
 
         TemplatesCard {
-            owner: slot
-        }
-    }
-    Component {
-        id: fleasion
-
-        FleasionCard {
             owner: slot
         }
     }

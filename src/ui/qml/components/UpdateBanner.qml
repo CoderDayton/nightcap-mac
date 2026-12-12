@@ -23,20 +23,13 @@ Rectangle {
 
     // "" shows nothing. Home's Download button covers a missing Roblox, and its meter a download.
     readonly property string status: banner.updates.downloading ? ""
-        : banner.updates.needsNightcap && banner.installed
-            ? (banner.nightcap.installing ? "installing" : banner.nightcap.restartNeeded ? ""
-               : banner.nightcap.newer ? "needsNightcapOut" : banner.nightcap.latest !== "" ? "needsNightcap" : "")
-        // A build that failed its test launch leaves the strip to the Nightcap that may run it, and once its
-        // notice is read, isn't offered again.
-        : banner.updates.newer !== "" && banner.installed && !(banner.updates.newestRejected && banner.nightcap.newer)
-            && !banner.updates.rejectionSeen
-            ? (banner.updates.required ? "tooOld" : "roblox")
+        : banner.updates.newer !== "" && banner.installed ? (banner.updates.required ? "tooOld" : "roblox")
         : banner.nightcap.installing ? "installing"
         : banner.nightcap.newer && !banner.nightcap.restartNeeded ? "nightcap"
         : ""
     readonly property bool urgent: banner.status === "tooOld"
     readonly property bool forRoblox: banner.status === "roblox" || banner.status === "tooOld"
-    readonly property bool forNightcap: banner.status === "nightcap" || banner.status === "needsNightcapOut"
+    readonly property bool forNightcap: banner.status === "nightcap"
     // The button would install something, which waits for the game to close.
     readonly property bool waiting: banner.playing
         && (banner.forRoblox || banner.forNightcap && banner.nightcap.canInstall)
@@ -44,10 +37,6 @@ Rectangle {
         switch (banner.status) {
         case "roblox": return qsTr("Roblox %1 is out").arg(banner.updates.newer)
         case "tooOld": return qsTr("Roblox %1 is too old to join games").arg(banner.updates.installedName)
-        case "needsNightcapOut":
-            return qsTr("Roblox %1 needs Nightcap %2").arg(banner.updates.newer).arg(banner.nightcap.latest)
-        case "needsNightcap":
-            return qsTr("Roblox %1 needs a Nightcap update that isn't out yet").arg(banner.updates.newer)
         case "installing": return qsTr("Updating Nightcap…")
         case "nightcap": return qsTr("Nightcap %1 is out").arg(banner.nightcap.latest)
         default: return ""

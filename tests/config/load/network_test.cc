@@ -18,10 +18,6 @@ using testing::Says;
 using testing::Text;
 using testing::Why;
 
-LoadResult Fleasion(const std::string& settings, const MapEnvironment& environment = MapEnvironment()) {
-    return Text("integrations:\n  fleasion:\n    enabled: true\n" + settings, environment);
-}
-
 LoadResult Discord(const std::string& settings) { return Text("integrations:\n  discord_rpc:\n" + settings); }
 
 TEST(ConfigLoadTest, DiscordPresenceFieldsMayBeEmptyButNotHoldControlBytes) {
@@ -92,42 +88,6 @@ TEST(ConfigLoadTest, LoadsTheSystemProxyFlagWithoutAFixedEndpoint) {
     ASSERT_TRUE(Clean(loaded)) << Why(loaded);
     EXPECT_TRUE(loaded.settings.network.use_system_proxy);
     EXPECT_EQ(EffectiveProxy(loaded.settings), std::nullopt);
-}
-
-TEST(ConfigLoadTest, FleasionRoutesThroughItsLoopbackPort) {
-    const std::string through_env =
-        "    proxy_mode: env\n    proxy_port: 59443\n"
-        "    ca_certificate: /tmp/fleasion-ca.crt\n    clear_cache_on_launch: true\n";
-    const LoadResult loaded = Fleasion(through_env);
-    ASSERT_TRUE(Clean(loaded)) << Why(loaded);
-    EXPECT_TRUE(loaded.settings.fleasion.enabled);
-    EXPECT_TRUE(loaded.settings.fleasion.clear_cache_on_launch);
-    EXPECT_EQ(loaded.settings.fleasion.ca_certificate, std::filesystem::path("/tmp/fleasion-ca.crt"));
-    const std::optional<network::Proxy> proxy = EffectiveProxy(loaded.settings);
-    ASSERT_TRUE(proxy.has_value());
-    EXPECT_EQ(proxy->host, "127.0.0.1");
-    EXPECT_EQ(proxy->port, 59443);
-
-    const LoadResult switched_off = Fleasion(through_env, MapEnvironment({{"NIGHTCAP_FLEASION_ENABLED", "0"}}));
-    ASSERT_TRUE(switched_off) << switched_off.error;
-    EXPECT_FALSE(EffectiveProxy(switched_off.settings).has_value());
-
-    const LoadResult through_hosts = Fleasion("    proxy_mode: hosts\n");
-    ASSERT_TRUE(Clean(through_hosts)) << Why(through_hosts);
-    EXPECT_FALSE(EffectiveProxy(through_hosts.settings).has_value());
-}
-
-TEST(ConfigLoadTest, FleasionRefusesBadSettingsAndOtherProxies) {
-    for (const std::string setting :
-         {"proxy_port: 0", "proxy_port: 65536", "proxy_port: 123x", "proxy_mode: invalid",
-          "ca_certificate: relative.pem", "clear_cache_on_launch: sometimes"}) {
-        EXPECT_FALSE(Clean(Fleasion("    " + setting + "\n"))) << setting;
-    }
-    EXPECT_FALSE(Fleasion("", MapEnvironment({{"NIGHTCAP_USE_SYSTEM_PROXY", "1"}})));
-    EXPECT_FALSE(
-        Fleasion("", MapEnvironment({{"NIGHTCAP_HTTP_PROXY_HOST", "other"}, {"NIGHTCAP_HTTP_PROXY_PORT", "3128"}})));
-    EXPECT_TRUE(Fleasion(
-        "", MapEnvironment({{"NIGHTCAP_HTTP_PROXY_HOST", "127.0.0.1"}, {"NIGHTCAP_HTTP_PROXY_PORT", "58443"}})));
 }
 
 }

@@ -18,7 +18,6 @@ QString KindName(settings::GroupKind kind) {
     case settings::GroupKind::kSounds: return QStringLiteral("sounds");
     case settings::GroupKind::kPresence: return QStringLiteral("presence");
     case settings::GroupKind::kTemplates: return QStringLiteral("templates");
-    case settings::GroupKind::kFleasion: return QStringLiteral("fleasion");
     case settings::GroupKind::kAudio: return QStringLiteral("audio");
     case settings::GroupKind::kGpu: return QStringLiteral("gpu");
     case settings::GroupKind::kStorage: return QStringLiteral("storage");

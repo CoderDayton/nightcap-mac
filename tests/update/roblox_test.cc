@@ -169,88 +169,21 @@ protected:
         env_.catalog_path = dir_ / "catalog.json";
         env_.system_root = dir_ / "system";
         env_.canary_launcher = dir_ / "nightcap";
-        env_.runtime_binary = dir_ / "nightcap";
         std::filesystem::create_directories(env_.data_root);
         listed_ = BuildPayload(env_.data_root, "0.746.0.1", 'a', std::string(32, 'a'), "listed-binary");
         unlisted_ = BuildPayload(env_.data_root, "0.747.0.1", 'b', std::string(32, 'b'), "unlisted-binary");
         testing::WriteCatalog(env_.catalog_path, {{"0.746.0.1", ClientVersion('a'), std::string(32, 'a'),
                                                    listed_.metadata.executable_sha256}});
-        WriteApprovals();
+        WriteText(env_.data_root / "current.json", DumpJson(ManifestFor(unlisted_.metadata, 200)));
     }
-
-    Path ReceiptPath() const { return env_.data_root / approval_path_; }
-
-    std::string Fingerprint(const PayloadMetadata& meta) {
-        return Sha256Hex("payload_id=" + meta.payload_id() +
-                         "\nmetadata=" + Sha256Hex(ReadText(unlisted_.directory / "roblox_payload.json")) +
-                         "\nexecutable=" + meta.executable_sha256 + "\napp=" + meta.tree_sha256 + "\n");
-    }
-
-    void WriteApprovals() {
-        const std::string id = unlisted_.metadata.payload_id();
-        const std::string fingerprint = Fingerprint(unlisted_.metadata);
-        build_id_ = std::string(40, 'c');
-        runtime_sha_ = std::string(64, 'd');
-        std::string attestation_hashes[2];
-        std::string attestation_bytes[2];
-        for (int run = 1; run <= 2; ++run) {
-            nlohmann::json attestation = {
-                {"schema_version", 1},
-                {"status", "passed"},
-                {"canary_tier", "C"},
-                {"run", run},
-                {"run_id", id + "-" + std::to_string(run) + "-1700000000-42"},
-                {"payload_id", id},
-                {"payload_fingerprint", fingerprint},
-                {"runtime_sha256", runtime_sha_},
-                {"runtime_build_id", build_id_},
-                {"readiness_log_sha256", std::string(64, 'e')}};
-            attestation_bytes[run - 1] = attestation.dump(2) + "\n";
-            attestation_hashes[run - 1] = Sha256Hex(attestation_bytes[run - 1]);
-        }
-        generation_ = Sha256Hex("runtime_build_id=" + build_id_ + "\npayload=" + fingerprint +
-                                "\ncanary_1=" + attestation_hashes[0] + "\ncanary_2=" + attestation_hashes[1] + "\n")
-                          .substr(0, 40);
-        const std::string stem = id + "-" + generation_;
-        approval_path_ = "approvals/" + stem + ".json";
-        receipt_ = {
-            {"schema_version", 1},
-            {"status", "approved"},
-            {"payload_id", id},
-            {"generation", generation_},
-            {"payload_path",
-             "/Users/user/.local/share/nightcap/payloads/" + id + "/RobloxPlayer.app/Contents/MacOS/RobloxPlayer"},
-            {"macho_uuid", unlisted_.metadata.macho_uuid},
-            {"payload_sha256", unlisted_.metadata.executable_sha256},
-            {"payload_fingerprint", fingerprint},
-            {"canary_runtime_sha256", runtime_sha_},
-            {"runtime_sha256", runtime_sha_},
-            {"runtime_build_id", build_id_},
-            {"canary_tier", "C"},
-            {"successful_runs", 2},
-            {"canary_attestation_sha256", {attestation_hashes[0], attestation_hashes[1]}},
-            {"approved_at", "2026-01-01T00:00:00Z"}};
-        WriteText(env_.data_root / "approvals" / (stem + ".canary-1.json"), attestation_bytes[0], 0444);
-        WriteText(env_.data_root / "approvals" / (stem + ".canary-2.json"), attestation_bytes[1], 0444);
-        WriteReceipt(receipt_);
-        WriteText(env_.data_root / "current.json", DumpJson(ManifestFor(unlisted_.metadata, approval_path_, 200)));
-        WriteText(env_.data_root / "previous_good.json", DumpJson(ManifestFor(listed_.metadata, "", 100)));
-    }
-
-    void WriteReceipt(const nlohmann::json& receipt) { WriteText(ReceiptPath(), receipt.dump(2) + "\n", 0444); }
 
     TempDir dir_;
     RobloxEnvironment env_;
     testing::BuiltPayload listed_;
     testing::BuiltPayload unlisted_;
-    nlohmann::json receipt_;
-    std::string approval_path_;
-    std::string generation_;
-    std::string build_id_;
-    std::string runtime_sha_;
 };
 
-TEST_F(GoldenStoreTest, VerifyCurrentAcceptsTheApprovedUnlistedBuild) {
+TEST_F(GoldenStoreTest, VerifyCurrentAcceptsAnUnlistedBuild) {
     RobloxProduct product(env_);
     Store store = product.OpenStore(std::chrono::seconds(2));
     auto current = product.VerifyCurrent(store);
@@ -258,7 +191,7 @@ TEST_F(GoldenStoreTest, VerifyCurrentAcceptsTheApprovedUnlistedBuild) {
     EXPECT_EQ(current->payload_id, unlisted_.metadata.payload_id());
 }
 
-TEST_F(GoldenStoreTest, StatusPrintsAllThreeDocuments) {
+TEST_F(GoldenStoreTest, StatusPrintsUpdatesAndCurrent) {
     RobloxProduct product(env_);
     Store store = product.OpenStore(std::chrono::seconds(2));
     WriteText(env_.data_root / "update.json", R"({"phase":"current"})", 0600);
@@ -266,102 +199,17 @@ TEST_F(GoldenStoreTest, StatusPrintsAllThreeDocuments) {
     ASSERT_TRUE(status) << status.error().message;
     EXPECT_EQ((*status)["updates"]["phase"], "current");
     EXPECT_EQ((*status)["current"]["payload_id"], unlisted_.metadata.payload_id());
-    EXPECT_EQ((*status)["previous_good"]["payload_id"], listed_.metadata.payload_id());
+    EXPECT_FALSE(status->contains("previous_good"));
 }
 
 TEST_F(GoldenStoreTest, StatusOnAnEmptyStoreIsAllNull) {
     RobloxProduct product(env_);
     std::filesystem::remove(env_.data_root / "current.json");
-    std::filesystem::remove(env_.data_root / "previous_good.json");
     Store store = product.OpenStore(std::chrono::seconds(2));
     auto status = product.Status(store);
     ASSERT_TRUE(status);
     EXPECT_TRUE((*status)["current"].is_null());
-    EXPECT_TRUE((*status)["previous_good"].is_null());
     EXPECT_TRUE((*status)["updates"].is_null());
-}
-
-TEST_F(GoldenStoreTest, RollbackRestoresTheListedBuildAndHoldsBackTheOther) {
-    RobloxProduct product(env_);
-    Store store = product.OpenStore(std::chrono::seconds(2));
-    const std::string previous_bytes = ReadText(env_.data_root / "previous_good.json");
-    auto restored = product.Rollback(store);
-    ASSERT_TRUE(restored) << restored.error().message;
-    EXPECT_EQ(restored->payload_id, listed_.metadata.payload_id());
-    EXPECT_EQ(ReadText(env_.data_root / "current.json"), previous_bytes);
-    EXPECT_EQ(ReadText(env_.data_root / "previous_good.json"), previous_bytes);
-    const auto state = LoadStateOrEmpty(env_.data_root / "update.json");
-    EXPECT_EQ(state["held_back"]["payload_id"], unlisted_.metadata.payload_id());
-    EXPECT_EQ(state["held_back"]["version_name"], "0.747.0.1");
-}
-
-TEST_F(GoldenStoreTest, RollbackWithoutPreviousGoodFails) {
-    RobloxProduct product(env_);
-    std::filesystem::remove(env_.data_root / "previous_good.json");
-    Store store = product.OpenStore(std::chrono::seconds(2));
-    auto restored = product.Rollback(store);
-    ASSERT_FALSE(restored);
-    EXPECT_EQ(restored.error().message, "no previous-good payload");
-}
-
-TEST_F(GoldenStoreTest, EachCorruptedReceiptFieldIsNamed) {
-    RobloxProduct product(env_);
-    Store store = product.OpenStore(std::chrono::seconds(2));
-    const std::map<std::string, nlohmann::json> corruptions = {
-        {"schema_version", 2},
-        {"status", "pending"},
-        {"payload_id", "version-0000000000000000-" + std::string(32, '0')},
-        {"generation", std::string(40, '0')},
-        {"payload_path", "/elsewhere/RobloxPlayer"},
-        {"macho_uuid", std::string(32, '9')},
-        {"payload_sha256", std::string(64, '9')},
-        {"payload_fingerprint", std::string(64, '9')},
-        {"canary_runtime_sha256", std::string(64, '9')},
-        {"runtime_sha256", std::string(64, '9')},
-        {"runtime_build_id", std::string(40, '9')},
-        {"canary_tier", "B"},
-        {"successful_runs", 1},
-        {"canary_attestation_sha256", nlohmann::json::array({std::string(64, '9'), std::string(64, '8')})},
-    };
-    for (const auto& [key, value] : corruptions) {
-        nlohmann::json broken = receipt_;
-        broken[key] = value;
-        WriteReceipt(broken);
-        auto current = product.VerifyCurrent(store);
-        ASSERT_FALSE(current) << key;
-        EXPECT_NE(current.error().message.find(key), std::string::npos) << key << ": " << current.error().message;
-    }
-    WriteReceipt(receipt_);
-    EXPECT_TRUE(product.VerifyCurrent(store));
-}
-
-TEST_F(GoldenStoreTest, WritableOrTamperedApprovalFilesFail) {
-    RobloxProduct product(env_);
-    Store store = product.OpenStore(std::chrono::seconds(2));
-    chmod(ReceiptPath().c_str(), 0644);
-    auto writable = product.VerifyCurrent(store);
-    ASSERT_FALSE(writable);
-    EXPECT_NE(writable.error().message.find("writable"), std::string::npos);
-    chmod(ReceiptPath().c_str(), 0444);
-    ASSERT_TRUE(product.VerifyCurrent(store));
-    const Path attestation =
-        Path(ReceiptPath().string().substr(0, ReceiptPath().string().size() - 5) + ".canary-1.json");
-    const std::string original = ReadText(attestation);
-    WriteText(attestation, original + " ", 0444);
-    auto tampered = product.VerifyCurrent(store);
-    ASSERT_FALSE(tampered);
-    EXPECT_NE(tampered.error().message.find("canary-1"), std::string::npos);
-    WriteText(attestation, original, 0444);
-    EXPECT_TRUE(product.VerifyCurrent(store));
-}
-
-TEST_F(GoldenStoreTest, MissingApprovalReferenceOnUnlistedBuildFails) {
-    RobloxProduct product(env_);
-    WriteText(env_.data_root / "current.json", DumpJson(ManifestFor(unlisted_.metadata, "", 200)));
-    Store store = product.OpenStore(std::chrono::seconds(2));
-    auto current = product.VerifyCurrent(store);
-    ASSERT_FALSE(current);
-    EXPECT_NE(current.error().message.find("no approval"), std::string::npos);
 }
 
 TEST_F(GoldenStoreTest, CorruptedExecutableIsRefused) {
@@ -378,35 +226,13 @@ TEST_F(GoldenStoreTest, CorruptedExecutableIsRefused) {
 
 TEST_F(GoldenStoreTest, MissingPayloadSha256IsBackfilled) {
     RobloxProduct product(env_);
-    nlohmann::json manifest = ManifestFor(listed_.metadata, "", 100);
+    nlohmann::json manifest = ManifestFor(listed_.metadata, 100);
     manifest.erase("payload_sha256");
     WriteText(env_.data_root / "current.json", DumpJson(manifest));
     Store store = product.OpenStore(std::chrono::seconds(2));
     ASSERT_TRUE(product.VerifyCurrent(store));
     const auto rewritten = nlohmann::json::parse(ReadText(env_.data_root / "current.json"));
     EXPECT_EQ(rewritten["payload_sha256"], listed_.metadata.executable_sha256);
-}
-
-TEST_F(GoldenStoreTest, WrittenApprovalsValidate) {
-    RuntimeIdentity runtime{std::string(64, 'a'), std::string(40, 'b')};
-    ApprovalInput input;
-    input.metadata = unlisted_.metadata;
-    input.metadata.file_sha256 = Sha256Hex(ReadText(unlisted_.directory / "roblox_payload.json"));
-    input.canonical_executable = ExecutablePath(unlisted_.directory).string();
-    input.runtime = runtime;
-    input.log_sha256 = {std::string(64, '1'), std::string(64, '2')};
-    input.epoch = 1700000000;
-    auto path = WriteApproval(env_.data_root, input);
-    ASSERT_TRUE(path) << path.error().message;
-    EXPECT_TRUE(IsApprovalPathShape(*path, unlisted_.metadata.payload_id()));
-    auto valid = ValidateApproval(env_.data_root, *path, input.metadata, input.canonical_executable);
-    EXPECT_TRUE(valid) << valid.error().message;
-    auto again = WriteApproval(env_.data_root, input);
-    ASSERT_TRUE(again);
-    EXPECT_EQ(*again, *path);
-    struct stat info{};
-    ASSERT_EQ(stat((env_.data_root / *path).c_str(), &info), 0);
-    EXPECT_EQ(info.st_mode & 0777, 0444u);
 }
 
 struct CanaryCase {
@@ -421,7 +247,6 @@ struct CanaryCase {
 std::string GoodLog(int swap = 20, bool with_signal_after = false) {
     std::string log =
         "[FLog::UpdateController] Updater not found. Skipping update\n"
-        "[nightcap] every client pattern found\n"
         "[window] first Roblox frame presented\n[window] SwapBuffers #1\n[window] SwapBuffers #" +
         std::to_string(swap) + "\n[window] automatic exit requested\n";
     if (with_signal_after) log += "nightcap: signal 11 (Segmentation fault)\n";
@@ -442,12 +267,6 @@ TEST_F(RobloxTest, ReadinessLogTable) {
         {"swap 60", GoodLog(60), false, 0, CanaryKind::kPass, ""},
         {"no self update", Without(GoodLog(), "[FLog::UpdateController] Updater not found. Skipping update"), false, 0,
          CanaryKind::kFail, "readiness marker is missing: [FLog::UpdateController] Updater not found. Skipping update"},
-        {"no pattern check", Without(GoodLog(), "[nightcap] every client pattern found"), false, 0, CanaryKind::kFail,
-         "readiness marker is missing: [nightcap] every client pattern found"},
-        {"patterns missing",
-         Without(GoodLog(), "[nightcap] every client pattern found") +
-             "[nightcap] client patterns missing: render scale, custom sky\n",
-         false, 0, CanaryKind::kFail, "don't find their code in this Roblox: render scale, custom sky"},
         {"no first frame", Without(GoodLog(), "[window] first Roblox frame presented"), false, 0, CanaryKind::kFail,
          "readiness marker is missing: [window] first Roblox frame presented"},
         {"no exit request", Without(GoodLog(), "[window] automatic exit requested"), false, 0, CanaryKind::kFail,

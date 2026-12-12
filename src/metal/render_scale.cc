@@ -1,0 +1,163 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "render_scale.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <mutex>
+#include <string_view>
+#include <vector>
+
+#include "bindings.h"
+#include "cloud_scale.h"
+#include "bloom_scale.h"
+#include "nightcap/air/metallib.h"
+#include "nightcap/metal/pipeline.h"
+#include "nightcap/metal/shader.h"
+#include "nightcap/metal/upscale.h"
+
+namespace nightcap::metal {
+namespace {
+
+constexpr std::uint32_t kHalvings = 5;
+
+std::atomic<int> g_percent{100};
+// Width in the high half, height in the low.
+std::atomic<std::uint64_t> g_screen{0};
+std::atomic<bool> g_told_readable{false};
+
+constexpr std::string_view kCloudShaders[] = {"CloudsDistFS", "CloudsDist2dFS", "CloudsWindFS", "CloudsWind2dFS"};
+constexpr std::string_view kCloudParamsType = "CB4";
+std::vector<std::uint64_t> g_cloud_fingerprints;
+std::mutex g_cloud_lock;
+BloomMemo g_cloud_memo;
+
+bool Divides(std::uint32_t part, std::uint32_t whole, std::uint32_t halvings) {
+    const std::uint32_t step = 1U << halvings;
+    return part == whole >> halvings || part == (whole + step - 1) >> halvings;
+}
+
+std::uint32_t Scale(std::uint32_t value, int percent) {
+    return std::max<std::uint32_t>(
+        1, static_cast<std::uint32_t>((static_cast<std::uint64_t>(value) * static_cast<std::uint64_t>(percent) + 50) /
+                                      100));
+}
+
+}
+
+ScaledTarget FitTarget(const TextureDescriptor& d, VkExtent2D screen, int percent) {
+    if (percent <= 0 || percent >= 100 || screen.width == 0 || screen.height == 0) return {};
+    if (d.type != TextureType::k2D && d.type != TextureType::k2DMultisample) return {};
+    if ((d.usage & kTextureUsageRenderTarget) == 0 || d.mip_levels != 1 || d.array_length != 1) return {};
+    bool fits = false;
+    for (std::uint32_t halvings = 0; halvings <= kHalvings && !fits; ++halvings) {
+        fits = Divides(d.width, screen.width, halvings) && Divides(d.height, screen.height, halvings);
+    }
+    if (!fits) return {};
+    if (d.storage != StorageMode::kPrivate && d.storage != StorageMode::kMemoryless) return {TargetFit::kReadable, {}};
+    return {TargetFit::kScaled, {Scale(d.width, percent), Scale(d.height, percent)}};
+}
+
+std::optional<VkExtent2D> ScaledTargetSize(const TextureDescriptor& descriptor) {
+    const std::uint64_t screen = g_screen.load(std::memory_order_relaxed);
+    const ScaledTarget fit =
+        FitTarget(descriptor, {static_cast<std::uint32_t>(screen >> 32), static_cast<std::uint32_t>(screen)},
+                  g_percent.load(std::memory_order_relaxed));
+    if (fit.fit == TargetFit::kReadable && !g_told_readable.exchange(true)) {
+        std::fprintf(stderr, "[upscale] a %ux%u render target the CPU can read (storage %llu) stays at full size\n",
+                     descriptor.width, descriptor.height, static_cast<unsigned long long>(descriptor.storage));
+    }
+    if (fit.fit != TargetFit::kScaled) return std::nullopt;
+    return fit.size;
+}
+
+TextureRegion MadeRegion(const Texture& texture, TextureRegion region) {
+    if (!texture.scaled()) return region;
+    const VkExtent3D level = texture.LevelExtent(region.level);
+    const auto axis = [](std::int32_t& origin, std::uint32_t& size, std::uint32_t asked, std::uint32_t made,
+                         std::uint32_t limit) {
+        const std::uint64_t start = static_cast<std::uint64_t>(std::max(origin, 0)) * made / asked;
+        const std::uint64_t end = ((static_cast<std::uint64_t>(std::max(origin, 0)) + size) * made + asked - 1) / asked;
+        origin = static_cast<std::int32_t>(std::min<std::uint64_t>(start, limit));
+        size = static_cast<std::uint32_t>(std::min<std::uint64_t>(end, limit) - static_cast<std::uint64_t>(origin));
+    };
+    const std::uint32_t shift = region.level;
+    axis(region.origin.x, region.size.width, std::max(texture.asked().width >> shift, 1U), level.width, level.width);
+    axis(region.origin.y, region.size.height, std::max(texture.asked().height >> shift, 1U), level.height,
+         level.height);
+    return region;
+}
+
+void NoteScreenSize(VkExtent2D size) {
+    g_screen.store((static_cast<std::uint64_t>(size.width) << 32) | size.height, std::memory_order_relaxed);
+}
+
+void LoadCloudShaders(const std::filesystem::path& pack) {
+    std::ifstream file(pack, std::ios::binary);
+    const std::vector<char> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    const std::span<const std::byte> data(reinterpret_cast<const std::byte*>(bytes.data()), bytes.size());
+    const Result<std::vector<PackShader>> shaders = ReadShaderPack(data, kCloudShaders);
+    std::vector<std::uint64_t> fingerprints;
+    if (shaders) {
+        for (const PackShader& shader : *shaders) {
+            const Result<std::vector<air::LibraryFunction>> functions = air::ReadMetallib(shader.metallib);
+            if (!functions) continue;
+            for (const air::LibraryFunction& function : *functions) {
+                if (function.stage == air::Stage::kFragment)
+                    fingerprints.push_back(BitcodeFingerprint(function.bitcode));
+            }
+        }
+    }
+    if (fingerprints.empty()) {
+        std::fprintf(stderr,
+                     "[upscale] %s has none of the cloud shaders Nightcap knows; clouds may draw wrong below 100%%\n",
+                     pack.c_str());
+        return;
+    }
+    std::ranges::sort(fingerprints);
+    const auto [first, last] = std::ranges::unique(fingerprints);
+    fingerprints.erase(first, last);
+    g_cloud_fingerprints = std::move(fingerprints);
+}
+
+std::optional<std::uint32_t> CloudSizeSlot(const Function& fragment, const air::EntryPoint& entry) {
+    if (g_cloud_fingerprints.empty() || !std::ranges::binary_search(g_cloud_fingerprints, fragment.Fingerprint())) {
+        return std::nullopt;
+    }
+    for (const air::Argument& argument : entry.arguments) {
+        if (argument.kind == air::Argument::Kind::kBuffer && argument.type_name == kCloudParamsType &&
+            argument.buffer_size >= 2 * sizeof(float) && argument.index < kBufferSlots) {
+            return argument.index;
+        }
+    }
+    return std::nullopt;
+}
+
+void ScaleCloudSize(const StageBindings& fragment, std::uint32_t slot, VkExtent2D asked, VkExtent2D made) {
+    if ((asked.width == made.width && asked.height == made.height) || made.width == 0 || made.height == 0) return;
+    const StageBindings::BufferBinding& bound = fragment.buffers[slot];
+    if (bound.buffer == nullptr || bound.offset + 2 * sizeof(float) > bound.buffer->length()) return;
+    auto* const contents = static_cast<std::byte*>(bound.buffer->contents());
+    if (contents == nullptr) {
+        static std::atomic<bool> told{false};
+        if (!told.exchange(true)) {
+            std::fputs("[upscale] the clouds' constants are in GPU-only memory; clouds may draw wrong below 100%\n",
+                       stderr);
+        }
+        return;
+    }
+    std::byte* const size = contents + bound.offset;
+    const std::lock_guard guard(g_cloud_lock);
+    ScaleOnce(g_cloud_memo, size, static_cast<float>(asked.width) / static_cast<float>(made.width));
+    ScaleOnce(g_cloud_memo, size + sizeof(float), static_cast<float>(asked.height) / static_cast<float>(made.height));
+}
+
+void SetSceneRenderScale(int percent) { g_percent.store(std::clamp(percent, 1, 100), std::memory_order_relaxed); }
+
+}

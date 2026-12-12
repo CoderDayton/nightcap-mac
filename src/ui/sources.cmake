@@ -47,8 +47,6 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/file_picker.h
   bridge/file_watch.cc
   bridge/file_watch.h
-  bridge/fleasion_controller.cc
-  bridge/fleasion_controller.h
   bridge/font_controller.cc
   bridge/font_controller.h
   bridge/gpu_controller.cc
@@ -150,7 +148,6 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/FlagsList.qml
   qml/pages/FlagsNotices.qml
   qml/pages/FlagsPage.qml
-  qml/pages/FleasionCard.qml
   qml/pages/CursorsCard.qml
   qml/pages/FontCard.qml
   qml/pages/GpuCard.qml
@@ -196,7 +193,6 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/eye.svg
   qml/icons/flag.svg
   qml/icons/game.svg
-  qml/icons/headset.svg
   qml/icons/help.svg
   qml/icons/home.svg
   qml/icons/info.svg

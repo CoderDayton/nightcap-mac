@@ -18,6 +18,18 @@ This file lists Nightcap Mac's releases.
 
 ### Roblox
 
+- **Nightcap no longer patches Roblox:** the back button and the ping estimate are gone. Roblox's own title bar
+  now shows inside the window. Texture packs no longer replace textures that Roblox swaps for newer downloaded
+  copies, and a custom sky shows only in games that don't set their own.
+- **VR is gone:** Play in VR and the VR page are removed, and the game always starts on the desktop.
+- **Fleasion support is gone,** along with its settings. Saved Fleasion settings are ignored.
+- **Nightcap's flags go through Roblox's own allowlist:** Nightcap no longer patches the client to accept its own
+  FFlags that Roblox doesn't allow. Its update-status, thumbnail and VR flags stop applying; `fflags.json` works
+  as before.
+- **Always the latest Roblox:** the updater installs Roblox's newest build and keeps only that one. A build that
+  fails its test launch is installed anyway, with a warning, because an older build can't join games. Rollback,
+  held-back builds and `nightcap-updater rollback` are gone, along with the "can't run yet" notice in the
+  launcher.
 - **Roblox's own crash handler runs:** the game and Studio now start Roblox's crash handler and connect to it
   as they do on a Mac, instead of Nightcap switching crash reporting off in the game. A crash writes a report of a
   few MB with every thread's registers, stack and loaded modules. The handler has no network, so its reports stay

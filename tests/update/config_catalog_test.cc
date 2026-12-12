@@ -85,7 +85,7 @@ TEST(UpdateConfig, Errors) {
     EXPECT_FALSE(LoadUpdateConfig(dir / "g.yaml"));
 }
 
-TEST(Catalog, LoadsListedProfilesAndPicksPreferred) {
+TEST(Catalog, LoadsListedProfiles) {
     TempDir dir;
     WriteText(dir / "c.json",
               R"({"schema_version":1,"profiles":[
@@ -97,9 +97,9 @@ TEST(Catalog, LoadsListedProfilesAndPicksPreferred) {
     auto catalog = LoadCatalog(dir / "c.json");
     ASSERT_TRUE(catalog) << catalog.error().message;
     EXPECT_EQ(catalog->profiles.size(), 2u);
-    EXPECT_EQ(catalog->Preferred()->version_name, "0.746.0.7461264");
-    EXPECT_EQ(catalog->Preferred()->macho_uuid, "ff9b7c5cd0cf326294d4584ff97c39ee");
-    EXPECT_EQ(catalog->Preferred()->executable_sha256,
+    EXPECT_EQ(catalog->profiles[0].version_name, "0.746.0.7461264");
+    EXPECT_EQ(catalog->profiles[0].macho_uuid, "ff9b7c5cd0cf326294d4584ff97c39ee");
+    EXPECT_EQ(catalog->profiles[0].executable_sha256,
               "c05e82284f5b30eeb8b88d08a5b0efc093ce0749b700b3b07ea420a1c88ab811");
     EXPECT_NE(catalog->Find("0.746.0.7461264", "version-2fc79d515be6449d"), nullptr);
     EXPECT_EQ(catalog->Find("0.746.0.7461264", "version-aaaaaaaaaaaaaaaa"), nullptr);

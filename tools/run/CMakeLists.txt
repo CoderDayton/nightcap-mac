@@ -4,19 +4,6 @@
 find_package(nlohmann_json REQUIRED)
 
 add_library(nightcap_client_patches STATIC
-  patches/client/back_button.cc
-  patches/client/client_settings.cc
-  patches/client/title_bar.cc
-  patches/core/check.cc
-  patches/core/image.cc
-  patches/core/install.cc
-  patches/core/pattern.cc
-  patches/graphics/render_scale.cc
-  patches/graphics/legacy_textures.cc
-  patches/graphics/sky.cc
-  patches/network/quic_ping.cc
-  patches/vr/app.cc
-  patches/vr/device.cc
   launch_flags.cc
   vr_flags.cc)
 target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -32,12 +19,12 @@ target_link_libraries(nightcap PRIVATE
   Nightcap::RuntimeSupport
   Nightcap::Diagnostics
   Nightcap::Desktop
-  Nightcap::Replacements
-  Nightcap::CustomFont
   Nightcap::Graphics
   Nightcap::Perf
   Nightcap::Network
   Nightcap::GameSession
+  Nightcap::Replacements
+  Nightcap::CustomFont
   Nightcap::CompileOptions)
 # With the updater built, nightcap alone runs the installed client.
 if(TARGET Nightcap::UpdateClient AND TARGET Nightcap::Update)
@@ -67,7 +54,6 @@ if(TARGET Nightcap::SettingsSky)
   target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_SKY_PACK)
 endif()
 if(TARGET Nightcap::Vr AND TARGET Nightcap::Metal)
-  target_sources(nightcap PRIVATE vr_launch.cc)
   target_link_libraries(nightcap PRIVATE Nightcap::Vr Nightcap::Metal nlohmann_json::nlohmann_json)
   target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_VR)
 endif()

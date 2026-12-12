@@ -39,8 +39,6 @@ struct RobloxAssessment {
     std::string state;
     std::string installed;
     std::string newest;
-    // Only a Nightcap update can run the newest build.
-    bool newest_rejected = false;
     // Roblox didn't answer; `newest` is the last build seen.
     bool stale = false;
     // The newest build's download, while none is installed.

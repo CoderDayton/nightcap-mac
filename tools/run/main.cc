@@ -24,7 +24,6 @@
 #include <vector>
 
 #include "client_flags.h"
-#include "patches/patches.h"
 #include "launch_flags.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
@@ -68,16 +67,12 @@
 #include "nightcap/graphics/pacing.h"
 #include "nightcap/graphics/present_mode_policy.h"
 #include "nightcap/metal/layer.h"
-#include "nightcap/network/fleasion.h"
-#ifdef NIGHTCAP_HAS_SKY_PACK
-#include "nightcap/settings/sky.h"
-#endif
+#include "nightcap/network/ca_bundle.h"
 #include "nightcap/runtime/helper_program.h"
 #include "nightcap/runtime/macho_program.h"
 #include "cookie_storage.h"
 #ifdef NIGHTCAP_HAS_VR
 #include "vr_flags.h"
-#include "vr_launch.h"
 #endif
 #include "nightcap/runtime/roblox_theme.h"
 #include "nightcap/perf/cpu_cores.h"
@@ -549,13 +544,6 @@ void apply_live_settings(const nightcap::config::Settings& before, const nightca
     if (nightcap::config::EffectiveSharpness(graphics) != nightcap::config::EffectiveSharpness(before.graphics)) {
         nightcap::darwin::set_metal_scene_sharpness(nightcap::config::EffectiveSharpness(graphics));
     }
-#ifdef NIGHTCAP_HAS_VR
-    const nightcap::config::VrSettings& vr = after.vr;
-    if (vr.frame_rate_limit != before.vr.frame_rate_limit || vr.hand_pose != before.vr.hand_pose ||
-        vr.hand_pitch != before.vr.hand_pitch || vr.world_scale != before.vr.world_scale) {
-        nightcap::run::TuneVr(vr);
-    }
-#endif
     if (after.window.title != before.window.title) nightcap::darwin::appkit::set_game_title(after.window.title);
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
     if (watch.discord != nullptr && !nightcap::config::SameDiscordDisplay(after.discord_rpc, before.discord_rpc)) {
@@ -732,13 +720,11 @@ void GameWatch::Remember(const nightcap::session::GameEvent& event) {
     if (!saved) std::fprintf(stderr, "[nightcap] server history: %s\n", saved.error().message.c_str());
 }
 
-std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths);
 std::filesystem::path client_bundle(const nightcap::runtime::Paths& paths);
 
 // The CA file Roblox reads in place of its own; Nightcap's lookups trust the same.
 std::optional<std::filesystem::path> roblox_ca_bundle(const nightcap::config::Settings& settings,
                                                       const nightcap::runtime::Paths& paths) {
-    if (settings.fleasion.enabled) return fleasion_bundle(paths);
     if (settings.network.ca_bundle) return client_bundle(paths);
     return std::nullopt;
 }
@@ -773,9 +759,6 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
 #endif
         options.install_datagram_hook = [](nightcap::session::DatagramHook hook) {
             nightcap::darwin::set_datagram_observer(hook);
-        };
-        options.install_quic_hook = [](nightcap::session::QuicRttHook hook) {
-            nightcap::run::set_quic_rtt_observer(hook);
         };
         options.on_place = [&watch](const std::string& place) { watch.OnRegion(place); };
         watch.overlay = std::make_unique<nightcap::session::ServerInfoOverlay>(std::move(options));
@@ -877,10 +860,6 @@ bool game_running(const nightcap::runtime::Paths& paths) {
     return held && *held;
 }
 
-std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths) {
-    return paths.cache_root() / "fleasion/cacert.pem";
-}
-
 std::filesystem::path client_bundle(const nightcap::runtime::Paths& paths) {
     return paths.cache_root() / "ca-bundle/cacert.pem";
 }
@@ -906,18 +885,6 @@ bool prepare_trust(const nightcap::runtime::Environment& environment, const nigh
         } else {
             std::fprintf(stderr, "[network] Roblox trusts %s and %d more from %s\n", system.c_str(), *trust,
                          settings.network.ca_bundle->c_str());
-        }
-    }
-    // Fleasion intercepts TLS, so the client must trust its CA or every request fails.
-    if (settings.fleasion.enabled) {
-        const std::filesystem::path base = settings.network.ca_bundle ? client_bundle(paths) : system;
-        const auto trust = nightcap::network::build_fleasion_bundle(
-            settings.fleasion.ca_certificate.value_or(
-                nightcap::network::fleasion_certificate_path(environment, paths.home())),
-            base, fleasion_bundle(paths), std::time(nullptr));
-        if (!trust) {
-            std::fprintf(stderr, "nightcap: %s; starting without Fleasion\n", trust.error().message.c_str());
-            settings.fleasion.enabled = false;
         }
     }
     return true;
@@ -973,15 +940,6 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         return std::nullopt;
     }
 
-    // With nothing on Fleasion's port its proxy would fail every request,
-    // the update included, so this launch goes without it.
-    if (settings.fleasion.enabled &&
-        settings.fleasion.proxy_mode == nightcap::config::FleasionProxyMode::kEnvironment &&
-        !nightcap::network::accepts_connections(settings.fleasion.proxy_port, std::chrono::milliseconds(250))) {
-        std::fprintf(stderr, "nightcap: nothing is listening on Fleasion's proxy port %d; starting without Fleasion\n",
-                     settings.fleasion.proxy_port);
-        settings.fleasion.enabled = false;
-    }
     if (!prepare_trust(environment, paths, settings)) return std::nullopt;
 #ifdef NIGHTCAP_HAS_NETWORK_GIO
     if (settings.network.use_system_proxy && !nightcap::config::EffectiveProxy(settings)) {
@@ -1235,7 +1193,6 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
 #ifdef NIGHTCAP_HAS_VR
     if (session.vr) {
         json = nightcap::run::AddVrFlags(json, settings.vr.spatial_toolbar);
-        nightcap::run::UseVrHome(bundle);
     }
 #endif
     sync_theme(paths, settings.appearance.theme);
@@ -1249,14 +1206,6 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);
     if (const auto ca_bundle = roblox_ca_bundle(settings, paths)) {
         nightcap::darwin::overlay_file(bundle / "Contents/Resources/ssl/cacert.pem", *ca_bundle);
-    }
-    if (settings.fleasion.enabled) {
-        if (settings.fleasion.clear_cache_on_launch) {
-            const auto cleared =
-                nightcap::runtime::ClearRobloxCache(session.data_lock, nightcap::runtime::RobloxDataRoot(paths));
-            if (!cleared)
-                std::fprintf(stderr, "[nightcap] Fleasion cache clear: %s\n", cleared.error().message.c_str());
-        }
     }
     if (built.from_file > 0) std::fprintf(stderr, "[nightcap] %zu FFlags from %s\n", built.from_file, fflags.c_str());
 
@@ -1551,27 +1500,8 @@ int main(int argc, char** argv, char** envp) {
     std::fprintf(stderr, "[nightcap] %zu unbound imports, %zu weak imports bound to 0\n",
                  linker.unbound_imports().size(), linker.weak_null_imports().size());
     nightcap::darwin::set_loaded_images(linker.images());
-    // Checked on unpatched code: a patched site no longer matches its own pattern.
-    if (nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY")) {
-        nightcap::run::report_client_patterns(linker.images().front().header_address);
-    }
-#ifdef NIGHTCAP_HAS_VR
-    if (session)
-        session->vr = nightcap::run::StartVr(session->settings.vr, linker.images().front().header_address, headless);
-#else
     if (session && session->settings.vr.mode != nightcap::config::VrMode::kOff) {
-        std::fputs("[vr] this Nightcap was built without VR; starting on the desktop\n", stderr);
-    }
-#endif
-    if (session) {
-        // The flags Nightcap sets that the client applies only through this patch.
-        std::vector<std::string_view> own_flags = nightcap::run::LaunchFlagNames();
-#ifdef NIGHTCAP_HAS_VR
-        if (session->vr) {
-            for (const std::string_view name : nightcap::run::VrFlagNames()) own_flags.push_back(name);
-        }
-#endif
-        nightcap::run::apply_client_settings(linker.images().front().header_address, own_flags);
+        std::fputs("[vr] VR is off in this version; starting on the desktop\n", stderr);
     }
     nightcap::darwin::set_linker(&linker);
     g_linker = &linker;
@@ -1620,9 +1550,12 @@ int main(int argc, char** argv, char** envp) {
         const bool wanted = graphics.upscaler != nightcap::config::Upscaler::kOff && graphics.render_scale < 100;
         const bool metal = wanted && nightcap::darwin::metal_offered();
         if (wanted && !metal) std::fprintf(stderr, "[upscale] %s needs Metal; the 3D world is drawn at 100%%\n", name);
-        // The patch log says why when this client has no scale lookup to patch.
-        const bool upscaling =
-            metal && nightcap::run::install_render_scale(linker.images().front().header_address, graphics.render_scale);
+        // Metal makes the 3D world's render targets at the chosen scale; the client never sees it.
+        const bool upscaling = metal;
+        if (upscaling) {
+            nightcap::darwin::set_metal_render_scale(graphics.render_scale,
+                                                     bundle / "Contents/Resources/shaders/shaders_metal_osx.pack");
+        }
         const int sharpness = nightcap::config::EffectiveSharpness(graphics);
         if (sharpness > 0 && !upscaling && !nightcap::darwin::metal_offered()) {
             std::fprintf(stderr, "[upscale] SA-RCAS needs Metal; the 3D world is not sharpened\n");
@@ -1645,7 +1578,7 @@ int main(int argc, char** argv, char** envp) {
                 std::fprintf(stderr, "[upscale] %s needs Metal; the 3D world is not anti-aliased\n", smoother);
             }
             nightcap::darwin::set_metal_scene_upscaling(upscaling, kind,
-                                                        [] { nightcap::run::restore_full_render_scale(); });
+                                                        [] { nightcap::darwin::set_metal_render_scale(100); });
         }
         if (upscaling) std::fprintf(stderr, "[upscale] %s upscales the 3D world under Metal\n", name);
         const bool bloom_changed = graphics.bloom < 100 || graphics.bloom_threshold > 0;
@@ -1670,37 +1603,12 @@ int main(int argc, char** argv, char** envp) {
             std::fprintf(stderr, "[nightcap] config changes need a restart: %s\n", started.error().message.c_str());
         }
     }
-#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
-    if (session && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);
-#endif
-    if (session && !headless) nightcap::run::install_title_bar_patch(linker.images().front().header_address);
-    if (session && !headless && nightcap::run::install_back_button(linker.images().front().header_address)) {
-        nightcap::darwin::appkit::set_back_action(&nightcap::run::press_back_button);
-    }
-    if (session && session->settings.assets.overlay) {
-        const std::filesystem::path resources = bundle / "Contents/Resources";
-        nightcap::run::install_legacy_content_hook(
-            linker.images().front().header_address, [&resources](std::string_view content_path) {
-                for (const char* root : {"content", "ExtraContent", "PlatformContent/pc"}) {
-                    if (nightcap::darwin::overlay_replaces(resources / root / std::filesystem::path(content_path)))
-                        return true;
-                }
-                return false;
-            });
-    }
     nightcap::darwin::KeepMainThreadOnPerformanceCoresAfter(std::chrono::seconds(10));
     if (const char* report = std::getenv("NIGHTCAP_MEMORY_REPORT"); report != nullptr) {
         std::fprintf(stderr, "[memory] client image at %#llx\n",
                      static_cast<unsigned long long>(linker.images().front().header_address));
         nightcap::darwin::StartMemoryReport(static_cast<unsigned>(std::strtoul(report, nullptr, 10)));
     }
-#ifdef NIGHTCAP_HAS_SKY_PACK
-    if (session && session->settings.assets.overlay) {
-        if (nightcap::settings::HasCustomSky(paths.asset_overlay_dir())) {
-            nightcap::run::install_sky_hook(linker.images().front().header_address);
-        }
-    }
-#endif
 
     std::string executable_arg = executable.string();
     std::vector<char*> args(argv + first, argv + argc);

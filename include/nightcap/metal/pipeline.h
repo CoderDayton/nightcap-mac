@@ -176,6 +176,7 @@ public:
     const air::Argument* vertex_buffer_zero() const { return vertex_buffer_zero_; }
     // The fragment buffer slot whose bloom settings are changed before each draw.
     std::optional<std::uint32_t> bloom_params_slot() const { return bloom_params_slot_; }
+    std::optional<std::uint32_t> cloud_size_slot() const { return cloud_size_slot_; }
     Result<VkPipeline> Get(const RenderVariant& variant);
     bool Made(const RenderVariant& variant);
 
@@ -197,6 +198,7 @@ private:
     std::uint32_t vertex_buffers_ = 0;
     const air::Argument* vertex_buffer_zero_ = nullptr;
     std::optional<std::uint32_t> bloom_params_slot_;
+    std::optional<std::uint32_t> cloud_size_slot_;
     std::array<VkFormat, kColorTargets> color_formats_{};
     VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
     VkFormat stencil_format_ = VK_FORMAT_UNDEFINED;

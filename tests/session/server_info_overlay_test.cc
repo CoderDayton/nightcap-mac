@@ -24,7 +24,6 @@ namespace {
 
 std::atomic<int> g_datagram_installs{0};
 std::atomic<DatagramHook> g_datagram{nullptr};
-std::atomic<QuicRttHook> g_quic{nullptr};
 
 bool Eventually(const std::function<bool()>& done, std::chrono::milliseconds limit = std::chrono::seconds(3)) {
     const auto until = std::chrono::steady_clock::now() + limit;
@@ -48,7 +47,6 @@ protected:
     void SetUp() override {
         g_datagram_installs = 0;
         g_datagram = nullptr;
-        g_quic = nullptr;
         Write("version: 1\n");
     }
     void TearDown() override { graphics::SetOverlaySource(nullptr); }
@@ -68,7 +66,6 @@ protected:
             ++g_datagram_installs;
             g_datagram = hook;
         };
-        options.install_quic_hook = [](QuicRttHook hook) { g_quic = hook; };
         return std::make_unique<ServerInfoOverlay>(std::move(options));
     }
 
@@ -91,12 +88,10 @@ TEST_F(ServerInfoOverlayTest, TurningPingOnInTheConfigStartsItAndOffStopsIt) {
     Write("version: 1\noverlay:\n  ping: true\n");
     ASSERT_TRUE(Eventually([&] { return overlay->hooks_installed() && overlay->worker_running(); }));
     EXPECT_NE(g_datagram.load(), nullptr);
-    EXPECT_NE(g_quic.load(), nullptr);
     EXPECT_NE(graphics::CurrentOverlaySource(), nullptr);
     Write("version: 1\noverlay:\n  ping: false\n");
     ASSERT_TRUE(Eventually([&] { return !overlay->hooks_installed() && !overlay->worker_running(); }));
     EXPECT_EQ(g_datagram.load(), nullptr);
-    EXPECT_EQ(g_quic.load(), nullptr);
     EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
 }
 
@@ -124,14 +119,12 @@ TEST_F(ServerInfoOverlayTest, StopUnregistersTheObservers) {
     std::thread traffic([&] {
         for (int i = 0; i < 2000; ++i) {
             ServerInfoOverlay::ObserveDatagram(i % 2 == 0, reinterpret_cast<sockaddr*>(&peer), sizeof peer, 54);
-            ServerInfoOverlay::ObserveQuicRtt(0x1000, 40'000'000);
         }
     });
     overlay->Stop();
     traffic.join();
     EXPECT_FALSE(overlay->hooks_installed());
     EXPECT_EQ(g_datagram.load(), nullptr);
-    EXPECT_EQ(g_quic.load(), nullptr);
     EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
     ServerInfoOverlay::ObserveDatagram(false, reinterpret_cast<sockaddr*>(&peer), sizeof peer, 54);
 }

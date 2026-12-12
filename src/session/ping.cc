@@ -45,44 +45,6 @@ PingRating RatePing(int ms, PingRating previous) {
     return raw;
 }
 
-void QuicRttTracker::SetTarget(std::uint64_t peer_key) { target_ = peer_key; }
-
-void QuicRttTracker::OnSample(std::uintptr_t connection, std::uint64_t smoothed_ns, std::int64_t now_us,
-                              std::uint64_t peer_key) {
-    if (smoothed_ns == 0 || smoothed_ns > kLongestRttNs) return;
-    Slot* slot = nullptr;
-    for (Slot& candidate : slots_) {
-        if (candidate.samples > 0 && candidate.connection == connection) slot = &candidate;
-    }
-    if (slot == nullptr) {
-        slot = &*std::min_element(slots_.begin(), slots_.end(),
-                                  [](const Slot& a, const Slot& b) { return a.last_us < b.last_us; });
-        *slot = Slot{};
-        slot->connection = connection;
-    }
-    if (slot->samples > 0 && now_us - slot->last_us > kStaleUs) slot->samples = 0;
-    slot->rtt_ns = smoothed_ns;
-    slot->last_us = now_us;
-    if (peer_key != 0) slot->peer_key = peer_key;
-    if (slot->samples < std::numeric_limits<std::uint32_t>::max() - 1) ++slot->samples;
-}
-
-std::optional<int> QuicRttTracker::EstimateMs(std::int64_t now_us) const {
-    const Slot* best = nullptr;
-    const Slot* bound = nullptr;
-    for (const Slot& slot : slots_) {
-        if (slot.samples == 0 || now_us - slot.last_us > kStaleUs) continue;
-        if (target_ != 0 && slot.peer_key == target_ && (bound == nullptr || slot.last_us > bound->last_us))
-            bound = &slot;
-        if (best == nullptr || slot.samples > best->samples) best = &slot;
-    }
-    if (bound != nullptr) best = bound;
-    if (best == nullptr) return std::nullopt;
-    return static_cast<int>((best->rtt_ns + 500'000) / 1'000'000);
-}
-
-void QuicRttTracker::Reset() { slots_ = {}; }
-
 void AckPingEstimator::OnSend(std::int64_t now_us) {
     sends_[sent_ % kSends] = now_us;
     ++sent_;

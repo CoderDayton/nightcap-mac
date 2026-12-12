@@ -31,7 +31,6 @@ enum class GroupKind {
     kSounds,
     kPresence,
     kTemplates,
-    kFleasion,
     kAudio,
     kGpu,
     kStorage,

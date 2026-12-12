@@ -438,60 +438,10 @@ TestCase {
         tryVerify(() => !banner.visible, 5000)
     }
 
-    function test_the_banner_waits_for_nightcaps_answer() {
-        window.show("home")
-        harness.offerNightcap("", false)
-        tryVerify(() => !window.backend.nightcapUpdates.checking, 5000)
-        harness.offerRoblox("required 0.748.0.1 0.750.0.1 rejected")
-        const banner = findChild(window.contentItem, "updateBanner")
-        tryVerify(() => window.backend.updates.needsNightcap && !window.backend.updates.notInstalled, 5000)
-        verify(!banner.visible)
-        tryCompare(findChild(window.contentItem, "dockHeadline"), "text", "Roblox 0.750.0.1 needs a Nightcap update", 5000)
-        harness.offerRoblox("")
-        tryVerify(() => window.backend.updates.notInstalled, 5000)
-    }
-
-    function test_a_rejected_roblox_leaves_the_banner_to_nightcap() {
-        window.show("home")
-        harness.offerNightcap("9.9.9", true)
-        harness.offerRoblox("available 0.748.0.1 0.750.0.1 rejected")
-        const banner = findChild(window.contentItem, "updateBanner")
-        tryVerify(() => window.backend.updates.newer !== "" && !window.backend.updates.notInstalled, 5000)
-        tryCompare(findChild(banner, "bannerHeadline"), "text", "Nightcap 9.9.9 is out", 5000)
-        tryCompare(findChild(window.contentItem, "dockHeadline"), "text", "Nightcap 9.9.9 is out", 5000)
-        // Roblox still joins games, so the failed test launch is told once, not as an error.
-        const notice = findChild(window, "rejectedNotice")
-        tryVerify(() => notice.opened, 5000)
-        compare(notice.heading, "Roblox 0.750.0.1 can't run yet")
-        notice.close()
-        tryVerify(() => !notice.visible && window.backend.updates.rejectionNotice === "", 5000)
-        compare(notice.heading, "Roblox 0.750.0.1 can't run yet", "the text holds while it fades")
-        harness.offerRoblox("")
-        tryVerify(() => window.backend.updates.notInstalled, 5000)
-        harness.offerNightcap("9.9.9", false)
-        tryVerify(() => !banner.visible, 5000)
-    }
-
-    function test_a_rejected_roblox_leaves_home_once_its_notice_is_read() {
-        window.show("home")
-        harness.offerNightcap("", false)
-        tryVerify(() => !window.backend.nightcapUpdates.checking, 5000)
-        harness.offerRoblox("available 0.748.0.1 0.751.0.1 rejected")
-        const banner = findChild(window.contentItem, "updateBanner")
-        const notice = findChild(window, "rejectedNotice")
-        tryVerify(() => notice.opened, 5000)
-        tryCompare(findChild(banner, "bannerHeadline"), "text", "Roblox 0.751.0.1 is out", 5000)
-        notice.close()
-        tryVerify(() => !banner.visible, 5000)
-        tryCompare(findChild(window.contentItem, "dockHeadline"), "text", "Ready to play", 5000)
-        harness.offerRoblox("")
-        tryVerify(() => window.backend.updates.notInstalled, 5000)
-    }
-
     function test_the_dock_holds_play_and_the_skip_toggle() {
         const dock = findChild(window.contentItem, "dock")
         verify(dock !== null)
-        for (const name of ["play", "playVr", "skipLauncher", "dockHeadline"])
+        for (const name of ["play", "skipLauncher", "dockHeadline"])
             verify(findChild(dock, name) !== null, name)
         verify(findChild(window.contentItem, "sideBar") !== null)
         verify(findChild(findChild(window.contentItem, "sideBar"), "play") === null, "Play moved out of the sidebar")

@@ -7,6 +7,7 @@
 #include "buffer_twin.h"
 #include "freer.h"
 #include "host_memory.h"
+#include "render_scale.h"
 #include "scene_upscale.h"
 #include "nightcap/perf/trace.h"
 
@@ -302,6 +303,11 @@ Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device,
     const bool color = (format->aspects & VK_IMAGE_ASPECT_COLOR_BIT) != 0;
     std::unique_ptr<Texture> out(new Texture());
     out->descriptor_ = descriptor;
+    out->asked_ = {descriptor.width, descriptor.height};
+    if (const std::optional<VkExtent2D> scaled = ScaledTargetSize(descriptor)) {
+        out->descriptor_.width = scaled->width;
+        out->descriptor_.height = scaled->height;
+    }
     out->format_ = *format;
 
     VkImageCreateInfo info{};
@@ -309,7 +315,7 @@ Result<std::unique_ptr<Texture>> Texture::Create(std::shared_ptr<Device> device,
     info.flags = IsCube(descriptor.type) ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
     info.imageType = ImageType(descriptor.type);
     info.format = format->format;
-    info.extent = {descriptor.width, descriptor.height, descriptor.depth};
+    info.extent = {out->descriptor_.width, out->descriptor_.height, descriptor.depth};
     info.mipLevels = descriptor.mip_levels;
     info.arrayLayers = out->layers();
     info.samples = static_cast<VkSampleCountFlagBits>(descriptor.sample_count);
@@ -385,6 +391,7 @@ std::unique_ptr<Texture> Texture::WrapSwapchainImage(VkImage image, VkImageView 
     out->descriptor_.pixel_format = pixel_format;
     out->descriptor_.width = extent.width;
     out->descriptor_.height = extent.height;
+    out->asked_ = extent;
     out->descriptor_.usage = kTextureUsageRenderTarget;
     out->descriptor_.storage = StorageMode::kPrivate;
     if (const std::optional<PixelFormat> format = FindPixelFormat(pixel_format)) out->format_ = *format;

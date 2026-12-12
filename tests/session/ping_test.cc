@@ -17,52 +17,6 @@ namespace {
 constexpr std::int64_t kMs = 1000;
 constexpr std::int64_t kSecond = 1'000'000;
 
-TEST(QuicPing, IsTheGameConnectionsSmoothedRtt) {
-    QuicRttTracker tracker;
-    for (int i = 0; i < 20; ++i) tracker.OnSample(0x1000, 66'400'000, 10 * kSecond + i * 50 * kMs);
-    tracker.OnSample(0x2000, 12'000'000, 11 * kSecond);
-    EXPECT_EQ(tracker.EstimateMs(11 * kSecond), 66);
-}
-
-TEST(QuicPing, ForgetsClosedConnections) {
-    QuicRttTracker tracker;
-    tracker.OnSample(0x1000, 50'000'000, 10 * kSecond);
-    EXPECT_EQ(tracker.EstimateMs(10 * kSecond + 1500 * kMs), 50);
-    EXPECT_EQ(tracker.EstimateMs(10 * kSecond + 2500 * kMs), std::nullopt);
-    tracker.OnSample(0x2000, 70'000'000, 13 * kSecond);
-    EXPECT_EQ(tracker.EstimateMs(13 * kSecond), 70);
-    tracker.Reset();
-    EXPECT_EQ(tracker.EstimateMs(13 * kSecond), std::nullopt);
-}
-
-TEST(QuicPing, IgnoresImplausibleValues) {
-    QuicRttTracker tracker;
-    tracker.OnSample(0x1000, 0, kSecond);
-    tracker.OnSample(0x1000, 60'000'000'000ULL, kSecond);
-    EXPECT_EQ(tracker.EstimateMs(kSecond), std::nullopt);
-}
-
-TEST(QuicPing, FollowsTheBusiestOfManyConnections) {
-    QuicRttTracker tracker;
-    std::int64_t now = kSecond;
-    for (std::uintptr_t connection = 1; connection <= 8; ++connection) {
-        const int samples = connection == 7 ? 30 : 3;
-        for (int i = 0; i < samples; ++i)
-            tracker.OnSample(connection, (connection == 7 ? 42 : 90) * 1'000'000ULL, now += kMs);
-    }
-    EXPECT_EQ(tracker.EstimateMs(now), 42);
-}
-
-TEST(QuicPing, PrefersTheConnectionToTheGameServer) {
-    QuicRttTracker tracker;
-    tracker.SetTarget(0xabc);
-    for (int i = 0; i < 50; ++i) tracker.OnSample(0x1000, 20'000'000, kSecond + i * kMs, 0x999);
-    for (int i = 0; i < 3; ++i) tracker.OnSample(0x2000, 88'000'000, kSecond + i * kMs, 0xabc);
-    EXPECT_EQ(tracker.EstimateMs(kSecond + 60 * kMs), 88);
-    tracker.SetTarget(0);
-    EXPECT_EQ(tracker.EstimateMs(kSecond + 60 * kMs), 20);
-}
-
 std::vector<std::tuple<std::int64_t, bool, std::size_t>> Traffic(std::int64_t start, std::int64_t length, int ping_ms,
                                                                  std::size_t ack_bytes) {
     std::vector<std::tuple<std::int64_t, bool, std::size_t>> events;

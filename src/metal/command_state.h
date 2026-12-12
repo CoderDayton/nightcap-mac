@@ -89,6 +89,8 @@ struct PassState {
     bool has_stencil = false;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     VkExtent2D area{};
+    // The area in the client's units, larger than `area` when the targets are scaled.
+    VkExtent2D asked{};
     std::vector<const Texture*> targets;
     bool rendering = false;
     TextureReads reads;

@@ -42,7 +42,6 @@ namespace nightcap::darwin::appkit {
 namespace {
 
 std::atomic<bool> g_in_game{false};
-std::atomic<void (*)()> g_back{nullptr};
 std::atomic<bool> g_system_cursors{false};
 // Filled before the client starts, then only read.
 window::StockCursors g_stock_cursors;
@@ -380,11 +379,6 @@ private:
                     r.text = std::move(typed.text);
                     r.unmodified_text = std::move(typed.ignoring_modifiers);
                 }
-                void (*back)() = g_back.load();
-                if (back != nullptr && key->pressed &&
-                    platform::EscapeGoesBack(key->scancode, key->modifiers, key->repeat, g_in_game.load())) {
-                    back();
-                }
             }
         } else if (const auto* typed = std::get_if<platform::TextInputEvent>(&event.payload)) {
             r.kind = EventKind::kTextInput;
@@ -435,8 +429,6 @@ void set_game_session_active(bool active) {
     window::host::MarkInGame(active);
 }
 
-void set_back_action(void (*back)()) { g_back.store(back); }
-
 void set_game_title(std::string title) { window::host::SetGameTitle(std::move(title)); }
 
 void set_system_cursors(bool on) { g_system_cursors.store(on, std::memory_order_relaxed); }
@@ -462,7 +454,6 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&) { return
 void set_system_cursors(bool) {}
 bool add_stock_cursor(const std::filesystem::path&, bool) { return false; }
 void set_game_session_active(bool) {}
-void set_back_action(void (*)()) {}
 void set_game_title(std::string) {}
 }  // namespace nightcap::darwin::appkit
 

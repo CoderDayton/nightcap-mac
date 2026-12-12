@@ -3,7 +3,6 @@
 
 #include "nightcap/diagnostics/session_log.h"
 #include "nightcap/instance/running_game.h"
-#include "nightcap/network/fleasion.h"
 #include "nightcap/runtime/roblox_cache.h"
 #include "nightcap/settings/services.h"
 
@@ -19,32 +18,6 @@ Result<CacheClear> ClearCache(const CachePaths& paths, const std::optional<insta
     }
     NIGHTCAP_TRY(bytes, runtime::ClearRobloxCache(*lock, paths.roblox_data));
     return CacheClear{CacheClearStatus::kCleared, bytes};
-}
-
-FleasionSetup FleasionSetupFrom(const ValueLookup& lookup) {
-    const auto effective = [&](std::string_view key) {
-        const Setting* setting = FindSetting(key);
-        return setting == nullptr ? Value() : EffectiveValue(*setting, lookup(key));
-    };
-    FleasionSetup setup;
-    const Value enabled = effective("integrations.fleasion.enabled");
-    const Value mode = effective("integrations.fleasion.proxy_mode");
-    const Value port = effective("integrations.fleasion.proxy_port");
-    if (const auto* on = std::get_if<bool>(&enabled)) setup.enabled = *on;
-    if (const auto* text = std::get_if<std::string>(&mode)) setup.mode = *text;
-    if (const auto* number = std::get_if<std::int64_t>(&port)) setup.port = *number;
-    return setup;
-}
-
-FleasionReport CheckFleasion(const FleasionSetup& setup, const runtime::Environment& environment,
-                             const FleasionProbe& probe) {
-    if (!setup.enabled) return {};
-    if (setup.mode == "hosts") return {FleasionStatus::kNotChecked, 0};
-    if (setup.mode != "env" || setup.port < 1 || setup.port > 65535) return {};
-    const int port = static_cast<int>(setup.port);
-    if (network::accepts_connections(port, probe.timeout)) return {FleasionStatus::kRunning, port};
-    const std::optional<bool> sober = network::sober_installed(environment, probe.home, probe.system_flatpak);
-    return {sober == false ? FleasionStatus::kNeedsSober : FleasionStatus::kNotRunning, port};
 }
 
 RunningNightcap RunningNightcap::FromEnvironment() {

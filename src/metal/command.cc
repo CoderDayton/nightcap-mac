@@ -386,6 +386,7 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
     PassState& recorded = *state_->pass_state;
     recorded = {};
     VkExtent2D area{UINT32_MAX, UINT32_MAX};
+    VkExtent2D asked{UINT32_MAX, UINT32_MAX};
     bool any = false;
     std::vector<const Texture*>& targets = recorded.targets;
     for (const Attachment& attachment : pass.colors) targets.push_back(attachment.texture.get());
@@ -424,6 +425,8 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
         const VkExtent3D extent = texture.LevelExtent(attachment.level);
         area.width = std::min(area.width, extent.width);
         area.height = std::min(area.height, extent.height);
+        asked.width = std::min(asked.width, std::max(texture.asked().width >> attachment.level, 1U));
+        asked.height = std::min(asked.height, std::max(texture.asked().height >> attachment.level, 1U));
         recorded.samples = static_cast<VkSampleCountFlagBits>(texture.descriptor().sample_count);
         any = true;
         return {};
@@ -461,14 +464,16 @@ Result<void> CommandBuffer::BeginRenderPass(const RenderPass& pass) {
     recorded.has_depth = pass.depth.texture != nullptr;
     recorded.has_stencil = pass.stencil.texture != nullptr;
     recorded.area = area;
+    recorded.asked = asked;
     state_->scene = {};
     if (SceneUpscaling() || SceneSharpening() || SceneSmaa()) {
         state_->scene.color = pass.colors[0].texture;
         state_->scene.depth = pass.depth.texture;
-        state_->scene.area = area;
+        // In the client's units: a target made below full size reads as one the scene drew part of.
+        state_->scene.area = asked;
         // Sharpening alone must not jitter: nothing would undo it.
         const std::optional<SceneJitter> jitter = SceneUpscaling() && pass.depth.texture != nullptr
-                                                      ? state_->device->upscaler().PassJitter(area)
+                                                      ? state_->device->upscaler().PassJitter(asked)
                                                       : std::nullopt;
         if (jitter) {
             state_->scene.jitter = jitter->offset;
@@ -592,6 +597,8 @@ Result<VkBufferImageCopy> CommandBuffer::CopyRegion(const Buffer& buffer, std::u
                                                     std::uint32_t bytes_per_row, const Texture& texture,
                                                     const TextureRegion& region) const {
     if (state_->committed || state_->in_pass) return fail("the command buffer cannot copy now");
+    // A scaled image has fewer texels per row than the client's bytes_per_row describes.
+    if (texture.scaled()) return fail("a render target drawn below full size cannot be copied to or from a buffer");
     NIGHTCAP_TRY(extent, RegionFits(texture, region));
     const PixelFormat& format = texture.format();
     const std::uint64_t tight = LevelBytes(format, region.size.width, 1);

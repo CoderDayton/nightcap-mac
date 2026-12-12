@@ -59,6 +59,13 @@ void set_metal_scene_upscaling([[maybe_unused]] bool on, [[maybe_unused]] upscal
 #endif
 }
 
+void set_metal_render_scale([[maybe_unused]] int percent, [[maybe_unused]] const std::filesystem::path& pack) {
+#if NIGHTCAP_HAVE_METAL
+    if (percent < 100 && !pack.empty()) metal::LoadCloudShaders(pack);
+    metal::SetSceneRenderScale(percent);
+#endif
+}
+
 void set_metal_scene_anti_aliasing([[maybe_unused]] upscale::UpscalerKind kind) {
 #if NIGHTCAP_HAVE_METAL
     metal::SetSceneAntiAliasing(kind);
@@ -328,8 +335,8 @@ void buffer_did_modify(Id self, Sel, NSRange range) {
 }
 
 const TextureDescriptor& desc(Id self) { return state<TextureState>(self)->texture->descriptor(); }
-std::uint64_t texture_width(Id self, Sel) { return desc(self).width; }
-std::uint64_t texture_height(Id self, Sel) { return desc(self).height; }
+std::uint64_t texture_width(Id self, Sel) { return state<TextureState>(self)->texture->asked().width; }
+std::uint64_t texture_height(Id self, Sel) { return state<TextureState>(self)->texture->asked().height; }
 std::uint64_t texture_depth(Id self, Sel) { return desc(self).depth; }
 std::uint64_t texture_format(Id self, Sel) { return desc(self).pixel_format; }
 std::uint64_t texture_type(Id self, Sel) { return static_cast<std::uint64_t>(desc(self).type); }

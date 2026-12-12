@@ -54,7 +54,6 @@ add_library(nightcap_update STATIC
   core/run_update.cc
   roblox/catalog.cc
   roblox/payload.cc
-  roblox/approval.cc
   roblox/unpack.cc
   roblox/canary.cc
   roblox/provider.cc

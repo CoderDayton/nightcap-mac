@@ -32,14 +32,9 @@ TEST(LayoutTest, EverySettingIsLaidOutOnceAndEveryLaidOutKeyIsASetting) {
         ++seen[key];
         EXPECT_NE(FindSetting(key), nullptr) << key;
     }
-#ifdef NIGHTCAP_HAS_VR
-    constexpr bool kVrTab = true;
-#else
-    constexpr bool kVrTab = false;
-#endif
-    // Without VR the vr.* keys stay valid in config.yaml but have no tab.
+    // The vr.* keys stay valid in config.yaml but have no tab.
     for (const Setting& setting : Catalogue()) {
-        EXPECT_EQ(seen[setting.key], kVrTab || !setting.key.starts_with("vr.") ? 1 : 0) << setting.key;
+        EXPECT_EQ(seen[setting.key], setting.key.starts_with("vr.") ? 0 : 1) << setting.key;
     }
     EXPECT_EQ(seen.size(), Catalogue().size());
 }
@@ -57,13 +52,8 @@ TEST(LayoutTest, TabsInTheDesignOrderWithUniqueGroupIds) {
             EXPECT_FALSE(group.title.empty());
         }
     }
-#ifdef NIGHTCAP_HAS_VR
-    EXPECT_EQ(titles, (std::vector<std::string_view>{
-                          "Game", "Graphics", "VR", "Visuals", "Sounds", "Network", "Discord", "FFlags", "System"}));
-#else
     EXPECT_EQ(titles, (std::vector<std::string_view>{
                           "Game", "Graphics", "Visuals", "Sounds", "Network", "Discord", "FFlags", "System"}));
-#endif
     EXPECT_EQ(FindPage("nowhere"), nullptr);
 }
 
@@ -110,9 +100,9 @@ TEST(LayoutTest, AKeyIsFoundWithItsPageGroupAndRow) {
     EXPECT_EQ(height.page->id, "game");
     EXPECT_EQ(height.group->id, "window");
     EXPECT_EQ(height.row->label, "Starting size");
-    const Placement fleasion = FindPlacement("integrations.fleasion.enabled");
-    EXPECT_EQ(fleasion.group->id, "fleasion");
-    EXPECT_EQ(fleasion.row, nullptr);
+    const Placement presence = FindPlacement("integrations.discord_rpc.enabled");
+    EXPECT_EQ(presence.group->id, "presence");
+    EXPECT_EQ(presence.row, nullptr);
     EXPECT_EQ(FindPlacement("no.such.key").page, nullptr);
 }
 
@@ -305,7 +295,6 @@ TEST(SchemaTest, NumberRangesComeFromTheKeyTable) {
     EXPECT_EQ(FindSetting("performance.cpu_cores")->maximum, sysconf(_SC_NPROCESSORS_ONLN));
     EXPECT_EQ(FindSetting("window.width")->maximum, 0x7fffffff);
     EXPECT_EQ(FindSetting("overlay.location_offset")->maximum, 200);
-    EXPECT_EQ(FindSetting("integrations.fleasion.proxy_port")->minimum, 1);
 }
 
 TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {

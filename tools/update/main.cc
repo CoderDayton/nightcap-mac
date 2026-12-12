@@ -47,10 +47,9 @@ constexpr char kUsage[] =
     "  update --product nightcap\n"
     "  check-latest\n"
     "  check-latest --product nightcap [--force]\n"
-    "  assess [--offline]   prints <state> <installed> <newest> [rejected] [stale] [size=<bytes>]\n"
+    "  assess [--offline]   prints <state> <installed> <newest> [stale] [size=<bytes>]\n"
     "  verify-current\n"
     "  status\n"
-    "  rollback\n"
     "  prepare-client OUTPUT ZIP CLIENT_VERSION\n";
 
 int UsageError(const std::string& what) {
@@ -116,12 +115,6 @@ nightcap::update::RobloxEnvironment ResolveEnvironment() {
         env.canary_launcher = dir / "nightcap";
     } else {
         env.canary_launcher = NIGHTCAP_DEFAULT_RUNTIME;
-    }
-
-    if (const auto set = process.Get("NIGHTCAP_UPDATE_RUNTIME_BINARY"); set && !set->empty()) {
-        env.runtime_binary = *set;
-    } else {
-        env.runtime_binary = env.canary_launcher;
     }
     return env;
 }
@@ -259,12 +252,12 @@ int Run(int argc, char** argv) {
         const auto shown = [](const std::string& name) { return name.empty() ? std::string("-") : name; };
         const std::string size =
             assessed->download_size ? " size=" + std::to_string(*assessed->download_size) : std::string();
-        std::printf("%s %s %s%s%s%s\n", std::string(nightcap::update::StateName(assessed->state)).c_str(),
+        std::printf("%s %s %s%s%s\n", std::string(nightcap::update::StateName(assessed->state)).c_str(),
                     shown(assessed->installed).c_str(), shown(assessed->newest).c_str(),
-                    assessed->newest_rejected ? " rejected" : "", assessed->stale ? " stale" : "", size.c_str());
+                    assessed->stale ? " stale" : "", size.c_str());
         return 0;
     }
-    if (command == "check-latest" || command == "verify-current" || command == "status" || command == "rollback") {
+    if (command == "check-latest" || command == "verify-current" || command == "status") {
         if (!args.empty()) return UsageError("unknown option: " + args.front());
         nightcap::update::RobloxProduct product(ResolveEnvironment());
         if (command == "check-latest") {
@@ -280,20 +273,9 @@ int Run(int argc, char** argv) {
             std::printf("%s\n", current->payload_id.c_str());
             return 0;
         }
-        if (command == "status") {
-            auto status = product.Status(store);
-            if (!status) return Failure(status.error().message);
-            std::fputs(nightcap::update::DumpJson(*status).c_str(), stdout);
-            return 0;
-        }
-        if (auto made = nightcap::update::MakeDirectories(product.StoreRoot(), 0700); !made) {
-            return Failure(made.error().message);
-        }
-        auto lock = nightcap::update::AcquireFileLock(product.StoreRoot() / ".native-update.lock", kLockWait);
-        if (!lock) return Failure(lock.error().message);
-        auto restored = product.Rollback(store);
-        if (!restored) return Failure(restored.error().message);
-        std::printf("%s\n", restored->payload_id.c_str());
+        auto status = product.Status(store);
+        if (!status) return Failure(status.error().message);
+        std::fputs(nightcap::update::DumpJson(*status).c_str(), stdout);
         return 0;
     }
     if (command == "prepare-client") {

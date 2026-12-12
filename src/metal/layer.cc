@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "command_state.h"
+#include "render_scale.h"
 #include "nightcap/graphics/pacing.h"
 #include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/vulkan_present_mode.h"
@@ -283,6 +284,7 @@ void Layer::Close() {
 }
 
 void Layer::SetDrawableSize(std::uint32_t width, std::uint32_t height) {
+    NoteScreenSize({width, height});
     const std::lock_guard guard(lock_);
     if (swapchain_ != nullptr) swapchain_->SetPixelSize(width, height);
 }

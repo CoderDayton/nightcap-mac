@@ -23,7 +23,6 @@ enum class GameMode { kAuto, kOff };
 enum class EncodeThread { kAuto, kOn, kOff };
 enum class Renderer { kAuto, kMetal, kOpenGl };
 enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, kBottomRight };
-enum class FleasionProxyMode { kEnvironment, kHosts };
 enum class VrMode { kOff, kOn, kAuto };
 enum class VrHandPose { kAim, kGrip };
 enum class VrSrgb { kAuto, kOn, kOff };
@@ -174,14 +173,6 @@ struct NetworkSettings {
     std::optional<std::filesystem::path> ca_bundle;
 };
 
-struct FleasionSettings {
-    bool enabled = false;
-    FleasionProxyMode proxy_mode = FleasionProxyMode::kEnvironment;
-    int proxy_port = 58443;
-    bool clear_cache_on_launch = false;
-    std::optional<std::filesystem::path> ca_certificate;
-};
-
 // Text and image fields expand {place_name}, {place_icon} and {creator_name};
 // a field that expands an empty placeholder, or renders empty, is left out.
 struct DiscordRpcSettings {
@@ -243,7 +234,6 @@ struct Settings {
     OverlaySettings overlay;
     WindowSettings window;
     NetworkSettings network;
-    FleasionSettings fleasion;
     DiscordRpcSettings discord_rpc;
     VrSettings vr;
 };

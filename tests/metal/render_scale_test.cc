@@ -1,0 +1,142 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <gtest/gtest.h>
+
+#include <cstring>
+#include <string_view>
+
+#include "../air/shader_pack.h"
+#include "device_fixture.h"
+#include "metal/bindings.h"
+#include "metal/bloom_scale.h"
+#include "metal/cloud_scale.h"
+#include "metal/render_scale.h"
+#include "nightcap/air/metallib.h"
+#include "nightcap/metal/shader.h"
+#include "nightcap/metal/upscale.h"
+
+namespace nightcap::metal {
+namespace {
+
+constexpr VkExtent2D kScreen{3440, 1360};
+
+TextureDescriptor Target(std::uint32_t width, std::uint32_t height) {
+    TextureDescriptor d;
+    d.pixel_format = 70;
+    d.width = width;
+    d.height = height;
+    d.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
+    d.storage = StorageMode::kPrivate;
+    return d;
+}
+
+void ExpectScaled(const TextureDescriptor& d, std::uint32_t width, std::uint32_t height) {
+    const ScaledTarget fit = FitTarget(d, kScreen, 50);
+    EXPECT_EQ(fit.fit, TargetFit::kScaled) << d.width << "x" << d.height;
+    EXPECT_EQ(fit.size.width, width);
+    EXPECT_EQ(fit.size.height, height);
+}
+
+// The sizes a frame of 0.748 drew to at 3440x1360.
+TEST(RenderScaleTest, ScalesTheScreenSizedTargetsAndTheBloomChain) {
+    ExpectScaled(Target(3440, 1360), 1720, 680);
+    ExpectScaled(Target(1720, 680), 860, 340);
+    ExpectScaled(Target(860, 340), 430, 170);
+    ExpectScaled(Target(215, 85), 108, 43);
+    ExpectScaled(Target(107, 42), 54, 21);
+    TextureDescriptor depth = Target(3440, 1360);
+    depth.pixel_format = 252;
+    ExpectScaled(depth, 1720, 680);
+}
+
+TEST(RenderScaleTest, KeepsShadowMapsAndOtherFixedSizes) {
+    EXPECT_EQ(FitTarget(Target(1024, 1024), kScreen, 50).fit, TargetFit::kKeep);
+    EXPECT_EQ(FitTarget(Target(128, 128), kScreen, 50).fit, TargetFit::kKeep);
+    EXPECT_EQ(FitTarget(Target(3440, 680), kScreen, 50).fit, TargetFit::kKeep);
+    EXPECT_EQ(FitTarget(Target(53, 21), kScreen, 50).fit, TargetFit::kKeep);
+}
+
+TEST(RenderScaleTest, KeepsWhatIsNotAPrivateSingleLevelRenderTarget) {
+    TextureDescriptor sampled = Target(3440, 1360);
+    sampled.usage = kTextureUsageShaderRead;
+    EXPECT_EQ(FitTarget(sampled, kScreen, 50).fit, TargetFit::kKeep);
+    TextureDescriptor mipped = Target(3440, 1360);
+    mipped.mip_levels = 2;
+    EXPECT_EQ(FitTarget(mipped, kScreen, 50).fit, TargetFit::kKeep);
+    TextureDescriptor cube = Target(3440, 1360);
+    cube.type = TextureType::kCube;
+    EXPECT_EQ(FitTarget(cube, kScreen, 50).fit, TargetFit::kKeep);
+    TextureDescriptor readable = Target(3440, 1360);
+    readable.storage = StorageMode::kManaged;
+    EXPECT_EQ(FitTarget(readable, kScreen, 50).fit, TargetFit::kReadable);
+}
+
+TEST(RenderScaleTest, FullScaleOrNoScreenKeepsEverything) {
+    EXPECT_EQ(FitTarget(Target(3440, 1360), kScreen, 100).fit, TargetFit::kKeep);
+    EXPECT_EQ(FitTarget(Target(3440, 1360), {0, 0}, 50).fit, TargetFit::kKeep);
+}
+
+// A cloud pass's CB4[0].xy, 2 / its asked size, follows the image it draws to, once.
+TEST_F(MetalDeviceTest, CloudSizesFollowAScaledPassOnce) {
+    auto made = Buffer::Create(device_, 256, StorageMode::kShared);
+    ASSERT_TRUE(made) << made.error().message;
+    StageBindings fragment;
+    fragment.buffers[4] = {std::shared_ptr<Buffer>(std::move(*made)), 64};
+    auto* const at = static_cast<std::byte*>(fragment.buffers[4].buffer->contents()) + 64;
+    const float asked[2] = {2.0F / 860, 2.0F / 340};
+    std::memcpy(at, asked, sizeof asked);
+    const auto read = [at] {
+        float now[2];
+        std::memcpy(now, at, sizeof now);
+        return std::pair{now[0], now[1]};
+    };
+
+    ScaleCloudSize(fragment, 4, {860, 340}, {860, 340});
+    EXPECT_EQ(read(), std::pair(asked[0], asked[1]));
+    ScaleCloudSize(fragment, 4, {860, 340}, {430, 170});
+    EXPECT_FLOAT_EQ(read().first, 2.0F / 430);
+    EXPECT_FLOAT_EQ(read().second, 2.0F / 170);
+    // The next draw from the same constants.
+    ScaleCloudSize(fragment, 4, {860, 340}, {430, 170});
+    EXPECT_FLOAT_EQ(read().first, 2.0F / 430);
+    // The client writes the next frame's.
+    std::memcpy(at, asked, sizeof asked);
+    ScaleCloudSize(fragment, 4, {860, 340}, {430, 170});
+    EXPECT_FLOAT_EQ(read().second, 2.0F / 170);
+}
+
+#ifdef NIGHTCAP_SHADER_PACK
+std::shared_ptr<Function> FirstVariant(const std::shared_ptr<Device>& device, std::string_view name) {
+    const std::string_view names[] = {name};
+    const Result<std::vector<PackShader>> shaders = ReadShaderPack(air::ShaderPack(), names);
+    if (!shaders || shaders->empty()) return nullptr;
+    const auto library = Library::Create(device, shaders->front().metallib);
+    return library && !(*library)->functions().empty() ? (*library)->functions().front() : nullptr;
+}
+
+TEST_F(MetalDeviceTest, FindsTheSizeSlotOfTheClientsCloudShadersOnly) {
+    LoadCloudShaders(NIGHTCAP_SHADER_PACK);
+    for (const std::string_view name : {"CloudsDistFS", "CloudsWindFS"}) {
+        const std::shared_ptr<Function> clouds = FirstVariant(device_, name);
+        ASSERT_NE(clouds, nullptr) << name;
+        const auto code = clouds->Compile();
+        ASSERT_TRUE(code) << name;
+        EXPECT_NE(CloudSizeSlot(*clouds, (*code)->entry), std::nullopt) << name;
+    }
+    const std::shared_ptr<Function> other = FirstVariant(device_, "ImageProcessFS");
+    ASSERT_NE(other, nullptr);
+    const auto other_code = other->Compile();
+    ASSERT_TRUE(other_code);
+    EXPECT_EQ(CloudSizeSlot(*other, (*other_code)->entry), std::nullopt);
+}
+#endif
+
+TEST(RenderScaleTest, NoTargetIsMadeEmpty) {
+    const ScaledTarget fit = FitTarget(Target(1, 1), {1, 1}, 1);
+    EXPECT_EQ(fit.size.width, 1U);
+    EXPECT_EQ(fit.size.height, 1U);
+}
+
+}
+}

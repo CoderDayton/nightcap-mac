@@ -65,42 +65,17 @@ Result<std::optional<nlohmann::json>> Store::ReadManifest(const Path& file) cons
     return loaded;
 }
 
-Result<ManifestPair> Store::ReadPair() const {
+Result<std::optional<nlohmann::json>> Store::ReadCurrent() const {
     NIGHTCAP_TRY(lock, Lock());
-    ManifestPair pair;
-    NIGHTCAP_TRY(current, ReadManifest(current_path()));
-    NIGHTCAP_TRY(previous, ReadManifest(previous_good_path()));
-    pair.current = std::move(current);
-    pair.previous_good = std::move(previous);
-    return pair;
+    return ReadManifest(current_path());
 }
 
-Result<void> Store::ResolveInterruptedPromotion() const {
-    const Path recovery = root_ / ".previous_good-recovery.json";
-    const Path absent = root_ / ".previous_good-recovery.absent";
-    struct stat info{};
-    const bool has_recovery = lstat(recovery.c_str(), &info) == 0;
-    const bool has_absent = lstat(absent.c_str(), &info) == 0;
-    if (!has_recovery && !has_absent) return {};
-    NIGHTCAP_TRY(lock, Lock());
-    const auto read_id = [](const Path& file) {
-        auto loaded = ReadJsonIfExists(file, kManifestLimit);
-        return loaded && loaded->has_value() ? PayloadIdOf(**loaded) : std::string();
-    };
-    const std::string current_id = read_id(current_path());
-    const std::string previous_id = read_id(previous_good_path());
-    if (!current_id.empty() && current_id == previous_id) {
-        if (has_recovery) {
-            NIGHTCAP_TRY(bytes, ReadFileBounded(recovery, kManifestLimit));
-            NIGHTCAP_TRY_VOID(WriteFileAtomic(previous_good_path(), bytes));
-        } else if (unlink(previous_good_path().c_str()) != 0 && errno != ENOENT) {
-            return fail("cannot remove " + previous_good_path().string() + ": " + StrError(errno));
-        }
+void Store::RemoveRetiredRecords() const {
+    for (const char* name :
+         {"previous_good.json", ".previous_good-recovery.json", ".previous_good-recovery.absent",
+          "rejection-noticed"}) {
+        (void)unlink((root_ / name).c_str());
     }
-    if (has_recovery) (void)unlink(recovery.c_str());
-    if (has_absent) (void)unlink(absent.c_str());
-    Log("  [update] resolved an interrupted promotion");
-    return {};
 }
 
 Result<StaleCleanup> Store::RemoveStaleStages() const {
@@ -175,31 +150,11 @@ Result<PublishOutcome> Store::Publish(const Path& stage, const std::string& payl
     return outcome;
 }
 
-Result<void> Store::ActivateLocked(const nlohmann::json& manifest) const {
-    NIGHTCAP_TRY(current, ReadManifest(current_path()));
-    const std::string bytes = DumpJson(manifest);
-    if (!current) return WriteFileAtomic(current_path(), bytes);
-    if (PayloadIdOf(*current) == PayloadIdOf(manifest)) return WriteFileAtomic(current_path(), bytes);
-    NIGHTCAP_TRY(current_bytes, ReadFileBounded(current_path(), kManifestLimit));
-    NIGHTCAP_TRY(previous_bytes, ReadFileIfExists(previous_good_path(), kManifestLimit));
-    NIGHTCAP_TRY_VOID(WriteFileAtomic(previous_good_path(), current_bytes));
-    if (auto written = WriteFileAtomic(current_path(), bytes); !written) {
-        if (!Crashed()) {
-            if (previous_bytes) {
-                (void)WriteFileAtomic(previous_good_path(), *previous_bytes);
-            } else {
-                (void)unlink(previous_good_path().c_str());
-            }
-        }
-        return written;
-    }
-    return {};
-}
-
 Result<void> Store::Activate(const nlohmann::json& manifest, const std::function<Result<void>()>& verify) const {
     NIGHTCAP_TRY(lock, Lock());
     if (verify) NIGHTCAP_TRY_VOID(verify());
-    return ActivateLocked(manifest);
+    NIGHTCAP_TRY(current, ReadManifest(current_path()));
+    return WriteFileAtomic(current_path(), DumpJson(manifest));
 }
 
 Result<void> Store::WriteCurrentOnly(const nlohmann::json& expected, const nlohmann::json& manifest) const {
@@ -207,20 +162,6 @@ Result<void> Store::WriteCurrentOnly(const nlohmann::json& expected, const nlohm
     NIGHTCAP_TRY(current, ReadManifest(current_path()));
     if (!current || *current != expected) return {};
     return WriteFileAtomic(current_path(), DumpJson(manifest));
-}
-
-Result<std::pair<std::optional<std::string>, std::string>> Store::Rollback(
-    const std::function<Result<void>(const nlohmann::json& previous)>& verify) const {
-    NIGHTCAP_TRY(lock, Lock());
-    NIGHTCAP_TRY(previous, ReadManifest(previous_good_path()));
-    if (!previous) return fail("no previous-good payload");
-    NIGHTCAP_TRY(current, ReadManifest(current_path()));
-    if (verify) NIGHTCAP_TRY_VOID(verify(*previous));
-    NIGHTCAP_TRY(bytes, ReadFileBounded(previous_good_path(), kManifestLimit));
-    NIGHTCAP_TRY_VOID(WriteFileAtomic(current_path(), bytes));
-    std::optional<std::string> before;
-    if (current) before = PayloadIdOf(*current);
-    return std::make_pair(before, PayloadIdOf(*previous));
 }
 
 Result<GcReport> Store::CollectGarbage(const GcPlan& plan) const {

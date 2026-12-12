@@ -8,7 +8,6 @@
 #include <unistd.h>
 
 #include <cstdlib>
-#include <set>
 
 #include "nightcap/runtime/env.h"
 #include "update/io/file_lock.h"
@@ -161,7 +160,7 @@ private:
 
     Result<void> Execute() {
         progress_.Send("Checking " + display_ + "...");
-        NIGHTCAP_TRY_VOID(store_.ResolveInterruptedPromotion());
+        store_.RemoveRetiredRecords();
         NIGHTCAP_TRY(stale, store_.RemoveStaleStages());
         const CleanupTally extra = product_.CleanStale(context_);
         const std::size_t removed = stale.count + extra.count;
@@ -183,7 +182,7 @@ private:
         if (plan.finished) {
             message_ = plan.message;
             phase_ = plan.phase;
-            if (plan.run_gc) message_ += CollectGarbage({});
+            if (plan.run_gc) message_ += CollectGarbage();
             return {};
         }
         return RunCandidates(plan);
@@ -235,8 +234,6 @@ private:
 
     Result<void> RunCandidates(const Plan& plan) {
         std::vector<std::string> reasons;
-        std::set<std::string> examined;
-        const bool background = options_.startup_preflight || options_.automatic;
         for (const Candidate& candidate : plan.candidates) {
             const std::string label = Label(candidate.release.version_name, candidate.release.client_version);
             std::optional<StagedPayload> payload;
@@ -252,12 +249,7 @@ private:
                 }
                 payload = std::move(*acquired);
             }
-            examined.insert(payload->summary.payload_id);
             RaiseLatestDownloaded(payload->summary);
-            if (background && product_.PriorRejection(context_, *payload)) {
-                reasons.push_back(label + " already failed its test launch with this Nightcap");
-                continue;
-            }
             SetPhase("verifying");
             progress_.Send("Verifying " + display_ + "...");
             const Acceptance accepted = product_.Accept(context_, *payload, candidate);
@@ -265,41 +257,25 @@ private:
                 reasons.push_back(label + " was rejected: " + accepted.reason);
                 continue;
             }
-            std::string approval_path;
-            if (accepted.kind == AcceptKind::kNeedsCheck) {
-                if (options_.skip_canary) {
-                    reasons.push_back(label + " could not be prepared: an unlisted " + display_ +
-                                      " build cannot become current without its test launches");
-                    continue;
-                }
-                std::vector<CheckResult> results;
-                bool proved = true;
-                for (int run = 1; run <= 2 && proved; ++run) {
+            // A build that fails its test launch is installed all the same: an older one can't play either.
+            bool passed = false;
+            std::string problem;
+            if (accepted.kind == AcceptKind::kNeedsCheck && !options_.skip_canary) {
+                passed = true;
+                for (int run = 1; run <= 2 && passed; ++run) {
                     progress_.Send("Testing latest " + display_ + " (" + std::to_string(run) + "/2)...");
-                    CheckResult result = product_.ReadinessCheck(context_, *payload, run);
+                    const CheckResult result = product_.ReadinessCheck(context_, *payload, run);
                     Trace("canary[" + std::to_string(run) + "/2]", result.elapsed.count());
-                    if (result.kind == CheckKind::kPass) {
-                        results.push_back(std::move(result));
-                    } else if (result.kind == CheckKind::kRetryLater) {
-                        reasons.push_back(label + " could not be prepared: " + result.reason);
-                        proved = false;
-                    } else {
-                        product_.RecordRejection(context_, *payload, result.reason);
-                        std::string reason = label + " was rejected: " + result.reason;
-                        if (!result.log_path.empty()) reason += "; log: " + result.log_path.string();
-                        reasons.push_back(std::move(reason));
-                        proved = false;
-                    }
+                    if (result.kind == CheckKind::kPass) continue;
+                    passed = false;
+                    problem =
+                        (result.kind == CheckKind::kRetryLater ? "could not be tested: " : "failed its test launch: ") +
+                        result.reason;
+                    if (!result.log_path.empty()) problem += "; log: " + result.log_path.string();
+                    Log("[native-updater] warning: " + label + " " + problem);
                 }
-                if (!proved) continue;
-                auto recorded = product_.RecordPass(context_, *payload, results);
-                if (!recorded) {
-                    reasons.push_back(label + " could not be prepared: " + recorded.error().message);
-                    continue;
-                }
-                approval_path = std::move(*recorded);
             }
-            auto manifest = product_.ManifestFor(context_, *payload, approval_path);
+            auto manifest = product_.ManifestFor(context_, *payload);
             if (!manifest) {
                 reasons.push_back(label + " could not be prepared: " + manifest.error().message);
                 continue;
@@ -310,8 +286,8 @@ private:
                 continue;
             }
             const auto started = std::chrono::steady_clock::now();
-            auto activated = store_.Activate(
-                *manifest, [&] { return product_.VerifyForActivation(context_, *payload, approval_path); });
+            auto activated =
+                store_.Activate(*manifest, [&] { return product_.VerifyForActivation(context_, *payload); });
             Trace("promote", Millis(started));
             if (!activated && product_.InstallsOutsideStore()) {
                 Log("[native-updater] warning: " + label +
@@ -326,9 +302,10 @@ private:
                 continue;
             }
             installed_version_ = candidate.release.version_name;
-            message_ = candidate.listed ? "installed " + label : label + " passed two test launches and is current";
+            message_ = passed ? label + " passed two test launches and is current"
+                              : "installed " + label + (problem.empty() ? "" : "; " + problem);
             for (std::size_t i = 0; i < reasons.size(); ++i) message_ += (i == 0 ? "; " : ", ") + reasons[i];
-            message_ += CollectGarbage(examined);
+            message_ += CollectGarbage();
             phase_ = "current";
             return {};
         }
@@ -343,30 +320,25 @@ private:
         return {};
     }
 
-    std::string CollectGarbage(const std::set<std::string>& examined) {
+    std::string CollectGarbage() {
         if (KeepOldPayloads()) return {};
-        auto pair = store_.ReadPair();
-        if (!pair) {
-            Log("[native-updater] warning: skipped cleanup: " + pair.error().message);
+        auto current = store_.ReadCurrent();
+        if (!current) {
+            Log("[native-updater] warning: skipped cleanup: " + current.error().message);
             return {};
         }
         GcPlan gc;
-        const auto keep = [&](const std::optional<nlohmann::json>& manifest) {
-            if (manifest && manifest->contains("payload_id") && (*manifest)["payload_id"].is_string()) {
-                gc.keep_always.insert((*manifest)["payload_id"].get<std::string>());
-            }
-        };
-        keep(pair->current);
-        keep(pair->previous_good);
-        const nlohmann::json state = LoadStateOrEmpty(state_path_);
-        for (const char* key : {"latest_downloaded", "held_back"}) {
-            if (state.contains(key)) {
-                if (const auto summary = PayloadSummary::FromJson(state[key]))
-                    gc.keep_always.insert(summary->payload_id);
-            }
+        if (*current && (*current)->contains("payload_id") && (**current)["payload_id"].is_string()) {
+            gc.keep_always.insert((**current)["payload_id"].get<std::string>());
         }
-        for (const std::string& id : examined) {
-            if (gc.keep_always.count(id) == 0) gc.keep_if_room.insert(id);
+        const nlohmann::json state = LoadStateOrEmpty(state_path_);
+        if (state.contains("latest_downloaded")) {
+            // Kept only while newer than the installed build, for the next run to install.
+            const auto pending = PayloadSummary::FromJson(state["latest_downloaded"]);
+            const auto active = product_.ActiveSummary(context_);
+            if (pending && (!active || product_.Compare(pending->version_name, active->version_name) > 0)) {
+                gc.keep_always.insert(pending->payload_id);
+            }
         }
         auto report = store_.CollectGarbage(gc);
         if (!report) {

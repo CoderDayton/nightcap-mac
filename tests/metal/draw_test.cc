@@ -13,6 +13,8 @@
 #include "command_fixture.h"
 #include "metal/bindings.h"
 #include "metal/recorder.h"
+#include "metal/render_scale.h"
+#include "nightcap/metal/upscale.h"
 #include "test_shaders.h"
 
 namespace nightcap::metal {
@@ -418,6 +420,57 @@ TEST_F(MetalDrawTest, IndexedStripsScissorsAndDepthTests) {
     EXPECT_EQ(pixels[At(kSize / 2 - 1, kSize - 1)], kWhite);
     EXPECT_EQ(pixels[At(kSize / 2, 1)], kBlack);
     EXPECT_EQ(pixels[At(kSize - 1, kSize - 1)], kBlack);
+}
+
+// The client keeps drawing in the units of the size it asked for; the half-size
+// image gets the same picture, and a copy out resamples it back.
+TEST_F(MetalDrawTest, ScaledTargetsTakeScissorsAndCopiesInTheClientsUnits) {
+    NoteScreenSize({kSize, kSize});
+    SetSceneRenderScale(50);
+    TextureDescriptor asked;
+    asked.pixel_format = kRGBA8Unorm;
+    asked.width = asked.height = kSize;
+    asked.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
+    asked.storage = StorageMode::kPrivate;
+    auto made = Texture::Create(device_, asked);
+    SetSceneRenderScale(100);
+    ASSERT_TRUE(made) << made.error().message;
+    const std::shared_ptr<Texture> scaled(std::move(*made));
+    EXPECT_EQ(scaled->asked().width, kSize);
+    EXPECT_EQ(scaled->descriptor().width, kSize / 2);
+    EXPECT_TRUE(scaled->scaled());
+    auto shown = Target(kRGBA8Unorm, kSize);
+    auto pipeline = Pipeline(Describe(kTintFragmentShader));
+    ASSERT_TRUE(shown && pipeline);
+    EXPECT_FALSE(shown->scaled());
+    const auto vertices = Holding(std::vector<Vertex>{
+        {{-1, 1, 0.5F, 1}, {1, 1, 1, 1}},
+        {{1, 1, 0.5F, 1}, {1, 1, 1, 1}},
+        {{-1, -1, 0.5F, 1}, {1, 1, 1, 1}},
+        {{1, -1, 0.5F, 1}, {1, 1, 1, 1}}});
+
+    auto buffer = NewBuffer();
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(scaled, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(pipeline);
+    buffer->SetBuffer(Stage::kVertex, 0, vertices, 0);
+    BindUniforms(*buffer);
+    buffer->SetViewport({0, 0, kSize, kSize, 0, 1});
+    buffer->SetScissor(0, 0, kSize / 2, kSize);
+    ASSERT_TRUE(buffer->Draw(Primitive::kTriangleStrip, 0, 4, 1, 0));
+    buffer->EndRenderPass();
+    const Result<void> copied = buffer->CopyTextureToTexture(scaled, Whole(kSize), shown, {});
+    ASSERT_TRUE(copied) << copied.error().message;
+    Run(*buffer);
+
+    const std::vector<Pixel> pixels = Read(shown);
+    EXPECT_EQ(pixels[At(1, 1)], kWhite);
+    EXPECT_EQ(pixels[At(kSize / 2 - 2, kSize - 1)], kWhite);
+    EXPECT_EQ(pixels[At(kSize / 2 + 1, 1)], kBlack);
+    EXPECT_EQ(pixels[At(kSize - 1, kSize - 1)], kBlack);
+    // Its texels cannot follow the client's rows.
+    auto bytes = Shared(kSize * kSize * 4);
+    auto again = NewBuffer();
+    EXPECT_FALSE(again->CopyTextureToBuffer(scaled, Whole(kSize), bytes, 0, kSize * 4));
 }
 
 TEST_F(MetalDrawTest, RefusesDrawsAndPipelinesThatCannotWork) {

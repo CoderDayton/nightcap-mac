@@ -43,12 +43,8 @@ Rectangle {
         : !dock.launch.available ? "noGame"
         : !dock.updates.known ? "looking"
         : dock.missing ? "missing"
-        : dock.updates.needsNightcap
-            ? (dock.nightcap.newer ? "needsNightcapOut" : dock.nightcap.latest !== "" ? "needsNightcap" : "needsNightcapUnknown")
         : dock.tooOld ? "tooOld"
-        // A build that failed its test launch leaves the line to the Nightcap that may run it.
-        : dock.updates.newer !== "" && !(dock.updates.newestRejected && dock.nightcap.newer)
-            && !dock.updates.rejectionSeen ? "robloxNew"
+        : dock.updates.newer !== "" ? "robloxNew"
         : dock.nightcap.restartNeeded ? "nightcapRestart"
         : dock.nightcap.installing ? "nightcapInstalling"
         : dock.nightcap.installFailed ? "nightcapFailed"
@@ -64,20 +60,12 @@ Rectangle {
         case "restarting": return [qsTr("Restarting Nightcap…"), "", "busy"]
         case "running":
             return [dock.restart.pending > 0 ? dock.restart.text : qsTr("Nightcap is running"),
-                    dock.tooOld || roblox !== "" && !dock.backend.robloxWaits && !dock.updates.rejectionSeen
+                    dock.tooOld || roblox !== "" && !dock.backend.robloxWaits
                         ? qsTr("It installs once the game closes") : "",
                     "busy"]
         case "noGame": return [qsTr("Nightcap's game program wasn't found"), "", "bad"]
         case "looking": return [qsTr("Looking for Roblox…"), "", "plain"]
         case "missing": return [qsTr("Roblox isn't installed"), qsTr("Download it to play"), "bad"]
-        case "needsNightcapOut":
-            return [qsTr("Roblox %1 needs Nightcap %2").arg(roblox).arg(latest),
-                    qsTr("Update Nightcap in Settings, then Roblox follows"), "warn"]
-        case "needsNightcap":
-            return [qsTr("Roblox %1 needs a Nightcap update that isn't out yet").arg(roblox),
-                    qsTr("Play still tries the Roblox you have"), "warn"]
-        case "needsNightcapUnknown":
-            return [qsTr("Roblox %1 needs a Nightcap update").arg(roblox), qsTr("Play still tries the Roblox you have"), "warn"]
         case "tooOld":
             return [qsTr("Roblox %1 is too old to join games").arg(have), qsTr("Download the new one to join games"), "bad"]
         case "robloxNew":
@@ -243,7 +231,7 @@ Rectangle {
                         id: updateNightcap
 
                         objectName: "updateNightcap"
-                        visible: ["needsNightcapOut", "nightcapNew"].includes(dock.status)
+                        visible: dock.status === "nightcapNew"
                                  || dock.status === "nightcapFailed" && dock.nightcap.newer
                         text: qsTr("Update")
                         onClicked: dock.openUpdates()
@@ -323,17 +311,6 @@ Rectangle {
             color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
         }
         DockButton {
-            id: playVr
-
-            objectName: "playVr"
-            glyph: "headset"
-            text: dock.narrow ? "" : qsTr("Play in VR")
-            tip: qsTr("Starts Roblox in your headset this time")
-            enabled: dock.canPlay
-            blocked: dock.launch.vrReady ? "" : dock.launch.vrMissing.charAt(0).toUpperCase() + dock.launch.vrMissing.slice(1)
-            onClicked: if (playVr.live) dock.launch.play(true)
-        }
-        DockButton {
             objectName: "play"
             Layout.preferredWidth: dock.restartable ? -1 : Style.px(dock.narrow ? 96 : 150)
             primary: true
@@ -349,7 +326,7 @@ Rectangle {
                 else if (dock.canPlay && dock.joining)
                     dock.backend.joinNow()
                 else if (dock.canPlay)
-                    dock.launch.play(false)
+                    dock.launch.play()
             }
         }
     }

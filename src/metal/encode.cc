@@ -13,6 +13,8 @@
 #include "bloom_scale.h"
 #include "command_state.h"
 #include "nightcap/metal/upscale.h"
+#include "cloud_scale.h"
+#include "render_scale.h"
 
 namespace nightcap::metal {
 namespace {
@@ -276,7 +278,11 @@ void CommandBuffer::SetViewport(const Viewport& viewport) {
         return;
     }
     if (state_->recorder != nullptr) return;
-    state_->render.viewport = viewport;
+    const PassState& pass = *state_->pass_state;
+    const double sx = pass.asked.width == pass.area.width ? 1.0 : double(pass.area.width) / pass.asked.width;
+    const double sy = pass.asked.height == pass.area.height ? 1.0 : double(pass.area.height) / pass.asked.height;
+    state_->render.viewport = {viewport.x * sx,      viewport.y * sy, viewport.width * sx,
+                               viewport.height * sy, viewport.near,   viewport.far};
     state_->render.dirty |= kDirtyViewport;
 }
 
@@ -288,7 +294,21 @@ void CommandBuffer::SetScissor(std::uint64_t x, std::uint64_t y, std::uint64_t w
     if (state_->recorder != nullptr) return;
     // Metal refuses a rectangle outside the render target; Vulkan must not
     // be given one.
-    const VkExtent2D area = state_->pass_state->area;
+    const PassState& pass = *state_->pass_state;
+    const VkExtent2D area = pass.area;
+    if (pass.asked.width != area.width || pass.asked.height != area.height) {
+        // Outward, so no edge row or column is cut.
+        const auto scale = [](std::uint64_t value, std::uint32_t asked, std::uint32_t made, bool up) {
+            const std::uint64_t scaled = value * made;
+            return asked == 0 ? value : (up ? (scaled + asked - 1) : scaled) / asked;
+        };
+        const std::uint64_t right = scale(x + width, pass.asked.width, area.width, true);
+        const std::uint64_t bottom = scale(y + height, pass.asked.height, area.height, true);
+        x = scale(x, pass.asked.width, area.width, false);
+        y = scale(y, pass.asked.height, area.height, false);
+        width = right - x;
+        height = bottom - y;
+    }
     const auto left = static_cast<std::uint32_t>(std::min<std::uint64_t>(x, area.width));
     const auto top = static_cast<std::uint32_t>(std::min<std::uint64_t>(y, area.height));
     state_->render.scissor = {
@@ -425,6 +445,10 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
     }
     if (const std::optional<std::uint32_t> bloom = render.pipeline->bloom_params_slot(); bloom && !again) {
         ScaleBloom((*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)], *bloom);
+    }
+    if (const std::optional<std::uint32_t> clouds = render.pipeline->cloud_size_slot(); clouds && !again) {
+        ScaleCloudSize((*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)], *clouds, pass.asked,
+                       pass.area);
     }
     const std::uint32_t fetched = render.pipeline->vertex_buffers();
     if ((render.dirty & kDirtyVertexBuffers) != 0) {
@@ -661,10 +685,17 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
     State& state = *state_;
     if (state.committed || state.in_pass) return fail("the command buffer cannot copy now");
     if (source == nullptr || target == nullptr || source == target) return fail("a copy needs two textures");
-    TextureRegion landing = target_origin;
-    landing.size = region.size;
-    NIGHTCAP_TRY(from, RegionFits(*source, region));
+    TextureRegion asked_landing = target_origin;
+    asked_landing.size = region.size;
+    const TextureRegion taken = MadeRegion(*source, region);
+    const TextureRegion landing = MadeRegion(*target, asked_landing);
+    NIGHTCAP_TRY(from, RegionFits(*source, taken));
     NIGHTCAP_TRY(to, RegionFits(*target, landing));
+    // One side drawn below full size: the texels must be resampled.
+    const bool resample = from.width != to.width || from.height != to.height;
+    if (resample && source->descriptor().sample_count > 1) {
+        return fail("a multisampled copy between textures of different scales cannot be resampled");
+    }
     if (source->format().block_bytes != target->format().block_bytes ||
         source->format().aspects != target->format().aspects ||
         source->descriptor().sample_count != target->descriptor().sample_count) {
@@ -684,14 +715,32 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
     state.Transition(commands, *source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     state.Transition(commands, *target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkImageCopy copy{};
-    copy.srcSubresource = {source->format().aspects, region.level, region.slice, 1};
-    copy.srcOffset = region.origin;
+    copy.srcSubresource = {source->format().aspects, taken.level, taken.slice, 1};
+    copy.srcOffset = taken.origin;
     copy.dstSubresource = {target->format().aspects, landing.level, landing.slice, 1};
     copy.dstOffset = landing.origin;
     copy.extent = {std::min(from.width, to.width), std::min(from.height, to.height), region.size.depth};
     if (state.trace.on()) state.trace.Start(commands, state.device->vulkan());
-    vkCmdCopyImage(commands, source->image(), state.LayoutOf(*source), target->image(), state.LayoutOf(*target), 1,
-                   &copy);
+    if (resample) {
+        const auto corner = [](VkOffset3D origin, VkExtent3D size) {
+            return VkOffset3D{
+                origin.x + static_cast<std::int32_t>(size.width), origin.y + static_cast<std::int32_t>(size.height),
+                origin.z + static_cast<std::int32_t>(size.depth)};
+        };
+        VkImageBlit blit{};
+        blit.srcSubresource = copy.srcSubresource;
+        blit.srcOffsets[0] = taken.origin;
+        blit.srcOffsets[1] = corner(taken.origin, {from.width, from.height, region.size.depth});
+        blit.dstSubresource = copy.dstSubresource;
+        blit.dstOffsets[0] = landing.origin;
+        blit.dstOffsets[1] = corner(landing.origin, {to.width, to.height, region.size.depth});
+        const bool color = source->format().aspects == VK_IMAGE_ASPECT_COLOR_BIT;
+        vkCmdBlitImage(commands, source->image(), state.LayoutOf(*source), target->image(), state.LayoutOf(*target), 1,
+                       &blit, color ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+    } else {
+        vkCmdCopyImage(commands, source->image(), state.LayoutOf(*source), target->image(), state.LayoutOf(*target), 1,
+                       &copy);
+    }
     if (state.trace.on()) {
         state.trace.Stop(commands);
         state.trace.Note("copy " + DescribeTexture(source.get()) + " -> " + DescribeTexture(target.get()) + " " +

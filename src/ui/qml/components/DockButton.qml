@@ -58,8 +58,7 @@ T.Button {
                 visible: button.glyph !== ""
                 name: button.glyph
                 size: button.primary ? 17 : 18
-                // The headset in the accent, tying Play in VR to Play beside it.
-                color: button.live && !button.primary ? Style.accentInk : button.ink
+                color: button.ink
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter

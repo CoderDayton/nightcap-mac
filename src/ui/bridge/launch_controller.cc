@@ -18,12 +18,10 @@ namespace nightcap::ui {
 LaunchController::LaunchController(std::filesystem::path program, QObject* parent)
     : QObject(parent), program_(std::move(program)) {}
 
-void LaunchController::play(bool vr) {
-    if (starting_ || (vr && !vr_missing_.isEmpty())) return;
+void LaunchController::play() {
+    if (starting_) return;
     // Without --play a plain `nightcap` would open this window again.
-    std::vector<std::string> arguments{"--play"};
-    if (vr) arguments.emplace_back("--vr");
-    Start(std::move(arguments));
+    Start({"--play"});
 }
 
 void LaunchController::open(const QString& link) {
@@ -77,12 +75,6 @@ void LaunchController::Shown() {
 void LaunchController::Settle() {
     if (!starting_) return;
     starting_ = false;
-    emit changed();
-}
-
-void LaunchController::SetVrMissing(const QString& reason) {
-    if (reason == vr_missing_) return;
-    vr_missing_ = reason;
     emit changed();
 }
 

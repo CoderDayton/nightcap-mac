@@ -151,6 +151,29 @@ TEST(ConfigLoadTest, ASavedFrameGenerationSettingIsRetired) {
     EXPECT_TRUE(Says(loaded.ignored[0].reason, "no longer used"));
 }
 
+TEST(ConfigLoadTest, SavedFleasionSettingsAreRetired) {
+    const LoadResult loaded = Text(R"yaml(
+version: 1
+integrations:
+  fleasion:
+    enabled: true
+    proxy_mode: env
+    proxy_port: 58443
+    clear_cache_on_launch: true
+    ca_certificate: /home/u/.config/Fleasion/proxy_ca/ca.crt
+  discord_rpc:
+    enabled: false
+)yaml");
+    ASSERT_TRUE(loaded) << loaded.error;
+    EXPECT_FALSE(loaded.settings.discord_rpc.enabled);
+    EXPECT_FALSE(EffectiveProxy(loaded.settings).has_value());
+    EXPECT_EQ(IgnoredKeys(loaded), (std::vector<std::string>{
+                                       "integrations.fleasion.ca_certificate",
+                                       "integrations.fleasion.clear_cache_on_launch", "integrations.fleasion.enabled",
+                                       "integrations.fleasion.proxy_mode", "integrations.fleasion.proxy_port"}));
+    for (const auto& ignored : loaded.ignored) EXPECT_TRUE(ignored.retired) << ignored.key;
+}
+
 TEST(ConfigLoadTest, LoadsTypedSettings) {
     const LoadResult loaded = Text(R"yaml(
 version: 1

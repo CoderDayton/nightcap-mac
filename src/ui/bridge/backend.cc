@@ -44,7 +44,6 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
         options.sky.client_resources = client.parent_path().parent_path() / "Resources";
     }
     options.cache = {runtime::RobloxDataRoot(paths), runtime::RobloxDataLockPath(paths)};
-    options.fleasion.home = paths.home();
     options.config_root = paths.config_root();
     options.font_dir = paths.custom_font_dir();
     options.replacements_dir = paths.replacements_dir();
@@ -94,11 +93,6 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
                                   ? std::filesystem::path(appimage)
                                   : options.game_program;
     options.pending_join = runtime::DecodePendingJoin(environment.GetOr(runtime::kPendingJoinVariable, ""));
-    options.vr_places = vr::RuntimePlaces{
-        paths.home(), environment.Get("XDG_DATA_HOME").value_or(""), environment.Get("XDG_CONFIG_HOME").value_or(""),
-        environment.Get("XDG_CONFIG_DIRS").value_or("")};
-    options.vr_runtime_forced = environment.Get("XR_RUNTIME_JSON");
-    options.vr_runtime_env = environment.Get("NIGHTCAP_VR_RUNTIME");
     options.audio = settings::MakeSdlAudioDeviceSource();
 #if NIGHTCAP_UI_HAS_GPUS
     // The launcher lists GPUs by running itself with --list-gpus, so the Vulkan driver stays out of this process.
@@ -121,7 +115,6 @@ Backend::Backend(BackendOptions options, QObject* parent)
       sky_(new SkyController(options_.sky, &worker_, this)),
       font_(new FontController(options_.font_dir, &worker_, this)),
       replacements_(new ReplacementsController(options_.replacements_dir, &worker_, this)),
-      fleasion_(new FleasionController(config_, &worker_, options_.fleasion, this)),
       audio_(new AudioController(config_, &worker_, options_.audio, this)),
       gpus_(new GpuController(config_, &worker_, options_.gpus, this)),
       storage_(new StorageController(options_.cache, options_.running, &worker_, this)),
@@ -162,8 +155,6 @@ Backend::Backend(BackendOptions options, QObject* parent)
     connect(replacements_, &ReplacementsController::applied, this, applied);
     connect(desktop_, &Desktop::failed, this, &Backend::say);
     connect(app_icon_, &AppIconController::applied, this, &Backend::say);
-    connect(config_, &ConfigController::saved, this, &Backend::CheckVrRuntime);
-    connect(config_, &ConfigController::refreshed, this, &Backend::CheckVrRuntime);
     // The game can take a while to answer (it may update the client first):
     // look every 2 s until it shows up, so Play can't start a second copy.
     auto* watch = new QTimer(this);
@@ -201,10 +192,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
     connect(updates_, &UpdatesController::downloadFailed, this, &Backend::AutoUpdate);
     connect(updates_, &UpdatesController::changed, this, &Backend::robloxWaitsChanged);
     connect(nightcap_updates_, &NightcapUpdatesController::answered, this, &Backend::AutoUpdate);
-    connect(nightcap_updates_, &NightcapUpdatesController::installed, this, [this](bool ok) {
-        if (ok && !pending_join_.empty() && updates_->needsNightcap() && RestartIntoJoin()) return;
-        AutoUpdate();
-    });
+    connect(nightcap_updates_, &NightcapUpdatesController::installed, this, &Backend::AutoUpdate);
     // Nothing else probes the game once it is up, so its exit would go unseen.
     game_watch_ = new QTimer(this);
     game_watch_->setInterval(10000);
@@ -222,7 +210,6 @@ Backend::Backend(BackendOptions options, QObject* parent)
 Backend::~Backend() = default;
 
 void Backend::start() {
-    CheckVrRuntime();
     restart_->probe();
     fflags_->load();
     updates_->load();
@@ -261,12 +248,8 @@ void Backend::AutoUpdate() {
         return;
     }
     game_watch_->stop();
-    if (updates_->needsNightcap()) {
-        (void)TryInstallNightcap();
-        return;
-    }
     // behind() leaves out a missing Roblox: the first install always waits for Download.
-    if (updates_->behind() && !updates_->newestRejected() && !robloxWaits() && StoredBool("updates.automatic") &&
+    if (updates_->behind() && !robloxWaits() && StoredBool("updates.automatic") &&
         roblox_tried_.insert(updates_->newest()).second) {
         updates_->DownloadAutomatically();
         return;
@@ -296,26 +279,10 @@ void Backend::joinNow() {
     emit joinChanged();
 }
 
-// The new Nightcap checks Roblox again on its way into the game.
-// Unsaved flags keep this launcher open; the join then waits for Join game.
-bool Backend::RestartIntoJoin() {
-    if (options_.restart_program.empty() || fflags_->dirty()) return false;
-    instance::LaunchCommand command{options_.restart_program, {options_.restart_program.string()}, {}, {}};
-    for (const std::string& argument : pending_join_) command.arguments.push_back(argument);
-    if (!instance::spawn_detached(command)) return false;
-    pending_join_.clear();
-    emit joinChanged();
-    config_->flush();
-    // exit, not quit: quit asks the window, whose close guards can refuse.
-    QCoreApplication::exit(0);
-    return true;
-}
-
 void Backend::activate() {
     config_->refresh();
     fflags_->OnFilesChanged();
     restart_->probe();
-    CheckVrRuntime();
     servers_->load();
     links_->Recheck();
 }
@@ -379,41 +346,6 @@ QString Backend::Stored(const char* key) const {
     const settings::Value value = settings::EffectiveValue(*setting, editor->Stored(key));
     const auto* text = std::get_if<std::string>(&value);
     return text != nullptr ? ToQString(*text) : QString();
-}
-
-void Backend::CheckVrRuntime() {
-#ifndef NIGHTCAP_HAS_VR
-    launch_->SetVrMissing(tr("This build of Nightcap can't play in a headset"));
-    return;
-#endif
-    if (!options_.vr_places) return;
-    std::string choice = "auto";
-    if (options_.vr_runtime_env && !options_.vr_runtime_env->empty()) {
-        choice = *options_.vr_runtime_env;
-    } else if (const settings::ConfigEditor* editor = config_->editor()) {
-        if (const settings::Setting* setting = settings::FindSetting("vr.runtime")) {
-            const settings::Value value = settings::EffectiveValue(*setting, editor->Stored("vr.runtime"));
-            if (const auto* text = std::get_if<std::string>(&value)) choice = *text;
-        }
-    }
-    const std::optional<std::string_view> forced =
-        options_.vr_runtime_forced ? std::optional<std::string_view>(*options_.vr_runtime_forced) : std::nullopt;
-    const auto exists = [](const std::filesystem::path& path) {
-        std::error_code error;
-        return std::filesystem::is_regular_file(path, error);
-    };
-    const std::string missing = vr::MissingRuntime(choice, forced, *options_.vr_places, exists);
-    launch_->SetVrMissing(ToQString(missing));
-    if (SettingItem* runtime = config_->Find("vr.runtime")) {
-        QVariantMap notes;
-        for (const char* known : {"steamvr", "monado", "wivrn"}) {
-            if (!vr::ChooseRuntime(known, {}, options_.vr_places->home, options_.vr_places->data_home, exists)
-                     .error.empty()) {
-                notes.insert(QString::fromLatin1(known), tr("not installed"));
-            }
-        }
-        runtime->SetChoiceNotes(std::move(notes));
-    }
 }
 
 void Backend::say(const QString& status) { SetStatus(status, false); }

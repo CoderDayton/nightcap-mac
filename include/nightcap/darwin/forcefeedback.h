@@ -26,6 +26,9 @@ void set_metal_encode_thread(bool on);
 // `kind` in place of the client's upscale of a scene drawn below 100%;
 // `give_up` runs once if it cannot take over (see metal::SetSceneUpscaling).
 void set_metal_scene_upscaling(bool on, upscale::UpscalerKind kind, std::function<void()> give_up);
+// The 3D world's render targets made at `percent` (see metal::SetSceneRenderScale).
+// `pack`, the client's shaders_metal_osx.pack, names the cloud shaders whose sizes are rescaled.
+void set_metal_render_scale(int percent, const std::filesystem::path& pack = {});
 // `kind` anti-aliases the 3D world at full size (see metal::SetSceneAntiAliasing).
 void set_metal_scene_anti_aliasing(upscale::UpscalerKind kind);
 // SMAA on the 3D world at full size (see metal::SetSceneSmaa).

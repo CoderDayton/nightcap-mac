@@ -63,11 +63,4 @@ std::string AddVrFlags(std::string_view json, bool spatial_toolbar) {
     return flags.dump();
 }
 
-std::vector<std::string_view> VrFlagNames() {
-    std::vector<std::string_view> names = {kAppPolicy};
-    for (const auto& [name, value] : kSessionFlags) names.emplace_back(name);
-    for (const char* name : kToolbarFlags) names.emplace_back(name);
-    return names;
-}
-
 }

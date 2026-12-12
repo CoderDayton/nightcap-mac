@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "bloom_scale.h"
+#include "cloud_scale.h"
 #include "nightcap/perf/trace.h"
 #include "nightcap/metal/pixel_format.h"
 
@@ -372,6 +373,7 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
         out->fragment_ = fragment->module;
         fragment_entry = &fragment->entry;
         out->bloom_params_slot_ = BloomParamsSlot(*descriptor.fragment, fragment->entry);
+        out->cloud_size_slot_ = CloudSizeSlot(*descriptor.fragment, fragment->entry);
     }
     NIGHTCAP_TRY_VOID(BuildLayout(out->layout_, std::move(device), {&vertex->entry, fragment_entry}));
 

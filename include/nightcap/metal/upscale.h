@@ -4,6 +4,7 @@
 #ifndef NIGHTCAP_METAL_UPSCALE_H_
 #define NIGHTCAP_METAL_UPSCALE_H_
 
+#include <filesystem>
 #include <functional>
 #include <string_view>
 
@@ -35,6 +36,11 @@ void StopSceneUpscaling(std::string_view why);
 void SetSceneSharpness(float sharpness);
 // Whether SA-RCAS alone sharpens the 3D world.
 bool SceneSharpening();
+// Render targets the 3D world draws to are made at `percent` of the size the
+// client asks for; 100 makes them at full size. Applies to targets made after.
+void SetSceneRenderScale(int percent);
+// Reads which of `pack`'s shaders are the clouds', whose sizes follow the render scale.
+void LoadCloudShaders(const std::filesystem::path& pack);
 
 }
 

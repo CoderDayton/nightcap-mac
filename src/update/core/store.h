@@ -17,11 +17,6 @@ namespace nightcap::update {
 constexpr std::uint64_t kManifestLimit = 1 * kMiB;
 constexpr std::size_t kMaximumKeptPayloads = 4;
 
-struct ManifestPair {
-    std::optional<nlohmann::json> current;
-    std::optional<nlohmann::json> previous_good;
-};
-
 struct StaleCleanup {
     std::size_t count = 0;
     std::uint64_t bytes = 0;
@@ -54,28 +49,24 @@ public:
     Path payloads_dir() const { return root_ / "payloads"; }
     Path quarantine_dir() const { return root_ / "quarantine"; }
     Path current_path() const { return root_ / "current.json"; }
-    Path previous_good_path() const { return root_ / "previous_good.json"; }
     Path payload_dir(std::string_view payload_id) const { return payloads_dir() / std::string(payload_id); }
 
     Result<FileLock> Lock() const;
 
-    Result<ManifestPair> ReadPair() const;
+    Result<std::optional<nlohmann::json>> ReadCurrent() const;
     Result<std::optional<nlohmann::json>> ReadManifest(const Path& file) const;
-    Result<void> ResolveInterruptedPromotion() const;
+    // Removes what older versions kept for rolling back.
+    void RemoveRetiredRecords() const;
     Result<StaleCleanup> RemoveStaleStages() const;
     Result<Path> CreateStage(const std::string& label) const;
 
     Result<PublishOutcome> Publish(const Path& stage, const std::string& payload_id,
                                    const std::function<bool(const Path& existing)>& same_as_existing) const;
     Result<void> Activate(const nlohmann::json& manifest, const std::function<Result<void>()>& verify) const;
-    Result<std::pair<std::optional<std::string>, std::string>> Rollback(
-        const std::function<Result<void>(const nlohmann::json& previous)>& verify) const;
     Result<void> WriteCurrentOnly(const nlohmann::json& expected, const nlohmann::json& manifest) const;
     Result<GcReport> CollectGarbage(const GcPlan& plan) const;
 
 private:
-    Result<void> ActivateLocked(const nlohmann::json& manifest) const;
-
     Path root_;
     PayloadIdPredicate is_payload_id_;
     std::chrono::milliseconds lock_wait_;

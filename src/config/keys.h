@@ -67,8 +67,6 @@ inline constexpr Named<OverlayPosition> kOverlayPositions[] = {
 // The overlay wakes every 250 ms, so only whole steps of it are offered.
 inline constexpr Named<int> kOverlayIntervals[] = {
     {250, "250"}, {500, "500"}, {1000, "1000"}, {2000, "2000"}, {4000, "4000"}};
-inline constexpr Named<FleasionProxyMode> kFleasionProxyModes[] = {
-    {FleasionProxyMode::kEnvironment, "env"}, {FleasionProxyMode::kHosts, "hosts"}};
 
 inline constexpr Named<DiscordApp> kDiscordApps[] = {
     {DiscordApp::kNightcap, "nightcap"}, {DiscordApp::kRoblox, "roblox"}};
@@ -164,14 +162,6 @@ void Visit(S& s, F&& key) {
     key("network.proxy_username", "NIGHTCAP_HTTP_PROXY_USERNAME", s.network.proxy_username, Verbatim{});
     key("network.proxy_password", "NIGHTCAP_HTTP_PROXY_PASSWORD", s.network.proxy_password, Verbatim{});
     key("network.ca_bundle", "NIGHTCAP_CA_BUNDLE", s.network.ca_bundle, AbsolutePath{});
-    key("integrations.fleasion.enabled", "NIGHTCAP_FLEASION_ENABLED", s.fleasion.enabled, Flag{});
-    key("integrations.fleasion.proxy_mode", "NIGHTCAP_FLEASION_PROXY_MODE", s.fleasion.proxy_mode,
-        Names<FleasionProxyMode>{kFleasionProxyModes});
-    key("integrations.fleasion.proxy_port", "NIGHTCAP_FLEASION_PROXY_PORT", s.fleasion.proxy_port, kPort);
-    key("integrations.fleasion.clear_cache_on_launch", "NIGHTCAP_FLEASION_CLEAR_CACHE_ON_LAUNCH",
-        s.fleasion.clear_cache_on_launch, Flag{});
-    key("integrations.fleasion.ca_certificate", "NIGHTCAP_FLEASION_CA_CERTIFICATE", s.fleasion.ca_certificate,
-        AbsolutePath{});
     auto& discord = s.discord_rpc;
     key("integrations.discord_rpc.enabled", "NIGHTCAP_DISCORD_RPC_ENABLED", discord.enabled, Flag{});
     key("integrations.discord_rpc.show_place_name", "NIGHTCAP_DISCORD_RPC_SHOW_PLACE_NAME", discord.show_place_name,
@@ -228,7 +218,11 @@ inline constexpr std::string_view kRetiredKeys[] = {
     "input.hardware_cursor",
 };
 // Keys an earlier Nightcap Mac release read, ignored and removed from the file like the ones above.
-inline constexpr std::string_view kDroppedKeys[] = {"performance.cull_small_shadows", "graphics.frame_generation"};
+inline constexpr std::string_view kDroppedKeys[] = {
+    "performance.cull_small_shadows",      "graphics.frame_generation",
+    "integrations.fleasion.enabled",       "integrations.fleasion.proxy_mode",
+    "integrations.fleasion.proxy_port",    "integrations.fleasion.clear_cache_on_launch",
+    "integrations.fleasion.ca_certificate"};
 
 struct KeyDoc {
     std::string_view path;
@@ -348,14 +342,6 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"network.proxy_password", "password", true, ""},
     {"network.ca_bundle", "/home/user/.config/nightcap/cacert.pem", true,
      "Extra certificate authorities, as an absolute path to a PEM file (default: none)."},
-    {"integrations.fleasion.enabled", "false", false, "Route the client through Fleasion (default: false)."},
-    {"integrations.fleasion.proxy_mode", "env", false, "How the client reaches Fleasion, env or hosts (default: env)."},
-    {"integrations.fleasion.proxy_port", "58443", false, "Fleasion's port in env mode (default: 58443)."},
-    {"integrations.fleasion.clear_cache_on_launch", "false", false,
-     "Clear the Roblox cache before each launch (default: false)."},
-    {"integrations.fleasion.ca_certificate", "/home/user/.config/Fleasion/proxy_ca/ca.crt", true,
-     "Fleasion's CA certificate as an absolute path. Never pick ca.key\n(default: $XDG_CONFIG_HOME/Fleasion/"
-     "proxy_ca/ca.crt)."},
     {"integrations.discord_rpc.enabled", "true", false, "Show what you play on Discord (default: true)."},
     {"integrations.discord_rpc.show_place_name", "true", false, "Name the experience (default: true)."},
     {"integrations.discord_rpc.show_elapsed_time", "true", false, "Show the time played (default: true)."},
@@ -402,15 +388,10 @@ inline constexpr KeyDoc kKeyDocs[] = {
 };
 
 inline constexpr std::string_view kNoDefaultInSettings[] = {
-    "graphics.frame_rate_limit",
-    "graphics.present_mode",
-    "network.proxy_host",
-    "network.proxy_port",
-    "network.proxy_username",
-    "network.proxy_password",
-    "network.ca_bundle",
-    "integrations.fleasion.ca_certificate",
-    "integrations.discord_rpc.application_id",
+    "graphics.frame_rate_limit", "graphics.present_mode",
+    "network.proxy_host",        "network.proxy_port",
+    "network.proxy_username",    "network.proxy_password",
+    "network.ca_bundle",         "integrations.discord_rpc.application_id",
     "vr.frame_rate_limit",
 };
 
