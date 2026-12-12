@@ -31,6 +31,7 @@ std::atomic<int> g_percent{100};
 // Width in the high half, height in the low.
 std::atomic<std::uint64_t> g_screen{0};
 std::atomic<bool> g_told_readable{false};
+std::atomic<int> g_told_written{0};
 
 constexpr std::string_view kCloudShaders[] = {"CloudsDistFS", "CloudsDist2dFS", "CloudsWindFS", "CloudsWind2dFS"};
 constexpr std::string_view kCloudParamsType = "CB4";
@@ -41,6 +42,15 @@ BloomMemo g_cloud_memo;
 bool Divides(std::uint32_t part, std::uint32_t whole, std::uint32_t halvings) {
     const std::uint32_t step = 1U << halvings;
     return part == whole >> halvings || part == (whole + step - 1) >> halvings;
+}
+
+// One or two channels: never a scene's colour, which holds red, green, blue and alpha.
+bool FewChannels(std::uint64_t mtl_pixel_format) {
+    const std::optional<PixelFormat> format = FindPixelFormat(mtl_pixel_format);
+    if (!format || format->aspects != VK_IMAGE_ASPECT_COLOR_BIT) return false;
+    const auto in = [f = format->format](VkFormat first, VkFormat last) { return f >= first && f <= last; };
+    return in(VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8_SRGB) || in(VK_FORMAT_R16_UNORM, VK_FORMAT_R16G16_SFLOAT) ||
+           in(VK_FORMAT_R32_UINT, VK_FORMAT_R32G32_SFLOAT);
 }
 
 std::uint32_t Scale(std::uint32_t value, int percent) {
@@ -60,6 +70,7 @@ ScaledTarget FitTarget(const TextureDescriptor& d, VkExtent2D screen, int percen
         fits = Divides(d.width, screen.width, halvings) && Divides(d.height, screen.height, halvings);
     }
     if (!fits) return {};
+    if ((d.usage & kTextureUsageShaderWrite) != 0 && FewChannels(d.pixel_format)) return {TargetFit::kWritten, {}};
     if (d.storage != StorageMode::kPrivate && d.storage != StorageMode::kMemoryless) return {TargetFit::kReadable, {}};
     return {TargetFit::kScaled, {Scale(d.width, percent), Scale(d.height, percent)}};
 }
@@ -72,6 +83,10 @@ std::optional<VkExtent2D> ScaledTargetSize(const TextureDescriptor& descriptor) 
     if (fit.fit == TargetFit::kReadable && !g_told_readable.exchange(true)) {
         std::fprintf(stderr, "[upscale] a %ux%u render target the CPU can read (storage %llu) stays at full size\n",
                      descriptor.width, descriptor.height, static_cast<unsigned long long>(descriptor.storage));
+    }
+    if (fit.fit == TargetFit::kWritten && g_told_written.fetch_add(1, std::memory_order_relaxed) < 4) {
+        std::fprintf(stderr, "[upscale] a %ux%u render target shaders write (usage %llu) stays at full size\n",
+                     descriptor.width, descriptor.height, static_cast<unsigned long long>(descriptor.usage));
     }
     if (fit.fit != TargetFit::kScaled) return std::nullopt;
     return fit.size;

@@ -21,6 +21,8 @@ enum class TargetFit {
     kScaled,
     // Readable by the CPU (shared or managed): scaling it would break getBytes.
     kReadable,
+    // Written by shaders a thread a pixel, over the size the client asked for.
+    kWritten,
 };
 
 struct ScaledTarget {

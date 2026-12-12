@@ -75,6 +75,22 @@ TEST(RenderScaleTest, KeepsWhatIsNotAPrivateSingleLevelRenderTarget) {
     EXPECT_EQ(FitTarget(readable, kScreen, 50).fit, TargetFit::kReadable);
 }
 
+// AoBlurUpsampleCS writes its ambient occlusion one thread a pixel over the size the client asked for.
+TEST(RenderScaleTest, KeepsWhatShadersWriteAtFullSize) {
+    TextureDescriptor written = Target(3440, 1360);
+    written.usage |= kTextureUsageShaderWrite;
+    // R8Unorm, R16Float, RG16Float.
+    for (const std::uint64_t format : {10U, 25U, 65U}) {
+        written.pixel_format = format;
+        EXPECT_EQ(FitTarget(written, kScreen, 67).fit, TargetFit::kWritten) << format;
+    }
+    // A scene's colour (RGBA8Unorm, RGBA16Float, RGB10A2Unorm) stays scaled even if shaders may write it.
+    for (const std::uint64_t format : {70U, 115U, 90U}) {
+        written.pixel_format = format;
+        EXPECT_EQ(FitTarget(written, kScreen, 67).fit, TargetFit::kScaled) << format;
+    }
+}
+
 TEST(RenderScaleTest, FullScaleOrNoScreenKeepsEverything) {
     EXPECT_EQ(FitTarget(Target(3440, 1360), kScreen, 100).fit, TargetFit::kKeep);
     EXPECT_EQ(FitTarget(Target(3440, 1360), {0, 0}, 50).fit, TargetFit::kKeep);
