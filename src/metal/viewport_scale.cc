@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 
 #include "bindings.h"
@@ -20,7 +21,6 @@ constexpr std::string_view kGlobalsType = "CB0";
 constexpr std::uint32_t kGlobalsSize = 976;
 
 std::mutex g_lock;
-BloomMemo g_memo;
 
 }
 
@@ -54,10 +54,21 @@ const std::byte* ScaleViewportSize(const StageBindings& stage, std::uint32_t slo
     std::byte* const block = contents + bound.offset;
     std::byte* const size = block + kInvViewportAt;
     const std::lock_guard guard(g_lock);
-    ScaleOnce(g_memo, size, static_cast<float>(asked.width) / static_cast<float>(made.width));
-    ScaleOnce(g_memo, size + sizeof(float), static_cast<float>(asked.height) / static_cast<float>(made.height));
+    const Fit across = FitInverseSize(size, 1.0F, asked.width, made.width);
+    const Fit down = FitInverseSize(size + sizeof(float), 1.0F, asked.height, made.height);
+    if (across == Fit::kUnknown || down == Fit::kUnknown) {
+        static std::atomic<bool> told{false};
+        float now[2];
+        std::memcpy(now, size, sizeof now);
+        if (!told.exchange(true)) {
+            std::fprintf(stderr, "[upscale] invViewportWH is (%g, %g), not 1 / %ux%u: left as is\n", now[0], now[1],
+                         asked.width, asked.height);
+        }
+    }
     // As the client's didModifyRange: would; a managed buffer's GPU twin sees nothing else.
-    bound.buffer->Modified(bound.offset + kInvViewportAt, 2 * sizeof(float));
+    if (across == Fit::kFitted || down == Fit::kFitted) {
+        bound.buffer->Modified(bound.offset + kInvViewportAt, 2 * sizeof(float));
+    }
     return block;
 }
 

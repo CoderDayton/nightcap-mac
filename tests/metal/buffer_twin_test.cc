@@ -185,6 +185,73 @@ TEST_F(BufferTwinTest, TheHbaoDepthPassReadsAllOfItsScaledDepth) {
     EXPECT_FLOAT_EQ(gpu_float(524), 1.0F / 911);
 }
 
+// Constants the client keeps in many blocks and does not rewrite every frame are fitted once, never shrunk again.
+TEST_F(BufferTwinTest, HbaoSizesKeptInManyBlocksAreFittedOnce) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    auto* const contents = static_cast<std::byte*>(managed->contents());
+    const float size[4] = {3440.0F, 1360.0F, 1.0F / 3440, 1.0F / 1360};
+    constexpr int kBlocks = 6;
+    for (int i = 0; i < kBlocks; ++i) std::memcpy(contents + 256 * i, size, sizeof size);
+    for (int frame = 0; frame < 3; ++frame) {
+        for (int i = 0; i < kBlocks; ++i) {
+            StageBindings fragment;
+            fragment.buffers[0] = {managed, static_cast<std::uint64_t>(256 * i)};
+            ScaleAoDepthSize(fragment, 0, {3440, 1360}, {2305, 911});
+        }
+    }
+    for (int i = 0; i < kBlocks; ++i) {
+        float now[4];
+        std::memcpy(now, contents + 256 * i, sizeof now);
+        EXPECT_FLOAT_EQ(now[0], 2305.0F) << i;
+        EXPECT_FLOAT_EQ(now[1], 911.0F) << i;
+        EXPECT_FLOAT_EQ(now[2], 1.0F / 2305) << i;
+    }
+}
+
+// The viewport, cloud and AO sizes the client keeps in many blocks are fitted once, never shrunk again.
+TEST_F(BufferTwinTest, SizesKeptInManyBlocksAreFittedOnce) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    auto* const contents = static_cast<std::byte*>(managed->contents());
+    constexpr std::uint64_t kBlocks = 6;
+    constexpr std::uint64_t kStride = 2048;
+    const float viewport[2] = {1.0F / 3440, 1.0F / 1360};
+    const float clouds[2] = {2.0F / 3440, 2.0F / 1360};
+    const float ssao[4] = {1.0F / 3440, 1.0F / 1360, 1.0F / 3440, 1.0F / 1360};
+    for (std::uint64_t i = 0; i < kBlocks; ++i) {
+        std::byte* const block = contents + kStride * i;
+        std::memcpy(block + kInvViewportAt, viewport, sizeof viewport);
+        std::memcpy(block + 1024, clouds, sizeof clouds);
+        std::memcpy(block + 1536 + kSsaoParamsAt, ssao, sizeof ssao);
+    }
+    for (int frame = 0; frame < 3; ++frame) {
+        for (std::uint64_t i = 0; i < kBlocks; ++i) {
+            StageBindings stage;
+            stage.buffers[0] = {managed, kStride * i};
+            stage.buffers[4] = {managed, kStride * i + 1024};
+            stage.buffers[1] = {managed, kStride * i + 1536};
+            ScaleViewportSize(stage, 0, {3440, 1360}, {2305, 911});
+            ScaleCloudSize(stage, 4, {3440, 1360}, {2305, 911});
+            ScaleAoSize(stage, 1, {3440, 1360}, {2305, 911});
+        }
+    }
+    const auto at = [&](std::uint64_t offset) {
+        float value = 0.0F;
+        std::memcpy(&value, contents + offset, sizeof value);
+        return value;
+    };
+    for (std::uint64_t i = 0; i < kBlocks; ++i) {
+        const std::uint64_t block = kStride * i;
+        EXPECT_FLOAT_EQ(at(block + kInvViewportAt), 1.0F / 2305) << i;
+        EXPECT_FLOAT_EQ(at(block + kInvViewportAt + 4), 1.0F / 911) << i;
+        EXPECT_FLOAT_EQ(at(block + 1024), 2.0F / 2305) << i;
+        EXPECT_FLOAT_EQ(at(block + 1028), 2.0F / 911) << i;
+        EXPECT_FLOAT_EQ(at(block + 1536 + kSsaoParamsAt), 1.0F / 2305) << i;
+        EXPECT_FLOAT_EQ(at(block + 1536 + kSsaoParamsAt + 12), 1.0F / 911) << i;
+    }
+}
+
 TEST_F(BufferTwinTest, AnUnmarkedWriteStaysOnTheHostAsOnAMacWithItsOwnVideoMemory) {
     auto managed = Managed(64 << 10);
     ASSERT_TRUE(managed);

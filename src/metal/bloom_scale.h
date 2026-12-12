@@ -40,6 +40,12 @@ struct BloomMemo {
     std::size_t next = 0;
 };
 float ScaleOnce(BloomMemo& memo, std::byte* at, float strength);
+
+// A constant the client sets to `k` / the size it asked for, set once to `k` /
+// the size made. Writing it again changes nothing, however many blocks the
+// client keeps it in. kUnknown: it was neither, and is left.
+enum class Fit { kFitted, kAlready, kUnknown };
+Fit FitInverseSize(std::byte* at, float k, std::uint32_t asked, std::uint32_t made);
 // Raising it again leaves it, so it needs no memo.
 float RaiseThreshold(std::byte* at, float floor);
 

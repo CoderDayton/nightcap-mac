@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -12,6 +13,7 @@
 #include <iterator>
 #include <mutex>
 #include <string_view>
+#include <string>
 #include <vector>
 
 #include "bindings.h"
@@ -38,7 +40,6 @@ constexpr std::string_view kCloudShaders[] = {"CloudsDistFS", "CloudsDist2dFS", 
 constexpr std::string_view kCloudParamsType = "CB4";
 std::vector<std::uint64_t> g_cloud_fingerprints;
 std::mutex g_cloud_lock;
-BloomMemo g_cloud_memo;
 
 constexpr std::string_view kAoShaders[] = {"AoBlurUpsampleCS"};
 constexpr std::string_view kAoDepthShaders[] = {"HBAODepthDownFS"};
@@ -46,7 +47,19 @@ std::vector<std::uint64_t> g_ao_depth_fingerprints;
 constexpr std::string_view kAoParamsType = "CB1";
 std::vector<std::uint64_t> g_ao_fingerprints;
 std::mutex g_ao_lock;
-BloomMemo g_ao_memo;
+// Once per constant: a value that is neither k / asked nor k / made means k was read wrong.
+void TellUnfitted(const Fit (&fits)[2], const std::byte* at, const char* what, float k, VkExtent2D asked) {
+    if (fits[0] != Fit::kUnknown && fits[1] != Fit::kUnknown) return;
+    static std::mutex lock;
+    static std::vector<std::string> told;
+    const std::lock_guard guard(lock);
+    if (std::ranges::find(told, what) != told.end()) return;
+    told.emplace_back(what);
+    float now[2];
+    std::memcpy(now, at, sizeof now);
+    std::fprintf(stderr, "[upscale] %s is (%g, %g), not %g / %ux%u: left as is\n", what, now[0], now[1], k, asked.width,
+                 asked.height);
+}
 
 bool Divides(std::uint32_t part, std::uint32_t whole, std::uint32_t halvings) {
     const std::uint32_t step = 1U << halvings;
@@ -181,9 +194,11 @@ void ScaleCloudSize(const StageBindings& fragment, std::uint32_t slot, VkExtent2
     }
     std::byte* const size = contents + bound.offset;
     const std::lock_guard guard(g_cloud_lock);
-    ScaleOnce(g_cloud_memo, size, static_cast<float>(asked.width) / static_cast<float>(made.width));
-    ScaleOnce(g_cloud_memo, size + sizeof(float), static_cast<float>(asked.height) / static_cast<float>(made.height));
-    bound.buffer->Modified(bound.offset, 2 * sizeof(float));
+    const Fit fits[2] = {
+        FitInverseSize(size, 2.0F, asked.width, made.width),
+        FitInverseSize(size + sizeof(float), 2.0F, asked.height, made.height)};
+    TellUnfitted(fits, size, "the clouds' size", 2.0F, asked);
+    if (fits[0] == Fit::kFitted || fits[1] == Fit::kFitted) bound.buffer->Modified(bound.offset, 2 * sizeof(float));
 }
 
 std::optional<AoSlots> AoUpsampleSlots(const Function& kernel, const air::EntryPoint& entry) {
@@ -220,11 +235,17 @@ void ScaleAoSize(const StageBindings& kernel, std::uint32_t slot, VkExtent2D ask
         return;
     }
     std::byte* const params = contents + bound.offset + kSsaoParamsAt;
-    const float across = static_cast<float>(asked.width) / static_cast<float>(made.width);
-    const float down = static_cast<float>(asked.height) / static_cast<float>(made.height);
     const std::lock_guard guard(g_ao_lock);
-    for (std::size_t i = 0; i < 4; ++i) ScaleOnce(g_ao_memo, params + i * sizeof(float), i % 2 == 0 ? across : down);
-    bound.buffer->Modified(bound.offset + kSsaoParamsAt, kBytes);
+    bool fitted = false;
+    for (std::size_t pair = 0; pair < 2; ++pair) {
+        std::byte* const at = params + pair * 2 * sizeof(float);
+        const Fit fits[2] = {
+            FitInverseSize(at, 1.0F, asked.width, made.width),
+            FitInverseSize(at + sizeof(float), 1.0F, asked.height, made.height)};
+        TellUnfitted(fits, at, "the AO upsampler's SSAOParams", 1.0F, asked);
+        fitted = fitted || fits[0] == Fit::kFitted || fits[1] == Fit::kFitted;
+    }
+    if (fitted) bound.buffer->Modified(bound.offset + kSsaoParamsAt, kBytes);
 }
 
 std::optional<AoSlots> AoDepthDownSlots(const Function& fragment, const air::EntryPoint& entry) {
@@ -252,12 +273,23 @@ void ScaleAoDepthSize(const StageBindings& fragment, std::uint32_t slot, VkExten
     if (bound.buffer == nullptr || bound.offset + kBytes > bound.buffer->length()) return;
     auto* const contents = static_cast<std::byte*>(bound.buffer->contents());
     if (contents == nullptr) return;
-    std::byte* const size = contents + bound.offset;
-    const float across = static_cast<float>(made.width) / static_cast<float>(asked.width);
-    const float down = static_cast<float>(made.height) / static_cast<float>(asked.height);
-    const float factors[4] = {across, down, 1.0F / across, 1.0F / down};
-    const std::lock_guard guard(g_ao_lock);
-    for (std::size_t i = 0; i < 4; ++i) ScaleOnce(g_ao_memo, size + i * sizeof(float), factors[i]);
+    std::byte* const at = contents + bound.offset;
+    float size[4];
+    std::memcpy(size, at, sizeof size);
+    const auto near = [](float value, std::uint32_t side) { return std::abs(value - static_cast<float>(side)) < 0.5F; };
+    if (near(size[0], made.width) && near(size[1], made.height)) return;
+    if (!near(size[0], asked.width) || !near(size[1], asked.height)) {
+        static std::atomic<bool> told{false};
+        if (!told.exchange(true)) {
+            std::fprintf(stderr, "[upscale] HBAO's TextureSize is %gx%g (%g, %g), not the depth's %ux%u: left as is\n",
+                         size[0], size[1], size[2], size[3], asked.width, asked.height);
+        }
+        return;
+    }
+    const float fitted[4] = {
+        static_cast<float>(made.width), static_cast<float>(made.height), 1.0F / static_cast<float>(made.width),
+        1.0F / static_cast<float>(made.height)};
+    std::memcpy(at, fitted, sizeof fitted);
     bound.buffer->Modified(bound.offset, kBytes);
 }
 

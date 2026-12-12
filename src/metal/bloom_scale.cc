@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -126,6 +127,10 @@ float ScaleOnce(BloomMemo& memo, std::byte* at, float strength) {
         if (written.at == at) slot = &written;
     }
     if (slot != nullptr && slot->value == now) return now;
+    // Past the memo's places, a value it wrote itself is still not scaled again.
+    for (const BloomMemo::Written& written : memo.written) {
+        if (written.at != nullptr && written.value == now) return now;
+    }
     if (slot == nullptr) {
         slot = &memo.written[memo.next];
         memo.next = (memo.next + 1) % memo.written.size();
@@ -134,6 +139,17 @@ float ScaleOnce(BloomMemo& memo, std::byte* at, float strength) {
     std::memcpy(at, &scaled, sizeof scaled);
     *slot = {at, scaled};
     return scaled;
+}
+
+Fit FitInverseSize(std::byte* at, float k, std::uint32_t asked, std::uint32_t made) {
+    float now = 0.0F;
+    std::memcpy(&now, at, sizeof now);
+    const auto near = [k](float value) { return std::abs(value - k) <= k * 1e-3F; };
+    if (near(now * static_cast<float>(made))) return Fit::kAlready;
+    if (!near(now * static_cast<float>(asked))) return Fit::kUnknown;
+    const float fitted = k / static_cast<float>(made);
+    std::memcpy(at, &fitted, sizeof fitted);
+    return Fit::kFitted;
 }
 
 float RaiseThreshold(std::byte* at, float floor) {
