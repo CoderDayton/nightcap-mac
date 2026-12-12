@@ -156,6 +156,7 @@ void ScaleCloudSize(const StageBindings& fragment, std::uint32_t slot, VkExtent2
     const std::lock_guard guard(g_cloud_lock);
     ScaleOnce(g_cloud_memo, size, static_cast<float>(asked.width) / static_cast<float>(made.width));
     ScaleOnce(g_cloud_memo, size + sizeof(float), static_cast<float>(asked.height) / static_cast<float>(made.height));
+    bound.buffer->Modified(bound.offset, 2 * sizeof(float));
 }
 
 void SetSceneRenderScale(int percent) { g_percent.store(std::clamp(percent, 1, 100), std::memory_order_relaxed); }

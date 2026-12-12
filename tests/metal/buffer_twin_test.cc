@@ -9,7 +9,10 @@
 #include <vector>
 
 #include "command_fixture.h"
+#include "metal/bindings.h"
 #include "metal/buffer_twin.h"
+#include "metal/cloud_scale.h"
+#include "metal/viewport_scale.h"
 
 namespace nightcap::metal {
 namespace {
@@ -102,6 +105,35 @@ TEST_F(BufferTwinTest, AMarkedWriteReachesTheTwinBeforeTheNextCommands) {
     Write(*managed, 256, 0xB2, 256);
     managed->Modified(256, 256);
     EXPECT_EQ(GpuReads(managed, 256, 256), Filled(0xB2, 256));
+}
+
+// Roblox's constants are in managed buffers; a write the client never marked stays off the GPU.
+TEST_F(BufferTwinTest, RenderScaleChangesToConstantsReachTheTwin) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    StageBindings stage;
+    stage.buffers[0] = {managed, 1024};
+    stage.buffers[4] = {managed, 4096};
+    const float viewport[2] = {1.0F / 3440, 1.0F / 1360};
+    const float clouds[2] = {2.0F / 3440, 2.0F / 1360};
+    auto* const contents = static_cast<std::byte*>(managed->contents());
+    std::memcpy(contents + 1024 + kInvViewportAt, viewport, sizeof viewport);
+    std::memcpy(contents + 4096, clouds, sizeof clouds);
+    managed->Modified(0, 8192);
+    const auto gpu_float = [&](std::uint64_t offset) {
+        const std::vector<std::uint8_t> bytes = GpuReads(managed, offset, sizeof(float));
+        float value = 0.0F;
+        if (bytes.size() == sizeof value) std::memcpy(&value, bytes.data(), sizeof value);
+        return value;
+    };
+    ASSERT_FLOAT_EQ(gpu_float(4096), clouds[0]);
+
+    ASSERT_NE(ScaleViewportSize(stage, 0, {3440, 1360}, {2305, 911}), nullptr);
+    ScaleCloudSize(stage, 4, {3440, 1360}, {2305, 911});
+    EXPECT_FLOAT_EQ(gpu_float(1024 + kInvViewportAt), 1.0F / 2305);
+    EXPECT_FLOAT_EQ(gpu_float(1024 + kInvViewportAt + 4), 1.0F / 911);
+    EXPECT_FLOAT_EQ(gpu_float(4096), 2.0F / 2305);
+    EXPECT_FLOAT_EQ(gpu_float(4100), 2.0F / 911);
 }
 
 TEST_F(BufferTwinTest, AnUnmarkedWriteStaysOnTheHostAsOnAMacWithItsOwnVideoMemory) {

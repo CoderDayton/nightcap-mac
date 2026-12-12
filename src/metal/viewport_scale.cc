@@ -56,6 +56,8 @@ const std::byte* ScaleViewportSize(const StageBindings& stage, std::uint32_t slo
     const std::lock_guard guard(g_lock);
     ScaleOnce(g_memo, size, static_cast<float>(asked.width) / static_cast<float>(made.width));
     ScaleOnce(g_memo, size + sizeof(float), static_cast<float>(asked.height) / static_cast<float>(made.height));
+    // As the client's didModifyRange: would; a managed buffer's GPU twin sees nothing else.
+    bound.buffer->Modified(bound.offset + kInvViewportAt, 2 * sizeof(float));
     return block;
 }
 

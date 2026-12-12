@@ -176,6 +176,9 @@ void ScaleBloom(const StageBindings& fragment, std::uint32_t slot) {
     const float floor = g_threshold.load(std::memory_order_relaxed);
     const float drawn = strength < 1.0F ? ScaleOnce(g_memo, params + kIntensityAt, strength) : intensity;
     const float above = floor > 0.0F ? RaiseThreshold(params + kThresholdAt, floor) : threshold;
+    if (drawn != intensity || above != threshold) {
+        bound.buffer->Modified(bound.offset + kIntensityAt, 2 * sizeof(float));
+    }
     static std::atomic<bool> told{false};
     if ((drawn != intensity || above != threshold) && !told.exchange(true)) {
         std::fprintf(stderr, "[bloom] the game's bloom intensity %.3f and threshold %.3f are drawn as %.3f and %.3f\n",
