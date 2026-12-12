@@ -62,6 +62,11 @@
   </content_rating>
 
   <releases>
+    <release version="0.2.2" date="2026-12-12">
+      <description>
+        <p>Follows Roblox's Terms of Use: Nightcap no longer patches the client, replaces its assets or sets flags outside Roblox's allowlist. The D-Pad now works on every controller.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-09">
       <description>
         <p>No more stutter when moving, and switching accounts restarts Nightcap cleanly.</p>

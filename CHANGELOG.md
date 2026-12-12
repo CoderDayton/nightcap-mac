@@ -2,7 +2,7 @@
 
 This file lists Nightcap Mac's releases.
 
-## 0.2.2 - unreleased
+## 0.2.2 - 2026-12-12
 
 Roblox posted [a reminder about third-party apps, launchers and
 extensions](https://devforum.roblox.com/t/a-reminder-about-third-party-apps-launchers-and-extensions/5027773):
