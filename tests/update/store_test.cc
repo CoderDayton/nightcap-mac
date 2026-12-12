@@ -135,8 +135,15 @@ TEST_F(StoreTest, InvalidCurrentManifestIsAnErrorNotMissing) {
     auto read = store.ReadManifest(store.current_path());
     ASSERT_FALSE(read);
     EXPECT_NE(read.error().message.find("current.json"), std::string::npos);
-    EXPECT_FALSE(store.Activate(ManifestFor(Meta('a')), nullptr));
-    EXPECT_EQ(ReadText(store.current_path()), "{ not json");
+}
+
+TEST_F(StoreTest, ActivationReplacesACorruptCurrentManifest) {
+    TempDir dir;
+    Store store = MakeStore(dir.path());
+    WriteText(store.current_path(), "{ not json");
+    const nlohmann::json manifest = ManifestFor(Meta('a'));
+    ASSERT_TRUE(store.Activate(manifest, nullptr));
+    EXPECT_EQ(ReadText(store.current_path()), DumpJson(manifest));
 }
 
 TEST_F(StoreTest, PublishQuarantinesDifferentExistingTree) {

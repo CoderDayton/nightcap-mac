@@ -153,7 +153,6 @@ Result<PublishOutcome> Store::Publish(const Path& stage, const std::string& payl
 Result<void> Store::Activate(const nlohmann::json& manifest, const std::function<Result<void>()>& verify) const {
     NIGHTCAP_TRY(lock, Lock());
     if (verify) NIGHTCAP_TRY_VOID(verify());
-    NIGHTCAP_TRY(current, ReadManifest(current_path()));
     return WriteFileAtomic(current_path(), DumpJson(manifest));
 }
 
