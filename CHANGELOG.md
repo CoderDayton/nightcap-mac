@@ -22,6 +22,7 @@ This file lists Nightcap Mac's releases.
   longer leave bright streaks behind them.
 - **Effects line up below 100% render scale:** effects that read the screen at a lower render scale no
   longer sit up to a few rows off, worst near the bottom of the screen.
+- **Ambient occlusion holds at 50% render scale:** it no longer turns blurry or banded a frame after it starts.
 
 ### Roblox
 

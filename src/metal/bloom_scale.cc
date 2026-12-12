@@ -59,7 +59,8 @@ std::string_view NameAt(std::span<const std::byte> pack, std::size_t at) {
     return {text, strnlen(text, kNameLength)};
 }
 
-// The file stays mapped: the fingerprints are taken once, at start.
+}
+
 std::span<const std::byte> MapFile(const std::filesystem::path& path) {
     const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) return {};
@@ -71,8 +72,6 @@ std::span<const std::byte> MapFile(const std::filesystem::path& path) {
     close(fd);
     if (data == MAP_FAILED) return {};
     return {static_cast<const std::byte*>(data), static_cast<std::size_t>(info.st_size)};
-}
-
 }
 
 Result<std::vector<PackShader>> ReadShaderPack(std::span<const std::byte> pack,
@@ -204,6 +203,7 @@ void ScaleBloom(const StageBindings& fragment, std::uint32_t slot) {
 
 void SetBloom(int percent, int threshold_percent, const std::filesystem::path& pack) {
     if (percent >= 100 && threshold_percent <= 0) return;
+    // Stays mapped: the fingerprints are taken once, at start.
     const std::span<const std::byte> data = MapFile(pack);
     if (data.empty()) {
         std::fprintf(stderr, "[bloom] could not read %s; bloom stays as the game sets it\n", pack.c_str());

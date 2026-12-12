@@ -200,6 +200,39 @@ TEST_F(BufferTwinTest, AoTexelStepsFollowTheImagesMadeSmaller) {
     EXPECT_FLOAT_EQ(gpu(4096 + 16), 1);
 }
 
+// At 50% the screen's made size is the half image's asked size: a step fitted
+// to the screen must not be taken for the half image's and fitted again.
+TEST_F(BufferTwinTest, AnAoStepFittedAtHalfScaleIsNotFittedAgain) {
+    auto managed = Managed(64 << 10);
+    ASSERT_TRUE(managed);
+    auto* const contents = static_cast<std::byte*>(managed->contents());
+    const float depth[12] = {3440, 1360, 1.0F / 3440, 1.0F / 1360, 1, 1, 0, 0, 0, 0, 0, 0};
+    // A half-size pass's own step, which is the screen's fitted value.
+    const float own[12] = {1720, 680, 1.0F / 1720, 1.0F / 680, 1, 1, 0, 0, 0, 0, 0, 0};
+    std::memcpy(contents + 1024, depth, sizeof depth);
+    std::memcpy(contents + 4096, own, sizeof own);
+    managed->Modified(0, 8192);
+    const AoSize screen{{3440, 1360}, {1720, 680}};
+    const AoSize half{{1720, 680}, {860, 340}};
+    StageBindings stage;
+    for (int frame = 0; frame < 2; ++frame) {
+        stage.buffers[1] = {managed, 1024};
+        ScaleAoSteps(stage, 1, std::array{half, screen});
+        stage.buffers[1] = {managed, 4096};
+        ScaleAoSteps(stage, 1, std::array{screen, half});
+    }
+    const auto gpu = [&](std::uint64_t offset) {
+        const std::vector<std::uint8_t> bytes = GpuReads(managed, offset, sizeof(float));
+        float value = 0.0F;
+        if (bytes.size() == sizeof value) std::memcpy(&value, bytes.data(), sizeof value);
+        return value;
+    };
+    EXPECT_FLOAT_EQ(gpu(1024 + kTextureStepAt), 1.0F / 1720);
+    EXPECT_FLOAT_EQ(gpu(1024 + kTextureStepAt + 4), 1.0F / 680);
+    EXPECT_FLOAT_EQ(gpu(4096 + kTextureStepAt), 1.0F / 860);
+    EXPECT_FLOAT_EQ(gpu(4096 + kTextureStepAt + 4), 1.0F / 340);
+}
+
 TEST_F(BufferTwinTest, AnUnmarkedWriteStaysOnTheHostAsOnAMacWithItsOwnVideoMemory) {
     auto managed = Managed(64 << 10);
     ASSERT_TRUE(managed);

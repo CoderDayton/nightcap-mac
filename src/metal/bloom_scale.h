@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -24,6 +25,9 @@ struct PackShader {
     std::string_view name;
     std::span<const std::byte> metallib;
 };
+
+// `path` mapped read-only; empty if it cannot be. munmap it when done, or keep it.
+std::span<const std::byte> MapFile(const std::filesystem::path& path);
 
 // Every variant in `pack` (shaders_metal_osx.pack) of the shaders `names`.
 Result<std::vector<PackShader>> ReadShaderPack(std::span<const std::byte> pack,

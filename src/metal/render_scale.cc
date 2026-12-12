@@ -8,9 +8,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <fstream>
-#include <iterator>
+
+#include <sys/mman.h>
+#include <cmath>
 #include <mutex>
+#include <unordered_map>
 #include <string_view>
 #include <string>
 #include <vector>
@@ -53,6 +55,9 @@ constexpr std::string_view kAoStepShaders[] = {
     "DilateTemporalFS"};
 std::vector<std::uint64_t> g_ao_step_fingerprints;
 std::mutex g_ao_lock;
+// What ScaleAoSteps wrote, by address, under g_ao_lock.
+std::unordered_map<const std::byte*, float> g_ao_written;
+constexpr std::size_t kMostAoWritten = 1024;
 // Once per constant: a value that is neither k / asked nor k / made means k was read wrong.
 void TellUnfitted(const Fit (&fits)[2], const std::byte* at, const char* what, float k, VkExtent2D asked) {
     if (fits[0] != Fit::kUnknown && fits[1] != Fit::kUnknown) return;
@@ -158,9 +163,7 @@ void NoteScreenSize(std::uint32_t width, std::uint32_t height) {
 }
 
 void LoadScaledShaders(const std::filesystem::path& pack) {
-    std::ifstream file(pack, std::ios::binary);
-    const std::vector<char> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-    const std::span<const std::byte> data(reinterpret_cast<const std::byte*>(bytes.data()), bytes.size());
+    const std::span<const std::byte> data = MapFile(pack);
     const auto load = [&](std::span<const std::string_view> names, air::Stage stage, const char* what) {
         const Result<std::vector<PackShader>> shaders = ReadShaderPack(data, names);
         std::vector<std::uint64_t> fingerprints;
@@ -185,6 +188,7 @@ void LoadScaledShaders(const std::filesystem::path& pack) {
     };
     g_ao_fingerprints = load(kAoShaders, air::Stage::kKernel, "AO");
     g_ao_step_fingerprints = load(kAoStepShaders, air::Stage::kFragment, "AO");
+    if (!data.empty()) munmap(const_cast<std::byte*>(data.data()), data.size());
 }
 
 std::optional<std::uint32_t> AoStepsSlot(const Function& fragment, const air::EntryPoint& entry) {
@@ -219,11 +223,21 @@ void ScaleAoSteps(const StageBindings& fragment, std::uint32_t slot, std::span<c
     for (const std::size_t at : {kTextureStepAt, kSsaoParamsAt}) {
         for (std::size_t axis = 0; axis < 2; ++axis) {
             std::byte* const step = block + at + axis * sizeof(float);
+            float now = 0.0F;
+            std::memcpy(&now, step, sizeof now);
+            // Still what Nightcap wrote: the value alone can't say, as at 50% one image's made size is the next's
+            // asked.
+            if (const auto written = g_ao_written.find(step); written != g_ao_written.end() && written->second == now) {
+                continue;
+            }
             for (const AoSize& size : sizes) {
-                const Fit fit = FitInverseSize(step, 1.0F, axis == 0 ? size.asked.width : size.asked.height,
-                                               axis == 0 ? size.made.width : size.made.height);
-                if (fit == Fit::kUnknown) continue;
-                fitted = fitted || fit == Fit::kFitted;
+                const auto asked = static_cast<float>(axis == 0 ? size.asked.width : size.asked.height);
+                if (std::abs(now * asked - 1.0F) > 1e-3F) continue;
+                const float made = 1.0F / static_cast<float>(axis == 0 ? size.made.width : size.made.height);
+                std::memcpy(step, &made, sizeof made);
+                if (g_ao_written.size() >= kMostAoWritten) g_ao_written.clear();
+                g_ao_written[step] = made;
+                fitted = true;
                 break;
             }
         }
