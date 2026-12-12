@@ -35,11 +35,6 @@ std::function<void()> g_give_up;
 std::mutex g_skipped_lock;
 std::string g_skipped;
 
-// Scaled 3D passes shown by the client's own stretch, in a row, before the
-// scale goes back to 100%: a few seconds of play, so a slow first frame or
-// a loading screen does not end it.
-constexpr std::uint32_t kGiveUpAfter = 600;
-
 // The client's per-frame shader constants ("Globals"): its vertex shaders
 // take them at buffer 0, a block whose first matrix is the camera's
 // view-projection, with the camera's position at byte 176. It was 976 bytes
@@ -271,6 +266,7 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
             frame_scene_.reset();
             last_opaque_copies_ = std::exchange(opaque_copies_, 0);
         }
+        if (!pass.upscaled && takeover_.FrameShown(pass.largest_target)) GiveUp();
         if (!pass.upscaled && pass.first_sampled.width != 0 && (SceneUpscaling() || SceneSharpening() || SceneSmaa())) {
             // Jitter only helps a frame the upscaler shows; the client's stretch would shake.
             engaged_.store(false, std::memory_order_relaxed);
@@ -285,11 +281,8 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
     const bool scaled = Smaller(pass.drawn, pass.area);
     const bool full_size = SceneSharpening() || SceneAntiAliasing() || SceneSmaa();
     if (scaled == full_size) return;
-    // Only frames that drew the 3D world count: menus and loading screens
-    // are scaled too, and have nothing for the upscaler.
-    if (scaled && pass.camera && scaled_since_swap_.fetch_add(1, std::memory_order_relaxed) + 1 == kGiveUpAfter) {
-        GiveUp();
-    }
+    // Menus are scaled too, but have no camera.
+    if (scaled && pass.camera) takeover_.SceneDrawn(pass.drawn);
     const std::lock_guard guard(lock_);
     if (!scaled && !Same(pass.area, screen_area_)) return;
     bool kept = false;
@@ -660,6 +653,10 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
     const VkExtent3D level = source->LevelExtent(0);
     const VkExtent2D size{level.width, level.height};
     if (scene.first_sampled.width == 0) scene.first_sampled = size;
+    if ((source->descriptor().usage & kTextureUsageRenderTarget) != 0) {
+        scene.largest_target = {
+            std::max(scene.largest_target.width, size.width), std::max(scene.largest_target.height, size.height)};
+    }
     // One lock a screen pass; then only the draw that can be the scene's takes it.
     if (!scene.match) scene.match = upscaler.Candidates();
     if (!scene.match->Fits(source.get())) return nullptr;

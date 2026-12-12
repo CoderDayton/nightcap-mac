@@ -78,6 +78,47 @@ TEST(RenderScaleTest, FullScaleOrNoScreenKeepsEverything) {
     EXPECT_EQ(FitTarget(Target(3440, 1360), {0, 0}, 50).fit, TargetFit::kKeep);
 }
 
+// A loading screen covers the 3D world for seconds while it draws at hundreds of frames a second.
+TEST(TakeoverWatchTest, GivesUpOnlyOnFramesThatShowTheSceneWithoutTheUpscaler) {
+    constexpr VkExtent2D kDrawn{2305, 911};
+    TakeoverWatch watch;
+    for (std::uint32_t i = 0; i < 5 * TakeoverWatch::kGiveUpAfter; ++i) {
+        watch.SceneDrawn(kDrawn);
+        watch.SceneDrawn(kDrawn);
+        ASSERT_FALSE(watch.FrameShown({})) << "frame " << i;
+    }
+    for (std::uint32_t i = 0; i < 5 * TakeoverWatch::kGiveUpAfter; ++i) {
+        ASSERT_FALSE(watch.FrameShown(kDrawn)) << "a frame with no 3D pass, " << i;
+    }
+    for (std::uint32_t i = 1; i < TakeoverWatch::kGiveUpAfter; ++i) {
+        watch.SceneDrawn(kDrawn);
+        ASSERT_FALSE(watch.FrameShown(kDrawn)) << "frame " << i;
+    }
+    watch.Upscaled();
+    for (std::uint32_t i = 1; i < TakeoverWatch::kGiveUpAfter; ++i) {
+        watch.SceneDrawn(kDrawn);
+        ASSERT_FALSE(watch.FrameShown({3440, 1360})) << "frame " << i;
+    }
+    watch.SceneDrawn(kDrawn);
+    EXPECT_TRUE(watch.FrameShown(kDrawn));
+    watch.SceneDrawn(kDrawn);
+    EXPECT_FALSE(watch.FrameShown(kDrawn)) << "gives up once";
+}
+
+TEST(TakeoverWatchTest, AnUpscaledFramesScenePassIsNotCountedLater) {
+    constexpr VkExtent2D kDrawn{2305, 911};
+    TakeoverWatch watch;
+    watch.SceneDrawn(kDrawn);
+    watch.Upscaled();
+    EXPECT_FALSE(watch.FrameShown(kDrawn)) << "the next frame has no 3D pass";
+    for (std::uint32_t i = 1; i < TakeoverWatch::kGiveUpAfter; ++i) {
+        watch.SceneDrawn(kDrawn);
+        ASSERT_FALSE(watch.FrameShown(kDrawn)) << "frame " << i;
+    }
+    watch.SceneDrawn(kDrawn);
+    EXPECT_TRUE(watch.FrameShown(kDrawn));
+}
+
 // The screen pass samples the scene's own scaled image, which is smaller than the size the client asked for.
 TEST_F(MetalDeviceTest, AScaledSceneImageMatchesTheScenesSize) {
     NoteScreenSize(kScreen.width, kScreen.height);

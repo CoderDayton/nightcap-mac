@@ -50,6 +50,35 @@ struct CameraMiss {
 std::optional<upscale::Camera> ReadCamera(const RenderPipeline& pipeline, const StageBindings& vertex,
                                           CameraMiss& miss);
 
+// Counts frames that showed the scaled 3D world without the upscaler. A
+// screen that sampled no render target as large as the 3D pass, such as a
+// loading screen drawn over it, covers the world and does not count.
+class TakeoverWatch {
+public:
+    // A few seconds of play before the scale goes back to 100%, so a slow
+    // first frame does not end it.
+    static constexpr std::uint32_t kGiveUpAfter = 600;
+    void SceneDrawn(VkExtent2D drawn) {
+        drawn_.store((std::uint64_t{drawn.width} << 32) | drawn.height, std::memory_order_relaxed);
+    }
+    bool FrameShown(VkExtent2D largest_target) {
+        const std::uint64_t drawn = drawn_.exchange(0, std::memory_order_relaxed);
+        if (drawn == 0 || largest_target.width < (drawn >> 32) || largest_target.height < (drawn & 0xFFFFFFFFU)) {
+            return false;
+        }
+        return missed_.fetch_add(1, std::memory_order_relaxed) + 1 == kGiveUpAfter;
+    }
+    // The frame's 3D pass was shown by the upscaler, so it is not counted.
+    void Upscaled() {
+        drawn_.store(0, std::memory_order_relaxed);
+        missed_.store(0, std::memory_order_relaxed);
+    }
+
+private:
+    std::atomic<std::uint64_t> drawn_{0};
+    std::atomic<std::uint32_t> missed_{0};
+};
+
 // What a screen draw must sample to be the scene's: a texture the scene
 // was drawn to, or one the scene's target size. Pointers are only compared.
 struct SceneMatch {
@@ -79,6 +108,8 @@ struct PassScene {
     // of the first texture a draw sampled, for the log when none matched.
     bool upscaled = false;
     VkExtent2D first_sampled{};
+    // The largest render target its draws sampled; loading images are not ones.
+    VkExtent2D largest_target{};
     // Render pixels added to its render-scaled viewports' origin.
     std::optional<std::array<float, 2>> jitter;
     float mip_bias = 0.0F;
@@ -139,7 +170,7 @@ public:
     bool TakesOpaque();
     // What the last frame showed of its 3D pass, for the log.
     std::string Describe();
-    void Swapped() { scaled_since_swap_.store(0, std::memory_order_relaxed); }
+    void Swapped() { takeover_.Upscaled(); }
 
     // With the lock held. Null once the upscaler failed to start.
     upscale::Upscaler* Upscaler();
@@ -191,7 +222,7 @@ private:
     int dumps_ = 0;
     VkExtent2D cameraless_{};
     CameraMiss camera_miss_;
-    std::atomic<std::uint32_t> scaled_since_swap_{0};
+    TakeoverWatch takeover_;
     std::atomic<bool> engaged_{false};
     // The drawable the upscaler last drew to. Weak: a new drawable can reuse a
     // freed one's address.
