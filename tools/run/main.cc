@@ -1542,8 +1542,10 @@ int main(int argc, char** argv, char** envp) {
             if (smoothing) {
                 std::fprintf(stderr, "[upscale] %s needs Metal; the 3D world is not anti-aliased\n", smoother);
             }
-            nightcap::darwin::set_metal_scene_upscaling(upscaling, kind,
-                                                        [] { nightcap::darwin::set_metal_render_scale(100); });
+            nightcap::darwin::set_metal_scene_upscaling(upscaling, kind, [] {
+                nightcap::darwin::set_metal_render_scale(100);
+                nightcap::darwin::appkit::refit_windows();
+            });
         }
         if (upscaling) std::fprintf(stderr, "[upscale] %s upscales the 3D world under Metal\n", name);
         const bool bloom_changed = graphics.bloom < 100 || graphics.bloom_threshold > 0;

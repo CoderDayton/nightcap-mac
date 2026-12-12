@@ -311,6 +311,29 @@ TEST_F(DarwinAppKit, ViewsUpdateTheirTrackingAreasWhenPlacedAndResized) {
     EXPECT_GT(call("_probe_tracking_updates"), placed);
 }
 
+// The client remakes its render targets only when its view's size changes.
+TEST_F(DarwinAppKit, ARefitShowsTheContentOnePixelShorterThenItsSize) {
+    backend()->set_frame(window_, 50, 730, 400, 300);
+    appkit::RawEvent resize;
+    resize.kind = appkit::EventKind::kWindowResized;
+    resize.dx = 400;
+    resize.dy = 300;
+    deliver(resize);
+    ASSERT_EQ(call("_probe_content_height"), 300);
+    appkit::refit_windows();
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_content_height"), 299);
+    EXPECT_EQ(call("_probe_content_width"), 400);
+    for (int pump = 1; pump < appkit::kRefitPumps; ++pump) {
+        call("_probe_pump");
+        ASSERT_EQ(call("_probe_content_height"), 299) << pump;
+    }
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_content_height"), 300);
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_content_height"), 300);
+}
+
 TEST_F(DarwinAppKit, FractionalMotionAddsUpToWholePoints) {
     const int before = call("_probe_moved_dx");
     appkit::RawEvent moved;
