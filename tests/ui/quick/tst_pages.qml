@@ -282,6 +282,122 @@ TestCase {
         harness.settle()
     }
 
+    function boardOf(pageId: string, on = window): Item {
+        on.goTo(pageIndex(pageId))
+        harness.settle()
+        let board = null
+        tryVerify(() => {
+            board = findChild(on.contentItem, "cardBoard_" + pageId)
+            return board !== null && board.visible && board.width > 0
+        }, 2000)
+        return board
+    }
+    // Each card's place, with the section it belongs to.
+    function placed(board: Item): var {
+        const cards = []
+        const headings = []
+        let section = 0
+        for (const child of board.children) {
+            if (child.slot === undefined)
+                continue
+            if (child.heading !== "" && cards.length > 0)
+                ++section
+            const card = child.slot.mapToItem(board, 0, 0)
+            cards.push({x: card.x, y: card.y, bottom: card.y + child.slot.height, section})
+            if (child.heading !== "")
+                headings.push({at: cards.length - 1, y: child.label.mapToItem(board, 0, 0).y})
+        }
+        return {cards, headings}
+    }
+    function columnCount(board: Item): int {
+        return new Set(placed(board).cards.map(card => Math.round(card.x))).size
+    }
+    // True when, in every section laid out in two columns, both columns end on the same line.
+    function sectionsEndLevel(board: Item): bool {
+        const ends = {}
+        for (const card of placed(board).cards) {
+            const lanes = ends[card.section] ?? (ends[card.section] = {})
+            const x = Math.round(card.x)
+            lanes[x] = Math.max(lanes[x] ?? 0, card.bottom)
+        }
+        for (const lanes of Object.values(ends)) {
+            const bottoms = Object.values(lanes)
+            if (Math.max(...bottoms) - Math.min(...bottoms) > 1)
+                return false
+        }
+        return true
+    }
+    function resizeTo(width: int, height: int) {
+        window.width = width
+        window.height = height
+        harness.settle()
+    }
+    function test_wide_windows_show_two_columns_of_cards_data() {
+        return [{tag: "wide", width: 1600, columns: 2}, {tag: "narrow", width: 1040, columns: 1}]
+    }
+    function test_wide_windows_show_two_columns_of_cards(data) {
+        try {
+            resizeTo(data.width, 900)
+            const board = boardOf("appearance")
+            tryVerify(() => columnCount(board) === data.columns, 2000)
+            verify(sectionsEndLevel(board))
+        } finally {
+            resizeTo(1040, 760)
+        }
+    }
+    function test_every_section_ends_level_in_two_columns() {
+        try {
+            resizeTo(1600, 900)
+            const board = boardOf("game")
+            tryVerify(() => columnCount(board) === 2, 2000)
+            verify(placed(board).headings.length > 1)
+            tryVerify(() => sectionsEndLevel(board), 2000)
+        } finally {
+            resizeTo(1040, 760)
+        }
+    }
+    function test_a_heading_starts_below_every_card_before_it() {
+        try {
+            resizeTo(1600, 900)
+            const board = boardOf("system")
+            tryVerify(() => columnCount(board) === 2, 2000)
+            tryVerify(() => {
+                const layout = placed(board)
+                if (layout.headings.length < 2)
+                    return false
+                return layout.headings.every(heading => layout.cards.slice(0, heading.at).every(card => card.bottom <= heading.y))
+            }, 2000)
+        } finally {
+            resizeTo(1040, 760)
+        }
+    }
+    // A search hit on a page never opened before lands on its card in a wide window.
+    function test_revealing_a_card_on_an_unopened_page_shows_it() {
+        const fresh = createTemporaryObject(mainComponent, testCase, {width: 1600, height: 900})
+        verify(fresh !== null)
+        harness.settle()
+        const index = pageIndex("system")
+        const cards = harness.backend.pages.value(index, "cards")
+        const cardId = cards.value(cards.count - 1, "cardId")
+        fresh.reveal(index, cardId, "")
+        let slot = null
+        let flick = null
+        tryVerify(() => {
+            const board = findChild(fresh.contentItem, "cardBoard_system")
+            if (board === null || board.width <= 0)
+                return false
+            for (const child of board.children) {
+                if (child.slot !== undefined && child.cardId === cardId)
+                    slot = child.slot
+            }
+            flick = board.parent.parent.parent
+            if (slot === null || flick.contentY <= 0)
+                return false
+            const top = slot.mapToItem(flick, 0, 0).y
+            return top >= 0 && top < flick.height
+        }, 3000)
+    }
+
     function test_clicking_off_a_text_field_takes_focus_from_it() {
         window.goTo(0)
         harness.settle()

@@ -7,6 +7,7 @@ import QtQuick
 Loader {
     id: slot
 
+    required property string pageId
     required property string title
     required property string subtitle
     required property string glyph
@@ -51,6 +52,7 @@ Loader {
 
         SettingsPage {
             backend: slot.backend
+            pageId: slot.pageId
             title: slot.title
             subtitle: slot.subtitle
             glyph: slot.glyph
