@@ -280,6 +280,10 @@ void Backend::activate() {
     restart_->probe();
     servers_->load();
     links_->Recheck();
+    if (const bool blur = blur_check_(); blur != desktop_blur_) {
+        desktop_blur_ = blur;
+        emit desktopBlurChanged();
+    }
 }
 
 void Backend::OnGameShown() {

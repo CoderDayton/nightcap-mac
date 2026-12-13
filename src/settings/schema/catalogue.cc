@@ -36,6 +36,11 @@ constexpr Check kLeavesAfterPlay[] = {{"launcher.after_play", Test::kNotEqual, "
 constexpr Check kShowsPicture[] = {{"launcher.background", Test::kEqual, "picture"}};
 constexpr Choice kBackgrounds[] = {{"none", "None"}, {"picture", "Picture"}};
 constexpr Choice kBackgroundFits[] = {{"fill", "Fill"}, {"fit", "Fit"}};
+constexpr Choice kGlasses[] = {{"off", "Off"}, {"frosted", "Frosted"}, {"smoked", "Smoked"}};
+constexpr Check kGlassOn[] = {{"launcher.glass", Test::kNotEqual, "off"}};
+constexpr Check kGlassOff[] = {{"launcher.glass", Test::kEqual, "off"}};
+constexpr Check kGlassOverPicture[] = {
+    {"launcher.background", Test::kEqual, "picture"}, {"launcher.glass", Test::kNotEqual, "off"}};
 constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"smaa", "SMAA"}, {"taa", "TAA"}};
 // FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
 constexpr Choice kRenderScales[] = {
@@ -464,13 +469,41 @@ std::vector<Setting> Rows() {
              "How strongly the launcher's own background covers the picture. Higher keeps the launcher's look; lower "
              "shows more of the picture.",
          .active_when_any = kShowsPicture,
-         .inactive_reason = "Needs the Picture background"},
+         .active_when_all = kGlassOff,
+         .inactive_reason = "Needs the Picture background, with Glass off"},
         {.key = "launcher.background_blur",
          .control = Control::kSlider,
          .label = "Blur",
          .help = "Softens the picture behind the cards.",
          .active_when_any = kShowsPicture,
          .inactive_reason = "Needs the Picture background"},
+        {.key = "launcher.glass",
+         .control = Control::kChoice,
+         .label = "Glass",
+         .help = "Lays a pane of glass over the whole window, on the picture, the window's own color or the desktop "
+                 "behind it. Smoked greys and darkens it, so text stays easy to read over a bright or busy picture. "
+                 "An animated picture is tinted, not frosted.",
+         .choices = kGlasses},
+        {.key = "launcher.glass_frost",
+         .control = Control::kSlider,
+         .label = "Frost",
+         .help = "How much blurrier than the picture the glass is.",
+         .active_when_all = kGlassOverPicture,
+         .inactive_reason = "Needs Glass over a picture"},
+        {.key = "launcher.glass_tint",
+         .control = Control::kSlider,
+         .label = "Tint",
+         .help = "How strongly the launcher's own color covers the glass. Higher keeps text easier to read.",
+         .active_when_any = kGlassOn,
+         .inactive_reason = "Needs Glass"},
+        {.key = "launcher.glass_edge",
+         .control = Control::kSlider,
+         .label = "Edge light",
+         .help = "A bright rim around the window and each card, strongest along the top, as if lit from above.",
+         .active_when_any = kGlassOn,
+         .inactive_reason = "Needs Glass"},
+        Toggle("launcher.blur_desktop", "Blur the desktop behind",
+               "When Window opacity is below 100%, KWin blurs what shows through the window."),
         Toggle("launcher.system_title_bar", "Use the system title bar",
                "Gives the launcher your desktop's title bar in place of Nightcap's own."),
         {.key = "launcher.corner_radius",

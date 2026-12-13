@@ -87,6 +87,8 @@ struct Setting {
     Applies applies = Applies::kRestart;
     Action action = Action::kNone;
     std::span<const Check> active_when_any{};
+    // Every one must pass as well.
+    std::span<const Check> active_when_all{};
     std::string_view inactive_reason{};
     // A number whose 0 means off: the least it can be while on. While any of
     // `required_when_any` passes it cannot be off, and shows `required_value` for 0.

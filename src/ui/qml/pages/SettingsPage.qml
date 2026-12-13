@@ -42,8 +42,6 @@ Flickable {
         property real slotX: 0
         property real slotY: 0
         property real slotWidth: 0
-        // Below zero, the card's own height.
-        property real slotHeight: -1
         property bool splitRows: false
 
         Words {
@@ -66,7 +64,7 @@ Flickable {
             x: entry.slotX
             y: entry.slotY
             width: entry.slotWidth
-            height: entry.slotHeight < 0 ? implicitHeight : entry.slotHeight
+            height: implicitHeight
             backend: page.backend
             cardId: entry.cardId
             kind: entry.kind
@@ -137,7 +135,7 @@ Flickable {
         }
 
         // Sections run top to bottom, each opened by its heading. In two columns a section's cards are split
-        // so the columns come out as even as they can, then the shorter one's last card grows to the same bottom.
+        // so the columns come out as even as they can; every card keeps its own height.
         Item {
             id: board
 
@@ -194,7 +192,6 @@ Flickable {
                         entry.slotX = 0
                         entry.slotY = y
                         entry.slotWidth = board.width
-                        entry.slotHeight = -1
                         y += heights[index] + gap
                     }
                     return y
@@ -208,17 +205,13 @@ Flickable {
                 const bottom = Math.max(used[0], used[1])
                 for (let side = 0; side < 2; ++side) {
                     const lane = lanes[side]
-                    // The shorter column's last card grows to the same bottom line.
-                    const stretch = bottom - used[side]
                     let y = top
                     for (let at = 0; at < lane.length; ++at) {
                         const entry = section[lane[at]]
-                        const last = at === lane.length - 1
                         entry.splitRows = false
                         entry.slotX = side * (width + gap)
                         entry.slotY = y
                         entry.slotWidth = width
-                        entry.slotHeight = last && stretch > 0.5 ? heights[lane[at]] + stretch : -1
                         y += heights[lane[at]] + gap
                     }
                 }

@@ -431,6 +431,29 @@ TEST(ConfigLoadTest, TheBackgroundDimGoesUpTo95) {
     EXPECT_FALSE(Clean(Text("launcher:\n  background_dim: 96\n")));
 }
 
+TEST(ConfigLoadTest, LauncherGlassHasALookAndThreeStrengths) {
+    const config::LauncherSettings plain;
+    EXPECT_EQ(plain.glass, config::LauncherGlass::kOff);
+    EXPECT_EQ(plain.glass_frost, 50);
+    EXPECT_EQ(plain.glass_tint, 60);
+    EXPECT_EQ(plain.glass_edge, 50);
+    EXPECT_FALSE(plain.blur_desktop);
+    const LoadResult smoked = Text(
+        "launcher:\n  glass: smoked\n  glass_frost: 100\n  glass_tint: 0\n  glass_edge: 30\n  blur_desktop: true\n");
+    ASSERT_TRUE(Clean(smoked)) << Why(smoked);
+    EXPECT_EQ(smoked.settings.launcher.glass, config::LauncherGlass::kSmoked);
+    EXPECT_EQ(smoked.settings.launcher.glass_frost, 100);
+    EXPECT_EQ(smoked.settings.launcher.glass_tint, 0);
+    EXPECT_EQ(smoked.settings.launcher.glass_edge, 30);
+    EXPECT_TRUE(smoked.settings.launcher.blur_desktop);
+    const LoadResult frosted = Text("launcher:\n  glass: frosted\n");
+    ASSERT_TRUE(Clean(frosted)) << Why(frosted);
+    EXPECT_EQ(frosted.settings.launcher.glass, config::LauncherGlass::kFrosted);
+    for (const char* bad : {"glass: clear", "glass_frost: 101", "glass_tint: -1", "glass_edge: 101"}) {
+        EXPECT_FALSE(Clean(Text(std::string("launcher:\n  ") + bad + "\n"))) << bad;
+    }
+}
+
 TEST(ConfigLoadTest, TheLauncherAccentIsAColorOrEmpty) {
     const LoadResult chosen = Text("launcher:\n  accent: \"#4FA3d9\"\n");
     ASSERT_TRUE(Clean(chosen)) << Why(chosen);

@@ -74,6 +74,8 @@ inline constexpr Named<LauncherBackground> kLauncherBackgrounds[] = {
     {LauncherBackground::kNone, "none"}, {LauncherBackground::kPicture, "picture"}};
 inline constexpr Named<BackgroundFit> kBackgroundFits[] = {
     {BackgroundFit::kFill, "fill"}, {BackgroundFit::kFit, "fit"}};
+inline constexpr Named<LauncherGlass> kLauncherGlasses[] = {
+    {LauncherGlass::kOff, "off"}, {LauncherGlass::kFrosted, "frosted"}, {LauncherGlass::kSmoked, "smoked"}};
 
 inline constexpr Named<DiscordApp> kDiscordApps[] = {
     {DiscordApp::kNightcap, "nightcap"}, {DiscordApp::kRoblox, "roblox"}};
@@ -107,6 +109,7 @@ inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage 
 inline constexpr Whole kTextSize{kMinimumTextSize, kMaximumTextSize, "a percentage from 80 to 160"};
 inline constexpr Whole kBackgroundDim{0, kMaximumBackgroundDim, "a percentage from 0 to 95"};
 inline constexpr Whole kBackgroundBlur{0, kMaximumBackgroundBlur, "a whole number of pixels from 0 to 40"};
+inline constexpr Whole kGlassStrength{0, 100, "a percentage from 0 to 100"};
 inline constexpr Whole kCpuCores{0, kMaximumCpuCores, "a whole number from 0 to 1024"};
 
 // Calls `key(path, variable, field, rule)` for every key Nightcap 1.0 reads.
@@ -136,6 +139,11 @@ void Visit(S& s, F&& key) {
         Names<BackgroundFit>{kBackgroundFits});
     key("launcher.background_dim", "NIGHTCAP_LAUNCHER_BACKGROUND_DIM", s.launcher.background_dim, kBackgroundDim);
     key("launcher.background_blur", "NIGHTCAP_LAUNCHER_BACKGROUND_BLUR", s.launcher.background_blur, kBackgroundBlur);
+    key("launcher.glass", "NIGHTCAP_LAUNCHER_GLASS", s.launcher.glass, Names<LauncherGlass>{kLauncherGlasses});
+    key("launcher.glass_frost", "NIGHTCAP_LAUNCHER_GLASS_FROST", s.launcher.glass_frost, kGlassStrength);
+    key("launcher.glass_tint", "NIGHTCAP_LAUNCHER_GLASS_TINT", s.launcher.glass_tint, kGlassStrength);
+    key("launcher.glass_edge", "NIGHTCAP_LAUNCHER_GLASS_EDGE", s.launcher.glass_edge, kGlassStrength);
+    key("launcher.blur_desktop", "NIGHTCAP_LAUNCHER_BLUR_DESKTOP", s.launcher.blur_desktop, Flag{});
     key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
     key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
     key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -298,6 +306,13 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.background_dim", "70", true,
      "How strongly the launcher's own background covers the picture, 0 to 95\npercent (default: 70)."},
     {"launcher.background_blur", "0", true, "Blurs the picture, 0 to 40 pixels (default: 0)."},
+    {"launcher.glass", "off", true,
+     "A pane of glass over the whole window, frosting the picture under it: off,\nfrosted or smoked (default: off)."},
+    {"launcher.glass_frost", "50", true, "How much blurrier than the picture the glass is, 0 to 100\n(default: 50)."},
+    {"launcher.glass_tint", "60", true, "How strongly the launcher's color covers the glass, 0 to 100\n(default: 60)."},
+    {"launcher.glass_edge", "50", true, "How bright the glass's rim and top light are, 0 to 100 (default: 50)."},
+    {"launcher.blur_desktop", "false", true,
+     "Asks KWin to blur the desktop behind the window when Window opacity is\nbelow 100 (default: false)."},
     {"auth.keyring", "false", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: false)."},

@@ -36,11 +36,7 @@ void BackdropItem::setRadius(qreal radius) {
 void BackdropItem::paint(QPainter* painter) {
     if (controller_ == nullptr || controller_->frame().isNull()) return;
     const QImage& frame = controller_->frame();
-    QRectF area = boundingRect();
-    if (controller_->fits()) {
-        QSizeF size = QSizeF(frame.size()).scaled(area.size(), Qt::KeepAspectRatio);
-        area = QRectF(area.center() - QPointF(size.width() / 2, size.height() / 2), size);
-    }
+    const QRectF area = DrawnArea(QSizeF(frame.size()), size(), controller_->fits());
     if (radius_ > 0) {
         QPainterPath shape;
         shape.addRoundedRect(boundingRect(), radius_, radius_);

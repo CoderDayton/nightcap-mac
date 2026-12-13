@@ -99,6 +99,35 @@ TEST_F(BackgroundControllerTest, AStillPictureShowsAsItIsWhateverTheDim) {
     EXPECT_EQ(middle.green(), 0);
 }
 
+// The frosted copy costs a second blur and a window-sized image, so it exists only while glass is on over a still
+// picture; an animation's cards fall back to tint.
+TEST_F(BackgroundControllerTest, OnlyGlassOverAStillPictureMakesTheFrost) {
+    QImage red(80, 40, QImage::Format_RGB32);
+    red.fill(Qt::red);
+    ASSERT_TRUE(red.save(QString::fromStdString(Path("still.png"))));
+    BackgroundController& background = Open(Path("still.png"));
+    ASSERT_TRUE(WaitFor([&] { return background.shown(); })) << background.problem().toStdString();
+    EXPECT_FALSE(background.frosted());
+    EXPECT_TRUE(background.frost().isNull());
+    Backend& backend = *backend_;
+    backend.config()->item(QStringLiteral("launcher.glass"))->set(QStringLiteral("frosted"));
+    ASSERT_TRUE(WaitFor([&] { return background.frosted(); }));
+    EXPECT_EQ(background.frost().size(), QSize(40, 20));
+    backend.config()->item(QStringLiteral("launcher.glass"))->set(QStringLiteral("off"));
+    ASSERT_TRUE(WaitFor([&] { return !background.frosted(); }));
+    EXPECT_TRUE(background.frost().isNull());
+}
+
+TEST_F(BackgroundControllerTest, AnAnimationsGlassHasNoFrost) {
+    WriteFile(root() / "loop.gif", TwoFrameGif(5));
+    BackgroundController& background = Open(Path("loop.gif"));
+    ASSERT_TRUE(WaitFor([&] { return background.shown(); })) << background.problem().toStdString();
+    backend_->config()->item(QStringLiteral("launcher.glass"))->set(QStringLiteral("frosted"));
+    QTest::qWait(150);
+    EXPECT_FALSE(background.frosted());
+    EXPECT_TRUE(background.frost().isNull());
+}
+
 TEST_F(BackgroundControllerTest, AMissingPictureSaysWhyAndShowsNothing) {
     BackgroundController& background = Open(Path("gone.png"));
     ASSERT_TRUE(WaitFor([&] { return !background.problem().isEmpty(); }));
@@ -209,6 +238,59 @@ TEST(BackgroundPrepare, AnAnimationsFramesKeepTheQuarterSizeCopy) {
     }
     // Still softer at a low blur than a quarter copy blurred on top.
     EXPECT_LT(EdgeSpread(PrepareBackground(split, QSize(200, 100), config::BackgroundFit::kFill, 1, true), 200), 16);
+}
+
+TEST(BackgroundPrepare, FillCoversTheAreaAndFitCentresThePicturesShape) {
+    EXPECT_EQ(DrawnArea(QSizeF(50, 25), QSizeF(200, 200), false), QRectF(0, 0, 200, 200));
+    EXPECT_EQ(DrawnArea(QSizeF(50, 25), QSizeF(200, 200), true), QRectF(0, 50, 200, 100));
+}
+
+QImage RedAndBlueHalves(int width, int height) {
+    QImage split(width, height, QImage::Format_RGB32);
+    split.fill(QColor(200, 40, 40));
+    for (int y = 0; y < height; ++y) {
+        for (int x = width / 2; x < width; ++x) split.setPixel(x, y, qRgb(40, 40, 200));
+    }
+    return split;
+}
+
+// The frosted copy is the window's whole size, so a glass card copies its patch without scaling, and blurrier than the
+// picture behind the page.
+TEST(BackgroundPrepare, FrostIsTheWindowsSizeAndBlurrierThanThePicture) {
+    QImage split(200, 100, QImage::Format_RGB32);
+    split.fill(Qt::black);
+    for (int y = 0; y < 100; ++y) {
+        for (int x = 100; x < 200; ++x) split.setPixel(x, y, qRgb(255, 255, 255));
+    }
+    const QImage frost =
+        PrepareFrost(split, QSize(200, 100), config::BackgroundFit::kFill, 0, 50, config::LauncherGlass::kFrosted);
+    ASSERT_EQ(frost.size(), QSize(200, 100));
+    const QImage picture = PrepareBackground(split, QSize(200, 100), config::BackgroundFit::kFill, 0);
+    EXPECT_GT(EdgeSpread(frost, 200), EdgeSpread(picture, 200) + 8);
+    // More frost spreads further.
+    const QImage more =
+        PrepareFrost(split, QSize(200, 100), config::BackgroundFit::kFill, 0, 100, config::LauncherGlass::kFrosted);
+    EXPECT_GT(EdgeSpread(more, 200), EdgeSpread(frost, 200));
+}
+
+TEST(BackgroundPrepare, SmokedFrostIsGreyerAndDarkerThanFrosted) {
+    const QImage split = RedAndBlueHalves(200, 100);
+    const auto look = [&](config::LauncherGlass glass) {
+        return PrepareFrost(split, QSize(200, 100), config::BackgroundFit::kFill, 0, 0, glass).pixelColor(20, 50);
+    };
+    const QColor frosted = look(config::LauncherGlass::kFrosted);
+    const QColor smoked = look(config::LauncherGlass::kSmoked);
+    EXPECT_LT(smoked.hsvSaturation(), frosted.hsvSaturation() / 2);
+    EXPECT_LT(smoked.value(), frosted.value());
+}
+
+// Under Fit, the frost lies where the picture does; around it there is nothing to frost.
+TEST(BackgroundPrepare, FitFrostIsClearAroundThePicture) {
+    const QImage frost = PrepareFrost(RedAndBlueHalves(200, 100), QSize(200, 200), config::BackgroundFit::kFit, 0, 50,
+                                      config::LauncherGlass::kFrosted);
+    ASSERT_EQ(frost.size(), QSize(200, 200));
+    EXPECT_EQ(frost.pixelColor(100, 10).alpha(), 0);
+    EXPECT_EQ(frost.pixelColor(100, 100).alpha(), 255);
 }
 
 TEST(BackgroundPrepare, FillCropsToTheAreaAndFitKeepsTheWholePicture) {

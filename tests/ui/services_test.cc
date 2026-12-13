@@ -32,6 +32,22 @@ TEST_F(ServicesBridgeTest, RecordListsUpdateRowsInPlaceWhenTheKeysMatch) {
     EXPECT_EQ(list.Find("key", QStringLiteral("a")), -1);
 }
 
+// KWin's blur effect can be turned on or off while the launcher runs; coming back to the window notices.
+TEST_F(ServicesBridgeTest, TheDesktopBlurSwitchFollowsKWinWhenTheWindowComesBack) {
+    Backend& backend = Start();
+    bool available = false;
+    backend.set_blur_check([&available] { return available; });
+    backend.activate();
+    EXPECT_FALSE(backend.desktopBlur());
+    QSignalSpy changed(&backend, &Backend::desktopBlurChanged);
+    available = true;
+    backend.activate();
+    EXPECT_TRUE(backend.desktopBlur());
+    EXPECT_EQ(changed.count(), 1);
+    backend.activate();
+    EXPECT_EQ(changed.count(), 1);
+}
+
 TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
     Backend& backend = Start();
     RecordList* pages = backend.pages();

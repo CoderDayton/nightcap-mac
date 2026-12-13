@@ -22,6 +22,7 @@ const std::vector<std::string>& TrackedKeys() {
             for (std::string_view key : setting.parts) add(key);
             for (std::string_view key : setting.unset_with) add(key);
             for (const Check& check : setting.active_when_any) add(check.key);
+            for (const Check& check : setting.active_when_all) add(check.key);
             for (const Check& check : setting.required_when_any) add(check.key);
             if (!setting.companion.empty()) add(setting.companion);
             if (!setting.legacy_key.empty()) add(setting.legacy_key);

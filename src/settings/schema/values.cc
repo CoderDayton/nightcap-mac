@@ -159,6 +159,9 @@ bool IsActive(const Setting& setting, const ValueLookup& stored) {
         std::ranges::none_of(setting.active_when_any, [&](const Check& check) { return Passes(check, stored); })) {
         return false;
     }
+    if (!std::ranges::all_of(setting.active_when_all, [&](const Check& check) { return Passes(check, stored); })) {
+        return false;
+    }
     const std::string_view key = setting.key;
     for (std::size_t dot = key.find('.'); dot != std::string_view::npos; dot = key.find('.', dot + 1)) {
         const std::string block = std::string(key.substr(0, dot)) + ".enabled";

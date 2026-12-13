@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -20,6 +21,7 @@
 #include "bridge/app_info.h"
 #include "bridge/background_controller.h"
 #include "bridge/audio_controller.h"
+#include "bridge/desktop_blur.h"
 #include "bridge/gpu_controller.h"
 #include "bridge/config_controller.h"
 #include "bridge/desktop.h"
@@ -104,6 +106,7 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
     Q_PROPERTY(nightcap::ui::ThemeController* theme READ theme CONSTANT)
     Q_PROPERTY(nightcap::ui::BackgroundController* background READ background CONSTANT)
+    Q_PROPERTY(bool desktopBlur READ desktopBlur NOTIFY desktopBlurChanged)
     Q_PROPERTY(nightcap::ui::Desktop* desktop READ desktop CONSTANT)
     Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY joinChanged)
     Q_PROPERTY(bool robloxWaits READ robloxWaits NOTIFY robloxWaitsChanged)
@@ -133,6 +136,9 @@ public:
     LinksController* links() const { return links_; }
     ThemeController* theme() const { return theme_; }
     BackgroundController* background() const { return background_; }
+    // Whether the desktop can blur behind the window, so its switch is worth showing. Checked again on activate().
+    bool desktopBlur() const { return desktop_blur_; }
+    void set_blur_check(std::function<bool()> check) { blur_check_ = std::move(check); }
     Desktop* desktop() const { return desktop_; }
     Worker* worker() { return &worker_; }
     QString status() const { return status_; }
@@ -156,6 +162,7 @@ public:
 
 signals:
     void statusChanged();
+    void desktopBlurChanged();
     void joinChanged();
     void robloxWaitsChanged();
     void clearCacheRequested();
@@ -211,6 +218,8 @@ private:
     // The newest Roblox known when the first game closed.
     std::optional<QString> known_at_game_end_;
     bool nightcap_tried_ = false;
+    std::function<bool()> blur_check_ = &DesktopBlur::Available;
+    bool desktop_blur_ = DesktopBlur::Available();
     QString status_;
     bool status_undo_ = false;
     int status_serial_ = 0;

@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QPainter>
 #include <QPointer>
 #include <QThreadPool>
 
@@ -29,8 +30,10 @@ constexpr qint64 kFrameBudgetMs = 25;
 constexpr int kSlowFramesAllowed = 15;
 constexpr int kSettleMs = 120;
 
-constexpr const char* kKeys[] = {
-    "launcher.background", "launcher.background_file", "launcher.background_fit", "launcher.background_blur"};
+constexpr const char* kKeys[] = {"launcher.background",      "launcher.background_file", "launcher.background_fit",
+                                 "launcher.background_blur", "launcher.glass",           "launcher.glass_frost"};
+// Full frost blurs this many pixels beyond the picture's own blur.
+constexpr int kMostFrost = 48;
 
 // One pass of a box blur along a line of `count` pixels `stride` apart, edges extended.
 void BlurLine(QRgb* line, int count, int stride, int radius, std::vector<QRgb>& scratch) {
@@ -66,6 +69,48 @@ void Blur(QImage& image, int radius) {
 
 QString Named(const QString& file) { return QFileInfo(file).fileName(); }
 
+void Grade(QImage& image, double saturation, double brightness) {
+    const auto apply = [&](int channel, int grey) {
+        return std::clamp(static_cast<int>(std::lround((grey + saturation * (channel - grey)) * brightness)), 0, 255);
+    };
+    for (int y = 0; y < image.height(); ++y) {
+        auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+        for (int x = 0; x < image.width(); ++x) {
+            const QRgb pixel = line[x];
+            const int grey = qGray(pixel);
+            const int alpha = qAlpha(pixel);
+            // Premultiplied: no channel may pass the alpha.
+            line[x] = qRgba(std::min(apply(qRed(pixel), grey), alpha), std::min(apply(qGreen(pixel), grey), alpha),
+                            std::min(apply(qBlue(pixel), grey), alpha), alpha);
+        }
+    }
+}
+
+}
+
+QRectF DrawnArea(QSizeF frame, QSizeF target, bool fits) {
+    if (!fits || frame.isEmpty()) return {QPointF(), target};
+    const QSizeF size = frame.scaled(target, Qt::KeepAspectRatio);
+    return {QPointF((target.width() - size.width()) / 2, (target.height() - size.height()) / 2), size};
+}
+
+QImage PrepareFrost(const QImage& source, QSize target, config::BackgroundFit fit, int blur, int frost,
+                    config::LauncherGlass look) {
+    if (source.isNull() || target.isEmpty()) return {};
+    // A quarter-size copy carries the blur; even with no frost it is soft enough once spread to the window's size.
+    const int soft = std::max(1, blur + (frost * kMostFrost + 50) / 100);
+    QImage small = PrepareBackground(source, target, fit, soft, true);
+    if (look == config::LauncherGlass::kSmoked) {
+        Grade(small, 0.35, 0.7);
+    } else {
+        Grade(small, 1.25, 1.0);
+    }
+    QImage out(target, QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+    QPainter painter(&out);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(DrawnArea(small.size(), QSizeF(target), fit == config::BackgroundFit::kFit), small);
+    return out;
 }
 
 QImage PrepareBackground(const QImage& source, QSize target, config::BackgroundFit fit, int blur, bool every_frame) {
@@ -150,10 +195,22 @@ void BackgroundController::Load() {
                                           : config::BackgroundFit::kFill;
     const bool refit = fit != fit_;
     fit_ = fit;
-    blur_ = number("launcher.background_blur");
+    const int blur = number("launcher.background_blur");
+    // A still picture whose fit and blur stay needs only its frost again; an animation's frame may be for an old size.
+    const bool reblur = refit || blur != blur_ || reader_ != nullptr;
+    blur_ = blur;
+    const QString glass = text("launcher.glass");
+    glass_ = glass == QLatin1String("frosted")  ? config::LauncherGlass::kFrosted
+             : glass == QLatin1String("smoked") ? config::LauncherGlass::kSmoked
+                                                : config::LauncherGlass::kOff;
+    frost_amount_ = number("launcher.glass_frost");
     if (refit) emit changed();
     if (file == file_ && !reread_) {
-        Prepare();
+        if (reblur) {
+            Prepare();
+        } else {
+            Frost();
+        }
         return;
     }
     file_ = file;
@@ -169,6 +226,7 @@ void BackgroundController::Load() {
     if (file_.isEmpty()) {
         frame_ = QImage();
         problem_.clear();
+        Frost();
         emit frameChanged();
         emit changed();
         return;
@@ -226,6 +284,15 @@ void BackgroundController::Load() {
 void BackgroundController::Prepare() {
     if (source_.isNull()) return;
     Show(PrepareBackground(source_, size_, fit_, blur_, animated()));
+    Frost();
+}
+
+void BackgroundController::Frost() {
+    // An animation's every frame would need its own frost, so its glass is tinted instead.
+    const bool wanted = glass_ != config::LauncherGlass::kOff && reader_ == nullptr && !source_.isNull();
+    if (!wanted && frost_.isNull()) return;
+    frost_ = wanted ? PrepareFrost(source_, size_, fit_, blur_, frost_amount_, glass_) : QImage();
+    emit frostChanged();
 }
 
 void BackgroundController::Show(QImage frame) {
@@ -244,6 +311,7 @@ void BackgroundController::Fail(const QString& problem) {
     reader_.reset();
     source_ = QImage();
     frame_ = QImage();
+    Frost();
     problem_ = problem;
     // The next change tries again: the file may be back.
     reread_ = true;

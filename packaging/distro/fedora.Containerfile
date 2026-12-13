@@ -11,5 +11,5 @@ RUN dnf -y install --setopt=install_weak_deps=False \
       elfutils-libelf-devel minizip-ng-compat-devel zlib-ng-compat-devel fontconfig-devel \
       freetype-devel glib2-devel gtk4-devel webkitgtk6.0-devel libsecret-devel ffmpeg-free-devel \
       qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtsvg-devel \
-      qt6-qtwayland-devel kf6-kirigami-devel \
+      qt6-qtwayland-devel kf6-kirigami-devel kf6-kwindowsystem-devel \
  && dnf clean all

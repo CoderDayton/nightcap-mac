@@ -312,17 +312,10 @@ TestCase {
     function columnCount(board: Item): int {
         return new Set(placed(board).cards.map(card => Math.round(card.x))).size
     }
-    // True when, in every section laid out in two columns, both columns end on the same line.
-    function sectionsEndLevel(board: Item): bool {
-        const ends = {}
-        for (const card of placed(board).cards) {
-            const lanes = ends[card.section] ?? (ends[card.section] = {})
-            const x = Math.round(card.x)
-            lanes[x] = Math.max(lanes[x] ?? 0, card.bottom)
-        }
-        for (const lanes of Object.values(ends)) {
-            const bottoms = Object.values(lanes)
-            if (Math.max(...bottoms) - Math.min(...bottoms) > 1)
+    // True when no card is stretched past its own content to line up with the other column.
+    function cardsKeepTheirHeight(board: Item): bool {
+        for (const child of board.children) {
+            if (child.slot !== undefined && Math.abs(child.slot.height - child.slot.implicitHeight) > 0.5)
                 return false
         }
         return true
@@ -340,18 +333,18 @@ TestCase {
             resizeTo(data.width, 900)
             const board = boardOf("appearance")
             tryVerify(() => columnCount(board) === data.columns, 2000)
-            verify(sectionsEndLevel(board))
+            verify(cardsKeepTheirHeight(board))
         } finally {
             resizeTo(1040, 760)
         }
     }
-    function test_every_section_ends_level_in_two_columns() {
+    function test_cards_keep_their_own_height_in_two_columns() {
         try {
             resizeTo(1600, 900)
             const board = boardOf("game")
             tryVerify(() => columnCount(board) === 2, 2000)
             verify(placed(board).headings.length > 1)
-            tryVerify(() => sectionsEndLevel(board), 2000)
+            tryVerify(() => cardsKeepTheirHeight(board), 2000)
         } finally {
             resizeTo(1040, 760)
         }
@@ -477,12 +470,80 @@ TestCase {
             const bar = findChild(window.contentItem, "sideBar")
             verify(bar.fill < 1)
             compare(background.playing, window.active && !harness.backend.restart.running)
+            // At Fit, the window's own color fills around the picture, so full opacity stays solid.
+            const base = findChild(window.contentItem, "windowBase")
+            verify(!base.visible)
+            verify(harness.item("launcher.background_fit").set("fit"))
+            tryVerify(() => base.visible, 2000)
         } finally {
+            harness.item("launcher.background_fit").set("fill")
             harness.item("launcher.background").set("none")
             harness.item("launcher.background_file").set("")
             tryVerify(() => !backdrop.visible, 3000)
             harness.backend.config.clearStatus()
         }
+    }
+    // Glass is one pane over the whole window, on whatever lies under it: the picture, frosted, or the window's own
+    // color. The page area, sidebar and dock clear so it shows, and cards are a second sheet on it. Off, no glass
+    // layer exists, so it costs nothing.
+    function test_glass_covers_the_whole_window_over_any_background() {
+        const board = boardOf("appearance")
+        const background = harness.backend.background
+        const bar = findChild(window.contentItem, "sideBar")
+        const dock = findChild(window.contentItem, "dock")
+        compare(findChild(window.contentItem, "windowGlass"), null)
+        compare(findChild(board, "glass"), null)
+        try {
+            verify(harness.item("launcher.glass").set("frosted"))
+            let pane = null
+            tryVerify(() => (pane = findChild(window.contentItem, "windowGlass")) !== null && pane.visible, 2000)
+            compare(pane.width, window.width)
+            compare(pane.height, window.height)
+            verify(pane.tint.a > 0)
+            verify(pane.edge > 0)
+            compare(background.frosted, false)
+            compare(bar.fill, 0)
+            compare(dock.fill, 0)
+            let card = null
+            tryVerify(() => (card = findChild(board, "glass")) !== null && card.width > 0, 2000)
+            compare(card.controller, null)
+            verify(card.tint.a > 0)
+
+            verify(harness.item("launcher.background_file").set(harness.picture()))
+            verify(harness.item("launcher.background").set("picture"))
+            tryVerify(() => background.frosted, 3000)
+            verify(pane.controller === background)
+            compare(bar.fill, 0)
+            // Around a picture shown at Fit, the window's own color stays under the glass.
+            const base = findChild(window.contentItem, "windowBase")
+            tryVerify(() => !base.visible, 2000)
+            verify(harness.item("launcher.background_fit").set("fit"))
+            tryVerify(() => base.visible, 2000)
+            verify(harness.item("launcher.background_fit").set("fill"))
+            tryVerify(() => !base.visible, 2000)
+            // Smoked lays on more tint than Frosted at the same strength.
+            const frostedTint = pane.tint.a
+            verify(harness.item("launcher.glass").set("smoked"))
+            tryVerify(() => pane.tint.a > frostedTint, 2000)
+        } finally {
+            harness.item("launcher.glass").set("off")
+            harness.item("launcher.background_fit").set("fill")
+            harness.item("launcher.background").set("none")
+            harness.item("launcher.background_file").set("")
+            tryVerify(() => findChild(window.contentItem, "windowGlass") === null, 3000)
+            tryVerify(() => findChild(board, "glass") === null, 3000)
+            tryCompare(bar, "fill", 1, 3000)
+            harness.backend.config.clearStatus()
+        }
+    }
+    // KWin blurs what shows through the window; elsewhere the switch would do nothing, so it isn't shown.
+    function test_the_desktop_blur_switch_hides_where_the_desktop_cannot_blur() {
+        boardOf("appearance")
+        compare(harness.backend.desktopBlur, false)
+        const corners = controlFor(window.contentItem, "launcher.corner_radius")
+        verify(corners !== null && corners.visible)
+        const blur = controlFor(window.contentItem, "launcher.blur_desktop")
+        verify(blur === null || !blur.visible)
     }
     // The control a setting's row shows.
     function controlFor(item: Item, key: string): Item {

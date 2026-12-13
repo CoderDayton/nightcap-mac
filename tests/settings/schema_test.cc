@@ -122,7 +122,16 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
     EXPECT_EQ(FindPlacement("appearance.theme").group->id, "roblox_menus");
     EXPECT_EQ(FindPage("visuals"), nullptr);
     on("appearance", {"launcher.theme", "launcher.system_title_bar", "launcher.corner_radius",
-                      "launcher.window_opacity", "launcher.text_size"});
+                      "launcher.window_opacity", "launcher.text_size", "launcher.glass", "launcher.glass_frost",
+                      "launcher.glass_tint", "launcher.glass_edge", "launcher.blur_desktop"});
+    // Glass and the desktop's blur are part of the surface, in a card that hides the blur where the desktop has none.
+    const Placement surface = FindPlacement("launcher.corner_radius");
+    EXPECT_EQ(surface.group->kind, GroupKind::kSurface);
+    for (const char* key :
+         {"launcher.glass", "launcher.glass_frost", "launcher.glass_tint", "launcher.glass_edge",
+          "launcher.blur_desktop", "launcher.window_opacity"}) {
+        EXPECT_EQ(FindPlacement(key).group, surface.group) << key;
+    }
     // The theme leads the page; desktop colors became the Desktop theme.
     const Placement theme = FindPlacement("launcher.theme");
     EXPECT_EQ(theme.group, &theme.page->groups.front());
@@ -149,8 +158,37 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
 
 TEST(SchemaTest, EveryDependentSettingSaysWhyItIsOff) {
     for (const Setting& setting : Catalogue()) {
-        EXPECT_EQ(setting.active_when_any.empty(), setting.inactive_reason.empty()) << setting.key;
+        EXPECT_EQ(setting.active_when_any.empty() && setting.active_when_all.empty(), setting.inactive_reason.empty())
+            << setting.key;
     }
+}
+
+TEST(SchemaTest, GlassWorksOverAnyBackgroundAndOnlyFrostNeedsAPicture) {
+    const auto with = [](std::string background, std::string glass) {
+        return [background, glass](std::string_view key) {
+            if (key == "launcher.background") return Value(background);
+            if (key == "launcher.glass") return Value(glass);
+            return Value();
+        };
+    };
+    EXPECT_TRUE(IsActive(*FindSetting("launcher.glass"), with("none", "off")));
+    for (const char* key : {"launcher.glass_tint", "launcher.glass_edge"}) {
+        const Setting& strength = *FindSetting(key);
+        EXPECT_FALSE(IsActive(strength, with("picture", "off"))) << key;
+        EXPECT_TRUE(IsActive(strength, with("none", "frosted"))) << key;
+        EXPECT_TRUE(IsActive(strength, with("picture", "smoked"))) << key;
+    }
+    // Over the window's own color there is nothing to blur.
+    const Setting& frost = *FindSetting("launcher.glass_frost");
+    EXPECT_FALSE(IsActive(frost, with("none", "frosted")));
+    EXPECT_FALSE(IsActive(frost, with("picture", "off")));
+    EXPECT_TRUE(IsActive(frost, with("picture", "smoked")));
+    // Glass's tint takes over from Dim.
+    const Setting& dim = *FindSetting("launcher.background_dim");
+    EXPECT_TRUE(IsActive(dim, with("picture", "off")));
+    EXPECT_FALSE(IsActive(dim, with("picture", "frosted")));
+    // The desktop's blur works without a picture: it blurs what shows through the window.
+    EXPECT_TRUE(IsActive(*FindSetting("launcher.blur_desktop"), with("none", "off")));
 }
 
 TEST(SchemaTest, PresentModeSitsUnderVsyncAndTakesItOverUnlessAuto) {
@@ -349,6 +387,11 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "launcher.background_fit",
                         "launcher.background_dim",
                         "launcher.background_blur",
+                        "launcher.glass",
+                        "launcher.glass_frost",
+                        "launcher.glass_tint",
+                        "launcher.glass_edge",
+                        "launcher.blur_desktop",
                         "launcher.reopen_after_game",
                         "input.system_cursor",
                         "input.controller_deadzone",

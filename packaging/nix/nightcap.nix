@@ -85,6 +85,7 @@ stdenv.mkDerivation (finalAttrs: {
     kdePackages.qtdeclarative
     kdePackages.qtsvg
     kdePackages.kirigami
+    kdePackages.kwindowsystem
     libglvnd
     libpng
     libsecret

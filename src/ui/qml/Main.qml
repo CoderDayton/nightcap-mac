@@ -42,9 +42,12 @@ QQC2.ApplicationWindow {
         return item === null ? 1 : Math.max(0.5, Math.min(1, item.number / 100))
     }
 
+    readonly property bool glassy: Style.glass !== "off"
     // How solid the page area, sidebar and dock are. Over a picture they lay the launcher's own background on it at
-    // launcher.background_dim, so the window keeps its look with the picture showing through.
+    // launcher.background_dim, so the window keeps its look with the picture showing through. Glass clears them.
     readonly property real panelFill: {
+        if (window.glassy)
+            return 0
         const dim = window.ready ? window.backend.config.item("launcher.background_dim") : null
         return backdrop.visible && dim !== null ? window.fill * dim.number / 100 : window.fill
     }
@@ -274,6 +277,53 @@ QQC2.ApplicationWindow {
         }
     }
 
+    Binding {
+        target: Style
+        property: "glass"
+        value: {
+            const item = window.ready ? window.backend.config.item("launcher.glass") : null
+            return item === null || item.value === "" ? "off" : item.value
+        }
+    }
+    Binding {
+        target: Style
+        property: "glassTint"
+        value: {
+            const item = window.ready ? window.backend.config.item("launcher.glass_tint") : null
+            return item === null ? 0.6 : item.number / 100
+        }
+    }
+    Binding {
+        target: Style
+        property: "glassEdge"
+        value: {
+            const item = window.ready ? window.backend.config.item("launcher.glass_edge") : null
+            return item === null ? 0.5 : item.number / 100
+        }
+    }
+    Binding {
+        target: Style
+        property: "windowFill"
+        value: window.fill
+    }
+    // KWin blurs what shows through the window below full opacity, in the window's rounded shape.
+    DesktopBlur {
+        target: window
+        radius: window.cornerRadius
+        enabled: {
+            const item = window.ready ? window.backend.config.item("launcher.blur_desktop") : null
+            return window.backend.desktopBlur && window.fill < 1 && item !== null && item.value === true
+        }
+    }
+
+    // The window's own color around a picture shown at Fit, and under glass without a picture.
+    Rectangle {
+        objectName: "windowBase"
+        anchors.fill: parent
+        visible: backdrop.visible ? window.backend.background.fits : window.glassy
+        radius: window.cornerRadius
+        color: Qt.alpha(Kirigami.Theme.backgroundColor, window.fill)
+    }
     // A chosen picture lies behind the whole window, under the launcher's own background.
     Backdrop {
         id: backdrop
@@ -284,6 +334,20 @@ QQC2.ApplicationWindow {
         controller: window.backend.background
         radius: window.cornerRadius
         opacity: window.fill
+    }
+    // One pane of glass over the whole window, frosting the picture when there is one.
+    Loader {
+        anchors.fill: parent
+        active: window.glassy
+        sourceComponent: Glass {
+            objectName: "windowGlass"
+            controller: window.backend.background
+            radius: window.cornerRadius
+            opacity: window.fill
+            tint: Qt.alpha(Kirigami.Theme.backgroundColor,
+                Style.glass === "smoked" ? 0.4 + 0.6 * Style.glassTint : Style.glassTint)
+            edge: Style.glassEdge
+        }
     }
     // The page area's background. The sidebar and dock draw their own, so none stack when see-through.
     Rectangle {

@@ -65,6 +65,10 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/background_controller.h
   bridge/backdrop_item.cc
   bridge/backdrop_item.h
+  bridge/desktop_blur.cc
+  bridge/desktop_blur.h
+  bridge/glass_item.cc
+  bridge/glass_item.h
   bridge/record_list.cc
   bridge/record_list.h
   bridge/restart_controller.cc
@@ -153,6 +157,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/AppIconCard.qml
   qml/pages/ThemeCard.qml
   qml/pages/BackgroundCard.qml
+  qml/pages/SurfaceCard.qml
   qml/pages/LinksCard.qml
   qml/pages/LayoutRow.qml
   qml/pages/LogsCard.qml

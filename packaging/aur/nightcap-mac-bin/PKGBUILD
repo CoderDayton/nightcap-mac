@@ -21,6 +21,7 @@ depends=(
   'harfbuzz'
   'hicolor-icon-theme'
   'kirigami'
+  'kwindowsystem'
   'libelf'
   'libpng'
   'libsecret'

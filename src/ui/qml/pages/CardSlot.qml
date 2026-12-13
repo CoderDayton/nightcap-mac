@@ -13,6 +13,7 @@ CardSlotBase {
             "app_icon": appIcon,
             "themes": themes,
             "background": background,
+            "surface": surface,
             "links": links,
             "presence": presence,
             "templates": templates,
@@ -55,6 +56,13 @@ CardSlotBase {
         id: background
 
         BackgroundCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: surface
+
+        SurfaceCard {
             owner: slot
         }
     }

@@ -146,6 +146,11 @@ constexpr std::string_view kLauncherKeys[] = {
     "launcher.text_size",
     "launcher.reopen_after_game",
     "launcher.accent",
+    "launcher.glass",
+    "launcher.glass_frost",
+    "launcher.glass_tint",
+    "launcher.glass_edge",
+    "launcher.blur_desktop",
 };
 constexpr std::string_view kBackgroundKeys[] = {
     "launcher.background", "launcher.background_file", "launcher.background_fit", "launcher.background_dim",
@@ -184,8 +189,16 @@ constexpr Row kBackgroundRows[] = {
     {.keys = At(kBackgroundKeys, 3), .label = "Dim", .unit = "%", .zero_label = "Off"},
     {.keys = At(kBackgroundKeys, 4), .label = "Blur", .unit = "px", .zero_label = "Off"}};
 constexpr Row kSurfaceRows[] = {
-    {.keys = At(kLauncherKeys, 7), .label = "Corners", .unit = "px", .zero_label = "Square"},
-    {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%"}};
+    {.keys = At(kLauncherKeys, 7), .label = "Corners", .unit = "px", .zero_label = "Square", .section = "Window"},
+    {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%", .section = "Window"},
+    {.keys = At(kLauncherKeys, 17),
+     .label = "Desktop blur",
+     .hint = "Behind a see-through window",
+     .section = "Window"},
+    {.keys = At(kLauncherKeys, 13), .label = "Look", .section = "Glass"},
+    {.keys = At(kLauncherKeys, 14), .label = "Frost", .unit = "%", .zero_label = "Least", .section = "Glass"},
+    {.keys = At(kLauncherKeys, 15), .label = "Tint", .unit = "%", .section = "Glass"},
+    {.keys = At(kLauncherKeys, 16), .label = "Edge light", .unit = "%", .zero_label = "Off", .section = "Glass"}};
 constexpr Row kTextSizeRows[] = {{.keys = At(kLauncherKeys, 10), .label = "Text size", .unit = "%"}};
 constexpr std::string_view kUpdateKeys[] = {"updates.automatic", "updates.nightcap_automatic"};
 constexpr Row kUpdateRows[] = {
@@ -259,7 +272,12 @@ constexpr Group kAppearance[] = {
      {},
      GroupKind::kBackground},
     {"frame", "Window", "The launcher's title bar", kFrameStyleRows},
-    {"surface", "Surface", "Corners, and how much of the desktop shows through", kSurfaceRows},
+    {"surface",
+     "Surface",
+     "The window's corners and see-through, and a pane of glass over it",
+     kSurfaceRows,
+     {},
+     GroupKind::kSurface},
     {"launcher_text", "Text", "The size of the launcher's text and controls", kTextSizeRows}};
 constexpr Group kSounds[] = {
     {"audio", "Audio devices", "What Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio}};

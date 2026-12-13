@@ -19,18 +19,34 @@ Rectangle {
     readonly property bool on: card.switchItem === null || card.switchItem.value === true
     readonly property string blocked: card.switchItem?.conflict ?? ""
     readonly property alias body: body
+    // The window color as a card carries it over a picture.
+    readonly property color tone: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, Style.fill))
+    readonly property bool glassy: Style.glass !== "off"
 
     Layout.fillWidth: true
     implicitHeight: column.implicitHeight
     radius: Style.radius
-    color: Style.overPicture
-        ? Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, Style.fill)), Style.surface)
+    color: card.glassy ? "transparent"
+        : Style.overPicture ? Qt.alpha(card.tone, Style.surface)
         : Qt.alpha(Kirigami.Theme.textColor, Style.fill)
-    border.width: 1
+    border.width: card.glassy ? 0 : 1
     border.color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
     Accessible.role: Accessible.Grouping
     Accessible.name: card.title
     Accessible.description: card.subtitle
+
+    // A second sheet on the window's glass, which already frosts what lies under it: the card's usual lift and its rim.
+    Loader {
+        anchors.fill: parent
+        active: card.glassy
+        sourceComponent: Glass {
+            objectName: "glass"
+            radius: card.radius
+            opacity: Style.windowFill
+            tint: Qt.alpha(Kirigami.Theme.textColor, Style.fill)
+            edge: Style.glassEdge
+        }
+    }
 
     ColumnLayout {
         id: column
