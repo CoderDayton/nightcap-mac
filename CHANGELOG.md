@@ -18,7 +18,8 @@ This file lists Nightcap Mac's releases.
   Its own background and cards stay on top and let the picture show through; Dim sets how much, with fit and blur
   beside it. Animations move only while the launcher is in front and stop while the game runs.
 - **Two columns on wide windows:** settings pages lay their cards out in two columns when the window has room, with
-  both columns ending level, and go back to one column on narrow windows.
+  both columns ending level, and go back to one column on narrow windows. A card alone in its section spans both
+  columns and splits its own rows in two, at a subheading where it has one.
 
 ### Input
 

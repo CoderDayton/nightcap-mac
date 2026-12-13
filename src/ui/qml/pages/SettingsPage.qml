@@ -44,6 +44,7 @@ Flickable {
         property real slotWidth: 0
         // Below zero, the card's own height.
         property real slotHeight: -1
+        property bool splitRows: false
 
         Words {
             id: headingLabel
@@ -73,6 +74,7 @@ Flickable {
             description: entry.description
             switchItem: entry.switchItem
             rows: entry.rows
+            split: entry.splitRows
             onImplicitHeightChanged: board.queue()
         }
     }
@@ -182,11 +184,13 @@ Flickable {
             function place(section: list<Item>, top: real): real {
                 const gap = page.columnGap
                 const heights = section.map(entry => entry.slot.implicitHeight)
-                // A section of one card takes the full width rather than leaving a column empty beside it.
+                // A section of one card takes the full width rather than leaving a column empty beside it, and
+                // splits its own rows instead.
                 if (page.columns === 1 || section.length === 1) {
                     let y = top
                     for (let index = 0; index < section.length; ++index) {
                         const entry = section[index]
+                        entry.splitRows = page.columns > 1
                         entry.slotX = 0
                         entry.slotY = y
                         entry.slotWidth = board.width
@@ -210,6 +214,7 @@ Flickable {
                     for (let at = 0; at < lane.length; ++at) {
                         const entry = section[lane[at]]
                         const last = at === lane.length - 1
+                        entry.splitRows = false
                         entry.slotX = side * (width + gap)
                         entry.slotY = y
                         entry.slotWidth = width

@@ -11,4 +11,6 @@ Loader {
     required property SettingItem switchItem
     required property RecordList rows
     property Backend backend: null
+    // Set while the card spans both of the page's columns alone: its rows then go in two columns of their own.
+    property bool split: false
 }

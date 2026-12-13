@@ -20,8 +20,11 @@ SettingRow {
     required property string section
     required property int index
 
+    // Set on the row that opens the right half of a split card.
+    property bool opensColumn: false
+
     heading: row.section
-    first: row.index === 0
+    first: row.index === 0 || row.opensColumn
     hint: row.note
     item: row.items[0] as SettingItem
 
