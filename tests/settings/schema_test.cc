@@ -53,7 +53,7 @@ TEST(LayoutTest, TabsInTheDesignOrderWithUniqueGroupIds) {
         }
     }
     EXPECT_EQ(titles, (std::vector<std::string_view>{
-                          "Game", "Graphics", "Visuals", "Sounds", "Network", "Discord", "FFlags", "System"}));
+                          "Game", "Graphics", "Appearance", "Sounds", "Network", "Discord", "FFlags", "System"}));
     EXPECT_EQ(FindPage("nowhere"), nullptr);
 }
 
@@ -118,7 +118,11 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
                     "graphics.bloom", "graphics.bloom_threshold", "graphics.gpu", "performance.gamemode"});
     on("game", {"window.high_dpi", "input.system_cursor", "overlay.fps", "performance.mangohud"});
     on("sounds", {"audio.output_device"});
-    on("visuals", {"appearance.theme"});
+    on("game", {"appearance.theme"});
+    EXPECT_EQ(FindPlacement("appearance.theme").group->id, "roblox_menus");
+    EXPECT_EQ(FindPage("visuals"), nullptr);
+    on("appearance", {"launcher.desktop_colors", "launcher.system_title_bar", "launcher.corner_radius",
+                      "launcher.window_opacity", "launcher.text_size"});
     const Placement strength = FindPlacement("graphics.bloom");
     const Placement threshold = FindPlacement("graphics.bloom_threshold");
     EXPECT_EQ(strength.group, threshold.group);

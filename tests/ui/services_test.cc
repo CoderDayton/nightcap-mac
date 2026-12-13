@@ -43,7 +43,8 @@ TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
     EXPECT_EQ(pages->value(flags, QStringLiteral("kind")).toString(), QStringLiteral("flags"));
     auto* game = pages->value(0, QStringLiteral("cards")).value<RecordList*>();
     EXPECT_EQ(game->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Display"));
-    EXPECT_EQ(game->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Controls"));
+    EXPECT_EQ(game->value(1, QStringLiteral("heading")).toString(), QString());
+    EXPECT_EQ(game->value(2, QStringLiteral("heading")).toString(), QStringLiteral("Controls"));
     auto* graphics =
         pages->value(pages->Find("pageId", QStringLiteral("graphics")), QStringLiteral("cards")).value<RecordList*>();
     ASSERT_NE(graphics, nullptr);

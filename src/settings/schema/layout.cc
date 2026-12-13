@@ -156,21 +156,6 @@ constexpr Row kLauncherRows[] = {
      .label = "Reopen when the game closes",
      .hint = "Crashes included",
      .section = "Starting"},
-    {.keys = At(kLauncherKeys, 9),
-     .label = "Desktop colors",
-     .hint = "Your desktop's mode and accent",
-     .section = "Window"},
-    {.keys = At(kLauncherKeys, 6),
-     .label = "System title bar",
-     .hint = "Your desktop's, in place of Nightcap's",
-     .section = "Window"},
-    {.keys = At(kLauncherKeys, 7),
-     .label = "Corner rounding",
-     .unit = "px",
-     .zero_label = "Square",
-     .section = "Window"},
-    {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%", .section = "Window"},
-    {.keys = At(kLauncherKeys, 10), .label = "Text size", .unit = "%", .section = "Window"},
     {.keys = At(kLauncherKeys, 2), .label = "Servers kept", .unit = "servers", .section = "Server list"},
     {.keys = At(kLauncherKeys, 3),
      .label = "Check servers",
@@ -184,6 +169,14 @@ constexpr Row kLauncherRows[] = {
      .label = "Count play time",
      .hint = "Time in each game, on Servers",
      .section = "Server list"}};
+constexpr Row kFrameStyleRows[] = {
+    {.keys = At(kLauncherKeys, 6), .label = "System title bar", .hint = "Your desktop's, in place of Nightcap's"}};
+constexpr Row kColorRows[] = {
+    {.keys = At(kLauncherKeys, 9), .label = "Desktop colors", .hint = "Your desktop's mode and accent"}};
+constexpr Row kSurfaceRows[] = {
+    {.keys = At(kLauncherKeys, 7), .label = "Corners", .unit = "px", .zero_label = "Square"},
+    {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%"}};
+constexpr Row kTextSizeRows[] = {{.keys = At(kLauncherKeys, 10), .label = "Text size", .unit = "%"}};
 constexpr std::string_view kUpdateKeys[] = {"updates.automatic", "updates.nightcap_automatic"};
 constexpr Row kUpdateRows[] = {
     {.keys = At(kUpdateKeys, 0), .label = "Update Roblox", .hint = "When the launcher opens; off waits for Download"},
@@ -231,12 +224,22 @@ constexpr Group kGraphics[] = {
      "Performance"}};
 constexpr Group kGame[] = {
     {"window", "Window", "Size and sharpness when the game opens", kWindowRows, {}, kPlain, "Display"},
+    {"roblox_menus",
+     "Roblox menus",
+     "Light or dark menus in Roblox; System follows your desktop",
+     kThemeRows,
+     {},
+     kPlain,
+     "Display"},
     {"input", "Input", "Mouse, keyboard and controller", kInputRows, {}, kPlain, "Controls"},
     {"stats", "Stats overlay", "Frame rate and ping while you play", kStatsRows, {}, kPlain, "Overlays"},
     {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location",
      kPlain, "Overlays"}};
-constexpr Group kVisuals[] = {
-    {"theme", "Theme", "Light or dark menus in Roblox; System follows your desktop", kThemeRows, {}, kPlain, "Look"}};
+constexpr Group kAppearance[] = {
+    {"frame", "Window", "The launcher's title bar", kFrameStyleRows},
+    {"colors", "Colors", "Nightcap's dark grey and purple, or your desktop's", kColorRows},
+    {"surface", "Surface", "Corners, and how much of the desktop shows through", kSurfaceRows},
+    {"launcher_text", "Text", "The size of the launcher's text and controls", kTextSizeRows}};
 constexpr Group kSounds[] = {
     {"audio", "Audio devices", "What Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio}};
 constexpr Group kNetwork[] = {
@@ -299,7 +302,7 @@ constexpr Page kPages[] = {
      "Play"},
     {"graphics", "Graphics", "Frame rate, image quality and performance", "display", kGraphics, PageKind::kSettings,
      "Play"},
-    {"visuals", "Visuals", "Light or dark menus in Roblox", "look", kVisuals, PageKind::kSettings, "Personalize"},
+    {"appearance", "Appearance", "How the launcher looks", "look", kAppearance, PageKind::kSettings, "Personalize"},
     {"sounds", "Sounds", "The devices Roblox plays and records through", "sound", kSounds, PageKind::kSettings,
      "Personalize"},
     {"network", "Network", "How Roblox reaches the internet", "network", kNetwork, PageKind::kSettings, "Online"},

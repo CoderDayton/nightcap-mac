@@ -4,6 +4,12 @@ This file lists Nightcap Mac's releases.
 
 ## 0.2.3 - unreleased
 
+### Launcher
+
+- **Appearance page:** the launcher's look moved out of System into its own page under Personalize: title bar,
+  desktop colors, corners, opacity and text size. Roblox's light or dark menus moved to Game as **Roblox menus**,
+  and the Visuals page is gone.
+
 ### Input
 
 - **The cursor holds still in shift lock and right-click drags (X11):** a cursor left visible while the camera
