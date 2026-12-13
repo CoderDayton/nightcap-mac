@@ -434,6 +434,11 @@ std::vector<Setting> Rows() {
                  "or dark mode and accent. What you change on Appearance stays on top of the theme.",
          .legacy_key = "launcher.desktop_colors",
          .legacy_values = kDesktopColors},
+        {.key = "launcher.accent",
+         .control = Control::kText,
+         .label = "Accent",
+         .help = "The color of Play, the current page and switches. The theme's own, one of the swatches or any color "
+                 "you pick; it stays when you change theme."},
         Pick("launcher.background", "Background",
              "A picture under the launcher's own background. Animated pictures move only while the launcher is in "
              "front, and never while the game runs.",

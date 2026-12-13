@@ -5,6 +5,7 @@
 #include <QSignalSpy>
 #include <QStyleHints>
 
+#include "app/identity.h"
 #include "bridge/theme_controller.h"
 #include "ui/bridge_fixture.h"
 
@@ -58,6 +59,81 @@ TEST(ThemeOverride, ComesFromTheEnvironment) {
         }
     };
     EXPECT_EQ(BackendOptions::FromEnvironment(Fake()).theme_override, "desktop");
+}
+
+// Colors on, as in the launcher window; the application's palette is put back for the tests after.
+class AccentTest : public ThemeControllerTest {
+protected:
+    void TearDown() override {
+        UseAccent(QColor());
+        UseOwnColors(false);
+        ThemeControllerTest::TearDown();
+    }
+};
+
+TEST_F(AccentTest, TheThemesOwnAccentIsTheDefaultAndSwatchesAreOffered) {
+    ThemeController& theme = Open("version: 1\n");
+    EXPECT_EQ(theme.accent(), QString());
+    EXPECT_EQ(theme.themeAccent(), kNightcapAccent);
+    ASSERT_GE(theme.accents().size(), 4);
+    for (const QVariant& entry : theme.accents()) {
+        const QVariantMap swatch = entry.toMap();
+        EXPECT_FALSE(swatch.value(QStringLiteral("name")).toString().isEmpty());
+        EXPECT_TRUE(QColor::isValidColorName(swatch.value(QStringLiteral("color")).toString()));
+    }
+}
+
+TEST_F(AccentTest, ChoosingAnAccentSavesItAndColorsTheLauncherWithReadableText) {
+    ThemeController& theme = Open("version: 1\n");
+    theme.FollowWithColors();
+    QSignalSpy changed(&theme, &ThemeController::changed);
+
+    ASSERT_TRUE(theme.chooseAccent(QStringLiteral("#E0A030")));
+    EXPECT_EQ(theme.accent(), QStringLiteral("#e0a030"));
+    EXPECT_GE(changed.count(), 1);
+    const std::string saved = ReadFile(config_file());
+    EXPECT_NE(saved.find("accent: \"#e0a030\""), std::string::npos) << saved;
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Highlight), QColor(0xe0, 0xa0, 0x30));
+    // Light amber takes dark text, deep blue light text.
+    EXPECT_LT(QGuiApplication::palette().color(QPalette::HighlightedText).lightness(), 128);
+    ASSERT_TRUE(theme.chooseAccent(QStringLiteral("#1f4fa0")));
+    EXPECT_GT(QGuiApplication::palette().color(QPalette::HighlightedText).lightness(), 128);
+
+    // Empty is the theme's own again; the theme's tiles never take the chosen accent.
+    ASSERT_TRUE(theme.chooseAccent(QString()));
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Highlight), kNightcapAccent);
+    EXPECT_FALSE(theme.chooseAccent(QStringLiteral("blue")));
+    EXPECT_EQ(theme.accent(), QString());
+}
+
+TEST_F(AccentTest, TheAccentStaysWhenTheThemeChanges) {
+    ThemeController& theme = Open("version: 1\nlauncher:\n  accent: \"#1f9e8f\"\n");
+    theme.FollowWithColors();
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Highlight), QColor(0x1f, 0x9e, 0x8f));
+    ASSERT_TRUE(theme.choose(QStringLiteral("desktop")));
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Highlight), QColor(0x1f, 0x9e, 0x8f));
+    for (const QVariant& entry : theme.themes()) {
+        EXPECT_NE(entry.toMap().value(QStringLiteral("accent")).value<QColor>(), QColor(0x1f, 0x9e, 0x8f));
+    }
+}
+
+TEST_F(AccentTest, NIGHTCAP_LAUNCHER_ACCENTWinsOverTheFileUntilASwatchIsPicked) {
+    WriteFile(config_file(), "version: 1\nlauncher:\n  accent: \"#1f9e8f\"\n");
+    ThemeController& theme = *Start([](BackendOptions& options) { options.accent_override = "#d4507f"; }).theme();
+    EXPECT_EQ(theme.accent(), QStringLiteral("#d4507f"));
+    ASSERT_TRUE(theme.chooseAccent(QStringLiteral("#1f9e8f")));
+    EXPECT_EQ(theme.accent(), QStringLiteral("#1f9e8f"));
+}
+
+TEST(AccentOverride, ComesFromTheEnvironment) {
+    struct Fake : runtime::Environment {
+        std::optional<std::string> Get(std::string_view name) const override {
+            if (name == "NIGHTCAP_LAUNCHER_ACCENT") return "#D4507F";
+            if (name == "HOME") return "/nonexistent";
+            return std::nullopt;
+        }
+    };
+    EXPECT_EQ(BackendOptions::FromEnvironment(Fake()).accent_override, "#d4507f");
 }
 
 TEST_F(ThemeControllerTest, DesktopColorsFromBeforeThemesPickTheDesktopTheme) {

@@ -28,6 +28,10 @@ void Describe(KeyInfo& info, keys::NonEmpty) {
 }
 void Describe(KeyInfo& info, keys::AbsolutePath) { info.kind = KeyKind::kAbsolutePath; }
 void Describe(KeyInfo& info, keys::Snowflake) { info.kind = KeyKind::kSnowflake; }
+void Describe(KeyInfo& info, keys::Color) {
+    info.kind = KeyKind::kColor;
+    info.may_be_empty = true;
+}
 void Describe(KeyInfo& info, keys::Verbatim) { info.kind = KeyKind::kVerbatim; }
 void Describe(KeyInfo& info, keys::Rate) {
     info.kind = KeyKind::kFrameRate;

@@ -27,6 +27,10 @@ inline constexpr QColor kNightcapAccent(0x5b, 0x4a, 0x9c);
 // Nightcap's dark palette and purple, unless the launcher's theme asks for the desktop's.
 QPalette NightcapPalette();
 void UseOwnColors(bool on);
+// The user's accent over the theme's, in either theme; an invalid color gives the theme's back.
+void UseAccent(const QColor& accent);
+// Light or dark text, whichever reads better on `accent`.
+QColor InkOn(const QColor& accent);
 // The palette the Desktop theme gives the launcher, also while Nightcap's own colors are in use.
 QPalette DesktopPalette();
 

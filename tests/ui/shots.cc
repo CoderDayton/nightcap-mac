@@ -244,6 +244,27 @@ bool ShootSettings(const QString& out, const QString& theme) {
         }
     }
     ok = ShootBackground(backend, window, scratch.path(), shoot) && ok;
+    // A light accent, which takes dark text on Play, on Appearance and Home.
+    if (!themes->chooseAccent(QStringLiteral("#e0a030"))) {
+        std::fprintf(stderr, "[shots] cannot choose an accent\n");
+        ok = false;
+    } else {
+        for (int page = 0; page < backend.pages()->count(); ++page) {
+            if (backend.pages()->value(page, QStringLiteral("pageId")).toString() == QLatin1String("appearance")) {
+                window->setProperty("page", page);
+            }
+        }
+        ok = !shoot(QStringLiteral("accent")).isNull() && ok;
+        QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QStringLiteral("home")));
+        const QImage home = shoot(QStringLiteral("accent-home"));
+        if (home.isNull() || home == QImage(first)) {
+            std::fprintf(stderr, "[shots] choosing an accent left Home as it was\n");
+            ok = false;
+        }
+        QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QString()));
+        themes->chooseAccent(QString());
+        window->setProperty("page", 0);
+    }
     return ShootPopups(backend, window, out, theme) && ok;
 }
 

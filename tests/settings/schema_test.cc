@@ -128,6 +128,8 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
     EXPECT_EQ(theme.group, &theme.page->groups.front());
     EXPECT_EQ(theme.group->kind, GroupKind::kThemes);
     EXPECT_EQ(FindPlacement("launcher.desktop_colors").page, nullptr);
+    // The accent's swatches sit in the theme's card, under its tiles.
+    EXPECT_EQ(FindPlacement("launcher.accent").group, theme.group);
     // The background follows the theme, in one card that also says why a picture can't be shown.
     on("appearance", {"launcher.background", "launcher.background_file", "launcher.background_fit",
                       "launcher.background_dim", "launcher.background_blur"});
@@ -341,6 +343,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "launcher.window_opacity",
                         "launcher.text_size",
                         "launcher.theme",
+                        "launcher.accent",
                         "launcher.background",
                         "launcher.background_file",
                         "launcher.background_fit",

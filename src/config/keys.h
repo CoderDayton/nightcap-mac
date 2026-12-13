@@ -29,6 +29,8 @@ struct Text {
 struct NonEmpty {};
 struct AbsolutePath {};
 struct Snowflake {};
+// "#rrggbb", or empty.
+struct Color {};
 struct Verbatim {};
 struct Rate {};
 template <class E>
@@ -126,6 +128,7 @@ void Visit(S& s, F&& key) {
     key("launcher.text_size", "NIGHTCAP_TEXT_SIZE", s.launcher.text_size, kTextSize);
     key("launcher.desktop_colors", "NIGHTCAP_DESKTOP_COLORS", s.launcher.desktop_colors, Flag{});
     key("launcher.theme", "NIGHTCAP_LAUNCHER_THEME", s.launcher.theme, Text{64, true});
+    key("launcher.accent", "NIGHTCAP_LAUNCHER_ACCENT", s.launcher.accent, Color{});
     key("launcher.background", "NIGHTCAP_LAUNCHER_BACKGROUND", s.launcher.background,
         Names<LauncherBackground>{kLauncherBackgrounds});
     key("launcher.background_file", "NIGHTCAP_LAUNCHER_BACKGROUND_FILE", s.launcher.background_file, AbsolutePath{});
@@ -284,6 +287,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.theme", "", true,
      "The launcher's theme: nightcap or desktop. Left out, it comes from\nlauncher.desktop_colors; empty shows "
      "nightcap (default: unset)."},
+    {"launcher.accent", "", true,
+     "The launcher's accent as #rrggbb, over the theme's own. Empty keeps the\ntheme's (default: empty)."},
     {"launcher.background", "none", true,
      "What lies under the launcher's own background: none or picture (default:\nnone)."},
     {"launcher.background_file", "/home/user/Pictures/wallpaper.png", true,

@@ -133,9 +133,19 @@ constexpr Row kImageRows[] = {
     {.keys = At(kImageKeys, 0)}, {.keys = At(kImageKeys, 1)}, {.keys = At(kImageKeys, 2)}, {.keys = At(kImageKeys, 3)}};
 
 constexpr std::string_view kLauncherKeys[] = {
-    "launcher.open_game_directly",    "launcher.after_play", "launcher.server_history",   "launcher.check_servers",
-    "launcher.remove_closed_servers", "launcher.play_time",  "launcher.system_title_bar", "launcher.corner_radius",
-    "launcher.window_opacity",        "launcher.theme",      "launcher.text_size",        "launcher.reopen_after_game",
+    "launcher.open_game_directly",
+    "launcher.after_play",
+    "launcher.server_history",
+    "launcher.check_servers",
+    "launcher.remove_closed_servers",
+    "launcher.play_time",
+    "launcher.system_title_bar",
+    "launcher.corner_radius",
+    "launcher.window_opacity",
+    "launcher.theme",
+    "launcher.text_size",
+    "launcher.reopen_after_game",
+    "launcher.accent",
 };
 constexpr std::string_view kBackgroundKeys[] = {
     "launcher.background", "launcher.background_file", "launcher.background_fit", "launcher.background_dim",
@@ -165,7 +175,8 @@ constexpr Row kLauncherRows[] = {
      .section = "Server list"}};
 constexpr Row kFrameStyleRows[] = {
     {.keys = At(kLauncherKeys, 6), .label = "System title bar", .hint = "Your desktop's, in place of Nightcap's"}};
-constexpr Row kLauncherThemeRows[] = {{.keys = At(kLauncherKeys, 9), .label = "Theme"}};
+constexpr Row kLauncherThemeRows[] = {
+    {.keys = At(kLauncherKeys, 9), .label = "Theme"}, {.keys = At(kLauncherKeys, 12), .label = "Accent"}};
 constexpr Row kBackgroundRows[] = {
     {.keys = At(kBackgroundKeys, 0), .label = "Show"},
     {.keys = At(kBackgroundKeys, 1), .label = "Picture"},

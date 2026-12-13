@@ -3,12 +3,13 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 
-// The themes as tiles, each a small drawing of the launcher in its colors. The theme's own row stays hidden:
-// the tiles set it.
+// The themes as tiles, each a small drawing of the launcher in its colors, and under them the accent as swatches.
+// Both rows stay hidden: the tiles and swatches set them.
 SettingsCard {
     id: card
 
@@ -42,9 +43,70 @@ SettingsCard {
         }
     }
 
-    readonly property ThemeController themes: card.backend.theme
+    // A round color to pick; the chosen one is ringed and checked.
+    component AccentSwatch: T.AbstractButton {
+        id: swatch
 
-    hiddenKeys: ["launcher.theme"]
+        property color fill
+        property bool current: false
+
+        function flash() {
+            pulse.restart()
+        }
+
+        implicitWidth: Style.px(26)
+        implicitHeight: Style.px(26)
+        Accessible.role: Accessible.RadioButton
+        Accessible.checkable: true
+        Accessible.checked: swatch.current
+        Keys.onReturnPressed: swatch.clicked()
+        Keys.onEnterPressed: swatch.clicked()
+
+        background: Rectangle {
+            radius: width / 2
+            color: "transparent"
+            border.width: swatch.current || swatch.visualFocus ? 2 : 0
+            border.color: swatch.visualFocus ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+
+            Rectangle {
+                id: dot
+
+                anchors.centerIn: parent
+                width: parent.width - (swatch.current || swatch.visualFocus ? 8 : swatch.hovered ? 2 : 4)
+                height: width
+                radius: width / 2
+                color: swatch.fill
+                border.width: 1
+                border.color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+
+                Behavior on width {
+                    NumberAnimation {
+                        duration: Style.fast
+                    }
+                }
+            }
+            SequentialAnimation {
+                id: pulse
+
+                NumberAnimation { target: dot; property: "scale"; to: 1.25; duration: Style.fast }
+                PauseAnimation { duration: 300 }
+                NumberAnimation { target: dot; property: "scale"; to: 1; duration: 500; easing.type: Easing.OutCubic }
+            }
+        }
+    }
+
+    readonly property ThemeController themes: card.backend.theme
+    // A picked color that is none of the swatches.
+    readonly property bool customAccent: card.themes.accent !== ""
+        && !card.themes.accents.some(entry => entry.color === card.themes.accent)
+
+    // Light or dark ink, whichever reads on `color`.
+    function inkOn(color: color): color {
+        const light = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
+        return light > 0.6 ? "#1f1f23" : "#fcfcfc"
+    }
+
+    hiddenKeys: ["launcher.theme", "launcher.accent"]
     lead: [
         Flow {
             id: tiles
@@ -209,6 +271,125 @@ SettingsCard {
                             elide: Text.ElideRight
                         }
                     }
+                }
+            }
+        },
+        RowLayout {
+            id: accentRow
+
+            // Stands in for the hidden accent row when a search hit flashes it.
+            readonly property string rowKey: "launcher.accent"
+
+            function flash() {
+                for (const child of swatches.children) {
+                    const swatch = child as AccentSwatch
+                    if (swatch !== null && swatch.current)
+                        swatch.flash()
+                }
+            }
+
+            Layout.fillWidth: true
+            Layout.bottomMargin: Style.unit
+            spacing: Style.unit * 4
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                Words {
+                    Layout.fillWidth: true
+                    text: qsTr("Accent")
+                }
+                Words {
+                    Layout.fillWidth: true
+                    text: qsTr("Play, the current page and switches")
+                    font.pixelSize: Style.textSmall
+                    color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                    elide: Text.ElideRight
+                }
+            }
+            Row {
+                id: swatches
+
+                spacing: Style.unit * 1.5
+                Accessible.role: Accessible.List
+                Accessible.name: qsTr("Accent")
+
+                AccentSwatch {
+                    objectName: "accent_theme"
+                    fill: card.themes.themeAccent
+                    current: card.themes.accent === ""
+                    Accessible.name: qsTr("Accent: the theme's own")
+                    onClicked: card.themes.chooseAccent("")
+                }
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1
+                    height: Style.px(16)
+                    color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+                }
+                Repeater {
+                    model: card.themes.accents
+
+                    AccentSwatch {
+                        id: preset
+
+                        required property var modelData
+
+                        objectName: "accent_" + preset.modelData.name.toLowerCase()
+                        fill: preset.modelData.color
+                        current: card.themes.accent === preset.modelData.color
+                        Accessible.name: qsTr("Accent: %1").arg(preset.modelData.name)
+                        onClicked: card.themes.chooseAccent(preset.modelData.color)
+
+                        Glyph {
+                            anchors.centerIn: parent
+                            visible: preset.current
+                            name: "check"
+                            size: 12
+                            color: card.inkOn(preset.fill)
+                        }
+                    }
+                }
+                AccentSwatch {
+                    id: custom
+
+                    objectName: "accent_custom"
+                    fill: card.customAccent ? card.themes.accent : "transparent"
+                    current: card.customAccent
+                    Accessible.name: card.customAccent ? qsTr("Accent: %1, pick another").arg(card.themes.accent)
+                        : qsTr("Accent: pick a color")
+                    onClicked: picker.active = true
+
+                    Glyph {
+                        anchors.centerIn: parent
+                        name: card.customAccent ? "edit" : "plus"
+                        size: 12
+                        color: card.customAccent ? card.inkOn(custom.fill) : Kirigami.Theme.textColor
+                    }
+                }
+            }
+            // Made on first use: the dialog's own controls cost memory the launcher only needs while picking.
+            Loader {
+                id: picker
+
+                objectName: "accentPicker"
+                active: false
+                sourceComponent: ColorDialog {
+                    title: qsTr("Accent color")
+                    selectedColor: card.themes.accent !== "" ? card.themes.accent : card.themes.themeAccent
+                    onAccepted: card.themes.chooseAccent(selectedColor.toString())
+                    Component.onCompleted: open()
+                    // Keyboard focus goes back to the swatch that opened the dialog.
+                    onVisibleChanged: {
+                        if (visible)
+                            return
+                        card.Window.window?.requestActivate()
+                        custom.forceActiveFocus(Qt.OtherFocusReason)
+                        // Later, so the dialog is not destroyed inside its own handler.
+                        Qt.callLater(() => picker.active = false)
+                    }
+
                 }
             }
         }

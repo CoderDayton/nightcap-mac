@@ -79,6 +79,8 @@ struct LauncherSettings {
     bool desktop_colors = false;
     // launcher.theme: a built-in theme's id; empty follows desktop_colors.
     std::string theme;
+    // launcher.accent: "#rrggbb" in lower case over the theme's accent; empty keeps the theme's.
+    std::string accent;
     LauncherBackground background = LauncherBackground::kNone;
     // A still or animated picture: PNG, JPEG, WebP or GIF.
     std::optional<std::filesystem::path> background_file;

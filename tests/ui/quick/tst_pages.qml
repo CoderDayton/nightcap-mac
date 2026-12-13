@@ -383,6 +383,37 @@ TestCase {
         }
         harness.backend.config.clearStatus()
     }
+    function test_an_accent_swatch_sets_the_accent_and_the_first_gives_the_themes_back() {
+        const themes = harness.backend.theme
+        boardOf("appearance")
+        const teal = findChild(window.contentItem, "accent_teal")
+        const own = findChild(window.contentItem, "accent_theme")
+        verify(teal !== null && own !== null)
+        verify(own.current)
+        try {
+            mouseClick(teal)
+            tryCompare(themes, "accent", "#1f9e8f")
+            verify(teal.current && !own.current)
+            mouseClick(own)
+            tryCompare(themes, "accent", "")
+            verify(own.current)
+
+            // Custom opens the color dialog; its color becomes the accent and fills the swatch.
+            const custom = findChild(window.contentItem, "accent_custom")
+            const picker = findChild(window.contentItem, "accentPicker")
+            mouseClick(custom)
+            tryVerify(() => picker.item !== null && picker.item.visible, 3000)
+            picker.item.selectedColor = "#123456"
+            picker.item.accept()
+            tryCompare(themes, "accent", "#123456")
+            verify(custom.current && !own.current)
+            tryVerify(() => custom.activeFocus, 3000)
+            tryVerify(() => !picker.active, 3000)
+        } finally {
+            themes.chooseAccent("")
+            harness.backend.config.clearStatus()
+        }
+    }
     // The picture shows behind the pages, which turn see-through over it; it moves only while the window is in front.
     function test_a_picture_background_shows_behind_the_pages() {
         const backdrop = findChild(window.contentItem, "backdrop")

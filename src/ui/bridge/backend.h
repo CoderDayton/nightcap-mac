@@ -51,6 +51,8 @@ struct BackendOptions {
     std::filesystem::path server_history;
     // NIGHTCAP_LAUNCHER_THEME's theme, shown over the file's until a theme is picked; empty uses the file.
     std::string theme_override;
+    // NIGHTCAP_LAUNCHER_ACCENT's accent, the same way until an accent is picked.
+    std::string accent_override;
     // The game's saved Roblox sign-in; empty keeps share links from joining.
     std::filesystem::path sign_in_file;
     // Place icons the server list keeps; empty shows none.

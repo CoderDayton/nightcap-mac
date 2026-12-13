@@ -14,6 +14,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include "nightcap/platform/application.h"
@@ -40,15 +41,28 @@ bool ThemeHoldsIcon(const QString& id) {
 
 bool IsDark(const QPalette& palette) { return palette.color(QPalette::Window).lightness() < 128; }
 
-void SetAccent(QPalette& palette, const QColor& accent) {
+constexpr QColor kLightInk(0xfc, 0xfc, 0xfc);
+constexpr QColor kDarkInk(0x1f, 0x1f, 0x23);
+
+void SetAccent(QPalette& palette, const QColor& accent, const QColor& ink = kLightInk) {
     palette.setColor(QPalette::Highlight, accent);
     palette.setColor(QPalette::Accent, accent);
-    palette.setColor(QPalette::HighlightedText, QColor(0xfc, 0xfc, 0xfc));
+    palette.setColor(QPalette::HighlightedText, ink);
+}
+
+// WCAG relative luminance.
+double Luminance(const QColor& color) {
+    const auto channel = [](double value) {
+        return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(color.redF()) + 0.7152 * channel(color.greenF()) + 0.0722 * channel(color.blueF());
 }
 
 struct Colors {
     bool own = false;
     bool overridden = false;
+    // The user's accent over the theme's; invalid keeps the theme's.
+    QColor accent;
     // The desktop's colors as the launcher shows them, from the last time the system palette was in view.
     std::optional<QPalette> desktop;
 };
@@ -75,13 +89,11 @@ QPalette ChosenPalette() {
     }
     const QPalette system = QGuiApplication::palette();
     colors.desktop = DesktopFrom(system);
-    if (colors.own) {
-        colors.overridden = true;
-        return NightcapPalette();
-    }
-    if (*colors.desktop == system) return system;
+    QPalette chosen = colors.own ? NightcapPalette() : *colors.desktop;
+    if (colors.accent.isValid()) SetAccent(chosen, colors.accent, InkOn(colors.accent));
+    if (!colors.own && chosen == system) return system;
     colors.overridden = true;
-    return *colors.desktop;
+    return chosen;
 }
 
 void ApplyColors() {
@@ -190,6 +202,19 @@ QPalette NightcapPalette() {
     palette.setColor(QPalette::PlaceholderText, QColor(0xa1, 0xa1, 0xa6));
     SetAccent(palette, kNightcapAccent);
     return palette;
+}
+
+QColor InkOn(const QColor& accent) {
+    const double light = (Luminance(kLightInk) + 0.05) / (Luminance(accent) + 0.05);
+    const double dark = (Luminance(accent) + 0.05) / (Luminance(kDarkInk) + 0.05);
+    return light >= dark ? kLightInk : kDarkInk;
+}
+
+void UseAccent(const QColor& accent) {
+    Colors& colors = ColorState();
+    if (colors.accent == accent) return;
+    colors.accent = accent;
+    ApplyColors();
 }
 
 void UseOwnColors(bool on) {

@@ -424,5 +424,21 @@ TEST(ConfigLoadTest, TheOldKeyringSwitchIsIgnored) {
     EXPECT_TRUE(on.settings.auth.keyring);
 }
 
+TEST(ConfigLoadTest, TheLauncherAccentIsAColorOrEmpty) {
+    const LoadResult chosen = Text("launcher:\n  accent: \"#4FA3d9\"\n");
+    ASSERT_TRUE(Clean(chosen)) << Why(chosen);
+    EXPECT_EQ(chosen.settings.launcher.accent, "#4fa3d9");
+    const LoadResult theirs = Text("launcher:\n  accent: \"\"\n");
+    ASSERT_TRUE(Clean(theirs)) << Why(theirs);
+    EXPECT_EQ(theirs.settings.launcher.accent, "");
+    for (const char* bad : {"blue", "#4fa3d", "#4fa3d9ff", "4fa3d9a", "#4fa3dg"}) {
+        const LoadResult refused = Text(std::string("launcher:\n  accent: \"") + bad + "\"\n");
+        EXPECT_TRUE(Says(Why(refused), "must be a color like #4fa3d9")) << bad << ": " << Why(refused);
+        EXPECT_EQ(refused.settings.launcher.accent, "") << bad;
+    }
+    const LoadResult environment = Text("", MapEnvironment({{"NIGHTCAP_LAUNCHER_ACCENT", "#E0A030"}}));
+    EXPECT_EQ(environment.settings.launcher.accent, "#e0a030");
+}
+
 }
 }
