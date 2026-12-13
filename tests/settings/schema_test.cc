@@ -121,8 +121,13 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
     on("game", {"appearance.theme"});
     EXPECT_EQ(FindPlacement("appearance.theme").group->id, "roblox_menus");
     EXPECT_EQ(FindPage("visuals"), nullptr);
-    on("appearance", {"launcher.desktop_colors", "launcher.system_title_bar", "launcher.corner_radius",
+    on("appearance", {"launcher.theme", "launcher.system_title_bar", "launcher.corner_radius",
                       "launcher.window_opacity", "launcher.text_size"});
+    // The theme leads the page; desktop colors became the Desktop theme.
+    const Placement theme = FindPlacement("launcher.theme");
+    EXPECT_EQ(theme.group, &theme.page->groups.front());
+    EXPECT_EQ(theme.group->kind, GroupKind::kThemes);
+    EXPECT_EQ(FindPlacement("launcher.desktop_colors").page, nullptr);
     const Placement strength = FindPlacement("graphics.bloom");
     const Placement threshold = FindPlacement("graphics.bloom_threshold");
     EXPECT_EQ(strength.group, threshold.group);
@@ -248,7 +253,8 @@ TEST(SchemaTest, AntiAliasingOnlyCountsWithoutAnUpscaler) {
 }
 
 TEST(SchemaTest, EveryConfigKeyHasARowExceptThoseDeliberatelyLeftOut) {
-    const std::set<std::string_view> without_row;
+    // Read only while launcher.theme is unset, to pick the Desktop theme.
+    const std::set<std::string_view> without_row = {"launcher.desktop_colors"};
     const std::map<std::string_view, std::string_view> reached_through = {
         {"network.proxy_host", "network.proxy"}, {"network.proxy_port", "network.proxy"}};
     for (const config::KeyInfo& key : config::ConfigKeys()) {
@@ -323,7 +329,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "launcher.corner_radius",
                         "launcher.window_opacity",
                         "launcher.text_size",
-                        "launcher.desktop_colors",
+                        "launcher.theme",
                         "launcher.reopen_after_game",
                         "input.system_cursor",
                         "input.controller_deadzone",

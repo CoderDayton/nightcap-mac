@@ -118,6 +118,7 @@ void Visit(S& s, F&& key) {
     key("launcher.window_opacity", "NIGHTCAP_WINDOW_OPACITY", s.launcher.window_opacity, kWindowOpacity);
     key("launcher.text_size", "NIGHTCAP_TEXT_SIZE", s.launcher.text_size, kTextSize);
     key("launcher.desktop_colors", "NIGHTCAP_DESKTOP_COLORS", s.launcher.desktop_colors, Flag{});
+    key("launcher.theme", "NIGHTCAP_LAUNCHER_THEME", s.launcher.theme, Text{64, true});
     key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
     key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
     key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -265,8 +266,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.text_size", "100", true,
      "The launcher's text and controls, 80 to 160 percent of the size it picks for\nthe screen (default: 100)."},
     {"launcher.desktop_colors", "false", true,
-     "Give the launcher your desktop's light or dark mode and accent in place of\nNightcap's dark grey and purple "
-     "(default: false)."},
+     "Pick the Desktop theme while launcher.theme is unset; launcher.theme replaces\nit (default: false)."},
+    {"launcher.theme", "", true,
+     "The launcher's theme: nightcap or desktop. Empty takes it from\nlauncher.desktop_colors (default: empty)."},
     {"auth.keyring", "false", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: false)."},

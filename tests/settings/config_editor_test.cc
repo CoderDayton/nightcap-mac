@@ -58,6 +58,38 @@ TEST_F(EditorTest, ASavedValueReachesTheLoadedConfigAndReportsWhatChanged) {
     EXPECT_EQ(editor().saved_changes(), 5U);
 }
 
+TEST_F(EditorTest, ALookKeyFollowsTheThemeUntilItIsTweaked) {
+    Open("version: 1\n");
+    const ChangeSet themed = editor().SetThemeDefaults({{"launcher.corner_radius", std::int64_t{12}}});
+    EXPECT_TRUE(Contains(themed.values, "launcher.corner_radius"));
+    EXPECT_EQ(editor().Get("launcher.corner_radius"), Value(std::int64_t{12}));
+    EXPECT_FALSE(editor().IsChanged("launcher.corner_radius"));
+    EXPECT_FALSE(editor().IsSet("launcher.corner_radius"));
+
+    // A tweak is kept in the file and counts as a change from the theme.
+    Put("launcher.corner_radius", std::int64_t{15});
+    EXPECT_TRUE(editor().IsChanged("launcher.corner_radius"));
+    EXPECT_EQ(Loaded().launcher.corner_radius, 15);
+
+    const ChangeSet other = editor().SetThemeDefaults({{"launcher.corner_radius", std::int64_t{3}}});
+    EXPECT_FALSE(Contains(other.values, "launcher.corner_radius"));
+    EXPECT_EQ(editor().Get("launcher.corner_radius"), Value(std::int64_t{15}));
+
+    // Back to the theme's own value, or a reset, takes the tweak out of the file.
+    Put("launcher.corner_radius", std::int64_t{3});
+    EXPECT_FALSE(editor().IsSet("launcher.corner_radius"));
+    EXPECT_FALSE(editor().IsChanged("launcher.corner_radius"));
+    Put("launcher.corner_radius", std::int64_t{9});
+    ASSERT_TRUE(editor().Reset("launcher.corner_radius").has_value());
+    EXPECT_FALSE(editor().IsSet("launcher.corner_radius"));
+    EXPECT_EQ(editor().Get("launcher.corner_radius"), Value(std::int64_t{3}));
+
+    // Without a theme value, the schema's default is the baseline again.
+    const ChangeSet cleared = editor().SetThemeDefaults({});
+    EXPECT_TRUE(Contains(cleared.values, "launcher.corner_radius"));
+    EXPECT_EQ(editor().Get("launcher.corner_radius"), Value(std::int64_t{7}));
+}
+
 TEST_F(EditorTest, ALiveSettingNeedsNoRestart) {
     Open("version: 1\n");
     const Result<ChangeSet> set = editor().Set("overlay.fps", true);

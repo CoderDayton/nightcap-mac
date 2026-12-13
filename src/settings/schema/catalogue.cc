@@ -18,6 +18,7 @@ constexpr Choice kFrameRates[] = {
     {"", "Roblox"}, {"display", "Display"}, {"unlimited", "Unlimited"}, {"custom", "Custom"}};
 constexpr Choice kVsync[] = {{"on", "On"}, {"off", "Off"}};
 constexpr Alias kVsyncAliases[] = {{"auto", "off"}};
+constexpr Alias kDesktopColors[] = {{"true", "desktop"}};
 constexpr Choice kPresentModes[] = {{"", "Auto"}, {"fifo", "FIFO"}, {"mailbox", "Mailbox"}, {"immediate", "Immediate"}};
 constexpr Alias kPresentModeAliases[] = {{"auto", ""}};
 constexpr Choice kUpscalers[] = {{"", "Off"}, {"sgsr2", "SGSR 2"}, {"fsr3", "FSR 3.1"}};
@@ -423,8 +424,13 @@ std::vector<Setting> Rows() {
                "Takes a server off the list once a check finds it closed."),
         Toggle("launcher.play_time", "Count play time",
                "Adds up the time you spend in each game and shows it on Servers. Kept on this computer only."),
-        Toggle("launcher.desktop_colors", "Use your desktop's colors",
-               "Follows your desktop's light or dark mode and accent in place of Nightcap's dark grey and purple."),
+        {.key = "launcher.theme",
+         .control = Control::kText,
+         .label = "Theme",
+         .help = "The launcher's colors. Nightcap is its dark grey and purple; Desktop follows your desktop's light "
+                 "or dark mode and accent. What you change on Appearance stays on top of the theme.",
+         .legacy_key = "launcher.desktop_colors",
+         .legacy_values = kDesktopColors},
         Toggle("launcher.system_title_bar", "Use the system title bar",
                "Gives the launcher your desktop's title bar in place of Nightcap's own."),
         {.key = "launcher.corner_radius",

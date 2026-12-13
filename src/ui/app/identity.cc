@@ -11,6 +11,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStyleHints>
+#include <QTimer>
 
 #include <algorithm>
 #include <cstdio>
@@ -48,11 +49,22 @@ void SetAccent(QPalette& palette, const QColor& accent) {
 struct Colors {
     bool own = false;
     bool overridden = false;
+    // The desktop's colors as the launcher shows them, from the last time the system palette was in view.
+    std::optional<QPalette> desktop;
 };
 
 Colors& ColorState() {
     static Colors colors;
     return colors;
+}
+
+QPalette DesktopFrom(const QPalette& system) {
+    const std::optional<QPalette> replaced = PaletteFor(QGuiApplication::styleHints()->colorScheme(), system);
+    const QColor accent = AccentFor(system);
+    if (!replaced && accent == system.color(QPalette::Highlight)) return system;
+    QPalette palette = replaced.value_or(system);
+    SetAccent(palette, accent);
+    return palette;
 }
 
 QPalette ChosenPalette() {
@@ -61,18 +73,15 @@ QPalette ChosenPalette() {
         QGuiApplication::setPalette(QPalette());
         colors.overridden = false;
     }
+    const QPalette system = QGuiApplication::palette();
+    colors.desktop = DesktopFrom(system);
     if (colors.own) {
         colors.overridden = true;
         return NightcapPalette();
     }
-    const QPalette system = QGuiApplication::palette();
-    const std::optional<QPalette> replaced = PaletteFor(QGuiApplication::styleHints()->colorScheme(), system);
-    const QColor accent = AccentFor(system);
-    if (!replaced && accent == system.color(QPalette::Highlight)) return system;
-    QPalette palette = replaced.value_or(system);
-    SetAccent(palette, accent);
+    if (*colors.desktop == system) return system;
     colors.overridden = true;
-    return palette;
+    return *colors.desktop;
 }
 
 void ApplyColors() {
@@ -82,9 +91,32 @@ void ApplyColors() {
     QCoreApplication::sendEvent(QGuiApplication::styleHints(), &changed);
 }
 
+// A new accent reaches Qt as a ThemeChange to each window, with no color scheme change. Qt leaves a palette the
+// launcher set alone, so the colors are chosen again from the desktop's new ones; once for all the windows.
+class ThemeWatch : public QObject {
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::ThemeChange && !pending_) {
+            pending_ = true;
+            QTimer::singleShot(0, this, [this] {
+                pending_ = false;
+                ApplyColors();
+            });
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    bool pending_ = false;
+};
+
 void FollowColorScheme(QGuiApplication& application) {
     ApplyColors();
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &application, &ApplyColors);
+    application.installEventFilter(new ThemeWatch(&application));
 }
 
 }
@@ -107,7 +139,7 @@ void ChooseRenderer() {
 
 void ChooseControlsStyle() {
     // Also over the desktop's pick: Kirigami follows the style's own colors (KDE's scheme under org.kde.breeze)
-    // in place of the palette that carries Nightcap's colors and launcher.desktop_colors.
+    // in place of the palette that carries the launcher theme's colors.
     if (qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE")) return;
     QQuickStyle::setStyle(QStringLiteral("Fusion"));
 }
@@ -165,6 +197,11 @@ void UseOwnColors(bool on) {
     if (colors.own == on) return;
     colors.own = on;
     ApplyColors();
+}
+
+QPalette DesktopPalette() {
+    const Colors& colors = ColorState();
+    return colors.desktop.value_or(DesktopFrom(QGuiApplication::palette()));
 }
 
 QColor AccentFor(const QPalette& system) {

@@ -96,9 +96,26 @@ Value ConfigEditor::Stored(std::string_view key) const {
     if (setting == nullptr) return raw ? Value(*raw) : Value();
     if (!raw && !setting->legacy_key.empty()) {
         const std::optional<std::string> legacy = RawValue(setting->legacy_key);
-        if (legacy) return *legacy == "notice" || *legacy == "always";
+        if (legacy && setting->legacy_values.empty()) return *legacy == "notice" || *legacy == "always";
+        for (const Alias& alias : setting->legacy_values) {
+            if (legacy && *legacy == alias.spelling) return ParseValue(*setting, alias.value);
+        }
+    }
+    if (!raw) {
+        if (Value themed = ThemeDefault(key); !std::holds_alternative<std::monostate>(themed)) return themed;
     }
     return ParseValue(*setting, raw);
+}
+
+Value ConfigEditor::ThemeDefault(std::string_view key) const {
+    const auto found = theme_defaults_.find(key);
+    return found == theme_defaults_.end() ? Value() : found->second;
+}
+
+ChangeSet ConfigEditor::SetThemeDefaults(ThemeDefaults defaults) {
+    const Snapshot before = Rows();
+    theme_defaults_ = std::move(defaults);
+    return Diff(before);
 }
 
 Value ConfigEditor::Get(std::string_view key) const {
@@ -131,7 +148,7 @@ bool ConfigEditor::IsActive(std::string_view key) const {
 
 bool ConfigEditor::IsChanged(std::string_view key) const {
     const Setting* setting = FindSetting(key);
-    return setting != nullptr && setting->stores_value() && !SameValue(*setting, Stored(key), Value());
+    return setting != nullptr && setting->stores_value() && !SameValue(*setting, Stored(key), ThemeDefault(key));
 }
 
 ConfigEditor::Snapshot ConfigEditor::Rows() const {
@@ -166,7 +183,9 @@ ChangeSet ConfigEditor::Diff(const Snapshot& before) const {
 Result<ChangeSet> ConfigEditor::Set(std::string_view key, const Value& value) {
     const Setting* setting = FindSetting(key);
     if (setting == nullptr || !setting->stores_value()) return fail(std::string(key) + " is not a setting");
-    NIGHTCAP_TRY(edits, BuildEdits(*setting, value));
+    const Value themed = ThemeDefault(key);
+    const bool theme_value = !std::holds_alternative<std::monostate>(themed) && SameValue(*setting, value, themed);
+    NIGHTCAP_TRY(edits, BuildEdits(*setting, theme_value ? Value() : value));
     return Apply(std::move(edits));
 }
 

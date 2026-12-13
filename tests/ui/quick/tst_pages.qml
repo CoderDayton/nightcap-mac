@@ -371,6 +371,26 @@ TestCase {
             resizeTo(1040, 760)
         }
     }
+    function test_a_theme_tile_switches_the_theme() {
+        const themes = harness.backend.theme
+        boardOf("appearance")
+        for (const id of ["desktop", "nightcap"]) {
+            const tile = findChild(window.contentItem, "theme_" + id)
+            verify(tile !== null, id)
+            mouseClick(tile)
+            tryCompare(themes, "current", id)
+            verify(tile.current)
+        }
+        harness.backend.config.clearStatus()
+    }
+    // The theme's own row is hidden, so a search hit for it lights the chosen tile.
+    function test_a_search_hit_for_the_theme_flashes_the_chosen_tile() {
+        boardOf("appearance")
+        const tile = findChild(window.contentItem, "theme_" + harness.backend.theme.current)
+        verify(tile !== null)
+        window.reveal(pageIndex("appearance"), "launcher_theme", "launcher.theme")
+        tryVerify(() => tile.flashing, 2000)
+    }
     // A search hit on a page never opened before lands on its card in a wide window.
     function test_revealing_a_card_on_an_unopened_page_shows_it() {
         const fresh = createTemporaryObject(mainComponent, testCase, {width: 1600, height: 900})

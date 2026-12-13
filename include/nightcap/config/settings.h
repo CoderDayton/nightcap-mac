@@ -68,7 +68,10 @@ struct LauncherSettings {
     int corner_radius = 7;
     int window_opacity = 100;
     int text_size = 100;
+    // Read only while `theme` is empty: true picks the Desktop theme.
     bool desktop_colors = false;
+    // launcher.theme: a built-in theme's id; empty follows desktop_colors.
+    std::string theme;
 };
 
 struct AuthSettings {

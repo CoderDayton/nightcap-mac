@@ -59,6 +59,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/app_icon_controller.h
   bridge/links_controller.cc
   bridge/links_controller.h
+  bridge/theme_controller.cc
+  bridge/theme_controller.h
   bridge/record_list.cc
   bridge/record_list.h
   bridge/restart_controller.cc
@@ -144,6 +146,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/GpuCard.qml
   qml/pages/HomePage.qml
   qml/pages/AppIconCard.qml
+  qml/pages/ThemeCard.qml
   qml/pages/LinksCard.qml
   qml/pages/LayoutRow.qml
   qml/pages/LogsCard.qml

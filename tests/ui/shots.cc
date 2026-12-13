@@ -178,13 +178,13 @@ bool ShootSettings(const QString& out, const QString& theme) {
         const QString path = QStringLiteral("%1/%2-%3.png").arg(out, theme, name);
         return Save(window, path) ? QImage(path) : QImage();
     };
-    SettingItem* desktop = backend.config()->item(QStringLiteral("launcher.desktop_colors"));
-    if (desktop == nullptr || !desktop->set(true)) {
-        std::fprintf(stderr, "[shots] cannot turn on desktop colors\n");
+    ThemeController* themes = backend.theme();
+    if (!themes->choose(QStringLiteral("desktop"))) {
+        std::fprintf(stderr, "[shots] cannot choose the Desktop theme\n");
         ok = false;
     } else {
         const QImage on = shoot(QStringLiteral("desktop-colors"));
-        desktop->set(false);
+        themes->choose(QStringLiteral("nightcap"));
         const QImage off = shoot(QStringLiteral("desktop-colors-off"));
         if (on.isNull() || on == QImage(first)) {
             std::fprintf(stderr, "[shots] turning on desktop colors left the window as it was\n");

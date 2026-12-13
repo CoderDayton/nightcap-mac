@@ -94,6 +94,10 @@ bool ConfigController::Reset(SettingItem& item) {
     return Finish(&item, editor_->Reset(item.setting().key), tr("%1 reset to its default").arg(item.label()));
 }
 
+void ConfigController::SetThemeDefaults(settings::ConfigEditor::ThemeDefaults defaults) {
+    if (editor_) Apply(editor_->SetThemeDefaults(std::move(defaults)));
+}
+
 void ConfigController::flush() {
     emit flushRequested();
     for (SettingItem* item : items_) emit item->flushRequested();

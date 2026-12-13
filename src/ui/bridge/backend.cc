@@ -15,6 +15,7 @@
 #include <string_view>
 #include <utility>
 
+#include "nightcap/config/load.h"
 #include "nightcap/instance/instance_lock.h"
 #include "nightcap/instance/running_game.h"
 #include "nightcap/instance/spawn.h"
@@ -41,6 +42,8 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.fflags = settings::FFlagsFiles::In(paths.config_root());
     options.cache = {runtime::RobloxDataRoot(paths), runtime::RobloxDataLockPath(paths)};
     options.config_root = paths.config_root();
+    // Through the config loader, which checks the value as it checks every variable.
+    options.theme_override = config::LoadText(environment, "").settings.launcher.theme;
     options.logs_root = paths.logs_root();
     options.data_root = paths.data_root();
     options.server_history = session::ServerHistoryFile(paths.state_root());
@@ -122,6 +125,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
       app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)),
       links_(new LinksController(options_.links, this)),
+      theme_(new ThemeController(config_, QString::fromStdString(options_.theme_override), this)),
       pending_join_(options_.pending_join) {
     app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);
     servers_->set_thumbnail_dir(options_.thumbnails);

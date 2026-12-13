@@ -32,6 +32,7 @@
 #include "bridge/restart_controller.h"
 #include "bridge/search_index.h"
 #include "bridge/servers_controller.h"
+#include "bridge/theme_controller.h"
 #include "bridge/storage_controller.h"
 #include "bridge/updates_controller.h"
 #include "bridge/worker.h"
@@ -47,6 +48,8 @@ struct BackendOptions {
     std::filesystem::path logs_root;
     std::filesystem::path data_root;
     std::filesystem::path server_history;
+    // NIGHTCAP_LAUNCHER_THEME's theme, shown over the file's until a theme is picked; empty uses the file.
+    std::string theme_override;
     // The game's saved Roblox sign-in; empty keeps share links from joining.
     std::filesystem::path sign_in_file;
     // Place icons the server list keeps; empty shows none.
@@ -96,6 +99,7 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::AppInfo* app READ app CONSTANT)
     Q_PROPERTY(nightcap::ui::AppIconController* appIcon READ appIcon CONSTANT)
     Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
+    Q_PROPERTY(nightcap::ui::ThemeController* theme READ theme CONSTANT)
     Q_PROPERTY(nightcap::ui::Desktop* desktop READ desktop CONSTANT)
     Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY joinChanged)
     Q_PROPERTY(bool robloxWaits READ robloxWaits NOTIFY robloxWaitsChanged)
@@ -123,6 +127,7 @@ public:
     AppInfo* app() const { return app_; }
     AppIconController* appIcon() const { return app_icon_; }
     LinksController* links() const { return links_; }
+    ThemeController* theme() const { return theme_; }
     Desktop* desktop() const { return desktop_; }
     Worker* worker() { return &worker_; }
     QString status() const { return status_; }
@@ -185,6 +190,7 @@ private:
     AppInfo* app_;
     AppIconController* app_icon_;
     LinksController* links_;
+    ThemeController* theme_;
     FileWatch* watch_ = nullptr;
     FileWatch* installed_watch_ = nullptr;
     QTimer* game_watch_ = nullptr;

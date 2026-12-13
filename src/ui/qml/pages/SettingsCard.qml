@@ -26,11 +26,11 @@ Card {
                 return true
             }
         }
-        // A hidden layout row may be drawn by the card itself, in lead or trail.
+        // A hidden layout row may be drawn by the card itself, in lead or trail: a SettingRow, or any item with a
+        // rowKey and a flash().
         for (const child of [...lead.children, ...trail.children]) {
-            const row = child as SettingRow
-            if (row !== null && row.rowKey === key) {
-                row.flash()
+            if (child["rowKey"] === key && child["flash"] instanceof Function) {
+                child["flash"]()
                 return true
             }
         }

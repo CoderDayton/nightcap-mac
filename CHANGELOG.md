@@ -7,8 +7,11 @@ This file lists Nightcap Mac's releases.
 ### Launcher
 
 - **Appearance page:** the launcher's look moved out of System into its own page under Personalize: title bar,
-  desktop colors, corners, opacity and text size. Roblox's light or dark menus moved to Game as **Roblox menus**,
+  corners, opacity and text size. Roblox's light or dark menus moved to Game as **Roblox menus**,
   and the Visuals page is gone.
+- **Launcher themes:** Appearance opens with a Theme card: Nightcap or Desktop, each shown as a small picture of
+  the launcher in its colors. Desktop colors became the Desktop theme, and a launcher set to desktop colors opens on
+  it.
 - **Two columns on wide windows:** settings pages lay their cards out in two columns when the window has room, with
   both columns ending level, and go back to one column on narrow windows.
 

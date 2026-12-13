@@ -50,6 +50,9 @@ public:
     SettingItem* Find(std::string_view key) const;
     bool Set(SettingItem& item, const settings::Value& value);
     bool Reset(SettingItem& item);
+    // The theme's values for look keys left unset; shows them without saving anything. The keys this moves
+    // signal valueChanged but are not in `saved`, which lists only what reached the file.
+    void SetThemeDefaults(settings::ConfigEditor::ThemeDefaults defaults);
     void Trigger(const QString& key) { emit actionRequested(key); }
 
     Q_INVOKABLE nightcap::ui::SettingItem* item(const QString& key) const;

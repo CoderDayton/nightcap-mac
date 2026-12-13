@@ -133,18 +133,9 @@ constexpr Row kImageRows[] = {
     {.keys = At(kImageKeys, 0)}, {.keys = At(kImageKeys, 1)}, {.keys = At(kImageKeys, 2)}, {.keys = At(kImageKeys, 3)}};
 
 constexpr std::string_view kLauncherKeys[] = {
-    "launcher.open_game_directly",
-    "launcher.after_play",
-    "launcher.server_history",
-    "launcher.check_servers",
-    "launcher.remove_closed_servers",
-    "launcher.play_time",
-    "launcher.system_title_bar",
-    "launcher.corner_radius",
-    "launcher.window_opacity",
-    "launcher.desktop_colors",
-    "launcher.text_size",
-    "launcher.reopen_after_game",
+    "launcher.open_game_directly",    "launcher.after_play", "launcher.server_history",   "launcher.check_servers",
+    "launcher.remove_closed_servers", "launcher.play_time",  "launcher.system_title_bar", "launcher.corner_radius",
+    "launcher.window_opacity",        "launcher.theme",      "launcher.text_size",        "launcher.reopen_after_game",
 };
 constexpr Row kLauncherRows[] = {
     {.keys = At(kLauncherKeys, 0),
@@ -171,8 +162,7 @@ constexpr Row kLauncherRows[] = {
      .section = "Server list"}};
 constexpr Row kFrameStyleRows[] = {
     {.keys = At(kLauncherKeys, 6), .label = "System title bar", .hint = "Your desktop's, in place of Nightcap's"}};
-constexpr Row kColorRows[] = {
-    {.keys = At(kLauncherKeys, 9), .label = "Desktop colors", .hint = "Your desktop's mode and accent"}};
+constexpr Row kLauncherThemeRows[] = {{.keys = At(kLauncherKeys, 9), .label = "Theme"}};
 constexpr Row kSurfaceRows[] = {
     {.keys = At(kLauncherKeys, 7), .label = "Corners", .unit = "px", .zero_label = "Square"},
     {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%"}};
@@ -236,8 +226,13 @@ constexpr Group kGame[] = {
     {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location",
      kPlain, "Overlays"}};
 constexpr Group kAppearance[] = {
+    {"launcher_theme",
+     "Theme",
+     "The launcher's colors; what you change below stays on top of it",
+     kLauncherThemeRows,
+     {},
+     GroupKind::kThemes},
     {"frame", "Window", "The launcher's title bar", kFrameStyleRows},
-    {"colors", "Colors", "Nightcap's dark grey and purple, or your desktop's", kColorRows},
     {"surface", "Surface", "Corners, and how much of the desktop shows through", kSurfaceRows},
     {"launcher_text", "Text", "The size of the launcher's text and controls", kTextSizeRows}};
 constexpr Group kSounds[] = {
