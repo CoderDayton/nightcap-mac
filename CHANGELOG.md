@@ -2,6 +2,13 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.2.3 - unreleased
+
+### Input
+
+- **The cursor holds still in shift lock and right-click drags (X11):** a cursor left visible while the camera
+  turns, such as the System cursor arrow or Roblox's shift lock ring, no longer drifts and snaps back to its spot.
+
 ## 0.2.2 - 2026-12-12
 
 Roblox posted [a reminder about third-party apps, launchers and

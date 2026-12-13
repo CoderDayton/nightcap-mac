@@ -515,6 +515,7 @@ void ReleaseGameOwners(Host& host) {
     if (host.ime != nullptr) host.ime->Close();
     host.ime.reset();
     host.ime_sink.reset();
+    if (mouse != nullptr && mouse->x11) mouse->x11->Release();
     if (mouse != nullptr && !mouse->grab.Shutdown()) {
         std::fprintf(stderr, "  [input] SDL pointer capture shutdown failed\n");
     }
@@ -832,7 +833,11 @@ bool DispatchEvents() {
     if (mouse != nullptr) SendRecenter(host, *mouse);
     if (mouse != nullptr) mouse->grab.Pin();
     if (mouse != nullptr && mouse->x11) {
-        if (const std::optional<WindowPoint> at = mouse->grab.HeldAt()) mouse->x11->Hold(*at);
+        if (const std::optional<WindowPoint> at = mouse->grab.HeldAt()) {
+            mouse->x11->Hold(*at);
+        } else {
+            mouse->x11->Release();
+        }
     }
     if (host.wanted_fullscreen && SDL_GetTicksNS() - host.wanted_since_ns >= kFullscreenSettleNs) {
         host.wanted_fullscreen.reset();
