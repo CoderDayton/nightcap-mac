@@ -57,7 +57,7 @@ inline constexpr int kMinimumTextSize = 80;
 inline constexpr int kMaximumTextSize = 160;
 // launcher.background_dim: how solid the launcher's own background is over the picture, in percent; background_blur
 // in pixels.
-inline constexpr int kMaximumBackgroundDim = 90;
+inline constexpr int kMaximumBackgroundDim = 95;
 inline constexpr int kMaximumBackgroundBlur = 40;
 
 enum class LauncherBackground { kNone, kPicture };

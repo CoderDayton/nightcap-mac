@@ -112,6 +112,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/EmptyState.qml
   qml/components/Field.qml
   qml/components/FileControl.qml
+  qml/components/PictureControl.qml
   qml/components/DockButton.qml
   qml/components/FooterBar.qml
   qml/components/Keycap.qml

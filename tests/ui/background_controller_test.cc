@@ -160,6 +160,57 @@ TEST(BackgroundPrepare, BlurKeepsAQuarterOfTheSizeForTheRendererToScaleUp) {
     EXPECT_LT(qGray(soft.pixel(2, 12)), 40);
 }
 
+// How wide a black-to-white edge spreads, in pixels of the area the picture is drawn into.
+int EdgeSpread(const QImage& image, int target_width) {
+    int soft = 0;
+    for (int x = 0; x < image.width(); ++x) {
+        const int gray = qGray(image.pixel(x, image.height() / 2));
+        if (gray > 12 && gray < 243) ++soft;
+    }
+    return soft * target_width / image.width();
+}
+
+// Blur is about that many pixels of the drawn picture: a little stays a little.
+TEST(BackgroundPrepare, ALowBlurOnlySoftensThePicture) {
+    QImage split(200, 100, QImage::Format_RGB32);
+    split.fill(Qt::black);
+    for (int y = 0; y < 100; ++y) {
+        for (int x = 100; x < 200; ++x) split.setPixel(x, y, qRgb(255, 255, 255));
+    }
+    const QImage one = PrepareBackground(split, QSize(200, 100), config::BackgroundFit::kFill, 1);
+    EXPECT_EQ(one.size(), QSize(100, 50));
+    EXPECT_LE(EdgeSpread(one, 200), 8);
+    const QImage two = PrepareBackground(split, QSize(200, 100), config::BackgroundFit::kFill, 2);
+    EXPECT_LE(EdgeSpread(two, 200), 16);
+    // More blur never spreads less.
+    int last = 0;
+    for (int blur = 1; blur <= 40; ++blur) {
+        const int spread =
+            EdgeSpread(PrepareBackground(split, QSize(200, 100), config::BackgroundFit::kFill, blur), 200);
+        EXPECT_GE(spread + 4, last) << blur;
+        last = std::max(last, spread);
+    }
+}
+
+// Every frame of an animation is prepared, so it keeps the quarter-size copy whatever the blur: no more work per
+// frame than a strong blur. A still picture is prepared once and gets the finer half-size copy.
+TEST(BackgroundPrepare, AnAnimationsFramesKeepTheQuarterSizeCopy) {
+    QImage split(200, 100, QImage::Format_RGB32);
+    split.fill(Qt::black);
+    for (int y = 0; y < 100; ++y) {
+        for (int x = 100; x < 200; ++x) split.setPixel(x, y, qRgb(255, 255, 255));
+    }
+    for (const int blur : {1, 4, 7}) {
+        EXPECT_EQ(PrepareBackground(split, QSize(200, 100), config::BackgroundFit::kFill, blur, true).size(),
+                  QSize(50, 25))
+            << blur;
+        EXPECT_EQ(PrepareBackground(split, QSize(200, 100), config::BackgroundFit::kFill, blur).size(), QSize(100, 50))
+            << blur;
+    }
+    // Still softer at a low blur than a quarter copy blurred on top.
+    EXPECT_LT(EdgeSpread(PrepareBackground(split, QSize(200, 100), config::BackgroundFit::kFill, 1, true), 200), 16);
+}
+
 TEST(BackgroundPrepare, FillCropsToTheAreaAndFitKeepsTheWholePicture) {
     QImage wide(400, 100, QImage::Format_RGB32);
     wide.fill(Qt::green);

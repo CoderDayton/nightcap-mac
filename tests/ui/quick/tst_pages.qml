@@ -484,6 +484,40 @@ TestCase {
             harness.backend.config.clearStatus()
         }
     }
+    // The control a setting's row shows.
+    function controlFor(item: Item, key: string): Item {
+        if (item.setting !== undefined && item.setting !== null && item.setting.key === key && item.item !== undefined)
+            return item
+        for (const child of item.children) {
+            const found = controlFor(child, key)
+            if (found !== null)
+                return found
+        }
+        return null
+    }
+    // The picture is one button the width of the card's other controls, named by its file.
+    function test_the_picture_row_lines_up_with_the_cards_other_controls() {
+        boardOf("appearance")
+        const path = harness.picture()
+        try {
+            verify(harness.item("launcher.background_file").set(path))
+            verify(harness.item("launcher.background").set("picture"))
+            let button = null
+            tryVerify(() => (button = findChild(window.contentItem, "pictureButton")) !== null && button.visible, 3000)
+            const fit = controlFor(window.contentItem, "launcher.background_fit")
+            verify(fit !== null)
+            tryVerify(() => {
+                const ours = button.parent.mapToItem(window.contentItem, 0, 0)
+                const theirs = fit.mapToItem(window.contentItem, 0, 0)
+                return Math.abs(ours.x - theirs.x) < 1 && Math.abs(button.parent.width - fit.width) < 1
+            }, 2000)
+            compare(button.text, path.split("/").pop())
+        } finally {
+            harness.item("launcher.background").set("none")
+            harness.item("launcher.background_file").set("")
+            harness.backend.config.clearStatus()
+        }
+    }
     function test_a_missing_picture_says_why_on_its_card() {
         boardOf("appearance")
         const note = findChild(window.contentItem, "backgroundProblem")

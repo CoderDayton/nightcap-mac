@@ -444,7 +444,7 @@ std::vector<Setting> Rows() {
              "front, and never while the game runs.",
              kBackgrounds),
         {.key = "launcher.background_file",
-         .control = Control::kFile,
+         .control = Control::kPicture,
          .label = "Picture",
          .help = "PNG, JPEG, WebP or GIF. GIFs and animated WebPs play at up to 30 frames a second.",
          .active_when_any = kShowsPicture,

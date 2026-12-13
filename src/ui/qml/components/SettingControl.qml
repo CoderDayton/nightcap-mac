@@ -15,7 +15,7 @@ Loader {
     property string zeroLabel: ""
     readonly property list<Component> kinds: [
         toggle, combo, combo, frameRate, number, text, secret, file, combo, text, action, choiceOrFile, slider,
-        presetSlider
+        presetSlider, picture
     ]
     readonly property bool typed: control.setting.kind === SettingItem.Text || control.setting.kind === SettingItem.Secret
         || control.setting.kind === SettingItem.File || control.setting.kind === SettingItem.HostPort
@@ -227,6 +227,14 @@ Loader {
             item: control.setting
             label: control.label
             placeholder: control.placeholder
+        }
+    }
+    Component {
+        id: picture
+
+        PictureControl {
+            item: control.setting
+            label: control.label
         }
     }
     Component {

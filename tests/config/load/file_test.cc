@@ -424,6 +424,13 @@ TEST(ConfigLoadTest, TheOldKeyringSwitchIsIgnored) {
     EXPECT_TRUE(on.settings.auth.keyring);
 }
 
+TEST(ConfigLoadTest, TheBackgroundDimGoesUpTo95) {
+    const LoadResult most = Text("launcher:\n  background_dim: 95\n");
+    ASSERT_TRUE(Clean(most)) << Why(most);
+    EXPECT_EQ(most.settings.launcher.background_dim, 95);
+    EXPECT_FALSE(Clean(Text("launcher:\n  background_dim: 96\n")));
+}
+
 TEST(ConfigLoadTest, TheLauncherAccentIsAColorOrEmpty) {
     const LoadResult chosen = Text("launcher:\n  accent: \"#4FA3d9\"\n");
     ASSERT_TRUE(Clean(chosen)) << Why(chosen);

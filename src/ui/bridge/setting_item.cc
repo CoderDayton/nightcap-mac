@@ -3,6 +3,7 @@
 
 #include "bridge/setting_item.h"
 
+#include <QFileInfo>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -36,6 +37,7 @@ SettingItem::Kind KindOf(const Setting& setting) {
     case Control::kText: return SettingItem::Text;
     case Control::kSecret: return SettingItem::Secret;
     case Control::kFile: return SettingItem::File;
+    case Control::kPicture: return SettingItem::Picture;
     case Control::kChoiceOrFile: return SettingItem::ChoiceOrFile;
     case Control::kDevice: return SettingItem::Device;
     case Control::kHostPort: return SettingItem::HostPort;
@@ -71,6 +73,12 @@ bool SettingItem::switchable() const {
 }
 QString SettingItem::inactiveReason() const { return ToQString(setting_.inactive_reason); }
 QString SettingItem::fileFilter() const { return ToQString(setting_.file_filter); }
+
+bool SettingItem::present() const {
+    if (kind_ != File && kind_ != Picture) return false;
+    const QString path = value().toString();
+    return !path.isEmpty() && QFileInfo(path).isFile();
+}
 
 QVariantList SettingItem::choices() const {
     if (kind_ == Device && !device_choices_.isEmpty()) return device_choices_;

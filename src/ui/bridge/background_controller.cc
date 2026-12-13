@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 #include "bridge/config_controller.h"
@@ -67,7 +68,7 @@ QString Named(const QString& file) { return QFileInfo(file).fileName(); }
 
 }
 
-QImage PrepareBackground(const QImage& source, QSize target, config::BackgroundFit fit, int blur) {
+QImage PrepareBackground(const QImage& source, QSize target, config::BackgroundFit fit, int blur, bool every_frame) {
     if (source.isNull() || target.isEmpty()) return {};
     QImage picture = source;
     if (fit == config::BackgroundFit::kFill) {
@@ -79,16 +80,21 @@ QImage PrepareBackground(const QImage& source, QSize target, config::BackgroundF
     if (size.width() > target.width() || size.height() > target.height()) {
         size = size.scaled(target, Qt::KeepAspectRatio);
     }
-    if (blur > 0) size = QSize(std::max(1, size.width() / 4), std::max(1, size.height() / 4));
+    // A smaller copy loses no more detail than the blur hides: half for a light blur, a quarter for a strong one.
+    const int shrink = blur <= 0 ? 1 : blur < 8 && !every_frame ? 2 : 4;
+    if (shrink > 1) size = QSize(std::max(1, size.width() / shrink), std::max(1, size.height() / shrink));
     QImage out = picture.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                      .convertToFormat(QImage::Format_ARGB32_Premultiplied);
     if (blur > 0) {
-        // `blur` is measured against the area drawn into; the quarter-size copy needs a quarter of it.
+        // `blur` is about the softness in pixels of the area drawn into; the copy needs it in its own pixels.
         const int drawn = fit == config::BackgroundFit::kFill
                               ? target.width()
                               : picture.size().scaled(target, Qt::KeepAspectRatio).width();
-        const int radius = std::max(1, blur * size.width() / std::max(1, drawn));
-        Blur(out, std::max(1, radius));
+        const double spread = static_cast<double>(blur) * size.width() / std::max(1, drawn);
+        // Three box passes of radius r soften like a gaussian of sigma sqrt(r(r+1)). Below one, the smaller
+        // copy alone is soft enough.
+        const auto radius = static_cast<int>(std::lround((std::sqrt(1 + 4 * spread * spread) - 1) / 2));
+        if (radius > 0) Blur(out, radius);
     }
     return out;
 }
@@ -219,7 +225,7 @@ void BackgroundController::Load() {
 
 void BackgroundController::Prepare() {
     if (source_.isNull()) return;
-    Show(PrepareBackground(source_, size_, fit_, blur_));
+    Show(PrepareBackground(source_, size_, fit_, blur_, animated()));
 }
 
 void BackgroundController::Show(QImage frame) {

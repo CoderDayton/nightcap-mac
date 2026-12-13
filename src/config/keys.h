@@ -105,7 +105,7 @@ inline constexpr Whole kServerHistory{kMinimumServerHistory, kMaximumServerHisto
 inline constexpr Whole kCornerRadius{0, kMaximumCornerRadius, "a whole number of pixels from 0 to 20"};
 inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage from 50 to 100"};
 inline constexpr Whole kTextSize{kMinimumTextSize, kMaximumTextSize, "a percentage from 80 to 160"};
-inline constexpr Whole kBackgroundDim{0, kMaximumBackgroundDim, "a percentage from 0 to 90"};
+inline constexpr Whole kBackgroundDim{0, kMaximumBackgroundDim, "a percentage from 0 to 95"};
 inline constexpr Whole kBackgroundBlur{0, kMaximumBackgroundBlur, "a whole number of pixels from 0 to 40"};
 inline constexpr Whole kCpuCores{0, kMaximumCpuCores, "a whole number from 0 to 1024"};
 
@@ -296,7 +296,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.background_fit", "fill", true,
      "fill covers the page area and crops the picture; fit shows all of it\n(default: fill)."},
     {"launcher.background_dim", "70", true,
-     "How strongly the launcher's own background covers the picture, 0 to 90\npercent (default: 70)."},
+     "How strongly the launcher's own background covers the picture, 0 to 95\npercent (default: 70)."},
     {"launcher.background_blur", "0", true, "Blurs the picture, 0 to 40 pixels (default: 0)."},
     {"auth.keyring", "false", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "

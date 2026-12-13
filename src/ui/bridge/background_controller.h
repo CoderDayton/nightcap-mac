@@ -22,10 +22,12 @@ namespace nightcap::ui {
 
 class ConfigController;
 
-// The picture behind the launcher, scaled and blurred for the size it is drawn at. Blur keeps a quarter of `target`
-// per side, which the renderer scales up; nothing is ever scaled up here. Dim is not applied: the window lays its own
-// background over the picture at that strength.
-QImage PrepareBackground(const QImage& source, QSize target, config::BackgroundFit fit, int blur);
+// The picture behind the launcher, scaled and blurred for the size it is drawn at. Blur keeps half of `target` per
+// side below 8 pixels and a quarter from 8, which the renderer scales up; nothing is ever scaled up here.
+// `every_frame`, for an animation's frames, keeps the quarter at any blur, so no frame costs more than a strong
+// blur's. Dim is not applied: the window lays its own background over the picture at that strength.
+QImage PrepareBackground(const QImage& source, QSize target, config::BackgroundFit fit, int blur,
+                         bool every_frame = false);
 
 // Reads launcher.background*: a still picture is read on a worker thread and prepared once per size or setting; an
 // animation steps on a timer, at most 30 frames a second and only while `playing`. Stopped, it holds its frame and

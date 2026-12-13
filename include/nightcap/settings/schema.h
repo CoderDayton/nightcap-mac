@@ -35,6 +35,8 @@ enum class Control {
     kText,
     kSecret,
     kFile,
+    // A file that is a picture: chosen from a dialog and shown by name and thumbnail, not typed.
+    kPicture,
     kChoiceOrFile,
     kDevice,
     kHostPort,

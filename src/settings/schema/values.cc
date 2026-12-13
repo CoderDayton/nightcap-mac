@@ -86,6 +86,7 @@ Value ParseValue(const Setting& setting, std::optional<std::string_view> text) {
         if (const auto rate = config::ParseFrameRateLimit(*text)) return *rate;
         break;
     case Control::kFile:
+    case Control::kPicture:
         if (!text->empty()) return std::filesystem::path(*text);
         break;
     default: break;
