@@ -137,6 +137,9 @@ constexpr std::string_view kLauncherKeys[] = {
     "launcher.remove_closed_servers", "launcher.play_time",  "launcher.system_title_bar", "launcher.corner_radius",
     "launcher.window_opacity",        "launcher.theme",      "launcher.text_size",        "launcher.reopen_after_game",
 };
+constexpr std::string_view kBackgroundKeys[] = {
+    "launcher.background", "launcher.background_file", "launcher.background_fit", "launcher.background_dim",
+    "launcher.background_blur"};
 constexpr Row kLauncherRows[] = {
     {.keys = At(kLauncherKeys, 0),
      .label = "Skip the launcher",
@@ -163,6 +166,12 @@ constexpr Row kLauncherRows[] = {
 constexpr Row kFrameStyleRows[] = {
     {.keys = At(kLauncherKeys, 6), .label = "System title bar", .hint = "Your desktop's, in place of Nightcap's"}};
 constexpr Row kLauncherThemeRows[] = {{.keys = At(kLauncherKeys, 9), .label = "Theme"}};
+constexpr Row kBackgroundRows[] = {
+    {.keys = At(kBackgroundKeys, 0), .label = "Show"},
+    {.keys = At(kBackgroundKeys, 1), .label = "Picture"},
+    {.keys = At(kBackgroundKeys, 2), .label = "Fit"},
+    {.keys = At(kBackgroundKeys, 3), .label = "Dim", .unit = "%", .zero_label = "Off"},
+    {.keys = At(kBackgroundKeys, 4), .label = "Blur", .unit = "px", .zero_label = "Off"}};
 constexpr Row kSurfaceRows[] = {
     {.keys = At(kLauncherKeys, 7), .label = "Corners", .unit = "px", .zero_label = "Square"},
     {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%"}};
@@ -232,6 +241,12 @@ constexpr Group kAppearance[] = {
      kLauncherThemeRows,
      {},
      GroupKind::kThemes},
+    {"launcher_background",
+     "Background",
+     "A picture under the launcher's own colors; it moves only while the launcher is in front",
+     kBackgroundRows,
+     {},
+     GroupKind::kBackground},
     {"frame", "Window", "The launcher's title bar", kFrameStyleRows},
     {"surface", "Surface", "Corners, and how much of the desktop shows through", kSurfaceRows},
     {"launcher_text", "Text", "The size of the launcher's text and controls", kTextSizeRows}};

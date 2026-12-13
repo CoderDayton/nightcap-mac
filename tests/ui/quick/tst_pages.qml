@@ -383,6 +383,49 @@ TestCase {
         }
         harness.backend.config.clearStatus()
     }
+    // The picture shows behind the pages, which turn see-through over it; it moves only while the window is in front.
+    function test_a_picture_background_shows_behind_the_pages() {
+        const backdrop = findChild(window.contentItem, "backdrop")
+        verify(backdrop !== null)
+        verify(!backdrop.visible)
+        const background = harness.backend.background
+        const path = harness.picture()
+        verify(path !== "")
+        try {
+            verify(harness.item("launcher.background_file").set(path))
+            verify(harness.item("launcher.background").set("picture"))
+            tryVerify(() => backdrop.visible, 3000)
+            compare(background.problem, "")
+            // Behind the whole window, the sidebar and dock tinting it rather than hiding it.
+            compare(backdrop.width, window.width)
+            compare(backdrop.height, window.height)
+            const bar = findChild(window.contentItem, "sideBar")
+            verify(bar.fill < 1)
+            compare(background.playing, window.active && !harness.backend.restart.running)
+        } finally {
+            harness.item("launcher.background").set("none")
+            harness.item("launcher.background_file").set("")
+            tryVerify(() => !backdrop.visible, 3000)
+            harness.backend.config.clearStatus()
+        }
+    }
+    function test_a_missing_picture_says_why_on_its_card() {
+        boardOf("appearance")
+        const note = findChild(window.contentItem, "backgroundProblem")
+        verify(note !== null)
+        try {
+            verify(harness.item("launcher.background_file").set("/nonexistent/wallpaper.png"))
+            verify(harness.item("launcher.background").set("picture"))
+            tryVerify(() => note.visible, 3000)
+            verify(note.text.indexOf("wallpaper.png") >= 0)
+        } finally {
+            harness.item("launcher.background").set("none")
+            harness.item("launcher.background_file").set("")
+            tryVerify(() => !note.visible, 3000)
+            harness.backend.config.clearStatus()
+        }
+    }
+
     // The theme's own row is hidden, so a search hit for it lights the chosen tile.
     function test_a_search_hit_for_the_theme_flashes_the_chosen_tile() {
         boardOf("appearance")
@@ -530,6 +573,9 @@ TestCase {
         verify(banner !== null)
         verify(!banner.visible)
         const logo = findChild(window.contentItem, "logo")
+        // A status an earlier test cleared may still be folding away, and its last sliver moves Home.
+        const strip = findChild(window.contentItem, "statusStrip")
+        tryVerify(() => strip.height === 0, 2000)
         const before = logo.mapToItem(window.contentItem, 0, 0)
         harness.offerNightcap("9.9.9", true)
         tryVerify(() => banner.visible, 5000)

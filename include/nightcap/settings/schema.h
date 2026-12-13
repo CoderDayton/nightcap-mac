@@ -99,6 +99,8 @@ struct Setting {
     // How `legacy_key`'s values read as this setting's, while this one is unset; a value not listed reads as
     // unset. Without it, "notice" or "always" reads as true and anything else as false.
     std::span<const Alias> legacy_values{};
+    // A file setting's picker filter, as Qt writes one: "Pictures (*.png *.jpg)". Empty offers every file.
+    std::string_view file_filter{};
 
     bool stores_value() const { return control != Control::kAction; }
 };

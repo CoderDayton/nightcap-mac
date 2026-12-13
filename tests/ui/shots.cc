@@ -7,6 +7,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QLinearGradient>
+#include <QRadialGradient>
 #include <QPainter>
 #include <QPalette>
 #include <QQmlApplicationEngine>
@@ -129,6 +130,53 @@ bool ShootPopups(Backend& backend, QQuickWindow* window, const QString& out, con
     return ok;
 }
 
+// Appearance over a picture, dimmed and then blurred, back to no background after.
+bool ShootBackground(Backend& backend, QQuickWindow* window, const std::filesystem::path& root,
+                     const std::function<QImage(const QString&)>& shoot) {
+    QImage picture(1600, 900, QImage::Format_RGB32);
+    QPainter painter(&picture);
+    // Soft throughout, so the shots show the background's treatment rather than edges in the picture.
+    QLinearGradient sky(0, 0, 1600, 900);
+    sky.setColorAt(0, QColor(232, 120, 60));
+    sky.setColorAt(1, QColor(30, 110, 130));
+    painter.fillRect(picture.rect(), sky);
+    QRadialGradient glow(QPointF(1150, 260), 420);
+    glow.setColorAt(0, QColor(250, 220, 120, 230));
+    glow.setColorAt(1, QColor(250, 220, 120, 0));
+    painter.fillRect(picture.rect(), glow);
+    painter.end();
+    const QString file = QString::fromStdString((root / "backdrop.png").string());
+    if (!picture.save(file)) return false;
+    int appearance = 0;
+    for (int page = 0; page < backend.pages()->count(); ++page) {
+        if (backend.pages()->value(page, QStringLiteral("pageId")).toString() == QLatin1String("appearance")) {
+            appearance = page;
+        }
+    }
+    window->setProperty("page", appearance);
+    ConfigController* config = backend.config();
+    const auto set = [config](const char* key, const QVariant& value) {
+        SettingItem* item = config->item(QString::fromLatin1(key));
+        return item != nullptr && item->set(value);
+    };
+    bool ok = set("launcher.background_file", file) && set("launcher.background", QStringLiteral("picture"));
+    ok = ok && QTest::qWaitFor([&backend] { return backend.background()->shown(); }, 5000);
+    if (!ok) std::fprintf(stderr, "[shots] the background picture never showed\n");
+    ok = !shoot(QStringLiteral("background")).isNull() && ok;
+    QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QStringLiteral("home")));
+    ok = !shoot(QStringLiteral("background-home")).isNull() && ok;
+    QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QString()));
+    ok = set("launcher.background_blur", 16) && ok;
+    QTest::qWait(300);
+    ok = !shoot(QStringLiteral("background-blur")).isNull() && ok;
+    set("launcher.background_blur", 0);
+    set("launcher.background", QStringLiteral("none"));
+    set("launcher.background_file", QString());
+    QTest::qWait(300);
+    window->setProperty("page", 0);
+    return ok;
+}
+
 bool ShootSettings(const QString& out, const QString& theme) {
     test_support::ScratchDir scratch;
     SeedSettings(scratch.path());
@@ -195,6 +243,7 @@ bool ShootSettings(const QString& out, const QString& theme) {
             ok = false;
         }
     }
+    ok = ShootBackground(backend, window, scratch.path(), shoot) && ok;
     return ShootPopups(backend, window, out, theme) && ok;
 }
 

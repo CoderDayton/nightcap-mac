@@ -42,6 +42,13 @@ QQC2.ApplicationWindow {
         return item === null ? 1 : Math.max(0.5, Math.min(1, item.number / 100))
     }
 
+    // How solid the page area, sidebar and dock are. Over a picture they lay the launcher's own background on it at
+    // launcher.background_dim, so the window keeps its look with the picture showing through.
+    readonly property real panelFill: {
+        const dim = window.ready ? window.backend.config.item("launcher.background_dim") : null
+        return backdrop.visible && dim !== null ? window.fill * dim.number / 100 : window.fill
+    }
+
     Binding {
         target: Style
         property: "textSize"
@@ -243,13 +250,50 @@ QQC2.ApplicationWindow {
         }
     }
 
+    // An animated background moves only while the launcher is in front and the game isn't running.
+    Binding {
+        target: window.backend.background
+        property: "playing"
+        value: window.active && window.visibility !== Window.Minimized && window.visibility !== Window.Hidden
+            && !window.backend.restart.running && !window.backend.launch.starting
+    }
+    Binding {
+        target: Style
+        property: "overPicture"
+        value: backdrop.visible
+    }
+    // Cards over a picture end up halfway between the page's strength and solid, so the picture shows slightly through
+    // them and their text keeps its contrast. They lie on the page layer, so their own opacity is what remains.
+    Binding {
+        target: Style
+        property: "surface"
+        value: {
+            const page = window.panelFill
+            const card = (page + window.fill) / 2
+            return page < 1 ? (card - page) / (1 - page) : 1
+        }
+    }
+
+    // A chosen picture lies behind the whole window, under the launcher's own background.
+    Backdrop {
+        id: backdrop
+
+        objectName: "backdrop"
+        anchors.fill: parent
+        visible: window.backend.background.shown
+        controller: window.backend.background
+        radius: window.cornerRadius
+        opacity: window.fill
+    }
     // The page area's background. The sidebar and dock draw their own, so none stack when see-through.
     Rectangle {
+        id: pageArea
+
         anchors.fill: parent
         anchors.leftMargin: sideBar.width
         anchors.bottomMargin: dock.height
         topRightRadius: window.cornerRadius
-        color: Qt.alpha(Kirigami.Theme.backgroundColor, window.fill)
+        color: Qt.alpha(Kirigami.Theme.backgroundColor, window.panelFill)
     }
     ColumnLayout {
         anchors.fill: parent
@@ -265,7 +309,7 @@ QQC2.ApplicationWindow {
 
                 objectName: "sideBar"
                 Layout.fillHeight: true
-                fill: window.fill
+                fill: window.panelFill
                 topLeftRadius: window.cornerRadius
                 pages: window.backend.pages
                 iconSource: window.backend.appIcon.source
@@ -357,6 +401,7 @@ QQC2.ApplicationWindow {
                     }
                 }
                 StatusStrip {
+                    objectName: "statusStrip"
                     Layout.fillWidth: true
                     backend: window.backend
                 }
@@ -370,7 +415,7 @@ QQC2.ApplicationWindow {
             backend: window.backend
             narrow: window.width < Style.px(820)
             home: window.view === "home"
-            fill: window.fill
+            fill: window.panelFill
             bottomLeftRadius: window.cornerRadius
             bottomRightRadius: window.cornerRadius
             onOpenUpdates: window.revealCard("updates")

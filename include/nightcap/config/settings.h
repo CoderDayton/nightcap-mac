@@ -55,6 +55,13 @@ inline constexpr int kMinimumWindowOpacity = 50;
 // launcher.text_size in percent, on top of the size the launcher picks for the screen.
 inline constexpr int kMinimumTextSize = 80;
 inline constexpr int kMaximumTextSize = 160;
+// launcher.background_dim: how solid the launcher's own background is over the picture, in percent; background_blur
+// in pixels.
+inline constexpr int kMaximumBackgroundDim = 90;
+inline constexpr int kMaximumBackgroundBlur = 40;
+
+enum class LauncherBackground { kNone, kPicture };
+enum class BackgroundFit { kFill, kFit };
 
 struct LauncherSettings {
     bool open_game_directly = false;
@@ -72,6 +79,12 @@ struct LauncherSettings {
     bool desktop_colors = false;
     // launcher.theme: a built-in theme's id; empty follows desktop_colors.
     std::string theme;
+    LauncherBackground background = LauncherBackground::kNone;
+    // A still or animated picture: PNG, JPEG, WebP or GIF.
+    std::optional<std::filesystem::path> background_file;
+    BackgroundFit background_fit = BackgroundFit::kFill;
+    int background_dim = 70;
+    int background_blur = 0;
 };
 
 struct AuthSettings {

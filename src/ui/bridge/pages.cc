@@ -22,6 +22,7 @@ QString KindName(settings::GroupKind kind) {
     case settings::GroupKind::kAppIcon: return QStringLiteral("app_icon");
     case settings::GroupKind::kLinks: return QStringLiteral("links");
     case settings::GroupKind::kThemes: return QStringLiteral("themes");
+    case settings::GroupKind::kBackground: return QStringLiteral("background");
     }
     return QStringLiteral("settings");
 }

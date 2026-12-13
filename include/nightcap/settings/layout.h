@@ -35,6 +35,7 @@ enum class GroupKind {
     kAppIcon,
     kLinks,
     kThemes,
+    kBackground,
 };
 
 struct Group {

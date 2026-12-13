@@ -33,6 +33,9 @@ constexpr Check kKeepsSharpening[] = {
 constexpr Check kNoUpscaler[] = {{"graphics.upscaler", Test::kEqual, ""}};
 constexpr Check kOwnTitleBar[] = {{"launcher.system_title_bar", Test::kOff, ""}};
 constexpr Check kLeavesAfterPlay[] = {{"launcher.after_play", Test::kNotEqual, "keep"}};
+constexpr Check kShowsPicture[] = {{"launcher.background", Test::kEqual, "picture"}};
+constexpr Choice kBackgrounds[] = {{"none", "None"}, {"picture", "Picture"}};
+constexpr Choice kBackgroundFits[] = {{"fill", "Fill"}, {"fit", "Fit"}};
 constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"smaa", "SMAA"}, {"taa", "TAA"}};
 // FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
 constexpr Choice kRenderScales[] = {
@@ -431,6 +434,38 @@ std::vector<Setting> Rows() {
                  "or dark mode and accent. What you change on Appearance stays on top of the theme.",
          .legacy_key = "launcher.desktop_colors",
          .legacy_values = kDesktopColors},
+        Pick("launcher.background", "Background",
+             "A picture under the launcher's own background. Animated pictures move only while the launcher is in "
+             "front, and never while the game runs.",
+             kBackgrounds),
+        {.key = "launcher.background_file",
+         .control = Control::kFile,
+         .label = "Picture",
+         .help = "PNG, JPEG, WebP or GIF. GIFs and animated WebPs play at up to 30 frames a second.",
+         .active_when_any = kShowsPicture,
+         .inactive_reason = "Needs the Picture background",
+         .file_filter = "Pictures (*.png *.jpg *.jpeg *.webp *.gif)"},
+        {.key = "launcher.background_fit",
+         .control = Control::kChoice,
+         .label = "Fit",
+         .help = "Fill covers the page area and crops the picture; Fit shows all of it.",
+         .choices = kBackgroundFits,
+         .active_when_any = kShowsPicture,
+         .inactive_reason = "Needs the Picture background"},
+        {.key = "launcher.background_dim",
+         .control = Control::kSlider,
+         .label = "Dim",
+         .help =
+             "How strongly the launcher's own background covers the picture. Higher keeps the launcher's look; lower "
+             "shows more of the picture.",
+         .active_when_any = kShowsPicture,
+         .inactive_reason = "Needs the Picture background"},
+        {.key = "launcher.background_blur",
+         .control = Control::kSlider,
+         .label = "Blur",
+         .help = "Softens the picture behind the cards.",
+         .active_when_any = kShowsPicture,
+         .inactive_reason = "Needs the Picture background"},
         Toggle("launcher.system_title_bar", "Use the system title bar",
                "Gives the launcher your desktop's title bar in place of Nightcap's own."),
         {.key = "launcher.corner_radius",

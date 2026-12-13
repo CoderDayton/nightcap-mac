@@ -34,6 +34,8 @@ public:
     Q_INVOKABLE QStringList unnamed(QQuickItem* root) const;
     Q_INVOKABLE QString nameOf(QQuickItem* item) const;
     Q_INVOKABLE void settle() const;
+    // A solid orange PNG in the scratch folder, for a background.
+    Q_INVOKABLE QString picture() const;
     // A stand-in updater answers Nightcap's check: `latest`, which the Fedora package can't install by itself.
     Q_INVOKABLE void offerNightcap(const QString& latest, bool newer);
     Q_INVOKABLE void failNightcapCheck();

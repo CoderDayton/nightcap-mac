@@ -128,6 +128,17 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
     EXPECT_EQ(theme.group, &theme.page->groups.front());
     EXPECT_EQ(theme.group->kind, GroupKind::kThemes);
     EXPECT_EQ(FindPlacement("launcher.desktop_colors").page, nullptr);
+    // The background follows the theme, in one card that also says why a picture can't be shown.
+    on("appearance", {"launcher.background", "launcher.background_file", "launcher.background_fit",
+                      "launcher.background_dim", "launcher.background_blur"});
+    const Placement background = FindPlacement("launcher.background");
+    EXPECT_EQ(background.group, &background.page->groups[1]);
+    EXPECT_EQ(background.group->kind, GroupKind::kBackground);
+    for (const char* key :
+         {"launcher.background_file", "launcher.background_fit", "launcher.background_dim",
+          "launcher.background_blur"}) {
+        EXPECT_EQ(FindPlacement(key).group, background.group) << key;
+    }
     const Placement strength = FindPlacement("graphics.bloom");
     const Placement threshold = FindPlacement("graphics.bloom_threshold");
     EXPECT_EQ(strength.group, threshold.group);
@@ -330,6 +341,11 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "launcher.window_opacity",
                         "launcher.text_size",
                         "launcher.theme",
+                        "launcher.background",
+                        "launcher.background_file",
+                        "launcher.background_fit",
+                        "launcher.background_dim",
+                        "launcher.background_blur",
                         "launcher.reopen_after_game",
                         "input.system_cursor",
                         "input.controller_deadzone",

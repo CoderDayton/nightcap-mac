@@ -126,6 +126,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)),
       links_(new LinksController(options_.links, this)),
       theme_(new ThemeController(config_, QString::fromStdString(options_.theme_override), this)),
+      background_(new BackgroundController(config_, this)),
       pending_join_(options_.pending_join) {
     app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);
     servers_->set_thumbnail_dir(options_.thumbnails);

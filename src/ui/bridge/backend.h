@@ -18,6 +18,7 @@
 
 #include "bridge/app_icon_controller.h"
 #include "bridge/app_info.h"
+#include "bridge/background_controller.h"
 #include "bridge/audio_controller.h"
 #include "bridge/gpu_controller.h"
 #include "bridge/config_controller.h"
@@ -100,6 +101,7 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::AppIconController* appIcon READ appIcon CONSTANT)
     Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
     Q_PROPERTY(nightcap::ui::ThemeController* theme READ theme CONSTANT)
+    Q_PROPERTY(nightcap::ui::BackgroundController* background READ background CONSTANT)
     Q_PROPERTY(nightcap::ui::Desktop* desktop READ desktop CONSTANT)
     Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY joinChanged)
     Q_PROPERTY(bool robloxWaits READ robloxWaits NOTIFY robloxWaitsChanged)
@@ -128,6 +130,7 @@ public:
     AppIconController* appIcon() const { return app_icon_; }
     LinksController* links() const { return links_; }
     ThemeController* theme() const { return theme_; }
+    BackgroundController* background() const { return background_; }
     Desktop* desktop() const { return desktop_; }
     Worker* worker() { return &worker_; }
     QString status() const { return status_; }
@@ -191,6 +194,7 @@ private:
     AppIconController* app_icon_;
     LinksController* links_;
     ThemeController* theme_;
+    BackgroundController* background_;
     FileWatch* watch_ = nullptr;
     FileWatch* installed_watch_ = nullptr;
     QTimer* game_watch_ = nullptr;

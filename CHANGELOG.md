@@ -12,6 +12,9 @@ This file lists Nightcap Mac's releases.
 - **Launcher themes:** Appearance opens with a Theme card: Nightcap or Desktop, each shown as a small picture of
   the launcher in its colors. Desktop colors became the Desktop theme, and a launcher set to desktop colors opens on
   it.
+- **Background pictures:** Appearance can put a picture, still or an animated GIF or WebP, under the whole launcher.
+  Its own background and cards stay on top and let the picture show through; Dim sets how much, with fit and blur
+  beside it. Animations move only while the launcher is in front and stop while the game runs.
 - **Two columns on wide windows:** settings pages lay their cards out in two columns when the window has room, with
   both columns ending level, and go back to one column on narrow windows.
 

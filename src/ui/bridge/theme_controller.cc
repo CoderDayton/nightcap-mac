@@ -76,9 +76,9 @@ QVariantList ThemeController::themes() const {
 bool ThemeController::choose(const QString& id) {
     SettingItem* item = config_->item(QStringLiteral("launcher.theme"));
     if (FindBuiltIn(id) == nullptr || item == nullptr) return false;
-    override_.clear();
     const bool saved = item->set(id);
     // Saving what the file already holds changes no value, so nothing else resolves the dropped override.
+    if (saved) override_.clear();
     Resolve();
     return saved;
 }

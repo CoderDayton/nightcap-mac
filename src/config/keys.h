@@ -68,6 +68,11 @@ inline constexpr Named<OverlayPosition> kOverlayPositions[] = {
 inline constexpr Named<int> kOverlayIntervals[] = {
     {250, "250"}, {500, "500"}, {1000, "1000"}, {2000, "2000"}, {4000, "4000"}};
 
+inline constexpr Named<LauncherBackground> kLauncherBackgrounds[] = {
+    {LauncherBackground::kNone, "none"}, {LauncherBackground::kPicture, "picture"}};
+inline constexpr Named<BackgroundFit> kBackgroundFits[] = {
+    {BackgroundFit::kFill, "fill"}, {BackgroundFit::kFit, "fit"}};
+
 inline constexpr Named<DiscordApp> kDiscordApps[] = {
     {DiscordApp::kNightcap, "nightcap"}, {DiscordApp::kRoblox, "roblox"}};
 inline constexpr Named<AfterPlay> kAfterPlay[] = {
@@ -98,6 +103,8 @@ inline constexpr Whole kServerHistory{kMinimumServerHistory, kMaximumServerHisto
 inline constexpr Whole kCornerRadius{0, kMaximumCornerRadius, "a whole number of pixels from 0 to 20"};
 inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage from 50 to 100"};
 inline constexpr Whole kTextSize{kMinimumTextSize, kMaximumTextSize, "a percentage from 80 to 160"};
+inline constexpr Whole kBackgroundDim{0, kMaximumBackgroundDim, "a percentage from 0 to 90"};
+inline constexpr Whole kBackgroundBlur{0, kMaximumBackgroundBlur, "a whole number of pixels from 0 to 40"};
 inline constexpr Whole kCpuCores{0, kMaximumCpuCores, "a whole number from 0 to 1024"};
 
 // Calls `key(path, variable, field, rule)` for every key Nightcap 1.0 reads.
@@ -119,6 +126,13 @@ void Visit(S& s, F&& key) {
     key("launcher.text_size", "NIGHTCAP_TEXT_SIZE", s.launcher.text_size, kTextSize);
     key("launcher.desktop_colors", "NIGHTCAP_DESKTOP_COLORS", s.launcher.desktop_colors, Flag{});
     key("launcher.theme", "NIGHTCAP_LAUNCHER_THEME", s.launcher.theme, Text{64, true});
+    key("launcher.background", "NIGHTCAP_LAUNCHER_BACKGROUND", s.launcher.background,
+        Names<LauncherBackground>{kLauncherBackgrounds});
+    key("launcher.background_file", "NIGHTCAP_LAUNCHER_BACKGROUND_FILE", s.launcher.background_file, AbsolutePath{});
+    key("launcher.background_fit", "NIGHTCAP_LAUNCHER_BACKGROUND_FIT", s.launcher.background_fit,
+        Names<BackgroundFit>{kBackgroundFits});
+    key("launcher.background_dim", "NIGHTCAP_LAUNCHER_BACKGROUND_DIM", s.launcher.background_dim, kBackgroundDim);
+    key("launcher.background_blur", "NIGHTCAP_LAUNCHER_BACKGROUND_BLUR", s.launcher.background_blur, kBackgroundBlur);
     key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
     key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
     key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -268,7 +282,17 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.desktop_colors", "false", true,
      "Pick the Desktop theme while launcher.theme is unset; launcher.theme replaces\nit (default: false)."},
     {"launcher.theme", "", true,
-     "The launcher's theme: nightcap or desktop. Empty takes it from\nlauncher.desktop_colors (default: empty)."},
+     "The launcher's theme: nightcap or desktop. Left out, it comes from\nlauncher.desktop_colors; empty shows "
+     "nightcap (default: unset)."},
+    {"launcher.background", "none", true,
+     "What lies under the launcher's own background: none or picture (default:\nnone)."},
+    {"launcher.background_file", "/home/user/Pictures/wallpaper.png", true,
+     "The picture behind the launcher's pages: PNG, JPEG, WebP or GIF, as an\nabsolute path (default: none)."},
+    {"launcher.background_fit", "fill", true,
+     "fill covers the page area and crops the picture; fit shows all of it\n(default: fill)."},
+    {"launcher.background_dim", "70", true,
+     "How strongly the launcher's own background covers the picture, 0 to 90\npercent (default: 70)."},
+    {"launcher.background_blur", "0", true, "Blurs the picture, 0 to 40 pixels (default: 0)."},
     {"auth.keyring", "false", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: false)."},
@@ -395,7 +419,7 @@ inline constexpr std::string_view kNoDefaultInSettings[] = {
     "network.proxy_host",        "network.proxy_port",
     "network.proxy_username",    "network.proxy_password",
     "network.ca_bundle",         "integrations.discord_rpc.application_id",
-    "vr.frame_rate_limit",
+    "vr.frame_rate_limit",       "launcher.background_file",
 };
 
 // Read by 0.x as the VR switch; true or false.

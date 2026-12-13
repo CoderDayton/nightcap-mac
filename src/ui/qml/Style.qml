@@ -32,6 +32,10 @@ QtObject {
     readonly property int statusSeconds: 6
     readonly property real hairline: 0.16
     readonly property real fill: 0.05
+    // Set while a background picture lies under the window: cards then carry the window color themselves, at
+    // `surface` opacity, a little more solid than the page so they read as they do over the plain window.
+    property bool overPicture: false
+    property real surface: 1
     readonly property real hover: 0.09
     readonly property real tint: 0.16
     readonly property real muted: 0.68

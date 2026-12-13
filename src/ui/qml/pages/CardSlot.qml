@@ -12,6 +12,7 @@ CardSlotBase {
             "settings": plain,
             "app_icon": appIcon,
             "themes": themes,
+            "background": background,
             "links": links,
             "presence": presence,
             "templates": templates,
@@ -47,6 +48,13 @@ CardSlotBase {
         id: themes
 
         ThemeCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: background
+
+        BackgroundCard {
             owner: slot
         }
     }

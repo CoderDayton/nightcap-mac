@@ -70,6 +70,7 @@ bool SettingItem::switchable() const {
            std::ranges::contains(values, "on") && std::ranges::contains(values, "off");
 }
 QString SettingItem::inactiveReason() const { return ToQString(setting_.inactive_reason); }
+QString SettingItem::fileFilter() const { return ToQString(setting_.file_filter); }
 
 QVariantList SettingItem::choices() const {
     if (kind_ == Device && !device_choices_.isEmpty()) return device_choices_;

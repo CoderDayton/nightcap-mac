@@ -28,6 +28,7 @@ class SettingItem : public QObject {
     // A toggle, or a choice of exactly on and off: drawn as an Off | On pair.
     Q_PROPERTY(bool switchable READ switchable CONSTANT)
     Q_PROPERTY(QString inactiveReason READ inactiveReason CONSTANT)
+    Q_PROPERTY(QString fileFilter READ fileFilter CONSTANT)
     Q_PROPERTY(qint64 minimum READ minimum CONSTANT)
     Q_PROPERTY(qint64 maximum READ maximum CONSTANT)
     Q_PROPERTY(qint64 step READ step CONSTANT)
@@ -69,6 +70,7 @@ public:
     QString tip() const;
     bool switchable() const;
     QString inactiveReason() const;
+    QString fileFilter() const;
     qint64 minimum() const { return setting_.floor > 0 ? setting_.floor : setting_.minimum; }
     qint64 maximum() const { return setting_.maximum; }
     qint64 step() const { return setting_.step; }

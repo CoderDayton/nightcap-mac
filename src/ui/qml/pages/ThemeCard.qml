@@ -68,12 +68,14 @@ SettingsCard {
             Accessible.name: qsTr("Themes")
 
             Repeater {
-                model: card.themes.themes
+                // A count, so new colors redraw the tiles rather than rebuilding them and dropping keyboard focus.
+                model: card.themes.themes.length
 
                 ThemeTile {
                     id: tile
 
-                    required property var modelData
+                    required property int index
+                    readonly property var modelData: card.themes.themes[tile.index]
 
                     current: card.themes.current === tile.modelData.id
 
