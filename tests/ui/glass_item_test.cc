@@ -3,6 +3,8 @@
 
 #include <QImage>
 #include <QPainter>
+#include <QQuickItem>
+#include <QQuickWindow>
 
 #include <gtest/gtest.h>
 
@@ -86,6 +88,29 @@ TEST(GlassPaint, EdgeLightBrightensTheTopAndRoundingClearsTheCorners) {
     layer.edge = 0;
     const QImage plain = Paint(QSize(80, 60), 1, layer);
     EXPECT_EQ(plain.pixelColor(40, 2), plain.pixelColor(40, 40));
+}
+
+// A card scrolled out of its page must not draw over the dock below it.
+TEST(GlassItemWindow, AGlassOutsideItsClipDrawsNothing) {
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    {
+        QQuickWindow window;
+        window.setColor(Qt::black);
+        window.resize(100, 100);
+        auto* page = new QQuickItem(window.contentItem());
+        page->setClip(true);
+        page->setSize(QSizeF(100, 50));
+        auto* glass = new GlassItem(page);
+        glass->setPosition(QPointF(0, 60));
+        glass->setSize(QSizeF(100, 30));
+        glass->setTint(Qt::red);
+        window.show();
+        const QImage shot = window.grabWindow();
+        EXPECT_NE(shot.pixelColor(50, 75), QColor(Qt::red));
+        glass->setY(10);
+        EXPECT_EQ(window.grabWindow().pixelColor(50, 25), QColor(Qt::red));
+    }
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Unknown);
 }
 
 }

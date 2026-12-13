@@ -43,6 +43,16 @@ QQC2.ApplicationWindow {
     }
 
     readonly property bool glassy: Style.glass !== "off"
+    // Frosted lays the launcher's color on the glass; Smoked a dark film. Neither ever hides what is behind.
+    readonly property color glassTint: Style.glass === "smoked" ? Qt.rgba(0, 0, 0, 0.2 + 0.45 * Style.glassTint)
+        : Qt.alpha(Kirigami.Theme.backgroundColor, 0.55 * Style.glassTint)
+    // The frost replaces the picture under the glass and carries the tint, so the window draws one layer there.
+    readonly property bool frosting: window.glassy && window.backend.background.frosted
+    // Without frost the glass tints the layer beneath, which is drawn lighter so the two add up to the window's opacity.
+    readonly property real underGlass: {
+        const tint = window.glassTint.a * window.fill
+        return tint < 1 ? (window.fill - tint) / (1 - tint) : 0
+    }
     // How solid the page area, sidebar and dock are. Over a picture they lay the launcher's own background on it at
     // launcher.background_dim, so the window keeps its look with the picture showing through. Glass clears them.
     readonly property real panelFill: {
@@ -301,11 +311,6 @@ QQC2.ApplicationWindow {
             return item === null ? 0.5 : item.number / 100
         }
     }
-    Binding {
-        target: Style
-        property: "windowFill"
-        value: window.fill
-    }
     // KWin blurs what shows through the window below full opacity, in the window's rounded shape.
     DesktopBlur {
         target: window
@@ -322,7 +327,8 @@ QQC2.ApplicationWindow {
         anchors.fill: parent
         visible: backdrop.visible ? window.backend.background.fits : window.glassy
         radius: window.cornerRadius
-        color: Qt.alpha(Kirigami.Theme.backgroundColor, window.fill)
+        color: Qt.alpha(Kirigami.Theme.backgroundColor,
+            window.glassy && !window.frosting ? window.underGlass : window.fill)
     }
     // A chosen picture lies behind the whole window, under the launcher's own background.
     Backdrop {
@@ -333,9 +339,15 @@ QQC2.ApplicationWindow {
         visible: window.backend.background.shown
         controller: window.backend.background
         radius: window.cornerRadius
-        opacity: window.fill
+        // Opacity 0 skips drawing it while staying visible, which the rest of the window reads.
+        opacity: window.frosting ? 0 : window.glassy ? window.underGlass : window.fill
     }
-    // One pane of glass over the whole window, frosting the picture when there is one.
+    Binding {
+        target: window.backend.background
+        property: "frostTint"
+        value: window.glassTint
+    }
+    // One pane of glass over the whole window: the frosted picture when there is one, else the tint.
     Loader {
         anchors.fill: parent
         active: window.glassy
@@ -344,8 +356,7 @@ QQC2.ApplicationWindow {
             controller: window.backend.background
             radius: window.cornerRadius
             opacity: window.fill
-            tint: Qt.alpha(Kirigami.Theme.backgroundColor,
-                Style.glass === "smoked" ? 0.4 + 0.6 * Style.glassTint : Style.glassTint)
+            tint: window.frosting ? "transparent" : window.glassTint
             edge: Style.glassEdge
         }
     }

@@ -309,7 +309,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.glass", "off", true,
      "A pane of glass over the whole window, frosting the picture under it: off,\nfrosted or smoked (default: off)."},
     {"launcher.glass_frost", "50", true, "How much blurrier than the picture the glass is, 0 to 100\n(default: 50)."},
-    {"launcher.glass_tint", "60", true, "How strongly the launcher's color covers the glass, 0 to 100\n(default: 60)."},
+    {"launcher.glass_tint", "60", true,
+     "How strongly the glass is tinted: the launcher's color for frosted, a\ndark film for smoked, 0 to 100 (default: "
+     "60)."},
     {"launcher.glass_edge", "50", true, "How bright the glass's rim and top light are, 0 to 100 (default: 50)."},
     {"launcher.blur_desktop", "false", true,
      "Asks KWin to blur the desktop behind the window when Window opacity is\nbelow 100 (default: false)."},

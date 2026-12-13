@@ -493,7 +493,8 @@ std::vector<Setting> Rows() {
         {.key = "launcher.glass_tint",
          .control = Control::kSlider,
          .label = "Tint",
-         .help = "How strongly the launcher's own color covers the glass. Higher keeps text easier to read.",
+         .help = "How strongly the glass is tinted: the launcher's own color for Frosted, a dark film for Smoked. "
+                 "Higher keeps text easier to read; what's behind always shows through.",
          .active_when_any = kGlassOn,
          .inactive_reason = "Needs Glass"},
         {.key = "launcher.glass_edge",

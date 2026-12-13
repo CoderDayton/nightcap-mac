@@ -95,7 +95,7 @@ QRectF DrawnArea(QSizeF frame, QSizeF target, bool fits) {
 }
 
 QImage PrepareFrost(const QImage& source, QSize target, config::BackgroundFit fit, int blur, int frost,
-                    config::LauncherGlass look) {
+                    config::LauncherGlass look, QColor tint) {
     if (source.isNull() || target.isEmpty()) return {};
     // A quarter-size copy carries the blur; even with no frost it is soft enough once spread to the window's size.
     const int soft = std::max(1, blur + (frost * kMostFrost + 50) / 100);
@@ -109,7 +109,9 @@ QImage PrepareFrost(const QImage& source, QSize target, config::BackgroundFit fi
     out.fill(Qt::transparent);
     QPainter painter(&out);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.drawImage(DrawnArea(small.size(), QSizeF(target), fit == config::BackgroundFit::kFit), small);
+    const QRectF area = DrawnArea(small.size(), QSizeF(target), fit == config::BackgroundFit::kFit);
+    painter.drawImage(area, small);
+    painter.fillRect(area, tint);
     return out;
 }
 
@@ -176,6 +178,14 @@ void BackgroundController::setSize(QSize device_pixels) {
     size_ = device_pixels;
     // A still picture is read for the size it is drawn at, so a new size reads it again.
     if (reader_ == nullptr) reread_ = true;
+    settle_.start();
+}
+
+void BackgroundController::setFrostTint(const QColor& tint) {
+    if (frost_tint_ == tint) return;
+    frost_tint_ = tint;
+    emit frostTintChanged();
+    // Through the settle timer, so dragging the tint frosts once it rests.
     settle_.start();
 }
 
@@ -291,7 +301,7 @@ void BackgroundController::Frost() {
     // An animation's every frame would need its own frost, so its glass is tinted instead.
     const bool wanted = glass_ != config::LauncherGlass::kOff && reader_ == nullptr && !source_.isNull();
     if (!wanted && frost_.isNull()) return;
-    frost_ = wanted ? PrepareFrost(source_, size_, fit_, blur_, frost_amount_, glass_) : QImage();
+    frost_ = wanted ? PrepareFrost(source_, size_, fit_, blur_, frost_amount_, glass_, frost_tint_) : QImage();
     emit frostChanged();
 }
 

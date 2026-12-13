@@ -494,6 +494,7 @@ TestCase {
         compare(findChild(window.contentItem, "windowGlass"), null)
         compare(findChild(board, "glass"), null)
         try {
+            verify(harness.item("launcher.window_opacity").set(60))
             verify(harness.item("launcher.glass").set("frosted"))
             let pane = null
             tryVerify(() => (pane = findChild(window.contentItem, "windowGlass")) !== null && pane.visible, 2000)
@@ -502,6 +503,10 @@ TestCase {
             verify(pane.tint.a > 0)
             verify(pane.edge > 0)
             compare(background.frosted, false)
+            // The window's color under the tint is lighter, so together they come to Opacity and no more.
+            const plainBase = findChild(window.contentItem, "windowBase")
+            const tinted = pane.tint.a * pane.opacity
+            fuzzyCompare(plainBase.color.a + tinted * (1 - plainBase.color.a), 0.6, 0.01)
             compare(bar.fill, 0)
             compare(dock.fill, 0)
             let card = null
@@ -514,6 +519,10 @@ TestCase {
             tryVerify(() => background.frosted, 3000)
             verify(pane.controller === background)
             compare(bar.fill, 0)
+            // The frost carries the tint and stands in for the picture, so only one layer is drawn there.
+            compare(pane.tint.a, 0)
+            verify(background.frostTint.a > 0)
+            compare(findChild(window.contentItem, "backdrop").opacity, 0)
             // Around a picture shown at Fit, the window's own color stays under the glass.
             const base = findChild(window.contentItem, "windowBase")
             tryVerify(() => !base.visible, 2000)
@@ -522,11 +531,12 @@ TestCase {
             verify(harness.item("launcher.background_fit").set("fill"))
             tryVerify(() => !base.visible, 2000)
             // Smoked lays on more tint than Frosted at the same strength.
-            const frostedTint = pane.tint.a
+            const frostedTint = background.frostTint.a
             verify(harness.item("launcher.glass").set("smoked"))
-            tryVerify(() => pane.tint.a > frostedTint, 2000)
+            tryVerify(() => background.frostTint.a > frostedTint, 2000)
         } finally {
             harness.item("launcher.glass").set("off")
+            harness.item("launcher.window_opacity").set(100)
             harness.item("launcher.background_fit").set("fill")
             harness.item("launcher.background").set("none")
             harness.item("launcher.background_file").set("")

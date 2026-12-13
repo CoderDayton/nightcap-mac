@@ -35,15 +35,14 @@ Rectangle {
     Accessible.name: card.title
     Accessible.description: card.subtitle
 
-    // A second sheet on the window's glass, which already frosts what lies under it: the card's usual lift and its rim.
+    // A lighter sheet on the window's glass, which already frosts what lies under it, with a bright rim.
     Loader {
         anchors.fill: parent
         active: card.glassy
         sourceComponent: Glass {
             objectName: "glass"
             radius: card.radius
-            opacity: Style.windowFill
-            tint: Qt.alpha(Kirigami.Theme.textColor, Style.fill)
+            tint: Qt.alpha(Kirigami.Theme.textColor, 0.08)
             edge: Style.glassEdge
         }
     }

@@ -29,11 +29,12 @@ public:
         auto* painter = static_cast<QPainter*>(
             window_->rendererInterface()->getResource(window_, QSGRendererInterface::PainterResource));
         if (painter == nullptr) return;
+        // The software renderer still calls a node clipped out of sight, with an empty region and no clip of its own.
+        const QRegion* clip = state->clipRegion();
+        if (clip != nullptr && clip->isEmpty()) return;
         painter->save();
         // Before the transform: the region is already in the window's coordinates.
-        if (const QRegion* clip = state->clipRegion(); clip != nullptr && !clip->isEmpty()) {
-            painter->setClipRegion(*clip, Qt::ReplaceClip);
-        }
+        if (clip != nullptr) painter->setClipRegion(*clip, Qt::ReplaceClip);
         const QTransform transform = matrix()->toTransform();
         painter->setTransform(transform);
         painter->setOpacity(inheritedOpacity());
@@ -80,8 +81,8 @@ void PaintGlass(QPainter& painter, QSizeF size, const GlassLayer& layer) {
     painter.setClipRect(QRectF(0, 0, size.width(), depth), Qt::IntersectClip);
     painter.fillPath(shape, sheen);
     painter.restore();
-    QLinearGradient rim(area.topLeft(), area.bottomRight());
-    rim.setColorAt(0, White(0.55 * layer.edge));
+    QLinearGradient rim(area.topLeft(), area.bottomLeft());
+    rim.setColorAt(0, White(0.6 * layer.edge));
     rim.setColorAt(1, White(0.12 * layer.edge));
     painter.setPen(QPen(QBrush(rim), 1));
     painter.setBrush(Qt::NoBrush);

@@ -293,6 +293,30 @@ TEST(BackgroundPrepare, FitFrostIsClearAroundThePicture) {
     EXPECT_EQ(frost.pixelColor(100, 100).alpha(), 255);
 }
 
+// The glass's tint is part of its frost, so the window draws one layer where the picture is, and only over the picture.
+TEST(BackgroundPrepare, FrostCarriesTheTintOverThePictureOnly) {
+    QImage grey(200, 100, QImage::Format_RGB32);
+    grey.fill(QColor(128, 128, 128));
+    const QImage frost = PrepareFrost(grey, QSize(200, 200), config::BackgroundFit::kFit, 0, 0,
+                                      config::LauncherGlass::kFrosted, QColor(255, 0, 0, 128));
+    const QColor middle = frost.pixelColor(100, 100);
+    EXPECT_EQ(middle.alpha(), 255);
+    EXPECT_GT(middle.red(), middle.green() + 60);
+    EXPECT_EQ(frost.pixelColor(100, 10).alpha(), 0);
+}
+
+TEST_F(BackgroundControllerTest, AChangedTintFrostsThePictureAgain) {
+    QImage grey(64, 64, QImage::Format_RGB32);
+    grey.fill(QColor(128, 128, 128));
+    ASSERT_TRUE(grey.save(QString::fromStdString(Path("grey.png"))));
+    BackgroundController& background = Open(Path("grey.png"));
+    backend_->config()->item(QStringLiteral("launcher.glass"))->set(QStringLiteral("frosted"));
+    ASSERT_TRUE(WaitFor([&] { return background.frosted(); }));
+    const int before = background.frost().pixelColor(20, 10).blue();
+    background.setFrostTint(QColor(0, 0, 255, 200));
+    EXPECT_TRUE(WaitFor([&] { return background.frost().pixelColor(20, 10).blue() > before + 60; }));
+}
+
 TEST(BackgroundPrepare, FillCropsToTheAreaAndFitKeepsTheWholePicture) {
     QImage wide(400, 100, QImage::Format_RGB32);
     wide.fill(Qt::green);
