@@ -9,7 +9,7 @@ import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 
 // A picture file as one button the width of a dropdown: its thumbnail and name, or a prompt while none is set.
-// The dialog picks it; nobody types a picture's path.
+// The dialog picks it; nobody types a picture's path. The row's reset clears it.
 RowLayout {
     id: picture
 
@@ -95,14 +95,6 @@ RowLayout {
                 : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
         }
     }
-    PushButton {
-        visible: picture.path !== ""
-        quiet: true
-        glyph: "close"
-        tip: qsTr("Clear %1").arg(picture.label)
-        onClicked: picture.item.set("")
-    }
-
     Loader {
         id: picker
 
