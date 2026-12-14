@@ -8,8 +8,10 @@
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 
@@ -223,9 +225,17 @@ void PlaybackStream::feed(void* self, SDL_AudioStream* stream, int additional, i
 }
 
 RecordingStream::RecordingStream(const RecordingOptions& options, std::size_t bytes)
-    : on_frame_(options.on_frame), context_(options.context), buffer_bytes_(bytes), buffer_(new std::byte[bytes]()) {}
+    : on_frame_(options.on_frame),
+      context_(options.context),
+      format_(options.format),
+      buffer_bytes_(bytes),
+      slice_frames_(bytes / bytes_per_frame(options.format)),
+      buffer_(new std::byte[bytes]()) {}
 
-RecordingStream::~RecordingStream() { shutdown(); }
+RecordingStream::~RecordingStream() {
+    shutdown();
+    if (mender_.joinable()) mender_.join();
+}
 
 Result<std::unique_ptr<RecordingStream>> RecordingStream::open(const RecordingOptions& options) {
     NIGHTCAP_TRY(bytes, recording_buffer_bytes(options.format, options.frame_ms));
@@ -244,13 +254,16 @@ Result<std::unique_ptr<RecordingStream>> RecordingStream::open(const RecordingOp
         slice_frames =
             slice_frames * static_cast<std::size_t>(device.freq) / static_cast<std::size_t>(options.format.rate);
     }
-    stream->stream_ = open_sdl_stream(target, spec, &RecordingStream::drain, stream.get(),
-                                      std::max<std::size_t>(slice_frames / 2, 1), &stream->holds_period_hint_);
+    stream->device_ = target;
+    stream->period_frames_ = std::max<std::size_t>(slice_frames / 2, 1);
+    stream->stream_ = open_sdl_stream(target, spec, &RecordingStream::drain, stream.get(), stream->period_frames_,
+                                      &stream->holds_period_hint_);
     if (stream->stream_ == nullptr) {
         auto error = sdl_fail("SDL_OpenAudioDeviceStream(recording " + std::to_string(target) + ")");
         release_stream(Direction::kRecording);
         return error;
     }
+    stream->holds_device_ = true;
     // Each wake-up costs the audio thread a callback; log the period SDL chose.
     int period = 0;
     if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream->stream_), &device, &period) && period > 0 &&
@@ -264,6 +277,12 @@ Result<std::unique_ptr<RecordingStream>> RecordingStream::open(const RecordingOp
 Result<void> RecordingStream::start() {
     std::lock_guard lock(mutex_);
     if (closed_.load()) return shut_down();
+    {
+        // Time spent stopped isn't lag.
+        std::lock_guard in_flight(callback_mutex_);
+        lag_.reset();
+    }
+    running_ = true;
     if (!SDL_ResumeAudioStreamDevice(stream_)) return sdl_fail("SDL_ResumeAudioStreamDevice");
     return {};
 }
@@ -271,8 +290,27 @@ Result<void> RecordingStream::start() {
 Result<void> RecordingStream::stop() {
     std::lock_guard lock(mutex_);
     if (closed_.load()) return {};
+    running_ = false;
     if (!SDL_PauseAudioStreamDevice(stream_)) return sdl_fail("SDL_PauseAudioStreamDevice");
     if (!SDL_ClearAudioStream(stream_)) return sdl_fail("SDL_ClearAudioStream");
+    return {};
+}
+
+Result<void> RecordingStream::restart() {
+    std::lock_guard lock(mutex_);
+    if (closed_.load()) return shut_down();
+    if (stream_ != nullptr) SDL_DestroyAudioStream(stream_);
+    stream_ = nullptr;
+    if (holds_period_hint_) release_period_hint();
+    holds_period_hint_ = false;
+    {
+        std::lock_guard in_flight(callback_mutex_);
+        lag_.reset();
+    }
+    stream_ =
+        open_sdl_stream(device_, sdl_spec(format_), &RecordingStream::drain, this, period_frames_, &holds_period_hint_);
+    if (stream_ == nullptr) return sdl_fail("SDL_OpenAudioDeviceStream(recording " + std::to_string(device_) + ")");
+    if (running_ && !SDL_ResumeAudioStreamDevice(stream_)) return sdl_fail("SDL_ResumeAudioStreamDevice");
     return {};
 }
 
@@ -283,23 +321,52 @@ void RecordingStream::shutdown() {
         std::lock_guard in_flight(callback_mutex_);
         closed_.store(true);
     }
-    if (stream_ == nullptr) return;
-    SDL_PauseAudioStreamDevice(stream_);
-    SDL_DestroyAudioStream(stream_);
-    stream_ = nullptr;
+    if (stream_ != nullptr) {
+        SDL_PauseAudioStreamDevice(stream_);
+        SDL_DestroyAudioStream(stream_);
+        stream_ = nullptr;
+    }
     if (holds_period_hint_) release_period_hint();
     holds_period_hint_ = false;
-    release_stream(Direction::kRecording);
+    if (holds_device_) release_stream(Direction::kRecording);
+    holds_device_ = false;
+}
+
+// Runs on SDL's thread with the callback lock held. SDL 3.4's PulseAudio reader
+// takes one fragment per wake-up signal and loses signals sent while it's busy,
+// so the system's queue for the mic grows for good; only a reopen empties it.
+void RecordingStream::fell_behind() {
+    if (mending_.exchange(true)) return;
+    if (mender_.joinable()) mender_.join();
+    std::fprintf(stderr, "[audio] the microphone fell behind; reopening it\n");
+    mender_ = std::thread([this] {
+        // Without a stream nothing calls back, so keep trying until one opens.
+        bool logged = false;
+        while (!closed_.load()) {
+            const auto reopened = restart();
+            if (reopened || closed_.load()) break;
+            if (!logged) {
+                std::fprintf(stderr, "[audio] could not reopen the microphone, retrying: %s\n",
+                             reopened.error().message.c_str());
+                logged = true;
+            }
+            for (int i = 0; i < 10 && !closed_.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        mending_.store(false);
+    });
 }
 
 void RecordingStream::drain(void* self, SDL_AudioStream* stream, int, int) {
     auto& owner = *static_cast<RecordingStream*>(self);
     std::lock_guard in_flight(owner.callback_mutex_);
     const int frame = static_cast<int>(owner.buffer_bytes_);
+    std::uint64_t frames = 0;
     while (!owner.closed_.load() && SDL_GetAudioStreamAvailable(stream) >= frame) {
         if (SDL_GetAudioStreamData(stream, owner.buffer_.get(), frame) != frame) return;
         owner.on_frame_(owner.context_, owner.buffer_bytes_);
+        frames += owner.slice_frames_;
     }
+    if (frames > 0 && owner.lag_.behind(SDL_GetTicksNS(), frames, owner.format_.rate)) owner.fell_behind();
 }
 
 }
