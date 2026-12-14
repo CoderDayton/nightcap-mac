@@ -410,5 +410,46 @@ TEST_F(AudioHost, RecordingStopPausesDelivery) {
     EXPECT_FALSE(receiver.wrong_size.load());
 }
 
+// A restart drops what the system had queued for the mic, the way muting and
+// unmuting in game does, and recording carries on.
+TEST_F(AudioHost, RecordingCarriesOnAfterARestart) {
+    ASSERT_TRUE(start_here());
+    Receiver receiver;
+    RecordingOptions options;
+    options.format = {SampleFormat::kF32, 48000, 1};
+    options.frame_ms = 10;
+    options.on_frame = &receive;
+    options.context = &receiver;
+    receiver.expected = 480 * 4;
+    auto opened = RecordingStream::open(options);
+    ASSERT_TRUE(opened) << opened.error().message;
+    RecordingStream& stream = **opened;
+    receiver.stream = &stream;
+    ASSERT_TRUE(stream.start());
+    if (!wait_for([&] { return receiver.frames.load() >= 3; })) {
+        GTEST_SKIP() << "the dummy driver delivered no recorded audio";
+    }
+
+    const auto restarted = stream.restart();
+    ASSERT_TRUE(restarted) << restarted.error().message;
+    const int before = receiver.frames.load();
+    EXPECT_TRUE(wait_for([&] { return receiver.frames.load() >= before + 3; })) << "the mic went quiet";
+    EXPECT_FALSE(receiver.wrong_size.load());
+
+    // A stopped mic stays stopped.
+    ASSERT_TRUE(stream.stop());
+    ASSERT_TRUE(stream.restart());
+    std::this_thread::sleep_for(50ms);
+    const int stopped = receiver.frames.load();
+    std::this_thread::sleep_for(100ms);
+    EXPECT_EQ(receiver.frames.load(), stopped);
+
+    std::vector<DeviceEntry> listed;
+    EXPECT_FALSE(configure_device(Direction::kRecording, "default", &listed)) << "the mic still holds the input";
+    stream.shutdown();
+    EXPECT_TRUE(configure_device(Direction::kRecording, "default", &listed)) << "the input was released once";
+    EXPECT_FALSE(stream.restart());
+}
+
 }
 }

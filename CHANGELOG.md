@@ -9,6 +9,11 @@ This file lists Nightcap Mac's releases.
 - **The cursor holds still in shift lock and right-click drags (X11):** a cursor left visible while the camera
   turns, such as the System cursor arrow or Roblox's shift lock ring, no longer drifts and snaps back to its spot.
 
+### Audio
+
+- **Mic delay on PulseAudio no longer builds up:** an SDL bug can leave mic audio queued and growing; Nightcap
+  now notices it and drops the backlog, which used to take a mute and unmute.
+
 ## 0.2.2 - 2026-12-12
 
 Roblox posted [a reminder about third-party apps, launchers and
