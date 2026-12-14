@@ -95,6 +95,11 @@ void Harness::settle() const {
     QTest::qWait(50);
 }
 
+void Harness::allowDesktopBlur(bool allowed) {
+    backend_->set_blur_check([allowed] { return allowed; });
+    backend_->activate();
+}
+
 QString Harness::picture() const {
     const QString path = QString::fromStdString((scratch_.path() / "backdrop.png").string());
     QImage orange(64, 36, QImage::Format_RGB32);

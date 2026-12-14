@@ -49,9 +49,10 @@ struct RuntimeSettings {
 // launcher.server_history: how many past servers the launcher keeps; 0 keeps none.
 inline constexpr int kMinimumServerHistory = 0;
 inline constexpr int kMaximumServerHistory = 100;
-// launcher.corner_radius in pixels, launcher.window_opacity in percent.
+// launcher.corner_radius in pixels, launcher.window_opacity in percent. The launcher keeps the window at least half
+// solid unless Glass is on.
 inline constexpr int kMaximumCornerRadius = 20;
-inline constexpr int kMinimumWindowOpacity = 50;
+inline constexpr int kMinimumWindowOpacity = 20;
 // launcher.text_size in percent, on top of the size the launcher picks for the screen.
 inline constexpr int kMinimumTextSize = 80;
 inline constexpr int kMaximumTextSize = 160;

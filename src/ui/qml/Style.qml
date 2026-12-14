@@ -36,6 +36,8 @@ QtObject {
     // `surface` opacity, a little more solid than the page so they read as they do over the plain window.
     property bool overPicture: false
     property real surface: 1
+    // launcher.window_opacity's lowest percentage: 50, or lower while Glass blurs what shows through.
+    property int opacityFloor: 50
     readonly property real hover: 0.09
     readonly property real tint: 0.16
     readonly property real muted: 0.68

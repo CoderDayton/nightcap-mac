@@ -14,6 +14,8 @@ Card {
     property list<string> hiddenKeys: []
     // Leaves out rows whose setting does nothing right now, rather than greying them.
     property bool hidesInactive: false
+    // Sliders' lowest points by key, where they sit above the setting's own.
+    property var floors: ({})
     property alias lead: lead.data
     property alias trail: trail.data
     property bool explainsBlock: true
@@ -129,6 +131,7 @@ Card {
                 id: layoutRow
 
                 visible: card.shows(layoutRow)
+                floors: card.floors
                 onImplicitHeightChanged: rowArea.queue()
                 onVisibleChanged: rowArea.queue()
             }

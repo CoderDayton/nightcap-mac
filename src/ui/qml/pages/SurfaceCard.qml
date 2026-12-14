@@ -10,4 +10,5 @@ SettingsCard {
     id: card
 
     hiddenKeys: card.backend.desktopBlur ? [] : ["launcher.blur_desktop"]
+    floors: ({"launcher.window_opacity": Style.opacityFloor})
 }

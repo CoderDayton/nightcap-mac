@@ -103,7 +103,7 @@ inline constexpr Whole kWorldScale{25, 400, "a percentage from 25 to 400"};
 inline constexpr Whole kHandPitch{-90, 90, "a whole number of degrees from -90 to 90"};
 inline constexpr Whole kServerHistory{kMinimumServerHistory, kMaximumServerHistory, "a whole number from 0 to 100"};
 inline constexpr Whole kCornerRadius{0, kMaximumCornerRadius, "a whole number of pixels from 0 to 20"};
-inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage from 50 to 100"};
+inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage from 20 to 100"};
 inline constexpr Whole kTextSize{kMinimumTextSize, kMaximumTextSize, "a percentage from 80 to 160"};
 inline constexpr Whole kBackgroundDim{0, kMaximumBackgroundDim, "a percentage from 0 to 95"};
 inline constexpr Whole kBackgroundBlur{0, kMaximumBackgroundBlur, "a whole number of pixels from 0 to 40"};
@@ -280,7 +280,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.corner_radius", "7", true,
      "Round the launcher window's corners by this many pixels, 0 to 20, with\nNightcap's own title bar (default: 7)."},
     {"launcher.window_opacity", "100", true,
-     "How solid the launcher's backgrounds are, 50 to 100 percent. Text and buttons\nstay solid (default: 100)."},
+     "How solid the launcher's backgrounds are, 50 to 100 percent, or down to 20 with\nGlass. Text and buttons stay "
+     "solid (default: 100)."},
     {"launcher.text_size", "100", true,
      "The launcher's text and controls, 80 to 160 percent of the size it picks for\nthe screen (default: 100)."},
     {"launcher.desktop_colors", "false", true,

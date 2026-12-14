@@ -22,6 +22,8 @@ SettingRow {
 
     // Set on the row that opens the right half of a split card.
     property bool opensColumn: false
+    // Sliders' lowest points by key, where the card raises them.
+    property var floors: ({})
 
     heading: row.section
     first: row.index === 0 || row.opensColumn
@@ -51,6 +53,7 @@ SettingRow {
                 placeholder: row.placeholder
                 unit: row.unit
                 zeroLabel: row.zeroLabel
+                minimum: row.floors[part.modelData.key] ?? part.modelData.minimum
                 inColumn: !row.fill
             }
         }

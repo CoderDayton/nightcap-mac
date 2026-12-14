@@ -13,6 +13,8 @@ Loader {
     property string placeholder: ""
     property string unit: ""
     property string zeroLabel: ""
+    // A slider's lowest point, when the card raises it above the setting's own.
+    property real minimum: control.setting.minimum
     readonly property list<Component> kinds: [
         toggle, combo, combo, frameRate, number, text, secret, file, combo, text, action, choiceOrFile, slider,
         presetSlider, picture
@@ -149,7 +151,7 @@ Loader {
             name: control.label
             detail: control.setting.help
             value: control.setting.number
-            minimum: control.setting.minimum
+            minimum: control.minimum
             maximum: control.setting.maximum
             step: control.setting.step
             unit: control.unit

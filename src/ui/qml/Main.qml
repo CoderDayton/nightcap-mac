@@ -36,10 +36,16 @@ QQC2.ApplicationWindow {
         const whole = window.visibility === Window.Maximized || window.visibility === Window.FullScreen
         return item === null || !window.ownTitleBar || whole ? 0 : Style.px(item.number)
     }
-    // launcher.window_opacity, for the backgrounds; text and controls stay solid.
+    // Glass: switched on, on a desktop that can blur behind the window.
+    readonly property bool glassOn: {
+        const item = window.ready ? window.backend.config.item("launcher.blur_desktop") : null
+        return window.backend.desktopBlur && item !== null && item.value === true
+    }
+    // launcher.window_opacity, for the backgrounds; text and controls stay solid. At least half solid, unless Glass
+    // blurs what shows through.
     readonly property real fill: {
         const item = window.ready ? window.backend.config.item("launcher.window_opacity") : null
-        return item === null ? 1 : Math.max(0.5, Math.min(1, item.number / 100))
+        return item === null ? 1 : Math.max(Style.opacityFloor / 100, Math.min(1, item.number / 100))
     }
 
     // How solid the page area, sidebar and dock are. Over a picture they lay the launcher's own background on it at
@@ -274,14 +280,19 @@ QQC2.ApplicationWindow {
         }
     }
 
+    Binding {
+        target: Style
+        property: "opacityFloor"
+        value: {
+            const item = window.ready ? window.backend.config.item("launcher.window_opacity") : null
+            return window.glassOn && item !== null ? item.minimum : 50
+        }
+    }
     // Glass: the desktop blurs what shows through the window below full opacity, in the window's rounded shape.
     DesktopBlur {
         target: window
         radius: window.cornerRadius
-        enabled: {
-            const item = window.ready ? window.backend.config.item("launcher.blur_desktop") : null
-            return window.backend.desktopBlur && window.fill < 1 && item !== null && item.value === true
-        }
+        enabled: window.glassOn && window.fill < 1
     }
 
     // The window's own color around a picture shown at Fit.

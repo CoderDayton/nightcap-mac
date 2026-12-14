@@ -516,6 +516,29 @@ TestCase {
         for (const key of pictureOnly)
             tryVerify(() => !shown(key), 2000, key)
     }
+    // Without blur the desktop behind gets in the way of the text below half, so the window stays at least half solid;
+    // Glass blurs it, so Opacity reaches lower.
+    function test_glass_lets_opacity_go_below_half() {
+        boardOf("appearance")
+        const bar = findChild(window.contentItem, "sideBar")
+        const lowest = () => controlFor(window.contentItem, "launcher.window_opacity").item.minimum
+        try {
+            verify(harness.item("launcher.window_opacity").set(20))
+            tryVerify(() => Math.abs(bar.fill - 0.5) < 0.01, 2000)
+            compare(lowest(), 50)
+            verify(harness.item("launcher.blur_desktop").set(true))
+            harness.allowDesktopBlur(true)
+            tryVerify(() => Math.abs(bar.fill - 0.2) < 0.01, 2000)
+            compare(lowest(), 20)
+            harness.allowDesktopBlur(false)
+            tryVerify(() => Math.abs(bar.fill - 0.5) < 0.01, 2000)
+        } finally {
+            harness.allowDesktopBlur(false)
+            harness.item("launcher.blur_desktop").set(false)
+            harness.item("launcher.window_opacity").set(100)
+            harness.backend.config.clearStatus()
+        }
+    }
     // The control a setting's row shows.
     function controlFor(item: Item, key: string): Item {
         if (item.setting !== undefined && item.setting !== null && item.setting.key === key && item.item !== undefined)

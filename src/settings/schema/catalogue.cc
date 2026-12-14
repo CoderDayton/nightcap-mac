@@ -487,7 +487,7 @@ std::vector<Setting> Rows() {
          .control = Control::kSlider,
          .label = "Window opacity",
          .help = "How solid the launcher's backgrounds are. Lower lets the desktop show through; text and buttons stay "
-                 "solid."},
+                 "solid. Goes down to 50%, or 20% with Glass on."},
         {.key = "launcher.text_size",
          .control = Control::kSlider,
          .label = "Text size",
