@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <sstream>
 #include <string_view>
 #include <utility>
 
@@ -34,6 +35,19 @@
 #include "nightcap/update/client.h"
 
 namespace nightcap::ui {
+
+std::string LauncherReopen::Encode() const {
+    return card + ' ' + std::to_string(width) + ' ' + std::to_string(height) + ' ' + (maximized ? '1' : '0');
+}
+
+std::optional<LauncherReopen> LauncherReopen::Decode(std::string_view text) {
+    std::istringstream in{std::string(text)};
+    LauncherReopen reopen;
+    int maximized = 0;
+    if (!(in >> reopen.card >> reopen.width >> reopen.height >> maximized)) return std::nullopt;
+    reopen.maximized = maximized != 0;
+    return reopen;
+}
 
 BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& environment) {
     const runtime::Paths paths = runtime::Paths::FromEnvironment(environment);
@@ -100,6 +114,7 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
 #endif
     std::error_code launcher_error;
     options.launcher_program = std::filesystem::read_symlink("/proc/self/exe", launcher_error);
+    options.reopened = LauncherReopen::Decode(environment.GetOr(kLauncherReopenVariable, ""));
     return options;
 }
 
@@ -211,6 +226,21 @@ bool Backend::scenes() const {
 #else
     return false;
 #endif
+}
+
+QVariantMap Backend::reopened() const {
+    if (!options_.reopened) return {};
+    return {
+        {QStringLiteral("card"), ToQString(options_.reopened->card)},
+        {QStringLiteral("width"), options_.reopened->width},
+        {QStringLiteral("height"), options_.reopened->height},
+        {QStringLiteral("maximized"), options_.reopened->maximized}};
+}
+
+void Backend::reopen(const QString& card, int width, int height, bool maximized) {
+    if (options_.reopened) return;
+    reopen_request_ = LauncherReopen{card.toStdString(), width, height, maximized};
+    emit reopenRequested();
 }
 
 void Backend::start() {

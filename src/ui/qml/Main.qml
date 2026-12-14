@@ -62,6 +62,40 @@ QQC2.ApplicationWindow {
     readonly property bool moving: window.active && window.visibility !== Window.Minimized
         && window.visibility !== Window.Hidden && !window.backend.restart.running && !window.backend.launch.starting
 
+    // A scene chosen while the window draws on the CPU. Qt picks the renderer once per process, so the launcher reopens
+    // on the GPU, back on this card; not while that would stop a download, an update, a game's start or a waiting join.
+    readonly property bool needsGpu: {
+        const renderer = window.ready ? window.backend.config.item("launcher.renderer") : null
+        return window.sceneIndex >= 0 && window.backend.scenes && renderer !== null && renderer.choice !== "cpu"
+            && GraphicsInfo.api === GraphicsInfo.Software && !window.backend.gpuFailed
+    }
+    readonly property bool canReopen: !window.backend.updates.downloading
+        && !window.backend.nightcapUpdates.installing && !window.backend.launch.starting
+        && !window.backend.pendingJoin
+    // The card a reopened launcher shows again, once the pages are ready.
+    property string returnCard: window.backend.reopened.card ?? ""
+
+    Connections {
+        target: window.backend.config
+        function onSaved(keys: list<string>, needsRestart: bool) {
+            const asked = keys.some(key => ["launcher.background", "launcher.background_scene",
+                "launcher.renderer"].includes(key))
+            if (asked && window.needsGpu && window.canReopen && !window.unsaved) {
+                window.backend.config.flush()
+                window.backend.reopen("launcher_background", window.width, window.height,
+                    window.visibility === Window.Maximized)
+            }
+        }
+    }
+    function returnToCard() {
+        if (!window.ready || window.returnCard === "")
+            return
+        const card = window.returnCard
+        window.returnCard = ""
+        Qt.callLater(window.revealCard, card)
+    }
+    onReadyChanged: window.returnToCard()
+
     // How solid the page area, sidebar and dock are. Over a picture or scene they lay the launcher's own background
     // on it at launcher.background_dim, so the window keeps its look with what's behind showing through.
     readonly property real panelFill: {
@@ -182,7 +216,17 @@ QQC2.ApplicationWindow {
         if (window.view === "servers")
             serversSlot.visited = true
     }
-    Component.onCompleted: window.backend.start()
+    Component.onCompleted: {
+        const back = window.backend.reopened
+        if (back.maximized)
+            window.showMaximized()
+        else if (back.width > 0 && back.height > 0) {
+            window.width = back.width
+            window.height = back.height
+        }
+        window.backend.start()
+        window.returnToCard()
+    }
 
     Binding {
         target: window.backend.servers

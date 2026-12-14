@@ -183,7 +183,7 @@ constexpr Row kBackgroundRows[] = {
     {.keys = At(kBackgroundKeys, 2), .label = "Fit"},
     {.keys = At(kBackgroundKeys, 3), .label = "Dim", .unit = "%", .zero_label = "Off"},
     {.keys = At(kBackgroundKeys, 4), .label = "Blur", .unit = "px", .zero_label = "Off"},
-    {.keys = At(kBackgroundKeys, 6), .label = "Rendering", .hint = "Applies when the launcher next opens"}};
+    {.keys = At(kBackgroundKeys, 6), .label = "Rendering", .hint = "A scene reopens the launcher to switch"}};
 constexpr Row kSurfaceRows[] = {
     {.keys = At(kLauncherKeys, 6),
      .label = "System title bar",

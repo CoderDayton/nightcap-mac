@@ -19,7 +19,8 @@ This file lists Nightcap Mac's releases.
   beside it. Animations move only while the launcher is in front and stop while the game runs.
 - **Scenes:** the background can also be one of six built-in animated scenes: Moonrise, Abyss, Hanami,
   Suminagashi, Rain on glass and Fireflies. They draw on the graphics card, so Appearance has a Rendering choice:
-  Automatic uses the GPU only while a scene is chosen, and the change applies the next time the launcher opens.
+  Automatic uses the GPU only while a scene is chosen. Picking a scene while the launcher draws on the CPU reopens it
+  on the GPU, back on Appearance.
 - **Glass:** with Window opacity below 100%, Surface's Glass switch has the desktop blur what shows through the
   launcher, like frosted glass. It works on KDE Plasma, GNOME 51 or later, Hyprland, niri, COSMIC and other desktops
   that support blurring behind windows; where the desktop can't, the switch isn't shown.

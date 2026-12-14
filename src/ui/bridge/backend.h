@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include <chrono>
@@ -15,6 +16,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "bridge/app_icon_controller.h"
@@ -42,6 +44,18 @@
 #include "nightcap/runtime/env.h"
 
 namespace nightcap::ui {
+
+// The window as it was when the launcher reopened itself to change renderer, so the new one opens the same way.
+struct LauncherReopen {
+    std::string card;
+    int width = 0;
+    int height = 0;
+    bool maximized = false;
+
+    std::string Encode() const;
+    static std::optional<LauncherReopen> Decode(std::string_view text);
+};
+inline constexpr char kLauncherReopenVariable[] = "NIGHTCAP_LAUNCHER_REOPEN";
 
 struct BackendOptions {
     settings::ConfigEditorOptions config;
@@ -82,6 +96,9 @@ struct BackendOptions {
     bool watch_files = true;
     // The GPU was wanted and didn't start, so the launcher draws on the CPU.
     bool gpu_failed = false;
+    // From kLauncherReopenVariable, which RunLauncher sets before starting itself again; a reopened launcher never
+    // reopens, so a renderer that won't change can't loop.
+    std::optional<LauncherReopen> reopened;
 
     static BackendOptions FromEnvironment(const runtime::Environment& environment);
 };
@@ -111,6 +128,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool desktopBlur READ desktopBlur NOTIFY desktopBlurChanged)
     Q_PROPERTY(bool scenes READ scenes CONSTANT)
     Q_PROPERTY(bool gpuFailed READ gpuFailed CONSTANT)
+    // card, width, height, maximized; empty unless this launcher reopened itself.
+    Q_PROPERTY(QVariantMap reopened READ reopened CONSTANT)
     Q_PROPERTY(nightcap::ui::Desktop* desktop READ desktop CONSTANT)
     Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY joinChanged)
     Q_PROPERTY(bool robloxWaits READ robloxWaits NOTIFY robloxWaitsChanged)
@@ -146,6 +165,9 @@ public:
     // Whether this build carries the Scene backgrounds' shader.
     bool scenes() const;
     bool gpuFailed() const { return options_.gpu_failed; }
+    QVariantMap reopened() const;
+    // What reopen() asked for, read once the event loop has ended.
+    const std::optional<LauncherReopen>& reopen_request() const { return reopen_request_; }
     Desktop* desktop() const { return desktop_; }
     Worker* worker() { return &worker_; }
     QString status() const { return status_; }
@@ -165,6 +187,8 @@ public:
     Q_INVOKABLE void clearStatus();
     // Runs the waiting start now, even with Roblox out of date.
     Q_INVOKABLE void joinNow();
+    // Asks RunLauncher to start the launcher again, showing `card` at this size.
+    Q_INVOKABLE void reopen(const QString& card, int width, int height, bool maximized);
     void set_game_end_poll(std::chrono::milliseconds poll);
 
 signals:
@@ -177,6 +201,7 @@ signals:
     void gameShown(const QString& after_play);
     // The game closed after "minimize" with launcher.reopen_after_game on.
     void gameEnded();
+    void reopenRequested();
 
 private:
     void OnAction(const QString& key);
@@ -231,6 +256,7 @@ private:
     QString status_;
     bool status_undo_ = false;
     int status_serial_ = 0;
+    std::optional<LauncherReopen> reopen_request_;
 };
 
 }

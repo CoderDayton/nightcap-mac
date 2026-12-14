@@ -483,6 +483,35 @@ TestCase {
             harness.backend.config.clearStatus()
         }
     }
+    SignalSpy {
+        id: reopenSpy
+
+        target: harness.backend
+        signalName: "reopenRequested"
+    }
+    // Qt fixes the renderer per process, so a scene chosen on the CPU reopens the launcher on the GPU.
+    function test_a_scene_on_the_cpu_reopens_the_launcher() {
+        if (!harness.backend.scenes || testCase.GraphicsInfo.api !== GraphicsInfo.Software)
+            skip("needs the scenes shader and the CPU renderer")
+        reopenSpy.clear()
+        try {
+            verify(harness.item("launcher.renderer").set("cpu"))
+            verify(harness.item("launcher.background").set("scene"))
+            wait(50)
+            compare(reopenSpy.count, 0)
+            verify(harness.item("launcher.renderer").set("auto"))
+            tryCompare(reopenSpy, "count", 1)
+            verify(harness.item("launcher.background").set("none"))
+            verify(harness.item("launcher.background").set("scene"))
+            tryCompare(reopenSpy, "count", 2)
+        } finally {
+            harness.item("launcher.background").set("none")
+            harness.item("launcher.renderer").set("auto")
+            harness.backend.config.clearStatus()
+        }
+        wait(50)
+        compare(reopenSpy.count, 2)
+    }
     // Glass is the desktop blurring what shows through the window; where it can't, the switch would do nothing.
     function test_the_desktop_blur_switch_hides_where_the_desktop_cannot_blur() {
         boardOf("appearance")

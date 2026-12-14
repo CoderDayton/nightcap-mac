@@ -24,7 +24,7 @@ SettingsCard {
             return qsTr("The graphics card couldn't start for the launcher, so it draws on the CPU and can't show scenes.")
         const renderer = card.backend.config.item("launcher.renderer")
         return renderer !== null && renderer.choice === "cpu"
-            ? qsTr("Scenes draw on the GPU. Set Rendering to Automatic or GPU, then reopen the launcher.")
+            ? qsTr("Scenes draw on the GPU. Set Rendering to Automatic or GPU to show them.")
             : qsTr("The launcher is drawing on the CPU. The scene shows the next time it opens.")
     }
 

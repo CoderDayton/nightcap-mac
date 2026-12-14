@@ -485,7 +485,8 @@ std::vector<Setting> Rows() {
          .inactive_reason = "Needs the Picture background"},
         Pick("launcher.renderer", "Rendering",
              "Automatic draws on the CPU, which keeps the launcher light, and on the GPU only for a scene. GPU always "
-             "uses the graphics card; CPU never does, so scenes can't show. Applies when the launcher next opens.",
+             "uses the graphics card; CPU never does, so scenes can't show. A scene on the CPU reopens the launcher on "
+             "the GPU; other changes apply when it next opens.",
              kLauncherRenderers),
         Toggle("launcher.blur_desktop", "Glass",
                "When Window opacity is below 100%, your desktop blurs what shows through the window, like frosted "
