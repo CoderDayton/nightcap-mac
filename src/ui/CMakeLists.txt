@@ -131,6 +131,21 @@ if(NIGHTCAP_UI_SETTINGS)
   else()
     message(STATUS "Nightcap: no Qt WaylandClient private headers; Settings passes its activation token through the environment and the launcher's own title bar shows its own window menu")
   endif()
+  # ext-background-effect-v1, the compositor-neutral way to blur the desktop behind the launcher.
+  find_package(Qt6 6.8 QUIET COMPONENTS WaylandScannerTools)
+  if(TARGET Qt6::WaylandClientPrivate AND TARGET Qt6::qtwaylandscanner AND TARGET Wayland::Scanner)
+    # wayland-scanner writes the protocol's interface tables as C.
+    enable_language(C)
+    qt6_generate_wayland_protocol_client_sources(nightcap_ui PRIVATE_CODE
+      FILES "${CMAKE_CURRENT_SOURCE_DIR}/protocols/ext-background-effect-v1.xml")
+    target_include_directories(nightcap_ui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(nightcap_ui PRIVATE NIGHTCAP_UI_HAS_BACKGROUND_EFFECT=1)
+    get_target_property(_ui_wayland nightcap_ui SOURCES)
+    list(FILTER _ui_wayland INCLUDE REGEX "ext-background-effect")
+    set_source_files_properties(${_ui_wayland} bridge/desktop_blur.cc PROPERTIES COMPILE_OPTIONS -w)
+  else()
+    message(STATUS "Nightcap: no Qt Wayland scanner; the launcher's desktop blur asks only KWin")
+  endif()
 endif()
 
 set(NIGHTCAP_KWINDOWSYSTEM AUTO CACHE STRING

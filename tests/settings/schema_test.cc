@@ -122,14 +122,11 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
     EXPECT_EQ(FindPlacement("appearance.theme").group->id, "roblox_menus");
     EXPECT_EQ(FindPage("visuals"), nullptr);
     on("appearance", {"launcher.theme", "launcher.system_title_bar", "launcher.corner_radius",
-                      "launcher.window_opacity", "launcher.text_size", "launcher.glass", "launcher.glass_frost",
-                      "launcher.glass_tint", "launcher.glass_edge", "launcher.blur_desktop"});
-    // Glass and the desktop's blur are part of the surface, in a card that hides the blur where the desktop has none.
+                      "launcher.window_opacity", "launcher.text_size", "launcher.blur_desktop"});
+    // Glass is part of the surface, in a card that hides it where the desktop can't blur.
     const Placement surface = FindPlacement("launcher.corner_radius");
     EXPECT_EQ(surface.group->kind, GroupKind::kSurface);
-    for (const char* key :
-         {"launcher.glass", "launcher.glass_frost", "launcher.glass_tint", "launcher.glass_edge",
-          "launcher.blur_desktop", "launcher.window_opacity"}) {
+    for (const char* key : {"launcher.blur_desktop", "launcher.window_opacity"}) {
         EXPECT_EQ(FindPlacement(key).group, surface.group) << key;
     }
     // The theme leads the page; desktop colors became the Desktop theme.
@@ -163,32 +160,21 @@ TEST(SchemaTest, EveryDependentSettingSaysWhyItIsOff) {
     }
 }
 
-TEST(SchemaTest, GlassWorksOverAnyBackgroundAndOnlyFrostNeedsAPicture) {
-    const auto with = [](std::string background, std::string glass) {
+TEST(SchemaTest, GlassWorksWithOrWithoutAPictureAndLeavesDimAlone) {
+    const auto with = [](std::string background, bool glass) {
         return [background, glass](std::string_view key) {
             if (key == "launcher.background") return Value(background);
-            if (key == "launcher.glass") return Value(glass);
+            if (key == "launcher.blur_desktop") return Value(glass);
             return Value();
         };
     };
-    EXPECT_TRUE(IsActive(*FindSetting("launcher.glass"), with("none", "off")));
-    for (const char* key : {"launcher.glass_tint", "launcher.glass_edge"}) {
-        const Setting& strength = *FindSetting(key);
-        EXPECT_FALSE(IsActive(strength, with("picture", "off"))) << key;
-        EXPECT_TRUE(IsActive(strength, with("none", "frosted"))) << key;
-        EXPECT_TRUE(IsActive(strength, with("picture", "smoked"))) << key;
-    }
-    // Over the window's own color there is nothing to blur.
-    const Setting& frost = *FindSetting("launcher.glass_frost");
-    EXPECT_FALSE(IsActive(frost, with("none", "frosted")));
-    EXPECT_FALSE(IsActive(frost, with("picture", "off")));
-    EXPECT_TRUE(IsActive(frost, with("picture", "smoked")));
-    // Glass's tint takes over from Dim.
+    const Setting& glass = *FindSetting("launcher.blur_desktop");
+    EXPECT_EQ(glass.label, "Glass");
+    EXPECT_TRUE(IsActive(glass, with("none", false)));
+    EXPECT_TRUE(IsActive(glass, with("picture", false)));
     const Setting& dim = *FindSetting("launcher.background_dim");
-    EXPECT_TRUE(IsActive(dim, with("picture", "off")));
-    EXPECT_FALSE(IsActive(dim, with("picture", "frosted")));
-    // The desktop's blur works without a picture: it blurs what shows through the window.
-    EXPECT_TRUE(IsActive(*FindSetting("launcher.blur_desktop"), with("none", "off")));
+    EXPECT_FALSE(IsActive(dim, with("none", true)));
+    EXPECT_TRUE(IsActive(dim, with("picture", true)));
 }
 
 TEST(SchemaTest, PresentModeSitsUnderVsyncAndTakesItOverUnlessAuto) {
@@ -387,10 +373,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "launcher.background_fit",
                         "launcher.background_dim",
                         "launcher.background_blur",
-                        "launcher.glass",
-                        "launcher.glass_frost",
-                        "launcher.glass_tint",
-                        "launcher.glass_edge",
+
                         "launcher.blur_desktop",
                         "launcher.reopen_after_game",
                         "input.system_cursor",

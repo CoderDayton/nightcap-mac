@@ -62,9 +62,6 @@ inline constexpr int kMaximumBackgroundBlur = 40;
 
 enum class LauncherBackground { kNone, kPicture };
 enum class BackgroundFit { kFill, kFit };
-// launcher.glass: a pane over the whole window that frosts the picture under it; Smoked greys and darkens it under more
-// tint.
-enum class LauncherGlass { kOff, kFrosted, kSmoked };
 
 struct LauncherSettings {
     bool open_game_directly = false;
@@ -90,13 +87,7 @@ struct LauncherSettings {
     BackgroundFit background_fit = BackgroundFit::kFill;
     int background_dim = 70;
     int background_blur = 0;
-    LauncherGlass glass = LauncherGlass::kOff;
-    // Percentages: how much blurrier than the picture the frost is, how strongly the launcher's color covers it, and how
-    // bright the rim and its light from above are.
-    int glass_frost = 50;
-    int glass_tint = 60;
-    int glass_edge = 50;
-    // Asks the desktop to blur what shows through the window below full opacity (KWin).
+    // Shown as Glass: asks the compositor to blur what shows through the window below full opacity.
     bool blur_desktop = false;
 };
 

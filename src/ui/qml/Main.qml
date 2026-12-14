@@ -42,22 +42,9 @@ QQC2.ApplicationWindow {
         return item === null ? 1 : Math.max(0.5, Math.min(1, item.number / 100))
     }
 
-    readonly property bool glassy: Style.glass !== "off"
-    // Frosted lays the launcher's color on the glass; Smoked a dark film. Neither ever hides what is behind.
-    readonly property color glassTint: Style.glass === "smoked" ? Qt.rgba(0, 0, 0, 0.2 + 0.45 * Style.glassTint)
-        : Qt.alpha(Kirigami.Theme.backgroundColor, 0.55 * Style.glassTint)
-    // The frost replaces the picture under the glass and carries the tint, so the window draws one layer there.
-    readonly property bool frosting: window.glassy && window.backend.background.frosted
-    // Without frost the glass tints the layer beneath, which is drawn lighter so the two add up to the window's opacity.
-    readonly property real underGlass: {
-        const tint = window.glassTint.a * window.fill
-        return tint < 1 ? (window.fill - tint) / (1 - tint) : 0
-    }
     // How solid the page area, sidebar and dock are. Over a picture they lay the launcher's own background on it at
-    // launcher.background_dim, so the window keeps its look with the picture showing through. Glass clears them.
+    // launcher.background_dim, so the window keeps its look with the picture showing through.
     readonly property real panelFill: {
-        if (window.glassy)
-            return 0
         const dim = window.ready ? window.backend.config.item("launcher.background_dim") : null
         return backdrop.visible && dim !== null ? window.fill * dim.number / 100 : window.fill
     }
@@ -287,31 +274,7 @@ QQC2.ApplicationWindow {
         }
     }
 
-    Binding {
-        target: Style
-        property: "glass"
-        value: {
-            const item = window.ready ? window.backend.config.item("launcher.glass") : null
-            return item === null || item.value === "" ? "off" : item.value
-        }
-    }
-    Binding {
-        target: Style
-        property: "glassTint"
-        value: {
-            const item = window.ready ? window.backend.config.item("launcher.glass_tint") : null
-            return item === null ? 0.6 : item.number / 100
-        }
-    }
-    Binding {
-        target: Style
-        property: "glassEdge"
-        value: {
-            const item = window.ready ? window.backend.config.item("launcher.glass_edge") : null
-            return item === null ? 0.5 : item.number / 100
-        }
-    }
-    // KWin blurs what shows through the window below full opacity, in the window's rounded shape.
+    // Glass: the desktop blurs what shows through the window below full opacity, in the window's rounded shape.
     DesktopBlur {
         target: window
         radius: window.cornerRadius
@@ -321,14 +284,13 @@ QQC2.ApplicationWindow {
         }
     }
 
-    // The window's own color around a picture shown at Fit, and under glass without a picture.
+    // The window's own color around a picture shown at Fit.
     Rectangle {
         objectName: "windowBase"
         anchors.fill: parent
-        visible: backdrop.visible ? window.backend.background.fits : window.glassy
+        visible: backdrop.visible && window.backend.background.fits
         radius: window.cornerRadius
-        color: Qt.alpha(Kirigami.Theme.backgroundColor,
-            window.glassy && !window.frosting ? window.underGlass : window.fill)
+        color: Qt.alpha(Kirigami.Theme.backgroundColor, window.fill)
     }
     // A chosen picture lies behind the whole window, under the launcher's own background.
     Backdrop {
@@ -339,26 +301,7 @@ QQC2.ApplicationWindow {
         visible: window.backend.background.shown
         controller: window.backend.background
         radius: window.cornerRadius
-        // Opacity 0 skips drawing it while staying visible, which the rest of the window reads.
-        opacity: window.frosting ? 0 : window.glassy ? window.underGlass : window.fill
-    }
-    Binding {
-        target: window.backend.background
-        property: "frostTint"
-        value: window.glassTint
-    }
-    // One pane of glass over the whole window: the frosted picture when there is one, else the tint.
-    Loader {
-        anchors.fill: parent
-        active: window.glassy
-        sourceComponent: Glass {
-            objectName: "windowGlass"
-            controller: window.backend.background
-            radius: window.cornerRadius
-            opacity: window.fill
-            tint: window.frosting ? "transparent" : window.glassTint
-            edge: Style.glassEdge
-        }
+        opacity: window.fill
     }
     // The page area's background. The sidebar and dock draw their own, so none stack when see-through.
     Rectangle {

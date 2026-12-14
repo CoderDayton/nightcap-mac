@@ -180,6 +180,7 @@ private:
     bool TryInstallNightcap();
     void JoinIfReady();
     void OnGameShown();
+    void RecheckBlur();
     void CheckGameEnd();
     bool LeaveLauncherWaiting();
 

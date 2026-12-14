@@ -36,10 +36,6 @@ QtObject {
     // `surface` opacity, a little more solid than the page so they read as they do over the plain window.
     property bool overPicture: false
     property real surface: 1
-    // launcher.glass and its strengths, set by the window. Cards then draw as a lighter sheet on the window's glass.
-    property string glass: "off"
-    property real glassTint: 0.6
-    property real glassEdge: 0.5
     readonly property real hover: 0.09
     readonly property real tint: 0.16
     readonly property real muted: 0.68

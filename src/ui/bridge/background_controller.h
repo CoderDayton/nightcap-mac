@@ -32,12 +32,6 @@ QImage PrepareBackground(const QImage& source, QSize target, config::BackgroundF
 // Where a frame prepared for `target` lies in it: all of it under Fill, centred at the frame's shape under Fit.
 QRectF DrawnArea(QSizeF frame, QSizeF target, bool fits);
 
-// What the window's glass shows: the picture laid out as the window draws it, blurred `frost` percent of 48 pixels
-// beyond `blur`, more colorful for Frosted and grey and darker for Smoked, with `tint` laid over it. It is `target`'s
-// full size, so the glass copies its patch without scaling it; under Fit it is clear around the picture.
-QImage PrepareFrost(const QImage& source, QSize target, config::BackgroundFit fit, int blur, int frost,
-                    config::LauncherGlass look, QColor tint = Qt::transparent);
-
 // Reads launcher.background*: a still picture is read on a worker thread and prepared once per size or setting; an
 // animation steps on a timer, at most 30 frames a second and only while `playing`. Stopped, it holds its frame and
 // costs nothing.
@@ -50,9 +44,6 @@ class BackgroundController : public QObject {
     Q_PROPERTY(QString problem READ problem NOTIFY changed)
     Q_PROPERTY(bool fits READ fits NOTIFY changed)
     Q_PROPERTY(bool playing READ playing WRITE setPlaying NOTIFY playingChanged)
-    Q_PROPERTY(bool frosted READ frosted NOTIFY frostChanged)
-    // The glass's tint, baked into the frost so the window draws it in the same layer.
-    Q_PROPERTY(QColor frostTint READ frostTint WRITE setFrostTint NOTIFY frostTintChanged)
 
 public:
     explicit BackgroundController(ConfigController* config, QObject* parent = nullptr);
@@ -64,30 +55,22 @@ public:
     bool fits() const { return fit_ == config::BackgroundFit::kFit; }
     bool playing() const { return playing_; }
     const QImage& frame() const { return frame_; }
-    // The frosted copy while glass is on over a still picture; empty otherwise.
-    bool frosted() const { return !frost_.isNull(); }
-    const QImage& frost() const { return frost_; }
-    QColor frostTint() const { return frost_tint_; }
     // Frames shown since the picture was chosen.
     int frames() const { return frames_; }
 
     void setPlaying(bool playing);
     void setSize(QSize device_pixels);
-    void setFrostTint(const QColor& tint);
 
 signals:
     void changed();
     void frameChanged();
     void playingChanged();
-    void frostChanged();
-    void frostTintChanged();
 
 private:
     void Load();
     void Show(QImage frame);
     void Fail(const QString& problem);
     void Prepare();
-    void Frost();
     void Step();
     void Schedule();
     bool ReadNext();
@@ -99,16 +82,12 @@ private:
     QString file_;
     config::BackgroundFit fit_ = config::BackgroundFit::kFill;
     int blur_ = 0;
-    config::LauncherGlass glass_ = config::LauncherGlass::kOff;
-    int frost_amount_ = 0;
-    QColor frost_tint_ = Qt::transparent;
     QSize size_;
     bool playing_ = false;
     bool reread_ = false;
     // The still picture as read, or the animation's current frame, before it is prepared.
     QImage source_;
     QImage frame_;
-    QImage frost_;
     QString problem_;
     std::unique_ptr<QImageReader> reader_;
     int delay_ = 0;

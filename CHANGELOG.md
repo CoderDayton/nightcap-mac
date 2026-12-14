@@ -17,10 +17,9 @@ This file lists Nightcap Mac's releases.
 - **Background pictures:** Appearance can put a picture, still or an animated GIF or WebP, under the whole launcher.
   Its own background and cards stay on top and let the picture show through; Dim sets how much, with fit and blur
   beside it. Animations move only while the launcher is in front and stop while the game runs.
-- **Glass:** Surface can lay a pane of glass, Frosted or Smoked, over the whole window, with the cards as a second
-  sheet on it. Over a picture it shows the picture blurred; without one, the window's own color and the desktop
-  behind it. Frost, Tint and Edge light adjust it, and an animated picture is tinted instead of frosted. On KDE
-  Plasma, a see-through launcher can also have the desktop blurred behind it, in every package but the Flatpak.
+- **Glass:** with Window opacity below 100%, Surface's Glass switch has the desktop blur what shows through the
+  launcher, like frosted glass. It works on KDE Plasma, GNOME 51 or later, Hyprland, niri, COSMIC and other desktops
+  that support blurring behind windows; where the desktop can't, the switch isn't shown.
 - **Two columns on wide windows:** settings pages lay their cards out in two columns when the window has room, each
   card its own height, and go back to one column on narrow windows. A card alone in its section spans both
   columns and splits its own rows in two, at a subheading where it has one.

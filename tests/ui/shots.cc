@@ -170,32 +170,7 @@ bool ShootBackground(Backend& backend, QQuickWindow* window, const std::filesyst
     QTest::qWait(300);
     ok = !shoot(QStringLiteral("background-blur")).isNull() && ok;
     set("launcher.background_blur", 0);
-    // Glass over a picture with hard edges, so the frost shows, then over the window's own color.
-    QImage shapes(1600, 900, QImage::Format_RGB32);
-    shapes.fill(QColor(24, 28, 44));
-    QPainter brush(&shapes);
-    brush.setRenderHint(QPainter::Antialiasing);
-    brush.setPen(Qt::NoPen);
-    for (int band = 0; band < 12; ++band) {
-        brush.setBrush(band % 2 == 0 ? QColor(232, 120, 60) : QColor(40, 160, 170));
-        brush.drawRect(QRectF(band * 150 - 300, 0, 70, 900).translated(band * 40, 0));
-    }
-    brush.setBrush(QColor(250, 220, 120));
-    brush.drawEllipse(QPointF(1150, 300), 180, 180);
-    brush.end();
-    const QString edged = QString::fromStdString((root / "shapes.png").string());
-    ok = shapes.save(edged) && set("launcher.background_file", edged) &&
-         set("launcher.glass", QStringLiteral("frosted")) && ok;
-    ok = QTest::qWaitFor([&backend] { return backend.background()->frosted(); }, 5000) && ok;
-    if (!backend.background()->frosted()) std::fprintf(stderr, "[shots] the glass never frosted\n");
-    ok = !shoot(QStringLiteral("glass")).isNull() && ok;
-    ok = set("launcher.glass", QStringLiteral("smoked")) && ok;
-    QTest::qWait(300);
-    ok = !shoot(QStringLiteral("glass-smoked")).isNull() && ok;
-    ok = set("launcher.glass", QStringLiteral("frosted")) && set("launcher.background", QStringLiteral("none")) && ok;
-    QTest::qWait(300);
-    ok = !shoot(QStringLiteral("glass-plain")).isNull() && ok;
-    set("launcher.glass", QStringLiteral("off"));
+    set("launcher.background", QStringLiteral("none"));
     set("launcher.background_file", QString());
     QTest::qWait(300);
     window->setProperty("page", 0);

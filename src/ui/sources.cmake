@@ -67,8 +67,6 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/backdrop_item.h
   bridge/desktop_blur.cc
   bridge/desktop_blur.h
-  bridge/glass_item.cc
-  bridge/glass_item.h
   bridge/record_list.cc
   bridge/record_list.h
   bridge/restart_controller.cc

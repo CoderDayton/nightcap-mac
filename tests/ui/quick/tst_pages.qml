@@ -483,70 +483,7 @@ TestCase {
             harness.backend.config.clearStatus()
         }
     }
-    // Glass is one pane over the whole window, on whatever lies under it: the picture, frosted, or the window's own
-    // color. The page area, sidebar and dock clear so it shows, and cards are a second sheet on it. Off, no glass
-    // layer exists, so it costs nothing.
-    function test_glass_covers_the_whole_window_over_any_background() {
-        const board = boardOf("appearance")
-        const background = harness.backend.background
-        const bar = findChild(window.contentItem, "sideBar")
-        const dock = findChild(window.contentItem, "dock")
-        compare(findChild(window.contentItem, "windowGlass"), null)
-        compare(findChild(board, "glass"), null)
-        try {
-            verify(harness.item("launcher.window_opacity").set(60))
-            verify(harness.item("launcher.glass").set("frosted"))
-            let pane = null
-            tryVerify(() => (pane = findChild(window.contentItem, "windowGlass")) !== null && pane.visible, 2000)
-            compare(pane.width, window.width)
-            compare(pane.height, window.height)
-            verify(pane.tint.a > 0)
-            verify(pane.edge > 0)
-            compare(background.frosted, false)
-            // The window's color under the tint is lighter, so together they come to Opacity and no more.
-            const plainBase = findChild(window.contentItem, "windowBase")
-            const tinted = pane.tint.a * pane.opacity
-            fuzzyCompare(plainBase.color.a + tinted * (1 - plainBase.color.a), 0.6, 0.01)
-            compare(bar.fill, 0)
-            compare(dock.fill, 0)
-            let card = null
-            tryVerify(() => (card = findChild(board, "glass")) !== null && card.width > 0, 2000)
-            compare(card.controller, null)
-            verify(card.tint.a > 0)
-
-            verify(harness.item("launcher.background_file").set(harness.picture()))
-            verify(harness.item("launcher.background").set("picture"))
-            tryVerify(() => background.frosted, 3000)
-            verify(pane.controller === background)
-            compare(bar.fill, 0)
-            // The frost carries the tint and stands in for the picture, so only one layer is drawn there.
-            compare(pane.tint.a, 0)
-            verify(background.frostTint.a > 0)
-            compare(findChild(window.contentItem, "backdrop").opacity, 0)
-            // Around a picture shown at Fit, the window's own color stays under the glass.
-            const base = findChild(window.contentItem, "windowBase")
-            tryVerify(() => !base.visible, 2000)
-            verify(harness.item("launcher.background_fit").set("fit"))
-            tryVerify(() => base.visible, 2000)
-            verify(harness.item("launcher.background_fit").set("fill"))
-            tryVerify(() => !base.visible, 2000)
-            // Smoked lays on more tint than Frosted at the same strength.
-            const frostedTint = background.frostTint.a
-            verify(harness.item("launcher.glass").set("smoked"))
-            tryVerify(() => background.frostTint.a > frostedTint, 2000)
-        } finally {
-            harness.item("launcher.glass").set("off")
-            harness.item("launcher.window_opacity").set(100)
-            harness.item("launcher.background_fit").set("fill")
-            harness.item("launcher.background").set("none")
-            harness.item("launcher.background_file").set("")
-            tryVerify(() => findChild(window.contentItem, "windowGlass") === null, 3000)
-            tryVerify(() => findChild(board, "glass") === null, 3000)
-            tryCompare(bar, "fill", 1, 3000)
-            harness.backend.config.clearStatus()
-        }
-    }
-    // KWin blurs what shows through the window; elsewhere the switch would do nothing, so it isn't shown.
+    // Glass is the desktop blurring what shows through the window; where it can't, the switch would do nothing.
     function test_the_desktop_blur_switch_hides_where_the_desktop_cannot_blur() {
         boardOf("appearance")
         compare(harness.backend.desktopBlur, false)

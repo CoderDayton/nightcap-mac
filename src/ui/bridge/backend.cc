@@ -149,6 +149,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
     };
     connect(fflags_, &FFlagsController::saved, this, applied);
     connect(desktop_, &Desktop::failed, this, &Backend::say);
+    DesktopBlur::OnAvailabilityChange(this, [this] { RecheckBlur(); });
     connect(app_icon_, &AppIconController::applied, this, &Backend::say);
     // The game can take a while to answer (it may update the client first):
     // look every 2 s until it shows up, so Play can't start a second copy.
@@ -280,6 +281,10 @@ void Backend::activate() {
     restart_->probe();
     servers_->load();
     links_->Recheck();
+    RecheckBlur();
+}
+
+void Backend::RecheckBlur() {
     if (const bool blur = blur_check_(); blur != desktop_blur_) {
         desktop_blur_ = blur;
         emit desktopBlurChanged();

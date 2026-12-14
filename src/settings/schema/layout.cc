@@ -146,10 +146,6 @@ constexpr std::string_view kLauncherKeys[] = {
     "launcher.text_size",
     "launcher.reopen_after_game",
     "launcher.accent",
-    "launcher.glass",
-    "launcher.glass_frost",
-    "launcher.glass_tint",
-    "launcher.glass_edge",
     "launcher.blur_desktop",
 };
 constexpr std::string_view kBackgroundKeys[] = {
@@ -191,14 +187,7 @@ constexpr Row kBackgroundRows[] = {
 constexpr Row kSurfaceRows[] = {
     {.keys = At(kLauncherKeys, 7), .label = "Corners", .unit = "px", .zero_label = "Square", .section = "Window"},
     {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%", .section = "Window"},
-    {.keys = At(kLauncherKeys, 17),
-     .label = "Desktop blur",
-     .hint = "Behind a see-through window",
-     .section = "Window"},
-    {.keys = At(kLauncherKeys, 13), .label = "Look", .section = "Glass"},
-    {.keys = At(kLauncherKeys, 14), .label = "Frost", .unit = "%", .zero_label = "Least", .section = "Glass"},
-    {.keys = At(kLauncherKeys, 15), .label = "Tint", .unit = "%", .section = "Glass"},
-    {.keys = At(kLauncherKeys, 16), .label = "Edge light", .unit = "%", .zero_label = "Off", .section = "Glass"}};
+    {.keys = At(kLauncherKeys, 13), .label = "Glass", .hint = "Blurs the desktop behind", .section = "Window"}};
 constexpr Row kTextSizeRows[] = {{.keys = At(kLauncherKeys, 10), .label = "Text size", .unit = "%"}};
 constexpr std::string_view kUpdateKeys[] = {"updates.automatic", "updates.nightcap_automatic"};
 constexpr Row kUpdateRows[] = {
@@ -272,12 +261,7 @@ constexpr Group kAppearance[] = {
      {},
      GroupKind::kBackground},
     {"frame", "Window", "The launcher's title bar", kFrameStyleRows},
-    {"surface",
-     "Surface",
-     "The window's corners and see-through, and a pane of glass over it",
-     kSurfaceRows,
-     {},
-     GroupKind::kSurface},
+    {"surface", "Surface", "The window's corners, see-through and glass", kSurfaceRows, {}, GroupKind::kSurface},
     {"launcher_text", "Text", "The size of the launcher's text and controls", kTextSizeRows}};
 constexpr Group kSounds[] = {
     {"audio", "Audio devices", "What Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio}};
