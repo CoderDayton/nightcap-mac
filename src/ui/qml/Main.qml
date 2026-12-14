@@ -268,17 +268,6 @@ QQC2.ApplicationWindow {
         property: "overPicture"
         value: backdrop.visible
     }
-    // Cards over a picture end up halfway between the page's strength and solid, so the picture shows slightly through
-    // them and their text keeps its contrast. They lie on the page layer, so their own opacity is what remains.
-    Binding {
-        target: Style
-        property: "surface"
-        value: {
-            const page = window.panelFill
-            const card = (page + window.fill) / 2
-            return page < 1 ? (card - page) / (1 - page) : 1
-        }
-    }
 
     Binding {
         target: Style

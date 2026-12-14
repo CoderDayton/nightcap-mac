@@ -32,10 +32,10 @@ QtObject {
     readonly property int statusSeconds: 6
     readonly property real hairline: 0.16
     readonly property real fill: 0.05
-    // Set while a background picture lies under the window: cards then carry the window color themselves, at
-    // `surface` opacity, a little more solid than the page so they read as they do over the plain window.
+    // Set while a background picture lies under the window: cards then carry the window color themselves at `surface`
+    // opacity, whatever the window's own, so the picture shows only faintly behind their text.
     property bool overPicture: false
-    property real surface: 1
+    readonly property real surface: 0.6
     // launcher.window_opacity's lowest percentage: 50, or lower while Glass blurs what shows through.
     property int opacityFloor: 50
     readonly property real hover: 0.09
