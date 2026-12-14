@@ -443,6 +443,20 @@ TEST(ConfigLoadTest, GlassIsOneSwitch) {
     EXPECT_EQ(IgnoredKeys(old), std::vector<std::string>{"launcher.glass"});
 }
 
+TEST(ConfigLoadTest, OnAutomaticOnlyASceneDrawsOnTheGpu) {
+    const LoadResult scene = Text("launcher:\n  background: scene\n  background_scene: fireflies\n");
+    ASSERT_TRUE(Clean(scene)) << Why(scene);
+    EXPECT_EQ(scene.settings.launcher.background_scene, config::LauncherScene::kFireflies);
+    EXPECT_TRUE(config::LauncherUsesGpu(scene.settings.launcher));
+    EXPECT_FALSE(config::LauncherUsesGpu(config::LauncherSettings{}));
+    const LoadResult cpu = Text("launcher:\n  background: scene\n  renderer: cpu\n");
+    ASSERT_TRUE(Clean(cpu)) << Why(cpu);
+    EXPECT_FALSE(config::LauncherUsesGpu(cpu.settings.launcher));
+    const LoadResult gpu = Text("launcher:\n  renderer: gpu\n");
+    ASSERT_TRUE(Clean(gpu)) << Why(gpu);
+    EXPECT_TRUE(config::LauncherUsesGpu(gpu.settings.launcher));
+}
+
 TEST(ConfigLoadTest, TheLauncherAccentIsAColorOrEmpty) {
     const LoadResult chosen = Text("launcher:\n  accent: \"#4FA3d9\"\n");
     ASSERT_TRUE(Clean(chosen)) << Why(chosen);

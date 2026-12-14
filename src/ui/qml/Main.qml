@@ -48,11 +48,25 @@ QQC2.ApplicationWindow {
         return item === null ? 1 : Math.max(Style.opacityFloor / 100, Math.min(1, item.number / 100))
     }
 
-    // How solid the page area, sidebar and dock are. Over a picture they lay the launcher's own background on it at
-    // launcher.background_dim, so the window keeps its look with the picture showing through.
+    // launcher.background_scene's place among its choices, or -1 without the Scene background.
+    readonly property int sceneIndex: {
+        const kind = window.ready ? window.backend.config.item("launcher.background") : null
+        const which = window.ready ? window.backend.config.item("launcher.background_scene") : null
+        if (kind === null || which === null || kind.choice !== "scene")
+            return -1
+        return ["moonrise", "abyss", "hanami", "suminagashi", "rain", "fireflies"].indexOf(which.choice)
+    }
+    // A picture or a scene shows under the launcher's own background.
+    readonly property bool underlay: backdrop.visible || scene.status === Loader.Ready
+    // A moving background moves only while the launcher is in front and the game isn't running.
+    readonly property bool moving: window.active && window.visibility !== Window.Minimized
+        && window.visibility !== Window.Hidden && !window.backend.restart.running && !window.backend.launch.starting
+
+    // How solid the page area, sidebar and dock are. Over a picture or scene they lay the launcher's own background
+    // on it at launcher.background_dim, so the window keeps its look with what's behind showing through.
     readonly property real panelFill: {
         const dim = window.ready ? window.backend.config.item("launcher.background_dim") : null
-        return backdrop.visible && dim !== null ? window.fill * dim.number / 100 : window.fill
+        return window.underlay && dim !== null ? window.fill * dim.number / 100 : window.fill
     }
 
     Binding {
@@ -256,17 +270,15 @@ QQC2.ApplicationWindow {
         }
     }
 
-    // An animated background moves only while the launcher is in front and the game isn't running.
     Binding {
         target: window.backend.background
         property: "playing"
-        value: window.active && window.visibility !== Window.Minimized && window.visibility !== Window.Hidden
-            && !window.backend.restart.running && !window.backend.launch.starting
+        value: window.moving
     }
     Binding {
         target: Style
         property: "overPicture"
-        value: backdrop.visible
+        value: window.underlay
     }
 
     Binding {
@@ -302,6 +314,22 @@ QQC2.ApplicationWindow {
         controller: window.backend.background
         radius: window.cornerRadius
         opacity: window.fill
+    }
+    // A chosen scene, in the picture's place. Shaders need the GPU renderer, picked when the launcher opens; the window's
+    // own renderer says which it got.
+    Loader {
+        id: scene
+
+        objectName: "scene"
+        anchors.fill: parent
+        active: window.sceneIndex >= 0 && window.backend.scenes && GraphicsInfo.api !== GraphicsInfo.Software
+            && GraphicsInfo.api !== GraphicsInfo.Unknown
+        sourceComponent: Scene {
+            scene: window.sceneIndex
+            playing: window.moving
+            radius: window.cornerRadius
+            opacity: window.fill
+        }
     }
     // The page area's background. The sidebar and dock draw their own, so none stack when see-through.
     Rectangle {

@@ -83,6 +83,7 @@ stdenv.mkDerivation (finalAttrs: {
     gtk4
     kdePackages.qtbase
     kdePackages.qtdeclarative
+    kdePackages.qtshadertools
     kdePackages.qtsvg
     kdePackages.kirigami
     kdePackages.kwindowsystem

@@ -205,6 +205,14 @@ Backend::Backend(BackendOptions options, QObject* parent)
 
 Backend::~Backend() = default;
 
+bool Backend::scenes() const {
+#if NIGHTCAP_UI_SCENES
+    return true;
+#else
+    return false;
+#endif
+}
+
 void Backend::start() {
     restart_->probe();
     fflags_->load();

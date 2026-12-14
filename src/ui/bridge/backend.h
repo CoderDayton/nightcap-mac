@@ -80,6 +80,8 @@ struct BackendOptions {
     std::shared_ptr<settings::AudioDeviceSource> audio;
     std::shared_ptr<settings::GpuSource> gpus;
     bool watch_files = true;
+    // The GPU was wanted and didn't start, so the launcher draws on the CPU.
+    bool gpu_failed = false;
 
     static BackendOptions FromEnvironment(const runtime::Environment& environment);
 };
@@ -107,6 +109,8 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::ThemeController* theme READ theme CONSTANT)
     Q_PROPERTY(nightcap::ui::BackgroundController* background READ background CONSTANT)
     Q_PROPERTY(bool desktopBlur READ desktopBlur NOTIFY desktopBlurChanged)
+    Q_PROPERTY(bool scenes READ scenes CONSTANT)
+    Q_PROPERTY(bool gpuFailed READ gpuFailed CONSTANT)
     Q_PROPERTY(nightcap::ui::Desktop* desktop READ desktop CONSTANT)
     Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY joinChanged)
     Q_PROPERTY(bool robloxWaits READ robloxWaits NOTIFY robloxWaitsChanged)
@@ -139,6 +143,9 @@ public:
     // Whether the desktop can blur behind the window, so its switch is worth showing. Checked again on activate().
     bool desktopBlur() const { return desktop_blur_; }
     void set_blur_check(std::function<bool()> check) { blur_check_ = std::move(check); }
+    // Whether this build carries the Scene backgrounds' shader.
+    bool scenes() const;
+    bool gpuFailed() const { return options_.gpu_failed; }
     Desktop* desktop() const { return desktop_; }
     Worker* worker() { return &worker_; }
     QString status() const { return status_; }

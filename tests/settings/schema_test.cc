@@ -377,7 +377,8 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "launcher.background_fit",
                         "launcher.background_dim",
                         "launcher.background_blur",
-
+                        "launcher.background_scene",
+                        "launcher.renderer",
                         "launcher.blur_desktop",
                         "launcher.reopen_after_game",
                         "input.system_cursor",

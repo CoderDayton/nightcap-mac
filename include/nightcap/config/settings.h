@@ -61,8 +61,11 @@ inline constexpr int kMaximumTextSize = 160;
 inline constexpr int kMaximumBackgroundDim = 95;
 inline constexpr int kMaximumBackgroundBlur = 40;
 
-enum class LauncherBackground { kNone, kPicture };
+enum class LauncherBackground { kNone, kPicture, kScene };
 enum class BackgroundFit { kFill, kFit };
+enum class LauncherScene { kMoonrise, kAbyss, kHanami, kSuminagashi, kRain, kFireflies };
+// How the launcher draws: Automatic is the CPU unless something on screen needs the GPU.
+enum class LauncherRenderer { kAuto, kGpu, kCpu };
 
 struct LauncherSettings {
     bool open_game_directly = false;
@@ -88,9 +91,17 @@ struct LauncherSettings {
     BackgroundFit background_fit = BackgroundFit::kFill;
     int background_dim = 70;
     int background_blur = 0;
+    LauncherScene background_scene = LauncherScene::kMoonrise;
     // Shown as Glass: asks the compositor to blur what shows through the window below full opacity.
     bool blur_desktop = false;
+    LauncherRenderer renderer = LauncherRenderer::kAuto;
 };
+
+// Scenes are shaders, so a scene background needs the GPU renderer; everything else draws on the CPU.
+inline bool LauncherUsesGpu(const LauncherSettings& launcher) {
+    if (launcher.renderer != LauncherRenderer::kAuto) return launcher.renderer == LauncherRenderer::kGpu;
+    return launcher.background == LauncherBackground::kScene;
+}
 
 struct AuthSettings {
     bool keyring = false;

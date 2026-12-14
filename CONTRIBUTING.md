@@ -48,7 +48,7 @@ sudo pacman -S --needed base-devel cmake ninja git pkgconf clang lld llvm \
   llvm-libs python nlohmann-json spirv-headers vulkan-headers \
   vulkan-icd-loader sdl3 sdl3_ttf curl openssl \
   libyaml libpng libelf minizip fontconfig gtk4 webkitgtk-6.0 \
-  qt6-declarative qt6-svg kirigami kwindowsystem \
+  qt6-declarative qt6-shadertools qt6-svg kirigami kwindowsystem \
   libsecret ffmpeg gtest
 ```
 

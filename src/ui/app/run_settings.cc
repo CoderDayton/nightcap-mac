@@ -13,10 +13,12 @@
 #include "app/settings_app.h"
 #include "app/single_instance.h"
 #include "bridge/backend.h"
+#include "nightcap/config/load.h"
 #include "nightcap/instance/instance_dir.h"
 #include "nightcap/instance/running_game.h"
 #include "nightcap/runtime/env.h"
 #include "nightcap/runtime/helper_program.h"
+#include "nightcap/runtime/paths.h"
 
 namespace nightcap::ui {
 
@@ -40,11 +42,13 @@ int RunLauncher(const Arguments& arguments, int& argc, char** argv) {
         return 0;
     }
 
-    ChooseRenderer();
     ChoosePlatformTheme();
     // Plasma gives the system file picker only to a QApplication.
     QApplication application(argc, argv);
     ApplyIdentity(application);
+    // Qt fixes the renderer before the first window, so the config is read ahead of the backend for it.
+    options.gpu_failed = !ChooseRenderer(config::LauncherUsesGpu(
+        config::Load(environment, runtime::Paths::FromEnvironment(environment).config_file()).settings.launcher));
     Backend backend(std::move(options));
     SettingsApp settings(&backend);
     if (!settings.Load(arguments.page == StartPage::kHome ? QStringLiteral("home") : QStringLiteral("settings"))) {

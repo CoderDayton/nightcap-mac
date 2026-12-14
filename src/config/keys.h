@@ -71,7 +71,15 @@ inline constexpr Named<int> kOverlayIntervals[] = {
     {250, "250"}, {500, "500"}, {1000, "1000"}, {2000, "2000"}, {4000, "4000"}};
 
 inline constexpr Named<LauncherBackground> kLauncherBackgrounds[] = {
-    {LauncherBackground::kNone, "none"}, {LauncherBackground::kPicture, "picture"}};
+    {LauncherBackground::kNone, "none"},
+    {LauncherBackground::kPicture, "picture"},
+    {LauncherBackground::kScene, "scene"}};
+inline constexpr Named<LauncherScene> kLauncherScenes[] = {
+    {LauncherScene::kMoonrise, "moonrise"}, {LauncherScene::kAbyss, "abyss"},
+    {LauncherScene::kHanami, "hanami"},     {LauncherScene::kSuminagashi, "suminagashi"},
+    {LauncherScene::kRain, "rain"},         {LauncherScene::kFireflies, "fireflies"}};
+inline constexpr Named<LauncherRenderer> kLauncherRenderers[] = {
+    {LauncherRenderer::kAuto, "auto"}, {LauncherRenderer::kGpu, "gpu"}, {LauncherRenderer::kCpu, "cpu"}};
 inline constexpr Named<BackgroundFit> kBackgroundFits[] = {
     {BackgroundFit::kFill, "fill"}, {BackgroundFit::kFit, "fit"}};
 
@@ -136,7 +144,11 @@ void Visit(S& s, F&& key) {
         Names<BackgroundFit>{kBackgroundFits});
     key("launcher.background_dim", "NIGHTCAP_LAUNCHER_BACKGROUND_DIM", s.launcher.background_dim, kBackgroundDim);
     key("launcher.background_blur", "NIGHTCAP_LAUNCHER_BACKGROUND_BLUR", s.launcher.background_blur, kBackgroundBlur);
+    key("launcher.background_scene", "NIGHTCAP_LAUNCHER_BACKGROUND_SCENE", s.launcher.background_scene,
+        Names<LauncherScene>{kLauncherScenes});
     key("launcher.blur_desktop", "NIGHTCAP_LAUNCHER_BLUR_DESKTOP", s.launcher.blur_desktop, Flag{});
+    key("launcher.renderer", "NIGHTCAP_LAUNCHER_RENDERER", s.launcher.renderer,
+        Names<LauncherRenderer>{kLauncherRenderers});
     key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
     key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
     key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -292,7 +304,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.accent", "", true,
      "The launcher's accent as #rrggbb, over the theme's own. Empty keeps the\ntheme's (default: empty)."},
     {"launcher.background", "none", true,
-     "What lies under the launcher's own background: none or picture (default:\nnone)."},
+     "What lies under the launcher's own background: none, picture or scene\n(default: none)."},
     {"launcher.background_file", "/home/user/Pictures/wallpaper.png", true,
      "The picture behind the launcher's pages: PNG, JPEG, WebP or GIF, as an\nabsolute path (default: none)."},
     {"launcher.background_fit", "fill", true,
@@ -300,9 +312,13 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.background_dim", "70", true,
      "How strongly the launcher's own background covers the picture, 0 to 95\npercent (default: 70)."},
     {"launcher.background_blur", "0", true, "Blurs the picture, 0 to 40 pixels (default: 0)."},
+    {"launcher.background_scene", "moonrise", true,
+     "The animated scene: moonrise, abyss, hanami, suminagashi, rain or\nfireflies (default: moonrise)."},
     {"launcher.blur_desktop", "false", true,
      "Glass: asks the desktop to blur what shows through the window when\nWindow opacity is below 100 (default: "
      "false)."},
+    {"launcher.renderer", "auto", true,
+     "How the launcher draws: auto, gpu or cpu. auto uses the GPU only for a\nscene (default: auto)."},
     {"auth.keyring", "false", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: false)."},

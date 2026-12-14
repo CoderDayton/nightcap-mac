@@ -34,7 +34,13 @@ constexpr Check kNoUpscaler[] = {{"graphics.upscaler", Test::kEqual, ""}};
 constexpr Check kOwnTitleBar[] = {{"launcher.system_title_bar", Test::kOff, ""}};
 constexpr Check kLeavesAfterPlay[] = {{"launcher.after_play", Test::kNotEqual, "keep"}};
 constexpr Check kShowsPicture[] = {{"launcher.background", Test::kEqual, "picture"}};
-constexpr Choice kBackgrounds[] = {{"none", "None"}, {"picture", "Picture"}};
+constexpr Check kShowsBackground[] = {
+    {"launcher.background", Test::kEqual, "picture"}, {"launcher.background", Test::kEqual, "scene"}};
+constexpr Check kShowsScene[] = {{"launcher.background", Test::kEqual, "scene"}};
+constexpr Choice kBackgrounds[] = {{"none", "None"}, {"picture", "Picture"}, {"scene", "Scene"}};
+constexpr Choice kScenes[] = {{"moonrise", "Moonrise"},       {"abyss", "Abyss"},        {"hanami", "Hanami"},
+                              {"suminagashi", "Suminagashi"}, {"rain", "Rain on glass"}, {"fireflies", "Fireflies"}};
+constexpr Choice kLauncherRenderers[] = {{"auto", "Automatic"}, {"gpu", "GPU"}, {"cpu", "CPU"}};
 constexpr Choice kBackgroundFits[] = {{"fill", "Fill"}, {"fit", "Fit"}};
 constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"smaa", "SMAA"}, {"taa", "TAA"}};
 // FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
@@ -440,9 +446,16 @@ std::vector<Setting> Rows() {
          .help = "The color of Play, the current page and switches. The theme's own, one of the swatches or any color "
                  "you pick; it stays when you change theme."},
         Pick("launcher.background", "Background",
-             "A picture under the launcher's own background. Animated pictures move only while the launcher is in "
-             "front, and never while the game runs.",
+             "A picture or an animated scene under the launcher's own background. Either moves only while the "
+             "launcher is in front, and never while the game runs.",
              kBackgrounds),
+        {.key = "launcher.background_scene",
+         .control = Control::kChoice,
+         .label = "Scene",
+         .help = "Drawn live on the graphics card at half the window's resolution.",
+         .choices = kScenes,
+         .active_when_any = kShowsScene,
+         .inactive_reason = "Needs the Scene background"},
         {.key = "launcher.background_file",
          .control = Control::kPicture,
          .label = "Picture",
@@ -460,17 +473,20 @@ std::vector<Setting> Rows() {
         {.key = "launcher.background_dim",
          .control = Control::kSlider,
          .label = "Dim",
-         .help =
-             "How strongly the launcher's own background covers the picture. Higher keeps the launcher's look; lower "
-             "shows more of the picture.",
-         .active_when_any = kShowsPicture,
-         .inactive_reason = "Needs the Picture background"},
+         .help = "How strongly the launcher's own background covers the picture or scene. Higher keeps the launcher's "
+                 "look; lower shows more of what's behind.",
+         .active_when_any = kShowsBackground,
+         .inactive_reason = "Needs a background"},
         {.key = "launcher.background_blur",
          .control = Control::kSlider,
          .label = "Blur",
          .help = "Softens the picture behind the cards.",
          .active_when_any = kShowsPicture,
          .inactive_reason = "Needs the Picture background"},
+        Pick("launcher.renderer", "Rendering",
+             "Automatic draws on the CPU, which keeps the launcher light, and on the GPU only for a scene. GPU always "
+             "uses the graphics card; CPU never does, so scenes can't show. Applies when the launcher next opens.",
+             kLauncherRenderers),
         Toggle("launcher.blur_desktop", "Glass",
                "When Window opacity is below 100%, your desktop blurs what shows through the window, like frosted "
                "glass."),

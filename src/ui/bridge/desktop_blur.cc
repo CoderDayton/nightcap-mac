@@ -6,6 +6,7 @@
 #include <QGuiApplication>
 #include <QPainterPath>
 #include <QPlatformSurfaceEvent>
+#include <QQuickWindow>
 #include <QRegion>
 
 #if NIGHTCAP_UI_HAS_KWINDOWSYSTEM
@@ -32,6 +33,17 @@ public:
 };
 
 namespace {
+
+// Sends the surface's pending blur change. On the GPU a render thread attaches and commits frames, so a commit from
+// here could land between its attach and commit; a new frame carries the change instead.
+void CommitSoon(QWindow* window, QtWaylandClient::QWaylandWindow* wayland) {
+    auto* quick = qobject_cast<QQuickWindow*>(window);
+    if (quick != nullptr && quick->rendererInterface()->graphicsApi() != QSGRendererInterface::Software) {
+        quick->update();
+        return;
+    }
+    wayland->commit();
+}
 
 class EffectManager
     : public QWaylandClientExtensionTemplate<EffectManager, &QtWayland::ext_background_effect_manager_v1::destroy>,
@@ -190,7 +202,7 @@ void DesktopBlur::Withdraw() {
         Forget();
         auto* wayland =
             window_ == nullptr ? nullptr : dynamic_cast<QtWaylandClient::QWaylandWindow*>(window_->handle());
-        if (wayland != nullptr && window_->isExposed()) wayland->commit();
+        if (wayland != nullptr && window_->isExposed()) CommitSoon(window_, wayland);
         return;
     }
 #endif
@@ -217,7 +229,7 @@ void DesktopBlur::ApplyStandard(const QRegion& shape) {
     effect_->set_blur_region(region);
     wl_region_destroy(region);
     // The region takes effect at the surface's next commit; a window not yet shown commits it with its first frame.
-    if (window_->isExposed()) wayland->commit();
+    if (window_->isExposed()) CommitSoon(window_, wayland);
     applied_ = true;
     via_ = Via::kStandard;
 #else

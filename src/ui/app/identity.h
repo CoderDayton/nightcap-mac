@@ -15,7 +15,9 @@ class QObject;
 
 namespace nightcap::ui {
 
-void ChooseRenderer();
+// The software renderer keeps the launcher light; `gpu` leaves Qt's own pick, which shaders need, if it starts.
+// False when the GPU was wanted and didn't start. With `gpu`, call it after the QGuiApplication and before any window.
+bool ChooseRenderer(bool gpu = false);
 void ChooseControlsStyle();
 void ChoosePlatformTheme();
 void ApplyIdentity(QGuiApplication& application);

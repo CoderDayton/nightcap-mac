@@ -16,6 +16,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
+
+#if NIGHTCAP_UI_GPU_PROBE
+#include <QOffscreenSurface>
+#include <rhi/qrhi.h>
+#endif
 
 #include "nightcap/platform/application.h"
 #include "nightcap/runtime/build_info.h"
@@ -144,9 +150,27 @@ void ReportFirstFrame(QObject* root, const QElapsedTimer& started) {
         static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
 }
 
-void ChooseRenderer() {
-    if (qEnvironmentVariableIsSet("QT_QUICK_BACKEND") || qEnvironmentVariableIsSet("QSG_RHI_BACKEND")) return;
-    QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+namespace {
+
+// Whether Qt Quick's own pick on Linux, OpenGL, starts here.
+bool GpuStarts() {
+#if NIGHTCAP_UI_GPU_PROBE
+    const std::unique_ptr<QOffscreenSurface> surface(QRhiGles2InitParams::newFallbackSurface());
+    QRhiGles2InitParams params;
+    params.fallbackSurface = surface.get();
+    return QRhi::probe(QRhi::OpenGLES2, &params);
+#else
+    return false;
+#endif
+}
+
+}
+
+bool ChooseRenderer(bool gpu) {
+    if (qEnvironmentVariableIsSet("QT_QUICK_BACKEND") || qEnvironmentVariableIsSet("QSG_RHI_BACKEND")) return true;
+    const bool starts = gpu && GpuStarts();
+    if (!starts) QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    return starts || !gpu;
 }
 
 void ChooseControlsStyle() {

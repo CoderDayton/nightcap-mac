@@ -50,6 +50,7 @@ makedepends=(
   'openxr'
   'pkgconf'
   'python'
+  'qt6-shadertools'
   'spirv-headers'
   'vulkan-headers'
 )

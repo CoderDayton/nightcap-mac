@@ -17,6 +17,9 @@ This file lists Nightcap Mac's releases.
 - **Background pictures:** Appearance can put a picture, still or an animated GIF or WebP, under the whole launcher.
   Its own background and cards stay on top and let the picture show through; Dim sets how much, with fit and blur
   beside it. Animations move only while the launcher is in front and stop while the game runs.
+- **Scenes:** the background can also be one of six built-in animated scenes: Moonrise, Abyss, Hanami,
+  Suminagashi, Rain on glass and Fireflies. They draw on the graphics card, so Appearance has a Rendering choice:
+  Automatic uses the GPU only while a scene is chosen, and the change applies the next time the launcher opens.
 - **Glass:** with Window opacity below 100%, Surface's Glass switch has the desktop blur what shows through the
   launcher, like frosted glass. It works on KDE Plasma, GNOME 51 or later, Hyprland, niri, COSMIC and other desktops
   that support blurring behind windows; where the desktop can't, the switch isn't shown.

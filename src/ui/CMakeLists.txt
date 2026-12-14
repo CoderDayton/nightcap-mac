@@ -108,6 +108,21 @@ qt_add_qml_module(nightcap_ui STATIC
   QML_FILES ${NIGHTCAP_UI_QML}
   RESOURCES ${NIGHTCAP_UI_ICONS} "${_logo}" ${_app_icons})
 add_library(Nightcap::Ui ALIAS nightcap_ui)
+# The Scene backgrounds are shaders, compiled here; without Qt ShaderTools that background has nothing to show.
+find_package(Qt6 6.8 QUIET COMPONENTS ShaderTools)
+if(TARGET Qt6::qsb)
+  qt_add_shaders(nightcap_ui "nightcap_ui_scenes" PREFIX "/nightcap" FILES scenes/scenes.frag)
+  target_compile_definitions(nightcap_ui PRIVATE NIGHTCAP_UI_SCENES=1)
+else()
+  message(STATUS "Nightcap: no Qt ShaderTools; the launcher's Scene backgrounds are left out")
+endif()
+# The GPU is tried before the launcher's first window, since Qt ends the program when it can't start one there.
+# Without the check the launcher stays on the CPU.
+find_package(Qt6 6.8 QUIET COMPONENTS GuiPrivate)
+if(TARGET Qt6::GuiPrivate)
+  target_link_libraries(nightcap_ui PRIVATE Qt6::GuiPrivate)
+  target_compile_definitions(nightcap_ui PRIVATE NIGHTCAP_UI_GPU_PROBE=1)
+endif()
 target_include_directories(nightcap_ui
   PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include"
   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/app" "${CMAKE_CURRENT_SOURCE_DIR}/bridge")
