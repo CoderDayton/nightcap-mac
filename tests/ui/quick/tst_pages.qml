@@ -492,6 +492,30 @@ TestCase {
         const blur = controlFor(window.contentItem, "launcher.blur_desktop")
         verify(blur === null || !blur.visible)
     }
+    // Without a picture its rows would do nothing, so they're left out rather than greyed; choosing Picture shows them.
+    function test_the_picture_rows_show_only_with_the_picture_background() {
+        boardOf("appearance")
+        const pictureOnly = ["launcher.background_file", "launcher.background_fit", "launcher.background_dim",
+                             "launcher.background_blur"]
+        const shown = key => {
+            const control = controlFor(window.contentItem, key)
+            return control !== null && control.visible
+        }
+        compare(harness.item("launcher.background").choice, "none")
+        verify(shown("launcher.background"))
+        for (const key of pictureOnly)
+            verify(!shown(key), key)
+        try {
+            verify(harness.item("launcher.background").set("picture"))
+            for (const key of pictureOnly)
+                tryVerify(() => shown(key), 2000, key)
+        } finally {
+            harness.item("launcher.background").set("none")
+            harness.backend.config.clearStatus()
+        }
+        for (const key of pictureOnly)
+            tryVerify(() => !shown(key), 2000, key)
+    }
     // The control a setting's row shows.
     function controlFor(item: Item, key: string): Item {
         if (item.setting !== undefined && item.setting !== null && item.setting.key === key && item.item !== undefined)

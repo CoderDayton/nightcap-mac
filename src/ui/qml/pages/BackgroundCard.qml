@@ -5,12 +5,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
-// The background's settings, and why the chosen picture isn't shown when it can't be.
+// The background's settings, and why the chosen picture isn't shown when it can't be. The picture's own rows show
+// only with the Picture background.
 SettingsCard {
     id: card
 
     readonly property BackgroundController background: card.backend.background
 
+    hidesInactive: true
     trail: [
         MessageLine {
             objectName: "backgroundProblem"

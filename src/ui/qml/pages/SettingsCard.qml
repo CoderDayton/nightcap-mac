@@ -12,17 +12,22 @@ Card {
     required property CardSlotBase owner
     readonly property Backend backend: card.owner.backend
     property list<string> hiddenKeys: []
+    // Leaves out rows whose setting does nothing right now, rather than greying them.
+    property bool hidesInactive: false
     property alias lead: lead.data
     property alias trail: trail.data
     property bool explainsBlock: true
 
+    function shows(row: LayoutRow): bool {
+        return card.hiddenKeys.indexOf(row.keys[0]) < 0 && (!card.hidesInactive || row.item === null || row.item.active)
+    }
     function flash(key: string): bool {
         // No key reveals the card alone; rows the card draws without a key would match "".
         if (key === "")
             return false
         for (let index = 0; index < repeater.count; ++index) {
             const row = repeater.itemAt(index) as LayoutRow
-            if (row !== null && card.hiddenKeys.indexOf(row.keys[0]) < 0 && row.keys.indexOf(key) >= 0) {
+            if (row !== null && card.shows(row) && row.keys.indexOf(key) >= 0) {
                 row.flash()
                 return true
             }
@@ -121,7 +126,9 @@ Card {
             model: card.owner.rows
 
             LayoutRow {
-                visible: card.hiddenKeys.indexOf(keys[0]) < 0
+                id: layoutRow
+
+                visible: card.shows(layoutRow)
                 onImplicitHeightChanged: rowArea.queue()
                 onVisibleChanged: rowArea.queue()
             }

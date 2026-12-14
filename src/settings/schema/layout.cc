@@ -174,8 +174,6 @@ constexpr Row kLauncherRows[] = {
      .label = "Count play time",
      .hint = "Time in each game, on Servers",
      .section = "Server list"}};
-constexpr Row kFrameStyleRows[] = {
-    {.keys = At(kLauncherKeys, 6), .label = "System title bar", .hint = "Your desktop's, in place of Nightcap's"}};
 constexpr Row kLauncherThemeRows[] = {
     {.keys = At(kLauncherKeys, 9), .label = "Theme"}, {.keys = At(kLauncherKeys, 12), .label = "Accent"}};
 constexpr Row kBackgroundRows[] = {
@@ -185,6 +183,10 @@ constexpr Row kBackgroundRows[] = {
     {.keys = At(kBackgroundKeys, 3), .label = "Dim", .unit = "%", .zero_label = "Off"},
     {.keys = At(kBackgroundKeys, 4), .label = "Blur", .unit = "px", .zero_label = "Off"}};
 constexpr Row kSurfaceRows[] = {
+    {.keys = At(kLauncherKeys, 6),
+     .label = "System title bar",
+     .hint = "Your desktop's, in place of Nightcap's",
+     .section = "Window"},
     {.keys = At(kLauncherKeys, 7), .label = "Corners", .unit = "px", .zero_label = "Square", .section = "Window"},
     {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%", .section = "Window"},
     {.keys = At(kLauncherKeys, 13), .label = "Glass", .hint = "Blurs the desktop behind", .section = "Window"}};
@@ -260,8 +262,12 @@ constexpr Group kAppearance[] = {
      kBackgroundRows,
      {},
      GroupKind::kBackground},
-    {"frame", "Window", "The launcher's title bar", kFrameStyleRows},
-    {"surface", "Surface", "The window's corners, see-through and glass", kSurfaceRows, {}, GroupKind::kSurface},
+    {"surface",
+     "Surface",
+     "The window's title bar, corners, see-through and glass",
+     kSurfaceRows,
+     {},
+     GroupKind::kSurface},
     {"launcher_text", "Text", "The size of the launcher's text and controls", kTextSizeRows}};
 constexpr Group kSounds[] = {
     {"audio", "Audio devices", "What Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio}};

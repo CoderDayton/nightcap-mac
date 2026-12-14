@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string>
@@ -123,12 +124,15 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
     EXPECT_EQ(FindPage("visuals"), nullptr);
     on("appearance", {"launcher.theme", "launcher.system_title_bar", "launcher.corner_radius",
                       "launcher.window_opacity", "launcher.text_size", "launcher.blur_desktop"});
-    // Glass is part of the surface, in a card that hides it where the desktop can't blur.
+    // The title bar, corners, see-through and glass share one card; it hides Glass where the desktop can't blur. The
+    // title bar leads, since Corners needs Nightcap's own.
     const Placement surface = FindPlacement("launcher.corner_radius");
     EXPECT_EQ(surface.group->kind, GroupKind::kSurface);
-    for (const char* key : {"launcher.blur_desktop", "launcher.window_opacity"}) {
+    for (const char* key : {"launcher.system_title_bar", "launcher.blur_desktop", "launcher.window_opacity"}) {
         EXPECT_EQ(FindPlacement(key).group, surface.group) << key;
     }
+    EXPECT_EQ(FindPlacement("launcher.system_title_bar").row, &surface.group->rows.front());
+    EXPECT_TRUE(std::ranges::none_of(surface.page->groups, [](const Group& group) { return group.id == "frame"; }));
     // The theme leads the page; desktop colors became the Desktop theme.
     const Placement theme = FindPlacement("launcher.theme");
     EXPECT_EQ(theme.group, &theme.page->groups.front());
