@@ -18,7 +18,7 @@ This file lists Nightcap Mac's releases.
   Its own background and cards stay on top and let the picture show through; Dim sets how much, with fit and blur
   beside it. Animations move while the launcher is on screen and stop while the game runs.
 - **Scenes:** the background can also be one of seven built-in animated scenes: Moonrise, Abyss, Hanami,
-  Suminagashi, Rain on glass, Fireflies and Sashiko. They draw on the graphics card, so Appearance has a Rendering choice:
+  Suminagashi, Rain on glass, Fireflies and Aurora. They draw on the graphics card, so Appearance has a Rendering choice:
   Automatic uses the GPU only while a scene is chosen. Picking a scene while the launcher draws on the CPU reopens it
   on the GPU, back on Appearance.
 - **Glass:** with Window opacity below 100%, Surface's Glass switch has the desktop blur what shows through the
