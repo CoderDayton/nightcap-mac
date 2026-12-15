@@ -89,13 +89,15 @@ ThemeController::ThemeController(ConfigController* config, QString accent, std::
     if (!IsAccent(accent_override_)) accent_override_.clear();
     Reload();
     Refresh();
-    for (std::string_view key : kThemeKeys) {
-        if (SettingItem* item = config_->Find(FullKey(key)); item != nullptr) {
+    std::vector<std::string> watched = {std::string(kColors)};
+    for (std::string_view key : kThemeKeys) watched.push_back(FullKey(key));
+    for (const std::string& key : watched) {
+        if (SettingItem* item = config_->Find(key); item != nullptr) {
             connect(item, &SettingItem::valueChanged, this, &ThemeController::Refresh);
         }
     }
-    // The Desktop tile is drawn in the desktop's colors; identity's ApplyColors announces new ones on the style
-    // hints, after a new color scheme or accent.
+    // The tiles are drawn in the desktop's colors while they're on; identity's ApplyColors announces new ones on
+    // the style hints, after a new color scheme or accent.
     QGuiApplication::styleHints()->installEventFilter(this);
 }
 

@@ -107,6 +107,22 @@ TEST_F(AccentTest, AThemeBringsItsAccentAndABuiltInOneThePalettes) {
     EXPECT_EQ(QGuiApplication::palette().color(QPalette::Highlight), QColor(0x1f, 0x9e, 0x8f));
 }
 
+TEST_F(AccentTest, TheDesktopColorsSwitchRecolorsTheLauncherAndItsTiles) {
+    ThemeController& theme = Open("version: 1\n");
+    theme.FollowWithColors();
+    const auto tile = [&] { return theme.themes().front().toMap().value(QStringLiteral("window")).value<QColor>(); };
+    ASSERT_NE(NightcapPalette().color(QPalette::Window), DesktopPalette().color(QPalette::Window));
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Window), NightcapPalette().color(QPalette::Window));
+    EXPECT_EQ(tile(), NightcapPalette().color(QPalette::Window));
+
+    SettingItem* colors = backend_->config()->item(QStringLiteral("launcher.desktop_colors"));
+    ASSERT_TRUE(colors->set(true));
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Window), DesktopPalette().color(QPalette::Window));
+    EXPECT_EQ(tile(), DesktopPalette().color(QPalette::Window));
+    ASSERT_TRUE(colors->set(false));
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Window), NightcapPalette().color(QPalette::Window));
+}
+
 TEST_F(AccentTest, NIGHTCAP_LAUNCHER_ACCENTWinsOverTheFileUntilASwatchIsPicked) {
     WriteFile(config_file(), "version: 1\nlauncher:\n  accent: \"#1f9e8f\"\n");
     ThemeController& theme = *Start([](BackendOptions& options) { options.accent_override = "#d4507f"; }).theme();
