@@ -91,8 +91,8 @@ Result<SDL_AudioDeviceID> reserve_stream(Direction direction, std::uint32_t devi
 // release_period_hint when it closes. SDL reads the hint again when it moves
 // a stream to a new default device (a headset plugged in), so it stays set
 // while such a stream is open. It is process-wide: a playback device opened
-// or moved meanwhile gets the same short period. On PipeWire the graph already
-// runs at the shortest period any stream asks for, so that adds little.
+// or moved meanwhile gets the same short period. On PipeWire it sets the whole
+// graph's cycle, since the graph runs at the shortest period any stream asks for.
 SDL_AudioStream* open_sdl_stream(SDL_AudioDeviceID target, const SDL_AudioSpec& spec, SDL_AudioStreamCallback callback,
                                  void* userdata, std::size_t device_frames, bool* holds_hint) {
     HostState& state = host();
@@ -243,11 +243,12 @@ Result<std::unique_ptr<RecordingStream>> RecordingStream::open(const RecordingOp
     NIGHTCAP_TRY(target, reserve_stream(Direction::kRecording, options.device));
     std::unique_ptr<RecordingStream> stream(new RecordingStream(options, bytes));
     const SDL_AudioSpec spec = sdl_spec(options.format);
-    // A device period of half a slice hands over one slice per wake-up. SDL's
-    // default (about 20 to 40 ms) delivered 10 ms slices in bursts, and voice
-    // chat sounded choppy. Cost: about 200 wake-ups a second instead of 47, which
-    // measured 0.15% of one core against 0.06% (SDL dummy driver, Nov 2026).
-    // The hint counts frames at the device's rate, not the stream's.
+    // A device period of one slice hands over a slice per wake-up instead of
+    // SDL's default bursts of 20 to 40 ms. Half a slice was too short: SDL's ALSA
+    // driver keeps two periods, so its 10 ms buffer overran under load and
+    // voice chat sounded robotic; PipeWire held the whole graph to 5 ms cycles
+    // with the client's callback inside them. The hint counts frames at the
+    // device's rate, not the stream's.
     std::size_t slice_frames = bytes / bytes_per_frame(options.format);
     SDL_AudioSpec device{};
     if (SDL_GetAudioDeviceFormat(target, &device, nullptr) && device.freq > 0 && options.format.rate > 0) {
@@ -255,7 +256,7 @@ Result<std::unique_ptr<RecordingStream>> RecordingStream::open(const RecordingOp
             slice_frames * static_cast<std::size_t>(device.freq) / static_cast<std::size_t>(options.format.rate);
     }
     stream->device_ = target;
-    stream->period_frames_ = std::max<std::size_t>(slice_frames / 2, 1);
+    stream->period_frames_ = std::max<std::size_t>(slice_frames, 1);
     stream->stream_ = open_sdl_stream(target, spec, &RecordingStream::drain, stream.get(), stream->period_frames_,
                                       &stream->holds_period_hint_);
     if (stream->stream_ == nullptr) {

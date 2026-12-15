@@ -41,6 +41,8 @@ This file lists Nightcap Mac's releases.
 
 - **Mic delay on PulseAudio no longer builds up:** an SDL bug can leave mic audio queued and growing; Nightcap
   now notices it and drops the backlog, which used to take a mute and unmute.
+- **Robotic mic on PipeWire and ALSA:** the mic hands its audio over every 10 ms instead of every 5 ms, so a busy
+  moment no longer cuts pieces out of your voice.
 
 ## 0.2.2 - 2026-12-12
 

@@ -336,12 +336,17 @@ TEST_F(AudioHost, TheMicPeriodHoldsWhileAMicStreamIsOpen) {
     options.frame_ms = 10;
     options.on_frame = &time_frame;
     options.context = &timing;
+    // The period is sized from the device's rate before it opens.
+    SDL_AudioSpec device{};
+    ASSERT_TRUE(SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_RECORDING, &device, nullptr));
     auto first = RecordingStream::open(options);
     ASSERT_TRUE(first) << first.error().message;
     auto second = RecordingStream::open(options);
     ASSERT_TRUE(second) << second.error().message;
     // SDL reads it again when it moves the stream to a new default device.
-    EXPECT_NE(SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES), nullptr);
+    ASSERT_NE(SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES), nullptr);
+    // One whole slice per wake-up: half a slice left ALSA a 10 ms buffer, and robotic voice.
+    EXPECT_EQ(std::stoi(SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES)), 480 * device.freq / 48000);
     (*first)->shutdown();
     EXPECT_NE(SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES), nullptr);
     (*second)->shutdown();
