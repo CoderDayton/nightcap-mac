@@ -9,6 +9,11 @@ This file lists Nightcap Mac's releases.
 - **Roblox 0.750 and later start again:** the client no longer crashes on startup right after
   `NamedMutex(name:InstallerInfo.log)` in the log.
 
+### Install
+
+- **The AppImage opens on systems that set a QML path:** with `QML_IMPORT_PATH` or `QML2_IMPORT_PATH` set, the
+  launcher loaded the system's Kirigami, printed `qmlRegisterType requires absolute URLs` and never opened.
+
 ### Launcher
 
 - **Appearance page:** the launcher's look moved out of System into its own page under Personalize: title bar,
