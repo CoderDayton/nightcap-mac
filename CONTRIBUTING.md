@@ -37,7 +37,8 @@ Linux x86-64. You need:
 - **Sign-in pages:** GTK4 and WebKitGTK 6.0
 - **Tests:** GoogleTest
 - **Optional:** FFmpeg (without it in-game video stays black), libsecret
-  (without it the sign-in stays in a private file), GameMode
+  (without it the sign-in stays in a private file), KWindowSystem (without it
+  the launcher can't ask KWin to blur the desktop behind it), GameMode
 
 <details>
 <summary>Arch Linux</summary>
@@ -47,7 +48,7 @@ sudo pacman -S --needed base-devel cmake ninja git pkgconf clang lld llvm \
   llvm-libs python nlohmann-json spirv-headers vulkan-headers \
   vulkan-icd-loader sdl3 sdl3_ttf curl openssl \
   libyaml libpng libelf minizip fontconfig gtk4 webkitgtk-6.0 \
-  qt6-declarative qt6-svg kirigami \
+  qt6-declarative qt6-shadertools qt6-svg kirigami kwindowsystem \
   libsecret ffmpeg gtest
 ```
 

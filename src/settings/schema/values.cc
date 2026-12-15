@@ -86,6 +86,7 @@ Value ParseValue(const Setting& setting, std::optional<std::string_view> text) {
         if (const auto rate = config::ParseFrameRateLimit(*text)) return *rate;
         break;
     case Control::kFile:
+    case Control::kPicture:
         if (!text->empty()) return std::filesystem::path(*text);
         break;
     default: break;
@@ -156,6 +157,9 @@ std::int64_t ShownNumber(const Setting& setting, std::int64_t number, bool requi
 bool IsActive(const Setting& setting, const ValueLookup& stored) {
     if (!setting.active_when_any.empty() &&
         std::ranges::none_of(setting.active_when_any, [&](const Check& check) { return Passes(check, stored); })) {
+        return false;
+    }
+    if (!std::ranges::all_of(setting.active_when_all, [&](const Check& check) { return Passes(check, stored); })) {
         return false;
     }
     const std::string_view key = setting.key;

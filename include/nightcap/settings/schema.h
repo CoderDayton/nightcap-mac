@@ -35,6 +35,8 @@ enum class Control {
     kText,
     kSecret,
     kFile,
+    // A file that is a picture: chosen from a dialog and shown by name and thumbnail, not typed.
+    kPicture,
     kChoiceOrFile,
     kDevice,
     kHostPort,
@@ -85,6 +87,8 @@ struct Setting {
     Applies applies = Applies::kRestart;
     Action action = Action::kNone;
     std::span<const Check> active_when_any{};
+    // Every one must pass as well.
+    std::span<const Check> active_when_all{};
     std::string_view inactive_reason{};
     // A number whose 0 means off: the least it can be while on. While any of
     // `required_when_any` passes it cannot be off, and shows `required_value` for 0.
@@ -96,6 +100,8 @@ struct Setting {
     std::string_view companion{};
     bool unset_writes_empty = false;
     std::string_view legacy_key{};
+    // A file setting's picker filter, as Qt writes one: "Pictures (*.png *.jpg)". Empty offers every file.
+    std::string_view file_filter{};
 
     bool stores_value() const { return control != Control::kAction; }
 };

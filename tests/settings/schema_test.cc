@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string>
@@ -53,7 +54,7 @@ TEST(LayoutTest, TabsInTheDesignOrderWithUniqueGroupIds) {
         }
     }
     EXPECT_EQ(titles, (std::vector<std::string_view>{
-                          "Game", "Graphics", "Visuals", "Sounds", "Network", "Discord", "FFlags", "System"}));
+                          "Game", "Graphics", "Appearance", "Sounds", "Network", "Discord", "FFlags", "System"}));
     EXPECT_EQ(FindPage("nowhere"), nullptr);
 }
 
@@ -118,7 +119,37 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
                     "graphics.bloom", "graphics.bloom_threshold", "graphics.gpu", "performance.gamemode"});
     on("game", {"window.high_dpi", "input.system_cursor", "overlay.fps", "performance.mangohud"});
     on("sounds", {"audio.output_device"});
-    on("visuals", {"appearance.theme"});
+    on("game", {"appearance.theme"});
+    EXPECT_EQ(FindPlacement("appearance.theme").group->id, "roblox_menus");
+    EXPECT_EQ(FindPage("visuals"), nullptr);
+    on("appearance", {"launcher.desktop_colors", "launcher.system_title_bar", "launcher.corner_radius",
+                      "launcher.window_opacity", "launcher.text_size", "launcher.blur_desktop"});
+    // The title bar, corners, see-through and glass share one card; it hides Glass where the desktop can't blur. The
+    // title bar leads, since Corners needs Nightcap's own.
+    const Placement surface = FindPlacement("launcher.corner_radius");
+    EXPECT_EQ(surface.group->kind, GroupKind::kSurface);
+    for (const char* key : {"launcher.system_title_bar", "launcher.blur_desktop", "launcher.window_opacity"}) {
+        EXPECT_EQ(FindPlacement(key).group, surface.group) << key;
+    }
+    EXPECT_EQ(FindPlacement("launcher.system_title_bar").row, &surface.group->rows.front());
+    EXPECT_TRUE(std::ranges::none_of(surface.page->groups, [](const Group& group) { return group.id == "frame"; }));
+    // The themes lead the page; their tiles stand in for the desktop colors switch.
+    const Placement theme = FindPlacement("launcher.desktop_colors");
+    EXPECT_EQ(theme.group, &theme.page->groups.front());
+    EXPECT_EQ(theme.group->kind, GroupKind::kThemes);
+    // The accent's swatches sit in the theme's card, under its tiles.
+    EXPECT_EQ(FindPlacement("launcher.accent").group, theme.group);
+    // The background follows the theme, in one card that also says why a picture can't be shown.
+    on("appearance", {"launcher.background", "launcher.background_file", "launcher.background_fit",
+                      "launcher.background_dim", "launcher.background_blur"});
+    const Placement background = FindPlacement("launcher.background");
+    EXPECT_EQ(background.group, &background.page->groups[1]);
+    EXPECT_EQ(background.group->kind, GroupKind::kBackground);
+    for (const char* key :
+         {"launcher.background_file", "launcher.background_fit", "launcher.background_dim",
+          "launcher.background_blur"}) {
+        EXPECT_EQ(FindPlacement(key).group, background.group) << key;
+    }
     const Placement strength = FindPlacement("graphics.bloom");
     const Placement threshold = FindPlacement("graphics.bloom_threshold");
     EXPECT_EQ(strength.group, threshold.group);
@@ -127,8 +158,26 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
 
 TEST(SchemaTest, EveryDependentSettingSaysWhyItIsOff) {
     for (const Setting& setting : Catalogue()) {
-        EXPECT_EQ(setting.active_when_any.empty(), setting.inactive_reason.empty()) << setting.key;
+        EXPECT_EQ(setting.active_when_any.empty() && setting.active_when_all.empty(), setting.inactive_reason.empty())
+            << setting.key;
     }
+}
+
+TEST(SchemaTest, GlassWorksWithOrWithoutAPictureAndLeavesDimAlone) {
+    const auto with = [](std::string background, bool glass) {
+        return [background, glass](std::string_view key) {
+            if (key == "launcher.background") return Value(background);
+            if (key == "launcher.blur_desktop") return Value(glass);
+            return Value();
+        };
+    };
+    const Setting& glass = *FindSetting("launcher.blur_desktop");
+    EXPECT_EQ(glass.label, "Glass");
+    EXPECT_TRUE(IsActive(glass, with("none", false)));
+    EXPECT_TRUE(IsActive(glass, with("picture", false)));
+    const Setting& dim = *FindSetting("launcher.background_dim");
+    EXPECT_FALSE(IsActive(dim, with("none", true)));
+    EXPECT_TRUE(IsActive(dim, with("picture", true)));
 }
 
 TEST(SchemaTest, PresentModeSitsUnderVsyncAndTakesItOverUnlessAuto) {
@@ -320,6 +369,15 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "launcher.window_opacity",
                         "launcher.text_size",
                         "launcher.desktop_colors",
+                        "launcher.accent",
+                        "launcher.background",
+                        "launcher.background_file",
+                        "launcher.background_fit",
+                        "launcher.background_dim",
+                        "launcher.background_blur",
+                        "launcher.background_scene",
+                        "launcher.renderer",
+                        "launcher.blur_desktop",
                         "launcher.reopen_after_game",
                         "input.system_cursor",
                         "input.controller_deadzone",

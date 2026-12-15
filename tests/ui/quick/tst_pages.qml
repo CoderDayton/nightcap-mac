@@ -282,6 +282,509 @@ TestCase {
         harness.settle()
     }
 
+    function boardOf(pageId: string, on = window): Item {
+        on.goTo(pageIndex(pageId))
+        harness.settle()
+        let board = null
+        tryVerify(() => {
+            board = findChild(on.contentItem, "cardBoard_" + pageId)
+            return board !== null && board.visible && board.width > 0
+        }, 2000)
+        return board
+    }
+    // Each card's place, with the section it belongs to.
+    function placed(board: Item): var {
+        const cards = []
+        const headings = []
+        let section = 0
+        for (const child of board.children) {
+            if (child.slot === undefined)
+                continue
+            if (child.heading !== "" && cards.length > 0)
+                ++section
+            const card = child.slot.mapToItem(board, 0, 0)
+            cards.push({x: card.x, y: card.y, bottom: card.y + child.slot.height, section})
+            if (child.heading !== "")
+                headings.push({at: cards.length - 1, y: child.label.mapToItem(board, 0, 0).y})
+        }
+        return {cards, headings}
+    }
+    function columnCount(board: Item): int {
+        return new Set(placed(board).cards.map(card => Math.round(card.x))).size
+    }
+    // True when no card is stretched past its own content to line up with the other column.
+    function cardsKeepTheirHeight(board: Item): bool {
+        for (const child of board.children) {
+            if (child.slot !== undefined && Math.abs(child.slot.height - child.slot.implicitHeight) > 0.5)
+                return false
+        }
+        return true
+    }
+    function resizeTo(width: int, height: int) {
+        window.width = width
+        window.height = height
+        harness.settle()
+    }
+    function test_wide_windows_show_two_columns_of_cards_data() {
+        return [{tag: "wide", width: 1600, columns: 2}, {tag: "narrow", width: 1040, columns: 1}]
+    }
+    function test_wide_windows_show_two_columns_of_cards(data) {
+        try {
+            resizeTo(data.width, 900)
+            const board = boardOf("appearance")
+            tryVerify(() => columnCount(board) === data.columns, 2000)
+            verify(cardsKeepTheirHeight(board))
+        } finally {
+            resizeTo(1040, 760)
+        }
+    }
+    function test_cards_keep_their_own_height_in_two_columns() {
+        try {
+            resizeTo(1600, 900)
+            const board = boardOf("game")
+            tryVerify(() => columnCount(board) === 2, 2000)
+            verify(placed(board).headings.length > 1)
+            tryVerify(() => cardsKeepTheirHeight(board), 2000)
+        } finally {
+            resizeTo(1040, 760)
+        }
+    }
+    function test_a_heading_starts_below_every_card_before_it() {
+        try {
+            resizeTo(1600, 900)
+            const board = boardOf("system")
+            tryVerify(() => columnCount(board) === 2, 2000)
+            tryVerify(() => {
+                const layout = placed(board)
+                if (layout.headings.length < 2)
+                    return false
+                return layout.headings.every(heading => layout.cards.slice(0, heading.at).every(card => card.bottom <= heading.y))
+            }, 2000)
+        } finally {
+            resizeTo(1040, 760)
+        }
+    }
+    // A card's shown rows in order, with where each sits in the card.
+    function rowsOf(item: Item, card: Item, found = []): var {
+        for (const child of item.children) {
+            if (child.keys !== undefined && child.section !== undefined) {
+                if (child.visible) {
+                    const at = child.mapToItem(card, 0, 0)
+                    found.push({x: Math.round(at.x), y: at.y, section: child.section, first: child.first})
+                }
+            } else {
+                rowsOf(child, card, found)
+            }
+        }
+        return found
+    }
+    function slotOf(board: Item, cardId: string): Item {
+        for (const child of board.children) {
+            if (child.slot !== undefined && child.slot.cardId === cardId)
+                return child.slot
+        }
+        return null
+    }
+    // A card alone in its section spans both columns; its rows then split in two, at the subheading nearest the
+    // middle.
+    function test_a_lone_card_splits_its_rows_at_a_subheading() {
+        try {
+            resizeTo(1600, 900)
+            const board = boardOf("system")
+            const card = slotOf(board, "launcher")
+            verify(card !== null)
+            tryVerify(() => new Set(rowsOf(card, card).map(row => row.x)).size === 2, 2000)
+            const rows = rowsOf(card, card)
+            const right = rows.filter(row => row.x > rows[0].x)
+            compare(right[0].section, "Server list")
+            verify(right[0].first, "the right column's first row draws no divider")
+            verify(Math.abs(right[0].y - rows[0].y) < 1, "both columns start on one line")
+            verify(rows.indexOf(right[0]) === rows.length - right.length, "the right column holds the later rows")
+
+            resizeTo(1040, 760)
+            tryVerify(() => new Set(rowsOf(card, card).map(row => row.x)).size === 1, 2000)
+            verify(!rowsOf(card, card).some((row, index) => index > 0 && row.first))
+        } finally {
+            resizeTo(1040, 760)
+        }
+    }
+    function test_a_theme_tile_switches_the_theme() {
+        const themes = harness.backend.theme
+        const colors = harness.item("launcher.desktop_colors")
+        boardOf("appearance")
+        const tile = findChild(window.contentItem, "theme_nightcap")
+        verify(tile !== null && !tile.pictured)
+        verify(findChild(window.contentItem, "theme_desktop") === null)
+        mouseClick(tile)
+        tryCompare(themes, "current", "nightcap")
+        colors.set(true)
+        tryCompare(colors, "value", true)
+        compare(themes.current, "nightcap")
+        verify(tile.current)
+        colors.set(false)
+        harness.backend.config.clearStatus()
+    }
+    function test_an_accent_swatch_sets_the_accent_and_the_first_gives_the_themes_back() {
+        const themes = harness.backend.theme
+        boardOf("appearance")
+        const teal = findChild(window.contentItem, "accent_teal")
+        const own = findChild(window.contentItem, "accent_theme")
+        verify(teal !== null && own !== null)
+        verify(own.current)
+        try {
+            mouseClick(teal)
+            tryCompare(themes, "accent", "#4b9b90")
+            verify(teal.current && !own.current)
+            mouseClick(own)
+            tryCompare(themes, "accent", "")
+            verify(own.current)
+
+            // Custom opens the color dialog; its color becomes the accent and fills the swatch.
+            const custom = findChild(window.contentItem, "accent_custom")
+            const picker = findChild(window.contentItem, "accentPicker")
+            mouseClick(custom)
+            tryVerify(() => picker.item !== null && picker.item.visible, 3000)
+            picker.item.selectedColor = "#123456"
+            picker.item.accept()
+            tryCompare(themes, "accent", "#123456")
+            verify(custom.current && !own.current)
+            tryVerify(() => custom.activeFocus, 3000)
+            tryVerify(() => !picker.active, 3000)
+        } finally {
+            themes.chooseAccent("")
+            harness.backend.config.clearStatus()
+        }
+    }
+    // The Appearance theme card; its sheets live in the overlay, out of findChild's reach.
+    function themeCard(): Item {
+        boardOf("appearance")
+        let item = findChild(window.contentItem, "themeSave")
+        while (item !== null && item.nameDialog === undefined)
+            item = item.parent
+        verify(item !== null)
+        return item
+    }
+    function test_a_changed_look_saves_as_a_theme_with_a_picture_of_the_launcher() {
+        const themes = harness.backend.theme
+        const sheet = themeCard().nameDialog
+        const radius = harness.item("launcher.corner_radius")
+        try {
+            verify(radius.set(14))
+            tryCompare(themes, "current", "")
+            harness.settle()
+
+            mouseClick(findChild(window.contentItem, "themeSave"))
+            tryVerify(() => sheet.opened, 3000)
+            const name = findChild(sheet.contentItem, "themeName")
+            name.text = "Harbour"
+            mouseClick(findChild(sheet.contentItem, "themeNameAccept"))
+            tryCompare(themes, "current", "harbour")
+            tryVerify(() => !sheet.visible, 2000)
+
+            const tile = findChild(window.contentItem, "theme_harbour")
+            verify(tile !== null)
+            verify(tile.current && tile.pictured)
+
+            // Switching away and back sets the theme's settings again.
+            verify(themes.choose("nightcap"))
+            tryCompare(radius, "value", 7)
+            verify(themes.choose("harbour"))
+            tryCompare(radius, "value", 14)
+        } finally {
+            themes.remove("harbour")
+            radius.reset()
+            harness.backend.config.clearStatus()
+        }
+    }
+    function test_one_undo_takes_a_theme_back() {
+        const themes = harness.backend.theme
+        boardOf("appearance")
+        try {
+            verify(themes.chooseAccent("#123456"))
+            verify(harness.item("launcher.corner_radius").set(12))
+            tryCompare(themes, "current", "")
+            mouseClick(findChild(window.contentItem, "theme_nightcap"))
+            tryCompare(themes, "current", "nightcap")
+            compare(themes.accent, "")
+            compare(harness.item("launcher.corner_radius").value, 7)
+
+            verify(harness.backend.config.undo())
+            tryCompare(themes, "accent", "#123456")
+            compare(harness.item("launcher.corner_radius").value, 12)
+            compare(themes.current, "")
+        } finally {
+            themes.chooseAccent("")
+            harness.item("launcher.corner_radius").reset()
+            harness.backend.config.clearStatus()
+        }
+    }
+    function test_a_saved_themes_menu_renames_and_asks_before_deleting() {
+        const themes = harness.backend.theme
+        const card = themeCard()
+        const id = themes.saveAs("Tide pool", themes.captureWindow(window))
+        verify(id !== "", themes.problem)
+        try {
+            let more = null
+            tryVerify(() => (more = findChild(window.contentItem, "themeMenu_" + id)) !== null, 2000)
+            const menu = more.resources.find(entry => entry.objectName === "themeMenuPopup")
+            verify(menu !== undefined)
+            mouseClick(more)
+            tryVerify(() => menu.opened, 2000)
+            menu.close()
+
+            const sheet = card.nameDialog
+            sheet.ask("rename", id, "Tide pool", undefined)
+            tryVerify(() => sheet.opened, 2000)
+            findChild(sheet.contentItem, "themeName").text = "Rock pool"
+            mouseClick(findChild(sheet.contentItem, "themeNameAccept"))
+            tryVerify(() => themes.themes.some(entry => entry.id === id && entry.name === "Rock pool"), 2000)
+
+            const update = card.updateDialog
+            tryVerify(() => !sheet.visible, 2000)
+            more = findChild(window.contentItem, "themeMenu_" + id)
+            more.shot = undefined
+            mouseClick(more)
+            verify(more.shot !== undefined)
+            const reopened = more.resources.find(entry => entry.objectName === "themeMenuPopup")
+            tryVerify(() => reopened.opened, 2000)
+            reopened.close()
+            verify(themes.chooseAccent("#123456"))
+            update.themeId = id
+            update.themeName = "Rock pool"
+            update.shot = themes.captureWindow(window)
+            update.open()
+            tryVerify(() => update.opened, 2000)
+            compare(themes.current, "")
+            update.accepted()
+            tryCompare(themes, "current", id)
+            update.close()
+            themes.chooseAccent("")
+
+            const ask = card.deleteDialog
+            ask.themeId = id
+            ask.themeName = "Rock pool"
+            ask.open()
+            tryVerify(() => ask.opened, 2000)
+            verify(themes.themes.some(entry => entry.id === id))
+            ask.accepted()
+            tryVerify(() => !themes.themes.some(entry => entry.id === id), 2000)
+            compare(themes.current, "nightcap")
+            ask.close()
+        } finally {
+            themes.remove(id)
+            themes.dismissProblem()
+            harness.backend.config.clearStatus()
+        }
+    }
+    // The picture shows behind the pages, which turn see-through over it; it moves while the window is on screen, focused or not.
+    function test_a_picture_background_shows_behind_the_pages() {
+        const backdrop = findChild(window.contentItem, "backdrop")
+        verify(backdrop !== null)
+        verify(!backdrop.visible)
+        const background = harness.backend.background
+        const path = harness.picture()
+        verify(path !== "")
+        try {
+            verify(harness.item("launcher.background_file").set(path))
+            verify(harness.item("launcher.background").set("picture"))
+            tryVerify(() => backdrop.visible, 3000)
+            compare(background.problem, "")
+            // Behind the whole window, the sidebar and dock tinting it rather than hiding it.
+            compare(backdrop.width, window.width)
+            compare(backdrop.height, window.height)
+            const bar = findChild(window.contentItem, "sideBar")
+            verify(bar.fill < 1)
+            compare(background.playing, !harness.backend.restart.running)
+            // At Fit, the window's own color fills around the picture, so full opacity stays solid.
+            const base = findChild(window.contentItem, "windowBase")
+            verify(!base.visible)
+            verify(harness.item("launcher.background_fit").set("fit"))
+            tryVerify(() => base.visible, 2000)
+        } finally {
+            harness.item("launcher.background_fit").set("fill")
+            harness.item("launcher.background").set("none")
+            harness.item("launcher.background_file").set("")
+            tryVerify(() => !backdrop.visible, 3000)
+            harness.backend.config.clearStatus()
+        }
+    }
+    SignalSpy {
+        id: reopenSpy
+
+        target: harness.backend
+        signalName: "reopenRequested"
+    }
+    // Qt fixes the renderer per process, so a scene chosen on the CPU reopens the launcher on the GPU.
+    function test_a_scene_on_the_cpu_reopens_the_launcher() {
+        if (!harness.backend.scenes || testCase.GraphicsInfo.api !== GraphicsInfo.Software)
+            skip("needs the scenes shader and the CPU renderer")
+        reopenSpy.clear()
+        try {
+            verify(harness.item("launcher.renderer").set("cpu"))
+            verify(harness.item("launcher.background").set("scene"))
+            wait(50)
+            compare(reopenSpy.count, 0)
+            verify(harness.item("launcher.renderer").set("auto"))
+            tryCompare(reopenSpy, "count", 1)
+            verify(harness.item("launcher.background").set("none"))
+            verify(harness.item("launcher.background").set("scene"))
+            tryCompare(reopenSpy, "count", 2)
+        } finally {
+            harness.item("launcher.background").set("none")
+            harness.item("launcher.renderer").set("auto")
+            harness.backend.config.clearStatus()
+        }
+        wait(50)
+        compare(reopenSpy.count, 2)
+    }
+    // Glass is the desktop blurring what shows through the window; where it can't, the switch would do nothing.
+    function test_the_desktop_blur_switch_hides_where_the_desktop_cannot_blur() {
+        boardOf("appearance")
+        compare(harness.backend.desktopBlur, false)
+        const corners = controlFor(window.contentItem, "launcher.corner_radius")
+        verify(corners !== null && corners.visible)
+        const blur = controlFor(window.contentItem, "launcher.blur_desktop")
+        verify(blur === null || !blur.visible)
+    }
+    // Without a picture its rows would do nothing, so they're left out rather than greyed; choosing Picture shows them.
+    function test_the_picture_rows_show_only_with_the_picture_background() {
+        boardOf("appearance")
+        const pictureOnly = ["launcher.background_file", "launcher.background_fit", "launcher.background_dim",
+                             "launcher.background_blur"]
+        const shown = key => {
+            const control = controlFor(window.contentItem, key)
+            return control !== null && control.visible
+        }
+        compare(harness.item("launcher.background").choice, "none")
+        verify(shown("launcher.background"))
+        for (const key of pictureOnly)
+            verify(!shown(key), key)
+        try {
+            verify(harness.item("launcher.background").set("picture"))
+            for (const key of pictureOnly)
+                tryVerify(() => shown(key), 2000, key)
+        } finally {
+            harness.item("launcher.background").set("none")
+            harness.backend.config.clearStatus()
+        }
+        for (const key of pictureOnly)
+            tryVerify(() => !shown(key), 2000, key)
+    }
+    // Without blur the desktop behind gets in the way of the text below half, so the window stays at least half solid;
+    // Glass blurs it, so Opacity reaches lower.
+    function test_glass_lets_opacity_go_below_half() {
+        boardOf("appearance")
+        const bar = findChild(window.contentItem, "sideBar")
+        const lowest = () => controlFor(window.contentItem, "launcher.window_opacity").item.minimum
+        try {
+            verify(harness.item("launcher.window_opacity").set(20))
+            tryVerify(() => Math.abs(bar.fill - 0.5) < 0.01, 2000)
+            compare(lowest(), 50)
+            verify(harness.item("launcher.blur_desktop").set(true))
+            harness.allowDesktopBlur(true)
+            tryVerify(() => Math.abs(bar.fill - 0.2) < 0.01, 2000)
+            compare(lowest(), 20)
+            harness.allowDesktopBlur(false)
+            tryVerify(() => Math.abs(bar.fill - 0.5) < 0.01, 2000)
+        } finally {
+            harness.allowDesktopBlur(false)
+            harness.item("launcher.blur_desktop").set(false)
+            harness.item("launcher.window_opacity").set(100)
+            harness.backend.config.clearStatus()
+        }
+    }
+    // The control a setting's row shows.
+    function controlFor(item: Item, key: string): Item {
+        if (item.setting !== undefined && item.setting !== null && item.setting.key === key && item.item !== undefined)
+            return item
+        for (const child of item.children) {
+            const found = controlFor(child, key)
+            if (found !== null)
+                return found
+        }
+        return null
+    }
+    // The picture is one button the width of the card's other controls, named by its file.
+    function test_the_picture_row_lines_up_with_the_cards_other_controls() {
+        boardOf("appearance")
+        const path = harness.picture()
+        try {
+            verify(harness.item("launcher.background_file").set(path))
+            verify(harness.item("launcher.background").set("picture"))
+            let button = null
+            tryVerify(() => (button = findChild(window.contentItem, "pictureButton")) !== null && button.visible, 3000)
+            const fit = controlFor(window.contentItem, "launcher.background_fit")
+            verify(fit !== null)
+            tryVerify(() => {
+                const ours = button.parent.mapToItem(window.contentItem, 0, 0)
+                const theirs = fit.mapToItem(window.contentItem, 0, 0)
+                return Math.abs(ours.x - theirs.x) < 1 && Math.abs(button.parent.width - fit.width) < 1
+            }, 2000)
+            compare(button.text, path.split("/").pop())
+        } finally {
+            harness.item("launcher.background").set("none")
+            harness.item("launcher.background_file").set("")
+            harness.backend.config.clearStatus()
+        }
+    }
+    function test_a_missing_picture_says_why_on_its_card() {
+        boardOf("appearance")
+        const note = findChild(window.contentItem, "backgroundProblem")
+        verify(note !== null)
+        try {
+            verify(harness.item("launcher.background_file").set("/nonexistent/wallpaper.png"))
+            verify(harness.item("launcher.background").set("picture"))
+            tryVerify(() => note.visible, 3000)
+            verify(note.text.indexOf("wallpaper.png") >= 0)
+        } finally {
+            harness.item("launcher.background").set("none")
+            harness.item("launcher.background_file").set("")
+            tryVerify(() => !note.visible, 3000)
+            harness.backend.config.clearStatus()
+        }
+    }
+
+    function rowNamed(item: Item, key: string): Item {
+        for (const child of item.children) {
+            const found = child.rowKey === key ? child : rowNamed(child, key)
+            if (found !== null)
+                return found
+        }
+        return null
+    }
+    function test_the_desktop_colors_switch_sits_in_the_theme_card() {
+        const card = slotOf(boardOf("appearance"), "launcher_theme")
+        verify(card !== null)
+        const row = rowNamed(card, "launcher.desktop_colors")
+        verify(row !== null && row.visible)
+    }
+    // A search hit on a page never opened before lands on its card in a wide window.
+    function test_revealing_a_card_on_an_unopened_page_shows_it() {
+        const fresh = createTemporaryObject(mainComponent, testCase, {width: 1600, height: 900})
+        verify(fresh !== null)
+        harness.settle()
+        const index = pageIndex("system")
+        const cards = harness.backend.pages.value(index, "cards")
+        const cardId = cards.value(cards.count - 1, "cardId")
+        fresh.reveal(index, cardId, "")
+        let slot = null
+        let flick = null
+        tryVerify(() => {
+            const board = findChild(fresh.contentItem, "cardBoard_system")
+            if (board === null || board.width <= 0)
+                return false
+            for (const child of board.children) {
+                if (child.slot !== undefined && child.cardId === cardId)
+                    slot = child.slot
+            }
+            flick = board.parent.parent.parent
+            if (slot === null || flick.contentY <= 0)
+                return false
+            const top = slot.mapToItem(flick, 0, 0).y
+            return top >= 0 && top < flick.height
+        }, 3000)
+    }
+
     function test_clicking_off_a_text_field_takes_focus_from_it() {
         window.goTo(0)
         harness.settle()
@@ -394,6 +897,9 @@ TestCase {
         verify(banner !== null)
         verify(!banner.visible)
         const logo = findChild(window.contentItem, "logo")
+        // A status an earlier test cleared may still be folding away, and its last sliver moves Home.
+        const strip = findChild(window.contentItem, "statusStrip")
+        tryVerify(() => strip.height === 0, 2000)
         const before = logo.mapToItem(window.contentItem, 0, 0)
         harness.offerNightcap("9.9.9", true)
         tryVerify(() => banner.visible, 5000)

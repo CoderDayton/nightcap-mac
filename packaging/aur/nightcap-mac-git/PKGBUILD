@@ -21,6 +21,7 @@ depends=(
   'harfbuzz'
   'hicolor-icon-theme'
   'kirigami'
+  'kwindowsystem'
   'libelf'
   'libpng'
   'libsecret'
@@ -49,6 +50,7 @@ makedepends=(
   'openxr'
   'pkgconf'
   'python'
+  'qt6-shadertools'
   'spirv-headers'
   'vulkan-headers'
 )

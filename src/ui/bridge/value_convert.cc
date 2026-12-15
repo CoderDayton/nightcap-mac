@@ -80,7 +80,8 @@ Value FromVariant(const Setting& setting, const QVariant& value) {
         return MakeFrameRate(map.value(QStringLiteral("choice")).toString(),
                              map.value(QStringLiteral("fps")).toLongLong());
     }
-    case Control::kFile: {
+    case Control::kFile:
+    case Control::kPicture: {
         const QString path = value.userType() == QMetaType::QUrl ? value.toUrl().toLocalFile() : value.toString();
         if (path.isEmpty()) return std::monostate{};
         return ToPath(path);

@@ -132,6 +132,8 @@ fi
 # quick-sharun copies the whole QML folder but collects libraries only for plugins
 # at most six folders down; Kirigami's form styles sit deeper.
 mapfile -t -d '' deep_qml < <(find /usr/lib/qt6/qml -mindepth 7 -name '*.so' -type f -print0)
+# KWindowSystem loads its X11 or Wayland half at run time; without them the launcher hides its desktop blur switch.
+mapfile -t -d '' window_system < <(find /usr/lib/qt6/plugins/kf6/kwindowsystem -name '*.so' -type f -print0 2>/dev/null)
 
 say "deploying the native /usr installation"
 env "${settings[@]}" "${packager}" \
@@ -139,6 +141,7 @@ env "${settings[@]}" "${packager}" \
   "${helpers[@]/#//usr/lib/nightcap/}" \
   "${extra_libs[@]}" \
   "${deep_qml[@]}" \
+  "${window_system[@]}" \
   /usr/lib/nightcap /usr/share/nightcap
 restore_install_names
 check_appdir

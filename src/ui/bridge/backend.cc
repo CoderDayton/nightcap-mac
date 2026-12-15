@@ -12,9 +12,11 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <sstream>
 #include <string_view>
 #include <utility>
 
+#include "nightcap/config/load.h"
 #include "nightcap/instance/instance_lock.h"
 #include "nightcap/instance/running_game.h"
 #include "nightcap/instance/spawn.h"
@@ -34,6 +36,19 @@
 
 namespace nightcap::ui {
 
+std::string LauncherReopen::Encode() const {
+    return card + ' ' + std::to_string(width) + ' ' + std::to_string(height) + ' ' + (maximized ? '1' : '0');
+}
+
+std::optional<LauncherReopen> LauncherReopen::Decode(std::string_view text) {
+    std::istringstream in{std::string(text)};
+    LauncherReopen reopen;
+    int maximized = 0;
+    if (!(in >> reopen.card >> reopen.width >> reopen.height >> maximized)) return std::nullopt;
+    reopen.maximized = maximized != 0;
+    return reopen;
+}
+
 BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& environment) {
     const runtime::Paths paths = runtime::Paths::FromEnvironment(environment);
     BackendOptions options;
@@ -41,6 +56,9 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.fflags = settings::FFlagsFiles::In(paths.config_root());
     options.cache = {runtime::RobloxDataRoot(paths), runtime::RobloxDataLockPath(paths)};
     options.config_root = paths.config_root();
+    // Through the config loader, which checks the value as it checks every variable.
+    const config::LauncherSettings variables = config::LoadText(environment, "").settings.launcher;
+    options.accent_override = variables.accent;
     options.logs_root = paths.logs_root();
     options.data_root = paths.data_root();
     options.server_history = session::ServerHistoryFile(paths.state_root());
@@ -95,6 +113,7 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
 #endif
     std::error_code launcher_error;
     options.launcher_program = std::filesystem::read_symlink("/proc/self/exe", launcher_error);
+    options.reopened = LauncherReopen::Decode(environment.GetOr(kLauncherReopenVariable, ""));
     return options;
 }
 
@@ -122,6 +141,9 @@ Backend::Backend(BackendOptions options, QObject* parent)
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
       app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)),
       links_(new LinksController(options_.links, this)),
+      theme_(new ThemeController(config_, QString::fromStdString(options_.accent_override),
+                                 options_.data_root / "themes", this)),
+      background_(new BackgroundController(config_, this)),
       pending_join_(options_.pending_join) {
     app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);
     servers_->set_thumbnail_dir(options_.thumbnails);
@@ -141,6 +163,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
     };
     connect(fflags_, &FFlagsController::saved, this, applied);
     connect(desktop_, &Desktop::failed, this, &Backend::say);
+    DesktopBlur::OnAvailabilityChange(this, [this] { RecheckBlur(); });
     connect(app_icon_, &AppIconController::applied, this, &Backend::say);
     // The game can take a while to answer (it may update the client first):
     // look every 2 s until it shows up, so Play can't start a second copy.
@@ -195,6 +218,29 @@ Backend::Backend(BackendOptions options, QObject* parent)
 }
 
 Backend::~Backend() = default;
+
+bool Backend::scenes() const {
+#if NIGHTCAP_UI_SCENES
+    return true;
+#else
+    return false;
+#endif
+}
+
+QVariantMap Backend::reopened() const {
+    if (!options_.reopened) return {};
+    return {
+        {QStringLiteral("card"), ToQString(options_.reopened->card)},
+        {QStringLiteral("width"), options_.reopened->width},
+        {QStringLiteral("height"), options_.reopened->height},
+        {QStringLiteral("maximized"), options_.reopened->maximized}};
+}
+
+void Backend::reopen(const QString& card, int width, int height, bool maximized) {
+    if (options_.reopened) return;
+    reopen_request_ = LauncherReopen{card.toStdString(), width, height, maximized};
+    emit reopenRequested();
+}
 
 void Backend::start() {
     restart_->probe();
@@ -272,6 +318,14 @@ void Backend::activate() {
     restart_->probe();
     servers_->load();
     links_->Recheck();
+    RecheckBlur();
+}
+
+void Backend::RecheckBlur() {
+    if (const bool blur = blur_check_(); blur != desktop_blur_) {
+        desktop_blur_ = blur;
+        emit desktopBlurChanged();
+    }
 }
 
 void Backend::OnGameShown() {

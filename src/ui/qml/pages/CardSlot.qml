@@ -11,6 +11,9 @@ CardSlotBase {
     readonly property var kinds: ({
             "settings": plain,
             "app_icon": appIcon,
+            "themes": themes,
+            "background": background,
+            "surface": surface,
             "links": links,
             "presence": presence,
             "templates": templates,
@@ -39,6 +42,27 @@ CardSlotBase {
         id: appIcon
 
         AppIconCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: themes
+
+        ThemeCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: background
+
+        BackgroundCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: surface
+
+        SurfaceCard {
             owner: slot
         }
     }

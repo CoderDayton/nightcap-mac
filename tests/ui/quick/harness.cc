@@ -4,6 +4,7 @@
 #include "ui/quick/harness.h"
 
 #include <QAccessible>
+#include <QImage>
 #include <QQmlContext>
 #include <QTest>
 
@@ -92,6 +93,18 @@ QString Harness::nameOf(QQuickItem* item) const {
 void Harness::settle() const {
     (void)QTest::qWaitFor([this] { return backend_->fflags()->ready(); }, 10000);
     QTest::qWait(50);
+}
+
+void Harness::allowDesktopBlur(bool allowed) {
+    backend_->set_blur_check([allowed] { return allowed; });
+    backend_->activate();
+}
+
+QString Harness::picture() const {
+    const QString path = QString::fromStdString((scratch_.path() / "backdrop.png").string());
+    QImage orange(64, 36, QImage::Format_RGB32);
+    orange.fill(QColor(255, 140, 0));
+    return orange.save(path) ? path : QString();
 }
 
 void Harness::offerNightcap(const QString& latest, bool newer) {

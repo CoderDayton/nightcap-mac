@@ -108,6 +108,24 @@ qt_add_qml_module(nightcap_ui STATIC
   QML_FILES ${NIGHTCAP_UI_QML}
   RESOURCES ${NIGHTCAP_UI_ICONS} "${_logo}" ${_app_icons})
 add_library(Nightcap::Ui ALIAS nightcap_ui)
+# The Scene backgrounds are shaders, compiled here; without Qt ShaderTools that background has nothing to show.
+find_package(Qt6 6.8 QUIET COMPONENTS ShaderTools)
+if(TARGET Qt6::qsb)
+  # One shader per launcher.background_scene choice, named after it; scenes/common.glsl is what they share.
+  qt_add_shaders(nightcap_ui "nightcap_ui_scenes" PREFIX "/nightcap" FILES
+    scenes/moonrise.frag scenes/abyss.frag scenes/hanami.frag scenes/suminagashi.frag scenes/rain.frag
+    scenes/fireflies.frag scenes/aurora.frag)
+  target_compile_definitions(nightcap_ui PRIVATE NIGHTCAP_UI_SCENES=1)
+else()
+  message(STATUS "Nightcap: no Qt ShaderTools; the launcher's Scene backgrounds are left out")
+endif()
+# The GPU is tried before the launcher's first window, since Qt ends the program when it can't start one there.
+# Without the check the launcher stays on the CPU.
+find_package(Qt6 6.8 QUIET COMPONENTS GuiPrivate)
+if(TARGET Qt6::GuiPrivate)
+  target_link_libraries(nightcap_ui PRIVATE Qt6::GuiPrivate)
+  target_compile_definitions(nightcap_ui PRIVATE NIGHTCAP_UI_GPU_PROBE=1)
+endif()
 target_include_directories(nightcap_ui
   PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include"
   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/app" "${CMAKE_CURRENT_SOURCE_DIR}/bridge")
@@ -130,6 +148,39 @@ if(NIGHTCAP_UI_SETTINGS)
       COMPILE_DEFINITIONS NIGHTCAP_UI_WAYLAND_TOKEN=1 COMPILE_OPTIONS -w)
   else()
     message(STATUS "Nightcap: no Qt WaylandClient private headers; Settings passes its activation token through the environment and the launcher's own title bar shows its own window menu")
+  endif()
+  # ext-background-effect-v1, the compositor-neutral way to blur the desktop behind the launcher.
+  find_package(Qt6 6.8 QUIET COMPONENTS WaylandScannerTools)
+  if(TARGET Qt6::WaylandClientPrivate AND TARGET Qt6::qtwaylandscanner AND TARGET Wayland::Scanner)
+    # wayland-scanner writes the protocol's interface tables as C.
+    enable_language(C)
+    qt6_generate_wayland_protocol_client_sources(nightcap_ui PRIVATE_CODE
+      FILES "${CMAKE_CURRENT_SOURCE_DIR}/protocols/ext-background-effect-v1.xml")
+    target_include_directories(nightcap_ui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(nightcap_ui PRIVATE NIGHTCAP_UI_HAS_BACKGROUND_EFFECT=1)
+    get_target_property(_ui_wayland nightcap_ui SOURCES)
+    list(FILTER _ui_wayland INCLUDE REGEX "ext-background-effect")
+    set_source_files_properties(${_ui_wayland} bridge/desktop_blur.cc PROPERTIES COMPILE_OPTIONS -w)
+  else()
+    message(STATUS "Nightcap: no Qt Wayland scanner; the launcher's desktop blur asks only KWin")
+  endif()
+endif()
+
+set(NIGHTCAP_KWINDOWSYSTEM AUTO CACHE STRING
+  "KWindowSystem, for KWin's blur behind a see-through launcher: AUTO uses it when found, ON requires it, OFF skips it")
+set_property(CACHE NIGHTCAP_KWINDOWSYSTEM PROPERTY STRINGS AUTO ON OFF)
+# Only the launcher's window uses it, so a dialogs-only build never links it.
+if(NIGHTCAP_UI_SETTINGS)
+  if(NIGHTCAP_KWINDOWSYSTEM STREQUAL "ON")
+    find_package(KF6WindowSystem REQUIRED)
+  elseif(NIGHTCAP_KWINDOWSYSTEM STREQUAL "AUTO")
+    find_package(KF6WindowSystem QUIET)
+  endif()
+  if(TARGET KF6::WindowSystem)
+    target_link_libraries(nightcap_ui PRIVATE KF6::WindowSystem)
+    target_compile_definitions(nightcap_ui PRIVATE NIGHTCAP_UI_HAS_KWINDOWSYSTEM=1)
+  else()
+    message(STATUS "Nightcap: no KWindowSystem; the launcher's desktop blur switch is hidden")
   endif()
 endif()
 

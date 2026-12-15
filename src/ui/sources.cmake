@@ -59,6 +59,18 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/app_icon_controller.h
   bridge/links_controller.cc
   bridge/links_controller.h
+  bridge/theme_controller.cc
+  bridge/theme_controller.h
+  bridge/theme_file.cc
+  bridge/theme_file.h
+  bridge/theme_library.cc
+  bridge/theme_library.h
+  bridge/background_controller.cc
+  bridge/background_controller.h
+  bridge/backdrop_item.cc
+  bridge/backdrop_item.h
+  bridge/desktop_blur.cc
+  bridge/desktop_blur.h
   bridge/record_list.cc
   bridge/record_list.h
   bridge/restart_controller.cc
@@ -106,6 +118,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/EmptyState.qml
   qml/components/Field.qml
   qml/components/FileControl.qml
+  qml/components/PictureControl.qml
   qml/components/DockButton.qml
   qml/components/FooterBar.qml
   qml/components/Keycap.qml
@@ -123,6 +136,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/SettingControl.qml
   qml/components/SettingRow.qml
   qml/components/SideBar.qml
+  qml/components/Scene.qml
   qml/components/Scroller.qml
   qml/components/SliderControl.qml
   qml/components/StatusStrip.qml
@@ -144,6 +158,9 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/GpuCard.qml
   qml/pages/HomePage.qml
   qml/pages/AppIconCard.qml
+  qml/pages/ThemeCard.qml
+  qml/pages/BackgroundCard.qml
+  qml/pages/SurfaceCard.qml
   qml/pages/LinksCard.qml
   qml/pages/LayoutRow.qml
   qml/pages/LogsCard.qml

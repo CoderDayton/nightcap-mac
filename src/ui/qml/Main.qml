@@ -36,10 +36,73 @@ QQC2.ApplicationWindow {
         const whole = window.visibility === Window.Maximized || window.visibility === Window.FullScreen
         return item === null || !window.ownTitleBar || whole ? 0 : Style.px(item.number)
     }
-    // launcher.window_opacity, for the backgrounds; text and controls stay solid.
+    // Glass: switched on, on a desktop that can blur behind the window.
+    readonly property bool glassOn: {
+        const item = window.ready ? window.backend.config.item("launcher.blur_desktop") : null
+        return window.backend.desktopBlur && item !== null && item.value === true
+    }
+    // launcher.window_opacity, for the backgrounds; text and controls stay solid. At least half solid, unless Glass
+    // blurs what shows through.
     readonly property real fill: {
         const item = window.ready ? window.backend.config.item("launcher.window_opacity") : null
-        return item === null ? 1 : Math.max(0.5, Math.min(1, item.number / 100))
+        return item === null ? 1 : Math.max(Style.opacityFloor / 100, Math.min(1, item.number / 100))
+    }
+
+    // launcher.background_scene's choice, or empty without the Scene background.
+    readonly property string sceneName: {
+        const kind = window.ready ? window.backend.config.item("launcher.background") : null
+        const which = window.ready ? window.backend.config.item("launcher.background_scene") : null
+        if (kind === null || which === null || kind.choice !== "scene")
+            return ""
+        return which.choice
+    }
+    // A picture or a scene shows under the launcher's own background.
+    readonly property bool underlay: backdrop.visible || scene.status === Loader.Ready
+    // A moving background moves while the window is on screen, focused or not, and the game isn't running.
+    readonly property bool moving: window.visibility !== Window.Minimized
+        && window.visibility !== Window.Hidden && !window.backend.restart.running && !window.backend.launch.starting
+
+    // A scene chosen while the window draws on the CPU. Qt picks the renderer once per process, so the launcher reopens
+    // on the GPU, back on this card; not while that would stop a download, an update, a game's start or a waiting join.
+    readonly property bool needsGpu: {
+        const renderer = window.ready ? window.backend.config.item("launcher.renderer") : null
+        return window.sceneName !== "" && window.backend.scenes && renderer !== null && renderer.choice !== "cpu"
+            && GraphicsInfo.api === GraphicsInfo.Software && !window.backend.gpuFailed
+    }
+    readonly property bool canReopen: !window.backend.updates.downloading
+        && !window.backend.nightcapUpdates.installing && !window.backend.launch.starting
+        && !window.backend.pendingJoin
+    // The card a reopened launcher shows again, once the pages are ready.
+    property string returnCard: window.backend.reopened.card ?? ""
+
+    Connections {
+        target: window.backend.config
+        function onSaved(keys: list<string>, needsRestart: bool) {
+            const asked = keys.some(key => ["launcher.background", "launcher.background_scene",
+                "launcher.renderer"].includes(key))
+            if (asked && window.needsGpu && window.canReopen && !window.unsaved) {
+                window.backend.config.flush()
+                // The Background card saves one key at a time; a theme saves several at once.
+                const card = keys.length > 1 ? "launcher_theme" : "launcher_background"
+                window.backend.reopen(card, window.width, window.height,
+                    window.visibility === Window.Maximized)
+            }
+        }
+    }
+    function returnToCard() {
+        if (!window.ready || window.returnCard === "")
+            return
+        const card = window.returnCard
+        window.returnCard = ""
+        Qt.callLater(window.revealCard, card)
+    }
+    onReadyChanged: window.returnToCard()
+
+    // How solid the page area, sidebar and dock are. Over a picture or scene they lay the launcher's own background
+    // on it at launcher.background_dim, so the window keeps its look with what's behind showing through.
+    readonly property real panelFill: {
+        const dim = window.ready ? window.backend.config.item("launcher.background_dim") : null
+        return window.underlay && dim !== null ? window.fill * dim.number / 100 : window.fill
     }
 
     Binding {
@@ -155,7 +218,17 @@ QQC2.ApplicationWindow {
         if (window.view === "servers")
             serversSlot.visited = true
     }
-    Component.onCompleted: window.backend.start()
+    Component.onCompleted: {
+        const back = window.backend.reopened
+        if (back.maximized)
+            window.showMaximized()
+        else if (back.width > 0 && back.height > 0) {
+            window.width = back.width
+            window.height = back.height
+        }
+        window.backend.start()
+        window.returnToCard()
+    }
 
     Binding {
         target: window.backend.servers
@@ -243,13 +316,76 @@ QQC2.ApplicationWindow {
         }
     }
 
+    Binding {
+        target: window.backend.background
+        property: "playing"
+        value: window.moving
+    }
+    Binding {
+        target: Style
+        property: "overPicture"
+        value: window.underlay
+    }
+
+    Binding {
+        target: Style
+        property: "opacityFloor"
+        value: {
+            const item = window.ready ? window.backend.config.item("launcher.window_opacity") : null
+            return window.glassOn && item !== null ? item.minimum : 50
+        }
+    }
+    // Glass: the desktop blurs what shows through the window below full opacity, in the window's rounded shape.
+    DesktopBlur {
+        target: window
+        radius: window.cornerRadius
+        enabled: window.glassOn && window.fill < 1
+    }
+
+    // The window's own color around a picture shown at Fit.
+    Rectangle {
+        objectName: "windowBase"
+        anchors.fill: parent
+        visible: backdrop.visible && window.backend.background.fits
+        radius: window.cornerRadius
+        color: Qt.alpha(Kirigami.Theme.backgroundColor, window.fill)
+    }
+    // A chosen picture lies behind the whole window, under the launcher's own background.
+    Backdrop {
+        id: backdrop
+
+        objectName: "backdrop"
+        anchors.fill: parent
+        visible: window.backend.background.shown
+        controller: window.backend.background
+        radius: window.cornerRadius
+        opacity: window.fill
+    }
+    // A chosen scene, in the picture's place. Shaders need the GPU renderer, picked when the launcher opens; the window's
+    // own renderer says which it got.
+    Loader {
+        id: scene
+
+        objectName: "scene"
+        anchors.fill: parent
+        active: window.sceneName !== "" && window.backend.scenes && GraphicsInfo.api !== GraphicsInfo.Software
+            && GraphicsInfo.api !== GraphicsInfo.Unknown
+        sourceComponent: Scene {
+            scene: window.sceneName
+            playing: window.moving
+            radius: window.cornerRadius
+            opacity: window.fill
+        }
+    }
     // The page area's background. The sidebar and dock draw their own, so none stack when see-through.
     Rectangle {
+        id: pageArea
+
         anchors.fill: parent
         anchors.leftMargin: sideBar.width
         anchors.bottomMargin: dock.height
         topRightRadius: window.cornerRadius
-        color: Qt.alpha(Kirigami.Theme.backgroundColor, window.fill)
+        color: Qt.alpha(Kirigami.Theme.backgroundColor, window.panelFill)
     }
     ColumnLayout {
         anchors.fill: parent
@@ -265,7 +401,7 @@ QQC2.ApplicationWindow {
 
                 objectName: "sideBar"
                 Layout.fillHeight: true
-                fill: window.fill
+                fill: window.panelFill
                 topLeftRadius: window.cornerRadius
                 pages: window.backend.pages
                 iconSource: window.backend.appIcon.source
@@ -357,6 +493,7 @@ QQC2.ApplicationWindow {
                     }
                 }
                 StatusStrip {
+                    objectName: "statusStrip"
                     Layout.fillWidth: true
                     backend: window.backend
                 }
@@ -370,7 +507,7 @@ QQC2.ApplicationWindow {
             backend: window.backend
             narrow: window.width < Style.px(820)
             home: window.view === "home"
-            fill: window.fill
+            fill: window.panelFill
             bottomLeftRadius: window.cornerRadius
             bottomRightRadius: window.cornerRadius
             onOpenUpdates: window.revealCard("updates")

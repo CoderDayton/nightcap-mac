@@ -29,6 +29,8 @@ struct Text {
 struct NonEmpty {};
 struct AbsolutePath {};
 struct Snowflake {};
+// "#rrggbb", or empty.
+struct Color {};
 struct Verbatim {};
 struct Rate {};
 template <class E>
@@ -68,6 +70,20 @@ inline constexpr Named<OverlayPosition> kOverlayPositions[] = {
 inline constexpr Named<int> kOverlayIntervals[] = {
     {250, "250"}, {500, "500"}, {1000, "1000"}, {2000, "2000"}, {4000, "4000"}};
 
+inline constexpr Named<LauncherBackground> kLauncherBackgrounds[] = {
+    {LauncherBackground::kNone, "none"},
+    {LauncherBackground::kPicture, "picture"},
+    {LauncherBackground::kScene, "scene"}};
+inline constexpr Named<LauncherScene> kLauncherScenes[] = {
+    {LauncherScene::kMoonrise, "moonrise"}, {LauncherScene::kAbyss, "abyss"},
+    {LauncherScene::kHanami, "hanami"},     {LauncherScene::kSuminagashi, "suminagashi"},
+    {LauncherScene::kRain, "rain"},         {LauncherScene::kFireflies, "fireflies"},
+    {LauncherScene::kAurora, "aurora"}};
+inline constexpr Named<LauncherRenderer> kLauncherRenderers[] = {
+    {LauncherRenderer::kAuto, "auto"}, {LauncherRenderer::kGpu, "gpu"}, {LauncherRenderer::kCpu, "cpu"}};
+inline constexpr Named<BackgroundFit> kBackgroundFits[] = {
+    {BackgroundFit::kFill, "fill"}, {BackgroundFit::kFit, "fit"}};
+
 inline constexpr Named<DiscordApp> kDiscordApps[] = {
     {DiscordApp::kNightcap, "nightcap"}, {DiscordApp::kRoblox, "roblox"}};
 inline constexpr Named<AfterPlay> kAfterPlay[] = {
@@ -96,8 +112,10 @@ inline constexpr Whole kWorldScale{25, 400, "a percentage from 25 to 400"};
 inline constexpr Whole kHandPitch{-90, 90, "a whole number of degrees from -90 to 90"};
 inline constexpr Whole kServerHistory{kMinimumServerHistory, kMaximumServerHistory, "a whole number from 0 to 100"};
 inline constexpr Whole kCornerRadius{0, kMaximumCornerRadius, "a whole number of pixels from 0 to 20"};
-inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage from 50 to 100"};
+inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage from 20 to 100"};
 inline constexpr Whole kTextSize{kMinimumTextSize, kMaximumTextSize, "a percentage from 80 to 160"};
+inline constexpr Whole kBackgroundDim{0, kMaximumBackgroundDim, "a percentage from 0 to 95"};
+inline constexpr Whole kBackgroundBlur{0, kMaximumBackgroundBlur, "a whole number of pixels from 0 to 40"};
 inline constexpr Whole kCpuCores{0, kMaximumCpuCores, "a whole number from 0 to 1024"};
 
 // Calls `key(path, variable, field, rule)` for every key Nightcap 1.0 reads.
@@ -118,6 +136,19 @@ void Visit(S& s, F&& key) {
     key("launcher.window_opacity", "NIGHTCAP_WINDOW_OPACITY", s.launcher.window_opacity, kWindowOpacity);
     key("launcher.text_size", "NIGHTCAP_TEXT_SIZE", s.launcher.text_size, kTextSize);
     key("launcher.desktop_colors", "NIGHTCAP_DESKTOP_COLORS", s.launcher.desktop_colors, Flag{});
+    key("launcher.accent", "NIGHTCAP_LAUNCHER_ACCENT", s.launcher.accent, Color{});
+    key("launcher.background", "NIGHTCAP_LAUNCHER_BACKGROUND", s.launcher.background,
+        Names<LauncherBackground>{kLauncherBackgrounds});
+    key("launcher.background_file", "NIGHTCAP_LAUNCHER_BACKGROUND_FILE", s.launcher.background_file, AbsolutePath{});
+    key("launcher.background_fit", "NIGHTCAP_LAUNCHER_BACKGROUND_FIT", s.launcher.background_fit,
+        Names<BackgroundFit>{kBackgroundFits});
+    key("launcher.background_dim", "NIGHTCAP_LAUNCHER_BACKGROUND_DIM", s.launcher.background_dim, kBackgroundDim);
+    key("launcher.background_blur", "NIGHTCAP_LAUNCHER_BACKGROUND_BLUR", s.launcher.background_blur, kBackgroundBlur);
+    key("launcher.background_scene", "NIGHTCAP_LAUNCHER_BACKGROUND_SCENE", s.launcher.background_scene,
+        Names<LauncherScene>{kLauncherScenes});
+    key("launcher.blur_desktop", "NIGHTCAP_LAUNCHER_BLUR_DESKTOP", s.launcher.blur_desktop, Flag{});
+    key("launcher.renderer", "NIGHTCAP_LAUNCHER_RENDERER", s.launcher.renderer,
+        Names<LauncherRenderer>{kLauncherRenderers});
     key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
     key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
     key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -261,12 +292,31 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.corner_radius", "7", true,
      "Round the launcher window's corners by this many pixels, 0 to 20, with\nNightcap's own title bar (default: 7)."},
     {"launcher.window_opacity", "100", true,
-     "How solid the launcher's backgrounds are, 50 to 100 percent. Text and buttons\nstay solid (default: 100)."},
+     "How solid the launcher's backgrounds are, 50 to 100 percent, or down to 20 with\nGlass. Text and buttons stay "
+     "solid (default: 100)."},
     {"launcher.text_size", "100", true,
      "The launcher's text and controls, 80 to 160 percent of the size it picks for\nthe screen (default: 100)."},
     {"launcher.desktop_colors", "false", true,
      "Give the launcher your desktop's light or dark mode and accent in place of\nNightcap's dark grey and purple "
      "(default: false)."},
+    {"launcher.accent", "", true,
+     "The launcher's accent as #rrggbb, over the palette's own. Empty keeps the\npalette's (default: empty)."},
+    {"launcher.background", "none", true,
+     "What lies under the launcher's own background: none, picture or scene\n(default: none)."},
+    {"launcher.background_file", "/home/user/Pictures/wallpaper.png", true,
+     "The picture behind the launcher's pages: PNG, JPEG, WebP or GIF, as an\nabsolute path (default: none)."},
+    {"launcher.background_fit", "fill", true,
+     "fill covers the page area and crops the picture; fit shows all of it\n(default: fill)."},
+    {"launcher.background_dim", "70", true,
+     "How strongly the launcher's own background covers the picture, 0 to 95\npercent (default: 70)."},
+    {"launcher.background_blur", "0", true, "Blurs the picture, 0 to 40 pixels (default: 0)."},
+    {"launcher.background_scene", "moonrise", true,
+     "The animated scene: moonrise, abyss, hanami, suminagashi, rain,\nfireflies or aurora (default: moonrise)."},
+    {"launcher.blur_desktop", "false", true,
+     "Glass: asks the desktop to blur what shows through the window when\nWindow opacity is below 100 (default: "
+     "false)."},
+    {"launcher.renderer", "auto", true,
+     "How the launcher draws: auto, gpu or cpu. auto uses the GPU only for a\nscene (default: auto)."},
     {"auth.keyring", "false", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: false)."},
@@ -393,7 +443,7 @@ inline constexpr std::string_view kNoDefaultInSettings[] = {
     "network.proxy_host",        "network.proxy_port",
     "network.proxy_username",    "network.proxy_password",
     "network.ca_bundle",         "integrations.discord_rpc.application_id",
-    "vr.frame_rate_limit",
+    "vr.frame_rate_limit",       "launcher.background_file",
 };
 
 // Read by 0.x as the VR switch; true or false.

@@ -49,12 +49,23 @@ struct RuntimeSettings {
 // launcher.server_history: how many past servers the launcher keeps; 0 keeps none.
 inline constexpr int kMinimumServerHistory = 0;
 inline constexpr int kMaximumServerHistory = 100;
-// launcher.corner_radius in pixels, launcher.window_opacity in percent.
+// launcher.corner_radius in pixels, launcher.window_opacity in percent. The launcher keeps the window at least half
+// solid unless Glass is on.
 inline constexpr int kMaximumCornerRadius = 20;
-inline constexpr int kMinimumWindowOpacity = 50;
+inline constexpr int kMinimumWindowOpacity = 20;
 // launcher.text_size in percent, on top of the size the launcher picks for the screen.
 inline constexpr int kMinimumTextSize = 80;
 inline constexpr int kMaximumTextSize = 160;
+// launcher.background_dim: how solid the launcher's own background is over the picture, in percent; background_blur
+// in pixels.
+inline constexpr int kMaximumBackgroundDim = 95;
+inline constexpr int kMaximumBackgroundBlur = 40;
+
+enum class LauncherBackground { kNone, kPicture, kScene };
+enum class BackgroundFit { kFill, kFit };
+enum class LauncherScene { kMoonrise, kAbyss, kHanami, kSuminagashi, kRain, kFireflies, kAurora };
+// How the launcher draws: Automatic is the CPU unless something on screen needs the GPU.
+enum class LauncherRenderer { kAuto, kGpu, kCpu };
 
 struct LauncherSettings {
     bool open_game_directly = false;
@@ -69,7 +80,25 @@ struct LauncherSettings {
     int window_opacity = 100;
     int text_size = 100;
     bool desktop_colors = false;
+    // launcher.accent: "#rrggbb" in lower case over the palette's accent; empty keeps the palette's.
+    std::string accent;
+    LauncherBackground background = LauncherBackground::kNone;
+    // A still or animated picture: PNG, JPEG, WebP or GIF.
+    std::optional<std::filesystem::path> background_file;
+    BackgroundFit background_fit = BackgroundFit::kFill;
+    int background_dim = 70;
+    int background_blur = 0;
+    LauncherScene background_scene = LauncherScene::kMoonrise;
+    // Shown as Glass: asks the compositor to blur what shows through the window below full opacity.
+    bool blur_desktop = false;
+    LauncherRenderer renderer = LauncherRenderer::kAuto;
 };
+
+// Scenes are shaders, so a scene background needs the GPU renderer; everything else draws on the CPU.
+inline bool LauncherUsesGpu(const LauncherSettings& launcher) {
+    if (launcher.renderer != LauncherRenderer::kAuto) return launcher.renderer == LauncherRenderer::kGpu;
+    return launcher.background == LauncherBackground::kScene;
+}
 
 struct AuthSettings {
     bool keyring = false;

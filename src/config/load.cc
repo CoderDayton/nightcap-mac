@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
 #include <cstdlib>
 #include <map>
@@ -222,6 +223,21 @@ Refusal Parse(std::string_view value, std::string& field, keys::Snowflake, Origi
         return "must be a Discord snowflake";
     }
     field = value;
+    return std::nullopt;
+}
+
+Refusal Parse(std::string_view value, std::string& field, keys::Color, Origin) {
+    if (value.empty()) {
+        field.clear();
+        return std::nullopt;
+    }
+    if (value.size() != 7 || value.front() != '#' ||
+        !std::all_of(value.begin() + 1, value.end(), [](unsigned char byte) { return std::isxdigit(byte) != 0; })) {
+        return "must be a color like #4fa3d9, or empty";
+    }
+    field.resize(value.size());
+    std::transform(value.begin(), value.end(), field.begin(),
+                   [](unsigned char byte) { return static_cast<char>(std::tolower(byte)); });
     return std::nullopt;
 }
 

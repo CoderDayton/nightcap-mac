@@ -58,6 +58,22 @@ TEST_F(EditorTest, ASavedValueReachesTheLoadedConfigAndReportsWhatChanged) {
     EXPECT_EQ(editor().saved_changes(), 5U);
 }
 
+TEST_F(EditorTest, SeveralKeysAreOneChangeAndOneUndo) {
+    Open("version: 1\n");
+    const std::pair<std::string_view, Value> values[] = {
+        {"launcher.corner_radius", std::int64_t{12}}, {"launcher.window_opacity", std::int64_t{80}}};
+    const Result<ChangeSet> set = editor().SetMany(values);
+    ASSERT_TRUE(set.has_value());
+    EXPECT_TRUE(Contains(set->values, "launcher.corner_radius"));
+    EXPECT_TRUE(Contains(set->values, "launcher.window_opacity"));
+    EXPECT_EQ(Loaded().launcher.corner_radius, 12);
+    EXPECT_EQ(editor().saved_changes(), 1U);
+
+    ASSERT_TRUE(editor().Undo().has_value());
+    EXPECT_FALSE(editor().IsSet("launcher.corner_radius"));
+    EXPECT_FALSE(editor().IsSet("launcher.window_opacity"));
+}
+
 TEST_F(EditorTest, ALiveSettingNeedsNoRestart) {
     Open("version: 1\n");
     const Result<ChangeSet> set = editor().Set("overlay.fps", true);

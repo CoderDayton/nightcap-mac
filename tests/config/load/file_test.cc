@@ -424,5 +424,54 @@ TEST(ConfigLoadTest, TheOldKeyringSwitchIsIgnored) {
     EXPECT_TRUE(on.settings.auth.keyring);
 }
 
+TEST(ConfigLoadTest, TheBackgroundDimGoesUpTo95) {
+    const LoadResult most = Text("launcher:\n  background_dim: 95\n");
+    ASSERT_TRUE(Clean(most)) << Why(most);
+    EXPECT_EQ(most.settings.launcher.background_dim, 95);
+    EXPECT_FALSE(Clean(Text("launcher:\n  background_dim: 96\n")));
+}
+
+TEST(ConfigLoadTest, GlassIsOneSwitch) {
+    EXPECT_FALSE(config::LauncherSettings{}.blur_desktop);
+    const LoadResult on = Text("launcher:\n  blur_desktop: true\n");
+    ASSERT_TRUE(Clean(on)) << Why(on);
+    EXPECT_TRUE(on.settings.launcher.blur_desktop);
+    // A config written while glass had a look still loads; the old line is only noted.
+    const LoadResult old = Text("version: 1\nlauncher:\n  glass: frosted\n  blur_desktop: true\n");
+    ASSERT_TRUE(old) << old.error;
+    EXPECT_TRUE(old.settings.launcher.blur_desktop);
+    EXPECT_EQ(IgnoredKeys(old), std::vector<std::string>{"launcher.glass"});
+}
+
+TEST(ConfigLoadTest, OnAutomaticOnlyASceneDrawsOnTheGpu) {
+    const LoadResult scene = Text("launcher:\n  background: scene\n  background_scene: fireflies\n");
+    ASSERT_TRUE(Clean(scene)) << Why(scene);
+    EXPECT_EQ(scene.settings.launcher.background_scene, config::LauncherScene::kFireflies);
+    EXPECT_TRUE(config::LauncherUsesGpu(scene.settings.launcher));
+    EXPECT_FALSE(config::LauncherUsesGpu(config::LauncherSettings{}));
+    const LoadResult cpu = Text("launcher:\n  background: scene\n  renderer: cpu\n");
+    ASSERT_TRUE(Clean(cpu)) << Why(cpu);
+    EXPECT_FALSE(config::LauncherUsesGpu(cpu.settings.launcher));
+    const LoadResult gpu = Text("launcher:\n  renderer: gpu\n");
+    ASSERT_TRUE(Clean(gpu)) << Why(gpu);
+    EXPECT_TRUE(config::LauncherUsesGpu(gpu.settings.launcher));
+}
+
+TEST(ConfigLoadTest, TheLauncherAccentIsAColorOrEmpty) {
+    const LoadResult chosen = Text("launcher:\n  accent: \"#4FA3d9\"\n");
+    ASSERT_TRUE(Clean(chosen)) << Why(chosen);
+    EXPECT_EQ(chosen.settings.launcher.accent, "#4fa3d9");
+    const LoadResult theirs = Text("launcher:\n  accent: \"\"\n");
+    ASSERT_TRUE(Clean(theirs)) << Why(theirs);
+    EXPECT_EQ(theirs.settings.launcher.accent, "");
+    for (const char* bad : {"blue", "#4fa3d", "#4fa3d9ff", "4fa3d9a", "#4fa3dg"}) {
+        const LoadResult refused = Text(std::string("launcher:\n  accent: \"") + bad + "\"\n");
+        EXPECT_TRUE(Says(Why(refused), "must be a color like #4fa3d9")) << bad << ": " << Why(refused);
+        EXPECT_EQ(refused.settings.launcher.accent, "") << bad;
+    }
+    const LoadResult environment = Text("", MapEnvironment({{"NIGHTCAP_LAUNCHER_ACCENT", "#E0A030"}}));
+    EXPECT_EQ(environment.settings.launcher.accent, "#e0a030");
+}
+
 }
 }
