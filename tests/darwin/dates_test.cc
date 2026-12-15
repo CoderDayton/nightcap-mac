@@ -236,6 +236,7 @@ TEST_F(DarwinDates, KeyConstantsHoldApplesValues) {
     EXPECT_EQ(value("_NSLocalizedDescriptionKey"), "NSLocalizedDescription");
     EXPECT_EQ(value("_NSUnderlyingErrorKey"), "NSUnderlyingError");
     EXPECT_EQ(value("_NSRangeException"), "NSRangeException");
+    EXPECT_EQ(value("_NSFilePosixPermissions"), "NSFilePosixPermissions");
     EXPECT_NE(foundation.find("_OBJC_CLASS_$_NSDateFormatter"), std::nullopt);
 
     // A cookie made with the constants, as the client makes its theme cookie.
