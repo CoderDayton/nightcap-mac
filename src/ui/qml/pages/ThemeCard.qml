@@ -9,7 +9,7 @@ import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 
 // The themes as tiles, each a small drawing of the launcher in its colors, and under them the accent as swatches.
-// Both rows stay hidden: the tiles and swatches set them.
+// The accent's row stays hidden: the swatches set it.
 SettingsCard {
     id: card
 
@@ -17,30 +17,6 @@ SettingsCard {
         id: base
 
         property bool current: false
-        readonly property bool flashing: blink.running
-
-        function flash() {
-            blink.restart()
-        }
-
-        // Over the drawing, as a row's flash lies over the row.
-        Rectangle {
-            id: glow
-
-            z: 1
-            anchors.fill: parent
-            radius: Style.radius
-            color: Kirigami.Theme.highlightColor
-            opacity: 0
-
-            SequentialAnimation {
-                id: blink
-
-                NumberAnimation { target: glow; property: "opacity"; to: 0.28; duration: Style.fast }
-                PauseAnimation { duration: 500 }
-                NumberAnimation { target: glow; property: "opacity"; to: 0; duration: 700 }
-            }
-        }
     }
 
     // A round color to pick; the chosen one is ringed and checked.
@@ -102,6 +78,7 @@ SettingsCard {
             card: "transparent", text: "transparent", accent: "transparent" })
     readonly property alias nameDialog: nameSheet
     readonly property alias deleteDialog: deleteAsk
+    readonly property alias updateDialog: updateAsk
     // A picked color that is none of the swatches.
     readonly property bool customAccent: card.themes.accent !== ""
         && !card.themes.accents.some(entry => entry.color === card.themes.accent)
@@ -117,21 +94,10 @@ SettingsCard {
         return light > 0.6 ? "#1f1f23" : "#fcfcfc"
     }
 
-    hiddenKeys: ["launcher.desktop_colors", "launcher.accent"]
+    hiddenKeys: ["launcher.accent"]
     lead: [
         Flow {
             id: tiles
-
-            // Stands in for the hidden row when a search hit flashes it.
-            readonly property string rowKey: "launcher.desktop_colors"
-
-            function flash() {
-                for (const child of tiles.children) {
-                    const tile = child as ThemeTile
-                    if (tile !== null && tile.current)
-                        tile.flash()
-                }
-            }
 
             Layout.fillWidth: true
             Layout.topMargin: Style.unit * 2
@@ -308,7 +274,12 @@ SettingsCard {
                             quiet: true
                             glyph: "more"
                             tip: qsTr("More for %1").arg(tile.modelData.name)
-                            onClicked: menu.open()
+                            // The window as it is before the menu covers it, in case the theme is updated.
+                            property var shot
+                            onClicked: {
+                                more.shot = card.themes.captureWindow(card.Window.window)
+                                menu.open()
+                            }
 
                             ActionMenu {
                                 id: menu
@@ -316,6 +287,15 @@ SettingsCard {
                                 objectName: "themeMenuPopup"
                                 name: more.tip
 
+                                MenuEntry {
+                                    text: qsTr("Update…")
+                                    onChosen: {
+                                        updateAsk.themeId = tile.modelData.id
+                                        updateAsk.themeName = tile.modelData.name
+                                        updateAsk.shot = more.shot
+                                        updateAsk.open()
+                                    }
+                                }
                                 MenuEntry {
                                     text: qsTr("Rename…")
                                     onChosen: nameSheet.ask("rename", tile.modelData.id, tile.modelData.name, undefined)
@@ -625,6 +605,19 @@ SettingsCard {
                 onClicked: nameSheet.accept()
             }
         }
+    }
+    Ask {
+        id: updateAsk
+
+        property string themeId: ""
+        property string themeName: ""
+        property var shot
+
+        objectName: "themeUpdateAsk"
+        heading: qsTr("Update “%1”?").arg(updateAsk.themeName)
+        text: qsTr("The theme takes on the look you have now.")
+        acceptText: qsTr("Update")
+        onAccepted: card.themes.update(updateAsk.themeId, updateAsk.shot)
     }
     Ask {
         id: deleteAsk

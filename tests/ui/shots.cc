@@ -227,8 +227,9 @@ bool ShootSettings(const QString& out, const QString& theme) {
         return Save(window, path) ? QImage(path) : QImage();
     };
     ThemeController* themes = backend.theme();
-    if (!themes->choose(QStringLiteral("desktop"))) {
-        std::fprintf(stderr, "[shots] cannot choose the Desktop theme\n");
+    SettingItem* colors = backend.config()->item(QStringLiteral("launcher.desktop_colors"));
+    if (colors == nullptr || !colors->set(true)) {
+        std::fprintf(stderr, "[shots] cannot turn on desktop colors\n");
         ok = false;
     } else {
         const QImage on = shoot(QStringLiteral("desktop-colors"));

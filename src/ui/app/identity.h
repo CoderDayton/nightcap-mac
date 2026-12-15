@@ -33,7 +33,7 @@ void UseOwnColors(bool on);
 void UseAccent(const QColor& accent);
 // Light or dark text, whichever reads better on `accent`.
 QColor InkOn(const QColor& accent);
-// The palette the Desktop theme gives the launcher, also while Nightcap's own colors are in use.
+// The palette the desktop's colors give the launcher, also while Nightcap's own are in use.
 QPalette DesktopPalette();
 
 QColor AccentFor(const QPalette& system);

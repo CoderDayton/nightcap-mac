@@ -63,7 +63,7 @@ bool IsPlainFolder(const fs::path& path) {
 
 bool ThemeLibrary::IsId(const QString& id) {
     static const QRegularExpression kId(QStringLiteral("^[a-z0-9][a-z0-9-]{0,39}$"));
-    return kId.match(id).hasMatch() && id != QLatin1String("nightcap") && id != QLatin1String("desktop");
+    return kId.match(id).hasMatch() && id != QLatin1String("nightcap");
 }
 
 std::vector<UserTheme> ThemeLibrary::List() const {
@@ -129,6 +129,25 @@ Result<void> ThemeLibrary::Rename(const QString& id, const QString& name) {
     theme.name = CleanThemeName(name);
     if (theme.name.isEmpty()) return fail("A theme needs a name of 1 to 48 characters");
     return WriteAll(folder / "theme.json", WriteThemeFile(theme));
+}
+
+Result<void> ThemeLibrary::Replace(const QString& id, ThemeFile theme, const QImage& preview) {
+    const fs::path folder = root_ / PathOf(id);
+    if (!IsId(id) || !IsPlainFolder(folder)) return fail("That theme is gone");
+    NIGHTCAP_TRY(saved, ReadThemeFile(folder));
+    theme.name = saved.name;
+
+    // The picture is made aside first, so a failure there leaves the theme as it was.
+    const fs::path staged = folder / ".preview.new.png";
+    if (!preview.isNull()) NIGHTCAP_TRY_VOID(SavePreview(preview, staged));
+    Result<void> written = WriteAll(folder / "theme.json", WriteThemeFile(theme));
+    std::error_code error;
+    if (written && !preview.isNull()) fs::rename(staged, folder / "preview.png", error);
+    std::error_code ignored;
+    fs::remove(staged, ignored);
+    if (!written) return written;
+    if (error) return fail("Can't save the theme's preview: " + error.message());
+    return {};
 }
 
 Result<void> ThemeLibrary::Remove(const QString& id) {

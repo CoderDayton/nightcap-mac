@@ -35,6 +35,8 @@ public:
     // Returns the new theme's id.
     Result<QString> Add(ThemeFile theme, const QImage& preview);
     Result<void> Rename(const QString& id, const QString& name);
+    // Gives a saved theme new settings and a new picture; its name and id stay. A null picture keeps the old one.
+    Result<void> Replace(const QString& id, ThemeFile theme, const QImage& preview);
     Result<void> Remove(const QString& id);
 
     static bool IsId(const QString& id);

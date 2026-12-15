@@ -28,10 +28,10 @@ constexpr std::string_view kPicture = "launcher.background_file";
 struct BuiltIn {
     const char* id;
     const char* name;
-    bool desktop_colors;
 };
 
-constexpr std::array kBuiltIns = {BuiltIn{"nightcap", "Nightcap", false}, BuiltIn{"desktop", "Desktop", true}};
+// Each is the defaults in its own colors; the desktop's colors are a switch of their own, not a theme.
+constexpr std::array kBuiltIns = {BuiltIn{"nightcap", "Nightcap"}};
 
 struct Swatch {
     const char* name;
@@ -107,7 +107,7 @@ bool ThemeController::eventFilter(QObject* watched, QEvent* event) {
 std::vector<ThemeController::Preset> ThemeController::Presets() const {
     std::vector<Preset> presets;
     for (const BuiltIn& theme : kBuiltIns) {
-        presets.push_back({QLatin1String(theme.id), {{std::string(kColors), theme.desktop_colors}}});
+        presets.push_back({QLatin1String(theme.id), {}});
     }
     for (const UserTheme& theme : user_) {
         Preset preset{theme.id, {}};
@@ -123,8 +123,7 @@ std::vector<ThemeController::Preset> ThemeController::Presets() const {
 QVariantList ThemeController::themes() const {
     QVariantList list;
     for (const BuiltIn& theme : kBuiltIns) {
-        list.append(
-            Tile(QLatin1String(theme.id), QLatin1String(theme.name), tr("Built in"), theme.desktop_colors, QString()));
+        list.append(Tile(QLatin1String(theme.id), QLatin1String(theme.name), tr("Built in"), false, QString()));
     }
     for (const UserTheme& theme : user_) {
         const auto colors = theme.file.values.find("desktop_colors");
@@ -135,7 +134,11 @@ QVariantList ThemeController::themes() const {
         tile.insert(QStringLiteral("user"), true);
         std::error_code error;
         if (std::filesystem::is_regular_file(theme.preview(), error)) {
-            tile.insert(QStringLiteral("thumb"), QUrl::fromLocalFile(ToQString(theme.preview())));
+            // Stamped with the file's time, so an updated picture is loaded again and not taken from the cache.
+            QUrl thumb = QUrl::fromLocalFile(ToQString(theme.preview()));
+            const auto written = std::filesystem::last_write_time(theme.preview(), error);
+            thumb.setQuery(QString::number(written.time_since_epoch().count()));
+            tile.insert(QStringLiteral("thumb"), thumb);
         }
         list.append(tile);
     }
@@ -200,11 +203,10 @@ bool ThemeController::chooseAccent(const QString& color) {
     return saved;
 }
 
-QString ThemeController::saveAs(const QString& name, const QImage& preview) {
+std::optional<ThemeFile> ThemeController::CurrentLook() {
     const settings::ConfigEditor* editor = config_->editor();
-    if (editor == nullptr) return QString();
+    if (editor == nullptr) return std::nullopt;
     ThemeFile file;
-    file.name = name;
     Values shown;
     for (std::string_view key : kThemeKeys) shown.emplace(FullKey(key), editor->Get(FullKey(key)));
     for (std::string_view key : kThemeKeys) {
@@ -218,10 +220,16 @@ QString ThemeController::saveAs(const QString& name, const QImage& preview) {
     }
     if (ShowsPicture(shown) && !file.values.contains("background_file")) {
         SetProblem(tr("The picture can't be found. Choose it again, or pick another background."));
-        return QString();
+        return std::nullopt;
     }
+    return file;
+}
 
-    Result<QString> added = library_.Add(std::move(file), preview);
+QString ThemeController::saveAs(const QString& name, const QImage& preview) {
+    std::optional<ThemeFile> file = CurrentLook();
+    if (!file) return QString();
+    file->name = name;
+    Result<QString> added = library_.Add(std::move(*file), preview);
     if (!SetProblem(added ? QString() : ToQString(added.error().message))) return QString();
     Reload();
     Refresh();
@@ -233,6 +241,17 @@ bool ThemeController::rename(const QString& id, const QString& name) {
     const Result<void> renamed = library_.Rename(id, name);
     if (!SetProblem(renamed ? QString() : ToQString(renamed.error().message))) return false;
     Reload();
+    emit changed();
+    return true;
+}
+
+bool ThemeController::update(const QString& id, const QImage& preview) {
+    std::optional<ThemeFile> file = CurrentLook();
+    if (!file) return false;
+    const Result<void> replaced = library_.Replace(id, std::move(*file), preview);
+    if (!SetProblem(replaced ? QString() : ToQString(replaced.error().message))) return false;
+    Reload();
+    Refresh();
     emit changed();
     return true;
 }

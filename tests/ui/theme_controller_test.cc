@@ -35,7 +35,7 @@ TEST_F(ThemeControllerTest, TheBuiltInThemesAreOfferedAndNightcapIsTheDefault) {
     ThemeController& theme = Open("version: 1\n");
     QStringList ids;
     for (const QVariant& entry : theme.themes()) ids.append(entry.toMap().value(QStringLiteral("id")).toString());
-    EXPECT_EQ(ids, (QStringList{QStringLiteral("nightcap"), QStringLiteral("desktop")}));
+    EXPECT_EQ(ids, QStringList{QStringLiteral("nightcap")});
     EXPECT_EQ(theme.current(), QStringLiteral("nightcap"));
 }
 
@@ -126,9 +126,9 @@ TEST(AccentOverride, ComesFromTheEnvironment) {
     EXPECT_EQ(BackendOptions::FromEnvironment(Fake()).accent_override, "#d4507f");
 }
 
-TEST_F(ThemeControllerTest, DesktopColorsMatchTheDesktopTheme) {
+TEST_F(ThemeControllerTest, ABuiltInThemeBringsItsOwnColorsBack) {
     ThemeController& theme = Open("version: 1\nlauncher:\n  desktop_colors: true\n");
-    EXPECT_EQ(theme.current(), QStringLiteral("desktop"));
+    EXPECT_EQ(theme.current(), QString());
     ASSERT_TRUE(theme.choose(QStringLiteral("nightcap")));
     EXPECT_EQ(theme.current(), QStringLiteral("nightcap"));
 }
@@ -140,11 +140,10 @@ TEST_F(ThemeControllerTest, ChoosingAThemeWritesItsSettingsAsOneUndoStep) {
     EXPECT_FALSE(theme.choose(QStringLiteral("nope")));
     EXPECT_EQ(changed.count(), 0);
 
-    ASSERT_TRUE(theme.choose(QStringLiteral("desktop")));
-    EXPECT_EQ(theme.current(), QStringLiteral("desktop"));
+    ASSERT_TRUE(theme.choose(QStringLiteral("nightcap")));
+    EXPECT_EQ(theme.current(), QStringLiteral("nightcap"));
     EXPECT_EQ(changed.count(), 1);
     const std::string saved = ReadFile(config_file());
-    EXPECT_NE(saved.find("desktop_colors: true"), std::string::npos) << saved;
     EXPECT_EQ(saved.find("\n  corner_radius:"), std::string::npos) << saved;
     EXPECT_EQ(saved.find("\n  window_opacity:"), std::string::npos) << saved;
 
@@ -217,8 +216,30 @@ TEST_F(UserThemeTest, ChoosingASavedThemeBringsItsLookBack) {
 TEST_F(UserThemeTest, AHiddenPictureIsLeftAlone) {
     ThemeController& theme = Open("version: 1\nlauncher:\n  background: none\n  background_file: /kept.png\n");
     EXPECT_EQ(theme.current(), QStringLiteral("nightcap"));
-    ASSERT_TRUE(theme.choose(QStringLiteral("desktop")));
+    ASSERT_TRUE(theme.choose(QStringLiteral("nightcap")));
     EXPECT_EQ(Get("launcher.background_file"), settings::Value(std::filesystem::path("/kept.png")));
+}
+
+TEST_F(UserThemeTest, UpdatingAThemeKeepsItsNameAndTakesTheCurrentLook) {
+    ThemeController& theme = Open("version: 1\nlauncher:\n  corner_radius: 3\n");
+    QImage picture(64, 40, QImage::Format_ARGB32);
+    picture.fill(Qt::red);
+    const QString id = theme.saveAs(QStringLiteral("Mine"), picture);
+    ASSERT_FALSE(id.isEmpty());
+    const auto thumb = [&] {
+        return theme.themes().back().toMap().value(QStringLiteral("thumb")).toUrl().toLocalFile();
+    };
+
+    ASSERT_TRUE(backend_->config()->item(QStringLiteral("launcher.corner_radius"))->setNumber(9));
+    ASSERT_EQ(theme.current(), QString());
+    picture.fill(Qt::blue);
+    ASSERT_TRUE(theme.update(id, picture));
+    EXPECT_EQ(theme.current(), id);
+    EXPECT_EQ(theme.themes().back().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Mine"));
+    EXPECT_EQ(QImage(thumb()).pixelColor(160, 93), QColor(Qt::blue));
+
+    EXPECT_FALSE(theme.update(QStringLiteral("gone"), picture));
+    EXPECT_FALSE(theme.problem().isEmpty());
 }
 
 TEST_F(UserThemeTest, ThemesCanBeRenamedAndDeleted) {
@@ -237,7 +258,7 @@ TEST_F(UserThemeTest, ThemesCanBeRenamedAndDeleted) {
     EXPECT_EQ(theme.current(), QString());
     EXPECT_EQ(Get("launcher.corner_radius"), settings::Value(std::int64_t{3}));
     EXPECT_FALSE(std::filesystem::exists(themes() / "first"));
-    EXPECT_EQ(theme.themes().size(), 2);
+    EXPECT_EQ(theme.themes().size(), 1);
     EXPECT_FALSE(theme.remove(id));
     EXPECT_FALSE(theme.remove(QStringLiteral("../data")));
 }
@@ -275,7 +296,7 @@ TEST_F(UserThemeTest, BrokenThemeFoldersAreSkipped) {
     ThemeController& theme = Open("version: 1\n");
     QStringList ids;
     for (const QVariant& entry : theme.themes()) ids.append(entry.toMap().value(QStringLiteral("id")).toString());
-    EXPECT_EQ(ids, (QStringList{QStringLiteral("nightcap"), QStringLiteral("desktop"), QStringLiteral("fine")}));
+    EXPECT_EQ(ids, (QStringList{QStringLiteral("nightcap"), QStringLiteral("fine")}));
     ASSERT_TRUE(theme.choose(QStringLiteral("fine")));
     EXPECT_EQ(Get("launcher.corner_radius"), settings::Value(std::int64_t{2}));
 }

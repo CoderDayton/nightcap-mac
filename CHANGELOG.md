@@ -9,9 +9,9 @@ This file lists Nightcap Mac's releases.
 - **Appearance page:** the launcher's look moved out of System into its own page under Personalize: title bar,
   corners, opacity and text size. Roblox's light or dark menus moved to Game as **Roblox menus**,
   and the Visuals page is gone.
-- **Launcher themes:** Appearance opens with a Theme card: Nightcap or Desktop, each shown as a small picture of
-  the launcher in its colors. A launcher set to desktop colors opens on Desktop. Picking a theme sets the settings
-  below it in one step, which one undo takes back.
+- **Launcher themes:** Appearance opens with a Theme card, each theme shown as a small picture of the launcher in
+  its colors, and a switch for your desktop's colors that works with any background. Picking a theme sets the
+  settings below it in one step, which one undo takes back.
 - **Accent color:** the Theme card has accent swatches under the themes, plus any color you pick. The accent colors
   Play, the current page and switches, and keeps text on it readable.
 - **Background pictures:** Appearance can put a picture, still or an animated GIF or WebP, under the whole launcher.
@@ -26,7 +26,7 @@ This file lists Nightcap Mac's releases.
   that support blurring behind windows; where the desktop can't, the switch isn't shown.
 - **Your own themes:** the **Save current look** tile beside the themes keeps the colors, accent, background,
   opacity, glass and corners together under a name, with a picture of the launcher as its tile. Saved themes sit
-  beside the built-in ones for one-click switching, can be renamed or deleted, and live in
+  beside the built-in ones for one-click switching, can be updated, renamed or deleted, and live in
   `~/.local/share/nightcap/themes/` as one folder each.
 - **Two columns on wide windows:** settings pages lay their cards out in two columns when the window has room, each
   card its own height, and go back to one column on narrow windows. A card alone in its section spans both

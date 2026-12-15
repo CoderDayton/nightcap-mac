@@ -410,15 +410,17 @@ TestCase {
     }
     function test_a_theme_tile_switches_the_theme() {
         const themes = harness.backend.theme
+        const colors = harness.item("launcher.desktop_colors")
         boardOf("appearance")
-        for (const id of ["desktop", "nightcap"]) {
-            const tile = findChild(window.contentItem, "theme_" + id)
-            verify(tile !== null, id)
-            verify(!tile.pictured, id)
-            mouseClick(tile)
-            tryCompare(themes, "current", id)
-            verify(tile.current)
-        }
+        const tile = findChild(window.contentItem, "theme_nightcap")
+        verify(tile !== null && !tile.pictured)
+        verify(findChild(window.contentItem, "theme_desktop") === null)
+        colors.set(true)
+        tryCompare(themes, "current", "")
+        mouseClick(tile)
+        tryCompare(themes, "current", "nightcap")
+        verify(tile.current)
+        tryCompare(colors, "value", false)
         harness.backend.config.clearStatus()
     }
     function test_an_accent_swatch_sets_the_accent_and_the_first_gives_the_themes_back() {
@@ -535,6 +537,27 @@ TestCase {
             findChild(sheet.contentItem, "themeName").text = "Rock pool"
             mouseClick(findChild(sheet.contentItem, "themeNameAccept"))
             tryVerify(() => themes.themes.some(entry => entry.id === id && entry.name === "Rock pool"), 2000)
+
+            const update = card.updateDialog
+            tryVerify(() => !sheet.visible, 2000)
+            more = findChild(window.contentItem, "themeMenu_" + id)
+            more.shot = undefined
+            mouseClick(more)
+            verify(more.shot !== undefined)
+            const reopened = more.resources.find(entry => entry.objectName === "themeMenuPopup")
+            tryVerify(() => reopened.opened, 2000)
+            reopened.close()
+            verify(themes.chooseAccent("#123456"))
+            update.themeId = id
+            update.themeName = "Rock pool"
+            update.shot = themes.captureWindow(window)
+            update.open()
+            tryVerify(() => update.opened, 2000)
+            compare(themes.current, "")
+            update.accepted()
+            tryCompare(themes, "current", id)
+            update.close()
+            themes.chooseAccent("")
 
             const ask = card.deleteDialog
             ask.themeId = id
@@ -720,13 +743,19 @@ TestCase {
         }
     }
 
-    // The theme's own row is hidden, so a search hit for it lights the chosen tile.
-    function test_a_search_hit_for_the_theme_flashes_the_chosen_tile() {
-        boardOf("appearance")
-        const tile = findChild(window.contentItem, "theme_" + harness.backend.theme.current)
-        verify(tile !== null)
-        window.reveal(pageIndex("appearance"), "launcher_theme", "launcher.desktop_colors")
-        tryVerify(() => tile.flashing, 2000)
+    function rowNamed(item: Item, key: string): Item {
+        for (const child of item.children) {
+            const found = child.rowKey === key ? child : rowNamed(child, key)
+            if (found !== null)
+                return found
+        }
+        return null
+    }
+    function test_the_desktop_colors_switch_sits_in_the_theme_card() {
+        const card = slotOf(boardOf("appearance"), "launcher_theme")
+        verify(card !== null)
+        const row = rowNamed(card, "launcher.desktop_colors")
+        verify(row !== null && row.visible)
     }
     // A search hit on a page never opened before lands on its card in a wide window.
     function test_revealing_a_card_on_an_unopened_page_shows_it() {

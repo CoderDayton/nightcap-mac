@@ -55,6 +55,8 @@ public:
     // "#rrggbb" in either case, or empty for the palette's own. Anything else is refused.
     Q_INVOKABLE bool chooseAccent(const QString& color);
     Q_INVOKABLE QString saveAs(const QString& name, const QImage& preview);
+    // Puts the current look into a saved theme, under the name it has.
+    Q_INVOKABLE bool update(const QString& id, const QImage& preview);
     Q_INVOKABLE bool rename(const QString& id, const QString& name);
     Q_INVOKABLE bool remove(const QString& id);
     Q_INVOKABLE void dismissProblem() { SetProblem(QString()); }
@@ -83,6 +85,8 @@ private:
     };
 
     std::vector<Preset> Presets() const;
+    // The look on screen as a theme without a name; nothing, with the problem said, when it can't be saved.
+    std::optional<ThemeFile> CurrentLook();
     bool Matches(const Values& values) const;
     void Reload();
     void Refresh();

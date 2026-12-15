@@ -175,7 +175,8 @@ constexpr Row kLauncherRows[] = {
      .hint = "Time in each game, on Servers",
      .section = "Server list"}};
 constexpr Row kLauncherThemeRows[] = {
-    {.keys = At(kLauncherKeys, 9), .label = "Theme"}, {.keys = At(kLauncherKeys, 12), .label = "Accent"}};
+    {.keys = At(kLauncherKeys, 9), .label = "Desktop colors", .hint = "Your desktop's light or dark mode and accent"},
+    {.keys = At(kLauncherKeys, 12), .label = "Accent"}};
 constexpr Row kBackgroundRows[] = {
     {.keys = At(kBackgroundKeys, 0), .label = "Show"},
     {.keys = At(kBackgroundKeys, 5), .label = "Scene"},
