@@ -10,10 +10,10 @@ This file lists Nightcap Mac's releases.
   corners, opacity and text size. Roblox's light or dark menus moved to Game as **Roblox menus**,
   and the Visuals page is gone.
 - **Launcher themes:** Appearance opens with a Theme card: Nightcap or Desktop, each shown as a small picture of
-  the launcher in its colors. Desktop colors became the Desktop theme, and a launcher set to desktop colors opens on
-  it.
+  the launcher in its colors. A launcher set to desktop colors opens on Desktop. Picking a theme sets the settings
+  below it in one step, which one undo takes back.
 - **Accent color:** the Theme card has accent swatches under the themes, plus any color you pick. The accent colors
-  Play, the current page and switches, keeps text on it readable, and stays when you switch themes.
+  Play, the current page and switches, and keeps text on it readable.
 - **Background pictures:** Appearance can put a picture, still or an animated GIF or WebP, under the whole launcher.
   Its own background and cards stay on top and let the picture show through; Dim sets how much, with fit and blur
   beside it. Animations move only while the launcher is in front and stop while the game runs.
@@ -24,6 +24,10 @@ This file lists Nightcap Mac's releases.
 - **Glass:** with Window opacity below 100%, Surface's Glass switch has the desktop blur what shows through the
   launcher, like frosted glass. It works on KDE Plasma, GNOME 51 or later, Hyprland, niri, COSMIC and other desktops
   that support blurring behind windows; where the desktop can't, the switch isn't shown.
+- **Your own themes:** the **Save current look** tile beside the themes keeps the colors, accent, background,
+  opacity, glass and corners together under a name, with a picture of the launcher as its tile. Saved themes sit
+  beside the built-in ones for one-click switching, can be renamed or deleted, and live in
+  `~/.local/share/nightcap/themes/` as one folder each.
 - **Two columns on wide windows:** settings pages lay their cards out in two columns when the window has room, each
   card its own height, and go back to one column on narrow windows. A card alone in its section spans both
   columns and splits its own rows in two, at a subheading where it has one.

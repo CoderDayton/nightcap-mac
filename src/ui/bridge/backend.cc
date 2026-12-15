@@ -58,7 +58,6 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.config_root = paths.config_root();
     // Through the config loader, which checks the value as it checks every variable.
     const config::LauncherSettings variables = config::LoadText(environment, "").settings.launcher;
-    options.theme_override = variables.theme;
     options.accent_override = variables.accent;
     options.logs_root = paths.logs_root();
     options.data_root = paths.data_root();
@@ -142,8 +141,8 @@ Backend::Backend(BackendOptions options, QObject* parent)
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
       app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)),
       links_(new LinksController(options_.links, this)),
-      theme_(new ThemeController(config_, QString::fromStdString(options_.theme_override),
-                                 QString::fromStdString(options_.accent_override), this)),
+      theme_(new ThemeController(config_, QString::fromStdString(options_.accent_override),
+                                 options_.data_root / "themes", this)),
       background_(new BackgroundController(config_, this)),
       pending_join_(options_.pending_join) {
     app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);

@@ -122,7 +122,7 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
     on("game", {"appearance.theme"});
     EXPECT_EQ(FindPlacement("appearance.theme").group->id, "roblox_menus");
     EXPECT_EQ(FindPage("visuals"), nullptr);
-    on("appearance", {"launcher.theme", "launcher.system_title_bar", "launcher.corner_radius",
+    on("appearance", {"launcher.desktop_colors", "launcher.system_title_bar", "launcher.corner_radius",
                       "launcher.window_opacity", "launcher.text_size", "launcher.blur_desktop"});
     // The title bar, corners, see-through and glass share one card; it hides Glass where the desktop can't blur. The
     // title bar leads, since Corners needs Nightcap's own.
@@ -133,11 +133,10 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
     }
     EXPECT_EQ(FindPlacement("launcher.system_title_bar").row, &surface.group->rows.front());
     EXPECT_TRUE(std::ranges::none_of(surface.page->groups, [](const Group& group) { return group.id == "frame"; }));
-    // The theme leads the page; desktop colors became the Desktop theme.
-    const Placement theme = FindPlacement("launcher.theme");
+    // The themes lead the page; their tiles stand in for the desktop colors switch.
+    const Placement theme = FindPlacement("launcher.desktop_colors");
     EXPECT_EQ(theme.group, &theme.page->groups.front());
     EXPECT_EQ(theme.group->kind, GroupKind::kThemes);
-    EXPECT_EQ(FindPlacement("launcher.desktop_colors").page, nullptr);
     // The accent's swatches sit in the theme's card, under its tiles.
     EXPECT_EQ(FindPlacement("launcher.accent").group, theme.group);
     // The background follows the theme, in one card that also says why a picture can't be shown.
@@ -294,8 +293,7 @@ TEST(SchemaTest, AntiAliasingOnlyCountsWithoutAnUpscaler) {
 }
 
 TEST(SchemaTest, EveryConfigKeyHasARowExceptThoseDeliberatelyLeftOut) {
-    // Read only while launcher.theme is unset, to pick the Desktop theme.
-    const std::set<std::string_view> without_row = {"launcher.desktop_colors"};
+    const std::set<std::string_view> without_row;
     const std::map<std::string_view, std::string_view> reached_through = {
         {"network.proxy_host", "network.proxy"}, {"network.proxy_port", "network.proxy"}};
     for (const config::KeyInfo& key : config::ConfigKeys()) {
@@ -370,7 +368,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "launcher.corner_radius",
                         "launcher.window_opacity",
                         "launcher.text_size",
-                        "launcher.theme",
+                        "launcher.desktop_colors",
                         "launcher.accent",
                         "launcher.background",
                         "launcher.background_file",

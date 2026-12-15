@@ -61,6 +61,10 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/links_controller.h
   bridge/theme_controller.cc
   bridge/theme_controller.h
+  bridge/theme_file.cc
+  bridge/theme_file.h
+  bridge/theme_library.cc
+  bridge/theme_library.h
   bridge/background_controller.cc
   bridge/background_controller.h
   bridge/backdrop_item.cc

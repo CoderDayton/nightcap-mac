@@ -414,6 +414,7 @@ TestCase {
         for (const id of ["desktop", "nightcap"]) {
             const tile = findChild(window.contentItem, "theme_" + id)
             verify(tile !== null, id)
+            verify(!tile.pictured, id)
             mouseClick(tile)
             tryCompare(themes, "current", id)
             verify(tile.current)
@@ -448,6 +449,106 @@ TestCase {
             tryVerify(() => !picker.active, 3000)
         } finally {
             themes.chooseAccent("")
+            harness.backend.config.clearStatus()
+        }
+    }
+    // The Appearance theme card; its sheets live in the overlay, out of findChild's reach.
+    function themeCard(): Item {
+        boardOf("appearance")
+        let item = findChild(window.contentItem, "themeSave")
+        while (item !== null && item.nameDialog === undefined)
+            item = item.parent
+        verify(item !== null)
+        return item
+    }
+    function test_a_changed_look_saves_as_a_theme_with_a_picture_of_the_launcher() {
+        const themes = harness.backend.theme
+        const sheet = themeCard().nameDialog
+        const radius = harness.item("launcher.corner_radius")
+        try {
+            verify(radius.set(14))
+            tryCompare(themes, "current", "")
+            harness.settle()
+
+            mouseClick(findChild(window.contentItem, "themeSave"))
+            tryVerify(() => sheet.opened, 3000)
+            const name = findChild(sheet.contentItem, "themeName")
+            name.text = "Harbour"
+            mouseClick(findChild(sheet.contentItem, "themeNameAccept"))
+            tryCompare(themes, "current", "harbour")
+            tryVerify(() => !sheet.visible, 2000)
+
+            const tile = findChild(window.contentItem, "theme_harbour")
+            verify(tile !== null)
+            verify(tile.current && tile.pictured)
+
+            // Switching away and back sets the theme's settings again.
+            verify(themes.choose("nightcap"))
+            tryCompare(radius, "value", 7)
+            verify(themes.choose("harbour"))
+            tryCompare(radius, "value", 14)
+        } finally {
+            themes.remove("harbour")
+            radius.reset()
+            harness.backend.config.clearStatus()
+        }
+    }
+    function test_one_undo_takes_a_theme_back() {
+        const themes = harness.backend.theme
+        boardOf("appearance")
+        try {
+            verify(themes.chooseAccent("#123456"))
+            verify(harness.item("launcher.corner_radius").set(12))
+            tryCompare(themes, "current", "")
+            mouseClick(findChild(window.contentItem, "theme_nightcap"))
+            tryCompare(themes, "current", "nightcap")
+            compare(themes.accent, "")
+            compare(harness.item("launcher.corner_radius").value, 7)
+
+            verify(harness.backend.config.undo())
+            tryCompare(themes, "accent", "#123456")
+            compare(harness.item("launcher.corner_radius").value, 12)
+            compare(themes.current, "")
+        } finally {
+            themes.chooseAccent("")
+            harness.item("launcher.corner_radius").reset()
+            harness.backend.config.clearStatus()
+        }
+    }
+    function test_a_saved_themes_menu_renames_and_asks_before_deleting() {
+        const themes = harness.backend.theme
+        const card = themeCard()
+        const id = themes.saveAs("Tide pool", themes.captureWindow(window))
+        verify(id !== "", themes.problem)
+        try {
+            let more = null
+            tryVerify(() => (more = findChild(window.contentItem, "themeMenu_" + id)) !== null, 2000)
+            const menu = more.resources.find(entry => entry.objectName === "themeMenuPopup")
+            verify(menu !== undefined)
+            mouseClick(more)
+            tryVerify(() => menu.opened, 2000)
+            menu.close()
+
+            const sheet = card.nameDialog
+            sheet.ask("rename", id, "Tide pool", undefined)
+            tryVerify(() => sheet.opened, 2000)
+            findChild(sheet.contentItem, "themeName").text = "Rock pool"
+            mouseClick(findChild(sheet.contentItem, "themeNameAccept"))
+            tryVerify(() => themes.themes.some(entry => entry.id === id && entry.name === "Rock pool"), 2000)
+
+            const ask = card.deleteDialog
+            ask.themeId = id
+            ask.themeName = "Rock pool"
+            ask.open()
+            tryVerify(() => ask.opened, 2000)
+            verify(themes.themes.some(entry => entry.id === id))
+            ask.accepted()
+            tryVerify(() => !themes.themes.some(entry => entry.id === id), 2000)
+            compare(themes.current, "nightcap")
+            ask.close()
+        } finally {
+            themes.remove(id)
+            themes.dismissProblem()
             harness.backend.config.clearStatus()
         }
     }
@@ -624,7 +725,7 @@ TestCase {
         boardOf("appearance")
         const tile = findChild(window.contentItem, "theme_" + harness.backend.theme.current)
         verify(tile !== null)
-        window.reveal(pageIndex("appearance"), "launcher_theme", "launcher.theme")
+        window.reveal(pageIndex("appearance"), "launcher_theme", "launcher.desktop_colors")
         tryVerify(() => tile.flashing, 2000)
     }
     // A search hit on a page never opened before lands on its card in a wide window.

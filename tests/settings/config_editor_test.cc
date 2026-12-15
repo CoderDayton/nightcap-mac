@@ -58,36 +58,20 @@ TEST_F(EditorTest, ASavedValueReachesTheLoadedConfigAndReportsWhatChanged) {
     EXPECT_EQ(editor().saved_changes(), 5U);
 }
 
-TEST_F(EditorTest, ALookKeyFollowsTheThemeUntilItIsTweaked) {
+TEST_F(EditorTest, SeveralKeysAreOneChangeAndOneUndo) {
     Open("version: 1\n");
-    const ChangeSet themed = editor().SetThemeDefaults({{"launcher.corner_radius", std::int64_t{12}}});
-    EXPECT_TRUE(Contains(themed.values, "launcher.corner_radius"));
-    EXPECT_EQ(editor().Get("launcher.corner_radius"), Value(std::int64_t{12}));
-    EXPECT_FALSE(editor().IsChanged("launcher.corner_radius"));
+    const std::pair<std::string_view, Value> values[] = {
+        {"launcher.corner_radius", std::int64_t{12}}, {"launcher.window_opacity", std::int64_t{80}}};
+    const Result<ChangeSet> set = editor().SetMany(values);
+    ASSERT_TRUE(set.has_value());
+    EXPECT_TRUE(Contains(set->values, "launcher.corner_radius"));
+    EXPECT_TRUE(Contains(set->values, "launcher.window_opacity"));
+    EXPECT_EQ(Loaded().launcher.corner_radius, 12);
+    EXPECT_EQ(editor().saved_changes(), 1U);
+
+    ASSERT_TRUE(editor().Undo().has_value());
     EXPECT_FALSE(editor().IsSet("launcher.corner_radius"));
-
-    // A tweak is kept in the file and counts as a change from the theme.
-    Put("launcher.corner_radius", std::int64_t{15});
-    EXPECT_TRUE(editor().IsChanged("launcher.corner_radius"));
-    EXPECT_EQ(Loaded().launcher.corner_radius, 15);
-
-    const ChangeSet other = editor().SetThemeDefaults({{"launcher.corner_radius", std::int64_t{3}}});
-    EXPECT_FALSE(Contains(other.values, "launcher.corner_radius"));
-    EXPECT_EQ(editor().Get("launcher.corner_radius"), Value(std::int64_t{15}));
-
-    // Back to the theme's own value, or a reset, takes the tweak out of the file.
-    Put("launcher.corner_radius", std::int64_t{3});
-    EXPECT_FALSE(editor().IsSet("launcher.corner_radius"));
-    EXPECT_FALSE(editor().IsChanged("launcher.corner_radius"));
-    Put("launcher.corner_radius", std::int64_t{9});
-    ASSERT_TRUE(editor().Reset("launcher.corner_radius").has_value());
-    EXPECT_FALSE(editor().IsSet("launcher.corner_radius"));
-    EXPECT_EQ(editor().Get("launcher.corner_radius"), Value(std::int64_t{3}));
-
-    // Without a theme value, the schema's default is the baseline again.
-    const ChangeSet cleared = editor().SetThemeDefaults({});
-    EXPECT_TRUE(Contains(cleared.values, "launcher.corner_radius"));
-    EXPECT_EQ(editor().Get("launcher.corner_radius"), Value(std::int64_t{7}));
+    EXPECT_FALSE(editor().IsSet("launcher.window_opacity"));
 }
 
 TEST_F(EditorTest, ALiveSettingNeedsNoRestart) {

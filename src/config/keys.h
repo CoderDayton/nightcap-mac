@@ -135,7 +135,6 @@ void Visit(S& s, F&& key) {
     key("launcher.window_opacity", "NIGHTCAP_WINDOW_OPACITY", s.launcher.window_opacity, kWindowOpacity);
     key("launcher.text_size", "NIGHTCAP_TEXT_SIZE", s.launcher.text_size, kTextSize);
     key("launcher.desktop_colors", "NIGHTCAP_DESKTOP_COLORS", s.launcher.desktop_colors, Flag{});
-    key("launcher.theme", "NIGHTCAP_LAUNCHER_THEME", s.launcher.theme, Text{64, true});
     key("launcher.accent", "NIGHTCAP_LAUNCHER_ACCENT", s.launcher.accent, Color{});
     key("launcher.background", "NIGHTCAP_LAUNCHER_BACKGROUND", s.launcher.background,
         Names<LauncherBackground>{kLauncherBackgrounds});
@@ -297,12 +296,10 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.text_size", "100", true,
      "The launcher's text and controls, 80 to 160 percent of the size it picks for\nthe screen (default: 100)."},
     {"launcher.desktop_colors", "false", true,
-     "Pick the Desktop theme while launcher.theme is unset; launcher.theme replaces\nit (default: false)."},
-    {"launcher.theme", "", true,
-     "The launcher's theme: nightcap or desktop. Left out, it comes from\nlauncher.desktop_colors; empty shows "
-     "nightcap (default: unset)."},
+     "Give the launcher your desktop's light or dark mode and accent in place of\nNightcap's dark grey and purple "
+     "(default: false)."},
     {"launcher.accent", "", true,
-     "The launcher's accent as #rrggbb, over the theme's own. Empty keeps the\ntheme's (default: empty)."},
+     "The launcher's accent as #rrggbb, over the palette's own. Empty keeps the\npalette's (default: empty)."},
     {"launcher.background", "none", true,
      "What lies under the launcher's own background: none, picture or scene\n(default: none)."},
     {"launcher.background_file", "/home/user/Pictures/wallpaper.png", true,

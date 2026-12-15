@@ -79,11 +79,8 @@ struct LauncherSettings {
     int corner_radius = 7;
     int window_opacity = 100;
     int text_size = 100;
-    // Read only while `theme` is empty: true picks the Desktop theme.
     bool desktop_colors = false;
-    // launcher.theme: a built-in theme's id; empty follows desktop_colors.
-    std::string theme;
-    // launcher.accent: "#rrggbb" in lower case over the theme's accent; empty keeps the theme's.
+    // launcher.accent: "#rrggbb" in lower case over the palette's accent; empty keeps the palette's.
     std::string accent;
     LauncherBackground background = LauncherBackground::kNone;
     // A still or animated picture: PNG, JPEG, WebP or GIF.

@@ -19,6 +19,7 @@ set(NIGHTCAP_UI_TEST_SOURCES
   ui/servers_controller_test.cc
   ui/services_test.cc
   ui/theme_controller_test.cc
+  ui/theme_file_test.cc
   ui/background_controller_test.cc
   ui/desktop_blur_test.cc
   ui/signals_test.cc

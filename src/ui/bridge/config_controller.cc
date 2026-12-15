@@ -94,8 +94,15 @@ bool ConfigController::Reset(SettingItem& item) {
     return Finish(&item, editor_->Reset(item.setting().key), tr("%1 reset to its default").arg(item.label()));
 }
 
-void ConfigController::SetThemeDefaults(settings::ConfigEditor::ThemeDefaults defaults) {
-    if (editor_) Apply(editor_->SetThemeDefaults(std::move(defaults)));
+bool ConfigController::SetMany(std::span<const std::pair<std::string_view, settings::Value>> values,
+                               const QString& status) {
+    if (!editor_) return false;
+    const Result<settings::ChangeSet> result = editor_->SetMany(values);
+    if (!result) {
+        SetStatus(ToQString(result.error().message));
+        return false;
+    }
+    return Finish(nullptr, result, status);
 }
 
 void ConfigController::flush() {

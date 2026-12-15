@@ -96,9 +96,20 @@ SettingsCard {
     }
 
     readonly property ThemeController themes: card.backend.theme
+    readonly property string currentName: card.themes.themes.find(entry => entry.id === card.themes.current)?.name ?? ""
+    // What a tile shows for the moment between a theme going and its tile being removed.
+    readonly property var blankTheme: ({ id: "", name: "", by: "", user: false, thumb: "", window: "transparent",
+            card: "transparent", text: "transparent", accent: "transparent" })
+    readonly property alias nameDialog: nameSheet
+    readonly property alias deleteDialog: deleteAsk
     // A picked color that is none of the swatches.
     readonly property bool customAccent: card.themes.accent !== ""
         && !card.themes.accents.some(entry => entry.color === card.themes.accent)
+
+    // The window as it looks now, taken before the sheet opens over it.
+    function saveLook() {
+        nameSheet.ask("save", "", card.currentName, card.themes.captureWindow(card.Window.window))
+    }
 
     // Light or dark ink, whichever reads on `color`.
     function inkOn(color: color): color {
@@ -106,13 +117,13 @@ SettingsCard {
         return light > 0.6 ? "#1f1f23" : "#fcfcfc"
     }
 
-    hiddenKeys: ["launcher.theme", "launcher.accent"]
+    hiddenKeys: ["launcher.desktop_colors", "launcher.accent"]
     lead: [
         Flow {
             id: tiles
 
             // Stands in for the hidden row when a search hit flashes it.
-            readonly property string rowKey: "launcher.theme"
+            readonly property string rowKey: "launcher.desktop_colors"
 
             function flash() {
                 for (const child of tiles.children) {
@@ -137,7 +148,8 @@ SettingsCard {
                     id: tile
 
                     required property int index
-                    readonly property var modelData: card.themes.themes[tile.index]
+                    readonly property var modelData: card.themes.themes[tile.index] ?? card.blankTheme
+                    readonly property bool pictured: String(tile.modelData.thumb ?? "") !== ""
 
                     current: card.themes.current === tile.modelData.id
 
@@ -150,6 +162,10 @@ SettingsCard {
                     Accessible.checked: tile.current
                     Keys.onReturnPressed: tile.clicked()
                     Keys.onEnterPressed: tile.clicked()
+                    Keys.onMenuPressed: {
+                        if (tile.modelData.user)
+                            menu.open()
+                    }
                     onClicked: card.themes.choose(tile.modelData.id)
 
                     background: Rectangle {
@@ -175,10 +191,21 @@ SettingsCard {
                         width: tile.width - 6
                         height: Math.round(width * 0.58)
                         radius: Style.radius - 2
-                        color: tile.modelData.window
+                        color: tile.pictured ? "transparent" : tile.modelData.window
                         clip: true
 
+                        // A saved theme's picture of the launcher wearing it, corners already rounded.
+                        Image {
+                            anchors.fill: parent
+                            visible: tile.pictured
+                            source: tile.pictured ? tile.modelData.thumb : ""
+                            sourceSize: Qt.size(320, 186)
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            cache: false
+                        }
                         Rectangle {
+                            visible: !tile.pictured
                             width: Math.round(parent.width * 0.3)
                             height: parent.height
                             color: Qt.tint(tile.modelData.window, Qt.alpha(tile.modelData.text, 0.04))
@@ -206,6 +233,9 @@ SettingsCard {
                             }
                         }
                         Column {
+                            id: minis
+
+                            visible: !tile.pictured
                             x: Math.round(parent.width * 0.3) + Style.unit * 2
                             y: Style.unit * 2
                             width: parent.width - x - Style.unit * 2
@@ -219,7 +249,7 @@ SettingsCard {
 
                                     required property int index
 
-                                    width: parent.width
+                                    width: minis.width
                                     height: mini.index === 0 ? Style.unit * 7 : Style.unit * 5
                                     radius: Style.unit
                                     color: tile.modelData.card
@@ -249,6 +279,59 @@ SettingsCard {
                             }
                         }
                     }
+                    // A saved theme's menu, on its picture; out of the way until the tile is pointed at or chosen.
+                    Rectangle {
+                        z: 2
+                        visible: tile.modelData.user
+                        opacity: tile.hovered || tile.current || more.visualFocus || menu.opened ? 1 : 0
+                        anchors.right: thumb.right
+                        anchors.top: thumb.top
+                        anchors.margins: Style.unit
+                        width: more.implicitWidth
+                        height: more.implicitHeight
+                        radius: Style.radiusSmall
+                        color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.88)
+
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: Style.fast
+                            }
+                        }
+
+                        PushButton {
+                            id: more
+
+                            objectName: "themeMenu_" + tile.modelData.id
+                            anchors.fill: parent
+                            implicitWidth: Style.px(24)
+                            implicitHeight: Style.px(24)
+                            quiet: true
+                            glyph: "more"
+                            tip: qsTr("More for %1").arg(tile.modelData.name)
+                            onClicked: menu.open()
+
+                            ActionMenu {
+                                id: menu
+
+                                objectName: "themeMenuPopup"
+                                name: more.tip
+
+                                MenuEntry {
+                                    text: qsTr("Rename…")
+                                    onChosen: nameSheet.ask("rename", tile.modelData.id, tile.modelData.name, undefined)
+                                }
+                                MenuEntry {
+                                    danger: true
+                                    text: qsTr("Delete…")
+                                    onChosen: {
+                                        deleteAsk.themeId = tile.modelData.id
+                                        deleteAsk.themeName = tile.modelData.name
+                                        deleteAsk.open()
+                                    }
+                                }
+                            }
+                        }
+                    }
                     ColumnLayout {
                         id: label
 
@@ -273,6 +356,74 @@ SettingsCard {
                     }
                 }
             }
+            // Keeps the look as it is now as a theme of its own.
+            ThemeTile {
+                id: saveTile
+
+                objectName: "themeSave"
+                width: Style.px(148)
+                height: slot.height + saveLabel.implicitHeight + Style.unit * 4
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Save the current look as a theme")
+                Keys.onReturnPressed: saveTile.clicked()
+                Keys.onEnterPressed: saveTile.clicked()
+                onClicked: card.saveLook()
+
+                background: Rectangle {
+                    radius: Style.radius
+                    color: Qt.alpha(Kirigami.Theme.textColor, saveTile.hovered ? Style.fill : 0)
+                    border.width: saveTile.visualFocus ? 2 : 1
+                    border.color: saveTile.visualFocus ? Kirigami.Theme.highlightColor
+                        : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+                }
+
+                Rectangle {
+                    id: slot
+
+                    x: 3
+                    y: 3
+                    width: saveTile.width - 6
+                    height: Math.round(width * 0.58)
+                    radius: Style.radius - 2
+                    color: Qt.alpha(Kirigami.Theme.textColor, saveTile.hovered ? 0.07 : 0.035)
+
+                    Glyph {
+                        anchors.centerIn: parent
+                        name: "plus"
+                        size: 18
+                        color: Qt.alpha(Kirigami.Theme.textColor, saveTile.hovered ? 0.9 : Style.muted)
+                    }
+                }
+                ColumnLayout {
+                    id: saveLabel
+
+                    x: Style.unit * 2.5
+                    y: slot.y + slot.height + Style.unit * 1.5
+                    width: saveTile.width - Style.unit * 5
+                    spacing: 0
+
+                    Words {
+                        Layout.fillWidth: true
+                        text: qsTr("Save current look")
+                        elide: Text.ElideRight
+                    }
+                    Words {
+                        Layout.fillWidth: true
+                        text: qsTr("As a new theme")
+                        font.pixelSize: Style.textSmall
+                        color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+        },
+        MessageLine {
+            objectName: "themeProblem"
+            visible: card.themes.problem !== ""
+            text: card.themes.problem
+            tone: "bad"
+            dismissible: true
+            onDismissed: card.themes.dismissProblem()
         },
         RowLayout {
             id: accentRow
@@ -394,4 +545,98 @@ SettingsCard {
             }
         }
     ]
+
+    Sheet {
+        id: nameSheet
+
+        property string mode: "save"
+        property string themeId: ""
+        property var shot
+        property string problem: ""
+
+        function ask(mode: string, id: string, name: string, shot: var) {
+            nameSheet.mode = mode
+            nameSheet.themeId = id
+            nameSheet.shot = shot
+            nameSheet.problem = ""
+            nameField.value = name
+            nameField.text = name
+            nameSheet.open()
+        }
+        function accept() {
+            const done = nameSheet.mode === "save" ? card.themes.saveAs(nameField.text, nameSheet.shot) !== ""
+                : card.themes.rename(nameSheet.themeId, nameField.text)
+            if (done) {
+                nameSheet.close()
+                return
+            }
+            // Said here, beside the name, rather than on the card behind the sheet.
+            nameSheet.problem = card.themes.problem
+            card.themes.dismissProblem()
+        }
+
+        objectName: "themeNameSheet"
+        heading: nameSheet.mode === "save" ? qsTr("Save as Theme") : qsTr("Rename Theme")
+        onOpened: {
+            nameField.forceActiveFocus()
+            nameField.selectAll()
+        }
+        onClosed: nameSheet.shot = undefined
+
+        Words {
+            Layout.fillWidth: true
+            visible: nameSheet.mode === "save"
+            text: qsTr("Keeps the background, glass, corners and accent as they are now, so you can come back to them or share them.")
+            wrapMode: Text.Wrap
+            opacity: 0.85
+        }
+        Field {
+            id: nameField
+
+            objectName: "themeName"
+            Layout.fillWidth: true
+            name: qsTr("Theme name")
+            maximumLength: 48
+            invalid: nameSheet.problem !== ""
+            onAccepted: nameSheet.accept()
+            onTextEdited: nameSheet.problem = ""
+        }
+        NoteLabel {
+            visible: nameSheet.problem !== ""
+            text: nameSheet.problem
+            Accessible.role: Accessible.AlertMessage
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Style.unit * 2
+
+            Item {
+                Layout.fillWidth: true
+            }
+            PushButton {
+                text: qsTr("Cancel")
+                onClicked: nameSheet.close()
+            }
+            PushButton {
+                objectName: "themeNameAccept"
+                text: nameSheet.mode === "save" ? qsTr("Save") : qsTr("Rename")
+                primary: true
+                enabled: nameField.text.trim() !== ""
+                onClicked: nameSheet.accept()
+            }
+        }
+    }
+    Ask {
+        id: deleteAsk
+
+        property string themeId: ""
+        property string themeName: ""
+
+        objectName: "themeDeleteAsk"
+        heading: qsTr("Delete “%1”?").arg(deleteAsk.themeName)
+        text: qsTr("Your settings stay as they are.")
+        acceptText: qsTr("Delete")
+        destructive: true
+        onAccepted: card.themes.remove(deleteAsk.themeId)
+    }
 }

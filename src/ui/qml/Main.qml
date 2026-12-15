@@ -82,7 +82,9 @@ QQC2.ApplicationWindow {
                 "launcher.renderer"].includes(key))
             if (asked && window.needsGpu && window.canReopen && !window.unsaved) {
                 window.backend.config.flush()
-                window.backend.reopen("launcher_background", window.width, window.height,
+                // The Background card saves one key at a time; a theme saves several at once.
+                const card = keys.length > 1 ? "launcher_theme" : "launcher_background"
+                window.backend.reopen(card, window.width, window.height,
                     window.visibility === Window.Maximized)
             }
         }

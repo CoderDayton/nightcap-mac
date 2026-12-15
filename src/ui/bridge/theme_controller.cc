@@ -6,30 +6,32 @@
 #include <QGuiApplication>
 #include <QRegularExpression>
 #include <QStyleHints>
+#include <QUrl>
 #include <QVariantMap>
 
 #include <array>
-#include <cstdint>
+#include <utility>
 
 #include "app/identity.h"
 #include "bridge/config_controller.h"
 #include "bridge/setting_item.h"
+#include "bridge/value_convert.h"
+#include "nightcap/settings/config_editor.h"
 
 namespace nightcap::ui {
 namespace {
 
+constexpr std::string_view kColors = "launcher.desktop_colors";
+constexpr std::string_view kAccent = "launcher.accent";
+constexpr std::string_view kPicture = "launcher.background_file";
+
 struct BuiltIn {
     const char* id;
     const char* name;
-    // Nightcap's own palette, or the desktop's.
-    bool own_colors;
-    std::int64_t corner_radius;
+    bool desktop_colors;
 };
 
-constexpr std::array kBuiltIns = {
-    BuiltIn{"nightcap", "Nightcap", true, 7},
-    BuiltIn{"desktop", "Desktop", false, 7},
-};
+constexpr std::array kBuiltIns = {BuiltIn{"nightcap", "Nightcap", false}, BuiltIn{"desktop", "Desktop", true}};
 
 struct Swatch {
     const char* name;
@@ -48,34 +50,48 @@ bool IsAccent(const QString& color) {
     return color.isEmpty() || kHex.match(color).hasMatch();
 }
 
-const BuiltIn* FindBuiltIn(const QString& id) {
-    for (const BuiltIn& theme : kBuiltIns) {
-        if (id == QLatin1String(theme.id)) return &theme;
-    }
-    return nullptr;
+std::string FullKey(std::string_view key) { return "launcher." + std::string(key); }
+
+const settings::Setting& SettingFor(std::string_view key) { return *settings::FindSetting(key); }
+
+template <typename T>
+const T* Held(const std::map<std::string, settings::Value, std::less<>>& values, std::string_view key) {
+    const auto found = values.find(key);
+    return found == values.end() ? nullptr : std::get_if<T>(&found->second);
 }
 
-QVariantMap Tile(const BuiltIn& theme) {
-    const QPalette palette = theme.own_colors ? NightcapPalette() : DesktopPalette();
+bool ShowsPicture(const std::map<std::string, settings::Value, std::less<>>& values) {
+    const auto* background = Held<std::string>(values, "launcher.background");
+    return background != nullptr && *background == "picture";
+}
+
+QVariantMap Tile(const QString& id, const QString& name, const QString& by, bool desktop_colors,
+                 const QString& accent) {
+    const QPalette palette = desktop_colors ? DesktopPalette() : NightcapPalette();
     return {
-        {QStringLiteral("id"), QLatin1String(theme.id)},
-        {QStringLiteral("name"), QLatin1String(theme.name)},
-        {QStringLiteral("by"), ThemeController::tr("Built in")},
+        {QStringLiteral("id"), id},
+        {QStringLiteral("name"), name},
+        {QStringLiteral("by"), by},
         {QStringLiteral("window"), palette.color(QPalette::Window)},
         {QStringLiteral("card"), palette.color(QPalette::AlternateBase)},
-        {QStringLiteral("accent"), palette.color(QPalette::Highlight)},
-        {QStringLiteral("text"), palette.color(QPalette::WindowText)}};
+        {QStringLiteral("accent"),
+         IsAccent(accent) && !accent.isEmpty() ? QColor(accent) : palette.color(QPalette::Highlight)},
+        {QStringLiteral("text"), palette.color(QPalette::WindowText)},
+        {QStringLiteral("user"), false},
+        {QStringLiteral("thumb"), QUrl()}};
 }
 
 }
 
-ThemeController::ThemeController(ConfigController* config, QString theme, QString accent, QObject* parent)
-    : QObject(parent), config_(config), override_(std::move(theme)), accent_override_(accent.toLower()) {
+ThemeController::ThemeController(ConfigController* config, QString accent, std::filesystem::path themes_root,
+                                 QObject* parent)
+    : QObject(parent), config_(config), library_(std::move(themes_root)), accent_override_(accent.toLower()) {
     if (!IsAccent(accent_override_)) accent_override_.clear();
-    Resolve();
-    for (const QString& key : {QStringLiteral("launcher.theme"), QStringLiteral("launcher.accent")}) {
-        if (SettingItem* item = config_->item(key); item != nullptr) {
-            connect(item, &SettingItem::valueChanged, this, &ThemeController::Resolve);
+    Reload();
+    Refresh();
+    for (std::string_view key : kThemeKeys) {
+        if (SettingItem* item = config_->Find(FullKey(key)); item != nullptr) {
+            connect(item, &SettingItem::valueChanged, this, &ThemeController::Refresh);
         }
     }
     // The Desktop tile is drawn in the desktop's colors; identity's ApplyColors announces new ones on the style
@@ -88,24 +104,81 @@ bool ThemeController::eventFilter(QObject* watched, QEvent* event) {
     return QObject::eventFilter(watched, event);
 }
 
+std::vector<ThemeController::Preset> ThemeController::Presets() const {
+    std::vector<Preset> presets;
+    for (const BuiltIn& theme : kBuiltIns) {
+        presets.push_back({QLatin1String(theme.id), {{std::string(kColors), theme.desktop_colors}}});
+    }
+    for (const UserTheme& theme : user_) {
+        Preset preset{theme.id, {}};
+        for (const auto& [key, text] : theme.file.values) {
+            const std::string full = FullKey(key);
+            preset.values.emplace(full, settings::ParseValue(SettingFor(full), text));
+        }
+        presets.push_back(std::move(preset));
+    }
+    return presets;
+}
+
 QVariantList ThemeController::themes() const {
     QVariantList list;
-    for (const BuiltIn& theme : kBuiltIns) list.append(Tile(theme));
+    for (const BuiltIn& theme : kBuiltIns) {
+        list.append(
+            Tile(QLatin1String(theme.id), QLatin1String(theme.name), tr("Built in"), theme.desktop_colors, QString()));
+    }
+    for (const UserTheme& theme : user_) {
+        const auto colors = theme.file.values.find("desktop_colors");
+        const auto accent = theme.file.values.find("accent");
+        QVariantMap tile =
+            Tile(theme.id, theme.file.name, tr("Yours"), colors != theme.file.values.end() && colors->second == "true",
+                 accent != theme.file.values.end() ? QString::fromStdString(accent->second) : QString());
+        tile.insert(QStringLiteral("user"), true);
+        std::error_code error;
+        if (std::filesystem::is_regular_file(theme.preview(), error)) {
+            tile.insert(QStringLiteral("thumb"), QUrl::fromLocalFile(ToQString(theme.preview())));
+        }
+        list.append(tile);
+    }
     return list;
 }
 
+bool ThemeController::Matches(const Values& values) const {
+    const settings::ConfigEditor* editor = config_->editor();
+    if (editor == nullptr) return false;
+    for (std::string_view key : kThemeKeys) {
+        const std::string full = FullKey(key);
+        // A theme without a picture leaves the kept one alone, so it can't tell the theme apart.
+        if (full == kPicture && !ShowsPicture(values)) continue;
+        const auto given = values.find(full);
+        const settings::Value value = given != values.end() ? given->second : settings::Value();
+        if (!settings::SameValue(SettingFor(full), editor->Stored(full), value)) return false;
+    }
+    return true;
+}
+
 bool ThemeController::choose(const QString& id) {
-    SettingItem* item = config_->item(QStringLiteral("launcher.theme"));
-    if (FindBuiltIn(id) == nullptr || item == nullptr) return false;
-    const bool saved = item->set(id);
-    // Saving what the file already holds changes no value, so nothing else resolves the dropped override.
-    if (saved) override_.clear();
-    Resolve();
-    return saved;
+    const std::vector<Preset> presets = Presets();
+    const auto preset = std::ranges::find(presets, id, &Preset::id);
+    if (preset == presets.end()) return false;
+    std::vector<std::string> keys;
+    for (std::string_view key : kThemeKeys) keys.push_back(FullKey(key));
+    std::vector<std::pair<std::string_view, settings::Value>> values;
+    for (const std::string& key : keys) {
+        if (key == kPicture && !ShowsPicture(preset->values)) continue;
+        const auto given = preset->values.find(key);
+        values.emplace_back(key, given != preset->values.end() ? given->second : settings::Value());
+    }
+    const auto index = static_cast<std::size_t>(preset - presets.begin());
+    const QString name =
+        index < kBuiltIns.size() ? QLatin1String(kBuiltIns[index].name) : user_[index - kBuiltIns.size()].file.name;
+    if (!config_->SetMany(values, tr("Switched to %1").arg(name))) return false;
+    accent_override_.clear();
+    Refresh();
+    return true;
 }
 
 QColor ThemeController::themeAccent() const {
-    return FindBuiltIn(current_)->own_colors ? kNightcapAccent : DesktopPalette().color(QPalette::Highlight);
+    return own_colors_ ? kNightcapAccent : DesktopPalette().color(QPalette::Highlight);
 }
 
 QVariantList ThemeController::accents() const {
@@ -119,47 +192,108 @@ QVariantList ThemeController::accents() const {
 
 bool ThemeController::chooseAccent(const QString& color) {
     const QString chosen = color.toLower();
-    SettingItem* item = config_->item(QStringLiteral("launcher.accent"));
+    SettingItem* item = config_->Find(kAccent);
     if (!IsAccent(chosen) || item == nullptr) return false;
     const bool saved = item->set(chosen);
     if (saved) accent_override_.clear();
-    Resolve();
+    Refresh();
     return saved;
+}
+
+QString ThemeController::saveAs(const QString& name, const QImage& preview) {
+    const settings::ConfigEditor* editor = config_->editor();
+    if (editor == nullptr) return QString();
+    ThemeFile file;
+    file.name = name;
+    Values shown;
+    for (std::string_view key : kThemeKeys) shown.emplace(FullKey(key), editor->Get(FullKey(key)));
+    for (std::string_view key : kThemeKeys) {
+        const std::string full = FullKey(key);
+        // Only what differs from the defaults, and the palette always, so the file reads as what makes it.
+        if (full != kColors && !editor->IsChanged(full)) continue;
+        if (full == kPicture && !ShowsPicture(shown)) continue;
+        if (std::optional<std::string> text = settings::FormatValue(SettingFor(full), shown.at(full))) {
+            file.values.emplace(std::string(key), std::move(*text));
+        }
+    }
+    if (ShowsPicture(shown) && !file.values.contains("background_file")) {
+        SetProblem(tr("The picture can't be found. Choose it again, or pick another background."));
+        return QString();
+    }
+
+    Result<QString> added = library_.Add(std::move(file), preview);
+    if (!SetProblem(added ? QString() : ToQString(added.error().message))) return QString();
+    Reload();
+    Refresh();
+    emit changed();
+    return *added;
+}
+
+bool ThemeController::rename(const QString& id, const QString& name) {
+    const Result<void> renamed = library_.Rename(id, name);
+    if (!SetProblem(renamed ? QString() : ToQString(renamed.error().message))) return false;
+    Reload();
+    emit changed();
+    return true;
+}
+
+bool ThemeController::remove(const QString& id) {
+    const Result<void> removed = library_.Remove(id);
+    if (!SetProblem(removed ? QString() : ToQString(removed.error().message))) return false;
+    Reload();
+    Refresh();
+    emit changed();
+    return true;
+}
+
+bool ThemeController::SetProblem(const QString& problem) {
+    if (problem_ != problem) {
+        problem_ = problem;
+        emit problemChanged();
+    }
+    return problem.isEmpty();
+}
+
+void ThemeController::Reload() { user_ = library_.List(); }
+
+void ThemeController::ApplyColors() const {
+    UseOwnColors(own_colors_);
+    UseAccent(accent_.isEmpty() ? themeAccent() : QColor(accent_));
 }
 
 void ThemeController::FollowWithColors() {
     colors_ = true;
-    UseOwnColors(FindBuiltIn(current_)->own_colors);
-    UseAccent(accent_.isEmpty() ? QColor() : QColor(accent_));
+    ApplyColors();
 }
 
-void ThemeController::Resolve() {
-    QString id = FindBuiltIn(override_) != nullptr ? override_ : QString();
-    if (const settings::ConfigEditor* editor = config_->editor(); editor != nullptr && id.isEmpty()) {
-        // Reads launcher.desktop_colors: true as desktop while launcher.theme is unset.
-        const settings::Value named = editor->Stored("launcher.theme");
-        if (const auto* text = std::get_if<std::string>(&named); text != nullptr) id = QString::fromStdString(*text);
-    }
-    const BuiltIn* theme = FindBuiltIn(id);
-    if (theme == nullptr) theme = &kBuiltIns.front();
-    config_->SetThemeDefaults({{"launcher.corner_radius", theme->corner_radius}});
+void ThemeController::Refresh() {
+    const settings::ConfigEditor* editor = config_->editor();
+    if (editor == nullptr) return;
+    const settings::Value colors = editor->Stored(kColors);
+    const bool own_colors = !(std::holds_alternative<bool>(colors) && std::get<bool>(colors));
 
     QString accent = accent_override_;
-    if (const settings::ConfigEditor* editor = config_->editor(); editor != nullptr && accent.isEmpty()) {
-        const settings::Value stored = editor->Stored("launcher.accent");
+    if (accent.isEmpty()) {
+        const settings::Value stored = editor->Stored(kAccent);
         if (const auto* text = std::get_if<std::string>(&stored); text != nullptr) {
             accent = QString::fromStdString(*text).toLower();
         }
     }
     if (!IsAccent(accent)) accent.clear();
 
-    if (current_ == QLatin1String(theme->id) && accent_ == accent) return;
-    current_ = QLatin1String(theme->id);
-    accent_ = accent;
-    if (colors_) {
-        UseOwnColors(theme->own_colors);
-        UseAccent(accent_.isEmpty() ? QColor() : QColor(accent_));
+    QString current;
+    for (const Preset& preset : Presets()) {
+        if (Matches(preset.values)) {
+            current = preset.id;
+            break;
+        }
     }
+
+    if (current_ == current && accent_ == accent && own_colors_ == own_colors) return;
+    current_ = current;
+    accent_ = accent;
+    own_colors_ = own_colors;
+    if (colors_) ApplyColors();
     emit changed();
 }
 

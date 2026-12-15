@@ -142,7 +142,7 @@ constexpr std::string_view kLauncherKeys[] = {
     "launcher.system_title_bar",
     "launcher.corner_radius",
     "launcher.window_opacity",
-    "launcher.theme",
+    "launcher.desktop_colors",
     "launcher.text_size",
     "launcher.reopen_after_game",
     "launcher.accent",
@@ -254,7 +254,7 @@ constexpr Group kGame[] = {
 constexpr Group kAppearance[] = {
     {"launcher_theme",
      "Theme",
-     "The launcher's colors; what you change below stays on top of it",
+     "One click sets the colors and everything below; save your own to come back to",
      kLauncherThemeRows,
      {},
      GroupKind::kThemes},

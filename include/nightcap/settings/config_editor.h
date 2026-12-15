@@ -9,8 +9,10 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "nightcap/base/result.h"
@@ -64,12 +66,9 @@ public:
 
     Result<ChangeSet> Set(std::string_view key, const Value& value);
     Result<ChangeSet> Reset(std::string_view key);
+    // Several keys saved as one change and one undo step; an empty value resets its key.
+    Result<ChangeSet> SetMany(std::span<const std::pair<std::string_view, Value>> values);
     Result<ChangeSet> Refresh();
-
-    // What the launcher's theme gives its look keys. A key missing from the file takes the theme's value, and
-    // setting it back to that value takes it out again, so the next theme shows through. Writes nothing.
-    using ThemeDefaults = std::map<std::string, Value, std::less<>>;
-    ChangeSet SetThemeDefaults(ThemeDefaults defaults);
 
     bool CanUndo() const { return !undo_.empty(); }
     bool CanRedo() const { return !redo_.empty(); }
@@ -100,8 +99,6 @@ private:
     std::optional<std::string> Refusal(std::string_view candidate) const;
     std::optional<std::string> FindConflict(std::string_view key) const;
     Snapshot Rows() const;
-    // The theme's value for `key`, or nothing to use the schema's default.
-    Value ThemeDefault(std::string_view key) const;
     ChangeSet Diff(const Snapshot& before) const;
     Result<ChangeSet> Apply(std::vector<config::Edit> edits);
     Result<ChangeSet> Replay(std::deque<Entry>& from, std::deque<Entry>& to, bool undo);
@@ -116,7 +113,6 @@ private:
     std::size_t saved_ = 0;
     std::deque<Entry> undo_;
     std::deque<Entry> redo_;
-    ThemeDefaults theme_defaults_;
 };
 
 }
