@@ -58,8 +58,8 @@ QQC2.ApplicationWindow {
     }
     // A picture or a scene shows under the launcher's own background.
     readonly property bool underlay: backdrop.visible || scene.status === Loader.Ready
-    // A moving background moves only while the launcher is in front and the game isn't running.
-    readonly property bool moving: window.active && window.visibility !== Window.Minimized
+    // A moving background moves while the window is on screen, focused or not, and the game isn't running.
+    readonly property bool moving: window.visibility !== Window.Minimized
         && window.visibility !== Window.Hidden && !window.backend.restart.running && !window.backend.launch.starting
 
     // A scene chosen while the window draws on the CPU. Qt picks the renderer once per process, so the launcher reopens

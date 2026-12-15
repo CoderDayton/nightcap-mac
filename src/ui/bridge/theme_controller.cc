@@ -38,11 +38,11 @@ struct Swatch {
     QColor color;
 };
 
-// Mid-light colors that hold up on dark and light windows alike; amber and green take dark text.
+// Muted mid-light colors near the Nightcap purple's saturation, holding up on dark and light windows alike.
 const std::array kSwatches = {
-    Swatch{"Blue", QColor(0x3b, 0x7d, 0xd8)},  Swatch{"Teal", QColor(0x1f, 0x9e, 0x8f)},
-    Swatch{"Green", QColor(0x4c, 0xa8, 0x5a)}, Swatch{"Amber", QColor(0xe0, 0xa0, 0x30)},
-    Swatch{"Coral", QColor(0xe0, 0x64, 0x4f)}, Swatch{"Rose", QColor(0xd4, 0x50, 0x7f)},
+    Swatch{"Blue", QColor(0x56, 0x7d, 0xb3)},  Swatch{"Teal", QColor(0x4b, 0x9b, 0x90)},
+    Swatch{"Green", QColor(0x56, 0x9f, 0x62)}, Swatch{"Amber", QColor(0xcb, 0x9d, 0x4d)},
+    Swatch{"Coral", QColor(0xc6, 0x64, 0x53)}, Swatch{"Rose", QColor(0xb6, 0x54, 0x76)},
 };
 
 bool IsAccent(const QString& color) {

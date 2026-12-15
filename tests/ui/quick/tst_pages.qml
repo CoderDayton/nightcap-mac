@@ -430,7 +430,7 @@ TestCase {
         verify(own.current)
         try {
             mouseClick(teal)
-            tryCompare(themes, "accent", "#1f9e8f")
+            tryCompare(themes, "accent", "#4b9b90")
             verify(teal.current && !own.current)
             mouseClick(own)
             tryCompare(themes, "accent", "")
@@ -552,7 +552,7 @@ TestCase {
             harness.backend.config.clearStatus()
         }
     }
-    // The picture shows behind the pages, which turn see-through over it; it moves only while the window is in front.
+    // The picture shows behind the pages, which turn see-through over it; it moves while the window is on screen, focused or not.
     function test_a_picture_background_shows_behind_the_pages() {
         const backdrop = findChild(window.contentItem, "backdrop")
         verify(backdrop !== null)
@@ -570,7 +570,7 @@ TestCase {
             compare(backdrop.height, window.height)
             const bar = findChild(window.contentItem, "sideBar")
             verify(bar.fill < 1)
-            compare(background.playing, window.active && !harness.backend.restart.running)
+            compare(background.playing, !harness.backend.restart.running)
             // At Fit, the window's own color fills around the picture, so full opacity stays solid.
             const base = findChild(window.contentItem, "windowBase")
             verify(!base.visible)

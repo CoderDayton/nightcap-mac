@@ -260,7 +260,7 @@ constexpr Group kAppearance[] = {
      GroupKind::kThemes},
     {"launcher_background",
      "Background",
-     "A picture or scene under the launcher's own colors; it moves only while the launcher is in front",
+     "A picture or scene under the launcher's own colors; it moves while the launcher is on screen",
      kBackgroundRows,
      {},
      GroupKind::kBackground},

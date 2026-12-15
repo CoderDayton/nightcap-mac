@@ -440,8 +440,8 @@ std::vector<Setting> Rows() {
          .help = "The color of Play, the current page and switches: the palette's own, one of the swatches or any "
                  "color you pick."},
         Pick("launcher.background", "Background",
-             "A picture or an animated scene under the launcher's own background. Either moves only while the "
-             "launcher is in front, and never while the game runs.",
+             "A picture or an animated scene under the launcher's own background. Either moves while the "
+             "launcher is on screen, and never while the game runs.",
              kBackgrounds),
         {.key = "launcher.background_scene",
          .control = Control::kChoice,
