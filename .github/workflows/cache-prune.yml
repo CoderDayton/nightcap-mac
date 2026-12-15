@@ -6,7 +6,8 @@ name: Cache prune
 # GitHub evicts what was used least recently once the limit is passed: often the Flatpak dependency
 # cache, which only a release restores. After each of those workflows, every cache family (its key
 # without the trailing hash) keeps only its newest entry per branch, the one restore-keys would pick.
-# A save that failed created no newer entry, so the cache it would have replaced stays.
+# A save that failed created no newer entry, so the cache it would have replaced stays. A closed pull
+# request's caches stay alone on its ref, never superseded, yet no run can restore them again.
 on:
   workflow_run:
     workflows: [CI, Release, Flatpak dependencies]
@@ -15,6 +16,7 @@ on:
 
 permissions:
   actions: write
+  pull-requests: read
 
 concurrency:
   group: cache-prune
@@ -29,9 +31,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          stale=$(gh cache list -R "$GITHUB_REPOSITORY" --limit 1000 --json id,key,ref,createdAt --jq '
+          open=$(gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 1000 --json number --jq 'map("refs/pull/\(.number)/merge")')
+          stale=$(gh cache list -R "$GITHUB_REPOSITORY" --limit 1000 --json id,key,ref,createdAt | jq -r --argjson open "$open" '
             def family: .key | sub("-[0-9a-f]{16,}$"; "");
-            group_by([family, .ref]) | map(sort_by(.createdAt) | .[:-1][]) | .[] | "\(.id)\t\(.key)\t\(.ref)"')
+            def closed: .ref | startswith("refs/pull/") and (. as $r | $open | index($r) | not);
+            (map(select(closed)) + (map(select(closed | not)) | group_by([family, .ref]) | map(sort_by(.createdAt) | .[:-1][])))
+            | .[] | "\(.id)\t\(.key)\t\(.ref)"')
           while IFS=$'\t' read -r id key ref; do
             [ -n "$id" ] || continue
             echo "delete $key ($ref)"
