@@ -248,5 +248,12 @@ TEST_F(DarwinDates, KeyConstantsHoldApplesValues) {
     EXPECT_NE(msg(cls("NSHTTPCookie"), "cookieWithProperties:", properties), nullptr);
 }
 
+TEST_F(DarwinDates, FileManagerTurnsPathBytesIntoAString) {
+    Id manager = msg(cls("NSFileManager"), "defaultManager");
+    const char bytes[] = "/tmp/session.AbC123trailing";
+    Id path = msg(manager, "stringWithFileSystemRepresentation:length:", bytes, std::uint64_t{19});
+    EXPECT_EQ(fnd::utf8_of(path), "/tmp/session.AbC123");
+}
+
 }  // namespace
 }  // namespace nightcap::darwin

@@ -369,6 +369,9 @@ Id manager_cwd(Id, Sel) {
     char buffer[4096];
     return getcwd(buffer, sizeof buffer) != nullptr ? string_utf8(buffer) : nullptr;
 }
+Id manager_path_from_bytes(Id, Sel, const char* bytes, std::uint64_t length) {
+    return bytes != nullptr ? string_utf8(std::string(bytes, static_cast<std::size_t>(length))) : nullptr;
+}
 
 // NSInputStream exists so guest subclasses can sit on it; reads report end of stream.
 
@@ -480,6 +483,7 @@ void define_system() {
             .method("copyItemAtPath:toPath:error:", manager_copy)
             .method("contentsOfDirectoryAtPath:error:", manager_contents)
             .method("currentDirectoryPath", manager_cwd)
+            .method("stringWithFileSystemRepresentation:length:", manager_path_from_bytes)
             .finish();
     g_classes.input_stream = Builder("NSInputStream", root)
                                  .method("read:maxLength:", stream_read)
