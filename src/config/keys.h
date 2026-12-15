@@ -77,7 +77,8 @@ inline constexpr Named<LauncherBackground> kLauncherBackgrounds[] = {
 inline constexpr Named<LauncherScene> kLauncherScenes[] = {
     {LauncherScene::kMoonrise, "moonrise"}, {LauncherScene::kAbyss, "abyss"},
     {LauncherScene::kHanami, "hanami"},     {LauncherScene::kSuminagashi, "suminagashi"},
-    {LauncherScene::kRain, "rain"},         {LauncherScene::kFireflies, "fireflies"}};
+    {LauncherScene::kRain, "rain"},         {LauncherScene::kFireflies, "fireflies"},
+    {LauncherScene::kSashiko, "sashiko"}};
 inline constexpr Named<LauncherRenderer> kLauncherRenderers[] = {
     {LauncherRenderer::kAuto, "auto"}, {LauncherRenderer::kGpu, "gpu"}, {LauncherRenderer::kCpu, "cpu"}};
 inline constexpr Named<BackgroundFit> kBackgroundFits[] = {
@@ -310,7 +311,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "How strongly the launcher's own background covers the picture, 0 to 95\npercent (default: 70)."},
     {"launcher.background_blur", "0", true, "Blurs the picture, 0 to 40 pixels (default: 0)."},
     {"launcher.background_scene", "moonrise", true,
-     "The animated scene: moonrise, abyss, hanami, suminagashi, rain or\nfireflies (default: moonrise)."},
+     "The animated scene: moonrise, abyss, hanami, suminagashi, rain,\nfireflies or sashiko (default: moonrise)."},
     {"launcher.blur_desktop", "false", true,
      "Glass: asks the desktop to blur what shows through the window when\nWindow opacity is below 100 (default: "
      "false)."},

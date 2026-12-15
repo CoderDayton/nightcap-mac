@@ -63,7 +63,7 @@ inline constexpr int kMaximumBackgroundBlur = 40;
 
 enum class LauncherBackground { kNone, kPicture, kScene };
 enum class BackgroundFit { kFill, kFit };
-enum class LauncherScene { kMoonrise, kAbyss, kHanami, kSuminagashi, kRain, kFireflies };
+enum class LauncherScene { kMoonrise, kAbyss, kHanami, kSuminagashi, kRain, kFireflies, kSashiko };
 // How the launcher draws: Automatic is the CPU unless something on screen needs the GPU.
 enum class LauncherRenderer { kAuto, kGpu, kCpu };
 

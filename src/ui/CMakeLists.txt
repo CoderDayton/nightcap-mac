@@ -114,7 +114,7 @@ if(TARGET Qt6::qsb)
   # One shader per launcher.background_scene choice, named after it; scenes/common.glsl is what they share.
   qt_add_shaders(nightcap_ui "nightcap_ui_scenes" PREFIX "/nightcap" FILES
     scenes/moonrise.frag scenes/abyss.frag scenes/hanami.frag scenes/suminagashi.frag scenes/rain.frag
-    scenes/fireflies.frag)
+    scenes/fireflies.frag scenes/sashiko.frag)
   target_compile_definitions(nightcap_ui PRIVATE NIGHTCAP_UI_SCENES=1)
 else()
   message(STATUS "Nightcap: no Qt ShaderTools; the launcher's Scene backgrounds are left out")
