@@ -84,7 +84,7 @@ T.Button {
     // The current page: a soft accent tint with a bar at its left edge that grows in.
     background: Rectangle {
         radius: Style.radius
-        color: item.current ? Qt.alpha(Kirigami.Theme.highlightColor, item.hovered ? 0.63 : 0.55)
+        color: item.current ? Qt.alpha(Kirigami.Theme.highlightColor, item.hovered ? 0.705 : 0.625)
             : Qt.alpha(Kirigami.Theme.textColor, item.down ? Style.tint : item.hovered ? Style.hover : 0)
         border.width: item.visualFocus ? 2 : item.current ? 1 : 0
         border.color: item.visualFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.highlightColor, 0.5)
