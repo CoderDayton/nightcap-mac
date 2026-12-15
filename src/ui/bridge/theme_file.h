@@ -17,8 +17,8 @@ namespace nightcap::ui {
 // The settings a theme holds, under launcher. Applying a theme sets each one; a key the theme leaves out goes
 // back to its default.
 inline constexpr std::string_view kThemeKeys[] = {
-    "desktop_colors", "accent",          "background",     "background_scene", "background_file", "background_fit",
-    "background_dim", "background_blur", "window_opacity", "blur_desktop",     "corner_radius",
+    "accent",         "background",      "background_scene", "background_file", "background_fit",
+    "background_dim", "background_blur", "window_opacity",   "blur_desktop",    "corner_radius",
 };
 
 inline constexpr int kThemeFormat = 1;

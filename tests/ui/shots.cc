@@ -233,7 +233,7 @@ bool ShootSettings(const QString& out, const QString& theme) {
         ok = false;
     } else {
         const QImage on = shoot(QStringLiteral("desktop-colors"));
-        themes->choose(QStringLiteral("nightcap"));
+        colors->set(false);
         const QImage off = shoot(QStringLiteral("desktop-colors-off"));
         if (on.isNull() || on == QImage(first)) {
             std::fprintf(stderr, "[shots] turning on desktop colors left the window as it was\n");

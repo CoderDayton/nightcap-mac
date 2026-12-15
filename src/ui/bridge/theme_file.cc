@@ -108,6 +108,8 @@ Result<ThemeFile> ParseThemeFile(const QByteArray& json) {
     std::string yaml;
     const QJsonObject object = values.toObject();
     for (auto entry = object.begin(); entry != object.end(); ++entry) {
+        // Saved by themes from before the desktop's colors became a switch of their own.
+        if (entry.key() == QLatin1String("desktop_colors")) continue;
         if (!IsThemeKey(entry.key())) {
             return fail(Fail(QStringLiteral("The theme sets %1, which themes can't change").arg(entry.key())));
         }

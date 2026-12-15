@@ -30,7 +30,7 @@ struct BuiltIn {
     const char* name;
 };
 
-// Each is the defaults in its own colors; the desktop's colors are a switch of their own, not a theme.
+// Each is the defaults. Themes leave the desktop-colors switch alone, so it works with any of them.
 constexpr std::array kBuiltIns = {BuiltIn{"nightcap", "Nightcap"}};
 
 struct Swatch {
@@ -123,14 +123,12 @@ std::vector<ThemeController::Preset> ThemeController::Presets() const {
 QVariantList ThemeController::themes() const {
     QVariantList list;
     for (const BuiltIn& theme : kBuiltIns) {
-        list.append(Tile(QLatin1String(theme.id), QLatin1String(theme.name), tr("Built in"), false, QString()));
+        list.append(Tile(QLatin1String(theme.id), QLatin1String(theme.name), tr("Built in"), !own_colors_, QString()));
     }
     for (const UserTheme& theme : user_) {
-        const auto colors = theme.file.values.find("desktop_colors");
         const auto accent = theme.file.values.find("accent");
-        QVariantMap tile =
-            Tile(theme.id, theme.file.name, tr("Yours"), colors != theme.file.values.end() && colors->second == "true",
-                 accent != theme.file.values.end() ? QString::fromStdString(accent->second) : QString());
+        QVariantMap tile = Tile(theme.id, theme.file.name, tr("Yours"), !own_colors_,
+                                accent != theme.file.values.end() ? QString::fromStdString(accent->second) : QString());
         tile.insert(QStringLiteral("user"), true);
         std::error_code error;
         if (std::filesystem::is_regular_file(theme.preview(), error)) {
@@ -211,8 +209,8 @@ std::optional<ThemeFile> ThemeController::CurrentLook() {
     for (std::string_view key : kThemeKeys) shown.emplace(FullKey(key), editor->Get(FullKey(key)));
     for (std::string_view key : kThemeKeys) {
         const std::string full = FullKey(key);
-        // Only what differs from the defaults, and the palette always, so the file reads as what makes it.
-        if (full != kColors && !editor->IsChanged(full)) continue;
+        // Only what differs from the defaults, so the file reads as what makes it.
+        if (!editor->IsChanged(full)) continue;
         if (full == kPicture && !ShowsPicture(shown)) continue;
         if (std::optional<std::string> text = settings::FormatValue(SettingFor(full), shown.at(full))) {
             file.values.emplace(std::string(key), std::move(*text));

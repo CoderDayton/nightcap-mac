@@ -10,7 +10,7 @@ This file lists Nightcap Mac's releases.
   corners, opacity and text size. Roblox's light or dark menus moved to Game as **Roblox menus**,
   and the Visuals page is gone.
 - **Launcher themes:** Appearance opens with a Theme card, each theme shown as a small picture of the launcher in
-  its colors, and a switch for your desktop's colors that works with any background. Picking a theme sets the
+  its colors, and a separate switch for your desktop's colors that works with any theme. Picking a theme sets the
   settings below it in one step, which one undo takes back.
 - **Accent color:** the Theme card has accent swatches under the themes, plus any color you pick. The accent colors
   Play, the current page and switches, and keeps text on it readable.
@@ -24,7 +24,7 @@ This file lists Nightcap Mac's releases.
 - **Glass:** with Window opacity below 100%, Surface's Glass switch has the desktop blur what shows through the
   launcher, like frosted glass. It works on KDE Plasma, GNOME 51 or later, Hyprland, niri, COSMIC and other desktops
   that support blurring behind windows; where the desktop can't, the switch isn't shown.
-- **Your own themes:** the **Save current look** tile beside the themes keeps the colors, accent, background,
+- **Your own themes:** the **Save current look** tile beside the themes keeps the accent, background,
   opacity, glass and corners together under a name, with a picture of the launcher as its tile. Saved themes sit
   beside the built-in ones for one-click switching, can be updated, renamed or deleted, and live in
   `~/.local/share/nightcap/themes/` as one folder each.

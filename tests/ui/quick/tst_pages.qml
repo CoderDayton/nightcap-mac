@@ -415,12 +415,13 @@ TestCase {
         const tile = findChild(window.contentItem, "theme_nightcap")
         verify(tile !== null && !tile.pictured)
         verify(findChild(window.contentItem, "theme_desktop") === null)
-        colors.set(true)
-        tryCompare(themes, "current", "")
         mouseClick(tile)
         tryCompare(themes, "current", "nightcap")
+        colors.set(true)
+        tryCompare(colors, "value", true)
+        compare(themes.current, "nightcap")
         verify(tile.current)
-        tryCompare(colors, "value", false)
+        colors.set(false)
         harness.backend.config.clearStatus()
     }
     function test_an_accent_swatch_sets_the_accent_and_the_first_gives_the_themes_back() {

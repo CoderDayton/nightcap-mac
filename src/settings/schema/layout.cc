@@ -255,7 +255,7 @@ constexpr Group kGame[] = {
 constexpr Group kAppearance[] = {
     {"launcher_theme",
      "Theme",
-     "One click sets the colors and everything below; save your own to come back to",
+     "One click sets the accent, background and surface; save your own to come back to",
      kLauncherThemeRows,
      {},
      GroupKind::kThemes},

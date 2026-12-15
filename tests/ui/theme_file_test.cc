@@ -20,10 +20,9 @@ std::string Refusal(const QByteArray& json) {
 TEST(ThemeFile, ReadsWhatItWrites) {
     ThemeFile theme;
     theme.name = QStringLiteral("Deep water");
-    theme.values = {{"desktop_colors", "true"}, {"accent", "#1f9e8f"},
-                    {"background", "picture"},  {"background_file", "/home/me/Pictures/sea.webp"},
-                    {"background_dim", "40"},   {"blur_desktop", "true"},
-                    {"corner_radius", "12"}};
+    theme.values = {
+        {"accent", "#1f9e8f"},    {"background", "picture"}, {"background_file", "/home/me/Pictures/sea.webp"},
+        {"background_dim", "40"}, {"blur_desktop", "true"},  {"corner_radius", "12"}};
 
     const QByteArray written = WriteThemeFile(theme);
     const Result<ThemeFile> read = ParseThemeFile(written);

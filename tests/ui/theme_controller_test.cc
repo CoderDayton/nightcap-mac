@@ -126,11 +126,11 @@ TEST(AccentOverride, ComesFromTheEnvironment) {
     EXPECT_EQ(BackendOptions::FromEnvironment(Fake()).accent_override, "#d4507f");
 }
 
-TEST_F(ThemeControllerTest, ABuiltInThemeBringsItsOwnColorsBack) {
+TEST_F(ThemeControllerTest, ThemesLeaveTheDesktopColorsSwitchAlone) {
     ThemeController& theme = Open("version: 1\nlauncher:\n  desktop_colors: true\n");
-    EXPECT_EQ(theme.current(), QString());
-    ASSERT_TRUE(theme.choose(QStringLiteral("nightcap")));
     EXPECT_EQ(theme.current(), QStringLiteral("nightcap"));
+    ASSERT_TRUE(theme.choose(QStringLiteral("nightcap")));
+    EXPECT_NE(ReadFile(config_file()).find("desktop_colors: true"), std::string::npos);
 }
 
 TEST_F(ThemeControllerTest, ChoosingAThemeWritesItsSettingsAsOneUndoStep) {
@@ -176,7 +176,7 @@ TEST_F(UserThemeTest, SavingTheLookMakesAThemeTheSettingsMatch) {
     EXPECT_EQ(ReadFile(config_file()), config);
     const std::string json = ReadFile(themes() / "deep-water/theme.json");
     EXPECT_NE(json.find(R"("background_scene": "abyss")"), std::string::npos) << json;
-    EXPECT_NE(json.find(R"("desktop_colors": false)"), std::string::npos) << json;
+    EXPECT_EQ(json.find("desktop_colors"), std::string::npos) << json;
     // Only what differs from the defaults.
     EXPECT_EQ(json.find("window_opacity"), std::string::npos) << json;
 
