@@ -2,7 +2,12 @@
 
 This file lists Nightcap Mac's releases.
 
-## 0.2.3 - unreleased
+## 0.2.3 - 2026-12-15
+
+### Roblox
+
+- **Roblox 0.750 and later start again:** the client no longer crashes on startup right after
+  `NamedMutex(name:InstallerInfo.log)` in the log.
 
 ### Launcher
 
