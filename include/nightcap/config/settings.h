@@ -147,6 +147,11 @@ inline int EffectiveSharpness(const GraphicsSettings& graphics) {
     return kept ? kKeptSharpness : 0;
 }
 
+struct AssetSettings {
+    bool overlay = true;
+    bool texture_overrides = true;
+};
+
 struct PerformanceSettings {
     std::int64_t memory_limit_mb = 0;
     GameMode gamemode = GameMode::kAuto;
@@ -251,6 +256,7 @@ struct Settings {
     AuthSettings auth;
     AppearanceSettings appearance;
     GraphicsSettings graphics;
+    AssetSettings assets;
     PerformanceSettings performance;
     AudioSettings audio;
     InputSettings input;

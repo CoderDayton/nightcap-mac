@@ -97,6 +97,7 @@ constexpr std::string_view kProxyClears[] = {
 constexpr std::string_view kLoginClears[] = {"network.proxy_username", "network.proxy_password"};
 
 constexpr Check kPresentModeAuto[] = {{"graphics.present_mode", Test::kEqual, ""}};
+constexpr Check kNeedsOverlay[] = {{"assets.overlay", Test::kOn, {}}};
 constexpr Check kNeedsLocation[] = {{"overlay.location", Test::kOn, {}}};
 constexpr Check kNeedsAStat[] = {{"overlay.fps", Test::kOn, {}}, {"overlay.ping", Test::kOn, {}}};
 constexpr Check kFixedProxyEditable[] = {
@@ -273,7 +274,7 @@ std::vector<Setting> Rows() {
         Number("window.height", "Height", "Starting height, in desktop units."),
         Text("window.title", "Title"),
         Toggle("input.system_cursor", "System cursor",
-               "Use your desktop's arrow and text cursors instead of Roblox's."),
+               "Use your desktop's arrow and text cursors instead of Roblox's or the ones picked in Visuals."),
         {.key = "input.controller_deadzone",
          .control = Control::kSlider,
          .label = "Stick deadzone",
@@ -281,6 +282,18 @@ std::vector<Setting> Rows() {
                  "drifts; Roblox's own deadzone still applies.",
          .tip = "If your character moves when you aren't touching the stick,\n"
                 "raise this until it stops. Leave it at 0 otherwise."},
+        {.key = "font",
+         .control = Control::kAction,
+         .label = "Font",
+         .action = Action::kPickFont,
+         .active_when_any = kNeedsOverlay,
+         .inactive_reason = "Needs custom assets on"},
+        Toggle("assets.overlay", "Custom assets", "Use the files in the asset folder."),
+        Toggle("assets.texture_overrides", "Texture overrides", "Use the replacement PNGs in the textures folder."),
+        Act("asset_folder", Action::kOpenAssetFolder, "Open asset folder",
+            "Files laid out like Roblox's Resources folder, such as content/fonts."),
+        Act("textures_folder", Action::kOpenTexturesFolder, "Open textures folder",
+            "Replacement textures, named by the texture they replace."),
         Tip(Pick("performance.gamemode", "GameMode", "Ask Feral GameMode to tune the system while you play.",
                  kGameMode),
             "Feral GameMode switches your system to a faster profile\n"

@@ -49,6 +49,23 @@ else()
   message(STATUS "Nightcap: the settings GPU list needs Vulkan; not built")
 endif()
 
+add_library(nightcap_replacements STATIC services/replacements.cc)
+add_library(Nightcap::Replacements ALIAS nightcap_replacements)
+target_include_directories(nightcap_replacements PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(nightcap_replacements PRIVATE Nightcap::CompileOptions)
+
+find_package(Fontconfig QUIET)
+find_package(Freetype QUIET)
+if(TARGET Fontconfig::Fontconfig AND TARGET Freetype::Freetype)
+  add_library(nightcap_settings_font STATIC services/font.cc)
+  add_library(Nightcap::SettingsFont ALIAS nightcap_settings_font)
+  target_include_directories(nightcap_settings_font PUBLIC "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(nightcap_settings_font
+    PRIVATE Nightcap::CustomFont Fontconfig::Fontconfig Freetype::Freetype Nightcap::CompileOptions)
+else()
+  message(STATUS "Nightcap: the settings font check needs fontconfig and FreeType; not built")
+endif()
+
 if(TARGET Nightcap::Update)
   add_library(nightcap_settings_updates STATIC config/update_validator.cc)
   add_library(Nightcap::SettingsUpdates ALIAS nightcap_settings_updates)

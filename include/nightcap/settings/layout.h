@@ -25,6 +25,9 @@ struct Row {
 
 enum class GroupKind {
     kSettings,
+    kFont,
+    kCursors,
+    kSounds,
     kPresence,
     kTemplates,
     kAudio,

@@ -70,6 +70,9 @@ constexpr std::string_view kAudioKeys[] = {"audio.output_device", "audio.input_d
 constexpr Row kAudioRows[] = {
     {.keys = At(kAudioKeys, 0), .label = "Output"}, {.keys = At(kAudioKeys, 1), .label = "Input"}};
 
+constexpr std::string_view kFontKeys[] = {"font"};
+constexpr Row kFontRows[] = {{.keys = At(kFontKeys, 0)}};
+
 constexpr std::string_view kLocationKeys[] = {"overlay.location_offset"};
 constexpr Row kLocationRows[] = {
     {.keys = At(kLocationKeys, 0), .hint = "12 lines it up with the top bar", .unit = "px"}};
@@ -82,6 +85,14 @@ constexpr Row kStatsRows[] = {
     {.keys = At(kStatsKeys, 2), .section = "Nightcap"},
     {.keys = At(kStatsKeys, 3), .section = "Nightcap"},
     {.keys = At(kStatsKeys, 4), .hint = "Overlay on Vulkan; MangoHud must be installed", .section = "MangoHud"}};
+
+constexpr std::string_view kFilesKeys[] = {
+    "assets.overlay", "asset_folder", "assets.texture_overrides", "textures_folder"};
+constexpr Row kFilesRows[] = {
+    {.keys = At(kFilesKeys, 0), .hint = "Files from the asset folder in place of Roblox's", .section = "Assets"},
+    {.keys = At(kFilesKeys, 1), .label = "Asset folder", .section = "Assets"},
+    {.keys = At(kFilesKeys, 2), .hint = "Replacement PNGs from the textures folder", .section = "Textures"},
+    {.keys = At(kFilesKeys, 3), .label = "Textures folder", .section = "Textures"}};
 
 constexpr std::string_view kProxyKeys[] = {
     "network.use_system_proxy", "network.proxy", "network.proxy_scheme", "network.proxy_username",
@@ -272,8 +283,23 @@ constexpr Group kAppearance[] = {
      {},
      GroupKind::kSurface},
     {"launcher_text", "Text", "The size of the launcher's text and controls", kTextSizeRows}};
+constexpr Group kMods[] = {
+    {"font", "Font", "One font for Roblox's menus and games", kFontRows, {}, GroupKind::kFont},
+    {"cursors",
+     "Cursors",
+     "Click one to pick a PNG. Applies the next time Nightcap starts",
+     {},
+     {},
+     GroupKind::kCursors},
+    {"files", "Custom files", "Your own assets and textures in place of Roblox's", kFilesRows}};
 constexpr Group kSounds[] = {
-    {"audio", "Audio devices", "What Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio}};
+    {"audio", "Audio devices", "What Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio},
+    {"character_sounds",
+     "Character sounds",
+     "OGG, MP3 or WAV. Applies the next time Nightcap starts",
+     {},
+     {},
+     GroupKind::kSounds}};
 constexpr Group kNetwork[] = {
     {"proxy", "Proxy", "Route Roblox through an HTTP or SOCKS5 proxy", kProxyRows},
     {"certificates", "Certificates", "CAs Roblox trusts besides the system ones, as one PEM file", kCertificateRows}};
@@ -335,8 +361,10 @@ constexpr Page kPages[] = {
     {"graphics", "Graphics", "Frame rate, image quality and performance", "display", kGraphics, PageKind::kSettings,
      "Play"},
     {"appearance", "Appearance", "How the launcher looks", "look", kAppearance, PageKind::kSettings, "Personalize"},
-    {"sounds", "Sounds", "The devices Roblox plays and records through", "sound", kSounds, PageKind::kSettings,
+    {"mods", "Mods", "Your own font, cursors and files in place of Roblox's", "mods", kMods, PageKind::kSettings,
      "Personalize"},
+    {"sounds", "Sounds", "Audio devices and your own sounds in place of Roblox's", "sound", kSounds,
+     PageKind::kSettings, "Personalize"},
     {"network", "Network", "How Roblox reaches the internet", "network", kNetwork, PageKind::kSettings, "Online"},
     {"discord", "Discord", "What Discord shows while you play", "discord", kDiscord, PageKind::kSettings, "Online"},
     {"fflags", "FFlags", "The flags Roblox starts with", "flag", {}, PageKind::kFlags, "Advanced"},
