@@ -36,6 +36,8 @@ This file lists Nightcap Mac's releases.
 
 - **The cursor holds still in shift lock and right-click drags (X11):** a cursor left visible while the camera
   turns, such as the System cursor arrow or Roblox's shift lock ring, no longer drifts and snaps back to its spot.
+- **Steam overlay on Wayland:** started from Steam, Shift+Tab opens Steam's overlay without forcing X11. While the
+  overlay is open it takes the keyboard and mouse, and the game gets them back when it closes.
 
 ### Audio
 
