@@ -10,15 +10,15 @@ import org.kde.kirigami as Kirigami
 ShaderEffect {
     id: effect
 
-    // launcher.background_scene's place among its choices; scenes.frag draws them in that order.
-    property int scene: 0
+    // launcher.background_scene's choice, which names the shader in scenes/.
+    required property string scene
     property bool playing: false
     property real radius: 0
     // Seconds; starts past the opening so a held frame already shows the scene in motion.
     property real time: 20
     readonly property size area: Qt.size(effect.width, effect.height)
 
-    fragmentShader: "qrc:/nightcap/scenes/scenes.frag.qsb"
+    fragmentShader: "qrc:/nightcap/scenes/%1.frag.qsb".arg(effect.scene)
     layer.enabled: true
     layer.smooth: true
     layer.textureSize: Qt.size(Math.ceil(effect.width / 2), Math.ceil(effect.height / 2))

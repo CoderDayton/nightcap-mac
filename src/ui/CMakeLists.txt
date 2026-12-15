@@ -111,7 +111,10 @@ add_library(Nightcap::Ui ALIAS nightcap_ui)
 # The Scene backgrounds are shaders, compiled here; without Qt ShaderTools that background has nothing to show.
 find_package(Qt6 6.8 QUIET COMPONENTS ShaderTools)
 if(TARGET Qt6::qsb)
-  qt_add_shaders(nightcap_ui "nightcap_ui_scenes" PREFIX "/nightcap" FILES scenes/scenes.frag)
+  # One shader per launcher.background_scene choice, named after it; scenes/common.glsl is what they share.
+  qt_add_shaders(nightcap_ui "nightcap_ui_scenes" PREFIX "/nightcap" FILES
+    scenes/moonrise.frag scenes/abyss.frag scenes/hanami.frag scenes/suminagashi.frag scenes/rain.frag
+    scenes/fireflies.frag)
   target_compile_definitions(nightcap_ui PRIVATE NIGHTCAP_UI_SCENES=1)
 else()
   message(STATUS "Nightcap: no Qt ShaderTools; the launcher's Scene backgrounds are left out")

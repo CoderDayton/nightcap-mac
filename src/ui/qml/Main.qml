@@ -48,13 +48,13 @@ QQC2.ApplicationWindow {
         return item === null ? 1 : Math.max(Style.opacityFloor / 100, Math.min(1, item.number / 100))
     }
 
-    // launcher.background_scene's place among its choices, or -1 without the Scene background.
-    readonly property int sceneIndex: {
+    // launcher.background_scene's choice, or empty without the Scene background.
+    readonly property string sceneName: {
         const kind = window.ready ? window.backend.config.item("launcher.background") : null
         const which = window.ready ? window.backend.config.item("launcher.background_scene") : null
         if (kind === null || which === null || kind.choice !== "scene")
-            return -1
-        return ["moonrise", "abyss", "hanami", "suminagashi", "rain", "fireflies"].indexOf(which.choice)
+            return ""
+        return which.choice
     }
     // A picture or a scene shows under the launcher's own background.
     readonly property bool underlay: backdrop.visible || scene.status === Loader.Ready
@@ -66,7 +66,7 @@ QQC2.ApplicationWindow {
     // on the GPU, back on this card; not while that would stop a download, an update, a game's start or a waiting join.
     readonly property bool needsGpu: {
         const renderer = window.ready ? window.backend.config.item("launcher.renderer") : null
-        return window.sceneIndex >= 0 && window.backend.scenes && renderer !== null && renderer.choice !== "cpu"
+        return window.sceneName !== "" && window.backend.scenes && renderer !== null && renderer.choice !== "cpu"
             && GraphicsInfo.api === GraphicsInfo.Software && !window.backend.gpuFailed
     }
     readonly property bool canReopen: !window.backend.updates.downloading
@@ -368,10 +368,10 @@ QQC2.ApplicationWindow {
 
         objectName: "scene"
         anchors.fill: parent
-        active: window.sceneIndex >= 0 && window.backend.scenes && GraphicsInfo.api !== GraphicsInfo.Software
+        active: window.sceneName !== "" && window.backend.scenes && GraphicsInfo.api !== GraphicsInfo.Software
             && GraphicsInfo.api !== GraphicsInfo.Unknown
         sourceComponent: Scene {
-            scene: window.sceneIndex
+            scene: window.sceneName
             playing: window.moving
             radius: window.cornerRadius
             opacity: window.fill
