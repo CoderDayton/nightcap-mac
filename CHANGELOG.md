@@ -2,7 +2,17 @@
 
 This file lists Nightcap Mac's releases.
 
-## 0.2.3 - unreleased
+## 0.2.3 - 2026-12-15
+
+### Roblox
+
+- **Roblox 0.750 and later start again:** the client no longer crashes on startup right after
+  `NamedMutex(name:InstallerInfo.log)` in the log.
+
+### Install
+
+- **The AppImage opens on systems that set a QML path:** with `QML_IMPORT_PATH` or `QML2_IMPORT_PATH` set, the
+  launcher loaded the system's Kirigami, printed `qmlRegisterType requires absolute URLs` and never opened.
 
 ### Launcher
 
