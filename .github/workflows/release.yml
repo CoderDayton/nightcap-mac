@@ -55,7 +55,7 @@ jobs:
     if: inputs.only == '' || contains(format(',{0},', inputs.only), ',appimage,')
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    container: archlinux:base-devel
+    container: quay.io/archlinux/archlinux:base-devel
     steps:
       - name: Install git
         run: pacman -Syu --noconfirm --needed git
@@ -105,7 +105,7 @@ jobs:
     if: inputs.only == '' || contains(format(',{0},', inputs.only), ',arch,')
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    container: archlinux:base-devel
+    container: quay.io/archlinux/archlinux:base-devel
     steps:
       - name: Install git
         run: pacman -Syu --noconfirm --needed git
@@ -301,7 +301,7 @@ jobs:
     if: inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    container: archlinux:base-devel
+    container: quay.io/archlinux/archlinux:base-devel
     environment: release
     permissions:
       contents: write

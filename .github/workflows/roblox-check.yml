@@ -60,7 +60,7 @@ jobs:
     if: needs.detect.outputs.new == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    container: archlinux:base-devel
+    container: quay.io/archlinux/archlinux:base-devel
     env:
       VERSION: ${{ needs.detect.outputs.version }}
       CLIENT: ${{ needs.detect.outputs.client }}
