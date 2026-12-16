@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <thread>
 
@@ -16,10 +17,10 @@
 
 namespace nightcap::test_support {
 
-// Answers binding requests on `address`:3478 as a STUN server does.
+// Answers binding requests on `address`:3478 as a STUN server does. A held one queues them until Answer().
 class FakeStun {
 public:
-    explicit FakeStun(const char* address, bool honest = true) : honest_(honest) {
+    explicit FakeStun(const char* address, bool honest = true, bool held = false) : honest_(honest), answering_(!held) {
         fd_ = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
         sockaddr_in at{};
         at.sin_family = AF_INET;
@@ -38,10 +39,15 @@ public:
     FakeStun(const FakeStun&) = delete;
     FakeStun& operator=(const FakeStun&) = delete;
     bool bound() const { return bound_; }
+    void Answer() { answering_ = true; }
 
 private:
     void Serve() {
         while (!stop_) {
+            if (!answering_) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                continue;
+            }
             std::uint8_t packet[64];
             sockaddr_in from{};
             socklen_t length = sizeof from;
@@ -58,6 +64,7 @@ private:
     bool bound_ = false;
     bool honest_ = true;
     std::atomic<bool> stop_{false};
+    std::atomic<bool> answering_;
     std::thread thread_;
 };
 

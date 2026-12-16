@@ -133,8 +133,8 @@ TEST_F(ServerInfoOverlayTest, StopUnregistersTheObservers) {
 // STUN needs only the server's address, from the client's log, not the packet hooks.
 TEST_F(ServerInfoOverlayTest, PingShowsWhileAnotherOverlayOwnsThePacketHooks) {
     if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
-    test_support::FakeStun stun("127.0.3.70");
-    ASSERT_TRUE(stun.bound()) << "port 3478 is taken on 127.0.3.70";
+    test_support::FakeStun stun("127.0.4.70", true, true);
+    ASSERT_TRUE(stun.bound()) << "port 3478 is taken on 127.0.4.70";
     config::OverlaySettings settings;
     settings.ping = true;
     auto owner = Make(settings);
@@ -147,18 +147,17 @@ TEST_F(ServerInfoOverlayTest, PingShowsWhileAnotherOverlayOwnsThePacketHooks) {
     ASSERT_NE(source, nullptr);
     source->NoteView(1280, 720, 1.0F);
     GameEvent server = Server();
-    server.address = "127.0.3.33";
+    server.address = "127.0.4.33";
     overlay->OnGameEvent(server);
     // The HUD is drawn again only when what it shows changes: here, from no ping to one.
-    std::set<std::uint64_t> drawn;
-    EXPECT_TRUE(Eventually(
-        [&] {
-            if (const auto frame = source->Frame(); frame != nullptr && frame->layers[1].bitmap != nullptr) {
-                drawn.insert(frame->layers[1].bitmap->id);
-            }
-            return drawn.size() >= 2;
-        },
-        std::chrono::seconds(4)));
+    const auto hud = [&]() -> std::uint64_t {
+        const auto frame = source->Frame();
+        return frame != nullptr && frame->layers[1].bitmap != nullptr ? frame->layers[1].bitmap->id : 0;
+    };
+    ASSERT_TRUE(Eventually([&] { return hud() != 0; }));
+    const std::uint64_t without_ping = hud();
+    stun.Answer();
+    EXPECT_TRUE(Eventually([&] { return hud() != 0 && hud() != without_ping; }, std::chrono::seconds(4)));
 }
 
 TEST_F(ServerInfoOverlayTest, LeavingTheGameHidesTheHud) {
