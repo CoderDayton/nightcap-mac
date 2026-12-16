@@ -308,7 +308,9 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint
             if (!built) return std::nullopt;
         }
         const VkSemaphore semaphore = spare_acquire_;
-        if (std::optional<Waited> waited = TakeWaited(semaphore)) {
+        std::optional<Waited> waited = TakeWaited(semaphore);
+        // A gone owner already reached the value and destroyed the timeline; a held one keeps it.
+        if (const std::shared_ptr<const void> owner = waited ? waited->owner.lock() : nullptr) {
             VkSemaphoreWaitInfo wait{};
             wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
             wait.semaphoreCount = 1;
@@ -316,7 +318,7 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint
             wait.pValues = &waited->value;
             const VkResult done = vkWaitSemaphores(device_.device(), &wait, timeout_ns);
             if (done == VK_TIMEOUT) {
-                NoteWaited(waited->acquired, waited->timeline, waited->value);
+                NoteWaited(waited->acquired, waited->timeline, waited->value, waited->owner);
                 return std::nullopt;
             }
             if (done != VK_SUCCESS) return VulkanFail("vkWaitSemaphores", done);
@@ -349,19 +351,24 @@ Result<std::optional<VulkanSwapchain::Frame>> VulkanSwapchain::Acquire(std::uint
                     : "the swapchain stayed out of date after a rebuild");
 }
 
-void VulkanSwapchain::NoteWaited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value) {
+void VulkanSwapchain::NoteWaited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value,
+                                 std::weak_ptr<const void> owner) {
     const std::lock_guard guard(waited_lock_);
-    waited_.push_back({acquired, timeline, value});
+    waited_.push_back({acquired, timeline, value, std::move(owner)});
 }
 
 bool VulkanSwapchain::SettleDrawn(std::uint64_t timeout_ns) {
     std::vector<VkSemaphore> timelines;
     std::vector<std::uint64_t> values;
+    std::vector<std::shared_ptr<const void>> owners;
     {
         const std::lock_guard guard(waited_lock_);
         for (const Waited& waited : waited_) {
+            std::shared_ptr<const void> owner = waited.owner.lock();
+            if (owner == nullptr) continue;
             const auto known = std::ranges::find(timelines, waited.timeline);
             if (known == timelines.end()) {
+                owners.push_back(std::move(owner));
                 timelines.push_back(waited.timeline);
                 values.push_back(waited.value);
                 continue;

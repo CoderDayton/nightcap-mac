@@ -85,7 +85,8 @@ public:
     Result<void> Present(const Frame& frame);
     // The submit that waits on a frame's `acquired` semaphore signals `value`
     // on `timeline`. Acquire reuses the semaphore only once that is reached.
-    void NoteWaited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value);
+    // `owner` destroys the timeline, and only after every value it signals is reached.
+    void NoteWaited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value, std::weak_ptr<const void> owner);
     // Waits until every submit that drew into an image has finished; false on timeout.
     bool SettleDrawn(std::uint64_t timeout_ns);
 
@@ -134,6 +135,7 @@ private:
         VkSemaphore acquired = VK_NULL_HANDLE;
         VkSemaphore timeline = VK_NULL_HANDLE;
         std::uint64_t value = 0;
+        std::weak_ptr<const void> owner;
     };
     std::mutex waited_lock_;
     std::vector<Waited> waited_;

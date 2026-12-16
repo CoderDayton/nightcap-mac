@@ -890,7 +890,7 @@ Result<void> CommandBuffer::Commit() {
         for (Texture* texture : acquiring) {
             // Before the present below, the only way the image, and so the semaphore, comes back.
             if (texture->owner() != nullptr)
-                texture->owner()->Waited(texture->acquire_wait(), queue.timeline, submission.value);
+                texture->owner()->Waited(texture->acquire_wait(), queue.timeline, submission.value, state_->queue);
             texture->clear_acquire_wait();
         }
     } else {
