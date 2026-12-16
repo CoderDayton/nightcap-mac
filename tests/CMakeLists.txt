@@ -872,6 +872,18 @@ target_link_libraries(cookie_storage_test PRIVATE
   Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(cookie_storage_test)
 
+if(TARGET Nightcap::VulkanGpus)
+  add_executable(renderer_test
+    run/renderer_test.cc
+    ${CMAKE_SOURCE_DIR}/tools/run/client_flags.cc)
+  target_include_directories(renderer_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
+  target_compile_definitions(renderer_test PRIVATE NIGHTCAP_HAS_VULKAN_GPUS)
+  target_link_libraries(renderer_test PRIVATE
+    Nightcap::Darwin Nightcap::Graphics Nightcap::VulkanGpus Nightcap::Config Nightcap::RuntimeSupport
+    Nightcap::CompileOptions GTest::gtest_main)
+  gtest_discover_tests(renderer_test)
+endif()
+
 include(settings/tests.cmake)
 include(ui/tests.cmake)
 

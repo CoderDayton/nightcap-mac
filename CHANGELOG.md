@@ -2,6 +2,15 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.2.4 - unreleased
+
+### Graphics
+
+- **GPUs without Vulkan 1.3 draw with OpenGL:** on Automatic, Nightcap now uses OpenGL when no GPU can run Metal on
+  Vulkan, instead of rendering the game on the CPU.
+- **No crash on CPU rendering:** the game no longer crashes at startup when the system's software Vulkan driver
+  (llvmpipe) uses a different LLVM version than Nightcap, as happened with the AppImage.
+
 ## 0.2.3 - 2026-12-15
 
 ### Roblox

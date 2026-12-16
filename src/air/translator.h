@@ -4,9 +4,6 @@
 #ifndef NIGHTCAP_SRC_AIR_TRANSLATOR_H_
 #define NIGHTCAP_SRC_AIR_TRANSLATOR_H_
 
-#include <llvm-c/Core.h>
-#include <llvm-c/Target.h>
-
 #include <cstdint>
 #include <map>
 #include <string>
@@ -15,6 +12,7 @@
 #include <vector>
 
 #include "flow.h"
+#include "llvm.h"
 #include "module.h"
 #include "spirv.h"
 
