@@ -121,8 +121,13 @@ settings=(
 )
 use_local_inputs
 
+# The shader translator dlopens LLVM by the soname built into nightcap; tracing --help never loads it.
+llvm_soname="$(grep -aom1 'libLLVM\.so\.[0-9][0-9.]*' /usr/bin/nightcap)" || die "nightcap names no LLVM library"
+llvm_soname="${llvm_soname%%$'\n'*}"
+extra_libs=("/usr/lib/${llvm_soname}")
+[[ -r "${extra_libs[0]}" ]] || die "missing ${extra_libs[0]}"
+
 # VR dlopens the OpenXR loader; bundle it when the build host has it.
-extra_libs=()
 if [[ -e /usr/lib/libopenxr_loader.so.1 ]]; then
   extra_libs+=(/usr/lib/libopenxr_loader.so.1)
 else

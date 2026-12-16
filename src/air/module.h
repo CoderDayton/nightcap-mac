@@ -4,13 +4,12 @@
 #ifndef NIGHTCAP_SRC_AIR_MODULE_H_
 #define NIGHTCAP_SRC_AIR_MODULE_H_
 
-#include <llvm-c/Core.h>
-
 #include <cstddef>
 #include <span>
 #include <string>
 #include <string_view>
 
+#include "llvm.h"
 #include "nightcap/air/reflection.h"
 #include "nightcap/base/result.h"
 

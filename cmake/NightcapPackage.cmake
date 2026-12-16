@@ -31,6 +31,12 @@ set(CPACK_RPM_PACKAGE_URL "${CPACK_PACKAGE_HOMEPAGE_URL}")
 set(CPACK_RPM_PACKAGE_REQUIRES "hicolor-icon-theme, kf6-kirigami, qt6-qtdeclarative, qt6-qtsvg")
 set(CPACK_RPM_PACKAGE_SUGGESTS "gamemode, openxr-libs")
 
+# The shader translator loads LLVM at run time, so neither generator finds it among the linked libraries.
+if(NIGHTCAP_LLVM_SONAME MATCHES "^libLLVM\\.so\\.([0-9]+)")
+  string(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS ", libllvm${CMAKE_MATCH_1}")
+  string(APPEND CPACK_RPM_PACKAGE_REQUIRES ", ${NIGHTCAP_LLVM_SONAME}()(64bit)")
+endif()
+
 set(_extra "${PROJECT_BINARY_DIR}/cpack-extra")
 set(_share "${CPACK_PACKAGING_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}")
 configure_file(LICENSE "${_extra}/deb${_share}/doc/nightcap-mac/copyright" COPYONLY)

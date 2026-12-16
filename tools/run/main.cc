@@ -997,6 +997,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     const bool opengl_by_flag = !*headless && nightcap::run::follow_opengl_flag(environment, paths);
     auto log = nightcap::diagnostics::SessionLog::Start(environment, paths, {self_program()});
     if (opengl_by_flag) std::fputs("[nightcap] FFlagDebugGraphicsPreferOpenGL is on: drawing with OpenGL\n", stderr);
+    if (!*headless) nightcap::run::fall_back_to_opengl(environment);
     if (log) {
         const char* graphics = *headless ? "headless" : nightcap::darwin::metal_offered() ? "metal" : "opengl";
         std::fputs(log.Header(environment, paths, graphics).c_str(), stdout);
