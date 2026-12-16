@@ -23,6 +23,8 @@ target_link_libraries(nightcap PRIVATE
   Nightcap::Perf
   Nightcap::Network
   Nightcap::GameSession
+  Nightcap::Replacements
+  Nightcap::CustomFont
   Nightcap::CompileOptions)
 # With the updater built, nightcap alone runs the installed client.
 if(TARGET Nightcap::UpdateClient AND TARGET Nightcap::Update)
@@ -38,6 +40,10 @@ endif()
 if(TARGET Nightcap::VulkanGpus)
   target_link_libraries(nightcap PRIVATE Nightcap::VulkanGpus)
   target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_VULKAN_GPUS)
+endif()
+if(TARGET Nightcap::TextureOverride AND TARGET Nightcap::Metal)
+  target_link_libraries(nightcap PRIVATE Nightcap::TextureOverride)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_TEXTURE_OVERRIDES)
 endif()
 if(TARGET Nightcap::DesktopGio)
   target_link_libraries(nightcap PRIVATE Nightcap::DesktopGio)

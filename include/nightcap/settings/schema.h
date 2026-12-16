@@ -48,7 +48,10 @@ inline constexpr std::string_view kCustomChoice = "custom";
 enum class Action {
     kNone,
     kOpenConfigFolder,
+    kOpenAssetFolder,
+    kOpenTexturesFolder,
     kClearCache,
+    kPickFont,
 };
 
 enum class Applies { kRestart, kLive };

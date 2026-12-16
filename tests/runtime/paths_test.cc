@@ -52,6 +52,11 @@ TEST(PathsTest, DefaultsFollowHome) {
     EXPECT_EQ(paths.cookie_file(), "/home/u/.local/share/nightcap/auth/roblox.cookie");
     EXPECT_EQ(paths.cookie_jar_file(), "/home/u/.local/share/nightcap/auth/roblox.cookies.json");
     EXPECT_EQ(paths.logs_root(), "/home/u/.local/state/nightcap/logs");
+    EXPECT_EQ(paths.custom_font_dir(), "/home/u/.local/share/nightcap/mods/font");
+    EXPECT_EQ(paths.custom_font_overlay_dir(), "/home/u/.cache/nightcap/font_overlay");
+    EXPECT_EQ(paths.replacements_dir(), "/home/u/.local/share/nightcap/mods/pickers");
+    EXPECT_EQ(paths.asset_overlay_dir(), "/home/u/.local/share/nightcap/mods/files");
+    EXPECT_EQ(paths.texture_override_dir(), "/home/u/.local/share/nightcap/mods/textures");
     EXPECT_TRUE(paths.ignored_overrides().empty());
 }
 
@@ -79,12 +84,16 @@ TEST(PathsTest, OverridesWinAndEmptyOverridesAreIgnored) {
          {"NIGHTCAP_CONFIG_ROOT", "/o/config"},
          {"NIGHTCAP_DATA_ROOT", "/o/data"},
          {"NIGHTCAP_CACHE_ROOT", ""},
-         {"NIGHTCAP_STATE_ROOT", "/o/state"}}));
+         {"NIGHTCAP_STATE_ROOT", "/o/state"},
+         {"NIGHTCAP_ASSET_OVERLAY_DIR", ""},
+         {"NIGHTCAP_TEXTURE_OVERRIDE_DIR", "/o/textures"}}));
     EXPECT_EQ(paths.config_root(), "/o/config");
     EXPECT_EQ(paths.data_root(), "/o/data");
     EXPECT_EQ(paths.cache_root(), "/home/u/.cache/nightcap");
     EXPECT_EQ(paths.state_root(), "/o/state");
     EXPECT_EQ(paths.config_file_0x(), "/home/u/.config/mocktail/config.yaml");
+    EXPECT_EQ(paths.asset_overlay_dir(), "/o/data/mods/files");
+    EXPECT_EQ(paths.texture_override_dir(), "/o/textures");
     EXPECT_TRUE(paths.ignored_overrides().empty());
 }
 

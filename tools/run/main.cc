@@ -37,6 +37,10 @@
 #include "nightcap/darwin/security.h"
 #include "nightcap/darwin/opengl.h"
 #include "nightcap/darwin/systemconfiguration.h"
+#include "nightcap/darwin/texture_overrides.h"
+#ifdef NIGHTCAP_HAS_TEXTURE_OVERRIDES
+#include "nightcap/graphics/texture_override.h"
+#endif
 #include "nightcap/darwin/coreservices.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libobjc.h"
@@ -58,6 +62,8 @@
 #include "nightcap/desktop/dialog.h"
 #include "nightcap/diagnostics/session_log.h"
 #include "nightcap/diagnostics/support_bundle.h"
+#include "nightcap/graphics/custom_font.h"
+#include "nightcap/settings/replacements.h"
 #include "nightcap/graphics/pacing.h"
 #include "nightcap/graphics/present_mode_policy.h"
 #include "nightcap/metal/layer.h"
@@ -1222,8 +1228,41 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
             nightcap::perf::FlagNumber(json, nightcap::perf::kQualityOverrideFlag));
         std::fprintf(stderr, "%s\n", quality.c_str());
     }
+    // An empty folder would only add a failed lookup to every file the client opens.
+    if (std::error_code empty_error;
+        settings.assets.overlay && !std::filesystem::is_empty(paths.asset_overlay_dir(), empty_error) && !empty_error) {
+        nightcap::darwin::overlay_directory(bundle / "Contents/Resources", paths.asset_overlay_dir());
+    }
+    const auto font = nightcap::graphics::PrepareCustomFontOverlay(
+        paths.custom_font_dir(), bundle / "Contents/Resources/content/fonts", paths.custom_font_overlay_dir());
+    if (!font) {
+        std::fprintf(stderr, "[nightcap] custom font: %s\n", font.error().message.c_str());
+    } else if (const std::optional<nightcap::graphics::CustomFontOverlay>& overlay = *font) {
+        nightcap::darwin::overlay_directory(bundle / "Contents/Resources", overlay->root);
+        std::fprintf(stderr, "[nightcap] custom font: %zu fonts and %zu families use it\n", overlay->fonts_linked,
+                     overlay->families_rewritten);
+    }
+    const std::vector<nightcap::settings::ReplacementOverlay> replaced = nightcap::settings::HoldReplacementOverlays(
+        nightcap::settings::PlanReplacementOverlays(paths.replacements_dir(), bundle / "Contents/Resources"));
+    for (const auto& [guest, host] : replaced) nightcap::darwin::overlay_file(guest, host);
+    if (!replaced.empty()) std::fprintf(stderr, "[nightcap] your cursors and sounds: %zu files\n", replaced.size());
     know_stock_cursors(bundle);
     nightcap::darwin::appkit::set_system_cursors(settings.input.system_cursor);
+#ifdef NIGHTCAP_HAS_TEXTURE_OVERRIDES
+    const std::optional<std::string> dump = environment.Get("NIGHTCAP_TEXTURE_DUMP_DIR");
+    nightcap::graphics::TextureOverrideOptions override_options;
+    override_options.watch = true;
+    auto overrides = std::make_shared<nightcap::graphics::TextureOverrides>(
+        settings.assets.texture_overrides ? paths.texture_override_dir().string() : std::string(),
+        dump.value_or(std::string()), override_options);
+    if (overrides->enabled()) {
+        if (overrides->overriding()) {
+            std::fprintf(stderr, "[nightcap] texture overrides from %s\n", paths.texture_override_dir().c_str());
+        }
+        if (overrides->dumping()) std::fprintf(stderr, "[nightcap] dumping textures to %s\n", dump->c_str());
+        nightcap::darwin::set_texture_overrides(std::move(overrides));
+    }
+#endif
     return true;
 }
 

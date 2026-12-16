@@ -47,6 +47,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/file_picker.h
   bridge/file_watch.cc
   bridge/file_watch.h
+  bridge/font_controller.cc
+  bridge/font_controller.h
   bridge/gpu_controller.cc
   bridge/gpu_controller.h
   bridge/launch_controller.cc
@@ -72,6 +74,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/desktop_blur.cc
   bridge/desktop_blur.h
   bridge/record_list.cc
+  bridge/replacements_controller.cc
+  bridge/replacements_controller.h
   bridge/record_list.h
   bridge/restart_controller.cc
   bridge/restart_controller.h
@@ -155,6 +159,8 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/FlagsList.qml
   qml/pages/FlagsNotices.qml
   qml/pages/FlagsPage.qml
+  qml/pages/CursorsCard.qml
+  qml/pages/FontCard.qml
   qml/pages/GpuCard.qml
   qml/pages/HomePage.qml
   qml/pages/AppIconCard.qml
@@ -171,6 +177,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/SettingsCard.qml
   qml/pages/ServersPage.qml
   qml/pages/SettingsPage.qml
+  qml/pages/SoundsCard.qml
   qml/pages/StorageCard.qml
   qml/pages/UpdatesCard.qml
   qml/pages/TemplatesCard.qml
@@ -198,6 +205,7 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/help.svg
   qml/icons/home.svg
   qml/icons/info.svg
+  qml/icons/mods.svg
   qml/icons/look.svg
   qml/icons/more.svg
   qml/icons/network.svg

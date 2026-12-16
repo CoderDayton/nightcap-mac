@@ -269,9 +269,11 @@ TEST_F(ConfigControllerTest, ActionsOpenFoldersAndAskBeforeClearing) {
     ConfigController& config = Open();
     QSignalSpy clear(backend_.get(), &Backend::clearCacheRequested);
     config.item(QStringLiteral("config_folder"))->trigger();
+    config.item(QStringLiteral("asset_folder"))->trigger();
     config.item(QStringLiteral("roblox_cache"))->trigger();
-    ASSERT_EQ(opened_.size(), 1U);
+    ASSERT_EQ(opened_.size(), 2U);
     EXPECT_EQ(opened_[0], QUrl::fromLocalFile(QString::fromStdString(config_root().string())));
+    EXPECT_TRUE(std::filesystem::is_directory(root() / "data" / "assets"));
     EXPECT_EQ(clear.count(), 1);
 }
 

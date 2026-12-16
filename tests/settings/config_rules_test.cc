@@ -92,6 +92,13 @@ TEST_F(EditorTest, ASwitchedOffBlockLeavesItsOtherRowsInactive) {
     EXPECT_TRUE(editor().IsActive("integrations.discord_rpc.enabled"));
 }
 
+// The font is applied on its own, so turning the files folder off leaves it usable.
+TEST_F(EditorTest, FontStaysActiveWithCustomAssetsOff) {
+    Open("version: 1\n");
+    ASSERT_TRUE(editor().Set("assets.overlay", false).has_value());
+    EXPECT_TRUE(editor().IsActive("font"));
+}
+
 TEST_F(EditorTest, OverlayPositionNeedsAStatShownAndOffsetNeedsTheLocation) {
     Open("version: 1\n");
     EXPECT_FALSE(editor().IsActive("overlay.position"));

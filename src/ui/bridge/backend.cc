@@ -54,12 +54,16 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     BackendOptions options;
     options.config = {paths.config_file(), paths.config_file_0x(), {settings::UpdatesValidator()}};
     options.fflags = settings::FFlagsFiles::In(paths.config_root());
+    options.asset_overlay = paths.asset_overlay_dir();
     options.cache = {runtime::RobloxDataRoot(paths), runtime::RobloxDataLockPath(paths)};
     options.config_root = paths.config_root();
     // Through the config loader, which checks the value as it checks every variable.
     const config::LauncherSettings variables = config::LoadText(environment, "").settings.launcher;
     options.accent_override = variables.accent;
+    options.font_dir = paths.custom_font_dir();
+    options.replacements_dir = paths.replacements_dir();
     options.logs_root = paths.logs_root();
+    options.texture_overrides = paths.texture_override_dir();
     options.data_root = paths.data_root();
     options.server_history = session::ServerHistoryFile(paths.state_root());
     options.sign_in_file = paths.cookie_file();
@@ -124,14 +128,16 @@ Backend::Backend(BackendOptions options, QObject* parent)
       config_(new ConfigController(options_.config, this)),
       pages_(BuildPages(*config_, this, !options_.icon_theme_root.empty(), options_.appimage)),
       fflags_(new FFlagsController(options_.fflags, &worker_, this)),
+      font_(new FontController(options_.font_dir, &worker_, this)),
+      replacements_(new ReplacementsController(options_.replacements_dir, &worker_, this)),
       audio_(new AudioController(config_, &worker_, options_.audio, this)),
       gpus_(new GpuController(config_, &worker_, options_.gpus, this)),
       storage_(new StorageController(options_.cache, options_.running, &worker_, this)),
-      updates_(new UpdatesController(options_.data_root, options_.updater, &worker_, this)),
+      updates_(new UpdatesController(options_.data_root, options_.updater, &network_worker_, this)),
       // Offline backends (tests, ui_shots) never ask GitHub.
       nightcap_updates_(new NightcapUpdatesController(ToQString(runtime::CurrentBuildInfo().version),
-                                                      options_.online ? options_.updater : std::nullopt, &worker_,
-                                                      this)),
+                                                      options_.online ? options_.updater : std::nullopt,
+                                                      &network_worker_, this)),
       restart_(new RestartController(settings::RunningNightcap(options_.running), &worker_, this)),
       launch_(new LaunchController(options_.game_program, this)),
       servers_(
@@ -162,6 +168,8 @@ Backend::Backend(BackendOptions options, QObject* parent)
         restart_->NoteChange(true);
     };
     connect(fflags_, &FFlagsController::saved, this, applied);
+    connect(font_, &FontController::applied, this, applied);
+    connect(replacements_, &ReplacementsController::applied, this, applied);
     connect(desktop_, &Desktop::failed, this, &Backend::say);
     DesktopBlur::OnAvailabilityChange(this, [this] { RecheckBlur(); });
     connect(app_icon_, &AppIconController::applied, this, &Backend::say);
@@ -405,7 +413,10 @@ void Backend::OnAction(const QString& key) {
     if (setting == nullptr) return;
     switch (setting->action) {
     case settings::Action::kOpenConfigFolder: desktop_->openFolder(ToQString(options_.config_root)); break;
+    case settings::Action::kOpenAssetFolder: desktop_->openFolder(ToQString(options_.asset_overlay)); break;
+    case settings::Action::kOpenTexturesFolder: desktop_->openFolder(ToQString(options_.texture_overrides)); break;
     case settings::Action::kClearCache: emit clearCacheRequested(); break;
+    case settings::Action::kPickFont:
     case settings::Action::kNone: break;
     }
 }

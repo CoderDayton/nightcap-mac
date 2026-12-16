@@ -47,7 +47,9 @@ constexpr Size kSizes[] = {{1600, 900}, {1040, 760}, {640, 560}};
 
 void Settle(Backend* backend = nullptr) {
     QTest::qWait(60);
-    if (backend != nullptr && !QTest::qWaitFor([backend] { return !backend->worker()->busy(); }, 5000)) {
+    if (backend != nullptr &&
+        !QTest::qWaitFor([backend] { return !backend->worker()->busy() && !backend->network_worker()->busy(); },
+                         5000)) {
         std::fprintf(stderr, "[shots] the worker is still busy\n");
     }
     QTest::qWait(260);
