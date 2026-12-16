@@ -738,7 +738,8 @@ if(TARGET Nightcap::TextureOverride)
     graphics/texture_property_test.cc
     graphics/texture_override_test.cc
     graphics/texture_override_async_test.cc
-    graphics/texture_override_first_use_test.cc)
+    graphics/texture_override_first_use_test.cc
+    graphics/texture_override_reload_test.cc)
   target_include_directories(texture_override_test PRIVATE "${PROJECT_SOURCE_DIR}/src/graphics/texture_override")
   target_link_libraries(texture_override_test PRIVATE
     Nightcap::TextureOverride

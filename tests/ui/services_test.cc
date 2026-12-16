@@ -110,7 +110,8 @@ TEST_F(ServicesBridgeTest, SearchFindsSettingsAndFlagsAndSaysWhereTheyLive) {
 
 TEST_F(ServicesBridgeTest, APickedCursorShowsUpAndResetGoesBackToRoblox) {
     std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x20\0\0\0\x20\x08\x06\0\0\0", 29);
-    WriteFile(root() / "picked" / "arrow.png", png + std::string(32, '\0'));
+    WriteFile(root() / "picked" / "arrow.png",
+              png + std::string(32, '\0') + std::string("\0\0\0\0IEND\xae\x42\x60\x82", 12));
     ReplacementsController* replacements = Start().replacements();
     const auto arrow = [&] { return replacements->cursors().front().toMap(); };
     replacements->load();
@@ -143,6 +144,29 @@ TEST_F(ServicesBridgeTest, APickedCursorShowsUpAndResetGoesBackToRoblox) {
     ASSERT_TRUE(
         WaitFor([&] { return !replacements->busy() && replacements->cursors()[2].toMap()["custom"].toBool(); }));
     EXPECT_EQ(replacements->error(), QStringLiteral("arrow.png is not an OGG, MP3 or WAV sound."));
+}
+
+TEST_F(ServicesBridgeTest, ResetAllSoundsLeavesTheCursorsAlone) {
+    std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x20\0\0\0\x20\x08\x06\0\0\0", 29);
+    WriteFile(root() / "picked" / "arrow.png",
+              png + std::string(32, '\0') + std::string("\0\0\0\0IEND\xae\x42\x60\x82", 12));
+    WriteFile(root() / "picked" / "beep.wav", std::string("RIFF\0\0\0\0WAVEfmt ", 16) + std::string(64, '\0'));
+    ReplacementsController* replacements = Start().replacements();
+    const auto picked = [](const QVariantList& list) {
+        return std::count_if(list.begin(), list.end(),
+                             [](const QVariant& each) { return each.toMap()["custom"].toBool(); });
+    };
+    const QUrl beep = QUrl::fromLocalFile(ToQString(root() / "picked" / "beep.wav"));
+    replacements->choose(QStringLiteral("arrow"), QUrl::fromLocalFile(ToQString(root() / "picked" / "arrow.png")));
+    replacements->choose(QStringLiteral("death"), beep);
+    replacements->choose(QStringLiteral("jump"), beep);
+    ASSERT_TRUE(WaitFor([&] { return !replacements->busy() && picked(replacements->sounds()) == 2; }));
+
+    replacements->resetAll(QStringLiteral("sound"));
+    ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
+    EXPECT_TRUE(replacements->error().isEmpty()) << replacements->error().toStdString();
+    EXPECT_EQ(picked(replacements->sounds()), 0);
+    EXPECT_EQ(picked(replacements->cursors()), 1);
 }
 
 TEST_F(ServicesBridgeTest, TheCacheIsMeasuredAndClearedOffTheGuiThread) {

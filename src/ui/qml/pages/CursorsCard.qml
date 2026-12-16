@@ -17,6 +17,14 @@ SettingsCard {
 
     Component.onCompleted: card.replacements.load()
 
+    headerItems: [
+        PushButton {
+            text: qsTr("Open folder")
+            tip: qsTr("Show your cursors and sounds, one folder each")
+            onClicked: card.backend.desktop.openFolder(card.replacements.folder)
+        }
+    ]
+
     lead: [
         MessageLine {
             visible: card.overridden
@@ -96,7 +104,7 @@ SettingsCard {
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.minimumHeight: 22
+                        Layout.minimumHeight: Style.px(22)
                         spacing: Style.unit
 
                         Words {
@@ -107,8 +115,8 @@ SettingsCard {
                         }
                         PushButton {
                             visible: tile.modelData.custom
-                            implicitWidth: 22
-                            implicitHeight: 22
+                            implicitWidth: Style.px(22)
+                            implicitHeight: Style.px(22)
                             quiet: true
                             glyph: "reset"
                             tip: qsTr("Use Roblox's %1 cursor").arg(tile.modelData.label)

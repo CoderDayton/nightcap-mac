@@ -17,6 +17,8 @@ This file lists Nightcap Mac's releases.
   packs; character sounds are on Sounds again. Nightcap serves your files when Roblox reads its own, so nothing
   in the client is patched or overwritten. Everything lives in `~/.local/share/nightcap/mods/`. Sky packs stay
   gone.
+- **Texture packs update while you play:** added and edited PNGs show without a restart, and the log says why a
+  file shows nowhere. Font, Cursors and Sounds open their folder, and Sounds can reset every sound at once.
 
 ## 0.2.3 - 2026-12-15
 

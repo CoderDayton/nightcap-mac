@@ -30,6 +30,7 @@ class ReplacementsController : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString errorKind READ errorKind NOTIFY changed)
+    Q_PROPERTY(QString folder READ folder CONSTANT)
 
 public:
     ReplacementsController(std::filesystem::path store, Worker* worker, QObject* parent = nullptr);
@@ -39,10 +40,13 @@ public:
     bool busy() const { return busy_; }
     QString error() const { return error_; }
     QString errorKind() const { return error_kind_; }
+    QString folder() const;
 
     Q_INVOKABLE void load();
     Q_INVOKABLE void choose(const QString& slot, const QUrl& file);
     Q_INVOKABLE void reset(const QString& slot);
+    // `kind` is "cursor" or "sound".
+    Q_INVOKABLE void resetAll(const QString& kind);
     Q_INVOKABLE void dismiss();
 
 signals:

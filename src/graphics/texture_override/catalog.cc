@@ -25,6 +25,13 @@ std::optional<std::uint32_t> ParseDecimal(std::string_view text) {
     return value;
 }
 
+bool IsPng(const std::filesystem::path& path) {
+    const std::string extension = path.extension().string();
+    return extension.size() == 4 && std::equal(extension.begin(), extension.end(), ".png", [](char a, char b) {
+               return std::tolower(static_cast<unsigned char>(a)) == b;
+           });
+}
+
 }
 
 std::uint64_t HashBytes(const std::uint8_t* bytes, std::size_t size, std::uint64_t hash) {
@@ -71,39 +78,91 @@ std::optional<OverrideKey> ParseOverrideName(std::string_view stem) {
     return key;
 }
 
-Catalog::Catalog(const std::filesystem::path& dir, std::size_t cache_bytes) : budget_(cache_bytes) {
-    if (dir.empty()) return;
+Catalog::Catalog(std::filesystem::path dir, std::size_t cache_bytes)
+    : dir_(std::move(dir)), budget_(cache_bytes), index_(Scan()) {}
+
+// A file is reported once, not again on every rescan.
+Catalog::Index Catalog::Scan() {
+    Index index;
+    if (dir_.empty()) return index;
     std::error_code error;
     std::vector<std::filesystem::path> pngs;
-    for (std::filesystem::directory_iterator it(dir, error), end; !error && it != end; it.increment(error)) {
-        if (it->path().extension() == ".png" && it->is_regular_file(error)) pngs.push_back(it->path());
+    for (std::filesystem::directory_iterator it(dir_, error), end; !error && it != end; it.increment(error)) {
+        // Its own error: a dangling link must not end the scan.
+        std::error_code type_error;
+        if (IsPng(it->path()) && it->is_regular_file(type_error)) pngs.push_back(it->path());
     }
     std::sort(pngs.begin(), pngs.end());
     std::vector<PrefetchCandidate> candidates;
+    std::set<std::filesystem::path> reported;
     for (const std::filesystem::path& path : pngs) {
+        const bool fresh = !reported_.contains(path);
         const std::optional<OverrideKey> key = ParseOverrideName(path.stem().native());
         if (!key) {
-            std::fprintf(
-                stderr,
-                "  [texture] override skipped: %s; name it <hash>_<width>x<height>.png with the original size, as "
-                "NIGHTCAP_TEXTURE_DUMP_DIR writes it\n",
-                path.c_str());
+            if (fresh) {
+                std::fprintf(
+                    stderr,
+                    "  [texture] override skipped: %s; name it <hash>_<width>x<height>.png with the original size, "
+                    "as NIGHTCAP_TEXTURE_DUMP_DIR writes it\n",
+                    path.c_str());
+            }
+            reported.insert(path);
             continue;
         }
-        const auto [kept, inserted] = files_.emplace(*key, path);
-        if (!inserted) {
-            std::fprintf(stderr, "  [texture] override duplicate: %s has the same hash and size as %s; using %s\n",
-                         path.c_str(), kept->second.c_str(), kept->second.c_str());
-            continue;
-        }
-        sizes_.emplace(key->width, key->height);
         std::error_code ignored;
-        PrefetchCandidate candidate{*key, std::filesystem::last_write_time(path, ignored), 0};
-        candidate.file_bytes = std::filesystem::file_size(path, ignored);
-        if (ignored) candidate.file_bytes = 0;
-        candidates.push_back(candidate);
+        File file{path, std::filesystem::last_write_time(path, ignored), std::filesystem::file_size(path, ignored)};
+        if (ignored) file.bytes = 0;
+        const auto [kept, inserted] = index.files.emplace(*key, file);
+        if (!inserted) {
+            if (fresh) {
+                std::fprintf(stderr, "  [texture] override duplicate: %s has the same hash and size as %s; using %s\n",
+                             path.c_str(), kept->second.path.c_str(), kept->second.path.c_str());
+            }
+            reported.insert(path);
+            continue;
+        }
+        index.sizes.emplace(key->width, key->height);
+        candidates.push_back({*key, file.modified, file.bytes});
     }
-    prefetch_order_ = PrefetchOrder(std::move(candidates));
+    reported_ = std::move(reported);
+    index.prefetch_order = PrefetchOrder(std::move(candidates));
+    return index;
+}
+
+CatalogChange Catalog::Rescan() {
+    Index next = Scan();
+    CatalogChange change;
+    {
+        const std::unique_lock guard(index_lock_);
+        for (const auto& [key, file] : next.files) {
+            const auto was = index_.files.find(key);
+            if (was == index_.files.end()) {
+                change.added.push_back(key);
+            } else if (was->second.path != file.path || was->second.modified != file.modified ||
+                       was->second.bytes != file.bytes) {
+                change.changed.push_back(key);
+            }
+        }
+        for (const auto& [key, file] : index_.files) {
+            if (!next.files.contains(key)) change.removed.push_back(key);
+        }
+        index_ = std::move(next);
+    }
+    const std::lock_guard guard(lock_);
+    ++epoch_;
+    for (const OverrideKey& key : change.added) failed_.erase(key);
+    for (const OverrideKey& key : change.changed) Forget(key);
+    for (const OverrideKey& key : change.removed) Forget(key);
+    return change;
+}
+
+void Catalog::Forget(const OverrideKey& key) {
+    failed_.erase(key);
+    const auto hit = cache_.find(key);
+    if (hit == cache_.end()) return;
+    cached_bytes_ -= hit->second.bytes;
+    recent_.erase(hit->second.recent);
+    cache_.erase(hit);
 }
 
 std::vector<OverrideKey> PrefetchOrder(std::vector<PrefetchCandidate> candidates) {
@@ -117,11 +176,44 @@ std::vector<OverrideKey> PrefetchOrder(std::vector<PrefetchCandidate> candidates
     return order;
 }
 
-bool Catalog::HasSize(std::uint32_t width, std::uint32_t height) const { return sizes_.contains({width, height}); }
+bool Catalog::empty() const {
+    const std::shared_lock guard(index_lock_);
+    return index_.files.empty();
+}
 
-const std::filesystem::path* Catalog::Find(const OverrideKey& key) const {
-    const auto found = files_.find(key);
-    return found != files_.end() ? &found->second : nullptr;
+std::size_t Catalog::size() const {
+    const std::shared_lock guard(index_lock_);
+    return index_.files.size();
+}
+
+bool Catalog::HasSize(std::uint32_t width, std::uint32_t height) const {
+    const std::shared_lock guard(index_lock_);
+    return index_.sizes.contains({width, height});
+}
+
+std::optional<std::filesystem::path> Catalog::Find(const OverrideKey& key) const {
+    const std::shared_lock guard(index_lock_);
+    const auto found = index_.files.find(key);
+    if (found == index_.files.end()) return std::nullopt;
+    return found->second.path;
+}
+
+std::vector<OverrideKey> Catalog::keys() const {
+    const std::shared_lock guard(index_lock_);
+    std::vector<OverrideKey> keys;
+    keys.reserve(index_.files.size());
+    for (const auto& [key, file] : index_.files) keys.push_back(key);
+    return keys;
+}
+
+std::vector<OverrideKey> Catalog::prefetch_order() const {
+    const std::shared_lock guard(index_lock_);
+    return index_.prefetch_order;
+}
+
+bool Catalog::Unreadable(const OverrideKey& key) const {
+    const std::lock_guard guard(lock_);
+    return failed_.contains(key);
 }
 
 std::size_t Catalog::cached_bytes() const {
@@ -160,8 +252,8 @@ bool Catalog::Prefetch(const OverrideKey& key) {
 }
 
 Catalog::Chain Catalog::Get(const OverrideKey& key, Fill fill, bool* stored) {
-    const std::filesystem::path* path = Find(key);
-    if (path == nullptr) return nullptr;
+    const std::optional<std::filesystem::path> path = Find(key);
+    if (!path) return nullptr;
     std::unique_lock guard(lock_);
     if (const auto hit = cache_.find(key); hit != cache_.end()) {
         if (fill == Fill::kEvict) recent_.splice(recent_.begin(), recent_, hit->second.recent);
@@ -175,6 +267,7 @@ Catalog::Chain Catalog::Get(const OverrideKey& key, Fill fill, bool* stored) {
     }
     std::promise<Chain> promise;
     loading_.emplace(key, promise.get_future().share());
+    const std::uint64_t epoch = epoch_;
     guard.unlock();
 
     Result<RgbaImage> decoded = ReadPng(*path);
@@ -183,6 +276,11 @@ Catalog::Chain Catalog::Get(const OverrideKey& key, Fill fill, bool* stored) {
         if (fill == Fill::kEvict) {
             std::fprintf(stderr, "  [texture] override loaded: %s (%ux%u)\n", path->c_str(), decoded->width,
                          decoded->height);
+        }
+        if (std::uint64_t{decoded->width} * key.height != std::uint64_t{decoded->height} * key.width) {
+            std::fprintf(stderr,
+                         "  [texture] override shape: %s is %ux%u but its name says %ux%u, so it shows stretched\n",
+                         path->c_str(), decoded->width, decoded->height, key.width, key.height);
         }
         const std::uint32_t levels = FullMipCount(decoded->width, decoded->height);
         chain = std::make_shared<const std::vector<RgbaImage>>(BuildMipChain(std::move(*decoded), levels));
@@ -193,11 +291,18 @@ Catalog::Chain Catalog::Get(const OverrideKey& key, Fill fill, bool* stored) {
 
     guard.lock();
     loading_.erase(key);
+    // The file changed while it was read; keep nothing from the old one.
+    if (epoch != epoch_) {
+        guard.unlock();
+        promise.set_value(chain);
+        return chain;
+    }
     if (chain != nullptr) {
         const bool kept = Insert(key, chain, fill);
         if (stored != nullptr) *stored = kept;
     } else {
         failed_.insert(key);
+        if (stored != nullptr) *stored = false;
     }
     guard.unlock();
     promise.set_value(chain);

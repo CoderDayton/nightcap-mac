@@ -1228,7 +1228,9 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
             nightcap::perf::FlagNumber(json, nightcap::perf::kQualityOverrideFlag));
         std::fprintf(stderr, "%s\n", quality.c_str());
     }
-    if (settings.assets.overlay) {
+    // An empty folder would only add a failed lookup to every file the client opens.
+    if (std::error_code empty_error;
+        settings.assets.overlay && !std::filesystem::is_empty(paths.asset_overlay_dir(), empty_error) && !empty_error) {
         nightcap::darwin::overlay_directory(bundle / "Contents/Resources", paths.asset_overlay_dir());
     }
     const auto font = nightcap::graphics::PrepareCustomFontOverlay(
@@ -1248,9 +1250,11 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     nightcap::darwin::appkit::set_system_cursors(settings.input.system_cursor);
 #ifdef NIGHTCAP_HAS_TEXTURE_OVERRIDES
     const std::optional<std::string> dump = environment.Get("NIGHTCAP_TEXTURE_DUMP_DIR");
+    nightcap::graphics::TextureOverrideOptions override_options;
+    override_options.watch = true;
     auto overrides = std::make_shared<nightcap::graphics::TextureOverrides>(
         settings.assets.texture_overrides ? paths.texture_override_dir().string() : std::string(),
-        dump.value_or(std::string()));
+        dump.value_or(std::string()), override_options);
     if (overrides->enabled()) {
         if (overrides->overriding()) {
             std::fprintf(stderr, "[nightcap] texture overrides from %s\n", paths.texture_override_dir().c_str());

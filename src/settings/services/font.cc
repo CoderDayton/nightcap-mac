@@ -13,6 +13,7 @@ namespace nightcap::settings {
 Result<std::string> FontFamily(const std::filesystem::path& file) {
     const std::string refused = file.filename().string() + " is not a font Nightcap can read.";
     if (!graphics::IsFontFileName(file)) return fail(refused);
+    if (std::error_code error; !std::filesystem::is_regular_file(file, error)) return fail(refused);
     int count = 0;
     FcPattern* pattern = FcFreeTypeQuery(reinterpret_cast<const FcChar8*>(file.c_str()), 0, nullptr, &count);
     if (pattern == nullptr) return fail(refused);

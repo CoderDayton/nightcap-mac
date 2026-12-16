@@ -12,16 +12,21 @@
 #include <cstdio>
 #include <deque>
 #include <functional>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <stop_token>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "bc_decode.h"
 #include "catalog.h"
 #include "dump_worker.h"
+#include "folder_watch.h"
 #include "nightcap/graphics/texture_override.h"
 #include "resample.h"
 
@@ -85,13 +90,41 @@ struct TextureOverrides::Engine {
         }
     }
 
+    void StartWatch(std::chrono::milliseconds report_after) {
+        watch = texture::FolderWatch::Start(
+            catalog.dir(), {.changed = [this] { Reload(); },
+                            .timed = [this] { matcher->Post([this] { ReportUnused(nullptr); }, 0, kWait); },
+                            .timed_after = report_after});
+    }
+
+    void Reload() {
+        texture::CatalogChange change = catalog.Rescan();
+        if (change.empty()) return;
+        std::fprintf(stderr, "  [texture] textures folder changed: %zu added, %zu changed, %zu removed\n",
+                     change.added.size(), change.changed.size(), change.removed.size());
+        matcher->Post([this, change = std::move(change)] { Rematch(change); }, 0, kWait);
+    }
+
+    void Track(const std::shared_ptr<TextureOverrideSession::State>& state) {
+        const std::lock_guard guard(live_lock);
+        live.push_back(state);
+        if (live.size() < live_prune_at) return;
+        std::erase_if(live, [](const auto& each) { return each.expired(); });
+        live_prune_at = std::max<std::size_t>(64, live.size() * 2);
+    }
+
+    // These run on the matcher thread, the only one that shows or hides a replacement.
+    std::vector<std::shared_ptr<TextureOverrideSession::State>> Live();
+    void Rematch(const texture::CatalogChange& change);
+    void ReportUnused(const std::vector<OverrideKey>* only);
+
     void StartPrefetch() {
         prefetch_done = false;
         prefetcher = std::jthread([this](std::stop_token stop) { Prefetch(stop); });
     }
 
     void Prefetch(const std::stop_token& stop) {
-        pthread_setname_np(pthread_self(), "nightcap-prefetch");
+        pthread_setname_np(pthread_self(), "tex-prefetch");
         setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 10);
         const std::uint64_t start = NowNs();
         std::size_t done = 0;
@@ -121,6 +154,9 @@ struct TextureOverrides::Engine {
     texture::DumpWorker dumps;
     std::mutex overflow_lock;
     std::deque<Deferred> overflow;
+    std::mutex live_lock;
+    std::vector<std::weak_ptr<TextureOverrideSession::State>> live;
+    std::size_t live_prune_at = 64;
     std::optional<texture::BackgroundWorker> matcher;
     const std::int64_t wait_per_frame;
     std::atomic<std::int64_t> frame_budget_ns;
@@ -130,6 +166,9 @@ struct TextureOverrides::Engine {
     std::condition_variable prefetch_cv;
     bool prefetch_done = true;
     std::jthread prefetcher;
+    std::unique_ptr<texture::FolderWatch> watch;
+
+    static constexpr auto kWait = texture::BackgroundWorker::WhenFull::kWait;
 };
 
 struct TextureOverrideSession::State : std::enable_shared_from_this<TextureOverrideSession::State> {
@@ -144,6 +183,7 @@ struct TextureOverrideSession::State : std::enable_shared_from_this<TextureOverr
     std::mutex lock;
     std::condition_variable ready;
     std::optional<OverrideKey> shown;
+    std::optional<OverrideKey> last;
 
     bool Current(std::uint64_t generation) const {
         return !detached.load(std::memory_order_acquire) && latest.load(std::memory_order_acquire) == generation;
@@ -160,9 +200,16 @@ struct TextureOverrideSession::State : std::enable_shared_from_this<TextureOverr
 
     void Process(const LevelSnapshot& level, std::uint64_t generation, std::uint64_t uploaded_ns) {
         Match(level, generation, uploaded_ns);
+        Finish(generation);
+    }
+
+    // Only forward: a late older job must not mark a newer upload pending again.
+    void Finish(std::uint64_t generation) {
         {
             const std::lock_guard guard(lock);
-            finished.store(generation, std::memory_order_release);
+            if (finished.load(std::memory_order_relaxed) < generation) {
+                finished.store(generation, std::memory_order_release);
+            }
         }
         ready.notify_all();
     }
@@ -175,24 +222,107 @@ struct TextureOverrideSession::State : std::enable_shared_from_this<TextureOverr
         const OverrideKey key{hash, shape.width, shape.height};
         engine->dumps.Submit(key, shape.layout, level);
         if (target == nullptr || !Current(generation)) return;
-        const std::filesystem::path* path = engine->catalog.Find(key);
-        if (path == nullptr) return Hide();
-        if (shown == key) return;
+        last = key;
+        Apply(key, generation, uploaded_ns);
+    }
+
+    // After the folder changed: show what now matches the texture's last upload.
+    void Rematch(const std::set<OverrideKey>& changed) {
+        if (target == nullptr || !last || detached.load(std::memory_order_acquire)) return;
+        Apply(*last, std::nullopt, 0, changed.contains(*last));
+    }
+
+    // `reload`: the file behind `key` changed, so a shown copy is stale and a failed reload hides it.
+    void Apply(const OverrideKey& key, std::optional<std::uint64_t> generation, std::uint64_t uploaded_ns,
+               bool reload = false) {
+        const std::optional<std::filesystem::path> path = engine->catalog.Find(key);
+        if (!path) return Hide();
+        if (shown == key && !reload) return;
         const texture::Catalog::Chain chain = engine->catalog.Load(key);
         if (chain == nullptr || chain->empty()) return Hide();
         const std::size_t levels = std::min<std::size_t>(ReplacementLevels(shape, chain->front()), chain->size());
         const Replacement replacement{key, *path, chain, std::span<const RgbaImage>(*chain).first(levels)};
-        if (!Current(generation)) return;
+        if (generation ? !Current(*generation) : detached.load(std::memory_order_acquire)) return;
         if (const Result<void> shown_now = target->Show(replacement); !shown_now) {
             std::fprintf(stderr, "  [texture] override skipped: %s: %s\n", path->c_str(),
                          shown_now.error().message.c_str());
             return Hide();
         }
         shown = key;
+        if (!generation) {
+            std::fprintf(stderr, "  [texture] override applied: %s on a %ux%u texture already loaded\n", path->c_str(),
+                         shape.width, shape.height);
+            return;
+        }
         std::fprintf(stderr, "  [texture] override applied: %s on a %ux%u texture, %.1f ms after its upload\n",
                      path->c_str(), shape.width, shape.height, static_cast<double>(NowNs() - uploaded_ns) / 1e6);
     }
 };
+
+std::vector<std::shared_ptr<TextureOverrideSession::State>> TextureOverrides::Engine::Live() {
+    std::vector<std::shared_ptr<TextureOverrideSession::State>> states;
+    const std::lock_guard guard(live_lock);
+    std::erase_if(live, [&](const auto& each) {
+        std::shared_ptr<TextureOverrideSession::State> state = each.lock();
+        if (state == nullptr || state->detached.load(std::memory_order_acquire)) return true;
+        states.push_back(std::move(state));
+        return false;
+    });
+    return states;
+}
+
+void TextureOverrides::Engine::Rematch(const texture::CatalogChange& change) {
+    const std::set<OverrideKey> changed(change.changed.begin(), change.changed.end());
+    for (const auto& state : Live()) state->Rematch(changed);
+    std::vector<OverrideKey> touched = change.added;
+    touched.insert(touched.end(), change.changed.begin(), change.changed.end());
+    if (!touched.empty()) ReportUnused(&touched);
+}
+
+// Says, per file, why nothing shows it; `only` limits it to the files that just changed.
+void TextureOverrides::Engine::ReportUnused(const std::vector<OverrideKey>* only) {
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> loaded;
+    std::set<OverrideKey> uploaded;
+    std::map<OverrideKey, std::size_t> showing;
+    for (const auto& state : Live()) {
+        if (state->last) {
+            ++loaded[{state->last->width, state->last->height}];
+            uploaded.insert(*state->last);
+        }
+        if (state->shown) ++showing[*state->shown];
+    }
+    const std::vector<OverrideKey> keys = only != nullptr ? *only : catalog.keys();
+    std::size_t unused = 0;
+    for (const OverrideKey& key : keys) {
+        const std::optional<std::filesystem::path> path = catalog.Find(key);
+        if (!path) continue;
+        if (const auto in_use = showing.find(key); in_use != showing.end()) {
+            if (only != nullptr) {
+                std::fprintf(stderr, "  [texture] %s shows on %zu textures\n", path->c_str(), in_use->second);
+            }
+            continue;
+        }
+        ++unused;
+        const std::size_t same_size = loaded[{key.width, key.height}];
+        if (catalog.Unreadable(key)) {
+            std::fprintf(stderr, "  [texture] unused: %s cannot be read as a PNG\n", path->c_str());
+        } else if (uploaded.contains(key)) {
+            std::fprintf(stderr, "  [texture] unused: %s matches a loaded texture that could not take it\n",
+                         path->c_str());
+        } else if (same_size == 0) {
+            std::fprintf(stderr,
+                         "  [texture] unused: %s: no %ux%u texture is loaded. The name must keep the size of the "
+                         "original texture, even when the image is larger\n",
+                         path->c_str(), key.width, key.height);
+        } else {
+            std::fprintf(stderr,
+                         "  [texture] unused: %s: %zu %ux%u textures are loaded, none with hash %s. It may load "
+                         "later or in another place\n",
+                         path->c_str(), same_size, key.width, key.height, texture::HashName(key.hash).c_str());
+        }
+    }
+    if (only == nullptr && unused == 0) std::fprintf(stderr, "  [texture] all %zu overrides show\n", keys.size());
+}
 
 TextureOverrides::TextureOverrides(const std::filesystem::path& override_dir, const std::filesystem::path& dump_dir,
                                    TextureOverrideOptions options)
@@ -201,10 +331,12 @@ TextureOverrides::TextureOverrides(const std::filesystem::path& override_dir, co
         std::fprintf(stderr, "  [texture] %zu overrides; decoded images cached up to %zu MiB\n",
                      engine_->catalog.size(), options.decode_cache_bytes >> 20);
         if (options.prefetch) engine_->StartPrefetch();
+        if (options.watch) engine_->StartWatch(options.unused_report_after);
     }
 }
 
 TextureOverrides::~TextureOverrides() {
+    engine_->watch.reset();
     const std::lock_guard guard(engine_->overflow_lock);
     engine_->overflow.clear();
 }
@@ -222,6 +354,7 @@ std::unique_ptr<TextureOverrideSession> TextureOverrides::Attach(const TextureSh
     state->shape = shape;
     state->matchable = named && target != nullptr;
     state->target = std::move(target);
+    if (engine_->watch != nullptr && state->target != nullptr) engine_->Track(state);
     return std::unique_ptr<TextureOverrideSession>(new TextureOverrideSession(std::move(state)));
 }
 

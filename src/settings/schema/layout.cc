@@ -284,7 +284,12 @@ constexpr Group kAppearance[] = {
      GroupKind::kSurface},
     {"launcher_text", "Text", "The size of the launcher's text and controls", kTextSizeRows}};
 constexpr Group kMods[] = {
-    {"font", "Font", "One font for Roblox's menus and games", kFontRows, {}, GroupKind::kFont},
+    {"font",
+     "Font",
+     "One font for Roblox's menus and games. Applies the next time Nightcap starts",
+     kFontRows,
+     {},
+     GroupKind::kFont},
     {"cursors",
      "Cursors",
      "Click one to pick a PNG. Applies the next time Nightcap starts",

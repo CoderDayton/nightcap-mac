@@ -68,7 +68,7 @@ absolute paths; a relative one is ignored with a log line.
 | `~/.local/share/nightcap/mods/files/` | your own files, laid out like the client's `Resources` folder, read in place of Roblox's (`NIGHTCAP_ASSET_OVERLAY_DIR`) |
 | `~/.local/share/nightcap/mods/font/` | the font picked in Settings |
 | `~/.local/share/nightcap/mods/pickers/<slot>/` | the cursor or character sound picked in Settings for that slot; read in place of Roblox's file at launch, never copied into the client |
-| `~/.local/share/nightcap/mods/textures/` | texture overrides (`NIGHTCAP_TEXTURE_OVERRIDE_DIR`) |
+| `~/.local/share/nightcap/mods/textures/` | texture overrides (`NIGHTCAP_TEXTURE_OVERRIDE_DIR`); when it holds one at launch, added, edited and removed files apply during play. A new size applies to textures loaded after it is added. Two minutes in, and after each change, the log says why each unused file shows nowhere |
 | `~/.local/share/nightcap/auth/`, `keychain`, `webview/` | sign-in cookies, keychain items, the web view's storage |
 | `~/.local/state/nightcap/logs/latest.log`, `logs/sessions/` | session logs; the newest 20 are kept, each capped at 64 MiB |
 | `~/.local/state/nightcap/logs/update-canary/` | logs of the last 10 test launches |
@@ -77,7 +77,7 @@ absolute paths; a relative one is ignored with a log line.
 | `~/.local/state/nightcap/servers.json` | the servers you played on, newest first, for Home and Servers, with how you joined each and a private server's link or access code so Rejoin can repeat the join, and the server's location when Server location found it (mode 0600; `launcher.server_history` entries) |
 | `~/.local/state/nightcap/play_time.json` | time in game per place and when it was last played, for Servers (mode 0600; the 500 most recently played places; `launcher.play_time`) |
 | `~/.local/state/nightcap/app-menu-asked` | written once the AppImage has asked about the app menu, so it asks only once |
-| `~/.cache/nightcap/` | update downloads, `ca-bundle/cacert.pem` (the CAs handed to Roblox), `font_overlay/` (the client fonts rebuilt for your font at each launch), `geo.json` (server locations) |
+| `~/.cache/nightcap/` | update downloads, `ca-bundle/cacert.pem` (the CAs handed to Roblox), `font_overlay/` (the client fonts made for your font, rebuilt only when the font or the client changes), `geo.json` (server locations) |
 | `~/Library/Roblox`, `~/Library/Logs/Roblox` | the client's own data and logs, under your real `$HOME` |
 
 ## config.yaml
