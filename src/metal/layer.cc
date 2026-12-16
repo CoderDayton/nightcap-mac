@@ -410,9 +410,9 @@ bool Layer::IsLive(std::uint64_t generation) {
     return swapchain_ != nullptr && generation == swapchain_->generation();
 }
 
-void Layer::Waited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value) {
+void Layer::Waited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value, std::weak_ptr<const void> owner) {
     const std::lock_guard guard(lock_);
-    if (swapchain_ != nullptr) swapchain_->NoteWaited(acquired, timeline, value);
+    if (swapchain_ != nullptr) swapchain_->NoteWaited(acquired, timeline, value, std::move(owner));
 }
 
 Result<void> Layer::Present(const Drawable& drawable) {

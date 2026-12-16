@@ -10,6 +10,8 @@ This file lists Nightcap Mac's releases.
   Vulkan, instead of rendering the game on the CPU.
 - **No crash on CPU rendering:** the game no longer crashes at startup when the system's software Vulkan driver
   (llvmpipe) uses a different LLVM version than Nightcap, as happened with the AppImage.
+- **Signing in and switching accounts no longer crash:** the game crashed inside the graphics driver when Roblox
+  restarted its app after a sign-in or account switch, and the new sign-in could be lost with it.
 
 ### Launcher
 
