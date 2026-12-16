@@ -178,6 +178,7 @@ public:
     const std::optional<LauncherReopen>& reopen_request() const { return reopen_request_; }
     Desktop* desktop() const { return desktop_; }
     Worker* worker() { return &worker_; }
+    Worker* network_worker() { return &network_worker_; }
     QString status() const { return status_; }
     bool statusUndo() const { return status_undo_; }
     int statusSerial() const { return status_serial_; }
@@ -226,6 +227,8 @@ private:
 
     BackendOptions options_;
     Worker worker_;
+    // Update checks wait on the network; on worker_ they held up every page's local loads.
+    Worker network_worker_;
     Desktop* desktop_;
     ConfigController* config_;
     RecordList* pages_;
