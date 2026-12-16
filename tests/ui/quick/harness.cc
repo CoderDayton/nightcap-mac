@@ -6,6 +6,8 @@
 #include <QAccessible>
 #include <QImage>
 #include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlIncubationController>
 #include <QTest>
 
 #include "nightcap/session/server_history.h"
@@ -93,6 +95,10 @@ QString Harness::nameOf(QQuickItem* item) const {
 void Harness::settle() const {
     (void)QTest::qWaitFor([this] { return backend_->fflags()->ready(); }, 10000);
     QTest::qWait(50);
+    // A list builds rows past its edge over several frames, attached before their bindings run.
+    QQmlIncubationController* incubation = qobject_cast<QQmlEngine*>(parent())->incubationController();
+    if (incubation != nullptr)
+        (void)QTest::qWaitFor([incubation] { return incubation->incubatingObjectCount() == 0; }, 5000);
 }
 
 void Harness::allowDesktopBlur(bool allowed) {
