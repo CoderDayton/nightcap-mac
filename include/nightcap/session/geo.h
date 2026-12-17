@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "nightcap/base/result.h"
 #include "nightcap/session/game_server.h"
@@ -27,6 +28,23 @@ std::string SanitizePlace(std::string_view text, std::size_t longest = kLongestP
 std::string ParseIpInfoPlace(std::string_view json);
 std::string GeoKey(const Endpoint& server);
 std::string IpInfoUrl(const Endpoint& server);
+
+// The community list of Roblox server blocks, matched locally so no address leaves the machine.
+inline constexpr std::string_view kServerListUrl =
+    "https://raw.githubusercontent.com/Maneetbal/roblox-server-locations/main/database.json";
+inline constexpr std::size_t kLongestServerList = 4U << 20;
+inline constexpr std::size_t kMostServerRanges = 50000;
+
+struct ServerRange {
+    std::uint32_t network = 0;  // Host byte order.
+    int prefix = 0;
+    std::string place;
+};
+
+// Accepts a JSON array of {cdir|cidr, city, country} objects, or the same objects one after another.
+std::vector<ServerRange> ParseServerList(std::string_view text);
+std::string FindServerPlace(const std::vector<ServerRange>& ranges, const Endpoint& server);
+std::string CountryCode(std::string_view country);
 
 class GeoCache {
 public:
@@ -50,6 +68,31 @@ private:
     std::map<std::string, Entry, std::less<>> entries_;
 };
 
+using GeoFetch = std::function<Result<std::string>(const std::string& url, const std::atomic<bool>& cancel)>;
+
+// Downloads the list at most once a week and keeps the last copy when a download fails.
+class ServerLocationList {
+public:
+    static constexpr std::int64_t kRefreshSeconds = 7 * 24 * 3600;
+    static constexpr std::int64_t kRetrySeconds = 3600;
+
+    explicit ServerLocationList(std::filesystem::path file = {});
+
+    std::string Find(const Endpoint& server, std::int64_t now_s, const GeoFetch& fetch,
+                     const std::atomic<bool>& cancel);
+    std::size_t size() const { return ranges_.size(); }
+
+private:
+    void Load();
+    void Refresh(std::int64_t now_s, const GeoFetch& fetch, const std::atomic<bool>& cancel);
+
+    std::filesystem::path file_;
+    bool loaded_ = false;
+    std::int64_t fetched_at_ = 0;
+    std::int64_t tried_at_ = 0;
+    std::vector<ServerRange> ranges_;
+};
+
 struct GeoResult {
     std::uint64_t generation = 0;
     Endpoint server;
@@ -58,7 +101,6 @@ struct GeoResult {
     bool cached = false;
 };
 
-using GeoFetch = std::function<Result<std::string>(const std::string& url, const std::atomic<bool>& cancel)>;
 using GeoDone = std::function<void(const GeoResult&)>;
 using WallClock = std::function<std::int64_t()>;
 
@@ -79,6 +121,7 @@ private:
     GeoDone done_;
     WallClock wall_clock_;
     GeoCache cache_;
+    ServerLocationList servers_;
     std::mutex lock_;
     std::condition_variable wake_;
     std::optional<std::pair<std::uint64_t, Endpoint>> pending_;

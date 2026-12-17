@@ -22,6 +22,14 @@ This file lists Nightcap Mac's releases.
 - **Texture packs update while you play:** added and edited PNGs show without a restart, and the log says why a
   file shows nowhere. Font, Cursors and Sounds open their folder, and Sounds can reset every sound at once.
 
+### Overlay
+
+- **Server location shows after you leave a game:** the overlay named the region only for the games before your
+  first leave; every game you joined after that showed none.
+- **Server locations from a community list:** servers are named from a list of Roblox server blocks downloaded
+  once a week, and ipinfo.io is asked only about servers not on it. A server nobody has placed no longer shows
+  as San Mateo.
+
 ## 0.2.3 - 2026-12-15
 
 ### Roblox

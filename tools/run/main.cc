@@ -751,7 +751,9 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
         options.font_folder = bundle / "Contents/Resources/content/fonts";
         options.geo_cache_file = paths.cache_root() / "geo.json";
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
-        auto http = std::make_shared<nightcap::network::HttpClient>(http_options(settings, paths));
+        nightcap::network::HttpOptions geo_http = http_options(settings, paths);
+        geo_http.body_limit = nightcap::session::kLongestServerList;
+        auto http = std::make_shared<nightcap::network::HttpClient>(std::move(geo_http));
         options.fetch = [http](const std::string& url,
                                const std::atomic<bool>& cancel) -> nightcap::Result<std::string> {
             nightcap::network::HttpResult got = http->Get(url, &cancel);
