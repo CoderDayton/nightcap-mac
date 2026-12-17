@@ -2,6 +2,15 @@
   "schema_version": 1,
   "profiles": [
     {
+      "version_name": "0.751.0.7511587",
+      "client_version": "version-946bb971ab374656",
+      "macho_uuid": "ecae42e9942a3d2699afe924d52bc5ee",
+      "executable_sha256": "acd797aef46240fa4a7818dd925a1b91c6ec69e714dbccbfec0658b8ed8b4699",
+      "status": "supported",
+      "default_allowed": true,
+      "reason": "Adds no imports Nightcap lacks over 0.750; installs through the update test launch and plays."
+    },
+    {
       "version_name": "0.750.0.7502041",
       "client_version": "version-9dfb6a41b3924b16",
       "macho_uuid": "98d2c4e692fd39d1a917e1590a4e084b",
