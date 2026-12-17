@@ -28,6 +28,67 @@ TEST(Geo, NamesThePlaceByCityAndCountry) {
     EXPECT_EQ(ParseIpInfoPlace(R"({"city":7,"country":"US"})"), "US");
     EXPECT_EQ(ParseIpInfoPlace(R"(["Ashburn"])"), "");
     EXPECT_EQ(ParseIpInfoPlace("not json"), "");
+    EXPECT_EQ(ParseIpInfoPlace(R"({"city":"San Mateo","country":"US","org":"AS22697 Roblox"})"), "");
+    EXPECT_EQ(ParseIpInfoPlace(R"({"city":"San Mateo","country":"US","org":"AS7922 Comcast"})"), "San Mateo, US");
+}
+
+TEST(Geo, ReadsTheCommunityServerListInItsPublishedForm) {
+    const std::vector<ServerRange> ranges =
+        ParseServerList(R"({"cdir":"128.116.0.0/17","city":"Sydney","country":"Australia"})"
+                        R"({"cdir":"128.116.50.0/24","city":"Somewhere","country":"Nowhere"})"
+                        R"({"cdir":"0.0.0.0/0","city":"Everywhere","country":"Japan"})"
+                        R"({"cdir":"2001:db8::/32","city":"Six","country":"Japan"})"
+                        R"({"cdir":"128.116.60.7/24","city":"","region":"Buenos Aires","country":"Argentina"})"
+                        R"({"cdir":"128.116.70.0/24","city":"Line\nBreak {}","country":"Japan"})"
+                        R"({ broken })");
+    ASSERT_EQ(ranges.size(), 4U);
+    EXPECT_EQ(FindServerPlace(ranges, *ParseEndpoint("128.116.33.33", 1)), "Sydney, AU");
+    EXPECT_EQ(FindServerPlace(ranges, *ParseEndpoint("128.116.50.33", 1)), "Somewhere, Nowhere");
+    EXPECT_EQ(FindServerPlace(ranges, *ParseEndpoint("128.116.60.33", 1)), "Buenos Aires, AR");
+    EXPECT_EQ(FindServerPlace(ranges, *ParseEndpoint("128.116.70.33", 1)), "LineBreak {}, JP");
+    EXPECT_EQ(FindServerPlace(ranges, *ParseEndpoint("128.116.200.1", 1)), "");
+    EXPECT_EQ(FindServerPlace(ranges, *ParseEndpoint("2001:db8::1", 1)), "");
+    const std::vector<ServerRange> array =
+        ParseServerList(R"([{"cidr":"10.1.0.0/16","city":"Tokyo","country":"Japan"}])");
+    ASSERT_EQ(array.size(), 1U);
+    EXPECT_EQ(FindServerPlace(array, *ParseEndpoint("10.1.2.3", 1)), "Tokyo, JP");
+}
+
+TEST(Geo, ServerListDownloadsWeeklyAndKeepsTheLastCopy) {
+    test_support::ScratchDir scratch;
+    const std::filesystem::path file = scratch.path() / "cache/nightcap/server-locations.json";
+    const Endpoint server = *ParseEndpoint("128.116.2.33", 1);
+    const std::atomic<bool> cancel{false};
+    int fetches = 0;
+    std::string city = "Ashburn";
+    bool online = true;
+    const GeoFetch fetch = [&](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+        ++fetches;
+        EXPECT_EQ(url, kServerListUrl);
+        if (!online) return fail("offline");
+        return R"({"cdir":"128.116.2.0/24","city":")" + city + R"(","country":"United States"})";
+    };
+
+    ServerLocationList list(file);
+    EXPECT_EQ(list.Find(server, 1000, fetch, cancel), "Ashburn, US");
+    EXPECT_EQ(list.Find(server, 1000 + 6 * kDay, fetch, cancel), "Ashburn, US");
+    EXPECT_EQ(fetches, 1);
+
+    online = false;
+    ServerLocationList reread(file);
+    EXPECT_EQ(reread.Find(server, 1000 + kDay, fetch, cancel), "Ashburn, US");
+    EXPECT_EQ(fetches, 1);
+    EXPECT_EQ(reread.Find(server, 1000 + 8 * kDay, fetch, cancel), "Ashburn, US");
+    EXPECT_EQ(reread.Find(server, 1000 + 8 * kDay + 60, fetch, cancel), "Ashburn, US");
+    EXPECT_EQ(fetches, 2);
+
+    online = true;
+    city = "Dallas";
+    EXPECT_EQ(reread.Find(server, 1000 + 8 * kDay + 3600, fetch, cancel), "Dallas, US");
+    EXPECT_EQ(fetches, 3);
+    ServerLocationList offline_start({});
+    online = false;
+    EXPECT_EQ(offline_start.Find(server, 1000, fetch, cancel), "");
 }
 
 TEST(Geo, CapsAndCleansRemoteText) {
@@ -124,6 +185,7 @@ TEST(GeoLookup, LooksUpOnceAndAnswersRepeatsFromTheCache) {
     std::atomic<int> fetches{0};
     GeoLookup lookup(
         [&](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+            if (url == kServerListUrl) return fail("offline");
             ++fetches;
             EXPECT_EQ(url, "https://ipinfo.io/128.116.2.33/json");
             return std::string(R"({"city":"Ashburn","country":"US"})");
@@ -162,6 +224,50 @@ TEST(GeoLookup, ANewerJoinCancelsTheOlderLookup) {
     ASSERT_EQ(got.size(), 1U);
     EXPECT_EQ(got[0].generation, 2U);
     EXPECT_EQ(got[0].place, "Paris, FR");
+}
+
+TEST(GeoLookup, LooksUpTheNextGameAfterALeaveDroppedTwice) {
+    Results results;
+    GeoLookup lookup(
+        [](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
+            return std::string(R"({"city":"London","country":"GB"})");
+        },
+        {}, [&](const GeoResult& result) { results.Add(result); });
+    lookup.Request(1, *ParseEndpoint("128.116.2.33", 5));
+    ASSERT_EQ(results.WaitFor(1).size(), 1U);
+    lookup.Drop();
+    lookup.Drop();
+    lookup.Request(2, *ParseEndpoint("128.116.30.33", 5));
+    const std::vector<GeoResult> got = results.WaitFor(2);
+    ASSERT_EQ(got.size(), 2U);
+    EXPECT_EQ(got[1].generation, 2U);
+    EXPECT_EQ(got[1].place, "London, GB");
+}
+
+TEST(GeoLookup, NamesListedServersWithoutAskingIpInfo) {
+    test_support::ScratchDir scratch;
+    Results results;
+    std::vector<std::string> urls;
+    std::mutex urls_lock;
+    GeoLookup lookup(
+        [&](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+            const std::lock_guard guard(urls_lock);
+            urls.push_back(url);
+            if (url == kServerListUrl) {
+                return std::string(R"({"cdir":"128.116.33.0/24","city":"Manila","country":"Philippines"})");
+            }
+            return std::string(R"({"city":"San Mateo","country":"US","org":"AS22697 Roblox"})");
+        },
+        scratch.path() / "geo.json", [&](const GeoResult& result) { results.Add(result); }, [] { return 1000; });
+    lookup.Request(1, *ParseEndpoint("128.116.33.33", 5));
+    ASSERT_EQ(results.WaitFor(1).size(), 1U);
+    lookup.Request(2, *ParseEndpoint("128.116.114.33", 5));
+    const std::vector<GeoResult> got = results.WaitFor(2);
+    ASSERT_EQ(got.size(), 2U);
+    EXPECT_EQ(got[0].place, "Manila, PH");
+    EXPECT_EQ(got[1].place, "");
+    const std::lock_guard guard(urls_lock);
+    EXPECT_EQ(urls, (std::vector<std::string>{std::string(kServerListUrl), "https://ipinfo.io/128.116.114.33/json"}));
 }
 
 TEST(GeoLookup, ReportsWhyALookupFailed) {

@@ -41,10 +41,13 @@ What Nightcap stores and what it connects to.
   browser, then looks up the game on Roblox's public website without it. Both go
   through your configured proxy. The sign-in is read for that request only and
   is sent to no other host.
-- **Server location** in the overlay is off by default. When on, it looks up
-  the server's city with `ipinfo.io`, through your configured proxy. Results
-  are cached on disk by /24 network for 7 days, so a server seen recently is
-  not looked up again, and logs show addresses only to /24 (`203.0.113.x`).
+- **Server location** in the overlay is off by default. When on, it downloads
+  a community list of Roblox servers from GitHub once a week and finds the
+  server in it, so no address is sent. For a server not on the list, it looks
+  up the city with `ipinfo.io`. Both go through your configured proxy.
+  `ipinfo.io` results are cached on disk by /24 network for 7 days, so a
+  server seen recently is not looked up again, and logs show addresses only
+  to /24 (`203.0.113.x`).
 - **Ping** in the overlay is off by default. When on, it sends one STUN request
   a second to Roblox's STUN server beside the game server you are connected
   to, directly rather than through the proxy, as the game's own traffic goes.

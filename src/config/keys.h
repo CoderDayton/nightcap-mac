@@ -370,7 +370,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "How far a controller stick moves, 0 to 50 percent, before it counts. For\nsticks that drift; Roblox's own "
      "deadzone still applies (default: 0)."},
     {"overlay.location", "false", false,
-     "After joining, show where the server is. This looks the server up on\nipinfo.io (default: false)."},
+     "After joining, show where the server is. This downloads a community list of\nRoblox servers and asks ipinfo.io "
+     "about servers not on it (default: false)."},
     {"overlay.location_offset", "12", false, "Distance of that popup from the top, 0 to 200 pixels (default: 12)."},
     {"overlay.fps", "false", false, "Show the frame rate (default: false)."},
     {"overlay.ping", "false", false, "Show the ping (default: false)."},
