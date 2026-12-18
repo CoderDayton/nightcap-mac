@@ -39,7 +39,7 @@ using webview::EventKind;
 using webview::SignIn;
 
 struct Browser {
-    std::vector<std::string> loads, scripts, cookies, page_cookies, history, decisions;
+    std::vector<std::string> loads, scripts, cookies, page_cookies, history, decisions, window;
     std::vector<bool> host_decides;
     std::vector<webview::Start> starts;
     std::vector<Event> events;
@@ -76,6 +76,9 @@ public:
             b.decisions.push_back(std::to_string(control.decision.id) + (control.decision.allow ? ":1" : ":0"));
             break;
         case ControlOp::kSetNavigationPolicy: b.host_decides.push_back(control.flag); break;
+        case ControlOp::kShowWindow: b.window.push_back(control.flag ? "show" : "hide"); break;
+        case ControlOp::kStopLoading: b.window.push_back("stop"); break;
+        case ControlOp::kSetParent: b.window.push_back("parent " + control.parent.handle); break;
         }
         return true;
     }
@@ -133,8 +136,8 @@ void on_policy(Id, Sel, Id, Id action, const void* handler) {
 struct Seen {
     int finished = 0, committed = 0, failed = 0, failed_committed = 0, closed = 0, cookies = -1, observed = 0,
         terminated = 0;
-    bool back_at_finish = false;
-    std::string command, cookie_value;
+    bool back_at_finish = false, main_frame = false;
+    std::string command, cookie_value, origin;
 } g_seen;
 std::vector<std::string> g_browsed;
 
@@ -149,6 +152,17 @@ void on_observe(Id, Sel, Id key, Id, Id, void*) { g_seen.observed += fnd::utf8_o
 void on_close(Id, Sel, Id) { g_seen.closed++; }
 void on_terminated(Id, Sel, Id) { g_seen.terminated++; }
 void on_message(Id, Sel, Id, Id message) {
+    if (fnd::utf8_of(msg(message, "name")) == "RobloxAdPlayer") {
+        Id frame = msg(message, "frameInfo");
+        Id origin = frame != nullptr ? msg(frame, "securityOrigin") : nullptr;
+        g_seen.command = fnd::utf8_of(msg(message, "body"));
+        if (origin != nullptr) {
+            g_seen.origin = fnd::utf8_of(msg(origin, "protocol")) + "://" + fnd::utf8_of(msg(origin, "host")) + ":" +
+                            std::to_string(msg<std::int64_t>(origin, "port"));
+            g_seen.main_frame = msg<signed char>(frame, "isMainFrame") != 0;
+        }
+        return;
+    }
     Id command = msg(msg(message, "body"), "objectForKey:", fnd::string_utf8("command"));
     g_seen.command = command != nullptr ? fnd::utf8_of(command) : "<none>";
 }
@@ -206,7 +220,10 @@ protected:
         });
         pool_ = make("NSAutoreleasePool");
     }
-    void TearDown() override { msg<void>(pool_, "drain"); }
+    void TearDown() override {
+        nightcap::darwin::set_inert_ads(false);
+        msg<void>(pool_, "drain");
+    }
 
     static Id cls(const char* name) { return fnd::as_id(objc::class_named(name)); }
     static Id make(const char* name) { return msg(msg(cls(name), "alloc"), "init"); }
@@ -383,6 +400,107 @@ TEST_F(DarwinWebKit, APageOpensWithTheSignInAndReportsBack) {
     msg<void>(msg(configuration, "userContentController"),
               "removeScriptMessageHandlerForName:", fnd::string_utf8("RobloxWKHybrid"));
     objc::release(view);
+    objc::release(configuration);
+    objc::release(delegate);
+}
+
+TEST_F(DarwinWebKit, AnAdPageKeepsNothingAndPostsBackItsOrigin) {
+    // What MacAdPlayer sets up before it loads the ad.
+    Id configuration = make("WKWebViewConfiguration");
+    Id store = msg(cls("WKWebsiteDataStore"), "nonPersistentDataStore");
+    ASSERT_NE(store, nullptr);
+    EXPECT_NE(store, msg(cls("WKWebsiteDataStore"), "defaultDataStore"));
+    EXPECT_EQ(msg<signed char>(store, "isPersistent"), 0);
+    msg<void>(configuration, "setWebsiteDataStore:", store);
+    EXPECT_EQ(msg(configuration, "websiteDataStore"), store);
+    Id preferences = msg(configuration, "preferences");
+    msg<void>(preferences, "setJavaScriptCanOpenWindowsAutomatically:", static_cast<signed char>(0));
+    EXPECT_EQ(msg<signed char>(preferences, "javaScriptCanOpenWindowsAutomatically"), 0);
+    msg<void>(configuration, "setMediaTypesRequiringUserActionForPlayback:", std::uint64_t{0});
+    EXPECT_EQ(msg<std::uint64_t>(configuration, "mediaTypesRequiringUserActionForPlayback"), 0u);
+    Id delegate = make("NightcapTestWebDelegate");
+    msg<void>(msg(configuration, "userContentController"), "addScriptMessageHandler:name:", delegate,
+              fnd::string_utf8("RobloxAdPlayer"));
+
+    Id cookies = msg(msg(cls("WKWebsiteDataStore"), "defaultDataStore"), "httpCookieStore");
+    msg<void>(cookies, "setCookie:completionHandler:",
+              msg(cls("NSHTTPCookie"), "cookieWithProperties:",
+                  fnd::dictionary_from(
+                      {{fnd::string_utf8("Name"), fnd::string_utf8(".ROBLOSECURITY")},
+                       {fnd::string_utf8("Value"), fnd::string_utf8("kept")},
+                       {fnd::string_utf8("Domain"), fnd::string_utf8(".roblox.com")},
+                       {fnd::string_utf8("Path"), fnd::string_utf8("/")}})),
+              static_cast<const void*>(nullptr));
+
+    Id view = msg<Id, ak::Rect, Id>(msg(cls("WKWebView"), "alloc"),
+                                    "initWithFrame:configuration:", ak::Rect{{0, 0}, {1280, 720}}, configuration);
+    msg<void>(view, "setAllowsLinkPreview:", static_cast<signed char>(0));
+    EXPECT_EQ(msg<signed char>(view, "allowsLinkPreview"), 0);
+    msg(view, "loadRequest:", request("https://rewarded-video.roblox.com/"));
+    ASSERT_EQ(browser_->starts.size(), 1u);
+    const webview::Start& ad = browser_->starts[0];
+    EXPECT_TRUE(ad.private_data);
+    EXPECT_TRUE(ad.autoplay);
+    EXPECT_TRUE(ad.ad_messages);
+    EXPECT_FALSE(ad.hidden) << "not in a window yet";
+    EXPECT_EQ(ad.sign_in, SignIn::kRetain) << "the ad page never gets the sign-in";
+    EXPECT_TRUE(ad.page_cookies.empty());
+
+    browser_->events = {
+        {.kind = EventKind::kReady},
+        {.kind = EventKind::kSignedOut},
+        {.kind = EventKind::kAdMessage, .text = R"({"type":"ready"})"}};
+    webkit::pump();
+    EXPECT_EQ(g_seen.command, R"({"type":"ready"})");
+    EXPECT_EQ(g_seen.origin, "https://rewarded-video.roblox.com:0");
+    EXPECT_TRUE(g_seen.main_frame);
+
+    msg(view, "stopLoading");
+    EXPECT_EQ(browser_->window, std::vector<std::string>{"stop"});
+
+    // The sign-out the private page saw leaves the client signed in.
+    Id signed_in = msg<Id, ak::Rect>(msg(cls("WKWebView"), "alloc"), "initWithFrame:", ak::Rect{{0, 0}, {800, 600}});
+    msg(signed_in, "loadRequest:", request("https://www.roblox.com/home"));
+    ASSERT_EQ(browser_->starts.size(), 2u);
+    EXPECT_EQ(browser_->starts[1].sign_in, SignIn::kSet);
+    EXPECT_EQ(browser_->starts[1].sign_in_value, "kept");
+    EXPECT_FALSE(browser_->starts[1].private_data);
+    EXPECT_FALSE(browser_->starts[1].ad_messages);
+
+    objc::release(view);
+    objc::release(signed_in);
+    objc::release(configuration);
+    objc::release(delegate);
+}
+
+TEST_F(DarwinWebKit, InertAdsOpenNothingAndAnswerTheClient) {
+    nightcap::darwin::set_inert_ads(true);
+    Id configuration = make("WKWebViewConfiguration");
+    Id delegate = make("NightcapTestWebDelegate");
+    msg<void>(msg(configuration, "userContentController"), "addScriptMessageHandler:name:", delegate,
+              fnd::string_utf8("RobloxAdPlayer"));
+    Id ad = msg<Id, ak::Rect, Id>(msg(cls("WKWebView"), "alloc"),
+                                  "initWithFrame:configuration:", ak::Rect{{0, 0}, {1280, 720}}, configuration);
+    msg<void>(ad, "setNavigationDelegate:", delegate);
+    msg(ad, "loadRequest:", request("https://rewarded-video.roblox.com/"));
+    EXPECT_EQ(g_seen.failed, 0) << "nothing fails inside loadRequest:";
+    msg<void>(ad,
+              "evaluateJavaScript:completionHandler:", fnd::string_utf8("window.RobloxAdPlayer.handleMessage('{}')"),
+              static_cast<const void*>(nullptr));
+    msg(ad, "stopLoading");
+    webkit::pump();
+    drain();
+    EXPECT_EQ(browser_->opened, 0);
+    EXPECT_TRUE(browser_->scripts.empty());
+    EXPECT_TRUE(browser_->window.empty());
+    EXPECT_EQ(g_seen.failed, 1) << "the ad player hears the load fail";
+
+    Id page = msg<Id, ak::Rect>(msg(cls("WKWebView"), "alloc"), "initWithFrame:", ak::Rect{{0, 0}, {800, 600}});
+    msg(page, "loadRequest:", request("https://www.roblox.com/home"));
+    EXPECT_EQ(browser_->opened, 1) << "other pages still open";
+
+    objc::release(ad);
+    objc::release(page);
     objc::release(configuration);
     objc::release(delegate);
 }

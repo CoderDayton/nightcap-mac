@@ -15,17 +15,24 @@ namespace nightcap::webview {
 namespace {
 
 constexpr char kBridgeWorld[] = "nightcap-bridge";
+constexpr char kAdHandlerName[] = "RobloxAdPlayer";
 
+// The page's window.webkit.messageHandlers; %s adds RobloxAdPlayer when the client registered it.
 constexpr char kTopFrameRelay[] =
     "(()=>{const post=(m)=>{document.dispatchEvent(new CustomEvent('nightcap-hybrid',"
     "{detail:(m&&typeof m.command==='string')?m.command:null}));};"
-    "const handlers=Object.freeze({RobloxWKHybrid:Object.freeze({postMessage:post})});"
+    "const ad=(m)=>{document.dispatchEvent(new CustomEvent('nightcap-ad',{detail:typeof m==='string'?m:null}));};"
+    "const handlers=Object.freeze({RobloxWKHybrid:Object.freeze({postMessage:post})%s});"
     "Object.defineProperty(window,'webkit',{value:Object.freeze({messageHandlers:handlers}),"
     "configurable:false,writable:false});})();";
+constexpr char kAdEntry[] = ",RobloxAdPlayer:Object.freeze({postMessage:ad})";
 
 constexpr char kBridgeListener[] =
     "document.addEventListener('nightcap-hybrid',(e)=>{if(typeof e.detail==='string')"
     "window.webkit.messageHandlers.RobloxWKHybrid.postMessage({command:e.detail});});";
+constexpr char kAdListener[] =
+    "document.addEventListener('nightcap-ad',(e)=>{if(typeof e.detail==='string')"
+    "window.webkit.messageHandlers.RobloxAdPlayer.postMessage(e.detail);});";
 
 void add_top_frame_script(WebKitUserContentManager* content, const char* source, const char* world) {
     WebKitUserScript* script =
@@ -80,17 +87,44 @@ void on_message(WebKitUserContentManager*, JSCValue* value, gpointer data) {
     wipe(*command);
 }
 
+// The ad page posts JSON strings; the client checks the page's origin and parses them.
+void on_ad_message(WebKitUserContentManager*, JSCValue* value, gpointer data) {
+    auto* surface = static_cast<Surface*>(data);
+    const char* uri = surface->view != nullptr ? webkit_web_view_get_uri(surface->view) : nullptr;
+    if (uri == nullptr || classify_navigation(uri) != PageAccess::kPrivileged) {
+        std::fputs("[webview] rejected RobloxAdPlayer from untrusted origin\n", stderr);
+        return;
+    }
+    if (value == nullptr || !jsc_value_is_string(value)) return;
+    gchar* text = jsc_value_to_string(value);
+    if (text == nullptr) return;
+    std::string body(text);
+    g_free(text);
+    if (!surface->context->send({.kind = EventKind::kAdMessage, .text = std::move(body)},
+                                "[webview] could not forward RobloxAdPlayer message")) {
+        std::fputs("[webview] RobloxAdPlayer message was empty or too large\n", stderr);
+    }
+}
+
+bool register_handler(Surface& surface, WebKitUserContentManager* content, const char* name, GCallback callback) {
+    const std::string signal = std::string("script-message-received::") + name;
+    g_signal_connect(content, signal.c_str(), callback, &surface);
+    return webkit_user_content_manager_register_script_message_handler(content, name, kBridgeWorld) != FALSE;
+}
+
 }
 
 bool connect_bridge(Surface& surface, WebKitUserContentManager* content) {
-    const std::string signal = "script-message-received::" + std::string(kHybridHandlerName);
-    g_signal_connect(content, signal.c_str(), G_CALLBACK(on_message), &surface);
-    if (webkit_user_content_manager_register_script_message_handler(content, std::string(kHybridHandlerName).c_str(),
-                                                                    kBridgeWorld) == FALSE) {
+    const bool ads = surface.context->start.ad_messages;
+    if (!register_handler(surface, content, std::string(kHybridHandlerName).c_str(), G_CALLBACK(on_message)) ||
+        (ads && !register_handler(surface, content, kAdHandlerName, G_CALLBACK(on_ad_message)))) {
         return false;
     }
-    add_top_frame_script(content, kTopFrameRelay, nullptr);
+    gchar* relay = g_strdup_printf(kTopFrameRelay, ads ? kAdEntry : "");
+    add_top_frame_script(content, relay, nullptr);
+    g_free(relay);
     add_top_frame_script(content, kBridgeListener, kBridgeWorld);
+    if (ads) add_top_frame_script(content, kAdListener, kBridgeWorld);
     return true;
 }
 

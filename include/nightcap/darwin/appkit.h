@@ -135,6 +135,14 @@ public:
         return nullptr;
     }
     virtual void presented(int window) { (void)window; }
+    // The window's Wayland xdg-foreign handle, for parenting another process's window to it; empty when
+    // the compositor offers none or the window isn't on screen.
+    virtual std::string export_handle(int window) {
+        (void)window;
+        return {};
+    }
+    // A page over the game takes the pointer while it shows.
+    virtual void lend_pointer(bool lent) { (void)lent; }
 
     virtual void start_text_input(int window, const TextInputRect& caret) { (void)window, (void)caret; }
     virtual void stop_text_input(int window) { (void)window; }

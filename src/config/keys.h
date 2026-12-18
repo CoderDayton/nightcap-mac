@@ -124,6 +124,7 @@ template <class S, class F>
 void Visit(S& s, F&& key) {
     key("runtime.headless", "NIGHTCAP_HEADLESS", s.runtime.headless, Flag{});
     key("runtime.app_menu_entry", "NIGHTCAP_APP_MENU_ENTRY", s.runtime.app_menu_entry, Flag{});
+    key("runtime.do_not_disturb", "NIGHTCAP_DO_NOT_DISTURB", s.runtime.do_not_disturb, Flag{});
     key("launcher.open_game_directly", "NIGHTCAP_OPEN_GAME_DIRECTLY", s.launcher.open_game_directly, Flag{});
     key("launcher.after_play", "NIGHTCAP_AFTER_PLAY", s.launcher.after_play, Names<AfterPlay>{kAfterPlay});
     key("launcher.reopen_after_game", "NIGHTCAP_REOPEN_AFTER_GAME", s.launcher.reopen_after_game, Flag{});
@@ -267,6 +268,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"runtime.app_menu_entry", "false", false,
      "Add the AppImage you run Nightcap from to the app menu, where it also opens\nRoblox links. Packages have their "
      "own entry (default: false)."},
+    {"runtime.do_not_disturb", "false", true, "Remove pre-game annoyances (default: false)."},
     {"launcher.open_game_directly", "false", true,
      "Start the game from the app menu without the launcher window. Roblox links\nalways go straight to the game "
      "(default: false)."},

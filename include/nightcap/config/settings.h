@@ -44,6 +44,7 @@ inline constexpr int kMaximumControllerDeadzone = 50;
 struct RuntimeSettings {
     bool headless = false;
     bool app_menu_entry = false;
+    bool do_not_disturb = false;
 };
 
 // launcher.server_history: how many past servers the launcher keeps; 0 keeps none.

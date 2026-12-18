@@ -16,7 +16,7 @@
 
 namespace nightcap::webview {
 
-inline constexpr std::uint8_t kProtocolVersion = 3;
+inline constexpr std::uint8_t kProtocolVersion = 4;
 inline constexpr int kChannelFd = 198;
 inline constexpr std::size_t kHeaderBytes = 12;
 inline constexpr std::size_t kMaxPayloadBytes = 65536;
@@ -32,8 +32,8 @@ inline constexpr std::size_t kMaxPageCookies = 16;
 inline constexpr std::size_t kMaxApplicationNameBytes = 512;
 inline constexpr std::size_t kMaxCookieBytes =
     kMaxCookieNameBytes + kMaxCookieValueBytes + kMaxCookieDomainBytes + kMaxCookiePathBytes + 1 + 9 + 5;
-inline constexpr std::string_view kStartMagic = "NIGHTCAP-WEBVIEW 4\n";
-inline constexpr std::size_t kMaxStartBytes = kStartMagic.size() + 5 * 8 + kMaxUrlBytes + kMaxCookieValueBytes +
+inline constexpr std::string_view kStartMagic = "NIGHTCAP-WEBVIEW 5\n";
+inline constexpr std::size_t kMaxStartBytes = kStartMagic.size() + 9 * 8 + kMaxUrlBytes + kMaxCookieValueBytes +
                                               kMaxPageCookies * (kMaxCookieBytes + 8) + kMaxApplicationNameBytes;
 
 enum class NavigationStage : std::uint8_t { kCommitted, kFinished, kFailed, kFailedProvisional };
@@ -65,6 +65,14 @@ struct Start {
     bool host_decides_navigation = false;
     // Appended to the engine's user agent, as WKWebView does with applicationNameForUserAgent.
     std::string application_name{};
+    // WKWebsiteDataStore.nonPersistentDataStore: nothing is read from or kept in the saved profile.
+    bool private_data = false;
+    // The page's window is not on screen yet; it appears on ControlOp::kShowWindow.
+    bool hidden = false;
+    // mediaTypesRequiringUserActionForPlayback is none: media plays without a click.
+    bool autoplay = false;
+    // The client registered RobloxAdPlayer, whose messages are strings.
+    bool ad_messages = false;
     friend bool operator==(const Start&, const Start&) = default;
 };
 
@@ -90,6 +98,15 @@ struct Decision {
     friend bool operator==(const Decision&, const Decision&) = default;
 };
 
+// The game window a page's window sits on as its child: its size, and its Wayland xdg-foreign handle.
+inline constexpr std::size_t kMaxParentHandleBytes = 256;
+inline constexpr int kMaxParentSide = 16384;
+struct ParentWindow {
+    int width = 0, height = 0;
+    std::string handle{};
+    friend bool operator==(const ParentWindow&, const ParentWindow&) = default;
+};
+
 enum class ControlOp : std::uint8_t {
     kLoadUrl = 1,
     kEvaluateJavaScript,
@@ -103,6 +120,9 @@ enum class ControlOp : std::uint8_t {
     kDeleteCookie,
     kDecideNavigation,
     kSetNavigationPolicy,
+    kShowWindow,
+    kStopLoading,
+    kSetParent,
 };
 
 struct Control {
@@ -110,6 +130,7 @@ struct Control {
     std::string text{};
     Cookie cookie{};
     Decision decision{};
+    ParentWindow parent{};
     bool flag = false;
     friend bool operator==(const Control&, const Control&) = default;
 
@@ -129,6 +150,10 @@ struct Control {
     static Control navigation_policy(bool host_decides) {
         return Control{.op = ControlOp::kSetNavigationPolicy, .flag = host_decides};
     }
+    static Control show_window(bool shown) { return Control{.op = ControlOp::kShowWindow, .flag = shown}; }
+    static Control set_parent(ParentWindow parent) {
+        return Control{.op = ControlOp::kSetParent, .parent = std::move(parent)};
+    }
 };
 
 enum class EventKind : std::uint8_t {
@@ -140,6 +165,7 @@ enum class EventKind : std::uint8_t {
     kNavigationRequest,
     kWebProcessTerminated,
     kLaunchLink,
+    kAdMessage,
 };
 
 struct Event {
@@ -159,6 +185,8 @@ std::optional<std::string> encode_navigation_request(const NavigationRequest& re
 std::optional<NavigationRequest> decode_navigation_request(std::string_view payload);
 std::optional<std::string> encode_decision(const Decision& decision);
 std::optional<Decision> decode_decision(std::string_view payload);
+std::optional<std::string> encode_parent(const ParentWindow& parent);
+std::optional<ParentWindow> decode_parent(std::string_view payload);
 
 bool is_cookie_octets(std::string_view value);
 bool is_sign_in_value(std::string_view value);
