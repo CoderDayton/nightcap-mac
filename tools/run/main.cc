@@ -626,6 +626,9 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
                   (event.port != 0 ? ":" + std::to_string(event.port) : "");
     }
     std::fprintf(stderr, "[nightcap] game %s%s\n", event_name(event.kind), detail.c_str());
+    if (event.kind == nightcap::session::GameEvent::Kind::kServer) {
+        std::fprintf(stderr, "%s\n", nightcap::session::DescribeServerJoin(event).c_str());
+    }
     if (const std::optional<std::string> join = g_join_log.On(event, std::chrono::steady_clock::now())) {
         std::fprintf(stderr, "%s\n", join->c_str());
     }

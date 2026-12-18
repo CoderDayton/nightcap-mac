@@ -161,7 +161,27 @@ std::optional<GameEvent> ParseGameEvent(std::string_view line) {
     return std::nullopt;
 }
 
+std::optional<std::uint32_t> ParseDatacenterId(std::string_view line) {
+    constexpr std::string_view kKey = "DatacenterId=";
+    const std::size_t at = line.find(kKey);
+    if (at == std::string_view::npos) return std::nullopt;
+    const std::string_view digits = line.substr(at + kKey.size());
+    std::uint32_t id = 0;
+    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), id);
+    if (error != std::errc() || end == digits.data() || id == 0) return std::nullopt;
+    return id;
+}
+
+std::string DescribeServerJoin(const GameEvent& server) {
+    return "  [server-info] joined server=" + RedactAddress(server.address) + ":" + std::to_string(server.port) +
+           " datacenter=" + (server.datacenter != 0 ? std::to_string(server.datacenter) : std::string("unknown"));
+}
+
 std::optional<GameEvent> GameEventReader::Read(std::string_view line) {
+    if (const std::optional<std::uint32_t> datacenter = ParseDatacenterId(line)) {
+        pending_datacenter_ = *datacenter;
+        return std::nullopt;
+    }
     if (line.find("[FLog::SessionTransitionFSM] Teleported.") != std::string_view::npos) {
         teleported_ = !after_disconnect_;
         joined_since_teleport_ = false;
@@ -184,8 +204,8 @@ std::optional<GameEvent> GameEventReader::Read(std::string_view line) {
         if (old_server) return std::nullopt;
         return event;
     }
-    case GameEvent::Kind::kJoinRequest:
-    case GameEvent::Kind::kServer: return event;
+    case GameEvent::Kind::kServer: event->datacenter = std::exchange(pending_datacenter_, 0); return event;
+    case GameEvent::Kind::kJoinRequest: return event;
     }
     return event;
 }

@@ -26,9 +26,10 @@ This file lists Nightcap Mac's releases.
 
 - **Server location shows after you leave a game:** the overlay named the region only for the games before your
   first leave; every game you joined after that showed none.
-- **Server locations from a community list:** servers are named from a list of Roblox server blocks downloaded
-  once a week, and ipinfo.io is asked only about servers not on it. A server nobody has placed no longer shows
-  as San Mateo.
+- **Server locations from measured lists:** servers are named from Nightcap's own list of measured Roblox server
+  blocks, downloaded daily, then a community list downloaded weekly, and ipinfo.io is asked only about servers on
+  neither. A server nobody has placed no longer shows as San Mateo. Session logs record each server, its
+  datacenter and where its location came from.
 
 ## 0.2.3 - 2026-12-15
 
