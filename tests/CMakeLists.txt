@@ -490,6 +490,7 @@ gtest_discover_tests(server_info_test)
 add_executable(runtime_base_test
   runtime/cli/parse_test.cc
   runtime/helper_program_test.cc
+  runtime/launch_options_test.cc
   runtime/process/allocator_env_test.cc
   runtime/process/limits_test.cc
   runtime/process/scheduling_test.cc

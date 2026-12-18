@@ -97,6 +97,8 @@ bool ShootPopups(Backend& backend, QQuickWindow* window, const QString& out, con
         {"unsaved", "fflags", "discardGuard", {}, nullptr, {}},
         {"preset-name", "fflags", "nameSheet", QStringLiteral("new"), nullptr, {}},
         {"text-error", "fflags", "textSheet", {}, "problem", QStringLiteral("Line 3: a value must follow the colon")},
+        {"gamescope", "system", "gamescopeSheet", {}, nullptr, {}},
+        {"variable", "system", "variableSheet", {}, nullptr, {}},
     };
     window->resize(kSizes[0].width, kSizes[0].height);
     bool ok = true;

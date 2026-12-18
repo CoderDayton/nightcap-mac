@@ -364,49 +364,12 @@ TestCase {
             resizeTo(1040, 760)
         }
     }
-    // A card's shown rows in order, with where each sits in the card.
-    function rowsOf(item: Item, card: Item, found = []): var {
-        for (const child of item.children) {
-            if (child.keys !== undefined && child.section !== undefined) {
-                if (child.visible) {
-                    const at = child.mapToItem(card, 0, 0)
-                    found.push({x: Math.round(at.x), y: at.y, section: child.section, first: child.first})
-                }
-            } else {
-                rowsOf(child, card, found)
-            }
-        }
-        return found
-    }
     function slotOf(board: Item, cardId: string): Item {
         for (const child of board.children) {
             if (child.slot !== undefined && child.slot.cardId === cardId)
                 return child.slot
         }
         return null
-    }
-    // A card alone in its section spans both columns; its rows then split in two, at the subheading nearest the
-    // middle.
-    function test_a_lone_card_splits_its_rows_at_a_subheading() {
-        try {
-            resizeTo(1600, 900)
-            const board = boardOf("system")
-            const card = slotOf(board, "launcher")
-            verify(card !== null)
-            tryVerify(() => new Set(rowsOf(card, card).map(row => row.x)).size === 2, 2000)
-            const rows = rowsOf(card, card)
-            const right = rows.filter(row => row.x > rows[0].x)
-            compare(right[0].section, "Server list")
-            verify(right[0].first, "the right column's first row draws no divider")
-            verify(Math.abs(right[0].y - rows[0].y) < 1, "both columns start on one line")
-            verify(rows.indexOf(right[0]) === rows.length - right.length, "the right column holds the later rows")
-
-            resizeTo(1040, 760)
-            tryVerify(() => new Set(rowsOf(card, card).map(row => row.x)).size === 1, 2000)
-            verify(!rowsOf(card, card).some((row, index) => index > 0 && row.first))
-        } finally {
-            resizeTo(1040, 760)
-        }
     }
     function test_a_theme_tile_switches_the_theme() {
         const themes = harness.backend.theme

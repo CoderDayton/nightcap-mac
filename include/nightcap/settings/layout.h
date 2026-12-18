@@ -37,6 +37,7 @@ enum class GroupKind {
     kUpdates,
     kAppIcon,
     kLinks,
+    kLaunch,
     kThemes,
     kBackground,
     kSurface,
