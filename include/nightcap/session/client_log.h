@@ -30,6 +30,7 @@ struct GameEvent {
     std::string job_id{};
     std::string address{};
     std::uint16_t port = 0;
+    std::uint32_t datacenter = 0;  // A kServer join's DatacenterId; 0 when Roblox did not log one.
     bool public_server = false;
     std::string join_type{};
     // A private or reserved join's codes, which a rejoin link repeats; kept only when link-safe.
@@ -40,6 +41,10 @@ struct GameEvent {
 };
 
 std::optional<GameEvent> ParseGameEvent(std::string_view line);
+// Roblox logs "Transport selection: ... DatacenterId=26620" one line before the server line.
+std::optional<std::uint32_t> ParseDatacenterId(std::string_view line);
+// "  [server-info] joined server=203.0.113.x:52902 datacenter=26620", or datacenter=unknown.
+std::string DescribeServerJoin(const GameEvent& server);
 
 // ParseGameEvent across lines. A teleport logs the old server's replication
 // disconnect either just before "Teleported." or after the next server's join;
@@ -52,6 +57,7 @@ private:
     bool teleported_ = false;
     bool joined_since_teleport_ = false;
     bool after_disconnect_ = false;
+    std::uint32_t pending_datacenter_ = 0;
 };
 
 // After a failed join to one server (it closed), the link that joins its place on any server.

@@ -330,9 +330,7 @@ void ServerInfoOverlay::State::OnPlace(const GeoResult& result) {
         const std::lock_guard guard(lock);
         if (result.generation != stats.generation()) return;
         stats.OnPlace(result.generation, result.place);
-        const std::string place = result.place.empty() ? "unknown (" + result.error + ")" : result.place;
-        std::fprintf(stderr, "  [server-info] server=%s location=%s%s\n", result.server.RedactedAddress().c_str(),
-                     place.c_str(), result.cached ? " (cached)" : "");
+        std::fprintf(stderr, "%s\n", DescribePlace(result).c_str());
         signal->woken = true;
     }
     signal->changed.notify_all();

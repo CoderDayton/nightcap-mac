@@ -36,6 +36,31 @@ TEST(ParseGameEvent, ReadsTheServerLine) {
     EXPECT_EQ(event->port, 56123);
 }
 
+constexpr std::string_view kTransportLine =
+    "2026-12-17T22:51:17.828Z,14.828309,d05f76c0,6,Info [DFLog::NetworkClient] Transport selection: "
+    "useRbxTransportEnabled=true, selectedTransport=RbxTransport, rccPort=52902, DatacenterId=26620";
+constexpr std::string_view kServerLine =
+    "[FLog::Network] UDMUX Address = 128.116.33.33, Port = 52902 | RCC Server Address = 10.17.6.201, Port = 52902";
+
+TEST(ParseDatacenterId, ReadsRobloxsTransportLine) {
+    EXPECT_EQ(ParseDatacenterId(kTransportLine), 26620U);
+    EXPECT_FALSE(ParseDatacenterId("Transport selection: rccPort=52902"));
+    EXPECT_FALSE(ParseDatacenterId("DatacenterId="));
+    EXPECT_FALSE(ParseDatacenterId("DatacenterId=0"));
+    EXPECT_FALSE(ParseDatacenterId("DatacenterId=99999999999"));
+}
+
+TEST(GameEventReader, GivesTheDatacenterToTheNextServerOnly) {
+    GameEventReader reader;
+    EXPECT_FALSE(reader.Read(kTransportLine));
+    const std::optional<GameEvent> first = reader.Read(kServerLine);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(DescribeServerJoin(*first), "  [server-info] joined server=128.116.33.x:52902 datacenter=26620");
+    const std::optional<GameEvent> rejoin = reader.Read(kServerLine);
+    ASSERT_TRUE(rejoin);
+    EXPECT_EQ(DescribeServerJoin(*rejoin), "  [server-info] joined server=128.116.33.x:52902 datacenter=unknown");
+}
+
 TEST(ParseGameEvent, ReadsPlayingAndLeaving) {
     EXPECT_EQ(ParseGameEvent("[FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:1")->kind,
               GameEvent::Kind::kPlaying);

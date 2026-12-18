@@ -156,6 +156,10 @@ std::string BlockText(const ServerRange& range) {
     return std::string(text) + "/" + std::to_string(range.prefix);
 }
 
+std::filesystem::path Beside(const std::filesystem::path& file, const char* name) {
+    return file.empty() ? std::filesystem::path{} : file.parent_path() / name;
+}
+
 std::vector<std::string_view> Objects(std::string_view text) {
     std::vector<std::string_view> out;
     int depth = 0;
@@ -272,7 +276,8 @@ std::string FindServerPlace(const std::vector<ServerRange>& ranges, const Endpoi
     return best != nullptr ? best->place : std::string{};
 }
 
-ServerLocationList::ServerLocationList(std::filesystem::path file) : file_(std::move(file)) {}
+ServerLocationList::ServerLocationList(ServerListSource source, std::filesystem::path file)
+    : source_(source), file_(std::move(file)) {}
 
 std::string ServerLocationList::Find(const Endpoint& server, std::int64_t now_s, const GeoFetch& fetch,
                                      const std::atomic<bool>& cancel) {
@@ -306,28 +311,30 @@ void ServerLocationList::Load() {
 }
 
 void ServerLocationList::Refresh(std::int64_t now_s, const GeoFetch& fetch, const std::atomic<bool>& cancel) {
-    const bool stale = ranges_.empty() || fetched_at_ > now_s || now_s - fetched_at_ >= kRefreshSeconds;
+    const bool stale = ranges_.empty() || fetched_at_ > now_s || now_s - fetched_at_ >= source_.refresh_seconds;
     const bool may_try = tried_at_ == 0 || tried_at_ > now_s || now_s - tried_at_ >= kRetrySeconds;
     if (!stale || !may_try || !fetch) return;
     tried_at_ = now_s;
-    const Result<std::string> body = fetch(std::string(kServerListUrl), cancel);
+    const Result<std::string> body = fetch(std::string(source_.url), cancel);
     std::vector<ServerRange> fresh = body ? ParseServerList(*body) : std::vector<ServerRange>{};
+    const std::string name(source_.name);
     if (fresh.empty()) {
-        std::fprintf(stderr, "  [server-info] server list not downloaded (%s); %s\n",
+        std::fprintf(stderr, "  [server-info] %s not downloaded (%s); %s\n", name.c_str(),
                      body ? "no servers in it" : body.error().message.c_str(),
-                     ranges_.empty() ? "using ipinfo.io alone" : "keeping the last copy");
+                     ranges_.empty() ? "skipping it" : "keeping the last copy");
         return;
     }
     ranges_ = std::move(fresh);
     fetched_at_ = now_s;
-    std::fprintf(stderr, "  [server-info] server list: %zu blocks\n", ranges_.size());
+    std::fprintf(stderr, "  [server-info] %s: %zu blocks\n", name.c_str(), ranges_.size());
     if (file_.empty()) return;
     Json stored = Json::array();
     for (const ServerRange& range : ranges_) stored.push_back({BlockText(range), range.place});
     const Json document = {{"fetched", now_s}, {"ranges", std::move(stored)}};
     Result<void> written = runtime::EnsurePrivateDirectory(file_.parent_path(), runtime::ExistingDirectory::kKeepMode);
     if (written) written = runtime::AtomicWritePrivate(file_, document.dump());
-    if (!written) std::fprintf(stderr, "  [server-info] server list not cached: %s\n", written.error().message.c_str());
+    if (!written)
+        std::fprintf(stderr, "  [server-info] %s not cached: %s\n", name.c_str(), written.error().message.c_str());
 }
 
 GeoCache::GeoCache(std::filesystem::path file) : file_(std::move(file)) {}
@@ -382,12 +389,20 @@ Result<void> GeoCache::Store(const std::string& key, const std::string& place, s
     return runtime::AtomicWritePrivate(file_, document.dump());
 }
 
+std::string DescribePlace(const GeoResult& result) {
+    std::string place = result.place;
+    if (place.empty()) place = result.error.empty() ? "unknown" : "unknown (" + result.error + ")";
+    return "  [server-info] server=" + result.server.RedactedAddress() + " source=" + result.source +
+           " location=" + place;
+}
+
 GeoLookup::GeoLookup(GeoFetch fetch, std::filesystem::path cache_file, GeoDone done, WallClock wall_clock)
     : fetch_(std::move(fetch)),
       done_(std::move(done)),
       wall_clock_(wall_clock ? std::move(wall_clock) : WallClock([] { return std::int64_t{std::time(nullptr)}; })),
       cache_(cache_file),
-      servers_(cache_file.empty() ? std::filesystem::path{} : cache_file.parent_path() / "server-locations.json") {}
+      nightcap_list_(kNightcapServerList, Beside(cache_file, "nightcap-server-locations.json")),
+      community_list_(kCommunityServerList, Beside(cache_file, "server-locations.json")) {}
 
 GeoLookup::~GeoLookup() {
     {
@@ -427,17 +442,25 @@ void GeoLookup::Run() {
         pending_.reset();
         cancel_ = false;
         guard.unlock();
-        GeoResult result{generation, server, {}, {}, false};
+        GeoResult result{generation, server, {}, {}, "none"};
         const std::string key = GeoKey(server);
         const std::int64_t now = wall_clock_();
-        if (std::string listed = servers_.Find(server, now, fetch_, cancel_); !listed.empty()) {
+        if (std::string measured = nightcap_list_.Find(server, now, fetch_, cancel_); !measured.empty()) {
+            result.place = std::move(measured);
+            result.source = "nightcap";
+        } else if (std::string listed = community_list_.Find(server, now, fetch_, cancel_); !listed.empty()) {
             result.place = std::move(listed);
+            result.source = "community";
         } else if (std::optional<std::string> cached = cache_.Find(key, now)) {
             result.place = std::move(*cached);
-            result.cached = true;
+            result.source = "ipinfo";
         } else if (Result<std::string> body = fetch_(IpInfoUrl(server), cancel_)) {
             result.place = ParseIpInfoPlace(*body);
-            if (result.place.empty()) result.error = "no place in the reply";
+            if (result.place.empty()) {
+                result.error = "no place in the reply";
+            } else {
+                result.source = "ipinfo";
+            }
             if (!result.place.empty() && !cancel_) {
                 if (Result<void> stored = cache_.Store(key, result.place, now); !stored) {
                     std::fprintf(stderr, "  [server-info] location cache: %s\n", stored.error().message.c_str());
