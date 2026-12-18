@@ -167,3 +167,10 @@ if [[ -f "${built}.zsync" ]]; then
   mv -fT -- "${built}.zsync" "${output}.zsync"
 fi
 say "AppImage ready: ${output}"
+
+# The same AppDir as a tarball, for installers that unpack it instead of running the AppImage.
+[[ -x "${appdir}/AppRun" ]] || die "the AppDir has no AppRun"
+tarball="${output%.AppImage}.tar.zst"
+tar -C "${workdir}" --sort=name --owner=0 --group=0 --numeric-owner \
+  --transform "s|^AppDir|${image_name%.AppImage}|" --zstd -cf "${tarball}" AppDir
+say "tarball ready: ${tarball}"

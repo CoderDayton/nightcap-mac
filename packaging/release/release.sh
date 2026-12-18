@@ -236,7 +236,7 @@ fi
 [[ -z ${want[flatpak]:-} || -d $out/repo ]] || die "expected the Flatpak repo in $out/repo"
 
 assets=()
-[[ -z ${want[appimage]:-} ]] || assets+=(Nightcap-Mac-x86_64.AppImage)
+[[ -z ${want[appimage]:-} ]] || assets+=(Nightcap-Mac-x86_64.AppImage Nightcap-Mac-x86_64.tar.zst)
 [[ -z ${want[arch]:-} ]] || assets+=("nightcap-mac-$version-1-x86_64.pkg.tar.zst")
 [[ -z ${want[deb]:-} ]] || assets+=("nightcap-mac_${version}-1_amd64.deb")
 [[ -z ${want[rpm]:-} ]] || assets+=("nightcap-mac-$version-1.fc44.x86_64.rpm" "nightcap-mac-$version-1.fc45.x86_64.rpm")
