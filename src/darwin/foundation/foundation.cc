@@ -119,7 +119,8 @@ void define_all() {
     for (const char* name :
          {"NSArgumentDomain", "NSProcessInfoPowerStateDidChangeNotification",
           "NSProcessInfoThermalStateDidChangeNotification", "NSInvalidArgumentException", "NSRangeException",
-          "NSGenericException", "NSInternalInconsistencyException", "NSFilePosixPermissions"}) {
+          "NSGenericException", "NSInternalInconsistencyException", "NSFilePosixPermissions", "NSCocoaErrorDomain",
+          "NSPOSIXErrorDomain", "NSURLErrorDomain"}) {
         constants()[std::string("_") + name] = constant_string(name);
     }
 }

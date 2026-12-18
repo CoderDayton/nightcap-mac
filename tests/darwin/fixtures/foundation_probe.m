@@ -808,4 +808,83 @@ int probe_hidden_file(const char* hidden, const char* shown) {
     return bits;
 }
 
+@interface NSNotification : NSObject
++ (id)notificationWithName:(NSString*)name object:(id)object;
+- (NSString*)name;
+- (id)object;
+@end
+@interface NSOperationQueue : NSObject
++ (id)mainQueue;
+@end
+@interface NSNotificationCenter : NSObject
++ (NSNotificationCenter*)defaultCenter;
+- (void)addObserver:(id)observer selector:(SEL)selector name:(NSString*)name object:(id)object;
+- (id)addObserverForName:(NSString*)name object:(id)object queue:(id)queue usingBlock:(void (^)(id))block;
+- (void)postNotification:(id)notification;
+- (void)postNotificationName:(NSString*)name object:(id)object;
+- (void)removeObserver:(id)observer;
+- (void)removeObserver:(id)observer name:(NSString*)name object:(id)object;
+@end
+
+int g_watched = 0;
+
+@interface Watcher : NSObject
+- (void)watch:(id)notification;
+@end
+@implementation Watcher
+- (void)watch:(id)notification {
+    g_watched++;
+}
+@end
+
+// Plain-pointer sender registered and filtered 1, removal honours name 2, freed observer skipped 4,
+// block on the main queue runs 8, notificationWithName:object: and copy 16.
+int probe_notification_center(void) {
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    // Not an object: macOS only compares the sender, so its first word may be anything.
+    static struct {
+        unsigned long word;
+    } sender = {0xdead00000000beefUL};
+    Watcher* watcher = [Watcher new];
+    [center addObserver:watcher selector:@selector(watch:) name:@"nc.a" object:(id)&sender];
+    [center addObserver:watcher selector:@selector(watch:) name:@"nc.b" object:nil];
+    g_watched = 0;
+    [center postNotificationName:@"nc.a" object:nil];
+    [center postNotificationName:@"nc.a" object:watcher];
+    [center postNotificationName:@"nc.b" object:watcher];
+    int bits = g_watched == 1;
+
+    [center removeObserver:watcher name:@"nc.a" object:nil];
+    g_watched = 0;
+    [center postNotificationName:@"nc.b" object:nil];
+    bits |= (g_watched == 1) << 1;
+    [center removeObserver:watcher];
+
+    Watcher* gone = [Watcher new];
+    [center addObserver:gone selector:@selector(watch:) name:@"nc.c" object:nil];
+    [gone release];
+    g_watched = 0;
+    [center postNotificationName:@"nc.c" object:nil];
+    bits |= (g_watched == 0) << 2;
+
+    __block int ran = 0;
+    id token = [center addObserverForName:@"nc.d"
+                                   object:nil
+                                    queue:[NSOperationQueue mainQueue]
+                               usingBlock:^(id note) {
+                                 ran += [[note name] isEqualToString:@"nc.d"];
+                               }];
+    [center postNotificationName:@"nc.d" object:nil];
+    [center removeObserver:token];
+    [center postNotificationName:@"nc.d" object:nil];
+    bits |= (ran == 1) << 3;
+
+    id note = [NSNotification notificationWithName:@"nc.e" object:watcher];
+    id copy = [note copy];
+    bits |= (copy == note && [note object] == watcher && [[note name] isEqualToString:@"nc.e"]) << 4;
+    [copy release];
+    [watcher release];
+    return bits;
+}
+
 int main(void) { return 0; }

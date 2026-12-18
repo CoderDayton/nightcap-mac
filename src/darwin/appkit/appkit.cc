@@ -85,7 +85,8 @@ loader::HostLibrary make_appkit() {
           "NSWindowDidBecomeKeyNotification", "NSWindowDidChangeBackingPropertiesNotification",
           "NSWindowDidChangeScreenNotification", "NSWindowDidDeminiaturizeNotification",
           "NSWindowDidMiniaturizeNotification", "NSWindowDidResignKeyNotification", "NSWindowDidResizeNotification",
-          "NSWindowWillEnterFullScreenNotification", "NSWindowWillExitFullScreenNotification"}) {
+          "NSWindowWillCloseNotification", "NSWindowWillEnterFullScreenNotification",
+          "NSWindowWillExitFullScreenNotification"}) {
         constants()[std::string("_") + name] = ak::constant_string(name);
     }
     constants()["_NSPasteboardTypeString"] = ak::constant_string("public.utf8-plain-text");

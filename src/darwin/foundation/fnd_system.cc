@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -207,16 +208,30 @@ Id thread_dictionary(Id self, Sel) {
 
 // NSNotificationCenter.
 
+// As on macOS, selector observers are held weakly and skipped once freed, and senders are only
+// compared, never retained or read: clients pass freed objects and plain pointers.
 struct Observer {
-    Id object;
+    Id key;   // the observer, or the token of a block observer; compared only
+    Id weak;  // zeroing weak reference to a selector observer
     Sel selector;
     Id name;
     Id sender;
     const void* block;
+    Id queue;
 };
 struct CenterState {
     std::recursive_mutex lock;
-    std::vector<Observer> observers;
+    std::vector<std::unique_ptr<Observer>> observers;
+};
+struct Delivery {
+    Id target;
+    Sel selector;
+    const void* block;
+    Id queue;
+};
+struct QueuedDelivery {
+    const void* block;
+    Id notification;
 };
 
 Id notification_make(Class cls, Sel, Id name, Id object, Id info) {
@@ -231,6 +246,10 @@ Id notification_init(Id self, Sel, Id name, Id object, Id info) {
 Id notification_name(Id self, Sel) { return (*state<std::array<Id, 3>>(self))[0]; }
 Id notification_object(Id self, Sel) { return (*state<std::array<Id, 3>>(self))[1]; }
 Id notification_info(Id self, Sel) { return (*state<std::array<Id, 3>>(self))[2]; }
+Id notification_make_bare(Class cls, Sel, Id name, Id object) {
+    return notification_make(cls, nullptr, name, object, nullptr);
+}
+Id notification_copy(Id self, Sel, void*) { return objc::retain(self); }
 void notification_dealloc(Id self, Sel) {
     if (auto* parts = state<std::array<Id, 3>>(self)) {
         for (Id part : *parts) objc::release(part);
@@ -252,33 +271,85 @@ Id center_init(Id self, Sel) {
     state_slot(self) = new CenterState;
     return self;
 }
-void center_add(Id self, Sel, Id observer, Sel selector, Id name, Id sender) {
-    const std::lock_guard guard(center_of(self).lock);
-    center_of(self).observers.push_back({observer, selector, objc::retain(name), objc::retain(sender), nullptr});
+void observer_free(Observer& o) {
+    if (o.block != nullptr) {
+        objc::release(o.key);
+        block_release(o.block);
+    } else {
+        objc::weak_store(&o.weak, nullptr);
+    }
+    objc::release(o.name);
+    objc::release(o.queue);
 }
-Id center_add_block(Id self, Sel, Id name, Id sender, Id, const void* block) {
+template <typename Match>
+void center_erase(Id self, Match match) {
     const std::lock_guard guard(center_of(self).lock);
+    auto& list = center_of(self).observers;
+    std::erase_if(list, [&](const std::unique_ptr<Observer>& o) {
+        if (!match(*o)) return false;
+        observer_free(*o);
+        return true;
+    });
+}
+void center_add(Id self, Sel, Id observer, Sel selector, Id name, Id sender) {
+    if (observer == nullptr) return;
+    auto entry =
+        std::make_unique<Observer>(Observer{observer, nullptr, selector, objc::retain(name), sender, nullptr, nullptr});
+    objc::weak_store(&entry->weak, observer);
+    const std::lock_guard guard(center_of(self).lock);
+    center_of(self).observers.push_back(std::move(entry));
+}
+Id center_add_block(Id self, Sel, Id name, Id sender, Id queue, const void* block) {
     Id token = make_instance(&objc::g_nsobject_class);
-    center_of(self).observers.push_back({token, nullptr, objc::retain(name), objc::retain(sender), block_copy(block)});
+    auto entry = std::make_unique<Observer>(Observer{
+        objc::retain(token), nullptr, nullptr, objc::retain(name), sender, block_copy(block), objc::retain(queue)});
+    const std::lock_guard guard(center_of(self).lock);
+    center_of(self).observers.push_back(std::move(entry));
     return keep(token);
+}
+void deliver_queued(void* raw) {
+    auto* queued = static_cast<QueuedDelivery*>(raw);
+    call_block<void>(queued->block, queued->notification);
+    block_release(queued->block);
+    objc::release(queued->notification);
+    delete queued;
 }
 void center_post(Id self, Sel, Id notification) {
     Id name = msg(notification, "name");
     Id object = msg(notification, "object");
-    std::vector<Observer> targets;
+    std::vector<Delivery> targets;
     {
         const std::lock_guard guard(center_of(self).lock);
-        for (const Observer& o : center_of(self).observers) {
-            if (o.name != nullptr && !equal(o.name, name)) continue;
-            if (o.sender != nullptr && o.sender != object) continue;
-            targets.push_back(o);
+        auto& list = center_of(self).observers;
+        std::erase_if(list, [](const std::unique_ptr<Observer>& o) {
+            if (o->block != nullptr || o->weak != nullptr) return false;
+            observer_free(*o);
+            return true;
+        });
+        for (const auto& o : list) {
+            if (o->name != nullptr && !equal(o->name, name)) continue;
+            if (o->sender != nullptr && o->sender != object) continue;
+            if (o->block != nullptr) {
+                targets.push_back({nullptr, nullptr, block_copy(o->block), objc::retain(o->queue)});
+            } else if (Id target = objc::weak_load_retained(&o->weak)) {
+                targets.push_back({target, o->selector, nullptr, nullptr});
+            }
         }
     }
-    for (const Observer& o : targets) {
-        if (o.block != nullptr)
-            call_block<void>(o.block, notification);
-        else
-            objc::send<void>(o.object, o.selector, notification);
+    // Our operation queues all run on the main queue.
+    const bool on_main = thread_is_main(nullptr, nullptr);
+    for (const Delivery& d : targets) {
+        if (d.block == nullptr) {
+            objc::send<void>(d.target, d.selector, notification);
+            objc::release(d.target);
+        } else if (d.queue != nullptr && !on_main) {
+            queue_async_f(main_queue_object(), new QueuedDelivery{d.block, objc::retain(notification)}, deliver_queued);
+            objc::release(d.queue);
+        } else {
+            call_block<void>(d.block, notification);
+            block_release(d.block);
+            objc::release(d.queue);
+        }
     }
 }
 void center_post_name(Id self, Sel, Id name, Id object) {
@@ -288,17 +359,16 @@ void center_post_info(Id self, Sel, Id name, Id object, Id info) {
     center_post(self, nullptr, notification_make(g_classes.notification, nullptr, name, object, info));
 }
 void center_remove(Id self, Sel, Id observer) {
-    const std::lock_guard guard(center_of(self).lock);
-    auto& list = center_of(self).observers;
-    for (std::size_t i = list.size(); i-- > 0;) {
-        if (list[i].object != observer) continue;
-        objc::release(list[i].name);
-        objc::release(list[i].sender);
-        if (list[i].block != nullptr) block_release(list[i].block);
-        list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
-    }
+    if (observer == nullptr) return;
+    center_erase(self, [observer](const Observer& o) { return o.key == observer; });
 }
-void center_remove_named(Id self, Sel, Id observer, Id, Id) { center_remove(self, nullptr, observer); }
+void center_remove_named(Id self, Sel, Id observer, Id name, Id sender) {
+    if (observer == nullptr) return;
+    center_erase(self, [&](const Observer& o) {
+        return o.key == observer && (name == nullptr || (o.name != nullptr && equal(o.name, name))) &&
+               (sender == nullptr || o.sender == sender);
+    });
+}
 
 // NSFileManager.
 
@@ -450,7 +520,9 @@ void define_system() {
                            .finish();
     g_classes.notification = Builder("NSNotification", root)
                                  .ivar("_impl")
+                                 .cmethod("notificationWithName:object:", notification_make_bare)
                                  .cmethod("notificationWithName:object:userInfo:", notification_make)
+                                 .method("copyWithZone:", notification_copy)
                                  .method("initWithName:object:userInfo:", notification_init)
                                  .method("name", notification_name)
                                  .method("object", notification_object)

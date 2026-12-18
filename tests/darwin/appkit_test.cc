@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "darwin/objc/objc_runtime.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/foundation.h"
@@ -67,6 +68,23 @@ protected:
     loader::Linker* linker_ = nullptr;
     int window_ = 0;
 };
+
+// The client reads these as NSString* constants; an unexported one binds to a code stub and crashes the first retain.
+TEST(DarwinConstants, ClientNotificationNamesAndErrorDomainsAreStrings) {
+    const loader::HostLibrary foundation = make_foundation();
+    const loader::HostLibrary appkit = make_appkit();
+    const std::pair<const loader::HostLibrary*, const char*> names[] = {
+        {&appkit, "NSWindowWillCloseNotification"},
+        {&foundation, "NSCocoaErrorDomain"},
+        {&foundation, "NSPOSIXErrorDomain"},
+        {&foundation, "NSURLErrorDomain"}};
+    for (const auto& [library, name] : names) {
+        const auto address = library->find(std::string("_") + name);
+        ASSERT_TRUE(address.has_value()) << name;
+        const objc::Id value = *reinterpret_cast<const objc::Id*>(*address);
+        EXPECT_STREQ(objc::send<const char*>(value, objc::sel_register("UTF8String")), name);
+    }
+}
 
 TEST_F(DarwinAppKit, TitledWindowsAddATitleBarToTheFrame) { EXPECT_EQ(call("_probe_frame_height"), 328); }
 
