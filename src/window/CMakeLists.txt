@@ -32,6 +32,7 @@ if(NOT TARGET Nightcap::Graphics OR NOT TARGET nlohmann_json::nlohmann_json)
 endif()
 
 add_library(nightcap_window STATIC
+  gl_overlay.cc
   state_store.cc
   window.cc)
 add_library(Nightcap::Window ALIAS nightcap_window)

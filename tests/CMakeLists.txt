@@ -857,11 +857,13 @@ gtest_discover_tests(air_test)
 if(TARGET Nightcap::Window)
   find_package(Threads REQUIRED)
   add_executable(window_host_test
+    window/gl_overlay_test.cc
     window/gl_present_race_test.cc
     window/state_store_test.cc
     window/window_test.cc)
   target_link_libraries(window_host_test PRIVATE
     Nightcap::Window
+    Nightcap::Graphics
     Nightcap::CompileOptions
     GTest::gtest_main
     Threads::Threads)

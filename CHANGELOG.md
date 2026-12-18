@@ -26,11 +26,14 @@ This file lists Nightcap Mac's releases.
   packs; character sounds are on Sounds again. Nightcap serves your files when Roblox reads its own, so nothing
   in the client is patched or overwritten. Everything lives in `~/.local/share/nightcap/mods/`. Sky packs stay
   gone.
+- **Texture packs work under OpenGL:** PNGs in the textures folder now replace the game's textures when it draws
+  with OpenGL, as they do with Metal.
 - **Texture packs update while you play:** added and edited PNGs show without a restart, and the log says why a
   file shows nowhere. Font, Cursors and Sounds open their folder, and Sounds can reset every sound at once.
 
 ### Overlay
 
+- **The overlay shows under OpenGL:** FPS, ping and server location now draw when the game renders with OpenGL.
 - **Server location shows after you leave a game:** the overlay named the region only for the games before your
   first leave; every game you joined after that showed none.
 - **Server locations from measured lists:** servers are named from Nightcap's own list of measured Roblox server
