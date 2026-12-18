@@ -55,12 +55,13 @@ protected:
     std::filesystem::path File() const { return scratch_.path() / "nightcap/config.yaml"; }
     void Write(std::string_view text) const { test_support::WriteFile(File(), text); }
 
-    std::unique_ptr<ServerInfoOverlay> Make(config::OverlaySettings settings) {
+    std::unique_ptr<ServerInfoOverlay> Make(config::OverlaySettings settings, GeoFetch fetch = {}) {
         OverlayOptions options;
         options.settings = settings;
         options.config_file = File();
         options.geo_cache_file = scratch_.path() / "cache/geo.json";
-        options.fetch = [](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
+        options.fetch =
+            fetch ? std::move(fetch) : [](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
             return std::string(R"({"city":"Ashburn","country":"US"})");
         };
         options.install_datagram_hook = [](DatagramHook hook) {
@@ -150,6 +151,36 @@ TEST_F(ServerInfoOverlayTest, PingShowsWhileAnotherOverlayOwnsThePacketHooks) {
     server.address = "127.0.4.33";
     overlay->OnGameEvent(server);
     // The HUD is drawn again only when what it shows changes: here, from no ping to one.
+    const auto hud = [&]() -> std::uint64_t {
+        const auto frame = source->Frame();
+        return frame != nullptr && frame->layers[1].bitmap != nullptr ? frame->layers[1].bitmap->id : 0;
+    };
+    ASSERT_TRUE(Eventually([&] { return hud() != 0; }));
+    const std::uint64_t without_ping = hud();
+    stun.Answer();
+    EXPECT_TRUE(Eventually([&] { return hud() != 0 && hud() != without_ping; }, std::chrono::seconds(4)));
+}
+
+// Some Roblox blocks have no STUN server; Nightcap's list names a same-city block that has one.
+TEST_F(ServerInfoOverlayTest, PingTimesASameCityBlockWhenTheServersOwnHasNoStunServer) {
+    if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
+    test_support::FakeStun stun("127.0.7.72", true, true);
+    ASSERT_TRUE(stun.bound()) << "port 3478 is taken on 127.0.7.72";
+    config::OverlaySettings settings;
+    settings.ping = true;
+    settings.location = true;
+    auto overlay = Make(settings, [](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+        if (url != kNightcapServerList.url) return fail("offline");
+        return std::string(R"([{"cidr":"127.0.6.0/24","city":"Ashburn","country":"United States"},)"
+                           R"({"cidr":"127.0.7.0/24","city":"Ashburn","country":"United States","pop":"iad"}])");
+    });
+    overlay->Start();
+    const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
+    ASSERT_NE(source, nullptr);
+    source->NoteView(1280, 720, 1.0F);
+    GameEvent server = Server();
+    server.address = "127.0.6.33";
+    overlay->OnGameEvent(server);
     const auto hud = [&]() -> std::uint64_t {
         const auto frame = source->Frame();
         return frame != nullptr && frame->layers[1].bitmap != nullptr ? frame->layers[1].bitmap->id : 0;

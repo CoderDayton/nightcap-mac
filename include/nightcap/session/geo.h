@@ -50,11 +50,14 @@ struct ServerRange {
     std::uint32_t network = 0;  // Host byte order.
     int prefix = 0;
     std::string place;
+    bool stun = false;  // Roblox answers STUN in this block; only Nightcap's list says so.
 };
 
 // Accepts a JSON array of {cdir|cidr, city, country} objects, or the same objects one after another.
 std::vector<ServerRange> ParseServerList(std::string_view text);
 std::string FindServerPlace(const std::vector<ServerRange>& ranges, const Endpoint& server);
+// A same-city block with a STUN server, for a server whose own block has none.
+std::optional<Endpoint> FindStunBlock(const std::vector<ServerRange>& ranges, const Endpoint& server);
 std::string CountryCode(std::string_view country);
 
 class GeoCache {
@@ -90,6 +93,8 @@ public:
 
     std::string Find(const Endpoint& server, std::int64_t now_s, const GeoFetch& fetch,
                      const std::atomic<bool>& cancel);
+    // Answers from the ranges Find left; never downloads.
+    std::optional<Endpoint> StunBlockFor(const Endpoint& server) const { return FindStunBlock(ranges_, server); }
     std::size_t size() const { return ranges_.size(); }
 
 private:
@@ -110,6 +115,7 @@ struct GeoResult {
     std::string place;
     std::string error;
     std::string source = "none";  // nightcap, community, ipinfo or none.
+    std::optional<Endpoint> stun_block;
 };
 
 // "  [server-info] server=203.0.113.x source=nightcap location=Manila, PH"; the place goes last, as it has spaces.

@@ -48,9 +48,20 @@ bool StunPinger::Target(const Endpoint& server) {
     return true;
 }
 
+void StunPinger::Sibling(const Endpoint& block) {
+    if (fd_ < 0 || block.family != Endpoint::Family::kV4) return;
+    std::array<std::uint8_t, 4> network{};
+    std::memcpy(network.data(), block.address.data(), network.size());
+    if (std::equal(network.begin(), network.begin() + 3, block_.begin()) || sibling_ == network) return;
+    sibling_ = network;
+    // Search again now rather than at the next five-second retry.
+    if (!responder_) searched_at_ = 0;
+}
+
 void StunPinger::Clear() {
     if (fd_ >= 0) close(fd_);
     fd_ = -1;
+    sibling_.reset();
     responder_.reset();
     requests_ = {};
     searched_at_ = 0;
@@ -72,13 +83,18 @@ void StunPinger::Tick(std::int64_t now_us) {
         return;
     }
     if (searched_at_ != 0 && now_us - searched_at_ < kSearchEveryUs) return;
-    // The first of the block's STUN servers to answer is kept.
+    // The first STUN server to answer, in either block, is kept.
     searched_at_ = now_us;
+    Search(block_);
+    if (sibling_) Search(*sibling_);
+}
+
+void StunPinger::Search(const std::array<std::uint8_t, 4>& block) {
     sockaddr_in to{};
     to.sin_family = AF_INET;
     to.sin_port = htons(kPort);
     for (unsigned last = kFirst; last <= kLast; ++last) {
-        const std::array<std::uint8_t, 4> address{block_[0], block_[1], block_[2], static_cast<std::uint8_t>(last)};
+        const std::array<std::uint8_t, 4> address{block[0], block[1], block[2], static_cast<std::uint8_t>(last)};
         std::memcpy(&to.sin_addr, address.data(), address.size());
         Send(to);
     }

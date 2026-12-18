@@ -34,6 +34,8 @@ public:
 
     // Starts over beside `server`; false for an IPv6 server or without a socket.
     bool Target(const Endpoint& server);
+    // Also searches `block`, a same-city /24 with STUN servers, for a server whose own /24 has none.
+    void Sibling(const Endpoint& block);
     void Clear();
     // Never blocks; replies are timed by the kernel, so a late call costs no accuracy.
     void Tick(std::int64_t now_us);
@@ -48,10 +50,12 @@ private:
     };
 
     void Send(const sockaddr_in& to);
+    void Search(const std::array<std::uint8_t, 4>& block);
     void Receive(std::int64_t now_us);
 
     int fd_ = -1;
     std::array<std::uint8_t, 4> block_{};
+    std::optional<std::array<std::uint8_t, 4>> sibling_;
     std::optional<sockaddr_in> responder_;
     std::array<Request, 32> requests_{};
     std::size_t next_request_ = 0;

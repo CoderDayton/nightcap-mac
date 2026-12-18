@@ -108,6 +108,40 @@ TEST(Geo, NightcapListDownloadsDaily) {
     EXPECT_EQ(fetches, 2);
 }
 
+TEST(Geo, ABlockWithoutStunPointsToASameCityBlockWithIt) {
+    test_support::ScratchDir scratch;
+    const std::filesystem::path file = scratch.path() / "cache/nightcap/nightcap-server-locations.json";
+    const Endpoint ashburn = *ParseEndpoint("128.116.56.33", 1);
+    const std::atomic<bool> cancel{false};
+    int fetches = 0;
+    const GeoFetch fetch = [&](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
+        ++fetches;
+        return std::string(R"([{"cidr":"128.116.56.0/24","city":"Ashburn","country":"United States"},)"
+                           R"({"cidr":"128.116.53.0/24","city":"Ashburn","country":"United States","pop":"iad"},)"
+                           R"({"cidr":"128.116.102.0/24","city":"Miami","country":"United States"}])");
+    };
+    ServerLocationList list(kNightcapServerList, file);
+    EXPECT_EQ(list.Find(ashburn, 1000, fetch, cancel), "Ashburn, US");
+    ASSERT_TRUE(list.StunBlockFor(ashburn));
+    EXPECT_EQ(list.StunBlockFor(ashburn)->AddressText(), "128.116.53.0");
+    EXPECT_EQ(list.StunBlockFor(*ParseEndpoint("128.116.53.33", 1)), std::nullopt);
+    EXPECT_EQ(list.StunBlockFor(*ParseEndpoint("128.116.102.33", 1)), std::nullopt);
+    EXPECT_EQ(list.StunBlockFor(*ParseEndpoint("8.8.8.8", 1)), std::nullopt);
+
+    ServerLocationList reread(kNightcapServerList, file);
+    EXPECT_EQ(reread.Find(ashburn, 1000 + 3600, fetch, cancel), "Ashburn, US");
+    EXPECT_EQ(fetches, 1);
+    ASSERT_TRUE(reread.StunBlockFor(ashburn));
+    EXPECT_EQ(reread.StunBlockFor(ashburn)->AddressText(), "128.116.53.0");
+
+    // A copy cached before the flags existed is fetched again, not used for a day without them.
+    test_support::WriteFile(file, R"({"fetched":1000,"ranges":[["128.116.56.0/24","Ashburn, US"]]})");
+    ServerLocationList old(kNightcapServerList, file);
+    EXPECT_EQ(old.Find(ashburn, 1000 + 3600, fetch, cancel), "Ashburn, US");
+    EXPECT_EQ(fetches, 2);
+    EXPECT_TRUE(old.StunBlockFor(ashburn));
+}
+
 TEST(Geo, CapsAndCleansRemoteText) {
     EXPECT_EQ(SanitizePlace("Ash\nburn\x1b[31m"), "Ashburn[31m");
     EXPECT_EQ(SanitizePlace("\xe2\x80\xae"
