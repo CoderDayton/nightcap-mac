@@ -27,17 +27,22 @@ if(NOT (Threads_FOUND AND TARGET CURL::libcurl AND TARGET OpenSSL::Crypto
   return()
 endif()
 
-foreach(imported CURL::libcurl OpenSSL::Crypto nlohmann_json::nlohmann_json Threads::Threads)
+# curl's own CMake package exports CURL::curl beside the library; it refuses to load in
+# later directories when only part of its targets is visible there. Newer curl makes
+# CURL::libcurl an alias, which can't be made global, so its real target is.
+foreach(imported CURL::libcurl CURL::curl OpenSSL::Crypto nlohmann_json::nlohmann_json Threads::Threads)
+  if(NOT TARGET ${imported})
+    continue()
+  endif()
+  get_target_property(real ${imported} ALIASED_TARGET)
+  if(real)
+    set(imported ${real})
+  endif()
   get_target_property(imported_global ${imported} IMPORTED_GLOBAL)
   if(NOT imported_global)
     set_target_properties(${imported} PROPERTIES IMPORTED_GLOBAL TRUE)
   endif()
 endforeach()
-# curl's own CMake package exports CURL::curl beside the library; it refuses to load in
-# later directories when only part of its targets is visible there.
-if(TARGET CURL::curl)
-  set_target_properties(CURL::curl PROPERTIES IMPORTED_GLOBAL TRUE)
-endif()
 
 add_library(nightcap_update STATIC
   io/util.cc
