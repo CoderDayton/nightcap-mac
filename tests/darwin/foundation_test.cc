@@ -84,6 +84,8 @@ TEST_F(DarwinFoundation, UrlsResolveAgainstABase) { EXPECT_EQ(call("_probe_url_r
 
 TEST_F(DarwinFoundation, FileUrlsEncodeAndJoinPaths) { EXPECT_EQ(call("_probe_url_file"), 0x1f); }
 
+TEST_F(DarwinFoundation, ClassesBelongToTheMainBundle) { EXPECT_EQ(call("_probe_bundle_for_class"), 1); }
+
 TEST_F(DarwinFoundation, StringsAreReadFromFilesAndFileUrlsOnly) {
     const std::string path = ::testing::TempDir() + "nightcap-string-contents-" + std::to_string(getpid());
     {

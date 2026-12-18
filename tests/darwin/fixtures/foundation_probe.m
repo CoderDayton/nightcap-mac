@@ -510,6 +510,13 @@ int probe_url_resolve(void) {
     return bits;
 }
 
+@interface NSBundle : NSObject
++ (NSBundle*)mainBundle;
++ (NSBundle*)bundleForClass:(Class)cls;
+@end
+
+int probe_bundle_for_class(void) { return [NSBundle bundleForClass:[NSString class]] == [NSBundle mainBundle]; }
+
 int probe_url_file(void) {
     NSURL* url = [NSURL fileURLWithPath:@"/tmp/x y/file.txt"];
     int bits = 0;
