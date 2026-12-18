@@ -4,6 +4,13 @@ This file lists Nightcap Mac's releases.
 
 ## 0.2.4 - unreleased
 
+### Roblox
+
+- **Pre-roll ads no longer crash the game:** Roblox 0.751 crashed a few seconds into a game when Roblox showed an
+  ad before it. The ad now plays with sound in a borderless window over the game on Wayland desktops that allow it,
+  or in its own window elsewhere, then closes and hands control back to the game. The ad page gets no sign-in and
+  keeps no cookies.
+
 ### Graphics
 
 - **GPUs without Vulkan 1.3 draw with OpenGL:** on Automatic, Nightcap now uses OpenGL when no GPU can run Metal on

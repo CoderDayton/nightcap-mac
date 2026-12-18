@@ -517,6 +517,8 @@ std::vector<Setting> Rows() {
                "Adds this AppImage to your app menu, with Settings. It opens Roblox links from the website unless "
                "another app already does. The entry follows the AppImage when you move it and run it again, and goes "
                "away when you delete it or install a Nightcap Mac package. Applies the next time Nightcap starts."),
+        Toggle("runtime.do_not_disturb", "Do not disturb",
+               "Remove pre-game annoyances. Applies the next time the game starts."),
         Pick("vr.mode", "VR",
              "Play in an OpenXR headset. When a headset is on starts in VR only if the OpenXR runtime reports one.",
              kVrModes),

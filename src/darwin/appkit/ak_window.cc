@@ -295,6 +295,14 @@ public:
     void* gl_proc(const char* name) override { return window::host::LookupGlProc(name); }
     void* vulkan_window(int window) override { return find(window); }
     void presented(int window) override { window::host::CountPresent(id_of(window)); }
+    void lend_pointer(bool lent) override { window::host::LendPointer(lent); }
+    std::string export_handle(int window) override {
+        SDL_Window* sdl = find(window);
+        if (sdl == nullptr) return {};
+        const char* handle = SDL_GetStringProperty(SDL_GetWindowProperties(sdl),
+                                                   SDL_PROP_WINDOW_WAYLAND_XDG_TOPLEVEL_EXPORT_HANDLE_STRING, nullptr);
+        return handle != nullptr ? handle : "";
+    }
     void start_text_input(int window, const TextInputRect& caret) override {
         if (id_of(window) != window::host::GameWindowId()) return;
         window::ImeCaret ime;

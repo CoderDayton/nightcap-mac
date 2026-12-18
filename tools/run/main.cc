@@ -1253,6 +1253,7 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     if (!replaced.empty()) std::fprintf(stderr, "[nightcap] your cursors and sounds: %zu files\n", replaced.size());
     know_stock_cursors(bundle);
     nightcap::darwin::appkit::set_system_cursors(settings.input.system_cursor);
+    nightcap::darwin::set_inert_ads(settings.runtime.do_not_disturb);
 #ifdef NIGHTCAP_HAS_TEXTURE_OVERRIDES
     const std::optional<std::string> dump = environment.Get("NIGHTCAP_TEXTURE_DUMP_DIR");
     nightcap::graphics::TextureOverrideOptions override_options;

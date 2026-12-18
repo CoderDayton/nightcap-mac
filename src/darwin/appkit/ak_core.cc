@@ -670,23 +670,58 @@ void window_set_key_state(Id self, bool key) {
     text_input_focus_changed();
 }
 
+std::atomic<HostedWindowHandler> g_hosted_window{nullptr};
+
+bool shown_elsewhere(Id self, bool shown) {
+    const HostedWindowHandler handler = g_hosted_window.load();
+    return handler != nullptr && handler(self, shown);
+}
+
 void window_make_key_and_order_front(Id self, Sel, Id) {
     State& s = S(self);
     s.visible = true;
-    appkit_backend().show(s.backend_id, true);
-    appkit_backend().raise(s.backend_id);
+    const bool here = !shown_elsewhere(self, true);
+    appkit_backend().show(s.backend_id, here);
+    if (here) appkit_backend().raise(s.backend_id);
     window_set_key_state(self, true);
 }
 void window_order_front(Id self, Sel, Id) {
     S(self).visible = true;
-    appkit_backend().show(S(self).backend_id, true);
+    appkit_backend().show(S(self).backend_id, !shown_elsewhere(self, true));
 }
 void window_order_out(Id self, Sel, Id) {
     State& s = S(self);
     s.visible = false;
+    shown_elsewhere(self, false);
     appkit_backend().show(s.backend_id, false);
     window_set_key_state(self, false);
 }
+// The child stays its own backend window; a page shown for it sits on the parent (parent_surface).
+void window_add_child(Id self, Sel, Id child, std::int64_t) {
+    if (child != nullptr && child != self) S(child).parent_window = self;
+}
+void window_remove_child(Id self, Sel, Id child) {
+    if (child != nullptr && S(child).parent_window == self) S(child).parent_window = nullptr;
+}
+Id window_attached_sheet(Id, Sel) { return nullptr; }
+void window_end_sheet(Id, Sel, Id, std::int64_t) {}
+
+}  // namespace
+
+void set_hosted_window_handler(HostedWindowHandler handler) { g_hosted_window.store(handler); }
+
+std::optional<ParentSurface> parent_surface(Id window) {
+    const Id parent = window != nullptr ? S(window).parent_window : nullptr;
+    if (parent == nullptr || !std::ranges::contains(open_windows(), parent)) return std::nullopt;
+    const int backend = S(parent).backend_id;
+    ParentSurface surface{.handle = appkit_backend().export_handle(backend)};
+    if (surface.handle.empty()) return std::nullopt;
+    int x = 0, y = 0;
+    appkit_backend().get_frame(backend, x, y, surface.width, surface.height);
+    return surface;
+}
+
+namespace {
 void window_make_key(Id self, Sel) { window_set_key_state(self, true); }
 signed char window_is_key(Id self, Sel) { return S(self).key; }
 signed char window_is_main(Id self, Sel) { return g_main_window == self; }
@@ -1014,6 +1049,10 @@ void define_core() {
         .method("makeKeyAndOrderFront:", window_make_key_and_order_front)
         .method("orderFront:", window_order_front)
         .method("orderOut:", window_order_out)
+        .method("addChildWindow:ordered:", window_add_child)
+        .method("removeChildWindow:", window_remove_child)
+        .method("attachedSheet", window_attached_sheet)
+        .method("endSheet:returnCode:", window_end_sheet)
         .method("makeKeyWindow", window_make_key)
         .method("makeMainWindow", window_make_key)
         .method("isKeyWindow", window_is_key)

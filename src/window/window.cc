@@ -114,6 +114,8 @@ struct Host {
     std::uint32_t released_early = 0;
     bool pointer_stale = false;
     bool unfocused = false;
+    // A page shown over the game (LendPointer) has the pointer; nothing takes it back until it hides.
+    bool pointer_lent = false;
     std::uint64_t perf_last_ns = 0;
     std::uint64_t perf_last_presents = 0;
 };
@@ -373,7 +375,8 @@ void SteamOverlayToggled(Host& host, GameMouse* mouse, bool open) {
         ReleaseHeldButtons(host);
     }
     if (mouse == nullptr) return;
-    const bool applied = open ? mouse->grab.FocusLost() : (host.unfocused || mouse->grab.FocusGained());
+    const bool applied =
+        open ? mouse->grab.FocusLost() : (host.unfocused || host.pointer_lent || mouse->grab.FocusGained());
     if (!applied) std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
 }
 
@@ -425,7 +428,8 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
             if (host.steam != nullptr) host.steam->Focus(!host.unfocused);
         }
         const bool steam_open = host.steam != nullptr && host.steam->open();
-        if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && mouse != nullptr && !steam_open && !mouse->grab.FocusGained()) {
+        if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && mouse != nullptr && !steam_open && !host.pointer_lent &&
+            !mouse->grab.FocusGained()) {
             std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
         }
         if (type == SDL_EVENT_WINDOW_MOUSE_ENTER && mouse != nullptr && !mouse->grab.PointerEntered()) {
@@ -516,7 +520,7 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
         SendPointerAt(host, x, y);
     }
 
-    if (!for_game || mouse == nullptr) return;
+    if (!for_game || mouse == nullptr || host.pointer_lent) return;
     if (const auto* button = std::get_if<platform::MouseButtonEvent>(&out.payload);
         button != nullptr && button->button == SDL_BUTTON_RIGHT) {
         if (!mouse->grab.RightButton(button->pressed, WindowPoint{button->x, button->y})) {
@@ -935,6 +939,29 @@ void SetGameTitle(std::string title) {
     };
     // Runs on the next event pump; the call takes the string either way.
     if (SDL_RunOnMainThread(apply, held.get(), false)) held.release();
+}
+
+void LendPointer(bool lent) {
+    if (!g_initialised.load()) return;
+    static bool lent_tag = true;
+    const auto apply = [](void* data) {
+        const bool lend = data != nullptr;
+        Host* host = MainHost();
+        if (host == nullptr || host->pointer_lent == lend) return;
+        host->pointer_lent = lend;
+        std::fprintf(stderr, "  [input] pointer %s\n", lend ? "lent to a page over the game" : "back with the game");
+        if (lend) {
+            ReleaseHeldKeys(*host);
+            ReleaseHeldButtons(*host);
+        }
+        const std::shared_ptr<GameMouse> mouse = Mouse();
+        if (mouse == nullptr) return;
+        const bool steam_open = host->steam != nullptr && host->steam->open();
+        const bool applied =
+            lend ? mouse->grab.FocusLost() : (host->unfocused || steam_open || mouse->grab.FocusGained());
+        if (!applied) std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+    };
+    (void)SDL_RunOnMainThread(apply, lent ? &lent_tag : nullptr, false);
 }
 
 void AwaitEvents(int timeout_ms) {

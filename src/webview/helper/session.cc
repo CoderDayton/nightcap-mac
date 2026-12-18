@@ -171,6 +171,17 @@ void configure_proxy(WebKitNetworkSession* session) {
 }
 
 bool create_session(Context& context) {
+    if (context.start.private_data) {
+        context.session = webkit_network_session_new_ephemeral();
+        if (context.session == nullptr) return false;
+        webkit_cookie_manager_set_accept_policy(manager(context), WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS);
+        webkit_network_session_set_itp_enabled(context.session, FALSE);
+        webkit_network_session_set_tls_errors_policy(context.session, WEBKIT_TLS_ERRORS_POLICY_FAIL);
+        configure_proxy(context.session);
+        connect_challenge_downloads(context);
+        std::fputs("[webview] private network session ready; nothing is kept\n", stderr);
+        return true;
+    }
     const std::string data = std::string(g_get_user_data_dir()) + "/nightcap/webview";
     const std::string cache = std::string(g_get_user_cache_dir()) + "/nightcap/webview";
     if (!private_directory(data) || !private_directory(cache)) {
