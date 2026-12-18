@@ -2,6 +2,13 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.2.5 - unreleased
+
+### Graphics
+
+- **Frame rate caps hold their number:** a 60 fps cap ran at about 58, with uneven camera motion. The game now gets
+  the frame rate it asks for.
+
 ## 0.2.4 - 2026-12-18
 
 ### Roblox

@@ -810,6 +810,7 @@ if(TARGET Nightcap::Metal)
     metal/freer_test.cc
     metal/large_buffer_test.cc
     metal/metal_test.cc
+    metal/present_pacing_test.cc
     metal/render_scale_test.cc
     metal/shader_test.cc)
   target_include_directories(metal_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
