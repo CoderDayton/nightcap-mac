@@ -9,6 +9,12 @@ This file lists Nightcap Mac's releases.
 - **Frame rate caps hold their number:** frame rate caps ran a little below their set number, with uneven camera
   motion. The game now gets the frame rate it asks for.
 
+### Launcher
+
+- **Launch wrapper and environment variables:** System → Launcher can start the game through gamescope,
+  gamemoderun, prime-run or obs-gamecapture, and pass your own environment variables. Under gamescope the game
+  opens fullscreen, so stretched resolutions work.
+
 ## 0.2.4 - 2026-12-18
 
 ### Roblox
