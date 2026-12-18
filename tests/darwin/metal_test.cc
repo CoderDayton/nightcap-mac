@@ -166,6 +166,16 @@ TEST_F(DarwinMetal, TimedPresentsWaitForTheirTimeAndReportWhenTheyWereShown) {
     EXPECT_EQ(call("_probe_layer_timed"), 1);
 }
 
+TEST_F(DarwinMetal, MinimumDurationPresentsHoldTheAskedRate) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    const int interval_us = call("_probe_layer_paced");
+    std::printf("  1/60 s minimum: %d us between frames\n", interval_us);
+    EXPECT_GE(interval_us, 16600);
+    EXPECT_LE(interval_us, 16720);
+}
+
 #if NIGHTCAP_TEST_TEXTURE_OVERRIDES
 TEST_F(DarwinMetal, TextureOverrideReplacesWhatIsDrawnAndKeepsTheGameTexture) {
     LoadWithGpu();

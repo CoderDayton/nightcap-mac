@@ -194,10 +194,16 @@ private:
                 busy_ = true;
                 changed_.notify_all();
                 std::uint64_t due_ns = drawable->present_at_ns;
-                if (drawable->min_interval_ns > 0 && last_present_ns_ > 0) {
-                    due_ns = std::max(due_ns, last_present_ns_ + drawable->min_interval_ns);
-                }
                 const std::uint64_t now_ns = graphics::pacing::Now();
+                if (drawable->min_interval_ns > 0) {
+                    // Step from the last frame's slot so present time and wake-up delay don't stack into a
+                    // lower rate, but never come more than kSlackNs sooner than asked after the last shown frame.
+                    const std::uint64_t slack_ns = last_slot_ns_ != 0 ? kSlackNs : 0;
+                    const std::uint64_t floor_ns =
+                        std::max(last_present_ns_ + drawable->min_interval_ns, slack_ns) - slack_ns;
+                    due_ns = std::max({due_ns, floor_ns, last_slot_ns_ + drawable->min_interval_ns});
+                }
+                last_slot_ns_ = drawable->min_interval_ns > 0 ? due_ns : 0;
                 if (due_ns > now_ns) {
                     const auto until = std::chrono::steady_clock::now() +
                                        std::chrono::nanoseconds(std::min(due_ns - now_ns, kLongestHoldNs));
@@ -207,7 +213,6 @@ private:
             }
             const std::uint64_t started_ns = graphics::pacing::Now();
             Result<void> shown = drawable->layer->Present(*drawable);
-            // afterMinimumDuration counts from when the last frame was shown, the time presentedTime reports.
             const std::uint64_t shown_ns = graphics::pacing::Now();
             last_present_ns_ = shown_ns;
             graphics::pacing::Presented(queued_ns, started_ns, shown_ns);
@@ -227,9 +232,11 @@ private:
     std::mutex lock_;
     std::condition_variable changed_;
     static constexpr std::uint64_t kLongestHoldNs = 100'000'000;
+    static constexpr std::uint64_t kSlackNs = 1'000'000;
     std::shared_ptr<Layer::Drawable> pending_;
     std::uint64_t queued_ns_ = 0;
     std::uint64_t last_present_ns_ = 0;
+    std::uint64_t last_slot_ns_ = 0;
     Result<void> failure_;
     bool busy_ = false;
     bool stopped_ = false;
