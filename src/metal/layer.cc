@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "command_state.h"
+#include "present_pacing.h"
 #include "render_scale.h"
 #include "nightcap/graphics/pacing.h"
 #include "nightcap/graphics/surface_commits.h"
@@ -196,12 +197,7 @@ private:
                 std::uint64_t due_ns = drawable->present_at_ns;
                 const std::uint64_t now_ns = graphics::pacing::Now();
                 if (drawable->min_interval_ns > 0) {
-                    // Step from the last frame's slot so present time and wake-up delay don't stack into a
-                    // lower rate, but never come more than kSlackNs sooner than asked after the last shown frame.
-                    const std::uint64_t slack_ns = last_slot_ns_ != 0 ? kSlackNs : 0;
-                    const std::uint64_t floor_ns =
-                        std::max(last_present_ns_ + drawable->min_interval_ns, slack_ns) - slack_ns;
-                    due_ns = std::max({due_ns, floor_ns, last_slot_ns_ + drawable->min_interval_ns});
+                    due_ns = MinimumDurationDue(due_ns, drawable->min_interval_ns, last_slot_ns_, last_present_ns_);
                 }
                 last_slot_ns_ = drawable->min_interval_ns > 0 ? due_ns : 0;
                 if (due_ns > now_ns) {
@@ -232,7 +228,6 @@ private:
     std::mutex lock_;
     std::condition_variable changed_;
     static constexpr std::uint64_t kLongestHoldNs = 100'000'000;
-    static constexpr std::uint64_t kSlackNs = 1'000'000;
     std::shared_ptr<Layer::Drawable> pending_;
     std::uint64_t queued_ns_ = 0;
     std::uint64_t last_present_ns_ = 0;
