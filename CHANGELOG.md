@@ -10,6 +10,7 @@ This file lists Nightcap Mac's releases.
   ad before it. The ad now plays with sound in a borderless window over the game on Wayland desktops that allow it,
   or in its own window elsewhere, then closes and hands control back to the game. The ad page gets no sign-in and
   keeps no cookies.
+- **No crash around ads:** the game no longer crashes shortly after Roblox shows an ad.
 
 ### Graphics
 
