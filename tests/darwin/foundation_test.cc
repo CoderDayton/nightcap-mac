@@ -181,6 +181,8 @@ TEST_F(DarwinFoundation, NotificationsGoToTheHandler) {
     EXPECT_EQ(call("_probe_notification") & 3, 0);
 }
 
+TEST_F(DarwinFoundation, NotificationCenterMatchesMacSemantics) { EXPECT_EQ(call("_probe_notification_center"), 31); }
+
 TEST_F(DarwinFoundation, PredicatesFilterArrays) { EXPECT_EQ(call("_probe_predicate"), 12); }
 
 TEST_F(DarwinFoundation, KeyedArchivesRoundTripPlistGraphs) { EXPECT_EQ(call("_probe_archive"), 127); }
