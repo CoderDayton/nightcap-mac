@@ -6,8 +6,8 @@ This file lists Nightcap Mac's releases.
 
 ### Graphics
 
-- **Frame rate caps hold their number:** a 60 fps cap ran at about 58, with uneven camera motion. The game now gets
-  the frame rate it asks for.
+- **Frame rate caps hold their number:** frame rate caps ran a little below their set number, with uneven camera
+  motion. The game now gets the frame rate it asks for.
 
 ## 0.2.4 - 2026-12-18
 
