@@ -2,7 +2,7 @@
 
 This file lists Nightcap Mac's releases.
 
-## 0.2.4 - unreleased
+## 0.2.4 - 2026-12-18
 
 ### Roblox
 

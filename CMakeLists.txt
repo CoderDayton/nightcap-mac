@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(Nightcap
-  VERSION 0.2.3
+  VERSION 0.2.4
   DESCRIPTION "Runs Roblox's macOS client on Linux"
   LANGUAGES CXX)
 
