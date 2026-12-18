@@ -2,6 +2,12 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.2.6 - unreleased
+
+### Install
+
+- **Flatpak starts again:** the Flatpak failed at launch because libyaml was missing. It now ships its own copy.
+
 ## 0.2.5 - 2026-12-18
 
 ### Graphics
