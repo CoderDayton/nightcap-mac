@@ -199,6 +199,12 @@ static size_t length(const char* s) {
     return n;
 }
 
+static size_t append(char* line, size_t at, const char* s) {
+    for (size_t i = 0; s[i] != 0 && at < 255; ++i) line[at++] = s[i];
+    return at;
+}
+
+// One write per line: the processes share the output pipe, and only a single write stays unbroken.
 static void say(const char* who, const char* what, int code) {
     char digits[16];
     int n = 0;
@@ -207,12 +213,14 @@ static void say(const char* who, const char* what, int code) {
         digits[n++] = (char)('0' + v % 10);
         v /= 10;
     } while (v != 0);
-    write(out, who, length(who));
-    write(out, ": ", 2);
-    write(out, what, length(what));
-    write(out, " ", 1);
-    while (n > 0) write(out, &digits[--n], 1);
-    write(out, "\n", 1);
+    char line[256];
+    size_t at = append(line, 0, who);
+    at = append(line, at, ": ");
+    at = append(line, at, what);
+    at = append(line, at, " ");
+    while (n > 0 && at < 255) line[at++] = digits[--n];
+    line[at++] = '\n';
+    write(out, line, at);
 }
 
 static int fail(const char* who, const char* what, int code) {

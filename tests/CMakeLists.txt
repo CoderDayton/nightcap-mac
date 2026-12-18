@@ -347,9 +347,10 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   # A private runtime folder keeps the session's instance apart from any running Nightcap.
   set(mach_run "${CMAKE_CURRENT_BINARY_DIR}/run_mach")
   # A server that outlives the top process reports through mach-probe.txt; the log writer is gone.
+  # The file is read once its last line is there, since the server writes it line by line.
   function(nightcap_mach_session name role mode pass)
     add_test(NAME mach_session_${name}
-      COMMAND sh -c "r=$(mktemp -d /tmp/nightcap-mach.XXXXXX) && XDG_RUNTIME_DIR=\"$r\" \"$0\" --headless \"$1\" \"$2\" \"$1\" \"$3\"; case \"$3\" in exit|crash|abort) i=0; while [ ! -s \"$r/mach-probe.txt\" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; cat \"$r/mach-probe.txt\" 2>/dev/null;; esac; rm -rf -- \"$r\""
+      COMMAND sh -c "r=$(mktemp -d /tmp/nightcap-mach.XXXXXX) && XDG_RUNTIME_DIR=\"$r\" \"$0\" --headless \"$1\" \"$2\" \"$1\" \"$3\"; case \"$3\" in exit|crash|abort) i=0; while ! grep -qE 'crash code|no-senders' \"$r/mach-probe.txt\" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; cat \"$r/mach-probe.txt\" 2>/dev/null;; esac; rm -rf -- \"$r\""
         $<TARGET_FILE:nightcap> "${fixture_dir}/handshake_probe" ${role} ${mode})
     set_tests_properties(mach_session_${name} PROPERTIES
       PASS_REGULAR_EXPRESSION "${pass}"
