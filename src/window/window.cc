@@ -86,6 +86,8 @@ struct Host {
     std::string title;
 
     bool persistence_active = false;
+    // gamescope scales its own fullscreen output, so the desktop window's saved placement means nothing there.
+    bool gamescope = false;
     std::unique_ptr<PlacementSaver> saver;
     WindowPlacement placement;
     std::optional<bool> wanted_fullscreen;
@@ -605,7 +607,10 @@ bool Start(int width, int height, const char* title) {
     const PixelSize configured{width, height};
     host->placement.size = configured;
     host->placement.sized_for = configured;
-    host->persistence_active = !g_state_path.empty() && host->auto_exit_ms == 0;
+    const char* gamescope = std::getenv("GAMESCOPE_WAYLAND_DISPLAY");
+    host->gamescope = gamescope != nullptr && gamescope[0] != '\0';
+    if (host->gamescope) host->placement.mode = WindowMode::kFullscreen;
+    host->persistence_active = !g_state_path.empty() && host->auto_exit_ms == 0 && !host->gamescope;
     if (host->persistence_active) {
         host->saver = std::make_unique<PlacementSaver>(g_state_path);
         const Result<std::optional<WindowPlacement>> loaded = LoadPlacement(g_state_path);
@@ -681,8 +686,8 @@ std::uint32_t OpenWindow(const WindowOptions& options) {
     Host& host = *MainHost();
     const bool game = !options.scratch && host.game_id == 0;
 
-    const LaunchLayout layout =
-        game && host.persistence_active ? LaunchLayoutFor(host.placement) : LaunchLayout::kAsCreated;
+    const LaunchLayout layout = game && (host.persistence_active || host.gamescope) ? LaunchLayoutFor(host.placement)
+                                                                                    : LaunchLayout::kAsCreated;
     SDL_WindowFlags flags = WindowFlagsFor(WindowLook{
         .surface = options.surface,
         .game = game,

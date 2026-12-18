@@ -103,6 +103,7 @@ inline constexpr Text kMessage{128, false};
 inline constexpr Text kPresence{128, true};
 inline constexpr Text kImage{512, true};
 inline constexpr Text kVrRuntime{4096, false};
+inline constexpr Text kWrapper{4096, true};
 inline constexpr Whole kRenderScale{25, 200, "a percentage from 25 to 200"};
 inline constexpr Whole kWorldRenderScale{50, 100, "a percentage from 50 to 100"};
 inline constexpr Whole kSharpness{0, 100, "a percentage from 0 to 100"};
@@ -150,6 +151,8 @@ void Visit(S& s, F&& key) {
     key("launcher.blur_desktop", "NIGHTCAP_LAUNCHER_BLUR_DESKTOP", s.launcher.blur_desktop, Flag{});
     key("launcher.renderer", "NIGHTCAP_LAUNCHER_RENDERER", s.launcher.renderer,
         Names<LauncherRenderer>{kLauncherRenderers});
+    key("launch.wrapper", "NIGHTCAP_LAUNCH_WRAPPER", s.launch.wrapper, kWrapper);
+    key("launch.environment", "NIGHTCAP_LAUNCH_ENVIRONMENT", s.launch.environment, Verbatim{});
     key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
     key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
     key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -316,6 +319,11 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "false)."},
     {"launcher.renderer", "auto", true,
      "How the launcher draws: auto, gpu or cpu. auto uses the GPU only for a\nscene (default: auto)."},
+    {"launch.wrapper", "", true,
+     "Programs the game starts through, as a command line, such as gamemoderun or\ngamescope -f --. %command% marks "
+     "where Nightcap goes; without it, Nightcap\ngoes last (default: empty)."},
+    {"launch.environment", "MESA_SHADER_CACHE_MAX_SIZE=4G", true,
+     "Variables the game starts with, one NAME=value a line; a line starting with #\nis switched off (default: none)."},
     {"auth.keyring", "false", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: false)."},
@@ -446,6 +454,7 @@ inline constexpr std::string_view kNoDefaultInSettings[] = {
     "network.proxy_username",    "network.proxy_password",
     "network.ca_bundle",         "integrations.discord_rpc.application_id",
     "vr.frame_rate_limit",       "launcher.background_file",
+    "launch.environment",
 };
 
 // Read by 0.x as the VR switch; true or false.

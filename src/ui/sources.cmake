@@ -59,6 +59,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/presence_preview.h
   bridge/app_icon_controller.cc
   bridge/app_icon_controller.h
+  bridge/launch_options_controller.cc
+  bridge/launch_options_controller.h
   bridge/links_controller.cc
   bridge/links_controller.h
   bridge/theme_controller.cc
@@ -167,6 +169,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/ThemeCard.qml
   qml/pages/BackgroundCard.qml
   qml/pages/SurfaceCard.qml
+  qml/pages/LaunchOptionsCard.qml
   qml/pages/LinksCard.qml
   qml/pages/LayoutRow.qml
   qml/pages/LogsCard.qml
@@ -184,11 +187,13 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/dialogs/AboutSheet.qml
   qml/dialogs/Ask.qml
   qml/dialogs/FlagSheet.qml
+  qml/dialogs/GamescopeSheet.qml
   qml/dialogs/NameSheet.qml
   qml/dialogs/SearchHit.qml
   qml/dialogs/SearchSheet.qml
   qml/dialogs/Sheet.qml
-  qml/dialogs/TextSheet.qml)
+  qml/dialogs/TextSheet.qml
+  qml/dialogs/VariableSheet.qml)
 
 set(NIGHTCAP_UI_ICONS
   qml/icons/alert.svg

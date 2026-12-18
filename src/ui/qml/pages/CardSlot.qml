@@ -18,6 +18,7 @@ CardSlotBase {
             "background": background,
             "surface": surface,
             "links": links,
+            "launch": launchOptions,
             "presence": presence,
             "templates": templates,
             "audio": audio,
@@ -94,6 +95,13 @@ CardSlotBase {
         id: links
 
         LinksCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: launchOptions
+
+        LaunchOptionsCard {
             owner: slot
         }
     }

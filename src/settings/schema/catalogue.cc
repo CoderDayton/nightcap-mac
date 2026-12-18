@@ -511,6 +511,11 @@ std::vector<Setting> Rows() {
          .control = Control::kSlider,
          .label = "Text size",
          .help = "Makes the launcher's text and controls bigger or smaller."},
+        Text("launch.wrapper", "Launch wrapper",
+             "Programs the game starts through, such as gamemoderun or gamescope. %command% marks where Nightcap "
+             "goes; without it, Nightcap goes last. Applies the next time the game starts."),
+        Text("launch.environment", "Environment variables",
+             "Variables the game starts with, one NAME=value a line. Applies the next time the game starts."),
         Toggle("runtime.headless", "Start without a window",
                "For testing. The game cannot be seen or played while this is on."),
         Toggle("runtime.app_menu_entry", "Show in the app menu",

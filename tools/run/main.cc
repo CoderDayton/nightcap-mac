@@ -5,8 +5,12 @@
 #include <fcntl.h>
 #include <malloc.h>
 #include <signal.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
 
+#include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <thread>
 #include <cstdint>
@@ -69,6 +73,7 @@
 #include "nightcap/metal/layer.h"
 #include "nightcap/network/ca_bundle.h"
 #include "nightcap/runtime/helper_program.h"
+#include "nightcap/runtime/launch_options.h"
 #include "nightcap/runtime/macho_program.h"
 #include "cookie_storage.h"
 #ifdef NIGHTCAP_HAS_VR
@@ -128,6 +133,55 @@ std::optional<nightcap::desktop::DialogHelper> g_alert_dialogs;
 cpu_set_t g_cpus_before_limit;
 std::atomic<bool> g_cpus_limited{false};
 
+bool g_launch_wrapped = false;
+int g_launch_supervisor = -1;
+std::vector<std::string> g_wrapped_arguments;
+std::vector<char*> g_wrapped_argv;
+
+// Takes what the Nightcap outside the launch options handed over, and keeps it from what this one starts.
+void take_launch_handoff(int& argc, char**& argv) {
+    namespace rt = nightcap::runtime;
+    g_launch_wrapped = std::getenv(rt::kLaunchWrappedVariable) != nullptr;
+    if (g_launch_wrapped) {
+        if (const char* fd = std::getenv(rt::kLaunchSupervisorVariable)) {
+            int value = -1;
+            std::from_chars(fd, fd + std::strlen(fd), value);
+            if (value > 2 && ::fcntl(value, F_SETFD, FD_CLOEXEC) == 0) g_launch_supervisor = value;
+        }
+        const char* text = std::getenv(rt::kLaunchArgumentsVariable);
+        if (text != nullptr) {
+            g_wrapped_arguments.emplace_back(argv[0]);
+            for (std::string& argument : rt::DecodePendingJoin(text))
+                g_wrapped_arguments.push_back(std::move(argument));
+            // Words the wrapper puts after %command% follow the handed-over arguments.
+            for (int index = 1; index < argc; ++index) g_wrapped_arguments.emplace_back(argv[index]);
+            for (std::string& argument : g_wrapped_arguments) g_wrapped_argv.push_back(argument.data());
+            g_wrapped_argv.push_back(nullptr);
+            argc = static_cast<int>(g_wrapped_arguments.size());
+            argv = g_wrapped_argv.data();
+        }
+    }
+    unsetenv(rt::kLaunchWrappedVariable);
+    unsetenv(rt::kLaunchSupervisorVariable);
+    unsetenv(rt::kLaunchArgumentsVariable);
+}
+
+// A wrapper such as gamescope ends what its game leaves behind, so the Nightcap outside it runs the restart.
+bool restart_outside_wrapper(const std::vector<std::string>& arguments) {
+    if (g_launch_supervisor < 0) return false;
+    std::string message = nightcap::runtime::EncodePendingJoin(arguments);
+    if (message.empty() && !arguments.empty()) return false;
+    message.push_back('\0');
+    for (std::size_t sent = 0; sent < message.size();) {
+        // A socket, so an outer Nightcap that is gone is an error here rather than a SIGPIPE that ends the game.
+        const ssize_t n = ::send(g_launch_supervisor, message.data() + sent, message.size() - sent, MSG_NOSIGNAL);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        sent += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
 // A Nightcap started from this one inherits the forking thread's CPU set, so it gets the set from before the limit
 // and applies its own settings to that.
 nightcap::Result<void> spawn_with_cpus_before_limit(const nightcap::instance::LaunchCommand& command) {
@@ -159,6 +213,7 @@ std::vector<std::string> take_launch_links() {
 }
 
 void open_after_exit(std::string link) {
+    if (restart_outside_wrapper({link})) return;
     const std::string self = self_program();
     std::fflush(nullptr);
     const nightcap::Result<void> started =
@@ -227,7 +282,11 @@ std::atomic<bool> g_restarting{false};
 
 nightcap::Result<void> restart_self() {
     if (g_restarting.exchange(true)) return {};
-    const nightcap::Result<void> started = spawn_with_cpus_before_limit(g_this_launch);
+    const std::vector<std::string> arguments(
+        g_this_launch.arguments.begin() + std::min<std::ptrdiff_t>(1, std::ssize(g_this_launch.arguments)),
+        g_this_launch.arguments.end());
+    const nightcap::Result<void> started =
+        restart_outside_wrapper(arguments) ? nightcap::Result<void>{} : spawn_with_cpus_before_limit(g_this_launch);
     if (!started) {
         std::fprintf(stderr, "[nightcap] cannot restart: %s\n", started.error().message.c_str());
         g_restarting = false;
@@ -1298,12 +1357,143 @@ std::filesystem::path installed_client(const nightcap::runtime::Environment& env
 }
 #endif
 
+pid_t g_wrapper = -1;
+
+void forward_to_wrapper(int sig) {
+    if (g_wrapper > 0) ::kill(g_wrapper, sig);
+}
+
+std::vector<char*> c_strings(std::vector<std::string>& strings) {
+    std::vector<char*> pointers;
+    for (std::string& text : strings) pointers.push_back(text.data());
+    pointers.push_back(nullptr);
+    return pointers;
+}
+
+// Starts the game again through launch.wrapper and with launch.environment. Returns this process's exit status when it
+// did; nullopt starts the game here.
+std::optional<int> run_launch_options(const nightcap::runtime::ProcessEnvironment& environment,
+                                      const nightcap::runtime::Paths& paths, int argc, char** argv) {
+    namespace rt = nightcap::runtime;
+    // A running game takes this start's link, so nothing new starts.
+    if (g_launch_wrapped || game_running(paths)) return std::nullopt;
+    const nightcap::config::LoadResult config = nightcap::config::Load(environment, paths.config_file());
+    if (!config) return std::nullopt;
+    const nightcap::config::LaunchSettings& launch = config.settings.launch;
+    std::vector<std::string> problems;
+    const std::vector<rt::LaunchVariable> variables =
+        rt::ParseLaunchVariables(launch.environment.value_or(""), &problems);
+    for (const std::string& problem : problems) {
+        std::fprintf(stderr, "[nightcap] launch.environment: %s, so it is left out\n", problem.c_str());
+    }
+    const char* search_path = std::getenv("PATH");
+    const std::string self = self_program();
+    const std::vector<std::string> arguments(argv + 1, argv + argc);
+    const std::string encoded = arguments.empty() ? std::string() : rt::EncodePendingJoin(arguments);
+    std::vector<std::string> command{self};
+    // Arguments the variable can't carry stay on the command line.
+    if (!arguments.empty() && encoded.empty()) command.insert(command.end(), arguments.begin(), arguments.end());
+    std::vector<std::string> wrapped;
+    std::string program;
+    if (!launch.wrapper.empty()) {
+        const auto words = rt::SplitCommandLine(launch.wrapper);
+        if (!words) {
+            std::fprintf(stderr, "[nightcap] launch.wrapper is left out: %s\n", words.error().c_str());
+        } else if (!words->empty()) {
+            wrapped = rt::WrapCommand(*words, command);
+            program = rt::FindProgram(wrapped.front(), search_path != nullptr ? search_path : "");
+            if (program.empty()) {
+                std::fprintf(stderr, "[nightcap] launch.wrapper is left out: %s is not installed\n",
+                             wrapped.front().c_str());
+                wrapped.clear();
+            }
+        }
+    }
+    const bool through_wrapper = !wrapped.empty();
+    if (!through_wrapper && std::ranges::none_of(variables, &rt::LaunchVariable::enabled)) return std::nullopt;
+    // Variables alone still start a child, so a restart begins again from this process's own environment.
+    if (!through_wrapper) {
+        wrapped = command;
+        program = self;
+    }
+
+    std::vector<std::string> env;
+    for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) env.emplace_back(*entry);
+    const auto set = [&env](std::string_view name, std::string_view value) {
+        std::erase_if(env, [name](const std::string& entry) {
+            return entry.size() > name.size() && entry.starts_with(name) && entry[name.size()] == '=';
+        });
+        env.push_back(std::string(name) + '=' + std::string(value));
+    };
+    for (const rt::LaunchVariable& variable : variables) {
+        if (variable.enabled) set(variable.name, variable.value);
+    }
+    set(rt::kLaunchWrappedVariable, "1");
+
+    int ends[2];
+    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) != 0) {
+        std::fprintf(stderr, "[nightcap] cannot apply the launch options: %s\n", std::strerror(errno));
+        return std::nullopt;
+    }
+    set(rt::kLaunchSupervisorVariable, std::to_string(ends[1]));
+    if (!encoded.empty()) set(rt::kLaunchArgumentsVariable, encoded);
+    if (through_wrapper) std::fprintf(stderr, "[nightcap] starting through %s\n", rt::JoinCommandLine(wrapped).c_str());
+    std::fflush(nullptr);
+    std::vector<char*> child_argv = c_strings(wrapped);
+    std::vector<char*> child_env = c_strings(env);
+    g_wrapper = ::fork();
+    if (g_wrapper < 0) {
+        std::fprintf(stderr, "[nightcap] cannot apply the launch options: %s\n", std::strerror(errno));
+        ::close(ends[0]);
+        ::close(ends[1]);
+        return std::nullopt;
+    }
+    if (g_wrapper == 0) {
+        ::fcntl(ends[1], F_SETFD, 0);
+        ::execve(program.c_str(), child_argv.data(), child_env.data());
+        ::_exit(127);
+    }
+    ::close(ends[1]);
+    // The terminal sends its own SIGINT and SIGHUP to the wrapper.
+    ::signal(SIGTERM, forward_to_wrapper);
+    ::signal(SIGINT, SIG_IGN);
+    ::signal(SIGHUP, SIG_IGN);
+    int status = 0;
+    while (::waitpid(g_wrapper, &status, 0) < 0 && errno == EINTR) {
+    }
+    for (const int sig : {SIGTERM, SIGINT, SIGHUP}) ::signal(sig, SIG_DFL);
+    ::fcntl(ends[0], F_SETFL, O_NONBLOCK);
+    std::string received;
+    char buffer[4096];
+    for (ssize_t n; (n = ::read(ends[0], buffer, sizeof buffer)) > 0 || (n < 0 && errno == EINTR);) {
+        if (n > 0) received.append(buffer, static_cast<std::size_t>(n));
+    }
+    ::close(ends[0]);
+    const std::size_t last_end = received.rfind('\0');
+    if (last_end != std::string::npos) {
+        const std::size_t start = received.rfind('\0', last_end == 0 ? 0 : last_end - 1);
+        const std::size_t first = last_end == 0 || start == std::string::npos ? 0 : start + 1;
+        std::vector<std::string> restart{self};
+        for (std::string& argument :
+             rt::DecodePendingJoin(std::string_view(received).substr(first, last_end - first))) {
+            restart.push_back(std::move(argument));
+        }
+        std::fputs("[nightcap] restarting with the launch options\n", stderr);
+        std::fflush(nullptr);
+        const nightcap::Result<void> replaced = nightcap::instance::replace_process({self, std::move(restart), {}, {}});
+        std::fprintf(stderr, "[nightcap] cannot restart: %s\n", replaced.error().message.c_str());
+        return 1;
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
+
 }  // namespace
 
 int main(int argc, char** argv, char** envp) {
     if (argc >= 2 && std::string_view(argv[1]) == nightcap::diagnostics::kSessionLogWriterFlag) {
         return nightcap::diagnostics::RunSessionLogWriter(argc, argv);
     }
+    take_launch_handoff(argc, argv);
     g_this_launch = nightcap::instance::this_launch(argc, argv);
     const std::string watch_variable(nightcap::diagnostics::kSupportWatchVariable);
     if (std::getenv(watch_variable.c_str()) != nullptr) {
@@ -1362,6 +1552,9 @@ int main(int argc, char** argv, char** envp) {
         update_here = true;
     }
 #endif
+    if (!command.child) {
+        if (const std::optional<int> status = run_launch_options(environment, paths, argc, argv)) return *status;
+    }
     // A restart drops the link; without --play the bare command would open the launcher.
     if (g_this_launch.arguments.size() == 1) g_this_launch.arguments.emplace_back("--play");
     nightcap::runtime::ScrubCommandLineLaunchArguments(command, argc, argv);

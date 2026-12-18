@@ -249,11 +249,18 @@ struct VrSettings {
     bool spatial_toolbar = true;
 };
 
+// launch.wrapper is a command line; launch.environment holds NAME=value lines (runtime/launch_options.h).
+struct LaunchSettings {
+    std::string wrapper;
+    std::optional<std::string> environment;
+};
+
 struct Settings {
     Settings();
 
     RuntimeSettings runtime;
     LauncherSettings launcher;
+    LaunchSettings launch;
     AuthSettings auth;
     AppearanceSettings appearance;
     GraphicsSettings graphics;

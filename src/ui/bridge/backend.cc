@@ -147,6 +147,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
       app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)),
       links_(new LinksController(options_.links, this)),
+      launch_options_(new LaunchOptionsController(this)),
       theme_(new ThemeController(config_, QString::fromStdString(options_.accent_override),
                                  options_.data_root / "themes", this)),
       background_(new BackgroundController(config_, this)),

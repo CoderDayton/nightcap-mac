@@ -185,6 +185,9 @@ constexpr Row kLauncherRows[] = {
      .label = "Count play time",
      .hint = "Time in each game, on Servers",
      .section = "Server list"}};
+constexpr std::string_view kLaunchKeys[] = {"launch.wrapper", "launch.environment"};
+constexpr Row kLaunchRows[] = {
+    {.keys = At(kLaunchKeys, 0), .label = "Wrapper"}, {.keys = At(kLaunchKeys, 1), .label = "Variables"}};
 constexpr Row kLauncherThemeRows[] = {
     {.keys = At(kLauncherKeys, 9), .label = "Desktop colors", .hint = "Your desktop's light or dark mode and accent"},
     {.keys = At(kLauncherKeys, 12), .label = "Accent"}};
@@ -328,6 +331,13 @@ constexpr Group kSystem[] = {
      kLauncherRows,
      {},
      kPlain,
+     "Launcher"},
+    {"launch",
+     "Launch",
+     "What the game starts through and with. Applies the next time it starts",
+     kLaunchRows,
+     {},
+     GroupKind::kLaunch,
      "Launcher"},
     {"updates",
      "Updates",

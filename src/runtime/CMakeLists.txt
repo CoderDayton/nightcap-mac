@@ -9,6 +9,7 @@ add_library(nightcap_runtime_support STATIC
   env.cc
   file_transaction.cc
   helper_program.cc
+  launch_options.cc
   macho_program.cc
   process/allocator_env.cc
   process/launch_policy.cc

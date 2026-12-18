@@ -32,6 +32,7 @@
 #include "bridge/replacements_controller.h"
 #include "bridge/font_controller.h"
 #include "bridge/launch_controller.h"
+#include "bridge/launch_options_controller.h"
 #include "bridge/links_controller.h"
 #include "bridge/nightcap_updates_controller.h"
 #include "bridge/presence_preview.h"
@@ -129,6 +130,7 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::AppInfo* app READ app CONSTANT)
     Q_PROPERTY(nightcap::ui::AppIconController* appIcon READ appIcon CONSTANT)
     Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
+    Q_PROPERTY(nightcap::ui::LaunchOptionsController* launchOptions READ launchOptions CONSTANT)
     Q_PROPERTY(nightcap::ui::ThemeController* theme READ theme CONSTANT)
     Q_PROPERTY(nightcap::ui::BackgroundController* background READ background CONSTANT)
     Q_PROPERTY(bool desktopBlur READ desktopBlur NOTIFY desktopBlurChanged)
@@ -165,6 +167,7 @@ public:
     AppInfo* app() const { return app_; }
     AppIconController* appIcon() const { return app_icon_; }
     LinksController* links() const { return links_; }
+    LaunchOptionsController* launchOptions() const { return launch_options_; }
     ThemeController* theme() const { return theme_; }
     BackgroundController* background() const { return background_; }
     // Whether the desktop can blur behind the window, so its switch is worth showing. Checked again on activate().
@@ -248,6 +251,7 @@ private:
     AppInfo* app_;
     AppIconController* app_icon_;
     LinksController* links_;
+    LaunchOptionsController* launch_options_;
     ThemeController* theme_;
     BackgroundController* background_;
     FileWatch* watch_ = nullptr;
