@@ -54,7 +54,7 @@ inline constexpr Named<PresentMode> kPresentModes[] = {
     {PresentMode::kMailbox, "mailbox"},
     {PresentMode::kImmediate, "immediate"}};
 inline constexpr Named<Upscaler> kUpscalers[] = {
-    {Upscaler::kOff, "off"}, {Upscaler::kSgsr2, "sgsr2"}, {Upscaler::kFsr3, "fsr3"}};
+    {Upscaler::kOff, "off"}, {Upscaler::kSgsr1, "sgsr1"}, {Upscaler::kSgsr2, "sgsr2"}, {Upscaler::kFsr3, "fsr3"}};
 inline constexpr Named<GameMode> kGameModes[] = {{GameMode::kAuto, "auto"}, {GameMode::kOff, "off"}};
 inline constexpr Named<EncodeThread> kEncodeThreads[] = {
     {EncodeThread::kAuto, "auto"}, {EncodeThread::kOn, "on"}, {EncodeThread::kOff, "off"}};
@@ -336,7 +336,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"graphics.vsync", "off", true, "Line frames up with the display to stop tearing, on or off (default: off)."},
     {"graphics.present_mode", "auto", true,
      "How frames reach the screen, auto, fifo, mailbox or immediate (default: auto)."},
-    {"graphics.upscaler", "off", false, "Draw the 3D world smaller and upscale it, off, sgsr2 or fsr3 (default: off)."},
+    {"graphics.upscaler", "off", false, "Draw the 3D world smaller and upscale it, off, sgsr1, sgsr2 or fsr3 (default: off)."},
     {"graphics.render_scale", "67", false,
      "With an upscaler: the percentage of the window's width and height the 3D\nworld is drawn at, 50 to 100; "
      "the GUI stays sharp (default: 67)."},

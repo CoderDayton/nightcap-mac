@@ -17,7 +17,7 @@ namespace nightcap::config {
 enum class Theme { kRoblox, kSystem, kLight, kDark };
 enum class Vsync { kOn, kOff };
 enum class PresentMode { kAuto, kFifo, kMailbox, kImmediate };
-enum class Upscaler { kOff, kSgsr2, kFsr3 };
+enum class Upscaler { kOff, kSgsr1, kSgsr2, kFsr3 };
 enum class AntiAliasing { kOff, kTaa, kSmaa };
 enum class GameMode { kAuto, kOff };
 enum class EncodeThread { kAuto, kOn, kOff };

@@ -20,11 +20,13 @@ constexpr Choice kVsync[] = {{"on", "On"}, {"off", "Off"}};
 constexpr Alias kVsyncAliases[] = {{"auto", "off"}};
 constexpr Choice kPresentModes[] = {{"", "Auto"}, {"fifo", "FIFO"}, {"mailbox", "Mailbox"}, {"immediate", "Immediate"}};
 constexpr Alias kPresentModeAliases[] = {{"auto", ""}};
-constexpr Choice kUpscalers[] = {{"", "Off"}, {"sgsr2", "SGSR 2"}, {"fsr3", "FSR 3.1"}};
+constexpr Choice kUpscalers[] = {{"", "Off"}, {"sgsr1", "SGSR 1 (OpenGL)"}, {"sgsr2", "SGSR 2"}, {"fsr3", "FSR 3.1"}};
 constexpr Alias kUpscalerAliases[] = {{"off", ""}};
 constexpr Check kNeedsUpscaler[] = {
+    {"graphics.upscaler", Test::kEqual, "sgsr1"},
     {"graphics.upscaler", Test::kEqual, "sgsr2"}, {"graphics.upscaler", Test::kEqual, "fsr3"}};
 constexpr Check kKeepsSharpening[] = {
+    {"graphics.upscaler", Test::kEqual, "sgsr1"},
     {"graphics.upscaler", Test::kEqual, "sgsr2"},
     {"graphics.upscaler", Test::kEqual, "fsr3"},
     {"graphics.anti_aliasing", Test::kEqual, "taa"},

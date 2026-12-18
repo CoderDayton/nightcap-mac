@@ -33,6 +33,7 @@ endif()
 
 add_library(nightcap_window STATIC
   gl_overlay.cc
+  gl_upscaler.cc
   state_store.cc
   window.cc)
 add_library(Nightcap::Window ALIAS nightcap_window)
