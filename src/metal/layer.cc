@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "command_state.h"
+#include "present_pacing.h"
 #include "render_scale.h"
 #include "nightcap/graphics/pacing.h"
 #include "nightcap/graphics/surface_commits.h"
@@ -194,10 +195,11 @@ private:
                 busy_ = true;
                 changed_.notify_all();
                 std::uint64_t due_ns = drawable->present_at_ns;
-                if (drawable->min_interval_ns > 0 && last_present_ns_ > 0) {
-                    due_ns = std::max(due_ns, last_present_ns_ + drawable->min_interval_ns);
-                }
                 const std::uint64_t now_ns = graphics::pacing::Now();
+                if (drawable->min_interval_ns > 0) {
+                    due_ns = MinimumDurationDue(due_ns, drawable->min_interval_ns, last_slot_ns_, last_present_ns_);
+                }
+                last_slot_ns_ = drawable->min_interval_ns > 0 ? due_ns : 0;
                 if (due_ns > now_ns) {
                     const auto until = std::chrono::steady_clock::now() +
                                        std::chrono::nanoseconds(std::min(due_ns - now_ns, kLongestHoldNs));
@@ -207,7 +209,6 @@ private:
             }
             const std::uint64_t started_ns = graphics::pacing::Now();
             Result<void> shown = drawable->layer->Present(*drawable);
-            // afterMinimumDuration counts from when the last frame was shown, the time presentedTime reports.
             const std::uint64_t shown_ns = graphics::pacing::Now();
             last_present_ns_ = shown_ns;
             graphics::pacing::Presented(queued_ns, started_ns, shown_ns);
@@ -230,6 +231,7 @@ private:
     std::shared_ptr<Layer::Drawable> pending_;
     std::uint64_t queued_ns_ = 0;
     std::uint64_t last_present_ns_ = 0;
+    std::uint64_t last_slot_ns_ = 0;
     Result<void> failure_;
     bool busy_ = false;
     bool stopped_ = false;

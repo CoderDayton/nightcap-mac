@@ -638,6 +638,32 @@ int probe_layer_timed(void) {
     return 1;
 }
 
+enum { kPacedFrames = 61 };
+static volatile double g_paced[kPacedFrames];
+static volatile int g_paced_seen;
+
+// Average microseconds between frames presented back to back at a 1/60 s minimum, or negative on failure.
+int probe_layer_paced(void) {
+    for (int i = 0; i < kPacedFrames; i++) {
+        void* pool = objc_autoreleasePoolPush();
+        pump_events();
+        id<CAMetalDrawable> drawable = [g_layer nextDrawable];
+        id<MTLCommandBuffer> commands = [queue() commandBuffer];
+        [[commands renderCommandEncoderWithDescriptor:clear_pass([drawable texture], 0.2, 0.2, 0.2)] endEncoding];
+        const int index = i;
+        [drawable addPresentedHandler:^(id shown) {
+          g_paced[index] = [shown presentedTime];
+          __sync_fetch_and_add(&g_paced_seen, 1);
+        }];
+        [commands presentDrawable:drawable afterMinimumDuration:1.0 / 60.0];
+        [commands commit];
+        objc_autoreleasePoolPop(pool);
+    }
+    for (int i = 0; i < 400 && g_paced_seen < kPacedFrames; i++) usleep(5000);
+    if (g_paced_seen != kPacedFrames) return -1;
+    return (int)((g_paced[kPacedFrames - 1] - g_paced[0]) * 1e6 / (kPacedFrames - 1));
+}
+
 static id<MTLTexture> g_override_texture;
 
 static unsigned char override_byte(int i) { return (unsigned char)(i * 3 + 1); }
