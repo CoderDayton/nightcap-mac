@@ -170,6 +170,9 @@ TEST(Keyring, TheDesktopKeyringStoresAndClears) {
     const Result<std::optional<std::string>> found = keyring->lookup(kCookieSchema, key);
     ASSERT_TRUE(found) << found.error().message;
     EXPECT_EQ(found->value_or(""), "secret value");
+    const Result<bool> locked = keyring->locked(kCookieSchema, key);
+    ASSERT_TRUE(locked) << locked.error().message;
+    EXPECT_FALSE(*locked);
     EXPECT_EQ(keyring->clear(kCookieSchema, key).value_or(false), true);
     const Result<std::optional<std::string>> gone = keyring->lookup(kCookieSchema, key);
     ASSERT_TRUE(gone);

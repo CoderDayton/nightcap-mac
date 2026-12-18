@@ -203,19 +203,15 @@ public:
     Result<bool> locked(const KeyringSchema& schema, const std::string& key) override {
         const SecretSchema native = make_schema(schema);
         GError* error = nullptr;
-        SecretService* service = secret_service_get_sync(SECRET_SERVICE_NONE, nullptr, &error);
-        if (error != nullptr) return fail_with(error);
-        GHashTable* attributes =
-            secret_attributes_build(&native, schema.attribute.c_str(), key.c_str(), static_cast<char*>(nullptr));
-        // Without SECRET_SEARCH_UNLOCK the search never prompts.
-        GList* items = secret_service_search_sync(service, &native, attributes, SECRET_SEARCH_ALL, nullptr, &error);
-        g_hash_table_unref(attributes);
-        g_object_unref(service);
+        // Without SECRET_SEARCH_UNLOCK the search never prompts. Items in the portal's file keyring never lock.
+        GList* items = secret_password_search_sync(&native, SECRET_SEARCH_ALL, nullptr, &error,
+                                                   schema.attribute.c_str(), key.c_str(), static_cast<char*>(nullptr));
         if (error != nullptr) return fail_with(error);
         bool any_locked = false;
         bool any_unlocked = false;
         for (GList* entry = items; entry != nullptr; entry = entry->next) {
-            (secret_item_get_locked(static_cast<SecretItem*>(entry->data)) ? any_locked : any_unlocked) = true;
+            const bool item_locked = SECRET_IS_ITEM(entry->data) && secret_item_get_locked(SECRET_ITEM(entry->data));
+            (item_locked ? any_locked : any_unlocked) = true;
         }
         g_list_free_full(items, g_object_unref);
         return any_locked && !any_unlocked;
@@ -303,6 +299,35 @@ GDBusConnection* session_bus() {
     return bus;
 }
 
+// libsecret's own test for keeping secrets in the app's file keyring through the Secret portal: a
+// Flatpak or Snap sandbox and portal version 1 or later. The desktop keyring is then never used.
+bool check_secret_portal() {
+    if (!g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS) && g_getenv("SNAP_NAME") == nullptr) return false;
+    GDBusConnection* bus = session_bus();
+    if (bus == nullptr) return false;
+    GError* error = nullptr;
+    GVariant* answer = g_dbus_connection_call_sync(
+        bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.DBus.Properties",
+        "Get", g_variant_new("(ss)", "org.freedesktop.portal.Secret", "version"), G_VARIANT_TYPE("(v)"),
+        G_DBUS_CALL_FLAGS_NONE, 2000, nullptr, &error);
+    g_object_unref(bus);
+    if (answer == nullptr) {
+        if (error != nullptr) g_error_free(error);
+        return false;
+    }
+    GVariant* version = nullptr;
+    g_variant_get(answer, "(v)", &version);
+    const bool usable = g_variant_is_of_type(version, G_VARIANT_TYPE_UINT32) && g_variant_get_uint32(version) >= 1;
+    g_variant_unref(version);
+    g_variant_unref(answer);
+    return usable;
+}
+
+bool secret_portal_backend() {
+    static const bool usable = check_secret_portal();
+    return usable;
+}
+
 bool probe_secret_service() {
     GDBusConnection* bus = session_bus();
     if (bus == nullptr) return false;
@@ -352,7 +377,7 @@ bool keyring_built() {
 
 bool secret_service_running() {
 #ifdef NIGHTCAP_HAVE_LIBSECRET
-    static const bool running = probe_secret_service();
+    static const bool running = secret_portal_backend() || probe_secret_service();
     return running;
 #else
     return false;
@@ -361,6 +386,7 @@ bool secret_service_running() {
 
 bool secret_service_active() {
 #ifdef NIGHTCAP_HAVE_LIBSECRET
+    if (secret_portal_backend()) return true;
     GDBusConnection* bus = session_bus();
     if (bus == nullptr) return false;
     const bool owned = secrets_owned(bus);
