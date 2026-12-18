@@ -26,6 +26,7 @@
 #include "nightcap/perf/memory_watch.h"
 #include "nightcap/runtime/env.h"
 #include "window/client_hook.h"
+#include "window/gl_overlay.h"
 #include "window/pan_jump_log.h"
 #include "window/present_gate.h"
 #include "window/sdl_mouse.h"
@@ -1077,6 +1078,7 @@ bool PresentGl(std::uint32_t id) {
     const std::optional<TableEntry> entry = PresentTarget(id);
     if (!entry) return false;
     const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForPresent();
+    if (entry->game) DrawGlOverlay(entry->window);
     if (!SDL_GL_SwapWindow(entry->window)) {
         std::fprintf(stderr, "  [window] SDL_GL_SwapWindow failed: %s\n", SDL_GetError());
         return false;

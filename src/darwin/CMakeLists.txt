@@ -163,6 +163,9 @@ if(TARGET Nightcap::Metal)
   if(TARGET Nightcap::TextureOverride)
     target_link_libraries(nightcap_darwin PRIVATE Nightcap::TextureOverride)
     target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_TEXTURE_OVERRIDES=1)
+    target_sources(nightcap_darwin PRIVATE graphics/opengl_textures.cc)
+    set_source_files_properties(graphics/opengl_textures.cc
+      PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fasynchronous-unwind-tables")
   endif()
 endif()
 

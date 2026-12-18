@@ -26,6 +26,9 @@
 #include "nightcap/darwin/forcefeedback.h"
 #include "nightcap/darwin/metal_texture.h"
 #include "nightcap/darwin/texture_overrides.h"
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+#include "opengl_textures.h"
+#endif
 #include "registry.h"
 
 #if NIGHTCAP_HAVE_METAL
@@ -693,6 +696,7 @@ void settle_frames() {}
 
 void set_texture_overrides(std::shared_ptr<graphics::TextureOverrides> overrides) {
 #if NIGHTCAP_HAVE_METAL && NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+    set_gl_texture_overrides(overrides);
     mtl::g_texture_overrides.store(std::move(overrides), std::memory_order_release);
 #else
     (void)overrides;
