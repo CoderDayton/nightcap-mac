@@ -66,6 +66,19 @@ TEST(StunPingTest, ABlockWithoutAStunServerGivesNothing) {
     EXPECT_EQ(RunFor(pinger, 500 * kMs), std::nullopt);
 }
 
+TEST(StunPingTest, ASiblingBlockIsSearchedWhenTheServersOwnHasNoStunServer) {
+    FakeStun stun("127.0.5.72");
+    ASSERT_TRUE(stun.bound()) << "port 3478 is taken on 127.0.5.72";
+    StunPinger pinger;
+    ASSERT_TRUE(pinger.Target(*ParseEndpoint("127.0.6.33", 51031)));
+    pinger.Tick(MonotonicUs());
+    pinger.Sibling(*ParseEndpoint("127.0.5.0", 0));
+    const std::optional<int> ms = RunFor(pinger, 3 * kSecond);
+    ASSERT_TRUE(ms) << "the sibling block was not searched";
+    ASSERT_TRUE(pinger.Responder());
+    EXPECT_EQ(pinger.Responder()->AddressText(), "127.0.5.72");
+}
+
 TEST(StunPingTest, AReplyToNoRequestOfOursIsIgnored) {
     FakeStun stun("127.0.2.70", false);
     ASSERT_TRUE(stun.bound()) << "port 3478 is taken on 127.0.2.70";

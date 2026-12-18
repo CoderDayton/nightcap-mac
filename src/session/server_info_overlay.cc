@@ -156,6 +156,8 @@ struct ServerInfoOverlay::State {
     std::atomic<bool> hooked{false};
     std::atomic<bool> running{false};
     std::unique_ptr<GeoLookup> geo;
+    std::optional<Endpoint> stun_block;
+    std::uint64_t stun_block_generation = 0;
     std::thread watcher;
     UniqueFd watcher_stop;
     std::unique_ptr<OverlayConfigReloader> reloader;
@@ -245,6 +247,7 @@ void ServerInfoOverlay::State::Run() {
                 }
                 server_generation = stats.generation();
             }
+            if (stun_block && stun_block_generation == server_generation) stun.Sibling(*stun_block);
             stun.Tick(now);
             if (sink != nullptr) {
                 events.clear();
@@ -330,6 +333,8 @@ void ServerInfoOverlay::State::OnPlace(const GeoResult& result) {
         const std::lock_guard guard(lock);
         if (result.generation != stats.generation()) return;
         stats.OnPlace(result.generation, result.place);
+        stun_block = result.stun_block;
+        stun_block_generation = result.generation;
         std::fprintf(stderr, "%s\n", DescribePlace(result).c_str());
         signal->woken = true;
     }

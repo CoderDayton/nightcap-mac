@@ -23,6 +23,8 @@ using Json = nlohmann::json;
 
 constexpr std::size_t kLongestCountry = 8;
 constexpr std::size_t kLongestCacheFile = 256 * 1024;
+// The cached list's layout; a copy in any other is fetched again.
+constexpr int kListFormat = 2;
 constexpr std::string_view kEllipsis = "…";
 // What ipinfo.io answers for Roblox blocks it cannot place: Roblox's head office.
 constexpr std::string_view kRobloxHeadOffice = "San Mateo, US";
@@ -187,6 +189,19 @@ std::vector<std::string_view> Objects(std::string_view text) {
     return out;
 }
 
+const ServerRange* BestRange(const std::vector<ServerRange>& ranges, const Endpoint& server) {
+    if (server.family != Endpoint::Family::kV4) return nullptr;
+    std::uint32_t host = 0;
+    for (std::size_t i = 0; i < 4; ++i) host = (host << 8) | server.address[i];
+    const ServerRange* best = nullptr;
+    for (const ServerRange& range : ranges) {
+        if ((host & Mask(range.prefix)) == range.network && (best == nullptr || range.prefix > best->prefix)) {
+            best = &range;
+        }
+    }
+    return best;
+}
+
 }
 
 std::string SanitizePlace(std::string_view text, std::size_t longest) {
@@ -258,22 +273,27 @@ std::vector<ServerRange> ParseServerList(std::string_view text) {
         if (SanitizePlace(city).empty()) city = StringField(entry, "region");
         range->place = JoinPlace(std::move(city), CountryCode(StringField(entry, "country")));
         if (range->place.empty()) continue;
+        range->stun = !StringField(entry, "pop").empty();
         out.push_back(std::move(*range));
     }
     return out;
 }
 
 std::string FindServerPlace(const std::vector<ServerRange>& ranges, const Endpoint& server) {
-    if (server.family != Endpoint::Family::kV4) return {};
-    std::uint32_t host = 0;
-    for (std::size_t i = 0; i < 4; ++i) host = (host << 8) | server.address[i];
-    const ServerRange* best = nullptr;
-    for (const ServerRange& range : ranges) {
-        if ((host & Mask(range.prefix)) == range.network && (best == nullptr || range.prefix > best->prefix)) {
-            best = &range;
-        }
-    }
+    const ServerRange* best = BestRange(ranges, server);
     return best != nullptr ? best->place : std::string{};
+}
+
+std::optional<Endpoint> FindStunBlock(const std::vector<ServerRange>& ranges, const Endpoint& server) {
+    const ServerRange* best = BestRange(ranges, server);
+    if (best == nullptr || best->stun) return std::nullopt;
+    // Same-city blocks measure within about 3 ms of each other.
+    const auto sibling = std::ranges::find_if(
+        ranges, [best](const ServerRange& range) { return range.stun && range.place == best->place; });
+    if (sibling == ranges.end()) return std::nullopt;
+    Endpoint block;
+    for (std::size_t i = 0; i < 4; ++i) block.address[i] = static_cast<std::uint8_t>(sibling->network >> (24 - 8 * i));
+    return block;
 }
 
 ServerLocationList::ServerLocationList(ServerListSource source, std::filesystem::path file)
@@ -293,18 +313,24 @@ void ServerLocationList::Load() {
     if (!read || read.missing) return;
     const Json document = Json::parse(read.text, nullptr, false);
     if (document.is_discarded() || !document.is_object()) return;
+    const auto format = document.find("format");
     const auto fetched = document.find("fetched");
     const auto ranges = document.find("ranges");
-    if (fetched == document.end() || !fetched->is_number_integer() || ranges == document.end() || !ranges->is_array()) {
+    if (format == document.end() || !format->is_number_integer() || format->get<std::int64_t>() != kListFormat ||
+        fetched == document.end() || !fetched->is_number_integer() || ranges == document.end() || !ranges->is_array()) {
         return;
     }
     for (const Json& entry : *ranges) {
         if (ranges_.size() >= kMostServerRanges) break;
-        if (!entry.is_array() || entry.size() != 2 || !entry[0].is_string() || !entry[1].is_string()) continue;
+        if (!entry.is_array() || entry.size() < 2 || entry.size() > 3 || !entry[0].is_string() ||
+            !entry[1].is_string() || (entry.size() == 3 && !entry[2].is_boolean())) {
+            continue;
+        }
         std::optional<ServerRange> range = ParseBlock(entry[0].get<std::string>());
         std::string place = SanitizePlace(entry[1].get<std::string>());
         if (!range || place.empty()) continue;
         range->place = std::move(place);
+        range->stun = entry.size() == 3 && entry[2].get<bool>();
         ranges_.push_back(std::move(*range));
     }
     fetched_at_ = fetched->get<std::int64_t>();
@@ -329,8 +355,12 @@ void ServerLocationList::Refresh(std::int64_t now_s, const GeoFetch& fetch, cons
     std::fprintf(stderr, "  [server-info] %s: %zu blocks\n", name.c_str(), ranges_.size());
     if (file_.empty()) return;
     Json stored = Json::array();
-    for (const ServerRange& range : ranges_) stored.push_back({BlockText(range), range.place});
-    const Json document = {{"fetched", now_s}, {"ranges", std::move(stored)}};
+    for (const ServerRange& range : ranges_) {
+        Json row = {BlockText(range), range.place};
+        if (range.stun) row.push_back(true);
+        stored.push_back(std::move(row));
+    }
+    const Json document = {{"format", kListFormat}, {"fetched", now_s}, {"ranges", std::move(stored)}};
     Result<void> written = runtime::EnsurePrivateDirectory(file_.parent_path(), runtime::ExistingDirectory::kKeepMode);
     if (written) written = runtime::AtomicWritePrivate(file_, document.dump());
     if (!written)
@@ -442,15 +472,17 @@ void GeoLookup::Run() {
         pending_.reset();
         cancel_ = false;
         guard.unlock();
-        GeoResult result{generation, server, {}, {}, "none"};
+        GeoResult result{generation, server, {}, {}, "none", {}};
         const std::string key = GeoKey(server);
         const std::int64_t now = wall_clock_();
         if (std::string measured = nightcap_list_.Find(server, now, fetch_, cancel_); !measured.empty()) {
             result.place = std::move(measured);
             result.source = "nightcap";
+            result.stun_block = nightcap_list_.StunBlockFor(server);
         } else if (std::string listed = community_list_.Find(server, now, fetch_, cancel_); !listed.empty()) {
             result.place = std::move(listed);
             result.source = "community";
+            result.stun_block = community_list_.StunBlockFor(server);
         } else if (std::optional<std::string> cached = cache_.Find(key, now)) {
             result.place = std::move(*cached);
             result.source = "ipinfo";
