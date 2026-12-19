@@ -36,7 +36,7 @@ Every `config.yaml` key, environment variable, command and flag of Nightcap's Ma
 - A running game follows saves to `config.yaml` for `overlay.*`,
   `input.controller_deadzone`, `performance.memory_limit_mb`, `graphics.sharpness`,
   `vr.frame_rate_limit`, `vr.hand_pose`,
-  `vr.hand_pitch`, `vr.world_scale`, `window.title` and the Discord text, image,
+  `vr.hand_pitch`, `vr.world_scale`, `window.title`, `window.close_on_leave` and the Discord text, image,
   join and display keys. It takes only the keys the save changed, so a value set
   by an environment variable stays until the file changes it. The rest, including
   `integrations.discord_rpc.enabled`, `app` and `application_id`, apply at the
@@ -142,6 +142,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `window.width`, `window.height` | `1280`, `720` | `NIGHTCAP_WIN_WIDTH`, `NIGHTCAP_WIN_HEIGHT` | starting size in desktop units; the saved size wins afterwards |
 | `window.title` | `Roblox` | `NIGHTCAP_WIN_TITLE` | not empty |
 | `window.high_dpi` | `false` | `NIGHTCAP_WIN_HIGH_DPI` | render at physical pixel density |
+| `window.close_on_leave` | `false` | `NIGHTCAP_CLOSE_ON_LEAVE` | close Roblox when you leave a game instead of going back to Roblox's home. Leaving is read from the client log; a teleport to another place doesn't count |
 | `network.use_system_proxy` | `false` | `NIGHTCAP_USE_SYSTEM_PROXY` | follow the desktop's HTTP or SOCKS5 proxy (looked up through GIO, gives up after 3 s). Cannot combine with a fixed proxy |
 | `network.proxy_host`, `proxy_port` | unset | `NIGHTCAP_HTTP_PROXY_HOST`, `NIGHTCAP_HTTP_PROXY_PORT` | set together; host has no scheme; port 1 to 65535 |
 | `network.proxy_scheme` | `http` | `NIGHTCAP_HTTP_PROXY_SCHEME` | `http` or `socks5`; needs a host |

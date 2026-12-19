@@ -190,6 +190,7 @@ void Visit(S& s, F&& key) {
     key("window.height", "NIGHTCAP_WIN_HEIGHT", s.window.height, kPositive);
     key("window.title", "NIGHTCAP_WIN_TITLE", s.window.title, NonEmpty{});
     key("window.high_dpi", "NIGHTCAP_WIN_HIGH_DPI", s.window.high_dpi, Flag{});
+    key("window.close_on_leave", "NIGHTCAP_CLOSE_ON_LEAVE", s.window.close_on_leave, Flag{});
     key("network.use_system_proxy", "NIGHTCAP_USE_SYSTEM_PROXY", s.network.use_system_proxy, Flag{});
     key("network.proxy_host", "NIGHTCAP_HTTP_PROXY_HOST", s.network.proxy_host, Verbatim{});
     key("network.proxy_port", "NIGHTCAP_HTTP_PROXY_PORT", s.network.proxy_port, Verbatim{});
@@ -394,6 +395,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"window.height", "720", false, "Window height in pixels (default: 720)."},
     {"window.title", "Roblox", false, "Window title (default: Roblox)."},
     {"window.high_dpi", "false", false, "Render at the display's full pixel density (default: false)."},
+    {"window.close_on_leave", "false", true,
+     "Close Roblox when you leave a game instead of going back to Roblox's home.\nA teleport doesn't count "
+     "(default: false)."},
     {"network.use_system_proxy", "false", false,
      "Use the desktop's proxy settings; leave false to set a proxy below\n(default: false)."},
     {"network.proxy_host", "127.0.0.1", true, "A fixed proxy host and port, set together (default: none)."},

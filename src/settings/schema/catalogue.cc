@@ -272,6 +272,9 @@ std::vector<Setting> Rows() {
         Number("window.width", "Width", "Starting width, in desktop units."),
         Number("window.height", "Height", "Starting height, in desktop units."),
         Text("window.title", "Title"),
+        Toggle("window.close_on_leave", "Close when leaving a game",
+               "Closes Roblox once you leave a game, instead of going back to Roblox's home. A teleport to another "
+               "place doesn't count."),
         Toggle("input.system_cursor", "System cursor",
                "Use your desktop's arrow and text cursors instead of Roblox's or the ones picked in Visuals."),
         {.key = "input.controller_deadzone",

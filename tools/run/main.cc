@@ -550,6 +550,8 @@ struct GameWatch {
     bool server_known = false;
     nightcap::session::PlayClock clock;
     std::atomic<bool> clock_running{false};
+    // window.close_on_leave, which the config thread changes live.
+    std::atomic<bool> close_on_leave{false};
     nightcap::session::ClientLogTail tail;
     // Only the tail's thread reads lines.
     nightcap::session::GameEventReader events;
@@ -606,6 +608,7 @@ void apply_live_settings(const nightcap::config::Settings& before, const nightca
         nightcap::darwin::set_metal_scene_sharpness(nightcap::config::EffectiveSharpness(graphics));
     }
     if (after.window.title != before.window.title) nightcap::darwin::appkit::set_game_title(after.window.title);
+    watch.close_on_leave = after.window.close_on_leave;
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
     if (watch.discord != nullptr && !nightcap::config::SameDiscordDisplay(after.discord_rpc, before.discord_rpc)) {
         watch.discord->update(after.discord_rpc);
@@ -714,6 +717,10 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
         nightcap::graphics::pacing::RestartWindow();
     }
     Remember(event);
+    if (event.kind == Kind::kLeft && close_on_leave) {
+        std::fputs("[nightcap] left the game, so Nightcap closes (window.close_on_leave)\n", stderr);
+        quit_app();
+    }
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
     if (overlay != nullptr) overlay->OnGameEvent(event);
 #endif
@@ -836,6 +843,7 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
 #endif
     watch.history_file = nightcap::session::ServerHistoryFile(paths.state_root());
     watch.history_keep = static_cast<std::size_t>(settings.launcher.server_history);
+    watch.close_on_leave = settings.window.close_on_leave;
     if (settings.launcher.play_time && settings.launcher.server_history > 0)
         watch.play_time_file = nightcap::session::PlayTimeFile(paths.state_root());
     g_game_watch = &watch;

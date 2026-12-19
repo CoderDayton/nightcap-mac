@@ -22,11 +22,13 @@ constexpr Row kFrameRows[] = {
     {.keys = At(kFrameKeys, 1)},
     {.keys = At(kFrameKeys, 2)}};
 
-constexpr std::string_view kWindowKeys[] = {"window.width", "window.height", "window.high_dpi", "window.title"};
+constexpr std::string_view kWindowKeys[] = {
+    "window.width", "window.height", "window.high_dpi", "window.title", "window.close_on_leave"};
 constexpr Row kWindowRows[] = {
     {.keys = At(kWindowKeys, 0, 2), .label = "Starting size", .joiner = "×"},
     {.keys = At(kWindowKeys, 2), .hint = "Sharper, but slower"},
-    {.keys = At(kWindowKeys, 3), .hint = "Roblox", .short_text = true}};
+    {.keys = At(kWindowKeys, 3), .hint = "Roblox", .short_text = true},
+    {.keys = At(kWindowKeys, 4), .hint = "Teleports don't count"}};
 
 constexpr std::string_view kThemeKeys[] = {"appearance.theme"};
 constexpr Row kThemeRows[] = {{.keys = At(kThemeKeys, 0)}};
@@ -255,7 +257,13 @@ constexpr Group kGraphics[] = {
      kPlain,
      "Performance"}};
 constexpr Group kGame[] = {
-    {"window", "Window", "Size and sharpness when the game opens", kWindowRows, {}, kPlain, "Display"},
+    {"window",
+     "Window",
+     "Size and sharpness when the game opens, and when it closes",
+     kWindowRows,
+     {},
+     kPlain,
+     "Display"},
     {"roblox_menus",
      "Roblox menus",
      "Light or dark menus in Roblox; System follows your desktop",

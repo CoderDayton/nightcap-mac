@@ -45,7 +45,8 @@ bool GameFollowsLive(std::string_view key) {
         "vr.hand_pose",
         "vr.hand_pitch",
         "vr.world_scale",
-        "window.title"};
+        "window.title",
+        "window.close_on_leave"};
     constexpr std::string_view kDiscord = "integrations.discord_rpc.";
     // A new app or the on/off switch needs another connection to Discord.
     if (key.starts_with(kDiscord)) {

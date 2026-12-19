@@ -380,6 +380,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "launcher.renderer",
                         "launcher.blur_desktop",
                         "launcher.reopen_after_game",
+                        "window.close_on_leave",
                         "input.system_cursor",
                         "input.controller_deadzone",
                         "performance.memory_limit_mb",
