@@ -9,6 +9,7 @@ This file lists Nightcap Mac's releases.
 - **Close when leaving a game:** a new Game > Window setting closes Roblox when you leave a game. Teleports don't count.
 - **Shift lock and camera drag under gamescope:** both now hold the pointer, so the camera turns all the way round.
   On gamescope 3.17.3 or newer, Nightcap adds `--expose-wayland --force-grab-cursor`, which also keeps the cursor visible.
+- **Build tab opens again:** opening the Build tab on Roblox 0.751 no longer crashes the game.
 
 ### Accounts
 

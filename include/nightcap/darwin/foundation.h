@@ -31,6 +31,9 @@ loader::HostLibrary make_usernotifications();
 loader::HostLibrary make_webkit();
 loader::HostLibrary make_corehaptics();
 loader::HostLibrary make_gamecontroller();
+// UTType and the image, movie, text and audio types.
+loader::HostLibrary make_uniformtypeidentifiers();
+loader::HostLibrary make_imageio();
 // Radial stick deadzone, 0 (off) to 0.5 of the stick's travel; the rest is
 // rescaled to the full range. Roblox's own deadzone still applies on top.
 void set_stick_deadzone(double fraction);

@@ -15,6 +15,7 @@
 #include "fnd.h"
 #include "appkit/keyboard.h"
 #include "registry.h"
+#include "uti.h"
 
 namespace nightcap::darwin {
 
@@ -38,6 +39,35 @@ const std::map<std::string, std::string>& extension_types() {
         {"mpg", "public.mpeg"},        {"mpeg", "public.mpeg"},        {"webm", "org.webmproject.webm"},
         {"mkv", "org.matroska.mkv"},   {"txt", "public.plain-text"},   {"json", "public.json"},
         {"xml", "public.xml"},         {"zip", "public.zip-archive"},
+    };
+    return table;
+}
+
+const std::map<std::string, std::string>& mime_types() {
+    static const std::map<std::string, std::string> table = {
+        {"image/jpeg", "public.jpeg"},
+        {"image/png", "public.png"},
+        {"image/gif", "com.compuserve.gif"},
+        {"image/bmp", "com.microsoft.bmp"},
+        {"image/tiff", "public.tiff"},
+        {"image/heic", "public.heic"},
+        {"image/webp", "org.webmproject.webp"},
+        {"image/x-icon", "com.microsoft.ico"},
+        {"image/vnd.microsoft.icon", "com.microsoft.ico"},
+        {"image/svg+xml", "public.svg-image"},
+        {"video/quicktime", "com.apple.quicktime-movie"},
+        {"video/mp4", "public.mpeg-4"},
+        {"video/x-m4v", "com.apple.m4v-video"},
+        {"video/x-msvideo", "public.avi"},
+        {"video/avi", "public.avi"},
+        {"video/mpeg", "public.mpeg"},
+        {"video/webm", "org.webmproject.webm"},
+        {"video/x-matroska", "org.matroska.mkv"},
+        {"text/plain", "public.plain-text"},
+        {"application/json", "public.json"},
+        {"application/xml", "public.xml"},
+        {"text/xml", "public.xml"},
+        {"application/zip", "public.zip-archive"},
     };
     return table;
 }
@@ -84,8 +114,7 @@ bool conforms(const std::string& type, const std::string& parent, std::set<std::
 
 std::uint8_t ut_type_conforms_to(Id type, Id parent) {
     if (type == nullptr || parent == nullptr) return 0;
-    std::set<std::string> seen;
-    return conforms(fnd::utf8_of(type), fnd::utf8_of(parent), seen) ? 1 : 0;
+    return uti_conforms(fnd::utf8_of(type), fnd::utf8_of(parent)) ? 1 : 0;
 }
 
 // Owned, as CoreFoundation Create functions return. Unknown extensions get a
@@ -93,11 +122,7 @@ std::uint8_t ut_type_conforms_to(Id type, Id parent) {
 Id ut_type_create_preferred_identifier_for_tag(Id tag_class, Id tag, Id) {
     if (tag_class == nullptr || tag == nullptr || fnd::utf8_of(tag_class) != "public.filename-extension")
         return nullptr;
-    std::string extension = fnd::utf8_of(tag);
-    std::ranges::transform(extension, extension.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    const auto found = extension_types().find(extension);
-    return fnd::new_string_utf8(found != extension_types().end() ? found->second : "dyn." + extension);
+    return fnd::new_string_utf8(uti_for_extension(fnd::utf8_of(tag)));
 }
 
 // US ANSI, indexed by Mac virtual key code; a NUL means the key types nothing.
@@ -148,6 +173,34 @@ std::int32_t uc_key_translate(const void* layout, std::uint16_t key, std::uint16
 }
 
 }  // namespace
+
+std::string uti_for_extension(std::string extension) {
+    std::ranges::transform(extension, extension.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto found = extension_types().find(extension);
+    return found != extension_types().end() ? found->second : "dyn." + extension;
+}
+
+std::string uti_for_mime_type(std::string mime_type) {
+    std::ranges::transform(mime_type, mime_type.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto found = mime_types().find(mime_type);
+    return found != mime_types().end() ? found->second : "dyn." + mime_type;
+}
+
+bool uti_conforms(const std::string& type, const std::string& parent) {
+    std::set<std::string> seen;
+    return conforms(type, parent, seen);
+}
+
+// Apple prefers the long spelling ("jpeg", "tiff", "mpeg").
+std::string uti_preferred_extension(const std::string& type) {
+    std::string best;
+    for (const auto& [extension, uti] : extension_types()) {
+        if (uti == type && extension.size() > best.size()) best = extension;
+    }
+    return best;
+}
 
 loader::HostLibrary make_coreservices() {
     ensure_foundation_defined();
