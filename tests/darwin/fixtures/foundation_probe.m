@@ -606,6 +606,36 @@ int probe_auth_cookie(void) {
     return bits;
 }
 
+// The restored sign-in is saved as roblox.com; the server's new one says .roblox.com.
+int probe_auth_cookie_other_spelling(void) {
+    NSURL* url = [NSURL URLWithString:@"https://www.roblox.com/home"];
+    NSHTTPCookieStorage* storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+    int bits = [[storage cookiesForURL:url] count] == 1;
+    NSDictionary* fresh = @{
+        @"Set-Cookie" :
+            @".ROBLOSECURITY=_|fresh; Domain=.roblox.com; Path=/; Secure; Expires=Fri, 01 Jan 2100 00:00:00 GMT"
+    };
+    [storage setCookie:[[NSHTTPCookie cookiesWithResponseHeaderFields:fresh forURL:url] objectAtIndex:0]];
+    NSArray* held = [storage cookiesForURL:url];
+    bits |= ([held count] == 1 && [[[held objectAtIndex:0] value] isEqualToString:@"_|fresh"]) << 1;
+    NSHTTPCookie* bare = [NSHTTPCookie
+        cookieWithProperties:@{@"Name" : @".ROBLOSECURITY", @"Value" : @"", @"Domain" : @"roblox.com", @"Path" : @"/"}];
+    [storage deleteCookie:bare];
+    bits |= ([[storage cookiesForURL:url] count] == 0) << 2;
+    return bits;
+}
+
+// Returns how many sign-in cookies www.roblox.com gets, plus 16 when the first is "_|newer"; then deletes them.
+int probe_restored_sign_ins(void) {
+    NSURL* url = [NSURL URLWithString:@"https://www.roblox.com/home"];
+    NSHTTPCookieStorage* storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+    NSArray* held = [storage cookiesForURL:url];
+    int result = (int)[held count];
+    if ([held count] > 0 && [[[held objectAtIndex:0] value] isEqualToString:@"_|newer"]) result += 16;
+    for (NSHTTPCookie* cookie in held) [storage deleteCookie:cookie];
+    return result;
+}
+
 int probe_cookie_expiry(void) {
     NSHTTPCookie* dated = [NSHTTPCookie cookieWithProperties:@{
         @"Name" : @"a",
