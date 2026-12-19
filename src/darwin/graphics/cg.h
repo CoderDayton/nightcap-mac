@@ -66,6 +66,8 @@ struct Rgba {
     double r = 0, g = 0, b = 0, a = 1;
 };
 Rgba to_rgba(Model model, const double* components);
+// A +1 CGColor in the shared device RGB space.
+Id new_rgb_color(double r, double g, double b, double a);
 bool color_rgba(Id color, Rgba& out);
 
 struct PatternCell {

@@ -94,6 +94,13 @@ TEST_F(DarwinAppKit, ButtonCellsKeepTheirControlView) { EXPECT_EQ(call("_probe_b
 TEST_F(DarwinAppKit, SystemColorsConvertToRgb) { EXPECT_EQ(call("_probe_system_colors"), 1); }
 TEST_F(DarwinAppKit, HitTestFindsTheTopmostVisibleView) { EXPECT_EQ(call("_probe_hit_test"), 1); }
 TEST_F(DarwinAppKit, DocumentWindowsKeepTheirState) { EXPECT_EQ(call("_probe_window_state"), 1); }
+TEST_F(DarwinAppKit, ModalSessionsStopWithTheirCode) { EXPECT_EQ(call("_probe_modal_session"), 1); }
+TEST_F(DarwinAppKit, SheetsCallTheirHandlerOnEnd) { EXPECT_EQ(call("_probe_sheet"), 1); }
+TEST_F(DarwinAppKit, DragSessionsEndOnTheMainQueue) { EXPECT_EQ(call("_probe_drag_session"), 1); }
+TEST_F(DarwinAppKit, VisibleRectIsClippedByAncestors) { EXPECT_EQ(call("_probe_visible_rect"), 1); }
+TEST_F(DarwinAppKit, ColorsConvertBetweenModels) { EXPECT_EQ(call("_probe_color_conversion"), 1); }
+TEST_F(DarwinAppKit, SystemColorsOutliveTheirPool) { EXPECT_EQ(call("_probe_shared_system_colors"), 1); }
+TEST_F(DarwinAppKit, NamedPasteboardsStayPrivate) { EXPECT_EQ(call("_probe_private_pasteboard"), 1); }
 
 TEST_F(DarwinAppKit, DisplayLinksHonourPreferredRateAndPause) { EXPECT_EQ(call("_probe_display_link_rate"), 1); }
 

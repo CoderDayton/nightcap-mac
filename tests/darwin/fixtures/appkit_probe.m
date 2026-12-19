@@ -1038,4 +1038,163 @@ int probe_window_on_screen(void) {
     return window != nil && [window frame].size.width == 320;
 }
 
+@interface NSApplication (Modal)
+- (void*)beginModalSessionForWindow:(id)window;
+- (NSInteger)runModalSession:(void*)session;
+- (void)endModalSession:(void*)session;
+- (NSInteger)runModalForWindow:(id)window;
+- (void)stopModal;
+- (void)stopModalWithCode:(NSInteger)code;
+- (id)modalWindow;
+@end
+
+static void stop_modal(void* unused) {
+    (void)unused;
+    [NSApp stopModal];
+}
+
+// Qt's dialogs run either a session they pump themselves or a blocking modal loop.
+int probe_modal_session(void) {
+    id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:1 backing:2 defer:NO];
+    void* session = [NSApp beginModalSessionForWindow:window];
+    if (session == 0 || [NSApp modalWindow] != window) return -1;
+    if ([NSApp runModalSession:session] != -1002) return -2;
+    [NSApp stopModalWithCode:5];
+    if ([NSApp runModalSession:session] != 5) return -3;
+    [NSApp endModalSession:session];
+    if ([NSApp modalWindow] != nil) return -4;
+    dispatch_async_f(&_dispatch_main_q, 0, stop_modal);
+    if ([NSApp runModalForWindow:window] != -1000) return -5;
+    return [NSApp runModalForWindow:nil] == -1001 ? 1 : -6;
+}
+
+@interface NSWindow (Sheet)
+- (void)beginSheet:(id)sheet completionHandler:(void (^)(NSInteger))handler;
+- (void)endSheet:(id)sheet returnCode:(NSInteger)code;
+- (void)endSheet:(id)sheet;
+- (id)attachedSheet;
+@end
+
+int probe_sheet(void) {
+    __block NSInteger answer = 0;
+    id parent = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:1 backing:2 defer:NO];
+    id sheet = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {20, 20}} styleMask:1 backing:2 defer:NO];
+    [parent beginSheet:sheet
+        completionHandler:^(NSInteger code) {
+          answer = code;
+        }];
+    if ([parent attachedSheet] != sheet || answer != 0) return -1;
+    [parent endSheet:sheet returnCode:7];
+    if (answer != 7 || [parent attachedSheet] != nil) return -2;
+    [parent beginSheet:sheet
+        completionHandler:^(NSInteger code) {
+          answer = code;
+        }];
+    [parent endSheet:sheet];
+    return answer == -1000 ? 1 : -3;
+}
+
+@interface NSView (Drag)
+- (id)beginDraggingSessionWithItems:(id)items event:(id)event source:(id)source;
+- (NSRect)visibleRect;
+@end
+
+static int g_drag_ended;
+
+@interface DragSource : NSObject
+@end
+@implementation DragSource
+- (void)draggingSession:(id)session endedAtPoint:(NSPoint)point operation:(NSUInteger)operation {
+    (void)session;
+    (void)point;
+    g_drag_ended = operation == 0 ? 1 : -1;
+}
+@end
+
+// No drag can reach another window, so the session ends on the next turn of the main queue.
+int probe_drag_session(void) {
+    g_drag_ended = 0;
+    id view = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {10, 10}}];
+    id session = [view beginDraggingSessionWithItems:@[] event:nil source:[DragSource new]];
+    if (session == nil || g_drag_ended != 0) return -1;
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    return g_drag_ended == 1 ? 1 : -2;
+}
+
+int probe_visible_rect(void) {
+    NSView* parent = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {100, 100}}];
+    NSView* child = [[NSView alloc] initWithFrame:(NSRect){{80, 80}, {50, 50}}];
+    [parent addSubview:child];
+    NSRect seen = [child visibleRect];
+    if (seen.origin.x != 0 || seen.origin.y != 0 || seen.size.width != 20 || seen.size.height != 20) return -1;
+    NSRect whole = [parent visibleRect];
+    return whole.size.width == 100 && whole.size.height == 100 ? 1 : -2;
+}
+
+@interface NSColor (Conversion)
++ (id)colorWithDeviceCyan:(double)c magenta:(double)m yellow:(double)y black:(double)k alpha:(double)a;
++ (id)whiteColor;
+- (void)getCyan:(double*)c magenta:(double*)m yellow:(double*)y black:(double*)k alpha:(double*)a;
+- (void)getWhite:(double*)white alpha:(double*)alpha;
+- (void*)CGColor;
+@end
+
+int probe_color_conversion(void) {
+    double r = -1, g = -1, b = -1, a = -1, c = -1, m = -1, y = -1, k = -1, w = -1;
+    id cyan = [NSColor colorWithDeviceCyan:1 magenta:0 yellow:0 black:0 alpha:1];
+    [cyan getRed:&r green:&g blue:&b alpha:&a];
+    if (r != 0 || g != 1 || b != 1 || a != 1) return -1;
+    [cyan getCyan:&c magenta:&m yellow:&y black:&k alpha:&a];
+    if (c != 1 || m != 0 || y != 0 || k != 0) return -2;
+    [[NSColor whiteColor] getWhite:&w alpha:&a];
+    if (w < 0.999 || a != 1) return -3;
+    if ([cyan colorUsingColorSpaceName:@"NSPatternColorSpace"] != nil) return -4;
+    if ([cyan colorUsingColorSpaceName:@"NSCalibratedRGBColorSpace"] != cyan) return -5;
+    void* cg = [cyan CGColor];
+    return cg != 0 && [cyan CGColor] == cg ? 1 : -6;
+}
+
+@interface NSColor (Shared)
++ (id)controlTextColor;
++ (id)controlAlternatingRowBackgroundColors;
+- (double)alphaComponent;
+@end
+
+// Qt's palette table holds system colors from load time without retaining them.
+int probe_shared_system_colors(void) {
+    id text;
+    id rows;
+    @autoreleasepool {
+        text = [NSColor controlTextColor];
+        rows = [NSColor controlAlternatingRowBackgroundColors];
+        if ([NSColor controlTextColor] != text || [NSColor controlAlternatingRowBackgroundColors] != rows) return -3;
+    }
+    if ([NSColor controlTextColor] != text || [NSColor controlAlternatingRowBackgroundColors] != rows) return -1;
+    return [text alphaComponent] == 0.85 && [rows count] == 2 ? 1 : -2;
+}
+
+@interface NSPasteboard : NSObject
++ (id)generalPasteboard;
++ (id)pasteboardWithName:(id)name;
+- (NSInteger)clearContents;
+- (BOOL)setString:(id)string forType:(id)type;
+- (id)stringForType:(id)type;
+- (id)types;
+- (id)pasteboardItems;
+@end
+
+// Qt keeps find text and drags on named boards; only the general board is the desktop clipboard.
+int probe_private_pasteboard(void) {
+    id board = [NSPasteboard pasteboardWithName:@"QtFind"];
+    if (board == nil || board == [NSPasteboard generalPasteboard]) return -1;
+    if ([NSPasteboard pasteboardWithName:@"QtFind"] != board) return -2;
+    [board clearContents];
+    if ([[board types] count] != 0 || [board stringForType:@"public.utf8-plain-text"] != nil) return -3;
+    [board setString:@"abc" forType:@"public.utf8-plain-text"];
+    if (![[board stringForType:@"public.utf8-plain-text"] isEqualToString:@"abc"]) return -4;
+    if ([[board types] count] != 1 || [[board pasteboardItems] count] != 1) return -5;
+    id general = [[NSPasteboard generalPasteboard] stringForType:@"public.utf8-plain-text"];
+    return ![general isEqualToString:@"abc"] ? 1 : -6;
+}
+
 int main(void) { return 0; }

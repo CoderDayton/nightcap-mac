@@ -120,7 +120,7 @@ void center_add(Id, Sel, Id request, const void* handler) {
 }
 
 // NSUserNotification, the older API, goes to the same handler.
-enum UserField { kTitle, kSubtitle, kInformativeText, kIdentifier, kUserInfo, kSoundName, kUserFields };
+enum UserField { kTitle, kSubtitle, kInformativeText, kIdentifier, kUserInfo, kSoundName, kContentImage, kUserFields };
 struct UserNotification {
     Id fields[kUserFields] = {};
 };
@@ -227,6 +227,8 @@ void define_notifications() {
         .method("setUserInfo:", user_set<kUserInfo>)
         .method("soundName", user_get<kSoundName>)
         .method("setSoundName:", user_set<kSoundName>)
+        .method("contentImage", user_get<kContentImage>)
+        .method("setContentImage:", user_set<kContentImage>)
         .method("dealloc", user_dealloc)
         .finish();
     Builder("NSUserNotificationCenter", &objc::g_nsobject_class)

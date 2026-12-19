@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string_view>
@@ -15,6 +16,7 @@
 
 #include "graphics/metal.h"
 #include "ak.h"
+#include "nightcap/darwin/dispatch.h"
 #include "nightcap/graphics/present_mode_policy.h"
 
 namespace nightcap::darwin::ak {
@@ -145,6 +147,16 @@ Id next_responder_of(Id self) {
 }
 
 Id responder_next(Id self, Sel) { return next_responder_of(self); }
+// Walks the responder chain to the first object that implements the action.
+signed char responder_try_to_perform(Id self, Sel, Sel action, Id argument) {
+    for (Id target = self; target != nullptr; target = next_responder_of(target)) {
+        if (responds(target, action)) {
+            msg<void, Id>(target, action, argument);
+            return 1;
+        }
+    }
+    return 0;
+}
 void responder_set_next(Id self, Sel, Id next) { S(self).next_responder = next; }
 signed char responder_no(Id, Sel) { return 0; }
 signed char responder_yes(Id, Sel) { return 1; }
@@ -336,7 +348,7 @@ void view_remove_tracking_area(Id self, Sel, Id area) {
 Id view_tracking_areas(Id self, Sel) { return array_from(S(self).tracking_areas); }
 
 // The point is in the superview's coordinates; the topmost subview that takes it wins.
-Id view_hit_test(Id self, Sel, Point p) {
+Id view_hit_test_message(Id self, Sel, Point p) {
     if (msg<signed char>(self, "isHidden") != 0) return nullptr;
     const State& s = S(self);
     const Rect& f = s.frame;
@@ -350,6 +362,63 @@ Id view_hit_test(Id self, Sel, Point p) {
     }
     return self;
 }
+
+bool view_hidden(Id view) { return number_prop(view, "hidden") != 0; }
+signed char view_hidden_or_ancestor(Id self, Sel) {
+    for (Id view = self; view != nullptr; view = S(view).superview) {
+        if (view_hidden(view)) return 1;
+    }
+    return 0;
+}
+signed char view_lock_focus_if_can_draw(Id self, Sel) {
+    return S(self).window != nullptr && view_hidden_or_ancestor(self, nullptr) == 0 ? 1 : 0;
+}
+
+Rect intersect(Rect a, Rect b) {
+    const double x0 = std::max(a.origin.x, b.origin.x), y0 = std::max(a.origin.y, b.origin.y);
+    const double x1 = std::min(a.origin.x + a.size.width, b.origin.x + b.size.width);
+    const double y1 = std::min(a.origin.y + a.size.height, b.origin.y + b.size.height);
+    return x1 > x0 && y1 > y0 ? rect_of(x0, y0, x1 - x0, y1 - y0) : Rect{};
+}
+// The bounds, clipped by every ancestor's bounds.
+Rect view_visible_rect(Id self, Sel) {
+    Rect visible = S(self).bounds;
+    for (Id up = S(self).superview; up != nullptr; up = S(up).superview) {
+        visible = intersect(visible, msg<Rect, Rect, Id>(self, "convertRect:fromView:", S(up).bounds, up));
+    }
+    return visible;
+}
+void view_rects_being_drawn(Id self, Sel, const Rect** rects, std::int64_t* count) {
+    static thread_local Rect drawn;
+    drawn = view_visible_rect(self, nullptr);
+    if (rects != nullptr) *rects = &drawn;
+    if (count != nullptr) *count = 1;
+}
+Id view_focus_view(Class, Sel) { return nullptr; }
+
+// Drags cannot leave the process, so every session ends with no operation. Qt waits for that in an event loop it
+// starts after this returns, so the end is posted to the main queue rather than sent now.
+struct EndedDrag {
+    Id source, session;
+    Point at;
+};
+void end_drag(void* context) {
+    auto* drag = static_cast<EndedDrag*>(context);
+    if (responds(drag->source, "draggingSession:endedAtPoint:operation:")) {
+        msg<void, Id, Point, std::uint64_t>(drag->source, "draggingSession:endedAtPoint:operation:", drag->session,
+                                            drag->at, 0);
+    }
+    objc::release(drag->session);
+    objc::release(drag->source);
+    delete drag;
+}
+Id view_begin_dragging(Id, Sel, Id, Id event, Id source) {
+    Id session = msg(cmsg(objc::class_named("NSDraggingSession"), "alloc"), "init");
+    const Point at = event != nullptr ? msg<Point>(event, "locationInWindow") : Point{};
+    queue_async_f(main_queue_object(), new EndedDrag{objc::retain(source), objc::retain(session), at}, end_drag);
+    return objc::autorelease(session);
+}
+void view_drag_image(Id, Sel, Id, Point, Size, Id, Id, Id, signed char) {}
 
 void view_register_dragged(Id self, Sel, Id types) { set_object_prop(self, "registeredDraggedTypes", types); }
 Id view_registered_dragged(Id self, Sel) { return object_prop(self, "registeredDraggedTypes"); }
@@ -731,7 +800,49 @@ void window_add_child(Id self, Sel, Id child, std::int64_t) {
 void window_remove_child(Id self, Sel, Id child) {
     if (child != nullptr && S(child).parent_window == self) S(child).parent_window = nullptr;
 }
-Id window_attached_sheet(Id, Sel) { return nullptr; }
+constexpr std::int64_t kSheetStop = -1000;
+// Parent and sheet are retained while the sheet is open.
+struct Sheet {
+    Id parent;
+    const void* handler;
+};
+void release_sheet(Id sheet, const Sheet& entry) {
+    if (entry.handler != nullptr) block_release(entry.handler);
+    objc::release(entry.parent);
+    objc::release(sheet);
+}
+std::map<Id, Sheet>& sheets() {
+    static auto* open = new std::map<Id, Sheet>;
+    return *open;
+}
+Id window_attached_sheet(Id self, Sel) { return object_prop(self, "attachedSheet"); }
+signed char window_is_sheet(Id self, Sel) { return sheets().contains(self) ? 1 : 0; }
+void window_begin_sheet(Id self, Sel, Id sheet, const void* handler) {
+    if (sheet == nullptr) return;
+    const Sheet entry{objc::retain(self), handler != nullptr ? block_copy(handler) : nullptr};
+    objc::retain(sheet);
+    if (const auto it = sheets().find(sheet); it != sheets().end()) {
+        const Sheet old = it->second;
+        sheets().erase(it);
+        if (old.parent != self) set_object_prop(old.parent, "attachedSheet", nullptr);
+        release_sheet(sheet, old);
+    }
+    sheets()[sheet] = entry;
+    set_object_prop(self, "attachedSheet", sheet);
+    msg<void>(sheet, "makeKeyAndOrderFront:", nullptr);
+}
+
+constexpr std::array<const char*, 4> kBorderKeys = {
+    "contentBorder0", "contentBorder1", "contentBorder2", "contentBorder3"};
+double window_content_border(Id self, Sel, std::uint64_t edge) {
+    return edge < kBorderKeys.size() ? number_prop(self, kBorderKeys[edge]) : 0.0;
+}
+void window_set_content_border(Id self, Sel, double thickness, std::uint64_t edge) {
+    if (edge < kBorderKeys.size()) set_number_prop(self, kBorderKeys[edge], thickness);
+}
+void window_set_border_recalculates(Id, Sel, signed char, std::uint64_t) {}
+constexpr std::uint64_t kOcclusionVisible = 1U << 1;
+std::uint64_t window_occlusion(Id self, Sel) { return S(self).visible ? kOcclusionVisible : 0; }
 
 constexpr std::int64_t kDepthTwentyFourBitRgb = 0x208;
 std::int64_t window_depth_limit(Id self, Sel) {
@@ -746,7 +857,17 @@ void window_set_title_with_file(Id self, Sel, Id path) {
     const std::string text = path != nullptr ? utf8_of(path) : "";
     msg<void>(self, "setTitle:", string_utf8(text.substr(text.find_last_of('/') + 1).c_str()));
 }
-void window_end_sheet(Id, Sel, Id, std::int64_t) {}
+void window_end_sheet(Id, Sel, Id sheet, std::int64_t code) {
+    const auto it = sheets().find(sheet);
+    if (it == sheets().end()) return;
+    const Sheet ended = it->second;
+    sheets().erase(it);
+    set_object_prop(ended.parent, "attachedSheet", nullptr);
+    msg<void>(sheet, "orderOut:", nullptr);
+    if (ended.handler != nullptr) call_block<void>(ended.handler, code);
+    release_sheet(sheet, ended);
+}
+void window_end_sheet_stop(Id self, Sel, Id sheet) { window_end_sheet(self, nullptr, sheet, kSheetStop); }
 
 }  // namespace
 
@@ -990,6 +1111,7 @@ void define_core() {
     add_fallback(responder);
     responder.method("nextResponder", responder_next)
         .method("setNextResponder:", responder_set_next)
+        .method("tryToPerform:with:", responder_try_to_perform)
         .method("acceptsFirstResponder", responder_no)
         .method("becomeFirstResponder", responder_yes)
         .method("resignFirstResponder", responder_yes);
@@ -1055,7 +1177,15 @@ void define_core() {
         .method("addTrackingArea:", view_add_tracking_area)
         .method("removeTrackingArea:", view_remove_tracking_area)
         .method("trackingAreas", view_tracking_areas)
-        .method("hitTest:", view_hit_test)
+        .method("hitTest:", view_hit_test_message)
+        .method("isHiddenOrHasHiddenAncestor", view_hidden_or_ancestor)
+        .method("lockFocusIfCanDraw", view_lock_focus_if_can_draw)
+        .method("unlockFocus", ignore)
+        .method("visibleRect", view_visible_rect)
+        .method("getRectsBeingDrawn:count:", view_rects_being_drawn)
+        .cmethod("focusView", view_focus_view)
+        .method("beginDraggingSessionWithItems:event:source:", view_begin_dragging)
+        .method("dragImage:at:offset:event:pasteboard:source:slideBack:", view_drag_image)
         .method("inLiveResize", responder_no)
         .method("registerForDraggedTypes:", view_register_dragged)
         .method("registeredDraggedTypes", view_registered_dragged)
@@ -1107,6 +1237,16 @@ void define_core() {
         .method("removeChildWindow:", window_remove_child)
         .method("attachedSheet", window_attached_sheet)
         .method("endSheet:returnCode:", window_end_sheet)
+        .method("endSheet:", window_end_sheet_stop)
+        .method("beginSheet:completionHandler:", window_begin_sheet)
+        .method("beginCriticalSheet:completionHandler:", window_begin_sheet)
+        .method("contentBorderThicknessForEdge:", window_content_border)
+        .method("setContentBorderThickness:forEdge:", window_set_content_border)
+        .method("setAutorecalculatesContentBorderThickness:forEdge:", window_set_border_recalculates)
+        .method("occlusionState", window_occlusion)
+        .method("orderBack:", window_order_front)
+        .method("flushWindow", ignore)
+        .method("invalidateShadow", ignore)
         .method("makeKeyWindow", window_make_key)
         .method("makeMainWindow", window_make_key)
         .method("isKeyWindow", window_is_key)
@@ -1136,7 +1276,7 @@ void define_core() {
         .method("depthLimit", window_depth_limit)
         .method("setDepthLimit:", window_set_depth_limit)
         .method("setTitleWithRepresentedFilename:", window_set_title_with_file)
-        .method("isSheet", responder_no)
+        .method("isSheet", window_is_sheet)
         .method("acceptsFirstResponder", responder_yes)
         .cmethod("windowNumberAtPoint:belowWindowWithWindowNumber:", window_at_point)
         .method("dealloc", window_dealloc);
@@ -1166,9 +1306,15 @@ void define_core() {
                           {"toolbar", '@'},
                           {"animationBehavior", 'i'},
                           {"representedFilename", '@'},
-                          {"worksWhenModal", 'b'}});
+                          {"worksWhenModal", 'b'},
+                          {"showsToolbarButton", 'b'},
+                          {"viewsNeedDisplay", 'b'},
+                          {"defaultButtonCell", '@'},
+                          {"colorSpace", '@'}});
     Class window_class = window.finish();
-    Builder("NSPanel", window_class).finish();
+    Builder panel("NSPanel", window_class);
+    define_props(panel, {{"becomesKeyOnlyIfNeeded", 'b'}});
+    panel.finish();
 
     Builder("NSScreen", root)
         .ivar("_impl")

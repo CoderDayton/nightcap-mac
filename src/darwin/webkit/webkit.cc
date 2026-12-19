@@ -530,6 +530,12 @@ void configuration_dealloc(Id self, Sel) {
 }
 Id configuration_preferences(Id self, Sel) { return state<Configuration>(self)->preferences; }
 Id configuration_controller(Id self, Sel) { return state<Configuration>(self)->controller; }
+void configuration_set_controller(Id self, Sel, Id controller) {
+    Configuration* configuration = state<Configuration>(self);
+    controller = controller != nullptr ? objc::retain(controller) : make_instance(g_controller);
+    if (configuration->controller != nullptr) objc::release(configuration->controller);
+    configuration->controller = controller;
+}
 Id configuration_application_name(Id self, Sel) { return state<Configuration>(self)->application_name; }
 Id configuration_store(Id self, Sel cmd) {
     Configuration* configuration = state<Configuration>(self);
@@ -1299,6 +1305,7 @@ void define_webkit() {
             .method("dealloc", configuration_dealloc)
             .method("preferences", configuration_preferences)
             .method("userContentController", configuration_controller)
+            .method("setUserContentController:", configuration_set_controller)
             .method("websiteDataStore", configuration_store)
             .method("setWebsiteDataStore:", configuration_set_store)
             .method("processPool", configuration_pool)

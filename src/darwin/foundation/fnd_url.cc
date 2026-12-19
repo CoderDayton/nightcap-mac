@@ -533,6 +533,9 @@ Id url_standardized(Id self, Sel) {
     UrlParts parts = absolute_parts(self);
     return with_path(self, remove_dot_segments(parts.path), !parts.path.empty() && parts.path.back() == '/');
 }
+// No URL is ever a file reference here, so the path form is the URL itself.
+Id url_file_path_url(Id self, Sel) { return url_is_file(self, nullptr) ? self : nullptr; }
+bool url_is_file_reference(Id, Sel) { return false; }
 Id url_resolving_symlinks(Id self, Sel) {
     UrlParts parts = absolute_parts(self);
     if (!(parts.has_scheme && parts.scheme == "file")) return self;
@@ -813,6 +816,8 @@ void define_url() {
                         .method("fragment", url_fragment)
                         .method("resourceSpecifier", url_resource_specifier)
                         .method("isFileURL", url_is_file)
+                        .method("filePathURL", url_file_path_url)
+                        .method("isFileReferenceURL", url_is_file_reference)
                         .method("hasDirectoryPath", url_has_directory_path)
                         .method("lastPathComponent", url_last_component)
                         .method("pathExtension", url_extension)

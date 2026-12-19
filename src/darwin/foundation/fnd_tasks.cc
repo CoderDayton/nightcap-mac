@@ -419,6 +419,7 @@ Id apple_events_shared(Class cls, Sel) {
     return instance;
 }
 void apple_events_set_handler(Id, Sel, Id, Sel, std::uint32_t, std::uint32_t) {}
+void apple_events_remove_handler(Id, Sel, std::uint32_t, std::uint32_t) {}
 Id apple_events_current(Id, Sel) { return nullptr; }
 
 Id scheduler_init(Id self, Sel, Id) { return self; }
@@ -486,6 +487,7 @@ void define_tasks() {
     g_apple_events = Builder("NSAppleEventManager", root)
                          .cmethod("sharedAppleEventManager", apple_events_shared)
                          .method("setEventHandler:andSelector:forEventClass:andEventID:", apple_events_set_handler)
+                         .method("removeEventHandlerForEventClass:andEventID:", apple_events_remove_handler)
                          .method("currentAppleEvent", apple_events_current)
                          .finish();
     g_scheduler = Builder("NSBackgroundActivityScheduler", root)

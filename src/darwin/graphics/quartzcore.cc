@@ -276,8 +276,15 @@ void define_classes() {
                          {"contents", '@'},
                          {"delegate", '@'},
                          {"name", '@'},
-                         {"contentsGravity", '@'}});
+                         {"contentsGravity", '@'},
+                         {"mask", '@'}});
     Class layer_class = layer.finish();
+
+    // Shapes are kept, not rasterised: the client draws its own window contents.
+    Builder shape("CAShapeLayer", layer_class);
+    define_props(shape,
+                 {{"path", '@'}, {"fillColor", '@'}, {"strokeColor", '@'}, {"fillRule", '@'}, {"lineWidth", 'd'}});
+    shape.finish();
 
     Builder metal("CAMetalLayer", layer_class);
     // First, so these win over the plain properties below.
@@ -342,7 +349,7 @@ Id ak::display_link_create(Id target, Sel selector, Id view) {
 loader::HostLibrary make_quartzcore() {
     ensure_classes();
     loader::HostLibrary library{std::string(kQuartzCoreInstallName)};
-    for (const char* name : {"CALayer", "CAMetalLayer", "CAMediaTimingFunction"}) {
+    for (const char* name : {"CALayer", "CAMetalLayer", "CAShapeLayer", "CAMediaTimingFunction"}) {
         objc::Class cls = objc::class_named(name);
         define(library, std::string("_OBJC_CLASS_$_") + name, cls);
         define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);

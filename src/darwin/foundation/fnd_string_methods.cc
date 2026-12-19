@@ -155,6 +155,12 @@ Id init_bytes(Id self, Sel, const void* bytes, std::uint64_t length, std::uint64
     if (!decode(static_cast<const std::uint8_t*>(bytes), length, encoding, out)) return nullptr;
     return adopt(self, std::move(out));
 }
+// The text is copied out, so a handed-over buffer is freed at once. On failure the caller keeps it, as on macOS.
+Id init_bytes_no_copy(Id self, Sel, void* bytes, std::uint64_t length, std::uint64_t encoding, signed char free_it) {
+    Id result = init_bytes(self, nullptr, bytes, length, encoding);
+    if (result != nullptr && free_it != 0) std::free(bytes);
+    return result;
+}
 Id init_data(Id self, Sel, Id data, std::uint64_t encoding) {
     const std::string_view view = data_view(data);
     return init_bytes(self, nullptr, view.data(), view.size(), encoding);
@@ -392,6 +398,33 @@ NSRange find(const std::u16string& hay, std::u16string needle, std::uint64_t opt
     }
     if (at == std::u16string::npos || needle.empty()) return {kNotFound, 0};
     return {within.location + at, needle.size()};
+}
+bool is_combining(char16_t c) {
+    return (c >= 0x0300 && c <= 0x036F) || (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x20D0 && c <= 0x20FF) ||
+           (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xFE20 && c <= 0xFE2F);
+}
+// A surrogate pair plus any combining marks that follow it.
+NSRange string_composed_at(Id self, Sel, std::uint64_t index) {
+    const std::u16string text = utf16_of(self);
+    check_range(text, {index, 1});
+    std::uint64_t start = index;
+    while (start > 0) {
+        if (is_combining(text[start])) {
+            --start;
+        } else if (text[start] >= 0xDC00 && text[start] <= 0xDFFF && text[start - 1] >= 0xD800 &&
+                   text[start - 1] <= 0xDBFF) {
+            --start;
+            break;
+        } else {
+            break;
+        }
+    }
+    std::uint64_t end = start + 1;
+    if (text[start] >= 0xD800 && text[start] <= 0xDBFF && end < text.size() && text[end] >= 0xDC00 &&
+        text[end] <= 0xDFFF)
+        ++end;
+    while (end < text.size() && is_combining(text[end])) ++end;
+    return {start, end - start};
 }
 NSRange string_range_of(Id self, Sel, Id other) {
     const std::u16string text = utf16_of(self);
@@ -637,6 +670,8 @@ void define_strings() {
         .method("initWithCString:encoding:", init_cstring)
         .method("initWithCharacters:length:", init_characters)
         .method("initWithBytes:length:encoding:", init_bytes)
+        .method("initWithBytesNoCopy:length:encoding:freeWhenDone:", init_bytes_no_copy)
+        .method("rangeOfComposedCharacterSequenceAtIndex:", string_composed_at)
         .method("initWithData:encoding:", init_data)
         .method("initWithContentsOfFile:encoding:error:", init_file, "@40@0:8@16Q24^@32")
         .method("initWithContentsOfURL:encoding:error:", init_url, "@40@0:8@16Q24^@32")

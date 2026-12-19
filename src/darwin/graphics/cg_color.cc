@@ -208,4 +208,6 @@ void define_colors(loader::HostLibrary& library) {
     define(library, "_CGShadingRelease", &release_object);
 }
 
+Id new_rgb_color(double r, double g, double b, double a) { return color_create_generic_rgb(r, g, b, a); }
+
 }  // namespace nightcap::darwin::cg

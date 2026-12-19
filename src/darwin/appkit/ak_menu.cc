@@ -343,6 +343,34 @@ Id text_input_init(Id self, Sel, Id client) {
 }
 Id text_input_current(Class, Sel) { return nullptr; }
 
+Id font_manager_convert(Id, Sel, Id font) { return font; }
+void font_manager_set_selected(Id self, Sel, Id font, signed char) { set_object_prop(self, "selectedFont", font); }
+Id font_manager_font(Id, Sel, Id family, std::uint64_t, std::int64_t, double size) {
+    return family != nullptr ? cmsg<Id, Id, double>(objc::class_named("NSFont"), "fontWithName:size:", family, size)
+                             : nullptr;
+}
+Id font_manager_localized(Id, Sel, Id family, Id face) { return face != nullptr ? face : family; }
+
+// The status bar has no tray on the host, so items exist but are never shown.
+Id status_item_with_length(Id, Sel, double length) {
+    Id item = msg(cmsg(objc::class_named("NSStatusItem"), "alloc"), "init");
+    set_number_prop(item, "length", length);
+    set_number_prop(item, "visible", 1);
+    Id button = msg(cmsg(objc::class_named("NSStatusBarButton"), "alloc"), "init");
+    set_object_prop(item, "button", button);
+    objc::release(button);
+    return keep(item);
+}
+void status_bar_remove(Id, Sel, Id item) {
+    if (item != nullptr) set_number_prop(item, "visible", 0);
+}
+void status_item_pop_up(Id, Sel, Id) {}
+void menu_pop_up_context(Class, Sel, Id, Id, Id) {}
+void cell_perform_click(Id, Sel, Rect, Id) {}
+
+// Opaque PM handles: non-null and unique per print info, never dereferenced by the client.
+void* print_info_token(Id self, Sel) { return self; }
+
 Id open_configuration(Class cls, Sel) {
     Id config = msg(cmsg(cls, "alloc"), "init");
     set_number_prop(config, "activates", 1);
@@ -380,6 +408,7 @@ void define_menus() {
         .method("supermenu", menu_supermenu)
         .method("setSupermenu:", menu_set_supermenu)
         .method("popUpMenuPositioningItem:atLocation:inView:", menu_pop_up)
+        .cmethod("popUpContextMenu:withEvent:forView:", menu_pop_up_context)
         .method("update", noop)
         .method("cancelTracking", noop)
         .method("cancelTrackingWithoutAnimation", noop)
@@ -439,7 +468,8 @@ void define_menus() {
         .method("controlView", cell_control_view)
         .method("setControlView:", cell_set_control_view)
         .method("drawWithFrame:inView:", cell_draw_in_view)
-        .method("drawInteriorWithFrame:inView:", cell_draw_in_view);
+        .method("drawInteriorWithFrame:inView:", cell_draw_in_view)
+        .method("performClickWithFrame:inView:", cell_perform_click);
     add_fallback(cell);
     define_props(cell, {{"title", '@'},
                         {"image", '@'},
@@ -465,7 +495,8 @@ void define_menus() {
 
     Builder popup_cell("NSPopUpButtonCell", button_cell_class);
     popup_cell.method("initTextCell:pullsDown:", popup_cell_init);
-    define_props(popup_cell, {{"menu", '@'}, {"pullsDown", 'b'}, {"arrowPosition", 'i'}});
+    define_props(popup_cell,
+                 {{"menu", '@'}, {"pullsDown", 'b'}, {"arrowPosition", 'i'}, {"altersStateOfSelectedItem", 'b'}});
     popup_cell.finish();
 
     value_class("NSStepperCell", cell_class,
@@ -529,13 +560,36 @@ void define_menus() {
         .method("dealloc", ak_dealloc)
         .cmethod("systemStatusBar", shared)
         .method("thickness", status_bar_thickness)
-        .method("isVertical", no);
+        .method("isVertical", no)
+        .method("statusItemWithLength:", status_item_with_length)
+        .method("removeStatusItem:", status_bar_remove);
     add_fallback(status_bar);
     status_bar.finish();
 
+    Builder status_item("NSStatusItem", root);
+    status_item.ivar("_impl").method("dealloc", ak_dealloc).method("popUpStatusItemMenu:", status_item_pop_up);
+    add_fallback(status_item);
+    define_props(status_item, {{"length", 'd'},
+                               {"button", '@'},
+                               {"menu", '@'},
+                               {"visible", 'b', "isVisible"},
+                               {"autosaveName", '@'},
+                               {"behavior", 'i'}});
+    status_item.finish();
+    value_class("NSStatusBarButton", objc::class_named("NSButton"), {{"appearsDisabled", 'b'}});
+
+    Builder drag_session("NSDraggingSession", root);
+    drag_session.ivar("_impl").method("dealloc", ak_dealloc);
+    add_fallback(drag_session);
+    define_props(drag_session, {{"draggingFormation", 'i'},
+                                {"animatesToStartingPositionsOnCancelOrFail", 'b'},
+                                {"draggingLeaderIndex", 'i'},
+                                {"draggingPasteboard", '@'},
+                                {"draggingSequenceNumber", 'i'}});
+    drag_session.finish();
+
     // Panels never open: their shared instances are nil and runs return cancel (0).
-    for (const char* name : {"NSColorPanel", "NSFontPanel", "NSPrintPanel", "NSPageLayout"})
-        value_class(name, root, {});
+    for (const char* name : {"NSPrintPanel", "NSPageLayout"}) value_class(name, root, {});
 
     value_class("NSShadow", root, {{"shadowOffset", 's'}, {"shadowBlurRadius", 'd'}, {"shadowColor", '@'}});
 
@@ -576,13 +630,24 @@ void define_menus() {
     context.finish();
 
     Builder font_manager("NSFontManager", root);
-    font_manager.ivar("_impl").method("dealloc", ak_dealloc).cmethod("sharedFontManager", shared);
+    font_manager.ivar("_impl")
+        .method("dealloc", ak_dealloc)
+        .cmethod("sharedFontManager", shared)
+        .method("setSelectedFont:isMultiple:", font_manager_set_selected)
+        .method("convertFont:", font_manager_convert)
+        .method("fontWithFamily:traits:weight:size:", font_manager_font)
+        .method("localizedNameForFamily:face:", font_manager_localized);
     add_fallback(font_manager);
-    define_props(font_manager, {{"target", '@'}, {"action", 'i'}, {"delegate", '@'}});
+    define_props(font_manager, {{"target", '@'}, {"action", 'i'}, {"delegate", '@'}, {"selectedFont", '@'}});
     font_manager.finish();
 
     Builder print_info("NSPrintInfo", root);
-    print_info.ivar("_impl").method("dealloc", ak_dealloc).cmethod("sharedPrintInfo", shared);
+    print_info.ivar("_impl")
+        .method("dealloc", ak_dealloc)
+        .cmethod("sharedPrintInfo", shared)
+        .method("PMPageFormat", print_info_token)
+        .method("PMPrintSession", print_info_token)
+        .method("PMPrintSettings", print_info_token);
     add_fallback(print_info);
     define_props(print_info, {{"paperSize", 's'},
                               {"orientation", 'i'},

@@ -397,6 +397,27 @@ bool manager_exists_dir(Id, Sel, Id path, bool* is_dir) {
     if (is_dir != nullptr) *is_dir = S_ISDIR(st.st_mode);
     return true;
 }
+// Symlinks are not followed, as on macOS.
+Id manager_attributes(Id, Sel, Id path, Id* error) {
+    if (error != nullptr) *error = nullptr;
+    const char* file = utf8_pointer(path);
+    struct stat st{};
+    if (hidden(file) || lstat(file, &st) != 0) return nullptr;
+    const char* type = S_ISDIR(st.st_mode)   ? "NSFileTypeDirectory"
+                       : S_ISLNK(st.st_mode) ? "NSFileTypeSymbolicLink"
+                       : S_ISREG(st.st_mode) ? "NSFileTypeRegular"
+                                             : "NSFileTypeUnknown";
+    const double modified = static_cast<double>(st.st_mtim.tv_sec) + static_cast<double>(st.st_mtim.tv_nsec) / 1e9;
+    return dictionary_from({
+        {constant_string("NSFileType"), constant_string(type)},
+        {constant_string("NSFileSize"), number_integer(st.st_size)},
+        {constant_string("NSFileModificationDate"), cmsg(g_classes.date, "dateWithTimeIntervalSince1970:", modified)},
+        {constant_string("NSFilePosixPermissions"), number_integer(st.st_mode & 07777)},
+        {constant_string("NSFileReferenceCount"), number_integer(static_cast<std::int64_t>(st.st_nlink))},
+        {constant_string("NSFileOwnerAccountID"), number_integer(st.st_uid)},
+        {constant_string("NSFileGroupOwnerAccountID"), number_integer(st.st_gid)},
+    });
+}
 bool manager_readable(Id, Sel, Id path) { return access(utf8_pointer(path), R_OK) == 0; }
 bool manager_writable(Id, Sel, Id path) { return access(utf8_pointer(path), W_OK) == 0; }
 bool manager_executable(Id, Sel, Id path) { return access(utf8_pointer(path), X_OK) == 0; }
@@ -546,6 +567,7 @@ void define_system() {
             .cmethod("defaultManager", manager_default)
             .method("fileExistsAtPath:", manager_exists)
             .method("fileExistsAtPath:isDirectory:", manager_exists_dir)
+            .method("attributesOfItemAtPath:error:", manager_attributes)
             .method("isReadableFileAtPath:", manager_readable)
             .method("isWritableFileAtPath:", manager_writable)
             .method("isExecutableFileAtPath:", manager_executable)

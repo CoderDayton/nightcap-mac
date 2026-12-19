@@ -10,6 +10,9 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -37,16 +40,37 @@ void noop_object(Id, Sel, Id) {}
 signed char yes(Id, Sel) { return 1; }
 Id nil_object_arg(Id, Sel, Id) { return nullptr; }
 
-[[gnu::always_inline]] inline Id make_color(double r, double g, double b, double a) {
+Id new_color(double r, double g, double b, double a) {
     Id color = make_instance(objc::class_named("NSColor"));
     Slot& s = slot(color, "rgba");
     s.v[0] = r, s.v[1] = g, s.v[2] = b, s.v[3] = a;
-    return keep(color);
+    return color;
 }
-Id color_clear(Class, Sel) { return make_color(0, 0, 0, 0); }
-Id color_black(Class, Sel) { return make_color(0, 0, 0, 1); }
-Id color_white(Class, Sel) { return make_color(1, 1, 1, 1); }
-Id color_window(Class, Sel) { return make_color(0.93, 0.93, 0.93, 1); }
+[[gnu::always_inline]] inline Id make_color(double r, double g, double b, double a) {
+    return keep(new_color(r, g, b, a));
+}
+// Named colors are shared and never freed, as on macOS. Qt fills a static palette table with them at load time
+// without retaining.
+Id shared_color(Sel sel, Id (*create)(Sel)) {
+    static std::mutex lock;
+    static std::map<Sel, Id> colors;
+    const std::lock_guard<std::mutex> hold(lock);
+    Id& color = colors[sel];
+    if (color == nullptr) color = create(sel);
+    return color;
+}
+Id color_clear(Class, Sel sel) {
+    return shared_color(sel, [](Sel) { return new_color(0, 0, 0, 0); });
+}
+Id color_black(Class, Sel sel) {
+    return shared_color(sel, [](Sel) { return new_color(0, 0, 0, 1); });
+}
+Id color_white(Class, Sel sel) {
+    return shared_color(sel, [](Sel) { return new_color(1, 1, 1, 1); });
+}
+Id color_window(Class, Sel sel) {
+    return shared_color(sel, [](Sel) { return new_color(0.93, 0.93, 0.93, 1); });
+}
 Id color_rgb(Class, Sel, double r, double g, double b, double a) { return make_color(r, g, b, a); }
 double color_red(Id self, Sel) { return slot(self, "rgba").v[0]; }
 double color_green(Id self, Sel) { return slot(self, "rgba").v[1]; }
@@ -84,22 +108,77 @@ constexpr SystemColor kSystemColors[] = {
     {"shadowColor", 0, 0, 0, 1},
     {"linkColor", 0, 0.41, 0.85, 1},
     {"selectedControlColor", 0.70, 0.84, 1, 1},
+    {"alternateSelectedControlColor", 0, 0.39, 0.88, 1},
+    {"keyboardFocusIndicatorColor", 0, 0.40, 0.96, 0.5},
     {"selectedContentBackgroundColor", 0, 0.39, 0.88, 1},
     {"unemphasizedSelectedContentBackgroundColor", 0.86, 0.86, 0.86, 1},
 };
 Id color_system(Class, Sel sel) {
-    const std::string_view name = sel;
-    for (const SystemColor& c : kSystemColors) {
-        if (c.name != name) continue;
-        Id color = make_color(c.r, c.g, c.b, c.a);
-        set_object_prop(color, "catalog", constant_string("System"));
-        set_object_prop(color, "colorName", constant_string(std::string(name).c_str()));
-        return color;
-    }
-    return make_color(0, 0, 0, 1);
+    return shared_color(sel, [](Sel name) {
+        for (const SystemColor& c : kSystemColors) {
+            if (c.name != std::string_view(name)) continue;
+            Id color = new_color(c.r, c.g, c.b, c.a);
+            set_object_prop(color, "catalog", constant_string("System"));
+            set_object_prop(color, "colorName", constant_string(name));
+            return color;
+        }
+        return new_color(0, 0, 0, 1);
+    });
 }
-Id color_alternating_backgrounds(Class, Sel) {
-    return array_from({make_color(1, 1, 1, 1), make_color(0.96, 0.96, 0.96, 1)});
+Id color_alternating_backgrounds(Class, Sel sel) {
+    return shared_color(sel, [](Sel) {
+        return msg<Id>(array_from({make_color(1, 1, 1, 1), make_color(0.96, 0.96, 0.96, 1)}), "retain");
+    });
+}
+// Plain colors have no pattern form; Qt probes for one and draws its image if found.
+Id color_in_named_space(Id self, Sel, Id name) {
+    return name != nullptr && utf8_of(name) == "NSPatternColorSpace" ? nullptr : self;
+}
+Id color_magenta(Class, Sel sel) {
+    return shared_color(sel, [](Sel) { return new_color(1, 0, 1, 1); });
+}
+Id color_cmyk(Class, Sel, double c, double m, double y, double k, double a) {
+    return make_color((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k), a);
+}
+void color_get_cmyk(Id self, Sel, double* c, double* m, double* y, double* k, double* a) {
+    const Slot& s = slot(self, "rgba");
+    const double black = 1 - std::max({s.v[0], s.v[1], s.v[2]});
+    const double ink = black < 1 ? 1 - black : 1;
+    double* const outs[] = {c, m, y, k, a};
+    const double values[] = {
+        black < 1 ? (1 - s.v[0] - black) / ink : 0, black < 1 ? (1 - s.v[1] - black) / ink : 0,
+        black < 1 ? (1 - s.v[2] - black) / ink : 0, black, s.v[3]};
+    for (int i = 0; i < 5; ++i) {
+        if (outs[i] != nullptr) *outs[i] = values[i];
+    }
+}
+// Rec. 601 luma, as AppKit's calibrated white conversion.
+void color_get_white(Id self, Sel, double* white, double* alpha) {
+    const Slot& s = slot(self, "rgba");
+    if (white != nullptr) *white = 0.299 * s.v[0] + 0.587 * s.v[1] + 0.114 * s.v[2];
+    if (alpha != nullptr) *alpha = s.v[3];
+}
+Id color_using_type(Id self, Sel, std::int64_t) { return self; }
+Id color_highlight(Id self, Sel, double level) {
+    const Slot& s = slot(self, "rgba");
+    const auto lift = [level](double v) { return v + (1 - v) * level; };
+    return make_color(lift(s.v[0]), lift(s.v[1]), lift(s.v[2]), s.v[3]);
+}
+// The color keeps its CGColor, as AppKit's does, so the caller does not own it.
+Id color_cg(Id self, Sel) {
+    if (Id cached = object_prop(self, "cgColor")) return cached;
+    const Slot& s = slot(self, "rgba");
+    Id color = cg::new_rgb_color(s.v[0], s.v[1], s.v[2], s.v[3]);
+    set_object_prop(self, "cgColor", color);
+    objc::release(color);
+    return color;
+}
+Id color_space(Id, Sel) { return cmsg(objc::class_named("NSColorSpace"), "deviceRGBColorSpace"); }
+
+double font_system_size(Class, Sel) { return 13; }
+double font_size_for_control(Class, Sel, std::uint64_t size) {
+    constexpr double kSizes[] = {13, 11, 9, 13};
+    return size < std::size(kSizes) ? kSizes[size] : 13;
 }
 
 Id font_make(Class, Sel, Id name, double size) {
@@ -125,6 +204,15 @@ Id image_with_handler(Class cls, Sel, Size size, signed char, const void*) {
     return keep(image_init_size(fresh(cls), nullptr, size));
 }
 void image_draw(Id, Sel, Rect, Rect, std::int64_t, double) {}
+void image_draw_hints(Id, Sel, Rect, Rect, std::int64_t, double, signed char, Id) {}
+Id image_init_cg(Id self, Sel, Id cg_image, Size size) {
+    const cg::Pixels* pixels = cg_image != nullptr ? cg::image_pixels(cg_image) : nullptr;
+    if (size.width == 0 && size.height == 0 && pixels != nullptr) {
+        size = Size{static_cast<double>(pixels->width), static_cast<double>(pixels->height)};
+    }
+    set_object_prop(self, "cgImage", cg_image);
+    return image_init_size(self, nullptr, size);
+}
 void image_add_rep(Id self, Sel, Id rep) { set_object_prop(self, "rep", rep); }
 
 struct Bitmap : State {
@@ -156,6 +244,7 @@ Size bitmap_size(Id self, Sel) { return Size{number_prop(self, "pixelsWide"), nu
 
 // The bitmap rep's pixels (premultiplied RGB or RGBA, AppKit's default layout), else a clear image of the image's size.
 Id image_cg(Id self, Sel, Rect*, Id, Id) {
+    if (Id kept = object_prop(self, "cgImage")) return kept;
     cg::Pixels pixels;
     Id rep = object_prop(self, "rep");
     const bool bitmap =
@@ -185,6 +274,28 @@ Id image_cg(Id self, Sel, Rect*, Id, Id) {
     pixels.space = objc::retain(cg::device_rgb_space());
     return keep(cg::new_image(std::move(pixels)));
 }
+
+// Bundles that Finder shows as one item.
+signed char workspace_is_package(Id, Sel, Id path) {
+    if (path == nullptr) return 0;
+    const std::filesystem::path file(utf8_of(path));
+    std::error_code error;
+    if (!std::filesystem::is_directory(file, error)) return 0;
+    const std::string ext = file.extension().string();
+    return ext == ".app" || ext == ".bundle" || ext == ".framework" || ext == ".plugin" ? 1 : 0;
+}
+// Local files are never handed to the desktop, as with openFile:withApplication:.
+signed char workspace_open_file(Id, Sel, Id) { return 0; }
+
+Id shared_panel(Class cls) {
+    static std::map<Class, Id> panels;
+    Id& panel = panels[cls];
+    if (panel == nullptr) panel = objc::retain(fresh(cls));
+    return panel;
+}
+Id panel_shared(Class cls, Sel) { return shared_panel(cls); }
+signed char panel_no(Id, Sel) { return 0; }
+void noop_class_object(Class, Sel, Id) {}
 
 Id workspace_icon(Id, Sel, Id) {
     return keep(image_init_size(fresh(objc::class_named("NSImage")), nullptr, Size{32, 32}));
@@ -250,17 +361,61 @@ Id pasteboard_general(Class cls, Sel) {
     static Id board = objc::retain(fresh(cls));
     return board;
 }
-std::int64_t pasteboard_clear(Id, Sel) {
+// Named boards (drag, find, ...) keep their text to themselves; only the general board is the desktop clipboard.
+bool private_board(Id self) { return number_prop(self, "private") != 0; }
+Id pasteboard_with_name(Class cls, Sel, Id name) {
+    const std::string key = name != nullptr ? utf8_of(name) : "";
+    if (key.empty() || key == "Apple CFPasteboard general") return pasteboard_general(cls, nullptr);
+    static std::map<std::string, Id> boards;
+    Id& board = boards[key];
+    if (board == nullptr) {
+        board = objc::retain(fresh(cls));
+        set_number_prop(board, "private", 1);
+    }
+    return board;
+}
+std::int64_t pasteboard_clear(Id self, Sel) {
+    if (private_board(self)) {
+        set_object_prop(self, "text", nullptr);
+        return 1;
+    }
     appkit_backend().set_clipboard("");
     return 1;
 }
-signed char pasteboard_set_string(Id, Sel, Id text, Id) {
+signed char pasteboard_set_string(Id self, Sel, Id text, Id) {
+    if (private_board(self)) {
+        Id copy = text != nullptr ? msg(text, "copy") : nullptr;
+        set_object_prop(self, "text", copy);
+        if (copy != nullptr) objc::release(copy);
+        return 1;
+    }
     appkit_backend().set_clipboard(text != nullptr ? utf8_of(text) : "");
     return 1;
 }
-Id pasteboard_string(Id, Sel, Id) {
+Id pasteboard_string(Id self, Sel, Id) {
+    if (private_board(self)) return object_prop(self, "text");
     const std::string text = appkit_backend().clipboard();
     return text.empty() ? nullptr : string_utf8(text);
+}
+constexpr const char* kStringType = "public.utf8-plain-text";
+Id pasteboard_types(Id self, Sel) {
+    return pasteboard_string(self, nullptr, nullptr) != nullptr ? array_from({constant_string(kStringType)})
+                                                                : array_from({});
+}
+Id pasteboard_items(Id self, Sel) {
+    Id text = pasteboard_string(self, nullptr, nullptr);
+    if (text == nullptr) return array_from({});
+    Id item = fresh_in("NSPasteboardItem");
+    set_object_prop(item, "text", text);
+    return array_from({item});
+}
+Id item_types(Id self, Sel) {
+    return object_prop(self, "text") != nullptr ? array_from({constant_string(kStringType)}) : array_from({});
+}
+Id item_string(Id self, Sel, Id) { return object_prop(self, "text"); }
+signed char item_set_string(Id self, Sel, Id text, Id) {
+    set_object_prop(self, "text", text);
+    return 1;
 }
 signed char pasteboard_write(Id self, Sel, Id objects) {
     const auto* items = array_items(objects);
@@ -429,6 +584,13 @@ Id label_make(Class cls, Sel, Id text) {
     return label;
 }
 std::int32_t text_int_value(Id self, Sel) { return static_cast<std::int32_t>(number_prop(self, "doubleValue")); }
+// Returns the previous mask; AppKit's default is left mouse up.
+std::int64_t control_send_action_on(Id self, Sel, std::int64_t mask) {
+    constexpr double kLeftMouseUpMask = 1 << 2;
+    const double previous = number_prop(self, "sendActionOn");
+    set_number_prop(self, "sendActionOn", static_cast<double>(mask));
+    return static_cast<std::int64_t>(previous != 0 ? previous : kLeftMouseUpMask);
+}
 std::int64_t text_integer_value(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "doubleValue")); }
 void stack_add_view(Id self, Sel, Id view, std::int64_t) { msg<void>(self, "addSubview:", view); }
 std::u16string text_of(Id self) {
@@ -612,9 +774,20 @@ void define_misc() {
         .method("greenComponent", color_green)
         .method("blueComponent", color_blue)
         .method("alphaComponent", color_alpha)
+        .cmethod("colorWithCalibratedRed:green:blue:alpha:", color_rgb)
+        .cmethod("colorWithDeviceRed:green:blue:alpha:", color_rgb)
+        .cmethod("colorWithDeviceCyan:magenta:yellow:black:alpha:", color_cmyk)
+        .cmethod("magentaColor", color_magenta)
+        .cmethod("controlAlternatingRowBackgroundColors", color_alternating_backgrounds)
+        .method("getCyan:magenta:yellow:black:alpha:", color_get_cmyk)
+        .method("getWhite:alpha:", color_get_white)
+        .method("colorUsingType:", color_using_type)
+        .method("highlightWithLevel:", color_highlight)
+        .method("CGColor", color_cg, "^{CGColor=}16@0:8")
+        .method("colorSpace", color_space)
         .method("getRed:green:blue:alpha:", color_get_rgba)
         .method("colorSpaceName", color_space_name)
-        .method("colorUsingColorSpaceName:", color_same)
+        .method("colorUsingColorSpaceName:", color_in_named_space)
         .method("colorUsingColorSpace:", color_same)
         .method("catalogNameComponent", color_catalog)
         .method("colorNameComponent", color_name)
@@ -627,7 +800,9 @@ void define_misc() {
         .cmethod("systemFontOfSize:", font_system)
         .cmethod("boldSystemFontOfSize:", font_system)
         .method("familyName", font_family)
-        .method("pointSize", font_size);
+        .method("pointSize", font_size)
+        .cmethod("systemFontSize", font_system_size)
+        .cmethod("systemFontSizeForControlSize:", font_size_for_control);
     font.finish();
 
     Builder image = value_class("NSImage");
@@ -635,6 +810,8 @@ void define_misc() {
         .method("size", image_size)
         .method("addRepresentation:", image_add_rep)
         .method("drawInRect:fromRect:operation:fraction:", image_draw)
+        .method("drawInRect:fromRect:operation:fraction:respectFlipped:hints:", image_draw_hints)
+        .method("initWithCGImage:size:", image_init_cg, "@40@0:8^{CGImage=}16{CGSize=dd}24")
         .cmethod("imageNamed:", image_named)
         .cmethod("imageWithSize:flipped:drawingHandler:", image_with_handler)
         .method("CGImageForProposedRect:context:hints:", image_cg,
@@ -658,10 +835,12 @@ void define_misc() {
     Builder cursor = value_class("NSCursor");
     for (const char* name :
          {"arrowCursor", "IBeamCursor", "pointingHandCursor", "crosshairCursor", "openHandCursor", "closedHandCursor",
-          "resizeLeftRightCursor", "resizeUpDownCursor", "operationNotAllowedCursor"}) {
+          "resizeLeftRightCursor", "resizeUpDownCursor", "operationNotAllowedCursor", "dragCopyCursor",
+          "dragLinkCursor", "_windowResizeEastWestCursor", "_windowResizeNorthSouthCursor",
+          "_windowResizeNorthEastSouthWestCursor", "_windowResizeNorthWestSouthEastCursor"}) {
         cursor.cmethod(name, cursor_shared);
     }
-    cursor.cmethod("currentCursor", cursor_current);
+    cursor.cmethod("currentCursor", cursor_current).cmethod("currentSystemCursor", cursor_current);
     cursor.cmethod("hide", cursor_hide).cmethod("unhide", cursor_unhide).method("initWithImage:hotSpot:", cursor_init);
     cursor.method("set", cursor_set).method("push", cursor_set).method("pop", noop);
     cursor.finish();
@@ -671,8 +850,36 @@ void define_misc() {
         .method("clearContents", pasteboard_clear)
         .method("setString:forType:", pasteboard_set_string)
         .method("stringForType:", pasteboard_string)
-        .method("writeObjects:", pasteboard_write);
+        .method("writeObjects:", pasteboard_write)
+        .cmethod("pasteboardWithName:", pasteboard_with_name)
+        .method("types", pasteboard_types)
+        .method("pasteboardItems", pasteboard_items);
     pasteboard.finish();
+
+    Builder pasteboard_item = value_class("NSPasteboardItem");
+    pasteboard_item.method("types", item_types)
+        .method("stringForType:", item_string)
+        .method("setString:forType:", item_set_string);
+    pasteboard_item.finish();
+
+    for (const char* name : {"NSColorPanel", "NSFontPanel"}) {
+        Builder panel = value_class(name);
+        panel.cmethod(name == std::string_view("NSColorPanel") ? "sharedColorPanel" : "sharedFontPanel", panel_shared)
+            .method("makeKeyAndOrderFront:", noop_object)
+            .method("orderFront:", noop_object)
+            .method("orderOut:", noop_object)
+            .method("close", noop)
+            .method("isVisible", panel_no);
+        define_props(panel, {{"color", '@'},
+                             {"showsAlpha", 'b'},
+                             {"continuous", 'b', "isContinuous"},
+                             {"mode", 'i'},
+                             {"delegate", '@'},
+                             {"target", '@'},
+                             {"action", 'i'},
+                             {"accessoryView", '@'}});
+        panel.finish();
+    }
 
     Builder workspace = value_class("NSWorkspace");
     workspace.cmethod("sharedWorkspace", workspace_shared)
@@ -680,6 +887,9 @@ void define_misc() {
         .method("openFile:withApplication:", workspace_open_with)
         .method("URLForApplicationToOpenURL:", nil_object_arg)
         .method("iconForFileType:", workspace_icon)
+        .method("iconForFile:", workspace_icon)
+        .method("isFilePackageAtPath:", workspace_is_package)
+        .method("openFile:", workspace_open_file)
         .method("notificationCenter", workspace_center);
     workspace.finish();
 
@@ -714,15 +924,28 @@ void define_misc() {
     Builder save = value_class("NSSavePanel");
     save.cmethod("savePanel", panel_open)
         .method("runModal", panel_run)
-        .method("beginWithCompletionHandler:", panel_begin);
-    define_props(
-        save, {{"allowedFileTypes", '@'}, {"nameFieldStringValue", '@'}, {"canCreateDirectories", 'b'}, {"URL", '@'}});
+        .method("beginWithCompletionHandler:", panel_begin)
+        .method("validateVisibleColumns", noop)
+        .method("validateVisibleColumns:", noop_object);
+    define_props(save, {{"allowedFileTypes", '@'},
+                        {"nameFieldStringValue", '@'},
+                        {"canCreateDirectories", 'b'},
+                        {"URL", '@'},
+                        {"directoryURL", '@'},
+                        {"accessoryViewDisclosed", 'b', "isAccessoryViewDisclosed"},
+                        {"canSelectHiddenExtension", 'b'},
+                        {"extensionHidden", 'b', "isExtensionHidden"},
+                        {"nameFieldLabel", '@'},
+                        {"prompt", '@'},
+                        {"treatsFilePackagesAsDirectories", 'b'}});
     Class save_class = save.finish();
     Builder open("NSOpenPanel", save_class);
     open.cmethod("openPanel", panel_open);
-    define_props(
-        open,
-        {{"canChooseFiles", 'b'}, {"canChooseDirectories", 'b'}, {"allowsMultipleSelection", 'b'}, {"URLs", '@'}});
+    define_props(open, {{"canChooseFiles", 'b'},
+                        {"canChooseDirectories", 'b'},
+                        {"allowsMultipleSelection", 'b'},
+                        {"URLs", '@'},
+                        {"resolvesAliases", 'b'}});
     open.finish();
 
     Builder animation = value_class("NSAnimationContext");
@@ -735,7 +958,8 @@ void define_misc() {
     appearance.cmethod("currentAppearance", appearance_current)
         .cmethod("appearanceNamed:", appearance_named)
         .method("name", appearance_name)
-        .method("bestMatchFromAppearancesWithNames:", appearance_best_match);
+        .method("bestMatchFromAppearancesWithNames:", appearance_best_match)
+        .cmethod("setCurrentAppearance:", noop_class_object);
     appearance.finish();
 
     Builder constraint = value_class("NSLayoutConstraint");
@@ -757,7 +981,11 @@ void define_controls() {
                            {"stringValue", '@'},
                            {"doubleValue", 'd'},
                            {"tag", 'i'}});
-    control.method("intValue", text_int_value).method("integerValue", text_integer_value).method("sizeToFit", noop);
+    control.method("intValue", text_int_value)
+        .method("integerValue", text_integer_value)
+        .method("sizeToFit", noop)
+        .method("sendActionOn:", control_send_action_on);
+    define_props(control, {{"cell", '@'}, {"continuous", 'b', "isContinuous"}});
     Class control_class = control.finish();
 
     Builder button("NSButton", control_class);
@@ -770,7 +998,8 @@ void define_controls() {
                           {"buttonType", 'i'},
                           {"state", 'i'},
                           {"contentTintColor", '@'},
-                          {"allowsMixedState", 'b'}});
+                          {"allowsMixedState", 'b'},
+                          {"imageScaling", 'i'}});
     button.finish();
 
     Builder field("NSTextField", control_class);

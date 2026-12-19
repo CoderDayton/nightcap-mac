@@ -114,6 +114,69 @@ Id attributed_attributes_at(Id self, Sel, std::uint64_t index, NSRangeOut* effec
     if (effective != nullptr) *effective = {start, s.runs[i].length};
     return s.runs[i].attributes;
 }
+// Equal neighbours are always merged, so a run is already its longest effective range.
+Id attributed_longest_at(Id self, Sel, std::uint64_t index, NSRangeOut* longest, NSRange limit) {
+    NSRangeOut run{};
+    Id attributes = attributed_attributes_at(self, nullptr, index, &run);
+    if (longest != nullptr) {
+        const std::uint64_t from = std::max(run.location, limit.location);
+        const std::uint64_t to = std::min(run.location + run.length, limit.location + limit.length);
+        *longest = {from, to > from ? to - from : 0};
+    }
+    return attributes;
+}
+
+std::string type_of(Id document_attributes) {
+    Id type = document_attributes != nullptr
+                  ? msg(document_attributes, "objectForKey:", constant_string("DocumentType"))
+                  : nullptr;
+    return type != nullptr ? utf8_of(type) : "";
+}
+
+std::string rtf_of(const std::u16string& text) {
+    std::string out = "{\\rtf1\\ansi\\ansicpg1252\\uc1 ";
+    for (const char16_t c : text) {
+        if (c == u'\\' || c == u'{' || c == u'}') {
+            out += '\\';
+            out += static_cast<char>(c);
+        } else if (c == u'\n') {
+            out += "\\par\n";
+        } else if (c < 0x80) {
+            out += static_cast<char>(c);
+        } else {
+            out += "\\u" + std::to_string(static_cast<std::int16_t>(c)) + '?';
+        }
+    }
+    return out + '}';
+}
+
+std::string html_of(const std::string& text) {
+    std::string out = "<html><head><meta charset=\"utf-8\"></head><body>";
+    for (const char c : text) {
+        switch (c) {
+        case '&': out += "&amp;"; break;
+        case '<': out += "&lt;"; break;
+        case '>': out += "&gt;"; break;
+        case '\n': out += "<br>"; break;
+        default: out += c;
+        }
+    }
+    return out + "</body></html>";
+}
+
+// Only the text is exported; attributes have no fonts or colors to carry here.
+Id attributed_data_from(Id self, Sel, NSRange range, Id document_attributes, Id* error) {
+    if (error != nullptr) *error = nullptr;
+    const AttributedState& s = attributed_of(self);
+    const std::size_t from = std::min<std::size_t>(range.location, s.text.size());
+    const std::u16string text = s.text.substr(from, std::min<std::size_t>(range.length, s.text.size() - from));
+    const std::string type = type_of(document_attributes);
+    const std::string bytes = type == "NSRTF"    ? rtf_of(text)
+                              : type == "NSHTML" ? html_of(utf8_of(string_from(text)))
+                                                 : utf8_of(string_from(text));
+    return data_from(bytes.data(), bytes.size());
+}
+
 void attributed_dealloc(Id self, Sel) {
     if (auto* s = state<AttributedState>(self)) {
         for (Run& run : s->runs) objc::release(run.attributes);
@@ -214,6 +277,18 @@ void objc_add_attribute(Id self, Sel, Id name, Id value, NSRange range) {
 }
 void objc_remove_attribute(Id self, Sel, Id name, NSRange range) { attributed_remove(self, range_of(range), name); }
 void objc_replace(Id self, Sel, NSRange range, Id string) { attributed_replace(self, range_of(range), string); }
+// The data is read as UTF-8 text whatever its declared type.
+Id objc_init_data(Id self, Sel, Id data, Id, Id* document_attributes, Id* error) {
+    if (document_attributes != nullptr) *document_attributes = nullptr;
+    if (error != nullptr) *error = nullptr;
+    const auto* bytes = data != nullptr ? msg<const char*>(data, "bytes") : nullptr;
+    const auto length = data != nullptr ? msg<std::uint64_t>(data, "length") : 0;
+    objc_init(self, nullptr);
+    if (bytes != nullptr && length > 0) {
+        attributed_replace(self, Range{0, 0}, string_utf8(std::string(bytes, length)));
+    }
+    return self;
+}
 
 void ensure_attributed_classes() {
     static std::once_flag once;
@@ -226,6 +301,9 @@ void ensure_attributed_classes() {
                               .method("string", attributed_string)
                               .method("length", attributed_length)
                               .method("attributesAtIndex:effectiveRange:", attributed_attributes_at)
+                              .method("attributesAtIndex:longestEffectiveRange:inRange:", attributed_longest_at)
+                              .method("dataFromRange:documentAttributes:error:", attributed_data_from)
+                              .method("initWithData:options:documentAttributes:error:", objc_init_data)
                               .method("dealloc", attributed_dealloc)
                               .finish();
         g_mutable_attributed = Builder("NSMutableAttributedString", immutable)

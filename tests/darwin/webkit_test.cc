@@ -254,6 +254,19 @@ TEST_F(DarwinWebKit, AThrowawayViewHasNoUserAgentOfItsOwn) {
     EXPECT_EQ(msg<signed char>(legacy, "arePlugInsEnabled"), 1);
 }
 
+TEST_F(DarwinWebKit, AConfigurationTakesTheClientsContentController) {
+    Id configuration = msg(msg(cls("WKWebViewConfiguration"), "alloc"), "init");
+    Id controller = msg(msg(cls("WKUserContentController"), "alloc"), "init");
+    msg<void>(configuration, "setUserContentController:", controller);
+    objc::release(controller);
+    EXPECT_EQ(msg(configuration, "userContentController"), controller);
+    msg<void, Id>(configuration, "setUserContentController:", nullptr);
+    Id fresh = msg(configuration, "userContentController");
+    EXPECT_NE(fresh, nullptr);
+    EXPECT_NE(fresh, controller);
+    objc::release(configuration);
+}
+
 TEST_F(DarwinWebKit, APageOpensWithTheSignInAndReportsBack) {
     Id configuration = make("WKWebViewConfiguration");
     msg<void>(configuration, "setApplicationNameForUserAgent:", fnd::string_utf8("Roblox/Darwin"));

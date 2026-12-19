@@ -205,6 +205,8 @@ void cross_view(Id view, Id window, bool entered) {
 
 std::optional<bool> g_client_inside;
 bool g_pointer_inside = true;
+// NSEvent.pressedMouseButtons: bit n is button n (left, right, middle, ...).
+std::uint64_t g_pressed_buttons = 0;
 
 void deliver_crossing(Id window, bool entered) {
     if (window == nullptr || S(window).content_view == nullptr) return;
@@ -256,8 +258,14 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     Id window = window_for_backend(raw.window);
     std::int64_t type = 0;
     switch (raw.kind) {
-    case EventKind::kMouseDown: type = raw.button == 0 ? kLeftDown : raw.button == 1 ? kRightDown : kOtherDown; break;
-    case EventKind::kMouseUp: type = raw.button == 0 ? kLeftUp : raw.button == 1 ? kRightUp : kOtherUp; break;
+    case EventKind::kMouseDown:
+        g_pressed_buttons |= std::uint64_t{1} << (static_cast<unsigned>(raw.button) & 63U);
+        type = raw.button == 0 ? kLeftDown : raw.button == 1 ? kRightDown : kOtherDown;
+        break;
+    case EventKind::kMouseUp:
+        g_pressed_buttons &= ~(std::uint64_t{1} << (static_cast<unsigned>(raw.button) & 63U));
+        type = raw.button == 0 ? kLeftUp : raw.button == 1 ? kRightUp : kOtherUp;
+        break;
     case EventKind::kMouseMoved: type = kMoved; break;
     case EventKind::kMouseDragged:
         type = raw.button == 0 ? kLeftDrag : raw.button == 1 ? kRightDrag : kOtherDrag;
@@ -581,6 +589,85 @@ signed char app_send_action(Id, Sel, void* action, Id target, Id from) {
 Id app_effective_appearance(Id, Sel) { return cmsg(objc::class_named("NSAppearance"), "currentAppearance"); }
 void app_update_windows(Id, Sel) {}
 
+float event_rotation(Id self, Sel) { return static_cast<float>(number_prop(self, "rotation")); }
+float event_tangential_pressure(Id self, Sel) { return static_cast<float>(number_prop(self, "tangentialPressure")); }
+std::uint64_t event_pressed_buttons(Class, Sel) { return g_pressed_buttons; }
+// Global monitors watch other processes' events, which never reach this one; the token only has to be removable.
+Id event_add_global_monitor(Class, Sel, std::uint64_t, const void*) { return make_instance(&objc::g_nsobject_class); }
+Id event_touches(Id, Sel, std::uint64_t, Id) { return cmsg(objc::class_named("NSSet"), "set"); }
+Id event_enter_exit_with_type(Class, Sel, std::uint64_t type, Point location, std::uint64_t flags, double timestamp,
+                              std::int64_t window_number, Id, std::int64_t, std::int64_t tracking_number, void*) {
+    Id event =
+        make_event(static_cast<std::int64_t>(type), window_for_backend(static_cast<int>(window_number)), location);
+    set_number_prop(event, "windowNumber", static_cast<double>(window_number));
+    set_number_prop(event, "modifierFlags", static_cast<double>(flags));
+    set_number_prop(event, "timestamp", timestamp);
+    set_number_prop(event, "trackingNumber", static_cast<double>(tracking_number));
+    return objc::autorelease(event);
+}
+
+constexpr std::int64_t kModalStop = -1000, kModalContinue = -1002;
+struct ModalSession {
+    Id window;
+    std::optional<std::int64_t> result;
+};
+std::vector<ModalSession*> g_modal_sessions;
+
+void* app_begin_modal(Id self, Sel, Id window) {
+    auto* session = new ModalSession{window, std::nullopt};
+    g_modal_sessions.push_back(session);
+    set_object_prop(self, "modalWindow", window);
+    msg<void>(window, "makeKeyAndOrderFront:", nullptr);
+    return session;
+}
+std::int64_t app_run_modal_session(Id, Sel, void* session) {
+    app_pump(0);
+    // An event handler may have ended the session during the pump.
+    if (std::ranges::find(g_modal_sessions, session) == g_modal_sessions.end()) return kModalStop;
+    return static_cast<ModalSession*>(session)->result.value_or(kModalContinue);
+}
+void app_end_modal(Id self, Sel, void* raw) {
+    auto* session = static_cast<ModalSession*>(raw);
+    std::erase(g_modal_sessions, session);
+    set_object_prop(self, "modalWindow", g_modal_sessions.empty() ? nullptr : g_modal_sessions.back()->window);
+    delete session;
+}
+std::int64_t app_run_modal(Id self, Sel, Id window) {
+    constexpr int kModalPollMs = 10;
+    constexpr std::int64_t kModalAbort = -1001;
+    // The color and font panels have no window to show, so nothing could ever stop their session.
+    if (window == nullptr || !msg<bool>(window, "isKindOfClass:", as_id(objc::class_named("NSWindow")))) {
+        return kModalAbort;
+    }
+    auto* session = static_cast<ModalSession*>(app_begin_modal(self, nullptr, window));
+    while (!session->result && !g_terminating) app_pump(kModalPollMs);
+    const std::int64_t result = session->result.value_or(kModalStop);
+    app_end_modal(self, nullptr, session);
+    return result;
+}
+void app_stop_modal_with_code(Id, Sel, std::int64_t code) {
+    if (!g_modal_sessions.empty()) g_modal_sessions.back()->result = code;
+}
+void app_stop_modal(Id self, Sel) { app_stop_modal_with_code(self, nullptr, kModalStop); }
+
+Id app_window_with_number(Id, Sel, std::int64_t number) {
+    for (Id window : open_windows()) {
+        if (S(window).number == number) return window;
+    }
+    return nullptr;
+}
+void app_enumerate_windows(Id, Sel, std::uint64_t, const void* block) {
+    const std::vector<Id> windows = open_windows();
+    for (Id window : windows) {
+        signed char stop = 0;
+        call_block<void>(block, window, &stop);
+        if (stop != 0) break;
+    }
+}
+std::int64_t app_request_attention(Id, Sel, std::uint64_t) { return 0; }
+void app_cancel_attention(Id, Sel, std::int64_t) {}
+Id app_focused_element(Id, Sel) { return nullptr; }
+
 }  // namespace
 
 Id* app_variable() {
@@ -767,7 +854,16 @@ void define_app() {
         .cmethod("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:",
                  event_other_with_type)
         .cmethod("addLocalMonitorForEventsMatchingMask:handler:", event_add_monitor)
-        .cmethod("removeMonitor:", event_remove_monitor);
+        .cmethod("removeMonitor:", event_remove_monitor)
+        .cmethod("addGlobalMonitorForEventsMatchingMask:handler:", event_add_global_monitor)
+        .cmethod("pressedMouseButtons", event_pressed_buttons)
+        .cmethod(
+            "enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:"
+            "trackingNumber:userData:",
+            event_enter_exit_with_type)
+        .method("rotation", event_rotation)
+        .method("tangentialPressure", event_tangential_pressure)
+        .method("touchesMatchingPhase:inView:", event_touches);
     define_props(event, {{"type", 'i'},
                          {"window", '@'},
                          {"locationInWindow", 'p'},
@@ -791,7 +887,17 @@ void define_app() {
                          {"subtype", 'i'},
                          {"data1", 'i'},
                          {"data2", 'i'},
-                         {"trackingArea", '@'}});
+                         {"trackingArea", '@'},
+                         {"trackingNumber", 'i'},
+                         {"absoluteZ", 'i'},
+                         {"buttonMask", 'i'},
+                         {"capabilityMask", 'i'},
+                         {"deviceID", 'i'},
+                         {"enteringProximity", 'b', "isEnteringProximity"},
+                         {"pointingDeviceType", 'i'},
+                         {"vendorPointingDeviceType", 'i'},
+                         {"tilt", 'p'},
+                         {"directionInvertedFromDevice", 'b', "isDirectionInvertedFromDevice"}});
     event.finish();
 
     Builder app("NSApplication", responder);
@@ -821,7 +927,18 @@ void define_app() {
         .method("unhide:", ignore_object_app)
         .method("hideOtherApplications:", ignore_object_app)
         .method("arrangeInFront:", ignore_object_app)
-        .method("orderFrontStandardAboutPanel:", ignore_object_app);
+        .method("orderFrontStandardAboutPanel:", ignore_object_app)
+        .method("beginModalSessionForWindow:", app_begin_modal)
+        .method("runModalSession:", app_run_modal_session)
+        .method("endModalSession:", app_end_modal)
+        .method("runModalForWindow:", app_run_modal)
+        .method("stopModal", app_stop_modal)
+        .method("stopModalWithCode:", app_stop_modal_with_code)
+        .method("windowWithWindowNumber:", app_window_with_number)
+        .method("enumerateWindowsWithOptions:usingBlock:", app_enumerate_windows)
+        .method("requestUserAttention:", app_request_attention)
+        .method("cancelUserAttentionRequest:", app_cancel_attention)
+        .method("accessibilityApplicationFocusedUIElement", app_focused_element);
     define_props(app, {{"activationPolicy", 'i'},
                        {"mainMenu", '@'},
                        {"windowsMenu", '@'},
