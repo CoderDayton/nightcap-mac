@@ -44,6 +44,11 @@ Id type_with_extension(Class, Sel, Id extension) {
                ? type_named(uti_for_extension(utf8_of(extension)))
                : nullptr;
 }
+Id type_with_mime_type(Class, Sel, Id mime_type) {
+    return mime_type != nullptr && msg<std::uint64_t>(mime_type, "length") != 0
+               ? type_named(uti_for_mime_type(utf8_of(mime_type)))
+               : nullptr;
+}
 Id type_identifier(Id self, Sel) { return string_utf8(identifier_of(self)); }
 Id type_extension(Id self, Sel) {
     const std::string extension = uti_preferred_extension(identifier_of(self));
@@ -66,6 +71,7 @@ loader::HostLibrary make_uniformtypeidentifiers() {
                      .ivar("_impl")
                      .cmethod("typeWithIdentifier:", type_with_identifier)
                      .cmethod("typeWithFilenameExtension:", type_with_extension)
+                     .cmethod("typeWithMIMEType:", type_with_mime_type)
                      .method("identifier", type_identifier)
                      .method("description", type_identifier)
                      .method("preferredFilenameExtension", type_extension)

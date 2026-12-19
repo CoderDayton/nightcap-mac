@@ -24,6 +24,7 @@ protected:
         linker_->add_host_library(make_corefoundation());
         linker_->add_host_library(make_carbon());
         linker_->add_host_library(make_coreservices());
+        linker_->add_host_library(make_uniformtypeidentifiers());
         attach_objc(*linker_);
         const Result<void> loaded =
             linker_->load_executable(std::filesystem::path(NIGHTCAP_DARWIN_FIXTURE_DIR) / "coreservices_probe");
@@ -54,6 +55,15 @@ TEST_F(DarwinCoreServices, UnknownExtensionsConformToNothing) {
 
 TEST_F(DarwinCoreServices, OnlyFilenameExtensionTagsResolve) {
     EXPECT_EQ(call("_probe_wrong_tag_class_gives_null"), 1);
+}
+
+TEST_F(DarwinCoreServices, MimeTypesResolveToTheirUTType) {
+    EXPECT_EQ(call("_probe_mime_image_is_image"), 1);
+    EXPECT_EQ(call("_probe_mime_video_is_movie"), 1);
+}
+
+TEST_F(DarwinCoreServices, UnknownMimeTypesGiveATypeThatConformsToNothing) {
+    EXPECT_EQ(call("_probe_unknown_mime_gives_type_that_conforms_to_nothing"), 1);
 }
 
 TEST_F(DarwinCoreServices, KeyTranslateTypesUsAnsiCharacters) {

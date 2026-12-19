@@ -90,6 +90,41 @@ int probe_wrong_tag_class_gives_null(void) {
     return UTTypeCreatePreferredIdentifierForTag(kUTTypeImage, kUTTypeImage, 0) == 0;
 }
 
+// UTType is looked up at run time, so the probe needs no UniformTypeIdentifiers stub.
+extern void* objc_getClass(const char* name);
+extern void* sel_registerName(const char* name);
+extern void objc_msgSend(void);
+
+static void* uttype_with(const char* selector, const char* text) {
+    void* cls = objc_getClass("UTType");
+    if (cls == 0) return 0;
+    CFStringRef argument = CFStringCreateWithCString(0, text, 0x08000100);
+    void* type = ((void* (*)(void*, void*, CFStringRef))objc_msgSend)(cls, sel_registerName(selector), argument);
+    CFRelease(argument);
+    return type;
+}
+
+static int mime_conforms(const char* mime, const char* parent) {
+    void* type = uttype_with("typeWithMIMEType:", mime);
+    void* parent_type = uttype_with("typeWithIdentifier:", parent);
+    return type != 0 && parent_type != 0 &&
+           ((signed char (*)(void*, void*, void*))objc_msgSend)(type, sel_registerName("conformsToType:"),
+                                                                parent_type) != 0;
+}
+
+int probe_mime_image_is_image(void) {
+    return mime_conforms("image/PNG", "public.image") && !mime_conforms("image/png", "public.movie");
+}
+
+int probe_mime_video_is_movie(void) {
+    return mime_conforms("video/mp4", "public.movie") && !mime_conforms("video/mp4", "public.image");
+}
+
+int probe_unknown_mime_gives_type_that_conforms_to_nothing(void) {
+    return uttype_with("typeWithMIMEType:", "application/x-zzzz") != 0 &&
+           !mime_conforms("application/x-zzzz", "public.image");
+}
+
 static const void* layout_bytes(TISInputSourceRef* source) {
     *source = TISCopyCurrentKeyboardLayoutInputSource();
     return CFDataGetBytePtr((CFDataRef)TISGetInputSourceProperty(*source, kTISPropertyUnicodeKeyLayoutData));

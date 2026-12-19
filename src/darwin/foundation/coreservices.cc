@@ -43,6 +43,35 @@ const std::map<std::string, std::string>& extension_types() {
     return table;
 }
 
+const std::map<std::string, std::string>& mime_types() {
+    static const std::map<std::string, std::string> table = {
+        {"image/jpeg", "public.jpeg"},
+        {"image/png", "public.png"},
+        {"image/gif", "com.compuserve.gif"},
+        {"image/bmp", "com.microsoft.bmp"},
+        {"image/tiff", "public.tiff"},
+        {"image/heic", "public.heic"},
+        {"image/webp", "org.webmproject.webp"},
+        {"image/x-icon", "com.microsoft.ico"},
+        {"image/vnd.microsoft.icon", "com.microsoft.ico"},
+        {"image/svg+xml", "public.svg-image"},
+        {"video/quicktime", "com.apple.quicktime-movie"},
+        {"video/mp4", "public.mpeg-4"},
+        {"video/x-m4v", "com.apple.m4v-video"},
+        {"video/x-msvideo", "public.avi"},
+        {"video/avi", "public.avi"},
+        {"video/mpeg", "public.mpeg"},
+        {"video/webm", "org.webmproject.webm"},
+        {"video/x-matroska", "org.matroska.mkv"},
+        {"text/plain", "public.plain-text"},
+        {"application/json", "public.json"},
+        {"application/xml", "public.xml"},
+        {"text/xml", "public.xml"},
+        {"application/zip", "public.zip-archive"},
+    };
+    return table;
+}
+
 // Each type's direct parents in the UTI hierarchy.
 const std::map<std::string, std::vector<std::string>>& type_parents() {
     static const std::map<std::string, std::vector<std::string>> table = {
@@ -150,6 +179,13 @@ std::string uti_for_extension(std::string extension) {
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     const auto found = extension_types().find(extension);
     return found != extension_types().end() ? found->second : "dyn." + extension;
+}
+
+std::string uti_for_mime_type(std::string mime_type) {
+    std::ranges::transform(mime_type, mime_type.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto found = mime_types().find(mime_type);
+    return found != mime_types().end() ? found->second : "dyn." + mime_type;
 }
 
 bool uti_conforms(const std::string& type, const std::string& parent) {
