@@ -155,6 +155,11 @@ bool SdlMouse::ApplyMode(const MouseOrder& order) {
     if (entering) {
         if (wayland_ && order.anchor) SDL_WarpMouseInWindow(window_, order.anchor->x, order.anchor->y);
         SDL_SetWindowMouseGrab(window_, true);
+        // XWayland turns a warp under a grab into a pointer lock, which a nested compositor such as gamescope
+        // needs to hold its host pointer. Centred locks get theirs from the centre warp below.
+        if (xwayland_ && !order.center && order.anchor) {
+            SDL_WarpMouseInWindow(window_, order.anchor->x, order.anchor->y);
+        }
     }
     if (recentring) {
         const WindowSize size = Size();

@@ -63,4 +63,12 @@ std::optional<GamescopeOptions> ReadGamescope(std::span<const std::string> wrapp
 std::vector<std::string> WithGamescope(std::span<const std::string> wrapper,
                                        const std::optional<GamescopeOptions>& options);
 
+// The gamescope word of the wrapper, as written; empty without one.
+std::string GamescopeProgram(std::span<const std::string> wrapper);
+// True when `gamescope --version` output names 3.17.3 or newer, the first to show the cursor a Wayland client sets.
+bool GamescopeShowsWaylandCursors(std::string_view version_output);
+// Adds --expose-wayland and --force-grab-cursor to gamescope's options where missing, so the game runs on gamescope's
+// Wayland with its cursor shown and held.
+std::vector<std::string> WithGamescopeWaylandCursor(std::span<const std::string> wrapper);
+
 }

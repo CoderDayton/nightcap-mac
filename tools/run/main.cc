@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <malloc.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -1378,6 +1379,51 @@ std::vector<char*> c_strings(std::vector<std::string>& strings) {
     return pointers;
 }
 
+// What `program --version` prints on either stream; empty if it fails or takes over a second.
+std::string version_output(const std::string& program) {
+    int ends[2];
+    if (::pipe2(ends, O_CLOEXEC) != 0) return {};
+    const pid_t child = ::fork();
+    if (child < 0) {
+        ::close(ends[0]);
+        ::close(ends[1]);
+        return {};
+    }
+    if (child == 0) {
+        ::dup2(ends[1], STDOUT_FILENO);
+        ::dup2(ends[1], STDERR_FILENO);
+        if (const int none = ::open("/dev/null", O_RDONLY); none >= 0) ::dup2(none, STDIN_FILENO);
+        ::execl(program.c_str(), program.c_str(), "--version", static_cast<char*>(nullptr));
+        ::_exit(127);
+    }
+    ::close(ends[1]);
+    std::string out;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    bool done = false;
+    while (!done && out.size() < 4096) {
+        const auto left =
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+        if (left.count() <= 0) break;
+        pollfd readable{ends[0], POLLIN, 0};
+        const int ready = ::poll(&readable, 1, static_cast<int>(left.count()));
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready <= 0) break;
+        char buffer[512];
+        const ssize_t got = ::read(ends[0], buffer, sizeof buffer);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) {
+            done = true;
+        } else {
+            out.append(buffer, static_cast<std::size_t>(got));
+        }
+    }
+    ::close(ends[0]);
+    if (!done) ::kill(child, SIGKILL);
+    while (::waitpid(child, nullptr, 0) < 0 && errno == EINTR) {
+    }
+    return done ? out : std::string();
+}
+
 // Starts the game again through launch.wrapper and with launch.environment. Returns this process's exit status when it
 // did; nullopt starts the game here.
 std::optional<int> run_launch_options(const nightcap::runtime::ProcessEnvironment& environment,
@@ -1408,7 +1454,21 @@ std::optional<int> run_launch_options(const nightcap::runtime::ProcessEnvironmen
         if (!words) {
             std::fprintf(stderr, "[nightcap] launch.wrapper is left out: %s\n", words.error().c_str());
         } else if (!words->empty()) {
-            wrapped = rt::WrapCommand(*words, command);
+            std::vector<std::string> wrapper = *words;
+            // gamescope 3.17.3 shows the cursor a Wayland client sets, so the game runs there with it held in place.
+            if (const std::string gamescope = rt::GamescopeProgram(wrapper); !gamescope.empty()) {
+                const std::string found = rt::FindProgram(gamescope, search_path != nullptr ? search_path : "");
+                if (!found.empty() && rt::GamescopeShowsWaylandCursors(version_output(found))) {
+                    std::vector<std::string> cursor = rt::WithGamescopeWaylandCursor(wrapper);
+                    if (cursor != wrapper) {
+                        std::fputs(
+                            "[nightcap] gamescope 3.17.3 or newer, so it gets --expose-wayland --force-grab-cursor\n",
+                            stderr);
+                        wrapper = std::move(cursor);
+                    }
+                }
+            }
+            wrapped = rt::WrapCommand(wrapper, command);
             program = rt::FindProgram(wrapped.front(), search_path != nullptr ? search_path : "");
             if (program.empty()) {
                 std::fprintf(stderr, "[nightcap] launch.wrapper is left out: %s is not installed\n",
