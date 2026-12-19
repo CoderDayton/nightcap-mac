@@ -80,8 +80,37 @@ private:
 };
 
 bool inline_size(std::size_t size, const void* address) {
-    const bool power = size == 1 || size == 2 || size == 4 || size == 8;
+    const bool power = size == 1 || size == 2 || size == 4 || size == 8 || size == 16;
     return power && reinterpret_cast<std::uintptr_t>(address) % size == 0;
+}
+
+// compiler-rt does aligned 16-byte objects with cmpxchg16b, which every Mac CPU has, and so do clients that inline
+// them. Written out so GCC can't hand it to libatomic.
+struct alignas(16) Pair {
+    std::uint64_t low, high;
+};
+
+bool exchange16(void* address, Pair& expected, const Pair& desired) {
+    bool swapped;
+    asm volatile("lock cmpxchg16b %[mem]"
+                 : "=@ccz"(swapped), [mem] "+m"(*static_cast<Pair*>(address)), "+a"(expected.low), "+d"(expected.high)
+                 : "b"(desired.low), "c"(desired.high)
+                 : "memory");
+    return swapped;
+}
+
+void load16(const void* source, void* dest) {
+    Pair seen{};
+    exchange16(const_cast<void*>(source), seen, seen);
+    std::memcpy(dest, &seen, sizeof seen);
+}
+
+void store16(void* dest, const void* source) {
+    Pair wanted;
+    std::memcpy(&wanted, source, sizeof wanted);
+    Pair seen{};
+    while (!exchange16(dest, seen, wanted)) {
+    }
 }
 
 template <typename T>
@@ -104,7 +133,8 @@ void generic_load(std::size_t size, const void* source, void* dest, int) {
         case 1: return load_as<std::uint8_t>(source, dest);
         case 2: return load_as<std::uint16_t>(source, dest);
         case 4: return load_as<std::uint32_t>(source, dest);
-        default: return load_as<std::uint64_t>(source, dest);
+        case 8: return load_as<std::uint64_t>(source, dest);
+        default: return load16(source, dest);
         }
     }
     const StripeLock lock(source);
@@ -117,7 +147,8 @@ void generic_store(std::size_t size, void* dest, const void* source, int) {
         case 1: return store_as<std::uint8_t>(dest, source);
         case 2: return store_as<std::uint16_t>(dest, source);
         case 4: return store_as<std::uint32_t>(dest, source);
-        default: return store_as<std::uint64_t>(dest, source);
+        case 8: return store_as<std::uint64_t>(dest, source);
+        default: return store16(dest, source);
         }
     }
     const StripeLock lock(dest);
