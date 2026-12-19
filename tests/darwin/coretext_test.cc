@@ -85,5 +85,11 @@ TEST_F(DarwinCoreText, ReleasedDescriptorsLeaveNoObjectsBehind) {
 
 TEST_F(DarwinCoreText, AppKitFontWeightsAreCoreTextsScale) { EXPECT_EQ(call("_probe_weights"), 1); }
 
+TEST_F(DarwinCoreText, LinesLayOutRunsWithTheirFonts) { EXPECT_EQ(call("_probe_line"), 31); }
+
+#if NIGHTCAP_TEST_CG_DRAWS
+TEST_F(DarwinCoreText, GlyphsHaveOutlinesAndDrawIntoBitmaps) { EXPECT_EQ(call("_probe_glyph_draw"), 3); }
+#endif
+
 }  // namespace
 }  // namespace nightcap::darwin

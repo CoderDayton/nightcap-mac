@@ -12,8 +12,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include "fnd_string.h"
 #include "nightcap/darwin/dispatch.h"
@@ -59,11 +62,20 @@ void source_dealloc(Id self, Sel) {
     objc::instance_dispose(self);
 }
 
+// A waitUntilDone: caller on another thread blocks on this until the main loop has run the request.
+struct Waiter {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool done = false;
+};
+
 struct TimerState {
     double fire_at = 0;
     double interval = 0;
     bool repeats = false;
     bool valid = true;
+    bool perform = false;  // a performSelector request: the selector gets user_info, not the timer
+    std::shared_ptr<Waiter> waiter;
     Id target = nullptr;
     Sel selector = nullptr;
     Id user_info = nullptr;
@@ -217,9 +229,20 @@ void loop_dealloc(Id self, Sel) {
     objc::instance_dispose(self);
 }
 
+// afterDelay: requests not yet run, for cancelPreviousPerformRequestsWithTarget: on the same thread.
+thread_local std::vector<Id> t_performs;
+
+void forget_perform(Id timer) {
+    const auto it = std::find(t_performs.begin(), t_performs.end(), timer);
+    if (it == t_performs.end()) return;
+    t_performs.erase(it);
+    objc::release(timer);
+}
+
 void fire_timer(Id timer) {
     TimerState& t = timer_of(timer);
     if (!t.valid) return;
+    if (t.perform) forget_perform(timer);
     if (t.repeats) {
         t.fire_at = std::max(t.fire_at + t.interval, now_seconds());
     } else {
@@ -228,7 +251,12 @@ void fire_timer(Id timer) {
     if (t.block != nullptr)
         call_block<void>(t.block, timer);
     else if (t.target != nullptr && t.selector != nullptr)
-        objc::send<void>(t.target, t.selector, timer);
+        objc::send<void>(t.target, t.selector, t.perform ? t.user_info : timer);
+    if (t.waiter != nullptr) {
+        const std::lock_guard guard(t.waiter->mutex);
+        t.waiter->done = true;
+        t.waiter->cv.notify_all();
+    }
     if (!t.valid) timer_release_refs(t);
 }
 
@@ -577,6 +605,68 @@ double timer_interval(Id self, Sel) { return timer_of(self).repeats ? timer_of(s
 Id timer_user_info(Id self, Sel) { return timer_of(self).user_info; }
 void timer_set_tolerance(Id, Sel, double) {}
 
+// ---- NSObject's run loop perform requests. Modes are ignored: every mode is the common mode here.
+
+Id perform_request(Id target, Sel selector, Id argument, double delay) {
+    Id timer = timer_make(objc::class_named("NSTimer"), delay, target, selector, argument, false, nullptr);
+    timer_of(timer).perform = true;
+    timer_of(timer).fire_at = now_seconds() + std::max(0.0, delay);
+    return timer;
+}
+
+void perform_after_delay(Id self, Sel, Sel selector, Id argument, double delay) {
+    Id timer = perform_request(self, selector, argument, delay);
+    t_performs.push_back(objc::retain(timer));
+    runloop_add_timer(current_loop(), timer);
+    objc::release(timer);
+}
+void perform_after_delay_modes(Id self, Sel sel, Sel selector, Id argument, double delay, Id) {
+    perform_after_delay(self, sel, selector, argument, delay);
+}
+
+void cancel_performs(Id target, Sel selector, Id argument, bool any) {
+    std::vector<Id> matched;
+    for (Id timer : t_performs) {
+        const TimerState& t = timer_of(timer);
+        if (t.target != target) continue;
+        if (!any && t.selector != selector) continue;
+        if (!any && t.user_info != argument &&
+            (t.user_info == nullptr || argument == nullptr || !msg<bool>(t.user_info, "isEqual:", argument))) {
+            continue;
+        }
+        matched.push_back(timer);
+    }
+    for (Id timer : matched) {
+        TimerState& t = timer_of(timer);
+        t.valid = false;
+        timer_release_refs(t);
+        forget_perform(timer);
+    }
+}
+void cancel_target(Class, Sel, Id target) { cancel_performs(target, nullptr, nullptr, true); }
+void cancel_request(Class, Sel, Id target, Sel selector, Id argument) {
+    cancel_performs(target, selector, argument, false);
+}
+
+// On the main thread a waiting request runs at once, as on macOS.
+void perform_on_main(Id self, Sel, Sel selector, Id argument, bool wait) {
+    if (wait && std::this_thread::get_id() == g_main_thread) {
+        objc::send<void>(self, selector, argument);
+        return;
+    }
+    Id timer = perform_request(self, selector, argument, 0);
+    std::shared_ptr<Waiter> waiter = wait ? std::make_shared<Waiter>() : nullptr;
+    timer_of(timer).waiter = waiter;
+    runloop_add_timer(main_loop(), timer);
+    objc::release(timer);
+    if (waiter == nullptr) return;
+    std::unique_lock lock(waiter->mutex);
+    waiter->cv.wait(lock, [&] { return waiter->done; });
+}
+void perform_on_main_modes(Id self, Sel sel, Sel selector, Id argument, bool wait, Id) {
+    perform_on_main(self, sel, selector, argument, wait);
+}
+
 }  // namespace
 
 void define_runloop() {
@@ -607,6 +697,16 @@ void define_runloop() {
         .method("setTolerance:", timer_set_tolerance)
         .method("dealloc", timer_dealloc)
         .finish();
+    const auto add = [](Class cls, const char* name, auto fn, const char* types) {
+        objc::class_add_method(cls, objc::sel_register(name), reinterpret_cast<Imp>(fn), types);
+    };
+    add(root, "performSelector:withObject:afterDelay:", perform_after_delay, "v40@0:8:16@24d32");
+    add(root, "performSelector:withObject:afterDelay:inModes:", perform_after_delay_modes, "v48@0:8:16@24d32@40");
+    add(root, "performSelectorOnMainThread:withObject:waitUntilDone:", perform_on_main, "v36@0:8:16@24c32");
+    add(root, "performSelectorOnMainThread:withObject:waitUntilDone:modes:", perform_on_main_modes,
+        "v44@0:8:16@24c32@36");
+    add(root->isa, "cancelPreviousPerformRequestsWithTarget:", cancel_target, "v24@0:8@16");
+    add(root->isa, "cancelPreviousPerformRequestsWithTarget:selector:object:", cancel_request, "v40@0:8@16:24@32");
     Builder("__NSCFRunLoopSource", root).ivar("_impl").method("dealloc", source_dealloc).finish();
     Builder("__NSCFRunLoopObserver", root).ivar("_impl").method("dealloc", observer_dealloc).finish();
 }

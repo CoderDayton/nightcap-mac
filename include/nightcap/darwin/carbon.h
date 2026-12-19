@@ -15,4 +15,10 @@ inline constexpr std::string_view kCarbonInstallName = "/System/Library/Framewor
 // globals. The keyboard is always a US ANSI one with English input.
 loader::HostLibrary make_carbon();
 
+inline constexpr std::string_view kApplicationServicesInstallName =
+    "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices";
+
+// The Pasteboard API. The clipboard's plain-text flavors are the host clipboard.
+loader::HostLibrary make_applicationservices();
+
 }  // namespace nightcap::darwin

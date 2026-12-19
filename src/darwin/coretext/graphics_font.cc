@@ -111,6 +111,11 @@ FaceRef face_of_graphics_font(Id font) {
     return fnd::is_kind(font, g_font_class) ? fnd::state<FontState>(font)->face : nullptr;
 }
 
+const std::vector<std::uint8_t>* provider_bytes(Id provider) {
+    ensure_graphics_font_classes();
+    return fnd::is_kind(provider, g_provider_class) ? &fnd::state<ProviderState>(provider)->bytes : nullptr;
+}
+
 void define_graphics_fonts(loader::HostLibrary& library) {
     ensure_graphics_font_classes();
     define(library, "_CGDataProviderCreateWithCFData", &provider_with_cfdata);

@@ -244,6 +244,41 @@ GlyphBox Face::bounds(std::uint32_t glyph) const {
         static_cast<double>(box.yMax - box.yMin)};
 }
 
+std::vector<OutlineSegment> Face::outline(std::uint32_t glyph) const {
+    std::lock_guard lock(freetype_mutex());
+    FT_Face face = native_->face;
+    std::vector<OutlineSegment> out;
+    if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING) != 0) return out;
+    if (face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) return out;
+    using Kind = OutlineSegment::Kind;
+    static constexpr auto push = [](void* user, Kind kind, std::initializer_list<const FT_Vector*> points) {
+        auto& segments = *static_cast<std::vector<OutlineSegment>*>(user);
+        if (kind == OutlineSegment::kMove && !segments.empty()) segments.push_back({OutlineSegment::kClose, {}, {}});
+        OutlineSegment segment{kind, {}, {}};
+        int i = 0;
+        for (const FT_Vector* p : points) {
+            segment.x[i] = static_cast<double>(p->x), segment.y[i] = static_cast<double>(p->y);
+            ++i;
+        }
+        segments.push_back(segment);
+        return 0;
+    };
+    static const FT_Outline_Funcs funcs = {
+        [](const FT_Vector* to, void* user) { return push(user, OutlineSegment::kMove, {to}); },
+        [](const FT_Vector* to, void* user) { return push(user, OutlineSegment::kLine, {to}); },
+        [](const FT_Vector* control, const FT_Vector* to, void* user) {
+            return push(user, OutlineSegment::kQuad, {control, to});
+        },
+        [](const FT_Vector* c1, const FT_Vector* c2, const FT_Vector* to, void* user) {
+            return push(user, OutlineSegment::kCubic, {c1, c2, to});
+        },
+        0,
+        0};
+    if (FT_Outline_Decompose(&face->glyph->outline, &funcs, &out) != 0) out.clear();
+    if (!out.empty()) out.push_back({OutlineSegment::kClose, {}, {}});
+    return out;
+}
+
 std::optional<std::vector<std::uint8_t>> Face::table(std::uint32_t tag) const {
     std::lock_guard lock(freetype_mutex());
     FT_ULong length = 0;
@@ -383,6 +418,7 @@ Face::~Face() = default;
 std::uint32_t Face::glyph_for(char32_t) const { return 0; }
 std::int32_t Face::advance(std::uint32_t) const { return 0; }
 GlyphBox Face::bounds(std::uint32_t) const { return {}; }
+std::vector<OutlineSegment> Face::outline(std::uint32_t) const { return {}; }
 std::optional<std::vector<std::uint8_t>> Face::table(std::uint32_t) const { return std::nullopt; }
 const std::vector<std::string>& families() {
     static const std::vector<std::string> none;

@@ -527,14 +527,16 @@ translate = false
 [[enum]]
 name = "mach_info"
 headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
-           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h",
+           "mach/thread_policy.h"]
 names = ["TASK_BASIC_INFO_64", "TASK_BASIC_INFO_64_COUNT", "MACH_TASK_BASIC_INFO", "MACH_TASK_BASIC_INFO_COUNT",
          "TASK_THREAD_TIMES_INFO", "TASK_THREAD_TIMES_INFO_COUNT", "TASK_VM_INFO", "TASK_VM_INFO_COUNT",
          "TASK_DYLD_INFO", "TASK_DYLD_INFO_COUNT", "TASK_DYLD_ALL_IMAGE_INFO_64",
          "TASK_VM_INFO_REV0_COUNT", "TASK_VM_INFO_REV1_COUNT", "TASK_VM_INFO_REV2_COUNT", "TASK_VM_INFO_REV3_COUNT",
          "TASK_VM_INFO_REV4_COUNT", "TASK_VM_INFO_REV5_COUNT", "TASK_VM_INFO_REV6_COUNT", "HOST_VM_INFO_REV1_COUNT",
          "HOST_VM_INFO_REV2_COUNT", "HOST_VM_INFO64_REV1_COUNT", "HOST_VM_INFO64_REV2_COUNT", "THREAD_BASIC_INFO", "THREAD_BASIC_INFO_COUNT", "THREAD_IDENTIFIER_INFO",
-         "THREAD_IDENTIFIER_INFO_COUNT", "HOST_BASIC_INFO", "HOST_BASIC_INFO_COUNT", "HOST_VM_INFO",
+         "THREAD_IDENTIFIER_INFO_COUNT", "THREAD_EXTENDED_INFO", "THREAD_EXTENDED_INFO_COUNT",
+         "THREAD_PRECEDENCE_POLICY", "THREAD_PRECEDENCE_POLICY_COUNT", "HOST_BASIC_INFO", "HOST_BASIC_INFO_COUNT", "HOST_VM_INFO",
          "HOST_VM_INFO_COUNT", "HOST_VM_INFO_REV0_COUNT", "HOST_CPU_LOAD_INFO", "HOST_CPU_LOAD_INFO_COUNT",
          "HOST_VM_INFO64", "HOST_VM_INFO64_COUNT", "HOST_VM_INFO64_REV0_COUNT", "PROCESSOR_CPU_LOAD_INFO",
          "PROCESSOR_CPU_LOAD_INFO_COUNT", "CPU_STATE_USER", "CPU_STATE_SYSTEM", "CPU_STATE_IDLE", "CPU_STATE_NICE",
@@ -595,6 +597,12 @@ headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thr
 [[struct]]
 name = "thread_identifier_info"
 type = "struct thread_identifier_info"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "thread_extended_info"
+type = "struct thread_extended_info"
 headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
            "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
 

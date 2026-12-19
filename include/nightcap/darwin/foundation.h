@@ -31,6 +31,8 @@ loader::HostLibrary make_usernotifications();
 loader::HostLibrary make_webkit();
 loader::HostLibrary make_corehaptics();
 loader::HostLibrary make_gamecontroller();
+// UTType and the image and movie types.
+loader::HostLibrary make_uniformtypeidentifiers();
 loader::HostLibrary make_cfnetwork();
 loader::HostLibrary make_diskarbitration();
 loader::HostLibrary make_gss();

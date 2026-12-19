@@ -86,6 +86,7 @@ int main(int argc, char** argv) {
     linker.add_host_library(nightcap::darwin::make_appkit());
     linker.add_host_library(nightcap::darwin::make_quartzcore());
     linker.add_host_library(nightcap::darwin::make_carbon());
+    linker.add_host_library(nightcap::darwin::make_applicationservices());
     linker.add_host_library(nightcap::darwin::make_coregraphics());
     linker.add_host_library(nightcap::darwin::make_colorsync());
     linker.add_host_library(nightcap::darwin::make_iokit());
@@ -93,12 +94,15 @@ int main(int argc, char** argv) {
     linker.add_host_library(nightcap::darwin::make_coretext());
     linker.add_host_library(nightcap::darwin::make_coreaudio());
     linker.add_host_library(nightcap::darwin::make_audiotoolbox());
+    linker.add_host_library(nightcap::darwin::make_audiounit());
     linker.add_host_library(nightcap::darwin::make_corevideo());
     linker.add_host_library(nightcap::darwin::make_iosurface());
     linker.add_host_library(nightcap::darwin::make_coremedia());
     linker.add_host_library(nightcap::darwin::make_videotoolbox());
     linker.add_host_library(nightcap::darwin::make_opengl());
     linker.add_host_library(nightcap::darwin::make_systemconfiguration());
+    linker.add_host_library(nightcap::darwin::make_network());
+    linker.add_host_library(nightcap::darwin::make_uniformtypeidentifiers());
     linker.add_host_library(nightcap::darwin::make_coreservices());
     linker.add_host_library(nightcap::darwin::make_libbsm());
     linker.add_host_library(nightcap::darwin::make_libz());

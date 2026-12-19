@@ -3,6 +3,9 @@
 
 #include "nightcap/darwin/coregraphics.h"
 
+#include <pwd.h>
+#include <unistd.h>
+
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -14,6 +17,7 @@
 
 #include "appkit/ak.h"
 #include "coretext/text.h"
+#include "graphics/cg.h"
 #include "foundation/fnd.h"
 #include "nightcap/darwin/iokit.h"
 #include "registry.h"
@@ -110,8 +114,6 @@ int warp_cursor(Point point) {
     if (!locked) logged.store(-1, std::memory_order_relaxed);
     return 0;
 }
-std::uint64_t color_type_id() { return 0x7001; }
-
 // Events are inert objects: they keep what the client sets, and posting drops them.
 struct EventState {
     std::uint32_t type = 0;
@@ -178,6 +180,42 @@ void event_set_flags(Id event, std::uint64_t flags) { event_of(event).flags = fl
 void event_set_location(Id event, Point location) { event_of(event).location = location; }
 void event_set_type(Id event, std::uint32_t type) { event_of(event).type = type; }
 bool event_source_key_state(std::uint32_t, std::uint16_t) { return false; }
+std::int64_t event_get_integer(Id event, std::uint32_t field) {
+    if (event == nullptr) return 0;
+    const auto found = event_of(event).integers.find(field);
+    return found != event_of(event).integers.end() ? found->second : 0;
+}
+Point event_get_location(Id event) { return event != nullptr ? event_of(event).location : Point{}; }
+// No event taps without a window server: NULL is CG's failure result.
+void* event_tap_create_for_pid(int, std::uint32_t, std::uint32_t, std::uint64_t, void*, void*) { return nullptr; }
+void event_tap_enable(void*, bool) {}
+
+// kDisplayVendorIDUnknown and kDisplayProductIDGeneric.
+std::uint32_t display_vendor(std::uint32_t) { return 0x756e6b6e; }
+std::uint32_t display_model(std::uint32_t) { return 0x717; }
+std::uint32_t display_serial(std::uint32_t) { return 0; }
+int displays_with_rect(Rect rect, std::uint32_t max, std::uint32_t* displays, std::uint32_t* count) {
+    const bool hit = rect.origin.x < kPixels.width && rect.origin.y < kPixels.height &&
+                     rect.origin.x + rect.size.width > 0 && rect.origin.y + rect.size.height > 0;
+    if (hit && displays != nullptr && max > 0) displays[0] = kMainDisplay;
+    if (count != nullptr) *count = hit ? 1 : 0;
+    return 0;
+}
+Id display_create_image_for_rect(std::uint32_t, Rect) { return nullptr; }
+
+// Private WindowServer calls Qt uses to tag tool windows; there is no window server to tag.
+int cgs_main_connection() { return 1; }
+
+Id session_copy_current_dictionary() {
+    const passwd* user = ::getpwuid(::getuid());
+    return fnd::new_dictionary_from({
+        {fnd::constant_string("kCGSSessionOnConsoleKey"), fnd::boolean_object(true)},
+        {fnd::constant_string("kCGSessionLoginDoneKey"), fnd::boolean_object(true)},
+        {fnd::constant_string("kCGSSessionUserIDKey"), fnd::number_integer(::getuid())},
+        {fnd::constant_string("kCGSSessionUserNameKey"), fnd::string_utf8(user != nullptr ? user->pw_name : "")},
+    });
+}
+int cgs_window_tags(int, int, const int*, int) { return 0; }
 
 }  // namespace
 
@@ -222,7 +260,15 @@ loader::HostLibrary make_coregraphics() {
     define(library, "_CGRectGetHeight", &rect_height);
     define(library, "_CGAssociateMouseAndMouseCursorPosition", &associate_mouse);
     define(library, "_CGWarpMouseCursorPosition", &warp_cursor);
-    define(library, "_CGColorGetTypeID", &color_type_id);
+    define(library, "_CGEventGetIntegerValueField", &event_get_integer);
+    define(library, "_CGEventGetLocation", &event_get_location);
+    define(library, "_CGEventTapCreateForPid", &event_tap_create_for_pid);
+    define(library, "_CGEventTapEnable", &event_tap_enable);
+    define(library, "_CGDisplayVendorNumber", &display_vendor);
+    define(library, "_CGDisplayModelNumber", &display_model);
+    define(library, "_CGDisplaySerialNumber", &display_serial);
+    define(library, "_CGGetDisplaysWithRect", &displays_with_rect);
+    define(library, "_CGDisplayCreateImageForRect", &display_create_image_for_rect);
     define(library, "_CGEventCreate", &event_create);
     define(library, "_CGEventCreateKeyboardEvent", &event_create_keyboard);
     define(library, "_CGEventCreateMouseEvent", &event_create_mouse);
@@ -234,10 +280,18 @@ loader::HostLibrary make_coregraphics() {
     define(library, "_CGEventSetLocation", &event_set_location);
     define(library, "_CGEventSetType", &event_set_type);
     define(library, "_CGEventSourceKeyState", &event_source_key_state);
+    define(library, "_CGSMainConnectionID", &cgs_main_connection);
+    define(library, "_CGSessionCopyCurrentDictionary", &session_copy_current_dictionary);
+    define(library, "_CGSSetWindowTags", &cgs_window_tags);
+    define(library, "_CGSClearWindowTags", &cgs_window_tags);
     define(library, "_CGPointZero", &g_point_zero);
     define(library, "_CGSizeZero", &g_size_zero);
     define(library, "_CGRectZero", &g_rect_zero);
     text::define_graphics_fonts(library);
+    cg::define_geometry(library);
+    cg::define_colors(library);
+    cg::define_images(library);
+    cg::define_contexts(library);
     return library;
 }
 

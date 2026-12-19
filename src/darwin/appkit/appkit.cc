@@ -40,6 +40,27 @@ std::int64_t bits_per_pixel_from_depth(std::int32_t depth) {
     const std::int64_t sample = depth & 0xff;
     return ((depth >> 8) & 0xf) == 2 ? sample * 3 : sample;
 }
+constexpr std::int32_t kGrayDepth = 0x100, kRgbDepth = 0x200, kCmykDepth = 0x400;
+std::int64_t bits_per_sample_from_depth(std::int32_t depth) { return depth & 0xff; }
+ak::Id color_space_from_depth(std::int32_t depth) {
+    switch (depth & 0xf00) {
+    case kGrayDepth: return ak::constant_string("NSCalibratedWhiteColorSpace");
+    case kCmykDepth: return ak::constant_string("NSDeviceCMYKColorSpace");
+    default: return ak::constant_string("NSCalibratedRGBColorSpace");
+    }
+}
+// Only 8, 16 and 32 bits per sample exist as window depths.
+std::int32_t best_depth(ak::Id space, std::int64_t bps, std::int64_t, bool, bool* exact) {
+    const std::string name = space != nullptr ? fnd::utf8_of(space) : "";
+    const std::int32_t model = name.find("White") != std::string::npos || name.find("Black") != std::string::npos
+                                   ? kGrayDepth
+                               : name.find("CMYK") != std::string::npos ? kCmykDepth
+                                                                        : kRgbDepth;
+    const std::int32_t sample = bps > 16 ? 32 : bps > 8 ? 16 : 8;
+    if (exact != nullptr) *exact = bps == 0 || bps == sample;
+    return model | sample;
+}
+void beep() {}
 
 std::map<std::string, ak::Id>& constants() {
     static std::map<std::string, ak::Id> table;
@@ -257,6 +278,10 @@ loader::HostLibrary make_appkit() {
     define(library, "_NSApplicationMain", &ak::application_main);
     define(library, "_NSRectFill", &ak::rect_fill);
     define(library, "_NSBitsPerPixelFromDepth", &bits_per_pixel_from_depth);
+    define(library, "_NSBitsPerSampleFromDepth", &bits_per_sample_from_depth);
+    define(library, "_NSColorSpaceFromDepth", &color_space_from_depth);
+    define(library, "_NSBestDepth", &best_depth);
+    define(library, "_NSBeep", &beep);
     static const char* const kWeights[] = {"_NSFontWeightUltraLight", "_NSFontWeightThin",   "_NSFontWeightLight",
                                            "_NSFontWeightRegular",    "_NSFontWeightMedium", "_NSFontWeightSemibold",
                                            "_NSFontWeightBold",       "_NSFontWeightHeavy",  "_NSFontWeightBlack"};

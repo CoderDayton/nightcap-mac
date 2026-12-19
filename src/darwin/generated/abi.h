@@ -586,6 +586,10 @@ inline constexpr int DARWIN_THREAD_BASIC_INFO = 3;
 inline constexpr int DARWIN_THREAD_BASIC_INFO_COUNT = 10;
 inline constexpr int DARWIN_THREAD_IDENTIFIER_INFO = 4;
 inline constexpr int DARWIN_THREAD_IDENTIFIER_INFO_COUNT = 6;
+inline constexpr int DARWIN_THREAD_EXTENDED_INFO = 5;
+inline constexpr int DARWIN_THREAD_EXTENDED_INFO_COUNT = 28;
+inline constexpr int DARWIN_THREAD_PRECEDENCE_POLICY = 3;
+inline constexpr int DARWIN_THREAD_PRECEDENCE_POLICY_COUNT = 1;
 inline constexpr int DARWIN_HOST_BASIC_INFO = 1;
 inline constexpr int DARWIN_HOST_BASIC_INFO_COUNT = 12;
 inline constexpr int DARWIN_HOST_VM_INFO = 2;
@@ -2494,6 +2498,33 @@ static_assert(alignof(thread_identifier_info) == 8);
 static_assert(offsetof(thread_identifier_info, thread_id) == 0);
 static_assert(offsetof(thread_identifier_info, thread_handle) == 8);
 static_assert(offsetof(thread_identifier_info, dispatch_qaddr) == 16);
+
+struct thread_extended_info {
+  std::uint64_t pth_user_time;
+  std::uint64_t pth_system_time;
+  std::int32_t pth_cpu_usage;
+  std::int32_t pth_policy;
+  std::int32_t pth_run_state;
+  std::int32_t pth_flags;
+  std::int32_t pth_sleep_time;
+  std::int32_t pth_curpri;
+  std::int32_t pth_priority;
+  std::int32_t pth_maxpriority;
+  char pth_name[64];
+};
+static_assert(sizeof(thread_extended_info) == 112);
+static_assert(alignof(thread_extended_info) == 8);
+static_assert(offsetof(thread_extended_info, pth_user_time) == 0);
+static_assert(offsetof(thread_extended_info, pth_system_time) == 8);
+static_assert(offsetof(thread_extended_info, pth_cpu_usage) == 16);
+static_assert(offsetof(thread_extended_info, pth_policy) == 20);
+static_assert(offsetof(thread_extended_info, pth_run_state) == 24);
+static_assert(offsetof(thread_extended_info, pth_flags) == 28);
+static_assert(offsetof(thread_extended_info, pth_sleep_time) == 32);
+static_assert(offsetof(thread_extended_info, pth_curpri) == 36);
+static_assert(offsetof(thread_extended_info, pth_priority) == 40);
+static_assert(offsetof(thread_extended_info, pth_maxpriority) == 44);
+static_assert(offsetof(thread_extended_info, pth_name) == 48);
 
 #pragma pack(push, 4)
 struct host_basic_info {

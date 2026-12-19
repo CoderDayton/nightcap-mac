@@ -126,6 +126,9 @@ void objc_set_property_atomic_copy(Id self, Sel, Id value, std::ptrdiff_t offset
 void objc_set_property_nonatomic_copy(Id self, Sel, Id value, std::ptrdiff_t offset) {
     set_property(self, offset, value, false, true);
 }
+void objc_set_property_nonatomic(Id self, Sel, Id value, std::ptrdiff_t offset) {
+    set_property(self, offset, value, false, false);
+}
 
 // @synchronized.
 
@@ -283,6 +286,18 @@ bool class_add_ivar_export(Class cls, const char* name, std::size_t size, std::u
 Imp class_get_method_implementation(Class cls, Sel sel) {
     return cls != nullptr && sel != nullptr ? lookup_imp(cls, sel) : nullptr;
 }
+const MethodEntry* class_get_instance_method(Class cls, Sel sel) {
+    return cls != nullptr && sel != nullptr ? class_find_method(cls, sel) : nullptr;
+}
+Imp class_replace_method_export(Class cls, Sel sel, Imp imp, const char* types) {
+    return cls != nullptr && sel != nullptr ? class_replace_method(cls, sel, imp, types) : nullptr;
+}
+Imp method_get_implementation(const MethodEntry* method) { return method != nullptr ? method->imp : nullptr; }
+const char* method_get_type_encoding(const MethodEntry* method) { return method != nullptr ? method->types : nullptr; }
+Imp method_set_implementation(const MethodEntry* method, Imp imp) {
+    return method != nullptr && imp != nullptr ? method_set_imp(method, imp) : nullptr;
+}
+const char* object_get_class_name(Id object) { return object == nullptr ? "nil" : class_name_of(class_of(object)); }
 Ivar* class_get_instance_variable(Class cls, const char* name) {
     return cls != nullptr && name != nullptr ? class_find_ivar(cls, name) : nullptr;
 }
@@ -329,6 +344,7 @@ loader::HostLibrary make_libobjc() {
     define(library, "_objc_setProperty_atomic", &objc_set_property_atomic);
     define(library, "_objc_setProperty_atomic_copy", &objc_set_property_atomic_copy);
     define(library, "_objc_setProperty_nonatomic_copy", &objc_set_property_nonatomic_copy);
+    define(library, "_objc_setProperty_nonatomic", &objc_set_property_nonatomic);
     define(library, "_objc_sync_enter", &objc_sync_enter);
     define(library, "_objc_sync_exit", &objc_sync_exit);
     define(library, "_objc_enumerationMutation", &objc_enumeration_mutation);
@@ -358,6 +374,12 @@ loader::HostLibrary make_libobjc() {
     define(library, "_class_addIvar", &class_add_ivar_export);
     define(library, "_class_getMethodImplementation", &class_get_method_implementation);
     define(library, "_class_getInstanceVariable", &class_get_instance_variable);
+    define(library, "_class_getInstanceMethod", &class_get_instance_method);
+    define(library, "_class_replaceMethod", &class_replace_method_export);
+    define(library, "_method_getImplementation", &method_get_implementation);
+    define(library, "_method_getTypeEncoding", &method_get_type_encoding);
+    define(library, "_method_setImplementation", &method_set_implementation);
+    define(library, "_object_getClassName", &object_get_class_name);
     define(library, "_ivar_getOffset", &ivar_get_offset);
     return library;
 }

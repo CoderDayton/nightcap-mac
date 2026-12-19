@@ -73,5 +73,15 @@ TEST_F(DarwinCoreGraphics, ScreenSizeIsEachDisplayAtDesktopDpi) {
 
 TEST_F(DarwinCoreGraphics, EventsCanBeCreatedPostedAndReleased) { EXPECT_EQ(call("_probe_event"), 1); }
 
+TEST_F(DarwinCoreGraphics, PathsKeepTheirElementsAndBounds) { EXPECT_EQ(call("_probe_path"), 7); }
+TEST_F(DarwinCoreGraphics, AffineTransformsComposeInCgOrder) { EXPECT_EQ(call("_probe_affine"), 3); }
+
+#if NIGHTCAP_TEST_CG_DRAWS
+TEST_F(DarwinCoreGraphics, BitmapContextsDrawFromTheBottomLeft) { EXPECT_EQ(call("_probe_fill_flipped"), 15); }
+TEST_F(DarwinCoreGraphics, NonCairoFormatsAreConvertedBothWays) { EXPECT_EQ(call("_probe_fill_converted"), 3); }
+TEST_F(DarwinCoreGraphics, ClipsEndWithTheirGraphicsState) { EXPECT_EQ(call("_probe_clip"), 7); }
+TEST_F(DarwinCoreGraphics, ImagesDrawTopRowUp) { EXPECT_EQ(call("_probe_draw_image"), 3); }
+#endif
+
 }  // namespace
 }  // namespace nightcap::darwin

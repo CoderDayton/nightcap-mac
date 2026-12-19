@@ -81,6 +81,7 @@ add_library(nightcap_darwin STATIC
   foundation/cf_socket.cc
   foundation/cf_volumes.cc
   foundation/coreservices.cc
+  foundation/diskarbitration.cc
   foundation/foundation.cc
   foundation/fsevents.cc
   foundation/security.cc
@@ -89,6 +90,9 @@ add_library(nightcap_darwin STATIC
   foundation/security_x509.cc
   foundation/security_x509.h
   foundation/systemconfiguration.cc
+  foundation/network.cc
+  foundation/uti.h
+  foundation/fnd_uttype.cc
   foundation/fnd.h
   foundation/fnd_array.cc
   foundation/fnd_bundle.cc
@@ -123,10 +127,17 @@ add_library(nightcap_darwin STATIC
   appkit/ak_headless.cc
   appkit/ak_menu.cc
   appkit/ak_misc.cc
+  appkit/ak_pasteboard.cc
   appkit/ak_nib.cc
   appkit/ak_window.cc
   graphics/coregraphics.cc
+  graphics/cg.h
+  graphics/cg_geometry.cc
+  graphics/cg_color.cc
+  graphics/cg_image.cc
+  graphics/cg_context.cc
   coretext/coretext.cc
+  coretext/ct_line.cc
   coretext/font_library.cc
   coretext/font_library.h
   coretext/graphics_font.cc
@@ -224,6 +235,20 @@ else()
   message(STATUS "Nightcap: CoreText needs fontconfig and FreeType; it reports no fonts without them")
 endif()
 
+# CoreGraphics bitmap contexts draw through cairo; without it they keep state and draw nothing.
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+  pkg_check_modules(CAIRO QUIET IMPORTED_TARGET cairo)
+endif()
+if(TARGET PkgConfig::CAIRO)
+  target_link_libraries(nightcap_darwin PRIVATE PkgConfig::CAIRO)
+  target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_CAIRO=1)
+  set(NIGHTCAP_DARWIN_HAS_CAIRO ON CACHE INTERNAL "")
+else()
+  set(NIGHTCAP_DARWIN_HAS_CAIRO OFF CACHE INTERNAL "")
+  message(STATUS "Nightcap: CoreGraphics draws through cairo; its bitmap contexts stay blank without it")
+endif()
+
 # AudioConverter's AAC and VideoToolbox's H.264/HEVC are libavcodec's; without it they fail to open.
 set(NIGHTCAP_FFMPEG AUTO CACHE STRING "libavcodec for AAC, H.264 and HEVC: AUTO uses it when found, ON requires it, OFF skips it")
 set_property(CACHE NIGHTCAP_FFMPEG PROPERTY STRINGS AUTO ON OFF)
@@ -257,12 +282,12 @@ endif()
 # context. Without -fexceptions their locals are not destroyed on the way out.
 set(_unwind_through
   objc/libobjc.cc objc/objc_call.cc objc/objc_class.cc objc/objc_forward.cc objc/objc_object.cc
-  appkit/appkit.cc appkit/carbon.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
-  graphics/opengl.cc graphics/coregraphics.cc coretext/coretext.cc coretext/graphics_font.cc graphics/corevideo.cc graphics/metal.cc graphics/quartzcore.cc
+  appkit/appkit.cc appkit/carbon.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc appkit/ak_menu.cc appkit/ak_pasteboard.cc
+  graphics/opengl.cc graphics/coregraphics.cc graphics/cg_geometry.cc graphics/cg_context.cc graphics/cg_color.cc coretext/coretext.cc coretext/ct_line.cc coretext/graphics_font.cc graphics/corevideo.cc graphics/metal.cc graphics/quartzcore.cc
   media/coreaudio.cc media/audiounit.cc media/audioconverter.cc media/coremedia.cc media/videotoolbox.cc
   input/iokit.cc input/forcefeedback.cc webkit/webkit.cc
   foundation/security.cc foundation/security_system.cc foundation/security_tls.cc foundation/security_x509.cc
-  foundation/systemconfiguration.cc foundation/coreservices.cc foundation/fsevents.cc
+  foundation/systemconfiguration.cc foundation/network.cc foundation/coreservices.cc foundation/fsevents.cc foundation/fnd_uttype.cc
   foundation/fnd_missing.cc foundation/foundation.cc foundation/corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_date_formatter.cc foundation/fnd_kvo.cc foundation/fnd_gamecontroller.cc foundation/fnd_coreml.cc foundation/fnd_capture.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
   foundation/cf_attributed_string.cc foundation/cf_plist.cc foundation/cf_socket.cc foundation/cf_volumes.cc

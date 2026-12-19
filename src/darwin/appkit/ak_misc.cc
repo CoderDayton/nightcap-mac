@@ -6,6 +6,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -16,6 +17,7 @@
 #include <utility>
 
 #include "ak.h"
+#include "graphics/cg.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/webview/roblox_url.h"
 
@@ -50,6 +52,55 @@ double color_red(Id self, Sel) { return slot(self, "rgba").v[0]; }
 double color_green(Id self, Sel) { return slot(self, "rgba").v[1]; }
 double color_blue(Id self, Sel) { return slot(self, "rgba").v[2]; }
 double color_alpha(Id self, Sel) { return slot(self, "rgba").v[3]; }
+void color_get_rgba(Id self, Sel, double* r, double* g, double* b, double* a) {
+    const Slot& s = slot(self, "rgba");
+    double* const outs[] = {r, g, b, a};
+    for (int i = 0; i < 4; ++i) {
+        if (outs[i] != nullptr) *outs[i] = s.v[i];
+    }
+}
+// Every color here is device RGB already.
+Id color_space_name(Id, Sel) { return constant_string("NSDeviceRGBColorSpace"); }
+Id color_same(Id self, Sel, Id) { return self; }
+Id color_catalog(Id self, Sel) { return object_prop(self, "catalog"); }
+Id color_name(Id self, Sel) { return object_prop(self, "colorName"); }
+
+// The light appearance's system colors, as macOS draws them.
+struct SystemColor {
+    std::string_view name;
+    double r, g, b, a;
+};
+constexpr SystemColor kSystemColors[] = {
+    {"textColor", 0, 0, 0, 1},
+    {"labelColor", 0, 0, 0, 0.85},
+    {"controlTextColor", 0, 0, 0, 0.85},
+    {"headerTextColor", 0, 0, 0, 0.85},
+    {"disabledControlTextColor", 0, 0, 0, 0.25},
+    {"unemphasizedSelectedTextColor", 0, 0, 0, 1},
+    {"alternateSelectedControlTextColor", 1, 1, 1, 1},
+    {"selectedMenuItemTextColor", 1, 1, 1, 1},
+    {"textBackgroundColor", 1, 1, 1, 1},
+    {"controlColor", 1, 1, 1, 1},
+    {"shadowColor", 0, 0, 0, 1},
+    {"linkColor", 0, 0.41, 0.85, 1},
+    {"selectedControlColor", 0.70, 0.84, 1, 1},
+    {"selectedContentBackgroundColor", 0, 0.39, 0.88, 1},
+    {"unemphasizedSelectedContentBackgroundColor", 0.86, 0.86, 0.86, 1},
+};
+Id color_system(Class, Sel sel) {
+    const std::string_view name = sel;
+    for (const SystemColor& c : kSystemColors) {
+        if (c.name != name) continue;
+        Id color = make_color(c.r, c.g, c.b, c.a);
+        set_object_prop(color, "catalog", constant_string("System"));
+        set_object_prop(color, "colorName", constant_string(std::string(name).c_str()));
+        return color;
+    }
+    return make_color(0, 0, 0, 1);
+}
+Id color_alternating_backgrounds(Class, Sel) {
+    return array_from({make_color(1, 1, 1, 1), make_color(0.96, 0.96, 0.96, 1)});
+}
 
 Id font_make(Class, Sel, Id name, double size) {
     Id font = make_instance(objc::class_named("NSFont"));
@@ -102,6 +153,52 @@ unsigned char* bitmap_data(Id self, Sel) {
 std::int64_t bitmap_wide(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "pixelsWide")); }
 std::int64_t bitmap_high(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "pixelsHigh")); }
 Size bitmap_size(Id self, Sel) { return Size{number_prop(self, "pixelsWide"), number_prop(self, "pixelsHigh")}; }
+
+// The bitmap rep's pixels (premultiplied RGB or RGBA, AppKit's default layout), else a clear image of the image's size.
+Id image_cg(Id self, Sel, Rect*, Id, Id) {
+    cg::Pixels pixels;
+    Id rep = object_prop(self, "rep");
+    const bool bitmap =
+        rep != nullptr && msg<bool>(rep, "isKindOfClass:", as_id(objc::class_named("NSBitmapImageRep")));
+    const unsigned char* data = bitmap ? bitmap_data(rep, nullptr) : nullptr;
+    const auto width = static_cast<std::size_t>(bitmap ? number_prop(rep, "pixelsWide") : 0);
+    const auto row = static_cast<std::size_t>(bitmap ? number_prop(rep, "bytesPerRow") : 0);
+    const std::size_t channels = width != 0 ? row / width : 0;
+    if (data != nullptr && channels >= 3) {
+        pixels.width = width;
+        pixels.height = static_cast<std::size_t>(number_prop(rep, "pixelsHigh"));
+        pixels.argb.resize(pixels.width * pixels.height);
+        for (std::size_t y = 0; y < pixels.height; ++y) {
+            for (std::size_t x = 0; x < pixels.width; ++x) {
+                const unsigned char* p = data + y * row + x * channels;
+                const std::uint32_t alpha = channels >= 4 ? p[3] : 0xff;
+                pixels.argb[y * pixels.width + x] =
+                    alpha << 24 | std::uint32_t{p[0]} << 16 | std::uint32_t{p[1]} << 8 | p[2];
+            }
+        }
+    } else {
+        const Size size = image_size(self, nullptr);
+        pixels.width = static_cast<std::size_t>(std::max(1.0, size.width));
+        pixels.height = static_cast<std::size_t>(std::max(1.0, size.height));
+        pixels.argb.assign(pixels.width * pixels.height, 0);
+    }
+    pixels.space = objc::retain(cg::device_rgb_space());
+    return keep(cg::new_image(std::move(pixels)));
+}
+
+Id workspace_icon(Id, Sel, Id) {
+    return keep(image_init_size(fresh(objc::class_named("NSImage")), nullptr, Size{32, 32}));
+}
+// Workspace notifications are posted to their own center, never the default one.
+Id workspace_center(Id, Sel) {
+    static Id center = fresh(objc::class_named("NSNotificationCenter"));
+    return center;
+}
+
+Id dock_tile(Id, Sel) {
+    static Id tile = fresh(objc::class_named("NSDockTile"));
+    return tile;
+}
 
 Id g_current_cursor = nullptr;
 Id cursor_shared(Class cls, Sel sel) {
@@ -514,7 +611,15 @@ void define_misc() {
         .method("redComponent", color_red)
         .method("greenComponent", color_green)
         .method("blueComponent", color_blue)
-        .method("alphaComponent", color_alpha);
+        .method("alphaComponent", color_alpha)
+        .method("getRed:green:blue:alpha:", color_get_rgba)
+        .method("colorSpaceName", color_space_name)
+        .method("colorUsingColorSpaceName:", color_same)
+        .method("colorUsingColorSpace:", color_same)
+        .method("catalogNameComponent", color_catalog)
+        .method("colorNameComponent", color_name)
+        .cmethod("alternatingContentBackgroundColors", color_alternating_backgrounds);
+    for (const SystemColor& c : kSystemColors) color.cmethod(std::string(c.name).c_str(), color_system);
     color.finish();
 
     Builder font = value_class("NSFont");
@@ -531,7 +636,9 @@ void define_misc() {
         .method("addRepresentation:", image_add_rep)
         .method("drawInRect:fromRect:operation:fraction:", image_draw)
         .cmethod("imageNamed:", image_named)
-        .cmethod("imageWithSize:flipped:drawingHandler:", image_with_handler);
+        .cmethod("imageWithSize:flipped:drawingHandler:", image_with_handler)
+        .method("CGImageForProposedRect:context:hints:", image_cg,
+                "^{CGImage=}40@0:8^{CGRect={CGPoint=dd}{CGSize=dd}}16@24@32");
     define_props(image, {{"template", 'b', "isTemplate"}});
     image.finish();
 
@@ -571,8 +678,17 @@ void define_misc() {
     workspace.cmethod("sharedWorkspace", workspace_shared)
         .method("openURL:", workspace_open_url)
         .method("openFile:withApplication:", workspace_open_with)
-        .method("URLForApplicationToOpenURL:", nil_object_arg);
+        .method("URLForApplicationToOpenURL:", nil_object_arg)
+        .method("iconForFileType:", workspace_icon)
+        .method("notificationCenter", workspace_center);
     workspace.finish();
+
+    Builder tile = value_class("NSDockTile");
+    tile.method("display", noop);
+    define_props(tile, {{"badgeLabel", '@'}, {"contentView", '@'}, {"showsApplicationBadge", 'b'}, {"size", 's'}});
+    tile.finish();
+    objc::class_add_method(objc::class_named("NSApplication"), objc::sel_register("dockTile"),
+                           reinterpret_cast<Imp>(dock_tile), "@16@0:8");
 
     Builder running = value_class("NSRunningApplication");
     running.cmethod("runningApplicationsWithBundleIdentifier:", running_none)

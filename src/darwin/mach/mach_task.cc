@@ -367,7 +367,19 @@ Return mach_vm_region_recurse(Name task, std::uint64_t* address, std::uint64_t* 
     return abi::DARWIN_KERN_INVALID_ADDRESS;
 }
 
-Return thread_policy_get(Name, int, int*, std::uint32_t*, std::uint32_t*) { return abi::DARWIN_KERN_NOT_SUPPORTED; }
+// No thread sets a precedence, so every thread reports the default importance.
+Return thread_policy_get(Name thread, int flavor, int* info, std::uint32_t* count, std::uint32_t* get_default) {
+    if (flavor != abi::DARWIN_THREAD_PRECEDENCE_POLICY) return abi::DARWIN_KERN_NOT_SUPPORTED;
+    const std::optional<mach::Port> port = mach::find_port(thread);
+    if (!port || port->kind != mach::Kind::kThread) return abi::DARWIN_MACH_SEND_INVALID_DEST;
+    if (info == nullptr || count == nullptr || *count < abi::DARWIN_THREAD_PRECEDENCE_POLICY_COUNT) {
+        return abi::DARWIN_KERN_INVALID_ARGUMENT;
+    }
+    info[0] = 0;
+    *count = abi::DARWIN_THREAD_PRECEDENCE_POLICY_COUNT;
+    if (get_default != nullptr) *get_default = 1;
+    return abi::DARWIN_KERN_SUCCESS;
+}
 
 int proc_get_wakemon_params(int, int*, int*) { return -1; }
 

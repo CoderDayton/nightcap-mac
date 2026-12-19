@@ -333,6 +333,28 @@ void view_remove_tracking_area(Id self, Sel, Id area) {
     objc::release(area);
 }
 
+Id view_tracking_areas(Id self, Sel) { return array_from(S(self).tracking_areas); }
+
+// The point is in the superview's coordinates; the topmost subview that takes it wins.
+Id view_hit_test(Id self, Sel, Point p) {
+    if (msg<signed char>(self, "isHidden") != 0) return nullptr;
+    const State& s = S(self);
+    const Rect& f = s.frame;
+    if (p.x < f.origin.x || p.y < f.origin.y || p.x >= f.origin.x + f.size.width || p.y >= f.origin.y + f.size.height) {
+        return nullptr;
+    }
+    const Point local{p.x - f.origin.x + s.bounds.origin.x, p.y - f.origin.y + s.bounds.origin.y};
+    const std::vector<Id> subviews = s.subviews;
+    for (auto it = subviews.rbegin(); it != subviews.rend(); ++it) {
+        if (Id hit = msg<Id, Point>(*it, "hitTest:", local)) return hit;
+    }
+    return self;
+}
+
+void view_register_dragged(Id self, Sel, Id types) { set_object_prop(self, "registeredDraggedTypes", types); }
+Id view_registered_dragged(Id self, Sel) { return object_prop(self, "registeredDraggedTypes"); }
+void view_unregister_dragged(Id self, Sel) { set_object_prop(self, "registeredDraggedTypes", nullptr); }
+
 void view_discard_cursor_rects(Id self, Sel) {
     auto& cursors = S(self).cursor_rects;
     for (Id cursor : cursors) objc::release(cursor);
@@ -710,6 +732,20 @@ void window_remove_child(Id self, Sel, Id child) {
     if (child != nullptr && S(child).parent_window == self) S(child).parent_window = nullptr;
 }
 Id window_attached_sheet(Id, Sel) { return nullptr; }
+
+constexpr std::int64_t kDepthTwentyFourBitRgb = 0x208;
+std::int64_t window_depth_limit(Id self, Sel) {
+    const double depth = number_prop(self, "depthLimit");
+    return depth != 0 ? static_cast<std::int64_t>(depth) : kDepthTwentyFourBitRgb;
+}
+void window_set_depth_limit(Id self, Sel, std::int64_t depth) {
+    set_number_prop(self, "depthLimit", static_cast<double>(depth));
+}
+void window_set_title_with_file(Id self, Sel, Id path) {
+    set_object_prop(self, "representedFilename", path);
+    const std::string text = path != nullptr ? utf8_of(path) : "";
+    msg<void>(self, "setTitle:", string_utf8(text.substr(text.find_last_of('/') + 1).c_str()));
+}
 void window_end_sheet(Id, Sel, Id, std::int64_t) {}
 
 }  // namespace
@@ -957,6 +993,7 @@ void define_core() {
         .method("acceptsFirstResponder", responder_no)
         .method("becomeFirstResponder", responder_yes)
         .method("resignFirstResponder", responder_yes);
+    define_props(responder, {{"menu", '@'}});
     for (const char* name :
          {"mouseDown:",
           "mouseUp:",
@@ -1017,6 +1054,12 @@ void define_core() {
         .method("addCursorRect:cursor:", view_add_cursor_rect)
         .method("addTrackingArea:", view_add_tracking_area)
         .method("removeTrackingArea:", view_remove_tracking_area)
+        .method("trackingAreas", view_tracking_areas)
+        .method("hitTest:", view_hit_test)
+        .method("inLiveResize", responder_no)
+        .method("registerForDraggedTypes:", view_register_dragged)
+        .method("registeredDraggedTypes", view_registered_dragged)
+        .method("unregisterDraggedTypes", view_unregister_dragged)
         .method("dealloc", view_dealloc)
         .method("setLayer:", view_set_layer)
         .method("displayLinkWithTarget:selector:", view_display_link);
@@ -1031,7 +1074,9 @@ void define_core() {
                         {"layerContentsRedrawPolicy", 'i'},
                         {"layerContentsPlacement", 'i'},
                         {"canDrawSubviewsIntoLayer", 'b'},
-                        {"allowedTouchTypes", 'i'}});
+                        {"allowedTouchTypes", 'i'},
+                        {"focusRingType", 'i'},
+                        {"postsFrameChangedNotifications", 'b'}});
     view.finish();
 
     Builder window("NSWindow", responder_class);
@@ -1088,6 +1133,10 @@ void define_core() {
         .method("convertRectFromScreen:", window_rect_from_screen)
         .method("standardWindowButton:", window_standard_button)
         .method("performWindowDragWithEvent:", ignore_object)
+        .method("depthLimit", window_depth_limit)
+        .method("setDepthLimit:", window_set_depth_limit)
+        .method("setTitleWithRepresentedFilename:", window_set_title_with_file)
+        .method("isSheet", responder_no)
         .method("acceptsFirstResponder", responder_yes)
         .cmethod("windowNumberAtPoint:belowWindowWithWindowNumber:", window_at_point)
         .method("dealloc", window_dealloc);
@@ -1109,7 +1158,15 @@ void define_core() {
                           {"contentMaxSize", 's'},
                           {"ignoresMouseEvents", 'b'},
                           {"hidesOnDeactivate", 'b'},
-                          {"appearance", '@'}});
+                          {"appearance", '@'},
+                          {"dynamicDepthLimit", 'b', "hasDynamicDepthLimit"},
+                          {"documentEdited", 'b', "isDocumentEdited"},
+                          {"resizeIncrements", 's'},
+                          {"tabbingMode", 'i'},
+                          {"toolbar", '@'},
+                          {"animationBehavior", 'i'},
+                          {"representedFilename", '@'},
+                          {"worksWhenModal", 'b'}});
     Class window_class = window.finish();
     Builder("NSPanel", window_class).finish();
 

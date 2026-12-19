@@ -101,9 +101,39 @@ int get_path(int fd, char* out) {
     return 0;
 }
 
+struct DarwinFstore {
+    std::uint32_t flags;
+    std::int32_t posmode;
+    std::int64_t offset;
+    std::int64_t length;
+    std::int64_t bytes_allocated;
+};
+constexpr int kDarwinPreallocate = 42;
+constexpr std::int32_t kFromPhysicalEof = 3;
+
+// Filesystems without fallocate get the space when the file grows, which is
+// what the caller's ftruncate does next anyway.
+int preallocate(int fd, DarwinFstore* store) {
+    if (store == nullptr || store->length < 0) return darwin_error(abi::DARWIN_EINVAL);
+    std::int64_t offset = store->offset;
+    if (store->posmode == kFromPhysicalEof) {
+        struct stat info{};
+        if (host_call([&] { return ::fstat(fd, &info); }) != 0) return -1;
+        offset += info.st_size;
+    }
+    store->bytes_allocated = 0;
+    if (store->length == 0) return 0;
+    if (::fallocate(fd, FALLOC_FL_KEEP_SIZE, offset, store->length) != 0 && errno != EOPNOTSUPP) {
+        return darwin_error(to_darwin_errno(errno));
+    }
+    store->bytes_allocated = store->length;
+    return 0;
+}
+
 int darwin_fcntl(int fd, int command, long argument) {
     const int int_argument = static_cast<int>(argument);
     switch (command) {
+    case kDarwinPreallocate: return preallocate(fd, reinterpret_cast<DarwinFstore*>(argument));
     case abi::DARWIN_F_GETFL: {
         const int flags = host_call([&] { return ::fcntl(fd, F_GETFL); });
         return flags < 0 ? flags : darwin_open_flags(flags);

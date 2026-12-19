@@ -122,6 +122,13 @@ TEST_F(DarwinSystem, HardwareComesFromTheHost) {
     EXPECT_EQ(text("hw.machine"), "x86_64");
     EXPECT_FALSE(text("hw.model").empty());
     EXPECT_FALSE(text("machdep.cpu.brand_string").empty());
+    // Crashpad's system snapshot: leaf 1's ECX is the high half, so SSE4.1 (ECX bit 19) is bit 51.
+    EXPECT_GT(number<int>("machdep.cpu.family"), 0);
+    EXPECT_EQ((number<std::uint64_t>("machdep.cpu.feature_bits") >> 51) & 1,
+              __builtin_cpu_supports("sse4.1") ? 1u : 0u);
+    EXPECT_NE(number<std::uint64_t>("machdep.cpu.extfeature_bits"), 0u);
+    number<int>("machdep.cpu.model");
+    number<int>("machdep.cpu.stepping");
 }
 
 // performance.cpu_cores: the client sizes its thread pools from these, so each says the limit.

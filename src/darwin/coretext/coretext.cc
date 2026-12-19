@@ -621,6 +621,20 @@ Id g_constants[32];
 
 }  // namespace
 
+bool text::font_parts(Id font, FontParts& out) {
+    const FontState* state = font_of(font);
+    if (state == nullptr) return false;
+    const Matrix& m = state->matrix;
+    out = {state->face, state->size, {m.a, m.b, m.c, m.d, m.tx, m.ty}};
+    return true;
+}
+Id text::new_font_with(const FontParts& parts) {
+    const Matrix m{parts.matrix[0], parts.matrix[1], parts.matrix[2],
+                   parts.matrix[3], parts.matrix[4], parts.matrix[5]};
+    return new_font(parts.face, parts.size, &m);
+}
+Id text::new_default_font() { return font_with_name(fnd::constant_string("Helvetica"), kDefaultSize, nullptr); }
+
 loader::HostLibrary make_coretext() {
     ensure_foundation_defined();
     ensure_classes();
@@ -705,6 +719,7 @@ loader::HostLibrary make_coretext() {
     define(library, "_CTFontManagerCopyAvailableFontFamilyNames", &available_families);
     define(library, "_CTFontManagerCreateFontDescriptorFromData", &descriptor_from_data);
     define(library, "_CTFontManagerCreateFontDescriptorsFromURL", &descriptors_from_url);
+    text::define_lines(library);
     return library;
 }
 

@@ -399,6 +399,24 @@ const Node kNodes[] = {
     {"machdep.cpu.thread_count", 0, 0, [] -> std::optional<Bytes> { return int32(topology().online); }},
     {"machdep.cpu.logical_per_package", 0, 0,
      [] -> std::optional<Bytes> { return int32(std::max(1, topology().online / topology().packages)); }},
+    // xnu folds the extended model into families 6 and 15, and the extended family into 15.
+    {"machdep.cpu.family", 0, 0, [] -> std::optional<Bytes> {
+         const unsigned a = cpuid(1).a, family = (a >> 8) & 0xf;
+         return int32(static_cast<int>(family == 0xf ? family + ((a >> 20) & 0xff) : family));
+     }},
+    {"machdep.cpu.model", 0, 0, [] -> std::optional<Bytes> {
+         const unsigned a = cpuid(1).a, family = (a >> 8) & 0xf, model = (a >> 4) & 0xf;
+         return int32(static_cast<int>(family == 6 || family == 0xf ? model + (((a >> 16) & 0xf) << 4) : model));
+     }},
+    {"machdep.cpu.stepping", 0, 0, [] -> std::optional<Bytes> { return int32(static_cast<int>(cpuid(1).a & 0xf)); }},
+    {"machdep.cpu.feature_bits", 0, 0, [] -> std::optional<Bytes> {
+         const Registers r = cpuid(1);
+         return quad(std::uint64_t{r.c} << 32 | r.d);
+     }},
+    {"machdep.cpu.extfeature_bits", 0, 0, [] -> std::optional<Bytes> {
+         const Registers r = cpuid(0x80000001u);
+         return quad(std::uint64_t{r.c} << 32 | r.d);
+     }},
 };
 // clang-format on
 

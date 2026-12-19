@@ -199,4 +199,76 @@ void probe_descriptor_cycles(int count) {
 
 int probe_weights(void) { return NSFontWeightBold > NSFontWeightRegular && NSFontWeightRegular == 0.0; }
 
+typedef const struct __CFAttributedString* CFAttributedStringRef;
+extern const CFStringRef kCTFontAttributeName;
+extern const CFTypeRef kCGColorSpaceSRGB;
+extern CFAttributedStringRef CFAttributedStringCreate(CFTypeRef allocator, CFStringRef string,
+                                                      CFDictionaryRef attributes);
+extern CFTypeRef CTLineCreateWithAttributedString(CFAttributedStringRef string);
+extern CFArrayRef CTLineGetGlyphRuns(CFTypeRef line);
+extern double CTLineGetTrailingWhitespaceWidth(CFTypeRef line);
+extern CFIndex CTRunGetGlyphCount(CFTypeRef run);
+extern const CGPoint* CTRunGetPositionsPtr(CFTypeRef run);
+extern CFDictionaryRef CTRunGetAttributes(CFTypeRef run);
+extern CFTypeRef CTFontCreatePathForGlyph(CTFontRef font, CGGlyph glyph, const void* matrix);
+extern CGRect CGPathGetBoundingBox(CFTypeRef path);
+extern void CTFontDrawGlyphs(CTFontRef font, const CGGlyph* glyphs, const CGPoint* positions, size_t count,
+                             CFTypeRef context);
+extern CFTypeRef CGColorSpaceCreateWithName(CFTypeRef name);
+extern void CGColorSpaceRelease(CFTypeRef space);
+extern CFTypeRef CGBitmapContextCreate(void* data, size_t width, size_t height, size_t bpc, size_t bpr, CFTypeRef space,
+                                       unsigned info);
+extern void CGContextRelease(CFTypeRef context);
+
+// Qt's text layout: one line, its runs, and the font each run ended up with.
+int probe_line(void) {
+    CTFontRef font = CTFontCreateUIFontForLanguage(kSystemFont, 24, 0);
+    const void* keys[] = {kCTFontAttributeName};
+    const void* values[] = {font};
+    CFDictionaryRef attributes =
+        CFDictionaryCreate(0, keys, values, 1, kCFTypeDictionaryKeyCallBacks, kCFTypeDictionaryValueCallBacks);
+    CFStringRef text = CFStringCreateWithCString(0, "Hi  ", kUtf8);
+    CFAttributedStringRef string = CFAttributedStringCreate(0, text, attributes);
+    CFTypeRef line = CTLineCreateWithAttributedString(string);
+    CFArrayRef runs = CTLineGetGlyphRuns(line);
+    const CFIndex run_count = CFArrayGetCount(runs);
+    CFIndex glyphs = 0;
+    for (CFIndex i = 0; i < run_count; ++i) glyphs += CTRunGetGlyphCount(CFArrayGetValueAtIndex(runs, i));
+    CFTypeRef first = run_count > 0 ? CFArrayGetValueAtIndex(runs, 0) : 0;
+    const CGPoint* positions = first != 0 ? CTRunGetPositionsPtr(first) : 0;
+    const int advancing = positions != 0 && CTRunGetGlyphCount(first) > 1 && positions[1].x > positions[0].x;
+    const int same_font = first != 0 && CFDictionaryGetValue(CTRunGetAttributes(first), kCTFontAttributeName) == font;
+    const int result = (run_count > 0) + 2 * (glyphs == 4) + 4 * advancing +
+                       8 * (CTLineGetTrailingWhitespaceWidth(line) > 0) + 16 * same_font;
+    CFRelease(line);
+    CFRelease(string);
+    CFRelease(text);
+    CFRelease(attributes);
+    CFRelease(font);
+    return result;
+}
+
+// What Qt's glyph cache does: outline paths, and glyphs drawn into a bitmap.
+int probe_glyph_draw(void) {
+    CTFontRef font = CTFontCreateUIFontForLanguage(kSystemFont, 24, 0);
+    const UniChar h = 'H';
+    CGGlyph glyph = 0;
+    CTFontGetGlyphsForCharacters(font, &h, &glyph, 1);
+    CFTypeRef path = CTFontCreatePathForGlyph(font, glyph, 0);
+    const CGRect box = CGPathGetBoundingBox(path);
+    CFRelease(path);
+    static unsigned px[32 * 32];
+    for (int i = 0; i < 32 * 32; ++i) px[i] = 0;
+    CFTypeRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CFTypeRef context = CGBitmapContextCreate(px, 32, 32, 8, 128, space, 2 | (2 << 12));
+    CGColorSpaceRelease(space);
+    const CGPoint at = {4, 4};
+    CTFontDrawGlyphs(font, &glyph, &at, 1, context);
+    CGContextRelease(context);
+    CFRelease(font);
+    int inked = 0;
+    for (int i = 0; i < 32 * 32; ++i) inked += px[i] != 0;
+    return (box.size.width > 0 && box.size.height > 0) + 2 * (inked > 20);
+}
+
 int main(void) { return 0; }

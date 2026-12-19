@@ -43,6 +43,11 @@ struct GlyphBox {
     double x = 0, y = 0, width = 0, height = 0;
 };
 
+struct OutlineSegment {
+    enum Kind : std::uint8_t { kMove, kLine, kQuad, kCubic, kClose } kind;
+    double x[3], y[3];
+};
+
 class Face;
 using FaceRef = std::shared_ptr<Face>;
 
@@ -54,6 +59,7 @@ public:
     std::uint32_t glyph_for(char32_t code) const;
     std::int32_t advance(std::uint32_t glyph) const;
     GlyphBox bounds(std::uint32_t glyph) const;
+    std::vector<OutlineSegment> outline(std::uint32_t glyph) const;  // design units, y up
     std::optional<std::vector<std::uint8_t>> table(std::uint32_t tag) const;
 
     struct Native;

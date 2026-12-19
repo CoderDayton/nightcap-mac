@@ -32,6 +32,8 @@
 #include <utility>
 #include <vector>
 
+extern "C" int __cxa_atexit(void (*)(void*), void*, void*);
+
 #include "clock.h"
 #include "futex.h"
 #include "generated/abi.h"
@@ -899,20 +901,21 @@ Data* data_create(const void* buffer, std::size_t size, Queue* queue, void* dest
     return data;
 }
 
-// ---- Sources. Only process sources exist: each armed one has a pidfd in
-// one epoll set, and whichever of the watcher and cancel takes the fd owns
-// the watcher's reference. Cancel hands that release to the watcher thread,
-// so an event it already took from epoll_wait never sees a freed source.
+// ---- Sources. Each armed process source has a pidfd in one epoll set,
+// and whichever of the watcher and cancel takes the fd owns the watcher's
+// reference. Cancel hands that release to the watcher thread, so an event it
+// already took from epoll_wait never sees a freed source.
 
 struct SourceType {
     const char* name;
 };
 const SourceType proc_type{"proc"};
-// Not implemented: dispatch_source_create returns null for it.
 const SourceType data_add_type{"data_add"};
 
 struct Source : Object {
-    Source(pid_t p, unsigned long m, Queue* q) : Object(&kSourceClass), pid(p), mask(m), queue(q) {}
+    Source(const SourceType* t, pid_t p, unsigned long m, Queue* q)
+        : Object(&kSourceClass), type(t), pid(p), mask(m), queue(q) {}
+    const SourceType* const type;
     const pid_t pid;
     const unsigned long mask;
     Queue* const queue;
@@ -921,6 +924,9 @@ struct Source : Object {
     int suspended = 1;
     bool armed = false;
     int fd = -1;
+    std::uint64_t pending = 0;
+    std::uint64_t data = 0;
+    bool queued = false;
     std::atomic<bool> cancelled{false};
 };
 
@@ -1031,9 +1037,10 @@ void ProcWatcher::run() {
 }
 
 void* source_create(const void* type, std::uintptr_t handle, unsigned long mask, Queue* queue) {
-    if (type != &proc_type) return nullptr;
+    if (type != &proc_type && type != &data_add_type) return nullptr;
     if (queue == nullptr) queue = default_root();
-    auto* source = new (std::nothrow) Source(static_cast<pid_t>(handle), mask, queue);
+    auto* source =
+        new (std::nothrow) Source(static_cast<const SourceType*>(type), static_cast<pid_t>(handle), mask, queue);
     if (source != nullptr) retain(queue);
     return source;
 }
@@ -1061,11 +1068,57 @@ void arm(Source* source) {
     }
 }
 
+void run_data_handler(void* context) {
+    auto* source = static_cast<Source*>(context);
+    void* handler = nullptr;
+    {
+        std::lock_guard lock(source->mutex);
+        source->queued = false;
+        source->data = std::exchange(source->pending, 0);
+        if (source->data != 0 && !source->cancelled.load(std::memory_order_acquire) && source->handler != nullptr) {
+            handler = block_copy(source->handler);
+        }
+    }
+    if (handler != nullptr) {
+        invoke_block(handler);
+        block_release(handler);
+    }
+    release(source);
+}
+
+// The caller holds source->mutex.
+void queue_data_handler(Source* source) {
+    if (source->queued || source->pending == 0 || source->suspended != 0 ||
+        source->cancelled.load(std::memory_order_acquire)) {
+        return;
+    }
+    source->queued = true;
+    retain(source);
+    enqueue(source->queue, new_work(WorkKind::Function, run_data_handler, source));
+}
+
+void source_merge_data(Source* source, unsigned long value) {
+    if (source == nullptr || source->type != &data_add_type || value == 0) return;
+    std::lock_guard lock(source->mutex);
+    source->pending += value;
+    queue_data_handler(source);
+}
+
+unsigned long source_get_data(Source* source) {
+    if (source == nullptr) return 0;
+    std::lock_guard lock(source->mutex);
+    return source->data;
+}
+
 void resume(Object* object) {
     if (object == nullptr || object->isa != &kSourceClass) return;
     auto* source = static_cast<Source*>(object);
     std::lock_guard lock(source->mutex);
     if (source->suspended == 0) fatal("over-resume of a source");
+    if (source->type == &data_add_type) {
+        if (--source->suspended == 0) queue_data_handler(source);
+        return;
+    }
     if (--source->suspended != 0 || source->armed) return;
     source->armed = true;
     if (!source->cancelled.load(std::memory_order_acquire)) arm(source);
@@ -1128,6 +1181,12 @@ void dispose(Object* object) {
 }
 
 Object* as_object(const void* object) { return static_cast<Object*>(const_cast<void*>(object)); }
+
+void run_exit_block(void* block) {
+    invoke_block(block);
+    block_release(block);
+}
+int atexit_b(void* block) { return block != nullptr ? __cxa_atexit(run_exit_block, block_copy(block), nullptr) : -1; }
 
 }  // namespace
 
@@ -1205,6 +1264,9 @@ void register_dispatch(loader::HostLibrary& library) {
     define(library, "_dispatch_source_create", &source_create);
     define(library, "_dispatch_source_set_event_handler", &source_set_event_handler);
     define(library, "_dispatch_source_cancel", &source_cancel);
+    define(library, "_dispatch_source_merge_data", &source_merge_data);
+    define(library, "_dispatch_source_get_data", &source_get_data);
+    define(library, "_atexit_b", &atexit_b);
     define(library, "_dispatch_resume", &resume);
 }
 

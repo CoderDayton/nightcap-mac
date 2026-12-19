@@ -30,6 +30,12 @@ Id weak_prop(Id self, const char* key) {
 void set_weak_prop(Id self, const char* key, Id value) { std::memcpy(&slot(self, key).v[0], &value, sizeof value); }
 
 void noop(Id, Sel) {}
+
+// controlView doesn't retain its view (the view owns the cell).
+Id cell_control_view(Id self, Sel) { return weak_prop(self, "controlView"); }
+void cell_set_control_view(Id self, Sel, Id view) { set_weak_prop(self, "controlView", view); }
+// Cells draw nothing here; the window's content comes from the client's own rendering.
+void cell_draw_in_view(Id, Sel, Rect, Id) {}
 signed char no(Id, Sel) { return 0; }
 
 Class value_class(const char* name, Class super, std::initializer_list<Prop> props) {
@@ -429,7 +435,11 @@ void define_menus() {
     cell.ivar("_impl")
         .method("dealloc", ak_dealloc)
         .method("initTextCell:", cell_init_text)
-        .method("initImageCell:", cell_init_image);
+        .method("initImageCell:", cell_init_image)
+        .method("controlView", cell_control_view)
+        .method("setControlView:", cell_set_control_view)
+        .method("drawWithFrame:inView:", cell_draw_in_view)
+        .method("drawInteriorWithFrame:inView:", cell_draw_in_view);
     add_fallback(cell);
     define_props(cell, {{"title", '@'},
                         {"image", '@'},
@@ -444,10 +454,12 @@ void define_menus() {
                         {"state", 'i'},
                         {"tag", 'i'},
                         {"controlSize", 'i'},
-                        {"alignment", 'i'}});
+                        {"alignment", 'i'},
+                        {"backgroundStyle", 'i'}});
     Class cell_class = cell.finish();
 
     Builder button_cell("NSButtonCell", cell_class);
+    button_cell.method("drawBezelWithFrame:inView:", cell_draw_in_view);
     define_props(button_cell, {{"bezelStyle", 'i'}, {"buttonType", 'i'}, {"imagePosition", 'i'}});
     Class button_cell_class = button_cell.finish();
 

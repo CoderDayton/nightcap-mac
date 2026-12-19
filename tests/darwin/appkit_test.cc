@@ -89,6 +89,11 @@ TEST(DarwinConstants, ClientNotificationNamesAndErrorDomainsAreStrings) {
 TEST_F(DarwinAppKit, TitledWindowsAddATitleBarToTheFrame) { EXPECT_EQ(call("_probe_frame_height"), 328); }
 
 TEST_F(DarwinAppKit, DisplayLinksTickOnTheRunLoopUntilInvalidated) { EXPECT_EQ(call("_probe_display_link_ticks"), 1); }
+TEST_F(DarwinAppKit, DelayedPerformsRunOnTheLoopUnlessCancelled) { EXPECT_EQ(call("_probe_perform_after_delay"), 1); }
+TEST_F(DarwinAppKit, ButtonCellsKeepTheirControlView) { EXPECT_EQ(call("_probe_button_cell"), 1); }
+TEST_F(DarwinAppKit, SystemColorsConvertToRgb) { EXPECT_EQ(call("_probe_system_colors"), 1); }
+TEST_F(DarwinAppKit, HitTestFindsTheTopmostVisibleView) { EXPECT_EQ(call("_probe_hit_test"), 1); }
+TEST_F(DarwinAppKit, DocumentWindowsKeepTheirState) { EXPECT_EQ(call("_probe_window_state"), 1); }
 
 TEST_F(DarwinAppKit, DisplayLinksHonourPreferredRateAndPause) { EXPECT_EQ(call("_probe_display_link_rate"), 1); }
 

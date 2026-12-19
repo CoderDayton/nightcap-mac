@@ -828,7 +828,9 @@ void define_app() {
                        {"servicesMenu", '@'},
                        {"helpMenu", '@'},
                        {"applicationIconImage", '@'},
-                       {"presentationOptions", 'i'}});
+                       {"presentationOptions", 'i'},
+                       {"modalWindow", '@'},
+                       {"fullKeyboardAccessEnabled", 'b', "isFullKeyboardAccessEnabled"}});
     app.finish();
 
     objc::class_add_method(objc::class_named("NSWindow"), objc::sel_register("sendEvent:"),

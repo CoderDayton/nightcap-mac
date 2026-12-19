@@ -71,6 +71,25 @@ Rect ns_inset_rect(Rect r, double dx, double dy) { return {r.x + dx, r.y + dy, r
 bool ns_point_in_rect(Point p, Rect r) {
     return p.x >= r.x && p.y >= r.y && p.x < r.x + r.width && p.y < r.y + r.height;
 }
+// Flipped views own their top edge instead of their bottom one.
+bool ns_mouse_in_rect(Point p, Rect r, bool flipped) {
+    const bool vertical = flipped ? p.y >= r.y && p.y < r.y + r.height : p.y > r.y && p.y <= r.y + r.height;
+    return p.x >= r.x && p.x < r.x + r.width && vertical;
+}
+bool ns_is_empty_rect(Rect r) { return !(r.width > 0 && r.height > 0); }
+bool ns_equal_rects(Rect a, Rect b) { return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height; }
+Rect ns_union_rect(Rect a, Rect b) {
+    if (ns_is_empty_rect(a)) return ns_is_empty_rect(b) ? Rect{} : b;
+    if (ns_is_empty_rect(b)) return a;
+    const double x = std::min(a.x, b.x), y = std::min(a.y, b.y);
+    return {x, y, std::max(a.x + a.width, b.x + b.width) - x, std::max(a.y + a.height, b.y + b.height) - y};
+}
+// Apple's form: the four code characters between single quotes.
+Id ns_file_type_for_hfs_type_code(std::uint32_t code) {
+    std::string text = "'";
+    for (int shift = 24; shift >= 0; shift -= 8) text += static_cast<char>((code >> shift) & 0xff);
+    return string_utf8(text + "'");
+}
 
 Rect g_zero_rect{};
 Size g_zero_size{};
@@ -224,6 +243,11 @@ loader::HostLibrary make_foundation() {
     define(library, "_NSTemporaryDirectory", &ns_temporary_directory);
     define(library, "_NSInsetRect", &ns_inset_rect);
     define(library, "_NSPointInRect", &ns_point_in_rect);
+    define(library, "_NSMouseInRect", &ns_mouse_in_rect);
+    define(library, "_NSIsEmptyRect", &ns_is_empty_rect);
+    define(library, "_NSEqualRects", &ns_equal_rects);
+    define(library, "_NSUnionRect", &ns_union_rect);
+    define(library, "_NSFileTypeForHFSTypeCode", &ns_file_type_for_hfs_type_code);
     define(library, "_NSZeroRect", &g_zero_rect);
     define(library, "_NSZeroSize", &g_zero_size);
     define(library, "_NSZeroPoint", const_cast<double*>(g_zero_point));
@@ -307,6 +331,8 @@ loader::HostLibrary make_gamecontroller() {
     loader::HostLibrary library = string_constants("GameController", {
         "GCControllerDidConnectNotification",
         "GCControllerDidDisconnectNotification",
+        "GCMouseDidConnectNotification",
+        "GCMouseDidDisconnectNotification",
         "GCHapticsLocalityHandles",
         "GCHapticsLocalityLeftHandle",
         "GCHapticsLocalityLeftTrigger",
@@ -370,7 +396,10 @@ loader::HostLibrary make_libxml2() {
 }
 
 loader::HostLibrary make_diskarbitration() {
-    return string_constants("DiskArbitration", {}, {{"kDADiskDescriptionDeviceModelKey", "DADeviceModel"}});
+    loader::HostLibrary library =
+        string_constants("DiskArbitration", {}, {{"kDADiskDescriptionDeviceModelKey", "DADeviceModel"}});
+    register_disk_arbitration(library);
+    return library;
 }
 
 loader::HostLibrary make_gss() {

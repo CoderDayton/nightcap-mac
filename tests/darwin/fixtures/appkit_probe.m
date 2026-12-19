@@ -621,6 +621,148 @@ int probe_display_link_rate(void) {
     return g_ticks == paused_at ? 1 : -3;
 }
 
+@interface NSObject (Perform)
+- (void)performSelector:(SEL)selector withObject:(id)object afterDelay:(double)delay;
+- (void)performSelectorOnMainThread:(SEL)selector withObject:(id)object waitUntilDone:(BOOL)wait;
++ (void)cancelPreviousPerformRequestsWithTarget:(id)target;
++ (void)cancelPreviousPerformRequestsWithTarget:(id)target selector:(SEL)selector object:(id)object;
+@end
+
+static int g_performed;
+static id g_performed_with;
+
+@interface Performer : NSObject
+@end
+@implementation Performer
+- (void)hit:(id)object {
+    g_performed++;
+    g_performed_with = object;
+}
+@end
+
+// Qt's title bar guard defers work with afterDelay: and cancels it by target.
+int probe_perform_after_delay(void) {
+    id loop = [NSRunLoop mainRunLoop];
+    Performer* performer = [[Performer alloc] init];
+    [performer performSelector:@selector(hit:) withObject:performer afterDelay:0.01];
+    if (g_performed != 0) return -1;
+    [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    if (g_performed != 1 || g_performed_with != performer) return -2;
+
+    [performer performSelector:@selector(hit:) withObject:nil afterDelay:0.01];
+    [performer performSelector:@selector(hit:) withObject:performer afterDelay:0.01];
+    [NSObject cancelPreviousPerformRequestsWithTarget:performer selector:@selector(hit:) object:nil];
+    [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    if (g_performed != 2 || g_performed_with != performer) return -3;
+
+    [performer performSelector:@selector(hit:) withObject:nil afterDelay:0.01];
+    [NSObject cancelPreviousPerformRequestsWithTarget:performer];
+    [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    if (g_performed != 2) return -4;
+
+    [performer performSelectorOnMainThread:@selector(hit:) withObject:nil waitUntilDone:YES];
+    if (g_performed != 3) return -5;
+    [performer performSelectorOnMainThread:@selector(hit:) withObject:nil waitUntilDone:NO];
+    if (g_performed != 3) return -6;
+    [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    return g_performed == 4 ? 1 : -7;
+}
+
+@interface NSButtonCell : NSObject
+- (id)controlView;
+- (void)setControlView:(id)view;
+- (void)setBackgroundStyle:(long)style;
+- (long)backgroundStyle;
+- (void)drawBezelWithFrame:(NSRect)frame inView:(id)view;
+@end
+
+// Qt's style draws native buttons through a cell attached to a view.
+int probe_button_cell(void) {
+    NSButtonCell* cell = [[NSButtonCell alloc] init];
+    id view = [[NSView alloc] init];
+    if ([cell controlView] != nil) return -1;
+    [cell setControlView:view];
+    [cell setBackgroundStyle:1];
+    [cell drawBezelWithFrame:(NSRect){{0, 0}, {10, 10}} inView:view];
+    if ([cell controlView] != view || [cell backgroundStyle] != 1) return -2;
+    [cell setControlView:nil];
+    return [cell controlView] == nil ? 1 : -3;
+}
+
+@interface NSColor : NSObject
++ (id)textColor;
++ (id)labelColor;
++ (id)linkColor;
++ (id)alternatingContentBackgroundColors;
+- (id)colorSpaceName;
+- (id)colorUsingColorSpaceName:(id)name;
+- (void)getRed:(double*)red green:(double*)green blue:(double*)blue alpha:(double*)alpha;
+- (id)className;
+@end
+
+// Qt turns each system color into a QColor through colorSpaceName and getRed:green:blue:alpha:.
+int probe_system_colors(void) {
+    double r = -1, g = -1, b = -1, a = -1;
+    id text = [NSColor textColor];
+    id rgb = [text colorUsingColorSpaceName:[text colorSpaceName]];
+    if (rgb == nil || [text className] == nil) return -1;
+    [rgb getRed:&r green:&g blue:&b alpha:&a];
+    if (r != 0 || g != 0 || b != 0 || a != 1) return -2;
+    [[NSColor labelColor] getRed:&r green:&g blue:&b alpha:&a];
+    if (a <= 0 || a >= 1) return -3;
+    [[NSColor linkColor] getRed:&r green:&g blue:&b alpha:&a];
+    if (b <= r) return -4;
+    return [[NSColor alternatingContentBackgroundColors] count] == 2 ? 1 : -5;
+}
+
+@interface NSView (HitTest)
+- (id)hitTest:(NSPoint)point;
+- (id)trackingAreas;
+@end
+
+int probe_hit_test(void) {
+    NSView* parent = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {100, 100}}];
+    NSView* child = [[NSView alloc] initWithFrame:(NSRect){{10, 10}, {20, 20}}];
+    NSView* inner = [[NSView alloc] initWithFrame:(NSRect){{5, 5}, {5, 5}}];
+    [parent addSubview:child];
+    [child addSubview:inner];
+    if ([parent hitTest:(NSPoint){12, 12}] != child) return -1;
+    if ([parent hitTest:(NSPoint){16, 16}] != inner) return -2;
+    if ([parent hitTest:(NSPoint){50, 50}] != parent) return -3;
+    if ([parent hitTest:(NSPoint){150, 150}] != nil) return -4;
+    [child setHidden:YES];
+    if ([parent hitTest:(NSPoint){16, 16}] != parent) return -5;
+    id area = [[NSTrackingArea alloc] initWithRect:(NSRect){{0, 0}, {1, 1}} options:0 owner:parent userInfo:nil];
+    [parent addTrackingArea:area];
+    return [[parent trackingAreas] count] == 1 ? 1 : -6;
+}
+
+@interface NSWindow (State)
+- (long)depthLimit;
+- (void)setDepthLimit:(long)limit;
+- (void)setDocumentEdited:(BOOL)edited;
+- (BOOL)isDocumentEdited;
+- (void)setTitleWithRepresentedFilename:(id)path;
+- (id)title;
+- (BOOL)isSheet;
+- (id)toolbar;
+@end
+
+// Studio's document windows set these as files open and change.
+int probe_window_state(void) {
+    NSWindow* window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {100, 100}}
+                                                   styleMask:1
+                                                     backing:2
+                                                       defer:NO];
+    if ([window depthLimit] != 0x208) return -1;
+    [window setDepthLimit:0x210];
+    if ([window depthLimit] != 0x210) return -2;
+    [window setDocumentEdited:YES];
+    if (![window isDocumentEdited] || [window isSheet] || [window toolbar] != nil) return -3;
+    [window setTitleWithRepresentedFilename:@"/home/user/place.rbxl"];
+    return [[window title] length] == 10 && [[window title] characterAtIndex:0] == 'p' ? 1 : -4;
+}
+
 typedef struct {
     NSUInteger location, length;
 } NSRange;

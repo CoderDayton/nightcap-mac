@@ -803,5 +803,54 @@ TEST_F(DarwinWebKit, SignOutAndAnEndedWebProcessReachTheClient) {
     objc::release(delegate);
 }
 
+// Studio's embedded browser shares a process pool and installs scripts before loading.
+TEST_F(DarwinWebKit, UserScriptsRunWhenThePageCommitsAndFinishes) {
+    Id configuration = make("WKWebViewConfiguration");
+    Id pool = make("WKProcessPool");
+    EXPECT_NE(msg(configuration, "processPool"), nullptr);
+    msg<void>(configuration, "setProcessPool:", pool);
+    EXPECT_EQ(msg(configuration, "processPool"), pool);
+
+    const auto script = [](const char* source, std::int64_t when) {
+        return msg<Id, Id, std::int64_t, signed char>(msg(cls("WKUserScript"), "alloc"),
+                                                      "initWithSource:injectionTime:forMainFrameOnly:",
+                                                      fnd::string_utf8(source), when, static_cast<signed char>(1));
+    };
+    Id start = script("start()", 0), end = script("end()", 1);
+    EXPECT_EQ(msg<std::int64_t>(end, "injectionTime"), 1);
+    Id controller = msg(configuration, "userContentController");
+    msg<void>(controller, "addUserScript:", start);
+    msg<void>(controller, "addUserScript:", end);
+    EXPECT_EQ(msg<std::uint64_t>(msg(controller, "userScripts"), "count"), 2u);
+
+    Id view = msg<Id, ak::Rect, Id>(msg(cls("WKWebView"), "alloc"),
+                                    "initWithFrame:configuration:", ak::Rect{{0, 0}, {800, 600}}, configuration);
+    msg<void>(view, "setValue:forKey:", fnd::number_bool(false), fnd::string_utf8("drawsBackground"));
+    msg(view, "loadRequest:", request("https://www.roblox.com/home"));
+    ASSERT_EQ(browser_->opened, 1);
+
+    using Stage = webview::NavigationStage;
+    const auto navigation = [](Stage stage) {
+        return Event{
+            .kind = EventKind::kNavigationState, .state = {stage, false, false, "https://www.roblox.com/home"}};
+    };
+    browser_->events = {navigation(Stage::kCommitted)};
+    webkit::pump();
+    EXPECT_EQ(browser_->scripts, std::vector<std::string>{"start()"});
+    browser_->events = {navigation(Stage::kFinished)};
+    webkit::pump();
+    EXPECT_EQ(browser_->scripts, (std::vector<std::string>{"start()", "end()"}));
+
+    msg<void>(controller, "removeAllUserScripts");
+    EXPECT_EQ(msg<std::uint64_t>(msg(controller, "userScripts"), "count"), 0u);
+    browser_->events = {navigation(Stage::kCommitted)};
+    webkit::pump();
+    EXPECT_EQ(browser_->scripts.size(), 2u);
+
+    drain();
+    objc::release(view);
+    for (Id held : {start, end, pool, configuration}) objc::release(held);
+}
+
 }  // namespace
 }  // namespace nightcap::darwin

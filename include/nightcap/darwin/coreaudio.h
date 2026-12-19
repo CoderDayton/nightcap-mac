@@ -14,10 +14,14 @@ inline constexpr std::string_view kCoreAudioInstallName =
     "/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio";
 inline constexpr std::string_view kAudioToolboxInstallName =
     "/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox";
+inline constexpr std::string_view kAudioUnitInstallName =
+    "/System/Library/Frameworks/AudioUnit.framework/Versions/A/AudioUnit";
 
 // Devices exist only after start_audio().
 loader::HostLibrary make_coreaudio();
 loader::HostLibrary make_audiotoolbox();
+// AudioUnit re-exports AudioToolbox, as on macOS.
+loader::HostLibrary make_audiounit();
 
 struct AudioDevices {
     std::string output = "default";

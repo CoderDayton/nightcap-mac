@@ -156,6 +156,7 @@ Return darwin_task_info(Name task, int flavor, void* out, std::uint32_t* count) 
 struct ThreadStat {
     char state = 'R';
     timeval user{}, system{};
+    std::string name;
 };
 
 timeval from_ticks(unsigned long long ticks) {
@@ -163,8 +164,15 @@ timeval from_ticks(unsigned long long ticks) {
     return {static_cast<time_t>(ticks / hz), static_cast<suseconds_t>(ticks % hz * 1'000'000 / hz)};
 }
 
-std::optional<ThreadStat> read_thread(pid_t tid) {
+// A crash handler asks about another process's threads; those ports were checked against the thread's start time.
+// Only THREAD_EXTENDED_INFO asks for the name, so the other flavors skip reading it.
+std::optional<ThreadStat> read_thread(pid_t tid, bool foreign, bool named) {
+    const std::string dir = (foreign ? "/proc/" : "/proc/self/task/") + std::to_string(tid);
     ThreadStat out;
+    if (named) {
+        out.name = read_file(dir + "/comm");
+        if (!out.name.empty() && out.name.back() == '\n') out.name.pop_back();
+    }
     if (tid == gettid()) {
         rusage usage{};
         getrusage(RUSAGE_THREAD, &usage);
@@ -172,7 +180,7 @@ std::optional<ThreadStat> read_thread(pid_t tid) {
         out.system = usage.ru_stime;
         return out;
     }
-    const std::string stat = read_file("/proc/self/task/" + std::to_string(tid) + "/stat");
+    const std::string stat = read_file(dir + "/stat");
     const std::size_t close = stat.rfind(')');
     if (close == std::string::npos) return std::nullopt;
     std::istringstream fields(stat.substr(close + 2));
@@ -202,7 +210,8 @@ Return darwin_thread_info(Name thread, int flavor, void* out, std::uint32_t* cou
     const std::optional<Port> port = find_port(thread);
     if (!port || port->kind != Kind::kThread) return abi::DARWIN_MACH_SEND_INVALID_DEST;
     const pid_t tid = port->value;
-    const std::optional<ThreadStat> stat = read_thread(tid);
+    const std::optional<ThreadStat> stat =
+        read_thread(tid, port->start != 0, flavor == abi::DARWIN_THREAD_EXTENDED_INFO);
     if (!stat) return abi::DARWIN_MACH_SEND_INVALID_DEST;
     switch (flavor) {
     case abi::DARWIN_THREAD_BASIC_INFO: {
@@ -219,6 +228,22 @@ Return darwin_thread_info(Name thread, int flavor, void* out, std::uint32_t* cou
         info.thread_id = static_cast<std::uint64_t>(tid);
         if (tid == gettid()) info.thread_handle = static_cast<std::uint64_t>(pthread_self());
         return reply(info, {abi::DARWIN_THREAD_IDENTIFIER_INFO_COUNT}, out, count, abi::DARWIN_KERN_INVALID_ARGUMENT);
+    }
+    // Times in nanoseconds; 31 is Darwin's default timeshare priority.
+    case abi::DARWIN_THREAD_EXTENDED_INFO: {
+        const auto nanos = [](const timeval& t) {
+            return static_cast<std::uint64_t>(t.tv_sec) * 1'000'000'000 + static_cast<std::uint64_t>(t.tv_usec) * 1'000;
+        };
+        abi::thread_extended_info info{};
+        info.pth_user_time = nanos(stat->user);
+        info.pth_system_time = nanos(stat->system);
+        info.pth_policy = abi::DARWIN_POLICY_TIMESHARE;
+        info.pth_run_state = run_state(stat->state);
+        info.pth_curpri = 31;
+        info.pth_priority = 31;
+        info.pth_maxpriority = 63;
+        stat->name.copy(info.pth_name, sizeof info.pth_name - 1);
+        return reply(info, {abi::DARWIN_THREAD_EXTENDED_INFO_COUNT}, out, count, abi::DARWIN_KERN_INVALID_ARGUMENT);
     }
     default: return abi::DARWIN_KERN_INVALID_ARGUMENT;
     }
