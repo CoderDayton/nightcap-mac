@@ -37,6 +37,7 @@
 #include "nightcap/darwin/libsystem.h"
 #include "generated/translate.h"
 #include "registry.h"
+#include "sockaddr.h"
 
 namespace nightcap::darwin {
 namespace {
@@ -702,6 +703,10 @@ int darwin_getifaddrs(abi::ifaddrs** result) {
 }
 
 }  // namespace
+
+void sockaddr_to_darwin(const ::sockaddr* host, socklen_t length, void* out, socklen_t* out_length) {
+    to_darwin(host, length, out, out_length);
+}
 
 void set_datagram_observer(DatagramObserver observer) { datagram_observer.store(observer, std::memory_order_release); }
 

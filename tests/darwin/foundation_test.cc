@@ -54,6 +54,23 @@ TEST_F(DarwinFoundation, ShortAsciiStringsAreTaggedPointers) {
     EXPECT_EQ(call("_probe_short_strings_are_tagged"), 0xfff);
 }
 
+TEST_F(DarwinFoundation, CfPropertyListsRoundTripInBinaryAndXml) {
+    EXPECT_EQ(call("_probe_cf_property_list_round_trip"), 0xf);
+}
+
+TEST_F(DarwinFoundation, CfRunLoopObserversSeeEveryActivityAndHandlerTimersFire) {
+    // Entry, BeforeTimers, BeforeSources, BeforeWaiting, AfterWaiting, Exit.
+    EXPECT_EQ(call("_probe_cf_run_loop_observer"), 0x200 | 0x100 | 0xe7);
+}
+
+TEST_F(DarwinFoundation, CfSocketDeliversDataOnTheRunLoopAndClosesOnInvalidate) {
+    EXPECT_EQ(call("_probe_cf_socket_data"), 7);
+}
+
+TEST_F(DarwinFoundation, CfAttributedStringKeepsRunsAndMergesNeighbours) {
+    EXPECT_EQ(call("_probe_cf_attributed_string_runs"), 11 + 100 + 1000 + 10000);
+}
+
 TEST_F(DarwinFoundation, CfCreateFunctionsAutoreleaseNothing) {
     EXPECT_EQ(call("_probe_cf_create_autoreleases_nothing"), 0);
 }

@@ -9,6 +9,7 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -44,6 +45,7 @@ struct SourceState {
     std::int64_t order = 0;
     std::atomic<bool> signaled{false};
     bool valid = true;
+    Id loop = nullptr;  // the loop it was last added to, not retained
 };
 
 SourceState& source_of(Id self) { return *state<SourceState>(self); }
@@ -66,6 +68,7 @@ struct TimerState {
     Sel selector = nullptr;
     Id user_info = nullptr;
     const void* block = nullptr;
+    int wake = -1;
 };
 
 TimerState& timer_of(Id self) { return *state<TimerState>(self); }
@@ -101,15 +104,65 @@ void timer_dealloc(Id self, Sel) {
     objc::instance_dispose(self);
 }
 
+struct ObserverContext {
+    std::int64_t version;
+    void* info;
+    const void* (*retain)(const void*);
+    void (*release)(const void*);
+    void* copy_description;
+};
+
+struct ObserverState {
+    std::uint64_t activities = 0;
+    bool repeats = false;
+    std::int64_t order = 0;
+    void (*callout)(Id observer, std::uint64_t activity, void* info) = nullptr;
+    ObserverContext context{};
+    std::atomic<bool> valid{true};
+};
+
+ObserverState& observer_of(Id self) { return *state<ObserverState>(self); }
+
+void observer_dealloc(Id self, Sel) {
+    if (auto* o = state<ObserverState>(self)) {
+        if (o->context.release != nullptr) o->context.release(o->context.info);
+        delete o;
+    }
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
+
+enum Activity : std::uint64_t {
+    kEntry = 1,
+    kBeforeTimers = 2,
+    kBeforeSources = 4,
+    kBeforeWaiting = 32,
+    kAfterWaiting = 64,
+    kExit = 128,
+};
+
+// Once set, a hook stays: only Studio's imports set them.
+enum Hook : std::uint32_t {
+    kHasObservers = 1,
+    kTracksWaiting = 2,
+    kHasRetired = 4,
+};
+
 // ---- Loops.
 
 struct LoopState {
     int wake = -1;
     bool is_main = false;
     std::atomic<bool> stop{false};
+    std::atomic<bool> waiting{false};
+    std::atomic<int> observer_count{0};
+    std::atomic<std::uint32_t> hooks{0};
     std::mutex lock;
     std::vector<Id> sources;
     std::vector<Id> timers;
+    std::vector<Id> observers;
+    // Released only at the start of a turn: a turn in progress may still call them.
+    std::vector<Id> retired;
 };
 
 LoopState& loop_of(Id self) { return *state<LoopState>(self); }
@@ -155,6 +208,8 @@ void loop_dealloc(Id self, Sel) {
     if (auto* l = state<LoopState>(self)) {
         for (Id s : l->sources) objc::release(s);
         for (Id t : l->timers) objc::release(t);
+        for (Id o : l->observers) objc::release(o);
+        for (Id s : l->retired) objc::release(s);
         if (l->wake >= 0) close(l->wake);
         delete l;
     }
@@ -177,6 +232,35 @@ void fire_timer(Id timer) {
     if (!t.valid) timer_release_refs(t);
 }
 
+// With no observers this is one relaxed load, so the main loop pays nothing.
+void notify(LoopState& l, std::uint64_t activity) {
+    if (l.observer_count.load(std::memory_order_relaxed) == 0) return;
+    std::vector<Id> observers;
+    {
+        const std::lock_guard guard(l.lock);
+        observers = l.observers;
+        for (Id o : observers) objc::retain(o);
+    }
+    for (Id observer : observers) {
+        ObserverState& o = observer_of(observer);
+        if ((o.activities & activity) == 0 || !o.valid.load(std::memory_order_acquire)) continue;
+        if (!o.repeats) o.valid.store(false, std::memory_order_release);
+        o.callout(observer, activity, o.context.info);
+    }
+    std::vector<Id> dropped;
+    {
+        const std::lock_guard guard(l.lock);
+        std::erase_if(l.observers, [&](Id o) {
+            if (observer_of(o).valid.load(std::memory_order_acquire)) return false;
+            dropped.push_back(o);
+            return true;
+        });
+        l.observer_count.store(static_cast<int>(l.observers.size()), std::memory_order_relaxed);
+    }
+    for (Id o : observers) objc::release(o);
+    for (Id o : dropped) objc::release(o);
+}
+
 }  // namespace
 
 void runloop_add_source(Id loop, Id source) {
@@ -186,9 +270,104 @@ void runloop_add_source(Id loop, Id source) {
         l.sources.push_back(objc::retain(source));
     }
     SourceState& s = source_of(source);
+    s.loop = loop;
     if (s.context.schedule != nullptr)
         s.context.schedule(s.context.info, loop, constant_string("kCFRunLoopDefaultMode"));
     wake_fd(l.wake);
+}
+
+void runloop_remove_source(Id loop, Id source) {
+    LoopState& l = loop_of(loop);
+    {
+        const std::lock_guard guard(l.lock);
+        const auto it = std::find(l.sources.begin(), l.sources.end(), source);
+        if (it == l.sources.end()) return;
+        l.sources.erase(it);
+        l.retired.push_back(source);
+        l.hooks.fetch_or(kHasRetired, std::memory_order_relaxed);
+    }
+    SourceState& s = source_of(source);
+    if (s.loop == loop) s.loop = nullptr;
+    if (s.context.cancel != nullptr) s.context.cancel(s.context.info, loop, constant_string("kCFRunLoopDefaultMode"));
+}
+
+void runloop_source_invalidate(Id source) {
+    SourceState& s = source_of(source);
+    s.valid = false;
+    if (Id loop = s.loop) runloop_remove_source(loop, source);
+}
+
+bool runloop_source_is_valid(Id source) { return source_of(source).valid; }
+
+Id runloop_observer_create(std::uint64_t activities, bool repeats, std::int64_t order, void* callout,
+                           const void* context) {
+    Id self = make_instance(objc::class_named("__NSCFRunLoopObserver"));
+    auto* o = new ObserverState;
+    o->activities = activities;
+    o->repeats = repeats;
+    o->order = order;
+    o->callout = reinterpret_cast<decltype(o->callout)>(callout);
+    if (context != nullptr) o->context = *static_cast<const ObserverContext*>(context);
+    if (o->context.retain != nullptr) o->context.info = const_cast<void*>(o->context.retain(o->context.info));
+    state_slot(self) = o;
+    return self;
+}
+
+void runloop_add_observer(Id loop, Id observer) {
+    ObserverState& o = observer_of(observer);
+    if (!o.valid.load(std::memory_order_acquire)) return;
+    LoopState& l = loop_of(loop);
+    const std::lock_guard guard(l.lock);
+    if (std::find(l.observers.begin(), l.observers.end(), observer) != l.observers.end()) return;
+    const auto at = std::upper_bound(l.observers.begin(), l.observers.end(), o.order,
+                                     [](std::int64_t order, Id other) { return order < observer_of(other).order; });
+    l.observers.insert(at, objc::retain(observer));
+    l.observer_count.store(static_cast<int>(l.observers.size()), std::memory_order_relaxed);
+    l.hooks.fetch_or(kHasObservers, std::memory_order_relaxed);
+    if (l.wake >= 0) {
+        const std::uint64_t one = 1;
+        [[maybe_unused]] const ssize_t written = write(l.wake, &one, sizeof one);
+    }
+}
+
+bool runloop_contains_observer(Id loop, Id observer) {
+    LoopState& l = loop_of(loop);
+    const std::lock_guard guard(l.lock);
+    return observer_of(observer).valid.load(std::memory_order_acquire) &&
+           std::find(l.observers.begin(), l.observers.end(), observer) != l.observers.end();
+}
+
+void runloop_observer_invalidate(Id observer) { observer_of(observer).valid.store(false, std::memory_order_release); }
+
+// The flag is kept only once someone asks, so the first answer is false.
+bool runloop_is_waiting(Id loop) {
+    LoopState& l = loop_of(loop);
+    l.hooks.fetch_or(kTracksWaiting, std::memory_order_relaxed);
+    return l.waiting.load(std::memory_order_relaxed);
+}
+
+Id runloop_timer_create(double fire_in, double interval, const void* block) {
+    Id timer = timer_make(objc::class_named("NSTimer"), interval, nullptr, nullptr, nullptr, interval > 0, block);
+    timer_of(timer).fire_at = now_seconds() + fire_in;
+    return timer;
+}
+
+void runloop_add_timer(Id loop, Id timer) {
+    LoopState& l = loop_of(loop);
+    {
+        const std::lock_guard guard(l.lock);
+        if (std::find(l.timers.begin(), l.timers.end(), timer) != l.timers.end()) return;
+        l.timers.push_back(objc::retain(timer));
+    }
+    timer_of(timer).wake = l.wake;
+    wake_fd(l.wake);
+}
+
+void runloop_timer_set_next(Id timer, double fire_in) {
+    TimerState& t = timer_of(timer);
+    if (!t.valid) return;
+    t.fire_at = now_seconds() + fire_in;
+    if (t.wake >= 0) wake_fd(t.wake);
 }
 
 void runloop_signal_source(Id source) { source_of(source).signaled = true; }
@@ -214,10 +393,21 @@ double runloop_next_wait(Id loop) {
 
 bool runloop_wait(Id loop, double seconds) {
     if (seconds <= 0) return false;
+    LoopState& l = loop_of(loop);
+    const bool hooked = l.hooks.load(std::memory_order_relaxed) != 0;
+    if (hooked) {
+        notify(l, kBeforeWaiting);
+        l.waiting.store(true, std::memory_order_relaxed);
+    }
     const auto ns = static_cast<long>(seconds * 1e9);
     const timespec timeout{ns / 1'000'000'000, ns % 1'000'000'000};
-    pollfd fd{loop_of(loop).wake, POLLIN, 0};
-    return ppoll(&fd, 1, &timeout, nullptr) > 0;
+    pollfd fd{l.wake, POLLIN, 0};
+    const bool woken = ppoll(&fd, 1, &timeout, nullptr) > 0;
+    if (hooked) {
+        l.waiting.store(false, std::memory_order_relaxed);
+        notify(l, kAfterWaiting);
+    }
+    return woken;
 }
 
 Id runloop_current() { return current_loop(); }
@@ -233,11 +423,16 @@ Id runloop_source_create(std::int64_t order, const void* context) {
     return self;
 }
 
-// Returns kCFRunLoopRunFinished 1, Stopped 2, TimedOut 3 or HandledSource 4.
-int runloop_run(Id loop, double seconds, bool return_after_source) {
-    LoopState& l = loop_of(loop);
-    const double deadline = now_seconds() + seconds;
-    l.stop = false;
+namespace {
+
+// Hooked adds the observer callouts, the waiting flag and the retired drain;
+// a loop without hooks, like the Player's, runs only the plain turns.
+template <bool kHooked>
+int run_turns(LoopState& l, double deadline, bool return_after_source) {
+    const auto leave = [&l](int result) {
+        if constexpr (kHooked) notify(l, kExit);
+        return result;
+    };
     for (;;) {
         if (l.is_main) {
             std::uint64_t woken;
@@ -245,7 +440,7 @@ int runloop_run(Id loop, double seconds, bool return_after_source) {
         }
         void* pool = objc::pool_push();
         bool handled = false;
-        std::vector<Id> timers, sources;
+        std::vector<Id> timers, sources, retired;
         {
             const std::lock_guard guard(l.lock);
             std::erase_if(l.timers, [](Id t) {
@@ -255,6 +450,11 @@ int runloop_run(Id loop, double seconds, bool return_after_source) {
             });
             timers = l.timers;
             sources = l.sources;
+            if constexpr (kHooked) retired.swap(l.retired);
+        }
+        if constexpr (kHooked) {
+            for (Id source : retired) objc::release(source);
+            notify(l, kBeforeTimers);
         }
         const double now = now_seconds();
         for (Id timer : timers) {
@@ -273,6 +473,7 @@ int runloop_run(Id loop, double seconds, bool return_after_source) {
                 fire_timer(timer);
             }
         }
+        if constexpr (kHooked) notify(l, kBeforeSources);
         for (Id source : sources) {
             SourceState& s = source_of(source);
             if (s.valid && s.signaled.exchange(false) && s.context.perform != nullptr) {
@@ -287,20 +488,44 @@ int runloop_run(Id loop, double seconds, bool return_after_source) {
             if (drain_main_queue(std::chrono::milliseconds(0))) handled = true;
         }
         objc::pool_pop(pool);
-        if (handled && return_after_source) return 4;
-        if (l.stop) return 2;
-        if (now_seconds() >= deadline) return 3;
-        if (!l.is_main && timers.empty() && sources.empty()) return 1;
+        if (handled && return_after_source) return leave(4);
+        if (l.stop) return leave(2);
+        if (now_seconds() >= deadline) return leave(3);
+        if (!l.is_main && timers.empty() && sources.empty()) return leave(1);
 
         double wait = deadline - now_seconds();
         for (Id timer : timers) {
             if (timer_of(timer).valid) wait = std::min(wait, timer_of(timer).fire_at - now_seconds());
         }
         pollfd fd{l.wake, POLLIN, 0};
+        if constexpr (kHooked) {
+            if (wait > 0) notify(l, kBeforeWaiting);
+            l.waiting.store(true, std::memory_order_relaxed);
+        }
         poll(&fd, 1, wait <= 0 ? 0 : static_cast<int>(std::min(wait * 1000 + 1, 2e9)));
+        if constexpr (kHooked) {
+            l.waiting.store(false, std::memory_order_relaxed);
+            if (wait > 0) notify(l, kAfterWaiting);
+        }
         std::uint64_t drained;
         [[maybe_unused]] const ssize_t got = read(l.wake, &drained, sizeof drained);
+        // An observer added from another thread wakes the loop; it joins from the next turn.
+        if constexpr (!kHooked) {
+            if (l.hooks.load(std::memory_order_relaxed) != 0) return run_turns<true>(l, deadline, return_after_source);
+        }
     }
+}
+
+}  // namespace
+
+// Returns kCFRunLoopRunFinished 1, Stopped 2, TimedOut 3 or HandledSource 4.
+int runloop_run(Id loop, double seconds, bool return_after_source) {
+    LoopState& l = loop_of(loop);
+    const double deadline = now_seconds() + seconds;
+    l.stop = false;
+    if (l.hooks.load(std::memory_order_relaxed) == 0) return run_turns<false>(l, deadline, return_after_source);
+    notify(l, kEntry);
+    return run_turns<true>(l, deadline, return_after_source);
 }
 
 namespace {
@@ -310,14 +535,7 @@ namespace {
 Id loop_current(Class, Sel) { return current_loop(); }
 Id loop_main(Class, Sel) { return main_loop(); }
 Id loop_self(Id self, Sel) { return self; }
-void loop_add_timer(Id self, Sel, Id timer, Id) {
-    LoopState& l = loop_of(self);
-    {
-        const std::lock_guard guard(l.lock);
-        l.timers.push_back(objc::retain(timer));
-    }
-    wake_fd(l.wake);
-}
+void loop_add_timer(Id self, Sel, Id timer, Id) { runloop_add_timer(self, timer); }
 void loop_add_port(Id, Sel, Id, Id) {}
 double seconds_until(Id date) { return date == nullptr ? 1e9 : msg<double>(date, "timeIntervalSinceNow"); }
 bool loop_run_mode(Id self, Sel, Id, Id date) {
@@ -383,6 +601,7 @@ void define_runloop() {
         .method("dealloc", timer_dealloc)
         .finish();
     Builder("__NSCFRunLoopSource", root).ivar("_impl").method("dealloc", source_dealloc).finish();
+    Builder("__NSCFRunLoopObserver", root).ivar("_impl").method("dealloc", observer_dealloc).finish();
 }
 
 }  // namespace nightcap::darwin::fnd

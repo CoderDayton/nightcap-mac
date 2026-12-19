@@ -56,5 +56,9 @@ void register_unix_extras(loader::HostLibrary& library);
 void register_atomic(loader::HostLibrary& library);
 void register_common_crypto(loader::HostLibrary& library);
 void register_sysv_ipc(loader::HostLibrary& library);
+void register_cf_socket(loader::HostLibrary& library);
+void register_cf_property_list(loader::HostLibrary& library);
+void register_cf_attributed_string(loader::HostLibrary& library);
+void register_cf_volumes(loader::HostLibrary& library);
 
 }

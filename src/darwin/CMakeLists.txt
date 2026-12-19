@@ -33,6 +33,7 @@ add_library(nightcap_darwin STATIC
   libsystem/memory_report.cc
   libsystem/misc.cc
   libsystem/net.cc
+  libsystem/sockaddr.h
   libsystem/open_flags.h
   libsystem/resource.cc
   libsystem/signal.cc
@@ -75,6 +76,10 @@ add_library(nightcap_darwin STATIC
   objc/objc_object.cc
   objc/objc_runtime.h
   foundation/corefoundation.cc
+  foundation/cf_attributed_string.cc
+  foundation/cf_plist.cc
+  foundation/cf_socket.cc
+  foundation/cf_volumes.cc
   foundation/coreservices.cc
   foundation/foundation.cc
   foundation/fsevents.cc
@@ -254,6 +259,7 @@ set(_unwind_through
   foundation/security.cc foundation/systemconfiguration.cc foundation/coreservices.cc foundation/fsevents.cc
   foundation/fnd_missing.cc foundation/foundation.cc foundation/corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_date_formatter.cc foundation/fnd_kvo.cc foundation/fnd_gamecontroller.cc foundation/fnd_coreml.cc foundation/fnd_capture.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
+  foundation/cf_attributed_string.cc foundation/cf_plist.cc foundation/cf_socket.cc foundation/cf_volumes.cc
   foundation/fnd_dictionary.cc foundation/fnd_extra.cc foundation/fnd_string.cc
   foundation/fnd_string_methods.cc foundation/fnd_system.cc foundation/fnd_value.cc)
 set_source_files_properties(${_unwind_through} PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fasynchronous-unwind-tables")

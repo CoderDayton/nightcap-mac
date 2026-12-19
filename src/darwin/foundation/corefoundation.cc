@@ -73,6 +73,8 @@ Id false_object() { return boolean_object(false); }
 
 // ---- Type identity.
 
+Class g_raw_array_class = nullptr;
+
 unsigned long type_of(Id object) {
     if (object == nullptr) return kTypeOther;
     if (object == true_object() || object == false_object()) return kTypeBoolean;
@@ -82,6 +84,7 @@ unsigned long type_of(Id object) {
     } kinds[] = {
         {g_classes.string, kTypeString},
         {g_classes.array, kTypeArray},
+        {g_raw_array_class, kTypeArray},
         {g_classes.dictionary, kTypeDictionary},
         {g_classes.set, kTypeSet},
         {g_classes.data, kTypeData},
@@ -111,6 +114,19 @@ void cf_release(Id object) {
 }
 unsigned long cf_type_id(Id object) { return type_of(object); }
 std::uint64_t cf_hash(Id object) { return object != nullptr ? msg<std::uint64_t>(object, "hash") : 0; }
+bool cf_equal(Id a, Id b) { return equal(a, b); }
+Id cf_copy_description(Id object) { return object == nullptr ? nullptr : owned(msg(object, "description")); }
+Id cf_copy_type_description(unsigned long type) {
+    static const std::map<unsigned long, const char*> names{
+        {kTypeNull, "CFNull"},        {kTypeString, "CFString"},   {kTypeDictionary, "CFDictionary"},
+        {kTypeArray, "CFArray"},      {kTypeSet, "CFSet"},         {kTypeData, "CFData"},
+        {kTypeNumber, "CFNumber"},    {kTypeBoolean, "CFBoolean"}, {kTypeDate, "CFDate"},
+        {kTypeUuid, "CFUUID"},        {kTypeBag, "CFBag"},         {kTypeBundle, "CFBundle"},
+        {kTypeRunLoop, "CFRunLoop"},  {kTypeUrl, "CFURL"},         {kTypeSource, "CFRunLoopSource"},
+        {kTypeTimeZone, "CFTimeZone"}};
+    const auto name = names.find(type);
+    return name == names.end() ? nullptr : new_string_utf8(name->second);
+}
 
 // ---- Strings.
 
@@ -481,6 +497,18 @@ void cf_dictionary_add(Id dictionary, Id key, Id value) {
     if (!cf_dictionary_contains(dictionary, key)) cf_dictionary_set(dictionary, key, value);
 }
 
+// Keys and values in the same order, as many as CFDictionaryGetCount says.
+void cf_dictionary_keys_values(Id dictionary, Id* keys, Id* values) {
+    const auto* all = array_items(msg(dictionary, "allKeys"));
+    if (all == nullptr) return;
+    std::size_t i = 0;
+    for (Id key : *all) {
+        if (keys != nullptr) keys[i] = key;
+        if (values != nullptr) values[i] = msg(dictionary, "objectForKey:", key);
+        ++i;
+    }
+}
+
 CFIndex cf_set_count(Id set) { return static_cast<CFIndex>(msg<std::uint64_t>(set, "count")); }
 void cf_set_values(Id set, Id* out) {
     const auto* items = array_items(msg(set, "allObjects"));
@@ -491,6 +519,11 @@ void cf_set_values(Id set, Id* out) {
 
 Id cf_data_create(void*, const void* bytes, CFIndex length) {
     return owned_new(cmsg(g_classes.data, "dataWithBytes:length:", bytes, static_cast<std::uint64_t>(length)));
+}
+Id cf_data_create_no_copy(void*, const void* bytes, CFIndex length, void* deallocator) {
+    Id data = cf_data_create(nullptr, bytes, length);
+    release_handed_buffer(deallocator, bytes);
+    return data;
 }
 Id cf_data_create_copy(void*, Id data) { return data == nullptr ? nullptr : msg(data, "copy"); }
 const std::uint8_t* cf_data_bytes(Id data) { return msg<const std::uint8_t*>(data, "bytes"); }
@@ -581,6 +614,19 @@ Id cf_uuid_constant(void*, std::uint8_t b0, std::uint8_t b1, std::uint8_t b2, st
     Id& slot = cache[key];
     if (slot == nullptr) slot = msg(cmsg(g_classes.uuid, "alloc"), "initWithUUIDBytes:", bytes);
     return slot;
+}
+
+// CFUUIDBytes: sixteen bytes, passed and returned in two registers.
+struct UuidBytes {
+    std::uint8_t bytes[16];
+};
+Id cf_uuid_from_bytes(void*, UuidBytes bytes) {
+    return msg(cmsg(g_classes.uuid, "alloc"), "initWithUUIDBytes:", bytes.bytes);
+}
+UuidBytes cf_uuid_bytes(Id uuid) {
+    UuidBytes out{};
+    if (uuid != nullptr) msg<void>(uuid, "getUUIDBytes:", out.bytes);
+    return out;
 }
 
 // ---- URLs, bundles, preferences, locale, time zone.
@@ -911,6 +957,27 @@ Id cf_run_loop_source_create(void*, CFIndex order, const void* context) {
 }
 void cf_run_loop_add_source(Id loop, Id source, Id) { runloop_add_source(loop, source); }
 void cf_run_loop_source_signal(Id source) { runloop_signal_source(source); }
+void cf_run_loop_remove_source(Id loop, Id source, Id) { runloop_remove_source(loop, source); }
+void cf_run_loop_source_invalidate(Id source) { runloop_source_invalidate(source); }
+bool cf_run_loop_is_waiting(Id loop) { return runloop_is_waiting(loop); }
+
+Id cf_run_loop_observer_create(void*, std::uint64_t activities, bool repeats, CFIndex order, void* callout,
+                               const void* context) {
+    return runloop_observer_create(activities, repeats, order, callout, context);
+}
+void cf_run_loop_add_observer(Id loop, Id observer, Id) { runloop_add_observer(loop, observer); }
+bool cf_run_loop_contains_observer(Id loop, Id observer, Id) { return runloop_contains_observer(loop, observer); }
+void cf_run_loop_observer_invalidate(Id observer) { runloop_observer_invalidate(observer); }
+
+double cf_absolute_now();
+Id cf_run_loop_timer_with_handler(void*, double fire_date, double interval, std::uint64_t, CFIndex, const void* block) {
+    return runloop_timer_create(fire_date - cf_absolute_now(), interval, block);
+}
+void cf_run_loop_add_timer(Id loop, Id timer, Id) { runloop_add_timer(loop, timer); }
+void cf_run_loop_timer_invalidate(Id timer) { msg<void>(timer, "invalidate"); }
+void cf_run_loop_timer_set_next(Id timer, double fire_date) {
+    runloop_timer_set_next(timer, fire_date - cf_absolute_now());
+}
 
 // ---- Constants.
 
@@ -928,6 +995,63 @@ void callback_release(void*, Id value) { cf_release(value); }
 Id callback_describe(Id value) { return msg(value, "description"); }
 bool callback_equal(Id a, Id b) { return equal(a, b); }
 std::uint64_t callback_hash(Id value) { return cf_hash(value); }
+
+// An array made with other callbacks holds plain pointers, which an
+// NSMutableArray would try to retain.
+struct ArrayCallbacks {
+    CFIndex version;
+    const void* (*retain)(const void* allocator, const void* value);
+    void (*release)(const void* allocator, const void* value);
+    void* describe;
+    void* equal;
+};
+
+struct RawArray {
+    ArrayCallbacks callbacks{};
+    std::vector<const void*> items;
+};
+
+std::uint64_t raw_array_count(Id self, objc::Sel) { return state<RawArray>(self)->items.size(); }
+const void* raw_array_at(Id self, objc::Sel, std::uint64_t index) {
+    const auto& items = state<RawArray>(self)->items;
+    return index < items.size() ? items[index] : nullptr;
+}
+void raw_array_add(Id self, objc::Sel, const void* value) {
+    auto* array = state<RawArray>(self);
+    array->items.push_back(array->callbacks.retain != nullptr ? array->callbacks.retain(nullptr, value) : value);
+}
+void raw_array_dealloc(Id self, objc::Sel) {
+    if (auto* array = state<RawArray>(self)) {
+        if (array->callbacks.release != nullptr) {
+            for (const void* value : array->items) array->callbacks.release(nullptr, value);
+        }
+        delete array;
+    }
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
+
+Id cf_array_create_mutable(void*, CFIndex, const ArrayCallbacks* callbacks) {
+    if (callbacks != nullptr &&
+        reinterpret_cast<const void*>(callbacks->retain) == reinterpret_cast<const void*>(&callback_retain))
+        return msg(cmsg(g_classes.mutable_array, "alloc"), "init");
+    static std::once_flag once;
+    std::call_once(once, [] {
+        g_raw_array_class = Builder("__NSCFArray", &objc::g_nsobject_class)
+                                .ivar("_impl")
+                                .method("count", raw_array_count)
+                                .method("objectAtIndex:", raw_array_at)
+                                .method("addObject:", raw_array_add)
+                                .method("dealloc", raw_array_dealloc)
+                                .finish();
+    });
+    Id array = make_instance(g_raw_array_class);
+    auto* raw = new RawArray;
+    if (callbacks != nullptr) raw->callbacks = *callbacks;
+    state_slot(array) = raw;
+    return array;
+}
+void cf_array_append(Id array, const void* value) { msg<void>(array, "addObject:", value); }
 
 Callbacks g_type_callbacks;
 void* g_allocator_default = &g_type_callbacks;
@@ -1018,6 +1142,7 @@ loader::HostLibrary make_corefoundation() {
              {"_kCFBundleVersionKey", "CFBundleVersion"},
              {"_kCFRunLoopDefaultMode", "kCFRunLoopDefaultMode"},
              {"_NSRunLoopCommonModes", "kCFRunLoopCommonModes"},
+             {"_kCFRunLoopCommonModes", "kCFRunLoopCommonModes"},
              {"_NSLocaleCountryCode", "kCFLocaleCountryCodeKey"},
              {"_kCFLocaleDecimalSeparator", "kCFLocaleDecimalSeparatorKey"},
              {"_kCFLocaleGroupingSeparator", "kCFLocaleGroupingSeparatorKey"},
@@ -1062,6 +1187,9 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFGetTypeID", &cf_type_id);
     define(library, "_CFHash", &cf_hash);
     define(library, "_CFAllocatorCreate", &cf_allocator_create);
+    define(library, "_CFEqual", &cf_equal);
+    define(library, "_CFCopyDescription", &cf_copy_description);
+    define(library, "_CFCopyTypeIDDescription", &cf_copy_type_description);
 
     define(library, "_CFStringCreateWithCString", &cf_string_with_cstring);
     define(library, "_CFStringCreateWithBytes", &cf_string_with_bytes);
@@ -1095,6 +1223,9 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFArrayGetCount", &cf_array_count);
     define(library, "_CFArrayGetValueAtIndex", &cf_array_value_at);
     define(library, "_CFArrayApplyFunction", &cf_array_apply);
+    define(library, "_CFArrayCreateMutable", &cf_array_create_mutable);
+    define(library, "_CFArrayAppendValue", &cf_array_append);
+    define(library, "_CFDictionaryGetKeysAndValues", &cf_dictionary_keys_values);
     define(library, "_CFDictionaryCreate", &cf_dictionary_create);
     define(library, "_CFDictionaryCreateMutable", &cf_dictionary_create_mutable);
     define(library, "_CFDictionaryGetCount", &cf_dictionary_count);
@@ -1108,6 +1239,7 @@ loader::HostLibrary make_corefoundation() {
 
     define(library, "_CFDataCreate", &cf_data_create);
     define(library, "_CFDataCreateCopy", &cf_data_create_copy);
+    define(library, "_CFDataCreateWithBytesNoCopy", &cf_data_create_no_copy);
     define(library, "_CFDataGetBytePtr", &cf_data_bytes);
     define(library, "_CFDataGetLength", &cf_data_length);
     define(library, "_CFNumberCreate", &cf_number_create);
@@ -1116,6 +1248,8 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFUUIDCreate", &cf_uuid_create);
     define(library, "_CFUUIDCreateString", &cf_uuid_string);
     define(library, "_CFUUIDGetConstantUUIDWithBytes", &cf_uuid_constant);
+    define(library, "_CFUUIDCreateFromUUIDBytes", &cf_uuid_from_bytes);
+    define(library, "_CFUUIDGetUUIDBytes", &cf_uuid_bytes);
 
     using Getter = unsigned long (*)();
     define<unsigned long()>(library, "_CFStringGetTypeID", static_cast<Getter>([] { return +kTypeString; }));
@@ -1203,6 +1337,22 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFRunLoopSourceCreate", &cf_run_loop_source_create);
     define(library, "_CFRunLoopAddSource", &cf_run_loop_add_source);
     define(library, "_CFRunLoopSourceSignal", &cf_run_loop_source_signal);
+    define(library, "_CFRunLoopRemoveSource", &cf_run_loop_remove_source);
+    define(library, "_CFRunLoopSourceInvalidate", &cf_run_loop_source_invalidate);
+    define(library, "_CFRunLoopIsWaiting", &cf_run_loop_is_waiting);
+    define(library, "_CFRunLoopObserverCreate", &cf_run_loop_observer_create);
+    define(library, "_CFRunLoopAddObserver", &cf_run_loop_add_observer);
+    define(library, "_CFRunLoopContainsObserver", &cf_run_loop_contains_observer);
+    define(library, "_CFRunLoopObserverInvalidate", &cf_run_loop_observer_invalidate);
+    define(library, "_CFRunLoopTimerCreateWithHandler", &cf_run_loop_timer_with_handler);
+    define(library, "_CFRunLoopAddTimer", &cf_run_loop_add_timer);
+    define(library, "_CFRunLoopTimerInvalidate", &cf_run_loop_timer_invalidate);
+    define(library, "_CFRunLoopTimerSetNextFireDate", &cf_run_loop_timer_set_next);
+
+    register_cf_socket(library);
+    register_cf_property_list(library);
+    register_cf_attributed_string(library);
+    register_cf_volumes(library);
     return library;
 }
 

@@ -907,4 +907,162 @@ long probe_relationship(const char* directory, const char* item) {
   return relationship;
 }
 
+extern const void* kCFRunLoopCommonModes;
+extern const void* CFRunLoopGetCurrent(void);
+extern double CFAbsoluteTimeGetCurrent(void);
+extern signed char CFEqual(CFTypeRef, CFTypeRef);
+extern CFTypeRef CFArrayCreateMutable(const void*, CFIndex, const void*);
+extern void CFArrayAppendValue(CFTypeRef, const void*);
+extern CFIndex CFDataGetLength(CFTypeRef);
+extern const unsigned char* CFDataGetBytePtr(CFTypeRef);
+extern CFTypeRef CFPropertyListCreateData(const void*, CFTypeRef, CFIndex, unsigned long, CFTypeRef*);
+extern CFTypeRef CFPropertyListCreateWithData(const void*, CFTypeRef, unsigned long, CFIndex*, CFTypeRef*);
+
+// Bit 0/1: binary and XML come back equal; bit 2/3: each reports its format.
+int probe_cf_property_list_round_trip(void) {
+    CFTypeRef key = CFStringCreateWithCString(0, "n", 0x0600), wide_key = CFStringCreateWithCString(0, "w", 0x0600);
+    CFTypeRef wide = CFStringCreateWithCString(0, "h\xc3\xa9llo & <x>", 0x08000100);
+    long big = 1L << 40;
+    CFTypeRef n = CFNumberCreate(0, 4, &big);
+    CFTypeRef items = CFArrayCreateMutable(0, 0, &kCFTypeArrayCallBacks);
+    CFArrayAppendValue(items, wide);
+    CFArrayAppendValue(items, n);
+    CFTypeRef dict = CFDictionaryCreateMutable(0, 0, 0, 0);
+    CFDictionarySetValue(dict, key, items);
+    CFDictionarySetValue(dict, wide_key, wide);
+    int result = 0;
+    const CFIndex formats[2] = {200, 100};
+    for (int i = 0; i < 2; ++i) {
+        CFTypeRef data = CFPropertyListCreateData(0, dict, formats[i], 0, 0);
+        CFIndex format = 0;
+        CFTypeRef back = data != 0 ? CFPropertyListCreateWithData(0, data, 0, &format, 0) : 0;
+        if (back != 0 && CFEqual(back, dict)) result |= 1 << i;
+        if (format == formats[i]) result |= 4 << i;
+        if (back != 0) CFRelease(back);
+        if (data != 0) CFRelease(data);
+    }
+    CFRelease(dict);
+    CFRelease(items);
+    CFRelease(n);
+    CFRelease(wide);
+    CFRelease(wide_key);
+    CFRelease(key);
+    return result;
+}
+
+typedef struct {
+    CFIndex version;
+    void* info;
+    const void* retain;
+    const void* release;
+    const void* copy_description;
+} CFContext;
+
+extern CFTypeRef CFRunLoopObserverCreate(const void*, unsigned long, signed char, CFIndex,
+                                         void (*)(CFTypeRef, unsigned long, void*), CFContext*);
+extern void CFRunLoopAddObserver(const void*, CFTypeRef, const void*);
+extern signed char CFRunLoopContainsObserver(const void*, CFTypeRef, const void*);
+extern void CFRunLoopObserverInvalidate(CFTypeRef);
+extern CFTypeRef CFRunLoopTimerCreateWithHandler(const void*, double, double, unsigned long, CFIndex,
+                                                 void (^)(CFTypeRef));
+extern void CFRunLoopAddTimer(const void*, CFTypeRef, const void*);
+
+static void note_activity(CFTypeRef observer, unsigned long activity, void* info) {
+    (void)observer;
+    *(unsigned long*)info |= activity;
+}
+
+// Activities seen in one run, plus 0x100 when the timer fired and 0x200 when
+// the invalidated observer left the loop.
+int probe_cf_run_loop_observer(void) {
+    unsigned long seen = 0;
+    CFContext context = {0, &seen, 0, 0, 0};
+    CFTypeRef observer = CFRunLoopObserverCreate(0, 0x0fffffff, 1, 0, note_activity, &context);
+    const void* loop = CFRunLoopGetCurrent();
+    CFRunLoopAddObserver(loop, observer, kCFRunLoopCommonModes);
+    __block int fired = 0;
+    CFTypeRef timer = CFRunLoopTimerCreateWithHandler(0, CFAbsoluteTimeGetCurrent() + 0.005, 0, 0, 0,
+                                                      ^(CFTypeRef t) {
+                                                          (void)t;
+                                                          fired = 1;
+                                                      });
+    CFRunLoopAddTimer(loop, timer, kCFRunLoopCommonModes);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 0);
+    CFRunLoopObserverInvalidate(observer);
+    int result = (int)seen | (fired ? 0x100 : 0) | (CFRunLoopContainsObserver(loop, observer, kCFRunLoopCommonModes) ? 0 : 0x200);
+    CFRelease(timer);
+    CFRelease(observer);
+    return result;
+}
+
+extern int socketpair(int, int, int, int*);
+extern long write(int, const void*, unsigned long);
+extern int close(int);
+extern CFTypeRef CFSocketCreateWithNative(const void*, int, unsigned long,
+                                          void (*)(CFTypeRef, unsigned long, CFTypeRef, const void*, void*),
+                                          CFContext*);
+extern CFTypeRef CFSocketCreateRunLoopSource(const void*, CFTypeRef, CFIndex);
+extern void CFRunLoopAddSource(const void*, CFTypeRef, const void*);
+extern void CFSocketInvalidate(CFTypeRef);
+extern signed char CFSocketIsValid(CFTypeRef);
+
+static void socket_data(CFTypeRef socket, unsigned long type, CFTypeRef address, const void* data, void* info) {
+    (void)socket;
+    (void)address;
+    if (type == 3 && CFDataGetLength(data) == 2 && memcmp(CFDataGetBytePtr(data), "hi", 2) == 0) *(int*)info = 1;
+}
+
+// 1 when the data callback got the bytes, 2 when invalidate took, 4 when it closed the descriptor.
+int probe_cf_socket_data(void) {
+    int fds[2];
+    if (socketpair(1, 1, 0, fds) != 0) return -1;
+    int got = 0;
+    CFContext context = {0, &got, 0, 0, 0};
+    CFTypeRef socket = CFSocketCreateWithNative(0, fds[0], 3, socket_data, &context);
+    CFTypeRef source = CFSocketCreateRunLoopSource(0, socket, 0);
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
+    write(fds[1], "hi", 2);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1.0, 1);
+    CFSocketInvalidate(socket);
+    int result = got | (CFSocketIsValid(socket) ? 0 : 2) | (close(fds[0]) != 0 ? 4 : 0);
+    CFRelease(source);
+    CFRelease(socket);
+    close(fds[1]);
+    return result;
+}
+
+@protocol AttributedProbe
+- (NSUInteger)length;
+- (id)attributesAtIndex:(NSUInteger)index effectiveRange:(NSRange*)range;
+- (NSUInteger)count;
+@end
+
+extern CFTypeRef CFAttributedStringCreateMutable(const void*, CFIndex);
+extern void CFAttributedStringReplaceString(CFTypeRef, CFRange, CFTypeRef);
+extern void CFAttributedStringSetAttribute(CFTypeRef, CFRange, CFTypeRef, CFTypeRef);
+extern void CFAttributedStringRemoveAttribute(CFTypeRef, CFRange, CFTypeRef);
+
+// "hello", key on 1..3, removed from 2, then " world" appended: index 3 is
+// its own one-character run with the key, and 4..10 one run without.
+int probe_cf_attributed_string_runs(void) {
+    CFTypeRef text = CFAttributedStringCreateMutable(0, 0);
+    CFTypeRef hello = CFStringCreateWithCString(0, "hello", 0x0600), world = CFStringCreateWithCString(0, " world", 0x0600);
+    CFTypeRef key = CFStringCreateWithCString(0, "k", 0x0600);
+    CFAttributedStringReplaceString(text, (CFRange){0, 0}, hello);
+    CFAttributedStringSetAttribute(text, (CFRange){1, 3}, key, hello);
+    CFAttributedStringRemoveAttribute(text, (CFRange){2, 1}, key);
+    CFAttributedStringReplaceString(text, (CFRange){5, 0}, world);
+    id<AttributedProbe> probe = (__bridge id)text;
+    NSRange keyed = {0, 0}, plain = {0, 0};
+    int result = (int)[probe length];
+    result += 100 * (int)[[probe attributesAtIndex:3 effectiveRange:&keyed] count];
+    result += 1000 * (keyed.location == 3 && keyed.length == 1);
+    result += 10000 * ([[probe attributesAtIndex:6 effectiveRange:&plain] count] == 0 && plain.location == 4 && plain.length == 7);
+    CFRelease(key);
+    CFRelease(world);
+    CFRelease(hello);
+    CFRelease(text);
+    return result;
+}
+
 int main(void) { return 0; }

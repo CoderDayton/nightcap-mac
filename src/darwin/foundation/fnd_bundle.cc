@@ -25,6 +25,7 @@ namespace {
 struct PlistReader {
     std::string_view text;
     std::size_t at = 0;
+    bool dates = false;  // <date> as NSDate rather than its text
 
     void skip_space() {
         while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at]))) ++at;
@@ -105,6 +106,14 @@ struct PlistReader {
                 if (Id item = value(next)) items.push_back(item);
             }
             return array_from(items);
+        }
+        if (name == "date" && dates) {
+            const std::string stamp = content();
+            close_tag();
+            std::tm tm{};
+            if (::strptime(stamp.c_str(), "%Y-%m-%dT%H:%M:%SZ", &tm) == nullptr) return nullptr;
+            const double since_2001 = static_cast<double>(::timegm(&tm)) - 978307200.0;
+            return cmsg(g_classes.date, "dateWithTimeIntervalSinceReferenceDate:", since_2001);
         }
         if (name == "string" || name == "date") {
             Id out = string_utf8(content());
@@ -314,8 +323,8 @@ Id known_bundles() {
     return list;
 }
 
-Id parse_plist(std::string_view xml) {
-    PlistReader reader{xml};
+Id parse_plist(std::string_view xml, bool dates) {
+    PlistReader reader{xml, 0, dates};
     std::string name = reader.tag();
     while (!name.empty() && name != "plist") name = reader.tag();
     return name.empty() ? nullptr : reader.value(reader.tag());
