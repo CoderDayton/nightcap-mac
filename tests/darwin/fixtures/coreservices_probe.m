@@ -120,6 +120,17 @@ int probe_mime_video_is_movie(void) {
     return mime_conforms("video/mp4", "public.movie") && !mime_conforms("video/mp4", "public.image");
 }
 
+static int is_dynamic(void* type) {
+    return type != 0 && ((signed char (*)(void*, void*))objc_msgSend)(type, sel_registerName("isDynamic")) != 0;
+}
+
+int probe_only_unknown_types_are_dynamic(void) {
+    return is_dynamic(uttype_with("typeWithMIMEType:", "application/x-zzzz")) &&
+           is_dynamic(uttype_with("typeWithFilenameExtension:", "zzzz")) &&
+           !is_dynamic(uttype_with("typeWithMIMEType:", "image/png")) &&
+           !is_dynamic(uttype_with("typeWithIdentifier:", "public.image"));
+}
+
 int probe_unknown_mime_gives_type_that_conforms_to_nothing(void) {
     return uttype_with("typeWithMIMEType:", "application/x-zzzz") != 0 &&
            !mime_conforms("application/x-zzzz", "public.image");

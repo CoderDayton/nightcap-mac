@@ -54,6 +54,8 @@ Id type_extension(Id self, Sel) {
     const std::string extension = uti_preferred_extension(identifier_of(self));
     return extension.empty() ? nullptr : string_utf8(extension);
 }
+// Made-up identifiers (unknown extensions and MIME types) are "dyn." ones.
+bool type_is_dynamic(Id self, Sel) { return identifier_of(self).starts_with("dyn."); }
 bool type_conforms(Id self, Sel, Id other) {
     return other != nullptr && uti_conforms(identifier_of(self), identifier_of(other));
 }
@@ -76,6 +78,7 @@ loader::HostLibrary make_uniformtypeidentifiers() {
                      .method("description", type_identifier)
                      .method("preferredFilenameExtension", type_extension)
                      .method("conformsToType:", type_conforms)
+                     .method("isDynamic", type_is_dynamic)
                      .method("copyWithZone:", type_copy)
                      .method("hash", type_hash)
                      .finish();

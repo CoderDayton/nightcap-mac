@@ -66,6 +66,8 @@ TEST_F(DarwinCoreServices, UnknownMimeTypesGiveATypeThatConformsToNothing) {
     EXPECT_EQ(call("_probe_unknown_mime_gives_type_that_conforms_to_nothing"), 1);
 }
 
+TEST_F(DarwinCoreServices, OnlyUnknownTypesAreDynamic) { EXPECT_EQ(call("_probe_only_unknown_types_are_dynamic"), 1); }
+
 TEST_F(DarwinCoreServices, KeyTranslateTypesUsAnsiCharacters) {
     EXPECT_EQ(call("_probe_translate_letter"), 'a');
     EXPECT_EQ(call("_probe_translate_shifted_letter"), 'A');
