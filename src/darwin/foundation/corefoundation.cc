@@ -1253,7 +1253,8 @@ loader::HostLibrary make_corefoundation() {
              {"_kCFURLVolumeURLKey", "NSURLVolumeURLKey"},
              {"_kCFURLVolumeTotalCapacityKey", "NSURLVolumeTotalCapacityKey"},
              {"_kCFURLVolumeAvailableCapacityKey", "NSURLVolumeAvailableCapacityKey"},
-             {"_NSURLVolumeIdentifierKey", "NSURLVolumeIdentifierKey"}}) {
+             {"_NSURLVolumeIdentifierKey", "NSURLVolumeIdentifierKey"},
+             {"_NSURLContentTypeKey", "NSURLContentTypeKey"}}) {
         cf_constants()[symbol] = constant_string(text);
     }
     for (auto& [symbol, object] : cf_constants()) define(library, symbol, &object);

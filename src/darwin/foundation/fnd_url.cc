@@ -577,10 +577,21 @@ std::string mount_point(std::filesystem::path path, dev_t device) {
     return path.string();
 }
 
+// NSURLContentTypeKey: the UTType for the file's extension, public.folder for directories.
+Id content_type_of(const std::string& path) {
+    Class type = objc::class_named("UTType");
+    if (type == nullptr) return nullptr;
+    if (is_directory_path(path)) return cmsg(type, "typeWithIdentifier:", constant_string("public.folder"));
+    const std::string extension = std::filesystem::path(path).extension().string();
+    if (extension.size() < 2) return cmsg(type, "typeWithIdentifier:", constant_string("public.data"));
+    return cmsg(type, "typeWithFilenameExtension:", string_utf8(extension.substr(1)));
+}
+
 // One key as a Mac answers it for a file; nullptr for a key it has no answer for.
 Id resource_value(const std::string& path, const struct stat& link, const std::string& key) {
     const std::filesystem::path file(path);
     const std::string name = path == "/" ? "/" : file.filename().string();
+    if (key == "NSURLContentTypeKey") return content_type_of(path);
     if (key == "NSURLNameKey" || key == "NSURLLocalizedNameKey") return string_utf8(name);
     if (key == "NSURLIsHiddenKey") return boolean_object(name.size() > 1 && name[0] == '.');
     // A Mac reports a symbolic link as an alias file too.
