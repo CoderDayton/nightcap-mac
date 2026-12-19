@@ -336,6 +336,9 @@ loader::HostLibrary make_security() {
     define(library, "_SecItemAdd", &item_add);
     define(library, "_SecItemCopyMatching", &item_copy_matching);
     define(library, "_SecItemDelete", &item_delete);
+    register_security_x509(library);
+    register_security_tls(library);
+    register_security_system(library);
     return library;
 }
 

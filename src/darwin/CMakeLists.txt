@@ -84,6 +84,10 @@ add_library(nightcap_darwin STATIC
   foundation/foundation.cc
   foundation/fsevents.cc
   foundation/security.cc
+  foundation/security_system.cc
+  foundation/security_tls.cc
+  foundation/security_x509.cc
+  foundation/security_x509.h
   foundation/systemconfiguration.cc
   foundation/fnd.h
   foundation/fnd_array.cc
@@ -205,9 +209,9 @@ target_link_libraries(nightcap_darwin PRIVATE Nightcap::Auth)
 find_package(ZLIB REQUIRED)
 target_link_libraries(nightcap_darwin PRIVATE ZLIB::ZLIB)
 
-# CommonCrypto's CCCrypt.
-find_package(OpenSSL REQUIRED COMPONENTS Crypto)
-target_link_libraries(nightcap_darwin PRIVATE OpenSSL::Crypto)
+# CommonCrypto's CCCrypt; Security's TLS, certificates and trust.
+find_package(OpenSSL REQUIRED COMPONENTS Crypto SSL)
+target_link_libraries(nightcap_darwin PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 
 # CoreText lists and measures the installed fonts through these; without them it has none.
 find_package(Fontconfig QUIET)
@@ -256,7 +260,8 @@ set(_unwind_through
   graphics/opengl.cc graphics/coregraphics.cc coretext/coretext.cc coretext/graphics_font.cc graphics/corevideo.cc graphics/metal.cc graphics/quartzcore.cc
   media/coreaudio.cc media/audiounit.cc media/audioconverter.cc media/coremedia.cc media/videotoolbox.cc
   input/iokit.cc input/forcefeedback.cc webkit/webkit.cc
-  foundation/security.cc foundation/systemconfiguration.cc foundation/coreservices.cc foundation/fsevents.cc
+  foundation/security.cc foundation/security_system.cc foundation/security_tls.cc foundation/security_x509.cc
+  foundation/systemconfiguration.cc foundation/coreservices.cc foundation/fsevents.cc
   foundation/fnd_missing.cc foundation/foundation.cc foundation/corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_date_formatter.cc foundation/fnd_kvo.cc foundation/fnd_gamecontroller.cc foundation/fnd_coreml.cc foundation/fnd_capture.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
   foundation/cf_attributed_string.cc foundation/cf_plist.cc foundation/cf_socket.cc foundation/cf_volumes.cc

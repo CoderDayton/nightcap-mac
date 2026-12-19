@@ -73,8 +73,10 @@ add_executable(darwin_test
   darwin/spawn_test.cc
   darwin/system_test.cc
   darwin/systemconfiguration_test.cc)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 target_link_libraries(darwin_test PRIVATE
   Nightcap::Darwin
+  OpenSSL::Crypto
   Nightcap::CompileOptions
   GTest::gtest_main)
 target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/darwin")
