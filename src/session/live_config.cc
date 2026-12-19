@@ -55,6 +55,7 @@ const LiveKey kLive[] = {
     Field<&Settings::vr, &config::VrSettings::hand_pitch>("vr.hand_pitch"),
     Field<&Settings::vr, &config::VrSettings::world_scale>("vr.world_scale"),
     Field<&Settings::window, &config::WindowSettings::title>("window.title"),
+    Field<&Settings::window, &config::WindowSettings::close_on_leave>("window.close_on_leave"),
     // What presence shows; its on/off switch and app wait for the next start.
     Field<&Settings::discord_rpc, &Discord::show_place_name>("integrations.discord_rpc.show_place_name"),
     Field<&Settings::discord_rpc, &Discord::show_elapsed_time>("integrations.discord_rpc.show_elapsed_time"),

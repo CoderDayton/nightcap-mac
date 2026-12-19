@@ -4,6 +4,10 @@ This file lists Nightcap Mac's releases.
 
 ## 0.2.6 - unreleased
 
+### Game
+
+- **Close when leaving a game:** a new Game > Window setting closes Roblox when you leave a game. Teleports don't count.
+
 ### Install
 
 - **Flatpak starts again:** the Flatpak failed at launch because libyaml was missing. It now ships its own copy.

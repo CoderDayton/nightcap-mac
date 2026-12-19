@@ -191,6 +191,7 @@ struct WindowSettings {
     int height = 720;
     std::string title = "Roblox";
     bool high_dpi = false;
+    bool close_on_leave = false;
 };
 
 struct NetworkSettings {
