@@ -44,7 +44,8 @@ private:
 
 class SdlMouse final : public MouseDevice {
 public:
-    SdlMouse(SDL_Window* window, bool wayland) : window_(window), wayland_(wayland) {}
+    SdlMouse(SDL_Window* window, bool wayland, bool xwayland = false)
+        : window_(window), wayland_(wayland), xwayland_(xwayland) {}
 
     bool Apply(const MouseOrder& order) override;
     MouseSense Sense() override;
@@ -66,6 +67,7 @@ private:
 
     SDL_Window* window_;
     bool wayland_;
+    bool xwayland_;
     bool relative_ = false;
     bool centered_ = false;
     // Relative mode wanted but held off until the last unlock has landed.

@@ -68,7 +68,7 @@ std::uint64_t NowMs();
 // visible cursor still, so it hides it.
 struct GameMouse {
     GameMouse(SDL_Window* window, bool wayland, bool xwayland)
-        : mouse(window, wayland), grab(mouse, GrabClock{&PresentedFrames, &NowMs}, GrabOptions{!xwayland}) {
+        : mouse(window, wayland, xwayland), grab(mouse, GrabClock{&PresentedFrames, &NowMs}, GrabOptions{!xwayland}) {
         if (!wayland && !xwayland) x11.emplace(window);
     }
     SdlMouse mouse;
