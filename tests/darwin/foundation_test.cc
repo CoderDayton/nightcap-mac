@@ -84,6 +84,8 @@ TEST_F(DarwinFoundation, UrlsResolveAgainstABase) { EXPECT_EQ(call("_probe_url_r
 
 TEST_F(DarwinFoundation, FileUrlsEncodeAndJoinPaths) { EXPECT_EQ(call("_probe_url_file"), 0x1f); }
 
+TEST_F(DarwinFoundation, ClassesBelongToTheMainBundle) { EXPECT_EQ(call("_probe_bundle_for_class"), 1); }
+
 TEST_F(DarwinFoundation, StringsAreReadFromFilesAndFileUrlsOnly) {
     const std::string path = ::testing::TempDir() + "nightcap-string-contents-" + std::to_string(getpid());
     {
@@ -197,6 +199,8 @@ TEST_F(DarwinFoundation, NotificationsGoToTheHandler) {
     EXPECT_EQ(call("_probe_notification") & 3, 0);
 }
 
+TEST_F(DarwinFoundation, NotificationCenterMatchesMacSemantics) { EXPECT_EQ(call("_probe_notification_center"), 31); }
+
 TEST_F(DarwinFoundation, PredicatesFilterArrays) { EXPECT_EQ(call("_probe_predicate"), 12); }
 
 TEST_F(DarwinFoundation, KeyedArchivesRoundTripPlistGraphs) { EXPECT_EQ(call("_probe_archive"), 127); }
@@ -237,6 +241,52 @@ TEST_F(DarwinFoundation, SynchronousRequestsReachALoopbackServer) {
     close(listener);
     if (result == -1) GTEST_SKIP() << "built without libcurl";
     EXPECT_EQ(result, 7);
+}
+
+// Roblox's sign-in reply sets several cookies, and the sign-in is not the first.
+TEST_F(DarwinFoundation, EveryCookieOfAReplyIsKept) {
+    const int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof address), 0);
+    ASSERT_EQ(listen(listener, 1), 0);
+    socklen_t length = sizeof address;
+    getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length);
+    setenv("NC_HTTP_PORT", std::to_string(ntohs(address.sin_port)).c_str(), 1);
+
+    std::thread server([listener] {
+        const int client = accept(listener, nullptr, nullptr);
+        std::string request;
+        char buffer[1024];
+        while (request.find("\r\n\r\n") == std::string::npos) {
+            const ssize_t n = recv(client, buffer, sizeof buffer, 0);
+            if (n <= 0) break;
+            request.append(buffer, static_cast<std::size_t>(n));
+        }
+        const std::string reply =
+            "HTTP/1.1 200 OK\r\n"
+            "Set-Cookie: RBXEventTrackerV2=CreateDate=1&browserid=2; Path=/; Expires=Fri, 01 Jan 2100 00:00:00 GMT\r\n"
+            "Set-Cookie: .ROBLOSECURITY=_|signed; Path=/; HttpOnly; Expires=Fri, 01 Jan 2100 00:00:00 GMT\r\n"
+            "Content-Length: 2\r\nConnection: close\r\n\r\nok";
+        send(client, reply.data(), reply.size(), 0);
+        close(client);
+    });
+    saved_cookies().clear();
+    set_cookie_store(
+        {[] { return std::vector<HttpCookie>{}; },
+         [](const std::vector<HttpCookie>& cookies) { saved_cookies().push_back(cookies); }});
+    const int result = call("_probe_http_cookies");
+    set_cookie_store({});
+    server.join();
+    close(listener);
+    if (result == -1) GTEST_SKIP() << "built without libcurl";
+    EXPECT_EQ(result, 7);
+    bool sign_in_saved = false;
+    for (const HttpCookie& cookie : saved_cookies().empty() ? std::vector<HttpCookie>{} : saved_cookies().back())
+        sign_in_saved = sign_in_saved || (cookie.name == ".ROBLOSECURITY" && cookie.value == "_|signed");
+    EXPECT_TRUE(sign_in_saved);
 }
 
 TEST_F(DarwinFoundation, UuidStringsAreCanonical) { EXPECT_EQ(call("_probe_uuid"), 36); }

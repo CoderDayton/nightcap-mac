@@ -224,6 +224,32 @@ std::optional<Decision> decode_decision(std::string_view payload) {
     return Decision{*id, payload[colon + 1] == '1'};
 }
 
+namespace {
+bool is_parent_handle(std::string_view handle) {
+    return !handle.empty() && handle.size() <= kMaxParentHandleBytes &&
+           std::ranges::all_of(handle, [](char c) { return c > 0x20 && c < 0x7f; });
+}
+bool is_parent_side(int side) { return side > 0 && side <= kMaxParentSide; }
+}
+
+std::optional<std::string> encode_parent(const ParentWindow& parent) {
+    if (!is_parent_side(parent.width) || !is_parent_side(parent.height) || !is_parent_handle(parent.handle))
+        return std::nullopt;
+    return std::to_string(parent.width) + 'x' + std::to_string(parent.height) + ' ' + parent.handle;
+}
+
+std::optional<ParentWindow> decode_parent(std::string_view payload) {
+    const std::size_t cross = payload.find('x');
+    const std::size_t space = payload.find(' ');
+    if (cross == std::string_view::npos || space == std::string_view::npos || space < cross) return std::nullopt;
+    const auto width = parse_id(payload.substr(0, cross));
+    const auto height = parse_id(payload.substr(cross + 1, space - cross - 1));
+    if (!width || !height || *width > kMaxParentSide || *height > kMaxParentSide) return std::nullopt;
+    ParentWindow parent{static_cast<int>(*width), static_cast<int>(*height), std::string(payload.substr(space + 1))};
+    if (!is_parent_handle(parent.handle)) return std::nullopt;
+    return parent;
+}
+
 bool is_application_name(std::string_view name) {
     return name.size() <= kMaxApplicationNameBytes &&
            std::ranges::all_of(name, [](char c) { return c >= 0x20 && c < 0x7f; });
@@ -299,6 +325,7 @@ std::optional<std::string> encode_start(const Start& start) {
         field(*encoded);
     }
     field(start.application_name);
+    for (const bool bit : {start.private_data, start.hidden, start.autoplay, start.ad_messages}) field(bit ? "1" : "0");
     if (out.size() > kMaxStartBytes) return std::nullopt;
     return out;
 }
@@ -342,6 +369,11 @@ Result<Start> decode_start(std::string_view bytes) {
     const auto name = next();
     if (!name || !is_application_name(*name)) return fail("webview start request has an invalid application name");
     start.application_name = std::string(*name);
+    for (bool* bit : {&start.private_data, &start.hidden, &start.autoplay, &start.ad_messages}) {
+        const auto flag = next();
+        if (!flag || !is_bit(*flag)) return fail("webview start request has an invalid page option");
+        *bit = *flag == "1";
+    }
     if (!bytes.empty()) return fail("webview start request has trailing bytes");
     return start;
 }
@@ -365,11 +397,14 @@ std::optional<std::string> control_payload(const Control& control) {
     case ControlOp::kSignInRetain:
     case ControlOp::kSignInClear:
     case ControlOp::kGoBack:
-    case ControlOp::kGoForward: return std::string();
+    case ControlOp::kGoForward:
+    case ControlOp::kStopLoading: return std::string();
     case ControlOp::kSetCookie:
     case ControlOp::kDeleteCookie: return encode_cookie(control.cookie);
     case ControlOp::kDecideNavigation: return encode_decision(control.decision);
-    case ControlOp::kSetNavigationPolicy: return std::string(control.flag ? "1" : "0");
+    case ControlOp::kSetNavigationPolicy:
+    case ControlOp::kShowWindow: return std::string(control.flag ? "1" : "0");
+    case ControlOp::kSetParent: return encode_parent(control.parent);
     }
     return std::nullopt;
 }
@@ -379,6 +414,7 @@ std::optional<std::string> event_payload(const Event& event) {
     case EventKind::kReady:
     case EventKind::kSignedOut: return std::string();
     case EventKind::kHybridCommand:
+    case EventKind::kAdMessage:
         if (event.text.empty() || event.text.size() > kMaxHybridBytes || !no_nul(event.text)) return std::nullopt;
         return event.text;
     case EventKind::kSignIn:
@@ -409,7 +445,7 @@ std::optional<std::string> encode_control(const Control& control) {
 Result<Control> decode_control(std::string_view bytes) {
     NIGHTCAP_TRY(opened, open_record(kControlMagic, bytes, "control"));
     if (opened.code < static_cast<std::uint8_t>(ControlOp::kLoadUrl) ||
-        opened.code > static_cast<std::uint8_t>(ControlOp::kSetNavigationPolicy)) {
+        opened.code > static_cast<std::uint8_t>(ControlOp::kSetParent)) {
         return fail("webview control operation is unsupported");
     }
     Control control{.op = static_cast<ControlOp>(opened.code)};
@@ -431,7 +467,14 @@ Result<Control> decode_control(std::string_view bytes) {
         control.decision = *decision;
         break;
     }
-    case ControlOp::kSetNavigationPolicy: control.flag = payload == "1"; break;
+    case ControlOp::kSetNavigationPolicy:
+    case ControlOp::kShowWindow: control.flag = payload == "1"; break;
+    case ControlOp::kSetParent: {
+        auto parent = decode_parent(payload);
+        if (!parent) return fail("webview parent window is malformed");
+        control.parent = std::move(*parent);
+        break;
+    }
     default: break;
     }
     const auto canonical = control_payload(control);
@@ -448,13 +491,14 @@ std::optional<std::string> encode_event(const Event& event) {
 Result<Event> decode_event(std::string_view bytes) {
     NIGHTCAP_TRY(opened, open_record(kEventMagic, bytes, "event"));
     if (opened.code < static_cast<std::uint8_t>(EventKind::kReady) ||
-        opened.code > static_cast<std::uint8_t>(EventKind::kLaunchLink)) {
+        opened.code > static_cast<std::uint8_t>(EventKind::kAdMessage)) {
         return fail("webview event type is unsupported");
     }
     Event event{.kind = static_cast<EventKind>(opened.code)};
     const std::string_view payload = opened.payload;
     switch (event.kind) {
     case EventKind::kHybridCommand:
+    case EventKind::kAdMessage:
     case EventKind::kSignIn:
     case EventKind::kLaunchLink: event.text = std::string(payload); break;
     case EventKind::kNavigationState: {

@@ -16,9 +16,8 @@ namespace nightcap::ui {
 SettingsApp::SettingsApp(Backend* backend) : backend_(backend) {}
 
 bool SettingsApp::Load(const QString& start_page) {
-    // Before the window, so its first frame already has the right colors.
-    const SettingItem* colors = backend_->config()->item(QStringLiteral("launcher.desktop_colors"));
-    if (colors != nullptr) UseOwnColors(!colors->value().toBool());
+    // Before the window, so its first frame already has the theme's colors.
+    backend_->theme()->FollowWithColors();
     // launcher.window_opacity and corner_radius show the desktop through the window's backgrounds.
     QQuickWindow::setDefaultAlphaBuffer(true);
     engine_.setInitialProperties(
@@ -27,10 +26,6 @@ bool SettingsApp::Load(const QString& start_page) {
     if (engine_.rootObjects().isEmpty()) return false;
     window_ = qobject_cast<QQuickWindow*>(engine_.rootObjects().constFirst());
     if (window_ == nullptr) return false;
-    if (colors != nullptr) {
-        QObject::connect(colors, &SettingItem::valueChanged, window_,
-                         [colors] { UseOwnColors(!colors->value().toBool()); });
-    }
     return true;
 }
 

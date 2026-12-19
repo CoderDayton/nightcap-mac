@@ -12,13 +12,11 @@ namespace {
 QString KindName(settings::GroupKind kind) {
     switch (kind) {
     case settings::GroupKind::kSettings: return QStringLiteral("settings");
-    case settings::GroupKind::kSky: return QStringLiteral("sky");
     case settings::GroupKind::kFont: return QStringLiteral("font");
     case settings::GroupKind::kCursors: return QStringLiteral("cursors");
     case settings::GroupKind::kSounds: return QStringLiteral("sounds");
     case settings::GroupKind::kPresence: return QStringLiteral("presence");
     case settings::GroupKind::kTemplates: return QStringLiteral("templates");
-    case settings::GroupKind::kFleasion: return QStringLiteral("fleasion");
     case settings::GroupKind::kAudio: return QStringLiteral("audio");
     case settings::GroupKind::kGpu: return QStringLiteral("gpu");
     case settings::GroupKind::kStorage: return QStringLiteral("storage");
@@ -26,6 +24,10 @@ QString KindName(settings::GroupKind kind) {
     case settings::GroupKind::kUpdates: return QStringLiteral("updates");
     case settings::GroupKind::kAppIcon: return QStringLiteral("app_icon");
     case settings::GroupKind::kLinks: return QStringLiteral("links");
+    case settings::GroupKind::kLaunch: return QStringLiteral("launch");
+    case settings::GroupKind::kThemes: return QStringLiteral("themes");
+    case settings::GroupKind::kBackground: return QStringLiteral("background");
+    case settings::GroupKind::kSurface: return QStringLiteral("surface");
     }
     return QStringLiteral("settings");
 }

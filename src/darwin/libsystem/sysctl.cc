@@ -468,6 +468,7 @@ abi::kinfo_proc to_kinfo(const HostProcess& host) {
         static_cast<std::int64_t>(host.start_ticks) * 1'000'000'000 / std::max<std::int64_t>(hz, 1);
     const abi::timeval started = to_timeval(start);
     std::memcpy(p.p_un, &started, sizeof started);  // p_un.__p_starttime
+    p.p_flag = abi::DARWIN_P_LP64;                  // x86-64 only; Crashpad picks register layouts by it
     p.p_stat = darwin_state(host.state);
     p.p_pid = host.pid;
     p.p_nice = static_cast<char>(host.nice);

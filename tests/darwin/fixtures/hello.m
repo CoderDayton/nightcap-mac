@@ -8,7 +8,7 @@ typedef struct objc_object* id;
 typedef unsigned long NSUInteger;
 
 @interface NSObject {
-  Class isa;
+    Class isa;
 }
 @end
 
@@ -20,8 +20,8 @@ typedef unsigned long NSUInteger;
 extern int printf(const char*, ...);
 
 int main(int argc, char** argv) {
-  printf("hello from Mach-O, argc=%d\n", argc);
-  NSString* text = [NSString stringWithFormat:@"hello from Foundation, %d", 42];
-  printf("%s\n", [text UTF8String]);
-  return 7;
+    printf("hello from Mach-O, argc=%d\n", argc);
+    NSString* text = [NSString stringWithFormat:@"hello from Foundation, %d", 42];
+    printf("%s\n", [text UTF8String]);
+    return 7;
 }

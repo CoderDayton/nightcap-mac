@@ -19,7 +19,7 @@ QtObject {
     readonly property int label: px(184)
     // Every row's control takes this width, so control edges and hints line up.
     readonly property int field: px(200)
-    readonly property int skyTile: px(120)
+    readonly property int pickerTile: px(120)
     readonly property int page: 24
     readonly property int card: 18
     readonly property int content: px(860)
@@ -33,6 +33,12 @@ QtObject {
     readonly property int statusSeconds: 6
     readonly property real hairline: 0.16
     readonly property real fill: 0.05
+    // Set while a background picture lies under the window: cards then carry the window color themselves at `surface`
+    // opacity, whatever the window's own, so the picture shows only faintly behind their text.
+    property bool overPicture: false
+    readonly property real surface: 0.6
+    // launcher.window_opacity's lowest percentage: 50, or lower while Glass blurs what shows through.
+    property int opacityFloor: 50
     readonly property real hover: 0.09
     readonly property real tint: 0.16
     readonly property real muted: 0.68

@@ -62,6 +62,9 @@ bool HookEvents(std::optional<EventHook> hook);
 bool HookMouseLock(std::optional<MouseLockHook> hook);
 void HookBeforeVisibilityChange(void (*before)());
 void MarkInGame(bool in_game);
+// From any thread: releases the game's pointer grab as a focus loss would, and keeps it released until called with
+// false. Held keys and buttons are let go.
+void LendPointer(bool lent);
 void ShowRobloxCursor(CursorShape shape, CursorImagePtr image = nullptr, bool hidden = false);
 bool PublishImeCaret(std::optional<ImeCaret> caret);
 bool ImeLive();

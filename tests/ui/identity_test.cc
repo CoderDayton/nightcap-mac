@@ -7,6 +7,7 @@
 #include <QPalette>
 #include <QQuickStyle>
 #include <QStyleHints>
+#include <QWindow>
 
 #include "app/identity.h"
 
@@ -97,6 +98,34 @@ TEST(OwnColors, NightcapsColorsReplaceTheDesktopsUntilTurnedOff) {
     } else {
         EXPECT_EQ(window.lightness() < 128, scheme == Qt::ColorScheme::Dark);
     }
+    QGuiApplication::setPalette(QPalette());
+}
+
+TEST(OwnColors, TheDesktopsPaletteIsKnownWhileNightcapsIsShown) {
+    QGuiApplication::setPalette(QPalette());
+    UseOwnColors(true);
+    const QPalette promised = DesktopPalette();
+    UseOwnColors(false);
+    for (const QPalette::ColorRole role : {QPalette::Window, QPalette::WindowText, QPalette::Highlight}) {
+        EXPECT_EQ(promised.color(role), QGuiApplication::palette().color(role)) << role;
+    }
+    QGuiApplication::setPalette(QPalette());
+}
+
+TEST(OwnColors, ADesktopThemeChangeChoosesTheColorsAgain) {
+    ApplyIdentity(*qGuiApp);
+    UseOwnColors(true);
+    // Stands in for colors gone stale after the desktop changed its own.
+    QPalette stale = QGuiApplication::palette();
+    stale.setColor(QPalette::Highlight, Qt::red);
+    QGuiApplication::setPalette(stale);
+    QWindow window;
+    QEvent change(QEvent::ThemeChange);
+    QCoreApplication::sendEvent(&window, &change);
+    QCoreApplication::sendEvent(&window, &change);
+    QCoreApplication::processEvents();
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Highlight), kNightcapAccent);
+    UseOwnColors(false);
     QGuiApplication::setPalette(QPalette());
 }
 

@@ -12,9 +12,11 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <sstream>
 #include <string_view>
 #include <utility>
 
+#include "nightcap/config/load.h"
 #include "nightcap/instance/instance_lock.h"
 #include "nightcap/instance/running_game.h"
 #include "nightcap/instance/spawn.h"
@@ -34,18 +36,30 @@
 
 namespace nightcap::ui {
 
+std::string LauncherReopen::Encode() const {
+    return card + ' ' + std::to_string(width) + ' ' + std::to_string(height) + ' ' + (maximized ? '1' : '0');
+}
+
+std::optional<LauncherReopen> LauncherReopen::Decode(std::string_view text) {
+    std::istringstream in{std::string(text)};
+    LauncherReopen reopen;
+    int maximized = 0;
+    if (!(in >> reopen.card >> reopen.width >> reopen.height >> maximized)) return std::nullopt;
+    reopen.maximized = maximized != 0;
+    return reopen;
+}
+
 BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& environment) {
     const runtime::Paths paths = runtime::Paths::FromEnvironment(environment);
     BackendOptions options;
     options.config = {paths.config_file(), paths.config_file_0x(), {settings::UpdatesValidator()}};
     options.fflags = settings::FFlagsFiles::In(paths.config_root());
-    options.sky = {paths.asset_overlay_dir(), paths.sky_library_dir(), {}};
-    if (const std::filesystem::path client = update::active_client_executable(paths); !client.empty()) {
-        options.sky.client_resources = client.parent_path().parent_path() / "Resources";
-    }
+    options.asset_overlay = paths.asset_overlay_dir();
     options.cache = {runtime::RobloxDataRoot(paths), runtime::RobloxDataLockPath(paths)};
-    options.fleasion.home = paths.home();
     options.config_root = paths.config_root();
+    // Through the config loader, which checks the value as it checks every variable.
+    const config::LauncherSettings variables = config::LoadText(environment, "").settings.launcher;
+    options.accent_override = variables.accent;
     options.font_dir = paths.custom_font_dir();
     options.replacements_dir = paths.replacements_dir();
     options.logs_root = paths.logs_root();
@@ -94,11 +108,6 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
                                   ? std::filesystem::path(appimage)
                                   : options.game_program;
     options.pending_join = runtime::DecodePendingJoin(environment.GetOr(runtime::kPendingJoinVariable, ""));
-    options.vr_places = vr::RuntimePlaces{
-        paths.home(), environment.Get("XDG_DATA_HOME").value_or(""), environment.Get("XDG_CONFIG_HOME").value_or(""),
-        environment.Get("XDG_CONFIG_DIRS").value_or("")};
-    options.vr_runtime_forced = environment.Get("XR_RUNTIME_JSON");
-    options.vr_runtime_env = environment.Get("NIGHTCAP_VR_RUNTIME");
     options.audio = settings::MakeSdlAudioDeviceSource();
 #if NIGHTCAP_UI_HAS_GPUS
     // The launcher lists GPUs by running itself with --list-gpus, so the Vulkan driver stays out of this process.
@@ -108,6 +117,7 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
 #endif
     std::error_code launcher_error;
     options.launcher_program = std::filesystem::read_symlink("/proc/self/exe", launcher_error);
+    options.reopened = LauncherReopen::Decode(environment.GetOr(kLauncherReopenVariable, ""));
     return options;
 }
 
@@ -118,18 +128,16 @@ Backend::Backend(BackendOptions options, QObject* parent)
       config_(new ConfigController(options_.config, this)),
       pages_(BuildPages(*config_, this, !options_.icon_theme_root.empty(), options_.appimage)),
       fflags_(new FFlagsController(options_.fflags, &worker_, this)),
-      sky_(new SkyController(options_.sky, &worker_, this)),
       font_(new FontController(options_.font_dir, &worker_, this)),
       replacements_(new ReplacementsController(options_.replacements_dir, &worker_, this)),
-      fleasion_(new FleasionController(config_, &worker_, options_.fleasion, this)),
       audio_(new AudioController(config_, &worker_, options_.audio, this)),
       gpus_(new GpuController(config_, &worker_, options_.gpus, this)),
       storage_(new StorageController(options_.cache, options_.running, &worker_, this)),
-      updates_(new UpdatesController(options_.data_root, options_.updater, &worker_, this)),
+      updates_(new UpdatesController(options_.data_root, options_.updater, &network_worker_, this)),
       // Offline backends (tests, ui_shots) never ask GitHub.
       nightcap_updates_(new NightcapUpdatesController(ToQString(runtime::CurrentBuildInfo().version),
-                                                      options_.online ? options_.updater : std::nullopt, &worker_,
-                                                      this)),
+                                                      options_.online ? options_.updater : std::nullopt,
+                                                      &network_worker_, this)),
       restart_(new RestartController(settings::RunningNightcap(options_.running), &worker_, this)),
       launch_(new LaunchController(options_.game_program, this)),
       servers_(
@@ -139,6 +147,10 @@ Backend::Backend(BackendOptions options, QObject* parent)
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
       app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)),
       links_(new LinksController(options_.links, this)),
+      launch_options_(new LaunchOptionsController(this)),
+      theme_(new ThemeController(config_, QString::fromStdString(options_.accent_override),
+                                 options_.data_root / "themes", this)),
+      background_(new BackgroundController(config_, this)),
       pending_join_(options_.pending_join) {
     app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);
     servers_->set_thumbnail_dir(options_.thumbnails);
@@ -157,13 +169,11 @@ Backend::Backend(BackendOptions options, QObject* parent)
         restart_->NoteChange(true);
     };
     connect(fflags_, &FFlagsController::saved, this, applied);
-    connect(sky_, &SkyController::applied, this, applied);
     connect(font_, &FontController::applied, this, applied);
     connect(replacements_, &ReplacementsController::applied, this, applied);
     connect(desktop_, &Desktop::failed, this, &Backend::say);
+    DesktopBlur::OnAvailabilityChange(this, [this] { RecheckBlur(); });
     connect(app_icon_, &AppIconController::applied, this, &Backend::say);
-    connect(config_, &ConfigController::saved, this, &Backend::CheckVrRuntime);
-    connect(config_, &ConfigController::refreshed, this, &Backend::CheckVrRuntime);
     // The game can take a while to answer (it may update the client first):
     // look every 2 s until it shows up, so Play can't start a second copy.
     auto* watch = new QTimer(this);
@@ -201,10 +211,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
     connect(updates_, &UpdatesController::downloadFailed, this, &Backend::AutoUpdate);
     connect(updates_, &UpdatesController::changed, this, &Backend::robloxWaitsChanged);
     connect(nightcap_updates_, &NightcapUpdatesController::answered, this, &Backend::AutoUpdate);
-    connect(nightcap_updates_, &NightcapUpdatesController::installed, this, [this](bool ok) {
-        if (ok && !pending_join_.empty() && updates_->needsNightcap() && RestartIntoJoin()) return;
-        AutoUpdate();
-    });
+    connect(nightcap_updates_, &NightcapUpdatesController::installed, this, &Backend::AutoUpdate);
     // Nothing else probes the game once it is up, so its exit would go unseen.
     game_watch_ = new QTimer(this);
     game_watch_->setInterval(10000);
@@ -221,8 +228,30 @@ Backend::Backend(BackendOptions options, QObject* parent)
 
 Backend::~Backend() = default;
 
+bool Backend::scenes() const {
+#if NIGHTCAP_UI_SCENES
+    return true;
+#else
+    return false;
+#endif
+}
+
+QVariantMap Backend::reopened() const {
+    if (!options_.reopened) return {};
+    return {
+        {QStringLiteral("card"), ToQString(options_.reopened->card)},
+        {QStringLiteral("width"), options_.reopened->width},
+        {QStringLiteral("height"), options_.reopened->height},
+        {QStringLiteral("maximized"), options_.reopened->maximized}};
+}
+
+void Backend::reopen(const QString& card, int width, int height, bool maximized) {
+    if (options_.reopened) return;
+    reopen_request_ = LauncherReopen{card.toStdString(), width, height, maximized};
+    emit reopenRequested();
+}
+
 void Backend::start() {
-    CheckVrRuntime();
     restart_->probe();
     fflags_->load();
     updates_->load();
@@ -261,12 +290,8 @@ void Backend::AutoUpdate() {
         return;
     }
     game_watch_->stop();
-    if (updates_->needsNightcap()) {
-        (void)TryInstallNightcap();
-        return;
-    }
     // behind() leaves out a missing Roblox: the first install always waits for Download.
-    if (updates_->behind() && !updates_->newestRejected() && !robloxWaits() && StoredBool("updates.automatic") &&
+    if (updates_->behind() && !robloxWaits() && StoredBool("updates.automatic") &&
         roblox_tried_.insert(updates_->newest()).second) {
         updates_->DownloadAutomatically();
         return;
@@ -296,28 +321,20 @@ void Backend::joinNow() {
     emit joinChanged();
 }
 
-// The new Nightcap checks Roblox again on its way into the game.
-// Unsaved flags keep this launcher open; the join then waits for Join game.
-bool Backend::RestartIntoJoin() {
-    if (options_.restart_program.empty() || fflags_->dirty()) return false;
-    instance::LaunchCommand command{options_.restart_program, {options_.restart_program.string()}, {}, {}};
-    for (const std::string& argument : pending_join_) command.arguments.push_back(argument);
-    if (!instance::spawn_detached(command)) return false;
-    pending_join_.clear();
-    emit joinChanged();
-    config_->flush();
-    // exit, not quit: quit asks the window, whose close guards can refuse.
-    QCoreApplication::exit(0);
-    return true;
-}
-
 void Backend::activate() {
     config_->refresh();
     fflags_->OnFilesChanged();
     restart_->probe();
-    CheckVrRuntime();
     servers_->load();
     links_->Recheck();
+    RecheckBlur();
+}
+
+void Backend::RecheckBlur() {
+    if (const bool blur = blur_check_(); blur != desktop_blur_) {
+        desktop_blur_ = blur;
+        emit desktopBlurChanged();
+    }
 }
 
 void Backend::OnGameShown() {
@@ -381,41 +398,6 @@ QString Backend::Stored(const char* key) const {
     return text != nullptr ? ToQString(*text) : QString();
 }
 
-void Backend::CheckVrRuntime() {
-#ifndef NIGHTCAP_HAS_VR
-    launch_->SetVrMissing(tr("This build of Nightcap can't play in a headset"));
-    return;
-#endif
-    if (!options_.vr_places) return;
-    std::string choice = "auto";
-    if (options_.vr_runtime_env && !options_.vr_runtime_env->empty()) {
-        choice = *options_.vr_runtime_env;
-    } else if (const settings::ConfigEditor* editor = config_->editor()) {
-        if (const settings::Setting* setting = settings::FindSetting("vr.runtime")) {
-            const settings::Value value = settings::EffectiveValue(*setting, editor->Stored("vr.runtime"));
-            if (const auto* text = std::get_if<std::string>(&value)) choice = *text;
-        }
-    }
-    const std::optional<std::string_view> forced =
-        options_.vr_runtime_forced ? std::optional<std::string_view>(*options_.vr_runtime_forced) : std::nullopt;
-    const auto exists = [](const std::filesystem::path& path) {
-        std::error_code error;
-        return std::filesystem::is_regular_file(path, error);
-    };
-    const std::string missing = vr::MissingRuntime(choice, forced, *options_.vr_places, exists);
-    launch_->SetVrMissing(ToQString(missing));
-    if (SettingItem* runtime = config_->Find("vr.runtime")) {
-        QVariantMap notes;
-        for (const char* known : {"steamvr", "monado", "wivrn"}) {
-            if (!vr::ChooseRuntime(known, {}, options_.vr_places->home, options_.vr_places->data_home, exists)
-                     .error.empty()) {
-                notes.insert(QString::fromLatin1(known), tr("not installed"));
-            }
-        }
-        runtime->SetChoiceNotes(std::move(notes));
-    }
-}
-
 void Backend::say(const QString& status) { SetStatus(status, false); }
 
 void Backend::clearStatus() { SetStatus(QString(), false); }
@@ -432,11 +414,9 @@ void Backend::OnAction(const QString& key) {
     if (setting == nullptr) return;
     switch (setting->action) {
     case settings::Action::kOpenConfigFolder: desktop_->openFolder(ToQString(options_.config_root)); break;
-    case settings::Action::kOpenAssetFolder: desktop_->openFolder(ToQString(options_.sky.asset_overlay)); break;
+    case settings::Action::kOpenAssetFolder: desktop_->openFolder(ToQString(options_.asset_overlay)); break;
     case settings::Action::kOpenTexturesFolder: desktop_->openFolder(ToQString(options_.texture_overrides)); break;
-    case settings::Action::kOpenSkyLibrary: desktop_->openFolder(ToQString(options_.sky.library)); break;
     case settings::Action::kClearCache: emit clearCacheRequested(); break;
-    case settings::Action::kPickSky:
     case settings::Action::kPickFont:
     case settings::Action::kNone: break;
     }

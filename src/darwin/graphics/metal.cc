@@ -26,6 +26,9 @@
 #include "nightcap/darwin/forcefeedback.h"
 #include "nightcap/darwin/metal_texture.h"
 #include "nightcap/darwin/texture_overrides.h"
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+#include "opengl_textures.h"
+#endif
 #include "registry.h"
 
 #if NIGHTCAP_HAVE_METAL
@@ -56,6 +59,13 @@ void set_metal_scene_upscaling([[maybe_unused]] bool on, [[maybe_unused]] upscal
                                [[maybe_unused]] std::function<void()> give_up) {
 #if NIGHTCAP_HAVE_METAL
     metal::SetSceneUpscaling(on, kind, std::move(give_up));
+#endif
+}
+
+void set_metal_render_scale([[maybe_unused]] int percent, [[maybe_unused]] const std::filesystem::path& pack) {
+#if NIGHTCAP_HAVE_METAL
+    if (percent < 100 && !pack.empty()) metal::LoadScaledShaders(pack);
+    metal::SetSceneRenderScale(percent);
 #endif
 }
 
@@ -328,8 +338,8 @@ void buffer_did_modify(Id self, Sel, NSRange range) {
 }
 
 const TextureDescriptor& desc(Id self) { return state<TextureState>(self)->texture->descriptor(); }
-std::uint64_t texture_width(Id self, Sel) { return desc(self).width; }
-std::uint64_t texture_height(Id self, Sel) { return desc(self).height; }
+std::uint64_t texture_width(Id self, Sel) { return state<TextureState>(self)->texture->asked().width; }
+std::uint64_t texture_height(Id self, Sel) { return state<TextureState>(self)->texture->asked().height; }
 std::uint64_t texture_depth(Id self, Sel) { return desc(self).depth; }
 std::uint64_t texture_format(Id self, Sel) { return desc(self).pixel_format; }
 std::uint64_t texture_type(Id self, Sel) { return static_cast<std::uint64_t>(desc(self).type); }
@@ -686,6 +696,7 @@ void settle_frames() {}
 
 void set_texture_overrides(std::shared_ptr<graphics::TextureOverrides> overrides) {
 #if NIGHTCAP_HAVE_METAL && NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+    set_gl_texture_overrides(overrides);
     mtl::g_texture_overrides.store(std::move(overrides), std::memory_order_release);
 #else
     (void)overrides;

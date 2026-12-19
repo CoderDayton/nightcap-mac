@@ -131,11 +131,15 @@ WebKitWebView* make_view(Context& context, Surface& surface, WebKitWebView* rela
         return nullptr;
     }
     WebKitSettings* settings = make_settings(context);
-    GObject* object = related != nullptr
-                          ? G_OBJECT(g_object_new(WEBKIT_TYPE_WEB_VIEW, "related-view", related, "user-content-manager",
-                                                  content, "settings", settings, nullptr))
-                          : G_OBJECT(g_object_new(WEBKIT_TYPE_WEB_VIEW, "network-session", context.session,
-                                                  "user-content-manager", content, "settings", settings, nullptr));
+    WebKitWebsitePolicies* policies = webkit_website_policies_new_with_policies(
+        "autoplay", context.start.autoplay ? WEBKIT_AUTOPLAY_ALLOW : WEBKIT_AUTOPLAY_ALLOW_WITHOUT_SOUND, nullptr);
+    GObject* object =
+        related != nullptr
+            ? G_OBJECT(g_object_new(WEBKIT_TYPE_WEB_VIEW, "related-view", related, "user-content-manager", content,
+                                    "settings", settings, "website-policies", policies, nullptr))
+            : G_OBJECT(g_object_new(WEBKIT_TYPE_WEB_VIEW, "network-session", context.session, "user-content-manager",
+                                    content, "settings", settings, "website-policies", policies, nullptr));
+    g_object_unref(policies);
     g_object_unref(settings);
     g_object_unref(content);
     WebKitWebView* view = WEBKIT_WEB_VIEW(object);

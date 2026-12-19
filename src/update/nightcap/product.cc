@@ -299,7 +299,7 @@ CheckResult NightcapProduct::ReadinessCheck(RunContext&, const StagedPayload&, i
     return {CheckKind::kFail, "Nightcap releases are signed, not test-launched", {}, {}, {}};
 }
 
-Result<nlohmann::json> NightcapProduct::ManifestFor(RunContext&, const StagedPayload& staged, const std::string&) {
+Result<nlohmann::json> NightcapProduct::ManifestFor(RunContext&, const StagedPayload& staged) {
     if (!planned_) return fail("no Nightcap release is planned");
     return nlohmann::json{
         {"schema_version", 1},
@@ -312,7 +312,7 @@ Result<nlohmann::json> NightcapProduct::ManifestFor(RunContext&, const StagedPay
         {"activated_at_epoch", env_.now()}};
 }
 
-Result<void> NightcapProduct::VerifyForActivation(RunContext&, const StagedPayload& staged, const std::string&) {
+Result<void> NightcapProduct::VerifyForActivation(RunContext&, const StagedPayload& staged) {
     if (!planned_) return fail("no Nightcap release is planned");
     return RequireSha(staged.directory / planned_->asset, planned_->sha256);
 }
@@ -379,9 +379,9 @@ bool NightcapProduct::Updated(const RunOutcome& outcome) const {
 std::optional<PayloadSummary> NightcapProduct::ActiveSummary(RunContext& context) {
     PayloadSummary running{
         PayloadId(env_.running_version), env_.running_version, std::string(InstallKindName(env_.method.kind))};
-    auto pair = context.store->ReadPair();
-    if (!pair || !pair->current) return running;
-    auto installed = PayloadSummary::FromJson(*pair->current);
+    auto current = context.store->ReadCurrent();
+    if (!current || !*current) return running;
+    auto installed = PayloadSummary::FromJson(**current);
     if (!installed || Compare(installed->version_name, env_.running_version) <= 0) return running;
     return installed;
 }

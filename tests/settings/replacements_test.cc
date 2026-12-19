@@ -22,7 +22,8 @@ std::string Png(unsigned width, unsigned height) {
     for (unsigned value : {width, height}) {
         for (int shift = 24; shift >= 0; shift -= 8) bytes.push_back(static_cast<char>((value >> shift) & 0xff));
     }
-    return bytes + std::string("\x08\x06\0\0\0", 5) + std::string(64, '\0');
+    return bytes + std::string("\x08\x06\0\0\0", 5) + std::string(64, '\0') +
+           std::string("\0\0\0\0IEND\xae\x42\x60\x82", 12);
 }
 
 std::string OggWith(std::string_view codec_header) {
@@ -85,6 +86,8 @@ TEST_F(ReplacementsTest, CursorMustBeAPngOfCursorSize) {
     EXPECT_EQ(Refusal("arrow", "photo.png", std::string("\xff\xd8\xff\xe0", 4) + std::string(64, '\0')),
               "photo.png is not a PNG image.");
     EXPECT_EQ(Refusal("arrow", "huge.png", Png(1024, 512)), "huge.png is 1024×512. A cursor can be at most 256×256.");
+    const std::string whole = Png(64, 64);
+    EXPECT_EQ(Refusal("arrow", "half.png", whole.substr(0, whole.size() - 20)), "half.png is cut off or damaged.");
 }
 
 TEST_F(ReplacementsTest, SoundIsCheckedByContentNotName) {

@@ -141,11 +141,38 @@ TEST_F(DarwinMetal, LayerGivesDrawablesOfItsWindowAndFollowsItsSize) {
     EXPECT_EQ(call("_probe_layer_close"), 1);
 }
 
+#if NIGHTCAP_TEST_TEXTURE_OVERRIDES
+// The client sizes the layer and makes its targets before it asks for the first drawable.
+TEST_F(DarwinMetal, TargetsMadeBeforeTheFirstFrameFollowTheRenderScale) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    const auto make = probe<void* (*)()>(linker_, "_probe_window_target");
+    ASSERT_NE(make, nullptr);
+    set_metal_render_scale(50);
+    const std::shared_ptr<metal::Texture> texture = mtl::texture_of(static_cast<fnd::Id>(make()));
+    set_metal_render_scale(100);
+    ASSERT_NE(texture, nullptr);
+    EXPECT_EQ(texture->asked().width, 640U);
+    EXPECT_EQ(texture->descriptor().width, 320U);
+    EXPECT_EQ(texture->descriptor().height, 180U);
+}
+#endif
+
 TEST_F(DarwinMetal, TimedPresentsWaitForTheirTimeAndReportWhenTheyWereShown) {
     LoadWithGpu();
     if (IsSkipped()) return;
     ASSERT_EQ(call("_probe_layer_setup"), 1);
     EXPECT_EQ(call("_probe_layer_timed"), 1);
+}
+
+TEST_F(DarwinMetal, MinimumDurationPresentsNeverComeSoonerThanAsked) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    const int interval_us = call("_probe_layer_paced");
+    std::printf("  1/60 s minimum: %d us between frames\n", interval_us);
+    EXPECT_GE(interval_us, 16600);
 }
 
 #if NIGHTCAP_TEST_TEXTURE_OVERRIDES

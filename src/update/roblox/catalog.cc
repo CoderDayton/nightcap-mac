@@ -80,14 +80,6 @@ bool IsRobloxPayloadId(std::string_view text) {
            IsLowerHex(text.substr(25), 32);
 }
 
-const CatalogProfile* Catalog::Preferred() const {
-    const CatalogProfile* best = nullptr;
-    for (const CatalogProfile& profile : profiles) {
-        if (best == nullptr || CompareVersionNames(profile.version_name, best->version_name) > 0) best = &profile;
-    }
-    return best;
-}
-
 const CatalogProfile* Catalog::Find(std::string_view version_name, std::string_view client_version) const {
     for (const CatalogProfile& profile : profiles) {
         if (profile.version_name == version_name && profile.client_version == client_version) return &profile;
@@ -113,7 +105,6 @@ Result<Catalog> LoadCatalog(const Path& file) {
     const auto profiles = root.find("profiles");
     if (profiles == root.end() || !profiles->is_array()) return fail(where + "profiles must be an array");
     Catalog catalog;
-    catalog.file_sha256 = Sha256Hex(bytes);
     if (const auto after = root.find("required_after"); after != root.end()) {
         if (!after->is_number_integer() || after->get<long long>() < 0 || after->get<long long>() > 100) {
             return fail(where + "required_after must be an integer from 0 to 100");

@@ -25,7 +25,6 @@
 
 #include "nightcap/macho/image.h"
 #include "update/io/atomic_file.h"
-#include "update/roblox/approval.h"
 #include "update/roblox/catalog.h"
 #include "update/roblox/payload.h"
 #include "update/core/store.h"
@@ -178,8 +177,7 @@ inline BuiltPayload BuildPayload(const Path& store_root, const std::string& vers
     return built;
 }
 
-inline nlohmann::json ManifestFor(const PayloadMetadata& metadata, const std::string& approval_path = "",
-                                  std::int64_t epoch = 1000) {
+inline nlohmann::json ManifestFor(const PayloadMetadata& metadata, std::int64_t epoch = 1000) {
     nlohmann::json manifest = {
         {"schema_version", 1},
         {"payload_id", metadata.payload_id()},
@@ -190,7 +188,6 @@ inline nlohmann::json ManifestFor(const PayloadMetadata& metadata, const std::st
         {"payload_sha256", metadata.executable_sha256},
         {"activated_at_epoch", epoch},
     };
-    if (!approval_path.empty()) manifest["approval_path"] = approval_path;
     return manifest;
 }
 

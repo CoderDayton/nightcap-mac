@@ -12,6 +12,7 @@ add_library(nightcap_window_support STATIC
   mouse_grab.cc
   pan_jump_log.cc
   sdl_mouse.cc
+  steam_overlay.cc
   stock_cursors.cc
   window_flags.cc
   x11_pointer.cc)
@@ -31,6 +32,7 @@ if(NOT TARGET Nightcap::Graphics OR NOT TARGET nlohmann_json::nlohmann_json)
 endif()
 
 add_library(nightcap_window STATIC
+  gl_overlay.cc
   state_store.cc
   window.cc)
 add_library(Nightcap::Window ALIAS nightcap_window)

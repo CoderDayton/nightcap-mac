@@ -95,6 +95,13 @@ Result<void> CheckCursor(const fs::path& file, const std::string& name) {
         return fail(name + " is " + std::to_string(width) + "×" + std::to_string(height) +
                     ". A cursor can be at most " + side + "×" + side + ".");
     }
+    // A cut-off download still has a good header; only a whole PNG ends with IEND.
+    std::error_code error;
+    const std::uintmax_t size = fs::file_size(file, error);
+    static constexpr std::string_view kEnd{"\0\0\0\0IEND\xae\x42\x60\x82", 12};
+    if (error || size < 24 + kEnd.size() || Head(file, size - kEnd.size(), kEnd.size()) != kEnd) {
+        return fail(name + " is cut off or damaged.");
+    }
     return {};
 }
 
@@ -212,9 +219,13 @@ Result<fs::path> InstallReplacement(const fs::path& store, const ReplacementSlot
         if (Picked(*it) && it->path() != installed) older.push_back(it->path());
     }
     if (error) return fail("cannot list " + dir.string() + ": " + error.message());
-    // A leftover would leave two picks, and the scan could return either.
+    // A leftover would leave two picks, and the scan could return either, so the new one goes instead.
     for (const fs::path& path : older) {
-        if (fs::remove(path, error); error) return fail("cannot remove " + path.string() + ": " + error.message());
+        if (fs::remove(path, error); error) {
+            const std::string message = "cannot remove " + path.string() + ": " + error.message();
+            fs::remove(installed, error);
+            return fail(message);
+        }
     }
     return installed;
 }

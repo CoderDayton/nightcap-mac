@@ -36,12 +36,83 @@ TEST(ParseGameEvent, ReadsTheServerLine) {
     EXPECT_EQ(event->port, 56123);
 }
 
+constexpr std::string_view kTransportLine =
+    "2026-12-17T22:51:17.828Z,14.828309,d05f76c0,6,Info [DFLog::NetworkClient] Transport selection: "
+    "useRbxTransportEnabled=true, selectedTransport=RbxTransport, rccPort=52902, DatacenterId=26620";
+constexpr std::string_view kServerLine =
+    "[FLog::Network] UDMUX Address = 128.116.33.33, Port = 52902 | RCC Server Address = 10.17.6.201, Port = 52902";
+
+TEST(ParseDatacenterId, ReadsRobloxsTransportLine) {
+    EXPECT_EQ(ParseDatacenterId(kTransportLine), 26620U);
+    EXPECT_FALSE(ParseDatacenterId("Transport selection: rccPort=52902"));
+    EXPECT_FALSE(ParseDatacenterId("DatacenterId="));
+    EXPECT_FALSE(ParseDatacenterId("DatacenterId=0"));
+    EXPECT_FALSE(ParseDatacenterId("DatacenterId=99999999999"));
+}
+
+TEST(GameEventReader, GivesTheDatacenterToTheNextServerOnly) {
+    GameEventReader reader;
+    EXPECT_FALSE(reader.Read(kTransportLine));
+    const std::optional<GameEvent> first = reader.Read(kServerLine);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(DescribeServerJoin(*first), "  [server-info] joined server=128.116.33.x:52902 datacenter=26620");
+    const std::optional<GameEvent> rejoin = reader.Read(kServerLine);
+    ASSERT_TRUE(rejoin);
+    EXPECT_EQ(DescribeServerJoin(*rejoin), "  [server-info] joined server=128.116.33.x:52902 datacenter=unknown");
+}
+
 TEST(ParseGameEvent, ReadsPlayingAndLeaving) {
     EXPECT_EQ(ParseGameEvent("[FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:1")->kind,
               GameEvent::Kind::kPlaying);
     EXPECT_EQ(ParseGameEvent("[FLog::SingleSurfaceApp] leaveUGCGameInternal")->kind, GameEvent::Kind::kLeft);
     EXPECT_EQ(ParseGameEvent("[FLog::Network] Time to disconnect replication data: 0.01")->kind,
               GameEvent::Kind::kLeft);
+}
+
+// A teleport joins the next server, then logs the old one's disconnect: that is not leaving the game.
+TEST(GameEventReader, ATeleportsOldServerDisconnectIsNotLeaving) {
+    GameEventReader reader;
+    const auto kind = [&](std::string_view line) {
+        const std::optional<GameEvent> event = reader.Read(line);
+        return event ? std::optional<GameEvent::Kind>(event->kind) : std::nullopt;
+    };
+    EXPECT_EQ(kind("[FLog::SessionTransitionFSM] Teleported."), std::nullopt);
+    EXPECT_EQ(kind("[FLog::Output] ! Joining game 'b' place 1 at 10.0.0.2"), GameEvent::Kind::kJoining);
+    EXPECT_EQ(kind("[FLog::GameJoinLoadTime] Report game_join_loadtime: sid:x"), GameEvent::Kind::kPlaying);
+    EXPECT_EQ(kind("[FLog::Network] Time to disconnect replication data: 0.139299"), std::nullopt);
+    // Leaving the second server, and any later disconnect, still count.
+    EXPECT_EQ(kind("[FLog::Network] Time to disconnect replication data: 0.2"), GameEvent::Kind::kLeft);
+    EXPECT_EQ(kind("[FLog::SingleSurfaceApp] leaveUGCGameInternal"), GameEvent::Kind::kLeft);
+}
+
+// Some teleports log the old server's disconnect just before "Teleported.": a later disconnect is a real leave.
+TEST(GameEventReader, ATeleportAfterItsDisconnectLeavesLaterDisconnectsAlone) {
+    GameEventReader reader;
+    const auto kind = [&](std::string_view line) {
+        const std::optional<GameEvent> event = reader.Read(line);
+        return event ? std::optional<GameEvent::Kind>(event->kind) : std::nullopt;
+    };
+    EXPECT_EQ(kind("[FLog::Network] Time to disconnect replication data: 0.222982"), GameEvent::Kind::kLeft);
+    EXPECT_EQ(kind("[FLog::SessionTransitionFSM] Teleported."), std::nullopt);
+    EXPECT_EQ(kind("[FLog::Output] ! Joining game 'b' place 1 at 10.0.0.2"), GameEvent::Kind::kJoining);
+    EXPECT_EQ(kind("[FLog::GameJoinLoadTime] Report game_join_loadtime: sid:x"), GameEvent::Kind::kPlaying);
+    EXPECT_EQ(kind("[FLog::Network] Time to disconnect replication data: 0.3"), GameEvent::Kind::kLeft);
+}
+
+// A teleport that never joins a new server keeps the player where they were.
+TEST(GameEventReader, ATeleportThatJoinsNothingLeavesDisconnectsAlone) {
+    GameEventReader reader;
+    EXPECT_FALSE(reader.Read("[FLog::SessionTransitionFSM] Teleported."));
+    const std::optional<GameEvent> event = reader.Read("[FLog::Network] Time to disconnect replication data: 0.3");
+    ASSERT_TRUE(event);
+    EXPECT_EQ(event->kind, GameEvent::Kind::kLeft);
+}
+
+TEST(GameEventReader, ADisconnectWithoutATeleportIsLeaving) {
+    GameEventReader reader;
+    const std::optional<GameEvent> event = reader.Read("[FLog::Network] Time to disconnect replication data: 0.01");
+    ASSERT_TRUE(event);
+    EXPECT_EQ(event->kind, GameEvent::Kind::kLeft);
 }
 
 TEST(ParseGameEvent, TellsPublicJoinsFromPrivateOnes) {

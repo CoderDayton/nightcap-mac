@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <signal.h>
 #include <sys/socket.h>
 
 #include <filesystem>
@@ -56,6 +57,12 @@ void set_network_denied(bool denied);
 bool network_denied();
 
 void chain_host_handler(int host_signal);
+
+// For a host signal handler. A kernel-signalled fault goes to the Mach exception ports first: true when
+// a handler took it and the thread resumes from context. raise_mach_crash tells the EXC_CRASH handler
+// the process is about to die of host_signal.
+bool raise_mach_exception(int host_signal, siginfo_t* info, void* context);
+void raise_mach_crash(int host_signal, siginfo_t* info, void* context);
 
 using ExitObserver = void (*)(int status);
 void set_exit_observer(ExitObserver observer);

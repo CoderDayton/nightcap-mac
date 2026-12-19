@@ -96,7 +96,7 @@ TEST_F(CliTest, UsageErrorsExitTwoAndPrintUsage) {
              {"status", "extra"},
              {"prepare-client", "only-one"},
              {"status", "--product", "roblox"},
-             {"rollback", "--product", "nightcap"},
+             {"rollback"},
              {"update", "--product", "bogus"},
              {"check-latest", "--product", "nightcap", "--bogus"}}) {
         const CommandResult result = Run(args);
@@ -117,16 +117,13 @@ TEST_F(CliTest, ForceRunLatestIsRemoved) {
 TEST_F(CliTest, StatusOnEmptyStoreIsNulls) {
     const CommandResult result = Run({"status"});
     EXPECT_EQ(result.code, 0) << result.err;
-    EXPECT_EQ(result.out, "{\n  \"current\": null,\n  \"previous_good\": null,\n  \"updates\": null\n}\n");
+    EXPECT_EQ(result.out, "{\n  \"current\": null,\n  \"updates\": null\n}\n");
 }
 
-TEST_F(CliTest, VerifyCurrentAndRollbackFailOnEmptyStore) {
+TEST_F(CliTest, VerifyCurrentFailsOnEmptyStore) {
     const CommandResult verify = Run({"verify-current"});
     EXPECT_EQ(verify.code, 1);
     EXPECT_NE(verify.err.find("[native-updater] "), std::string::npos);
-    const CommandResult rollback = Run({"rollback"});
-    EXPECT_EQ(rollback.code, 1);
-    EXPECT_NE(rollback.err.find("no previous-good payload"), std::string::npos);
 }
 
 TEST_F(CliTest, PrepareClientRefusesUnlistedVersions) {
@@ -138,7 +135,7 @@ TEST_F(CliTest, PrepareClientRefusesUnlistedVersions) {
 
 TEST_F(CliTest, UpdateWithoutNetworkReportsTheInstalledBuild) {
     const auto built = testing::BuildPayload(dir_ / "data", "0.746.0.1", 'a', std::string(32, 'a'));
-    testing::WriteText(dir_ / "data" / "current.json", DumpJson(testing::ManifestFor(built.metadata, "", 5)));
+    testing::WriteText(dir_ / "data" / "current.json", DumpJson(testing::ManifestFor(built.metadata, 5)));
     const CommandResult result = Run({"update", "--no-latest-check"});
     EXPECT_EQ(result.code, 0) << result.err;
     EXPECT_EQ(result.out, built.metadata.payload_id() + "\n");

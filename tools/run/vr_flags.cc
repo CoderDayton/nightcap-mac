@@ -10,6 +10,8 @@
 namespace nightcap::run {
 namespace {
 
+// VR is not hooked up yet. None of these flags are on Roblox's FFlag allowlist:
+// drop or replace them before VR ships.
 constexpr std::pair<const char*, const char*> kSessionFlags[] = {
     // The Avatar page puts the character 6 studs ahead at head height, not at
     // the player's feet.
@@ -61,13 +63,6 @@ std::string AddVrFlags(std::string_view json, bool spatial_toolbar) {
         }
     }
     return flags.dump();
-}
-
-std::vector<std::string_view> VrFlagNames() {
-    std::vector<std::string_view> names = {kAppPolicy};
-    for (const auto& [name, value] : kSessionFlags) names.emplace_back(name);
-    for (const char* name : kToolbarFlags) names.emplace_back(name);
-    return names;
 }
 
 }

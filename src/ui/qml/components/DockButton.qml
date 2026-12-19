@@ -58,8 +58,7 @@ T.Button {
                 visible: button.glyph !== ""
                 name: button.glyph
                 size: button.primary ? 17 : 18
-                // The headset in the accent, tying Play in VR to Play beside it.
-                color: button.live && !button.primary ? Style.accentInk : button.ink
+                color: button.ink
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -109,11 +108,12 @@ T.Button {
 
                 GradientStop {
                     position: 0
-                    color: button.down ? button.accent : Qt.lighter(button.accent, button.hovered ? 1.32 : 1.2)
+                    color: Qt.alpha(button.down ? button.accent : Qt.lighter(button.accent, button.hovered ? 1.32 : 1.2), 0.95)
                 }
                 GradientStop {
                     position: 1
-                    color: button.down ? Qt.darker(button.accent, 1.12) : Qt.lighter(button.accent, button.hovered ? 1.08 : 1)
+                    color: Qt.alpha(button.down ? Qt.darker(button.accent, 1.12)
+                        : Qt.lighter(button.accent, button.hovered ? 1.08 : 1), 0.95)
                 }
             }
 

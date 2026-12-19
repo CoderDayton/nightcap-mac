@@ -7,6 +7,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QLinearGradient>
+#include <QRadialGradient>
 #include <QPainter>
 #include <QPalette>
 #include <QQmlApplicationEngine>
@@ -46,7 +47,9 @@ constexpr Size kSizes[] = {{1600, 900}, {1040, 760}, {640, 560}};
 
 void Settle(Backend* backend = nullptr) {
     QTest::qWait(60);
-    if (backend != nullptr && !QTest::qWaitFor([backend] { return !backend->worker()->busy(); }, 5000)) {
+    if (backend != nullptr &&
+        !QTest::qWaitFor([backend] { return !backend->worker()->busy() && !backend->network_worker()->busy(); },
+                         5000)) {
         std::fprintf(stderr, "[shots] the worker is still busy\n");
     }
     QTest::qWait(260);
@@ -94,7 +97,8 @@ bool ShootPopups(Backend& backend, QQuickWindow* window, const QString& out, con
         {"unsaved", "fflags", "discardGuard", {}, nullptr, {}},
         {"preset-name", "fflags", "nameSheet", QStringLiteral("new"), nullptr, {}},
         {"text-error", "fflags", "textSheet", {}, "problem", QStringLiteral("Line 3: a value must follow the colon")},
-        {"sky-rename", "visuals", "skyNameSheet", QStringLiteral("Aurora"), nullptr, {}},
+        {"gamescope", "system", "gamescopeSheet", {}, nullptr, {}},
+        {"variable", "system", "variableSheet", {}, nullptr, {}},
     };
     window->resize(kSizes[0].width, kSizes[0].height);
     bool ok = true;
@@ -127,6 +131,53 @@ bool ShootPopups(Backend& backend, QQuickWindow* window, const QString& out, con
         QMetaObject::invokeMethod(sheet, "close");
         Settle(&backend);
     }
+    return ok;
+}
+
+// Appearance over a picture, dimmed and then blurred, back to no background after.
+bool ShootBackground(Backend& backend, QQuickWindow* window, const std::filesystem::path& root,
+                     const std::function<QImage(const QString&)>& shoot) {
+    QImage picture(1600, 900, QImage::Format_RGB32);
+    QPainter painter(&picture);
+    // Soft throughout, so the shots show the background's treatment rather than edges in the picture.
+    QLinearGradient sky(0, 0, 1600, 900);
+    sky.setColorAt(0, QColor(232, 120, 60));
+    sky.setColorAt(1, QColor(30, 110, 130));
+    painter.fillRect(picture.rect(), sky);
+    QRadialGradient glow(QPointF(1150, 260), 420);
+    glow.setColorAt(0, QColor(250, 220, 120, 230));
+    glow.setColorAt(1, QColor(250, 220, 120, 0));
+    painter.fillRect(picture.rect(), glow);
+    painter.end();
+    const QString file = QString::fromStdString((root / "backdrop.png").string());
+    if (!picture.save(file)) return false;
+    int appearance = 0;
+    for (int page = 0; page < backend.pages()->count(); ++page) {
+        if (backend.pages()->value(page, QStringLiteral("pageId")).toString() == QLatin1String("appearance")) {
+            appearance = page;
+        }
+    }
+    window->setProperty("page", appearance);
+    ConfigController* config = backend.config();
+    const auto set = [config](const char* key, const QVariant& value) {
+        SettingItem* item = config->item(QString::fromLatin1(key));
+        return item != nullptr && item->set(value);
+    };
+    bool ok = set("launcher.background_file", file) && set("launcher.background", QStringLiteral("picture"));
+    ok = ok && QTest::qWaitFor([&backend] { return backend.background()->shown(); }, 5000);
+    if (!ok) std::fprintf(stderr, "[shots] the background picture never showed\n");
+    ok = !shoot(QStringLiteral("background")).isNull() && ok;
+    QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QStringLiteral("home")));
+    ok = !shoot(QStringLiteral("background-home")).isNull() && ok;
+    QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QString()));
+    ok = set("launcher.background_blur", 16) && ok;
+    QTest::qWait(300);
+    ok = !shoot(QStringLiteral("background-blur")).isNull() && ok;
+    set("launcher.background_blur", 0);
+    set("launcher.background", QStringLiteral("none"));
+    set("launcher.background_file", QString());
+    QTest::qWait(300);
+    window->setProperty("page", 0);
     return ok;
 }
 
@@ -179,13 +230,14 @@ bool ShootSettings(const QString& out, const QString& theme) {
         const QString path = QStringLiteral("%1/%2-%3.png").arg(out, theme, name);
         return Save(window, path) ? QImage(path) : QImage();
     };
-    SettingItem* desktop = backend.config()->item(QStringLiteral("launcher.desktop_colors"));
-    if (desktop == nullptr || !desktop->set(true)) {
+    ThemeController* themes = backend.theme();
+    SettingItem* colors = backend.config()->item(QStringLiteral("launcher.desktop_colors"));
+    if (colors == nullptr || !colors->set(true)) {
         std::fprintf(stderr, "[shots] cannot turn on desktop colors\n");
         ok = false;
     } else {
         const QImage on = shoot(QStringLiteral("desktop-colors"));
-        desktop->set(false);
+        colors->set(false);
         const QImage off = shoot(QStringLiteral("desktop-colors-off"));
         if (on.isNull() || on == QImage(first)) {
             std::fprintf(stderr, "[shots] turning on desktop colors left the window as it was\n");
@@ -195,6 +247,28 @@ bool ShootSettings(const QString& out, const QString& theme) {
             std::fprintf(stderr, "[shots] turning off desktop colors left the window different from its first shot\n");
             ok = false;
         }
+    }
+    ok = ShootBackground(backend, window, scratch.path(), shoot) && ok;
+    // A light accent, which takes dark text on Play, on Appearance and Home.
+    if (!themes->chooseAccent(QStringLiteral("#e0a030"))) {
+        std::fprintf(stderr, "[shots] cannot choose an accent\n");
+        ok = false;
+    } else {
+        for (int page = 0; page < backend.pages()->count(); ++page) {
+            if (backend.pages()->value(page, QStringLiteral("pageId")).toString() == QLatin1String("appearance")) {
+                window->setProperty("page", page);
+            }
+        }
+        ok = !shoot(QStringLiteral("accent")).isNull() && ok;
+        QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QStringLiteral("home")));
+        const QImage home = shoot(QStringLiteral("accent-home"));
+        if (home.isNull() || home == QImage(first)) {
+            std::fprintf(stderr, "[shots] choosing an accent left Home as it was\n");
+            ok = false;
+        }
+        QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QString()));
+        themes->chooseAccent(QString());
+        window->setProperty("page", 0);
     }
     return ShootPopups(backend, window, out, theme) && ok;
 }
@@ -378,7 +452,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
             ok = false;
         }
     }
-    // A newer Roblox, one that failed its test launch, then one too old to join, with automatic updates off so the banner over Home stays up.
+    // A newer Roblox, then one too old to join, with automatic updates off so the banner over Home stays up.
     const std::filesystem::path assess = root / "bin" / "assess";
     SettingItem* automatic = backend.config()->item(QStringLiteral("updates.automatic"));
     if (automatic == nullptr || !automatic->set(false)) {
@@ -388,7 +462,6 @@ bool ShootLauncher(const QString& out, const QString& theme) {
         window->setProperty("view", QStringLiteral("home"));
         for (const auto& [name, answer] :
              {std::pair{"roblox-update", "available 0.748.0.1 0.749.0.1"},
-              std::pair{"roblox-rejected", "available 0.748.0.1 0.749.0.1 rejected"},
               std::pair{"roblox-too-old", "required 0.748.0.1 0.749.0.1"},
               std::pair{"", "current 0.748.0.1 0.748.0.1"}}) {
             test_support::WriteFile(assess, std::string(answer) + "\n");
@@ -410,9 +483,6 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                                       .arg(size.height)
                                       .arg(QString::fromLatin1(name))) &&
                      ok;
-            }
-            if (QObject* notice = window->findChild<QObject*>(QStringLiteral("rejectedNotice"))) {
-                QMetaObject::invokeMethod(notice, "close");
             }
         }
         std::filesystem::remove(assess);

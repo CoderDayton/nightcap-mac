@@ -25,11 +25,13 @@ class FontController : public QObject {
     Q_PROPERTY(QUrl file READ file NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(QString folder READ folder CONSTANT)
 
 public:
     FontController(std::filesystem::path font_dir, Worker* worker, QObject* parent = nullptr);
 
     bool installed() const { return current_.has_value(); }
+    QString folder() const;
     QString family() const;
     QUrl file() const;
     bool busy() const { return busy_; }
@@ -53,6 +55,7 @@ private:
     std::filesystem::path font_dir_;
     Worker* worker_;
     std::optional<settings::InstalledFont> current_;
+    unsigned revision_ = 0;
     bool busy_ = false;
     QString error_;
 };

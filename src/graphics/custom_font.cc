@@ -195,7 +195,11 @@ Result<fs::path> InstallCustomFont(const fs::path& font, const fs::path& font_di
         fs::remove(incoming, error);
         return fail("cannot install " + name + ": " + message);
     }
-    NIGHTCAP_TRY_VOID(remove_fonts(font_dir, installed));
+    // With an old font left over, either could load; keep the old one and report it instead.
+    if (Result<void> removed = remove_fonts(font_dir, installed); !removed) {
+        fs::remove(installed, error);
+        return std::unexpected(std::move(removed.error()));
+    }
     return installed;
 }
 
@@ -252,9 +256,15 @@ Result<std::optional<CustomFontOverlay>> PrepareCustomFontOverlay(const fs::path
     }
     overlay->root = current;
     NIGHTCAP_TRY_VOID(write_ready(ready, *overlay));
+    // Another Nightcap starting at the same time may still be writing its build- folder.
+    const auto cutoff = fs::file_time_type::clock::now() - std::chrono::hours(1);
     std::vector<fs::path> stale;
     for (fs::directory_iterator it(overlay_root, error), end; !error && it != end; it.increment(error)) {
-        if (it->path() != current && it->path() != ready) stale.push_back(it->path());
+        if (it->path() == current || it->path() == ready) continue;
+        std::error_code age_error;
+        const bool building = it->path().filename().string().starts_with("build-") &&
+                              fs::last_write_time(it->path(), age_error) > cutoff && !age_error;
+        if (!building) stale.push_back(it->path());
     }
     for (const fs::path& old : stale) fs::remove_all(old, error);
     return std::optional<CustomFontOverlay>(std::move(*overlay));

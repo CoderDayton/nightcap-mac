@@ -17,7 +17,13 @@ QString FontController::family() const {
     return current_->family.empty() ? ToQString(current_->file.filename()) : ToQString(current_->family);
 }
 
-QUrl FontController::file() const { return current_ ? QUrl::fromLocalFile(ToQString(current_->file)) : QUrl(); }
+// A new pick can keep the old file name; the revision makes FontLoader read it again.
+QUrl FontController::file() const {
+    if (!current_) return {};
+    QUrl url = QUrl::fromLocalFile(ToQString(current_->file));
+    url.setQuery(QStringLiteral("v=%1").arg(revision_));
+    return url;
+}
 
 template <typename Work>
 void FontController::Run(Work work, QString status) {
@@ -29,6 +35,7 @@ void FontController::Run(Work work, QString status) {
         busy_ = false;
         if (outcome) {
             current_ = std::move(*outcome);
+            ++revision_;
             if (!status.isEmpty()) emit applied(status.arg(family()));
         } else {
             error_ = ToQString(outcome.error().message);
@@ -65,6 +72,8 @@ void FontController::remove() {
         },
         tr("Font set back to %1"));
 }
+
+QString FontController::folder() const { return ToQString(font_dir_); }
 
 void FontController::dismiss() {
     error_.clear();

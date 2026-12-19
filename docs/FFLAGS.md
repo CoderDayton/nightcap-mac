@@ -78,11 +78,6 @@ The installed bundle is not modified.
 Nightcap sets `FIntDebugForceMSAASamples` to 1, which turns MSAA off. A
 value you set stays.
 
-Nightcap adds `FStringDebugAppUpdateStatus` and `DFStringDebugAppUpdateStatus`
-set to `NotAvailable`, so Play doesn't stop at Roblox's "Update Required" prompt
-when Roblox ships a version Nightcap hasn't approved yet. A value you set for
-either stays.
-
 Hand edits to `ClientAppSettings.json` in the state folder are overwritten at
 each launch. `NIGHTCAP_CLIENT_SETTINGS_OVERRIDES_JSON`, an environment override
 in Nightcap 0.x, is not read; the variable is only removed from helper

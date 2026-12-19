@@ -13,7 +13,18 @@
 
 namespace nightcap::config {
 
-enum class KeyKind { kFlag, kWhole, kText, kNonEmpty, kAbsolutePath, kSnowflake, kVerbatim, kFrameRate, kNames };
+enum class KeyKind {
+    kFlag,
+    kWhole,
+    kText,
+    kNonEmpty,
+    kAbsolutePath,
+    kSnowflake,
+    kColor,
+    kVerbatim,
+    kFrameRate,
+    kNames
+};
 
 struct KeyInfo {
     std::string_view path;

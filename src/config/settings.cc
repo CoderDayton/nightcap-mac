@@ -45,7 +45,8 @@ bool GameFollowsLive(std::string_view key) {
         "vr.hand_pose",
         "vr.hand_pitch",
         "vr.world_scale",
-        "window.title"};
+        "window.title",
+        "window.close_on_leave"};
     constexpr std::string_view kDiscord = "integrations.discord_rpc.";
     // A new app or the on/off switch needs another connection to Discord.
     if (key.starts_with(kDiscord)) {
@@ -87,13 +88,6 @@ std::optional<network::Proxy> FixedProxy(const NetworkSettings& network) {
          .password = network.proxy_password.value_or("")});
 }
 
-std::optional<network::Proxy> EffectiveProxy(const Settings& settings) {
-    if (settings.fleasion.enabled && settings.fleasion.proxy_mode == FleasionProxyMode::kEnvironment) {
-        const std::string port = std::to_string(settings.fleasion.proxy_port);
-        return network::parse_proxy(
-            {.scheme = "http", .host = "127.0.0.1", .port = port, .username = {}, .password = {}});
-    }
-    return FixedProxy(settings.network);
-}
+std::optional<network::Proxy> EffectiveProxy(const Settings& settings) { return FixedProxy(settings.network); }
 
 }  // namespace nightcap::config

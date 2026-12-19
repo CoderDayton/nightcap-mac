@@ -43,7 +43,8 @@ public:
 std::shared_ptr<Keyring> desktop_keyring();
 bool keyring_built();
 bool secret_service_running();
-// Running right now. secret_service_running() also counts a service D-Bus would start on demand.
+// Running right now. secret_service_running() also counts a service D-Bus would start on demand. Both
+// count the Secret portal's file keyring, which libsecret uses in a Flatpak or Snap.
 bool secret_service_active();
 bool use_keyring(const char* setting);
 

@@ -6,7 +6,7 @@ find_package(nlohmann_json REQUIRED)
 
 add_library(nightcap_network STATIC
   proxy.cc
-  fleasion.cc)
+  ca_bundle.cc)
 add_library(Nightcap::Network ALIAS nightcap_network)
 target_include_directories(nightcap_network PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_network

@@ -45,25 +45,18 @@ public:
     Result<void> Download(RunContext& context, const Candidate& candidate, const Path& destination) override;
     Result<StagedPayload> Unpack(RunContext& context, const Candidate& candidate, const Path& archive) override;
     Acceptance Accept(RunContext& context, const StagedPayload& staged, const Candidate& candidate) override;
-    std::optional<std::string> PriorRejection(RunContext&, const StagedPayload&) override { return std::nullopt; }
-    void RecordRejection(RunContext&, const StagedPayload&, const std::string&) override {}
     CheckResult ReadinessCheck(RunContext& context, const StagedPayload& staged, int run) override;
-    Result<std::string> RecordPass(RunContext& context, const StagedPayload& staged,
-                                   const std::vector<CheckResult>& results) override;
-    Result<nlohmann::json> ManifestFor(RunContext& context, const StagedPayload& staged,
-                                       const std::string& approval_path) override;
-    Result<void> VerifyForActivation(RunContext& context, const StagedPayload& staged,
-                                     const std::string& approval_path) override;
+    Result<nlohmann::json> ManifestFor(RunContext& context, const StagedPayload& staged) override;
+    Result<void> VerifyForActivation(RunContext& context, const StagedPayload& staged) override;
     std::optional<PayloadSummary> ActiveSummary(RunContext& context) override;
     bool IsStale(const std::optional<PayloadSummary>& active, const nlohmann::json& state) override;
     CleanupTally CleanStale(RunContext&) override { return {}; }
-    bool KeepsRollback() const override { return false; }
     bool InUse(RunContext&) override { return env_.in_use && env_.in_use(); }
     bool StaleBlocks() const override { return false; }
     std::string StaleWarning() const override {
         return "a newer Roblox Studio is out; run nightcap-updater update --product studio";
     }
-    void CollectExtras(RunContext& context) override;
+    void CollectExtras(RunContext&) override {}
 
     Store OpenStore(std::chrono::milliseconds lock_wait, std::function<void()> on_busy = {}) const;
     Result<PayloadSummary> VerifyCurrent(const Store& store) const;

@@ -17,6 +17,7 @@
 
 #include "nightcap/graphics/overlay_source.h"
 #include "session/hud_raster.h"
+#include "support/fake_stun.h"
 #include "support/scratch.h"
 
 namespace nightcap::session {
@@ -24,7 +25,6 @@ namespace {
 
 std::atomic<int> g_datagram_installs{0};
 std::atomic<DatagramHook> g_datagram{nullptr};
-std::atomic<QuicRttHook> g_quic{nullptr};
 
 bool Eventually(const std::function<bool()>& done, std::chrono::milliseconds limit = std::chrono::seconds(3)) {
     const auto until = std::chrono::steady_clock::now() + limit;
@@ -48,7 +48,6 @@ protected:
     void SetUp() override {
         g_datagram_installs = 0;
         g_datagram = nullptr;
-        g_quic = nullptr;
         Write("version: 1\n");
     }
     void TearDown() override { graphics::SetOverlaySource(nullptr); }
@@ -56,19 +55,19 @@ protected:
     std::filesystem::path File() const { return scratch_.path() / "nightcap/config.yaml"; }
     void Write(std::string_view text) const { test_support::WriteFile(File(), text); }
 
-    std::unique_ptr<ServerInfoOverlay> Make(config::OverlaySettings settings) {
+    std::unique_ptr<ServerInfoOverlay> Make(config::OverlaySettings settings, GeoFetch fetch = {}) {
         OverlayOptions options;
         options.settings = settings;
         options.config_file = File();
         options.geo_cache_file = scratch_.path() / "cache/geo.json";
-        options.fetch = [](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
+        options.fetch =
+            fetch ? std::move(fetch) : [](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
             return std::string(R"({"city":"Ashburn","country":"US"})");
         };
         options.install_datagram_hook = [](DatagramHook hook) {
             ++g_datagram_installs;
             g_datagram = hook;
         };
-        options.install_quic_hook = [](QuicRttHook hook) { g_quic = hook; };
         return std::make_unique<ServerInfoOverlay>(std::move(options));
     }
 
@@ -91,12 +90,10 @@ TEST_F(ServerInfoOverlayTest, TurningPingOnInTheConfigStartsItAndOffStopsIt) {
     Write("version: 1\noverlay:\n  ping: true\n");
     ASSERT_TRUE(Eventually([&] { return overlay->hooks_installed() && overlay->worker_running(); }));
     EXPECT_NE(g_datagram.load(), nullptr);
-    EXPECT_NE(g_quic.load(), nullptr);
     EXPECT_NE(graphics::CurrentOverlaySource(), nullptr);
     Write("version: 1\noverlay:\n  ping: false\n");
     ASSERT_TRUE(Eventually([&] { return !overlay->hooks_installed() && !overlay->worker_running(); }));
     EXPECT_EQ(g_datagram.load(), nullptr);
-    EXPECT_EQ(g_quic.load(), nullptr);
     EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
 }
 
@@ -124,16 +121,74 @@ TEST_F(ServerInfoOverlayTest, StopUnregistersTheObservers) {
     std::thread traffic([&] {
         for (int i = 0; i < 2000; ++i) {
             ServerInfoOverlay::ObserveDatagram(i % 2 == 0, reinterpret_cast<sockaddr*>(&peer), sizeof peer, 54);
-            ServerInfoOverlay::ObserveQuicRtt(0x1000, 40'000'000);
         }
     });
     overlay->Stop();
     traffic.join();
     EXPECT_FALSE(overlay->hooks_installed());
     EXPECT_EQ(g_datagram.load(), nullptr);
-    EXPECT_EQ(g_quic.load(), nullptr);
     EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
     ServerInfoOverlay::ObserveDatagram(false, reinterpret_cast<sockaddr*>(&peer), sizeof peer, 54);
+}
+
+// STUN needs only the server's address, from the client's log, not the packet hooks.
+TEST_F(ServerInfoOverlayTest, PingShowsWhileAnotherOverlayOwnsThePacketHooks) {
+    if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
+    test_support::FakeStun stun("127.0.4.70", true, true);
+    ASSERT_TRUE(stun.bound()) << "port 3478 is taken on 127.0.4.70";
+    config::OverlaySettings settings;
+    settings.ping = true;
+    auto owner = Make(settings);
+    owner->Start();
+    ASSERT_TRUE(owner->hooks_installed());
+    auto overlay = Make(settings);
+    overlay->Start();
+    ASSERT_FALSE(overlay->hooks_installed());
+    const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
+    ASSERT_NE(source, nullptr);
+    source->NoteView(1280, 720, 1.0F);
+    GameEvent server = Server();
+    server.address = "127.0.4.33";
+    overlay->OnGameEvent(server);
+    // The HUD is drawn again only when what it shows changes: here, from no ping to one.
+    const auto hud = [&]() -> std::uint64_t {
+        const auto frame = source->Frame();
+        return frame != nullptr && frame->layers[1].bitmap != nullptr ? frame->layers[1].bitmap->id : 0;
+    };
+    ASSERT_TRUE(Eventually([&] { return hud() != 0; }));
+    const std::uint64_t without_ping = hud();
+    stun.Answer();
+    EXPECT_TRUE(Eventually([&] { return hud() != 0 && hud() != without_ping; }, std::chrono::seconds(4)));
+}
+
+// Some Roblox blocks have no STUN server; Nightcap's list names a same-city block that has one.
+TEST_F(ServerInfoOverlayTest, PingTimesASameCityBlockWhenTheServersOwnHasNoStunServer) {
+    if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
+    test_support::FakeStun stun("127.0.7.72", true, true);
+    ASSERT_TRUE(stun.bound()) << "port 3478 is taken on 127.0.7.72";
+    config::OverlaySettings settings;
+    settings.ping = true;
+    settings.location = true;
+    auto overlay = Make(settings, [](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+        if (url != kNightcapServerList.url) return fail("offline");
+        return std::string(R"([{"cidr":"127.0.6.0/24","city":"Ashburn","country":"United States"},)"
+                           R"({"cidr":"127.0.7.0/24","city":"Ashburn","country":"United States","pop":"iad"}])");
+    });
+    overlay->Start();
+    const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
+    ASSERT_NE(source, nullptr);
+    source->NoteView(1280, 720, 1.0F);
+    GameEvent server = Server();
+    server.address = "127.0.6.33";
+    overlay->OnGameEvent(server);
+    const auto hud = [&]() -> std::uint64_t {
+        const auto frame = source->Frame();
+        return frame != nullptr && frame->layers[1].bitmap != nullptr ? frame->layers[1].bitmap->id : 0;
+    };
+    ASSERT_TRUE(Eventually([&] { return hud() != 0; }));
+    const std::uint64_t without_ping = hud();
+    stun.Answer();
+    EXPECT_TRUE(Eventually([&] { return hud() != 0 && hud() != without_ping; }, std::chrono::seconds(4)));
 }
 
 TEST_F(ServerInfoOverlayTest, LeavingTheGameHidesTheHud) {

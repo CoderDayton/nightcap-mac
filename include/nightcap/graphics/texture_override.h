@@ -64,6 +64,9 @@ struct TextureOverrideOptions {
     std::size_t pending_dump_bytes = std::size_t{64} << 20;
     bool prefetch = true;
     std::chrono::nanoseconds first_use_wait_per_frame = std::chrono::milliseconds(50);
+    // Picks up added and changed files while running; only when the folder had one at the start.
+    bool watch = false;
+    std::chrono::milliseconds unused_report_after = std::chrono::minutes(2);
 };
 
 struct FirstUseStats {

@@ -14,6 +14,7 @@ add_library(nightcap_session STATIC
   overlay_config.cc
   ping.cc
   server_history.cc
+  server_ping.cc
   server_status.cc
   session_stats.cc)
 add_library(Nightcap::GameSession ALIAS nightcap_session)

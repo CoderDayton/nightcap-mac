@@ -244,7 +244,9 @@ Id dnc_default(Class cls, Sel) {
 void dnc_post_immediate(Id self, Sel, Id name, Id object, Id info, bool) {
     msg<void>(self, "postNotificationName:object:userInfo:", name, object, info);
 }
-void dnc_noop(Id, Sel, Id, Id, Id) {}
+void dnc_add(Id self, Sel, Id observer, Sel selector, Id name, Id object, std::uint64_t) {
+    msg<void>(self, "addObserver:selector:name:object:", observer, selector, name, object);
+}
 
 // A keyed archive is an XML property list holding $archiver, $version, $top and
 // $objects. Only property-list classes are archived, each as a class record.
@@ -473,7 +475,7 @@ void define_tasks() {
     g_dnc = Builder("NSDistributedNotificationCenter", g_classes.notification_center)
                 .cmethod("defaultCenter", dnc_default)
                 .method("postNotificationName:object:userInfo:deliverImmediately:", dnc_post_immediate)
-                .method("addObserver:selector:name:object:suspensionBehavior:", dnc_noop)
+                .method("addObserver:selector:name:object:suspensionBehavior:", dnc_add, "v56@0:8@16:24@32@40Q48")
                 .finish();
     g_archiver = Builder("NSKeyedArchiver", root)
                      .cmethod("archivedDataWithRootObject:requiringSecureCoding:error:", archiver_archived)

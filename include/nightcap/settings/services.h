@@ -36,29 +36,6 @@ struct CacheClear {
 std::uintmax_t CacheBytes(const CachePaths& paths);
 Result<CacheClear> ClearCache(const CachePaths& paths, const std::optional<instance::InstanceDir>& running);
 
-enum class FleasionStatus { kOff, kNotChecked, kRunning, kNotRunning, kNeedsSober };
-
-struct FleasionSetup {
-    bool enabled = false;
-    std::string mode;
-    std::int64_t port = 0;
-};
-
-struct FleasionReport {
-    FleasionStatus status = FleasionStatus::kOff;
-    int port = 0;
-};
-
-struct FleasionProbe {
-    std::chrono::milliseconds timeout{100};
-    std::filesystem::path home;
-    std::filesystem::path system_flatpak = "/var/lib/flatpak";
-};
-
-FleasionSetup FleasionSetupFrom(const ValueLookup& lookup);
-FleasionReport CheckFleasion(const FleasionSetup& setup, const runtime::Environment& environment,
-                             const FleasionProbe& probe);
-
 enum class RunningState { kNotRunning, kRunning, kUnreachable };
 
 struct RunningProbe {

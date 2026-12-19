@@ -58,7 +58,8 @@ public:
 
     std::unique_lock<std::recursive_mutex> Hold() override { return std::unique_lock(lock_); }
     bool IsLive(std::uint64_t generation) override;
-    void Waited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value) override;
+    void Waited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value,
+                std::weak_ptr<const void> owner) override;
     // After the submit that signals the drawable's `rendered` semaphore.
     Result<void> Present(const Drawable& drawable);
     static Result<void> QueuePresent(std::shared_ptr<Drawable> drawable);

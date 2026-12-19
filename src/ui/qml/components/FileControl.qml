@@ -55,6 +55,7 @@ RowLayout {
         active: false
         sourceComponent: SystemFileDialog {
             title: file.label
+            nameFilters: file.item.fileFilter !== "" ? [file.item.fileFilter] : []
             Component.onCompleted: open()
             onAccepted: {
                 file.item.set(selectedFile)

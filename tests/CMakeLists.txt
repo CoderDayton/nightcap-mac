@@ -81,13 +81,13 @@ target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PR
 # The Metal test assembles its shaders with LLVM.
 if(TARGET Nightcap::Metal)
   target_compile_definitions(darwin_test PRIVATE NIGHTCAP_TEST_ASSEMBLES_SHADERS=1)
-  target_include_directories(darwin_test SYSTEM PRIVATE "${NIGHTCAP_LLVM_INCLUDE_DIR}")
-  target_link_libraries(darwin_test PRIVATE Nightcap::Air "${NIGHTCAP_LLVM_LIBRARY}")
   if(TARGET Nightcap::TextureOverride)
     target_compile_definitions(darwin_test PRIVATE NIGHTCAP_TEST_TEXTURE_OVERRIDES=1 NIGHTCAP_HAVE_METAL=1)
     target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src/graphics/texture_override")
     target_link_libraries(darwin_test PRIVATE Nightcap::TextureOverride Nightcap::Metal)
   endif()
+  target_include_directories(darwin_test SYSTEM PRIVATE "${NIGHTCAP_LLVM_INCLUDE_DIR}")
+  target_link_libraries(darwin_test PRIVATE Nightcap::Air "${NIGHTCAP_LLVM_LIBRARY}")
 endif()
 
 if(NIGHTCAP_MACHO_FIXTURES_FOUND)
@@ -431,9 +431,10 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   # A private runtime folder keeps the session's instance apart from any running Nightcap.
   set(mach_run "${CMAKE_CURRENT_BINARY_DIR}/run_mach")
   # A server that outlives the top process reports through mach-probe.txt; the log writer is gone.
+  # The file is read once its last line is there, since the server writes it line by line.
   function(nightcap_mach_session name role mode pass)
     add_test(NAME mach_session_${name}
-      COMMAND sh -c "r=$(mktemp -d /tmp/nightcap-mach.XXXXXX) && XDG_RUNTIME_DIR=\"$r\" \"$0\" --headless \"$1\" \"$2\" \"$1\" \"$3\"; if [ \"$3\" = exit ]; then i=0; while [ ! -s \"$r/mach-probe.txt\" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; cat \"$r/mach-probe.txt\" 2>/dev/null; fi; rm -rf -- \"$r\""
+      COMMAND sh -c "r=$(mktemp -d /tmp/nightcap-mach.XXXXXX) && XDG_RUNTIME_DIR=\"$r\" \"$0\" --headless \"$1\" \"$2\" \"$1\" \"$3\"; case \"$3\" in exit|crash|abort) i=0; while ! grep -qE 'crash code|no-senders' \"$r/mach-probe.txt\" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; cat \"$r/mach-probe.txt\" 2>/dev/null;; esac; rm -rf -- \"$r\""
         $<TARGET_FILE:nightcap> "${fixture_dir}/handshake_probe" ${role} ${mode})
     set_tests_properties(mach_session_${name} PROPERTIES
       PASS_REGULAR_EXPRESSION "${pass}"
@@ -445,6 +446,12 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   nightcap_mach_session(client_exits client exit "server: got 42.*server: no-senders")
   nightcap_mach_session(helper_exits top exit "server: no-senders.*top: done")
   nightcap_mach_session(server_dies client die "server: got 42.*client: got 43.*client: done")
+  nightcap_mach_session(crash client crash
+    "server: exception 1\nserver: code 1\nserver: address 16\nserver: flavor 7\nserver: state words 44\nserver: other task 1\nserver: code read 1\nserver: exception 10\nserver: crash signal 11\nserver: crash exception 1\nserver: crash code 1")
+  nightcap_mach_session(suspend client suspend
+    "server: other task 1\nserver: hub answers 1\nserver: threads read 1\nserver: marker read 1\nserver: marker region 1\nserver: 64-bit 1\nserver: image list 1\nserver: main header 1.*client: resumed 0\nclient: own task back 1.*decoy: marker read 1.*client: done")
+  nightcap_mach_session(race client race "server: no-wait misses 0\nserver: kevent misses 0\n.*client: done")
+  nightcap_mach_session(abort client abort "server: exception 10\nserver: crash signal 6\nserver: crash exception 0")
   if(NIGHTCAP_EXPORT_STRESS)
     add_executable(export_stress darwin/export_stress.cc)
     target_link_libraries(export_stress PRIVATE Nightcap::Darwin Nightcap::CompileOptions)
@@ -549,6 +556,7 @@ add_executable(server_info_test
   session/live_config_test.cc
   session/overlay_config_test.cc
   session/ping_test.cc
+  session/server_ping_test.cc
   session/session_stats_test.cc)
 target_link_libraries(server_info_test PRIVATE
   Nightcap::GameSession
@@ -566,6 +574,7 @@ gtest_discover_tests(server_info_test)
 add_executable(runtime_base_test
   runtime/cli/parse_test.cc
   runtime/helper_program_test.cc
+  runtime/launch_options_test.cc
   runtime/process/allocator_env_test.cc
   runtime/process/limits_test.cc
   runtime/process/scheduling_test.cc
@@ -672,7 +681,7 @@ gtest_discover_tests(perf_test)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 add_executable(network_test
   network/proxy_test.cc
-  network/fleasion_test.cc)
+  network/ca_bundle_test.cc)
 target_link_libraries(network_test PRIVATE
   Nightcap::Network
   OpenSSL::Crypto
@@ -757,6 +766,7 @@ if(TARGET Nightcap::Audio)
   find_package(Threads REQUIRED)
   add_executable(audio_test
     audio/capture_clock_test.cc
+    audio/capture_lag_test.cc
     audio/device_setting_test.cc
     audio/host_audio_test.cc
     audio/pcm_format_test.cc
@@ -779,6 +789,7 @@ if(TARGET Nightcap::WindowSupport)
     window/mouse_grab_test.cc
     window/pan_jump_log_test.cc
     window/present_gate_test.cc
+    window/steam_overlay_test.cc
     window/stock_cursors_test.cc
     window/window_flags_test.cc)
   target_link_libraries(window_test PRIVATE
@@ -813,7 +824,8 @@ if(TARGET Nightcap::TextureOverride)
     graphics/texture_property_test.cc
     graphics/texture_override_test.cc
     graphics/texture_override_async_test.cc
-    graphics/texture_override_first_use_test.cc)
+    graphics/texture_override_first_use_test.cc
+    graphics/texture_override_reload_test.cc)
   target_include_directories(texture_override_test PRIVATE "${PROJECT_SOURCE_DIR}/src/graphics/texture_override")
   target_link_libraries(texture_override_test PRIVATE
     Nightcap::TextureOverride
@@ -883,6 +895,8 @@ if(TARGET Nightcap::Metal)
     metal/freer_test.cc
     metal/large_buffer_test.cc
     metal/metal_test.cc
+    metal/present_pacing_test.cc
+    metal/render_scale_test.cc
     metal/shader_test.cc)
   target_include_directories(metal_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
   # The draw tests assemble their shaders with LLVM.
@@ -930,11 +944,13 @@ gtest_discover_tests(air_test)
 if(TARGET Nightcap::Window)
   find_package(Threads REQUIRED)
   add_executable(window_host_test
+    window/gl_overlay_test.cc
     window/gl_present_race_test.cc
     window/state_store_test.cc
     window/window_test.cc)
   target_link_libraries(window_host_test PRIVATE
     Nightcap::Window
+    Nightcap::Graphics
     Nightcap::CompileOptions
     GTest::gtest_main
     Threads::Threads)
@@ -960,17 +976,6 @@ if(TARGET Nightcap::Window)
 endif()
 
 add_executable(run_test
-  run/patches/client/back_button_test.cc
-  run/patches/client/client_settings_test.cc
-  run/patches/client/title_bar_test.cc
-  run/patches/core/image_test.cc
-  run/patches/core/install_test.cc
-  run/patches/core/pattern_test.cc
-  run/patches/graphics/render_scale_test.cc
-  run/patches/graphics/legacy_textures_test.cc
-  run/patches/graphics/sky_test.cc
-  run/patches/vr/app_test.cc
-  run/patches/vr/device_test.cc
   run/vr_flags_test.cc
   run/launch_flags_test.cc)
 find_package(nlohmann_json REQUIRED)
@@ -988,6 +993,18 @@ target_link_libraries(cookie_storage_test PRIVATE
   Nightcap::Darwin Nightcap::Auth Nightcap::RuntimeSupport Nightcap::Desktop nlohmann_json::nlohmann_json
   Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(cookie_storage_test)
+
+if(TARGET Nightcap::VulkanGpus)
+  add_executable(renderer_test
+    run/renderer_test.cc
+    ${CMAKE_SOURCE_DIR}/tools/run/client_flags.cc)
+  target_include_directories(renderer_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
+  target_compile_definitions(renderer_test PRIVATE NIGHTCAP_HAS_VULKAN_GPUS)
+  target_link_libraries(renderer_test PRIVATE
+    Nightcap::Darwin Nightcap::Graphics Nightcap::VulkanGpus Nightcap::Config Nightcap::RuntimeSupport
+    Nightcap::CompileOptions GTest::gtest_main)
+  gtest_discover_tests(renderer_test)
+endif()
 
 include(settings/tests.cmake)
 include(ui/tests.cmake)

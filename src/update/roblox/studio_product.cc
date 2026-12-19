@@ -179,11 +179,7 @@ CheckResult StudioProduct::ReadinessCheck(RunContext&, const StagedPayload&, int
     return result;
 }
 
-Result<std::string> StudioProduct::RecordPass(RunContext&, const StagedPayload&, const std::vector<CheckResult>&) {
-    return fail("Roblox Studio has no test launch");
-}
-
-Result<nlohmann::json> StudioProduct::ManifestFor(RunContext&, const StagedPayload& staged, const std::string&) {
+Result<nlohmann::json> StudioProduct::ManifestFor(RunContext&, const StagedPayload& staged) {
     NIGHTCAP_TRY(metadata, ReadPayloadMetadata(staged.directory, kStudioClient));
     return nlohmann::json{
         {"schema_version", 1},
@@ -197,7 +193,7 @@ Result<nlohmann::json> StudioProduct::ManifestFor(RunContext&, const StagedPaylo
     };
 }
 
-Result<void> StudioProduct::VerifyForActivation(RunContext&, const StagedPayload& staged, const std::string&) {
+Result<void> StudioProduct::VerifyForActivation(RunContext&, const StagedPayload& staged) {
     NIGHTCAP_TRY(metadata, ReadPayloadMetadata(staged.directory, kStudioClient));
     const auto known = verified_trees_.find(staged.summary.payload_id);
     if (known != verified_trees_.end() && known->second == metadata.tree_sha256) {
@@ -211,8 +207,6 @@ std::optional<PayloadSummary> StudioProduct::ActiveSummary(RunContext& context) 
     if (!manifest || !manifest->has_value()) return std::nullopt;
     return PayloadSummary::FromJson(**manifest);
 }
-
-void StudioProduct::CollectExtras(RunContext& context) { (void)unlink(context.store->previous_good_path().c_str()); }
 
 bool StudioProduct::IsStale(const std::optional<PayloadSummary>& active, const nlohmann::json& state) {
     if (!active || !state.contains("latest_seen") || !state["latest_seen"].is_object()) return false;

@@ -20,7 +20,6 @@
 namespace nightcap::session {
 
 using DatagramHook = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
-using QuicRttHook = void (*)(std::uintptr_t connection, std::uint64_t smoothed_ns);
 
 struct OverlayOptions {
     config::OverlaySettings settings;
@@ -29,7 +28,6 @@ struct OverlayOptions {
     std::filesystem::path geo_cache_file;
     GeoFetch fetch;
     std::function<void(DatagramHook)> install_datagram_hook;
-    std::function<void(QuicRttHook)> install_quic_hook;
     // The current server's location once found, off the lookup's thread.
     std::function<void(const std::string& place)> on_place;
 };
@@ -50,7 +48,6 @@ public:
     bool hooks_installed() const;
 
     static void ObserveDatagram(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
-    static void ObserveQuicRtt(std::uintptr_t connection, std::uint64_t smoothed_ns);
 
 private:
     struct State;

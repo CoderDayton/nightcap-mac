@@ -64,16 +64,9 @@ public:
     Result<void> Download(RunContext& context, const Candidate& candidate, const Path& destination) override;
     Result<StagedPayload> Unpack(RunContext& context, const Candidate& candidate, const Path& archive) override;
     Acceptance Accept(RunContext& context, const StagedPayload& staged, const Candidate& candidate) override;
-    std::optional<std::string> PriorRejection(RunContext&, const StagedPayload&) override { return std::nullopt; }
-    void RecordRejection(RunContext&, const StagedPayload&, const std::string&) override {}
     CheckResult ReadinessCheck(RunContext&, const StagedPayload&, int) override;
-    Result<std::string> RecordPass(RunContext&, const StagedPayload&, const std::vector<CheckResult>&) override {
-        return std::string();
-    }
-    Result<nlohmann::json> ManifestFor(RunContext& context, const StagedPayload& staged,
-                                       const std::string& approval_path) override;
-    Result<void> VerifyForActivation(RunContext& context, const StagedPayload& staged,
-                                     const std::string& approval_path) override;
+    Result<nlohmann::json> ManifestFor(RunContext& context, const StagedPayload& staged) override;
+    Result<void> VerifyForActivation(RunContext& context, const StagedPayload& staged) override;
     Result<void> Install(RunContext& context, const StagedPayload& staged) override;
     bool InstallsOutsideStore() const override { return true; }
     std::optional<PayloadSummary> ActiveSummary(RunContext& context) override;

@@ -94,8 +94,9 @@ void ReplacementsController::Start(Work work, QString status, QString kind) {
     });
 }
 
+// Reopening the page must not hide an error from the last pick.
 void ReplacementsController::load() {
-    Run([store = store_](std::stop_token) -> Result<Picks> { return Scan(store); }, QString(), QString());
+    Start([store = store_](std::stop_token) -> Result<Picks> { return Scan(store); }, QString(), QString());
 }
 
 void ReplacementsController::choose(const QString& slot, const QUrl& file) {
@@ -124,6 +125,22 @@ void ReplacementsController::reset(const QString& slot) {
         },
         status.arg(ToQString(found->label)), KindName(*found));
 }
+
+void ReplacementsController::resetAll(const QString& kind) {
+    const QString status =
+        kind == QStringLiteral("cursor") ? tr("Cursors set back to Roblox's") : tr("Sounds set back to Roblox's");
+    Run(
+        [store = store_, kind](std::stop_token) -> Result<Picks> {
+            for (const ReplacementSlot& slot : settings::ReplacementSlots()) {
+                if (KindName(slot) != kind || !CurrentReplacement(store, slot)) continue;
+                NIGHTCAP_TRY_VOID(RemoveReplacement(store, slot));
+            }
+            return Scan(store);
+        },
+        status, kind);
+}
+
+QString ReplacementsController::folder() const { return ToQString(store_); }
 
 void ReplacementsController::dismiss() {
     error_.clear();

@@ -4,9 +4,14 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <malloc.h>
+#include <poll.h>
 #include <signal.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
 
+#include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <thread>
 #include <cstdint>
@@ -24,7 +29,6 @@
 #include <vector>
 
 #include "client_flags.h"
-#include "patches/patches.h"
 #include "launch_flags.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
@@ -68,16 +72,13 @@
 #include "nightcap/graphics/pacing.h"
 #include "nightcap/graphics/present_mode_policy.h"
 #include "nightcap/metal/layer.h"
-#include "nightcap/network/fleasion.h"
-#ifdef NIGHTCAP_HAS_SKY_PACK
-#include "nightcap/settings/sky.h"
-#endif
+#include "nightcap/network/ca_bundle.h"
 #include "nightcap/runtime/helper_program.h"
+#include "nightcap/runtime/launch_options.h"
 #include "nightcap/runtime/macho_program.h"
 #include "cookie_storage.h"
 #ifdef NIGHTCAP_HAS_VR
 #include "vr_flags.h"
-#include "vr_launch.h"
 #endif
 #include "nightcap/runtime/roblox_theme.h"
 #include "nightcap/perf/cpu_cores.h"
@@ -133,6 +134,55 @@ std::optional<nightcap::desktop::DialogHelper> g_alert_dialogs;
 cpu_set_t g_cpus_before_limit;
 std::atomic<bool> g_cpus_limited{false};
 
+bool g_launch_wrapped = false;
+int g_launch_supervisor = -1;
+std::vector<std::string> g_wrapped_arguments;
+std::vector<char*> g_wrapped_argv;
+
+// Takes what the Nightcap outside the launch options handed over, and keeps it from what this one starts.
+void take_launch_handoff(int& argc, char**& argv) {
+    namespace rt = nightcap::runtime;
+    g_launch_wrapped = std::getenv(rt::kLaunchWrappedVariable) != nullptr;
+    if (g_launch_wrapped) {
+        if (const char* fd = std::getenv(rt::kLaunchSupervisorVariable)) {
+            int value = -1;
+            std::from_chars(fd, fd + std::strlen(fd), value);
+            if (value > 2 && ::fcntl(value, F_SETFD, FD_CLOEXEC) == 0) g_launch_supervisor = value;
+        }
+        const char* text = std::getenv(rt::kLaunchArgumentsVariable);
+        if (text != nullptr) {
+            g_wrapped_arguments.emplace_back(argv[0]);
+            for (std::string& argument : rt::DecodePendingJoin(text))
+                g_wrapped_arguments.push_back(std::move(argument));
+            // Words the wrapper puts after %command% follow the handed-over arguments.
+            for (int index = 1; index < argc; ++index) g_wrapped_arguments.emplace_back(argv[index]);
+            for (std::string& argument : g_wrapped_arguments) g_wrapped_argv.push_back(argument.data());
+            g_wrapped_argv.push_back(nullptr);
+            argc = static_cast<int>(g_wrapped_arguments.size());
+            argv = g_wrapped_argv.data();
+        }
+    }
+    unsetenv(rt::kLaunchWrappedVariable);
+    unsetenv(rt::kLaunchSupervisorVariable);
+    unsetenv(rt::kLaunchArgumentsVariable);
+}
+
+// A wrapper such as gamescope ends what its game leaves behind, so the Nightcap outside it runs the restart.
+bool restart_outside_wrapper(const std::vector<std::string>& arguments) {
+    if (g_launch_supervisor < 0) return false;
+    std::string message = nightcap::runtime::EncodePendingJoin(arguments);
+    if (message.empty() && !arguments.empty()) return false;
+    message.push_back('\0');
+    for (std::size_t sent = 0; sent < message.size();) {
+        // A socket, so an outer Nightcap that is gone is an error here rather than a SIGPIPE that ends the game.
+        const ssize_t n = ::send(g_launch_supervisor, message.data() + sent, message.size() - sent, MSG_NOSIGNAL);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        sent += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
 // A Nightcap started from this one inherits the forking thread's CPU set, so it gets the set from before the limit
 // and applies its own settings to that.
 nightcap::Result<void> spawn_with_cpus_before_limit(const nightcap::instance::LaunchCommand& command) {
@@ -164,6 +214,7 @@ std::vector<std::string> take_launch_links() {
 }
 
 void open_after_exit(std::string link) {
+    if (restart_outside_wrapper({link})) return;
     const std::string self = self_program();
     std::fflush(nullptr);
     const nightcap::Result<void> started =
@@ -232,7 +283,11 @@ std::atomic<bool> g_restarting{false};
 
 nightcap::Result<void> restart_self() {
     if (g_restarting.exchange(true)) return {};
-    const nightcap::Result<void> started = spawn_with_cpus_before_limit(g_this_launch);
+    const std::vector<std::string> arguments(
+        g_this_launch.arguments.begin() + std::min<std::ptrdiff_t>(1, std::ssize(g_this_launch.arguments)),
+        g_this_launch.arguments.end());
+    const nightcap::Result<void> started =
+        restart_outside_wrapper(arguments) ? nightcap::Result<void>{} : spawn_with_cpus_before_limit(g_this_launch);
     if (!started) {
         std::fprintf(stderr, "[nightcap] cannot restart: %s\n", started.error().message.c_str());
         g_restarting = false;
@@ -304,7 +359,14 @@ void report_crash(int sig, siginfo_t* info, void* context) {
     std::fflush(stderr);
 }
 
+// Roblox's crash handler hears first: report_crash isn't async-signal-safe and can hang.
 void on_crash(int sig, siginfo_t* info, void* context) {
+    const int saved_errno = errno;
+    if (nightcap::darwin::raise_mach_exception(sig, info, context)) {
+        errno = saved_errno;
+        return;
+    }
+    nightcap::darwin::raise_mach_crash(sig, info, context);
     report_crash(sig, info, context);
     _exit(128 + sig);
 }
@@ -312,6 +374,7 @@ void on_crash(int sig, siginfo_t* info, void* context) {
 // An abort, such as glibc's on a corrupt heap, is reported, then raised again
 // so it still ends the process as an abort.
 void on_abort(int sig, siginfo_t* info, void* context) {
+    nightcap::darwin::raise_mach_crash(sig, info, context);
     report_crash(sig, info, context);
     signal(sig, SIG_DFL);
     raise(sig);
@@ -489,7 +552,11 @@ struct GameWatch {
     bool server_known = false;
     nightcap::session::PlayClock clock;
     std::atomic<bool> clock_running{false};
+    // window.close_on_leave, which the config thread changes live.
+    std::atomic<bool> close_on_leave{false};
     nightcap::session::ClientLogTail tail;
+    // Only the tail's thread reads lines.
+    nightcap::session::GameEventReader events;
 
     GameWatch() = default;
     GameWatch(const GameWatch&) = delete;
@@ -542,14 +609,8 @@ void apply_live_settings(const nightcap::config::Settings& before, const nightca
     if (nightcap::config::EffectiveSharpness(graphics) != nightcap::config::EffectiveSharpness(before.graphics)) {
         nightcap::darwin::set_metal_scene_sharpness(nightcap::config::EffectiveSharpness(graphics));
     }
-#ifdef NIGHTCAP_HAS_VR
-    const nightcap::config::VrSettings& vr = after.vr;
-    if (vr.frame_rate_limit != before.vr.frame_rate_limit || vr.hand_pose != before.vr.hand_pose ||
-        vr.hand_pitch != before.vr.hand_pitch || vr.world_scale != before.vr.world_scale) {
-        nightcap::run::TuneVr(vr);
-    }
-#endif
     if (after.window.title != before.window.title) nightcap::darwin::appkit::set_game_title(after.window.title);
+    watch.close_on_leave = after.window.close_on_leave;
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
     if (watch.discord != nullptr && !nightcap::config::SameDiscordDisplay(after.discord_rpc, before.discord_rpc)) {
         watch.discord->update(after.discord_rpc);
@@ -629,6 +690,9 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
                   (event.port != 0 ? ":" + std::to_string(event.port) : "");
     }
     std::fprintf(stderr, "[nightcap] game %s%s\n", event_name(event.kind), detail.c_str());
+    if (event.kind == nightcap::session::GameEvent::Kind::kServer) {
+        std::fprintf(stderr, "%s\n", nightcap::session::DescribeServerJoin(event).c_str());
+    }
     if (const std::optional<std::string> join = g_join_log.On(event, std::chrono::steady_clock::now())) {
         std::fprintf(stderr, "%s\n", join->c_str());
     }
@@ -655,6 +719,10 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
         nightcap::graphics::pacing::RestartWindow();
     }
     Remember(event);
+    if (event.kind == Kind::kLeft && close_on_leave) {
+        std::fputs("[nightcap] left the game, so Nightcap closes (window.close_on_leave)\n", stderr);
+        quit_app();
+    }
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
     if (overlay != nullptr) overlay->OnGameEvent(event);
 #endif
@@ -725,13 +793,11 @@ void GameWatch::Remember(const nightcap::session::GameEvent& event) {
     if (!saved) std::fprintf(stderr, "[nightcap] server history: %s\n", saved.error().message.c_str());
 }
 
-std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths);
 std::filesystem::path client_bundle(const nightcap::runtime::Paths& paths);
 
 // The CA file Roblox reads in place of its own; Nightcap's lookups trust the same.
 std::optional<std::filesystem::path> roblox_ca_bundle(const nightcap::config::Settings& settings,
                                                       const nightcap::runtime::Paths& paths) {
-    if (settings.fleasion.enabled) return fleasion_bundle(paths);
     if (settings.network.ca_bundle) return client_bundle(paths);
     return std::nullopt;
 }
@@ -756,7 +822,9 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
         options.font_folder = bundle / "Contents/Resources/content/fonts";
         options.geo_cache_file = paths.cache_root() / "geo.json";
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
-        auto http = std::make_shared<nightcap::network::HttpClient>(http_options(settings, paths));
+        nightcap::network::HttpOptions geo_http = http_options(settings, paths);
+        geo_http.body_limit = nightcap::session::kLongestServerList;
+        auto http = std::make_shared<nightcap::network::HttpClient>(std::move(geo_http));
         options.fetch = [http](const std::string& url,
                                const std::atomic<bool>& cancel) -> nightcap::Result<std::string> {
             nightcap::network::HttpResult got = http->Get(url, &cancel);
@@ -766,9 +834,6 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
 #endif
         options.install_datagram_hook = [](nightcap::session::DatagramHook hook) {
             nightcap::darwin::set_datagram_observer(hook);
-        };
-        options.install_quic_hook = [](nightcap::session::QuicRttHook hook) {
-            nightcap::run::set_quic_rtt_observer(hook);
         };
         options.on_place = [&watch](const std::string& place) { watch.OnRegion(place); };
         watch.overlay = std::make_unique<nightcap::session::ServerInfoOverlay>(std::move(options));
@@ -780,6 +845,7 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
 #endif
     watch.history_file = nightcap::session::ServerHistoryFile(paths.state_root());
     watch.history_keep = static_cast<std::size_t>(settings.launcher.server_history);
+    watch.close_on_leave = settings.window.close_on_leave;
     if (settings.launcher.play_time && settings.launcher.server_history > 0)
         watch.play_time_file = nightcap::session::PlayTimeFile(paths.state_root());
     g_game_watch = &watch;
@@ -801,7 +867,7 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
         paths.home() / "Library/Logs/Roblox",
         [&watch](std::string_view line) {
             watch.Tick();
-            if (const std::optional<nightcap::session::GameEvent> event = nightcap::session::ParseGameEvent(line)) {
+            if (const std::optional<nightcap::session::GameEvent> event = watch.events.Read(line)) {
                 watch.On(*event);
                 return;
             }
@@ -870,10 +936,6 @@ bool game_running(const nightcap::runtime::Paths& paths) {
     return held && *held;
 }
 
-std::filesystem::path fleasion_bundle(const nightcap::runtime::Paths& paths) {
-    return paths.cache_root() / "fleasion/cacert.pem";
-}
-
 std::filesystem::path client_bundle(const nightcap::runtime::Paths& paths) {
     return paths.cache_root() / "ca-bundle/cacert.pem";
 }
@@ -899,18 +961,6 @@ bool prepare_trust(const nightcap::runtime::Environment& environment, const nigh
         } else {
             std::fprintf(stderr, "[network] Roblox trusts %s and %d more from %s\n", system.c_str(), *trust,
                          settings.network.ca_bundle->c_str());
-        }
-    }
-    // Fleasion intercepts TLS, so the client must trust its CA or every request fails.
-    if (settings.fleasion.enabled) {
-        const std::filesystem::path base = settings.network.ca_bundle ? client_bundle(paths) : system;
-        const auto trust = nightcap::network::build_fleasion_bundle(
-            settings.fleasion.ca_certificate.value_or(
-                nightcap::network::fleasion_certificate_path(environment, paths.home())),
-            base, fleasion_bundle(paths), std::time(nullptr));
-        if (!trust) {
-            std::fprintf(stderr, "nightcap: %s; starting without Fleasion\n", trust.error().message.c_str());
-            settings.fleasion.enabled = false;
         }
     }
     return true;
@@ -968,15 +1018,6 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         return std::nullopt;
     }
 
-    // With nothing on Fleasion's port its proxy would fail every request,
-    // the update included, so this launch goes without it.
-    if (settings.fleasion.enabled &&
-        settings.fleasion.proxy_mode == nightcap::config::FleasionProxyMode::kEnvironment &&
-        !nightcap::network::accepts_connections(settings.fleasion.proxy_port, std::chrono::milliseconds(250))) {
-        std::fprintf(stderr, "nightcap: nothing is listening on Fleasion's proxy port %d; starting without Fleasion\n",
-                     settings.fleasion.proxy_port);
-        settings.fleasion.enabled = false;
-    }
     if (!prepare_trust(environment, paths, settings)) return std::nullopt;
 #ifdef NIGHTCAP_HAS_NETWORK_GIO
     if (settings.network.use_system_proxy && !nightcap::config::EffectiveProxy(settings)) {
@@ -1041,6 +1082,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     const bool opengl_by_flag = !*headless && nightcap::run::follow_opengl_flag(environment, paths);
     auto log = nightcap::diagnostics::SessionLog::Start(environment, paths, {self_program()});
     if (opengl_by_flag) std::fputs("[nightcap] FFlagDebugGraphicsPreferOpenGL is on: drawing with OpenGL\n", stderr);
+    if (!*headless) nightcap::run::fall_back_to_opengl(environment);
     if (log) {
         const char* graphics = *headless ? "headless" : nightcap::darwin::metal_offered() ? "metal" : "opengl";
         std::fputs(log.Header(environment, paths, graphics).c_str(), stdout);
@@ -1233,7 +1275,6 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
 #ifdef NIGHTCAP_HAS_VR
     if (session.vr) {
         json = nightcap::run::AddVrFlags(json, settings.vr.spatial_toolbar);
-        nightcap::run::UseVrHome(bundle);
     }
 #endif
     sync_theme(paths, settings.appearance.theme);
@@ -1247,14 +1288,6 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);
     if (const auto ca_bundle = roblox_ca_bundle(settings, paths)) {
         nightcap::darwin::overlay_file(bundle / "Contents/Resources/ssl/cacert.pem", *ca_bundle);
-    }
-    if (settings.fleasion.enabled) {
-        if (settings.fleasion.clear_cache_on_launch) {
-            const auto cleared =
-                nightcap::runtime::ClearRobloxCache(*session.data_lock, nightcap::runtime::RobloxDataRoot(paths));
-            if (!cleared)
-                std::fprintf(stderr, "[nightcap] Fleasion cache clear: %s\n", cleared.error().message.c_str());
-        }
     }
     if (built.from_file > 0) std::fprintf(stderr, "[nightcap] %zu FFlags from %s\n", built.from_file, fflags.c_str());
 
@@ -1274,7 +1307,9 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
             nightcap::perf::FlagNumber(json, nightcap::perf::kQualityOverrideFlag));
         std::fprintf(stderr, "%s\n", quality.c_str());
     }
-    if (settings.assets.overlay) {
+    // An empty folder would only add a failed lookup to every file the client opens.
+    if (std::error_code empty_error;
+        settings.assets.overlay && !std::filesystem::is_empty(paths.asset_overlay_dir(), empty_error) && !empty_error) {
         nightcap::darwin::overlay_directory(bundle / "Contents/Resources", paths.asset_overlay_dir());
     }
     const auto font = nightcap::graphics::PrepareCustomFontOverlay(
@@ -1292,11 +1327,14 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     if (!replaced.empty()) std::fprintf(stderr, "[nightcap] your cursors and sounds: %zu files\n", replaced.size());
     know_stock_cursors(bundle);
     nightcap::darwin::appkit::set_system_cursors(settings.input.system_cursor);
+    nightcap::darwin::set_inert_ads(settings.runtime.do_not_disturb);
 #ifdef NIGHTCAP_HAS_TEXTURE_OVERRIDES
     const std::optional<std::string> dump = environment.Get("NIGHTCAP_TEXTURE_DUMP_DIR");
+    nightcap::graphics::TextureOverrideOptions override_options;
+    override_options.watch = true;
     auto overrides = std::make_shared<nightcap::graphics::TextureOverrides>(
         settings.assets.texture_overrides ? paths.texture_override_dir().string() : std::string(),
-        dump.value_or(std::string()));
+        dump.value_or(std::string()), override_options);
     if (overrides->enabled()) {
         if (overrides->overriding()) {
             std::fprintf(stderr, "[nightcap] texture overrides from %s\n", paths.texture_override_dir().c_str());
@@ -1334,12 +1372,202 @@ std::filesystem::path installed_client(const nightcap::runtime::Environment& env
 }
 #endif
 
+pid_t g_wrapper = -1;
+
+void forward_to_wrapper(int sig) {
+    if (g_wrapper > 0) ::kill(g_wrapper, sig);
+}
+
+std::vector<char*> c_strings(std::vector<std::string>& strings) {
+    std::vector<char*> pointers;
+    for (std::string& text : strings) pointers.push_back(text.data());
+    pointers.push_back(nullptr);
+    return pointers;
+}
+
+// What `program --version` prints on either stream; empty if it fails or takes over a second.
+std::string version_output(const std::string& program) {
+    int ends[2];
+    if (::pipe2(ends, O_CLOEXEC) != 0) return {};
+    const pid_t child = ::fork();
+    if (child < 0) {
+        ::close(ends[0]);
+        ::close(ends[1]);
+        return {};
+    }
+    if (child == 0) {
+        ::dup2(ends[1], STDOUT_FILENO);
+        ::dup2(ends[1], STDERR_FILENO);
+        if (const int none = ::open("/dev/null", O_RDONLY); none >= 0) ::dup2(none, STDIN_FILENO);
+        ::execl(program.c_str(), program.c_str(), "--version", static_cast<char*>(nullptr));
+        ::_exit(127);
+    }
+    ::close(ends[1]);
+    std::string out;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    bool done = false;
+    while (!done && out.size() < 4096) {
+        const auto left =
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+        if (left.count() <= 0) break;
+        pollfd readable{ends[0], POLLIN, 0};
+        const int ready = ::poll(&readable, 1, static_cast<int>(left.count()));
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready <= 0) break;
+        char buffer[512];
+        const ssize_t got = ::read(ends[0], buffer, sizeof buffer);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) {
+            done = true;
+        } else {
+            out.append(buffer, static_cast<std::size_t>(got));
+        }
+    }
+    ::close(ends[0]);
+    if (!done) ::kill(child, SIGKILL);
+    while (::waitpid(child, nullptr, 0) < 0 && errno == EINTR) {
+    }
+    return done ? out : std::string();
+}
+
+// Starts the game again through launch.wrapper and with launch.environment. Returns this process's exit status when it
+// did; nullopt starts the game here.
+std::optional<int> run_launch_options(const nightcap::runtime::ProcessEnvironment& environment,
+                                      const nightcap::runtime::Paths& paths, int argc, char** argv) {
+    namespace rt = nightcap::runtime;
+    // A running game takes this start's link, so nothing new starts.
+    if (g_launch_wrapped || game_running(paths)) return std::nullopt;
+    const nightcap::config::LoadResult config = nightcap::config::Load(environment, paths.config_file());
+    if (!config) return std::nullopt;
+    const nightcap::config::LaunchSettings& launch = config.settings.launch;
+    std::vector<std::string> problems;
+    const std::vector<rt::LaunchVariable> variables =
+        rt::ParseLaunchVariables(launch.environment.value_or(""), &problems);
+    for (const std::string& problem : problems) {
+        std::fprintf(stderr, "[nightcap] launch.environment: %s, so it is left out\n", problem.c_str());
+    }
+    const char* search_path = std::getenv("PATH");
+    const std::string self = self_program();
+    const std::vector<std::string> arguments(argv + 1, argv + argc);
+    const std::string encoded = arguments.empty() ? std::string() : rt::EncodePendingJoin(arguments);
+    std::vector<std::string> command{self};
+    // Arguments the variable can't carry stay on the command line.
+    if (!arguments.empty() && encoded.empty()) command.insert(command.end(), arguments.begin(), arguments.end());
+    std::vector<std::string> wrapped;
+    std::string program;
+    if (!launch.wrapper.empty()) {
+        const auto words = rt::SplitCommandLine(launch.wrapper);
+        if (!words) {
+            std::fprintf(stderr, "[nightcap] launch.wrapper is left out: %s\n", words.error().c_str());
+        } else if (!words->empty()) {
+            std::vector<std::string> wrapper = *words;
+            // gamescope 3.17.3 shows the cursor a Wayland client sets, so the game runs there with it held in place.
+            if (const std::string gamescope = rt::GamescopeProgram(wrapper); !gamescope.empty()) {
+                const std::string found = rt::FindProgram(gamescope, search_path != nullptr ? search_path : "");
+                if (!found.empty() && rt::GamescopeShowsWaylandCursors(version_output(found))) {
+                    std::vector<std::string> cursor = rt::WithGamescopeWaylandCursor(wrapper);
+                    if (cursor != wrapper) {
+                        std::fputs(
+                            "[nightcap] gamescope 3.17.3 or newer, so it gets --expose-wayland --force-grab-cursor\n",
+                            stderr);
+                        wrapper = std::move(cursor);
+                    }
+                }
+            }
+            wrapped = rt::WrapCommand(wrapper, command);
+            program = rt::FindProgram(wrapped.front(), search_path != nullptr ? search_path : "");
+            if (program.empty()) {
+                std::fprintf(stderr, "[nightcap] launch.wrapper is left out: %s is not installed\n",
+                             wrapped.front().c_str());
+                wrapped.clear();
+            }
+        }
+    }
+    const bool through_wrapper = !wrapped.empty();
+    if (!through_wrapper && std::ranges::none_of(variables, &rt::LaunchVariable::enabled)) return std::nullopt;
+    // Variables alone still start a child, so a restart begins again from this process's own environment.
+    if (!through_wrapper) {
+        wrapped = command;
+        program = self;
+    }
+
+    std::vector<std::string> env;
+    for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) env.emplace_back(*entry);
+    const auto set = [&env](std::string_view name, std::string_view value) {
+        std::erase_if(env, [name](const std::string& entry) {
+            return entry.size() > name.size() && entry.starts_with(name) && entry[name.size()] == '=';
+        });
+        env.push_back(std::string(name) + '=' + std::string(value));
+    };
+    for (const rt::LaunchVariable& variable : variables) {
+        if (variable.enabled) set(variable.name, variable.value);
+    }
+    set(rt::kLaunchWrappedVariable, "1");
+
+    int ends[2];
+    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) != 0) {
+        std::fprintf(stderr, "[nightcap] cannot apply the launch options: %s\n", std::strerror(errno));
+        return std::nullopt;
+    }
+    set(rt::kLaunchSupervisorVariable, std::to_string(ends[1]));
+    if (!encoded.empty()) set(rt::kLaunchArgumentsVariable, encoded);
+    if (through_wrapper) std::fprintf(stderr, "[nightcap] starting through %s\n", rt::JoinCommandLine(wrapped).c_str());
+    std::fflush(nullptr);
+    std::vector<char*> child_argv = c_strings(wrapped);
+    std::vector<char*> child_env = c_strings(env);
+    g_wrapper = ::fork();
+    if (g_wrapper < 0) {
+        std::fprintf(stderr, "[nightcap] cannot apply the launch options: %s\n", std::strerror(errno));
+        ::close(ends[0]);
+        ::close(ends[1]);
+        return std::nullopt;
+    }
+    if (g_wrapper == 0) {
+        ::fcntl(ends[1], F_SETFD, 0);
+        ::execve(program.c_str(), child_argv.data(), child_env.data());
+        ::_exit(127);
+    }
+    ::close(ends[1]);
+    // The terminal sends its own SIGINT and SIGHUP to the wrapper.
+    ::signal(SIGTERM, forward_to_wrapper);
+    ::signal(SIGINT, SIG_IGN);
+    ::signal(SIGHUP, SIG_IGN);
+    int status = 0;
+    while (::waitpid(g_wrapper, &status, 0) < 0 && errno == EINTR) {
+    }
+    for (const int sig : {SIGTERM, SIGINT, SIGHUP}) ::signal(sig, SIG_DFL);
+    ::fcntl(ends[0], F_SETFL, O_NONBLOCK);
+    std::string received;
+    char buffer[4096];
+    for (ssize_t n; (n = ::read(ends[0], buffer, sizeof buffer)) > 0 || (n < 0 && errno == EINTR);) {
+        if (n > 0) received.append(buffer, static_cast<std::size_t>(n));
+    }
+    ::close(ends[0]);
+    const std::size_t last_end = received.rfind('\0');
+    if (last_end != std::string::npos) {
+        const std::size_t start = received.rfind('\0', last_end == 0 ? 0 : last_end - 1);
+        const std::size_t first = last_end == 0 || start == std::string::npos ? 0 : start + 1;
+        std::vector<std::string> restart{self};
+        for (std::string& argument :
+             rt::DecodePendingJoin(std::string_view(received).substr(first, last_end - first))) {
+            restart.push_back(std::move(argument));
+        }
+        std::fputs("[nightcap] restarting with the launch options\n", stderr);
+        std::fflush(nullptr);
+        const nightcap::Result<void> replaced = nightcap::instance::replace_process({self, std::move(restart), {}, {}});
+        std::fprintf(stderr, "[nightcap] cannot restart: %s\n", replaced.error().message.c_str());
+        return 1;
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
+
 }  // namespace
 
 int main(int argc, char** argv, char** envp) {
     if (argc >= 2 && std::string_view(argv[1]) == nightcap::diagnostics::kSessionLogWriterFlag) {
         return nightcap::diagnostics::RunSessionLogWriter(argc, argv);
     }
+    take_launch_handoff(argc, argv);
     g_this_launch = nightcap::instance::this_launch(argc, argv);
     const std::string watch_variable(nightcap::diagnostics::kSupportWatchVariable);
     if (std::getenv(watch_variable.c_str()) != nullptr) {
@@ -1398,6 +1626,9 @@ int main(int argc, char** argv, char** envp) {
         update_here = true;
     }
 #endif
+    if (!command.child) {
+        if (const std::optional<int> status = run_launch_options(environment, paths, argc, argv)) return *status;
+    }
     // A restart drops the link; without --play the bare command would open the launcher.
     if (g_this_launch.arguments.size() == 1) g_this_launch.arguments.emplace_back("--play");
     nightcap::runtime::ScrubCommandLineLaunchArguments(command, argc, argv);
@@ -1552,27 +1783,8 @@ int main(int argc, char** argv, char** envp) {
     std::fprintf(stderr, "[nightcap] %zu unbound imports, %zu weak imports bound to 0\n",
                  linker.unbound_imports().size(), linker.weak_null_imports().size());
     nightcap::darwin::set_loaded_images(linker.images());
-    // Checked on unpatched code: a patched site no longer matches its own pattern.
-    if (nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY")) {
-        nightcap::run::report_client_patterns(linker.images().front().header_address);
-    }
-#ifdef NIGHTCAP_HAS_VR
-    if (session && !studio)
-        session->vr = nightcap::run::StartVr(session->settings.vr, linker.images().front().header_address, headless);
-#else
     if (session && !studio && session->settings.vr.mode != nightcap::config::VrMode::kOff) {
-        std::fputs("[vr] this Nightcap was built without VR; starting on the desktop\n", stderr);
-    }
-#endif
-    if (session && !studio) {
-        // The flags Nightcap sets that the client applies only through this patch.
-        std::vector<std::string_view> own_flags = nightcap::run::LaunchFlagNames();
-#ifdef NIGHTCAP_HAS_VR
-        if (session->vr) {
-            for (const std::string_view name : nightcap::run::VrFlagNames()) own_flags.push_back(name);
-        }
-#endif
-        nightcap::run::apply_client_settings(linker.images().front().header_address, own_flags);
+        std::fputs("[vr] VR is off in this version; starting on the desktop\n", stderr);
     }
     nightcap::darwin::set_linker(&linker);
     g_linker = &linker;
@@ -1623,9 +1835,12 @@ int main(int argc, char** argv, char** envp) {
         const bool wanted = graphics.upscaler != nightcap::config::Upscaler::kOff && graphics.render_scale < 100;
         const bool metal = wanted && nightcap::darwin::metal_offered();
         if (wanted && !metal) std::fprintf(stderr, "[upscale] %s needs Metal; the 3D world is drawn at 100%%\n", name);
-        // The patch log says why when this client has no scale lookup to patch.
-        const bool upscaling =
-            metal && nightcap::run::install_render_scale(linker.images().front().header_address, graphics.render_scale);
+        // Metal makes the 3D world's render targets at the chosen scale; the client never sees it.
+        const bool upscaling = metal;
+        if (upscaling) {
+            nightcap::darwin::set_metal_render_scale(graphics.render_scale,
+                                                     bundle / "Contents/Resources/shaders/shaders_metal_osx.pack");
+        }
         const int sharpness = nightcap::config::EffectiveSharpness(graphics);
         if (sharpness > 0 && !upscaling && !nightcap::darwin::metal_offered()) {
             std::fprintf(stderr, "[upscale] SA-RCAS needs Metal; the 3D world is not sharpened\n");
@@ -1647,8 +1862,10 @@ int main(int argc, char** argv, char** envp) {
             if (smoothing) {
                 std::fprintf(stderr, "[upscale] %s needs Metal; the 3D world is not anti-aliased\n", smoother);
             }
-            nightcap::darwin::set_metal_scene_upscaling(upscaling, kind,
-                                                        [] { nightcap::run::restore_full_render_scale(); });
+            nightcap::darwin::set_metal_scene_upscaling(upscaling, kind, [] {
+                nightcap::darwin::set_metal_render_scale(100);
+                nightcap::darwin::appkit::refit_windows();
+            });
         }
         if (upscaling) std::fprintf(stderr, "[upscale] %s upscales the 3D world under Metal\n", name);
         const bool bloom_changed = graphics.bloom < 100 || graphics.bloom_threshold > 0;
@@ -1673,37 +1890,12 @@ int main(int argc, char** argv, char** envp) {
             std::fprintf(stderr, "[nightcap] config changes need a restart: %s\n", started.error().message.c_str());
         }
     }
-#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
-    if (session && !studio && !headless) nightcap::run::install_rtt_hook(linker.images().front().header_address);
-#endif
-    if (session && !studio && !headless) nightcap::run::install_title_bar_patch(linker.images().front().header_address);
-    if (session && !studio && !headless && nightcap::run::install_back_button(linker.images().front().header_address)) {
-        nightcap::darwin::appkit::set_back_action(&nightcap::run::press_back_button);
-    }
-    if (session && !studio && session->settings.assets.overlay) {
-        const std::filesystem::path resources = bundle / "Contents/Resources";
-        nightcap::run::install_legacy_content_hook(
-            linker.images().front().header_address, [&resources](std::string_view content_path) {
-                for (const char* root : {"content", "ExtraContent", "PlatformContent/pc"}) {
-                    if (nightcap::darwin::overlay_replaces(resources / root / std::filesystem::path(content_path)))
-                        return true;
-                }
-                return false;
-            });
-    }
     nightcap::darwin::KeepMainThreadOnPerformanceCoresAfter(std::chrono::seconds(10));
     if (const char* report = std::getenv("NIGHTCAP_MEMORY_REPORT"); report != nullptr) {
         std::fprintf(stderr, "[memory] client image at %#llx\n",
                      static_cast<unsigned long long>(linker.images().front().header_address));
         nightcap::darwin::StartMemoryReport(static_cast<unsigned>(std::strtoul(report, nullptr, 10)));
     }
-#ifdef NIGHTCAP_HAS_SKY_PACK
-    if (session && !studio && session->settings.assets.overlay) {
-        if (nightcap::settings::HasCustomSky(paths.asset_overlay_dir())) {
-            nightcap::run::install_sky_hook(linker.images().front().header_address);
-        }
-    }
-#endif
 
     std::string executable_arg = executable.string();
     std::vector<char*> args(argv + first, argv + argc);

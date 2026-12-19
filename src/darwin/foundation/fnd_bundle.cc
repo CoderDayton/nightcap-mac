@@ -256,6 +256,8 @@ Id bundle_shared(Class cls, std::string path) {
     return slot;
 }
 Id bundle_main(Class cls, Sel) { return bundle_shared(cls, main_bundle_root()); }
+// Every class is in the running executable or in no bundle; macOS answers mainBundle for both.
+Id bundle_for_class(Class cls, Sel, Id) { return bundle_main(cls, nullptr); }
 Id bundle_with_path(Class cls, Sel, Id path) {
     if (path == nullptr) return nullptr;
     const std::string text = absolute_path(utf8_of(path));
@@ -324,6 +326,7 @@ void define_bundle() {
     g_classes.bundle = Builder("NSBundle", root)
                            .ivar("_impl")
                            .cmethod("mainBundle", bundle_main)
+                           .cmethod("bundleForClass:", bundle_for_class)
                            .cmethod("bundleWithPath:", bundle_with_path)
                            .cmethod("bundleWithURL:", bundle_with_url)
                            .method("initWithPath:", bundle_init_path)

@@ -16,6 +16,11 @@ SettingsCard {
 
     headerItems: [
         PushButton {
+            text: qsTr("Open folder")
+            tip: qsTr("Show the font Nightcap gives Roblox")
+            onClicked: card.backend.desktop.openFolder(card.font.folder)
+        },
+        PushButton {
             text: qsTr("Choose…")
             tip: qsTr("Pick a .ttf or .otf file to use in Roblox")
             enabled: !card.font.busy
@@ -66,7 +71,7 @@ SettingsCard {
         active: false
         sourceComponent: SystemFileDialog {
             title: qsTr("Choose a Font")
-            nameFilters: [qsTr("Fonts (*.ttf *.otf)")]
+            nameFilters: [qsTr("Fonts (*.ttf *.otf *.TTF *.OTF)")]
             Component.onCompleted: open()
             onAccepted: {
                 card.font.choose(selectedFile)

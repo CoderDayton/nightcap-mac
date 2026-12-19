@@ -24,7 +24,7 @@ TEST_F(TextureOverrideTest, DisabledWithoutAUsableOverride) {
     EXPECT_FALSE(TextureOverrides(root_ / "missing", {}).enabled());
     EXPECT_FALSE(TextureOverrides(packs_, {}).enabled());
     std::ofstream(packs_ / "notes.txt") << "x";
-    std::ofstream(packs_ / "00000000deadbeef_4x4.PNG") << "x";
+    std::ofstream(packs_ / "00000000deadbeef_4x4.jpg") << "x";
     ASSERT_TRUE(texture::WritePng(packs_ / "00000000deadbeef.png", Solid(1, 1, 9)));
     ::testing::internal::CaptureStderr();
     const TextureOverrides overrides(packs_, {});
@@ -32,6 +32,11 @@ TEST_F(TextureOverrideTest, DisabledWithoutAUsableOverride) {
     EXPECT_FALSE(overrides.overriding());
     EXPECT_FALSE(overrides.enabled());
     EXPECT_NE(log.find("override skipped: " + (packs_ / "00000000deadbeef.png").string()), std::string::npos);
+}
+
+TEST_F(TextureOverrideTest, AnUppercaseExtensionStillCounts) {
+    ASSERT_TRUE(texture::WritePng(packs_ / "00000000deadbeef_1x1.PNG", Solid(1, 1, 9)));
+    EXPECT_TRUE(TextureOverrides(packs_, {}).overriding());
 }
 
 TEST_F(TextureOverrideTest, OnlySizesInThePackGetASessionUnlessDumping) {

@@ -71,12 +71,11 @@ TEST_F(UpdatesBridgeTest, CheckNowSaysWhetherANewerBuildIsOut) {
 }
 
 TEST_F(UpdatesBridgeTest, AQuietCheckSaysWhetherRobloxCanStillJoin) {
-    UpdatesController& updates = Make(Updater("required 0.748.0.1 0.750.0.1 rejected"));
+    UpdatesController& updates = Make(Updater("required 0.748.0.1 0.750.0.1"));
     QSignalSpy assessed(&updates, &UpdatesController::assessed);
     updates.Assess(true);
     ASSERT_TRUE(assessed.wait(5000));
     EXPECT_TRUE(updates.required());
-    EXPECT_TRUE(updates.needsNightcap());
     EXPECT_EQ(updates.newer(), QStringLiteral("0.750.0.1"));
     EXPECT_TRUE(updates.message().isEmpty()) << "a quiet check says nothing";
     Make(Updater("missing - 0.750.0.1"));
@@ -84,7 +83,6 @@ TEST_F(UpdatesBridgeTest, AQuietCheckSaysWhetherRobloxCanStillJoin) {
     controller_->Assess(false);
     ASSERT_TRUE(again.wait(5000));
     EXPECT_TRUE(controller_->required());
-    EXPECT_FALSE(controller_->needsNightcap());
 }
 
 TEST_F(UpdatesBridgeTest, AMissingRobloxNamesTheDownloadSize) {
@@ -197,40 +195,6 @@ TEST_F(UpdatesBridgeTest, AFailedDownloadShowsTheUpdatersReason) {
     EXPECT_TRUE(updates.canDownload());
     updates.dismissDownloadError();
     EXPECT_TRUE(updates.downloadError().isEmpty());
-}
-
-// A build that failed its test launch is told about once, and only while the installed one still joins games.
-TEST_F(UpdatesBridgeTest, ARejectedBuildIsToldAboutOnce) {
-    std::filesystem::create_directories(root() / "data");
-    UpdatesController& updates = Make(Updater("available 0.749.0.1 0.750.0.1 rejected"));
-    QSignalSpy assessed(&updates, &UpdatesController::assessed);
-    updates.Assess(false);
-    ASSERT_TRUE(assessed.wait(5000));
-    EXPECT_EQ(updates.rejectionNotice(), QStringLiteral("0.750.0.1"));
-    EXPECT_FALSE(updates.rejectionSeen());
-    updates.noticeSeen();
-    EXPECT_TRUE(updates.rejectionNotice().isEmpty());
-    EXPECT_TRUE(updates.rejectionSeen()) << "Home stops offering it";
-
-    Make(Updater("available 0.749.0.1 0.750.0.1 rejected"));
-    QSignalSpy restarted(controller_.get(), &UpdatesController::assessed);
-    controller_->Assess(false);
-    ASSERT_TRUE(restarted.wait(5000));
-    EXPECT_TRUE(controller_->rejectionNotice().isEmpty()) << "seen in an earlier launcher";
-
-    Make(Updater("available 0.749.0.1 0.751.0.1 rejected"));
-    QSignalSpy newer(controller_.get(), &UpdatesController::assessed);
-    controller_->Assess(false);
-    ASSERT_TRUE(newer.wait(5000));
-    EXPECT_EQ(controller_->rejectionNotice(), QStringLiteral("0.751.0.1")) << "a later build is told about again";
-    EXPECT_FALSE(controller_->rejectionSeen());
-
-    Make(Updater("required 0.749.0.1 0.752.0.1 rejected"));
-    QSignalSpy cannot_join(controller_.get(), &UpdatesController::assessed);
-    controller_->Assess(false);
-    ASSERT_TRUE(cannot_join.wait(5000));
-    EXPECT_TRUE(controller_->rejectionNotice().isEmpty()) << "Home already says Roblox needs a Nightcap update";
-    EXPECT_FALSE(controller_->rejectionSeen());
 }
 
 // A start that opened the launcher to wait for a Roblox update: the stand-in updater answers `assess` from a

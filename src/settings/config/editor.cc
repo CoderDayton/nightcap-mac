@@ -1,6 +1,8 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
+#include <iterator>
 #include <set>
 #include <utility>
 
@@ -22,6 +24,7 @@ const std::vector<std::string>& TrackedKeys() {
             for (std::string_view key : setting.parts) add(key);
             for (std::string_view key : setting.unset_with) add(key);
             for (const Check& check : setting.active_when_any) add(check.key);
+            for (const Check& check : setting.active_when_all) add(check.key);
             for (const Check& check : setting.required_when_any) add(check.key);
             if (!setting.companion.empty()) add(setting.companion);
             if (!setting.legacy_key.empty()) add(setting.legacy_key);
@@ -164,9 +167,18 @@ ChangeSet ConfigEditor::Diff(const Snapshot& before) const {
 }
 
 Result<ChangeSet> ConfigEditor::Set(std::string_view key, const Value& value) {
-    const Setting* setting = FindSetting(key);
-    if (setting == nullptr || !setting->stores_value()) return fail(std::string(key) + " is not a setting");
-    NIGHTCAP_TRY(edits, BuildEdits(*setting, value));
+    const std::pair<std::string_view, Value> one{key, value};
+    return SetMany({&one, 1});
+}
+
+Result<ChangeSet> ConfigEditor::SetMany(std::span<const std::pair<std::string_view, Value>> values) {
+    std::vector<config::Edit> edits;
+    for (const auto& [key, value] : values) {
+        const Setting* setting = FindSetting(key);
+        if (setting == nullptr || !setting->stores_value()) return fail(std::string(key) + " is not a setting");
+        NIGHTCAP_TRY(more, BuildEdits(*setting, value));
+        std::ranges::move(more, std::back_inserter(edits));
+    }
     return Apply(std::move(edits));
 }
 

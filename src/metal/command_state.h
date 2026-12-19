@@ -89,6 +89,8 @@ struct PassState {
     bool has_stencil = false;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     VkExtent2D area{};
+    // The area in the client's units, larger than `area` when the targets are scaled.
+    VkExtent2D asked{};
     std::vector<const Texture*> targets;
     bool rendering = false;
     TextureReads reads;
@@ -122,6 +124,10 @@ struct EmittedState {
 
 struct RenderState {
     std::shared_ptr<RenderPipeline> pipeline;
+    // What the last push gave shaders that read their position.
+    std::array<float, 2> position_scale{1.0F, 1.0F};
+    std::uint32_t scaled_textures = 0;
+    std::array<float, 2> texture_scale{1.0F, 1.0F};
     std::shared_ptr<const DepthStencil> depth_stencil;
     Viewport viewport;
     VkRect2D scissor{};

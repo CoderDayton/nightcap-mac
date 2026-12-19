@@ -16,6 +16,10 @@
 #include <string>
 #include <string_view>
 
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+#include "opengl_textures.h"
+#endif
+
 namespace nightcap::darwin {
 namespace {
 
@@ -135,8 +139,14 @@ loader::HostLibrary make_opengl() {
 
 void bind_opengl(void* (*lookup)(const char* name)) {
     if (g_slots == nullptr) return;
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+    const bool textures = load_gl_texture_hooks(lookup);
+#endif
     for (std::size_t i = 0; i < kCount; ++i) {
         void* address = lookup(kNames[i]);
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+        if (void* hook = textures && address != nullptr ? gl_texture_hook(kNames[i]) : nullptr) address = hook;
+#endif
         if (address != nullptr && std::strcmp(kNames[i], "glShaderSource") == 0) {
             g_real_shader_source = reinterpret_cast<ShaderSourceFn>(address);
             address = reinterpret_cast<void*>(&patched_shader_source);

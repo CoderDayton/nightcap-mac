@@ -13,6 +13,8 @@
 #include "command_fixture.h"
 #include "metal/bindings.h"
 #include "metal/recorder.h"
+#include "metal/render_scale.h"
+#include "nightcap/metal/upscale.h"
 #include "test_shaders.h"
 
 namespace nightcap::metal {
@@ -418,6 +420,207 @@ TEST_F(MetalDrawTest, IndexedStripsScissorsAndDepthTests) {
     EXPECT_EQ(pixels[At(kSize / 2 - 1, kSize - 1)], kWhite);
     EXPECT_EQ(pixels[At(kSize / 2, 1)], kBlack);
     EXPECT_EQ(pixels[At(kSize - 1, kSize - 1)], kBlack);
+}
+
+// The client keeps drawing in the units of the size it asked for; the half-size
+// image gets the same picture, and a copy out resamples it back.
+TEST_F(MetalDrawTest, ScaledTargetsTakeScissorsAndCopiesInTheClientsUnits) {
+    NoteScreenSize(kSize, kSize);
+    SetSceneRenderScale(50);
+    TextureDescriptor asked;
+    asked.pixel_format = kRGBA8Unorm;
+    asked.width = asked.height = kSize;
+    asked.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
+    asked.storage = StorageMode::kPrivate;
+    auto made = Texture::Create(device_, asked);
+    SetSceneRenderScale(100);
+    ASSERT_TRUE(made) << made.error().message;
+    const std::shared_ptr<Texture> scaled(std::move(*made));
+    EXPECT_EQ(scaled->asked().width, kSize);
+    EXPECT_EQ(scaled->descriptor().width, kSize / 2);
+    EXPECT_TRUE(scaled->scaled());
+    auto shown = Target(kRGBA8Unorm, kSize);
+    auto pipeline = Pipeline(Describe(kTintFragmentShader));
+    ASSERT_TRUE(shown && pipeline);
+    EXPECT_FALSE(shown->scaled());
+    const auto vertices = Holding(std::vector<Vertex>{
+        {{-1, 1, 0.5F, 1}, {1, 1, 1, 1}},
+        {{1, 1, 0.5F, 1}, {1, 1, 1, 1}},
+        {{-1, -1, 0.5F, 1}, {1, 1, 1, 1}},
+        {{1, -1, 0.5F, 1}, {1, 1, 1, 1}}});
+
+    auto buffer = NewBuffer();
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(scaled, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(pipeline);
+    buffer->SetBuffer(Stage::kVertex, 0, vertices, 0);
+    BindUniforms(*buffer);
+    buffer->SetViewport({0, 0, kSize, kSize, 0, 1});
+    buffer->SetScissor(0, 0, kSize / 2, kSize);
+    ASSERT_TRUE(buffer->Draw(Primitive::kTriangleStrip, 0, 4, 1, 0));
+    buffer->EndRenderPass();
+    const Result<void> copied = buffer->CopyTextureToTexture(scaled, Whole(kSize), shown, {});
+    ASSERT_TRUE(copied) << copied.error().message;
+    Run(*buffer);
+
+    const std::vector<Pixel> pixels = Read(shown);
+    EXPECT_EQ(pixels[At(1, 1)], kWhite);
+    EXPECT_EQ(pixels[At(kSize / 2 - 2, kSize - 1)], kWhite);
+    EXPECT_EQ(pixels[At(kSize / 2 + 1, 1)], kBlack);
+    EXPECT_EQ(pixels[At(kSize - 1, kSize - 1)], kBlack);
+    // Its texels cannot follow the client's rows.
+    auto bytes = Shared(kSize * kSize * 4);
+    auto again = NewBuffer();
+    EXPECT_FALSE(again->CopyTextureToBuffer(scaled, Whole(kSize), bytes, 0, kSize * 4));
+}
+
+// The client's shaders divide gl_FragCoord by the size it asked for, so a
+// scaled pass hands them positions in that size: here, 16 drawn at 8.
+TEST_F(MetalDrawTest, AScaledPassGivesShadersTheirPositionInTheClientsUnits) {
+    NoteScreenSize(kSize, kSize);
+    SetSceneRenderScale(50);
+    TextureDescriptor asked;
+    asked.pixel_format = kRGBA8Unorm;
+    asked.width = asked.height = kSize;
+    asked.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
+    asked.storage = StorageMode::kPrivate;
+    auto made = Texture::Create(device_, asked);
+    SetSceneRenderScale(100);
+    ASSERT_TRUE(made) << made.error().message;
+    const std::shared_ptr<Texture> scaled(std::move(*made));
+    ASSERT_TRUE(scaled->scaled());
+    auto whole = Target(kRGBA8Unorm, kSize);
+    auto shown = Target(kRGBA8Unorm, kSize);
+    auto pipeline = Pipeline(Describe(kPositionFragmentShader));
+    ASSERT_TRUE(whole && shown && pipeline);
+    const float inverse = 1.0F / kSize;
+
+    auto buffer = NewBuffer();
+    for (const std::shared_ptr<Texture>& target : {scaled, whole}) {
+        ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+        buffer->SetRenderPipeline(pipeline);
+        buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+        BindUniforms(*buffer);
+        buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({inverse, inverse, 0, 0}), 0);
+        buffer->SetViewport({0, 0, kSize, kSize, 0, 1});
+        ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+        buffer->EndRenderPass();
+    }
+    const Result<void> copied = buffer->CopyTextureToTexture(scaled, Whole(kSize), shown, {});
+    ASSERT_TRUE(copied) << copied.error().message;
+    Run(*buffer);
+
+    // Drawn at 8, the last pixel's centre is 7.5: 15 / 16 of the way across, not 7.5 / 16.
+    const std::vector<Pixel> scaled_pixels = Read(shown);
+    EXPECT_GE(scaled_pixels[At(kSize - 1, kSize - 1)].r, 230);
+    EXPECT_GE(scaled_pixels[At(kSize - 1, kSize - 1)].g, 230);
+    EXPECT_LE(scaled_pixels[At(0, 0)].r, 20);
+    // At full size the last centre is 15.5.
+    const std::vector<Pixel> whole_pixels = Read(whole);
+    EXPECT_NEAR(whole_pixels[At(kSize - 1, 0)].r, 247, 2);
+    EXPECT_NEAR(whole_pixels[At(0, kSize - 1)].g, 247, 2);
+    EXPECT_NEAR(whole_pixels[At(0, 0)].r, 8, 2);
+}
+
+// texelFetch(t, ivec2(gl_FragCoord.xy)) and textureSize(t) on an image made
+// smaller: both stay in the client's units.
+TEST_F(MetalDrawTest, AScaledTexturesWholeTexelsAndSizeAreInTheClientsUnits) {
+    NoteScreenSize(kSize, kSize);
+    SetSceneRenderScale(50);
+    TextureDescriptor asked;
+    asked.pixel_format = kRGBA8Unorm;
+    asked.width = asked.height = kSize;
+    asked.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
+    asked.storage = StorageMode::kPrivate;
+    auto made = Texture::Create(device_, asked);
+    SetSceneRenderScale(100);
+    ASSERT_TRUE(made) << made.error().message;
+    const std::shared_ptr<Texture> scaled(std::move(*made));
+    ASSERT_TRUE(scaled->scaled());
+    auto whole = Target(kRGBA8Unorm, kSize);
+    auto position = Pipeline(Describe(kPositionFragmentShader));
+    auto texel = Pipeline(Describe(kTexelFragmentShader));
+    ASSERT_TRUE(whole && position && texel);
+    const float inverse = 1.0F / kSize;
+
+    auto buffer = NewBuffer();
+    // Red = x / 16 in the client's units, in an image made 8 wide.
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(scaled, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(position);
+    buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+    BindUniforms(*buffer);
+    buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({inverse, inverse, 0, 0}), 0);
+    buffer->SetViewport({0, 0, kSize, kSize, 0, 1});
+    ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+    buffer->EndRenderPass();
+    // Read back texel by texel at full size.
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(whole, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(texel);
+    buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+    BindUniforms(*buffer);
+    buffer->SetTexture(Stage::kFragment, 0, scaled);
+    buffer->SetViewport({0, 0, kSize, kSize, 0, 1});
+    ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+    buffer->EndRenderPass();
+    Run(*buffer);
+
+    const std::vector<Pixel> pixels = Read(whole);
+    // Pixel 15 reads made texel 7, whose centre was 15 of 16: not texel 15, past the image's edge.
+    EXPECT_NEAR(pixels[At(kSize - 1, 0)].r, 239, 3);
+    EXPECT_NEAR(pixels[At(kSize / 2, 0)].r, 143, 3);
+    EXPECT_NEAR(pixels[At(0, 0)].r, 16, 3);
+    // Its width is 16, not 8.
+    EXPECT_NEAR(pixels[At(3, 3)].g, 128, 2);
+}
+
+// A screen 16 x 12 at 50% is made 8 x 8: its sides shrink by different
+// amounts, and each keeps its own in the client's units.
+TEST_F(MetalDrawTest, AScaledTexturesSidesEachKeepTheirOwnScale) {
+    constexpr std::uint32_t kTall = 12;
+    NoteScreenSize(kSize, kTall);
+    SetSceneRenderScale(50);
+    TextureDescriptor asked;
+    asked.pixel_format = kRGBA8Unorm;
+    asked.width = kSize;
+    asked.height = kTall;
+    asked.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
+    asked.storage = StorageMode::kPrivate;
+    auto made = Texture::Create(device_, asked);
+    SetSceneRenderScale(100);
+    ASSERT_TRUE(made) << made.error().message;
+    const std::shared_ptr<Texture> scaled(std::move(*made));
+    ASSERT_TRUE(scaled->scaled());
+    ASSERT_EQ(scaled->descriptor().width, 8U);
+    ASSERT_EQ(scaled->descriptor().height, 8U);
+    auto whole = Target(kRGBA8Unorm, kSize);
+    auto position = Pipeline(Describe(kPositionFragmentShader));
+    auto texel = Pipeline(Describe(kTexelHeightFragmentShader));
+    ASSERT_TRUE(whole && position && texel);
+
+    auto buffer = NewBuffer();
+    // Green = y / 12 in the client's units.
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(scaled, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(position);
+    buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+    BindUniforms(*buffer);
+    buffer->SetBuffer(Stage::kFragment, 0, Holding<float>({1.0F / kSize, 1.0F / kTall, 0, 0}), 0);
+    buffer->SetViewport({0, 0, kSize, kTall, 0, 1});
+    ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+    buffer->EndRenderPass();
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(whole, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(texel);
+    buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+    BindUniforms(*buffer);
+    buffer->SetTexture(Stage::kFragment, 0, scaled);
+    buffer->SetViewport({0, 0, kSize, kTall, 0, 1});
+    ASSERT_TRUE(buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0));
+    buffer->EndRenderPass();
+    Run(*buffer);
+
+    const std::vector<Pixel> pixels = Read(whole);
+    // Its height is 12, not 16.
+    EXPECT_NEAR(pixels[At(3, 3)].b, 96, 2);
+    // Row 11 reads made row 7, whose centre was 11.25 of 12: not row 5.
+    EXPECT_NEAR(pixels[At(3, kTall - 1)].g, 239, 3);
 }
 
 TEST_F(MetalDrawTest, RefusesDrawsAndPipelinesThatCannotWork) {

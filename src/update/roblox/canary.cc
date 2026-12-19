@@ -22,17 +22,16 @@ namespace {
 
 constexpr std::uint64_t kLogReadLimit = 64 * kMiB;
 constexpr std::size_t kChunkBytes = 256 * 1024;
-// Long enough to hold a whole line of missing pattern names across reads.
+// Long enough that no marker is split across reads.
 constexpr std::size_t kCarryBytes = 512;
 constexpr std::uint64_t kMinimumSwapBuffers = 20;
 
-constexpr std::array<std::string_view, 4> kMarkers = {
+constexpr std::array<std::string_view, 3> kMarkers = {
     "[FLog::UpdateController] Updater not found. Skipping update",
     "[window] first Roblox frame presented",
     "[window] automatic exit requested",
-    "[nightcap] every client pattern found",
 };
-constexpr std::string_view kMissingPatterns = "[nightcap] client patterns missing: ";
+constexpr std::size_t kExitRequest = 2;
 constexpr std::string_view kSwapPrefix = "[window] SwapBuffers #";
 constexpr std::string_view kSignalText = "nightcap: signal ";
 
@@ -80,7 +79,6 @@ constexpr const char* kInherited[] = {
 
 struct Scan {
     std::array<bool, kMarkers.size()> seen{};
-    std::string missing_patterns;
     std::uint64_t exit_request_position = 0;
     bool has_signal = false;
     std::uint64_t signal_position = 0;
@@ -91,17 +89,9 @@ void ScanBuffer(std::string_view buffer, std::uint64_t base, bool at_end, Scan* 
     for (std::size_t i = 0; i < kMarkers.size(); ++i) {
         const std::size_t at = buffer.find(kMarkers[i]);
         if (at == std::string_view::npos) continue;
-        if (i == 3 && (!scan->seen[3] || base + at < scan->exit_request_position))
+        if (i == kExitRequest && (!scan->seen[i] || base + at < scan->exit_request_position))
             scan->exit_request_position = base + at;
         scan->seen[i] = true;
-    }
-    if (const std::size_t at = buffer.find(kMissingPatterns);
-        at != std::string_view::npos && scan->missing_patterns.empty()) {
-        const std::size_t from = at + kMissingPatterns.size();
-        const std::size_t end = buffer.find('\n', from);
-        if (end != std::string_view::npos || at_end) {
-            scan->missing_patterns = std::string(buffer.substr(from, end == std::string_view::npos ? end : end - from));
-        }
     }
     const std::size_t signal = buffer.find(kSignalText);
     if (signal != std::string_view::npos && (!scan->has_signal || base + signal < scan->signal_position)) {
@@ -124,9 +114,6 @@ void ScanBuffer(std::string_view buffer, std::uint64_t base, bool at_end, Scan* 
 }
 
 std::string MissingMarker(const Scan& scan) {
-    if (!scan.missing_patterns.empty()) {
-        return "Nightcap's patches don't find their code in this Roblox: " + scan.missing_patterns;
-    }
     for (std::size_t i = 0; i < kMarkers.size(); ++i) {
         if (!scan.seen[i]) return "readiness marker is missing: " + std::string(kMarkers[i]);
     }
@@ -253,7 +240,7 @@ Result<LogVerdict> ScanReadinessLog(const Path& log) {
     verdict.all_markers = verdict.problem.empty();
     verdict.has_signal = scan.has_signal;
     verdict.signal_after_exit_request =
-        scan.has_signal && scan.seen[3] && scan.signal_position > scan.exit_request_position;
+        scan.has_signal && scan.seen[kExitRequest] && scan.signal_position > scan.exit_request_position;
     return verdict;
 }
 

@@ -383,7 +383,7 @@ protected:
         Sgsr2Test::SetUp();
         if (IsSkipped() || HasFatalFailure()) return;
         constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        for (const int offset : {1, 0, -4, -8, -12, -16}) {
+        for (const int offset : {1, 0, -4, -8, -12, -16, kStripe, kStripe + 1}) {
             colors_[offset] = Make(kRender, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
         }
         for (Image& image : depths_) image = Make(kRender, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -404,7 +404,11 @@ protected:
         std::size_t at = 0;
         for (const auto& [offset, image] : colors_) {
             for (std::uint32_t y = 0; y < kRender.height; ++y) {
-                for (std::uint32_t x = 0; x < kRender.width; ++x) texels[at++] = Ramp(static_cast<int>(x) + offset);
+                for (std::uint32_t x = 0; x < kRender.width; ++x) {
+                    const int column = static_cast<int>(x);
+                    texels[at++] =
+                        offset < kStripe ? Ramp(column + offset) : Ramp(column == 30 + 3 * (offset - kStripe) ? 48 : 0);
+                }
             }
         }
         auto* edge = reinterpret_cast<float*>(texels + at);
@@ -464,6 +468,9 @@ protected:
         const auto v = static_cast<std::uint32_t>(std::clamp((x - 16) / 32.0, 0.0, 1.0) * 1023.0 + 0.5);
         return v | v << 10 | v << 20 | 3U << 30;
     }
+
+    // Pictures kStripe + k: dark, with one white column at x = 30 + 3k.
+    static constexpr int kStripe = 200;
 
     struct Frame {
         int offset = 0;
@@ -555,6 +562,30 @@ TEST_F(Sgsr2RampTest, DropsHistoryWhereLastFrameHeldAnotherSurface) {
     ASSERT_EQ(alone.size(), 48U);
     EXPECT_GT(Difference(kept, alone), 2.0) << "the test's history should have shown through";
     EXPECT_LT(Difference(dropped, alone), 0.5) << "history from another surface was kept";
+}
+
+// The camera stays still while the picture changes under it, as a character
+// animates in place: what left the neighbourhood must not trail behind.
+TEST_F(Sgsr2RampTest, DropsWhatAnimatedAwayUnderAStillCamera) {
+    const std::vector<int> alone = Upscale({{0, 1}});
+    const std::vector<int> animated = Upscale({{-16, 1}, {-16, 1}, {-16, 1}, {-16, 1}, {0, 1}});
+    ASSERT_EQ(alone.size(), 48U);
+    EXPECT_LT(Difference(animated, alone), 1.0) << "the old picture trailed";
+}
+
+// A fast idle animation under a still camera: the picture flicks a texel
+// back and forth each frame. History must steady it rather than show each
+// frame's picture raw; without history the output jumps by `raw`. Dropping
+// the clamped history's weight as well let 30% through, keeping it 25%.
+TEST_F(Sgsr2RampTest, SteadiesAFastAnimationUnderAStillCamera) {
+    std::vector<Frame> frames;
+    for (int k = 0; k < 8; ++k) frames.push_back({kStripe + k % 2, 1, 0.0F});
+    const std::vector<int> odd = Upscale(frames);
+    frames.push_back({kStripe, 1, 0.0F});
+    const std::vector<int> even = Upscale(frames);
+    const double raw = Difference(Upscale({{kStripe, 1}}), Upscale({{kStripe + 1, 1}}));
+    ASSERT_EQ(odd.size(), 48U);
+    EXPECT_LT(Difference(odd, even), 0.27 * raw) << "the animation showed raw";
 }
 
 // A still camera over a depth edge keeps its history on both sides of it.

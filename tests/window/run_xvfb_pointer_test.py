@@ -11,9 +11,14 @@ def main() -> int:
         print("usage: run_xvfb_pointer_test.py XVFB TEST [ARGS...]", file=sys.stderr)
         return 2
     xvfb, test, extra = sys.argv[1], sys.argv[2], sys.argv[3:]
+    screen = ["-screen", "0", "3840x1080x24"]
+    # Xvfb 26.1 starts its output at 1280x1024 and keeps the pointer inside it.
+    usage = subprocess.run([xvfb, "-help"], capture_output=True, text=True, timeout=30)
+    if "-crtcs" in usage.stdout + usage.stderr:
+        screen += ["-crtcs", "1@3840x1080"]
     read_end, write_end = os.pipe()
     server = subprocess.Popen(
-        [xvfb, "-displayfd", str(write_end), "-screen", "0", "3840x1080x24", "-nolisten", "tcp", "-noreset"],
+        [xvfb, "-displayfd", str(write_end), *screen, "-nolisten", "tcp", "-noreset"],
         pass_fds=(write_end,),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

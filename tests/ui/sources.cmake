@@ -18,6 +18,10 @@ set(NIGHTCAP_UI_TEST_SOURCES
   ui/presence_preview_test.cc
   ui/servers_controller_test.cc
   ui/services_test.cc
+  ui/theme_controller_test.cc
+  ui/theme_file_test.cc
+  ui/background_controller_test.cc
+  ui/desktop_blur_test.cc
   ui/signals_test.cc
   ui/single_instance_test.cc
   ui/updates_test.cc

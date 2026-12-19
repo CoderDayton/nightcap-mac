@@ -5,7 +5,6 @@
 
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace nightcap::run {
 
@@ -13,8 +12,5 @@ namespace nightcap::run {
 // stays, as do the app policy's own entries; only the frame throttle and the
 // side panel are always off. `spatial_toolbar` adds the floating toolbar.
 std::string AddVrFlags(std::string_view json, bool spatial_toolbar);
-
-// Every flag AddVrFlags can set: the client must be told to accept each.
-std::vector<std::string_view> VrFlagNames();
 
 }

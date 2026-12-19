@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -25,6 +26,9 @@ struct PackShader {
     std::span<const std::byte> metallib;
 };
 
+// `path` mapped read-only; empty if it cannot be. munmap it when done, or keep it.
+std::span<const std::byte> MapFile(const std::filesystem::path& path);
+
 // Every variant in `pack` (shaders_metal_osx.pack) of the shaders `names`.
 Result<std::vector<PackShader>> ReadShaderPack(std::span<const std::byte> pack,
                                                std::span<const std::string_view> names);
@@ -40,6 +44,12 @@ struct BloomMemo {
     std::size_t next = 0;
 };
 float ScaleOnce(BloomMemo& memo, std::byte* at, float strength);
+
+// A constant the client sets to `k` / the size it asked for, set once to `k` /
+// the size made. Writing it again changes nothing, however many blocks the
+// client keeps it in. kUnknown: it was neither, and is left.
+enum class Fit { kFitted, kAlready, kUnknown };
+Fit FitInverseSize(std::byte* at, float k, std::uint32_t asked, std::uint32_t made);
 // Raising it again leaves it, so it needs no memo.
 float RaiseThreshold(std::byte* at, float floor);
 

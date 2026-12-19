@@ -13,6 +13,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,36 +40,63 @@ struct PrefetchCandidate {
 
 std::vector<OverrideKey> PrefetchOrder(std::vector<PrefetchCandidate> candidates);
 
+struct CatalogChange {
+    std::vector<OverrideKey> added;
+    std::vector<OverrideKey> changed;
+    std::vector<OverrideKey> removed;
+    bool empty() const { return added.empty() && changed.empty() && removed.empty(); }
+};
+
 class Catalog {
 public:
     using Chain = std::shared_ptr<const std::vector<RgbaImage>>;
 
-    Catalog(const std::filesystem::path& dir, std::size_t cache_bytes);
+    Catalog(std::filesystem::path dir, std::size_t cache_bytes);
 
-    bool empty() const { return files_.empty(); }
-    std::size_t size() const { return files_.size(); }
+    const std::filesystem::path& dir() const { return dir_; }
+    bool empty() const;
+    std::size_t size() const;
     bool HasSize(std::uint32_t width, std::uint32_t height) const;
-    const std::filesystem::path* Find(const OverrideKey& key) const;
+    std::optional<std::filesystem::path> Find(const OverrideKey& key) const;
+    std::vector<OverrideKey> keys() const;
+    std::vector<OverrideKey> prefetch_order() const;
     Chain Load(const OverrideKey& key);
     bool Prefetch(const OverrideKey& key);
-    const std::vector<OverrideKey>& prefetch_order() const { return prefetch_order_; }
+    bool Unreadable(const OverrideKey& key) const;
     std::size_t cached_bytes() const;
     bool has_room() const;
 
+    // Reads the folder again; decoded images of changed or removed files are dropped.
+    CatalogChange Rescan();
+
 private:
+    struct File {
+        std::filesystem::path path;
+        std::filesystem::file_time_type modified;
+        std::uintmax_t bytes = 0;
+    };
+    struct Index {
+        std::map<OverrideKey, File> files;
+        std::vector<OverrideKey> prefetch_order;
+        std::set<std::pair<std::uint32_t, std::uint32_t>> sizes;
+    };
     struct Entry {
         Chain chain;
         std::size_t bytes = 0;
         std::list<OverrideKey>::iterator recent;
     };
     enum class Fill { kEvict, kNoEvict };
+    Index Scan();
     Chain Get(const OverrideKey& key, Fill fill, bool* stored);
     bool Insert(const OverrideKey& key, const Chain& chain, Fill fill);
+    void Forget(const OverrideKey& key);
 
-    std::map<OverrideKey, std::filesystem::path> files_;
-    std::vector<OverrideKey> prefetch_order_;
-    std::set<std::pair<std::uint32_t, std::uint32_t>> sizes_;
+    std::filesystem::path dir_;
     std::size_t budget_;
+    std::set<std::filesystem::path> reported_;
+
+    mutable std::shared_mutex index_lock_;
+    Index index_;
 
     mutable std::mutex lock_;
     std::map<OverrideKey, Entry> cache_;
@@ -76,6 +104,7 @@ private:
     std::map<OverrideKey, std::shared_future<Chain>> loading_;
     std::set<OverrideKey> failed_;
     std::size_t cached_bytes_ = 0;
+    std::uint64_t epoch_ = 0;
 };
 
 }

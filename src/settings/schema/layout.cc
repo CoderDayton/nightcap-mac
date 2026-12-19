@@ -22,11 +22,13 @@ constexpr Row kFrameRows[] = {
     {.keys = At(kFrameKeys, 1)},
     {.keys = At(kFrameKeys, 2)}};
 
-constexpr std::string_view kWindowKeys[] = {"window.width", "window.height", "window.high_dpi", "window.title"};
+constexpr std::string_view kWindowKeys[] = {
+    "window.width", "window.height", "window.high_dpi", "window.title", "window.close_on_leave"};
 constexpr Row kWindowRows[] = {
     {.keys = At(kWindowKeys, 0, 2), .label = "Starting size", .joiner = "×"},
     {.keys = At(kWindowKeys, 2), .hint = "Sharper, but slower"},
-    {.keys = At(kWindowKeys, 3), .hint = "Roblox", .short_text = true}};
+    {.keys = At(kWindowKeys, 3), .hint = "Roblox", .short_text = true},
+    {.keys = At(kWindowKeys, 4), .hint = "Teleports don't count"}};
 
 constexpr std::string_view kThemeKeys[] = {"appearance.theme"};
 constexpr Row kThemeRows[] = {{.keys = At(kThemeKeys, 0)}};
@@ -70,8 +72,6 @@ constexpr std::string_view kAudioKeys[] = {"audio.output_device", "audio.input_d
 constexpr Row kAudioRows[] = {
     {.keys = At(kAudioKeys, 0), .label = "Output"}, {.keys = At(kAudioKeys, 1), .label = "Input"}};
 
-constexpr std::string_view kSkyKeys[] = {"sky", "sky_library"};
-constexpr Row kSkyRows[] = {{.keys = At(kSkyKeys, 0)}, {.keys = At(kSkyKeys, 1)}};
 constexpr std::string_view kFontKeys[] = {"font"};
 constexpr Row kFontRows[] = {{.keys = At(kFontKeys, 0)}};
 
@@ -91,7 +91,7 @@ constexpr Row kStatsRows[] = {
 constexpr std::string_view kFilesKeys[] = {
     "assets.overlay", "asset_folder", "assets.texture_overrides", "textures_folder"};
 constexpr Row kFilesRows[] = {
-    {.keys = At(kFilesKeys, 0), .hint = "Cursors, fonts and sky from the asset folder", .section = "Assets"},
+    {.keys = At(kFilesKeys, 0), .hint = "Files from the asset folder in place of Roblox's", .section = "Assets"},
     {.keys = At(kFilesKeys, 1), .label = "Asset folder", .section = "Assets"},
     {.keys = At(kFilesKeys, 2), .hint = "Replacement PNGs from the textures folder", .section = "Textures"},
     {.keys = At(kFilesKeys, 3), .label = "Textures folder", .section = "Textures"}};
@@ -112,18 +112,6 @@ constexpr Row kProxyRows[] = {
 constexpr std::string_view kCertificateKeys[] = {"network.ca_bundle"};
 constexpr Row kCertificateRows[] = {
     {.keys = At(kCertificateKeys, 0), .label = "CA bundle", .hint = "The system's certificates"}};
-
-constexpr std::string_view kFleasionKeys[] = {
-    "integrations.fleasion.proxy_mode", "integrations.fleasion.proxy_port", "integrations.fleasion.ca_certificate",
-    "integrations.fleasion.clear_cache_on_launch"};
-constexpr Row kFleasionRows[] = {
-    {.keys = At(kFleasionKeys, 0), .hint = "Match the mode set in Fleasion", .section = "Connection"},
-    {.keys = At(kFleasionKeys, 1), .section = "Connection"},
-    {.keys = At(kFleasionKeys, 2), .hint = "Fleasion's own, in ~/.config/Fleasion", .section = "Replacements"},
-    {.keys = At(kFleasionKeys, 3),
-     .label = "Clear cache on launch",
-     .hint = "Loads new replacements; Roblox downloads assets again",
-     .section = "Replacements"}};
 
 constexpr std::string_view kPresenceKeys[] = {
     "integrations.discord_rpc.show_place_name", "integrations.discord_rpc.show_elapsed_time",
@@ -157,20 +145,6 @@ constexpr std::string_view kImageKeys[] = {
 constexpr Row kImageRows[] = {
     {.keys = At(kImageKeys, 0)}, {.keys = At(kImageKeys, 1)}, {.keys = At(kImageKeys, 2)}, {.keys = At(kImageKeys, 3)}};
 
-constexpr std::string_view kHeadsetKeys[] = {"vr.mode", "vr.runtime", "vr.spatial_toolbar"};
-constexpr Row kHeadsetRows[] = {
-    {.keys = At(kHeadsetKeys, 0)},
-    {.keys = At(kHeadsetKeys, 1)},
-    {.keys = At(kHeadsetKeys, 2), .hint = "Off keeps the older bottom bar", .section = "Roblox's VR menus"}};
-constexpr std::string_view kVrImageKeys[] = {"vr.render_scale", "vr.frame_rate_limit", "vr.srgb"};
-constexpr Row kVrImageRows[] = {
-    {.keys = At(kVrImageKeys, 0), .unit = "%"},
-    {.keys = At(kVrImageKeys, 1), .label = "Limit", .unit = "fps"},
-    {.keys = At(kVrImageKeys, 2)}};
-constexpr std::string_view kVrBodyKeys[] = {"vr.hand_pose", "vr.hand_pitch", "vr.world_scale"};
-constexpr Row kVrBodyRows[] = {
-    {.keys = At(kVrBodyKeys, 0)}, {.keys = At(kVrBodyKeys, 1), .unit = "°"}, {.keys = At(kVrBodyKeys, 2), .unit = "%"}};
-
 constexpr std::string_view kLauncherKeys[] = {
     "launcher.open_game_directly",
     "launcher.after_play",
@@ -184,7 +158,12 @@ constexpr std::string_view kLauncherKeys[] = {
     "launcher.desktop_colors",
     "launcher.text_size",
     "launcher.reopen_after_game",
+    "launcher.accent",
+    "launcher.blur_desktop",
 };
+constexpr std::string_view kBackgroundKeys[] = {
+    "launcher.background",      "launcher.background_file",  "launcher.background_fit", "launcher.background_dim",
+    "launcher.background_blur", "launcher.background_scene", "launcher.renderer"};
 constexpr Row kLauncherRows[] = {
     {.keys = At(kLauncherKeys, 0),
      .label = "Skip the launcher",
@@ -195,21 +174,6 @@ constexpr Row kLauncherRows[] = {
      .label = "Reopen when the game closes",
      .hint = "Crashes included",
      .section = "Starting"},
-    {.keys = At(kLauncherKeys, 9),
-     .label = "Desktop colors",
-     .hint = "Your desktop's mode and accent",
-     .section = "Window"},
-    {.keys = At(kLauncherKeys, 6),
-     .label = "System title bar",
-     .hint = "Your desktop's, in place of Nightcap's",
-     .section = "Window"},
-    {.keys = At(kLauncherKeys, 7),
-     .label = "Corner rounding",
-     .unit = "px",
-     .zero_label = "Square",
-     .section = "Window"},
-    {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%", .section = "Window"},
-    {.keys = At(kLauncherKeys, 10), .label = "Text size", .unit = "%", .section = "Window"},
     {.keys = At(kLauncherKeys, 2), .label = "Servers kept", .unit = "servers", .section = "Server list"},
     {.keys = At(kLauncherKeys, 3),
      .label = "Check servers",
@@ -223,6 +187,29 @@ constexpr Row kLauncherRows[] = {
      .label = "Count play time",
      .hint = "Time in each game, on Servers",
      .section = "Server list"}};
+constexpr std::string_view kLaunchKeys[] = {"launch.wrapper", "launch.environment"};
+constexpr Row kLaunchRows[] = {
+    {.keys = At(kLaunchKeys, 0), .label = "Wrapper"}, {.keys = At(kLaunchKeys, 1), .label = "Variables"}};
+constexpr Row kLauncherThemeRows[] = {
+    {.keys = At(kLauncherKeys, 9), .label = "Desktop colors", .hint = "Your desktop's light or dark mode and accent"},
+    {.keys = At(kLauncherKeys, 12), .label = "Accent"}};
+constexpr Row kBackgroundRows[] = {
+    {.keys = At(kBackgroundKeys, 0), .label = "Show"},
+    {.keys = At(kBackgroundKeys, 5), .label = "Scene"},
+    {.keys = At(kBackgroundKeys, 1), .label = "Picture"},
+    {.keys = At(kBackgroundKeys, 2), .label = "Fit"},
+    {.keys = At(kBackgroundKeys, 3), .label = "Dim", .unit = "%", .zero_label = "Off"},
+    {.keys = At(kBackgroundKeys, 4), .label = "Blur", .unit = "px", .zero_label = "Off"},
+    {.keys = At(kBackgroundKeys, 6), .label = "Rendering", .hint = "A scene reopens the launcher to switch"}};
+constexpr Row kSurfaceRows[] = {
+    {.keys = At(kLauncherKeys, 6),
+     .label = "System title bar",
+     .hint = "Your desktop's, in place of Nightcap's",
+     .section = "Window"},
+    {.keys = At(kLauncherKeys, 7), .label = "Corners", .unit = "px", .zero_label = "Square", .section = "Window"},
+    {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%", .section = "Window"},
+    {.keys = At(kLauncherKeys, 13), .label = "Glass", .hint = "Blurs the desktop behind", .section = "Window"}};
+constexpr Row kTextSizeRows[] = {{.keys = At(kLauncherKeys, 10), .label = "Text size", .unit = "%"}};
 constexpr std::string_view kUpdateKeys[] = {"updates.automatic", "updates.nightcap_automatic"};
 constexpr Row kUpdateRows[] = {
     {.keys = At(kUpdateKeys, 0), .label = "Update Roblox", .hint = "When the launcher opens; off waits for Download"},
@@ -233,13 +220,14 @@ constexpr Row kSignInRows[] = {
 constexpr std::string_view kStorageKeys[] = {"roblox_cache", "config_folder"};
 constexpr Row kStorageRows[] = {
     {.keys = At(kStorageKeys, 0), .label = "Roblox cache"}, {.keys = At(kStorageKeys, 1), .label = "Config folder"}};
-constexpr std::string_view kRuntimeKeys[] = {"runtime.headless", "runtime.app_menu_entry"};
+constexpr std::string_view kRuntimeKeys[] = {"runtime.headless", "runtime.app_menu_entry", "runtime.do_not_disturb"};
 constexpr Row kRuntimeRows[] = {
     {.keys = At(kRuntimeKeys, 0), .label = "No window", .hint = "For testing; the game can't be seen or played"},
     {.keys = At(kRuntimeKeys, 1),
      .label = "In the app menu",
      .hint = "This AppImage, and the Roblox links it opens",
-     .appimage_only = true}};
+     .appimage_only = true},
+    {.keys = At(kRuntimeKeys, 2), .label = "Do not disturb", .hint = "Remove pre-game annoyances"}};
 
 constexpr auto kPlain = GroupKind::kSettings;
 
@@ -269,29 +257,58 @@ constexpr Group kGraphics[] = {
      kPlain,
      "Performance"}};
 constexpr Group kGame[] = {
-    {"window", "Window", "Size and sharpness when the game opens", kWindowRows, {}, kPlain, "Display"},
+    {"window",
+     "Window",
+     "Size and sharpness when the game opens, and when it closes",
+     kWindowRows,
+     {},
+     kPlain,
+     "Display"},
+    {"roblox_menus",
+     "Roblox menus",
+     "Light or dark menus in Roblox; System follows your desktop",
+     kThemeRows,
+     {},
+     kPlain,
+     "Display"},
     {"input", "Input", "Mouse, keyboard and controller", kInputRows, {}, kPlain, "Controls"},
     {"stats", "Stats overlay", "Frame rate and ping while you play", kStatsRows, {}, kPlain, "Overlays"},
     {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location",
      kPlain, "Overlays"}};
-constexpr Group kVisuals[] = {
-    {"theme", "Theme", "Light or dark menus in Roblox; System follows your desktop", kThemeRows, {}, kPlain, "Look"},
-    {"sky", "Sky", "Applies the next time Nightcap starts", kSkyRows, {}, GroupKind::kSky, "In game"},
-    {"font", "Font", "One font for Roblox's menus and games", kFontRows, {}, GroupKind::kFont, "In game"},
+constexpr Group kAppearance[] = {
+    {"launcher_theme",
+     "Theme",
+     "One click sets the accent, background and surface; save your own to come back to",
+     kLauncherThemeRows,
+     {},
+     GroupKind::kThemes},
+    {"launcher_background",
+     "Background",
+     "A picture or scene under the launcher's own colors; it moves while the launcher is on screen",
+     kBackgroundRows,
+     {},
+     GroupKind::kBackground},
+    {"surface",
+     "Surface",
+     "The window's title bar, corners, see-through and glass",
+     kSurfaceRows,
+     {},
+     GroupKind::kSurface},
+    {"launcher_text", "Text", "The size of the launcher's text and controls", kTextSizeRows}};
+constexpr Group kMods[] = {
+    {"font",
+     "Font",
+     "One font for Roblox's menus and games. Applies the next time Nightcap starts",
+     kFontRows,
+     {},
+     GroupKind::kFont},
     {"cursors",
      "Cursors",
      "Click one to pick a PNG. Applies the next time Nightcap starts",
      {},
      {},
-     GroupKind::kCursors,
-     "In game"},
-    {"files",
-     "Custom files",
-     "Your own assets and textures in place of Roblox's",
-     kFilesRows,
-     {},
-     kPlain,
-     "Your files"}};
+     GroupKind::kCursors},
+    {"files", "Custom files", "Your own assets and textures in place of Roblox's", kFilesRows}};
 constexpr Group kSounds[] = {
     {"audio", "Audio devices", "What Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio},
     {"character_sounds",
@@ -302,9 +319,7 @@ constexpr Group kSounds[] = {
      GroupKind::kSounds}};
 constexpr Group kNetwork[] = {
     {"proxy", "Proxy", "Route Roblox through an HTTP or SOCKS5 proxy", kProxyRows},
-    {"certificates", "Certificates", "CAs Roblox trusts besides the system ones, as one PEM file", kCertificateRows},
-    {"fleasion", "Fleasion", "Trust Fleasion's certificate without editing Roblox files", kFleasionRows,
-     "integrations.fleasion.enabled", GroupKind::kFleasion}};
+    {"certificates", "Certificates", "CAs Roblox trusts besides the system ones, as one PEM file", kCertificateRows}};
 constexpr Group kDiscord[] = {
     {"presence", "Rich Presence", "Shows what you play. Never signs in to Discord or reads a token", kPresenceRows,
      "integrations.discord_rpc.enabled", GroupKind::kPresence},
@@ -317,10 +332,6 @@ constexpr Group kDiscord[] = {
      kImageRows,
      {},
      GroupKind::kTemplates}};
-[[maybe_unused]] constexpr Group kVr[] = {
-    {"headset", "Headset", "Applies the next time Nightcap starts", kHeadsetRows},
-    {"vr_image", "Image", "What the headset shows, and how fast", kVrImageRows},
-    {"vr_body", "Hands and scale", "How your movements reach the game", kVrBodyRows}};
 constexpr Group kSystem[] = {
     {"launcher",
      "Launcher",
@@ -328,6 +339,13 @@ constexpr Group kSystem[] = {
      kLauncherRows,
      {},
      kPlain,
+     "Launcher"},
+    {"launch",
+     "Launch",
+     "What the game starts through and with. Applies the next time it starts",
+     kLaunchRows,
+     {},
+     GroupKind::kLaunch,
      "Launcher"},
     {"updates",
      "Updates",
@@ -366,10 +384,8 @@ constexpr Page kPages[] = {
      "Play"},
     {"graphics", "Graphics", "Frame rate, image quality and performance", "display", kGraphics, PageKind::kSettings,
      "Play"},
-#ifdef NIGHTCAP_HAS_VR
-    {"vr", "VR", "Play in an OpenXR headset", "headset", kVr, PageKind::kSettings, "Play"},
-#endif
-    {"visuals", "Visuals", "Theme, sky, font, cursors and your own files", "look", kVisuals, PageKind::kSettings,
+    {"appearance", "Appearance", "How the launcher looks", "look", kAppearance, PageKind::kSettings, "Personalize"},
+    {"mods", "Mods", "Your own font, cursors and files in place of Roblox's", "mods", kMods, PageKind::kSettings,
      "Personalize"},
     {"sounds", "Sounds", "Audio devices and your own sounds in place of Roblox's", "sound", kSounds,
      PageKind::kSettings, "Personalize"},

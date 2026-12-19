@@ -28,15 +28,15 @@ Every `config.yaml` key, environment variable, command and flag of Nightcap's Ma
   why, and the next source (file, then default) applies. Environment booleans
   also accept `1`, `0`, `on` and `off`; the file takes `true` or `false` only.
 - These stop the launch: invalid YAML, a root that is not a mapping, a
-  duplicate key, a file over 1 MiB, `version` other than `1`, a proxy or
-  Fleasion setting that breaks the rules below.
+  duplicate key, a file over 1 MiB, `version` other than `1`, a proxy
+  setting that breaks the rules below.
 - A symlink as `config.yaml` is refused.
 - After loading, Nightcap exports the settings it resolved as `NIGHTCAP_*`
   variables for the session, so helper programs see the same values.
 - A running game follows saves to `config.yaml` for `overlay.*`,
   `input.controller_deadzone`, `performance.memory_limit_mb`, `graphics.sharpness`,
   `vr.frame_rate_limit`, `vr.hand_pose`,
-  `vr.hand_pitch`, `vr.world_scale`, `window.title` and the Discord text, image,
+  `vr.hand_pitch`, `vr.world_scale`, `window.title`, `window.close_on_leave` and the Discord text, image,
   join and display keys. It takes only the keys the save changed, so a value set
   by an environment variable stays until the file changes it. The rest, including
   `integrations.discord_rpc.enabled`, `app` and `application_id`, apply at the
@@ -63,12 +63,12 @@ absolute paths; a relative one is ignored with a log line.
 | `~/.config/nightcap/config.yaml` | settings (mode 0600) |
 | `~/.config/nightcap/fflags.json` | your FFlag overrides ([FFLAGS.md](FFLAGS.md)) |
 | `~/.config/nightcap/fflags-presets.json` | the FFlag editor's named presets |
-| `~/.config/nightcap/textures/` | texture overrides (`NIGHTCAP_TEXTURE_OVERRIDE_DIR`) |
 | `~/.config/mocktail/config.yaml` | Nightcap 0.x's config, never written. On first start it is checked and copied with its 0.x-only keys commented out; a symlink, unreadable, invalid or over-1 MiB file is skipped with a warning |
-| `~/.local/share/nightcap/payloads/`, `current.json`, `previous_good.json`, `approvals/`, `rejections/`, `quarantine/`, `update.json` | installed clients and updater state |
-| `~/.local/share/nightcap/asset_overlay/` | your cursors, fonts and sky (`NIGHTCAP_ASSET_OVERLAY_DIR`) |
-| `~/.local/share/nightcap/custom_font/`, `custom_font_overlay/` | the font picked in Settings, and the client fonts rebuilt to use it at each launch |
-| `~/.local/share/nightcap/replacements/<slot>/` | the cursor or character sound picked in Settings for that slot; read in place of Roblox's file at launch, never copied into the client |
+| `~/.local/share/nightcap/payloads/`, `current.json`, `quarantine/`, `update.json` | installed clients and updater state |
+| `~/.local/share/nightcap/mods/files/` | your own files, laid out like the client's `Resources` folder, read in place of Roblox's (`NIGHTCAP_ASSET_OVERLAY_DIR`) |
+| `~/.local/share/nightcap/mods/font/` | the font picked in Settings |
+| `~/.local/share/nightcap/mods/pickers/<slot>/` | the cursor or character sound picked in Settings for that slot; read in place of Roblox's file at launch, never copied into the client |
+| `~/.local/share/nightcap/mods/textures/` | texture overrides (`NIGHTCAP_TEXTURE_OVERRIDE_DIR`); when it holds one at launch, added, edited and removed files apply during play. A new size applies to textures loaded after it is added. Two minutes in, and after each change, the log says why each unused file shows nowhere |
 | `~/.local/share/nightcap/auth/`, `keychain`, `webview/` | sign-in cookies, keychain items, the web view's storage |
 | `~/.local/state/nightcap/logs/latest.log`, `logs/sessions/` | session logs; the newest 20 are kept, each capped at 64 MiB |
 | `~/.local/state/nightcap/logs/update-canary/` | logs of the last 10 test launches |
@@ -77,7 +77,7 @@ absolute paths; a relative one is ignored with a log line.
 | `~/.local/state/nightcap/servers.json` | the servers you played on, newest first, for Home and Servers, with how you joined each and a private server's link or access code so Rejoin can repeat the join, and the server's location when Server location found it (mode 0600; `launcher.server_history` entries) |
 | `~/.local/state/nightcap/play_time.json` | time in game per place and when it was last played, for Servers (mode 0600; the 500 most recently played places; `launcher.play_time`) |
 | `~/.local/state/nightcap/app-menu-asked` | written once the AppImage has asked about the app menu, so it asks only once |
-| `~/.cache/nightcap/` | update downloads, `ca-bundle/cacert.pem` and `fleasion/cacert.pem` (the CAs handed to Roblox), `cursors/`, `geo.json` (server locations) |
+| `~/.cache/nightcap/` | update downloads, `ca-bundle/cacert.pem` (the CAs handed to Roblox), `font_overlay/` (the client fonts made for your font, rebuilt only when the font or the client changes), `geo.json` (server locations) |
 | `~/Library/Roblox`, `~/Library/Logs/Roblox` | the client's own data and logs, under your real `$HOME` |
 
 ## config.yaml
@@ -98,8 +98,17 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `launcher.play_time` | `true` | `NIGHTCAP_PLAY_TIME` | add up the time in game per place in `play_time.json` (the 500 most recently played places), shown on Servers. Off while `launcher.server_history` is 0. Read when the game starts. Clear history on Servers empties it too |
 | `launcher.system_title_bar` | `false` | `NIGHTCAP_SYSTEM_TITLE_BAR` | `true` gives the launcher your desktop's title bar. Otherwise it draws its own over the page area (drag to move, double-click to maximize, right-click for the desktop's window menu, or Minimize, Maximize and Close where it has none) with resize edges. Applies at once; the window shows again to switch |
 | `launcher.corner_radius` | `7` | `NIGHTCAP_CORNER_RADIUS` | round the launcher window's corners, 0 to 20 pixels. Only with Nightcap's title bar, and not while maximized |
-| `launcher.window_opacity` | `100` | `NIGHTCAP_WINDOW_OPACITY` | how solid the launcher's backgrounds are, 50 to 100 percent; text, icons and buttons stay solid. Shows the desktop through without blur |
+| `launcher.window_opacity` | `100` | `NIGHTCAP_WINDOW_OPACITY` | how solid the launcher's backgrounds are, 50 to 100 percent, or down to 20 with Glass (`launcher.blur_desktop`) on; a lower value counts as 50 while Glass is off. Text, icons and buttons stay solid. Shows the desktop through without blur unless Glass is on |
 | `launcher.text_size` | `100` | `NIGHTCAP_TEXT_SIZE` | the launcher's text and controls, 80 to 160 percent. 100 is the launcher's normal size, which already grows with a desktop font above 10 pt |
+| `launcher.background` | `none` | `NIGHTCAP_LAUNCHER_BACKGROUND` | what lies under the launcher's own background: `none`, `picture` or `scene`. Cards let a little of it show through |
+| `launcher.background_scene` | `moonrise` | `NIGHTCAP_LAUNCHER_BACKGROUND_SCENE` | the built-in animated scene for `scene`: `moonrise`, `abyss`, `hanami`, `suminagashi`, `rain`, `fireflies` or `aurora`. Drawn on the graphics card at half the window's resolution, up to 30 frames a second, only while the launcher is on screen and the game isn't running. Needs the GPU renderer (`launcher.renderer`) and a build with Qt ShaderTools |
+| `launcher.background_file` | none | `NIGHTCAP_LAUNCHER_BACKGROUND_FILE` | the picture, as an absolute path: PNG, JPEG or WebP, or an animated GIF or WebP. Up to 64 MB; animation frames up to 4096 pixels across. An animation plays at up to 30 frames a second, only while the launcher is on screen and the game isn't running; otherwise it holds its frame. If its frames keep taking too long to draw, it stops on one and Appearance says so. A file that can't be shown leaves the plain background, and Appearance says why |
+| `launcher.background_fit` | `fill` | `NIGHTCAP_LAUNCHER_BACKGROUND_FIT` | `fill` covers the page area and crops the picture; `fit` shows all of it |
+| `launcher.background_dim` | `70` | `NIGHTCAP_LAUNCHER_BACKGROUND_DIM` | how strongly the launcher's own background (pages, sidebar and dock, each in its own shade) covers the picture or scene, 0 to 95 percent |
+| `launcher.background_blur` | `0` | `NIGHTCAP_LAUNCHER_BACKGROUND_BLUR` | blurs the picture, 0 to 40 pixels |
+| `launcher.renderer` | `auto` | `NIGHTCAP_LAUNCHER_RENDERER` | how the launcher draws: `cpu`, `gpu`, or `auto`, which uses the GPU only for a scene background. The CPU keeps the launcher's memory low. Choosing a scene while the launcher draws on the CPU reopens it on the GPU; other changes take effect the next time it opens |
+| `launcher.blur_desktop` | `false` | `NIGHTCAP_LAUNCHER_BLUR_DESKTOP` | Glass: `true` asks the desktop to blur what shows through the window while `launcher.window_opacity` is below 100. Works on desktops that support the `ext-background-effect-v1` Wayland protocol, such as KDE Plasma 6.7 or later, GNOME 51 or later, Hyprland, niri and COSMIC, and on older Plasma through KWindowSystem; elsewhere the switch isn't shown. Turning the desktop's blur on or off shows or hides the switch the next time the launcher comes to the front |
+| `launcher.accent` | empty | `NIGHTCAP_LAUNCHER_ACCENT` | the launcher's accent as `#rrggbb`, over the palette's own: Play, the current page, switches and sliders. Text on it turns dark or light, whichever reads better. Empty keeps the palette's accent. An accent or theme picked in the launcher replaces `NIGHTCAP_LAUNCHER_ACCENT`'s until the launcher closes |
 | `launcher.desktop_colors` | `false` | `NIGHTCAP_DESKTOP_COLORS` | `false` gives the launcher Nightcap's dark grey and purple. `true` follows your desktop's light or dark mode and accent instead |
 | `auth.keyring` | `false` | `NIGHTCAP_KEYRING` | `true` keeps the sign-in and keychain items in the desktop keyring when a Secret Service (GNOME Keyring, KWallet, KeePassXC) is running; otherwise, or with `false`, they stay in a private file. Needs a build that found libsecret. A keyring locked at start shows its unlock prompt, which waits up to 2 minutes; left locked, Nightcap says so, starts signed out and doesn't ask again until the next start. With `false`, a sign-in still in the keyring moves into the file at the next start if the keyring is unlocked, with no prompt; a locked one is left there and you sign in again. Keychain items aren't moved; Roblox writes them again. The old `auth.use_libsecret` is ignored |
 | `appearance.theme` | `roblox` | `NIGHTCAP_THEME` | `system`, `light` or `dark`: Roblox's theme. Kept in step with the in-game choice: at launch, a theme picked in game since the last launch replaces this value, and a value changed here is saved into the game. `system` follows your desktop's light or dark style. `roblox` takes the in-game choice at the next launch |
@@ -112,9 +121,9 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `graphics.anti_aliasing` | `off` | `NIGHTCAP_ANTI_ALIASING` | `off`, `smaa` or `taa`: smooth the 3D world's jagged edges at full size while `graphics.upscaler` is `off` (an upscaler anti-aliases already). `smaa` is SMAA 1x ([SMAA-ACE](https://github.com/xHybred/SMAA-ACE), MIT): it finds edges in the current frame and blends along them, with no history. For `taa`, the scene is jittered by a fraction of a pixel each frame, over 8 positions, and the frames are blended where the camera's motion says they line up. TAA is one pass: the 4 neighbours bound the history, which holds up to 32 frames where nothing moves and 6 where something does; about 0.4 ms a frame at 3440×1360 on an RTX 4090, and [Performance](PERFORMANCE.md#anti-aliasing) has more. `graphics.sharpness` applies too. Needs Metal |
 | `graphics.bloom` | `100` | `NIGHTCAP_BLOOM` | `0` to `100`: the glow around bright and neon parts, as a percentage of the intensity each game gives its `BloomEffect`. `0` turns bloom off. Nightcap scales the intensity in the client's bloom pass, so the glow keeps its size and threshold, and the GPU does no extra work. The bloom shaders are found in the client's own shader pack at start; when they aren't there, the log says so and bloom stays as the game sets it. Needs Metal |
 | `graphics.bloom_threshold` | `0` | `NIGHTCAP_BLOOM_THRESHOLD` | `0` to `400`: only parts brighter than this percentage of white glow, so pale floors and walls stop glowing while neon and lights keep it. `0` keeps each game's own threshold, and a game whose threshold is higher keeps its own. The bloom pass compares the brightest of a pixel's red, green and blue, before tone mapping, so values above `100` leave only lights and neon. Needs Metal |
-| `graphics.gpu` | `auto` | `NIGHTCAP_VULKAN_DEVICE` | the GPU Metal renders on. `auto` takes a discrete GPU before an integrated one. Settings saves `<name>@<id>`, the id being the GPU's Vulkan device UUID, so two GPUs of the same model stay apart; Settings labels them by PCI slot. When no GPU has both, the first with that name is used, so a card swapped for the same model keeps working. A name alone also works: the GPU with that exact name, else the first whose name contains the text. A GPU that isn't found or can't run Nightcap falls back to `auto` and says so in the log. CPU renderers such as llvmpipe aren't GPUs here: Settings doesn't list them and a name never picks one; `auto` uses one only when there's nothing else. OpenGL (`NIGHTCAP_METAL=0`) and VR, which renders on the headset's GPU, don't use it |
-| `graphics.renderer` | `auto` | `NIGHTCAP_RENDERER` | `auto`, `metal` or `opengl`. `metal` draws with Metal on Vulkan, `opengl` with OpenGL. `auto` uses Metal unless `FFlagDebugGraphicsPreferOpenGL` is on in `fflags.json`. `NIGHTCAP_METAL` and `--graphics` win over it. Applies the next time the game starts |
-| `assets.overlay` | `true` | `NIGHTCAP_ASSET_OVERLAY` | use the asset folder's cursors, fonts and sky |
+| `graphics.gpu` | `auto` | `NIGHTCAP_VULKAN_DEVICE` | the GPU Metal renders on. `auto` takes a discrete GPU before an integrated one. Settings saves `<name>@<id>`, the id being the GPU's Vulkan device UUID, so two GPUs of the same model stay apart; Settings labels them by PCI slot. When no GPU has both, the first with that name is used, so a card swapped for the same model keeps working. A name alone also works: the GPU with that exact name, else the first whose name contains the text. A GPU that isn't found or can't run Nightcap falls back to `auto` and says so in the log. CPU renderers such as llvmpipe aren't GPUs here: Settings doesn't list them and a name never picks one; `auto` uses one only when there's nothing else and the renderer is set to `metal`. OpenGL (`NIGHTCAP_METAL=0`) and VR, which renders on the headset's GPU, don't use it |
+| `graphics.renderer` | `auto` | `NIGHTCAP_RENDERER` | `auto`, `metal` or `opengl`. `metal` draws with Metal on Vulkan, `opengl` with OpenGL. `auto` uses Metal unless `FFlagDebugGraphicsPreferOpenGL` is on in `fflags.json`, or no GPU has Vulkan 1.3 (a CPU renderer such as llvmpipe doesn't count); then it uses OpenGL and says why in the log. `NIGHTCAP_METAL` and `--graphics` win over it. Applies the next time the game starts |
+| `assets.overlay` | `true` | `NIGHTCAP_ASSET_OVERLAY` | use the files in `mods/files/` |
 | `assets.texture_overrides` | `true` | `NIGHTCAP_TEXTURE_OVERRIDES` | use the PNGs in the textures folder; needs libpng |
 | `performance.memory_limit_mb` | `0` | `NIGHTCAP_MEMORY_LIMIT_MB` | hard RSS plus swap cap for the Nightcap process, which the client runs in, in MiB; `0` is off |
 | `performance.gamemode` | `auto` | `NIGHTCAP_GAMEMODE` | `auto` or `off`. If GameMode would pin Nightcap to some CPUs, `auto` releases it; set `pin_cores=no` in `~/.config/gamemode.ini` to keep it |
@@ -125,24 +134,20 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `audio.input_device` | `default` | `NIGHTCAP_AUDIO_INPUT_DEVICE` | a device name, `id:<number>` (may change between boots), or `disabled` to leave no microphone |
 | `input.system_cursor` | `false` | `NIGHTCAP_SYSTEM_CURSOR` | desktop arrow and text cursors in place of Roblox's, and of cursors picked in Settings |
 | `input.controller_deadzone` | `0` | `NIGHTCAP_CONTROLLER_DEADZONE` | 0 to 50 percent of a stick's travel ignored before it moves, with the rest scaled to the full range. 0 is off. Roblox's own deadzone still applies on top |
-| `overlay.location` | `false` | `NIGHTCAP_OVERLAY_LOCATION` | popup with the server's location after each join; queries `ipinfo.io` through the configured proxy. Places are cut to 48 characters and cached by /24 network (/48 for IPv6) for 7 days in `geo.json` |
+| `overlay.location` | `false` | `NIGHTCAP_OVERLAY_LOCATION` | popup with the server's location after each join. Looks the server up in Nightcap's measured [server list](https://gist.github.com/CoderDayton/74581a0fcf4ef7c20823161e1d7a43ef), downloaded daily to `nightcap-server-locations.json`, then the community [server list](https://github.com/Maneetbal/roblox-server-locations), downloaded weekly to `server-locations.json`, else queries `ipinfo.io`; both go through the configured proxy. Places are cut to 48 characters, and `ipinfo.io` answers are cached by /24 network (/48 for IPv6) for 7 days in `geo.json` |
 | `overlay.location_offset` | `12` | `NIGHTCAP_OVERLAY_LOCATION_OFFSET` | 0 to 200 pixels from the top |
-| `overlay.fps`, `overlay.ping` | `false` | `NIGHTCAP_OVERLAY_FPS`, `NIGHTCAP_OVERLAY_PING` | on-screen readouts; Metal path only |
+| `overlay.fps`, `overlay.ping` | `false` | `NIGHTCAP_OVERLAY_FPS`, `NIGHTCAP_OVERLAY_PING` | on-screen readouts, under Metal and OpenGL. Ping times one STUN request a second to the Roblox STUN server in the game server's datacentre (`.65` to `.79` of its /24, UDP 3478); where there is none, no ping is shown |
 | `overlay.position` | `bottom_left` | `NIGHTCAP_OVERLAY_POSITION` | `top_center`, `top_right`, `bottom_left`, `bottom_center`, `bottom_right` |
 | `overlay.update_interval_ms` | `500` | `NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS` | how often the frame rate and ping change: `250`, `500`, `1000`, `2000` or `4000` ms |
 | `window.width`, `window.height` | `1280`, `720` | `NIGHTCAP_WIN_WIDTH`, `NIGHTCAP_WIN_HEIGHT` | starting size in desktop units; the saved size wins afterwards |
 | `window.title` | `Roblox` | `NIGHTCAP_WIN_TITLE` | not empty |
 | `window.high_dpi` | `false` | `NIGHTCAP_WIN_HIGH_DPI` | render at physical pixel density |
+| `window.close_on_leave` | `false` | `NIGHTCAP_CLOSE_ON_LEAVE` | close Roblox when you leave a game instead of going back to Roblox's home. Leaving is read from the client log; a teleport to another place doesn't count |
 | `network.use_system_proxy` | `false` | `NIGHTCAP_USE_SYSTEM_PROXY` | follow the desktop's HTTP or SOCKS5 proxy (looked up through GIO, gives up after 3 s). Cannot combine with a fixed proxy |
 | `network.proxy_host`, `proxy_port` | unset | `NIGHTCAP_HTTP_PROXY_HOST`, `NIGHTCAP_HTTP_PROXY_PORT` | set together; host has no scheme; port 1 to 65535 |
 | `network.proxy_scheme` | `http` | `NIGHTCAP_HTTP_PROXY_SCHEME` | `http` or `socks5`; needs a host |
 | `network.proxy_username`, `proxy_password` | unset | `NIGHTCAP_HTTP_PROXY_USERNAME`, `NIGHTCAP_HTTP_PROXY_PASSWORD` | set together, username not empty, fixed proxy required. Stored as plain text |
 | `network.ca_bundle` | unset | `NIGHTCAP_CA_BUNDLE` | absolute path to a PEM file of extra CAs; see [Proxies that read TLS](#proxies-that-read-tls) |
-| `integrations.fleasion.enabled` | `false` | `NIGHTCAP_FLEASION_ENABLED` | trust Fleasion's CA. Starts without Fleasion, with a notice, if its CA is unreadable or nothing listens on its port |
-| `integrations.fleasion.proxy_mode` | `env` | `NIGHTCAP_FLEASION_PROXY_MODE` | `env` or `hosts`; `hosts` takes no proxy |
-| `integrations.fleasion.proxy_port` | `58443` | `NIGHTCAP_FLEASION_PROXY_PORT` | in `env` mode a fixed proxy must be `http://127.0.0.1:<this port>` |
-| `integrations.fleasion.clear_cache_on_launch` | `false` | `NIGHTCAP_FLEASION_CLEAR_CACHE_ON_LAUNCH` | clears the client's asset cache each launch; settings and sign-in stay |
-| `integrations.fleasion.ca_certificate` | `~/.config/Fleasion/proxy_ca/ca.crt` | `NIGHTCAP_FLEASION_CA_CERTIFICATE` | absolute path to the public CA. Never the `.key` |
 | `integrations.discord_rpc.enabled` | **`true`** | `NIGHTCAP_DISCORD_RPC_ENABLED` | presence through Discord Desktop's local socket; no Discord sign-in |
 | `integrations.discord_rpc.show_place_name`, `show_elapsed_time` | `true` | `NIGHTCAP_DISCORD_RPC_SHOW_PLACE_NAME`, `..._SHOW_ELAPSED_TIME` | |
 | `integrations.discord_rpc.game_status` | `true` | `NIGHTCAP_DISCORD_RPC_GAME_STATUS` | a game that prints `[BloxstrapRPC]` SetRichPresence messages sets its own text, times and images while you play it; `<reset>` brings Nightcap's back. Ignored while `show_place_name` is off |
@@ -154,7 +159,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `integrations.discord_rpc.text.{browsing,joining,playing,unknown_place}` | English text | `NIGHTCAP_DISCORD_RPC_TEXT_*` | up to 128 characters; `{place_name}`, `{creator_name}`, `{place_icon}` expand. A line expanding an empty placeholder is left out |
 | `integrations.discord_rpc.text.{title,state}` | `Roblox`, `by {creator_name}` | `NIGHTCAP_DISCORD_RPC_TEXT_TITLE`, `..._STATE` | may be `""` |
 | `integrations.discord_rpc.images.{large,large_text,small,small_text}` | `{place_icon}`, `{place_name}`, `roblox_small`, `Roblox` | `NIGHTCAP_DISCORD_RPC_IMAGE_*` | an `https://` URL or an asset key; `large: ""` hides both images |
-| `updates.automatic` | `true` | | the launcher installs a newer Roblox when it opens, and once the game closes if it is running. One that comes out during a game waits for Download, unless the installed build can no longer join games. The first install always waits for Download. `false` waits for Download, even when Roblox is too old to join games. Either way the launcher checks, and never undoes a rollback by itself |
+| `updates.automatic` | `true` | | the launcher installs a newer Roblox when it opens, and once the game closes if it is running. One that comes out during a game waits for Download, unless the installed build can no longer join games. The first install always waits for Download. `false` waits for Download, even when Roblox is too old to join games. Either way the launcher checks |
 | `updates.nightcap_automatic` | `true` | | the launcher installs a newer Nightcap AppImage when it opens. Packages ask for a password, so they wait for Update; the Flatpak, Nix and distribution packages update through their package manager |
 | `vr.mode` | `off` | `NIGHTCAP_VR` | `off`, `on` or `auto`: play in an OpenXR headset. The `vr.*` keys are described in [VR](VR.md#settings) |
 | `vr.runtime` | `auto` | `NIGHTCAP_VR_RUNTIME` | `auto`, `steamvr`, `monado`, `wivrn` or a runtime manifest path |
@@ -184,6 +189,24 @@ Roblox's Mac client expects a Mac. Nightcap makes these behave the Linux way:
   movement until the window has focus again.
 - **Touchscreens** work as a mouse. The Mac client has no multi-touch input.
 
+## gamescope
+
+System → Launcher → Launch wrapper starts the game through gamescope. At each
+start Nightcap reads `gamescope --version`:
+
+| gamescope | What Nightcap does | Shift lock and right-click drag |
+| --- | --- | --- |
+| 3.17.3 or newer | adds `--expose-wayland --force-grab-cursor` if missing | The cursor stays visible and holds still |
+| 3.17.1 and older | runs the command as written | The camera turns freely; the cursor is hidden while held |
+
+On 3.17.1 and older, leave out `--expose-wayland`: it leaves gamescope's cursor
+stuck in the top-left corner. Arch ships 3.17.1; `gamescope-git` from the AUR
+builds 3.17.3 once its libliftoff source points at the fork gamescope now uses:
+
+```sh
+paru -G gamescope-git && cd gamescope-git && sed -i 's|emersion/libliftoff|matte-schwartz/libliftoff|' PKGBUILD && makepkg -si
+```
+
 ## Proxies that read TLS
 
 mitmproxy, Charles and TLS-inspecting work networks sign Roblox's traffic with
@@ -194,10 +217,10 @@ and without it. For mitmproxy on its default port:
 
 1. Start mitmproxy once so it writes `~/.mitmproxy/mitmproxy-ca-cert.pem`.
 2. Set **CA bundle (PEM)** to the full path of that file.
-3. Under **Fixed proxy**, set **Address** to `127.0.0.1:8080`, and leave **Use Fleasion** off.
+3. Under **Fixed proxy**, set **Address** to `127.0.0.1:8080`.
 
 Nightcap's own lookups (Discord place names, server locations) trust the same
-set. With Fleasion on, its CA is added on top. The launch stops with a message
+set. The launch stops with a message
 if the file can't be read or holds no certificates.
 
 ## Environment variables
@@ -230,7 +253,7 @@ Beyond the config variables above.
 | `NIGHTCAP_GPU_REPORT=<n>` | every `<n>` seconds, `[gpu]` lines with the GPU time per frame from timestamp queries (Metal only), and what the upscaler costs when it runs; compare `graphics.render_scale` settings with it when the CPU caps the frame rate |
 | `NIGHTCAP_UPDATE_TRACE`, `NIGHTCAP_WINDOW_TRACE`, `NIGHTCAP_WEBVIEW_TRACE`, `NIGHTCAP_INPUT_TRACE`, `NIGHTCAP_TRACE_ALL` | extra trace lines from the updater, window host, web view helper and input (each key and mouse button event, and the view it reaches); `0` is off |
 | `NIGHTCAP_WEBVIEW_TRACE=bodies` | web view traces plus the start of challenge and captcha response bodies, which can hold tokens |
-| `NIGHTCAP_UPDATE_COMPATIBILITY_PATH`, `NIGHTCAP_UPDATE_HELPER`, `NIGHTCAP_UPDATE_CANARY_BIN`, `NIGHTCAP_UPDATE_RUNTIME_BINARY` | point the updater at other files; used by the AppImage |
+| `NIGHTCAP_UPDATE_COMPATIBILITY_PATH`, `NIGHTCAP_UPDATE_HELPER`, `NIGHTCAP_UPDATE_CANARY_BIN` | point the updater at other files; used by the AppImage |
 
 Programs the installed build starts (`nightcap_launcher`, which also shows
 the failure, sign-in and update dialogs and Roblox's own alerts, and
@@ -280,25 +303,24 @@ erased from the process's arguments after parsing.
 
 | Command | Effect |
 |---|---|
-| `update [--startup-preflight] [--no-latest-check] [--skip-canary] [--automatic]` | install or update the client; prints the active payload ID. `--startup-preflight` never asks Roblox for the latest build; `--automatic` (the launcher's own installs) keeps a rolled-back build and skips one that failed its test launch |
-| `assess [--offline]` | print `<state> <installed> <newest> [rejected] [stale] [size=<bytes>]` without downloading. The state is `missing`, `current`, `available` (newer build out, this one still joins) or `required` (more than `required_after` minor versions behind, or an older major version). `rejected`: the newest build failed its test launch with this Nightcap. `stale`: Roblox didn't answer, so `<newest>` is the newest build seen last. `size`: the download size of `<newest>`, given only while Roblox is missing and Roblox answered. `--offline` uses that build instead of asking Roblox |
+| `update [--startup-preflight] [--no-latest-check] [--skip-canary] [--automatic]` | install or update the client; prints the active payload ID. `--startup-preflight` never asks Roblox for the latest build; `--automatic` (the launcher's own installs) does nothing while `updates.automatic` is off |
+| `assess [--offline]` | print `<state> <installed> <newest> [stale] [size=<bytes>]` without downloading. The state is `missing`, `current`, `available` (newer build out, this one still joins) or `required` (more than `required_after` minor versions behind, or an older major version). `stale`: Roblox didn't answer, so `<newest>` is the newest build seen last. `size`: the download size of `<newest>`, given only while Roblox is missing and Roblox answered. `--offline` uses that build instead of asking Roblox |
 | `check-latest` | print the published version name and client version |
 | `verify-current` | fully verify the installed client; prints its payload ID |
-| `status` | print `update.json`, `current.json` and `previous_good.json` as JSON |
-| `rollback` | make the previous good build current, after verifying it; prints its payload ID |
+| `status` | print `update.json` and `current.json` as JSON |
 | `prepare-client OUTPUT ZIP CLIENT_VERSION` | unpack a local zip of a catalog build into an empty `OUTPUT` |
 
 How it decides: a build listed in `roblox_compatibility.json` (matched on
 version name, client version and the executable's `LC_UUID`) becomes current as
 soon as it verifies. Any other build runs two test launches of `nightcap`
 (isolated home, XDG roots and instance lock; the game window shows for about
-8 s; exit 5 s after the first frame) and is stored with a receipt tied to
-that client and that `nightcap`. A failed build is remembered for 6 hours. A
-rolled-back build is held back until Roblox publishes a newer one. `required_after`
+8 s; exit 5 s after the first frame). A build that fails them is installed
+anyway, with a warning and the test launch's log in the updater's message, since
+an older build can't join games either. `required_after`
 in `roblox_compatibility.json` (0 to 100, default 1) sets how many minor versions
 an installed build may fall behind before it counts as too old to join games. Old builds
-are deleted except the current, the previous good, the newest downloaded and
-the held-back one; `NIGHTCAP_KEEP_OLD_PAYLOADS=1` keeps them all. Downloads
+are deleted except the current one and a newer one already downloaded;
+`NIGHTCAP_KEEP_OLD_PAYLOADS=1` keeps them all. Downloads
 come from `setup.rbxcdn.com`, capped at 1 GiB. The updater takes a lock and
 waits up to 10 minutes for another update (30 s for the store).
 
@@ -322,6 +344,7 @@ it, `OFF` skips it.
 | `NIGHTCAP_UI` | `AUTO` | the Kirigami launcher (`nightcap_launcher`) and its dialogs (Qt 6.8+); without the launcher window, a plain `nightcap` starts the game; under `AUTO`, a build without SDL3, FreeType/Fontconfig or the updater still gets the dialogs |
 | `NIGHTCAP_WEBVIEW` | `AUTO` | the WebKitGTK helper behind the client's in-app browser |
 | `NIGHTCAP_LIBSECRET` | `AUTO` | desktop keyring support |
+| `NIGHTCAP_KWINDOWSYSTEM` | `AUTO` | Glass (`launcher.blur_desktop`) on KDE Plasma older than 6.7, through KWin's own blur |
 | `NIGHTCAP_FFMPEG` | `AUTO` | libavcodec for AAC, H.264 and HEVC |
 | `NIGHTCAP_VR` | `AUTO` | OpenXR VR; needs the OpenXR headers at build time, and loads the loader only when VR is on. A build without it has no VR tab, and `--vr` logs that and starts on the desktop |
 | `NIGHTCAP_BUILD_LIBCXX` | `ON` | build the Mach-O libc++ |

@@ -19,11 +19,13 @@ Rectangle {
     readonly property bool on: card.switchItem === null || card.switchItem.value === true
     readonly property string blocked: card.switchItem?.conflict ?? ""
     readonly property alias body: body
+    // The window color as a card carries it over a picture.
+    readonly property color tone: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, Style.fill))
 
     Layout.fillWidth: true
     implicitHeight: column.implicitHeight
     radius: Style.radius
-    color: Qt.alpha(Kirigami.Theme.textColor, Style.fill)
+    color: Style.overPicture ? Qt.alpha(card.tone, Style.surface) : Qt.alpha(Kirigami.Theme.textColor, Style.fill)
     border.width: 1
     border.color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
     Accessible.role: Accessible.Grouping

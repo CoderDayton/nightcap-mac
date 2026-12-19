@@ -121,8 +121,13 @@ settings=(
 )
 use_local_inputs
 
+# The shader translator dlopens LLVM by the soname built into nightcap; tracing --help never loads it.
+llvm_soname="$(grep -aom1 'libLLVM\.so\.[0-9][0-9.]*' /usr/bin/nightcap)" || die "nightcap names no LLVM library"
+llvm_soname="${llvm_soname%%$'\n'*}"
+extra_libs=("/usr/lib/${llvm_soname}")
+[[ -r "${extra_libs[0]}" ]] || die "missing ${extra_libs[0]}"
+
 # VR dlopens the OpenXR loader; bundle it when the build host has it.
-extra_libs=()
 if [[ -e /usr/lib/libopenxr_loader.so.1 ]]; then
   extra_libs+=(/usr/lib/libopenxr_loader.so.1)
 else
@@ -132,6 +137,8 @@ fi
 # quick-sharun copies the whole QML folder but collects libraries only for plugins
 # at most six folders down; Kirigami's form styles sit deeper.
 mapfile -t -d '' deep_qml < <(find /usr/lib/qt6/qml -mindepth 7 -name '*.so' -type f -print0)
+# KWindowSystem loads its X11 or Wayland half at run time; without them the launcher hides its desktop blur switch.
+mapfile -t -d '' window_system < <(find /usr/lib/qt6/plugins/kf6/kwindowsystem -name '*.so' -type f -print0 2>/dev/null)
 
 say "deploying the native /usr installation"
 env "${settings[@]}" "${packager}" \
@@ -139,6 +146,7 @@ env "${settings[@]}" "${packager}" \
   "${helpers[@]/#//usr/lib/nightcap/}" \
   "${extra_libs[@]}" \
   "${deep_qml[@]}" \
+  "${window_system[@]}" \
   /usr/lib/nightcap /usr/share/nightcap
 restore_install_names
 check_appdir
@@ -159,3 +167,10 @@ if [[ -f "${built}.zsync" ]]; then
   mv -fT -- "${built}.zsync" "${output}.zsync"
 fi
 say "AppImage ready: ${output}"
+
+# The same AppDir as a tarball, for installers that unpack it instead of running the AppImage.
+[[ -x "${appdir}/AppRun" ]] || die "the AppDir has no AppRun"
+tarball="${output%.AppImage}.tar.zst"
+tar -C "${workdir}" --sort=name --owner=0 --group=0 --numeric-owner \
+  --transform "s|^AppDir|${image_name%.AppImage}|" --zstd -cf "${tarball}" AppDir
+say "tarball ready: ${tarball}"

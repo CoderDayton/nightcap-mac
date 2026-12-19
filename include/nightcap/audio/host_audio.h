@@ -10,8 +10,10 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
+#include "nightcap/audio/capture_lag.h"
 #include "nightcap/audio/device_setting.h"
 #include "nightcap/audio/pcm_format.h"
 #include "nightcap/audio/pull_request.h"
@@ -78,6 +80,9 @@ public:
 
     Result<void> start();
     Result<void> stop();
+    // Reopens the device, dropping what the system had queued; a running mic
+    // carries on. Done by the stream itself when the mic falls behind for good.
+    Result<void> restart();
     void shutdown();
 
     void* buffer() const { return buffer_.get(); }
@@ -86,16 +91,27 @@ public:
 private:
     RecordingStream(const RecordingOptions& options, std::size_t buffer_bytes);
     static void drain(void* self, SDL_AudioStream* stream, int additional, int total);
+    void fell_behind();
 
     RecordingCallback on_frame_;
     void* context_;
+    PcmFormat format_;
     std::size_t buffer_bytes_;
+    std::uint64_t slice_frames_;
     std::unique_ptr<std::byte[]> buffer_;
     std::mutex mutex_;
     std::mutex callback_mutex_;
     std::atomic<bool> closed_{false};
     SDL_AudioStream* stream_ = nullptr;
+    std::uint32_t device_ = 0;
+    std::size_t period_frames_ = 0;
     bool holds_period_hint_ = false;
+    bool holds_device_ = false;
+    bool running_ = false;
+    CaptureLag lag_;
+    // Reopens the stream off SDL's thread, which a stream can't close from.
+    std::thread mender_;
+    std::atomic<bool> mending_{false};
 };
 
 }

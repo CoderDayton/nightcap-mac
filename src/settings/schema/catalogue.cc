@@ -32,6 +32,16 @@ constexpr Check kKeepsSharpening[] = {
 constexpr Check kNoUpscaler[] = {{"graphics.upscaler", Test::kEqual, ""}};
 constexpr Check kOwnTitleBar[] = {{"launcher.system_title_bar", Test::kOff, ""}};
 constexpr Check kLeavesAfterPlay[] = {{"launcher.after_play", Test::kNotEqual, "keep"}};
+constexpr Check kShowsPicture[] = {{"launcher.background", Test::kEqual, "picture"}};
+constexpr Check kShowsBackground[] = {
+    {"launcher.background", Test::kEqual, "picture"}, {"launcher.background", Test::kEqual, "scene"}};
+constexpr Check kShowsScene[] = {{"launcher.background", Test::kEqual, "scene"}};
+constexpr Choice kBackgrounds[] = {{"none", "None"}, {"picture", "Picture"}, {"scene", "Scene"}};
+constexpr Choice kScenes[] = {
+    {"moonrise", "Moonrise"},  {"abyss", "Abyss"},         {"hanami", "Hanami"}, {"suminagashi", "Suminagashi"},
+    {"rain", "Rain on glass"}, {"fireflies", "Fireflies"}, {"aurora", "Aurora"}};
+constexpr Choice kLauncherRenderers[] = {{"auto", "Automatic"}, {"gpu", "GPU"}, {"cpu", "CPU"}};
+constexpr Choice kBackgroundFits[] = {{"fill", "Fill"}, {"fit", "Fit"}};
 constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"smaa", "SMAA"}, {"taa", "TAA"}};
 // FSR 2's quality modes: 1.3×, 1.5×, 1.7× and 2× per axis.
 constexpr Choice kRenderScales[] = {
@@ -67,7 +77,6 @@ constexpr Choice kInputDevices[] = {{"default", "System default"}, {"disabled", 
 constexpr Choice kGpus[] = {{"auto", "Automatic"}};
 constexpr Choice kSchemes[] = {{"http", "HTTP"}, {"socks5", "SOCKS5"}};
 constexpr Alias kSchemeAliases[] = {{"https", "http"}, {"socks", "socks5"}, {"socks5h", "socks5"}};
-constexpr Choice kRouting[] = {{"env", "Proxy"}, {"hosts", "Hosts file"}};
 constexpr Choice kVrModes[] = {{"off", "Off"}, {"on", "On"}, {"auto", "When a headset is on"}};
 constexpr Choice kVrFrameRates[] = {{"", "Headset"}, {"custom", "Custom"}};
 constexpr Choice kVrRuntimes[] = {
@@ -88,7 +97,6 @@ constexpr std::string_view kProxyClears[] = {
 constexpr std::string_view kLoginClears[] = {"network.proxy_username", "network.proxy_password"};
 
 constexpr Check kPresentModeAuto[] = {{"graphics.present_mode", Test::kEqual, ""}};
-constexpr Check kNeedsOverlay[] = {{"assets.overlay", Test::kOn, {}}};
 constexpr Check kNeedsLocation[] = {{"overlay.location", Test::kOn, {}}};
 constexpr Check kNeedsAStat[] = {{"overlay.fps", Test::kOn, {}}, {"overlay.ping", Test::kOn, {}}};
 constexpr Check kFixedProxyEditable[] = {
@@ -96,7 +104,6 @@ constexpr Check kFixedProxyEditable[] = {
 constexpr Check kNeedsProxyHost[] = {{"network.proxy_host", Test::kSet, {}}};
 constexpr Check kNeedsUsername[] = {{"network.proxy_username", Test::kSet, {}}};
 constexpr Check kNeedsPlaceName[] = {{"integrations.discord_rpc.show_place_name", Test::kOn, {}}};
-constexpr Check kNeedsProxyRouting[] = {{"integrations.fleasion.proxy_mode", Test::kNotEqual, "hosts"}};
 
 Setting Toggle(std::string_view key, std::string_view label, std::string_view help = {}) {
     return {.key = key, .control = Control::kToggle, .label = label, .help = help};
@@ -265,6 +272,9 @@ std::vector<Setting> Rows() {
         Number("window.width", "Width", "Starting width, in desktop units."),
         Number("window.height", "Height", "Starting height, in desktop units."),
         Text("window.title", "Title"),
+        Toggle("window.close_on_leave", "Close when leaving a game",
+               "Closes Roblox once you leave a game, instead of going back to Roblox's home. A teleport to another "
+               "place doesn't count."),
         Toggle("input.system_cursor", "System cursor",
                "Use your desktop's arrow and text cursors instead of Roblox's or the ones picked in Visuals."),
         {.key = "input.controller_deadzone",
@@ -274,23 +284,11 @@ std::vector<Setting> Rows() {
                  "drifts; Roblox's own deadzone still applies.",
          .tip = "If your character moves when you aren't touching the stick,\n"
                 "raise this until it stops. Leave it at 0 otherwise."},
-        {.key = "font",
-         .control = Control::kAction,
-         .label = "Font",
-         .action = Action::kPickFont,
-         .active_when_any = kNeedsOverlay,
-         .inactive_reason = "Needs custom assets on"},
-        {.key = "sky",
-         .control = Control::kAction,
-         .label = "Sky",
-         .action = Action::kPickSky,
-         .active_when_any = kNeedsOverlay,
-         .inactive_reason = "Needs custom assets on"},
-        Act("sky_library", Action::kOpenSkyLibrary, "Open sky library", "Imported skies, one folder each."),
-        Toggle("assets.overlay", "Custom assets", "Use the cursors, fonts and sky in the asset folder."),
+        {.key = "font", .control = Control::kAction, .label = "Font", .action = Action::kPickFont},
+        Toggle("assets.overlay", "Custom assets", "Use the files in the asset folder."),
         Toggle("assets.texture_overrides", "Texture overrides", "Use the replacement PNGs in the textures folder."),
         Act("asset_folder", Action::kOpenAssetFolder, "Open asset folder",
-            "Cursors, fonts and the sky, laid out like Roblox's content folder."),
+            "Files laid out like Roblox's Resources folder, such as content/fonts."),
         Act("textures_folder", Action::kOpenTexturesFolder, "Open textures folder",
             "Replacement textures, named by the texture they replace."),
         Tip(Pick("performance.gamemode", "GameMode", "Ask Feral GameMode to tune the system while you play.",
@@ -407,22 +405,6 @@ std::vector<Setting> Rows() {
         Text("integrations.discord_rpc.images.large_text", "Large image text"),
         Text("integrations.discord_rpc.images.small", "Small image"),
         Text("integrations.discord_rpc.images.small_text", "Small image text"),
-        Toggle("integrations.fleasion.enabled", "Use Fleasion",
-               "Trust Fleasion's certificate without editing Roblox files."),
-        Tip(Pick("integrations.fleasion.proxy_mode", "Routing", "Match the mode set in Fleasion.", kRouting),
-            "Must match the mode set in Fleasion.\n"
-            "• Proxy: Roblox connects through Fleasion's proxy\n"
-            "• Hosts file: Fleasion redirects Roblox with your hosts file"),
-        {.key = "integrations.fleasion.proxy_port",
-         .control = Control::kNumber,
-         .label = "Proxy port",
-         .help = "Fleasion's local proxy port, used by Proxy routing.",
-         .step = 1,
-         .active_when_any = kNeedsProxyRouting,
-         .inactive_reason = "Only used by Proxy routing"},
-        {.key = "integrations.fleasion.ca_certificate", .control = Control::kFile, .label = "CA certificate"},
-        Toggle("integrations.fleasion.clear_cache_on_launch", "Clear Roblox cache on launch",
-               "Loads new replacements. Roblox downloads assets again."),
         {.key = "updates.automatic",
          .control = Control::kToggle,
          .label = "Update Roblox automatically",
@@ -463,6 +445,57 @@ std::vector<Setting> Rows() {
                "Adds up the time you spend in each game and shows it on Servers. Kept on this computer only."),
         Toggle("launcher.desktop_colors", "Use your desktop's colors",
                "Follows your desktop's light or dark mode and accent in place of Nightcap's dark grey and purple."),
+        {.key = "launcher.accent",
+         .control = Control::kText,
+         .label = "Accent",
+         .help = "The color of Play, the current page and switches: the palette's own, one of the swatches or any "
+                 "color you pick."},
+        Pick("launcher.background", "Background",
+             "A picture or an animated scene under the launcher's own background. Either moves while the "
+             "launcher is on screen, and never while the game runs.",
+             kBackgrounds),
+        {.key = "launcher.background_scene",
+         .control = Control::kChoice,
+         .label = "Scene",
+         .help = "Drawn live on the graphics card at half the window's resolution.",
+         .choices = kScenes,
+         .active_when_any = kShowsScene,
+         .inactive_reason = "Needs the Scene background"},
+        {.key = "launcher.background_file",
+         .control = Control::kPicture,
+         .label = "Picture",
+         .help = "PNG, JPEG, WebP or GIF. GIFs and animated WebPs play at up to 30 frames a second.",
+         .active_when_any = kShowsPicture,
+         .inactive_reason = "Needs the Picture background",
+         .file_filter = "Pictures (*.png *.jpg *.jpeg *.webp *.gif)"},
+        {.key = "launcher.background_fit",
+         .control = Control::kChoice,
+         .label = "Fit",
+         .help = "Fill covers the page area and crops the picture; Fit shows all of it.",
+         .choices = kBackgroundFits,
+         .active_when_any = kShowsPicture,
+         .inactive_reason = "Needs the Picture background"},
+        {.key = "launcher.background_dim",
+         .control = Control::kSlider,
+         .label = "Dim",
+         .help = "How strongly the launcher's own background covers the picture or scene. Higher keeps the launcher's "
+                 "look; lower shows more of what's behind.",
+         .active_when_any = kShowsBackground,
+         .inactive_reason = "Needs a background"},
+        {.key = "launcher.background_blur",
+         .control = Control::kSlider,
+         .label = "Blur",
+         .help = "Softens the picture behind the cards.",
+         .active_when_any = kShowsPicture,
+         .inactive_reason = "Needs the Picture background"},
+        Pick("launcher.renderer", "Rendering",
+             "Automatic draws on the CPU, which keeps the launcher light, and on the GPU only for a scene. GPU always "
+             "uses the graphics card; CPU never does, so scenes can't show. A scene on the CPU reopens the launcher on "
+             "the GPU; other changes apply when it next opens.",
+             kLauncherRenderers),
+        Toggle("launcher.blur_desktop", "Glass",
+               "When Window opacity is below 100%, your desktop blurs what shows through the window, like frosted "
+               "glass."),
         Toggle("launcher.system_title_bar", "Use the system title bar",
                "Gives the launcher your desktop's title bar in place of Nightcap's own."),
         {.key = "launcher.corner_radius",
@@ -476,17 +509,24 @@ std::vector<Setting> Rows() {
          .control = Control::kSlider,
          .label = "Window opacity",
          .help = "How solid the launcher's backgrounds are. Lower lets the desktop show through; text and buttons stay "
-                 "solid."},
+                 "solid. Goes down to 50%, or 20% with Glass on."},
         {.key = "launcher.text_size",
          .control = Control::kSlider,
          .label = "Text size",
          .help = "Makes the launcher's text and controls bigger or smaller."},
+        Text("launch.wrapper", "Launch wrapper",
+             "Programs the game starts through, such as gamemoderun or gamescope. %command% marks where Nightcap "
+             "goes; without it, Nightcap goes last. Applies the next time the game starts."),
+        Text("launch.environment", "Environment variables",
+             "Variables the game starts with, one NAME=value a line. Applies the next time the game starts."),
         Toggle("runtime.headless", "Start without a window",
                "For testing. The game cannot be seen or played while this is on."),
         Toggle("runtime.app_menu_entry", "Show in the app menu",
                "Adds this AppImage to your app menu, with Settings. It opens Roblox links from the website unless "
                "another app already does. The entry follows the AppImage when you move it and run it again, and goes "
                "away when you delete it or install a Nightcap Mac package. Applies the next time Nightcap starts."),
+        Toggle("runtime.do_not_disturb", "Do not disturb",
+               "Remove pre-game annoyances. Applies the next time the game starts."),
         Pick("vr.mode", "VR",
              "Play in an OpenXR headset. When a headset is on starts in VR only if the OpenXR runtime reports one.",
              kVrModes),

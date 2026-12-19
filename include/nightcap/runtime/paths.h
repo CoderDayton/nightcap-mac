@@ -33,10 +33,10 @@ public:
     Path logs_root() const { return state_root_ / "logs"; }
     Path cookie_file() const { return data_root_ / "auth/roblox.cookie"; }
     Path cookie_jar_file() const { return data_root_ / "auth/roblox.cookies.json"; }
-    Path sky_library_dir() const { return data_root_ / "skies"; }
-    Path custom_font_dir() const { return data_root_ / "custom_font"; }
-    Path custom_font_overlay_dir() const { return data_root_ / "custom_font_overlay"; }
-    Path replacements_dir() const { return data_root_ / "replacements"; }
+    Path mods_root() const { return data_root_ / "mods"; }
+    Path custom_font_dir() const { return mods_root() / "font"; }
+    Path custom_font_overlay_dir() const { return cache_root_ / "font_overlay"; }
+    Path replacements_dir() const { return mods_root() / "pickers"; }
 
 private:
     Path home_;

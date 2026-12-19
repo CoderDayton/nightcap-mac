@@ -47,8 +47,6 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/file_picker.h
   bridge/file_watch.cc
   bridge/file_watch.h
-  bridge/fleasion_controller.cc
-  bridge/fleasion_controller.h
   bridge/font_controller.cc
   bridge/font_controller.h
   bridge/gpu_controller.cc
@@ -61,8 +59,22 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/presence_preview.h
   bridge/app_icon_controller.cc
   bridge/app_icon_controller.h
+  bridge/launch_options_controller.cc
+  bridge/launch_options_controller.h
   bridge/links_controller.cc
   bridge/links_controller.h
+  bridge/theme_controller.cc
+  bridge/theme_controller.h
+  bridge/theme_file.cc
+  bridge/theme_file.h
+  bridge/theme_library.cc
+  bridge/theme_library.h
+  bridge/background_controller.cc
+  bridge/background_controller.h
+  bridge/backdrop_item.cc
+  bridge/backdrop_item.h
+  bridge/desktop_blur.cc
+  bridge/desktop_blur.h
   bridge/record_list.cc
   bridge/replacements_controller.cc
   bridge/replacements_controller.h
@@ -77,9 +89,6 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/setting_item.h
   bridge/settings_list.cc
   bridge/settings_list.h
-  bridge/sky_controller.cc
-  bridge/sky_controller.h
-  bridge/sky_jobs.cc
   bridge/storage_controller.cc
   bridge/storage_controller.h
   bridge/nightcap_updates_controller.cc
@@ -115,6 +124,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/EmptyState.qml
   qml/components/Field.qml
   qml/components/FileControl.qml
+  qml/components/PictureControl.qml
   qml/components/DockButton.qml
   qml/components/FooterBar.qml
   qml/components/Keycap.qml
@@ -132,6 +142,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/SettingControl.qml
   qml/components/SettingRow.qml
   qml/components/SideBar.qml
+  qml/components/Scene.qml
   qml/components/Scroller.qml
   qml/components/SliderControl.qml
   qml/components/StatusStrip.qml
@@ -150,12 +161,15 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/FlagsList.qml
   qml/pages/FlagsNotices.qml
   qml/pages/FlagsPage.qml
-  qml/pages/FleasionCard.qml
   qml/pages/CursorsCard.qml
   qml/pages/FontCard.qml
   qml/pages/GpuCard.qml
   qml/pages/HomePage.qml
   qml/pages/AppIconCard.qml
+  qml/pages/ThemeCard.qml
+  qml/pages/BackgroundCard.qml
+  qml/pages/SurfaceCard.qml
+  qml/pages/LaunchOptionsCard.qml
   qml/pages/LinksCard.qml
   qml/pages/LayoutRow.qml
   qml/pages/LogsCard.qml
@@ -166,23 +180,20 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/SettingsCard.qml
   qml/pages/ServersPage.qml
   qml/pages/SettingsPage.qml
-  qml/pages/SkyCard.qml
   qml/pages/SoundsCard.qml
-  qml/pages/SkyDropTile.qml
-  qml/pages/SkySource.qml
-  qml/pages/SkyTile.qml
   qml/pages/StorageCard.qml
   qml/pages/UpdatesCard.qml
   qml/pages/TemplatesCard.qml
   qml/dialogs/AboutSheet.qml
   qml/dialogs/Ask.qml
   qml/dialogs/FlagSheet.qml
+  qml/dialogs/GamescopeSheet.qml
   qml/dialogs/NameSheet.qml
   qml/dialogs/SearchHit.qml
   qml/dialogs/SearchSheet.qml
   qml/dialogs/Sheet.qml
-  qml/dialogs/SkyNameSheet.qml
-  qml/dialogs/TextSheet.qml)
+  qml/dialogs/TextSheet.qml
+  qml/dialogs/VariableSheet.qml)
 
 set(NIGHTCAP_UI_ICONS
   qml/icons/alert.svg
@@ -196,10 +207,10 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/eye.svg
   qml/icons/flag.svg
   qml/icons/game.svg
-  qml/icons/headset.svg
   qml/icons/help.svg
   qml/icons/home.svg
   qml/icons/info.svg
+  qml/icons/mods.svg
   qml/icons/look.svg
   qml/icons/more.svg
   qml/icons/network.svg

@@ -486,6 +486,20 @@ TEST_F(MetalWindowTest, TheFirstCommandsToDrawWaitForTheImage) {
     queue_.reset();
 }
 
+// Roblox replaces its command queue when it restarts its app, as on an account
+// switch, and keeps drawing to the same window.
+TEST_F(MetalWindowTest, ANewQueueDrawsAfterTheOldOneIsGone) {
+    auto layer = Layer::Create(device_, window_);
+    ASSERT_TRUE(layer) << layer.error().message;
+    layer_ = std::move(*layer);
+    PresentFrames(10);
+    auto replacement = CommandQueue::Create(device_, EncodesOnWorker());
+    ASSERT_TRUE(replacement) << replacement.error().message;
+    queue_ = *replacement;
+    PresentFrames(10);
+    queue_.reset();
+}
+
 TEST_F(MetalWindowTest, AnUndrawnDrawableCanBePresented) {
     auto layer = Layer::Create(device_, window_);
     ASSERT_TRUE(layer) << layer.error().message;

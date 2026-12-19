@@ -12,7 +12,23 @@ SettingsCard {
     readonly property ReplacementsController replacements: card.backend.replacements
     property string picking: ""
 
+    readonly property bool anyCustom: card.replacements.sounds.some(sound => sound.custom)
+
     Component.onCompleted: card.replacements.load()
+
+    headerItems: [
+        PushButton {
+            text: qsTr("Open folder")
+            tip: qsTr("Show your cursors and sounds, one folder each")
+            onClicked: card.backend.desktop.openFolder(card.replacements.folder)
+        },
+        PushButton {
+            text: qsTr("Reset all")
+            tip: qsTr("Use Roblox's sounds for every character sound")
+            enabled: card.anyCustom && !card.replacements.busy
+            onClicked: card.replacements.resetAll("sound")
+        }
+    ]
 
     lead: [
         MessageLine {

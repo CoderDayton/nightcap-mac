@@ -135,6 +135,14 @@ public:
         return nullptr;
     }
     virtual void presented(int window) { (void)window; }
+    // The window's Wayland xdg-foreign handle, for parenting another process's window to it; empty when
+    // the compositor offers none or the window isn't on screen.
+    virtual std::string export_handle(int window) {
+        (void)window;
+        return {};
+    }
+    // A page over the game takes the pointer while it shows.
+    virtual void lend_pointer(bool lent) { (void)lent; }
 
     virtual void start_text_input(int window, const TextInputRect& caret) { (void)window, (void)caret; }
     virtual void stop_text_input(int window) { (void)window; }
@@ -200,10 +208,13 @@ bool add_stock_cursor(const std::filesystem::path& guest_png, bool text);
 // Desktop cursors in place of the standard ones. From any thread.
 void set_system_cursors(bool on);
 void set_game_session_active(bool active);
-// Called on a bare Escape press outside a game; the key still reaches the client.
-void set_back_action(void (*back)());
 // From any thread; the game window takes it on its next event pump.
 void set_game_title(std::string title);
+// The client remakes render targets made at an old render scale only when its
+// view's size changes: each window is shown one pixel shorter on the next
+// event pump, then its size again kRefitPumps pumps later. From any thread.
+inline constexpr int kRefitPumps = 10;
+void refit_windows();
 
 enum class Appearance : std::uint8_t { kLight, kDark };
 

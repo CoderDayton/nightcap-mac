@@ -16,15 +16,6 @@ constexpr std::string_view kLoginKeys[] = {
 constexpr std::string_view kValidKeys[] = {
     "network.proxy_host", "network.proxy_port", "network.proxy_scheme", "network.proxy_username",
     "network.proxy_password"};
-constexpr std::string_view kFleasionKeys[] = {
-    "integrations.fleasion.enabled",
-    "integrations.fleasion.proxy_mode",
-    "integrations.fleasion.proxy_port",
-    "network.use_system_proxy",
-    "network.proxy_host",
-    "network.proxy_port",
-    "network.proxy_scheme",
-    "network.proxy_username"};
 
 bool PairHolds(const Settings& s) {
     const NetworkSettings& n = s.network;
@@ -41,17 +32,6 @@ bool LoginHolds(const Settings& s) {
 
 bool ValidHolds(const Settings& s) { return !s.network.proxy_host || FixedProxy(s.network).has_value(); }
 
-bool FleasionHolds(const Settings& s) {
-    const FleasionSettings& fleasion = s.fleasion;
-    if (!fleasion.enabled) return true;
-    if (s.network.use_system_proxy) return false;
-    if (!s.network.proxy_host) return true;
-    const std::optional<network::Proxy> fixed = FixedProxy(s.network);
-    return fleasion.proxy_mode == FleasionProxyMode::kEnvironment && fixed && fixed->host == "127.0.0.1" &&
-           fixed->port == fleasion.proxy_port && fixed->scheme == network::ProxyScheme::kHttp &&
-           fixed->username.empty();
-}
-
 constexpr CrossKeyRule kRules[] = {
     {"proxy_pair", kPairKeys, "network.proxy_host and network.proxy_port must be configured together",
      "A fixed proxy needs both a host and a port.", &PairHolds},
@@ -65,10 +45,6 @@ constexpr CrossKeyRule kRules[] = {
      "network proxy must use a valid host without a scheme, a port from 1 to 65535, an HTTP or SOCKS5 scheme, and "
      "valid credentials",
      "The fixed proxy needs a host without a scheme and a port from 1 to 65535.", &ValidHolds},
-    {"fleasion_proxy", kFleasionKeys,
-     "Fleasion configuration is invalid: use proxy_mode env or hosts, a port from 1 to 65535, an absolute CA "
-     "certificate path, and no conflicting system/fixed proxy",
-     "Fleasion cannot be used with the system proxy or another fixed proxy.", &FleasionHolds},
 };
 
 }

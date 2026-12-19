@@ -77,7 +77,9 @@ Flickable {
             Layout.fillWidth: true
             implicitHeight: joinRow.implicitHeight + Style.unit * 3
             radius: Style.radius
-            color: Qt.alpha(Kirigami.Theme.textColor, 0.04)
+            color: Style.overPicture
+                ? Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.04)), Style.surface)
+                : Qt.alpha(Kirigami.Theme.textColor, 0.04)
             border.color: joinField.invalid ? Kirigami.Theme.negativeTextColor : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
 
             RowLayout {

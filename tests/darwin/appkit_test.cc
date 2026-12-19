@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "darwin/objc/objc_runtime.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/foundation.h"
@@ -67,6 +68,23 @@ protected:
     loader::Linker* linker_ = nullptr;
     int window_ = 0;
 };
+
+// The client reads these as NSString* constants; an unexported one binds to a code stub and crashes the first retain.
+TEST(DarwinConstants, ClientNotificationNamesAndErrorDomainsAreStrings) {
+    const loader::HostLibrary foundation = make_foundation();
+    const loader::HostLibrary appkit = make_appkit();
+    const std::pair<const loader::HostLibrary*, const char*> names[] = {
+        {&appkit, "NSWindowWillCloseNotification"},
+        {&foundation, "NSCocoaErrorDomain"},
+        {&foundation, "NSPOSIXErrorDomain"},
+        {&foundation, "NSURLErrorDomain"}};
+    for (const auto& [library, name] : names) {
+        const auto address = library->find(std::string("_") + name);
+        ASSERT_TRUE(address.has_value()) << name;
+        const objc::Id value = *reinterpret_cast<const objc::Id*>(*address);
+        EXPECT_STREQ(objc::send<const char*>(value, objc::sel_register("UTF8String")), name);
+    }
+}
 
 TEST_F(DarwinAppKit, TitledWindowsAddATitleBarToTheFrame) { EXPECT_EQ(call("_probe_frame_height"), 328); }
 
@@ -309,6 +327,29 @@ TEST_F(DarwinAppKit, ViewsUpdateTheirTrackingAreasWhenPlacedAndResized) {
     resize.dy = 400;
     deliver(resize);
     EXPECT_GT(call("_probe_tracking_updates"), placed);
+}
+
+// The client remakes its render targets only when its view's size changes.
+TEST_F(DarwinAppKit, ARefitShowsTheContentOnePixelShorterThenItsSize) {
+    backend()->set_frame(window_, 50, 730, 400, 300);
+    appkit::RawEvent resize;
+    resize.kind = appkit::EventKind::kWindowResized;
+    resize.dx = 400;
+    resize.dy = 300;
+    deliver(resize);
+    ASSERT_EQ(call("_probe_content_height"), 300);
+    appkit::refit_windows();
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_content_height"), 299);
+    EXPECT_EQ(call("_probe_content_width"), 400);
+    for (int pump = 1; pump < appkit::kRefitPumps; ++pump) {
+        call("_probe_pump");
+        ASSERT_EQ(call("_probe_content_height"), 299) << pump;
+    }
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_content_height"), 300);
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_content_height"), 300);
 }
 
 TEST_F(DarwinAppKit, FractionalMotionAddsUpToWholePoints) {

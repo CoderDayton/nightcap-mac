@@ -217,7 +217,7 @@ build_flatpak() {
     sleep $((try * 15))
   done
   # CI containers can't start rofiles-fuse; it only guards the build cache, not the output.
-  flatpak-builder --force-clean --disable-rofiles-fuse --disable-download "${cache[@]}" --state-dir="$state" --repo="$repo" --install-deps-from=flathub \
+  flatpak-builder --force-clean --disable-rofiles-fuse --disable-download "${cache[@]}" --state-dir="$state" --repo="$repo" --user --install-deps-from=flathub \
     --gpg-sign="$sign_key" --default-branch=stable "$work/build" "$manifest" || return
   flatpak build-update-repo --gpg-sign="$sign_key" --generate-static-deltas --prune --prune-depth=3 \
     --title="Nightcap Mac" "$repo" || return
@@ -236,7 +236,7 @@ fi
 [[ -z ${want[flatpak]:-} || -d $out/repo ]] || die "expected the Flatpak repo in $out/repo"
 
 assets=()
-[[ -z ${want[appimage]:-} ]] || assets+=(Nightcap-Mac-x86_64.AppImage)
+[[ -z ${want[appimage]:-} ]] || assets+=(Nightcap-Mac-x86_64.AppImage Nightcap-Mac-x86_64.tar.zst)
 [[ -z ${want[arch]:-} ]] || assets+=("nightcap-mac-$version-1-x86_64.pkg.tar.zst")
 [[ -z ${want[deb]:-} ]] || assets+=("nightcap-mac_${version}-1_amd64.deb")
 [[ -z ${want[rpm]:-} ]] || assets+=("nightcap-mac-$version-1.fc44.x86_64.rpm" "nightcap-mac-$version-1.fc45.x86_64.rpm")

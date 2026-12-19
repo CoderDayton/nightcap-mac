@@ -82,7 +82,6 @@ Result<RobloxAssessment> AssessInstalledRoblox(const fs::path& updater, bool onl
     RobloxAssessment assessment;
     words >> assessment.state >> assessment.installed >> assessment.newest;
     for (std::string flag; words >> flag;) {
-        if (flag == "rejected") assessment.newest_rejected = true;
         if (flag == "stale") assessment.stale = true;
         if (flag.starts_with("size=")) {
             std::uint64_t bytes = 0;

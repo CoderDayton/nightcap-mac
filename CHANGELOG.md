@@ -2,12 +2,139 @@
 
 This file lists Nightcap Mac's releases.
 
-## 0.2.2 - unreleased
+## 0.2.6 - unreleased
+
+### Game
+
+- **Close when leaving a game:** a new Game > Window setting closes Roblox when you leave a game. Teleports don't count.
+- **Shift lock and camera drag under gamescope:** both now hold the pointer, so the camera turns all the way round.
+  On gamescope 3.17.3 or newer, Nightcap adds `--expose-wayland --force-grab-cursor`, which also keeps the cursor visible.
+
+### Install
+
+- **Flatpak starts again:** the Flatpak failed at launch because libyaml was missing. It now ships its own copy.
+
+## 0.2.5 - 2026-12-18
+
+### Graphics
+
+- **Frame rate caps hold their number:** frame rate caps ran a little below their set number, with uneven camera
+  motion. The game now gets the frame rate it asks for.
+
+### Launcher
+
+- **Launch wrapper and environment variables:** System → Launcher can start the game through gamescope,
+  gamemoderun, prime-run or obs-gamecapture, and pass your own environment variables. Under gamescope the game
+  opens fullscreen, so stretched resolutions work.
+
+## 0.2.4 - 2026-12-18
+
+### Roblox
+
+- **Pre-roll ads no longer crash the game:** Roblox 0.751 crashed a few seconds into a game when Roblox showed an
+  ad before it. The ad now plays with sound in a borderless window over the game on Wayland desktops that allow it,
+  or in its own window elsewhere, then closes and hands control back to the game. The ad page gets no sign-in and
+  keeps no cookies.
+- **No crash around ads:** the game no longer crashes shortly after Roblox shows an ad.
+
+### Graphics
+
+- **GPUs without Vulkan 1.3 draw with OpenGL:** on Automatic, Nightcap now uses OpenGL when no GPU can run Metal on
+  Vulkan, instead of rendering the game on the CPU.
+- **No crash on CPU rendering:** the game no longer crashes at startup when the system's software Vulkan driver
+  (llvmpipe) uses a different LLVM version than Nightcap, as happened with the AppImage.
+- **Signing in and switching accounts no longer crash:** the game crashed inside the graphics driver when Roblox
+  restarted its app after a sign-in or account switch, and the new sign-in could be lost with it.
+
+### Launcher
+
+- **Mods are back:** a new Mods page picks your own font and cursors and holds your custom files and texture
+  packs; character sounds are on Sounds again. Nightcap serves your files when Roblox reads its own, so nothing
+  in the client is patched or overwritten. Everything lives in `~/.local/share/nightcap/mods/`. Sky packs stay
+  gone.
+- **Texture packs work under OpenGL:** PNGs in the textures folder now replace the game's textures when it draws
+  with OpenGL, as they do with Metal.
+- **Texture packs update while you play:** added and edited PNGs show without a restart, and the log says why a
+  file shows nowhere. Font, Cursors and Sounds open their folder, and Sounds can reset every sound at once.
+
+### Overlay
+
+- **The overlay shows under OpenGL:** FPS, ping and server location now draw when the game renders with OpenGL.
+- **Server location shows after you leave a game:** the overlay named the region only for the games before your
+  first leave; every game you joined after that showed none.
+- **Server locations from measured lists:** servers are named from Nightcap's own list of measured Roblox server
+  blocks, downloaded daily, then a community list downloaded weekly, and ipinfo.io is asked only about servers on
+  neither. A server nobody has placed no longer shows as San Mateo. Session logs record each server, its
+  datacenter and where its location came from. A server with no STUN server in its block now gets a ping, timed
+  through one in the same city.
+
+## 0.2.3 - 2026-12-15
+
+### Roblox
+
+- **Roblox 0.750 and later start again:** the client no longer crashes on startup right after
+  `NamedMutex(name:InstallerInfo.log)` in the log.
+
+### Install
+
+- **The AppImage opens on systems that set a QML path:** with `QML_IMPORT_PATH` or `QML2_IMPORT_PATH` set, the
+  launcher loaded the system's Kirigami, printed `qmlRegisterType requires absolute URLs` and never opened.
+
+### Launcher
+
+- **Appearance page:** the launcher's look moved out of System into its own page under Personalize: title bar,
+  corners, opacity and text size. Roblox's light or dark menus moved to Game as **Roblox menus**,
+  and the Visuals page is gone.
+- **Launcher themes:** Appearance opens with a Theme card, each theme shown as a small picture of the launcher in
+  its colors, and a separate switch for your desktop's colors that works with any theme. Picking a theme sets the
+  settings below it in one step, which one undo takes back.
+- **Accent color:** the Theme card has accent swatches under the themes, plus any color you pick. The accent colors
+  Play, the current page and switches, and keeps text on it readable.
+- **Background pictures:** Appearance can put a picture, still or an animated GIF or WebP, under the whole launcher.
+  Its own background and cards stay on top and let the picture show through; Dim sets how much, with fit and blur
+  beside it. Animations move while the launcher is on screen and stop while the game runs.
+- **Scenes:** the background can also be one of seven built-in animated scenes: Moonrise, Abyss, Hanami,
+  Suminagashi, Rain on glass, Fireflies and Aurora. They draw on the graphics card, so Appearance has a Rendering choice:
+  Automatic uses the GPU only while a scene is chosen. Picking a scene while the launcher draws on the CPU reopens it
+  on the GPU, back on Appearance.
+- **Glass:** with Window opacity below 100%, Surface's Glass switch has the desktop blur what shows through the
+  launcher, like frosted glass. It works on KDE Plasma, GNOME 51 or later, Hyprland, niri, COSMIC and other desktops
+  that support blurring behind windows; where the desktop can't, the switch isn't shown.
+- **Your own themes:** the **Save current look** tile beside the themes keeps the accent, background,
+  opacity, glass and corners together under a name, with a picture of the launcher as its tile. Saved themes sit
+  beside the built-in ones for one-click switching, can be updated, renamed or deleted, and live in
+  `~/.local/share/nightcap/themes/` as one folder each.
+- **Two columns on wide windows:** settings pages lay their cards out in two columns when the window has room, each
+  card its own height, and go back to one column on narrow windows. A card alone in its section spans both
+  columns and splits its own rows in two, at a subheading where it has one.
+
+### Input
+
+- **The cursor holds still in shift lock and right-click drags (X11):** a cursor left visible while the camera
+  turns, such as the System cursor arrow or Roblox's shift lock ring, no longer drifts and snaps back to its spot.
+- **Steam overlay on Wayland:** started from Steam, Shift+Tab opens Steam's overlay without forcing X11. While the
+  overlay is open it takes the keyboard and mouse, and the game gets them back when it closes.
+
+### Audio
+
+- **Mic delay on PulseAudio no longer builds up:** an SDL bug can leave mic audio queued and growing; Nightcap
+  now notices it and drops the backlog, which used to take a mute and unmute.
+- **Robotic mic on PipeWire and ALSA:** the mic hands its audio over every 10 ms instead of every 5 ms, so a busy
+  moment no longer cuts pieces out of your voice.
+
+## 0.2.2 - 2026-12-12
+
+Roblox posted [a reminder about third-party apps, launchers and
+extensions](https://devforum.roblox.com/t/a-reminder-about-third-party-apps-launchers-and-extensions/5027773):
+tools that modify the Roblox app, its files or its memory break its Terms of Use. This release follows it. Nightcap
+no longer patches the client, replaces its assets or sets FFlags outside Roblox's allowlist.
 
 ### Input
 
 - **Controllers work in game:** Xbox and other controllers' sticks and triggers now move and steer in Roblox,
   and the Home button reaches the game.
+- **D-Pad works in game:** the D-Pad now reaches Roblox on every controller. The client builds a controller's
+  D-Pad from four `Direction Pad` buttons that Nightcap did not publish.
 - **A, S and D work with Plasma Keyboard:** the desktop's typing features now apply only while you type in a text
   box, so holding a movement key walks instead of opening KDE's accent picker.
 
@@ -15,6 +142,9 @@ This file lists Nightcap Mac's releases.
 
 - **Frame generation is gone:** it added input delay and its extra frames often never reached the screen. A saved
   `frame_generation` setting is ignored and removed from the config.
+- **Render scale works without patching Roblox:** below 100, Nightcap draws the scene smaller itself and upscales
+  it. Shaders still see the game's full screen size, so ambient occlusion, clouds and other screen effects stay
+  lined up with the scene.
 
 ### Updates
 
@@ -24,9 +154,31 @@ This file lists Nightcap Mac's releases.
 
 ### Roblox
 
+- **Nightcap no longer patches Roblox:** the back button is gone. Roblox's own title bar now shows inside the
+  window.
+- **Custom assets are gone:** Roblox's Terms of Use don't allow replacing the client's assets, so the sky, font,
+  cursor and character sound pickers, texture packs and the asset folder are removed. Roblox always uses its own
+  files. Saved asset settings are ignored and removed from the config, and files you added stay where they were.
+- **Real ping:** the overlay times the round trip to Roblox's server in the game server's datacentre once a
+  second. Where it finds none, no ping is shown rather than a guess from the game's traffic.
+- **VR is gone:** Play in VR and the VR page are removed, and the game always starts on the desktop.
+- **Fleasion support is gone,** along with its settings. Saved Fleasion settings are ignored.
+- **Nightcap's flags go through Roblox's own allowlist:** Nightcap no longer uses FFlags outside
+  the allowlist. Its update-status, thumbnail and VR flags stop applying; `fflags.json` works as before.
+- **Always the latest Roblox:** the updater installs Roblox's newest build and keeps only that one. A build that
+  fails its test launch is installed anyway, with a warning, because an older build can't join games. Rollback,
+  held-back builds and `nightcap-updater rollback` are gone, along with the "can't run yet" notice in the
+  launcher.
 - **Roblox's own crash handler runs:** the game and Studio now start Roblox's crash handler and connect to it
-  as they do on a Mac, instead of Nightcap switching crash reporting off in the game. The handler has no network,
-  so its reports stay in `~/Library/Logs/Roblox/crashes/`.
+  as they do on a Mac, instead of Nightcap switching crash reporting off in the game. A crash writes a report of a
+  few MB with every thread's registers, stack and loaded modules. The handler has no network, so its reports stay
+  in `~/Library/Logs/Roblox/crashes/`.
+- **Teleports keep the overlay:** moving to another server in the same game no longer counts as leaving it, so
+  the overlay, ping and Discord status carry on. Being disconnected later still counts.
+- **A damaged install record no longer blocks updates:** if Roblox's `current.json` is unreadable, the next build
+  replaces it instead of failing to install.
+- **Signing in is remembered:** when a reply from Roblox set several cookies at once, only the first was kept,
+  so a sign-in could be lost when the game closed. Every cookie in a reply is now kept and saved.
 
 ## 0.2.1 - 2026-12-09
 

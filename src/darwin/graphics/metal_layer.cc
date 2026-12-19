@@ -19,6 +19,7 @@
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/libsystem.h"
 #include "nightcap/metal/command.h"
+#include "nightcap/metal/upscale.h"
 
 struct SDL_Window;
 
@@ -107,6 +108,8 @@ void layer_set_drawable_size(Id self, Sel, ak::Size size) {
     ak::Slot& slot = ak::slot(self, "drawableSize");
     slot.v[0] = size.width;
     slot.v[1] = size.height;
+    // The client makes its render targets before its first drawable, so before the layer exists.
+    metal::NoteScreenSize(pixels(size.width), pixels(size.height));
     const std::lock_guard guard(g_lock);
     if (const auto it = g_layers.find(self); it != g_layers.end()) {
         it->second.layer->SetDrawableSize(pixels(size.width), pixels(size.height));

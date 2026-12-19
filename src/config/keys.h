@@ -29,6 +29,8 @@ struct Text {
 struct NonEmpty {};
 struct AbsolutePath {};
 struct Snowflake {};
+// "#rrggbb", or empty.
+struct Color {};
 struct Verbatim {};
 struct Rate {};
 template <class E>
@@ -67,8 +69,20 @@ inline constexpr Named<OverlayPosition> kOverlayPositions[] = {
 // The overlay wakes every 250 ms, so only whole steps of it are offered.
 inline constexpr Named<int> kOverlayIntervals[] = {
     {250, "250"}, {500, "500"}, {1000, "1000"}, {2000, "2000"}, {4000, "4000"}};
-inline constexpr Named<FleasionProxyMode> kFleasionProxyModes[] = {
-    {FleasionProxyMode::kEnvironment, "env"}, {FleasionProxyMode::kHosts, "hosts"}};
+
+inline constexpr Named<LauncherBackground> kLauncherBackgrounds[] = {
+    {LauncherBackground::kNone, "none"},
+    {LauncherBackground::kPicture, "picture"},
+    {LauncherBackground::kScene, "scene"}};
+inline constexpr Named<LauncherScene> kLauncherScenes[] = {
+    {LauncherScene::kMoonrise, "moonrise"}, {LauncherScene::kAbyss, "abyss"},
+    {LauncherScene::kHanami, "hanami"},     {LauncherScene::kSuminagashi, "suminagashi"},
+    {LauncherScene::kRain, "rain"},         {LauncherScene::kFireflies, "fireflies"},
+    {LauncherScene::kAurora, "aurora"}};
+inline constexpr Named<LauncherRenderer> kLauncherRenderers[] = {
+    {LauncherRenderer::kAuto, "auto"}, {LauncherRenderer::kGpu, "gpu"}, {LauncherRenderer::kCpu, "cpu"}};
+inline constexpr Named<BackgroundFit> kBackgroundFits[] = {
+    {BackgroundFit::kFill, "fill"}, {BackgroundFit::kFit, "fit"}};
 
 inline constexpr Named<DiscordApp> kDiscordApps[] = {
     {DiscordApp::kNightcap, "nightcap"}, {DiscordApp::kRoblox, "roblox"}};
@@ -89,6 +103,7 @@ inline constexpr Text kMessage{128, false};
 inline constexpr Text kPresence{128, true};
 inline constexpr Text kImage{512, true};
 inline constexpr Text kVrRuntime{4096, false};
+inline constexpr Text kWrapper{4096, true};
 inline constexpr Whole kRenderScale{25, 200, "a percentage from 25 to 200"};
 inline constexpr Whole kWorldRenderScale{50, 100, "a percentage from 50 to 100"};
 inline constexpr Whole kSharpness{0, 100, "a percentage from 0 to 100"};
@@ -98,8 +113,10 @@ inline constexpr Whole kWorldScale{25, 400, "a percentage from 25 to 400"};
 inline constexpr Whole kHandPitch{-90, 90, "a whole number of degrees from -90 to 90"};
 inline constexpr Whole kServerHistory{kMinimumServerHistory, kMaximumServerHistory, "a whole number from 0 to 100"};
 inline constexpr Whole kCornerRadius{0, kMaximumCornerRadius, "a whole number of pixels from 0 to 20"};
-inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage from 50 to 100"};
+inline constexpr Whole kWindowOpacity{kMinimumWindowOpacity, 100, "a percentage from 20 to 100"};
 inline constexpr Whole kTextSize{kMinimumTextSize, kMaximumTextSize, "a percentage from 80 to 160"};
+inline constexpr Whole kBackgroundDim{0, kMaximumBackgroundDim, "a percentage from 0 to 95"};
+inline constexpr Whole kBackgroundBlur{0, kMaximumBackgroundBlur, "a whole number of pixels from 0 to 40"};
 inline constexpr Whole kCpuCores{0, kMaximumCpuCores, "a whole number from 0 to 1024"};
 
 // Calls `key(path, variable, field, rule)` for every key Nightcap 1.0 reads.
@@ -108,6 +125,7 @@ template <class S, class F>
 void Visit(S& s, F&& key) {
     key("runtime.headless", "NIGHTCAP_HEADLESS", s.runtime.headless, Flag{});
     key("runtime.app_menu_entry", "NIGHTCAP_APP_MENU_ENTRY", s.runtime.app_menu_entry, Flag{});
+    key("runtime.do_not_disturb", "NIGHTCAP_DO_NOT_DISTURB", s.runtime.do_not_disturb, Flag{});
     key("launcher.open_game_directly", "NIGHTCAP_OPEN_GAME_DIRECTLY", s.launcher.open_game_directly, Flag{});
     key("launcher.after_play", "NIGHTCAP_AFTER_PLAY", s.launcher.after_play, Names<AfterPlay>{kAfterPlay});
     key("launcher.reopen_after_game", "NIGHTCAP_REOPEN_AFTER_GAME", s.launcher.reopen_after_game, Flag{});
@@ -120,6 +138,21 @@ void Visit(S& s, F&& key) {
     key("launcher.window_opacity", "NIGHTCAP_WINDOW_OPACITY", s.launcher.window_opacity, kWindowOpacity);
     key("launcher.text_size", "NIGHTCAP_TEXT_SIZE", s.launcher.text_size, kTextSize);
     key("launcher.desktop_colors", "NIGHTCAP_DESKTOP_COLORS", s.launcher.desktop_colors, Flag{});
+    key("launcher.accent", "NIGHTCAP_LAUNCHER_ACCENT", s.launcher.accent, Color{});
+    key("launcher.background", "NIGHTCAP_LAUNCHER_BACKGROUND", s.launcher.background,
+        Names<LauncherBackground>{kLauncherBackgrounds});
+    key("launcher.background_file", "NIGHTCAP_LAUNCHER_BACKGROUND_FILE", s.launcher.background_file, AbsolutePath{});
+    key("launcher.background_fit", "NIGHTCAP_LAUNCHER_BACKGROUND_FIT", s.launcher.background_fit,
+        Names<BackgroundFit>{kBackgroundFits});
+    key("launcher.background_dim", "NIGHTCAP_LAUNCHER_BACKGROUND_DIM", s.launcher.background_dim, kBackgroundDim);
+    key("launcher.background_blur", "NIGHTCAP_LAUNCHER_BACKGROUND_BLUR", s.launcher.background_blur, kBackgroundBlur);
+    key("launcher.background_scene", "NIGHTCAP_LAUNCHER_BACKGROUND_SCENE", s.launcher.background_scene,
+        Names<LauncherScene>{kLauncherScenes});
+    key("launcher.blur_desktop", "NIGHTCAP_LAUNCHER_BLUR_DESKTOP", s.launcher.blur_desktop, Flag{});
+    key("launcher.renderer", "NIGHTCAP_LAUNCHER_RENDERER", s.launcher.renderer,
+        Names<LauncherRenderer>{kLauncherRenderers});
+    key("launch.wrapper", "NIGHTCAP_LAUNCH_WRAPPER", s.launch.wrapper, kWrapper);
+    key("launch.environment", "NIGHTCAP_LAUNCH_ENVIRONMENT", s.launch.environment, Verbatim{});
     key("auth.keyring", "NIGHTCAP_KEYRING", s.auth.keyring, Flag{});
     key("appearance.theme", "NIGHTCAP_THEME", s.appearance.theme, Names<Theme>{kThemes});
     key("graphics.frame_rate_limit", "NIGHTCAP_FRAME_RATE_LIMIT", s.graphics.frame_rate_limit, Rate{});
@@ -157,6 +190,7 @@ void Visit(S& s, F&& key) {
     key("window.height", "NIGHTCAP_WIN_HEIGHT", s.window.height, kPositive);
     key("window.title", "NIGHTCAP_WIN_TITLE", s.window.title, NonEmpty{});
     key("window.high_dpi", "NIGHTCAP_WIN_HIGH_DPI", s.window.high_dpi, Flag{});
+    key("window.close_on_leave", "NIGHTCAP_CLOSE_ON_LEAVE", s.window.close_on_leave, Flag{});
     key("network.use_system_proxy", "NIGHTCAP_USE_SYSTEM_PROXY", s.network.use_system_proxy, Flag{});
     key("network.proxy_host", "NIGHTCAP_HTTP_PROXY_HOST", s.network.proxy_host, Verbatim{});
     key("network.proxy_port", "NIGHTCAP_HTTP_PROXY_PORT", s.network.proxy_port, Verbatim{});
@@ -164,14 +198,6 @@ void Visit(S& s, F&& key) {
     key("network.proxy_username", "NIGHTCAP_HTTP_PROXY_USERNAME", s.network.proxy_username, Verbatim{});
     key("network.proxy_password", "NIGHTCAP_HTTP_PROXY_PASSWORD", s.network.proxy_password, Verbatim{});
     key("network.ca_bundle", "NIGHTCAP_CA_BUNDLE", s.network.ca_bundle, AbsolutePath{});
-    key("integrations.fleasion.enabled", "NIGHTCAP_FLEASION_ENABLED", s.fleasion.enabled, Flag{});
-    key("integrations.fleasion.proxy_mode", "NIGHTCAP_FLEASION_PROXY_MODE", s.fleasion.proxy_mode,
-        Names<FleasionProxyMode>{kFleasionProxyModes});
-    key("integrations.fleasion.proxy_port", "NIGHTCAP_FLEASION_PROXY_PORT", s.fleasion.proxy_port, kPort);
-    key("integrations.fleasion.clear_cache_on_launch", "NIGHTCAP_FLEASION_CLEAR_CACHE_ON_LAUNCH",
-        s.fleasion.clear_cache_on_launch, Flag{});
-    key("integrations.fleasion.ca_certificate", "NIGHTCAP_FLEASION_CA_CERTIFICATE", s.fleasion.ca_certificate,
-        AbsolutePath{});
     auto& discord = s.discord_rpc;
     key("integrations.discord_rpc.enabled", "NIGHTCAP_DISCORD_RPC_ENABLED", discord.enabled, Flag{});
     key("integrations.discord_rpc.show_place_name", "NIGHTCAP_DISCORD_RPC_SHOW_PLACE_NAME", discord.show_place_name,
@@ -228,7 +254,11 @@ inline constexpr std::string_view kRetiredKeys[] = {
     "input.hardware_cursor",
 };
 // Keys an earlier Nightcap Mac release read, ignored and removed from the file like the ones above.
-inline constexpr std::string_view kDroppedKeys[] = {"performance.cull_small_shadows", "graphics.frame_generation"};
+inline constexpr std::string_view kDroppedKeys[] = {
+    "performance.cull_small_shadows",      "graphics.frame_generation",
+    "integrations.fleasion.enabled",       "integrations.fleasion.proxy_mode",
+    "integrations.fleasion.proxy_port",    "integrations.fleasion.clear_cache_on_launch",
+    "integrations.fleasion.ca_certificate"};
 
 struct KeyDoc {
     std::string_view path;
@@ -242,6 +272,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"runtime.app_menu_entry", "false", false,
      "Add the AppImage you run Nightcap from to the app menu, where it also opens\nRoblox links. Packages have their "
      "own entry (default: false)."},
+    {"runtime.do_not_disturb", "false", true, "Remove pre-game annoyances (default: false)."},
     {"launcher.open_game_directly", "false", true,
      "Start the game from the app menu without the launcher window. Roblox links\nalways go straight to the game "
      "(default: false)."},
@@ -264,12 +295,36 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.corner_radius", "7", true,
      "Round the launcher window's corners by this many pixels, 0 to 20, with\nNightcap's own title bar (default: 7)."},
     {"launcher.window_opacity", "100", true,
-     "How solid the launcher's backgrounds are, 50 to 100 percent. Text and buttons\nstay solid (default: 100)."},
+     "How solid the launcher's backgrounds are, 50 to 100 percent, or down to 20 with\nGlass. Text and buttons stay "
+     "solid (default: 100)."},
     {"launcher.text_size", "100", true,
      "The launcher's text and controls, 80 to 160 percent of the size it picks for\nthe screen (default: 100)."},
     {"launcher.desktop_colors", "false", true,
      "Give the launcher your desktop's light or dark mode and accent in place of\nNightcap's dark grey and purple "
      "(default: false)."},
+    {"launcher.accent", "", true,
+     "The launcher's accent as #rrggbb, over the palette's own. Empty keeps the\npalette's (default: empty)."},
+    {"launcher.background", "none", true,
+     "What lies under the launcher's own background: none, picture or scene\n(default: none)."},
+    {"launcher.background_file", "/home/user/Pictures/wallpaper.png", true,
+     "The picture behind the launcher's pages: PNG, JPEG, WebP or GIF, as an\nabsolute path (default: none)."},
+    {"launcher.background_fit", "fill", true,
+     "fill covers the page area and crops the picture; fit shows all of it\n(default: fill)."},
+    {"launcher.background_dim", "70", true,
+     "How strongly the launcher's own background covers the picture, 0 to 95\npercent (default: 70)."},
+    {"launcher.background_blur", "0", true, "Blurs the picture, 0 to 40 pixels (default: 0)."},
+    {"launcher.background_scene", "moonrise", true,
+     "The animated scene: moonrise, abyss, hanami, suminagashi, rain,\nfireflies or aurora (default: moonrise)."},
+    {"launcher.blur_desktop", "false", true,
+     "Glass: asks the desktop to blur what shows through the window when\nWindow opacity is below 100 (default: "
+     "false)."},
+    {"launcher.renderer", "auto", true,
+     "How the launcher draws: auto, gpu or cpu. auto uses the GPU only for a\nscene (default: auto)."},
+    {"launch.wrapper", "", true,
+     "Programs the game starts through, as a command line, such as gamemoderun or\ngamescope -f --. %command% marks "
+     "where Nightcap goes; without it, Nightcap\ngoes last (default: empty)."},
+    {"launch.environment", "MESA_SHADER_CACHE_MAX_SIZE=4G", true,
+     "Variables the game starts with, one NAME=value a line; a line starting with #\nis switched off (default: none)."},
     {"auth.keyring", "false", false,
      "Keep the Roblox sign-in in the desktop keyring (GNOME Keyring, KWallet or\nKeePassXC); false keeps it in a "
      "private file (default: false)."},
@@ -303,7 +358,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"graphics.renderer", "auto", false,
      "How the game draws: auto, metal (through Vulkan) or opengl. auto uses Metal\nunless your FFlags prefer "
      "OpenGL; NIGHTCAP_METAL wins over it (default: auto)."},
-    {"assets.overlay", "true", false, "Use the asset folder for skies and fonts (default: true)."},
+    {"assets.overlay", "true", false, "Use your files in the asset folder (default: true)."},
     {"assets.texture_overrides", "true", false, "Use the texture override folder (default: true)."},
     {"performance.memory_limit_mb", "0", false,
      "Memory cap for the client in MiB; 0 means no cap. On an 8 GB machine,\n3072 is a cautious start "
@@ -326,7 +381,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "How far a controller stick moves, 0 to 50 percent, before it counts. For\nsticks that drift; Roblox's own "
      "deadzone still applies (default: 0)."},
     {"overlay.location", "false", false,
-     "After joining, show where the server is. This looks the server up on\nipinfo.io (default: false)."},
+     "After joining, show where the server is. This downloads lists of Roblox\nservers and asks ipinfo.io "
+     "about servers on neither (default: false)."},
     {"overlay.location_offset", "12", false, "Distance of that popup from the top, 0 to 200 pixels (default: 12)."},
     {"overlay.fps", "false", false, "Show the frame rate (default: false)."},
     {"overlay.ping", "false", false, "Show the ping (default: false)."},
@@ -339,6 +395,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"window.height", "720", false, "Window height in pixels (default: 720)."},
     {"window.title", "Roblox", false, "Window title (default: Roblox)."},
     {"window.high_dpi", "false", false, "Render at the display's full pixel density (default: false)."},
+    {"window.close_on_leave", "false", true,
+     "Close Roblox when you leave a game instead of going back to Roblox's home.\nA teleport doesn't count "
+     "(default: false)."},
     {"network.use_system_proxy", "false", false,
      "Use the desktop's proxy settings; leave false to set a proxy below\n(default: false)."},
     {"network.proxy_host", "127.0.0.1", true, "A fixed proxy host and port, set together (default: none)."},
@@ -348,14 +407,6 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"network.proxy_password", "password", true, ""},
     {"network.ca_bundle", "/home/user/.config/nightcap/cacert.pem", true,
      "Extra certificate authorities, as an absolute path to a PEM file (default: none)."},
-    {"integrations.fleasion.enabled", "false", false, "Route the client through Fleasion (default: false)."},
-    {"integrations.fleasion.proxy_mode", "env", false, "How the client reaches Fleasion, env or hosts (default: env)."},
-    {"integrations.fleasion.proxy_port", "58443", false, "Fleasion's port in env mode (default: 58443)."},
-    {"integrations.fleasion.clear_cache_on_launch", "false", false,
-     "Clear the Roblox cache before each launch (default: false)."},
-    {"integrations.fleasion.ca_certificate", "/home/user/.config/Fleasion/proxy_ca/ca.crt", true,
-     "Fleasion's CA certificate as an absolute path. Never pick ca.key\n(default: $XDG_CONFIG_HOME/Fleasion/"
-     "proxy_ca/ca.crt)."},
     {"integrations.discord_rpc.enabled", "true", false, "Show what you play on Discord (default: true)."},
     {"integrations.discord_rpc.show_place_name", "true", false, "Name the experience (default: true)."},
     {"integrations.discord_rpc.show_elapsed_time", "true", false, "Show the time played (default: true)."},
@@ -402,16 +453,12 @@ inline constexpr KeyDoc kKeyDocs[] = {
 };
 
 inline constexpr std::string_view kNoDefaultInSettings[] = {
-    "graphics.frame_rate_limit",
-    "graphics.present_mode",
-    "network.proxy_host",
-    "network.proxy_port",
-    "network.proxy_username",
-    "network.proxy_password",
-    "network.ca_bundle",
-    "integrations.fleasion.ca_certificate",
-    "integrations.discord_rpc.application_id",
-    "vr.frame_rate_limit",
+    "graphics.frame_rate_limit", "graphics.present_mode",
+    "network.proxy_host",        "network.proxy_port",
+    "network.proxy_username",    "network.proxy_password",
+    "network.ca_bundle",         "integrations.discord_rpc.application_id",
+    "vr.frame_rate_limit",       "launcher.background_file",
+    "launch.environment",
 };
 
 // Read by 0.x as the VR switch; true or false.

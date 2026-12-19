@@ -10,15 +10,17 @@ CardSlotBase {
 
     readonly property var kinds: ({
             "settings": plain,
-            "sky": sky,
             "font": font,
             "cursors": cursors,
             "sounds": sounds,
             "app_icon": appIcon,
+            "themes": themes,
+            "background": background,
+            "surface": surface,
             "links": links,
+            "launch": launchOptions,
             "presence": presence,
             "templates": templates,
-            "fleasion": fleasion,
             "audio": audio,
             "gpu": gpu,
             "storage": storage,
@@ -37,13 +39,6 @@ CardSlotBase {
         id: plain
 
         SettingsCard {
-            owner: slot
-        }
-    }
-    Component {
-        id: sky
-
-        SkyCard {
             owner: slot
         }
     }
@@ -76,9 +71,37 @@ CardSlotBase {
         }
     }
     Component {
+        id: themes
+
+        ThemeCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: background
+
+        BackgroundCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: surface
+
+        SurfaceCard {
+            owner: slot
+        }
+    }
+    Component {
         id: links
 
         LinksCard {
+            owner: slot
+        }
+    }
+    Component {
+        id: launchOptions
+
+        LaunchOptionsCard {
             owner: slot
         }
     }
@@ -93,13 +116,6 @@ CardSlotBase {
         id: templates
 
         TemplatesCard {
-            owner: slot
-        }
-    }
-    Component {
-        id: fleasion
-
-        FleasionCard {
             owner: slot
         }
     }

@@ -5,6 +5,9 @@
 
 #include "ak.h"
 #include "nightcap/darwin/opengl.h"
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+#include "graphics/opengl_textures.h"
+#endif
 
 namespace nightcap::darwin::ak {
 
@@ -73,6 +76,9 @@ void context_clear_current(Class, Sel) {
 Id context_current(Class, Sel) { return g_current; }
 void context_flush(Id self, Sel) {
     if (S(self).backend_id != 0) appkit_backend().swap(window_of(self));
+#if NIGHTCAP_HAVE_TEXTURE_OVERRIDES
+    gl_texture_overrides_new_frame();
+#endif
 }
 void context_update(Id, Sel) {}
 void context_set_values(Id self, Sel, const std::int32_t* values, std::int64_t parameter) {

@@ -2,6 +2,8 @@
 
 How Nightcap plays Roblox in an OpenXR headset, and every setting that changes it.
 
+VR is off in this version: the game always starts on the desktop, and the settings below have no effect.
+
 - [What it needs](#what-it-needs)
 - [Turning it on](#turning-it-on)
 - [Settings](#settings)
@@ -19,10 +21,7 @@ How Nightcap plays Roblox in an OpenXR headset, and every setting that changes i
   Flathub, `libopenxr-loader1` on Debian and Ubuntu). Nightcap loads it only
   when VR is on, so a missing loader never stops a desktop launch.
 - The Metal renderer, which is the default. `NIGHTCAP_METAL=0` turns VR off.
-- In the Flatpak, a runtime the sandbox can reach: the Flathub WiVRn
-  (`io.github.wivrn.wivrn`) or SteamVR. Monado and WiVRn installed as system
-  packages keep their libraries in the host's `/usr`, which the sandbox cannot
-  load; use the native package for those.
+- A native package. The Flatpak is built without VR.
 - A GPU that can draw the game twice per frame at the headset's refresh rate.
   The runtime picks the GPU; when it differs from the one Nightcap would pick,
   the runtime's wins and the log says so.

@@ -80,6 +80,8 @@ struct State : Obj {
     Id delegate = nullptr;
     Id content_view = nullptr;
     Id first_responder = nullptr;
+    // Not retained and never cleared when the parent closes: check open_windows() before using it.
+    Id parent_window = nullptr;
     // On a layer: the view it was set on. Not retained; the view clears it.
     Id layer_host = nullptr;
     std::vector<Id> subviews;
@@ -136,9 +138,21 @@ bool any_window_visible();
 void note_window_closed();
 void open_in_app(std::string link, std::string_view origin);
 bool open_in_browser(const std::string& url);
+// Asked when a window is ordered in or out; true when another process shows its content, so its
+// backend window stays hidden.
+using HostedWindowHandler = bool (*)(Id window, bool shown);
+void set_hosted_window_handler(HostedWindowHandler handler);
+// The open window `window` is a child of, as another process can parent to it.
+struct ParentSurface {
+    std::string handle;
+    int width = 0, height = 0;
+};
+std::optional<ParentSurface> parent_surface(Id window);
 void forget_drag_target(Id view);
 void note_focus_changed();
 void window_deliver(Id window, const appkit::RawEvent& event);
+// Shows each visible window's content `shorter` points shorter than its backend window.
+void refit_open_windows(int shorter);
 void text_input_focus_changed();
 void text_input_follow_text_box();
 void text_input_caret_moved(Id view);

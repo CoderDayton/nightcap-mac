@@ -26,10 +26,12 @@
 #include "nightcap/perf/memory_watch.h"
 #include "nightcap/runtime/env.h"
 #include "window/client_hook.h"
+#include "window/gl_overlay.h"
 #include "window/pan_jump_log.h"
 #include "window/present_gate.h"
 #include "window/sdl_mouse.h"
 #include "window/state_store.h"
+#include "window/steam_overlay.h"
 #include "window/x11_pointer.h"
 
 namespace nightcap::window {
@@ -66,7 +68,7 @@ std::uint64_t NowMs();
 // visible cursor still, so it hides it.
 struct GameMouse {
     GameMouse(SDL_Window* window, bool wayland, bool xwayland)
-        : mouse(window, wayland), grab(mouse, GrabClock{&PresentedFrames, &NowMs}, GrabOptions{!xwayland}) {
+        : mouse(window, wayland, xwayland), grab(mouse, GrabClock{&PresentedFrames, &NowMs}, GrabOptions{!xwayland}) {
         if (!wayland && !xwayland) x11.emplace(window);
     }
     SdlMouse mouse;
@@ -84,6 +86,8 @@ struct Host {
     std::string title;
 
     bool persistence_active = false;
+    // gamescope scales its own fullscreen output, so the desktop window's saved placement means nothing there.
+    bool gamescope = false;
     std::unique_ptr<PlacementSaver> saver;
     WindowPlacement placement;
     std::optional<bool> wanted_fullscreen;
@@ -100,6 +104,7 @@ struct Host {
     std::unique_ptr<SdlImeSink> ime_sink;
     std::shared_ptr<ImeBridge> ime;
     std::unique_ptr<platform::RelativeModeTracker> relative;
+    std::unique_ptr<SteamOverlayBridge> steam;
 
     bool quit_requested = false;
     bool own_quit_pending = false;
@@ -112,6 +117,8 @@ struct Host {
     std::uint32_t released_early = 0;
     bool pointer_stale = false;
     bool unfocused = false;
+    // A page shown over the game (LendPointer) has the pointer; nothing takes it back until it hides.
+    bool pointer_lent = false;
     std::uint64_t perf_last_ns = 0;
     std::uint64_t perf_last_presents = 0;
 };
@@ -336,6 +343,57 @@ void ReleaseHeldButtons(Host& host) {
     host.held_buttons = 0;
 }
 
+// While Steam's overlay holds input the game has seen keys and buttons go down but never come up.
+void ReleaseHeldKeys(Host& host) {
+    int count = 0;
+    const bool* down = SDL_GetKeyboardState(&count);
+    if (down == nullptr) return;
+    NotifyFlush(host);
+    for (int code = 0; code < count; ++code) {
+        if (!down[code]) continue;
+        const auto scancode = static_cast<SDL_Scancode>(code);
+        platform::PlatformEvent event;
+        event.timestamp_ns = SDL_GetTicksNS();
+        event.window_id = host.game_id;
+        event.payload = platform::KeyEvent{
+            .pressed = false,
+            .repeat = false,
+            .scancode = static_cast<std::uint32_t>(scancode),
+            .keycode = static_cast<std::uint32_t>(SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false)),
+            .modifiers = 0};
+        g_observer.Call(event);
+    }
+}
+
+bool IsSteamInput(std::uint32_t type) {
+    return type == SDL_EVENT_KEY_DOWN || type == SDL_EVENT_KEY_UP || type == SDL_EVENT_MOUSE_MOTION ||
+           type == SDL_EVENT_MOUSE_BUTTON_DOWN || type == SDL_EVENT_MOUSE_BUTTON_UP || type == SDL_EVENT_MOUSE_WHEEL;
+}
+
+// The overlay gets a free, visible pointer, as if the game had lost focus.
+void SteamOverlayToggled(Host& host, GameMouse* mouse, bool open) {
+    std::fprintf(stderr, "  [steam-overlay] overlay %s\n", open ? "took input" : "released input");
+    if (open) {
+        ReleaseHeldKeys(host);
+        ReleaseHeldButtons(host);
+    }
+    if (mouse == nullptr) return;
+    const bool applied =
+        open ? mouse->grab.FocusLost() : (host.unfocused || host.pointer_lent || mouse->grab.FocusGained());
+    if (!applied) std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+}
+
+// True when Steam's overlay took the event.
+bool SteamTakes(Host& host, const SDL_Event& event, GameMouse* mouse) {
+    if (host.steam == nullptr) return false;
+    if (event.type == SDL_EVENT_TEXT_INPUT || event.type == SDL_EVENT_TEXT_EDITING) return host.steam->open();
+    if (!IsSteamInput(event.type)) return false;
+    const bool was_open = host.steam->open();
+    const bool taken = host.steam->Take(event, SDL_GetWindowPixelDensity(host.game_window));
+    if (host.steam->open() != was_open) SteamOverlayToggled(host, mouse, host.steam->open());
+    return taken;
+}
+
 bool IsGeometryEvent(std::uint32_t type) {
     return type == SDL_EVENT_WINDOW_MOVED || type == SDL_EVENT_WINDOW_RESIZED || type == SDL_EVENT_WINDOW_MAXIMIZED ||
            type == SDL_EVENT_WINDOW_RESTORED;
@@ -370,8 +428,11 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
         if (type == SDL_EVENT_WINDOW_FOCUS_LOST) ReleaseHeldButtons(host);
         if (type == SDL_EVENT_WINDOW_FOCUS_LOST || type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
             host.unfocused = type == SDL_EVENT_WINDOW_FOCUS_LOST;
+            if (host.steam != nullptr) host.steam->Focus(!host.unfocused);
         }
-        if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && mouse != nullptr && !mouse->grab.FocusGained()) {
+        const bool steam_open = host.steam != nullptr && host.steam->open();
+        if (type == SDL_EVENT_WINDOW_FOCUS_GAINED && mouse != nullptr && !steam_open && !host.pointer_lent &&
+            !mouse->grab.FocusGained()) {
             std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
         }
         if (type == SDL_EVENT_WINDOW_MOUSE_ENTER && mouse != nullptr && !mouse->grab.PointerEntered()) {
@@ -393,6 +454,8 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
             std::fprintf(stderr, "  [input] SDL text-input state update failed\n");
         }
     }
+
+    if (for_game && SteamTakes(host, event, mouse)) return;
 
     const bool key_event = type == SDL_EVENT_KEY_DOWN || type == SDL_EVENT_KEY_UP;
     if (for_game && key_event && event.key.scancode == SDL_SCANCODE_F11) {
@@ -460,7 +523,7 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
         SendPointerAt(host, x, y);
     }
 
-    if (!for_game || mouse == nullptr) return;
+    if (!for_game || mouse == nullptr || host.pointer_lent) return;
     if (const auto* button = std::get_if<platform::MouseButtonEvent>(&out.payload);
         button != nullptr && button->button == SDL_BUTTON_RIGHT) {
         if (!mouse->grab.RightButton(button->pressed, WindowPoint{button->x, button->y})) {
@@ -515,6 +578,7 @@ void ReleaseGameOwners(Host& host) {
     if (host.ime != nullptr) host.ime->Close();
     host.ime.reset();
     host.ime_sink.reset();
+    if (mouse != nullptr && mouse->x11) mouse->x11->Release();
     if (mouse != nullptr && !mouse->grab.Shutdown()) {
         std::fprintf(stderr, "  [input] SDL pointer capture shutdown failed\n");
     }
@@ -543,7 +607,10 @@ bool Start(int width, int height, const char* title) {
     const PixelSize configured{width, height};
     host->placement.size = configured;
     host->placement.sized_for = configured;
-    host->persistence_active = !g_state_path.empty() && host->auto_exit_ms == 0;
+    const char* gamescope = std::getenv("GAMESCOPE_WAYLAND_DISPLAY");
+    host->gamescope = gamescope != nullptr && gamescope[0] != '\0';
+    if (host->gamescope) host->placement.mode = WindowMode::kFullscreen;
+    host->persistence_active = !g_state_path.empty() && host->auto_exit_ms == 0 && !host->gamescope;
     if (host->persistence_active) {
         host->saver = std::make_unique<PlacementSaver>(g_state_path);
         const Result<std::optional<WindowPlacement>> loaded = LoadPlacement(g_state_path);
@@ -587,9 +654,10 @@ bool Start(int width, int height, const char* title) {
     }
     const char* driver = SDL_GetCurrentVideoDriver();
     host->wayland = driver != nullptr && std::string_view(driver) == "wayland";
+    // gamescope runs the game on its own XWayland and takes WAYLAND_DISPLAY away.
     const char* wayland_display = std::getenv("WAYLAND_DISPLAY");
-    host->xwayland = driver != nullptr && std::string_view(driver) == "x11" && wayland_display != nullptr &&
-                     wayland_display[0] != '\0';
+    host->xwayland = driver != nullptr && std::string_view(driver) == "x11" &&
+                     (host->gamescope || (wayland_display != nullptr && wayland_display[0] != '\0'));
     host->relative = std::make_unique<platform::RelativeModeTracker>();
 
     g_wake_type.store(SDL_RegisterEvents(1));
@@ -619,8 +687,8 @@ std::uint32_t OpenWindow(const WindowOptions& options) {
     Host& host = *MainHost();
     const bool game = !options.scratch && host.game_id == 0;
 
-    const LaunchLayout layout =
-        game && host.persistence_active ? LaunchLayoutFor(host.placement) : LaunchLayout::kAsCreated;
+    const LaunchLayout layout = game && (host.persistence_active || host.gamescope) ? LaunchLayoutFor(host.placement)
+                                                                                    : LaunchLayout::kAsCreated;
     SDL_WindowFlags flags = WindowFlagsFor(WindowLook{
         .surface = options.surface,
         .game = game,
@@ -687,6 +755,12 @@ std::uint32_t OpenWindow(const WindowOptions& options) {
         g_mouse = std::move(mouse);
         g_ime = host.ime;
     }
+    if (host.wayland) {
+        host.steam = SteamOverlayBridge::Open();
+        if (host.steam != nullptr && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0) {
+            host.steam->Focus(true);
+        }
+    }
     host.game_window = window;
     host.game_id = id;
     host.shown = false;
@@ -721,6 +795,7 @@ void CloseWindow(std::uint32_t id) {
             if (host != nullptr) {
                 host->game_window = nullptr;
                 host->game_id = 0;
+                host->steam.reset();
                 host->shown = false;
                 host->pending_motion.reset();
                 host->held_buttons = 0;
@@ -832,7 +907,11 @@ bool DispatchEvents() {
     if (mouse != nullptr) SendRecenter(host, *mouse);
     if (mouse != nullptr) mouse->grab.Pin();
     if (mouse != nullptr && mouse->x11) {
-        if (const std::optional<WindowPoint> at = mouse->grab.HeldAt()) mouse->x11->Hold(*at);
+        if (const std::optional<WindowPoint> at = mouse->grab.HeldAt()) {
+            mouse->x11->Hold(*at);
+        } else {
+            mouse->x11->Release();
+        }
     }
     if (host.wanted_fullscreen && SDL_GetTicksNS() - host.wanted_since_ns >= kFullscreenSettleNs) {
         host.wanted_fullscreen.reset();
@@ -867,6 +946,29 @@ void SetGameTitle(std::string title) {
     };
     // Runs on the next event pump; the call takes the string either way.
     if (SDL_RunOnMainThread(apply, held.get(), false)) held.release();
+}
+
+void LendPointer(bool lent) {
+    if (!g_initialised.load()) return;
+    static bool lent_tag = true;
+    const auto apply = [](void* data) {
+        const bool lend = data != nullptr;
+        Host* host = MainHost();
+        if (host == nullptr || host->pointer_lent == lend) return;
+        host->pointer_lent = lend;
+        std::fprintf(stderr, "  [input] pointer %s\n", lend ? "lent to a page over the game" : "back with the game");
+        if (lend) {
+            ReleaseHeldKeys(*host);
+            ReleaseHeldButtons(*host);
+        }
+        const std::shared_ptr<GameMouse> mouse = Mouse();
+        if (mouse == nullptr) return;
+        const bool steam_open = host->steam != nullptr && host->steam->open();
+        const bool applied =
+            lend ? mouse->grab.FocusLost() : (host->unfocused || steam_open || mouse->grab.FocusGained());
+        if (!applied) std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
+    };
+    (void)SDL_RunOnMainThread(apply, lent ? &lent_tag : nullptr, false);
 }
 
 void AwaitEvents(int timeout_ms) {
@@ -982,6 +1084,7 @@ bool PresentGl(std::uint32_t id) {
     const std::optional<TableEntry> entry = PresentTarget(id);
     if (!entry) return false;
     const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForPresent();
+    if (entry->game) DrawGlOverlay(entry->window);
     if (!SDL_GL_SwapWindow(entry->window)) {
         std::fprintf(stderr, "  [window] SDL_GL_SwapWindow failed: %s\n", SDL_GetError());
         return false;

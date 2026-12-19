@@ -1,7 +1,7 @@
 # Maintainer: CoderDayton <coderdayton14@gmail.com>
 
 pkgname=nightcap-mac
-pkgver=0.2.1
+pkgver=0.2.5
 pkgrel=1
 pkgdesc="Runs Roblox's macOS client on Linux"
 arch=('x86_64')
@@ -21,6 +21,7 @@ depends=(
   'harfbuzz'
   'hicolor-icon-theme'
   'kirigami'
+  'kwindowsystem'
   'libelf'
   'libpng'
   'libsecret'
@@ -48,6 +49,7 @@ makedepends=(
   'openxr'
   'pkgconf'
   'python'
+  'qt6-shadertools'
   'spirv-headers'
   'vulkan-headers'
 )

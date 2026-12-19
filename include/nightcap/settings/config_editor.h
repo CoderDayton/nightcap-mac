@@ -9,8 +9,10 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "nightcap/base/result.h"
@@ -64,6 +66,8 @@ public:
 
     Result<ChangeSet> Set(std::string_view key, const Value& value);
     Result<ChangeSet> Reset(std::string_view key);
+    // Several keys saved as one change and one undo step; an empty value resets its key.
+    Result<ChangeSet> SetMany(std::span<const std::pair<std::string_view, Value>> values);
     Result<ChangeSet> Refresh();
 
     bool CanUndo() const { return !undo_.empty(); }

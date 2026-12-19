@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(Nightcap
-  VERSION 0.2.1
+  VERSION 0.2.5
   DESCRIPTION "Runs Roblox's macOS client on Linux"
   LANGUAGES CXX)
 
@@ -71,7 +71,6 @@ include(NightcapPackage)
 
 include(CTest)
 add_subdirectory(tools/perf)
-add_subdirectory(tools/re)
 if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()

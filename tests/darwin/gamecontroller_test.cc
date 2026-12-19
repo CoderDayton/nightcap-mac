@@ -174,12 +174,26 @@ TEST_F(DarwinGameController, ExposesThePhysicalProfileAndXboxProductCategory) {
 
 TEST_F(DarwinGameController, ExposesNamedButtonsAndElementsThroughThePhysicalProfile) {
     send(connection(true, false, false, GamepadFamily::kXbox));
-    EXPECT_EQ(call("_probe_profile_button_count"), 13);
-    EXPECT_EQ(call("_probe_profile_element_count"), 20);
+    EXPECT_EQ(call("_probe_profile_button_count"), 17);
+    EXPECT_EQ(call("_probe_profile_element_count"), 24);
     EXPECT_EQ(call("_probe_profile_dpad_count"), 3);
     EXPECT_EQ(call("_probe_profile_axis_count"), 4);
     EXPECT_EQ(call("_probe_profile_button_a_matches"), 1);
     EXPECT_EQ(call("_probe_profile_dpad_matches"), 1);
+}
+
+TEST_F(DarwinGameController, TheProfileOffersTheDpadDirectionsAsNamedButtons) {
+    send(connection(true, false, false, GamepadFamily::kXbox));
+    EXPECT_EQ(call("_probe_profile_dpad_buttons_match"), 1);
+    EXPECT_EQ(call("_probe_profile_dpad_buttons_are_elements"), 1);
+    EXPECT_EQ(call("_probe_profile_dpad_pressed_mask"), 0);
+    send(button(14, true));
+    EXPECT_EQ(call("_probe_profile_dpad_pressed_mask"), 0b1000);
+    send(button(11, true));
+    EXPECT_EQ(call("_probe_profile_dpad_pressed_mask"), 0b1001);
+    send(button(14, false));
+    send(button(11, false));
+    EXPECT_EQ(call("_probe_profile_dpad_pressed_mask"), 0);
 }
 
 TEST_F(DarwinGameController, KeyedProfileLookupsSurviveTheirPoolsAndReuseOneTable) {

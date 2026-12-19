@@ -10,7 +10,9 @@
 
 #include <map>
 #include <optional>
+#include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "bridge/setting_item.h"
@@ -50,6 +52,7 @@ public:
     SettingItem* Find(std::string_view key) const;
     bool Set(SettingItem& item, const settings::Value& value);
     bool Reset(SettingItem& item);
+    bool SetMany(std::span<const std::pair<std::string_view, settings::Value>> values, const QString& status);
     void Trigger(const QString& key) { emit actionRequested(key); }
 
     Q_INVOKABLE nightcap::ui::SettingItem* item(const QString& key) const;

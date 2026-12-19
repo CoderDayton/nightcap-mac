@@ -3,8 +3,6 @@
 
 #include "module.h"
 
-#include <llvm-c/BitReader.h>
-
 #include <array>
 #include <charconv>
 #include <optional>
@@ -195,6 +193,7 @@ Module::~Module() {
 }
 
 Result<Module> Module::Parse(std::span<const std::byte> bitcode) {
+    if (const Result<void> loaded = llvm::Load(); !loaded) return std::unexpected(loaded.error());
     Module module;
     module.diagnostics_ = new std::string();
     module.context_ = LLVMContextCreate();

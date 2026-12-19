@@ -15,5 +15,8 @@ namespace nightcap::run {
 // then leaves a chosen renderer alone.
 void choose_renderer(const runtime::Environment& environment, config::Renderer renderer);
 bool follow_opengl_flag(const runtime::Environment& environment, const runtime::Paths& paths);
+// With the renderer still automatic, OpenGL when no GPU can run Metal on Vulkan (a CPU renderer doesn't count).
+// Runs last.
+void fall_back_to_opengl(const runtime::Environment& environment);
 
 }

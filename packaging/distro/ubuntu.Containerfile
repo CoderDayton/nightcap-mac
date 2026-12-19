@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libsdl3-dev libsdl3-ttf-dev libcurl4-openssl-dev libssl-dev libyaml-dev libpng-dev \
       libelf-dev libminizip-dev zlib1g-dev libfontconfig-dev libfreetype-dev libglib2.0-dev \
       libgtk-4-dev libwebkitgtk-6.0-dev libsecret-1-dev libavcodec-dev libavutil-dev libswscale-dev \
-      qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-svg-dev qt6-wayland-dev \
-      qt6-wayland-private-dev libkirigami-dev \
+      qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-shadertools-dev qt6-svg-dev qt6-wayland-dev \
+      qt6-wayland-private-dev libkirigami-dev libkf6windowsystem-dev \
  && rm -rf /var/lib/apt/lists/*
 ENV PATH=/usr/lib/llvm-22/bin:$PATH CMAKE_PREFIX_PATH=/usr/lib/llvm-22

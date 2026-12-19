@@ -161,6 +161,55 @@ std::optional<GameEvent> ParseGameEvent(std::string_view line) {
     return std::nullopt;
 }
 
+std::optional<std::uint32_t> ParseDatacenterId(std::string_view line) {
+    constexpr std::string_view kKey = "DatacenterId=";
+    const std::size_t at = line.find(kKey);
+    if (at == std::string_view::npos) return std::nullopt;
+    const std::string_view digits = line.substr(at + kKey.size());
+    std::uint32_t id = 0;
+    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), id);
+    if (error != std::errc() || end == digits.data() || id == 0) return std::nullopt;
+    return id;
+}
+
+std::string DescribeServerJoin(const GameEvent& server) {
+    return "  [server-info] joined server=" + RedactAddress(server.address) + ":" + std::to_string(server.port) +
+           " datacenter=" + (server.datacenter != 0 ? std::to_string(server.datacenter) : std::string("unknown"));
+}
+
+std::optional<GameEvent> GameEventReader::Read(std::string_view line) {
+    if (const std::optional<std::uint32_t> datacenter = ParseDatacenterId(line)) {
+        pending_datacenter_ = *datacenter;
+        return std::nullopt;
+    }
+    if (line.find("[FLog::SessionTransitionFSM] Teleported.") != std::string_view::npos) {
+        teleported_ = !after_disconnect_;
+        joined_since_teleport_ = false;
+        return std::nullopt;
+    }
+    std::optional<GameEvent> event = ParseGameEvent(line);
+    if (!event) return event;
+    switch (event->kind) {
+    case GameEvent::Kind::kJoining:
+        joined_since_teleport_ = teleported_;
+        after_disconnect_ = false;
+        return event;
+    case GameEvent::Kind::kPlaying: after_disconnect_ = false; return event;
+    case GameEvent::Kind::kJoinFailed: teleported_ = after_disconnect_ = false; return event;
+    case GameEvent::Kind::kLeft: {
+        const bool disconnect = line.find("Time to disconnect replication data") != std::string_view::npos;
+        const bool old_server = disconnect && teleported_ && joined_since_teleport_;
+        teleported_ = joined_since_teleport_ = false;
+        after_disconnect_ = disconnect && !old_server;
+        if (old_server) return std::nullopt;
+        return event;
+    }
+    case GameEvent::Kind::kServer: event->datacenter = std::exchange(pending_datacenter_, 0); return event;
+    case GameEvent::Kind::kJoinRequest: return event;
+    }
+    return event;
+}
+
 std::optional<std::string> PlaceLinkAfterFailedJoin(const GameEvent& request) {
     if (request.join_type != "server" || request.place_id <= 0) return std::nullopt;
     return "roblox://experiences/start?placeId=" + std::to_string(request.place_id);

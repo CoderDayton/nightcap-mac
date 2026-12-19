@@ -12,7 +12,9 @@
 
 #include <array>
 #include <cerrno>
+#include <cstddef>
 #include <cstring>
+#include <string>
 
 namespace nightcap::darwin::ipc::wire {
 namespace {
@@ -21,7 +23,7 @@ constexpr std::uint32_t kBodyInMemfd = 1;
 constexpr std::size_t kMaxDatagram = 2 * kInline;
 constexpr std::size_t kRightSize = 9, kMessageMin = 38, kPortMin = 50, kPortDescriptor = 12, kOolDescriptor = 16;
 
-constexpr std::size_t kLists = 5;
+constexpr std::size_t kLists = 6;
 
 struct [[gnu::packed]] Head {
     std::uint32_t kind, request;
@@ -35,7 +37,7 @@ struct [[gnu::packed]] Head {
 
 template <typename P>
 auto lists(P& p) {
-    return std::array{&p.moved, &p.kept, &p.sent, &p.retain, &p.watch};
+    return std::array{&p.moved, &p.kept, &p.sent, &p.retain, &p.watch, &p.tasks};
 }
 
 struct Writer {
@@ -103,10 +105,7 @@ void put_right(Writer& w, const WireRight& r) {
 WireRight get_right(Reader& r) {
     const auto type = r.get<std::uint8_t>();
     const auto id = r.get<std::uint64_t>();
-    if (type > static_cast<std::uint8_t>(RightType::kReceive) ||
-        type == static_cast<std::uint8_t>(RightType::kKernel)) {
-        r.fail();
-    }
+    if (type > static_cast<std::uint8_t>(RightType::kKernel)) r.fail();
     return {static_cast<RightType>(type), id};
 }
 
@@ -264,7 +263,7 @@ std::optional<Packet> unpack(const Datagram& datagram, bool with_body) {
     if (bytes.size() < sizeof head) return std::nullopt;
     std::memcpy(&head, bytes.data(), sizeof head);
     if (head.kind < static_cast<std::uint32_t>(Kind::kMessage) ||
-        head.kind > static_cast<std::uint32_t>(Kind::kWatchDestroyed)) {
+        head.kind > static_cast<std::uint32_t>(Kind::kTraced)) {
         return std::nullopt;
     }
     std::size_t at = sizeof head;
@@ -294,6 +293,13 @@ std::optional<Packet> unpack(const Datagram& datagram, bool with_body) {
         packet.body.assign(bytes.begin() + static_cast<std::ptrdiff_t>(at), bytes.end());
     }
     return packet;
+}
+
+void stamp_sender(Datagram& datagram, pid_t sender) {
+    std::vector<std::byte>& bytes = datagram.bytes();
+    if (bytes.size() < sizeof(Head)) return;
+    const auto other = static_cast<std::uint64_t>(sender);
+    std::memcpy(bytes.data() + offsetof(Head, other), &other, sizeof other);
 }
 
 bool send(int socket, const Datagram& datagram, bool wait) {
@@ -371,11 +377,39 @@ WireMessage out_message(Message& m, Out& out);
 
 WirePort out_port(const std::shared_ptr<Port>& port, Out& out);
 
+// A task, thread or host right crosses as the kind and the pid or tid it names, which mean the same in
+// every process; clocks and semaphores stay where they are.
+constexpr int kKindShift = 56;
+
+WireRight out_kernel(Name name, Out& out) {
+    const std::optional<mach::Port> port = mach::find_port(name);
+    if (!port) return {};
+    std::uint64_t id = 0;
+    switch (port->kind) {
+    case mach::Kind::kTask: {
+        const pid_t pid = name == mach::kTaskPort ? ::getpid() : port->value;
+        id = static_cast<std::uint32_t>(pid);
+        out.packet.tasks.push_back(static_cast<std::uint64_t>(pid));
+        break;
+    }
+    case mach::Kind::kThread: {
+        const pid_t owner = mach::thread_owner(port->value);
+        if (owner == 0) return {};
+        id = static_cast<std::uint32_t>(port->value);
+        out.packet.tasks.push_back(static_cast<std::uint64_t>(owner));
+        break;
+    }
+    case mach::Kind::kHost: break;
+    default: return {};
+    }
+    return {RightType::kKernel, std::uint64_t{static_cast<std::uint8_t>(port->kind)} << kKindShift | id};
+}
+
 // A send right on the wire carries one count at its home (Port::remote_refs).
 WireRight out_right(Right right, Out& out) {
     switch (right.type) {
     case RightType::kNone: return {RightType::kNone, right.kernel};
-    case RightType::kKernel: return {};
+    case RightType::kKernel: return out_kernel(right.kernel, out);
     case RightType::kSend: {
         if (!right.port || right.port->dead) return {RightType::kNone, kDead};
         Port& port = *right.port;
@@ -469,7 +503,9 @@ std::shared_ptr<Port> live(std::uint64_t id) {
     return it == space().by_global.end() ? nullptr : it->second.lock();
 }
 
-Right in_right(const WireRight& w) {
+using Pids = std::span<const std::uint64_t>;
+
+Right in_right(const WireRight& w, Pids pids) {
     switch (w.type) {
     case RightType::kSend: {
         std::shared_ptr<Port> port = import_port(w.id);
@@ -484,6 +520,7 @@ Right in_right(const WireRight& w) {
         return {RightType::kSend, std::move(port), 0};
     }
     case RightType::kSendOnce: return {RightType::kSendOnce, import_port(w.id), 0};
+    case RightType::kKernel: return {RightType::kKernel, nullptr, kernel_name(w.id, pids)};
     case RightType::kReceive: {
         // Only a right listed in Body::moved is a real receive right here.
         std::shared_ptr<Port> port = live(w.id);
@@ -494,25 +531,56 @@ Right in_right(const WireRight& w) {
     }
 }
 
-Right in_dest(const WireRight& w) {
-    if (w.type != RightType::kSend) return in_right(w);
+Right in_dest(const WireRight& w, Pids pids) {
+    if (w.type != RightType::kSend) return in_right(w, pids);
     std::shared_ptr<Port> port = import_port(w.id);
     if (!port->dead) ++port->srights;
     return {RightType::kSend, std::move(port), 0};
 }
 
-std::unique_ptr<Message> in_message(const WireMessage& w) {
+std::unique_ptr<Message> in_message(const WireMessage& w, Pids pids) {
     auto m = std::make_unique<Message>();
     m->bytes = w.bytes;
     m->sender = w.sender;
-    m->dest = in_dest(w.dest);
-    m->reply = in_right(w.reply);
-    for (const auto& [offset, right] : w.carried) m->carried.push_back({offset, in_right(right)});
+    m->dest = in_dest(w.dest, pids);
+    m->reply = in_right(w.reply, pids);
+    for (const auto& [offset, right] : w.carried) m->carried.push_back({offset, in_right(right, pids)});
     for (const auto& [offset, data] : w.ool) m->ool.push_back({offset, data});
     return m;
 }
 
 }  // namespace
+
+Name kernel_name(std::uint64_t id, Pids pids) {
+    const auto value = static_cast<pid_t>(id & 0xffffffffu);
+    const auto allowed = [pids](pid_t pid) {
+        return pid > 0 && std::ranges::find(pids, static_cast<std::uint64_t>(pid)) != pids.end();
+    };
+    switch (static_cast<mach::Kind>(id >> kKindShift)) {
+    case mach::Kind::kTask: return allowed(value) ? mach::task_port(value) : 0;
+    case mach::Kind::kThread: {
+        const pid_t owner = mach::thread_owner(value);
+        if (!allowed(owner)) return 0;
+        return owner == ::getpid() ? mach::thread_port(value) : mach::other_thread_port(value);
+    }
+    case mach::Kind::kHost: return mach::kHostPort;
+    default: return 0;
+    }
+}
+
+void blank_tasks(Datagram& datagram, const std::vector<bool>& keep) {
+    std::vector<std::byte>& bytes = datagram.bytes();
+    Head head{};
+    if (bytes.size() < sizeof head) return;
+    std::memcpy(&head, bytes.data(), sizeof head);
+    std::size_t at = sizeof head + head.name_size;
+    for (std::size_t i = 0; i + 1 < kLists; ++i) at += std::size_t{head.list_sizes[i]} * sizeof(std::uint64_t);
+    const std::uint64_t none = 0;
+    for (std::size_t i = 0; i < keep.size() && i < head.list_sizes[kLists - 1]; ++i) {
+        const std::size_t entry = at + i * sizeof(std::uint64_t);
+        if (!keep[i] && entry + sizeof none <= bytes.size()) std::memcpy(bytes.data() + entry, &none, sizeof none);
+    }
+}
 
 Packet to_packet(const std::shared_ptr<Port>& dest, Message& message) {
     Packet packet;
@@ -527,7 +595,10 @@ Packet to_packet(const std::shared_ptr<Port>& dest, Message& message) {
     return packet;
 }
 
+// A right in a queue that moves with its port counts as the mover's: the hub let it through for that process.
 void from_packet(const Packet& packet) {
+    std::vector<std::uint64_t> pids = packet.tasks;
+    pids.push_back(packet.other);
     std::optional<Body> body = decode(packet.body);
     if (!body) return;
     // Receive rights first, so the messages that name them find real ports.
@@ -551,11 +622,11 @@ void from_packet(const Packet& packet) {
     }
     for (std::size_t i = 0; i < ports.size(); ++i) {
         const WirePort& w = body->moved[i];
-        if (w.no_senders.type == RightType::kSendOnce) ports[i]->no_senders = in_right(w.no_senders).port;
-        if (w.destroyed.type == RightType::kSendOnce) ports[i]->destroyed = in_right(w.destroyed).port;
-        for (const WireMessage& m : w.queue) ports[i]->queue.push_back(in_message(m));
+        if (w.no_senders.type == RightType::kSendOnce) ports[i]->no_senders = in_right(w.no_senders, pids).port;
+        if (w.destroyed.type == RightType::kSendOnce) ports[i]->destroyed = in_right(w.destroyed, pids).port;
+        for (const WireMessage& m : w.queue) ports[i]->queue.push_back(in_message(m, pids));
     }
-    std::unique_ptr<Message> message = in_message(body->message);
+    std::unique_ptr<Message> message = in_message(body->message, pids);
     std::shared_ptr<Port> dest = live(packet.id);
     const bool left = space().moved_away.contains(packet.id);
     if (!dest && left) dest = import_port(packet.id);

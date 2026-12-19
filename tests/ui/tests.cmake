@@ -13,6 +13,12 @@ set_target_properties(ui_test PROPERTIES AUTOMOC ON)
 target_include_directories(ui_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(ui_test PRIVATE Nightcap::Ui nightcap_uiplugin Qt6::Test Nightcap::CompileOptions GTest::gtest)
 gtest_discover_tests(ui_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+# The desktop blur test talks to a real compositor when one is given.
+find_package(Qt6 6.8 QUIET COMPONENTS WaylandClient)
+if(TARGET Wayland::Client)
+  target_link_libraries(ui_test PRIVATE Wayland::Client)
+  target_compile_definitions(ui_test PRIVATE NIGHTCAP_TEST_WAYLAND=1)
+endif()
 
 add_executable(ui_shots ui/shots.cc ui/shot_seed.cc ui/shot_seed.h ui/scratch_backend.h)
 target_include_directories(ui_shots PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")

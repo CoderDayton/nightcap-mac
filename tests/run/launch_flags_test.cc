@@ -6,50 +6,28 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
-#include <algorithm>
-#include <string_view>
-#include <vector>
-
 namespace nightcap::run {
 namespace {
 
 nlohmann::json With(const nlohmann::json& user) { return nlohmann::json::parse(AddLaunchFlags(user.dump())); }
 
-// Held on an earlier build, the client must not stop Play at "Update Required".
-TEST(LaunchFlagsTest, AnswersTheUpdateCheckWithNoUpdateUnderBothKinds) {
-    const nlohmann::json flags = With({{"FIntOther", "3"}});
-    EXPECT_EQ(flags.at("FStringDebugAppUpdateStatus"), "NotAvailable");
-    EXPECT_EQ(flags.at("DFStringDebugAppUpdateStatus"), "NotAvailable");
-    EXPECT_EQ(flags.at("FIntOther"), "3");
-}
-
-TEST(LaunchFlagsTest, FetchesOneThumbnailBatchAtMostFourTimesASecond) {
-    const nlohmann::json flags = With(nlohmann::json::object());
-    EXPECT_EQ(flags.at("DFIntBatchThumbnailMaxReqests"), "1");
-    EXPECT_EQ(flags.at("DFIntBatchThumbnailJobRunsPerSecond"), "4");
-}
-
 // Left to itself the client picks up to 4x.
 TEST(LaunchFlagsTest, TurnsMsaaOff) { EXPECT_EQ(With(nlohmann::json::object()).at("FIntDebugForceMSAASamples"), "1"); }
 
 TEST(LaunchFlagsTest, KeepsTheUsersOwnValues) {
-    const nlohmann::json flags =
-        With({{"DFIntBatchThumbnailMaxReqests", "2"}, {"DFIntBatchThumbnailJobRunsPerSecond", "8"}});
-    EXPECT_EQ(flags.at("DFIntBatchThumbnailMaxReqests"), "2");
-    EXPECT_EQ(flags.at("DFIntBatchThumbnailJobRunsPerSecond"), "8");
-    EXPECT_EQ(With({{"FIntDebugForceMSAASamples", "4"}}).at("FIntDebugForceMSAASamples"), "4");
+    const nlohmann::json flags = With({{"FIntDebugForceMSAASamples", "4"}, {"FIntOther", "3"}});
+    EXPECT_EQ(flags.at("FIntDebugForceMSAASamples"), "4");
+    EXPECT_EQ(flags.at("FIntOther"), "3");
 }
 
-// Every launch flag but MSAA needs the client settings patch; the client applies MSAA on its own.
-TEST(LaunchFlagsTest, NamesEveryFlagTheClientDoesNotApplyOnItsOwn) {
-    const std::vector<std::string_view> names = LaunchFlagNames();
-    for (const auto& [name, value] : With(nlohmann::json::object()).items()) {
-        if (name == "FIntDebugForceMSAASamples") {
-            EXPECT_EQ(std::ranges::find(names, name), names.end()) << name;
-        } else {
-            EXPECT_NE(std::ranges::find(names, name), names.end()) << name;
-        }
-    }
+// Only flags on the client's own allowlist: nothing past it is ever forced.
+TEST(LaunchFlagsTest, AddsOnlyFlagsTheClientAppliesOnItsOwn) {
+    const nlohmann::json flags = With(nlohmann::json::object());
+    EXPECT_EQ(flags.size(), 1u);
+    EXPECT_FALSE(flags.contains("FStringDebugAppUpdateStatus"));
+    EXPECT_FALSE(flags.contains("DFStringDebugAppUpdateStatus"));
+    EXPECT_FALSE(flags.contains("DFIntBatchThumbnailMaxReqests"));
+    EXPECT_FALSE(flags.contains("DFIntBatchThumbnailJobRunsPerSecond"));
 }
 
 TEST(LaunchFlagsTest, LeavesAnythingButAnObjectAlone) { EXPECT_EQ(AddLaunchFlags("not json"), "not json"); }

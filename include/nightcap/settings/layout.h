@@ -25,13 +25,11 @@ struct Row {
 
 enum class GroupKind {
     kSettings,
-    kSky,
     kFont,
     kCursors,
     kSounds,
     kPresence,
     kTemplates,
-    kFleasion,
     kAudio,
     kGpu,
     kStorage,
@@ -39,6 +37,10 @@ enum class GroupKind {
     kUpdates,
     kAppIcon,
     kLinks,
+    kLaunch,
+    kThemes,
+    kBackground,
+    kSurface,
 };
 
 struct Group {

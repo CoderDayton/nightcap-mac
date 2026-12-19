@@ -10,9 +10,11 @@
 #include <string>
 #include <utility>
 
+#include "ao_scale.h"
 #include "bloom_scale.h"
 #include "command_state.h"
 #include "nightcap/metal/upscale.h"
+#include "render_scale.h"
 
 namespace nightcap::metal {
 namespace {
@@ -115,6 +117,15 @@ VkPrimitiveTopology Topology(Primitive primitive) {
     case Primitive::kTriangleStrip: break;
     }
     return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+}
+
+std::array<float, 2> PositionScale(const PassState& pass) {
+    if (pass.area.width == 0 || pass.area.height == 0 || pass.asked.width == 0 || pass.asked.height == 0) {
+        return {1.0F, 1.0F};
+    }
+    return {
+        static_cast<float>(pass.asked.width) / static_cast<float>(pass.area.width),
+        static_cast<float>(pass.asked.height) / static_cast<float>(pass.area.height)};
 }
 
 }  // namespace
@@ -276,7 +287,11 @@ void CommandBuffer::SetViewport(const Viewport& viewport) {
         return;
     }
     if (state_->recorder != nullptr) return;
-    state_->render.viewport = viewport;
+    const PassState& pass = *state_->pass_state;
+    const double sx = pass.asked.width == pass.area.width ? 1.0 : double(pass.area.width) / pass.asked.width;
+    const double sy = pass.asked.height == pass.area.height ? 1.0 : double(pass.area.height) / pass.asked.height;
+    state_->render.viewport = {viewport.x * sx,      viewport.y * sy, viewport.width * sx,
+                               viewport.height * sy, viewport.near,   viewport.far};
     state_->render.dirty |= kDirtyViewport;
 }
 
@@ -288,7 +303,21 @@ void CommandBuffer::SetScissor(std::uint64_t x, std::uint64_t y, std::uint64_t w
     if (state_->recorder != nullptr) return;
     // Metal refuses a rectangle outside the render target; Vulkan must not
     // be given one.
-    const VkExtent2D area = state_->pass_state->area;
+    const PassState& pass = *state_->pass_state;
+    const VkExtent2D area = pass.area;
+    if (pass.asked.width != area.width || pass.asked.height != area.height) {
+        // Outward, so no edge row or column is cut.
+        const auto scale = [](std::uint64_t value, std::uint32_t asked, std::uint32_t made, bool up) {
+            const std::uint64_t scaled = value * made;
+            return asked == 0 ? value : (up ? (scaled + asked - 1) : scaled) / asked;
+        };
+        const std::uint64_t right = scale(x + width, pass.asked.width, area.width, true);
+        const std::uint64_t bottom = scale(y + height, pass.asked.height, area.height, true);
+        x = scale(x, pass.asked.width, area.width, false);
+        y = scale(y, pass.asked.height, area.height, false);
+        width = right - x;
+        height = bottom - y;
+    }
     const auto left = static_cast<std::uint32_t>(std::min<std::uint64_t>(x, area.width));
     const auto top = static_cast<std::uint32_t>(std::min<std::uint64_t>(y, area.height));
     state_->render.scissor = {
@@ -426,6 +455,22 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
     if (const std::optional<std::uint32_t> bloom = render.pipeline->bloom_params_slot(); bloom && !again) {
         ScaleBloom((*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)], *bloom);
     }
+    if (const std::optional<std::uint32_t> ao = render.pipeline->ao_steps_slot(); ao && !again) {
+        const StageBindings& fragment = (*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)];
+        constexpr std::size_t kInputs = 16;
+        std::array<AoSize, kInputs + 1> sizes{};
+        std::size_t count = 0;
+        if (pass.asked.width != pass.area.width || pass.asked.height != pass.area.height) {
+            sizes[count++] = {pass.asked, pass.area};
+        }
+        for (std::size_t slot = 0; slot < kInputs; ++slot) {
+            const Texture* const input = fragment.textures[slot].get();
+            if (input == nullptr || !input->scaled()) continue;
+            sizes[count++] = {
+                {input->asked().width, input->asked().height}, {input->descriptor().width, input->descriptor().height}};
+        }
+        ScaleAoSteps(fragment, *ao, {sizes.data(), count});
+    }
     const std::uint32_t fetched = render.pipeline->vertex_buffers();
     if ((render.dirty & kDirtyVertexBuffers) != 0) {
         for (std::uint32_t left = fetched; left != 0; left &= left - 1) {
@@ -438,6 +483,20 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
     }
     EmittedState& emitted = *state.emitted_state;
     EncodeCounts& counts = state.counts;
+    std::uint32_t scaled_textures = 0;
+    std::array<float, 2> texture_scale{1.0F, 1.0F};
+    if (layout.position_scale) {
+        const StageBindings& fragment = (*state.bindings)[static_cast<std::size_t>(air::Stage::kFragment)];
+        for (std::uint32_t left = layout.fragment_textures; left != 0; left &= left - 1) {
+            const auto slot = static_cast<std::uint32_t>(std::countr_zero(left));
+            const Texture* const texture = fragment.textures[slot].get();
+            if (texture == nullptr || !texture->scaled()) continue;
+            scaled_textures |= 1U << slot;
+            texture_scale = {
+                static_cast<float>(texture->descriptor().width) / static_cast<float>(texture->asked().width),
+                static_cast<float>(texture->descriptor().height) / static_cast<float>(texture->asked().height)};
+        }
+    }
     const ShaderResources resources{
         .device = state.device->vulkan().device(),
         .commands = commands,
@@ -453,12 +512,24 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
         .bound = &emitted.sets,
         .counts = &counts,
         .copies = &state.copies,
-        .mip_bias = state.scene.mip_bias};
+        .mip_bias = state.scene.mip_bias,
+        .position_scale = PositionScale(pass),
+        .scaled_textures = scaled_textures,
+        .texture_scale = texture_scale};
+    if (layout.position_scale && (resources.position_scale != render.position_scale ||
+                                  scaled_textures != render.scaled_textures || texture_scale != render.texture_scale)) {
+        render.dirty |= kDirtyOffsets;
+    }
     const std::uint64_t buffer_binds = counts.buffer_set_binds;
     NIGHTCAP_TRY_VOID(BindSets(resources, (render.dirty / kDirtySets) & kAllSets));
     if ((render.dirty & kDirtyOffsets) != 0) {
         const std::uint64_t pushes = counts.pushes;
         NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
+        if (layout.position_scale) {
+            render.position_scale = resources.position_scale;
+            render.scaled_textures = scaled_textures;
+            render.texture_scale = texture_scale;
+        }
         if (counts.pushes != pushes && counts.buffer_set_binds != buffer_binds) ++counts.pushes_with_buffer_set;
     }
 
@@ -594,8 +665,9 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
 }
 
 Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
-                                     const std::array<std::uint32_t, 3>& groups,
+                                     const std::array<std::uint32_t, 3>& asked_groups,
                                      const std::array<std::uint32_t, 3>& threads_per_group) {
+    std::array<std::uint32_t, 3> groups = asked_groups;
     State& state = *state_;
     if (state.committed || state.in_pass) return fail("the command buffer cannot dispatch now");
     if (pipeline == nullptr) return fail("a dispatch needs a compute pipeline");
@@ -614,6 +686,20 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
     NIGHTCAP_TRY(made, pipeline->Get(threads_per_group));
     const State::Held held = state.HoldDrawables();
     if (!held.live) return fail(kDrawableGone);
+    if (const std::optional<std::array<std::uint32_t, 2>> ao = pipeline->ao_slots(); ao && state.bindings != nullptr) {
+        const StageBindings& kernel = (*state.bindings)[static_cast<std::size_t>(air::Stage::kKernel)];
+        if (const Texture* const output = kernel.textures[(*ao)[1]].get(); output != nullptr && output->scaled()) {
+            const VkExtent2D asked = output->asked();
+            const VkExtent2D image{output->descriptor().width, output->descriptor().height};
+            ScaleAoSize(kernel, (*ao)[0], asked, image);
+            groups = ScaledGroups(groups, threads_per_group, asked, image);
+            static std::atomic<bool> told{false};
+            if (!told.exchange(true)) {
+                std::fprintf(stderr, "[upscale] the AO upsampler writes %ux%u for %ux%u: its positions follow\n",
+                             image.width, image.height, asked.width, asked.height);
+            }
+        }
+    }
 
     const VkCommandBuffer commands = state.submission.recording.commands;
     state.FlushCopies();
@@ -661,14 +747,40 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
     State& state = *state_;
     if (state.committed || state.in_pass) return fail("the command buffer cannot copy now");
     if (source == nullptr || target == nullptr || source == target) return fail("a copy needs two textures");
-    TextureRegion landing = target_origin;
-    landing.size = region.size;
-    NIGHTCAP_TRY(from, RegionFits(*source, region));
+    TextureRegion asked_landing = target_origin;
+    asked_landing.size = region.size;
+    const TextureRegion taken = MadeRegion(*source, region);
+    const TextureRegion landing = MadeRegion(*target, asked_landing);
+    NIGHTCAP_TRY(from, RegionFits(*source, taken));
     NIGHTCAP_TRY(to, RegionFits(*target, landing));
+    // One side drawn below full size: the texels must be resampled.
+    const bool resample = from.width != to.width || from.height != to.height;
+    if (resample && source->descriptor().sample_count > 1) {
+        return fail("a multisampled copy between textures of different scales cannot be resampled");
+    }
     if (source->format().block_bytes != target->format().block_bytes ||
         source->format().aspects != target->format().aspects ||
         source->descriptor().sample_count != target->descriptor().sample_count) {
         return fail("the copy's textures hold different kinds of texel");
+    }
+    // A blit converts texel values, so only a copy between textures of one format
+    // keeps Metal's bits, and only a format that can be filtered may be filtered.
+    VkFilter filter = VK_FILTER_NEAREST;
+    if (resample) {
+        if (source->format().format != target->format().format) {
+            return fail("a copy between textures of different formats and scales cannot be resampled");
+        }
+        VkFormatProperties features{};
+        vkGetPhysicalDeviceFormatProperties(state.device->vulkan().physical_device(), source->format().format,
+                                            &features);
+        constexpr VkFormatFeatureFlags kBlit = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+        if ((features.optimalTilingFeatures & kBlit) != kBlit) {
+            return fail("the device cannot resample this texture format for a copy between scales");
+        }
+        if (source->format().aspects == VK_IMAGE_ASPECT_COLOR_BIT &&
+            (features.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0) {
+            filter = VK_FILTER_LINEAR;
+        }
     }
     if (Recorder* const tape = state.recorder.get()) {
         tape->Call("copyFromTexture:toTexture:", [source = std::move(source), region, target = std::move(target),
@@ -684,14 +796,31 @@ Result<void> CommandBuffer::CopyTextureToTexture(std::shared_ptr<Texture> source
     state.Transition(commands, *source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     state.Transition(commands, *target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkImageCopy copy{};
-    copy.srcSubresource = {source->format().aspects, region.level, region.slice, 1};
-    copy.srcOffset = region.origin;
+    copy.srcSubresource = {source->format().aspects, taken.level, taken.slice, 1};
+    copy.srcOffset = taken.origin;
     copy.dstSubresource = {target->format().aspects, landing.level, landing.slice, 1};
     copy.dstOffset = landing.origin;
     copy.extent = {std::min(from.width, to.width), std::min(from.height, to.height), region.size.depth};
     if (state.trace.on()) state.trace.Start(commands, state.device->vulkan());
-    vkCmdCopyImage(commands, source->image(), state.LayoutOf(*source), target->image(), state.LayoutOf(*target), 1,
-                   &copy);
+    if (resample) {
+        const auto corner = [](VkOffset3D origin, VkExtent3D size) {
+            return VkOffset3D{
+                origin.x + static_cast<std::int32_t>(size.width), origin.y + static_cast<std::int32_t>(size.height),
+                origin.z + static_cast<std::int32_t>(size.depth)};
+        };
+        VkImageBlit blit{};
+        blit.srcSubresource = copy.srcSubresource;
+        blit.srcOffsets[0] = taken.origin;
+        blit.srcOffsets[1] = corner(taken.origin, {from.width, from.height, region.size.depth});
+        blit.dstSubresource = copy.dstSubresource;
+        blit.dstOffsets[0] = landing.origin;
+        blit.dstOffsets[1] = corner(landing.origin, {to.width, to.height, region.size.depth});
+        vkCmdBlitImage(commands, source->image(), state.LayoutOf(*source), target->image(), state.LayoutOf(*target), 1,
+                       &blit, filter);
+    } else {
+        vkCmdCopyImage(commands, source->image(), state.LayoutOf(*source), target->image(), state.LayoutOf(*target), 1,
+                       &copy);
+    }
     if (state.trace.on()) {
         state.trace.Stop(commands);
         state.trace.Note("copy " + DescribeTexture(source.get()) + " -> " + DescribeTexture(target.get()) + " " +

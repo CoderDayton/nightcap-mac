@@ -55,7 +55,7 @@ jobs:
     if: inputs.only == '' || contains(format(',{0},', inputs.only), ',appimage,')
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    container: archlinux:base-devel
+    container: quay.io/archlinux/archlinux:base-devel
     steps:
       - name: Install git
         run: pacman -Syu --noconfirm --needed git
@@ -92,7 +92,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appimage
-          path: dist/Nightcap-Mac-x86_64.AppImage
+          path: |
+            dist/Nightcap-Mac-x86_64.AppImage
+            dist/Nightcap-Mac-x86_64.tar.zst
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -105,7 +107,7 @@ jobs:
     if: inputs.only == '' || contains(format(',{0},', inputs.only), ',arch,')
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    container: archlinux:base-devel
+    container: quay.io/archlinux/archlinux:base-devel
     steps:
       - name: Install git
         run: pacman -Syu --noconfirm --needed git
@@ -189,7 +191,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 330
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
       options: --privileged
       # The runner's preinstalled SDKs, emptied below: building Qt needs the room.
       volumes:
@@ -213,6 +215,9 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           [ -n "$FLATPAK_GPG_KEY" ] || { echo "the FLATPAK_GPG_KEY secret is not set" >&2; exit 1; }
           printf '%s\n' "$FLATPAK_GPG_KEY" | gpg --batch --import
+          # The image's own SDK can't take Flathub updates in place; install fresh into a new folder.
+          export FLATPAK_USER_DIR="$RUNNER_TEMP/flatpak-user"
+          echo "FLATPAK_USER_DIR=$FLATPAK_USER_DIR" >> "$GITHUB_ENV"
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           df -h "$GITHUB_WORKSPACE"
       - name: Dependency cache key
@@ -267,7 +272,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
           name: ${{ env.CACHIX_CACHE }}
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -298,7 +303,7 @@ jobs:
     if: inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    container: archlinux:base-devel
+    container: quay.io/archlinux/archlinux:base-devel
     environment: release
     permissions:
       contents: write

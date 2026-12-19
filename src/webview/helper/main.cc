@@ -18,9 +18,45 @@
 #include "helper/session.h"
 #include "helper/surface.h"
 
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/wayland/gdkwayland.h>
+#endif
+
 extern char** environ;
 
 namespace nightcap::webview {
+
+namespace {
+
+// Like a macOS child window: no frame, the game window's size, kept on it by the compositor. Needs
+// Wayland's xdg-foreign; elsewhere the page keeps its own framed window.
+void attach_to_parent(Surface& surface, const ParentWindow& parent) {
+#ifdef GDK_WINDOWING_WAYLAND
+    GtkWidget* widget = GTK_WIDGET(surface.window);
+    if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget))) {
+        const bool decorated = gtk_window_get_decorated(surface.window);
+        if (!gtk_widget_get_realized(widget)) {
+            gtk_window_set_decorated(surface.window, FALSE);
+            gtk_window_set_default_size(surface.window, parent.width, parent.height);
+            gtk_widget_realize(widget);
+        }
+        GdkSurface* native = gtk_native_get_surface(GTK_NATIVE(surface.window));
+        if (native != nullptr && GDK_IS_TOPLEVEL(native) &&
+            gdk_wayland_toplevel_set_transient_for_exported(GDK_TOPLEVEL(native), parent.handle.c_str())) {
+            std::fprintf(stderr, "[webview] window sits on the game window (%dx%d)\n", parent.width, parent.height);
+            return;
+        }
+        gtk_window_set_decorated(surface.window, decorated);
+        std::fputs("[webview] the compositor refused the game window as parent; the page keeps its own window\n",
+                   stderr);
+        return;
+    }
+#endif
+    (void)surface, (void)parent;
+    std::fputs("[webview] no Wayland parent window here; the page keeps its own window\n", stderr);
+}
+
+}
 
 void Context::terminate(const char* reason) {
     if (terminating || application == nullptr) return;
@@ -165,6 +201,20 @@ void dispatch(Context& context, Control control) {
         std::fprintf(stderr, "[webview] the client %s Roblox navigations\n",
                      control.flag ? "decides" : "does not decide");
         break;
+    case ControlOp::kShowWindow:
+        if (primary_view(context, "window") != nullptr) {
+            if (control.flag)
+                gtk_window_present(context.primary->window);
+            else
+                gtk_widget_set_visible(GTK_WIDGET(context.primary->window), FALSE);
+        }
+        break;
+    case ControlOp::kSetParent:
+        if (primary_view(context, "parent") != nullptr) attach_to_parent(*context.primary, control.parent);
+        break;
+    case ControlOp::kStopLoading:
+        if (WebKitWebView* view = primary_view(context, "stop")) webkit_web_view_stop_loading(view);
+        break;
     }
     wipe(control.text);
     wipe(control.cookie.value);
@@ -193,7 +243,7 @@ void on_activate(GtkApplication*, gpointer data) {
     run_cookie_actions(context, context.cookies.start(context.start));
     wipe(context.start.sign_in_value);
     wipe(context.start.url);
-    gtk_window_present(context.primary->window);
+    if (!context.start.hidden) gtk_window_present(context.primary->window);
     if (!context.link.queue({.kind = EventKind::kReady})) {
         context.startup_failed = true;
         context.terminate("could not publish helper readiness");

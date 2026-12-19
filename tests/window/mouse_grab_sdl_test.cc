@@ -61,6 +61,7 @@ protected:
     }
 
     void TearDown() override {
+        pointer_.reset();
         grab_.reset();
         mouse_.reset();
         if (other_ != 0) XDestroyWindow(display_, other_);
@@ -111,10 +112,23 @@ protected:
             grab_->Tick();
             grab_->Pin();
             if (pointer_ != nullptr) {
-                if (const std::optional<WindowPoint> at = grab_->HeldAt()) pointer_->Hold(*at);
+                if (const std::optional<WindowPoint> at = grab_->HeldAt()) {
+                    pointer_->Hold(*at);
+                } else {
+                    pointer_->Release();
+                }
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
+    }
+
+    void ShowCursorWhileGrabbed() {
+        grab_ = std::make_unique<MouseGrab>(*mouse_, GrabClock{&Frames, &Millis}, GrabOptions{true});
+        ASSERT_TRUE(grab_->AttachLockQuery(&Pans::Query, &client_));
+        grab_->SetInGame(true);
+        grab_->FocusGained();
+        grab_->ReportCursor(CursorShape::kArrow, nullptr);
+        pointer_ = std::make_unique<X11Pointer>(window_);
     }
 
     void Drag() {
@@ -205,12 +219,7 @@ TEST_F(MouseGrabSdlTest, FocusLossDuringANativeLockLeavesThePointerAtTheCentre) 
 }
 
 TEST_F(MouseGrabSdlTest, AVisibleDragCursorStaysWhereItWasPressedAndStillTurns) {
-    grab_ = std::make_unique<MouseGrab>(*mouse_, GrabClock{&Frames, &Millis}, GrabOptions{true});
-    ASSERT_TRUE(grab_->AttachLockQuery(&Pans::Query, &client_));
-    grab_->SetInGame(true);
-    grab_->FocusGained();
-    grab_->ReportCursor(CursorShape::kArrow, nullptr);
-    pointer_ = std::make_unique<X11Pointer>(window_);
+    ShowCursorWhileGrabbed();
     Drag();
     ASSERT_EQ(grab_->shown().cursor, CursorShape::kArrow);
     int x = 0, y = 0;
@@ -219,6 +228,33 @@ TEST_F(MouseGrabSdlTest, AVisibleDragCursorStaysWhereItWasPressedAndStillTurns) 
     EXPECT_NEAR(y, 200, 1);
     EXPECT_NEAR(turned_x_, 400.0F, 1.0F) << "holding the pointer adds no motion";
     EXPECT_NEAR(turned_y_, 150.0F, 1.0F);
+}
+
+// The X server draws every move it makes, so a pointer put back once a frame is seen jumping.
+TEST_F(MouseGrabSdlTest, AVisibleHeldCursorDoesNotMoveBetweenFrames) {
+    // Earlier tests can end with the right button still down.
+    Right(false);
+    Dispatch();
+    ShowCursorWhileGrabbed();
+    Drag();
+    for (int i = 0; i < 10; ++i) {
+        Nudge(40, 15);
+        int x = 0, y = 0;
+        Where(&x, &y);
+        ASSERT_NEAR(x, 300, 1) << "after nudge " << i;
+        ASSERT_NEAR(y, 200, 1) << "after nudge " << i;
+    }
+    Dispatch();
+    EXPECT_NEAR(turned_x_, 800.0F, 1.0F) << "the held pointer still turns the camera";
+    EXPECT_NEAR(turned_y_, 300.0F, 1.0F);
+    Right(false);
+    client_.lock.current_position = false;
+    Dispatch();
+    ASSERT_FALSE(grabbed());
+    Nudge(50, 0);
+    int x = 0, y = 0;
+    Where(&x, &y);
+    EXPECT_NEAR(x, 350, 1) << "a released pointer moves freely again";
 }
 
 TEST_F(MouseGrabSdlTest, ANativeLockHoldsThePointerAtTheCentre) {

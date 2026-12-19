@@ -38,6 +38,9 @@ bool g_stop = false;
 bool g_terminating = false;
 // Set once anything asks the app to quit; read from crash handlers.
 std::atomic<bool> g_quit_asked{false};
+std::atomic<bool> g_refit_asked{false};
+// Main thread only: pumps left before the windows' sizes are shown again.
+int g_refit_left = 0;
 bool g_window_closed = false;
 constexpr std::int64_t kTerminateNow = 1, kTerminateLater = 2;
 constexpr std::chrono::seconds kTerminateReplyWait{10};
@@ -207,6 +210,18 @@ void deliver_crossing(Id window, bool entered) {
     if (window == nullptr || S(window).content_view == nullptr) return;
     g_client_inside = entered;
     cross_view(S(window).content_view, window, entered);
+}
+
+void follow_refit() {
+    if (g_refit_left > 0) {
+        if (--g_refit_left == 0) refit_open_windows(0);
+        return;
+    }
+    if (!g_refit_asked.load(std::memory_order_relaxed) || !g_refit_asked.exchange(false, std::memory_order_relaxed)) {
+        return;
+    }
+    refit_open_windows(1);
+    g_refit_left = appkit::kRefitPumps;
 }
 
 void follow_lock_crossing() {
@@ -591,6 +606,7 @@ void app_pump(int timeout_ms) {
     }
     follow_focus(app);
     follow_lock_crossing();
+    follow_refit();
     const std::uint64_t ran = now();
     if (trace != nullptr && !raw.empty()) trace->Slice("deliver events", "input", delivered, ran);
     runloop_run(runloop_main(), 0, false);
@@ -677,6 +693,8 @@ std::vector<std::string> take_app_links_for_testing() {
 }
 
 bool app_quit_asked() { return ak::g_quit_asked.load(std::memory_order_relaxed); }
+
+void appkit::refit_windows() { ak::g_refit_asked.store(true, std::memory_order_relaxed); }
 
 void request_app_quit() {
     ak::g_quit_asked.store(true, std::memory_order_relaxed);

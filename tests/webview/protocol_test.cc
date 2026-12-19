@@ -141,7 +141,9 @@ TEST(ProtocolTest, StartRequestCarriesTheFirstLoad) {
     const std::string bytes = encode_start(start).value();
     EXPECT_EQ(
         bytes,
-        "NIGHTCAP-WEBVIEW 4\n28\nhttps://www.roblox.com/login1\ns5\nTOKEN1\n11\n140\nRBXThemeOverride\tdark\t.roblox.com\t/\t0\t-10\n"s);
+        "NIGHTCAP-WEBVIEW "
+        "5\n28\nhttps://www.roblox.com/login1\ns5\nTOKEN1\n11\n140\nRBXThemeOverride\tdark\t.roblox.com\t/\t0\t-10\n"
+        "1\n01\n01\n01\n0"s);
     EXPECT_EQ(decode_start(bytes).value(), start);
     EXPECT_FALSE(encode_start({"https://example.org/", SignIn::kRetain}));
     EXPECT_FALSE(encode_start({"https://www.roblox.com/", SignIn::kSet, ""}));
@@ -158,13 +160,20 @@ TEST(ProtocolTest, StartRequestCarriesTheFirstLoad) {
                                 "." + std::string(kMaxCookieDomainBytes - 12, 'd') + ".roblox.com",
                                 "/" + std::string(kMaxCookiePathBytes - 1, 'p'), true, 34560000}),
         true,
-        std::string(kMaxApplicationNameBytes, 'r')};
+        std::string(kMaxApplicationNameBytes, 'r'),
+        true,
+        true,
+        true,
+        true};
     const auto encoded = encode_start(largest);
     ASSERT_TRUE(encoded);
     EXPECT_LE(encoded->size(), kMaxStartBytes);
     EXPECT_EQ(decode_start(*encoded).value(), largest);
     EXPECT_FALSE(decode_start(bytes + "x"));
-    EXPECT_FALSE(decode_start("NIGHTCAP-WEBVIEW 3\n28\nhttps://www.roblox.com/login"));
+    EXPECT_FALSE(decode_start("NIGHTCAP-WEBVIEW 4\n28\nhttps://www.roblox.com/login"));
+    std::string option = bytes;
+    option.back() = '2';
+    EXPECT_EQ(decode_start(option).error().message, "webview start request has an invalid page option");
     EXPECT_FALSE(decode_start(bytes.substr(0, bytes.size() - 1)));
     EXPECT_FALSE(decode_start(std::string(kMaxStartBytes + 1, 'x')));
 }
@@ -187,7 +196,8 @@ TEST(ProtocolTest, ControlsRoundTripAndRejectBadPayloads) {
           Control::of(ControlOp::kClose), Control::sign_in_set("abc"), Control::of(ControlOp::kSignInRetain),
           Control::of(ControlOp::kSignInClear), Control::of(ControlOp::kGoBack), Control::of(ControlOp::kGoForward),
           Control::set_cookie(theme()), Control::delete_cookie(theme()), Control::decide(7, false),
-          Control::navigation_policy(true)}) {
+          Control::navigation_policy(true), Control::show_window(true), Control::show_window(false),
+          Control::of(ControlOp::kStopLoading), Control::set_parent({1920, 1080, "KfXq2:toplevel-7"})}) {
         const auto bytes = encode_control(control);
         ASSERT_TRUE(bytes) << static_cast<int>(control.op);
         EXPECT_EQ(decode_control(*bytes).value(), control);
@@ -199,6 +209,20 @@ TEST(ProtocolTest, ControlsRoundTripAndRejectBadPayloads) {
     EXPECT_FALSE(encode_control(Control::sign_in_set("a;b")));
     EXPECT_FALSE(encode_control(Control::set_cookie(theme("example.org"))));
     EXPECT_FALSE(encode_control(Control::decide(0, true)));
+    for (const ParentWindow& parent :
+         {ParentWindow{0, 1080, "h"}, ParentWindow{1920, kMaxParentSide + 1, "h"}, ParentWindow{1920, 1080, ""},
+          ParentWindow{1920, 1080, "a b"}, ParentWindow{1920, 1080, "a\x01"},
+          ParentWindow{1920, 1080, std::string(kMaxParentHandleBytes + 1, 'h')}})
+        EXPECT_FALSE(encode_control(Control::set_parent(parent))) << parent.handle;
+    const std::string parent = encode_control(Control::set_parent({1920, 1080, "h"})).value();
+    const auto carrying = [&parent](std::string_view payload) {
+        std::string record = parent.substr(0, 12) + std::string(payload);
+        for (std::size_t i = 0; i < 4; ++i) record[8 + i] = static_cast<char>((payload.size() >> (8 * (3 - i))) & 0xff);
+        return record;
+    };
+    ASSERT_TRUE(decode_control(carrying("1920x1080 h")));
+    for (const char* payload : {"01920x1080 h", "1920x1080h", "1920x1080 ", "1920 h", "1920x0 h", "1920x1080 a b"})
+        EXPECT_EQ(decode_control(carrying(payload)).error().message, "webview parent window is malformed") << payload;
     std::string decide = encode_control(Control::decide(7, false)).value();
     decide.back() = '5';
     EXPECT_EQ(decode_control(decide).error().message, "webview navigation decision is malformed");
@@ -224,7 +248,8 @@ TEST(ProtocolTest, EventsRoundTripAndRejectBadPayloads) {
           Event{
               .kind = EventKind::kNavigationRequest, .request = {NavigationType::kOther, false, 0, 0, 3, "https://x/"}},
           Event{.kind = EventKind::kWebProcessTerminated, .reason = TerminationReason::kMemoryLimit},
-          Event{.kind = EventKind::kLaunchLink, .text = "roblox-player:1+launchmode:play+gameinfo:abc"}}) {
+          Event{.kind = EventKind::kLaunchLink, .text = "roblox-player:1+launchmode:play+gameinfo:abc"},
+          Event{.kind = EventKind::kAdMessage, .text = R"({"type":"adStarted"})"}}) {
         const auto bytes = encode_event(event);
         ASSERT_TRUE(bytes) << static_cast<int>(event.kind);
         EXPECT_EQ(decode_event(*bytes).value(), event);
@@ -232,6 +257,9 @@ TEST(ProtocolTest, EventsRoundTripAndRejectBadPayloads) {
     EXPECT_FALSE(encode_event({.kind = EventKind::kHybridCommand}));
     EXPECT_FALSE(encode_event({.kind = EventKind::kHybridCommand, .text = std::string(kMaxHybridBytes + 1, 'x')}));
     EXPECT_TRUE(encode_event({.kind = EventKind::kHybridCommand, .text = std::string(kMaxHybridBytes, 'x')}));
+    EXPECT_FALSE(encode_event({.kind = EventKind::kAdMessage}));
+    EXPECT_FALSE(encode_event({.kind = EventKind::kAdMessage, .text = "a\0b"s}));
+    EXPECT_FALSE(encode_event({.kind = EventKind::kAdMessage, .text = std::string(kMaxHybridBytes + 1, 'x')}));
     EXPECT_FALSE(encode_event({.kind = EventKind::kSignIn, .text = std::string(kMaxCookieValueBytes + 1, 'x')}));
     for (const char* bad : {"", "https://www.roblox.com/", "roblox-studio:1", "roblox-player:1\n"}) {
         EXPECT_FALSE(encode_event({.kind = EventKind::kLaunchLink, .text = bad})) << bad;

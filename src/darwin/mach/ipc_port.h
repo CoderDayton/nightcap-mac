@@ -154,6 +154,11 @@ void wake(const std::vector<int>& eventfds);
 std::uint64_t export_port(const std::shared_ptr<Port>& port);
 std::shared_ptr<Port> import_port(std::uint64_t id);
 
+// A thread state flavor read from, or written to, a machine context (ipc_state.cc).
+Return get_state(std::int32_t flavor, std::uint32_t* state, std::uint32_t* count,
+                 const abi::darwin_mcontext64& context);
+bool set_state(std::int32_t flavor, const std::uint32_t* state, std::uint32_t count, abi::darwin_mcontext64& context);
+
 Return deallocate_name(Name name);
 Return mod_refs(Name name, std::uint32_t right, std::int32_t delta);  // needs the lock
 

@@ -236,6 +236,7 @@ TEST_F(DarwinDates, KeyConstantsHoldApplesValues) {
     EXPECT_EQ(value("_NSLocalizedDescriptionKey"), "NSLocalizedDescription");
     EXPECT_EQ(value("_NSUnderlyingErrorKey"), "NSUnderlyingError");
     EXPECT_EQ(value("_NSRangeException"), "NSRangeException");
+    EXPECT_EQ(value("_NSFilePosixPermissions"), "NSFilePosixPermissions");
     EXPECT_NE(foundation.find("_OBJC_CLASS_$_NSDateFormatter"), std::nullopt);
 
     // A cookie made with the constants, as the client makes its theme cookie.
@@ -245,6 +246,13 @@ TEST_F(DarwinDates, KeyConstantsHoldApplesValues) {
          {text(value("_NSHTTPCookieDomain")), text("www.roblox.com")},
          {text(value("_NSHTTPCookiePath")), text("/")}});
     EXPECT_NE(msg(cls("NSHTTPCookie"), "cookieWithProperties:", properties), nullptr);
+}
+
+TEST_F(DarwinDates, FileManagerTurnsPathBytesIntoAString) {
+    Id manager = msg(cls("NSFileManager"), "defaultManager");
+    const char bytes[] = "/tmp/session.AbC123trailing";
+    Id path = msg(manager, "stringWithFileSystemRepresentation:length:", bytes, std::uint64_t{19});
+    EXPECT_EQ(fnd::utf8_of(path), "/tmp/session.AbC123");
 }
 
 }  // namespace

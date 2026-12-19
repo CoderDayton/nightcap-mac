@@ -21,6 +21,7 @@
 #include "errno.h"
 #include "generated/abi.h"
 #include "generated/translate.h"
+#include "mach/mach.h"
 #include "nightcap/darwin/libsystem.h"
 #include "registry.h"
 
@@ -395,6 +396,42 @@ bool redeliver(int host_sig, siginfo_t* info, void* context) {
     return true;
 }
 
+struct MachFault {
+    int type;
+    std::int64_t code, subcode;
+};
+
+// What xnu would have raised for a fault the kernel signalled; nothing for a signal someone sent.
+std::optional<MachFault> mach_fault(int host_sig, const siginfo_t& info, const ucontext_t& context) {
+    if (info.si_code <= 0) return std::nullopt;
+    const auto address = static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(info.si_addr));
+    switch (host_sig) {
+    case SIGSEGV:
+        if (info.si_code == SI_KERNEL) return MachFault{abi::DARWIN_EXC_BAD_ACCESS, abi::DARWIN_EXC_I386_GPFLT, 0};
+        return MachFault{
+            abi::DARWIN_EXC_BAD_ACCESS,
+            info.si_code == SEGV_ACCERR ? abi::DARWIN_KERN_PROTECTION_FAILURE : abi::DARWIN_KERN_INVALID_ADDRESS,
+            address};
+    case SIGBUS:
+        return MachFault{
+            abi::DARWIN_EXC_BAD_ACCESS,
+            info.si_code == BUS_ADRALN ? abi::DARWIN_EXC_I386_ALIGNFLT : abi::DARWIN_KERN_MEMORY_ERROR, address};
+    case SIGILL: return MachFault{abi::DARWIN_EXC_BAD_INSTRUCTION, abi::DARWIN_EXC_I386_INVOP, 0};
+    case SIGFPE:
+        if (info.si_code == FPE_INTDIV) return MachFault{abi::DARWIN_EXC_ARITHMETIC, abi::DARWIN_EXC_I386_DIV, 0};
+        if (info.si_code == FPE_INTOVF) return MachFault{abi::DARWIN_EXC_ARITHMETIC, abi::DARWIN_EXC_I386_INTO, 0};
+        // An SSE floating point exception, with MXCSR as the subcode.
+        return MachFault{
+            abi::DARWIN_EXC_ARITHMETIC, abi::DARWIN_EXC_I386_SSEEXTERR,
+            context.uc_mcontext.fpregs != nullptr ? context.uc_mcontext.fpregs->mxcsr : 0};
+    case SIGTRAP:
+        return MachFault{
+            abi::DARWIN_EXC_BREAKPOINT,
+            info.si_code == TRAP_TRACE ? abi::DARWIN_EXC_I386_SGL : abi::DARWIN_EXC_I386_BPT, 0};
+    default: return std::nullopt;
+    }
+}
+
 void run_darwin(std::uintptr_t handler, int sig, const siginfo_t& info, ucontext_t& host) {
     abi::siginfo darwin_info = info_to_darwin(sig, info);
     abi::ucontext darwin{};
@@ -408,6 +445,11 @@ void deliver(int host_sig, siginfo_t* info, void* context) {
     const int saved_errno = errno;
     // A process-directed signal can land on a host thread that never ran Darwin code.
     attach_thread();
+    // As on macOS, a fault goes to the exception ports before any signal handler.
+    if (raise_mach_exception(host_sig, info, context)) {
+        errno = saved_errno;
+        return;
+    }
     const int sig = darwin_signal_number(host_sig);
     for (;;) {
         const std::uintptr_t handler = sig > 0 ? slots[sig].handler.load(std::memory_order_acquire) : kSigDfl;
@@ -665,6 +707,32 @@ void darwin_makecontext(abi::ucontext* uc, void (*entry)(), int argc, ...) {
 }
 
 }  // namespace
+
+bool raise_mach_exception(int host_signal, siginfo_t* info, void* context) {
+    auto& host = *static_cast<ucontext_t*>(context);
+    const std::optional<MachFault> fault = mach_fault(host_signal, *info, host);
+    if (!fault || !mach::exception_armed(fault->type)) return false;
+    abi::ucontext darwin{};
+    context_to_darwin(host, darwin);
+    if (mach::raise_exception(fault->type, fault->code, fault->subcode, darwin.__mcontext_data) !=
+        abi::DARWIN_KERN_SUCCESS) {
+        return false;
+    }
+    context_to_host(darwin, darwin.uc_sigmask, host);
+    return true;
+}
+
+void raise_mach_crash(int host_signal, siginfo_t* info, void* context) {
+    if (!mach::exception_armed(abi::DARWIN_EXC_CRASH)) return;
+    auto& host = *static_cast<ucontext_t*>(context);
+    const MachFault original = mach_fault(host_signal, *info, host).value_or(MachFault{0, 0, 0});
+    // xnu's proc_prepareexit packs the signal, the exception and its code into code[0].
+    const std::int64_t code = std::int64_t{darwin_signal_number(host_signal) & 0xff} << 24 |
+                              std::int64_t{original.type & 0xf} << 20 | (original.code & 0xfffff);
+    abi::ucontext darwin{};
+    context_to_darwin(host, darwin);
+    mach::raise_exception(abi::DARWIN_EXC_CRASH, code, original.subcode, darwin.__mcontext_data);
+}
 
 void chain_host_handler(int host_signal) {
     if (host_signal > 0 && host_signal < 64) {
