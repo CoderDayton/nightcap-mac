@@ -654,9 +654,10 @@ bool Start(int width, int height, const char* title) {
     }
     const char* driver = SDL_GetCurrentVideoDriver();
     host->wayland = driver != nullptr && std::string_view(driver) == "wayland";
+    // gamescope runs the game on its own XWayland and takes WAYLAND_DISPLAY away.
     const char* wayland_display = std::getenv("WAYLAND_DISPLAY");
-    host->xwayland = driver != nullptr && std::string_view(driver) == "x11" && wayland_display != nullptr &&
-                     wayland_display[0] != '\0';
+    host->xwayland = driver != nullptr && std::string_view(driver) == "x11" &&
+                     (host->gamescope || (wayland_display != nullptr && wayland_display[0] != '\0'));
     host->relative = std::make_unique<platform::RelativeModeTracker>();
 
     g_wake_type.store(SDL_RegisterEvents(1));
