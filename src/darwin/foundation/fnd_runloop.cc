@@ -450,7 +450,11 @@ int run_turns(LoopState& l, double deadline, bool return_after_source) {
             });
             timers = l.timers;
             sources = l.sources;
-            if constexpr (kHooked) retired.swap(l.retired);
+            if constexpr (kHooked) {
+                retired.swap(l.retired);
+                // A nested run can drain a source this turn has yet to reach.
+                for (Id source : sources) objc::retain(source);
+            }
         }
         if constexpr (kHooked) {
             for (Id source : retired) objc::release(source);
@@ -482,6 +486,9 @@ int run_turns(LoopState& l, double deadline, bool return_after_source) {
                 if (l.is_main) graphics::pacing::MainItem("run loop source", start, graphics::pacing::Now());
                 handled = true;
             }
+        }
+        if constexpr (kHooked) {
+            for (Id source : sources) objc::release(source);
         }
         if (l.is_main) {
             const graphics::pacing::MainScope scope("main dispatch queue");
