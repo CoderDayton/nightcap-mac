@@ -121,6 +121,7 @@ add_library(nightcap_darwin STATIC
   appkit/ak_core.cc
   appkit/ak_gl.cc
   appkit/ak_headless.cc
+  appkit/ak_menu.cc
   appkit/ak_misc.cc
   appkit/ak_nib.cc
   appkit/ak_window.cc

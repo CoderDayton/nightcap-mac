@@ -119,6 +119,52 @@ void center_add(Id, Sel, Id request, const void* handler) {
     if (handler != nullptr) call_block<void, Id>(handler, nullptr);
 }
 
+// NSUserNotification, the older API, goes to the same handler.
+enum UserField { kTitle, kSubtitle, kInformativeText, kIdentifier, kUserInfo, kSoundName, kUserFields };
+struct UserNotification {
+    Id fields[kUserFields] = {};
+};
+UserNotification& user_of(Id self) {
+    if (state_slot(self) == nullptr) state_slot(self) = new UserNotification;
+    return *state<UserNotification>(self);
+}
+template <UserField F>
+Id user_get(Id self, Sel) {
+    return user_of(self).fields[F];
+}
+template <UserField F>
+void user_set(Id self, Sel, Id value) {
+    hold(&user_of(self).fields[F], value);
+}
+void user_dealloc(Id self, Sel) {
+    if (auto* user = state<UserNotification>(self)) {
+        for (Id held : user->fields) {
+            if (held != nullptr) objc::release(held);
+        }
+        delete user;
+    }
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
+
+Id g_user_delegate = nullptr;
+Id user_center_default(Id, Sel) {
+    static Id center = make_instance(objc::class_named("NSUserNotificationCenter"));
+    return center;
+}
+void user_center_set_delegate(Id, Sel, Id delegate) { g_user_delegate = delegate; }
+Id user_center_delegate(Id, Sel) { return g_user_delegate; }
+void user_center_deliver(Id, Sel, Id notification) {
+    if (g_notification_handler == nullptr || notification == nullptr) return;
+    Id title = user_of(notification).fields[kTitle];
+    Id text = user_of(notification).fields[kInformativeText];
+    g_notification_handler(title != nullptr ? utf8_of(title) : std::string(),
+                           text != nullptr ? utf8_of(text) : std::string());
+}
+// Delivered notifications belong to the desktop once shown, so none are listed.
+Id user_center_delivered(Id, Sel) { return keep(new_array({})); }
+void user_center_remove_all(Id, Sel) {}
+
 }
 
 void define_notifications() {
@@ -167,6 +213,31 @@ void define_notifications() {
     g_category = Builder("UNNotificationCategory", &objc::g_nsobject_class)
                      .cmethod("categoryWithIdentifier:actions:intentIdentifiers:options:", category_new)
                      .finish();
+    Builder("NSUserNotification", &objc::g_nsobject_class)
+        .ivar("_impl")
+        .method("title", user_get<kTitle>)
+        .method("setTitle:", user_set<kTitle>)
+        .method("subtitle", user_get<kSubtitle>)
+        .method("setSubtitle:", user_set<kSubtitle>)
+        .method("informativeText", user_get<kInformativeText>)
+        .method("setInformativeText:", user_set<kInformativeText>)
+        .method("identifier", user_get<kIdentifier>)
+        .method("setIdentifier:", user_set<kIdentifier>)
+        .method("userInfo", user_get<kUserInfo>)
+        .method("setUserInfo:", user_set<kUserInfo>)
+        .method("soundName", user_get<kSoundName>)
+        .method("setSoundName:", user_set<kSoundName>)
+        .method("dealloc", user_dealloc)
+        .finish();
+    Builder("NSUserNotificationCenter", &objc::g_nsobject_class)
+        .cmethod("defaultUserNotificationCenter", user_center_default)
+        .method("setDelegate:", user_center_set_delegate)
+        .method("delegate", user_center_delegate)
+        .method("deliverNotification:", user_center_deliver)
+        .method("deliveredNotifications", user_center_delivered)
+        .method("removeAllDeliveredNotifications", user_center_remove_all)
+        .method("removeDeliveredNotification:", center_ignore)
+        .finish();
 }
 
 }

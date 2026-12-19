@@ -86,6 +86,7 @@ void define_all() {
     define_strings();
     define_values();
     define_collections();
+    define_attributed_strings();
     define_dictionaries();
     define_data();
     define_system();
@@ -200,7 +201,13 @@ loader::HostLibrary make_foundation() {
           "NSKeyedUnarchiver",
           "NSAppleEventManager",
           "NSBackgroundActivityScheduler",
-          "NSDateFormatter"}) {
+          "NSDateFormatter",
+          "NSURLComponents",
+          "NSValue",
+          "NSAttributedString",
+          "NSMutableAttributedString",
+          "NSUserNotification",
+          "NSUserNotificationCenter"}) {
         objc::Class cls = objc::class_named(name);
         define(library, std::string("_OBJC_CLASS_$_") + name, cls);
         define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);

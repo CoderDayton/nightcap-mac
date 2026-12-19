@@ -124,19 +124,10 @@ void attributed_dealloc(Id self, Sel) {
 }
 
 Class g_mutable_attributed;
+void ensure_attributed_classes();
 
 Id attributed_create_mutable(void*, CFIndex) {
-    static std::once_flag once;
-    std::call_once(once, [] {
-        Class immutable = Builder("NSAttributedString", &objc::g_nsobject_class)
-                              .ivar("_impl")
-                              .method("string", attributed_string)
-                              .method("length", attributed_length)
-                              .method("attributesAtIndex:effectiveRange:", attributed_attributes_at)
-                              .method("dealloc", attributed_dealloc)
-                              .finish();
-        g_mutable_attributed = Builder("NSMutableAttributedString", immutable).finish();
-    });
+    ensure_attributed_classes();
     Id object = make_instance(g_mutable_attributed);
     state_slot(object) = new AttributedState;
     return object;
@@ -176,9 +167,7 @@ void attributed_set(Id self, Range range, Id name, Id value) {
     change_attributes(self, range, [&](Id attributes) { msg<void>(attributes, "setObject:forKey:", value, name); });
 }
 
-Id attributed_create(void*, Id string, Id attributes) {
-    Id self = attributed_create_mutable(nullptr, 0);
-    attributed_replace(self, Range{0, 0}, string);
+void apply_to_all(Id self, Id attributes) {
     const Range all{0, static_cast<CFIndex>(attributed_of(self).text.size())};
     if (attributes != nullptr && all.length > 0) {
         Id keys = msg(attributes, "allKeys");
@@ -188,6 +177,12 @@ Id attributed_create(void*, Id string, Id attributes) {
             attributed_set(self, all, key, msg(attributes, "objectForKey:", key));
         }
     }
+}
+
+Id attributed_create(void*, Id string, Id attributes) {
+    Id self = attributed_create_mutable(nullptr, 0);
+    attributed_replace(self, Range{0, 0}, string);
+    apply_to_all(self, attributes);
     return self;
 }
 
@@ -196,7 +191,56 @@ void attributed_remove(Id self, Range range, Id name) {
     change_attributes(self, range, [&](Id attributes) { msg<void>(attributes, "removeObjectForKey:", name); });
 }
 
+// The Objective-C side, over the same runs.
+Range range_of(NSRange range) {
+    return Range{static_cast<CFIndex>(range.location), static_cast<CFIndex>(range.length)};
+}
+Id objc_init(Id self, Sel) {
+    state_slot(self) = new AttributedState;
+    return self;
+}
+Id objc_init_string(Id self, Sel, Id string) {
+    objc_init(self, nullptr);
+    attributed_replace(self, Range{0, 0}, string);
+    return self;
+}
+Id objc_init_string_attributes(Id self, Sel, Id string, Id attributes) {
+    objc_init_string(self, nullptr, string);
+    apply_to_all(self, attributes);
+    return self;
+}
+void objc_add_attribute(Id self, Sel, Id name, Id value, NSRange range) {
+    attributed_set(self, range_of(range), name, value);
+}
+void objc_remove_attribute(Id self, Sel, Id name, NSRange range) { attributed_remove(self, range_of(range), name); }
+void objc_replace(Id self, Sel, NSRange range, Id string) { attributed_replace(self, range_of(range), string); }
+
+void ensure_attributed_classes() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        Class immutable = Builder("NSAttributedString", &objc::g_nsobject_class)
+                              .ivar("_impl")
+                              .method("init", objc_init)
+                              .method("initWithString:", objc_init_string)
+                              .method("initWithString:attributes:", objc_init_string_attributes)
+                              .method("string", attributed_string)
+                              .method("length", attributed_length)
+                              .method("attributesAtIndex:effectiveRange:", attributed_attributes_at)
+                              .method("dealloc", attributed_dealloc)
+                              .finish();
+        g_mutable_attributed = Builder("NSMutableAttributedString", immutable)
+                                   .method("addAttribute:value:range:", objc_add_attribute)
+                                   .method("removeAttribute:range:", objc_remove_attribute)
+                                   .method("replaceCharactersInRange:withString:", objc_replace)
+                                   .finish();
+    });
+}
+
 }  // namespace
+
+namespace fnd {
+void define_attributed_strings() { ensure_attributed_classes(); }
+}  // namespace fnd
 
 void register_cf_attributed_string(loader::HostLibrary& library) {
     define(library, "_CFAttributedStringCreateMutable", &attributed_create_mutable);

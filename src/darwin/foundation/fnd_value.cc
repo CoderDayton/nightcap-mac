@@ -7,9 +7,14 @@
 #include <sys/random.h>
 
 #include <chrono>
+#include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <string_view>
+#include <vector>
 
 #include "fnd_string.h"
+#include "objc/objc_call.h"
 
 namespace nightcap::darwin::fnd {
 namespace {
@@ -297,6 +302,112 @@ void uuid_dealloc(Id self, Sel) {
 }
 Id uuid_copy(Id self, Sel, void*) { return objc::retain(self); }
 
+// NSValue: a value's bytes and its Objective-C type encoding.
+struct ValueState {
+    std::string type;
+    std::vector<std::uint8_t> bytes;
+};
+struct ValuePoint {
+    double x, y;
+};
+struct ValueSize {
+    double width, height;
+};
+struct ValueRect {
+    ValuePoint origin;
+    ValueSize size;
+};
+}  // namespace
+template <>
+struct Enc<ValuePoint> {
+    static constexpr const char* code = "{CGPoint=dd}";
+    static constexpr std::size_t size = sizeof(ValuePoint);
+};
+template <>
+struct Enc<ValueSize> {
+    static constexpr const char* code = "{CGSize=dd}";
+    static constexpr std::size_t size = sizeof(ValueSize);
+};
+template <>
+struct Enc<ValueRect> {
+    static constexpr const char* code = "{CGRect={CGPoint=dd}{CGSize=dd}}";
+    static constexpr std::size_t size = sizeof(ValueRect);
+};
+namespace {
+
+constexpr const char* kPointType = "{CGPoint=dd}";
+constexpr const char* kSizeType = "{CGSize=dd}";
+constexpr const char* kRectType = "{CGRect={CGPoint=dd}{CGSize=dd}}";
+constexpr const char* kRangeType = "{_NSRange=QQ}";
+
+Id value_new(Class cls, const char* type, const void* bytes, std::size_t size) {
+    Id self = make_instance(cls);
+    const auto* first = static_cast<const std::uint8_t*>(bytes);
+    state_slot(self) = new ValueState{type != nullptr ? type : "", std::vector<std::uint8_t>(first, first + size)};
+    return self;
+}
+ValueState& value_of(Id self) { return *state<ValueState>(self); }
+template <typename T>
+T value_as(Id self) {
+    T out{};
+    const ValueState& v = value_of(self);
+    std::memcpy(&out, v.bytes.data(), std::min(sizeof out, v.bytes.size()));
+    return out;
+}
+Id value_with_point(Class cls, Sel, ValuePoint p) { return keep(value_new(cls, kPointType, &p, sizeof p)); }
+Id value_with_size(Class cls, Sel, ValueSize s) { return keep(value_new(cls, kSizeType, &s, sizeof s)); }
+Id value_with_rect(Class cls, Sel, ValueRect r) { return keep(value_new(cls, kRectType, &r, sizeof r)); }
+Id value_with_range(Class cls, Sel, NSRange r) { return keep(value_new(cls, kRangeType, &r, sizeof r)); }
+Id value_with_pointer(Class cls, Sel, const void* p) { return keep(value_new(cls, "^v", &p, sizeof p)); }
+Id value_with_object(Class cls, Sel, Id object) { return keep(value_new(cls, "@", &object, sizeof object)); }
+// Sized from the encoding; one the parser can't read keeps a pointer's width.
+std::size_t encoded_size(const char* type) {
+    objc::Signature signature;
+    if (objc::parse_signature(type, signature) && signature.args.empty() && signature.ret.size > 0)
+        return signature.ret.size;
+    return sizeof(void*);
+}
+Id value_with_bytes(Class cls, Sel, const void* bytes, const char* type) {
+    return keep(value_new(cls, type, bytes, bytes != nullptr && type != nullptr ? encoded_size(type) : 0));
+}
+Id value_init_bytes(Id self, Sel, const void* bytes, const char* type) {
+    const std::size_t size = bytes != nullptr && type != nullptr ? encoded_size(type) : 0;
+    const auto* first = static_cast<const std::uint8_t*>(bytes);
+    state_slot(self) = new ValueState{type != nullptr ? type : "", std::vector<std::uint8_t>(first, first + size)};
+    return self;
+}
+ValuePoint value_point(Id self, Sel) { return value_as<ValuePoint>(self); }
+ValueSize value_size(Id self, Sel) { return value_as<ValueSize>(self); }
+ValueRect value_rect(Id self, Sel) { return value_as<ValueRect>(self); }
+NSRange value_range(Id self, Sel) { return value_as<NSRange>(self); }
+void* value_pointer(Id self, Sel) { return value_as<void*>(self); }
+Id value_object(Id self, Sel) { return value_as<Id>(self); }
+const char* value_type(Id self, Sel) { return value_of(self).type.c_str(); }
+void value_get(Id self, Sel, void* out) {
+    const ValueState& v = value_of(self);
+    if (out != nullptr) std::memcpy(out, v.bytes.data(), v.bytes.size());
+}
+void value_get_sized(Id self, Sel, void* out, std::uint64_t size) {
+    const ValueState& v = value_of(self);
+    if (out != nullptr) std::memcpy(out, v.bytes.data(), std::min<std::size_t>(size, v.bytes.size()));
+}
+bool value_is_equal(Id self, Sel, Id other) {
+    if (other == self) return true;
+    if (other == nullptr || objc::class_of(other) != objc::class_of(self)) return false;
+    return value_of(self).type == value_of(other).type && value_of(self).bytes == value_of(other).bytes;
+}
+std::uint64_t value_hash(Id self, Sel) {
+    const ValueState& v = value_of(self);
+    return std::hash<std::string_view>{}(
+        std::string_view(reinterpret_cast<const char*>(v.bytes.data()), v.bytes.size()));
+}
+Id value_copy(Id self, Sel, void*) { return objc::retain(self); }
+void value_dealloc(Id self, Sel) {
+    delete state<ValueState>(self);
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
+
 }  // namespace
 
 Id number_integer(std::int64_t value) { return make_number(from_int(value)); }
@@ -411,6 +522,31 @@ void define_values() {
                          .method("copyWithZone:", uuid_copy)
                          .method("dealloc", uuid_dealloc)
                          .finish();
+    Builder("NSValue", root)
+        .ivar("_impl")
+        .cmethod("valueWithPoint:", value_with_point)
+        .cmethod("valueWithSize:", value_with_size)
+        .cmethod("valueWithRect:", value_with_rect)
+        .cmethod("valueWithRange:", value_with_range)
+        .cmethod("valueWithPointer:", value_with_pointer)
+        .cmethod("valueWithNonretainedObject:", value_with_object)
+        .cmethod("valueWithBytes:objCType:", value_with_bytes)
+        .cmethod("value:withObjCType:", value_with_bytes)
+        .method("initWithBytes:objCType:", value_init_bytes)
+        .method("pointValue", value_point)
+        .method("sizeValue", value_size)
+        .method("rectValue", value_rect)
+        .method("rangeValue", value_range)
+        .method("pointerValue", value_pointer)
+        .method("nonretainedObjectValue", value_object)
+        .method("objCType", value_type)
+        .method("getValue:", value_get)
+        .method("getValue:size:", value_get_sized)
+        .method("isEqual:", value_is_equal)
+        .method("hash", value_hash)
+        .method("copyWithZone:", value_copy)
+        .method("dealloc", value_dealloc)
+        .finish();
 }
 
 }  // namespace nightcap::darwin::fnd

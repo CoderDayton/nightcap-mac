@@ -1167,7 +1167,7 @@ loader::HostLibrary make_corefoundation() {
                              "NSSet",          "NSMutableSet",    "NSOrderedSet", "NSMutableOrderedSet",
                              "NSInputStream",  "NSURL",           "NSLocale",     "NSTimeZone",
                              "NSUserDefaults", "NSRunLoop",       "NSTimer",      "NSBundle",
-                             "NSException",    "NSError"}) {
+                             "NSException",    "NSError",         "NSInvocation"}) {
         objc::Class cls = objc::class_named(name);
         if (cls == nullptr) continue;
         define(library, std::string("_OBJC_CLASS_$_") + name, cls);

@@ -499,14 +499,27 @@ Id storage_shared(Class cls, Sel) {
     if (instance == nullptr) instance = make_instance(cls);
     return instance;
 }
+// Apple's NSHTTPCookieAcceptPolicy values; the default, 0, accepts every cookie.
+constexpr std::uint64_t kAcceptNever = 1, kAcceptMainDocumentDomain = 2;
+std::atomic<std::uint64_t> g_accept_policy{0};
+
+std::uint64_t storage_policy(Id, Sel) { return g_accept_policy.load(std::memory_order_relaxed); }
+void storage_set_policy(Id, Sel, std::uint64_t policy) { g_accept_policy.store(policy, std::memory_order_relaxed); }
 void storage_set(Id, Sel, Id cookie) {
-    if (cookie != nullptr) jar_set(cookie);
+    if (cookie != nullptr && g_accept_policy.load(std::memory_order_relaxed) != kAcceptNever) jar_set(cookie);
 }
-void storage_set_for_url(Id, Sel, Id cookies, Id url, Id) {
+void storage_set_for_url(Id, Sel, Id cookies, Id url, Id main_document) {
+    const std::uint64_t policy = g_accept_policy.load(std::memory_order_relaxed);
+    if (policy == kAcceptNever) return;
     const UrlParts origin = url != nullptr ? url_parts(url) : UrlParts{};
+    const std::string main_host =
+        policy == kAcceptMainDocumentDomain && main_document != nullptr ? url_parts(main_document).host : "";
     if (const auto* list = array_items(cookies)) {
         for (Id c : *list) {
-            if (origin.host.empty() || domain_matches(cookie_of(c).domain, origin.host)) jar_set(c);
+            const std::string& domain = cookie_of(c).domain;
+            if (!origin.host.empty() && !domain_matches(domain, origin.host)) continue;
+            if (!main_host.empty() && !domain_matches(domain, main_host)) continue;
+            jar_set(c);
         }
     }
 }
@@ -713,6 +726,7 @@ bool job_from_request(Id request, Job& job, std::string& problem) {
 }
 
 void absorb_cookies(const Outcome& out, Id url) {
+    if (g_accept_policy.load(std::memory_order_relaxed) == kAcceptNever) return;
     const UrlParts origin = url_parts(url);
     for (const auto& [key, value] : out.headers) {
         if (lower(key) != "set-cookie") continue;
@@ -928,6 +942,8 @@ void define_net() {
                            .method("cookiesForURL:", storage_for_url)
                            .method("cookies", storage_all)
                            .method("deleteCookie:", storage_delete)
+                           .method("cookieAcceptPolicy", storage_policy)
+                           .method("setCookieAcceptPolicy:", storage_set_policy)
                            .finish();
     g_task = Builder("NSURLSessionDataTask", root)
                  .ivar("_impl")

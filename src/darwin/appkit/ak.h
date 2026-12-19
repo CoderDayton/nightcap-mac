@@ -172,6 +172,7 @@ void define_core();
 void define_app();
 void define_misc();
 void define_controls();
+void define_menus();
 void define_gl();
 
 Id* app_variable();

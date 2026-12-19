@@ -24,6 +24,7 @@ void define_all() {
     define_core();
     define_app();
     define_controls();
+    define_menus();
     define_misc();
     define_gl();
 }
@@ -81,7 +82,31 @@ loader::HostLibrary make_appkit() {
           "NSWindow",
           "NSWorkspace",
           "NSAppearance",
-          "NSControl"}) {
+          "NSControl",
+          "NSMenu",
+          "NSMenuItem",
+          "NSCell",
+          "NSButtonCell",
+          "NSPopUpButtonCell",
+          "NSStepperCell",
+          "NSPopUpButton",
+          "NSComboBox",
+          "NSSlider",
+          "NSScroller",
+          "NSSplitView",
+          "NSStatusBar",
+          "NSColorPanel",
+          "NSFontPanel",
+          "NSPrintPanel",
+          "NSPageLayout",
+          "NSShadow",
+          "NSColorSpace",
+          "NSGraphicsContext",
+          "NSFontManager",
+          "NSPrintInfo",
+          "NSDraggingItem",
+          "NSTextInputContext",
+          "NSWorkspaceOpenConfiguration"}) {
         objc::Class cls = objc::class_named(name);
         define(library, std::string("_OBJC_CLASS_$_") + name, cls);
         define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);

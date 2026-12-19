@@ -205,6 +205,7 @@ bool equal(Id a, Id b);
 void define_core();
 void define_strings();
 void define_values();
+void define_attributed_strings();
 void define_collections();
 Id enumerate_snapshot(std::vector<Id> items);  // autoreleased NSEnumerator
 void define_dictionaries();

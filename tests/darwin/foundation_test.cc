@@ -104,6 +104,8 @@ TEST_F(DarwinFoundation, DataEncodesBase64) { EXPECT_EQ(call("_probe_data_base64
 TEST_F(DarwinFoundation, UrlsResolveAgainstABase) { EXPECT_EQ(call("_probe_url_resolve"), 0x1ff); }
 
 TEST_F(DarwinFoundation, FileUrlsEncodeAndJoinPaths) { EXPECT_EQ(call("_probe_url_file"), 0x1f); }
+TEST_F(DarwinFoundation, UrlComponentsBuildAndParseUrls) { EXPECT_EQ(call("_probe_url_components"), 0x3f); }
+TEST_F(DarwinFoundation, ValuesBoxGeometryAndPointers) { EXPECT_EQ(call("_probe_values"), 0x3f); }
 
 TEST_F(DarwinFoundation, ClassesBelongToTheMainBundle) { EXPECT_EQ(call("_probe_bundle_for_class"), 1); }
 
@@ -157,6 +159,7 @@ TEST_F(DarwinFoundation, HiddenFilesAreReportedMissing) {
 TEST_F(DarwinFoundation, RequestsKeepCaseInsensitiveHeaders) { EXPECT_EQ(call("_probe_request"), 7); }
 
 TEST_F(DarwinFoundation, CookiesMatchDomainPathAndScheme) { EXPECT_EQ(call("_probe_cookies"), 0x1f); }
+TEST_F(DarwinFoundation, CookieStorageHonoursItsAcceptPolicy) { EXPECT_EQ(call("_probe_cookie_policy"), 7); }
 
 std::vector<std::vector<HttpCookie>>& saved_cookies() {
     static std::vector<std::vector<HttpCookie>> saved;

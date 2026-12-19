@@ -824,4 +824,76 @@ int probe_appearance_name_is_dark(void) {
     return [[[NSApp effectiveAppearance] name] isEqualToString:NSAppearanceNameDarkAqua];
 }
 
+@interface NSMenuItem : NSObject
++ (id)separatorItem;
+- (id)initWithTitle:(id)title action:(SEL)action keyEquivalent:(id)key;
+- (void)setSubmenu:(id)menu;
+- (id)submenu;
+- (id)menu;
+- (id)parentItem;
+- (BOOL)isEnabled;
+- (BOOL)isSeparatorItem;
+- (void)setTag:(NSInteger)tag;
+- (SEL)action;
+@end
+
+@interface NSMenu : NSObject
+- (id)initWithTitle:(id)title;
+- (void)addItem:(id)item;
+- (void)insertItem:(id)item atIndex:(NSInteger)index;
+- (void)removeItem:(id)item;
+- (NSInteger)numberOfItems;
+- (id)itemAtIndex:(NSInteger)index;
+- (NSInteger)indexOfItem:(id)item;
+- (id)itemWithTag:(NSInteger)tag;
+- (id)supermenu;
+- (BOOL)autoenablesItems;
+@end
+
+// Qt's own item class, which calls up to NSMenuItem's initializer.
+@interface QtStyleItem : NSMenuItem
+@end
+@implementation QtStyleItem
+- (id)initWithTitle:(id)title action:(SEL)action keyEquivalent:(id)key {
+    return [super initWithTitle:title action:action keyEquivalent:key];
+}
+@end
+
+int probe_menu_tree(void) {
+    id bar = [[NSMenu alloc] initWithTitle:@"bar"];
+    id file = [[QtStyleItem alloc] initWithTitle:@"File" action:@selector(description) keyEquivalent:@""];
+    id sub = [[NSMenu alloc] initWithTitle:@"File"];
+    id open = [[NSMenuItem alloc] initWithTitle:@"Open" action:0 keyEquivalent:@"o"];
+    [open setTag:7];
+    [sub addItem:open];
+    [sub insertItem:[NSMenuItem separatorItem] atIndex:0];
+    [file setSubmenu:sub];
+    [bar addItem:file];
+    int bits = 0;
+    bits |= (file != nil && [file isEnabled] && [file action] == @selector(description)) << 0;
+    bits |= ([sub numberOfItems] == 2 && [[sub itemAtIndex:0] isSeparatorItem] && [sub indexOfItem:open] == 1) << 1;
+    bits |= ([file menu] == bar && [sub supermenu] == bar && [open parentItem] == file) << 2;
+    bits |= ([sub itemWithTag:7] == open && [bar autoenablesItems]) << 3;
+    [bar removeItem:file];
+    bits |= ([bar numberOfItems] == 0 && [file menu] == nil && [sub supermenu] == nil) << 4;
+    return bits;
+}
+
+@interface NSWindow (Screen)
+- (id)initWithContentRect:(NSRect)rect
+                styleMask:(NSUInteger)style
+                  backing:(NSUInteger)backing
+                    defer:(BOOL)defer
+                   screen:(id)screen;
+@end
+
+int probe_window_on_screen(void) {
+    id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {320, 200}}
+                                            styleMask:0
+                                              backing:2
+                                                defer:NO
+                                               screen:[NSScreen mainScreen]];
+    return window != nil && [window frame].size.width == 320;
+}
+
 int main(void) { return 0; }

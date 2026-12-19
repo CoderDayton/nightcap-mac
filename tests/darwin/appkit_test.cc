@@ -300,6 +300,8 @@ TEST_F(DarwinAppKit, CapturedMotionKeepsThePointerWhereTheCaptureBegan) {
 }
 
 TEST_F(DarwinAppKit, BuildsAMouseEventForAWindowDrag) { EXPECT_EQ(call("_probe_built_mouse_event"), 1); }
+TEST_F(DarwinAppKit, MenusKeepTheirItemTreeForSubclassedItems) { EXPECT_EQ(call("_probe_menu_tree"), 0x1f); }
+TEST_F(DarwinAppKit, WindowsOpenThroughTheScreenInitializer) { EXPECT_EQ(call("_probe_window_on_screen"), 1); }
 TEST_F(DarwinAppKit, ApplicationDefinedEventsKeepTheirSubtypeAndData) {
     EXPECT_EQ(call("_probe_application_defined_event"), 1);
 }

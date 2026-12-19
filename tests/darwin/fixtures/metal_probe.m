@@ -791,6 +791,7 @@ typedef struct {
 - (void)setVertexBuffer:(id)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index;
 - (void)setFragmentBuffer:(id)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index;
 - (void)setFragmentBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)index;
+- (void)setFragmentTexture:(id)texture atIndex:(NSUInteger)index;
 - (void)setFragmentSamplerState:(id)sampler atIndex:(NSUInteger)index;
 - (void)setViewport:(MTLViewport)viewport;
 - (void)setScissorRect:(MTLScissorRect)rect;

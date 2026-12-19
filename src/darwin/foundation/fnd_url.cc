@@ -655,6 +655,126 @@ void url_dealloc(Id self, Sel) {
     objc::instance_dispose(self);
 }
 
+// NSURLComponents: the same parts as NSURL, editable. Plain setters percent-encode.
+UrlParts& components_of(Id self) { return *state<UrlParts>(self); }
+Id components_init(Id self, Sel) {
+    state_slot(self) = new UrlParts;
+    return self;
+}
+Id components_init_string(Id self, Sel, Id string) {
+    auto parts = string != nullptr ? parse_url(utf8_of(string)) : std::nullopt;
+    if (!parts) {
+        objc::release(self);
+        return nullptr;
+    }
+    state_slot(self) = new UrlParts(std::move(*parts));
+    return self;
+}
+Id components_init_url(Id self, Sel, Id url, signed char resolve) {
+    if (url == nullptr) {
+        objc::release(self);
+        return nullptr;
+    }
+    state_slot(self) = new UrlParts(resolve != 0 ? absolute_parts(url) : url_of(url).parts);
+    return self;
+}
+Id components_with_string(Class cls, Sel, Id string) {
+    return keep(components_init_string(make_instance(cls), nullptr, string));
+}
+Id components_with_url(Class cls, Sel, Id url, signed char resolve) {
+    return keep(components_init_url(make_instance(cls), nullptr, url, resolve));
+}
+bool components_valid(const UrlParts& p) { return !p.has_authority || p.path.empty() || p.path[0] == '/'; }
+Id components_url(Id self, Sel) {
+    const UrlParts& p = components_of(self);
+    return components_valid(p) ? keep(url_new(g_classes.url, p, nullptr)) : nullptr;
+}
+Id components_string(Id self, Sel) {
+    const UrlParts& p = components_of(self);
+    return components_valid(p) ? string_utf8(p.string()) : nullptr;
+}
+
+Id optional_text(bool present, const std::string& text) { return present ? string_utf8(text) : nullptr; }
+Id components_scheme(Id self, Sel) { return optional_text(components_of(self).has_scheme, components_of(self).scheme); }
+void components_set_scheme(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.has_scheme = value != nullptr;
+    p.scheme = value != nullptr ? utf8_of(value) : std::string();
+}
+Id components_host(Id self, Sel) {
+    const UrlParts& p = components_of(self);
+    return optional_text(p.has_authority, percent_decode(p.host));
+}
+Id components_encoded_host(Id self, Sel) {
+    return optional_text(components_of(self).has_authority, components_of(self).host);
+}
+void components_set_host(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.host = value != nullptr ? percent_encode(utf8_of(value), PercentSet::kHost) : std::string();
+    p.has_authority = value != nullptr || !p.userinfo.empty() || p.port >= 0;
+}
+Id components_user(Id self, Sel) {
+    const UrlParts& p = components_of(self);
+    return p.userinfo.empty() ? nullptr : string_utf8(percent_decode(p.userinfo.substr(0, p.userinfo.find(':'))));
+}
+void components_set_user(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    const auto colon = p.userinfo.find(':');
+    const std::string password = colon == std::string::npos ? std::string() : p.userinfo.substr(colon);
+    p.userinfo = (value != nullptr ? percent_encode(utf8_of(value), PercentSet::kUser) : std::string()) + password;
+    if (!p.userinfo.empty()) p.has_authority = true;
+}
+Id components_port(Id self, Sel) {
+    return components_of(self).port >= 0 ? number_integer(components_of(self).port) : nullptr;
+}
+void components_set_port(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.port = value != nullptr ? static_cast<int>(msg<std::int64_t>(value, "integerValue")) : -1;
+    if (p.port >= 0) p.has_authority = true;
+}
+Id components_path(Id self, Sel) { return string_utf8(percent_decode(components_of(self).path)); }
+Id components_encoded_path(Id self, Sel) { return string_utf8(components_of(self).path); }
+void components_set_path(Id self, Sel, Id value) {
+    components_of(self).path = value != nullptr ? percent_encode(utf8_of(value), PercentSet::kPath) : std::string();
+}
+void components_set_encoded_path(Id self, Sel, Id value) {
+    components_of(self).path = value != nullptr ? utf8_of(value) : std::string();
+}
+Id components_query(Id self, Sel) {
+    return optional_text(components_of(self).has_query, percent_decode(components_of(self).query));
+}
+Id components_encoded_query(Id self, Sel) {
+    return optional_text(components_of(self).has_query, components_of(self).query);
+}
+void components_set_query(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.has_query = value != nullptr;
+    p.query = value != nullptr ? percent_encode(utf8_of(value), PercentSet::kQuery) : std::string();
+}
+void components_set_encoded_query(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.has_query = value != nullptr;
+    p.query = value != nullptr ? utf8_of(value) : std::string();
+}
+Id components_fragment(Id self, Sel) {
+    return optional_text(components_of(self).has_fragment, percent_decode(components_of(self).fragment));
+}
+void components_set_fragment(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.has_fragment = value != nullptr;
+    p.fragment = value != nullptr ? percent_encode(utf8_of(value), PercentSet::kFragment) : std::string();
+}
+Id components_copy(Id self, Sel, void*) {
+    Id copy = make_instance(objc::class_of(self));
+    state_slot(copy) = new UrlParts(components_of(self));
+    return copy;
+}
+void components_dealloc(Id self, Sel) {
+    delete state<UrlParts>(self);
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
+
 }  // namespace
 
 UrlParts url_parts(Id url) { return absolute_parts(url); }
@@ -717,6 +837,37 @@ void define_url() {
                         .method("copyWithZone:", url_copy)
                         .method("dealloc", url_dealloc)
                         .finish();
+    Builder("NSURLComponents", &objc::g_nsobject_class)
+        .ivar("_impl")
+        .cmethod("componentsWithString:", components_with_string)
+        .cmethod("componentsWithURL:resolvingAgainstBaseURL:", components_with_url)
+        .method("init", components_init)
+        .method("initWithString:", components_init_string)
+        .method("initWithURL:resolvingAgainstBaseURL:", components_init_url)
+        .method("URL", components_url)
+        .method("string", components_string)
+        .method("scheme", components_scheme)
+        .method("setScheme:", components_set_scheme)
+        .method("host", components_host)
+        .method("percentEncodedHost", components_encoded_host)
+        .method("setHost:", components_set_host)
+        .method("user", components_user)
+        .method("setUser:", components_set_user)
+        .method("port", components_port)
+        .method("setPort:", components_set_port)
+        .method("path", components_path)
+        .method("percentEncodedPath", components_encoded_path)
+        .method("setPath:", components_set_path)
+        .method("setPercentEncodedPath:", components_set_encoded_path)
+        .method("query", components_query)
+        .method("percentEncodedQuery", components_encoded_query)
+        .method("setQuery:", components_set_query)
+        .method("setPercentEncodedQuery:", components_set_encoded_query)
+        .method("fragment", components_fragment)
+        .method("setFragment:", components_set_fragment)
+        .method("copyWithZone:", components_copy)
+        .method("dealloc", components_dealloc)
+        .finish();
 }
 
 }  // namespace nightcap::darwin::fnd

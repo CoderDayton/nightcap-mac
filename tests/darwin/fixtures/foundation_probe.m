@@ -31,6 +31,7 @@ struct Triple {
 - (id)retain;
 - (void)release;
 - (id)autorelease;
+- (void)dealloc;
 - (BOOL)isKindOfClass:(Class)cls;
 - (BOOL)isEqual:(id)other;
 - (NSUInteger)hash;
@@ -44,8 +45,10 @@ struct Triple {
 + (id)stringWithFormat:(NSString*)format, ...;
 + (id)stringWithUTF8String:(const char*)text;
 - (NSUInteger)length;
+- (unsigned short)characterAtIndex:(NSUInteger)index;
 - (const char*)UTF8String;
 - (BOOL)isEqualToString:(NSString*)other;
+- (NSString*)stringByAppendingString:(NSString*)other;
 - (NSRange)rangeOfString:(NSString*)other;
 - (NSString*)substringWithRange:(NSRange)range;
 - (NSString*)stringByAppendingPathComponent:(NSString*)component;
@@ -57,6 +60,7 @@ struct Triple {
 
 @interface NSMutableString : NSString
 + (id)stringWithCapacity:(NSUInteger)capacity;
++ (id)stringWithString:(NSString*)string;
 - (void)appendString:(NSString*)other;
 @end
 
@@ -80,6 +84,7 @@ typedef struct {
 
 @interface NSArray : NSObject
 + (id)arrayWithObjects:(const id*)objects count:(NSUInteger)count;
++ (id)arrayWithObjects:(id)first, ...;
 - (NSUInteger)count;
 - (id)objectAtIndex:(NSUInteger)index;
 - (id)objectAtIndexedSubscript:(NSUInteger)index;
@@ -245,7 +250,10 @@ int probe_number_values(void) {
            8 * ([big unsignedLongLongValue] == 18446744073709551615ULL) + 16 * [a isEqual:[NSNumber numberWithInt:-7]];
 }
 
-int probe_number_is_tagged(void) { return (int)((unsigned long)[NSNumber numberWithInt:5] & 1); }
+int probe_number_is_tagged(void) {
+    const void* bits = (__bridge const void*)[NSNumber numberWithInt:5];
+    return (int)((unsigned long)bits & 1);
+}
 
 int probe_literals_and_subscripts(void) {
     NSArray* array = @[ @10, @20, @30 ];
@@ -464,6 +472,8 @@ int probe_date_adding(void) {
 - (void)setCookie:(NSHTTPCookie*)cookie;
 - (void)deleteCookie:(NSHTTPCookie*)cookie;
 - (NSArray*)cookiesForURL:(NSURL*)url;
+- (NSUInteger)cookieAcceptPolicy;
+- (void)setCookieAcceptPolicy:(NSUInteger)policy;
 @end
 
 @interface NSTask : NSObject
@@ -531,6 +541,68 @@ int probe_url_file(void) {
     return bits;
 }
 
+@interface NSURLComponents : NSObject
++ (id)componentsWithString:(NSString*)string;
+- (void)setScheme:(NSString*)scheme;
+- (void)setHost:(NSString*)host;
+- (void)setPath:(NSString*)path;
+- (void)setQuery:(NSString*)query;
+- (void)setPort:(NSNumber*)port;
+- (NSString*)host;
+- (NSString*)path;
+- (NSString*)percentEncodedPath;
+- (NSURL*)URL;
+@end
+
+// Studio builds its cookie store's key this way; a nil URL fails its start-up.
+int probe_url_components(void) {
+    NSURLComponents* built = [[NSURLComponents alloc] init];
+    [built setScheme:@"https"];
+    [built setHost:@"www.roblox.com"];
+    [built setPath:@"/a b"];
+    [built setQuery:@"x=1"];
+    int bits = 0;
+    bits |= [[[built URL] absoluteString] isEqualToString:@"https://www.roblox.com/a%20b?x=1"] << 0;
+    [built setPort:[NSNumber numberWithInt:8080]];
+    bits |= ([[[built URL] port] intValue] == 8080) << 1;
+    NSURLComponents* parsed = [NSURLComponents componentsWithString:@"http://h.example/p%2Fq"];
+    bits |= [[parsed host] isEqualToString:@"h.example"] << 2;
+    bits |= [[parsed percentEncodedPath] isEqualToString:@"/p%2Fq"] << 3;
+    bits |= [[parsed path] isEqualToString:@"/p/q"] << 4;
+    bits |= ([NSURLComponents componentsWithString:@"http://bad host/"] == nil) << 5;
+    return bits;
+}
+
+typedef struct {
+    double x, y, width, height;
+} ProbeRect;
+
+@interface NSValue : NSObject
++ (id)valueWithRect:(ProbeRect)rect;
++ (id)valueWithRange:(NSRange)range;
++ (id)valueWithPointer:(const void*)pointer;
+- (ProbeRect)rectValue;
+- (NSRange)rangeValue;
+- (void*)pointerValue;
+- (const char*)objCType;
+- (BOOL)isEqual:(id)other;
+@end
+
+int probe_values(void) {
+    static int target;
+    NSValue* rect = [NSValue valueWithRect:(ProbeRect){1, 2, 3, 4}];
+    ProbeRect r = [rect rectValue];
+    NSRange range = [[NSValue valueWithRange:(NSRange){5, 6}] rangeValue];
+    int bits = 0;
+    bits |= (r.x == 1 && r.y == 2 && r.width == 3 && r.height == 4) << 0;
+    bits |= (range.location == 5 && range.length == 6) << 1;
+    bits |= ([[NSValue valueWithPointer:&target] pointerValue] == &target) << 2;
+    bits |= [rect isEqual:[NSValue valueWithRect:(ProbeRect){1, 2, 3, 4}]] << 3;
+    bits |= ![rect isEqual:[NSValue valueWithRect:(ProbeRect){1, 2, 3, 5}]] << 4;
+    bits |= ([rect objCType][0] == '{') << 5;
+    return bits;
+}
+
 @interface NSString (Contents)
 + (id)stringWithContentsOfFile:(NSString*)path encoding:(NSUInteger)encoding error:(id*)error;
 + (id)stringWithContentsOfURL:(NSURL*)url encoding:(NSUInteger)encoding error:(id*)error;
@@ -580,6 +652,22 @@ int probe_cookies(void) {
     bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:@"https://other.org/a"]]
                  count] == 0)
             << 4;
+    return bits;
+}
+
+int probe_cookie_policy(void) {
+    NSHTTPCookieStorage* storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+    NSURL* url = [NSURL URLWithString:@"https://policy.example/"];
+    NSDictionary* fields = @{@"Set-Cookie" : @"p=1; Path=/"};
+    id cookie = [[NSHTTPCookie cookiesWithResponseHeaderFields:fields forURL:url] objectAtIndex:0];
+    int bits = [storage cookieAcceptPolicy] == 0;
+    [storage setCookieAcceptPolicy:1];
+    [storage setCookie:cookie];
+    bits |= ([storage cookieAcceptPolicy] == 1 && [[storage cookiesForURL:url] count] == 0) << 1;
+    [storage setCookieAcceptPolicy:0];
+    [storage setCookie:cookie];
+    bits |= ([[storage cookiesForURL:url] count] == 1) << 2;
+    [storage deleteCookie:cookie];
     return bits;
 }
 
@@ -761,7 +849,10 @@ int probe_cf_create_autoreleases_nothing(void) {
     return (int)leftover;
 }
 
-static int is_tagged_object(id object) { return (int)((unsigned long)(__bridge void*)object & 1); }
+static int is_tagged_object(id object) {
+    const void* bits = (__bridge const void*)object;
+    return (int)((unsigned long)bits & 1);
+}
 
 int probe_short_strings_are_tagged(void) {
     NSString* small = [NSString stringWithUTF8String:"hello"];
