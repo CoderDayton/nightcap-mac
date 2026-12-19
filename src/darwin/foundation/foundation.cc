@@ -337,6 +337,11 @@ loader::HostLibrary make_gamecontroller() {
     return library;
 }
 
+loader::HostLibrary make_imageio() {
+    return string_constants("ImageIO", {},
+                            {{"kCGImagePropertyPixelWidth", "PixelWidth"}, {"kCGImagePropertyPixelHeight", "PixelHeight"}});
+}
+
 void ensure_foundation_defined() { ensure_defined(); }
 
 }  // namespace nightcap::darwin

@@ -207,6 +207,7 @@ bool load_runtime(const std::filesystem::path& fixture, nightcap::loader::Linker
     linker->add_host_library(darwin::make_metal());
     linker->add_host_library(darwin::make_corehaptics());
     linker->add_host_library(darwin::make_gamecontroller());
+    linker->add_host_library(darwin::make_imageio());
     linker->add_host_library(darwin::make_corefoundation());
     linker->add_host_library(darwin::make_appkit());
     linker->add_host_library(darwin::make_quartzcore());
