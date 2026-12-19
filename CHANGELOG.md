@@ -10,6 +10,12 @@ This file lists Nightcap Mac's releases.
 - **Shift lock and camera drag under gamescope:** both now hold the pointer, so the camera turns all the way round.
   On gamescope 3.17.3 or newer, Nightcap adds `--expose-wayland --force-grab-cursor`, which also keeps the cursor visible.
 
+### Accounts
+
+- **Signing in after an expired sign-in:** when a saved sign-in had expired, signing in again went straight back to
+  the sign-in screen, on every launch. The new sign-in now replaces the old one, and sign-ins already stuck this way
+  work again on the next launch.
+
 ### Install
 
 - **Flatpak starts again:** the Flatpak failed at launch because libyaml was missing. It now ships its own copy.

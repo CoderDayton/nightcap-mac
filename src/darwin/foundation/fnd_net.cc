@@ -409,6 +409,14 @@ bool domain_matches(const std::string& cookie_domain_text, const std::string& ho
     return h == domain || (h.size() > domain.size() && h.ends_with("." + domain));
 }
 
+// roblox.com and .roblox.com name one cookie, as domain_matches already treats them.
+bool same_cookie(const CookieState& a, const CookieState& b) {
+    std::string_view da = a.domain, db = b.domain;
+    if (da.starts_with('.')) da.remove_prefix(1);
+    if (db.starts_with('.')) db.remove_prefix(1);
+    return a.name == b.name && a.path == b.path && lower(std::string(da)) == lower(std::string(db));
+}
+
 struct Jar {
     std::mutex mutex;
     std::vector<Id> cookies;
@@ -430,7 +438,16 @@ void restore_cookies(Jar& j) {
         Id cookie = make_instance(g_cookie);
         state_slot(cookie) =
             new CookieState{stored.name, stored.value, stored.domain, stored.path, stored.secure, stored.expires};
-        j.cookies.push_back(cookie);
+        // Older builds saved both spellings of one cookie; the later one is newer. `saved` keeps the file as read,
+        // so the next save writes it merged.
+        const auto copy =
+            std::ranges::find_if(j.cookies, [&](Id e) { return same_cookie(cookie_of(e), cookie_of(cookie)); });
+        if (copy != j.cookies.end()) {
+            objc::release(*copy);
+            *copy = cookie;
+        } else {
+            j.cookies.push_back(cookie);
+        }
         j.saved.push_back(std::move(stored));
     }
 }
@@ -462,8 +479,7 @@ void jar_set(Id cookie) {
         const CookieState& c = cookie_of(cookie);
         bool replaced = false;
         for (Id& existing : j.cookies) {
-            const CookieState& e = cookie_of(existing);
-            if (e.name == c.name && lower(e.domain) == lower(c.domain) && e.path == c.path) {
+            if (same_cookie(cookie_of(existing), c)) {
                 objc::release(existing);
                 existing = objc::retain(cookie);
                 replaced = true;
@@ -532,8 +548,7 @@ void storage_delete(Id, Sel, Id cookie) {
         restore_cookies(j);
         const CookieState& c = cookie_of(cookie);
         std::erase_if(j.cookies, [&](Id e) {
-            const CookieState& s = cookie_of(e);
-            if (s.name == c.name && lower(s.domain) == lower(c.domain) && s.path == c.path) {
+            if (same_cookie(cookie_of(e), c)) {
                 objc::release(e);
                 return true;
             }
