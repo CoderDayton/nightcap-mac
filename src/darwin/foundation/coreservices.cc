@@ -27,6 +27,10 @@ using fnd::Id;
 Id g_filename_extension_tag = nullptr;
 Id g_image_type = nullptr;
 Id g_movie_type = nullptr;
+Id g_bundle_type = nullptr;
+Id g_file_url_type = nullptr;
+Id g_tiff_type = nullptr;
+Id g_ostype_tag = nullptr;
 
 const std::map<std::string, std::string>& extension_types() {
     static const std::map<std::string, std::string> table = {
@@ -154,11 +158,19 @@ loader::HostLibrary make_coreservices() {
     g_filename_extension_tag = fnd::constant_string("public.filename-extension");
     g_image_type = fnd::constant_string("public.image");
     g_movie_type = fnd::constant_string("public.movie");
+    g_bundle_type = fnd::constant_string("com.apple.bundle");
+    g_file_url_type = fnd::constant_string("public.file-url");
+    g_tiff_type = fnd::constant_string("public.tiff");
+    g_ostype_tag = fnd::constant_string("com.apple.ostype");
 
     loader::HostLibrary library{std::string(kCoreServicesInstallName)};
     define(library, "_kUTTagClassFilenameExtension", &g_filename_extension_tag);
     define(library, "_kUTTypeImage", &g_image_type);
     define(library, "_kUTTypeMovie", &g_movie_type);
+    define(library, "_kUTTypeBundle", &g_bundle_type);
+    define(library, "_kUTTypeFileURL", &g_file_url_type);
+    define(library, "_kUTTypeTIFF", &g_tiff_type);
+    define(library, "_kUTTagClassOSType", &g_ostype_tag);
     define(library, "_UTTypeConformsTo", &ut_type_conforms_to);
     define(library, "_UTTypeCreatePreferredIdentifierForTag", &ut_type_create_preferred_identifier_for_tag);
     define(library, "_UCKeyTranslate", &uc_key_translate);

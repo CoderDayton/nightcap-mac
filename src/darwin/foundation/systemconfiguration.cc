@@ -192,7 +192,23 @@ loader::HostLibrary make_systemconfiguration() {
              {"_kSCNetworkInterfaceTypeEthernet", "Ethernet"},
              {"_kSCNetworkInterfaceTypeIEEE80211", "IEEE80211"},
              {"_kSCPrefNetworkServices", "NetworkServices"},
-             {"_kSCPropNetInterfaceDeviceName", "DeviceName"}}) {
+             {"_kSCPropNetInterfaceDeviceName", "DeviceName"},
+             {"_kSCPropNetProxiesExceptionsList", "ExceptionsList"},
+             {"_kSCPropNetProxiesExcludeSimpleHostnames", "ExcludeSimpleHostnames"},
+             {"_kSCPropNetProxiesFTPEnable", "FTPEnable"},
+             {"_kSCPropNetProxiesFTPPort", "FTPPort"},
+             {"_kSCPropNetProxiesFTPProxy", "FTPProxy"},
+             {"_kSCPropNetProxiesHTTPEnable", "HTTPEnable"},
+             {"_kSCPropNetProxiesHTTPPort", "HTTPPort"},
+             {"_kSCPropNetProxiesHTTPProxy", "HTTPProxy"},
+             {"_kSCPropNetProxiesHTTPSEnable", "HTTPSEnable"},
+             {"_kSCPropNetProxiesHTTPSPort", "HTTPSPort"},
+             {"_kSCPropNetProxiesHTTPSProxy", "HTTPSProxy"},
+             {"_kSCPropNetProxiesProxyAutoConfigEnable", "ProxyAutoConfigEnable"},
+             {"_kSCPropNetProxiesProxyAutoConfigURLString", "ProxyAutoConfigURLString"},
+             {"_kSCPropNetProxiesSOCKSEnable", "SOCKSEnable"},
+             {"_kSCPropNetProxiesSOCKSPort", "SOCKSPort"},
+             {"_kSCPropNetProxiesSOCKSProxy", "SOCKSProxy"}}) {
         constants.push_back(fnd::constant_string(text));
         define(library, symbol, &constants.back());
     }

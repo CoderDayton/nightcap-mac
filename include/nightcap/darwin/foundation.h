@@ -31,6 +31,11 @@ loader::HostLibrary make_usernotifications();
 loader::HostLibrary make_webkit();
 loader::HostLibrary make_corehaptics();
 loader::HostLibrary make_gamecontroller();
+loader::HostLibrary make_cfnetwork();
+loader::HostLibrary make_diskarbitration();
+loader::HostLibrary make_gss();
+loader::HostLibrary make_imageio();
+loader::HostLibrary make_libxml2();
 // Radial stick deadzone, 0 (off) to 0.5 of the stick's travel; the rest is
 // rescaled to the full range. Roblox's own deadzone still applies on top.
 void set_stick_deadzone(double fraction);

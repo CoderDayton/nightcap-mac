@@ -48,6 +48,7 @@ protected:
 };
 
 TEST_F(DarwinCoreGraphics, ReportsOneDisplay) { EXPECT_EQ(call("_probe_display"), 31); }
+TEST_F(DarwinCoreGraphics, MainDisplayIsOnlineAwakeAndHasARefreshRate) { EXPECT_EQ(call("_probe_display_state"), 63); }
 
 class TwoDisplays : public appkit::HeadlessBackend {
 public:

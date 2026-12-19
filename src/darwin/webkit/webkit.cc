@@ -1303,6 +1303,8 @@ loader::HostLibrary make_webkit() {
         define(library, std::string("_OBJC_CLASS_$_") + name, cls);
         define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
     }
+    static Id cookies = constant_string("WKWebsiteDataTypeCookies");
+    define(library, "_WKWebsiteDataTypeCookies", &cookies);
     return library;
 }
 

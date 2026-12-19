@@ -26,6 +26,12 @@ extern void CGEventSetFlags(CFTypeRef event, unsigned long long flags);
 extern void CGEventPost(unsigned tap, CFTypeRef event);
 extern void CFRelease(CFTypeRef);
 extern const CGRect CGRectZero;
+extern signed char CGDisplayIsOnline(unsigned display);
+extern signed char CGDisplayIsMain(unsigned display);
+extern signed char CGDisplayIsAsleep(unsigned display);
+extern unsigned CGDisplayMirrorsDisplay(unsigned display);
+extern CFTypeRef CGDisplayCopyDisplayMode(unsigned display);
+extern double CGDisplayModeGetRefreshRate(CFTypeRef mode);
 
 int probe_display(void) {
     const unsigned display = CGMainDisplayID();
@@ -37,6 +43,16 @@ int probe_display(void) {
     return (CGRectGetWidth(bounds) == 1920) + 2 * (CGRectGetHeight(bounds) == 1080) +
            4 * (count == 1 && list[0] == display) + 8 * (size.width > 0 && size.height > 0) +
            16 * (CGRectZero.size.width == 0);
+}
+
+// What Qt's screen list checks before it keeps a display.
+int probe_display_state(void) {
+    const unsigned display = CGMainDisplayID();
+    CFTypeRef mode = CGDisplayCopyDisplayMode(display);
+    const double refresh = CGDisplayModeGetRefreshRate(mode);
+    CFRelease(mode);
+    return CGDisplayIsOnline(display) + 2 * CGDisplayIsMain(display) + 4 * !CGDisplayIsAsleep(display) +
+           8 * (CGDisplayMirrorsDisplay(display) == 0) + 16 * (refresh > 0) + 32 * (CGDisplayIsMain(display + 1) == 0);
 }
 
 // A display's size in tenths of a millimetre, rounded.

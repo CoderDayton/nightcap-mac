@@ -565,6 +565,12 @@ void layout_content(Id self) {
     msg<void>(s.content_view, "setFrame:", rect_of(0, 0, content.size.width, content.size.height));
 }
 
+Id window_init(Id self, Sel cmd, Rect content, std::uint64_t mask, std::uint64_t backing, signed char defer);
+// Windows open on the host's screen; the requested one isn't used.
+Id window_init_screen(Id self, Sel cmd, Rect content, std::uint64_t mask, std::uint64_t backing, signed char defer,
+                      Id) {
+    return window_init(self, cmd, content, mask, backing, defer);
+}
 Id window_init(Id self, Sel, Rect content, std::uint64_t mask, std::uint64_t, signed char) {
     State& s = S(self);
     s.style_mask = mask;
@@ -841,6 +847,8 @@ Rect screen_frame(Id self, Sel) {
     return rect_of(d.x, screen_height() - (d.y + d.height), d.width, d.height);
 }
 double screen_scale(Id self, Sel) { return display_of(self).scale; }
+// NSWindowDepthTwentyfourBitRGB.
+std::int32_t screen_depth(Id, Sel) { return 0x208; }
 Id screen_name(Id self, Sel) { return string_utf8(display_of(self).name); }
 std::int64_t screen_max_fps(Id self, Sel) {
     return graphics::ScreenFramesPerSecond(graphics::CurrentPresentModePolicy(), display_of(self).refresh_hz);
@@ -1028,6 +1036,7 @@ void define_core() {
 
     Builder window("NSWindow", responder_class);
     window.method("initWithContentRect:styleMask:backing:defer:", window_init)
+        .method("initWithContentRect:styleMask:backing:defer:screen:", window_init_screen)
         .method("frame", window_frame)
         .method("setFrame:display:", window_set_frame_display)
         .method("setFrame:display:animate:", window_set_frame_animate)
@@ -1112,6 +1121,7 @@ void define_core() {
         .method("frame", screen_frame)
         .method("visibleFrame", screen_frame)
         .method("backingScaleFactor", screen_scale)
+        .method("depth", screen_depth)
         .method("localizedName", screen_name)
         .method("maximumFramesPerSecond", screen_max_fps)
         .method("maximumRefreshInterval", screen_refresh_interval)

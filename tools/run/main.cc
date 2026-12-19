@@ -1738,11 +1738,17 @@ int main(int argc, char** argv, char** envp) {
     linker.add_host_library(nightcap::darwin::make_metal());
     linker.add_host_library(nightcap::darwin::make_corehaptics());
     linker.add_host_library(nightcap::darwin::make_gamecontroller());
+    linker.add_host_library(nightcap::darwin::make_cfnetwork());
+    linker.add_host_library(nightcap::darwin::make_diskarbitration());
+    linker.add_host_library(nightcap::darwin::make_gss());
+    linker.add_host_library(nightcap::darwin::make_imageio());
+    linker.add_host_library(nightcap::darwin::make_libxml2());
     linker.add_host_library(nightcap::darwin::make_corefoundation());
     linker.add_host_library(nightcap::darwin::make_appkit());
     linker.add_host_library(nightcap::darwin::make_quartzcore());
     linker.add_host_library(nightcap::darwin::make_carbon());
     linker.add_host_library(nightcap::darwin::make_coregraphics());
+    linker.add_host_library(nightcap::darwin::make_colorsync());
     linker.add_host_library(nightcap::darwin::make_iokit());
     const std::uint64_t video_memory = nightcap::perf::texture_budget_bytes(nightcap::perf::host_memory_bytes());
     nightcap::darwin::set_video_memory_size(video_memory);

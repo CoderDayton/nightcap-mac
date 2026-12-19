@@ -176,6 +176,21 @@ void attributed_set(Id self, Range range, Id name, Id value) {
     change_attributes(self, range, [&](Id attributes) { msg<void>(attributes, "setObject:forKey:", value, name); });
 }
 
+Id attributed_create(void*, Id string, Id attributes) {
+    Id self = attributed_create_mutable(nullptr, 0);
+    attributed_replace(self, Range{0, 0}, string);
+    const Range all{0, static_cast<CFIndex>(attributed_of(self).text.size())};
+    if (attributes != nullptr && all.length > 0) {
+        Id keys = msg(attributes, "allKeys");
+        const auto count = msg<std::uint64_t>(keys, "count");
+        for (std::uint64_t i = 0; i < count; ++i) {
+            Id key = msg(keys, "objectAtIndex:", i);
+            attributed_set(self, all, key, msg(attributes, "objectForKey:", key));
+        }
+    }
+    return self;
+}
+
 void attributed_remove(Id self, Range range, Id name) {
     if (name == nullptr) return;
     change_attributes(self, range, [&](Id attributes) { msg<void>(attributes, "removeObjectForKey:", name); });
@@ -185,6 +200,7 @@ void attributed_remove(Id self, Range range, Id name) {
 
 void register_cf_attributed_string(loader::HostLibrary& library) {
     define(library, "_CFAttributedStringCreateMutable", &attributed_create_mutable);
+    define(library, "_CFAttributedStringCreate", &attributed_create);
     define(library, "_CFAttributedStringReplaceString", &attributed_replace);
     define(library, "_CFAttributedStringSetAttribute", &attributed_set);
     define(library, "_CFAttributedStringRemoveAttribute", &attributed_remove);

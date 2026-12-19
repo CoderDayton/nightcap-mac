@@ -33,7 +33,8 @@
 
 namespace {
 
-constexpr std::string_view kUsage = "usage: nightcap-loader-probe [--list] [--system-root DIR] <executable>\n";
+constexpr std::string_view kUsage =
+    "usage: nightcap-loader-probe [--list] [--system-root DIR] [--dlopen DYLIB]... <executable>\n";
 
 }
 
@@ -42,12 +43,15 @@ int main(int argc, char** argv) {
     nightcap::loader::LoadOptions options;
     options.unresolved = nightcap::loader::UnresolvedPolicy::kStub;
     const char* executable = nullptr;
+    std::vector<const char*> plugins;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--list") {
             list = true;
         } else if (arg == "--system-root" && i + 1 < argc) {
             options.system_root = argv[++i];
+        } else if (arg == "--dlopen" && i + 1 < argc) {
+            plugins.push_back(argv[++i]);
         } else if (executable == nullptr && !arg.starts_with("--")) {
             executable = argv[i];
         } else {
@@ -73,11 +77,17 @@ int main(int argc, char** argv) {
     linker.add_host_library(nightcap::darwin::make_metal());
     linker.add_host_library(nightcap::darwin::make_corehaptics());
     linker.add_host_library(nightcap::darwin::make_gamecontroller());
+    linker.add_host_library(nightcap::darwin::make_cfnetwork());
+    linker.add_host_library(nightcap::darwin::make_diskarbitration());
+    linker.add_host_library(nightcap::darwin::make_gss());
+    linker.add_host_library(nightcap::darwin::make_imageio());
+    linker.add_host_library(nightcap::darwin::make_libxml2());
     linker.add_host_library(nightcap::darwin::make_corefoundation());
     linker.add_host_library(nightcap::darwin::make_appkit());
     linker.add_host_library(nightcap::darwin::make_quartzcore());
     linker.add_host_library(nightcap::darwin::make_carbon());
     linker.add_host_library(nightcap::darwin::make_coregraphics());
+    linker.add_host_library(nightcap::darwin::make_colorsync());
     linker.add_host_library(nightcap::darwin::make_iokit());
     linker.add_host_library(nightcap::darwin::make_security());
     linker.add_host_library(nightcap::darwin::make_coretext());
@@ -102,6 +112,11 @@ int main(int argc, char** argv) {
     }
 
     std::printf("loaded in %.1f ms\n", elapsed.count());
+    // Runs the plugin's initializers, as dlopen does.
+    for (const char* plugin : plugins) {
+        const nightcap::Result<std::string> opened = linker.load_library(plugin);
+        if (!opened) std::fprintf(stderr, "nightcap-loader-probe: %s: %s\n", plugin, opened.error().message.c_str());
+    }
     for (const nightcap::loader::ImageInfo& image : linker.images()) {
         std::printf("image\t0x%llx\t%s\n", static_cast<unsigned long long>(image.header_address), image.path.c_str());
     }

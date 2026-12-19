@@ -14,6 +14,7 @@
 
 #include "fnd_string.h"
 #include "libsystem/client_heap.h"
+#include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/foundation.h"
 #include "registry.h"
 
@@ -528,6 +529,16 @@ Id cf_data_create_no_copy(void*, const void* bytes, CFIndex length, void* deallo
 Id cf_data_create_copy(void*, Id data) { return data == nullptr ? nullptr : msg(data, "copy"); }
 const std::uint8_t* cf_data_bytes(Id data) { return msg<const std::uint8_t*>(data, "bytes"); }
 CFIndex cf_data_length(Id data) { return static_cast<CFIndex>(msg<std::uint64_t>(data, "length")); }
+Id cf_data_create_mutable(void*, CFIndex capacity) {
+    return owned_new(
+        cmsg(g_classes.mutable_data, "dataWithCapacity:", static_cast<std::uint64_t>(std::max(capacity, 0L))));
+}
+void cf_data_get_bytes(Id data, CFRange range, std::uint8_t* buffer) {
+    if (data == nullptr || buffer == nullptr || range.location < 0 || range.length <= 0 ||
+        range.location + range.length > cf_data_length(data))
+        return;
+    std::memcpy(buffer, cf_data_bytes(data) + range.location, static_cast<std::size_t>(range.length));
+}
 
 Id cf_number_create(void*, CFIndex type, const void* value) {
     switch (type) {
@@ -973,6 +984,48 @@ double cf_absolute_now();
 Id cf_run_loop_timer_with_handler(void*, double fire_date, double interval, std::uint64_t, CFIndex, const void* block) {
     return runloop_timer_create(fire_date - cf_absolute_now(), interval, block);
 }
+struct TimerContext {
+    CFIndex version;
+    void* info;
+    const void* (*retain)(const void*);
+    void (*release)(const void*);
+    void* copy_description;
+};
+struct TimerCallout {
+    void (*callout)(Id, void*);
+    void* info;
+    void (*release)(const void*);
+};
+void timer_callout_fire(void* block, Id timer) {
+    if (auto* c = static_cast<TimerCallout*>(host_block_context(block))) c->callout(timer, c->info);
+}
+void timer_callout_free(void* context) {
+    auto* c = static_cast<TimerCallout*>(context);
+    if (c->release != nullptr && c->info != nullptr) c->release(c->info);
+    delete c;
+}
+Id cf_run_loop_timer_create(void*, double fire_date, double interval, std::uint64_t, CFIndex,
+                            void (*callout)(Id, void*), const TimerContext* context) {
+    if (callout == nullptr) return nullptr;
+    auto* c = new TimerCallout{callout, nullptr, nullptr};
+    if (context != nullptr) {
+        c->info = context->retain != nullptr && context->info != nullptr
+                      ? const_cast<void*>(context->retain(context->info))
+                      : context->info;
+        c->release = context->release;
+    }
+    void* block = make_host_block(reinterpret_cast<void*>(&timer_callout_fire), c, timer_callout_free);
+    if (block == nullptr) {
+        timer_callout_free(c);
+        return nullptr;
+    }
+    Id timer = runloop_timer_create(fire_date - cf_absolute_now(), interval, block);
+    block_release(block);
+    return timer;
+}
+double cf_run_loop_timer_interval(Id timer) { return msg<double>(timer, "timeInterval"); }
+// Our run loops don't keep per-mode lists, so every mode already acts as common.
+void cf_run_loop_add_common_mode(Id, Id) {}
 void cf_run_loop_add_timer(Id loop, Id timer, Id) { runloop_add_timer(loop, timer); }
 void cf_run_loop_timer_invalidate(Id timer) { msg<void>(timer, "invalidate"); }
 void cf_run_loop_timer_set_next(Id timer, double fire_date) {
@@ -1052,6 +1105,20 @@ Id cf_array_create_mutable(void*, CFIndex, const ArrayCallbacks* callbacks) {
     return array;
 }
 void cf_array_append(Id array, const void* value) { msg<void>(array, "addObject:", value); }
+bool cf_array_contains(Id array, CFRange range, Id value) {
+    if (array == nullptr) return false;
+    for (CFIndex i = range.location; i < range.location + range.length; ++i) {
+        Id item = cf_array_value_at(array, i);
+        if (item == value || (item != nullptr && value != nullptr && cf_equal(item, value))) return true;
+    }
+    return false;
+}
+void cf_array_append_array(Id array, Id other, CFRange range) {
+    if (array == nullptr || other == nullptr) return;
+    for (CFIndex i = range.location; i < range.location + range.length; ++i) {
+        if (Id item = cf_array_value_at(other, i)) cf_array_append(array, item);
+    }
+}
 
 Callbacks g_type_callbacks;
 void* g_allocator_default = &g_type_callbacks;
@@ -1122,6 +1189,7 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_kCFTypeDictionaryKeyCallBacks", &key_callbacks);
     define(library, "_kCFTypeDictionaryValueCallBacks", &value_callbacks);
     define(library, "_kCFAllocatorDefault", &g_allocator_default);
+    define(library, "_kCFAllocatorSystemDefault", &g_allocator_default);
     define(library, "_kCFAllocatorNull", &g_allocator_null);
     define(library, "_kCFCoreFoundationVersionNumber", &g_version_number);
 
@@ -1141,6 +1209,7 @@ loader::HostLibrary make_corefoundation() {
              {"_kCFBundleNameKey", "CFBundleName"},
              {"_kCFBundleVersionKey", "CFBundleVersion"},
              {"_kCFRunLoopDefaultMode", "kCFRunLoopDefaultMode"},
+             {"_NSDefaultRunLoopMode", "kCFRunLoopDefaultMode"},
              {"_NSRunLoopCommonModes", "kCFRunLoopCommonModes"},
              {"_kCFRunLoopCommonModes", "kCFRunLoopCommonModes"},
              {"_NSLocaleCountryCode", "kCFLocaleCountryCodeKey"},
@@ -1225,6 +1294,8 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFArrayApplyFunction", &cf_array_apply);
     define(library, "_CFArrayCreateMutable", &cf_array_create_mutable);
     define(library, "_CFArrayAppendValue", &cf_array_append);
+    define(library, "_CFArrayContainsValue", &cf_array_contains);
+    define(library, "_CFArrayAppendArray", &cf_array_append_array);
     define(library, "_CFDictionaryGetKeysAndValues", &cf_dictionary_keys_values);
     define(library, "_CFDictionaryCreate", &cf_dictionary_create);
     define(library, "_CFDictionaryCreateMutable", &cf_dictionary_create_mutable);
@@ -1242,6 +1313,8 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFDataCreateWithBytesNoCopy", &cf_data_create_no_copy);
     define(library, "_CFDataGetBytePtr", &cf_data_bytes);
     define(library, "_CFDataGetLength", &cf_data_length);
+    define(library, "_CFDataCreateMutable", &cf_data_create_mutable);
+    define(library, "_CFDataGetBytes", &cf_data_get_bytes);
     define(library, "_CFNumberCreate", &cf_number_create);
     define(library, "_CFNumberGetValue", &cf_number_value);
     define(library, "_CFBooleanGetValue", &cf_boolean_value);
@@ -1346,6 +1419,9 @@ loader::HostLibrary make_corefoundation() {
     define(library, "_CFRunLoopObserverInvalidate", &cf_run_loop_observer_invalidate);
     define(library, "_CFRunLoopTimerCreateWithHandler", &cf_run_loop_timer_with_handler);
     define(library, "_CFRunLoopAddTimer", &cf_run_loop_add_timer);
+    define(library, "_CFRunLoopTimerCreate", &cf_run_loop_timer_create);
+    define(library, "_CFRunLoopTimerGetInterval", &cf_run_loop_timer_interval);
+    define(library, "_CFRunLoopAddCommonMode", &cf_run_loop_add_common_mode);
     define(library, "_CFRunLoopTimerInvalidate", &cf_run_loop_timer_invalidate);
     define(library, "_CFRunLoopTimerSetNextFireDate", &cf_run_loop_timer_set_next);
 

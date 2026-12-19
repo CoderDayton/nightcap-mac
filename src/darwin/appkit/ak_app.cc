@@ -373,6 +373,19 @@ Id event_mouse_with_type(Class, Sel, std::uint64_t type, Point location, std::ui
     set_number_prop(event, "clickCount", static_cast<double>(click_count));
     return objc::autorelease(event);
 }
+Id event_other_with_type(Class, Sel, std::uint64_t type, Point location, std::uint64_t flags, double timestamp,
+                         std::int64_t window_number, Id, std::int16_t subtype, std::int64_t data1, std::int64_t data2) {
+    Id event =
+        make_event(static_cast<std::int64_t>(type), window_for_backend(static_cast<int>(window_number)), location);
+    set_number_prop(event, "windowNumber", static_cast<double>(window_number));
+    set_number_prop(event, "modifierFlags", static_cast<double>(flags));
+    set_number_prop(event, "timestamp", timestamp);
+    set_number_prop(event, "subtype", subtype);
+    // Doubles hold user-space pointers exactly, which apps pass here.
+    set_number_prop(event, "data1", static_cast<double>(data1));
+    set_number_prop(event, "data2", static_cast<double>(data2));
+    return objc::autorelease(event);
+}
 Id event_description(Id self, Sel) {
     return string_utf8("NSEvent type=" + std::to_string(static_cast<int>(number_prop(self, "type"))));
 }
@@ -751,6 +764,8 @@ void define_app() {
         .cmethod(
             "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
             event_mouse_with_type)
+        .cmethod("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:",
+                 event_other_with_type)
         .cmethod("addLocalMonitorForEventsMatchingMask:handler:", event_add_monitor)
         .cmethod("removeMonitor:", event_remove_monitor);
     define_props(event, {{"type", 'i'},
@@ -774,6 +789,8 @@ void define_app() {
                          {"momentumPhase", 'i'},
                          {"magnification", 'd'},
                          {"subtype", 'i'},
+                         {"data1", 'i'},
+                         {"data2", 'i'},
                          {"trackingArea", '@'}});
     event.finish();
 

@@ -74,6 +74,7 @@ bool ns_point_in_rect(Point p, Rect r) {
 
 Rect g_zero_rect{};
 Size g_zero_size{};
+const double g_zero_point[2] = {0, 0};
 std::map<std::string, Id>& constants() {
     static std::map<std::string, Id> table;
     return table;
@@ -108,9 +109,11 @@ void define_all() {
     const std::pair<const char*, const char*> keyed[] = {
         {"NSLocalizedDescriptionKey", "NSLocalizedDescription"},
         {"NSUnderlyingErrorKey", "NSUnderlyingError"},
+        {"NSHTTPCookieDiscard", "Discard"},
         {"NSHTTPCookieDomain", "Domain"},
         {"NSHTTPCookieExpires", "Expires"},
         {"NSHTTPCookieName", "Name"},
+        {"NSHTTPCookieOriginURL", "OriginURL"},
         {"NSHTTPCookiePath", "Path"},
         {"NSHTTPCookieSecure", "Secure"},
         {"NSHTTPCookieValue", "Value"},
@@ -120,7 +123,8 @@ void define_all() {
          {"NSArgumentDomain", "NSProcessInfoPowerStateDidChangeNotification",
           "NSProcessInfoThermalStateDidChangeNotification", "NSInvalidArgumentException", "NSRangeException",
           "NSGenericException", "NSInternalInconsistencyException", "NSFilePosixPermissions", "NSCocoaErrorDomain",
-          "NSPOSIXErrorDomain", "NSURLErrorDomain"}) {
+          "NSPOSIXErrorDomain", "NSURLErrorDomain", "NSFileTypeDirectory", "NSFileTypeRegular",
+          "NSFileTypeSymbolicLink"}) {
         constants()[std::string("_") + name] = constant_string(name);
     }
 }
@@ -215,6 +219,7 @@ loader::HostLibrary make_foundation() {
     define(library, "_NSPointInRect", &ns_point_in_rect);
     define(library, "_NSZeroRect", &g_zero_rect);
     define(library, "_NSZeroSize", &g_zero_size);
+    define(library, "_NSZeroPoint", const_cast<double*>(g_zero_point));
     return library;
 }
 
@@ -334,6 +339,47 @@ loader::HostLibrary make_gamecontroller() {
         define(library, std::string("_OBJC_CLASS_$_") + name, cls);
         define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
     }
+    return library;
+}
+
+loader::HostLibrary make_cfnetwork() {
+    return string_constants("CFNetwork",
+                            {"kCFProxyHostNameKey", "kCFProxyPasswordKey", "kCFProxyPortNumberKey", "kCFProxyTypeFTP",
+                             "kCFProxyTypeHTTP", "kCFProxyTypeHTTPS", "kCFProxyTypeKey", "kCFProxyTypeNone",
+                             "kCFProxyTypeSOCKS", "kCFProxyUsernameKey"});
+}
+
+loader::HostLibrary make_imageio() {
+    return string_constants("ImageIO", {},
+                            {{"kCGImagePropertyPixelWidth", "PixelWidth"}, {"kCGImagePropertyPixelHeight", "PixelHeight"}});
+}
+
+// Only libfbxsdk imports libxml2, and its calls are unbound stubs, so xmlFree only ever sees null.
+loader::HostLibrary make_libxml2() {
+    static void (*xml_free)(void*) = &std::free;
+    loader::HostLibrary library{"/usr/lib/libxml2.2.dylib"};
+    define(library, "_xmlFree", &xml_free);
+    return library;
+}
+
+loader::HostLibrary make_diskarbitration() {
+    return string_constants("DiskArbitration", {}, {{"kDADiskDescriptionDeviceModelKey", "DADeviceModel"}});
+}
+
+loader::HostLibrary make_gss() {
+    // Apple's gssapi.h packs to 2 on x86_64, so elements sits at offset 4.
+#pragma pack(push, 2)
+    struct OidDesc {
+        std::uint32_t length;
+        const void* elements;
+    };
+#pragma pack(pop)
+    static_assert(sizeof(OidDesc) == 12);
+    // GSS_C_NT_HOSTBASED_SERVICE, 1.2.840.113554.1.2.1.4 (RFC 2744).
+    static const unsigned char hostbased[] = {0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x01, 0x04};
+    static OidDesc hostbased_oid{sizeof hostbased, hostbased};
+    loader::HostLibrary library = string_constants("GSS", {});
+    define(library, "___gss_c_nt_hostbased_service_oid_desc", &hostbased_oid);
     return library;
 }
 

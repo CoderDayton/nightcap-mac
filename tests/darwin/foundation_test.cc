@@ -63,6 +63,10 @@ TEST_F(DarwinFoundation, CfRunLoopObserversSeeEveryActivityAndHandlerTimersFire)
     EXPECT_EQ(call("_probe_cf_run_loop_observer"), 0x200 | 0x100 | 0xe7);
 }
 
+TEST_F(DarwinFoundation, CfCalloutTimersFireWithTheirInfoAndReleaseIt) {
+    EXPECT_EQ(call("_probe_cf_callout_timer"), 1 | 2 | 4 | 8);
+}
+
 TEST_F(DarwinFoundation, CfSocketDeliversDataOnTheRunLoopAndClosesOnInvalidate) {
     EXPECT_EQ(call("_probe_cf_socket_data"), 7);
 }

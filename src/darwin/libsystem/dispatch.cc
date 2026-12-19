@@ -908,6 +908,8 @@ struct SourceType {
     const char* name;
 };
 const SourceType proc_type{"proc"};
+// Not implemented: dispatch_source_create returns null for it.
+const SourceType data_add_type{"data_add"};
 
 struct Source : Object {
     Source(pid_t p, unsigned long m, Queue* q) : Object(&kSourceClass), pid(p), mask(m), queue(q) {}
@@ -1199,6 +1201,7 @@ void register_dispatch(loader::HostLibrary& library) {
     define(library, "_dispatch_release", &dispatch_release);
     define(library, "_dispatch_data_create", &data_create);
     define(library, "__dispatch_source_type_proc", &proc_type);
+    define(library, "__dispatch_source_type_data_add", &data_add_type);
     define(library, "_dispatch_source_create", &source_create);
     define(library, "_dispatch_source_set_event_handler", &source_set_event_handler);
     define(library, "_dispatch_source_cancel", &source_cancel);

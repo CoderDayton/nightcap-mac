@@ -50,6 +50,18 @@ typedef struct {
              eventNumber:(long)eventNumber
               clickCount:(long)clickCount
                 pressure:(float)pressure;
++ (id)otherEventWithType:(unsigned long)type
+                location:(NSPoint)location
+           modifierFlags:(unsigned long)flags
+               timestamp:(double)timestamp
+            windowNumber:(long)windowNumber
+                 context:(id)context
+                 subtype:(short)subtype
+                   data1:(long)data1
+                   data2:(long)data2;
+- (short)subtype;
+- (long)data1;
+- (long)data2;
 @end
 
 @interface NSResponder : NSObject
@@ -245,6 +257,20 @@ int probe_built_mouse_event(void) {
                                   pressure:1];
     NSPoint p = [event locationInWindow];
     return [event type] == 1 && [event window] == g_window && [event clickCount] == 1 && p.x == 12 && p.y == 34;
+}
+// Qt posts these to wake its event loop and carries a pointer in data1.
+int probe_application_defined_event(void) {
+    static int target;
+    id event = [NSEvent otherEventWithType:15
+                                  location:(NSPoint){0, 0}
+                             modifierFlags:0
+                                 timestamp:0
+                              windowNumber:0
+                                   context:nil
+                                   subtype:3
+                                     data1:(long)&target
+                                     data2:-7];
+    return [event type] == 15 && [event subtype] == 3 && [event data1] == (long)&target && [event data2] == -7;
 }
 int probe_moved_y(void) { return (int)g_moved_y; }
 int probe_moved_dx(void) { return g_moved_dx; }

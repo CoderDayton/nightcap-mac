@@ -300,6 +300,9 @@ TEST_F(DarwinAppKit, CapturedMotionKeepsThePointerWhereTheCaptureBegan) {
 }
 
 TEST_F(DarwinAppKit, BuildsAMouseEventForAWindowDrag) { EXPECT_EQ(call("_probe_built_mouse_event"), 1); }
+TEST_F(DarwinAppKit, ApplicationDefinedEventsKeepTheirSubtypeAndData) {
+    EXPECT_EQ(call("_probe_application_defined_event"), 1);
+}
 
 TEST_F(DarwinAppKit, PointerCrossingsReachTrackingAreaOwners) {
     call("_probe_track");

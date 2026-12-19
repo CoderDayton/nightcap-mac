@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <memory>
 #include <mutex>
 
@@ -275,6 +276,12 @@ loader::HostLibrary make_corevideo() {
 loader::HostLibrary make_iosurface() {
     loader::HostLibrary library{std::string(kIOSurfaceInstallName)};
     define(library, "_IOSurfaceGetAllocSize", &io_surface_alloc_size);
+    static std::deque<fnd::Id> keys;
+    for (const char* name :
+         {"IOSurfaceAllocSize", "IOSurfaceBytesPerElement", "IOSurfaceBytesPerRow", "IOSurfaceHeight",
+          "IOSurfacePixelFormat", "IOSurfaceWidth"}) {
+        define(library, std::string("_k") + name, &keys.emplace_back(fnd::constant_string(name)));
+    }
     return library;
 }
 

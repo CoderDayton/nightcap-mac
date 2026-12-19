@@ -995,6 +995,42 @@ int probe_cf_run_loop_observer(void) {
     return result;
 }
 
+extern CFTypeRef CFRunLoopTimerCreate(const void*, double, double, unsigned long, CFIndex,
+                                      void (*)(CFTypeRef, void*), CFContext*);
+extern double CFRunLoopTimerGetInterval(CFTypeRef);
+extern void CFRunLoopTimerInvalidate(CFTypeRef);
+
+typedef struct {
+    int fired, retained, released;
+} TimerCounts;
+
+static void count_fire(CFTypeRef timer, void* info) {
+    (void)timer;
+    ((TimerCounts*)info)->fired++;
+}
+static const void* count_retain(const void* info) {
+    ((TimerCounts*)info)->retained++;
+    return info;
+}
+static void count_release(const void* info) { ((TimerCounts*)info)->released++; }
+
+// 1 the callout ran with its info, 2 the interval reads back, 4 info was
+// retained once, 8 and released once the timer was gone.
+int probe_cf_callout_timer(void) {
+    TimerCounts counts = {0, 0, 0};
+    CFContext context = {0, &counts, (const void*)count_retain, (const void*)count_release, 0};
+    CFTypeRef timer = CFRunLoopTimerCreate(0, CFAbsoluteTimeGetCurrent() + 0.005, 0.25, 0, 0, count_fire, &context);
+    if (timer == 0) return 0;
+    CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer, kCFRunLoopCommonModes);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 0);
+    int result = (counts.fired == 1 ? 1 : 0) | (CFRunLoopTimerGetInterval(timer) == 0.25 ? 2 : 0) |
+                 (counts.retained == 1 ? 4 : 0);
+    CFRunLoopTimerInvalidate(timer);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 0);
+    CFRelease(timer);
+    return result | (counts.released == 1 ? 8 : 0);
+}
+
 extern int socketpair(int, int, int, int*);
 extern long write(int, const void*, unsigned long);
 extern int close(int);

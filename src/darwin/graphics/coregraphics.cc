@@ -6,6 +6,8 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <vector>
@@ -56,6 +58,17 @@ Size display_screen_size(std::uint32_t display) {
 }
 std::uint32_t display_opengl_mask(std::uint32_t) { return 1; }
 std::uint32_t display_service_port(std::uint32_t display) { return display == kMainDisplay ? kDisplayService : 0; }
+bool display_is_main(std::uint32_t display) { return display == kMainDisplay; }
+bool display_is_asleep(std::uint32_t) { return false; }
+std::uint32_t display_mirrors(std::uint32_t) { return 0; }
+// Displays never change, so a registered callback is never called.
+int display_reconfiguration_callback(void*, void*) { return 0; }
+// Stable per display, since Qt matches its screens on it.
+Id display_create_uuid(std::uint32_t display) {
+    std::uint8_t bytes[16] = {0x6e, 0x69, 0x67, 0x68, 0x74, 0x63, 0x61, 0x70, 0x2d, 0x64, 0x69, 0x73};
+    std::memcpy(bytes + 12, &display, sizeof display);
+    return fnd::msg(fnd::cmsg(fnd::g_classes.uuid, "alloc"), "initWithUUIDBytes:", bytes);
+}
 int online_displays(std::uint32_t max, std::uint32_t* displays, std::uint32_t* count) {
     if (displays != nullptr && max > 0) displays[0] = kMainDisplay;
     if (count != nullptr) *count = 1;
@@ -109,6 +122,21 @@ struct EventState {
 };
 
 fnd::Class g_event_class;
+fnd::Class g_display_mode_class;
+
+Id display_copy_mode(std::uint32_t display) {
+    if (display != kMainDisplay) return nullptr;
+    const std::vector<appkit::Display> displays = ak::screen_displays();
+    Id self = fnd::make_instance(g_display_mode_class);
+    fnd::state_slot(self) = new double(displays.empty() ? 60 : displays.front().refresh_hz);
+    return self;
+}
+double display_mode_refresh(Id mode) { return mode != nullptr ? *fnd::state<double>(mode) : 0; }
+void display_mode_dealloc(Id self, objc::Sel) {
+    delete fnd::state<double>(self);
+    fnd::state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
 
 EventState& event_of(Id self) { return *fnd::state<EventState>(self); }
 
@@ -159,14 +187,37 @@ loader::HostLibrary make_coregraphics() {
     std::call_once(once, [] {
         g_event_class =
             fnd::Builder("CGEvent", &objc::g_nsobject_class).ivar("_impl").method("dealloc", event_dealloc).finish();
+        g_display_mode_class = fnd::Builder("CGDisplayMode", &objc::g_nsobject_class)
+                                   .ivar("_impl")
+                                   .method("dealloc", display_mode_dealloc)
+                                   .finish();
     });
     loader::HostLibrary library{std::string(kCoreGraphicsInstallName)};
+    static const double identity[6] = {1, 0, 0, 1, 0, 0};
+    static Id srgb = fnd::constant_string("kCGColorSpaceSRGB");
+    static Id black = fnd::constant_string("kCGColorBlack");
+    static Id white = fnd::constant_string("kCGColorWhite");
+    constexpr double kMax = std::numeric_limits<double>::max();
+    static const double infinite[4] = {-kMax / 2, -kMax / 2, kMax, kMax};
+    define(library, "_CGAffineTransformIdentity", const_cast<double*>(identity));
+    define(library, "_CGRectInfinite", const_cast<double*>(infinite));
+    define(library, "_kCGColorSpaceSRGB", &srgb);
+    define(library, "_kCGColorBlack", &black);
+    define(library, "_kCGColorWhite", &white);
     define(library, "_CGMainDisplayID", &main_display);
     define(library, "_CGDisplayBounds", &display_bounds);
     define(library, "_CGDisplayScreenSize", &display_screen_size);
     define(library, "_CGDisplayIDToOpenGLDisplayMask", &display_opengl_mask);
     define(library, "_CGDisplayIOServicePort", &display_service_port);
     define(library, "_CGGetOnlineDisplayList", &online_displays);
+    define(library, "_CGDisplayIsOnline", &display_is_main);
+    define(library, "_CGDisplayIsMain", &display_is_main);
+    define(library, "_CGDisplayIsAsleep", &display_is_asleep);
+    define(library, "_CGDisplayMirrorsDisplay", &display_mirrors);
+    define(library, "_CGDisplayRegisterReconfigurationCallback", &display_reconfiguration_callback);
+    define(library, "_CGDisplayRemoveReconfigurationCallback", &display_reconfiguration_callback);
+    define(library, "_CGDisplayCopyDisplayMode", &display_copy_mode);
+    define(library, "_CGDisplayModeGetRefreshRate", &display_mode_refresh);
     define(library, "_CGRectGetWidth", &rect_width);
     define(library, "_CGRectGetHeight", &rect_height);
     define(library, "_CGAssociateMouseAndMouseCursorPosition", &associate_mouse);
@@ -187,6 +238,12 @@ loader::HostLibrary make_coregraphics() {
     define(library, "_CGSizeZero", &g_size_zero);
     define(library, "_CGRectZero", &g_rect_zero);
     text::define_graphics_fonts(library);
+    return library;
+}
+
+loader::HostLibrary make_colorsync() {
+    loader::HostLibrary library{"/System/Library/Frameworks/ColorSync.framework/Versions/A/ColorSync"};
+    define(library, "_CGDisplayCreateUUIDFromDisplayID", &display_create_uuid);
     return library;
 }
 
