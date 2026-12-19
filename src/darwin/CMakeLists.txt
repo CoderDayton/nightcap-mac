@@ -77,6 +77,8 @@ add_library(nightcap_darwin STATIC
   foundation/fsevents.cc
   foundation/security.cc
   foundation/systemconfiguration.cc
+  foundation/uti.h
+  foundation/fnd_uttype.cc
   foundation/fnd.h
   foundation/fnd_array.cc
   foundation/fnd_bundle.cc
@@ -227,7 +229,7 @@ set(_unwind_through
   graphics/opengl.cc graphics/coregraphics.cc graphics/coretext.cc graphics/corevideo.cc graphics/metal.cc graphics/quartzcore.cc
   media/coreaudio.cc media/audiounit.cc media/audioconverter.cc media/coremedia.cc media/videotoolbox.cc
   input/iokit.cc input/forcefeedback.cc webkit/webkit.cc
-  foundation/security.cc foundation/systemconfiguration.cc foundation/coreservices.cc foundation/fsevents.cc
+  foundation/security.cc foundation/systemconfiguration.cc foundation/coreservices.cc foundation/fsevents.cc foundation/fnd_uttype.cc
   foundation/fnd_missing.cc foundation/foundation.cc foundation/corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_date_formatter.cc foundation/fnd_kvo.cc foundation/fnd_gamecontroller.cc foundation/fnd_coreml.cc foundation/fnd_capture.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
   foundation/fnd_dictionary.cc foundation/fnd_extra.cc foundation/fnd_string.cc

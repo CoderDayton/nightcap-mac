@@ -89,6 +89,7 @@ int main(int argc, char** argv) {
     linker.add_host_library(nightcap::darwin::make_videotoolbox());
     linker.add_host_library(nightcap::darwin::make_opengl());
     linker.add_host_library(nightcap::darwin::make_systemconfiguration());
+    linker.add_host_library(nightcap::darwin::make_uniformtypeidentifiers());
     linker.add_host_library(nightcap::darwin::make_coreservices());
     linker.add_host_library(nightcap::darwin::make_libbsm());
     linker.add_host_library(nightcap::darwin::make_libresolv());
