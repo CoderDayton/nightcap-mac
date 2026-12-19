@@ -16,6 +16,8 @@ void* getpwuid(unsigned);
 int getpwuid_r(unsigned, void*, char*, size_t, void**);
 int getrusage(int, void*);
 int gettimeofday(void*, void*);
+int waitpid(int, int*, int);
+int system(const char*);
 struct mach_timebase_info {
     unsigned numer, denom;
 };
@@ -57,6 +59,8 @@ int probe_getpwuid_r(unsigned uid, void* pwd, char* buffer, size_t size, void** 
 }
 int probe_getrusage(int who, void* out) { return result(getrusage(who, out)); }
 int probe_gettimeofday(void* out) { return result(gettimeofday(out, 0)); }
+int probe_waitpid(int pid, int* status) { return waitpid(pid, status, 0) == pid ? 0 : *__error(); }
+int probe_system(const char* command) { return system(command); }
 
 unsigned long long probe_mach_time(struct mach_timebase_info* timebase) {
     if (mach_timebase_info(timebase) != 0) return 0;

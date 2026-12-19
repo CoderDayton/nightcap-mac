@@ -53,5 +53,8 @@ void register_dl(loader::HostLibrary& library);
 void register_fsevents(loader::HostLibrary& library);
 void register_mach_task(loader::HostLibrary& library);
 void register_unix_extras(loader::HostLibrary& library);
+void register_atomic(loader::HostLibrary& library);
+void register_common_crypto(loader::HostLibrary& library);
+void register_sysv_ipc(loader::HostLibrary& library);
 
 }

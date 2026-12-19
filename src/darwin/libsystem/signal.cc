@@ -311,6 +311,18 @@ abi::siginfo info_to_darwin(int sig, const siginfo_t& info) {
     return out;
 }
 
+// P_ALL, P_PID and P_PGID are 0, 1 and 2 on both.
+int darwin_waitid(idtype_t type, id_t id, abi::siginfo* out, int options) {
+    siginfo_t info{};
+    errno = 0;
+    if (::waitid(type, id, &info, generated::wait_to_host(options)) != 0) {
+        store_host_errno();
+        return -1;
+    }
+    if (out != nullptr) *out = info.si_pid != 0 ? info_to_darwin(abi::DARWIN_SIGCHLD, info) : abi::siginfo{};
+    return 0;
+}
+
 using ThreadState = abi::darwin_x86_thread_state64;
 
 struct Register {
@@ -742,6 +754,7 @@ void chain_host_handler(int host_signal) {
 
 void register_signal(loader::HostLibrary& library) {
     define(library, "_sigaction", &darwin_sigaction);
+    define(library, "_waitid", &darwin_waitid);
     define(library, "_signal", &darwin_signal);
     define(library, "_sigprocmask", &darwin_sigprocmask);
     define(library, "_pthread_sigmask", &darwin_pthread_sigmask);

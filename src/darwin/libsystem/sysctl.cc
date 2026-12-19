@@ -804,6 +804,23 @@ int darwin_proc_pidinfo(int pid, int flavor, std::uint64_t, void* buffer, int si
     return static_cast<int>(fit) * kRow;
 }
 
+// Darwin copies pbi_name (2 * MAXCOMLEN bytes) and refuses a smaller buffer.
+int darwin_proc_name(int pid, char* buffer, std::uint32_t size) {
+    constexpr std::size_t kName = 2 * abi::DARWIN_MAXCOMLEN;
+    if (size < kName) {
+        darwin_error(abi::DARWIN_ENOMEM);
+        return 0;
+    }
+    const std::optional<HostProcess> process = pid > 0 ? read_process(pid) : std::nullopt;
+    if (!process) {
+        darwin_error(abi::DARWIN_ESRCH);
+        return 0;
+    }
+    const std::size_t length = process->comm.copy(buffer, kName - 1);
+    buffer[length] = '\0';
+    return static_cast<int>(length);
+}
+
 }  // namespace
 
 void register_sysctl(loader::HostLibrary& library) {
@@ -811,6 +828,7 @@ void register_sysctl(loader::HostLibrary& library) {
     define(library, "_sysctlbyname", &darwin_sysctlbyname);
     define(library, "_sysconf", &darwin_sysconf);
     define(library, "_proc_pidinfo", &darwin_proc_pidinfo);
+    define(library, "_proc_name", &darwin_proc_name);
 }
 
 }  // namespace nightcap::darwin

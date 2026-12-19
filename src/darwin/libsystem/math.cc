@@ -79,6 +79,16 @@ void register_math(loader::HostLibrary& l) {
     define<D1>(l, "___exp10", &::exp10);
     define<F1>(l, "___exp10f", &::exp10f);
     define<D1>(l, "_expm1", &::expm1);
+    define<F1>(l, "_expm1f", &::expm1f);
+    define<D1>(l, "_logb", &::logb);
+    define<F1>(l, "_logbf", &::logbf);
+    define<D2>(l, "_nextafter", &::nextafter);
+    define<D1>(l, "_j0", &::j0);
+    define<D1>(l, "_j1", &::j1);
+    define<double(int, double)>(l, "_jn", &::jn);
+    define<D1>(l, "_y0", &::y0);
+    define<D1>(l, "_y1", &::y1);
+    define<double(int, double)>(l, "_yn", &::yn);
     define<long double(long double, long double, long double)>(l, "_fmal", &::fmal);
     define<D2>(l, "_fmod", &::fmod);
     define<F2>(l, "_fmodf", &::fmodf);

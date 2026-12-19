@@ -507,10 +507,136 @@ int darwin_removexattr(const char* path, const char* name, int options) {
 
 int darwin_fsctl(const char*, unsigned long, void*, unsigned) { return darwin_error(abi::DARWIN_ENOTSUP); }
 
+// Darwin's UTIME_NOW and UTIME_OMIT are -1 and -2.
+int darwin_futimens(int fd, const abi::timespec* times) {
+    timespec host[2];
+    for (int i = 0; times != nullptr && i < 2; ++i) {
+        const std::int64_t ns = times[i].tv_nsec;
+        host[i] = {times[i].tv_sec, ns == -1 ? UTIME_NOW : ns == -2 ? UTIME_OMIT : static_cast<long>(ns)};
+    }
+    return host_call([&] { return ::futimens(fd, times != nullptr ? host : nullptr); });
+}
+
+int darwin_renameatx_np(int from_dir, const char* from, int to_dir, const char* to, std::uint32_t flags) {
+    constexpr std::uint32_t kSeclude = 0x1, kSwap = 0x2, kExcl = 0x4;
+    if ((flags & ~(kSeclude | kSwap | kExcl)) != 0 || (flags & (kSwap | kExcl)) == (kSwap | kExcl)) {
+        return darwin_error(abi::DARWIN_EINVAL);
+    }
+    const unsigned host = (flags & kSwap ? RENAME_EXCHANGE : 0) | (flags & kExcl ? RENAME_NOREPLACE : 0);
+    const int host_from = from_dir == abi::DARWIN_AT_FDCWD ? AT_FDCWD : from_dir;
+    const int host_to = to_dir == abi::DARWIN_AT_FDCWD ? AT_FDCWD : to_dir;
+    return host_call([&] { return ::renameat2(host_from, from, host_to, to, host); });
+}
+
+// Whole-file copy from offset 0; copy_file_range shares extents where the
+// filesystem can (btrfs, XFS), the closest thing to an APFS clone. Sets errno.
+bool copy_contents(int from, int to) {
+    off_t in = 0, out = 0;
+    for (;;) {
+        const ssize_t moved = ::copy_file_range(from, &in, to, &out, std::size_t{1} << 30, 0);
+        if (moved > 0) continue;
+        if (moved == 0) return ::ftruncate(to, out) == 0;
+        if (errno == EINTR) continue;
+        if (errno != EXDEV && errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP) return false;
+        break;
+    }
+    char buffer[1 << 16];
+    for (;;) {
+        const ssize_t got = ::pread(from, buffer, sizeof buffer, in);
+        if (got < 0 && errno == EINTR) continue;
+        if (got < 0) return false;
+        if (got == 0) return ::ftruncate(to, out) == 0;
+        for (ssize_t done = 0; done < got;) {
+            const ssize_t put = ::pwrite(to, buffer + done, static_cast<std::size_t>(got - done), out);
+            if (put < 0 && errno == EINTR) continue;
+            if (put < 0) return false;
+            done += put;
+            out += put;
+        }
+        in += got;
+    }
+}
+
+bool copy_stat(int to, const struct stat& info) {
+    const timespec times[2] = {info.st_atim, info.st_mtim};
+    return ::fchmod(to, info.st_mode & 07777) == 0 && ::futimens(to, times) == 0;
+}
+
+bool copy_xattrs(int from, int to) {
+    const ssize_t size = ::flistxattr(from, nullptr, 0);
+    if (size <= 0) return size == 0 || errno == ENOTSUP;
+    std::vector<char> names(static_cast<std::size_t>(size));
+    const ssize_t listed = ::flistxattr(from, names.data(), names.size());
+    if (listed < 0) return false;
+    std::vector<char> value;
+    for (const char* name = names.data(); name < names.data() + listed; name += std::strlen(name) + 1) {
+        if (std::strncmp(name, "user.", 5) != 0) continue;
+        const ssize_t length = ::fgetxattr(from, name, nullptr, 0);
+        if (length < 0) return false;
+        value.resize(static_cast<std::size_t>(length));
+        if (::fgetxattr(from, name, value.data(), value.size()) != length) return false;
+        if (::fsetxattr(to, name, value.data(), value.size(), 0) != 0) return false;
+    }
+    return true;
+}
+
+int darwin_fcopyfile(int from, int to, void*, std::uint32_t flags) {
+    constexpr std::uint32_t kStat = 1u << 1, kXattr = 1u << 2, kData = 1u << 3;
+    return host_call([&] {
+        struct stat info{};
+        if (::fstat(from, &info) != 0) return -1;
+        if ((flags & kData) && !copy_contents(from, to)) return -1;
+        if ((flags & kXattr) && !copy_xattrs(from, to)) return -1;
+        if ((flags & kStat) && !copy_stat(to, info)) return -1;
+        return 0;
+    });
+}
+
+// A copy with the source's mode, times and attributes. Directories get
+// ENOTSUP, which is what a volume without clones answers on Darwin.
+int darwin_clonefile(const char* source, const char* dest, std::uint32_t flags) {
+    constexpr std::uint32_t kNoFollow = 0x1, kKnown = 0x7;
+    if ((flags & ~kKnown) != 0) return darwin_error(abi::DARWIN_EINVAL);
+    return host_call([&] {
+        struct stat info{};
+        if ((flags & kNoFollow ? ::lstat(source, &info) : ::stat(source, &info)) != 0) return -1;
+        if (S_ISLNK(info.st_mode)) {
+            std::vector<char> target(static_cast<std::size_t>(info.st_size) + 1);
+            const ssize_t length = ::readlink(source, target.data(), target.size() - 1);
+            if (length < 0) return -1;
+            target[static_cast<std::size_t>(length)] = '\0';
+            return ::symlink(target.data(), dest);
+        }
+        if (!S_ISREG(info.st_mode)) {
+            errno = ENOTSUP;
+            return -1;
+        }
+        const int from = ::open(source, O_RDONLY | O_CLOEXEC);
+        if (from < 0) return -1;
+        const int to = ::open(dest, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, info.st_mode & 07777);
+        bool ok = to >= 0 && copy_contents(from, to) && copy_xattrs(from, to) && copy_stat(to, info);
+        int error = errno;
+        ::close(from);
+        if (to >= 0) {
+            if (::close(to) != 0 && ok) {
+                ok = false;
+                error = errno;
+            }
+            if (!ok) ::unlink(dest);
+        }
+        errno = error;
+        return ok ? 0 : -1;
+    });
+}
+
 }  // namespace
 
 void register_file(loader::HostLibrary& library) {
     define(library, "_open", &darwin_open);
+    define(library, "_futimens", &darwin_futimens);
+    define(library, "_renameatx_np", &darwin_renameatx_np);
+    define(library, "_fcopyfile", &darwin_fcopyfile);
+    define(library, "_clonefile", &darwin_clonefile);
     define(library, "_lseek", &darwin_lseek);
     define(library, "_fcntl", &darwin_fcntl);
     define(library, "_ioctl", &darwin_ioctl);

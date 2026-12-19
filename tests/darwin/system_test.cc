@@ -8,9 +8,11 @@
 #include <net/if.h>
 #include <pwd.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -460,6 +462,25 @@ TEST_F(DarwinSystem, UserAndUsageMatchTheHost) {
     abi::timeval now{};
     ASSERT_EQ(fn<int (*)(void*)>("_probe_gettimeofday")(&now), 0);
     EXPECT_NEAR(static_cast<double>(now.tv_sec), static_cast<double>(std::time(nullptr)), 2.0);
+}
+
+// SIGUSR1 is 10 on Linux and 30 on Darwin.
+TEST_F(DarwinSystem, WaitStatusesCarryDarwinSignalNumbers) {
+    const pid_t child = fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        std::signal(SIGUSR1, SIG_DFL);
+        std::raise(SIGUSR1);
+        _exit(0);
+    }
+    int status = 0;
+    ASSERT_EQ(fn<int (*)(int, int*)>("_probe_waitpid")(child, &status), 0);
+    EXPECT_EQ(status & 0x7f, abi::DARWIN_SIGUSR1);
+
+    const auto run = fn<int (*)(const char*)>("_probe_system");
+    EXPECT_EQ(run("kill -USR1 $$") & 0x7f, abi::DARWIN_SIGUSR1);
+    EXPECT_EQ(run("exit 3"), 3 << 8);
+    EXPECT_NE(run(nullptr), 0);
 }
 
 TEST_F(DarwinSystem, ClocksAndIds) {

@@ -54,6 +54,26 @@ bool darwin_os_log_type_enabled(const OsLog* log, std::uint8_t type) {
 void darwin_os_log_impl(void*, OsLog*, std::uint8_t, const char*, std::uint8_t*, std::uint32_t) {}
 
 void darwin_os_release(void*) {}
+void* darwin_os_retain(void* object) { return object; }
+
+// Activities only label logs, which go nowhere. One shared object stands for
+// every activity; its address is also OS_ACTIVITY_CURRENT.
+struct OsActivity {
+    std::uint64_t unused;
+};
+OsActivity activity_current{};
+
+void* darwin_os_activity_create(void*, const char*, void*, std::uint32_t) { return &activity_current; }
+
+struct OsActivityScope {
+    std::uint64_t opaque[2];
+};
+
+void darwin_os_activity_scope_enter(void*, OsActivityScope* state) {
+    if (state != nullptr) *state = {};
+}
+
+void darwin_os_activity_scope_leave(OsActivityScope*) {}
 
 struct StackBounds {
     std::uintptr_t low = 0;
@@ -264,6 +284,11 @@ void register_misc(loader::HostLibrary& library) {
     define(library, "__os_log_impl", &darwin_os_log_impl);
     define(library, "_os_log_type_enabled", &darwin_os_log_type_enabled);
     define(library, "_os_release", &darwin_os_release);
+    define(library, "_os_retain", &darwin_os_retain);
+    define(library, "__os_activity_current", &activity_current);
+    define(library, "__os_activity_create", &darwin_os_activity_create);
+    define(library, "_os_activity_scope_enter", &darwin_os_activity_scope_enter);
+    define(library, "_os_activity_scope_leave", &darwin_os_activity_scope_leave);
     define(library, "_backtrace", &darwin_backtrace);
     define(library, "_backtrace_symbols", &darwin_backtrace_symbols);
     define(library, "_sys_icache_invalidate", &darwin_sys_icache_invalidate);

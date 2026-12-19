@@ -43,6 +43,9 @@ loader::HostLibrary make_libsystem() {
     register_spawn(library);
     register_event(library);
     register_dl(library);
+    register_atomic(library);
+    register_common_crypto(library);
+    register_sysv_ipc(library);
     return library;
 }
 

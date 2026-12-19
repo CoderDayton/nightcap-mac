@@ -11,7 +11,7 @@ triple = "x86_64-apple-macos13"
 host_headers = ["dirent.h", "errno.h", "fcntl.h", "langinfo.h", "locale.h", "netdb.h", "poll.h", "signal.h", "sys/file.h",
                 "sys/mman.h", "sys/resource.h", "sys/socket.h", "sys/stat.h", "sys/statfs.h", "sys/time.h",
                 "sys/wait.h", "sys/xattr.h", "time.h", "unistd.h", "ifaddrs.h", "net/if.h", "netinet/in.h",
-                "netinet/tcp.h", "sys/un.h", "termios.h"]
+                "netinet/tcp.h", "sys/un.h", "termios.h", "sys/ipc.h", "sys/sem.h", "sys/shm.h"]
 
 # enum: matched to host constants by name; for two names with one value, the first wins.
 [[enum]]
@@ -491,6 +491,27 @@ name = "rusage"
 type = "struct rusage"
 headers = ["sys/resource.h"]
 
+# System V IPC (sysv_ipc.cc): x86-64 uses the UNIX03 layouts, packed to 4.
+[[struct]]
+name = "ipc_perm"
+type = "struct __ipc_perm_new"
+headers = ["sys/ipc.h"]
+
+[[struct]]
+name = "semid_ds"
+type = "struct __semid_ds_new"
+headers = ["sys/sem.h"]
+
+[[struct]]
+name = "shmid_ds"
+type = "struct __shmid_ds_new"
+headers = ["sys/shm.h"]
+
+[[enum]]
+name = "ipc_cmd"
+headers = ["sys/ipc.h", "sys/sem.h"]
+names = ["IPC_RMID", "IPC_SET", "IPC_STAT", "GETNCNT", "GETPID", "GETVAL", "GETALL", "GETZCNT", "SETVAL", "SETALL"]
+
 # Mach: kern_return_t values, info flavors and their counts in natural_t words.
 [[enum]]
 name = "kern"
@@ -805,7 +826,8 @@ headers = ["arpa/inet.h", "assert.h", "ctype.h", "dirent.h", "dlfcn.h", "errno.h
            "stdlib.h", "string.h", "strings.h", "sys/event.h", "sys/file.h", "sys/ioctl.h", "sys/mman.h",
            "sys/mount.h", "sys/resource.h", "sys/select.h", "sys/socket.h", "sys/stat.h", "sys/statvfs.h",
            "sys/sysctl.h", "sys/time.h", "sys/times.h", "sys/types.h", "sys/uio.h", "sys/un.h", "sys/utsname.h",
-           "sys/wait.h", "sys/xattr.h", "termios.h", "time.h", "unistd.h", "wchar.h", "wctype.h"]
+           "sys/wait.h", "sys/xattr.h", "termios.h", "time.h", "unistd.h", "wchar.h", "wctype.h", "sys/ipc.h",
+           "sys/sem.h", "sys/shm.h"]
 # Headers with no host counterpart; any other header must compile on both sides.
 darwin_only = ["libproc.h", "mach-o/dyld.h", "mach/mach_time.h", "malloc/malloc.h", "sys/event.h", "sys/sysctl.h"]
 # Same ABI, different meaning.

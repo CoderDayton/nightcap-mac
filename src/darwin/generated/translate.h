@@ -32,6 +32,9 @@
 #include <netinet/tcp.h>
 #include <sys/un.h>
 #include <termios.h>
+#include <sys/ipc.h>
+#include <sys/sem.h>
+#include <sys/shm.h>
 
 // Host constants are named, not numbered; a name the host lacks drops its case.
 namespace nightcap::darwin::generated {
@@ -1847,6 +1850,74 @@ constexpr int ip_to_darwin(int host, int fallback) {
 #endif
 #ifdef IP_PKTINFO
   if (host == IP_PKTINFO) return 26;
+#endif
+  return fallback;
+}
+
+constexpr int ipc_cmd_to_host(int darwin, int fallback) {
+#ifdef IPC_RMID
+  if (darwin == 0) return IPC_RMID;
+#endif
+#ifdef IPC_SET
+  if (darwin == 1) return IPC_SET;
+#endif
+#ifdef IPC_STAT
+  if (darwin == 2) return IPC_STAT;
+#endif
+#ifdef GETNCNT
+  if (darwin == 3) return GETNCNT;
+#endif
+#ifdef GETPID
+  if (darwin == 4) return GETPID;
+#endif
+#ifdef GETVAL
+  if (darwin == 5) return GETVAL;
+#endif
+#ifdef GETALL
+  if (darwin == 6) return GETALL;
+#endif
+#ifdef GETZCNT
+  if (darwin == 7) return GETZCNT;
+#endif
+#ifdef SETVAL
+  if (darwin == 8) return SETVAL;
+#endif
+#ifdef SETALL
+  if (darwin == 9) return SETALL;
+#endif
+  return fallback;
+}
+
+constexpr int ipc_cmd_to_darwin(int host, int fallback) {
+#ifdef IPC_RMID
+  if (host == IPC_RMID) return 0;
+#endif
+#ifdef IPC_SET
+  if (host == IPC_SET) return 1;
+#endif
+#ifdef IPC_STAT
+  if (host == IPC_STAT) return 2;
+#endif
+#ifdef GETNCNT
+  if (host == GETNCNT) return 3;
+#endif
+#ifdef GETPID
+  if (host == GETPID) return 4;
+#endif
+#ifdef GETVAL
+  if (host == GETVAL) return 5;
+#endif
+#ifdef GETALL
+  if (host == GETALL) return 6;
+#endif
+#ifdef GETZCNT
+  if (host == GETZCNT) return 7;
+#endif
+#ifdef SETVAL
+  if (host == SETVAL) return 8;
+#endif
+#ifdef SETALL
+  if (host == SETALL) return 9;
 #endif
   return fallback;
 }

@@ -12,6 +12,8 @@ add_library(nightcap_darwin STATIC
   libsystem/core_pinning.cc
   libsystem/ctype.cc
   libsystem/dispatch.cc
+  libsystem/atomic.cc
+  libsystem/common_crypto.cc
   libsystem/dl.cc
   libsystem/dyld.cc
   libsystem/errno.cc
@@ -41,6 +43,7 @@ add_library(nightcap_darwin STATIC
   libsystem/string.cc
   libsystem/sync.cc
   libsystem/sysctl.cc
+  libsystem/sysv_ipc.cc
   libsystem/system.cc
   libsystem/thread.cc
   libsystem/unix_extras.cc
@@ -196,6 +199,10 @@ target_link_libraries(nightcap_darwin PRIVATE Nightcap::Auth)
 # /usr/lib/libz.1.dylib passes through to it; Roblox Studio's Qt needs it.
 find_package(ZLIB REQUIRED)
 target_link_libraries(nightcap_darwin PRIVATE ZLIB::ZLIB)
+
+# CommonCrypto's CCCrypt.
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+target_link_libraries(nightcap_darwin PRIVATE OpenSSL::Crypto)
 
 # CoreText lists and measures the installed fonts through these; without them it has none.
 find_package(Fontconfig QUIET)

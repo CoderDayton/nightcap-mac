@@ -60,6 +60,9 @@
 #include <unistd.h>
 #include <wchar.h>
 #include <wctype.h>
+#include <sys/ipc.h>
+#include <sys/sem.h>
+#include <sys/shm.h>
 
 #include "forward.h"
 #include "translate.h"
@@ -68,9 +71,23 @@ namespace nightcap::darwin::generated {
 namespace {
 
 // Forwarders pass these through unchanged; their layouts matched Darwin's.
+static_assert(sizeof(struct group) == 32);
+static_assert(offsetof(struct group, gr_name) == 0);
+static_assert(offsetof(struct group, gr_passwd) == 8);
+static_assert(offsetof(struct group, gr_gid) == 16);
+static_assert(offsetof(struct group, gr_mem) == 24);
 static_assert(sizeof(struct iovec) == 16);
 static_assert(offsetof(struct iovec, iov_base) == 0);
 static_assert(offsetof(struct iovec, iov_len) == 8);
+static_assert(sizeof(struct sembuf) == 6);
+static_assert(offsetof(struct sembuf, sem_num) == 0);
+static_assert(offsetof(struct sembuf, sem_op) == 2);
+static_assert(offsetof(struct sembuf, sem_flg) == 4);
+static_assert(sizeof(struct servent) == 32);
+static_assert(offsetof(struct servent, s_name) == 0);
+static_assert(offsetof(struct servent, s_aliases) == 8);
+static_assert(offsetof(struct servent, s_port) == 16);
+static_assert(offsetof(struct servent, s_proto) == 24);
 static_assert(sizeof(struct timespec) == 16);
 static_assert(offsetof(struct timespec, tv_sec) == 0);
 static_assert(offsetof(struct timespec, tv_nsec) == 8);
@@ -218,6 +235,13 @@ unsigned long f_confstr(int a0, char * a1, unsigned long a2) {
   return forward<unsigned long>(result);
 }
 
+char * f_ctime(const long * a0) {
+  errno = 0;
+  auto result = (::ctime)(a0);
+  store_host_errno();
+  return forward<char *>(result);
+}
+
 double f_difftime(long a0, long a1) {
   errno = 0;
   auto result = (::difftime)(a0, a1);
@@ -228,6 +252,20 @@ double f_difftime(long a0, long a1) {
 int f_dup2(int a0, int a1) {
   errno = 0;
   auto result = (::dup2)(a0, a1);
+  store_host_errno();
+  return forward<int>(result);
+}
+
+int f_execv(const char * a0, char *const * a1) {
+  errno = 0;
+  auto result = (::execv)(a0, a1);
+  store_host_errno();
+  return forward<int>(result);
+}
+
+int f_execve(const char * a0, char *const * a1, char *const * a2) {
+  errno = 0;
+  auto result = (::execve)(a0, a1, a2);
   store_host_errno();
   return forward<int>(result);
 }
@@ -270,6 +308,13 @@ int f_fork() {
 int f_fsync(int a0) {
   errno = 0;
   auto result = (::fsync)(a0);
+  store_host_errno();
+  return forward<int>(result);
+}
+
+int f_ftok(const char * a0, int a1) {
+  errno = 0;
+  auto result = (::ftok)(a0, a1);
   store_host_errno();
   return forward<int>(result);
 }
@@ -321,6 +366,13 @@ unsigned int f_getgid() {
   return forward<unsigned int>(result);
 }
 
+int f_getgrgid_r(unsigned int a0, struct group * a1, char * a2, unsigned long a3, struct group ** a4) {
+  errno = 0;
+  auto result = (::getgrgid_r)(a0, a1, a2, a3, a4);
+  store_host_errno();
+  return forward<int>(result);
+}
+
 int f_gethostname(char * a0, unsigned long a1) {
   errno = 0;
   auto result = (::gethostname)(a0, a1);
@@ -354,6 +406,20 @@ int f_getpriority(int a0, unsigned int a1) {
   auto result = (::getpriority)(a0, a1);
   store_host_errno();
   return forward<int>(result);
+}
+
+struct servent * f_getservbyname(const char * a0, const char * a1) {
+  errno = 0;
+  auto result = (::getservbyname)(a0, a1);
+  store_host_errno();
+  return forward<struct servent *>(result);
+}
+
+struct servent * f_getservbyport(int a0, const char * a1) {
+  errno = 0;
+  auto result = (::getservbyport)(a0, a1);
+  store_host_errno();
+  return forward<struct servent *>(result);
 }
 
 unsigned int f_getuid() {
@@ -454,6 +520,20 @@ struct tm * f_localtime_r(const long * a0, struct tm * a1) {
   return forward<struct tm *>(result);
 }
 
+unsigned long f_mbstowcs(wchar_t * a0, const char * a1, unsigned long a2) {
+  errno = 0;
+  auto result = (::mbstowcs)(a0, a1, a2);
+  store_host_errno();
+  return forward<unsigned long>(result);
+}
+
+int f_mbtowc(wchar_t * a0, const char * a1, unsigned long a2) {
+  errno = 0;
+  auto result = (::mbtowc)(a0, a1, a2);
+  store_host_errno();
+  return forward<int>(result);
+}
+
 int f_mkdir(const char * a0, unsigned short a1) {
   errno = 0;
   auto result = (::mkdir)(a0, static_cast<unsigned int>(a1));
@@ -480,6 +560,13 @@ long f_mktime(struct tm * a0) {
   auto result = (::mktime)(a0);
   store_host_errno();
   return forward<long>(result);
+}
+
+int f_pause() {
+  errno = 0;
+  auto result = (::pause)();
+  store_host_errno();
+  return forward<int>(result);
 }
 
 int f_pipe(int * a0) {
@@ -509,6 +596,13 @@ int f_printf(const char * a0, ...) {
 int f_putchar(int a0) {
   errno = 0;
   auto result = (::putchar)(a0);
+  store_host_errno();
+  return forward<int>(result);
+}
+
+int f_putenv(char * a0) {
+  errno = 0;
+  auto result = (::putenv)(a0);
   store_host_errno();
   return forward<int>(result);
 }
@@ -604,6 +698,20 @@ int f_sem_unlink(const char * a0) {
   return forward<int>(result);
 }
 
+int f_semget(int a0, int a1, int a2) {
+  errno = 0;
+  auto result = (::semget)(a0, a1, a2);
+  store_host_errno();
+  return forward<int>(result);
+}
+
+int f_semop(int a0, struct sembuf * a1, unsigned long a2) {
+  errno = 0;
+  auto result = (::semop)(a0, a1, a2);
+  store_host_errno();
+  return forward<int>(result);
+}
+
 int f_setenv(const char * a0, const char * a1, int a2) {
   errno = 0;
   auto result = (::setenv)(a0, a1, a2);
@@ -625,13 +733,6 @@ int f_setgroups(int a0, const unsigned int * a1) {
   return forward<int>(result);
 }
 
-char * f_setlocale(int a0, const char * a1) {
-  errno = 0;
-  auto result = (::setlocale)(locale_to_host(a0, -1), a1);
-  store_host_errno();
-  return forward<char *>(result);
-}
-
 int f_setpriority(int a0, unsigned int a1, int a2) {
   errno = 0;
   auto result = (::setpriority)(a0, a1, a2);
@@ -649,6 +750,27 @@ int f_setsid() {
 int f_setuid(unsigned int a0) {
   errno = 0;
   auto result = (::setuid)(a0);
+  store_host_errno();
+  return forward<int>(result);
+}
+
+void * f_shmat(int a0, const void * a1, int a2) {
+  errno = 0;
+  auto result = (::shmat)(a0, a1, a2);
+  store_host_errno();
+  return forward<void *>(result);
+}
+
+int f_shmdt(const void * a0) {
+  errno = 0;
+  auto result = (::shmdt)(a0);
+  store_host_errno();
+  return forward<int>(result);
+}
+
+int f_shmget(int a0, unsigned long a1, int a2) {
+  errno = 0;
+  auto result = (::shmget)(a0, a1, a2);
   store_host_errno();
   return forward<int>(result);
 }
@@ -700,6 +822,12 @@ void f_srand(unsigned int a0) {
   store_host_errno();
 }
 
+void f_srandom(unsigned int a0) {
+  errno = 0;
+  (::srandom)(a0);
+  store_host_errno();
+}
+
 int f_sscanf(const char * a0, const char * a1, ...) {
   va_list ap;
   va_start(ap, a1);
@@ -727,6 +855,13 @@ char * f_strchr(const char * a0, int a1) {
 
 int f_strcmp(const char * a0, const char * a1) {
   auto result = (::strcmp)(a0, a1);
+  return forward<int>(result);
+}
+
+int f_strcoll(const char * a0, const char * a1) {
+  errno = 0;
+  auto result = (::strcoll)(a0, a1);
+  store_host_errno();
   return forward<int>(result);
 }
 
@@ -806,6 +941,13 @@ char * f_strpbrk(const char * a0, const char * a1) {
   return forward<char *>(result);
 }
 
+char * f_strptime(const char * a0, const char * a1, struct tm * a2) {
+  errno = 0;
+  auto result = (::strptime)(a0, a1, a2);
+  store_host_errno();
+  return forward<char *>(result);
+}
+
 char * f_strrchr(const char * a0, int a1) {
   auto result = (::strrchr)(a0, a1);
   return forward<char *>(result);
@@ -844,6 +986,11 @@ float f_strtof(const char * a0, char ** a1) {
 
 char * f_strtok(char * a0, const char * a1) {
   auto result = (::strtok)(a0, a1);
+  return forward<char *>(result);
+}
+
+char * f_strtok_r(char * a0, const char * a1, char ** a2) {
+  auto result = (::strtok_r)(a0, a1, a2);
   return forward<char *>(result);
 }
 
@@ -899,13 +1046,6 @@ int f_symlink(const char * a0, const char * a1) {
   return forward<int>(result);
 }
 
-int f_system(const char * a0) {
-  errno = 0;
-  auto result = (::system)(a0);
-  store_host_errno();
-  return forward<int>(result);
-}
-
 long f_time(long * a0) {
   errno = 0;
   auto result = (::time)(a0);
@@ -918,6 +1058,13 @@ int f_truncate(const char * a0, long a1) {
   auto result = (::truncate)(a0, a1);
   store_host_errno();
   return forward<int>(result);
+}
+
+char * f_ttyname(int a0) {
+  errno = 0;
+  auto result = (::ttyname)(a0);
+  store_host_errno();
+  return forward<char *>(result);
 }
 
 int f_ttyname_r(int a0, char * a1, unsigned long a2) {
@@ -948,9 +1095,23 @@ void * f_valloc(unsigned long a0) {
   return forward<void *>(result);
 }
 
+int f_vasprintf(char ** a0, const char * a1, va_list a2) {
+  errno = 0;
+  auto result = (::vasprintf)(a0, a1, a2);
+  store_host_errno();
+  return forward<int>(result);
+}
+
 int f_vsnprintf(char * a0, unsigned long a1, const char * a2, va_list a3) {
   errno = 0;
   auto result = (::vsnprintf)(a0, a1, a2, a3);
+  store_host_errno();
+  return forward<int>(result);
+}
+
+int f_vsprintf(char * a0, const char * a1, va_list a2) {
+  errno = 0;
+  auto result = (::vsprintf)(a0, a1, a2);
   store_host_errno();
   return forward<int>(result);
 }
@@ -962,15 +1123,13 @@ int f_vsscanf(const char * a0, const char * a1, va_list a2) {
   return forward<int>(result);
 }
 
-int f_waitpid(int a0, int * a1, int a2) {
-  errno = 0;
-  auto result = (::waitpid)(a0, a1, wait_to_host(a2));
-  store_host_errno();
+int f_wcscmp(const wchar_t * a0, const wchar_t * a1) {
+  auto result = (::wcscmp)(a0, a1);
   return forward<int>(result);
 }
 
-int f_wcscmp(const wchar_t * a0, const wchar_t * a1) {
-  auto result = (::wcscmp)(a0, a1);
+int f_wcscoll(const wchar_t * a0, const wchar_t * a1) {
+  auto result = (::wcscoll)(a0, a1);
   return forward<int>(result);
 }
 
@@ -986,6 +1145,11 @@ unsigned long f_wcslen(const wchar_t * a0) {
 
 wchar_t * f_wcsncpy(wchar_t * a0, const wchar_t * a1, unsigned long a2) {
   auto result = (::wcsncpy)(a0, a1, a2);
+  return forward<wchar_t *>(result);
+}
+
+wchar_t * f_wcsrchr(const wchar_t * a0, wchar_t a1) {
+  auto result = (::wcsrchr)(a0, a1);
   return forward<wchar_t *>(result);
 }
 
@@ -1024,6 +1188,13 @@ long long f_wcstoll(const wchar_t * a0, wchar_t ** a1, int a2) {
   return forward<long long>(result);
 }
 
+unsigned long f_wcstombs(char * a0, const wchar_t * a1, unsigned long a2) {
+  errno = 0;
+  auto result = (::wcstombs)(a0, a1, a2);
+  store_host_errno();
+  return forward<unsigned long>(result);
+}
+
 unsigned long f_wcstoul(const wchar_t * a0, wchar_t ** a1, int a2) {
   errno = 0;
   auto result = (::wcstoul)(a0, a1, a2);
@@ -1038,6 +1209,13 @@ unsigned long long f_wcstoull(const wchar_t * a0, wchar_t ** a1, int a2) {
   return forward<unsigned long long>(result);
 }
 
+int f_wctomb(char * a0, wchar_t a1) {
+  errno = 0;
+  auto result = (::wctomb)(a0, a1);
+  store_host_errno();
+  return forward<int>(result);
+}
+
 wchar_t * f_wmemchr(const wchar_t * a0, wchar_t a1, unsigned long a2) {
   auto result = (::wmemchr)(a0, a1, a2);
   return forward<wchar_t *>(result);
@@ -1046,6 +1224,11 @@ wchar_t * f_wmemchr(const wchar_t * a0, wchar_t a1, unsigned long a2) {
 int f_wmemcmp(const wchar_t * a0, const wchar_t * a1, unsigned long a2) {
   auto result = (::wmemcmp)(a0, a1, a2);
   return forward<int>(result);
+}
+
+wchar_t * f_wmemset(wchar_t * a0, wchar_t a1, unsigned long a2) {
+  auto result = (::wmemset)(a0, a1, a2);
+  return forward<wchar_t *>(result);
 }
 
 }  // namespace
@@ -1071,14 +1254,18 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_clock", &f_clock);
   define(library, "_clock_gettime", &f_clock_gettime);
   define(library, "_confstr", &f_confstr);
+  define(library, "_ctime", &f_ctime);
   define(library, "_difftime", &f_difftime);
   define(library, "_dup2", &f_dup2);
+  define(library, "_execv", &f_execv);
+  define(library, "_execve", &f_execve);
   define(library, "_execvp", &f_execvp);
   define(library, "_fchmod", &f_fchmod);
   define(library, "_fchown", &f_fchown);
   define(library, "_flock", &f_flock);
   define(library, "_fork", &f_fork);
   define(library, "_fsync", &f_fsync);
+  define(library, "_ftok", &f_ftok);
   define(library, "_ftruncate", &f_ftruncate);
   define(library, "_gai_strerror", &f_gai_strerror);
   define(library, "_getcwd", &f_getcwd);
@@ -1086,11 +1273,14 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_getenv", &f_getenv);
   define(library, "_geteuid", &f_geteuid);
   define(library, "_getgid", &f_getgid);
+  define(library, "_getgrgid_r", &f_getgrgid_r);
   define(library, "_gethostname", &f_gethostname);
   define(library, "_getpagesize", &f_getpagesize);
   define(library, "_getpid", &f_getpid);
   define(library, "_getppid", &f_getppid);
   define(library, "_getpriority", &f_getpriority);
+  define(library, "_getservbyname", &f_getservbyname);
+  define(library, "_getservbyport", &f_getservbyport);
   define(library, "_getuid", &f_getuid);
   define(library, "_gmtime", &f_gmtime);
   define(library, "_gmtime_r", &f_gmtime_r);
@@ -1107,14 +1297,18 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_listen", &f_listen);
   define(library, "_localtime", &f_localtime);
   define(library, "_localtime_r", &f_localtime_r);
+  define(library, "_mbstowcs", &f_mbstowcs);
+  define(library, "_mbtowc", &f_mbtowc);
   define(library, "_mkdir", &f_mkdir);
   define(library, "_mkdtemp", &f_mkdtemp);
   define(library, "_mkstemp", &f_mkstemp);
   define(library, "_mktime", &f_mktime);
+  define(library, "_pause", &f_pause);
   define(library, "_pipe", &f_pipe);
   define(library, "_pread", &f_pread);
   define(library, "_printf", &f_printf);
   define(library, "_putchar", &f_putchar);
+  define(library, "_putenv", &f_putenv);
   define(library, "_puts", &f_puts);
   define(library, "_pwrite", &f_pwrite);
   define(library, "_raise", &f_raise);
@@ -1128,24 +1322,30 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_rename", &f_rename);
   define(library, "_rmdir", &f_rmdir);
   define(library, "_sem_unlink", &f_sem_unlink);
+  define(library, "_semget", &f_semget);
+  define(library, "_semop", &f_semop);
   define(library, "_setenv", &f_setenv);
   define(library, "_setgid", &f_setgid);
   define(library, "_setgroups", &f_setgroups);
-  define(library, "_setlocale", &f_setlocale);
   define(library, "_setpriority", &f_setpriority);
   define(library, "_setsid", &f_setsid);
   define(library, "_setuid", &f_setuid);
+  define(library, "_shmat", &f_shmat);
+  define(library, "_shmdt", &f_shmdt);
+  define(library, "_shmget", &f_shmget);
   define(library, "_shutdown", &f_shutdown);
   define(library, "_snprintf", &f_snprintf);
   define(library, "_socket", &f_socket);
   define(library, "_socketpair", &f_socketpair);
   define(library, "_sprintf", &f_sprintf);
   define(library, "_srand", &f_srand);
+  define(library, "_srandom", &f_srandom);
   define(library, "_sscanf", &f_sscanf);
   define(library, "_strcasecmp", &f_strcasecmp);
   define(library, "_strcat", &f_strcat);
   define(library, "_strchr", &f_strchr);
   define(library, "_strcmp", &f_strcmp);
+  define(library, "_strcoll", &f_strcoll);
   define(library, "_strcpy", &f_strcpy);
   define(library, "_strcspn", &f_strcspn);
   define(library, "_strdup", &f_strdup);
@@ -1160,6 +1360,7 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_strndup", &f_strndup);
   define(library, "_strnlen", &f_strnlen);
   define(library, "_strpbrk", &f_strpbrk);
+  define(library, "_strptime", &f_strptime);
   define(library, "_strrchr", &f_strrchr);
   define(library, "_strsignal", &f_strsignal);
   define(library, "_strspn", &f_strspn);
@@ -1167,6 +1368,7 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_strtod", &f_strtod);
   define(library, "_strtof", &f_strtof);
   define(library, "_strtok", &f_strtok);
+  define(library, "_strtok_r", &f_strtok_r);
   define(library, "_strtol", &f_strtol);
   define(library, "_strtold", &f_strtold);
   define(library, "_strtoll", &f_strtoll);
@@ -1174,29 +1376,36 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_strtoull", &f_strtoull);
   define(library, "_swprintf", &f_swprintf);
   define(library, "_symlink", &f_symlink);
-  define(library, "_system", &f_system);
   define(library, "_time", &f_time);
+  define(library, "_timezone", &::timezone);
   define(library, "_truncate", &f_truncate);
+  define(library, "_ttyname", &f_ttyname);
   define(library, "_ttyname_r", &f_ttyname_r);
   define(library, "_unlink", &f_unlink);
   define(library, "_unsetenv", &f_unsetenv);
   define(library, "_valloc", &f_valloc);
+  define(library, "_vasprintf", &f_vasprintf);
   define(library, "_vsnprintf", &f_vsnprintf);
+  define(library, "_vsprintf", &f_vsprintf);
   define(library, "_vsscanf", &f_vsscanf);
-  define(library, "_waitpid", &f_waitpid);
   define(library, "_wcscmp", &f_wcscmp);
+  define(library, "_wcscoll", &f_wcscoll);
   define(library, "_wcscpy", &f_wcscpy);
   define(library, "_wcslen", &f_wcslen);
   define(library, "_wcsncpy", &f_wcsncpy);
+  define(library, "_wcsrchr", &f_wcsrchr);
   define(library, "_wcstod", &f_wcstod);
   define(library, "_wcstof", &f_wcstof);
   define(library, "_wcstol", &f_wcstol);
   define(library, "_wcstold", &f_wcstold);
   define(library, "_wcstoll", &f_wcstoll);
+  define(library, "_wcstombs", &f_wcstombs);
   define(library, "_wcstoul", &f_wcstoul);
   define(library, "_wcstoull", &f_wcstoull);
+  define(library, "_wctomb", &f_wctomb);
   define(library, "_wmemchr", &f_wmemchr);
   define(library, "_wmemcmp", &f_wmemcmp);
+  define(library, "_wmemset", &f_wmemset);
 }
 
 }  // namespace nightcap::darwin::generated

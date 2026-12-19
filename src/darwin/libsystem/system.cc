@@ -9,6 +9,7 @@
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -94,6 +95,18 @@ int darwin_getpwuid_r(unsigned uid, abi::passwd* out, char* buffer, std::size_t 
     return 0;
 }
 
+int darwin_getpwnam_r(const char* name, abi::passwd* out, char* buffer, std::size_t size, abi::passwd** found) {
+    ::passwd host{};
+    ::passwd* entry = nullptr;
+    const int error = ::getpwnam_r(name, &host, buffer, size, &entry);
+    *found = nullptr;
+    if (error != 0) return to_darwin_errno(error);
+    if (entry == nullptr) return 0;
+    to_darwin(host, *out);
+    *found = out;
+    return 0;
+}
+
 abi::passwd* darwin_getpwuid(unsigned uid) {
     thread_local abi::passwd entry{};
     thread_local std::vector<char> buffer(1024);
@@ -109,15 +122,7 @@ abi::passwd* darwin_getpwuid(unsigned uid) {
     }
 }
 
-int darwin_getrusage(int who, abi::rusage* out) {
-    if (who != RUSAGE_SELF && who != RUSAGE_CHILDREN) return darwin_error(abi::DARWIN_EINVAL);
-    if (out == nullptr) return darwin_error(abi::DARWIN_EFAULT);
-    ::rusage host{};
-    errno = 0;
-    if (::getrusage(who, &host) != 0) {
-        store_host_errno();
-        return -1;
-    }
+void to_darwin(const ::rusage& host, abi::rusage* out) {
     out->ru_utime = to_darwin(host.ru_utime);
     out->ru_stime = to_darwin(host.ru_stime);
     out->ru_maxrss = host.ru_maxrss * 1024;
@@ -134,7 +139,57 @@ int darwin_getrusage(int who, abi::rusage* out) {
     out->ru_nsignals = host.ru_nsignals;
     out->ru_nvcsw = host.ru_nvcsw;
     out->ru_nivcsw = host.ru_nivcsw;
+}
+
+int darwin_getrusage(int who, abi::rusage* out) {
+    if (who != RUSAGE_SELF && who != RUSAGE_CHILDREN) return darwin_error(abi::DARWIN_EINVAL);
+    if (out == nullptr) return darwin_error(abi::DARWIN_EFAULT);
+    ::rusage host{};
+    errno = 0;
+    if (::getrusage(who, &host) != 0) {
+        store_host_errno();
+        return -1;
+    }
+    to_darwin(host, out);
     return 0;
+}
+
+// Same encoding on both; only the signal numbers inside differ. Darwin marks
+// a continued child as stopped by SIGCONT.
+int status_to_darwin(int status) {
+    if (WIFEXITED(status)) return status & 0xff00;
+    if (WIFSIGNALED(status)) {
+        const int sig = generated::signal_to_darwin(WTERMSIG(status), WTERMSIG(status));
+        return sig | (WCOREDUMP(status) ? 0x80 : 0);
+    }
+    if (WIFSTOPPED(status)) return generated::signal_to_darwin(WSTOPSIG(status), WSTOPSIG(status)) << 8 | 0x7f;
+    if (WIFCONTINUED(status)) return abi::DARWIN_SIGCONT << 8 | 0x7f;
+    return status;
+}
+
+int darwin_wait4(pid_t pid, int* status, int options, abi::rusage* usage) {
+    ::rusage host{};
+    int host_status = 0;
+    errno = 0;
+    const pid_t result = ::wait4(pid, &host_status, generated::wait_to_host(options), usage ? &host : nullptr);
+    if (result < 0) {
+        store_host_errno();
+        return -1;
+    }
+    if (result > 0) {
+        if (status != nullptr) *status = status_to_darwin(host_status);
+        if (usage != nullptr) to_darwin(host, usage);
+    }
+    return result;
+}
+
+int darwin_waitpid(pid_t pid, int* status, int options) { return darwin_wait4(pid, status, options, nullptr); }
+
+int darwin_system(const char* command) {
+    errno = 0;
+    const int result = ::system(command);
+    if (result == -1) store_host_errno();
+    return command == nullptr || result == -1 ? result : status_to_darwin(result);
 }
 
 // struct timezone has the same layout on both.
@@ -213,6 +268,10 @@ void register_system(loader::HostLibrary& library) {
     define(library, "_uname", &darwin_uname);
     define(library, "_getpwuid", &darwin_getpwuid);
     define(library, "_getpwuid_r", &darwin_getpwuid_r);
+    define(library, "_getpwnam_r", &darwin_getpwnam_r);
+    define(library, "_wait4", &darwin_wait4);
+    define(library, "_waitpid", &darwin_waitpid);
+    define(library, "_system", &darwin_system);
     define(library, "_getrusage", &darwin_getrusage);
     define(library, "_gettimeofday", &darwin_gettimeofday);
     define(library, "_mach_absolute_time", &mach_absolute_time);
