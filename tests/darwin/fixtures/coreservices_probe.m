@@ -120,6 +120,28 @@ int probe_mime_video_is_movie(void) {
     return mime_conforms("video/mp4", "public.movie") && !mime_conforms("video/mp4", "public.image");
 }
 
+static int url_type_conforms(const char* path, const char* parent) {
+    CFStringRef text = CFStringCreateWithCString(0, path, 0x08000100);
+    CFStringRef key = CFStringCreateWithCString(0, "NSURLContentTypeKey", 0x08000100);
+    void* url = ((void* (*)(void*, void*, CFStringRef))objc_msgSend)(objc_getClass("NSURL"),
+                                                                    sel_registerName("fileURLWithPath:"), text);
+    void* type = 0;
+    signed char found = ((signed char (*)(void*, void*, void**, CFStringRef, void**))objc_msgSend)(
+        url, sel_registerName("getResourceValue:forKey:error:"), &type, key, 0);
+    void* parent_type = uttype_with("typeWithIdentifier:", parent);
+    int result = found && type != 0 && parent_type != 0 &&
+                 ((signed char (*)(void*, void*, void*))objc_msgSend)(type, sel_registerName("conformsToType:"),
+                                                                      parent_type) != 0;
+    CFRelease(key);
+    CFRelease(text);
+    return result;
+}
+
+int probe_url_content_type_is_a_uttype(void) {
+    return url_type_conforms("/nonexistent/x.PNG", "public.image") &&
+           !url_type_conforms("/nonexistent/x.png", "public.movie") && url_type_conforms("/", "public.folder");
+}
+
 static int is_dynamic(void* type) {
     return type != 0 && ((signed char (*)(void*, void*))objc_msgSend)(type, sel_registerName("isDynamic")) != 0;
 }

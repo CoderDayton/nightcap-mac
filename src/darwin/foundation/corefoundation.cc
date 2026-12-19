@@ -653,8 +653,8 @@ loader::HostLibrary make_corefoundation() {
              {"_kCFRunLoopDefaultMode", "kCFRunLoopDefaultMode"},
              {"_NSRunLoopCommonModes", "kCFRunLoopCommonModes"},
              {"_NSLocaleCountryCode", "kCFLocaleCountryCodeKey"},
-             {"_NSURLVolumeAvailableCapacityForImportantUsageKey",
-              "NSURLVolumeAvailableCapacityForImportantUsageKey"}}) {
+             {"_NSURLVolumeAvailableCapacityForImportantUsageKey", "NSURLVolumeAvailableCapacityForImportantUsageKey"},
+             {"_NSURLContentTypeKey", "NSURLContentTypeKey"}}) {
         cf_constants()[symbol] = constant_string(text);
     }
     for (auto& [symbol, object] : cf_constants()) define(library, symbol, &object);

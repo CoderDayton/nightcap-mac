@@ -544,13 +544,29 @@ bool url_reachable(Id self, Sel, Id* error) {
 bool url_start_access(Id, Sel) { return true; }
 void url_stop_access(Id, Sel) {}
 
+// NSURLContentTypeKey: the UTType for the file's extension, public.folder for directories.
+Id content_type_of(const std::string& path) {
+    Class type = objc::class_named("UTType");
+    if (type == nullptr) return nullptr;
+    if (is_directory_path(path)) return cmsg(type, "typeWithIdentifier:", constant_string("public.folder"));
+    const std::string extension = std::filesystem::path(path).extension().string();
+    if (extension.size() < 2) return cmsg(type, "typeWithIdentifier:", constant_string("public.data"));
+    return cmsg(type, "typeWithFilenameExtension:", string_utf8(extension.substr(1)));
+}
+
 Id url_resource_values(Id self, Sel, Id keys, Id* error) {
     if (error != nullptr) *error = nullptr;
     std::vector<std::pair<Id, Id>> entries;
     struct statvfs fs{};
-    const bool ok = statvfs(percent_decode(absolute_parts(self).path).c_str(), &fs) == 0;
-    if (const auto* list = array_items(keys); list != nullptr && ok) {
+    const std::string path = percent_decode(absolute_parts(self).path);
+    const bool ok = statvfs(path.c_str(), &fs) == 0;
+    if (const auto* list = array_items(keys); list != nullptr) {
         for (Id key : *list) {
+            if (utf8_of(key) == "NSURLContentTypeKey") {
+                if (Id type = content_type_of(path)) entries.emplace_back(key, type);
+                continue;
+            }
+            if (!ok) continue;
             entries.emplace_back(
                 key, number_integer(static_cast<std::int64_t>(fs.f_bavail) * static_cast<std::int64_t>(fs.f_frsize)));
         }
