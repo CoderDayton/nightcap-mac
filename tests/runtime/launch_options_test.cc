@@ -128,5 +128,28 @@ TEST(LaunchOptionsTest, NewGamescopeGoesBeforeTheCommand) {
               (Words{"gamemoderun", "gamescope", "-f", "--", "%command%"}));
 }
 
+TEST(LaunchOptionsTest, WaylandCursorsStartAtGamescope3173) {
+    EXPECT_TRUE(GamescopeShowsWaylandCursors(
+        "[gamescope] [\x1b[0;34mInfo\x1b[0m]  \x1b[0;37mconsole:\x1b[0m gamescope version 3.17.3 (gcc 16.2.1)\n"));
+    EXPECT_TRUE(GamescopeShowsWaylandCursors("gamescope version 3.18.0"));
+    EXPECT_TRUE(GamescopeShowsWaylandCursors("gamescope version 4.0.0-1-gabc"));
+    EXPECT_FALSE(GamescopeShowsWaylandCursors("gamescope version 3.17.1 (gcc 15.2.1)"));
+    EXPECT_FALSE(GamescopeShowsWaylandCursors("gamescope version 3.16.20"));
+    EXPECT_FALSE(GamescopeShowsWaylandCursors("gamescope version 3.17"));
+    EXPECT_FALSE(GamescopeShowsWaylandCursors(""));
+}
+
+TEST(LaunchOptionsTest, WaylandCursorFlagsGoInGamescopesOptionsOnce) {
+    EXPECT_EQ(WithGamescopeWaylandCursor(Words{"gamescope", "-f", "--", "%command%"}),
+              (Words{"gamescope", "--expose-wayland", "--force-grab-cursor", "-f", "--", "%command%"}));
+    EXPECT_EQ(WithGamescopeWaylandCursor(Words{"gamemoderun", "/usr/bin/gamescope", "--expose-wayland", "--"}),
+              (Words{"gamemoderun", "/usr/bin/gamescope", "--force-grab-cursor", "--expose-wayland", "--"}));
+    const Words both{"gamescope", "--force-grab-cursor", "--expose-wayland", "--"};
+    EXPECT_EQ(WithGamescopeWaylandCursor(both), both);
+    EXPECT_EQ(WithGamescopeWaylandCursor(Words{"prime-run"}), (Words{"prime-run"}));
+    EXPECT_EQ(GamescopeProgram(Words{"gamemoderun", "/usr/bin/gamescope", "--"}), "/usr/bin/gamescope");
+    EXPECT_EQ(GamescopeProgram(Words{"prime-run"}), "");
+}
+
 }
 }

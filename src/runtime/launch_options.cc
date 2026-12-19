@@ -381,4 +381,44 @@ std::vector<std::string> WithGamescope(std::span<const std::string> wrapper,
     return words;
 }
 
+std::string GamescopeProgram(std::span<const std::string> wrapper) {
+    const auto found = GamescopeWords(wrapper);
+    return found ? wrapper[found->first] : std::string();
+}
+
+bool GamescopeShowsWaylandCursors(std::string_view version_output) {
+    constexpr std::string_view kLabel = "gamescope version ";
+    const std::size_t label = version_output.find(kLabel);
+    if (label == std::string_view::npos) return false;
+    const char* at = version_output.data() + label + kLabel.size();
+    const char* const end = version_output.data() + version_output.size();
+    int parts[3] = {0, 0, 0};
+    for (int i = 0; i < 3; ++i) {
+        const auto [next, error] = std::from_chars(at, end, parts[i]);
+        if (error != std::errc()) return false;
+        at = next;
+        if (i < 2) {
+            if (at == end || *at != '.') return false;
+            ++at;
+        }
+    }
+    constexpr int kFirst[3] = {3, 17, 3};
+    for (int i = 0; i < 3; ++i) {
+        if (parts[i] != kFirst[i]) return parts[i] > kFirst[i];
+    }
+    return true;
+}
+
+std::vector<std::string> WithGamescopeWaylandCursor(std::span<const std::string> wrapper) {
+    std::vector<std::string> words(wrapper.begin(), wrapper.end());
+    const auto found = GamescopeWords(wrapper);
+    if (!found) return words;
+    const auto options = wrapper.subspan(found->first + 1, found->second - found->first - 1);
+    auto at = words.begin() + static_cast<std::ptrdiff_t>(found->first + 1);
+    for (const char* flag : {"--force-grab-cursor", "--expose-wayland"}) {
+        if (std::ranges::find(options, flag) == options.end()) at = words.insert(at, flag);
+    }
+    return words;
+}
+
 }
