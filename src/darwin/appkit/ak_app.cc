@@ -846,6 +846,8 @@ void define_app() {
     event.ivar("_impl")
         .method("dealloc", ak_dealloc)
         .method("description", event_description)
+        .method(
+            "copyWithZone:", +[](Id self, Sel, void*) { return objc::retain(self); })
         .method("pressure", event_pressure)
         .cmethod("mouseLocation", mouse_location_class)
         .cmethod(

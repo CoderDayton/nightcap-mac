@@ -28,6 +28,38 @@ Id g_languages_key = nullptr;
 Id g_layout_key = nullptr;
 Id g_changed_notification = nullptr;
 
+struct HIRect {
+    double x, y, width, height;
+};
+
+objc::Class shape_class() {
+    static objc::Class cls = fnd::Builder("NCHIShape", &objc::g_nsobject_class)
+                                 .ivar("_impl")
+                                 .method(
+                                     "dealloc",
+                                     +[](Id self, objc::Sel) {
+                                         delete fnd::state<HIRect>(self);
+                                         fnd::state_slot(self) = nullptr;
+                                         objc::instance_dispose(self);
+                                     })
+                                 .finish();
+    return cls;
+}
+
+// Mac window chrome is never drawn here: frames and widgets draw nothing, and every window region is its
+// content rect.
+std::int32_t draw_window_frame(const HIRect* content, const void*, void*, std::uint32_t, HIRect* title) {
+    if (title != nullptr) *title = content != nullptr ? HIRect{content->x, content->y, content->width, 0} : HIRect{};
+    return 0;
+}
+std::int32_t draw_title_bar_widget(const HIRect*, const void*, void*, std::uint32_t) { return 0; }
+std::int32_t get_window_shape(const HIRect* content, const void*, std::uint16_t, Id* shape) {
+    if (content == nullptr || shape == nullptr) return -50;
+    *shape = fnd::make_instance(shape_class());
+    fnd::state_slot(*shape) = new HIRect(*content);
+    return 0;
+}
+
 // An input source is a dictionary of its properties.
 Id copy_input_source() {
     static const Id languages = objc::retain(fnd::array_from({fnd::constant_string("en")}));
@@ -56,6 +88,14 @@ std::int32_t kb_get_layout_type(std::int16_t keyboard_type) {
 
 }  // namespace
 
+bool hi_shape_bounds(const void* shape, double bounds[4]) {
+    Id object = static_cast<Id>(const_cast<void*>(shape));
+    if (object == nullptr || objc::class_of(object) != shape_class()) return false;
+    const HIRect& rect = *fnd::state<HIRect>(object);
+    bounds[0] = rect.x, bounds[1] = rect.y, bounds[2] = rect.width, bounds[3] = rect.height;
+    return true;
+}
+
 loader::HostLibrary make_carbon() {
     ensure_foundation_defined();
     g_languages_key = fnd::constant_string("TISPropertyInputSourceLanguages");
@@ -72,6 +112,9 @@ loader::HostLibrary make_carbon() {
     define(library, "_LMGetKbdType", &lm_get_kbd_type);
     define(library, "_LMGetKbdLast", &lm_get_kbd_last);
     define(library, "_KBGetLayoutType", &kb_get_layout_type);
+    define(library, "_HIThemeDrawWindowFrame", &draw_window_frame);
+    define(library, "_HIThemeDrawTitleBarWidget", &draw_title_bar_widget);
+    define(library, "_HIThemeGetWindowShape", &get_window_shape);
     return library;
 }
 

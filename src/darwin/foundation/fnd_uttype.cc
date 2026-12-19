@@ -59,7 +59,7 @@ std::uint64_t type_hash(Id self, Sel) { return std::hash<std::string>{}(identifi
 
 loader::HostLibrary make_uniformtypeidentifiers() {
     static std::once_flag once;
-    static Id image = nullptr, movie = nullptr;
+    static Id image = nullptr, movie = nullptr, text = nullptr, audio = nullptr;
     std::call_once(once, [] {
         ensure_foundation_defined();
         g_type = Builder("UTType", &objc::g_nsobject_class)
@@ -75,11 +75,15 @@ loader::HostLibrary make_uniformtypeidentifiers() {
                      .finish();
         image = type_named("public.image");
         movie = type_named("public.movie");
+        text = type_named("public.text");
+        audio = type_named("public.audio");
     });
     loader::HostLibrary library{
         "/System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers"};
     define(library, "_UTTypeImage", &image);
     define(library, "_UTTypeMovie", &movie);
+    define(library, "_UTTypeText", &text);
+    define(library, "_UTTypeAudio", &audio);
     define(library, "_OBJC_CLASS_$_UTType", g_type);
     define(library, "_OBJC_METACLASS_$_UTType", g_type->isa);
     return library;

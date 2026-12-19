@@ -13,6 +13,12 @@ namespace {
 
 using testing::probe;
 
+template <typename F>
+F host(const loader::HostLibrary& library, const char* name) {
+    const auto address = library.find(name);
+    return address ? reinterpret_cast<F>(*address) : nullptr;
+}
+
 class DarwinCoreServices : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -81,6 +87,106 @@ TEST_F(DarwinCoreServices, FlushSyncDeliversPendingEventsBeforeReturning) {
 }
 
 TEST_F(DarwinCoreServices, StoppedStreamStaysSilent) { EXPECT_EQ(call("_probe_fsevents_stop_silences_the_stream"), 1); }
+
+TEST_F(DarwinCoreServices, CurrentEventIdAdvancesWithDeliveredEvents) {
+    const auto current = host<std::uint64_t (*)()>(make_coreservices(), "_FSEventsGetCurrentEventId");
+    ASSERT_NE(current, nullptr);
+    const std::uint64_t before = current();
+    ASSERT_EQ(call("_probe_fsevents_flush_sync_delivers_inline"), 1);
+    EXPECT_GT(current(), before);
+}
+
+TEST_F(DarwinCoreServices, CollatorOrdersTextAndKeysAlike) {
+    const loader::HostLibrary services = make_coreservices();
+    const auto locale_from = host<std::int32_t (*)(const char*, void**)>(services, "_LocaleRefFromLocaleString");
+    const auto create =
+        host<std::int32_t (*)(void*, std::uint32_t, std::uint32_t, void**)>(services, "_UCCreateCollator");
+    const auto dispose = host<std::int32_t (*)(void**)>(services, "_UCDisposeCollator");
+    const auto compare = host<std::int32_t (*)(void*, const char16_t*, std::size_t, const char16_t*, std::size_t,
+                                               unsigned char*, std::int32_t*)>(services, "_UCCompareText");
+    const auto key_of =
+        host<std::int32_t (*)(void*, const char16_t*, std::size_t, std::size_t, std::size_t*, std::uint32_t*)>(
+            services, "_UCGetCollationKey");
+    const auto compare_keys =
+        host<std::int32_t (*)(const std::uint32_t*, std::size_t, const std::uint32_t*, std::size_t, unsigned char*,
+                              std::int32_t*)>(services, "_UCCompareCollationKeys");
+
+    void* locale = nullptr;
+    void* again = nullptr;
+    ASSERT_EQ(locale_from("en_US", &locale), 0);
+    ASSERT_EQ(locale_from("en_US", &again), 0);
+    EXPECT_EQ(locale, again);
+
+    void* collator = nullptr;
+    ASSERT_EQ(create(locale, 0, 0, &collator), 0);
+    unsigned char equivalent = 2;
+    std::int32_t order = 2;
+    ASSERT_EQ(compare(collator, u"apple", 5, u"banana", 6, &equivalent, &order), 0);
+    EXPECT_EQ(order, -1);
+    EXPECT_EQ(equivalent, 0);
+
+    std::uint32_t apple[64];
+    std::uint32_t banana[64];
+    std::size_t apple_size = 0;
+    std::size_t banana_size = 0;
+    ASSERT_EQ(key_of(collator, u"apple", 5, 64, &apple_size, apple), 0);
+    ASSERT_EQ(key_of(collator, u"banana", 6, 64, &banana_size, banana), 0);
+    ASSERT_EQ(compare_keys(apple, apple_size, banana, banana_size, &equivalent, &order), 0);
+    EXPECT_EQ(order, -1);
+    std::size_t needed = 0;
+    EXPECT_EQ(key_of(collator, u"apple", 5, 0, &needed, apple), -25340);
+    EXPECT_EQ(needed, apple_size);
+    ASSERT_EQ(dispose(&collator), 0);
+    EXPECT_EQ(collator, nullptr);
+
+    ASSERT_EQ(create(locale, 0, 1u << 3, &collator), 0);
+    ASSERT_EQ(compare(collator, u"ABC", 3, u"abc", 3, &equivalent, &order), 0);
+    EXPECT_EQ(equivalent, 1);
+    EXPECT_EQ(order, 0);
+    ASSERT_EQ(dispose(&collator), 0);
+}
+
+TEST_F(DarwinCoreServices, LaunchServicesAndIconsFindNothing) {
+    const loader::HostLibrary services = make_coreservices();
+    const loader::HostLibrary cf = make_corefoundation();
+    const auto release = host<void (*)(void*)>(cf, "_CFRelease");
+    const auto default_app =
+        host<void* (*)(void*, std::uint32_t, void**)>(services, "_LSCopyDefaultApplicationURLForURL");
+    const auto icon_ref =
+        host<std::int32_t (*)(std::int16_t, std::uint32_t, std::uint32_t, void**)>(services, "_GetIconRef");
+
+    void* error = nullptr;
+    EXPECT_EQ(default_app(nullptr, 0xffffffffu, &error), nullptr);
+    ASSERT_NE(error, nullptr);
+    release(error);
+    void* icon = &error;
+    EXPECT_EQ(icon_ref(0, 0, 0x6672c7f2, &icon), -2581);
+    EXPECT_EQ(icon, nullptr);
+}
+
+TEST_F(DarwinCoreServices, UniformTypesGiveTheirExtensionAndCodes) {
+    const loader::HostLibrary services = make_coreservices();
+    const loader::HostLibrary cf = make_corefoundation();
+    const auto make = host<void* (*)(void*, const char*, std::uint32_t)>(cf, "_CFStringCreateWithCString");
+    const auto get = host<unsigned char (*)(void*, char*, long, std::uint32_t)>(cf, "_CFStringGetCString");
+    const auto release = host<void (*)(void*)>(cf, "_CFRelease");
+    const auto preferred = host<void* (*)(void*, void*)>(services, "_UTTypeCopyPreferredTagWithClass");
+    const auto ostype = host<std::uint32_t (*)(void*)>(services, "_UTGetOSTypeFromString");
+    constexpr std::uint32_t kUtf8 = 0x08000100;
+
+    void* jpeg = make(nullptr, "public.jpeg", kUtf8);
+    void* extension_class = make(nullptr, "public.filename-extension", kUtf8);
+    void* tag = preferred(jpeg, extension_class);
+    ASSERT_NE(tag, nullptr);
+    char buffer[16] = {};
+    ASSERT_TRUE(get(tag, buffer, sizeof buffer, kUtf8));
+    EXPECT_STREQ(buffer, "jpeg");
+    release(tag);
+
+    void* code = make(nullptr, "TEXT", kUtf8);
+    EXPECT_EQ(ostype(code), 0x54455854u);
+    for (void* s : {jpeg, extension_class, code}) release(s);
+}
 
 }  // namespace
 }  // namespace nightcap::darwin

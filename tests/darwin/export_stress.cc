@@ -236,6 +236,7 @@ bool load_runtime(const std::filesystem::path& fixture, nightcap::loader::Linker
     linker->add_host_library(darwin::make_coreservices());
     linker->add_host_library(darwin::make_libbsm());
     linker->add_host_library(darwin::make_libresolv());
+    linker->add_host_library(darwin::make_libiconv());
     darwin::attach_objc(*linker);
     if (const auto loaded = linker->load_executable(fixture); !loaded) {
         std::fprintf(stderr, "export_stress: cannot load %s: %s\n", fixture.c_str(), loaded.error().message.c_str());

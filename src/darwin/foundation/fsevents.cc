@@ -288,6 +288,9 @@ void stream_release(Stream* stream) { release_stream(stream); }
 }  // namespace
 
 void register_fsevents(loader::HostLibrary& library) {
+    define(
+        library, "_FSEventsGetCurrentEventId",
+        +[]() -> std::uint64_t { return g_next_event_id.load(std::memory_order_relaxed) - 1; });
     define(library, "_FSEventStreamCreate", &stream_create);
     define(library, "_FSEventStreamSetDispatchQueue", &stream_set_dispatch_queue);
     define(library, "_FSEventStreamStart", &stream_start);

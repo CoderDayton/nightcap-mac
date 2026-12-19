@@ -49,6 +49,7 @@ add_library(nightcap_darwin STATIC
   libsystem/thread.cc
   libsystem/unix_extras.cc
   libsystem/usr_libs.cc
+  libsystem/libxml2.cc
   mach/ipc.cc
   mach/ipc_exception.cc
   mach/ipc_msg.cc
@@ -90,6 +91,8 @@ add_library(nightcap_darwin STATIC
   foundation/security_x509.cc
   foundation/security_x509.h
   foundation/systemconfiguration.cc
+  foundation/cfnetwork.cc
+  foundation/gss.cc
   foundation/network.cc
   foundation/uti.h
   foundation/fnd_uttype.cc
@@ -128,6 +131,7 @@ add_library(nightcap_darwin STATIC
   appkit/ak_menu.cc
   appkit/ak_misc.cc
   appkit/ak_pasteboard.cc
+  appkit/ak_print.cc
   appkit/ak_nib.cc
   appkit/ak_window.cc
   graphics/coregraphics.cc
@@ -282,12 +286,12 @@ endif()
 # context. Without -fexceptions their locals are not destroyed on the way out.
 set(_unwind_through
   objc/libobjc.cc objc/objc_call.cc objc/objc_class.cc objc/objc_forward.cc objc/objc_object.cc
-  appkit/appkit.cc appkit/carbon.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc appkit/ak_menu.cc appkit/ak_pasteboard.cc
+  appkit/appkit.cc appkit/carbon.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc appkit/ak_menu.cc appkit/ak_pasteboard.cc appkit/ak_print.cc
   graphics/opengl.cc graphics/coregraphics.cc graphics/cg_geometry.cc graphics/cg_context.cc graphics/cg_color.cc coretext/coretext.cc coretext/ct_line.cc coretext/graphics_font.cc graphics/corevideo.cc graphics/metal.cc graphics/quartzcore.cc
   media/coreaudio.cc media/audiounit.cc media/audioconverter.cc media/coremedia.cc media/videotoolbox.cc
   input/iokit.cc input/forcefeedback.cc webkit/webkit.cc
   foundation/security.cc foundation/security_system.cc foundation/security_tls.cc foundation/security_x509.cc
-  foundation/systemconfiguration.cc foundation/network.cc foundation/coreservices.cc foundation/fsevents.cc foundation/fnd_uttype.cc
+  foundation/systemconfiguration.cc foundation/cfnetwork.cc foundation/network.cc foundation/coreservices.cc foundation/fsevents.cc foundation/fnd_uttype.cc
   foundation/fnd_missing.cc foundation/foundation.cc foundation/corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_date_formatter.cc foundation/fnd_kvo.cc foundation/fnd_gamecontroller.cc foundation/fnd_coreml.cc foundation/fnd_capture.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
   foundation/cf_attributed_string.cc foundation/cf_plist.cc foundation/cf_socket.cc foundation/cf_volumes.cc

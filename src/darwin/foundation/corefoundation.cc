@@ -1107,9 +1107,16 @@ Id cf_array_create_mutable(void*, CFIndex, const ArrayCallbacks* callbacks) {
 void cf_array_append(Id array, const void* value) { msg<void>(array, "addObject:", value); }
 bool cf_array_contains(Id array, CFRange range, Id value) {
     if (array == nullptr) return false;
+    // Plain pointers compare with the array's own equal callback, or by address.
+    using Equal = bool (*)(const void*, const void*);
+    Equal raw_equal = nullptr;
+    const bool raw = objc::class_of(array) == g_raw_array_class;
+    if (raw) raw_equal = reinterpret_cast<Equal>(state<RawArray>(array)->callbacks.equal);
     for (CFIndex i = range.location; i < range.location + range.length; ++i) {
         Id item = cf_array_value_at(array, i);
-        if (item == value || (item != nullptr && value != nullptr && cf_equal(item, value))) return true;
+        if (item == value) return true;
+        if (item == nullptr || value == nullptr) continue;
+        if (raw ? raw_equal != nullptr && raw_equal(item, value) : cf_equal(item, value)) return true;
     }
     return false;
 }

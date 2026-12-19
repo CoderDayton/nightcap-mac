@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "ak_print.h"
 #include "foundation/fnd.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
@@ -342,8 +343,10 @@ std::int32_t pasteboard_resolve_promises(Id self) {
 struct Rect {
     double x, y, width, height;
 };
-Rect* hi_shape_get_bounds(Id, Rect* out) {
-    if (out != nullptr) *out = {};
+Rect* hi_shape_get_bounds(Id shape, Rect* out) {
+    if (out == nullptr) return out;
+    double bounds[4];
+    *out = hi_shape_bounds(shape, bounds) ? Rect{bounds[0], bounds[1], bounds[2], bounds[3]} : Rect{};
     return out;
 }
 
@@ -372,6 +375,7 @@ loader::HostLibrary make_applicationservices() {
     define(library, "_PasteboardSetPromiseKeeper", &pasteboard_set_promise_keeper);
     define(library, "_PasteboardResolvePromises", &pasteboard_resolve_promises);
     define(library, "_HIShapeGetBounds", &hi_shape_get_bounds);
+    register_printing(library);
     return library;
 }
 

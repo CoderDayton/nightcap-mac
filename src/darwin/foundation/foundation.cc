@@ -376,23 +376,17 @@ loader::HostLibrary make_gamecontroller() {
 }
 
 loader::HostLibrary make_cfnetwork() {
-    return string_constants("CFNetwork",
-                            {"kCFProxyHostNameKey", "kCFProxyPasswordKey", "kCFProxyPortNumberKey", "kCFProxyTypeFTP",
-                             "kCFProxyTypeHTTP", "kCFProxyTypeHTTPS", "kCFProxyTypeKey", "kCFProxyTypeNone",
-                             "kCFProxyTypeSOCKS", "kCFProxyUsernameKey"});
+    loader::HostLibrary library =
+        string_constants("CFNetwork", {"kCFProxyHostNameKey", "kCFProxyPasswordKey", "kCFProxyPortNumberKey",
+                                       "kCFProxyTypeFTP", "kCFProxyTypeHTTP", "kCFProxyTypeHTTPS", "kCFProxyTypeKey",
+                                       "kCFProxyTypeNone", "kCFProxyTypeSOCKS", "kCFProxyUsernameKey"});
+    register_proxy_autoconfig(library);
+    return library;
 }
 
 loader::HostLibrary make_imageio() {
     return string_constants("ImageIO", {},
                             {{"kCGImagePropertyPixelWidth", "PixelWidth"}, {"kCGImagePropertyPixelHeight", "PixelHeight"}});
-}
-
-// Only libfbxsdk imports libxml2, and its calls are unbound stubs, so xmlFree only ever sees null.
-loader::HostLibrary make_libxml2() {
-    static void (*xml_free)(void*) = &std::free;
-    loader::HostLibrary library{"/usr/lib/libxml2.2.dylib"};
-    define(library, "_xmlFree", &xml_free);
-    return library;
 }
 
 loader::HostLibrary make_diskarbitration() {
@@ -416,6 +410,7 @@ loader::HostLibrary make_gss() {
     static OidDesc hostbased_oid{sizeof hostbased, hostbased};
     loader::HostLibrary library = string_constants("GSS", {});
     define(library, "___gss_c_nt_hostbased_service_oid_desc", &hostbased_oid);
+    register_gss(library);
     return library;
 }
 

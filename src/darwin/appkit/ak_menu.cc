@@ -13,6 +13,7 @@
 #include <string>
 
 #include "ak.h"
+#include "ak_print.h"
 
 namespace nightcap::darwin::ak {
 
@@ -368,8 +369,17 @@ void status_item_pop_up(Id, Sel, Id) {}
 void menu_pop_up_context(Class, Sel, Id, Id, Id) {}
 void cell_perform_click(Id, Sel, Rect, Id) {}
 
-// Opaque PM handles: non-null and unique per print info, never dereferenced by the client.
-void* print_info_token(Id self, Sel) { return self; }
+// Each print info owns one PrintCore object of each kind, made on first ask; the client calls PM* on them.
+template <PrintKind kind>
+void* print_info_pm(Id self, Sel) {
+    static constexpr const char* keys[] = {nullptr, "pmSession", "pmPageFormat", "pmPrintSettings"};
+    const char* key = keys[static_cast<int>(kind)];
+    if (Id object = object_prop(self, key)) return object;
+    Id object = new_print_object(kind);
+    set_object_prop(self, key, object);
+    objc::release(object);
+    return object;
+}
 
 Id open_configuration(Class cls, Sel) {
     Id config = msg(cmsg(cls, "alloc"), "init");
@@ -645,9 +655,9 @@ void define_menus() {
     print_info.ivar("_impl")
         .method("dealloc", ak_dealloc)
         .cmethod("sharedPrintInfo", shared)
-        .method("PMPageFormat", print_info_token)
-        .method("PMPrintSession", print_info_token)
-        .method("PMPrintSettings", print_info_token);
+        .method("PMPageFormat", print_info_pm<PrintKind::page_format>)
+        .method("PMPrintSession", print_info_pm<PrintKind::session>)
+        .method("PMPrintSettings", print_info_pm<PrintKind::settings>);
     add_fallback(print_info);
     define_props(print_info, {{"paperSize", 's'},
                               {"orientation", 'i'},

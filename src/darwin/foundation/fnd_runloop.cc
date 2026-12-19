@@ -175,6 +175,7 @@ struct LoopState {
     std::vector<Id> observers;
     // Released only at the start of a turn: a turn in progress may still call them.
     std::vector<Id> retired;
+    int depth = 0;  // runs in progress, nested on the loop's own thread
 };
 
 LoopState& loop_of(Id self) { return *state<LoopState>(self); }
@@ -471,15 +472,19 @@ int run_turns(LoopState& l, double deadline, bool return_after_source) {
         std::vector<Id> timers, sources, retired;
         {
             const std::lock_guard guard(l.lock);
-            std::erase_if(l.timers, [](Id t) {
-                if (timer_of(t).valid) return false;
-                objc::release(t);
-                return true;
-            });
+            // Only the outermost run frees: an outer turn still holds unretained timers and sources.
+            const bool outermost = l.depth <= 1;
+            if (outermost) {
+                std::erase_if(l.timers, [](Id t) {
+                    if (timer_of(t).valid) return false;
+                    objc::release(t);
+                    return true;
+                });
+            }
             timers = l.timers;
             sources = l.sources;
             if constexpr (kHooked) {
-                retired.swap(l.retired);
+                if (outermost) retired.swap(l.retired);
                 // A nested run can drain a source this turn has yet to reach.
                 for (Id source : sources) objc::retain(source);
             }
@@ -558,6 +563,11 @@ int runloop_run(Id loop, double seconds, bool return_after_source) {
     LoopState& l = loop_of(loop);
     const double deadline = now_seconds() + seconds;
     l.stop = false;
+    struct Nest {
+        int& depth;
+        explicit Nest(int& d) : depth(++d) {}
+        ~Nest() { --depth; }
+    } nest(l.depth);
     if (l.hooks.load(std::memory_order_relaxed) == 0) return run_turns<false>(l, deadline, return_after_source);
     notify(l, kEntry);
     return run_turns<true>(l, deadline, return_after_source);

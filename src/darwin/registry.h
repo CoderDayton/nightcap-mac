@@ -61,6 +61,8 @@ void register_cf_property_list(loader::HostLibrary& library);
 void register_cf_attributed_string(loader::HostLibrary& library);
 void register_cf_volumes(loader::HostLibrary& library);
 void register_disk_arbitration(loader::HostLibrary& library);
+void register_proxy_autoconfig(loader::HostLibrary& library);
+void register_gss(loader::HostLibrary& library);
 void register_security_x509(loader::HostLibrary& library);
 void register_security_tls(loader::HostLibrary& library);
 void register_security_system(loader::HostLibrary& library);

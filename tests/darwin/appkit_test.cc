@@ -14,6 +14,7 @@
 
 #include "darwin/objc/objc_runtime.h"
 #include "nightcap/darwin/appkit.h"
+#include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
@@ -816,6 +817,77 @@ TEST_F(DarwinAppKitAlert, WithNoDialogTheFirstButtonIsTaken) {
     set_alert_handler(nullptr);
     EXPECT_EQ(call("_probe_alert_modal"), 1000);
     EXPECT_EQ(asked().size(), 1U);
+}
+
+template <typename F>
+F host(const loader::HostLibrary& library, const char* name) {
+    const auto address = library.find(name);
+    return address ? reinterpret_cast<F>(*address) : nullptr;
+}
+
+TEST_F(DarwinAppKit, PrintInfoHandsOutPrintCoreObjects) {
+    const loader::HostLibrary services = make_applicationservices();
+    const auto session_error = host<std::int32_t (*)(void*)>(services, "_PMSessionError");
+    const auto copies = host<std::int32_t (*)(void*, std::uint32_t*)>(services, "_PMGetCopies");
+    void* session = probe<void* (*)()>(linker_, "_probe_print_session")();
+    ASSERT_NE(session, nullptr);
+    EXPECT_EQ(session_error(session), 0);
+    EXPECT_EQ(probe<void* (*)()>(linker_, "_probe_print_session")(), session);
+    std::uint32_t count = 0;
+    EXPECT_EQ(copies(probe<void* (*)()>(linker_, "_probe_print_settings")(), &count), 0);
+    EXPECT_EQ(count, 1U);
+    EXPECT_EQ(copies(session, &count), -50);
+}
+
+TEST_F(DarwinAppKit, PrintCoreKeepsSettingsAndHasNoPrinters) {
+    const loader::HostLibrary services = make_applicationservices();
+    const loader::HostLibrary cf = make_corefoundation();
+    struct Rect {
+        double top, left, bottom, right;
+    };
+    const auto create = [&](const char* name) {
+        void* object = nullptr;
+        EXPECT_EQ(host<std::int32_t (*)(void**)>(services, name)(&object), 0);
+        return object;
+    };
+    const auto release = host<std::int32_t (*)(void*)>(services, "_PMRelease");
+    void* session = create("_PMCreateSession");
+    void* settings = create("_PMCreatePrintSettings");
+    void* format = create("_PMCreatePageFormat");
+
+    std::uint32_t value = 0;
+    ASSERT_EQ(host<std::int32_t (*)(void*, std::uint32_t, unsigned char)>(services, "_PMSetCopies")(settings, 3, 0), 0);
+    ASSERT_EQ(host<std::int32_t (*)(void*, std::uint32_t*)>(services, "_PMGetCopies")(settings, &value), 0);
+    EXPECT_EQ(value, 3U);
+    ASSERT_EQ(host<std::int32_t (*)(void*, std::uint32_t*)>(services, "_PMGetLastPage")(settings, &value), 0);
+    EXPECT_EQ(value, 0xffffffffU);
+    EXPECT_EQ(host<std::int32_t (*)(void*, std::uint32_t)>(services, "_PMSetDuplex")(settings, 9), -50);
+
+    void* paper = nullptr;
+    double height = 0;
+    ASSERT_EQ(host<std::int32_t (*)(void*, void**)>(services, "_PMGetPageFormatPaper")(format, &paper), 0);
+    ASSERT_EQ(host<std::int32_t (*)(void*, double*)>(services, "_PMPaperGetHeight")(paper, &height), 0);
+    EXPECT_TRUE(height == 842 || height == 792) << height;
+    ASSERT_EQ(host<std::int32_t (*)(void*, std::uint16_t, unsigned char)>(services, "_PMSetOrientation")(format, 2, 0),
+              0);
+    Rect sheet{};
+    ASSERT_EQ(host<std::int32_t (*)(void*, Rect*)>(services, "_PMGetUnadjustedPaperRect")(format, &sheet), 0);
+    EXPECT_EQ(sheet.right - sheet.left, height);
+
+    void* printer = &value;
+    EXPECT_EQ(host<std::int32_t (*)(void*, void**)>(services, "_PMSessionGetCurrentPrinter")(session, &printer),
+              -30872);
+    EXPECT_EQ(printer, nullptr);
+    void* printers = nullptr;
+    ASSERT_EQ(host<std::int32_t (*)(void*, void**)>(services, "_PMServerCreatePrinterList")(nullptr, &printers), 0);
+    ASSERT_NE(printers, nullptr);
+    EXPECT_EQ(host<long (*)(void*)>(cf, "_CFArrayGetCount")(printers), 0);
+    host<void (*)(void*)>(cf, "_CFRelease")(printers);
+    EXPECT_EQ(host<std::int32_t (*)(void*, void*, void*)>(services, "_PMSessionBeginCGDocumentNoDialog")(
+                  session, settings, format),
+              -30872);
+    EXPECT_EQ(host<std::int32_t (*)(void*)>(services, "_PMSessionError")(session), -30872);
+    for (void* object : {format, settings, session}) EXPECT_EQ(release(object), 0);
 }
 
 TEST_F(DarwinAppKitAlert, ASheetAnswersOnTheMainThreadAfterBeginReturns) {

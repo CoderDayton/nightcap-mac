@@ -1197,4 +1197,15 @@ int probe_private_pasteboard(void) {
     return ![general isEqualToString:@"abc"] ? 1 : -6;
 }
 
+@interface NSPrintInfo : NSObject
++ (id)sharedPrintInfo;
+- (void*)PMPrintSession;
+- (void*)PMPageFormat;
+- (void*)PMPrintSettings;
+@end
+
+// Qt's print engine hands these straight to PMSession* calls.
+void* probe_print_session(void) { return [[NSPrintInfo sharedPrintInfo] PMPrintSession]; }
+void* probe_print_settings(void) { return [[NSPrintInfo sharedPrintInfo] PMPrintSettings]; }
+
 int main(void) { return 0; }
