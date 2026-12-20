@@ -148,6 +148,7 @@ loader::HostLibrary make_appkit() {
           "NSWindowDidMiniaturizeNotification",
           "NSWindowDidResignKeyNotification",
           "NSWindowDidResizeNotification",
+          "NSWindowDidMoveNotification",
           "NSWindowWillCloseNotification",
           "NSWindowWillEnterFullScreenNotification",
           "NSWindowWillExitFullScreenNotification",

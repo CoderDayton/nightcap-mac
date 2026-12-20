@@ -1088,6 +1088,8 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
     }
     case EventKind::kWindowMoved:
         place_content_at(s, event.x, event.y);
+        // Qt 5 ignores input to a window until it hears this after show.
+        post("NSWindowDidMoveNotification", window);
         tell_delegate(window, "windowDidMove:", nullptr);
         break;
     case EventKind::kWindowFocus:
