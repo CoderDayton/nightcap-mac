@@ -133,6 +133,19 @@ Id window_for_backend(int backend_id);
 int layer_backend_window(Id layer);
 // Where that view shows in its window's content area, in points from the top-left; false while it doesn't show.
 bool layer_place(Id layer, Rect& out);
+// Draws the windows marked for display since the last pass: drawRect: on each view that draws itself, then the
+// window's canvas goes on screen. One relaxed load when none is marked.
+void display_dirty_windows();
+// While a view has focus: its window's canvas (premultiplied ARGB, `width` x `height` pixels, `scale` per point),
+// and the view's frame in points from the window's top-left.
+struct FocusTarget {
+    std::uint32_t* pixels;
+    int width, height;
+    double scale;
+    Rect view;
+    bool flipped;
+};
+std::optional<FocusTarget> focus_target();
 Id main_window();
 Id key_window();
 const std::vector<Id>& open_windows();

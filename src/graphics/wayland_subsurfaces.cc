@@ -145,6 +145,8 @@ struct WaylandSubsurfaces::Impl {
     std::vector<Child*> children;
     bool moved = false;
     int geometry_width = 0, geometry_height = 0;
+    // The window's size in pixels at the last fill Refresh made; a painted fill of another size keeps.
+    int sized_width = 0, sized_height = 0;
 
     explicit Impl(const Wayland& wayland) : w(wayland) {}
 
@@ -198,7 +200,8 @@ struct WaylandSubsurfaces::Impl {
     }
     static void GlobalRemove(void*, Proxy*, std::uint32_t) {}
 
-    bool NewFill(int width, int height) {
+    // Black, or a copy of `source` (XRGB rows `source_stride` bytes apart, the fill's size).
+    bool NewFill(int width, int height, const std::uint32_t* source = nullptr, std::size_t source_stride = 0) {
         const std::size_t stride = static_cast<std::size_t>(width) * 4;
         const std::size_t size = stride * static_cast<std::size_t>(height);
         const int fd = memfd_create("nightcap-window-fill", MFD_CLOEXEC);
@@ -207,7 +210,16 @@ struct WaylandSubsurfaces::Impl {
         if (ftruncate(fd, static_cast<off_t>(size)) == 0) {
             void* pixels = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
             if (pixels != MAP_FAILED) {
-                std::memset(pixels, 0, size);  // Black where no view presents.
+                if (source == nullptr) {
+                    std::memset(pixels, 0, size);  // Black where no view presents.
+                } else {
+                    for (int y = 0; y < height; ++y) {
+                        std::memcpy(
+                            static_cast<std::byte*>(pixels) + static_cast<std::size_t>(y) * stride,
+                            reinterpret_cast<const std::byte*>(source) + static_cast<std::size_t>(y) * source_stride,
+                            stride);
+                    }
+                }
                 munmap(pixels, size);
                 Proxy* pool =
                     w.marshal(shm, 0, w.shm_pool, w.version(shm), 0, nullptr, fd, static_cast<std::int32_t>(size));
@@ -222,6 +234,30 @@ struct WaylandSubsurfaces::Impl {
         }
         close(fd);
         return made;
+    }
+
+    // Attaches the fill when it is new, sets the window geometry, and commits the window's surface.
+    void Commit(bool attach) {
+        if (attach) {
+            w.marshal(parent, 1, nullptr, w.version(parent), 0, fill.buffer, 0, 0);
+            w.marshal(parent, 2, nullptr, w.version(parent), 0, 0, 0, INT32_MAX, INT32_MAX);
+        }
+        // The window's own size, in this commit: else the frame takes the surface tree's bounds, which still
+        // hold a child's old buffer until it next presents.
+        int logical_width = 0, logical_height = 0;
+        auto* xdg = static_cast<Proxy*>(SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+                                                               SDL_PROP_WINDOW_WAYLAND_XDG_SURFACE_POINTER, nullptr));
+        if (xdg != nullptr && SDL_GetWindowSize(window, &logical_width, &logical_height) &&
+            (logical_width != geometry_width || logical_height != geometry_height)) {
+            w.marshal(xdg, 3, nullptr, w.version(xdg), 0, 0, 0, logical_width, logical_height);
+            geometry_width = logical_width;
+            geometry_height = logical_height;
+        }
+        w.marshal(parent, 6, nullptr, w.version(parent), 0);
+        w.flush(display);
+        moved = false;
+        // Buffer releases and surface events land here and are only drained.
+        w.dispatch_queue_pending(display, queue);
     }
 };
 
@@ -322,32 +358,25 @@ void WaylandSubsurfaces::Refresh(bool wanted) {
     s.moved = s.moved || wanted;
     int width = 0, height = 0;
     if (!SDL_GetWindowSizeInPixels(s.window, &width, &height) || width <= 0 || height <= 0) return;
-    const bool resized = width != s.fill.width || height != s.fill.height;
+    const bool resized = width != s.sized_width || height != s.sized_height;
     if (!resized && !s.moved) return;
     const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit();
     if (!hold.held()) return;  // Tried again on the next frame.
-    const Wayland& w = s.w;
+    if (resized && !s.NewFill(width, height)) return;
     if (resized) {
-        if (!s.NewFill(width, height)) return;
-        w.marshal(s.parent, 1, nullptr, w.version(s.parent), 0, s.fill.buffer, 0, 0);
-        w.marshal(s.parent, 2, nullptr, w.version(s.parent), 0, 0, 0, INT32_MAX, INT32_MAX);
+        s.sized_width = width;
+        s.sized_height = height;
     }
-    // The window's own size, in this commit: else the frame takes the surface tree's bounds, which still
-    // hold a child's old buffer until it next presents.
-    int logical_width = 0, logical_height = 0;
-    auto* xdg = static_cast<Proxy*>(SDL_GetPointerProperty(SDL_GetWindowProperties(s.window),
-                                                           SDL_PROP_WINDOW_WAYLAND_XDG_SURFACE_POINTER, nullptr));
-    if (xdg != nullptr && SDL_GetWindowSize(s.window, &logical_width, &logical_height) &&
-        (logical_width != s.geometry_width || logical_height != s.geometry_height)) {
-        w.marshal(xdg, 3, nullptr, w.version(xdg), 0, 0, 0, logical_width, logical_height);
-        s.geometry_width = logical_width;
-        s.geometry_height = logical_height;
-    }
-    w.marshal(s.parent, 6, nullptr, w.version(s.parent), 0);
-    w.flush(s.display);
-    s.moved = false;
-    // Buffer releases and surface events land here and are only drained.
-    w.dispatch_queue_pending(s.display, s.queue);
+    s.Commit(resized);
+}
+
+bool WaylandSubsurfaces::Paint(const std::uint32_t* pixels, int width, int height, std::size_t stride) {
+    Impl& s = *impl_;
+    if (pixels == nullptr || width <= 0 || height <= 0) return false;
+    const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit();
+    if (!hold.held() || !s.NewFill(width, height, pixels, stride)) return false;
+    s.Commit(true);
+    return true;
 }
 
 }  // namespace nightcap::graphics

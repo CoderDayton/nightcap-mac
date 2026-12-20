@@ -185,7 +185,6 @@ void forward_event(Id self, Sel cmd, Id event) {
 }
 void ignore(Id, Sel) {}
 void ignore_object(Id, Sel, Id) {}
-void ignore_bool(Id, Sel, signed char) {}
 
 Rect view_frame(Id self, Sel) { return S(self).frame; }
 Rect view_bounds(Id self, Sel) {
@@ -405,8 +404,131 @@ signed char view_hidden_or_ancestor(Id self, Sel) {
     }
     return 0;
 }
+// The view's frame in points from its window's top-left.
+bool view_place(Id view, Rect& out) {
+    if (view == nullptr || S(view).window == nullptr || view_hidden_or_ancestor(view, nullptr) != 0) return false;
+    // to_window takes points from the frame's corner, without the bounds origin.
+    const Size size = S(view).frame.size;
+    const Point a = to_window(view, {0, 0});
+    const Point b = to_window(view, {size.width, size.height});
+    // to_window counts up from the top view's bottom edge.
+    const double height = S(top_view(view)).frame.size.height;
+    out.origin = {std::min(a.x, b.x), height - std::max(a.y, b.y)};
+    out.size = {std::abs(b.x - a.x), std::abs(b.y - a.y)};
+    return out.size.width > 0 && out.size.height > 0;
+}
+
+// ---- Drawing: AppKit's display cycle, for views that draw in drawRect: (Qt's widget windows). Each window draws
+// into a canvas of its content's size in pixels, shown on the window's own surface under its Metal layers.
+
+struct Canvas {
+    std::vector<std::uint32_t> pixels;  // Premultiplied ARGB.
+    int width = 0, height = 0;
+    double scale = 1;
+};
+std::map<Id, Canvas> g_canvases;
+std::set<Id> g_dirty_windows;
+std::atomic<bool> g_any_dirty{false};
+struct Focus {
+    Id view;
+    Id window;
+    Id saved_context;
+};
+std::vector<Focus> g_focus;
+
+void mark_dirty(Id window) {
+    if (window == nullptr) return;
+    g_dirty_windows.insert(window);
+    g_any_dirty.store(true, std::memory_order_relaxed);
+}
+
+// Cleared to black when the window's size in pixels changes.
+Canvas* canvas_for(Id window) {
+    const State& s = S(window);
+    if (s.backend_id == 0 || s.content_view == nullptr) return nullptr;
+    const double scale = appkit_backend().window_scale(s.backend_id);
+    const Size size = S(s.content_view).frame.size;
+    const int width = static_cast<int>(std::lround(size.width * scale));
+    const int height = static_cast<int>(std::lround(size.height * scale));
+    if (width <= 0 || height <= 0) return nullptr;
+    Canvas& c = g_canvases[window];
+    if (c.width != width || c.height != height) {
+        c.pixels.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0xff000000u);
+        c.width = width;
+        c.height = height;
+    }
+    c.scale = scale;
+    return &c;
+}
+
+void present_canvas(Id window) {
+    const auto it = g_canvases.find(window);
+    if (it == g_canvases.end() || S(window).backend_id == 0) return;
+    const Canvas& c = it->second;
+    if (!mtl::present_window_pixels(S(window).backend_id, c.pixels.data(), c.width, c.height,
+                                    static_cast<std::size_t>(c.width) * 4)) {
+        static std::once_flag said;
+        std::call_once(said, [] { std::fputs("[nightcap] AppKit: a window's drawing could not be shown\n", stderr); });
+    }
+}
+
+void push_focus(Id view) {
+    const Class contexts = objc::class_named("NSGraphicsContext");
+    Id saved = cmsg(contexts, "currentContext");
+    if (saved != nullptr) objc::retain(saved);
+    Id context = cmsg(contexts, "graphicsContextWithCGContext:flipped:", static_cast<Id>(nullptr),
+                      static_cast<signed char>(is_flipped(view) ? 1 : 0));
+    cmsg<void>(contexts, "setCurrentContext:", context);
+    g_focus.push_back({view, S(view).window, saved});
+}
+void pop_focus() {
+    if (g_focus.empty()) return;
+    const Focus top = g_focus.back();
+    g_focus.pop_back();
+    cmsg<void>(objc::class_named("NSGraphicsContext"), "setCurrentContext:", top.saved_context);
+    if (top.saved_context != nullptr) objc::release(top.saved_context);
+}
+
 signed char view_lock_focus_if_can_draw(Id self, Sel) {
-    return S(self).window != nullptr && view_hidden_or_ancestor(self, nullptr) == 0 ? 1 : 0;
+    if (S(self).window == nullptr || view_hidden_or_ancestor(self, nullptr) != 0) return 0;
+    if (canvas_for(S(self).window) == nullptr) return 0;
+    push_focus(self);
+    return 1;
+}
+void view_lock_focus(Id self, Sel) { (void)view_lock_focus_if_can_draw(self, nullptr); }
+void view_unlock_focus(Id self, Sel) {
+    if (!g_focus.empty() && g_focus.back().view == self) pop_focus();
+}
+void view_set_needs_display(Id self, Sel, signed char needs) {
+    if (needs != 0) mark_dirty(S(self).window);
+}
+void view_set_needs_display_in(Id self, Sel, Rect) { mark_dirty(S(self).window); }
+void view_display(Id self, Sel) { mark_dirty(S(self).window); }
+void window_flush(Id self, Sel) { present_canvas(self); }
+
+// A view drawn by drawRect: is one whose class replaces NSView's and has no layer to show instead.
+bool draws_itself(Id view) {
+    static const Sel draw = objc::sel_register("drawRect:");
+    static const objc::Imp base = objc::find_imp(objc::class_named("NSView"), draw);
+    return msg(view, "layer") == nullptr && objc::find_imp(objc::class_of(view), draw) != base;
+}
+bool tree_draws(Id view) {
+    if (view == nullptr || view_hidden(view)) return false;
+    if (draws_itself(view)) return true;
+    return std::ranges::any_of(S(view).subviews, tree_draws);
+}
+// True if any view drew.
+bool draw_tree(Id view) {
+    if (view == nullptr || view_hidden(view)) return false;
+    bool drew = false;
+    if (draws_itself(view)) {
+        push_focus(view);
+        msg<void>(view, "drawRect:", S(view).bounds);
+        pop_focus();
+        drew = true;
+    }
+    for (Id sub : std::vector<Id>(S(view).subviews)) drew = draw_tree(sub) || drew;
+    return drew;
 }
 
 Rect intersect(Rect a, Rect b) {
@@ -429,7 +551,7 @@ void view_rects_being_drawn(Id self, Sel, const Rect** rects, std::int64_t* coun
     if (rects != nullptr) *rects = &drawn;
     if (count != nullptr) *count = 1;
 }
-Id view_focus_view(Class, Sel) { return nullptr; }
+Id view_focus_view(Class, Sel) { return g_focus.empty() ? nullptr : g_focus.back().view; }
 
 // Drags cannot leave the process, so every session ends with no operation. Qt waits for that in an event loop it
 // starts after this returns, so the end is posted to the main queue rather than sent now.
@@ -604,18 +726,28 @@ int layer_backend_window(Id layer) {
     Id window = view != nullptr ? S(view).window : nullptr;
     return window != nullptr ? S(window).backend_id : 0;
 }
-bool layer_place(Id layer, Rect& out) {
-    Id view = S(layer).layer_host;
-    if (view == nullptr || S(view).window == nullptr || view_hidden_or_ancestor(view, nullptr) != 0) return false;
-    // to_window takes points from the frame's corner, without the bounds origin.
-    const Size size = S(view).frame.size;
-    const Point a = to_window(view, {0, 0});
-    const Point b = to_window(view, {size.width, size.height});
-    // to_window counts up from the top view's bottom edge.
-    const double height = S(top_view(view)).frame.size.height;
-    out.origin = {std::min(a.x, b.x), height - std::max(a.y, b.y)};
-    out.size = {std::abs(b.x - a.x), std::abs(b.y - a.y)};
-    return out.size.width > 0 && out.size.height > 0;
+bool layer_place(Id layer, Rect& out) { return view_place(S(layer).layer_host, out); }
+
+void display_dirty_windows() {
+    if (!g_any_dirty.load(std::memory_order_relaxed)) return;
+    g_any_dirty.store(false, std::memory_order_relaxed);
+    const std::set<Id> windows = std::exchange(g_dirty_windows, {});
+    for (Id window : windows) {
+        if (!std::ranges::contains(all_windows(), window) || !S(window).visible) continue;
+        // No canvas for a window whose views all present through layers.
+        if (!tree_draws(S(window).content_view) || canvas_for(window) == nullptr) continue;
+        if (draw_tree(S(window).content_view)) present_canvas(window);
+    }
+}
+
+std::optional<FocusTarget> focus_target() {
+    if (g_focus.empty()) return std::nullopt;
+    const Focus& f = g_focus.back();
+    const auto canvas = g_canvases.find(f.window);
+    Rect place;
+    if (canvas == g_canvases.end() || !view_place(f.view, place)) return std::nullopt;
+    Canvas& c = canvas->second;
+    return FocusTarget{c.pixels.data(), c.width, c.height, c.scale, place, is_flipped(f.view)};
 }
 Id main_window() { return g_main_window; }
 Id key_window() { return g_key_window; }
@@ -691,6 +823,7 @@ void layout_content(Id self) {
     if (s.content_view == nullptr) return;
     const Rect content = content_rect_for(s.frame, s.style_mask);
     msg<void>(s.content_view, "setFrame:", rect_of(0, 0, content.size.width, content.size.height));
+    mark_dirty(self);
 }
 
 Id window_init(Id self, Sel cmd, Rect content, std::uint64_t mask, std::uint64_t backing, signed char defer);
@@ -821,9 +954,11 @@ void window_make_key_and_order_front(Id self, Sel, Id) {
     appkit_backend().show(s.backend_id, here);
     if (here) appkit_backend().raise(s.backend_id);
     window_set_key_state(self, true);
+    mark_dirty(self);
 }
 void window_order_front(Id self, Sel, Id) {
     S(self).visible = true;
+    mark_dirty(self);
     appkit_backend().show(S(self).backend_id, !shown_elsewhere(self, true));
 }
 void window_order_out(Id self, Sel, Id) {
@@ -938,6 +1073,8 @@ bool close_window(Id self) {
     window_order_out(self, nullptr, nullptr);
     appkit_backend().destroy_window(s.backend_id);
     windows_by_backend().erase(s.backend_id);
+    g_canvases.erase(self);
+    g_dirty_windows.erase(self);
     auto& list = all_windows();
     list.erase(std::remove(list.begin(), list.end(), self), list.end());
     s.backend_id = 0;
@@ -1217,8 +1354,10 @@ void define_core() {
         .method("convertSizeToBacking:", view_size_to_backing)
         .method("isFlipped", responder_no)
         .method("animator", view_animator)
-        .method("setNeedsDisplay:", ignore_bool)
-        .method("display", ignore)
+        .method("setNeedsDisplay:", view_set_needs_display)
+        .method("setNeedsDisplayInRect:", view_set_needs_display_in)
+        .method("display", view_display)
+        .method("lockFocus", view_lock_focus)
         .method("drawRect:", ignore_object)
         .method("viewDidMoveToWindow", ignore)
         .method("updateTrackingAreas", ignore)
@@ -1230,7 +1369,7 @@ void define_core() {
         .method("hitTest:", view_hit_test_message)
         .method("isHiddenOrHasHiddenAncestor", view_hidden_or_ancestor)
         .method("lockFocusIfCanDraw", view_lock_focus_if_can_draw)
-        .method("unlockFocus", ignore)
+        .method("unlockFocus", view_unlock_focus)
         .method("visibleRect", view_visible_rect)
         .method("getRectsBeingDrawn:count:", view_rects_being_drawn)
         .cmethod("focusView", view_focus_view)
@@ -1296,7 +1435,7 @@ void define_core() {
         .method("setAutorecalculatesContentBorderThickness:forEdge:", window_set_border_recalculates)
         .method("occlusionState", window_occlusion)
         .method("orderBack:", window_order_front)
-        .method("flushWindow", ignore)
+        .method("flushWindow", window_flush)
         .method("invalidateShadow", ignore)
         .method("makeKeyWindow", window_make_key)
         .method("makeMainWindow", window_make_key)

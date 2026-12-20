@@ -4,6 +4,8 @@
 #ifndef NIGHTCAP_GRAPHICS_WAYLAND_SUBSURFACES_H_
 #define NIGHTCAP_GRAPHICS_WAYLAND_SUBSURFACES_H_
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 
 struct SDL_Window;
@@ -37,6 +39,9 @@ public:
     // Commits the window's surface when a placement changed or the window was resized, or always with `wanted`.
     // SDL holds back an interactive resize until that surface's frame callback, so it must commit when asked.
     void Refresh(bool wanted = false);
+    // Shows XRGB pixels, rows `stride` bytes apart, on the window's own surface under the children. Sized in the
+    // window's pixels; a later resize replaces them with the plain fill until the next paint.
+    bool Paint(const std::uint32_t* pixels, int width, int height, std::size_t stride);
 
 private:
     std::unique_ptr<Impl> impl_;

@@ -707,6 +707,8 @@ void app_pump(int timeout_ms) {
     const std::uint64_t polled = now();
     const std::uint64_t wait_start = timeout_ms > 0 ? graphics::pacing::Now() : 0;
     text_input_follow_text_box();
+    // As at the end of a Mac run loop pass, before it waits.
+    display_dirty_windows();
     appkit_backend().poll(timeout_ms, raw);
     if (timeout_ms > 0 && raw.empty()) {
         graphics::pacing::Sample(

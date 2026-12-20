@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -203,8 +204,76 @@ Id image_named(Class cls, Sel, Id) { return keep(image_init_size(fresh(cls), nul
 Id image_with_handler(Class cls, Sel, Size size, signed char, const void*) {
     return keep(image_init_size(fresh(cls), nullptr, size));
 }
-void image_draw(Id, Sel, Rect, Rect, std::int64_t, double) {}
-void image_draw_hints(Id, Sel, Rect, Rect, std::int64_t, double, signed char, Id) {}
+// Draws into the focused view's window canvas (Qt's backing store flush); with no view focused, nothing.
+// `from` is in the image's space, which counts up from the bottom; a zero rect is the whole image.
+void draw_in_focus(Id self, Rect to, Rect from, std::int64_t operation, double fraction, bool respect_flipped) {
+    constexpr std::int64_t kCopy = 1, kSourceOver = 2;
+    const std::optional<FocusTarget> target = focus_target();
+    if (!target || (operation != kCopy && operation != kSourceOver)) return;
+    Id cg_image = object_prop(self, "cgImage");
+    const cg::Pixels* source = cg_image != nullptr ? cg::image_pixels(cg_image) : nullptr;
+    if (source == nullptr || source->mask || source->width == 0 || source->height == 0) return;
+    Size size = image_size(self, nullptr);
+    if (size.width <= 0 || size.height <= 0) size = {double(source->width), double(source->height)};
+    if (from.size.width <= 0 || from.size.height <= 0) from = rect_of(0, 0, size.width, size.height);
+    if (to.size.width <= 0 || to.size.height <= 0) return;
+    const FocusTarget& t = *target;
+    const double kx = double(source->width) / size.width, ky = double(source->height) / size.height;
+    const double src_x = from.origin.x * kx, src_w = from.size.width * kx, src_h = from.size.height * ky;
+    const double src_y = (size.height - from.origin.y - from.size.height) * ky;
+    const double view_y = t.flipped ? to.origin.y : t.view.size.height - to.origin.y - to.size.height;
+    const double dst_x = (t.view.origin.x + to.origin.x) * t.scale, dst_y = (t.view.origin.y + view_y) * t.scale;
+    const double dst_w = to.size.width * t.scale, dst_h = to.size.height * t.scale;
+    // A flipped view draws the image upside down unless the caller respects the flip.
+    const bool mirrored = t.flipped && !respect_flipped;
+    const auto clamp_to = [](double v, double lo, double hi) { return static_cast<int>(std::clamp(v, lo, hi)); };
+    const int x0 = clamp_to(std::max(std::round(dst_x), std::round(t.view.origin.x * t.scale)), 0, t.width);
+    const int y0 = clamp_to(std::max(std::round(dst_y), std::round(t.view.origin.y * t.scale)), 0, t.height);
+    const int x1 = clamp_to(
+        std::min(std::round(dst_x + dst_w), std::round((t.view.origin.x + t.view.size.width) * t.scale)), 0, t.width);
+    const int y1 = clamp_to(
+        std::min(std::round(dst_y + dst_h), std::round((t.view.origin.y + t.view.size.height) * t.scale)), 0, t.height);
+    if (x0 >= x1 || y0 >= y1) return;
+    std::vector<std::size_t> columns(static_cast<std::size_t>(x1 - x0));
+    for (int x = x0; x < x1; ++x) {
+        const double sx = src_x + (x + 0.5 - dst_x) * src_w / dst_w;
+        columns[static_cast<std::size_t>(x - x0)] =
+            static_cast<std::size_t>(std::clamp(sx, 0.0, double(source->width) - 1));
+    }
+    const auto alpha = static_cast<std::uint32_t>(std::lround(std::clamp(fraction, 0.0, 1.0) * 255));
+    for (int y = y0; y < y1; ++y) {
+        double sy = (y + 0.5 - dst_y) * src_h / dst_h;
+        if (mirrored) sy = src_h - sy;
+        const auto row = static_cast<std::size_t>(std::clamp(src_y + sy, 0.0, double(source->height) - 1));
+        const std::uint32_t* in = source->argb.data() + row * source->width;
+        std::uint32_t* out = t.pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(t.width);
+        for (int x = x0; x < x1; ++x) {
+            std::uint32_t p = in[columns[static_cast<std::size_t>(x - x0)]];
+            if (alpha != 255) {
+                const auto scale = [alpha](std::uint32_t c) { return (c * alpha + 127) / 255; };
+                p = scale(p >> 24) << 24 | scale((p >> 16) & 0xff) << 16 | scale((p >> 8) & 0xff) << 8 |
+                    scale(p & 0xff);
+            }
+            const std::uint32_t a = p >> 24;
+            if (operation == kCopy || a == 255) {
+                out[x] = p;
+            } else if (a != 0) {
+                const std::uint32_t d = out[x], keep = 255 - a;
+                const auto mix = [&](int shift) {
+                    return (((p >> shift) & 0xff) + (((d >> shift) & 0xff) * keep + 127) / 255) << shift;
+                };
+                out[x] = mix(24) | mix(16) | mix(8) | mix(0);
+            }
+        }
+    }
+}
+void image_draw(Id self, Sel, Rect to, Rect from, std::int64_t operation, double fraction) {
+    draw_in_focus(self, to, from, operation, fraction, false);
+}
+void image_draw_hints(Id self, Sel, Rect to, Rect from, std::int64_t operation, double fraction,
+                      signed char respect_flipped, Id) {
+    draw_in_focus(self, to, from, operation, fraction, respect_flipped != 0);
+}
 Id image_init_cg(Id self, Sel, Id cg_image, Size size) {
     const cg::Pixels* pixels = cg_image != nullptr ? cg::image_pixels(cg_image) : nullptr;
     if (size.width == 0 && size.height == 0 && pixels != nullptr) {

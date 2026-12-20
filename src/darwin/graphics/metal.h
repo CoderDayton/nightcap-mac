@@ -43,6 +43,9 @@ void settle_frames();
 // The window system asked backend `window` for a frame: a window whose layers present on surfaces of their
 // own commits its own surface, or SDL never takes an interactive resize.
 void expose_window(int window);
+// Shows CPU-drawn XRGB pixels (the window's size in pixels) on backend `window`'s own surface, under its layers.
+// False where one layer presents on that surface, or off Wayland.
+bool present_window_pixels(int window, const std::uint32_t* pixels, int width, int height, std::size_t stride);
 
 #if NIGHTCAP_HAVE_METAL
 

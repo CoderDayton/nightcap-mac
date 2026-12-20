@@ -385,6 +385,20 @@ void close_layers(int window) {
     }
 }
 
+bool present_window_pixels(int window, const std::uint32_t* pixels, int width, int height, std::size_t stride) {
+    if (g_exiting.load()) return false;
+    const std::lock_guard guard(g_lock);
+    auto split = g_split.find(window);
+    if (split == g_split.end()) {
+        if (presenter(window) != g_layers.end()) return false;
+        auto surfaces =
+            graphics::WaylandSubsurfaces::Open(static_cast<SDL_Window*>(appkit_backend().vulkan_window(window)));
+        if (!surfaces) return false;
+        split = g_split.emplace(window, std::move(surfaces)).first;
+    }
+    return split->second->Paint(pixels, width, height, stride);
+}
+
 std::shared_ptr<metal::Texture> mirror_target(Id buffer) {
     if (g_exiting.load()) return nullptr;
     Id window = ak::main_window();

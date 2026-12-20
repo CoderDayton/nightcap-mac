@@ -691,6 +691,7 @@ void add_layer_methods(fnd::Builder&) {}
 void close_layers(int) {}
 void settle_frames() {}
 void expose_window(int) {}
+bool present_window_pixels(int, const std::uint32_t*, int, int, std::size_t) { return false; }
 #endif
 
 }  // namespace mtl
